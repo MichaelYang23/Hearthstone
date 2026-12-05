@@ -46,6 +46,10 @@ inductive Effect where
   | damageEnemyMinions (n : Nat)
   /-- 对所有敌人（敌方随从和敌方英雄）造成 `n` 点伤害 -/
   | damageAllEnemies (n : Nat)
+  /-- 对敌方英雄造成 `n` 点伤害 -/
+  | damageEnemyHero (n : Nat)
+  /-- 对所有随从（双方）造成 `n` 点伤害 -/
+  | damageAllMinions (n : Nat)
   /-- 使一个随从获得 +`atk`/+`hp` -/
   | buff (atk hp : Nat)
   /-- 抽 `n` 张牌 -/
@@ -64,11 +68,24 @@ structure MinionSpec where
   divineShield : Bool := false
   /-- 战吼 -/
   battlecry : Option Effect := none
+  /-- 亡语：随从死亡时触发，不指定目标 -/
+  deathrattle : Option Effect := none
+  deriving Repr, DecidableEq
+
+/--
+带随机性的效果。它们只出现在随机法术上，含义由 `Random.lean` 的概率语义给出：
+结算的结果不是一个局面，而是局面上的一个概率分布。
+-/
+inductive RandomEffect where
+  /-- 发射 `k` 枚飞弹：每枚对一个随机的敌方角色（敌方英雄或仍然存活的敌方随从）造成 1 点伤害 -/
+  | missiles (k : Nat)
   deriving Repr, DecidableEq
 
 inductive CardKind where
   | minion (spec : MinionSpec)
   | spell (effect : Effect)
+  /-- 随机法术（不需要目标）。确定性引擎（`Rules.lean`）不打出它，见 `Random.lean`。 -/
+  | randomSpell (effect : RandomEffect)
   deriving Repr, DecidableEq
 
 /-- 一张卡牌 -/
@@ -89,13 +106,15 @@ structure Minion where
   divineShield : Bool := false
   /-- 本回合不能再攻击（召唤失调，或者本回合已经攻击过） -/
   exhausted : Bool := false
+  /-- 亡语 -/
+  deathrattle : Option Effect := none
   deriving Repr, DecidableEq
 
 /-- 根据随从牌召唤出一个随从。没有冲锋的随从有召唤失调。 -/
 def Minion.ofSpec (name : String) (spec : MinionSpec) : Minion :=
   { name := name, atk := spec.atk, hp := spec.hp, maxHp := spec.hp,
     taunt := spec.taunt, divineShield := spec.divineShield,
-    exhausted := !spec.charge }
+    exhausted := !spec.charge, deathrattle := spec.deathrattle }
 
 structure Hero where
   hp : Nat := 30
@@ -137,6 +156,9 @@ def State.modifyPlayer (s : State) (side : Side) (f : Player → Player) : State
   match side with
   | .friendly => { s with me := f s.me }
   | .enemy => { s with opp := f s.opp }
+
+/-- 交换视角：对手变成当前玩家。用来让敌方随从的亡语「以敌方的视角」结算。 -/
+def State.swap (s : State) : State := { me := s.opp, opp := s.me }
 
 def State.oppDead (s : State) : Bool := s.opp.hero.hp == 0
 def State.meDead (s : State) : Bool := s.me.hero.hp == 0
