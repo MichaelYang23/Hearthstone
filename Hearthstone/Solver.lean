@@ -1,0 +1,234 @@
+import Hearthstone.Rules
+
+/-!
+# 斩杀搜索器，以及它的正确性证明
+
+`findLethal n s` 在局面 `s` 下做深度优先搜索，寻找一个长度不超过 `n` 的斩杀序列。
+它本身只是一个普通的程序；这里证明了它的两个性质：
+
+* **可靠性**（`findLethal_sound`）：它返回的序列一定真的是斩杀；
+* **完备性**（`findLethal_complete`）：只要存在长度 ≤ `n` 的斩杀，它就一定能找到。
+
+由完备性得到 `noLethalAfter_spec`：搜索器说「没有斩杀」，就是数学意义上的「没有斩杀」。
+这样，「无论怎么打都斩杀不了」这类结论也能被严格证明，而不只是「我试了很多种打法都不行」。
+-/
+
+namespace Hearthstone
+
+/-! ## 关于 `run` 和 `isLethal` 的引理 -/
+
+theorem State.run_append (s : State) (pre as : List Action) :
+    s.run (pre ++ as) = (s.run pre).bind (fun s' => s'.run as) := by
+  induction pre generalizing s with
+  | nil => simp [State.run]
+  | cons a pre ih =>
+    simp only [List.cons_append, State.run]
+    cases s.step a <;> simp [ih]
+
+theorem State.isLethal_nil (s : State) : s.isLethal [] = s.won := by
+  simp [State.isLethal, State.run]
+
+theorem State.isLethal_cons {s s' : State} {a : Action} {as : List Action}
+    (h : s.step a = some s') : s.isLethal (a :: as) = s'.isLethal as := by
+  simp [State.isLethal, State.run, h]
+
+theorem State.isLethal_cons_none {s : State} {a : Action} {as : List Action}
+    (h : s.step a = none) : s.isLethal (a :: as) = false := by
+  simp [State.isLethal, State.run, h]
+
+/-! ## 候选动作 -/
+
+/-- 所有「形式良好」的动作：每张手牌 × 每个可能的目标，每个随从 × 每个可能的目标 -/
+def State.candidates (s : State) : List Action :=
+  (List.range s.me.hand.length).flatMap
+      (fun i => (none :: s.allTargets.map some).map (Action.play i))
+    ++ (List.range s.me.board.length).flatMap
+      (fun i => s.allTargets.map (Action.attack i))
+
+theorem State.wellFormed_of_step {s s' : State} {a : Action} (h : s.step a = some s') :
+    s.wellFormed a = true := by
+  cases hw : s.wellFormed a
+  · simp [State.step, hw] at h
+  · rfl
+
+theorem Target.mem_allTargets {s : State} {t : Target} (h : t.valid s = true) :
+    t ∈ s.allTargets := by
+  cases t with
+  | hero side => cases side <;> simp [State.allTargets]
+  | minion side i =>
+    cases side <;> simp [Target.valid, State.player] at h <;> simp [State.allTargets, h]
+
+/-- 任何能合法执行的动作都在候选列表里（枚举没有遗漏） -/
+theorem State.mem_candidates {s s' : State} {a : Action} (h : s.step a = some s') :
+    a ∈ s.candidates := by
+  have hw := State.wellFormed_of_step h
+  cases a with
+  | play i t =>
+    simp only [State.wellFormed, Bool.and_eq_true, decide_eq_true_eq] at hw
+    obtain ⟨hi, ht⟩ := hw
+    apply List.mem_append_left
+    refine List.mem_flatMap.mpr ⟨i, List.mem_range.mpr hi, List.mem_map.mpr ⟨t, ?_, rfl⟩⟩
+    cases t with
+    | none => simp
+    | some t => simp [Target.mem_allTargets ht]
+  | attack i d =>
+    simp only [State.wellFormed, Bool.and_eq_true, decide_eq_true_eq] at hw
+    obtain ⟨hi, hd⟩ := hw
+    apply List.mem_append_right
+    exact List.mem_flatMap.mpr
+      ⟨i, List.mem_range.mpr hi, List.mem_map.mpr ⟨d, Target.mem_allTargets hd, rfl⟩⟩
+
+/-! ## 搜索 -/
+
+/-- 依次尝试列表中的每个动作，对执行后的局面调用 `search`，返回第一个成功的结果 -/
+def tryEach (s : State) (search : State → Option (List Action)) :
+    List Action → Option (List Action)
+  | [] => none
+  | a :: rest =>
+    match s.step a with
+    | none => tryEach s search rest
+    | some s' =>
+      (match search s' with
+       | some sol => some (a :: sol)
+       | none => tryEach s search rest)
+
+/-- 寻找长度不超过 `n` 的斩杀序列 -/
+def findLethal : Nat → State → Option (List Action)
+  | 0, s => if s.won then some [] else none
+  | n + 1, s => if s.won then some [] else tryEach s (findLethal n) s.candidates
+
+/-! ## 可靠性 -/
+
+theorem tryEach_sound (s : State) (search : State → Option (List Action))
+    (hs : ∀ s' sol, search s' = some sol → s'.isLethal sol = true) :
+    ∀ (l sol : List Action), tryEach s search l = some sol → s.isLethal sol = true := by
+  intro l
+  induction l with
+  | nil => intro sol h; simp [tryEach] at h
+  | cons a rest ih =>
+    intro sol h
+    cases hstep : s.step a with
+    | none =>
+      simp only [tryEach, hstep] at h
+      exact ih sol h
+    | some s' =>
+      cases hsearch : search s' with
+      | none =>
+        simp only [tryEach, hstep, hsearch] at h
+        exact ih sol h
+      | some sol' =>
+        simp only [tryEach, hstep, hsearch, Option.some.injEq] at h
+        subst h
+        rw [State.isLethal_cons hstep]
+        exact hs s' sol' hsearch
+
+/-- **可靠性**：`findLethal` 找到的序列一定是斩杀 -/
+theorem findLethal_sound : ∀ (n : Nat) (s : State) (sol : List Action),
+    findLethal n s = some sol → s.isLethal sol = true := by
+  intro n
+  induction n with
+  | zero =>
+    intro s sol h
+    simp only [findLethal] at h
+    split at h
+    · next hw =>
+      simp only [Option.some.injEq] at h
+      subst h
+      rw [State.isLethal_nil]
+      exact hw
+    · contradiction
+  | succ n ih =>
+    intro s sol h
+    simp only [findLethal] at h
+    split at h
+    · next hw =>
+      simp only [Option.some.injEq] at h
+      subst h
+      rw [State.isLethal_nil]
+      exact hw
+    · exact tryEach_sound s (findLethal n) (fun s' sol' h' => ih s' sol' h') _ sol h
+
+/-! ## 完备性 -/
+
+theorem tryEach_complete (s : State) (search : State → Option (List Action))
+    {a : Action} {s' : State} (hstep : s.step a = some s') (hsearch : search s' ≠ none) :
+    ∀ l : List Action, a ∈ l → tryEach s search l ≠ none := by
+  intro l
+  induction l with
+  | nil => intro h; simp at h
+  | cons b rest ih =>
+    intro hmem
+    rcases List.mem_cons.mp hmem with rfl | hmem'
+    · cases hs : search s' with
+      | none => exact absurd hs hsearch
+      | some sol => simp [tryEach, hstep, hs]
+    · cases hb : s.step b with
+      | none =>
+        simp only [tryEach, hb]
+        exact ih hmem'
+      | some t =>
+        cases ht : search t with
+        | none =>
+          simp only [tryEach, hb, ht]
+          exact ih hmem'
+        | some sol => simp [tryEach, hb, ht]
+
+/-- **完备性**：只要存在长度不超过 `n` 的斩杀，`findLethal n` 就一定能找到一个 -/
+theorem findLethal_complete : ∀ (n : Nat) (s : State) (as : List Action),
+    as.length ≤ n → s.isLethal as = true → findLethal n s ≠ none := by
+  intro n
+  induction n with
+  | zero =>
+    intro s as hlen hl
+    have has : as = [] := List.eq_nil_of_length_eq_zero (by omega)
+    subst has
+    rw [State.isLethal_nil] at hl
+    simp [findLethal, hl]
+  | succ n ih =>
+    intro s as hlen hl
+    by_cases hw : s.won = true
+    · simp [findLethal, hw]
+    · simp only [findLethal, if_neg hw]
+      cases as with
+      | nil =>
+        rw [State.isLethal_nil] at hl
+        exact absurd hl hw
+      | cons a as' =>
+        cases hstep : s.step a with
+        | none =>
+          rw [State.isLethal_cons_none hstep] at hl
+          contradiction
+        | some s' =>
+          rw [State.isLethal_cons hstep] at hl
+          have hlen' : as'.length ≤ n := by
+            simp only [List.length_cons] at hlen
+            omega
+          exact tryEach_complete s (findLethal n) hstep (ih s' as' hlen' hl) _
+            (State.mem_candidates hstep)
+
+/-! ## 「一定斩杀不了」的可计算检查 -/
+
+/-- 先执行前缀 `pre`，之后 `n` 步之内是否一定无法斩杀 -/
+def noLethalAfter (s : State) (pre : List Action) (n : Nat) : Bool :=
+  match s.run pre with
+  | none => true
+  | some s' => (findLethal n s').isNone
+
+/-- `noLethalAfter` 算出 `true`，就证明了：先打 `pre`，之后无论怎么打（不超过 `n` 步）都无法斩杀 -/
+theorem noLethalAfter_spec {s : State} {pre : List Action} {n : Nat}
+    (h : noLethalAfter s pre n = true) :
+    ∀ as : List Action, as.length ≤ n → s.isLethal (pre ++ as) = false := by
+  intro as hlen
+  unfold noLethalAfter at h
+  cases hr : s.run pre with
+  | none => simp [State.isLethal, State.run_append, hr]
+  | some s' =>
+    have hnone : findLethal n s' = none := by simpa [hr] using h
+    have heq : s.isLethal (pre ++ as) = s'.isLethal as := by
+      simp [State.isLethal, State.run_append, hr]
+    rw [heq]
+    cases hl : s'.isLethal as
+    · rfl
+    · exact absurd hnone (findLethal_complete n s' as hlen hl)
+
+end Hearthstone

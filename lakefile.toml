@@ -1,0 +1,6 @@
+name = "Hearthstone"
+version = "0.1.0"
+defaultTargets = ["Hearthstone"]
+
+[[lean_lib]]
+name = "Hearthstone"

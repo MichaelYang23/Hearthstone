@@ -1,0 +1,90 @@
+import Hearthstone.Cards
+import Hearthstone.Solver
+
+/-!
+# 斩杀谜题
+
+每道题都给出：
+* 一个局面；
+* 一个斩杀序列，以及 Lean 对它的检查（`by decide`：Lean 的内核把这串动作从头执行一遍）；
+* 一些「怎么打都不行」的结论，由搜索器的完备性定理 `noLethalAfter_spec` 保证。
+
+想看搜索器找到的解，可以把文件里的 `#eval` 打开。
+-/
+
+namespace Hearthstone.Puzzles
+
+open Hearthstone Hearthstone.Cards
+
+/-! ## 谜题一：先解嘲讽
+
+对手 8 血，场上一个 2/3 嘲讽。
+我方 6 费，场上一个可以攻击的 4/4；手牌：冰刺（2 费 3 伤）、突袭者（3 费 3/1 冲锋）、火花（1 费 2 伤）。
+-/
+
+def puzzle1 : State where
+  me :=
+    { mana := 6, maxMana := 6
+      hand := [iceShard, raider, spark]
+      board := [{ name := "老兵", atk := 4, hp := 4, maxHp := 4 }] }
+  opp :=
+    { hero := { hp := 8 }
+      board := [{ name := "卫士", atk := 2, hp := 3, maxHp := 3, taunt := true }] }
+
+/-- 解法：冰刺解掉嘲讽，然后全部打脸：4 + 3 + 2 = 9 ≥ 8。
+注意每打出一张牌，后面手牌的编号会前移。 -/
+def solution1 : List Action :=
+  [ .play 0 (some (.minion .enemy 0)),   -- 冰刺打死 2/3 嘲讽
+    .attack 0 (.hero .enemy),            -- 老兵打脸，对手 8 → 4
+    .play 0 none,                        -- 突袭者（冲锋）
+    .attack 1 (.hero .enemy),            -- 突袭者打脸，对手 4 → 1
+    .play 0 (some (.hero .enemy)) ]      -- 火花打脸，对手 1 → 0
+
+theorem puzzle1_lethal : puzzle1.isLethal solution1 = true := by decide
+
+/-- 不存在 4 步以内的斩杀：所以这道题最短也要 5 步 -/
+theorem puzzle1_no_short_lethal :
+    ∀ as : List Action, as.length ≤ 4 → puzzle1.isLethal as = false :=
+  noLethalAfter_spec (pre := []) (by decide)
+
+-- #eval findLethal 5 puzzle1
+
+/-! ## 谜题二：圣盾与顺序
+
+对手 5 血，场上一个 2/2 嘲讽圣盾。
+我方 2 费，场上一个 3/3 和一个 2/2（都可以攻击）；手牌：火花（1 费 2 伤）、弓箭手（1 费 1/1，战吼 1 伤）。
+
+关键是顺序：先用弓箭手的 1 点伤害破盾，再用火花的 2 点伤害打死嘲讽。
+-/
+
+def puzzle2 : State where
+  me :=
+    { mana := 2, maxMana := 2
+      hand := [spark, archer]
+      board := [{ name := "战士", atk := 3, hp := 3, maxHp := 3 },
+                { name := "学徒", atk := 2, hp := 2, maxHp := 2 }] }
+  opp :=
+    { hero := { hp := 5 }
+      board := [{ name := "圣盾卫士", atk := 2, hp := 2, maxHp := 2,
+                  taunt := true, divineShield := true }] }
+
+def solution2 : List Action :=
+  [ .play 1 (some (.minion .enemy 0)),   -- 弓箭手战吼破盾
+    .play 0 (some (.minion .enemy 0)),   -- 火花打死嘲讽
+    .attack 0 (.hero .enemy),            -- 3/3 打脸，对手 5 → 2
+    .attack 1 (.hero .enemy) ]           -- 2/2 打脸，对手 2 → 0
+
+theorem puzzle2_lethal : puzzle2.isLethal solution2 = true := by decide
+
+/-- 顺序反了就不行：如果第一步用火花去打嘲讽（2 点伤害被圣盾吃掉），
+之后无论怎么打都斩杀不了。
+
+之后最多还剩 3 个动作（打出弓箭手、两个随从各攻击一次），所以 3 步的上界已经覆盖了所有打法。 -/
+theorem puzzle2_spark_first_fails :
+    ∀ as : List Action, as.length ≤ 3 →
+      puzzle2.isLethal (.play 0 (some (.minion .enemy 0)) :: as) = false :=
+  noLethalAfter_spec (pre := [.play 0 (some (.minion .enemy 0))]) (by decide)
+
+-- #eval findLethal 4 puzzle2
+
+end Hearthstone.Puzzles
