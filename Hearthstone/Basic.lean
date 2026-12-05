@@ -71,6 +71,8 @@ def allMinions : Group := { myMinions := true, enemyMinions := true }
 def everyone : Group := { myHero := true, myMinions := true, enemyHero := true, enemyMinions := true }
 /-- 双方英雄 -/
 def heroes : Group := { myHero := true, enemyHero := true }
+/-- 你的所有随从 -/
+def myMinionsOnly : Group := { myMinions := true }
 end Group
 
 /-- 对一个角色做的一件事 -/
@@ -83,6 +85,29 @@ inductive Hit where
   | buff (atk hp : Nat)
   /-- 冻结（只对随从有效：引擎里英雄不会攻击，冻结英雄没有影响） -/
   | freeze
+  /-- 本回合 +`n` 攻击力（只对随从有效），回合结束时失效 -/
+  | tempAtk (n : Nat)
+  deriving Repr, DecidableEq
+
+/--
+召唤出来的随从（衍生物，token）：只有身材和关键词。
+
+衍生物**没有**战吼、亡语和触发器，也没有冲锋和突袭。这是有意的限制：
+* 没有亡语，死亡结算才一定会结束（`Theorems.lean` 的 `State.cleanup_noDead`）；
+* 不能在召唤的回合攻击，回合内的动作数才有上界（`TurnBound.lean`）。
+导入卡牌时，只收录召唤这种衍生物的卡牌（脚本会核对衍生物的真实数据）。
+-/
+structure Token where
+  name : String
+  atk : Nat
+  hp : Nat
+  taunt : Bool := false
+  divineShield : Bool := false
+  windfury : Bool := false
+  lifesteal : Bool := false
+  poisonous : Bool := false
+  stealth : Bool := false
+  elusive : Bool := false
   deriving Repr, DecidableEq
 
 /--
@@ -105,8 +130,53 @@ inductive Effect where
   | draw (n : Nat)
   /-- 获得 `n` 点护甲 -/
   | gainArmor (n : Nat)
+  /-- 召唤 `n` 个衍生物 `token`，放在场上最右边（场上满 7 个就不再召唤）。
+  `forOpponent` 为真时召唤到对手的场上。 -/
+  | summon (n : Nat) (token : Token) (forOpponent : Bool)
   /-- 先结算 `e₁`，再结算 `e₂`（卡牌描述里的两句话）。打出时选的目标交给需要目标的那一部分。 -/
   | both (e₁ e₂ : Effect)
+  deriving Repr, DecidableEq
+
+/-- 触发器监听的事件（「每当……」「在……时」） -/
+inductive Event where
+  /-- 在你的回合结束时 -/
+  | endOfTurn
+  /-- 每当这个随从受到伤害 -/
+  | selfDamaged
+  /-- 每当一个友方随从受到伤害（每个受伤的友方随从触发一次） -/
+  | friendlyDamaged
+  /-- 每当一个随从受到伤害（双方每个受伤的随从触发一次） -/
+  | anyDamaged
+  /-- 每当你施放一个法术（在法术结算之前） -/
+  | castSpell
+  /-- 每当这个随从攻击（在战斗伤害之前） -/
+  | attacks
+  deriving Repr, DecidableEq
+
+/--
+触发器的效果。为了保证结算一定会结束，触发器**不对随从造成伤害**：
+它只能强化自己、抽牌、获得护甲、对英雄造成伤害或恢复生命值、召唤衍生物。
+所以触发器不会引发新的「受到伤害」事件，也就不会互相触发、无限循环。
+-/
+inductive Reaction where
+  /-- 自己获得 +`atk`/+`hp` -/
+  | gain (atk hp : Nat)
+  /-- 自己本回合获得 +`atk` 攻击力 -/
+  | gainTemp (atk : Nat)
+  /-- 抽 `n` 张牌 -/
+  | draw (n : Nat)
+  /-- 获得 `n` 点护甲 -/
+  | gainArmor (n : Nat)
+  /-- 对你的英雄（`mine` 为真）或敌方英雄依次做几件事（伤害、治疗） -/
+  | hero (mine : Bool) (hits : List Hit)
+  /-- 召唤 `n` 个衍生物 -/
+  | summon (n : Nat) (token : Token)
+  deriving Repr, DecidableEq
+
+/-- 一个触发器：发生事件 `event` 时，结算 `reaction` -/
+structure Trigger where
+  event : Event
+  reaction : Reaction
   deriving Repr, DecidableEq
 
 /-- 随从牌上印的属性 -/
@@ -137,6 +207,8 @@ structure MinionSpec where
   battlecry : Option Effect := none
   /-- 亡语：随从死亡时触发，不指定目标 -/
   deathrattle : Option Effect := none
+  /-- 触发器（「每当……」「在你的回合结束时」） -/
+  trigger : Option Trigger := none
   deriving Repr, DecidableEq
 
 /--
@@ -186,8 +258,14 @@ structure Minion where
   sick : Bool := false
   /-- 本回合已经攻击的次数 -/
   attacks : Nat := 0
+  /-- 本回合临时获得的攻击力（已经算在 `atk` 里），回合结束时从 `atk` 里减掉 -/
+  tempAtk : Nat := 0
+  /-- 还没有结算触发器的受伤次数（结算「每当受到伤害」的触发器后清零） -/
+  damaged : Nat := 0
   /-- 亡语 -/
   deathrattle : Option Effect := none
+  /-- 触发器 -/
+  trigger : Option Trigger := none
   deriving Repr, DecidableEq
 
 /-- 根据随从牌召唤出一个随从（有召唤失调） -/
@@ -196,7 +274,15 @@ def Minion.ofSpec (name : String) (spec : MinionSpec) : Minion :=
     taunt := spec.taunt, divineShield := spec.divineShield, charge := spec.charge,
     rush := spec.rush, windfury := spec.windfury, lifesteal := spec.lifesteal,
     poisonous := spec.poisonous, stealth := spec.stealth, elusive := spec.elusive,
-    spellDamage := spec.spellDamage, sick := true, deathrattle := spec.deathrattle }
+    spellDamage := spec.spellDamage, sick := true, deathrattle := spec.deathrattle,
+    trigger := spec.trigger }
+
+/-- 召唤出一个衍生物（有召唤失调） -/
+def Minion.ofToken (t : Token) : Minion :=
+  { name := t.name, atk := t.atk, hp := t.hp, maxHp := t.hp,
+    taunt := t.taunt, divineShield := t.divineShield, windfury := t.windfury,
+    lifesteal := t.lifesteal, poisonous := t.poisonous, stealth := t.stealth,
+    elusive := t.elusive, sick := true }
 
 /-- 一张随从牌在场上的样子，用来摆残局。`ready := false` 表示这回合刚打出（有召唤失调）。
 不是随从牌时得到一个 0/0 的占位随从。 -/

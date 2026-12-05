@@ -9,7 +9,8 @@ import Hearthstone.Basic
 * 出牌：扣法力、离开手牌；法术直接结算，随从放到场上最右边，然后结算战吼；
 * 目标：需要目标的效果必须指定合法目标；战吼在没有合法目标时可以不指定目标直接打出；
   敌方的**潜行**随从不能被选中；**扰魔**随从不能被法术选中；
-* 效果：伤害、治疗（不超过生命值上限）、+X/+Y、冻结、抽牌、获得护甲，可以作用于一个目标或者一组角色；
+* 效果：伤害、治疗（不超过生命值上限）、+X/+Y、本回合 +X 攻击力、冻结、抽牌、获得护甲，
+  可以作用于一个目标或者一组角色；召唤衍生物（放在最右边，场上最多 7 个）；
 * **法术伤害**：你的法术造成的伤害加上你场上随从的法术伤害之和（随机飞弹则多发射几枚）；
 * 攻击：召唤失调（**冲锋**可以攻击任何目标，**突袭**可以攻击随从）、每回合一次（**风怒**两次）、
   攻击力为 0 或者被**冻结**时不能攻击、**嘲讽**（潜行的嘲讽随从不算）、不能攻击潜行随从、
@@ -17,14 +18,19 @@ import Hearthstone.Basic
 * **吸血**：随从造成伤害时为自己的英雄恢复等量生命值（被圣盾挡住的伤害不算）；
 * **剧毒**：随从对随从造成伤害（没被圣盾挡住）时直接消灭它；
 * 伤害：圣盾抵挡一次伤害；英雄的护甲先于生命值扣除；
-* 死亡结算：每个动作结束后，同时移除所有生命值为 0 的随从，再依次结算它们的亡语；
+* 触发器：「在你的回合结束时」「每当这个（友方 / 任意）随从受到伤害」「每当你施放一个法术」
+  「每当这个随从攻击」。受伤触发器在造成伤害的那个效果（一个法术、一次战斗、一轮亡语）结算完之后、
+  死亡结算之前结算，按站位从左到右，先我方后敌方；已经受到致命伤害的随从也会触发。
+  施法触发器在法术结算之前，攻击触发器在战斗伤害之前；
+* 死亡结算：每个动作结束后，同时移除所有生命值为 0 的随从，再依次结算它们的亡语，再结算受伤触发器；
   亡语可能杀死更多随从，于是重复这个过程，直到没有随从死亡（`Theorems.lean` 证明了它一定会结束）；
 * 抽牌：手牌满了爆牌，牌库空了受到递增的疲劳伤害；
-* 回合切换：结束回合时，这回合没攻击过的随从解除冻结；
+* 回合结束：先结算「在你的回合结束时」的触发器（它们可能完成斩杀，见 `State.wins`），
+  然后本回合的临时攻击力失效，这回合没攻击过的随从解除冻结；
   新回合法力上限 +1（最多 10）、回满法力、随从解除召唤失调、抽一张牌。
 
-刻意省略的（后续可以逐步加入）：亡语以外的触发器、光环、奥秘、武器、英雄技能、
-英雄攻击、召唤、随从站位选择。
+刻意省略的（后续可以逐步加入）：其他触发器（死亡、召唤、治疗……）、光环、奥秘、武器、英雄技能、
+英雄攻击、随从站位选择（召唤的随从总是放在最右边）。
 
 随机法术不在这里结算：`canPlay` 对它总是返回 `false`，所以确定性引擎只考虑
 「不靠运气」的打法。随机法术的概率语义见 `Random.lean`。
@@ -37,17 +43,18 @@ namespace Hearthstone
 
 /-! ## 伤害、治疗与增益 -/
 
-/-- 随从受到 `n` 点伤害：0 点伤害无事发生；有圣盾则只移除圣盾 -/
+/-- 随从受到 `n` 点伤害：0 点伤害无事发生；有圣盾则只移除圣盾。
+真的受到伤害时记一次「受伤」，留给受伤触发器结算。 -/
 def Minion.takeDamage (m : Minion) (n : Nat) : Minion :=
   if n = 0 then m
   else if m.divineShield then { m with divineShield := false }
-  else { m with hp := m.hp - n }
+  else { m with hp := m.hp - n, damaged := m.damaged + 1 }
 
 /-- 随从在战斗中受到 `n` 点伤害。`poisonous` 为真（剧毒）时，只要伤害没被圣盾挡住，生命值直接变成 0 -/
 def Minion.strike (m : Minion) (n : Nat) (poisonous : Bool) : Minion :=
   if n = 0 then m
   else if m.divineShield then { m with divineShield := false }
-  else { m with hp := if poisonous then 0 else m.hp - n }
+  else { m with hp := if poisonous then 0 else m.hp - n, damaged := m.damaged + 1 }
 
 /-- 对随从造成 `n` 点伤害时实际造成的伤害：被圣盾挡住就是 0。吸血按它恢复生命值。 -/
 def Minion.damageDealt (m : Minion) (n : Nat) : Nat := if m.divineShield then 0 else n
@@ -71,6 +78,7 @@ def Hit.onMinion : Hit → Minion → Minion
   | .heal n, m => m.heal n
   | .buff a h, m => m.buff a h
   | .freeze, m => { m with frozen := true }
+  | .tempAtk n, m => { m with atk := m.atk + n, tempAtk := m.tempAtk + n }
 
 /-- 一件事对英雄的作用。+X/+Y 和冻结对英雄没有作用（引擎里英雄不攻击）。 -/
 def Hit.onHero : Hit → Hero → Hero
@@ -96,6 +104,17 @@ def Player.drawOne (p : Player) : Player :=
 def Player.drawN (p : Player) : Nat → Player
   | 0 => p
   | n + 1 => p.drawOne.drawN n
+
+/-! ## 召唤 -/
+
+/-- 召唤一个衍生物到场上最右边；场上已经有 7 个随从时什么也不做 -/
+def Player.summonToken (p : Player) (t : Token) : Player :=
+  if p.board.length < maxBoard then { p with board := p.board ++ [Minion.ofToken t] } else p
+
+/-- 召唤 `n` 个衍生物 -/
+def Player.summonTokens (p : Player) (t : Token) : Nat → Player
+  | 0 => p
+  | n + 1 => (p.summonToken t).summonTokens t n
 
 /-! ## 目标 -/
 
@@ -190,6 +209,8 @@ def Effect.apply : Effect → Option Target → State → State
   | .draw n, _, s => { s with me := s.me.drawN n }
   | .gainArmor n, _, s =>
     { s with me := { s.me with hero := { s.me.hero with armor := s.me.hero.armor + n } } }
+  | .summon n tk opp, _, s =>
+    if opp then { s with opp := s.opp.summonTokens tk n } else { s with me := s.me.summonTokens tk n }
   | .both e₁ e₂, t, s => e₂.apply t (e₁.apply t s)
 
 /-- 以某一方的视角结算一个不指定目标的效果（亡语）。
@@ -198,6 +219,67 @@ def Effect.applyAs (side : Side) (e : Effect) (s : State) : State :=
   match side with
   | .friendly => e.apply none s
   | .enemy => (e.apply none s.swap).swap
+
+/-! ## 触发器 -/
+
+/-- 结算 `side` 一方第 `i` 个随从的触发器效果（以它所属一方的视角） -/
+def State.react (s : State) (side : Side) (i : Nat) : Reaction → State
+  | .gain a h => s.modifyPlayer side fun p =>
+      { p with board := updateAt (fun m : Minion => m.buff a h) p.board i }
+  | .gainTemp a => s.modifyPlayer side fun p =>
+      { p with board := updateAt (Hit.onMinion (.tempAtk a)) p.board i }
+  | .draw n => (Effect.draw n).applyAs side s
+  | .gainArmor n => (Effect.gainArmor n).applyAs side s
+  | .hero mine hits => (Effect.all (if mine then .myHeroOnly else .enemyHeroOnly) hits).applyAs side s
+  | .summon n t => (Effect.summon n t false).applyAs side s
+
+/-- 结算 `k` 次 -/
+def State.reactN (s : State) (side : Side) (i : Nat) (r : Reaction) : Nat → State
+  | 0 => s
+  | k + 1 => (s.react side i r).reactN side i r k
+
+/-- 如果 `side` 一方第 `i` 个随从有监听事件 `ev` 的触发器，就结算它 -/
+def State.fireAt (s : State) (side : Side) (ev : Event) (i : Nat) : State :=
+  match (s.player side).board[i]? with
+  | some m =>
+    match m.trigger with
+    | some tr => if tr.event = ev then s.react side i tr.reaction else s
+    | none => s
+  | none => s
+
+/-- 发生事件 `ev`：`side` 一方的随从从左到右依次结算监听它的触发器 -/
+def State.fireEvent (s : State) (side : Side) (ev : Event) : State :=
+  (List.range (s.player side).board.length).foldl (fun x i => x.fireAt side ev i) s
+
+/-- 一列随从还没结算的受伤次数之和 -/
+def dmgCount (l : List Minion) : Nat := (l.map Minion.damaged).sum
+
+/-- 一个监听事件 `ev` 的触发器（属于 `side` 一方的随从 `m`）要结算几次 -/
+def State.damageCount (s : State) (side : Side) (m : Minion) : Event → Nat
+  | .selfDamaged => m.damaged
+  | .friendlyDamaged => dmgCount (s.player side).board
+  | .anyDamaged => dmgCount s.me.board + dmgCount s.opp.board
+  | _ => 0
+
+/-- 结算 `side` 一方第 `i` 个随从的受伤触发器。次数按结算前的局面 `s₀` 计算。 -/
+def State.fireDamageAt (s₀ : State) (side : Side) (s : State) (i : Nat) : State :=
+  match (s₀.player side).board[i]? with
+  | some m =>
+    match m.trigger with
+    | some tr => s.reactN side i tr.reaction (s₀.damageCount side m tr.event)
+    | none => s
+  | none => s
+
+def Player.clearDamage (p : Player) : Player :=
+  { p with board := p.board.map fun m => { m with damaged := 0 } }
+
+/-- 结算所有受伤触发器：先我方、再敌方，各自从左到右；然后把受伤次数清零。
+触发器不对随从造成伤害，所以这一步不会产生新的受伤次数。没有随从受过伤时什么也不做。 -/
+def State.fireDamage (s : State) : State :=
+  if dmgCount s.me.board + dmgCount s.opp.board = 0 then s else
+  let s₁ := (List.range s.me.board.length).foldl (s.fireDamageAt .friendly) s
+  let s₂ := (List.range s.opp.board.length).foldl (s.fireDamageAt .enemy) s₁
+  { me := s₂.me.clearDamage, opp := s₂.opp.clearDamage }
 
 /-! ## 法术伤害 -/
 
@@ -244,20 +326,37 @@ def State.fireAll (s : State) (side : Side) : List Minion → State
   | [] => s
   | m :: ms => (s.fireDeathrattle side m).fireAll side ms
 
-/-- 一轮死亡结算：同时移除所有死亡随从，然后先结算我方、再结算敌方的亡语 -/
+/-- 一轮死亡结算：同时移除所有死亡随从，然后先结算我方、再结算敌方的亡语，
+最后结算亡语造成的伤害引发的受伤触发器 -/
 def State.deathRound (s : State) : State :=
-  ((({ me := s.me.removeDead, opp := s.opp.removeDead } : State).fireAll .friendly
+  (((({ me := s.me.removeDead, opp := s.opp.removeDead } : State).fireAll .friendly
       (s.me.board.filter Minion.isDead)).fireAll .enemy
-      (s.opp.board.filter Minion.isDead))
+      (s.opp.board.filter Minion.isDead))).fireDamage
 
 /-- 反复进行死亡结算，直到没有随从死亡；`fuel` 是最多进行的轮数 -/
 def State.resolveDeaths : Nat → State → State
   | 0, s => s
   | n + 1, s => if s.hasDead then s.deathRound.resolveDeaths n else s
 
-/-- 完整的死亡结算。亡语不会召唤随从，所以每一轮至少少一个随从，
-轮数不会超过随从总数（`Theorems.lean` 的 `State.cleanup_noDead`）。 -/
-def State.cleanup (s : State) : State := s.resolveDeaths s.minionCount
+/-- 一列随从里有亡语的个数 -/
+def drCount (l : List Minion) : Nat := (l.filter fun m => m.deathrattle.isSome).length
+
+/--
+死亡结算的轮数上界：`15 × (有亡语的随从数 + 没结算的受伤次数) + 随从总数`。
+
+每一轮死亡结算都让它严格减少（`Theorems.lean` 的 `State.deathRound_measure_lt`）：
+有亡语的随从死了，第一项至少减 15，而这一轮召唤的衍生物最多 14 个（双方各 7 个），衍生物又没有亡语；
+没有亡语触发时，没有新的伤害，也就没有召唤，随从总数严格减少。
+-/
+def State.deathMeasure (s : State) : Nat :=
+  (2 * maxBoard + 1) * (drCount s.me.board + drCount s.opp.board +
+    dmgCount s.me.board + dmgCount s.opp.board) + s.minionCount
+
+/-- 完整的死亡结算（`Theorems.lean` 的 `State.cleanup_noDead` 证明了轮数足够） -/
+def State.cleanup (s : State) : State := s.resolveDeaths s.deathMeasure
+
+/-- 一个动作的效果结算完之后：先结算受伤触发器，再进行死亡结算 -/
+def State.settle (s : State) : State := s.fireDamage.cleanup
 
 /-! ## 出牌 -/
 
@@ -282,10 +381,11 @@ def State.canPlay (s : State) (c : Card) (t : Option Target) : Bool :=
           | some e => e.targetOk true s t)
      | .randomSpell _ => false)
 
-/-- 打出一张牌的效果（不检查合法性）：法术加上法术伤害后直接结算；随从放到场上，再结算战吼 -/
+/-- 打出一张牌的效果（不检查合法性）：法术先结算「每当你施放一个法术」的触发器，
+再加上法术伤害后结算；随从放到场上，再结算战吼 -/
 def State.resolveCard (s : State) (c : Card) (t : Option Target) : State :=
   match c.kind with
-  | .spell e => (e.boost s.me.spellDamage).apply t s
+  | .spell e => (e.boost s.me.spellDamage).apply t (s.fireEvent .friendly .castSpell)
   | .minion spec =>
     (match spec.battlecry with
      | none => s.summon (Minion.ofSpec c.name spec)
@@ -349,11 +449,17 @@ def State.combat (s : State) (m : Minion) (ai : Nat) : Target → State
          ).lifesteal .enemy e.lifesteal (m.damageDealt e.atk)))
   | _ => (s.dealDamage (.hero .enemy) m.atk).lifesteal .friendly m.lifesteal m.atk
 
+/-- 攻击的结算：标记攻击者，结算它的攻击触发器，然后战斗。
+战斗用的是触发器结算之后攻击者的属性（`m` 只在找不到攻击者时备用，实际不会发生）。 -/
+def State.doAttack (s : State) (m : Minion) (ai : Nat) (d : Target) : State :=
+  let s' := (s.markAttacked ai).fireAt .friendly .attacks ai
+  s'.combat ((s'.me.board[ai]?).getD m) ai d
+
 /-- 我方第 `ai` 个随从攻击 `d`（尚未进行死亡结算） -/
 def State.attack (s : State) (ai : Nat) (d : Target) : Option State :=
   match s.me.board[ai]? with
   | none => none
-  | some m => if s.attackOk m d then some ((s.markAttacked ai).combat m ai d) else none
+  | some m => if s.attackOk m d then some (s.doAttack m ai d) else none
 
 /-! ## 一步与多步 -/
 
@@ -369,10 +475,10 @@ def State.stepCore (s : State) : Action → Option State
   | .play i t => s.play i t
   | .attack i d => s.attack i d
 
-/-- 执行一个动作：游戏已结束或动作不合法时返回 `none`；否则结算并进行死亡结算 -/
+/-- 执行一个动作：游戏已结束或动作不合法时返回 `none`；否则结算，再结算受伤触发器和死亡 -/
 def State.step (s : State) (a : Action) : Option State :=
   if s.gameOver || !s.wellFormed a then none
-  else (s.stepCore a).map State.cleanup
+  else (s.stepCore a).map State.settle
 
 /-- 依次执行一串动作；任何一步不合法则整体为 `none` -/
 def State.run (s : State) : List Action → Option State
@@ -382,10 +488,17 @@ def State.run (s : State) : List Action → Option State
     | some s' => s'.run as
     | none => none
 
-/-- 这串动作合法，并且执行完之后当前玩家获胜（即：这是一个斩杀） -/
+/-- 结束回合时先发生的事：结算「在你的回合结束时」的触发器。游戏已经结束时什么也不做。 -/
+def State.finishTurn (s : State) : State :=
+  if s.gameOver then s else (s.fireEvent .friendly .endOfTurn).settle
+
+/-- 当前玩家获胜：对手已经死了，或者结束回合时的触发器打死了对手（自己都没死） -/
+def State.wins (s : State) : Bool := s.finishTurn.won
+
+/-- 这串动作合法，并且执行完之后（算上回合结束时的触发器）当前玩家获胜：这是一个斩杀 -/
 def State.isLethal (s : State) (as : List Action) : Bool :=
   match s.run as with
-  | some s' => s'.won
+  | some s' => s'.wins
   | none => false
 
 /-! ## 回合切换 -/
@@ -400,8 +513,13 @@ def Player.startTurn (p : Player) : Player :=
       mana := min (p.maxMana + 1) maxManaCap,
       board := p.board.map (fun m : Minion => { m with sick := false, attacks := 0 }) }).drawOne
 
-/-- 结束回合：交换双方，新的当前玩家开始回合 -/
+/-- 本回合的临时攻击力失效 -/
+def Player.clearTemp (p : Player) : Player :=
+  { p with board := p.board.map fun m => { m with atk := m.atk - m.tempAtk, tempAtk := 0 } }
+
+/-- 结束回合：结算回合结束时的触发器，临时攻击力失效，然后交换双方，新的当前玩家开始回合 -/
 def State.endTurn (s : State) : State :=
-  { me := s.opp.startTurn, opp := s.me.endTurn }
+  let s' := s.finishTurn
+  { me := s'.opp.clearTemp.startTurn, opp := s'.me.clearTemp.endTurn }
 
 end Hearthstone

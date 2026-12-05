@@ -1,5 +1,6 @@
 import Hearthstone.Basic
 import Hearthstone.Rules
+import Hearthstone.Frame
 import Hearthstone.RealCards
 import Hearthstone.Theorems
 import Hearthstone.Solver
