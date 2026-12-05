@@ -81,7 +81,7 @@ def RandomEffect.resolve : RandomEffect → State → Dist State
 /-! ## 带随机性的一步 -/
 
 /-- 打出一张随机法术（不指定目标）。确定性引擎不处理随机法术，这里补上：
-检查法力，支付费用，结算随机效果，再对每个可能的结果进行死亡结算。 -/
+检查法力，支付费用，加上法术伤害（多发射几枚飞弹）后结算随机效果，再对每个可能的结果进行死亡结算。 -/
 def State.playRandom (s : State) : Action → Option (Dist State)
   | .play i none =>
     match s.me.hand[i]? with
@@ -90,7 +90,7 @@ def State.playRandom (s : State) : Action → Option (Dist State)
       match c.kind with
       | .randomSpell r =>
         if s.gameOver || !decide (c.cost ≤ s.me.mana) then none
-        else some (Dist.mapOut State.cleanup (r.resolve (s.spend i c)))
+        else some (Dist.mapOut State.cleanup ((r.boost s.me.spellDamage).resolve (s.spend i c)))
       | _ => none
   | _ => none
 
@@ -296,17 +296,17 @@ theorem State.playRandom_spec {s : State} {a : Action} {d : Dist State}
         · contradiction
         · simp only [Option.some.injEq] at h
           subst h
-          refine ⟨Dist.isProb_mapOut _ (RandomEffect.resolve_isProb r _), fun y hy => ?_⟩
+          refine ⟨Dist.isProb_mapOut _ (RandomEffect.resolve_isProb _ _), fun y hy => ?_⟩
           obtain ⟨px, hpx, rfl⟩ := Dist.mem_mapOut hy
           show px.2.cleanup.budget < s.budget
           have hi : i < s.me.hand.length := (List.getElem?_eq_some_iff.mp hc).1
           have h1 := State.cleanup_budget px.2
           have h2 : px.2.budget = (s.spend i c).budget := by
-            unfold State.budget; rw [RandomEffect.resolve_me r _ hpx]
+            unfold State.budget; rw [RandomEffect.resolve_me _ _ hpx]
           have h3 : (s.spend i c).me.cards + 1 = s.me.cards := by
             simp only [State.spend, Player.cards, List.length_eraseIdx_of_lt hi]
             omega
-          have h4 : readyCount (s.spend i c).me.board = readyCount s.me.board := rfl
+          have h4 : potential (s.spend i c).me.board = potential s.me.board := rfl
           unfold State.budget at h1 h2 ⊢
           omega
       · contradiction

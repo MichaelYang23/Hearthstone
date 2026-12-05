@@ -15,7 +15,8 @@ import Hearthstone.Random
 * 一些「怎么打都不行」的结论。它们由搜索器的完备性（`Solver.lean`）
   和回合内动作数的上界（`TurnBound.lean`）保证，不限步数。
 
-谜题五、六有随机效果，答案是一个精确的概率（`Random.lean`），由 `decide +kernel` 让内核算出。
+谜题五、六、九有随机效果，答案是一个精确的概率（`Random.lean`），由 `decide +kernel` 让内核算出。
+谜题七到九展示新加入的关键词：吸血、剧毒、风怒、扰魔、法术伤害。
 
 想看搜索器找到的解，可以把文件里的 `#eval` 打开。
 -/
@@ -28,7 +29,7 @@ open Hearthstone Hearthstone.RealCards
 
 对手 11 血，场上一个铁鬃灰熊（3/3 嘲讽）。
 我方 6 费，场上一个可以攻击的冰风雪人（4/5）；手牌：狼骑兵（3 费 3/1 冲锋）、
-心灵震爆（2 费，对敌方英雄造成 5 点伤害）、神圣惩击（1 费，造成 2 点伤害）。
+心灵震爆（2 费，对敌方英雄造成 5 点伤害）、神圣惩击（经典模式版本，1 费，造成 2 点伤害）。
 
 伤害一共 4 + 3 + 5 + 2 = 14，灰熊要吃掉 3 点，剩下 11 点刚好够。
 顺手的打法是让雪人去撞嘲讽、狼骑兵冲脸，但这样打脸只有 3 + 5 + 2 = 10 点。
@@ -38,7 +39,7 @@ open Hearthstone Hearthstone.RealCards
 def puzzle1 : State where
   me :=
     { mana := 6, maxMana := 6
-      hand := [wolfrider, mindBlast, holySmite]
+      hand := [wolfrider, mindBlast, holySmite_vanilla]
       board := [chillwindYeti.toMinion] }
   opp :=
     { hero := { hp := 11 }
@@ -255,6 +256,121 @@ theorem puzzle6_shot_face : puzzle6.lethalProbAfter (.play 1 (some (.hero .enemy
 
 /-- 确定性引擎不打随机牌，所以它说「没有斩杀」 -/
 theorem puzzle6_no_deterministic_lethal : puzzle6.hasLethal = false := by decide
+
+/-! ## 谜题七：吸血续命
+
+对手 4 血，没有随从。我方只剩 3 血，3 费，场上一个可以攻击的死鳞骑士（1/1 吸血）；
+手牌：地狱烈焰（3 费，对**所有**角色造成 3 点伤害）。
+
+地狱烈焰也会打我方英雄。先放地狱烈焰，双方同时死亡，是平局，不算斩杀。
+正解是先让死鳞骑士打脸：吸血给我方恢复 1 点（3 → 4），对手 4 → 3；
+再放地狱烈焰：对手 3 → 0，我方 4 → 1。
+-/
+
+def puzzle7 : State where
+  me :=
+    { hero := { hp := 3 }, mana := 3, maxMana := 3
+      hand := [hellfire]
+      board := [deadscaleKnight.toMinion] }
+  opp := { hero := { hp := 4 } }
+
+def solution7 : List Action :=
+  [ .attack 0 (.hero .enemy),   -- 死鳞骑士打脸，吸血：我方 3 → 4，对手 4 → 3
+    .play 0 none ]              -- 地狱烈焰：对手 3 → 0，我方 4 → 1
+
+theorem puzzle7_lethal : puzzle7.isLethal solution7 = true := by decide
+
+/-- 先放地狱烈焰：之后无论怎么打都赢不了 -/
+theorem puzzle7_hellfire_first_fails :
+    ∀ as : List Action, puzzle7.isLethal (.play 0 none :: as) = false :=
+  State.no_lethal_after (pre := [.play 0 none]) (by decide)
+
+/-- 把死鳞骑士换成没有吸血的小精灵（1/1）：不存在斩杀。吸血是必需的。 -/
+def puzzle7NoLifesteal : State :=
+  { puzzle7 with me := { puzzle7.me with board := [wisp.toMinion] } }
+
+theorem puzzle7NoLifesteal_no_lethal : ∀ as : List Action, puzzle7NoLifesteal.isLethal as = false :=
+  State.no_lethal (by decide)
+
+/-! ## 谜题八：剧毒开路，风怒打脸
+
+对手 12 血，场上一个深渊滑行者索苟斯（5/9 嘲讽**扰魔**）。
+我方 4 费，场上两个可以攻击的随从：自动漩涡打击装置（3/2 **风怒**）和深渊巨蟒（2/1 **剧毒**）；
+手牌：火球术（4 费，造成 6 点伤害）。
+
+索苟斯有扰魔，火球术选不了它，只能打脸。9 点生命的嘲讽靠普通攻击拆不掉，
+但剧毒随从只要碰到它就能消灭它。之后风怒随从可以打脸两次：6 + 3 + 3 = 12。
+-/
+
+def puzzle8 : State where
+  me :=
+    { mana := 4, maxMana := 4
+      hand := [fireball]
+      board := [whirlingZapOMatic.toMinion, pitSnake.toMinion] }
+  opp :=
+    { hero := { hp := 12 }
+      board := [soggothTheSlitherer.toMinion] }
+
+def solution8 : List Action :=
+  [ .play 0 (some (.hero .enemy)),      -- 火球术打脸，对手 12 → 6
+    .attack 1 (.minion .enemy 0),       -- 深渊巨蟒（剧毒）消灭索苟斯
+    .attack 0 (.hero .enemy),           -- 风怒第一次，对手 6 → 3
+    .attack 0 (.hero .enemy) ]          -- 风怒第二次，对手 3 → 0
+
+theorem puzzle8_lethal : puzzle8.isLethal solution8 = true := by decide
+
+/-- 扰魔：火球术不能以索苟斯为目标 -/
+theorem puzzle8_fireball_elusive : puzzle8.step (.play 0 (some (.minion .enemy 0))) = none := by
+  decide
+
+/-- 让风怒随从去撞索苟斯：之后无论怎么打都斩杀不了 -/
+theorem puzzle8_zap_trade_fails :
+    ∀ as : List Action, puzzle8.isLethal (.attack 0 (.minion .enemy 0) :: as) = false :=
+  State.no_lethal_after (pre := [.attack 0 (.minion .enemy 0)]) (by decide)
+
+/-- 把深渊巨蟒换成攻击力更高、但没有剧毒的血沼迅猛龙（3/2）：不存在斩杀。剧毒是必需的。 -/
+def puzzle8NoPoison : State :=
+  { puzzle8 with me := { puzzle8.me with
+      board := [whirlingZapOMatic.toMinion, bloodfenRaptor.toMinion] } }
+
+theorem puzzle8NoPoison_no_lethal : ∀ as : List Action, puzzle8NoPoison.isLethal as = false :=
+  State.no_lethal (by decide)
+
+/-! ## 谜题九：法术伤害多一枚飞弹
+
+对手 6 血，场上一个小精灵（1/1）。
+我方 3 费，场上一个可以攻击的血沼迅猛龙（3/2）；
+手牌：狗头人地卜师（2 费 2/2，**法术伤害 +1**）、奥术飞弹（1 费，3 枚飞弹）。
+
+法术伤害 +1 让奥术飞弹多发射一枚。迅猛龙打脸（6 → 3），地卜师上场，再放 4 枚飞弹：
+小精灵最多挡掉 1 枚（它挨一下就死了），至少 3 枚打中英雄，**必杀**。
+
+* 不下地卜师直接放飞弹：3 枚必须全中英雄，概率 1/8；
+* 迅猛龙去撞小精灵：剩下的伤害最多 4 点，概率 0。
+-/
+
+def puzzle9 : State where
+  me :=
+    { mana := 3, maxMana := 3
+      hand := [koboldGeomancer, arcaneMissiles]
+      board := [bloodfenRaptor.toMinion] }
+  opp :=
+    { hero := { hp := 6 }
+      board := [wisp.toMinion] }
+
+theorem puzzle9_prob : puzzle9.lethalProb = 1 := by decide +kernel
+
+/-- 迅猛龙先打脸：必杀（之后先下地卜师，再放飞弹） -/
+theorem puzzle9_face_first : puzzle9.lethalProbAfter (.attack 0 (.hero .enemy)) = 1 := by
+  decide +kernel
+
+/-- 不下地卜师，先放飞弹：1/8 -/
+theorem puzzle9_missiles_first : puzzle9.lethalProbAfter (.play 1 none) = 1 / 8 := by
+  decide +kernel
+
+/-- 迅猛龙撞小精灵：0 -/
+theorem puzzle9_trade_first : puzzle9.lethalProbAfter (.attack 0 (.minion .enemy 0)) = 0 := by
+  decide +kernel
 
 /-! ## 两个引擎是一致的
 

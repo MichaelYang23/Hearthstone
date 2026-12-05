@@ -155,55 +155,171 @@ def plain(text: str, cjk: bool = False) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
-N = r"(\d+)"
-# Effects that work as a spell, a battlecry, or (untargeted ones) a deathrattle.
-EFFECTS: list[tuple[str, callable, bool]] = [
-    # (regex on lower-cased text, Lean term, needs a target)
-    (rf"deal {N} damage\.", lambda m: f".damage {m[1]}", True),
-    (rf"deal {N} damage to all enemy minions\.", lambda m: f".damageEnemyMinions {m[1]}", False),
-    (rf"deal {N} damage to all enemies\.", lambda m: f".damageAllEnemies {m[1]}", False),
-    (rf"deal {N} damage to the enemy hero\.", lambda m: f".damageEnemyHero {m[1]}", False),
-    (rf"deal {N} damage to all minions\.", lambda m: f".damageAllMinions {m[1]}", False),
-    (rf"give a minion \+{N}/\+{N}\.", lambda m: f".buff {m[1]} {m[2]}", True),
-    # Blessing of Kings: "Give a minion +4/+4. (+4 Attack/+4 Health)"
-    (rf"give a minion \+{N}/\+{N}\. \(\+{N} attack/\+{N} health\)",
-     lambda m: f".buff {m[1]} {m[2]}" if (m[1], m[2]) == (m[3], m[4]) else None, True),
-    (r"draw a card\.", lambda m: ".draw 1", False),
-    (rf"draw {N} cards\.", lambda m: f".draw {m[1]}", False),
-]
-RANDOM_EFFECTS = [
-    (rf"deal {N} damage randomly split among all (?:enemy characters|enemies)\.",
-     lambda m: f".missiles {m[1]}"),
-]
+# A card effect is parsed into a small tree that mirrors the Lean `Effect`:
+#   ("target", scope, hits)  ("all", group, hits)  ("draw", n)  ("armor", n)
+# and a hit is ("damage", n) / ("heal", n) / ("buff", atk, hp) / ("freeze",).
+# A card text is a sequence of sentences; each sentence is one clause, and the clauses
+# are chained with `Effect.both` (resolved in order).
 
-SUPPORTED_KEYWORDS = {"taunt": "taunt", "charge": "charge", "divine shield": "divineShield"}
-KEYWORD_MECHANICS = {"taunt": "TAUNT", "charge": "CHARGE", "divine shield": "DIVINE_SHIELD"}
-# Mechanics that may appear on an imported card. Anything else rules the card out.
-ALLOWED_MECHANICS = {"TAUNT", "CHARGE", "DIVINE_SHIELD", "BATTLECRY", "DEATHRATTLE",
-                     "AFFECTED_BY_SPELL_POWER", "ImmuneToSpellpower"}
-# Keywords that are recognised (for the coverage report) but not modelled yet.
-OTHER_KEYWORDS = ["rush", "lifesteal", "poisonous", "windfury", "stealth", "reborn",
-                  "elusive", r"spell damage \+\d+", "mega-windfury", "immune"]
+# Single-target phrases after "deal N damage" / "restore N health" (empty: any character).
+SCOPES = {
+    "": "character", " to a character": "character", " to a minion": "minion",
+    " to an enemy minion": "enemyMinion", " to an enemy": "enemyCharacter",
+    " to an enemy character": "enemyCharacter", " to a friendly minion": "friendlyMinion",
+}
+# Area phrases: the Lean `Group` constant (from the point of view of the card's owner).
+GROUPS = {
+    " to all enemy minions": "enemyMinionsOnly", " to all enemies": "enemies",
+    " to all enemy characters": "enemies", " to the enemy hero": "enemyHeroOnly",
+    " to all minions": "allMinions", " to all characters": "everyone",
+    " to your hero": "myHeroOnly", " to all friendly characters": "friendlies",
+    " to each hero": "heroes", " to both heroes": "heroes",
+}
+FREEZE_SCOPES = {"a character": "character", "a minion": "minion", "an enemy": "enemyCharacter",
+                 "an enemy character": "enemyCharacter", "an enemy minion": "enemyMinion"}
+FREEZE_GROUPS = {"all enemy minions": "enemyMinionsOnly", "all minions": "allMinions",
+                 "all enemies": "enemies"}
+BUFF_SCOPES = {"a minion": "minion", "a friendly minion": "friendlyMinion"}
 
 
-def match_effect(text: str, untargeted_only: bool = False) -> str | None:
-    for pattern, make, targeted in EFFECTS:
-        if untargeted_only and targeted:
-            continue
-        m = re.fullmatch(pattern, text)
-        if m:
-            return make(m)
+def parse_clause(c: str):
+    if m := re.fullmatch(r"(deal|restore) (\d+) (damage|health)(.*?)( and freeze (?:it|them))?", c):
+        verb, n, noun, where, freeze = m.groups()
+        if (verb, noun) not in {("deal", "damage"), ("restore", "health")}:
+            return None
+        if freeze and verb != "deal":
+            return None
+        hits = [("damage" if verb == "deal" else "heal", int(n))] + ([("freeze",)] if freeze else [])
+        if where in SCOPES and freeze != " and freeze them":
+            return ("target", SCOPES[where], hits)
+        if where in GROUPS and freeze != " and freeze it":
+            return ("all", GROUPS[where], hits)
+        return None
+    if m := re.fullmatch(r"freeze (.*)", c):
+        if m[1] in FREEZE_SCOPES:
+            return ("target", FREEZE_SCOPES[m[1]], [("freeze",)])
+        if m[1] in FREEZE_GROUPS:
+            return ("all", FREEZE_GROUPS[m[1]], [("freeze",)])
+        return None
+    if m := re.fullmatch(r"give (a minion|a friendly minion) \+(\d+)/\+(\d+)", c):
+        return ("target", BUFF_SCOPES[m[1]], [("buff", int(m[2]), int(m[3]))])
+    if c == "draw a card":
+        return ("draw", 1)
+    if m := re.fullmatch(r"draw (\d+) cards", c):
+        return ("draw", int(m[1]))
+    if m := re.fullmatch(r"gain (\d+) armor", c):
+        return ("armor", int(m[1]))
     return None
 
 
-def split_keywords(text: str, keywords: list[str]) -> tuple[list[str], str] | None:
-    """Split a leading run of keywords ("Taunt. Divine Shield" / "Taunt, Charge") off the text."""
-    alt = "|".join(keywords)
-    m = re.match(rf"((?:(?:{alt})(?:[.,]? |[.,]?$))*)(.*)", text)
-    if not m:
+def parse_effect(text: str) -> list | None:
+    """The clauses of a whole effect text ("deal 3 damage. draw a card."), or None.
+
+    At most one clause may take a target: the target chosen when the card is played."""
+    # Blessing of Kings repeats its buff: "Give a minion +4/+4. (+4 Attack/+4 Health)"
+    repeated = None
+    if m := re.fullmatch(r"(.*\.) \(\+(\d+) attack/\+(\d+) health\)", text):
+        text, repeated = m[1], ("buff", int(m[2]), int(m[3]))
+    if not text.endswith("."):
         return None
-    found = re.findall(alt, m[1])
-    return found, m[2]
+    clauses = []
+    for sentence in text[:-1].split(". "):
+        clause = parse_clause(sentence)
+        if clause is None:
+            return None
+        clauses.append(clause)
+    if repeated and (len(clauses) != 1 or clauses[0][0] != "target" or clauses[0][2] != [repeated]):
+        return None
+    if sum(1 for c in clauses if c[0] == "target") > 1:
+        return None
+    return clauses
+
+
+def lean_hit(h: tuple) -> str:
+    return {"damage": lambda: f".damage {h[1]}", "heal": lambda: f".heal {h[1]}",
+            "buff": lambda: f".buff {h[1]} {h[2]}", "freeze": lambda: ".freeze"}[h[0]]()
+
+
+def lean_clause(c: tuple) -> str:
+    hits = lambda hs: "[" + ", ".join(lean_hit(h) for h in hs) + "]"
+    if c[0] == "target":
+        return f".target .{c[1]} {hits(c[2])}"
+    if c[0] == "all":
+        return f".all .{c[1]} {hits(c[2])}"
+    if c[0] == "draw":
+        return f".draw {c[1]}"
+    return f".gainArmor {c[1]}"
+
+
+def lean_effect(clauses: list) -> str:
+    """Chain clauses with `Effect.both`, right-nested: `.both e₁ (.both e₂ e₃)`."""
+    if len(clauses) == 1:
+        return lean_clause(clauses[0])
+    return f".both ({lean_clause(clauses[0])}) ({lean_effect(clauses[1:])})"
+
+
+def hits_of(clauses: list) -> list:
+    return [h for c in clauses if c[0] in ("target", "all") for h in c[2]]
+
+
+RANDOM_EFFECTS = [
+    (rf"deal (\d+) damage randomly split among all (?:enemy characters|enemies)\.",
+     lambda m: f".missiles {m[1]}"),
+]
+
+# Minion keywords that the engine models: text (lower case) -> (mechanic tag, MinionSpec field).
+KEYWORDS = {
+    "taunt": ("TAUNT", "taunt"), "charge": ("CHARGE", "charge"),
+    "divine shield": ("DIVINE_SHIELD", "divineShield"), "rush": ("RUSH", "rush"),
+    "windfury": ("WINDFURY", "windfury"), "lifesteal": ("LIFESTEAL", "lifesteal"),
+    "poisonous": ("POISONOUS", "poisonous"), "stealth": ("STEALTH", "stealth"),
+    "elusive": ("ELUSIVE", "elusive"),
+}
+SPELL_DAMAGE = re.compile(r"spell damage \+(\d+)")
+# Mechanics that may appear on an imported card. Anything else rules the card out.
+MINION_MECHANICS = {m for m, _ in KEYWORDS.values()} | {"SPELLPOWER", "BATTLECRY", "DEATHRATTLE", "FREEZE"}
+SPELL_MECHANICS = {"FREEZE"}
+# Split-damage spells carry ImmuneToSpellpower: spell damage adds missiles instead.
+RANDOM_SPELL_MECHANICS = {"ImmuneToSpellpower"}
+ALLOWED_MECHANICS = MINION_MECHANICS | SPELL_MECHANICS | RANDOM_SPELL_MECHANICS
+
+BOLD_KEYWORD = re.compile(r"\s*<b>([^<:]+)</b>[.,]?")
+
+
+def leading_keywords(raw: str) -> tuple[list[str], str]:
+    """Split the leading bold keywords off a raw card text:
+    "<b>Taunt</b>\n<b>Battlecry:</b> ..." -> (["taunt"], "\n<b>Battlecry:</b> ...")."""
+    raw = raw.replace("[x]", "").replace("\u00a0", " ")
+    found = []
+    while m := BOLD_KEYWORD.match(raw):
+        # One bold run can list several keywords: "<b>Charge, Divine Shield, Taunt, Windfury</b>"
+        found += [re.sub(r"\s+", " ", k).strip().lower() for k in m[1].split(",")]
+        raw = raw[m.end():]
+    return found, raw
+
+
+def damage_marks(raw: str) -> list[str]:
+    """How the damage numbers are written in the raw text: "$3" (affected by spell damage) or "3"."""
+    return re.findall(r"[Dd]eal (\S+?) damage", raw.replace("\u00a0", " "))
+
+
+def minion_effect(rest: str) -> tuple[str, list] | None | bool:
+    """The battlecry or deathrattle of a minion text without its keywords:
+    ("battlecry", clauses) / ("deathrattle", clauses), False for no text, None if unsupported."""
+    if not rest:
+        return False
+    for head in ("battlecry", "deathrattle"):
+        if rest.startswith(head + ": "):
+            clauses = parse_effect(rest[len(head) + 2:])
+            if clauses is None:
+                return None
+            if head == "deathrattle" and any(c[0] == "target" for c in clauses):
+                return None  # deathrattles cannot target
+            return head, clauses
+    return None
+
+
+ZH_NUMERALS = {"二": 2, "两": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9, "十": 10}
 
 
 @dataclass
@@ -215,52 +331,78 @@ def translate(card: dict) -> Translation | None:
     """The Lean `CardKind` of a card, or None if the engine cannot represent it exactly."""
     if card["type"] not in ("MINION", "SPELL"):
         return None
+    if any(k in card for k in ("overload", "hideStats", "hideCost", "questReward")):
+        return None
     mechanics = set(card.get("mechanics", []))
-    if not mechanics <= ALLOWED_MECHANICS:
+    raw = card.get("text", {}).get("enUS", "")
+    text = plain(raw).lower()
+    # The two texts must carry the same numbers: guards against one locale missing a
+    # sentence (one printing's English text lacks the "Gain 3 Armor to upgrade" note).
+    zh = plain(card.get("text", {}).get("zhCN", ""), cjk=True)
+    # Small counts are written in Chinese numerals there: "抽两张牌" (draw 2 cards).
+    zh = re.sub(r"([二两三四五六七八九十])张", lambda m: f"{ZH_NUMERALS[m[1]]}张", zh)
+    if sorted(re.findall(r"\d+", text)) != sorted(re.findall(r"\d+", zh)):
         return None
-    if any(k in card for k in ("overload", "spellDamage", "hideStats", "hideCost", "questReward")):
-        return None
-    text = plain(card.get("text", {}).get("enUS", "")).lower()
 
     if card["type"] == "SPELL":
-        eff = match_effect(text)
-        if eff:
-            return Translation(f".spell ({eff})")
+        if "spellDamage" in card:
+            return None
         for pattern, make in RANDOM_EFFECTS:
             m = re.fullmatch(pattern, text)
-            if m:
+            # The missile count must be written "$N": spell damage adds missiles.
+            if m and mechanics <= RANDOM_SPELL_MECHANICS and damage_marks(raw) == [f"${m[1]}"]:
                 return Translation(f".randomSpell ({make(m)})")
-        return None
+        clauses = parse_effect(text)
+        if clauses is None or not mechanics <= SPELL_MECHANICS:
+            return None
+        # Every damage number must be marked "$" (spell damage applies to it).
+        if any(not mark.startswith("$") for mark in damage_marks(raw)):
+            return None
+        if ("FREEZE" in mechanics) != (("freeze",) in hits_of(clauses)):
+            return None
+        return Translation(f".spell ({lean_effect(clauses)})")
 
     # Minion: keywords, then at most one battlecry or deathrattle.
-    split = split_keywords(text, list(SUPPORTED_KEYWORDS))
-    if split is None:
+    if not mechanics <= MINION_MECHANICS or "$" in raw:
         return None
-    keywords, rest = split
+    keywords, rest_raw = leading_keywords(raw)
     fields = [f"atk := {card['attack']}", f"hp := {card['health']}"]
-    for kw in SUPPORTED_KEYWORDS:
-        has_text = kw in keywords
-        if has_text != (KEYWORD_MECHANICS[kw] in mechanics):
+    spell_damage = 0
+    for kw in keywords:
+        if m := SPELL_DAMAGE.fullmatch(kw):
+            if spell_damage:
+                return None
+            spell_damage = int(m[1])
+        elif kw not in KEYWORDS:
+            return None
+    if len(set(keywords)) != len(keywords):
+        return None
+    for kw, (mech, field) in KEYWORDS.items():
+        if (kw in keywords) != (mech in mechanics):
             return None  # text and mechanics disagree: do not guess
-        if has_text:
-            fields.append(f"{SUPPORTED_KEYWORDS[kw]} := true")
-    battlecry = deathrattle = None
-    if rest.startswith("battlecry: "):
-        battlecry = match_effect(rest[len("battlecry: "):])
-        if battlecry is None:
-            return None
-        fields.append(f"battlecry := some ({battlecry})")
-    elif rest.startswith("deathrattle: "):
-        deathrattle = match_effect(rest[len("deathrattle: "):], untargeted_only=True)
-        if deathrattle is None:
-            return None
-        fields.append(f"deathrattle := some ({deathrattle})")
-    elif rest:
+        if kw in keywords:
+            fields.append(f"{field} := true")
+    if spell_damage != card.get("spellDamage", 0) or bool(spell_damage) != ("SPELLPOWER" in mechanics):
         return None
-    if (battlecry is not None) != ("BATTLECRY" in mechanics):
+    if spell_damage:
+        fields.append(f"spellDamage := {spell_damage}")
+    effect = minion_effect(plain(rest_raw).lower())
+    if effect is None:
         return None
-    if (deathrattle is not None) != ("DEATHRATTLE" in mechanics):
+    head, clauses = effect if effect else (None, [])
+    if (head == "battlecry") != ("BATTLECRY" in mechanics):
         return None
+    if (head == "deathrattle") != ("DEATHRATTLE" in mechanics):
+        return None
+    if ("FREEZE" in mechanics) != (("freeze",) in hits_of(clauses)):
+        return None
+    # Damage dealt by a minion's own effect would trigger its lifesteal / poisonous and
+    # break its stealth; the engine applies those keywords only in combat, so leave such cards out.
+    if any(h[0] == "damage" for h in hits_of(clauses)) and \
+            any(k in keywords for k in ("lifesteal", "poisonous", "stealth")):
+        return None
+    if head:
+        fields.append(f"{head} := some ({lean_effect(clauses)})")
     return Translation(".minion { " + ", ".join(fields) + " }")
 
 
@@ -359,8 +501,9 @@ def render_lean(entries: list[Entry], header: dict) -> str:
         "每张卡牌的定义名取自英文名（驼峰式）。同名但数值不同的版本（比如经典模式的旧版本）",
         "加上扩展包后缀，比如 `flamestrike_vanilla`。卡牌的 `name` 字段是简体中文名。",
         "",
-        "与真实游戏的差别都来自引擎本身（见 `Rules.lean`），例如没有法术伤害、",
-        "同时死亡的亡语按站位而不是按打出顺序结算。",
+        "与真实游戏的差别都来自引擎本身（见 `Rules.lean`），例如同时死亡的亡语按站位",
+        "而不是按打出顺序结算。吸血、剧毒、潜行在引擎里只在战斗中起作用，所以战吼或亡语",
+        "会造成伤害的吸血、剧毒、潜行随从没有收录。",
         "-/",
         "",
         "namespace Hearthstone.RealCards",
@@ -410,22 +553,16 @@ def template(text: str) -> str:
     return re.sub(r"\d+", "N", plain(text))
 
 
-def missing_keyword(card: dict) -> str | None:
-    """For a minion that would be importable if one unsupported keyword were modelled: that keyword."""
-    if card["type"] != "MINION":
+def missing_keyword(card: dict, imported: set[str]) -> str | None:
+    """For a minion that is not imported only because of one unsupported leading keyword
+    (its other keywords and its battlecry / deathrattle are supported): that keyword."""
+    if card["type"] != "MINION" or card["id"] in imported:
         return None
-    text = plain(card.get("text", {}).get("enUS", "")).lower()
-    split = split_keywords(text, list(SUPPORTED_KEYWORDS) + OTHER_KEYWORDS)
-    if split is None:
+    keywords, rest_raw = leading_keywords(card.get("text", {}).get("enUS", ""))
+    others = {k for k in keywords if k not in KEYWORDS and not SPELL_DAMAGE.fullmatch(k)}
+    if len(others) != 1 or minion_effect(plain(rest_raw).lower()) is None:
         return None
-    keywords, rest = split
-    others = sorted({re.sub(r" \+\d+", "", k) for k in keywords if k not in SUPPORTED_KEYWORDS})
-    if len(others) != 1:
-        return None
-    if rest and not (rest.startswith("battlecry: ") and match_effect(rest[11:])) \
-            and not (rest.startswith("deathrattle: ") and match_effect(rest[13:], True)):
-        return None
-    return others[0]
+    return others.pop()
 
 
 def render_coverage(cards: list[dict], entries: list[Entry], header: dict) -> str:
@@ -437,7 +574,7 @@ def render_coverage(cards: list[dict], entries: list[Entry], header: dict) -> st
     rest = [c for c in cards if c["id"] not in imp_ids and c["type"] in ("MINION", "SPELL")]
     mech = Counter(m for c in rest for m in set(c.get("mechanics", [])) - ALLOWED_MECHANICS)
     no_mech = sum(1 for c in rest if not (set(c.get("mechanics", [])) - ALLOWED_MECHANICS))
-    one_kw = Counter(k for c in cards if (k := missing_keyword(c)))
+    one_kw = Counter(k for c in cards if (k := missing_keyword(c, imp_ids)))
     templates = Counter(template(c["text"]["enUS"]) for c in rest if c.get("text"))
 
     L = [
@@ -465,7 +602,7 @@ def render_coverage(cards: list[dict], entries: list[Entry], header: dict) -> st
         "### 只差一个关键词的随从",
         "",
         "这些随从的描述只有关键词（可能再加一个已支持的战吼或亡语），而且恰好有一个关键词引擎还不支持。",
-        "实现这个关键词，就能多收录这么多张：",
+        "实现这个关键词，最多能多收录这么多张（卡牌还要通过其余检查，比如机制标签与描述一致）：",
         "",
         "| 关键词 | 卡牌数 |",
         "|---|---|",
