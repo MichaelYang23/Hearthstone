@@ -16,7 +16,10 @@ import Hearthstone.Basic
 * 回合切换：法力上限 +1（最多 10）、回满法力、随从解除疲劳、抽一张牌。
 
 刻意省略的（后续可以逐步加入）：亡语以外的触发器、光环、奥秘、武器、英雄技能、
-风怒、冻结、法术伤害、随从站位选择、随机效果。
+风怒、冻结、法术伤害、随从站位选择。
+
+随机法术不在这里结算：`canPlay` 对它总是返回 `false`，所以确定性引擎只考虑
+「不靠运气」的打法。随机法术的概率语义见 `Random.lean`。
 
 同时死亡的随从，亡语的结算顺序是：先当前玩家的随从（从左到右），再对手的随从（从左到右）。
 （真实游戏里按随从的打出顺序结算；这里没有记录打出顺序。）
@@ -183,7 +186,8 @@ def State.spend (s : State) (idx : Nat) (c : Card) : State :=
 def State.summon (s : State) (m : Minion) : State :=
   { s with me := { s.me with board := s.me.board ++ [m] } }
 
-/-- 这张牌能否以目标 `t` 打出：法力够、目标合法、随从有空位 -/
+/-- 这张牌能否以目标 `t` 打出：法力够、目标合法、随从有空位。
+随机法术在确定性引擎里不能打出（见 `Random.lean`）。 -/
 def State.canPlay (s : State) (c : Card) (t : Option Target) : Bool :=
   decide (c.cost ≤ s.me.mana) &&
     (match c.kind with
@@ -192,7 +196,8 @@ def State.canPlay (s : State) (c : Card) (t : Option Target) : Bool :=
        decide (s.me.board.length < maxBoard) &&
          (match spec.battlecry with
           | none => t.isNone
-          | some e => e.targetOk true s t))
+          | some e => e.targetOk true s t)
+     | .randomSpell _ => false)
 
 /-- 打出一张牌的效果（不检查合法性）：法术直接结算；随从放到场上，再结算战吼 -/
 def State.resolveCard (s : State) (c : Card) (t : Option Target) : State :=
@@ -202,6 +207,7 @@ def State.resolveCard (s : State) (c : Card) (t : Option Target) : State :=
     (match spec.battlecry with
      | none => s.summon (Minion.ofSpec c.name spec)
      | some e => e.apply t (s.summon (Minion.ofSpec c.name spec)))
+  | .randomSpell _ => s
 
 /-- 打出手牌中第 `idx` 张牌（尚未进行死亡结算）。
 合法性按出牌前的局面判断，然后支付费用、结算效果。 -/

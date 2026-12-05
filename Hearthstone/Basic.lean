@@ -72,9 +72,20 @@ structure MinionSpec where
   deathrattle : Option Effect := none
   deriving Repr, DecidableEq
 
+/--
+带随机性的效果。它们只出现在随机法术上，含义由 `Random.lean` 的概率语义给出：
+结算的结果不是一个局面，而是局面上的一个概率分布。
+-/
+inductive RandomEffect where
+  /-- 发射 `k` 枚飞弹：每枚对一个随机的敌方角色（敌方英雄或仍然存活的敌方随从）造成 1 点伤害 -/
+  | missiles (k : Nat)
+  deriving Repr, DecidableEq
+
 inductive CardKind where
   | minion (spec : MinionSpec)
   | spell (effect : Effect)
+  /-- 随机法术（不需要目标）。确定性引擎（`Rules.lean`）不打出它，见 `Random.lean`。 -/
+  | randomSpell (effect : RandomEffect)
   deriving Repr, DecidableEq
 
 /-- 一张卡牌 -/

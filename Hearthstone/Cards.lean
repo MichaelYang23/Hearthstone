@@ -34,6 +34,9 @@ def empower : Card := { name := "强化", cost := 4, kind := .spell (.buff 4 4) 
 /-- 3 费：抽两张牌 -/
 def insight : Card := { name := "洞察", cost := 3, kind := .spell (.draw 2) }
 
+/-- 1 费：发射 3 枚飞弹，每枚对一个随机敌方角色造成 1 点伤害（随机法术，见 `Random.lean`） -/
+def missiles : Card := { name := "飞弹", cost := 1, kind := .randomSpell (.missiles 3) }
+
 /-! ## 随从 -/
 
 /-- 1 费 1/1，战吼：造成 1 点伤害 -/

@@ -1,6 +1,7 @@
 import Hearthstone.Cards
 import Hearthstone.Solver
 import Hearthstone.TurnBound
+import Hearthstone.Random
 
 /-!
 # 斩杀谜题
@@ -10,6 +11,8 @@ import Hearthstone.TurnBound
 * 一个斩杀序列，以及 Lean 对它的检查（`by decide`：Lean 的内核把这串动作从头执行一遍）；
 * 一些「怎么打都不行」的结论。它们由搜索器的完备性（`Solver.lean`）
   和回合内动作数的上界（`TurnBound.lean`）保证，不限步数。
+
+谜题五、六有随机效果，答案是一个精确的概率（`Random.lean`），由 `decide +kernel` 让内核算出。
 
 想看搜索器找到的解，可以把文件里的 `#eval` 打开。
 -/
@@ -185,5 +188,90 @@ def puzzle4NoChain : State :=
 
 theorem puzzle4NoChain_no_lethal : ∀ as : List Action, puzzle4NoChain.isLethal as = false :=
   State.no_lethal (by decide)
+
+/-! ## 谜题五：先随机，后决定
+
+对手 3 血，场上一个 1/1 嘲讽和一个 0/1 小鬼。
+我方 1 费，场上一个可以攻击的 3/3；手牌只有飞弹（1 费，3 枚飞弹，每枚对一个随机敌方角色造成 1 点伤害）。
+
+* 先用 3/3 撞死嘲讽，再放飞弹：飞弹在英雄和小鬼之间随机，3 枚必须全中英雄，概率 1/8；
+* 先放飞弹，看结果再决定：只要有一枚打中嘲讽，嘲讽就死了，3/3 可以打脸 3 点；
+  嘲讽没被打中的话，3/3 只能去撞嘲讽，这时要 3 枚全中英雄。概率 89/108，约 82%。
+
+先放飞弹的好处是**看到随机结果之后再做决定**。`winProb` 是逐步做决定的（expectimax），
+所以这种「根据结果调整打法」自动被算在里面。
+-/
+
+def puzzle5 : State where
+  me :=
+    { mana := 1, maxMana := 1
+      hand := [missiles]
+      board := [{ name := "战士", atk := 3, hp := 3, maxHp := 3 }] }
+  opp :=
+    { hero := { hp := 3 }
+      board := [{ name := "卫士", atk := 1, hp := 1, maxHp := 1, taunt := true },
+                { name := "小鬼", atk := 0, hp := 1, maxHp := 1 }] }
+
+/-- 最优打法的斩杀概率是 89/108 -/
+theorem puzzle5_prob : puzzle5.lethalProb = 89 / 108 := by decide +kernel
+
+/-- 先放飞弹：达到最优 -/
+theorem puzzle5_missiles_first : puzzle5.lethalProbAfter (.play 0 none) = 89 / 108 := by
+  decide +kernel
+
+/-- 先撞嘲讽：只有 1/8 -/
+theorem puzzle5_attack_first :
+    puzzle5.lethalProbAfter (.attack 0 (.minion .enemy 0)) = 1 / 8 := by
+  decide +kernel
+
+/-- 不靠运气的斩杀不存在 -/
+theorem puzzle5_no_sure_lethal : ∀ as : List Action, puzzle5.isLethal as = false :=
+  State.no_lethal (by decide)
+
+/-! ## 谜题六：先用确定的伤害，给随机伤害让路
+
+对手 6 血，场上一个 1/2 嘲讽。
+我方 2 费，场上一个可以攻击的 3/3；手牌：飞弹（1 费）、火花（1 费 2 伤）。
+
+* 火花打死嘲讽，对手场上就只剩英雄，飞弹没有别的目标：3/3 打脸 3 点 + 3 枚飞弹 3 点 = 6，**必杀**；
+* 先放飞弹：概率 5/8；
+* 火花打脸：概率 1/2。
+
+这个必杀用到了随机法术，所以确定性引擎找不到它（`hasLethal = false`）；概率引擎算出的概率是 1。
+-/
+
+def puzzle6 : State where
+  me :=
+    { mana := 2, maxMana := 2
+      hand := [missiles, spark]
+      board := [{ name := "战士", atk := 3, hp := 3, maxHp := 3 }] }
+  opp :=
+    { hero := { hp := 6 }
+      board := [{ name := "卫士", atk := 1, hp := 2, maxHp := 2, taunt := true }] }
+
+theorem puzzle6_prob : puzzle6.lethalProb = 1 := by decide +kernel
+
+/-- 火花打嘲讽：必杀 -/
+theorem puzzle6_spark_taunt : puzzle6.lethalProbAfter (.play 1 (some (.minion .enemy 0))) = 1 := by
+  decide +kernel
+
+/-- 先放飞弹：5/8 -/
+theorem puzzle6_missiles_first : puzzle6.lethalProbAfter (.play 0 none) = 5 / 8 := by
+  decide +kernel
+
+/-- 火花打脸：1/2 -/
+theorem puzzle6_spark_face : puzzle6.lethalProbAfter (.play 1 (some (.hero .enemy))) = 1 / 2 := by
+  decide +kernel
+
+/-- 确定性引擎不打随机牌，所以它说「没有斩杀」 -/
+theorem puzzle6_no_deterministic_lethal : puzzle6.hasLethal = false := by decide
+
+/-! ## 两个引擎是一致的
+
+确定性引擎找到的斩杀，在概率引擎里的概率一定是 1（`State.lethalProb_of_hasLethal`）。
+所以谜题一的斩杀概率是 1，不需要再算一遍概率：
+-/
+
+theorem puzzle1_prob : puzzle1.lethalProb = 1 := State.lethalProb_of_hasLethal (by decide)
 
 end Hearthstone.Puzzles

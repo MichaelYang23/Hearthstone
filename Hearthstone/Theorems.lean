@@ -378,6 +378,7 @@ theorem State.play_some {s x : State} {i : Nat} {t : Option Target}
   · split
     · rfl
     · exact Effect.apply_me_mana _ _ _
+  · rfl
 
 theorem State.play_mana {s x : State} {i : Nat} {t : Option Target}
     (h : s.play i t = some x) : x.me.mana ≤ s.me.mana := by
@@ -417,6 +418,8 @@ theorem State.play_board_le {s x : State} {i : Nat} {t : Option Target}
     obtain ⟨-, hb, -⟩ := hp
     cases hbc : spec.battlecry <;>
       simp [State.resolveCard, hk, hbc, State.spend, State.summon] <;> omega
+  | randomSpell r =>
+    simp [State.canPlay, hk] at hp
 
 theorem State.attack_board_length {s x : State} {i : Nat} {d : Target}
     (h : s.attack i d = some x) : x.me.board.length = s.me.board.length := by

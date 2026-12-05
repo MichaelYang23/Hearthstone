@@ -253,6 +253,7 @@ theorem State.resolveCard_cards (s : State) (c : Card) (t : Option Target) :
   · split
     · exact Nat.le_refl _
     · exact Effect.apply_cards _ _ _
+  · exact Nat.le_refl _
 
 theorem State.resolveCard_readyCount (s : State) (c : Card) (t : Option Target) :
     readyCount (s.resolveCard c t).me.board ≤ readyCount s.me.board + 1 := by
@@ -262,6 +263,7 @@ theorem State.resolveCard_readyCount (s : State) (c : Card) (t : Option Target) 
   · split
     · exact State.summon_readyCount s _
     · rw [Effect.apply_readyCount]; exact State.summon_readyCount s _
+  · omega
 
 theorem State.play_budget {s x : State} {i : Nat} {t : Option Target}
     (h : s.play i t = some x) : x.budget < s.budget := by
