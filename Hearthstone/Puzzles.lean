@@ -42,6 +42,17 @@ def solution1 : List Action :=
 
 theorem puzzle1_lethal : puzzle1.isLethal solution1 = true := by decide
 
+/-- 搜索器（`findLethal 5 puzzle1`）找到的另一种解法：
+法术全部打脸，让老兵去撞嘲讽，突袭者打脸：3 + 2 + 3 = 8。 -/
+def solution1' : List Action :=
+  [ .play 0 (some (.hero .enemy)),       -- 冰刺打脸，对手 8 → 5
+    .play 0 none,                        -- 突袭者（冲锋）
+    .play 0 (some (.hero .enemy)),       -- 火花打脸，对手 5 → 3
+    .attack 0 (.minion .enemy 0),        -- 老兵撞死 2/3 嘲讽
+    .attack 1 (.hero .enemy) ]           -- 突袭者打脸，对手 3 → 0
+
+theorem puzzle1_lethal' : puzzle1.isLethal solution1' = true := by decide
+
 /-- 不存在 4 步以内的斩杀：所以这道题最短也要 5 步 -/
 theorem puzzle1_no_short_lethal :
     ∀ as : List Action, as.length ≤ 4 → puzzle1.isLethal as = false :=
@@ -54,7 +65,7 @@ theorem puzzle1_no_short_lethal :
 对手 5 血，场上一个 2/2 嘲讽圣盾。
 我方 2 费，场上一个 3/3 和一个 2/2（都可以攻击）；手牌：火花（1 费 2 伤）、弓箭手（1 费 1/1，战吼 1 伤）。
 
-关键是顺序：先用弓箭手的 1 点伤害破盾，再用火花的 2 点伤害打死嘲讽。
+关键是不能把火花的 2 点伤害浪费在圣盾上：圣盾要用弓箭手的 1 点伤害去破。
 -/
 
 def puzzle2 : State where
@@ -76,7 +87,17 @@ def solution2 : List Action :=
 
 theorem puzzle2_lethal : puzzle2.isLethal solution2 = true := by decide
 
-/-- 顺序反了就不行：如果第一步用火花去打嘲讽（2 点伤害被圣盾吃掉），
+/-- 搜索器（`findLethal 4 puzzle2`）找到的另一种解法：火花直接打脸，
+弓箭手破盾，2/2 撞死嘲讽，3/3 打脸：2 + 3 = 5。 -/
+def solution2' : List Action :=
+  [ .play 0 (some (.hero .enemy)),       -- 火花打脸，对手 5 → 3
+    .play 0 (some (.minion .enemy 0)),   -- 弓箭手战吼破盾
+    .attack 1 (.minion .enemy 0),        -- 2/2 撞死嘲讽（同归于尽）
+    .attack 0 (.hero .enemy) ]           -- 3/3 打脸，对手 3 → 0
+
+theorem puzzle2_lethal' : puzzle2.isLethal solution2' = true := by decide
+
+/-- 火花打在圣盾上就不行：如果第一步用火花去打嘲讽（2 点伤害被圣盾吃掉），
 之后无论怎么打都斩杀不了。
 
 之后最多还剩 3 个动作（打出弓箭手、两个随从各攻击一次），所以 3 步的上界已经覆盖了所有打法。 -/

@@ -56,7 +56,8 @@ theorem Target.mem_allTargets {s : State} {t : Target} (h : t.valid s = true) :
   cases t with
   | hero side => cases side <;> simp [State.allTargets]
   | minion side i =>
-    cases side <;> simp [Target.valid, State.player] at h <;> simp [State.allTargets, h]
+    have hi : i < (s.player side).board.length := of_decide_eq_true h
+    cases side <;> simpa [State.allTargets, State.player] using hi
 
 /-- 任何能合法执行的动作都在候选列表里（枚举没有遗漏） -/
 theorem State.mem_candidates {s s' : State} {a : Action} (h : s.step a = some s') :
@@ -188,7 +189,7 @@ theorem findLethal_complete : ∀ (n : Nat) (s : State) (as : List Action),
     intro s as hlen hl
     by_cases hw : s.won = true
     · simp [findLethal, hw]
-    · simp only [findLethal, if_neg hw]
+    · simp only [findLethal, hw, Bool.false_eq_true, ↓reduceIte]
       cases as with
       | nil =>
         rw [State.isLethal_nil] at hl
