@@ -3,4 +3,5 @@ import Hearthstone.Rules
 import Hearthstone.Cards
 import Hearthstone.Theorems
 import Hearthstone.Solver
+import Hearthstone.TurnBound
 import Hearthstone.Puzzles

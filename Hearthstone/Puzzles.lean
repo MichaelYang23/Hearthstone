@@ -1,5 +1,6 @@
 import Hearthstone.Cards
 import Hearthstone.Solver
+import Hearthstone.TurnBound
 
 /-!
 # 斩杀谜题
@@ -7,7 +8,8 @@ import Hearthstone.Solver
 每道题都给出：
 * 一个局面；
 * 一个斩杀序列，以及 Lean 对它的检查（`by decide`：Lean 的内核把这串动作从头执行一遍）；
-* 一些「怎么打都不行」的结论，由搜索器的完备性定理 `noLethalAfter_spec` 保证。
+* 一些「怎么打都不行」的结论。它们由搜索器的完备性（`Solver.lean`）
+  和回合内动作数的上界（`TurnBound.lean`）保证，不限步数。
 
 想看搜索器找到的解，可以把文件里的 `#eval` 打开。
 -/
@@ -98,14 +100,41 @@ def solution2' : List Action :=
 theorem puzzle2_lethal' : puzzle2.isLethal solution2' = true := by decide
 
 /-- 火花打在圣盾上就不行：如果第一步用火花去打嘲讽（2 点伤害被圣盾吃掉），
-之后无论怎么打都斩杀不了。
-
-之后最多还剩 3 个动作（打出弓箭手、两个随从各攻击一次），所以 3 步的上界已经覆盖了所有打法。 -/
+之后这回合无论怎么打都斩杀不了（不限步数）。 -/
 theorem puzzle2_spark_first_fails :
-    ∀ as : List Action, as.length ≤ 3 →
-      puzzle2.isLethal (.play 0 (some (.minion .enemy 0)) :: as) = false :=
-  noLethalAfter_spec (pre := [.play 0 (some (.minion .enemy 0))]) (by decide)
+    ∀ as : List Action, puzzle2.isLethal (.play 0 (some (.minion .enemy 0)) :: as) = false :=
+  State.no_lethal_after (pre := [.play 0 (some (.minion .enemy 0))]) (by decide)
 
 -- #eval findLethal 4 puzzle2
+
+/-! ## 谜题三：伤害够，但斩杀不了
+
+对手 7 血 3 甲（有效生命 10），场上一个 1/1 嘲讽圣盾。
+我方 5 费，场上一个 3/3 和一个 2/2（都可以攻击）；手牌：火球（4 费 6 伤）、火花（1 费 2 伤）。
+
+伤害加起来是 6 + 2 + 3 + 2 = 13，看起来够打 10 点。但嘲讽圣盾要先拆掉：
+破盾和击杀至少要用掉两次伤害，打到脸上的最多只有 9 点。
+-/
+
+def puzzle3 : State where
+  me :=
+    { mana := 5, maxMana := 5
+      hand := [fireball, spark]
+      board := [{ name := "战士", atk := 3, hp := 3, maxHp := 3 },
+                { name := "学徒", atk := 2, hp := 2, maxHp := 2 }] }
+  opp :=
+    { hero := { hp := 7, armor := 3 }
+      board := [{ name := "盾卫", atk := 1, hp := 1, maxHp := 1,
+                  taunt := true, divineShield := true }] }
+
+/-- 这回合不存在斩杀：任意长度、任意顺序的打法都不行 -/
+theorem puzzle3_no_lethal : ∀ as : List Action, puzzle3.isLethal as = false :=
+  State.no_lethal (by decide)
+
+/-- 对照：如果对手没有护甲、只有 9 点生命，就能斩杀。所以「最多打 9 点」这个上限是精确的。 -/
+theorem puzzle3_without_armor :
+    ∃ as : List Action,
+      ({ puzzle3 with opp := { puzzle3.opp with hero := { hp := 9 } } } : State).isLethal as = true :=
+  by decide
 
 end Hearthstone.Puzzles

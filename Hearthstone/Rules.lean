@@ -134,27 +134,32 @@ def State.spend (s : State) (idx : Nat) (c : Card) : State :=
 def State.summon (s : State) (m : Minion) : State :=
   { s with me := { s.me with board := s.me.board ++ [m] } }
 
-/-- 打出手牌中第 `idx` 张牌（尚未进行死亡结算） -/
+/-- 这张牌能否以目标 `t` 打出：法力够、目标合法、随从有空位 -/
+def State.canPlay (s : State) (c : Card) (t : Option Target) : Bool :=
+  decide (c.cost ≤ s.me.mana) &&
+    (match c.kind with
+     | .spell e => e.targetOk false s t
+     | .minion spec =>
+       decide (s.me.board.length < maxBoard) &&
+         (match spec.battlecry with
+          | none => t.isNone
+          | some e => e.targetOk true s t))
+
+/-- 打出一张牌的效果（不检查合法性）：法术直接结算；随从放到场上，再结算战吼 -/
+def State.resolveCard (s : State) (c : Card) (t : Option Target) : State :=
+  match c.kind with
+  | .spell e => e.apply t s
+  | .minion spec =>
+    (match spec.battlecry with
+     | none => s.summon (Minion.ofSpec c.name spec)
+     | some e => e.apply t (s.summon (Minion.ofSpec c.name spec)))
+
+/-- 打出手牌中第 `idx` 张牌（尚未进行死亡结算）。
+合法性按出牌前的局面判断，然后支付费用、结算效果。 -/
 def State.play (s : State) (idx : Nat) (t : Option Target) : Option State :=
   match s.me.hand[idx]? with
   | none => none
-  | some c =>
-    if c.cost ≤ s.me.mana then
-      (match c.kind with
-       | .spell e =>
-         if e.targetOk false s t then some (e.apply t (s.spend idx c)) else none
-       | .minion spec =>
-         if s.me.board.length < maxBoard then
-           (match spec.battlecry with
-            | none =>
-              if t.isNone then some ((s.spend idx c).summon (Minion.ofSpec c.name spec))
-              else none
-            | some e =>
-              if e.targetOk true s t then
-                some (e.apply t ((s.spend idx c).summon (Minion.ofSpec c.name spec)))
-              else none)
-         else none)
-    else none
+  | some c => if s.canPlay c t then some ((s.spend idx c).resolveCard c t) else none
 
 /-! ## 攻击 -/
 

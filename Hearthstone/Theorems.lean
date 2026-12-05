@@ -118,15 +118,34 @@ theorem taunt_blocks_face {s s' : State} {i : Nat}
     | some t => exact State.buffMinion_me_mana s t a h
   | draw n => exact Player.drawN_mana s.me n
 
+/-- 出牌成功，就是：手牌里确实有这张牌、它能打出，结果是「付费后结算效果」 -/
+theorem State.play_some {s x : State} {i : Nat} {t : Option Target}
+    (h : s.play i t = some x) :
+    ∃ c, s.me.hand[i]? = some c ∧ s.canPlay c t = true ∧
+      x = (s.spend i c).resolveCard c t := by
+  unfold State.play at h
+  cases hc : s.me.hand[i]? with
+  | none => simp [hc] at h
+  | some c =>
+    cases hp : s.canPlay c t with
+    | false => simp [hc, hp] at h
+    | true =>
+      simp [hc, hp] at h
+      exact ⟨c, rfl, hp, h.symm⟩
+
+@[simp] theorem State.resolveCard_me_mana (s : State) (c : Card) (t : Option Target) :
+    (s.resolveCard c t).me.mana = s.me.mana := by
+  unfold State.resolveCard
+  split
+  · exact Effect.apply_me_mana _ _ _
+  · split
+    · rfl
+    · exact Effect.apply_me_mana _ _ _
+
 theorem State.play_mana {s x : State} {i : Nat} {t : Option Target}
     (h : s.play i t = some x) : x.me.mana ≤ s.me.mana := by
-  unfold State.play at h
-  repeat' split at h
-  all_goals first
-    | contradiction
-    | (simp only [Option.some.injEq] at h
-       subst h
-       simp [State.spend, State.summon, Nat.sub_le])
+  obtain ⟨c, -, -, rfl⟩ := State.play_some h
+  simp [State.spend]
 
 theorem State.attack_mana {s x : State} {i : Nat} {d : Target}
     (h : s.attack i d = some x) : x.me.mana = s.me.mana := by
@@ -196,13 +215,15 @@ theorem mana_nonincreasing {s s' : State} {a : Action} (h : s.step a = some s') 
 theorem State.play_board_le {s x : State} {i : Nat} {t : Option Target}
     (hs : s.me.board.length ≤ maxBoard) (h : s.play i t = some x) :
     x.me.board.length ≤ maxBoard := by
-  unfold State.play at h
-  repeat' split at h
-  all_goals first
-    | contradiction
-    | (simp only [Option.some.injEq] at h
-       subst h
-       simp [State.spend, State.summon] <;> omega)
+  obtain ⟨c, -, hp, rfl⟩ := State.play_some h
+  cases hk : c.kind with
+  | spell e =>
+    simp [State.resolveCard, hk, State.spend, hs]
+  | minion spec =>
+    simp only [State.canPlay, hk, Bool.and_eq_true, decide_eq_true_eq] at hp
+    obtain ⟨-, hb, -⟩ := hp
+    cases hbc : spec.battlecry <;>
+      simp [State.resolveCard, hk, hbc, State.spend, State.summon] <;> omega
 
 theorem State.attack_board_length {s x : State} {i : Nat} {d : Target}
     (h : s.attack i d = some x) : x.me.board.length = s.me.board.length := by
