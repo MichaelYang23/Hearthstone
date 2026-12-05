@@ -137,4 +137,53 @@ theorem puzzle3_without_armor :
       ({ puzzle3 with opp := { puzzle3.opp with hero := { hp := 9 } } } : State).isLethal as = true :=
   by decide
 
+/-! ## 谜题四：亡语连锁
+
+对手 4 血，场上一个 1/1 爆破虫（亡语：对**它的**敌方英雄，也就是我方英雄，造成 2 点伤害）。
+我方 3 血、1 费，手牌只有火花（1 费 2 伤）；场上三个本回合不能攻击的随从：
+火药桶 0/1（亡语：对所有随从造成 1 点伤害）和两个爆破虫 1/1（亡语：对敌方英雄造成 2 点伤害）。
+
+解法是用火花打**自己的**火药桶：火药桶死亡 → 亡语打死场上所有 1 血随从 →
+我方两个爆破虫的亡语打对手 4 点（斩杀），敌方爆破虫的亡语打我 2 点（剩 1 血）。
+-/
+
+/-- 火药桶（本回合不能攻击） -/
+def kegMinion : Minion :=
+  { name := "火药桶", atk := 0, hp := 1, maxHp := 1, exhausted := true,
+    deathrattle := some (.damageAllMinions 1) }
+
+/-- 爆破虫（本回合不能攻击） -/
+def bugMinion : Minion :=
+  { name := "爆破虫", atk := 1, hp := 1, maxHp := 1, exhausted := true,
+    deathrattle := some (.damageEnemyHero 2) }
+
+def puzzle4 : State where
+  me :=
+    { hero := { hp := 3 }, mana := 1, maxMana := 1
+      hand := [spark]
+      board := [kegMinion, bugMinion, bugMinion] }
+  opp :=
+    { hero := { hp := 4 }
+      board := [bugMinion] }
+
+/-- 火花打自己的火药桶 -/
+def solution4 : List Action := [.play 0 (some (.minion .friendly 0))]
+
+theorem puzzle4_lethal : puzzle4.isLethal solution4 = true := by decide
+
+/-- 如果我方只有 2 点生命：连锁打死对手的同时，敌方亡语也会打死我方，双方同时死亡是平局。
+所以这时不存在斩杀。 -/
+def puzzle4LowHealth : State := { puzzle4 with me := { puzzle4.me with hero := { hp := 2 } } }
+
+theorem puzzle4LowHealth_no_lethal : ∀ as : List Action, puzzle4LowHealth.isLethal as = false :=
+  State.no_lethal (by decide)
+
+/-- 如果火药桶没有亡语：不存在斩杀。连锁是必需的。 -/
+def puzzle4NoChain : State :=
+  { puzzle4 with me := { puzzle4.me with
+      board := [{ kegMinion with deathrattle := none }, bugMinion, bugMinion] } }
+
+theorem puzzle4NoChain_no_lethal : ∀ as : List Action, puzzle4NoChain.isLethal as = false :=
+  State.no_lethal (by decide)
+
 end Hearthstone.Puzzles

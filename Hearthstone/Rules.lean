@@ -10,12 +10,16 @@ import Hearthstone.Basic
 * 目标：需要目标的效果必须指定合法目标；战吼在没有合法目标时可以不指定目标直接打出；
 * 攻击：召唤失调（冲锋除外）、每回合一次、攻击力为 0 不能攻击、嘲讽、双方同时互相造成伤害；
 * 伤害：圣盾抵挡一次伤害；英雄的护甲先于生命值扣除；
-* 死亡结算：每个动作结束后，移除所有生命值为 0 的随从；
+* 死亡结算：每个动作结束后，同时移除所有生命值为 0 的随从，再依次结算它们的亡语；
+  亡语可能杀死更多随从，于是重复这个过程，直到没有随从死亡（`Theorems.lean` 证明了它一定会结束）；
 * 抽牌：手牌满了爆牌，牌库空了受到递增的疲劳伤害；
 * 回合切换：法力上限 +1（最多 10）、回满法力、随从解除疲劳、抽一张牌。
 
-刻意省略的（后续可以逐步加入）：亡语和各种触发器、光环、奥秘、武器、英雄技能、
+刻意省略的（后续可以逐步加入）：亡语以外的触发器、光环、奥秘、武器、英雄技能、
 风怒、冻结、法术伤害、随从站位选择、随机效果。
+
+同时死亡的随从，亡语的结算顺序是：先当前玩家的随从（从左到右），再对手的随从（从左到右）。
+（真实游戏里按随从的打出顺序结算；这里没有记录打出顺序。）
 -/
 
 namespace Hearthstone
@@ -95,6 +99,10 @@ def State.damageEnemyMinions (s : State) (n : Nat) : State :=
 def State.damageEnemyHero (s : State) (n : Nat) : State :=
   { s with opp := { s.opp with hero := s.opp.hero.takeDamage n } }
 
+def State.damageAllMinions (s : State) (n : Nat) : State :=
+  { me := { s.me with board := s.me.board.map (fun m : Minion => m.takeDamage n) },
+    opp := { s.opp with board := s.opp.board.map (fun m : Minion => m.takeDamage n) } }
+
 def State.buffMinion (s : State) (t : Target) (a h : Nat) : State :=
   match t with
   | .hero _ => s
@@ -110,19 +118,60 @@ def Effect.apply (e : Effect) (t : Option Target) (s : State) : State :=
      | none => s)
   | .damageEnemyMinions n => s.damageEnemyMinions n
   | .damageAllEnemies n => (s.damageEnemyMinions n).damageEnemyHero n
+  | .damageEnemyHero n => s.damageEnemyHero n
+  | .damageAllMinions n => s.damageAllMinions n
   | .buff a h =>
     (match t with
      | some tgt => s.buffMinion tgt a h
      | none => s)
   | .draw n => { s with me := s.me.drawN n }
 
+/-- 以某一方的视角结算一个不指定目标的效果（亡语）。
+敌方的亡语先交换视角，结算后再换回来：比如敌方亡语「对所有敌方随从造成伤害」打的是我方随从。 -/
+def Effect.applyAs (side : Side) (e : Effect) (s : State) : State :=
+  match side with
+  | .friendly => e.apply none s
+  | .enemy => (e.apply none s.swap).swap
+
 /-! ## 死亡结算 -/
+
+def Minion.isDead (m : Minion) : Bool := m.hp == 0
 
 def Player.removeDead (p : Player) : Player :=
   { p with board := p.board.filter (fun m => decide (0 < m.hp)) }
 
-def State.cleanup (s : State) : State :=
-  { me := s.me.removeDead, opp := s.opp.removeDead }
+/-- 场上是否有生命值为 0 的随从 -/
+def State.hasDead (s : State) : Bool :=
+  s.me.board.any Minion.isDead || s.opp.board.any Minion.isDead
+
+/-- 双方场上的随从总数 -/
+def State.minionCount (s : State) : Nat := s.me.board.length + s.opp.board.length
+
+/-- 结算一个死亡随从的亡语（`side` 是它原来所属的一方） -/
+def State.fireDeathrattle (s : State) (side : Side) (m : Minion) : State :=
+  match m.deathrattle with
+  | some e => e.applyAs side s
+  | none => s
+
+/-- 依次结算一组死亡随从的亡语 -/
+def State.fireAll (s : State) (side : Side) : List Minion → State
+  | [] => s
+  | m :: ms => (s.fireDeathrattle side m).fireAll side ms
+
+/-- 一轮死亡结算：同时移除所有死亡随从，然后先结算我方、再结算敌方的亡语 -/
+def State.deathRound (s : State) : State :=
+  ((({ me := s.me.removeDead, opp := s.opp.removeDead } : State).fireAll .friendly
+      (s.me.board.filter Minion.isDead)).fireAll .enemy
+      (s.opp.board.filter Minion.isDead))
+
+/-- 反复进行死亡结算，直到没有随从死亡；`fuel` 是最多进行的轮数 -/
+def State.resolveDeaths : Nat → State → State
+  | 0, s => s
+  | n + 1, s => if s.hasDead then s.deathRound.resolveDeaths n else s
+
+/-- 完整的死亡结算。亡语不会召唤随从，所以每一轮至少少一个随从，
+轮数不会超过随从总数（`Theorems.lean` 的 `State.cleanup_noDead`）。 -/
+def State.cleanup (s : State) : State := s.resolveDeaths s.minionCount
 
 /-! ## 出牌 -/
 

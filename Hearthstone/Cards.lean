@@ -57,4 +57,14 @@ def shieldGuard : Card :=
 def veteran : Card :=
   { name := "老兵", cost := 4, kind := .minion { atk := 4, hp := 4 } }
 
+/-- 1 费 1/1，亡语：对敌方英雄造成 2 点伤害 -/
+def boomBug : Card :=
+  { name := "爆破虫", cost := 1,
+    kind := .minion { atk := 1, hp := 1, deathrattle := some (.damageEnemyHero 2) } }
+
+/-- 1 费 0/1，亡语：对所有随从造成 1 点伤害 -/
+def powderKeg : Card :=
+  { name := "火药桶", cost := 1,
+    kind := .minion { atk := 0, hp := 1, deathrattle := some (.damageAllMinions 1) } }
+
 end Hearthstone.Cards

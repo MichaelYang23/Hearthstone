@@ -13,7 +13,7 @@ import Hearthstone.Solver
 * 出牌：这张牌离开手牌（-2）；如果是冲锋随从，多一个能攻击的随从（+1）；
   抽牌只是把牌从牌库移到手牌（或者爆掉），不会增加预算；
 * 攻击：攻击者从「能攻击」变成「已攻击」（-1）；
-* 死亡结算只会移除随从，不会增加预算。
+* 死亡结算移除随从；亡语最多让我方抽牌（不增加手牌 + 牌库），不会增加预算。
 
 于是任何合法的动作序列长度都不超过 `budget s`（`State.run_length_le`）。
 把搜索深度取成 `budget s`，搜索器就从「N 步之内有没有斩杀」变成了
@@ -58,6 +58,12 @@ theorem readyCount_updateAt (f : Minion → Minion) (hf : ∀ m, (f m).exhausted
     cases i with
     | zero => simp only [updateAt, readyCount, hf]
     | succ i => simp only [updateAt, readyCount, ih]
+
+theorem readyCount_map (f : Minion → Minion) (hf : ∀ m, (f m).exhausted = m.exhausted)
+    (l : List Minion) : readyCount (l.map f) = readyCount l := by
+  induction l with
+  | nil => rfl
+  | cons m ms ih => simp only [List.map_cons, readyCount, hf, ih]
 
 /-- 让一个原本能攻击的随从进入疲劳，能攻击的随从数恰好减一 -/
 theorem readyCount_exhaust {l : List Minion} {i : Nat} {m : Minion}
@@ -135,6 +141,36 @@ theorem State.buffMinion_readyCount (s : State) (t : Target) (a h : Nat) :
     · exact readyCount_updateAt (fun m : Minion => m.buff a h) (fun _ => rfl) _ _
     · rfl
 
+theorem State.dealDamage_opp_cards (s : State) (t : Target) (n : Nat) :
+    (s.dealDamage t n).opp.cards = s.opp.cards := by
+  cases t with
+  | hero side => cases side <;> rfl
+  | minion side i => cases side <;> rfl
+
+theorem State.dealDamage_opp_readyCount (s : State) (t : Target) (n : Nat) :
+    readyCount (s.dealDamage t n).opp.board = readyCount s.opp.board := by
+  cases t with
+  | hero side => cases side <;> rfl
+  | minion side i =>
+    cases side
+    · rfl
+    · exact readyCount_updateAt _ (fun m => Minion.takeDamage_exhausted m n) _ _
+
+theorem State.buffMinion_opp_cards (s : State) (t : Target) (a h : Nat) :
+    (s.buffMinion t a h).opp.cards = s.opp.cards := by
+  cases t with
+  | hero side => rfl
+  | minion side i => cases side <;> rfl
+
+theorem State.buffMinion_opp_readyCount (s : State) (t : Target) (a h : Nat) :
+    readyCount (s.buffMinion t a h).opp.board = readyCount s.opp.board := by
+  cases t with
+  | hero side => rfl
+  | minion side i =>
+    cases side
+    · rfl
+    · exact readyCount_updateAt (fun m : Minion => m.buff a h) (fun _ => rfl) _ _
+
 theorem Effect.apply_cards (e : Effect) (t : Option Target) (s : State) :
     (e.apply t s).me.cards ≤ s.me.cards := by
   cases e with
@@ -142,13 +178,25 @@ theorem Effect.apply_cards (e : Effect) (t : Option Target) (s : State) :
     cases t with
     | none => exact Nat.le_refl _
     | some t => exact Nat.le_of_eq (State.dealDamage_me_cards s t n)
-  | damageEnemyMinions n => exact Nat.le_refl _
-  | damageAllEnemies n => exact Nat.le_refl _
   | buff a h =>
     cases t with
     | none => exact Nat.le_refl _
     | some t => exact Nat.le_of_eq (State.buffMinion_me_cards s t a h)
   | draw n => exact Player.drawN_cards s.me n
+  | _ => exact Nat.le_refl _
+
+theorem Effect.apply_opp_cards (e : Effect) (t : Option Target) (s : State) :
+    (e.apply t s).opp.cards = s.opp.cards := by
+  cases e with
+  | damage n =>
+    cases t with
+    | none => rfl
+    | some t => exact State.dealDamage_opp_cards s t n
+  | buff a h =>
+    cases t with
+    | none => rfl
+    | some t => exact State.buffMinion_opp_cards s t a h
+  | _ => rfl
 
 theorem Effect.apply_readyCount (e : Effect) (t : Option Target) (s : State) :
     readyCount (e.apply t s).me.board = readyCount s.me.board := by
@@ -157,13 +205,33 @@ theorem Effect.apply_readyCount (e : Effect) (t : Option Target) (s : State) :
     cases t with
     | none => rfl
     | some t => exact State.dealDamage_readyCount s t n
-  | damageEnemyMinions n => rfl
-  | damageAllEnemies n => rfl
   | buff a h =>
     cases t with
     | none => rfl
     | some t => exact State.buffMinion_readyCount s t a h
   | draw n => simp [Effect.apply]
+  | damageAllMinions n =>
+    exact readyCount_map _ (fun m => Minion.takeDamage_exhausted m n) _
+  | _ => rfl
+
+theorem Effect.apply_opp_readyCount (e : Effect) (t : Option Target) (s : State) :
+    readyCount (e.apply t s).opp.board = readyCount s.opp.board := by
+  cases e with
+  | damage n =>
+    cases t with
+    | none => rfl
+    | some t => exact State.dealDamage_opp_readyCount s t n
+  | buff a h =>
+    cases t with
+    | none => rfl
+    | some t => exact State.buffMinion_opp_readyCount s t a h
+  | damageEnemyMinions n =>
+    exact readyCount_map _ (fun m => Minion.takeDamage_exhausted m n) _
+  | damageAllEnemies n =>
+    exact readyCount_map _ (fun m => Minion.takeDamage_exhausted m n) _
+  | damageAllMinions n =>
+    exact readyCount_map _ (fun m => Minion.takeDamage_exhausted m n) _
+  | _ => rfl
 
 /-! ## 预算 -/
 
@@ -246,12 +314,29 @@ theorem State.attack_budget {s x : State} {i : Nat} {d : Target}
   unfold State.budget
   omega
 
-theorem State.cleanup_budget (x : State) : x.cleanup.budget ≤ x.budget := by
-  have h1 : x.cleanup.me.cards = x.me.cards := rfl
-  have h2 : readyCount x.cleanup.me.board ≤ readyCount x.me.board :=
-    readyCount_filter_le _ _
-  unfold State.budget
-  omega
+/-- 亡语不会增加预算：我方的亡语最多抽牌（不增加手牌 + 牌库），敌方的亡语不碰我方的牌 -/
+theorem Effect.applyAs_budget (side : Side) (e : Effect) (s : State) :
+    (e.applyAs side s).budget ≤ s.budget := by
+  cases side
+  · have h1 := Effect.apply_cards e none s
+    have h2 := Effect.apply_readyCount e none s
+    unfold State.budget
+    simp only [Effect.applyAs]
+    omega
+  · have h1 := Effect.apply_opp_cards e none s.swap
+    have h2 := Effect.apply_opp_readyCount e none s.swap
+    unfold State.budget
+    simp only [Effect.applyAs]
+    exact Nat.le_of_eq (by simp only [State.swap] at h1 h2 ⊢; omega)
+
+/-- 死亡结算（包括亡语连锁）不会增加预算 -/
+theorem State.cleanup_budget (x : State) : x.cleanup.budget ≤ x.budget :=
+  State.cleanup_le State.budget Effect.applyAs_budget
+    (fun s => by
+      have h : readyCount (s.me.board.filter (fun m => decide (0 < m.hp)))
+          ≤ readyCount s.me.board := readyCount_filter_le _ _
+      unfold State.budget
+      exact Nat.add_le_add_left h _) x
 
 /-- **每个合法动作都让预算严格减少** -/
 theorem State.step_budget {s s' : State} {a : Action} (h : s.step a = some s') :
