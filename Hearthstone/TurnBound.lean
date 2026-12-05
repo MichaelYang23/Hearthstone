@@ -8,13 +8,16 @@ import Hearthstone.Solver
 
   `budget s = 3 × (手牌数 + 牌库数) + 我方随从剩余的攻击次数之和`
 
-其中一个随从剩余的攻击次数是「每回合最多攻击次数（风怒为 2，否则为 1）− 本回合已经攻击的次数」，
-不考虑召唤失调和冻结（这样只会让上界更松）。证明了**每个合法动作都让预算严格减少**（`State.step_budget`）：
+其中一个随从剩余的攻击次数（`Minion.attacksLeft`，定义在 `Frame.lean`）是
+「每回合最多攻击次数（风怒为 2，否则为 1）− 本回合已经攻击的次数」；
+有召唤失调、又没有冲锋和突袭的随从为 0（不考虑冻结，这样只会让上界更松）。
+证明了**每个合法动作都让预算严格减少**（`State.step_budget`）：
 
 * 出牌：这张牌离开手牌（-3）；如果是随从，多一个随从，剩余攻击次数最多 +2（风怒）；
   抽牌只是把牌从牌库移到手牌（或者爆掉），不会增加预算；
-* 攻击：攻击者的攻击次数 +1（-1）；伤害、治疗、冻结、吸血都不改变攻击次数；
-* 死亡结算移除随从；亡语最多让我方抽牌（不增加手牌 + 牌库），不会增加预算。
+* 攻击：攻击者的攻击次数 +1（-1）；伤害、治疗、冻结、吸血、增益都不改变攻击次数；
+* 召唤的衍生物有召唤失调、没有冲锋和突袭，剩余攻击次数为 0；
+* 触发器、亡语、死亡结算都满足 `Frame.lean` 的框架关系，不会增加预算。
 
 于是任何合法的动作序列长度都不超过 `budget s`（`State.run_length_le`）。
 把搜索深度取成 `budget s`，搜索器就从「N 步之内有没有斩杀」变成了
@@ -23,60 +26,23 @@ import Hearthstone.Solver
 
 namespace Hearthstone
 
-/-! ## 剩余的攻击次数 -/
+/-! ## 攻击让剩余攻击次数减一 -/
 
-/-- 一个随从本回合最多还能攻击几次（上界：不考虑召唤失调和冻结） -/
-def Minion.attacksLeft (m : Minion) : Nat := m.maxAttacks - m.attacks
-
-theorem Minion.attacksLeft_le (m : Minion) : m.attacksLeft ≤ 2 := by
-  unfold Minion.attacksLeft Minion.maxAttacks
-  split <;> omega
-
-/-- 场上所有随从剩余的攻击次数之和 -/
-def potential : List Minion → Nat
-  | [] => 0
-  | m :: ms => m.attacksLeft + potential ms
-
-theorem potential_append (l₁ l₂ : List Minion) :
-    potential (l₁ ++ l₂) = potential l₁ + potential l₂ := by
-  induction l₁ with
-  | nil => simp only [potential, List.nil_append]; omega
-  | cons m ms ih => simp only [potential, List.cons_append, ih]; omega
-
-theorem potential_singleton_le (m : Minion) : potential [m] ≤ 2 := by
-  have := m.attacksLeft_le
-  simp only [potential]
-  omega
-
-theorem potential_filter_le (p : Minion → Bool) (l : List Minion) :
-    potential (l.filter p) ≤ potential l := by
-  induction l with
-  | nil => simp [potential]
-  | cons m ms ih =>
-    rw [List.filter_cons]
-    split
-    · simp only [potential]; omega
-    · simp only [potential]; omega
-
-/-- 只要不改变剩余攻击次数，修改某个随从不改变总数 -/
-theorem potential_updateAt (f : Minion → Minion) (hf : ∀ m, (f m).attacksLeft = m.attacksLeft)
-    (l : List Minion) (i : Nat) : potential (updateAt f l i) = potential l := by
-  induction l generalizing i with
-  | nil => rfl
-  | cons m ms ih =>
-    cases i with
-    | zero => simp only [updateAt, potential, hf]
-    | succ i => simp only [updateAt, potential, ih]
-
-theorem potential_map (f : Minion → Minion) (hf : ∀ m, (f m).attacksLeft = m.attacksLeft)
-    (l : List Minion) : potential (l.map f) = potential l := by
-  induction l with
-  | nil => rfl
-  | cons m ms ih => simp only [List.map_cons, potential, hf, ih]
+/-- 能攻击的随从攻击一次，它剩余的攻击次数恰好减一 -/
+theorem Minion.markAttacked_attacksLeft (m : Minion) (h : 0 < m.attacksLeft) :
+    ({ m with attacks := m.attacks + 1, stealth := false } : Minion).attacksLeft + 1 = m.attacksLeft := by
+  unfold Minion.attacksLeft at h ⊢
+  show (if m.sick && !m.charge && !m.rush then 0 else m.maxAttacks - (m.attacks + 1)) + 1 =
+    (if m.sick && !m.charge && !m.rush then 0 else m.maxAttacks - m.attacks)
+  split at h
+  · omega
+  · rename_i hc
+    rw [ite_eq_right hc, ite_eq_right hc]
+    omega
 
 /-- 一个还能攻击的随从攻击一次，剩余攻击次数之和恰好减一 -/
 theorem potential_markAttacked {l : List Minion} {i : Nat} {m : Minion}
-    (hm : l[i]? = some m) (hlt : m.attacks < m.maxAttacks) :
+    (hm : l[i]? = some m) (hlt : 0 < m.attacksLeft) :
     potential (updateAt (fun m : Minion => { m with attacks := m.attacks + 1, stealth := false })
       l i) + 1 = potential l := by
   induction l generalizing i with
@@ -86,7 +52,8 @@ theorem potential_markAttacked {l : List Minion} {i : Nat} {m : Minion}
     | zero =>
       simp only [List.getElem?_cons_zero, Option.some.injEq] at hm
       subst hm
-      simp only [updateAt, potential, Minion.attacksLeft, Minion.maxAttacks] at hlt ⊢
+      have := Minion.markAttacked_attacksLeft x hlt
+      simp only [updateAt, potential]
       omega
     | succ i =>
       simp only [List.getElem?_cons_succ] at hm
@@ -94,278 +61,86 @@ theorem potential_markAttacked {l : List Minion} {i : Nat} {m : Minion}
       simp only [updateAt, potential]
       omega
 
-/-! 伤害、治疗、增益、冻结、战斗都不改变攻击次数 -/
-
-@[simp] theorem Minion.takeDamage_attacksLeft (m : Minion) (n : Nat) :
-    (m.takeDamage n).attacksLeft = m.attacksLeft := by
-  unfold Minion.takeDamage
-  split
-  · rfl
-  · split <;> rfl
-
-@[simp] theorem Minion.strike_attacksLeft (m : Minion) (n : Nat) (p : Bool) :
-    (m.strike n p).attacksLeft = m.attacksLeft := by
-  unfold Minion.strike
-  split
-  · rfl
-  · split <;> rfl
-
-@[simp] theorem Hit.onMinion_attacksLeft (x : Hit) (m : Minion) :
-    (x.onMinion m).attacksLeft = m.attacksLeft := by
-  cases x with
-  | damage n => exact Minion.takeDamage_attacksLeft m n
-  | _ => rfl
-
-@[simp] theorem Hit.onMinionAll_attacksLeft (hits : List Hit) :
-    ∀ m : Minion, (Hit.onMinionAll hits m).attacksLeft = m.attacksLeft := by
-  induction hits with
-  | nil => intro m; rfl
-  | cons x xs ih =>
-    intro m
-    simp only [Hit.onMinionAll, List.foldl_cons] at ih ⊢
-    rw [ih]
-    exact Hit.onMinion_attacksLeft x m
-
-/-! ## 手牌 + 牌库 -/
-
-/-- 手牌数 + 牌库数 -/
-def Player.cards (p : Player) : Nat := p.hand.length + p.deck.length
-
-theorem Player.drawOne_cards (p : Player) : p.drawOne.cards ≤ p.cards := by
-  unfold Player.drawOne
-  cases hd : p.deck with
-  | nil => simp [Player.cards]
-  | cons c rest =>
-    simp only [Player.cards, hd]
-    split <;> simp <;> omega
-
-theorem Player.drawN_cards (p : Player) (n : Nat) : (p.drawN n).cards ≤ p.cards := by
-  induction n generalizing p with
-  | zero => exact Nat.le_refl _
-  | succ n ih => exact Nat.le_trans (ih p.drawOne) (Player.drawOne_cards p)
-
-/-! ## 效果对预算的影响 -/
-
-@[simp] theorem Player.hitAll_cards (p : Player) (a b : Bool) (hits : List Hit) :
-    (p.hitAll a b hits).cards = p.cards := rfl
-
-@[simp] theorem Player.hitAll_potential (p : Player) (a b : Bool) (hits : List Hit) :
-    potential (p.hitAll a b hits).board = potential p.board := by
-  cases b
-  · rfl
-  · exact potential_map _ (Hit.onMinionAll_attacksLeft hits) _
-
-@[simp] theorem State.hitTarget_me_cards (s : State) (t : Target) (hits : List Hit) :
-    (s.hitTarget t hits).me.cards = s.me.cards := by
-  cases t with
-  | hero side => cases side <;> rfl
-  | minion side i => cases side <;> rfl
-
-@[simp] theorem State.hitTarget_opp_cards (s : State) (t : Target) (hits : List Hit) :
-    (s.hitTarget t hits).opp.cards = s.opp.cards := by
-  cases t with
-  | hero side => cases side <;> rfl
-  | minion side i => cases side <;> rfl
-
-@[simp] theorem State.hitTarget_me_potential (s : State) (t : Target) (hits : List Hit) :
-    potential (s.hitTarget t hits).me.board = potential s.me.board := by
-  cases t with
-  | hero side => cases side <;> rfl
-  | minion side i =>
-    cases side
-    · exact potential_updateAt _ (Hit.onMinionAll_attacksLeft hits) _ _
-    · rfl
-
-@[simp] theorem State.hitTarget_opp_potential (s : State) (t : Target) (hits : List Hit) :
-    potential (s.hitTarget t hits).opp.board = potential s.opp.board := by
-  cases t with
-  | hero side => cases side <;> rfl
-  | minion side i =>
-    cases side
-    · rfl
-    · exact potential_updateAt _ (Hit.onMinionAll_attacksLeft hits) _ _
-
-theorem Effect.apply_cards (e : Effect) :
-    ∀ (t : Option Target) (s : State), (e.apply t s).me.cards ≤ s.me.cards := by
-  induction e with
-  | target sc hits => intro t s; cases t <;> simp [Effect.apply]
-  | all g hits => intro t s; simp [Effect.apply]
-  | draw n => intro t s; exact Player.drawN_cards s.me n
-  | gainArmor n => intro t s; exact Nat.le_refl _
-  | both e₁ e₂ ih₁ ih₂ => intro t s; exact Nat.le_trans (ih₂ _ _) (ih₁ _ _)
-
-theorem Effect.apply_opp_cards (e : Effect) :
-    ∀ (t : Option Target) (s : State), (e.apply t s).opp.cards = s.opp.cards := by
-  induction e with
-  | target sc hits => intro t s; cases t <;> simp [Effect.apply]
-  | all g hits => intro t s; simp [Effect.apply]
-  | draw n => intro t s; rfl
-  | gainArmor n => intro t s; rfl
-  | both e₁ e₂ ih₁ ih₂ => intro t s; simp only [Effect.apply]; rw [ih₂, ih₁]
-
-theorem Effect.apply_potential (e : Effect) :
-    ∀ (t : Option Target) (s : State),
-      potential (e.apply t s).me.board = potential s.me.board := by
-  induction e with
-  | target sc hits => intro t s; cases t <;> simp [Effect.apply]
-  | all g hits => intro t s; simp [Effect.apply]
-  | draw n => intro t s; simp [Effect.apply]
-  | gainArmor n => intro t s; rfl
-  | both e₁ e₂ ih₁ ih₂ => intro t s; simp only [Effect.apply]; rw [ih₂, ih₁]
-
-theorem Effect.apply_opp_potential (e : Effect) :
-    ∀ (t : Option Target) (s : State),
-      potential (e.apply t s).opp.board = potential s.opp.board := by
-  induction e with
-  | target sc hits => intro t s; cases t <;> simp [Effect.apply]
-  | all g hits => intro t s; simp [Effect.apply]
-  | draw n => intro t s; rfl
-  | gainArmor n => intro t s; rfl
-  | both e₁ e₂ ih₁ ih₂ => intro t s; simp only [Effect.apply]; rw [ih₂, ih₁]
-
-/-! ## 战斗对预算的影响 -/
-
-@[simp] theorem State.dealDamage_me_cards (s : State) (t : Target) (n : Nat) :
-    (s.dealDamage t n).me.cards = s.me.cards := by
-  cases t with
-  | hero side => cases side <;> rfl
-  | minion side i => cases side <;> rfl
-
-@[simp] theorem State.dealDamage_me_potential (s : State) (t : Target) (n : Nat) :
-    potential (s.dealDamage t n).me.board = potential s.me.board := by
-  cases t with
-  | hero side => cases side <;> rfl
-  | minion side i =>
-    cases side
-    · exact potential_updateAt _ (fun m => Minion.takeDamage_attacksLeft m n) _ _
-    · rfl
-
-@[simp] theorem State.strikeMinion_me_cards (s : State) (side : Side) (i n : Nat) (p : Bool) :
-    (s.strikeMinion side i n p).me.cards = s.me.cards := by
-  cases side <;> rfl
-
-@[simp] theorem State.strikeMinion_me_potential (s : State) (side : Side) (i n : Nat) (p : Bool) :
-    potential (s.strikeMinion side i n p).me.board = potential s.me.board := by
-  cases side
-  · exact potential_updateAt _ (fun m => Minion.strike_attacksLeft m n p) _ _
-  · rfl
-
-@[simp] theorem State.lifesteal_me_cards (s : State) (side : Side) (has : Bool) (n : Nat) :
-    (s.lifesteal side has n).me.cards = s.me.cards := by
-  cases has <;> cases side <;> rfl
-
-@[simp] theorem State.combat_me_cards (s : State) (m : Minion) (ai : Nat) (d : Target) :
-    (s.combat m ai d).me.cards = s.me.cards := by
-  cases d with
-  | hero side => cases side <;> simp [State.combat]
-  | minion side j =>
-    cases side
-    · simp [State.combat]
-    · simp only [State.combat]; split <;> simp
-
-@[simp] theorem State.combat_me_potential (s : State) (m : Minion) (ai : Nat) (d : Target) :
-    potential (s.combat m ai d).me.board = potential s.me.board := by
-  cases d with
-  | hero side => cases side <;> simp [State.combat]
-  | minion side j =>
-    cases side
-    · simp [State.combat]
-    · simp only [State.combat]; split <;> simp
+theorem State.attackOk_attacksLeft {s : State} {m : Minion} {d : Target}
+    (h : s.attackOk m d = true) : 0 < m.attacksLeft := by
+  unfold State.attackOk at h
+  split at h
+  · exact Minion.canAttack_attacksLeft (Bool.and_eq_true _ _ ▸ h).1
+  · split at h
+    · contradiction
+    · simp only [Bool.and_eq_true] at h
+      exact Minion.canAttack_attacksLeft h.1.1
+  · contradiction
 
 /-! ## 预算 -/
 
 /-- 本回合剩余动作数的上界 -/
 def State.budget (s : State) : Nat := 3 * s.me.cards + potential s.me.board
 
-theorem State.summon_potential (s : State) (m : Minion) :
-    potential (s.summon m).me.board ≤ potential s.me.board + 2 := by
-  show potential (s.me.board ++ [m]) ≤ _
+/-- 满足框架关系的操作不增加预算 -/
+theorem State.Le.budget {s t : State} (h : State.Le s t) : t.budget ≤ s.budget := by
+  have := h.me.cards
+  have := h.me.pot
+  unfold State.budget
+  omega
+
+theorem State.summon_budget (s : State) (m : Minion) : (s.summon m).budget ≤ s.budget + 2 := by
+  show 3 * s.me.cards + potential (s.me.board ++ [m]) ≤ 3 * s.me.cards + potential s.me.board + 2
   rw [potential_append]
   have := potential_singleton_le m
   omega
 
-theorem State.resolveCard_cards (s : State) (c : Card) (t : Option Target) :
-    (s.resolveCard c t).me.cards ≤ s.me.cards := by
+theorem State.resolveCard_budget (s : State) (c : Card) (t : Option Target) :
+    (s.resolveCard c t).budget ≤ s.budget + 2 := by
   unfold State.resolveCard
   split
-  · exact Effect.apply_cards _ _ _
-  · split
-    · exact Nat.le_refl _
-    · exact Effect.apply_cards _ _ _
-  · exact Nat.le_refl _
-
-theorem State.resolveCard_potential (s : State) (c : Card) (t : Option Target) :
-    potential (s.resolveCard c t).me.board ≤ potential s.me.board + 2 := by
-  unfold State.resolveCard
-  split
-  · rw [Effect.apply_potential]; omega
-  · split
-    · exact State.summon_potential s _
-    · rw [Effect.apply_potential]; exact State.summon_potential s _
+  · rename_i e _
+    have := ((s.fireEvent_le .friendly .castSpell).trans
+      (Effect.apply_le (e.boost s.me.spellDamage) t _)).budget
+    omega
+  · rename_i spec _
+    split
+    · exact State.summon_budget s _
+    · rename_i e _
+      have := (Effect.apply_le e t (s.summon (Minion.ofSpec c.name spec))).budget
+      have := State.summon_budget s (Minion.ofSpec c.name spec)
+      omega
   · omega
+
+/-- 支付费用、把牌移出手牌，预算恰好减 3 -/
+theorem State.spend_budget {s : State} {i : Nat} (hi : i < s.me.hand.length) (c : Card) :
+    (s.spend i c).budget + 3 = s.budget := by
+  simp only [State.budget, State.spend, Player.cards, List.length_eraseIdx_of_lt hi]
+  omega
 
 theorem State.play_budget {s x : State} {i : Nat} {t : Option Target}
     (h : s.play i t = some x) : x.budget < s.budget := by
   obtain ⟨c, hc, -, rfl⟩ := State.play_some h
   have hi : i < s.me.hand.length := (List.getElem?_eq_some_iff.mp hc).1
-  have h1 := State.resolveCard_cards (s.spend i c) c t
-  have h2 := State.resolveCard_potential (s.spend i c) c t
-  have h3 : (s.spend i c).me.cards + 1 = s.me.cards := by
-    simp only [State.spend, Player.cards, List.length_eraseIdx_of_lt hi]
-    omega
-  have h4 : potential (s.spend i c).me.board = potential s.me.board := rfl
-  unfold State.budget
+  have h1 := State.spend_budget hi c
+  have h2 := State.resolveCard_budget (s.spend i c) c t
   omega
-
-theorem State.attack_cards {s x : State} {i : Nat} {d : Target}
-    (h : s.attack i d = some x) : x.me.cards = s.me.cards := by
-  obtain ⟨m, -, -, rfl⟩ := State.attack_some h
-  simp only [State.combat_me_cards]
-  rfl
-
-theorem State.attack_potential {s x : State} {i : Nat} {d : Target}
-    (h : s.attack i d = some x) : potential x.me.board + 1 ≤ potential s.me.board := by
-  obtain ⟨m, hm, hok, rfl⟩ := State.attack_some h
-  have key := potential_markAttacked hm (State.attackOk_lt hok)
-  simp only [State.combat_me_potential]
-  exact Nat.le_of_eq key
 
 theorem State.attack_budget {s x : State} {i : Nat} {d : Target}
     (h : s.attack i d = some x) : x.budget < s.budget := by
-  have h1 := State.attack_cards h
-  have h2 := State.attack_potential h
-  unfold State.budget
+  obtain ⟨m, hm, hok, rfl⟩ := State.attack_some h
+  have key := potential_markAttacked hm (State.attackOk_attacksLeft hok)
+  have h1 : (s.markAttacked i).budget + 1 = s.budget := by
+    show 3 * s.me.cards + potential (updateAt _ s.me.board i) + 1 =
+      3 * s.me.cards + potential s.me.board
+    omega
+  have h2 : (s.doAttack m i d).budget ≤ (s.markAttacked i).budget :=
+    (((s.markAttacked i).fireAt_le .friendly .attacks i).trans (State.combat_le _ _ _ _)).budget
   omega
 
-/-- 亡语不会增加预算：我方的亡语最多抽牌（不增加手牌 + 牌库），敌方的亡语不碰我方的牌 -/
-theorem Effect.applyAs_budget (side : Side) (e : Effect) (s : State) :
-    (e.applyAs side s).budget ≤ s.budget := by
-  cases side
-  · have h1 := Effect.apply_cards e none s
-    have h2 := Effect.apply_potential e none s
-    unfold State.budget
-    simp only [Effect.applyAs]
-    omega
-  · have h1 := Effect.apply_opp_cards e none s.swap
-    have h2 := Effect.apply_opp_potential e none s.swap
-    unfold State.budget
-    simp only [Effect.applyAs]
-    exact Nat.le_of_eq (by simp only [State.swap] at h1 h2 ⊢; omega)
-
-/-- 死亡结算（包括亡语连锁）不会增加预算 -/
-theorem State.cleanup_budget (x : State) : x.cleanup.budget ≤ x.budget :=
-  State.cleanup_le State.budget Effect.applyAs_budget
-    (fun s => by
-      have h : potential (s.me.board.filter (fun m => decide (0 < m.hp)))
-          ≤ potential s.me.board := potential_filter_le _ _
-      unfold State.budget
-      exact Nat.add_le_add_left h _) x
+/-- 结算受伤触发器和死亡（包括亡语连锁）不会增加预算 -/
+theorem State.settle_budget (x : State) : x.settle.budget ≤ x.budget := (State.settle_le x).budget
 
 /-- **每个合法动作都让预算严格减少** -/
 theorem State.step_budget {s s' : State} {a : Action} (h : s.step a = some s') :
     s'.budget < s.budget := by
   obtain ⟨x, hx, rfl⟩ := State.step_some h
-  have h1 := State.cleanup_budget x
+  have h1 := State.settle_budget x
   have h2 : x.budget < s.budget := by
     cases a with
     | play i t => exact State.play_budget hx

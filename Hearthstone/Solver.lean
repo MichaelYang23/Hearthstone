@@ -25,7 +25,7 @@ theorem State.run_append (s : State) (pre as : List Action) :
     simp only [List.cons_append, State.run]
     cases s.step a <;> simp [ih]
 
-theorem State.isLethal_nil (s : State) : s.isLethal [] = s.won := by
+theorem State.isLethal_nil (s : State) : s.isLethal [] = s.wins := by
   simp [State.isLethal, State.run]
 
 theorem State.isLethal_cons {s s' : State} {a : Action} {as : List Action}
@@ -95,8 +95,8 @@ def tryEach (s : State) (search : State → Option (List Action)) :
 
 /-- 寻找长度不超过 `n` 的斩杀序列 -/
 def findLethal : Nat → State → Option (List Action)
-  | 0, s => if s.won then some [] else none
-  | n + 1, s => if s.won then some [] else tryEach s (findLethal n) s.candidates
+  | 0, s => if s.wins then some [] else none
+  | n + 1, s => if s.wins then some [] else tryEach s (findLethal n) s.candidates
 
 /-! ## 可靠性 -/
 
@@ -187,7 +187,7 @@ theorem findLethal_complete : ∀ (n : Nat) (s : State) (as : List Action),
     simp [findLethal, hl]
   | succ n ih =>
     intro s as hlen hl
-    by_cases hw : s.won = true
+    by_cases hw : s.wins = true
     · simp [findLethal, hw]
     · simp only [findLethal, hw, Bool.false_eq_true, ↓reduceIte]
       cases as with

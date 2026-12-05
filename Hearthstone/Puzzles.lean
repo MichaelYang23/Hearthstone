@@ -15,8 +15,10 @@ import Hearthstone.Random
 * 一些「怎么打都不行」的结论。它们由搜索器的完备性（`Solver.lean`）
   和回合内动作数的上界（`TurnBound.lean`）保证，不限步数。
 
-谜题五、六、九有随机效果，答案是一个精确的概率（`Random.lean`），由 `decide +kernel` 让内核算出。
-谜题七到九展示新加入的关键词：吸血、剧毒、风怒、扰魔、法术伤害。
+谜题五、六、九、十四有随机效果，答案是一个精确的概率（`Random.lean`），由 `decide +kernel` 让内核算出。
+谜题七到九展示关键词：吸血、剧毒、风怒、扰魔、法术伤害。
+谜题十到十四展示触发器、召唤和临时攻击力：回合结束时的触发器、敌我双方的受伤触发器、
+攻击触发器、施法触发器、「在本回合中」的攻击力、为对手召唤随从。
 
 想看搜索器找到的解，可以把文件里的 `#eval` 打开。
 -/
@@ -371,6 +373,230 @@ theorem puzzle9_missiles_first : puzzle9.lethalProbAfter (.play 1 none) = 1 / 8 
 /-- 迅猛龙撞小精灵：0 -/
 theorem puzzle9_trade_first : puzzle9.lethalProbAfter (.attack 0 (.minion .enemy 0)) = 0 := by
   decide +kernel
+
+/-! ## 谜题十：回合结束时的最后一击
+
+对手 6 血，场上一个铁鬃灰熊（3/3 嘲讽）。
+我方 5 费，场上一个可以攻击的冰风雪人（4/5）；手牌：毒蛇守卫（2 费 0/2，
+**在你的回合结束时**，对敌方英雄造成 2 点伤害）、狼骑兵（3 费 3/1 冲锋）。
+
+场上的攻击力一共 4 + 3 = 7，但灰熊要挡掉一个随从。差的伤害由毒蛇守卫在回合结束时补上：
+狼骑兵撞死灰熊，雪人打脸（6 → 2），毒蛇守卫上场，回合结束时 2 → 0。
+让雪人去撞灰熊就不够了：3 + 2 = 5。
+
+斩杀的定义（`State.isLethal`）算上了回合结束时的触发器（`State.wins`）：
+动作做完的时候对手还有 2 血，但这已经是斩杀。
+-/
+
+def puzzle10 : State where
+  me :=
+    { mana := 5, maxMana := 5
+      hand := [serpentWard, wolfrider]
+      board := [chillwindYeti.toMinion] }
+  opp :=
+    { hero := { hp := 6 }
+      board := [ironfurGrizzly.toMinion] }
+
+def solution10 : List Action :=
+  [ .play 1 none,                      -- 狼骑兵（冲锋）
+    .attack 1 (.minion .enemy 0),      -- 狼骑兵撞死灰熊
+    .attack 0 (.hero .enemy),          -- 雪人打脸，对手 6 → 2
+    .play 0 none ]                     -- 毒蛇守卫；回合结束时对手 2 → 0
+
+theorem puzzle10_lethal : puzzle10.isLethal solution10 = true := by decide
+
+/-- 动作做完时对手还有 2 血（`won` 为假），斩杀来自回合结束时的触发器（`wins` 为真） -/
+theorem puzzle10_alive_until_end :
+    (puzzle10.run solution10).map (fun s => (s.opp.hero.hp, s.won, s.wins)) = some (2, false, true) := by
+  decide
+
+/-- 让雪人去撞灰熊：之后无论怎么打都斩杀不了 -/
+theorem puzzle10_yeti_trade_fails :
+    ∀ as : List Action, puzzle10.isLethal (.attack 0 (.minion .enemy 0) :: as) = false :=
+  State.no_lethal_after (pre := [.attack 0 (.minion .enemy 0)]) (by decide)
+
+/-- 把毒蛇守卫换成同样 2 费、身材更好的血沼迅猛龙（3/2，但这回合不能攻击）：不存在斩杀 -/
+def puzzle10NoWard : State :=
+  { puzzle10 with me := { puzzle10.me with hand := [bloodfenRaptor, wolfrider] } }
+
+theorem puzzle10NoWard_no_lethal : ∀ as : List Action, puzzle10NoWard.isLethal as = false :=
+  State.no_lethal (by decide)
+
+/-! ## 谜题十一：别碰霍格
+
+对手 10 血，场上：艾尔文灾星霍格（6/6，**每当这个随从受到伤害**，召唤一个 2/2 并具有嘲讽的豺狼人）、
+赛场观众（2/1 嘲讽）、闪金镇步兵（1/2 嘲讽）。
+我方 2 费，场上三个可以攻击的随从：冰风雪人（4/5）、血沼迅猛龙（3/2）、
+失心农夫（1/1，**每当这个随从攻击**，对敌方英雄造成 2 点伤害）；
+手牌：魔爆术（2 费，对所有敌方随从造成 1 点伤害）、奥术射击（1 费，造成 2 点伤害）、
+月火术（0 费，造成 1 点伤害）。
+
+魔爆术一下就能打死观众、把步兵打到 1 血，看起来最省事。但它也打到了霍格，
+霍格马上召唤一个嘲讽的豺狼人，随从的伤害就被挡住了。
+正解是用奥术射击和月火术分别解决两个嘲讽，三个随从全部打脸：4 + 3 + 2 + 1 = 10。
+
+如果把霍格换成没有触发器的石拳食人魔（6/7），魔爆术开局就能斩杀：对手的触发器是这道题的关键。
+-/
+
+def puzzle11 : State where
+  me :=
+    { mana := 2, maxMana := 2
+      hand := [arcaneExplosion, arcaneShot, moonfire]
+      board := [chillwindYeti.toMinion, bloodfenRaptor.toMinion, wretchedTiller.toMinion] }
+  opp :=
+    { hero := { hp := 10 }
+      board := [hoggerDoomOfElwynn.toMinion, tournamentAttendee.toMinion, goldshireFootman.toMinion] }
+
+def solution11 : List Action :=
+  [ .play 1 (some (.minion .enemy 2)),   -- 奥术射击打死步兵
+    .play 1 (some (.minion .enemy 1)),   -- 月火术打死观众
+    .attack 0 (.hero .enemy),            -- 雪人，对手 10 → 6
+    .attack 1 (.hero .enemy),            -- 迅猛龙，6 → 3
+    .attack 2 (.hero .enemy) ]           -- 农夫：攻击时触发 3 → 1，攻击 1 → 0
+
+theorem puzzle11_lethal : puzzle11.isLethal solution11 = true := by decide
+
+/-- 魔爆术之后，对手场上多了一个豺狼人（嘲讽） -/
+theorem puzzle11_gnoll :
+    (puzzle11.step (.play 0 none)).map (fun s => s.opp.board.map (·.name)) =
+      some ["艾尔文灾星霍格", "闪金镇步兵", "豺狼人"] := by
+  decide
+
+/-- 先放魔爆术：之后无论怎么打都斩杀不了 -/
+theorem puzzle11_explosion_fails :
+    ∀ as : List Action, puzzle11.isLethal (.play 0 none :: as) = false :=
+  State.no_lethal_after (pre := [.play 0 none]) (by decide)
+
+/-- 把霍格换成石拳食人魔（6/7，没有触发器） -/
+def puzzle11Ogre : State :=
+  { puzzle11 with opp := { puzzle11.opp with
+      board := [boulderfistOgre.toMinion, tournamentAttendee.toMinion, goldshireFootman.toMinion] } }
+
+/-- 对食人魔，魔爆术开局可以斩杀：月火术打脸，农夫撞死只剩 1 血的步兵（触发器照样打脸），雪人和迅猛龙打脸 -/
+theorem puzzle11Ogre_explosion_works :
+    puzzle11Ogre.isLethal
+      [.play 0 none, .play 1 (some (.hero .enemy)), .attack 2 (.minion .enemy 1),
+       .attack 0 (.hero .enemy), .attack 1 (.hero .enemy)] = true := by
+  decide
+
+/-! ## 谜题十二：越疼越强
+
+对手 10 血，场上：赛场观众（2/1 嘲讽）和两个小精灵（1/1）。
+我方 1 费，场上两个可以攻击的随从：暴乱狂战士（2/4，**每当一个随从受到伤害**，获得 +1 攻击力）、
+血沼迅猛龙（3/2）；手牌：旋风斩（1 费，对**所有**随从造成 1 点伤害）。
+
+旋风斩同时伤到 5 个随从（包括我方的两个），每一个都让狂战士 +1：2 + 5 = 7；
+敌方随从全部死亡，7 + 3 = 10。
+先让迅猛龙去撞嘲讽就不够了：那一下只伤到两个随从，迅猛龙自己也死了。
+-/
+
+def puzzle12 : State where
+  me :=
+    { mana := 1, maxMana := 1
+      hand := [whirlwind]
+      board := [frothingBerserker.toMinion, bloodfenRaptor.toMinion] }
+  opp :=
+    { hero := { hp := 10 }
+      board := [tournamentAttendee.toMinion, wisp.toMinion, wisp.toMinion] }
+
+def solution12 : List Action :=
+  [ .play 0 none,                 -- 旋风斩：5 个随从受伤，狂战士 2 → 7 攻击力
+    .attack 0 (.hero .enemy),     -- 狂战士，对手 10 → 3
+    .attack 1 (.hero .enemy) ]    -- 迅猛龙，3 → 0
+
+theorem puzzle12_lethal : puzzle12.isLethal solution12 = true := by decide
+
+/-- 旋风斩之后，我方随从的攻击力：狂战士 7，迅猛龙 3 -/
+theorem puzzle12_frothing :
+    (puzzle12.step (.play 0 none)).map (fun s => s.me.board.map (·.atk)) = some [7, 3] := by
+  decide
+
+/-- 先让迅猛龙撞观众：之后无论怎么打都斩杀不了 -/
+theorem puzzle12_trade_first_fails :
+    ∀ as : List Action, puzzle12.isLethal (.attack 1 (.minion .enemy 0) :: as) = false :=
+  State.no_lethal_after (pre := [.attack 1 (.minion .enemy 0)]) (by decide)
+
+/-! ## 谜题十三：先施法，后攻击
+
+对手 12 血，场上一个闪金镇步兵（1/2 嘲讽）。
+我方 1 费，场上两个可以攻击的随从：魔瘾者（1/3，每当你施放一个法术，**在本回合中**获得 +2 攻击力）、
+法力浮龙（1/3，每当你施放一个法术，获得 +1 攻击力）；
+手牌：月火术、奥术射击、月火术（0 费 1 点伤害、1 费 2 点伤害、0 费 1 点伤害）。
+
+三个法术让魔瘾者 +6、法力浮龙 +3：7 + 4 = 11，再加上一点法术伤害。要先把法术放完、再攻击：
+两个月火术和奥术射击里，用两个解决步兵，剩下一个打脸。
+
+回合结束后，魔瘾者的 +6 失效，变回 1 点攻击力；法力浮龙的 +3 是永久的。
+-/
+
+def puzzle13 : State where
+  me :=
+    { mana := 1, maxMana := 1
+      hand := [moonfire, arcaneShot, moonfire]
+      board := [manaAddict.toMinion, manaWyrm.toMinion] }
+  opp :=
+    { hero := { hp := 12 }
+      board := [goldshireFootman.toMinion] }
+
+def solution13 : List Action :=
+  [ .play 0 (some (.minion .enemy 0)),   -- 月火术打步兵（2 → 1）
+    .play 0 (some (.minion .enemy 0)),   -- 奥术射击打死步兵
+    .play 0 (some (.hero .enemy)),       -- 月火术打脸，对手 12 → 11
+    .attack 0 (.hero .enemy),            -- 魔瘾者 1 + 6 = 7，11 → 4
+    .attack 1 (.hero .enemy) ]           -- 法力浮龙 1 + 3 = 4，4 → 0
+
+theorem puzzle13_lethal : puzzle13.isLethal solution13 = true := by decide
+
+/-- 奥术射击打死步兵之后马上让魔瘾者打脸：之后无论怎么打都斩杀不了 -/
+theorem puzzle13_attack_early_fails :
+    ∀ as : List Action,
+      puzzle13.isLethal (.play 1 (some (.minion .enemy 0)) :: .attack 0 (.hero .enemy) :: as) = false :=
+  State.no_lethal_after (pre := [.play 1 (some (.minion .enemy 0)), .attack 0 (.hero .enemy)]) (by decide)
+
+/-- 回合结束后，魔瘾者回到 1 点攻击力，法力浮龙保持 4 点 -/
+theorem puzzle13_temp_expires :
+    (puzzle13.run solution13).map (fun s => s.endTurn.opp.board.map (·.atk)) = some [1, 4] := by
+  decide
+
+/-! ## 谜题十四：先飞弹，后火车王
+
+对手 9 血，没有随从。我方 6 费，手牌：火车王里诺艾（5 费 6/2 冲锋，
+战吼：为你的对手召唤两条 1/1 的雏龙）、奥术飞弹（1 费，3 枚飞弹）。
+
+6 + 3 = 9，伤害刚好够。先下火车王，对手多了两条雏龙，飞弹可能打到雏龙身上：
+三枚都打脸的概率只有 1/27。先放飞弹，对面没有随从，三枚必定全中，再下火车王打脸：**必杀**。
+-/
+
+def puzzle14 : State where
+  me :=
+    { mana := 6, maxMana := 6
+      hand := [leeroyJenkins, arcaneMissiles] }
+  opp := { hero := { hp := 9 } }
+
+theorem puzzle14_prob : puzzle14.lethalProb = 1 := by decide +kernel
+
+/-- 先下火车王：1/27 -/
+theorem puzzle14_leeroy_first : puzzle14.lethalProbAfter (.play 0 none) = 1 / 27 := by
+  decide +kernel
+
+/-- 先放飞弹：必杀 -/
+theorem puzzle14_missiles_first : puzzle14.lethalProbAfter (.play 1 none) = 1 := by
+  decide +kernel
+
+/-- 不靠运气的斩杀不存在：确定性引擎不打出随机法术 -/
+theorem puzzle14_no_deterministic_lethal : puzzle14.hasLethal = false := by decide
+
+/-! ## 规则细节：施法触发器在法术结算之前
+
+紫罗兰教师（3/5，每当你施放一个法术，召唤一个 1/1 的紫罗兰学徒）在场时施放旋风斩：
+学徒先被召唤出来，然后被旋风斩打死。教师受到 1 点伤害，场上只剩它自己。
+-/
+
+theorem violetTeacher_whirlwind :
+    (({ me := { mana := 1, maxMana := 1, hand := [whirlwind], board := [violetTeacher.toMinion] },
+        opp := {} } : State).step (.play 0 none)).map (fun s => s.me.board.map fun m => (m.atk, m.hp)) =
+      some [(3, 4)] := by
+  decide
 
 /-! ## 两个引擎是一致的
 

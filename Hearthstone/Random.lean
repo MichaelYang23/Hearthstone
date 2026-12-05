@@ -81,7 +81,8 @@ def RandomEffect.resolve : RandomEffect → State → Dist State
 /-! ## 带随机性的一步 -/
 
 /-- 打出一张随机法术（不指定目标）。确定性引擎不处理随机法术，这里补上：
-检查法力，支付费用，加上法术伤害（多发射几枚飞弹）后结算随机效果，再对每个可能的结果进行死亡结算。 -/
+检查法力，支付费用，结算「每当你施放一个法术」的触发器，加上法术伤害（多发射几枚飞弹）后结算随机效果，
+再对每个可能的结果结算受伤触发器和死亡。 -/
 def State.playRandom (s : State) : Action → Option (Dist State)
   | .play i none =>
     match s.me.hand[i]? with
@@ -90,7 +91,8 @@ def State.playRandom (s : State) : Action → Option (Dist State)
       match c.kind with
       | .randomSpell r =>
         if s.gameOver || !decide (c.cost ≤ s.me.mana) then none
-        else some (Dist.mapOut State.cleanup ((r.boost s.me.spellDamage).resolve (s.spend i c)))
+        else some (Dist.mapOut State.settle
+          ((r.boost s.me.spellDamage).resolve ((s.spend i c).fireEvent .friendly .castSpell)))
       | _ => none
   | _ => none
 
@@ -115,8 +117,8 @@ def State.actionValue (s : State) (v : State → Rat) (a : Action) : Rat :=
 
 /-- 最多再做 `n` 个动作时，最优打法的斩杀概率 -/
 def winProb : Nat → State → Rat
-  | 0, s => if s.won then 1 else 0
-  | n + 1, s => if s.won then 1 else maxList (s.candidates.map (s.actionValue (winProb n)))
+  | 0, s => if s.wins then 1 else 0
+  | n + 1, s => if s.wins then 1 else maxList (s.candidates.map (s.actionValue (winProb n)))
 
 /-- 这回合的最优斩杀概率。由 `winProb_stable`，再加深搜索也不会改变它。 -/
 def State.lethalProb (s : State) : Rat := winProb s.budget s
@@ -298,16 +300,13 @@ theorem State.playRandom_spec {s : State} {a : Action} {d : Dist State}
           subst h
           refine ⟨Dist.isProb_mapOut _ (RandomEffect.resolve_isProb _ _), fun y hy => ?_⟩
           obtain ⟨px, hpx, rfl⟩ := Dist.mem_mapOut hy
-          show px.2.cleanup.budget < s.budget
+          show px.2.settle.budget < s.budget
           have hi : i < s.me.hand.length := (List.getElem?_eq_some_iff.mp hc).1
-          have h1 := State.cleanup_budget px.2
-          have h2 : px.2.budget = (s.spend i c).budget := by
+          have h1 := State.settle_budget px.2
+          have h2 : px.2.budget = ((s.spend i c).fireEvent .friendly .castSpell).budget := by
             unfold State.budget; rw [RandomEffect.resolve_me _ _ hpx]
-          have h3 : (s.spend i c).me.cards + 1 = s.me.cards := by
-            simp only [State.spend, Player.cards, List.length_eraseIdx_of_lt hi]
-            omega
-          have h4 : potential (s.spend i c).me.board = potential s.me.board := rfl
-          unfold State.budget at h1 h2 ⊢
+          have h3 := State.spend_budget hi c
+          have h4 := ((s.spend i c).fireEvent_le .friendly .castSpell).budget
           omega
       · contradiction
   · contradiction
@@ -366,11 +365,11 @@ theorem State.actionValue_congr {s : State} {v w : State → Rat} {a : Action}
   | none => rfl
   | some d => exact Dist.expect_congr (h d hd)
 
-theorem winProb_zero (s : State) : winProb 0 s = if s.won then 1 else 0 := rfl
+theorem winProb_zero (s : State) : winProb 0 s = if s.wins then 1 else 0 := rfl
 
 theorem winProb_succ (n : Nat) (s : State) :
     winProb (n + 1) s =
-      if s.won then 1 else maxList (s.candidates.map (s.actionValue (winProb n))) := rfl
+      if s.wins then 1 else maxList (s.candidates.map (s.actionValue (winProb n))) := rfl
 
 /-- 预算用完以后，多搜一步不会改变结果 -/
 theorem winProb_succ_eq : ∀ (n : Nat) (s : State), s.budget ≤ n → winProb (n + 1) s = winProb n s := by

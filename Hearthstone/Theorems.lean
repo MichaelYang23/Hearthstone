@@ -1,4 +1,4 @@
-import Hearthstone.Rules
+import Hearthstone.Frame
 
 /-!
 # 规则的一般性质
@@ -39,9 +39,9 @@ theorem Hero.takeDamage_total (h : Hero) (n : Nat) :
 
 /-! ## 关于 `step` 的通用引理 -/
 
-/-- 一步成功执行，就是「核心结算」成功，再加一次死亡结算 -/
+/-- 一步成功执行，就是「核心结算」成功，再结算受伤触发器和死亡 -/
 theorem State.step_some {s s' : State} {a : Action} (h : s.step a = some s') :
-    ∃ x, s.stepCore a = some x ∧ s' = x.cleanup := by
+    ∃ x, s.stepCore a = some x ∧ s' = x.settle := by
   unfold State.step at h
   split at h
   · contradiction
@@ -53,9 +53,9 @@ theorem State.step_some {s s' : State} {a : Action} (h : s.step a = some s') :
 
 /-! ## 攻击 -/
 
-/-- 攻击成功，就是：攻击者存在、这次攻击合法，结果是「标记攻击者，再进行战斗」 -/
+/-- 攻击成功，就是：攻击者存在、这次攻击合法，结果是「标记攻击者，结算攻击触发器，再进行战斗」 -/
 theorem State.attack_some {s x : State} {i : Nat} {d : Target} (h : s.attack i d = some x) :
-    ∃ m, s.me.board[i]? = some m ∧ s.attackOk m d = true ∧ x = (s.markAttacked i).combat m i d := by
+    ∃ m, s.me.board[i]? = some m ∧ s.attackOk m d = true ∧ x = s.doAttack m i d := by
   unfold State.attack at h
   cases hm : s.me.board[i]? with
   | none => simp [hm] at h
@@ -199,259 +199,44 @@ theorem Effect.boost_zero (e : Effect) : e.boost 0 = e := by
   | all g hits => simp [Effect.boost, Hit.boost_zero]
   | draw n => rfl
   | gainArmor n => rfl
+  | summon n tk opp => rfl
   | both e₁ e₂ ih₁ ih₂ => simp [Effect.boost, ih₁, ih₂]
 
-/-! ## 框架引理：每个效果只改动它该改动的东西 -/
+/-! ## 召唤、触发器、临时攻击力 -/
 
-@[simp] theorem Player.drawOne_mana (p : Player) : p.drawOne.mana = p.mana := by
-  unfold Player.drawOne
-  split
-  · rfl
-  · split <;> rfl
+/-- 召唤的衍生物这回合不能攻击（衍生物没有冲锋和突袭） -/
+theorem Minion.ofToken_cannot_attack (t : Token) (b : Bool) : (Minion.ofToken t).canAttack b = false := by
+  simp [Minion.canAttack, Minion.ofToken]
 
-@[simp] theorem Player.drawN_mana (p : Player) (n : Nat) : (p.drawN n).mana = p.mana := by
-  induction n generalizing p with
-  | zero => rfl
-  | succ n ih => simp [Player.drawN, ih]
+/-- 场上已经有 7 个随从时，召唤什么也不做 -/
+theorem Player.summonToken_full (p : Player) (t : Token) (h : maxBoard ≤ p.board.length) :
+    p.summonToken t = p := by
+  unfold Player.summonToken
+  exact ite_eq_right (by omega)
 
-@[simp] theorem Player.drawOne_board (p : Player) : p.drawOne.board = p.board := by
-  unfold Player.drawOne
-  split
-  · rfl
-  · split <;> rfl
+/-- 本回合 +X 攻击力在回合结束时恰好失效：和没有获得过它一样 -/
+theorem Minion.tempAtk_expires (m : Minion) (n : Nat) :
+    let clear := fun m : Minion => { m with atk := m.atk - m.tempAtk, tempAtk := 0 }
+    clear ((Hit.tempAtk n).onMinion m) = clear m := by
+  intro clear
+  simp only [clear, Hit.onMinion, Nat.add_sub_add_right]
 
-@[simp] theorem Player.drawN_board (p : Player) (n : Nat) : (p.drawN n).board = p.board := by
-  induction n generalizing p with
-  | zero => rfl
-  | succ n ih => simp [Player.drawN, ih]
+/-- 回合结束后，（刚结束回合的一方）场上没有临时攻击力 -/
+theorem State.endTurn_noTemp (s : State) : ∀ m ∈ s.endTurn.opp.board, m.tempAtk = 0 := by
+  intro m hm
+  simp only [State.endTurn, Player.endTurn, Player.clearTemp, List.map_map, List.mem_map,
+    Function.comp] at hm
+  obtain ⟨x, -, rfl⟩ := hm
+  split <;> rfl
 
-@[simp] theorem State.dealDamage_me_mana (s : State) (t : Target) (n : Nat) :
-    (s.dealDamage t n).me.mana = s.me.mana := by
-  cases t with
-  | hero side => cases side <;> rfl
-  | minion side i => cases side <;> rfl
-
-@[simp] theorem State.dealDamage_opp_mana (s : State) (t : Target) (n : Nat) :
-    (s.dealDamage t n).opp.mana = s.opp.mana := by
-  cases t with
-  | hero side => cases side <;> rfl
-  | minion side i => cases side <;> rfl
-
-@[simp] theorem State.dealDamage_me_board_length (s : State) (t : Target) (n : Nat) :
-    (s.dealDamage t n).me.board.length = s.me.board.length := by
-  cases t with
-  | hero side => cases side <;> rfl
-  | minion side i =>
-    cases side
-    · exact updateAt_length _ _ _
-    · rfl
-
-@[simp] theorem State.dealDamage_opp_board_length (s : State) (t : Target) (n : Nat) :
-    (s.dealDamage t n).opp.board.length = s.opp.board.length := by
-  cases t with
-  | hero side => cases side <;> rfl
-  | minion side i =>
-    cases side
-    · rfl
-    · exact updateAt_length _ _ _
-
-@[simp] theorem State.hitTarget_me_mana (s : State) (t : Target) (hits : List Hit) :
-    (s.hitTarget t hits).me.mana = s.me.mana := by
-  cases t with
-  | hero side => cases side <;> rfl
-  | minion side i => cases side <;> rfl
-
-@[simp] theorem State.hitTarget_opp_mana (s : State) (t : Target) (hits : List Hit) :
-    (s.hitTarget t hits).opp.mana = s.opp.mana := by
-  cases t with
-  | hero side => cases side <;> rfl
-  | minion side i => cases side <;> rfl
-
-@[simp] theorem State.hitTarget_me_board_length (s : State) (t : Target) (hits : List Hit) :
-    (s.hitTarget t hits).me.board.length = s.me.board.length := by
-  cases t with
-  | hero side => cases side <;> rfl
-  | minion side i =>
-    cases side
-    · exact updateAt_length _ _ _
-    · rfl
-
-@[simp] theorem State.hitTarget_opp_board_length (s : State) (t : Target) (hits : List Hit) :
-    (s.hitTarget t hits).opp.board.length = s.opp.board.length := by
-  cases t with
-  | hero side => cases side <;> rfl
-  | minion side i =>
-    cases side
-    · rfl
-    · exact updateAt_length _ _ _
-
-@[simp] theorem Player.hitAll_mana (p : Player) (a b : Bool) (hits : List Hit) :
-    (p.hitAll a b hits).mana = p.mana := rfl
-
-@[simp] theorem Player.hitAll_board_length (p : Player) (a b : Bool) (hits : List Hit) :
-    (p.hitAll a b hits).board.length = p.board.length := by
-  cases b <;> simp [Player.hitAll]
-
-@[simp] theorem State.hitGroup_me (s : State) (g : Group) (hits : List Hit) :
-    (s.hitGroup g hits).me = s.me.hitAll g.myHero g.myMinions hits := rfl
-
-@[simp] theorem State.hitGroup_opp (s : State) (g : Group) (hits : List Hit) :
-    (s.hitGroup g hits).opp = s.opp.hitAll g.enemyHero g.enemyMinions hits := rfl
-
-@[simp] theorem Effect.apply_me_mana (e : Effect) :
-    ∀ (t : Option Target) (s : State), (e.apply t s).me.mana = s.me.mana := by
-  induction e with
-  | target sc hits => intro t s; cases t <;> simp [Effect.apply]
-  | all g hits => intro t s; simp [Effect.apply]
-  | draw n => intro t s; simp [Effect.apply]
-  | gainArmor n => intro t s; rfl
-  | both e₁ e₂ ih₁ ih₂ => intro t s; simp only [Effect.apply]; rw [ih₂, ih₁]
-
-@[simp] theorem Effect.apply_opp_mana (e : Effect) :
-    ∀ (t : Option Target) (s : State), (e.apply t s).opp.mana = s.opp.mana := by
-  induction e with
-  | target sc hits => intro t s; cases t <;> simp [Effect.apply]
-  | all g hits => intro t s; simp [Effect.apply]
-  | draw n => intro t s; rfl
-  | gainArmor n => intro t s; rfl
-  | both e₁ e₂ ih₁ ih₂ => intro t s; simp only [Effect.apply]; rw [ih₂, ih₁]
-
-@[simp] theorem Effect.apply_me_board_length (e : Effect) :
-    ∀ (t : Option Target) (s : State), (e.apply t s).me.board.length = s.me.board.length := by
-  induction e with
-  | target sc hits => intro t s; cases t <;> simp [Effect.apply]
-  | all g hits => intro t s; simp [Effect.apply]
-  | draw n => intro t s; simp [Effect.apply]
-  | gainArmor n => intro t s; rfl
-  | both e₁ e₂ ih₁ ih₂ => intro t s; simp only [Effect.apply]; rw [ih₂, ih₁]
-
-@[simp] theorem Effect.apply_opp_board_length (e : Effect) :
-    ∀ (t : Option Target) (s : State), (e.apply t s).opp.board.length = s.opp.board.length := by
-  induction e with
-  | target sc hits => intro t s; cases t <;> simp [Effect.apply]
-  | all g hits => intro t s; simp [Effect.apply]
-  | draw n => intro t s; rfl
-  | gainArmor n => intro t s; rfl
-  | both e₁ e₂ ih₁ ih₂ => intro t s; simp only [Effect.apply]; rw [ih₂, ih₁]
-
-/-! 战斗只改动双方的英雄和随从 -/
-
-@[simp] theorem State.markAttacked_me_mana (s : State) (i : Nat) :
-    (s.markAttacked i).me.mana = s.me.mana := rfl
-
-@[simp] theorem State.markAttacked_me_board_length (s : State) (i : Nat) :
-    (s.markAttacked i).me.board.length = s.me.board.length := updateAt_length _ _ _
-
-@[simp] theorem State.markAttacked_opp (s : State) (i : Nat) :
-    (s.markAttacked i).opp = s.opp := rfl
-
-@[simp] theorem State.strikeMinion_me_mana (s : State) (side : Side) (i n : Nat) (p : Bool) :
-    (s.strikeMinion side i n p).me.mana = s.me.mana := by
-  cases side <;> rfl
-
-@[simp] theorem State.strikeMinion_me_board_length (s : State) (side : Side) (i n : Nat) (p : Bool) :
-    (s.strikeMinion side i n p).me.board.length = s.me.board.length := by
-  cases side
-  · exact updateAt_length _ _ _
-  · rfl
-
-@[simp] theorem State.lifesteal_me_mana (s : State) (side : Side) (has : Bool) (n : Nat) :
-    (s.lifesteal side has n).me.mana = s.me.mana := by
-  cases has <;> cases side <;> rfl
-
-@[simp] theorem State.lifesteal_me_board (s : State) (side : Side) (has : Bool) (n : Nat) :
-    (s.lifesteal side has n).me.board = s.me.board := by
-  cases has <;> cases side <;> rfl
-
-@[simp] theorem State.combat_me_mana (s : State) (m : Minion) (ai : Nat) (d : Target) :
-    (s.combat m ai d).me.mana = s.me.mana := by
-  cases d with
-  | hero side => cases side <;> simp [State.combat]
-  | minion side j =>
-    cases side
-    · simp [State.combat]
-    · simp only [State.combat]; split <;> simp
-
-@[simp] theorem State.combat_me_board_length (s : State) (m : Minion) (ai : Nat) (d : Target) :
-    (s.combat m ai d).me.board.length = s.me.board.length := by
-  cases d with
-  | hero side => cases side <;> simp [State.combat]
-  | minion side j =>
-    cases side
-    · simp [State.combat]
-    · simp only [State.combat]; split <;> simp
-
-/-! 亡语以某一方的视角结算：交换视角后，「我方」和「对方」的角色互换。 -/
-
-@[simp] theorem Effect.applyAs_me_mana (side : Side) (e : Effect) (s : State) :
-    (e.applyAs side s).me.mana = s.me.mana := by
-  cases side
-  · exact Effect.apply_me_mana e none s
-  · exact Effect.apply_opp_mana e none s.swap
-
-@[simp] theorem Effect.applyAs_me_board_length (side : Side) (e : Effect) (s : State) :
-    (e.applyAs side s).me.board.length = s.me.board.length := by
-  cases side
-  · exact Effect.apply_me_board_length e none s
-  · exact Effect.apply_opp_board_length e none s.swap
-
-@[simp] theorem Effect.applyAs_opp_board_length (side : Side) (e : Effect) (s : State) :
-    (e.applyAs side s).opp.board.length = s.opp.board.length := by
-  cases side
-  · exact Effect.apply_opp_board_length e none s
-  · exact Effect.apply_me_board_length e none s.swap
+/-- 对手已经死了（而自己没死），结束回合时的触发器不会改变这个结果 -/
+theorem State.wins_of_won {s : State} (h : s.won = true) : s.wins = true := by
+  have hg : s.gameOver = true := by
+    simp only [State.won, Bool.and_eq_true] at h
+    simp [State.gameOver, h.1]
+  simp [State.wins, State.finishTurn, hg, h]
 
 /-! ## 死亡结算 -/
-
-/-- 死亡结算的通用引理：如果一个量在「结算一个亡语」时不会增加，
-那么整轮死亡结算不会让它超过「刚移除完死亡随从」时的值。 -/
-theorem State.fireDeathrattle_le (f : State → Nat)
-    (hfire : ∀ side e s, f (Effect.applyAs side e s) ≤ f s)
-    (s : State) (side : Side) (m : Minion) : f (s.fireDeathrattle side m) ≤ f s := by
-  unfold State.fireDeathrattle
-  split
-  · exact hfire _ _ _
-  · exact Nat.le_refl _
-
-theorem State.fireAll_le (f : State → Nat)
-    (hfire : ∀ side e s, f (Effect.applyAs side e s) ≤ f s)
-    (side : Side) (l : List Minion) : ∀ s : State, f (s.fireAll side l) ≤ f s := by
-  induction l with
-  | nil => intro s; exact Nat.le_refl _
-  | cons m ms ih =>
-    intro s
-    exact Nat.le_trans (ih _) (State.fireDeathrattle_le f hfire s side m)
-
-theorem State.deathRound_le_removed (f : State → Nat)
-    (hfire : ∀ side e s, f (Effect.applyAs side e s) ≤ f s) (s : State) :
-    f s.deathRound ≤ f ⟨s.me.removeDead, s.opp.removeDead⟩ := by
-  unfold State.deathRound
-  exact Nat.le_trans (State.fireAll_le f hfire _ _ _) (State.fireAll_le f hfire _ _ _)
-
-/-- 一个量如果在「结算一个亡语」和「移除死亡随从」时都不增加，整个死亡结算也不会让它增加 -/
-theorem State.cleanup_le (f : State → Nat)
-    (hfire : ∀ side e s, f (Effect.applyAs side e s) ≤ f s)
-    (hremove : ∀ s : State, f ⟨s.me.removeDead, s.opp.removeDead⟩ ≤ f s) (s : State) :
-    f s.cleanup ≤ f s := by
-  have hround : ∀ s : State, f s.deathRound ≤ f s := fun s =>
-    Nat.le_trans (State.deathRound_le_removed f hfire s) (hremove s)
-  have key : ∀ (n : Nat) (s : State), f (s.resolveDeaths n) ≤ f s := by
-    intro n
-    induction n with
-    | zero => intro s; exact Nat.le_refl _
-    | succ n ih =>
-      intro s
-      simp only [State.resolveDeaths]
-      split
-      · exact Nat.le_trans (ih _) (hround s)
-      · exact Nat.le_refl _
-  exact key _ s
-
-/-! ### 死亡结算一定会结束 -/
-
-theorem State.applyAs_minionCount (side : Side) (e : Effect) (s : State) :
-    (e.applyAs side s).minionCount = s.minionCount := by
-  simp [State.minionCount]
 
 /-- 有随从死亡时，移除死亡随从让随从总数严格减少 -/
 theorem State.removeDead_count_lt (s : State) (h : s.hasDead = true) :
@@ -472,36 +257,85 @@ theorem State.removeDead_count_lt (s : State) (h : s.hasDead = true) :
         ⟨m, hm, by simp [Minion.isDead] at hd; simp [hd]⟩
     omega
 
-/-- 亡语不会召唤随从，所以有随从死亡时，每一轮死亡结算都让随从总数严格减少 -/
-theorem State.deathRound_count_lt (s : State) (h : s.hasDead = true) :
-    s.deathRound.minionCount < s.minionCount :=
-  Nat.lt_of_le_of_lt
-    (State.deathRound_le_removed State.minionCount
-      (fun side e s => Nat.le_of_eq (State.applyAs_minionCount side e s)) s)
-    (State.removeDead_count_lt s h)
+/-- 没有亡语的随从死了，什么也不发生 -/
+theorem State.fireAll_none (side : Side) :
+    ∀ (l : List Minion) (s : State), (∀ m ∈ l, m.deathrattle = none) → s.fireAll side l = s
+  | [], _, _ => rfl
+  | m :: ms, s, h => by
+    have hm := h m (List.mem_cons_self ..)
+    simp only [State.fireAll, State.fireDeathrattle, hm]
+    exact State.fireAll_none side ms s (fun x hx => h x (List.mem_cons_of_mem _ hx))
+
+theorem State.deathMeasure_eq (s : State) :
+    s.deathMeasure = 15 * (drCount s.me.board + drCount s.opp.board +
+      dmgCount s.me.board + dmgCount s.opp.board) + (s.me.board.length + s.opp.board.length) := rfl
+
+/-- **每一轮死亡结算都让 `deathMeasure` 严格减少**。
+* 死亡的随从里有亡语：有亡语的随从至少少了一个（-15），而这一轮最多召唤 14 个衍生物，衍生物没有亡语；
+* 没有亡语，但有还没结算的受伤次数：受伤次数清零（至少 -15），召唤同样最多 14 个；
+* 都没有：什么也不会被召唤，随从总数严格减少。 -/
+theorem State.deathRound_measure_lt (s : State) (h : s.hasDead = true) :
+    s.deathRound.deathMeasure < s.deathMeasure := by
+  obtain ⟨R, hR⟩ : ∃ R : State, R = { me := s.me.removeDead, opp := s.opp.removeDead } := ⟨_, rfl⟩
+  have hround : s.deathRound =
+      ((R.fireAll .friendly (s.me.board.filter Minion.isDead)).fireAll .enemy
+        (s.opp.board.filter Minion.isDead)).fireDamage := by
+    subst hR; rfl
+  have hcount : R.minionCount < s.minionCount := hR ▸ State.removeDead_count_lt s h
+  have hdr₁ : drCount R.me.board + drCount (s.me.board.filter Minion.isDead) = drCount s.me.board := by
+    subst hR; exact drCount_split _
+  have hdr₂ : drCount R.opp.board + drCount (s.opp.board.filter Minion.isDead) = drCount s.opp.board := by
+    subst hR; exact drCount_split _
+  have hdm₁ : dmgCount R.me.board ≤ dmgCount s.me.board := by subst hR; exact dmgCount_filter_le _ _
+  have hdm₂ : dmgCount R.opp.board ≤ dmgCount s.opp.board := by subst hR; exact dmgCount_filter_le _ _
+  have hG0 := State.fireDamage_dmg ((R.fireAll .friendly (s.me.board.filter Minion.isDead)).fireAll .enemy
+        (s.opp.board.filter Minion.isDead))
+  rw [← hround] at hG0
+  have hle : State.Le R s.deathRound := by
+    rw [hround]
+    exact ((State.fireAll_le _ _ _).trans (State.fireAll_le _ _ _)).trans (State.fireDamage_le _)
+  have l1 := hle.me.dr
+  have l2 := hle.opp.dr
+  have l3 := hle.me.len
+  have l4 := hle.opp.len
+  have h7 : maxBoard = 7 := rfl
+  rw [State.deathMeasure_eq, State.deathMeasure_eq]
+  unfold State.minionCount at hcount
+  by_cases ha : drCount (s.me.board.filter Minion.isDead) + drCount (s.opp.board.filter Minion.isDead) = 0
+  · have hF : (R.fireAll .friendly (s.me.board.filter Minion.isDead)).fireAll .enemy
+        (s.opp.board.filter Minion.isDead) = R := by
+      rw [State.fireAll_none _ _ _ (drCount_eq_zero (by omega)),
+        State.fireAll_none _ _ _ (drCount_eq_zero (by omega))]
+    by_cases hd : dmgCount R.me.board + dmgCount R.opp.board = 0
+    · have hG : s.deathRound = R := by rw [hround, hF, State.fireDamage, ite_eq_left hd]
+      rw [hG]
+      omega
+    · omega
+  · omega
 
 theorem State.resolveDeaths_noDead :
-    ∀ (n : Nat) (s : State), s.minionCount ≤ n → (s.resolveDeaths n).hasDead = false := by
+    ∀ (n : Nat) (s : State), s.deathMeasure ≤ n → (s.resolveDeaths n).hasDead = false := by
   intro n
   induction n with
   | zero =>
     intro s h
-    have h1 : s.me.board = [] :=
-      List.eq_nil_of_length_eq_zero (by unfold State.minionCount at h; omega)
-    have h2 : s.opp.board = [] :=
-      List.eq_nil_of_length_eq_zero (by unfold State.minionCount at h; omega)
+    rw [State.deathMeasure_eq] at h
+    have h1 : s.me.board = [] := List.eq_nil_of_length_eq_zero (by omega)
+    have h2 : s.opp.board = [] := List.eq_nil_of_length_eq_zero (by omega)
     simp [State.resolveDeaths, State.hasDead, h1, h2]
   | succ n ih =>
     intro s h
     simp only [State.resolveDeaths]
     split
     · next hd =>
-      exact ih _ (by have := State.deathRound_count_lt s hd; omega)
+      exact ih _ (by have := State.deathRound_measure_lt s hd; omega)
     · next hd => simpa using hd
 
-/-- **死亡结算一定会结束**：轮数取随从总数就足够，结束后场上不再有死亡随从 -/
+/-- **死亡结算一定会结束**：轮数取 `deathMeasure` 就足够，结束后场上不再有死亡随从 -/
 theorem State.cleanup_noDead (s : State) : s.cleanup.hasDead = false :=
   State.resolveDeaths_noDead _ s (Nat.le_refl _)
+
+theorem State.settle_noDead (s : State) : s.settle.hasDead = false := State.cleanup_noDead _
 
 theorem State.alive_of_noDead {s : State} (h : s.hasDead = false) :
     (∀ m ∈ s.me.board, 0 < m.hp) ∧ (∀ m ∈ s.opp.board, 0 < m.hp) := by
@@ -509,22 +343,11 @@ theorem State.alive_of_noDead {s : State} (h : s.hasDead = false) :
   obtain ⟨h1, h2⟩ := h
   exact ⟨fun m hm => by have := h1 m hm; omega, fun m hm => by have := h2 m hm; omega⟩
 
-/-- 任何动作结算完之后（包括所有亡语连锁），场上都不会留下生命值为 0 的随从 -/
+/-- 任何动作结算完之后（包括所有亡语连锁和触发器），场上都不会留下生命值为 0 的随从 -/
 theorem step_no_dead {s s' : State} {a : Action} (h : s.step a = some s') :
     (∀ m ∈ s'.me.board, 0 < m.hp) ∧ (∀ m ∈ s'.opp.board, 0 < m.hp) := by
   obtain ⟨x, -, rfl⟩ := State.step_some h
-  exact State.alive_of_noDead (State.cleanup_noDead x)
-
-theorem State.cleanup_me_mana (x : State) : x.cleanup.me.mana ≤ x.me.mana :=
-  State.cleanup_le (fun s => s.me.mana)
-    (fun side e s => Nat.le_of_eq (Effect.applyAs_me_mana side e s))
-    (fun _ => Nat.le_refl _) x
-
-theorem State.cleanup_me_board_length (x : State) :
-    x.cleanup.me.board.length ≤ x.me.board.length :=
-  State.cleanup_le (fun s => s.me.board.length)
-    (fun side e s => Nat.le_of_eq (Effect.applyAs_me_board_length side e s))
-    (fun _ => List.length_filter_le ..) x
+  exact State.alive_of_noDead (State.settle_noDead x)
 
 /-! ## 法力值：回合内只减不增 -/
 
@@ -543,34 +366,34 @@ theorem State.play_some {s x : State} {i : Nat} {t : Option Target}
       simp [hc, hp] at h
       exact ⟨c, rfl, hp, h.symm⟩
 
-@[simp] theorem State.resolveCard_me_mana (s : State) (c : Card) (t : Option Target) :
-    (s.resolveCard c t).me.mana = s.me.mana := by
+theorem State.resolveCard_me_mana (s : State) (c : Card) (t : Option Target) :
+    (s.resolveCard c t).me.mana ≤ s.me.mana := by
   unfold State.resolveCard
   split
-  · exact Effect.apply_me_mana _ _ _
+  · exact ((s.fireEvent_le _ _).trans (Effect.apply_le _ _ _)).me_mana
   · split
-    · rfl
-    · exact Effect.apply_me_mana _ _ _
-  · rfl
+    · exact Nat.le_refl _
+    · exact (Effect.apply_le _ _ _).me_mana
+  · exact Nat.le_refl _
 
 theorem State.play_mana {s x : State} {i : Nat} {t : Option Target}
     (h : s.play i t = some x) : x.me.mana ≤ s.me.mana := by
   obtain ⟨c, -, -, rfl⟩ := State.play_some h
-  simp [State.spend]
+  exact Nat.le_trans (State.resolveCard_me_mana _ _ _) (s.spend_le i c).me_mana
 
 theorem State.attack_mana {s x : State} {i : Nat} {d : Target}
-    (h : s.attack i d = some x) : x.me.mana = s.me.mana := by
+    (h : s.attack i d = some x) : x.me.mana ≤ s.me.mana := by
   obtain ⟨m, -, -, rfl⟩ := State.attack_some h
-  simp
+  exact (s.doAttack_le _ _ _).me_mana
 
 /-- 回合内，任何动作都不会让当前玩家的法力值增加 -/
 theorem mana_nonincreasing {s s' : State} {a : Action} (h : s.step a = some s') :
     s'.me.mana ≤ s.me.mana := by
   obtain ⟨x, hx, rfl⟩ := State.step_some h
-  refine Nat.le_trans (State.cleanup_me_mana x) ?_
+  refine Nat.le_trans (State.settle_le x).me_mana ?_
   cases a with
   | play i t => exact State.play_mana hx
-  | attack i d => exact Nat.le_of_eq (State.attack_mana hx)
+  | attack i d => exact State.attack_mana hx
 
 /-! ## 场面上限：我方随从永远不超过 7 个 -/
 
@@ -578,31 +401,32 @@ theorem State.play_board_le {s x : State} {i : Nat} {t : Option Target}
     (hs : s.me.board.length ≤ maxBoard) (h : s.play i t = some x) :
     x.me.board.length ≤ maxBoard := by
   obtain ⟨c, -, hp, rfl⟩ := State.play_some h
-  cases hk : c.kind with
-  | spell e =>
-    simp [State.resolveCard, hk, State.spend, hs]
-  | minion spec =>
+  have hs' : (s.spend i c).me.board.length ≤ maxBoard := hs
+  unfold State.resolveCard
+  split
+  · exact ((State.fireEvent_le _ _ _).trans (Effect.apply_le _ _ _)).me_board hs'
+  · rename_i spec hk
     simp only [State.canPlay, hk, Bool.and_eq_true, decide_eq_true_eq] at hp
     obtain ⟨-, hb, -⟩ := hp
-    cases hbc : spec.battlecry <;>
-      simp [State.resolveCard, hk, hbc, State.spend, State.summon] <;> omega
-  | randomSpell r =>
-    simp [State.canPlay, hk] at hp
+    have hsum : ((s.spend i c).summon (Minion.ofSpec c.name spec)).me.board.length ≤ maxBoard := by
+      simp only [State.summon, State.spend, List.length_append, List.length_singleton]
+      omega
+    split
+    · exact hsum
+    · exact (Effect.apply_le _ _ _).me_board hsum
+  · exact hs'
 
-theorem State.attack_board_length {s x : State} {i : Nat} {d : Target}
-    (h : s.attack i d = some x) : x.me.board.length = s.me.board.length := by
-  obtain ⟨m, -, -, rfl⟩ := State.attack_some h
-  simp
-
-/-- 场面上限是不变量：开始时我方随从不超过 7 个，那么任何动作之后仍不超过 7 个 -/
+/-- 场面上限是不变量：开始时我方随从不超过 7 个，那么任何动作之后仍不超过 7 个
+（召唤衍生物时场面满了就召唤不出来） -/
 theorem board_le_maxBoard {s s' : State} {a : Action}
     (hs : s.me.board.length ≤ maxBoard) (h : s.step a = some s') :
     s'.me.board.length ≤ maxBoard := by
   obtain ⟨x, hx, rfl⟩ := State.step_some h
-  have hx' : x.me.board.length ≤ maxBoard := by
-    cases a with
-    | play i t => exact State.play_board_le hs hx
-    | attack i d => rw [State.attack_board_length hx]; exact hs
-  exact Nat.le_trans (State.cleanup_me_board_length x) hx'
+  apply (State.settle_le x).me_board
+  cases a with
+  | play i t => exact State.play_board_le hs hx
+  | attack i d =>
+    obtain ⟨m, -, -, rfl⟩ := State.attack_some hx
+    exact (s.doAttack_le _ _ _).me_board hs
 
 end Hearthstone
