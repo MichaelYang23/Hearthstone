@@ -1,0 +1,77 @@
+# 游戏王卡牌数据
+
+为以后把炉石这边的形式化工作移植到游戏王（OCG/TCG）准备的卡牌数据：
+名称、效果文本、种类、属性、种族、等级/阶级/连接、攻击力/守备力、灵摆刻度、字段（archetype）、禁限状态。
+不含卡图。
+
+| 文件 | 内容 |
+|---|---|
+| `cards.json` | 全部 14472 张卡（含尚未发售的预发布卡）和 241 个衍生物的数据快照，一张卡一行 |
+| `STATS.md` | 统计：卡牌种类、数据完整度、效果文本长度、效果分类、禁限卡表 |
+| `../../scripts/import_yugioh.py` | 下载数据、生成快照和统计 |
+
+重新生成（在仓库根目录，需要联网和 `git`）：
+
+```bash
+python3 scripts/import_yugioh.py fetch --raw-dir /path/to/raw     # 下载原始文件并生成快照
+python3 scripts/import_yugioh.py snapshot --raw-dir /path/to/raw  # 用下载好的原始文件重新生成
+```
+
+## 数据来源
+
+Konami 没有公开的卡牌数据接口，[官方卡片数据库](https://www.db.yugioh-card.com/yugiohdb/)只能在网页上一张张查。
+下面这些都是社区项目，和 Konami 无关：
+
+| 来源 | 内容 | 格式 | 这里用了什么 |
+|---|---|---|---|
+| [YAML Yugi](https://github.com/DawnbrandBots/yaml-yugi) | OCG/TCG 全部卡牌，10 种语言的卡名和效果（英、日、韩、简中、繁中、德、法、意、西、葡），字段、禁限状态、收录卡包。文本来自 Yugipedia，并和 Konami 官方数据库的历史记录（[ygoresources](https://db.ygoresources.com/)）核对 | 一个 JSON（[cards.json](https://dawnbrandbots.github.io/yaml-yugi/cards.json)，约 110 MB） | **主数据**：英文、日文、简体中文卡名，英文、简体中文效果 |
+| [Project Ignis BabelCDB](https://github.com/ProjectIgnis/BabelCDB) | 模拟器 EDOPro 的卡牌数据库：数值（种类、种族、属性都是位掩码）、英文文本、32 个效果分类、衍生物 | SQLite（`cards.cdb`） | 效果分类（`categories`）和衍生物（`tokens`） |
+| [Project Ignis CardScripts](https://github.com/ProjectIgnis/CardScripts) | **每张卡的效果都用 Lua 实现了一遍**，在模拟器的规则引擎 [ygopro-core](https://github.com/edo9300/ygopro-core) 上运行 | Lua，一张卡一个文件 `official/c<密码>.lua`，AGPL-3.0 | 只记录哪些卡有脚本（`script`），脚本本身没有存（约 120 MB） |
+| [YGOPRODeck API](https://ygoprodeck.com/api-guide/) | 英文数据，另有卡图链接、价格、收录卡包；也有 Speed Duel 技能卡和衍生物 | JSON 接口：`https://db.ygoprodeck.com/api/v7/cardinfo.php` 一次返回全部卡牌（约 25 MB） | 没用（YAML Yugi 已经覆盖） |
+| [百鸽 ygocdb](https://ygocdb.com) | 中文社区数据库：玩家常用的中文译名和译文（YGOPro / 萌卡用的那一套）、官方简中译名、Master Duel 译名、日文名 | 全部数据的压缩包：`https://ygocdb.com/api/v0/cards.zip`（约 2.5 MB） | 没用。YAML Yugi 的简体中文用的是 Master Duel 那一套译名（约 90% 的卡名和 Master Duel 简中版一致），如果更习惯社区译名可以换成这个 |
+| [YGOJSON](https://github.com/iconmaster5326/YGOJSON) | 汇总 YGOPRODeck、YAML Yugi、Yugipedia：卡牌、卡包、开包概率、字段 | 每个对象一个 JSON 文件，或打包的 zip | 没用 |
+
+## 存了什么
+
+`cards.json` 的开头记录了数据日期、下载地址、原始文件的 SHA-256 和 Project Ignis 两个仓库的 commit。
+每张卡一行，字段（没有的字段省略）：
+
+| 字段 | 含义 | 例子 |
+|---|---|---|
+| `password` | 卡片密码（卡图左下角的 8 位数字），也是 Lua 脚本的文件名；少数卡没有密码 | `55144522` |
+| `konamiId` | Konami 官方数据库的卡片 id | `4844` |
+| `cardType` | `Monster` / `Spell` / `Trap` | |
+| `property` | 魔法陷阱的类型：`Normal`、`Quick-Play`、`Continuous`、`Equip`、`Field`、`Ritual`、`Counter` | |
+| `typeLine` | 怪兽的种族和类型 | `["Cyberse","Link","Effect"]` |
+| `attribute`、`level`、`rank`、`linkArrows`、`scale`、`atk`、`def` | 属性、等级、阶级、连接箭头、灵摆刻度、攻击力、守备力（`"?"` 表示问号） | |
+| `materials` | 融合、同调、超量、连接怪兽的素材 | `"2+ Effect Monsters"` |
+| `archetypes` | 字段（系列） | `["Code Talker"]` |
+| `name` | 卡名：`en`、`ja`、`zh-CN` | |
+| `text`、`pendulumEffect` | 效果（怪兽效果或魔法陷阱效果）、灵摆效果：`en`、`zh-CN` | |
+| `banlist` | TCG / OCG 的禁限状态：`Forbidden`、`Limited`、`Semi-Limited`、`Unlimited`、`Not yet released` | |
+| `categories` | Project Ignis 给每张卡标的效果分类（共 32 个，比如 `Draw`、`Search`、`Special Summon`、`Negate Activation`），相当于炉石数据里的机制标签 | `["Draw"]` |
+| `script` | Project Ignis 有这张卡的 Lua 效果脚本，地址是开头的 `script_url` 里填上密码 | `true` |
+
+`tokens` 里是衍生物：密码、英文名、种族、属性、等级、攻击力、守备力，以及哪张卡会召唤它。
+
+**没存的**：卡图、日文和其他语言的效果文本、收录卡包、价格、Rush Duel 和 Speed Duel 技能卡。
+这些都在原始数据里（`fetch --raw-dir` 会把原始文件留下来），需要时改一下脚本就能加上。
+
+## 对形式化有用的东西
+
+- **效果文本本身就很结构化。** 英文卡用的是 Konami 的 Problem-Solving Card Text：
+  冒号前面是发动条件或时机，分号前面是代价或取对象，分号后面才是效果结算；
+  日文和中文用 ①②③ 给每个效果编号，「1回合1次」之类的限制也有固定写法。
+  这比炉石的描述长得多（中位数 328 个字符，炉石是 60），但比自由文本好解析。
+- **Lua 脚本相当于每张卡的一份可执行语义。** 比如「强欲之壶」（`c55144522.lua`）注册一个
+  `EFFECT_TYPE_ACTIVATE` 效果，分类 `CATEGORY_DRAW`，结算时 `Duel.Draw(p,2,REASON_EFFECT)`。
+  13560 张卡有官方脚本，几乎覆盖全部非通常怪兽的卡。以后在 Lean 里定义效果的 DSL 时，可以拿这些脚本来对照，
+  甚至像炉石那边一样，从脚本里自动翻译一部分卡牌。
+- **规则引擎**：[ygopro-core](https://github.com/edo9300/ygopro-core) 是 EDOPro 的规则引擎（C++，约 3.4 万行），
+  连锁、时点、召唤手续、伤害步骤这些规则都在里面，可以作为写 Lean 规则时的参照。
+  官方规则以 Konami 发布的规则书和官方数据库里每张卡的 Q&A 为准。
+
+## 版权
+
+卡牌名称和效果文本的版权属于 Studio Dice/SHUEISHA, TV TOKYO, KONAMI。本项目与 Konami 无关。
+Project Ignis 的卡牌脚本按 AGPL-3.0 发布，这里没有复制脚本；从它的数据库里只取了效果分类和衍生物数据。
