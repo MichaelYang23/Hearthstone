@@ -116,6 +116,13 @@ def Minion.ofSpec (name : String) (spec : MinionSpec) : Minion :=
     taunt := spec.taunt, divineShield := spec.divineShield,
     exhausted := !spec.charge, deathrattle := spec.deathrattle }
 
+/-- 一张随从牌在场上的样子，用来摆残局。`ready := false` 表示这回合不能攻击（比如刚打出）。
+不是随从牌时得到一个 0/0 的占位随从。 -/
+def Card.toMinion (c : Card) (ready : Bool := true) : Minion :=
+  match c.kind with
+  | .minion spec => { Minion.ofSpec c.name spec with exhausted := !ready }
+  | _ => { name := c.name, atk := 0, hp := 0, maxHp := 0 }
+
 structure Hero where
   hp : Nat := 30
   armor : Nat := 0

@@ -1,10 +1,13 @@
-import Hearthstone.Cards
+import Hearthstone.RealCards
 import Hearthstone.Solver
 import Hearthstone.TurnBound
 import Hearthstone.Random
 
 /-!
 # 斩杀谜题
+
+题目里的卡牌都是游戏里的真实卡牌（`RealCards.lean`，数据来自 HearthstoneJSON）。
+为了出题，同一道题里可能混用不同职业的牌。场上的随从用 `Card.toMinion` 从卡牌摆出来。
 
 每道题都给出：
 * 一个局面；
@@ -19,44 +22,42 @@ import Hearthstone.Random
 
 namespace Hearthstone.Puzzles
 
-open Hearthstone Hearthstone.Cards
+open Hearthstone Hearthstone.RealCards
 
-/-! ## 谜题一：先解嘲讽
+/-! ## 谜题一：谁去撞嘲讽
 
-对手 8 血，场上一个 2/3 嘲讽。
-我方 6 费，场上一个可以攻击的 4/4；手牌：冰刺（2 费 3 伤）、突袭者（3 费 3/1 冲锋）、火花（1 费 2 伤）。
+对手 11 血，场上一个铁鬃灰熊（3/3 嘲讽）。
+我方 6 费，场上一个可以攻击的冰风雪人（4/5）；手牌：狼骑兵（3 费 3/1 冲锋）、
+心灵震爆（2 费，对敌方英雄造成 5 点伤害）、神圣惩击（1 费，造成 2 点伤害）。
+
+伤害一共 4 + 3 + 5 + 2 = 14，灰熊要吃掉 3 点，剩下 11 点刚好够。
+顺手的打法是让雪人去撞嘲讽、狼骑兵冲脸，但这样打脸只有 3 + 5 + 2 = 10 点。
+正解是让**狼骑兵**去撞灰熊：3 点伤害刚好打死它，雪人的 4 点留给对手：4 + 5 + 2 = 11。
 -/
 
 def puzzle1 : State where
   me :=
     { mana := 6, maxMana := 6
-      hand := [iceShard, raider, spark]
-      board := [{ name := "老兵", atk := 4, hp := 4, maxHp := 4 }] }
+      hand := [wolfrider, mindBlast, holySmite]
+      board := [chillwindYeti.toMinion] }
   opp :=
-    { hero := { hp := 8 }
-      board := [{ name := "卫士", atk := 2, hp := 3, maxHp := 3, taunt := true }] }
+    { hero := { hp := 11 }
+      board := [ironfurGrizzly.toMinion] }
 
-/-- 解法：冰刺解掉嘲讽，然后全部打脸：4 + 3 + 2 = 9 ≥ 8。
-注意每打出一张牌，后面手牌的编号会前移。 -/
+/-- 解法。注意每打出一张牌，后面手牌的编号会前移；新随从放在场上最右边。 -/
 def solution1 : List Action :=
-  [ .play 0 (some (.minion .enemy 0)),   -- 冰刺打死 2/3 嘲讽
-    .attack 0 (.hero .enemy),            -- 老兵打脸，对手 8 → 4
-    .play 0 none,                        -- 突袭者（冲锋）
-    .attack 1 (.hero .enemy),            -- 突袭者打脸，对手 4 → 1
-    .play 0 (some (.hero .enemy)) ]      -- 火花打脸，对手 1 → 0
+  [ .play 0 none,                        -- 狼骑兵（冲锋）
+    .attack 1 (.minion .enemy 0),        -- 狼骑兵撞死灰熊
+    .attack 0 (.hero .enemy),            -- 雪人打脸，对手 11 → 7
+    .play 0 none,                        -- 心灵震爆，对手 7 → 2
+    .play 0 (some (.hero .enemy)) ]      -- 神圣惩击打脸，对手 2 → 0
 
 theorem puzzle1_lethal : puzzle1.isLethal solution1 = true := by decide
 
-/-- 搜索器（`findLethal 5 puzzle1`）找到的另一种解法：
-法术全部打脸，让老兵去撞嘲讽，突袭者打脸：3 + 2 + 3 = 8。 -/
-def solution1' : List Action :=
-  [ .play 0 (some (.hero .enemy)),       -- 冰刺打脸，对手 8 → 5
-    .play 0 none,                        -- 突袭者（冲锋）
-    .play 0 (some (.hero .enemy)),       -- 火花打脸，对手 5 → 3
-    .attack 0 (.minion .enemy 0),        -- 老兵撞死 2/3 嘲讽
-    .attack 1 (.hero .enemy) ]           -- 突袭者打脸，对手 3 → 0
-
-theorem puzzle1_lethal' : puzzle1.isLethal solution1' = true := by decide
+/-- 第一步让雪人去撞灰熊，之后这回合无论怎么打都斩杀不了（不限步数） -/
+theorem puzzle1_yeti_trade_fails :
+    ∀ as : List Action, puzzle1.isLethal (.attack 0 (.minion .enemy 0) :: as) = false :=
+  State.no_lethal_after (pre := [.attack 0 (.minion .enemy 0)]) (by decide)
 
 /-- 不存在 4 步以内的斩杀：所以这道题最短也要 5 步 -/
 theorem puzzle1_no_short_lethal :
@@ -67,44 +68,43 @@ theorem puzzle1_no_short_lethal :
 
 /-! ## 谜题二：圣盾与顺序
 
-对手 5 血，场上一个 2/2 嘲讽圣盾。
-我方 2 费，场上一个 3/3 和一个 2/2（都可以攻击）；手牌：火花（1 费 2 伤）、弓箭手（1 费 1/1，战吼 1 伤）。
+对手 5 血，场上一个吵吵机器人（1/2 嘲讽圣盾）。
+我方 2 费，场上一个血沼迅猛龙（3/2）和一个淡水鳄（2/3），都可以攻击；
+手牌：奥术射击（1 费，造成 2 点伤害）、精灵弓箭手（1 费 1/1，战吼：造成 1 点伤害）。
 
-关键是不能把火花的 2 点伤害浪费在圣盾上：圣盾要用弓箭手的 1 点伤害去破。
+关键是不能把奥术射击的 2 点伤害浪费在圣盾上：圣盾要用精灵弓箭手的 1 点伤害去破。
 -/
 
 def puzzle2 : State where
   me :=
     { mana := 2, maxMana := 2
-      hand := [spark, archer]
-      board := [{ name := "战士", atk := 3, hp := 3, maxHp := 3 },
-                { name := "学徒", atk := 2, hp := 2, maxHp := 2 }] }
+      hand := [arcaneShot, elvenArcher]
+      board := [bloodfenRaptor.toMinion, riverCrocolisk.toMinion] }
   opp :=
     { hero := { hp := 5 }
-      board := [{ name := "圣盾卫士", atk := 2, hp := 2, maxHp := 2,
-                  taunt := true, divineShield := true }] }
+      board := [annoyOTron.toMinion] }
 
 def solution2 : List Action :=
-  [ .play 1 (some (.minion .enemy 0)),   -- 弓箭手战吼破盾
-    .play 0 (some (.minion .enemy 0)),   -- 火花打死嘲讽
-    .attack 0 (.hero .enemy),            -- 3/3 打脸，对手 5 → 2
-    .attack 1 (.hero .enemy) ]           -- 2/2 打脸，对手 2 → 0
+  [ .play 1 (some (.minion .enemy 0)),   -- 精灵弓箭手战吼破盾
+    .play 0 (some (.minion .enemy 0)),   -- 奥术射击打死吵吵机器人
+    .attack 0 (.hero .enemy),            -- 迅猛龙打脸，对手 5 → 2
+    .attack 1 (.hero .enemy) ]           -- 淡水鳄打脸，对手 2 → 0
 
 theorem puzzle2_lethal : puzzle2.isLethal solution2 = true := by decide
 
-/-- 搜索器（`findLethal 4 puzzle2`）找到的另一种解法：火花直接打脸，
-弓箭手破盾，2/2 撞死嘲讽，3/3 打脸：2 + 3 = 5。 -/
+/-- 搜索器（`findLethal 4 puzzle2`）找到的另一种解法：奥术射击直接打脸，
+精灵弓箭手破盾，淡水鳄撞死吵吵机器人，迅猛龙打脸：2 + 3 = 5。 -/
 def solution2' : List Action :=
-  [ .play 0 (some (.hero .enemy)),       -- 火花打脸，对手 5 → 3
-    .play 0 (some (.minion .enemy 0)),   -- 弓箭手战吼破盾
-    .attack 1 (.minion .enemy 0),        -- 2/2 撞死嘲讽（同归于尽）
-    .attack 0 (.hero .enemy) ]           -- 3/3 打脸，对手 3 → 0
+  [ .play 0 (some (.hero .enemy)),       -- 奥术射击打脸，对手 5 → 3
+    .play 0 (some (.minion .enemy 0)),   -- 精灵弓箭手战吼破盾
+    .attack 1 (.minion .enemy 0),        -- 淡水鳄撞死吵吵机器人
+    .attack 0 (.hero .enemy) ]           -- 迅猛龙打脸，对手 3 → 0
 
 theorem puzzle2_lethal' : puzzle2.isLethal solution2' = true := by decide
 
-/-- 火花打在圣盾上就不行：如果第一步用火花去打嘲讽（2 点伤害被圣盾吃掉），
+/-- 奥术射击打在圣盾上就不行：如果第一步用奥术射击去打吵吵机器人（2 点伤害被圣盾吃掉），
 之后这回合无论怎么打都斩杀不了（不限步数）。 -/
-theorem puzzle2_spark_first_fails :
+theorem puzzle2_shot_first_fails :
     ∀ as : List Action, puzzle2.isLethal (.play 0 (some (.minion .enemy 0)) :: as) = false :=
   State.no_lethal_after (pre := [.play 0 (some (.minion .enemy 0))]) (by decide)
 
@@ -112,8 +112,9 @@ theorem puzzle2_spark_first_fails :
 
 /-! ## 谜题三：伤害够，但斩杀不了
 
-对手 7 血 3 甲（有效生命 10），场上一个 1/1 嘲讽圣盾。
-我方 5 费，场上一个 3/3 和一个 2/2（都可以攻击）；手牌：火球（4 费 6 伤）、火花（1 费 2 伤）。
+对手 7 血 3 甲（有效生命 10），场上一个正义保护者（1/1 嘲讽圣盾）。
+我方 5 费，场上一个血沼迅猛龙（3/2）和一个淡水鳄（2/3），都可以攻击；
+手牌：火球术（4 费，造成 6 点伤害）、奥术射击（1 费，造成 2 点伤害）。
 
 伤害加起来是 6 + 2 + 3 + 2 = 13，看起来够打 10 点。但嘲讽圣盾要先拆掉：
 破盾和击杀至少要用掉两次伤害，打到脸上的最多只有 9 点。
@@ -122,13 +123,11 @@ theorem puzzle2_spark_first_fails :
 def puzzle3 : State where
   me :=
     { mana := 5, maxMana := 5
-      hand := [fireball, spark]
-      board := [{ name := "战士", atk := 3, hp := 3, maxHp := 3 },
-                { name := "学徒", atk := 2, hp := 2, maxHp := 2 }] }
+      hand := [fireball, arcaneShot]
+      board := [bloodfenRaptor.toMinion, riverCrocolisk.toMinion] }
   opp :=
     { hero := { hp := 7, armor := 3 }
-      board := [{ name := "盾卫", atk := 1, hp := 1, maxHp := 1,
-                  taunt := true, divineShield := true }] }
+      board := [righteousProtector.toMinion] }
 
 /-- 这回合不存在斩杀：任意长度、任意顺序的打法都不行 -/
 theorem puzzle3_no_lethal : ∀ as : List Action, puzzle3.isLethal as = false :=
@@ -142,34 +141,25 @@ theorem puzzle3_without_armor :
 
 /-! ## 谜题四：亡语连锁
 
-对手 4 血，场上一个 1/1 爆破虫（亡语：对**它的**敌方英雄，也就是我方英雄，造成 2 点伤害）。
-我方 3 血、1 费，手牌只有火花（1 费 2 伤）；场上三个本回合不能攻击的随从：
-火药桶 0/1（亡语：对所有随从造成 1 点伤害）和两个爆破虫 1/1（亡语：对敌方英雄造成 2 点伤害）。
+对手 4 血，场上一个麻风侏儒（2/1，亡语：对**它的**敌方英雄，也就是我方英雄，造成 2 点伤害）。
+我方 3 血。这回合已经打出了恩佐斯的触须（1/1，亡语：对所有随从造成 1 点伤害）和两个麻风侏儒，
+它们都还不能攻击；法力用完了，手里只剩月火术（0 费，造成 1 点伤害）。
 
-解法是用火花打**自己的**火药桶：火药桶死亡 → 亡语打死场上所有 1 血随从 →
-我方两个爆破虫的亡语打对手 4 点（斩杀），敌方爆破虫的亡语打我 2 点（剩 1 血）。
+解法是用月火术打**自己的**恩佐斯的触须：触须死亡 → 亡语打死场上所有麻风侏儒 →
+我方两个麻风侏儒的亡语打对手 4 点（斩杀），敌方麻风侏儒的亡语打我 2 点（剩 1 血）。
 -/
-
-/-- 火药桶（本回合不能攻击） -/
-def kegMinion : Minion :=
-  { name := "火药桶", atk := 0, hp := 1, maxHp := 1, exhausted := true,
-    deathrattle := some (.damageAllMinions 1) }
-
-/-- 爆破虫（本回合不能攻击） -/
-def bugMinion : Minion :=
-  { name := "爆破虫", atk := 1, hp := 1, maxHp := 1, exhausted := true,
-    deathrattle := some (.damageEnemyHero 2) }
 
 def puzzle4 : State where
   me :=
-    { hero := { hp := 3 }, mana := 1, maxMana := 1
-      hand := [spark]
-      board := [kegMinion, bugMinion, bugMinion] }
+    { hero := { hp := 3 }, mana := 0, maxMana := 3
+      hand := [moonfire]
+      board := [tentacleOfNzoth.toMinion false, leperGnome.toMinion false,
+                leperGnome.toMinion false] }
   opp :=
     { hero := { hp := 4 }
-      board := [bugMinion] }
+      board := [leperGnome.toMinion] }
 
-/-- 火花打自己的火药桶 -/
+/-- 月火术打自己的恩佐斯的触须 -/
 def solution4 : List Action := [.play 0 (some (.minion .friendly 0))]
 
 theorem puzzle4_lethal : puzzle4.isLethal solution4 = true := by decide
@@ -181,22 +171,23 @@ def puzzle4LowHealth : State := { puzzle4 with me := { puzzle4.me with hero := {
 theorem puzzle4LowHealth_no_lethal : ∀ as : List Action, puzzle4LowHealth.isLethal as = false :=
   State.no_lethal (by decide)
 
-/-- 如果火药桶没有亡语：不存在斩杀。连锁是必需的。 -/
+/-- 如果把恩佐斯的触须换成没有亡语的小精灵（1/1）：不存在斩杀。连锁是必需的。 -/
 def puzzle4NoChain : State :=
   { puzzle4 with me := { puzzle4.me with
-      board := [{ kegMinion with deathrattle := none }, bugMinion, bugMinion] } }
+      board := [wisp.toMinion false, leperGnome.toMinion false, leperGnome.toMinion false] } }
 
 theorem puzzle4NoChain_no_lethal : ∀ as : List Action, puzzle4NoChain.isLethal as = false :=
   State.no_lethal (by decide)
 
 /-! ## 谜题五：先随机，后决定
 
-对手 3 血，场上一个 1/1 嘲讽和一个 0/1 小鬼。
-我方 1 费，场上一个可以攻击的 3/3；手牌只有飞弹（1 费，3 枚飞弹，每枚对一个随机敌方角色造成 1 点伤害）。
+对手 3 血，场上一个赛场观众（2/1 嘲讽）和一个小精灵（1/1）。
+我方 1 费，场上一个可以攻击的血沼迅猛龙（3/2）；手牌只有奥术飞弹
+（1 费，造成 3 点伤害，随机分配到所有敌人身上：3 枚飞弹，每枚打一个随机的敌方角色）。
 
-* 先用 3/3 撞死嘲讽，再放飞弹：飞弹在英雄和小鬼之间随机，3 枚必须全中英雄，概率 1/8；
-* 先放飞弹，看结果再决定：只要有一枚打中嘲讽，嘲讽就死了，3/3 可以打脸 3 点；
-  嘲讽没被打中的话，3/3 只能去撞嘲讽，这时要 3 枚全中英雄。概率 89/108，约 82%。
+* 先用迅猛龙撞死嘲讽，再放飞弹：飞弹在英雄和小精灵之间随机，3 枚必须全中英雄，概率 1/8；
+* 先放飞弹，看结果再决定：只要有一枚打中嘲讽，嘲讽就死了，迅猛龙可以打脸 3 点；
+  嘲讽没被打中的话，迅猛龙只能去撞嘲讽，这时要 3 枚全中英雄。概率 89/108，约 82%。
 
 先放飞弹的好处是**看到随机结果之后再做决定**。`winProb` 是逐步做决定的（expectimax），
 所以这种「根据结果调整打法」自动被算在里面。
@@ -205,12 +196,11 @@ theorem puzzle4NoChain_no_lethal : ∀ as : List Action, puzzle4NoChain.isLethal
 def puzzle5 : State where
   me :=
     { mana := 1, maxMana := 1
-      hand := [missiles]
-      board := [{ name := "战士", atk := 3, hp := 3, maxHp := 3 }] }
+      hand := [arcaneMissiles]
+      board := [bloodfenRaptor.toMinion] }
   opp :=
     { hero := { hp := 3 }
-      board := [{ name := "卫士", atk := 1, hp := 1, maxHp := 1, taunt := true },
-                { name := "小鬼", atk := 0, hp := 1, maxHp := 1 }] }
+      board := [tournamentAttendee.toMinion, wisp.toMinion] }
 
 /-- 最优打法的斩杀概率是 89/108 -/
 theorem puzzle5_prob : puzzle5.lethalProb = 89 / 108 := by decide +kernel
@@ -230,12 +220,12 @@ theorem puzzle5_no_sure_lethal : ∀ as : List Action, puzzle5.isLethal as = fal
 
 /-! ## 谜题六：先用确定的伤害，给随机伤害让路
 
-对手 6 血，场上一个 1/2 嘲讽。
-我方 2 费，场上一个可以攻击的 3/3；手牌：飞弹（1 费）、火花（1 费 2 伤）。
+对手 6 血，场上一个闪金镇步兵（1/2 嘲讽）。
+我方 2 费，场上一个可以攻击的血沼迅猛龙（3/2）；手牌：奥术飞弹（1 费）、奥术射击（1 费，造成 2 点伤害）。
 
-* 火花打死嘲讽，对手场上就只剩英雄，飞弹没有别的目标：3/3 打脸 3 点 + 3 枚飞弹 3 点 = 6，**必杀**；
+* 奥术射击打死嘲讽，对手场上就只剩英雄，飞弹没有别的目标：迅猛龙打脸 3 点 + 3 枚飞弹 3 点 = 6，**必杀**；
 * 先放飞弹：概率 5/8；
-* 火花打脸：概率 1/2。
+* 奥术射击打脸：概率 1/2。
 
 这个必杀用到了随机法术，所以确定性引擎找不到它（`hasLethal = false`）；概率引擎算出的概率是 1。
 -/
@@ -243,24 +233,24 @@ theorem puzzle5_no_sure_lethal : ∀ as : List Action, puzzle5.isLethal as = fal
 def puzzle6 : State where
   me :=
     { mana := 2, maxMana := 2
-      hand := [missiles, spark]
-      board := [{ name := "战士", atk := 3, hp := 3, maxHp := 3 }] }
+      hand := [arcaneMissiles, arcaneShot]
+      board := [bloodfenRaptor.toMinion] }
   opp :=
     { hero := { hp := 6 }
-      board := [{ name := "卫士", atk := 1, hp := 2, maxHp := 2, taunt := true }] }
+      board := [goldshireFootman.toMinion] }
 
 theorem puzzle6_prob : puzzle6.lethalProb = 1 := by decide +kernel
 
-/-- 火花打嘲讽：必杀 -/
-theorem puzzle6_spark_taunt : puzzle6.lethalProbAfter (.play 1 (some (.minion .enemy 0))) = 1 := by
+/-- 奥术射击打嘲讽：必杀 -/
+theorem puzzle6_shot_taunt : puzzle6.lethalProbAfter (.play 1 (some (.minion .enemy 0))) = 1 := by
   decide +kernel
 
 /-- 先放飞弹：5/8 -/
 theorem puzzle6_missiles_first : puzzle6.lethalProbAfter (.play 0 none) = 5 / 8 := by
   decide +kernel
 
-/-- 火花打脸：1/2 -/
-theorem puzzle6_spark_face : puzzle6.lethalProbAfter (.play 1 (some (.hero .enemy))) = 1 / 2 := by
+/-- 奥术射击打脸：1/2 -/
+theorem puzzle6_shot_face : puzzle6.lethalProbAfter (.play 1 (some (.hero .enemy))) = 1 / 2 := by
   decide +kernel
 
 /-- 确定性引擎不打随机牌，所以它说「没有斩杀」 -/
