@@ -8,15 +8,23 @@ import Hearthstone.Basic
 目前实现的规则：
 * 出牌：扣法力、离开手牌；法术直接结算，随从放到场上最右边，然后结算战吼；
 * 目标：需要目标的效果必须指定合法目标；战吼在没有合法目标时可以不指定目标直接打出；
-* 攻击：召唤失调（冲锋除外）、每回合一次、攻击力为 0 不能攻击、嘲讽、双方同时互相造成伤害；
+  敌方的**潜行**随从不能被选中；**扰魔**随从不能被法术选中；
+* 效果：伤害、治疗（不超过生命值上限）、+X/+Y、冻结、抽牌、获得护甲，可以作用于一个目标或者一组角色；
+* **法术伤害**：你的法术造成的伤害加上你场上随从的法术伤害之和（随机飞弹则多发射几枚）；
+* 攻击：召唤失调（**冲锋**可以攻击任何目标，**突袭**可以攻击随从）、每回合一次（**风怒**两次）、
+  攻击力为 0 或者被**冻结**时不能攻击、**嘲讽**（潜行的嘲讽随从不算）、不能攻击潜行随从、
+  双方同时互相造成伤害；攻击后失去潜行；
+* **吸血**：随从造成伤害时为自己的英雄恢复等量生命值（被圣盾挡住的伤害不算）；
+* **剧毒**：随从对随从造成伤害（没被圣盾挡住）时直接消灭它；
 * 伤害：圣盾抵挡一次伤害；英雄的护甲先于生命值扣除；
 * 死亡结算：每个动作结束后，同时移除所有生命值为 0 的随从，再依次结算它们的亡语；
   亡语可能杀死更多随从，于是重复这个过程，直到没有随从死亡（`Theorems.lean` 证明了它一定会结束）；
 * 抽牌：手牌满了爆牌，牌库空了受到递增的疲劳伤害；
-* 回合切换：法力上限 +1（最多 10）、回满法力、随从解除疲劳、抽一张牌。
+* 回合切换：结束回合时，这回合没攻击过的随从解除冻结；
+  新回合法力上限 +1（最多 10）、回满法力、随从解除召唤失调、抽一张牌。
 
 刻意省略的（后续可以逐步加入）：亡语以外的触发器、光环、奥秘、武器、英雄技能、
-风怒、冻结、法术伤害、随从站位选择。
+英雄攻击、召唤、随从站位选择。
 
 随机法术不在这里结算：`canPlay` 对它总是返回 `false`，所以确定性引擎只考虑
 「不靠运气」的打法。随机法术的概率语义见 `Random.lean`。
@@ -27,7 +35,7 @@ import Hearthstone.Basic
 
 namespace Hearthstone
 
-/-! ## 伤害与增益 -/
+/-! ## 伤害、治疗与增益 -/
 
 /-- 随从受到 `n` 点伤害：0 点伤害无事发生；有圣盾则只移除圣盾 -/
 def Minion.takeDamage (m : Minion) (n : Nat) : Minion :=
@@ -35,12 +43,46 @@ def Minion.takeDamage (m : Minion) (n : Nat) : Minion :=
   else if m.divineShield then { m with divineShield := false }
   else { m with hp := m.hp - n }
 
+/-- 随从在战斗中受到 `n` 点伤害。`poisonous` 为真（剧毒）时，只要伤害没被圣盾挡住，生命值直接变成 0 -/
+def Minion.strike (m : Minion) (n : Nat) (poisonous : Bool) : Minion :=
+  if n = 0 then m
+  else if m.divineShield then { m with divineShield := false }
+  else { m with hp := if poisonous then 0 else m.hp - n }
+
+/-- 对随从造成 `n` 点伤害时实际造成的伤害：被圣盾挡住就是 0。吸血按它恢复生命值。 -/
+def Minion.damageDealt (m : Minion) (n : Nat) : Nat := if m.divineShield then 0 else n
+
 /-- 英雄受到 `n` 点伤害：先扣护甲，再扣生命值 -/
 def Hero.takeDamage (h : Hero) (n : Nat) : Hero :=
-  { armor := h.armor - n, hp := h.hp - (n - h.armor) }
+  { h with armor := h.armor - n, hp := h.hp - (n - h.armor) }
+
+/-- 英雄恢复 `n` 点生命值，不超过上限 -/
+def Hero.heal (h : Hero) (n : Nat) : Hero := { h with hp := min (h.hp + n) h.maxHp }
+
+/-- 随从恢复 `n` 点生命值，不超过上限 -/
+def Minion.heal (m : Minion) (n : Nat) : Minion := { m with hp := min (m.hp + n) m.maxHp }
 
 def Minion.buff (m : Minion) (a h : Nat) : Minion :=
   { m with atk := m.atk + a, hp := m.hp + h, maxHp := m.maxHp + h }
+
+/-- 一件事对随从的作用 -/
+def Hit.onMinion : Hit → Minion → Minion
+  | .damage n, m => m.takeDamage n
+  | .heal n, m => m.heal n
+  | .buff a h, m => m.buff a h
+  | .freeze, m => { m with frozen := true }
+
+/-- 一件事对英雄的作用。+X/+Y 和冻结对英雄没有作用（引擎里英雄不攻击）。 -/
+def Hit.onHero : Hit → Hero → Hero
+  | .damage n, h => h.takeDamage n
+  | .heal n, h => h.heal n
+  | _, h => h
+
+/-- 依次对随从做几件事 -/
+def Hit.onMinionAll (hits : List Hit) (m : Minion) : Minion := hits.foldl (fun m x => x.onMinion m) m
+
+/-- 依次对英雄做几件事 -/
+def Hit.onHeroAll (hits : List Hit) (h : Hero) : Hero := hits.foldl (fun h x => x.onHero h) h
 
 /-! ## 抽牌 -/
 
@@ -69,24 +111,48 @@ def Target.valid (t : Target) (s : State) : Bool :=
   | .hero _ => true
   | .minion side i => decide (i < (s.player side).board.length)
 
-def Effect.needsTarget : Effect → Bool
-  | .damage _ => true
-  | .buff _ _ => true
-  | _ => false
-
-/-- 该效果能否选择这个目标 -/
-def Effect.accepts : Effect → Target → Bool
-  | .damage _, _ => true
-  | .buff _ _, .minion _ _ => true
+/-- 这一类目标是否包含 `t`（只看是英雄还是随从、属于哪一方） -/
+def Scope.accepts : Scope → Target → Bool
+  | .character, _ => true
+  | .enemyCharacter, .hero .enemy => true
+  | .enemyCharacter, .minion .enemy _ => true
+  | .minion, .minion _ _ => true
+  | .friendlyMinion, .minion .friendly _ => true
+  | .enemyMinion, .minion .enemy _ => true
   | _, _ => false
 
-def Effect.validTargets (e : Effect) (s : State) : List Target :=
-  if e.needsTarget then s.allTargets.filter e.accepts else []
+def Effect.needsTarget : Effect → Bool
+  | .target _ _ => true
+  | .both e₁ e₂ => e₁.needsTarget || e₂.needsTarget
+  | _ => false
+
+/-- 该效果的目标范围是否包含 `t` -/
+def Effect.accepts : Effect → Target → Bool
+  | .target sc _, t => sc.accepts t
+  | .both e₁ e₂, t => (!e₁.needsTarget || e₁.accepts t) && (!e₂.needsTarget || e₂.accepts t)
+  | _, _ => true
+
+def Side.isEnemy : Side → Bool
+  | .enemy => true
+  | .friendly => false
+
+/-- 能否选中这个目标：敌方的潜行随从不能被选中；`bySpell` 为真时（法术），扰魔随从不能被选中 -/
+def Target.selectable (t : Target) (s : State) (bySpell : Bool) : Bool :=
+  match t with
+  | .hero _ => true
+  | .minion side i =>
+    match (s.player side).board[i]? with
+    | none => false
+    | some m => !(side.isEnemy && m.stealth) && !(bySpell && m.elusive)
+
+def Effect.validTargets (e : Effect) (bySpell : Bool) (s : State) : List Target :=
+  if e.needsTarget then s.allTargets.filter (fun t => e.accepts t && t.selectable s bySpell)
+  else []
 
 /-- 出牌时的目标选择是否合法。`isBattlecry` 为真时，若没有合法目标，可以不指定目标。 -/
 def Effect.targetOk (e : Effect) (isBattlecry : Bool) (s : State) : Option Target → Bool
-  | none => !e.needsTarget || (isBattlecry && (e.validTargets s).isEmpty)
-  | some t => decide (t ∈ e.validTargets s)
+  | none => !e.needsTarget || (isBattlecry && (e.validTargets false s).isEmpty)
+  | some t => decide (t ∈ e.validTargets (!isBattlecry) s)
 
 /-! ## 效果的含义 -/
 
@@ -96,38 +162,35 @@ def State.dealDamage (s : State) (t : Target) (n : Nat) : State :=
   | .minion side i => s.modifyPlayer side fun p =>
       { p with board := updateAt (fun m : Minion => m.takeDamage n) p.board i }
 
-def State.damageEnemyMinions (s : State) (n : Nat) : State :=
-  { s with opp := { s.opp with board := s.opp.board.map (fun m : Minion => m.takeDamage n) } }
-
-def State.damageEnemyHero (s : State) (n : Nat) : State :=
-  { s with opp := { s.opp with hero := s.opp.hero.takeDamage n } }
-
-def State.damageAllMinions (s : State) (n : Nat) : State :=
-  { me := { s.me with board := s.me.board.map (fun m : Minion => m.takeDamage n) },
-    opp := { s.opp with board := s.opp.board.map (fun m : Minion => m.takeDamage n) } }
-
-def State.buffMinion (s : State) (t : Target) (a h : Nat) : State :=
+/-- 对一个目标依次做几件事 -/
+def State.hitTarget (s : State) (t : Target) (hits : List Hit) : State :=
   match t with
-  | .hero _ => s
+  | .hero side => s.modifyPlayer side fun p => { p with hero := Hit.onHeroAll hits p.hero }
   | .minion side i => s.modifyPlayer side fun p =>
-      { p with board := updateAt (fun m : Minion => m.buff a h) p.board i }
+      { p with board := updateAt (Hit.onMinionAll hits) p.board i }
+
+/-- 对一方的英雄（`hero` 为真时）和所有随从（`minions` 为真时）依次做几件事 -/
+def Player.hitAll (p : Player) (hero minions : Bool) (hits : List Hit) : Player :=
+  { p with
+      hero := if hero then Hit.onHeroAll hits p.hero else p.hero
+      board := if minions then p.board.map (Hit.onMinionAll hits) else p.board }
+
+/-- 对一组角色依次做几件事 -/
+def State.hitGroup (s : State) (g : Group) (hits : List Hit) : State :=
+  { me := s.me.hitAll g.myHero g.myMinions hits,
+    opp := s.opp.hitAll g.enemyHero g.enemyMinions hits }
 
 /-- 效果 DSL 的解释函数：一个效果、一个（可选）目标，把局面变成新局面 -/
-def Effect.apply (e : Effect) (t : Option Target) (s : State) : State :=
-  match e with
-  | .damage n =>
+def Effect.apply : Effect → Option Target → State → State
+  | .target _ hits, t, s =>
     (match t with
-     | some tgt => s.dealDamage tgt n
+     | some tgt => s.hitTarget tgt hits
      | none => s)
-  | .damageEnemyMinions n => s.damageEnemyMinions n
-  | .damageAllEnemies n => (s.damageEnemyMinions n).damageEnemyHero n
-  | .damageEnemyHero n => s.damageEnemyHero n
-  | .damageAllMinions n => s.damageAllMinions n
-  | .buff a h =>
-    (match t with
-     | some tgt => s.buffMinion tgt a h
-     | none => s)
-  | .draw n => { s with me := s.me.drawN n }
+  | .all g hits, _, s => s.hitGroup g hits
+  | .draw n, _, s => { s with me := s.me.drawN n }
+  | .gainArmor n, _, s =>
+    { s with me := { s.me with hero := { s.me.hero with armor := s.me.hero.armor + n } } }
+  | .both e₁ e₂, t, s => e₂.apply t (e₁.apply t s)
 
 /-- 以某一方的视角结算一个不指定目标的效果（亡语）。
 敌方的亡语先交换视角，结算后再换回来：比如敌方亡语「对所有敌方随从造成伤害」打的是我方随从。 -/
@@ -135,6 +198,26 @@ def Effect.applyAs (side : Side) (e : Effect) (s : State) : State :=
   match side with
   | .friendly => e.apply none s
   | .enemy => (e.apply none s.swap).swap
+
+/-! ## 法术伤害 -/
+
+/-- 一方场上随从的法术伤害之和 -/
+def Player.spellDamage (p : Player) : Nat := (p.board.map Minion.spellDamage).sum
+
+def Hit.boost (k : Nat) : Hit → Hit
+  | .damage n => .damage (n + k)
+  | h => h
+
+/-- 法术伤害 +`k`：效果里的每一处伤害都增加 `k` -/
+def Effect.boost (k : Nat) : Effect → Effect
+  | .target sc hits => .target sc (hits.map (Hit.boost k))
+  | .all g hits => .all g (hits.map (Hit.boost k))
+  | .both e₁ e₂ => .both (e₁.boost k) (e₂.boost k)
+  | e => e
+
+/-- 法术伤害 +`k`：飞弹多发射 `k` 枚 -/
+def RandomEffect.boost (k : Nat) : RandomEffect → RandomEffect
+  | .missiles n => .missiles (n + k)
 
 /-! ## 死亡结算 -/
 
@@ -199,10 +282,10 @@ def State.canPlay (s : State) (c : Card) (t : Option Target) : Bool :=
           | some e => e.targetOk true s t)
      | .randomSpell _ => false)
 
-/-- 打出一张牌的效果（不检查合法性）：法术直接结算；随从放到场上，再结算战吼 -/
+/-- 打出一张牌的效果（不检查合法性）：法术加上法术伤害后直接结算；随从放到场上，再结算战吼 -/
 def State.resolveCard (s : State) (c : Card) (t : Option Target) : State :=
   match c.kind with
-  | .spell e => e.apply t s
+  | .spell e => (e.boost s.me.spellDamage).apply t s
   | .minion spec =>
     (match spec.battlecry with
      | none => s.summon (Minion.ofSpec c.name spec)
@@ -218,32 +301,59 @@ def State.play (s : State) (idx : Nat) (t : Option Target) : Option State :=
 
 /-! ## 攻击 -/
 
-def Player.hasTaunt (p : Player) : Bool := p.board.any (fun m => m.taunt)
+/-- 每回合最多攻击几次 -/
+def Minion.maxAttacks (m : Minion) : Nat := if m.windfury then 2 else 1
 
-/-- 我方第 `i` 个随从本回合不能再攻击 -/
-def State.exhaust (s : State) (i : Nat) : State :=
+/-- 这个随从现在能否发起攻击（`toHero`：目标是不是英雄）。
+被冻结、攻击力为 0、本回合的攻击次数用完时不能攻击；
+刚上场的随从，冲锋可以攻击任何目标，突袭只能攻击随从，其他的不能攻击。 -/
+def Minion.canAttack (m : Minion) (toHero : Bool) : Bool :=
+  !m.frozen && m.atk != 0 && decide (m.attacks < m.maxAttacks) &&
+    (!m.sick || m.charge || (m.rush && !toHero))
+
+/-- 有没有起作用的嘲讽：潜行的嘲讽随从不算 -/
+def Player.hasTaunt (p : Player) : Bool := p.board.any (fun m => m.taunt && !m.stealth)
+
+/-- 我方第 `i` 个随从发起了一次攻击：攻击次数 +1，失去潜行 -/
+def State.markAttacked (s : State) (i : Nat) : State :=
   { s with me := { s.me with
-      board := updateAt (fun m : Minion => { m with exhausted := true }) s.me.board i } }
+      board := updateAt (fun m : Minion => { m with attacks := m.attacks + 1, stealth := false })
+        s.me.board i } }
+
+/-- 某一方的第 `i` 个随从在战斗中受到伤害 -/
+def State.strikeMinion (s : State) (side : Side) (i n : Nat) (poisonous : Bool) : State :=
+  s.modifyPlayer side fun p => { p with board := updateAt (fun m : Minion => m.strike n poisonous) p.board i }
+
+/-- 吸血：`has` 为真时，为某一方的英雄恢复 `n` 点生命值 -/
+def State.lifesteal (s : State) (side : Side) (has : Bool) (n : Nat) : State :=
+  if has then s.modifyPlayer side fun p => { p with hero := p.hero.heal n } else s
+
+/-- 我方随从 `m` 能否攻击 `d`：攻击者自己能攻击；不能攻击潜行随从；
+对面有起作用的嘲讽时只能攻击嘲讽随从；只能攻击敌方角色 -/
+def State.attackOk (s : State) (m : Minion) : Target → Bool
+  | .hero .enemy => m.canAttack true && !s.opp.hasTaunt
+  | .minion .enemy j =>
+    (match s.opp.board[j]? with
+     | none => false
+     | some e => m.canAttack false && !e.stealth && (!s.opp.hasTaunt || e.taunt))
+  | _ => false
+
+/-- 战斗的伤害部分：我方第 `ai` 个随从 `m` 和 `d` 互相造成伤害，再结算吸血 -/
+def State.combat (s : State) (m : Minion) (ai : Nat) : Target → State
+  | .minion .enemy j =>
+    (match s.opp.board[j]? with
+     | none => s
+     | some e =>
+       ((((s.strikeMinion .enemy j m.atk m.poisonous).strikeMinion .friendly ai e.atk e.poisonous
+         ).lifesteal .friendly m.lifesteal (e.damageDealt m.atk)
+         ).lifesteal .enemy e.lifesteal (m.damageDealt e.atk)))
+  | _ => (s.dealDamage (.hero .enemy) m.atk).lifesteal .friendly m.lifesteal m.atk
 
 /-- 我方第 `ai` 个随从攻击 `d`（尚未进行死亡结算） -/
 def State.attack (s : State) (ai : Nat) (d : Target) : Option State :=
   match s.me.board[ai]? with
   | none => none
-  | some m =>
-    if m.exhausted || m.atk == 0 then none
-    else
-      (match d with
-       | .hero .enemy =>
-         if s.opp.hasTaunt then none
-         else some ((s.exhaust ai).dealDamage (.hero .enemy) m.atk)
-       | .minion .enemy j =>
-         (match s.opp.board[j]? with
-          | none => none
-          | some e =>
-            if s.opp.hasTaunt && !e.taunt then none
-            else some (((s.exhaust ai).dealDamage (.minion .enemy j) m.atk).dealDamage
-                        (.minion .friendly ai) e.atk))
-       | _ => none)
+  | some m => if s.attackOk m d then some ((s.markAttacked ai).combat m ai d) else none
 
 /-! ## 一步与多步 -/
 
@@ -280,14 +390,18 @@ def State.isLethal (s : State) (as : List Action) : Bool :=
 
 /-! ## 回合切换 -/
 
+/-- 结束回合：这回合没有攻击过的随从解除冻结（攻击之后才被冻结的，要再等一个回合） -/
+def Player.endTurn (p : Player) : Player :=
+  { p with board := p.board.map fun m => if m.attacks = 0 then { m with frozen := false } else m }
+
 def Player.startTurn (p : Player) : Player :=
   ({ p with
       maxMana := min (p.maxMana + 1) maxManaCap,
       mana := min (p.maxMana + 1) maxManaCap,
-      board := p.board.map (fun m : Minion => { m with exhausted := false }) }).drawOne
+      board := p.board.map (fun m : Minion => { m with sick := false, attacks := 0 }) }).drawOne
 
 /-- 结束回合：交换双方，新的当前玩家开始回合 -/
 def State.endTurn (s : State) : State :=
-  { me := s.opp.startTurn, opp := s.me }
+  { me := s.opp.startTurn, opp := s.me.endTurn }
 
 end Hearthstone

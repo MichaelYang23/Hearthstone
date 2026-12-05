@@ -32,28 +32,81 @@ inductive Target where
   | minion (side : Side) (idx : Nat)
   deriving Repr, DecidableEq
 
+/-- 指定目标的效果能选哪一类目标 -/
+inductive Scope where
+  /-- 一个角色（英雄或随从） -/
+  | character
+  /-- 一个敌方角色 -/
+  | enemyCharacter
+  /-- 一个随从 -/
+  | minion
+  /-- 一个友方随从 -/
+  | friendlyMinion
+  /-- 一个敌方随从 -/
+  | enemyMinion
+  deriving Repr, DecidableEq
+
+/-- 不指定目标的效果作用于哪些角色（从效果拥有者的视角）。四个开关可以任意组合。 -/
+structure Group where
+  myHero : Bool := false
+  myMinions : Bool := false
+  enemyHero : Bool := false
+  enemyMinions : Bool := false
+  deriving Repr, DecidableEq
+
+namespace Group
+/-- 你的英雄 -/
+def myHeroOnly : Group := { myHero := true }
+/-- 敌方英雄 -/
+def enemyHeroOnly : Group := { enemyHero := true }
+/-- 所有敌方随从 -/
+def enemyMinionsOnly : Group := { enemyMinions := true }
+/-- 所有敌人（敌方英雄和敌方随从） -/
+def enemies : Group := { enemyHero := true, enemyMinions := true }
+/-- 所有友方角色（你的英雄和你的随从） -/
+def friendlies : Group := { myHero := true, myMinions := true }
+/-- 所有随从（双方） -/
+def allMinions : Group := { myMinions := true, enemyMinions := true }
+/-- 所有角色 -/
+def everyone : Group := { myHero := true, myMinions := true, enemyHero := true, enemyMinions := true }
+/-- 双方英雄 -/
+def heroes : Group := { myHero := true, enemyHero := true }
+end Group
+
+/-- 对一个角色做的一件事 -/
+inductive Hit where
+  /-- 造成 `n` 点伤害 -/
+  | damage (n : Nat)
+  /-- 恢复 `n` 点生命值（不超过生命值上限） -/
+  | heal (n : Nat)
+  /-- +`atk`/+`hp`（只对随从有效） -/
+  | buff (atk hp : Nat)
+  /-- 冻结（只对随从有效：引擎里英雄不会攻击，冻结英雄没有影响） -/
+  | freeze
+  deriving Repr, DecidableEq
+
 /--
 卡牌效果：一个很小的领域专用语言（DSL）。
 
 效果是**数据**而不是任意的 Lean 函数。好处是：可以比较、打印、枚举，
 而且它的含义由 `Rules.lean` 里唯一的解释函数 `Effect.apply` 给出——
 「卡牌文本是什么意思」在这里没有歧义。
+
+效果由几部分组合而成：选一个目标（`target`）或者一组角色（`all`），对它们依次做几件事（`Hit`）。
+例如「造成 3 点伤害，并使其冻结」是 `.target .character [.damage 3, .freeze]`，
+「对所有敌方随从造成 2 点伤害」是 `.all .enemyMinionsOnly [.damage 2]`。
 -/
 inductive Effect where
-  /-- 对一个目标（任意角色）造成 `n` 点伤害 -/
-  | damage (n : Nat)
-  /-- 对所有敌方随从造成 `n` 点伤害 -/
-  | damageEnemyMinions (n : Nat)
-  /-- 对所有敌人（敌方随从和敌方英雄）造成 `n` 点伤害 -/
-  | damageAllEnemies (n : Nat)
-  /-- 对敌方英雄造成 `n` 点伤害 -/
-  | damageEnemyHero (n : Nat)
-  /-- 对所有随从（双方）造成 `n` 点伤害 -/
-  | damageAllMinions (n : Nat)
-  /-- 使一个随从获得 +`atk`/+`hp` -/
-  | buff (atk hp : Nat)
+  /-- 选一个 `scope` 范围内的目标，依次对它做 `hits` -/
+  | target (scope : Scope) (hits : List Hit)
+  /-- 对 `group` 里的所有角色依次做 `hits`（同时结算，之后才进行死亡结算） -/
+  | all (group : Group) (hits : List Hit)
   /-- 抽 `n` 张牌 -/
   | draw (n : Nat)
+  /-- 获得 `n` 点护甲 -/
+  | gainArmor (n : Nat)
+  /-- 先结算 `e₁`，再结算 `e₂`（卡牌描述里的两句话）。打出时选的目标交给需要目标的那一部分。 -/
+  | both (e₁ e₂ : Effect)
   deriving Repr, DecidableEq
 
 /-- 随从牌上印的属性 -/
@@ -66,6 +119,20 @@ structure MinionSpec where
   charge : Bool := false
   /-- 圣盾：抵挡下一次伤害 -/
   divineShield : Bool := false
+  /-- 突袭：召唤的回合就能攻击随从（不能攻击英雄） -/
+  rush : Bool := false
+  /-- 风怒：每回合可以攻击两次 -/
+  windfury : Bool := false
+  /-- 吸血：这个随从造成伤害时，为你的英雄恢复等量的生命值 -/
+  lifesteal : Bool := false
+  /-- 剧毒：这个随从对随从造成伤害时，直接消灭它 -/
+  poisonous : Bool := false
+  /-- 潜行：在攻击之前，不能被敌人攻击，也不能被敌方的法术和战吼选中 -/
+  stealth : Bool := false
+  /-- 扰魔：不能被法术选中 -/
+  elusive : Bool := false
+  /-- 法术伤害 +N：你的法术造成的伤害增加 N -/
+  spellDamage : Nat := 0
   /-- 战吼 -/
   battlecry : Option Effect := none
   /-- 亡语：随从死亡时触发，不指定目标 -/
@@ -77,7 +144,8 @@ structure MinionSpec where
 结算的结果不是一个局面，而是局面上的一个概率分布。
 -/
 inductive RandomEffect where
-  /-- 发射 `k` 枚飞弹：每枚对一个随机的敌方角色（敌方英雄或仍然存活的敌方随从）造成 1 点伤害 -/
+  /-- 发射 `k` 枚飞弹：每枚对一个随机的敌方角色（敌方英雄或仍然存活的敌方随从）造成 1 点伤害。
+  「造成 k 点伤害，随机分配到所有敌人身上」就是这个效果；法术伤害 +N 会多发射 N 枚。 -/
   | missiles (k : Nat)
   deriving Repr, DecidableEq
 
@@ -104,27 +172,43 @@ structure Minion where
   maxHp : Nat
   taunt : Bool := false
   divineShield : Bool := false
-  /-- 本回合不能再攻击（召唤失调，或者本回合已经攻击过） -/
-  exhausted : Bool := false
+  charge : Bool := false
+  rush : Bool := false
+  windfury : Bool := false
+  lifesteal : Bool := false
+  poisonous : Bool := false
+  stealth : Bool := false
+  elusive : Bool := false
+  spellDamage : Nat := 0
+  /-- 被冻结：不能攻击 -/
+  frozen : Bool := false
+  /-- 召唤失调：这回合刚上场（冲锋和突袭的随从仍然可以攻击） -/
+  sick : Bool := false
+  /-- 本回合已经攻击的次数 -/
+  attacks : Nat := 0
   /-- 亡语 -/
   deathrattle : Option Effect := none
   deriving Repr, DecidableEq
 
-/-- 根据随从牌召唤出一个随从。没有冲锋的随从有召唤失调。 -/
+/-- 根据随从牌召唤出一个随从（有召唤失调） -/
 def Minion.ofSpec (name : String) (spec : MinionSpec) : Minion :=
   { name := name, atk := spec.atk, hp := spec.hp, maxHp := spec.hp,
-    taunt := spec.taunt, divineShield := spec.divineShield,
-    exhausted := !spec.charge, deathrattle := spec.deathrattle }
+    taunt := spec.taunt, divineShield := spec.divineShield, charge := spec.charge,
+    rush := spec.rush, windfury := spec.windfury, lifesteal := spec.lifesteal,
+    poisonous := spec.poisonous, stealth := spec.stealth, elusive := spec.elusive,
+    spellDamage := spec.spellDamage, sick := true, deathrattle := spec.deathrattle }
 
-/-- 一张随从牌在场上的样子，用来摆残局。`ready := false` 表示这回合不能攻击（比如刚打出）。
+/-- 一张随从牌在场上的样子，用来摆残局。`ready := false` 表示这回合刚打出（有召唤失调）。
 不是随从牌时得到一个 0/0 的占位随从。 -/
 def Card.toMinion (c : Card) (ready : Bool := true) : Minion :=
   match c.kind with
-  | .minion spec => { Minion.ofSpec c.name spec with exhausted := !ready }
+  | .minion spec => { Minion.ofSpec c.name spec with sick := !ready }
   | _ => { name := c.name, atk := 0, hp := 0, maxHp := 0 }
 
 structure Hero where
   hp : Nat := 30
+  /-- 生命值上限：治疗不会超过它 -/
+  maxHp : Nat := 30
   armor : Nat := 0
   deriving Repr, DecidableEq
 
