@@ -8,8 +8,9 @@ HearthSim that extracts card data from the game client. Card names, text and art
 Steps (run from the repository root):
 
     # 1. Download the raw files of one game build (all cards, both enUS and zhCN text) and
-    #    write the trimmed snapshot data/hearthstone/cards.json: the collectible cards, plus
-    #    the tokens they summon by name ("Summon a 2/2 Squire").
+    #    write the trimmed snapshot data/hearthstone/cards.json: the collectible cards, the
+    #    tokens they summon by name ("Summon a 2/2 Squire"), the basic hero powers and the
+    #    weapons those equip.
     python3 scripts/import_cards.py fetch --build 258741
 
     #    Or, with raw files you downloaded yourself (cards.enUS.json and cards.zhCN.json in DIR):
@@ -92,6 +93,24 @@ NON_CONSTRUCTED_SETS = {"BATTLEGROUNDS", "LETTUCE", "TB", "MISSIONS", "CREDITS",
                         "TAVERNS_OF_TIME", "PLACEHOLDER_202204", "WILD_WEST_HIDDEN"}
 
 
+# The basic hero powers of the eleven classes and their upgraded versions.
+HERO_POWER_IDS = [f"HERO_{n:02d}bp{v}" for n in range(1, 12) for v in ("", "2")]
+# Hero power text names the weapon it equips generically ("Equip a 1/2 Dagger."); the
+# weapon itself is a separate non-collectible card. `generate` checks the stats again.
+HERO_POWER_WEAPONS = {"HERO_03bp": "CS2_082", "HERO_03bp2": "AT_132_ROGUEt"}
+# The "{0}" placeholder the game client fills in with the token's stats (both locales), and
+# the token's full name where the English text shortens it ("two {0} Recruits").
+HERO_POWER_FILL = {"HERO_04bp": "1/1", "HERO_04bp2": "1/1"}
+HERO_POWER_TEXT_FIX = {"HERO_04bp2": ("Recruits", "Silver Hand Recruits")}
+
+
+def fill_hero_power(hp_id: str, text: str, english: bool = True) -> str:
+    """A hero power text with the placeholders of `HERO_POWER_FILL` filled in."""
+    if english and hp_id in HERO_POWER_TEXT_FIX:
+        text = text.replace(*HERO_POWER_TEXT_FIX[hp_id])
+    return text.replace("{0}", HERO_POWER_FILL[hp_id]) if hp_id in HERO_POWER_FILL else text
+
+
 def plural_forms(name: str) -> set[str]:
     """A lower-case name and its plurals: "whelp" -> {"whelp", "whelps", "whelpes"}, "wolf" -> "wolves"."""
     forms = {name, name + "s", name + "es"}
@@ -129,9 +148,12 @@ def write_snapshot(raw: dict[str, list[dict]], build: int, digests: dict[str, st
     by_locale = {loc: {c["id"]: c for c in raw[loc]} for loc in LOCALES}
     en = by_locale["enUS"]
     ids = sorted((i for i, c in en.items() if c.get("collectible")), key=lambda i: en[i]["dbfId"])
-    token_ids = sorted(referenced_tokens([en[i] for i in ids], list(en.values())),
+    hero_power_ids = [i for i in HERO_POWER_IDS if i in en]
+    powers = [dict(en[i], text=fill_hero_power(i, en[i].get("text", ""))) for i in hero_power_ids]
+    token_ids = sorted(referenced_tokens([en[i] for i in ids] + powers, list(en.values())),
                        key=lambda i: en[i]["dbfId"])
-    missing = [i for i in ids + token_ids if i not in by_locale["zhCN"]]
+    weapon_ids = sorted(set(HERO_POWER_WEAPONS.values()) & set(en), key=lambda i: en[i]["dbfId"])
+    missing = [i for i in ids + token_ids + hero_power_ids + weapon_ids if i not in by_locale["zhCN"]]
     if missing:
         sys.exit(f"cards missing in zhCN: {missing[:10]}")
     header = {
@@ -143,6 +165,7 @@ def write_snapshot(raw: dict[str, list[dict]], build: int, digests: dict[str, st
         "image_url": IMAGE_URL,
         "count": len(ids),
         "token_count": len(token_ids),
+        "hero_power_count": len(hero_power_ids),
     }
     lines = ["{"]
     for key, value in header.items():
@@ -157,11 +180,18 @@ def write_snapshot(raw: dict[str, list[dict]], build: int, digests: dict[str, st
     lines.append("  ],")
     lines.append('  "tokens": [')
     lines.append(rows(token_ids))
+    lines.append("  ],")
+    lines.append('  "hero_powers": [')
+    lines.append(rows(hero_power_ids))
+    lines.append("  ],")
+    lines.append('  "weapons": [')
+    lines.append(rows(weapon_ids))
     lines.append("  ]")
     lines.append("}")
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     SNAPSHOT.write_text("\n".join(lines) + "\n", "utf-8")
-    print(f"wrote {SNAPSHOT.relative_to(ROOT)}: {len(ids)} cards, {len(token_ids)} tokens (build {build})")
+    print(f"wrote {SNAPSHOT.relative_to(ROOT)}: {len(ids)} cards, {len(token_ids)} tokens, "
+          f"{len(hero_power_ids)} hero powers, {len(weapon_ids)} weapons (build {build})")
 
 
 def cmd_fetch(args) -> None:
@@ -206,7 +236,8 @@ def plain(text: str, cjk: bool = False) -> str:
 # A card effect is parsed into a small tree that mirrors the Lean `Effect`:
 #   ("target", scope, hits)  ("all", group, hits)  ("draw", n)  ("armor", n)
 #   ("summon", n, token ident, for the opponent)
-# and a hit is ("damage", n) / ("heal", n) / ("buff", atk, hp) / ("freeze",) / ("temp", atk).
+# and a hit is ("damage", n) / ("heal", n) / ("buff", atk, hp) / ("freeze",) / ("temp", atk) /
+# ("immune",).
 # A card text is a sequence of sentences; each sentence is one clause, and the clauses
 # are chained with `Effect.both` (resolved in order).
 
@@ -326,6 +357,12 @@ def parse_clause(c: str, owner: str = ""):
         return ("all", "myMinionsOnly", hits) if m[1] == "your minions" else ("target", BUFF_SCOPES[m[1]], hits)
     if m := re.fullmatch(r"give your minions \+(\d+)/\+(\d+)", c):
         return ("all", "myMinionsOnly", [("buff", int(m[1]), int(m[2]))])
+    if m := re.fullmatch(r"give your hero \+(\d+) attack( and immune)? this turn", c):
+        return ("all", "myHeroOnly", [("temp", int(m[1]))] + ([("immune",)] if m[2] else []))
+    if c == "your hero is immune this turn":
+        return ("all", "myHeroOnly", [("immune",)])
+    if m := re.fullmatch(r"give (a minion|a friendly minion) immune this turn", c):
+        return ("target", BUFF_SCOPES[m[1]], [("immune",)])
     if m := SUMMON.fullmatch(c):
         count = COUNT_WORDS[m[1]]
         tok = find_token(m[4], count, int(m[2]), int(m[3]), re.findall(_KW, m[5] or ""), owner)
@@ -365,7 +402,7 @@ def parse_effect(text: str, owner: str = "") -> list | None:
 def lean_hit(h: tuple) -> str:
     return {"damage": lambda: f".damage {h[1]}", "heal": lambda: f".heal {h[1]}",
             "buff": lambda: f".buff {h[1]} {h[2]}", "freeze": lambda: ".freeze",
-            "temp": lambda: f".tempAtk {h[1]}"}[h[0]]()
+            "temp": lambda: f".tempAtk {h[1]}", "immune": lambda: ".immune"}[h[0]]()
 
 
 def lean_clause(c: tuple) -> str:
@@ -403,8 +440,11 @@ KEYWORDS = {
     "divine shield": ("DIVINE_SHIELD", "divineShield"), "rush": ("RUSH", "rush"),
     "windfury": ("WINDFURY", "windfury"), "lifesteal": ("LIFESTEAL", "lifesteal"),
     "poisonous": ("POISONOUS", "poisonous"), "stealth": ("STEALTH", "stealth"),
-    "elusive": ("ELUSIVE", "elusive"),
+    "elusive": ("ELUSIVE", "elusive"), "reborn": ("REBORN", "reborn"),
 }
+# Weapon keywords: text -> (mechanic tag, WeaponSpec field).
+WEAPON_KEYWORDS = {"windfury": ("WINDFURY", "windfury"), "lifesteal": ("LIFESTEAL", "lifesteal"),
+                   "poisonous": ("POISONOUS", "poisonous")}
 SPELL_DAMAGE = re.compile(r"spell damage \+(\d+)")
 # "Summon two 2/2 Treants", "summon a 1/1 Imp with Taunt and Divine Shield for your opponent"
 _KW = "(?:" + "|".join(KEYWORDS) + ")"
@@ -414,9 +454,10 @@ SUMMON = re.compile(rf"summon ({'|'.join(COUNT_WORDS)}) (\d+)/(\d+) ([a-z' -]+?)
 MINION_MECHANICS = {m for m, _ in KEYWORDS.values()} | {"SPELLPOWER", "BATTLECRY", "DEATHRATTLE", "FREEZE",
                                                      "TRIGGER_VISUAL"}
 SPELL_MECHANICS = {"FREEZE"}
+WEAPON_MECHANICS = {m for m, _ in WEAPON_KEYWORDS.values()} | {"BATTLECRY", "DEATHRATTLE", "FREEZE"}
 # Split-damage spells carry ImmuneToSpellpower: spell damage adds missiles instead.
 RANDOM_SPELL_MECHANICS = {"ImmuneToSpellpower"}
-ALLOWED_MECHANICS = MINION_MECHANICS | SPELL_MECHANICS | RANDOM_SPELL_MECHANICS
+ALLOWED_MECHANICS = MINION_MECHANICS | SPELL_MECHANICS | RANDOM_SPELL_MECHANICS | WEAPON_MECHANICS
 
 BOLD_KEYWORD = re.compile(r"\s*<b>([^<:]+)</b>[.,]?")
 
@@ -447,7 +488,29 @@ TRIGGERS = [
     ("whenever you cast a spell, ", "castSpell"),
     ("whenever this minion attacks, ", "attacks"),
     ("whenever this attacks, ", "attacks"),
+    ("after you cast a spell, ", "afterSpell"),
+    ("after you play a minion, ", "played"),
+    # The engine resolves this event after the attack ("whenever your hero attacks" would
+    # resolve before the damage, so it is not mapped here).
+    ("after your hero attacks, ", "heroAttacks"),
+    ("after you summon a minion, ", "summoned"),
+    ("whenever you summon a minion, ", "summoned"),
+    ("whenever a minion is healed, ", "minionHealed"),
+    ("whenever a character is healed, ", "characterHealed"),
+    ("after a friendly minion dies, ", "friendlyDies"),
+    ("whenever a friendly minion dies, ", "friendlyDies"),
+    ("whenever one of your other minions dies, ", "friendlyDies"),
+    ("after a minion dies, ", "anyDies"),
+    ("whenever a minion dies, ", "anyDies"),
 ]
+# Counted events whose triggers the engine resolves only with quiet reactions (no summon, no
+# healing), so that they cannot set off themselves again (see `Rules.lean`). A card whose
+# reaction is not quiet would be silently ignored by the engine: such cards are left out.
+QUIET_EVENTS = {"summoned", "minionHealed", "characterHealed", "friendlyDies", "anyDies"}
+
+
+def quiet(reaction: str, hits: list) -> bool:
+    return not reaction.startswith(".summon") and not any(h[0] == "heal" for h in hits)
 
 
 def parse_reaction(c: str, owner: str = "") -> tuple[str, list] | None:
@@ -470,7 +533,8 @@ def parse_reaction(c: str, owner: str = "") -> tuple[str, list] | None:
     if clause[0] == "summon" and not clause[3]:
         return f".summon {clause[1]} Tokens.{clause[2]}", []
     if clause[0] == "all" and clause[1] in ("myHeroOnly", "enemyHeroOnly") and \
-            all(h[0] in ("damage", "heal") for h in clause[2]):
+            all(h[0] in ("damage", "heal") or (clause[1] == "myHeroOnly" and h[0] in ("temp", "immune"))
+                for h in clause[2]):
         mine = "true" if clause[1] == "myHeroOnly" else "false"
         return f".hero {mine} [" + ", ".join(lean_hit(h) for h in clause[2]) + "]", clause[2]
     return None
@@ -493,7 +557,7 @@ def minion_effect(rest: str, owner: str = "") -> tuple[str, object] | None | boo
     for phrase, event in TRIGGERS:
         if rest.startswith(phrase) and rest.endswith("."):
             reaction = parse_reaction(rest[len(phrase):-1], owner)
-            if reaction is None:
+            if reaction is None or (event in QUIET_EVENTS and not quiet(*reaction)):
                 return None
             return "trigger", (event, *reaction)
     return None
@@ -509,7 +573,7 @@ class Translation:
 
 def translate(card: dict) -> Translation | None:
     """The Lean `CardKind` of a card, or None if the engine cannot represent it exactly."""
-    if card["type"] not in ("MINION", "SPELL"):
+    if card["type"] not in ("MINION", "SPELL", "WEAPON"):
         return None
     if any(k in card for k in ("overload", "hideStats", "hideCost", "questReward")):
         return None
@@ -523,6 +587,9 @@ def translate(card: dict) -> Translation | None:
     zh = re.sub(r"([二两三四五六七八九十])张", lambda m: f"{ZH_NUMERALS[m[1]]}张", zh)
     if sorted(re.findall(r"\d+", text)) != sorted(re.findall(r"\d+", zh)):
         return None
+
+    if card["type"] == "WEAPON":
+        return translate_weapon(card, raw, mechanics)
 
     if card["type"] == "SPELL":
         if "spellDamage" in card:
@@ -587,6 +654,125 @@ def translate(card: dict) -> Translation | None:
     elif head:
         fields.append(f"{head} := some ({lean_effect(clauses)})")
     return Translation(".minion { " + ", ".join(fields) + " }")
+
+
+def durability(w: dict) -> int:
+    """A weapon's durability. The data stores it in the `health` field (`durability` is 0)."""
+    return w.get("health") or w.get("durability") or 0
+
+
+def translate_weapon(card: dict, raw: str, mechanics: set) -> Translation | None:
+    """A weapon: keywords, then "Your hero is Immune while attacking.", a battlecry, a
+    deathrattle, or "Battlecry and Deathrattle: ..." (the same effect twice)."""
+    if not mechanics <= WEAPON_MECHANICS or "$" in raw or not durability(card):
+        return None
+    keywords, rest_raw = leading_keywords(raw)
+    if len(set(keywords)) != len(keywords) or any(k not in WEAPON_KEYWORDS for k in keywords):
+        return None
+    fields = [f"atk := {card['attack']}", f"durability := {durability(card)}"]
+    for kw, (mech, field) in WEAPON_KEYWORDS.items():
+        if (kw in keywords) != (mech in mechanics):
+            return None
+        if kw in keywords:
+            fields.append(f"{field} := true")
+    rest = plain(rest_raw).lower()
+    battlecry = deathrattle = None
+    if rest == "your hero is immune while attacking.":
+        fields.append("immuneAttacking := true")
+    elif m := re.fullmatch(r"(battlecry and deathrattle|battlecry|deathrattle): (.*)", rest):
+        clauses = parse_effect(m[2], card["id"])
+        if clauses is None:
+            return None
+        if "battlecry" in m[1]:
+            battlecry = clauses
+        if "deathrattle" in m[1]:
+            if any(c[0] == "target" for c in clauses):
+                return None  # deathrattles cannot target
+            deathrattle = clauses
+    elif rest:
+        return None
+    if ("BATTLECRY" in mechanics) != (battlecry is not None) or \
+            ("DEATHRATTLE" in mechanics) != (deathrattle is not None):
+        return None
+    hits = hits_of(battlecry or []) + hits_of(deathrattle or [])
+    if ("FREEZE" in mechanics) != (("freeze",) in hits):
+        return None
+    # As for minions: the engine applies lifesteal and poisonous only to the hero's attacks.
+    if any(h[0] == "damage" for h in hits) and any(k in keywords for k in ("lifesteal", "poisonous")):
+        return None
+    if battlecry:
+        fields.append(f"battlecry := some ({lean_effect(battlecry)})")
+    if deathrattle:
+        fields.append(f"deathrattle := some ({lean_effect(deathrattle)})")
+    return Translation(".weapon { " + ", ".join(fields) + " }")
+
+
+# ---------------------------------------------------------------------------
+# Hero powers and the weapons they equip
+# ---------------------------------------------------------------------------
+
+WEAPONS: dict[str, dict] = {}        # the snapshot's weapons equipped by hero powers, by id
+WEAPON_IDENTS: dict[str, str] = {}   # weapon id -> Lean name in `RealCards.Weapons`
+
+
+def load_weapons(weapons: list[dict]) -> None:
+    WEAPONS.clear()
+    WEAPON_IDENTS.clear()
+    for w in weapons:
+        WEAPONS[w["id"]] = w
+        WEAPON_IDENTS[w["id"]] = camel(w["name"]["enUS"])
+
+
+def hero_power_texts(hp: dict) -> tuple[str, str]:
+    """The English and Chinese text of a hero power with the client's placeholders filled in:
+    "{0}" (a token's stats), "$d2" / "$a1" (armor / attack numbers that upgrades scale).
+    Some Chinese texts append a second variant after a "0"; only the first is kept."""
+    en = fill_hero_power(hp["id"], hp.get("text", {}).get("enUS", ""))
+    zh = fill_hero_power(hp["id"], hp.get("text", {}).get("zhCN", ""), english=False)
+    en = re.sub(r"\$[ad](\d)", r"\1", en)
+    zh = re.sub(r"\$[ad](\d)", r"\1", zh)
+    zh = re.sub(r"0<b>英雄技能</b>.*", "", zh, flags=re.S)
+    return en, zh
+
+
+def translate_hero_power(hp: dict) -> str | None:
+    """The fields of the Lean `HeroPower` (`cost := 2, effect := some (...)`), or None.
+
+    Hero power texts are short imperatives; a few are rewritten into card grammar first:
+    "+N Attack this turn." (the hero's), "+N Armor.", "Draw a card and take N damage."
+    "Equip a 1/2 Dagger." equips the weapon `HERO_POWER_WEAPONS` names, if its stats agree."""
+    if hp.get("mechanics") or "cost" not in hp:
+        return None
+    en, zh = hero_power_texts(hp)
+    keywords, rest_raw = leading_keywords(en)
+    text = plain(rest_raw).lower()
+    if keywords != ["hero power"] or not text.endswith("."):
+        return None
+    if sorted(re.findall(r"\d+", text)) != sorted(re.findall(r"\d+", plain(zh, cjk=True))):
+        return None
+    sentences, equip = [], None
+    for sentence in text[:-1].split(". "):
+        if m := re.fullmatch(r"equip a (\d+)/(\d+) (?:dagger|weapon)", sentence):
+            w = WEAPONS.get(HERO_POWER_WEAPONS.get(hp["id"], ""))
+            if w is None or equip or w.get("text") or w.get("mechanics") or \
+                    (w["attack"], durability(w)) != (int(m[1]), int(m[2])):
+                return None
+            equip = WEAPON_IDENTS[w["id"]]
+            continue
+        sentence = re.sub(r"^\+(\d+) attack this turn$", r"give your hero +\1 attack this turn", sentence)
+        sentence = re.sub(r"^\+(\d+) armor$", r"gain \1 armor", sentence)
+        sentence = re.sub(r"^draw a card and take (\d+) damage$", r"draw a card. deal \1 damage to your hero",
+                          sentence)
+        sentences.append(sentence)
+    fields = [f"cost := {hp['cost']}"]
+    if sentences:
+        clauses = parse_effect(". ".join(sentences) + ".", hp["id"])
+        if clauses is None:
+            return None
+        fields.append(f"effect := some ({lean_effect(clauses)})")
+    if equip:
+        fields.append(f"equip := some Weapons.{equip}")
+    return ", ".join(fields)
 
 
 # ---------------------------------------------------------------------------
@@ -670,7 +856,20 @@ def group_entries(cards: list[dict]) -> list[Entry]:
     return entries
 
 
-def render_lean(entries: list[Entry], header: dict) -> str:
+def hero_power_entries(hero_powers: list[dict]) -> list[tuple[str, dict, str]]:
+    """(Lean name, hero power, Lean fields) of the hero powers the engine can represent."""
+    out = []
+    for hp in sorted(hero_powers, key=lambda h: h["id"]):
+        fields = translate_hero_power(hp)
+        if fields is not None:
+            out.append((camel(hp["name"]["enUS"]), hp, fields))
+    dup = [n for n, k in Counter(n for n, _, _ in out).items() if k > 1]
+    if dup:
+        sys.exit(f"duplicate hero power names: {dup}")
+    return out
+
+
+def render_lean(entries: list[Entry], hero_powers: list[tuple[str, dict, str]], header: dict) -> str:
     out = [
         "import Hearthstone.Basic",
         "",
@@ -692,6 +891,9 @@ def render_lean(entries: list[Entry], header: dict) -> str:
         "",
         "召唤的衍生物在 `Tokens` 里：它的描述必须只有引擎支持的关键词，",
         "而且数据里同名同身材的衍生物必须只有这一种（见 `scripts/import_cards.py` 的 `find_token`）。",
+        "",
+        "`HeroPowers` 是各职业的基本英雄技能（和它们的升级版）中引擎能表示的那些；",
+        "英雄技能装备的武器在 `Weapons` 里。英雄技能的伤害不受法术伤害影响。",
         "-/",
         "",
         "namespace Hearthstone.RealCards",
@@ -699,7 +901,8 @@ def render_lean(entries: list[Entry], header: dict) -> str:
         "open Hearthstone",
         "",
     ]
-    used = sorted({m for e in entries for m in re.findall(r"Tokens\.([A-Za-z0-9_]+)", e.kind)})
+    used = sorted({m for k in [e.kind for e in entries] + [f for _, _, f in hero_powers]
+                   for m in re.findall(r"Tokens\.([A-Za-z0-9_]+)", k)})
     by_ident = {v: k for k, v in TOKEN_IDENTS.items()}
     out += ["/-! ## 衍生物 -/", "", "namespace Tokens", ""]
     for ident in used:
@@ -712,11 +915,36 @@ def render_lean(entries: list[Entry], header: dict) -> str:
         out.append(f"def {ident} : Token :=")
         out.append(f"  {{ name := {lean_string(t['name']['zhCN'])}, atk := {t['attack']}, hp := {t['health']}{kws} }}")
         out.append("")
-    out += ["end Tokens", "", "/-! ## 卡牌 -/", ""]
+    out += ["end Tokens", ""]
+    weapons = sorted({re.search(r"Weapons\.([A-Za-z0-9_]+)", f)[1] for _, _, f in hero_powers if "Weapons." in f})
+    by_weapon = {v: k for k, v in WEAPON_IDENTS.items()}
+    out += ["/-! ## 英雄技能装备的武器 -/", "", "namespace Weapons", ""]
+    for ident in weapons:
+        w = WEAPONS[by_weapon[ident]]
+        out.append(f"/-- {w['name']['zhCN']} · {w['name']['enUS']}（{w['attack']}/{durability(w)}）。"
+                   f"武器 id：`{w['id']}`（{w['set']}） -/")
+        out.append(f"def {ident} : Weapon :=")
+        out.append(f"  {{ name := {lean_string(w['name']['zhCN'])}, atk := {w['attack']}, "
+                   f"durability := {durability(w)} }}")
+        out.append("")
+    out += ["end Weapons", "", "/-! ## 英雄技能 -/", "", "namespace HeroPowers", ""]
+    for ident, hp, fields in hero_powers:
+        en, zh = (leading_keywords(t)[1] for t in hero_power_texts(hp))
+        cls = CLASS_ZH.get(hp.get("cardClass", "NEUTRAL"), hp.get("cardClass"))
+        out.append(f"/-- {hp['name']['zhCN']} · {hp['name']['enUS']}（{cls}，{hp['cost']} 费英雄技能）")
+        out.append("")
+        out.append(f"{doc_text(zh, cjk=True)} / {doc_text(en)}")
+        out.append("")
+        out.append(f"英雄技能 id：`{hp['id']}`（{hp['set']}） -/")
+        out.append(f"def {ident} : HeroPower :=")
+        out.append(f"  {{ name := {lean_string(hp['name']['zhCN'])}, {fields} }}")
+        out.append("")
+    out += ["end HeroPowers", "", "/-! ## 卡牌 -/", ""]
     for e in entries:
         c = e.cards[0]
         cls = "、".join(CLASS_ZH.get(k, k) for k in (c.get("classes") or [c.get("cardClass", "NEUTRAL")]))
-        stats = f"{c['attack']}/{c['health']}" if c["type"] == "MINION" else ""
+        stats = (f"{c['attack']}/{c['health']}" if c["type"] == "MINION" else
+                 f"{c['attack']}/{durability(c)}" if c["type"] == "WEAPON" else "")
         head = f"{c['name']['zhCN']} · {c['name']['enUS']}（{cls}，{c['cost']} 费{TYPE_ZH[c['type']]}"
         head += f"，{stats}）" if stats else "）"
         printings = "、".join(f"`{p['id']}`（{p['set']}）" for p in e.cards)
@@ -735,6 +963,10 @@ def render_lean(entries: list[Entry], header: dict) -> str:
     out.append("/-- 收录的所有卡牌（每个定义一项） -/")
     out.append("def all : List Card :=")
     out.append("  [" + ",\n   ".join(e.ident for e in entries) + "]")
+    out.append("")
+    out.append("/-- 收录的所有英雄技能 -/")
+    out.append("def heroPowers : List HeroPower :=")
+    out.append("  [" + ",\n   ".join(f"HeroPowers.{n}" for n, _, _ in hero_powers) + "]")
     out.append("")
     out.append("/-- 按卡牌 id 查找：同一张卡的每个版本各占一项 -/")
     out.append("def byId : List (String × Card) :=")
@@ -767,13 +999,14 @@ def missing_keyword(card: dict, imported: set[str]) -> str | None:
     return others.pop()
 
 
-def render_coverage(cards: list[dict], entries: list[Entry], header: dict) -> str:
+def render_coverage(cards: list[dict], entries: list[Entry], hero_powers: list[dict],
+                    imported_powers: list[tuple[str, dict, str]], header: dict) -> str:
     by_type = Counter(c["type"] for c in cards)
     imported = [p for e in entries for p in e.cards]
     imp_ids = {p["id"] for p in imported}
     imp_type = Counter(("随机法术" if e.kind.startswith(".randomSpell") else TYPE_ZH[p["type"]])
                        for e in entries for p in e.cards)
-    rest = [c for c in cards if c["id"] not in imp_ids and c["type"] in ("MINION", "SPELL")]
+    rest = [c for c in cards if c["id"] not in imp_ids and c["type"] in ("MINION", "SPELL", "WEAPON")]
     mech = Counter(m for c in rest for m in set(c.get("mechanics", [])) - ALLOWED_MECHANICS)
     no_mech = sum(1 for c in rest if not (set(c.get("mechanics", [])) - ALLOWED_MECHANICS))
     one_kw = Counter(k for c in cards if (k := missing_keyword(c, imp_ids)))
@@ -785,9 +1018,9 @@ def render_coverage(cards: list[dict], entries: list[Entry], header: dict) -> st
         "**由 `scripts/import_cards.py generate` 生成，请不要手动修改。**",
         "",
         f"数据：HearthstoneJSON，游戏版本 {header['build']}，共 {header['count']} 张可收藏卡牌。",
-        f"另外保存了 {header['token_count']} 个衍生物（可收藏卡牌按身材和名字提到的不可收藏随从，"
-        f"比如「召唤一个 2/2 的侍从」），收录的卡牌用到其中 "
-        f"{len({m for e in entries for m in re.findall(r'Tokens[.]([A-Za-z0-9_]+)', e.kind)})} 个。",
+        f"另外保存了 {header['token_count']} 个衍生物（可收藏卡牌和英雄技能按身材和名字提到的不可收藏随从，"
+        f"比如「召唤一个 2/2 的侍从」），收录的卡牌和英雄技能用到其中 "
+        f"{len({m for k in [e.kind for e in entries] + [f for _, _, f in imported_powers] for m in re.findall(r'Tokens[.]([A-Za-z0-9_]+)', k)})} 个。",
         "",
         "## 总览",
         "",
@@ -816,9 +1049,9 @@ def render_coverage(cards: list[dict], entries: list[Entry], header: dict) -> st
         L.append(f"| {k.title()} | {n} |")
     L += [
         "",
-        "### 未收录的随从和法术带有的机制",
+        "### 未收录的随从、法术和武器带有的机制",
         "",
-        f"未收录的随从和法术共 {len(rest)} 张。下表按卡牌数排序（一张卡可以带多个机制）。"
+        f"未收录的随从、法术和武器共 {len(rest)} 张。下表按卡牌数排序（一张卡可以带多个机制）。"
         f"另有 {no_mech} 张不带未支持的机制标签，只是描述没有匹配到模板。",
         "",
         "| 机制 | 卡牌数 |",
@@ -835,6 +1068,22 @@ def render_coverage(cards: list[dict], entries: list[Entry], header: dict) -> st
     ]
     for t, n in templates.most_common(30):
         L.append(f"| {t} | {n} |")
+    power_names = {hp["id"]: n for n, hp, _ in imported_powers}
+    L += [
+        "",
+        "## 英雄技能",
+        "",
+        f"快照里保存了各职业的基本英雄技能和它们的升级版，共 {len(hero_powers)} 个，"
+        f"收录了 {len(imported_powers)} 个。",
+        "",
+        "| 英雄技能 | 中文名 | 英文名 | 费用 | 描述 | id |",
+        "|---|---|---|---|---|---|",
+    ]
+    for hp in sorted(hero_powers, key=lambda h: h["id"]):
+        zh = leading_keywords(hero_power_texts(hp)[1])[1]
+        got = f"`HeroPowers.{power_names[hp['id']]}`" if hp["id"] in power_names else "未收录"
+        L.append(f"| {got} | {hp['name']['zhCN']} | {hp['name']['enUS']} | {hp.get('cost', '')} "
+                 f"| {plain(zh, cjk=True)} | {hp['id']} |")
     L += [
         "",
         "## 已收录的卡牌",
@@ -846,7 +1095,8 @@ def render_coverage(cards: list[dict], entries: list[Entry], header: dict) -> st
     ]
     for e in sorted(entries, key=lambda e: (e.cards[0]["cost"], e.ident)):
         c = e.cards[0]
-        stats = f"{c['attack']}/{c['health']}" if c["type"] == "MINION" else "法术"
+        stats = (f"{c['attack']}/{c['health']}" if c["type"] == "MINION" else
+                 f"武器 {c['attack']}/{durability(c)}" if c["type"] == "WEAPON" else "法术")
         ids = " ".join(f"[{p['id']}]({IMAGE_URL.format(id=p['id'])})" for p in e.cards)
         L.append(f"| `{e.ident}` | {c['name']['zhCN']} | {c['name']['enUS']} | {c['cost']} | {stats} "
                  f"| {plain(c.get('text', {}).get('zhCN', ''), cjk=True)} | {ids} |")
@@ -858,12 +1108,16 @@ def cmd_generate(args) -> None:
     snap = json.loads(SNAPSHOT.read_text("utf-8"))
     header = {k: v for k, v in snap.items() if k not in ("cards", "tokens")}
     cards = snap["cards"]
+    header = {k: v for k, v in header.items() if k not in ("hero_powers", "weapons")}
     load_tokens(snap["tokens"])
+    load_weapons(snap.get("weapons", []))
     entries = group_entries(cards)
-    LEAN_OUT.write_text(render_lean(entries, header), "utf-8")
-    COVERAGE_OUT.write_text(render_coverage(cards, entries, header), "utf-8")
+    powers = hero_power_entries(snap.get("hero_powers", []))
+    LEAN_OUT.write_text(render_lean(entries, powers, header), "utf-8")
+    COVERAGE_OUT.write_text(render_coverage(cards, entries, snap.get("hero_powers", []), powers, header), "utf-8")
     n = sum(len(e.cards) for e in entries)
-    print(f"wrote {LEAN_OUT.relative_to(ROOT)}: {len(entries)} definitions, {n} printings")
+    print(f"wrote {LEAN_OUT.relative_to(ROOT)}: {len(entries)} definitions, {n} printings, "
+          f"{len(powers)} hero powers")
     print(f"wrote {COVERAGE_OUT.relative_to(ROOT)}")
 
 
