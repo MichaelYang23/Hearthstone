@@ -6,20 +6,24 @@ import Hearthstone.Basic
 这个文件给出「一个动作做了什么」的唯一定义：`State.step`。
 
 目前实现的规则：
-* 出牌：扣法力、离开手牌；法术直接结算，随从放到场上最右边，然后结算战吼；
+* 出牌：扣法力（先用**临时的法力水晶**，比如幸运币给的）、离开手牌；法术直接结算；
+  **随从放在玩家选的位置**（默认最右边），然后结算战吼；
   武器先结算战吼，再替换掉原来的武器（原来的武器这时才被摧毁，结算它的亡语）；
 * **连击**：这回合之前已经打出过牌时，按连击的效果打出；**抉择**：打出时选择两种效果之一；
 * 目标：需要目标的效果必须指定合法目标；战吼在没有合法目标时可以不指定目标直接打出；
   敌方的**潜行**和**免疫**角色不能被选中；**扰魔**随从不能被法术和英雄技能选中；
-* 效果：伤害、治疗（不超过生命值上限）、+X/+Y、本回合 +X 攻击力、本回合免疫、冻结、抽牌、获得护甲，
+  目标可以带**条件**：受伤的、未受伤的、攻击力不超过或者至少为 N（算上光环）、某个**种族**；
+* 效果：伤害、治疗（不超过生命值上限）、+X/+Y、本回合 +X 攻击力、本回合免疫、冻结、**消灭**
+  （生命值直接变成 0，不算伤害，圣盾和免疫挡不住）、抽牌、获得护甲、获得临时的法力水晶，
   可以作用于一个目标或者一组角色；召唤衍生物（放在最右边，场上最多 7 个）；
 * **法术伤害**：你的法术造成的伤害加上你场上随从的法术伤害之和（随机飞弹则多发射几枚）；
 * **沉默**：移除随从的所有关键词、亡语、复生、触发器、光环、法术伤害、冻结和增益，身材回到牌面数值；
   受到的伤害保留（生命值上限降低时，当前生命值只在超过新的上限时才降低）。
   光环不写进随从的数据，所以沉默被光环加成的随从不影响光环，沉默光环的来源则光环消失；
 * **过载**：打出过载的牌（被反制的法术除外）之后，下个回合开始时锁住这么多个法力水晶；
-* **光环**：相邻的随从或其他随从 +X 攻击力、法术减费。光环不写进随从的数据，需要时现算，
-  所以光环的来源死亡或者位置变化之后，加成自动更新；
+* **光环**：相邻的随从、其他随从或者其他某个种族的随从 +X 攻击力、法术减费。
+  光环不写进随从的数据，需要时现算，所以光环的来源死亡或者位置变化之后，加成自动更新；
+* **种族**：随从可以有一两个种族，「全部」算作每个种族；沉默不移除种族；
 * **奥秘**：打出后在自己的回合不触发，回合结束时生效；之后在对手的回合满足条件时触发一次，然后消失。
   同名的奥秘只能有一个，最多 5 个。实现的条件：对手施放法术时（**反制**：法术没有效果，
   法力和这张牌照样消耗）、对手施放法术之后、对手打出随从之后（战吼之后）、受到攻击时
@@ -41,22 +45,25 @@ import Hearthstone.Basic
 * 伤害：圣盾抵挡一次伤害；英雄的护甲先于生命值扣除；
 * 触发器：
   - 动作类：「在你的回合结束时」「每当你施放一个法术」（法术结算之前）「在你施放一个法术之后」
-    「每当这个随从攻击」（战斗伤害之前）「在你打出一张随从牌之后」「在你的英雄攻击之后」；
+    「每当这个随从攻击」（战斗伤害之前）「在你打出一张随从牌之后」「在你的英雄攻击之后」。
+    动作类触发器可以对一组角色造成伤害（比如「在你施放一个法术后，对所有随从造成 1 点伤害」）；
   - 计数类：「每当一个随从受到伤害」「每当一个随从（角色）受到治疗」「每当你召唤一个随从」
     「每当一个随从死亡」。造成这些事件的效果（一个法术、一次战斗、一轮亡语）结算完之后，
     依次结算受伤、治疗、召唤触发器（每个事件触发一次，按站位从左到右，先我方后敌方），然后进行死亡结算。
-    治疗、召唤和死亡触发器只结算「安静的」效果（不治疗、不召唤，`Reaction.quiet`），所以不会无限循环；
+    治疗、召唤和死亡触发器只结算「安静的」效果（不治疗、不召唤，`Reaction.quiet`），
+    计数类触发器不结算对一组角色做事的效果（`Reaction.counted`），所以不会无限循环；
 * 死亡结算：每个动作结束后，同时移除所有生命值为 0 的随从，再结算死亡触发器、亡语，
   然后有**复生**的随从以 1 点生命值回到场上，再结算受伤、治疗、召唤触发器；
   亡语可能杀死更多随从，于是重复这个过程，直到没有随从死亡（`Theorems.lean` 证明了它一定会结束）；
 * 抽牌：手牌满了爆牌，牌库空了受到递增的疲劳伤害；
 * 回合结束：先结算「在你的回合结束时」的触发器（它们可能完成斩杀，见 `State.wins`），
-  然后本回合的临时攻击力和免疫失效，这回合没攻击过的随从和英雄解除冻结，这回合打出的奥秘生效；
+  然后本回合的临时攻击力、免疫和临时的法力水晶失效，这回合没攻击过的随从和英雄解除冻结，这回合打出的奥秘生效；
   新回合法力上限 +1（最多 10）、回满法力（再减去过载锁住的）、随从解除召唤失调、英雄技能可以再用、抽一张牌。
 
 刻意省略的（后续可以逐步加入）：其他触发器（回合开始时、抽牌、英雄受到伤害……）、
 改变生命值和关键词的光环、只在某个种族上生效的光环、其他奥秘（复活、回手、变形、随机……）、
-武器的触发器、英雄牌、随从站位选择（召唤的随从总是放在最右边）。
+武器的触发器、英雄牌、召唤和复生的位置（衍生物和复生的随从总是放在最右边，
+真实游戏里放在原来随从的位置）、对一组满足条件的随从做事（「消灭所有攻击力小于或等于 3 的随从」）。
 
 随机法术和带**发现**的牌不在这里结算：`canPlay` 对它们总是返回 `false`，所以确定性引擎只考虑
 「不靠运气」的打法。它们的概率语义见 `Random.lean`。
@@ -139,8 +146,9 @@ def Hit.onMinion : Hit → Minion → Minion
   | .tempAtk n, m => { m with atk := m.atk + n, tempAtk := m.tempAtk + n }
   | .immune, m => { m with immune := true }
   | .silence, m => m.silence
+  | .destroy, m => { m with hp := 0 }
 
-/-- 一件事对英雄的作用。+X/+Y 和沉默对英雄没有作用。 -/
+/-- 一件事对英雄的作用。+X/+Y、沉默和消灭对英雄没有作用。 -/
 def Hit.onHero : Hit → Hero → Hero
   | .damage n, h => h.takeDamage n
   | .heal n, h => h.heal n
@@ -149,6 +157,7 @@ def Hit.onHero : Hit → Hero → Hero
   | .tempAtk n, h => { h with tempAtk := h.tempAtk + n }
   | .immune, h => { h with immune := true }
   | .silence, h => h
+  | .destroy, h => h
 
 /-- 依次对随从做几件事 -/
 def Hit.onMinionAll (hits : List Hit) (m : Minion) : Minion := hits.foldl (fun m x => x.onMinion m) m
@@ -185,6 +194,30 @@ def Player.summonTokens (p : Player) (t : Token) : Nat → Player
   | 0 => p
   | n + 1 => (p.summonToken t).summonTokens t n
 
+/-! ## 攻击力光环 -/
+
+/-- 第 `j` 个位置上的光环给第 `i` 个随从（种族为 `tr`）的攻击力加成 -/
+def Aura.atkBonus (a : Aura) (j i : Nat) (tr : List Tribe) : Nat :=
+  match a with
+  | .adjacentAtk n => if j + 1 = i ∨ i + 1 = j then n else 0
+  | .othersAtk n => if i = j then 0 else n
+  | .spellCost _ _ => 0
+  | .tribeAtk t n => if i = j then 0 else if t.within tr then n else 0
+
+/-- 从第 `j` 个位置开始的随从的光环，给第 `i` 个随从（种族为 `tr`）的攻击力加成之和 -/
+def auraAtkFrom (i : Nat) (tr : List Tribe) : Nat → List Minion → Nat
+  | _, [] => 0
+  | j, m :: ms => (match m.aura with
+      | some a => a.atkBonus j i tr
+      | none => 0) + auraAtkFrom i tr (j + 1) ms
+
+/-- 场上第 `i` 个随从（种族为 `tr`）从光环得到的攻击力加成 -/
+def Player.auraAtk (p : Player) (i : Nat) (tr : List Tribe) : Nat := auraAtkFrom i tr 0 p.board
+
+/-- 场上第 `i` 个随从 `m` 算上光环的样子：攻击力加上光环的加成 -/
+def Player.boosted (p : Player) (i : Nat) (m : Minion) : Minion :=
+  { m with atk := m.atk + p.auraAtk i m.tribes }
+
 /-! ## 目标 -/
 
 /-- 局面中存在的所有角色 -/
@@ -199,15 +232,32 @@ def Target.valid (t : Target) (s : State) : Bool :=
   | .hero _ => true
   | .minion side i => decide (i < (s.player side).board.length)
 
-/-- 这一类目标是否包含 `t`（只看是英雄还是随从、属于哪一方） -/
-def Scope.accepts : Scope → Target → Bool
-  | .character, _ => true
-  | .enemyCharacter, .hero .enemy => true
-  | .enemyCharacter, .minion .enemy _ => true
-  | .minion, .minion _ _ => true
-  | .friendlyMinion, .minion .friendly _ => true
-  | .enemyMinion, .minion .enemy _ => true
-  | _, _ => false
+/-- 条件 `c` 对随从 `m`（已经算上光环）成不成立 -/
+def Cond.ok : Cond → Minion → Bool
+  | .damaged, m => decide (m.hp < m.maxHp)
+  | .undamaged, m => decide (m.maxHp ≤ m.hp)
+  | .atkAtMost n, m => decide (m.atk ≤ n)
+  | .atkAtLeast n, m => decide (n ≤ m.atk)
+  | .tribe t, m => t.within m.tribes
+
+/-- 目标 `t` 满不满足条件 `c`：只有随从可能满足，攻击力算上光环 -/
+def Cond.holds (c : Cond) (s : State) : Target → Bool
+  | .hero _ => false
+  | .minion side i =>
+    match (s.player side).board[i]? with
+    | some m => c.ok ((s.player side).boosted i m)
+    | none => false
+
+/-- 这一类目标是否包含 `t`：看是英雄还是随从、属于哪一方，以及附加的条件 -/
+def Scope.accepts : Scope → State → Target → Bool
+  | .character, _, _ => true
+  | .enemyCharacter, _, .hero .enemy => true
+  | .enemyCharacter, _, .minion .enemy _ => true
+  | .minion, _, .minion _ _ => true
+  | .friendlyMinion, _, .minion .friendly _ => true
+  | .enemyMinion, _, .minion .enemy _ => true
+  | .such b c, s, t => b.accepts s t && c.holds s t
+  | _, _, _ => false
 
 def Effect.needsTarget : Effect → Bool
   | .target _ _ => true
@@ -215,10 +265,10 @@ def Effect.needsTarget : Effect → Bool
   | _ => false
 
 /-- 该效果的目标范围是否包含 `t` -/
-def Effect.accepts : Effect → Target → Bool
-  | .target sc _, t => sc.accepts t
-  | .both e₁ e₂, t => (!e₁.needsTarget || e₁.accepts t) && (!e₂.needsTarget || e₂.accepts t)
-  | _, _ => true
+def Effect.accepts : Effect → State → Target → Bool
+  | .target sc _, s, t => sc.accepts s t
+  | .both e₁ e₂, s, t => (!e₁.needsTarget || e₁.accepts s t) && (!e₂.needsTarget || e₂.accepts s t)
+  | _, _, _ => true
 
 def Side.isEnemy : Side → Bool
   | .enemy => true
@@ -235,7 +285,7 @@ def Target.selectable (t : Target) (s : State) (bySpell : Bool) : Bool :=
     | some m => !(side.isEnemy && (m.stealth || m.immune)) && !(bySpell && m.elusive)
 
 def Effect.validTargets (e : Effect) (bySpell : Bool) (s : State) : List Target :=
-  if e.needsTarget then s.allTargets.filter (fun t => e.accepts t && t.selectable s bySpell)
+  if e.needsTarget then s.allTargets.filter (fun t => e.accepts s t && t.selectable s bySpell)
   else []
 
 /-- 出牌时的目标选择是否合法。`isBattlecry` 为真时，若没有合法目标，可以不指定目标。 -/
@@ -280,6 +330,7 @@ def Effect.apply : Effect → Option Target → State → State
     { s with me := { s.me with hero := { s.me.hero with armor := s.me.hero.armor + n } } }
   | .summon n tk opp, _, s =>
     if opp then { s with opp := s.opp.summonTokens tk n } else { s with me := s.me.summonTokens tk n }
+  | .gainMana n, _, s => { s with me := { s.me with bonus := s.me.bonus + n } }
   | .both e₁ e₂, t, s => e₂.apply t (e₁.apply t s)
 
 /-- 以某一方的视角结算一个不指定目标的效果（亡语、触发器）。
@@ -301,6 +352,7 @@ def State.react (s : State) (side : Side) (i : Nat) : Reaction → State
   | .gainArmor n => (Effect.gainArmor n).applyAs side s
   | .hero mine hits => (Effect.all (if mine then .myHeroOnly else .enemyHeroOnly) hits).applyAs side s
   | .summon n t => (Effect.summon n t false).applyAs side s
+  | .area g hits => (Effect.all g hits).applyAs side s
 
 /-- 结算 `k` 次 -/
 def State.reactN (s : State) (side : Side) (i : Nat) (r : Reaction) : Nat → State
@@ -322,6 +374,11 @@ def State.fireAt (s : State) (side : Side) (ev : Event) (i : Nat) : State :=
 def State.fireEventN (s : State) (side : Side) (ev : Event) (n : Nat) : State :=
   (List.range n).foldl (fun x i => x.fireAt side ev i) s
 
+/-- 发生事件 `ev`：`side` 一方最左边的 `n + 1` 个随从中，除了第 `p` 个之外，
+从左到右依次结算监听它的触发器（打出的随从放在第 `p` 个位置时，「在你打出一张随从牌之后」不包括它自己） -/
+def State.fireEventExcept (s : State) (side : Side) (ev : Event) (p n : Nat) : State :=
+  ((List.range (n + 1)).filter (fun i => i != p)).foldl (fun x i => x.fireAt side ev i) s
+
 /-- 发生事件 `ev`：`side` 一方的随从从左到右依次结算监听它的触发器 -/
 def State.fireEvent (s : State) (side : Side) (ev : Event) : State :=
   s.fireEventN side ev (s.player side).board.length
@@ -339,14 +396,15 @@ def freshCount (l : List Minion) : Nat := (l.filter Minion.fresh).length
 
 /-- 结算 `side` 一方第 `i` 个随从的计数类触发器：在 `s₀` 里找到这个随从 `m`，
 它监听的事件 `ev` 发生了 `count m ev` 次，就结算那么多次。
-`quiet` 为真时只结算安静的效果（不治疗、不召唤）。 -/
+`quiet` 为真时只结算安静的效果（不治疗、不召唤）。对一组角色做事的效果（`Reaction.area`）不结算。 -/
 def State.fireCountAt (s₀ : State) (side : Side) (count : Minion → Event → Nat) (quiet : Bool)
     (s : State) (i : Nat) : State :=
   match (s₀.player side).board[i]? with
   | some m =>
     match m.trigger with
     | some tr =>
-      if !quiet || tr.reaction.quiet then s.reactN side i tr.reaction (count m tr.event) else s
+      if tr.reaction.counted && (!quiet || tr.reaction.quiet) then s.reactN side i tr.reaction (count m tr.event)
+      else s
     | none => s
   | none => s
 
@@ -440,26 +498,6 @@ def RandomEffect.boost (k : Nat) : RandomEffect → RandomEffect
   | .missiles n => .missiles (n + k)
 
 /-! ## 光环 -/
-
-/-- 第 `j` 个位置上的光环给第 `i` 个随从的攻击力加成 -/
-def Aura.atkBonus (a : Aura) (j i : Nat) : Nat :=
-  match a with
-  | .adjacentAtk n => if j + 1 = i ∨ i + 1 = j then n else 0
-  | .othersAtk n => if i = j then 0 else n
-  | .spellCost _ _ => 0
-
-/-- 从第 `j` 个位置开始的随从的光环，给第 `i` 个随从的攻击力加成之和 -/
-def auraAtkFrom (i : Nat) : Nat → List Minion → Nat
-  | _, [] => 0
-  | j, m :: ms => (match m.aura with
-      | some a => a.atkBonus j i
-      | none => 0) + auraAtkFrom i (j + 1) ms
-
-/-- 场上第 `i` 个随从从光环得到的攻击力加成 -/
-def Player.auraAtk (p : Player) (i : Nat) : Nat := auraAtkFrom i 0 p.board
-
-/-- 场上第 `i` 个随从 `m` 算上光环的样子：攻击力加上光环的加成 -/
-def Player.boosted (p : Player) (i : Nat) (m : Minion) : Minion := { m with atk := m.atk + p.auraAtk i }
 
 def Aura.spellDiscount : Aura → Nat
   | .spellCost n _ => n
@@ -682,17 +720,28 @@ def State.equip (s : State) (w : Weapon) : State :=
 
 /-! ## 出牌 -/
 
+/-- 本回合能用的法力：剩余法力加上临时的法力水晶 -/
+def Player.avail (p : Player) : Nat := p.mana + p.bonus
+
+/-- 支付 `n` 点法力：先用临时的法力水晶，不够的部分再用法力 -/
+def Player.pay (p : Player) (n : Nat) : Player :=
+  { p with bonus := p.bonus - n, mana := p.mana - (n - p.bonus) }
+
 /-- 支付费用（算上光环），把第 `idx` 张牌移出手牌，本回合打出的牌数 +1 -/
 def State.spend (s : State) (idx : Nat) (c : Card) : State :=
   { s with
-      me := { s.me with
-        mana := s.me.mana - s.me.costOf c
+      me := { s.me.pay (s.me.costOf c) with
         hand := s.me.hand.eraseIdx idx
         cardsPlayed := s.me.cardsPlayed + 1 } }
 
-/-- 把随从放到我方场上最右边 -/
-def State.summon (s : State) (m : Minion) : State :=
-  { s with me := { s.me with board := s.me.board ++ [m] } }
+/-- 把随从放到我方场上第 `p` 个位置：原来第 `p` 个及以后的随从右移一格（`p` 等于随从数时放在最右边） -/
+def State.summonAt (s : State) (p : Nat) (m : Minion) : State :=
+  { s with me := { s.me with board := s.me.board.take p ++ m :: s.me.board.drop p } }
+
+/-- 在我方第 `p` 个位置放下一个随从之后，原来的目标 `t` 现在在哪里：我方第 `p` 个及以后的随从右移一格 -/
+def Target.shift (p : Nat) : Target → Target
+  | .minion .friendly j => .minion .friendly (if p ≤ j then j + 1 else j)
+  | t => t
 
 /-- 战吼的目标是否合法：没有战吼时不能指定目标 -/
 def Effect.battlecryOk (b : Option Effect) (s : State) (t : Option Target) : Bool :=
@@ -711,7 +760,7 @@ def State.kindOf (s : State) (c : Card) (choice : Bool) : CardKind :=
 随从有空位、奥秘不重复且不超过 5 个。
 随机法术在确定性引擎里不能打出（见 `Random.lean`）；嵌套的连击、抉择牌打不出来。 -/
 def State.canPlayAs (s : State) (c : Card) (t : Option Target) (choice : Bool) : Bool :=
-  decide (s.me.costOf c ≤ s.me.mana) && (!choice || c.kind.isChoose) &&
+  decide (s.me.costOf c ≤ s.me.avail) && (!choice || c.kind.isChoose) &&
     (match s.kindOf c choice with
      | .spell e => e.targetOk false s t
      | .minion spec => decide (s.me.board.length < maxBoard) && Effect.battlecryOk spec.battlecry s t
@@ -729,17 +778,18 @@ def State.owe (s : State) (n : Nat) : State := { s with me := { s.me with overlo
 /-- 按 `k` 打出一张名叫 `name`、过载 `ov` 的牌的效果（不检查合法性）：
 * 法术：先看对手的反制奥秘；没被反制时，结算「施放法术时」的奥秘和触发器，再加上法术伤害后结算，
   最后结算「施放法术之后」的奥秘和触发器；
-* 随从：放到场上，结算战吼，然后对手「打出随从之后」的奥秘触发，
-  再由场上原有的随从结算「在你打出一张随从牌之后」的触发器；
+* 随从：放到场上第 `p` 个位置，结算战吼（目标按放下之前的站位指定，所以要随之右移），
+  然后对手「打出随从之后」的奥秘触发，再由场上原有的随从结算「在你打出一张随从牌之后」的触发器；
 * 武器：结算战吼，然后装备（原来的武器这时被摧毁，结算它的亡语）；
 * 奥秘：作为法术施放（可能被反制），放进还不能触发的奥秘里。
 被反制的法术不会过载，其他情况记下过载。 -/
-def State.resolveCard (s : State) (name : String) (k : CardKind) (t : Option Target) (ov : Nat) : State :=
+def State.resolveCard (s : State) (name : String) (k : CardKind) (t : Option Target) (ov p : Nat) : State :=
   match k with
   | .spell e => s.cast fun x => ((e.boost s.me.spellDamage).apply t x).owe ov
   | .minion spec =>
-    (((Effect.applyOpt spec.battlecry t (s.summon (Minion.ofSpec name spec))).fireSecretsOn .minionPlayed
-      (some (.minion .friendly s.me.board.length))).fireEventN .friendly .played s.me.board.length).owe ov
+    (((Effect.applyOpt spec.battlecry (t.map (Target.shift p)) (s.summonAt p (Minion.ofSpec name spec))
+      ).fireSecretsOn .minionPlayed (some (.minion .friendly p))
+      ).fireEventExcept .friendly .played p s.me.board.length).owe ov
   | .weapon spec => ((Effect.applyOpt spec.battlecry t s).equip (Weapon.ofSpec name spec)).owe ov
   | .secret x => s.cast fun y => ({ y with me := { y.me with dormant := y.me.dormant ++ [x] } }).owe ov
   | _ => s
@@ -748,14 +798,22 @@ def State.resolveCard (s : State) (name : String) (k : CardKind) (t : Option Tar
 def State.afterPlay (s : State) : State :=
   if s.me.cardsPlayed = 3 then s.fireSecretsOn .thirdCard none else s
 
+/-- 站位是否合法：`some k` 只能用于按随从打出的牌，而且 `k` 小于场上随从数 -/
+def State.slotOk (s : State) (k : CardKind) : Option Nat → Bool
+  | none => true
+  | some j => k.placesMinion && decide (j < s.me.board.length)
+
+/-- 随从放在第几个位置：`some k` 是第 `k` 个，`none` 是最右边 -/
+def State.slotPos (s : State) (slot : Option Nat) : Nat := slot.getD s.me.board.length
+
 /-- 打出手牌中第 `idx` 张牌（尚未进行死亡结算）。
 合法性按出牌前的局面判断（包括连击是否生效），然后支付费用、结算效果。 -/
-def State.play (s : State) (idx : Nat) (t : Option Target) (choice : Bool) : Option State :=
+def State.play (s : State) (idx : Nat) (t : Option Target) (choice : Bool) (slot : Option Nat) : Option State :=
   match s.me.hand[idx]? with
   | none => none
   | some c =>
-    if s.canPlay c t choice then
-      some (((s.spend idx c).resolveCard c.name (s.kindOf c choice) t c.overload).afterPlay)
+    if s.canPlay c t choice && s.slotOk (s.kindOf c choice) slot then
+      some (((s.spend idx c).resolveCard c.name (s.kindOf c choice) t c.overload (s.slotPos slot)).afterPlay)
     else none
 
 /-! ## 随从攻击 -/
@@ -890,14 +948,14 @@ def State.heroAttack (s : State) (d : Target) : Option State :=
 
 /-- 英雄技能能否以目标 `t` 使用：本回合没用过、法力够、目标合法 -/
 def State.heroPowerOk (s : State) (hp : HeroPower) (t : Option Target) : Bool :=
-  !s.me.heroPowerUsed && decide (hp.cost ≤ s.me.mana) &&
+  !s.me.heroPowerUsed && decide (hp.cost ≤ s.me.avail) &&
     (match hp.effect with
      | some e => e.targetOk false s t
      | none => t.isNone)
 
 /-- 使用英雄技能（不检查合法性）：支付法力，装备武器（如果有），结算效果（如果有） -/
 def State.useHeroPower (s : State) (hp : HeroPower) (t : Option Target) : State :=
-  let s₁ := { s with me := { s.me with mana := s.me.mana - hp.cost, heroPowerUsed := true } }
+  let s₁ := { s with me := { s.me.pay hp.cost with heroPowerUsed := true } }
   Effect.applyOpt hp.effect t (match hp.equip with
     | some w => s₁.equip w
     | none => s₁)
@@ -912,7 +970,7 @@ def State.heroPower (s : State) (t : Option Target) : Option State :=
 
 /-- 动作是否「形式良好」：引用的手牌、随从、目标都真实存在 -/
 def State.wellFormed (s : State) : Action → Bool
-  | .play i t _ => decide (i < s.me.hand.length) &&
+  | .play i t _ _ => decide (i < s.me.hand.length) &&
       (match t with
        | none => true
        | some t => t.valid s)
@@ -924,7 +982,7 @@ def State.wellFormed (s : State) : Action → Bool
        | some t => t.valid s)
 
 def State.stepCore (s : State) : Action → Option State
-  | .play i t c => s.play i t c
+  | .play i t c sl => s.play i t c sl
   | .attack i d => s.attack i d
   | .heroAttack d => s.heroAttack d
   | .heroPower t => s.heroPower t
@@ -976,9 +1034,10 @@ def Player.startTurn (p : Player) : Player :=
       heroPowerUsed := false,
       cardsPlayed := 0 }).drawOne
 
-/-- 本回合的临时攻击力和免疫失效 -/
+/-- 本回合的临时攻击力、免疫和临时的法力水晶失效 -/
 def Player.clearTemp (p : Player) : Player :=
   { p with
+      bonus := 0
       board := p.board.map fun m => { m with atk := m.atk - m.tempAtk, tempAtk := 0, immune := false }
       hero := { p.hero with tempAtk := 0, immune := false } }
 

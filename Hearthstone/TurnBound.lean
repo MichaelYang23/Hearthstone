@@ -85,19 +85,20 @@ theorem State.Le.budget {s t : State} (h : State.Le s t) : t.budget ≤ s.budget
   unfold State.budget
   omega
 
-theorem State.summon_budget (s : State) (m : Minion) : (s.summon m).budget ≤ s.budget + 4 := by
-  show 5 * s.me.cards + potential (s.me.board ++ [m]) + s.me.heroBudget ≤
+theorem State.summonAt_budget (s : State) (p : Nat) (m : Minion) : (s.summonAt p m).budget ≤ s.budget + 4 := by
+  show 5 * s.me.cards + potential (s.me.board.take p ++ m :: s.me.board.drop p) + s.me.heroBudget ≤
     5 * s.me.cards + potential s.me.board + s.me.heroBudget + 4
-  rw [potential_append]
-  have := potential_singleton_le m
+  have h1 : potential (s.me.board.take p ++ m :: s.me.board.drop p) = potential s.me.board + m.pot :=
+    sum_map_insert _ _ _ _
+  have := m.pot_le
   omega
 
-theorem State.resolveCard_budget (s : State) (name : String) (k : CardKind) (t : Option Target) (ov : Nat) :
-    (s.resolveCard name k t ov).budget ≤ s.budget + 4 := by
-  have h := (s.resolveCard_le name k t ov).budget
+theorem State.resolveCard_budget (s : State) (name : String) (k : CardKind) (t : Option Target) (ov p : Nat) :
+    (s.resolveCard name k t ov p).budget ≤ s.budget + 4 := by
+  have h := (s.resolveCard_le name k t ov p).budget
   cases k with
   | minion spec =>
-    have := State.summon_budget s (Minion.ofSpec name spec)
+    have := State.summonAt_budget s p (Minion.ofSpec name spec)
     simp only at h
     omega
   | _ => simp only at h; omega
@@ -115,13 +116,14 @@ theorem State.spend_budget {s : State} {i : Nat} {c : Card} (hc : s.me.hand[i]? 
       s.me.heroBudget
   omega
 
-theorem State.play_budget {s x : State} {i : Nat} {t : Option Target} {ch : Bool}
-    (h : s.play i t ch = some x) : x.budget < s.budget := by
-  obtain ⟨c, hc, -, hx⟩ := State.play_some h
+theorem State.play_budget {s x : State} {i : Nat} {t : Option Target} {ch : Bool} {sl : Option Nat}
+    (h : s.play i t ch sl = some x) : x.budget < s.budget := by
+  obtain ⟨c, hc, -, -, hx⟩ := State.play_some h
   rw [hx]
   have h1 := State.spend_budget hc
-  have h2 := State.resolveCard_budget (s.spend i c) c.name (s.kindOf c ch) t c.overload
-  have h3 := (State.afterPlay_le ((s.spend i c).resolveCard c.name (s.kindOf c ch) t c.overload)).budget
+  have h2 := State.resolveCard_budget (s.spend i c) c.name (s.kindOf c ch) t c.overload (s.slotPos sl)
+  have h3 := (State.afterPlay_le ((s.spend i c).resolveCard c.name (s.kindOf c ch) t c.overload
+    (s.slotPos sl))).budget
   have := c.weight_pos
   omega
 
@@ -161,7 +163,7 @@ theorem State.heroPower_budget {s x : State} {t : Option Target} (h : s.heroPowe
   have hu : s.me.heroPowerUsed = false := by
     simp only [State.heroPowerOk, Bool.and_eq_true, Bool.not_eq_eq_eq_not, Bool.not_true] at hok
     exact hok.1.1
-  let s₁ : State := { s with me := { s.me with mana := s.me.mana - hp.cost, heroPowerUsed := true } }
+  let s₁ : State := { s with me := { s.me.pay hp.cost with heroPowerUsed := true } }
   have h₂ : State.Le s₁ (s.useHeroPower hp t) := by
     unfold State.useHeroPower
     refine State.Le.trans ?_ (Effect.applyOpt_le _ _ _)
@@ -185,7 +187,7 @@ theorem State.step_budget {s s' : State} {a : Action} (h : s.step a = some s') :
   have h1 := State.settle_budget x
   have h2 : x.budget < s.budget := by
     cases a with
-    | play i t c => exact State.play_budget hx
+    | play i t c sl => exact State.play_budget hx
     | attack i d => exact State.attack_budget hx
     | heroAttack d => exact State.heroAttack_budget hx
     | heroPower t => exact State.heroPower_budget hx

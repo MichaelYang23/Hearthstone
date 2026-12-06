@@ -194,6 +194,19 @@ end Sums
 theorem potential_append (l₁ l₂ : List Minion) :
     potential (l₁ ++ l₂) = potential l₁ + potential l₂ := sum_map_append _ _ _
 
+/-- 在第 `p` 个位置插入一个随从：总和恰好加上它的那一项 -/
+theorem sum_map_insert (f : Minion → Nat) (l : List Minion) (p : Nat) (m : Minion) :
+    ((l.take p ++ m :: l.drop p).map f).sum = (l.map f).sum + f m := by
+  have h := congrArg (fun l => (l.map f).sum) (List.take_append_drop p l)
+  simp only [List.map_append, List.sum_append, List.map_cons, List.sum_cons] at h ⊢
+  omega
+
+theorem length_insert (l : List Minion) (p : Nat) (m : Minion) :
+    (l.take p ++ m :: l.drop p).length = l.length + 1 := by
+  have h := congrArg List.length (List.take_append_drop p l)
+  simp only [List.length_append, List.length_cons] at h ⊢
+  omega
+
 theorem potential_singleton_le (m : Minion) : potential [m] ≤ 4 := by
   have := m.pot_le
   simp only [potential, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil]
@@ -368,6 +381,10 @@ theorem Player.le_filter (p : Player) (q : Minion → Bool) :
 /-- 只改英雄和奥秘的操作 -/
 theorem Player.le_heroSecrets (p : Player) (h : Hero) (l : List Secret) :
     Player.Le p { p with hero := h, secrets := l } :=
+  ⟨Nat.le_refl _, Nat.le_refl _, Nat.le_max_left _ _, Nat.le_refl _, Nat.le_refl _, Nat.le_refl _, id⟩
+
+/-- 只改临时法力水晶的操作 -/
+theorem Player.le_bonus (p : Player) (n : Nat) : Player.Le p { p with bonus := n } :=
   ⟨Nat.le_refl _, Nat.le_refl _, Nat.le_max_left _ _, Nat.le_refl _, Nat.le_refl _, Nat.le_refl _, id⟩
 
 /-- 只改奥秘的操作 -/
@@ -588,6 +605,7 @@ theorem Effect.apply_le (e : Effect) : ∀ (t : Option Target) (s : State), Stat
   | all g hits => intro t s; exact State.hitGroup_le _ _ _
   | draw n => intro t s; exact s.le_me _ (Player.drawN_le n _)
   | gainArmor n => intro t s; exact s.le_me _ (Player.le_hero _ _)
+  | gainMana n => intro t s; exact s.le_me _ (Player.le_bonus _ _)
   | summon n tk opp =>
     intro t s
     simp only [Effect.apply]
@@ -621,6 +639,7 @@ theorem State.react_le (s : State) (side : Side) (i : Nat) (r : Reaction) : Stat
   | gainArmor n => exact Effect.applyAs_le _ _ _
   | hero mine hits => exact Effect.applyAs_le _ _ _
   | summon n t => exact Effect.applyAs_le _ _ _
+  | area g hits => exact Effect.applyAs_le _ _ _
 
 theorem State.reactN_le (side : Side) (i : Nat) (r : Reaction) (k : Nat) :
     ∀ s : State, State.Le s (s.reactN side i r k) := by
@@ -644,6 +663,10 @@ theorem State.fireEventN_le (s : State) (side : Side) (ev : Event) (n : Nat) :
 
 theorem State.fireEvent_le (s : State) (side : Side) (ev : Event) : State.Le s (s.fireEvent side ev) :=
   s.fireEventN_le side ev _
+
+theorem State.fireEventExcept_le (s : State) (side : Side) (ev : Event) (p n : Nat) :
+    State.Le s (s.fireEventExcept side ev p n) :=
+  State.Le.foldl _ (fun x i => x.fireAt_le side ev i) _ s
 
 theorem State.fireCountAt_le (s₀ : State) (side : Side) (count : Minion → Event → Nat) (quiet : Bool)
     (s : State) (i : Nat) : State.Le s (s₀.fireCountAt side count quiet s i) := by
@@ -828,7 +851,7 @@ theorem State.owe_le (s : State) (n : Nat) : State.Le s (s.owe n) :=
 theorem State.spend_le (s : State) (i : Nat) (c : Card) : State.Le s (s.spend i c) := by
   refine s.le_me _ ⟨Nat.sub_le _ _, Nat.le_refl _, Nat.le_max_left _ _, ?_, Nat.le_refl _, Nat.le_refl _, id⟩
   have := weight_eraseIdx_le s.me.hand i
-  simp only [Player.cards]
+  simp only [Player.cards, Player.pay]
   omega
 
 theorem State.markAttacked_le (s : State) (i : Nat) : State.Le s (s.markAttacked i) :=
@@ -969,7 +992,7 @@ theorem State.markHeroAttacked_le (s : State) : State.Le s s.markHeroAttacked :=
 theorem State.useHeroPower_le (s : State) (hp : HeroPower) (t : Option Target) :
     State.Le s (s.useHeroPower hp t) := by
   unfold State.useHeroPower
-  have h₁ : State.Le s { s with me := { s.me with mana := s.me.mana - hp.cost, heroPowerUsed := true } } := by
+  have h₁ : State.Le s { s with me := { s.me.pay hp.cost with heroPowerUsed := true } } := by
     exact s.le_me _ ⟨Nat.sub_le _ _, Nat.le_refl _, Nat.le_max_left _ _, Nat.le_refl _, Nat.le_refl _,
       Nat.le_refl _, fun _ => rfl⟩
   refine h₁.trans (State.Le.trans ?_ (Effect.applyOpt_le _ _ _))
@@ -1073,6 +1096,7 @@ theorem State.react_calm (s : State) (side : Side) (i : Nat) (r : Reaction) (hq 
   | gainArmor n => exact (Effect.gainArmor_boardFree n).applyAs side s
   | hero mine hits => exact (Effect.heroOnly_boardFree mine hits).applyAs side s
   | summon n t => simp [Reaction.quiet] at hq
+  | area g hits => simp [Reaction.quiet] at hq
 
 theorem State.reactN_calm (side : Side) (i : Nat) (r : Reaction) (hq : r.quiet = true) (k : Nat) :
     ∀ s : State, State.Calm s (s.reactN side i r k) := by
@@ -1087,8 +1111,8 @@ theorem State.fireCountAt_calm (s₀ : State) (side : Side) (count : Minion → 
   · split
     · split
       · rename_i h
-        simp only [Bool.not_true, Bool.false_or] at h
-        exact State.reactN_calm _ _ _ h _ s
+        simp only [Bool.not_true, Bool.false_or, Bool.and_eq_true] at h
+        exact State.reactN_calm _ _ _ h.2 _ s
       · exact State.Calm.refl s
     · exact State.Calm.refl s
   · exact State.Calm.refl s
