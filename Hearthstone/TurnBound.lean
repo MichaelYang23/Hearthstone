@@ -90,17 +90,15 @@ theorem State.summon_budget (s : State) (m : Minion) : (s.summon m).budget ≤ s
   have := potential_singleton_le m
   omega
 
-theorem State.resolveCard_budget (s : State) (c : Card) (t : Option Target) :
-    (s.resolveCard c t).budget ≤ s.budget + 4 := by
-  have h := (s.resolveCard_le c t).budget
-  revert h
-  split
-  · rename_i spec _
-    intro h
-    have := State.summon_budget s (Minion.ofSpec c.name spec)
+theorem State.resolveCard_budget (s : State) (name : String) (k : CardKind) (t : Option Target) :
+    (s.resolveCard name k t).budget ≤ s.budget + 4 := by
+  have h := (s.resolveCard_le name k t).budget
+  cases k with
+  | minion spec =>
+    have := State.summon_budget s (Minion.ofSpec name spec)
+    simp only at h
     omega
-  · intro h
-    omega
+  | _ => simp only at h; omega
 
 /-- 支付费用、把牌移出手牌，预算恰好减 5 -/
 theorem State.spend_budget {s : State} {i : Nat} (hi : i < s.me.hand.length) (c : Card) :
@@ -110,24 +108,27 @@ theorem State.spend_budget {s : State} {i : Nat} (hi : i < s.me.hand.length) (c 
   rw [List.length_eraseIdx_of_lt hi]
   omega
 
-theorem State.play_budget {s x : State} {i : Nat} {t : Option Target}
-    (h : s.play i t = some x) : x.budget < s.budget := by
-  obtain ⟨c, hc, -, rfl⟩ := State.play_some h
+theorem State.play_budget {s x : State} {i : Nat} {t : Option Target} {ch : Bool}
+    (h : s.play i t ch = some x) : x.budget < s.budget := by
+  obtain ⟨c, hc, -, hx⟩ := State.play_some h
+  rw [hx]
   have hi : i < s.me.hand.length := (List.getElem?_eq_some_iff.mp hc).1
   have h1 := State.spend_budget hi c
-  have h2 := State.resolveCard_budget (s.spend i c) c t
+  have h2 := State.resolveCard_budget (s.spend i c) c.name (s.kindOf c ch) t
+  have h3 := (State.afterPlay_le ((s.spend i c).resolveCard c.name (s.kindOf c ch) t)).budget
   omega
 
 theorem State.attack_budget {s x : State} {i : Nat} {d : Target}
     (h : s.attack i d = some x) : x.budget < s.budget := by
-  obtain ⟨m, hm, hok, rfl⟩ := State.attack_some h
-  have key := potential_markAttacked hm (State.attackOk_attacksLeft hok)
+  obtain ⟨m, hm, hok, hx⟩ := State.attack_some h
+  rw [hx]
+  have key := potential_markAttacked hm
+    ((Player.boosted_attacksLeft s.me i m) ▸ State.attackOk_attacksLeft hok)
   have h1 : (s.markAttacked i).budget + 1 = s.budget := by
     show 5 * s.me.cards + potential (updateAt _ s.me.board i) + s.me.heroBudget + 1 =
       5 * s.me.cards + potential s.me.board + s.me.heroBudget
     omega
-  have h2 : (s.doAttack m i d).budget ≤ (s.markAttacked i).budget :=
-    (((s.markAttacked i).fireAt_le .friendly .attacks i).trans (State.combat_le _ _ _ _)).budget
+  have h2 : (s.doAttack m i d).budget ≤ (s.markAttacked i).budget := (s.doAttack_le_marked m i d).budget
   omega
 
 theorem State.heroAttack_budget {s x : State} {d : Target} (h : s.heroAttack d = some x) :
@@ -177,7 +178,7 @@ theorem State.step_budget {s s' : State} {a : Action} (h : s.step a = some s') :
   have h1 := State.settle_budget x
   have h2 : x.budget < s.budget := by
     cases a with
-    | play i t => exact State.play_budget hx
+    | play i t c => exact State.play_budget hx
     | attack i d => exact State.attack_budget hx
     | heroAttack d => exact State.heroAttack_budget hx
     | heroPower t => exact State.heroPower_budget hx

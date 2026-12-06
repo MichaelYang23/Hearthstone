@@ -320,11 +320,62 @@ theorem Player.le_filter (p : Player) (q : Minion → Bool) :
   Player.le_board p p.hero _ (sum_map_filter_le _ q _) (sum_map_filter_le _ q _)
     (Nat.le_trans (List.length_filter_le ..) (Nat.le_max_left _ _))
 
+/-- 只改英雄和奥秘的操作 -/
+theorem Player.le_heroSecrets (p : Player) (h : Hero) (l : List Secret) :
+    Player.Le p { p with hero := h, secrets := l } :=
+  ⟨Nat.le_refl _, Nat.le_refl _, Nat.le_max_left _ _, Nat.le_refl _, Nat.le_refl _, Nat.le_refl _, id⟩
+
+/-- 只改奥秘的操作 -/
+theorem Player.le_secrets (p : Player) (l : List Secret) : Player.Le p { p with secrets := l } :=
+  Player.le_heroSecrets p p.hero l
+
+theorem Player.damageHero_le (p : Player) (n : Nat) : Player.Le p (p.damageHero n) := by
+  unfold Player.damageHero
+  split
+  · split
+    · exact Player.le_heroSecrets _ _ _
+    · exact Player.le_hero _ _
+  · exact Player.le_hero _ _
+
+theorem Player.damageHero_board (p : Player) (n : Nat) : (p.damageHero n).board = p.board := by
+  unfold Player.damageHero
+  split
+  · split <;> rfl
+  · rfl
+
+theorem Hit.onPlayer_le (x : Hit) (p : Player) : Player.Le p (x.onPlayer p) := by
+  cases x with
+  | damage n => exact p.damageHero_le n
+  | _ => exact Player.le_hero _ _
+
+theorem Hit.onPlayer_board (x : Hit) (p : Player) : (x.onPlayer p).board = p.board := by
+  cases x with
+  | damage n => exact p.damageHero_board n
+  | _ => rfl
+
+theorem Hit.onPlayerAll_le (hits : List Hit) : ∀ p : Player, Player.Le p (Hit.onPlayerAll hits p) := by
+  induction hits with
+  | nil => exact Player.Le.refl
+  | cons x xs ih =>
+    intro p
+    have h := ih (x.onPlayer p)
+    simp only [Hit.onPlayerAll, List.foldl_cons] at h ⊢
+    exact (Hit.onPlayer_le x p).trans h
+
+theorem Hit.onPlayerAll_board (hits : List Hit) : ∀ p : Player, (Hit.onPlayerAll hits p).board = p.board := by
+  induction hits with
+  | nil => intro p; rfl
+  | cons x xs ih =>
+    intro p
+    have h := ih (x.onPlayer p)
+    simp only [Hit.onPlayerAll, List.foldl_cons] at h ⊢
+    exact h.trans (Hit.onPlayer_board x p)
+
 theorem Player.drawOne_le (p : Player) : Player.Le p p.drawOne := by
   unfold Player.drawOne
   split
-  · exact ⟨Nat.le_refl _, Nat.le_refl _, Nat.le_max_left _ _, by simp [Player.cards], Nat.le_refl _,
-      Nat.le_refl _, id⟩
+  · exact (⟨Nat.le_refl _, Nat.le_refl _, Nat.le_max_left _ _, Nat.le_refl _, Nat.le_refl _,
+      Nat.le_refl _, id⟩ : Player.Le p { p with fatigue := p.fatigue + 1 }).trans (Player.damageHero_le _ _)
   · rename_i c rest hd
     split
     · refine ⟨Nat.le_refl _, Nat.le_refl _, Nat.le_max_left _ _, ?_, Nat.le_refl _, Nat.le_refl _, id⟩
@@ -442,23 +493,28 @@ theorem State.le_modify (s : State) (side : Side) (f : Player → Player)
 
 theorem State.hitTarget_le (s : State) (t : Target) (hits : List Hit) : State.Le s (s.hitTarget t hits) := by
   cases t with
-  | hero side => unfold State.hitTarget; exact s.le_modify side _ fun q => Player.le_hero q _
+  | hero side => unfold State.hitTarget; exact s.le_modify side _ fun q => Hit.onPlayerAll_le hits q
   | minion side i =>
     unfold State.hitTarget
     exact s.le_modify side _ fun q => Player.le_updateAt q _ (Hit.onMinionAll_le hits) i
 
 theorem Player.hitAll_le (p : Player) (a b : Bool) (hits : List Hit) : Player.Le p (p.hitAll a b hits) := by
   unfold Player.hitAll
+  have h₁ : Player.Le p (if a then Hit.onPlayerAll hits p else p) := by
+    cases a
+    · exact Player.Le.refl p
+    · exact Hit.onPlayerAll_le hits p
+  refine h₁.trans ?_
   cases b
-  · exact Player.le_hero p _
-  · exact Player.le_map p _ _ (Hit.onMinionAll_le hits)
+  · exact Player.le_hero _ _
+  · exact Player.le_map _ _ _ (Hit.onMinionAll_le hits)
 
 theorem State.hitGroup_le (s : State) (g : Group) (hits : List Hit) : State.Le s (s.hitGroup g hits) :=
   ⟨Player.hitAll_le _ _ _ _, Player.hitAll_le _ _ _ _⟩
 
 theorem State.dealDamage_le (s : State) (t : Target) (n : Nat) : State.Le s (s.dealDamage t n) := by
   cases t with
-  | hero side => unfold State.dealDamage; exact s.le_modify side _ fun q => Player.le_hero q _
+  | hero side => unfold State.dealDamage; exact s.le_modify side _ fun q => Player.damageHero_le q _
   | minion side i =>
     unfold State.dealDamage
     exact s.le_modify side _ fun q => Player.le_updateAt q _ (fun m => Minion.takeDamage_le m n) i
@@ -735,9 +791,96 @@ theorem State.combat_le (s : State) (m : Minion) (ai : Nat) (d : Target) : State
         (State.lifesteal_le _ _ _ _)).trans (State.lifesteal_le _ _ _ _)
   · exact (s.dealDamage_le _ _).trans (State.lifesteal_le _ _ _ _)
 
+/-! ### 奥秘 -/
+
+theorem State.Le.foldlPair {α β : Type} (g : State × β → α → State × β)
+    (hg : ∀ x a, State.Le x.1 (g x a).1) : ∀ (l : List α) (x : State × β), State.Le x.1 (l.foldl g x).1
+  | [], _ => State.Le.refl _
+  | a :: as, x => (hg x a).trans (State.Le.foldlPair g hg as (g x a))
+
+theorem State.destroy_le (s : State) (t : Target) : State.Le s (s.destroy t) := by
+  cases t with
+  | minion side i =>
+    unfold State.destroy
+    exact s.le_modify side _ fun q =>
+      Player.le_updateAt q (fun m : Minion => { m with hp := 0 }) (fun _ => ⟨rfl, rfl, Nat.le_of_eq rfl⟩) i
+  | hero side => exact State.Le.refl s
+
+theorem State.secretEffect_le (s : State) (a : SecretAction) (it : Option Target) (d : Target) :
+    State.Le s (s.secretEffect a it d).1 := by
+  unfold State.secretEffect
+  split
+  · exact State.le_opp _ _ (Player.summonToken_le _ _)
+  · exact State.destroy_le _ _
+  · exact State.dealDamage_le _ _ _
+  · exact Effect.applyAs_le .enemy _ s
+  · exact State.Le.refl s
+
+theorem State.springSecret_le (s : State) (x : Secret) (it : Option Target) (d : Target) :
+    State.Le s (s.springSecret x it d).1 :=
+  (s.le_opp _ (Player.le_secrets _ _)).trans (State.secretEffect_le _ _ _ _)
+
+theorem State.fireSecrets_le (s : State) (f : Secret → Bool) (it : Option Target) (d : Target) :
+    State.Le s (s.fireSecrets f it d).1 := by
+  unfold State.fireSecrets
+  refine State.Le.foldlPair _ (fun acc x => ?_) _ (s, d)
+  split
+  · exact State.springSecret_le _ _ _ _
+  · exact State.Le.refl _
+
+theorem State.fireSecretsOn_le (s : State) (tr : SecretTrigger) (it : Option Target) :
+    State.Le s (s.fireSecretsOn tr it) := s.fireSecrets_le _ _ _
+
+theorem State.attackSecrets_le (s : State) (a d : Target) (b : Bool) :
+    State.Le s (s.attackSecrets a d b).1 := s.fireSecrets_le _ _ _
+
+theorem State.counterspell_le {s s' : State} (h : s.counterspell = some s') : State.Le s s' := by
+  unfold State.counterspell at h
+  split at h
+  · cases h; exact s.le_opp _ (Player.le_secrets _ _)
+  · cases h
+
+theorem State.beforeSpell_le (s : State) : State.Le s s.beforeSpell :=
+  (s.fireSecretsOn_le _ _).trans (State.fireEvent_le _ _ _)
+
+theorem State.afterSpell_le (s : State) : State.Le s s.afterSpell :=
+  (s.fireSecretsOn_le _ _).trans (State.fireEvent_le _ _ _)
+
+/-- 施放法术满足框架关系（法术本身满足的话） -/
+theorem State.cast_le (s : State) (body : State → State) (hb : ∀ x, State.Le x (body x)) :
+    State.Le s (s.cast body) := by
+  unfold State.cast
+  split
+  · rename_i s' h
+    exact State.counterspell_le h
+  · exact ((s.beforeSpell_le).trans (hb _)).trans (State.afterSpell_le _)
+
+theorem State.afterPlay_le (s : State) : State.Le s s.afterPlay := by
+  unfold State.afterPlay
+  split
+  · exact s.fireSecretsOn_le _ _
+  · exact State.Le.refl s
+
+/-- 攻击：标记攻击者之后的部分满足框架关系 -/
+theorem State.doAttack_le_marked (s : State) (m : Minion) (ai : Nat) (d : Target) :
+    State.Le (s.markAttacked ai) (s.doAttack m ai d) := by
+  have h₁ := (State.attackSecrets_le (s.markAttacked ai) (.minion .friendly ai) d true).trans
+    (State.firePending_le _)
+  unfold State.doAttack
+  dsimp only
+  split
+  · split
+    · exact (h₁.trans (State.fireAt_le _ _ _ _)).trans (State.combat_le _ _ _ _)
+    · exact h₁.trans (State.fireAt_le _ _ _ _)
+  · exact h₁
+
 theorem State.doAttack_le (s : State) (m : Minion) (ai : Nat) (d : Target) :
     State.Le s (s.doAttack m ai d) :=
-  ((s.markAttacked_le ai).trans (State.fireAt_le _ _ _ _)).trans (State.combat_le _ _ _ _)
+  (s.markAttacked_le ai).trans (s.doAttack_le_marked m ai d)
+
+/-- 光环只改攻击力，不改剩余的攻击次数 -/
+theorem Player.boosted_attacksLeft (p : Player) (i : Nat) (m : Minion) :
+    (p.boosted i m).attacksLeft = m.attacksLeft := rfl
 
 theorem State.heroCombat_le (s : State) (d : Target) : State.Le s (s.heroCombat d) := by
   unfold State.heroCombat
@@ -821,7 +964,7 @@ theorem dmgCount_updateAt (f : Minion → Minion) (hf : ∀ m, (f m).damaged = m
 theorem Player.drawOne_board (p : Player) : p.drawOne.board = p.board := by
   unfold Player.drawOne
   split
-  · rfl
+  · exact Player.damageHero_board _ _
   · split <;> rfl
 
 theorem Player.drawN_board (n : Nat) : ∀ p : Player, (p.drawN n).board = p.board := by
@@ -847,7 +990,9 @@ theorem Effect.gainArmor_boardFree (n : Nat) : (Effect.gainArmor n).BoardFree :=
 theorem Effect.heroOnly_boardFree (mine : Bool) (hits : List Hit) :
     (Effect.all (if mine then .myHeroOnly else .enemyHeroOnly) hits).BoardFree := by
   intro s
-  cases mine <;> exact ⟨rfl, rfl⟩
+  cases mine
+  · exact ⟨rfl, Hit.onPlayerAll_board hits s.opp⟩
+  · exact ⟨Hit.onPlayerAll_board hits s.me, rfl⟩
 
 /-- 安静的触发器效果（不召唤）不改变随从数和受伤次数 -/
 theorem State.react_calm (s : State) (side : Side) (i : Nat) (r : Reaction) (hq : r.quiet = true) :

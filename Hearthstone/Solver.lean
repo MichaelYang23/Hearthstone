@@ -38,11 +38,18 @@ theorem State.isLethal_cons_none {s : State} {a : Action} {as : List Action}
 
 /-! ## 候选动作 -/
 
-/-- 所有「形式良好」的动作：每张手牌 × 每个可能的目标，每个随从 × 每个可能的目标；
+/-- 第 `i` 张手牌可以做的选择：抉择牌两种都可以选，其他牌只能不选（`false`） -/
+def State.choicesAt (s : State) (i : Nat) : List Bool :=
+  match s.me.hand[i]? with
+  | some c => if c.kind.isChoose then [false, true] else [false]
+  | none => [false]
+
+/-- 所有「形式良好」的动作：每张手牌 × 每种选择 × 每个可能的目标，每个随从 × 每个可能的目标；
 英雄能攻击时，英雄 × 每个可能的目标；英雄技能还能用时，英雄技能 × 每个可能的目标 -/
 def State.candidates (s : State) : List Action :=
   (List.range s.me.hand.length).flatMap
-      (fun i => (none :: s.allTargets.map some).map (Action.play i))
+      (fun i => (s.choicesAt i).flatMap fun ch =>
+        (none :: s.allTargets.map some).map fun t => Action.play i t ch)
     ++ (List.range s.me.board.length).flatMap
       (fun i => s.allTargets.map (Action.attack i))
     ++ (if s.me.heroCanAttack then s.allTargets.map Action.heroAttack else [])
@@ -110,6 +117,23 @@ theorem Target.mem_optTargets {s : State} (t : Option Target)
   | none => simp
   | some t => simp [Target.mem_allTargets h]
 
+/-- 打出一张牌成功，所做的选择一定在 `choicesAt` 里：只有抉择牌能选第二种 -/
+theorem State.play_choice {s x : State} {i : Nat} {t : Option Target} {ch : Bool}
+    (h : s.play i t ch = some x) : ch ∈ s.choicesAt i := by
+  unfold State.play at h
+  unfold State.choicesAt
+  cases hc : s.me.hand[i]? with
+  | none => simp [hc] at h
+  | some c =>
+    rw [hc] at h
+    simp only at h
+    split at h
+    · rename_i hp
+      simp only [State.canPlay, Bool.and_eq_true] at hp
+      have h2 := hp.1.2
+      cases ch <;> cases hk : c.kind.isChoose <;> simp_all
+    · contradiction
+
 /-- 任何能合法执行的动作都在候选列表里（枚举没有遗漏） -/
 theorem State.mem_candidates {s s' : State} {a : Action} (h : s.step a = some s') :
     a ∈ s.candidates := by
@@ -118,12 +142,13 @@ theorem State.mem_candidates {s s' : State} {a : Action} (h : s.step a = some s'
   unfold State.candidates
   simp only [List.mem_append]
   cases a with
-  | play i t =>
+  | play i t ch =>
     simp only [State.wellFormed, Bool.and_eq_true, decide_eq_true_eq] at hw
     obtain ⟨hi, ht⟩ := hw
     left; left; left
     exact List.mem_flatMap.mpr
-      ⟨i, List.mem_range.mpr hi, List.mem_map.mpr ⟨t, Target.mem_optTargets t ht, rfl⟩⟩
+      ⟨i, List.mem_range.mpr hi, List.mem_flatMap.mpr ⟨ch, State.play_choice hx,
+        List.mem_map.mpr ⟨t, Target.mem_optTargets t ht, rfl⟩⟩⟩
   | attack i d =>
     simp only [State.wellFormed, Bool.and_eq_true, decide_eq_true_eq] at hw
     obtain ⟨hi, hd⟩ := hw
