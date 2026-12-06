@@ -9,6 +9,8 @@ import Hearthstone.Random
 import Hearthstone.Deck
 import Hearthstone.DeckExamples
 import Hearthstone.DeckLethal
+import Hearthstone.Hidden
+import Hearthstone.HiddenExamples
 import Hearthstone.Meta
 import Hearthstone.MetaExamples
 import Hearthstone.Puzzles
