@@ -1,22 +1,32 @@
 import YuGiOh.Rules
 
 /-!
-# 游戏王：斩杀搜索器，以及它的正确性证明
+# 游戏王：双人博弈的求解器，以及它的正确性证明
 
-和炉石那边（`Hearthstone/Solver.lean`）一样：`findLethal n s` 是一个普通的深度优先搜索，
-寻找长度不超过 `n` 的斩杀序列。证明了
+对手可以响应之后，「这回合能不能斩杀」不再是「存在一串动作」的问题，而是一个**双人博弈**：
 
-* **可靠性**（`findLethal_sound`）：它找到的序列一定真的是斩杀；
-* **完备性**（`findLethal_complete`）：只要存在长度不超过 `n` 的斩杀，它就一定能找到。
+* 回合玩家有优先权时，**存在**一个动作，之后能赢；
+* 对手有优先权时，对手的**每一个**合法动作（包括放弃）之后都能赢。
 
-完备性的关键是 `State.mem_candidates`：每个合法的动作都在候选列表里。
-通常召唤的解放有很多种选法，候选列表只列出编号从小到大的选法（规则也只接受这种写法），
-这样同一种解放不会被重复搜索。
+`State.Wins s` 就是这个定义（归纳定义，所以赢法一定在有限步内实现）。
+`State.solve n s` 是一个深度不超过 `n` 的博弈树搜索（与或树）。证明了
+
+* **可靠性**（`State.solve_sound`）：搜索说能赢，就真的能赢；
+* **单调性**（`State.solve_mono`）：深度加大，结论不会从「能赢」变成「不能赢」。
+
+完备性需要一回合内动作数的上界，见 `TurnBound.lean`。和第一阶段一样，完备性的关键是
+`State.mem_candidates`：任何一方的任何合法动作都在候选列表里。
 -/
 
 namespace YuGiOh
 
-/-! ## 关于 `run` 和 `isLethal` 的引理 -/
+/-! ## 一串动作 -/
+
+/-- 按这串动作（双方的动作交替写在一起）打下去，回合玩家赢了 -/
+def State.isLethal (s : State) (as : List Action) : Bool :=
+  match s.run as with
+  | some t => t.wins
+  | none => false
 
 theorem State.run_append (s : State) (pre as : List Action) :
     s.run (pre ++ as) = (s.run pre).bind (fun s' => s'.run as) := by
@@ -26,16 +36,20 @@ theorem State.run_append (s : State) (pre as : List Action) :
     simp only [List.cons_append, State.run]
     cases s.step a <;> simp [ih]
 
-theorem State.isLethal_nil (s : State) : s.isLethal [] = s.wins := by
-  simp [State.isLethal, State.run]
+theorem State.step_gameOver {s s' : State} {a : Action} (h : s.step a = some s') :
+    s.gameOver = false := by
+  unfold State.step at h
+  split at h
+  · contradiction
+  · rename_i hg
+    simpa using hg
 
-theorem State.isLethal_cons {s s' : State} {a : Action} {as : List Action}
-    (h : s.step a = some s') : s.isLethal (a :: as) = s'.isLethal as := by
-  simp [State.isLethal, State.run, h]
-
-theorem State.isLethal_cons_none {s : State} {a : Action} {as : List Action}
-    (h : s.step a = none) : s.isLethal (a :: as) = false := by
-  simp [State.isLethal, State.run, h]
+theorem State.step_core {s s' : State} {a : Action} (h : s.step a = some s') :
+    s.stepCore a = some s' := by
+  unfold State.step at h
+  split at h
+  · contradiction
+  · exact h
 
 /-! ## 候选动作 -/
 
@@ -44,22 +58,34 @@ def tributeChoices (n : Nat) : List (List Nat) :=
   [] :: ((List.range n).map fun a => [a]) ++
     (List.range n).flatMap fun a => ((List.range n).filter (a < ·)).map fun b => [a, b]
 
-/-- 所有可能的对象：双方的每只怪兽、双方墓地的每张卡 -/
-def State.allTargets (s : State) : List Target :=
-  (List.range s.me.monsters.length).map (Target.monster .mine) ++
-    (List.range s.opp.monsters.length).map (Target.monster .opp) ++
-    (List.range s.me.grave.length).map (Target.grave .mine) ++
-    (List.range s.opp.grave.length).map (Target.grave .opp)
+/-- 一方场上和墓地里所有可能的对象 -/
+def State.targetsOf (s : State) (side : Side) : List Target :=
+  (List.range (s.player side).monsters.length).map (Target.monster side) ++
+    (List.range (s.player side).grave.length).map (Target.grave side) ++
+    (List.range (s.player side).spellTraps.length).map (Target.spellTrap side)
 
-/-- 所有「形式良好」的动作 -/
-def State.candidates (s : State) : List Action :=
+/-- 发动时所有可能的对象选择（包括没有对象） -/
+def State.targetChoices (s : State) : List (Option Target) :=
+  none :: (s.targetsOf .mine ++ s.targetsOf .opp).map some
+
+/-- 回合玩家在开放状态下的动作 -/
+def State.turnCandidates (s : State) : List Action :=
   (List.range s.me.monsters.length).flatMap
       (fun i => (none :: (List.range s.opp.monsters.length).map some).map (Action.attack i))
     ++ (List.range s.me.hand.length).flatMap
-      (fun i => (none :: s.allTargets.map some).map (Action.activate i) ++
-        (tributeChoices s.me.monsters.length).flatMap fun ts => [Action.summon i ts, Action.set i ts])
+      (fun i => (tributeChoices s.me.monsters.length).flatMap fun ts => [Action.summon i ts, Action.set i ts])
     ++ (List.range s.me.monsters.length).map Action.changePosition
     ++ [Action.toBattle, Action.toMain2]
+
+/-- 有优先权的一方所有「形式良好」的发动 -/
+def State.activations (s : State) : List Action :=
+  let p := s.player s.priority
+  ((List.range p.hand.length).flatMap fun i => s.targetChoices.map (Action.activate i)) ++
+    ((List.range p.spellTraps.length).flatMap fun i => s.targetChoices.map (Action.activateSet i))
+
+/-- 有优先权的一方所有「形式良好」的动作 -/
+def State.candidates (s : State) : List Action :=
+  .pass :: (s.activations ++ (if s.isOpen && s.priority == .mine then s.turnCandidates else []))
 
 theorem lt_length_of_getElem? {α : Type} {l : List α} {i : Nat} {x : α} (h : l[i]? = some x) :
     i < l.length := by
@@ -102,6 +128,7 @@ theorem State.normalSummon_shape {s x : State} {i : Nat} {ts : List Nat} {pos : 
       rw [hc] at h
       cases hk : c.kind with
       | spell _ _ => simp [hk] at h
+      | trap _ _ _ => simp [hk] at h
       | monster spec =>
         simp only [hk] at h
         split at h
@@ -112,80 +139,6 @@ theorem State.normalSummon_shape {s x : State} {i : Nat} {ts : List Nat} {pos : 
           exact tributesFor_le _
         · contradiction
   · contradiction
-
-theorem State.mem_allTargets_monster {s : State} {side : Side} {j : Nat}
-    (h : j < (s.player side).monsters.length) : Target.monster side j ∈ s.allTargets := by
-  cases side <;> simp_all [State.allTargets, State.player]
-
-theorem State.mem_allTargets_grave {s : State} {side : Side} {j : Nat}
-    (h : j < (s.player side).grave.length) : Target.grave side j ∈ s.allTargets := by
-  cases side <;> simp_all [State.allTargets, State.player]
-
-theorem State.faceUpAt_lt {s : State} {side : Side} {j : Nat} (h : s.faceUpAt side j = true) :
-    j < (s.player side).monsters.length := by
-  unfold State.faceUpAt at h
-  cases hm : (s.player side).monsters[j]? with
-  | none => simp [hm] at h
-  | some m => exact lt_length_of_getElem? hm
-
-/-- 能发动的效果，它的对象一定在 `allTargets` 里 -/
-theorem State.targetOk_mem {s : State} {e : Effect} {x : Target}
-    (h : s.targetOk e (some x) = true) : x ∈ s.allTargets := by
-  cases e with
-  | draw n => simp [State.targetOk] at h
-  | gainLP n => simp [State.targetOk] at h
-  | damage a b => simp [State.targetOk] at h
-  | destroyMonsters a b => simp [State.targetOk] at h
-  | pump n =>
-    cases x with
-    | monster side j => exact State.mem_allTargets_monster (State.faceUpAt_lt h)
-    | grave side j => simp [State.targetOk] at h
-  | toFaceDown =>
-    cases x with
-    | monster side j => exact State.mem_allTargets_monster (State.faceUpAt_lt h)
-    | grave side j => simp [State.targetOk] at h
-  | toAttack =>
-    cases x with
-    | monster side j =>
-      cases side with
-      | mine => simp [State.targetOk] at h
-      | opp =>
-        apply State.mem_allTargets_monster
-        simp only [State.targetOk] at h
-        cases hm : s.opp.monsters[j]? with
-        | none => simp [hm] at h
-        | some m => exact lt_length_of_getElem? hm
-    | grave side j => simp [State.targetOk] at h
-  | reborn =>
-    cases x with
-    | monster side j => simp [State.targetOk] at h
-    | grave side j =>
-      apply State.mem_allTargets_grave
-      simp only [State.targetOk, Bool.and_eq_true] at h
-      cases hm : (s.player side).grave[j]? with
-      | none => simp [hm] at h
-      | some m => exact lt_length_of_getElem? hm
-
-theorem State.activate_shape {s x : State} {i : Nat} {t : Option Target}
-    (h : s.activate i t = some x) :
-    i < s.me.hand.length ∧ t ∈ none :: s.allTargets.map some := by
-  unfold State.activate at h
-  cases hc : s.me.hand[i]? with
-  | none => simp [hc] at h
-  | some c =>
-    rw [hc] at h
-    cases hk : c.kind with
-    | monster _ => simp [hk] at h
-    | spell quick e =>
-      simp only [hk] at h
-      split at h
-      · rename_i hok
-        simp only [Bool.and_eq_true] at hok
-        refine ⟨lt_length_of_getElem? hc, ?_⟩
-        cases t with
-        | none => simp
-        | some x => simp [State.targetOk_mem hok.2]
-      · contradiction
 
 theorem State.changePosition_shape {s x : State} {i : Nat} (h : s.changePosition i = some x) :
     i < s.me.monsters.length := by
@@ -208,200 +161,218 @@ theorem State.attack_shape {s x : State} {i : Nat} {t : Option Nat} (h : s.attac
         cases t with
         | none => simp
         | some j =>
-          simp only [State.modifyPlayer] at h
           cases hd : s.opp.monsters[j]? with
           | none => simp [hd] at h
           | some d => simp [lt_length_of_getElem? hd]
       · contradiction
   · contradiction
 
-/-- 任何能合法执行的动作都在候选列表里（枚举没有遗漏） -/
-theorem State.mem_candidates {s s' : State} {a : Action} (h : s.step a = some s') :
-    a ∈ s.candidates := by
-  have hc : s.stepCore a = some s' := by
-    unfold State.step at h
-    split at h
+theorem State.mem_targetChoices {s : State} {t : Option Target} (h : s.targetInRange t = true) :
+    t ∈ s.targetChoices := by
+  cases t with
+  | none => simp [State.targetChoices]
+  | some x =>
+    cases x with
+    | monster side i => cases side <;> simp_all [State.targetChoices, State.targetsOf, State.targetInRange]
+    | grave side i => cases side <;> simp_all [State.targetChoices, State.targetsOf, State.targetInRange]
+    | spellTrap side i =>
+      cases side <;> simp_all [State.targetChoices, State.targetsOf, State.targetInRange]
+
+theorem State.activateCard_target {s x : State} {fromHand : Bool} {i : Nat} {t : Option Target}
+    {c : Card} {srcId : Option Nat} (h : s.activateCard fromHand i t c srcId = some x) :
+    s.targetInRange t = true := by
+  unfold State.activateCard at h
+  split at h
+  · contradiction
+  · split at h
+    · rename_i hok
+      simp only [State.canActivate, Bool.and_eq_true] at hok
+      exact hok.1.1.1.2
     · contradiction
-    · exact h
-  unfold State.candidates
+
+theorem State.activateFrom_shape {s x : State} {fromHand : Bool} {i : Nat} {t : Option Target}
+    (h : s.activateFrom fromHand i t = some x) :
+    (if fromHand then i < (s.player s.priority).hand.length
+      else i < (s.player s.priority).spellTraps.length) ∧ t ∈ s.targetChoices := by
+  unfold State.activateFrom at h
+  split at h
+  · contradiction
+  · rename_i c srcId hsrc
+    refine ⟨?_, State.mem_targetChoices (State.activateCard_target h)⟩
+    unfold State.source at hsrc
+    cases fromHand with
+    | true =>
+      simp only [↓reduceIte] at hsrc ⊢
+      cases hc : (s.player s.priority).hand[i]? with
+      | none => simp [hc] at hsrc
+      | some _ => exact lt_length_of_getElem? hc
+    | false =>
+      simp only [Bool.false_eq_true, ↓reduceIte] at hsrc ⊢
+      cases hc : (s.player s.priority).spellTraps[i]? with
+      | none => simp [hc] at hsrc
+      | some _ => exact lt_length_of_getElem? hc
+
+theorem State.turnAction_mem {s x : State} {a : Action} (h : s.turnAction a = some x) :
+    a ∈ s.turnCandidates := by
+  unfold State.turnCandidates
   simp only [List.mem_append, List.mem_flatMap, List.mem_range, List.mem_map, List.mem_cons,
     List.not_mem_nil, or_false]
   cases a with
   | summon i ts =>
-    obtain ⟨hi, hts⟩ := State.normalSummon_shape hc
-    left; left; right
-    exact ⟨i, hi, Or.inr ⟨ts, hts, Or.inl rfl⟩⟩
+    obtain ⟨hi, hts⟩ := State.normalSummon_shape h
+    exact Or.inl (Or.inl (Or.inr ⟨i, hi, ts, hts, Or.inl rfl⟩))
   | set i ts =>
-    obtain ⟨hi, hts⟩ := State.normalSummon_shape hc
-    left; left; right
-    exact ⟨i, hi, Or.inr ⟨ts, hts, Or.inr rfl⟩⟩
-  | activate i t =>
-    obtain ⟨hi, ht⟩ := State.activate_shape hc
-    left; left; right
-    refine ⟨i, hi, Or.inl ⟨t, ?_, rfl⟩⟩
-    simpa using ht
-  | changePosition i =>
-    left; right
-    exact ⟨i, State.changePosition_shape hc, rfl⟩
-  | toBattle => right; left; rfl
-  | toMain2 => right; right; rfl
+    obtain ⟨hi, hts⟩ := State.normalSummon_shape h
+    exact Or.inl (Or.inl (Or.inr ⟨i, hi, ts, hts, Or.inr rfl⟩))
+  | changePosition i => exact Or.inl (Or.inr ⟨i, State.changePosition_shape h, rfl⟩)
+  | toBattle => exact Or.inr (Or.inl rfl)
+  | toMain2 => exact Or.inr (Or.inr rfl)
   | attack i t =>
-    obtain ⟨hi, ht⟩ := State.attack_shape hc
-    left; left; left
-    refine ⟨i, hi, t, ?_, rfl⟩
-    simpa using ht
+    obtain ⟨hi, ht⟩ := State.attack_shape h
+    exact Or.inl (Or.inl (Or.inl ⟨i, hi, t, by simpa using ht, rfl⟩))
+  | activate i t => simp [State.turnAction] at h
+  | activateSet i t => simp [State.turnAction] at h
+  | pass => simp [State.turnAction] at h
 
-/-! ## 搜索 -/
+/-- 任何一方能合法执行的任何动作都在候选列表里（枚举没有遗漏） -/
+theorem State.mem_candidates {s s' : State} {a : Action} (h : s.step a = some s') :
+    a ∈ s.candidates := by
+  have hc := State.step_core h
+  unfold State.candidates
+  cases a with
+  | pass => exact List.mem_cons_self
+  | activate i t =>
+    obtain ⟨hi, ht⟩ := State.activateFrom_shape (show s.activateFrom true i t = some s' from hc)
+    simp only [↓reduceIte] at hi
+    exact List.mem_cons_of_mem _ (List.mem_append_left _ (List.mem_append_left _
+      (List.mem_flatMap.2 ⟨i, List.mem_range.2 hi, List.mem_map.2 ⟨t, ht, rfl⟩⟩)))
+  | activateSet i t =>
+    obtain ⟨hi, ht⟩ := State.activateFrom_shape (show s.activateFrom false i t = some s' from hc)
+    simp only [Bool.false_eq_true, ↓reduceIte] at hi
+    exact List.mem_cons_of_mem _ (List.mem_append_left _ (List.mem_append_right _
+      (List.mem_flatMap.2 ⟨i, List.mem_range.2 hi, List.mem_map.2 ⟨t, ht, rfl⟩⟩)))
+  | _ =>
+    simp only [State.stepCore] at hc
+    split at hc
+    · rename_i hopen
+      refine List.mem_cons_of_mem _ (List.mem_append_right _ ?_)
+      simp only [hopen, ↓reduceIte]
+      exact State.turnAction_mem hc
+    · contradiction
 
-/-- 依次尝试列表中的每个动作，对执行后的局面调用 `search`，返回第一个成功的结果 -/
-def tryEach (s : State) (search : State → Option (List Action)) :
-    List Action → Option (List Action)
-  | [] => none
-  | a :: rest =>
-    match s.step a with
-    | none => tryEach s search rest
-    | some s' =>
-      (match search s' with
-       | some sol => some (a :: sol)
-       | none => tryEach s search rest)
+/-! ## 博弈 -/
 
-/-- 寻找长度不超过 `n` 的斩杀序列 -/
-def findLethal : Nat → State → Option (List Action)
-  | 0, s => if s.wins then some [] else none
-  | n + 1, s => if s.wins then some [] else tryEach s (findLethal n) s.candidates
+/-- **回合玩家能赢**（无论对手怎么应对）：
+
+* 对手的基本分已经是 0（自己的不是）；
+* 或者回合玩家有优先权，并且有一个动作，之后能赢；
+* 或者对手有优先权（在响应窗口里），决斗还没结束，并且对手的每一个合法动作之后都能赢。 -/
+inductive State.Wins : State → Prop
+  | win {s : State} : s.wins = true → State.Wins s
+  | mine {s s' : State} {a : Action} :
+      s.priority = .mine → s.step a = some s' → State.Wins s' → State.Wins s
+  | opp {s : State} :
+      s.priority = .opp → s.window.isSome = true → s.gameOver = false →
+      (∀ a s', s.step a = some s' → State.Wins s') → State.Wins s
+
+/-- 执行动作 `a`，然后用 `f` 判断；`a` 不合法时返回 `dflt` -/
+def State.after (s : State) (dflt : Bool) (f : State → Bool) (a : Action) : Bool :=
+  match s.step a with
+  | none => dflt
+  | some s' => f s'
+
+/-- 深度不超过 `n` 的博弈树搜索：回合玩家的结点取「存在」，对手的结点取「任意」 -/
+def State.solve : Nat → State → Bool
+  | 0, s => s.wins
+  | n + 1, s =>
+    s.wins || (!s.gameOver &&
+      match s.priority with
+      | .mine => s.candidates.any (s.after false (State.solve n))
+      | .opp => s.window.isSome && s.candidates.all (s.after true (State.solve n)))
 
 /-! ## 可靠性 -/
 
-theorem tryEach_sound (s : State) (search : State → Option (List Action))
-    (hs : ∀ s' sol, search s' = some sol → s'.isLethal sol = true) :
-    ∀ (l sol : List Action), tryEach s search l = some sol → s.isLethal sol = true := by
-  intro l
-  induction l with
-  | nil => intro sol h; simp [tryEach] at h
-  | cons a rest ih =>
-    intro sol h
-    cases hstep : s.step a with
-    | none =>
-      simp only [tryEach, hstep] at h
-      exact ih sol h
-    | some s' =>
-      cases hsearch : search s' with
-      | none =>
-        simp only [tryEach, hstep, hsearch] at h
-        exact ih sol h
-      | some sol' =>
-        simp only [tryEach, hstep, hsearch, Option.some.injEq] at h
-        subst h
-        rw [State.isLethal_cons hstep]
-        exact hs s' sol' hsearch
+/-- **可靠性**：搜索说能赢，就真的能赢 -/
+theorem State.solve_sound : ∀ (n : Nat) (s : State), s.solve n = true → s.Wins := by
+  intro n
+  induction n with
+  | zero => intro s h; exact .win h
+  | succ n ih =>
+    intro s h
+    simp only [State.solve, Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true'] at h
+    rcases h with hw | ⟨hgo, h⟩
+    · exact .win hw
+    · cases hp : s.priority with
+      | mine =>
+        rw [hp] at h
+        simp only [List.any_eq_true] at h
+        obtain ⟨a, _, ha⟩ := h
+        unfold State.after at ha
+        split at ha
+        · contradiction
+        · rename_i s' hs
+          exact .mine hp hs (ih s' ha)
+      | opp =>
+        rw [hp] at h
+        simp only [Bool.and_eq_true, List.all_eq_true] at h
+        refine .opp hp h.1 hgo ?_
+        intro a s' hs
+        have ha := h.2 a (State.mem_candidates hs)
+        simp only [State.after, hs] at ha
+        exact ih s' ha
 
-/-- **可靠性**：`findLethal` 找到的序列一定是斩杀 -/
-theorem findLethal_sound : ∀ (n : Nat) (s : State) (sol : List Action),
-    findLethal n s = some sol → s.isLethal sol = true := by
+/-! ## 单调性 -/
+
+theorem State.solve_succ : ∀ (n : Nat) (s : State), s.solve n = true → s.solve (n + 1) = true := by
   intro n
   induction n with
   | zero =>
-    intro s sol h
-    simp only [findLethal] at h
-    split at h
-    · next hw =>
-      simp only [Option.some.injEq] at h
-      subst h
-      rw [State.isLethal_nil]
-      exact hw
-    · contradiction
+    intro s h
+    simp only [State.solve] at h ⊢
+    simp [h]
   | succ n ih =>
-    intro s sol h
-    simp only [findLethal] at h
-    split at h
-    · next hw =>
-      simp only [Option.some.injEq] at h
-      subst h
-      rw [State.isLethal_nil]
-      exact hw
-    · exact tryEach_sound s (findLethal n) (fun s' sol' h' => ih s' sol' h') _ sol h
+    intro s h
+    simp only [State.solve, Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true'] at h ⊢
+    rcases h with hw | ⟨hgo, h⟩
+    · exact Or.inl hw
+    · refine Or.inr ⟨hgo, ?_⟩
+      cases hp : s.priority with
+      | mine =>
+        rw [hp] at h
+        simp only [List.any_eq_true] at h ⊢
+        obtain ⟨a, hmem, ha⟩ := h
+        refine ⟨a, hmem, ?_⟩
+        unfold State.after at ha ⊢
+        split at ha
+        · contradiction
+        · rename_i s' hs
+          simp only
+          exact ih s' ha
+      | opp =>
+        rw [hp] at h
+        simp only [Bool.and_eq_true, List.all_eq_true] at h ⊢
+        refine ⟨h.1, fun a hmem => ?_⟩
+        have ha := h.2 a hmem
+        unfold State.after at ha ⊢
+        split at ha
+        · rename_i hs
+          simp only
+        · rename_i s' hs
+          simp only
+          exact ih s' ha
 
-/-! ## 完备性 -/
-
-theorem tryEach_complete (s : State) (search : State → Option (List Action))
-    {a : Action} {s' : State} (hstep : s.step a = some s') (hsearch : search s' ≠ none) :
-    ∀ l : List Action, a ∈ l → tryEach s search l ≠ none := by
-  intro l
-  induction l with
-  | nil => intro h; simp at h
-  | cons b rest ih =>
-    intro hmem
-    rcases List.mem_cons.mp hmem with rfl | hmem'
-    · cases hs : search s' with
-      | none => exact absurd hs hsearch
-      | some sol => simp [tryEach, hstep, hs]
-    · cases hb : s.step b with
-      | none =>
-        simp only [tryEach, hb]
-        exact ih hmem'
-      | some t =>
-        cases ht : search t with
-        | none =>
-          simp only [tryEach, hb, ht]
-          exact ih hmem'
-        | some sol => simp [tryEach, hb, ht]
-
-/-- **完备性**：只要存在长度不超过 `n` 的斩杀，`findLethal n` 就一定能找到一个 -/
-theorem findLethal_complete : ∀ (n : Nat) (s : State) (as : List Action),
-    as.length ≤ n → s.isLethal as = true → findLethal n s ≠ none := by
-  intro n
-  induction n with
+/-- **单调性**：深度加大，「能赢」的结论不变 -/
+theorem State.solve_mono {n m : Nat} {s : State} (hnm : n ≤ m) (h : s.solve n = true) :
+    s.solve m = true := by
+  induction m with
   | zero =>
-    intro s as hlen hl
-    have has : as = [] := List.eq_nil_of_length_eq_zero (by omega)
-    subst has
-    rw [State.isLethal_nil] at hl
-    simp [findLethal, hl]
-  | succ n ih =>
-    intro s as hlen hl
-    by_cases hw : s.wins = true
-    · simp [findLethal, hw]
-    · simp only [findLethal, hw, Bool.false_eq_true, ↓reduceIte]
-      cases as with
-      | nil =>
-        rw [State.isLethal_nil] at hl
-        exact absurd hl hw
-      | cons a as' =>
-        cases hstep : s.step a with
-        | none =>
-          rw [State.isLethal_cons_none hstep] at hl
-          contradiction
-        | some s' =>
-          rw [State.isLethal_cons hstep] at hl
-          have hlen' : as'.length ≤ n := by
-            simp only [List.length_cons] at hlen
-            omega
-          exact tryEach_complete s (findLethal n) hstep (ih s' as' hlen' hl) _
-            (State.mem_candidates hstep)
-
-/-! ## 「一定斩杀不了」的可计算检查 -/
-
-/-- 先执行前缀 `pre`，之后 `n` 步之内是否一定无法斩杀 -/
-def noLethalAfter (s : State) (pre : List Action) (n : Nat) : Bool :=
-  match s.run pre with
-  | none => true
-  | some s' => (findLethal n s').isNone
-
-/-- `noLethalAfter` 算出 `true`，就证明了：先打 `pre`，之后无论怎么打（不超过 `n` 步）都无法斩杀 -/
-theorem noLethalAfter_spec {s : State} {pre : List Action} {n : Nat}
-    (h : noLethalAfter s pre n = true) :
-    ∀ as : List Action, as.length ≤ n → s.isLethal (pre ++ as) = false := by
-  intro as hlen
-  unfold noLethalAfter at h
-  cases hr : s.run pre with
-  | none => simp [State.isLethal, State.run_append, hr]
-  | some s' =>
-    have hnone : findLethal n s' = none := by simpa [hr] using h
-    have heq : s.isLethal (pre ++ as) = s'.isLethal as := by
-      simp [State.isLethal, State.run_append, hr]
-    rw [heq]
-    cases hl : s'.isLethal as
-    · rfl
-    · exact absurd hnone (findLethal_complete n s' as hlen hl)
+    have : n = 0 := by omega
+    subst this
+    exact h
+  | succ m ih =>
+    by_cases hn : n = m + 1
+    · subst hn
+      exact h
+    · exact State.solve_succ m s (ih (by omega))
 
 end YuGiOh

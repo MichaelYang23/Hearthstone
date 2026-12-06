@@ -464,7 +464,67 @@ SPELL_TEMPLATES = [
     (r"Target 1 Defense Position monster your opponent controls; change that target to Attack "
      r"Position\.", lambda m: ".toAttack"),
     (r"Target 1 monster in either GY; Special Summon it\.", lambda m: ".reborn"),
+    (r"Destroy all Spell and Trap Cards on the field\.", lambda m: ".destroySpellTraps true true"),
+    (r"Destroy all Spells and Traps your opponent controls\.",
+     lambda m: ".destroySpellTraps false true"),
+    (r"Target 1 Spell/Trap on the field; destroy that target\.",
+     lambda m: ".removeSpellTrap false"),
+    (r"Pay (\d+) LP, then target 1 Spell/Trap on the field; banish it\.",
+     lambda m: (".removeSpellTrap true", f".payLP {m[1]}")),
 ]
+
+# Normal and Counter Traps: the second item gives the `Trigger` and the `Effect`, and optionally
+# the `Cost`. As for spells, the whole English text must match.
+ATTACK = r"(?:When|If) an opponent's monster declares an attack: "
+TRAP_TEMPLATES = [
+    (ATTACK + r"Destroy all your opponent's Attack Position monsters\.",
+     lambda m: ("(.attack false)", ".massRemoval true false")),
+    (ATTACK + r"Banish all Defense Position monsters your opponent controls\.",
+     lambda m: ("(.attack false)", ".massRemoval false true")),
+    (ATTACK + r"Target (?:the|that) attacking monster; destroy that target\.",
+     lambda m: ("(.attack false)", ".removeAttacker false 0")),
+    (ATTACK + r"Target (?:the|that) attacking monster; banish that target\.",
+     lambda m: ("(.attack false)", ".removeAttacker true 0")),
+    (ATTACK + r"Target the attacking monster; negate the attack, and if you do, inflict damage to "
+     r"your opponent equal to its ATK\.", lambda m: ("(.attack false)", ".negateAttack false .damage")),
+    (ATTACK + r"Target the attacking monster; negate the attack, then end the Battle Phase\.",
+     lambda m: ("(.attack false)", ".negateAttack true .none")),
+    (ATTACK + r"Target the attacking monster; negate that attack, and if you do, gain LP equal to "
+     r"that target's ATK\.", lambda m: ("(.attack false)", ".negateAttack false .heal")),
+    (r"When an opponent's monster declares a direct attack: Destroy it, then inflict (\d+) damage to "
+     r"your opponent\.", lambda m: ("(.attack true)", f".removeAttacker false {m[1]}")),
+    (r"When your opponent Normal or Flip Summons a monster with (\d+) or more ATK: Target that "
+     r"monster; destroy that target\.", lambda m: (f"(.summon {m[1]})", ".destroySummoned")),
+    (r"Your opponent cannot declare an attack this turn\.", lambda m: (".free", ".noAttacks")),
+    (r"You take no battle damage this turn\. Your monsters cannot be destroyed by battle this turn\.",
+     lambda m: (".free", ".waboku")),
+    (r"When a Trap Card is activated: Pay (\d+) LP; negate the activation, and if you do, destroy "
+     r"it\.", lambda m: (".trapActivated", ".negateActivation false", f".payLP {m[1]}")),
+    (r"When your opponent activates a Spell/Trap Card: Your opponent draws 1 card, also negate the "
+     r"Spell/Trap activation, and if you do, destroy it\.",
+     lambda m: (".oppSpellTrap", ".negateActivation true")),
+]
+
+# Effect Monsters whose whole text is one of these quick effects from the hand ("hand traps"):
+# the `Trigger` and the `Effect`.
+HAND_TRAP_TEMPLATES = [
+    (r"During damage calculation, if your opponent's monster attacks \(Quick Effect\): You can "
+     r"discard this card; you take no battle damage from that battle\.",
+     lambda m: (".damageCalc", ".noBattleDamage")),
+    (r"When an opponent's monster declares a direct attack \(Quick Effect\): You can discard this "
+     r"card; negate the attack, then end the Battle Phase\.",
+     lambda m: ("(.attack true)", ".negateAttack true .none")),
+]
+
+TRIGGER_ZH = {
+    ".free": "没有条件", "(.attack false)": "对方怪兽宣言攻击时", "(.attack true)": "对方怪兽宣言直接攻击时",
+    ".damageCalc": "伤害计算时", ".trapActivated": "陷阱卡发动时", ".oppSpellTrap": "对方发动魔法、陷阱卡时",
+}
+
+
+def trigger_zh(t: str) -> str:
+    m = re.fullmatch(r"\(\.summon (\d+)\)", t)
+    return f"对方通常召唤、反转召唤攻击力 {m[1]} 以上的怪兽时" if m else TRIGGER_ZH[t]
 
 ATTRIBUTE_ZH = {"DARK": "暗", "EARTH": "地", "LIGHT": "光", "WATER": "水", "WIND": "风",
                 "FIRE": "炎", "DIVINE": "神"}
@@ -490,31 +550,54 @@ def sentences(text: str) -> list[str]:
     return [x.strip() for x in re.split(r"(?<=\.)\s+", text) if x.strip()]
 
 
-def classify_monster(c: dict) -> list[str] | None:
-    """The abilities of a monster the model can express exactly, or None."""
+def match_template(templates: list, text: str):
+    for pat, result in templates:
+        m = re.fullmatch(pat, text)
+        if m:
+            return result(m)
+    return None
+
+
+def classify_monster(c: dict) -> tuple[list[str], tuple[str, str] | None] | None:
+    """The abilities and the hand-trap effect of a monster the model can express exactly, or None."""
     tl = c.get("typeLine", [])
     if c["cardType"] != "Monster" or c.get("level") is None or c.get("atk") is None \
             or c.get("def") is None or "Pendulum" in tl:
         return None
     if tl[1:] in (["Normal"], ["Tuner", "Normal"]):
-        return []
+        return [], None
     if tl[1:] in (["Effect"], ["Tuner", "Effect"]):
-        sents = sentences(c.get("text", {}).get("en", ""))
+        text = c.get("text", {}).get("en", "")
+        hand = match_template(HAND_TRAP_TEMPLATES, text)
+        if hand:
+            return [], hand
+        sents = sentences(text)
         if sents and all(x in KEYWORD_SENTENCES for x in sents):
-            return sorted({KEYWORD_SENTENCES[x] for x in sents})
+            return sorted({KEYWORD_SENTENCES[x] for x in sents}), None
     return None
 
 
-def classify_spell(c: dict) -> str | None:
-    """The `Effect` of a spell the model can express exactly, or None."""
+def as_tuple(x) -> tuple:
+    return x if isinstance(x, tuple) else (x,)
+
+
+def classify_spell(c: dict) -> tuple[str, ...] | None:
+    """The `Effect` (and the `Cost`, if any) of a spell the model can express exactly, or None."""
     if c["cardType"] != "Spell" or c.get("property") not in ("Normal", "Quick-Play"):
         return None
-    text = c.get("text", {}).get("en", "")
-    for pat, effect in SPELL_TEMPLATES:
-        m = re.fullmatch(pat, text)
-        if m:
-            return effect(m)
-    return None
+    r = match_template(SPELL_TEMPLATES, c.get("text", {}).get("en", ""))
+    return as_tuple(r) if r else None
+
+
+def classify_trap(c: dict) -> tuple[str, ...] | None:
+    """The `Trigger`, the `Effect` (and the `Cost`, if any) of a trap the model can express exactly."""
+    if c["cardType"] != "Trap" or c.get("property") not in ("Normal", "Counter"):
+        return None
+    return match_template(TRAP_TEMPLATES, c.get("text", {}).get("en", ""))
+
+
+def paren(x: str) -> str:
+    return f"({x})" if " " in x and not x.startswith("(") else x
 
 
 def lean_ident(name: str, taken: set[str], password: int | None) -> str:
@@ -555,8 +638,25 @@ def stats_line(c: dict) -> str:
             f'密码 {passwords(c)}')
 
 
-def render_lean(header: dict, monsters: list[tuple[dict, list[str]]],
-                spells: list[tuple[dict, str]]) -> str:
+def card_doc(c: dict, kind_zh: str) -> str:
+    return (f'{zh_name(c)}（{c["name"]["en"]}）· {kind_zh} · 密码 {passwords(c)}\n\n'
+            + lean_doc(c.get("text", {}).get("zh-CN", "")) + "\n\n" + lean_doc(c["text"]["en"]))
+
+
+def spell_kind(c: dict, r: tuple[str, ...]) -> str:
+    quick = c["property"] == "Quick-Play"
+    return f'.spell {"true" if quick else "false"} ' + " ".join(paren(x) for x in r)
+
+
+def trap_kind(c: dict, r: tuple[str, ...]) -> str:
+    counter = c["property"] == "Counter"
+    return f'.trap {"true" if counter else "false"} ' + " ".join(paren(x) for x in r)
+
+
+def render_lean(header: dict, monsters: list, spells: list, traps: list) -> str:
+    normal = sum(1 for _, (k, h) in monsters if not k and not h)
+    keyword = sum(1 for _, (k, h) in monsters if k)
+    hand = sum(1 for _, (k, h) in monsters if h)
     out = [
         "import YuGiOh.Basic",
         "",
@@ -569,12 +669,14 @@ def render_lean(header: dict, monsters: list[tuple[dict, list[str]]],
         "",
         "只收录这一阶段的模型（`Basic.lean`）能**精确**表示的卡：",
         "",
-        f"* 通常怪兽（不含灵摆怪兽）：{sum(1 for _, k in monsters if not k)} 张；",
-        f"* 效果只有贯穿、直接攻击、两次攻击这几种能力的效果怪兽：{sum(1 for _, k in monsters if k)} 张，"
+        f"* 通常怪兽（不含灵摆怪兽）：{normal} 张；",
+        f"* 效果只有贯穿、直接攻击、两次攻击这几种能力的效果怪兽：{keyword} 张，"
         "要求英文效果文本的**每一句**都是这几种能力的固定写法之一；",
-        f"* 效果能用 `Effect` 表示的通常魔法和速攻魔法：{len(spells)} 张，要求英文效果文本**整段**符合一个模板"
-        "（比如「Draw 2 cards.」）。",
+        f"* 手坑（效果是从手卡丢弃发动的一个诱发即时效果）：{hand} 张；",
+        f"* 效果能用 `Effect` 表示的通常魔法和速攻魔法：{len(spells)} 张；",
+        f"* 效果能用 `Trigger` 和 `Effect` 表示的通常陷阱和反击陷阱：{len(traps)} 张。",
         "",
+        "手坑、魔法和陷阱要求英文效果文本**整段**符合一个模板（比如「Draw 2 cards.」）。",
         "每张卡的标识符由英文名转成驼峰式，`name` 字段是中文名。完整的统计见 `data/yugioh/COVERAGE.md`。",
         "-/",
         "",
@@ -582,17 +684,22 @@ def render_lean(header: dict, monsters: list[tuple[dict, list[str]]],
         "",
     ]
     taken: set[str] = set()
-    mon_ids, spell_ids = [], []
+    mon_ids, spell_ids, trap_ids = [], [], []
     out += ["/-! ## 怪兽 -/", ""]
-    for c, kws in monsters:
+    for c, (kws, ht) in monsters:
         ident = lean_ident(c["name"]["en"], taken, c.get("password"))
         mon_ids.append(ident)
         doc = stats_line(c)
-        if kws:
-            doc += " · " + "、".join(KEYWORD_ZH[k] for k in kws)
+        if kws or ht:
+            if kws:
+                doc += " · " + "、".join(KEYWORD_ZH[k] for k in kws)
+            else:
+                doc += " · 手坑"
             doc += "\n\n" + lean_doc(c.get("text", {}).get("zh-CN", "")) + "\n\n" \
                 + lean_doc(c["text"]["en"])
         flags = "".join(f", {k} := true" for k in kws)
+        if ht:
+            flags += f", handTrap := some ({ht[0]}, {paren(ht[1])})"
         out += [
             f"/-- {doc} -/",
             f"def {ident} : Card :=",
@@ -600,38 +707,40 @@ def render_lean(header: dict, monsters: list[tuple[dict, list[str]]],
             f'kind := .monster {{ level := {c["level"]}, atk := {c["atk"]}, dfn := {c["def"]}{flags} }} }}',
             "",
         ]
-    out += ["/-! ## 魔法 -/", ""]
-    for c, effect in spells:
-        ident = lean_ident(c["name"]["en"], taken, c.get("password"))
-        spell_ids.append(ident)
-        quick = c["property"] == "Quick-Play"
-        doc = (f'{zh_name(c)}（{c["name"]["en"]}）· {"速攻魔法" if quick else "通常魔法"} · '
-               f'密码 {passwords(c)}\n\n'
-               + lean_doc(c.get("text", {}).get("zh-CN", "")) + "\n\n" + lean_doc(c["text"]["en"]))
-        out += [
-            f"/-- {doc} -/",
-            f"def {ident} : Card :=",
-            f'  {{ name := {json.dumps(zh_name(c), ensure_ascii=False)}, '
-            f'kind := .spell {"true" if quick else "false"} '
-            f'{f"({effect})" if " " in effect else effect} }}',
-            "",
-        ]
+    for title, items, ids, render, kind_zh in [
+        ("魔法", spells, spell_ids, spell_kind,
+         lambda c: "速攻魔法" if c["property"] == "Quick-Play" else "通常魔法"),
+        ("陷阱", traps, trap_ids, trap_kind,
+         lambda c: "反击陷阱" if c["property"] == "Counter" else "通常陷阱"),
+    ]:
+        out += [f"/-! ## {title} -/", ""]
+        for c, r in items:
+            ident = lean_ident(c["name"]["en"], taken, c.get("password"))
+            ids.append(ident)
+            out += [
+                f"/-- {card_doc(c, kind_zh(c))} -/",
+                f"def {ident} : Card :=",
+                f'  {{ name := {json.dumps(zh_name(c), ensure_ascii=False)}, kind := {render(c, r)} }}',
+                "",
+            ]
 
     def listing(name: str, doc: str, ids: list[str]) -> list[str]:
         return [f"/-- {doc} -/", f"def {name} : List Card := ["] + \
             [f"  {i}," for i in ids[:-1]] + [f"  {ids[-1]}]", ""]
     out += listing("monsters", "这个文件里的全部怪兽", mon_ids)
     out += listing("spells", "这个文件里的全部魔法卡", spell_ids)
+    out += listing("traps", "这个文件里的全部陷阱卡", trap_ids)
     out += ["end YuGiOh.RealCards", ""]
     return "\n".join(out)
 
 
-def render_coverage(header: dict, cards: list[dict], monsters: list[tuple[dict, list[str]]],
-                    spells: list[tuple[dict, str]]) -> str:
+def render_coverage(header: dict, cards: list[dict], monsters: list, spells: list,
+                    traps: list) -> str:
     n = len(cards)
-    normal = [c for c, k in monsters if not k]
-    keyword = [(c, k) for c, k in monsters if k]
-    covered = len(monsters) + len(spells)
+    normal = [c for c, (k, h) in monsters if not k and not h]
+    keyword = [(c, k) for c, (k, h) in monsters if k]
+    hand = [(c, h) for c, (k, h) in monsters if h]
+    covered = len(monsters) + len(spells) + len(traps)
     kinds = Counter(kind(c) for c in cards)
     out = [
         "# 游戏王：Lean 模型覆盖了哪些真实卡牌",
@@ -649,37 +758,49 @@ def render_coverage(header: dict, cards: list[dict], monsters: list[tuple[dict, 
     out += table(("种类", "收录", "这一种类共有", "条件"), [
         ("通常怪兽", len(normal), kinds["Normal Monster"],
          "不含灵摆怪兽（灵摆效果和灵摆召唤还没有建模）"),
-        ("效果怪兽", len(keyword), kinds["Effect Monster (main deck)"],
-         "效果文本的每一句都是贯穿 / 直接攻击 / 两次攻击的固定写法"),
+        ("效果怪兽", len(keyword) + len(hand), kinds["Effect Monster (main deck)"],
+         "效果文本的每一句都是贯穿 / 直接攻击 / 两次攻击的固定写法，或者整段符合一个手坑的模板"),
         ("通常魔法、速攻魔法", len(spells), kinds["Normal Spell"] + kinds["Quick-Play Spell"],
+         "效果文本整段符合一个模板"),
+        ("通常陷阱、反击陷阱", len(traps), kinds["Normal Trap"] + kinds["Counter Trap"],
          "效果文本整段符合一个模板"),
     ])
     out += ["", "### 效果怪兽", ""]
     out += table(("卡名", "英文名", "等级", "攻 / 守", "能力"), [
         (zh_name(c), c["name"]["en"], c["level"], f'{c["atk"]} / {c["def"]}',
          "、".join(KEYWORD_ZH[x] for x in k)) for c, k in keyword])
+    out += ["", "### 手坑", ""]
+    out += table(("卡名", "英文名", "等级", "攻 / 守", "时点", "`Effect`"), [
+        (zh_name(c), c["name"]["en"], c["level"], f'{c["atk"]} / {c["def"]}', trigger_zh(h[0]),
+         f"`{h[1]}`") for c, h in hand])
     out += ["", "### 魔法卡", ""]
-    out += table(("卡名", "英文名", "种类", "`Effect`"), [
-        (zh_name(c), c["name"]["en"], "速攻" if c["property"] == "Quick-Play" else "通常", f"`{e}`")
-        for c, e in spells])
+    out += table(("卡名", "英文名", "种类", "`Effect`", "代价"), [
+        (zh_name(c), c["name"]["en"], "速攻" if c["property"] == "Quick-Play" else "通常", f"`{r[0]}`",
+         f"`{r[1]}`" if len(r) > 1 else "") for c, r in spells])
+    out += ["", "### 陷阱卡", ""]
+    out += table(("卡名", "英文名", "种类", "时点", "`Effect`", "代价"), [
+        (zh_name(c), c["name"]["en"], "反击" if c["property"] == "Counter" else "通常",
+         trigger_zh(r[0]), f"`{r[1]}`", f"`{r[2]}`" if len(r) > 2 else "")
+        for c, r in traps])
     out += [
         "",
         "## 还没有覆盖的卡，缺的是什么",
         "",
-        "这一阶段只建模了回合玩家的一个回合，而且对手不能响应。下面这些机制加进模型之后，"
-        "可以覆盖更多的卡：",
+        "这一阶段建模了回合玩家的一个回合，对手可以用陷阱卡、速攻魔法和手坑响应。"
+        "下面这些机制加进模型之后，可以覆盖更多的卡：",
         "",
     ]
     out += table(("缺少的机制", "涉及的卡"), [
-        ("连锁和对手的响应（陷阱卡、手坑、速攻魔法的连锁）", f'陷阱卡 {sum(v for k, v in kinds.items() if k.endswith("Trap"))} 张'),
-        ("魔法与陷阱区（永续、装备、场地魔法）",
-         f'{kinds["Continuous Spell"] + kinds["Equip Spell"] + kinds["Field Spell"]} 张'),
+        ("其他通常陷阱、反击陷阱的效果（无效召唤、丢弃手卡作为代价、回到手卡……）",
+         f'{kinds["Normal Trap"] + kinds["Counter Trap"] - len(traps)} 张'),
+        ("魔法与陷阱区里留在场上的卡（永续、装备、场地魔法，永续陷阱）",
+         f'{kinds["Continuous Spell"] + kinds["Equip Spell"] + kinds["Field Spell"] + kinds["Continuous Trap"]} 张'),
         ("额外卡组的召唤（融合、同调、超量、连接）",
          f'{sum(kinds[f"{k} Monster"] for k in EXTRA)} 张'),
         ("仪式召唤", f'{kinds["Ritual Monster"] + kinds["Ritual Spell"]} 张'),
         ("灵摆", f'{sum(1 for c in cards if "Pendulum" in c.get("typeLine", []))} 张'),
         ("其他效果怪兽的效果（诱发、起动、永续效果……）",
-         f'{kinds["Effect Monster (main deck)"] - len(keyword)} 张'),
+         f'{kinds["Effect Monster (main deck)"] - len(keyword) - len(hand)} 张'),
     ])
     return "\n".join(out) + "\n"
 
@@ -699,13 +820,15 @@ def cmd_generate(args) -> None:
         by_id[k] = c
         cards.append(c)
     monsters = [(c, k) for c in cards if (k := classify_monster(c)) is not None]
-    monsters.sort(key=lambda x: (bool(x[1]), x[0]["name"]["en"]))
+    monsters.sort(key=lambda x: (bool(x[1][0]), x[1][1] is not None, x[0]["name"]["en"]))
     spells = [(c, e) for c in cards if (e := classify_spell(c)) is not None]
     spells.sort(key=lambda x: x[0]["name"]["en"])
-    LEAN_OUT.write_text(render_lean(data, monsters, spells), encoding="utf-8")
-    COVERAGE_OUT.write_text(render_coverage(data, cards, monsters, spells), encoding="utf-8")
-    print(f"{len(monsters)} monsters, {len(spells)} spells -> {LEAN_OUT.relative_to(ROOT)}, "
-          f"{COVERAGE_OUT.relative_to(ROOT)}")
+    traps = [(c, e) for c in cards if (e := classify_trap(c)) is not None]
+    traps.sort(key=lambda x: x[0]["name"]["en"])
+    LEAN_OUT.write_text(render_lean(data, monsters, spells, traps), encoding="utf-8")
+    COVERAGE_OUT.write_text(render_coverage(data, cards, monsters, spells, traps), encoding="utf-8")
+    print(f"{len(monsters)} monsters, {len(spells)} spells, {len(traps)} traps -> "
+          f"{LEAN_OUT.relative_to(ROOT)}, {COVERAGE_OUT.relative_to(ROOT)}")
 
 
 def main() -> None:

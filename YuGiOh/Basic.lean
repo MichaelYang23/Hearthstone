@@ -4,36 +4,48 @@
 和炉石那边一样，一个回合被建模成一个**状态机**：
 
 * `State`：某一时刻的完整局面；
-* `Action`：回合玩家能做的一个动作（通常召唤、盖放、发动魔法、改变表示形式、进入下一阶段、攻击）；
+* `Action`：现在有优先权的一方能做的一个动作（通常召唤、盖放、发动卡、改变表示形式、进入下一阶段、攻击、
+  不再连锁）；
 * `State.step`（见 `Rules.lean`）：执行一个动作，得到新局面，非法动作返回 `none`。
 
 `State` 从**回合玩家**的视角来写：`me` 是回合玩家，`opp` 是对手。
 
 ## 这一阶段建模了什么
 
-只建模回合玩家的**一个回合**，从主要阶段 1 开始，经过战斗阶段，到主要阶段 2；
-**对手不能响应**：没有连锁、陷阱、手坑，也没有诱发效果。这和炉石那边一开始的做法一样：
-先把「我这回合能不能斩杀」这类单人问题做严格，再逐步加入双方互动。
+只建模回合玩家的**一个回合**，从主要阶段 1 开始，经过战斗阶段，到主要阶段 2。
+对手可以**响应**：在响应窗口里发动盖放的陷阱卡、速攻魔法和手卡里的手坑，双方轮流连锁，
+连锁从最后加入的开始结算。所以「这回合能不能斩杀」是一个**双人博弈**的问题：
+回合玩家要找一个打法，使得**无论对手怎么应对**，对手的基本分都会变成 0（见 `Solver.lean` 的 `Wins`）。
 
 规则（见 `Rules.lean`）：
 
 * 通常召唤和盖放（每回合一次；5～6 星要解放 1 只，7 星以上要解放 2 只）；
 * 改变表示形式和反转召唤（每只怪兽每回合一次；这回合召唤、盖放的怪兽和攻击过的怪兽不行）；
-* 发动魔法卡（通常魔法只能在主要阶段发动，速攻魔法在战斗阶段也能发动）；
+* 发动魔法卡（通常魔法只能在自己的主要阶段、没有连锁的时候发动；速攻魔法从手卡发动只能在自己的回合）；
+  发动盖放的陷阱卡和速攻魔法；从手卡发动手坑（丢弃这张卡作为代价）；
+* **响应窗口**：通常召唤、反转召唤成功时，宣言攻击时，进入战斗阶段时，伤害计算时，以及发动卡的时候。
+  回合玩家先得到优先权；双方连续放弃之后，连锁从最后加入的开始结算；
+* **咒文速度**：通常魔法是 1，速攻魔法、通常陷阱、手坑是 2，反击陷阱是 3；
+  只能用速度不低于连锁上最后一张卡的卡来连锁；伤害步骤里只能发动「伤害计算时」的效果和反击陷阱；
 * 战斗：攻击表示的怪兽攻击对方怪兽或直接攻击，攻击里侧守备表示的怪兽时先把它翻开，
-  按攻击力和攻击力（或守备力）计算战斗伤害、破坏怪兽；
+  按攻击力和攻击力（或守备力）计算战斗伤害、破坏怪兽；攻击可以被无效；
 * 先攻玩家的第一个回合不能进行战斗阶段；
-* 一方的基本分（LP）变成 0 就输了。
+* 一方的基本分（LP）变成 0 就输了，即使是在连锁结算的途中。
 
-卡牌：通常怪兽、只有贯穿 / 直接攻击 / 两次攻击这几种能力的效果怪兽，
-以及效果能用 `Effect` 精确表示的魔法卡（见 `RealCards.lean`）。
+卡牌：通常怪兽、只有贯穿 / 直接攻击 / 两次攻击这几种能力的效果怪兽、两种手坑，
+以及效果能用 `Effect` 精确表示的魔法卡和陷阱卡（见 `RealCards.lean`）。
 
 ## 简化（和真实游戏的差别）
 
-* 怪兽区只记录怪兽的顺序，不记录在第几格（这一阶段没有和格子、纵列有关的效果）；
-  魔法与陷阱区不建模：魔法卡发动后直接送去墓地（这一阶段没有永续魔法、装备魔法和盖放）。
+* 怪兽区、魔法与陷阱区只记录卡的顺序，不记录在第几格；回合玩家这回合不盖放魔法陷阱卡，
+  场上盖放的卡都是上一回合以前盖放的，所以都可以发动。
+* 发动的魔法陷阱卡离开手卡或魔法与陷阱区，放在连锁上，结算之后送去墓地；所以已经发动的卡不能被当作对象。
+* 攻击对象在连锁结算之后不在场上了，这次攻击就结束（真实游戏里会「重新选择攻击对象」）。
+* 伤害步骤里只能发动「伤害计算时」的效果和反击陷阱（真实游戏里还可以发动改变攻击力、守备力的效果）。
+* 连锁结算途中特殊召唤的怪兽不开启响应窗口（这一阶段没有响应特殊召唤的卡）。
 * 「死者苏生」特殊召唤的怪兽总是攻击表示。
-* 局面是公开信息：里侧表示的怪兽、对手的手牌和双方卡组的顺序都写在局面里。
+* 不能抽卡的时候就不抽（不会因为卡组没有卡而输）。
+* 局面是公开信息：里侧表示的卡、对手的手牌和双方卡组的顺序都写在局面里。
 -/
 
 namespace YuGiOh
@@ -51,25 +63,34 @@ def Side.other : Side → Side
   | .mine => .opp
   | .opp => .mine
 
-/-- 怪兽卡的数值和能力 -/
-structure MonsterSpec where
-  /-- 等级 -/
-  level : Nat
-  /-- 攻击力（原本攻击力） -/
-  atk : Nat
-  /-- 守备力 -/
-  dfn : Nat
-  /-- 贯穿：攻击守备表示怪兽时，攻击力超过守备力的数值给与对方战斗伤害 -/
-  piercing : Bool := false
-  /-- 可以直接攻击（即使对方场上有怪兽） -/
-  directAttack : Bool := false
-  /-- 每次战斗阶段可以攻击两次 -/
-  doubleAttack : Bool := false
+/-- 卡的效果什么时候能发动（「对方」都是相对于发动的一方） -/
+inductive Trigger where
+  /-- 没有条件：伤害步骤以外，有优先权的任何时候。通常陷阱、速攻魔法 -/
+  | free
+  /-- 对方怪兽宣言攻击时（`direct`：只限直接攻击）。神圣防护罩、速攻稻草人 -/
+  | attack (direct : Bool)
+  /-- 对方通常召唤、反转召唤攻击力 `minAtk` 以上的怪兽时。落穴 -/
+  | summon (minAtk : Nat)
+  /-- 对方怪兽攻击的伤害计算时。栗子球 -/
+  | damageCalc
+  /-- 陷阱卡发动时。盗贼的七道具 -/
+  | trapActivated
+  /-- 对方发动魔法、陷阱卡时。魔宫的贿赂 -/
+  | oppSpellTrap
+  deriving Repr, DecidableEq
+
+/-- 攻击被无效之后的附加效果 -/
+inductive Reward where
+  | none
+  /-- 给与对方那只怪兽攻击力数值的伤害。魔法筒 -/
+  | damage
+  /-- 回复那只怪兽攻击力数值的基本分。吸收盾 -/
+  | heal
   deriving Repr, DecidableEq
 
 /--
-魔法卡的效果：一个很小的领域专用语言。和炉石那边一样，效果是**数据**，
-它的含义只由 `Rules.lean` 里的 `State.resolve` 给出。
+卡的效果：一个很小的领域专用语言。和炉石那边一样，效果是**数据**，
+它的含义只由 `Rules.lean` 里的 `State.resolve` 给出。「自己」「对方」都是相对于发动效果的一方。
 -/
 inductive Effect where
   /-- 自己从卡组抽 `n` 张（卡组不足 `n` 张时不能发动）。强欲之壶 -/
@@ -85,10 +106,58 @@ inductive Effect where
   | pump (n : Nat)
   /-- 以场上 1 只表侧表示怪兽为对象，变成里侧守备表示。月之书 -/
   | toFaceDown
-  /-- 以对方场上 1 只守备表示怪兽为对象，变成攻击表示（里侧的翻成表侧）。 -/
+  /-- 以对方场上 1 只守备表示怪兽为对象，变成攻击表示（里侧的翻成表侧）。『守备』封禁 -/
   | toAttack
   /-- 以双方墓地 1 只怪兽为对象，在自己场上特殊召唤（攻击表示）。死者苏生 -/
   | reborn
+  /-- 破坏自己（`mine`）和 / 或对方（`opp`）的魔法与陷阱区的全部卡。大风暴、鹰身女妖的羽毛扫。
+  范围内没有卡时不能发动。 -/
+  | destroySpellTraps (mine opp : Bool)
+  /-- 以场上 1 张魔法陷阱卡为对象，破坏（`banish` 为真时除外）。旋风 -/
+  | removeSpellTrap (banish : Bool)
+  /-- 对方场上攻击表示（`attackPos`）或守备表示（否则）的怪兽全部破坏（`banish` 为真时除外）。
+  神圣防护罩 -反射镜力- -/
+  | massRemoval (attackPos banish : Bool)
+  /-- 以攻击的怪兽为对象，破坏（`banish` 为真时除外），之后给与对方 `burn` 伤害。炸裂装甲、次元幽闭 -/
+  | removeAttacker (banish : Bool) (burn : Nat)
+  /-- 以攻击的怪兽为对象，攻击无效（`endBattle` 为真时之后结束战斗阶段），再按 `reward` 附加效果。
+  攻击无力化、速攻稻草人、魔法筒 -/
+  | negateAttack (endBattle : Bool) (reward : Reward)
+  /-- 以召唤的那只怪兽为对象，破坏。落穴 -/
+  | destroySummoned
+  /-- 这回合对方不能宣言攻击。威吓之咆哮 -/
+  | noAttacks
+  /-- 这回合自己不受战斗伤害，自己的怪兽不会被战斗破坏。和睦的使者 -/
+  | waboku
+  /-- 这次战斗自己不受战斗伤害。栗子球 -/
+  | noBattleDamage
+  /-- 连锁上前一张卡的发动无效并破坏（`bribe` 为真时，那张卡的控制者抽 1 张）。盗贼的七道具、魔宫的贿赂 -/
+  | negateActivation (bribe : Bool)
+  deriving Repr, DecidableEq
+
+/-- 发动的代价 -/
+inductive Cost where
+  | none
+  /-- 支付 `n` 基本分。盗贼的七道具 -/
+  | payLP (n : Nat)
+  deriving Repr, DecidableEq
+
+/-- 怪兽卡的数值和能力 -/
+structure MonsterSpec where
+  /-- 等级 -/
+  level : Nat
+  /-- 攻击力（原本攻击力） -/
+  atk : Nat
+  /-- 守备力 -/
+  dfn : Nat
+  /-- 贯穿：攻击守备表示怪兽时，攻击力超过守备力的数值给与对方战斗伤害 -/
+  piercing : Bool := false
+  /-- 可以直接攻击（即使对方场上有怪兽） -/
+  directAttack : Bool := false
+  /-- 每次战斗阶段可以攻击两次 -/
+  doubleAttack : Bool := false
+  /-- 手坑：在手卡里、满足时点时，丢弃这张卡发动的效果（速度 2）。栗子球、速攻稻草人 -/
+  handTrap : Option (Trigger × Effect) := none
   deriving Repr, DecidableEq
 
 /-- 卡的种类 -/
@@ -96,10 +165,12 @@ inductive CardKind where
   /-- 怪兽卡 -/
   | monster (spec : MonsterSpec)
   /-- 魔法卡：`quick` 为真是速攻魔法，否则是通常魔法 -/
-  | spell (quick : Bool) (effect : Effect)
+  | spell (quick : Bool) (effect : Effect) (cost : Cost := .none)
+  /-- 陷阱卡：`counter` 为真是反击陷阱，否则是通常陷阱 -/
+  | trap (counter : Bool) (trigger : Trigger) (effect : Effect) (cost : Cost := .none)
   deriving Repr, DecidableEq
 
-/-- 一张卡（在手卡、卡组或墓地里） -/
+/-- 一张卡（在手卡、卡组、墓地或者除外状态） -/
 structure Card where
   name : String
   kind : CardKind
@@ -117,6 +188,8 @@ inductive Position where
 
 /-- 场上的一只怪兽 -/
 structure Monster where
+  /-- 编号：场上的每张卡有不同的编号，连锁上的卡用它记住对象（对象离场再回来就是另一张卡了） -/
+  id : Nat := 0
   name : String
   spec : MonsterSpec
   pos : Position := .attack
@@ -129,8 +202,14 @@ structure Monster where
   /-- 这回合已经手动改变过表示形式（包括反转召唤） -/
   posChanged : Bool := false
   /-- 这只怪兽的持有者是控制者的对手（比如用死者苏生从对方墓地特殊召唤的）。
-  离场时回到持有者的墓地。 -/
+  离场时回到持有者的墓地（或者除外）。 -/
   foreign : Bool := false
+  deriving Repr, DecidableEq
+
+/-- 魔法与陷阱区里盖放的一张卡（都是上一回合以前盖放的，所以都可以发动） -/
+structure SetCard where
+  id : Nat := 0
+  card : Card
   deriving Repr, DecidableEq
 
 /-- 一名玩家 -/
@@ -142,10 +221,20 @@ structure Player where
   deck : List Card := []
   /-- 怪兽区，从左往右 -/
   monsters : List Monster := []
+  /-- 魔法与陷阱区里盖放的卡 -/
+  spellTraps : List SetCard := []
   /-- 墓地，按送去的顺序 -/
   grave : List Card := []
+  /-- 除外的卡 -/
+  banished : List Card := []
   /-- 这回合已经通常召唤或盖放过 -/
   normalSummoned : Bool := false
+  /-- 这回合不能宣言攻击（威吓之咆哮） -/
+  cannotAttack : Bool := false
+  /-- 这回合不受战斗伤害（和睦的使者） -/
+  noBattleDamage : Bool := false
+  /-- 这回合怪兽不会被战斗破坏（和睦的使者） -/
+  battleProtected : Bool := false
   deriving Repr, DecidableEq
 
 /-- 回合中的阶段。抽卡阶段和准备阶段这一阶段没有可做的选择，从主要阶段 1 开始。 -/
@@ -155,6 +244,61 @@ inductive Phase where
   | main2
   deriving Repr, DecidableEq
 
+/-- 进行中的攻击处在哪一步 -/
+inductive AttackStep where
+  /-- 刚宣言攻击（战斗步骤），响应攻击宣言的窗口 -/
+  | declared
+  /-- 伤害计算前，响应伤害计算的窗口 -/
+  | damageCalc
+  deriving Repr, DecidableEq
+
+/-- 一次进行中的攻击（怪兽用编号记住） -/
+structure Attack where
+  attacker : Nat
+  /-- `none` 是直接攻击 -/
+  target : Option Nat
+  step : AttackStep := .declared
+  /-- 这次战斗被攻击的一方不受战斗伤害（栗子球） -/
+  noDamage : Bool := false
+  deriving Repr, DecidableEq
+
+/-- 打开响应窗口的事件 -/
+inductive Event where
+  /-- 开放状态下发动了一张卡 -/
+  | activation
+  /-- 通常召唤（`flip` 为假）或反转召唤（`flip` 为真）了编号为 `id` 的怪兽 -/
+  | summoned (id : Nat) (flip : Bool)
+  /-- 宣言了攻击（见 `State.attack`） -/
+  | attackDeclared
+  /-- 进入了战斗阶段 -/
+  | battleStart
+  /-- 伤害计算前 -/
+  | damageCalc
+  deriving Repr, DecidableEq
+
+/-- 连锁上记住的对象：场上的卡用编号，墓地的卡用位置和卡本身，
+连锁上的一环用它是第几环（从 0 开始，最早发动的是 0）和发动它的一方 -/
+inductive Ref where
+  | monster (id : Nat)
+  | spellTrap (id : Nat)
+  | grave (side : Side) (idx : Nat) (card : Card)
+  | link (n : Nat) (who : Side)
+  deriving Repr, DecidableEq
+
+/-- 连锁上的一环 -/
+structure Link where
+  /-- 发动的一方 -/
+  who : Side
+  /-- 发动的卡（结算之后送去墓地）；手坑是怪兽效果，卡已经作为代价丢弃了，这里是 `none` -/
+  card : Option Card
+  effect : Effect
+  /-- 咒文速度 -/
+  speed : Nat
+  /-- 是陷阱卡的发动（盗贼的七道具只能无效陷阱卡） -/
+  isTrap : Bool
+  ref : Option Ref
+  deriving Repr, DecidableEq
+
 /-- 一个局面 -/
 structure State where
   me : Player
@@ -162,24 +306,40 @@ structure State where
   phase : Phase := .main1
   /-- 这是先攻玩家的第一个回合：不能进行战斗阶段 -/
   firstTurn : Bool := false
+  /-- 下一张上场的卡用的编号 -/
+  nextId : Nat := 0
+  /-- 进行中的攻击 -/
+  battle : Option Attack := none
+  /-- 打开着的响应窗口；`none` 是开放状态（回合玩家可以自由行动） -/
+  window : Option Event := none
+  /-- 连锁，最后加入的在最前面 -/
+  chain : List Link := []
+  /-- 现在有优先权的一方 -/
+  priority : Side := .mine
+  /-- 最后一次发动之后（或者窗口打开之后）连续放弃的次数；到 2 次就结算连锁、关闭窗口 -/
+  passes : Nat := 0
   deriving Repr, DecidableEq
 
-/-- 效果的对象 -/
+/-- 效果的对象（动作里用位置指定） -/
 inductive Target where
   /-- `side` 一方怪兽区的第 `idx` 只怪兽（从 0 开始） -/
   | monster (side : Side) (idx : Nat)
   /-- `side` 一方墓地的第 `idx` 张卡 -/
   | grave (side : Side) (idx : Nat)
+  /-- `side` 一方魔法与陷阱区的第 `idx` 张卡 -/
+  | spellTrap (side : Side) (idx : Nat)
   deriving Repr, DecidableEq
 
-/-- 回合玩家的一个动作 -/
+/-- 有优先权的一方的一个动作 -/
 inductive Action where
   /-- 通常召唤第 `idx` 张手卡，解放自己怪兽区的 `tributes` 这几只怪兽（编号从小到大） -/
   | summon (idx : Nat) (tributes : List Nat)
   /-- 把第 `idx` 张手卡里侧守备表示盖放，解放 `tributes` -/
   | set (idx : Nat) (tributes : List Nat)
-  /-- 发动第 `idx` 张手卡（魔法卡），对象是 `target` -/
+  /-- 发动第 `idx` 张手卡（魔法卡，或者手坑），对象是 `target` -/
   | activate (idx : Nat) (target : Option Target)
+  /-- 发动魔法与陷阱区里盖放的第 `idx` 张卡，对象是 `target` -/
+  | activateSet (idx : Nat) (target : Option Target)
   /-- 改变自己第 `idx` 只怪兽的表示形式（里侧守备表示的是反转召唤） -/
   | changePosition (idx : Nat)
   /-- 从主要阶段 1 进入战斗阶段 -/
@@ -188,6 +348,8 @@ inductive Action where
   | toMain2
   /-- 自己第 `idx` 只怪兽攻击对方第 `target` 只怪兽；`none` 是直接攻击 -/
   | attack (idx : Nat) (target : Option Nat)
+  /-- 不发动（放弃这次优先权） -/
+  | pass
   deriving Repr, DecidableEq
 
 /-! ## 小工具 -/
@@ -234,19 +396,27 @@ def Monster.atk (m : Monster) : Nat := m.spec.atk + m.atkBonus
 
 def Monster.dfn (m : Monster) : Nat := m.spec.dfn
 
+def Monster.faceUp (m : Monster) : Bool := m.pos != .faceDown
+
 /-- 离场时变成的卡 -/
 def Monster.toCard (m : Monster) : Card := { name := m.name, kind := .monster m.spec }
 
-/-- 从卡摆出一只怪兽（摆残局用；不是这回合召唤的） -/
+/-- 从卡摆出一只怪兽（摆残局用；不是这回合召唤的）。编号由 `State.setup` 统一分配。 -/
 def Card.toMonster (c : Card) (pos : Position := .attack) : Monster :=
   match c.kind with
   | .monster spec => { name := c.name, spec, pos }
-  | .spell _ _ => { name := c.name, spec := { level := 0, atk := 0, dfn := 0 }, pos }
+  | _ => { name := c.name, spec := { level := 0, atk := 0, dfn := 0 }, pos }
+
+/-- 盖放一张卡（摆残局用） -/
+def Card.toSet (c : Card) : SetCard := { card := c }
 
 def Card.isMonster (c : Card) : Bool :=
   match c.kind with
   | .monster _ => true
-  | .spell _ _ => false
+  | _ => false
+
+/-- 这一方场上编号为 `id` 的怪兽 -/
+def Player.monster? (p : Player) (id : Nat) : Option Monster := p.monsters.find? (·.id == id)
 
 def Player.lost (p : Player) : Bool := p.lp == 0
 
@@ -257,5 +427,22 @@ def State.gameOver (s : State) : Bool := s.me.lost || s.opp.lost
 def State.wins (s : State) : Bool := s.opp.lost && !s.me.lost
 
 def State.isMain (s : State) : Bool := s.phase == .main1 || s.phase == .main2
+
+/-- 开放状态：没有响应窗口，回合玩家可以自由行动 -/
+def State.isOpen (s : State) : Bool := s.window.isNone
+
+/-- 给场上的卡分配编号（摆残局用）：双方的怪兽和盖放的卡按顺序编号 0, 1, 2, ... -/
+def State.setup (me opp : Player) (firstTurn : Bool := false) : State :=
+  let n1 := me.monsters.length
+  let n2 := n1 + me.spellTraps.length
+  let n3 := n2 + opp.monsters.length
+  let n4 := n3 + opp.spellTraps.length
+  let numberM := fun (base : Nat) (l : List Monster) =>
+    (l.zipIdx base).map fun (m, i) => { m with id := i }
+  let numberS := fun (base : Nat) (l : List SetCard) =>
+    (l.zipIdx base).map fun (c, i) => { c with id := i }
+  { me := { me with monsters := numberM 0 me.monsters, spellTraps := numberS n1 me.spellTraps }
+    opp := { opp with monsters := numberM n2 opp.monsters, spellTraps := numberS n3 opp.spellTraps }
+    firstTurn, nextId := n4 }
 
 end YuGiOh
