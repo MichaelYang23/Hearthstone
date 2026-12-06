@@ -238,7 +238,7 @@ def plain(text: str, cjk: bool = False) -> str:
 #   ("target", scope, hits)  ("all", group, hits)  ("draw", n)  ("armor", n)
 #   ("summon", n, token ident, for the opponent)
 # and a hit is ("damage", n) / ("heal", n) / ("buff", atk, hp) / ("freeze",) / ("temp", atk) /
-# ("immune",).
+# ("immune",) / ("silence",).
 # A card text is a sequence of sentences; each sentence is one clause, and the clauses
 # are chained with `Effect.both` (resolved in order).
 
@@ -261,6 +261,9 @@ FREEZE_SCOPES = {"a character": "character", "a minion": "minion", "an enemy": "
 FREEZE_GROUPS = {"all enemy minions": "enemyMinionsOnly", "all minions": "allMinions",
                  "all enemies": "enemies"}
 BUFF_SCOPES = {"a minion": "minion", "a friendly minion": "friendlyMinion"}
+SILENCE_SCOPES = {"a minion": "minion", "an enemy minion": "enemyMinion", "a friendly minion": "friendlyMinion"}
+SILENCE_GROUPS = {"all minions": "allMinions", "all enemy minions": "enemyMinionsOnly",
+                  "all friendly minions": "myMinionsOnly"}
 COUNT_WORDS = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6,
                "seven": 7}
 
@@ -341,6 +344,16 @@ def parse_clause(c: str, owner: str = ""):
         if where in GROUPS and freeze != " and freeze it":
             return ("all", GROUPS[where], hits)
         return None
+    if m := re.fullmatch(r"silence (all (?:enemy |friendly )?minions)(?:, then give them \+(\d+)/\+(\d+))?", c):
+        hits = [("silence",)] + ([("buff", int(m[2]), int(m[3]))] if m[2] else [])
+        return ("all", SILENCE_GROUPS[m[1]], hits)
+    if m := re.fullmatch(r"silence (.*?)(?:, then (deal (\d+) damage to it|give it \+(\d+) health))?", c):
+        hits = [("silence",)]
+        if m[3]:
+            hits.append(("damage", int(m[3])))
+        elif m[4]:
+            hits.append(("buff", 0, int(m[4])))
+        return ("target", SILENCE_SCOPES[m[1]], hits) if m[1] in SILENCE_SCOPES else None
     if m := re.fullmatch(r"freeze (.*)", c):
         if m[1] in FREEZE_SCOPES:
             return ("target", FREEZE_SCOPES[m[1]], [("freeze",)])
@@ -403,7 +416,8 @@ def parse_effect(text: str, owner: str = "") -> list | None:
 def lean_hit(h: tuple) -> str:
     return {"damage": lambda: f".damage {h[1]}", "heal": lambda: f".heal {h[1]}",
             "buff": lambda: f".buff {h[1]} {h[2]}", "freeze": lambda: ".freeze",
-            "temp": lambda: f".tempAtk {h[1]}", "immune": lambda: ".immune"}[h[0]]()
+            "temp": lambda: f".tempAtk {h[1]}", "immune": lambda: ".immune",
+            "silence": lambda: ".silence"}[h[0]]()
 
 
 def lean_clause(c: tuple) -> str:
@@ -454,12 +468,12 @@ SUMMON = re.compile(rf"summon ({'|'.join(COUNT_WORDS)}) (\d+)/(\d+) ([a-z' -]+?)
 # Mechanics that may appear on an imported card. Anything else rules the card out.
 MINION_MECHANICS = {m for m, _ in KEYWORDS.values()} | {"SPELLPOWER", "BATTLECRY", "DEATHRATTLE", "FREEZE",
                                                      "TRIGGER_VISUAL", "AURA", "ADJACENT_BUFF"}
-SPELL_MECHANICS = {"FREEZE"}
+SPELL_MECHANICS = {"FREEZE", "SILENCE"}
 WEAPON_MECHANICS = {m for m, _ in WEAPON_KEYWORDS.values()} | {"BATTLECRY", "DEATHRATTLE", "FREEZE"}
 # Split-damage spells carry ImmuneToSpellpower: spell damage adds missiles instead.
 RANDOM_SPELL_MECHANICS = {"ImmuneToSpellpower"}
-# Combo, Choose One and Secret are handled before the card's type (see `translate`).
-CARD_MECHANICS = {"COMBO", "CHOOSE_ONE", "SECRET"}
+# Combo, Choose One, Secret, Overload and Discover are handled before the card's type (see `translate`).
+CARD_MECHANICS = {"COMBO", "CHOOSE_ONE", "SECRET", "OVERLOAD", "DISCOVER"}
 ALLOWED_MECHANICS = MINION_MECHANICS | SPELL_MECHANICS | RANDOM_SPELL_MECHANICS | WEAPON_MECHANICS | CARD_MECHANICS
 
 BOLD_KEYWORD = re.compile(r"\s*<b>([^<:]+)</b>[.,]?")
@@ -584,13 +598,85 @@ ZH_NUMERALS = {"二": 2, "两": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七"
 @dataclass
 class Translation:
     kind: str  # Lean term of type CardKind
+    overload: int = 0
+    discover: str | None = None  # Lean term of type Discover
+
+
+# The ways an Overload is written: "<b>Overload:</b> (2)", "<b><b>Overload</b>:</b> (2)",
+# "<b>Overload</b>: (2)", "<b>Windfury, Overload:</b> (2)". The overload is the last thing on the card.
+OVERLOAD_TAIL = re.compile(r"(.*?)\s*<b>Overload:</b>\s*\((\d+)\)\s*", re.S)
+OVERLOAD_IN_KEYWORDS = re.compile(r"(.*?),\s*Overload:</b>\s*\((\d+)\)\s*", re.S)
+
+
+def split_overload(card: dict, raw: str) -> tuple[str, int] | None:
+    """The card text without its Overload and the number of locked crystals, or None
+    if the Overload is written anywhere but at the end, or disagrees with the card's data."""
+    n = card.get("overload", 0)
+    if not n:
+        return (raw, 0) if "overload" not in plain(raw).lower() else None
+    raw = raw.replace("<b><b>Overload</b>:</b>", "<b>Overload:</b>").replace("<b>Overload</b>:", "<b>Overload:</b>")
+    if m := OVERLOAD_TAIL.fullmatch(raw):
+        rest = m[1]
+    elif m := OVERLOAD_IN_KEYWORDS.fullmatch(raw):
+        rest = m[1] + "</b>"
+    else:
+        return None
+    if int(m[2]) != n or "overload" in plain(rest).lower():
+        return None
+    return rest, n
+
+
+# What a Discover offers ("discover a spell", "discover a copy of a minion in your deck"):
+# phrase -> (Lean `DiscoverSource`, Lean `CardFilter`). Discovers from other classes, of a minion
+# type or with a changed cost are not modelled.
+DISCOVER_FILTERS = {"card": ".any", "spell": ".spell", "minion": ".minion", "weapon": ".weapon",
+                    "taunt minion": ".tauntMinion"}
+
+
+def parse_discover(text: str) -> str | None:
+    """"a spell." / "a 3-cost card." / "a card from your deck." -> the Lean `Discover`, or None."""
+    if m := re.fullmatch(r"a (\d+)-cost card\.", text):
+        source, filt = ".pool", f"(.cost {m[1]})"
+    elif m := re.fullmatch(r"a copy of an? (card|spell|minion|weapon) in your deck\.", text):
+        source, filt = ".deckCopy", DISCOVER_FILTERS[m[1]]
+    elif m := re.fullmatch(r"an? (card|spell|minion|weapon) from your deck\.", text):
+        source, filt = ".deck", DISCOVER_FILTERS[m[1]]
+    elif m := re.fullmatch(r"an? (card|spell|minion|weapon|taunt minion)\.", text):
+        source, filt = ".pool", DISCOVER_FILTERS[m[1]]
+    else:
+        return None
+    return f"{{ source := {source}, filter := {filt} }}"
+
+
+def split_discover(card: dict, raw: str, mechanics: set) -> tuple[str, set, str] | None:
+    """A card whose last effect is a Discover, as (the text before it, its mechanics, the Lean
+    `Discover`), or None. A minion's battlecry must be the Discover alone (the minion keeps its
+    keywords); a spell may have other effects before it ("Deal $2 damage. Discover a spell.")."""
+    if card["type"] == "MINION":
+        keywords, rest_raw = leading_keywords(raw)
+        m = re.fullmatch(r"battlecry: discover (.*)", plain(rest_raw).lower())
+        if m is None or "BATTLECRY" not in mechanics:
+            return None
+        base_raw, mechanics, what = "".join(f"<b>{k}</b> " for k in keywords), mechanics - {"BATTLECRY"}, m[1]
+    elif card["type"] == "SPELL":
+        m = re.fullmatch(r"(.*?)\s*<b>Discover</b>(.*)", raw.replace("[x]", ""), re.S)
+        if m is None:
+            return None
+        base_raw, what = m[1], plain(m[2]).lower()
+    else:
+        return None
+    disc = parse_discover(what)
+    if disc is None or "discover" in plain(base_raw).lower():
+        return None
+    return base_raw, mechanics - {"DISCOVER"}, disc
 
 
 def translate(card: dict) -> Translation | None:
-    """The Lean `CardKind` of a card, or None if the engine cannot represent it exactly."""
+    """The Lean `CardKind` of a card (with its Overload and Discover), or None if the engine
+    cannot represent it exactly."""
     if card["type"] not in ("MINION", "SPELL", "WEAPON"):
         return None
-    if any(k in card for k in ("overload", "hideStats", "hideCost", "questReward")):
+    if any(k in card for k in ("hideStats", "hideCost", "questReward")):
         return None
     mechanics = set(card.get("mechanics", []))
     raw = card.get("text", {}).get("enUS", "").replace("</b>&", "</b>")  # see `plain`
@@ -603,13 +689,35 @@ def translate(card: dict) -> Translation | None:
     zh = re.sub(r"抽([二两三四五六七八九十])张", lambda m: f"抽{ZH_NUMERALS[m[1]]}张", zh)
     if sorted(re.findall(r"\d+", text)) != sorted(re.findall(r"\d+", zh)):
         return None
+    if ("OVERLOAD" in mechanics) != bool(card.get("overload")):
+        return None
+    split = split_overload(card, raw)
+    if split is None:
+        return None
+    raw, overload = split
+    mechanics -= {"OVERLOAD"}
+    discover = None
+    if "DISCOVER" in mechanics:
+        if mechanics & {"COMBO", "CHOOSE_ONE", "SECRET"}:
+            return None
+        split = split_discover(card, raw, mechanics)
+        if split is None:
+            return None
+        raw, mechanics, discover = split
+        if card["type"] == "SPELL" and not plain(raw):
+            # A spell that only discovers: its effect is nothing (drawing no card).
+            return None if mechanics else Translation(".spell (.draw 0)", overload, discover)
+    elif "discover" in plain(raw).lower():
+        return None
     if "COMBO" in mechanics:
-        return translate_combo(card, raw, mechanics - {"COMBO"})
-    if "CHOOSE_ONE" in mechanics:
-        return translate_choose(card, raw, mechanics - {"CHOOSE_ONE"})
-    if "SECRET" in mechanics:
-        return translate_secret(card, raw, mechanics - {"SECRET"})
-    return translate_plain(card, raw, mechanics)
+        tr = translate_combo(card, raw, mechanics - {"COMBO"})
+    elif "CHOOSE_ONE" in mechanics:
+        tr = translate_choose(card, raw, mechanics - {"CHOOSE_ONE"})
+    elif "SECRET" in mechanics:
+        tr = translate_secret(card, raw, mechanics - {"SECRET"})
+    else:
+        tr = translate_plain(card, raw, mechanics)
+    return None if tr is None else Translation(tr.kind, overload, discover)
 
 
 def translate_plain(card: dict, raw: str, mechanics: set) -> Translation | None:
@@ -634,6 +742,9 @@ def translate_plain(card: dict, raw: str, mechanics: set) -> Translation | None:
         if any(not mark.startswith("$") for mark in damage_marks(raw)):
             return None
         if ("FREEZE" in mechanics) != (("freeze",) in hits_of(clauses)):
+            return None
+        # Not every silencing spell carries the SILENCE tag, but every tagged one silences.
+        if "SILENCE" in mechanics and ("silence",) not in hits_of(clauses):
             return None
         return Translation(f".spell ({lean_effect(clauses)})")
 
@@ -1053,7 +1164,11 @@ TYPE_ZH = {"MINION": "随从", "SPELL": "法术", "HERO": "英雄", "WEAPON": "�
 class Entry:
     ident: str
     cards: list[dict]  # all printings with this translation, preferred printing first
-    kind: str
+    tr: Translation
+
+    @property
+    def kind(self) -> str:
+        return self.tr.kind
 
 
 def group_entries(cards: list[dict]) -> list[Entry]:
@@ -1062,7 +1177,7 @@ def group_entries(cards: list[dict]) -> list[Entry]:
         tr = translate(c)
         if tr is None:
             continue
-        key = (c["cost"], tr.kind, c["name"]["zhCN"])
+        key = (c["cost"], tr.kind, tr.overload, tr.discover, c["name"]["zhCN"])
         by_name[camel(c["name"]["enUS"])].setdefault(key, []).append(c)
 
     entries = []
@@ -1071,7 +1186,7 @@ def group_entries(cards: list[dict]) -> list[Entry]:
         groups.sort(key=lambda g: rank(g[0]))
         for i, g in enumerate(groups):
             name = ident if i == 0 else f"{ident}_{g[0]['set'].lower()}"
-            entries.append(Entry(name, g, translate(g[0]).kind))
+            entries.append(Entry(name, g, translate(g[0])))
     names = [e.ident for e in entries]
     dup = [n for n, k in Counter(names).items() if k > 1]
     if dup:
@@ -1115,6 +1230,12 @@ def render_lean(entries: list[Entry], hero_powers: list[tuple[str, dict, str]], 
         "连击牌和抉择牌写成两半（`.combo 平时 连击` / `.choose 第一种 第二种`），每一半都按普通卡牌的模板",
         "翻译：随从的连击效果写成战吼，「连击：获得+1/+1」写成更高的身材；抉择「变形成为……」的随从",
         "保留原来的卡名。奥秘写成 `.secret`，它的 `name` 也是中文卡名（同名的奥秘不能同时生效）。",
+        "",
+        "过载写在 `overload` 里（「过载：（2）」必须是描述的最后一句）。发现写在 `discover` 里，",
+        "必须是卡牌的最后一个效果：随从的战吼只能是发现本身，法术可以先有别的效果",
+        "（「造成2点伤害。发现一张法术牌。」）；只有发现的法术，效果写成 `.draw 0`（什么也不做）。",
+        "收录的发现只有这几种：从卡池（残局给出的 `Player.pool`）发现法术、随从、武器、",
+        "某个费用的牌或嘲讽随从；从牌库发现（抽出选中的牌）；发现牌库中的牌的复制。",
         "",
         "召唤的衍生物在 `Tokens` 里：它的描述必须只有引擎支持的关键词，",
         "而且数据里同名同身材的衍生物必须只有这一种（见 `scripts/import_cards.py` 的 `find_token`）。",
@@ -1186,7 +1307,9 @@ def render_lean(entries: list[Entry], hero_powers: list[tuple[str, dict, str]], 
         out.append(f"卡牌 id：{printings} -/")
         out.append(f"def {e.ident} : Card :=")
         out.append(f"  {{ name := {lean_string(c['name']['zhCN'])}, cost := {c['cost']},")
-        out.append(f"    kind := {e.kind} }}")
+        extra = (f",\n    overload := {e.tr.overload}" if e.tr.overload else "") + \
+            (f",\n    discover := some {e.tr.discover}" if e.tr.discover else "")
+        out.append(f"    kind := {e.kind}{extra} }}")
         out.append("")
     out.append("/-- 收录的所有卡牌（每个定义一项） -/")
     out.append("def all : List Card :=")
@@ -1262,11 +1385,15 @@ def render_coverage(cards: list[dict], entries: list[Entry], hero_powers: list[d
                       for prefix, label in ((".combo", "连击"), (".choose", "抉择"), (".secret", "奥秘"))
                       if e.kind.startswith(prefix))
     special["光环随从"] = sum(len(e.cards) for e in entries if "aura := some" in e.kind)
+    special["过载"] = sum(len(e.cards) for e in entries if e.tr.overload)
+    special["发现"] = sum(len(e.cards) for e in entries if e.tr.discover)
+    special["沉默"] = sum(len(e.cards) for e in entries if ".silence" in e.kind)
     L += [
         "",
         f"已收录 {len(imported)} 张（{len(entries)} 个定义；同一张卡的不同版本合并成一个定义）："
         + "，".join(f"{k} {v} 张" for k, v in imp_type.most_common()) + "。"
-        + "其中" + "，".join(f"{k} {special[k]} 张" for k in ("连击", "抉择", "奥秘", "光环随从")) + "。",
+        + "其中" + "，".join(f"{k} {special[k]} 张" for k in ("连击", "抉择", "奥秘", "光环随从", "过载", "发现", "沉默"))
+        + "。",
         "",
         "## 下一步加什么机制",
         "",
