@@ -6,17 +6,21 @@ import Hearthstone.Solver
 
 定义一个「预算」：
 
-  `budget s = 3 × (手牌数 + 牌库数) + 我方随从剩余的攻击次数之和`
+  `budget s = 5 × (手牌数 + 牌库数) + 我方随从还能带来的攻击次数之和 + 英雄剩余的行动`
 
-其中一个随从剩余的攻击次数（`Minion.attacksLeft`，定义在 `Frame.lean`）是
-「每回合最多攻击次数（风怒为 2，否则为 1）− 本回合已经攻击的次数」；
-有召唤失调、又没有冲锋和突袭的随从为 0（不考虑冻结，这样只会让上界更松）。
+其中一个随从还能带来的攻击次数（`Minion.pot`，定义在 `Frame.lean`）是它本回合剩余的攻击次数
+（「每回合最多攻击次数（风怒为 2，否则为 1）− 本回合已经攻击的次数」；
+有召唤失调、又没有冲锋和突袭的随从为 0；不考虑冻结，这样只会让上界更松），
+有复生时再加 2（复生回来的随从可能有冲锋和风怒）；
+英雄剩余的行动（`Player.heroBudget`）是「2 − 英雄本回合攻击的次数」加上「英雄技能还没用过时的 1」。
 证明了**每个合法动作都让预算严格减少**（`State.step_budget`）：
 
-* 出牌：这张牌离开手牌（-3）；如果是随从，多一个随从，剩余攻击次数最多 +2（风怒）；
+* 出牌：这张牌离开手牌（-5）；如果是随从，多一个随从，最多 +4（风怒 + 复生）；
   抽牌只是把牌从牌库移到手牌（或者爆掉），不会增加预算；
 * 攻击：攻击者的攻击次数 +1（-1）；伤害、治疗、冻结、吸血、增益都不改变攻击次数；
+* 英雄攻击：英雄的攻击次数 +1（-1）；英雄技能：用掉了（-1）；装备武器不改变预算；
 * 召唤的衍生物有召唤失调、没有冲锋和突袭，剩余攻击次数为 0；
+* 复生回来的随从用掉了复生（-2），自己最多带来 2 次攻击；
 * 触发器、亡语、死亡结算都满足 `Frame.lean` 的框架关系，不会增加预算。
 
 于是任何合法的动作序列长度都不超过 `budget s`（`State.run_length_le`）。
@@ -53,64 +57,57 @@ theorem potential_markAttacked {l : List Minion} {i : Nat} {m : Minion}
       simp only [List.getElem?_cons_zero, Option.some.injEq] at hm
       subst hm
       have := Minion.markAttacked_attacksLeft x hlt
-      simp only [updateAt, potential]
+      simp only [updateAt, potential, List.map_cons, List.sum_cons, Minion.pot] at this ⊢
       omega
     | succ i =>
       simp only [List.getElem?_cons_succ] at hm
       have := ih hm
-      simp only [updateAt, potential]
+      simp only [updateAt, potential, List.map_cons, List.sum_cons] at this ⊢
       omega
 
 theorem State.attackOk_attacksLeft {s : State} {m : Minion} {d : Target}
     (h : s.attackOk m d = true) : 0 < m.attacksLeft := by
-  unfold State.attackOk at h
-  split at h
-  · exact Minion.canAttack_attacksLeft (Bool.and_eq_true _ _ ▸ h).1
-  · split at h
-    · contradiction
-    · simp only [Bool.and_eq_true] at h
-      exact Minion.canAttack_attacksLeft h.1.1
-  · contradiction
+  obtain ⟨b, hb⟩ := State.targetOk_can h
+  exact Minion.canAttack_attacksLeft hb
 
 /-! ## 预算 -/
 
 /-- 本回合剩余动作数的上界 -/
-def State.budget (s : State) : Nat := 3 * s.me.cards + potential s.me.board
+def State.budget (s : State) : Nat := 5 * s.me.cards + potential s.me.board + s.me.heroBudget
 
 /-- 满足框架关系的操作不增加预算 -/
 theorem State.Le.budget {s t : State} (h : State.Le s t) : t.budget ≤ s.budget := by
   have := h.me.cards
   have := h.me.pot
+  have := h.me.hb
   unfold State.budget
   omega
 
-theorem State.summon_budget (s : State) (m : Minion) : (s.summon m).budget ≤ s.budget + 2 := by
-  show 3 * s.me.cards + potential (s.me.board ++ [m]) ≤ 3 * s.me.cards + potential s.me.board + 2
+theorem State.summon_budget (s : State) (m : Minion) : (s.summon m).budget ≤ s.budget + 4 := by
+  show 5 * s.me.cards + potential (s.me.board ++ [m]) + s.me.heroBudget ≤
+    5 * s.me.cards + potential s.me.board + s.me.heroBudget + 4
   rw [potential_append]
   have := potential_singleton_le m
   omega
 
 theorem State.resolveCard_budget (s : State) (c : Card) (t : Option Target) :
-    (s.resolveCard c t).budget ≤ s.budget + 2 := by
-  unfold State.resolveCard
+    (s.resolveCard c t).budget ≤ s.budget + 4 := by
+  have h := (s.resolveCard_le c t).budget
+  revert h
   split
-  · rename_i e _
-    have := ((s.fireEvent_le .friendly .castSpell).trans
-      (Effect.apply_le (e.boost s.me.spellDamage) t _)).budget
-    omega
   · rename_i spec _
-    split
-    · exact State.summon_budget s _
-    · rename_i e _
-      have := (Effect.apply_le e t (s.summon (Minion.ofSpec c.name spec))).budget
-      have := State.summon_budget s (Minion.ofSpec c.name spec)
-      omega
-  · omega
+    intro h
+    have := State.summon_budget s (Minion.ofSpec c.name spec)
+    omega
+  · intro h
+    omega
 
-/-- 支付费用、把牌移出手牌，预算恰好减 3 -/
+/-- 支付费用、把牌移出手牌，预算恰好减 5 -/
 theorem State.spend_budget {s : State} {i : Nat} (hi : i < s.me.hand.length) (c : Card) :
-    (s.spend i c).budget + 3 = s.budget := by
-  simp only [State.budget, State.spend, Player.cards, List.length_eraseIdx_of_lt hi]
+    (s.spend i c).budget + 5 = s.budget := by
+  show 5 * ((s.me.hand.eraseIdx i).length + s.me.deck.length) + potential s.me.board + s.me.heroBudget + 5 =
+    5 * (s.me.hand.length + s.me.deck.length) + potential s.me.board + s.me.heroBudget
+  rw [List.length_eraseIdx_of_lt hi]
   omega
 
 theorem State.play_budget {s x : State} {i : Nat} {t : Option Target}
@@ -126,11 +123,48 @@ theorem State.attack_budget {s x : State} {i : Nat} {d : Target}
   obtain ⟨m, hm, hok, rfl⟩ := State.attack_some h
   have key := potential_markAttacked hm (State.attackOk_attacksLeft hok)
   have h1 : (s.markAttacked i).budget + 1 = s.budget := by
-    show 3 * s.me.cards + potential (updateAt _ s.me.board i) + 1 =
-      3 * s.me.cards + potential s.me.board
+    show 5 * s.me.cards + potential (updateAt _ s.me.board i) + s.me.heroBudget + 1 =
+      5 * s.me.cards + potential s.me.board + s.me.heroBudget
     omega
   have h2 : (s.doAttack m i d).budget ≤ (s.markAttacked i).budget :=
     (((s.markAttacked i).fireAt_le .friendly .attacks i).trans (State.combat_le _ _ _ _)).budget
+  omega
+
+theorem State.heroAttack_budget {s x : State} {d : Target} (h : s.heroAttack d = some x) :
+    x.budget < s.budget := by
+  have hle := (State.heroAttack_le h).budget
+  obtain ⟨hok, -⟩ := State.heroAttack_some h
+  obtain ⟨b, hb⟩ := State.targetOk_can hok
+  have hlt : s.me.heroAttacks < 2 := by
+    simp only [Player.heroCanAttack, Bool.and_eq_true, decide_eq_true_eq] at hb
+    have := hb.2
+    unfold Player.heroMaxAttacks at this
+    split at this <;> omega
+  have : s.markHeroAttacked.budget + 1 = s.budget := by
+    show 5 * s.me.cards + potential s.me.board +
+        ((2 - (s.me.heroAttacks + 1)) + (if s.me.heroPowerUsed then 0 else 1)) + 1 =
+      5 * s.me.cards + potential s.me.board + ((2 - s.me.heroAttacks) + (if s.me.heroPowerUsed then 0 else 1))
+    omega
+  omega
+
+theorem State.heroPower_budget {s x : State} {t : Option Target} (h : s.heroPower t = some x) :
+    x.budget < s.budget := by
+  obtain ⟨hp, -, hok, rfl⟩ := State.heroPower_some h
+  have hu : s.me.heroPowerUsed = false := by
+    simp only [State.heroPowerOk, Bool.and_eq_true, Bool.not_eq_eq_eq_not, Bool.not_true] at hok
+    exact hok.1.1
+  let s₁ : State := { s with me := { s.me with mana := s.me.mana - hp.cost, heroPowerUsed := true } }
+  have h₂ : State.Le s₁ (s.useHeroPower hp t) := by
+    unfold State.useHeroPower
+    refine State.Le.trans ?_ (Effect.applyOpt_le _ _ _)
+    split
+    · exact s₁.equip_le _
+    · exact State.Le.refl _
+  have h₁ : s₁.budget + 1 = s.budget := by
+    show 5 * s.me.cards + potential s.me.board + ((2 - s.me.heroAttacks) + (if true = true then 0 else 1)) + 1 =
+      5 * s.me.cards + potential s.me.board + ((2 - s.me.heroAttacks) + (if s.me.heroPowerUsed = true then 0 else 1))
+    simp [hu] <;> omega
+  have := h₂.budget
   omega
 
 /-- 结算受伤触发器和死亡（包括亡语连锁）不会增加预算 -/
@@ -145,6 +179,8 @@ theorem State.step_budget {s s' : State} {a : Action} (h : s.step a = some s') :
     cases a with
     | play i t => exact State.play_budget hx
     | attack i d => exact State.attack_budget hx
+    | heroAttack d => exact State.heroAttack_budget hx
+    | heroPower t => exact State.heroPower_budget hx
   omega
 
 /-- 任何合法的动作序列，长度都不超过预算 -/

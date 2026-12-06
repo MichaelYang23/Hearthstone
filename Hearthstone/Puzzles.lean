@@ -60,12 +60,12 @@ theorem puzzle1_lethal : puzzle1.isLethal solution1 = true := by decide
 /-- 第一步让雪人去撞灰熊，之后这回合无论怎么打都斩杀不了（不限步数） -/
 theorem puzzle1_yeti_trade_fails :
     ∀ as : List Action, puzzle1.isLethal (.attack 0 (.minion .enemy 0) :: as) = false :=
-  State.no_lethal_after (pre := [.attack 0 (.minion .enemy 0)]) (by decide)
+  State.no_lethal_after (pre := [.attack 0 (.minion .enemy 0)]) (by decide +kernel)
 
 /-- 不存在 4 步以内的斩杀：所以这道题最短也要 5 步 -/
 theorem puzzle1_no_short_lethal :
     ∀ as : List Action, as.length ≤ 4 → puzzle1.isLethal as = false :=
-  noLethalAfter_spec (pre := []) (by decide)
+  noLethalAfter_spec (pre := []) (by decide +kernel)
 
 -- #eval findLethal 5 puzzle1
 
@@ -109,7 +109,7 @@ theorem puzzle2_lethal' : puzzle2.isLethal solution2' = true := by decide
 之后这回合无论怎么打都斩杀不了（不限步数）。 -/
 theorem puzzle2_shot_first_fails :
     ∀ as : List Action, puzzle2.isLethal (.play 0 (some (.minion .enemy 0)) :: as) = false :=
-  State.no_lethal_after (pre := [.play 0 (some (.minion .enemy 0))]) (by decide)
+  State.no_lethal_after (pre := [.play 0 (some (.minion .enemy 0))]) (by decide +kernel)
 
 -- #eval findLethal 4 puzzle2
 
@@ -134,7 +134,7 @@ def puzzle3 : State where
 
 /-- 这回合不存在斩杀：任意长度、任意顺序的打法都不行 -/
 theorem puzzle3_no_lethal : ∀ as : List Action, puzzle3.isLethal as = false :=
-  State.no_lethal (by decide)
+  State.no_lethal (by decide +kernel)
 
 /-- 对照：如果对手没有护甲、只有 9 点生命，就能斩杀。所以「最多打 9 点」这个上限是精确的。 -/
 theorem puzzle3_without_armor :
@@ -172,7 +172,7 @@ theorem puzzle4_lethal : puzzle4.isLethal solution4 = true := by decide
 def puzzle4LowHealth : State := { puzzle4 with me := { puzzle4.me with hero := { hp := 2 } } }
 
 theorem puzzle4LowHealth_no_lethal : ∀ as : List Action, puzzle4LowHealth.isLethal as = false :=
-  State.no_lethal (by decide)
+  State.no_lethal (by decide +kernel)
 
 /-- 如果把恩佐斯的触须换成没有亡语的小精灵（1/1）：不存在斩杀。连锁是必需的。 -/
 def puzzle4NoChain : State :=
@@ -180,7 +180,7 @@ def puzzle4NoChain : State :=
       board := [wisp.toMinion false, leperGnome.toMinion false, leperGnome.toMinion false] } }
 
 theorem puzzle4NoChain_no_lethal : ∀ as : List Action, puzzle4NoChain.isLethal as = false :=
-  State.no_lethal (by decide)
+  State.no_lethal (by decide +kernel)
 
 /-! ## 谜题五：先随机，后决定
 
@@ -219,7 +219,7 @@ theorem puzzle5_attack_first :
 
 /-- 不靠运气的斩杀不存在 -/
 theorem puzzle5_no_sure_lethal : ∀ as : List Action, puzzle5.isLethal as = false :=
-  State.no_lethal (by decide)
+  State.no_lethal (by decide +kernel)
 
 /-! ## 谜题六：先用确定的伤害，给随机伤害让路
 
@@ -257,7 +257,7 @@ theorem puzzle6_shot_face : puzzle6.lethalProbAfter (.play 1 (some (.hero .enemy
   decide +kernel
 
 /-- 确定性引擎不打随机牌，所以它说「没有斩杀」 -/
-theorem puzzle6_no_deterministic_lethal : puzzle6.hasLethal = false := by decide
+theorem puzzle6_no_deterministic_lethal : puzzle6.hasLethal = false := by decide +kernel
 
 /-! ## 谜题七：吸血续命
 
@@ -285,14 +285,14 @@ theorem puzzle7_lethal : puzzle7.isLethal solution7 = true := by decide
 /-- 先放地狱烈焰：之后无论怎么打都赢不了 -/
 theorem puzzle7_hellfire_first_fails :
     ∀ as : List Action, puzzle7.isLethal (.play 0 none :: as) = false :=
-  State.no_lethal_after (pre := [.play 0 none]) (by decide)
+  State.no_lethal_after (pre := [.play 0 none]) (by decide +kernel)
 
 /-- 把死鳞骑士换成没有吸血的小精灵（1/1）：不存在斩杀。吸血是必需的。 -/
 def puzzle7NoLifesteal : State :=
   { puzzle7 with me := { puzzle7.me with board := [wisp.toMinion] } }
 
 theorem puzzle7NoLifesteal_no_lethal : ∀ as : List Action, puzzle7NoLifesteal.isLethal as = false :=
-  State.no_lethal (by decide)
+  State.no_lethal (by decide +kernel)
 
 /-! ## 谜题八：剧毒开路，风怒打脸
 
@@ -328,7 +328,7 @@ theorem puzzle8_fireball_elusive : puzzle8.step (.play 0 (some (.minion .enemy 0
 /-- 让风怒随从去撞索苟斯：之后无论怎么打都斩杀不了 -/
 theorem puzzle8_zap_trade_fails :
     ∀ as : List Action, puzzle8.isLethal (.attack 0 (.minion .enemy 0) :: as) = false :=
-  State.no_lethal_after (pre := [.attack 0 (.minion .enemy 0)]) (by decide)
+  State.no_lethal_after (pre := [.attack 0 (.minion .enemy 0)]) (by decide +kernel)
 
 /-- 把深渊巨蟒换成攻击力更高、但没有剧毒的血沼迅猛龙（3/2）：不存在斩杀。剧毒是必需的。 -/
 def puzzle8NoPoison : State :=
@@ -336,7 +336,7 @@ def puzzle8NoPoison : State :=
       board := [whirlingZapOMatic.toMinion, bloodfenRaptor.toMinion] } }
 
 theorem puzzle8NoPoison_no_lethal : ∀ as : List Action, puzzle8NoPoison.isLethal as = false :=
-  State.no_lethal (by decide)
+  State.no_lethal (by decide +kernel)
 
 /-! ## 谜题九：法术伤害多一枚飞弹
 
@@ -413,14 +413,14 @@ theorem puzzle10_alive_until_end :
 /-- 让雪人去撞灰熊：之后无论怎么打都斩杀不了 -/
 theorem puzzle10_yeti_trade_fails :
     ∀ as : List Action, puzzle10.isLethal (.attack 0 (.minion .enemy 0) :: as) = false :=
-  State.no_lethal_after (pre := [.attack 0 (.minion .enemy 0)]) (by decide)
+  State.no_lethal_after (pre := [.attack 0 (.minion .enemy 0)]) (by decide +kernel)
 
 /-- 把毒蛇守卫换成同样 2 费、身材更好的血沼迅猛龙（3/2，但这回合不能攻击）：不存在斩杀 -/
 def puzzle10NoWard : State :=
   { puzzle10 with me := { puzzle10.me with hand := [bloodfenRaptor, wolfrider] } }
 
 theorem puzzle10NoWard_no_lethal : ∀ as : List Action, puzzle10NoWard.isLethal as = false :=
-  State.no_lethal (by decide)
+  State.no_lethal (by decide +kernel)
 
 /-! ## 谜题十一：别碰霍格
 
@@ -465,7 +465,7 @@ theorem puzzle11_gnoll :
 /-- 先放魔爆术：之后无论怎么打都斩杀不了 -/
 theorem puzzle11_explosion_fails :
     ∀ as : List Action, puzzle11.isLethal (.play 0 none :: as) = false :=
-  State.no_lethal_after (pre := [.play 0 none]) (by decide)
+  State.no_lethal_after (pre := [.play 0 none]) (by decide +kernel)
 
 /-- 把霍格换成石拳食人魔（6/7，没有触发器） -/
 def puzzle11Ogre : State :=
@@ -514,7 +514,7 @@ theorem puzzle12_frothing :
 /-- 先让迅猛龙撞观众：之后无论怎么打都斩杀不了 -/
 theorem puzzle12_trade_first_fails :
     ∀ as : List Action, puzzle12.isLethal (.attack 1 (.minion .enemy 0) :: as) = false :=
-  State.no_lethal_after (pre := [.attack 1 (.minion .enemy 0)]) (by decide)
+  State.no_lethal_after (pre := [.attack 1 (.minion .enemy 0)]) (by decide +kernel)
 
 /-! ## 谜题十三：先施法，后攻击
 
@@ -551,7 +551,7 @@ theorem puzzle13_lethal : puzzle13.isLethal solution13 = true := by decide
 theorem puzzle13_attack_early_fails :
     ∀ as : List Action,
       puzzle13.isLethal (.play 1 (some (.minion .enemy 0)) :: .attack 0 (.hero .enemy) :: as) = false :=
-  State.no_lethal_after (pre := [.play 1 (some (.minion .enemy 0)), .attack 0 (.hero .enemy)]) (by decide)
+  State.no_lethal_after (pre := [.play 1 (some (.minion .enemy 0)), .attack 0 (.hero .enemy)]) (by decide +kernel)
 
 /-- 回合结束后，魔瘾者回到 1 点攻击力，法力浮龙保持 4 点 -/
 theorem puzzle13_temp_expires :
@@ -584,7 +584,7 @@ theorem puzzle14_missiles_first : puzzle14.lethalProbAfter (.play 1 none) = 1 :=
   decide +kernel
 
 /-- 不靠运气的斩杀不存在：确定性引擎不打出随机法术 -/
-theorem puzzle14_no_deterministic_lethal : puzzle14.hasLethal = false := by decide
+theorem puzzle14_no_deterministic_lethal : puzzle14.hasLethal = false := by decide +kernel
 
 /-! ## 规则细节：施法触发器在法术结算之前
 
@@ -604,6 +604,6 @@ theorem violetTeacher_whirlwind :
 所以谜题一的斩杀概率是 1，不需要再算一遍概率：
 -/
 
-theorem puzzle1_prob : puzzle1.lethalProb = 1 := State.lethalProb_of_hasLethal (by decide)
+theorem puzzle1_prob : puzzle1.lethalProb = 1 := State.lethalProb_of_hasLethal (by decide +kernel)
 
 end Hearthstone.Puzzles

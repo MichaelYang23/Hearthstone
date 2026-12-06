@@ -4,7 +4,7 @@
 整局游戏被建模成一个**状态机**：
 
 * `State`：某一时刻的完整局面；
-* `Action`：当前玩家能做的一个动作（出牌 / 攻击）；
+* `Action`：当前玩家能做的一个动作（出牌 / 随从攻击 / 英雄攻击 / 英雄技能）；
 * `State.step`（见 `Rules.lean`）：执行一个动作，得到新局面，非法动作返回 `none`。
 
 `State` 总是从「当前行动方」的视角来写：`me` 是正在行动的玩家，`opp` 是对手。
@@ -83,10 +83,12 @@ inductive Hit where
   | heal (n : Nat)
   /-- +`atk`/+`hp`（只对随从有效） -/
   | buff (atk hp : Nat)
-  /-- 冻结（只对随从有效：引擎里英雄不会攻击，冻结英雄没有影响） -/
+  /-- 冻结：不能攻击（随从或英雄） -/
   | freeze
-  /-- 本回合 +`n` 攻击力（只对随从有效），回合结束时失效 -/
+  /-- 本回合 +`n` 攻击力（随从或英雄），回合结束时失效 -/
   | tempAtk (n : Nat)
+  /-- 本回合免疫（随从或英雄）：不会受到伤害，也不能被敌人攻击或选中 -/
+  | immune
   deriving Repr, DecidableEq
 
 /--
@@ -151,12 +153,29 @@ inductive Event where
   | castSpell
   /-- 每当这个随从攻击（在战斗伤害之前） -/
   | attacks
+  /-- 在你施放一个法术之后（法术结算之后） -/
+  | afterSpell
+  /-- 在你打出一张随从牌之后（战吼之后；不包括这个随从自己） -/
+  | played
+  /-- 在你的英雄攻击之后 -/
+  | heroAttacks
+  /-- 每当你召唤一个随从（打出、召唤衍生物、复生都算；每个新随从触发一次，不包括自己） -/
+  | summoned
+  /-- 每当一个随从受到治疗（双方每次治疗触发一次；生命值已满时不算治疗） -/
+  | minionHealed
+  /-- 每当一个角色受到治疗（随从和英雄） -/
+  | characterHealed
+  /-- 每当一个友方随从死亡（每个死亡的友方随从触发一次） -/
+  | friendlyDies
+  /-- 每当一个随从死亡（双方每个死亡的随从触发一次） -/
+  | anyDies
   deriving Repr, DecidableEq
 
 /--
 触发器的效果。为了保证结算一定会结束，触发器**不对随从造成伤害**：
-它只能强化自己、抽牌、获得护甲、对英雄造成伤害或恢复生命值、召唤衍生物。
+它只能强化自己、抽牌、获得护甲、对英雄做几件事（伤害、治疗、本回合攻击力……）、召唤衍生物。
 所以触发器不会引发新的「受到伤害」事件，也就不会互相触发、无限循环。
+治疗、召唤和死亡触发器的效果还必须是「安静的」（`Reaction.quiet`）：不治疗、不召唤。
 -/
 inductive Reaction where
   /-- 自己获得 +`atk`/+`hp` -/
@@ -172,6 +191,17 @@ inductive Reaction where
   /-- 召唤 `n` 个衍生物 -/
   | summon (n : Nat) (token : Token)
   deriving Repr, DecidableEq
+
+def Hit.isHeal : Hit → Bool
+  | .heal _ => true
+  | _ => false
+
+/-- 「安静的」效果：不召唤，也不治疗。治疗、召唤和死亡触发器只结算安静的效果，
+这样它们不会引发新的同类事件，结算一定会结束。 -/
+def Reaction.quiet : Reaction → Bool
+  | .summon _ _ => false
+  | .hero _ hits => !hits.any Hit.isHeal
+  | _ => true
 
 /-- 一个触发器：发生事件 `event` 时，结算 `reaction` -/
 structure Trigger where
@@ -203,12 +233,59 @@ structure MinionSpec where
   elusive : Bool := false
   /-- 法术伤害 +N：你的法术造成的伤害增加 N -/
   spellDamage : Nat := 0
+  /-- 复生：第一次死亡时，以 1 点生命值复活 -/
+  reborn : Bool := false
   /-- 战吼 -/
   battlecry : Option Effect := none
   /-- 亡语：随从死亡时触发，不指定目标 -/
   deathrattle : Option Effect := none
   /-- 触发器（「每当……」「在你的回合结束时」） -/
   trigger : Option Trigger := none
+  deriving Repr, DecidableEq
+
+/-- 装备着的武器 -/
+structure Weapon where
+  name : String
+  atk : Nat
+  /-- 耐久度：英雄每攻击一次减 1，减到 0 时武器被摧毁 -/
+  durability : Nat
+  /-- 风怒：英雄每回合可以攻击两次 -/
+  windfury : Bool := false
+  /-- 吸血：英雄用它造成伤害时，为英雄恢复等量的生命值 -/
+  lifesteal : Bool := false
+  /-- 剧毒：英雄用它对随从造成伤害时，直接消灭那个随从 -/
+  poisonous : Bool := false
+  /-- 「你的英雄在攻击时具有免疫」 -/
+  immuneAttacking : Bool := false
+  /-- 亡语：武器被摧毁时触发（耐久度耗尽，或者被新武器替换） -/
+  deathrattle : Option Effect := none
+  deriving Repr, DecidableEq
+
+/-- 武器牌上印的属性 -/
+structure WeaponSpec where
+  atk : Nat
+  durability : Nat
+  windfury : Bool := false
+  lifesteal : Bool := false
+  poisonous : Bool := false
+  immuneAttacking : Bool := false
+  /-- 战吼：装备之后结算 -/
+  battlecry : Option Effect := none
+  deathrattle : Option Effect := none
+  deriving Repr, DecidableEq
+
+def Weapon.ofSpec (name : String) (w : WeaponSpec) : Weapon :=
+  { name := name, atk := w.atk, durability := w.durability, windfury := w.windfury,
+    lifesteal := w.lifesteal, poisonous := w.poisonous, immuneAttacking := w.immuneAttacking,
+    deathrattle := w.deathrattle }
+
+/-- 英雄技能：每回合一次，支付 `cost` 点法力。
+先装备 `equip`（如果有），再结算 `effect`（如果有；法术伤害不加在英雄技能上）。 -/
+structure HeroPower where
+  name : String
+  cost : Nat := 2
+  effect : Option Effect := none
+  equip : Option Weapon := none
   deriving Repr, DecidableEq
 
 /--
@@ -226,6 +303,7 @@ inductive CardKind where
   | spell (effect : Effect)
   /-- 随机法术（不需要目标）。确定性引擎（`Rules.lean`）不打出它，见 `Random.lean`。 -/
   | randomSpell (effect : RandomEffect)
+  | weapon (spec : WeaponSpec)
   deriving Repr, DecidableEq
 
 /-- 一张卡牌 -/
@@ -262,6 +340,14 @@ structure Minion where
   tempAtk : Nat := 0
   /-- 还没有结算触发器的受伤次数（结算「每当受到伤害」的触发器后清零） -/
   damaged : Nat := 0
+  /-- 还没有结算触发器的受到治疗的次数 -/
+  healed : Nat := 0
+  /-- 刚被召唤、还没有结算召唤触发器 -/
+  fresh : Bool := false
+  /-- 本回合免疫 -/
+  immune : Bool := false
+  /-- 复生：死亡时以 1 点生命值复活成 `spec` 的样子（不再有复生） -/
+  reborn : Option MinionSpec := none
   /-- 亡语 -/
   deathrattle : Option Effect := none
   /-- 触发器 -/
@@ -274,28 +360,43 @@ def Minion.ofSpec (name : String) (spec : MinionSpec) : Minion :=
     taunt := spec.taunt, divineShield := spec.divineShield, charge := spec.charge,
     rush := spec.rush, windfury := spec.windfury, lifesteal := spec.lifesteal,
     poisonous := spec.poisonous, stealth := spec.stealth, elusive := spec.elusive,
-    spellDamage := spec.spellDamage, sick := true, deathrattle := spec.deathrattle,
-    trigger := spec.trigger }
+    spellDamage := spec.spellDamage, sick := true, fresh := true,
+    reborn := if spec.reborn then some { spec with reborn := false } else none,
+    deathrattle := spec.deathrattle, trigger := spec.trigger }
 
 /-- 召唤出一个衍生物（有召唤失调） -/
 def Minion.ofToken (t : Token) : Minion :=
   { name := t.name, atk := t.atk, hp := t.hp, maxHp := t.hp,
     taunt := t.taunt, divineShield := t.divineShield, windfury := t.windfury,
     lifesteal := t.lifesteal, poisonous := t.poisonous, stealth := t.stealth,
-    elusive := t.elusive, sick := true }
+    elusive := t.elusive, sick := true, fresh := true }
 
 /-- 一张随从牌在场上的样子，用来摆残局。`ready := false` 表示这回合刚打出（有召唤失调）。
 不是随从牌时得到一个 0/0 的占位随从。 -/
 def Card.toMinion (c : Card) (ready : Bool := true) : Minion :=
   match c.kind with
-  | .minion spec => { Minion.ofSpec c.name spec with sick := !ready }
+  | .minion spec => { Minion.ofSpec c.name spec with sick := !ready, fresh := false }
   | _ => { name := c.name, atk := 0, hp := 0, maxHp := 0 }
+
+/-- 一张武器牌装备之后的样子，用来摆残局。不是武器牌时得到一把 0/0 的武器。 -/
+def Card.toWeapon (c : Card) : Weapon :=
+  match c.kind with
+  | .weapon spec => Weapon.ofSpec c.name spec
+  | _ => { name := c.name, atk := 0, durability := 0 }
 
 structure Hero where
   hp : Nat := 30
   /-- 生命值上限：治疗不会超过它 -/
   maxHp : Nat := 30
   armor : Nat := 0
+  /-- 本回合临时获得的攻击力（英雄的攻击力 = 它 + 武器的攻击力） -/
+  tempAtk : Nat := 0
+  /-- 被冻结：不能攻击 -/
+  frozen : Bool := false
+  /-- 本回合免疫 -/
+  immune : Bool := false
+  /-- 还没有结算触发器的受到治疗的次数 -/
+  healed : Nat := 0
   deriving Repr, DecidableEq
 
 structure Player where
@@ -309,6 +410,13 @@ structure Player where
   board : List Minion := []
   /-- 已经受到的疲劳次数 -/
   fatigue : Nat := 0
+  /-- 装备着的武器 -/
+  weapon : Option Weapon := none
+  /-- 英雄本回合已经攻击的次数 -/
+  heroAttacks : Nat := 0
+  heroPower : Option HeroPower := none
+  /-- 本回合已经使用过英雄技能 -/
+  heroPowerUsed : Bool := false
   deriving Repr, DecidableEq
 
 /-- 局面。`me` 是当前行动的玩家。 -/
@@ -323,6 +431,10 @@ inductive Action where
   | play (idx : Nat) (target : Option Target)
   /-- 用我方第 `attacker` 个随从攻击 `defender` -/
   | attack (attacker : Nat) (defender : Target)
+  /-- 用我方英雄攻击 `defender` -/
+  | heroAttack (defender : Target)
+  /-- 使用英雄技能，可选地指定一个目标 -/
+  | heroPower (target : Option Target)
   deriving Repr, DecidableEq
 
 def State.player (s : State) : Side → Player
