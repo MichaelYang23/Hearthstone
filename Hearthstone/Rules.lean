@@ -361,12 +361,15 @@ def State.reactN (s : State) (side : Side) (i : Nat) (r : Reaction) : Nat → St
 
 /-! ### 动作类事件：每个动作最多发生一次 -/
 
-/-- 如果 `side` 一方第 `i` 个随从有监听事件 `ev` 的触发器，就结算它 -/
+/-- 如果 `side` 一方第 `i` 个随从有监听事件 `ev` 的触发器，而且它还活着，就结算它。
+动作类事件都发生在一个阶段结束之后（法术结算完、战吼结算完、英雄攻击完……），真实游戏在阶段之间进行死亡结算，
+所以这时生命值已经是 0 的随从不会触发（比如被法术打死的狂野炎术师不会再触发，
+见 [Wild Pyromancer](https://hearthstone.wiki.gg/wiki/Wild_Pyromancer)） -/
 def State.fireAt (s : State) (side : Side) (ev : Event) (i : Nat) : State :=
   match (s.player side).board[i]? with
   | some m =>
     match m.trigger with
-    | some tr => if tr.event = ev then s.react side i tr.reaction else s
+    | some tr => if tr.event = ev ∧ 0 < m.hp then s.react side i tr.reaction else s
     | none => s
   | none => s
 

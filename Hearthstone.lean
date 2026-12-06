@@ -11,3 +11,4 @@ import Hearthstone.DeckExamples
 import Hearthstone.Meta
 import Hearthstone.MetaExamples
 import Hearthstone.Puzzles
+import Hearthstone.Puzzles2
