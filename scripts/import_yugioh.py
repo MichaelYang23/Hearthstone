@@ -7,8 +7,10 @@ No card images. Card names and text are (c) Studio Dice/SHUEISHA, TV TOKYO, KONA
 Data sources (all community projects, none affiliated with Konami):
 
 * YAML Yugi (https://github.com/DawnbrandBots/yaml-yugi): the main source. Official card
-  text from Konami's card database in English and Japanese, the official Simplified
-  Chinese text of the Master Duel video game, stats, archetypes, ban-list status.
+  names and text in English and Japanese, stats, archetypes, ban-list status.
+* ygocdb (https://ygocdb.com, 百鸽): the Simplified Chinese names and text, in the
+  community translation Chinese players use in YGOPro (not the official Master Duel one,
+  which YAML Yugi has). Matched to YAML Yugi by Konami id, else by the Japanese name.
 * Project Ignis (https://github.com/ProjectIgnis), the EDOPro simulator:
   - BabelCDB/cards.cdb (SQLite): the 32 "effect categories" the simulator tags every card
     with (destroy, draw, special summon, ...), and the tokens (YAML Yugi has none);
@@ -42,7 +44,8 @@ import subprocess
 import sys
 import tempfile
 import urllib.request
-from collections import Counter
+import zipfile
+from collections import Counter, defaultdict
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -51,6 +54,7 @@ SNAPSHOT = DATA_DIR / "cards.json"
 STATS_OUT = DATA_DIR / "STATS.md"
 
 YAML_YUGI_URL = "https://dawnbrandbots.github.io/yaml-yugi/cards.json"
+YGOCDB_URL = "https://ygocdb.com/api/v0/cards.zip"
 BABEL_REPO = "https://github.com/ProjectIgnis/BabelCDB.git"
 SCRIPTS_REPO = "https://github.com/ProjectIgnis/CardScripts.git"
 BABEL_RAW = "https://raw.githubusercontent.com/ProjectIgnis/BabelCDB/{commit}/cards.cdb"
@@ -59,11 +63,12 @@ SCRIPT_URL = "https://github.com/ProjectIgnis/CardScripts/blob/{commit}/official
 # Raw file names inside --raw-dir.
 RAW_YAML = "yaml-yugi.cards.json"
 RAW_CDB = "ignis.cards.cdb"
+RAW_YGOCDB = "ygocdb.cards.zip"
 RAW_SCRIPTS = "ignis.official-scripts.txt"
 RAW_META = "meta.json"
 
-LANGS = ("en", "ja", "zh-CN")  # names
-TEXT_LANGS = ("en", "zh-CN")   # card text and pendulum effects
+LANGS = ("en", "ja", "zh-CN")  # names; zh-CN from ygocdb, the rest from YAML Yugi
+TEXT_LANGS = ("en", "zh-CN")   # card text and pendulum effects; likewise
 
 # The 32 effect categories of BabelCDB's `datas.category` column, as defined by Project
 # Ignis for the deck editor's "Effect" filter (DataEditorX's cardinfo_english.txt).
@@ -139,6 +144,7 @@ def build(raw: Path, fetch_into: bool) -> None:
         babel = head_commit(BABEL_REPO)
         scripts = head_commit(SCRIPTS_REPO)
         download(YAML_YUGI_URL, raw / RAW_YAML)
+        download(YGOCDB_URL, raw / RAW_YGOCDB)
         download(BABEL_RAW.format(commit=babel), raw / RAW_CDB)
         names = list_scripts(SCRIPTS_REPO, scripts, raw)
         (raw / RAW_SCRIPTS).write_text("\n".join(names) + "\n", "utf-8")
@@ -174,7 +180,32 @@ def langs(d: dict | None, keys: tuple[str, ...]) -> dict:
     return out
 
 
-def trim_card(c: dict, cdb: dict[int, tuple], scripts: set[int]) -> dict:
+class Ygocdb:
+    """ygocdb's cards, looked up by Konami id ("cid") or, failing that, by a Japanese name
+    that only one entry has."""
+
+    def __init__(self, path: Path):
+        with zipfile.ZipFile(path) as z:
+            data = json.loads(z.read("cards.json"))
+        entries = [v for v in data.values() if v.get("cn_name")]
+        self.by_cid = {v["cid"]: v for v in entries}
+        self.by_ja: dict[str, list[dict]] = defaultdict(list)
+        for v in entries:
+            if v.get("jp_name"):
+                self.by_ja[v["jp_name"]].append(v)
+
+    def find(self, c: dict) -> dict | None:
+        if c.get("konami_id") in self.by_cid:
+            return self.by_cid[c["konami_id"]]
+        same = self.by_ja.get(plain_ja((c.get("name") or {}).get("ja") or ""), [])
+        return same[0] if len(same) == 1 else None
+
+
+def zh(s: str) -> str:
+    return s.replace("\r\n", "\n").strip()
+
+
+def trim_card(c: dict, cdb: dict[int, tuple], scripts: set[int], ygocdb: Ygocdb) -> dict:
     out: dict = {}
     if c.get("password") is not None:
         out["password"] = c["password"]
@@ -190,12 +221,20 @@ def trim_card(c: dict, cdb: dict[int, tuple], scripts: set[int]) -> dict:
                      ("series", "archetypes")):
         if c.get(src) is not None:
             out[dst] = c[src]
-    out["name"] = langs(c.get("name"), LANGS)
-    text = langs(c.get("text"), TEXT_LANGS)
+    cn = ygocdb.find(c)
+    out["name"] = langs(c.get("name"), ("en", "ja"))
+    text = langs(c.get("text"), ("en",))
+    pend = langs(c.get("pendulum_effect"), ("en",))
+    if cn:
+        out["name"]["zh-CN"] = cn["cn_name"]
+        if cn["text"].get("desc"):
+            text["zh-CN"] = zh(cn["text"]["desc"])
+        if cn["text"].get("pdesc"):
+            pend["zh-CN"] = zh(cn["text"]["pdesc"])
     if text:
         out["text"] = text
-    if c.get("pendulum_effect"):
-        out["pendulumEffect"] = langs(c["pendulum_effect"], TEXT_LANGS)
+    if pend:
+        out["pendulumEffect"] = pend
     reg = {k: v for k, v in (c.get("limit_regulation") or {}).items()
            if k in ("tcg", "ocg") and v}
     if reg:
@@ -249,20 +288,24 @@ def write_snapshot(raw: Path) -> None:
         return (c.get("konami_id") is None, c.get("konami_id") or 0, c.get("password") or 0,
                 c["name"].get("en", ""))
     cards.sort(key=key)
-    rows = [trim_card(c, cdb, scripts) for c in cards]
+    ygocdb = Ygocdb(raw / RAW_YGOCDB)
+    rows = [trim_card(c, cdb, scripts, ygocdb) for c in cards]
     tokens = [trim_token(r) for r in token_rows]
 
     header = {
-        "source": "YAML Yugi (https://github.com/DawnbrandBots/yaml-yugi) and Project Ignis "
-                  "(https://github.com/ProjectIgnis); community projects, not affiliated with Konami",
+        "source": "YAML Yugi (https://github.com/DawnbrandBots/yaml-yugi), ygocdb (https://ygocdb.com, "
+                  "Simplified Chinese) and Project Ignis (https://github.com/ProjectIgnis); "
+                  "community projects, not affiliated with Konami",
         "copyright": "Card names and text (c) Studio Dice/SHUEISHA, TV TOKYO, KONAMI",
         "date": meta["date"],
         "urls": {
             "cards": YAML_YUGI_URL,
+            "zh-CN": YGOCDB_URL,
             "categories_and_tokens": BABEL_RAW.format(commit=meta["BabelCDB"]),
             "scripts": f"https://github.com/ProjectIgnis/CardScripts/tree/{meta['CardScripts']}/official",
         },
-        "sha256": {"cards": sha256(raw / RAW_YAML), "categories_and_tokens": sha256(raw / RAW_CDB)},
+        "sha256": {"cards": sha256(raw / RAW_YAML), "zh-CN": sha256(raw / RAW_YGOCDB),
+                   "categories_and_tokens": sha256(raw / RAW_CDB)},
         "script_url": SCRIPT_URL.format(commit=meta["CardScripts"]),
         "count": len(rows),
         "token_count": len(tokens),
@@ -332,7 +375,7 @@ def render_stats(header: dict, cards: list[dict], tokens: list[dict]) -> str:
                     or "Pendulum" in c.get("typeLine", [])]
     rows = [
         ("有密码（password）", count(lambda c: "password" in c)),
-        ("有英文名 / 日文名 / 简体中文名",
+        ("有英文名 / 日文名 / 简体中文名（中文来自百鸽）",
          " / ".join(str(count(lambda c, l=l: l in c["name"])) for l in LANGS)),
         ("有英文 / 简体中文效果文本",
          " / ".join(str(count(lambda c, l=l: l in c.get("text", {}))) for l in TEXT_LANGS)),

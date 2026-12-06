@@ -24,11 +24,11 @@ Konami 没有公开的卡牌数据接口，[官方卡片数据库](https://www.d
 
 | 来源 | 内容 | 格式 | 这里用了什么 |
 |---|---|---|---|
-| [YAML Yugi](https://github.com/DawnbrandBots/yaml-yugi) | OCG/TCG 全部卡牌，10 种语言的卡名和效果（英、日、韩、简中、繁中、德、法、意、西、葡），字段、禁限状态、收录卡包。文本来自 Yugipedia，并和 Konami 官方数据库的历史记录（[ygoresources](https://db.ygoresources.com/)）核对 | 一个 JSON（[cards.json](https://dawnbrandbots.github.io/yaml-yugi/cards.json)，约 110 MB） | **主数据**：英文、日文、简体中文卡名，英文、简体中文效果 |
+| [YAML Yugi](https://github.com/DawnbrandBots/yaml-yugi) | OCG/TCG 全部卡牌，10 种语言的卡名和效果（英、日、韩、简中、繁中、德、法、意、西、葡），字段、禁限状态、收录卡包。文本来自 Yugipedia，并和 Konami 官方数据库的历史记录（[ygoresources](https://db.ygoresources.com/)）核对 | 一个 JSON（[cards.json](https://dawnbrandbots.github.io/yaml-yugi/cards.json)，约 110 MB） | **主数据**：英文、日文卡名，英文效果，以及除中文以外的所有字段 |
 | [Project Ignis BabelCDB](https://github.com/ProjectIgnis/BabelCDB) | 模拟器 EDOPro 的卡牌数据库：数值（种类、种族、属性都是位掩码）、英文文本、32 个效果分类、衍生物 | SQLite（`cards.cdb`） | 效果分类（`categories`）和衍生物（`tokens`） |
 | [Project Ignis CardScripts](https://github.com/ProjectIgnis/CardScripts) | **每张卡的效果都用 Lua 实现了一遍**，在模拟器的规则引擎 [ygopro-core](https://github.com/edo9300/ygopro-core) 上运行 | Lua，一张卡一个文件 `official/c<密码>.lua`，AGPL-3.0 | 只记录哪些卡有脚本（`script`），脚本本身没有存（约 120 MB） |
 | [YGOPRODeck API](https://ygoprodeck.com/api-guide/) | 英文数据，另有卡图链接、价格、收录卡包；也有 Speed Duel 技能卡和衍生物 | JSON 接口：`https://db.ygoprodeck.com/api/v7/cardinfo.php` 一次返回全部卡牌（约 25 MB） | 没用（YAML Yugi 已经覆盖） |
-| [百鸽 ygocdb](https://ygocdb.com) | 中文社区数据库：玩家常用的中文译名和译文（YGOPro / 萌卡用的那一套）、官方简中译名、Master Duel 译名、日文名 | 全部数据的压缩包：`https://ygocdb.com/api/v0/cards.zip`（约 2.5 MB） | 没用。YAML Yugi 的简体中文用的是 Master Duel 那一套译名（约 90% 的卡名和 Master Duel 简中版一致），如果更习惯社区译名可以换成这个 |
+| [百鸽 ygocdb](https://ygocdb.com) | 中文社区数据库：玩家常用的中文译名和译文（YGOPro / 萌卡用的那一套）、官方简中译名、Master Duel 译名、日文名 | 全部数据的压缩包：`https://ygocdb.com/api/v0/cards.zip`（约 2.5 MB） | **简体中文卡名和效果**（社区译名和译文）。按 Konami 卡片 id 对应，没有 id 的按日文名对应 |
 | [YGOJSON](https://github.com/iconmaster5326/YGOJSON) | 汇总 YGOPRODeck、YAML Yugi、Yugipedia：卡牌、卡包、开包概率、字段 | 每个对象一个 JSON 文件，或打包的 zip | 没用 |
 
 ## 存了什么
@@ -46,8 +46,8 @@ Konami 没有公开的卡牌数据接口，[官方卡片数据库](https://www.d
 | `attribute`、`level`、`rank`、`linkArrows`、`scale`、`atk`、`def` | 属性、等级、阶级、连接箭头、灵摆刻度、攻击力、守备力（`"?"` 表示问号） | |
 | `materials` | 融合、同调、超量、连接怪兽的素材 | `"2+ Effect Monsters"` |
 | `archetypes` | 字段（系列） | `["Code Talker"]` |
-| `name` | 卡名：`en`、`ja`、`zh-CN` | |
-| `text`、`pendulumEffect` | 效果（怪兽效果或魔法陷阱效果）、灵摆效果：`en`、`zh-CN` | |
+| `name` | 卡名：`en`、`ja`、`zh-CN`（中文是百鸽的社区译名） | `{"en":"Pot of Greed","ja":"強欲な壺","zh-CN":"强欲之壶"}` |
+| `text`、`pendulumEffect` | 效果（怪兽效果或魔法陷阱效果）、灵摆效果：`en`、`zh-CN`（中文是百鸽的社区译文） | |
 | `banlist` | TCG / OCG 的禁限状态：`Forbidden`、`Limited`、`Semi-Limited`、`Unlimited`、`Not yet released` | |
 | `categories` | Project Ignis 给每张卡标的效果分类（共 32 个，比如 `Draw`、`Search`、`Special Summon`、`Negate Activation`），相当于炉石数据里的机制标签 | `["Draw"]` |
 | `script` | Project Ignis 有这张卡的 Lua 效果脚本，地址是开头的 `script_url` 里填上密码 | `true` |
@@ -56,6 +56,11 @@ Konami 没有公开的卡牌数据接口，[官方卡片数据库](https://www.d
 
 **没存的**：卡图、日文和其他语言的效果文本、收录卡包、价格、Rush Duel 和 Speed Duel 技能卡。
 这些都在原始数据里（`fetch --raw-dir` 会把原始文件留下来），需要时改一下脚本就能加上。
+
+**关于中文**：卡名和效果用的是百鸽的社区译名和译文，也就是 YGOPro / 萌卡里中文玩家熟悉的那一套
+（「这张卡」「才能发动」「的场合」这类措辞贴近日文原文）。
+有 61 张还没发售、也还没有 Konami 卡片 id 的卡在百鸽里找不到，暂时没有中文。
+YAML Yugi 里另有 Master Duel 简中版的官方译文，原始数据里有，这里没有用。
 
 ## 对形式化有用的东西
 
