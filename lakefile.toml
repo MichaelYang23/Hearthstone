@@ -7,3 +7,7 @@ name = "Hearthstone"
 
 [[lean_lib]]
 name = "YuGiOh"
+
+[[lean_exe]]
+name = "simulate"
+root = "Simulate"

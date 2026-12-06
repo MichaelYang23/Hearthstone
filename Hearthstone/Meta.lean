@@ -417,4 +417,87 @@ theorem solve_sound {W : Table} {p : Mix} (h : solve W = some p) : IsEquilibrium
     · intro h; cases h; assumption
     · intro h; cases h
 
+/-! ## 对阵表有误差的时候
+
+统计出来的胜率（比如模拟对局的频率）和真实胜率有误差。下面的结论只假设
+「真实的对阵表 `W'` 和算出来的 `W` 每一格相差不超过 `δ`」，不需要知道 `W'` 具体是多少。 -/
+
+/-- 两张 `n` 套牌的对阵表每一格相差不超过 `δ` -/
+def Close (n : Nat) (δ : Rat) (W W' : Table) : Prop :=
+  ∀ i, i < n → ∀ j, j < n → W.get i j - δ ≤ W'.get i j ∧ W'.get i j ≤ W.get i j + δ
+
+section
+variable {W W' : Table} {p q : Mix} {δ : Rat}
+
+/-- 每一格相差不超过 `δ`，期望胜率也相差不超过 `δ` -/
+theorem winRate_close (hs : W'.size = W.size) (hc : Close W.size δ W W') (hp : IsMix W.size p)
+    {i : Nat} (hi : i < W.size) :
+    winRate W p i - δ ≤ winRate W' p i ∧ winRate W' p i ≤ winRate W p i + δ := by
+  unfold winRate
+  rw [hs]
+  have hsum : sumN W.size (fun j => (W.get i j - δ) * p.get j) = sumN W.size (fun j => W.get i j * p.get j) - δ ∧
+      sumN W.size (fun j => (W.get i j + δ) * p.get j) = sumN W.size (fun j => W.get i j * p.get j) + δ := by
+    have e1 : ∀ c : Rat, sumN W.size (fun j => (W.get i j + c) * p.get j) =
+        sumN W.size (fun j => W.get i j * p.get j) + c := by
+      intro c
+      have := sumN_add W.size (fun j => W.get i j * p.get j) (fun j => c * p.get j)
+      rw [sumN_mul_left, hp.2] at this
+      rw [← Rat.mul_one c, ← this]
+      apply sumN_congr; intro j _; grind
+    constructor
+    · have := e1 (-δ); rw [show (fun j => (W.get i j - δ) * p.get j) = fun j => (W.get i j + -δ) * p.get j by
+        funext j; grind]; grind
+    · exact e1 δ
+  constructor
+  · have := sumN_le (n := W.size) (f := fun j => (W.get i j - δ) * p.get j) (g := fun j => W'.get i j * p.get j)
+      fun j hj => Rat.mul_le_mul_of_nonneg_right (hc i hi j hj).1 (hp.1 j hj)
+    grind
+  · have := sumN_le (n := W.size) (f := fun j => W'.get i j * p.get j) (g := fun j => (W.get i j + δ) * p.get j)
+      fun j hj => Rat.mul_le_mul_of_nonneg_right (hc i hi j hj).2 (hp.1 j hj)
+    grind
+
+/-- **领先 `2δ` 以上的最佳选择，在误差 `δ` 之内仍然是最佳选择** -/
+theorem best_close (hs : W'.size = W.size) (hc : Close W.size δ W W') (hp : IsMix W.size p)
+    {k : Nat} (hk : k < W.size) (hmargin : ∀ i, i < W.size → winRate W p i + 2 * δ ≤ winRate W p k) :
+    IsBest W' p k := by
+  refine ⟨hs ▸ hk, fun i hi => ?_⟩
+  rw [hs] at hi
+  have h1 := winRate_close hs hc hp hi
+  have h2 := winRate_close hs hc hp hk
+  have h3 := hmargin i hi
+  grind
+
+/-- **每一列都领先 `2δ` 以上的全面压制，在误差 `δ` 之内仍然是全面压制** -/
+theorem dominates_close (hs : W'.size = W.size) (hc : Close W.size δ W W') {a b : Nat}
+    (ha : a < W.size) (hb : b < W.size) (hmargin : ∀ j, j < W.size → W.get a j + 2 * δ < W.get b j) :
+    Dominates W' b a := by
+  intro j hj
+  rw [hs] at hj
+  have h1 := hc a ha j hj
+  have h2 := hc b hb j hj
+  have h3 := hmargin j hj
+  grind
+
+/-- **均衡的保底在误差 `δ` 之内只少 `δ`**：按 `W` 的均衡比例选牌，
+不管对手的环境是什么，在真实的对阵表 `W'` 下期望胜率至少 `1/2 - δ` -/
+theorem equilibrium_close (hW : IsTable W) (hs : W'.size = W.size) (hc : Close W.size δ W W')
+    (hp : IsEquilibrium W p) (hq : IsMix W.size q) : 1 / 2 - δ ≤ payoff W' p q := by
+  -- 换成对手的视角：对手每一套牌 `j` 在 `p` 里的胜率不超过 1/2，在 `W'` 里不超过 1/2 + δ
+  have hg := equilibrium_guarantee hW hp hq
+  unfold payoff at hg ⊢
+  rw [hs]
+  -- `payoff W' p q = Σᵢ pᵢ Σⱼ W'ᵢⱼ qⱼ ≥ Σᵢ pᵢ (Σⱼ Wᵢⱼ qⱼ - δ)`
+  have h1 : sumN W.size (fun i => p.get i * (winRate W q i - δ)) ≤ sumN W.size (fun i => p.get i * winRate W' q i) :=
+    sumN_le fun i hi => Rat.mul_le_mul_of_nonneg_left (winRate_close hs hc hq hi).1 (hp.1.1 i hi)
+  have h2 : sumN W.size (fun i => p.get i * (winRate W q i - δ)) =
+      sumN W.size (fun i => p.get i * winRate W q i) - δ := by
+    have := sumN_add W.size (fun i => p.get i * winRate W q i) (fun i => (-δ) * p.get i)
+    rw [sumN_mul_left, hp.1.2] at this
+    rw [show (fun i => p.get i * (winRate W q i - δ)) = fun i => p.get i * winRate W q i + (-δ) * p.get i by
+      funext i; grind, this]
+    grind
+  grind
+
+end
+
 end Hearthstone.Meta
