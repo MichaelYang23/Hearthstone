@@ -8,6 +8,8 @@ import Hearthstone.Solver
 
   `budget s = 5 × (手牌数 + 牌库数) + 我方随从还能带来的攻击次数之和 + 英雄剩余的行动`
 
+（手牌和牌库里会发现的牌算 2 张，见 `Card.weight`：打出它少了 2 张，发现又多出 1 张。）
+
 其中一个随从还能带来的攻击次数（`Minion.pot`，定义在 `Frame.lean`）是它本回合剩余的攻击次数
 （「每回合最多攻击次数（风怒为 2，否则为 1）− 本回合已经攻击的次数」；
 有召唤失调、又没有冲锋和突袭的随从为 0；不考虑冻结，这样只会让上界更松），
@@ -15,7 +17,7 @@ import Hearthstone.Solver
 英雄剩余的行动（`Player.heroBudget`）是「2 − 英雄本回合攻击的次数」加上「英雄技能还没用过时的 1」。
 证明了**每个合法动作都让预算严格减少**（`State.step_budget`）：
 
-* 出牌：这张牌离开手牌（-5）；如果是随从，多一个随从，最多 +4（风怒 + 复生）；
+* 出牌：这张牌离开手牌（至少 -5）；如果是随从，多一个随从，最多 +4（风怒 + 复生）；
   抽牌只是把牌从牌库移到手牌（或者爆掉），不会增加预算；
 * 攻击：攻击者的攻击次数 +1（-1）；伤害、治疗、冻结、吸血、增益都不改变攻击次数；
 * 英雄攻击：英雄的攻击次数 +1（-1）；英雄技能：用掉了（-1）；装备武器不改变预算；
@@ -90,9 +92,9 @@ theorem State.summon_budget (s : State) (m : Minion) : (s.summon m).budget ≤ s
   have := potential_singleton_le m
   omega
 
-theorem State.resolveCard_budget (s : State) (name : String) (k : CardKind) (t : Option Target) :
-    (s.resolveCard name k t).budget ≤ s.budget + 4 := by
-  have h := (s.resolveCard_le name k t).budget
+theorem State.resolveCard_budget (s : State) (name : String) (k : CardKind) (t : Option Target) (ov : Nat) :
+    (s.resolveCard name k t ov).budget ≤ s.budget + 4 := by
+  have h := (s.resolveCard_le name k t ov).budget
   cases k with
   | minion spec =>
     have := State.summon_budget s (Minion.ofSpec name spec)
@@ -100,22 +102,27 @@ theorem State.resolveCard_budget (s : State) (name : String) (k : CardKind) (t :
     omega
   | _ => simp only at h; omega
 
-/-- 支付费用、把牌移出手牌，预算恰好减 5 -/
-theorem State.spend_budget {s : State} {i : Nat} (hi : i < s.me.hand.length) (c : Card) :
-    (s.spend i c).budget + 5 = s.budget := by
-  show 5 * ((s.me.hand.eraseIdx i).length + s.me.deck.length) + potential s.me.board + s.me.heroBudget + 5 =
-    5 * (s.me.hand.length + s.me.deck.length) + potential s.me.board + s.me.heroBudget
-  rw [List.length_eraseIdx_of_lt hi]
+theorem Card.weight_pos (c : Card) : 1 ≤ c.weight := by
+  unfold Card.weight; split <;> omega
+
+/-- 支付费用、把牌移出手牌，预算恰好减「5 × 这张牌的分量」 -/
+theorem State.spend_budget {s : State} {i : Nat} {c : Card} (hc : s.me.hand[i]? = some c) :
+    (s.spend i c).budget + 5 * c.weight = s.budget := by
+  have := weight_eraseIdx hc
+  show 5 * (((s.me.hand.eraseIdx i).map Card.weight).sum + (s.me.deck.map Card.weight).sum) +
+      potential s.me.board + s.me.heroBudget + 5 * c.weight =
+    5 * ((s.me.hand.map Card.weight).sum + (s.me.deck.map Card.weight).sum) + potential s.me.board +
+      s.me.heroBudget
   omega
 
 theorem State.play_budget {s x : State} {i : Nat} {t : Option Target} {ch : Bool}
     (h : s.play i t ch = some x) : x.budget < s.budget := by
   obtain ⟨c, hc, -, hx⟩ := State.play_some h
   rw [hx]
-  have hi : i < s.me.hand.length := (List.getElem?_eq_some_iff.mp hc).1
-  have h1 := State.spend_budget hi c
-  have h2 := State.resolveCard_budget (s.spend i c) c.name (s.kindOf c ch) t
-  have h3 := (State.afterPlay_le ((s.spend i c).resolveCard c.name (s.kindOf c ch) t)).budget
+  have h1 := State.spend_budget hc
+  have h2 := State.resolveCard_budget (s.spend i c) c.name (s.kindOf c ch) t c.overload
+  have h3 := (State.afterPlay_le ((s.spend i c).resolveCard c.name (s.kindOf c ch) t c.overload)).budget
+  have := c.weight_pos
   omega
 
 theorem State.attack_budget {s x : State} {i : Nat} {d : Target}

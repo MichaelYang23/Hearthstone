@@ -15,12 +15,14 @@ import Hearthstone.Random
 * 一些「怎么打都不行」的结论。它们由搜索器的完备性（`Solver.lean`）
   和回合内动作数的上界（`TurnBound.lean`）保证，不限步数。
 
-谜题五、六、九、十四有随机效果，答案是一个精确的概率（`Random.lean`），由 `decide +kernel` 让内核算出。
+谜题五、六、九、十四、二十七、二十八有随机效果，答案是一个精确的概率（`Random.lean`），
+由 `decide +kernel` 让内核算出。
 谜题七到九展示关键词：吸血、剧毒、风怒、扰魔、法术伤害。
 谜题十到十四展示触发器、召唤和临时攻击力：回合结束时的触发器、敌我双方的受伤触发器、
 攻击触发器、施法触发器、「在本回合中」的攻击力、为对手召唤随从。
 谜题十五到十九展示复生、武器和英雄攻击、免疫、英雄技能，以及死亡、治疗触发器。
 谜题二十到二十五展示奥秘、连击、抉择和光环：对手的奥秘用 `Card.toSecret` 摆在 `secrets` 里。
+谜题二十六到二十八展示沉默、发现和过载：从卡池发现时，卡池由题目给出（`Player.pool`）。
 
 想看搜索器找到的解，可以把文件里的 `#eval` 打开。
 -/
@@ -1027,6 +1029,110 @@ theorem puzzle25_not_fatal :
       (fun s => (s.opp.hero.hp, s.opp.hero.immune, s.opp.secrets.length)) = some (1, false, 1) := by
   decide
 
+/-! ## 谜题二十六：机械保险箱
+
+对手 7 血，场上一个机械保险箱（4/5 **嘲讽**，亡语：召唤一个 0/5 并具有嘲讽的保险柜）。
+我方 3 费，场上两个可以攻击的随从：冰风雪人（4/5）、血沼迅猛龙（3/2）；
+手牌：铁喙猫头鹰（3 费 2/1，战吼：**沉默**一个随从）、狼骑兵（3 费 3/1 冲锋）。
+
+打死保险箱要 5 点伤害，它的亡语又召唤一个 0/5 的嘲讽：两层嘲讽，伤害不够。
+**沉默**同时去掉嘲讽和亡语：猫头鹰沉默保险箱之后，它只是一个 4/5 的白板，
+雪人和迅猛龙直接打脸 4 + 3 = 7。
+-/
+
+def puzzle26 : State where
+  me :=
+    { mana := 3, maxMana := 3
+      hand := [ironbeakOwl, wolfrider]
+      board := [chillwindYeti.toMinion, bloodfenRaptor.toMinion] }
+  opp :=
+    { hero := { hp := 7 }
+      board := [safeguard.toMinion] }
+
+def solution26 : List Action :=
+  [ .play 0 (some (.minion .enemy 0)),   -- 铁喙猫头鹰，沉默保险箱
+    .attack 0 (.hero .enemy),            -- 雪人，7 → 3
+    .attack 1 (.hero .enemy) ]           -- 迅猛龙，3 → 0
+
+theorem puzzle26_lethal : puzzle26.isLethal solution26 = true := by decide
+
+/-- 沉默之后的保险箱：4/5，没有嘲讽，也没有亡语 -/
+theorem puzzle26_silenced :
+    (puzzle26.step (.play 0 (some (.minion .enemy 0)))).map
+      (fun s => s.opp.board.map fun m => (m.atk, m.hp, m.taunt, m.deathrattle.isSome)) =
+      some [(4, 5, false, false)] := by
+  decide
+
+/-- 用狼骑兵：之后无论怎么打都斩杀不了 -/
+theorem puzzle26_wolfrider_fails :
+    ∀ as : List Action, puzzle26.isLethal (.play 1 none :: as) = false :=
+  State.no_lethal_after (pre := [.play 1 none]) (by decide +kernel)
+
+/-! ## 谜题二十七：追踪术
+
+对手 6 血，没有随从。我方 5 费，手牌：追踪术（1 费，从你的牌库中**发现**一张牌）、
+寒冰箭（2 费，造成 3 点伤害并冻结）。牌库里有五张不同的牌：火球术（4 费，造成 6 点伤害）、寒冰箭、
+月火术（0 费，1 点伤害）、奥术射击（1 费，2 点伤害）、小精灵。
+
+追踪术从牌库里五张不同的牌中随机给出三张，选中的那张从牌库里抽出来。
+先用寒冰箭打脸，只剩 2 费，之后只有发现到第二张寒冰箭才够：概率 6/10 = 3/5。
+先用追踪术，还剩 4 费：火球术（6 点）或者寒冰箭（3 + 3 点）都能斩杀，两张都不在选项里的概率只有 1/10。
+**先发现，看到选项再决定**：斩杀概率 9/10。
+-/
+
+def puzzle27 : State where
+  me :=
+    { mana := 5, maxMana := 5
+      hand := [tracking, frostbolt]
+      deck := [fireball, frostbolt, moonfire, arcaneShot, wisp] }
+  opp := { hero := { hp := 6 } }
+
+theorem puzzle27_prob : puzzle27.lethalProb = 9 / 10 := by decide +kernel
+
+/-- 先用追踪术：9/10 -/
+theorem puzzle27_tracking_first : puzzle27.lethalProbAfter (.play 0 none) = 9 / 10 := by
+  decide +kernel
+
+/-- 先用寒冰箭打脸：3/5 -/
+theorem puzzle27_frostbolt_first : puzzle27.lethalProbAfter (.play 1 (some (.hero .enemy))) = 3 / 5 := by
+  decide +kernel
+
+/-- 不靠运气的斩杀不存在：确定性引擎不打出带发现的牌 -/
+theorem puzzle27_no_deterministic_lethal : puzzle27.hasLethal = false := by decide +kernel
+
+/-! ## 谜题二十八：宝石甲虫
+
+对手 7 血，场上一个森金持盾卫士（3/5 嘲讽）。我方 5 费，场上两个可以攻击的随从：
+冰风雪人（4/5）、血沼迅猛龙（3/2）；手牌：宝石甲虫（2 费 1/1，战吼：**发现**一张法力值消耗为（3）的卡牌）。
+
+真实游戏里发现的卡池是你的职业牌和中立牌，这里由题目给出（`pool`）。卡池有八张牌，
+其中 3 费的有六张：铁喙猫头鹰、狼骑兵、熔岩爆裂（3 费，造成 5 点伤害，**过载**：（2））、
+麦田傀儡、团队领袖、大地之环先知。甲虫之后还剩 3 费，能斩杀的只有两张：
+* 铁喙猫头鹰：沉默持盾卫士，雪人和迅猛龙打脸 4 + 3 = 7；
+* 熔岩爆裂：5 点伤害刚好打死持盾卫士（不要打脸！），然后同样 4 + 3 = 7。
+  过载要到下个回合才锁住法力水晶，不影响这回合。
+
+六张里随机给出三张，两张都不在选项里的概率是 4/20 = 1/5，所以斩杀概率是 4/5。
+先用迅猛龙撞持盾卫士就不行了：持盾卫士剩 2 血，嘲讽还在，只剩雪人一个攻击者。
+-/
+
+def puzzle28 : State where
+  me :=
+    { mana := 5, maxMana := 5
+      hand := [jeweledScarab]
+      board := [chillwindYeti.toMinion, bloodfenRaptor.toMinion]
+      pool := [ironbeakOwl, wolfrider, lavaBurst, harvestGolem, raidLeader, earthenRingFarseer,
+               fireball, frostbolt] }
+  opp :=
+    { hero := { hp := 7 }
+      board := [senjinShieldmasta.toMinion] }
+
+theorem puzzle28_prob : puzzle28.lethalProb = 4 / 5 := by decide +kernel
+
+/-- 先用迅猛龙撞持盾卫士：斩杀概率是 0 -/
+theorem puzzle28_trade_first : puzzle28.lethalProbAfter (.attack 1 (.minion .enemy 0)) = 0 := by
+  decide +kernel
+
 /-! ## 规则细节：奥秘只在对手的回合触发
 
 自己打出的奥秘在自己的回合里不会触发：打出法术反制之后，自己的月火术照样生效。
@@ -1118,6 +1224,83 @@ theorem violetTeacher_whirlwind :
         opp := {} } : State).step (.play 0 none)).map (fun s => s.me.board.map fun m => (m.atk, m.hp)) =
       some [(3, 4)] := by
   decide
+
+/-! ## 规则细节：沉默
+
+沉默会解除冻结：被冻结的雪人不能攻击，沉默它之后就可以了。
+
+沉默去掉所有增益，身材回到牌面数值，但受到的伤害不会消失：王者祝福（+4/+4）让雪人变成 8/9，
+火球术打掉 6 点（剩 3 点），沉默之后是 4/5，生命值还是 3；
+如果只受了 2 点伤害（剩 7 点），沉默之后生命值降到新的上限 5。
+-/
+
+theorem silence_unfreezes :
+    (({ me := { hand := [silence], board := [{ chillwindYeti.toMinion with frozen := true }] },
+        opp := {} } : State).run
+      [.play 0 (some (.minion .friendly 0)), .attack 0 (.hero .enemy)]).map (·.opp.hero.hp) = some 26 ∧
+    ({ me := { hand := [silence], board := [{ chillwindYeti.toMinion with frozen := true }] },
+       opp := {} } : State).step (.attack 0 (.hero .enemy)) = none := by
+  decide
+
+theorem silence_health :
+    (({ me := { mana := 8, maxMana := 8, hand := [blessingOfKings, fireball, silence],
+                board := [chillwindYeti.toMinion] }, opp := {} } : State).run
+      [.play 0 (some (.minion .friendly 0)), .play 0 (some (.minion .friendly 0)),
+       .play 0 (some (.minion .friendly 0))]).map (fun s => s.me.board.map fun m => (m.atk, m.hp, m.maxHp)) =
+      some [(4, 3, 5)] ∧
+    (({ me := { mana := 5, maxMana := 5, hand := [blessingOfKings, arcaneShot, silence],
+                board := [chillwindYeti.toMinion] }, opp := {} } : State).run
+      [.play 0 (some (.minion .friendly 0)), .play 0 (some (.minion .friendly 0)),
+       .play 0 (some (.minion .friendly 0))]).map (fun s => s.me.board.map fun m => (m.atk, m.hp, m.maxHp)) =
+      some [(4, 5, 5)] := by
+  decide
+
+/-! ## 规则细节：过载
+
+过载的法力水晶在**下个回合**才锁住：这回合用闪电箭（过载 1）和熔岩爆裂（过载 2），5 费还剩 1 费；
+对手的回合过后，我方有 6 个法力水晶，锁住 3 个，只能用 3 费；再下个回合恢复正常（7 费）。
+被法术反制的法术不会过载。
+-/
+
+theorem overload_next_turn :
+    (({ me := { mana := 5, maxMana := 5, hand := [lightningBolt, lavaBurst] }, opp := {} } : State).run
+      [.play 0 (some (.hero .enemy)), .play 0 (some (.hero .enemy))]).map
+      (fun s => (s.me.mana, s.me.overload, s.endTurn.endTurn.me.maxMana, s.endTurn.endTurn.me.mana,
+        s.endTurn.endTurn.me.locked, s.endTurn.endTurn.endTurn.endTurn.me.mana)) =
+      some (1, 3, 6, 3, 3, 7) := by
+  decide
+
+theorem overload_countered :
+    (({ me := { mana := 5, maxMana := 5, hand := [lightningBolt] },
+        opp := { secrets := [counterspell.toSecret] } } : State).step (.play 0 (some (.hero .enemy)))).map
+      (fun s => (s.opp.hero.hp, s.me.mana, s.me.overload, s.opp.secrets.length)) = some (30, 4, 0, 0) := by
+  decide
+
+/-! ## 规则细节：发现
+
+追踪术从牌库里四张不同的牌中给出三张：一共 4 种组合，每种概率 1/4。选中的牌从牌库里抽出来（牌库剩 3 张）。
+暗影视界发现牌库中一张法术牌的**复制**：同名的牌只算一个选项，所以两张火球术和一张寒冰箭只有两个选项，
+不到三个时全部给出；牌库不变。确定性引擎不打出带发现的牌（`State.canPlay`），它们交给 `State.stepR`。
+-/
+
+theorem tracking_offers :
+    (({ me := { mana := 1, maxMana := 1, hand := [tracking], deck := [fireball, frostbolt, moonfire, wisp] },
+        opp := {} } : State).stepR (.play 0 none)).map
+      (fun d => d.map fun y => (y.1, y.2.map fun x => (x.me.hand.map (·.name), x.me.deck.length))) =
+      some [(1/4, [(["火球术"], 3), (["寒冰箭"], 3), (["月火术"], 3)]),
+            (1/4, [(["火球术"], 3), (["寒冰箭"], 3), (["小精灵"], 3)]),
+            (1/4, [(["火球术"], 3), (["月火术"], 3), (["小精灵"], 3)]),
+            (1/4, [(["寒冰箭"], 3), (["月火术"], 3), (["小精灵"], 3)])] := by
+  decide +kernel
+
+theorem shadowVisions_copies :
+    (({ me := { mana := 2, maxMana := 2, hand := [shadowVisions], deck := [fireball, wisp, frostbolt, fireball] },
+        opp := {} } : State).stepR (.play 0 none)).map
+      (fun d => d.map fun y => (y.1, y.2.map fun x => (x.me.hand.map (·.name), x.me.deck.length))) =
+      some [(1, [(["火球术"], 4), (["寒冰箭"], 4)])] ∧
+    ({ me := { mana := 2, maxMana := 2, hand := [shadowVisions], deck := [fireball] },
+       opp := {} } : State).step (.play 0 none) = none := by
+  decide +kernel
 
 /-! ## 两个引擎是一致的
 

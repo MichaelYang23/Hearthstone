@@ -10,8 +10,11 @@ import Hearthstone.TurnBound
 
 * `Dist α`：有限概率分布，就是一列「（概率，结果）」，概率是精确的有理数 `Rat`；
 * 随机法术结算后不是得到一个局面，而是得到局面上的一个分布（`State.stepR`）；
+* **发现**：随机给出几张牌，玩家看到之后再选一张。所以一步的结果是「选项列表」上的分布：
+  先随机出一组选项（每个选项是选了它之后的局面），玩家再从中选最好的一个。
+  普通的动作和随机法术只有一个选项；
 * `winProb n s`：在局面 `s` 下、最多再做 `n` 个动作时，最优打法的斩杀概率。
-  这就是期望最大化（expectimax）：轮到我选动作时取最大值，轮到随机数时取期望。
+  这就是期望最大化（expectimax）：轮到我选动作或者选发现的牌时取最大值，轮到随机数时取期望。
 
 主要结论：
 
@@ -78,10 +81,50 @@ def State.missiles : Nat → State → Dist State
 def RandomEffect.resolve : RandomEffect → State → Dist State
   | .missiles k, s => s.missiles k
 
+/-! ## 发现 -/
+
+/-- `l` 中所有 `k` 个元素的子列表（保持原来的顺序） -/
+def subsets {α : Type} : Nat → List α → List (List α)
+  | 0, _ => [[]]
+  | _ + 1, [] => []
+  | k + 1, x :: xs => (subsets k xs).map (x :: ·) ++ subsets (k + 1) xs
+
+/-- 发现给出的选项：从候选的牌中随机给出三张不同的牌，每一组三张的概率相同；
+候选不到三张时全部给出 -/
+def Dist.offers {α : Type} (cs : List α) : Dist (List α) :=
+  match subsets 3 cs with
+  | [] => Dist.pure cs
+  | o :: os => Dist.uniform (o :: os)
+
+/-- 发现的候选牌：来源里符合条件的牌，同一张牌只算一次（真实游戏不会给出重复的选项）。
+从卡池发现、复制牌库里的牌时，不考虑本身会发现的牌（否则可以无限地发现下去，一回合的动作数就没有上界了）。 -/
+def State.discoverCandidates (s : State) (d : Discover) : List Card :=
+  match d.source with
+  | .pool => ((s.me.pool.filter d.filter.ok).filter fun c => c.discover.isNone).eraseDups
+  | .deck => (s.me.deck.filter d.filter.ok).eraseDups
+  | .deckCopy => ((s.me.deck.filter d.filter.ok).filter fun c => c.discover.isNone).eraseDups
+
+/-- 选了牌 `c`：
+* 从牌库发现：把它从牌库里抽出来（手牌满了就爆掉）；
+* 否则：把它放进手牌（手牌满了就没了）。本身会发现的牌不放进手牌（候选里本来就没有它）。 -/
+def Player.gain (p : Player) (src : DiscoverSource) (c : Card) : Player :=
+  match src with
+  | .deck =>
+    if c ∈ p.deck then
+      { p with deck := p.deck.erase c, hand := if p.hand.length < maxHand then p.hand ++ [c] else p.hand }
+    else p
+  | _ => if p.hand.length < maxHand && c.discover.isNone then { p with hand := p.hand ++ [c] } else p
+
+/-- 进行一次发现：随机给出选项，每个选项是「选了这张牌之后」的局面。没有候选牌时什么也不发生。 -/
+def State.discover (s : State) (d : Discover) : Dist (List State) :=
+  match s.discoverCandidates d with
+  | [] => Dist.pure [s]
+  | c :: cs => (Dist.offers (c :: cs)).mapOut fun o => o.map fun x => { s with me := s.me.gain d.source x }
+
 /-! ## 带随机性的一步 -/
 
 /-- 打出一张随机法术（不指定目标）。确定性引擎不处理随机法术，这里补上，和 `State.cast` 的顺序一样：
-检查法力（算上光环），支付费用；被对手的反制奥秘反制时什么也不发生；否则结算「施放法术时」的奥秘和触发器，
+检查法力（算上光环），支付费用；被对手的反制奥秘反制时什么也不发生；否则记下过载，结算「施放法术时」的奥秘和触发器，
 加上法术伤害（多发射几枚飞弹）后结算随机效果，再对每个可能的结果结算「施放法术之后」的奥秘和触发器、
 「打出三张牌」的奥秘、受伤（治疗、召唤）触发器和死亡。 -/
 def State.playRandom (s : State) : Action → Option (Dist State)
@@ -95,27 +138,48 @@ def State.playRandom (s : State) : Action → Option (Dist State)
         else some (match (s.spend i c).counterspell with
           | some s' => Dist.pure s'.afterPlay.settle
           | none => Dist.mapOut (fun x => x.afterSpell.afterPlay.settle)
-              ((r.boost s.me.spellDamage).resolve (s.spend i c).beforeSpell))
+              ((r.boost s.me.spellDamage).resolve ((s.spend i c).owe c.overload).beforeSpell))
       | _ => none
   | _ => none
 
-/-- 带随机性的一步：确定性引擎能执行的动作，结果是必然的；
-否则尝试把它当作打出一张随机法术。`none` 表示不合法。 -/
-def State.stepR (s : State) (a : Action) : Option (Dist State) :=
+/-- 和 `State.play` 一样支付费用、结算第 `i` 张手牌 `c`，再结算触发器和死亡（不检查合法性） -/
+def State.playAs (s : State) (i : Nat) (c : Card) (t : Option Target) (ch : Bool) : State :=
+  (((s.spend i c).resolveCard c.name (s.kindOf c ch) t c.overload).afterPlay).settle
+
+/-- 以目标 `t`、选择 `ch` 打出第 `i` 张手牌 `c`，它会进行发现 `d`：和 `State.play` 一样检查合法性、
+支付费用、结算这张牌，结算完触发器和死亡之后再进行发现（真实游戏里，发现的牌也是在这一串结算结束时
+才放进手牌）。被反制的法术不会发现。 -/
+def State.discoverPlay (s : State) (i : Nat) (t : Option Target) (ch : Bool) (c : Card) (d : Discover) :
+    Option (Dist (List State)) :=
+  if s.gameOver || !s.wellFormed (.play i t ch) || !s.canPlayAs c t ch then none
+  else if (s.kindOf c ch).isSpell && s.counterspell.isSome then some (Dist.pure [s.playAs i c t ch])
+  else some ((s.playAs i c t ch).discover d)
+
+/-- 打出一张会发现的牌（确定性引擎不打出它） -/
+def State.playDiscover (s : State) : Action → Option (Dist (List State))
+  | .play i t ch => s.me.hand[i]?.bind fun c => c.discover.bind (s.discoverPlay i t ch c)
+  | _ => none
+
+/-- 带随机性的一步，结果是「选项列表」上的分布：确定性引擎能执行的动作，结果是必然的，只有一个选项；
+否则尝试把它当作打出一张随机法术（每个结果只有一个选项），或者打出一张会发现的牌。`none` 表示不合法。 -/
+def State.stepR (s : State) (a : Action) : Option (Dist (List State)) :=
   match s.step a with
-  | some s' => some (Dist.pure s')
-  | none => s.playRandom a
+  | some s' => some (Dist.pure [s'])
+  | none =>
+    match s.playRandom a with
+    | some d => some (d.mapOut fun x => [x])
+    | none => s.playDiscover a
 
 /-! ## 最优斩杀概率（expectimax） -/
 
 /-- 一列数的最大值；空列表为 0（「什么都不做」的斩杀概率是 0）。 -/
 def maxList (l : List Rat) : Rat := l.foldr max 0
 
-/-- 在局面 `s` 下执行动作 `a`、之后的价值由 `v` 给出时，这个动作的价值（期望）。
-不合法的动作价值为 0。 -/
+/-- 在局面 `s` 下执行动作 `a`、之后的价值由 `v` 给出时，这个动作的价值：
+对随机出的每组选项，取最好的选项，再求期望。不合法的动作价值为 0。 -/
 def State.actionValue (s : State) (v : State → Rat) (a : Action) : Rat :=
   match s.stepR a with
-  | some d => d.expect v
+  | some d => d.expect fun l => maxList (l.map v)
   | none => 0
 
 /-- 最多再做 `n` 个动作时，最优打法的斩杀概率 -/
@@ -129,7 +193,7 @@ def State.lethalProb (s : State) : Rat := winProb s.budget s
 /-- 第一步执行 `a`、之后按最优打法继续时的斩杀概率。不合法的动作为 0。 -/
 def State.lethalProbAfter (s : State) (a : Action) : Rat :=
   match s.stepR a with
-  | some d => d.expect State.lethalProb
+  | some d => d.expect fun l => maxList (l.map State.lethalProb)
   | none => 0
 
 /-! ## 关于分布的引理 -/
@@ -301,8 +365,8 @@ theorem State.playRandom_spec {s : State} {a : Action} {d : Dist State}
         · contradiction
         · simp only [Option.some.injEq] at h
           subst h
-          have hi : i < s.me.hand.length := (List.getElem?_eq_some_iff.mp hc).1
-          have h3 := State.spend_budget hi c
+          have h3 := State.spend_budget hc
+          have := c.weight_pos
           split
           · rename_i s' hs'
             refine ⟨Dist.isProb_pure _, fun y hy => ?_⟩
@@ -314,27 +378,168 @@ theorem State.playRandom_spec {s : State} {a : Action} {d : Dist State}
             obtain ⟨px, hpx, rfl⟩ := Dist.mem_mapOut hy
             dsimp only
             have h1 := ((State.afterSpell_le px.2).trans ((State.afterPlay_le _).trans (State.settle_le _))).budget
-            have h2 : px.2.budget = (s.spend i c).beforeSpell.budget := by
+            have h2 : px.2.budget = ((s.spend i c).owe c.overload).beforeSpell.budget := by
               unfold State.budget; rw [RandomEffect.resolve_me _ _ hpx]
-            have h4 := ((s.spend i c).beforeSpell_le).budget
+            have h4 := (((s.spend i c).owe_le c.overload).trans (State.beforeSpell_le _)).budget
             omega
       · contradiction
   · contradiction
 
-/-- 带随机性的一步给出一个概率分布，而且每个可能的结果都让预算严格减少 -/
-theorem State.stepR_spec {s : State} {a : Action} {d : Dist State}
+/-! ## 发现：仍然是概率分布，预算仍然严格减少 -/
+
+theorem Dist.offers_isProb {α : Type} (cs : List α) : Dist.IsProb (Dist.offers cs) := by
+  unfold Dist.offers
+  split
+  · exact Dist.isProb_pure _
+  · exact Dist.isProb_uniform (by simp)
+
+/-- 选一张发现的牌，只改动手牌和牌库 -/
+theorem Player.gain_shape (p : Player) (src : DiscoverSource) (c : Card) :
+    (p.gain src c).board = p.board ∧ (p.gain src c).heroAttacks = p.heroAttacks ∧
+      (p.gain src c).heroPowerUsed = p.heroPowerUsed := by
+  unfold Player.gain
+  cases src <;> simp only <;> split <;> exact ⟨rfl, rfl, rfl⟩
+
+/-- 选一张发现的牌，牌数最多多 1：从牌库抽出来不改变牌数，其他情况多一张不会发现的牌 -/
+theorem Player.gain_cards (p : Player) (src : DiscoverSource) (c : Card) :
+    (p.gain src c).cards ≤ p.cards + 1 := by
+  unfold Player.gain
+  cases src with
+  | deck =>
+    dsimp only
+    by_cases hc : c ∈ p.deck
+    · have := weight_erase hc
+      by_cases hl : p.hand.length < maxHand
+      · simp only [hc, hl, ↓reduceIte, Player.cards, List.map_append, List.sum_append, List.map_cons,
+          List.map_nil, List.sum_cons, List.sum_nil]
+        omega
+      · simp only [hc, hl, ↓reduceIte, Player.cards]
+        omega
+    · simp only [hc, ↓reduceIte]
+      omega
+  | pool | deckCopy =>
+    simp only
+    split
+    · rename_i h
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+      have hw : c.weight = 1 := by simp [Card.weight, Option.isNone_iff_eq_none.mp h.2]
+      unfold Player.cards
+      simp only [List.map_append, List.sum_append, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil]
+      omega
+    · omega
+
+/-- 发现给出一个概率分布，每个选项的预算最多多 5（多了一张牌） -/
+theorem State.discover_spec (s : State) (d : Discover) :
+    Dist.IsProb (s.discover d) ∧ ∀ y ∈ s.discover d, ∀ x ∈ y.2, x.budget ≤ s.budget + 5 := by
+  unfold State.discover
+  split
+  · refine ⟨Dist.isProb_pure _, fun y hy x hx => ?_⟩
+    rw [Dist.mem_pure hy] at hx
+    simp only [List.mem_singleton] at hx
+    subst hx
+    omega
+  · refine ⟨Dist.isProb_mapOut _ (Dist.offers_isProb _), fun y hy x hx => ?_⟩
+    obtain ⟨px, -, rfl⟩ := Dist.mem_mapOut hy
+    obtain ⟨c, -, rfl⟩ := List.mem_map.mp hx
+    have h1 := s.me.gain_cards d.source c
+    obtain ⟨h2, h3, h4⟩ := s.me.gain_shape d.source c
+    show 5 * (s.me.gain d.source c).cards + potential (s.me.gain d.source c).board +
+        (s.me.gain d.source c).heroBudget ≤ _
+    unfold State.budget Player.heroBudget
+    rw [h2, h3, h4]
+    omega
+
+/-- 打出一张牌（不进行发现）：预算至少减「5 × 这张牌的分量 - 4」 -/
+theorem State.playAs_budget {s : State} {i : Nat} {c : Card} (hc : s.me.hand[i]? = some c)
+    (t : Option Target) (ch : Bool) : (s.playAs i c t ch).budget + 5 * c.weight ≤ s.budget + 4 := by
+  have h1 := State.spend_budget hc
+  have h2 := State.resolveCard_budget (s.spend i c) c.name (s.kindOf c ch) t c.overload
+  have h3 := ((State.afterPlay_le ((s.spend i c).resolveCard c.name (s.kindOf c ch) t
+    c.overload)).trans (State.settle_le _)).budget
+  unfold State.playAs
+  omega
+
+/-- 打出一张会发现的牌：结果是一个概率分布，每个选项都让预算严格减少
+（这张牌算 2 张，打出它 -10；随从最多 +4；发现的牌最多 +5） -/
+theorem State.discoverPlay_spec {s : State} {i : Nat} {t : Option Target} {ch : Bool} {c : Card}
+    {dsc : Discover} {d : Dist (List State)} (hc : s.me.hand[i]? = some c) (hd : c.discover = some dsc)
+    (h : s.discoverPlay i t ch c dsc = some d) :
+    Dist.IsProb d ∧ ∀ y ∈ d, ∀ x ∈ y.2, x.budget < s.budget := by
+  unfold State.discoverPlay at h
+  have h1 := State.playAs_budget hc t ch
+  have hw : c.weight = 2 := by simp [Card.weight, hd]
+  by_cases g1 : (s.gameOver || !s.wellFormed (Action.play i t ch) || !s.canPlayAs c t ch) = true
+  · rw [ite_eq_left g1] at h; contradiction
+  · rw [ite_eq_right g1] at h
+    by_cases g2 : ((s.kindOf c ch).isSpell && s.counterspell.isSome) = true
+    · rw [ite_eq_left g2, Option.some.injEq] at h
+      subst h
+      refine ⟨Dist.isProb_pure _, fun y hy x hx => ?_⟩
+      rw [Dist.mem_pure hy] at hx
+      simp only [List.mem_singleton] at hx
+      rw [hx]
+      omega
+    · rw [ite_eq_right g2, Option.some.injEq] at h
+      subst h
+      obtain ⟨hp, hb⟩ := State.discover_spec (s.playAs i c t ch) dsc
+      exact ⟨hp, fun y hy x hx => by have := hb y hy x hx; omega⟩
+
+/-- 打出会发现的牌成功，就是：手牌里确实有这张牌、它会发现 -/
+theorem State.playDiscover_some {s : State} {a : Action} {d : Dist (List State)}
+    (h : s.playDiscover a = some d) :
+    ∃ i t ch c dsc, a = .play i t ch ∧ s.me.hand[i]? = some c ∧ c.discover = some dsc ∧
+      s.discoverPlay i t ch c dsc = some d := by
+  cases a with
+  | play i t ch =>
+    simp only [State.playDiscover] at h
+    cases hc : s.me.hand[i]? with
+    | none => rw [hc] at h; contradiction
+    | some c =>
+      cases hd : c.discover with
+      | none => rw [hc] at h; simp only [Option.bind_some, hd] at h; contradiction
+      | some dsc =>
+        rw [hc] at h
+        simp only [Option.bind_some, hd] at h
+        exact ⟨i, t, ch, c, dsc, rfl, hc, hd, h⟩
+  | attack _ _ => simp only [State.playDiscover] at h; contradiction
+  | heroAttack _ => simp only [State.playDiscover] at h; contradiction
+  | heroPower _ => simp only [State.playDiscover] at h; contradiction
+
+theorem State.playDiscover_spec {s : State} {a : Action} {d : Dist (List State)}
+    (h : s.playDiscover a = some d) :
+    Dist.IsProb d ∧ ∀ y ∈ d, ∀ x ∈ y.2, x.budget < s.budget := by
+  obtain ⟨i, t, ch, c, dsc, -, hc, hd, h⟩ := State.playDiscover_some h
+  exact State.discoverPlay_spec hc hd h
+
+/-- 带随机性的一步给出一个概率分布，而且每个可能的结果的每个选项都让预算严格减少 -/
+theorem State.stepR_spec {s : State} {a : Action} {d : Dist (List State)}
     (h : s.stepR a = some d) :
-    Dist.IsProb d ∧ ∀ y ∈ d, y.2.budget < s.budget := by
+    Dist.IsProb d ∧ ∀ y ∈ d, ∀ x ∈ y.2, x.budget < s.budget := by
   unfold State.stepR at h
   cases hs : s.step a with
   | some s' =>
     simp only [hs, Option.some.injEq] at h
     subst h
-    exact ⟨Dist.isProb_pure s', fun y hy => by
-      rw [Dist.mem_pure hy]; exact State.step_budget hs⟩
+    refine ⟨Dist.isProb_pure _, fun y hy x hx => ?_⟩
+    rw [Dist.mem_pure hy] at hx
+    simp only [List.mem_singleton] at hx
+    subst hx
+    exact State.step_budget hs
   | none =>
     simp only [hs] at h
-    exact State.playRandom_spec h
+    cases hr : s.playRandom a with
+    | some d' =>
+      simp only [hr, Option.some.injEq] at h
+      subst h
+      obtain ⟨hp, hb⟩ := State.playRandom_spec hr
+      refine ⟨Dist.isProb_mapOut _ hp, fun y hy x hx => ?_⟩
+      obtain ⟨px, hpx, rfl⟩ := Dist.mem_mapOut hy
+      simp only [List.mem_singleton] at hx
+      subst hx
+      exact hb px hpx
+    | none =>
+      simp only [hr] at h
+      exact State.playDiscover_spec h
 
 /-! ## 最大值的引理 -/
 
@@ -365,15 +570,32 @@ theorem maxList_eq_zero {l : List Rat} (h : ∀ x ∈ l, x = 0) : maxList l = 0 
     rw [h a (List.mem_cons_self ..), ih (fun x hx => h x (List.mem_cons_of_mem _ hx))]
     decide
 
+theorem maxList_singleton {x : Rat} (h : 0 ≤ x) : maxList [x] = x := by
+  simp only [maxList, List.foldr_cons, List.foldr_nil]
+  grind
+
+theorem Dist.expect_zero {α : Type} (d : Dist α) : d.expect (fun _ => 0) = 0 := by
+  induction d with
+  | nil => rfl
+  | cons px d ih => rw [Dist.expect_cons, ih, Rat.mul_zero, Rat.add_zero]
+
+/-- 选项列表都是空的（预算已经用完），期望就是 0 -/
+theorem Dist.expect_maxList_nil {d : Dist (List State)} {v : State → Rat} (h : ∀ y ∈ d, y.2 = []) :
+    d.expect (fun l => maxList (l.map v)) = 0 := by
+  rw [Dist.expect_congr (g := fun _ => 0) (fun y hy => by rw [h y hy]; rfl), Dist.expect_zero]
+
 /-! ## `winProb` 的性质 -/
 
 theorem State.actionValue_congr {s : State} {v w : State → Rat} {a : Action}
-    (h : ∀ d, s.stepR a = some d → ∀ y ∈ d, v y.2 = w y.2) :
+    (h : ∀ d, s.stepR a = some d → ∀ y ∈ d, ∀ x ∈ y.2, v x = w x) :
     s.actionValue v a = s.actionValue w a := by
   unfold State.actionValue
   cases hd : s.stepR a with
   | none => rfl
-  | some d => exact Dist.expect_congr (h d hd)
+  | some d =>
+    apply Dist.expect_congr
+    intro y hy
+    rw [List.map_congr_left (h d hd y hy)]
 
 theorem winProb_zero (s : State) : winProb 0 s = if s.wins then 1 else 0 := rfl
 
@@ -396,10 +618,11 @@ theorem winProb_succ_eq : ∀ (n : Nat) (s : State), s.budget ≤ n → winProb 
       cases hd : s.stepR a with
       | none => rfl
       | some d =>
-        have hnil : d = [] := List.eq_nil_iff_forall_not_mem.mpr fun y hy => by
-          have := (State.stepR_spec hd).2 y hy
+        apply Dist.expect_maxList_nil
+        intro y hy
+        exact List.eq_nil_iff_forall_not_mem.mpr fun x hx => by
+          have := (State.stepR_spec hd).2 y hy x hx
           omega
-        subst hnil; rfl
     rw [this]
   | succ n ih =>
     intro s hs
@@ -408,8 +631,8 @@ theorem winProb_succ_eq : ∀ (n : Nat) (s : State), s.budget ≤ n → winProb 
     apply List.map_congr_left
     intro a _
     apply State.actionValue_congr
-    intro d hd y hy
-    exact ih y.2 (by have := (State.stepR_spec hd).2 y hy; omega)
+    intro d hd y hy x hx
+    exact ih x (by have := (State.stepR_spec hd).2 y hy x hx; omega)
 
 /-- **搜索深度够了就是精确的**：只要深度不小于预算，`winProb` 都等于 `lethalProb`。
 所以 `lethalProb` 是这回合（任意长的打法中）最优的斩杀概率。 -/
@@ -419,6 +642,13 @@ theorem winProb_stable {s : State} {n : Nat} (h : s.budget ≤ n) : winProb n s 
   | zero => rfl
   | succ k ih =>
     rw [← Nat.add_assoc, winProb_succ_eq _ s (Nat.le_add_right _ _), ih (Nat.le_add_right _ _)]
+
+/-- 选项列表上取最好的选项，仍然在 0 和 1 之间 -/
+theorem maxList_map_bounds {l : List State} {v : State → Rat} (h : ∀ x, 0 ≤ v x ∧ v x ≤ 1) :
+    0 ≤ maxList (l.map v) ∧ maxList (l.map v) ≤ 1 :=
+  maxList_bounds fun z hz => by
+    obtain ⟨w, -, rfl⟩ := List.mem_map.mp hz
+    exact h w
 
 /-- `winProb` 确实是一个概率：在 0 和 1 之间 -/
 theorem winProb_bounds : ∀ (n : Nat) (s : State), 0 ≤ winProb n s ∧ winProb n s ≤ 1 := by
@@ -441,7 +671,8 @@ theorem winProb_bounds : ∀ (n : Nat) (s : State), 0 ≤ winProb n s ∧ winPro
       | none => exact ⟨Rat.le_refl, by show (0 : Rat) ≤ 1; decide⟩
       | some d =>
         have hp := (State.stepR_spec hd).1
-        have hb := Dist.expect_bounds hp.1 (fun px _ => ih px.2)
+        have hb := Dist.expect_bounds (f := fun l => maxList (l.map (winProb n))) hp.1
+          (fun px _ => maxList_map_bounds (l := px.2) ih)
         rw [hp.2] at hb
         exact hb
 
@@ -476,36 +707,65 @@ theorem winProb_of_isLethal :
         · have hmem : s.actionValue (winProb k) a ∈ s.candidates.map (s.actionValue (winProb k)) :=
             List.mem_map_of_mem (State.mem_candidates hs)
           have hval : s.actionValue (winProb k) a = 1 := by
-            simp only [State.actionValue, State.stepR, hs, Dist.expect_pure]
+            simp only [State.actionValue, State.stepR, hs, Dist.expect_pure, List.map_cons, List.map_nil]
+            rw [maxList_singleton (winProb_nonneg k s')]
             exact ih k s' h (by simp at hlen; omega)
           rw [← hval]
           exact le_maxList hmem
 
-/-- 能执行的动作（包括随机法术）都在候选列表里 -/
-theorem State.mem_candidates_of_stepR {s : State} {a : Action} {d : Dist State}
+/-- 形式良好、选择合法的出牌动作在候选列表里 -/
+theorem State.mem_candidates_play {s : State} {i : Nat} {t : Option Target} {ch : Bool}
+    (hw : s.wellFormed (.play i t ch) = true) (hch : ch ∈ s.choicesAt i) :
+    Action.play i t ch ∈ s.candidates := by
+  simp only [State.wellFormed, Bool.and_eq_true, decide_eq_true_eq] at hw
+  obtain ⟨hi, ht⟩ := hw
+  simp only [State.candidates, List.mem_append]
+  left; left; left
+  exact List.mem_flatMap.mpr
+    ⟨i, List.mem_range.mpr hi, List.mem_flatMap.mpr ⟨ch, hch,
+      List.mem_map.mpr ⟨t, Target.mem_optTargets t ht, rfl⟩⟩⟩
+
+/-- 能执行的动作（包括随机法术和会发现的牌）都在候选列表里 -/
+theorem State.mem_candidates_of_stepR {s : State} {a : Action} {d : Dist (List State)}
     (h : s.stepR a = some d) : a ∈ s.candidates := by
   unfold State.stepR at h
   cases hs : s.step a with
   | some s' => exact State.mem_candidates hs
   | none =>
     simp only [hs] at h
-    unfold State.playRandom at h
-    split at h
-    · rename_i i
-      cases hc : s.me.hand[i]? with
-      | none => simp [hc] at h
-      | some c =>
-        have hi : i < s.me.hand.length := (List.getElem?_eq_some_iff.mp hc).1
-        have hf : false ∈ s.choicesAt i := by
-          unfold State.choicesAt
-          split
-          · split <;> simp
-          · simp
-        simp only [State.candidates, List.mem_append]
-        left; left; left
-        exact List.mem_flatMap.mpr ⟨i, List.mem_range.mpr hi,
-          List.mem_flatMap.mpr ⟨false, hf, List.mem_map.mpr ⟨none, List.mem_cons_self .., rfl⟩⟩⟩
-    · contradiction
+    cases hr : s.playRandom a with
+    | some d' =>
+      unfold State.playRandom at hr
+      split at hr
+      · rename_i i
+        cases hc : s.me.hand[i]? with
+        | none => simp [hc] at hr
+        | some c =>
+          have hi : i < s.me.hand.length := (List.getElem?_eq_some_iff.mp hc).1
+          have hf : false ∈ s.choicesAt i := by
+            unfold State.choicesAt
+            split
+            · split <;> simp
+            · simp
+          simp only [State.candidates, List.mem_append]
+          left; left; left
+          exact List.mem_flatMap.mpr ⟨i, List.mem_range.mpr hi,
+            List.mem_flatMap.mpr ⟨false, hf, List.mem_map.mpr ⟨none, List.mem_cons_self .., rfl⟩⟩⟩
+      · contradiction
+    | none =>
+      simp only [hr] at h
+      obtain ⟨i, t, ch, c, dsc, rfl, hc, -, h⟩ := State.playDiscover_some h
+      unfold State.discoverPlay at h
+      by_cases g1 : (s.gameOver || !s.wellFormed (Action.play i t ch) || !s.canPlayAs c t ch) = true
+      · rw [ite_eq_left g1] at h; contradiction
+      · simp only [Bool.or_eq_true, Bool.not_eq_true', not_or, Bool.not_eq_false] at g1
+        obtain ⟨⟨-, hw⟩, hp⟩ := g1
+        apply State.mem_candidates_play hw
+        unfold State.choicesAt
+        rw [hc]
+        simp only [State.canPlayAs, Bool.and_eq_true] at hp
+        have h2 := hp.1.2
+        cases ch <;> cases hk : c.kind.isChoose <;> simp_all
 
 /-- 任何一个第一步，都不会比最优打法更好 -/
 theorem State.lethalProbAfter_le (s : State) (a : Action) : s.lethalProbAfter a ≤ s.lethalProb := by
@@ -514,25 +774,28 @@ theorem State.lethalProbAfter_le (s : State) (a : Action) : s.lethalProbAfter a 
   | none => exact winProb_nonneg _ _
   | some d =>
     obtain ⟨hp, hb⟩ := State.stepR_spec hd
-    obtain ⟨k, hk⟩ : ∃ k, s.budget = k + 1 := by
-      cases d with
-      | nil => exact absurd hp.2 (by simp)
-      | cons y _ => exact ⟨s.budget - 1, by have := hb y (List.mem_cons_self ..); omega⟩
-    have hval : d.expect State.lethalProb = s.actionValue (winProb k) a := by
-      simp only [State.actionValue, hd]
-      apply Dist.expect_congr
-      intro y hy
-      exact (winProb_stable (by have := hb y hy; omega)).symm
-    show d.expect State.lethalProb ≤ _
-    rw [hval]
-    unfold State.lethalProb
-    rw [hk, winProb_succ]
-    split
-    · rw [← hval]
-      have := Dist.expect_bounds (f := State.lethalProb) hp.1 (fun y _ => winProb_bounds _ y.2)
-      rw [hp.2] at this
-      exact this.2
-    · exact le_maxList (List.mem_map_of_mem (State.mem_candidates_of_stepR hd))
+    show d.expect _ ≤ _
+    cases hk : s.budget with
+    | zero =>
+      rw [Dist.expect_maxList_nil (fun y hy => List.eq_nil_iff_forall_not_mem.mpr fun x hx => by
+        have := hb y hy x hx; omega)]
+      exact winProb_nonneg _ _
+    | succ k =>
+      have hval : d.expect (fun l => maxList (l.map State.lethalProb)) = s.actionValue (winProb k) a := by
+        simp only [State.actionValue, hd]
+        apply Dist.expect_congr
+        intro y hy
+        rw [List.map_congr_left (fun x hx => (winProb_stable (n := k) (by have := hb y hy x hx; omega)).symm)]
+      rw [hval]
+      unfold State.lethalProb
+      rw [hk, winProb_succ]
+      split
+      · rw [← hval]
+        have := Dist.expect_bounds (f := fun l => maxList (l.map State.lethalProb)) hp.1
+          (fun y _ => maxList_map_bounds (l := y.2) (fun x => winProb_bounds _ x))
+        rw [hp.2] at this
+        exact this.2
+      · exact le_maxList (List.mem_map_of_mem (State.mem_candidates_of_stepR hd))
 
 /-- **概率引擎是确定性引擎的推广**：确定性引擎找得到斩杀，斩杀概率就是 1 -/
 theorem State.lethalProb_of_hasLethal {s : State} (h : s.hasLethal = true) :

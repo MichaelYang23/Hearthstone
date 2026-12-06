@@ -439,7 +439,7 @@ theorem step_no_dead {s s' : State} {a : Action} (h : s.step a = some s') :
 theorem State.play_some {s x : State} {i : Nat} {t : Option Target} {ch : Bool}
     (h : s.play i t ch = some x) :
     ∃ c, s.me.hand[i]? = some c ∧ s.canPlay c t ch = true ∧
-      x = ((s.spend i c).resolveCard c.name (s.kindOf c ch) t).afterPlay := by
+      x = ((s.spend i c).resolveCard c.name (s.kindOf c ch) t c.overload).afterPlay := by
   unfold State.play at h
   cases hc : s.me.hand[i]? with
   | none => simp [hc] at h
@@ -451,26 +451,28 @@ theorem State.play_some {s x : State} {i : Nat} {t : Option Target} {ch : Bool}
       exact ⟨c, rfl, hp, h.symm⟩
 
 /-- 打出一张牌之后的结算：从「放下随从（如果是随从牌）」之后起满足框架关系 -/
-theorem State.resolveCard_le (s : State) (name : String) (k : CardKind) (t : Option Target) :
+theorem State.resolveCard_le (s : State) (name : String) (k : CardKind) (t : Option Target) (ov : Nat) :
     State.Le (match k with
       | .minion spec => s.summon (Minion.ofSpec name spec)
-      | _ => s) (s.resolveCard name k t) := by
+      | _ => s) (s.resolveCard name k t ov) := by
   unfold State.resolveCard
   cases k with
-  | spell e => exact s.cast_le _ (fun x => Effect.apply_le _ _ _)
+  | spell e => exact s.cast_le _ (fun x => (Effect.apply_le _ _ _).trans (State.owe_le _ _))
   | minion spec =>
-    exact ((Effect.applyOpt_le _ _ _).trans (State.fireSecretsOn_le _ _ _)).trans (State.fireEventN_le _ _ _ _)
+    exact (((Effect.applyOpt_le _ _ _).trans (State.fireSecretsOn_le _ _ _)).trans
+      (State.fireEventN_le _ _ _ _)).trans (State.owe_le _ _)
   | randomSpell r => exact State.Le.refl s
-  | weapon spec => exact (Effect.applyOpt_le _ _ _).trans (State.equip_le _ _)
+  | weapon spec => exact ((Effect.applyOpt_le _ _ _).trans (State.equip_le _ _)).trans (State.owe_le _ _)
   | secret x =>
-    exact s.cast_le _ (fun y => y.le_me _ ⟨Nat.le_refl _, Nat.le_refl _, Nat.le_max_left _ _, Nat.le_refl _,
-      Nat.le_refl _, Nat.le_refl _, id⟩)
+    refine s.cast_le _ (fun y => ?_)
+    exact (State.le_me y { y.me with dormant := y.me.dormant ++ [x] } ⟨Nat.le_refl _, Nat.le_refl _,
+      Nat.le_max_left _ _, Nat.le_refl _, Nat.le_refl _, Nat.le_refl _, id⟩).trans (State.owe_le _ ov)
   | combo b c => exact State.Le.refl s
   | choose a b => exact State.Le.refl s
 
-theorem State.resolveCard_me_mana (s : State) (name : String) (k : CardKind) (t : Option Target) :
-    (s.resolveCard name k t).me.mana ≤ s.me.mana := by
-  have h := (s.resolveCard_le name k t).me_mana
+theorem State.resolveCard_me_mana (s : State) (name : String) (k : CardKind) (t : Option Target) (ov : Nat) :
+    (s.resolveCard name k t ov).me.mana ≤ s.me.mana := by
+  have h := (s.resolveCard_le name k t ov).me_mana
   revert h
   split <;> exact id
 
@@ -478,7 +480,7 @@ theorem State.play_mana {s x : State} {i : Nat} {t : Option Target} {ch : Bool}
     (h : s.play i t ch = some x) : x.me.mana ≤ s.me.mana := by
   obtain ⟨c, -, -, rfl⟩ := State.play_some h
   exact Nat.le_trans (State.afterPlay_le _).me_mana
-    (Nat.le_trans (State.resolveCard_me_mana _ _ _ _) (s.spend_le i c).me_mana)
+    (Nat.le_trans (State.resolveCard_me_mana _ _ _ _ _) (s.spend_le i c).me_mana)
 
 theorem State.attack_mana {s x : State} {i : Nat} {d : Target}
     (h : s.attack i d = some x) : x.me.mana ≤ s.me.mana := by
@@ -545,14 +547,14 @@ theorem State.play_board_le {s x : State} {i : Nat} {t : Option Target} {ch : Bo
     x.me.board.length ≤ maxBoard := by
   obtain ⟨c, -, hp, rfl⟩ := State.play_some h
   have hs' : (s.spend i c).me.board.length ≤ maxBoard := hs
-  have hle := (s.spend i c).resolveCard_le c.name (s.kindOf c ch) t
+  have hle := (s.spend i c).resolveCard_le c.name (s.kindOf c ch) t c.overload
   apply (State.afterPlay_le _).me_board
   revert hle
   split
   · rename_i spec hk
     intro hle
-    simp only [State.canPlay, hk, Bool.and_eq_true, decide_eq_true_eq] at hp
-    obtain ⟨-, hb, -⟩ := hp
+    simp only [State.canPlay, State.canPlayAs, hk, Bool.and_eq_true, decide_eq_true_eq] at hp
+    obtain ⟨-, -, hb, -⟩ := hp
     apply hle.me_board
     simp only [State.summon, State.spend, List.length_append, List.length_singleton]
     omega
@@ -796,5 +798,40 @@ theorem Player.rebornOne_full (p : Player) (m : Minion) (h : maxBoard ≤ p.boar
   split
   · exact ite_eq_right (by omega)
   · rfl
+
+/-! ## 沉默、过载、发现 -/
+
+/-- 沉默之后，随从没有嘲讽、圣盾、亡语、复生、触发器、光环和法术伤害，也不再被冻结；
+攻击力和生命值上限回到牌面数值 -/
+theorem Minion.silence_spec (m : Minion) :
+    m.silence.taunt = false ∧ m.silence.divineShield = false ∧ m.silence.deathrattle = none ∧
+      m.silence.reborn = none ∧ m.silence.trigger = none ∧ m.silence.aura = none ∧
+      m.silence.spellDamage = 0 ∧ m.silence.frozen = false ∧
+      m.silence.atk = m.baseAtk ∧ m.silence.maxHp = m.baseHp :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+/-- 沉默不会治疗随从：生命值不增加，也不超过新的上限 -/
+theorem Minion.silence_hp (m : Minion) : m.silence.hp ≤ m.hp ∧ m.silence.hp ≤ m.silence.maxHp :=
+  ⟨Nat.min_le_left _ _, Nat.min_le_right _ _⟩
+
+/-- 带发现的牌，确定性引擎不打出（它们的结果是随机的，见 `Random.lean`） -/
+theorem State.canPlay_discover (s : State) {c : Card} (h : c.discover.isSome) (t : Option Target)
+    (choice : Bool) : s.canPlay c t choice = false := by
+  unfold State.canPlay
+  cases hd : c.discover with
+  | none => simp [hd] at h
+  | some _ => rfl
+
+/-- 过载：回合开始时，上回合过载的法力水晶被锁住，过载清零 -/
+theorem Player.startTurn_overload (p : Player) :
+    p.startTurn.mana = min (p.maxMana + 1) maxManaCap - p.overload ∧
+      p.startTurn.overload = 0 ∧ p.startTurn.locked = p.overload := by
+  simp only [Player.startTurn, Player.drawOne]
+  split
+  · unfold Player.damageHero
+    split
+    · split <;> exact ⟨rfl, rfl, rfl⟩
+    · exact ⟨rfl, rfl, rfl⟩
+  · split <;> exact ⟨rfl, rfl, rfl⟩
 
 end Hearthstone
