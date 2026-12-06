@@ -129,8 +129,8 @@ theorem State.play_choice {s x : State} {i : Nat} {t : Option Target} {ch : Bool
     simp only at h
     split at h
     · rename_i hp
-      simp only [State.canPlay, Bool.and_eq_true] at hp
-      have h2 := hp.1.2
+      simp only [State.canPlay, State.canPlayAs, Bool.and_eq_true] at hp
+      have h2 := hp.2.1.2
       cases ch <;> cases hk : c.kind.isChoose <;> simp_all
     · contradiction
 

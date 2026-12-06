@@ -14,6 +14,10 @@ import Hearthstone.Basic
 * 效果：伤害、治疗（不超过生命值上限）、+X/+Y、本回合 +X 攻击力、本回合免疫、冻结、抽牌、获得护甲，
   可以作用于一个目标或者一组角色；召唤衍生物（放在最右边，场上最多 7 个）；
 * **法术伤害**：你的法术造成的伤害加上你场上随从的法术伤害之和（随机飞弹则多发射几枚）；
+* **沉默**：移除随从的所有关键词、亡语、复生、触发器、光环、法术伤害、冻结和增益，身材回到牌面数值；
+  受到的伤害保留（生命值上限降低时，当前生命值只在超过新的上限时才降低）。
+  光环不写进随从的数据，所以沉默被光环加成的随从不影响光环，沉默光环的来源则光环消失；
+* **过载**：打出过载的牌（被反制的法术除外）之后，下个回合开始时锁住这么多个法力水晶；
 * **光环**：相邻的随从或其他随从 +X 攻击力、法术减费。光环不写进随从的数据，需要时现算，
   所以光环的来源死亡或者位置变化之后，加成自动更新；
 * **奥秘**：打出后在自己的回合不触发，回合结束时生效；之后在对手的回合满足条件时触发一次，然后消失。
@@ -48,14 +52,14 @@ import Hearthstone.Basic
 * 抽牌：手牌满了爆牌，牌库空了受到递增的疲劳伤害；
 * 回合结束：先结算「在你的回合结束时」的触发器（它们可能完成斩杀，见 `State.wins`），
   然后本回合的临时攻击力和免疫失效，这回合没攻击过的随从和英雄解除冻结，这回合打出的奥秘生效；
-  新回合法力上限 +1（最多 10）、回满法力、随从解除召唤失调、英雄技能可以再用、抽一张牌。
+  新回合法力上限 +1（最多 10）、回满法力（再减去过载锁住的）、随从解除召唤失调、英雄技能可以再用、抽一张牌。
 
 刻意省略的（后续可以逐步加入）：其他触发器（回合开始时、抽牌、英雄受到伤害……）、
 改变生命值和关键词的光环、只在某个种族上生效的光环、其他奥秘（复活、回手、变形、随机……）、
 武器的触发器、英雄牌、随从站位选择（召唤的随从总是放在最右边）。
 
-随机法术不在这里结算：`canPlay` 对它总是返回 `false`，所以确定性引擎只考虑
-「不靠运气」的打法。随机法术的概率语义见 `Random.lean`。
+随机法术和带**发现**的牌不在这里结算：`canPlay` 对它们总是返回 `false`，所以确定性引擎只考虑
+「不靠运气」的打法。它们的概率语义见 `Random.lean`。
 
 同时死亡的随从，亡语的结算顺序是：先当前玩家的随从（从左到右），再对手的随从（从左到右）。
 （真实游戏里按随从的打出顺序结算；这里没有记录打出顺序。）
@@ -115,6 +119,17 @@ def Minion.heal (m : Minion) (n : Nat) : Minion :=
 def Minion.buff (m : Minion) (a h : Nat) : Minion :=
   { m with atk := m.atk + a, hp := m.hp + h, maxHp := m.maxHp + h }
 
+/-- 沉默：只留下名字、牌面身材、受到的伤害、本回合的攻击次数和召唤失调。
+生命值上限回到牌面数值，当前生命值只在超过新的上限时才降低（降低的部分不算受到伤害）。
+冲锋和突袭也被移除，所以刚上场的随从沉默之后不能再攻击。 -/
+def Minion.silence (m : Minion) : Minion :=
+  { m with
+      atk := m.baseAtk, maxHp := m.baseHp, hp := min m.hp m.baseHp,
+      taunt := false, divineShield := false, charge := false, rush := false, windfury := false,
+      lifesteal := false, poisonous := false, stealth := false, elusive := false, spellDamage := 0,
+      frozen := false, tempAtk := 0, immune := false,
+      reborn := none, deathrattle := none, trigger := none, aura := none }
+
 /-- 一件事对随从的作用 -/
 def Hit.onMinion : Hit → Minion → Minion
   | .damage n, m => m.takeDamage n
@@ -123,8 +138,9 @@ def Hit.onMinion : Hit → Minion → Minion
   | .freeze, m => { m with frozen := true }
   | .tempAtk n, m => { m with atk := m.atk + n, tempAtk := m.tempAtk + n }
   | .immune, m => { m with immune := true }
+  | .silence, m => m.silence
 
-/-- 一件事对英雄的作用。+X/+Y 对英雄没有作用。 -/
+/-- 一件事对英雄的作用。+X/+Y 和沉默对英雄没有作用。 -/
 def Hit.onHero : Hit → Hero → Hero
   | .damage n, h => h.takeDamage n
   | .heal n, h => h.heal n
@@ -132,6 +148,7 @@ def Hit.onHero : Hit → Hero → Hero
   | .freeze, h => { h with frozen := true }
   | .tempAtk n, h => { h with tempAtk := h.tempAtk + n }
   | .immune, h => { h with immune := true }
+  | .silence, h => h
 
 /-- 依次对随从做几件事 -/
 def Hit.onMinionAll (hits : List Hit) (m : Minion) : Minion := hits.foldl (fun m x => x.onMinion m) m
@@ -690,10 +707,10 @@ def Player.comboActive (p : Player) : Bool := p.cardsPlayed != 0
 def State.kindOf (s : State) (c : Card) (choice : Bool) : CardKind :=
   c.kind.select s.me.comboActive choice
 
-/-- 这张牌能否以目标 `t` 打出：法力够（算上光环）、只有抉择牌能选第二种、目标合法、
+/-- 不看发现时，这张牌能否以目标 `t` 打出：法力够（算上光环）、只有抉择牌能选第二种、目标合法、
 随从有空位、奥秘不重复且不超过 5 个。
 随机法术在确定性引擎里不能打出（见 `Random.lean`）；嵌套的连击、抉择牌打不出来。 -/
-def State.canPlay (s : State) (c : Card) (t : Option Target) (choice : Bool) : Bool :=
+def State.canPlayAs (s : State) (c : Card) (t : Option Target) (choice : Bool) : Bool :=
   decide (s.me.costOf c ≤ s.me.mana) && (!choice || c.kind.isChoose) &&
     (match s.kindOf c choice with
      | .spell e => e.targetOk false s t
@@ -702,21 +719,29 @@ def State.canPlay (s : State) (c : Card) (t : Option Target) (choice : Bool) : B
      | .secret x => t.isNone && s.me.canAddSecret x
      | _ => false)
 
-/-- 按 `k` 打出一张名叫 `name` 的牌的效果（不检查合法性）：
+/-- 确定性引擎能否打出这张牌：带发现的牌结果是随机的，交给 `Random.lean` -/
+def State.canPlay (s : State) (c : Card) (t : Option Target) (choice : Bool) : Bool :=
+  c.discover.isNone && s.canPlayAs c t choice
+
+/-- 过载：下个回合再锁住 `n` 个法力水晶 -/
+def State.owe (s : State) (n : Nat) : State := { s with me := { s.me with overload := s.me.overload + n } }
+
+/-- 按 `k` 打出一张名叫 `name`、过载 `ov` 的牌的效果（不检查合法性）：
 * 法术：先看对手的反制奥秘；没被反制时，结算「施放法术时」的奥秘和触发器，再加上法术伤害后结算，
   最后结算「施放法术之后」的奥秘和触发器；
 * 随从：放到场上，结算战吼，然后对手「打出随从之后」的奥秘触发，
   再由场上原有的随从结算「在你打出一张随从牌之后」的触发器；
 * 武器：结算战吼，然后装备（原来的武器这时被摧毁，结算它的亡语）；
-* 奥秘：作为法术施放（可能被反制），放进还不能触发的奥秘里。 -/
-def State.resolveCard (s : State) (name : String) (k : CardKind) (t : Option Target) : State :=
+* 奥秘：作为法术施放（可能被反制），放进还不能触发的奥秘里。
+被反制的法术不会过载，其他情况记下过载。 -/
+def State.resolveCard (s : State) (name : String) (k : CardKind) (t : Option Target) (ov : Nat) : State :=
   match k with
-  | .spell e => s.cast fun x => (e.boost s.me.spellDamage).apply t x
+  | .spell e => s.cast fun x => ((e.boost s.me.spellDamage).apply t x).owe ov
   | .minion spec =>
-    ((Effect.applyOpt spec.battlecry t (s.summon (Minion.ofSpec name spec))).fireSecretsOn .minionPlayed
-      (some (.minion .friendly s.me.board.length))).fireEventN .friendly .played s.me.board.length
-  | .weapon spec => (Effect.applyOpt spec.battlecry t s).equip (Weapon.ofSpec name spec)
-  | .secret x => s.cast fun y => { y with me := { y.me with dormant := y.me.dormant ++ [x] } }
+    (((Effect.applyOpt spec.battlecry t (s.summon (Minion.ofSpec name spec))).fireSecretsOn .minionPlayed
+      (some (.minion .friendly s.me.board.length))).fireEventN .friendly .played s.me.board.length).owe ov
+  | .weapon spec => ((Effect.applyOpt spec.battlecry t s).equip (Weapon.ofSpec name spec)).owe ov
+  | .secret x => s.cast fun y => ({ y with me := { y.me with dormant := y.me.dormant ++ [x] } }).owe ov
   | _ => s
 
 /-- 打出一张牌之后：如果这是本回合的第三张牌，对手「打出三张牌」的奥秘触发 -/
@@ -729,7 +754,8 @@ def State.play (s : State) (idx : Nat) (t : Option Target) (choice : Bool) : Opt
   match s.me.hand[idx]? with
   | none => none
   | some c =>
-    if s.canPlay c t choice then some (((s.spend idx c).resolveCard c.name (s.kindOf c choice) t).afterPlay)
+    if s.canPlay c t choice then
+      some (((s.spend idx c).resolveCard c.name (s.kindOf c choice) t c.overload).afterPlay)
     else none
 
 /-! ## 随从攻击 -/
@@ -937,10 +963,14 @@ def Player.endTurn (p : Player) : Player :=
       board := p.board.map fun m => if m.attacks = 0 then { m with frozen := false } else m
       hero := if p.heroAttacks = 0 then { p.hero with frozen := false } else p.hero }
 
+/-- 回合开始：法力上限 +1（最多 10），回满法力，再锁住上回合过载的法力水晶；
+随从解除召唤失调，英雄技能可以再用，抽一张牌。过载超过法力上限的部分不会留到之后的回合。 -/
 def Player.startTurn (p : Player) : Player :=
   ({ p with
       maxMana := min (p.maxMana + 1) maxManaCap,
-      mana := min (p.maxMana + 1) maxManaCap,
+      mana := min (p.maxMana + 1) maxManaCap - p.overload,
+      overload := 0,
+      locked := p.overload,
       board := p.board.map (fun m : Minion => { m with sick := false, attacks := 0 }),
       heroAttacks := 0,
       heroPowerUsed := false,

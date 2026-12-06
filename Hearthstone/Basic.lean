@@ -89,6 +89,10 @@ inductive Hit where
   | tempAtk (n : Nat)
   /-- 本回合免疫（随从或英雄）：不会受到伤害，也不能被敌人攻击或选中 -/
   | immune
+  /-- 沉默（只对随从有效）：移除随从的所有关键词、亡语、复生、触发器、光环、法术伤害、冻结
+  和所有增益（包括本回合的临时攻击力和免疫），身材回到牌面数值。受到的伤害不会移除：
+  生命值上限降低时，当前生命值只在超过新的上限时才降低。 -/
+  | silence
   deriving Repr, DecidableEq
 
 /--
@@ -257,6 +261,10 @@ structure MinionSpec where
   trigger : Option Trigger := none
   /-- 光环 -/
   aura : Option Aura := none
+  /-- 牌面上印的攻击力（沉默后回到它）。连击、抉择的某一种「获得 +X/+Y」时，`atk` 比它大。 -/
+  printedAtk : Nat := atk
+  /-- 牌面上印的生命值（沉默后生命值上限回到它） -/
+  printedHp : Nat := hp
   deriving Repr, DecidableEq
 
 /-- 装备着的武器 -/
@@ -392,12 +400,82 @@ def CardKind.isSpell : CardKind → Bool
   | .choose a _ => a.isSpell
   | _ => false
 
+/-- 发现的牌从哪里来 -/
+inductive DiscoverSource where
+  /-- 卡池（`Player.pool`）：真实游戏里是你的职业牌和中立牌，太多了没法精确计算，所以由残局给出 -/
+  | pool
+  /-- 你的牌库：选中的那张牌从牌库里抽出来（「从你的牌库中发现一张牌」） -/
+  | deck
+  /-- 你的牌库里的牌的复制：牌库不变（「发现一张你牌库中的牌的复制」） -/
+  | deckCopy
+  deriving Repr, DecidableEq
+
+/-- 发现哪一类牌 -/
+inductive CardFilter where
+  /-- 任何牌 -/
+  | any
+  /-- 法术牌 -/
+  | spell
+  /-- 随从牌 -/
+  | minion
+  /-- 武器牌 -/
+  | weapon
+  /-- 法力值消耗为 `n` 的牌 -/
+  | cost (n : Nat)
+  /-- 有嘲讽的随从牌 -/
+  | tauntMinion
+  deriving Repr, DecidableEq
+
+/-- 发现：从 `source` 里符合 `filter` 的牌中随机给出三张不同的牌，玩家选一张放进手牌
+（见 `Random.lean` 的 `State.discover`） -/
+structure Discover where
+  source : DiscoverSource
+  filter : CardFilter
+  deriving Repr, DecidableEq
+
 /-- 一张卡牌 -/
 structure Card where
   name : String
   cost : Nat
   kind : CardKind
+  /-- 过载：打出后（法术没被反制时），下个回合有这么多个法力水晶被锁住 -/
+  overload : Nat := 0
+  /-- 打出后（法术没被反制时）进行一次发现。确定性引擎不打出这种牌，见 `Random.lean`。 -/
+  discover : Option Discover := none
   deriving Repr, DecidableEq
+
+/-- 是不是随从牌（连击、抉择牌看第一种） -/
+def CardKind.isMinion : CardKind → Bool
+  | .minion _ => true
+  | .combo b _ => b.isMinion
+  | .choose a _ => a.isMinion
+  | _ => false
+
+/-- 是不是武器牌 -/
+def CardKind.isWeapon : CardKind → Bool
+  | .weapon _ => true
+  | .combo b _ => b.isWeapon
+  | .choose a _ => a.isWeapon
+  | _ => false
+
+/-- 是不是有嘲讽的随从牌 -/
+def CardKind.isTauntMinion : CardKind → Bool
+  | .minion spec => spec.taunt
+  | .combo b _ => b.isTauntMinion
+  | .choose a _ => a.isTauntMinion
+  | _ => false
+
+/-- 一张牌符不符合发现的条件 -/
+def CardFilter.ok : CardFilter → Card → Bool
+  | .any, _ => true
+  | .spell, c => c.kind.isSpell
+  | .minion, c => c.kind.isMinion
+  | .weapon, c => c.kind.isWeapon
+  | .cost n, c => c.cost == n
+  | .tauntMinion, c => c.kind.isTauntMinion
+
+/-- 一张牌在预算（`TurnBound.lean`）里算几张：会发现的牌打出后还会多出一张牌，算 2 张 -/
+def Card.weight (c : Card) : Nat := if c.discover.isSome then 2 else 1
 
 /-- 场上的随从（带有当前状态） -/
 structure Minion where
@@ -440,6 +518,10 @@ structure Minion where
   trigger : Option Trigger := none
   /-- 光环 -/
   aura : Option Aura := none
+  /-- 牌面攻击力：沉默后攻击力回到它 -/
+  baseAtk : Nat := atk
+  /-- 牌面生命值：沉默后生命值上限回到它 -/
+  baseHp : Nat := maxHp
   deriving Repr, DecidableEq
 
 /-- 根据随从牌召唤出一个随从（有召唤失调） -/
@@ -450,7 +532,8 @@ def Minion.ofSpec (name : String) (spec : MinionSpec) : Minion :=
     poisonous := spec.poisonous, stealth := spec.stealth, elusive := spec.elusive,
     spellDamage := spec.spellDamage, sick := true, fresh := true,
     reborn := if spec.reborn then some { spec with reborn := false } else none,
-    deathrattle := spec.deathrattle, trigger := spec.trigger, aura := spec.aura }
+    deathrattle := spec.deathrattle, trigger := spec.trigger, aura := spec.aura,
+    baseAtk := spec.printedAtk, baseHp := spec.printedHp }
 
 /-- 召唤出一个衍生物（有召唤失调） -/
 def Minion.ofToken (t : Token) : Minion :=
@@ -517,6 +600,12 @@ structure Player where
   secrets : List Secret := []
   /-- 还不能触发的奥秘：当前玩家的奥秘在自己的回合不触发，回合结束时才生效（`Rules.lean` 的 `State.endTurn`） -/
   dormant : List Secret := []
+  /-- 待过载：下个回合开始时要锁住的法力水晶数 -/
+  overload : Nat := 0
+  /-- 本回合被过载锁住的法力水晶数（已经从 `mana` 里扣掉了） -/
+  locked : Nat := 0
+  /-- 发现的卡池（`DiscoverSource.pool`） -/
+  pool : List Card := []
   deriving Repr, DecidableEq
 
 /-- 局面。`me` 是当前行动的玩家。 -/

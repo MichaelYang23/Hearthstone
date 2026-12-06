@@ -62,8 +62,54 @@ def potential (l : List Minion) : Nat := (l.map Minion.pot).sum
 /-- 有复生的随从个数 -/
 def rebornCount (l : List Minion) : Nat := (l.map fun m => if m.reborn.isSome then 1 else 0).sum
 
-/-- 手牌数 + 牌库数 -/
-def Player.cards (p : Player) : Nat := p.hand.length + p.deck.length
+/-- 手牌数 + 牌库数，会发现的牌算 2 张（`Card.weight`） -/
+def Player.cards (p : Player) : Nat := (p.hand.map Card.weight).sum + (p.deck.map Card.weight).sum
+
+/-- 去掉第 `i` 张牌，牌数恰好少了这张牌的分量 -/
+theorem weight_eraseIdx {l : List Card} {i : Nat} {c : Card} (h : l[i]? = some c) :
+    ((l.eraseIdx i).map Card.weight).sum + c.weight = (l.map Card.weight).sum := by
+  induction l generalizing i with
+  | nil => simp at h
+  | cons x xs ih =>
+    cases i with
+    | zero =>
+      simp only [List.getElem?_cons_zero, Option.some.injEq] at h
+      subst h
+      simp only [List.eraseIdx_cons_zero, List.map_cons, List.sum_cons]
+      omega
+    | succ i =>
+      simp only [List.getElem?_cons_succ] at h
+      have := ih h
+      simp only [List.eraseIdx_cons_succ, List.map_cons, List.sum_cons]
+      omega
+
+/-- 去掉第 `i` 张牌，牌数不增加 -/
+theorem weight_eraseIdx_le (l : List Card) (i : Nat) :
+    ((l.eraseIdx i).map Card.weight).sum ≤ (l.map Card.weight).sum := by
+  cases h : l[i]? with
+  | none =>
+    rw [List.eraseIdx_of_length_le (by simpa using h)]
+    exact Nat.le_refl _
+  | some c => have := weight_eraseIdx h; omega
+
+/-- 去掉一张在列表里的牌 `c`，牌数恰好少了它的分量 -/
+theorem weight_erase {l : List Card} {c : Card} (h : c ∈ l) :
+    ((l.erase c).map Card.weight).sum + c.weight = (l.map Card.weight).sum := by
+  induction l with
+  | nil => simp at h
+  | cons x xs ih =>
+    by_cases hx : x = c
+    · subst hx
+      simp only [List.erase_cons_head, List.map_cons, List.sum_cons]
+      omega
+    · have hc : c ∈ xs := by
+        rcases List.mem_cons.mp h with h | h
+        · exact absurd h.symm hx
+        · exact h
+      have := ih hc
+      rw [List.erase_cons_tail (by simpa using hx)]
+      simp only [List.map_cons, List.sum_cons]
+      omega
 
 /-- 英雄本回合剩余的行动：还能攻击的次数（最多 2 次），加上英雄技能还能不能用 -/
 def Player.heroBudget (p : Player) : Nat := (2 - p.heroAttacks) + (if p.heroPowerUsed then 0 else 1)
@@ -209,23 +255,22 @@ theorem State.fireDamage_dmg (s : State) :
 
 /-! ## 随从、玩家、局面上的关系 -/
 
-/-- 随从 `m'` 不超过 `m`：亡语、复生不变，剩余攻击次数不增加 -/
+/-- 随从 `m'` 不超过 `m`：「亡语数 + 2 × 复生数」不增加，还能带来的攻击次数不增加 -/
 structure Minion.Le (m m' : Minion) : Prop where
-  dr : m'.deathrattle = m.deathrattle
-  rb : m'.reborn = m.reborn
-  left : m'.attacksLeft ≤ m.attacksLeft
+  lives : m'.lives ≤ m.lives
+  pot : m'.pot ≤ m.pot
 
-theorem Minion.Le.refl (m : Minion) : Minion.Le m m := ⟨rfl, rfl, Nat.le_refl _⟩
+/-- 最常见的情形：亡语、复生不变，剩余攻击次数不增加 -/
+theorem Minion.Le.same {m m' : Minion} (dr : m'.deathrattle = m.deathrattle) (rb : m'.reborn = m.reborn)
+    (left : m'.attacksLeft ≤ m.attacksLeft) : Minion.Le m m' := by
+  refine ⟨?_, ?_⟩
+  · unfold Minion.lives; rw [dr, rb]; exact Nat.le_refl _
+  · unfold Minion.pot; rw [rb]; omega
+
+theorem Minion.Le.refl (m : Minion) : Minion.Le m m := ⟨Nat.le_refl _, Nat.le_refl _⟩
 
 theorem Minion.Le.trans {a b c : Minion} (h₁ : Minion.Le a b) (h₂ : Minion.Le b c) :
-    Minion.Le a c := ⟨h₂.dr.trans h₁.dr, h₂.rb.trans h₁.rb, Nat.le_trans h₂.left h₁.left⟩
-
-theorem Minion.Le.lives {m m' : Minion} (h : Minion.Le m m') : m'.lives = m.lives := by
-  unfold Minion.lives; rw [h.dr, h.rb]
-
-theorem Minion.Le.pot {m m' : Minion} (h : Minion.Le m m') : m'.pot ≤ m.pot := by
-  have := h.left
-  unfold Minion.pot; rw [h.rb]; omega
+    Minion.Le a c := ⟨Nat.le_trans h₂.lives h₁.lives, Nat.le_trans h₂.pot h₁.pot⟩
 
 /-- 玩家 `q` 不超过 `p` -/
 structure Player.Le (p q : Player) : Prop where
@@ -276,7 +321,7 @@ theorem State.Le.foldl {α : Type} (g : State → α → State) (hg : ∀ x a, S
 
 theorem livesCount_map_le (f : Minion → Minion) (hf : ∀ m, Minion.Le m (f m)) (l : List Minion) :
     livesCount (l.map f) ≤ livesCount l :=
-  sum_map_map_le _ f (fun m => Nat.le_of_eq (hf m).lives) l
+  sum_map_map_le _ f (fun m => (hf m).lives) l
 
 theorem potential_map_le (f : Minion → Minion) (hf : ∀ m, Minion.Le m (f m)) (l : List Minion) :
     potential (l.map f) ≤ potential l :=
@@ -284,7 +329,7 @@ theorem potential_map_le (f : Minion → Minion) (hf : ∀ m, Minion.Le m (f m))
 
 theorem livesCount_updateAt_le (f : Minion → Minion) (hf : ∀ m, Minion.Le m (f m)) (l : List Minion)
     (i : Nat) : livesCount (updateAt f l i) ≤ livesCount l :=
-  sum_map_updateAt_le _ f (fun m => Nat.le_of_eq (hf m).lives) l i
+  sum_map_updateAt_le _ f (fun m => (hf m).lives) l i
 
 theorem potential_updateAt_le (f : Minion → Minion) (hf : ∀ m, Minion.Le m (f m)) (l : List Minion)
     (i : Nat) : potential (updateAt f l i) ≤ potential l :=
@@ -415,13 +460,13 @@ theorem Player.summonTokens_le (t : Token) (n : Nat) : ∀ p : Player, Player.Le
   | succ n ih => intro p; exact (Player.summonToken_le p t).trans (ih _)
 
 theorem Player.clearDamage_le (p : Player) : Player.Le p p.clearDamage :=
-  Player.le_map p p.hero _ (fun _ => ⟨rfl, rfl, Nat.le_of_eq rfl⟩)
+  Player.le_map p p.hero _ (fun _ => Minion.Le.same rfl rfl (Nat.le_of_eq rfl))
 
 theorem Player.clearHeal_le (p : Player) : Player.Le p p.clearHeal :=
-  Player.le_map p _ _ (fun _ => ⟨rfl, rfl, Nat.le_of_eq rfl⟩)
+  Player.le_map p _ _ (fun _ => Minion.Le.same rfl rfl (Nat.le_of_eq rfl))
 
 theorem Player.clearFresh_le (p : Player) : Player.Le p p.clearFresh :=
-  Player.le_map p p.hero _ (fun _ => ⟨rfl, rfl, Nat.le_of_eq rfl⟩)
+  Player.le_map p p.hero _ (fun _ => Minion.Le.same rfl rfl (Nat.le_of_eq rfl))
 
 theorem Player.removeDead_le (p : Player) : Player.Le p p.removeDead := Player.le_filter p _
 
@@ -430,49 +475,63 @@ theorem Player.removeDead_le (p : Player) : Player.Le p p.removeDead := Player.l
 theorem Minion.takeDamage_le (m : Minion) (n : Nat) : Minion.Le m (m.takeDamage n) := by
   unfold Minion.takeDamage
   split
-  · exact ⟨rfl, rfl, Nat.le_of_eq rfl⟩
+  · exact Minion.Le.same rfl rfl (Nat.le_of_eq rfl)
   · split
-    · exact ⟨rfl, rfl, Nat.le_of_eq rfl⟩
+    · exact Minion.Le.same rfl rfl (Nat.le_of_eq rfl)
     · split
-      · exact ⟨rfl, rfl, Nat.le_of_eq rfl⟩
-      · exact ⟨rfl, rfl, Nat.le_of_eq rfl⟩
+      · exact Minion.Le.same rfl rfl (Nat.le_of_eq rfl)
+      · exact Minion.Le.same rfl rfl (Nat.le_of_eq rfl)
 
 theorem Minion.strike_le (m : Minion) (n : Nat) (p : Bool) : Minion.Le m (m.strike n p) := by
   unfold Minion.strike
   split
-  · exact ⟨rfl, rfl, Nat.le_of_eq rfl⟩
+  · exact Minion.Le.same rfl rfl (Nat.le_of_eq rfl)
   · split
-    · exact ⟨rfl, rfl, Nat.le_of_eq rfl⟩
+    · exact Minion.Le.same rfl rfl (Nat.le_of_eq rfl)
     · split
-      · exact ⟨rfl, rfl, Nat.le_of_eq rfl⟩
-      · exact ⟨rfl, rfl, Nat.le_of_eq rfl⟩
+      · exact Minion.Le.same rfl rfl (Nat.le_of_eq rfl)
+      · exact Minion.Le.same rfl rfl (Nat.le_of_eq rfl)
 
 theorem Minion.heal_le (m : Minion) (n : Nat) : Minion.Le m (m.heal n) := by
   unfold Minion.heal
   split
-  · exact ⟨rfl, rfl, Nat.le_of_eq rfl⟩
-  · exact ⟨rfl, rfl, Nat.le_of_eq rfl⟩
+  · exact Minion.Le.same rfl rfl (Nat.le_of_eq rfl)
+  · exact Minion.Le.same rfl rfl (Nat.le_of_eq rfl)
+
+/-- 沉默：亡语和复生没了，冲锋、突袭、风怒也没了，剩余攻击次数不增加 -/
+theorem Minion.silence_le (m : Minion) : Minion.Le m m.silence := by
+  refine ⟨?_, ?_⟩
+  · show (if (none : Option Effect).isSome then 1 else 0) + (if (none : Option MinionSpec).isSome then 2 else 0) ≤ _
+    simp only [Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
+    exact Nat.zero_le _
+  · show (if m.sick && !false && !false then 0 else (if false then 2 else 1) - m.attacks) +
+        (if (none : Option MinionSpec).isSome then 2 else 0) ≤ m.pot
+    unfold Minion.pot Minion.attacksLeft Minion.maxAttacks
+    simp only [Bool.not_false, Bool.and_true, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
+    repeat' split
+    all_goals first | omega | simp_all | (simp_all; omega)
 
 theorem Hit.onMinion_le (x : Hit) (m : Minion) : Minion.Le m (x.onMinion m) := by
   cases x with
   | damage n => exact Minion.takeDamage_le m n
   | heal n => exact Minion.heal_le m n
-  | _ => exact ⟨rfl, rfl, Nat.le_of_eq rfl⟩
+  | silence => exact Minion.silence_le m
+  | _ => exact Minion.Le.same rfl rfl (Nat.le_of_eq rfl)
 
 theorem Hit.onMinionAll_le (hits : List Hit) : ∀ m : Minion, Minion.Le m (Hit.onMinionAll hits m) := by
   induction hits with
-  | nil => intro m; exact ⟨rfl, rfl, Nat.le_of_eq rfl⟩
+  | nil => intro m; exact Minion.Le.same rfl rfl (Nat.le_of_eq rfl)
   | cons x xs ih =>
     intro m
     have h := ih (x.onMinion m)
     simp only [Hit.onMinionAll, List.foldl_cons] at h ⊢
     exact (Hit.onMinion_le x m).trans h
 
-theorem Minion.buff_le (m : Minion) (a h : Nat) : Minion.Le m (m.buff a h) := ⟨rfl, rfl, Nat.le_of_eq rfl⟩
+theorem Minion.buff_le (m : Minion) (a h : Nat) : Minion.Le m (m.buff a h) := Minion.Le.same rfl rfl (Nat.le_of_eq rfl)
 
 theorem Minion.markAttacked_le (m : Minion) :
     Minion.Le m { m with attacks := m.attacks + 1, stealth := false } := by
-  refine ⟨rfl, rfl, ?_⟩
+  refine Minion.Le.same rfl rfl ?_
   show (if m.sick && !m.charge && !m.rush then 0 else m.maxAttacks - (m.attacks + 1)) ≤
     (if m.sick && !m.charge && !m.rush then 0 else m.maxAttacks - m.attacks)
   split <;> omega
@@ -763,10 +822,14 @@ theorem State.destroyWeapon_le (s : State) : State.Le s s.destroyWeapon := by
 theorem State.equip_le (s : State) (w : Weapon) : State.Le s (s.equip w) :=
   s.destroyWeapon_le.trans (State.le_me _ _ (Player.le_weapon _ _))
 
+theorem State.owe_le (s : State) (n : Nat) : State.Le s (s.owe n) :=
+  s.le_me _ ⟨Nat.le_refl _, Nat.le_refl _, Nat.le_max_left _ _, Nat.le_refl _, Nat.le_refl _, Nat.le_refl _, id⟩
+
 theorem State.spend_le (s : State) (i : Nat) (c : Card) : State.Le s (s.spend i c) := by
   refine s.le_me _ ⟨Nat.sub_le _ _, Nat.le_refl _, Nat.le_max_left _ _, ?_, Nat.le_refl _, Nat.le_refl _, id⟩
-  simp only [Player.cards, List.length_eraseIdx]
-  split <;> omega
+  have := weight_eraseIdx_le s.me.hand i
+  simp only [Player.cards]
+  omega
 
 theorem State.markAttacked_le (s : State) (i : Nat) : State.Le s (s.markAttacked i) :=
   s.le_me _ (Player.le_updateAt _ _ Minion.markAttacked_le i)
@@ -803,7 +866,7 @@ theorem State.destroy_le (s : State) (t : Target) : State.Le s (s.destroy t) := 
   | minion side i =>
     unfold State.destroy
     exact s.le_modify side _ fun q =>
-      Player.le_updateAt q (fun m : Minion => { m with hp := 0 }) (fun _ => ⟨rfl, rfl, Nat.le_of_eq rfl⟩) i
+      Player.le_updateAt q (fun m : Minion => { m with hp := 0 }) (fun _ => Minion.Le.same rfl rfl (Nat.le_of_eq rfl)) i
   | hero side => exact State.Le.refl s
 
 theorem State.secretEffect_le (s : State) (a : SecretAction) (it : Option Target) (d : Target) :
