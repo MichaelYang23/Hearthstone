@@ -44,12 +44,19 @@ def State.choicesAt (s : State) (i : Nat) : List Bool :=
   | some c => if c.kind.isChoose then [false, true] else [false]
   | none => [false]
 
-/-- 所有「形式良好」的动作：每张手牌 × 每种选择 × 每个可能的目标，每个随从 × 每个可能的目标；
+/-- 第 `i` 张手牌按选择 `ch` 打出时可以选的站位：按随从打出时，最右边（`none`）或者任何一个随从的左边；
+否则只有 `none` -/
+def State.slotsAt (s : State) (i : Nat) (ch : Bool) : List (Option Nat) :=
+  match s.me.hand[i]? with
+  | some c => if (s.kindOf c ch).placesMinion then none :: (List.range s.me.board.length).map some else [none]
+  | none => [none]
+
+/-- 所有「形式良好」的动作：每张手牌 × 每种选择 × 每个可能的目标 × 每个可能的站位，每个随从 × 每个可能的目标；
 英雄能攻击时，英雄 × 每个可能的目标；英雄技能还能用时，英雄技能 × 每个可能的目标 -/
 def State.candidates (s : State) : List Action :=
   (List.range s.me.hand.length).flatMap
       (fun i => (s.choicesAt i).flatMap fun ch =>
-        (none :: s.allTargets.map some).map fun t => Action.play i t ch)
+        (none :: s.allTargets.map some).flatMap fun t => (s.slotsAt i ch).map fun sl => Action.play i t ch sl)
     ++ (List.range s.me.board.length).flatMap
       (fun i => s.allTargets.map (Action.attack i))
     ++ (if s.me.heroCanAttack then s.allTargets.map Action.heroAttack else [])
@@ -118,8 +125,8 @@ theorem Target.mem_optTargets {s : State} (t : Option Target)
   | some t => simp [Target.mem_allTargets h]
 
 /-- 打出一张牌成功，所做的选择一定在 `choicesAt` 里：只有抉择牌能选第二种 -/
-theorem State.play_choice {s x : State} {i : Nat} {t : Option Target} {ch : Bool}
-    (h : s.play i t ch = some x) : ch ∈ s.choicesAt i := by
+theorem State.play_choice {s x : State} {i : Nat} {t : Option Target} {ch : Bool} {sl : Option Nat}
+    (h : s.play i t ch sl = some x) : ch ∈ s.choicesAt i := by
   unfold State.play at h
   unfold State.choicesAt
   cases hc : s.me.hand[i]? with
@@ -130,8 +137,34 @@ theorem State.play_choice {s x : State} {i : Nat} {t : Option Target} {ch : Bool
     split at h
     · rename_i hp
       simp only [State.canPlay, State.canPlayAs, Bool.and_eq_true] at hp
-      have h2 := hp.2.1.2
+      have h2 := hp.1.2.1.2
       cases ch <;> cases hk : c.kind.isChoose <;> simp_all
+    · contradiction
+
+/-- 站位合法，就在 `slotsAt` 里 -/
+theorem State.mem_slotsAt {s : State} {i : Nat} {c : Card} {ch : Bool} {sl : Option Nat}
+    (hc : s.me.hand[i]? = some c) (h : s.slotOk (s.kindOf c ch) sl = true) : sl ∈ s.slotsAt i ch := by
+  unfold State.slotsAt
+  rw [hc]
+  cases sl with
+  | none => by_cases hk : (s.kindOf c ch).placesMinion <;> simp [hk]
+  | some j =>
+    simp only [State.slotOk, Bool.and_eq_true, decide_eq_true_eq] at h
+    simp [h.1, h.2]
+
+/-- 打出一张牌成功，所选的站位一定在 `slotsAt` 里 -/
+theorem State.play_slot {s x : State} {i : Nat} {t : Option Target} {ch : Bool} {sl : Option Nat}
+    (h : s.play i t ch sl = some x) : sl ∈ s.slotsAt i ch := by
+  unfold State.play at h
+  cases hc : s.me.hand[i]? with
+  | none => simp [hc] at h
+  | some c =>
+    rw [hc] at h
+    simp only at h
+    split at h
+    · rename_i hp
+      simp only [Bool.and_eq_true] at hp
+      exact State.mem_slotsAt hc hp.2
     · contradiction
 
 /-- 任何能合法执行的动作都在候选列表里（枚举没有遗漏） -/
@@ -142,13 +175,13 @@ theorem State.mem_candidates {s s' : State} {a : Action} (h : s.step a = some s'
   unfold State.candidates
   simp only [List.mem_append]
   cases a with
-  | play i t ch =>
+  | play i t ch sl =>
     simp only [State.wellFormed, Bool.and_eq_true, decide_eq_true_eq] at hw
     obtain ⟨hi, ht⟩ := hw
     left; left; left
     exact List.mem_flatMap.mpr
       ⟨i, List.mem_range.mpr hi, List.mem_flatMap.mpr ⟨ch, State.play_choice hx,
-        List.mem_map.mpr ⟨t, Target.mem_optTargets t ht, rfl⟩⟩⟩
+        List.mem_flatMap.mpr ⟨t, Target.mem_optTargets t ht, List.mem_map.mpr ⟨sl, State.play_slot hx, rfl⟩⟩⟩⟩
   | attack i d =>
     simp only [State.wellFormed, Bool.and_eq_true, decide_eq_true_eq] at hw
     obtain ⟨hi, hd⟩ := hw

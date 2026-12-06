@@ -51,7 +51,7 @@ def puzzle1 : State where
     { hero := { hp := 11 }
       board := [ironfurGrizzly.toMinion] }
 
-/-- 解法。注意每打出一张牌，后面手牌的编号会前移；新随从放在场上最右边。 -/
+/-- 解法。注意每打出一张牌，后面手牌的编号会前移；没有写站位时，新随从放在场上最右边。 -/
 def solution1 : List Action :=
   [ .play 0 none,                        -- 狼骑兵（冲锋）
     .attack 1 (.minion .enemy 0),        -- 狼骑兵撞死灰熊
@@ -1102,25 +1102,28 @@ theorem puzzle27_no_deterministic_lethal : puzzle27.hasLethal = false := by deci
 
 /-! ## 谜题二十八：宝石甲虫
 
-对手 7 血，场上一个森金持盾卫士（3/5 嘲讽）。我方 5 费，场上两个可以攻击的随从：
-冰风雪人（4/5）、血沼迅猛龙（3/2）；手牌：宝石甲虫（2 费 1/1，战吼：**发现**一张法力值消耗为（3）的卡牌）。
+对手 7 血，场上一个森金持盾卫士（3/5 嘲讽）。我方 5 费，场上一个可以攻击的作战傀儡（7/7）；
+手牌：宝石甲虫（2 费 1/1，战吼：**发现**一张法力值消耗为（3）的卡牌）。
 
 真实游戏里发现的卡池是你的职业牌和中立牌，这里由题目给出（`pool`）。卡池有八张牌，
 其中 3 费的有六张：铁喙猫头鹰、狼骑兵、熔岩爆裂（3 费，造成 5 点伤害，**过载**：（2））、
 麦田傀儡、团队领袖、大地之环先知。甲虫之后还剩 3 费，能斩杀的只有两张：
-* 铁喙猫头鹰：沉默持盾卫士，雪人和迅猛龙打脸 4 + 3 = 7；
-* 熔岩爆裂：5 点伤害刚好打死持盾卫士（不要打脸！），然后同样 4 + 3 = 7。
+* 铁喙猫头鹰：沉默持盾卫士，作战傀儡打脸 7；
+* 熔岩爆裂：5 点伤害刚好打死持盾卫士（不要打脸！），然后同样打脸 7。
   过载要到下个回合才锁住法力水晶，不影响这回合。
 
 六张里随机给出三张，两张都不在选项里的概率是 4/20 = 1/5，所以斩杀概率是 4/5。
-先用迅猛龙撞持盾卫士就不行了：持盾卫士剩 2 血，嘲讽还在，只剩雪人一个攻击者。
+先用作战傀儡撞持盾卫士就不行了：持盾卫士死了，但唯一的攻击者已经攻击过。
+
+（这道题原来用的是雪人加迅猛龙两个随从。引擎支持站位之后，甲虫和发现出来的随从每个都要多试几个位置，
+搜索量涨了七倍多；换成一个随从，题意不变，搜索量回到原来的水平。）
 -/
 
 def puzzle28 : State where
   me :=
     { mana := 5, maxMana := 5
       hand := [jeweledScarab]
-      board := [chillwindYeti.toMinion, bloodfenRaptor.toMinion]
+      board := [warGolem.toMinion]
       pool := [ironbeakOwl, wolfrider, lavaBurst, harvestGolem, raidLeader, earthenRingFarseer,
                fireball, frostbolt] }
   opp :=
@@ -1129,8 +1132,8 @@ def puzzle28 : State where
 
 theorem puzzle28_prob : puzzle28.lethalProb = 4 / 5 := by decide +kernel
 
-/-- 先用迅猛龙撞持盾卫士：斩杀概率是 0 -/
-theorem puzzle28_trade_first : puzzle28.lethalProbAfter (.attack 1 (.minion .enemy 0)) = 0 := by
+/-- 先用作战傀儡撞持盾卫士：斩杀概率是 0 -/
+theorem puzzle28_trade_first : puzzle28.lethalProbAfter (.attack 0 (.minion .enemy 0)) = 0 := by
   decide +kernel
 
 /-! ## 规则细节：奥秘只在对手的回合触发
