@@ -693,7 +693,7 @@ theorem Player.damageHero_blocked (p : Player) (n : Nat) {x : Secret} (hx : x �
     (p.damageHero n).hero.hp = p.hero.hp ∧ (p.damageHero n).hero.armor = p.hero.armor ∧
       (p.damageHero n).hero.immune = true := by
   unfold Player.damageHero
-  rw [if_pos hf]
+  simp only [hf, ↓reduceIte]
   cases hfind : p.secrets.find? Secret.blocksFatal with
   | none =>
     have := List.find?_eq_none.mp hfind x hx
@@ -707,7 +707,7 @@ theorem Player.damageHero_survives (p : Player) (n : Nat) {x : Secret} (hx : x �
   cases hf : p.hero.fatal n
   · have hne : (p.damageHero n).hero = p.hero.takeDamage n := by
       unfold Player.damageHero
-      rw [if_neg (by simp [hf])]
+      simp only [hf, Bool.false_eq_true, ↓reduceIte]
     rw [hne]
     unfold Hero.takeDamage
     split

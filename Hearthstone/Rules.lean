@@ -578,13 +578,13 @@ def State.destroy (s : State) : Target → State
   | .hero _ => s
 
 /-- 对手的奥秘效果 `a` 的结算。`it` 是触发它的随从，`d` 是当前的攻击目标；
-返回新局面和（可能被改变的）攻击目标。 -/
+返回新局面和（可能被改变的）攻击目标。奥秘是法术：它造成的伤害加上奥秘拥有者（对手）的法术伤害。 -/
 def State.secretEffect (s : State) (a : SecretAction) (it : Option Target) (d : Target) : State × Target :=
   match a, it with
   | .redirect tk, _ => ({ s with opp := s.opp.summonToken tk }, .minion .enemy s.opp.board.length)
   | .destroyIt, some t => (s.destroy t, d)
-  | .damageIt n, some t => (s.dealDamage t n, d)
-  | .effect e, _ => (e.applyAs .enemy s, d)
+  | .damageIt n, some t => (s.dealDamage t (n + s.opp.spellDamage), d)
+  | .effect e, _ => ((e.boost s.opp.spellDamage).applyAs .enemy s, d)
   | _, _ => (s, d)
 
 /-- 对手的奥秘 `x` 触发：先把它移出生效中的奥秘，再结算它的效果 -/
