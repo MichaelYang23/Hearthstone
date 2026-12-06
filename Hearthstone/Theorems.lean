@@ -894,7 +894,7 @@ theorem State.fireCountAt_area (s₀ : State) (side : Side) (count : Minion → 
 /-- 放下的随从在第 `p` 个位置（`p` 不超过场上的随从数） -/
 theorem State.summonAt_get (s : State) (p : Nat) (m : Minion) (h : p ≤ s.me.board.length) :
     (s.summonAt p m).me.board[p]? = some m := by
-  simp [State.summonAt, List.getElem?_append_right, List.length_take, Nat.min_eq_left h]
+  simp [State.summonAt, List.length_take, Nat.min_eq_left h]
 
 /-- 放下随从之后，战吼的目标右移一格，指的还是原来那个随从 -/
 theorem State.summonAt_shift (s : State) (p : Nat) (m : Minion) (j : Nat) (hj : j < s.me.board.length) :
