@@ -25,21 +25,33 @@
   发动盖放的陷阱卡和速攻魔法；从手卡发动手坑（丢弃这张卡作为代价）；
 * **响应窗口**：通常召唤、反转召唤成功时，宣言攻击时，进入战斗阶段时，伤害计算时，以及发动卡的时候。
   回合玩家先得到优先权；双方连续放弃之后，连锁从最后加入的开始结算；
-* **咒文速度**：通常魔法是 1，速攻魔法、通常陷阱、手坑是 2，反击陷阱是 3；
-  只能用速度不低于连锁上最后一张卡的卡来连锁；伤害步骤里只能发动「伤害计算时」的效果和反击陷阱；
+* **咒文速度**：通常魔法（以及永续、装备、场地魔法）是 1，速攻魔法、通常陷阱、永续陷阱、手坑是 2，
+  反击陷阱是 3；只能用速度不低于连锁上最后一张卡的卡来连锁；伤害步骤里只能发动「伤害计算时」的效果和反击陷阱；
+* **留在场上的卡**：永续魔法、装备魔法、场地魔法、永续陷阱结算之后表侧表示留在魔法与陷阱区，
+  它们的持续效果（`Aura`）一直生效：攻击力、守备力的修正（装备卡、场地魔法），给与贯穿，
+  「不能宣言攻击」（超重力网、和平使者），束缚（六芒星之咒缚：不能攻击、不能改变表示形式）。
+  装备卡这样「连着」一只怪兽的卡（`SetCard.attached`）：怪兽离场时，连着它的卡也送去墓地；
+  活死人的呼声、过早的埋葬离场时，它们特殊召唤的怪兽被破坏。发动新的场地魔法时，自己原来的场地魔法送去墓地；
 * 战斗：攻击表示的怪兽攻击对方怪兽或直接攻击，攻击里侧守备表示的怪兽时先把它翻开，
-  按攻击力和攻击力（或守备力）计算战斗伤害、破坏怪兽；攻击可以被无效；
+  按伤害计算时的攻击力和攻击力（或守备力）计算战斗伤害、破坏怪兽（`State.atkOf`：原本的数值加上持续效果的修正）；
+  攻击可以被无效；
 * 先攻玩家的第一个回合不能进行战斗阶段；
 * 一方的基本分（LP）变成 0 就输了，即使是在连锁结算的途中。
 
 卡牌：通常怪兽、只有贯穿 / 直接攻击 / 两次攻击这几种能力的效果怪兽、两种手坑，
-以及效果能用 `Effect` 精确表示的魔法卡和陷阱卡（见 `RealCards.lean`）。
+以及效果能用 `Effect` 和 `Aura` 精确表示的魔法卡和陷阱卡（见 `RealCards.lean`）。
 
 ## 简化（和真实游戏的差别）
 
 * 怪兽区、魔法与陷阱区只记录卡的顺序，不记录在第几格；回合玩家这回合不盖放魔法陷阱卡，
   场上盖放的卡都是上一回合以前盖放的，所以都可以发动。
-* 发动的魔法陷阱卡离开手卡或魔法与陷阱区，放在连锁上，结算之后送去墓地；所以已经发动的卡不能被当作对象。
+* 发动的魔法陷阱卡离开手卡或魔法与陷阱区，放在连锁上，结算之后送去墓地（留在场上的卡结算之后再表侧表示
+  放回场上，编号不变）；所以还在连锁上的卡不能被当作对象，比如不能对着发动中的永续陷阱连锁旋风。
+* 连着怪兽的卡：怪兽以任何方式离场（包括除外、变成里侧表示时的装备卡）连着它的卡都送去墓地；
+  活死人的呼声、过早的埋葬以任何方式离场，它们特殊召唤的怪兽都被破坏。
+* 场地魔法也放在魔法与陷阱区里；魔法与陷阱区不限制张数。
+* 已经宣言的攻击，不会因为之后生效的「不能宣言攻击」而停止。
+* 和平使者「准备阶段支付 100 基本分」的部分在建模的回合之外，不处理。
 * 攻击对象在连锁结算之后不在场上了，这次攻击就结束（真实游戏里会「重新选择攻击对象」）。
 * 伤害步骤里只能发动「伤害计算时」的效果和反击陷阱（真实游戏里还可以发动改变攻击力、守备力的效果）。
 * 连锁结算途中特殊召唤的怪兽不开启响应窗口（这一阶段没有响应特殊召唤的卡）。
@@ -62,6 +74,33 @@ inductive Side where
 def Side.other : Side → Side
   | .mine => .opp
   | .opp => .mine
+
+/-- 种族 -/
+inductive Race where
+  | aqua | beast | beastWarrior | creatorGod | cyberse | dinosaur | divineBeast | dragon | fairy | fiend
+  | fish | illusion | insect | machine | plant | psychic | pyro | reptile | rock | seaSerpent
+  | spellcaster | thunder | warrior | wingedBeast | wyrm | zombie
+  deriving Repr, DecidableEq
+
+/-- 属性 -/
+inductive Attribute where
+  | dark | divine | earth | fire | light | water | wind
+  deriving Repr, DecidableEq
+
+/-- 怪兽要满足的条件（「战士族」「地属性」「4 星以上」……）。列表是空的表示不限。
+「自己」「对方」都是相对于这张卡的控制者。 -/
+structure MonsterFilter where
+  races : List Race := []
+  attrs : List Attribute := []
+  /-- 等级至少是多少 -/
+  minLevel : Nat := 0
+  /-- 现在的攻击力至少是多少（和平使者）；只用在「不能宣言攻击」里 -/
+  minAtk : Nat := 0
+  /-- 只限一方的怪兽：`some .mine` 是这张卡的控制者自己，`some .opp` 是对方 -/
+  side : Option Side := none
+  /-- 里侧表示的怪兽也可以（六芒星之咒缚）；否则只限表侧表示 -/
+  faceDown : Bool := false
+  deriving Repr, DecidableEq
 
 /-- 卡的效果什么时候能发动（「对方」都是相对于发动的一方） -/
 inductive Trigger where
@@ -108,8 +147,9 @@ inductive Effect where
   | toFaceDown
   /-- 以对方场上 1 只守备表示怪兽为对象，变成攻击表示（里侧的翻成表侧）。『守备』封禁 -/
   | toAttack
-  /-- 以双方墓地 1 只怪兽为对象，在自己场上特殊召唤（攻击表示）。死者苏生 -/
-  | reborn
+  /-- 以双方墓地（`own` 为真时只限自己墓地）1 只怪兽为对象，在自己场上特殊召唤（攻击表示）。
+  死者苏生；留在场上的卡（活死人的呼声、过早的埋葬）之后和这只怪兽连在一起 -/
+  | reborn (own : Bool)
   /-- 破坏自己（`mine`）和 / 或对方（`opp`）的魔法与陷阱区的全部卡。大风暴、鹰身女妖的羽毛扫。
   范围内没有卡时不能发动。 -/
   | destroySpellTraps (mine opp : Bool)
@@ -133,6 +173,10 @@ inductive Effect where
   | noBattleDamage
   /-- 连锁上前一张卡的发动无效并破坏（`bribe` 为真时，那张卡的控制者抽 1 张）。盗贼的七道具、魔宫的贿赂 -/
   | negateActivation (bribe : Bool)
+  /-- 发动时没有效果，只是把卡放到场上（场地魔法、永续魔法、永续陷阱） -/
+  | nothing
+  /-- 以满足 `f` 的 1 只怪兽为对象：结算时这张卡留在场上，作用于这只怪兽。装备魔法、六芒星之咒缚 -/
+  | attach (f : MonsterFilter)
   deriving Repr, DecidableEq
 
 /-- 发动的代价 -/
@@ -150,6 +194,8 @@ structure MonsterSpec where
   atk : Nat
   /-- 守备力 -/
   dfn : Nat
+  race : Race
+  attr : Attribute
   /-- 贯穿：攻击守备表示怪兽时，攻击力超过守备力的数值给与对方战斗伤害 -/
   piercing : Bool := false
   /-- 可以直接攻击（即使对方场上有怪兽） -/
@@ -160,14 +206,37 @@ structure MonsterSpec where
   handTrap : Option (Trigger × Effect) := none
   deriving Repr, DecidableEq
 
+/-- 留在场上的卡（永续、装备、场地魔法，永续陷阱）的持续效果。
+装备卡和取对象的永续陷阱只作用于它连着的那只怪兽（条件 `f` 不用），其他的作用于满足 `f` 的所有表侧表示怪兽。 -/
+inductive Aura where
+  /-- 攻击力上升 `atkUp`、下降 `atkDown`，守备力上升 `defUp`、下降 `defDown`；`piercing` 为真时得到贯穿。
+  草原、海、传说之剑、混沌护盾 -/
+  | stats (f : MonsterFilter) (atkUp atkDown defUp defDown : Nat) (piercing : Bool := false)
+  /-- 不能宣言攻击。超重力网、除虫网、和平使者 -/
+  | noAttack (f : MonsterFilter)
+  /-- 不能攻击，也不能改变表示形式；攻击力下降 `atkDown`。六芒星之咒缚、暗之咒缚 -/
+  | bind (atkDown : Nat)
+  deriving Repr, DecidableEq
+
+/-- 魔法卡的种类 -/
+inductive SpellType where
+  | normal | quick | continuous | equip | field
+  deriving Repr, DecidableEq
+
+/-- 陷阱卡的种类 -/
+inductive TrapType where
+  | normal | counter | continuous
+  deriving Repr, DecidableEq
+
 /-- 卡的种类 -/
 inductive CardKind where
   /-- 怪兽卡 -/
   | monster (spec : MonsterSpec)
-  /-- 魔法卡：`quick` 为真是速攻魔法，否则是通常魔法 -/
-  | spell (quick : Bool) (effect : Effect) (cost : Cost := .none)
-  /-- 陷阱卡：`counter` 为真是反击陷阱，否则是通常陷阱 -/
-  | trap (counter : Bool) (trigger : Trigger) (effect : Effect) (cost : Cost := .none)
+  /-- 魔法卡：发动时的效果 `effect`，代价 `cost`，留在场上时的持续效果 `auras` -/
+  | spell (type : SpellType) (effect : Effect) (cost : Cost := .none) (auras : List Aura := [])
+  /-- 陷阱卡：能发动的时点 `trigger`，发动时的效果 `effect`，代价 `cost`，留在场上时的持续效果 `auras` -/
+  | trap (type : TrapType) (trigger : Trigger) (effect : Effect) (cost : Cost := .none)
+      (auras : List Aura := [])
   deriving Repr, DecidableEq
 
 /-- 一张卡（在手卡、卡组、墓地或者除外状态） -/
@@ -206,10 +275,14 @@ structure Monster where
   foreign : Bool := false
   deriving Repr, DecidableEq
 
-/-- 魔法与陷阱区里盖放的一张卡（都是上一回合以前盖放的，所以都可以发动） -/
+/-- 魔法与陷阱区里的一张卡：盖放的（都是上一回合以前盖放的，所以都可以发动），
+或者表侧表示留在场上的（永续、装备、场地魔法，永续陷阱） -/
 structure SetCard where
   id : Nat := 0
   card : Card
+  faceUp : Bool := false
+  /-- 连着的怪兽的编号（装备卡装备的怪兽、取对象的永续陷阱的对象、活死人的呼声特殊召唤的怪兽） -/
+  attached : Option Nat := none
   deriving Repr, DecidableEq
 
 /-- 一名玩家 -/
@@ -221,7 +294,7 @@ structure Player where
   deck : List Card := []
   /-- 怪兽区，从左往右 -/
   monsters : List Monster := []
-  /-- 魔法与陷阱区里盖放的卡 -/
+  /-- 魔法与陷阱区（场地魔法也放在这里）：盖放的卡和表侧表示的卡 -/
   spellTraps : List SetCard := []
   /-- 墓地，按送去的顺序 -/
   grave : List Card := []
@@ -297,6 +370,9 @@ structure Link where
   /-- 是陷阱卡的发动（盗贼的七道具只能无效陷阱卡） -/
   isTrap : Bool
   ref : Option Ref
+  /-- 从魔法与陷阱区发动的卡原来的编号：留在场上的卡结算之后还用这个编号，
+  所以连锁到旋风上发动的永续陷阱，结算之后还会被旋风破坏 -/
+  src : Option Nat := none
   deriving Repr, DecidableEq
 
 /-- 一个局面 -/
@@ -405,10 +481,38 @@ def Monster.toCard (m : Monster) : Card := { name := m.name, kind := .monster m.
 def Card.toMonster (c : Card) (pos : Position := .attack) : Monster :=
   match c.kind with
   | .monster spec => { name := c.name, spec, pos }
-  | _ => { name := c.name, spec := { level := 0, atk := 0, dfn := 0 }, pos }
+  | _ => { name := c.name, spec := { level := 0, atk := 0, dfn := 0, race := .warrior, attr := .earth }, pos }
 
 /-- 盖放一张卡（摆残局用） -/
 def Card.toSet (c : Card) : SetCard := { card := c }
+
+/-- 表侧表示放在场上的一张卡（摆残局用；装备卡要用 `attached` 写上怪兽的编号） -/
+def Card.toFaceUp (c : Card) (attached : Option Nat := none) : SetCard := { card := c, faceUp := true, attached }
+
+/-- 发动之后留在场上的卡：永续、装备、场地魔法，永续陷阱 -/
+def CardKind.persistent : CardKind → Bool
+  | .spell .continuous .. | .spell .equip .. | .spell .field .. | .trap .continuous .. => true
+  | _ => false
+
+def CardKind.isField : CardKind → Bool
+  | .spell .field .. => true
+  | _ => false
+
+def CardKind.isEquip : CardKind → Bool
+  | .spell .equip .. => true
+  | _ => false
+
+/-- 发动时结算的效果（没有手坑效果的怪兽卡不能发动） -/
+def CardKind.effect? : CardKind → Option Effect
+  | .monster spec => spec.handTrap.map (·.2)
+  | .spell _ e .. => some e
+  | .trap _ _ e .. => some e
+
+/-- 留在场上时的持续效果 -/
+def CardKind.auras : CardKind → List Aura
+  | .spell _ _ _ a => a
+  | .trap _ _ _ _ a => a
+  | .monster _ => []
 
 def Card.isMonster (c : Card) : Bool :=
   match c.kind with
@@ -431,7 +535,8 @@ def State.isMain (s : State) : Bool := s.phase == .main1 || s.phase == .main2
 /-- 开放状态：没有响应窗口，回合玩家可以自由行动 -/
 def State.isOpen (s : State) : Bool := s.window.isNone
 
-/-- 给场上的卡分配编号（摆残局用）：双方的怪兽和盖放的卡按顺序编号 0, 1, 2, ... -/
+/-- 给场上的卡分配编号（摆残局用）：双方的怪兽和魔法与陷阱区的卡按顺序编号 0, 1, 2, ...
+已经装备着怪兽的卡写 `attached := some id`，`id` 是那只怪兽在这里给的编号（各只怪兽的编号要不同）。 -/
 def State.setup (me opp : Player) (firstTurn : Bool := false) : State :=
   let n1 := me.monsters.length
   let n2 := n1 + me.spellTraps.length
@@ -439,8 +544,13 @@ def State.setup (me opp : Player) (firstTurn : Bool := false) : State :=
   let n4 := n3 + opp.spellTraps.length
   let numberM := fun (base : Nat) (l : List Monster) =>
     (l.zipIdx base).map fun (m, i) => { m with id := i }
+  -- 连着怪兽的卡（装备卡……）：按原来的编号找到那只怪兽，换成它的新编号
+  let newId : Nat → Option Nat := fun id =>
+    match me.monsters.findIdx? (·.id == id) with
+    | some j => some j
+    | none => (opp.monsters.findIdx? (·.id == id)).map (n2 + ·)
   let numberS := fun (base : Nat) (l : List SetCard) =>
-    (l.zipIdx base).map fun (c, i) => { c with id := i }
+    (l.zipIdx base).map fun (c, i) => { c with id := i, attached := c.attached.bind newId }
   { me := { me with monsters := numberM 0 me.monsters, spellTraps := numberS n1 me.spellTraps }
     opp := { opp with monsters := numberM n2 opp.monsters, spellTraps := numberS n3 opp.spellTraps }
     firstTurn, nextId := n4 }

@@ -463,7 +463,7 @@ SPELL_TEMPLATES = [
      lambda m: ".toFaceDown"),
     (r"Target 1 Defense Position monster your opponent controls; change that target to Attack "
      r"Position\.", lambda m: ".toAttack"),
-    (r"Target 1 monster in either GY; Special Summon it\.", lambda m: ".reborn"),
+    (r"Target 1 monster in either GY; Special Summon it\.", lambda m: ".reborn false"),
     (r"Destroy all Spell and Trap Cards on the field\.", lambda m: ".destroySpellTraps true true"),
     (r"Destroy all Spells and Traps your opponent controls\.",
      lambda m: ".destroySpellTraps false true"),
@@ -515,6 +515,113 @@ HAND_TRAP_TEMPLATES = [
      r"card; negate the attack, then end the Battle Phase\.",
      lambda m: ("(.attack true)", ".negateAttack true .none")),
 ]
+
+# Types and Attributes as written in effect texts, and the Lean constructors (`Race`, `Attribute`).
+RACE_LEAN = {
+    "Aqua": "aqua", "Beast": "beast", "Beast-Warrior": "beastWarrior", "Creator God": "creatorGod",
+    "Cyberse": "cyberse", "Dinosaur": "dinosaur", "Divine-Beast": "divineBeast", "Dragon": "dragon",
+    "Fairy": "fairy", "Fiend": "fiend", "Fish": "fish", "Illusion": "illusion", "Insect": "insect",
+    "Machine": "machine", "Plant": "plant", "Psychic": "psychic", "Pyro": "pyro", "Reptile": "reptile",
+    "Rock": "rock", "Sea Serpent": "seaSerpent", "Spellcaster": "spellcaster", "Thunder": "thunder",
+    "Warrior": "warrior", "Winged Beast": "wingedBeast", "Wyrm": "wyrm", "Zombie": "zombie",
+}
+ATTR_LEAN = {"DARK": "dark", "DIVINE": "divine", "EARTH": "earth", "FIRE": "fire", "LIGHT": "light",
+             "WATER": "water", "WIND": "wind"}
+RACE_RE = "(?:" + "|".join(re.escape(r) for r in sorted(RACE_LEAN, key=len, reverse=True)) + ")"
+RACES_RE = rf"{RACE_RE}(?:-Type)?(?:(?:, and |, | and ){RACE_RE}(?:-Type)?)*"
+ATTR_RE = "(?:" + "|".join(ATTR_LEAN) + ")"
+
+
+def lean_filter(who: str | None = None, **extra: str) -> str:
+    """A `MonsterFilter` for the Types or the Attribute named in `who` (None: any monster)."""
+    fields = []
+    if who:
+        attrs = re.findall(ATTR_RE, who)
+        if attrs:
+            fields.append("attrs := [" + ", ".join("." + ATTR_LEAN[a] for a in attrs) + "]")
+        else:
+            fields.append("races := [" + ", ".join("." + RACE_LEAN[r] for r in re.findall(RACE_RE, who))
+                          + "]")
+    fields += [f"{k} := {v}" for k, v in extra.items()]
+    return "{ " + ", ".join(fields) + " }" if fields else "{}"
+
+
+def stats(au=0, ad=0, du=0, dd=0, f: str = "{}", pierce: bool = False) -> str:
+    return f".stats {f} {au} {ad} {du} {dd}" + (" true" if pierce else "")
+
+
+def equip(who: str | None, au=0, ad=0, du=0, dd=0, pierce: bool = False) -> dict:
+    return {"effect": f".attach {lean_filter(who)}", "auras": [stats(au, ad, du, dd, pierce=pierce)]}
+
+
+def field(*mods: tuple) -> dict:
+    return {"effect": ".nothing", "auras": [stats(*m[1:], f=lean_filter(m[0])) for m in mods]}
+
+
+# Equip, Field and Continuous Spells and Continuous Traps (cards that stay on the field): the
+# `Effect` on activation, the `Cost`, and the `Aura`s while the card is face-up on the field.
+EQUIP_TEMPLATES = [
+    (rf"Equip only to an? ({RACES_RE}|{ATTR_RE}) monster\. It gains (\d+) ATK(/DEF| and DEF)?\.",
+     lambda m: equip(m[1], int(m[2]), 0, int(m[2]) if m[3] else 0, 0)),
+    (rf"Equip only to an? ({RACES_RE}|{ATTR_RE}) monster\. It gains (\d+) ATK and loses (\d+) DEF\.",
+     lambda m: equip(m[1], int(m[2]), 0, 0, int(m[3]))),
+    (r"The equipped monster gains (\d+) ATK(/DEF| and DEF)?\.",
+     lambda m: equip(None, int(m[1]), 0, int(m[1]) if m[2] else 0, 0)),
+    (rf"An? ({RACE_RE})(?:-Type)? monster equipped with this card increases its ATK and DEF by (\d+) "
+     r"points\.", lambda m: equip(m[1], int(m[2]), 0, int(m[2]), 0)),
+    (rf"An? ({ATTR_RE}|{RACE_RE}(?:-Type)?) monster equipped with this card increases its ATK by (\d+) "
+     r"points and decreases its DEF by (\d+) points\.", lambda m: equip(m[1], int(m[2]), 0, 0, int(m[3]))),
+    (r"If the equipped monster attacks a Defense Position monster, inflict piercing battle damage to "
+     r"your opponent\.", lambda m: equip(None, pierce=True)),
+    (r"Activate this card by paying (\d+) LP, then target 1 monster in your GY; Special Summon it in "
+     r"Attack Position and equip it with this card\. When this card is destroyed, destroy the equipped "
+     r"monster\.", lambda m: {"effect": ".reborn true", "cost": f".payLP {m[1]}", "auras": []}),
+]
+FIELD_TEMPLATES = [
+    (rf"All ({RACES_RE}|{ATTR_RE}) monsters on the field gain (\d+) ATK/DEF(?:, also all ({RACES_RE}) "
+     r"monsters on the field lose (\d+) ATK/DEF)?\.",
+     lambda m: field((m[1], int(m[2]), 0, int(m[2]), 0),
+                     *([(m[3], 0, int(m[4]), 0, int(m[4]))] if m[3] else []))),
+    (rf"Increase the ATK of all ({ATTR_RE}) monsters by (\d+) points and decrease their DEF by (\d+) "
+     r"points\.", lambda m: field((m[1], int(m[2]), 0, 0, int(m[3])))),
+    (rf"All ({ATTR_RE}) monsters lose (\d+) ATK and gain (\d+) DEF\.",
+     lambda m: field((m[1], 0, int(m[2]), int(m[3]), 0))),
+]
+CONTINUOUS_SPELL_TEMPLATES = [
+    (r"Increase the DEF of all monsters on your side of the field by (\d+) points\.",
+     lambda m: {"effect": ".nothing", "auras": [stats(du=int(m[1]), f=lean_filter(side="some .mine"))]}),
+    (rf"({RACES_RE}) monsters your opponent controls cannot declare an attack\.",
+     lambda m: {"effect": ".nothing",
+                "auras": [f".noAttack {lean_filter(m[1], side='some .opp')}"]}),
+    # The Standby Phase clause has no effect within the modelled turn (which starts in Main Phase 1).
+    (r"Monsters with (\d+) or more ATK cannot declare an attack\. Once per turn, during your Standby "
+     r"Phase, pay (\d+) LP or destroy this card\.",
+     lambda m: {"effect": ".nothing", "auras": [f".noAttack {lean_filter(minAtk=m[1])}"]}),
+]
+CONTINUOUS_TRAP_TEMPLATES = [
+    (r"Level (\d+) or higher monsters cannot attack\.",
+     lambda m: {"trigger": ".free", "effect": ".nothing",
+                "auras": [f".noAttack {lean_filter(minLevel=m[1])}"]}),
+    (r"Activate this card by targeting 1 monster your opponent controls; it cannot attack or change its "
+     r"battle position\. When that monster is destroyed, destroy this card\.",
+     lambda m: {"trigger": ".free",
+                "effect": f".attach {lean_filter(side='some .opp', faceDown='true')}", "auras": [".bind 0"]}),
+    (r"Activate this card by targeting 1 face-up monster your opponent controls; it loses (\d+) ATK, also "
+     r"it cannot attack or change its battle position\. When it leaves the field, destroy this card\.",
+     lambda m: {"trigger": ".free", "effect": f".attach {lean_filter(side='some .opp')}",
+                "auras": [f".bind {m[1]}"]}),
+    (r"Activate this card by targeting 1 monster in your GY; Special Summon that target in Attack "
+     r"Position\. When this card leaves the field, destroy that monster\. When that monster is "
+     r"destroyed, destroy this card\.",
+     lambda m: {"trigger": ".free", "effect": ".reborn true", "auras": []}),
+]
+PERSISTENT_KINDS = ("Continuous Spell", "Equip Spell", "Field Spell", "Continuous Trap")
+SPELL_KIND = {"Normal": "normal", "Quick-Play": "quick", "Continuous": "continuous", "Equip": "equip",
+              "Field": "field"}
+TRAP_KIND = {"Normal": "normal", "Counter": "counter", "Continuous": "continuous"}
+SPELL_ZH = {"Normal": "通常魔法", "Quick-Play": "速攻魔法", "Continuous": "永续魔法", "Equip": "装备魔法",
+            "Field": "场地魔法"}
+TRAP_ZH = {"Normal": "通常陷阱", "Counter": "反击陷阱", "Continuous": "永续陷阱"}
 
 TRIGGER_ZH = {
     ".free": "没有条件", "(.attack false)": "对方怪兽宣言攻击时", "(.attack true)": "对方怪兽宣言直接攻击时",
@@ -581,19 +688,33 @@ def as_tuple(x) -> tuple:
     return x if isinstance(x, tuple) else (x,)
 
 
-def classify_spell(c: dict) -> tuple[str, ...] | None:
-    """The `Effect` (and the `Cost`, if any) of a spell the model can express exactly, or None."""
-    if c["cardType"] != "Spell" or c.get("property") not in ("Normal", "Quick-Play"):
+def classify_spell(c: dict) -> dict | None:
+    """The `Effect`, the `Cost` and the `Aura`s of a spell the model can express exactly, or None."""
+    templates = {"Normal": SPELL_TEMPLATES, "Quick-Play": SPELL_TEMPLATES, "Equip": EQUIP_TEMPLATES,
+                 "Field": FIELD_TEMPLATES, "Continuous": CONTINUOUS_SPELL_TEMPLATES}
+    if c["cardType"] != "Spell" or c.get("property") not in templates:
         return None
-    r = match_template(SPELL_TEMPLATES, c.get("text", {}).get("en", ""))
-    return as_tuple(r) if r else None
+    r = match_template(templates[c["property"]], c.get("text", {}).get("en", ""))
+    if r is None:
+        return None
+    if isinstance(r, dict):
+        return r
+    t = as_tuple(r)
+    return {"effect": t[0], "cost": t[1] if len(t) > 1 else None}
 
 
-def classify_trap(c: dict) -> tuple[str, ...] | None:
-    """The `Trigger`, the `Effect` (and the `Cost`, if any) of a trap the model can express exactly."""
-    if c["cardType"] != "Trap" or c.get("property") not in ("Normal", "Counter"):
+def classify_trap(c: dict) -> dict | None:
+    """The `Trigger`, the `Effect`, the `Cost` and the `Aura`s of a trap the model can express exactly."""
+    templates = {"Normal": TRAP_TEMPLATES, "Counter": TRAP_TEMPLATES,
+                 "Continuous": CONTINUOUS_TRAP_TEMPLATES}
+    if c["cardType"] != "Trap" or c.get("property") not in templates:
         return None
-    return match_template(TRAP_TEMPLATES, c.get("text", {}).get("en", ""))
+    r = match_template(templates[c["property"]], c.get("text", {}).get("en", ""))
+    if r is None:
+        return None
+    if isinstance(r, dict):
+        return r
+    return {"trigger": r[0], "effect": r[1], "cost": r[2] if len(r) > 2 else None}
 
 
 def paren(x: str) -> str:
@@ -643,14 +764,21 @@ def card_doc(c: dict, kind_zh: str) -> str:
             + lean_doc(c.get("text", {}).get("zh-CN", "")) + "\n\n" + lean_doc(c["text"]["en"]))
 
 
-def spell_kind(c: dict, r: tuple[str, ...]) -> str:
-    quick = c["property"] == "Quick-Play"
-    return f'.spell {"true" if quick else "false"} ' + " ".join(paren(x) for x in r)
+def extra_args(r: dict) -> str:
+    out = ""
+    if r.get("cost"):
+        out += f' (cost := {r["cost"]})'
+    if r.get("auras"):
+        out += " (auras := [" + ", ".join(r["auras"]) + "])"
+    return out
 
 
-def trap_kind(c: dict, r: tuple[str, ...]) -> str:
-    counter = c["property"] == "Counter"
-    return f'.trap {"true" if counter else "false"} ' + " ".join(paren(x) for x in r)
+def spell_kind(c: dict, r: dict) -> str:
+    return f'.spell .{SPELL_KIND[c["property"]]} {paren(r["effect"])}' + extra_args(r)
+
+
+def trap_kind(c: dict, r: dict) -> str:
+    return f'.trap .{TRAP_KIND[c["property"]]} {paren(r["trigger"])} {paren(r["effect"])}' + extra_args(r)
 
 
 def render_lean(header: dict, monsters: list, spells: list, traps: list) -> str:
@@ -673,8 +801,9 @@ def render_lean(header: dict, monsters: list, spells: list, traps: list) -> str:
         f"* 效果只有贯穿、直接攻击、两次攻击这几种能力的效果怪兽：{keyword} 张，"
         "要求英文效果文本的**每一句**都是这几种能力的固定写法之一；",
         f"* 手坑（效果是从手卡丢弃发动的一个诱发即时效果）：{hand} 张；",
-        f"* 效果能用 `Effect` 表示的通常魔法和速攻魔法：{len(spells)} 张；",
-        f"* 效果能用 `Trigger` 和 `Effect` 表示的通常陷阱和反击陷阱：{len(traps)} 张。",
+        f"* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：{len(spells)} 张"
+        "（通常、速攻、永续、装备、场地魔法）；",
+        f"* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：{len(traps)} 张（通常、反击、永续陷阱）。",
         "",
         "手坑、魔法和陷阱要求英文效果文本**整段**符合一个模板（比如「Draw 2 cards.」）。",
         "每张卡的标识符由英文名转成驼峰式，`name` 字段是中文名。完整的统计见 `data/yugioh/COVERAGE.md`。",
@@ -704,14 +833,13 @@ def render_lean(header: dict, monsters: list, spells: list, traps: list) -> str:
             f"/-- {doc} -/",
             f"def {ident} : Card :=",
             f'  {{ name := {json.dumps(zh_name(c), ensure_ascii=False)}, '
-            f'kind := .monster {{ level := {c["level"]}, atk := {c["atk"]}, dfn := {c["def"]}{flags} }} }}',
+            f'kind := .monster {{ level := {c["level"]}, atk := {c["atk"]}, dfn := {c["def"]}, '
+            f'race := .{RACE_LEAN[c["typeLine"][0]]}, attr := .{ATTR_LEAN[c["attribute"]]}{flags} }} }}',
             "",
         ]
     for title, items, ids, render, kind_zh in [
-        ("魔法", spells, spell_ids, spell_kind,
-         lambda c: "速攻魔法" if c["property"] == "Quick-Play" else "通常魔法"),
-        ("陷阱", traps, trap_ids, trap_kind,
-         lambda c: "反击陷阱" if c["property"] == "Counter" else "通常陷阱"),
+        ("魔法", spells, spell_ids, spell_kind, lambda c: SPELL_ZH[c["property"]]),
+        ("陷阱", traps, trap_ids, trap_kind, lambda c: TRAP_ZH[c["property"]]),
     ]:
         out += [f"/-! ## {title} -/", ""]
         for c, r in items:
@@ -741,6 +869,7 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, spells: lis
     keyword = [(c, k) for c, (k, h) in monsters if k]
     hand = [(c, h) for c, (k, h) in monsters if h]
     covered = len(monsters) + len(spells) + len(traps)
+    n_once = sum(1 for c, _ in spells + traps if c["property"] in ("Normal", "Quick-Play", "Counter"))
     kinds = Counter(kind(c) for c in cards)
     out = [
         "# 游戏王：Lean 模型覆盖了哪些真实卡牌",
@@ -760,10 +889,10 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, spells: lis
          "不含灵摆怪兽（灵摆效果和灵摆召唤还没有建模）"),
         ("效果怪兽", len(keyword) + len(hand), kinds["Effect Monster (main deck)"],
          "效果文本的每一句都是贯穿 / 直接攻击 / 两次攻击的固定写法，或者整段符合一个手坑的模板"),
-        ("通常魔法、速攻魔法", len(spells), kinds["Normal Spell"] + kinds["Quick-Play Spell"],
-         "效果文本整段符合一个模板"),
-        ("通常陷阱、反击陷阱", len(traps), kinds["Normal Trap"] + kinds["Counter Trap"],
-         "效果文本整段符合一个模板"),
+        ("魔法卡", len(spells), sum(kinds[f"{k} Spell"] for k in SPELL_ZH),
+         "通常、速攻、永续、装备、场地魔法：效果文本整段符合一个模板"),
+        ("陷阱卡", len(traps), sum(kinds[f"{k} Trap"] for k in TRAP_ZH),
+         "通常、反击、永续陷阱：效果文本整段符合一个模板"),
     ])
     out += ["", "### 效果怪兽", ""]
     out += table(("卡名", "英文名", "等级", "攻 / 守", "能力"), [
@@ -773,28 +902,31 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, spells: lis
     out += table(("卡名", "英文名", "等级", "攻 / 守", "时点", "`Effect`"), [
         (zh_name(c), c["name"]["en"], c["level"], f'{c["atk"]} / {c["def"]}', trigger_zh(h[0]),
          f"`{h[1]}`") for c, h in hand])
+    def code(x) -> str:
+        return f"`{x}`" if x else ""
     out += ["", "### 魔法卡", ""]
-    out += table(("卡名", "英文名", "种类", "`Effect`", "代价"), [
-        (zh_name(c), c["name"]["en"], "速攻" if c["property"] == "Quick-Play" else "通常", f"`{r[0]}`",
-         f"`{r[1]}`" if len(r) > 1 else "") for c, r in spells])
+    out += table(("卡名", "英文名", "种类", "`Effect`", "代价", "持续效果"), [
+        (zh_name(c), c["name"]["en"], SPELL_ZH[c["property"]], code(r["effect"]), code(r.get("cost")),
+         "<br>".join(code(a) for a in r.get("auras", []))) for c, r in spells])
     out += ["", "### 陷阱卡", ""]
-    out += table(("卡名", "英文名", "种类", "时点", "`Effect`", "代价"), [
-        (zh_name(c), c["name"]["en"], "反击" if c["property"] == "Counter" else "通常",
-         trigger_zh(r[0]), f"`{r[1]}`", f"`{r[2]}`" if len(r) > 2 else "")
+    out += table(("卡名", "英文名", "种类", "时点", "`Effect`", "代价", "持续效果"), [
+        (zh_name(c), c["name"]["en"], TRAP_ZH[c["property"]], trigger_zh(r["trigger"]),
+         code(r["effect"]), code(r.get("cost")), "<br>".join(code(a) for a in r.get("auras", [])))
         for c, r in traps])
     out += [
         "",
         "## 还没有覆盖的卡，缺的是什么",
         "",
-        "这一阶段建模了回合玩家的一个回合，对手可以用陷阱卡、速攻魔法和手坑响应。"
+        "这一阶段建模了回合玩家的一个回合，对手可以用陷阱卡、速攻魔法和手坑响应；"
+        "留在场上的魔法陷阱卡的持续效果只建模了攻击力 / 守备力的修正、不能攻击和束缚。"
         "下面这些机制加进模型之后，可以覆盖更多的卡：",
         "",
     ]
     out += table(("缺少的机制", "涉及的卡"), [
-        ("其他通常陷阱、反击陷阱的效果（无效召唤、丢弃手卡作为代价、回到手卡……）",
-         f'{kinds["Normal Trap"] + kinds["Counter Trap"] - len(traps)} 张'),
-        ("魔法与陷阱区里留在场上的卡（永续、装备、场地魔法，永续陷阱）",
-         f'{kinds["Continuous Spell"] + kinds["Equip Spell"] + kinds["Field Spell"] + kinds["Continuous Trap"]} 张'),
+        ("其他通常魔法、速攻魔法、通常陷阱、反击陷阱的效果（无效召唤、丢弃手卡作为代价、回到手卡……）",
+         f'{sum(kinds[k] for k in ("Normal Spell", "Quick-Play Spell", "Normal Trap", "Counter Trap")) - n_once} 张'),
+        ("留在场上的卡的其他持续效果（永续、装备、场地魔法，永续陷阱）",
+         f'{sum(kinds[k] for k in PERSISTENT_KINDS) - (len(spells) + len(traps) - n_once)} 张'),
         ("额外卡组的召唤（融合、同调、超量、连接）",
          f'{sum(kinds[f"{k} Monster"] for k in EXTRA)} 张'),
         ("仪式召唤", f'{kinds["Ritual Monster"] + kinds["Ritual Spell"]} 张'),

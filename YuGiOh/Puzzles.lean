@@ -1,4 +1,4 @@
-import YuGiOh.Theorems
+import YuGiOh.Zones
 import YuGiOh.RealCards
 
 /-!
@@ -230,5 +230,138 @@ theorem puzzle12_wins : (puzzle12 1200 [hinotama]).Wins := by decide +kernel
 theorem puzzle12_no_win : ¬ (puzzle12 1300 [hinotama]).Wins := by decide +kernel
 
 theorem puzzle12_empty_deck : ¬ (puzzle12 1200 []).Wins := by decide +kernel
+
+/-! # 第三部分：留在场上的卡
+
+永续魔法、装备魔法、场地魔法、永续陷阱结算之后表侧表示留在场上，它们的持续效果一直生效，
+直到它们离场。攻击力、守备力都按伤害计算时场上的卡来算（`State.atkOf`）。 -/
+
+/-- 表侧表示放在魔法与陷阱区的卡 -/
+def faceUp (c : Card) : SetCard := { c.toSet with faceUp := true }
+
+/-! ## 残局 13：装备魔法
+
+自己场上有凯尔特守护者（4 星战士族，1400 攻），手卡是传说之剑（装备魔法：装备的战士族怪兽攻击力、守备力上升 300）。
+装备之后是 1700 攻：对手 1700 基本分的话直接攻击正好赢，1701 就不够。
+如果对手盖放着旋风，宣言攻击之后对手破坏传说之剑，攻击力回到 1400。 -/
+
+def puzzle13 (lp : Nat) (opp : List SetCard) : State :=
+  State.setup { hand := [legendarySword], monsters := [celticGuardian.toMonster] } { lp, spellTraps := opp }
+
+/-- 传说之剑结算之后表侧表示留在场上，装备着凯尔特守护者，攻击力 1700 -/
+theorem puzzle13_equip :
+    ((puzzle13 1700 []).run [.activate 0 (some (.monster .mine 0)), .pass, .pass]).map
+      (fun s => (s.me.spellTraps.map (·.attached), s.me.monsters.head?.map (s.atkOf .mine))) =
+      some ([some 0], some 1700) := by decide
+
+theorem puzzle13_wins : (puzzle13 1700 []).Wins := by decide +kernel
+
+theorem puzzle13_lp1701 : ¬ (puzzle13 1701 []).Wins := by decide +kernel
+
+theorem puzzle13_opp_mst : ¬ (puzzle13 1700 [mysticalSpaceTyphoon.toSet]).Wins := by decide +kernel
+
+/-! ## 残局 14：两张场地魔法
+
+对手场上有表侧表示的酸雨（场地魔法：地属性怪兽攻击力下降 500、守备力上升 400），对手 1400 基本分。
+自己场上有凯尔特守护者（地属性，1400 攻），被酸雨减到 900。
+
+双方各自可以有一张场地魔法，两张同时生效：发动大地力量（地属性怪兽攻击力上升 500、守备力下降 400），
+攻击力回到 1400；用旋风破坏酸雨也是 1400。草原（战士族攻击力、守备力上升 200）只到 1100，不够。 -/
+
+def puzzle14 (hand : List Card) : State :=
+  State.setup { hand, monsters := [celticGuardian.toMonster] } { lp := 1400, spellTraps := [faceUp acidicDownpour] }
+
+theorem puzzle14_no_win : ¬ (puzzle14 []).Wins := by decide +kernel
+
+theorem puzzle14_gaia_power : (puzzle14 [gaiaPower]).Wins := by decide +kernel
+
+theorem puzzle14_mst : (puzzle14 [mysticalSpaceTyphoon]).Wins := by decide +kernel
+
+theorem puzzle14_sogen : ¬ (puzzle14 [sogen]).Wins := by decide +kernel
+
+/-! ## 残局 15：超重力网逃不过旋风
+
+对手 3000 基本分，盖放着超重力网（永续陷阱：4 星以上的怪兽不能攻击）。自己场上有青眼白龙（8 星），手卡是旋风。
+
+对手可以对旋风连锁发动超重力网：它先结算，表侧表示留在场上；然后旋风结算，照样把它破坏。
+和残局 10 的威吓之咆哮（通常陷阱，结算之后就送去墓地）不同，永续陷阱连锁之后还在场上，逃不过旋风。 -/
+
+def puzzle15 (hand : List Card) : State :=
+  State.setup { hand, monsters := [blueEyesWhiteDragon.toMonster] } { lp := 3000, spellTraps := [gravityBind.toSet] }
+
+/-- 对手对旋风连锁发动超重力网：连锁结算完，超重力网在墓地里 -/
+theorem puzzle15_chain :
+    ((puzzle15 [mysticalSpaceTyphoon]).run [.activate 0 (some (.spellTrap .opp 0)), .activateSet 0 none,
+      .pass, .pass]).map (fun s => (s.opp.spellTraps.length, s.opp.grave.map Card.name)) =
+      some (0, ["超重力网"]) := by decide
+
+theorem puzzle15_wins : (puzzle15 [mysticalSpaceTyphoon]).Wins := by decide +kernel
+
+theorem puzzle15_no_mst : ¬ (puzzle15 []).Wins := by decide +kernel
+
+/-! ## 残局 16：活死人的呼声
+
+对手场上有用活死人的呼声特殊召唤的青眼白龙（3000 攻），对手 1400 基本分。
+自己场上有凯尔特守护者（1400 攻），手卡是旋风。
+
+活死人的呼声离场时，它特殊召唤的怪兽被破坏：用旋风破坏活死人的呼声，青眼白龙也跟着被破坏，
+凯尔特守护者就能直接攻击。 -/
+
+def puzzle16 (hand : List Card) : State :=
+  State.setup { hand, monsters := [celticGuardian.toMonster] }
+    { lp := 1400, monsters := [{ blueEyesWhiteDragon.toMonster with id := 1 }],
+      spellTraps := [{ faceUp callOfTheHaunted with attached := some 1 }] }
+
+/-- 旋风破坏活死人的呼声，青眼白龙也被破坏，两张卡都进了墓地 -/
+theorem puzzle16_line :
+    ((puzzle16 [mysticalSpaceTyphoon]).run [.activate 0 (some (.spellTrap .opp 0)), .pass, .pass]).map
+      (fun s => (s.opp.monsters.length, s.opp.grave.map Card.name)) =
+      some (0, ["活死人的呼声", "青眼白龙"]) := by decide
+
+theorem puzzle16_wins : (puzzle16 [mysticalSpaceTyphoon]).Wins := by decide +kernel
+
+theorem puzzle16_no_mst : ¬ (puzzle16 []).Wins := by decide +kernel
+
+/-! ## 残局 17：自己的和平使者
+
+自己场上有青眼白龙（3000 攻）和凯尔特守护者（1400 攻），魔法与陷阱区有表侧表示的和平使者
+（永续魔法：攻击力 1500 以上的怪兽不能宣言攻击）。和平使者对双方都有效，挡住的是自己的青眼白龙：
+只有凯尔特守护者能攻击，对手 1400 基本分赢得了，1401 就不行。
+手卡有旋风的话，破坏自己的和平使者，两只都能攻击，4400 正好。 -/
+
+def puzzle17 (hand : List Card) (lp : Nat) : State :=
+  State.setup { hand, monsters := [blueEyesWhiteDragon.toMonster, celticGuardian.toMonster],
+                spellTraps := [faceUp messengerOfPeace] } { lp }
+
+theorem puzzle17_wins : (puzzle17 [] 1400).Wins := by decide +kernel
+
+theorem puzzle17_lp1401 : ¬ (puzzle17 [] 1401).Wins := by decide +kernel
+
+theorem puzzle17_mst : (puzzle17 [mysticalSpaceTyphoon] 4400).Wins := by decide +kernel
+
+theorem puzzle17_mst_lp4401 : ¬ (puzzle17 [mysticalSpaceTyphoon] 4401).Wins := by decide +kernel
+
+/-! ## 残局 18：六芒星之咒缚
+
+对手 3000 基本分，盖放着六芒星之咒缚（永续陷阱：以对方 1 只怪兽为对象发动，那只怪兽不能攻击，
+也不能改变表示形式）。自己场上有青眼白龙，手卡是旋风。
+
+没有旋风的话，对手会在进入战斗阶段时把青眼白龙束缚起来。用旋风破坏六芒星之咒缚：
+对手连锁发动它束缚青眼白龙，但旋风随后把它破坏，束缚也就解除了。 -/
+
+def puzzle18 (hand : List Card) : State :=
+  State.setup { hand, monsters := [blueEyesWhiteDragon.toMonster] }
+    { lp := 3000, spellTraps := [spellbindingCircle.toSet] }
+
+/-- 对手对旋风连锁发动六芒星之咒缚：连锁结算完，六芒星之咒缚被破坏，青眼白龙又能攻击了 -/
+theorem puzzle18_chain :
+    ((puzzle18 [mysticalSpaceTyphoon]).run [.activate 0 (some (.spellTrap .opp 0)),
+      .activateSet 0 (some (.monster .mine 0)), .pass, .pass]).map
+      (fun s => (s.opp.spellTraps.length, s.me.monsters.head?.map (s.attackBlocked .mine))) =
+      some (0, some false) := by decide
+
+theorem puzzle18_wins : (puzzle18 [mysticalSpaceTyphoon]).Wins := by decide +kernel
+
+theorem puzzle18_no_mst : ¬ (puzzle18 []).Wins := by decide +kernel
 
 end YuGiOh.Puzzles
