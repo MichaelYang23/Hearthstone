@@ -8,14 +8,21 @@
 |---|---|
 | `cards.json` | 全部 14472 张卡（含尚未发售的预发布卡）和 241 个衍生物的数据快照，一张卡一行 |
 | `STATS.md` | 统计：卡牌种类、数据完整度、效果文本长度、效果分类、禁限卡表 |
-| `../../scripts/import_yugioh.py` | 下载数据、生成快照和统计 |
+| `COVERAGE.md` | 覆盖率报告：Lean 模型（`YuGiOh/`）收录了哪些卡，其余的卡缺什么机制 |
+| `../../scripts/import_yugioh.py` | 下载数据、生成快照和统计、把模型能表示的卡翻译成 Lean（`YuGiOh/RealCards.lean`） |
 
 重新生成（在仓库根目录，需要联网和 `git`）：
 
 ```bash
 python3 scripts/import_yugioh.py fetch --raw-dir /path/to/raw     # 下载原始文件并生成快照
 python3 scripts/import_yugioh.py snapshot --raw-dir /path/to/raw  # 用下载好的原始文件重新生成
+python3 scripts/import_yugioh.py generate                         # 生成 YuGiOh/RealCards.lean 和 COVERAGE.md（不需要联网）
 ```
+
+`generate` 只收录模型能**精确**表示的卡，判断标准是英文效果文本：通常怪兽（不含灵摆怪兽）；
+效果文本的每一句都是贯穿、直接攻击、两次攻击的固定写法的效果怪兽；
+效果文本整段符合一个模板（比如「Draw 2 cards.」「Destroy all monsters on the field.」）的通常魔法和速攻魔法。
+同一张卡有几个密码的（比如黑魔术师），只生成一个定义。
 
 ## 数据来源
 
@@ -42,7 +49,7 @@ Konami 没有公开的卡牌数据接口，[官方卡片数据库](https://www.d
 | `konamiId` | Konami 官方数据库的卡片 id | `4844` |
 | `cardType` | `Monster` / `Spell` / `Trap` | |
 | `property` | 魔法陷阱的类型：`Normal`、`Quick-Play`、`Continuous`、`Equip`、`Field`、`Ritual`、`Counter` | |
-| `typeLine` | 怪兽的种族和类型 | `["Cyberse","Link","Effect"]` |
+| `typeLine` | 怪兽的种族和类型。YAML Yugi 有 19 张通常怪兽漏写了 `Normal`（比如紫翠玉龙），按 Project Ignis 的类型位补上了 | `["Cyberse","Link","Effect"]` |
 | `attribute`、`level`、`rank`、`linkArrows`、`scale`、`atk`、`def` | 属性、等级、阶级、连接箭头、灵摆刻度、攻击力、守备力（`"?"` 表示问号） | |
 | `materials` | 融合、同调、超量、连接怪兽的素材 | `"2+ Effect Monsters"` |
 | `archetypes` | 字段（系列） | `["Code Talker"]` |
