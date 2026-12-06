@@ -364,4 +364,142 @@ theorem puzzle18_wins : (puzzle18 [mysticalSpaceTyphoon]).Wins := by decide +ker
 
 theorem puzzle18_no_mst : ¬ (puzzle18 []).Wins := by decide +kernel
 
+/-! # 第四部分：诱发效果
+
+怪兽的诱发效果诱发之后，先由它的控制者发动（`.trigger 对象`）或者不发动（`.pass`，只能用于选发效果，
+或者现在没法发动的必发效果），然后双方才能连锁。从卡组、手卡选卡也写成对象：
+`.deck 0 false` 是卡组的第 0 张（特殊召唤时 `true` 是守备表示），`.hand 0 false` 是手卡的第 0 张。 -/
+
+/-! ## 残局 19：食人虫
+
+自己场上有上一回合盖放的食人虫（反转：以场上 1 只怪兽为对象，破坏它）和紫翠玉龙（2000 攻），
+对手场上有青眼白龙（3000 攻），对手 2450 基本分。
+
+反转召唤食人虫，它的效果破坏青眼白龙，两只怪兽直接攻击：2000 + 450 = 2450。
+食人虫的效果是必发效果：反转之后一定要发动，场上只剩自己的怪兽的话也得破坏一只。 -/
+
+def puzzle19 (lp : Nat) : State :=
+  State.setup { monsters := [manEaterBug.toMonster .faceDown, alexandriteDragon.toMonster] }
+    { lp, monsters := [blueEyesWhiteDragon.toMonster] }
+
+/-- 反转召唤（`changePosition`）之后先处理食人虫的效果，以对手的第 0 只怪兽为对象 -/
+theorem puzzle19_line :
+    (puzzle19 2450).isLethal [.changePosition 0, .trigger (some (.monster .opp 0)), .pass, .pass,
+      .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass,
+      .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+/-- 食人虫的效果不能不发动 -/
+theorem puzzle19_mandatory : (puzzle19 2450).run [.changePosition 0, .pass] = none := by decide
+
+theorem puzzle19_wins : (puzzle19 2450).Wins := by decide +kernel
+
+theorem puzzle19_lp2451 : ¬ (puzzle19 2451).Wins := by decide +kernel
+
+/-! ## 残局 20：杀人番茄
+
+自己场上有两只杀人番茄（1400 攻；被战斗破坏送去墓地时，可以从卡组把 1 只攻击力 1500 以下的暗属性怪兽
+攻击表示特殊召唤），卡组是人造人7号（500 攻）和魔法灯（400 攻），都可以直接攻击。
+对手场上有青眼白龙（3000 攻）。
+
+让两只杀人番茄去撞青眼白龙，换来两只能直接攻击的怪兽：500 + 400 = 900。
+特殊召唤的怪兽这回合还没有攻击过，可以马上攻击。
+对手手卡有栗子球的话，会挡住人造人7号的攻击，只剩 400。 -/
+
+def puzzle20 (oppHand : List Card) (lp : Nat) : State :=
+  State.setup { monsters := [mysticTomato.toMonster, mysticTomato.toMonster], deck := [jinzo7, mysticLamp] }
+    { lp, monsters := [blueEyesWhiteDragon.toMonster], hand := oppHand }
+
+/-- 每只杀人番茄被战斗破坏之后，从卡组特殊召唤卡组最上面的怪兽 -/
+theorem puzzle20_line :
+    (puzzle20 [] 900).isLethal [.toBattle, .pass, .pass,
+      .attack 0 (some 0), .pass, .pass, .pass, .pass, .trigger (some (.deck 0 false)), .pass, .pass,
+      .attack 0 (some 0), .pass, .pass, .pass, .pass, .trigger (some (.deck 0 false)), .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass,
+      .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle20_wins : (puzzle20 [] 900).Wins := by decide +kernel
+
+theorem puzzle20_lp901 : ¬ (puzzle20 [] 901).Wins := by decide +kernel
+
+theorem puzzle20_kuriboh : (puzzle20 [kuriboh] 400).Wins := by decide +kernel
+
+theorem puzzle20_kuriboh_lp401 : ¬ (puzzle20 [kuriboh] 401).Wins := by decide +kernel
+
+/-! ## 残局 21：三眼怪的限制
+
+对手 3000 基本分，场上有三眼怪（从场上送去墓地的场合：从卡组把 1 只攻击力 1500 以下的怪兽加入手卡，
+这回合不能发动这个卡名的卡和效果），手卡有栗子球，卡组只有另一张栗子球。自己场上有青眼白龙，手卡是雷击。
+
+用雷击破坏三眼怪：三眼怪的效果是必发效果，卡组里能检索的只有栗子球，对手只能把它加入手卡，
+于是这回合不能发动「栗子球」，手卡原来的那张栗子球也用不了了。青眼白龙直接攻击 3000。
+
+对手卡组里还有速攻稻草人的话，对手会检索速攻稻草人，栗子球就还能用。
+不用雷击、直接攻击三眼怪的话，对手用栗子球挡住这次攻击，之后检索的栗子球虽然不能用，但已经没有怪兽能攻击了。 -/
+
+def puzzle21 (hand oppDeck : List Card) : State :=
+  State.setup { hand, monsters := [blueEyesWhiteDragon.toMonster] }
+    { lp := 3000, monsters := [sangan.toMonster], hand := [kuriboh], deck := oppDeck }
+
+/-- 雷击结算之后，对手处理三眼怪的效果：检索栗子球，这回合不能再发动「栗子球」 -/
+theorem puzzle21_search :
+    ((puzzle21 [raigeki] [kuriboh]).run [.activate 0 none, .pass, .pass, .trigger (some (.deck 0 false)),
+      .pass, .pass]).map (fun s => (s.opp.hand.length, s.opp.locked)) = some (2, ["栗子球"]) := by decide
+
+theorem puzzle21_line :
+    (puzzle21 [raigeki] [kuriboh]).isLethal [.activate 0 none, .pass, .pass, .trigger (some (.deck 0 false)),
+      .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle21_wins : (puzzle21 [raigeki] [kuriboh]).Wins := by decide +kernel
+
+theorem puzzle21_scarecrow : ¬ (puzzle21 [raigeki] [kuriboh, swiftScarecrow]).Wins := by decide +kernel
+
+theorem puzzle21_no_raigeki : ¬ (puzzle21 [] [kuriboh]).Wins := by decide +kernel
+
+/-! ## 残局 22：三叉戟战士和落穴
+
+手卡是三叉戟战士（1800 攻；通常召唤成功时，可以从手卡特殊召唤 1 只 3 星怪兽）和隼骑士（3 星，1000 攻，
+可以攻击两次），对手场上什么都没有。
+
+通常召唤三叉戟战士，用它的效果特殊召唤隼骑士：1800 + 1000 × 2 = 3800。
+对手盖放着落穴的话，会对三叉戟战士的效果连锁发动落穴把它破坏，但三叉戟战士的效果照样结算，
+隼骑士还是能特殊召唤（落穴只能响应通常召唤、反转召唤），剩下 2000。 -/
+
+def puzzle22 (oppSet : List SetCard) (lp : Nat) : State :=
+  State.setup { hand := [tridentWarrior, hayabusaKnight] } { lp, spellTraps := oppSet }
+
+/-- 三叉戟战士的效果是连锁 1，对手的落穴是连锁 2 -/
+theorem puzzle22_line :
+    (puzzle22 [trapHole.toSet] 2000).isLethal [.summon 0 [], .trigger (some (.hand 0 false)),
+      .activateSet 0 none, .pass, .pass,
+      .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle22_wins : (puzzle22 [] 3800).Wins := by decide +kernel
+
+theorem puzzle22_lp3801 : ¬ (puzzle22 [] 3801).Wins := by decide +kernel
+
+theorem puzzle22_trap_hole : (puzzle22 [trapHole.toSet] 2000).Wins := by decide +kernel
+
+theorem puzzle22_trap_hole_lp2001 : ¬ (puzzle22 [trapHole.toSet] 2001).Wins := by decide +kernel
+
+/-! ## 残局 23：自己的三眼怪
+
+自己场上有三眼怪，手卡是黑洞，卡组里有隼骑士；对手场上有青眼白龙，2000 基本分。
+
+黑洞破坏双方的怪兽，三眼怪的效果检索隼骑士。「不能发动这个卡名的卡和效果」不妨碍通常召唤：
+召唤隼骑士攻击两次，1000 × 2 = 2000。 -/
+
+def puzzle23 (deck : List Card) (lp : Nat) : State :=
+  State.setup { monsters := [sangan.toMonster], hand := [darkHole], deck }
+    { lp, monsters := [blueEyesWhiteDragon.toMonster] }
+
+theorem puzzle23_wins : (puzzle23 [hayabusaKnight] 2000).Wins := by decide +kernel
+
+theorem puzzle23_lp2001 : ¬ (puzzle23 [hayabusaKnight] 2001).Wins := by decide +kernel
+
+/-- 卡组里还有人造人7号也一样：检索哪一张由自己选 -/
+theorem puzzle23_choice : (puzzle23 [jinzo7, hayabusaKnight] 2000).Wins := by decide +kernel
+
 end YuGiOh.Puzzles

@@ -17,9 +17,14 @@ import YuGiOh.TurnBound
 * **怪兽区最多 5 只**（`State.run_monsters_le`）：一开始双方都不超过 5 只的话，怎么打
   （包括用死者苏生苏生对方墓地的怪兽）都不会超过。
 * **连锁的咒文速度**（`State.run_chain_speeds`）：后加入连锁的每一环速度都不低于它下面的那一环，
-  并且至少是 2：通常魔法只能是连锁 1，反击陷阱上面只能连锁反击陷阱。
-* **对方总是可以放弃**（`State.opp_can_pass`）：轮到对方有优先权时一定是在响应窗口里，放弃总是合法的，
-  所以「对方怎么应对都输」不是空洞的。
+  并且至少是 2：通常魔法只能是连锁 1，反击陷阱上面只能连锁反击陷阱；诱发效果（速度 1）只能接在诱发效果上面。
+* **对方总是有合法的动作**（`State.opp_has_move`）：轮到对方行动时一定是在响应窗口里，总可以放弃，
+  或者不发动选发效果、发动必发效果，所以「对方怎么应对都输」不是空洞的。
+* **诱发效果**：有诱发了的效果要处理时，唯一合法的动作是发动或者不发动排在最前面的那个（`State.step_pending`），
+  处理完它就离开队列（`State.step_pending_pop`）；必发效果能发动的话不能不发动（`State.mandatory_trigger`）；
+  同时诱发的效果按「回合玩家的必发 → 对方的必发 → 回合玩家的选发 → 对方的选发」排队（`segoc_sorted`）；
+  「这回合不能发动同名卡」限制的卡不能发动（`State.locked_no_activate`）；「1 回合只能使用 1 次」的效果发动过一次就记下来
+  （`State.once_used`），这回合不能再发动（`State.once_per_turn`）。
 * **战斗伤害**（攻击力、守备力是伤害计算时的数值 `State.atkOf`、`State.defOf`，包括装备卡、场地魔法的修正）：
   攻击表示之间，攻击力高的一方破坏对方并造成差值的伤害（`State.fight_attack`）；
   攻击守备表示的怪兽，没有贯穿（自己的能力或者装备卡给的）就不给对方造成战斗伤害（`State.fight_defense_no_damage`），
@@ -193,10 +198,14 @@ theorem Player.Le.put {p q : Player} (b : Bool) (cs : List Card) (h : p.Le q) : 
   · exact ⟨h.normalSummoned, h.cannotAttack, h.monsters⟩
   · exact ⟨h.normalSummoned, h.cannotAttack, h.monsters⟩
 
+/-- 诱发的效果加入待处理的队列：框架不变 -/
+theorem State.Frame.addPending {s t : State} {ps : List Pend} (h : s.Frame t) : s.Frame (t.addPending ps) :=
+  h.trans ⟨⟨rfl, Or.inl rfl, rfl, id, id, id⟩, rfl, rfl, rfl, rfl⟩
+
 theorem State.Frame.toGrave {s t : State} {side : Side} {ms : List Monster} {b : Bool}
     (h : s.Frame t) : s.Frame (t.toGrave side ms b) :=
-  State.Frame.modifyPlayer (fun p => Player.put_le p _ _)
-    (State.Frame.modifyPlayer (fun p => Player.put_le p _ _) h)
+  State.Frame.addPending (State.Frame.modifyPlayer (fun p => Player.put_le p _ _)
+    (State.Frame.modifyPlayer (fun p => Player.put_le p _ _) h))
 
 theorem State.Frame.dropMonsters {s t : State} {side : Side} {pred : Monster → Bool} {b : Bool}
     (h : s.Frame t) : s.Frame (t.dropMonsters side pred b) :=
@@ -222,6 +231,24 @@ theorem State.Frame.updateMonster {s t : State} {side : Side} {id : Nat} {f : Mo
     (h : s.Frame t) : s.Frame (t.updateMonster side id f) :=
   State.Frame.modifyPlayer (fun _ => ⟨rfl, fun h => h, by simp⟩) h
 
+theorem State.Frame.updateFirst {s t : State} {side : Side} {id : Nat} {f : Monster → Monster}
+    (h : s.Frame t) : s.Frame (t.updateFirst side id f) := by
+  unfold State.updateFirst
+  split
+  · exact State.Frame.modifyPlayer (fun _ => ⟨rfl, fun h => h, by simp [length_updateAt]⟩) h
+  · exact h
+
+/-- 翻开：怪兽的表示形式改变，反转效果诱发；框架不变 -/
+theorem State.Frame.flipTo {s t : State} {side : Side} {id : Nat} {pos : Position}
+    (h : s.Frame t) : s.Frame (t.flipTo side id pos) := by
+  unfold State.flipTo
+  split
+  · dsimp only
+    split
+    · exact State.Frame.addPending (State.Frame.updateMonster h)
+    · exact State.Frame.updateMonster h
+  · exact h
+
 theorem State.Frame.hurt {s t : State} {side : Side} {b : Attack} {n : Nat}
     (h : s.Frame t) : s.Frame (t.hurt side b n) := by
   unfold State.hurt
@@ -234,7 +261,7 @@ theorem State.Frame.battleDestroy {s t : State} {side : Side} {id : Nat}
   unfold State.battleDestroy
   split
   · exact h
-  · exact State.Frame.removeMonsters h
+  · exact State.Frame.removeMonsters (State.Frame.updateMonster h)
 
 theorem State.Frame.finishLink {s t : State} {l : Link} (h : s.Frame t) : s.Frame (t.finishLink l) := by
   unfold State.finishLink
@@ -269,6 +296,9 @@ macro_rules
       | with_reducible refine State.Frame.updateMonster ?_
       | with_reducible refine State.Frame.hurt ?_
       | with_reducible refine State.Frame.battleDestroy ?_
+      | with_reducible refine State.Frame.flipTo ?_
+      | with_reducible refine State.Frame.updateFirst ?_
+      | with_reducible refine State.Frame.addPending ?_
       | with_reducible refine State.Frame.finishLink ?_)))
 
 theorem State.Frame.endAttack {s t : State} {endBattle : Bool} (h : s.Frame t) :
@@ -293,6 +323,23 @@ theorem State.Frame.reborn {s : State} {who side : Side} {i : Nat} {m : Monster}
   cases who <;> refine ⟨⟨rfl, Or.inl rfl, ?_, ?_, ?_, ?_⟩, rfl, rfl, rfl, rfl⟩ <;>
     simp only [State.modifyPlayer, State.player] at hl ⊢ <;> simp <;> omega
 
+/-- 从卡组、手卡特殊召唤：只有怪兽区有空位时才特殊召唤 -/
+theorem State.Frame.summonCard {s : State} {who : Side} {g : Player → Player} {m : Monster}
+    (hlt : (s.player who).monsters.length < maxMonsters)
+    (hg : ∀ p, (g p).monsters = p.monsters ++ [m] ∧ (g p).normalSummoned = p.normalSummoned ∧
+      (g p).cannotAttack = p.cannotAttack) :
+    s.Frame { s.modifyPlayer who g with nextId := s.nextId + 1 } := by
+  cases who <;> refine ⟨⟨rfl, Or.inl rfl, ?_, ?_, ?_, ?_⟩, rfl, rfl, rfl, rfl⟩ <;>
+    simp only [State.modifyPlayer, State.player, hg] at hlt ⊢ <;> simp <;> omega
+
+/-- 检索：卡从卡组加入手卡（可能加上「这回合不能发动同名卡」的限制） -/
+theorem State.Frame.search {s : State} {who : Side} {f : Player → Player}
+    (hf : ∀ p, (f p).monsters = p.monsters ∧ (f p).normalSummoned = p.normalSummoned ∧
+      (f p).cannotAttack = p.cannotAttack) :
+    s.Frame (s.modifyPlayer who f) :=
+  State.Frame.modifyPlayer (fun p => ⟨(hf p).2.1, fun h => (hf p).2.2 ▸ h, by rw [(hf p).1]; exact Nat.le_refl _⟩)
+    (State.Frame.refl s)
+
 set_option maxHeartbeats 1000000 in
 /-- 效果结算不改变框架 -/
 theorem State.resolve_frame (s : State) (who : Side) (e : Effect) (r : Option Ref) :
@@ -302,8 +349,22 @@ theorem State.resolve_frame (s : State) (who : Side) (e : Effect) (r : Option Re
     cases a <;> cases b <;> simp only [State.resolve, ↓reduceIte, Bool.false_eq_true] <;> frame_tac
   | destroySpellTraps a b =>
     cases a <;> cases b <;> simp only [State.resolve, ↓reduceIte, Bool.false_eq_true] <;> frame_tac
+  | summonCard fd f pos =>
+    rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fromDeck, c, d⟩ <;>
+      simp only [State.resolve] <;> try frame_tac
+    split
+    · cases fromDeck <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> split <;> (try frame_tac) <;>
+        rename_i hok <;> simp only [Bool.and_eq_true, decide_eq_true_eq] at hok <;>
+        exact State.Frame.summonCard hok.2 (fun p => ⟨rfl, rfl, rfl⟩)
+    · frame_tac
+  | search f lock =>
+    rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨_ | _, c, d⟩ <;>
+      simp only [State.resolve] <;> try frame_tac
+    split
+    · exact State.Frame.search (fun p => ⟨rfl, rfl, rfl⟩)
+    · frame_tac
   | reborn own =>
-    rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ <;> simp only [State.resolve] <;>
+    rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       try frame_tac
     split
     · split
@@ -313,7 +374,7 @@ theorem State.resolve_frame (s : State) (who : Side) (e : Effect) (r : Option Re
       · frame_tac
     · frame_tac
   | negateAttack endBattle reward =>
-    rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ <;> simp only [State.resolve] <;>
+    rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       try frame_tac
     split
     · split
@@ -326,11 +387,11 @@ theorem State.resolve_frame (s : State) (who : Side) (e : Effect) (r : Option Re
     · exact State.Frame.setBattle (State.Frame.refl _)
     · frame_tac
   | removeAttacker banish burn =>
-    rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ <;> simp only [State.resolve] <;>
+    rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       try frame_tac
     split <;> frame_tac
   | _ =>
-    rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ <;> simp only [State.resolve] <;>
+    rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       frame_tac
 
 theorem State.Frame.place {s t : State} {who : Side} {c : Card} {src a : Option Nat} (h : s.Frame t) :
@@ -362,11 +423,13 @@ theorem State.resolveLink_frame (s : State) (neg : List Nat) (pos : Nat) (l : Li
   split
   · frame_tac
   · split
-    · refine State.Frame.finishLink ?_
-      split
-      · frame_tac
-      · exact State.Frame.refl _
-    · exact State.Frame.settle (State.resolve_frame _ _ _ _)
+    · exact State.resolve_frame _ _ _ _
+    · split
+      · refine State.Frame.finishLink ?_
+        split
+        · frame_tac
+        · exact State.Frame.refl _
+      · exact State.Frame.settle (State.resolve_frame _ _ _ _)
 
 theorem State.resolveChain_frame (ls : List Link) :
     ∀ (s : State) (neg : List Nat), s.Frame (s.resolveChain neg ls) := by
@@ -397,21 +460,39 @@ theorem State.Keeps.ctrl {s t : State} (h : s.Keeps t) (b : Option Attack) (w : 
     s.Keeps { t with battle := b, window := w, chain := c, priority := p, passes := n } :=
   h.trans ⟨rfl, Or.inl rfl, rfl, fun h => h, fun h => h, fun h => h⟩
 
+/-- 只改变控制信息（窗口、连锁、优先权、待处理的诱发效果……）的操作 -/
+theorem State.Keeps.of_eq {s t : State} (h1 : t.firstTurn = s.firstTurn) (h2 : t.phase = s.phase)
+    (h3 : t.me = s.me) (h4 : t.opp = s.opp) : s.Keeps t :=
+  ⟨h1, Or.inl h2, by rw [h3], fun h => by rw [h3]; exact h, fun h => by rw [h3]; exact h,
+    fun h => by rw [h4]; exact h⟩
+
+theorem State.afterChain_keeps (s : State) : s.Keeps s.afterChain := by
+  unfold State.afterChain
+  split
+  · exact State.Keeps.of_eq rfl rfl rfl rfl
+  · split
+    · exact State.Keeps.refl _
+    · split
+      · exact State.Keeps.of_eq rfl rfl rfl rfl
+      · split
+        · split
+          · exact State.Keeps.of_eq rfl rfl rfl rfl
+          · exact State.Keeps.of_eq rfl rfl rfl rfl
+        · rename_i b _ _ _ _
+          have h := (State.damageCalc_frame s b).toKeeps
+          dsimp only
+          split
+          · exact h.trans (State.Keeps.of_eq rfl rfl rfl rfl)
+          · exact h.trans (State.Keeps.of_eq rfl rfl rfl rfl)
+
 theorem State.closeWindow_keeps (s : State) : s.Keeps s.closeWindow := by
   have h0 := (State.resolveChain_frame s.chain s []).toKeeps
   unfold State.closeWindow
   dsimp only
   generalize s.resolveChain [] s.chain = s1 at h0
-  have h1 := h0.ctrl s1.battle none [] .mine 0
-  split
-  · exact h1
-  · split
-    · exact h1.ctrl _ _ _ _ _
-    · split
-      · split
-        · exact h1.ctrl _ _ _ _ _
-        · exact h1.ctrl _ _ _ _ _
-      · exact (h1.trans (State.damageCalc_frame _ _).toKeeps).ctrl _ _ _ _ _
+  exact h0.trans ((State.Keeps.of_eq (s := s1)
+    (t := { s1 with chain := [], window := none, priority := .mine, passes := 0 }) rfl rfl rfl rfl).trans
+    (State.afterChain_keeps _))
 
 theorem State.pass_keeps {s x : State} (h : s.pass = some x) : s.Keeps x := by
   unfold State.pass at h
@@ -508,10 +589,10 @@ theorem State.normalSummon_facts {s x : State} {i : Nat} {ts : List Nat} {pos : 
           have hl := State.tributeOk_lengths hok
           simp only [Option.some.injEq] at h
           subst h
-          split <;> refine ⟨rfl, rfl, hmain.2, rfl, rfl, ?_, rfl⟩ <;>
-            simp only [State.openWindow, State.toGrave, State.detach, State.dropSpellTraps,
-              State.modifyPlayer, Side.other, Player.put_monsters, List.length_append, List.length_cons,
-              List.length_nil] <;>
+          split <;> (try split) <;> refine ⟨rfl, rfl, hmain.2, rfl, rfl, ?_, rfl⟩ <;>
+            simp only [State.openWindow, State.openTriggers, State.addPending, State.toGrave, State.detach,
+              State.dropSpellTraps, State.modifyPlayer, Side.other, Player.put_monsters, List.length_append,
+              List.length_cons, List.length_nil] <;>
             unfold maxMonsters at * <;> omega
         · contradiction
   · contradiction
@@ -533,7 +614,7 @@ theorem State.changePosition_keeps {s x : State} {i : Nat} (h : s.changePosition
           refine (State.Frame.modifyPlayer ?_ (State.Frame.refl s)).toKeeps
           intro p; exact ⟨rfl, fun h => h, by simp [length_updateAt]⟩
       split
-      · exact h1.ctrl _ _ _ _ _
+      · exact h1.trans (State.Keeps.of_eq rfl rfl rfl rfl)
       · exact h1
     · contradiction
 
@@ -611,59 +692,105 @@ theorem State.summon_stepFacts {s x : State} {a : Action} {i : Nat} {ts : List N
   exact ⟨h1, Or.inl h2, fun h => by rw [ha] at h; contradiction, fun _ => ⟨h3, h4⟩,
     fun h => h5 ▸ h, fun h => by rw [hb] at h; contradiction, fun _ => h6, fun h => h7 ▸ h⟩
 
+theorem State.Keeps.afterPend {s t : State} (h : s.Keeps t) : s.Keeps t.afterPend := by
+  unfold State.afterPend
+  split
+  · exact h.trans (State.Keeps.of_eq rfl rfl rfl rfl)
+  · exact h
+
+/-- 处理诱发的效果：只能发动（`trigger`）或者不发动（`pass`），只改变连锁和待处理的队列 -/
+theorem State.pendStep_keeps {s x : State} {p : Pend} {ps : List Pend} {a : Action}
+    (h : s.pendStep p ps a = some x) : s.Keeps x ∧ (a = .pass ∨ ∃ t, a = .trigger t) := by
+  cases a with
+  | trigger t =>
+    simp only [State.pendStep] at h
+    split at h
+    · simp only [Option.some.injEq] at h
+      subst h
+      refine ⟨State.Keeps.afterPend ?_, Or.inr ⟨t, rfl⟩⟩
+      exact State.Keeps.of_eq rfl rfl rfl rfl
+    · contradiction
+  | pass =>
+    simp only [State.pendStep] at h
+    split at h
+    · simp only [Option.some.injEq] at h
+      subst h
+      refine ⟨State.Keeps.afterPend ?_, Or.inl rfl⟩
+      exact State.Keeps.of_eq rfl rfl rfl rfl
+    · contradiction
+  | _ => simp [State.pendStep] at h
+
+/-- 回合玩家在开放状态下的动作（召唤、盖放、改变表示形式、攻击、进入别的阶段） -/
+def Action.isTurn : Action → Bool
+  | .pass | .activate _ _ | .activateSet _ _ | .trigger _ => false
+  | _ => true
+
+/-- 回合玩家的动作只能在开放状态下、没有待处理的诱发效果时进行 -/
+theorem State.stepCore_turn {s s' : State} {a : Action} (h : s.stepCore a = some s') (ha : a.isTurn = true) :
+    s.pending = [] ∧ s.window = none ∧ s.priority = .mine ∧ s.turnAction a = some s' := by
+  cases hp : s.pending with
+  | cons p ps =>
+    rw [State.stepCore_cons hp] at h
+    cases a <;> simp [Action.isTurn, State.pendStep] at ha h
+  | nil =>
+    rw [State.stepCore_nil hp] at h
+    cases a <;> simp only [Action.isTurn, Bool.false_eq_true] at ha <;>
+    · simp only [State.stepMain] at h
+      split at h
+      · rename_i ho
+        simp only [Bool.and_eq_true, beq_iff_eq, State.isOpen, Option.isNone_iff_eq_none] at ho
+        exact ⟨rfl, ho.1, ho.2, h⟩
+      · contradiction
+
 /-- **每一步**（任何一方的任何合法动作）之后的局面和之前的关系 -/
 theorem State.step_facts {s s' : State} {a : Action} (h : s.step a = some s') : State.StepFacts a s s' := by
   have hc := State.step_core h
+  cases hp : s.pending with
+  | cons p ps =>
+    rw [State.stepCore_cons hp] at hc
+    obtain ⟨hk, ha⟩ := State.pendStep_keeps hc
+    rcases ha with rfl | ⟨t, rfl⟩ <;> exact hk.facts rfl rfl
+  | nil =>
+  have hm := State.stepCore_nil hp
   cases a with
-  | pass => exact (State.pass_keeps hc).facts rfl rfl
-  | activate i t => exact (State.activateFrom_keeps hc).facts rfl rfl
-  | activateSet i t => exact (State.activateFrom_keeps hc).facts rfl rfl
+  | pass => rw [hm] at hc; exact (State.pass_keeps hc).facts rfl rfl
+  | activate i t => rw [hm] at hc; exact (State.activateFrom_keeps hc).facts rfl rfl
+  | activateSet i t => rw [hm] at hc; exact (State.activateFrom_keeps hc).facts rfl rfl
+  | trigger t => rw [hm] at hc; simp [State.stepMain] at hc
   | summon i ts =>
-    simp only [State.stepCore] at hc
-    split at hc
-    · exact State.summon_stepFacts hc rfl rfl
-    · contradiction
+    obtain ⟨-, -, -, hc⟩ := State.stepCore_turn hc rfl
+    exact State.summon_stepFacts hc rfl rfl
   | set i ts =>
-    simp only [State.stepCore] at hc
-    split at hc
-    · exact State.summon_stepFacts hc rfl rfl
-    · contradiction
+    obtain ⟨-, -, -, hc⟩ := State.stepCore_turn hc rfl
+    exact State.summon_stepFacts hc rfl rfl
   | changePosition i =>
-    simp only [State.stepCore] at hc
-    split at hc
-    · exact (State.changePosition_keeps hc).facts rfl rfl
-    · contradiction
+    obtain ⟨-, -, -, hc⟩ := State.stepCore_turn hc rfl
+    exact (State.changePosition_keeps hc).facts rfl rfl
   | attack i t =>
-    simp only [State.stepCore] at hc
-    split at hc
-    · obtain ⟨hk, hp, hca⟩ := State.attack_keeps hc
-      exact ⟨hk.firstTurn, by rcases hk.phase with h | h <;> simp [h], fun _ => hk.normalSummoned,
-        fun h => by simp [Action.isNormalSummon] at h, hk.cannotAttack, fun _ => ⟨hp, hca⟩,
-        hk.meMonsters, hk.oppMonsters⟩
-    · contradiction
+    obtain ⟨-, -, -, hc⟩ := State.stepCore_turn hc rfl
+    obtain ⟨hk, hp, hca⟩ := State.attack_keeps hc
+    exact ⟨hk.firstTurn, by rcases hk.phase with h | h <;> simp [h], fun _ => hk.normalSummoned,
+      fun h => by simp [Action.isNormalSummon] at h, hk.cannotAttack, fun _ => ⟨hp, hca⟩,
+      hk.meMonsters, hk.oppMonsters⟩
   | toBattle =>
-    simp only [State.stepCore] at hc
+    obtain ⟨-, -, -, hc⟩ := State.stepCore_turn hc rfl
+    simp only [State.turnAction] at hc
     split at hc
-    · simp only [State.turnAction] at hc
-      split at hc
-      · rename_i hp
-        simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true'] at hp
-        simp only [Option.some.injEq] at hc
-        subst hc
-        exact ⟨rfl, Or.inr (Or.inr ⟨rfl, hp.2⟩), fun _ => rfl, fun h => by simp [Action.isNormalSummon] at h,
-          fun h => h, fun h => by simp [Action.isAttack] at h, fun h => h, fun h => h⟩
-      · contradiction
+    · rename_i hp
+      simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true'] at hp
+      simp only [Option.some.injEq] at hc
+      subst hc
+      exact ⟨rfl, Or.inr (Or.inr ⟨rfl, hp.2⟩), fun _ => rfl, fun h => by simp [Action.isNormalSummon] at h,
+        fun h => h, fun h => by simp [Action.isAttack] at h, fun h => h, fun h => h⟩
     · contradiction
   | toMain2 =>
-    simp only [State.stepCore] at hc
+    obtain ⟨-, -, -, hc⟩ := State.stepCore_turn hc rfl
+    simp only [State.turnAction] at hc
     split at hc
-    · simp only [State.turnAction] at hc
-      split at hc
-      · simp only [Option.some.injEq] at hc
-        subst hc
-        exact ⟨rfl, Or.inr (Or.inl rfl), fun _ => rfl, fun h => by simp [Action.isNormalSummon] at h,
-          fun h => h, fun h => by simp [Action.isAttack] at h, fun h => h, fun h => h⟩
-      · contradiction
+    · simp only [Option.some.injEq] at hc
+      subst hc
+      exact ⟨rfl, Or.inr (Or.inl rfl), fun _ => rfl, fun h => by simp [Action.isNormalSummon] at h,
+        fun h => h, fun h => by simp [Action.isAttack] at h, fun h => h, fun h => h⟩
     · contradiction
 
 /-! ## 规则定理：对任何合法的动作序列（双方的动作交替出现）都成立 -/
@@ -781,7 +908,7 @@ theorem State.toGrave_mine_graves (s : State) (ms : List Monster) :
     (s.toGrave .mine ms false).graveAndZones = s.graveAndZones + ms.length ∧
     (s.toGrave .mine ms false).me.monsters = s.me.monsters := by
   have := length_filter_add_not (fun m : Monster => m.foreign) ms
-  simp only [State.graveAndZones, State.toGrave, State.modifyPlayer, Side.other, Player.put,
+  simp only [State.graveAndZones, State.toGrave, State.addPending, State.modifyPlayer, Side.other, Player.put,
     Bool.false_eq_true, ↓reduceIte, List.length_append, List.length_map]
   exact ⟨by omega, trivial⟩
 
@@ -817,11 +944,8 @@ theorem State.summon_tributes {s s' : State} {i : Nat} {ts : List Nat} {c : Card
       s'.me.monsters.length + tributesFor spec.level = s.me.monsters.length + 1 ∧
       s'.graveAndZones = s.graveAndZones + tributesFor spec.level by
     rcases h with h | h <;>
-    · have hc := State.step_core h
-      simp only [State.stepCore] at hc
-      split at hc
-      · exact key _ hc
-      · contradiction
+    · obtain ⟨-, -, -, hc⟩ := State.stepCore_turn (State.step_core h) rfl
+      exact key _ hc
   intro pos h
   unfold State.normalSummon at h
   split at h
@@ -844,26 +968,34 @@ theorem State.summon_tributes {s s' : State} {i : Nat} {ts : List Nat} {c : Card
       have h1m : s1.me.monsters = dropIdxs ts s.me.monsters := rfl
       rw [hg.2, h1m] at hd
       rw [hg.1, h1] at hd
-      split <;>
-      · simp only [State.graveAndZones, State.openWindow, State.modifyPlayer, List.length_append,
-          List.length_cons, List.length_nil, hd.2] at hd ⊢
+      split <;> (try split) <;>
+      · simp only [State.graveAndZones, State.openWindow, State.openTriggers, State.addPending,
+          State.modifyPlayer, List.length_append, List.length_cons, List.length_nil, hd.2] at hd ⊢
         refine ⟨hp, by omega, by omega⟩
     · contradiction
   · contradiction
 
 /-! ## 连锁的形状 -/
 
-/-- 连锁合法：每一环（列表里靠前的是后加入的）的咒文速度都不低于它下面的每一环，并且至少是 2。
-也就是说，速度 1 的卡（通常魔法）只能是连锁 1；反击陷阱（速度 3）上面只能连锁反击陷阱。 -/
-def ChainOk (ls : List Link) : Prop := ls.Pairwise fun l l' => l'.speed ≤ l.speed ∧ 2 ≤ l.speed
+/-- 连锁合法：每一环（列表里靠前的是后加入的）的咒文速度都不低于它下面的每一环，并且至少是 2，
+除非它和下面那一环都是诱发效果（诱发效果是速度 1，一个接一个地加入连锁）。
+也就是说，速度 1 的卡（通常魔法）只能是连锁 1；反击陷阱（速度 3）上面只能连锁反击陷阱；
+诱发效果只能接在诱发效果上面。 -/
+def ChainOk (ls : List Link) : Prop :=
+  ls.Pairwise fun l l' => l'.speed ≤ l.speed ∧ (2 ≤ l.speed ∨ (l.trig.isSome ∧ l'.trig.isSome))
 
-/-- 局面良好：没有响应窗口时没有连锁、回合玩家有优先权；连锁合法 -/
+/-- 局面良好 -/
 structure State.WF (s : State) : Prop where
-  idle : s.window = none → s.chain = [] ∧ s.priority = .mine
+  /-- 没有响应窗口时：没有连锁，回合玩家有优先权，没有要处理的诱发效果 -/
+  idle : s.window = none → s.chain = [] ∧ s.priority = .mine ∧ s.hasPending = false
   chain : ChainOk s.chain
+  /-- 诱发效果那一环的速度是 1 -/
+  trigSpeed : ∀ l ∈ s.chain, l.trig.isSome = true → l.speed = 1
+  /-- 有诱发了的效果要处理时，连锁上只有诱发效果 -/
+  pend : s.pending ≠ [] → ∀ l ∈ s.chain, l.trig.isSome = true
 
 theorem State.setup_WF (me opp : Player) (ft : Bool) : (State.setup me opp ft).WF :=
-  ⟨fun _ => ⟨rfl, rfl⟩, List.Pairwise.nil⟩
+  ⟨fun _ => ⟨rfl, rfl, rfl⟩, List.Pairwise.nil, by simp [State.setup], fun h => absurd rfl h⟩
 
 @[simp] theorem State.modifyPlayer_window (s : State) (side : Side) (f : Player → Player) :
     (s.modifyPlayer side f).window = s.window := by cases side <;> rfl
@@ -871,23 +1003,39 @@ theorem State.setup_WF (me opp : Player) (ft : Bool) : (State.setup me opp ft).W
     (s.modifyPlayer side f).chain = s.chain := by cases side <;> rfl
 @[simp] theorem State.modifyPlayer_priority (s : State) (side : Side) (f : Player → Player) :
     (s.modifyPlayer side f).priority = s.priority := by cases side <;> rfl
+@[simp] theorem State.modifyPlayer_pending (s : State) (side : Side) (f : Player → Player) :
+    (s.modifyPlayer side f).pending = s.pending := by cases side <;> rfl
+
+/-- 连锁结算完之后：没有连锁，回合玩家有优先权；关上了窗口的话，没有要处理的诱发效果 -/
+theorem State.afterChain_ctl (s : State) (hch : s.chain = []) (hpr : s.priority = .mine) :
+    s.afterChain.chain = [] ∧ s.afterChain.priority = .mine ∧
+      (s.afterChain.window = none → s.afterChain.hasPending = false) := by
+  unfold State.afterChain
+  split
+  · exact ⟨hch, rfl, fun h => by simp [State.openTriggers] at h⟩
+  · rename_i hp
+    have hp' : s.hasPending = false := by simpa using hp
+    split
+    · exact ⟨hch, hpr, fun _ => hp'⟩
+    · rename_i b hb
+      split
+      · exact ⟨hch, hpr, fun _ => hp'⟩
+      · split
+        · split
+          · exact ⟨hch, hpr, fun h => by simp at h⟩
+          · exact ⟨hch, hpr, fun _ => hp'⟩
+        · have hf := State.damageCalc_frame s b
+          dsimp only
+          split
+          · exact ⟨hf.chain.trans hch, rfl, fun h => by simp [State.openTriggers] at h⟩
+          · rename_i hq
+            exact ⟨hf.chain.trans hch, hf.priority.trans hpr, fun _ => by simpa using hq⟩
 
 theorem State.closeWindow_ctl (s : State) :
-    s.closeWindow.chain = [] ∧ s.closeWindow.priority = .mine := by
+    s.closeWindow.chain = [] ∧ s.closeWindow.priority = .mine ∧
+      (s.closeWindow.window = none → s.closeWindow.hasPending = false) := by
   unfold State.closeWindow
-  dsimp only
-  generalize s.resolveChain [] s.chain = s1
-  split
-  · exact ⟨rfl, rfl⟩
-  · split
-    · exact ⟨rfl, rfl⟩
-    · split
-      · split
-        · exact ⟨rfl, rfl⟩
-        · exact ⟨rfl, rfl⟩
-      · have hf := State.damageCalc_frame
-          { s1 with chain := [], window := none, priority := .mine, passes := 0 } ‹_›
-        exact ⟨hf.chain, hf.priority⟩
+  exact State.afterChain_ctl _ rfl rfl
 
 theorem State.pass_WF {s x : State} (hs : s.WF) (h : s.pass = some x) : x.WF := by
   unfold State.pass at h
@@ -897,11 +1045,11 @@ theorem State.pass_WF {s x : State} (hs : s.WF) (h : s.pass = some x) : x.WF := 
     split at h
     · simp only [Option.some.injEq] at h
       subst h
-      exact ⟨fun h' => by simp [hw] at h', hs.chain⟩
+      exact ⟨fun h' => by simp [hw] at h', hs.chain, hs.trigSpeed, hs.pend⟩
     · simp only [Option.some.injEq] at h
       subst h
-      obtain ⟨h1, h2⟩ := State.closeWindow_ctl s
-      exact ⟨fun _ => ⟨h1, h2⟩, h1 ▸ List.Pairwise.nil⟩
+      obtain ⟨h1, h2, h3⟩ := State.closeWindow_ctl s
+      exact ⟨fun hw => ⟨h1, h2, h3 hw⟩, h1 ▸ List.Pairwise.nil, by rw [h1]; simp, fun _ => by rw [h1]; simp⟩
 
 /-- 速度 1 的卡（通常魔法）只能在开放状态下发动 -/
 theorem CardKind.speed_one {s : State} {who : Side} {fromHand : Bool} {k : CardKind}
@@ -913,11 +1061,17 @@ theorem CardKind.speed_one {s : State} {who : Side} {fromHand : Bool} {k : CardK
     cases q <;> simp [CardKind.speed] at hk <;> simp_all [State.timingOk, State.isOpen]
 
 theorem State.pushLink_WF {s : State} {fromHand : Bool} {i : Nat} {c : Card} {e : Effect}
-    {r : Option Ref} {src : Option Nat} {t : Option Target} (hs : s.WF)
+    {r : Option Ref} {src : Option Nat} {t : Option Target} (hs : s.WF) (hp : s.pending = [])
     (hc : s.canActivate fromHand c t = true) : (s.pushLink fromHand i c e r src).WF := by
   simp only [State.canActivate, Bool.and_eq_true, decide_eq_true_eq] at hc
-  obtain ⟨⟨⟨⟨-, -⟩, ht⟩, hsp⟩, -⟩ := hc
-  refine ⟨fun h => by simp [State.pushLink] at h, ?_⟩
+  obtain ⟨⟨⟨⟨⟨-, -⟩, ht⟩, hsp⟩, -⟩, -⟩ := hc
+  refine ⟨fun h => by simp [State.pushLink] at h, ?_, ?_, fun h => by simp [State.pushLink, hp] at h⟩
+  rotate_left
+  · intro l hl htr
+    simp only [State.pushLink, List.mem_cons] at hl
+    rcases hl with rfl | hl
+    · simp at htr
+    · exact hs.trigSpeed l hl htr
   simp only [State.pushLink]
   refine List.Pairwise.cons ?_ hs.chain
   intro l' hl'
@@ -927,7 +1081,7 @@ theorem State.pushLink_WF {s : State} {fromHand : Bool} {i : Nat} {c : Card} {e 
   | cons h tl =>
     rw [hch] at hl' hok
     have htop : s.topSpeed = h.speed := by simp [State.topSpeed, hch]
-    refine ⟨?_, ?_⟩
+    refine ⟨?_, Or.inl ?_⟩
     · show l'.speed ≤ c.kind.speed
       simp only [List.mem_cons] at hl'
       rcases hl' with rfl | hl'
@@ -943,7 +1097,7 @@ theorem State.pushLink_WF {s : State} {fromHand : Bool} {i : Nat} {c : Card} {e 
       contradiction
 
 theorem State.activateFrom_WF {s x : State} {fromHand : Bool} {i : Nat} {t : Option Target}
-    (hs : s.WF) (h : s.activateFrom fromHand i t = some x) : x.WF := by
+    (hs : s.WF) (hp : s.pending = []) (h : s.activateFrom fromHand i t = some x) : x.WF := by
   unfold State.activateFrom at h
   split at h
   · contradiction
@@ -958,19 +1112,19 @@ theorem State.activateFrom_WF {s x : State} {fromHand : Bool} {i : Nat} {t : Opt
           · contradiction
           · simp only [Option.some.injEq] at h
             subst h
-            exact State.pushLink_WF hs hc
+            exact State.pushLink_WF hs hp hc
       · contradiction
 
 @[simp] theorem State.toGrave_window (s : State) (side : Side) (ms : List Monster) (b : Bool) :
-    (s.toGrave side ms b).window = s.window := by simp [State.toGrave]
+    (s.toGrave side ms b).window = s.window := by simp [State.toGrave, State.addPending]
 @[simp] theorem State.toGrave_chain (s : State) (side : Side) (ms : List Monster) (b : Bool) :
-    (s.toGrave side ms b).chain = s.chain := by simp [State.toGrave]
+    (s.toGrave side ms b).chain = s.chain := by simp [State.toGrave, State.addPending]
 @[simp] theorem State.toGrave_priority (s : State) (side : Side) (ms : List Monster) (b : Bool) :
-    (s.toGrave side ms b).priority = s.priority := by simp [State.toGrave]
+    (s.toGrave side ms b).priority = s.priority := by simp [State.toGrave, State.addPending]
 
-/-- 回合玩家的动作不改变连锁；之后没有响应窗口的话，优先权也不变 -/
-theorem State.turnAction_ctl {s x : State} {a : Action} (h : s.turnAction a = some x) :
-    x.chain = s.chain ∧ (x.window = none → x.priority = s.priority) := by
+/-- 回合玩家的动作不改变连锁；之后没有响应窗口的话，优先权也不变，并且没有要处理的诱发效果 -/
+theorem State.turnAction_ctl {s x : State} {a : Action} (hp : s.pending = []) (h : s.turnAction a = some x) :
+    x.chain = s.chain ∧ (x.window = none → x.priority = s.priority ∧ x.hasPending = false) := by
   cases a with
   | summon i ts | set i ts =>
     simp only [State.turnAction, State.normalSummon] at h
@@ -980,7 +1134,13 @@ theorem State.turnAction_ctl {s x : State} {a : Action} (h : s.turnAction a = so
         · split at h
           · simp only [Option.some.injEq] at h
             subst h
-            split <;> simp [State.openWindow, State.detach, State.dropSpellTraps]
+            split
+            · simp [State.openWindow, State.addPending, State.detach, State.dropSpellTraps]
+            · split
+              · simp [State.openTriggers, State.detach, State.dropSpellTraps]
+              · rename_i hq
+                refine ⟨by simp [State.detach, State.dropSpellTraps], fun _ => ⟨?_, by simpa using hq⟩⟩
+                simp [State.detach, State.dropSpellTraps]
           · contradiction
         · contradiction
       · contradiction
@@ -991,7 +1151,10 @@ theorem State.turnAction_ctl {s x : State} {a : Action} (h : s.turnAction a = so
     · split at h
       · simp only [Option.some.injEq] at h
         subst h
-        split <;> simp [State.openWindow]
+        split
+        · simp [State.openWindow, State.addPending]
+        · refine ⟨by simp, fun _ => ⟨by simp, ?_⟩⟩
+          simp [State.hasPending, hp]
       · contradiction
     · contradiction
   | attack i t =>
@@ -1019,26 +1182,81 @@ theorem State.turnAction_ctl {s x : State} {a : Action} (h : s.turnAction a = so
     split at h
     · simp only [Option.some.injEq] at h
       subst h
-      exact ⟨rfl, fun _ => rfl⟩
+      exact ⟨rfl, fun _ => ⟨rfl, by simp [State.hasPending, hp]⟩⟩
     · contradiction
-  | pass | activate _ _ | activateSet _ _ => simp [State.turnAction] at h
+  | pass | activate _ _ | activateSet _ _ | trigger _ => simp [State.turnAction] at h
+
+theorem State.WF.afterPend {t : State} (h : t.WF) : t.afterPend.WF := by
+  unfold State.afterPend
+  split
+  · refine ⟨fun hw => ?_, h.chain, h.trigSpeed, h.pend⟩
+    obtain ⟨h1, -, h3⟩ := h.idle hw
+    exact ⟨h1, by simp [h1], h3⟩
+  · exact h
+
+/-- 处理诱发的效果：发动的话，诱发效果（速度 1）加入只有诱发效果的连锁 -/
+theorem State.pendStep_WF {s x : State} {p : Pend} {ps : List Pend} {a : Action} (hs : s.WF)
+    (hp : s.pending = p :: ps) (hg : s.gameOver = false) (h : s.pendStep p ps a = some x) : x.WF := by
+  have hw : s.window ≠ none := fun hw => by
+    have := (hs.idle hw).2.2
+    simp [State.hasPending, hp, hg] at this
+  have hpe : s.pending ≠ [] := by simp [hp]
+  cases a with
+  | trigger t =>
+    simp only [State.pendStep] at h
+    split at h
+    · simp only [Option.some.injEq] at h
+      subst h
+      refine State.WF.afterPend ⟨fun h => absurd h hw, ?_, ?_, ?_⟩
+      · refine List.Pairwise.cons (fun l' hl' => ?_) hs.chain
+        have ht := hs.pend hpe l' hl'
+        have hsp := hs.trigSpeed l' hl' ht
+        exact ⟨by simp [hsp], Or.inr ⟨rfl, ht⟩⟩
+      · intro l hl htr
+        simp only [List.mem_cons] at hl
+        rcases hl with rfl | hl
+        · rfl
+        · exact hs.trigSpeed l hl htr
+      · intro _ l hl
+        simp only [List.mem_cons] at hl
+        rcases hl with rfl | hl
+        · rfl
+        · exact hs.pend hpe l hl
+    · contradiction
+  | pass =>
+    simp only [State.pendStep] at h
+    split at h
+    · simp only [Option.some.injEq] at h
+      subst h
+      exact State.WF.afterPend ⟨fun h => absurd h hw, hs.chain, hs.trigSpeed, fun _ => hs.pend hpe⟩
+    · contradiction
+  | _ => simp [State.pendStep] at h
 
 /-- **每一步都保持局面良好**：任何一方的任何合法动作之后，连锁仍然合法 -/
 theorem State.step_WF {s s' : State} {a : Action} (hs : s.WF) (h : s.step a = some s') : s'.WF := by
   have hc := State.step_core h
-  cases a with
-  | pass => exact State.pass_WF hs hc
-  | activate i t => exact State.activateFrom_WF hs hc
-  | activateSet i t => exact State.activateFrom_WF hs hc
-  | _ =>
-    simp only [State.stepCore] at hc
-    split at hc
-    · rename_i ho
-      simp only [Bool.and_eq_true, beq_iff_eq, State.isOpen, Option.isNone_iff_eq_none] at ho
-      obtain ⟨hch, hp⟩ := hs.idle ho.1
-      obtain ⟨h1, h2⟩ := State.turnAction_ctl hc
-      exact ⟨fun hw => ⟨h1.trans hch, (h2 hw).trans hp⟩, by rw [h1, hch]; exact List.Pairwise.nil⟩
-    · contradiction
+  have hg := State.step_gameOver h
+  cases hp : s.pending with
+  | cons p ps =>
+    rw [State.stepCore_cons hp] at hc
+    exact State.pendStep_WF hs hp hg hc
+  | nil =>
+    rw [State.stepCore_nil hp] at hc
+    cases a with
+    | pass => exact State.pass_WF hs hc
+    | activate i t => exact State.activateFrom_WF hs hp hc
+    | activateSet i t => exact State.activateFrom_WF hs hp hc
+    | trigger t => simp [State.stepMain] at hc
+    | _ =>
+      simp only [State.stepMain] at hc
+      split at hc
+      · rename_i ho
+        simp only [Bool.and_eq_true, beq_iff_eq, State.isOpen, Option.isNone_iff_eq_none] at ho
+        obtain ⟨hch, hpr, -⟩ := hs.idle ho.1
+        obtain ⟨h1, h2⟩ := State.turnAction_ctl hp hc
+        refine ⟨fun hw => ⟨h1.trans hch, (h2 hw).1.trans hpr, (h2 hw).2⟩, by rw [h1, hch]; exact List.Pairwise.nil,
+          by rw [h1, hch]; simp, fun _ => by rw [h1, hch]; simp⟩
+      · contradiction
 
 theorem State.run_WF {s t : State} {as : List Action} (hs : s.WF) (h : s.run as = some t) : t.WF := by
   induction as generalizing s with
@@ -1050,22 +1268,148 @@ theorem State.run_WF {s t : State} {as : List Action} (hs : s.WF) (h : s.run as 
     exact ih (State.step_WF hs h1) h2
 
 /-- **连锁的咒文速度**：从摆好的残局出发，不管双方怎么连锁，后加入的每一环的速度都不低于它下面的那一环，
-并且至少是 2（通常魔法不能连锁，也不能被当成连锁 2 以上发动） -/
+并且至少是 2（通常魔法不能连锁，也不能被当成连锁 2 以上发动）；只有诱发效果接在诱发效果上面时可以是 1 -/
 theorem State.run_chain_speeds {s t : State} {as : List Action} (hs : s.WF) (h : s.run as = some t) :
-    ∀ l l' rest, t.chain = l :: l' :: rest → l'.speed ≤ l.speed ∧ 2 ≤ l.speed := by
+    ∀ l l' rest, t.chain = l :: l' :: rest →
+      l'.speed ≤ l.speed ∧ (2 ≤ l.speed ∨ (l.trig.isSome ∧ l'.trig.isSome)) := by
   intro l l' rest hc
   have := (State.run_WF hs h).chain
   rw [hc] at this
   exact (List.pairwise_cons.mp this).1 l' (List.mem_cons_self ..)
 
-/-- **对方总是可以放弃**：轮到对方有优先权时，一定是在响应窗口里，放弃（`pass`）总是合法的。
+/-- **对方总是有合法的动作**：轮到对方行动时（有优先权，或者要处理对方的诱发效果），一定是在响应窗口里，
+总有合法的动作：放弃，或者不发动选发效果、发动必发效果。
 所以「对方怎么应对都输」的证明里，对方至少有一种应对，不是空洞的。 -/
-theorem State.opp_can_pass {s : State} (hs : s.WF) (hp : s.priority = .opp) (hg : s.gameOver = false) :
-    ∃ s', s.step .pass = some s' := by
-  apply State.pass_ok _ hg
+theorem State.opp_has_move {s : State} (hs : s.WF) (hp : s.actor = .opp) (hg : s.gameOver = false) :
+    ∃ a s', s.step a = some s' := by
+  apply State.has_move _ hg
   cases hw : s.window with
-  | none => rw [(hs.idle hw).2] at hp; contradiction
+  | none =>
+    obtain ⟨-, hpr, hpe⟩ := hs.idle hw
+    unfold State.actor at hp
+    cases hq : s.pending with
+    | nil => rw [hq] at hp; simp only at hp; rw [hpr] at hp; contradiction
+    | cons q qs => simp [State.hasPending, hq, hg] at hpe
   | some _ => rfl
+
+/-! ## 诱发效果 -/
+
+/-- **诱发效果先处理**：有诱发了的效果要处理时，唯一合法的动作是发动排在最前面的那个（`trigger`），
+或者不发动它（`pass`）：不能召唤、攻击，也不能发动别的卡 -/
+theorem State.step_pending {s s' : State} {a : Action} (hp : s.pending ≠ []) (h : s.step a = some s') :
+    a = .pass ∨ ∃ t, a = .trigger t := by
+  have hc := State.step_core h
+  cases hq : s.pending with
+  | nil => exact absurd hq hp
+  | cons p ps =>
+    rw [State.stepCore_cons hq] at hc
+    exact (State.pendStep_keeps hc).2
+
+/-- **按顺序处理**：发动或者不发动之后，排在最前面的诱发效果离开队列，其余的顺序不变 -/
+theorem State.step_pending_pop {s s' : State} {a : Action} {p : Pend} {ps : List Pend}
+    (hp : s.pending = p :: ps) (h : s.step a = some s') : s'.pending = ps := by
+  have hc := State.step_core h
+  rw [State.stepCore_cons hp] at hc
+  cases a with
+  | trigger t =>
+    simp only [State.pendStep] at hc
+    split at hc
+    · simp only [Option.some.injEq] at hc
+      subst hc
+      unfold State.afterPend
+      split <;> rfl
+    · contradiction
+  | pass =>
+    simp only [State.pendStep] at hc
+    split at hc
+    · simp only [Option.some.injEq] at hc
+      subst hc
+      unfold State.afterPend
+      split <;> rfl
+    · contradiction
+  | _ => simp [State.pendStep] at hc
+
+/-- **必发的诱发效果不能不发动**：排在最前面的是必发效果、现在能发动的话，不发动（`pass`）不合法 -/
+theorem State.mandatory_trigger {s : State} {p : Pend} {ps : List Pend} (hp : s.pending = p :: ps)
+    (hm : p.optional = false) (hc : s.canTrigger p = true) : s.step .pass = none := by
+  unfold State.step
+  split
+  · rfl
+  · rw [State.stepCore_cons hp]
+    simp [State.pendStep, hm, hc]
+
+/-- **1 回合只能使用 1 次**：这回合已经用过的效果不能再发动（同时诱发的两只三眼怪只有一只能检索），
+可以不发动 -/
+theorem State.once_per_turn {s : State} {p : Pend} {ps : List Pend} (hp : s.pending = p :: ps)
+    (hu : s.usedUp p = true) (t : Option Target) :
+    s.step (.trigger t) = none ∧ s.step .pass = some ({ s with pending := ps } : State).afterPend ∨
+      s.gameOver = true := by
+  unfold State.step
+  split
+  · exact Or.inr ‹_›
+  · have hn : ∀ t, s.trigRef p t = none := fun t => by simp [State.trigRef, hu]
+    have hc : s.canTrigger p = false := by simp [State.canTrigger, hn]
+    rw [State.stepCore_cons hp, State.stepCore_cons hp]
+    exact Or.inl ⟨by simp [State.pendStep, hn], by simp [State.pendStep, hc]⟩
+
+/-- **用过一次就记下来**：发动「1 回合只能使用 1 次」的效果之后，这回合它就用过了 -/
+theorem State.once_used {s s' : State} {p : Pend} {ps : List Pend} {t : Option Target}
+    (hp : s.pending = p :: ps) (ho : p.once = true) (h : s.step (.trigger t) = some s') :
+    s'.usedUp p = true := by
+  have hc := State.step_core h
+  rw [State.stepCore_cons hp] at hc
+  simp only [State.pendStep] at hc
+  split at hc
+  · simp only [Option.some.injEq] at hc
+    subst hc
+    have : ∀ u : State, u.afterPend.used = u.used := fun u => by unfold State.afterPend; split <;> rfl
+    simp [State.usedUp, this, ho]
+  · contradiction
+
+/-- 待处理的诱发效果的顺序 -/
+def Pend.rank (p : Pend) : Nat := (if p.optional then 2 else 0) + (if p.who == .mine then 0 else 1)
+
+/-- **同时诱发的效果的顺序（SEGOC）**：回合玩家的必发效果 → 对方的必发效果 → 回合玩家的选发效果 →
+对方的选发效果 -/
+theorem segoc_sorted (l : List Pend) : (segoc l).Pairwise fun a b => a.rank ≤ b.rank := by
+  have key : ∀ (k : Nat) (f : Pend → Bool), (∀ p, f p = true → p.rank = k) →
+      (l.filter f).Pairwise fun a b => a.rank ≤ b.rank := by
+    intro k f hf
+    refine List.Pairwise.imp_of_mem ?_ (List.pairwise_of_forall (R := fun _ _ => True) (fun _ _ => trivial))
+    intro a b ha hb _
+    rw [hf a (List.mem_filter.mp ha).2, hf b (List.mem_filter.mp hb).2]
+    exact Nat.le_refl _
+  have hr : ∀ (f g : Pend → Bool) (j k : Nat), (∀ p, f p = true → p.rank = j) → (∀ p, g p = true → p.rank = k) →
+      j ≤ k → ∀ a ∈ l.filter f, ∀ b ∈ l.filter g, a.rank ≤ b.rank := by
+    intro f g j k hf hg hjk a ha b hb
+    rw [hf a (List.mem_filter.mp ha).2, hg b (List.mem_filter.mp hb).2]
+    exact hjk
+  have h0 : ∀ p : Pend, (!p.optional && p.who == .mine) = true → p.rank = 0 := by
+    intro p hp; simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at hp; simp [Pend.rank, hp]
+  have h1 : ∀ p : Pend, (!p.optional && p.who == .opp) = true → p.rank = 1 := by
+    intro p hp; simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at hp; simp [Pend.rank, hp]
+  have h2 : ∀ p : Pend, (p.optional && p.who == .mine) = true → p.rank = 2 := by
+    intro p hp; simp only [Bool.and_eq_true, beq_iff_eq] at hp; simp [Pend.rank, hp]
+  have h3 : ∀ p : Pend, (p.optional && p.who == .opp) = true → p.rank = 3 := by
+    intro p hp; simp only [Bool.and_eq_true, beq_iff_eq] at hp; simp [Pend.rank, hp]
+  unfold segoc
+  simp only [List.pairwise_append, List.mem_append]
+  refine ⟨⟨⟨key 0 _ h0, key 1 _ h1, hr _ _ 0 1 h0 h1 (by decide)⟩, key 2 _ h2, ?_⟩, key 3 _ h3, ?_⟩
+  · intro a ha b hb
+    rcases ha with ha | ha
+    · exact hr _ _ 0 2 h0 h2 (by decide) a ha b hb
+    · exact hr _ _ 1 2 h1 h2 (by decide) a ha b hb
+  · intro a ha b hb
+    rcases ha with (ha | ha) | ha
+    · exact hr _ _ 0 3 h0 h3 (by decide) a ha b hb
+    · exact hr _ _ 1 3 h1 h3 (by decide) a ha b hb
+    · exact hr _ _ 2 3 h2 h3 (by decide) a ha b hb
+
+/-- **「这回合不能发动同名卡」**（检索效果的限制，比如「这个效果加入手卡的卡以及同名卡这回合不能发动」）：
+被限制的卡名的卡不能发动 -/
+theorem State.locked_no_activate {s : State} {fromHand : Bool} {c : Card} {t : Option Target}
+    (h : (s.player s.priority).locked.contains c.name = true) : s.canActivate fromHand c t = false := by
+  simp only [State.canActivate, h, Bool.not_true, Bool.and_false]
 
 /-! ## 战斗伤害 -/
 
@@ -1077,7 +1421,7 @@ theorem State.battleDestroy_opp (s : State) (side : Side) (id : Nat) :
   split
   · exact ⟨rfl, rfl, rfl⟩
   · cases side <;> simp [State.removeMonsters, State.dropMonsters, State.detach, State.dropSpellTraps, State.toGrave,
-    State.modifyPlayer, Player.put, Side.other]
+    State.addPending, State.updateMonster, State.modifyPlayer, Player.put, Side.other]
 
 theorem State.battleDestroy_me (s : State) (side : Side) (id : Nat) :
     (s.battleDestroy side id).me.lp = s.me.lp ∧
@@ -1086,7 +1430,7 @@ theorem State.battleDestroy_me (s : State) (side : Side) (id : Nat) :
   split
   · exact ⟨rfl, rfl⟩
   · cases side <;> simp [State.removeMonsters, State.dropMonsters, State.detach, State.dropSpellTraps, State.toGrave,
-    State.modifyPlayer, Player.put, Side.other]
+    State.addPending, State.updateMonster, State.modifyPlayer, Player.put, Side.other]
 
 /-- 和睦的使者：战斗破坏不了受保护一方的怪兽 -/
 theorem State.battleDestroy_protected (s : State) (id : Nat) (h : s.opp.battleProtected = true) :
@@ -1099,7 +1443,7 @@ theorem State.battleDestroy_mine_oppMonsters (s : State) (id : Nat) :
   split
   · rfl
   · simp [State.removeMonsters, State.dropMonsters, State.detach, State.dropSpellTraps, State.toGrave,
-    State.modifyPlayer, Player.put, Side.other]
+    State.addPending, State.updateMonster, State.modifyPlayer, Player.put, Side.other]
 
 theorem State.updateMonster_opp (s : State) (side : Side) (id : Nat) (f : Monster → Monster) :
     (s.updateMonster side id f).opp.lp = s.opp.lp ∧
@@ -1126,6 +1470,49 @@ theorem State.defOf_updateMonster (s : State) (side : Side) (id : Nat) (f : Mons
 theorem State.piercingOf_updateMonster (s : State) (side : Side) (id : Nat) (f : Monster → Monster)
     (who : Side) (m : Monster) : (s.updateMonster side id f).piercingOf who m = s.piercingOf who m := by
   simp only [State.piercingOf, State.mods_updateMonster]
+
+/-- 翻开怪兽：要么什么都没变（没有这只怪兽），要么改变它的表示形式，可能再加上诱发的反转效果 -/
+theorem State.flipTo_induct (P : State → Prop) (s : State) (side : Side) (id : Nat) (pos : Position) (h0 : P s)
+    (h1 : P (s.updateMonster side id fun m => { m with pos }))
+    (h2 : ∀ ps, P ((s.updateMonster side id fun m => { m with pos }).addPending ps)) :
+    P (s.flipTo side id pos) := by
+  unfold State.flipTo
+  split
+  · dsimp only
+    split
+    · exact h2 _
+    · exact h1
+  · exact h0
+
+theorem State.flipTo_opp (s : State) (side : Side) (id : Nat) (pos : Position) :
+    (s.flipTo side id pos).opp.lp = s.opp.lp ∧
+      (s.flipTo side id pos).opp.noBattleDamage = s.opp.noBattleDamage ∧
+      (s.flipTo side id pos).opp.battleProtected = s.opp.battleProtected ∧
+      (s.flipTo side id pos).opp.monsters.length = s.opp.monsters.length ∧
+      (s.flipTo side id pos).me.lp = s.me.lp ∧
+      (s.flipTo side id pos).me.noBattleDamage = s.me.noBattleDamage := by
+  have h := State.updateMonster_opp s side id (fun m => { m with pos })
+  exact State.flipTo_induct (fun t => t.opp.lp = s.opp.lp ∧ t.opp.noBattleDamage = s.opp.noBattleDamage ∧
+      t.opp.battleProtected = s.opp.battleProtected ∧ t.opp.monsters.length = s.opp.monsters.length ∧
+      t.me.lp = s.me.lp ∧ t.me.noBattleDamage = s.me.noBattleDamage) s side id pos
+    ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ h (fun _ => h)
+
+theorem State.mods_flipTo (s : State) (side : Side) (id : Nat) (pos : Position) (who : Side) (m : Monster) :
+    (s.flipTo side id pos).mods who m = s.mods who m :=
+  State.flipTo_induct (fun t => t.mods who m = s.mods who m) s side id pos rfl
+    (State.mods_updateMonster ..) (fun _ => State.mods_updateMonster ..)
+
+theorem State.atkOf_flipTo (s : State) (side : Side) (id : Nat) (pos : Position) (who : Side) (m : Monster) :
+    (s.flipTo side id pos).atkOf who m = s.atkOf who m := by
+  simp only [State.atkOf, State.mods_flipTo]
+
+theorem State.defOf_flipTo (s : State) (side : Side) (id : Nat) (pos : Position) (who : Side) (m : Monster) :
+    (s.flipTo side id pos).defOf who m = s.defOf who m := by
+  simp only [State.defOf, State.mods_flipTo]
+
+theorem State.piercingOf_flipTo (s : State) (side : Side) (id : Nat) (pos : Position) (who : Side)
+    (m : Monster) : (s.flipTo side id pos).piercingOf who m = s.piercingOf who m := by
+  simp only [State.piercingOf, State.mods_flipTo]
 
 theorem State.hurt_opp (s : State) (side : Side) (b : Attack) (n : Nat) :
     (s.hurt side b n).opp.noBattleDamage = s.opp.noBattleDamage ∧
@@ -1170,12 +1557,12 @@ theorem State.fight_defense_no_damage (s : State) (b : Attack) (a d : Monster) (
   cases hd : d.pos with
   | attack => exact absurd hd hpos
   | _ =>
-    simp only [State.fight, hd, State.piercingOf_updateMonster, hp]
+    simp only [State.fight, hd, State.piercingOf_flipTo, hp]
     split
-    · simp [State.battleDestroy_opp, State.updateMonster_opp]
+    · simp [State.battleDestroy_opp, State.flipTo_opp]
     · split
-      · rw [State.hurt_mine_opp, (State.updateMonster_opp ..).1]
-      · exact (State.updateMonster_opp ..).1
+      · rw [State.hurt_mine_opp, (State.flipTo_opp ..).1]
+      · exact (State.flipTo_opp ..).1
 
 /-- **贯穿**：攻击力超过守备力的部分作为战斗伤害。守备力是里侧的怪兽翻开之后的数值。 -/
 theorem State.fight_piercing (s : State) (b : Attack) (a d : Monster) (hpos : d.pos ≠ .attack)
@@ -1185,8 +1572,8 @@ theorem State.fight_piercing (s : State) (b : Attack) (a d : Monster) (hpos : d.
   cases hd : d.pos with
   | attack => exact absurd hd hpos
   | _ =>
-    simp [State.fight, hd, hlt, hp, State.atkOf_updateMonster, State.defOf_updateMonster,
-      State.piercingOf_updateMonster, State.hurt_opp_lp, State.battleDestroy_opp, State.updateMonster_opp,
+    simp [State.fight, hd, hlt, hp, State.atkOf_flipTo, State.defOf_flipTo,
+      State.piercingOf_flipTo, State.hurt_opp_lp, State.battleDestroy_opp, State.flipTo_opp,
       hb, hn]
 
 /-- **反弹伤害**：攻击力低于对方守备力时，差值是自己受到的战斗伤害 -/
@@ -1197,8 +1584,8 @@ theorem State.fight_rebound (s : State) (b : Attack) (a d : Monster) (hpos : d.p
   cases hd : d.pos with
   | attack => exact absurd hd hpos
   | _ =>
-    simp [State.fight, hd, hlt, hnot, State.atkOf_updateMonster, State.defOf_updateMonster,
-      State.hurt_mine_lp, State.updateMonster_opp, hn]
+    simp [State.fight, hd, hlt, hnot, State.atkOf_flipTo, State.defOf_flipTo,
+      State.hurt_mine_lp, State.flipTo_opp, hn]
 
 /-- **栗子球、和睦的使者（不受伤害）**：这次战斗不受伤害，或者对方这回合不受战斗伤害的话，
 伤害计算不改变对方的基本分 -/
@@ -1226,12 +1613,12 @@ theorem State.damageCalc_no_damage (s : State) (b : Attack)
         · split
           · split
             · rw [State.hurt_opp_lp, ite_eq_left (hc _ (by
-                rw [(State.battleDestroy_opp ..).2.1, (State.updateMonster_opp ..).2.1])),
-                (State.battleDestroy_opp ..).1, (State.updateMonster_opp ..).1]
-            · rw [(State.battleDestroy_opp ..).1, (State.updateMonster_opp ..).1]
+                rw [(State.battleDestroy_opp ..).2.1, (State.flipTo_opp ..).2.1])),
+                (State.battleDestroy_opp ..).1, (State.flipTo_opp ..).1]
+            · rw [(State.battleDestroy_opp ..).1, (State.flipTo_opp ..).1]
           · split
-            · rw [State.hurt_mine_opp, (State.updateMonster_opp ..).1]
-            · exact (State.updateMonster_opp ..).1
+            · rw [State.hurt_mine_opp, (State.flipTo_opp ..).1]
+            · exact (State.flipTo_opp ..).1
       · rfl
   · rfl
 
@@ -1254,7 +1641,7 @@ theorem State.damageCalc_protected (s : State) (b : Attack) (h : s.opp.battlePro
               · rfl
               · rw [State.battleDestroy_mine_oppMonsters, State.battleDestroy_protected _ _ h]
         · rename_i d _ _ _
-          have hu := State.updateMonster_opp s .opp d.id (fun m => { m with pos := .defense })
+          have hu := State.flipTo_opp s .opp d.id .defense
           dsimp only
           split
           · rw [State.battleDestroy_protected _ _ (hu.2.2.1.trans h)]
@@ -1270,28 +1657,25 @@ theorem State.damageCalc_protected (s : State) (b : Attack) (h : s.opp.battlePro
 /-- **直接攻击**：对方场上有怪兽时，只有能直接攻击的怪兽才能直接攻击 -/
 theorem State.direct_attack_cond {s s' : State} {i : Nat} (h : s.step (.attack i none) = some s') :
     ∃ a, s.me.monsters[i]? = some a ∧ (s.opp.monsters = [] ∨ a.spec.directAttack = true) := by
-  have hc := State.step_core h
-  simp only [State.stepCore] at hc
+  obtain ⟨-, -, -, hc⟩ := State.stepCore_turn (State.step_core h) rfl
+  simp only [State.turnAction, State.attack] at hc
   split at hc
-  · simp only [State.turnAction, State.attack] at hc
-    split at hc
-    · cases ha : s.me.monsters[i]? with
-      | none => simp [ha] at hc
-      | some a =>
-        rw [ha] at hc
-        simp only at hc
-        split at hc
-        · split at hc
-          · rename_i hx
-            refine ⟨a, rfl, ?_⟩
-            split at hx
-            · rename_i hy
-              simp only [Bool.or_eq_true, List.isEmpty_iff] at hy
-              exact hy
-            · contradiction
+  · cases ha : s.me.monsters[i]? with
+    | none => simp [ha] at hc
+    | some a =>
+      rw [ha] at hc
+      simp only at hc
+      split at hc
+      · split at hc
+        · rename_i hx
+          refine ⟨a, rfl, ?_⟩
+          split at hx
+          · rename_i hy
+            simp only [Bool.or_eq_true, List.isEmpty_iff] at hy
+            exact hy
           · contradiction
         · contradiction
-    · contradiction
+      · contradiction
   · contradiction
 
 end YuGiOh

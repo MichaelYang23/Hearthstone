@@ -11,10 +11,11 @@ import YuGiOh.Basic
 * 通常怪兽（不含灵摆怪兽）：687 张；
 * 效果只有贯穿、直接攻击、两次攻击这几种能力的效果怪兽：20 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
 * 手坑（效果是从手卡丢弃发动的一个诱发即时效果）：2 张；
+* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：27 张（反转效果、召唤成功时、被战斗破坏时、从场上送去墓地时）；
 * 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：66 张（通常、速攻、永续、装备、场地魔法）；
 * 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：17 张（通常、反击、永续陷阱）。
 
-手坑、魔法和陷阱要求英文效果文本**整段**符合一个模板（比如「Draw 2 cards.」）。
+手坑、诱发效果、魔法和陷阱要求英文效果文本**整段**符合一个模板（比如「Draw 2 cards.」）。
 每张卡的标识符由英文名转成驼峰式，`name` 字段是中文名。完整的统计见 `data/yugioh/COVERAGE.md`。
 -/
 
@@ -2770,6 +2771,225 @@ def zombino : Card :=
 def zureKnightOfDarkWorld : Card :=
   { name := "暗黑界的骑士 祖尔", kind := .monster { level := 4, atk := 1800, dfn := 1500, race := .fiend, attr := .dark } }
 
+/-- 热辣辣弓手（Achacha Archer）· 炎属性 · 战士族 · 3 星 · 攻 1200 / 守 600 · 效果怪兽 · 密码 98865920 · 诱发效果（通常召唤、反转召唤成功时）
+
+这张卡召唤·反转召唤成功时，给与对方基本分500分伤害。
+
+When this card is Normal or Flip Summoned: Inflict 500 damage to your opponent. -/
+def achachaArcher : Card :=
+  { name := "热辣辣弓手", kind := .monster { level := 3, atk := 1200, dfn := 600, race := .warrior, attr := .fire, trigger := some { when := (.summoned true), effect := .damage 500 0 } } }
+
+/-- 壁虱宝宝（Danipon）· 地属性 · 昆虫族 · 2 星 · 攻 600 / 守 600 · 效果怪兽 · 密码 48588176 · 诱发效果（被战斗破坏送去墓地时）
+
+这张卡被战斗破坏送去墓地时，可以从自己卡组把1只守备力1000以下的昆虫族怪兽加入手卡。
+
+When this card is destroyed by battle and sent to the GY: You can add 1 Insect monster with 1000 or less DEF from your Deck to your hand. -/
+def danipon : Card :=
+  { name := "壁虱宝宝", kind := .monster { level := 2, atk := 600, dfn := 600, race := .insect, attr := .earth, trigger := some { when := .battleDestroyed, effect := .search { races := [.insect], maxDef := some 1000 } false, optional := true } } }
+
+/-- 深海歌后（Deep Sea Diva）· 水属性 · 海龙族 · 2 星 · 攻 200 / 守 400 · 调整 · 效果怪兽 · 密码 78868119 · 诱发效果（通常召唤成功时）
+
+①：这张卡召唤成功时才能发动。从卡组把1只3星以下的海龙族怪兽特殊召唤。
+
+When this card is Normal Summoned: You can Special Summon 1 Level 3 or lower Sea Serpent monster from your Deck. -/
+def deepSeaDiva : Card :=
+  { name := "深海歌后", kind := .monster { level := 2, atk := 200, dfn := 400, race := .seaSerpent, attr := .water, trigger := some { when := (.summoned false), effect := .summonCard true { races := [.seaSerpent], maxLevel := 3 } none, optional := true } } }
+
+/-- 魔犬 八鬼犬（Doomdog Octhros）· 暗属性 · 恶魔族 · 3 星 · 攻 800 / 守 800 · 效果怪兽 · 密码 58616392 · 诱发效果（从场上送去墓地时）
+
+这个卡名的效果1回合只能使用1次。
+①：这张卡从场上送去墓地的场合发动。从卡组把1只恶魔族·8星怪兽加入手卡。
+
+If this card is sent from the field to the GY: Add 1 Level 8 Fiend monster from your Deck to your hand. You can only use this effect of "Doomdog Octhros" once per turn. -/
+def doomdogOcthros : Card :=
+  { name := "魔犬 八鬼犬", kind := .monster { level := 3, atk := 800, dfn := 800, race := .fiend, attr := .dark, trigger := some { when := .toGrave, effect := .search { races := [.fiend], minLevel := 8, maxLevel := 8 } false, once := true } } }
+
+/-- 蜻蜓（Flying Kamakiri #1）· 风属性 · 昆虫族 · 4 星 · 攻 1400 / 守 900 · 效果怪兽 · 密码 84834865 · 诱发效果（被战斗破坏送去墓地时）
+
+这张卡被战斗破坏送去墓地时，可以从自己卡组把1只攻击力1500以下的风属性怪兽在自己场上表侧攻击表示特殊召唤。
+
+When this card is destroyed by battle and sent to the GY: You can Special Summon 1 WIND monster with 1500 or less ATK from your Deck in Attack Position. -/
+def flyingKamakiri1 : Card :=
+  { name := "蜻蜓", kind := .monster { level := 4, atk := 1400, dfn := 900, race := .insect, attr := .wind, trigger := some { when := .battleDestroyed, effect := .summonCard true { attrs := [.wind], maxAtk := some 1500 } (some .attack), optional := true } } }
+
+/-- 巨大老鼠（Giant Rat）· 地属性 · 兽族 · 4 星 · 攻 1400 / 守 1450 · 效果怪兽 · 密码 97017120 · 诱发效果（被战斗破坏送去墓地时）
+
+①：这张卡被战斗破坏送去墓地时才能发动。从卡组把1只攻击力1500以下的地属性怪兽攻击表示特殊召唤。
+
+When this card is destroyed by battle and sent to the GY: You can Special Summon 1 EARTH monster with 1500 or less ATK from your Deck in Attack Position. -/
+def giantRat : Card :=
+  { name := "巨大老鼠", kind := .monster { level := 4, atk := 1400, dfn := 1450, race := .beast, attr := .earth, trigger := some { when := .battleDestroyed, effect := .summonCard true { attrs := [.earth], maxAtk := some 1500 } (some .attack), optional := true } } }
+
+/-- 蟑螂宝宝（Gokipon）· 地属性 · 昆虫族 · 2 星 · 攻 800 / 守 800 · 效果怪兽 · 密码 14472500 · 诱发效果（被战斗破坏送去墓地时）
+
+这张卡被战斗破坏送去墓地时，可以从卡组选择1只攻击力1500以下的昆虫族怪兽加入自己手卡。
+
+When this card is destroyed by battle and sent to the GY: You can add 1 Insect monster with 1500 or less ATK from your Deck to your hand. -/
+def gokipon : Card :=
+  { name := "蟑螂宝宝", kind := .monster { level := 2, atk := 800, dfn := 800, race := .insect, attr := .earth, trigger := some { when := .battleDestroyed, effect := .search { races := [.insect], maxAtk := some 1500 } false, optional := true } } }
+
+/-- 玄武召唤士（Green Turtle Summoner）· 水属性 · 魔法师族 · 3 星 · 攻 400 / 守 1500 · 效果怪兽 · 密码 54747648 · 诱发效果（反转）
+
+①：这张卡反转的场合，以对方场上1只怪兽为对象发动。那只怪兽破坏。
+
+FLIP: Target 1 monster your opponent controls; destroy it. -/
+def greenTurtleSummoner : Card :=
+  { name := "玄武召唤士", kind := .monster { level := 3, atk := 400, dfn := 1500, race := .spellcaster, attr := .water, trigger := some { when := .flip, effect := .destroyMonster { side := some .opp, faceDown := true } } } }
+
+/-- 共鸣虫（Howling Insect）· 地属性 · 昆虫族 · 3 星 · 攻 1200 / 守 1300 · 效果怪兽 · 密码 93107608 · 诱发效果（被战斗破坏送去墓地时）
+
+这张卡被战斗破坏送去墓地时，可以从卡组选择1只攻击力1500以下的昆虫族怪兽特殊召唤到自己场上。之后卡组洗切。
+
+When this card is destroyed by battle and sent to the GY: You can Special Summon 1 Insect monster with 1500 or less ATK from your Deck. -/
+def howlingInsect : Card :=
+  { name := "共鸣虫", kind := .monster { level := 3, atk := 1200, dfn := 1300, race := .insect, attr := .earth, trigger := some { when := .battleDestroyed, effect := .summonCard true { races := [.insect], maxAtk := some 1500 } none, optional := true } } }
+
+/-- 食人虫（Man-Eater Bug）· 地属性 · 昆虫族 · 2 星 · 攻 450 / 守 600 · 效果怪兽 · 密码 54652250 · 诱发效果（反转）
+
+①：这张卡反转的场合，以场上1只怪兽为对象发动。那只怪兽破坏。
+
+FLIP: Target 1 monster on the field; destroy it. -/
+def manEaterBug : Card :=
+  { name := "食人虫", kind := .monster { level := 2, atk := 450, dfn := 600, race := .insect, attr := .earth, trigger := some { when := .flip, effect := .destroyMonster { faceDown := true } } } }
+
+/-- 假面龙（Masked Dragon）· 炎属性 · 龙族 · 3 星 · 攻 1400 / 守 1100 · 效果怪兽 · 密码 39191307 · 诱发效果（被战斗破坏送去墓地时）
+
+①：这张卡被战斗破坏送去墓地时才能发动。从卡组把1只攻击力1500以下的龙族怪兽特殊召唤。
+
+When this card is destroyed by battle and sent to the Graveyard: You can Special Summon 1 Dragon-Type monster with 1500 or less ATK from your Deck. -/
+def maskedDragon : Card :=
+  { name := "假面龙", kind := .monster { level := 3, atk := 1400, dfn := 1100, race := .dragon, attr := .fire, trigger := some { when := .battleDestroyed, effect := .summonCard true { races := [.dragon], maxAtk := some 1500 } none, optional := true } } }
+
+/-- 地雷石人（Mine Golem）· 地属性 · 岩石族 · 3 星 · 攻 1000 / 守 1900 · 效果怪兽 · 密码 76321376 · 诱发效果（被战斗破坏送去墓地时）
+
+这张卡被战斗破坏送去墓地时，给与对方基本分500分伤害。
+
+When this card is destroyed by battle and sent to the Graveyard, inflict 500 damage to your opponent. -/
+def mineGolem : Card :=
+  { name := "地雷石人", kind := .monster { level := 3, atk := 1000, dfn := 1900, race := .rock, attr := .earth, trigger := some { when := .battleDestroyed, effect := .damage 500 0 } } }
+
+/-- 母灰熊（Mother Grizzly）· 水属性 · 兽战士族 · 4 星 · 攻 1400 / 守 1000 · 效果怪兽 · 密码 57839750 · 诱发效果（被战斗破坏送去墓地时）
+
+①：这张卡被战斗破坏送去墓地时才能发动。从卡组把1只攻击力1500以下的水属性怪兽攻击表示特殊召唤。
+
+When this card is destroyed by battle and sent to the GY: You can Special Summon 1 WATER monster with 1500 or less ATK from your Deck, in Attack Position. -/
+def motherGrizzly : Card :=
+  { name := "母灰熊", kind := .monster { level := 4, atk := 1400, dfn := 1000, race := .beastWarrior, attr := .water, trigger := some { when := .battleDestroyed, effect := .summonCard true { attrs := [.water], maxAtk := some 1500 } (some .attack), optional := true } } }
+
+/-- 杀人番茄（Mystic Tomato）· 暗属性 · 植物族 · 4 星 · 攻 1400 / 守 1100 · 效果怪兽 · 密码 83011277 · 诱发效果（被战斗破坏送去墓地时）
+
+①：这张卡被战斗破坏送去墓地时才能发动。从卡组把1只攻击力1500以下的暗属性怪兽攻击表示特殊召唤。
+
+When this card is destroyed by battle and sent to the GY: You can Special Summon 1 DARK monster with 1500 or less ATK from your Deck in Attack Position. -/
+def mysticTomato : Card :=
+  { name := "杀人番茄", kind := .monster { level := 4, atk := 1400, dfn := 1100, race := .plant, attr := .dark, trigger := some { when := .battleDestroyed, effect := .summonCard true { attrs := [.dark], maxAtk := some 1500 } (some .attack), optional := true } } }
+
+/-- 执着的老魔术师（Old Vindictive Magician）· 暗属性 · 魔法师族 · 2 星 · 攻 450 / 守 600 · 效果怪兽 · 密码 45141844 · 诱发效果（反转）
+
+①：这张卡反转的场合，以对方场上1只怪兽为对象发动。那只对方怪兽破坏。
+
+FLIP: Target 1 monster your opponent controls; destroy that target. -/
+def oldVindictiveMagician : Card :=
+  { name := "执着的老魔术师", kind := .monster { level := 2, atk := 450, dfn := 600, race := .spellcaster, attr := .dark, trigger := some { when := .flip, effect := .destroyMonster { side := some .opp, faceDown := true } } } }
+
+/-- 剧毒木乃伊（Poison Mummy）· 地属性 · 不死族 · 4 星 · 攻 1000 / 守 1800 · 效果怪兽 · 密码 43716289 · 诱发效果（反转）
+
+反转：给与对方500基本分伤害。
+
+FLIP: Inflict 500 damage to your opponent. -/
+def poisonMummy : Card :=
+  { name := "剧毒木乃伊", kind := .monster { level := 4, atk := 1000, dfn := 1800, race := .zombie, attr := .earth, trigger := some { when := .flip, effect := .damage 500 0 } } }
+
+/-- 金字塔龟（Pyramid Turtle）· 地属性 · 不死族 · 4 星 · 攻 1200 / 守 1400 · 效果怪兽 · 密码 77044671 · 诱发效果（被战斗破坏送去墓地时）
+
+①：这张卡被战斗破坏送去墓地时才能发动。从卡组把1只守备力2000以下的不死族怪兽特殊召唤。
+
+When this card is destroyed by battle and sent to the GY: You can Special Summon 1 Zombie monster with 2000 or less DEF from your Deck. -/
+def pyramidTurtle : Card :=
+  { name := "金字塔龟", kind := .monster { level := 4, atk := 1200, dfn := 1400, race := .zombie, attr := .earth, trigger := some { when := .battleDestroyed, effect := .summonCard true { races := [.zombie], maxDef := some 2000 } none, optional := true } } }
+
+/-- 三眼怪（Sangan）· 暗属性 · 恶魔族 · 3 星 · 攻 1000 / 守 600 · 效果怪兽 · 密码 26202165 · 诱发效果（从场上送去墓地时）
+
+这个卡名的效果1回合只能使用1次。
+①：这张卡从场上送去墓地的场合发动。从卡组把1只攻击力1500以下的怪兽加入手卡。这个回合，自己不能把这个效果加入手卡的卡以及那些同名卡的效果发动。
+
+If this card is sent from the field to the GY: Add 1 monster with 1500 or less ATK from your Deck to your hand, but you cannot activate cards, or the effects of cards, with that name for the rest of this turn. You can only use this effect of "Sangan" once per turn. -/
+def sangan : Card :=
+  { name := "三眼怪", kind := .monster { level := 3, atk := 1000, dfn := 600, race := .fiend, attr := .dark, trigger := some { when := .toGrave, effect := .search { maxAtk := some 1500 } true, once := true } } }
+
+/-- 光辉天使（Shining Angel）· 光属性 · 天使族 · 4 星 · 攻 1400 / 守 800 · 效果怪兽 · 密码 95956346 · 诱发效果（被战斗破坏送去墓地时）
+
+这张卡被战斗破坏送去墓地时，可以从卡组把1只攻击力1500以下的光属性怪兽表侧攻击表示特殊召唤。
+
+When this card is destroyed by battle and sent to the GY: You can Special Summon 1 LIGHT monster with 1500 or less ATK from your Deck in Attack Position. -/
+def shiningAngel : Card :=
+  { name := "光辉天使", kind := .monster { level := 4, atk := 1400, dfn := 800, race := .fairy, attr := .light, trigger := some { when := .battleDestroyed, effect := .summonCard true { attrs := [.light], maxAtk := some 1500 } (some .attack), optional := true } } }
+
+/-- 铁皮金鱼（Tin Goldfish）· 水属性 · 机械族 · 4 星 · 攻 800 / 守 2000 · 效果怪兽 · 密码 18063928 · 诱发效果（通常召唤成功时）
+
+①：这张卡召唤成功时才能发动。从手卡把1只4星怪兽特殊召唤。
+
+When this card is Normal Summoned: You can Special Summon 1 Level 4 monster from your hand. -/
+def tinGoldfish : Card :=
+  { name := "铁皮金鱼", kind := .monster { level := 4, atk := 800, dfn := 2000, race := .machine, attr := .water, trigger := some { when := (.summoned false), effect := .summonCard false { minLevel := 4, maxLevel := 4 } none, optional := true } } }
+
+/-- 三叉戟战士（Trident Warrior）· 光属性 · 战士族 · 4 星 · 攻 1800 / 守 1200 · 效果怪兽 · 密码 20474741 · 诱发效果（通常召唤成功时）
+
+①：这张卡召唤成功时才能发动。从手卡把1只3星怪兽特殊召唤。
+
+When this card is Normal Summoned: You can Special Summon 1 Level 3 monster from your hand. -/
+def tridentWarrior : Card :=
+  { name := "三叉戟战士", kind := .monster { level := 4, atk := 1800, dfn := 1200, race := .warrior, attr := .light, trigger := some { when := (.summoned false), effect := .summonCard false { minLevel := 3, maxLevel := 3 } none, optional := true } } }
+
+/-- 飞碟龟（UFO Turtle）· 炎属性 · 机械族 · 4 星 · 攻 1400 / 守 1200 · 效果怪兽 · 密码 60806437 · 诱发效果（被战斗破坏送去墓地时）
+
+这张卡被战斗破坏送去墓地时，可以从卡组把1只攻击力1500以下的炎属性怪兽表侧攻击表示特殊召唤。
+
+When this card is destroyed by battle and sent to the GY: You can Special Summon 1 FIRE monster with 1500 or less ATK from your Deck, in Attack Position. -/
+def uFOTurtle : Card :=
+  { name := "飞碟龟", kind := .monster { level := 4, atk := 1400, dfn := 1200, race := .machine, attr := .fire, trigger := some { when := .battleDestroyed, effect := .summonCard true { attrs := [.fire], maxAtk := some 1500 } (some .attack), optional := true } } }
+
+/-- 飞碟机人（UFOroid）· 光属性 · 机械族 · 6 星 · 攻 1200 / 守 1200 · 效果怪兽 · 密码 7602840 · 诱发效果（被战斗破坏送去墓地时）
+
+这张卡被战斗破坏送去墓地时，可以从卡组把1只攻击力1500以下的机械族怪兽表侧攻击表示特殊召唤，那之后卡组洗切。
+
+When this card is destroyed by battle and sent to the GY: You can Special Summon 1 Machine monster with 1500 or less ATK from your Deck in face-up Attack Position. -/
+def uFOroid : Card :=
+  { name := "飞碟机人", kind := .monster { level := 6, atk := 1200, dfn := 1200, race := .machine, attr := .light, trigger := some { when := .battleDestroyed, effect := .summonCard true { races := [.machine], maxAtk := some 1500 } (some .attack), optional := true } } }
+
+/-- 破面龙（Unmasked Dragon）· 炎属性 · 幻龙族 · 3 星 · 攻 1400 / 守 1100 · 效果怪兽 · 密码 24218047 · 诱发效果（被战斗破坏送去墓地时）
+
+①：这张卡被战斗破坏送去墓地时才能发动。从卡组把1只守备力1500以下的幻龙族怪兽特殊召唤。
+
+When this card is destroyed by battle and sent to the GY: You can Special Summon 1 Wyrm monster with 1500 or less DEF from your Deck. -/
+def unmaskedDragon : Card :=
+  { name := "破面龙", kind := .monster { level := 3, atk := 1400, dfn := 1100, race := .wyrm, attr := .fire, trigger := some { when := .battleDestroyed, effect := .summonCard true { races := [.wyrm], maxDef := some 1500 } none, optional := true } } }
+
+/-- 荒野的女战士（Warrior Lady of the Wasteland）· 地属性 · 战士族 · 4 星 · 攻 1100 / 守 1200 · 效果怪兽 · 密码 5438492 · 诱发效果（被战斗破坏送去墓地时）
+
+①：这张卡被战斗破坏送去墓地时才能发动。从卡组把1只攻击力1500以下的战士族·地属性怪兽攻击表示特殊召唤。
+
+When this card is destroyed by battle and sent to the GY: You can Special Summon 1 EARTH Warrior monster with 1500 or less ATK from your Deck, in Attack Position. -/
+def warriorLadyOfTheWasteland : Card :=
+  { name := "荒野的女战士", kind := .monster { level := 4, atk := 1100, dfn := 1200, race := .warrior, attr := .earth, trigger := some { when := .battleDestroyed, effect := .summonCard true { attrs := [.earth], races := [.warrior], maxAtk := some 1500 } (some .attack), optional := true } } }
+
+/-- 黑森林的魔女（Witch of the Black Forest）· 暗属性 · 魔法师族 · 4 星 · 攻 1100 / 守 1200 · 效果怪兽 · 密码 78010363 · 诱发效果（从场上送去墓地时）
+
+这个卡名的效果1回合只能使用1次。
+①：这张卡从场上送去墓地的场合发动。从卡组把1只守备力1500以下的怪兽加入手卡。这个回合，自己不能把这个效果加入手卡的卡以及那些同名卡的效果发动。
+
+If this card is sent from the field to the GY: Add 1 monster with 1500 or less DEF from your Deck to your hand, but you cannot activate cards, or the effects of cards, with that name for the rest of this turn. You can only use this effect of "Witch of the Black Forest" once per turn. -/
+def witchOfTheBlackForest : Card :=
+  { name := "黑森林的魔女", kind := .monster { level := 4, atk := 1100, dfn := 1200, race := .spellcaster, attr := .dark, trigger := some { when := .toGrave, effect := .search { maxDef := some 1500 } true, once := true } } }
+
+/-- 阿波克立普斯异虫（Worm Apocalypse）· 光属性 · 爬虫类族 · 1 星 · 攻 300 / 守 200 · 效果怪兽 · 密码 88650530 · 诱发效果（反转）
+
+反转：场上的1张魔法或者陷阱卡破坏。
+
+FLIP: Target 1 Spell/Trap Card on the field; destroy that target. -/
+def wormApocalypse : Card :=
+  { name := "阿波克立普斯异虫", kind := .monster { level := 1, atk := 300, dfn := 200, race := .reptile, attr := .light, trigger := some { when := .flip, effect := .destroySpellTrap } } }
+
 /-- 栗子球（Kuriboh）· 暗属性 · 恶魔族 · 1 星 · 攻 300 / 守 200 · 效果怪兽 · 密码 40640057 · 手坑
 
 ①：对方怪兽的攻击要让自己受到战斗伤害的伤害计算时，把这张卡从手卡丢弃才能发动。那次战斗发生的对自己的战斗伤害变成0。
@@ -4308,6 +4528,33 @@ def monsters : List Card := [
   zoa,
   zombino,
   zureKnightOfDarkWorld,
+  achachaArcher,
+  danipon,
+  deepSeaDiva,
+  doomdogOcthros,
+  flyingKamakiri1,
+  giantRat,
+  gokipon,
+  greenTurtleSummoner,
+  howlingInsect,
+  manEaterBug,
+  maskedDragon,
+  mineGolem,
+  motherGrizzly,
+  mysticTomato,
+  oldVindictiveMagician,
+  poisonMummy,
+  pyramidTurtle,
+  sangan,
+  shiningAngel,
+  tinGoldfish,
+  tridentWarrior,
+  uFOTurtle,
+  uFOroid,
+  unmaskedDragon,
+  warriorLadyOfTheWasteland,
+  witchOfTheBlackForest,
+  wormApocalypse,
   kuriboh,
   swiftScarecrow,
   bitelon,

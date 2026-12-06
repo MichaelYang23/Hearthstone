@@ -2,14 +2,14 @@
 
 **由 `scripts/import_yugioh.py generate` 生成，请不要手动修改。**
 
-数据日期 2026-12-05。`YuGiOh/RealCards.lean` 收录了 792 张卡，占全部 14470 张卡（同一张卡的不同密码算一张）的 5.5%。只收录模型能**精确**表示的卡：判断标准是英文效果文本，而不是人工挑选。
+数据日期 2026-12-05。`YuGiOh/RealCards.lean` 收录了 819 张卡，占全部 14470 张卡（同一张卡的不同密码算一张）的 5.7%。只收录模型能**精确**表示的卡：判断标准是英文效果文本，而不是人工挑选。
 
 ## 收录的卡
 
 | 种类 | 收录 | 这一种类共有 | 条件 |
 |---|---|---|---|
 | 通常怪兽 | 687 | 706 | 不含灵摆怪兽（灵摆效果和灵摆召唤还没有建模） |
-| 效果怪兽 | 22 | 6353 | 效果文本的每一句都是贯穿 / 直接攻击 / 两次攻击的固定写法，或者整段符合一个手坑的模板 |
+| 效果怪兽 | 49 | 6353 | 效果文本的每一句都是贯穿 / 直接攻击 / 两次攻击的固定写法，或者整段符合一个手坑、诱发效果的模板 |
 | 魔法卡 | 66 | 2837 | 通常、速攻、永续、装备、场地魔法：效果文本整段符合一个模板 |
 | 陷阱卡 | 17 | 2105 | 通常、反击、永续陷阱：效果文本整段符合一个模板 |
 
@@ -44,6 +44,38 @@
 |---|---|---|---|---|---|
 | 栗子球 | Kuriboh | 1 | 300 / 200 | 伤害计算时 | `.noBattleDamage` |
 | 速攻稻草人 | Swift Scarecrow | 1 | 0 / 0 | 对方怪兽宣言直接攻击时 | `.negateAttack true .none` |
+
+### 诱发效果怪兽
+
+| 卡名 | 英文名 | 等级 | 攻 / 守 | 时点 | `TrigEffect` | 选发 | 1 回合 1 次 |
+|---|---|---|---|---|---|---|---|
+| 热辣辣弓手 | Achacha Archer | 3 | 1200 / 600 | 通常召唤、反转召唤成功时 | `.damage 500 0` |  |  |
+| 壁虱宝宝 | Danipon | 2 | 600 / 600 | 被战斗破坏送去墓地时 | `.search { races := [.insect], maxDef := some 1000 } false` | 是 |  |
+| 深海歌后 | Deep Sea Diva | 2 | 200 / 400 | 通常召唤成功时 | `.summonCard true { races := [.seaSerpent], maxLevel := 3 } none` | 是 |  |
+| 魔犬 八鬼犬 | Doomdog Octhros | 3 | 800 / 800 | 从场上送去墓地时 | `.search { races := [.fiend], minLevel := 8, maxLevel := 8 } false` |  | 是 |
+| 蜻蜓 | Flying Kamakiri #1 | 4 | 1400 / 900 | 被战斗破坏送去墓地时 | `.summonCard true { attrs := [.wind], maxAtk := some 1500 } (some .attack)` | 是 |  |
+| 巨大老鼠 | Giant Rat | 4 | 1400 / 1450 | 被战斗破坏送去墓地时 | `.summonCard true { attrs := [.earth], maxAtk := some 1500 } (some .attack)` | 是 |  |
+| 蟑螂宝宝 | Gokipon | 2 | 800 / 800 | 被战斗破坏送去墓地时 | `.search { races := [.insect], maxAtk := some 1500 } false` | 是 |  |
+| 玄武召唤士 | Green Turtle Summoner | 3 | 400 / 1500 | 反转 | `.destroyMonster { side := some .opp, faceDown := true }` |  |  |
+| 共鸣虫 | Howling Insect | 3 | 1200 / 1300 | 被战斗破坏送去墓地时 | `.summonCard true { races := [.insect], maxAtk := some 1500 } none` | 是 |  |
+| 食人虫 | Man-Eater Bug | 2 | 450 / 600 | 反转 | `.destroyMonster { faceDown := true }` |  |  |
+| 假面龙 | Masked Dragon | 3 | 1400 / 1100 | 被战斗破坏送去墓地时 | `.summonCard true { races := [.dragon], maxAtk := some 1500 } none` | 是 |  |
+| 地雷石人 | Mine Golem | 3 | 1000 / 1900 | 被战斗破坏送去墓地时 | `.damage 500 0` |  |  |
+| 母灰熊 | Mother Grizzly | 4 | 1400 / 1000 | 被战斗破坏送去墓地时 | `.summonCard true { attrs := [.water], maxAtk := some 1500 } (some .attack)` | 是 |  |
+| 杀人番茄 | Mystic Tomato | 4 | 1400 / 1100 | 被战斗破坏送去墓地时 | `.summonCard true { attrs := [.dark], maxAtk := some 1500 } (some .attack)` | 是 |  |
+| 执着的老魔术师 | Old Vindictive Magician | 2 | 450 / 600 | 反转 | `.destroyMonster { side := some .opp, faceDown := true }` |  |  |
+| 剧毒木乃伊 | Poison Mummy | 4 | 1000 / 1800 | 反转 | `.damage 500 0` |  |  |
+| 金字塔龟 | Pyramid Turtle | 4 | 1200 / 1400 | 被战斗破坏送去墓地时 | `.summonCard true { races := [.zombie], maxDef := some 2000 } none` | 是 |  |
+| 三眼怪 | Sangan | 3 | 1000 / 600 | 从场上送去墓地时 | `.search { maxAtk := some 1500 } true` |  | 是 |
+| 光辉天使 | Shining Angel | 4 | 1400 / 800 | 被战斗破坏送去墓地时 | `.summonCard true { attrs := [.light], maxAtk := some 1500 } (some .attack)` | 是 |  |
+| 铁皮金鱼 | Tin Goldfish | 4 | 800 / 2000 | 通常召唤成功时 | `.summonCard false { minLevel := 4, maxLevel := 4 } none` | 是 |  |
+| 三叉戟战士 | Trident Warrior | 4 | 1800 / 1200 | 通常召唤成功时 | `.summonCard false { minLevel := 3, maxLevel := 3 } none` | 是 |  |
+| 飞碟龟 | UFO Turtle | 4 | 1400 / 1200 | 被战斗破坏送去墓地时 | `.summonCard true { attrs := [.fire], maxAtk := some 1500 } (some .attack)` | 是 |  |
+| 飞碟机人 | UFOroid | 6 | 1200 / 1200 | 被战斗破坏送去墓地时 | `.summonCard true { races := [.machine], maxAtk := some 1500 } (some .attack)` | 是 |  |
+| 破面龙 | Unmasked Dragon | 3 | 1400 / 1100 | 被战斗破坏送去墓地时 | `.summonCard true { races := [.wyrm], maxDef := some 1500 } none` | 是 |  |
+| 荒野的女战士 | Warrior Lady of the Wasteland | 4 | 1100 / 1200 | 被战斗破坏送去墓地时 | `.summonCard true { attrs := [.earth], races := [.warrior], maxAtk := some 1500 } (some .attack)` | 是 |  |
+| 黑森林的魔女 | Witch of the Black Forest | 4 | 1100 / 1200 | 从场上送去墓地时 | `.search { maxDef := some 1500 } true` |  | 是 |
+| 阿波克立普斯异虫 | Worm Apocalypse | 1 | 300 / 200 | 反转 | `.destroySpellTrap` |  |  |
 
 ### 魔法卡
 
@@ -140,7 +172,7 @@
 
 ## 还没有覆盖的卡，缺的是什么
 
-这一阶段建模了回合玩家的一个回合，对手可以用陷阱卡、速攻魔法和手坑响应；留在场上的魔法陷阱卡的持续效果只建模了攻击力 / 守备力的修正、不能攻击和束缚。下面这些机制加进模型之后，可以覆盖更多的卡：
+这一阶段建模了回合玩家的一个回合，对手可以用陷阱卡、速攻魔法和手坑响应，双方的怪兽可以有诱发效果；留在场上的魔法陷阱卡的持续效果只建模了攻击力 / 守备力的修正、不能攻击和束缚。下面这些机制加进模型之后，可以覆盖更多的卡：
 
 | 缺少的机制 | 涉及的卡 |
 |---|---|
@@ -149,4 +181,4 @@
 | 额外卡组的召唤（融合、同调、超量、连接） | 2224 张 |
 | 仪式召唤 | 245 张 |
 | 灵摆 | 392 张 |
-| 其他效果怪兽的效果（诱发、起动、永续效果……） | 6331 张 |
+| 其他效果怪兽的效果（其他诱发效果、起动效果、永续效果……） | 6304 张 |

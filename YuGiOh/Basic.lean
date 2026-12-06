@@ -14,7 +14,7 @@
 
 只建模回合玩家的**一个回合**，从主要阶段 1 开始，经过战斗阶段，到主要阶段 2。
 对手可以**响应**：在响应窗口里发动盖放的陷阱卡、速攻魔法和手卡里的手坑，双方轮流连锁，
-连锁从最后加入的开始结算。所以「这回合能不能斩杀」是一个**双人博弈**的问题：
+连锁从最后加入的开始结算。双方的怪兽还可以有**诱发效果**（食人虫、杀人番茄、三眼怪）。所以「这回合能不能斩杀」是一个**双人博弈**的问题：
 回合玩家要找一个打法，使得**无论对手怎么应对**，对手的基本分都会变成 0（见 `Solver.lean` 的 `Wins`）。
 
 规则（见 `Rules.lean`）：
@@ -35,11 +35,19 @@
 * 战斗：攻击表示的怪兽攻击对方怪兽或直接攻击，攻击里侧守备表示的怪兽时先把它翻开，
   按伤害计算时的攻击力和攻击力（或守备力）计算战斗伤害、破坏怪兽（`State.atkOf`：原本的数值加上持续效果的修正）；
   攻击可以被无效；
+* **诱发效果**（`TrigAbility`）：怪兽反转时（反转召唤、攻击里侧表示的怪兽时翻开、被效果变成表侧表示）、
+  通常召唤（或者反转召唤）成功时、被战斗破坏送去墓地时、从场上送去墓地时诱发。诱发了的效果先排队
+  （`State.pending`，同时诱发的按「回合玩家的必发 → 对方的必发 → 回合玩家的选发 → 对方的选发」），
+  一个个发动或者不发动（必发效果能发动就一定要发动），组成速度 1 的连锁，然后双方才能用速度 2 以上的卡连锁。
+  连锁结算途中、伤害计算时诱发的效果等结算完、伤害计算之后再处理（被攻击翻开的反转效果也在伤害计算之后发动）。
+  离场时诱发的效果在墓地里发动，由卡的持有者发动。「这回合不能发动同名卡」（三眼怪检索的卡）和
+  「1 回合只能使用 1 次」都有记录；
 * 先攻玩家的第一个回合不能进行战斗阶段；
 * 一方的基本分（LP）变成 0 就输了，即使是在连锁结算的途中。
 
-卡牌：通常怪兽、只有贯穿 / 直接攻击 / 两次攻击这几种能力的效果怪兽、两种手坑，
-以及效果能用 `Effect` 和 `Aura` 精确表示的魔法卡和陷阱卡（见 `RealCards.lean`）。
+卡牌：通常怪兽、只有贯穿 / 直接攻击 / 两次攻击这几种能力的效果怪兽、两种手坑、
+效果是一个诱发效果（`TrigAbility`）的效果怪兽，以及效果能用 `Effect` 和 `Aura` 精确表示的魔法卡和陷阱卡
+（见 `RealCards.lean`）。
 
 ## 简化（和真实游戏的差别）
 
@@ -58,6 +66,14 @@
 * 「死者苏生」特殊召唤的怪兽总是攻击表示。
 * 不能抽卡的时候就不抽（不会因为卡组没有卡而输）。
 * 局面是公开信息：里侧表示的卡、对手的手牌和双方卡组的顺序都写在局面里。
+* 检索、从卡组（手卡）特殊召唤的效果在发动时就选好是哪一张卡，结算时取一张和它相同的卡
+  （真实规则是结算时才选）。只有选好的卡在结算时已经不在了，结果才会不同：同一个连锁上自己的另一个效果先拿走了它
+  （三眼怪和黑森林的魔女同时诱发），或者魔宫的贿赂让自己抽到了它。这时这里不处理，
+  真实规则里还可以（如果有的话，必须）选别的卡。
+* 同时诱发、同一类（比如都是回合玩家的必发效果）的几个效果，按诱发的顺序组成连锁（真实规则里由控制者决定顺序）。
+* 「……时，可以……」的选发效果，诱发之后又发生了别的事就会「错过时点」。模型不记录最后发生的是什么，
+  所以只收录不会错过时点的诱发效果：必发效果、「……的场合」的效果，以及诱发的事件一定是最后发生的事
+  （通常召唤成功、被战斗破坏）的效果。
 -/
 
 namespace YuGiOh
@@ -100,6 +116,31 @@ structure MonsterFilter where
   side : Option Side := none
   /-- 里侧表示的怪兽也可以（六芒星之咒缚）；否则只限表侧表示 -/
   faceDown : Bool := false
+  deriving Repr, DecidableEq
+
+/-- 表示形式 -/
+inductive Position where
+  /-- 表侧攻击表示 -/
+  | attack
+  /-- 表侧守备表示 -/
+  | defense
+  /-- 里侧守备表示 -/
+  | faceDown
+  deriving Repr, DecidableEq
+
+/-- 手卡、卡组里的怪兽卡要满足的条件（「攻击力 1500 以下的地属性怪兽」「3 星怪兽」），看的是卡上原本的数值。
+列表是空的表示不限。 -/
+structure CardFilter where
+  races : List Race := []
+  attrs : List Attribute := []
+  minLevel : Nat := 0
+  maxLevel : Nat := 12
+  /-- 攻击力最多是多少 -/
+  maxAtk : Option Nat := none
+  /-- 守备力最多是多少 -/
+  maxDef : Option Nat := none
+  /-- 卡名是这个（「同名卡」） -/
+  name : Option String := none
   deriving Repr, DecidableEq
 
 /-- 卡的效果什么时候能发动（「对方」都是相对于发动的一方） -/
@@ -177,6 +218,57 @@ inductive Effect where
   | nothing
   /-- 以满足 `f` 的 1 只怪兽为对象：结算时这张卡留在场上，作用于这只怪兽。装备魔法、六芒星之咒缚 -/
   | attach (f : MonsterFilter)
+  /-- 以满足 `f` 的场上 1 只怪兽为对象，破坏。食人虫 -/
+  | destroyMonster (f : MonsterFilter)
+  /-- 从自己卡组（`fromDeck`）或手卡特殊召唤 1 只满足 `f` 的怪兽，表示形式是 `pos`
+  （`none`：表侧攻击表示或表侧守备表示，自己选）。巨大老鼠、三叉戟战士 -/
+  | summonCard (fromDeck : Bool) (f : CardFilter) (pos : Option Position)
+  /-- 从自己卡组把 1 只满足 `f` 的怪兽加入手卡；`lock` 为真时，这回合自己不能发动这个卡名的卡和效果。三眼怪 -/
+  | search (f : CardFilter) (lock : Bool)
+  deriving Repr, DecidableEq
+
+/-- 怪兽的诱发效果什么时候诱发 -/
+inductive TrigWhen where
+  /-- 反转：这张卡从里侧表示变成表侧表示时（反转召唤、被攻击翻开、被效果变成表侧表示）。食人虫 -/
+  | flip
+  /-- 这张卡通常召唤成功时（`flip` 为真时：通常召唤或者反转召唤成功时） -/
+  | summoned (flip : Bool)
+  /-- 这张卡被战斗破坏送去墓地时。巨大老鼠、杀人番茄 -/
+  | battleDestroyed
+  /-- 这张卡从场上送去墓地时（被破坏、被解放都算，除外不算）。三眼怪、黑森林的魔女 -/
+  | toGrave
+  deriving Repr, DecidableEq
+
+/-- 怪兽的诱发效果能做的事：`Effect` 的一部分，结算时不会让局面「变大」（比如不能从墓地特殊召唤，
+见 `TurnBound.lean`）。含义见 `TrigEffect.toEffect`。 -/
+inductive TrigEffect where
+  | draw (n : Nat)
+  | gainLP (n : Nat)
+  | damage (toOpp toMe : Nat)
+  | destroyMonster (f : MonsterFilter)
+  /-- 以场上 1 张魔法陷阱卡为对象，破坏 -/
+  | destroySpellTrap
+  | summonCard (fromDeck : Bool) (f : CardFilter) (pos : Option Position)
+  | search (f : CardFilter) (lock : Bool)
+  deriving Repr, DecidableEq
+
+def TrigEffect.toEffect : TrigEffect → Effect
+  | .draw n => .draw n
+  | .gainLP n => .gainLP n
+  | .damage a b => .damage a b
+  | .destroyMonster f => .destroyMonster f
+  | .destroySpellTrap => .removeSpellTrap false
+  | .summonCard d f p => .summonCard d f p
+  | .search f l => .search f l
+
+/-- 怪兽的诱发效果 -/
+structure TrigAbility where
+  when : TrigWhen
+  effect : TrigEffect
+  /-- 「可以」发动（选发效果）；否则是必发效果，能发动就一定要发动 -/
+  optional : Bool := false
+  /-- 「这个卡名的效果 1 回合只能使用 1 次」：发动过一次之后，这回合同名卡的这个效果不能再发动 -/
+  once : Bool := false
   deriving Repr, DecidableEq
 
 /-- 发动的代价 -/
@@ -204,6 +296,8 @@ structure MonsterSpec where
   doubleAttack : Bool := false
   /-- 手坑：在手卡里、满足时点时，丢弃这张卡发动的效果（速度 2）。栗子球、速攻稻草人 -/
   handTrap : Option (Trigger × Effect) := none
+  /-- 诱发效果。杀人番茄、食人虫、三眼怪 -/
+  trigger : Option TrigAbility := none
   deriving Repr, DecidableEq
 
 /-- 留在场上的卡（永续、装备、场地魔法，永续陷阱）的持续效果。
@@ -245,16 +339,6 @@ structure Card where
   kind : CardKind
   deriving Repr, DecidableEq
 
-/-- 表示形式 -/
-inductive Position where
-  /-- 表侧攻击表示 -/
-  | attack
-  /-- 表侧守备表示 -/
-  | defense
-  /-- 里侧守备表示 -/
-  | faceDown
-  deriving Repr, DecidableEq
-
 /-- 场上的一只怪兽 -/
 structure Monster where
   /-- 编号：场上的每张卡有不同的编号，连锁上的卡用它记住对象（对象离场再回来就是另一张卡了） -/
@@ -273,6 +357,8 @@ structure Monster where
   /-- 这只怪兽的持有者是控制者的对手（比如用死者苏生从对方墓地特殊召唤的）。
   离场时回到持有者的墓地（或者除外）。 -/
   foreign : Bool := false
+  /-- 正在被战斗破坏：送去墓地时，「被战斗破坏送去墓地时」的效果诱发 -/
+  byBattle : Bool := false
   deriving Repr, DecidableEq
 
 /-- 魔法与陷阱区里的一张卡：盖放的（都是上一回合以前盖放的，所以都可以发动），
@@ -308,6 +394,8 @@ structure Player where
   noBattleDamage : Bool := false
   /-- 这回合怪兽不会被战斗破坏（和睦的使者） -/
   battleProtected : Bool := false
+  /-- 这回合不能发动的卡名（三眼怪、黑森林的魔女加入手卡的卡） -/
+  locked : List String := []
   deriving Repr, DecidableEq
 
 /-- 回合中的阶段。抽卡阶段和准备阶段这一阶段没有可做的选择，从主要阶段 1 开始。 -/
@@ -347,6 +435,9 @@ inductive Event where
   | battleStart
   /-- 伤害计算前 -/
   | damageCalc
+  /-- 怪兽的效果诱发了：先发动（或者不发动）这些效果，组成连锁，然后才能响应。
+  `damageStep` 为真时是在伤害步骤里，不能连锁伤害步骤里不能发动的卡 -/
+  | trigger (damageStep : Bool)
   deriving Repr, DecidableEq
 
 /-- 连锁上记住的对象：场上的卡用编号，墓地的卡用位置和卡本身，
@@ -356,6 +447,10 @@ inductive Ref where
   | spellTrap (id : Nat)
   | grave (side : Side) (idx : Nat) (card : Card)
   | link (n : Nat) (who : Side)
+  /-- 自己卡组（`fromDeck`）或手卡里的卡 `card`；特殊召唤的话，`defense` 为真时守备表示。
+  发动时选好是哪一张卡，结算时取卡组（手卡）里任意一张和它相同的卡：卡没有个体的区别，
+  而连锁中途卡组、手卡可能变了（比如连锁发动了手卡的速攻魔法），原来的位置已经不对了 -/
+  | card (fromDeck : Bool) (card : Card) (defense : Bool)
   deriving Repr, DecidableEq
 
 /-- 连锁上的一环 -/
@@ -373,6 +468,21 @@ structure Link where
   /-- 从魔法与陷阱区发动的卡原来的编号：留在场上的卡结算之后还用这个编号，
   所以连锁到旋风上发动的永续陷阱，结算之后还会被旋风破坏 -/
   src : Option Nat := none
+  /-- 怪兽的诱发效果（这时 `effect` 是 `trig.toEffect`） -/
+  trig : Option TrigEffect := none
+  deriving Repr, DecidableEq
+
+/-- 诱发了、还没有发动的效果 -/
+structure Pend where
+  /-- 发动的一方 -/
+  who : Side
+  /-- 这个效果的怪兽的卡名 -/
+  name : String
+  effect : TrigEffect
+  /-- 选发效果 -/
+  optional : Bool
+  /-- 1 回合只能使用 1 次（见 `TrigAbility.once`） -/
+  once : Bool := false
   deriving Repr, DecidableEq
 
 /-- 一个局面 -/
@@ -394,6 +504,10 @@ structure State where
   priority : Side := .mine
   /-- 最后一次发动之后（或者窗口打开之后）连续放弃的次数；到 2 次就结算连锁、关闭窗口 -/
   passes : Nat := 0
+  /-- 诱发了、还没有发动的效果，排在前面的先处理（这时由它的控制者行动，见 `State.actor`） -/
+  pending : List Pend := []
+  /-- 这回合已经使用过的「1 回合只能使用 1 次」的效果（发动的一方和卡名） -/
+  used : List (Side × String) := []
   deriving Repr, DecidableEq
 
 /-- 效果的对象（动作里用位置指定） -/
@@ -404,6 +518,10 @@ inductive Target where
   | grave (side : Side) (idx : Nat)
   /-- `side` 一方魔法与陷阱区的第 `idx` 张卡 -/
   | spellTrap (side : Side) (idx : Nat)
+  /-- 自己卡组的第 `idx` 张卡（特殊召唤的话，`defense` 为真时守备表示） -/
+  | deck (idx : Nat) (defense : Bool)
+  /-- 自己的第 `idx` 张手卡 -/
+  | hand (idx : Nat) (defense : Bool)
   deriving Repr, DecidableEq
 
 /-- 有优先权的一方的一个动作 -/
@@ -424,8 +542,10 @@ inductive Action where
   | toMain2
   /-- 自己第 `idx` 只怪兽攻击对方第 `target` 只怪兽；`none` 是直接攻击 -/
   | attack (idx : Nat) (target : Option Nat)
-  /-- 不发动（放弃这次优先权） -/
+  /-- 不发动：放弃这次优先权；或者不发动排在最前面的诱发效果（只能是选发效果，或者现在没法发动的必发效果） -/
   | pass
+  /-- 发动排在最前面的诱发效果，对象是 `target`（从卡组、手卡选的卡也写在这里） -/
+  | trigger (target : Option Target)
   deriving Repr, DecidableEq
 
 /-! ## 小工具 -/
@@ -534,6 +654,12 @@ def State.isMain (s : State) : Bool := s.phase == .main1 || s.phase == .main2
 
 /-- 开放状态：没有响应窗口，回合玩家可以自由行动 -/
 def State.isOpen (s : State) : Bool := s.window.isNone
+
+/-- 现在行动的一方：有诱发了的效果时，是排在最前面的那个效果的控制者；否则是有优先权的一方 -/
+def State.actor (s : State) : Side :=
+  match s.pending with
+  | p :: _ => p.who
+  | [] => s.priority
 
 /-- 给场上的卡分配编号（摆残局用）：双方的怪兽和魔法与陷阱区的卡按顺序编号 0, 1, 2, ...
 已经装备着怪兽的卡写 `attached := some id`，`id` 是那只怪兽在这里给的编号（各只怪兽的编号要不同）。 -/

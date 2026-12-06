@@ -27,7 +27,10 @@ python3 scripts/import_yugioh.py generate                         # 生成 YuGiO
 It gains 300 ATK/DEF.」「All EARTH monsters on the field gain 500 ATK and lose 400 DEF.」）、
 「不能宣言攻击」（比如超重力网的「Level 4 or higher monsters cannot attack.」）、束缚（六芒星之咒缚），
 或者特殊召唤并且连着那只怪兽（活死人的呼声、过早的埋葬），
-以及手坑（比如栗子球的「During damage calculation, if your opponent's monster attacks (Quick Effect): You can discard this card; you take no battle damage from that battle.」）。
+手坑（比如栗子球的「During damage calculation, if your opponent's monster attacks (Quick Effect): You can discard this card; you take no battle damage from that battle.」），
+以及效果是一个诱发效果的效果怪兽（比如食人虫的「FLIP: Target 1 monster on the field; destroy it.」、
+杀人番茄的「When this card is destroyed by battle and sent to the GY: You can Special Summon 1 DARK monster with 1500 or less ATK from your Deck in Attack Position.」）。
+「……时，可以……」的选发效果可能「错过时点」，只收录诱发的事件一定是最后发生的事（通常召唤成功、被战斗破坏）的那些。
 同一张卡有几个密码的（比如黑魔术师），只生成一个定义。
 
 ## 数据来源

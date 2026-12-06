@@ -546,6 +546,79 @@ def lean_filter(who: str | None = None, **extra: str) -> str:
     return "{ " + ", ".join(fields) + " }" if fields else "{}"
 
 
+def card_filter(who: str = "", **extra: str) -> str:
+    """A `CardFilter` for the Attribute and the Types named in `who`, plus the fields in `extra`."""
+    fields = []
+    attrs = re.findall(ATTR_RE, who)
+    if attrs:
+        fields.append("attrs := [" + ", ".join("." + ATTR_LEAN[a] for a in attrs) + "]")
+    races = re.findall(RACE_RE, who)
+    if races:
+        fields.append("races := [" + ", ".join("." + RACE_LEAN[r] for r in races) + "]")
+    fields += [f"{k} := {v}" for k, v in extra.items()]
+    return "{ " + ", ".join(fields) + " }" if fields else "{}"
+
+
+def trig(when: str, effect: str, optional: bool = False, once: bool = False) -> dict:
+    return {"when": when, "effect": effect, "optional": optional, "once": once}
+
+
+def stat_limit(m_value: str, m_stat: str) -> dict:
+    return {"maxAtk" if m_stat == "ATK" else "maxDef": f"some {m_value}"}
+
+
+# Effect Monsters whose whole text is one trigger effect (`TrigAbility`). Only triggers that cannot
+# miss the timing: mandatory ones, optional "If ...: You can" ones, and optional "When ...: You can"
+# ones whose event is always the last thing to happen (a Normal Summon, a destruction by battle).
+# "When ... is sent from the field to the GY: You can" (Botanical Girl) can miss the timing and is
+# left out: the model does not track what happened last.
+BATTLE_DESTROYED = r"(?:When|If) this card is destroyed by battle and sent to the (?:GY|Graveyard)(?::|,) "
+MON_WHO = rf"((?:{ATTR_RE} )?(?:{RACES_RE})?) ?"
+MONSTER_TRIGGER_TEMPLATES = [
+    (r"FLIP: Target 1 monster on the field; destroy (?:it|that target)\.",
+     lambda m: trig(".flip", ".destroyMonster { faceDown := true }")),
+    (r"FLIP: Target 1 monster your opponent controls; destroy (?:it|that target)\.",
+     lambda m: trig(".flip", ".destroyMonster { side := some .opp, faceDown := true }")),
+    (r"FLIP: Target 1 Spell/Trap(?: Card)? on the field; destroy (?:it|that target)\.",
+     lambda m: trig(".flip", ".destroySpellTrap")),
+    (r"FLIP: Inflict (\d+) (?:points of )?damage to your opponent(?:'s Life Points)?\.",
+     lambda m: trig(".flip", f".damage {m[1]} 0")),
+    (BATTLE_DESTROYED + rf"[Yy]ou can Special Summon 1 {MON_WHO}monster with (\d+) or less (ATK|DEF) "
+     r"from your Deck(,? in (?:face-up )?Attack Position)?\.",
+     lambda m: trig(".battleDestroyed",
+                    f".summonCard true {card_filter(m[1], **stat_limit(m[2], m[3]))} "
+                    + ("(some .attack)" if m[4] else "none"), optional=True)),
+    (BATTLE_DESTROYED + rf"[Yy]ou can add 1 {MON_WHO}monster with (\d+) or less (ATK|DEF) from your Deck "
+     r"to your hand\.",
+     lambda m: trig(".battleDestroyed", f".search {card_filter(m[1], **stat_limit(m[2], m[3]))} false",
+                    optional=True)),
+    (BATTLE_DESTROYED + r"[Ii]nflict (\d+) (?:points of )?damage to your opponent(?:'s Life Points)?\.",
+     lambda m: trig(".battleDestroyed", f".damage {m[1]} 0")),
+    (r"If this card is sent from the field to the (?:GY|Graveyard): Add 1 monster with (\d+) or less "
+     r"(ATK|DEF) from your Deck to your hand, but you cannot activate cards, or the effects of cards, "
+     r'with that name for the rest of this turn\. You can only use this effect of "[^"]+" once per '
+     r"turn\.",
+     lambda m: trig(".toGrave", f".search {card_filter(**stat_limit(m[1], m[2]))} true", once=True)),
+    (rf"If this card is sent from the field to the (?:GY|Graveyard): Add 1 Level (\d+) {MON_WHO}monster "
+     r'from your Deck to your hand\. You can only use this effect of "[^"]+" once per turn\.',
+     lambda m: trig(".toGrave", f".search {card_filter(m[2], minLevel=m[1], maxLevel=m[1])} false",
+                    once=True)),
+    (r"When this card is Normal Summoned: You can Special Summon 1 Level (\d+) monster from your hand\.",
+     lambda m: trig("(.summoned false)",
+                    f".summonCard false {card_filter(minLevel=m[1], maxLevel=m[1])} none", optional=True)),
+    (rf"When this card is Normal Summoned: You can Special Summon 1 Level (\d+) or lower {MON_WHO}monster "
+     r"from your Deck\.",
+     lambda m: trig("(.summoned false)",
+                    f".summonCard true {card_filter(m[2], maxLevel=m[1])} none", optional=True)),
+    (r"When this card is (Normal|Normal or Flip) Summoned: Inflict (\d+) damage to your opponent\.",
+     lambda m: trig(f"(.summoned {'false' if m[1] == 'Normal' else 'true'})", f".damage {m[2]} 0")),
+]
+TRIG_WHEN_ZH = {
+    ".flip": "反转", "(.summoned false)": "通常召唤成功时", "(.summoned true)": "通常召唤、反转召唤成功时",
+    ".battleDestroyed": "被战斗破坏送去墓地时", ".toGrave": "从场上送去墓地时",
+}
+
+
 def stats(au=0, ad=0, du=0, dd=0, f: str = "{}", pierce: bool = False) -> str:
     return f".stats {f} {au} {ad} {du} {dd}" + (" true" if pierce else "")
 
@@ -665,22 +738,28 @@ def match_template(templates: list, text: str):
     return None
 
 
-def classify_monster(c: dict) -> tuple[list[str], tuple[str, str] | None] | None:
-    """The abilities and the hand-trap effect of a monster the model can express exactly, or None."""
+def classify_monster(c: dict) -> tuple[list[str], tuple[str, str] | None, dict | None] | None:
+    """The abilities, the hand-trap effect and the trigger effect of a monster the model can express
+    exactly, or None."""
     tl = c.get("typeLine", [])
     if c["cardType"] != "Monster" or c.get("level") is None or c.get("atk") is None \
             or c.get("def") is None or "Pendulum" in tl:
         return None
     if tl[1:] in (["Normal"], ["Tuner", "Normal"]):
-        return [], None
-    if tl[1:] in (["Effect"], ["Tuner", "Effect"]):
+        return [], None, None
+    if tl[1:] in (["Effect"], ["Tuner", "Effect"], ["Flip", "Effect"], ["Flip", "Tuner", "Effect"]):
         text = c.get("text", {}).get("en", "")
+        t = match_template(MONSTER_TRIGGER_TEMPLATES, text)
+        if t:
+            return [], None, t
+        if "Flip" in tl:
+            return None
         hand = match_template(HAND_TRAP_TEMPLATES, text)
         if hand:
-            return [], hand
+            return [], hand, None
         sents = sentences(text)
         if sents and all(x in KEYWORD_SENTENCES for x in sents):
-            return sorted({KEYWORD_SENTENCES[x] for x in sents}), None
+            return sorted({KEYWORD_SENTENCES[x] for x in sents}), None, None
     return None
 
 
@@ -781,10 +860,18 @@ def trap_kind(c: dict, r: dict) -> str:
     return f'.trap .{TRAP_KIND[c["property"]]} {paren(r["trigger"])} {paren(r["effect"])}' + extra_args(r)
 
 
+def lean_trig(t: dict) -> str:
+    """The `TrigAbility` as a Lean structure instance."""
+    return (f'{{ when := {t["when"]}, effect := {t["effect"]}'
+            + (", optional := true" if t["optional"] else "") + (", once := true" if t["once"] else "")
+            + " }")
+
+
 def render_lean(header: dict, monsters: list, spells: list, traps: list) -> str:
-    normal = sum(1 for _, (k, h) in monsters if not k and not h)
-    keyword = sum(1 for _, (k, h) in monsters if k)
-    hand = sum(1 for _, (k, h) in monsters if h)
+    normal = sum(1 for _, (k, h, t) in monsters if not k and not h and not t)
+    keyword = sum(1 for _, (k, h, t) in monsters if k)
+    hand = sum(1 for _, (k, h, t) in monsters if h)
+    trigs = sum(1 for _, (k, h, t) in monsters if t)
     out = [
         "import YuGiOh.Basic",
         "",
@@ -801,11 +888,13 @@ def render_lean(header: dict, monsters: list, spells: list, traps: list) -> str:
         f"* 效果只有贯穿、直接攻击、两次攻击这几种能力的效果怪兽：{keyword} 张，"
         "要求英文效果文本的**每一句**都是这几种能力的固定写法之一；",
         f"* 手坑（效果是从手卡丢弃发动的一个诱发即时效果）：{hand} 张；",
+        f"* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：{trigs} 张（反转效果、召唤成功时、"
+        "被战斗破坏时、从场上送去墓地时）；",
         f"* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：{len(spells)} 张"
         "（通常、速攻、永续、装备、场地魔法）；",
         f"* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：{len(traps)} 张（通常、反击、永续陷阱）。",
         "",
-        "手坑、魔法和陷阱要求英文效果文本**整段**符合一个模板（比如「Draw 2 cards.」）。",
+        "手坑、诱发效果、魔法和陷阱要求英文效果文本**整段**符合一个模板（比如「Draw 2 cards.」）。",
         "每张卡的标识符由英文名转成驼峰式，`name` 字段是中文名。完整的统计见 `data/yugioh/COVERAGE.md`。",
         "-/",
         "",
@@ -815,20 +904,24 @@ def render_lean(header: dict, monsters: list, spells: list, traps: list) -> str:
     taken: set[str] = set()
     mon_ids, spell_ids, trap_ids = [], [], []
     out += ["/-! ## 怪兽 -/", ""]
-    for c, (kws, ht) in monsters:
+    for c, (kws, ht, tr) in monsters:
         ident = lean_ident(c["name"]["en"], taken, c.get("password"))
         mon_ids.append(ident)
         doc = stats_line(c)
-        if kws or ht:
+        if kws or ht or tr:
             if kws:
                 doc += " · " + "、".join(KEYWORD_ZH[k] for k in kws)
-            else:
+            elif ht:
                 doc += " · 手坑"
+            else:
+                doc += " · 诱发效果（" + TRIG_WHEN_ZH[tr["when"]] + "）"
             doc += "\n\n" + lean_doc(c.get("text", {}).get("zh-CN", "")) + "\n\n" \
                 + lean_doc(c["text"]["en"])
         flags = "".join(f", {k} := true" for k in kws)
         if ht:
             flags += f", handTrap := some ({ht[0]}, {paren(ht[1])})"
+        if tr:
+            flags += f", trigger := some {lean_trig(tr)}"
         out += [
             f"/-- {doc} -/",
             f"def {ident} : Card :=",
@@ -865,9 +958,10 @@ def render_lean(header: dict, monsters: list, spells: list, traps: list) -> str:
 def render_coverage(header: dict, cards: list[dict], monsters: list, spells: list,
                     traps: list) -> str:
     n = len(cards)
-    normal = [c for c, (k, h) in monsters if not k and not h]
-    keyword = [(c, k) for c, (k, h) in monsters if k]
-    hand = [(c, h) for c, (k, h) in monsters if h]
+    normal = [c for c, (k, h, t) in monsters if not k and not h and not t]
+    keyword = [(c, k) for c, (k, h, t) in monsters if k]
+    hand = [(c, h) for c, (k, h, t) in monsters if h]
+    trigs = [(c, t) for c, (k, h, t) in monsters if t]
     covered = len(monsters) + len(spells) + len(traps)
     n_once = sum(1 for c, _ in spells + traps if c["property"] in ("Normal", "Quick-Play", "Counter"))
     kinds = Counter(kind(c) for c in cards)
@@ -887,8 +981,8 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, spells: lis
     out += table(("种类", "收录", "这一种类共有", "条件"), [
         ("通常怪兽", len(normal), kinds["Normal Monster"],
          "不含灵摆怪兽（灵摆效果和灵摆召唤还没有建模）"),
-        ("效果怪兽", len(keyword) + len(hand), kinds["Effect Monster (main deck)"],
-         "效果文本的每一句都是贯穿 / 直接攻击 / 两次攻击的固定写法，或者整段符合一个手坑的模板"),
+        ("效果怪兽", len(keyword) + len(hand) + len(trigs), kinds["Effect Monster (main deck)"],
+         "效果文本的每一句都是贯穿 / 直接攻击 / 两次攻击的固定写法，或者整段符合一个手坑、诱发效果的模板"),
         ("魔法卡", len(spells), sum(kinds[f"{k} Spell"] for k in SPELL_ZH),
          "通常、速攻、永续、装备、场地魔法：效果文本整段符合一个模板"),
         ("陷阱卡", len(traps), sum(kinds[f"{k} Trap"] for k in TRAP_ZH),
@@ -902,6 +996,11 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, spells: lis
     out += table(("卡名", "英文名", "等级", "攻 / 守", "时点", "`Effect`"), [
         (zh_name(c), c["name"]["en"], c["level"], f'{c["atk"]} / {c["def"]}', trigger_zh(h[0]),
          f"`{h[1]}`") for c, h in hand])
+    out += ["", "### 诱发效果怪兽", ""]
+    out += table(("卡名", "英文名", "等级", "攻 / 守", "时点", "`TrigEffect`", "选发", "1 回合 1 次"), [
+        (zh_name(c), c["name"]["en"], c["level"], f'{c["atk"]} / {c["def"]}', TRIG_WHEN_ZH[t["when"]],
+         f'`{t["effect"]}`', "是" if t["optional"] else "", "是" if t["once"] else "")
+        for c, t in trigs])
     def code(x) -> str:
         return f"`{x}`" if x else ""
     out += ["", "### 魔法卡", ""]
@@ -917,7 +1016,7 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, spells: lis
         "",
         "## 还没有覆盖的卡，缺的是什么",
         "",
-        "这一阶段建模了回合玩家的一个回合，对手可以用陷阱卡、速攻魔法和手坑响应；"
+        "这一阶段建模了回合玩家的一个回合，对手可以用陷阱卡、速攻魔法和手坑响应，双方的怪兽可以有诱发效果；"
         "留在场上的魔法陷阱卡的持续效果只建模了攻击力 / 守备力的修正、不能攻击和束缚。"
         "下面这些机制加进模型之后，可以覆盖更多的卡：",
         "",
@@ -931,8 +1030,8 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, spells: lis
          f'{sum(kinds[f"{k} Monster"] for k in EXTRA)} 张'),
         ("仪式召唤", f'{kinds["Ritual Monster"] + kinds["Ritual Spell"]} 张'),
         ("灵摆", f'{sum(1 for c in cards if "Pendulum" in c.get("typeLine", []))} 张'),
-        ("其他效果怪兽的效果（诱发、起动、永续效果……）",
-         f'{kinds["Effect Monster (main deck)"] - len(keyword) - len(hand)} 张'),
+        ("其他效果怪兽的效果（其他诱发效果、起动效果、永续效果……）",
+         f'{kinds["Effect Monster (main deck)"] - len(keyword) - len(hand) - len(trigs)} 张'),
     ])
     return "\n".join(out) + "\n"
 
@@ -952,7 +1051,8 @@ def cmd_generate(args) -> None:
         by_id[k] = c
         cards.append(c)
     monsters = [(c, k) for c in cards if (k := classify_monster(c)) is not None]
-    monsters.sort(key=lambda x: (bool(x[1][0]), x[1][1] is not None, x[0]["name"]["en"]))
+    monsters.sort(key=lambda x: (bool(x[1][0]), x[1][1] is not None, x[1][2] is not None,
+                                 x[0]["name"]["en"]))
     spells = [(c, e) for c in cards if (e := classify_spell(c)) is not None]
     spells.sort(key=lambda x: x[0]["name"]["en"])
     traps = [(c, e) for c in cards if (e := classify_trap(c)) is not None]
