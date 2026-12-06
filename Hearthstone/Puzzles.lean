@@ -20,6 +20,7 @@ import Hearthstone.Random
 谜题十到十四展示触发器、召唤和临时攻击力：回合结束时的触发器、敌我双方的受伤触发器、
 攻击触发器、施法触发器、「在本回合中」的攻击力、为对手召唤随从。
 谜题十五到十九展示复生、武器和英雄攻击、免疫、英雄技能，以及死亡、治疗触发器。
+谜题二十到二十五展示奥秘、连击、抉择和光环：对手的奥秘用 `Card.toSecret` 摆在 `secrets` 里。
 
 想看搜索器找到的解，可以把文件里的 `#eval` 打开。
 -/
@@ -814,6 +815,276 @@ theorem puzzle19_heal_first_fails :
 theorem puzzle19_heal_footman_fails :
     ∀ as : List Action, puzzle19.isLethal (.play 0 none :: .play 0 none :: as) = false :=
   State.no_lethal_after (pre := [.play 0 none, .play 0 none]) (by decide +kernel)
+
+/-! ## 谜题二十：反制与连击
+
+对手 4 血，有一个奥秘：法术反制（当你的对手施放一个法术时，反制该法术）。
+我方 2 费，手牌：刺骨（2 费，造成 2 点伤害；**连击**：改为造成 4 点伤害）、月火术（0 费，造成 1 点伤害）。
+
+先用刺骨，它被反制，月火术只有 1 点。要先用月火术「吃掉」法术反制：
+被反制的法术也算打出过一张牌，所以接下来的刺骨有连击，4 点伤害正好斩杀。
+-/
+
+def puzzle20 : State where
+  me :=
+    { mana := 2, maxMana := 2
+      hand := [eviscerate, moonfire] }
+  opp :=
+    { hero := { hp := 4 }
+      secrets := [counterspell.toSecret] }
+
+def solution20 : List Action :=
+  [ .play 1 (some (.hero .enemy)),     -- 月火术，被法术反制
+    .play 0 (some (.hero .enemy)) ]    -- 刺骨（连击）4 点，4 → 0
+
+theorem puzzle20_lethal : puzzle20.isLethal solution20 = true := by decide
+
+/-- 月火术被反制：对手还是 4 血，法术反制没有了，但这张牌算打出过（刺骨有连击） -/
+theorem puzzle20_countered :
+    (puzzle20.step (.play 1 (some (.hero .enemy)))).map
+      (fun s => (s.opp.hero.hp, s.opp.secrets.length, s.me.cardsPlayed)) = some (4, 0, 1) := by
+  decide
+
+/-- 先用刺骨：之后无论怎么打都斩杀不了 -/
+theorem puzzle20_eviscerate_first_fails :
+    ∀ as : List Action, puzzle20.isLethal (.play 0 (some (.hero .enemy)) :: as) = false :=
+  State.no_lethal_after (pre := [.play 0 (some (.hero .enemy))]) (by decide +kernel)
+
+/-! ## 谜题二十一：崇高牺牲
+
+对手 7 血，有一个奥秘：崇高牺牲（当一个敌人攻击时，召唤一个 2/1 的防御者，并使其成为攻击的目标）。
+我方 2 费，英雄技能是匕首精通（2 费，装备一把 1/2 的匕首）；
+场上两个可以攻击的随从：冰风雪人（4/5）、血沼迅猛龙（3/2）。
+
+谁先攻击，谁就去打防御者。随从一共只有 4 + 3 = 7 点，一点也不能浪费。
+英雄攻击也会触发崇高牺牲：装备匕首，让英雄先去攻击，1 点伤害正好打死防御者。
+-/
+
+def puzzle21 : State where
+  me :=
+    { mana := 2, maxMana := 2
+      board := [chillwindYeti.toMinion, bloodfenRaptor.toMinion]
+      heroPower := some HeroPowers.daggerMastery }
+  opp :=
+    { hero := { hp := 7 }
+      secrets := [nobleSacrifice.toSecret] }
+
+def solution21 : List Action :=
+  [ .heroPower none,                -- 匕首精通：装备 1/2 的匕首
+    .heroAttack (.hero .enemy),     -- 崇高牺牲：英雄改为攻击 2/1 的防御者，打死它
+    .attack 0 (.hero .enemy),       -- 雪人，7 → 3
+    .attack 1 (.hero .enemy) ]      -- 迅猛龙，3 → 0
+
+theorem puzzle21_lethal : puzzle21.isLethal solution21 = true := by decide
+
+/-- 英雄攻击之后：防御者死了，对手还是 7 血，我方英雄被防御者打了 2 点 -/
+theorem puzzle21_redirected :
+    (puzzle21.run (solution21.take 2)).map
+      (fun s => (s.opp.hero.hp, s.opp.board.length, s.opp.secrets.length, s.me.hero.hp)) =
+      some (7, 0, 0, 28) := by
+  decide
+
+/-- 让迅猛龙先攻击：之后无论怎么打都斩杀不了 -/
+theorem puzzle21_raptor_first_fails :
+    ∀ as : List Action, puzzle21.isLethal (.attack 1 (.hero .enemy) :: as) = false :=
+  State.no_lethal_after (pre := [.attack 1 (.hero .enemy)]) (by decide +kernel)
+
+/-! ## 谜题二十二：爆炸陷阱
+
+对手 13 血，有一个奥秘：爆炸陷阱（当你的英雄受到攻击，对所有敌人造成 2 点伤害）。
+我方 2 费，场上三个可以攻击的随从：两个血沼迅猛龙（3/2）、冰风雪人（4/5）；
+手牌：野性之力（2 费，**抉择**：使你的所有随从获得 +1/+1；或者召唤一只 3/2 的猎豹）。
+
+第一次攻击对手英雄时，爆炸陷阱先对我方所有角色造成 2 点伤害：两个迅猛龙当场死亡，
+（如果是迅猛龙在攻击，这次攻击也就取消了）。新召唤的猎豹这回合不能攻击。
+所以要选 +1/+1：迅猛龙变成 4/3，挨过爆炸陷阱。4 + 4 + 5 = 13。
+-/
+
+def puzzle22 : State where
+  me :=
+    { mana := 2, maxMana := 2
+      hand := [powerOfTheWild]
+      board := [bloodfenRaptor.toMinion, bloodfenRaptor.toMinion, chillwindYeti.toMinion] }
+  opp :=
+    { hero := { hp := 13 }
+      secrets := [explosiveTrap.toSecret] }
+
+def solution22 : List Action :=
+  [ .play 0 none false,           -- 野性之力，选第一种：所有随从 +1/+1
+    .attack 0 (.hero .enemy),     -- 爆炸陷阱：我方随从各受 2 点伤害；迅猛龙打脸，13 → 9
+    .attack 1 (.hero .enemy),     -- 9 → 5
+    .attack 2 (.hero .enemy) ]    -- 雪人，5 → 0
+
+theorem puzzle22_lethal : puzzle22.isLethal solution22 = true := by decide
+
+/-- 第一次攻击之后：我方随从都挨了 2 点伤害，我方英雄也是 -/
+theorem puzzle22_trap :
+    (puzzle22.run (solution22.take 2)).map
+      (fun s => (s.me.board.map fun m => (m.atk, m.hp), s.me.hero.hp, s.opp.hero.hp)) =
+      some ([(4, 1), (4, 1), (5, 4)], 28, 9) := by
+  decide
+
+/-- 选召唤猎豹：之后无论怎么打都斩杀不了 -/
+theorem puzzle22_panther_fails :
+    ∀ as : List Action, puzzle22.isLethal (.play 0 none true :: as) = false :=
+  State.no_lethal_after (pre := [.play 0 none true]) (by decide +kernel)
+
+/-! ## 谜题二十三：星辰坠落
+
+对手 7 血，场上两个霜狼步兵（2/2 嘲讽）。我方 5 费，场上两个可以攻击的随从：
+冰风雪人（4/5）、血沼迅猛龙（3/2）；手牌：星辰坠落（5 费，**抉择**：对一个随从造成 5 点伤害；
+或者对所有敌方随从造成 2 点伤害）。
+
+5 点伤害只能解决一个步兵，另一个还要一个随从去撞。2 点伤害的那一种虽然小，却能同时清掉两个嘲讽。
+-/
+
+def puzzle23 : State where
+  me :=
+    { mana := 5, maxMana := 5
+      hand := [starfall]
+      board := [chillwindYeti.toMinion, bloodfenRaptor.toMinion] }
+  opp :=
+    { hero := { hp := 7 }
+      board := [frostwolfGrunt.toMinion, frostwolfGrunt.toMinion] }
+
+def solution23 : List Action :=
+  [ .play 0 none true,            -- 星辰坠落，选第二种：两个步兵都死了
+    .attack 0 (.hero .enemy),     -- 雪人，7 → 3
+    .attack 1 (.hero .enemy) ]    -- 迅猛龙，3 → 0
+
+theorem puzzle23_lethal : puzzle23.isLethal solution23 = true := by decide
+
+/-- 选第一种（5 点伤害打一个步兵）：之后无论怎么打都斩杀不了 -/
+theorem puzzle23_single_target_fails :
+    ∀ as : List Action, puzzle23.isLethal (.play 0 (some (.minion .enemy 0)) false :: as) = false :=
+  State.no_lethal_after (pre := [.play 0 (some (.minion .enemy 0)) false]) (by decide +kernel)
+
+/-! ## 谜题二十四：巫师学徒
+
+对手 12 血。我方 7 费，手牌：火球术（4 费，造成 6 点伤害）、两张寒冰箭（2 费，造成 3 点伤害并冻结）、
+巫师学徒（2 费 3/2，**光环**：你的法术的法力值消耗减少（1）点（但不能少于 1 点））。
+
+三个法术一共 6 + 3 + 3 = 12 点伤害，但要 8 费。先花 2 费放下巫师学徒，
+三个法术各便宜 1 费，只要 3 + 1 + 1 = 5 费：一共正好 7 费。
+-/
+
+def puzzle24 : State where
+  me :=
+    { mana := 7, maxMana := 7
+      hand := [fireball, frostbolt, frostbolt, sorcerersApprentice] }
+  opp :=
+    { hero := { hp := 12 } }
+
+def solution24 : List Action :=
+  [ .play 3 none,                     -- 巫师学徒，剩 5 费
+    .play 0 (some (.hero .enemy)),    -- 火球术（3 费），12 → 6
+    .play 0 (some (.hero .enemy)),    -- 寒冰箭（1 费），6 → 3
+    .play 0 (some (.hero .enemy)) ]   -- 寒冰箭（1 费），3 → 0
+
+theorem puzzle24_lethal : puzzle24.isLethal solution24 = true := by decide
+
+/-- 巫师学徒在场时，三个法术分别要 3、1、1 费 -/
+theorem puzzle24_costs :
+    (puzzle24.step (.play 3 none)).map (fun s => s.me.hand.map s.me.costOf) = some [3, 1, 1] := by
+  decide
+
+/-- 先用火球术：之后无论怎么打都斩杀不了 -/
+theorem puzzle24_fireball_first_fails :
+    ∀ as : List Action, puzzle24.isLethal (.play 0 (some (.hero .enemy)) :: as) = false :=
+  State.no_lethal_after (pre := [.play 0 (some (.hero .enemy))]) (by decide +kernel)
+
+/-! ## 谜题二十五：寒冰屏障
+
+对手只剩 5 血，有一个奥秘：寒冰屏障（当你的英雄受到致命伤害时，防止这些伤害，并使其在本回合中免疫）。
+我方 10 费，场上一个可以攻击的冰风雪人（4/5）；手牌：两张火球术、寒冰箭、狼骑兵。
+
+伤害远远超过 5 点，但这回合杀不死对手：第一次致命伤害被寒冰屏障挡掉，对手英雄接着免疫。
+不致命的伤害不会触发寒冰屏障，可是打到 1 血之后，下一次伤害就是致命的了。
+-/
+
+def puzzle25 : State where
+  me :=
+    { mana := 10, maxMana := 10
+      hand := [fireball, fireball, frostbolt, wolfrider]
+      board := [chillwindYeti.toMinion] }
+  opp :=
+    { hero := { hp := 5 }
+      secrets := [iceBlock.toSecret] }
+
+/-- 无论怎么打都斩杀不了 -/
+theorem puzzle25_no_lethal : ∀ as : List Action, puzzle25.isLethal as = false :=
+  State.no_lethal_after (pre := []) (by decide +kernel)
+
+/-- 火球术打脸：伤害被防止，对手英雄免疫，寒冰屏障用掉了 -/
+theorem puzzle25_blocked :
+    (puzzle25.step (.play 0 (some (.hero .enemy)))).map
+      (fun s => (s.opp.hero.hp, s.opp.hero.immune, s.opp.secrets.length)) = some (5, true, 0) := by
+  decide
+
+/-- 雪人打脸 4 点不致命：寒冰屏障不触发，对手剩 1 血 -/
+theorem puzzle25_not_fatal :
+    (puzzle25.step (.attack 0 (.hero .enemy))).map
+      (fun s => (s.opp.hero.hp, s.opp.hero.immune, s.opp.secrets.length)) = some (1, false, 1) := by
+  decide
+
+/-! ## 规则细节：奥秘只在对手的回合触发
+
+自己打出的奥秘在自己的回合里不会触发：打出法术反制之后，自己的月火术照样生效。
+回合结束时，奥秘才开始生效（对手的回合里，它在对手眼中是 `opp.secrets`）。
+-/
+
+theorem counterspell_own_turn :
+    (({ me := { mana := 3, maxMana := 3, hand := [counterspell, moonfire] }, opp := {} } : State).run
+      [.play 0 none, .play 0 (some (.hero .enemy))]).map
+      (fun s => (s.opp.hero.hp, s.endTurn.opp.secrets.map (·.name))) = some (29, ["法术反制"]) := by
+  decide
+
+/-! ## 规则细节：奥秘的伤害加上拥有者的法术伤害
+
+对手场上有狗头人地卜师（法术伤害 +1）时，爆炸陷阱造成 3 点伤害：
+雪人攻击对手英雄，先挨 3 点（5 → 2），我方英雄也挨 3 点，雪人再打对手 4 点。
+-/
+
+theorem explosiveTrap_spellDamage :
+    (({ me := { board := [chillwindYeti.toMinion] },
+        opp := { board := [koboldGeomancer.toMinion], secrets := [explosiveTrap.toSecret] } } : State).step
+      (.attack 0 (.hero .enemy))).map (fun s => (s.me.board.map (·.hp), s.me.hero.hp, s.opp.hero.hp)) =
+      some ([2], 27, 26) := by
+  decide
+
+/-! ## 规则细节：连击、抉择、费用光环
+
+刺骨是这回合打出的第一张牌时只有 2 点伤害，之前打出过牌时是 4 点。
+利爪德鲁伊选第一种变成 7/6 突袭（可以马上攻击随从），选第二种变成 4/9 嘲讽。
+不是抉择牌就不能选第二种。
+巫师学徒的两个版本：「但不能少于 1 点」的版本让 1 费的奥术射击还是 1 费，经典模式的版本让它变成 0 费；
+0 费的法术和随从牌的费用不受影响。
+-/
+
+theorem eviscerate_combo :
+    (({ me := { mana := 4, maxMana := 4, hand := [eviscerate, moonfire, eviscerate] }, opp := {} } : State).run
+      [.play 0 (some (.hero .enemy))]).map (·.opp.hero.hp) = some 28 ∧
+    (({ me := { mana := 4, maxMana := 4, hand := [eviscerate, moonfire, eviscerate] }, opp := {} } : State).run
+      [.play 1 (some (.hero .enemy)), .play 1 (some (.hero .enemy))]).map (·.opp.hero.hp) = some 25 := by
+  decide
+
+theorem druidOfTheClaw_choose :
+    (({ me := { mana := 6, maxMana := 6, hand := [druidOfTheClaw] }, opp := {} } : State).step
+      (.play 0 none)).map (fun s => s.me.board.map fun m => (m.atk, m.hp, m.rush, m.taunt)) =
+      some [(7, 6, true, false)] ∧
+    (({ me := { mana := 6, maxMana := 6, hand := [druidOfTheClaw] }, opp := {} } : State).step
+      (.play 0 none true)).map (fun s => s.me.board.map fun m => (m.atk, m.hp, m.rush, m.taunt)) =
+      some [(4, 9, false, true)] ∧
+    (({ me := { mana := 6, maxMana := 6, hand := [chillwindYeti] }, opp := {} } : State).step
+      (.play 0 none true)) = none := by
+  decide
+
+theorem sorcerersApprentice_costs :
+    ({ board := [sorcerersApprentice.toMinion] } : Player).costOf arcaneShot = 1 ∧
+    ({ board := [sorcerersApprentice_vanilla.toMinion] } : Player).costOf arcaneShot = 0 ∧
+    ({ board := [sorcerersApprentice.toMinion] } : Player).costOf moonfire = 0 ∧
+    ({ board := [sorcerersApprentice.toMinion] } : Player).costOf chillwindYeti = 4 := by
+  decide
 
 /-! ## 规则细节：召唤触发器和死亡触发器
 

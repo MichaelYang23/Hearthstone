@@ -3,19 +3,19 @@
 **由 `scripts/import_cards.py generate` 生成，请不要手动修改。**
 
 数据：HearthstoneJSON，游戏版本 258741，共 8342 张可收藏卡牌。
-另外保存了 266 个衍生物（可收藏卡牌和英雄技能按身材和名字提到的不可收藏随从，比如「召唤一个 2/2 的侍从」），收录的卡牌和英雄技能用到其中 57 个。
+另外保存了 266 个衍生物（可收藏卡牌和英雄技能按身材和名字提到的不可收藏随从，比如「召唤一个 2/2 的侍从」），收录的卡牌和英雄技能用到其中 66 个。
 
 ## 总览
 
 | 类型 | 卡牌数 | 已收录 |
 |---|---|---|
-| 随从 | 4832 | 579 |
-| 法术 | 2349 | 162 |
+| 随从 | 4832 | 640 |
+| 法术 | 2349 | 211 |
 | 英雄 | 845 | 0 |
-| 武器 | 251 | 29 |
+| 武器 | 251 | 32 |
 | 地标 | 65 | 0 |
 
-已收录 770 张（514 个定义；同一张卡的不同版本合并成一个定义）：随从 579 张，法术 156 张，武器 29 张，随机法术 6 张。
+已收录 883 张（577 个定义；同一张卡的不同版本合并成一个定义）：随从 640 张，法术 205 张，武器 32 张，随机法术 6 张。其中连击 23 张，抉择 35 张，奥秘 27 张，光环随从 13 张。
 
 ## 下一步加什么机制
 
@@ -39,15 +39,11 @@
 
 ### 未收录的随从、法术和武器带有的机制
 
-未收录的随从、法术和武器共 6662 张。下表按卡牌数排序（一张卡可以带多个机制）。另有 5083 张不带未支持的机制标签，只是描述没有匹配到模板。
+未收录的随从、法术和武器共 6549 张。下表按卡牌数排序（一张卡可以带多个机制）。另有 5424 张不带未支持的机制标签，只是描述没有匹配到模板。
 
 | 机制 | 卡牌数 |
 |---|---|
 | `DISCOVER` | 377 |
-| `AURA` | 179 |
-| `SECRET` | 118 |
-| `CHOOSE_ONE` | 100 |
-| `COMBO` | 87 |
 | `OVERLOAD` | 82 |
 | `TRADEABLE` | 55 |
 | `INFUSE` | 52 |
@@ -73,6 +69,10 @@
 | `QUICKDRAW` | 16 |
 | `STARSHIP_PIECE` | 16 |
 | `ECHO` | 15 |
+| `OVERKILL` | 15 |
+| `TITAN` | 12 |
+| `TWINSPELL` | 11 |
+| `OVERHEAL` | 10 |
 
 ### 最常见的描述模板（数字记作 N）
 
@@ -80,8 +80,8 @@
 |---|---|
 | Spell Damage +N | 10 |
 | Battlecry: Silence a minion. | 7 |
-| Adjacent minions have +N Attack. | 6 |
 | Deathrattle: Summon a random N-Cost minion. | 6 |
+| Battlecry: Discover a N-Cost card. | 6 |
 | Lifesteal Deal N damage to a minion. | 6 |
 | Battlecry: Return a friendly minion from the battlefield to your hand. | 5 |
 | Deal N damage. Overload: (N) | 5 |
@@ -89,6 +89,7 @@
 | Has +N Attack while damaged. | 5 |
 | Overload: (N) | 5 |
 | Battlecry: Give your weapon +N Attack. | 5 |
+| Deathrattle: Get a Coin. | 5 |
 | Deathrattle: Deal N damage to a random enemy. | 5 |
 | Battlecry: Give a random minion in your hand +N/+N. | 5 |
 | Battlecry: Freeze an enemy. | 5 |
@@ -104,10 +105,9 @@
 | Battlecry: Deal N damage randomly split between all other characters. | 4 |
 | Battlecry: Swap the Attack and Health of a minion. | 4 |
 | Battlecry: Destroy your opponent's weapon. | 4 |
-| Combo: Deal N damage. | 4 |
 | Taunt Overload: (N) | 4 |
 | Battlecry: If you're holding a Dragon, deal N damage. | 4 |
-| Combo: Gain +N Attack. | 4 |
+| Battlecry: Deal N damage to all other minions. | 4 |
 
 ## 英雄技能
 
@@ -166,6 +166,7 @@
 | `argentSquire` | 银色侍从 | Argent Squire | 1 | 1/1 | 圣盾 | [EX1_008](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/EX1_008.png) [VAN_EX1_008](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_EX1_008.png) [CORE_EX1_008](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_EX1_008.png) |
 | `barkskin` | 树皮术 | Barkskin | 1 | 法术 | 使一个随从获得+3生命值。获得3点护甲值。 | [LOOT_047](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/LOOT_047.png) |
 | `beamingSidekick` | 欢快的同伴 | Beaming Sidekick | 1 | 1/2 | 战吼：使一个友方随从获得+2生命值。 | [CORE_ULD_191](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_ULD_191.png) [ULD_191](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/ULD_191.png) |
+| `bladedCultist` | 执刃教徒 | Bladed Cultist | 1 | 1/2 | 连击：获得+1/+1。 | [OG_070](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/OG_070.png) [CORE_OG_070](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_OG_070.png) |
 | `blazingBattlemage` | 灼光战斗法师 | Blazing Battlemage | 1 | 2/2 |  | [DRG_239](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/DRG_239.png) |
 | `blessingOfMight` | 力量祝福 | Blessing of Might | 1 | 法术 | 使一个随从获得+3攻击力。 | [CS2_087](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CS2_087.png) [VAN_CS2_087](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_CS2_087.png) |
 | `bloatray` | 膨水鳐 | Bloatray | 1 | 1/2 | 剧毒 | [BE_193](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/BE_193.png) |
@@ -173,22 +174,27 @@
 | `brazenZealot` | 英勇狂热者 | Brazen Zealot | 1 | 2/1 | 每当你召唤一个随从，获得+1攻击力。 | [ULD_145](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/ULD_145.png) |
 | `candleshot` | 蜡烛弓 | Candleshot | 1 | 武器 1/3 | 你的英雄在攻击时免疫。 | [LOOT_222](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/LOOT_222.png) [CORE_LOOT_222](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_LOOT_222.png) |
 | `claw` | 爪击 | Claw | 1 | 法术 | 使你的英雄获得2点护甲值，并在本回合中获得+2攻击力。 | [CS2_005](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CS2_005.png) [VAN_CS2_005](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_CS2_005.png) |
+| `coldBlood` | 冷血 | Cold Blood | 1 | 法术 | 使一个随从获得+2攻击力；连击：改为获得+4攻击力。 | [CS2_073](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CS2_073.png) [VAN_CS2_073](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_CS2_073.png) |
+| `crystalPower` | 水晶之力 | Crystal Power | 1 | 法术 | 抉择：对一个随从造成2点伤害；或者恢复5点生命值。 | [DAL_350](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/DAL_350.png) |
 | `crystallizer` | 晶化师 | Crystallizer | 1 | 1/3 | 战吼：对你的英雄造成5点伤害。获得5点护甲值。 | [BOT_447](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/BOT_447.png) |
 | `deadscaleKnight` | 死鳞骑士 | Deadscale Knight | 1 | 1/1 | 吸血 | [ICC_220](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/ICC_220.png) [CORE_ICC_220](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_ICC_220.png) |
 | `direMole` | 厄运鼹鼠 | Dire Mole | 1 | 1/3 |  | [LOOT_258](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/LOOT_258.png) |
 | `divineStrength` | 神圣之力 | Divine Strength | 1 | 法术 | 使一个随从获得+1/+2。 | [OG_223](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/OG_223.png) |
+| `druidOfTheReef` | 暗礁德鲁伊 | Druid of the Reef | 1 | 1/1 | 抉择：变形成为3/1并具有突袭的鲨鱼；或者变形成为1/3并具有嘲讽的海龟。 | [DED_001](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/DED_001.png) |
 | `elvenArcher` | 精灵弓箭手 | Elven Archer | 1 | 1/1 | 战吼：造成1点伤害。 | [CORE_CS2_189](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_CS2_189.png) [CS2_189](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CS2_189.png) [VAN_CS2_189](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_CS2_189.png) |
 | `emeraldReaver` | 翡翠掠夺者 | Emerald Reaver | 1 | 2/1 | 战吼：对每个英雄造成1点伤害。 | [UNG_803](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/UNG_803.png) |
 | `emeraldSkytalon` | 翡翠天爪枭 | Emerald Skytalon | 1 | 2/1 | 突袭 | [LEG_CS3_037](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/LEG_CS3_037.png) [CS3_037](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CS3_037.png) |
 | `enchantedRaven` | 魔法乌鸦 | Enchanted Raven | 1 | 2/2 |  | [KAR_300](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/KAR_300.png) [CORE_KAR_300](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_KAR_300.png) |
 | `eterniumRover` | 恒金巡游者 | Eternium Rover | 1 | 1/3 | 每当本随从受到伤害，获得2点护甲值。 | [BOT_059](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/BOT_059.png) |
 | `filletfighter` | 鱼排斗士 | Filletfighter | 1 | 3/1 | 战吼：造成1点伤害。 | [TSC_963](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/TSC_963.png) |
-| `flameImp` | 烈焰小鬼 | Flame Imp | 1 | 3/2 | 战吼：对你的英雄造成3点伤害。 | [VAN_EX1_319](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_EX1_319.png) |
+| `flameImp` | 烈焰小鬼 | Flame Imp | 1 | 3/2 | 战吼：对你的英雄造成3点伤害。 | [CORE_EX1_319](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_EX1_319.png) [EX1_319](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/EX1_319.png) [VAN_EX1_319](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_EX1_319.png) |
 | `flashHeal` | 快速治疗 | Flash Heal | 1 | 法术 | 恢复5点生命值。 | [CORE_AT_055](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_AT_055.png) [AT_055](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/AT_055.png) |
 | `frazzledFreshman` | 疲倦的大一新生 | Frazzled Freshman | 1 | 1/4 |  | [SCH_137](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/SCH_137.png) |
 | `frostShock` | 冰霜震击 | Frost Shock | 1 | 法术 | 对一个敌方角色造成1点伤害，并使其冻结。 | [CS2_037](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CS2_037.png) [VAN_CS2_037](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_CS2_037.png) |
+| `ghostlyStrike` | 鬼魅攻击 | Ghostly Strike | 1 | 法术 | 造成1点伤害。连击：抽一张牌。 | [RLK_573](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/RLK_573.png) |
 | `goblinBomb` | 地精炸弹 | Goblin Bomb | 1 | 0/2 | 亡语：对敌方英雄造成2点伤害。 | [BOT_031](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/BOT_031.png) |
 | `goldshireFootman` | 闪金镇步兵 | Goldshire Footman | 1 | 1/2 | 嘲讽 | [CS1_042](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CS1_042.png) [VAN_CS1_042](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_CS1_042.png) |
+| `hiddenWisdom` | 隐秘的智慧 | Hidden Wisdom | 1 | 法术 | 奥秘：当你的对手在一回合中使用三张牌后，抽两张牌。 | [GIL_903](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/GIL_903.png) |
 | `holySmite` | 神圣惩击 | Holy Smite | 1 | 法术 | 对一个随从造成3点伤害。 | [CORE_CS1_130](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_CS1_130.png) [CS1_130](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CS1_130.png) |
 | `holySmite_vanilla` | 神圣惩击 | Holy Smite | 1 | 法术 | 造成2点伤害。 | [VAN_CS1_130](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_CS1_130.png) |
 | `icyTouch` | 冰冷触摸 | Icy Touch | 1 | 法术 | 对一个敌人造成2点伤害，并使其冻结。 | [RLK_038](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/RLK_038.png) |
@@ -198,12 +204,15 @@
 | `leperGnome` | 麻风侏儒 | Leper Gnome | 1 | 2/1 | 亡语：对敌方英雄造成2点伤害。 | [EX1_029](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/EX1_029.png) [VAN_EX1_029](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_EX1_029.png) |
 | `lightsJustice` | 圣光的正义 | Light's Justice | 1 | 武器 1/4 |  | [CS2_091](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CS2_091.png) [VAN_CS2_091](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_CS2_091.png) |
 | `lightwarden` | 圣光护卫者 | Lightwarden | 1 | 1/2 | 每当一个角色获得治疗，便获得+2攻击力。 | [EX1_001](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/EX1_001.png) [VAN_EX1_001](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_EX1_001.png) |
+| `livingRoots` | 活体根须 | Living Roots | 1 | 法术 | 抉择：造成2点伤害；或者召唤两个1/1的树苗。 | [CORE_AT_037](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_AT_037.png) [AT_037](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/AT_037.png) |
 | `manaWyrm` | 法力浮龙 | Mana Wyrm | 1 | 1/3 | 每当你施放一个法术，便获得+1攻击力。 | [NEW1_012](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/NEW1_012.png) [VAN_NEW1_012](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_NEW1_012.png) [WON_031](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/WON_031.png) |
 | `markOfTheLotus` | 玉莲印记 | Mark of the Lotus | 1 | 法术 | 使你所有的随从获得+1/+1。 | [CFM_614](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CFM_614.png) |
 | `mecharoo` | 机械袋鼠 | Mecharoo | 1 | 1/1 | 亡语：召唤一个1/1的机械袋鼠宝宝。 | [BOT_445](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/BOT_445.png) |
 | `mistressOfMixtures` | 亡灵药剂师 | Mistress of Mixtures | 1 | 2/2 | 亡语：为每个英雄恢复4点生命值。 | [CFM_120](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CFM_120.png) [CORE_CFM_120](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_CFM_120.png) |
 | `murlocRaider` | 鱼人袭击者 | Murloc Raider | 1 | 2/1 |  | [CS2_168](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CS2_168.png) [VAN_CS2_168](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_CS2_168.png) |
 | `murmy` | 鱼人木乃伊 | Murmy | 1 | 1/1 | 复生 | [CORE_ULD_723](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_ULD_723.png) [ULD_723](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/ULD_723.png) |
+| `neverSurrender` | 永不屈服 | Never Surrender! | 1 | 法术 | 奥秘：当你的对手施放一个法术时，使你的所有随从获得+2生命值。 | [DAL_570](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/DAL_570.png) |
+| `nobleSacrifice` | 崇高牺牲 | Noble Sacrifice | 1 | 法术 | 奥秘：当一个敌人攻击时，召唤一个2/1的防御者，并使其成为攻击的目标。 | [EX1_130](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/EX1_130.png) [VAN_EX1_130](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_EX1_130.png) [CORE_EX1_130](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_EX1_130.png) |
 | `northshireCleric` | 北郡牧师 | Northshire Cleric | 1 | 1/3 | 每当一个随从获得治疗时，抽一张牌。 | [CS2_235](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CS2_235.png) [VAN_CS2_235](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_CS2_235.png) [CORE_CS2_235](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_CS2_235.png) |
 | `onTheHunt` | 搜寻猎物 | On the Hunt | 1 | 法术 | 造成1点伤害。召唤一个1/1的獒犬。 | [OG_061](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/OG_061.png) |
 | `partyFiend` | 派对邪犬 | Party Fiend | 1 | 1/1 | 战吼：召唤两只1/1的邪能兽。对你的英雄造成3点伤害。 | [VAC_940](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAC_940.png) |
@@ -225,6 +234,7 @@
 | `shieldbearer` | 持盾卫士 | Shieldbearer | 1 | 0/4 | 嘲讽 | [EX1_405](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/EX1_405.png) [VAN_EX1_405](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_EX1_405.png) |
 | `sinisterStrike` | 影袭 | Sinister Strike | 1 | 法术 | 对敌方英雄造成3点伤害。 | [CS2_075](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CS2_075.png) [VAN_CS2_075](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_CS2_075.png) [CORE_CS2_075](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_CS2_075.png) |
 | `sinstoneTotem` | 罪碑图腾 | Sinstone Totem | 1 | 0/3 | 在你的回合结束时，获得+1生命值。 | [REV_839](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/REV_839.png) [CORE_REV_839](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_REV_839.png) |
+| `sowTheSoil` | 播种施肥 | Sow the Soil | 1 | 法术 | 抉择：使你的所有随从获得+1攻击力；或者召唤一个2/2的树人。 | [SW_422](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/SW_422.png) |
 | `spymistress` | 间谍女郎 | Spymistress | 1 | 3/1 | 潜行 | [CORE_BT_701](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_BT_701.png) [BT_701](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/BT_701.png) |
 | `stonetuskBoar` | 石牙野猪 | Stonetusk Boar | 1 | 1/1 | 冲锋 | [CS2_171](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CS2_171.png) [VAN_CS2_171](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_CS2_171.png) |
 | `swampLeech` | 沼泽水蛭 | Swamp Leech | 1 | 2/1 | 吸血 | [CORE_GIL_558](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_GIL_558.png) [GIL_558](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/GIL_558.png) |
@@ -240,6 +250,7 @@
 | `youngDragonhawk` | 幼龙鹰 | Young Dragonhawk | 1 | 1/1 | 风怒 | [CS2_169](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CS2_169.png) [VAN_CS2_169](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_CS2_169.png) |
 | `zombieChow` | 肉用僵尸 | Zombie Chow | 1 | 2/3 | 亡语：为敌方英雄恢复5点生命值。 | [FP1_001](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/FP1_001.png) |
 | `annoyOTron` | 吵吵机器人 | Annoy-o-Tron | 2 | 1/2 | 嘲讽 圣盾 | [CORE_GVG_085](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_GVG_085.png) [GVG_085](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/GVG_085.png) |
+| `anodizedRoboCub` | 电镀机械熊仔 | Anodized Robo Cub | 2 | 2/2 | 嘲讽，抉择： +1攻击力；或者+1生命值。 | [GVG_030](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/GVG_030.png) |
 | `arcaneExplosion` | 魔爆术 | Arcane Explosion | 2 | 法术 | 对所有敌方随从造成1点伤害。 | [CS2_025](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CS2_025.png) [VAN_CS2_025](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_CS2_025.png) |
 | `arcaneServant` | 奥术仆从 | Arcane Servant | 2 | 2/3 |  | [DAL_092](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/DAL_092.png) |
 | `armorsmith` | 铸甲师 | Armorsmith | 2 | 1/4 | 每当一个友方随从受到伤害，便获得1点护甲值。 | [EX1_402](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/EX1_402.png) [VAN_EX1_402](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_EX1_402.png) [CORE_EX1_402](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_EX1_402.png) |
@@ -256,14 +267,22 @@
 | `chaosStrike` | 混乱打击 | Chaos Strike | 2 | 法术 | 在本回合中，使你的英雄获得+2攻击力。抽一张牌。 | [CORE_BT_035](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_BT_035.png) [BT_035](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/BT_035.png) |
 | `cloakscaleChemist` | 隐鳞药剂师 | Cloakscale Chemist | 2 | 1/2 | 潜行 圣盾 | [BOT_414](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/BOT_414.png) |
 | `corneredSentry` | 身陷绝境的哨卫 | Cornered Sentry | 2 | 2/6 | 嘲讽，战吼： 为你的对手召唤三只1/1的迅猛龙。 | [UNG_926](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/UNG_926.png) |
+| `defiasRingleader` | 迪菲亚头目 | Defias Ringleader | 2 | 3/2 | 连击：召唤一个2/1的迪菲亚强盗。 | [CORE_EX1_131](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_EX1_131.png) [EX1_131](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/EX1_131.png) [VAN_EX1_131](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_EX1_131.png) |
+| `direWolfAlpha` | 恐狼前锋 | Dire Wolf Alpha | 2 | 2/2 | 相邻的随从拥有+1攻击力。 | [CORE_EX1_162](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_EX1_162.png) [EX1_162](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/EX1_162.png) [VAN_EX1_162](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_EX1_162.png) |
+| `dirtyTricks` | 邪恶计谋 | Dirty Tricks | 2 | 法术 | 奥秘：在你的对手施放一个法术后，抽两张牌。 | [BT_709](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/BT_709.png) |
 | `divineHymn` | 神圣赞美诗 | Divine Hymn | 2 | 法术 | 为所有友方角色恢复6点生命值。 | [GIL_661](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/GIL_661.png) |
+| `druidOfTheSaber` | 刃牙德鲁伊 | Druid of the Saber | 2 | 2/1 | 抉择：变形成为2/1并具有冲锋；或者变形成为3/2并具有潜行。 | [AT_042](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/AT_042.png) |
+| `druidOfTheSwarm` | 虫群德鲁伊 | Druid of the Swarm | 2 | 1/2 | 抉择：变形成为1/2并具有剧毒；或者变形成为1/5并具有嘲讽。 | [ICC_051](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/ICC_051.png) [CORE_ICC_051](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_ICC_051.png) |
 | `duskboar` | 暮色野猪 | Duskboar | 2 | 4/1 |  | [OG_326](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/OG_326.png) |
 | `evasiveChimaera` | 辟法奇美拉 | Evasive Chimaera | 2 | 2/1 | 剧毒。扰魔 | [DRG_066](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/DRG_066.png) |
+| `eviscerate` | 刺骨 | Eviscerate | 2 | 法术 | 造成2点伤害；连击：改为造成4点伤害。 | [EX1_124](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/EX1_124.png) [VAN_EX1_124](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_EX1_124.png) [CORE_EX1_124](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_EX1_124.png) |
 | `explosiveSheep` | 自爆绵羊 | Explosive Sheep | 2 | 1/1 | 亡语：对所有随从造成2点伤害。 | [GVG_076](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/GVG_076.png) [CORE_GVG_076](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_GVG_076.png) |
+| `explosiveTrap` | 爆炸陷阱 | Explosive Trap | 2 | 法术 | 奥秘：当你的英雄受到攻击，对所有敌人造成2点伤害。 | [CORE_EX1_610](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_EX1_610.png) [EX1_610](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/EX1_610.png) [VAN_EX1_610](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_EX1_610.png) |
 | `faerieDragon` | 精灵龙 | Faerie Dragon | 2 | 3/2 | 扰魔 | [CORE_NEW1_023](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_NEW1_023.png) [NEW1_023](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/NEW1_023.png) [VAN_NEW1_023](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_NEW1_023.png) |
 | `fallenSunCleric` | 堕落残阳祭司 | Fallen Sun Cleric | 2 | 2/1 | 战吼：使一个友方随从获得+1/+1。 | [ICC_094](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/ICC_094.png) [CORE_ICC_094](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_ICC_094.png) |
 | `fanOfKnives` | 刀扇 | Fan of Knives | 2 | 法术 | 对所有敌方随从造成1点伤害，抽一张牌。 | [CORE_EX1_129](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_EX1_129.png) [EX1_129](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/EX1_129.png) |
 | `fieryWarAxe` | 炽炎战斧 | Fiery War Axe | 2 | 武器 3/2 |  | [CS2_106](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CS2_106.png) [VAN_CS2_106](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_CS2_106.png) [CORE_CS2_106](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_CS2_106.png) |
+| `flametongueTotem` | 火舌图腾 | Flametongue Totem | 2 | 0/3 | 相邻的随从拥有+2攻击力。 | [EX1_565](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/EX1_565.png) [VAN_EX1_565](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_EX1_565.png) [CORE_EX1_565](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_EX1_565.png) |
 | `flashOfLight` | 圣光闪现 | Flash of Light | 2 | 法术 | 恢复4点生命值。抽一张牌。 | [CORE_TRL_307](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_TRL_307.png) [TRL_307](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/TRL_307.png) |
 | `forQuelthalas` | 为了奎尔萨拉斯！ | For Quel'Thalas! | 2 | 法术 | 使一个友方随从获得+3攻击力。在本回合中，使你的英雄获得+2攻击力。 | [RLK_918](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/RLK_918.png) |
 | `friendlyBartender` | 热心的酒保 | Friendly Bartender | 2 | 2/3 | 在你的回合结束时，为你的英雄恢复1点生命值。 | [CFM_654](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CFM_654.png) |
@@ -293,16 +312,20 @@
 | `manaReservoir` | 法力之池 | Mana Reservoir | 2 | 0/6 | 法术伤害+1 | [DAL_748](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/DAL_748.png) |
 | `midwayManiac` | 癫狂的游客 | Midway Maniac | 2 | 1/5 | 嘲讽 | [DMF_114](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/DMF_114.png) |
 | `mindBlast` | 心灵震爆 | Mind Blast | 2 | 法术 | 对敌方英雄造成5点伤害。 | [DS1_233](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/DS1_233.png) [VAN_DS1_233](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_DS1_233.png) |
+| `motionDenied` | 否决动议 | Motion Denied | 2 | 法术 | 奥秘：在你的对手在一回合中使用三张牌后，对敌方英雄造成6点伤害。 | [MAW_010](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/MAW_010.png) [CORE_MAW_010](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_MAW_010.png) |
 | `murlocTidehunter` | 鱼人猎潮者 | Murloc Tidehunter | 2 | 2/1 | 战吼：召唤一个1/1的鱼人斥候。 | [CORE_EX1_506](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_EX1_506.png) [EX1_506](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/EX1_506.png) [VAN_EX1_506](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_EX1_506.png) |
 | `navalMine` | 海军水雷 | Naval Mine | 2 | 0/2 | 亡语：对敌方英雄造成4点伤害。 | [TSC_001](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/TSC_001.png) |
 | `nerubianEgg` | 蛛魔之卵 | Nerubian Egg | 2 | 0/2 | 亡语：召唤一个4/4的蛛魔。 | [FP1_007](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/FP1_007.png) [CORE_FP1_007](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_FP1_007.png) |
 | `noviceEngineer` | 工程师学徒 | Novice Engineer | 2 | 1/1 | 战吼：抽一张牌。 | [EX1_015](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/EX1_015.png) [VAN_EX1_015](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_EX1_015.png) |
 | `patientAssassin` | 耐心的刺客 | Patient Assassin | 2 | 1/2 | 潜行 剧毒 | [EX1_522](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/EX1_522.png) [CORE_EX1_522](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_EX1_522.png) |
+| `platedBeetle` | 硬壳甲虫 | Plated Beetle | 2 | 2/3 | 亡语：获得3点护甲值。 | [CORE_LOOT_413](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_LOOT_413.png) [LOOT_413](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/LOOT_413.png) |
 | `pompousThespian` | 自负的演员 | Pompous Thespian | 2 | 3/2 | 嘲讽 | [KAR_011](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/KAR_011.png) |
+| `powerOfTheWild` | 野性之力 | Power of the Wild | 2 | 法术 | 抉择：使你的所有随从获得+1/+1；或者召唤一只3/2的猎豹。 | [CORE_EX1_160](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_EX1_160.png) [EX1_160](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/EX1_160.png) [VAN_EX1_160](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_EX1_160.png) |
 | `primalfinTotem` | 蛮鱼图腾 | Primalfin Totem | 2 | 0/3 | 在你的回合结束时，召唤一个1/1的鱼人。 | [UNG_201](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/UNG_201.png) |
 | `publicDefender` | 公辩律师 | Public Defender | 2 | 0/7 | 嘲讽 | [CFM_300](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CFM_300.png) |
 | `puddlestomper` | 淤泥践踏者 | Puddlestomper | 2 | 3/2 |  | [GVG_064](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/GVG_064.png) |
 | `queenOfPain` | 痛苦女王 | Queen of Pain | 2 | 1/4 | 吸血 | [GVG_018](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/GVG_018.png) |
+| `radiantElemental` | 光照元素 | Radiant Elemental | 2 | 2/3 | 你的法术的法力值消耗减少（1）点（但不能少于1点）。 | [UNG_034](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/UNG_034.png) [CORE_UNG_034](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_UNG_034.png) |
 | `rainbowGlowscale` | 虹彩闪鳞纳迦 | Rainbow Glowscale | 2 | 2/3 | 法术伤害+1 | [TSC_053](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/TSC_053.png) |
 | `redgillRazorjaw` | 红鳃锋颚战士 | Redgill Razorjaw | 2 | 3/1 | 突袭 | [CS3_038](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CS3_038.png) |
 | `riverCrocolisk` | 淡水鳄 | River Crocolisk | 2 | 2/3 |  | [CS2_120](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CS2_120.png) [VAN_CS2_120](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_CS2_120.png) [CORE_CS2_120](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_CS2_120.png) |
@@ -316,16 +339,24 @@
 | `shiv` | 毒刃 | Shiv | 2 | 法术 | 造成1点伤害。抽一张牌。 | [CORE_EX1_278](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_EX1_278.png) [EX1_278](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/EX1_278.png) [VAN_EX1_278](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_EX1_278.png) |
 | `shotbot` | 炮火机甲 | Shotbot | 2 | 2/2 | 复生 | [YOD_010](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/YOD_010.png) |
 | `skyvateer` | 空中私掠者 | Skyvateer | 2 | 1/3 | 潜行 亡语：抽一张牌。 | [YOD_016](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/YOD_016.png) |
+| `snakeTrap` | 毒蛇陷阱 | Snake Trap | 2 | 法术 | 奥秘：当你的随从受到攻击时，召唤三条1/1的蛇。 | [EX1_554](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/EX1_554.png) [VAN_EX1_554](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_EX1_554.png) [CORE_EX1_554](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_EX1_554.png) |
+| `snipe` | 狙击 | Snipe | 2 | 法术 | 奥秘：在你的对手使用一张随从牌后，对该随从造成6点伤害。 | [EX1_609](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/EX1_609.png) [WON_018](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/WON_018.png) |
+| `snipe_vanilla` | 狙击 | Snipe | 2 | 法术 | 奥秘：在你的对手使用一张随从牌后，对该随从造成4点伤害。 | [VAN_EX1_609](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_EX1_609.png) |
+| `sorcerersApprentice` | 巫师学徒 | Sorcerer's Apprentice | 2 | 3/2 | 你的法术的法力值消耗减少（1）点（但不能少于1点）。 | [EX1_608](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/EX1_608.png) |
+| `sorcerersApprentice_vanilla` | 巫师学徒 | Sorcerer's Apprentice | 2 | 3/2 | 你的法术的法力值消耗减少（1）点。 | [VAN_EX1_608](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_EX1_608.png) |
 | `stubbornGastropod` | 倔强的蜗牛 | Stubborn Gastropod | 2 | 1/3 | 嘲讽 剧毒 | [UNG_808](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/UNG_808.png) |
 | `taintedZealot` | 被污染的狂热者 | Tainted Zealot | 2 | 1/1 | 圣盾 法术伤害+1 | [ICC_913](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/ICC_913.png) [CORE_ICC_913](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_ICC_913.png) |
 | `twistedWorgen` | 扭曲的狼人 | Twisted Worgen | 2 | 3/1 | 潜行 | [OG_247](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/OG_247.png) |
 | `umberwing` | 棕红之翼 | Umberwing | 2 | 武器 1/2 | 战吼：召唤两只1/1的邪翼蝠。 | [BT_922](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/BT_922.png) [CORE_BT_922](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_BT_922.png) |
+| `undercityValiant` | 幽暗城勇士 | Undercity Valiant | 2 | 3/2 | 连击：造成1点伤害。 | [AT_030](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/AT_030.png) |
 | `unstableGhoul` | 蹒跚的食尸鬼 | Unstable Ghoul | 2 | 1/3 | 嘲讽，亡语：对所有随从造成1点伤害。 | [FP1_024](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/FP1_024.png) |
 | `upgradeableFramebot` | 可升级机器人 | Upgradeable Framebot | 2 | 1/5 |  | [BOT_309](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/BOT_309.png) |
 | `viciousScalehide` | 凶恶的鳞皮兽 | Vicious Scalehide | 2 | 1/3 | 吸血，突袭 | [GIL_143](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/GIL_143.png) |
 | `vilefiend` | 邪犬 | Vilefiend | 2 | 2/2 | 吸血 | [ULD_450](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/ULD_450.png) |
 | `vitalityTotem` | 活力图腾 | Vitality Totem | 2 | 0/3 | 在你的回合结束时，为你的英雄恢复4点生命值。 | [GVG_039](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/GVG_039.png) |
+| `vulgarHomunculus` | 粗俗的矮劣魔 | Vulgar Homunculus | 2 | 2/4 | 嘲讽。战吼：对你的英雄造成2点伤害。 | [CORE_LOOT_013](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_LOOT_013.png) [LOOT_013](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/LOOT_013.png) |
 | `whirlingZapOMatic` | 自动漩涡打击装置 | Whirling Zap-o-matic | 2 | 3/2 | 风怒 | [GVG_037](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/GVG_037.png) |
+| `wrath` | 愤怒 | Wrath | 2 | 法术 | 抉择： 对一个随从造成3点伤害；或者造成1点伤害并抽一张牌。 | [CORE_EX1_154](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_EX1_154.png) [EX1_154](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/EX1_154.png) [VAN_EX1_154](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_EX1_154.png) |
 | `acolyteOfAgony` | 酷虐侍僧 | Acolyte of Agony | 3 | 3/3 | 吸血 | [ICC_212](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/ICC_212.png) [CORE_ICC_212](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_ICC_212.png) |
 | `acolyteOfPain` | 苦痛侍僧 | Acolyte of Pain | 3 | 1/3 | 每当本随从受到伤害，抽一张牌。 | [VAN_EX1_007](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_EX1_007.png) |
 | `acolyteOfPain_wonders` | 苦痛侍僧 | Acolyte of Pain | 3 | 1/4 | 每当本随从受到伤害，抽一张牌。 | [WON_357](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/WON_357.png) |
@@ -344,7 +375,9 @@
 | `cargoGuard` | 货物保镖 | Cargo Guard | 3 | 2/4 | 在你的回合结束时，获得3点护甲值。 | [SW_030](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/SW_030.png) [CORE_SW_030](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_SW_030.png) |
 | `carrionGrub` | 腐肉虫 | Carrion Grub | 3 | 2/5 |  | [OG_325](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/OG_325.png) |
 | `cinderstorm` | 燃烬风暴 | Cinderstorm | 3 | 法术 | 造成5点伤害，随机分配到所有敌人身上。 | [GIL_147](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/GIL_147.png) |
+| `coldtoothYeti` | 冷齿雪人 | Coldtooth Yeti | 3 | 1/5 | 连击： 获得+3攻击力。 | [AV_201](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/AV_201.png) |
 | `consecration` | 奉献 | Consecration | 3 | 法术 | 对所有敌人造成2点伤害。 | [CORE_CS2_093](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_CS2_093.png) [CS2_093](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CS2_093.png) |
+| `counterspell` | 法术反制 | Counterspell | 3 | 法术 | 奥秘：当你的对手施放一个法术时，反制该法术。 | [CORE_EX1_287](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_EX1_287.png) [EX1_287](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/EX1_287.png) [VAN_EX1_287](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_EX1_287.png) |
 | `cryptLord` | 地穴领主 | Crypt Lord | 3 | 1/6 | 嘲讽 在你召唤一个随从后，获得+1生命值。 | [ICC_808](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/ICC_808.png) [CORE_ICC_808](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_ICC_808.png) |
 | `dalaranMage` | 达拉然法师 | Dalaran Mage | 3 | 1/4 | 法术伤害+1 | [EX1_582](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/EX1_582.png) [VAN_EX1_582](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_EX1_582.png) |
 | `darkshireCouncilman` | 夜色镇议员 | Darkshire Councilman | 3 | 1/5 | 在你召唤一个随从后，获得+1攻击力。 | [OG_113](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/OG_113.png) |
@@ -353,10 +386,14 @@
 | `devilsaurEgg` | 魔暴龙蛋 | Devilsaur Egg | 3 | 0/3 | 亡语：召唤一个5/5的魔暴龙。 | [UNG_083](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/UNG_083.png) |
 | `drainLife` | 吸取生命 | Drain Life | 3 | 法术 | 造成2点伤害，为你的英雄恢复2点生命值。 | [CS2_061](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CS2_061.png) [VAN_CS2_061](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_CS2_061.png) |
 | `dreamRager` | 梦境暴怒者 | Dream Rager | 3 | 5/1 | 扰魔 | [EDR_598](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/EDR_598.png) |
+| `druidOfTheFlame` | 烈焰德鲁伊 | Druid of the Flame | 3 | 2/2 | 抉择：变形成为5/2的随从；或者变形成为2/5的随从。 | [BRM_010](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/BRM_010.png) |
+| `druidOfTheScythe` | 镰刀德鲁伊 | Druid of the Scythe | 3 | 2/2 | 抉择：变形成为4/2并具有突袭；或者变形成为2/4并具有嘲讽。 | [GIL_188](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/GIL_188.png) |
 | `earthenRingFarseer` | 大地之环先知 | Earthen Ring Farseer | 3 | 3/3 | 战吼： 恢复3点生命值。 | [CS2_117](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CS2_117.png) [VAN_CS2_117](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_CS2_117.png) [CORE_CS2_117](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_CS2_117.png) |
 | `eggnapper` | 卑劣的窃蛋者 | Eggnapper | 3 | 3/1 | 亡语：召唤两个1/1的迅猛龙。 | [UNG_076](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/UNG_076.png) |
 | `emperorCobra` | 帝王眼镜蛇 | Emperor Cobra | 3 | 2/3 | 剧毒 | [EX1_170](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/EX1_170.png) |
 | `fanOfKnives_vanilla` | 刀扇 | Fan of Knives | 3 | 法术 | 对所有敌方随从造成1点伤害，抽一张牌。 | [VAN_EX1_129](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_EX1_129.png) |
+| `felrattler` | 邪能响尾蛇 | Felrattler | 3 | 3/2 | 突袭。亡语：对所有敌方随从造成1点伤害。 | [CORE_WC_701](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_WC_701.png) [WC_701](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/WC_701.png) |
+| `feralRage` | 野性之怒 | Feral Rage | 3 | 法术 | 抉择：使你的英雄在本回合中获得+4攻击力；或者获得8点护甲值。 | [CORE_OG_047](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_OG_047.png) [OG_047](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/OG_047.png) |
 | `fiendishCircle` | 恶魔法阵 | Fiendish Circle | 3 | 法术 | 召唤四个1/1的小鬼。 | [GIL_191](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/GIL_191.png) [CORE_GIL_191](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_GIL_191.png) |
 | `fierceMonkey` | 凶暴猿猴 | Fierce Monkey | 3 | 3/4 | 嘲讽 | [LOE_022](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/LOE_022.png) |
 | `flagRunner` | 擎旗奔行者 | Flag Runner | 3 | 1/6 | 每当一个友方随从死亡，便获得+1攻击力。 | [AV_261](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/AV_261.png) |
@@ -376,7 +413,10 @@
 | `henchClanSneak` | 荆棘帮小偷 | Hench-Clan Sneak | 3 | 3/3 | 潜行 | [DAL_090](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/DAL_090.png) |
 | `hiredGun` | 重装佣兵 | Hired Gun | 3 | 4/3 | 嘲讽 | [CFM_653](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CFM_653.png) |
 | `holyNova` | 神圣新星 | Holy Nova | 3 | 法术 | 对所有敌方随从造成2点伤害，为所有友方角色恢复2点生命值。 | [CORE_CS1_112](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_CS1_112.png) [CS1_112](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CS1_112.png) |
+| `hookedScimitar` | 钩镰弯刀 | Hooked Scimitar | 3 | 武器 2/2 | 连击：获得+2攻击力。 | [ULD_285](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/ULD_285.png) |
 | `hotSpringGuardian` | 温泉守卫 | Hot Spring Guardian | 3 | 2/4 | 嘲讽，战吼： 恢复3点生命值。 | [UNG_938](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/UNG_938.png) |
+| `iceBarrier` | 寒冰护体 | Ice Barrier | 3 | 法术 | 奥秘：当你的英雄受到攻击时，获得8点护甲值。 | [CORE_EX1_289](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_EX1_289.png) [EX1_289](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/EX1_289.png) [VAN_EX1_289](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_EX1_289.png) |
+| `iceBlock` | 寒冰屏障 | Ice Block | 3 | 法术 | 奥秘：当你的英雄将要承受致命伤害时，防止这些伤害，并使其在本回合中免疫。 | [EX1_295](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/EX1_295.png) [VAN_EX1_295](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_EX1_295.png) |
 | `iceRager` | 冰霜暴怒者 | Ice Rager | 3 | 5/2 |  | [AT_092](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/AT_092.png) [CORE_AT_092](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_AT_092.png) |
 | `impGangBoss` | 小鬼首领 | Imp Gang Boss | 3 | 2/4 | 每当本随从受到伤害，召唤一个1/1的小鬼。 | [BRM_006](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/BRM_006.png) [CORE_BRM_006](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_BRM_006.png) |
 | `ironforgeRifleman` | 铁炉堡火枪手 | Ironforge Rifleman | 3 | 2/2 | 战吼：造成1点伤害。 | [CS2_141](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CS2_141.png) [VAN_CS2_141](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_CS2_141.png) |
@@ -390,7 +430,10 @@
 | `moroes` | 莫罗斯 | Moroes | 3 | 1/1 | 潜行 在你的回合结束时，召唤一个1/1的家仆。 | [KAR_044](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/KAR_044.png) |
 | `nefersetThrasher` | 尼斐塞特鞭笞者 | Neferset Thrasher | 3 | 4/5 | 每当本随从攻击时，对你的英雄造成3点伤害。 | [ULD_161](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/ULD_161.png) |
 | `orneryTortoise` | 暴躁的巨龟 | Ornery Tortoise | 3 | 3/5 | 战吼：对你的英雄造成5点伤害。 | [TRL_546](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/TRL_546.png) |
+| `perditionsBlade` | 毁灭之刃 | Perdition's Blade | 3 | 武器 2/2 | 战吼：造成1点伤害。连击：改为造成2点伤害。 | [EX1_133](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/EX1_133.png) [VAN_EX1_133](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_EX1_133.png) |
 | `rabidWorgen` | 狂暴的狼人 | Rabid Worgen | 3 | 3/3 | 突袭 | [GIL_113](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/GIL_113.png) |
+| `raidLeader` | 团队领袖 | Raid Leader | 3 | 2/3 | 你的其他随从拥有+1攻击力。 | [CORE_CS2_122](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_CS2_122.png) [CS2_122](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CS2_122.png) |
+| `raidLeader_vanilla` | 团队领袖 | Raid Leader | 3 | 2/2 | 你的其他随从拥有+1攻击力。 | [VAN_CS2_122](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_CS2_122.png) |
 | `razorfenHunter` | 剃刀猎手 | Razorfen Hunter | 3 | 2/3 | 战吼：召唤一个1/1的野猪。 | [CS2_196](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CS2_196.png) [VAN_CS2_196](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_CS2_196.png) |
 | `relentlessPursuit` | 冷酷追杀 | Relentless Pursuit | 3 | 法术 | 在本回合中，使你的英雄获得+4攻击力和免疫。 | [DMF_219](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/DMF_219.png) |
 | `sandDrudge` | 沙地苦工 | Sand Drudge | 3 | 3/3 | 每当你施放一个法术，召唤一个1/1并具有嘲讽的僵尸。 | [TRL_131](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/TRL_131.png) |
@@ -404,6 +447,8 @@
 | `shadowedSpirit` | 暗影之灵 | Shadowed Spirit | 3 | 4/3 | 亡语：对敌方英雄造成3点伤害。 | [LEG_CS3_013](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/LEG_CS3_013.png) [CS3_013](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CS3_013.png) |
 | `shatteredSunCleric` | 破碎残阳祭司 | Shattered Sun Cleric | 3 | 3/2 | 战吼：使一个友方随从获得+1/+1。 | [EX1_019](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/EX1_019.png) [VAN_EX1_019](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_EX1_019.png) |
 | `shieldBlock_vanilla` | 盾牌格挡 | Shield Block | 3 | 法术 | 获得5点护甲值。抽一张牌。 | [VAN_EX1_606](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_EX1_606.png) |
+| `si7Agent` | 军情七处特工 | SI:7 Agent | 3 | 3/3 | 连击：造成3点伤害。 | [CORE_EX1_134](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_EX1_134.png) [EX1_134](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/EX1_134.png) |
+| `si7Agent_vanilla` | 军情七处特工 | SI:7 Agent | 3 | 3/3 | 连击：造成2点伤害。 | [VAN_EX1_134](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_EX1_134.png) |
 | `silentKnight` | 沉默的骑士 | Silent Knight | 3 | 2/2 | 潜行 圣盾 | [AT_095](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/AT_095.png) |
 | `silverbackPatriarch` | 银背族长 | Silverback Patriarch | 3 | 1/4 | 嘲讽 | [CS2_127](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CS2_127.png) [VAN_CS2_127](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_CS2_127.png) |
 | `spawnOfNzoth` | 恩佐斯的子嗣 | Spawn of N'Zoth | 3 | 2/2 | 亡语：使你的所有随从获得+1/+1。 | [OG_256](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/OG_256.png) |
@@ -419,6 +464,7 @@
 | `troggExile` | 流亡穴居人 | Trogg Exile | 3 | 4/4 | 突袭。战吼：对你的英雄造成4点伤害。 | [TTN_832](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/TTN_832.png) |
 | `twilightFlamecaller` | 暮光烈焰召唤者 | Twilight Flamecaller | 3 | 2/2 | 战吼：对所有敌方随从造成1点伤害。 | [OG_083](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/OG_083.png) |
 | `unlicensedApothecary` | 无证药剂师 | Unlicensed Apothecary | 3 | 5/5 | 在你召唤一个随从后，对你的英雄造成5点伤害。 | [CFM_900](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CFM_900.png) |
+| `vaporize` | 蒸发 | Vaporize | 3 | 法术 | 奥秘：当一个随从攻击你的英雄，将其消灭。 | [EX1_594](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/EX1_594.png) [VAN_EX1_594](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_EX1_594.png) |
 | `volcanicPotion` | 火山药水 | Volcanic Potion | 3 | 法术 | 对所有随从造成2点伤害。 | [CFM_065](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CFM_065.png) |
 | `whelpOfTheBronze` | 青铜雏龙 | Whelp of the Bronze | 3 | 4/1 | 吸血。圣盾 | [TIME_056](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/TIME_056.png) |
 | `whelpOfTheInfinite` | 永恒雏龙 | Whelp of the Infinite | 3 | 1/4 | 剧毒。复生 | [TIME_045](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/TIME_045.png) |
@@ -440,6 +486,7 @@
 | `chillwindYeti` | 冰风雪人 | Chillwind Yeti | 4 | 4/5 |  | [CS2_182](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CS2_182.png) [VAN_CS2_182](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_CS2_182.png) [CORE_CS2_182](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_CS2_182.png) |
 | `consecration_vanilla` | 奉献 | Consecration | 4 | 法术 | 对所有敌人造成2点伤害。 | [VAN_CS2_093](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_CS2_093.png) |
 | `coolGhoul` | 酷炫的食尸鬼 | Cool Ghoul | 4 | 3/1 | 圣盾，复生 | [JAM_007](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/JAM_007.png) |
+| `crystallineGolem` | 晶石魔像 | Crystalline Golem | 4 | 2/5 | 嘲讽。复生。亡语：为你的英雄恢复3点生命值。 | [BE_861](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/BE_861.png) |
 | `cultMaster` | 诅咒教派领袖 | Cult Master | 4 | 4/2 | 在一个友方随从死亡后，抽一张牌。 | [EX1_595](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/EX1_595.png) [VAN_EX1_595](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_EX1_595.png) |
 | `darkIronDwarf` | 黑铁矮人 | Dark Iron Dwarf | 4 | 4/4 | 战吼：在本回合中，使一个随从获得+2攻击力。 | [EX1_046](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/EX1_046.png) [VAN_EX1_046](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_EX1_046.png) [CORE_EX1_046](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_EX1_046.png) |
 | `darkspearBerserker` | 暗矛狂战士 | Darkspear Berserker | 4 | 5/7 | 亡语：对你的英雄造成5点伤害。 | [BAR_027](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/BAR_027.png) |
@@ -485,6 +532,7 @@
 | `rodentNest` | 老鼠窝 | Rodent Nest | 4 | 2/2 | 亡语：召唤五只1/1的老鼠。 | [SW_455](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/SW_455.png) |
 | `rumbletuskShaker` | 暴牙震颤者 | Rumbletusk Shaker | 4 | 3/2 | 亡语：召唤一个3/2的暴牙破坏者。 | [TRL_531](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/TRL_531.png) |
 | `senjinShieldmasta` | 森金持盾卫士 | Sen'jin Shieldmasta | 4 | 3/5 | 嘲讽 | [CORE_CS2_179](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_CS2_179.png) [CS2_179](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CS2_179.png) [VAN_CS2_179](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_CS2_179.png) |
+| `shellshifter` | 变形神龟 | Shellshifter | 4 | 3/3 | 抉择：变形成为5/3并具有潜行；或者变形成为3/5并具有嘲讽。 | [UNG_101](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/UNG_101.png) |
 | `shroomBrewer` | 蘑菇酿酒师 | Shroom Brewer | 4 | 4/4 | 战吼： 恢复4点生命值。 | [LOOT_291](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/LOOT_291.png) |
 | `silvermoonGuardian` | 银月城卫兵 | Silvermoon Guardian | 4 | 3/3 | 圣盾 | [EX1_023](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/EX1_023.png) [VAN_EX1_023](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_EX1_023.png) |
 | `steelRager` | 钢铁暴怒者 | Steel Rager | 4 | 5/1 | 突袭 | [BOT_603](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/BOT_603.png) |
@@ -505,17 +553,21 @@
 | `assassinsBlade_vanilla` | 刺客之刃 | Assassin's Blade | 5 | 武器 3/4 |  | [VAN_CS2_080](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_CS2_080.png) |
 | `azureDrake` | 碧蓝幼龙 | Azure Drake | 5 | 4/5 | 法术伤害+1，战吼：抽一张牌。 | [EX1_284](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/EX1_284.png) [CORE_EX1_284](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_EX1_284.png) |
 | `azureDrake_vanilla` | 碧蓝幼龙 | Azure Drake | 5 | 4/4 | 法术伤害+1，战吼：抽一张牌。 | [VAN_EX1_284](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_EX1_284.png) |
+| `beetlemancy` | 甲虫通灵术 | Beetlemancy | 5 | 法术 | 抉择：获得12点护甲值；或者召唤两只3/3并具有嘲讽的甲虫。 | [RLK_654](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/RLK_654.png) |
 | `bigOlWhelp` | 雏龙巨婴 | Big Ol' Whelp | 5 | 5/5 | 战吼：抽一张牌。 | [DRG_054](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/DRG_054.png) |
 | `bittertideHydra` | 苦潮多头蛇 | Bittertide Hydra | 5 | 8/8 | 每当本随从受到伤害，对你的英雄造成3点伤害。 | [UNG_087](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/UNG_087.png) |
 | `bloodlust` | 嗜血 | Bloodlust | 5 | 法术 | 在本回合中，使你的所有随从获得+3攻击力。 | [CS2_046](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CS2_046.png) [VAN_CS2_046](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_CS2_046.png) [CORE_CS2_046](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_CS2_046.png) |
 | `bloodworm` | 血虫 | Bloodworm | 5 | 4/4 | 吸血 | [ICC_905](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/ICC_905.png) [CORE_ICC_905](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_ICC_905.png) |
+| `boomkin` | 暴烈枭兽 | Boomkin | 5 | 4/5 | 抉择：为你的英雄恢复8点生命值；或者造成4点伤害。 | [CORE_ONY_018](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_ONY_018.png) [ONY_018](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/ONY_018.png) |
 | `bootyBayBodyguard` | 藏宝海湾保镖 | Booty Bay Bodyguard | 5 | 5/4 | 嘲讽 | [CS2_187](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CS2_187.png) [VAN_CS2_187](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_CS2_187.png) |
 | `burningBladeAcolyte` | 火刃侍僧 | Burning Blade Acolyte | 5 | 1/1 | 亡语：召唤一个5/8并具有嘲讽的恶魔生物。 | [BAR_072](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/BAR_072.png) |
 | `chaosNova` | 混乱新星 | Chaos Nova | 5 | 法术 | 对所有随从造成4点伤害。 | [BT_235](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/BT_235.png) [CORE_BT_235](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_BT_235.png) |
 | `corruptedHealbot` | 腐化治疗机器人 | Corrupted Healbot | 5 | 6/6 | 亡语：为敌方英雄恢复8点生命值。 | [OG_147](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/OG_147.png) |
+| `crazedChemist` | 疯狂的药剂师 | Crazed Chemist | 5 | 4/4 | 连击：使一个友方随从获得+4攻击力。 | [CORE_BOT_576](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_BOT_576.png) [BOT_576](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/BOT_576.png) |
 | `dalaranCrusader` | 达拉然圣剑士 | Dalaran Crusader | 5 | 5/4 | 圣盾 | [DAL_085](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/DAL_085.png) |
 | `darkscaleHealer` | 暗鳞治愈者 | Darkscale Healer | 5 | 4/5 | 战吼：为所有友方角色恢复2点生命值。 | [DS1_055](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/DS1_055.png) [VAN_DS1_055](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_DS1_055.png) |
 | `darkshireAlchemist` | 夜色镇炼金师 | Darkshire Alchemist | 5 | 5/5 | 战吼： 恢复5点生命值。 | [OG_234](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/OG_234.png) [WON_315](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/WON_315.png) |
+| `druidOfTheClaw_vanilla` | 利爪德鲁伊 | Druid of the Claw | 5 | 4/4 | 抉择：冲锋；或者获得+2生命值并具有嘲讽。 | [VAN_EX1_165](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_EX1_165.png) |
 | `fenCreeper` | 沼泽爬行者 | Fen Creeper | 5 | 3/6 | 嘲讽 | [CS1_069](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CS1_069.png) [VAN_CS1_069](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_CS1_069.png) |
 | `flameLance` | 炎枪术 | Flame Lance | 5 | 法术 | 对一个随从造成25点伤害。 | [AT_001](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/AT_001.png) [WON_341](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/WON_341.png) |
 | `formerChamp` | 退役冠军 | Former Champ | 5 | 1/1 | 战吼：召唤一个5/5的赛场新秀。 | [TRL_151](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/TRL_151.png) |
@@ -536,10 +588,12 @@
 | `rottenApplebaum` | 腐烂的苹果树 | Rotten Applebaum | 5 | 4/6 | 嘲讽。亡语：为你的英雄恢复6点生命值。 | [GIL_667](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/GIL_667.png) [CORE_GIL_667](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_GIL_667.png) |
 | `rustyRecycler` | 生锈的回收机器人 | Rusty Recycler | 5 | 2/6 | 嘲讽，吸血 | [BOT_050](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/BOT_050.png) |
 | `saltyDog` | 熟练的水手 | Salty Dog | 5 | 7/4 |  | [GVG_070](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/GVG_070.png) |
+| `shadoPanRider` | 影踪骁骑兵 | Shado-Pan Rider | 5 | 3/7 | 连击： 获得+4攻击力。 | [AT_028](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/AT_028.png) [WON_316](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/WON_316.png) |
 | `shieldmaiden` | 盾甲侍女 | Shieldmaiden | 5 | 5/5 | 战吼： 获得5点护甲值。 | [GVG_053](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/GVG_053.png) [CORE_GVG_053](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_GVG_053.png) |
 | `silverHandKnight` | 白银之手骑士 | Silver Hand Knight | 5 | 4/4 | 战吼：召唤一个2/2的侍从。 | [CS2_151](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CS2_151.png) [VAN_CS2_151](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_CS2_151.png) |
 | `spectralKnight` | 鬼灵骑士 | Spectral Knight | 5 | 4/6 | 扰魔 | [FP1_008](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/FP1_008.png) |
 | `sprint` | 疾跑 | Sprint | 5 | 法术 | 抽四张牌。 | [CS2_077](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CS2_077.png) [CORE_CS2_077](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_CS2_077.png) |
+| `starfall` | 星辰坠落 | Starfall | 5 | 法术 | 抉择：对一个随从造成5点伤害；或者对所有敌方随从造成2点伤害。 | [NEW1_007](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/NEW1_007.png) [VAN_NEW1_007](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_NEW1_007.png) |
 | `stormpikeCommando` | 雷矛特种兵 | Stormpike Commando | 5 | 4/2 | 战吼：造成2点伤害。 | [CS2_150](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CS2_150.png) [VAN_CS2_150](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_CS2_150.png) |
 | `stranglethornTiger` | 荆棘谷猛虎 | Stranglethorn Tiger | 5 | 5/5 | 潜行 | [CORE_EX1_028](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_EX1_028.png) [EX1_028](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/EX1_028.png) [VAN_EX1_028](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_EX1_028.png) |
 | `templeEnforcer` | 圣殿执行者 | Temple Enforcer | 5 | 5/6 | 战吼：使一个友方随从获得+3生命值。 | [EX1_623](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/EX1_623.png) [CORE_EX1_623](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_EX1_623.png) |
@@ -554,10 +608,12 @@
 | `avengingWrath` | 复仇之怒 | Avenging Wrath | 6 | 法术 | 造成8点伤害，随机分配到所有敌人身上。 | [EX1_384](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/EX1_384.png) [VAN_EX1_384](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_EX1_384.png) |
 | `blizzard` | 暴风雪 | Blizzard | 6 | 法术 | 对所有敌方随从造成2点伤害，并使其冻结。 | [CORE_CS2_028](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_CS2_028.png) [CS2_028](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CS2_028.png) [VAN_CS2_028](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_CS2_028.png) |
 | `boulderfistOgre` | 石拳食人魔 | Boulderfist Ogre | 6 | 6/7 |  | [Core_CS2_200](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/Core_CS2_200.png) [CS2_200](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CS2_200.png) [VAN_CS2_200](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_CS2_200.png) |
-| `cairneBloodhoof` | 凯恩·血蹄 | Cairne Bloodhoof | 6 | 4/5 | 亡语：召唤一个4/5的贝恩·血蹄。 | [VAN_EX1_110](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_EX1_110.png) |
+| `cairneBloodhoof` | 凯恩·血蹄 | Cairne Bloodhoof | 6 | 5/5 | 嘲讽。亡语：召唤一个5/5的贝恩·血蹄。 | [CORE_EX1_110](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_EX1_110.png) [EX1_110](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/EX1_110.png) |
+| `cairneBloodhoof_vanilla` | 凯恩·血蹄 | Cairne Bloodhoof | 6 | 4/5 | 亡语：召唤一个4/5的贝恩·血蹄。 | [VAN_EX1_110](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_EX1_110.png) |
 | `cityArchitect` | 城市建筑师 | City Architect | 6 | 4/4 | 战吼： 召唤两个0/5并具有嘲讽的城堡石墙。 | [SW_076](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/SW_076.png) |
 | `corruptedAshbringer` | 堕落的灰烬使者 | Corrupted Ashbringer | 6 | 武器 5/2 | 吸血 | [RLK_067](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/RLK_067.png) [LEG_RLK_067](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/LEG_RLK_067.png) |
 | `dragonmawSkyStalker` | 龙喉巡天者 | Dragonmaw Sky Stalker | 6 | 5/6 | 亡语：召唤一个3/4的龙骑士。 | [BT_726](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/BT_726.png) |
+| `druidOfTheClaw` | 利爪德鲁伊 | Druid of the Claw | 6 | 4/6 | 抉择：变形成为7/6并具有突袭；或者变形成为4/9并具有嘲讽。 | [EX1_165](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/EX1_165.png) [CORE_EX1_165](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_EX1_165.png) |
 | `eccentricScribe` | 古怪的铭文师 | Eccentric Scribe | 6 | 6/4 | 亡语：召唤四个1/1的复仇卷轴。 | [DAL_566](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/DAL_566.png) |
 | `evasiveWyrm` | 辟法巨龙 | Evasive Wyrm | 6 | 5/4 | 突袭。圣盾。扰魔 | [CORE_DRG_079](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_DRG_079.png) [DRG_079](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/DRG_079.png) |
 | `evergreenStag` | 常青雄鹿 | Evergreen Stag | 6 | 6/7 | 扰魔。吸血。嘲讽 | [EDR_272](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/EDR_272.png) |
@@ -572,6 +628,7 @@
 | `judiciousJunior` | 踏实的大三学姐 | Judicious Junior | 6 | 4/9 | 吸血 | [SCH_712](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/SCH_712.png) |
 | `khartutDefender` | 卡塔图防御者 | Khartut Defender | 6 | 3/4 | 嘲讽，复生。亡语：为你的英雄恢复3点生命值。 | [ULD_208](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/ULD_208.png) |
 | `layOnHands` | 圣疗术 | Lay on Hands | 6 | 法术 | 恢复8点生命值，抽三张牌。 | [EX1_354](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/EX1_354.png) [WON_048](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/WON_048.png) |
+| `lightshowerElemental` | 光沐元素 | Lightshower Elemental | 6 | 6/6 | 嘲讽。亡语：为所有友方角色恢复8点生命值。 | [CORE_BAR_310](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_BAR_310.png) [BAR_310](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/BAR_310.png) |
 | `lordOfTheArena` | 竞技场主宰 | Lord of the Arena | 6 | 6/5 | 嘲讽 | [CS2_162](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CS2_162.png) [VAN_CS2_162](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_CS2_162.png) |
 | `maexxna` | 迈克斯纳 | Maexxna | 6 | 2/8 | 剧毒 | [FP1_010](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/FP1_010.png) |
 | `mechanicalWhelp` | 机械雏龙 | Mechanical Whelp | 6 | 2/2 | 亡语：召唤一个7/7的机械巨龙。 | [BOT_066](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/BOT_066.png) |
@@ -582,6 +639,7 @@
 | `safeguard` | 机械保险箱 | Safeguard | 6 | 4/5 | 嘲讽，亡语：召唤一个0/5并具有嘲讽的保险柜。 | [DAL_088](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/DAL_088.png) |
 | `savannahHighmane` | 长鬃草原狮 | Savannah Highmane | 6 | 7/5 | 亡语：召唤两只2/2的土狼。 | [EX1_534](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/EX1_534.png) [CORE_EX1_534](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_EX1_534.png) |
 | `savannahHighmane_vanilla` | 长鬃草原狮 | Savannah Highmane | 6 | 6/5 | 亡语：召唤两只2/2的土狼。 | [VAN_EX1_534](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_EX1_534.png) |
+| `sewerImp` | 下水道小鬼 | Sewer Imp | 6 | 4/6 | 嘲讽。亡语：对所有敌人造成2点伤害。 | [JAIL_007](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/JAIL_007.png) |
 | `shieldOfAskara` | 阿斯卡拉之盾 | Shield of Askara | 6 | 4/8 | 嘲讽 吸血。圣盾 | [GDB_452](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/GDB_452.png) |
 | `silverfuryStalwart` | 银怒坚兵 | Silverfury Stalwart | 6 | 4/8 | 突袭。扰魔。嘲讽 | [RLK_602](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/RLK_602.png) |
 | `starfire` | 星火术 | Starfire | 6 | 法术 | 造成5点伤害。抽一张牌。 | [EX1_173](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/EX1_173.png) [VAN_EX1_173](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_EX1_173.png) |
@@ -593,6 +651,9 @@
 | `windfuryHarpy` | 风怒鹰身人 | Windfury Harpy | 6 | 4/5 | 风怒 | [EX1_033](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/EX1_033.png) [VAN_EX1_033](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_EX1_033.png) |
 | `allTerrainVoidhound` | 全地形虚空猎犬 | All Terrain Voidhound | 7 | 5/8 | 每当本随从攻击时，使你的英雄在本回合中获得+5攻击力。 | [VAC_930](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAC_930.png) |
 | `amaniWarBear` | 阿曼尼战熊 | Amani War Bear | 7 | 5/7 | 突袭 嘲讽 | [TRL_550](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/TRL_550.png) |
+| `ancientOfLore` | 知识古树 | Ancient of Lore | 7 | 7/7 | 抉择：抽两张牌；或者恢复7点生命值。 | [NEW1_008](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/NEW1_008.png) [CORE_NEW1_008](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_NEW1_008.png) |
+| `ancientOfLore_vanilla` | 知识古树 | Ancient of Lore | 7 | 5/5 | 抉择：抽两张牌；或者恢复5点生命值。 | [VAN_NEW1_008](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_NEW1_008.png) |
+| `ancientOfWar` | 战争古树 | Ancient of War | 7 | 5/5 | 抉择： +5攻击力；或者+5生命值并具有嘲讽。 | [EX1_178](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/EX1_178.png) [VAN_EX1_178](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_EX1_178.png) [CORE_EX1_178](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_EX1_178.png) |
 | `bloodTrollSapper` | 鲜血巨魔工兵 | Blood Troll Sapper | 7 | 5/8 | 在一个友方随从死亡后，对敌方英雄造成2点伤害。 | [TRL_257](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/TRL_257.png) |
 | `bogCreeper` | 毒沼爬行者 | Bog Creeper | 7 | 6/8 | 嘲讽 | [OG_153](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/OG_153.png) |
 | `bonechewerVanguard` | 噬骨先锋 | Bonechewer Vanguard | 7 | 4/10 | 嘲讽 每当本随从受到伤害，便获得+2攻击力。 | [BT_716](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/BT_716.png) |
@@ -622,6 +683,7 @@
 | `warGolem` | 作战傀儡 | War Golem | 7 | 7/7 |  | [CS2_186](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CS2_186.png) [VAN_CS2_186](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_CS2_186.png) |
 | `wastelandScorpid` | 废土巨蝎 | Wasteland Scorpid | 7 | 3/9 | 剧毒 | [ULD_194](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/ULD_194.png) |
 | `wingedGuardian` | 飞翼守护者 | Winged Guardian | 7 | 6/8 | 嘲讽。复生。扰魔 | [YOD_003](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/YOD_003.png) |
+| `wispsOfTheOldGods` | 上古之神的小精灵 | Wisps of the Old Gods | 7 | 法术 | 抉择：召唤七个1/1的小精灵；或者使你的所有随从获得+2/+2。 | [OG_195](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/OG_195.png) |
 | `wrappedGolem` | 被缚的魔像 | Wrapped Golem | 7 | 7/5 | 复生 在你的回合结束时，召唤一只1/1并具有嘲讽的甲虫。 | [ULD_215](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/ULD_215.png) |
 | `alakirTheWindlord` | 风领主奥拉基尔 | Al'Akir the Windlord | 8 | 3/6 | 冲锋，圣盾，嘲讽，风怒 | [NEW1_010](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/NEW1_010.png) [CORE_NEW1_010](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/CORE_NEW1_010.png) |
 | `alakirTheWindlord_vanilla` | 风领主奥拉基尔 | Al'Akir the Windlord | 8 | 3/5 | 冲锋，圣盾，嘲讽，风怒 | [VAN_NEW1_010](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/VAN_NEW1_010.png) |
@@ -640,6 +702,7 @@
 | `tidalRevenant` | 潮汐亡魂 | Tidal Revenant | 8 | 5/8 | 战吼：造成5点伤害。获得8点护甲值。 | [TID_716](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/TID_716.png) |
 | `violetWurm` | 紫色岩虫 | Violet Wurm | 8 | 7/7 | 亡语：召唤七只1/1的肉虫。 | [LOOT_153](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/LOOT_153.png) |
 | `walkingFountain` | 活动喷泉 | Walking Fountain | 8 | 4/8 | 吸血，突袭，风怒 | [DAL_047](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/DAL_047.png) |
+| `avatarOfDestruction` | 毁灭化身 | Avatar of Destruction | 9 | 9/9 | 嘲讽。亡语：对所有敌方随从造成9点伤害。 | [FIR_778](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/FIR_778.png) |
 | `bullDozer` | 机械推土牛 | Bull Dozer | 9 | 9/7 | 圣盾 | [BOT_534](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/BOT_534.png) |
 | `burlyShovelfist` | 推土壮汉 | Burly Shovelfist | 9 | 9/9 | 突袭 | [DAL_760](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/DAL_760.png) |
 | `fizzyElemental` | 泡沫元素 | Fizzy Elemental | 9 | 10/10 | 突袭 嘲讽 | [DMF_059](https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/DMF_059.png) |

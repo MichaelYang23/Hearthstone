@@ -224,7 +224,8 @@ def plain(text: str, cjk: bool = False) -> str:
 
     Chinese text has no spaces between words, so there a line break is dropped,
     except after a bold keyword ("<b>嘲讽</b>\\n<b>圣盾</b>")."""
-    text = text or ""
+    # A stray "&" follows some bold headings in both locales ("<b>Deathrattle:</b>& Summon ...").
+    text = (text or "").replace("</b>&", "</b>")
     if cjk:
         text = text.replace("</b>\n", "</b> ").replace("\n", "")
     text = re.sub(r"<[^>]+>", "", text)
@@ -452,12 +453,14 @@ SUMMON = re.compile(rf"summon ({'|'.join(COUNT_WORDS)}) (\d+)/(\d+) ([a-z' -]+?)
                     rf"(?: with ({_KW}(?:(?:, |,? and ){_KW})*))?( for your opponent)?")
 # Mechanics that may appear on an imported card. Anything else rules the card out.
 MINION_MECHANICS = {m for m, _ in KEYWORDS.values()} | {"SPELLPOWER", "BATTLECRY", "DEATHRATTLE", "FREEZE",
-                                                     "TRIGGER_VISUAL"}
+                                                     "TRIGGER_VISUAL", "AURA", "ADJACENT_BUFF"}
 SPELL_MECHANICS = {"FREEZE"}
 WEAPON_MECHANICS = {m for m, _ in WEAPON_KEYWORDS.values()} | {"BATTLECRY", "DEATHRATTLE", "FREEZE"}
 # Split-damage spells carry ImmuneToSpellpower: spell damage adds missiles instead.
 RANDOM_SPELL_MECHANICS = {"ImmuneToSpellpower"}
-ALLOWED_MECHANICS = MINION_MECHANICS | SPELL_MECHANICS | RANDOM_SPELL_MECHANICS | WEAPON_MECHANICS
+# Combo, Choose One and Secret are handled before the card's type (see `translate`).
+CARD_MECHANICS = {"COMBO", "CHOOSE_ONE", "SECRET"}
+ALLOWED_MECHANICS = MINION_MECHANICS | SPELL_MECHANICS | RANDOM_SPELL_MECHANICS | WEAPON_MECHANICS | CARD_MECHANICS
 
 BOLD_KEYWORD = re.compile(r"\s*<b>([^<:]+)</b>[.,]?")
 
@@ -540,12 +543,24 @@ def parse_reaction(c: str, owner: str = "") -> tuple[str, list] | None:
     return None
 
 
+# Auras: text -> Lean `Aura`. Only attack and spell cost auras are modelled.
+AURAS = [
+    (r"adjacent minions have \+(\d+) attack\.", lambda m: f".adjacentAtk {m[1]}"),
+    (r"your other minions have \+(\d+) attack\.", lambda m: f".othersAtk {m[1]}"),
+    (r"your spells cost \((\d+)\) less \(but not less than 1\)\.", lambda m: f".spellCost {m[1]} true"),
+    (r"your spells cost \((\d+)\) less\.", lambda m: f".spellCost {m[1]} false"),
+]
+
+
 def minion_effect(rest: str, owner: str = "") -> tuple[str, object] | None | bool:
-    """The battlecry, deathrattle or trigger of a minion text without its keywords:
-    ("battlecry", clauses) / ("deathrattle", clauses) / ("trigger", (event, reaction, hits)),
-    False for no text, None if unsupported."""
+    """The battlecry, deathrattle, trigger or aura of a minion text without its keywords:
+    ("battlecry", clauses) / ("deathrattle", clauses) / ("trigger", (event, reaction, hits)) /
+    ("aura", Lean aura), False for no text, None if unsupported."""
     if not rest:
         return False
+    for pattern, make in AURAS:
+        if m := re.fullmatch(pattern, rest):
+            return "aura", make(m)
     for head in ("battlecry", "deathrattle"):
         if rest.startswith(head + ": "):
             clauses = parse_effect(rest[len(head) + 2:], owner)
@@ -578,16 +593,29 @@ def translate(card: dict) -> Translation | None:
     if any(k in card for k in ("overload", "hideStats", "hideCost", "questReward")):
         return None
     mechanics = set(card.get("mechanics", []))
-    raw = card.get("text", {}).get("enUS", "")
+    raw = card.get("text", {}).get("enUS", "").replace("</b>&", "</b>")  # see `plain`
     text = plain(raw).lower()
     # The two texts must carry the same numbers: guards against one locale missing a
     # sentence (one printing's English text lacks the "Gain 3 Armor to upgrade" note).
     zh = plain(card.get("text", {}).get("zhCN", ""), cjk=True)
-    # Small counts are written in Chinese numerals there: "抽两张牌" (draw 2 cards).
-    zh = re.sub(r"([二两三四五六七八九十])张", lambda m: f"{ZH_NUMERALS[m[1]]}张", zh)
+    # Card draws are written in Chinese numerals there: "抽两张牌" (draw 2 cards). Other counts
+    # are words in English too ("plays three cards" / "使用三张牌").
+    zh = re.sub(r"抽([二两三四五六七八九十])张", lambda m: f"抽{ZH_NUMERALS[m[1]]}张", zh)
     if sorted(re.findall(r"\d+", text)) != sorted(re.findall(r"\d+", zh)):
         return None
+    if "COMBO" in mechanics:
+        return translate_combo(card, raw, mechanics - {"COMBO"})
+    if "CHOOSE_ONE" in mechanics:
+        return translate_choose(card, raw, mechanics - {"CHOOSE_ONE"})
+    if "SECRET" in mechanics:
+        return translate_secret(card, raw, mechanics - {"SECRET"})
+    return translate_plain(card, raw, mechanics)
 
+
+def translate_plain(card: dict, raw: str, mechanics: set) -> Translation | None:
+    """A card without Combo, Choose One or Secret, from its raw English text and mechanics.
+    Combo and Choose One cards are translated by rewriting them into such texts."""
+    text = plain(raw).lower()
     if card["type"] == "WEAPON":
         return translate_weapon(card, raw, mechanics)
 
@@ -639,9 +667,12 @@ def translate(card: dict) -> Translation | None:
     head, payload = effect if effect else (None, None)
     clauses = payload if head in ("battlecry", "deathrattle") else []
     hits = hits_of(clauses) + (payload[2] if head == "trigger" else [])
-    for h, mech in (("battlecry", "BATTLECRY"), ("deathrattle", "DEATHRATTLE"), ("trigger", "TRIGGER_VISUAL")):
+    for h, mech in (("battlecry", "BATTLECRY"), ("deathrattle", "DEATHRATTLE"), ("trigger", "TRIGGER_VISUAL"),
+                    ("aura", "AURA")):
         if (head == h) != (mech in mechanics):
             return None
+    if ("ADJACENT_BUFF" in mechanics) != (head == "aura" and payload.startswith(".adjacentAtk")):
+        return None
     if ("FREEZE" in mechanics) != (("freeze",) in hits):
         return None
     # Damage dealt by a minion's own effect would trigger its lifesteal / poisonous and
@@ -651,6 +682,8 @@ def translate(card: dict) -> Translation | None:
         return None
     if head == "trigger":
         fields.append(f"trigger := some {{ event := .{payload[0]}, reaction := {payload[1]} }}")
+    elif head == "aura":
+        fields.append(f"aura := some ({payload})")
     elif head:
         fields.append(f"{head} := some ({lean_effect(clauses)})")
     return Translation(".minion { " + ", ".join(fields) + " }")
@@ -705,6 +738,196 @@ def translate_weapon(card: dict, raw: str, mechanics: set) -> Translation | None
     if deathrattle:
         fields.append(f"deathrattle := some ({lean_effect(deathrattle)})")
     return Translation(".weapon { " + ", ".join(fields) + " }")
+
+
+# ---------------------------------------------------------------------------
+# Combo, Choose One, Secret
+# ---------------------------------------------------------------------------
+# A Combo or Choose One card is two cards in one (Lean `.combo base combo` / `.choose a b`).
+# Each half is written out as a plain card text (and its mechanics) and translated by
+# `translate_plain`, so it passes the same checks as any other card.
+
+def variant(card: dict, atk: int = 0, hp: int = 0) -> dict:
+    """The card with its attack / health raised (a minion's "Gain +1/+1", a weapon's "+2 Attack")."""
+    v = dict(card)
+    if atk:
+        v["attack"] = card["attack"] + atk
+    if hp:
+        v["health"] = card["health"] + hp
+    return v
+
+
+def stat_gain(text: str) -> tuple[int, int] | None:
+    """"gain +1/+1." / "gain +2 attack." -> (attack, health)."""
+    if m := re.fullmatch(r"gain \+(\d+)/\+(\d+)\.", text):
+        return int(m[1]), int(m[2])
+    if m := re.fullmatch(r"gain \+(\d+) (attack|health)\.", text):
+        return (int(m[1]), 0) if m[2] == "attack" else (0, int(m[1]))
+    return None
+
+
+def translate_combo(card: dict, raw: str, mechanics: set) -> Translation | None:
+    """"<base> Combo: <extra>": the combo half is played when another card was played earlier
+    this turn. Three shapes:
+    * "Combo: Gain +1/+1." (minion) / "Combo: Gain +2 Attack." (weapon): bigger stats;
+    * "Deal $2 damage. Combo: Deal $4 damage instead.": the base text with the other number
+      (the "instead" text, numbers aside, must be part of the base text: "deal 2 instead");
+    * "Combo: Deal 2 damage." (minion: a battlecry) / "Deal $1 damage. Combo: Draw a card."
+      (spell): the base effect, then the extra one."""
+    m = re.fullmatch(r"(.*?)\s*<b>Combo:</b>\s*(.*)", raw.replace("[x]", ""), re.S)
+    if m is None:
+        return None
+    base_raw, extra_raw = m[1], m[2]
+    extra = plain(extra_raw).lower()
+    combo_card, combo_raw, combo_mech = card, None, mechanics
+    if (gain := stat_gain(extra)) and card["type"] in ("MINION", "WEAPON"):
+        if card["type"] == "WEAPON" and gain[1]:
+            return None
+        combo_card, combo_raw = variant(card, *gain), base_raw
+    elif extra.endswith(" instead."):
+        core = extra[:-len(" instead.")]
+        nums, extra_nums = re.findall(r"\d+", base_raw), re.findall(r"\d+", core)
+        if len(nums) != 1 or len(extra_nums) != 1 or ("$" in base_raw) != ("$" in extra_raw) or \
+                re.sub(r"\d+", "N", core) not in re.sub(r"\d+", "N", plain(base_raw).lower()):
+            return None
+        combo_raw = re.sub(r"\d+", extra_nums[0], base_raw, count=1)
+    elif card["type"] == "SPELL":
+        if not base_raw:
+            return None
+        combo_raw = base_raw + " " + extra_raw
+    else:
+        # A minion's or weapon's extra effect is a battlecry, after its own battlecry if any.
+        _, rest = leading_keywords(base_raw)
+        rest = plain(rest).lower()
+        if not rest:
+            combo_raw, combo_mech = base_raw + " <b>Battlecry:</b> " + extra_raw, mechanics | {"BATTLECRY"}
+        elif rest.startswith("battlecry: "):
+            combo_raw = base_raw + " " + extra_raw
+        else:
+            return None
+    base = translate_plain(card, base_raw, mechanics)
+    combo = translate_plain(combo_card, combo_raw, combo_mech)
+    if base is None or combo is None:
+        return None
+    return Translation(f".combo ({base.kind}) ({combo.kind})")
+
+
+# Choose One options that leave out words the other option states.
+CHOOSE_FIXES = {
+    # Wrath: "Deal $3 damage to a minion; or $1 damage and draw a card."
+    "1 damage and draw a card.": "Deal $1 damage to a minion. Draw a card.",
+    # Starfall: "Deal $5 damage to a minion; or $2 damage to all enemy minions."
+    "2 damage to all enemy minions.": "Deal $2 damage to all enemy minions.",
+}
+# A minion's option that turns it into another minion: "Transform into a 7/6 with Rush",
+# "a 2/5 minion", "a 1/3 Turtle with Taunt".
+TRANSFORM = re.compile(rf"(?:transform into )?a (\d+)/(\d+)(?: (?!with\b)[a-z]+)?(?: with ({_KW}))?\.")
+
+
+def choose_minion(card: dict, keywords: list[str], option: str, mechanics: set) -> Translation | None:
+    """One option of a Choose One minion: a transformation, bigger stats and keywords
+    ("+5 Health and Taunt"), or a battlecry ("Draw 2 cards")."""
+    text = plain(option).lower()
+    bold = "".join(f"<b>{k}</b> " for k in keywords)
+    if m := TRANSFORM.fullmatch(text):
+        # The new minion has the stats and keywords the option states, and nothing else.
+        if keywords or mechanics:
+            return None
+        kws = [m[3]] if m[3] else []
+        v = dict(card, attack=int(m[1]), health=int(m[2]))
+        return translate_plain(v, "".join(f"<b>{k}</b> " for k in kws), {KEYWORDS[k][0] for k in kws})
+    parts = text[:-1].split(" and ") if text.endswith(".") else []
+    atk = hp = 0
+    kws = []
+    for part in parts:
+        if m := re.fullmatch(r"\+(\d+) (attack|health)", part):
+            atk, hp = (atk + int(m[1]), hp) if m[2] == "attack" else (atk, hp + int(m[1]))
+        elif part in KEYWORDS:
+            kws.append(part)
+        else:
+            break
+    else:
+        if parts:
+            return translate_plain(variant(card, atk, hp), bold + "".join(f"<b>{k}</b> " for k in kws),
+                                   mechanics | {KEYWORDS[k][0] for k in kws})
+    return translate_plain(card, bold + "<b>Battlecry:</b> " + option, mechanics | {"BATTLECRY"})
+
+
+def translate_choose(card: dict, raw: str, mechanics: set) -> Translation | None:
+    """"Choose One - A; or B.": the player picks A or B when playing the card."""
+    keywords, rest = leading_keywords(raw)
+    heads = [i for i, k in enumerate(keywords) if k in ("choose one", "choose one -")]
+    if len(heads) != 1:
+        return None
+    # Bold keywords after the heading belong to the first option: "Choose One - <b>Charge</b>; or ..."
+    keywords, rest = keywords[:heads[0]], "".join(f"<b>{k}</b> " for k in keywords[heads[0] + 1:]) + rest
+    options = re.split(r";\s*or\s+", re.sub(r"^\s*-\s*", "", rest))
+    if len(options) != 2:
+        return None
+    options = [options[0].strip() + ".", options[1].strip()]
+    options = [CHOOSE_FIXES.get(plain(o).lower(), o) for o in options]
+    if card["type"] == "SPELL" and not keywords:
+        halves = [translate_plain(card, o, mechanics) for o in options]
+    elif card["type"] == "MINION":
+        halves = [choose_minion(card, keywords, o, mechanics) for o in options]
+    else:
+        return None
+    if None in halves:
+        return None
+    return Translation(f".choose ({halves[0].kind}) ({halves[1].kind})")
+
+
+# Secret conditions (from the secret's owner's point of view) -> Lean `SecretTrigger`.
+SECRET_TRIGGERS = {
+    "when your opponent casts a spell": "spellCast",
+    "after your opponent casts a spell": "afterSpell",
+    "after your opponent plays a minion": "minionPlayed",
+    "when an enemy attacks": "attacked",
+    "when your hero is attacked": "heroAttacked",
+    "as soon as your hero is attacked": "heroAttacked",
+    "when a minion attacks your hero": "minionAttacksHero",
+    "when one of your minions is attacked": "minionAttacked",
+    "when your hero takes fatal damage": "fatalDamage",
+    "after your opponent plays three cards in a turn": "thirdCard",
+}
+# Conditions with a minion that "it" refers to: the minion played, the minion attacking.
+IT_TRIGGERS = {"minionPlayed", "minionAttacksHero"}
+
+
+def translate_secret(card: dict, raw: str, mechanics: set) -> Translation | None:
+    """"Secret: <condition>, <action>." The action is one of the secret actions of the engine
+    ("Counter it", "destroy it", "deal $4 damage to it", "summon a 2/1 Defender as the new
+    target", "prevent it and become Immune this turn") or an untargeted effect, resolved for
+    the secret's owner ("deal $2 damage to all enemies", "summon three 1/1 Snakes")."""
+    if card["type"] != "SPELL" or mechanics or "spellDamage" in card:
+        return None
+    m = re.fullmatch(r"secret: (.*?), (.*)\.", plain(raw).lower())
+    if m is None or m[1] not in SECRET_TRIGGERS:
+        return None
+    trigger, action = SECRET_TRIGGERS[m[1]], m[2]
+    # Every damage number must be marked "$": the owner's spell damage applies to it.
+    if any(not mark.startswith("$") for mark in damage_marks(raw)):
+        return None
+    if action == "counter it" and trigger == "spellCast":
+        lean = ".counter"
+    elif action == "prevent it and become immune this turn" and trigger == "fatalDamage":
+        lean = ".preventFatal"
+    elif action == "destroy it" and trigger in IT_TRIGGERS:
+        lean = ".destroyIt"
+    elif (d := re.fullmatch(r"deal (\d+) damage to it", action)) and trigger in IT_TRIGGERS:
+        lean = f".damageIt {d[1]}"
+    elif r := re.fullmatch(r"summon a (\d+)/(\d+) ([a-z' -]+?) as the new target", action):
+        tok = find_token(r[3], 1, int(r[1]), int(r[2]), [], card["id"])
+        if tok is None or trigger != "attacked":
+            return None
+        lean = f".redirect Tokens.{tok}"
+    else:
+        clauses = parse_effect(action + ".", card["id"])
+        if clauses is None or any(c[0] == "target" for c in clauses):
+            return None
+        lean = f".effect ({lean_effect(clauses)})"
+    name = lean_string(card["name"]["zhCN"])
+    return Translation(f".secret {{ name := {name}, trigger := .{trigger}, action := {lean} }}")
 
 
 # ---------------------------------------------------------------------------
@@ -889,8 +1112,13 @@ def render_lean(entries: list[Entry], hero_powers: list[tuple[str, dict, str]], 
         "按站位而不是按打出顺序结算，召唤的随从总是放在最右边。吸血、剧毒、潜行在引擎里只在战斗中",
         "起作用，所以战吼、亡语或触发器会造成伤害的吸血、剧毒、潜行随从没有收录。",
         "",
+        "连击牌和抉择牌写成两半（`.combo 平时 连击` / `.choose 第一种 第二种`），每一半都按普通卡牌的模板",
+        "翻译：随从的连击效果写成战吼，「连击：获得+1/+1」写成更高的身材；抉择「变形成为……」的随从",
+        "保留原来的卡名。奥秘写成 `.secret`，它的 `name` 也是中文卡名（同名的奥秘不能同时生效）。",
+        "",
         "召唤的衍生物在 `Tokens` 里：它的描述必须只有引擎支持的关键词，",
         "而且数据里同名同身材的衍生物必须只有这一种（见 `scripts/import_cards.py` 的 `find_token`）。",
+        "描述里的名字和衍生物真名不一样的（豹子戏法「召唤一只4/2的猎豹」召唤的是「绅士豹」）没有收录。",
         "",
         "`HeroPowers` 是各职业的基本英雄技能（和它们的升级版）中引擎能表示的那些；",
         "英雄技能装备的武器在 `Weapons` 里。英雄技能的伤害不受法术伤害影响。",
@@ -1030,10 +1258,15 @@ def render_coverage(cards: list[dict], entries: list[Entry], hero_powers: list[d
     for t, n in by_type.most_common():
         got = sum(1 for p in imported if p["type"] == t)
         L.append(f"| {TYPE_ZH.get(t, t)} | {n} | {got} |")
+    special = Counter(label for e in entries for p in e.cards
+                      for prefix, label in ((".combo", "连击"), (".choose", "抉择"), (".secret", "奥秘"))
+                      if e.kind.startswith(prefix))
+    special["光环随从"] = sum(len(e.cards) for e in entries if "aura := some" in e.kind)
     L += [
         "",
         f"已收录 {len(imported)} 张（{len(entries)} 个定义；同一张卡的不同版本合并成一个定义）："
-        + "，".join(f"{k} {v} 张" for k, v in imp_type.most_common()) + "。",
+        + "，".join(f"{k} {v} 张" for k, v in imp_type.most_common()) + "。"
+        + "其中" + "，".join(f"{k} {special[k]} 张" for k in ("连击", "抉择", "奥秘", "光环随从")) + "。",
         "",
         "## 下一步加什么机制",
         "",

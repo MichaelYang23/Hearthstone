@@ -209,6 +209,20 @@ structure Trigger where
   reaction : Reaction
   deriving Repr, DecidableEq
 
+/--
+光环：随从在场上时持续生效，离场就失效。光环不改动随从本身的数据，
+而是在需要时现算（`Rules.lean` 的 `Player.boosted`、`Player.costOf`），所以随从死亡、
+位置变化之后光环自动更新。目前只实现了改变攻击力和法术费用的光环。
+-/
+inductive Aura where
+  /-- 相邻的随从 +`n` 攻击力 -/
+  | adjacentAtk (n : Nat)
+  /-- 你的其他随从 +`n` 攻击力 -/
+  | othersAtk (n : Nat)
+  /-- 你的法术的法力值消耗减少 `n` 点；`atLeastOne` 为真时，不会因此少于 1 点 -/
+  | spellCost (n : Nat) (atLeastOne : Bool)
+  deriving Repr, DecidableEq
+
 /-- 随从牌上印的属性 -/
 structure MinionSpec where
   atk : Nat
@@ -241,6 +255,8 @@ structure MinionSpec where
   deathrattle : Option Effect := none
   /-- 触发器（「每当……」「在你的回合结束时」） -/
   trigger : Option Trigger := none
+  /-- 光环 -/
+  aura : Option Aura := none
   deriving Repr, DecidableEq
 
 /-- 装备着的武器 -/
@@ -269,7 +285,7 @@ structure WeaponSpec where
   lifesteal : Bool := false
   poisonous : Bool := false
   immuneAttacking : Bool := false
-  /-- 战吼：装备之后结算 -/
+  /-- 战吼：先结算战吼，再装备（原来的武器这时才被摧毁） -/
   battlecry : Option Effect := none
   deathrattle : Option Effect := none
   deriving Repr, DecidableEq
@@ -298,13 +314,83 @@ inductive RandomEffect where
   | missiles (k : Nat)
   deriving Repr, DecidableEq
 
+/-- 奥秘的触发条件，从奥秘拥有者的视角来说。奥秘只在对手的回合触发。 -/
+inductive SecretTrigger where
+  /-- 当你的对手施放一个法术时（法术结算之前） -/
+  | spellCast
+  /-- 在你的对手施放一个法术之后 -/
+  | afterSpell
+  /-- 在你的对手打出一张随从牌之后（战吼之后） -/
+  | minionPlayed
+  /-- 当一个敌人攻击时（随从或英雄，攻击任何目标） -/
+  | attacked
+  /-- 当你的英雄受到攻击时 -/
+  | heroAttacked
+  /-- 当一个随从攻击你的英雄时 -/
+  | minionAttacksHero
+  /-- 当你的一个随从受到攻击时 -/
+  | minionAttacked
+  /-- 当你的英雄受到致命伤害时 -/
+  | fatalDamage
+  /-- 在你的对手在一回合中打出第三张牌之后 -/
+  | thirdCard
+  deriving Repr, DecidableEq
+
+/-- 奥秘触发后做什么。「它」指触发奥秘的那个随从（攻击者、刚打出的随从）。 -/
+inductive SecretAction where
+  /-- 反制这个法术：法术没有任何效果（法力和这张牌照样消耗） -/
+  | counter
+  /-- 阻止这次伤害，你的英雄本回合免疫 -/
+  | preventFatal
+  /-- 消灭它 -/
+  | destroyIt
+  /-- 对它造成 `n` 点伤害 -/
+  | damageIt (n : Nat)
+  /-- 召唤一个衍生物 `token`，作为这次攻击的新目标 -/
+  | redirect (token : Token)
+  /-- 结算一个不指定目标的效果（以奥秘拥有者的视角） -/
+  | effect (e : Effect)
+  deriving Repr, DecidableEq
+
+/-- 奥秘：打出后暗中生效，在对手的回合满足条件时触发一次，然后消失 -/
+structure Secret where
+  name : String
+  trigger : SecretTrigger
+  action : SecretAction
+  deriving Repr, DecidableEq
+
 inductive CardKind where
   | minion (spec : MinionSpec)
   | spell (effect : Effect)
   /-- 随机法术（不需要目标）。确定性引擎（`Rules.lean`）不打出它，见 `Random.lean`。 -/
   | randomSpell (effect : RandomEffect)
   | weapon (spec : WeaponSpec)
+  /-- 奥秘（一种法术） -/
+  | secret (secret : Secret)
+  /-- 连击：这回合之前已经打出过牌时，按 `combo` 打出，否则按 `base` 打出 -/
+  | combo (base combo : CardKind)
+  /-- 抉择：打出时选择按 `first` 还是按 `second` 打出 -/
+  | choose (first second : CardKind)
   deriving Repr, DecidableEq
+
+/-- 实际按哪一种打出：连击看这回合之前是否打出过牌（`combo`），抉择看玩家的选择（`choice`）。
+只展开一层：连击和抉择不能嵌套（嵌套的牌打不出来）。 -/
+def CardKind.select (combo choice : Bool) : CardKind → CardKind
+  | .combo b c => if combo then c else b
+  | .choose a b => if choice then b else a
+  | k => k
+
+/-- 是不是抉择牌（只有抉择牌可以选第二种） -/
+def CardKind.isChoose : CardKind → Bool
+  | .choose _ _ => true
+  | _ => false
+
+/-- 是不是法术（法术减费光环对它生效） -/
+def CardKind.isSpell : CardKind → Bool
+  | .spell _ | .randomSpell _ | .secret _ => true
+  | .combo b _ => b.isSpell
+  | .choose a _ => a.isSpell
+  | _ => false
 
 /-- 一张卡牌 -/
 structure Card where
@@ -352,6 +438,8 @@ structure Minion where
   deathrattle : Option Effect := none
   /-- 触发器 -/
   trigger : Option Trigger := none
+  /-- 光环 -/
+  aura : Option Aura := none
   deriving Repr, DecidableEq
 
 /-- 根据随从牌召唤出一个随从（有召唤失调） -/
@@ -362,7 +450,7 @@ def Minion.ofSpec (name : String) (spec : MinionSpec) : Minion :=
     poisonous := spec.poisonous, stealth := spec.stealth, elusive := spec.elusive,
     spellDamage := spec.spellDamage, sick := true, fresh := true,
     reborn := if spec.reborn then some { spec with reborn := false } else none,
-    deathrattle := spec.deathrattle, trigger := spec.trigger }
+    deathrattle := spec.deathrattle, trigger := spec.trigger, aura := spec.aura }
 
 /-- 召唤出一个衍生物（有召唤失调） -/
 def Minion.ofToken (t : Token) : Minion :=
@@ -372,17 +460,23 @@ def Minion.ofToken (t : Token) : Minion :=
     elusive := t.elusive, sick := true, fresh := true }
 
 /-- 一张随从牌在场上的样子，用来摆残局。`ready := false` 表示这回合刚打出（有召唤失调）。
-不是随从牌时得到一个 0/0 的占位随从。 -/
-def Card.toMinion (c : Card) (ready : Bool := true) : Minion :=
-  match c.kind with
+连击、抉择牌取 `combo`、`choice` 选中的那一种。不是随从牌时得到一个 0/0 的占位随从。 -/
+def Card.toMinion (c : Card) (ready : Bool := true) (combo choice : Bool := false) : Minion :=
+  match c.kind.select combo choice with
   | .minion spec => { Minion.ofSpec c.name spec with sick := !ready, fresh := false }
   | _ => { name := c.name, atk := 0, hp := 0, maxHp := 0 }
 
 /-- 一张武器牌装备之后的样子，用来摆残局。不是武器牌时得到一把 0/0 的武器。 -/
-def Card.toWeapon (c : Card) : Weapon :=
-  match c.kind with
+def Card.toWeapon (c : Card) (combo choice : Bool := false) : Weapon :=
+  match c.kind.select combo choice with
   | .weapon spec => Weapon.ofSpec c.name spec
   | _ => { name := c.name, atk := 0, durability := 0 }
+
+/-- 一张奥秘牌上的奥秘，用来摆残局（对手生效中的奥秘）。不是奥秘牌时得到一个永远不会触发的占位奥秘。 -/
+def Card.toSecret (c : Card) : Secret :=
+  match c.kind with
+  | .secret x => x
+  | _ => { name := c.name, trigger := .fatalDamage, action := .counter }
 
 structure Hero where
   hp : Nat := 30
@@ -417,6 +511,12 @@ structure Player where
   heroPower : Option HeroPower := none
   /-- 本回合已经使用过英雄技能 -/
   heroPowerUsed : Bool := false
+  /-- 本回合已经打出的牌数（连击、「打出三张牌」的奥秘用） -/
+  cardsPlayed : Nat := 0
+  /-- 生效中的奥秘（按打出的顺序）：会在这一方的对手的回合触发 -/
+  secrets : List Secret := []
+  /-- 还不能触发的奥秘：当前玩家的奥秘在自己的回合不触发，回合结束时才生效（`Rules.lean` 的 `State.endTurn`） -/
+  dormant : List Secret := []
   deriving Repr, DecidableEq
 
 /-- 局面。`me` 是当前行动的玩家。 -/
@@ -427,8 +527,9 @@ structure State where
 
 /-- 当前玩家在回合内可以做的动作 -/
 inductive Action where
-  /-- 打出手牌中第 `idx` 张牌（从 0 开始），可选地指定一个目标 -/
-  | play (idx : Nat) (target : Option Target)
+  /-- 打出手牌中第 `idx` 张牌（从 0 开始），可选地指定一个目标。
+  抉择牌 `choice` 为真时选第二种，否则选第一种；其他牌 `choice` 必须为假。 -/
+  | play (idx : Nat) (target : Option Target) (choice : Bool := false)
   /-- 用我方第 `attacker` 个随从攻击 `defender` -/
   | attack (attacker : Nat) (defender : Target)
   /-- 用我方英雄攻击 `defender` -/

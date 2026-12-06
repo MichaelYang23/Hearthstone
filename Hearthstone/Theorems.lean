@@ -77,14 +77,14 @@ theorem State.step_some {s s' : State} {a : Action} (h : s.step a = some s') :
 
 /-! ## 攻击 -/
 
-/-- 攻击成功，就是：攻击者存在、这次攻击合法，结果是「标记攻击者，结算攻击触发器，再进行战斗」 -/
+/-- 攻击成功，就是：攻击者存在、（算上光环）这次攻击合法，结果是「标记攻击者，奥秘，攻击触发器，再进行战斗」 -/
 theorem State.attack_some {s x : State} {i : Nat} {d : Target} (h : s.attack i d = some x) :
-    ∃ m, s.me.board[i]? = some m ∧ s.attackOk m d = true ∧ x = s.doAttack m i d := by
+    ∃ m, s.me.board[i]? = some m ∧ s.attackOk (s.me.boosted i m) d = true ∧ x = s.doAttack m i d := by
   unfold State.attack at h
   cases hm : s.me.board[i]? with
   | none => simp [hm] at h
   | some m =>
-    cases hok : s.attackOk m d with
+    cases hok : s.attackOk (s.me.boosted i m) d with
     | false => simp [hm, hok] at h
     | true =>
       simp only [hm, hok, ↓reduceIte, Option.some.injEq] at h
@@ -99,7 +99,7 @@ theorem State.step_none_of_stepCore {s : State} {a : Action} (h : s.stepCore a =
 
 /-- 攻击不合法，这一步就不能执行 -/
 theorem State.step_attack_none {s : State} {i : Nat} {d : Target} {m : Minion}
-    (hm : s.me.board[i]? = some m) (hok : s.attackOk m d = false) :
+    (hm : s.me.board[i]? = some m) (hok : s.attackOk (s.me.boosted i m) d = false) :
     s.step (.attack i d) = none :=
   State.step_none_of_stepCore (by simp [State.stepCore, State.attack, hm, hok])
 
@@ -179,14 +179,14 @@ theorem elusive_untargetable {s : State} {side : Side} {j : Nat} {e : Minion} (e
 theorem sick_no_face {s : State} {i : Nat} {m : Minion}
     (hm : s.me.board[i]? = some m) (hsick : m.sick = true) (hc : m.charge = false) :
     s.step (.attack i (.hero .enemy)) = none :=
-  State.step_attack_none hm (by simp [State.attackOk, State.targetOk, Minion.canAttack, hsick, hc])
+  State.step_attack_none hm (by simp [State.attackOk, State.targetOk, Minion.canAttack, Player.boosted, hsick, hc])
 
 /-- 冻结：被冻结的随从不能攻击 -/
 theorem frozen_no_attack {s : State} {i : Nat} {d : Target} {m : Minion}
     (hm : s.me.board[i]? = some m) (hf : m.frozen = true) :
     s.step (.attack i d) = none := by
   apply State.step_attack_none hm
-  have : m.canAttack = fun _ => false := by funext b; simp [Minion.canAttack, hf]
+  have : (s.me.boosted i m).canAttack = fun _ => false := by funext b; simp [Minion.canAttack, Player.boosted, hf]
   unfold State.attackOk
   rw [this]
   exact State.targetOk_false s d
@@ -284,7 +284,7 @@ theorem Minion.tempAtk_expires (m : Minion) (n : Nat) :
 theorem State.endTurn_noTemp (s : State) :
     ∀ m ∈ s.endTurn.opp.board, m.tempAtk = 0 ∧ m.immune = false := by
   intro m hm
-  simp only [State.endTurn, Player.endTurn, Player.clearTemp, List.map_map, List.mem_map,
+  simp only [State.endTurn, Player.armSecrets, Player.endTurn, Player.clearTemp, List.map_map, List.mem_map,
     Function.comp] at hm
   obtain ⟨x, -, rfl⟩ := hm
   split <;> exact ⟨rfl, rfl⟩
@@ -292,7 +292,7 @@ theorem State.endTurn_noTemp (s : State) :
 /-- 回合结束后，（刚结束回合的一方）英雄的临时攻击力和免疫失效 -/
 theorem State.endTurn_heroNoTemp (s : State) :
     s.endTurn.opp.hero.tempAtk = 0 ∧ s.endTurn.opp.hero.immune = false := by
-  simp only [State.endTurn, Player.endTurn, Player.clearTemp]
+  simp only [State.endTurn, Player.armSecrets, Player.endTurn, Player.clearTemp]
   by_cases h : s.finishTurn.me.heroAttacks = 0 <;> simp [h]
 
 /-- 对手已经死了（而自己没死），结束回合时的触发器不会改变这个结果 -/
@@ -436,52 +436,67 @@ theorem step_no_dead {s s' : State} {a : Action} (h : s.step a = some s') :
 /-! ## 法力值：回合内只减不增 -/
 
 /-- 出牌成功，就是：手牌里确实有这张牌、它能打出，结果是「付费后结算效果」 -/
-theorem State.play_some {s x : State} {i : Nat} {t : Option Target}
-    (h : s.play i t = some x) :
-    ∃ c, s.me.hand[i]? = some c ∧ s.canPlay c t = true ∧
-      x = (s.spend i c).resolveCard c t := by
+theorem State.play_some {s x : State} {i : Nat} {t : Option Target} {ch : Bool}
+    (h : s.play i t ch = some x) :
+    ∃ c, s.me.hand[i]? = some c ∧ s.canPlay c t ch = true ∧
+      x = ((s.spend i c).resolveCard c.name (s.kindOf c ch) t).afterPlay := by
   unfold State.play at h
   cases hc : s.me.hand[i]? with
   | none => simp [hc] at h
   | some c =>
-    cases hp : s.canPlay c t with
+    cases hp : s.canPlay c t ch with
     | false => simp [hc, hp] at h
     | true =>
       simp [hc, hp] at h
       exact ⟨c, rfl, hp, h.symm⟩
 
 /-- 打出一张牌之后的结算：从「放下随从（如果是随从牌）」之后起满足框架关系 -/
-theorem State.resolveCard_le (s : State) (c : Card) (t : Option Target) :
-    State.Le (match c.kind with
-      | .minion spec => s.summon (Minion.ofSpec c.name spec)
-      | _ => s) (s.resolveCard c t) := by
+theorem State.resolveCard_le (s : State) (name : String) (k : CardKind) (t : Option Target) :
+    State.Le (match k with
+      | .minion spec => s.summon (Minion.ofSpec name spec)
+      | _ => s) (s.resolveCard name k t) := by
   unfold State.resolveCard
-  cases c.kind with
-  | spell e => exact ((s.fireEvent_le _ _).trans (Effect.apply_le _ _ _)).trans (State.fireEvent_le _ _ _)
-  | minion spec => exact (Effect.applyOpt_le _ _ _).trans (State.fireEventN_le _ _ _ _)
+  cases k with
+  | spell e => exact s.cast_le _ (fun x => Effect.apply_le _ _ _)
+  | minion spec =>
+    exact ((Effect.applyOpt_le _ _ _).trans (State.fireSecretsOn_le _ _ _)).trans (State.fireEventN_le _ _ _ _)
   | randomSpell r => exact State.Le.refl s
-  | weapon spec => exact (s.equip_le _).trans (Effect.applyOpt_le _ _ _)
+  | weapon spec => exact (Effect.applyOpt_le _ _ _).trans (State.equip_le _ _)
+  | secret x =>
+    exact s.cast_le _ (fun y => y.le_me _ ⟨Nat.le_refl _, Nat.le_refl _, Nat.le_max_left _ _, Nat.le_refl _,
+      Nat.le_refl _, Nat.le_refl _, id⟩)
+  | combo b c => exact State.Le.refl s
+  | choose a b => exact State.Le.refl s
 
-theorem State.resolveCard_me_mana (s : State) (c : Card) (t : Option Target) :
-    (s.resolveCard c t).me.mana ≤ s.me.mana := by
-  have h := (s.resolveCard_le c t).me_mana
+theorem State.resolveCard_me_mana (s : State) (name : String) (k : CardKind) (t : Option Target) :
+    (s.resolveCard name k t).me.mana ≤ s.me.mana := by
+  have h := (s.resolveCard_le name k t).me_mana
   revert h
   split <;> exact id
 
-theorem State.play_mana {s x : State} {i : Nat} {t : Option Target}
-    (h : s.play i t = some x) : x.me.mana ≤ s.me.mana := by
+theorem State.play_mana {s x : State} {i : Nat} {t : Option Target} {ch : Bool}
+    (h : s.play i t ch = some x) : x.me.mana ≤ s.me.mana := by
   obtain ⟨c, -, -, rfl⟩ := State.play_some h
-  exact Nat.le_trans (State.resolveCard_me_mana _ _ _) (s.spend_le i c).me_mana
+  exact Nat.le_trans (State.afterPlay_le _).me_mana
+    (Nat.le_trans (State.resolveCard_me_mana _ _ _ _) (s.spend_le i c).me_mana)
 
 theorem State.attack_mana {s x : State} {i : Nat} {d : Target}
     (h : s.attack i d = some x) : x.me.mana ≤ s.me.mana := by
-  obtain ⟨m, -, -, rfl⟩ := State.attack_some h
-  exact (s.doAttack_le _ _ _).me_mana
+  obtain ⟨m, -, -, hx⟩ := State.attack_some h
+  rw [hx]
+  exact (s.doAttack_le m i d).me_mana
 
-/-- 英雄攻击成功，就是：这次攻击合法，结果是「战斗、武器失去耐久度，再结算英雄攻击之后的触发器」 -/
+theorem State.doHeroAttack_le (s : State) (d : Target) : State.Le s (s.doHeroAttack d) := by
+  have h₁ := (s.attackSecrets_le (.hero .friendly) d false).trans (State.firePending_le _)
+  unfold State.doHeroAttack
+  dsimp only
+  split
+  · exact ((h₁.trans (State.heroCombat_le _ _)).trans (State.wearWeapon_le _)).trans (State.fireEvent_le _ _ _)
+  · exact h₁
+
+/-- 英雄攻击成功，就是：这次攻击合法，结果是「奥秘，战斗、武器失去耐久度，再结算英雄攻击之后的触发器」 -/
 theorem State.heroAttack_some {s x : State} {d : Target} (h : s.heroAttack d = some x) :
-    s.heroAttackOk d = true ∧
-      x = (s.markHeroAttacked.heroCombat d).wearWeapon.fireEvent .friendly .heroAttacks := by
+    s.heroAttackOk d = true ∧ x = s.markHeroAttacked.doHeroAttack d := by
   unfold State.heroAttack at h
   split at h
   · rename_i hok
@@ -490,8 +505,9 @@ theorem State.heroAttack_some {s x : State} {d : Target} (h : s.heroAttack d = s
 
 theorem State.heroAttack_le {s x : State} {d : Target} (h : s.heroAttack d = some x) :
     State.Le s.markHeroAttacked x := by
-  obtain ⟨-, rfl⟩ := State.heroAttack_some h
-  exact ((State.heroCombat_le _ _).trans (State.wearWeapon_le _)).trans (State.fireEvent_le _ _ _)
+  obtain ⟨-, hx⟩ := State.heroAttack_some h
+  rw [hx]
+  exact State.doHeroAttack_le s.markHeroAttacked d
 
 /-- 使用英雄技能成功，就是：有英雄技能、可以使用，结果是「支付法力、装备武器、结算效果」 -/
 theorem State.heroPower_some {s x : State} {t : Option Target} (h : s.heroPower t = some x) :
@@ -517,19 +533,20 @@ theorem mana_nonincreasing {s s' : State} {a : Action} (h : s.step a = some s') 
   obtain ⟨x, hx, rfl⟩ := State.step_some h
   refine Nat.le_trans (State.settle_le x).me_mana ?_
   cases a with
-  | play i t => exact State.play_mana hx
+  | play i t c => exact State.play_mana hx
   | attack i d => exact State.attack_mana hx
   | heroAttack d => exact (s.markHeroAttacked_le.trans (State.heroAttack_le hx)).me_mana
   | heroPower t => exact (State.heroPower_le hx).me_mana
 
 /-! ## 场面上限：我方随从永远不超过 7 个 -/
 
-theorem State.play_board_le {s x : State} {i : Nat} {t : Option Target}
-    (hs : s.me.board.length ≤ maxBoard) (h : s.play i t = some x) :
+theorem State.play_board_le {s x : State} {i : Nat} {t : Option Target} {ch : Bool}
+    (hs : s.me.board.length ≤ maxBoard) (h : s.play i t ch = some x) :
     x.me.board.length ≤ maxBoard := by
   obtain ⟨c, -, hp, rfl⟩ := State.play_some h
   have hs' : (s.spend i c).me.board.length ≤ maxBoard := hs
-  have hle := (s.spend i c).resolveCard_le c t
+  have hle := (s.spend i c).resolveCard_le c.name (s.kindOf c ch) t
+  apply (State.afterPlay_le _).me_board
   revert hle
   split
   · rename_i spec hk
@@ -550,10 +567,11 @@ theorem board_le_maxBoard {s s' : State} {a : Action}
   obtain ⟨x, hx, rfl⟩ := State.step_some h
   apply (State.settle_le x).me_board
   cases a with
-  | play i t => exact State.play_board_le hs hx
+  | play i t c => exact State.play_board_le hs hx
   | attack i d =>
-    obtain ⟨m, -, -, rfl⟩ := State.attack_some hx
-    exact (s.doAttack_le _ _ _).me_board hs
+    obtain ⟨m, -, -, hx'⟩ := State.attack_some hx
+    rw [hx']
+    exact (s.doAttack_le m i d).me_board hs
   | heroAttack d => exact (s.markHeroAttacked_le.trans (State.heroAttack_le hx)).me_board hs
   | heroPower t => exact (State.heroPower_le hx).me_board hs
 
@@ -664,6 +682,105 @@ theorem heroAttack_once {s s' : State} {d d' : Target} (h : s.step (.heroAttack 
     simp [this]
   apply State.step_none_of_stepCore
   simp only [State.stepCore, State.heroAttack, State.heroAttackOk, hc, State.targetOk_false]
+  rfl
+
+/-! ## 光环、奥秘、连击、抉择 -/
+
+/-- 寒冰屏障：英雄受到致命伤害、而这一方有生效中的寒冰屏障时，
+伤害被阻止（生命值和护甲都不变），英雄本回合免疫 -/
+theorem Player.damageHero_blocked (p : Player) (n : Nat) {x : Secret} (hx : x ∈ p.secrets)
+    (hb : x.blocksFatal = true) (hf : p.hero.fatal n = true) :
+    (p.damageHero n).hero.hp = p.hero.hp ∧ (p.damageHero n).hero.armor = p.hero.armor ∧
+      (p.damageHero n).hero.immune = true := by
+  unfold Player.damageHero
+  simp only [hf, ↓reduceIte]
+  cases hfind : p.secrets.find? Secret.blocksFatal with
+  | none =>
+    have := List.find?_eq_none.mp hfind x hx
+    rw [hb] at this
+    contradiction
+  | some y => exact ⟨rfl, rfl, rfl⟩
+
+/-- **寒冰屏障让英雄活下来**：有生效中的寒冰屏障时，任何一次伤害都不会让（还活着的）英雄死亡 -/
+theorem Player.damageHero_survives (p : Player) (n : Nat) {x : Secret} (hx : x ∈ p.secrets)
+    (hb : x.blocksFatal = true) (hp : 0 < p.hero.hp) : 0 < (p.damageHero n).hero.hp := by
+  cases hf : p.hero.fatal n
+  · have hne : (p.damageHero n).hero = p.hero.takeDamage n := by
+      unfold Player.damageHero
+      simp only [hf, Bool.false_eq_true, ↓reduceIte]
+    rw [hne]
+    unfold Hero.takeDamage
+    split
+    · exact hp
+    · rename_i hi
+      simp only [Hero.fatal, Bool.and_eq_false_iff, Bool.not_eq_false', decide_eq_false_iff_not,
+        Nat.not_lt, Nat.not_le] at hf
+      dsimp only
+      rcases hf with (hi' | hn) | hn
+      · simp [hi'] at hi
+      · omega
+      · omega
+  · rw [(p.damageHero_blocked n hx hb hf).1]
+    exact hp
+
+/-- 反制：被反制的法术本身没有任何效果，结果只是移除了那个反制奥秘 -/
+theorem State.cast_countered {s s' : State} (h : s.counterspell = some s') (body : State → State) :
+    s.cast body = s' := by
+  unfold State.cast
+  rw [h]
+
+/-- 奥秘的回合切换：新回合开始时，当前玩家没有能触发的奥秘（自己的奥秘在自己的回合不触发）；
+刚结束回合的一方，这回合打出的奥秘全都生效 -/
+theorem State.endTurn_secrets (s : State) :
+    s.endTurn.me.secrets = [] ∧ s.endTurn.opp.dormant = [] ∧
+      s.endTurn.opp.secrets = s.finishTurn.me.secrets ++ s.finishTurn.me.dormant := by
+  refine ⟨?_, rfl, rfl⟩
+  simp only [State.endTurn, Player.startTurn, Player.drawOne]
+  split
+  · unfold Player.damageHero
+    split
+    · simp [Player.disarmSecrets, Player.clearTemp]
+    · rfl
+  · split <;> rfl
+
+/-- 连击：这回合之前打出过牌时按连击效果打出，否则按普通效果打出 -/
+theorem State.kindOf_combo (s : State) {c : Card} {b k : CardKind} (hc : c.kind = .combo b k) (ch : Bool) :
+    s.kindOf c ch = if s.me.cardsPlayed = 0 then b else k := by
+  unfold State.kindOf CardKind.select Player.comboActive
+  rw [hc]
+  by_cases h : s.me.cardsPlayed = 0 <;> simp [h]
+
+/-- 抉择：选 `false` 是第一种，选 `true` 是第二种 -/
+theorem State.kindOf_choose (s : State) {c : Card} {a b : CardKind} (hc : c.kind = .choose a b) :
+    s.kindOf c false = a ∧ s.kindOf c true = b := by
+  unfold State.kindOf CardKind.select
+  rw [hc]
+  exact ⟨rfl, rfl⟩
+
+/-- 光环只会让法术变便宜，不会变贵 -/
+theorem Player.costOf_le (p : Player) (c : Card) : p.costOf c ≤ c.cost := by
+  unfold Player.costOf
+  split
+  · split
+    · rename_i h
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+      exact Nat.max_le.mpr ⟨h.2, Nat.sub_le _ _⟩
+    · exact Nat.sub_le _ _
+  · exact Nat.le_refl _
+
+theorem auraAtkFrom_none (i : Nat) : ∀ (j : Nat) (l : List Minion), (∀ m ∈ l, m.aura = none) →
+    auraAtkFrom i j l = 0
+  | _, [], _ => rfl
+  | j, m :: ms, h => by
+    have hm := h m (List.mem_cons_self ..)
+    simp only [auraAtkFrom, hm, Nat.zero_add]
+    exact auraAtkFrom_none i (j + 1) ms fun x hx => h x (List.mem_cons_of_mem _ hx)
+
+/-- 场上没有光环时，随从的攻击力就是它自己的攻击力 -/
+theorem Player.boosted_noAura (p : Player) (h : ∀ m ∈ p.board, m.aura = none) (i : Nat) (m : Minion) :
+    p.boosted i m = m := by
+  unfold Player.boosted Player.auraAtk
+  rw [auraAtkFrom_none i 0 p.board h]
   rfl
 
 /-! ## 复生 -/
