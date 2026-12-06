@@ -472,6 +472,12 @@ def Card.toWeapon (c : Card) (combo choice : Bool := false) : Weapon :=
   | .weapon spec => Weapon.ofSpec c.name spec
   | _ => { name := c.name, atk := 0, durability := 0 }
 
+/-- 一张奥秘牌上的奥秘，用来摆残局（对手生效中的奥秘）。不是奥秘牌时得到一个永远不会触发的占位奥秘。 -/
+def Card.toSecret (c : Card) : Secret :=
+  match c.kind with
+  | .secret x => x
+  | _ => { name := c.name, trigger := .fatalDamage, action := .counter }
+
 structure Hero where
   hp : Nat := 30
   /-- 生命值上限：治疗不会超过它 -/
