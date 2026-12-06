@@ -82,7 +82,7 @@ def RandomEffect.resolve : RandomEffect → State → Dist State
 
 /-- 打出一张随机法术（不指定目标）。确定性引擎不处理随机法术，这里补上：
 检查法力，支付费用，结算「每当你施放一个法术」的触发器，加上法术伤害（多发射几枚飞弹）后结算随机效果，
-再对每个可能的结果结算受伤触发器和死亡。 -/
+再对每个可能的结果结算「在你施放一个法术之后」的触发器、受伤（治疗、召唤）触发器和死亡。 -/
 def State.playRandom (s : State) : Action → Option (Dist State)
   | .play i none =>
     match s.me.hand[i]? with
@@ -91,7 +91,7 @@ def State.playRandom (s : State) : Action → Option (Dist State)
       match c.kind with
       | .randomSpell r =>
         if s.gameOver || !decide (c.cost ≤ s.me.mana) then none
-        else some (Dist.mapOut State.settle
+        else some (Dist.mapOut (fun x => (x.fireEvent .friendly .afterSpell).settle)
           ((r.boost s.me.spellDamage).resolve ((s.spend i c).fireEvent .friendly .castSpell)))
       | _ => none
   | _ => none
@@ -300,9 +300,10 @@ theorem State.playRandom_spec {s : State} {a : Action} {d : Dist State}
           subst h
           refine ⟨Dist.isProb_mapOut _ (RandomEffect.resolve_isProb _ _), fun y hy => ?_⟩
           obtain ⟨px, hpx, rfl⟩ := Dist.mem_mapOut hy
-          show px.2.settle.budget < s.budget
+          dsimp only
           have hi : i < s.me.hand.length := (List.getElem?_eq_some_iff.mp hc).1
-          have h1 := State.settle_budget px.2
+          have h1 := State.settle_budget (px.2.fireEvent .friendly .afterSpell)
+          have h1' := (px.2.fireEvent_le .friendly .afterSpell).budget
           have h2 : px.2.budget = ((s.spend i c).fireEvent .friendly .castSpell).budget := by
             unfold State.budget; rw [RandomEffect.resolve_me _ _ hpx]
           have h3 := State.spend_budget hi c
@@ -486,7 +487,8 @@ theorem State.mem_candidates_of_stepR {s : State} {a : Action} {d : Dist State}
       | none => simp [hc] at h
       | some c =>
         have hi : i < s.me.hand.length := (List.getElem?_eq_some_iff.mp hc).1
-        apply List.mem_append_left
+        simp only [State.candidates, List.mem_append]
+        left; left; left
         exact List.mem_flatMap.mpr
           ⟨i, List.mem_range.mpr hi, List.mem_map.mpr ⟨none, List.mem_cons_self .., rfl⟩⟩
     · contradiction

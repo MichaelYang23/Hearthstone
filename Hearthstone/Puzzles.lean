@@ -19,6 +19,7 @@ import Hearthstone.Random
 谜题七到九展示关键词：吸血、剧毒、风怒、扰魔、法术伤害。
 谜题十到十四展示触发器、召唤和临时攻击力：回合结束时的触发器、敌我双方的受伤触发器、
 攻击触发器、施法触发器、「在本回合中」的攻击力、为对手召唤随从。
+谜题十五到十九展示复生、武器和英雄攻击、免疫、英雄技能，以及死亡、治疗触发器。
 
 想看搜索器找到的解，可以把文件里的 `#eval` 打开。
 -/
@@ -60,12 +61,12 @@ theorem puzzle1_lethal : puzzle1.isLethal solution1 = true := by decide
 /-- 第一步让雪人去撞灰熊，之后这回合无论怎么打都斩杀不了（不限步数） -/
 theorem puzzle1_yeti_trade_fails :
     ∀ as : List Action, puzzle1.isLethal (.attack 0 (.minion .enemy 0) :: as) = false :=
-  State.no_lethal_after (pre := [.attack 0 (.minion .enemy 0)]) (by decide)
+  State.no_lethal_after (pre := [.attack 0 (.minion .enemy 0)]) (by decide +kernel)
 
 /-- 不存在 4 步以内的斩杀：所以这道题最短也要 5 步 -/
 theorem puzzle1_no_short_lethal :
     ∀ as : List Action, as.length ≤ 4 → puzzle1.isLethal as = false :=
-  noLethalAfter_spec (pre := []) (by decide)
+  noLethalAfter_spec (pre := []) (by decide +kernel)
 
 -- #eval findLethal 5 puzzle1
 
@@ -109,7 +110,7 @@ theorem puzzle2_lethal' : puzzle2.isLethal solution2' = true := by decide
 之后这回合无论怎么打都斩杀不了（不限步数）。 -/
 theorem puzzle2_shot_first_fails :
     ∀ as : List Action, puzzle2.isLethal (.play 0 (some (.minion .enemy 0)) :: as) = false :=
-  State.no_lethal_after (pre := [.play 0 (some (.minion .enemy 0))]) (by decide)
+  State.no_lethal_after (pre := [.play 0 (some (.minion .enemy 0))]) (by decide +kernel)
 
 -- #eval findLethal 4 puzzle2
 
@@ -134,7 +135,7 @@ def puzzle3 : State where
 
 /-- 这回合不存在斩杀：任意长度、任意顺序的打法都不行 -/
 theorem puzzle3_no_lethal : ∀ as : List Action, puzzle3.isLethal as = false :=
-  State.no_lethal (by decide)
+  State.no_lethal (by decide +kernel)
 
 /-- 对照：如果对手没有护甲、只有 9 点生命，就能斩杀。所以「最多打 9 点」这个上限是精确的。 -/
 theorem puzzle3_without_armor :
@@ -172,7 +173,7 @@ theorem puzzle4_lethal : puzzle4.isLethal solution4 = true := by decide
 def puzzle4LowHealth : State := { puzzle4 with me := { puzzle4.me with hero := { hp := 2 } } }
 
 theorem puzzle4LowHealth_no_lethal : ∀ as : List Action, puzzle4LowHealth.isLethal as = false :=
-  State.no_lethal (by decide)
+  State.no_lethal (by decide +kernel)
 
 /-- 如果把恩佐斯的触须换成没有亡语的小精灵（1/1）：不存在斩杀。连锁是必需的。 -/
 def puzzle4NoChain : State :=
@@ -180,7 +181,7 @@ def puzzle4NoChain : State :=
       board := [wisp.toMinion false, leperGnome.toMinion false, leperGnome.toMinion false] } }
 
 theorem puzzle4NoChain_no_lethal : ∀ as : List Action, puzzle4NoChain.isLethal as = false :=
-  State.no_lethal (by decide)
+  State.no_lethal (by decide +kernel)
 
 /-! ## 谜题五：先随机，后决定
 
@@ -219,7 +220,7 @@ theorem puzzle5_attack_first :
 
 /-- 不靠运气的斩杀不存在 -/
 theorem puzzle5_no_sure_lethal : ∀ as : List Action, puzzle5.isLethal as = false :=
-  State.no_lethal (by decide)
+  State.no_lethal (by decide +kernel)
 
 /-! ## 谜题六：先用确定的伤害，给随机伤害让路
 
@@ -257,7 +258,7 @@ theorem puzzle6_shot_face : puzzle6.lethalProbAfter (.play 1 (some (.hero .enemy
   decide +kernel
 
 /-- 确定性引擎不打随机牌，所以它说「没有斩杀」 -/
-theorem puzzle6_no_deterministic_lethal : puzzle6.hasLethal = false := by decide
+theorem puzzle6_no_deterministic_lethal : puzzle6.hasLethal = false := by decide +kernel
 
 /-! ## 谜题七：吸血续命
 
@@ -285,14 +286,14 @@ theorem puzzle7_lethal : puzzle7.isLethal solution7 = true := by decide
 /-- 先放地狱烈焰：之后无论怎么打都赢不了 -/
 theorem puzzle7_hellfire_first_fails :
     ∀ as : List Action, puzzle7.isLethal (.play 0 none :: as) = false :=
-  State.no_lethal_after (pre := [.play 0 none]) (by decide)
+  State.no_lethal_after (pre := [.play 0 none]) (by decide +kernel)
 
 /-- 把死鳞骑士换成没有吸血的小精灵（1/1）：不存在斩杀。吸血是必需的。 -/
 def puzzle7NoLifesteal : State :=
   { puzzle7 with me := { puzzle7.me with board := [wisp.toMinion] } }
 
 theorem puzzle7NoLifesteal_no_lethal : ∀ as : List Action, puzzle7NoLifesteal.isLethal as = false :=
-  State.no_lethal (by decide)
+  State.no_lethal (by decide +kernel)
 
 /-! ## 谜题八：剧毒开路，风怒打脸
 
@@ -328,7 +329,7 @@ theorem puzzle8_fireball_elusive : puzzle8.step (.play 0 (some (.minion .enemy 0
 /-- 让风怒随从去撞索苟斯：之后无论怎么打都斩杀不了 -/
 theorem puzzle8_zap_trade_fails :
     ∀ as : List Action, puzzle8.isLethal (.attack 0 (.minion .enemy 0) :: as) = false :=
-  State.no_lethal_after (pre := [.attack 0 (.minion .enemy 0)]) (by decide)
+  State.no_lethal_after (pre := [.attack 0 (.minion .enemy 0)]) (by decide +kernel)
 
 /-- 把深渊巨蟒换成攻击力更高、但没有剧毒的血沼迅猛龙（3/2）：不存在斩杀。剧毒是必需的。 -/
 def puzzle8NoPoison : State :=
@@ -336,7 +337,7 @@ def puzzle8NoPoison : State :=
       board := [whirlingZapOMatic.toMinion, bloodfenRaptor.toMinion] } }
 
 theorem puzzle8NoPoison_no_lethal : ∀ as : List Action, puzzle8NoPoison.isLethal as = false :=
-  State.no_lethal (by decide)
+  State.no_lethal (by decide +kernel)
 
 /-! ## 谜题九：法术伤害多一枚飞弹
 
@@ -413,14 +414,14 @@ theorem puzzle10_alive_until_end :
 /-- 让雪人去撞灰熊：之后无论怎么打都斩杀不了 -/
 theorem puzzle10_yeti_trade_fails :
     ∀ as : List Action, puzzle10.isLethal (.attack 0 (.minion .enemy 0) :: as) = false :=
-  State.no_lethal_after (pre := [.attack 0 (.minion .enemy 0)]) (by decide)
+  State.no_lethal_after (pre := [.attack 0 (.minion .enemy 0)]) (by decide +kernel)
 
 /-- 把毒蛇守卫换成同样 2 费、身材更好的血沼迅猛龙（3/2，但这回合不能攻击）：不存在斩杀 -/
 def puzzle10NoWard : State :=
   { puzzle10 with me := { puzzle10.me with hand := [bloodfenRaptor, wolfrider] } }
 
 theorem puzzle10NoWard_no_lethal : ∀ as : List Action, puzzle10NoWard.isLethal as = false :=
-  State.no_lethal (by decide)
+  State.no_lethal (by decide +kernel)
 
 /-! ## 谜题十一：别碰霍格
 
@@ -465,7 +466,7 @@ theorem puzzle11_gnoll :
 /-- 先放魔爆术：之后无论怎么打都斩杀不了 -/
 theorem puzzle11_explosion_fails :
     ∀ as : List Action, puzzle11.isLethal (.play 0 none :: as) = false :=
-  State.no_lethal_after (pre := [.play 0 none]) (by decide)
+  State.no_lethal_after (pre := [.play 0 none]) (by decide +kernel)
 
 /-- 把霍格换成石拳食人魔（6/7，没有触发器） -/
 def puzzle11Ogre : State :=
@@ -514,7 +515,7 @@ theorem puzzle12_frothing :
 /-- 先让迅猛龙撞观众：之后无论怎么打都斩杀不了 -/
 theorem puzzle12_trade_first_fails :
     ∀ as : List Action, puzzle12.isLethal (.attack 1 (.minion .enemy 0) :: as) = false :=
-  State.no_lethal_after (pre := [.attack 1 (.minion .enemy 0)]) (by decide)
+  State.no_lethal_after (pre := [.attack 1 (.minion .enemy 0)]) (by decide +kernel)
 
 /-! ## 谜题十三：先施法，后攻击
 
@@ -551,7 +552,7 @@ theorem puzzle13_lethal : puzzle13.isLethal solution13 = true := by decide
 theorem puzzle13_attack_early_fails :
     ∀ as : List Action,
       puzzle13.isLethal (.play 1 (some (.minion .enemy 0)) :: .attack 0 (.hero .enemy) :: as) = false :=
-  State.no_lethal_after (pre := [.play 1 (some (.minion .enemy 0)), .attack 0 (.hero .enemy)]) (by decide)
+  State.no_lethal_after (pre := [.play 1 (some (.minion .enemy 0)), .attack 0 (.hero .enemy)]) (by decide +kernel)
 
 /-- 回合结束后，魔瘾者回到 1 点攻击力，法力浮龙保持 4 点 -/
 theorem puzzle13_temp_expires :
@@ -584,7 +585,256 @@ theorem puzzle14_missiles_first : puzzle14.lethalProbAfter (.play 1 none) = 1 :=
   decide +kernel
 
 /-- 不靠运气的斩杀不存在：确定性引擎不打出随机法术 -/
-theorem puzzle14_no_deterministic_lethal : puzzle14.hasLethal = false := by decide
+theorem puzzle14_no_deterministic_lethal : puzzle14.hasLethal = false := by decide +kernel
+
+/-! ## 谜题十五：死两次的木乃伊
+
+对手 4 血，场上两个铁鬃灰熊（3/3 嘲讽）。我方 4 费，场上一个可以攻击的冰风雪人（4/5）；
+手牌：焦躁的木乃伊（4 费 3/2，**突袭**，**复生**）、狼骑兵（3 费 3/1 冲锋）。
+
+狼骑兵和雪人各解决一个灰熊，就没有伤害打脸了。木乃伊撞死第一个灰熊，自己也死了，
+但它有复生：以 1 点生命值回到场上。回来的是一个新的随从，仍然有突袭，可以再撞死第二个灰熊。
+两个嘲讽都没了，雪人打脸 4 点。
+-/
+
+def puzzle15 : State where
+  me :=
+    { mana := 4, maxMana := 4
+      hand := [restlessMummy, wolfrider]
+      board := [chillwindYeti.toMinion] }
+  opp :=
+    { hero := { hp := 4 }
+      board := [ironfurGrizzly.toMinion, ironfurGrizzly.toMinion] }
+
+def solution15 : List Action :=
+  [ .play 0 none,                      -- 焦躁的木乃伊（突袭）
+    .attack 1 (.minion .enemy 0),      -- 木乃伊和灰熊同归于尽，木乃伊复生为 3/1
+    .attack 1 (.minion .enemy 0),      -- 复生的木乃伊撞死第二个灰熊
+    .attack 0 (.hero .enemy) ]         -- 雪人打脸，4 → 0
+
+theorem puzzle15_lethal : puzzle15.isLethal solution15 = true := by decide
+
+/-- 第一次攻击之后：木乃伊以 3/1 回到场上，这回合刚上场但有突袭，不再有复生 -/
+theorem puzzle15_reborn :
+    (puzzle15.run (solution15.take 2)).map
+      (fun s => s.me.board.map fun m => (m.name, (m.atk, m.hp), m.sick, m.rush, m.reborn.isSome)) =
+      some [("冰风雪人", (4, 5), false, false, false), ("焦躁的木乃伊", (3, 1), true, true, false)] := by
+  decide
+
+/-- 先打出狼骑兵：之后无论怎么打都斩杀不了 -/
+theorem puzzle15_wolfrider_fails :
+    ∀ as : List Action, puzzle15.isLethal (.play 1 none :: as) = false :=
+  State.no_lethal_after (pre := [.play 1 none]) (by decide +kernel)
+
+/-! ## 谜题十六：换一把武器
+
+对手 11 血，场上：两个鱼人木乃伊（1/1 **复生**）和一个小精灵（1/1）。
+我方 6 费，场上一个可以攻击的腐肉食尸鬼（3/3，**每当一个随从死亡**，获得 +1 攻击力）；
+手牌：血刃剃刀（4 费 2/2 武器，**战吼和亡语**：对所有随从造成 1 点伤害）、炽炎战斧（2 费 3/2 武器）。
+
+血刃剃刀的战吼打死三个随从，食尸鬼 +3；两个鱼人木乃伊复生回来。
+再装备炽炎战斧：装备新武器会摧毁旧武器，血刃剃刀的**亡语**再打一遍，复生回来的两个木乃伊又死了，食尸鬼再 +2。
+食尸鬼 3 + 5 = 8，英雄拿着战斧打 3：8 + 3 = 11。
+
+先装备战斧、再装备剃刀，战斧没有亡语；先用剃刀攻击、再换战斧，英雄这回合已经攻击过了。两种都不够。
+-/
+
+def puzzle16 : State where
+  me :=
+    { mana := 6, maxMana := 6
+      hand := [bloodRazor, fieryWarAxe]
+      board := [flesheatingGhoul.toMinion] }
+  opp :=
+    { hero := { hp := 11 }
+      board := [murmy.toMinion, murmy.toMinion, wisp.toMinion] }
+
+def solution16 : List Action :=
+  [ .play 0 none,                 -- 血刃剃刀：战吼打死三个随从，食尸鬼 3 → 6
+    .play 0 none,                 -- 炽炎战斧：剃刀被摧毁，亡语打死复生的两个木乃伊，食尸鬼 6 → 8
+    .attack 0 (.hero .enemy),     -- 食尸鬼打脸，11 → 3
+    .heroAttack (.hero .enemy) ]  -- 英雄拿战斧打脸，3 → 0
+
+theorem puzzle16_lethal : puzzle16.isLethal solution16 = true := by decide
+
+/-- 装备血刃剃刀之后：食尸鬼 6/2，对手场上是复生回来的两个 1/1 鱼人木乃伊 -/
+theorem puzzle16_after_razor :
+    (puzzle16.step (.play 0 none)).map
+      (fun s => (s.me.board.map fun m => (m.atk, m.hp), s.opp.board.map fun m => (m.name, m.hp))) =
+      some ([(6, 2)], [("鱼人木乃伊", 1), ("鱼人木乃伊", 1)]) := by
+  decide
+
+/-- 先装备战斧：之后无论怎么打都斩杀不了 -/
+theorem puzzle16_axe_first_fails :
+    ∀ as : List Action, puzzle16.isLethal (.play 1 none :: as) = false :=
+  State.no_lethal_after (pre := [.play 1 none]) (by decide +kernel)
+
+/-- 装备剃刀后先用它打脸，再换战斧：之后无论怎么打都斩杀不了 -/
+theorem puzzle16_attack_before_swap_fails :
+    ∀ as : List Action,
+      puzzle16.isLethal (.play 0 none :: .heroAttack (.hero .enemy) :: as) = false :=
+  State.no_lethal_after (pre := [.play 0 none, .heroAttack (.hero .enemy)]) (by decide +kernel)
+
+/-! ## 谜题十七：免疫
+
+对手 5 血，场上一个邪灵拷问者（5/4 嘲讽）。我方英雄只剩 5 血；3 费，
+场上两个可以攻击的随从：血沼迅猛龙（3/2）、淡水鳄（2/3）；
+手牌：英勇打击（2 费，在本回合中使你的英雄获得 +4 攻击力）、
+冷酷追杀（3 费，在本回合中使你的英雄获得 +4 攻击力并**免疫**）。
+
+两个随从合力撞死拷问者，就只剩英雄的 4 点打脸，差 1 点。所以要让英雄去撞拷问者，随从打脸。
+但英雄攻击随从会受到反击：拷问者的 5 点伤害正好打死我方英雄，游戏直接输掉。
+冷酷追杀让英雄在这回合免疫，攻击时不受伤害。
+-/
+
+def puzzle17 : State where
+  me :=
+    { hero := { hp := 5 }
+      mana := 3, maxMana := 3
+      hand := [heroicStrike, relentlessPursuit]
+      board := [bloodfenRaptor.toMinion, riverCrocolisk.toMinion] }
+  opp :=
+    { hero := { hp := 5 }
+      board := [evilHeckler.toMinion] }
+
+def solution17 : List Action :=
+  [ .play 1 none,                       -- 冷酷追杀：英雄 4 攻击力，免疫
+    .heroAttack (.minion .enemy 0),     -- 英雄撞死拷问者，自己不受伤害
+    .attack 0 (.hero .enemy),           -- 迅猛龙，5 → 2
+    .attack 1 (.hero .enemy) ]          -- 淡水鳄，2 → 0
+
+theorem puzzle17_lethal : puzzle17.isLethal solution17 = true := by decide
+
+/-- 打完之后我方英雄还是 5 血 -/
+theorem puzzle17_unhurt :
+    (puzzle17.run solution17).map (fun s => s.me.hero.hp) = some 5 := by
+  decide
+
+/-- 用英勇打击去撞拷问者：我方英雄死亡，游戏结束 -/
+theorem puzzle17_heroic_strike_dies :
+    (puzzle17.run [.play 0 none, .heroAttack (.minion .enemy 0)]).map
+      (fun s => (s.me.hero.hp, s.gameOver)) = some (0, true) := by
+  decide
+
+/-- 打出英勇打击：之后无论怎么打都斩杀不了 -/
+theorem puzzle17_heroic_strike_fails :
+    ∀ as : List Action, puzzle17.isLethal (.play 0 none :: as) = false :=
+  State.no_lethal_after (pre := [.play 0 none]) (by decide +kernel)
+
+/-! ## 谜题十八：火焰冲击
+
+对手 4 血，场上一个白骨怨灵（2/5 嘲讽，**复生**）。
+我方 3 费，英雄技能是火焰冲击（2 费，造成 1 点伤害）；
+场上两个可以攻击的随从：冰风雪人（4/5）、血沼迅猛龙（3/2）；手牌：奥术射击（1 费，造成 2 点伤害）。
+
+白骨怨灵要死两次：第一次 5 点，复生回来的 2/1 还有嘲讽，还要 1 点。
+雪人的 4 点要留着打脸，所以第一次靠奥术射击加迅猛龙（2 + 3 = 5），第二次靠火焰冲击。
+英雄技能每回合只能用一次，所以火焰冲击要留给复生回来的那个。
+-/
+
+def puzzle18 : State where
+  me :=
+    { mana := 3, maxMana := 3
+      hand := [arcaneShot]
+      board := [chillwindYeti.toMinion, bloodfenRaptor.toMinion]
+      heroPower := some HeroPowers.fireblast }
+  opp :=
+    { hero := { hp := 4 }
+      board := [boneWraith.toMinion] }
+
+def solution18 : List Action :=
+  [ .play 0 (some (.minion .enemy 0)),       -- 奥术射击，怨灵 5 → 3
+    .attack 1 (.minion .enemy 0),            -- 迅猛龙撞死怨灵（迅猛龙也死了），怨灵复生为 2/1
+    .heroPower (some (.minion .enemy 0)),    -- 火焰冲击打死复生的怨灵
+    .attack 0 (.hero .enemy) ]               -- 雪人打脸，4 → 0
+
+theorem puzzle18_lethal : puzzle18.isLethal solution18 = true := by decide
+
+/-- 怨灵第一次死亡之后：以 2/1 回到场上，仍有嘲讽，不再有复生 -/
+theorem puzzle18_reborn :
+    (puzzle18.run (solution18.take 2)).map
+      (fun s => s.opp.board.map fun m => (m.atk, m.hp, m.taunt, m.reborn.isSome)) =
+      some [(2, 1, true, false)] := by
+  decide
+
+/-- 让雪人去撞怨灵：之后无论怎么打都斩杀不了 -/
+theorem puzzle18_yeti_trade_fails :
+    ∀ as : List Action, puzzle18.isLethal (.attack 0 (.minion .enemy 0) :: as) = false :=
+  State.no_lethal_after (pre := [.attack 0 (.minion .enemy 0)]) (by decide +kernel)
+
+/-- 法力再多，英雄技能一回合也只能用一次 -/
+theorem puzzle18_hero_power_once :
+    ({ puzzle18 with me := { puzzle18.me with mana := 10 } } : State).run
+      [.heroPower (some (.hero .enemy)), .heroPower (some (.hero .enemy))] = none := by
+  decide
+
+/-! ## 谜题十九：先受伤，再治疗
+
+对手 9 血，场上一个闪金镇步兵（1/2 嘲讽）。我方 1 费，
+场上两个可以攻击的随从：圣光护卫者（1/2，**每当一个角色获得治疗**，获得 +2 攻击力）、冰风雪人（4/5）；
+手牌：旋风斩（1 费，对所有随从造成 1 点伤害）、治疗之环（0 费，为所有随从恢复 4 点生命值）、
+月火术（0 费，造成 1 点伤害）。
+
+满血的角色不会「获得治疗」，所以先放治疗之环什么也不会发生。要先用旋风斩让随从受伤：
+护卫者和雪人各受 1 点伤害，步兵剩 1 血，月火术补掉它；再放治疗之环，治好两个随从，护卫者 1 + 4 = 5。
+5 + 4 = 9。
+
+旋风斩之后马上放治疗之环，步兵也被治好了：护卫者多 +2，但步兵回到 2 血，月火术打不死它，
+雪人只能去撞嘲讽：7 + 1 = 8，差 1 点。
+-/
+
+def puzzle19 : State where
+  me :=
+    { mana := 1, maxMana := 1
+      hand := [whirlwind, circleOfHealing, moonfire]
+      board := [lightwarden.toMinion, chillwindYeti.toMinion] }
+  opp :=
+    { hero := { hp := 9 }
+      board := [goldshireFootman.toMinion] }
+
+def solution19 : List Action :=
+  [ .play 0 none,                        -- 旋风斩：三个随从各受 1 点伤害
+    .play 1 (some (.minion .enemy 0)),   -- 月火术打死步兵
+    .play 0 none,                        -- 治疗之环：治好两个随从，护卫者 1 → 5
+    .attack 0 (.hero .enemy),            -- 护卫者，9 → 4
+    .attack 1 (.hero .enemy) ]           -- 雪人，4 → 0
+
+theorem puzzle19_lethal : puzzle19.isLethal solution19 = true := by decide
+
+/-- 先放治疗之环：没有受伤的角色，护卫者的攻击力不变 -/
+theorem puzzle19_heal_first_nothing :
+    (puzzle19.step (.play 1 none)).map (fun s => s.me.board.map (·.atk)) = some [1, 4] := by
+  decide
+
+/-- 先放治疗之环：之后无论怎么打都斩杀不了 -/
+theorem puzzle19_heal_first_fails :
+    ∀ as : List Action, puzzle19.isLethal (.play 1 none :: as) = false :=
+  State.no_lethal_after (pre := [.play 1 none]) (by decide +kernel)
+
+/-- 旋风斩之后马上放治疗之环：之后无论怎么打都斩杀不了 -/
+theorem puzzle19_heal_footman_fails :
+    ∀ as : List Action, puzzle19.isLethal (.play 0 none :: .play 0 none :: as) = false :=
+  State.no_lethal_after (pre := [.play 0 none, .play 0 none]) (by decide +kernel)
+
+/-! ## 规则细节：召唤触发器和死亡触发器
+
+英勇狂热者（2/1，每当你召唤一个随从，获得 +1 攻击力）在场时使用白银之手（召唤两个 1/1 的白银之手新兵）：
+召唤了两个随从，狂热者 +2。英雄技能召唤的随从也算。
+-/
+
+theorem brazenZealot_silverHand :
+    (({ me := { mana := 2, maxMana := 2, board := [brazenZealot.toMinion],
+                heroPower := some HeroPowers.theSilverHand },
+        opp := {} } : State).step (.heroPower none)).map (fun s => s.me.board.map fun m => (m.name, m.atk)) =
+      some [("英勇狂热者", 4), ("白银之手新兵", 1), ("白银之手新兵", 1)] := by
+  decide
+
+/-- 诅咒教派领袖（4/2，每当你的其他随从死亡，抽一张牌）在场时，旋风斩打死两个我方小精灵：抽两张牌 -/
+theorem cultMaster_whirlwind :
+    (({ me := { mana := 1, maxMana := 1, hand := [whirlwind], deck := [moonfire, arcaneShot, wisp],
+                board := [cultMaster.toMinion, wisp.toMinion, wisp.toMinion] },
+        opp := {} } : State).step (.play 0 none)).map (fun s => (s.me.hand.map (·.name), s.me.deck.length)) =
+      some (["月火术", "奥术射击"], 1) := by
+  decide
 
 /-! ## 规则细节：施法触发器在法术结算之前
 
@@ -604,6 +854,6 @@ theorem violetTeacher_whirlwind :
 所以谜题一的斩杀概率是 1，不需要再算一遍概率：
 -/
 
-theorem puzzle1_prob : puzzle1.lethalProb = 1 := State.lethalProb_of_hasLethal (by decide)
+theorem puzzle1_prob : puzzle1.lethalProb = 1 := State.lethalProb_of_hasLethal (by decide +kernel)
 
 end Hearthstone.Puzzles

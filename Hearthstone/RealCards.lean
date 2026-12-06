@@ -18,6 +18,9 @@ import Hearthstone.Basic
 
 召唤的衍生物在 `Tokens` 里：它的描述必须只有引擎支持的关键词，
 而且数据里同名同身材的衍生物必须只有这一种（见 `scripts/import_cards.py` 的 `find_token`）。
+
+`HeroPowers` 是各职业的基本英雄技能（和它们的升级版）中引擎能表示的那些；
+英雄技能装备的武器在 `Weapons` 里。英雄技能的伤害不受法术伤害影响。
 -/
 
 namespace Hearthstone.RealCards
@@ -72,6 +75,10 @@ def felbeast : Token :=
 def felcrackedColossus : Token :=
   { name := "邪爆巨像", atk := 7, hp := 7, taunt := true }
 
+/-- 邪翼蝠 · Felwing（1/1）。衍生物 id：`BT_922t`（DEMON_HUNTER_INITIATE） -/
+def felwing : Token :=
+  { name := "邪翼蝠", atk := 1, hp := 1 }
+
 /-- 自由的矿工 · Free Agent（0/3，嘲讽）。衍生物 id：`TRL_363t`（TROLL） -/
 def freeAgent : Token :=
   { name := "自由的矿工", atk := 0, hp := 3, taunt := true }
@@ -95,6 +102,10 @@ def grub : Token :=
 /-- 倒霉的管理员 · Hapless Handler（4/4）。衍生物 id：`SCH_340t`（SCHOLOMANCE） -/
 def haplessHandler : Token :=
   { name := "倒霉的管理员", atk := 4, hp := 4 }
+
+/-- 神圣元素 · Holy Elemental（6/6，嘲讽）。衍生物 id：`DMF_238t`（DARKMOON_FAIRE） -/
+def holyElemental : Token :=
+  { name := "神圣元素", atk := 6, hp := 6, taunt := true }
 
 /-- 赛场新秀 · Hotshot（5/5）。衍生物 id：`TRL_151t`（TROLL） -/
 def hotshot : Token :=
@@ -188,6 +199,10 @@ def seaSerpent : Token :=
 def shadowbeast : Token :=
   { name := "暗影兽", atk := 1, hp := 1 }
 
+/-- 白银之手新兵 · Silver Hand Recruit（1/1）。衍生物 id：`CS2_101t`（LEGACY） -/
+def silverHandRecruit : Token :=
+  { name := "白银之手新兵", atk := 1, hp := 1 }
+
 /-- 骷髅 · Skeleton（1/1）。衍生物 id：`skele11`（LEGACY） -/
 def skeleton_1_1 : Token :=
   { name := "骷髅", atk := 1, hp := 1 }
@@ -245,6 +260,170 @@ def zombie : Token :=
   { name := "僵尸", atk := 1, hp := 1, taunt := true }
 
 end Tokens
+
+/-! ## 英雄技能装备的武器 -/
+
+namespace Weapons
+
+/-- 浸毒匕首 · Poisoned Dagger（2/2）。武器 id：`AT_132_ROGUEt`（TGT） -/
+def poisonedDagger : Weapon :=
+  { name := "浸毒匕首", atk := 2, durability := 2 }
+
+/-- 邪恶短刀 · Wicked Knife（1/2）。武器 id：`CS2_082`（LEGACY） -/
+def wickedKnife : Weapon :=
+  { name := "邪恶短刀", atk := 1, durability := 2 }
+
+end Weapons
+
+/-! ## 英雄技能 -/
+
+namespace HeroPowers
+
+/-- 全副武装！ · Armor Up!（战士，2 费英雄技能）
+
+获得2点护甲值。 / Gain 2 Armor.
+
+英雄技能 id：`HERO_01bp`（LEGACY） -/
+def armorUp : HeroPower :=
+  { name := "全副武装！", cost := 2, effect := some (.gainArmor 2) }
+
+/-- 铜墙铁壁！ · Tank Up!（战士，2 费英雄技能）
+
+获得4点护甲值。 / Gain 4 Armor.
+
+英雄技能 id：`HERO_01bp2`（LEGACY） -/
+def tankUp : HeroPower :=
+  { name := "铜墙铁壁！", cost := 2, effect := some (.gainArmor 4) }
+
+/-- 匕首精通 · Dagger Mastery（潜行者，2 费英雄技能）
+
+装备一把1/2的匕首。 / Equip a 1/2 Dagger.
+
+英雄技能 id：`HERO_03bp`（LEGACY） -/
+def daggerMastery : HeroPower :=
+  { name := "匕首精通", cost := 2, equip := some Weapons.wickedKnife }
+
+/-- 浸毒匕首 · Poisoned Daggers（潜行者，2 费英雄技能）
+
+装备一把2/2的匕首。 / Equip a 2/2 Weapon.
+
+英雄技能 id：`HERO_03bp2`（LEGACY） -/
+def poisonedDaggers : HeroPower :=
+  { name := "浸毒匕首", cost := 2, equip := some Weapons.poisonedDagger }
+
+/-- 援军 · Reinforce（圣骑士，2 费英雄技能）
+
+召唤一个1/1的白银之手新兵。 / Summon a 1/1 Silver Hand Recruit.
+
+英雄技能 id：`HERO_04bp`（LEGACY） -/
+def reinforce : HeroPower :=
+  { name := "援军", cost := 2, effect := some (.summon 1 Tokens.silverHandRecruit false) }
+
+/-- 白银之手 · The Silver Hand（圣骑士，2 费英雄技能）
+
+召唤两个1/1的白银之手新兵。 / Summon two 1/1 Silver Hand Recruits.
+
+英雄技能 id：`HERO_04bp2`（LEGACY） -/
+def theSilverHand : HeroPower :=
+  { name := "白银之手", cost := 2, effect := some (.summon 2 Tokens.silverHandRecruit false) }
+
+/-- 稳固射击 · Steady Shot（猎人，2 费英雄技能）
+
+对敌方英雄造成2点伤害。 / Deal 2 damage to the enemy hero.
+
+英雄技能 id：`HERO_05bp`（LEGACY） -/
+def steadyShot : HeroPower :=
+  { name := "稳固射击", cost := 2, effect := some (.all .enemyHeroOnly [.damage 2]) }
+
+/-- 弩炮射击 · Ballista Shot（猎人，2 费英雄技能）
+
+对敌方英雄造成3点伤害。 / Deal 3 damage to the enemy hero.
+
+英雄技能 id：`HERO_05bp2`（LEGACY） -/
+def ballistaShot : HeroPower :=
+  { name := "弩炮射击", cost := 2, effect := some (.all .enemyHeroOnly [.damage 3]) }
+
+/-- 变形 · Shapeshift（德鲁伊，2 费英雄技能）
+
+本回合+1攻击力。+1护甲值。 / +1 Attack this turn. +1 Armor.
+
+英雄技能 id：`HERO_06bp`（LEGACY） -/
+def shapeshift : HeroPower :=
+  { name := "变形", cost := 2, effect := some (.both (.all .myHeroOnly [.tempAtk 1]) (.gainArmor 1)) }
+
+/-- 恐怖变形 · Dire Shapeshift（德鲁伊，2 费英雄技能）
+
+本回合+2攻击力。+2护甲值。 / +2 Attack this turn. +2 Armor.
+
+英雄技能 id：`HERO_06bp2`（LEGACY） -/
+def direShapeshift : HeroPower :=
+  { name := "恐怖变形", cost := 2, effect := some (.both (.all .myHeroOnly [.tempAtk 2]) (.gainArmor 2)) }
+
+/-- 生命分流 · Life Tap（术士，2 费英雄技能）
+
+抽一张牌并受到2点伤害。 / Draw a card and take 2 damage.
+
+英雄技能 id：`HERO_07bp`（LEGACY） -/
+def lifeTap : HeroPower :=
+  { name := "生命分流", cost := 2, effect := some (.both (.draw 1) (.all .myHeroOnly [.damage 2])) }
+
+/-- 灵魂分流 · Soul Tap（术士，2 费英雄技能）
+
+抽一张牌。 / Draw a card.
+
+英雄技能 id：`HERO_07bp2`（LEGACY） -/
+def soulTap : HeroPower :=
+  { name := "灵魂分流", cost := 2, effect := some (.draw 1) }
+
+/-- 火焰冲击 · Fireblast（法师，2 费英雄技能）
+
+造成1点伤害。 / Deal 1 damage.
+
+英雄技能 id：`HERO_08bp`（LEGACY） -/
+def fireblast : HeroPower :=
+  { name := "火焰冲击", cost := 2, effect := some (.target .character [.damage 1]) }
+
+/-- 二级火焰冲击 · Fireblast Rank 2（法师，2 费英雄技能）
+
+造成2点伤害。 / Deal 2 damage.
+
+英雄技能 id：`HERO_08bp2`（LEGACY） -/
+def fireblastRank2 : HeroPower :=
+  { name := "二级火焰冲击", cost := 2, effect := some (.target .character [.damage 2]) }
+
+/-- 次级治疗术 · Lesser Heal（牧师，2 费英雄技能）
+
+恢复2点生命值。 / Restore 2 Health.
+
+英雄技能 id：`HERO_09bp`（LEGACY） -/
+def lesserHeal : HeroPower :=
+  { name := "次级治疗术", cost := 2, effect := some (.target .character [.heal 2]) }
+
+/-- 治疗术 · Heal（牧师，2 费英雄技能）
+
+恢复4点生命值。 / Restore 4 Health.
+
+英雄技能 id：`HERO_09bp2`（LEGACY） -/
+def heal : HeroPower :=
+  { name := "治疗术", cost := 2, effect := some (.target .character [.heal 4]) }
+
+/-- 恶魔之爪 · Demon Claws（恶魔猎手，1 费英雄技能）
+
+在本回合中+1攻击力。 / +1 Attack this turn.
+
+英雄技能 id：`HERO_10bp`（LEGACY） -/
+def demonClaws : HeroPower :=
+  { name := "恶魔之爪", cost := 1, effect := some (.all .myHeroOnly [.tempAtk 1]) }
+
+/-- 恶魔之咬 · Demon's Bite（恶魔猎手，1 费英雄技能）
+
+在本回合中+2攻击力。 / +2 Attack this turn.
+
+英雄技能 id：`HERO_10bp2`（LEGACY） -/
+def demonsBite : HeroPower :=
+  { name := "恶魔之咬", cost := 1, effect := some (.all .myHeroOnly [.tempAtk 2]) }
+
+end HeroPowers
 
 /-! ## 卡牌 -/
 
@@ -347,6 +526,24 @@ def alakirTheWindlord_vanilla : Card :=
   { name := "风领主奥拉基尔", cost := 8,
     kind := .minion { atk := 3, hp := 5, taunt := true, charge := true, divineShield := true, windfury := true } }
 
+/-- 奥达奇战刃 · Aldrachi Warblades（恶魔猎手，3 费武器，2/2）
+
+吸血 / Lifesteal
+
+卡牌 id：`CORE_BT_921`（CORE）、`BT_921`（LEGACY） -/
+def aldrachiWarblades : Card :=
+  { name := "奥达奇战刃", cost := 3,
+    kind := .weapon { atk := 2, durability := 2, lifesteal := true } }
+
+/-- 全地形虚空猎犬 · All Terrain Voidhound（恶魔猎手，7 费随从，5/8）
+
+每当本随从攻击时，使你的英雄在本回合中获得+5攻击力。 / Whenever this attacks, give your hero +5 Attack this turn.
+
+卡牌 id：`VAC_930`（ISLAND_VACATION） -/
+def allTerrainVoidhound : Card :=
+  { name := "全地形虚空猎犬", cost := 7,
+    kind := .minion { atk := 5, hp := 8, trigger := some { event := .attacks, reaction := .hero true [.tempAtk 5] } } }
+
 /-- 阿曼尼战熊 · Amani War Bear（中立，7 费随从，5/7）
 
 突袭 嘲讽 / Rush Taunt
@@ -380,6 +577,15 @@ def amgamRager : Card :=
 def amplifiedElekk : Card :=
   { name := "强音雷象", cost := 10,
     kind := .minion { atk := 6, hp := 12, taunt := true, deathrattle := some (.all .enemyMinionsOnly [.damage 3]) } }
+
+/-- 先祖守护者 · Ancestral Guardian（圣骑士，4 费随从，4/2）
+
+吸血，复生 / Lifesteal Reborn
+
+卡牌 id：`ULD_207`（ULDUM） -/
+def ancestralGuardian : Card :=
+  { name := "先祖守护者", cost := 4,
+    kind := .minion { atk := 4, hp := 2, lifesteal := true, reborn := true } }
 
 /-- 远古之树 · Ancient of Blossoms（中立，6 费随从，3/8）
 
@@ -485,6 +691,13 @@ def arcaneShot : Card :=
   { name := "奥术射击", cost := 1,
     kind := .spell (.target .character [.damage 2]) }
 
+/-- 奥金斧 · Arcanite Reaper（战士，5 费武器，5/2）
+
+卡牌 id：`CS2_112`（LEGACY）、`VAN_CS2_112`（VANILLA） -/
+def arcaniteReaper : Card :=
+  { name := "奥金斧", cost := 5,
+    kind := .weapon { atk := 5, durability := 2 } }
+
 /-- 大法师 · Archmage（中立，6 费随从，4/7）
 
 法术伤害+1 / Spell Damage +1
@@ -548,6 +761,20 @@ def ashtongueBattlelord : Card :=
   { name := "灰舌将领", cost := 4,
     kind := .minion { atk := 3, hp := 5, taunt := true, lifesteal := true } }
 
+/-- 刺客之刃 · Assassin's Blade（潜行者，4 费武器，2/5）
+
+卡牌 id：`CS2_080`（LEGACY）、`CORE_CS2_080`（CORE_HIDDEN） -/
+def assassinsBlade : Card :=
+  { name := "刺客之刃", cost := 4,
+    kind := .weapon { atk := 2, durability := 5 } }
+
+/-- 刺客之刃 · Assassin's Blade（潜行者，5 费武器，3/4）
+
+卡牌 id：`VAN_CS2_080`（VANILLA） -/
+def assassinsBlade_vanilla : Card :=
+  { name := "刺客之刃", cost := 5,
+    kind := .weapon { atk := 3, durability := 4 } }
+
 /-- 复仇之怒 · Avenging Wrath（圣骑士，6 费法术）
 
 造成8点伤害，随机分配到所有敌人身上。 / Deal 8 damage randomly split among all enemies.
@@ -593,6 +820,15 @@ def backfire : Card :=
   { name := "赛车回火", cost := 3,
     kind := .spell (.both (.draw 3) (.all .myHeroOnly [.damage 3])) }
 
+/-- 后院保镖 · Backroom Bouncer（中立，4 费随从，4/4）
+
+每当一个友方随从死亡，便获得+1攻击力。 / Whenever a friendly minion dies, gain +1 Attack.
+
+卡牌 id：`CFM_658`（GANGS） -/
+def backroomBouncer : Card :=
+  { name := "后院保镖", cost := 4,
+    kind := .minion { atk := 4, hp := 4, trigger := some { event := .friendlyDies, reaction := .gain 1 0 } } }
+
 /-- 后街男巫 · Backstreet Leper（中立，3 费随从，3/1）
 
 亡语：对敌方英雄造成2点伤害。 / Deathrattle: Deal 2 damage to the enemy hero.
@@ -619,6 +855,15 @@ def barkskin : Card :=
 def bash : Card :=
   { name := "怒袭", cost := 2,
     kind := .spell (.both (.target .character [.damage 3]) (.gainArmor 3)) }
+
+/-- 历战先锋 · Battleworn Vanguard（恶魔猎手，2 费随从，2/2）
+
+在你的英雄攻击后，召唤两只1/1的邪翼蝠。 / After your hero attacks, summon two 1/1 Felwings.
+
+卡牌 id：`AV_118`（ALTERAC_VALLEY） -/
+def battlewornVanguard : Card :=
+  { name := "历战先锋", cost := 2,
+    kind := .minion { atk := 2, hp := 2, trigger := some { event := .heroAttacks, reaction := .summon 2 Tokens.felwing } } }
 
 /-- 欢快的同伴 · Beaming Sidekick（中立，1 费随从，1/2）
 
@@ -664,6 +909,15 @@ def bigOlWhelp : Card :=
 def bilefinTidehunter : Card :=
   { name := "怒鳍猎潮者", cost := 2,
     kind := .minion { atk := 2, hp := 1, battlecry := some (.summon 1 Tokens.ooze false) } }
+
+/-- 撕咬 · Bite（德鲁伊，4 费法术）
+
+使你的英雄获得4点护甲值，并在本回合中获得+4攻击力。 / Give your hero +4 Attack this turn. Gain 4 Armor.
+
+卡牌 id：`EX1_570`（EXPERT1）、`VAN_EX1_570`（VANILLA） -/
+def bite : Card :=
+  { name := "撕咬", cost := 4,
+    kind := .spell (.both (.all .myHeroOnly [.tempAtk 4]) (.gainArmor 4)) }
 
 /-- 苦潮多头蛇 · Bittertide Hydra（中立，5 费随从，8/8）
 
@@ -726,6 +980,24 @@ def bloatray : Card :=
   { name := "膨水鳐", cost := 1,
     kind := .minion { atk := 1, hp := 2, poisonous := true } }
 
+/-- 血刃剃刀 · Blood Razor（战士，4 费武器，2/2）
+
+战吼，亡语： 对所有随从造成1点伤害。 / Battlecry and Deathrattle: Deal 1 damage to all minions.
+
+卡牌 id：`ICC_064`（ICECROWN）、`CORE_ICC_064`（CORE_HIDDEN） -/
+def bloodRazor : Card :=
+  { name := "血刃剃刀", cost := 4,
+    kind := .weapon { atk := 2, durability := 2, battlecry := some (.all .allMinions [.damage 1]), deathrattle := some (.all .allMinions [.damage 1]) } }
+
+/-- 鲜血巨魔工兵 · Blood Troll Sapper（术士，7 费随从，5/8）
+
+在一个友方随从死亡后，对敌方英雄造成2点伤害。 / After a friendly minion dies, deal 2 damage to the enemy hero.
+
+卡牌 id：`TRL_257`（TROLL） -/
+def bloodTrollSapper : Card :=
+  { name := "鲜血巨魔工兵", cost := 7,
+    kind := .minion { atk := 5, hp := 8, trigger := some { event := .friendlyDies, reaction := .hero false [.damage 2] } } }
+
 /-- 血缚小鬼 · Bloodbound Imp（术士，2 费随从，2/5）
 
 每当本随从攻击时，对你的英雄造成2点伤害。 / Whenever this attacks, deal 2 damage to your hero.
@@ -734,6 +1006,15 @@ def bloatray : Card :=
 def bloodboundImp : Card :=
   { name := "血缚小鬼", cost := 2,
     kind := .minion { atk := 2, hp := 5, trigger := some { event := .attacks, reaction := .hero true [.damage 2] } } }
+
+/-- 血爪 · Bloodclaw（圣骑士，1 费武器，2/2）
+
+战吼：对你的英雄造成5点伤害。 / Battlecry: Deal 5 damage to your hero.
+
+卡牌 id：`TRL_543`（TROLL） -/
+def bloodclaw : Card :=
+  { name := "血爪", cost := 1,
+    kind := .weapon { atk := 2, durability := 2, battlecry := some (.all .myHeroOnly [.damage 5]) } }
 
 /-- 血沼迅猛龙 · Bloodfen Raptor（中立，2 费随从，3/2）
 
@@ -805,6 +1086,15 @@ def bogCreeper : Card :=
   { name := "毒沼爬行者", cost := 7,
     kind := .minion { atk := 6, hp := 8, taunt := true } }
 
+/-- 白骨怨灵 · Bone Wraith（中立，4 费随从，2/5）
+
+嘲讽，复生 / Taunt Reborn
+
+卡牌 id：`ULD_275`（ULDUM） -/
+def boneWraith : Card :=
+  { name := "白骨怨灵", cost := 4,
+    kind := .minion { atk := 2, hp := 5, taunt := true, reborn := true } }
+
 /-- 噬骨殴斗者 · Bonechewer Brawler（中立，2 费随从，2/3）
 
 嘲讽 每当本随从受到伤害，便获得+2攻击力。 / Taunt Whenever this minion takes damage, gain +2 Attack.
@@ -847,6 +1137,15 @@ def boulderfistOgre : Card :=
 def brassElemental : Card :=
   { name := "铜管元素", cost := 4,
     kind := .minion { atk := 3, hp := 3, taunt := true, divineShield := true, rush := true, windfury := true } }
+
+/-- 英勇狂热者 · Brazen Zealot（圣骑士，1 费随从，2/1）
+
+每当你召唤一个随从，获得+1攻击力。 / Whenever you summon a minion, gain +1 Attack.
+
+卡牌 id：`ULD_145`（ULDUM） -/
+def brazenZealot : Card :=
+  { name := "英勇狂热者", cost := 1,
+    kind := .minion { atk := 2, hp := 1, trigger := some { event := .summoned, reaction := .gain 1 0 } } }
 
 /-- 机械推土牛 · Bull Dozer（中立，9 费随从，9/7）
 
@@ -902,6 +1201,24 @@ def callInTheFinishers : Card :=
   { name := "神奇四鱼", cost := 3,
     kind := .spell (.summon 4 Tokens.murloc false) }
 
+/-- 蜡烛弓 · Candleshot（猎人，1 费武器，1/3）
+
+你的英雄在攻击时免疫。 / Your hero is Immune while attacking.
+
+卡牌 id：`LOOT_222`（LOOTAPALOOZA）、`CORE_LOOT_222`（CORE_HIDDEN） -/
+def candleshot : Card :=
+  { name := "蜡烛弓", cost := 1,
+    kind := .weapon { atk := 1, durability := 3, immuneAttacking := true } }
+
+/-- 夺烛木乃伊 · Candletaker（中立，3 费随从，3/2）
+
+复生 / Reborn
+
+卡牌 id：`ULD_205`（ULDUM） -/
+def candletaker : Card :=
+  { name := "夺烛木乃伊", cost := 3,
+    kind := .minion { atk := 3, hp := 2, reborn := true } }
+
 /-- 俘获的冰虫 · Captured Jormungar（中立，7 费随从，5/9）
 
 卡牌 id：`AT_102`（TGT） -/
@@ -933,6 +1250,15 @@ def carrionGrub : Card :=
 def chaosNova : Card :=
   { name := "混乱新星", cost := 5,
     kind := .spell (.all .allMinions [.damage 4]) }
+
+/-- 混乱打击 · Chaos Strike（恶魔猎手，2 费法术）
+
+在本回合中，使你的英雄获得+2攻击力。抽一张牌。 / Give your hero +2 Attack this turn. Draw a card.
+
+卡牌 id：`CORE_BT_035`（CORE）、`BT_035`（LEGACY） -/
+def chaosStrike : Card :=
+  { name := "混乱打击", cost := 2,
+    kind := .spell (.both (.all .myHeroOnly [.tempAtk 2]) (.draw 1)) }
 
 /-- 寒刃勇士 · Chillblade Champion（圣骑士，4 费随从，3/2）
 
@@ -977,6 +1303,15 @@ def cityArchitect : Card :=
   { name := "城市建筑师", cost := 6,
     kind := .minion { atk := 4, hp := 4, battlecry := some (.summon 2 Tokens.castleWall false) } }
 
+/-- 爪击 · Claw（德鲁伊，1 费法术）
+
+使你的英雄获得2点护甲值，并在本回合中获得+2攻击力。 / Give your hero +2 Attack this turn. Gain 2 Armor.
+
+卡牌 id：`CS2_005`（LEGACY）、`VAN_CS2_005`（VANILLA） -/
+def claw : Card :=
+  { name := "爪击", cost := 1,
+    kind := .spell (.both (.all .myHeroOnly [.tempAtk 2]) (.gainArmor 2)) }
+
 /-- 隐鳞药剂师 · Cloakscale Chemist（中立，2 费随从，1/2）
 
 潜行 圣盾 / Stealth Divine Shield
@@ -985,6 +1320,15 @@ def cityArchitect : Card :=
 def cloakscaleChemist : Card :=
   { name := "隐鳞药剂师", cost := 2,
     kind := .minion { atk := 1, hp := 2, divineShield := true, stealth := true } }
+
+/-- 月亮巨人守护者 · Colossus of the Moon（中立，10 费随从，10/10）
+
+圣盾，复生 / Divine Shield Reborn
+
+卡牌 id：`ULD_721`（ULDUM） -/
+def colossusOfTheMoon : Card :=
+  { name := "月亮巨人守护者", cost := 10,
+    kind := .minion { atk := 10, hp := 10, divineShield := true, reborn := true } }
 
 /-- 奉献 · Consecration（圣骑士，3 费法术）
 
@@ -1004,6 +1348,15 @@ def consecration_vanilla : Card :=
   { name := "奉献", cost := 4,
     kind := .spell (.all .enemies [.damage 2]) }
 
+/-- 酷炫的食尸鬼 · Cool Ghoul（死亡骑士、圣骑士，4 费随从，3/1）
+
+圣盾，复生 / Divine Shield Reborn
+
+卡牌 id：`JAM_007`（BATTLE_OF_THE_BANDS） -/
+def coolGhoul : Card :=
+  { name := "酷炫的食尸鬼", cost := 4,
+    kind := .minion { atk := 3, hp := 1, divineShield := true, reborn := true } }
+
 /-- 熔火恶犬 · Core Hound（中立，7 费随从，9/5）
 
 卡牌 id：`CS2_201`（LEGACY）、`VAN_CS2_201`（VANILLA） -/
@@ -1020,6 +1373,15 @@ def corneredSentry : Card :=
   { name := "身陷绝境的哨卫", cost := 2,
     kind := .minion { atk := 2, hp := 6, taunt := true, battlecry := some (.summon 3 Tokens.raptor_1_1 true) } }
 
+/-- 堕落的灰烬使者 · Corrupted Ashbringer（死亡骑士，6 费武器，5/2）
+
+吸血 / Lifesteal
+
+卡牌 id：`RLK_067`（CORE）、`LEG_RLK_067`（CORE_HIDDEN） -/
+def corruptedAshbringer : Card :=
+  { name := "堕落的灰烬使者", cost := 6,
+    kind := .weapon { atk := 5, durability := 2, lifesteal := true } }
+
 /-- 腐化治疗机器人 · Corrupted Healbot（中立，5 费随从，6/6）
 
 亡语：为敌方英雄恢复8点生命值。 / Deathrattle: Restore 8 Health to the enemy hero.
@@ -1029,6 +1391,15 @@ def corruptedHealbot : Card :=
   { name := "腐化治疗机器人", cost := 5,
     kind := .minion { atk := 6, hp := 6, deathrattle := some (.all .enemyHeroOnly [.heal 8]) } }
 
+/-- 地穴领主 · Crypt Lord（德鲁伊，3 费随从，1/6）
+
+嘲讽 在你召唤一个随从后，获得+1生命值。 / Taunt After you summon a minion, gain +1 Health.
+
+卡牌 id：`ICC_808`（ICECROWN）、`CORE_ICC_808`（CORE_HIDDEN） -/
+def cryptLord : Card :=
+  { name := "地穴领主", cost := 3,
+    kind := .minion { atk := 1, hp := 6, taunt := true, trigger := some { event := .summoned, reaction := .gain 0 1 } } }
+
 /-- 晶化师 · Crystallizer（中立，1 费随从，1/3）
 
 战吼：对你的英雄造成5点伤害。获得5点护甲值。 / Battlecry: Deal 5 damage to your hero. Gain 5 Armor.
@@ -1037,6 +1408,15 @@ def corruptedHealbot : Card :=
 def crystallizer : Card :=
   { name := "晶化师", cost := 1,
     kind := .minion { atk := 1, hp := 3, battlecry := some (.both (.all .myHeroOnly [.damage 5]) (.gainArmor 5)) } }
+
+/-- 诅咒教派领袖 · Cult Master（中立，4 费随从，4/2）
+
+在一个友方随从死亡后，抽一张牌。 / After a friendly minion dies, draw a card.
+
+卡牌 id：`EX1_595`（EXPERT1）、`VAN_EX1_595`（VANILLA） -/
+def cultMaster : Card :=
+  { name := "诅咒教派领袖", cost := 4,
+    kind := .minion { atk := 4, hp := 2, trigger := some { event := .friendlyDies, reaction := .draw 1 } } }
 
 /-- 达拉然圣剑士 · Dalaran Crusader（中立，5 费随从，5/4）
 
@@ -1083,6 +1463,15 @@ def darkshireAlchemist : Card :=
   { name := "夜色镇炼金师", cost := 5,
     kind := .minion { atk := 5, hp := 5, battlecry := some (.target .character [.heal 5]) } }
 
+/-- 夜色镇议员 · Darkshire Councilman（术士，3 费随从，1/5）
+
+在你召唤一个随从后，获得+1攻击力。 / After you summon a minion, gain +1 Attack.
+
+卡牌 id：`OG_113`（OG） -/
+def darkshireCouncilman : Card :=
+  { name := "夜色镇议员", cost := 3,
+    kind := .minion { atk := 1, hp := 5, trigger := some { event := .summoned, reaction := .gain 1 0 } } }
+
 /-- 暗矛狂战士 · Darkspear Berserker（中立，4 费随从，5/7）
 
 亡语：对你的英雄造成5点伤害。 / Deathrattle: Deal 5 damage to your hero.
@@ -1101,6 +1490,15 @@ def deadscaleKnight : Card :=
   { name := "死鳞骑士", cost := 1,
     kind := .minion { atk := 1, hp := 1, lifesteal := true } }
 
+/-- 死亡之咬 · Death's Bite（战士，4 费武器，4/2）
+
+亡语：对所有随从造成1点伤害。 / Deathrattle: Deal 1 damage to all minions.
+
+卡牌 id：`FP1_021`（NAXX） -/
+def deathsBite : Card :=
+  { name := "死亡之咬", cost := 4,
+    kind := .weapon { atk := 4, durability := 2, deathrattle := some (.all .allMinions [.damage 1]) } }
+
 /-- 亡首教徒 · Death's Head Cultist（中立，3 费随从，2/4）
 
 嘲讽。亡语：为你的英雄恢复4点生命值。 / Taunt Deathrattle: Restore 4 Health to your hero.
@@ -1109,6 +1507,15 @@ def deadscaleKnight : Card :=
 def deathsHeadCultist : Card :=
   { name := "亡首教徒", cost := 3,
     kind := .minion { atk := 2, hp := 4, taunt := true, deathrattle := some (.all .myHeroOnly [.heal 4]) } }
+
+/-- 亡语者 · Deathspeaker（中立，3 费随从，2/4）
+
+战吼：在本回合中，使一个友方随从获得免疫。 / Battlecry: Give a friendly minion Immune this turn.
+
+卡牌 id：`ICC_467`（ICECROWN）、`CORE_ICC_467`（CORE_HIDDEN） -/
+def deathspeaker : Card :=
+  { name := "亡语者", cost := 3,
+    kind := .minion { atk := 2, hp := 4, battlecry := some (.target .friendlyMinion [.immune]) } }
 
 /-- 癫狂的医生 · Deranged Doctor（中立，8 费随从，8/8）
 
@@ -1492,6 +1899,13 @@ def fierceMonkey : Card :=
   { name := "凶暴猿猴", cost := 3,
     kind := .minion { atk := 3, hp := 4, taunt := true } }
 
+/-- 炽炎战斧 · Fiery War Axe（战士，2 费武器，3/2）
+
+卡牌 id：`CS2_106`（LEGACY）、`VAN_CS2_106`（VANILLA）、`CORE_CS2_106`（CORE_HIDDEN） -/
+def fieryWarAxe : Card :=
+  { name := "炽炎战斧", cost := 2,
+    kind := .weapon { atk := 3, durability := 2 } }
+
 /-- 鱼排斗士 · Filletfighter（潜行者，1 费随从，3/1）
 
 战吼：造成1点伤害。 / Battlecry: Deal 1 damage.
@@ -1545,6 +1959,15 @@ def fireball : Card :=
 def fizzyElemental : Card :=
   { name := "泡沫元素", cost := 9,
     kind := .minion { atk := 10, hp := 10, taunt := true, rush := true } }
+
+/-- 擎旗奔行者 · Flag Runner（恶魔猎手，3 费随从，1/6）
+
+每当一个友方随从死亡，便获得+1攻击力。 / Whenever a friendly minion dies, gain +1 Attack.
+
+卡牌 id：`AV_261`（ALTERAC_VALLEY） -/
+def flagRunner : Card :=
+  { name := "擎旗奔行者", cost := 3,
+    kind := .minion { atk := 1, hp := 6, trigger := some { event := .friendlyDies, reaction := .gain 1 0 } } }
 
 /-- 烈焰小鬼 · Flame Imp（术士，1 费随从，3/2）
 
@@ -1609,6 +2032,24 @@ def flashOfLight : Card :=
   { name := "圣光闪现", cost := 2,
     kind := .spell (.both (.target .character [.heal 4]) (.draw 1)) }
 
+/-- 腐肉食尸鬼 · Flesheating Ghoul（中立，3 费随从，3/3）
+
+每当一个随从死亡，便获得+1攻击力。 / Whenever a minion dies, gain +1 Attack.
+
+卡牌 id：`tt_004`（EXPERT1）、`CORE_tt_004`（CORE_HIDDEN） -/
+def flesheatingGhoul : Card :=
+  { name := "腐肉食尸鬼", cost := 3,
+    kind := .minion { atk := 3, hp := 3, trigger := some { event := .anyDies, reaction := .gain 1 0 } } }
+
+/-- 腐肉食尸鬼 · Flesheating Ghoul（中立，3 费随从，2/3）
+
+每当一个随从死亡，便获得+1攻击力。 / Whenever a minion dies, gain +1 Attack.
+
+卡牌 id：`VAN_tt_004`（VANILLA） -/
+def flesheatingGhoul_vanilla : Card :=
+  { name := "腐肉食尸鬼", cost := 3,
+    kind := .minion { atk := 2, hp := 3, trigger := some { event := .anyDies, reaction := .gain 1 0 } } }
+
 /-- 飞行器 · Flying Machine（中立，3 费随从，1/4）
 
 风怒 / Windfury
@@ -1617,6 +2058,15 @@ def flashOfLight : Card :=
 def flyingMachine : Card :=
   { name := "飞行器", cost := 3,
     kind := .minion { atk := 1, hp := 4, windfury := true } }
+
+/-- 为了奎尔萨拉斯！ · For Quel'Thalas!（圣骑士，2 费法术）
+
+使一个友方随从获得+3攻击力。在本回合中，使你的英雄获得+2攻击力。 / Give a friendly minion +3 Attack. Give your hero +2 Attack this turn.
+
+卡牌 id：`RLK_918`（RETURN_OF_THE_LICH_KING） -/
+def forQuelthalas : Card :=
+  { name := "为了奎尔萨拉斯！", cost := 2,
+    kind := .spell (.both (.target .friendlyMinion [.buff 3 0]) (.all .myHeroOnly [.tempAtk 2])) }
 
 /-- 强袭坦克 · Force-Tank MAX（中立，8 费随从，7/7）
 
@@ -1805,6 +2255,24 @@ def gilblinStalker : Card :=
   { name := "海地精猎手", cost := 2,
     kind := .minion { atk := 2, hp := 3, stealth := true } }
 
+/-- 角斗士的长弓 · Gladiator's Longbow（猎人，7 费武器，5/2）
+
+你的英雄在攻击时免疫。 / Your hero is Immune while attacking.
+
+卡牌 id：`DS1_188`（EXPERT1）、`VAN_DS1_188`（VANILLA） -/
+def gladiatorsLongbow : Card :=
+  { name := "角斗士的长弓", cost := 7,
+    kind := .weapon { atk := 5, durability := 2, immuneAttacking := true } }
+
+/-- 铁齿铜牙 · Gnash（德鲁伊，3 费法术）
+
+使你的英雄获得3点护甲值，并在本回合中获得+3攻击力。 / Give your hero +3 Attack this turn. Gain 3 Armor.
+
+卡牌 id：`ICC_079`（ICECROWN）、`CORE_ICC_079`（CORE_HIDDEN） -/
+def gnash : Card :=
+  { name := "铁齿铜牙", cost := 3,
+    kind := .spell (.both (.all .myHeroOnly [.tempAtk 3]) (.gainArmor 3)) }
+
 /-- 诺莫瑞根步兵 · Gnomeregan Infantry（中立，3 费随从，1/4）
 
 冲锋，嘲讽 / Charge Taunt
@@ -1931,6 +2399,15 @@ def gyrocopter : Card :=
   { name := "旋翼机", cost := 6,
     kind := .minion { atk := 4, hp := 5, rush := true, windfury := true } }
 
+/-- 纳鲁之锤 · Hammer of the Naaru（圣骑士，6 费武器，3/3）
+
+战吼：召唤一个6/6并具有嘲讽的神圣元素。 / Battlecry: Summon a 6/6 Holy Elemental with Taunt.
+
+卡牌 id：`DMF_238`（DARKMOON_FAIRE）、`CORE_DMF_238`（CORE_HIDDEN） -/
+def hammerOfTheNaaru : Card :=
+  { name := "纳鲁之锤", cost := 6,
+    kind := .weapon { atk := 3, durability := 3, battlecry := some (.summon 1 Tokens.holyElemental false) } }
+
 /-- 愤怒之锤 · Hammer of Wrath（圣骑士，3 费法术）
 
 造成3点伤害。抽一张牌。 / Deal 3 damage. Draw a card.
@@ -2038,6 +2515,15 @@ def henchClanShadequill : Card :=
 def henchClanSneak : Card :=
   { name := "荆棘帮小偷", cost := 3,
     kind := .minion { atk := 3, hp := 3, stealth := true } }
+
+/-- 英勇打击 · Heroic Strike（战士，2 费法术）
+
+在本回合中，使你的英雄获得+4攻击力。 / Give your hero +4 Attack this turn.
+
+卡牌 id：`CS2_105`（LEGACY）、`VAN_CS2_105`（VANILLA） -/
+def heroicStrike : Card :=
+  { name := "英勇打击", cost := 2,
+    kind := .spell (.all .myHeroOnly [.tempAtk 4]) }
 
 /-- 角鹰兽 · Hippogryph（中立，4 费随从，2/6）
 
@@ -2208,6 +2694,15 @@ def infestedWolf : Card :=
   { name := "寄生恶狼", cost := 4,
     kind := .minion { atk := 3, hp := 3, deathrattle := some (.summon 2 Tokens.spider false) } }
 
+/-- 心中的恶魔 · Inner Demon（恶魔猎手，8 费法术）
+
+在本回合中，使你的英雄获得+8攻击力。 / Give your hero +8 Attack this turn.
+
+卡牌 id：`BT_512`（LEGACY） -/
+def innerDemon : Card :=
+  { name := "心中的恶魔", cost := 8,
+    kind := .spell (.all .myHeroOnly [.tempAtk 8]) }
+
 /-- 铜皮铁甲 · Iron Hide（战士，1 费法术）
 
 获得5点护甲值。 / Gain 5 Armor.
@@ -2270,6 +2765,15 @@ def junglePanther : Card :=
 def kabalTalonpriest : Card :=
   { name := "暗金教鸦人祭司", cost := 3,
     kind := .minion { atk := 3, hp := 4, battlecry := some (.target .friendlyMinion [.buff 0 3]) } }
+
+/-- 卡塔图防御者 · Khartut Defender（中立，6 费随从，3/4）
+
+嘲讽，复生。亡语：为你的英雄恢复3点生命值。 / Taunt, Reborn Deathrattle: Restore 3 Health to your hero.
+
+卡牌 id：`ULD_208`（ULDUM） -/
+def khartutDefender : Card :=
+  { name := "卡塔图防御者", cost := 6,
+    kind := .minion { atk := 3, hp := 4, taunt := true, reborn := true, deathrattle := some (.all .myHeroOnly [.heal 3]) } }
 
 /-- 慈祥的外婆 · Kindly Grandmother（猎人，2 费随从，1/1）
 
@@ -2414,6 +2918,22 @@ def leperGnome : Card :=
 def lifedrinker : Card :=
   { name := "吸血蚊", cost := 4,
     kind := .minion { atk := 3, hp := 3, battlecry := some (.both (.all .enemyHeroOnly [.damage 3]) (.all .myHeroOnly [.heal 3])) } }
+
+/-- 圣光的正义 · Light's Justice（圣骑士，1 费武器，1/4）
+
+卡牌 id：`CS2_091`（LEGACY）、`VAN_CS2_091`（VANILLA） -/
+def lightsJustice : Card :=
+  { name := "圣光的正义", cost := 1,
+    kind := .weapon { atk := 1, durability := 4 } }
+
+/-- 圣光护卫者 · Lightwarden（中立，1 费随从，1/2）
+
+每当一个角色获得治疗，便获得+2攻击力。 / Whenever a character is healed, gain +2 Attack.
+
+卡牌 id：`EX1_001`（EXPERT1）、`VAN_EX1_001`（VANILLA） -/
+def lightwarden : Card :=
+  { name := "圣光护卫者", cost := 1,
+    kind := .minion { atk := 1, hp := 2, trigger := some { event := .characterHealed, reaction := .gain 2 0 } } }
 
 /-- 活化纪念碑 · Living Monument（中立，10 费随从，10/10）
 
@@ -2686,6 +3206,15 @@ def murlocTinyfin : Card :=
   { name := "鱼人宝宝", cost := 0,
     kind := .minion { atk := 1, hp := 1 } }
 
+/-- 鱼人木乃伊 · Murmy（中立，1 费随从，1/1）
+
+复生 / Reborn
+
+卡牌 id：`CORE_ULD_723`（CORE）、`ULD_723`（ULDUM） -/
+def murmy : Card :=
+  { name := "鱼人木乃伊", cost := 1,
+    kind := .minion { atk := 1, hp := 1, reborn := true } }
+
 /-- 海军水雷 · Naval Mine（中立，2 费随从，0/2）
 
 亡语：对敌方英雄造成4点伤害。 / Deathrattle: Deal 4 damage to the enemy hero.
@@ -2739,6 +3268,15 @@ def nightblade : Card :=
 def northSeaKraken : Card :=
   { name := "北海海怪", cost := 9,
     kind := .minion { atk := 9, hp := 7, battlecry := some (.target .character [.damage 4]) } }
+
+/-- 北郡牧师 · Northshire Cleric（牧师，1 费随从，1/3）
+
+每当一个随从获得治疗时，抽一张牌。 / Whenever a minion is healed, draw a card.
+
+卡牌 id：`CS2_235`（LEGACY）、`VAN_CS2_235`（VANILLA）、`CORE_CS2_235`（CORE_HIDDEN） -/
+def northshireCleric : Card :=
+  { name := "北郡牧师", cost := 1,
+    kind := .minion { atk := 1, hp := 3, trigger := some { event := .minionHealed, reaction := .draw 1 } } }
 
 /-- 工程师学徒 · Novice Engineer（中立，2 费随从，1/1）
 
@@ -2809,6 +3347,15 @@ def orneryTortoise : Card :=
 def overflow : Card :=
   { name := "溢流", cost := 7,
     kind := .spell (.both (.all .everyone [.heal 5]) (.draw 5)) }
+
+/-- 花园猎豹 · Park Panther（德鲁伊，4 费随从，4/4）
+
+突袭 每当本随从攻击时，使你的英雄在本回合中获得+3攻击力。 / Rush. Whenever this attacks, give your hero +3 Attack this turn.
+
+卡牌 id：`SW_431`（STORMWIND）、`CORE_SW_431`（CORE_HIDDEN） -/
+def parkPanther : Card :=
+  { name := "花园猎豹", cost := 4,
+    kind := .minion { atk := 4, hp := 4, rush := true, trigger := some { event := .attacks, reaction := .hero true [.tempAtk 3] } } }
 
 /-- 派对邪犬 · Party Fiend（术士，1 费随从，1/1）
 
@@ -2906,6 +3453,15 @@ def possessedVillager : Card :=
 def potionVendor : Card :=
   { name := "药水商人", cost := 1,
     kind := .minion { atk := 1, hp := 1, battlecry := some (.all .friendlies [.heal 2]) } }
+
+/-- 飞扑 · Pounce（德鲁伊，0 费法术）
+
+在本回合中，使你的英雄获得+2攻击力。 / Give your hero +2 Attack this turn.
+
+卡牌 id：`TRL_243`（TROLL）、`CORE_TRL_243`（CORE_HIDDEN） -/
+def pounce : Card :=
+  { name := "飞扑", cost := 0,
+    kind := .spell (.all .myHeroOnly [.tempAtk 2]) }
 
 /-- 能量灌注 · Power Infusion（牧师，4 费法术）
 
@@ -3121,6 +3677,15 @@ def reinforcementRallier : Card :=
   { name := "进击的募援官", cost := 1,
     kind := .minion { atk := 2, hp := 2, elusive := true } }
 
+/-- 冷酷追杀 · Relentless Pursuit（恶魔猎手，3 费法术）
+
+在本回合中，使你的英雄获得+4攻击力和免疫。 / Give your hero +4 Attack and Immune this turn.
+
+卡牌 id：`DMF_219`（DARKMOON_FAIRE） -/
+def relentlessPursuit : Card :=
+  { name := "冷酷追杀", cost := 3,
+    kind := .spell (.all .myHeroOnly [.tempAtk 4, .immune]) }
+
 /-- 冷酷严冬 · Remorseless Winter（死亡骑士，4 费法术）
 
 对所有敌人造成2点伤害。抽一张牌。 / Deal 2 damage to all enemies. Draw a card.
@@ -3129,6 +3694,15 @@ def reinforcementRallier : Card :=
 def remorselessWinter : Card :=
   { name := "冷酷严冬", cost := 4,
     kind := .spell (.both (.all .enemies [.damage 2]) (.draw 1)) }
+
+/-- 焦躁的木乃伊 · Restless Mummy（战士，4 费随从，3/2）
+
+突袭，复生 / Rush Reborn
+
+卡牌 id：`ULD_206`（ULDUM） -/
+def restlessMummy : Card :=
+  { name := "焦躁的木乃伊", cost := 4,
+    kind := .minion { atk := 3, hp := 2, rush := true, reborn := true } }
 
 /-- 正义保护者 · Righteous Protector（圣骑士，1 费随从，1/1）
 
@@ -3322,6 +3896,15 @@ def scrapyardColossus : Card :=
   { name := "废料场巨像", cost := 10,
     kind := .minion { atk := 7, hp := 7, taunt := true, deathrattle := some (.summon 1 Tokens.felcrackedColossus false) } }
 
+/-- 灼热裂隙 · Searing Fissure（战士，2 费法术）
+
+对所有随从造成1点伤害。在本回合中，使你的英雄获得+3攻击力。 / Deal 1 damage to all minions. Give your hero +3 Attack this turn.
+
+卡牌 id：`CATA_582`（CATACLYSM） -/
+def searingFissure : Card :=
+  { name := "灼热裂隙", cost := 2,
+    kind := .spell (.both (.all .allMinions [.damage 1]) (.all .myHeroOnly [.tempAtk 3])) }
+
 /-- 森金持盾卫士 · Sen'jin Shieldmasta（中立，4 费随从，3/5）
 
 嘲讽 / Taunt
@@ -3385,6 +3968,15 @@ def shadowRager : Card :=
   { name := "暗影暴怒者", cost := 3,
     kind := .minion { atk := 5, hp := 1, stealth := true } }
 
+/-- 暗影之刃 · Shadowblade（潜行者，3 费武器，3/2）
+
+战吼：在本回合中，你的英雄免疫。 / Battlecry: Your hero is Immune this turn.
+
+卡牌 id：`ICC_850`（ICECROWN）、`CORE_ICC_850`（CORE_HIDDEN） -/
+def shadowblade : Card :=
+  { name := "暗影之刃", cost := 3,
+    kind := .weapon { atk := 3, durability := 2, battlecry := some (.all .myHeroOnly [.immune]) } }
+
 /-- 暗影投弹手 · Shadowbomber（牧师，1 费随从，3/1）
 
 战吼：对每个英雄造成3点伤害。 / Battlecry: Deal 3 damage to each hero.
@@ -3402,6 +3994,15 @@ def shadowbomber : Card :=
 def shadowedSpirit : Card :=
   { name := "暗影之灵", cost := 3,
     kind := .minion { atk := 4, hp := 3, deathrattle := some (.all .enemyHeroOnly [.damage 3]) } }
+
+/-- 影蹄杀手 · Shadowhoof Slayer（恶魔猎手，1 费随从，2/1）
+
+战吼：在本回合中，使你的英雄获得+1攻击力。 / Battlecry: Give your hero +1 Attack this turn.
+
+卡牌 id：`BT_142`（LEGACY） -/
+def shadowhoofSlayer : Card :=
+  { name := "影蹄杀手", cost := 1,
+    kind := .minion { atk := 2, hp := 1, battlecry := some (.all .myHeroOnly [.tempAtk 1]) } }
 
 /-- 蹒跚的肉用僵尸 · Shambling Chow（恶魔猎手，1 费随从，2/3）
 
@@ -3483,6 +4084,15 @@ def shieldmaiden : Card :=
 def shiv : Card :=
   { name := "毒刃", cost := 2,
     kind := .spell (.both (.target .character [.damage 1]) (.draw 1)) }
+
+/-- 炮火机甲 · Shotbot（圣骑士，2 费随从，2/2）
+
+复生 / Reborn
+
+卡牌 id：`YOD_010`（YEAR_OF_THE_DRAGON） -/
+def shotbot : Card :=
+  { name := "炮火机甲", cost := 2,
+    kind := .minion { atk := 2, hp := 2, reborn := true } }
 
 /-- 蘑菇酿酒师 · Shroom Brewer（中立，4 费随从，4/4）
 
@@ -3669,6 +4279,15 @@ def starfire : Card :=
   { name := "星火术", cost := 6,
     kind := .spell (.both (.target .character [.damage 5]) (.draw 1)) }
 
+/-- 静电震击 · Static Shock（萨满祭司，0 费法术）
+
+对一个随从造成1点伤害。在本回合中，使你的英雄获得+1攻击力。 / Deal 1 damage to a minion. Give your hero +1 Attack this turn.
+
+卡牌 id：`TIME_218`（TIME_TRAVEL） -/
+def staticShock : Card :=
+  { name := "静电震击", cost := 0,
+    kind := .spell (.both (.target .minion [.damage 1]) (.all .myHeroOnly [.tempAtk 1])) }
+
 /-- 钢铁暴怒者 · Steel Rager（中立，4 费随从，5/1）
 
 突袭 / Rush
@@ -3723,6 +4342,15 @@ def stormpikeCommando : Card :=
   { name := "雷矛特种兵", cost := 5,
     kind := .minion { atk := 4, hp := 2, battlecry := some (.target .character [.damage 2]) } }
 
+/-- 风暴打击 · Stormstrike（萨满祭司，3 费法术）
+
+对一个随从造成3点伤害。在本回合中，使你的英雄获得+3攻击力。 / Deal 3 damage to a minion. Give your hero +3 Attack this turn.
+
+卡牌 id：`DMF_702`（DARKMOON_FAIRE） -/
+def stormstrike : Card :=
+  { name := "风暴打击", cost := 3,
+    kind := .spell (.both (.target .minion [.damage 3]) (.all .myHeroOnly [.tempAtk 3])) }
+
 /-- 风暴看守 · Stormwatcher（中立，7 费随从，4/8）
 
 风怒 / Windfury
@@ -3731,6 +4359,15 @@ def stormpikeCommando : Card :=
 def stormwatcher : Card :=
   { name := "风暴看守", cost := 7,
     kind := .minion { atk := 4, hp := 8, windfury := true } }
+
+/-- 暴风城海盗 · Stormwind Freebooter（战士，3 费随从，3/4）
+
+战吼：在本回合中，使你的英雄获得+2攻击力。 / Battlecry: Give your hero +2 Attack this turn.
+
+卡牌 id：`SW_093`（STORMWIND） -/
+def stormwindFreebooter : Card :=
+  { name := "暴风城海盗", cost := 3,
+    kind := .minion { atk := 3, hp := 4, battlecry := some (.all .myHeroOnly [.tempAtk 2]) } }
 
 /-- 暴风城骑士 · Stormwind Knight（中立，4 费随从，2/5）
 
@@ -3998,6 +4635,24 @@ def ultrasaur : Card :=
   { name := "摩天龙", cost := 10,
     kind := .minion { atk := 7, hp := 14 } }
 
+/-- 棕红之翼 · Umberwing（恶魔猎手，2 费武器，1/2）
+
+战吼：召唤两只1/1的邪翼蝠。 / Battlecry: Summon two 1/1 Felwings.
+
+卡牌 id：`BT_922`（DEMON_HUNTER_INITIATE）、`CORE_BT_922`（CORE_HIDDEN） -/
+def umberwing : Card :=
+  { name := "棕红之翼", cost := 2,
+    kind := .weapon { atk := 1, durability := 2, battlecry := some (.summon 2 Tokens.felwing false) } }
+
+/-- 无证药剂师 · Unlicensed Apothecary（术士，3 费随从，5/5）
+
+在你召唤一个随从后，对你的英雄造成5点伤害。 / After you summon a minion, deal 5 damage to your hero.
+
+卡牌 id：`CFM_900`（GANGS） -/
+def unlicensedApothecary : Card :=
+  { name := "无证药剂师", cost := 3,
+    kind := .minion { atk := 5, hp := 5, trigger := some { event := .summoned, reaction := .hero true [.damage 5] } } }
+
 /-- 破铜烂铁机器人 · Unpowered Steambot（中立，4 费随从，0/9）
 
 嘲讽 / Taunt
@@ -4031,6 +4686,15 @@ def upgradeableFramebot : Card :=
 def venomancer : Card :=
   { name := "制毒师", cost := 5,
     kind := .minion { atk := 2, hp := 5, poisonous := true } }
+
+/-- 毒袭之弓 · Venomstrike Bow（猎人，4 费武器，1/2）
+
+剧毒 / Poisonous
+
+卡牌 id：`WC_037`（THE_BARRENS） -/
+def venomstrikeBow : Card :=
+  { name := "毒袭之弓", cost := 4,
+    kind := .weapon { atk := 1, durability := 2, poisonous := true } }
 
 /-- 凶恶的鳞皮兽 · Vicious Scalehide（中立，2 费随从，1/3）
 
@@ -4147,6 +4811,15 @@ def warsongOutrider : Card :=
   { name := "战歌侦察骑兵", cost := 4,
     kind := .minion { atk := 5, hp := 4, rush := true } }
 
+/-- 废土刺客 · Wasteland Assassin（中立，5 费随从，4/2）
+
+潜行，复生 / Stealth Reborn
+
+卡牌 id：`ULD_274`（ULDUM） -/
+def wastelandAssassin : Card :=
+  { name := "废土刺客", cost := 5,
+    kind := .minion { atk := 4, hp := 2, stealth := true, reborn := true } }
+
 /-- 废土巨蝎 · Wasteland Scorpid（中立，7 费随从，3/9）
 
 剧毒 / Poisonous
@@ -4173,6 +4846,15 @@ def waxElemental : Card :=
 def whelpOfTheBronze : Card :=
   { name := "青铜雏龙", cost := 3,
     kind := .minion { atk := 4, hp := 1, divineShield := true, lifesteal := true } }
+
+/-- 永恒雏龙 · Whelp of the Infinite（中立，3 费随从，1/4）
+
+剧毒。复生 / Poisonous Reborn
+
+卡牌 id：`TIME_045`（TIME_TRAVEL） -/
+def whelpOfTheInfinite : Card :=
+  { name := "永恒雏龙", cost := 3,
+    kind := .minion { atk := 1, hp := 4, poisonous := true, reborn := true } }
 
 /-- 自动漩涡打击装置 · Whirling Zap-o-matic（萨满祭司，2 费随从，3/2）
 
@@ -4210,6 +4892,15 @@ def windfuryHarpy : Card :=
   { name := "风怒鹰身人", cost := 6,
     kind := .minion { atk := 4, hp := 5, windfury := true } }
 
+/-- 飞翼守护者 · Winged Guardian（德鲁伊，7 费随从，6/8）
+
+嘲讽。复生。扰魔 / Taunt Reborn Elusive
+
+卡牌 id：`YOD_003`（YEAR_OF_THE_DRAGON） -/
+def wingedGuardian : Card :=
+  { name := "飞翼守护者", cost := 7,
+    kind := .minion { atk := 6, hp := 8, taunt := true, elusive := true, reborn := true } }
+
 /-- 小精灵 · Wisp（中立，0 费随从，1/1）
 
 卡牌 id：`CS2_231`（EXPERT1）、`VAN_CS2_231`（VANILLA）、`CORE_CS2_231`（CORE_HIDDEN） -/
@@ -4241,6 +4932,15 @@ def worgenGreaser : Card :=
 def worgenInfiltrator : Card :=
   { name := "狼人渗透者", cost := 1,
     kind := .minion { atk := 2, hp := 1, stealth := true } }
+
+/-- 被缚的魔像 · Wrapped Golem（中立，7 费随从，7/5）
+
+复生 在你的回合结束时，召唤一只1/1并具有嘲讽的甲虫。 / Reborn At the end of your turn, summon a 1/1 Scarab with Taunt.
+
+卡牌 id：`ULD_215`（ULDUM） -/
+def wrappedGolem : Card :=
+  { name := "被缚的魔像", cost := 7,
+    kind := .minion { atk := 7, hp := 5, reborn := true, trigger := some { event := .endOfTurn, reaction := .summon 1 Tokens.scarab_1_1_taunt } } }
 
 /-- 失心农夫 · Wretched Tiller（中立，1 费随从，1/1）
 
@@ -4282,10 +4982,13 @@ def all : List Card :=
    airElemental,
    alakirTheWindlord,
    alakirTheWindlord_vanilla,
+   aldrachiWarblades,
+   allTerrainVoidhound,
    amaniWarBear,
    amberWatcher,
    amgamRager,
    amplifiedElekk,
+   ancestralGuardian,
    ancientOfBlossoms,
    ancientTotem,
    annoyOTron,
@@ -4298,6 +5001,7 @@ def all : List Card :=
    arcaneNullifierX21,
    arcaneServant,
    arcaneShot,
+   arcaniteReaper,
    archmage,
    arenaTreasureChest,
    argentCommander,
@@ -4305,19 +5009,24 @@ def all : List Card :=
    argentSquire,
    armorsmith,
    ashtongueBattlelord,
+   assassinsBlade,
+   assassinsBlade_vanilla,
    avengingWrath,
    axeFlinger,
    azureDrake,
    azureDrake_vanilla,
    backfire,
+   backroomBouncer,
    backstreetLeper,
    barkskin,
    bash,
+   battlewornVanguard,
    beamingSidekick,
    bearshark,
    benevolentDjinn,
    bigOlWhelp,
    bilefinTidehunter,
+   bite,
    bittertideHydra,
    blazingBattlemage,
    blessingOfKings,
@@ -4325,7 +5034,10 @@ def all : List Card :=
    blizzard,
    bloatedPython,
    bloatray,
+   bloodRazor,
+   bloodTrollSapper,
    bloodboundImp,
+   bloodclaw,
    bloodfenRaptor,
    bloodiedKnight,
    bloodlust,
@@ -4334,41 +5046,55 @@ def all : List Card :=
    blowgillSniper,
    bluegillWarrior,
    bogCreeper,
+   boneWraith,
    bonechewerBrawler,
    bonechewerVanguard,
    bootyBayBodyguard,
    boulderfistOgre,
    brassElemental,
+   brazenZealot,
    bullDozer,
    burlyShovelfist,
    burningBladeAcolyte,
    cactusRager,
    cairneBloodhoof,
    callInTheFinishers,
+   candleshot,
+   candletaker,
    capturedJormungar,
    cargoGuard,
    carrionGrub,
    chaosNova,
+   chaosStrike,
    chillbladeChampion,
    chillwindYeti,
    cinderstorm,
    circleOfHealing,
    cityArchitect,
+   claw,
    cloakscaleChemist,
+   colossusOfTheMoon,
    consecration,
    consecration_vanilla,
+   coolGhoul,
    coreHound,
    corneredSentry,
+   corruptedAshbringer,
    corruptedHealbot,
+   cryptLord,
    crystallizer,
+   cultMaster,
    dalaranCrusader,
    dalaranMage,
    darkIronDwarf,
    darkscaleHealer,
    darkshireAlchemist,
+   darkshireCouncilman,
    darkspearBerserker,
    deadscaleKnight,
+   deathsBite,
    deathsHeadCultist,
+   deathspeaker,
    derangedDoctor,
    deskImp,
    desperatePrayer,
@@ -4413,12 +5139,14 @@ def all : List Card :=
    fenCreeper,
    fiendishCircle,
    fierceMonkey,
+   fieryWarAxe,
    filletfighter,
    fireElemental,
    fireElemental_vanilla,
    firePlumePhoenix,
    fireball,
    fizzyElemental,
+   flagRunner,
    flameImp,
    flameLance,
    flamestrike,
@@ -4426,7 +5154,10 @@ def all : List Card :=
    flankingStrike,
    flashHeal,
    flashOfLight,
+   flesheatingGhoul,
+   flesheatingGhoul_vanilla,
    flyingMachine,
+   forQuelthalas,
    forceTankMax,
    formerChamp,
    frazzledFreshman,
@@ -4448,6 +5179,8 @@ def all : List Card :=
    giantTumbleweed,
    giantWasp,
    gilblinStalker,
+   gladiatorsLongbow,
+   gnash,
    gnomereganInfantry,
    gnomishInventor,
    goblinBomb,
@@ -4462,6 +5195,7 @@ def all : List Card :=
    gurubashiBerserker,
    gurubashiBerserker_vanilla,
    gyrocopter,
+   hammerOfTheNaaru,
    hammerOfWrath,
    hammerOfWrath_vanilla,
    handOfAdal,
@@ -4474,6 +5208,7 @@ def all : List Card :=
    henchClanHogsteed,
    henchClanShadequill,
    henchClanSneak,
+   heroicStrike,
    hippogryph,
    hiredGun,
    hogger,
@@ -4493,6 +5228,7 @@ def all : List Card :=
    infectedPeasant,
    infestedTauren,
    infestedWolf,
+   innerDemon,
    ironHide,
    ironbarkProtector,
    ironforgeRifleman,
@@ -4500,6 +5236,7 @@ def all : List Card :=
    judiciousJunior,
    junglePanther,
    kabalTalonpriest,
+   khartutDefender,
    kindlyGrandmother,
    kingKrush,
    knifeVendor,
@@ -4516,6 +5253,8 @@ def all : List Card :=
    leeroyJenkins_vanilla,
    leperGnome,
    lifedrinker,
+   lightsJustice,
+   lightwarden,
    livingMonument,
    lootHoarder,
    lordOfTheArena,
@@ -4547,12 +5286,14 @@ def all : List Card :=
    murlocRaider,
    murlocTidehunter,
    murlocTinyfin,
+   murmy,
    navalMine,
    nefersetThrasher,
    nerubianEgg,
    nightHowler,
    nightblade,
    northSeaKraken,
+   northshireCleric,
    noviceEngineer,
    oasisSnapjaw,
    obsidianDestroyer,
@@ -4561,6 +5302,7 @@ def all : List Card :=
    onTheHunt,
    orneryTortoise,
    overflow,
+   parkPanther,
    partyFiend,
    patientAssassin,
    pitCrocolisk,
@@ -4572,6 +5314,7 @@ def all : List Card :=
    popUpBook,
    possessedVillager,
    potionVendor,
+   pounce,
    powerInfusion,
    powerWordShield,
    powerWordTentacles,
@@ -4596,7 +5339,9 @@ def all : List Card :=
    refreshmentVendor,
    regenerate,
    reinforcementRallier,
+   relentlessPursuit,
    remorselessWinter,
+   restlessMummy,
    righteousProtector,
    riverCrocolisk,
    rockRager,
@@ -4619,6 +5364,7 @@ def all : List Card :=
    scarletCrusader,
    scorchingObserver,
    scrapyardColossus,
+   searingFissure,
    senjinShieldmasta,
    serpentEgg,
    serpentWard,
@@ -4626,8 +5372,10 @@ def all : List Card :=
    shadeOfTheEndTime,
    shadowBolt,
    shadowRager,
+   shadowblade,
    shadowbomber,
    shadowedSpirit,
+   shadowhoofSlayer,
    shamblingChow,
    shatteredSunCleric,
    shieldBlock,
@@ -4637,6 +5385,7 @@ def all : List Card :=
    shieldedMinibot,
    shieldmaiden,
    shiv,
+   shotbot,
    shroomBrewer,
    silentKnight,
    silverHandKnight,
@@ -4658,13 +5407,16 @@ def all : List Card :=
    spymistress,
    squirmingTentacle,
    starfire,
+   staticShock,
    steelRager,
    stegodon,
    stoneDrake,
    stoneskinBasilisk,
    stonetuskBoar,
    stormpikeCommando,
+   stormstrike,
    stormwatcher,
+   stormwindFreebooter,
    stormwindKnight,
    stranglethornTiger,
    stubbornGastropod,
@@ -4695,10 +5447,13 @@ def all : List Card :=
    tyrantus,
    ultragigasaur,
    ultrasaur,
+   umberwing,
+   unlicensedApothecary,
    unpoweredSteambot,
    unstableGhoul,
    upgradeableFramebot,
    venomancer,
+   venomstrikeBow,
    viciousScalehide,
    vilebroodSkitterer,
    vilefiend,
@@ -4712,20 +5467,45 @@ def all : List Card :=
    walkingFountain,
    warGolem,
    warsongOutrider,
+   wastelandAssassin,
    wastelandScorpid,
    waxElemental,
    whelpOfTheBronze,
+   whelpOfTheInfinite,
    whirlingZapOMatic,
    whirlwind,
    wickerflameBurnbristle,
    windfuryHarpy,
+   wingedGuardian,
    wisp,
    wolfrider,
    worgenGreaser,
    worgenInfiltrator,
+   wrappedGolem,
    wretchedTiller,
    youngDragonhawk,
    zombieChow]
+
+/-- 收录的所有英雄技能 -/
+def heroPowers : List HeroPower :=
+  [HeroPowers.armorUp,
+   HeroPowers.tankUp,
+   HeroPowers.daggerMastery,
+   HeroPowers.poisonedDaggers,
+   HeroPowers.reinforce,
+   HeroPowers.theSilverHand,
+   HeroPowers.steadyShot,
+   HeroPowers.ballistaShot,
+   HeroPowers.shapeshift,
+   HeroPowers.direShapeshift,
+   HeroPowers.lifeTap,
+   HeroPowers.soulTap,
+   HeroPowers.fireblast,
+   HeroPowers.fireblastRank2,
+   HeroPowers.lesserHeal,
+   HeroPowers.heal,
+   HeroPowers.demonClaws,
+   HeroPowers.demonsBite]
 
 /-- 按卡牌 id 查找：同一张卡的每个版本各占一项 -/
 def byId : List (String × Card) :=
@@ -4744,6 +5524,8 @@ def byId : List (String × Card) :=
    ("AT_103", northSeaKraken),
    ("AT_111", refreshmentVendor),
    ("AT_114", evilHeckler),
+   ("AV_118", battlewornVanguard),
+   ("AV_261", flagRunner),
    ("BAR_026", deathsHeadCultist),
    ("BAR_027", darkspearBerserker),
    ("BAR_072", burningBladeAcolyte),
@@ -4769,17 +5551,23 @@ def byId : List (String × Card) :=
    ("BOT_603", steelRager),
    ("BRM_006", impGangBoss),
    ("BRM_016", axeFlinger),
+   ("BT_035", chaosStrike),
+   ("BT_142", shadowhoofSlayer),
    ("BT_155", scrapyardColossus),
    ("BT_159", terrorguardEscapee),
    ("BT_233", swordAndBoard),
    ("BT_235", chaosNova),
    ("BT_292", handOfAdal),
    ("BT_423", ashtongueBattlelord),
+   ("BT_512", innerDemon),
    ("BT_701", spymistress),
    ("BT_715", bonechewerBrawler),
    ("BT_716", bonechewerVanguard),
    ("BT_726", dragonmawSkyStalker),
+   ("BT_921", aldrachiWarblades),
+   ("BT_922", umberwing),
    ("CATA_558", reinforcementRallier),
+   ("CATA_582", searingFissure),
    ("CFM_060", redManaWyrm),
    ("CFM_065", volcanicPotion),
    ("CFM_094", felfirePotion),
@@ -4793,20 +5581,25 @@ def byId : List (String × Card) :=
    ("CFM_647", blowgillSniper),
    ("CFM_653", hiredGun),
    ("CFM_654", friendlyBartender),
+   ("CFM_658", backroomBouncer),
    ("CFM_659", gadgetzanSocialite),
    ("CFM_665", worgenGreaser),
    ("CFM_666", grookFuMaster),
    ("CFM_815", wickerflameBurnbristle),
    ("CFM_854", ancientOfBlossoms),
+   ("CFM_900", unlicensedApothecary),
    ("CORE_AT_055", flashHeal),
    ("CORE_AT_064", bash),
    ("CORE_AT_092", iceRager),
    ("CORE_BAR_535", thickhideKodo),
    ("CORE_BRM_006", impGangBoss),
+   ("CORE_BT_035", chaosStrike),
    ("CORE_BT_235", chaosNova),
    ("CORE_BT_292", handOfAdal),
    ("CORE_BT_423", ashtongueBattlelord),
    ("CORE_BT_701", spymistress),
+   ("CORE_BT_921", aldrachiWarblades),
+   ("CORE_BT_922", umberwing),
    ("CORE_CFM_120", mistressOfMixtures),
    ("CORE_CS1_112", holyNova),
    ("CORE_CS1_130", holySmite),
@@ -4822,11 +5615,13 @@ def byId : List (String × Card) :=
    ("CORE_CS2_065", voidwalker),
    ("CORE_CS2_075", sinisterStrike),
    ("CORE_CS2_077", sprint),
+   ("CORE_CS2_080", assassinsBlade),
    ("CORE_CS2_088", guardianOfKings),
    ("CORE_CS2_089", holyLight),
    ("CORE_CS2_092", blessingOfKings),
    ("CORE_CS2_093", consecration),
    ("CORE_CS2_094", hammerOfWrath),
+   ("CORE_CS2_106", fieryWarAxe),
    ("CORE_CS2_117", earthenRingFarseer),
    ("CORE_CS2_120", riverCrocolisk),
    ("CORE_CS2_142", koboldGeomancer),
@@ -4835,7 +5630,9 @@ def byId : List (String × Card) :=
    ("CORE_CS2_188", abusiveSergeant),
    ("CORE_CS2_189", elvenArcher),
    ("CORE_CS2_231", wisp),
+   ("CORE_CS2_235", northshireCleric),
    ("CORE_CS3_030", warsongOutrider),
+   ("CORE_DMF_238", hammerOfTheNaaru),
    ("CORE_DRG_079", evasiveWyrm),
    ("CORE_DRG_226", amberWatcher),
    ("CORE_DS1_185", arcaneShot),
@@ -4884,19 +5681,25 @@ def byId : List (String × Card) :=
    ("CORE_ICC_031", nightHowler),
    ("CORE_ICC_032", venomancer),
    ("CORE_ICC_038", righteousProtector),
+   ("CORE_ICC_064", bloodRazor),
+   ("CORE_ICC_079", gnash),
    ("CORE_ICC_092", acherusVeteran),
    ("CORE_ICC_094", fallenSunCleric),
    ("CORE_ICC_212", acolyteOfAgony),
    ("CORE_ICC_220", deadscaleKnight),
    ("CORE_ICC_419", bearshark),
+   ("CORE_ICC_467", deathspeaker),
    ("CORE_ICC_468", wretchedTiller),
+   ("CORE_ICC_808", cryptLord),
    ("CORE_ICC_820", chillbladeChampion),
+   ("CORE_ICC_850", shadowblade),
    ("CORE_ICC_905", bloodworm),
    ("CORE_ICC_913", taintedZealot),
    ("CORE_KAR_300", enchantedRaven),
    ("CORE_LOEA10_3", murlocTinyfin),
    ("CORE_LOOT_125", stoneskinBasilisk),
    ("CORE_LOOT_137", sleepyDragon),
+   ("CORE_LOOT_222", candleshot),
    ("CORE_NEW1_010", alakirTheWindlord),
    ("CORE_NEW1_023", faerieDragon),
    ("CORE_NEW1_026", violetTeacher),
@@ -4904,16 +5707,21 @@ def byId : List (String × Card) :=
    ("CORE_REV_839", sinstoneTotem),
    ("CORE_SW_030", cargoGuard),
    ("CORE_SW_068", moargForgefiend),
+   ("CORE_SW_431", parkPanther),
+   ("CORE_TRL_243", pounce),
    ("CORE_TRL_307", flashOfLight),
    ("CORE_ULD_177", octosari),
    ("CORE_ULD_191", beamingSidekick),
+   ("CORE_ULD_723", murmy),
    ("CORE_UNG_084", firePlumePhoenix),
    ("CORE_UNG_813", stormwatcher),
+   ("CORE_tt_004", flesheatingGhoul),
    ("CS1_042", goldshireFootman),
    ("CS1_069", fenCreeper),
    ("CS1_112", holyNova),
    ("CS1_130", holySmite),
    ("CS2_004", powerWordShield),
+   ("CS2_005", claw),
    ("CS2_007", healingTouch),
    ("CS2_008", moonfire),
    ("CS2_023", arcaneIntellect),
@@ -4932,12 +5740,17 @@ def byId : List (String × Card) :=
    ("CS2_065", voidwalker),
    ("CS2_075", sinisterStrike),
    ("CS2_077", sprint),
+   ("CS2_080", assassinsBlade),
    ("CS2_087", blessingOfMight),
    ("CS2_088", guardianOfKings),
    ("CS2_089", holyLight),
+   ("CS2_091", lightsJustice),
    ("CS2_092", blessingOfKings),
    ("CS2_093", consecration),
    ("CS2_094", hammerOfWrath),
+   ("CS2_105", heroicStrike),
+   ("CS2_106", fieryWarAxe),
+   ("CS2_112", arcaniteReaper),
    ("CS2_117", earthenRingFarseer),
    ("CS2_118", magmaRager),
    ("CS2_119", oasisSnapjaw),
@@ -4973,6 +5786,7 @@ def byId : List (String × Card) :=
    ("CS2_213", recklessRocketeer),
    ("CS2_231", wisp),
    ("CS2_232", ironbarkProtector),
+   ("CS2_235", northshireCleric),
    ("CS3_013", shadowedSpirit),
    ("CS3_030", warsongOutrider),
    ("CS3_037", emeraldSkytalon),
@@ -5001,6 +5815,9 @@ def byId : List (String × Card) :=
    ("DMF_103", maskOfCthun),
    ("DMF_114", midwayManiac),
    ("DMF_190", fantasticFirebird),
+   ("DMF_219", relentlessPursuit),
+   ("DMF_238", hammerOfTheNaaru),
+   ("DMF_702", stormstrike),
    ("DRG_054", bigOlWhelp),
    ("DRG_061", gyrocopter),
    ("DRG_065", hippogryph),
@@ -5013,6 +5830,7 @@ def byId : List (String × Card) :=
    ("DRG_310", evasiveDrakonid),
    ("DS1_055", darkscaleHealer),
    ("DS1_185", arcaneShot),
+   ("DS1_188", gladiatorsLongbow),
    ("DS1_233", mindBlast),
    ("EDR_272", evergreenStag),
    ("EDR_476", moonwell),
@@ -5021,6 +5839,7 @@ def byId : List (String × Card) :=
    ("END_031", shadeOfTheEndTime),
    ("ETC_086", amplifiedElekk),
    ("ETC_357", brassElemental),
+   ("EX1_001", lightwarden),
    ("EX1_008", argentSquire),
    ("EX1_010", worgenInfiltrator),
    ("EX1_011", voodooDoctor),
@@ -5068,11 +5887,13 @@ def byId : List (String × Card) :=
    ("EX1_534", savannahHighmane),
    ("EX1_543", kingKrush),
    ("EX1_556", harvestGolem),
+   ("EX1_570", bite),
    ("EX1_575", manaTideTotem),
    ("EX1_577", theBeast),
    ("EX1_582", dalaranMage),
    ("EX1_583", priestessOfElune),
    ("EX1_593", nightblade),
+   ("EX1_595", cultMaster),
    ("EX1_604", frothingBerserker),
    ("EX1_606", shieldBlock),
    ("EX1_621", circleOfHealing),
@@ -5083,6 +5904,7 @@ def byId : List (String × Card) :=
    ("FP1_007", nerubianEgg),
    ("FP1_008", spectralKnight),
    ("FP1_010", maexxna),
+   ("FP1_021", deathsBite),
    ("FP1_024", unstableGhoul),
    ("GDB_452", shieldOfAskara),
    ("GIL_113", rabidWorgen),
@@ -5127,15 +5949,21 @@ def byId : List (String × Card) :=
    ("ICC_031", nightHowler),
    ("ICC_032", venomancer),
    ("ICC_038", righteousProtector),
+   ("ICC_064", bloodRazor),
+   ("ICC_079", gnash),
    ("ICC_092", acherusVeteran),
    ("ICC_094", fallenSunCleric),
    ("ICC_212", acolyteOfAgony),
    ("ICC_220", deadscaleKnight),
    ("ICC_419", bearshark),
+   ("ICC_467", deathspeaker),
    ("ICC_468", wretchedTiller),
+   ("ICC_808", cryptLord),
    ("ICC_820", chillbladeChampion),
+   ("ICC_850", shadowblade),
    ("ICC_905", bloodworm),
    ("ICC_913", taintedZealot),
+   ("JAM_007", coolGhoul),
    ("KAR_005", kindlyGrandmother),
    ("KAR_011", pompousThespian),
    ("KAR_029", runicEgg),
@@ -5144,6 +5972,7 @@ def byId : List (String × Card) :=
    ("KAR_300", enchantedRaven),
    ("LEG_CS3_013", shadowedSpirit),
    ("LEG_CS3_037", emeraldSkytalon),
+   ("LEG_RLK_067", corruptedAshbringer),
    ("LOEA10_3", murlocTinyfin),
    ("LOE_009", obsidianDestroyer),
    ("LOE_010", pitSnake),
@@ -5156,6 +5985,7 @@ def byId : List (String × Card) :=
    ("LOOT_125", stoneskinBasilisk),
    ("LOOT_137", sleepyDragon),
    ("LOOT_153", violetWurm),
+   ("LOOT_222", candleshot),
    ("LOOT_258", direMole),
    ("LOOT_291", shroomBrewer),
    ("LOOT_315", troggGloomeater),
@@ -5171,6 +6001,7 @@ def byId : List (String × Card) :=
    ("OG_061", onTheHunt),
    ("OG_083", twilightFlamecaller),
    ("OG_094", powerWordTentacles),
+   ("OG_113", darkshireCouncilman),
    ("OG_120", anomalus),
    ("OG_141", facelessBehemoth),
    ("OG_142", eldritchHorror),
@@ -5197,9 +6028,11 @@ def byId : List (String × Card) :=
    ("OG_340", soggothTheSlitherer),
    ("REV_839", sinstoneTotem),
    ("RLK_038", icyTouch),
+   ("RLK_067", corruptedAshbringer),
    ("RLK_070", infectedPeasant),
    ("RLK_602", silverfuryStalwart),
    ("RLK_709", remorselessWinter),
+   ("RLK_918", forQuelthalas),
    ("RLK_921", sanguineSoldier),
    ("RLK_926", bloodiedKnight),
    ("SCH_137", frazzledFreshman),
@@ -5213,22 +6046,29 @@ def byId : List (String × Card) :=
    ("SW_068", moargForgefiend),
    ("SW_076", cityArchitect),
    ("SW_084", bloodboundImp),
+   ("SW_093", stormwindFreebooter),
+   ("SW_431", parkPanther),
    ("SW_455", rodentNest),
    ("TID_716", tidalRevenant),
+   ("TIME_045", whelpOfTheInfinite),
    ("TIME_053", sandmaw),
    ("TIME_056", whelpOfTheBronze),
+   ("TIME_218", staticShock),
    ("TLC_248", ultragigasaur),
    ("TOY_508", popUpBook),
    ("TRL_057", serpentWard),
    ("TRL_128", regenerate),
    ("TRL_131", sandDrudge),
    ("TRL_151", formerChamp),
+   ("TRL_243", pounce),
+   ("TRL_257", bloodTrollSapper),
    ("TRL_307", flashOfLight),
    ("TRL_363", saroniteTaskmaster),
    ("TRL_503", scarabEgg),
    ("TRL_513", moshoggEnforcer),
    ("TRL_525", arenaTreasureChest),
    ("TRL_531", rumbletuskShaker),
+   ("TRL_543", bloodclaw),
    ("TRL_546", orneryTortoise),
    ("TRL_550", amaniWarBear),
    ("TSC_001", navalMine),
@@ -5237,6 +6077,7 @@ def byId : List (String × Card) :=
    ("TSC_963", filletfighter),
    ("TTN_710", ancientTotem),
    ("TTN_832", troggExile),
+   ("ULD_145", brazenZealot),
    ("ULD_161", nefersetThrasher),
    ("ULD_174", serpentEgg),
    ("ULD_177", octosari),
@@ -5245,9 +6086,18 @@ def byId : List (String × Card) :=
    ("ULD_191", beamingSidekick),
    ("ULD_193", livingMonument),
    ("ULD_194", wastelandScorpid),
+   ("ULD_205", candletaker),
+   ("ULD_206", restlessMummy),
+   ("ULD_207", ancestralGuardian),
+   ("ULD_208", khartutDefender),
+   ("ULD_215", wrappedGolem),
    ("ULD_272", holyRipple),
    ("ULD_273", overflow),
+   ("ULD_274", wastelandAssassin),
+   ("ULD_275", boneWraith),
    ("ULD_450", vilefiend),
+   ("ULD_721", colossusOfTheMoon),
+   ("ULD_723", murmy),
    ("UNG_010", satedThreshadon),
    ("UNG_019", airElemental),
    ("UNG_071", giantMastodon),
@@ -5268,12 +6118,14 @@ def byId : List (String × Card) :=
    ("UNG_926", corneredSentry),
    ("UNG_938", hotSpringGuardian),
    ("VAC_419", acupuncture),
+   ("VAC_930", allTerrainVoidhound),
    ("VAC_940", partyFiend),
    ("VAN_CS1_042", goldshireFootman),
    ("VAN_CS1_069", fenCreeper),
    ("VAN_CS1_112", holyNova_vanilla),
    ("VAN_CS1_130", holySmite_vanilla),
    ("VAN_CS2_004", powerWordShield),
+   ("VAN_CS2_005", claw),
    ("VAN_CS2_007", healingTouch),
    ("VAN_CS2_008", moonfire),
    ("VAN_CS2_023", arcaneIntellect),
@@ -5292,12 +6144,17 @@ def byId : List (String × Card) :=
    ("VAN_CS2_065", voidwalker),
    ("VAN_CS2_075", sinisterStrike),
    ("VAN_CS2_077", sprint_vanilla),
+   ("VAN_CS2_080", assassinsBlade_vanilla),
    ("VAN_CS2_087", blessingOfMight),
    ("VAN_CS2_088", guardianOfKings_vanilla),
    ("VAN_CS2_089", holyLight_vanilla),
+   ("VAN_CS2_091", lightsJustice),
    ("VAN_CS2_092", blessingOfKings),
    ("VAN_CS2_093", consecration_vanilla),
    ("VAN_CS2_094", hammerOfWrath_vanilla),
+   ("VAN_CS2_105", heroicStrike),
+   ("VAN_CS2_106", fieryWarAxe),
+   ("VAN_CS2_112", arcaniteReaper),
    ("VAN_CS2_117", earthenRingFarseer),
    ("VAN_CS2_118", magmaRager),
    ("VAN_CS2_119", oasisSnapjaw),
@@ -5333,9 +6190,12 @@ def byId : List (String × Card) :=
    ("VAN_CS2_213", recklessRocketeer),
    ("VAN_CS2_231", wisp),
    ("VAN_CS2_232", ironbarkProtector),
+   ("VAN_CS2_235", northshireCleric),
    ("VAN_DS1_055", darkscaleHealer),
    ("VAN_DS1_185", arcaneShot),
+   ("VAN_DS1_188", gladiatorsLongbow),
    ("VAN_DS1_233", mindBlast),
+   ("VAN_EX1_001", lightwarden),
    ("VAN_EX1_007", acolyteOfPain),
    ("VAN_EX1_008", argentSquire),
    ("VAN_EX1_010", worgenInfiltrator),
@@ -5380,11 +6240,13 @@ def byId : List (String × Card) :=
    ("VAN_EX1_534", savannahHighmane_vanilla),
    ("VAN_EX1_543", kingKrush),
    ("VAN_EX1_556", harvestGolem),
+   ("VAN_EX1_570", bite),
    ("VAN_EX1_575", manaTideTotem),
    ("VAN_EX1_577", theBeast),
    ("VAN_EX1_582", dalaranMage),
    ("VAN_EX1_583", priestessOfElune),
    ("VAN_EX1_593", nightblade),
+   ("VAN_EX1_595", cultMaster),
    ("VAN_EX1_604", frothingBerserker),
    ("VAN_EX1_606", shieldBlock_vanilla),
    ("VAN_EX1_621", circleOfHealing),
@@ -5396,6 +6258,8 @@ def byId : List (String × Card) :=
    ("VAN_NEW1_023", faerieDragon),
    ("VAN_NEW1_026", violetTeacher),
    ("VAN_NEW1_040", hogger),
+   ("VAN_tt_004", flesheatingGhoul_vanilla),
+   ("WC_037", venomstrikeBow),
    ("WON_031", manaWyrm),
    ("WON_048", layOnHands),
    ("WON_062", shadowbomber),
@@ -5410,7 +6274,10 @@ def byId : List (String × Card) :=
    ("WW_376", cactusRager),
    ("WW_391", goldPanner),
    ("WW_410", tripleSevens),
+   ("YOD_003", wingedGuardian),
+   ("YOD_010", shotbot),
    ("YOD_016", skyvateer),
-   ("YOP_033", backfire)]
+   ("YOP_033", backfire),
+   ("tt_004", flesheatingGhoul)]
 
 end Hearthstone.RealCards

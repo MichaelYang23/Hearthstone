@@ -38,18 +38,61 @@ theorem State.isLethal_cons_none {s : State} {a : Action} {as : List Action}
 
 /-! ## 候选动作 -/
 
-/-- 所有「形式良好」的动作：每张手牌 × 每个可能的目标，每个随从 × 每个可能的目标 -/
+/-- 所有「形式良好」的动作：每张手牌 × 每个可能的目标，每个随从 × 每个可能的目标；
+英雄能攻击时，英雄 × 每个可能的目标；英雄技能还能用时，英雄技能 × 每个可能的目标 -/
 def State.candidates (s : State) : List Action :=
   (List.range s.me.hand.length).flatMap
       (fun i => (none :: s.allTargets.map some).map (Action.play i))
     ++ (List.range s.me.board.length).flatMap
       (fun i => s.allTargets.map (Action.attack i))
+    ++ (if s.me.heroCanAttack then s.allTargets.map Action.heroAttack else [])
+    ++ (if s.me.heroPower.isSome && !s.me.heroPowerUsed then
+          (none :: s.allTargets.map some).map Action.heroPower else [])
 
 theorem State.wellFormed_of_step {s s' : State} {a : Action} (h : s.step a = some s') :
     s.wellFormed a = true := by
   cases hw : s.wellFormed a
   · simp [State.step, hw] at h
   · rfl
+
+theorem State.stepCore_of_step {s s' : State} {a : Action} (h : s.step a = some s') :
+    ∃ x, s.stepCore a = some x := by
+  unfold State.step at h
+  split at h
+  · contradiction
+  · cases hc : s.stepCore a with
+    | none => simp [hc] at h
+    | some x => exact ⟨x, rfl⟩
+
+/-- 英雄攻击成功，英雄一定能攻击 -/
+theorem State.heroAttack_can {s x : State} {d : Target} (h : s.heroAttack d = some x) :
+    s.me.heroCanAttack = true := by
+  unfold State.heroAttack at h
+  split at h
+  · rename_i hok
+    unfold State.heroAttackOk State.targetOk at hok
+    split at hok
+    · simp only [Bool.and_eq_true] at hok
+      exact hok.1.1
+    · split at hok
+      · contradiction
+      · simp only [Bool.and_eq_true] at hok
+        exact hok.1.1.1
+    · contradiction
+  · contradiction
+
+/-- 使用英雄技能成功，一定有英雄技能、本回合还没用过 -/
+theorem State.heroPower_can {s x : State} {t : Option Target} (h : s.heroPower t = some x) :
+    (s.me.heroPower.isSome && !s.me.heroPowerUsed) = true := by
+  unfold State.heroPower at h
+  cases hh : s.me.heroPower with
+  | none => simp [hh] at h
+  | some hp =>
+    cases hok : s.heroPowerOk hp t with
+    | false => simp [hh, hok] at h
+    | true =>
+      simp only [State.heroPowerOk, Bool.and_eq_true] at hok
+      simp [hok.1.1]
 
 theorem Target.mem_allTargets {s : State} {t : Target} (h : t.valid s = true) :
     t ∈ s.allTargets := by
@@ -59,25 +102,44 @@ theorem Target.mem_allTargets {s : State} {t : Target} (h : t.valid s = true) :
     have hi : i < (s.player side).board.length := of_decide_eq_true h
     cases side <;> simpa [State.allTargets, State.player] using hi
 
+theorem Target.mem_optTargets {s : State} (t : Option Target)
+    (h : (match t with
+      | none => true
+      | some t => t.valid s) = true) : t ∈ none :: s.allTargets.map some := by
+  cases t with
+  | none => simp
+  | some t => simp [Target.mem_allTargets h]
+
 /-- 任何能合法执行的动作都在候选列表里（枚举没有遗漏） -/
 theorem State.mem_candidates {s s' : State} {a : Action} (h : s.step a = some s') :
     a ∈ s.candidates := by
   have hw := State.wellFormed_of_step h
+  obtain ⟨x, hx⟩ := State.stepCore_of_step h
+  unfold State.candidates
+  simp only [List.mem_append]
   cases a with
   | play i t =>
     simp only [State.wellFormed, Bool.and_eq_true, decide_eq_true_eq] at hw
     obtain ⟨hi, ht⟩ := hw
-    apply List.mem_append_left
-    refine List.mem_flatMap.mpr ⟨i, List.mem_range.mpr hi, List.mem_map.mpr ⟨t, ?_, rfl⟩⟩
-    cases t with
-    | none => simp
-    | some t => simp [Target.mem_allTargets ht]
+    left; left; left
+    exact List.mem_flatMap.mpr
+      ⟨i, List.mem_range.mpr hi, List.mem_map.mpr ⟨t, Target.mem_optTargets t ht, rfl⟩⟩
   | attack i d =>
     simp only [State.wellFormed, Bool.and_eq_true, decide_eq_true_eq] at hw
     obtain ⟨hi, hd⟩ := hw
-    apply List.mem_append_right
+    left; left; right
     exact List.mem_flatMap.mpr
       ⟨i, List.mem_range.mpr hi, List.mem_map.mpr ⟨d, Target.mem_allTargets hd, rfl⟩⟩
+  | heroAttack d =>
+    have hc := State.heroAttack_can hx
+    left; right
+    simp only [hc, ↓reduceIte]
+    exact List.mem_map.mpr ⟨d, Target.mem_allTargets hw, rfl⟩
+  | heroPower t =>
+    have hc := State.heroPower_can hx
+    right
+    simp only [hc, ↓reduceIte]
+    exact List.mem_map.mpr ⟨t, Target.mem_optTargets t hw, rfl⟩
 
 /-! ## 搜索 -/
 
