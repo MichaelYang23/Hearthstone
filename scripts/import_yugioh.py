@@ -27,6 +27,10 @@ Steps (run from the repository root):
     # Or rebuild the snapshot from raw files downloaded earlier with `fetch --raw-dir DIR`.
     python3 scripts/import_yugioh.py snapshot --raw-dir DIR
 
+    # Turn the cards the Lean model can express into YuGiOh/RealCards.lean, and write
+    # data/yugioh/COVERAGE.md. Needs only data/yugioh/cards.json.
+    python3 scripts/import_yugioh.py generate
+
 `fetch` needs network access and the `git` command (to list the Lua script files without
 downloading them).
 """
@@ -43,6 +47,7 @@ import statistics
 import subprocess
 import sys
 import tempfile
+import unicodedata
 import urllib.request
 import zipfile
 from collections import Counter, defaultdict
@@ -52,6 +57,8 @@ ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT / "data" / "yugioh"
 SNAPSHOT = DATA_DIR / "cards.json"
 STATS_OUT = DATA_DIR / "STATS.md"
+COVERAGE_OUT = DATA_DIR / "COVERAGE.md"
+LEAN_OUT = ROOT / "YuGiOh" / "RealCards.lean"
 
 YAML_YUGI_URL = "https://dawnbrandbots.github.io/yaml-yugi/cards.json"
 YGOCDB_URL = "https://ygocdb.com/api/v0/cards.zip"
@@ -94,6 +101,7 @@ CDB_RACES = [
     "Omega Psychic", "Celestial Warrior", "Galaxy",
 ]
 CDB_ATTRIBUTES = ["EARTH", "WATER", "FIRE", "WIND", "LIGHT", "DARK", "DIVINE"]
+CDB_TYPE_NORMAL = 0x10
 CDB_TYPE_TOKEN = 0x4000
 CDB_TYPE_TUNER = 0x1000
 
@@ -215,6 +223,11 @@ def trim_card(c: dict, cdb: dict[int, tuple], scripts: set[int], ygocdb: Ygocdb)
         out["property"] = c["property"]                     # Normal / Quick-Play / Counter ...
     if c.get("monster_type_line"):
         out["typeLine"] = [t.strip() for t in c["monster_type_line"].split("/")]  # ["Dragon", "Effect"]
+        # YAML Yugi leaves "Normal" out of a few Normal Monsters' type lines (["Dragon"]);
+        # Project Ignis's type bits say which ones they are.
+        pw = c.get("password")
+        if len(out["typeLine"]) == 1 and pw in cdb and cdb[pw][1] & CDB_TYPE_NORMAL:
+            out["typeLine"].append("Normal")
     for src, dst in (("attribute", "attribute"), ("level", "level"), ("rank", "rank"),
                      ("link_arrows", "linkArrows"), ("pendulum_scale", "scale"),
                      ("atk", "atk"), ("def", "def"), ("materials", "materials"),
@@ -276,7 +289,7 @@ def write_snapshot(raw: Path) -> None:
     cards = json.loads((raw / RAW_YAML).read_text("utf-8"))
     meta = json.loads((raw / RAW_META).read_text("utf-8"))
     con = sqlite3.connect(raw / RAW_CDB)
-    cdb = {r[0]: r[1:] for r in con.execute("select id, category from datas")}
+    cdb = {r[0]: r[1:] for r in con.execute("select id, category, type from datas")}
     token_rows = con.execute(
         "select d.id, d.alias, d.type, d.atk, d.def, d.level, d.race, d.attribute, t.name, t.desc"
         " from datas d join texts t using(id) where (d.type & ?) != 0 order by d.id",
@@ -409,6 +422,292 @@ def render_stats(header: dict, cards: list[dict], tokens: list[dict]) -> str:
     return "\n".join(out) + "\n"
 
 
+# ---------------------------------------------------------------------------
+# generate: the cards the Lean model (YuGiOh/Basic.lean) can express exactly
+
+# Effect monsters qualify only if every sentence of their English text is one of these.
+# Older printings word the same ability differently; all variants found in the data are here.
+KEYWORD_SENTENCES = {
+    "If this card attacks a Defense Position monster, inflict piercing battle damage to your opponent.":
+        "piercing",
+    "If this card attacks a Defense Position monster, inflict piercing battle damage.": "piercing",
+    "During battle between this attacking card and a Defense Position monster whose DEF is lower "
+    "than the ATK of this card, inflict the difference as Battle Damage to your opponent.": "piercing",
+    "This card can attack directly.": "directAttack",
+    "This card can attack your opponent directly.": "directAttack",
+    "This monster can attack your opponent's Life Points directly.": "directAttack",
+    "This monster may attack your opponent's Life Points directly.": "directAttack",
+    "This card can attack your opponent's Life Points directly even if there is a monster on "
+    "your opponent's side of the field.": "directAttack",
+    "This card can make a second attack during each Battle Phase.": "doubleAttack",
+    "This card can attack twice during each Battle Phase.": "doubleAttack",
+    "This card can attack twice during the same Battle Phase.": "doubleAttack",
+}
+KEYWORD_ZH = {"piercing": "贯穿", "directAttack": "直接攻击", "doubleAttack": "两次攻击"}
+
+# Normal and Quick-Play Spells qualify only if their whole English text matches one of these
+# templates; the second item gives the `Effect` (see YuGiOh/Basic.lean).
+SPELL_TEMPLATES = [
+    (r"Draw (\d+) cards?\.", lambda m: f".draw {m[1]}"),
+    (r"Increase your Life Points by (\d+) points\.", lambda m: f".gainLP {m[1]}"),
+    (r"Inflict (\d+) (?:points of )?damage to your opponent(?:'s Life Points)?\.",
+     lambda m: f".damage {m[1]} 0"),
+    (r"Decrease your opponent's Life Points by (\d+) points\.", lambda m: f".damage {m[1]} 0"),
+    (r"Inflict (\d+) points of damage to your opponent's Life Points and (\d+) points of damage "
+     r"to your Life Points\.", lambda m: f".damage {m[1]} {m[2]}"),
+    (r"Destroy all monsters on the field\.", lambda m: ".destroyMonsters true true"),
+    (r"Destroy all monsters your opponent controls\.", lambda m: ".destroyMonsters false true"),
+    (r"Target 1 face-up monster on the field; it gains (\d+) ATK until the end of this turn\.",
+     lambda m: f".pump {m[1]}"),
+    (r"Target 1 face-up monster on the field; change that target to face-down Defense Position\.",
+     lambda m: ".toFaceDown"),
+    (r"Target 1 Defense Position monster your opponent controls; change that target to Attack "
+     r"Position\.", lambda m: ".toAttack"),
+    (r"Target 1 monster in either GY; Special Summon it\.", lambda m: ".reborn"),
+]
+
+ATTRIBUTE_ZH = {"DARK": "暗", "EARTH": "地", "LIGHT": "光", "WATER": "水", "WIND": "风",
+                "FIRE": "炎", "DIVINE": "神"}
+RACE_ZH = {
+    "Warrior": "战士族", "Machine": "机械族", "Fiend": "恶魔族", "Dragon": "龙族",
+    "Spellcaster": "魔法师族", "Fairy": "天使族", "Beast": "兽族", "Winged Beast": "鸟兽族",
+    "Cyberse": "电子界族", "Aqua": "水族", "Zombie": "不死族", "Insect": "昆虫族", "Rock": "岩石族",
+    "Beast-Warrior": "兽战士族", "Plant": "植物族", "Psychic": "念动力族", "Reptile": "爬虫类族",
+    "Pyro": "炎族", "Thunder": "雷族", "Dinosaur": "恐龙族", "Fish": "鱼族", "Sea Serpent": "海龙族",
+    "Wyrm": "幻龙族", "Illusion": "幻想魔族", "Divine-Beast": "幻神兽族", "Creator God": "创造神族",
+}
+
+LEAN_KEYWORDS = {
+    "at", "by", "calc", "catch", "class", "def", "deriving", "do", "else", "end", "example",
+    "exists", "extends", "finally", "for", "forall", "from", "fun", "have", "if", "import",
+    "in", "inductive", "instance", "let", "local", "match", "mut", "namespace", "open",
+    "partial", "private", "protected", "return", "section", "show", "structure", "suffices",
+    "then", "theorem", "this", "try", "unless", "universe", "variable", "where", "with",
+}
+
+
+def sentences(text: str) -> list[str]:
+    return [x.strip() for x in re.split(r"(?<=\.)\s+", text) if x.strip()]
+
+
+def classify_monster(c: dict) -> list[str] | None:
+    """The abilities of a monster the model can express exactly, or None."""
+    tl = c.get("typeLine", [])
+    if c["cardType"] != "Monster" or c.get("level") is None or c.get("atk") is None \
+            or c.get("def") is None or "Pendulum" in tl:
+        return None
+    if tl[1:] in (["Normal"], ["Tuner", "Normal"]):
+        return []
+    if tl[1:] in (["Effect"], ["Tuner", "Effect"]):
+        sents = sentences(c.get("text", {}).get("en", ""))
+        if sents and all(x in KEYWORD_SENTENCES for x in sents):
+            return sorted({KEYWORD_SENTENCES[x] for x in sents})
+    return None
+
+
+def classify_spell(c: dict) -> str | None:
+    """The `Effect` of a spell the model can express exactly, or None."""
+    if c["cardType"] != "Spell" or c.get("property") not in ("Normal", "Quick-Play"):
+        return None
+    text = c.get("text", {}).get("en", "")
+    for pat, effect in SPELL_TEMPLATES:
+        m = re.fullmatch(pat, text)
+        if m:
+            return effect(m)
+    return None
+
+
+def lean_ident(name: str, taken: set[str], password: int | None) -> str:
+    ascii_name = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode()
+    words = re.findall(r"[A-Za-z0-9]+", ascii_name.replace("'", "")) or ["card"]
+    ident = words[0][0].lower() + words[0][1:] + "".join(w[0].upper() + w[1:] for w in words[1:])
+    if ident[0].isdigit():
+        ident = "c" + ident
+    if ident in LEAN_KEYWORDS:
+        ident += "Card"
+    if ident in taken:
+        ident += str(password)
+    taken.add(ident)
+    return ident
+
+
+def lean_doc(text: str) -> str:
+    # Lean comments nest, so `/-` inside a doc comment would open another one.
+    return text.replace("/-", "/ -").replace("-/", "- /").strip()
+
+
+def zh_name(c: dict) -> str:
+    return c["name"].get("zh-CN") or c["name"]["en"]
+
+
+def passwords(c: dict) -> str:
+    pws = c.get("passwords") or ([c["password"]] if "password" in c else [])
+    return " / ".join(str(pw) for pw in pws) if pws else "无"
+
+
+def stats_line(c: dict) -> str:
+    race = c["typeLine"][0]
+    kinds = "效果怪兽" if "Effect" in c["typeLine"] else "通常怪兽"
+    if "Tuner" in c["typeLine"]:
+        kinds = "调整 · " + kinds
+    return (f'{zh_name(c)}（{c["name"]["en"]}）· {ATTRIBUTE_ZH.get(c.get("attribute"), "?")}属性 · '
+            f'{RACE_ZH.get(race, race)} · {c["level"]} 星 · 攻 {c["atk"]} / 守 {c["def"]} · {kinds} · '
+            f'密码 {passwords(c)}')
+
+
+def render_lean(header: dict, monsters: list[tuple[dict, list[str]]],
+                spells: list[tuple[dict, str]]) -> str:
+    out = [
+        "import YuGiOh.Basic",
+        "",
+        "/-!",
+        "# 游戏王：真实卡牌",
+        "",
+        "**由 `scripts/import_yugioh.py generate` 从 `data/yugioh/cards.json` 生成，请不要手动修改。**",
+        f"数据日期 {header['date']}。卡名和效果文本 © Studio Dice/SHUEISHA, TV TOKYO, KONAMI；"
+        "中文译名来自百鸽（ygocdb.com）。",
+        "",
+        "只收录这一阶段的模型（`Basic.lean`）能**精确**表示的卡：",
+        "",
+        f"* 通常怪兽（不含灵摆怪兽）：{sum(1 for _, k in monsters if not k)} 张；",
+        f"* 效果只有贯穿、直接攻击、两次攻击这几种能力的效果怪兽：{sum(1 for _, k in monsters if k)} 张，"
+        "要求英文效果文本的**每一句**都是这几种能力的固定写法之一；",
+        f"* 效果能用 `Effect` 表示的通常魔法和速攻魔法：{len(spells)} 张，要求英文效果文本**整段**符合一个模板"
+        "（比如「Draw 2 cards.」）。",
+        "",
+        "每张卡的标识符由英文名转成驼峰式，`name` 字段是中文名。完整的统计见 `data/yugioh/COVERAGE.md`。",
+        "-/",
+        "",
+        "namespace YuGiOh.RealCards",
+        "",
+    ]
+    taken: set[str] = set()
+    mon_ids, spell_ids = [], []
+    out += ["/-! ## 怪兽 -/", ""]
+    for c, kws in monsters:
+        ident = lean_ident(c["name"]["en"], taken, c.get("password"))
+        mon_ids.append(ident)
+        doc = stats_line(c)
+        if kws:
+            doc += " · " + "、".join(KEYWORD_ZH[k] for k in kws)
+            doc += "\n\n" + lean_doc(c.get("text", {}).get("zh-CN", "")) + "\n\n" \
+                + lean_doc(c["text"]["en"])
+        flags = "".join(f", {k} := true" for k in kws)
+        out += [
+            f"/-- {doc} -/",
+            f"def {ident} : Card :=",
+            f'  {{ name := {json.dumps(zh_name(c), ensure_ascii=False)}, '
+            f'kind := .monster {{ level := {c["level"]}, atk := {c["atk"]}, dfn := {c["def"]}{flags} }} }}',
+            "",
+        ]
+    out += ["/-! ## 魔法 -/", ""]
+    for c, effect in spells:
+        ident = lean_ident(c["name"]["en"], taken, c.get("password"))
+        spell_ids.append(ident)
+        quick = c["property"] == "Quick-Play"
+        doc = (f'{zh_name(c)}（{c["name"]["en"]}）· {"速攻魔法" if quick else "通常魔法"} · '
+               f'密码 {passwords(c)}\n\n'
+               + lean_doc(c.get("text", {}).get("zh-CN", "")) + "\n\n" + lean_doc(c["text"]["en"]))
+        out += [
+            f"/-- {doc} -/",
+            f"def {ident} : Card :=",
+            f'  {{ name := {json.dumps(zh_name(c), ensure_ascii=False)}, '
+            f'kind := .spell {"true" if quick else "false"} '
+            f'{f"({effect})" if " " in effect else effect} }}',
+            "",
+        ]
+
+    def listing(name: str, doc: str, ids: list[str]) -> list[str]:
+        return [f"/-- {doc} -/", f"def {name} : List Card := ["] + \
+            [f"  {i}," for i in ids[:-1]] + [f"  {ids[-1]}]", ""]
+    out += listing("monsters", "这个文件里的全部怪兽", mon_ids)
+    out += listing("spells", "这个文件里的全部魔法卡", spell_ids)
+    out += ["end YuGiOh.RealCards", ""]
+    return "\n".join(out)
+
+
+def render_coverage(header: dict, cards: list[dict], monsters: list[tuple[dict, list[str]]],
+                    spells: list[tuple[dict, str]]) -> str:
+    n = len(cards)
+    normal = [c for c, k in monsters if not k]
+    keyword = [(c, k) for c, k in monsters if k]
+    covered = len(monsters) + len(spells)
+    kinds = Counter(kind(c) for c in cards)
+    out = [
+        "# 游戏王：Lean 模型覆盖了哪些真实卡牌",
+        "",
+        "**由 `scripts/import_yugioh.py generate` 生成，请不要手动修改。**",
+        "",
+        f"数据日期 {header['date']}。`YuGiOh/RealCards.lean` 收录了 {covered} 张卡，"
+        f"占全部 {n} 张卡（同一张卡的不同密码算一张）的 {covered / n:.1%}。"
+        "只收录模型能**精确**表示的卡：判断标准是英文效果文本，"
+        "而不是人工挑选。",
+        "",
+        "## 收录的卡",
+        "",
+    ]
+    out += table(("种类", "收录", "这一种类共有", "条件"), [
+        ("通常怪兽", len(normal), kinds["Normal Monster"],
+         "不含灵摆怪兽（灵摆效果和灵摆召唤还没有建模）"),
+        ("效果怪兽", len(keyword), kinds["Effect Monster (main deck)"],
+         "效果文本的每一句都是贯穿 / 直接攻击 / 两次攻击的固定写法"),
+        ("通常魔法、速攻魔法", len(spells), kinds["Normal Spell"] + kinds["Quick-Play Spell"],
+         "效果文本整段符合一个模板"),
+    ])
+    out += ["", "### 效果怪兽", ""]
+    out += table(("卡名", "英文名", "等级", "攻 / 守", "能力"), [
+        (zh_name(c), c["name"]["en"], c["level"], f'{c["atk"]} / {c["def"]}',
+         "、".join(KEYWORD_ZH[x] for x in k)) for c, k in keyword])
+    out += ["", "### 魔法卡", ""]
+    out += table(("卡名", "英文名", "种类", "`Effect`"), [
+        (zh_name(c), c["name"]["en"], "速攻" if c["property"] == "Quick-Play" else "通常", f"`{e}`")
+        for c, e in spells])
+    out += [
+        "",
+        "## 还没有覆盖的卡，缺的是什么",
+        "",
+        "这一阶段只建模了回合玩家的一个回合，而且对手不能响应。下面这些机制加进模型之后，"
+        "可以覆盖更多的卡：",
+        "",
+    ]
+    out += table(("缺少的机制", "涉及的卡"), [
+        ("连锁和对手的响应（陷阱卡、手坑、速攻魔法的连锁）", f'陷阱卡 {sum(v for k, v in kinds.items() if k.endswith("Trap"))} 张'),
+        ("魔法与陷阱区（永续、装备、场地魔法）",
+         f'{kinds["Continuous Spell"] + kinds["Equip Spell"] + kinds["Field Spell"]} 张'),
+        ("额外卡组的召唤（融合、同调、超量、连接）",
+         f'{sum(kinds[f"{k} Monster"] for k in EXTRA)} 张'),
+        ("仪式召唤", f'{kinds["Ritual Monster"] + kinds["Ritual Spell"]} 张'),
+        ("灵摆", f'{sum(1 for c in cards if "Pendulum" in c.get("typeLine", []))} 张'),
+        ("其他效果怪兽的效果（诱发、起动、永续效果……）",
+         f'{kinds["Effect Monster (main deck)"] - len(keyword)} 张'),
+    ])
+    return "\n".join(out) + "\n"
+
+
+def cmd_generate(args) -> None:
+    data = json.loads(SNAPSHOT.read_text(encoding="utf-8"))
+    # A few cards are listed once per password (Dark Magician has two): keep one per Konami id.
+    cards, by_id = [], {}
+    for c in data["cards"]:
+        k = (("konamiId", c["konamiId"]) if c.get("konamiId") is not None
+             else ("password", c["password"]) if "password" in c else ("name", c["name"]["en"]))
+        if k in by_id:
+            if "password" in c:
+                by_id[k]["passwords"].append(c["password"])
+            continue
+        c = dict(c, passwords=[c["password"]] if "password" in c else [])
+        by_id[k] = c
+        cards.append(c)
+    monsters = [(c, k) for c in cards if (k := classify_monster(c)) is not None]
+    monsters.sort(key=lambda x: (bool(x[1]), x[0]["name"]["en"]))
+    spells = [(c, e) for c in cards if (e := classify_spell(c)) is not None]
+    spells.sort(key=lambda x: x[0]["name"]["en"])
+    LEAN_OUT.write_text(render_lean(data, monsters, spells), encoding="utf-8")
+    COVERAGE_OUT.write_text(render_coverage(data, cards, monsters, spells), encoding="utf-8")
+    print(f"{len(monsters)} monsters, {len(spells)} spells -> {LEAN_OUT.relative_to(ROOT)}, "
+          f"{COVERAGE_OUT.relative_to(ROOT)}")
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -418,6 +717,8 @@ def main() -> None:
     s = sub.add_parser("snapshot", help="write the snapshot from raw files downloaded earlier")
     s.add_argument("--raw-dir", required=True)
     s.set_defaults(func=cmd_snapshot)
+    g = sub.add_parser("generate", help="write YuGiOh/RealCards.lean and data/yugioh/COVERAGE.md")
+    g.set_defaults(func=cmd_generate)
     args = p.parse_args()
     args.func(args)
 
