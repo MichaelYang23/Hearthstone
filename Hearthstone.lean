@@ -8,4 +8,6 @@ import Hearthstone.TurnBound
 import Hearthstone.Random
 import Hearthstone.Deck
 import Hearthstone.DeckExamples
+import Hearthstone.Meta
+import Hearthstone.MetaExamples
 import Hearthstone.Puzzles
