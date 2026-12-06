@@ -21,7 +21,9 @@ python3 scripts/import_yugioh.py generate                         # 生成 YuGiO
 
 `generate` 只收录模型能**精确**表示的卡，判断标准是英文效果文本：通常怪兽（不含灵摆怪兽）；
 效果文本的每一句都是贯穿、直接攻击、两次攻击的固定写法的效果怪兽；
-效果文本整段符合一个模板（比如「Draw 2 cards.」「Destroy all monsters on the field.」）的通常魔法和速攻魔法。
+效果文本整段符合一个模板（比如「Draw 2 cards.」「Destroy all monsters on the field.」）的通常魔法和速攻魔法、
+通常陷阱和反击陷阱（比如「When an opponent's monster declares an attack: Destroy all your opponent's Attack Position monsters.」），
+以及手坑（比如栗子球的「During damage calculation, if your opponent's monster attacks (Quick Effect): You can discard this card; you take no battle damage from that battle.」）。
 同一张卡有几个密码的（比如黑魔术师），只生成一个定义。
 
 ## 数据来源

@@ -10,8 +10,11 @@ import YuGiOh.Basic
 
 * 通常怪兽（不含灵摆怪兽）：687 张；
 * 效果只有贯穿、直接攻击、两次攻击这几种能力的效果怪兽：20 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
-* 效果能用 `Effect` 表示的通常魔法和速攻魔法：19 张，要求英文效果文本**整段**符合一个模板（比如「Draw 2 cards.」）。
+* 手坑（效果是从手卡丢弃发动的一个诱发即时效果）：2 张；
+* 效果能用 `Effect` 表示的通常魔法和速攻魔法：23 张；
+* 效果能用 `Trigger` 和 `Effect` 表示的通常陷阱和反击陷阱：13 张。
 
+手坑、魔法和陷阱要求英文效果文本**整段**符合一个模板（比如「Draw 2 cards.」）。
 每张卡的标识符由英文名转成驼峰式，`name` 字段是中文名。完整的统计见 `data/yugioh/COVERAGE.md`。
 -/
 
@@ -2767,6 +2770,22 @@ def zombino : Card :=
 def zureKnightOfDarkWorld : Card :=
   { name := "暗黑界的骑士 祖尔", kind := .monster { level := 4, atk := 1800, dfn := 1500 } }
 
+/-- 栗子球（Kuriboh）· 暗属性 · 恶魔族 · 1 星 · 攻 300 / 守 200 · 效果怪兽 · 密码 40640057 · 手坑
+
+①：对方怪兽的攻击要让自己受到战斗伤害的伤害计算时，把这张卡从手卡丢弃才能发动。那次战斗发生的对自己的战斗伤害变成0。
+
+During damage calculation, if your opponent's monster attacks (Quick Effect): You can discard this card; you take no battle damage from that battle. -/
+def kuriboh : Card :=
+  { name := "栗子球", kind := .monster { level := 1, atk := 300, dfn := 200, handTrap := some (.damageCalc, .noBattleDamage) } }
+
+/-- 速攻稻草人（Swift Scarecrow）· 地属性 · 机械族 · 1 星 · 攻 0 / 守 0 · 效果怪兽 · 密码 18964575 · 手坑
+
+①：对方回合的直接攻击宣言时，把这张卡从手卡丢弃才能发动。那次攻击无效。那之后，战斗阶段结束。
+
+When an opponent's monster declares a direct attack (Quick Effect): You can discard this card; negate the attack, then end the Battle Phase. -/
+def swiftScarecrow : Card :=
+  { name := "速攻稻草人", kind := .monster { level := 1, atk := 0, dfn := 0, handTrap := some ((.attack true), (.negateAttack true .none)) } }
+
 /-- 咬噬龙（Bitelon）· 水属性 · 爬虫类族 · 6 星 · 攻 2400 / 守 1000 · 效果怪兽 · 密码 44702857 · 贯穿
 
 这张卡攻击守备表示怪兽时，若攻击力超过那个守备力，给与对方基本分那个数值的战斗伤害。
@@ -2953,6 +2972,14 @@ Target 1 face-up monster on the field; change that target to face-down Defense P
 def bookOfMoon : Card :=
   { name := "月之书", kind := .spell true .toFaceDown }
 
+/-- 宇宙旋风（Cosmic Cyclone）· 速攻魔法 · 密码 8267140
+
+①：支付1000基本分，以场上1张魔法·陷阱卡为对象才能发动。那张卡除外。
+
+Pay 1000 LP, then target 1 Spell/Trap on the field; banish it. -/
+def cosmicCyclone : Card :=
+  { name := "宇宙旋风", kind := .spell true (.removeSpellTrap true) (.payLP 1000) }
+
 /-- 黑洞（Dark Hole）· 通常魔法 · 密码 53129443
 
 ①：场上的怪兽全部破坏。
@@ -2985,6 +3012,22 @@ Increase your Life Points by 600 points. -/
 def goblinsSecretRemedy : Card :=
   { name := "哥布林的秘药", kind := .spell false (.gainLP 600) }
 
+/-- 鹰身女妖的羽毛扫（Harpie's Feather Duster）· 通常魔法 · 密码 18144506
+
+①：对方场上的魔法·陷阱卡全部破坏。
+
+Destroy all Spells and Traps your opponent controls. -/
+def harpiesFeatherDuster : Card :=
+  { name := "鹰身女妖的羽毛扫", kind := .spell false (.destroySpellTraps false true) }
+
+/-- 大风暴（Heavy Storm）· 通常魔法 · 密码 19613556
+
+①：场上的魔法·陷阱卡全部破坏。
+
+Destroy all Spell and Trap Cards on the field. -/
+def heavyStorm : Card :=
+  { name := "大风暴", kind := .spell false (.destroySpellTraps true true) }
+
 /-- 火球（Hinotama）· 通常魔法 · 密码 46130346
 
 ①：给与对方500伤害。
@@ -3000,6 +3043,14 @@ def hinotama : Card :=
 Target 1 monster in either GY; Special Summon it. -/
 def monsterReborn : Card :=
   { name := "死者苏生", kind := .spell false .reborn }
+
+/-- 旋风（Mystical Space Typhoon）· 速攻魔法 · 密码 5318639
+
+①：以场上1张魔法·陷阱卡为对象才能发动。那张卡破坏。
+
+Target 1 Spell/Trap on the field; destroy that target. -/
+def mysticalSpaceTyphoon : Card :=
+  { name := "旋风", kind := .spell true (.removeSpellTrap false) }
 
 /-- 昼夜的大火灾（Ookazi）· 通常魔法 · 密码 19523799
 
@@ -3080,6 +3131,112 @@ def stopDefense : Card :=
 Inflict 1000 points of damage to your opponent's Life Points and 500 points of damage to your Life Points. -/
 def tremendousFire : Card :=
   { name := "火炎地狱", kind := .spell false (.damage 1000 500) }
+
+/-! ## 陷阱 -/
+
+/-- 魔宫的贿赂（Dark Bribe）· 反击陷阱 · 密码 77538567
+
+①：对方把魔法·陷阱卡发动时才能发动。那个发动无效并破坏。对方抽1张。
+
+When your opponent activates a Spell/Trap Card: Your opponent draws 1 card, also negate the Spell/Trap activation, and if you do, destroy it. -/
+def darkBribe : Card :=
+  { name := "魔宫的贿赂", kind := .trap true .oppSpellTrap (.negateActivation true) }
+
+/-- 邪恶防护罩 -暗黑之力-（Dark Mirror Force）· 通常陷阱 · 密码 20522190
+
+对方怪兽的攻击宣言时才能发动。对方场上守备表示存在的怪兽全部从游戏中除外。
+
+When an opponent's monster declares an attack: Banish all Defense Position monsters your opponent controls. -/
+def darkMirrorForce : Card :=
+  { name := "邪恶防护罩 -暗黑之力-", kind := .trap false (.attack false) (.massRemoval false true) }
+
+/-- 次元幽闭（Dimensional Prison）· 通常陷阱 · 密码 70342110
+
+对方怪兽的攻击宣言时，选择1只攻击怪兽才能发动。选择的攻击怪兽从游戏中除外。
+
+When an opponent's monster declares an attack: Target that attacking monster; banish that target. -/
+def dimensionalPrison : Card :=
+  { name := "次元幽闭", kind := .trap false (.attack false) (.removeAttacker true 0) }
+
+/-- 吸收盾（Draining Shield）· 通常陷阱 · 密码 43250041
+
+①：对方怪兽的攻击宣言时，以1只攻击怪兽为对象才能发动。那只攻击怪兽的攻击无效，自己回复那只怪兽的攻击力数值的基本分。
+
+If an opponent's monster declares an attack: Target the attacking monster; negate that attack, and if you do, gain LP equal to that target's ATK. -/
+def drainingShield : Card :=
+  { name := "吸收盾", kind := .trap false (.attack false) (.negateAttack false .heal) }
+
+/-- 魔法筒（Magic Cylinder）· 通常陷阱 · 密码 62279055
+
+①：对方怪兽的攻击宣言时，以1只攻击怪兽为对象才能发动。那只攻击怪兽的攻击无效，给与对方那个攻击力数值的伤害。
+
+When an opponent's monster declares an attack: Target the attacking monster; negate the attack, and if you do, inflict damage to your opponent equal to its ATK. -/
+def magicCylinder : Card :=
+  { name := "魔法筒", kind := .trap false (.attack false) (.negateAttack false .damage) }
+
+/-- 神圣防护罩 -反射镜力-（Mirror Force）· 通常陷阱 · 密码 44095762
+
+①：对方怪兽的攻击宣言时才能发动。对方场上的攻击表示怪兽全部破坏。
+
+When an opponent's monster declares an attack: Destroy all your opponent's Attack Position monsters. -/
+def mirrorForce : Card :=
+  { name := "神圣防护罩 -反射镜力-", kind := .trap false (.attack false) (.massRemoval true false) }
+
+/-- 攻击无力化（Negate Attack）· 反击陷阱 · 密码 14315573
+
+①：对方怪兽的攻击宣言时，以那1只攻击怪兽为对象才能发动。那次攻击无效。那之后，战斗阶段结束。
+
+When an opponent's monster declares an attack: Target the attacking monster; negate the attack, then end the Battle Phase. -/
+def negateAttack : Card :=
+  { name := "攻击无力化", kind := .trap true (.attack false) (.negateAttack true .none) }
+
+/-- 炸裂装甲（Sakuretsu Armor）· 通常陷阱 · 密码 56120475
+
+①：对方怪兽的攻击宣言时，以1只攻击怪兽为对象才能发动。那只攻击怪兽破坏。
+
+When an opponent's monster declares an attack: Target the attacking monster; destroy that target. -/
+def sakuretsuArmor : Card :=
+  { name := "炸裂装甲", kind := .trap false (.attack false) (.removeAttacker false 0) }
+
+/-- 盗贼的七道具（Seven Tools of the Bandit）· 反击陷阱 · 密码 3819470
+
+①：陷阱卡发动时，支付1000基本分才能发动。那个发动无效并破坏。
+
+When a Trap Card is activated: Pay 1000 LP; negate the activation, and if you do, destroy it. -/
+def sevenToolsOfTheBandit : Card :=
+  { name := "盗贼的七道具", kind := .trap true .trapActivated (.negateActivation false) (.payLP 1000) }
+
+/-- 威吓之咆哮（Threatening Roar）· 通常陷阱 · 密码 36361633
+
+①：这个回合对方不能攻击宣言。
+
+Your opponent cannot declare an attack this turn. -/
+def threateningRoar : Card :=
+  { name := "威吓之咆哮", kind := .trap false .free .noAttacks }
+
+/-- 落穴（Trap Hole）· 通常陷阱 · 密码 4206964
+
+①：对方对攻击力1000以上的怪兽的召唤·反转召唤成功时，以那1只怪兽为对象才能发动。那只攻击力1000以上的怪兽破坏。
+
+When your opponent Normal or Flip Summons a monster with 1000 or more ATK: Target that monster; destroy that target. -/
+def trapHole : Card :=
+  { name := "落穴", kind := .trap false (.summon 1000) .destroySummoned }
+
+/-- 毒蝎的陷阱（Trap of the Poisonous Scorpion）· 通常陷阱 · 密码 212652
+
+①：对方怪兽的直接攻击宣言时才能发动。那只怪兽破坏。那之后，给与对方300伤害。
+
+When an opponent's monster declares a direct attack: Destroy it, then inflict 300 damage to your opponent. -/
+def trapOfThePoisonousScorpion : Card :=
+  { name := "毒蝎的陷阱", kind := .trap false (.attack true) (.removeAttacker false 300) }
+
+/-- 和睦的使者（Waboku）· 通常陷阱 · 密码 12607053
+
+①：这个回合，自己怪兽不会被战斗破坏，自己受到的战斗伤害变成0。
+
+You take no battle damage this turn. Your monsters cannot be destroyed by battle this turn. -/
+def waboku : Card :=
+  { name := "和睦的使者", kind := .trap false .free .waboku }
 
 /-- 这个文件里的全部怪兽 -/
 def monsters : List Card := [
@@ -3770,6 +3927,8 @@ def monsters : List Card := [
   zoa,
   zombino,
   zureKnightOfDarkWorld,
+  kuriboh,
+  swiftScarecrow,
   bitelon,
   darkDriceratops,
   elementalHEROBladedge,
@@ -3796,12 +3955,16 @@ def spells : List Card := [
   backUpRider,
   blueMedicine,
   bookOfMoon,
+  cosmicCyclone,
   darkHole,
   dianKetoTheCureMaster,
   finalFlame,
   goblinsSecretRemedy,
+  harpiesFeatherDuster,
+  heavyStorm,
   hinotama,
   monsterReborn,
+  mysticalSpaceTyphoon,
   ookazi,
   potOfGreed,
   raigeki,
@@ -3812,5 +3975,21 @@ def spells : List Card := [
   sparks,
   stopDefense,
   tremendousFire]
+
+/-- 这个文件里的全部陷阱卡 -/
+def traps : List Card := [
+  darkBribe,
+  darkMirrorForce,
+  dimensionalPrison,
+  drainingShield,
+  magicCylinder,
+  mirrorForce,
+  negateAttack,
+  sakuretsuArmor,
+  sevenToolsOfTheBandit,
+  threateningRoar,
+  trapHole,
+  trapOfThePoisonousScorpion,
+  waboku]
 
 end YuGiOh.RealCards
