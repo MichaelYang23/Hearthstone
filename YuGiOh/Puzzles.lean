@@ -949,4 +949,104 @@ theorem puzzle35_save_lp1001 :
       .activate 0 (some (.monster .mine 0)), .pass, .pass] = some t → ¬ t.Wins :=
   State.no_win_after (by decide +kernel)
 
+/-! # 第八部分：丢弃手卡的代价和叠返
+
+天罚（怪兽的效果发动时，丢弃 1 张手卡：那次发动无效，那只怪兽破坏）、魔法干扰阵（魔法卡发动时，丢弃 1 张手卡：
+那次发动无效，那张卡破坏）：发动时选丢弃哪一张手卡，没有手卡就不能发动。
+叠返（通常召唤时发动的怪兽效果发动时：那次发动无效，那只怪兽破坏）：反转召唤时的效果不能无效。 -/
+
+/-! ## 残局 36：天罚和栗子球
+
+自己场上有加农炮兵（解放 1 只怪兽：给与对方 500 伤害）和青眼白龙；对手场上没有怪兽，盖着天罚，手卡是栗子球。
+
+天罚要丢弃 1 张手卡，对手唯一的手卡是栗子球：两张只能用一张。先在主要阶段 1 发动加农炮兵的话，
+解放青眼白龙就被天罚无效（加农炮兵也被破坏），解放自己的话对手不管它，留着栗子球挡青眼白龙，只有 500。
+所以先进入战斗阶段：加农炮兵直接攻击 1400，青眼白龙被栗子球挡住；主要阶段 2 对手没有手卡了，天罚发动不了，
+加农炮兵解放青眼白龙、再解放自己：1400 + 500 + 500 = 2400 正好。
+对手手卡还有一张精灵剑士的话，丢弃它发动天罚，只有 1400；对手没有手卡的话，天罚发动不了：3000 + 1400 + 500 + 500 = 5400。 -/
+
+def puzzle36 (hand : List Card) (lp : Nat) : State :=
+  State.setup { monsters := [cannonSoldier.toMonster, blueEyesWhiteDragon.toMonster] }
+    { lp, hand, spellTraps := [divineWrath.toSet] }
+
+theorem puzzle36_line :
+    (puzzle36 [kuriboh] 2400).isLethal [.toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass,
+      .attack 1 none, .pass, .pass, .pass, .activate 0 none, .pass, .pass, .toMain2, .ignite 0 [1] none, .pass, .pass,
+      .ignite 0 [0] none, .pass, .pass] = true := by decide
+
+theorem puzzle36_wins : (puzzle36 [kuriboh] 2400).Wins := by decide +kernel
+
+theorem puzzle36_lp2401 : ¬ (puzzle36 [kuriboh] 2401).Wins := by decide +kernel
+
+theorem puzzle36_two_cards : (puzzle36 [kuriboh, celticGuardian] 1400).Wins ∧
+    ¬ (puzzle36 [kuriboh, celticGuardian] 1401).Wins := ⟨by decide +kernel, by decide +kernel⟩
+
+theorem puzzle36_no_hand : (puzzle36 [] 5400).Wins ∧ ¬ (puzzle36 [] 5401).Wins :=
+  ⟨by decide +kernel, by decide +kernel⟩
+
+/-- 栗子球用掉之后，对手没有手卡可以丢弃，天罚发动不了 -/
+theorem puzzle36_no_wrath :
+    ((puzzle36 [kuriboh] 2400).run [.toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass,
+      .attack 1 none, .pass, .pass, .pass, .activate 0 none, .pass, .pass, .toMain2, .ignite 0 [1] none]).map
+      (fun s => (s.opp.hand.length, (s.step (.activateSet 0 none (some 0))).isSome,
+        (s.step (.activateSet 0 none none)).isSome)) = some (0, false, false) := by decide
+
+/-! ## 残局 37：魔法干扰阵和月之书
+
+自己场上有青眼白龙，盖着魔法干扰阵，手卡是昼夜的大火灾（800 伤害）；对手 3000 基本分，盖着月之书。
+
+先发动昼夜的大火灾的话，对手连锁月之书把青眼白龙变成里侧表示，手卡空了，魔法干扰阵发动不了：只有 800。
+所以留着昼夜的大火灾：青眼白龙攻击，对手发动月之书，丢弃昼夜的大火灾发动魔法干扰阵，3000 正好。
+没有手卡的话 1 点伤害也打不出。 -/
+
+def puzzle37 (hand : List Card) (lp : Nat) : State :=
+  State.setup { monsters := [blueEyesWhiteDragon.toMonster], hand, spellTraps := [magicJammer.toSet] }
+    { lp, spellTraps := [bookOfMoon.toSet] }
+
+theorem puzzle37_line :
+    (puzzle37 [ookazi] 3000).isLethal [.toBattle, .pass, .pass, .attack 0 none, .pass,
+      .activateSet 0 (some (.monster .mine 0)), .activateSet 0 none (some 0), .pass, .pass, .pass, .pass] = true := by
+  decide
+
+theorem puzzle37_wins : (puzzle37 [ookazi] 3000).Wins := by decide +kernel
+
+theorem puzzle37_lp3001 : ¬ (puzzle37 [ookazi] 3001).Wins := by decide +kernel
+
+theorem puzzle37_without : ¬ (puzzle37 [] 1).Wins := by decide +kernel
+
+/-- 先发动昼夜的大火灾、对手连锁月之书的话，手卡空了，魔法干扰阵发动不了；
+留着的话，丢弃它发动魔法干扰阵，昼夜的大火灾送去墓地 -/
+theorem puzzle37_discard :
+    ((puzzle37 [ookazi] 3000).run [.activate 0 none, .activateSet 0 (some (.monster .mine 0)),
+      .activateSet 0 none (some 0)]).isNone ∧
+    ((puzzle37 [ookazi] 3000).run [.toBattle, .pass, .pass, .attack 0 none, .pass,
+      .activateSet 0 (some (.monster .mine 0)), .activateSet 0 none (some 0)]).map
+      (fun s => (s.me.hand.length, s.me.grave.map Card.name)) = some (0, ["昼夜的大火灾"]) := by decide
+
+/-! ## 残局 38：叠返
+
+先攻的第一个回合，自己场上有里侧守备表示的热辣辣弓手（召唤·反转召唤成功时给与对方 500 伤害），
+手卡也是热辣辣弓手；对手盖着叠返。
+
+通常召唤的热辣辣弓手的效果会被叠返无效（热辣辣弓手被破坏）；反转召唤的热辣辣弓手的效果叠返无效不了：
+只有 500，正好。 -/
+
+def puzzle38 (lp : Nat) : State :=
+  State.setup { monsters := [achachaArcher.toMonster .faceDown], hand := [achachaArcher] }
+    { lp, spellTraps := [pullingTheRug.toSet] } (firstTurn := true)
+
+theorem puzzle38_line : (puzzle38 500).isLethal [.changePosition 0, .trigger 0 none, .pass, .pass] = true := by
+  decide
+
+theorem puzzle38_wins : (puzzle38 500).Wins := by decide +kernel
+
+theorem puzzle38_lp501 : ¬ (puzzle38 501).Wins := by decide +kernel
+
+/-- 反转召唤时的效果，叠返不能发动；通常召唤时的效果被叠返无效，那只热辣辣弓手被破坏 -/
+theorem puzzle38_rug :
+    ((puzzle38 500).run [.changePosition 0, .trigger 0 none, .activateSet 0 none]).isNone ∧
+    ((puzzle38 500).run [.summon 0 [], .trigger 0 none, .activateSet 0 none, .pass, .pass]).map
+      (fun s => (s.me.monsters.map (·.pos), s.me.grave.map Card.name, s.opp.lp)) =
+      some ([.faceDown], ["热辣辣弓手"], 500) := by decide
+
 end YuGiOh.Puzzles

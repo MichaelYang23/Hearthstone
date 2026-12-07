@@ -40,7 +40,9 @@ It gains 300 ATK/DEF.」「All EARTH monsters on the field gain 500 ATK and lose
 让怪兽效果的发动无效、破坏那只怪兽，「Cannot be Special Summoned.」记为 `noSpecial`；
 核成守护者结束阶段的维持代价在建模的回合之外，不处理）。
 反击陷阱无偿交换（「When your opponent activates a monster effect: Your opponent draws 1 card, also negate the activation, and if you do, destroy it.」）
-也是怪兽效果的发动无效；代价是丢弃手卡的（天罚）还没有收录。
+也是怪兽效果的发动无效；天罚（「When a monster effect is activated: Discard 1 card; negate the activation, and if you do, destroy that monster.」）、
+魔法干扰阵（「When a Spell Card is activated: Discard 1 card; …」）的代价是丢弃 1 张手卡，记为 `cost := .discard`；
+叠返（「When a monster effect is activated that activates when a monster is Normal Summoned: …」）的时点是 `.summonEffect`。
 同一张卡有几个密码的（比如黑魔术师），只生成一个定义。
 
 ## 数据来源

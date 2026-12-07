@@ -1216,52 +1216,68 @@ theorem State.pendStep_budget {s x : State} {p : Pend} {ps : List Pend} {a : Act
     · contradiction
   | _ => simp [State.pendStep] at h
 
-theorem Cost.pay_weight (c : Cost) (p : Player) : (c.pay p).weight = p.weight := by
-  cases c <;> rfl
+theorem Cost.pay_weight (c : Cost) (d : Option Nat) (p : Player) : (c.pay d p).weight ≤ p.weight := by
+  unfold Cost.pay
+  split
+  · exact Nat.le_refl _
+  · rename_i j
+    split
+    · simp only [Player.weight]
+      have := List.length_eraseIdx_le p.hand j
+      omega
+    · exact Nat.le_refl _
+  · exact Nat.le_refl _
 
-theorem Cost.pay_hand (c : Cost) (p : Player) : (c.pay p).hand = p.hand := by
-  cases c <;> rfl
-
-theorem Cost.pay_spellTraps (c : Cost) (p : Player) : (c.pay p).spellTraps = p.spellTraps := by
-  cases c <;> rfl
+theorem Cost.pay_spellTraps (c : Cost) (d : Option Nat) (p : Player) : (c.pay d p).spellTraps = p.spellTraps := by
+  unfold Cost.pay
+  split
+  · rfl
+  · split <;> rfl
+  · rfl
 
 theorem length_eraseIdx_of_lt {α : Type} {l : List α} {i : Nat} (h : i < l.length) :
     (l.eraseIdx i).length + 1 = l.length := by
   rw [List.length_eraseIdx_of_lt h]
   omega
 
-theorem Player.payFor_weight (p : Player) (fromHand : Bool) (i : Nat) (c : Card)
+theorem Player.leave_weight (p : Player) (fromHand : Bool) (i : Nat) (c : Card)
     (hi : if fromHand then i < p.hand.length
       else ∃ x, p.spellTraps[i]? = some x ∧ x.faceUp = false) :
-    (p.payFor fromHand i c).weight + 26 = p.weight := by
-  have hw := Cost.pay_weight c.kind.cost p
-  have hh := Cost.pay_hand c.kind.cost p
-  have hst := Cost.pay_spellTraps c.kind.cost p
-  unfold Player.payFor
+    (p.leave fromHand i c).weight + 26 = p.weight := by
+  unfold Player.leave
   cases fromHand with
   | true =>
     simp only [↓reduceIte] at hi ⊢
     have := length_eraseIdx_of_lt hi
-    split <;> simp only [Player.weight, hh, hst] at hw ⊢ <;> omega
+    split <;> simp only [Player.weight] <;> omega
   | false =>
     simp only [Bool.false_eq_true, ↓reduceIte] at hi ⊢
     obtain ⟨x, hx, hf⟩ := hi
     have := faceDowns_eraseIdx hx hf
-    simp only [Player.weight, hh, hst] at hw ⊢
+    simp only [Player.weight]
     omega
 
+theorem Player.payFor_weight (p : Player) (fromHand : Bool) (i : Nat) (c : Card) (d : Option Nat)
+    (hi : if fromHand then i < p.hand.length
+      else ∃ x, p.spellTraps[i]? = some x ∧ x.faceUp = false) :
+    (p.payFor fromHand i c d).weight + 26 ≤ p.weight := by
+  have h1 := Player.leave_weight p fromHand i c hi
+  have h2 := Cost.pay_weight c.kind.cost d (p.leave fromHand i c)
+  unfold Player.payFor
+  omega
+
 theorem State.pushLink_budget (s : State) (fromHand : Bool) (i : Nat) (c : Card) (e : Effect)
-    (r : Option Ref) (src : Option Nat)
+    (r : Option Ref) (src : Option Nat) (d : Option Nat)
     (hi : if fromHand then i < (s.player s.priority).hand.length
       else ∃ x, (s.player s.priority).spellTraps[i]? = some x ∧ x.faceUp = false) :
-    (s.pushLink fromHand i c e r src).budget < s.budget := by
-  have hp := Player.payFor_weight (s.player s.priority) fromHand i c hi
-  have hw := State.windowBudget_le (s.pushLink fromHand i c e r src)
-  have hcore : (s.pushLink fromHand i c e r src).core + 26 = s.core := by
+    (s.pushLink fromHand i c e r src d).budget < s.budget := by
+  have hp := Player.payFor_weight (s.player s.priority) fromHand i c d hi
+  have hw := State.windowBudget_le (s.pushLink fromHand i c e r src d)
+  have hcore : (s.pushLink fromHand i c e r src d).core + 26 ≤ s.core := by
     unfold State.pushLink
     cases hs : s.priority <;> rw [hs] at hp <;>
       simp only [State.core, State.modifyPlayer, State.player, State.battleBudget] at hp ⊢ <;> omega
-  have hch : chainWeight (s.pushLink fromHand i c e r src).chain ≤ 23 + chainWeight s.chain := by
+  have hch : chainWeight (s.pushLink fromHand i c e r src d).chain ≤ 23 + chainWeight s.chain := by
     unfold State.pushLink
     simp only [chainWeight, Link.weight, List.map_cons, List.sum_cons, List.length_nil]
     split <;> omega
@@ -1270,12 +1286,12 @@ theorem State.pushLink_budget (s : State) (fromHand : Bool) (i : Nat) (c : Card)
 
 /-- 从魔法与陷阱区发动的卡是盖放着的 -/
 theorem State.activateFrom_src {s x : State} {fromHand : Bool} {i : Nat} {t : Option Target}
-    (h : s.activateFrom fromHand i t = some x) :
+    {d : Option Nat} (h : s.activateFrom fromHand i t d = some x) :
     if fromHand then i < (s.player s.priority).hand.length
     else ∃ c, (s.player s.priority).spellTraps[i]? = some c ∧ c.faceUp = false := by
   have hi := (State.activateFrom_shape h).1
   cases fromHand with
-  | true => exact hi
+  | true => exact hi.1
   | false =>
     simp only [Bool.false_eq_true, ↓reduceIte]
     unfold State.activateFrom State.source at h
@@ -1289,7 +1305,7 @@ theorem State.activateFrom_src {s x : State} {fromHand : Bool} {i : Nat} {t : Op
       · simp [Option.filter, hc, hf] at h
 
 theorem State.activateFrom_budget {s x : State} {fromHand : Bool} {i : Nat} {t : Option Target}
-    (h : s.activateFrom fromHand i t = some x) : x.budget < s.budget := by
+    {d : Option Nat} (h : s.activateFrom fromHand i t d = some x) : x.budget < s.budget := by
   have hi := State.activateFrom_src h
   unfold State.activateFrom at h
   split at h
@@ -1304,7 +1320,7 @@ theorem State.activateFrom_budget {s x : State} {fromHand : Bool} {i : Nat} {t :
           · contradiction
           · simp only [Option.some.injEq] at h
             subst h
-            exact State.pushLink_budget _ _ _ _ _ _ _ hi
+            exact State.pushLink_budget _ _ _ _ _ _ _ _ hi
       · contradiction
 
 theorem State.openWindow_budget (s : State) (ev : Event) :
@@ -1677,8 +1693,8 @@ theorem State.turnAction_budget {s x : State} {a : Action} (hw : s.window = none
       simp only [State.budget, State.windowBudget, hw, State.core, State.battleBudget, hp, Phase.rank]
       omega
     · contradiction
-  | activate i t => simp [State.turnAction] at h
-  | activateSet i t => simp [State.turnAction] at h
+  | activate i t d => simp [State.turnAction] at h
+  | activateSet i t d => simp [State.turnAction] at h
   | pass => simp [State.turnAction] at h
   | trigger k t => simp [State.turnAction] at h
   | choose t => simp [State.turnAction] at h

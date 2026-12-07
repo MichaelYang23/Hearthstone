@@ -607,18 +607,23 @@ theorem State.ZonesOk.pass {s x : State} (h : s.ZonesOk) (hx : s.pass = some x) 
       subst hx
       exact State.ZonesOk.closeWindow h
 
-theorem Player.payFor_zones (p : Player) (fromHand : Bool) (i : Nat) (c : Card) :
-    List.Sublist (p.payFor fromHand i c).spellTraps p.spellTraps ∧ (p.payFor fromHand i c).monsters = p.monsters := by
-  have h1 := Cost.pay_spellTraps c.kind.cost p
-  have h2 : (c.kind.cost.pay p).monsters = p.monsters := by cases c.kind.cost <;> rfl
+theorem Player.payFor_zones (p : Player) (fromHand : Bool) (i : Nat) (c : Card) (d : Option Nat) :
+    List.Sublist (p.payFor fromHand i c d).spellTraps p.spellTraps ∧
+      (p.payFor fromHand i c d).monsters = p.monsters := by
+  have h1 := Cost.pay_spellTraps c.kind.cost d (p.leave fromHand i c)
+  have h2 := (Cost.pay_frame c.kind.cost d (p.leave fromHand i c)).2.2
+  have h3 := (Player.leave_frame p fromHand i c).2.2
+  unfold Player.payFor
+  rw [h1, h2, h3]
+  refine ⟨?_, rfl⟩
+  unfold Player.leave
   cases fromHand
-  · simp only [Player.payFor, Bool.false_eq_true, ↓reduceIte, h1, h2]
-    exact ⟨List.eraseIdx_sublist _ _, trivial⟩
-  · simp only [Player.payFor, ↓reduceIte]
-    split <;> simp only [h1, h2] <;> exact ⟨List.Sublist.refl _, trivial⟩
+  · exact List.eraseIdx_sublist _ _
+  · simp only [↓reduceIte]
+    split <;> exact List.Sublist.refl _
 
 theorem State.ZonesOk.activateFrom {s x : State} {fromHand : Bool} {i : Nat} {t : Option Target}
-    (h : s.ZonesOk) (hx : s.activateFrom fromHand i t = some x) : x.ZonesOk := by
+    {d : Option Nat} (h : s.ZonesOk) (hx : s.activateFrom fromHand i t d = some x) : x.ZonesOk := by
   unfold State.activateFrom at hx
   split at hx
   · contradiction
@@ -634,8 +639,8 @@ theorem State.ZonesOk.activateFrom {s x : State} {fromHand : Bool} {i : Nat} {t 
             subst hx
             unfold State.pushLink
             dsimp only
-            exact State.ZonesOk.players (State.ZonesOk.modifyPlayer' (fun p => (Player.payFor_zones p _ _ _).2)
-              (fun p => (Player.payFor_zones p _ _ _).1) h) rfl rfl
+            exact State.ZonesOk.players (State.ZonesOk.modifyPlayer' (fun p => (Player.payFor_zones p _ _ _ _).2)
+              (fun p => (Player.payFor_zones p _ _ _ _).1) h) rfl rfl
       · contradiction
 
 /-- 通常召唤：解放的怪兽离场，连着它们的卡也送去墓地 -/

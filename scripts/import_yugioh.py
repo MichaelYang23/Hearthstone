@@ -505,6 +505,13 @@ TRAP_TEMPLATES = [
      lambda m: (".oppSpellTrap", ".negateActivation true")),
     (r"When your opponent activates a monster effect: Your opponent draws 1 card, also negate the "
      r"activation, and if you do, destroy it\.", lambda m: ("(.monsterEffect true)", ".negateActivation true")),
+    (r"When a monster effect is activated: Discard 1 card; negate the activation, and if you do, destroy "
+     r"that monster\.", lambda m: ("(.monsterEffect false)", ".negateActivation false", ".discard")),
+    (r"When a Spell Card is activated: Discard 1 card; negate the activation, and if you do, destroy it\.",
+     lambda m: (".spellActivated", ".negateActivation false", ".discard")),
+    (r"When a monster effect is activated that activates when a monster is Normal Summoned: Negate the "
+     r"activation, and if you do, destroy that monster\.",
+     lambda m: (".summonEffect", ".negateActivation false")),
 ]
 
 # Effect Monsters whose whole text is one of these quick effects from the hand ("hand traps"):
@@ -800,6 +807,7 @@ TRIGGER_ZH = {
     ".damageCalc": "伤害计算时", ".trapActivated": "陷阱卡发动时", ".oppSpellTrap": "对方发动魔法、陷阱卡时",
     ".oppTrap": "对方发动陷阱卡时", ".oppSpell": "对方发动魔法卡时",
     "(.monsterEffect false)": "怪兽的效果发动时", "(.monsterEffect true)": "对方发动怪兽的效果时",
+    ".spellActivated": "魔法卡发动时", ".summonEffect": "通常召唤时发动的怪兽效果发动时",
 }
 
 
@@ -1183,7 +1191,7 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, spells: lis
         "",
     ]
     out += table(("缺少的机制", "涉及的卡"), [
-        ("其他通常魔法、速攻魔法、通常陷阱、反击陷阱的效果（无效召唤、丢弃手卡作为代价、回到手卡……）",
+        ("其他通常魔法、速攻魔法、通常陷阱、反击陷阱的效果（无效召唤、回到手卡、其他代价……）",
          f'{sum(kinds[k] for k in ("Normal Spell", "Quick-Play Spell", "Normal Trap", "Counter Trap")) - n_once} 张'),
         ("留在场上的卡的其他持续效果（永续、装备、场地魔法，永续陷阱）",
          f'{sum(kinds[k] for k in PERSISTENT_KINDS) - (len(spells) + len(traps) - n_once)} 张'),

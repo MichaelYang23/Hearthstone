@@ -20,6 +20,7 @@ import YuGiOh.Basic
   然后接着结算；
 * 发动无效的一环（`Effect.negateActivation`）结算时记下被无效的那一环，结算到它时不处理效果；被无效的是在场上发动的
   怪兽效果的话，那只怪兽还表侧表示在场上就破坏（`State.destroyFaceUp`）；
+* 发动卡时，卡先离开原来的位置（`Player.leave`），然后支付代价（`Cost.pay`：支付基本分，或者丢弃选好的那张手卡）；
 * 诱发了的效果在有人能行动之前先处理（`pending`）；「……时，可以……」的效果诱发之后又发生了别的事，
   就**错过时点**（`State.missTiming`）。
 -/
@@ -62,7 +63,7 @@ def Monster.fires (m : Monster) (side : Side) (ev : TrigEvent) : List Pend :=
         | .toGrave _ => none
         | _ => some m.id
       [{ who, name := m.name, effect := t.effect, optional := t.optional, once := t.once, canMiss := t.canMiss,
-         mon }]
+         mon, onSummon := ev == .normalSummon }]
     else []
   | none => []
 
@@ -673,6 +674,14 @@ def State.triggerOk (s : State) (who : Side) : Trigger → Bool
     match s.chain with
     | l :: _ => l.card.isNone && (!opp || l.who != who)
     | [] => false
+  | .spellActivated =>
+    match s.chain with
+    | l :: _ => l.card.isSome && !l.isTrap
+    | [] => false
+  | .summonEffect =>
+    match s.chain with
+    | l :: _ => l.card.isNone && l.onSummon
+    | [] => false
 
 /-- `who` 现在能从手卡（`fromHand`）或者魔法与陷阱区发动这种卡吗（不考虑速度、代价和对象） -/
 def State.timingOk (s : State) (who : Side) (fromHand : Bool) : CardKind → Bool
@@ -764,57 +773,69 @@ def State.refFor (s : State) (who : Side) : Effect → Option Target → Option 
   | .zeroAttacker, none => s.attackerRef who
   | _, _ => none
 
-/-- 能支付代价吗 -/
-def Cost.ok (c : Cost) (p : Player) : Bool :=
-  match c with
-  | .none => true
-  | .payLP n => decide (n ≤ p.lp)
+/-- 能支付代价吗：`p` 是发动的卡已经离开原来的位置之后的玩家，`d` 是选的丢弃的手卡
+（代价是丢弃手卡的时候必须选，不是的时候不能选） -/
+def Cost.ok (c : Cost) (p : Player) (d : Option Nat) : Bool :=
+  match c, d with
+  | .none, Option.none => true
+  | .payLP n, Option.none => decide (n ≤ p.lp)
+  | .discard, some j => decide (j < p.hand.length)
+  | _, _ => false
 
-def Cost.pay (c : Cost) (p : Player) : Player :=
-  match c with
-  | .none => p
-  | .payLP n => p.damage n
+/-- 支付代价；丢弃的手卡送去墓地 -/
+def Cost.pay (c : Cost) (d : Option Nat) (p : Player) : Player :=
+  match c, d with
+  | .payLP n, _ => p.damage n
+  | .discard, some j =>
+    match p.hand[j]? with
+    | some x => { p with hand := p.hand.eraseIdx j, grave := p.grave ++ [x] }
+    | Option.none => p
+  | _, _ => p
 
-/-- 发动的卡离开原来的位置，支付代价；手坑作为代价丢弃，送去墓地 -/
-def Player.payFor (p : Player) (fromHand : Bool) (i : Nat) (c : Card) : Player :=
-  let p := c.kind.cost.pay p
+/-- 发动的卡离开原来的位置；手坑作为代价丢弃，送去墓地 -/
+def Player.leave (p : Player) (fromHand : Bool) (i : Nat) (c : Card) : Player :=
   if fromHand then
     let p := { p with hand := p.hand.eraseIdx i }
     if c.isMonster then { p with grave := p.grave ++ [c] } else p
   else { p with spellTraps := p.spellTraps.eraseIdx i }
 
-/-- 有优先权的一方现在能发动卡 `c` 吗（对象的范围、时点、咒文速度、代价，这回合能不能发动这个卡名；
-对象是否合适见 `State.refFor`）。
+/-- 发动的卡离开原来的位置，然后支付代价 -/
+def Player.payFor (p : Player) (fromHand : Bool) (i : Nat) (c : Card) (d : Option Nat) : Player :=
+  c.kind.cost.pay d (p.leave fromHand i c)
+
+/-- 有优先权的一方现在能发动卡 `c`（第 `i` 张手卡或者魔法与陷阱区里的第 `i` 张卡）吗（对象的范围、时点、
+咒文速度、代价，这回合能不能发动这个卡名；对象是否合适见 `State.refFor`）。`d` 是作为代价丢弃的手卡。
 开放状态下只有回合玩家能发动。 -/
-def State.canActivate (s : State) (fromHand : Bool) (c : Card) (t : Option Target) : Bool :=
+def State.canActivate (s : State) (fromHand : Bool) (i : Nat) (c : Card) (t : Option Target)
+    (d : Option Nat) : Bool :=
   (s.window.isSome || s.priority == .mine) && s.targetInRange t &&
     s.timingOk s.priority fromHand c.kind && decide (s.topSpeed ≤ c.kind.speed) &&
-    c.kind.cost.ok (s.player s.priority) && !(s.player s.priority).locked.contains c.name
+    c.kind.cost.ok ((s.player s.priority).leave fromHand i c) d && !(s.player s.priority).locked.contains c.name
 
 /-- 有优先权的一方发动卡 `c`，效果 `e`，对象 `r`：卡离开原来的位置、支付代价，加入连锁；
 没有窗口的话打开一个；优先权交给另一方。 -/
 def State.pushLink (s : State) (fromHand : Bool) (i : Nat) (c : Card) (e : Effect) (r : Option Ref)
-    (src : Option Nat) : State :=
+    (src : Option Nat) (d : Option Nat) : State :=
   let who := s.priority
   let link : Link := { who, card := if c.isMonster then none else some c, effect := e,
                        speed := c.kind.speed, isTrap := c.kind.isTrap, ref := r, src }
-  { s.modifyPlayer who (·.payFor fromHand i c) with
+  { s.modifyPlayer who (·.payFor fromHand i c d) with
     chain := link :: s.chain, window := some (s.window.getD .activation), priority := who.other,
     passes := 0 }
 
-/-- 发动卡 `c`（第 `i` 张手卡，或者魔法与陷阱区里编号为 `srcId` 的卡），对象是 `t` -/
-def State.activateCard (s : State) (fromHand : Bool) (i : Nat) (t : Option Target) (c : Card)
+/-- 发动卡 `c`（第 `i` 张手卡，或者魔法与陷阱区里编号为 `srcId` 的卡），对象是 `t`，丢弃 `d` -/
+def State.activateCard (s : State) (fromHand : Bool) (i : Nat) (t : Option Target) (d : Option Nat) (c : Card)
     (srcId : Option Nat) : Option State :=
   match c.kind.effect? with
   | none => none
   | some e =>
-    if s.canActivate fromHand c t then
+    if s.canActivate fromHand i c t d then
       match s.refFor s.priority e t with
       | none => none
       | some r =>
         -- 盖放的卡发动之后就不在魔法与陷阱区了，不能以自己为对象
         if r.isSome && r == srcId.map Ref.spellTrap then none
-        else some (s.pushLink fromHand i c e r srcId)
+        else some (s.pushLink fromHand i c e r srcId d)
     else none
 
 /-- 有优先权的一方的第 `i` 张手卡（`fromHand`），或者魔法与陷阱区里的第 `i` 张卡和它的编号 -/
@@ -823,11 +844,13 @@ def State.source (s : State) (fromHand : Bool) (i : Nat) : Option (Card × Optio
   if fromHand then p.hand[i]?.map fun c => (c, none)
   else (p.spellTraps[i]?.filter fun c => !c.faceUp).map fun c => (c.card, some c.id)
 
-/-- 有优先权的一方发动第 `i` 张手卡（`fromHand`）或者魔法与陷阱区里的第 `i` 张卡，对象是 `t` -/
-def State.activateFrom (s : State) (fromHand : Bool) (i : Nat) (t : Option Target) : Option State :=
+/-- 有优先权的一方发动第 `i` 张手卡（`fromHand`）或者魔法与陷阱区里的第 `i` 张卡，对象是 `t`，
+作为代价丢弃第 `d` 张手卡 -/
+def State.activateFrom (s : State) (fromHand : Bool) (i : Nat) (t : Option Target) (d : Option Nat) :
+    Option State :=
   match s.source fromHand i with
   | none => none
-  | some (c, srcId) => s.activateCard fromHand i t c srcId
+  | some (c, srcId) => s.activateCard fromHand i t d c srcId
 
 /-! ## 通常召唤和盖放 -/
 
@@ -955,7 +978,8 @@ def State.pendStep (s : State) (p : Pend) (ps : List Pend) : Action → Option S
         match s.trigRef q t with
         | some r =>
           let link : Link := { who := q.who, card := none, effect := q.effect.toEffect, speed := 1,
-                               isTrap := false, ref := r, trig := some q.effect, mon := q.mon }
+                               isTrap := false, ref := r, trig := some q.effect, mon := q.mon,
+                               onSummon := q.onSummon }
           some ({ s with pending := (p :: ps).eraseIdx k, chain := link :: s.chain,
                          used := if q.once then (q.who, q.name) :: s.used else s.used } : State).afterPend
         | none => none
@@ -1110,8 +1134,8 @@ def State.turnAction (s : State) : Action → Option State
 /-- 没有诱发了的效果时的动作 -/
 def State.stepMain (s : State) : Action → Option State
   | .pass => s.pass
-  | .activate i t => s.activateFrom true i t
-  | .activateSet i t => s.activateFrom false i t
+  | .activate i t d => s.activateFrom true i t d
+  | .activateSet i t d => s.activateFrom false i t d
   | .quick i t => s.quickEffect i t
   | .trigger _ _ => none
   | .choose _ => none

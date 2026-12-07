@@ -15,7 +15,7 @@ import YuGiOh.Basic
 * 效果是一个起动效果（`IgnAbility`）的效果怪兽：15 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……）；
 * 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：8 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
 * 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：66 张（通常、速攻、永续、装备、场地魔法）；
-* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：18 张（通常、反击、永续陷阱）。
+* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：21 张（通常、反击、永续陷阱）。
 
 手坑、诱发效果、起动效果、诱发即时效果、魔法和陷阱要求英文效果文本**整段**符合一个模板（比如「Draw 2 cards.」）。
 每张卡的标识符由英文名转成驼峰式，`name` 字段是中文名。完整的统计见 `data/yugioh/COVERAGE.md`。
@@ -3930,6 +3930,14 @@ When an opponent's monster declares an attack: Target that attacking monster; ba
 def dimensionalPrison : Card :=
   { name := "次元幽闭", kind := .trap .normal (.attack false) (.removeAttacker true 0) }
 
+/-- 天罚（Divine Wrath）· 反击陷阱 · 密码 49010598
+
+丢弃1张手卡发动。效果怪兽的效果的发动无效并破坏。
+
+When a monster effect is activated: Discard 1 card; negate the activation, and if you do, destroy that monster. -/
+def divineWrath : Card :=
+  { name := "天罚", kind := .trap .counter (.monsterEffect false) (.negateActivation false) (cost := .discard) }
+
 /-- 吸收盾（Draining Shield）· 通常陷阱 · 密码 43250041
 
 ①：对方怪兽的攻击宣言时，以1只攻击怪兽为对象才能发动。那只攻击怪兽的攻击无效，自己回复那只怪兽的攻击力数值的基本分。
@@ -3954,6 +3962,14 @@ When an opponent's monster declares an attack: Target the attacking monster; neg
 def magicCylinder : Card :=
   { name := "魔法筒", kind := .trap .normal (.attack false) (.negateAttack false .damage) }
 
+/-- 魔法干扰阵（Magic Jammer）· 反击陷阱 · 密码 77414722
+
+①：魔法卡发动时，丢弃1张手卡才能发动。那个发动无效并破坏。
+
+When a Spell Card is activated: Discard 1 card; negate the activation, and if you do, destroy it. -/
+def magicJammer : Card :=
+  { name := "魔法干扰阵", kind := .trap .counter .spellActivated (.negateActivation false) (cost := .discard) }
+
 /-- 神圣防护罩 -反射镜力-（Mirror Force）· 通常陷阱 · 密码 44095762
 
 ①：对方怪兽的攻击宣言时才能发动。对方场上的攻击表示怪兽全部破坏。
@@ -3969,6 +3985,14 @@ def mirrorForce : Card :=
 When an opponent's monster declares an attack: Target the attacking monster; negate the attack, then end the Battle Phase. -/
 def negateAttack : Card :=
   { name := "攻击无力化", kind := .trap .counter (.attack false) (.negateAttack true .none) }
+
+/-- 叠返（Pulling the Rug）· 反击陷阱 · 密码 34717238
+
+召唤成功时发动的效果怪兽的发动和效果无效，那只怪兽破坏。
+
+When a monster effect is activated that activates when a monster is Normal Summoned: Negate the activation, and if you do, destroy that monster. -/
+def pullingTheRug : Card :=
+  { name := "叠返", kind := .trap .counter .summonEffect (.negateActivation false) }
 
 /-- 无偿交换（Recall）· 反击陷阱 · 密码 96404912
 
@@ -4881,11 +4905,14 @@ def traps : List Card := [
   darkBribe,
   darkMirrorForce,
   dimensionalPrison,
+  divineWrath,
   drainingShield,
   gravityBind,
   magicCylinder,
+  magicJammer,
   mirrorForce,
   negateAttack,
+  pullingTheRug,
   recallCard,
   sakuretsuArmor,
   sevenToolsOfTheBandit,
