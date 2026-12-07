@@ -115,7 +115,9 @@ def matchupModels : List ((String × String) × ValueModel) :=
 和上面 `matchupBase`、`matchupModels` 是同一批对局（`lake exe learn value-search 300 5201 1000 global matchup signs`，
 输出在 `data/learn/learn-value-search-300-5201-1000-global-matchup-signs.txt`），只是系数有符号约束（`featureSigns`）：
 对手的生命越少、我下回合能打出的伤害越多、我的生命越多……胜率都不会更低。`signedBase` 只按自己的卡组学，
-`signedModels` 按对手的卡组分开学。 -/
+`signedModels` 按对手的卡组分开学。
+验证的结果：奥秘猎人没有变好（成对对局仍然比原来的局面分差 3 到 4 个百分点），
+`smvalue-look` 对 `mvalue-look` 是 50.3%，所以没有用它代替上面的系数（见 README「学出来的胜率为什么让奥秘猎人打得更差」）。 -/
 
 def signedBase : List (String × ValueModel) :=
   [ ("快攻猎人", { atEnd := #[-5947464, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -46497, 0, -4141180, 0, 0, 519690, 24592, 0, 1019417, -114147, 0, 8839171], atStart := #[-16826509, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 157013, 1298995, 0, 2678074, 0, 562995, 0, 0, 3193885, -111480, 0, 8604388] }),
