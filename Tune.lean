@@ -2,7 +2,8 @@ import Hearthstone.Sim
 
 /-!
 用自我对战给每套牌调出自己的打法（局面分的权重）：
-`lake exe tune [每个对手每种先后手的局数] [轮数] [随机种子] [断点文件]`。
+`lake exe tune [每个对手每种先后手的局数] [轮数] [随机种子] [断点文件]`
+（加上 `turns=N` 就是每局最多 `N` 个回合，默认 89；`Agents.lean` 里调好的权重是在 60 个回合的上限下调的，要重现就加 `turns=60`）。
 
 「这套牌怎么赢」体现在权重上：比如快攻牌应该更看重对方英雄的生命值、不太在乎对方的随从，
 控制牌应该更看重解掉对方的随从（尤其是攻击力）、保住自己的生命值。这里不预先规定，
@@ -62,7 +63,7 @@ def points (dFirst : Bool) : Result → Int
   | .draw => 1
 
 /-- 牌组 `d` 打其他每一套牌，先手、后手各 `n` 局，返回每一局 `d` 的得分（顺序固定） -/
-def fieldGames (seed : Nat) (ag : Agent) (d : Deck) (n : Nat) : Array Int :=
+def fieldGames (seed : Nat) (ag : Agent) (d : Deck) (n : Nat) (cap : Nat := turnCap) : Array Int :=
   let chunk := 10
   let others := decks.zipIdx.filter fun (e, _) => e.name != d.name
   let jobs := others.flatMap fun (e, j) => [true, false].flatMap fun first =>
@@ -70,7 +71,7 @@ def fieldGames (seed : Nat) (ag : Agent) (d : Deck) (n : Nat) : Array Int :=
       let mut out : Array Int := #[]
       for k in [c * chunk : min n (c * chunk + chunk)] do
         let g := gameRng seed (k * 20 + j * 2 + (if first then 0 else 1))
-        let (r, _) := if first then game g d e ag ag else game g e d ag ag
+        let (r, _) := if first then game g d e ag ag cap else game g e d ag ag cap
         out := out.push (points first r)
       return out
   jobs.foldl (fun acc t => acc ++ t.get) #[]
@@ -106,6 +107,7 @@ def loadCheckpoint (path : System.FilePath) :
 /-- `lake exe tune [n] [轮数] [种子] [断点文件]`：给了断点文件就每调完一套牌写一次断点，文件已经存在就从断点接着调
 （调权重是确定的：接着调和一口气调完结果一样）。 -/
 def main (args : List String) : IO Unit := do
+  let (cap, args) := turnsArg args
   let n := (args.head? >>= String.toNat?).getD 100
   let rounds := ((args.drop 1).head? >>= String.toNat?).getD 3
   let seed := ((args.drop 2).head? >>= String.toNat?).getD 9000
@@ -142,9 +144,9 @@ def main (args : List String) : IO Unit := do
             let cand := setPlan plans d (set w v')
             let s := seed + k
             k := k + 1
-            let base := fieldGames s (mk plans) d n
-            let new := fieldGames s (mk cand) d n
-            let diffs := (base.zip new).map fun (x, y) => y - x
+            let base := fieldGames s (mk plans) d n cap
+            let new := fieldGames s (mk cand) d n cap
+            let diffs : Array Int := (base.zip new).map fun (x, y) => y - x
             let sum := diffs.foldl (· + ·) 0
             let sq := diffs.foldl (fun a x => a + x * x) 0
             let ok := sum > 0 && 4 * sum * sum ≥ 25 * sq

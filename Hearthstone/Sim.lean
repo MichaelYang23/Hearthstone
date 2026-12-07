@@ -15,7 +15,8 @@ import Hearthstone.RealCards
 规则引擎本身是证明过性质的那一个，但 AI 的决策和随机数没有任何证明。
 
 开局：双方洗牌，先手摸 3 张、后手摸 4 张，费用大于 3 的牌换掉（`openHand`），后手再拿一张幸运币。
-双方合计 60 个回合还没分出胜负算平局。
+双方合计 89 个回合还没分出胜负算平局（`turnCap`，和真实游戏一样；以前是 60 个回合，
+命令行加 `turns=60` 可以重现以前的结果）。
 
 AI 有三种（`Level`），都先做同一件事：对手生命值加护甲不超过 20 时，先找 4 步以内的斩杀
 （只用打敌方英雄、不指定目标、或者打敌方嘲讽随从的动作，最多试 3000 个局面，`findLethalAI`）。
@@ -904,22 +905,38 @@ def resultOf (s : State) (firstToMove : Bool) : Option Result :=
   else if s.meDead then some (if firstToMove then .secondWins else .firstWins)
   else none
 
-/-- 打一局，`a` 先手由 `aa` 操作，`b` 后手由 `ab` 操作；最多 `turns` 个回合（双方合计），超过算平局 -/
-def game (g : Rng) (a b : Deck) (aa ab : Agent) (turns : Nat := 60) : Result × Rng :=
+/-- 一局最多打几个回合（双方合计）。真实游戏里第 89 个回合打完还没分出胜负，第 90 个回合开始时算平局
+（https://hearthstone.wiki.gg/wiki/Turn ），这里也一样。以前是 60 个回合：两套战士护甲多，
+互相打到牌库见底、开始吃疲劳的时候往往已经过了 60 个回合，结果算成平局（`simulate cell`）。 -/
+def turnCap : Nat := 89
+
+/-- 打一局，`a` 先手由 `aa` 操作，`b` 后手由 `ab` 操作；最多 `turns` 个回合（双方合计），超过算平局。
+返回结果、打了几个回合、是不是因为回合数用完才平局，以及用剩的随机数 -/
+def gameLen (g : Rng) (a b : Deck) (aa ab : Agent) (turns : Nat := turnCap) : Result × Nat × Bool × Rng :=
   let (s, g) := setup g a b
-  let rec loop : Nat → Rng → State → Bool → Result × Rng
-    | 0, g, _, _ => (.draw, g)
-    | t + 1, g, s, first =>
+  let rec loop : Nat → Nat → Rng → State → Bool → Result × Nat × Bool × Rng
+    | 0, k, g, _, _ => (.draw, k, true, g)
+    | t + 1, k, g, s, first =>
       match resultOf s first with
-      | some r => (r, g)
+      | some r => (r, k, false, g)
       | none =>
         let (s, g, _) := if first then aa.turn a b g s else ab.turn b a g s
         match resultOf s first with
-        | some r => (r, g)
+        | some r => (r, k + 1, false, g)
         | none =>
           let s := s.endTurn
-          loop t g s (!first)
-  loop turns g s true
+          loop t (k + 1) g s (!first)
+  loop turns 0 g s true
+
+/-- 打一局，`a` 先手由 `aa` 操作，`b` 后手由 `ab` 操作；最多 `turns` 个回合（双方合计），超过算平局 -/
+def game (g : Rng) (a b : Deck) (aa ab : Agent) (turns : Nat := turnCap) : Result × Rng :=
+  let (r, _, _, g) := gameLen g a b aa ab turns
+  (r, g)
+
+/-- 从命令行参数里取出 `turns=N`（每局最多的回合数）：返回它（没有就是 `turnCap`）和其余的参数 -/
+def turnsArg (args : List String) : Nat × List String :=
+  let (t, rest) := args.partition (·.startsWith "turns=")
+  ((t.head? >>= fun s => (s.drop 6).toString.toNat?).getD turnCap, rest)
 
 /-! ## 看一局 -/
 
@@ -943,7 +960,7 @@ def playerLine (name : String) (p : Player) : String :=
     ", ".intercalate (p.board.map fun m => s!"{m.name} {m.atk}/{m.hp}")
 
 /-- 打一局并记下过程 -/
-def gameTrace (g : Rng) (a b : Deck) (aa ab : Agent) (turns : Nat := 60) : List String :=
+def gameTrace (g : Rng) (a b : Deck) (aa ab : Agent) (turns : Nat := turnCap) : List String :=
   let (s, g) := setup g a b
   let rec loop : Nat → Nat → Rng → State → Bool → List String → List String
     | 0, _, _, _, _, log => log ++ ["回合数用完，平局"]
@@ -964,26 +981,27 @@ def gameTrace (g : Rng) (a b : Deck) (aa ab : Agent) (turns : Nat := 60) : List 
         | none => loop t (k + 1) g s (!first) log
   loop turns 1 g s true []
 
-/-- 两套牌各先手 `n` 局：`(a 赢, b 赢, 平局)` -/
-def matchup (seed : UInt64) (a b : Deck) (aa ab : Agent) (n : Nat) : Nat × Nat × Nat := Id.run do
+/-- 两套牌各先手 `n` 局（轮流先手，随机数接着用），每一局：`(a 是不是先手, 结果, 回合数, 是不是回合数用完)` -/
+def matchupGames (seed : UInt64) (a b : Deck) (aa ab : Agent) (n : Nat) (turns : Nat := turnCap) :
+    Array (Bool × Result × Nat × Bool) := Id.run do
   let mut g : Rng := ⟨seed⟩
-  let mut wa := 0
-  let mut wb := 0
-  let mut dr := 0
+  let mut out := #[]
   for _ in [0:n] do
-    let (r, g') := game g a b aa ab
+    let (r, k, c, g') := gameLen g a b aa ab turns
     g := g'
-    match r with
-    | .firstWins => wa := wa + 1
-    | .secondWins => wb := wb + 1
-    | .draw => dr := dr + 1
-    let (r, g') := game g b a ab aa
+    out := out.push (true, r, k, c)
+    let (r, k, c, g') := gameLen g b a ab aa turns
     g := g'
-    match r with
-    | .firstWins => wb := wb + 1
-    | .secondWins => wa := wa + 1
-    | .draw => dr := dr + 1
-  return (wa, wb, dr)
+    out := out.push (false, r, k, c)
+  return out
+
+/-- 两套牌各先手 `n` 局：`(a 赢, b 赢, 平局)` -/
+def matchup (seed : UInt64) (a b : Deck) (aa ab : Agent) (n : Nat) (turns : Nat := turnCap) : Nat × Nat × Nat :=
+  (matchupGames seed a b aa ab n turns).foldl (init := (0, 0, 0)) fun (wa, wb, dr) (aFirst, r, _, _) =>
+    match r, aFirst with
+    | .draw, _ => (wa, wb, dr + 1)
+    | .firstWins, true | .secondWins, false => (wa + 1, wb, dr)
+    | _, _ => (wa, wb + 1, dr)
 
 /-! ## 牌组 -/
 

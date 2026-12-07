@@ -8,6 +8,8 @@ import Hearthstone.Agents
 * `life`：在 `global` 的基础上再学双方的生命值（分段）；
 * `signs`：系数有符号约束（`Value.lean` 的 `featureSigns`：对手的生命越少、我的伤害越多……胜率都不会更低），
   投影牛顿法；
+* `turns=N`：每局最多 `N` 个回合（默认 89，`Sim.turnCap`；`ValueModels.lean` 里的系数都是在 60 个回合的上限下学的，
+  要重现就加 `turns=60`）；
 * `matchup`：再按对手的卡组分开学（`matchupModels`）。每一对「自己的卡组，对手的卡组」的数据只有每套牌的八分之一，
   所以往每套牌的系数收缩：在标准化的特征上，罚 `λ · |β − β₀|²`（`β₀` 是同一批数据上这套牌的系数，常数项也罚），
   相当于以 `β₀` 为中心的正态先验。`λ` 从几个值里按测试集的对数损失挑。
@@ -38,7 +40,7 @@ structure Sample where
   base : Float
 
 /-- 打一局，记下每个回合结束时的样本和结果 -/
-def gameSamples (g : Rng) (ia ib : Nat) (a b : Deck) (aa ab : Agent) (turns : Nat := 60) :
+def gameSamples (g : Rng) (ia ib : Nat) (a b : Deck) (aa ab : Agent) (turns : Nat := turnCap) :
     Array Sample × Result :=
   let (s, g) := setup g a b
   let rec loop : Nat → Rng → State → Bool → Array Sample → Array Sample × Result
@@ -259,6 +261,7 @@ def Data.vs (d : Data) (o : Nat) : Data := Id.run do
 def toInts (θ : Array Float) : Array Int := θ.map fun v => (v * 1000000).round.toInt64.toInt
 
 def main (args : List String) : IO Unit := do
+  let (cap, args) := turnsArg args
   let ag := (args.head? >>= agentOf).getD { level := .search }
   let n := ((args.drop 1).head? >>= String.toNat?).getD 100
   let seed := ((args.drop 2).head? >>= String.toNat?).getD 5000
@@ -285,7 +288,7 @@ def main (args : List String) : IO Unit := do
         let (r, g') := g.next
         g := g'
         -- 先手、后手轮流
-        let (smp, out) := if k % 2 == 0 then gameSamples ⟨r⟩ i j a b ag ag else gameSamples ⟨r⟩ j i b a ag ag
+        let (smp, out) := if k % 2 == 0 then gameSamples ⟨r⟩ i j a b ag ag cap else gameSamples ⟨r⟩ j i b a ag ag cap
         res := res.push (k % 5 == 0, smp, out)
       return res
   let mut train : Array (Array Data) := Array.replicate nd (Array.replicate 2 {})
