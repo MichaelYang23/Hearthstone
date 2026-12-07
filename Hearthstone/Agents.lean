@@ -34,7 +34,9 @@ def tweakModel (op : String) : Option (ValueModel → ValueModel) :=
 前面加 `mvalue-` 就用按对手的卡组分开学的胜率（`matchupModels`），
 `mbase-` 是对照：同一批数据上只按自己的卡组学的胜率（`matchupBase`）；
 `smvalue-`、`smbase-` 是同一批数据上带符号约束学的（`signedModels`、`signedBase`）；
-`vscale<k>-`、`vdrop<i>.<j>-`、`vclip-` 是第 1 代系数的几种改法（`tweakModel`，对照实验用） -/
+`vscale<k>-`、`vdrop<i>.<j>-`、`vclip-` 是第 1 代系数的几种改法（`tweakModel`，对照实验用）；
+`pvalue-`、`pfull-` 是从成对的对局学的（`pairedModels`：全局特征，`pairedFull`：全部特征），
+`pbase-` 是对照：同一批对局只用最后赢没赢学的（`pairedBase`） -/
 partial def agentOf (name : String) : Option Agent :=
   if name.startsWith "v" && (name.splitOn "-").length > 1 &&
       (tweakModel ((name.splitOn "-")[0]!.drop 1).toString).isSome then
@@ -62,6 +64,15 @@ partial def agentOf (name : String) : Option Agent :=
   else if name.startsWith "smbase-" then
     (agentOf (name.drop 7).toString).map fun ag =>
       { ag with evals := signedBase.map fun (n, m) => (n, m.eval) }
+  else if name.startsWith "pvalue-" then
+    (agentOf (name.drop 7).toString).map fun ag =>
+      { ag with evals := pairedModels.map fun (n, m) => (n, m.eval) }
+  else if name.startsWith "pfull-" then
+    (agentOf (name.drop 6).toString).map fun ag =>
+      { ag with evals := pairedFull.map fun (n, m) => (n, m.eval) }
+  else if name.startsWith "pbase-" then
+    (agentOf (name.drop 6).toString).map fun ag =>
+      { ag with evals := pairedBase.map fun (n, m) => (n, m.eval) }
   else if name.startsWith "prior-" then
     (agentOf (name.drop 6).toString).map fun ag => { ag with know := .prior, field := fieldPriors }
   else
