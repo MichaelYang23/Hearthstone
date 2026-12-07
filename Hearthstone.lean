@@ -17,5 +17,6 @@ import Hearthstone.Infer
 import Hearthstone.Sim
 import Hearthstone.InferExamples
 import Hearthstone.MetaSim
+import Hearthstone.MetaSim8
 import Hearthstone.Puzzles
 import Hearthstone.Puzzles2
