@@ -29,7 +29,8 @@ def learnedModels : List (String × ValueModel) :=
 
 /-! ## 按对手的卡组分开学的系数
 
-`lake exe learn … matchup`（见 `Learn.lean`）。`matchupBase` 是同一批数据上只按自己的卡组学的系数
+`lake exe learn value-search 300 5201 1000 global matchup`（见 `Learn.lean`；八套牌两两对战 38400 局，
+双方用上面第 1 代的系数，输出在 `data/learn/learn-value-search-300-5201-1000-global-matchup.txt`）。`matchupBase` 是同一批数据上只按自己的卡组学的系数
 （收缩的中心，也用来对照），`matchupModels` 是每一对「自己的卡组，对手的卡组」的系数。 -/
 
 def matchupBase : List (String × ValueModel) :=
