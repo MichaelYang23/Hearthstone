@@ -13,7 +13,10 @@ import Hearthstone.Hidden
 import Hearthstone.HiddenExamples
 import Hearthstone.Meta
 import Hearthstone.MetaExamples
+import Hearthstone.Infer
 import Hearthstone.Sim
+import Hearthstone.InferExamples
 import Hearthstone.MetaSim
+import Hearthstone.MetaSim8
 import Hearthstone.Puzzles
 import Hearthstone.Puzzles2

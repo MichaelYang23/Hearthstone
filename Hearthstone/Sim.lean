@@ -1,4 +1,5 @@
 import Std.Data.HashSet
+import Hearthstone.Infer
 import Hearthstone.Random
 import Hearthstone.RealCards
 
@@ -378,6 +379,7 @@ structure Deck where
   name : String
   heroPower : HeroPower
   cards : List Card
+  deriving Repr
 
 def coin : Card := { counterfeitCoin with name := "幸运币" }
 
@@ -614,6 +616,77 @@ def observe (s : State) : State × Nat × Nat × Nat × Nat :=
   ({ me := { s.me with deck := [] }, opp := { s.opp with hand := [], deck := [], secrets := [], dormant := [] } },
    s.me.deck.length, s.opp.hand.length, s.opp.deck.length, s.opp.secrets.length)
 
+/-! ### 不知道对手的牌表：推断对手的卡组
+
+上面的 `determinize` 假设知道对手的牌表。真实对局里只知道对手的职业（英雄技能），
+同一个职业有几种卡组，要根据对手已经亮出来的牌推断他用的是哪一种（贝叶斯更新，见 `Infer.lean`）：
+先按后验抽一种卡组，再从这个卡组还没亮出来的牌里补全看不到的部分（`determinizeFrom`）。 -/
+
+/-- 按卡名去掉一张牌 -/
+def eraseName (l : List Card) (n : String) : List Card :=
+  match l.findIdx? (·.name == n) with
+  | some i => l.eraseIdx i
+  | none => l
+
+/-- 对手已经亮出来的牌（卡名）：他原来的牌组里，现在不在他的手牌、牌库和奥秘里的牌
+（打出过的牌、触发过的奥秘）。生效中的奥秘看不到是哪一张，不算。
+这些在对局里都看得到；这里用对手原来的牌组算，只是写起来方便。 -/
+def revealed (orig : Deck) (p : Player) : List String :=
+  let hidden := p.hand ++ p.deck ++ (p.secrets ++ p.dormant).filterMap (secretCard orig)
+  hidden.foldl (fun l c => l.erase c.name) (orig.cards.map (·.name))
+
+/-- 一种候选卡组的后验权重：先验 × 似然（`Infer.weight`）。
+对手场上有 `nSecrets` 个奥秘，而这套牌没亮出来的牌里不同名的奥秘牌不够，权重是 0（这也是证据）。 -/
+def deckWeight (rev : List String) (nSecrets : Nat) (d : Deck) (prior : Nat) : Nat :=
+  let rest := rev.foldl eraseName d.cards
+  let secretNames := ((rest.filter fun c => c.kind matches .secret _).map (·.name)).eraseDups
+  if secretNames.length < nSecrets then 0
+  else Infer.weight rev { name := d.name, cards := d.cards.map (·.name), prior := prior }
+
+/-- 每种候选卡组（带先验）的后验权重（没有归一化）：轮到 `s.me` 行动，对手 `s.opp` 原来的牌组是 `orig`。
+`useEvidence = false` 时就是先验。 -/
+def deckWeights (cands : List (Deck × Nat)) (useEvidence : Bool) (orig : Deck) (s : State) : List (Deck × Nat) :=
+  let rev := revealed orig s.opp
+  cands.map fun (d, p) => (d, if useEvidence then deckWeight rev s.opp.secrets.length d p else p)
+
+/-- 按权重抽一个（权重全是 0 就是 `none`） -/
+def pickWeighted {α : Type} (g : Rng) (l : List (α × Nat)) : Option α × Rng :=
+  let tot := (l.map (·.2)).sum
+  if tot = 0 then (none, g)
+  else
+    let (r, g) := g.below tot
+    let rec go : List (α × Nat) → Nat → Option α
+      | [], _ => none
+      | (a, w) :: rest, r => if r < w then some a else go rest (r - w)
+    (go l r, g)
+
+/-- 从候选卡组 `cands`（带先验）里按后验抽一种（`useEvidence = false` 时按先验抽，不看亮出来的牌），
+再从这个卡组还没亮出来的牌里补全对手的手牌、牌库和奥秘；自己的牌库重新洗。
+`orig` 是对手真正的牌组，只用来算「亮出来的牌」（公开的信息）和对手手里不是从牌组来的牌
+（幸运币、发现的牌，保留原样）。返回补全的局面和抽到的卡组。 -/
+def determinizeFrom (cands : List (Deck × Nat)) (useEvidence : Bool) (orig : Deck) (g : Rng) (s : State) :
+    (State × Deck) × Rng :=
+  let rev := revealed orig s.opp
+  let ws := deckWeights cands useEvidence orig s
+  let (pick, g) := pickWeighted g ws
+  let d := pick.getD orig
+  let (myDeck, g) := shuffle g s.me.deck
+  let coins := s.opp.hand.filter isCoin
+  let others := s.opp.hand.filter fun c => !isCoin c
+  let secretCards := s.opp.secrets.filterMap (secretCard orig)
+  -- 对手看不到的牌里，不是从原来的牌组里来的（发现的牌等）
+  let fromDeck := rev.foldl eraseName orig.cards
+  let generated := fromDeck.foldl (fun l c => eraseName l c.name) (others ++ s.opp.deck ++ secretCards)
+  -- 抽到的卡组里还没亮出来的牌
+  let unseen := rev.foldl eraseName d.cards
+  let (pool, g) := shuffle g (unseen ++ generated)
+  -- 按先验抽到的卡组可能和亮出来的牌对不上，牌会多出来
+  let pool := pool.take (others.length + s.opp.deck.length + s.opp.secrets.length)
+  let (secs, rest) := pickSecrets s.opp.secrets.length pool
+  (({ me := { s.me with deck := myDeck },
+      opp := { s.opp with hand := coins ++ rest.take others.length, deck := rest.drop others.length,
+                          secrets := secs.map Card.toSecret } }, d), g)
+
 /-- 执行计划（不管有没有随机，一直执行完；不合法的动作就停下） -/
 def runPlan (w : Weights) : List Action → Rng → State → State × Rng
   | [], g, s => (s, g)
@@ -641,10 +714,13 @@ structure LookCfg where
   worlds : Nat := 3
   deriving Repr, Inhabited
 
+/-- 补全看不到的部分，同时给出推演对手的回应时对手用的权重（按补全时假设的对手卡组） -/
+abbrev Det := Rng → State → (State × Weights) × Rng
+
 /-- 选一个计划：返回计划，和用来搜索的那个补全的局面 -/
-def lookPlan (w ow : Weights) (cfg : SearchCfg) (lc : LookCfg) (oppDeck : Deck) (g : Rng) (s : State) :
+def lookPlan (w : Weights) (cfg : SearchCfg) (lc : LookCfg) (det : Det) (g : Rng) (s : State) :
     List Action × State × Rng := Id.run do
-  let (d0, g) := determinize oppDeck g s
+  let ((d0, _), g) := det g s
   match findLethalAI d0 with
   | some l => return (l, d0, g)
   | none =>
@@ -652,17 +728,17 @@ def lookPlan (w ow : Weights) (cfg : SearchCfg) (lc : LookCfg) (oppDeck : Deck) 
   if plans.size ≤ 1 then return ((plans[0]?.map (·.1)).getD [], d0, g)
   -- 同一批补全的局面用来比较所有计划
   let mut g := g
-  let mut worlds : Array (State × Rng) := #[]
+  let mut worlds : Array (State × Weights × Rng) := #[]
   for _ in [0:lc.worlds] do
-    let (d, g') := determinize oppDeck g s
+    let ((d, ow), g') := det g s
     let (k, g'') := g'.next
-    worlds := worlds.push (d, ⟨k⟩)
+    worlds := worlds.push (d, ow, ⟨k⟩)
     g := g''
   let mut best : List Action := []
   let mut bestV : Int := 0
   let mut first := true
   for (plan, _) in plans do
-    let v := (worlds.map fun (d, r) => replyValue w ow plan r d).foldl (· + ·) 0
+    let v := (worlds.map fun (d, ow, r) => replyValue w ow plan r d).foldl (· + ·) 0
     if first || v > bestV then
       best := plan
       bestV := v
@@ -687,16 +763,16 @@ def execChecked (w : Weights) : List Action → Rng → State → State → Log 
       | none => (s, g, done.reverse, true)
 
 /-- 考虑对手地打完这一回合（最多重新搜索 `fuel` 次） -/
-def lookTurn (w ow : Weights) (cfg : SearchCfg) (lc : LookCfg) (oppDeck : Deck) :
+def lookTurn (w : Weights) (cfg : SearchCfg) (lc : LookCfg) (det : Det) :
     Nat → Rng → State → State × Rng × Log
   | 0, g, s => (s, g, [])
   | fuel + 1, g, s =>
     if s.gameOver then (s, g, [])
     else
-      let (plan, d0, g) := lookPlan w ow cfg lc oppDeck g s
+      let (plan, d0, g) := lookPlan w cfg lc det g s
       let (s, g, done, again) := execChecked w plan g s d0 []
       if again then
-        let (s, g, more) := lookTurn w ow cfg lc oppDeck fuel g s
+        let (s, g, more) := lookTurn w cfg lc det fuel g s
         (s, g, done ++ more)
       else (s, g, done)
 
@@ -711,6 +787,16 @@ inductive Level where
   | look
   deriving Repr, DecidableEq, Inhabited
 
+/-- 考虑对手的 AI 对对手的牌表知道多少 -/
+inductive Know where
+  /-- 知道对手的牌表 -/
+  | list
+  /-- 只知道职业：按对手亮出来的牌推断他用的是哪种卡组（贝叶斯更新） -/
+  | infer
+  /-- 只知道职业：按先验抽卡组，不看亮出来的牌（用来对比） -/
+  | prior
+  deriving Repr, DecidableEq, Inhabited
+
 structure Agent where
   level : Level := .greedy
   /-- 局面分的权重 -/
@@ -719,6 +805,9 @@ structure Agent where
   plans : List (String × Weights) := []
   cfg : SearchCfg := {}
   look : LookCfg := {}
+  know : Know := .list
+  /-- 环境里的卡组和先验权重：`know` 是 `infer` 或 `prior` 时，对手的卡组从同一个职业的卡组里推断 -/
+  field : List (Deck × Nat) := []
   deriving Repr, Inhabited
 
 /-- 用牌组 `d` 时的权重 -/
@@ -731,7 +820,17 @@ def Agent.turn (ag : Agent) (myDeck oppDeck : Deck) (g : Rng) (s : State) : Stat
   match ag.level with
   | .greedy => playTurn w 60 g s
   | .search => searchTurn w ag.cfg 20 g s
-  | .look => lookTurn w (ag.weightsFor oppDeck) ag.cfg ag.look oppDeck 20 g s
+  | .look =>
+    let det : Det := match ag.know with
+      | .list => fun g s =>
+        let (d, g) := determinize oppDeck g s
+        ((d, ag.weightsFor oppDeck), g)
+      | k =>
+        let cands := ag.field.filter fun (d, _) => d.heroPower == oppDeck.heroPower
+        fun g s =>
+          let ((d, dk), g) := determinizeFrom cands (k == .infer) oppDeck g s
+          ((d, ag.weightsFor dk), g)
+    lookTurn w ag.cfg ag.look det 20 g s
 
 /-- 对局结果（从先手的角度） -/
 inductive Result where
@@ -876,6 +975,57 @@ def shieldPaladin : Deck where
     ++ [amberWatcher, cairneBloodhoof, boulderfistOgre, boulderfistOgre, guardianOfKings]
 
 def decks : List Deck := [aggroHunter, controlMage, midWarrior, shieldPaladin]
+
+/-! 同一个职业的另一种卡组：真实对局里只看得到对手的职业，要从他亮出来的牌推断是哪一种（第四步）。 -/
+
+/-- 奥秘猎人：奥秘、亡语和后期大随从 -/
+def secretHunter : Deck where
+  name := "奥秘猎人"
+  heroPower := HeroPowers.steadyShot
+  cards :=
+    copies 2 snakeTrap ++ copies 2 explosiveTrap ++ copies 2 snipe ++ [arcaneShot]
+    ++ copies 2 kindlyGrandmother ++ copies 2 bloatedPython ++ copies 2 bearshark ++ copies 2 ironfurGrizzly
+    ++ [dreadscale] ++ copies 2 explodingBloatbat ++ copies 2 flankingStrike ++ copies 2 infestedWolf
+    ++ copies 2 rodentNest ++ [onTheHunt, venomstrikeBow] ++ copies 2 savannahHighmane
+    ++ [cairneBloodhoof, kingKrush]
+
+/-- 节奏法师：低费随从、法术触发和直伤 -/
+def tempoMage : Deck where
+  name := "节奏法师"
+  heroPower := HeroPowers.fireblast
+  cards :=
+    copies 2 manaWyrm ++ copies 2 arcaneMissiles ++ copies 2 frostbolt ++ copies 2 sorcerersApprentice
+    ++ copies 2 koboldGeomancer ++ [bloodmageThalnos, arcaneExplosion, wildPyromancer, counterspell, spectralTrainee]
+    ++ copies 2 arcaneIntellect ++ copies 2 twilightFlamecaller ++ copies 2 fireball ++ copies 2 violetTeacher
+    ++ copies 2 chillwindYeti ++ copies 2 azureDrake ++ [flameLance, archmage, pyroblast]
+
+/-- 控制战士：护甲、解场、嘲讽和大随从 -/
+def controlWarrior : Deck where
+  name := "控制战士"
+  heroPower := HeroPowers.armorUp
+  cards :=
+    copies 2 execute ++ copies 2 shieldBlock ++ copies 2 swordAndBoard ++ [whirlwind, bash, ironHide, devastate]
+    ++ copies 2 armorsmith ++ [publicDefender] ++ copies 2 acolyteOfPain ++ copies 2 deathsBite
+    ++ copies 2 senjinShieldmasta ++ copies 2 shieldmaiden ++ [bootyBayBodyguard, silverfuryStalwart, cairneBloodhoof]
+    ++ [bogCreeper, amaniWarBear, furiousEttin, tidalRevenant, giantMastodon, fierceMonkey]
+
+/-- 快攻骑士：低费随从、增益和冲锋 -/
+def aggroPaladin : Deck where
+  name := "快攻骑士"
+  heroPower := HeroPowers.reinforce
+  cards :=
+    copies 2 righteousProtector ++ copies 2 brazenZealot ++ copies 2 blessingOfMight ++ copies 2 divineStrength
+    ++ copies 2 sanguineSoldier ++ copies 2 nobleSacrifice ++ copies 2 argentSquire ++ copies 2 abusiveSergeant
+    ++ copies 2 leperGnome ++ copies 2 shieldedMinibot ++ copies 2 forQuelthalas ++ [blessingOfKings, hammerOfWrath]
+    ++ copies 2 argentHorserider ++ copies 2 chillbladeChampion ++ [raidLeader, leeroyJenkins]
+
+def moreDecks : List Deck := [secretHunter, tempoMage, controlWarrior, aggroPaladin]
+
+/-- 八套牌：每个职业两种 -/
+def allDecks : List Deck := decks ++ moreDecks
+
+/-- 推断对手卡组时用的环境：八套牌，先验一样 -/
+def fieldPriors : List (Deck × Nat) := allDecks.map (·, 1)
 
 /-- 每套牌自己的权重：`lake exe tune 300 4 9000` 用自我对战调出来的（见 `Tune.lean`，第四轮没有再变，停了）。
 起点是默认权重乘 4，下面只写和起点不同的。 -/
