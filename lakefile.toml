@@ -11,3 +11,7 @@ name = "YuGiOh"
 [[lean_exe]]
 name = "simulate"
 root = "Simulate"
+
+[[lean_exe]]
+name = "tune"
+root = "Tune"

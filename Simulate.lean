@@ -2,18 +2,23 @@ import Hearthstone.Sim
 
 /-!
 模拟对局，生成对阵表：`lake exe simulate [AI] [每种先后手的局数] [随机种子]`。
-AI 是 `greedy`（贪心，默认）或 `search`（整回合搜索）。
+AI 是 `greedy`（贪心，默认）、`search`（整回合搜索）或 `look`（考虑看不到的牌和对手的回应）。
+`lake exe simulate vs A B [局数] [种子]` 让两个 AI 对打。
 输出每两套牌的胜负，以及可以直接放进 `MetaSim.lean` 的对阵表（平局算各半）。
 -/
 
 open Hearthstone.Sim
 
-/-- 按名字找 AI：`greedy`、`search`，或者 `search:束宽` -/
+/-- 按名字找 AI：`greedy`、`search`、`look`，或者 `search:束宽`、`look:计划数:补全次数` -/
 def agentOf (name : String) : Option Agent :=
   match name.splitOn ":" with
   | ["greedy"] => some {}
   | ["search"] => some { level := .search }
   | ["search", k] => k.toNat?.map fun b => { level := .search, cfg := { beam := b } }
+  | ["look"] => some { level := .look }
+  | ["look", k, m] => match k.toNat?, m.toNat? with
+    | some k, some m => some { level := .look, look := { plans := k, worlds := m } }
+    | _, _ => none
   | _ => none
 
 /-- `lake exe simulate trace i j [种子] [AI]`：看第 `i` 套牌先手对第 `j` 套牌的一局 -/

@@ -16,13 +16,16 @@ import Hearthstone.RealCards
 开局：双方洗牌，先手摸 3 张、后手摸 4 张，费用大于 3 的牌换掉（`openHand`），后手再拿一张幸运币。
 双方合计 60 个回合还没分出胜负算平局。
 
-AI 有两种（`Level`），都先做同一件事：对手生命值加护甲不超过 20 时，先找 4 步以内的斩杀
+AI 有三种（`Level`），都先做同一件事：对手生命值加护甲不超过 20 时，先找 4 步以内的斩杀
 （只用打敌方英雄、不指定目标、或者打敌方嘲讽随从的动作，最多试 3000 个局面，`findLethalAI`）。
 1. **贪心**（`aiStep`）：试每一个合法动作，算出做完之后的局面分（`score`），选分数最高的；
    不比现在高就结束回合。随机法术抽 6 次结果取平均分，发现选分数最高的那张。
    幸运币单独处理：和「之后最好的一个动作」一起算。
 2. **整回合搜索**（`searchTurn`）：用束搜索试这一回合的动作序列，只给回合结束时的局面打分，
    选分数最高的序列执行（见「整回合搜索」一节）。
+3. **考虑对手**（`lookTurn`）：看不到的牌随机补全，在补全的局面里做整回合搜索，
+   再推演对手下一回合的回应，选对手回合结束后局面分最高的计划（见「考虑对手」一节）。
+前两种 AI 在真实的局面上试动作，所以其实「看得到」对手的手牌、奥秘和自己牌库的顺序；第三种看不到。
 随从都放在最右边。
 
 局面分（`score`，权重是 `Weights`）：双方场上随从的身材和关键词、武器、手牌数、奥秘数，
@@ -116,6 +119,15 @@ structure Weights where
   oppLife15 : Int := 1
   oppLife8 : Int := 2
   deriving Repr, Inhabited, BEq
+
+/-- 所有权重乘 `k`（`k > 0` 时 AI 的决定不变：它只比较分数的大小） -/
+def Weights.scale (k : Int) (w : Weights) : Weights :=
+  { atk := k * w.atk, hp := k * w.hp, taunt := k * w.taunt, shield := k * w.shield,
+    windfury := k * w.windfury, deathrattle := k * w.deathrattle, reborn := k * w.reborn,
+    lifesteal := k * w.lifesteal, poisonous := k * w.poisonous, spellDamage := k * w.spellDamage,
+    trigger := k * w.trigger, aura := k * w.aura, weapon := k * w.weapon, hand := k * w.hand,
+    secret := k * w.secret, life := k * w.life, life15 := k * w.life15, life8 := k * w.life8,
+    oppLife := k * w.oppLife, oppLife15 := k * w.oppLife15, oppLife8 := k * w.oppLife8 }
 
 /-- 随从的分。本回合临时的攻击力不算（回合结束就没了）。 -/
 def minionScore (w : Weights) (m : Minion) : Int :=
@@ -475,6 +487,149 @@ def searchTurn (w : Weights) (cfg : SearchCfg) : Nat → Rng → State → State
         (s, g, done ++ more)
       else (s, g, done)
 
+/-! ## 考虑对手：看不到的牌和对手的回应
+
+整回合搜索有两个问题：
+* 它在真实的局面上试动作，所以其实「看得到」对手的手牌、奥秘和自己牌库的顺序
+  （比如打出法术时对手的法术反制会触发，抽牌时知道会抽到什么）；
+* 它只看自己这一回合结束时的局面，不管对手下回合会怎么打。
+
+这里的做法（**确定化**加**对手的回应**）：
+1. 从自己能看到的信息出发，把看不到的部分随机补全（`determinize`）：
+   对手的手牌、牌库和奥秘从「对手还没亮出来的牌」里重新抽（假设知道对手的牌组），自己的牌库重新洗。
+   这和第七步（`Hidden.lean`）的「可能的局面」是同一个意思，只是在这里抽样，而不是全部列出来。
+2. 在一个补全的局面里做整回合搜索，留下最好的 `plans` 个计划；
+3. 每个计划放到 `worlds` 个补全的局面里：执行计划、结束回合，再让对手用贪心 AI 打一回合，
+   看对手回合结束时的局面分（从自己的角度）。取平均，选平均分最高的计划；
+4. 在真实的局面里一个一个地执行计划里的动作；如果看到的结果和补全的局面里预想的不一样
+   （比如法术被反制了、抽到的牌不一样），就停下来重新搜索。 -/
+
+/-- 对手的一个奥秘是对手牌组里的哪张牌 -/
+def secretCard (d : Deck) (x : Secret) : Option Card :=
+  d.cards.find? fun c => c.kind == .secret x
+
+/-- 从洗过的牌里挑 `n` 张不同名的奥秘牌：返回挑出来的和剩下的 -/
+def pickSecrets : Nat → List Card → List Card × List Card
+  | 0, l => ([], l)
+  | _, [] => ([], [])
+  | n + 1, c :: l =>
+    if c.kind matches .secret _ then
+      let (xs, rest) := pickSecrets n (l.filter fun d => d.name != c.name)
+      (c :: xs, rest ++ l.filter fun d => d.name == c.name)
+    else
+      let (xs, rest) := pickSecrets (n + 1) l
+      (xs, c :: rest)
+
+/-- 把当前玩家看不到的部分随机补全 -/
+def determinize (oppDeck : Deck) (g : Rng) (s : State) : State × Rng :=
+  let (myDeck, g) := shuffle g s.me.deck
+  let secretCards := s.opp.secrets.filterMap (secretCard oppDeck)
+  -- 幸运币不在牌库里，看得出来它在对手手里，留着
+  let coins := s.opp.hand.filter isCoin
+  let others := s.opp.hand.filter fun c => !isCoin c
+  if secretCards.length != s.opp.secrets.length then
+    -- 找不到对应的奥秘牌（不应该发生）：只重新分配手牌和牌库
+    let (pool, g) := shuffle g (others ++ s.opp.deck)
+    ({ me := { s.me with deck := myDeck },
+       opp := { s.opp with hand := coins ++ pool.take others.length, deck := pool.drop others.length } }, g)
+  else
+    let (pool, g) := shuffle g (others ++ s.opp.deck ++ secretCards)
+    let (secs, rest) := pickSecrets s.opp.secrets.length pool
+    ({ me := { s.me with deck := myDeck },
+       opp := { s.opp with hand := coins ++ rest.take others.length, deck := rest.drop others.length,
+                           secrets := secs.map Card.toSecret } }, g)
+
+/-- 当前玩家看得到的部分：自己的牌库和对手的手牌、牌库、奥秘只看张数 -/
+def observe (s : State) : State × Nat × Nat × Nat × Nat :=
+  ({ me := { s.me with deck := [] }, opp := { s.opp with hand := [], deck := [], secrets := [], dormant := [] } },
+   s.me.deck.length, s.opp.hand.length, s.opp.deck.length, s.opp.secrets.length)
+
+/-- 执行计划（不管有没有随机，一直执行完；不合法的动作就停下） -/
+def runPlan (w : Weights) : List Action → Rng → State → State × Rng
+  | [], g, s => (s, g)
+  | a :: rest, g, s =>
+    match doAction w g s a with
+    | some (s', g) => runPlan w rest g s'
+    | none => (s, g)
+
+/-- 执行计划、结束回合、对手用贪心 AI 打一回合之后，从自己的角度看的局面分 -/
+def replyValue (w : Weights) (plan : List Action) (g : Rng) (s : State) : Int :=
+  let (x, g) := runPlan w plan g s
+  if x.gameOver then score w x
+  else
+    let y := x.endTurn
+    if y.gameOver then scoreOpp w y
+    else
+      let (z, _, _) := playTurn w 60 g y
+      scoreOpp w z
+
+/-- 考虑对手的设置 -/
+structure LookCfg where
+  /-- 留下几个计划 -/
+  plans : Nat := 12
+  /-- 每个计划放到几个补全的局面里 -/
+  worlds : Nat := 3
+  deriving Repr, Inhabited
+
+/-- 选一个计划：返回计划，和用来搜索的那个补全的局面 -/
+def lookPlan (w : Weights) (cfg : SearchCfg) (lc : LookCfg) (oppDeck : Deck) (g : Rng) (s : State) :
+    List Action × State × Rng := Id.run do
+  let (d0, g) := determinize oppDeck g s
+  match findLethalAI d0 with
+  | some l => return (l, d0, g)
+  | none =>
+  let (plans, g) := searchPlans w cfg lc.plans g d0
+  if plans.size ≤ 1 then return ((plans[0]?.map (·.1)).getD [], d0, g)
+  -- 同一批补全的局面用来比较所有计划
+  let mut g := g
+  let mut worlds : Array (State × Rng) := #[]
+  for _ in [0:lc.worlds] do
+    let (d, g') := determinize oppDeck g s
+    let (k, g'') := g'.next
+    worlds := worlds.push (d, ⟨k⟩)
+    g := g''
+  let mut best : List Action := []
+  let mut bestV : Int := 0
+  let mut first := true
+  for (plan, _) in plans do
+    let v := (worlds.map fun (d, r) => replyValue w plan r d).foldl (· + ·) 0
+    if first || v > bestV then
+      best := plan
+      bestV := v
+      first := false
+  return (best, d0, g)
+
+/-- 在真实的局面里执行计划，同时在补全的局面里跟着执行；看到的不一样就停下（`true`：需要重新搜索）。
+有随机的动作执行完也停下。 -/
+def execChecked (w : Weights) : List Action → Rng → State → State → Log → State × Rng × Log × Bool
+  | [], g, s, _, done => (s, g, done.reverse, false)
+  | a :: rest, g, s, d, done =>
+    match s.step a with
+    | some s' =>
+      match d.step a with
+      | some d' =>
+        if observe s' == observe d' then execChecked w rest g s' d' ((s, a) :: done)
+        else (s', g, ((s, a) :: done).reverse, true)
+      | none => (s', g, ((s, a) :: done).reverse, true)
+    | none =>
+      match sampleChance w g s a with
+      | some (s', g) => (s', g, ((s, a) :: done).reverse, true)
+      | none => (s, g, done.reverse, true)
+
+/-- 考虑对手地打完这一回合（最多重新搜索 `fuel` 次） -/
+def lookTurn (w : Weights) (cfg : SearchCfg) (lc : LookCfg) (oppDeck : Deck) :
+    Nat → Rng → State → State × Rng × Log
+  | 0, g, s => (s, g, [])
+  | fuel + 1, g, s =>
+    if s.gameOver then (s, g, [])
+    else
+      let (plan, d0, g) := lookPlan w cfg lc oppDeck g s
+      let (s, g, done, again) := execChecked w plan g s d0 []
+      if again then
+        let (s, g, more) := lookTurn w cfg lc oppDeck fuel g s
+        (s, g, done ++ more)
+      else (s, g, done)
+
 /-! ## AI 的种类 -/
 
 inductive Level where
@@ -482,19 +637,23 @@ inductive Level where
   | greedy
   /-- 整回合搜索 -/
   | search
+  /-- 整回合搜索，加上看不到的牌（随机补全）和对手的回应 -/
+  | look
   deriving Repr, DecidableEq, Inhabited
 
 structure Agent where
   level : Level := .greedy
   w : Weights := {}
   cfg : SearchCfg := {}
+  look : LookCfg := {}
   deriving Repr, Inhabited
 
 /-- AI 打完自己的一回合；`oppDeck` 是对手的牌组 -/
-def Agent.turn (ag : Agent) (_oppDeck : Deck) (g : Rng) (s : State) : State × Rng × Log :=
+def Agent.turn (ag : Agent) (oppDeck : Deck) (g : Rng) (s : State) : State × Rng × Log :=
   match ag.level with
   | .greedy => playTurn ag.w 60 g s
   | .search => searchTurn ag.w ag.cfg 20 g s
+  | .look => lookTurn ag.w ag.cfg ag.look oppDeck 20 g s
 
 /-- 对局结果（从先手的角度） -/
 inductive Result where
@@ -639,5 +798,12 @@ def shieldPaladin : Deck where
     ++ [amberWatcher, cairneBloodhoof, boulderfistOgre, boulderfistOgre, guardianOfKings]
 
 def decks : List Deck := [aggroHunter, controlMage, midWarrior, shieldPaladin]
+
+/-- 两个 AI 对打：每一对牌组（16 对，包括同一套牌）A 先手、B 先手各 `n` 局，并行地跑。
+返回（A 赢，B 赢，平局）。 -/
+def duel (seed : Nat) (aa ab : Agent) (n : Nat) : Nat × Nat × Nat :=
+  let jobs := decks.zipIdx.flatMap fun (a, i) => decks.zipIdx.map fun (b, j) =>
+    Task.spawn fun _ => matchup (UInt64.ofNat (seed * 100 + i * 10 + j)) a b aa ab n
+  jobs.foldl (fun (x, y, z) t => let (a, b, c) := t.get; (x + a, y + b, z + c)) (0, 0, 0)
 
 end Hearthstone.Sim
