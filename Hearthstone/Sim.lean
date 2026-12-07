@@ -1,3 +1,4 @@
+import Std.Data.HashSet
 import Hearthstone.Random
 import Hearthstone.RealCards
 
@@ -5,7 +6,7 @@ import Hearthstone.RealCards
 # 模拟对局
 
 用规则引擎从头到尾打完整局：洗牌、起手换牌、后手的幸运币、每回合抽牌和疲劳，
-双方都由同一个贪心 AI 操作。跑大量对局，统计每两套牌之间的胜率，得到一张对阵表，
+双方各由一个 AI 操作。跑大量对局，统计每两套牌之间的胜率，得到一张对阵表，
 交给元博弈（`MetaSim.lean`）。
 
 **这里得到的是统计结论，不是证明**：胜率是有限次对局的频率，有抽样误差；
@@ -13,23 +14,32 @@ import Hearthstone.RealCards
 规则引擎本身是证明过性质的那一个，但 AI 的决策和随机数没有任何证明。
 
 开局：双方洗牌，先手摸 3 张、后手摸 4 张，费用大于 3 的牌换掉（`openHand`），后手再拿一张幸运币。
-双方合计 60 个回合还没分出胜负算平局（实际上没有出现过）。
+双方合计 60 个回合还没分出胜负算平局。
 
-AI（`aiStep`，每次做一个动作）：
-1. 对手生命值加护甲不超过 20 时，先找 4 步以内的斩杀：只用打敌方英雄、不指定目标、
-   或者打敌方嘲讽随从的动作，最多试 3000 个局面（`findLethalAI`）；
-2. 否则贪心：试每一个合法动作，算出做完之后的局面分（`score`），选分数最高的；
+AI 有两种（`Level`），都先做同一件事：对手生命值加护甲不超过 20 时，先找 4 步以内的斩杀
+（只用打敌方英雄、不指定目标、或者打敌方嘲讽随从的动作，最多试 3000 个局面，`findLethalAI`）。
+1. **贪心**（`aiStep`）：试每一个合法动作，算出做完之后的局面分（`score`），选分数最高的；
    不比现在高就结束回合。随机法术抽 6 次结果取平均分，发现选分数最高的那张。
-   幸运币单独处理：和「之后最好的一个动作」一起算。随从都放在最右边。
+   幸运币单独处理：和「之后最好的一个动作」一起算。
+2. **整回合搜索**（`searchTurn`）：用束搜索试这一回合的动作序列，只给回合结束时的局面打分，
+   选分数最高的序列执行（见「整回合搜索」一节）。
+随从都放在最右边。
 
-局面分：双方场上随从的身材和关键词、武器、手牌数、奥秘数，以及双方英雄的生命值加护甲。
-英雄生命值越低，每一点越值钱（15 以下翻倍，8 以下再翻倍），所以对手残血时 AI 会更倾向打脸，
-自己残血时会更倾向解场。
+局面分（`score`，权重是 `Weights`）：双方场上随从的身材和关键词、武器、手牌数、奥秘数，
+以及双方英雄的生命值加护甲。英雄生命值越低，每一点越值钱（15 以下翻倍，8 以下再翻倍），
+所以对手残血时 AI 会更倾向打脸，自己残血时会更倾向解场。
 -/
 
 namespace Hearthstone.Sim
 
 open Hearthstone Hearthstone.RealCards
+
+-- 搜索时用哈希判断两个局面是否相同
+deriving instance Hashable for Side, Target, Tribe, Cond, Scope, Group, Hit, Token
+deriving instance Hashable for Effect
+deriving instance Hashable for Event, Reaction, Trigger, Aura, MinionSpec, Weapon, WeaponSpec,
+  HeroPower, RandomEffect, SecretTrigger, SecretAction, Secret, CardKind, DiscoverSource,
+  CardFilter, Discover, Card, Minion, Hero, Player, State
 
 /-! ## 伪随机数（splitmix64） -/
 
@@ -68,31 +78,76 @@ def sample {α : Type} (g : Rng) (d : Dist α) : Option α × Rng :=
     | (p, a) :: rest => if u < p then some a else go (u - p) rest
   (go u d, g)
 
-/-! ## 局面分 -/
+/-! ## 局面分
+
+局面分的每一项都乘一个权重（`Weights`），默认值是最初手定的那一组。 -/
+
+/-- 局面分的权重 -/
+structure Weights where
+  /-- 随从：每点攻击力（本回合临时的攻击力不算） -/
+  atk : Int := 2
+  /-- 随从：每点生命值 -/
+  hp : Int := 1
+  taunt : Int := 2
+  /-- 圣盾：乘攻击力 -/
+  shield : Int := 1
+  /-- 风怒：乘攻击力 -/
+  windfury : Int := 1
+  deathrattle : Int := 2
+  reborn : Int := 2
+  lifesteal : Int := 1
+  poisonous : Int := 3
+  /-- 每点法术伤害 -/
+  spellDamage : Int := 2
+  trigger : Int := 2
+  aura : Int := 2
+  /-- 武器：乘攻击力和耐久度 -/
+  weapon : Int := 1
+  /-- 每张手牌（最多算 10 张） -/
+  hand : Int := 2
+  /-- 每个奥秘 -/
+  secret : Int := 3
+  /-- 我方英雄生命值加护甲：每一点，15 以下的每一点再加，8 以下的每一点再加 -/
+  life : Int := 1
+  life15 : Int := 1
+  life8 : Int := 2
+  /-- 对方英雄生命值加护甲：同上 -/
+  oppLife : Int := 1
+  oppLife15 : Int := 1
+  oppLife8 : Int := 2
+  deriving Repr, Inhabited, BEq
 
 /-- 随从的分。本回合临时的攻击力不算（回合结束就没了）。 -/
-def minionScore (m : Minion) : Int :=
-  let atk := m.atk - m.tempAtk
-  2 * atk + m.hp + (if m.taunt then 2 else 0) + (if m.divineShield then atk else 0)
-    + (if m.deathrattle.isSome then 2 else 0) + (if m.reborn.isSome then 2 else 0)
-    + (if m.windfury then atk else 0) + (if m.lifesteal then 1 else 0)
-    + (if m.poisonous then 3 else 0) + 2 * m.spellDamage
-    + (if m.trigger.isSome then 2 else 0) + (if m.aura.isSome then 2 else 0)
+def minionScore (w : Weights) (m : Minion) : Int :=
+  let atk : Int := (m.atk - m.tempAtk : Nat)
+  w.atk * atk + w.hp * m.hp + (if m.taunt then w.taunt else 0) + (if m.divineShield then w.shield * atk else 0)
+    + (if m.deathrattle.isSome then w.deathrattle else 0) + (if m.reborn.isSome then w.reborn else 0)
+    + (if m.windfury then w.windfury * atk else 0) + (if m.lifesteal then w.lifesteal else 0)
+    + (if m.poisonous then w.poisonous else 0) + w.spellDamage * m.spellDamage
+    + (if m.trigger.isSome then w.trigger else 0) + (if m.aura.isSome then w.aura else 0)
 
 /-- 英雄生命值（加护甲）的分：越低每一点越值钱 -/
-def lifeScore (hp : Nat) : Int := hp + min hp 15 + 2 * min hp 8
+def lifeScore (a b c : Int) (hp : Nat) : Int := a * hp + b * (min hp 15 : Nat) + c * (min hp 8 : Nat)
 
-def playerScore (p : Player) : Int :=
-  (p.board.map minionScore).sum
-    + (match p.weapon with | some w => w.atk * w.durability | none => 0)
-    + 2 * (min p.hand.length 10) + 3 * (p.secrets.length + p.dormant.length)
-    + lifeScore (p.hero.hp + p.hero.armor)
+/-- 一方的分，`mine` 表示是不是自己（生命值的权重不同） -/
+def playerScore (w : Weights) (mine : Bool) (p : Player) : Int :=
+  (p.board.map (minionScore w)).sum
+    + (match p.weapon with | some x => w.weapon * (x.atk * x.durability : Nat) | none => 0)
+    + w.hand * (min p.hand.length 10 : Nat) + w.secret * (p.secrets.length + p.dormant.length : Nat)
+    + (if mine then lifeScore w.life w.life15 w.life8 else lifeScore w.oppLife w.oppLife15 w.oppLife8)
+        (p.hero.hp + p.hero.armor)
 
 /-- 当前玩家的局面分 -/
-def score (s : State) : Int :=
+def score (w : Weights) (s : State) : Int :=
   if s.won then 100000
   else if s.meDead then -100000
-  else playerScore s.me - playerScore s.opp
+  else playerScore w true s.me - playerScore w false s.opp
+
+/-- 从对手（`s.opp`）的角度看的局面分 -/
+def scoreOpp (w : Weights) (s : State) : Int :=
+  if s.won then -100000
+  else if s.meDead then 100000
+  else playerScore w true s.opp - playerScore w false s.me
 
 /-! ## AI -/
 
@@ -192,38 +247,38 @@ def samplePlayRandom (g : Rng) (s : State) : Action → Option (State × Rng)
   | _ => none
 
 /-- 随机法术的分数：抽 6 次取平均 -/
-def randomScore (g : Rng) (s : State) (a : Action) : Option Rat :=
+def randomScore (w : Weights) (g : Rng) (s : State) (a : Action) : Option Rat :=
   let rec go : Nat → Rng → Rat → Option Rat
     | 0, _, acc => some (acc / 6)
     | k + 1, g, acc =>
       match samplePlayRandom g s a with
-      | some (x, g) => go k g (acc + score x)
+      | some (x, g) => go k g (acc + score w x)
       | none => none
   go 6 g 0
 
 /-- 做动作 `a` 之后的（期望）局面分；发现选分数最高的那张 -/
-def actionScore (g : Rng) (s : State) (a : Action) : Option Rat :=
+def actionScore (w : Weights) (g : Rng) (s : State) (a : Action) : Option Rat :=
   match s.step a with
-  | some s' => some (score s')
+  | some s' => some (score w s')
   | none =>
-    match randomScore g s a with
+    match randomScore w g s a with
     | some v => some v
     | none => (s.playDiscover a).map fun d =>
-        Dist.expect d fun opts => ((opts.map fun x => (score x : Rat)).foldr max (-1000000))
+        Dist.expect d fun opts => ((opts.map fun x => (score w x : Rat)).foldr max (-1000000))
 
 def isCoin (c : Card) : Bool := c.name == "幸运币"
 
 /-- 最好的动作和它的期望分 -/
-def bestScored (g : Rng) (s : State) : Option (Action × Rat) :=
+def bestScored (w : Weights) (g : Rng) (s : State) : Option (Action × Rat) :=
   (aiActions s).foldl (fun best a =>
-    match actionScore g s a with
+    match actionScore w g s a with
     | some v =>
       -- 幸运币：和之后最好的一个动作一起算
       let v := match a with
         | .play i _ _ _ =>
           if (s.me.hand[i]?.map isCoin).getD false then
             match s.step a with
-            | some s' => match (aiActions s').filterMap (actionScore g s') with
+            | some s' => match (aiActions s').filterMap (actionScore w g s') with
               | [] => v
               | vs => vs.foldr max v
             | none => v
@@ -263,46 +318,183 @@ def setup (g : Rng) (a b : Deck) : State × Rng :=
   let pb : Player := { hand := hb ++ [coin], deck := rb, heroPower := some b.heroPower }
   ({ me := pa.startTurn, opp := pb }, g)
 
-/-- AI 做一个动作：返回动作和之后的局面；`none` 表示结束回合 -/
-def aiStep (g : Rng) (s : State) : Option (Action × State × Rng) :=
+/-- 有随机的动作（随机法术、发现）：抽一个结果。发现选分数最高的那张。 -/
+def sampleChance (w : Weights) (g : Rng) (s : State) (a : Action) : Option (State × Rng) :=
+  match samplePlayRandom g s a with
+  | some r => some r
+  | none =>
+    match s.playDiscover a with
+    | some d =>
+      let (o, g) := sample g d
+      match o with
+      | some opts =>
+        let pick := opts.foldl (fun b x => match b with
+          | some y => if score w x > score w y then some x else b
+          | none => some x) none
+        pick.map fun s' => (s', g)
+      | none => none
+    | none => none
+
+/-- 执行一个动作：确定性的直接执行，有随机的抽一个结果 -/
+def doAction (w : Weights) (g : Rng) (s : State) (a : Action) : Option (State × Rng) :=
+  match s.step a with
+  | some s' => some (s', g)
+  | none => sampleChance w g s a
+
+/-- 贪心 AI 做一个动作：返回动作和之后的局面；`none` 表示结束回合 -/
+def aiStep (w : Weights) (g : Rng) (s : State) : Option (Action × State × Rng) :=
   if s.gameOver then none
   else
     match findLethalAI s with
     | some (a :: _) => (s.step a).map fun s' => (a, s', g)
     | _ =>
-      match bestScored g s with
+      match bestScored w g s with
       | some (a, v) =>
-        if v ≤ (score s : Rat) then none
-        else
-          match s.step a with
-          | some s' => some (a, s', g)
-          | none =>
-            match samplePlayRandom g s a with
-            | some (s', g) => some (a, s', g)
-            | none =>
-              match s.playDiscover a with
-              | some d =>
-                let (o, g) := sample g d
-                match o with
-                | some opts =>
-                  -- 发现：选分数最高的那个结果
-                  let pick := opts.foldl (fun b x => match b with
-                    | some y => if score x > score y then some x else b
-                    | none => some x) none
-                  pick.map fun s' => (a, s', g)
-                | none => none
-              | none => none
+        if v ≤ (score w s : Rat) then none
+        else (doAction w g s a).map fun (s', g) => (a, s', g)
       | none => none
 
-/-- 当前玩家打完这一回合（最多 `fuel` 个动作），同时记下做了哪些动作 -/
-def playTurn : Nat → Rng → State → State × Rng × List Action
+/-- 一回合里做过的动作，和做之前的局面（用来打印过程） -/
+abbrev Log := List (State × Action)
+
+/-- 贪心 AI 打完这一回合（最多 `fuel` 个动作），同时记下做了哪些动作 -/
+def playTurn (w : Weights) : Nat → Rng → State → State × Rng × Log
   | 0, g, s => (s, g, [])
   | fuel + 1, g, s =>
-    match aiStep g s with
+    match aiStep w g s with
     | some (a, s', g') =>
-      let (s'', g'', as) := playTurn fuel g' s'
-      (s'', g'', a :: as)
+      let (s'', g'', as) := playTurn w fuel g' s'
+      (s'', g'', (s, a) :: as)
     | none => (s, g, [])
+
+/-! ## 整回合搜索
+
+贪心一次只看一个动作。整回合搜索把这一回合的动作序列都当作候选，只给回合结束时的局面打分，
+所以「先出 2 费再出 3 费」和「先出 4 费」能直接比较，也会为了后面的动作先做一个暂时减分的动作
+（比如先用随从撞掉嘲讽，再让别的随从打脸）。
+
+动作序列太多，没法全部试完，这里用**束搜索**：
+第 1 层是做了一个动作之后的所有局面，第 2 层是再做一个动作之后的……每一层只留局面分最高的
+`beam` 个继续展开；所有层里见过的局面都可以是「做到这里就结束回合」，取局面分最高的一个。
+不同顺序走到同一个局面（比如两个随从先后打脸）只展开一次（按局面的哈希判断）。
+
+有随机的动作（随机法术、发现）作为叶子：抽 `samples` 次结果，取平均分；
+真的执行到它的时候，看到结果再重新搜索。 -/
+
+/-- 搜索的设置 -/
+structure SearchCfg where
+  /-- 每一层保留的局面数 -/
+  beam : Nat := 12
+  /-- 最多搜几层（一回合最多做几个动作） -/
+  depth : Nat := 12
+  /-- 有随机的动作抽几次结果 -/
+  samples : Nat := 4
+  deriving Repr, Inhabited
+
+/-- 局面的哈希。牌库只在回合内抽牌时变化（从顶上拿走），所以只算张数。 -/
+def stateKey (s : State) : UInt64 :=
+  let strip (p : Player) : Player := { p with deck := [], pool := [] }
+  mixHash (hash (strip s.me)) (mixHash (hash (strip s.opp)) (hash (s.me.deck.length, s.opp.deck.length)))
+
+/-- 有随机的动作的平均分：抽 `k` 次 -/
+def chanceValue (w : Weights) (k : Nat) (g : Rng) (s : State) (a : Action) : Option Rat × Rng :=
+  match sampleChance w g s a with
+  | none => (none, g)
+  | some (x, g) =>
+    let rec go : Nat → Rng → Rat → Rat × Rng
+      | 0, g, acc => (acc, g)
+      | n + 1, g, acc =>
+        match sampleChance w g s a with
+        | some (y, g) => go n g (acc + score w y)
+        | none => (acc, g)
+    let (tot, g) := go (k - 1) g (score w x)
+    (some (tot / (max k 1 : Nat)), g)
+
+/-- 束搜索的结果：每个候选是一个动作序列和它的分数 -/
+abbrev Plan := List Action × Rat
+
+/-- 整回合束搜索。返回最好的若干个计划（分数从高到低，最多 `keep` 个）。 -/
+def searchPlans (w : Weights) (cfg : SearchCfg) (keep : Nat) (g : Rng) (s0 : State) :
+    Array Plan × Rng := Id.run do
+  let mut g := g
+  let mut seen : Std.HashSet UInt64 := (∅ : Std.HashSet UInt64).insert (stateKey s0)
+  -- 所有候选（动作序列倒序存放）
+  let mut cands : Array Plan := #[([], (score w s0 : Rat))]
+  let mut frontier : Array (State × List Action × Int) := #[(s0, [], score w s0)]
+  let mut won := false
+  for _ in [0:cfg.depth] do
+    if frontier.isEmpty || won then break
+    let mut next : Array (State × List Action × Int) := #[]
+    for (s, path, _) in frontier do
+      for a in aiActions s do
+        match s.step a with
+        | some s' =>
+          let k := stateKey s'
+          if !seen.contains k then
+            seen := seen.insert k
+            let v := score w s'
+            cands := cands.push (a :: path, v)
+            if s'.won then won := true
+            if !s'.gameOver then next := next.push (s', a :: path, v)
+        | none =>
+          let (cv, g') := chanceValue w cfg.samples g s a
+          g := g'
+          match cv with
+          | some v => cands := cands.push (a :: path, v)
+          | none => pure ()
+    frontier := (next.qsort (fun x y => x.2.2 > y.2.2)).extract 0 cfg.beam
+  -- 分数相同时先找到的在前（归并排序是稳定的；先找到的动作不多于后找到的）
+  let sorted := cands.toList.mergeSort (fun x y => x.2 ≥ y.2)
+  return ((sorted.take keep).toArray.map fun (p, v) => (p.reverse, v), g)
+
+/-- 执行一个计划，直到做完，或者做完一个有随机的动作（这时 `true`：需要重新搜索） -/
+def execPlan (w : Weights) : List Action → Rng → State → Log → State × Rng × Log × Bool
+  | [], g, s, done => (s, g, done.reverse, false)
+  | a :: rest, g, s, done =>
+    match s.step a with
+    | some s' => execPlan w rest g s' ((s, a) :: done)
+    | none =>
+      match sampleChance w g s a with
+      | some (s', g) => (s', g, ((s, a) :: done).reverse, true)
+      | none => (s, g, done.reverse, false)
+
+/-- 用整回合搜索打完这一回合（最多重新搜索 `fuel` 次） -/
+def searchTurn (w : Weights) (cfg : SearchCfg) : Nat → Rng → State → State × Rng × Log
+  | 0, g, s => (s, g, [])
+  | fuel + 1, g, s =>
+    if s.gameOver then (s, g, [])
+    else
+      let (plan, g) := match findLethalAI s with
+        | some l => (l, g)
+        | none =>
+          let (ps, g) := searchPlans w cfg 1 g s
+          ((ps[0]?.map (·.1)).getD [], g)
+      let (s, g, done, again) := execPlan w plan g s []
+      if again then
+        let (s, g, more) := searchTurn w cfg fuel g s
+        (s, g, done ++ more)
+      else (s, g, done)
+
+/-! ## AI 的种类 -/
+
+inductive Level where
+  /-- 贪心：每次选做完之后局面分最高的一个动作 -/
+  | greedy
+  /-- 整回合搜索 -/
+  | search
+  deriving Repr, DecidableEq, Inhabited
+
+structure Agent where
+  level : Level := .greedy
+  w : Weights := {}
+  cfg : SearchCfg := {}
+  deriving Repr, Inhabited
+
+/-- AI 打完自己的一回合；`oppDeck` 是对手的牌组 -/
+def Agent.turn (ag : Agent) (_oppDeck : Deck) (g : Rng) (s : State) : State × Rng × Log :=
+  match ag.level with
+  | .greedy => playTurn ag.w 60 g s
+  | .search => searchTurn ag.w ag.cfg 20 g s
 
 /-- 对局结果（从先手的角度） -/
 inductive Result where
@@ -316,8 +508,8 @@ def resultOf (s : State) (firstToMove : Bool) : Option Result :=
   else if s.meDead then some (if firstToMove then .secondWins else .firstWins)
   else none
 
-/-- 打一局，最多 `turns` 个回合（双方合计），超过算平局 -/
-def game (g : Rng) (a b : Deck) (turns : Nat := 60) : Result × Rng :=
+/-- 打一局，`a` 先手由 `aa` 操作，`b` 后手由 `ab` 操作；最多 `turns` 个回合（双方合计），超过算平局 -/
+def game (g : Rng) (a b : Deck) (aa ab : Agent) (turns : Nat := 60) : Result × Rng :=
   let (s, g) := setup g a b
   let rec loop : Nat → Rng → State → Bool → Result × Rng
     | 0, g, _, _ => (.draw, g)
@@ -325,7 +517,7 @@ def game (g : Rng) (a b : Deck) (turns : Nat := 60) : Result × Rng :=
       match resultOf s first with
       | some r => (r, g)
       | none =>
-        let (s, g, _) := playTurn 60 g s
+        let (s, g, _) := if first then aa.turn b g s else ab.turn a g s
         match resultOf s first with
         | some r => (r, g)
         | none =>
@@ -354,23 +546,16 @@ def playerLine (name : String) (p : Player) : String :=
     ++ s!"，手牌 {p.hand.length}，牌库 {p.deck.length}，场上：" ++
     ", ".intercalate (p.board.map fun m => s!"{m.name} {m.atk}/{m.hp}")
 
-/-- 打完一回合，记下每个动作 -/
-def traceTurn : Nat → Rng → State → List String → State × Rng × List String
-  | 0, g, s, log => (s, g, log)
-  | fuel + 1, g, s, log =>
-    match aiStep g s with
-    | some (a, s', g') => traceTurn fuel g' s' (log ++ ["  " ++ describe s a])
-    | none => (s, g, log)
-
 /-- 打一局并记下过程 -/
-def gameTrace (g : Rng) (a b : Deck) (turns : Nat := 60) : List String :=
+def gameTrace (g : Rng) (a b : Deck) (aa ab : Agent) (turns : Nat := 60) : List String :=
   let (s, g) := setup g a b
   let rec loop : Nat → Nat → Rng → State → Bool → List String → List String
     | 0, _, _, _, _, log => log ++ ["回合数用完，平局"]
     | t + 1, k, g, s, first, log =>
       let (me, opp) := if first then (a.name, b.name) else (b.name, a.name)
       let log := log ++ [s!"第 {k} 回合（{me}，{s.me.avail} 费）"]
-      let (s, g, log) := traceTurn 60 g s log
+      let (s, g, acts) := if first then aa.turn b g s else ab.turn a g s
+      let log := log ++ acts.map fun (x, act) => "  " ++ describe x act
       let log := log ++ ["  " ++ playerLine me s.me, "  " ++ playerLine opp s.opp]
       match resultOf s first with
       | some r => log ++ [match r with
@@ -384,19 +569,19 @@ def gameTrace (g : Rng) (a b : Deck) (turns : Nat := 60) : List String :=
   loop turns 1 g s true []
 
 /-- 两套牌各先手 `n` 局：`(a 赢, b 赢, 平局)` -/
-def matchup (seed : UInt64) (a b : Deck) (n : Nat) : Nat × Nat × Nat := Id.run do
+def matchup (seed : UInt64) (a b : Deck) (aa ab : Agent) (n : Nat) : Nat × Nat × Nat := Id.run do
   let mut g : Rng := ⟨seed⟩
   let mut wa := 0
   let mut wb := 0
   let mut dr := 0
   for _ in [0:n] do
-    let (r, g') := game g a b
+    let (r, g') := game g a b aa ab
     g := g'
     match r with
     | .firstWins => wa := wa + 1
     | .secondWins => wb := wb + 1
     | .draw => dr := dr + 1
-    let (r, g') := game g b a
+    let (r, g') := game g b a ab aa
     g := g'
     match r with
     | .firstWins => wb := wb + 1
