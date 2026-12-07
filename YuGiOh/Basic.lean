@@ -75,7 +75,8 @@
   连锁的结算暂停（`State.resolving`），由这个效果的控制者从**那时**的卡组（手卡）里选一张
   （有可以选的卡就必须选）。所以同一个连锁上先结算的效果拿走的卡、魔宫的贿赂让自己抽到的卡都不能再选。
   选的卡要满足效果写的条件（`CardFilter`）：种族、属性、等级、攻击力、守备力、卡名、「通常怪兽」（古之规则、
-  召唤师的技艺），或者是某种魔法卡（星球改造：场地魔法）；
+  召唤师的技艺）、系列（E-紧急呼唤：「元素英雄」怪兽；系列按卡牌数据记在 `MonsterSpec.series` 里），
+  或者是某种魔法卡（星球改造：场地魔法）；
 * 先攻玩家的第一个回合不能进行战斗阶段；
 * 一方的基本分（LP）变成 0 就输了，即使是在连锁结算的途中。
 
@@ -171,7 +172,8 @@ inductive SpellType where
   | normal | quick | continuous | equip | field
   deriving Repr, DecidableEq
 
-/-- 手卡、卡组里的怪兽卡要满足的条件（「攻击力 1500 以下的地属性怪兽」「3 星怪兽」「5 星以上的通常怪兽」），
+/-- 手卡、卡组里的怪兽卡要满足的条件（「攻击力 1500 以下的地属性怪兽」「3 星怪兽」「5 星以上的通常怪兽」
+「「元素英雄」怪兽」），
 看的是卡上原本的数值；或者魔法卡的条件（「场地魔法」，`spell`）。列表是空的表示不限。 -/
 structure CardFilter where
   races : List Race := []
@@ -186,6 +188,8 @@ structure CardFilter where
   name : Option String := none
   /-- 只限通常怪兽（`MonsterSpec.normal`）。古之规则、召唤师的技艺 -/
   normal : Bool := false
+  /-- 只限这个系列的怪兽（`MonsterSpec.series`）。E-紧急呼唤（「元素英雄」怪兽）、宝石犰狳（「宝石骑士」怪兽） -/
+  series : Option String := none
   /-- 不是怪兽卡，而是这种魔法卡（这时只看卡名，不看上面怪兽的条件）。星球改造（场地魔法） -/
   spell : Option SpellType := none
   deriving Repr, DecidableEq
@@ -422,6 +426,9 @@ structure MonsterSpec where
   noSpecial : Bool := false
   /-- 通常怪兽（没有效果的怪兽；卡的种类，由导入器按卡上写的种类填） -/
   normal : Bool := false
+  /-- 属于哪些系列（字段，比如元素英雄 `"Elemental HERO"`、宝石骑士 `"Gem-Knight"`）。
+  系列名用英文，由导入器按卡牌数据填（中文数据没有系列字段） -/
+  series : List String := []
   deriving Repr, DecidableEq
 
 /-- 留在场上的卡（永续、装备、场地魔法，永续陷阱）的持续效果。

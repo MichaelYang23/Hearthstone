@@ -11,10 +11,10 @@ import YuGiOh.Basic
 * 通常怪兽（不含灵摆怪兽）：687 张；
 * 效果只有贯穿、直接攻击、两次攻击这几种能力的效果怪兽：20 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
 * 手坑（效果是从手卡丢弃发动的一个诱发即时效果）：2 张；
-* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：28 张（反转效果、召唤成功时、被战斗破坏时、从场上送去墓地时）；
+* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：49 张（反转效果、召唤成功时、被战斗破坏时、从场上送去墓地时）；
 * 效果是一个起动效果（`IgnAbility`）的效果怪兽：15 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……）；
 * 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：8 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
-* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：74 张（通常、速攻、永续、装备、场地魔法）；
+* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：81 张（通常、速攻、永续、装备、场地魔法）；
 * 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：21 张（通常、反击、永续陷阱）。
 
 手坑、诱发效果、起动效果、诱发即时效果、魔法和陷阱要求英文效果文本**整段**符合一个模板（比如「Draw 2 cards.」）。
@@ -47,11 +47,11 @@ def absoluteKingMegaplunder : Card :=
 
 /-- 开在深渊的花（Abyss Flower）· 地属性 · 植物族 · 2 星 · 攻 750 / 守 400 · 通常怪兽 · 密码 40387124 -/
 def abyssFlower : Card :=
-  { name := "开在深渊的花", kind := .monster { level := 2, atk := 750, dfn := 400, race := .plant, attr := .earth, normal := true } }
+  { name := "开在深渊的花", kind := .monster { level := 2, atk := 750, dfn := 400, race := .plant, attr := .earth, normal := true, series := ["Recolored counterpart"] } }
 
 /-- 酸液爬虫（Acid Crawler）· 地属性 · 昆虫族 · 3 星 · 攻 900 / 守 700 · 通常怪兽 · 密码 77568553 -/
 def acidCrawler : Card :=
-  { name := "酸液爬虫", kind := .monster { level := 3, atk := 900, dfn := 700, race := .insect, attr := .earth, normal := true } }
+  { name := "酸液爬虫", kind := .monster { level := 3, atk := 900, dfn := 700, race := .insect, attr := .earth, normal := true, series := ["Recolored counterpart"] } }
 
 /-- 杂技猴（Acrobat Monkey）· 地属性 · 机械族 · 3 星 · 攻 1000 / 守 1800 · 通常怪兽 · 密码 47372349 -/
 def acrobatMonkey : Card :=
@@ -63,7 +63,7 @@ def airEater : Card :=
 
 /-- 彼者（Aitsu）· 炎属性 · 天使族 · 5 星 · 攻 100 / 守 100 · 通常怪兽 · 密码 48202661 -/
 def aitsu : Card :=
-  { name := "彼者", kind := .monster { level := 5, atk := 100, dfn := 100, race := .fairy, attr := .fire, normal := true } }
+  { name := "彼者", kind := .monster { level := 5, atk := 100, dfn := 100, race := .fairy, attr := .fire, normal := true, series := ["itsu"] } }
 
 /-- 红A（Akakieisu）· 暗属性 · 魔法师族 · 3 星 · 攻 1000 / 守 800 · 通常怪兽 · 密码 38035986 -/
 def akakieisu : Card :=
@@ -75,11 +75,11 @@ def akihiron : Card :=
 
 /-- 紫翠玉龙（Alexandrite Dragon）· 光属性 · 龙族 · 4 星 · 攻 2000 / 守 100 · 通常怪兽 · 密码 43096270 -/
 def alexandriteDragon : Card :=
-  { name := "紫翠玉龙", kind := .monster { level := 4, atk := 2000, dfn := 100, race := .dragon, attr := .light, normal := true } }
+  { name := "紫翠玉龙", kind := .monster { level := 4, atk := 2000, dfn := 100, race := .dragon, attr := .light, normal := true, series := ["Gem Dragon"] } }
 
 /-- 外星人士兵（Alien Shocktrooper）· 地属性 · 爬虫类族 · 4 星 · 攻 1900 / 守 800 · 通常怪兽 · 密码 97127906 -/
 def alienShocktrooper : Card :=
-  { name := "外星人士兵", kind := .monster { level := 4, atk := 1900, dfn := 800, race := .reptile, attr := .earth, normal := true } }
+  { name := "外星人士兵", kind := .monster { level := 4, atk := 1900, dfn := 800, race := .reptile, attr := .earth, normal := true, series := ["Alien"] } }
 
 /-- 锯足锹形虫（Alinsection）· 地属性 · 昆虫族 · 3 星 · 攻 950 / 守 700 · 通常怪兽 · 密码 70924884 -/
 def alinsection : Card :=
@@ -95,15 +95,15 @@ def allyMind : Card :=
 
 /-- 正义盟军 辉剑鸟（Ally of Justice Clausolas）· 暗属性 · 机械族 · 6 星 · 攻 2300 / 守 1200 · 通常怪兽 · 密码 89386122 -/
 def allyOfJusticeClausolas : Card :=
-  { name := "正义盟军 辉剑鸟", kind := .monster { level := 6, atk := 2300, dfn := 1200, race := .machine, attr := .dark, normal := true } }
+  { name := "正义盟军 辉剑鸟", kind := .monster { level := 6, atk := 2300, dfn := 1200, race := .machine, attr := .dark, normal := true, series := ["Ally of Justice"] } }
 
 /-- 磁石战士α（Alpha The Magnet Warrior）· 地属性 · 岩石族 · 4 星 · 攻 1400 / 守 1700 · 通常怪兽 · 密码 99785935 -/
 def alphaTheMagnetWarrior : Card :=
-  { name := "磁石战士α", kind := .monster { level := 4, atk := 1400, dfn := 1700, race := .rock, attr := .earth, normal := true } }
+  { name := "磁石战士α", kind := .monster { level := 4, atk := 1400, dfn := 1700, race := .rock, attr := .earth, normal := true, series := ["Magnet", "Magnet Warrior", "Warrior"] } }
 
 /-- 海原的女战士（Amazon of the Seas）· 水属性 · 鱼族 · 4 星 · 攻 1300 / 守 1400 · 通常怪兽 · 密码 17968114 -/
 def amazonOfTheSeas : Card :=
-  { name := "海原的女战士", kind := .monster { level := 4, atk := 1300, dfn := 1400, race := .fish, attr := .water, normal := true } }
+  { name := "海原的女战士", kind := .monster { level := 4, atk := 1300, dfn := 1400, race := .fish, attr := .water, normal := true, series := ["Recolored counterpart"] } }
 
 /-- 半鱼兽（Amphibian Beast）· 水属性 · 鱼族 · 6 星 · 攻 2400 / 守 2000 · 通常怪兽 · 密码 67371383 -/
 def amphibianBeast : Card :=
@@ -123,19 +123,19 @@ def ancientJar : Card :=
 
 /-- 古代的蜥蜴战士（Ancient Lizard Warrior）· 地属性 · 爬虫类族 · 4 星 · 攻 1400 / 守 1100 · 通常怪兽 · 密码 43230671 -/
 def ancientLizardWarrior : Card :=
-  { name := "古代的蜥蜴战士", kind := .monster { level := 4, atk := 1400, dfn := 1100, race := .reptile, attr := .earth, normal := true } }
+  { name := "古代的蜥蜴战士", kind := .monster { level := 4, atk := 1400, dfn := 1100, race := .reptile, attr := .earth, normal := true, series := ["Recolored counterpart"] } }
 
 /-- 大森林的长老（Ancient One of the Deep Forest）· 地属性 · 兽族 · 6 星 · 攻 1800 / 守 1900 · 通常怪兽 · 密码 14015067 -/
 def ancientOneOfTheDeepForest : Card :=
-  { name := "大森林的长老", kind := .monster { level := 6, atk := 1800, dfn := 1900, race := .beast, attr := .earth, normal := true } }
+  { name := "大森林的长老", kind := .monster { level := 6, atk := 1800, dfn := 1900, race := .beast, attr := .earth, normal := true, series := ["Recolored counterpart"] } }
 
 /-- 古代魔导士（Ancient Sorcerer）· 暗属性 · 魔法师族 · 4 星 · 攻 1000 / 守 1300 · 通常怪兽 · 密码 36821538 -/
 def ancientSorcerer : Card :=
-  { name := "古代魔导士", kind := .monster { level := 4, atk := 1000, dfn := 1300, race := .spellcaster, attr := .dark, normal := true } }
+  { name := "古代魔导士", kind := .monster { level := 4, atk := 1000, dfn := 1300, race := .spellcaster, attr := .dark, normal := true, series := ["Prophecy"] } }
 
 /-- 钢铁之心（Ancient Tool）· 暗属性 · 机械族 · 5 星 · 攻 1700 / 守 1400 · 通常怪兽 · 密码 49587396 -/
 def ancientTool : Card :=
-  { name := "钢铁之心", kind := .monster { level := 5, atk := 1700, dfn := 1400, race := .machine, attr := .dark, normal := true } }
+  { name := "钢铁之心", kind := .monster { level := 5, atk := 1700, dfn := 1400, race := .machine, attr := .dark, normal := true, series := ["Heart"] } }
 
 /-- 悟道的老树（Ancient Tree of Enlightenment）· 地属性 · 植物族 · 3 星 · 攻 600 / 守 1500 · 通常怪兽 · 密码 86421986 -/
 def ancientTreeOfEnlightenment : Card :=
@@ -147,19 +147,19 @@ def angelTrumpeter : Card :=
 
 /-- 异宇宙龙（Anotherverse Dragon）· 光属性 · 龙族 · 8 星 · 攻 2500 / 守 2000 · 通常怪兽 · 密码 47484352 -/
 def anotherverseDragon : Card :=
-  { name := "异宇宙龙", kind := .monster { level := 8, atk := 2500, dfn := 2000, race := .dragon, attr := .light, normal := true } }
+  { name := "异宇宙龙", kind := .monster { level := 8, atk := 2500, dfn := 2000, race := .dragon, attr := .light, normal := true, series := ["Anotherverse"] } }
 
 /-- 异宇宙暴食魔（Anotherverse Gluttonia）· 暗属性 · 恶魔族 · 8 星 · 攻 2500 / 守 2000 · 通常怪兽 · 密码 86893702 -/
 def anotherverseGluttonia : Card :=
-  { name := "异宇宙暴食魔", kind := .monster { level := 8, atk := 2500, dfn := 2000, race := .fiend, attr := .dark, normal := true } }
+  { name := "异宇宙暴食魔", kind := .monster { level := 8, atk := 2500, dfn := 2000, race := .fiend, attr := .dark, normal := true, series := ["Anotherverse"] } }
 
 /-- 异宇宙暮阳神（Anotherverse Solaria）· 炎属性 · 炎族 · 8 星 · 攻 2500 / 守 2000 · 通常怪兽 · 密码 63028558 -/
 def anotherverseSolaria : Card :=
-  { name := "异宇宙暮阳神", kind := .monster { level := 8, atk := 2500, dfn := 2000, race := .pyro, attr := .fire, normal := true } }
+  { name := "异宇宙暮阳神", kind := .monster { level := 8, atk := 2500, dfn := 2000, race := .pyro, attr := .fire, normal := true, series := ["Anotherverse"] } }
 
 /-- 异宇宙军神（Anotherverse Stratios）· 地属性 · 战士族 · 8 星 · 攻 2500 / 守 2000 · 通常怪兽 · 密码 10949074 -/
 def anotherverseStratios : Card :=
-  { name := "异宇宙军神", kind := .monster { level := 8, atk := 2500, dfn := 2000, race := .warrior, attr := .earth, normal := true } }
+  { name := "异宇宙军神", kind := .monster { level := 8, atk := 2500, dfn := 2000, race := .warrior, attr := .earth, normal := true, series := ["Anotherverse"] } }
 
 /-- 暗杀者（Ansatsu）· 地属性 · 战士族 · 5 星 · 攻 1700 / 守 1200 · 通常怪兽 · 密码 48365709 -/
 def ansatsu : Card :=
@@ -167,11 +167,11 @@ def ansatsu : Card :=
 
 /-- 恐龙人（Anthrosaurus）· 地属性 · 恐龙族 · 3 星 · 攻 1000 / 守 850 · 通常怪兽 · 密码 89904598 -/
 def anthrosaurus : Card :=
-  { name := "恐龙人", kind := .monster { level := 3, atk := 1000, dfn := 850, race := .dinosaur, attr := .earth, normal := true } }
+  { name := "恐龙人", kind := .monster { level := 3, atk := 1000, dfn := 850, race := .dinosaur, attr := .earth, normal := true, series := ["Recolored counterpart"] } }
 
 /-- 水魔道士（Aqua Madoor）· 水属性 · 魔法师族 · 4 星 · 攻 1200 / 守 2000 · 通常怪兽 · 密码 85639257 -/
 def aquaMadoor : Card :=
-  { name := "水魔道士", kind := .monster { level := 4, atk := 1200, dfn := 2000, race := .spellcaster, attr := .water, normal := true } }
+  { name := "水魔道士", kind := .monster { level := 4, atk := 1200, dfn := 2000, race := .spellcaster, attr := .water, normal := true, series := ["Madoor"] } }
 
 /-- 水蛇（Aqua Snake）· 水属性 · 水族 · 3 星 · 攻 1050 / 守 900 · 通常怪兽 · 密码 12436646 -/
 def aquaSnake : Card :=
@@ -179,15 +179,15 @@ def aquaSnake : Card :=
 
 /-- 恶魔海狸（Archfiend Marmot of Nefariousness）· 地属性 · 兽族 · 2 星 · 攻 400 / 守 600 · 通常怪兽 · 密码 75889523 -/
 def archfiendMarmotOfNefariousness : Card :=
-  { name := "恶魔海狸", kind := .monster { level := 2, atk := 400, dfn := 600, race := .beast, attr := .earth, normal := true } }
+  { name := "恶魔海狸", kind := .monster { level := 2, atk := 400, dfn := 600, race := .beast, attr := .earth, normal := true, series := ["Archfiend"] } }
 
 /-- 恶魔之镜（Archfiend Mirror）· 暗属性 · 恶魔族 · 2 星 · 攻 700 / 守 600 · 通常怪兽 · 密码 15150371 -/
 def archfiendMirror : Card :=
-  { name := "恶魔之镜", kind := .monster { level := 2, atk := 700, dfn := 600, race := .fiend, attr := .dark, normal := true } }
+  { name := "恶魔之镜", kind := .monster { level := 2, atk := 700, dfn := 600, race := .fiend, attr := .dark, normal := true, series := ["Archfiend"] } }
 
 /-- 恶魔士兵（Archfiend Soldier）· 暗属性 · 恶魔族 · 4 星 · 攻 1900 / 守 1500 · 通常怪兽 · 密码 49881766 -/
 def archfiendSoldier : Card :=
-  { name := "恶魔士兵", kind := .monster { level := 4, atk := 1900, dfn := 1500, race := .fiend, attr := .dark, normal := true } }
+  { name := "恶魔士兵", kind := .monster { level := 4, atk := 1900, dfn := 1500, race := .fiend, attr := .dark, normal := true, series := ["Archfiend"] } }
 
 /-- 阿罗妮（Arlownay）· 地属性 · 植物族 · 3 星 · 攻 800 / 守 1000 · 通常怪兽 · 密码 14708569 -/
 def arlownay : Card :=
@@ -207,19 +207,19 @@ def armoredLizard : Card :=
 
 /-- 铠鼠（Armored Rat）· 地属性 · 兽族 · 3 星 · 攻 950 / 守 1100 · 通常怪兽 · 密码 16246527 -/
 def armoredRat : Card :=
-  { name := "铠鼠", kind := .monster { level := 3, atk := 950, dfn := 1100, race := .beast, attr := .earth, normal := true } }
+  { name := "铠鼠", kind := .monster { level := 3, atk := 950, dfn := 1100, race := .beast, attr := .earth, normal := true, series := ["Recolored counterpart"] } }
 
 /-- 甲化海星（Armored Starfish）· 水属性 · 水族 · 4 星 · 攻 850 / 守 1400 · 通常怪兽 · 密码 17535588 -/
 def armoredStarfish : Card :=
-  { name := "甲化海星", kind := .monster { level := 4, atk := 850, dfn := 1400, race := .aqua, attr := .water, normal := true } }
+  { name := "甲化海星", kind := .monster { level := 4, atk := 850, dfn := 1400, race := .aqua, attr := .water, normal := true, series := ["Recolored counterpart"] } }
 
 /-- 铠武者僵尸（Armored Zombie）· 暗属性 · 不死族 · 3 星 · 攻 1500 / 守 0 · 通常怪兽 · 密码 20277860 -/
 def armoredZombie : Card :=
-  { name := "铠武者僵尸", kind := .monster { level := 3, atk := 1500, dfn := 0, race := .zombie, attr := .dark, normal := true } }
+  { name := "铠武者僵尸", kind := .monster { level := 3, atk := 1500, dfn := 0, race := .zombie, attr := .dark, normal := true, series := ["Zombie counterpart"] } }
 
 /-- 海皇的长枪兵（Atlantean Pikeman）· 水属性 · 海龙族 · 2 星 · 攻 1400 / 守 0 · 通常怪兽 · 密码 26976414 -/
 def atlanteanPikeman : Card :=
-  { name := "海皇的长枪兵", kind := .monster { level := 2, atk := 1400, dfn := 0, race := .seaSerpent, attr := .water, normal := true } }
+  { name := "海皇的长枪兵", kind := .monster { level := 2, atk := 1400, dfn := 0, race := .seaSerpent, attr := .water, normal := true, series := ["Atlantean"] } }
 
 /-- 巨斧袭击者（Axe Raider）· 地属性 · 战士族 · 4 星 · 攻 1700 / 守 1150 · 通常怪兽 · 密码 48305365 -/
 def axeRaider : Card :=
@@ -227,7 +227,7 @@ def axeRaider : Card :=
 
 /-- 密林的黑龙王（B. Dragon Jungle King）· 地属性 · 龙族 · 6 星 · 攻 2100 / 守 1800 · 通常怪兽 · 密码 89832901 -/
 def bDragonJungleKing : Card :=
-  { name := "密林的黑龙王", kind := .monster { level := 6, atk := 2100, dfn := 1800, race := .dragon, attr := .earth, normal := true } }
+  { name := "密林的黑龙王", kind := .monster { level := 6, atk := 2100, dfn := 1800, race := .dragon, attr := .earth, normal := true, series := ["Recolored counterpart"] } }
 
 /-- 宝贝龙（Baby Dragon）· 风属性 · 龙族 · 3 星 · 攻 1200 / 守 700 · 通常怪兽 · 密码 88819587 -/
 def babyDragon : Card :=
@@ -263,7 +263,7 @@ def battleOx : Card :=
 
 /-- 牛魔人（Battle Steer）· 地属性 · 兽战士族 · 5 星 · 攻 1800 / 守 1300 · 通常怪兽 · 密码 18246479 -/
 def battleSteer : Card :=
-  { name := "牛魔人", kind := .monster { level := 5, atk := 1800, dfn := 1300, race := .beastWarrior, attr := .earth, normal := true } }
+  { name := "牛魔人", kind := .monster { level := 5, atk := 1800, dfn := 1300, race := .beastWarrior, attr := .earth, normal := true, series := ["Djinn"] } }
 
 /-- 格斗战士 阿提米特（Battle Warrior）· 地属性 · 战士族 · 3 星 · 攻 700 / 守 1000 · 通常怪兽 · 密码 55550921 -/
 def battleWarrior : Card :=
@@ -271,7 +271,7 @@ def battleWarrior : Card :=
 
 /-- 鸟嘴蛇（Beaked Snake）· 地属性 · 爬虫类族 · 3 星 · 攻 800 / 守 900 · 通常怪兽 · 密码 6103114 -/
 def beakedSnake : Card :=
-  { name := "鸟嘴蛇", kind := .monster { level := 3, atk := 800, dfn := 900, race := .reptile, attr := .earth, normal := true } }
+  { name := "鸟嘴蛇", kind := .monster { level := 3, atk := 800, dfn := 900, race := .reptile, attr := .earth, normal := true, series := ["Recolored counterpart"] } }
 
 /-- 豌豆战士（Bean Soldier）· 地属性 · 植物族 · 4 星 · 攻 1400 / 守 1300 · 通常怪兽 · 密码 84990171 -/
 def beanSoldier : Card :=
@@ -279,7 +279,7 @@ def beanSoldier : Card :=
 
 /-- 塔瓦弯刀恶魔（Beast of Talwar）· 暗属性 · 恶魔族 · 6 星 · 攻 2400 / 守 2150 · 通常怪兽 · 密码 11761845 -/
 def beastOfTalwar : Card :=
-  { name := "塔瓦弯刀恶魔", kind := .monster { level := 6, atk := 2400, dfn := 2150, race := .fiend, attr := .dark, normal := true } }
+  { name := "塔瓦弯刀恶魔", kind := .monster { level := 6, atk := 2400, dfn := 2150, race := .fiend, attr := .dark, normal := true, series := ["Archfiend"] } }
 
 /-- 美丽的魔物使（Beautiful Beast Trainer）· 地属性 · 战士族 · 5 星 · 攻 1750 / 守 1500 · 通常怪兽 · 密码 29616941 -/
 def beautifulBeastTrainer : Card :=
@@ -295,7 +295,7 @@ def beaverWarrior : Card :=
 
 /-- 被星杯所劝诱者（Beckoned by the World Chalice）· 地属性 · 战士族 · 4 星 · 攻 1800 / 守 0 · 通常怪兽 · 密码 58400390 -/
 def beckonedByTheWorldChalice : Card :=
-  { name := "被星杯所劝诱者", kind := .monster { level := 4, atk := 1800, dfn := 0, race := .warrior, attr := .earth, normal := true } }
+  { name := "被星杯所劝诱者", kind := .monster { level := 4, atk := 1800, dfn := 0, race := .warrior, attr := .earth, normal := true, series := ["World Chalice"] } }
 
 /-- 大肚海蛇（Behegon）· 水属性 · 水族 · 4 星 · 攻 1350 / 守 1000 · 通常怪兽 · 密码 94022093 -/
 def behegon : Card :=
@@ -303,7 +303,7 @@ def behegon : Card :=
 
 /-- 磁石战士β（Beta The Magnet Warrior）· 地属性 · 岩石族 · 4 星 · 攻 1700 / 守 1600 · 通常怪兽 · 密码 39256679 -/
 def betaTheMagnetWarrior : Card :=
-  { name := "磁石战士β", kind := .monster { level := 4, atk := 1700, dfn := 1600, race := .rock, attr := .earth, normal := true } }
+  { name := "磁石战士β", kind := .monster { level := 4, atk := 1700, dfn := 1600, race := .rock, attr := .earth, normal := true, series := ["Magnet", "Magnet Warrior", "Warrior"] } }
 
 /-- 巨大蚂蚁（Big Insect）· 地属性 · 昆虫族 · 4 星 · 攻 1200 / 守 1500 · 通常怪兽 · 密码 53606874 -/
 def bigInsect : Card :=
@@ -311,11 +311,11 @@ def bigInsect : Card :=
 
 /-- 巨大树熊（Big Koala）· 地属性 · 兽族 · 7 星 · 攻 2700 / 守 2000 · 通常怪兽 · 密码 42129512 -/
 def bigKoala : Card :=
-  { name := "巨大树熊", kind := .monster { level := 7, atk := 2700, dfn := 2000, race := .beast, attr := .earth, normal := true } }
+  { name := "巨大树熊", kind := .monster { level := 7, atk := 2700, dfn := 2000, race := .beast, attr := .earth, normal := true, series := ["Koala"] } }
 
 /-- 封印之锁（Binding Chain）· 光属性 · 天使族 · 3 星 · 攻 1000 / 守 1100 · 通常怪兽 · 密码 8058240 -/
 def bindingChain : Card :=
-  { name := "封印之锁", kind := .monster { level := 3, atk := 1000, dfn := 1100, race := .fairy, attr := .light, normal := true } }
+  { name := "封印之锁", kind := .monster { level := 3, atk := 1000, dfn := 1100, race := .fairy, attr := .light, normal := true, series := ["Recolored counterpart"] } }
 
 /-- 生化植物（Bio Plant）· 暗属性 · 恶魔族 · 3 星 · 攻 600 / 守 1300 · 通常怪兽 · 密码 7670542 -/
 def bioPlant : Card :=
@@ -331,7 +331,7 @@ def bitron : Card :=
 
 /-- 混沌战士（Black Luster Soldier）· 地属性 · 战士族 · 8 星 · 攻 3000 / 守 2500 · 通常怪兽 · 密码 无 -/
 def blackLusterSoldier : Card :=
-  { name := "混沌战士", kind := .monster { level := 8, atk := 3000, dfn := 2500, race := .warrior, attr := .earth, normal := true } }
+  { name := "混沌战士", kind := .monster { level := 8, atk := 3000, dfn := 2500, race := .warrior, attr := .earth, normal := true, series := ["Chaos", "Black Luster Soldier"] } }
 
 /-- 暗黑之龙王（Blackland Fire Dragon）· 暗属性 · 龙族 · 4 星 · 攻 1500 / 守 800 · 通常怪兽 · 密码 87564352 -/
 def blacklandFireDragon : Card :=
@@ -339,11 +339,11 @@ def blacklandFireDragon : Card :=
 
 /-- 利刃滑冰者（Blade Skater）· 地属性 · 战士族 · 4 星 · 攻 1400 / 守 1500 · 通常怪兽 · 密码 97023549 -/
 def bladeSkater : Card :=
-  { name := "利刃滑冰者", kind := .monster { level := 4, atk := 1400, dfn := 1500, race := .warrior, attr := .earth, normal := true } }
+  { name := "利刃滑冰者", kind := .monster { level := 4, atk := 1400, dfn := 1500, race := .warrior, attr := .earth, normal := true, series := ["Cyber Girl"] } }
 
 /-- 火炎木人18（Blazing Inpachi）· 炎属性 · 炎族 · 4 星 · 攻 1850 / 守 0 · 通常怪兽 · 密码 5464695 -/
 def blazingInpachi : Card :=
-  { name := "火炎木人18", kind := .monster { level := 4, atk := 1850, dfn := 0, race := .pyro, attr := .fire, normal := true } }
+  { name := "火炎木人18", kind := .monster { level := 4, atk := 1850, dfn := 0, race := .pyro, attr := .fire, normal := true, series := ["Inpachi"] } }
 
 /-- 碎块人（Blocker）· 暗属性 · 机械族 · 4 星 · 攻 850 / 守 1800 · 通常怪兽 · 密码 34743446 -/
 def blocker : Card :=
@@ -355,11 +355,11 @@ def blueEyedSilverZombie : Card :=
 
 /-- 青眼白龙（Blue-Eyes White Dragon）· 光属性 · 龙族 · 8 星 · 攻 3000 / 守 2500 · 通常怪兽 · 密码 89631139 -/
 def blueEyesWhiteDragon : Card :=
-  { name := "青眼白龙", kind := .monster { level := 8, atk := 3000, dfn := 2500, race := .dragon, attr := .light, normal := true } }
+  { name := "青眼白龙", kind := .monster { level := 8, atk := 3000, dfn := 2500, race := .dragon, attr := .light, normal := true, series := ["-Eyes Dragon", "Blue-Eyes"] } }
 
 /-- 苍翼冠鸟（Blue-Winged Crown）· 风属性 · 鸟兽族 · 4 星 · 攻 1600 / 守 1200 · 通常怪兽 · 密码 41396436 -/
 def blueWingedCrown : Card :=
-  { name := "苍翼冠鸟", kind := .monster { level := 4, atk := 1600, dfn := 1200, race := .wingedBeast, attr := .wind, normal := true } }
+  { name := "苍翼冠鸟", kind := .monster { level := 4, atk := 1600, dfn := 1200, race := .wingedBeast, attr := .wind, normal := true, series := ["Recolored counterpart"] } }
 
 /-- 魔货物车辆 博科伊奇（Bokoichi the Freightening Car）· 暗属性 · 机械族 · 2 星 · 攻 500 / 守 500 · 通常怪兽 · 密码 8715625 -/
 def bokoichiTheFreighteningCar : Card :=
@@ -371,7 +371,7 @@ def boltEscargot : Card :=
 
 /-- 电击企鹅（Bolt Penguin）· 水属性 · 雷族 · 3 星 · 攻 1100 / 守 800 · 通常怪兽 · 密码 48531733 -/
 def boltPenguin : Card :=
-  { name := "电击企鹅", kind := .monster { level := 3, atk := 1100, dfn := 800, race := .thunder, attr := .water, normal := true } }
+  { name := "电击企鹅", kind := .monster { level := 3, atk := 1100, dfn := 800, race := .thunder, attr := .water, normal := true, series := ["Penguin"] } }
 
 /-- 骨鼠（Bone Mouse）· 暗属性 · 不死族 · 1 星 · 攻 400 / 守 300 · 通常怪兽 · 密码 21239280 -/
 def boneMouse : Card :=
@@ -415,47 +415,47 @@ def candleOfFate : Card :=
 
 /-- 精灵剑士（Celtic Guardian）· 地属性 · 战士族 · 4 星 · 攻 1400 / 守 1200 · 通常怪兽 · 密码 91152256 -/
 def celticGuardian : Card :=
-  { name := "精灵剑士", kind := .monster { level := 4, atk := 1400, dfn := 1200, race := .warrior, attr := .earth, normal := true } }
+  { name := "精灵剑士", kind := .monster { level := 4, atk := 1400, dfn := 1200, race := .warrior, attr := .earth, normal := true, series := ["Celtic Guard"] } }
 
 /-- 六武众的侍从（Chamberlain of the Six Samurai）· 地属性 · 战士族 · 3 星 · 攻 200 / 守 2000 · 通常怪兽 · 密码 44430454 -/
 def chamberlainOfTheSixSamurai : Card :=
-  { name := "六武众的侍从", kind := .monster { level := 3, atk := 200, dfn := 2000, race := .warrior, attr := .earth, normal := true } }
+  { name := "六武众的侍从", kind := .monster { level := 3, atk := 200, dfn := 2000, race := .warrior, attr := .earth, normal := true, series := ["Six Samurai"] } }
 
 /-- 变形史莱姆（Change Slime）· 水属性 · 水族 · 1 星 · 攻 400 / 守 300 · 通常怪兽 · 密码 18914778 -/
 def changeSlime : Card :=
-  { name := "变形史莱姆", kind := .monster { level := 1, atk := 400, dfn := 300, race := .aqua, attr := .water, normal := true } }
+  { name := "变形史莱姆", kind := .monster { level := 1, atk := 400, dfn := 300, race := .aqua, attr := .water, normal := true, series := ["Change"] } }
 
 /-- 大木炭18（Charcoal Inpachi）· 炎属性 · 炎族 · 1 星 · 攻 100 / 守 2100 · 通常怪兽 · 密码 13179332 -/
 def charcoalInpachi : Card :=
-  { name := "大木炭18", kind := .monster { level := 1, atk := 100, dfn := 2100, race := .pyro, attr := .fire, normal := true } }
+  { name := "大木炭18", kind := .monster { level := 1, atk := 100, dfn := 2100, race := .pyro, attr := .fire, normal := true, series := ["Inpachi"] } }
 
 /-- 被星杯所选中者（Chosen by the World Chalice）· 炎属性 · 念动力族 · 3 星 · 攻 1600 / 守 0 · 通常怪兽 · 密码 22916281 -/
 def chosenByTheWorldChalice : Card :=
-  { name := "被星杯所选中者", kind := .monster { level := 3, atk := 1600, dfn := 0, race := .psychic, attr := .fire, normal := true } }
+  { name := "被星杯所选中者", kind := .monster { level := 3, atk := 1600, dfn := 0, race := .psychic, attr := .fire, normal := true, series := ["World Chalice"] } }
 
 /-- 格斗鼠 吱助（Chu-Ske the Mouse Fighter）· 地属性 · 兽族 · 3 星 · 攻 1200 / 守 0 · 通常怪兽 · 密码 8508055 -/
 def chuSkeTheMouseFighter : Card :=
-  { name := "格斗鼠 吱助", kind := .monster { level := 3, atk := 1200, dfn := 0, race := .beast, attr := .earth, normal := true } }
+  { name := "格斗鼠 吱助", kind := .monster { level := 3, atk := 1200, dfn := 0, race := .beast, attr := .earth, normal := true, series := ["Monk"] } }
 
 /-- 魔键铳士-克莱维斯（Clavkiys, the Magikey Skyblaster）· 暗属性 · 战士族 · 4 星 · 攻 1900 / 守 1900 · 通常怪兽 · 密码 98234196 -/
 def clavkiysTheMagikeySkyblaster : Card :=
-  { name := "魔键铳士-克莱维斯", kind := .monster { level := 4, atk := 1900, dfn := 1900, race := .warrior, attr := .dark, normal := true } }
+  { name := "魔键铳士-克莱维斯", kind := .monster { level := 4, atk := 1900, dfn := 1900, race := .warrior, attr := .dark, normal := true, series := ["Magikey", "Skyblaster"] } }
 
 /-- 利爪杀手（Claw Reacher）· 暗属性 · 恶魔族 · 3 星 · 攻 1000 / 守 800 · 通常怪兽 · 密码 41218256 -/
 def clawReacher : Card :=
-  { name := "利爪杀手", kind := .monster { level := 3, atk := 1000, dfn := 800, race := .fiend, attr := .dark, normal := true } }
+  { name := "利爪杀手", kind := .monster { level := 3, atk := 1000, dfn := 800, race := .fiend, attr := .dark, normal := true, series := ["Fan-Made Cards"] } }
 
 /-- 云魔物-小烟球（Cloudian - Smoke Ball）· 水属性 · 天使族 · 1 星 · 攻 200 / 守 600 · 通常怪兽 · 密码 80825553 -/
 def cloudianSmokeBall : Card :=
-  { name := "云魔物-小烟球", kind := .monster { level := 1, atk := 200, dfn := 600, race := .fairy, attr := .water, normal := true } }
+  { name := "云魔物-小烟球", kind := .monster { level := 1, atk := 200, dfn := 600, race := .fairy, attr := .water, normal := true, series := ["Cloudian"] } }
 
 /-- 杀人小丑僵尸（Clown Zombie）· 暗属性 · 不死族 · 2 星 · 攻 1350 / 守 0 · 通常怪兽 · 密码 92667214 -/
 def clownZombie : Card :=
-  { name := "杀人小丑僵尸", kind := .monster { level := 2, atk := 1350, dfn := 0, race := .zombie, attr := .dark, normal := true } }
+  { name := "杀人小丑僵尸", kind := .monster { level := 2, atk := 1350, dfn := 0, race := .zombie, attr := .dark, normal := true, series := ["Zombie counterpart"] } }
 
 /-- 死亡鲨（Corroding Shark）· 暗属性 · 不死族 · 3 星 · 攻 1100 / 守 700 · 通常怪兽 · 密码 34290067 -/
 def corrodingShark : Card :=
-  { name := "死亡鲨", kind := .monster { level := 3, atk := 1100, dfn := 700, race := .zombie, attr := .dark, normal := true } }
+  { name := "死亡鲨", kind := .monster { level := 3, atk := 1100, dfn := 700, race := .zombie, attr := .dark, normal := true, series := ["Shark"] } }
 
 /-- 宇宙女王（Cosmo Queen）· 暗属性 · 魔法师族 · 8 星 · 攻 2900 / 守 2450 · 通常怪兽 · 密码 38999506 -/
 def cosmoQueen : Card :=
@@ -479,15 +479,15 @@ def crocodile : Card :=
 
 /-- 乌鸦天狗（Crow Goblin）· 风属性 · 鸟兽族 · 5 星 · 攻 1850 / 守 1600 · 通常怪兽 · 密码 77998771 -/
 def crowGoblin : Card :=
-  { name := "乌鸦天狗", kind := .monster { level := 5, atk := 1850, dfn := 1600, race := .wingedBeast, attr := .wind, normal := true } }
+  { name := "乌鸦天狗", kind := .monster { level := 5, atk := 1850, dfn := 1600, race := .wingedBeast, attr := .wind, normal := true, series := ["Recolored counterpart"] } }
 
 /-- 领取星杯的巫女（Crowned by the World Chalice）· 水属性 · 魔法师族 · 2 星 · 攻 0 / 守 2100 · 通常怪兽 · 密码 95511642 -/
 def crownedByTheWorldChalice : Card :=
-  { name := "领取星杯的巫女", kind := .monster { level := 2, atk := 0, dfn := 2100, race := .spellcaster, attr := .water, normal := true } }
+  { name := "领取星杯的巫女", kind := .monster { level := 2, atk := 0, dfn := 2100, race := .spellcaster, attr := .water, normal := true, series := ["World Chalice"] } }
 
 /-- 诅咒之龙（Curse of Dragon）· 暗属性 · 龙族 · 5 星 · 攻 2000 / 守 1500 · 通常怪兽 · 密码 28279543 -/
 def curseOfDragon : Card :=
-  { name := "诅咒之龙", kind := .monster { level := 5, atk := 2000, dfn := 1500, race := .dragon, attr := .dark, normal := true } }
+  { name := "诅咒之龙", kind := .monster { level := 5, atk := 2000, dfn := 1500, race := .dragon, attr := .dark, normal := true, series := ["Curse of Dragon"] } }
 
 /-- 黑魔族的幕帘（Curtain of the Dark Ones）· 暗属性 · 魔法师族 · 2 星 · 攻 600 / 守 500 · 通常怪兽 · 密码 22026707 -/
 def curtainOfTheDarkOnes : Card :=
@@ -515,7 +515,7 @@ def cyberTechAlligator : Card :=
 
 /-- 单车机人（Cycroid）· 地属性 · 机械族 · 3 星 · 攻 800 / 守 1000 · 通常怪兽 · 密码 45945685 -/
 def cycroid : Card :=
-  { name := "单车机人", kind := .monster { level := 3, atk := 800, dfn := 1000, race := .machine, attr := .earth, normal := true } }
+  { name := "单车机人", kind := .monster { level := 3, atk := 800, dfn := 1000, race := .machine, attr := .earth, normal := true, series := ["roid"] } }
 
 /-- 龙人（D. Human）· 地属性 · 战士族 · 4 星 · 攻 1300 / 守 1100 · 通常怪兽 · 密码 81057959 -/
 def dHuman : Card :=
@@ -523,7 +523,7 @@ def dHuman : Card :=
 
 /-- 异次元的驯兽师（D.D. Trainer）· 暗属性 · 恶魔族 · 1 星 · 攻 100 / 守 2000 · 通常怪兽 · 密码 86498013 -/
 def dDTrainer : Card :=
-  { name := "异次元的驯兽师", kind := .monster { level := 1, atk := 100, dfn := 2000, race := .fiend, attr := .dark, normal := true } }
+  { name := "异次元的驯兽师", kind := .monster { level := 1, atk := 100, dfn := 2000, race := .fiend, attr := .dark, normal := true, series := ["D.D."] } }
 
 /-- 舞蹈精灵（Dancing Elf）· 风属性 · 天使族 · 1 星 · 攻 300 / 守 200 · 通常怪兽 · 密码 59983499 -/
 def dancingElf : Card :=
@@ -539,11 +539,11 @@ def darkBat : Card :=
 
 /-- 暗魔界的战士 暗黑之剑（Dark Blade）· 暗属性 · 战士族 · 4 星 · 攻 1800 / 守 1500 · 通常怪兽 · 密码 11321183 -/
 def darkBlade : Card :=
-  { name := "暗魔界的战士 暗黑之剑", kind := .monster { level := 4, atk := 1800, dfn := 1500, race := .warrior, attr := .dark, normal := true } }
+  { name := "暗魔界的战士 暗黑之剑", kind := .monster { level := 4, atk := 1800, dfn := 1500, race := .warrior, attr := .dark, normal := true, series := ["Dark Blade"] } }
 
 /-- 暗黑奇美拉（Dark Chimera）· 暗属性 · 恶魔族 · 5 星 · 攻 1610 / 守 1460 · 通常怪兽 · 密码 32344688 -/
 def darkChimera : Card :=
-  { name := "暗黑奇美拉", kind := .monster { level := 5, atk := 1610, dfn := 1460, race := .fiend, attr := .dark, normal := true } }
+  { name := "暗黑奇美拉", kind := .monster { level := 5, atk := 1610, dfn := 1460, race := .fiend, attr := .dark, normal := true, series := ["PaniK's monsters"] } }
 
 /-- 暗黑灰羚（Dark Gray）· 地属性 · 兽族 · 3 星 · 攻 800 / 守 900 · 通常怪兽 · 密码 9159938 -/
 def darkGray : Card :=
@@ -555,7 +555,7 @@ def darkKingOfTheAbyss : Card :=
 
 /-- 黑魔术师（Dark Magician）· 暗属性 · 魔法师族 · 7 星 · 攻 2500 / 守 2100 · 通常怪兽 · 密码 36996508 / 46986414 -/
 def darkMagician : Card :=
-  { name := "黑魔术师", kind := .monster { level := 7, atk := 2500, dfn := 2100, race := .spellcaster, attr := .dark, normal := true } }
+  { name := "黑魔术师", kind := .monster { level := 7, atk := 2500, dfn := 2100, race := .spellcaster, attr := .dark, normal := true, series := ["Dark Magician"] } }
 
 /-- 暗黑植物（Dark Plant）· 暗属性 · 植物族 · 1 星 · 攻 300 / 守 400 · 通常怪兽 · 密码 13193642 -/
 def darkPlant : Card :=
@@ -571,7 +571,7 @@ def darkRabbit : Card :=
 
 /-- 暗影（Dark Shade）· 风属性 · 恶魔族 · 3 星 · 攻 1000 / 守 1000 · 通常怪兽 · 密码 40196604 -/
 def darkShade : Card :=
-  { name := "暗影", kind := .monster { level := 3, atk := 1000, dfn := 1000, race := .fiend, attr := .wind, normal := true } }
+  { name := "暗影", kind := .monster { level := 3, atk := 1000, dfn := 1000, race := .fiend, attr := .wind, normal := true, series := ["Fan-Made Cards"] } }
 
 /-- 暗黑魔神 梦魇（Dark Titan of Terror）· 暗属性 · 恶魔族 · 4 星 · 攻 1300 / 守 1100 · 通常怪兽 · 密码 89494469 -/
 def darkTitanOfTerror : Card :=
@@ -579,7 +579,7 @@ def darkTitanOfTerror : Card :=
 
 /-- 女武神（Dark Witch）· 光属性 · 天使族 · 5 星 · 攻 1800 / 守 1700 · 通常怪兽 · 密码 35565537 -/
 def darkWitch : Card :=
-  { name := "女武神", kind := .monster { level := 5, atk := 1800, dfn := 1700, race := .fairy, attr := .light, normal := true } }
+  { name := "女武神", kind := .monster { level := 5, atk := 1800, dfn := 1700, race := .fairy, attr := .light, normal := true, series := ["Recolored counterpart"] } }
 
 /-- 燃烧士兵（Darkfire Soldier #1）· 炎属性 · 炎族 · 4 星 · 攻 1700 / 守 1150 · 通常怪兽 · 密码 5388481 -/
 def darkfireSoldier1 : Card :=
@@ -591,7 +591,7 @@ def darkfireSoldier2 : Card :=
 
 /-- 魔界之棘（Darkworld Thorns）· 地属性 · 植物族 · 3 星 · 攻 1200 / 守 900 · 通常怪兽 · 密码 43500484 -/
 def darkworldThorns : Card :=
-  { name := "魔界之棘", kind := .monster { level := 3, atk := 1200, dfn := 900, race := .plant, attr := .earth, normal := true } }
+  { name := "魔界之棘", kind := .monster { level := 3, atk := 1200, dfn := 900, race := .plant, attr := .earth, normal := true, series := ["Recolored counterpart"] } }
 
 /-- 破坏的石人（Destroyer Golem）· 地属性 · 岩石族 · 4 星 · 攻 1500 / 守 1000 · 通常怪兽 · 密码 73481154 -/
 def destroyerGolem : Card :=
@@ -619,7 +619,7 @@ def dipity : Card :=
 
 /-- 圆盘魔术师（Disk Magician）· 暗属性 · 机械族 · 4 星 · 攻 1350 / 守 1000 · 通常怪兽 · 密码 76446915 -/
 def diskMagician : Card :=
-  { name := "圆盘魔术师", kind := .monster { level := 4, atk := 1350, dfn := 1000, race := .machine, attr := .dark, normal := true } }
+  { name := "圆盘魔术师", kind := .monster { level := 4, atk := 1350, dfn := 1000, race := .machine, attr := .dark, normal := true, series := ["Recolored counterpart"] } }
 
 /-- 岩浆人（Dissolverock）· 地属性 · 岩石族 · 3 星 · 攻 900 / 守 1000 · 通常怪兽 · 密码 40826495 -/
 def dissolverock : Card :=
@@ -627,7 +627,7 @@ def dissolverock : Card :=
 
 /-- 神龙 末日龙（Divine Dragon Ragnarok）· 光属性 · 龙族 · 4 星 · 攻 1500 / 守 1000 · 通常怪兽 · 密码 62113340 -/
 def divineDragonRagnarok : Card :=
-  { name := "神龙 末日龙", kind := .monster { level := 4, atk := 1500, dfn := 1000, race := .dragon, attr := .light, normal := true } }
+  { name := "神龙 末日龙", kind := .monster { level := 4, atk := 1500, dfn := 1000, race := .dragon, attr := .light, normal := true, series := ["Divine Dragon"] } }
 
 /-- 风之番人 精（Djinn the Watcher of the Wind）· 风属性 · 魔法师族 · 3 星 · 攻 700 / 守 900 · 通常怪兽 · 密码 97843505 -/
 def djinnTheWatcherOfTheWind : Card :=
@@ -643,11 +643,11 @@ def dokuroyaiba : Card :=
 
 /-- 人偶怪兽 熊仔（Doll Monster Bear-Bear）· 风属性 · 兽族 · 4 星 · 攻 0 / 守 0 · 通常怪兽 · 密码 18106132 -/
 def dollMonsterBearBear : Card :=
-  { name := "人偶怪兽 熊仔", kind := .monster { level := 4, atk := 0, dfn := 0, race := .beast, attr := .wind, normal := true } }
+  { name := "人偶怪兽 熊仔", kind := .monster { level := 4, atk := 0, dfn := 0, race := .beast, attr := .wind, normal := true, series := ["Doll Monster"] } }
 
 /-- 人偶怪兽 小姑娘（Doll Monster Miss Mädchen）· 光属性 · 天使族 · 4 星 · 攻 0 / 守 0 · 通常怪兽 · 密码 72717433 -/
 def dollMonsterMissMadchen : Card :=
-  { name := "人偶怪兽 小姑娘", kind := .monster { level := 4, atk := 0, dfn := 0, race := .fairy, attr := .light, normal := true } }
+  { name := "人偶怪兽 小姑娘", kind := .monster { level := 4, atk := 0, dfn := 0, race := .fairy, attr := .light, normal := true, series := ["Doll Monster"] } }
 
 /-- 死之沉默天使 多玛（Doma The Angel of Silence）· 暗属性 · 天使族 · 5 星 · 攻 1600 / 守 1400 · 通常怪兽 · 密码 16972957 -/
 def domaTheAngelOfSilence : Card :=
@@ -664,11 +664,11 @@ def doomcaliberKnight : Card :=
 
 /-- 树精（Doriado）· 地属性 · 魔法师族 · 4 星 · 攻 1200 / 守 1400 · 通常怪兽 · 密码 84916669 -/
 def doriado : Card :=
-  { name := "树精", kind := .monster { level := 4, atk := 1200, dfn := 1400, race := .spellcaster, attr := .earth, normal := true } }
+  { name := "树精", kind := .monster { level := 4, atk := 1200, dfn := 1400, race := .spellcaster, attr := .earth, normal := true, series := ["Doriado"] } }
 
 /-- 多隆（Doron）· 地属性 · 战士族 · 2 星 · 攻 900 / 守 500 · 通常怪兽 · 密码 756652 -/
 def doron : Card :=
-  { name := "多隆", kind := .monster { level := 2, atk := 900, dfn := 500, race := .warrior, attr := .earth, normal := true } }
+  { name := "多隆", kind := .monster { level := 2, atk := 900, dfn := 500, race := .warrior, attr := .earth, normal := true, series := ["Fan-Made Cards"] } }
 
 /-- 泥浆兽（Dorover）· 水属性 · 水族 · 3 星 · 攻 900 / 守 800 · 通常怪兽 · 密码 24194033 -/
 def dorover : Card :=
@@ -684,7 +684,7 @@ def dragonStatue : Card :=
 
 /-- 龙僵尸（Dragon Zombie）· 暗属性 · 不死族 · 3 星 · 攻 1600 / 守 0 · 通常怪兽 · 密码 66672569 -/
 def dragonZombie : Card :=
-  { name := "龙僵尸", kind := .monster { level := 3, atk := 1600, dfn := 0, race := .zombie, attr := .dark, normal := true } }
+  { name := "龙僵尸", kind := .monster { level := 3, atk := 1600, dfn := 0, race := .zombie, attr := .dark, normal := true, series := ["Zombie counterpart"] } }
 
 /-- 魔龙阁-邪灵恶龙（Draluvice the Diabolic Dragon Fortress）· 暗属性 · 龙族 · 7 星 · 攻 2300 / 守 2500 · 调整 · 通常怪兽 · 密码 11212437 -/
 def draluviceTheDiabolicDragonFortress : Card :=
@@ -696,7 +696,7 @@ def drollBird : Card :=
 
 /-- 鲜血吮吸者（Drooling Lizard）· 地属性 · 爬虫类族 · 3 星 · 攻 900 / 守 800 · 通常怪兽 · 密码 16353197 -/
 def droolingLizard : Card :=
-  { name := "鲜血吮吸者", kind := .monster { level := 3, atk := 900, dfn := 800, race := .reptile, attr := .earth, normal := true } }
+  { name := "鲜血吮吸者", kind := .monster { level := 3, atk := 900, dfn := 800, race := .reptile, attr := .earth, normal := true, series := ["Recolored counterpart"] } }
 
 /-- 神力女武神（Dunames Dark Witch）· 光属性 · 天使族 · 4 星 · 攻 1800 / 守 1050 · 通常怪兽 · 密码 12493482 -/
 def dunamesDarkWitch : Card :=
@@ -704,7 +704,7 @@ def dunamesDarkWitch : Card :=
 
 /-- 迷宫的蠕虫（Dungeon Worm）· 地属性 · 昆虫族 · 5 星 · 攻 1800 / 守 1500 · 通常怪兽 · 密码 51228280 -/
 def dungeonWorm : Card :=
-  { name := "迷宫的蠕虫", kind := .monster { level := 5, atk := 1800, dfn := 1500, race := .insect, attr := .earth, normal := true } }
+  { name := "迷宫的蠕虫", kind := .monster { level := 5, atk := 1800, dfn := 1500, race := .insect, attr := .earth, normal := true, series := ["Worm"] } }
 
 /-- 束缚于土地的亡灵（Earthbound Spirit）· 地属性 · 恶魔族 · 4 星 · 攻 500 / 守 2000 · 通常怪兽 · 密码 67105242 -/
 def earthboundSpirit : Card :=
@@ -716,23 +716,23 @@ def eldeen : Card :=
 
 /-- 元素英雄 羽翼侠（Elemental HERO Avian）· 风属性 · 战士族 · 3 星 · 攻 1000 / 守 1000 · 通常怪兽 · 密码 21844576 -/
 def elementalHEROAvian : Card :=
-  { name := "元素英雄 羽翼侠", kind := .monster { level := 3, atk := 1000, dfn := 1000, race := .warrior, attr := .wind, normal := true } }
+  { name := "元素英雄 羽翼侠", kind := .monster { level := 3, atk := 1000, dfn := 1000, race := .warrior, attr := .wind, normal := true, series := ["Elemental HERO", "HERO"] } }
 
 /-- 元素英雄 爆热女郎（Elemental HERO Burstinatrix）· 炎属性 · 战士族 · 3 星 · 攻 1200 / 守 800 · 通常怪兽 · 密码 58932615 -/
 def elementalHEROBurstinatrix : Card :=
-  { name := "元素英雄 爆热女郎", kind := .monster { level := 3, atk := 1200, dfn := 800, race := .warrior, attr := .fire, normal := true } }
+  { name := "元素英雄 爆热女郎", kind := .monster { level := 3, atk := 1200, dfn := 800, race := .warrior, attr := .fire, normal := true, series := ["Elemental HERO", "HERO"] } }
 
 /-- 元素英雄 黏土侠（Elemental HERO Clayman）· 地属性 · 战士族 · 4 星 · 攻 800 / 守 2000 · 通常怪兽 · 密码 84327329 -/
 def elementalHEROClayman : Card :=
-  { name := "元素英雄 黏土侠", kind := .monster { level := 4, atk := 800, dfn := 2000, race := .warrior, attr := .earth, normal := true } }
+  { name := "元素英雄 黏土侠", kind := .monster { level := 4, atk := 800, dfn := 2000, race := .warrior, attr := .earth, normal := true, series := ["Elemental HERO", "HERO"] } }
 
 /-- 元素英雄 新宇侠（Elemental HERO Neos）· 光属性 · 战士族 · 7 星 · 攻 2500 / 守 2000 · 通常怪兽 · 密码 89943723 -/
 def elementalHERONeos : Card :=
-  { name := "元素英雄 新宇侠", kind := .monster { level := 7, atk := 2500, dfn := 2000, race := .warrior, attr := .light, normal := true } }
+  { name := "元素英雄 新宇侠", kind := .monster { level := 7, atk := 2500, dfn := 2000, race := .warrior, attr := .light, normal := true, series := ["Elemental HERO", "HERO", "Neos"] } }
 
 /-- 元素英雄 电光侠（Elemental HERO Sparkman）· 光属性 · 战士族 · 4 星 · 攻 1600 / 守 1400 · 通常怪兽 · 密码 20721928 -/
 def elementalHEROSparkman : Card :=
-  { name := "元素英雄 电光侠", kind := .monster { level := 4, atk := 1600, dfn := 1400, race := .warrior, attr := .light, normal := true } }
+  { name := "元素英雄 电光侠", kind := .monster { level := 4, atk := 1600, dfn := 1400, race := .warrior, attr := .light, normal := true, series := ["Elemental HERO", "HERO"] } }
 
 /-- 未熟的恶魔（Embryonic Beast）· 暗属性 · 恶魔族 · 2 星 · 攻 500 / 守 750 · 通常怪兽 · 密码 64154377 -/
 def embryonicBeast : Card :=
@@ -740,7 +740,7 @@ def embryonicBeast : Card :=
 
 /-- 水陆的帝王（Emperor of the Land and Sea）· 水属性 · 爬虫类族 · 5 星 · 攻 1800 / 守 1500 · 通常怪兽 · 密码 11250655 -/
 def emperorOfTheLandAndSea : Card :=
-  { name := "水陆的帝王", kind := .monster { level := 5, atk := 1800, dfn := 1500, race := .reptile, attr := .water, normal := true } }
+  { name := "水陆的帝王", kind := .monster { level := 5, atk := 1800, dfn := 1500, race := .reptile, attr := .water, normal := true, series := ["Monarch"] } }
 
 /-- 女帝螳螂（Empress Mantis）· 风属性 · 昆虫族 · 6 星 · 攻 2200 / 守 1400 · 通常怪兽 · 密码 58818411 -/
 def empressMantis : Card :=
@@ -752,7 +752,7 @@ def enchantingMermaid : Card :=
 
 /-- 入魔鬼·血石（Evilswarm Heliotrope）· 暗属性 · 岩石族 · 4 星 · 攻 1950 / 守 650 · 通常怪兽 · 密码 77542832 -/
 def evilswarmHeliotrope : Card :=
-  { name := "入魔鬼·血石", kind := .monster { level := 4, atk := 1950, dfn := 650, race := .rock, attr := .dark, normal := true } }
+  { name := "入魔鬼·血石", kind := .monster { level := 4, atk := 1950, dfn := 650, race := .rock, attr := .dark, normal := true, series := ["lswarm"] } }
 
 /-- 复印者（Eyearmor）· 地属性 · 战士族 · 2 星 · 攻 600 / 守 500 · 通常怪兽 · 密码 64511793 -/
 def eyearmor : Card :=
@@ -760,11 +760,11 @@ def eyearmor : Card :=
 
 /-- 妖精龙（Fairy Dragon）· 风属性 · 龙族 · 4 星 · 攻 1100 / 守 1200 · 通常怪兽 · 密码 20315854 -/
 def fairyDragon : Card :=
-  { name := "妖精龙", kind := .monster { level := 4, atk := 1100, dfn := 1200, race := .dragon, attr := .wind, normal := true } }
+  { name := "妖精龙", kind := .monster { level := 4, atk := 1100, dfn := 1200, race := .dragon, attr := .wind, normal := true, series := ["Recolored counterpart"] } }
 
 /-- 泉之妖精（Fairy of the Fountain）· 水属性 · 水族 · 4 星 · 攻 1600 / 守 1100 · 通常怪兽 · 密码 81563416 -/
 def fairyOfTheFountain : Card :=
-  { name := "泉之妖精", kind := .monster { level := 4, atk := 1600, dfn := 1100, race := .aqua, attr := .water, normal := true } }
+  { name := "泉之妖精", kind := .monster { level := 4, atk := 1600, dfn := 1100, race := .aqua, attr := .water, normal := true, series := ["Recolored counterpart"] } }
 
 /-- 妖精的赠礼（Fairy's Gift）· 光属性 · 魔法师族 · 4 星 · 攻 1400 / 守 1000 · 通常怪兽 · 密码 68401546 -/
 def fairysGift : Card :=
@@ -788,7 +788,7 @@ def fiendKraken : Card :=
 
 /-- 吸收绝对鸟（Fiend Reflection #1）· 风属性 · 鸟兽族 · 4 星 · 攻 1300 / 守 1400 · 通常怪兽 · 密码 68870276 -/
 def fiendReflection1 : Card :=
-  { name := "吸收绝对鸟", kind := .monster { level := 4, atk := 1300, dfn := 1400, race := .wingedBeast, attr := .wind, normal := true } }
+  { name := "吸收绝对鸟", kind := .monster { level := 4, atk := 1300, dfn := 1400, race := .wingedBeast, attr := .wind, normal := true, series := ["Recolored counterpart"] } }
 
 /-- 镜子幻象鸟（Fiend Reflection #2）· 光属性 · 鸟兽族 · 4 星 · 攻 1100 / 守 1400 · 通常怪兽 · 密码 2863439 -/
 def fiendReflection2 : Card :=
@@ -848,11 +848,11 @@ def flameManipulator : Card :=
 
 /-- 火焰毒蛇（Flame Viper）· 地属性 · 炎族 · 2 星 · 攻 400 / 守 450 · 通常怪兽 · 密码 2830619 -/
 def flameViper : Card :=
-  { name := "火焰毒蛇", kind := .monster { level := 2, atk := 400, dfn := 450, race := .pyro, attr := .earth, normal := true } }
+  { name := "火焰毒蛇", kind := .monster { level := 2, atk := 400, dfn := 450, race := .pyro, attr := .earth, normal := true, series := ["Recolored counterpart"] } }
 
 /-- 炎狱护卫龙（Flamvell Guard）· 炎属性 · 龙族 · 1 星 · 攻 100 / 守 2000 · 调整 · 通常怪兽 · 密码 21615956 -/
 def flamvellGuard : Card :=
-  { name := "炎狱护卫龙", kind := .monster { level := 1, atk := 100, dfn := 2000, race := .dragon, attr := .fire, normal := true } }
+  { name := "炎狱护卫龙", kind := .monster { level := 1, atk := 100, dfn := 2000, race := .dragon, attr := .fire, normal := true, series := ["Flamvell"] } }
 
 /-- 飞鱼（Flying Fish）· 风属性 · 鱼族 · 4 星 · 攻 800 / 守 500 · 通常怪兽 · 密码 31987274 -/
 def flyingFish : Card :=
@@ -864,7 +864,7 @@ def flyingKamakiri2 : Card :=
 
 /-- 飞企鹅（Flying Penguin）· 水属性 · 水族 · 4 星 · 攻 1200 / 守 1000 · 通常怪兽 · 密码 5628232 -/
 def flyingPenguin : Card :=
-  { name := "飞企鹅", kind := .monster { level := 4, atk := 1200, dfn := 1000, race := .aqua, attr := .water, normal := true } }
+  { name := "飞企鹅", kind := .monster { level := 4, atk := 1200, dfn := 1000, race := .aqua, attr := .water, normal := true, series := ["Penguin"] } }
 
 /-- 杀人熊猫（Frenzied Panda）· 地属性 · 兽族 · 4 星 · 攻 1200 / 守 1000 · 通常怪兽 · 密码 98818516 -/
 def frenziedPanda : Card :=
@@ -880,23 +880,23 @@ def fungiOfTheMusk : Card :=
 
 /-- 齿轮战士（Gadget Soldier）· 炎属性 · 机械族 · 6 星 · 攻 1800 / 守 2000 · 通常怪兽 · 密码 86281779 -/
 def gadgetSoldier : Card :=
-  { name := "齿轮战士", kind := .monster { level := 6, atk := 1800, dfn := 2000, race := .machine, attr := .fire, normal := true } }
+  { name := "齿轮战士", kind := .monster { level := 6, atk := 1800, dfn := 2000, race := .machine, attr := .fire, normal := true, series := ["Gadget"] } }
 
 /-- 魔蜥义豪（Gagagigo）· 水属性 · 爬虫类族 · 4 星 · 攻 1850 / 守 1000 · 通常怪兽 · 密码 49003308 -/
 def gagagigo : Card :=
-  { name := "魔蜥义豪", kind := .monster { level := 4, atk := 1850, dfn := 1000, race := .reptile, attr := .water, normal := true } }
+  { name := "魔蜥义豪", kind := .monster { level := 4, atk := 1850, dfn := 1000, race := .reptile, attr := .water, normal := true, series := ["Gigo"] } }
 
 /-- 暗黑骑士 盖亚（Gaia The Fierce Knight）· 地属性 · 战士族 · 7 星 · 攻 2300 / 守 2100 · 通常怪兽 · 密码 6368038 -/
 def gaiaTheFierceKnight : Card :=
-  { name := "暗黑骑士 盖亚", kind := .monster { level := 7, atk := 2300, dfn := 2100, race := .warrior, attr := .earth, normal := true } }
+  { name := "暗黑骑士 盖亚", kind := .monster { level := 7, atk := 2300, dfn := 2100, race := .warrior, attr := .earth, normal := true, series := ["Gaia The Fierce Knight"] } }
 
 /-- 银河海蛇（Galaxy Serpent）· 光属性 · 龙族 · 2 星 · 攻 1000 / 守 0 · 调整 · 通常怪兽 · 密码 11066358 -/
 def galaxySerpent : Card :=
-  { name := "银河海蛇", kind := .monster { level := 2, atk := 1000, dfn := 0, race := .dragon, attr := .light, normal := true } }
+  { name := "银河海蛇", kind := .monster { level := 2, atk := 1000, dfn := 0, race := .dragon, attr := .light, normal := true, series := ["Galaxy"] } }
 
 /-- 磁石战士γ（Gamma The Magnet Warrior）· 地属性 · 岩石族 · 4 星 · 攻 1500 / 守 1800 · 通常怪兽 · 密码 11549357 -/
 def gammaTheMagnetWarrior : Card :=
-  { name := "磁石战士γ", kind := .monster { level := 4, atk := 1500, dfn := 1800, race := .rock, attr := .earth, normal := true } }
+  { name := "磁石战士γ", kind := .monster { level := 4, atk := 1500, dfn := 1800, race := .rock, attr := .earth, normal := true, series := ["Magnet", "Magnet Warrior", "Warrior"] } }
 
 /-- 蟹蛛（Ganigumo）· 地属性 · 昆虫族 · 2 星 · 攻 600 / 守 800 · 通常怪兽 · 密码 34536276 -/
 def ganigumo : Card :=
@@ -924,27 +924,27 @@ def gatekeeper : Card :=
 
 /-- 幻兽王 加泽尔（Gazelle the King of Mythical Beasts）· 地属性 · 兽族 · 4 星 · 攻 1500 / 守 1200 · 通常怪兽 · 密码 5818798 -/
 def gazelleTheKingOfMythicalBeasts : Card :=
-  { name := "幻兽王 加泽尔", kind := .monster { level := 4, atk := 1500, dfn := 1200, race := .beast, attr := .earth, normal := true } }
+  { name := "幻兽王 加泽尔", kind := .monster { level := 4, atk := 1500, dfn := 1200, race := .beast, attr := .earth, normal := true, series := ["Chimera", "Phantom Beast"] } }
 
 /-- 宝石骑士·白晶（Gem-Knight Crystal）· 地属性 · 岩石族 · 7 星 · 攻 2450 / 守 1950 · 通常怪兽 · 密码 76908448 -/
 def gemKnightCrystal : Card :=
-  { name := "宝石骑士·白晶", kind := .monster { level := 7, atk := 2450, dfn := 1950, race := .rock, attr := .earth, normal := true } }
+  { name := "宝石骑士·白晶", kind := .monster { level := 7, atk := 2450, dfn := 1950, race := .rock, attr := .earth, normal := true, series := ["Gem-", "Gem-Knight"] } }
 
 /-- 宝石骑士·红榴（Gem-Knight Garnet）· 地属性 · 炎族 · 4 星 · 攻 1900 / 守 0 · 通常怪兽 · 密码 91731841 -/
 def gemKnightGarnet : Card :=
-  { name := "宝石骑士·红榴", kind := .monster { level := 4, atk := 1900, dfn := 0, race := .pyro, attr := .earth, normal := true } }
+  { name := "宝石骑士·红榴", kind := .monster { level := 4, atk := 1900, dfn := 0, race := .pyro, attr := .earth, normal := true, series := ["Gem-", "Gem-Knight"] } }
 
 /-- 宝石骑士·小琉（Gem-Knight Lapis）· 地属性 · 岩石族 · 3 星 · 攻 1200 / 守 100 · 通常怪兽 · 密码 99645428 -/
 def gemKnightLapis : Card :=
-  { name := "宝石骑士·小琉", kind := .monster { level := 3, atk := 1200, dfn := 100, race := .rock, attr := .earth, normal := true } }
+  { name := "宝石骑士·小琉", kind := .monster { level := 3, atk := 1200, dfn := 100, race := .rock, attr := .earth, normal := true, series := ["Gem-", "Gem-Knight"] } }
 
 /-- 宝石骑士·青玉（Gem-Knight Sapphire）· 地属性 · 水族 · 4 星 · 攻 0 / 守 2100 · 通常怪兽 · 密码 27126980 -/
 def gemKnightSapphire : Card :=
-  { name := "宝石骑士·青玉", kind := .monster { level := 4, atk := 0, dfn := 2100, race := .aqua, attr := .earth, normal := true } }
+  { name := "宝石骑士·青玉", kind := .monster { level := 4, atk := 0, dfn := 2100, race := .aqua, attr := .earth, normal := true, series := ["Gem-", "Gem-Knight"] } }
 
 /-- 宝石骑士·黄碧（Gem-Knight Tourmaline）· 地属性 · 雷族 · 4 星 · 攻 1600 / 守 1800 · 通常怪兽 · 密码 54620698 -/
 def gemKnightTourmaline : Card :=
-  { name := "宝石骑士·黄碧", kind := .monster { level := 4, atk := 1600, dfn := 1800, race := .thunder, attr := .earth, normal := true } }
+  { name := "宝石骑士·黄碧", kind := .monster { level := 4, atk := 1600, dfn := 1800, race := .thunder, attr := .earth, normal := true, series := ["Gem-", "Gem-Knight"] } }
 
 /-- 双生精灵（Gemini Elf）· 地属性 · 魔法师族 · 4 星 · 攻 1900 / 守 900 · 通常怪兽 · 密码 69140098 -/
 def geminiElf : Card :=
@@ -956,15 +956,15 @@ def geneWarpedWarwolf : Card :=
 
 /-- 次世代控制员（Genex Controller）· 暗属性 · 机械族 · 3 星 · 攻 1400 / 守 1200 · 调整 · 通常怪兽 · 密码 68505803 -/
 def genexController : Card :=
-  { name := "次世代控制员", kind := .monster { level := 3, atk := 1400, dfn := 1200, race := .machine, attr := .dark, normal := true } }
+  { name := "次世代控制员", kind := .monster { level := 3, atk := 1400, dfn := 1200, race := .machine, attr := .dark, normal := true, series := ["Genex"] } }
 
 /-- 戏法师（Genin）· 光属性 · 魔法师族 · 3 星 · 攻 600 / 守 900 · 通常怪兽 · 密码 49370026 -/
 def genin : Card :=
-  { name := "戏法师", kind := .monster { level := 3, atk := 600, dfn := 900, race := .spellcaster, attr := .light, normal := true } }
+  { name := "戏法师", kind := .monster { level := 3, atk := 600, dfn := 900, race := .spellcaster, attr := .light, normal := true, series := ["Fan-Made Cards"] } }
 
 /-- 贪食的食尸鬼（Ghoul with an Appetite）· 暗属性 · 不死族 · 4 星 · 攻 1600 / 守 1200 · 通常怪兽 · 密码 95265975 -/
 def ghoulWithAnAppetite : Card :=
-  { name := "贪食的食尸鬼", kind := .monster { level := 4, atk := 1600, dfn := 1200, race := .zombie, attr := .dark, normal := true } }
+  { name := "贪食的食尸鬼", kind := .monster { level := 4, atk := 1600, dfn := 1200, race := .zombie, attr := .dark, normal := true, series := ["Recolored counterpart"] } }
 
 /-- 吸血跳蚤（Giant Flea）· 地属性 · 昆虫族 · 4 星 · 攻 1500 / 守 1200 · 通常怪兽 · 密码 41762634 -/
 def giantFlea : Card :=
@@ -980,7 +980,7 @@ def giantRedSeasnake : Card :=
 
 /-- 冻土带的大蝎（Giant Scorpion of the Tundra）· 地属性 · 昆虫族 · 3 星 · 攻 1100 / 守 1000 · 通常怪兽 · 密码 41403766 -/
 def giantScorpionOfTheTundra : Card :=
-  { name := "冻土带的大蝎", kind := .monster { level := 3, atk := 1100, dfn := 1000, race := .insect, attr := .earth, normal := true } }
+  { name := "冻土带的大蝎", kind := .monster { level := 3, atk := 1100, dfn := 1000, race := .insect, attr := .earth, normal := true, series := ["Recolored counterpart"] } }
 
 /-- 岩石巨兵（Giant Soldier of Stone）· 地属性 · 岩石族 · 3 星 · 攻 1300 / 守 2000 · 通常怪兽 · 密码 13039848 -/
 def giantSoldierOfStone : Card :=
@@ -988,11 +988,11 @@ def giantSoldierOfStone : Card :=
 
 /-- 食火的大龟（Giant Turtle Who Feeds on Flames）· 水属性 · 水族 · 5 星 · 攻 1400 / 守 1800 · 通常怪兽 · 密码 96981563 -/
 def giantTurtleWhoFeedsOnFlames : Card :=
-  { name := "食火的大龟", kind := .monster { level := 5, atk := 1400, dfn := 1800, race := .aqua, attr := .water, normal := true } }
+  { name := "食火的大龟", kind := .monster { level := 5, atk := 1400, dfn := 1800, race := .aqua, attr := .water, normal := true, series := ["Recolored counterpart"] } }
 
 /-- 歧蜥·魔蜥义豪（Giga Gagagigo）· 水属性 · 爬虫类族 · 5 星 · 攻 2450 / 守 1500 · 通常怪兽 · 密码 43793530 -/
 def gigaGagagigo : Card :=
-  { name := "歧蜥·魔蜥义豪", kind := .monster { level := 5, atk := 2450, dfn := 1500, race := .reptile, attr := .water, normal := true } }
+  { name := "歧蜥·魔蜥义豪", kind := .monster { level := 5, atk := 2450, dfn := 1500, race := .reptile, attr := .water, normal := true, series := ["Gigo"] } }
 
 /-- 高科技狼（Giga-Tech Wolf）· 炎属性 · 机械族 · 4 星 · 攻 1200 / 守 1400 · 通常怪兽 · 密码 8471389 -/
 def gigaTechWolf : Card :=
@@ -1004,7 +1004,7 @@ def giganto : Card :=
 
 /-- 义豪灵蜥（Gigobyte）· 水属性 · 爬虫类族 · 1 星 · 攻 350 / 守 300 · 通常怪兽 · 密码 53776525 -/
 def gigobyte : Card :=
-  { name := "义豪灵蜥", kind := .monster { level := 1, atk := 350, dfn := 300, race := .reptile, attr := .water, normal := true } }
+  { name := "义豪灵蜥", kind := .monster { level := 1, atk := 350, dfn := 300, race := .reptile, attr := .water, normal := true, series := ["Gigo"] } }
 
 /-- 屠杀巨灵（Gil Garth）· 暗属性 · 恶魔族 · 4 星 · 攻 1800 / 守 1200 · 通常怪兽 · 密码 38445524 -/
 def gilGarth : Card :=
@@ -1016,15 +1016,15 @@ def girochinKuwagata : Card :=
 
 /-- 剑斗兽 独眼斗（Gladiator Beast Andal）· 地属性 · 兽战士族 · 4 星 · 攻 1900 / 守 1500 · 通常怪兽 · 密码 90582719 -/
 def gladiatorBeastAndal : Card :=
-  { name := "剑斗兽 独眼斗", kind := .monster { level := 4, atk := 1900, dfn := 1500, race := .beastWarrior, attr := .earth, normal := true } }
+  { name := "剑斗兽 独眼斗", kind := .monster { level := 4, atk := 1900, dfn := 1500, race := .beastWarrior, attr := .earth, normal := true, series := ["Gladiator", "Gladiator Beast"] } }
 
 /-- 落空哥布林（Goblin Calligrapher）· 暗属性 · 恶魔族 · 1 星 · 攻 400 / 守 400 · 通常怪兽 · 密码 12057781 -/
 def goblinCalligrapher : Card :=
-  { name := "落空哥布林", kind := .monster { level := 1, atk := 400, dfn := 400, race := .fiend, attr := .dark, normal := true } }
+  { name := "落空哥布林", kind := .monster { level := 1, atk := 400, dfn := 400, race := .fiend, attr := .dark, normal := true, series := ["Goblin"] } }
 
 /-- 巨歧蜥·魔蜥义豪（Gogiga Gagagigo）· 水属性 · 爬虫类族 · 8 星 · 攻 2950 / 守 2800 · 通常怪兽 · 密码 39674352 -/
 def gogigaGagagigo : Card :=
-  { name := "巨歧蜥·魔蜥义豪", kind := .monster { level := 8, atk := 2950, dfn := 2800, race := .reptile, attr := .water, normal := true } }
+  { name := "巨歧蜥·魔蜥义豪", kind := .monster { level := 8, atk := 2950, dfn := 2800, race := .reptile, attr := .water, normal := true, series := ["Gigo"] } }
 
 /-- 蟑螂球（Gokibore）· 地属性 · 昆虫族 · 4 星 · 攻 1200 / 守 1400 · 通常怪兽 · 密码 15367030 -/
 def gokibore : Card :=
@@ -1040,11 +1040,11 @@ def gorgonEgg : Card :=
 
 /-- 超时空战斗机 V形蛇（Gradius）· 光属性 · 机械族 · 4 星 · 攻 1200 / 守 800 · 通常怪兽 · 密码 10992251 -/
 def gradius : Card :=
-  { name := "超时空战斗机 V形蛇", kind := .monster { level := 4, atk := 1200, dfn := 800, race := .machine, attr := .light, normal := true } }
+  { name := "超时空战斗机 V形蛇", kind := .monster { level := 4, atk := 1200, dfn := 800, race := .machine, attr := .light, normal := true, series := ["Konami Arcade Games"] } }
 
 /-- 假面咒术师 诅咒之喉（Grand Tiki Elder）· 暗属性 · 恶魔族 · 4 星 · 攻 1500 / 守 800 · 通常怪兽 · 密码 13676474 -/
 def grandTikiElder : Card :=
-  { name := "假面咒术师 诅咒之喉", kind := .monster { level := 4, atk := 1500, dfn := 800, race := .fiend, attr := .dark, normal := true } }
+  { name := "假面咒术师 诅咒之喉", kind := .monster { level := 4, atk := 1500, dfn := 800, race := .fiend, attr := .dark, normal := true, series := ["Mask"] } }
 
 /-- 捕猎蛇（Grappler）· 水属性 · 爬虫类族 · 4 星 · 攻 1300 / 守 1200 · 通常怪兽 · 密码 2906250 -/
 def grappler : Card :=
@@ -1060,7 +1060,7 @@ def greatAngus : Card :=
 
 /-- 大嘴（Great Bill）· 地属性 · 兽族 · 4 星 · 攻 1250 / 守 1300 · 通常怪兽 · 密码 55691901 -/
 def greatBill : Card :=
-  { name := "大嘴", kind := .monster { level := 4, atk := 1250, dfn := 1300, race := .beast, attr := .earth, normal := true } }
+  { name := "大嘴", kind := .monster { level := 4, atk := 1250, dfn := 1300, race := .beast, attr := .earth, normal := true, series := ["Recolored counterpart"] } }
 
 /-- 大白鲨（Great White）· 水属性 · 鱼族 · 4 星 · 攻 1600 / 守 800 · 通常怪兽 · 密码 13429800 -/
 def greatWhite : Card :=
@@ -1076,11 +1076,11 @@ def griffore : Card :=
 
 /-- 陆战型战斗艇（Ground Attacker Bugroth）· 地属性 · 机械族 · 4 星 · 攻 1500 / 守 1000 · 通常怪兽 · 密码 58314394 -/
 def groundAttackerBugroth : Card :=
-  { name := "陆战型战斗艇", kind := .monster { level := 4, atk := 1500, dfn := 1000, race := .machine, attr := .earth, normal := true } }
+  { name := "陆战型战斗艇", kind := .monster { level := 4, atk := 1500, dfn := 1000, race := .machine, attr := .earth, normal := true, series := ["Bugroth"] } }
 
 /-- 杀人污泥（Gruesome Goo）· 水属性 · 水族 · 3 星 · 攻 1300 / 守 700 · 通常怪兽 · 密码 65623423 -/
 def gruesomeGoo : Card :=
-  { name := "杀人污泥", kind := .monster { level := 3, atk := 1300, dfn := 700, race := .aqua, attr := .water, normal := true } }
+  { name := "杀人污泥", kind := .monster { level := 3, atk := 1300, dfn := 700, race := .aqua, attr := .water, normal := true, series := ["Recolored counterpart"] } }
 
 /-- 冥界的番人（Guardian of the Labyrinth）· 地属性 · 战士族 · 4 星 · 攻 1000 / 守 1200 · 通常怪兽 · 密码 89272878 -/
 def guardianOfTheLabyrinth : Card :=
@@ -1088,15 +1088,15 @@ def guardianOfTheLabyrinth : Card :=
 
 /-- 王室前的守护者（Guardian of the Throne Room）· 光属性 · 机械族 · 4 星 · 攻 1650 / 守 1600 · 通常怪兽 · 密码 47879985 -/
 def guardianOfTheThroneRoom : Card :=
-  { name := "王室前的守护者", kind := .monster { level := 4, atk := 1650, dfn := 1600, race := .machine, attr := .light, normal := true } }
+  { name := "王室前的守护者", kind := .monster { level := 4, atk := 1650, dfn := 1600, race := .machine, attr := .light, normal := true, series := ["Guardian"] } }
 
 /-- 守护龙 朱斯提亚（Guardragon Justicia）· 水属性 · 龙族 · 2 星 · 攻 0 / 守 2100 · 调整 · 通常怪兽 · 密码 11012154 -/
 def guardragonJusticia : Card :=
-  { name := "守护龙 朱斯提亚", kind := .monster { level := 2, atk := 0, dfn := 2100, race := .dragon, attr := .water, normal := true } }
+  { name := "守护龙 朱斯提亚", kind := .monster { level := 2, atk := 0, dfn := 2100, race := .dragon, attr := .water, normal := true, series := ["Guardragon"] } }
 
 /-- 舍利军贯（Gunkan Suship Shari）· 炎属性 · 水族 · 4 星 · 攻 2000 / 守 0 · 通常怪兽 · 密码 24639891 -/
 def gunkanSushipShari : Card :=
-  { name := "舍利军贯", kind := .monster { level := 4, atk := 2000, dfn := 0, race := .aqua, attr := .fire, normal := true } }
+  { name := "舍利军贯", kind := .monster { level := 4, atk := 2000, dfn := 0, race := .aqua, attr := .fire, normal := true, series := ["Gunkan"] } }
 
 /-- 逆转之女神（Gyakutenno Megami）· 光属性 · 天使族 · 6 星 · 攻 1800 / 守 2000 · 通常怪兽 · 密码 31122090 -/
 def gyakutennoMegami : Card :=
@@ -1112,15 +1112,15 @@ def happyLover : Card :=
 
 /-- 坚硬铠甲（Hard Armor）· 地属性 · 战士族 · 3 星 · 攻 300 / 守 1200 · 通常怪兽 · 密码 20060230 -/
 def hardArmor : Card :=
-  { name := "坚硬铠甲", kind := .monster { level := 3, atk := 300, dfn := 1200, race := .warrior, attr := .earth, normal := true } }
+  { name := "坚硬铠甲", kind := .monster { level := 3, atk := 300, dfn := 1200, race := .warrior, attr := .earth, normal := true, series := ["Fan-Made Cards"] } }
 
 /-- 鹰身少女（Harpie Girl）· 风属性 · 鸟兽族 · 2 星 · 攻 500 / 守 500 · 通常怪兽 · 密码 34100324 -/
 def harpieGirl : Card :=
-  { name := "鹰身少女", kind := .monster { level := 2, atk := 500, dfn := 500, race := .wingedBeast, attr := .wind, normal := true } }
+  { name := "鹰身少女", kind := .monster { level := 2, atk := 500, dfn := 500, race := .wingedBeast, attr := .wind, normal := true, series := ["Harpie"] } }
 
 /-- 鹰身女郎（Harpie Lady）· 风属性 · 鸟兽族 · 4 星 · 攻 1300 / 守 1400 · 通常怪兽 · 密码 76812113 -/
 def harpieLady : Card :=
-  { name := "鹰身女郎", kind := .monster { level := 4, atk := 1300, dfn := 1400, race := .wingedBeast, attr := .wind, normal := true } }
+  { name := "鹰身女郎", kind := .monster { level := 4, atk := 1300, dfn := 1400, race := .wingedBeast, attr := .wind, normal := true, series := ["Harpie", "Harpie Lady"] } }
 
 /-- 无头骑士（Headless Knight）· 地属性 · 恶魔族 · 4 星 · 攻 1450 / 守 1700 · 通常怪兽 · 密码 5434080 -/
 def headlessKnight : Card :=
@@ -1136,15 +1136,15 @@ def heroOfTheEast : Card :=
 
 /-- 响女（Hibikime）· 地属性 · 战士族 · 4 星 · 攻 1450 / 守 1000 · 通常怪兽 · 密码 64501875 -/
 def hibikime : Card :=
-  { name := "响女", kind := .monster { level := 4, atk := 1450, dfn := 1000, race := .warrior, attr := .earth, normal := true } }
+  { name := "响女", kind := .monster { level := 4, atk := 1450, dfn := 1000, race := .warrior, attr := .earth, normal := true, series := ["Recolored counterpart"] } }
 
 /-- 神龙之圣刻印（Hieratic Seal of the Sun Dragon Overlord）· 光属性 · 龙族 · 8 星 · 攻 0 / 守 0 · 通常怪兽 · 密码 13140300 -/
 def hieraticSealOfTheSunDragonOverlord : Card :=
-  { name := "神龙之圣刻印", kind := .monster { level := 8, atk := 0, dfn := 0, race := .dragon, attr := .light, normal := true } }
+  { name := "神龙之圣刻印", kind := .monster { level := 8, atk := 0, dfn := 0, race := .dragon, attr := .light, normal := true, series := ["Hieratic"] } }
 
 /-- 满潮鱼人（High Tide Gyojin）· 水属性 · 水族 · 4 星 · 攻 1650 / 守 1300 · 通常怪兽 · 密码 54579801 -/
 def highTideGyojin : Card :=
-  { name := "满潮鱼人", kind := .monster { level := 4, atk := 1650, dfn := 1300, race := .aqua, attr := .water, normal := true } }
+  { name := "满潮鱼人", kind := .monster { level := 4, atk := 1650, dfn := 1300, race := .aqua, attr := .water, normal := true, series := ["Recolored counterpart"] } }
 
 /-- 史汀（Hinotama Soul）· 炎属性 · 炎族 · 2 星 · 攻 600 / 守 500 · 通常怪兽 · 密码 96851799 -/
 def hinotamaSoul : Card :=
@@ -1172,7 +1172,7 @@ def hourglassOfLife : Card :=
 
 /-- 人形史莱姆（Humanoid Slime）· 水属性 · 水族 · 4 星 · 攻 800 / 守 2000 · 通常怪兽 · 密码 46821314 -/
 def humanoidSlime : Card :=
-  { name := "人形史莱姆", kind := .monster { level := 4, atk := 800, dfn := 2000, race := .aqua, attr := .water, normal := true } }
+  { name := "人形史莱姆", kind := .monster { level := 4, atk := 800, dfn := 2000, race := .aqua, attr := .water, normal := true, series := ["Slime"] } }
 
 /-- 猎龙（Hunter Dragon）· 暗属性 · 龙族 · 3 星 · 攻 1700 / 守 100 · 通常怪兽 · 密码 96005454 -/
 def hunterDragon : Card :=
@@ -1180,7 +1180,7 @@ def hunterDragon : Card :=
 
 /-- 猎手蜘蛛（Hunter Spider）· 地属性 · 昆虫族 · 5 星 · 攻 1600 / 守 1400 · 通常怪兽 · 密码 80141480 -/
 def hunterSpider : Card :=
-  { name := "猎手蜘蛛", kind := .monster { level := 5, atk := 1600, dfn := 1400, race := .insect, attr := .earth, normal := true } }
+  { name := "猎手蜘蛛", kind := .monster { level := 5, atk := 1600, dfn := 1400, race := .insect, attr := .earth, normal := true, series := ["Recolored counterpart", "Spider"] } }
 
 /-- 飓风怪（Hurricail）· 风属性 · 魔法师族 · 2 星 · 攻 900 / 守 200 · 通常怪兽 · 密码 15042735 -/
 def hurricail : Card :=
@@ -1192,11 +1192,11 @@ def hyo : Card :=
 
 /-- 兵主部（Hyosube）· 水属性 · 水族 · 4 星 · 攻 1500 / 守 900 · 通常怪兽 · 密码 2118022 -/
 def hyosube : Card :=
-  { name := "兵主部", kind := .monster { level := 4, atk := 1500, dfn := 900, race := .aqua, attr := .water, normal := true } }
+  { name := "兵主部", kind := .monster { level := 4, atk := 1500, dfn := 900, race := .aqua, attr := .water, normal := true, series := ["Recolored counterpart"] } }
 
 /-- 钻石龙（Hyozanryu）· 光属性 · 龙族 · 7 星 · 攻 2100 / 守 2800 · 通常怪兽 · 密码 62397231 -/
 def hyozanryu : Card :=
-  { name := "钻石龙", kind := .monster { level := 7, atk := 2100, dfn := 2800, race := .dragon, attr := .light, normal := true } }
+  { name := "钻石龙", kind := .monster { level := 7, atk := 2100, dfn := 2800, race := .dragon, attr := .light, normal := true, series := ["Gem Dragon"] } }
 
 /-- 冻水（Ice Water）· 水属性 · 水族 · 3 星 · 攻 1150 / 守 900 · 通常怪兽 · 密码 20848593 -/
 def iceWater : Card :=
@@ -1208,7 +1208,7 @@ def ignihorseDragonis : Card :=
 
 /-- 塞壬（Ill Witch）· 光属性 · 魔法师族 · 5 星 · 攻 1600 / 守 1500 · 通常怪兽 · 密码 81686058 -/
 def illWitch : Card :=
-  { name := "塞壬", kind := .monster { level := 5, atk := 1600, dfn := 1500, race := .spellcaster, attr := .light, normal := true } }
+  { name := "塞壬", kind := .monster { level := 5, atk := 1600, dfn := 1500, race := .spellcaster, attr := .light, normal := true, series := ["Recolored counterpart"] } }
 
 /-- 无脸幻想师（Illusionist Faceless Mage）· 暗属性 · 魔法师族 · 5 星 · 攻 1200 / 守 2200 · 通常怪兽 · 密码 28546905 -/
 def illusionistFacelessMage : Card :=
@@ -1216,15 +1216,15 @@ def illusionistFacelessMage : Card :=
 
 /-- 大木人18（Inpachi）· 地属性 · 机械族 · 4 星 · 攻 1600 / 守 1900 · 通常怪兽 · 密码 97923414 -/
 def inpachi : Card :=
-  { name := "大木人18", kind := .monster { level := 4, atk := 1600, dfn := 1900, race := .machine, attr := .earth, normal := true } }
+  { name := "大木人18", kind := .monster { level := 4, atk := 1600, dfn := 1900, race := .machine, attr := .earth, normal := true, series := ["Inpachi"] } }
 
 /-- 甲虫装甲骑士（Insect Knight）· 地属性 · 昆虫族 · 4 星 · 攻 1900 / 守 1500 · 通常怪兽 · 密码 35052053 -/
 def insectKnight : Card :=
-  { name := "甲虫装甲骑士", kind := .monster { level := 4, atk := 1900, dfn := 1500, race := .insect, attr := .earth, normal := true } }
+  { name := "甲虫装甲骑士", kind := .monster { level := 4, atk := 1900, dfn := 1500, race := .insect, attr := .earth, normal := true, series := ["Indestructible Insects"] } }
 
 /-- 来自异次元的侵略者（Invader from Another Dimension）· 暗属性 · 恶魔族 · 4 星 · 攻 950 / 守 1400 · 通常怪兽 · 密码 28450915 -/
 def invaderFromAnotherDimension : Card :=
-  { name := "来自异次元的侵略者", kind := .monster { level := 4, atk := 950, dfn := 1400, race := .fiend, attr := .dark, normal := true } }
+  { name := "来自异次元的侵略者", kind := .monster { level := 4, atk := 950, dfn := 1400, race := .fiend, attr := .dark, normal := true, series := ["D.D.", "Recolored counterpart"] } }
 
 /-- 岛龟（Island Turtle）· 水属性 · 水族 · 4 星 · 攻 1100 / 守 2000 · 通常怪兽 · 密码 4042268 -/
 def islandTurtle : Card :=
@@ -1232,7 +1232,7 @@ def islandTurtle : Card :=
 
 /-- 卫兵骑士（Jack's Knight）· 光属性 · 战士族 · 5 星 · 攻 1900 / 守 1000 · 通常怪兽 · 密码 90876561 -/
 def jacksKnight : Card :=
-  { name := "卫兵骑士", kind := .monster { level := 5, atk := 1900, dfn := 1000, race := .warrior, attr := .light, normal := true } }
+  { name := "卫兵骑士", kind := .monster { level := 5, atk := 1900, dfn := 1000, race := .warrior, attr := .light, normal := true, series := ["Three Musketeers of Face Cards"] } }
 
 /-- 水母（Jellyfish）· 水属性 · 水族 · 4 星 · 攻 1200 / 守 1500 · 通常怪兽 · 密码 14851496 -/
 def jellyfish : Card :=
@@ -1260,7 +1260,7 @@ def kabazauls : Card :=
 
 /-- 紫炎的影武者（Kagemusha of the Blue Flame）· 地属性 · 战士族 · 2 星 · 攻 800 / 守 400 · 通常怪兽 · 密码 15401633 -/
 def kagemushaOfTheBlueFlame : Card :=
-  { name := "紫炎的影武者", kind := .monster { level := 2, atk := 800, dfn := 400, race := .warrior, attr := .earth, normal := true } }
+  { name := "紫炎的影武者", kind := .monster { level := 2, atk := 800, dfn := 400, race := .warrior, attr := .earth, normal := true, series := ["Shien"] } }
 
 /-- 暗影战士（Kageningen）· 暗属性 · 战士族 · 2 星 · 攻 800 / 守 600 · 通常怪兽 · 密码 80600490 -/
 def kageningen : Card :=
@@ -1268,7 +1268,7 @@ def kageningen : Card :=
 
 /-- 海龙神（Kairyu-Shin）· 水属性 · 海龙族 · 5 星 · 攻 1800 / 守 1500 · 通常怪兽 · 密码 76634149 -/
 def kairyuShin : Card :=
-  { name := "海龙神", kind := .monster { level := 5, atk := 1800, dfn := 1500, race := .seaSerpent, attr := .water, normal := true } }
+  { name := "海龙神", kind := .monster { level := 5, atk := 1800, dfn := 1500, race := .seaSerpent, attr := .water, normal := true, series := ["Kairyu-Shin"] } }
 
 /-- 螳螂杀手（Kamakiriman）· 地属性 · 昆虫族 · 4 星 · 攻 1150 / 守 1400 · 通常怪兽 · 密码 68928540 -/
 def kamakiriman : Card :=
@@ -1304,7 +1304,7 @@ def keyMace : Card :=
 
 /-- 心锁妖精（Key Mace #2）· 暗属性 · 恶魔族 · 4 星 · 攻 1050 / 守 1200 · 通常怪兽 · 密码 20541432 -/
 def keyMace2 : Card :=
-  { name := "心锁妖精", kind := .monster { level := 4, atk := 1050, dfn := 1200, race := .fiend, attr := .dark, normal := true } }
+  { name := "心锁妖精", kind := .monster { level := 4, atk := 1050, dfn := 1200, race := .fiend, attr := .dark, normal := true, series := ["Recolored counterpart"] } }
 
 /-- 杀人蜂（Killer Needle）· 风属性 · 昆虫族 · 4 星 · 攻 1200 / 守 1000 · 通常怪兽 · 密码 88979991 -/
 def killerNeedle : Card :=
@@ -1316,7 +1316,7 @@ def kingFog : Card :=
 
 /-- 暗魔界的霸王（King of Yamimakai）· 暗属性 · 恶魔族 · 5 星 · 攻 2000 / 守 1530 · 通常怪兽 · 密码 69455834 -/
 def kingOfYamimakai : Card :=
-  { name := "暗魔界的霸王", kind := .monster { level := 5, atk := 2000, dfn := 1530, race := .fiend, attr := .dark, normal := true } }
+  { name := "暗魔界的霸王", kind := .monster { level := 5, atk := 2000, dfn := 1530, race := .fiend, attr := .dark, normal := true, series := ["PaniK's monsters"] } }
 
 /-- 核成守护者（Koa'ki Meiru Guardian）· 地属性 · 岩石族 · 4 星 · 攻 1900 / 守 1200 · 效果怪兽 · 密码 45041488 · 诱发即时效果
 
@@ -1325,7 +1325,7 @@ def kingOfYamimakai : Card :=
 
 During each of your End Phases, destroy this card unless you send 1 "Iron Core of Koa'ki Meiru" from your hand to the GY or reveal 1 Rock monster in your hand. When a monster effect is activated (Quick Effect): You can Tribute this card; negate the activation, and if you do, destroy that monster. -/
 def koakiMeiruGuardian : Card :=
-  { name := "核成守护者", kind := .monster { level := 4, atk := 1900, dfn := 1200, race := .rock, attr := .earth, quick := some { trigger := (.monsterEffect false), effect := .negateActivation false, tribute := true } } }
+  { name := "核成守护者", kind := .monster { level := 4, atk := 1900, dfn := 1200, race := .rock, attr := .earth, series := ["Koa'ki Meiru", "Guardian"], quick := some { trigger := (.monsterEffect false), effect := .negateActivation false, tribute := true } } }
 
 /-- 魔物狩人（Kojikocy）· 地属性 · 战士族 · 4 星 · 攻 1500 / 守 1200 · 通常怪兽 · 密码 1184620 -/
 def kojikocy : Card :=
@@ -1373,19 +1373,19 @@ def laMoon : Card :=
 
 /-- 拉长石龙（Labradorite Dragon）· 暗属性 · 龙族 · 6 星 · 攻 0 / 守 2400 · 调整 · 通常怪兽 · 密码 62514770 -/
 def labradoriteDragon : Card :=
-  { name := "拉长石龙", kind := .monster { level := 6, atk := 0, dfn := 2400, race := .dragon, attr := .dark, normal := true } }
+  { name := "拉长石龙", kind := .monster { level := 6, atk := 0, dfn := 2400, race := .dragon, attr := .dark, normal := true, series := ["Gem Dragon"] } }
 
 /-- 迷宫壁（Labyrinth Wall）· 地属性 · 岩石族 · 5 星 · 攻 0 / 守 3000 · 通常怪兽 · 密码 67284908 -/
 def labyrinthWall : Card :=
-  { name := "迷宫壁", kind := .monster { level := 5, atk := 0, dfn := 3000, race := .rock, attr := .earth, normal := true } }
+  { name := "迷宫壁", kind := .monster { level := 5, atk := 0, dfn := 3000, race := .rock, attr := .earth, normal := true, series := ["Labyrinth Wall"] } }
 
 /-- 高等女祭司（Lady of Faith）· 光属性 · 魔法师族 · 3 星 · 攻 1100 / 守 800 · 通常怪兽 · 密码 17358176 -/
 def ladyOfFaith : Card :=
-  { name := "高等女祭司", kind := .monster { level := 3, atk := 1100, dfn := 800, race := .spellcaster, attr := .light, normal := true } }
+  { name := "高等女祭司", kind := .monster { level := 3, atk := 1100, dfn := 800, race := .spellcaster, attr := .light, normal := true, series := ["Recolored counterpart"] } }
 
 /-- 拉瓦斯（Larvas）· 地属性 · 兽族 · 3 星 · 攻 800 / 守 1000 · 通常怪兽 · 密码 94675535 -/
 def larvas : Card :=
-  { name := "拉瓦斯", kind := .monster { level := 3, atk := 800, dfn := 1000, race := .beast, attr := .earth, normal := true } }
+  { name := "拉瓦斯", kind := .monster { level := 3, atk := 800, dfn := 1000, race := .beast, attr := .earth, normal := true, series := ["Fan-Made Cards"] } }
 
 /-- 笑花（Laughing Flower）· 地属性 · 植物族 · 2 星 · 攻 900 / 守 500 · 通常怪兽 · 密码 42591472 -/
 def laughingFlower : Card :=
@@ -1397,11 +1397,11 @@ def launcherSpider : Card :=
 
 /-- 被封印者的左腕（Left Arm of the Forbidden One）· 暗属性 · 魔法师族 · 1 星 · 攻 200 / 守 300 · 通常怪兽 · 密码 7902349 -/
 def leftArmOfTheForbiddenOne : Card :=
-  { name := "被封印者的左腕", kind := .monster { level := 1, atk := 200, dfn := 300, race := .spellcaster, attr := .dark, normal := true } }
+  { name := "被封印者的左腕", kind := .monster { level := 1, atk := 200, dfn := 300, race := .spellcaster, attr := .dark, normal := true, series := ["Forbidden One"] } }
 
 /-- 被封印者的左足（Left Leg of the Forbidden One）· 暗属性 · 魔法师族 · 1 星 · 攻 200 / 守 300 · 通常怪兽 · 密码 44519536 -/
 def leftLegOfTheForbiddenOne : Card :=
-  { name := "被封印者的左足", kind := .monster { level := 1, atk := 200, dfn := 300, race := .spellcaster, attr := .dark, normal := true } }
+  { name := "被封印者的左足", kind := .monster { level := 1, atk := 200, dfn := 300, race := .spellcaster, attr := .dark, normal := true, series := ["Forbidden One"] } }
 
 /-- 传说的决斗场（Legendary Dueling Field）· 地属性 · 机械族 · 5 星 · 攻 0 / 守 3000 · 通常怪兽 · 密码 55343172 -/
 def legendaryDuelingField : Card :=
@@ -1409,7 +1409,7 @@ def legendaryDuelingField : Card :=
 
 /-- 狮子男巫（Leo Wizard）· 地属性 · 魔法师族 · 5 星 · 攻 1350 / 守 1200 · 通常怪兽 · 密码 4392470 -/
 def leoWizard : Card :=
-  { name := "狮子男巫", kind := .monster { level := 5, atk := 1350, dfn := 1200, race := .spellcaster, attr := .earth, normal := true } }
+  { name := "狮子男巫", kind := .monster { level := 5, atk := 1350, dfn := 1200, race := .spellcaster, attr := .earth, normal := true, series := ["Recolored counterpart"] } }
 
 /-- 狮子王（Leogun）· 地属性 · 兽族 · 5 星 · 攻 1750 / 守 1550 · 通常怪兽 · 密码 10538007 -/
 def leogun : Card :=
@@ -1421,7 +1421,7 @@ def leotron : Card :=
 
 /-- 下级龙（Lesser Dragon）· 风属性 · 龙族 · 4 星 · 攻 1200 / 守 1000 · 通常怪兽 · 密码 55444629 -/
 def lesserDragon : Card :=
-  { name := "下级龙", kind := .monster { level := 4, atk := 1200, dfn := 1000, race := .dragon, attr := .wind, normal := true } }
+  { name := "下级龙", kind := .monster { level := 4, atk := 1200, dfn := 1000, race := .dragon, attr := .wind, normal := true, series := ["Recolored counterpart"] } }
 
 /-- 带来光明的使者 路西法（Light Bringer Lucifer）· 暗属性 · 天使族 · 6 星 · 攻 2600 / 守 1800 · 通常怪兽 · 密码 21251800 -/
 def lightBringerLucifer : Card :=
@@ -1433,7 +1433,7 @@ def lightningConger : Card :=
 
 /-- 液体兽（Liquid Beast）· 水属性 · 水族 · 3 星 · 攻 950 / 守 800 · 通常怪兽 · 密码 93108297 -/
 def liquidBeast : Card :=
-  { name := "液体兽", kind := .monster { level := 3, atk := 950, dfn := 800, race := .aqua, attr := .water, normal := true } }
+  { name := "液体兽", kind := .monster { level := 3, atk := 950, dfn := 800, race := .aqua, attr := .water, normal := true, series := ["Recolored counterpart"] } }
 
 /-- 青玉眼怪（Lisark）· 地属性 · 兽族 · 4 星 · 攻 1300 / 守 1300 · 通常怪兽 · 密码 55210709 -/
 def lisark : Card :=
@@ -1441,11 +1441,11 @@ def lisark : Card :=
 
 /-- 小霸王龙（Little D）· 地属性 · 恐龙族 · 3 星 · 攻 1100 / 守 700 · 通常怪兽 · 密码 42625254 -/
 def littleD : Card :=
-  { name := "小霸王龙", kind := .monster { level := 3, atk := 1100, dfn := 700, race := .dinosaur, attr := .earth, normal := true } }
+  { name := "小霸王龙", kind := .monster { level := 3, atk := 1100, dfn := 700, race := .dinosaur, attr := .earth, normal := true, series := ["Recolored counterpart"] } }
 
 /-- 有生命的花瓶（Living Vase）· 地属性 · 植物族 · 3 星 · 攻 900 / 守 1100 · 通常怪兽 · 密码 34320307 -/
 def livingVase : Card :=
-  { name := "有生命的花瓶", kind := .monster { level := 3, atk := 900, dfn := 1100, race := .plant, attr := .earth, normal := true } }
+  { name := "有生命的花瓶", kind := .monster { level := 3, atk := 900, dfn := 1100, race := .plant, attr := .earth, normal := true, series := ["Recolored counterpart"] } }
 
 /-- 蜥蜴兵（Lizard Soldier）· 风属性 · 龙族 · 3 星 · 攻 1100 / 守 800 · 通常怪兽 · 密码 20831168 -/
 def lizardSoldier : Card :=
@@ -1457,7 +1457,7 @@ def lordOfZemia : Card :=
 
 /-- 神灯魔人（Lord of the Lamp）· 暗属性 · 恶魔族 · 4 星 · 攻 1400 / 守 1200 · 通常怪兽 · 密码 99510761 -/
 def lordOfTheLamp : Card :=
-  { name := "神灯魔人", kind := .monster { level := 4, atk := 1400, dfn := 1200, race := .fiend, attr := .dark, normal := true } }
+  { name := "神灯魔人", kind := .monster { level := 4, atk := 1400, dfn := 1200, race := .fiend, attr := .dark, normal := true, series := ["Djinn"] } }
 
 /-- 神圣能量（Lucky Trinket）· 光属性 · 魔法师族 · 2 星 · 攻 600 / 守 800 · 通常怪兽 · 密码 3985011 -/
 def luckyTrinket : Card :=
@@ -1473,11 +1473,11 @@ def lunarRabbitOmajinai : Card :=
 
 /-- 蓝宝石龙（Luster Dragon）· 风属性 · 龙族 · 4 星 · 攻 1900 / 守 1600 · 通常怪兽 · 密码 11091375 -/
 def lusterDragon : Card :=
-  { name := "蓝宝石龙", kind := .monster { level := 4, atk := 1900, dfn := 1600, race := .dragon, attr := .wind, normal := true } }
+  { name := "蓝宝石龙", kind := .monster { level := 4, atk := 1900, dfn := 1600, race := .dragon, attr := .wind, normal := true, series := ["Gem Dragon"] } }
 
 /-- 绿宝石龙（Luster Dragon #2）· 风属性 · 龙族 · 6 星 · 攻 2400 / 守 1400 · 通常怪兽 · 密码 17658803 -/
 def lusterDragon2 : Card :=
-  { name := "绿宝石龙", kind := .monster { level := 6, atk := 2400, dfn := 1400, race := .dragon, attr := .wind, normal := true } }
+  { name := "绿宝石龙", kind := .monster { level := 6, atk := 2400, dfn := 1400, race := .dragon, attr := .wind, normal := true, series := ["Gem Dragon"] } }
 
 /-- 磁力战士1号（M-Warrior #1）· 地属性 · 战士族 · 3 星 · 攻 1000 / 守 500 · 通常怪兽 · 密码 56342351 -/
 def mWarrior1 : Card :=
@@ -1493,11 +1493,11 @@ def mabarrel : Card :=
 
 /-- 机器攻击者（Machine Attacker）· 地属性 · 机械族 · 5 星 · 攻 1600 / 守 1300 · 通常怪兽 · 密码 38116136 -/
 def machineAttacker : Card :=
-  { name := "机器攻击者", kind := .monster { level := 5, atk := 1600, dfn := 1300, race := .machine, attr := .earth, normal := true } }
+  { name := "机器攻击者", kind := .monster { level := 5, atk := 1600, dfn := 1300, race := .machine, attr := .earth, normal := true, series := ["Recolored counterpart"] } }
 
 /-- 暗黑之狂犬（Mad Dog of Darkness）· 暗属性 · 兽族 · 4 星 · 攻 1900 / 守 1400 · 通常怪兽 · 密码 79182538 -/
 def madDogOfDarkness : Card :=
-  { name := "暗黑之狂犬", kind := .monster { level := 4, atk := 1900, dfn := 1400, race := .beast, attr := .dark, normal := true } }
+  { name := "暗黑之狂犬", kind := .monster { level := 4, atk := 1900, dfn := 1400, race := .beast, attr := .dark, normal := true, series := ["Dog Marron"] } }
 
 /-- 狂怒龙虾（Mad Lobster）· 水属性 · 水族 · 3 星 · 攻 1700 / 守 1000 · 通常怪兽 · 密码 97240270 -/
 def madLobster : Card :=
@@ -1513,7 +1513,7 @@ def magicalGhost : Card :=
 
 /-- 月光少女（Maiden of the Moonlight）· 光属性 · 魔法师族 · 4 星 · 攻 1500 / 守 1300 · 通常怪兽 · 密码 79629370 -/
 def maidenOfTheMoonlight : Card :=
-  { name := "月光少女", kind := .monster { level := 4, atk := 1500, dfn := 1300, race := .spellcaster, attr := .light, normal := true } }
+  { name := "月光少女", kind := .monster { level := 4, atk := 1500, dfn := 1300, race := .spellcaster, attr := .light, normal := true, series := ["Recolored counterpart"] } }
 
 /-- 猛犸的墓场（Mammoth Graveyard）· 地属性 · 恐龙族 · 3 星 · 攻 1200 / 守 800 · 通常怪兽 · 密码 40374923 -/
 def mammothGraveyard : Card :=
@@ -1569,7 +1569,7 @@ def mechaleon : Card :=
 
 /-- 机械蜗牛（Mechanical Snail）· 暗属性 · 机械族 · 3 星 · 攻 800 / 守 1000 · 通常怪兽 · 密码 34442949 -/
 def mechanicalSnail : Card :=
-  { name := "机械蜗牛", kind := .monster { level := 3, atk := 800, dfn := 1000, race := .machine, attr := .dark, normal := true } }
+  { name := "机械蜗牛", kind := .monster { level := 3, atk := 800, dfn := 1000, race := .machine, attr := .dark, normal := true, series := ["Recolored counterpart"] } }
 
 /-- 机械猎手（Mechanicalchaser）· 暗属性 · 机械族 · 4 星 · 攻 1850 / 守 800 · 通常怪兽 · 密码 7359741 -/
 def mechanicalchaser : Card :=
@@ -1601,15 +1601,15 @@ def megirusLight : Card :=
 
 /-- 机界骑士 亚伯拉姆（Mekk-Knight Avram）· 光属性 · 念动力族 · 4 星 · 攻 2000 / 守 0 · 通常怪兽 · 密码 84754430 -/
 def mekkKnightAvram : Card :=
-  { name := "机界骑士 亚伯拉姆", kind := .monster { level := 4, atk := 2000, dfn := 0, race := .psychic, attr := .light, normal := true } }
+  { name := "机界骑士 亚伯拉姆", kind := .monster { level := 4, atk := 2000, dfn := 0, race := .psychic, attr := .light, normal := true, series := ["Mekk-Knight"] } }
 
 /-- 梅尔基多四面兽（Melchid the Four-Face Beast）· 暗属性 · 恶魔族 · 4 星 · 攻 1500 / 守 1200 · 通常怪兽 · 密码 86569121 -/
 def melchidTheFourFaceBeast : Card :=
-  { name := "梅尔基多四面兽", kind := .monster { level := 4, atk := 1500, dfn := 1200, race := .fiend, attr := .dark, normal := true } }
+  { name := "梅尔基多四面兽", kind := .monster { level := 4, atk := 1500, dfn := 1200, race := .fiend, attr := .dark, normal := true, series := ["Mask"] } }
 
 /-- 童话动物·小兔子（Melffy Rabby）· 地属性 · 兽族 · 2 星 · 攻 0 / 守 2100 · 通常怪兽 · 密码 20129614 -/
 def melffyRabby : Card :=
-  { name := "童话动物·小兔子", kind := .monster { level := 2, atk := 0, dfn := 2100, race := .beast, attr := .earth, normal := true } }
+  { name := "童话动物·小兔子", kind := .monster { level := 2, atk := 0, dfn := 2100, race := .beast, attr := .earth, normal := true, series := ["Melffy"] } }
 
 /-- 巴比伦（Meotoko）· 地属性 · 兽族 · 2 星 · 攻 700 / 守 600 · 通常怪兽 · 密码 53832650 -/
 def meotoko : Card :=
@@ -1625,11 +1625,11 @@ def metalFish : Card :=
 
 /-- 金属守护者（Metal Guardian）· 暗属性 · 恶魔族 · 5 星 · 攻 1150 / 守 2150 · 通常怪兽 · 密码 68339286 -/
 def metalGuardian : Card :=
-  { name := "金属守护者", kind := .monster { level := 5, atk := 1150, dfn := 2150, race := .fiend, attr := .dark, normal := true } }
+  { name := "金属守护者", kind := .monster { level := 5, atk := 1150, dfn := 2150, race := .fiend, attr := .dark, normal := true, series := ["Guardian", "PaniK's monsters"] } }
 
 /-- 玄化武装龙（Metaphys Armed Dragon）· 光属性 · 幻龙族 · 7 星 · 攻 2800 / 守 1000 · 通常怪兽 · 密码 89189982 -/
 def metaphysArmedDragon : Card :=
-  { name := "玄化武装龙", kind := .monster { level := 7, atk := 2800, dfn := 1000, race := .wyrm, attr := .light, normal := true } }
+  { name := "玄化武装龙", kind := .monster { level := 7, atk := 2800, dfn := 1000, race := .wyrm, attr := .light, normal := true, series := ["Armed Dragon", "Metaphys"] } }
 
 /-- 流星之龙（Meteor Dragon）· 地属性 · 龙族 · 6 星 · 攻 1800 / 守 2000 · 通常怪兽 · 密码 64271667 -/
 def meteorDragon : Card :=
@@ -1649,11 +1649,11 @@ def mikazukinoyaiba : Card :=
 
 /-- 千年石人（Millennium Golem）· 地属性 · 岩石族 · 6 星 · 攻 2000 / 守 2200 · 通常怪兽 · 密码 47986555 -/
 def millenniumGolem : Card :=
-  { name := "千年石人", kind := .monster { level := 6, atk := 2000, dfn := 2200, race := .rock, attr := .earth, normal := true } }
+  { name := "千年石人", kind := .monster { level := 6, atk := 2000, dfn := 2200, race := .rock, attr := .earth, normal := true, series := ["Millennium", "Sennen"] } }
 
 /-- 千年盾（Millennium Shield）· 地属性 · 战士族 · 5 星 · 攻 0 / 守 3000 · 通常怪兽 · 密码 32012841 -/
 def millenniumShield : Card :=
-  { name := "千年盾", kind := .monster { level := 5, atk := 0, dfn := 3000, race := .warrior, attr := .earth, normal := true } }
+  { name := "千年盾", kind := .monster { level := 5, atk := 0, dfn := 3000, race := .warrior, attr := .earth, normal := true, series := ["Millennium", "Sennen"] } }
 
 /-- Minjal Khery Hebet（Minjal Khery Hebet）· 暗属性 · 不死族 · 6 星 · 攻 1900 / 守 0 · 通常怪兽 · 密码 无 -/
 def minjalKheryHebet : Card :=
@@ -1669,11 +1669,11 @@ def misairuzame : Card :=
 
 /-- 霞之谷的看守者（Mist Valley Watcher）· 风属性 · 魔法师族 · 4 星 · 攻 1500 / 守 1900 · 通常怪兽 · 密码 29054481 -/
 def mistValleyWatcher : Card :=
-  { name := "霞之谷的看守者", kind := .monster { level := 4, atk := 1500, dfn := 1900, race := .spellcaster, attr := .wind, normal := true } }
+  { name := "霞之谷的看守者", kind := .monster { level := 4, atk := 1500, dfn := 1900, race := .spellcaster, attr := .wind, normal := true, series := ["Mist Valley"] } }
 
 /-- 悠悠（Mokey Mokey）· 光属性 · 天使族 · 1 星 · 攻 300 / 守 100 · 通常怪兽 · 密码 27288416 -/
 def mokeyMokey : Card :=
-  { name := "悠悠", kind := .monster { level := 1, atk := 300, dfn := 100, race := .fairy, attr := .light, normal := true } }
+  { name := "悠悠", kind := .monster { level := 1, atk := 300, dfn := 100, race := .fairy, attr := .light, normal := true, series := ["Mokey Mokey"] } }
 
 /-- 熔岩大巨人（Molten Behemoth）· 炎属性 · 炎族 · 5 星 · 攻 1000 / 守 2200 · 通常怪兽 · 密码 17192817 -/
 def moltenBehemoth : Card :=
@@ -1681,7 +1681,7 @@ def moltenBehemoth : Card :=
 
 /-- 蒙·拉瓦斯（Mon Larvas）· 地属性 · 兽族 · 4 星 · 攻 1300 / 守 1400 · 通常怪兽 · 密码 7225792 -/
 def monLarvas : Card :=
-  { name := "蒙·拉瓦斯", kind := .monster { level := 4, atk := 1300, dfn := 1400, race := .beast, attr := .earth, normal := true } }
+  { name := "蒙·拉瓦斯", kind := .monster { level := 4, atk := 1300, dfn := 1400, race := .beast, attr := .earth, normal := true, series := ["Recolored counterpart"] } }
 
 /-- 怪兽蛋（Monster Egg）· 地属性 · 战士族 · 3 星 · 攻 600 / 守 900 · 通常怪兽 · 密码 36121917 -/
 def monsterEgg : Card :=
@@ -1717,7 +1717,7 @@ def mrVolcano : Card :=
 
 /-- 缪斯天使（Muse-A）· 光属性 · 天使族 · 3 星 · 攻 850 / 守 900 · 通常怪兽 · 密码 69992868 -/
 def museA : Card :=
-  { name := "缪斯天使", kind := .monster { level := 3, atk := 850, dfn := 900, race := .fairy, attr := .light, normal := true } }
+  { name := "缪斯天使", kind := .monster { level := 3, atk := 850, dfn := 900, race := .fairy, attr := .light, normal := true, series := ["Recolored counterpart"] } }
 
 /-- 蘑菇人（Mushroom Man）· 地属性 · 植物族 · 2 星 · 攻 800 / 守 600 · 通常怪兽 · 密码 14181608 -/
 def mushroomMan : Card :=
@@ -1761,7 +1761,7 @@ def neckHunter : Card :=
 
 /-- 时间魔人 独眼死灵师（Necrolancer the Time-lord）· 暗属性 · 魔法师族 · 3 星 · 攻 800 / 守 900 · 通常怪兽 · 密码 61454890 -/
 def necrolancerTheTimeLord : Card :=
-  { name := "时间魔人 独眼死灵师", kind := .monster { level := 3, atk := 800, dfn := 900, race := .spellcaster, attr := .dark, normal := true } }
+  { name := "时间魔人 独眼死灵师", kind := .monster { level := 3, atk := 800, dfn := 900, race := .spellcaster, attr := .dark, normal := true, series := ["Djinn"] } }
 
 /-- 猫妖精（Nekogal #1）· 地属性 · 兽族 · 3 星 · 攻 1100 / 守 900 · 通常怪兽 · 密码 1761063 -/
 def nekogal1 : Card :=
@@ -1769,7 +1769,7 @@ def nekogal1 : Card :=
 
 /-- 猫女郎（Nekogal #2）· 地属性 · 兽战士族 · 6 星 · 攻 1900 / 守 2000 · 通常怪兽 · 密码 43352213 -/
 def nekogal2 : Card :=
-  { name := "猫女郎", kind := .monster { level := 6, atk := 1900, dfn := 2000, race := .beastWarrior, attr := .earth, normal := true } }
+  { name := "猫女郎", kind := .monster { level := 6, atk := 1900, dfn := 2000, race := .beastWarrior, attr := .earth, normal := true, series := ["Recolored counterpart"] } }
 
 /-- 睡眠之子（Nemuriko）· 暗属性 · 魔法师族 · 3 星 · 攻 800 / 守 700 · 通常怪兽 · 密码 90963488 -/
 def nemuriko : Card :=
@@ -1777,7 +1777,7 @@ def nemuriko : Card :=
 
 /-- 新水魔道士（Neo Aqua Madoor）· 水属性 · 魔法师族 · 6 星 · 攻 1200 / 守 3000 · 通常怪兽 · 密码 49563947 -/
 def neoAquaMadoor : Card :=
-  { name := "新水魔道士", kind := .monster { level := 6, atk := 1200, dfn := 3000, race := .spellcaster, attr := .water, normal := true } }
+  { name := "新水魔道士", kind := .monster { level := 6, atk := 1200, dfn := 3000, race := .spellcaster, attr := .water, normal := true, series := ["Madoor"] } }
 
 /-- 新虫（Neo Bug）· 地属性 · 昆虫族 · 4 星 · 攻 1800 / 守 1700 · 通常怪兽 · 密码 16587243 -/
 def neoBug : Card :=
@@ -1789,7 +1789,7 @@ def neoTheMagicSwordsman : Card :=
 
 /-- 蜥蜴骑士（Night Lizard）· 水属性 · 水族 · 4 星 · 攻 1150 / 守 1300 · 通常怪兽 · 密码 78402798 -/
 def nightLizard : Card :=
-  { name := "蜥蜴骑士", kind := .monster { level := 4, atk := 1150, dfn := 1300, race := .aqua, attr := .water, normal := true } }
+  { name := "蜥蜴骑士", kind := .monster { level := 4, atk := 1150, dfn := 1300, race := .aqua, attr := .water, normal := true, series := ["Recolored counterpart"] } }
 
 /-- 梦魇蝎（Nightmare Scorpion）· 地属性 · 昆虫族 · 3 星 · 攻 900 / 守 800 · 通常怪兽 · 密码 88643173 -/
 def nightmareScorpion : Card :=
@@ -1805,11 +1805,11 @@ def niwatori : Card :=
 
 /-- 圣骑士 阿托利斯（Noble Knight Artorigus）· 光属性 · 战士族 · 4 星 · 攻 1800 / 守 1800 · 通常怪兽 · 密码 92125819 -/
 def nobleKnightArtorigus : Card :=
-  { name := "圣骑士 阿托利斯", kind := .monster { level := 4, atk := 1800, dfn := 1800, race := .warrior, attr := .light, normal := true } }
+  { name := "圣骑士 阿托利斯", kind := .monster { level := 4, atk := 1800, dfn := 1800, race := .warrior, attr := .light, normal := true, series := ["Noble Knight", "Artorigus"] } }
 
 /-- 邪恶老鼠（Obese Marmot of Nefariousness）· 地属性 · 兽族 · 3 星 · 攻 750 / 守 800 · 通常怪兽 · 密码 56713552 -/
 def obeseMarmotOfNefariousness : Card :=
-  { name := "邪恶老鼠", kind := .monster { level := 3, atk := 750, dfn := 800, race := .beast, attr := .earth, normal := true } }
+  { name := "邪恶老鼠", kind := .monster { level := 3, atk := 750, dfn := 800, race := .beast, attr := .earth, normal := true, series := ["Recolored counterpart"] } }
 
 /-- 章鱼怪（Octoberser）· 水属性 · 水族 · 5 星 · 攻 1600 / 守 1400 · 通常怪兽 · 密码 74637266 -/
 def octoberser : Card :=
@@ -1825,15 +1825,15 @@ def ogreOfTheBlackShadow : Card :=
 
 /-- 扰乱·黑（Ojama Black）· 光属性 · 兽族 · 2 星 · 攻 0 / 守 1000 · 通常怪兽 · 密码 79335209 -/
 def ojamaBlack : Card :=
-  { name := "扰乱·黑", kind := .monster { level := 2, atk := 0, dfn := 1000, race := .beast, attr := .light, normal := true } }
+  { name := "扰乱·黑", kind := .monster { level := 2, atk := 0, dfn := 1000, race := .beast, attr := .light, normal := true, series := ["Ojama"] } }
 
 /-- 扰乱·绿（Ojama Green）· 光属性 · 兽族 · 2 星 · 攻 0 / 守 1000 · 通常怪兽 · 密码 12482652 -/
 def ojamaGreen : Card :=
-  { name := "扰乱·绿", kind := .monster { level := 2, atk := 0, dfn := 1000, race := .beast, attr := .light, normal := true } }
+  { name := "扰乱·绿", kind := .monster { level := 2, atk := 0, dfn := 1000, race := .beast, attr := .light, normal := true, series := ["Ojama"] } }
 
 /-- 扰乱·黄（Ojama Yellow）· 光属性 · 兽族 · 2 星 · 攻 0 / 守 1000 · 通常怪兽 · 密码 42941100 -/
 def ojamaYellow : Card :=
-  { name := "扰乱·黄", kind := .monster { level := 2, atk := 0, dfn := 1000, race := .beast, attr := .light, normal := true } }
+  { name := "扰乱·黄", kind := .monster { level := 2, atk := 0, dfn := 1000, race := .beast, attr := .light, normal := true, series := ["Ojama"] } }
 
 /-- 狩魂者（One Who Hunts Souls）· 地属性 · 兽战士族 · 4 星 · 攻 1100 / 守 1000 · 通常怪兽 · 密码 3606209 -/
 def oneWhoHuntsSouls : Card :=
@@ -1849,7 +1849,7 @@ def oniTankT34 : Card :=
 
 /-- 受弹压的民众（Oppressed People）· 水属性 · 水族 · 1 星 · 攻 400 / 守 2000 · 通常怪兽 · 密码 58538870 -/
 def oppressedPeople : Card :=
-  { name := "受弹压的民众", kind := .monster { level := 1, atk := 400, dfn := 2000, race := .aqua, attr := .water, normal := true } }
+  { name := "受弹压的民众", kind := .monster { level := 1, atk := 400, dfn := 2000, race := .aqua, attr := .water, normal := true, series := ["Huge Revolution"] } }
 
 /-- 红色独眼巨人（Opticlops）· 暗属性 · 恶魔族 · 4 星 · 攻 1800 / 守 1700 · 通常怪兽 · 密码 14531242 -/
 def opticlops : Card :=
@@ -1861,7 +1861,7 @@ def orionTheBattleKing : Card :=
 
 /-- 电波英雄（Oscillo Hero）· 地属性 · 战士族 · 3 星 · 攻 1250 / 守 700 · 通常怪兽 · 密码 82065276 -/
 def oscilloHero : Card :=
-  { name := "电波英雄", kind := .monster { level := 3, atk := 1250, dfn := 700, race := .warrior, attr := .earth, normal := true } }
+  { name := "电波英雄", kind := .monster { level := 3, atk := 1250, dfn := 700, race := .warrior, attr := .earth, normal := true, series := ["Recolored counterpart"] } }
 
 /-- 机关炮装甲车（Overdrive）· 地属性 · 机械族 · 4 星 · 攻 1600 / 守 1500 · 通常怪兽 · 密码 2311603 -/
 def overdrive : Card :=
@@ -1869,11 +1869,11 @@ def overdrive : Card :=
 
 /-- PSY骨架驱动者（PSY-Frame Driver）· 光属性 · 念动力族 · 6 星 · 攻 2500 / 守 0 · 通常怪兽 · 密码 49036338 -/
 def pSYFrameDriver : Card :=
-  { name := "PSY骨架驱动者", kind := .monster { level := 6, atk := 2500, dfn := 0, race := .psychic, attr := .light, normal := true } }
+  { name := "PSY骨架驱动者", kind := .monster { level := 6, atk := 2500, dfn := 0, race := .psychic, attr := .light, normal := true, series := ["PSY-Frame"] } }
 
 /-- 苍白兽（Pale Beast）· 地属性 · 兽族 · 4 星 · 攻 1500 / 守 1200 · 通常怪兽 · 密码 21263083 -/
 def paleBeast : Card :=
-  { name := "苍白兽", kind := .monster { level := 4, atk := 1500, dfn := 1200, race := .beast, attr := .earth, normal := true } }
+  { name := "苍白兽", kind := .monster { level := 4, atk := 1500, dfn := 1200, race := .beast, attr := .earth, normal := true, series := ["Recolored counterpart"] } }
 
 /-- 鹦鹉龙（Parrot Dragon）· 风属性 · 龙族 · 5 星 · 攻 2000 / 守 1300 · 通常怪兽 · 密码 62762898 -/
 def parrotDragon : Card :=
@@ -1889,7 +1889,7 @@ def pendulumMachine : Card :=
 
 /-- 流离的饥民（People Running About）· 炎属性 · 炎族 · 2 星 · 攻 600 / 守 600 · 通常怪兽 · 密码 12143771 -/
 def peopleRunningAbout : Card :=
-  { name := "流离的饥民", kind := .monster { level := 2, atk := 600, dfn := 600, race := .pyro, attr := .fire, normal := true } }
+  { name := "流离的饥民", kind := .monster { level := 2, atk := 600, dfn := 600, race := .pyro, attr := .fire, normal := true, series := ["Huge Revolution"] } }
 
 /-- 吟幽狮神 佩桑塔（Pesanta the Titan of Troubadours）· 暗属性 · 幻想魔族 · 8 星 · 攻 2500 / 守 2500 · 通常怪兽 · 密码 66429798 -/
 def pesantaTheTitanOfTroubadours : Card :=
@@ -1905,11 +1905,11 @@ def petitDragon : Card :=
 
 /-- 飞蛾宝宝（Petit Moth）· 地属性 · 昆虫族 · 1 星 · 攻 300 / 守 200 · 通常怪兽 · 密码 58192742 -/
 def petitMoth : Card :=
-  { name := "飞蛾宝宝", kind := .monster { level := 1, atk := 300, dfn := 200, race := .insect, attr := .earth, normal := true } }
+  { name := "飞蛾宝宝", kind := .monster { level := 1, atk := 300, dfn := 200, race := .insect, attr := .earth, normal := true, series := ["Moth"] } }
 
 /-- 幻煌龙 螺旋（Phantasm Spiral Dragon）· 水属性 · 幻龙族 · 8 星 · 攻 2900 / 守 2900 · 通常怪兽 · 密码 56649609 -/
 def phantasmSpiralDragon : Card :=
-  { name := "幻煌龙 螺旋", kind := .monster { level := 8, atk := 2900, dfn := 2900, race := .wyrm, attr := .water, normal := true } }
+  { name := "幻煌龙 螺旋", kind := .monster { level := 8, atk := 2900, dfn := 2900, race := .wyrm, attr := .water, normal := true, series := ["Phantasm Spiral"] } }
 
 /-- 萨塔那（Phantom Dewan）· 暗属性 · 魔法师族 · 2 星 · 攻 700 / 守 600 · 通常怪兽 · 密码 77603950 -/
 def phantomDewan : Card :=
@@ -1925,15 +1925,15 @@ def phantomGryphon : Card :=
 
 /-- 法老的仆人（Pharaoh's Servant）· 暗属性 · 不死族 · 2 星 · 攻 900 / 守 0 · 通常怪兽 · 密码 52550973 -/
 def pharaohsServant : Card :=
-  { name := "法老的仆人", kind := .monster { level := 2, atk := 900, dfn := 0, race := .zombie, attr := .dark, normal := true } }
+  { name := "法老的仆人", kind := .monster { level := 2, atk := 900, dfn := 0, race := .zombie, attr := .dark, normal := true, series := ["Sarcophagus"] } }
 
 /-- 王家的守护者（Pharaonic Protector）· 地属性 · 不死族 · 2 星 · 攻 900 / 守 0 · 通常怪兽 · 密码 89959682 -/
 def pharaonicProtector : Card :=
-  { name := "王家的守护者", kind := .monster { level := 2, atk := 900, dfn := 0, race := .zombie, attr := .earth, normal := true } }
+  { name := "王家的守护者", kind := .monster { level := 2, atk := 900, dfn := 0, race := .zombie, attr := .earth, normal := true, series := ["Sarcophagus"] } }
 
 /-- 戏法壶（Pot the Trick）· 地属性 · 岩石族 · 2 星 · 攻 400 / 守 400 · 通常怪兽 · 密码 55567161 -/
 def potTheTrick : Card :=
-  { name := "戏法壶", kind := .monster { level := 2, atk := 400, dfn := 400, race := .rock, attr := .earth, normal := true } }
+  { name := "戏法壶", kind := .monster { level := 2, atk := 400, dfn := 400, race := .rock, attr := .earth, normal := true, series := ["Recolored counterpart"] } }
 
 /-- 薯薯与片片（Potato & Chips）· 地属性 · 植物族 · 2 星 · 攻 200 / 守 200 · 通常怪兽 · 密码 54112932 -/
 def potatoChips : Card :=
@@ -1973,11 +1973,11 @@ def queenBird : Card :=
 
 /-- 红叶之女王（Queen of Autumn Leaves）· 地属性 · 植物族 · 5 星 · 攻 1800 / 守 1500 · 通常怪兽 · 密码 4179849 -/
 def queenOfAutumnLeaves : Card :=
-  { name := "红叶之女王", kind := .monster { level := 5, atk := 1800, dfn := 1500, race := .plant, attr := .earth, normal := true } }
+  { name := "红叶之女王", kind := .monster { level := 5, atk := 1800, dfn := 1500, race := .plant, attr := .earth, normal := true, series := ["Recolored counterpart"] } }
 
 /-- 王后骑士（Queen's Knight）· 光属性 · 战士族 · 4 星 · 攻 1500 / 守 1600 · 通常怪兽 · 密码 25652259 -/
 def queensKnight : Card :=
-  { name := "王后骑士", kind := .monster { level := 4, atk := 1500, dfn := 1600, race := .warrior, attr := .light, normal := true } }
+  { name := "王后骑士", kind := .monster { level := 4, atk := 1500, dfn := 1600, race := .warrior, attr := .light, normal := true, series := ["Three Musketeers of Face Cards"] } }
 
 /-- 兔龙（Rabidragon）· 光属性 · 龙族 · 8 星 · 攻 2950 / 守 2900 · 通常怪兽 · 密码 95788410 -/
 def rabidragon : Card :=
@@ -1997,11 +1997,11 @@ def redArcheryGirl : Card :=
 
 /-- 真红眼黑龙（Red-Eyes Black Dragon）· 暗属性 · 龙族 · 7 星 · 攻 2400 / 守 2000 · 通常怪兽 · 密码 74677422 -/
 def redEyesBlackDragon : Card :=
-  { name := "真红眼黑龙", kind := .monster { level := 7, atk := 2400, dfn := 2000, race := .dragon, attr := .dark, normal := true } }
+  { name := "真红眼黑龙", kind := .monster { level := 7, atk := 2400, dfn := 2000, race := .dragon, attr := .dark, normal := true, series := ["-Eyes Dragon", "Red-Eyes"] } }
 
 /-- 暗黑界的番兵 兰治（Renge, Gatekeeper of Dark World）· 暗属性 · 恶魔族 · 4 星 · 攻 100 / 守 2100 · 通常怪兽 · 密码 60606759 -/
 def rengeGatekeeperOfDarkWorld : Card :=
-  { name := "暗黑界的番兵 兰治", kind := .monster { level := 4, atk := 100, dfn := 2100, race := .fiend, attr := .dark, normal := true } }
+  { name := "暗黑界的番兵 兰治", kind := .monster { level := 4, atk := 100, dfn := 2100, race := .fiend, attr := .dark, normal := true, series := ["Dark World"] } }
 
 /-- 赤剑之莱蒙多斯（Rhaimundos of the Red Sword）· 地属性 · 战士族 · 4 星 · 攻 1200 / 守 1300 · 通常怪兽 · 密码 62403074 -/
 def rhaimundosOfTheRedSword : Card :=
@@ -2009,15 +2009,15 @@ def rhaimundosOfTheRedSword : Card :=
 
 /-- 被封印者的右腕（Right Arm of the Forbidden One）· 暗属性 · 魔法师族 · 1 星 · 攻 200 / 守 300 · 通常怪兽 · 密码 70903634 -/
 def rightArmOfTheForbiddenOne : Card :=
-  { name := "被封印者的右腕", kind := .monster { level := 1, atk := 200, dfn := 300, race := .spellcaster, attr := .dark, normal := true } }
+  { name := "被封印者的右腕", kind := .monster { level := 1, atk := 200, dfn := 300, race := .spellcaster, attr := .dark, normal := true, series := ["Forbidden One"] } }
 
 /-- 被封印者的右足（Right Leg of the Forbidden One）· 暗属性 · 魔法师族 · 1 星 · 攻 200 / 守 300 · 通常怪兽 · 密码 8124921 -/
 def rightLegOfTheForbiddenOne : Card :=
-  { name := "被封印者的右足", kind := .monster { level := 1, atk := 200, dfn := 300, race := .spellcaster, attr := .dark, normal := true } }
+  { name := "被封印者的右足", kind := .monster { level := 1, atk := 200, dfn := 300, race := .spellcaster, attr := .dark, normal := true, series := ["Forbidden One"] } }
 
 /-- 稀有金属女郎（Robolady）· 地属性 · 机械族 · 3 星 · 攻 450 / 守 900 · 通常怪兽 · 密码 92421852 -/
 def robolady : Card :=
-  { name := "稀有金属女郎", kind := .monster { level := 3, atk := 450, dfn := 900, race := .machine, attr := .earth, normal := true } }
+  { name := "稀有金属女郎", kind := .monster { level := 3, atk := 450, dfn := 900, race := .machine, attr := .earth, normal := true, series := ["Robo"] } }
 
 /-- 机械军曹（Robotic Knight）· 炎属性 · 机械族 · 4 星 · 攻 1600 / 守 1800 · 通常怪兽 · 密码 44203504 -/
 def roboticKnight : Card :=
@@ -2025,11 +2025,11 @@ def roboticKnight : Card :=
 
 /-- 稀有金属战士（Roboyarou）· 地属性 · 机械族 · 3 星 · 攻 900 / 守 450 · 通常怪兽 · 密码 38916461 -/
 def roboyarou : Card :=
-  { name := "稀有金属战士", kind := .monster { level := 3, atk := 900, dfn := 450, race := .machine, attr := .earth, normal := true } }
+  { name := "稀有金属战士", kind := .monster { level := 3, atk := 900, dfn := 450, race := .machine, attr := .earth, normal := true, series := ["Robo"] } }
 
 /-- 岩窟魔人（Rock Ogre Grotto #1）· 地属性 · 岩石族 · 3 星 · 攻 800 / 守 1200 · 通常怪兽 · 密码 68846917 -/
 def rockOgreGrotto1 : Card :=
-  { name := "岩窟魔人", kind := .monster { level := 3, atk := 800, dfn := 1200, race := .rock, attr := .earth, normal := true } }
+  { name := "岩窟魔人", kind := .monster { level := 3, atk := 800, dfn := 1200, race := .rock, attr := .earth, normal := true, series := ["Djinn"] } }
 
 /-- 大地战士（Rock Ogre Grotto #2）· 地属性 · 岩石族 · 3 星 · 攻 700 / 守 1400 · 通常怪兽 · 密码 62193699 -/
 def rockOgreGrotto2 : Card :=
@@ -2037,7 +2037,7 @@ def rockOgreGrotto2 : Card :=
 
 /-- 岩石之精灵（Rock Spirit）· 地属性 · 魔法师族 · 5 星 · 攻 1650 / 守 1900 · 通常怪兽 · 密码 82818645 -/
 def rockSpirit : Card :=
-  { name := "岩石之精灵", kind := .monster { level := 5, atk := 1650, dfn := 1900, race := .spellcaster, attr := .earth, normal := true } }
+  { name := "岩石之精灵", kind := .monster { level := 5, atk := 1650, dfn := 1900, race := .spellcaster, attr := .earth, normal := true, series := ["Recolored counterpart"] } }
 
 /-- 神圣人偶（Rogue Doll）· 光属性 · 魔法师族 · 4 星 · 攻 1600 / 守 1000 · 通常怪兽 · 密码 91939608 -/
 def rogueDoll : Card :=
@@ -2049,7 +2049,7 @@ def rootWater : Card :=
 
 /-- 王家守卫（Royal Guard）· 地属性 · 机械族 · 6 星 · 攻 1900 / 守 2200 · 通常怪兽 · 密码 39239728 -/
 def royalGuard : Card :=
-  { name := "王家守卫", kind := .monster { level := 6, atk := 1900, dfn := 2200, race := .machine, attr := .earth, normal := true } }
+  { name := "王家守卫", kind := .monster { level := 6, atk := 1900, dfn := 2200, race := .machine, attr := .earth, normal := true, series := ["Recolored counterpart"] } }
 
 /-- 粗暴帝王（Rude Kaiser）· 地属性 · 兽战士族 · 5 星 · 攻 1800 / 守 1600 · 通常怪兽 · 密码 26378150 -/
 def rudeKaiser : Card :=
@@ -2057,11 +2057,11 @@ def rudeKaiser : Card :=
 
 /-- 石像怪（Ryu-Kishin）· 暗属性 · 恶魔族 · 3 星 · 攻 1000 / 守 500 · 通常怪兽 · 密码 15303296 -/
 def ryuKishin : Card :=
-  { name := "石像怪", kind := .monster { level := 3, atk := 1000, dfn := 500, race := .fiend, attr := .dark, normal := true } }
+  { name := "石像怪", kind := .monster { level := 3, atk := 1000, dfn := 500, race := .fiend, attr := .dark, normal := true, series := ["Ryu-Kishin"] } }
 
 /-- 强化石像怪（Ryu-Kishin Powered）· 暗属性 · 恶魔族 · 4 星 · 攻 1600 / 守 1200 · 通常怪兽 · 密码 24611934 -/
 def ryuKishinPowered : Card :=
-  { name := "强化石像怪", kind := .monster { level := 4, atk := 1600, dfn := 1200, race := .fiend, attr := .dark, normal := true } }
+  { name := "强化石像怪", kind := .monster { level := 4, atk := 1600, dfn := 1200, race := .fiend, attr := .dark, normal := true, series := ["Ryu-Kishin"] } }
 
 /-- 蛋龙（Ryu-Ran）· 炎属性 · 龙族 · 7 星 · 攻 2200 / 守 2600 · 通常怪兽 · 密码 2964201 -/
 def ryuRan : Card :=
@@ -2069,7 +2069,7 @@ def ryuRan : Card :=
 
 /-- 剑角龙（Sabersaurus）· 地属性 · 恐龙族 · 4 星 · 攻 1900 / 守 500 · 通常怪兽 · 密码 37265642 -/
 def sabersaurus : Card :=
-  { name := "剑角龙", kind := .monster { level := 4, atk := 1900, dfn := 500, race := .dinosaur, attr := .earth, normal := true } }
+  { name := "剑角龙", kind := .monster { level := 4, atk := 1900, dfn := 500, race := .dinosaur, attr := .earth, normal := true, series := ["Saber"] } }
 
 /-- 暗道化师 扎奇（Saggi the Dark Clown）· 暗属性 · 魔法师族 · 3 星 · 攻 600 / 守 1500 · 通常怪兽 · 密码 66602787 -/
 def saggiTheDarkClown : Card :=
@@ -2105,7 +2105,7 @@ def seaSerpentWarriorOfDarkness : Card :=
 
 /-- 封印师 明晴（Sealmaster Meisei）· 暗属性 · 魔法师族 · 3 星 · 攻 1100 / 守 900 · 通常怪兽 · 密码 2468169 -/
 def sealmasterMeisei : Card :=
-  { name := "封印师 明晴", kind := .monster { level := 3, atk := 1100, dfn := 900, race := .spellcaster, attr := .dark, normal := true } }
+  { name := "封印师 明晴", kind := .monster { level := 3, atk := 1100, dfn := 900, race := .spellcaster, attr := .dark, normal := true, series := ["Name-Inverted Spiritualist"] } }
 
 /-- 黑暗随从者（Sectarian of Secrets）· 暗属性 · 魔法师族 · 2 星 · 攻 700 / 守 500 · 通常怪兽 · 密码 15507080 -/
 def sectarianOfSecrets : Card :=
@@ -2117,7 +2117,7 @@ def seiyaryu : Card :=
 
 /-- 千年原人（Sengenjin）· 地属性 · 兽战士族 · 8 星 · 攻 2750 / 守 2500 · 通常怪兽 · 密码 76232340 -/
 def sengenjin : Card :=
-  { name := "千年原人", kind := .monster { level := 8, atk := 2750, dfn := 2500, race := .beastWarrior, attr := .earth, normal := true } }
+  { name := "千年原人", kind := .monster { level := 8, atk := 2750, dfn := 2500, race := .beastWarrior, attr := .earth, normal := true, series := ["Millennium", "Sennen"] } }
 
 /-- 守卫海洋的战士（Sentinel of the Seas）· 水属性 · 水族 · 4 星 · 攻 1300 / 守 1000 · 通常怪兽 · 密码 85448931 -/
 def sentinelOfTheSeas : Card :=
@@ -2141,15 +2141,15 @@ def shapesnatch : Card :=
 
 /-- 光辉深渊（Shining Abyss）· 光属性 · 天使族 · 4 星 · 攻 1600 / 守 1800 · 通常怪兽 · 密码 87303357 -/
 def shiningAbyss : Card :=
-  { name := "光辉深渊", kind := .monster { level := 4, atk := 1600, dfn := 1800, race := .fairy, attr := .light, normal := true } }
+  { name := "光辉深渊", kind := .monster { level := 4, atk := 1600, dfn := 1800, race := .fairy, attr := .light, normal := true, series := ["Abyss-"] } }
 
 /-- 友谊天使（Shining Friendship）· 光属性 · 天使族 · 4 星 · 攻 1300 / 守 1100 · 通常怪兽 · 密码 82085619 -/
 def shiningFriendship : Card :=
-  { name := "友谊天使", kind := .monster { level := 4, atk := 1300, dfn := 1100, race := .fairy, attr := .light, normal := true } }
+  { name := "友谊天使", kind := .monster { level := 4, atk := 1300, dfn := 1100, race := .fairy, attr := .light, normal := true, series := ["Recolored counterpart"] } }
 
 /-- G战队 黑亮（Shiny Black "C" Squadder）· 地属性 · 昆虫族 · 4 星 · 攻 2000 / 守 0 · 通常怪兽 · 密码 4148264 -/
 def shinyBlackCSquadder : Card :=
-  { name := "G战队 黑亮", kind := .monster { level := 4, atk := 2000, dfn := 0, race := .insect, attr := .earth, normal := true } }
+  { name := "G战队 黑亮", kind := .monster { level := 4, atk := 2000, dfn := 0, race := .insect, attr := .earth, normal := true, series := ["\"C\""] } }
 
 /-- 铁铲粉碎机（Shovel Crusher）· 地属性 · 机械族 · 3 星 · 攻 900 / 守 1200 · 通常怪兽 · 密码 71950093 -/
 def shovelCrusher : Card :=
@@ -2161,7 +2161,7 @@ def silverFang : Card :=
 
 /-- 骨犬 小栗子（Skull Dog Marron）· 地属性 · 兽族 · 4 星 · 攻 1350 / 守 2000 · 通常怪兽 · 密码 86652646 -/
 def skullDogMarron : Card :=
-  { name := "骨犬 小栗子", kind := .monster { level := 4, atk := 1350, dfn := 2000, race := .beast, attr := .earth, normal := true } }
+  { name := "骨犬 小栗子", kind := .monster { level := 4, atk := 1350, dfn := 2000, race := .beast, attr := .earth, normal := true, series := ["Dog Marron"] } }
 
 /-- 海贼船 血骸骨号（Skull Mariner）· 水属性 · 战士族 · 4 星 · 攻 1600 / 守 900 · 通常怪兽 · 密码 5265750 -/
 def skullMariner : Card :=
@@ -2173,7 +2173,7 @@ def skullRedBird : Card :=
 
 /-- 白骨（Skull Servant）· 暗属性 · 不死族 · 1 星 · 攻 300 / 守 200 · 通常怪兽 · 密码 32274490 -/
 def skullServant : Card :=
-  { name := "白骨", kind := .monster { level := 1, atk := 300, dfn := 200, race := .zombie, attr := .dark, normal := true } }
+  { name := "白骨", kind := .monster { level := 1, atk := 300, dfn := 200, race := .zombie, attr := .dark, normal := true, series := ["Wight"] } }
 
 /-- 死亡潜行者（Skull Stalker）· 暗属性 · 战士族 · 3 星 · 攻 900 / 守 800 · 通常怪兽 · 密码 54844990 -/
 def skullStalker : Card :=
@@ -2201,11 +2201,11 @@ def slotMachine : Card :=
 
 /-- 蛇椰树（Snakeyashi）· 地属性 · 植物族 · 4 星 · 攻 1000 / 守 1200 · 通常怪兽 · 密码 29802344 -/
 def snakeyashi : Card :=
-  { name := "蛇椰树", kind := .monster { level := 4, atk := 1000, dfn := 1200, race := .plant, attr := .earth, normal := true } }
+  { name := "蛇椰树", kind := .monster { level := 4, atk := 1000, dfn := 1200, race := .plant, attr := .earth, normal := true, series := ["Recolored counterpart"] } }
 
 /-- 他者（Soitsu）· 风属性 · 天使族 · 3 星 · 攻 0 / 守 0 · 通常怪兽 · 密码 60246171 -/
 def soitsu : Card :=
-  { name := "他者", kind := .monster { level := 3, atk := 0, dfn := 0, race := .fairy, attr := .wind, normal := true } }
+  { name := "他者", kind := .monster { level := 3, atk := 0, dfn := 0, race := .fairy, attr := .wind, normal := true, series := ["itsu"] } }
 
 /-- 孤寂（Solitude）· 地属性 · 兽战士族 · 3 星 · 攻 1050 / 守 1000 · 通常怪兽 · 密码 84794011 -/
 def solitude : Card :=
@@ -2289,7 +2289,7 @@ def steamKnightHamburk : Card :=
 
 /-- 钢铁巨神像（Steel Ogre Grotto #1）· 地属性 · 机械族 · 5 星 · 攻 1400 / 守 1800 · 通常怪兽 · 密码 29172562 -/
 def steelOgreGrotto1 : Card :=
-  { name := "钢铁巨神像", kind := .monster { level := 5, atk := 1400, dfn := 1800, race := .machine, attr := .earth, normal := true } }
+  { name := "钢铁巨神像", kind := .monster { level := 5, atk := 1400, dfn := 1800, race := .machine, attr := .earth, normal := true, series := ["Recolored counterpart"] } }
 
 /-- 铁腕巨人（Steel Ogre Grotto #2）· 地属性 · 机械族 · 6 星 · 攻 1900 / 守 2200 · 通常怪兽 · 密码 90908427 -/
 def steelOgreGrotto2 : Card :=
@@ -2313,7 +2313,7 @@ def stoneGhost : Card :=
 
 /-- 岩石巨人（Stone Ogre Grotto）· 地属性 · 岩石族 · 5 星 · 攻 1600 / 守 1500 · 通常怪兽 · 密码 15023985 -/
 def stoneOgreGrotto : Card :=
-  { name := "岩石巨人", kind := .monster { level := 5, atk := 1600, dfn := 1500, race := .rock, attr := .earth, normal := true } }
+  { name := "岩石巨人", kind := .monster { level := 5, atk := 1600, dfn := 1500, race := .rock, attr := .earth, normal := true, series := ["Recolored counterpart"] } }
 
 /-- 食人玩偶（Stuffed Animal）· 地属性 · 战士族 · 3 星 · 攻 1200 / 守 900 · 通常怪兽 · 密码 71068263 -/
 def stuffedAnimal : Card :=
@@ -2321,7 +2321,7 @@ def stuffedAnimal : Card :=
 
 /-- 女夜魔骑士（Succubus Knight）· 暗属性 · 战士族 · 5 星 · 攻 1650 / 守 1300 · 通常怪兽 · 密码 55291359 -/
 def succubusKnight : Card :=
-  { name := "女夜魔骑士", kind := .monster { level := 5, atk := 1650, dfn := 1300, race := .warrior, attr := .dark, normal := true } }
+  { name := "女夜魔骑士", kind := .monster { level := 5, atk := 1650, dfn := 1300, race := .warrior, attr := .dark, normal := true, series := ["Recolored counterpart"] } }
 
 /-- 水魔神-斯迦（Suijin）· 水属性 · 水族 · 7 星 · 攻 2500 / 守 2400 · 效果怪兽 · 密码 98434877 · 诱发即时效果
 
@@ -2333,11 +2333,11 @@ def suijin : Card :=
 
 /-- 恶魔召唤（Summoned Skull）· 暗属性 · 恶魔族 · 6 星 · 攻 2500 / 守 1200 · 通常怪兽 · 密码 70781052 -/
 def summonedSkull : Card :=
-  { name := "恶魔召唤", kind := .monster { level := 6, atk := 2500, dfn := 1200, race := .fiend, attr := .dark, normal := true } }
+  { name := "恶魔召唤", kind := .monster { level := 6, atk := 2500, dfn := 1200, race := .fiend, attr := .dark, normal := true, series := ["Archfiend", "Skull Archfiend"] } }
 
 /-- 圣种之地灵（Sunseed Genius Loci）· 地属性 · 植物族 · 1 星 · 攻 0 / 守 600 · 通常怪兽 · 密码 27520594 -/
 def sunseedGeniusLoci : Card :=
-  { name := "圣种之地灵", kind := .monster { level := 1, atk := 0, dfn := 600, race := .plant, attr := .earth, normal := true } }
+  { name := "圣种之地灵", kind := .monster { level := 1, atk := 0, dfn := 600, race := .plant, attr := .earth, normal := true, series := ["Sunseed"] } }
 
 /-- 阴暗处的协力者（Supporter in the Shadows）· 地属性 · 战士族 · 3 星 · 攻 1000 / 守 1000 · 通常怪兽 · 密码 41422426 -/
 def supporterInTheShadows : Card :=
@@ -2373,7 +2373,7 @@ def takriminos : Card :=
 
 /-- 橐蜚（Takuhee）· 风属性 · 鸟兽族 · 4 星 · 攻 1450 / 守 1000 · 通常怪兽 · 密码 3170832 -/
 def takuhee : Card :=
-  { name := "橐蜚", kind := .monster { level := 4, atk := 1450, dfn := 1000, race := .wingedBeast, attr := .wind, normal := true } }
+  { name := "橐蜚", kind := .monster { level := 4, atk := 1450, dfn := 1000, race := .wingedBeast, attr := .wind, normal := true, series := ["Recolored counterpart"] } }
 
 /-- 阴阳师 道（Tao the Chanter）· 地属性 · 魔法师族 · 3 星 · 攻 1200 / 守 900 · 通常怪兽 · 密码 46247516 -/
 def taoTheChanter : Card :=
@@ -2389,15 +2389,15 @@ def templeOfSkulls : Card :=
 
 /-- 温柔天使（Tenderness）· 光属性 · 天使族 · 3 星 · 攻 700 / 守 1400 · 通常怪兽 · 密码 57935140 -/
 def tenderness : Card :=
-  { name := "温柔天使", kind := .monster { level := 3, atk := 700, dfn := 1400, race := .fairy, attr := .light, normal := true } }
+  { name := "温柔天使", kind := .monster { level := 3, atk := 700, dfn := 1400, race := .fairy, attr := .light, normal := true, series := ["Recolored counterpart"] } }
 
 /-- 藤蔓植物（Tentacle Plant）· 水属性 · 植物族 · 2 星 · 攻 500 / 守 600 · 通常怪兽 · 密码 60715406 -/
 def tentaclePlant : Card :=
-  { name := "藤蔓植物", kind := .monster { level := 2, atk := 500, dfn := 600, race := .plant, attr := .water, normal := true } }
+  { name := "藤蔓植物", kind := .monster { level := 2, atk := 500, dfn := 600, race := .plant, attr := .water, normal := true, series := ["Recolored counterpart"] } }
 
 /-- 魔人 泰拉（Terra the Terrible）· 暗属性 · 恶魔族 · 4 星 · 攻 1200 / 守 1300 · 通常怪兽 · 密码 63308047 -/
 def terraTheTerrible : Card :=
-  { name := "魔人 泰拉", kind := .monster { level := 4, atk := 1200, dfn := 1300, race := .fiend, attr := .dark, normal := true } }
+  { name := "魔人 泰拉", kind := .monster { level := 4, atk := 1200, dfn := 1300, race := .fiend, attr := .dark, normal := true, series := ["Djinn"] } }
 
 /-- 灭绝国王鲑（Terrorking Salmon）· 水属性 · 鱼族 · 5 星 · 攻 2400 / 守 1000 · 通常怪兽 · 密码 78060096 -/
 def terrorkingSalmon : Card :=
@@ -2445,7 +2445,7 @@ def theGrossGhostOfFledDreams : Card :=
 
 /-- 魔导绅士-J（The Illusory Gentleman）· 暗属性 · 魔法师族 · 4 星 · 攻 1500 / 守 1600 · 通常怪兽 · 密码 83764996 -/
 def theIllusoryGentleman : Card :=
-  { name := "魔导绅士-J", kind := .monster { level := 4, atk := 1500, dfn := 1600, race := .spellcaster, attr := .dark, normal := true } }
+  { name := "魔导绅士-J", kind := .monster { level := 4, atk := 1500, dfn := 1600, race := .spellcaster, attr := .dark, normal := true, series := ["Prophecy"] } }
 
 /-- 审判之手（The Judgement Hand）· 地属性 · 战士族 · 3 星 · 攻 1400 / 守 700 · 通常怪兽 · 密码 28003512 -/
 def theJudgementHand : Card :=
@@ -2477,11 +2477,11 @@ def theStatueOfEasterIsland : Card :=
 
 /-- 泥浆潜居者（The Thing That Hides in the Mud）· 地属性 · 岩石族 · 4 星 · 攻 1200 / 守 1300 · 通常怪兽 · 密码 18180762 -/
 def theThingThatHidesInTheMud : Card :=
-  { name := "泥浆潜居者", kind := .monster { level := 4, atk := 1200, dfn := 1300, race := .rock, attr := .earth, normal := true } }
+  { name := "泥浆潜居者", kind := .monster { level := 4, atk := 1200, dfn := 1300, race := .rock, attr := .earth, normal := true, series := ["Recolored counterpart"] } }
 
 /-- 彷徨的亡者（The Wandering Doomed）· 暗属性 · 不死族 · 2 星 · 攻 800 / 守 600 · 通常怪兽 · 密码 93788854 -/
 def theWanderingDoomed : Card :=
-  { name := "彷徨的亡者", kind := .monster { level := 2, atk := 800, dfn := 600, race := .zombie, attr := .dark, normal := true } }
+  { name := "彷徨的亡者", kind := .monster { level := 2, atk := 800, dfn := 600, race := .zombie, attr := .dark, normal := true, series := ["Recolored counterpart"] } }
 
 /-- 千眼邪教神（Thousand-Eyes Idol）· 暗属性 · 魔法师族 · 1 星 · 攻 0 / 守 0 · 通常怪兽 · 密码 27125110 -/
 def thousandEyesIdol : Card :=
@@ -2521,7 +2521,7 @@ def tongyo : Card :=
 
 /-- 卡通鳄鱼（Toon Alligator）· 水属性 · 爬虫类族 · 4 星 · 攻 800 / 守 1600 · 通常怪兽 · 密码 59383041 -/
 def toonAlligator : Card :=
-  { name := "卡通鳄鱼", kind := .monster { level := 4, atk := 800, dfn := 1600, race := .reptile, attr := .water, normal := true } }
+  { name := "卡通鳄鱼", kind := .monster { level := 4, atk := 800, dfn := 1600, race := .reptile, attr := .water, normal := true, series := ["Toon"] } }
 
 /-- 犀牛（Torike）· 地属性 · 兽族 · 3 星 · 攻 1200 / 守 600 · 通常怪兽 · 密码 80813021 -/
 def torike : Card :=
@@ -2529,7 +2529,7 @@ def torike : Card :=
 
 /-- 虎纹龙（Trakodon）· 地属性 · 恐龙族 · 3 星 · 攻 1300 / 守 800 · 通常怪兽 · 密码 42348802 -/
 def trakodon : Card :=
-  { name := "虎纹龙", kind := .monster { level := 3, atk := 1300, dfn := 800, race := .dinosaur, attr := .earth, normal := true } }
+  { name := "虎纹龙", kind := .monster { level := 3, atk := 1300, dfn := 800, race := .dinosaur, attr := .earth, normal := true, series := ["Recolored counterpart"] } }
 
 /-- 魔法剑士 特兰斯（Trance the Magic Swordsman）· 地属性 · 魔法师族 · 6 星 · 攻 2600 / 守 200 · 通常怪兽 · 密码 14214060 -/
 def tranceTheMagicSwordsman : Card :=
@@ -2537,7 +2537,7 @@ def tranceTheMagicSwordsman : Card :=
 
 /-- 特伦特（Trent）· 地属性 · 植物族 · 5 星 · 攻 1500 / 守 1800 · 通常怪兽 · 密码 78780140 -/
 def trent : Card :=
-  { name := "特伦特", kind := .monster { level := 5, atk := 1500, dfn := 1800, race := .plant, attr := .earth, normal := true } }
+  { name := "特伦特", kind := .monster { level := 5, atk := 1500, dfn := 1800, race := .plant, attr := .earth, normal := true, series := ["Recolored counterpart"] } }
 
 /-- 三角魔龙（Tri-Horned Dragon）· 暗属性 · 龙族 · 8 星 · 攻 2850 / 守 2350 · 通常怪兽 · 密码 39111158 -/
 def triHornedDragon : Card :=
@@ -2553,7 +2553,7 @@ def tripwireBeast : Card :=
 
 /-- 调整战士（Tune Warrior）· 地属性 · 战士族 · 3 星 · 攻 1600 / 守 200 · 调整 · 通常怪兽 · 密码 74093656 -/
 def tuneWarrior : Card :=
-  { name := "调整战士", kind := .monster { level := 3, atk := 1600, dfn := 200, race := .warrior, attr := .earth, normal := true } }
+  { name := "调整战士", kind := .monster { level := 3, atk := 1600, dfn := 200, race := .warrior, attr := .earth, normal := true, series := ["Warrior"] } }
 
 /-- 龟鸟（Turtle Bird）· 水属性 · 水族 · 6 星 · 攻 1900 / 守 1700 · 通常怪兽 · 密码 72929454 -/
 def turtleBird : Card :=
@@ -2565,7 +2565,7 @@ def turtleRaccoon : Card :=
 
 /-- 龟虎（Turtle Tiger）· 水属性 · 水族 · 4 星 · 攻 1000 / 守 1500 · 通常怪兽 · 密码 37313348 -/
 def turtleTiger : Card :=
-  { name := "龟虎", kind := .monster { level := 4, atk := 1000, dfn := 1500, race := .aqua, attr := .water, normal := true } }
+  { name := "龟虎", kind := .monster { level := 4, atk := 1000, dfn := 1500, race := .aqua, attr := .water, normal := true, series := ["Fan-Made Cards"] } }
 
 /-- 小水怪（Turu-Purun）· 水属性 · 水族 · 2 星 · 攻 450 / 守 500 · 通常怪兽 · 密码 59053232 -/
 def turuPurun : Card :=
@@ -2573,11 +2573,11 @@ def turuPurun : Card :=
 
 /-- 格洛斯（Twin Long Rods #1）· 水属性 · 水族 · 3 星 · 攻 900 / 守 700 · 通常怪兽 · 密码 60589682 -/
 def twinLongRods1 : Card :=
-  { name := "格洛斯", kind := .monster { level := 3, atk := 900, dfn := 700, race := .aqua, attr := .water, normal := true } }
+  { name := "格洛斯", kind := .monster { level := 3, atk := 900, dfn := 700, race := .aqua, attr := .water, normal := true, series := ["Fan-Made Cards"] } }
 
 /-- 双尾（Twin Long Rods #2）· 水属性 · 水族 · 3 星 · 攻 850 / 守 700 · 通常怪兽 · 密码 29692206 -/
 def twinLongRods2 : Card :=
-  { name := "双尾", kind := .monster { level := 3, atk := 850, dfn := 700, race := .aqua, attr := .water, normal := true } }
+  { name := "双尾", kind := .monster { level := 3, atk := 850, dfn := 700, race := .aqua, attr := .water, normal := true, series := ["Recolored counterpart"] } }
 
 /-- 爆炎龙（Twin-Headed Fire Dragon）· 炎属性 · 炎族 · 6 星 · 攻 2200 / 守 1700 · 通常怪兽 · 密码 78984772 -/
 def twinHeadedFireDragon : Card :=
@@ -2585,7 +2585,7 @@ def twinHeadedFireDragon : Card :=
 
 /-- 双头恐龙王（Two-Headed King Rex）· 地属性 · 恐龙族 · 4 星 · 攻 1600 / 守 1200 · 通常怪兽 · 密码 94119974 -/
 def twoHeadedKingRex : Card :=
-  { name := "双头恐龙王", kind := .monster { level := 4, atk := 1600, dfn := 1200, race := .dinosaur, attr := .earth, normal := true } }
+  { name := "双头恐龙王", kind := .monster { level := 4, atk := 1600, dfn := 1200, race := .dinosaur, attr := .earth, normal := true, series := ["King Rex"] } }
 
 /-- 双口的暗之支配者（Two-Mouth Darkruler）· 地属性 · 恐龙族 · 3 星 · 攻 900 / 守 700 · 通常怪兽 · 密码 57305373 -/
 def twoMouthDarkruler : Card :=
@@ -2593,19 +2593,19 @@ def twoMouthDarkruler : Card :=
 
 /-- 大炮鸟（Tyhone）· 风属性 · 鸟兽族 · 4 星 · 攻 1200 / 守 1400 · 通常怪兽 · 密码 72842870 -/
 def tyhone : Card :=
-  { name := "大炮鸟", kind := .monster { level := 4, atk := 1200, dfn := 1400, race := .wingedBeast, attr := .wind, normal := true } }
+  { name := "大炮鸟", kind := .monster { level := 4, atk := 1200, dfn := 1400, race := .wingedBeast, attr := .wind, normal := true, series := ["Fan-Made Cards"] } }
 
 /-- 鲜红之龙（Tyhone #2）· 炎属性 · 龙族 · 6 星 · 攻 1700 / 守 1900 · 通常怪兽 · 密码 56789759 -/
 def tyhone2 : Card :=
-  { name := "鲜红之龙", kind := .monster { level := 6, atk := 1700, dfn := 1900, race := .dragon, attr := .fire, normal := true } }
+  { name := "鲜红之龙", kind := .monster { level := 6, atk := 1700, dfn := 1900, race := .dragon, attr := .fire, normal := true, series := ["Recolored counterpart"] } }
 
 /-- 单轮车人（Unicycular）· 地属性 · 机械族 · 1 星 · 攻 100 / 守 100 · 通常怪兽 · 密码 57308711 -/
 def unicycular : Card :=
-  { name := "单轮车人", kind := .monster { level := 1, atk := 100, dfn := 100, race := .machine, attr := .earth, normal := true } }
+  { name := "单轮车人", kind := .monster { level := 1, atk := 100, dfn := 100, race := .machine, attr := .earth, normal := true, series := ["cular"] } }
 
 /-- 团结的反抗军（United Resistance）· 风属性 · 雷族 · 3 星 · 攻 1000 / 守 400 · 通常怪兽 · 密码 85936485 -/
 def unitedResistance : Card :=
-  { name := "团结的反抗军", kind := .monster { level := 3, atk := 1000, dfn := 400, race := .thunder, attr := .wind, normal := true } }
+  { name := "团结的反抗军", kind := .monster { level := 3, atk := 1000, dfn := 400, race := .thunder, attr := .wind, normal := true, series := ["Huge Revolution"] } }
 
 /-- 恶之无名战士（Unknown Warrior of Fiend）· 暗属性 · 战士族 · 3 星 · 攻 1000 / 守 500 · 通常怪兽 · 密码 97360116 -/
 def unknownWarriorOfFiend : Card :=
@@ -2621,15 +2621,15 @@ def ushiOni : Card :=
 
 /-- V-喷气虎（V-Tiger Jet）· 光属性 · 机械族 · 4 星 · 攻 1600 / 守 1800 · 通常怪兽 · 密码 51638941 -/
 def vTigerJet : Card :=
-  { name := "V-喷气虎", kind := .monster { level := 4, atk := 1600, dfn := 1800, race := .machine, attr := .light, normal := true } }
+  { name := "V-喷气虎", kind := .monster { level := 4, atk := 1600, dfn := 1800, race := .machine, attr := .light, normal := true, series := ["A-to-Z"] } }
 
 /-- 蛇毒眼镜蛇（Venom Cobra）· 地属性 · 爬虫类族 · 4 星 · 攻 100 / 守 2000 · 通常怪兽 · 密码 22499463 -/
 def venomCobra : Card :=
-  { name := "蛇毒眼镜蛇", kind := .monster { level := 4, atk := 100, dfn := 2000, race := .reptile, attr := .earth, normal := true } }
+  { name := "蛇毒眼镜蛇", kind := .monster { level := 4, atk := 100, dfn := 2000, race := .reptile, attr := .earth, normal := true, series := ["Venom"] } }
 
 /-- 暴雨怪（Violent Rain）· 水属性 · 水族 · 4 星 · 攻 1550 / 守 800 · 通常怪兽 · 密码 94042337 -/
 def violentRain : Card :=
-  { name := "暴雨怪", kind := .monster { level := 4, atk := 1550, dfn := 800, race := .aqua, attr := .water, normal := true } }
+  { name := "暴雨怪", kind := .monster { level := 4, atk := 1550, dfn := 800, race := .aqua, attr := .water, normal := true, series := ["Recolored counterpart"] } }
 
 /-- 女夜魔战士（Vishwar Randi）· 暗属性 · 战士族 · 3 星 · 攻 900 / 守 700 · 通常怪兽 · 密码 78556320 -/
 def vishwarRandi : Card :=
@@ -2637,7 +2637,7 @@ def vishwarRandi : Card :=
 
 /-- 火山鼠（Volcanic Rat）· 炎属性 · 炎族 · 1 星 · 攻 500 / 守 500 · 通常怪兽 · 密码 33112041 -/
 def volcanicRat : Card :=
-  { name := "火山鼠", kind := .monster { level := 1, atk := 500, dfn := 500, race := .pyro, attr := .fire, normal := true } }
+  { name := "火山鼠", kind := .monster { level := 1, atk := 500, dfn := 500, race := .pyro, attr := .fire, normal := true, series := ["Volcanic"] } }
 
 /-- 血腥魔兽人（Vorse Raider）· 暗属性 · 兽战士族 · 4 星 · 攻 1900 / 守 1200 · 通常怪兽 · 密码 14898066 -/
 def vorseRaider : Card :=
@@ -2645,11 +2645,11 @@ def vorseRaider : Card :=
 
 /-- 战士 戴·格雷法（Warrior Dai Grepher）· 地属性 · 战士族 · 4 星 · 攻 1700 / 守 1600 · 通常怪兽 · 密码 75953262 -/
 def warriorDaiGrepher : Card :=
-  { name := "战士 戴·格雷法", kind := .monster { level := 4, atk := 1700, dfn := 1600, race := .warrior, attr := .earth, normal := true } }
+  { name := "战士 戴·格雷法", kind := .monster { level := 4, atk := 1700, dfn := 1600, race := .warrior, attr := .earth, normal := true, series := ["Grepher"] } }
 
 /-- 杰拉的战士（Warrior of Zera）· 地属性 · 战士族 · 4 星 · 攻 1600 / 守 1600 · 通常怪兽 · 密码 66073051 -/
 def warriorOfZera : Card :=
-  { name := "杰拉的战士", kind := .monster { level := 4, atk := 1600, dfn := 1600, race := .warrior, attr := .earth, normal := true } }
+  { name := "杰拉的战士", kind := .monster { level := 4, atk := 1600, dfn := 1600, race := .warrior, attr := .earth, normal := true, series := ["Zera"] } }
 
 /-- 水元素（Water Element）· 水属性 · 水族 · 3 星 · 攻 900 / 守 700 · 通常怪兽 · 密码 3732747 -/
 def waterElement : Card :=
@@ -2661,7 +2661,7 @@ def waterGirl : Card :=
 
 /-- 水之魔导师（Water Magician）· 水属性 · 水族 · 4 星 · 攻 1400 / 守 1000 · 通常怪兽 · 密码 93343894 -/
 def waterMagician : Card :=
-  { name := "水之魔导师", kind := .monster { level := 4, atk := 1400, dfn := 1000, race := .aqua, attr := .water, normal := true } }
+  { name := "水之魔导师", kind := .monster { level := 4, atk := 1400, dfn := 1000, race := .aqua, attr := .water, normal := true, series := ["Prophecy"] } }
 
 /-- 水之舞女（Water Omotics）· 水属性 · 水族 · 4 星 · 攻 1400 / 守 1200 · 通常怪兽 · 密码 2483611 -/
 def waterOmotics : Card :=
@@ -2677,11 +2677,11 @@ def waterdragonFairy : Card :=
 
 /-- 电气尾龙（Wattaildragon）· 光属性 · 龙族 · 6 星 · 攻 2500 / 守 1000 · 通常怪兽 · 密码 87151205 -/
 def wattaildragon : Card :=
-  { name := "电气尾龙", kind := .monster { level := 6, atk := 2500, dfn := 1000, race := .dragon, attr := .light, normal := true } }
+  { name := "电气尾龙", kind := .monster { level := 6, atk := 2500, dfn := 1000, race := .dragon, attr := .light, normal := true, series := ["Watt"] } }
 
 /-- 电气小子（Wattkid）· 光属性 · 雷族 · 3 星 · 攻 1000 / 守 500 · 通常怪兽 · 密码 27324313 -/
 def wattkid : Card :=
-  { name := "电气小子", kind := .monster { level := 3, atk := 1000, dfn := 500, race := .thunder, attr := .light, normal := true } }
+  { name := "电气小子", kind := .monster { level := 3, atk := 1000, dfn := 500, race := .thunder, attr := .light, normal := true, series := ["Watt"] } }
 
 /-- 气象控制员（Weather Control）· 光属性 · 天使族 · 2 星 · 攻 600 / 守 400 · 通常怪兽 · 密码 37243151 -/
 def weatherControl : Card :=
@@ -2693,15 +2693,15 @@ def wetha : Card :=
 
 /-- 鞭尾石像怪（Whiptail Crow）· 暗属性 · 恶魔族 · 4 星 · 攻 1650 / 守 1600 · 通常怪兽 · 密码 91996584 -/
 def whiptailCrow : Card :=
-  { name := "鞭尾石像怪", kind := .monster { level := 4, atk := 1650, dfn := 1600, race := .fiend, attr := .dark, normal := true } }
+  { name := "鞭尾石像怪", kind := .monster { level := 4, atk := 1650, dfn := 1600, race := .fiend, attr := .dark, normal := true, series := ["Recolored counterpart"] } }
 
 /-- 白海豚（White Dolphin）· 水属性 · 鱼族 · 2 星 · 攻 500 / 守 400 · 通常怪兽 · 密码 92409659 -/
 def whiteDolphin : Card :=
-  { name := "白海豚", kind := .monster { level := 2, atk := 500, dfn := 400, race := .fish, attr := .water, normal := true } }
+  { name := "白海豚", kind := .monster { level := 2, atk := 500, dfn := 400, race := .fish, attr := .water, normal := true, series := ["White"] } }
 
 /-- 白尘妖（White Duston）· 光属性 · 恶魔族 · 1 星 · 攻 0 / 守 1000 · 通常怪兽 · 密码 3557275 -/
 def whiteDuston : Card :=
-  { name := "白尘妖", kind := .monster { level := 1, atk := 0, dfn := 1000, race := .fiend, attr := .light, normal := true } }
+  { name := "白尘妖", kind := .monster { level := 1, atk := 0, dfn := 1000, race := .fiend, attr := .light, normal := true, series := ["Duston"] } }
 
 /-- 魔头邪龙（Wicked Dragon with the Ersatz Head）· 风属性 · 龙族 · 3 星 · 攻 900 / 守 900 · 通常怪兽 · 密码 2957055 -/
 def wickedDragonWithTheErsatzHead : Card :=
@@ -2729,11 +2729,11 @@ def wingedDragonGuardianOfTheFortress1 : Card :=
 
 /-- 翼龙（Winged Dragon, Guardian of the Fortress #2）· 风属性 · 鸟兽族 · 4 星 · 攻 1200 / 守 1000 · 通常怪兽 · 密码 57405307 -/
 def wingedDragonGuardianOfTheFortress2 : Card :=
-  { name := "翼龙", kind := .monster { level := 4, atk := 1200, dfn := 1000, race := .wingedBeast, attr := .wind, normal := true } }
+  { name := "翼龙", kind := .monster { level := 4, atk := 1200, dfn := 1000, race := .wingedBeast, attr := .wind, normal := true, series := ["Recolored counterpart"] } }
 
 /-- 诞生的天使（Winged Egg of New Life）· 光属性 · 天使族 · 5 星 · 攻 1400 / 守 1700 · 通常怪兽 · 密码 42418084 -/
 def wingedEggOfNewLife : Card :=
-  { name := "诞生的天使", kind := .monster { level := 5, atk := 1400, dfn := 1700, race := .fairy, attr := .light, normal := true } }
+  { name := "诞生的天使", kind := .monster { level := 5, atk := 1400, dfn := 1700, race := .fairy, attr := .light, normal := true, series := ["Recolored counterpart"] } }
 
 /-- 邪炎之翼（Wings of Wicked Flame）· 炎属性 · 炎族 · 2 星 · 攻 700 / 守 600 · 通常怪兽 · 密码 92944626 -/
 def wingsOfWickedFlame : Card :=
@@ -2745,7 +2745,7 @@ def wingweaver : Card :=
 
 /-- 魔人 死亡撒旦（Witty Phantom）· 暗属性 · 恶魔族 · 4 星 · 攻 1400 / 守 1300 · 通常怪兽 · 密码 36304921 -/
 def wittyPhantom : Card :=
-  { name := "魔人 死亡撒旦", kind := .monster { level := 4, atk := 1400, dfn := 1300, race := .fiend, attr := .dark, normal := true } }
+  { name := "魔人 死亡撒旦", kind := .monster { level := 4, atk := 1400, dfn := 1300, race := .fiend, attr := .dark, normal := true, series := ["Djinn"] } }
 
 /-- 狼（Wolf）· 地属性 · 兽族 · 3 星 · 攻 1200 / 守 800 · 通常怪兽 · 密码 49417509 -/
 def wolf : Card :=
@@ -2765,11 +2765,11 @@ def woodRemains : Card :=
 
 /-- 人造木人18（Woodborg Inpachi）· 炎属性 · 机械族 · 5 星 · 攻 500 / 守 2500 · 通常怪兽 · 密码 35322812 -/
 def woodborgInpachi : Card :=
-  { name := "人造木人18", kind := .monster { level := 5, atk := 500, dfn := 2500, race := .machine, attr := .fire, normal := true } }
+  { name := "人造木人18", kind := .monster { level := 5, atk := 500, dfn := 2500, race := .machine, attr := .fire, normal := true, series := ["Inpachi"] } }
 
 /-- 鳞虫（Worm Drake）· 地属性 · 爬虫类族 · 4 星 · 攻 1400 / 守 1500 · 通常怪兽 · 密码 73216412 -/
 def wormDrake : Card :=
-  { name := "鳞虫", kind := .monster { level := 4, atk := 1400, dfn := 1500, race := .reptile, attr := .earth, normal := true } }
+  { name := "鳞虫", kind := .monster { level := 4, atk := 1400, dfn := 1500, race := .reptile, attr := .earth, normal := true, series := ["Worm"] } }
 
 /-- 鱼战士（Wow Warrior）· 水属性 · 鱼族 · 4 星 · 攻 1250 / 守 900 · 通常怪兽 · 密码 69750536 -/
 def wowWarrior : Card :=
@@ -2777,15 +2777,15 @@ def wowWarrior : Card :=
 
 /-- 阁楼上的妖怪（Wretched Ghost of the Attic）· 暗属性 · 恶魔族 · 2 星 · 攻 550 / 守 400 · 通常怪兽 · 密码 17238333 -/
 def wretchedGhostOfTheAttic : Card :=
-  { name := "阁楼上的妖怪", kind := .monster { level := 2, atk := 550, dfn := 400, race := .fiend, attr := .dark, normal := true } }
+  { name := "阁楼上的妖怪", kind := .monster { level := 2, atk := 550, dfn := 400, race := .fiend, attr := .dark, normal := true, series := ["Recolored counterpart"] } }
 
 /-- X-首领加农（X-Head Cannon）· 光属性 · 机械族 · 4 星 · 攻 1800 / 守 1500 · 通常怪兽 · 密码 62651957 -/
 def xHeadCannon : Card :=
-  { name := "X-首领加农", kind := .monster { level := 4, atk := 1800, dfn := 1500, race := .machine, attr := .light, normal := true } }
+  { name := "X-首领加农", kind := .monster { level := 4, atk := 1800, dfn := 1500, race := .machine, attr := .light, normal := true, series := ["A-to-Z"] } }
 
 /-- X-剑士 安娜佩瑞拉（X-Saber Anu Piranha）· 地属性 · 战士族 · 4 星 · 攻 1800 / 守 1100 · 通常怪兽 · 密码 23115241 -/
 def xSaberAnuPiranha : Card :=
-  { name := "X-剑士 安娜佩瑞拉", kind := .monster { level := 4, atk := 1800, dfn := 1100, race := .warrior, attr := .earth, normal := true } }
+  { name := "X-剑士 安娜佩瑞拉", kind := .monster { level := 4, atk := 1800, dfn := 1100, race := .warrior, attr := .earth, normal := true, series := ["Saber", "X-Saber"] } }
 
 /-- 切割机器人（Yaiba Robo）· 暗属性 · 机械族 · 4 星 · 攻 1000 / 守 1300 · 通常怪兽 · 密码 10315429 -/
 def yaibaRobo : Card :=
@@ -2809,7 +2809,7 @@ def yashinoki : Card :=
 
 /-- 尤蒙刚德（Yormungarde）· 地属性 · 爬虫类族 · 3 星 · 攻 1200 / 守 900 · 通常怪兽 · 密码 17115745 -/
 def yormungarde : Card :=
-  { name := "尤蒙刚德", kind := .monster { level := 3, atk := 1200, dfn := 900, race := .reptile, attr := .earth, normal := true } }
+  { name := "尤蒙刚德", kind := .monster { level := 3, atk := 1200, dfn := 900, race := .reptile, attr := .earth, normal := true, series := ["Recolored counterpart"] } }
 
 /-- 铠武者 斩鬼（Zanki）· 地属性 · 战士族 · 5 星 · 攻 1500 / 守 1700 · 通常怪兽 · 密码 30090452 -/
 def zanki : Card :=
@@ -2837,7 +2837,7 @@ def zombino : Card :=
 
 /-- 暗黑界的骑士 祖尔（Zure, Knight of Dark World）· 暗属性 · 恶魔族 · 4 星 · 攻 1800 / 守 1500 · 通常怪兽 · 密码 7459013 -/
 def zureKnightOfDarkWorld : Card :=
-  { name := "暗黑界的骑士 祖尔", kind := .monster { level := 4, atk := 1800, dfn := 1500, race := .fiend, attr := .dark, normal := true } }
+  { name := "暗黑界的骑士 祖尔", kind := .monster { level := 4, atk := 1800, dfn := 1500, race := .fiend, attr := .dark, normal := true, series := ["Dark World"] } }
 
 /-- 亚马逊射手（Amazoness Archer）· 地属性 · 战士族 · 4 星 · 攻 1400 / 守 1000 · 效果怪兽 · 密码 91869203 · 起动效果
 
@@ -2845,7 +2845,7 @@ def zureKnightOfDarkWorld : Card :=
 
 You can Tribute 2 monsters; inflict 1200 damage to your opponent. -/
 def amazonessArcher : Card :=
-  { name := "亚马逊射手", kind := .monster { level := 4, atk := 1400, dfn := 1000, race := .warrior, attr := .earth, ignition := some { effect := .trig (.damage 1200 0), cost := .tribute 2 { faceDown := true } } } }
+  { name := "亚马逊射手", kind := .monster { level := 4, atk := 1400, dfn := 1000, race := .warrior, attr := .earth, series := ["Amazoness"], ignition := some { effect := .trig (.damage 1200 0), cost := .tribute 2 { faceDown := true } } } }
 
 /-- 黑龙之雏（Black Dragon's Chick）· 暗属性 · 龙族 · 1 星 · 攻 800 / 守 500 · 效果怪兽 · 密码 36262024 · 起动效果
 
@@ -2901,7 +2901,7 @@ def deepSweeper : Card :=
 
 You can Tribute this card, then target 1 face-up monster your opponent controls; destroy that target. -/
 def evilswarmOlantern : Card :=
-  { name := "入魔鬼灯人", kind := .monster { level := 4, atk := 1650, dfn := 1250, race := .pyro, attr := .dark, ignition := some { effect := .trig (.destroyMonster { side := some .opp }), cost := .self } } }
+  { name := "入魔鬼灯人", kind := .monster { level := 4, atk := 1650, dfn := 1250, race := .pyro, attr := .dark, series := ["lswarm"], ignition := some { effect := .trig (.destroyMonster { side := some .opp }), cost := .self } } }
 
 /-- 流氓佣兵部队（Exiled Force）· 地属性 · 战士族 · 4 星 · 攻 1000 / 守 1000 · 效果怪兽 · 密码 74131780 · 起动效果
 
@@ -2909,7 +2909,7 @@ def evilswarmOlantern : Card :=
 
 You can Tribute this card, then target 1 monster on the field; destroy that target. -/
 def exiledForce : Card :=
-  { name := "流氓佣兵部队", kind := .monster { level := 4, atk := 1000, dfn := 1000, race := .warrior, attr := .earth, ignition := some { effect := .trig (.destroyMonster { faceDown := true }), cost := .self } } }
+  { name := "流氓佣兵部队", kind := .monster { level := 4, atk := 1000, dfn := 1000, race := .warrior, attr := .earth, series := ["Force"], ignition := some { effect := .trig (.destroyMonster { faceDown := true }), cost := .self } } }
 
 /-- 正义的同伴 海马侠（Kaibaman）· 光属性 · 战士族 · 3 星 · 攻 200 / 守 700 · 效果怪兽 · 密码 34627841 · 起动效果
 
@@ -2975,6 +2975,46 @@ When this card is sent from the field to the Graveyard, you can add 1 Plant-Type
 def botanicalGirl : Card :=
   { name := "植物少女", kind := .monster { level := 3, atk := 1300, dfn := 1100, race := .plant, attr := .water, trigger := some { when := .toGrave, effect := .search { races := [.plant], maxDef := some 1000 } false, optional := true, canMiss := true } } }
 
+/-- 星圣·毕宿五（Constellar Aldebaran）· 光属性 · 兽战士族 · 3 星 · 攻 1300 / 守 800 · 效果怪兽 · 密码 15871676 · 诱发效果（通常召唤成功时）
+
+这张卡召唤成功时，可以从手卡把1只名字带有「星圣」的3星怪兽特殊召唤。
+
+When this card is Normal Summoned: You can Special Summon 1 Level 3 "Constellar" monster from your hand. -/
+def constellarAldebaran : Card :=
+  { name := "星圣·毕宿五", kind := .monster { level := 3, atk := 1300, dfn := 800, race := .beastWarrior, attr := .light, series := ["Constellar"], trigger := some { when := (.summoned false), effect := .summonCard false { series := some "Constellar", minLevel := 3, maxLevel := 3 } none, optional := true, canMiss := true } } }
+
+/-- 星圣·牛宿二（Constellar Algiedi）· 光属性 · 魔法师族 · 4 星 · 攻 1600 / 守 1400 · 效果怪兽 · 密码 41269771 · 诱发效果（通常召唤成功时）
+
+①：这张卡召唤成功时才能发动。从手卡把1只4星「星圣」怪兽特殊召唤。
+
+When this card is Normal Summoned: You can Special Summon 1 Level 4 "Constellar" monster from your hand. -/
+def constellarAlgiedi : Card :=
+  { name := "星圣·牛宿二", kind := .monster { level := 4, atk := 1600, dfn := 1400, race := .spellcaster, attr := .light, series := ["Constellar"], trigger := some { when := (.summoned false), effect := .summonCard false { series := some "Constellar", minLevel := 4, maxLevel := 4 } none, optional := true, canMiss := true } } }
+
+/-- 星圣·外屏七（Constellar Alrescha）· 光属性 · 战士族 · 6 星 · 攻 2200 / 守 1200 · 效果怪兽 · 密码 16906241 · 诱发效果（通常召唤成功时）
+
+这张卡召唤成功时，可以从手卡把1只名字带有「星圣」的怪兽表侧守备表示特殊召唤。
+
+When this card is Normal Summoned: You can Special Summon 1 "Constellar" monster from your hand in face-up Defense Position. -/
+def constellarAlrescha : Card :=
+  { name := "星圣·外屏七", kind := .monster { level := 6, atk := 2200, dfn := 1200, race := .warrior, attr := .light, series := ["Constellar"], trigger := some { when := (.summoned false), effect := .summonCard false { series := some "Constellar" } (some .defense), optional := true, canMiss := true } } }
+
+/-- 星圣·娄宿一（Constellar Sheratan）· 光属性 · 兽族 · 3 星 · 攻 700 / 守 1900 · 效果怪兽 · 密码 78486968 · 诱发效果（通常召唤成功时）
+
+①：这张卡召唤成功时才能发动。从卡组把1只「星圣」怪兽加入手卡。
+
+When this card is Normal Summoned: You can add 1 "Constellar" monster from your Deck to your hand. -/
+def constellarSheratan : Card :=
+  { name := "星圣·娄宿一", kind := .monster { level := 3, atk := 700, dfn := 1900, race := .beast, attr := .light, series := ["Constellar"], trigger := some { when := (.summoned false), effect := .search { series := some "Constellar" } false, optional := true, canMiss := true } } }
+
+/-- 星圣·角宿一（Constellar Virgo）· 光属性 · 天使族 · 5 星 · 攻 2300 / 守 1600 · 效果怪兽 · 密码 40143123 · 诱发效果（通常召唤成功时）
+
+这张卡召唤成功时，可以从手卡把1只名字带有「星圣」的5星怪兽表侧守备表示特殊召唤。
+
+When this card is Normal Summoned: You can Special Summon 1 Level 5 "Constellar" monster from your hand in face-up Defense Position. -/
+def constellarVirgo : Card :=
+  { name := "星圣·角宿一", kind := .monster { level := 5, atk := 2300, dfn := 1600, race := .fairy, attr := .light, series := ["Constellar"], trigger := some { when := (.summoned false), effect := .summonCard false { series := some "Constellar", minLevel := 5, maxLevel := 5 } (some .defense), optional := true, canMiss := true } } }
+
 /-- 壁虱宝宝（Danipon）· 地属性 · 昆虫族 · 2 星 · 攻 600 / 守 600 · 效果怪兽 · 密码 48588176 · 诱发效果（被战斗破坏送去墓地时）
 
 这张卡被战斗破坏送去墓地时，可以从自己卡组把1只守备力1000以下的昆虫族怪兽加入手卡。
@@ -2989,7 +3029,7 @@ def danipon : Card :=
 
 When this card is Normal Summoned: You can Special Summon 1 Level 3 or lower Sea Serpent monster from your Deck. -/
 def deepSeaDiva : Card :=
-  { name := "深海歌后", kind := .monster { level := 2, atk := 200, dfn := 400, race := .seaSerpent, attr := .water, trigger := some { when := (.summoned false), effect := .summonCard true { races := [.seaSerpent], maxLevel := 3 } none, optional := true, canMiss := true } } }
+  { name := "深海歌后", kind := .monster { level := 2, atk := 200, dfn := 400, race := .seaSerpent, attr := .water, series := ["Deep Sea"], trigger := some { when := (.summoned false), effect := .summonCard true { races := [.seaSerpent], maxLevel := 3 } none, optional := true, canMiss := true } } }
 
 /-- 魔犬 八鬼犬（Doomdog Octhros）· 暗属性 · 恶魔族 · 3 星 · 攻 800 / 守 800 · 效果怪兽 · 密码 58616392 · 诱发效果（从场上送去墓地时）
 
@@ -3000,13 +3040,45 @@ If this card is sent from the field to the GY: Add 1 Level 8 Fiend monster from 
 def doomdogOcthros : Card :=
   { name := "魔犬 八鬼犬", kind := .monster { level := 3, atk := 800, dfn := 800, race := .fiend, attr := .dark, trigger := some { when := .toGrave, effect := .search { races := [.fiend], minLevel := 8, maxLevel := 8 } false, once := true } } }
 
+/-- 进化虫·半甲齿龟（Evoltile Odonto）· 炎属性 · 爬虫类族 · 2 星 · 攻 500 / 守 1200 · 效果怪兽 · 密码 28877602 · 诱发效果（通常召唤成功时）
+
+这张卡召唤成功时，可以从手卡把1只名字带有「进化龙」的怪兽特殊召唤。
+
+When this card is Normal Summoned: You can Special Summon 1 "Evolsaur" monster from your hand. -/
+def evoltileOdonto : Card :=
+  { name := "进化虫·半甲齿龟", kind := .monster { level := 2, atk := 500, dfn := 1200, race := .reptile, attr := .fire, series := ["Evol", "Evoltile"], trigger := some { when := (.summoned false), effect := .summonCard false { series := some "Evolsaur" } none, optional := true, canMiss := true } } }
+
+/-- 进化虫·西洛仙蜥（Evoltile Westlo）· 炎属性 · 爬虫类族 · 3 星 · 攻 700 / 守 1900 · 效果怪兽 · 密码 81873903 · 诱发效果（反转）
+
+反转：从自己卡组把1只名字带有「进化龙」的怪兽特殊召唤。
+
+FLIP: Special Summon 1 "Evolsaur" monster from your Deck. -/
+def evoltileWestlo : Card :=
+  { name := "进化虫·西洛仙蜥", kind := .monster { level := 3, atk := 700, dfn := 1900, race := .reptile, attr := .fire, series := ["Evol", "Evoltile"], trigger := some { when := .flip, effect := .summonCard true { series := some "Evolsaur" } none } } }
+
 /-- 蜻蜓（Flying Kamakiri #1）· 风属性 · 昆虫族 · 4 星 · 攻 1400 / 守 900 · 效果怪兽 · 密码 84834865 · 诱发效果（被战斗破坏送去墓地时）
 
 这张卡被战斗破坏送去墓地时，可以从自己卡组把1只攻击力1500以下的风属性怪兽在自己场上表侧攻击表示特殊召唤。
 
 When this card is destroyed by battle and sent to the GY: You can Special Summon 1 WIND monster with 1500 or less ATK from your Deck in Attack Position. -/
 def flyingKamakiri1 : Card :=
-  { name := "蜻蜓", kind := .monster { level := 4, atk := 1400, dfn := 900, race := .insect, attr := .wind, trigger := some { when := .battleDestroyed, effect := .summonCard true { attrs := [.wind], maxAtk := some 1500 } (some .attack), optional := true, canMiss := true } } }
+  { name := "蜻蜓", kind := .monster { level := 4, atk := 1400, dfn := 900, race := .insect, attr := .wind, series := ["Attribute Summoner"], trigger := some { when := .battleDestroyed, effect := .summonCard true { attrs := [.wind], maxAtk := some 1500 } (some .attack), optional := true, canMiss := true } } }
+
+/-- 宝石犰狳（Gem-Armadillo）· 地属性 · 岩石族 · 4 星 · 攻 1700 / 守 500 · 效果怪兽 · 密码 27004302 · 诱发效果（通常召唤成功时）
+
+①：这张卡召唤时才能发动。从卡组把1只「宝石骑士」怪兽加入手卡。
+
+When this card is Normal Summoned: You can add 1 "Gem-Knight" monster from your Deck to your hand. -/
+def gemArmadillo : Card :=
+  { name := "宝石犰狳", kind := .monster { level := 4, atk := 1700, dfn := 500, race := .rock, attr := .earth, series := ["Gem-"], trigger := some { when := (.summoned false), effect := .search { series := some "Gem-Knight" } false, optional := true, canMiss := true } } }
+
+/-- 次世代搜索员（Genex Searcher）· 地属性 · 机械族 · 4 星 · 攻 1600 / 守 400 · 效果怪兽 · 密码 67483216 · 诱发效果（被战斗破坏送去墓地时）
+
+①：这张卡被战斗破坏送去墓地时才能发动。从卡组把1只攻击力1500以下的「次世代」怪兽攻击表示特殊召唤。
+
+When this card is destroyed by battle and sent to the Graveyard, you can Special Summon 1 "Genex" monster with 1500 or less ATK from your Deck in face-up Attack Position. -/
+def genexSearcher : Card :=
+  { name := "次世代搜索员", kind := .monster { level := 4, atk := 1600, dfn := 400, race := .machine, attr := .earth, series := ["Genex"], trigger := some { when := .battleDestroyed, effect := .summonCard true { series := some "Genex", maxAtk := some 1500 } (some .attack), optional := true, canMiss := true } } }
 
 /-- 巨大老鼠（Giant Rat）· 地属性 · 兽族 · 4 星 · 攻 1400 / 守 1450 · 效果怪兽 · 密码 97017120 · 诱发效果（被战斗破坏送去墓地时）
 
@@ -3014,7 +3086,15 @@ def flyingKamakiri1 : Card :=
 
 When this card is destroyed by battle and sent to the GY: You can Special Summon 1 EARTH monster with 1500 or less ATK from your Deck in Attack Position. -/
 def giantRat : Card :=
-  { name := "巨大老鼠", kind := .monster { level := 4, atk := 1400, dfn := 1450, race := .beast, attr := .earth, trigger := some { when := .battleDestroyed, effect := .summonCard true { attrs := [.earth], maxAtk := some 1500 } (some .attack), optional := true, canMiss := true } } }
+  { name := "巨大老鼠", kind := .monster { level := 4, atk := 1400, dfn := 1450, race := .beast, attr := .earth, series := ["Attribute Summoner"], trigger := some { when := .battleDestroyed, effect := .summonCard true { attrs := [.earth], maxAtk := some 1500 } (some .attack), optional := true, canMiss := true } } }
+
+/-- 遗式术师·艾莉娅儿（Gishki Ariel）· 水属性 · 魔法师族 · 4 星 · 攻 1000 / 守 1800 · 效果怪兽 · 密码 92784374 · 诱发效果（反转）
+
+反转：可以从卡组把1只名字带有「遗式」的怪兽加入手卡。
+
+FLIP: You can add 1 "Gishki" monster from your Deck to your hand. -/
+def gishkiAriel : Card :=
+  { name := "遗式术师·艾莉娅儿", kind := .monster { level := 4, atk := 1000, dfn := 1800, race := .spellcaster, attr := .water, series := ["Gishki"], trigger := some { when := .flip, effect := .search { series := some "Gishki" } false, optional := true } } }
 
 /-- 蟑螂宝宝（Gokipon）· 地属性 · 昆虫族 · 2 星 · 攻 800 / 守 800 · 效果怪兽 · 密码 14472500 · 诱发效果（被战斗破坏送去墓地时）
 
@@ -3024,13 +3104,21 @@ When this card is destroyed by battle and sent to the GY: You can add 1 Insect m
 def gokipon : Card :=
   { name := "蟑螂宝宝", kind := .monster { level := 2, atk := 800, dfn := 800, race := .insect, attr := .earth, trigger := some { when := .battleDestroyed, effect := .search { races := [.insect], maxAtk := some 1500 } false, optional := true, canMiss := true } } }
 
+/-- 守墓的侦察者（Gravekeeper's Spy）· 暗属性 · 魔法师族 · 4 星 · 攻 1200 / 守 2000 · 效果怪兽 · 密码 24317029 · 诱发效果（反转）
+
+反转：从自己的卡组中特殊召唤1张攻击力1500以下名称中带有「守墓」的怪兽卡。
+
+FLIP: Special Summon 1 "Gravekeeper's" monster with 1500 or less ATK from your Deck. -/
+def gravekeepersSpy : Card :=
+  { name := "守墓的侦察者", kind := .monster { level := 4, atk := 1200, dfn := 2000, race := .spellcaster, attr := .dark, series := ["Gravekeeper's"], trigger := some { when := .flip, effect := .summonCard true { series := some "Gravekeeper's", maxAtk := some 1500 } none } } }
+
 /-- 玄武召唤士（Green Turtle Summoner）· 水属性 · 魔法师族 · 3 星 · 攻 400 / 守 1500 · 效果怪兽 · 密码 54747648 · 诱发效果（反转）
 
 ①：这张卡反转的场合，以对方场上1只怪兽为对象发动。那只怪兽破坏。
 
 FLIP: Target 1 monster your opponent controls; destroy it. -/
 def greenTurtleSummoner : Card :=
-  { name := "玄武召唤士", kind := .monster { level := 3, atk := 400, dfn := 1500, race := .spellcaster, attr := .water, trigger := some { when := .flip, effect := .destroyMonster { side := some .opp, faceDown := true } } } }
+  { name := "玄武召唤士", kind := .monster { level := 3, atk := 400, dfn := 1500, race := .spellcaster, attr := .water, series := ["Summoner"], trigger := some { when := .flip, effect := .destroyMonster { side := some .opp, faceDown := true } } } }
 
 /-- 共鸣虫（Howling Insect）· 地属性 · 昆虫族 · 3 星 · 攻 1200 / 守 1300 · 效果怪兽 · 密码 93107608 · 诱发效果（被战斗破坏送去墓地时）
 
@@ -3046,7 +3134,7 @@ def howlingInsect : Card :=
 
 FLIP: Target 1 monster on the field; destroy it. -/
 def manEaterBug : Card :=
-  { name := "食人虫", kind := .monster { level := 2, atk := 450, dfn := 600, race := .insect, attr := .earth, trigger := some { when := .flip, effect := .destroyMonster { faceDown := true } } } }
+  { name := "食人虫", kind := .monster { level := 2, atk := 450, dfn := 600, race := .insect, attr := .earth, series := ["Man-Eater Bug"], trigger := some { when := .flip, effect := .destroyMonster { faceDown := true } } } }
 
 /-- 假面龙（Masked Dragon）· 炎属性 · 龙族 · 3 星 · 攻 1400 / 守 1100 · 效果怪兽 · 密码 39191307 · 诱发效果（被战斗破坏送去墓地时）
 
@@ -3070,7 +3158,7 @@ def mineGolem : Card :=
 
 When this card is destroyed by battle and sent to the GY: You can Special Summon 1 WATER monster with 1500 or less ATK from your Deck, in Attack Position. -/
 def motherGrizzly : Card :=
-  { name := "母灰熊", kind := .monster { level := 4, atk := 1400, dfn := 1000, race := .beastWarrior, attr := .water, trigger := some { when := .battleDestroyed, effect := .summonCard true { attrs := [.water], maxAtk := some 1500 } (some .attack), optional := true, canMiss := true } } }
+  { name := "母灰熊", kind := .monster { level := 4, atk := 1400, dfn := 1000, race := .beastWarrior, attr := .water, series := ["Attribute Summoner"], trigger := some { when := .battleDestroyed, effect := .summonCard true { attrs := [.water], maxAtk := some 1500 } (some .attack), optional := true, canMiss := true } } }
 
 /-- 杀人番茄（Mystic Tomato）· 暗属性 · 植物族 · 4 星 · 攻 1400 / 守 1100 · 效果怪兽 · 密码 83011277 · 诱发效果（被战斗破坏送去墓地时）
 
@@ -3078,7 +3166,7 @@ def motherGrizzly : Card :=
 
 When this card is destroyed by battle and sent to the GY: You can Special Summon 1 DARK monster with 1500 or less ATK from your Deck in Attack Position. -/
 def mysticTomato : Card :=
-  { name := "杀人番茄", kind := .monster { level := 4, atk := 1400, dfn := 1100, race := .plant, attr := .dark, trigger := some { when := .battleDestroyed, effect := .summonCard true { attrs := [.dark], maxAtk := some 1500 } (some .attack), optional := true, canMiss := true } } }
+  { name := "杀人番茄", kind := .monster { level := 4, atk := 1400, dfn := 1100, race := .plant, attr := .dark, series := ["Attribute Summoner"], trigger := some { when := .battleDestroyed, effect := .summonCard true { attrs := [.dark], maxAtk := some 1500 } (some .attack), optional := true, canMiss := true } } }
 
 /-- 执着的老魔术师（Old Vindictive Magician）· 暗属性 · 魔法师族 · 2 星 · 攻 450 / 守 600 · 效果怪兽 · 密码 45141844 · 诱发效果（反转）
 
@@ -3086,7 +3174,15 @@ def mysticTomato : Card :=
 
 FLIP: Target 1 monster your opponent controls; destroy that target. -/
 def oldVindictiveMagician : Card :=
-  { name := "执着的老魔术师", kind := .monster { level := 2, atk := 450, dfn := 600, race := .spellcaster, attr := .dark, trigger := some { when := .flip, effect := .destroyMonster { side := some .opp, faceDown := true } } } }
+  { name := "执着的老魔术师", kind := .monster { level := 2, atk := 450, dfn := 600, race := .spellcaster, attr := .dark, series := ["Magician"], trigger := some { when := .flip, effect := .destroyMonster { side := some .opp, faceDown := true } } } }
+
+/-- 幻影魔术士（Phantom Magician）· 暗属性 · 魔法师族 · 3 星 · 攻 600 / 守 700 · 效果怪兽 · 密码 24103628 · 诱发效果（被战斗破坏送去墓地时）
+
+这张卡被战斗破坏送去墓地时，可以从自己卡组把1只攻击力1000以下的名字带有「英雄」的怪兽表侧守备表示特殊召唤。
+
+When this card is destroyed by battle and sent to the Graveyard: You can Special Summon 1 "HERO" monster with 1000 or less ATK from your Deck in face-up Defense Position. -/
+def phantomMagician : Card :=
+  { name := "幻影魔术士", kind := .monster { level := 3, atk := 600, dfn := 700, race := .spellcaster, attr := .dark, trigger := some { when := .battleDestroyed, effect := .summonCard true { series := some "HERO", maxAtk := some 1000 } (some .defense), optional := true, canMiss := true } } }
 
 /-- 剧毒木乃伊（Poison Mummy）· 地属性 · 不死族 · 4 星 · 攻 1000 / 守 1800 · 效果怪兽 · 密码 43716289 · 诱发效果（反转）
 
@@ -3104,6 +3200,30 @@ When this card is destroyed by battle and sent to the GY: You can Special Summon
 def pyramidTurtle : Card :=
   { name := "金字塔龟", kind := .monster { level := 4, atk := 1200, dfn := 1400, race := .zombie, attr := .earth, trigger := some { when := .battleDestroyed, effect := .summonCard true { races := [.zombie], maxDef := some 2000 } none, optional := true, canMiss := true } } }
 
+/-- 真次世代破碎机（R-Genex Crusher）· 地属性 · 机械族 · 2 星 · 攻 800 / 守 800 · 效果怪兽 · 密码 65149697 · 诱发效果（通常召唤成功时）
+
+①：这张卡召唤时才能发动。从卡组把1只4星「真次世代」怪兽加入手卡。
+
+When this card is Normal Summoned, you can add 1 Level 4 "R-Genex" monster from your Deck to your hand. -/
+def rGenexCrusher : Card :=
+  { name := "真次世代破碎机", kind := .monster { level := 2, atk := 800, dfn := 800, race := .machine, attr := .earth, series := ["Genex", "R-Genex"], trigger := some { when := (.summoned false), effect := .search { series := some "R-Genex", minLevel := 4, maxLevel := 4 } false, optional := true, canMiss := true } } }
+
+/-- 真次世代锅炉人（R-Genex Magma）· 炎属性 · 炎族 · 3 星 · 攻 1000 / 守 200 · 效果怪兽 · 密码 1533292 · 诱发效果（通常召唤成功时）
+
+①：这张卡召唤时才能发动。从卡组把1只2星「真次世代」怪兽加入手卡。
+
+When this card is Normal Summoned, you can add 1 Level 2 "R-Genex" monster from your Deck to your hand. -/
+def rGenexMagma : Card :=
+  { name := "真次世代锅炉人", kind := .monster { level := 3, atk := 1000, dfn := 200, race := .pyro, attr := .fire, series := ["Genex", "R-Genex"], trigger := some { when := (.summoned false), effect := .search { series := some "R-Genex", minLevel := 2, maxLevel := 2 } false, optional := true, canMiss := true } } }
+
+/-- 真次世代涡轮人（R-Genex Turbo）· 风属性 · 机械族 · 4 星 · 攻 1500 / 守 1300 · 效果怪兽 · 密码 6256844 · 诱发效果（通常召唤成功时）
+
+①：这张卡召唤时才能发动。从卡组把1只1星「次世代」怪兽加入手卡。
+
+When this card is Normal Summoned, you can add 1 Level 1 "Genex" monster from your Deck to your hand. -/
+def rGenexTurbo : Card :=
+  { name := "真次世代涡轮人", kind := .monster { level := 4, atk := 1500, dfn := 1300, race := .machine, attr := .wind, series := ["Genex", "R-Genex"], trigger := some { when := (.summoned false), effect := .search { series := some "Genex", minLevel := 1, maxLevel := 1 } false, optional := true, canMiss := true } } }
+
 /-- 三眼怪（Sangan）· 暗属性 · 恶魔族 · 3 星 · 攻 1000 / 守 600 · 效果怪兽 · 密码 26202165 · 诱发效果（从场上送去墓地时）
 
 这个卡名的效果1回合只能使用1次。
@@ -3113,13 +3233,37 @@ If this card is sent from the field to the GY: Add 1 monster with 1500 or less A
 def sangan : Card :=
   { name := "三眼怪", kind := .monster { level := 3, atk := 1000, dfn := 600, race := .fiend, attr := .dark, trigger := some { when := .toGrave, effect := .search { maxAtk := some 1500 } true, once := true } } }
 
+/-- 紫炎的足轻（Shien's Footsoldier）· 地属性 · 战士族 · 2 星 · 攻 700 / 守 300 · 效果怪兽 · 密码 99675356 · 诱发效果（被战斗破坏送去墓地时）
+
+这张卡被战斗破坏送去墓地时，可以从卡组把1只3星以下的名字带有「六武众」的怪兽特殊召唤。
+
+When this card is destroyed by battle and sent to the Graveyard: You can Special Summon 1 Level 3 or lower "Six Samurai" monster from your Deck. -/
+def shiensFootsoldier : Card :=
+  { name := "紫炎的足轻", kind := .monster { level := 2, atk := 700, dfn := 300, race := .warrior, attr := .earth, series := ["Shien"], trigger := some { when := .battleDestroyed, effect := .summonCard true { series := some "Six Samurai", maxLevel := 3 } none, optional := true, canMiss := true } } }
+
 /-- 光辉天使（Shining Angel）· 光属性 · 天使族 · 4 星 · 攻 1400 / 守 800 · 效果怪兽 · 密码 95956346 · 诱发效果（被战斗破坏送去墓地时）
 
 这张卡被战斗破坏送去墓地时，可以从卡组把1只攻击力1500以下的光属性怪兽表侧攻击表示特殊召唤。
 
 When this card is destroyed by battle and sent to the GY: You can Special Summon 1 LIGHT monster with 1500 or less ATK from your Deck in Attack Position. -/
 def shiningAngel : Card :=
-  { name := "光辉天使", kind := .monster { level := 4, atk := 1400, dfn := 800, race := .fairy, attr := .light, trigger := some { when := .battleDestroyed, effect := .summonCard true { attrs := [.light], maxAtk := some 1500 } (some .attack), optional := true, canMiss := true } } }
+  { name := "光辉天使", kind := .monster { level := 4, atk := 1400, dfn := 800, race := .fairy, attr := .light, series := ["Attribute Summoner"], trigger := some { when := .battleDestroyed, effect := .summonCard true { attrs := [.light], maxAtk := some 1500 } (some .attack), optional := true, canMiss := true } } }
+
+/-- 光天使 天翼（Star Seraph Scout）· 光属性 · 天使族 · 4 星 · 攻 1200 / 守 1800 · 效果怪兽 · 密码 8875971 · 诱发效果（通常召唤成功时）
+
+这张卡召唤成功时，可以从手卡把1只名字带有「光天使」的怪兽特殊召唤。
+
+When this card is Normal Summoned: You can Special Summon 1 "Star Seraph" monster from your hand. -/
+def starSeraphScout : Card :=
+  { name := "光天使 天翼", kind := .monster { level := 4, atk := 1200, dfn := 1800, race := .fairy, attr := .light, series := ["Star Seraph"], trigger := some { when := (.summoned false), effect := .summonCard false { series := some "Star Seraph" } none, optional := true, canMiss := true } } }
+
+/-- 奴隶猿（Test Ape）· 地属性 · 兽族 · 2 星 · 攻 700 / 守 300 · 效果怪兽 · 密码 3030892 · 诱发效果（被战斗破坏送去墓地时）
+
+这张卡被战斗破坏送去墓地时，可以从卡组把1只名字带有「剑斗兽」的4星以下怪兽在自己场上特殊召唤。
+
+When this card is destroyed by battle and sent to the Graveyard, you can Special Summon 1 Level 4 or lower "Gladiator Beast" monster from your Deck. -/
+def testApe : Card :=
+  { name := "奴隶猿", kind := .monster { level := 2, atk := 700, dfn := 300, race := .beast, attr := .earth, series := ["Test"], trigger := some { when := .battleDestroyed, effect := .summonCard true { series := some "Gladiator Beast", maxLevel := 4 } none, optional := true, canMiss := true } } }
 
 /-- 铁皮金鱼（Tin Goldfish）· 水属性 · 机械族 · 4 星 · 攻 800 / 守 2000 · 效果怪兽 · 密码 18063928 · 诱发效果（通常召唤成功时）
 
@@ -3135,7 +3279,7 @@ def tinGoldfish : Card :=
 
 When this card is Normal Summoned: You can Special Summon 1 Level 3 monster from your hand. -/
 def tridentWarrior : Card :=
-  { name := "三叉戟战士", kind := .monster { level := 4, atk := 1800, dfn := 1200, race := .warrior, attr := .light, trigger := some { when := (.summoned false), effect := .summonCard false { minLevel := 3, maxLevel := 3 } none, optional := true, canMiss := true } } }
+  { name := "三叉戟战士", kind := .monster { level := 4, atk := 1800, dfn := 1200, race := .warrior, attr := .light, series := ["Warrior"], trigger := some { when := (.summoned false), effect := .summonCard false { minLevel := 3, maxLevel := 3 } none, optional := true, canMiss := true } } }
 
 /-- 飞碟龟（UFO Turtle）· 炎属性 · 机械族 · 4 星 · 攻 1400 / 守 1200 · 效果怪兽 · 密码 60806437 · 诱发效果（被战斗破坏送去墓地时）
 
@@ -3143,7 +3287,7 @@ def tridentWarrior : Card :=
 
 When this card is destroyed by battle and sent to the GY: You can Special Summon 1 FIRE monster with 1500 or less ATK from your Deck, in Attack Position. -/
 def uFOTurtle : Card :=
-  { name := "飞碟龟", kind := .monster { level := 4, atk := 1400, dfn := 1200, race := .machine, attr := .fire, trigger := some { when := .battleDestroyed, effect := .summonCard true { attrs := [.fire], maxAtk := some 1500 } (some .attack), optional := true, canMiss := true } } }
+  { name := "飞碟龟", kind := .monster { level := 4, atk := 1400, dfn := 1200, race := .machine, attr := .fire, series := ["Attribute Summoner"], trigger := some { when := .battleDestroyed, effect := .summonCard true { attrs := [.fire], maxAtk := some 1500 } (some .attack), optional := true, canMiss := true } } }
 
 /-- 飞碟机人（UFOroid）· 光属性 · 机械族 · 6 星 · 攻 1200 / 守 1200 · 效果怪兽 · 密码 7602840 · 诱发效果（被战斗破坏送去墓地时）
 
@@ -3151,7 +3295,7 @@ def uFOTurtle : Card :=
 
 When this card is destroyed by battle and sent to the GY: You can Special Summon 1 Machine monster with 1500 or less ATK from your Deck in face-up Attack Position. -/
 def uFOroid : Card :=
-  { name := "飞碟机人", kind := .monster { level := 6, atk := 1200, dfn := 1200, race := .machine, attr := .light, trigger := some { when := .battleDestroyed, effect := .summonCard true { races := [.machine], maxAtk := some 1500 } (some .attack), optional := true, canMiss := true } } }
+  { name := "飞碟机人", kind := .monster { level := 6, atk := 1200, dfn := 1200, race := .machine, attr := .light, series := ["roid"], trigger := some { when := .battleDestroyed, effect := .summonCard true { races := [.machine], maxAtk := some 1500 } (some .attack), optional := true, canMiss := true } } }
 
 /-- 破面龙（Unmasked Dragon）· 炎属性 · 幻龙族 · 3 星 · 攻 1400 / 守 1100 · 效果怪兽 · 密码 24218047 · 诱发效果（被战斗破坏送去墓地时）
 
@@ -3167,7 +3311,15 @@ def unmaskedDragon : Card :=
 
 When this card is destroyed by battle and sent to the GY: You can Special Summon 1 EARTH Warrior monster with 1500 or less ATK from your Deck, in Attack Position. -/
 def warriorLadyOfTheWasteland : Card :=
-  { name := "荒野的女战士", kind := .monster { level := 4, atk := 1100, dfn := 1200, race := .warrior, attr := .earth, trigger := some { when := .battleDestroyed, effect := .summonCard true { attrs := [.earth], races := [.warrior], maxAtk := some 1500 } (some .attack), optional := true, canMiss := true } } }
+  { name := "荒野的女战士", kind := .monster { level := 4, atk := 1100, dfn := 1200, race := .warrior, attr := .earth, series := ["Warrior Lady"], trigger := some { when := .battleDestroyed, effect := .summonCard true { attrs := [.earth], races := [.warrior], maxAtk := some 1500 } (some .attack), optional := true, canMiss := true } } }
+
+/-- 发条蜜蜂（Wind-Up Honeybee）· 地属性 · 昆虫族 · 1 星 · 攻 100 / 守 300 · 效果怪兽 · 密码 93451636 · 诱发效果（被战斗破坏送去墓地时）
+
+这张卡被战斗破坏送去墓地时，可以从卡组把1只4星以下的名字带有「发条」的怪兽特殊召唤。
+
+When this card is destroyed by battle and sent to the Graveyard: You can Special Summon 1 Level 4 or lower "Wind-Up" monster from your Deck. -/
+def windUpHoneybee : Card :=
+  { name := "发条蜜蜂", kind := .monster { level := 1, atk := 100, dfn := 300, race := .insect, attr := .earth, series := ["Wind-Up"], trigger := some { when := .battleDestroyed, effect := .summonCard true { series := some "Wind-Up", maxLevel := 4 } none, optional := true, canMiss := true } } }
 
 /-- 黑森林的魔女（Witch of the Black Forest）· 暗属性 · 魔法师族 · 4 星 · 攻 1100 / 守 1200 · 效果怪兽 · 密码 78010363 · 诱发效果（从场上送去墓地时）
 
@@ -3176,7 +3328,7 @@ def warriorLadyOfTheWasteland : Card :=
 
 If this card is sent from the field to the GY: Add 1 monster with 1500 or less DEF from your Deck to your hand, but you cannot activate cards, or the effects of cards, with that name for the rest of this turn. You can only use this effect of "Witch of the Black Forest" once per turn. -/
 def witchOfTheBlackForest : Card :=
-  { name := "黑森林的魔女", kind := .monster { level := 4, atk := 1100, dfn := 1200, race := .spellcaster, attr := .dark, trigger := some { when := .toGrave, effect := .search { maxDef := some 1500 } true, once := true } } }
+  { name := "黑森林的魔女", kind := .monster { level := 4, atk := 1100, dfn := 1200, race := .spellcaster, attr := .dark, series := ["Recolored counterpart"], trigger := some { when := .toGrave, effect := .search { maxDef := some 1500 } true, once := true } } }
 
 /-- 阿波克立普斯异虫（Worm Apocalypse）· 光属性 · 爬虫类族 · 1 星 · 攻 300 / 守 200 · 效果怪兽 · 密码 88650530 · 诱发效果（反转）
 
@@ -3184,7 +3336,23 @@ def witchOfTheBlackForest : Card :=
 
 FLIP: Target 1 Spell/Trap Card on the field; destroy that target. -/
 def wormApocalypse : Card :=
-  { name := "阿波克立普斯异虫", kind := .monster { level := 1, atk := 300, dfn := 200, race := .reptile, attr := .light, trigger := some { when := .flip, effect := .destroySpellTrap } } }
+  { name := "阿波克立普斯异虫", kind := .monster { level := 1, atk := 300, dfn := 200, race := .reptile, attr := .light, series := ["Worm"], trigger := some { when := .flip, effect := .destroySpellTrap } } }
+
+/-- 卡尔塔罗斯异虫（Worm Cartaros）· 光属性 · 爬虫类族 · 4 星 · 攻 1200 / 守 500 · 效果怪兽 · 密码 51043243 · 诱发效果（反转）
+
+反转：从自己卡组把1只4星以下的名字带有「异虫」的爬虫类族怪兽加入手卡。
+
+FLIP: Add 1 Level 4 or lower Reptile-Type "Worm" monster from your Deck to your hand. -/
+def wormCartaros : Card :=
+  { name := "卡尔塔罗斯异虫", kind := .monster { level := 4, atk := 1200, dfn := 500, race := .reptile, attr := .light, series := ["Worm"], trigger := some { when := .flip, effect := .search { races := [.reptile], series := some "Worm", maxLevel := 4 } false } } }
+
+/-- XX-剑士 埃默斯布莱德（XX-Saber Emmersblade）· 地属性 · 昆虫族 · 3 星 · 攻 1300 / 守 800 · 效果怪兽 · 密码 42737833 · 诱发效果（被战斗破坏送去墓地时）
+
+①：这张卡被战斗破坏送去墓地时才能发动。从卡组把1只4星以下的「X-剑士」怪兽特殊召唤。
+
+When this card is destroyed by battle and sent to the GY: You can Special Summon 1 Level 4 or lower "X-Saber" monster from your Deck. -/
+def xXSaberEmmersblade : Card :=
+  { name := "XX-剑士 埃默斯布莱德", kind := .monster { level := 3, atk := 1300, dfn := 800, race := .insect, attr := .earth, series := ["Saber", "X-Saber", "XX-Saber"], trigger := some { when := .battleDestroyed, effect := .summonCard true { series := some "X-Saber", maxLevel := 4 } none, optional := true, canMiss := true } } }
 
 /-- 栗子球（Kuriboh）· 暗属性 · 恶魔族 · 1 星 · 攻 300 / 守 200 · 效果怪兽 · 密码 40640057 · 手坑
 
@@ -3192,7 +3360,7 @@ def wormApocalypse : Card :=
 
 During damage calculation, if your opponent's monster attacks (Quick Effect): You can discard this card; you take no battle damage from that battle. -/
 def kuriboh : Card :=
-  { name := "栗子球", kind := .monster { level := 1, atk := 300, dfn := 200, race := .fiend, attr := .dark, handTrap := some (.damageCalc, .noBattleDamage) } }
+  { name := "栗子球", kind := .monster { level := 1, atk := 300, dfn := 200, race := .fiend, attr := .dark, series := ["Kuriboh"], handTrap := some (.damageCalc, .noBattleDamage) } }
 
 /-- 速攻稻草人（Swift Scarecrow）· 地属性 · 机械族 · 1 星 · 攻 0 / 守 0 · 效果怪兽 · 密码 18964575 · 手坑
 
@@ -3224,7 +3392,7 @@ def darkDriceratops : Card :=
 
 If this card attacks a Defense Position monster, inflict piercing battle damage. -/
 def elementalHEROBladedge : Card :=
-  { name := "元素英雄 金刃侠", kind := .monster { level := 7, atk := 2600, dfn := 1800, race := .warrior, attr := .earth, piercing := true } }
+  { name := "元素英雄 金刃侠", kind := .monster { level := 7, atk := 2600, dfn := 1800, race := .warrior, attr := .earth, piercing := true, series := ["Elemental HERO", "HERO"] } }
 
 /-- 守墓的长枪兵（Gravekeeper's Spear Soldier）· 暗属性 · 魔法师族 · 4 星 · 攻 1500 / 守 1000 · 效果怪兽 · 密码 63695531 · 贯穿
 
@@ -3232,7 +3400,7 @@ def elementalHEROBladedge : Card :=
 
 If this card attacks a Defense Position monster, inflict piercing battle damage to your opponent. -/
 def gravekeepersSpearSoldier : Card :=
-  { name := "守墓的长枪兵", kind := .monster { level := 4, atk := 1500, dfn := 1000, race := .spellcaster, attr := .dark, piercing := true } }
+  { name := "守墓的长枪兵", kind := .monster { level := 4, atk := 1500, dfn := 1000, race := .spellcaster, attr := .dark, piercing := true, series := ["Gravekeeper's"] } }
 
 /-- 隼骑士（Hayabusa Knight）· 地属性 · 战士族 · 3 星 · 攻 1000 / 守 700 · 效果怪兽 · 密码 21015833 · 两次攻击
 
@@ -3248,7 +3416,7 @@ def hayabusaKnight : Card :=
 
 This monster can attack your opponent's Life Points directly. -/
 def jinzo7 : Card :=
-  { name := "人造人7号", kind := .monster { level := 2, atk := 500, dfn := 400, race := .machine, attr := .dark, directAttack := true } }
+  { name := "人造人7号", kind := .monster { level := 2, atk := 500, dfn := 400, race := .machine, attr := .dark, directAttack := true, series := ["Jinzo"] } }
 
 /-- 枪兵龙人（Lancer Dragonute）· 暗属性 · 龙族 · 4 星 · 攻 1500 / 守 1800 · 效果怪兽 · 密码 11125718 · 贯穿
 
@@ -3312,7 +3480,7 @@ def ooguchi : Card :=
 
 If this card attacks a Defense Position monster, inflict piercing battle damage. -/
 def phantomBeastWildHorn : Card :=
-  { name := "幻兽 野角驼鹿", kind := .monster { level := 4, atk := 1700, dfn := 0, race := .beastWarrior, attr := .earth, piercing := true } }
+  { name := "幻兽 野角驼鹿", kind := .monster { level := 4, atk := 1700, dfn := 0, race := .beastWarrior, attr := .earth, piercing := true, series := ["Phantom Beast"] } }
 
 /-- 女王的影武者（Queen's Double）· 地属性 · 战士族 · 1 星 · 攻 350 / 守 300 · 效果怪兽 · 密码 5901497 · 直接攻击
 
@@ -3320,7 +3488,7 @@ def phantomBeastWildHorn : Card :=
 
 This monster may attack your opponent's Life Points directly. -/
 def queensDouble : Card :=
-  { name := "女王的影武者", kind := .monster { level := 1, atk := 350, dfn := 300, race := .warrior, attr := .earth, directAttack := true } }
+  { name := "女王的影武者", kind := .monster { level := 1, atk := 350, dfn := 300, race := .warrior, attr := .earth, directAttack := true, series := ["Recolored counterpart"] } }
 
 /-- 彩虹花（Rainbow Flower）· 地属性 · 植物族 · 2 星 · 攻 400 / 守 500 · 效果怪兽 · 密码 21347810 · 直接攻击
 
@@ -3336,7 +3504,7 @@ def rainbowFlower : Card :=
 
 During battle between this attacking card and a Defense Position monster whose DEF is lower than the ATK of this card, inflict the difference as Battle Damage to your opponent. -/
 def saberBeetle : Card :=
-  { name := "剑角甲虫", kind := .monster { level := 6, atk := 2400, dfn := 600, race := .insect, attr := .earth, piercing := true } }
+  { name := "剑角甲虫", kind := .monster { level := 6, atk := 2400, dfn := 600, race := .insect, attr := .earth, piercing := true, series := ["Saber"] } }
 
 /-- 异形的从者（Servant of Catabolism）· 光属性 · 水族 · 3 星 · 攻 700 / 守 500 · 效果怪兽 · 密码 2792265 · 直接攻击
 
@@ -3352,7 +3520,7 @@ def servantOfCatabolism : Card :=
 
 During battle between this attacking card and a Defense Position monster whose DEF is lower than the ATK of this card, inflict the difference as Battle Damage to your opponent. -/
 def submarineFrog : Card :=
-  { name := "未知青蛙", kind := .monster { level := 2, atk := 1200, dfn := 600, race := .aqua, attr := .water, piercing := true } }
+  { name := "未知青蛙", kind := .monster { level := 2, atk := 1200, dfn := 600, race := .aqua, attr := .water, piercing := true, series := ["Frog"] } }
 
 /-- 双头猛兽（Twinheaded Beast）· 炎属性 · 兽族 · 6 星 · 攻 1700 / 守 1900 · 效果怪兽 · 密码 82035781 · 两次攻击
 
@@ -3477,6 +3645,14 @@ A Dragon-Type monster equipped with this card increases its ATK and DEF by 300 p
 def dragonTreasure : Card :=
   { name := "龙之秘宝", kind := .spell .equip (.attach { races := [.dragon] }) (auras := [.stats {} 300 0 300 0]) }
 
+/-- E-紧急呼唤（E - Emergency Call）· 通常魔法 · 密码 213326
+
+①：从卡组把1只「元素英雄」怪兽加入手卡。
+
+Add 1 "Elemental HERO" monster from your Deck to your hand. -/
+def eEmergencyCall : Card :=
+  { name := "E-紧急呼唤", kind := .spell .normal (.search { series := some "Elemental HERO" } false) }
+
 /-- 电击鞭（Electro-Whip）· 装备魔法 · 密码 37820550
 
 雷族才能装备。1只装备怪兽的攻击力·守备力上升300。
@@ -3541,6 +3717,14 @@ Increase the ATK of all EARTH monsters by 500 points and decrease their DEF by 4
 def gaiaPower : Card :=
   { name := "大地力量", kind := .spell .field .nothing (auras := [.stats { attrs := [.earth] } 500 0 0 400]) }
 
+/-- 剑斗训练所（Gladiator Proving Ground）· 通常魔法 · 密码 35224440
+
+从自己卡组把1只4星以下的名字带有「剑斗兽」的怪兽加入手卡。
+
+Add 1 Level 4 or lower "Gladiator Beast" monster from your Deck to your hand. -/
+def gladiatorProvingGround : Card :=
+  { name := "剑斗训练所", kind := .spell .normal (.search { series := some "Gladiator Beast", maxLevel := 4 } false) }
+
 /-- 哥布林的秘药（Goblin's Secret Remedy）· 通常魔法 · 密码 11868825
 
 ①：自己回复600基本分。
@@ -3572,6 +3756,22 @@ def harpiesFeatherDuster : Card :=
 Destroy all Spell and Trap Cards on the field. -/
 def heavyStorm : Card :=
   { name := "大风暴", kind := .spell .normal (.destroySpellTraps true true) }
+
+/-- 召集之圣刻印（Hieratic Seal of Convocation）· 通常魔法 · 密码 25377819
+
+①：从卡组把1只「圣刻」怪兽加入手卡。
+
+Add 1 "Hieratic" monster from your Deck to your hand. -/
+def hieraticSealOfConvocation : Card :=
+  { name := "召集之圣刻印", kind := .spell .normal (.search { series := some "Hieratic" } false) }
+
+/-- 超力之圣刻印（Hieratic Seal of Supremacy）· 通常魔法 · 密码 51365514
+
+从手卡把1只名字带有「圣刻」的怪兽特殊召唤。
+
+Special Summon 1 "Hieratic" monster from your hand. -/
+def hieraticSealOfSupremacy : Card :=
+  { name := "超力之圣刻印", kind := .spell .normal (.summonCard false { series := some "Hieratic" } none) }
 
 /-- 火球（Hinotama）· 通常魔法 · 密码 46130346
 
@@ -3653,6 +3853,14 @@ def machineConversionFactory : Card :=
 Special Summon 1 Level 2 or lower Machine monster from your hand. -/
 def magnetCircleLV2 : Card :=
   { name := "磁力召唤圆 LV2", kind := .spell .normal (.summonCard false { races := [.machine], maxLevel := 2 } none) }
+
+/-- 冰结界的纹章（Medallion of the Ice Barrier）· 通常魔法 · 密码 84206435
+
+①：从卡组把1只「冰结界」怪兽加入手卡。
+
+Add 1 "Ice Barrier" monster from your Deck to your hand. -/
+def medallionOfTheIceBarrier : Card :=
+  { name := "冰结界的纹章", kind := .spell .normal (.search { series := some "Ice Barrier" } false) }
 
 /-- 和平使者（Messenger of Peace）· 永续魔法 · 密码 44656491
 
@@ -3790,6 +3998,14 @@ Add 1 Level 4 or lower Warrior monster from your Deck to your hand. -/
 def reinforcementOfTheArmy : Card :=
   { name := "增援", kind := .spell .normal (.search { races := [.warrior], maxLevel := 4 } false) }
 
+/-- 呼唤共鸣者（Resonator Call）· 通常魔法 · 密码 23008320
+
+①：从卡组把1只「共鸣者」怪兽加入手卡。
+
+Add 1 "Resonator" monster from your Deck to your hand. -/
+def resonatorCall : Card :=
+  { name := "呼唤共鸣者", kind := .spell .normal (.search { series := some "Resonator" } false) }
+
 /-- 沙漠风暴（Rising Air Current）· 场地魔法 · 密码 45778932
 
 全部的风属性的怪兽攻击力上升500，守备力下降400。
@@ -3822,6 +4038,14 @@ def salamandra : Card :=
 Special Summon 1 Level 2 or lower Plant-Type monster from your hand. -/
 def seedOfDeception : Card :=
   { name := "假种子", kind := .spell .quick (.summonCard false { races := [.plant], maxLevel := 2 } none) }
+
+/-- 紫炎的狼烟（Shien's Smoke Signal）· 通常魔法 · 密码 54031490
+
+①：从卡组把1只3星以下的「六武众」怪兽加入手卡。
+
+Add 1 Level 3 or lower "Six Samurai" monster from your Deck to your hand. -/
+def shiensSmokeSignal : Card :=
+  { name := "紫炎的狼烟", kind := .spell .normal (.search { series := some "Six Samurai", maxLevel := 3 } false) }
 
 /-- 光之城（Shine Palace）· 装备魔法 · 密码 82878489
 
@@ -4845,12 +5069,23 @@ def monsters : List Card := [
   theCreatorIncarnate,
   achachaArcher,
   botanicalGirl,
+  constellarAldebaran,
+  constellarAlgiedi,
+  constellarAlrescha,
+  constellarSheratan,
+  constellarVirgo,
   danipon,
   deepSeaDiva,
   doomdogOcthros,
+  evoltileOdonto,
+  evoltileWestlo,
   flyingKamakiri1,
+  gemArmadillo,
+  genexSearcher,
   giantRat,
+  gishkiAriel,
   gokipon,
+  gravekeepersSpy,
   greenTurtleSummoner,
   howlingInsect,
   manEaterBug,
@@ -4859,18 +5094,28 @@ def monsters : List Card := [
   motherGrizzly,
   mysticTomato,
   oldVindictiveMagician,
+  phantomMagician,
   poisonMummy,
   pyramidTurtle,
+  rGenexCrusher,
+  rGenexMagma,
+  rGenexTurbo,
   sangan,
+  shiensFootsoldier,
   shiningAngel,
+  starSeraphScout,
+  testApe,
   tinGoldfish,
   tridentWarrior,
   uFOTurtle,
   uFOroid,
   unmaskedDragon,
   warriorLadyOfTheWasteland,
+  windUpHoneybee,
   witchOfTheBlackForest,
   wormApocalypse,
+  wormCartaros,
+  xXSaberEmmersblade,
   kuriboh,
   swiftScarecrow,
   bitelon,
@@ -4910,6 +5155,7 @@ def spells : List Card := [
   darkHole,
   dianKetoTheCureMaster,
   dragonTreasure,
+  eEmergencyCall,
   electroWhip,
   elfsLight,
   fairyMeteorCrush,
@@ -4918,10 +5164,13 @@ def spells : List Card := [
   forest,
   fossilDig,
   gaiaPower,
+  gladiatorProvingGround,
   goblinsSecretRemedy,
   gustFan,
   harpiesFeatherDuster,
   heavyStorm,
+  hieraticSealOfConvocation,
+  hieraticSealOfSupremacy,
   hinotama,
   insectArmorWithLaserCannon,
   insectBarrier,
@@ -4932,6 +5181,7 @@ def spells : List Card := [
   luminousSpark,
   machineConversionFactory,
   magnetCircleLV2,
+  medallionOfTheIceBarrier,
   messengerOfPeace,
   moltenDestruction,
   monsterReborn,
@@ -4949,10 +5199,12 @@ def spells : List Card := [
   raiseBodyHeat,
   redMedicine,
   reinforcementOfTheArmy,
+  resonatorCall,
   risingAirCurrent,
   rushRecklessly,
   salamandra,
   seedOfDeception,
+  shiensSmokeSignal,
   shinePalace,
   silverBowAndArrow,
   sogen,

@@ -32,7 +32,8 @@ import YuGiOh.TurnBound
   选的必须是**现在**卡组（手卡）里满足条件的卡（`State.choose_forced`），有可以选的卡时不能不选（`State.choose_none`）。
   所以同一个连锁上先结算的效果拿走的卡不能再选，也不能靠「选一张会被拿走的卡」躲开强制检索。
   条件是怪兽的（增援、古之规则……）只有怪兽卡满足（`CardFilter.matches_monster`），「通常怪兽」只有通常怪兽满足
-  （`CardFilter.matches_normal`），「场地魔法」只有场地魔法满足（`CardFilter.matches_spell`）；
+  （`CardFilter.matches_normal`），「某个系列的怪兽」只有这个系列的怪兽满足（`CardFilter.matches_series`、
+  `CardFilter.matches_not_series`），「场地魔法」只有场地魔法满足（`CardFilter.matches_spell`）；
   魔法卡不能被效果特殊召唤（`State.pickMonster_spell`）。
 * **错过时点**：错过时点的只有「……时，可以……」的选发效果（`State.mem_missTiming`），必发效果不会错过时点
   （`State.mandatory_no_miss`）；解放召唤时解放的怪兽送去墓地之后才召唤，它们的「……时，可以……」错过时点，
@@ -2367,7 +2368,7 @@ theorem CardFilter.matches_normal {f : CardFilter} {c : Card} (hf : f.spell = no
   | monster spec =>
     rw [hk] at h
     simp only [hn, Bool.not_true, Bool.false_or, Bool.and_eq_true] at h
-    exact ⟨spec, rfl, h.2.2⟩
+    exact ⟨spec, rfl, h.2.1.2⟩
   | spell _ _ _ _ => simp [hk] at h
   | trap _ _ _ _ _ => simp [hk] at h
 
@@ -2383,6 +2384,37 @@ theorem CardFilter.matches_spell {f : CardFilter} {c : Card} {t : SpellType} (hf
     simp only [Bool.and_eq_true, beq_iff_eq] at h
     exact ⟨e, cost, auras, by rw [h.2]⟩
   | trap _ _ _ _ _ => simp [hk] at h
+
+/-- **按系列检索、特殊召唤**（E-紧急呼唤、宝石犰狳）：条件是「某个系列的怪兽」的话，
+满足条件的一定是这个系列的怪兽 -/
+theorem CardFilter.matches_series {f : CardFilter} {c : Card} {x : String} (hf : f.spell = none)
+    (hx : f.series = some x) (h : f.matches c = true) : ∃ spec, c.kind = .monster spec ∧ x ∈ spec.series := by
+  unfold CardFilter.matches at h
+  rw [hf] at h
+  cases hk : c.kind with
+  | monster spec =>
+    rw [hk, hx] at h
+    simp only [Bool.and_eq_true] at h
+    exact ⟨spec, rfl, by simpa using h.2.2⟩
+  | spell _ _ _ _ => simp [hk] at h
+  | trap _ _ _ _ _ => simp [hk] at h
+
+/-- 不属于这个系列的怪兽不满足条件（「元素英雄」怪兽的条件选不了卡名里没有「元素英雄」的怪兽） -/
+theorem CardFilter.matches_not_series {f : CardFilter} {c : Card} {x : String} {spec : MonsterSpec}
+    (hx : f.series = some x) (hk : c.kind = .monster spec) (hs : x ∉ spec.series) : f.matches c = false := by
+  cases h : f.matches c with
+  | false => rfl
+  | true =>
+    cases hf : f.spell with
+    | none =>
+      obtain ⟨spec', hk', hs'⟩ := CardFilter.matches_series hf hx h
+      rw [hk] at hk'
+      cases hk'
+      exact absurd hs' hs
+    | some t =>
+      unfold CardFilter.matches at h
+      rw [hf, hk] at h
+      simp at h
 
 /-- 魔法卡（不是怪兽）当然不能被效果特殊召唤 -/
 theorem State.pickMonster_spell (s : State) (who : Side) (fromDeck : Bool) (f : CardFilter)

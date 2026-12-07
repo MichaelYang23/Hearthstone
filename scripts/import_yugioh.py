@@ -555,15 +555,30 @@ def lean_filter(who: str | None = None, **extra: str) -> str:
     return "{ " + ", ".join(fields) + " }" if fields else "{}"
 
 
+class Unsupported(Exception):
+    """Raised by a template's result when the matched text turns out not to be expressible."""
+
+
+SERIES: set[str] = set()  # every archetype in the data, filled in by `generate`
+
+
 def card_filter(who: str = "", **extra: str) -> str:
-    """A `CardFilter` for the Attribute and the Types named in `who`, plus the fields in `extra`."""
+    """A `CardFilter` for the Attribute, the Types and the archetype ("Elemental HERO", in quotes) named in
+    `who`, plus the fields in `extra`. A quoted name that is not an archetype raises `Unsupported`."""
     fields = []
+    series = re.findall(r'"([^"]+)"', who)
+    if series:
+        if len(series) > 1 or series[0] not in SERIES:
+            raise Unsupported(who)
+        who = re.sub(r'"[^"]+"', "", who)
     attrs = re.findall(ATTR_RE, who)
     if attrs:
         fields.append("attrs := [" + ", ".join("." + ATTR_LEAN[a] for a in attrs) + "]")
     races = re.findall(RACE_RE, who)
     if races:
         fields.append("races := [" + ", ".join("." + RACE_LEAN[r] for r in races) + "]")
+    if series:
+        fields.append(f"series := some {json.dumps(series[0], ensure_ascii=False)}")
     fields += [f"{k} := {v}" for k, v in extra.items()]
     return "{ " + ", ".join(fields) + " }" if fields else "{}"
 
@@ -581,10 +596,21 @@ def stat_limit(m_value: str, m_stat: str) -> dict:
     return {"maxAtk" if m_stat == "ATK" else "maxDef": f"some {m_value}"}
 
 
+def level_is(m_level: str | None) -> dict:
+    """"Level 3 monster" (None: no Level given)."""
+    return {"minLevel": m_level, "maxLevel": m_level} if m_level else {}
+
+
+def summon_pos(m_pos: str | None) -> str:
+    """The `pos` of `Effect.summonCard`: "in (face-up) Attack/Defense Position", or either."""
+    return {"Attack": "(some .attack)", "Defense": "(some .defense)"}.get(m_pos or "", "none")
+
+
 # Normal and Quick-Play Spells that add a card from the Deck to the hand or Special Summon a monster from
 # the hand (the card is chosen at resolution, see `State.choiceRef` in YuGiOh/Rules.lean).
 SPELL_LEVEL = r"(?:Level (\d+) or (lower|higher) )?"
-SPELL_WHO = rf"((?:{ATTR_RE} )?(?:{RACES_RE})?) ?(monster|Normal Monster)"
+SERIES_RE = r'(?: ?"[^"]+")?'  # an archetype in quotes: "Elemental HERO" monster
+SPELL_WHO = rf"((?:{ATTR_RE} )?(?:{RACES_RE})?{SERIES_RE}) ?(monster|Normal Monster)"
 
 
 def spell_filter(m: re.Match) -> str:
@@ -611,7 +637,7 @@ SPELL_TEMPLATES += [
 # triggers can miss the timing (`canMiss`, see `Pend.misses` in YuGiOh/Rules.lean): mandatory ones and
 # optional "If ...: You can" ones cannot.
 BATTLE_DESTROYED = r"(?:When|If) this card is destroyed by battle and sent to the (?:GY|Graveyard)(?::|,) "
-MON_WHO = rf"((?:{ATTR_RE} )?(?:{RACES_RE})?) ?"
+MON_WHO = rf"((?:{ATTR_RE} )?(?:{RACES_RE})?{SERIES_RE}) ?"
 MONSTER_TRIGGER_TEMPLATES = [
     (r"FLIP: Target 1 monster on the field; destroy (?:it|that target)\.",
      lambda m: trig(".flip", ".destroyMonster { faceDown := true }")),
@@ -621,11 +647,20 @@ MONSTER_TRIGGER_TEMPLATES = [
      lambda m: trig(".flip", ".destroySpellTrap")),
     (r"FLIP: Inflict (\d+) (?:points of )?damage to your opponent(?:'s Life Points)?\.",
      lambda m: trig(".flip", f".damage {m[1]} 0")),
+    # FLIP effects are not "When ..." effects: they do not miss the timing.
+    (rf"FLIP: Special Summon 1 {MON_WHO}monster(?: with (\d+) or less (ATK|DEF))? from your Deck\.",
+     lambda m: trig(".flip", f".summonCard true {card_filter(m[1], **stat_limit(m[2], m[3]) if m[2] else {})} none")),
+    (rf"FLIP: (You can add|Add) 1 (?:Level (\d+) or lower )?{MON_WHO}monster from your Deck to your hand\.",
+     lambda m: trig(".flip", f".search {card_filter(m[3], **({'maxLevel': m[2]} if m[2] else {}))} false",
+                    optional=m[1] == "You can add")),
     (BATTLE_DESTROYED + rf"[Yy]ou can Special Summon 1 {MON_WHO}monster with (\d+) or less (ATK|DEF) "
-     r"from your Deck(,? in (?:face-up )?Attack Position)?\.",
+     r"from your Deck(?:,? in (?:face-up )?(Attack|Defense) Position)?\.",
      lambda m: trig(".battleDestroyed",
-                    f".summonCard true {card_filter(m[1], **stat_limit(m[2], m[3]))} "
-                    + ("(some .attack)" if m[4] else "none"), optional=True, can_miss=when_can_miss(m))),
+                    f".summonCard true {card_filter(m[1], **stat_limit(m[2], m[3]))} {summon_pos(m[4])}",
+                    optional=True, can_miss=when_can_miss(m))),
+    (BATTLE_DESTROYED + rf"[Yy]ou can Special Summon 1 Level (\d+) or lower {MON_WHO}monster from your Deck\.",
+     lambda m: trig(".battleDestroyed", f".summonCard true {card_filter(m[2], maxLevel=m[1])} none",
+                    optional=True, can_miss=when_can_miss(m))),
     (BATTLE_DESTROYED + rf"[Yy]ou can add 1 {MON_WHO}monster with (\d+) or less (ATK|DEF) from your Deck "
      r"to your hand\.",
      lambda m: trig(".battleDestroyed", f".search {card_filter(m[1], **stat_limit(m[2], m[3]))} false",
@@ -648,6 +683,15 @@ MONSTER_TRIGGER_TEMPLATES = [
     (r"When this card is Normal Summoned: You can Special Summon 1 Level (\d+) monster from your hand\.",
      lambda m: trig("(.summoned false)",
                     f".summonCard false {card_filter(minLevel=m[1], maxLevel=m[1])} none", optional=True,
+                    can_miss=True)),
+    (rf"When this card is Normal Summoned: You can Special Summon 1 (?:Level (\d+) )?{MON_WHO}monster from your "
+     r"hand(?: in face-up (Defense) Position)?\.",
+     lambda m: trig("(.summoned false)",
+                    f".summonCard false {card_filter(m[2], **level_is(m[1]))} {summon_pos(m[3])}",
+                    optional=True, can_miss=True)),
+    (rf"When this card is Normal Summoned(?::|,) [Yy]ou can add 1 (?:Level (\d+) )?{MON_WHO}monster from your "
+     r"Deck to your hand\.",
+     lambda m: trig("(.summoned false)", f".search {card_filter(m[2], **level_is(m[1]))} false", optional=True,
                     can_miss=True)),
     (rf"When this card is Normal Summoned: You can Special Summon 1 Level (\d+) or lower {MON_WHO}monster "
      r"from your Deck\.",
@@ -869,7 +913,10 @@ def match_template(templates: list, text: str):
     for pat, result in templates:
         m = re.fullmatch(pat, text)
         if m:
-            return result(m)
+            try:
+                return result(m)
+            except Unsupported:
+                return None
     return None
 
 
@@ -1092,6 +1139,8 @@ def render_lean(header: dict, monsters: list, spells: list, traps: list) -> str:
         flags = "".join(f", {k} := true" for k in kws)
         if "Normal" in c["typeLine"]:
             flags += ", normal := true"
+        if c.get("archetypes"):
+            flags += ", series := [" + ", ".join(json.dumps(a, ensure_ascii=False) for a in c["archetypes"]) + "]"
         if ht:
             flags += f", handTrap := some ({ht[0]}, {paren(ht[1])})"
         if tr:
@@ -1248,6 +1297,7 @@ def cmd_generate(args) -> None:
         by_id[k] = c
         cards.append(c)
     ZH_BY_EN.update((c["name"]["en"], zh_name(c)) for c in cards)
+    SERIES.update(a for c in cards for a in c.get("archetypes") or [])
     monsters = [(c, k) for c in cards if (k := classify_monster(c)) is not None]
     monsters.sort(key=lambda x: (bool(x[1][0]), x[1][1] is not None, x[1][2] is not None,
                                  x[1][3] is not None, x[0]["name"]["en"]))

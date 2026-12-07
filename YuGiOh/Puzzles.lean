@@ -1153,4 +1153,107 @@ theorem puzzle41_filters :
     ((puzzle41 [trapHole.toSet] 3000).run [.activate 0 none, .pass, .pass, .choose (some (.deck 1 false)),
       .activate 0 none, .pass, .pass, .choose (some (.hand 0 false))]).isNone := by decide
 
+/-! # 第十部分：按系列检索和特殊召唤
+
+「从卡组把 1 只「元素英雄」怪兽加入手卡」（E-紧急呼唤）这样按系列（字段）选卡的效果，选的卡必须属于那个系列
+（`MonsterSpec.series`，按卡牌数据填）。宝石犰狳属于「宝石」系列，但不是「宝石骑士」。 -/
+
+/-! ## 残局 42：E-紧急呼唤和古之规则
+
+自己场上有精灵剑士（1400 攻）和元素英雄 羽翼侠（1000 攻），手卡是 E-紧急呼唤（从卡组把 1 只「元素英雄」怪兽加入手卡）
+和古之规则；卡组里有青眼白龙、元素英雄 金刃侠（7 星，2600 攻，贯穿，效果怪兽）、元素英雄 新宇侠（7 星，2500 攻，通常怪兽）
+和元素英雄 电光侠（4 星，1600 攻）。对手场上有里侧守备表示的睡狮子（守备力 1700）。
+
+对手场上有怪兽，就得先打倒睡狮子才能直接攻击，电光侠的 1600 打不过它。E-紧急呼唤拿新宇侠，古之规则特殊召唤它
+（金刃侠是效果怪兽，古之规则叫不出来；青眼白龙不是元素英雄，E-紧急呼唤拿不了），新宇侠打倒睡狮子，
+精灵剑士和羽翼侠直接攻击：2400 正好。没有古之规则的话，只能拿金刃侠、解放精灵剑士和羽翼侠上级召唤，贯穿只有 900。 -/
+
+/-- 卡组：青眼白龙、元素英雄 金刃侠、元素英雄 新宇侠、元素英雄 电光侠 -/
+def heroDeck : List Card := [blueEyesWhiteDragon, elementalHEROBladedge, elementalHERONeos, elementalHEROSparkman]
+
+def puzzle42 (hand : List Card) (lp : Nat) : State :=
+  State.setup { hand, deck := heroDeck, monsters := [celticGuardian.toMonster, elementalHEROAvian.toMonster] }
+    { lp, monsters := [sleepingLion.toMonster .faceDown] }
+
+/-- E-紧急呼唤拿卡组的第 2 张（新宇侠），古之规则特殊召唤它；新宇侠攻击睡狮子，另外两只直接攻击 -/
+theorem puzzle42_line :
+    (puzzle42 [eEmergencyCall, ancientRules] 2400).isLethal [.activate 0 none, .pass, .pass,
+      .choose (some (.deck 2 false)), .activate 0 none, .pass, .pass, .choose (some (.hand 0 false)),
+      .toBattle, .pass, .pass, .attack 2 (some 0), .pass, .pass, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle42_wins : (puzzle42 [eEmergencyCall, ancientRules] 2400).Wins := by decide +kernel
+
+theorem puzzle42_lp2401 : ¬ (puzzle42 [eEmergencyCall, ancientRules] 2401).Wins := by decide +kernel
+
+theorem puzzle42_bladedge : (puzzle42 [eEmergencyCall] 900).Wins ∧ ¬ (puzzle42 [eEmergencyCall] 901).Wins :=
+  ⟨by decide +kernel, by decide +kernel⟩
+
+/-- E-紧急呼唤拿不了青眼白龙（不是元素英雄） -/
+theorem puzzle42_not_hero :
+    ((puzzle42 [eEmergencyCall, ancientRules] 2400).run
+      [.activate 0 none, .pass, .pass, .choose (some (.deck 0 false))]).isNone := by decide
+
+/-! ## 残局 43：守墓的侦察者
+
+自己场上有里侧守备表示的守墓的侦察者（1200 攻。反转：从卡组把 1 只攻击力 1500 以下的「守墓」怪兽特殊召唤），
+卡组里有守墓的侦察者、青眼白龙和守墓的长枪兵（1500 攻，贯穿）；对手场上有里侧守备表示的埴轮（守备力 500）。
+
+反转召唤守墓的侦察者，效果特殊召唤守墓的长枪兵；长枪兵攻击埴轮，贯穿 1000，侦察者直接攻击 1200：2200 正好。
+反过来让侦察者打倒埴轮、长枪兵直接攻击的话只有 1500。卡组里只有守墓的侦察者的话 1200。 -/
+
+def puzzle43 (deck : List Card) (lp : Nat) : State :=
+  State.setup { deck, monsters := [gravekeepersSpy.toMonster .faceDown] } { lp, monsters := [haniwa.toMonster .faceDown] }
+
+/-- 卡组：守墓的侦察者、青眼白龙、守墓的长枪兵 -/
+def gravekeeperDeck : List Card := [gravekeepersSpy, blueEyesWhiteDragon, gravekeepersSpearSoldier]
+
+/-- 反转召唤，效果特殊召唤卡组的第 2 张（长枪兵）；长枪兵攻击埴轮，侦察者直接攻击 -/
+theorem puzzle43_line :
+    (puzzle43 gravekeeperDeck 2200).isLethal [.changePosition 0, .trigger 0 none, .pass, .pass,
+      .choose (some (.deck 2 false)), .toBattle, .pass, .pass, .attack 1 (some 0), .pass, .pass, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle43_wins : (puzzle43 gravekeeperDeck 2200).Wins := by decide +kernel
+
+theorem puzzle43_lp2201 : ¬ (puzzle43 gravekeeperDeck 2201).Wins := by decide +kernel
+
+theorem puzzle43_spy_only : (puzzle43 [gravekeepersSpy] 1200).Wins ∧ ¬ (puzzle43 [gravekeepersSpy] 1201).Wins :=
+  ⟨by decide +kernel, by decide +kernel⟩
+
+/-! ## 残局 44：宝石犰狳、落穴和叠返
+
+手卡是宝石犰狳（1700 攻；通常召唤成功时，可以从卡组把 1 只「宝石骑士」怪兽加入手卡）和古之规则，
+卡组里有宝石犰狳、宝石骑士·红榴（4 星，1900 攻）和宝石骑士·白晶（7 星，2450 攻，通常怪兽）。
+
+对手什么都没有的话：宝石犰狳拿白晶，古之规则特殊召唤它，1700 + 2450 = 4150。宝石犰狳不是「宝石骑士」，拿不了另一张宝石犰狳。
+对手盖着落穴：落穴破坏宝石犰狳，但宝石犰狳的效果照样结算，拿来的白晶照样能特殊召唤：2450。
+对手盖着叠返：发动效果的话，叠返让它无效并破坏宝石犰狳，什么都拿不到；所以干脆不发动，宝石犰狳直接攻击：1700。 -/
+
+def puzzle44 (oppSet : List SetCard) (lp : Nat) : State :=
+  State.setup { hand := [gemArmadillo, ancientRules], deck := [gemArmadillo, gemKnightGarnet, gemKnightCrystal] }
+    { lp, spellTraps := oppSet }
+
+/-- 对手对宝石犰狳的效果连锁落穴；效果结算时拿卡组的第 2 张（白晶），古之规则特殊召唤它 -/
+theorem puzzle44_line :
+    (puzzle44 [trapHole.toSet] 2450).isLethal [.summon 0 [], .trigger 0 none, .activateSet 0 none, .pass, .pass,
+      .choose (some (.deck 2 false)), .activate 0 none, .pass, .pass, .choose (some (.hand 0 false)),
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle44_trap_hole : (puzzle44 [trapHole.toSet] 2450).Wins ∧ ¬ (puzzle44 [trapHole.toSet] 2451).Wins :=
+  ⟨by decide +kernel, by decide +kernel⟩
+
+theorem puzzle44_no_trap : (puzzle44 [] 4150).Wins ∧ ¬ (puzzle44 [] 4151).Wins :=
+  ⟨by decide +kernel, by decide +kernel⟩
+
+theorem puzzle44_rug : (puzzle44 [pullingTheRug.toSet] 1700).Wins ∧ ¬ (puzzle44 [pullingTheRug.toSet] 1701).Wins :=
+  ⟨by decide +kernel, by decide +kernel⟩
+
+/-- 宝石犰狳拿不了另一张宝石犰狳；对手用叠返的话，宝石犰狳被破坏，什么都没拿到 -/
+theorem puzzle44_filters :
+    ((puzzle44 [] 4150).run [.summon 0 [], .trigger 0 none, .pass, .pass, .choose (some (.deck 0 false))]).isNone ∧
+    ((puzzle44 [pullingTheRug.toSet] 1700).run [.summon 0 [], .trigger 0 none, .activateSet 0 none, .pass, .pass]).map
+      (fun s => (s.me.monsters.length, s.me.hand.map Card.name, s.me.grave.map Card.name)) =
+      some (0, ["古之规则"], ["宝石犰狳"]) := by decide
+
 end YuGiOh.Puzzles

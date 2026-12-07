@@ -46,7 +46,11 @@ It gains 300 ATK/DEF.」「All EARTH monsters on the field gain 500 ATK and lose
 检索和特殊召唤的通常魔法、速攻魔法只收录整段是一句的（增援的「Add 1 Level 4 or lower Warrior monster from your Deck to your hand.」、
 星球改造的「Add 1 Field Spell from your Deck to your hand.」、古之规则的「Special Summon 1 Level 5 or higher Normal Monster from your hand.」、
 光子引导的「… from your hand in face-up Attack Position.」），条件是「Normal Monster」的记为 `normal := true`，
-所以通常怪兽都标上了 `normal := true`；按字段（系列）检索的卡（「Add 1 "Elemental HERO" monster …」）不收录。
+所以通常怪兽都标上了 `normal := true`。按系列（字段）选怪兽的（E-紧急呼唤的「Add 1 "Elemental HERO" monster from your Deck to your hand.」、
+宝石犰狳的「When this card is Normal Summoned: You can add 1 "Gem-Knight" monster from your Deck to your hand.」、
+守墓的侦察者的「FLIP: Special Summon 1 "Gravekeeper's" monster with 1500 or less ATK from your Deck.」）记为 `series := some "Gem-Knight"`，
+引号里的名字必须是数据里的系列名（`archetypes`），怪兽属于哪些系列记为 `series := ["Gem-", "Gem-Knight"]`；
+按系列选「卡」（「Add 1 "Toon" card …」，也可以是魔法陷阱卡）的不收录。
 同一张卡有几个密码的（比如黑魔术师），只生成一个定义。
 
 ## 数据来源

@@ -17,7 +17,8 @@ import YuGiOh.Basic
   开放状态下只有回合玩家能发动，响应窗口里双方都可以；代价在发动时支付（`State.payCost`，和起动效果共用）；
 * 宣言攻击之后：攻击宣言的窗口关闭时，攻击还能继续的话打开伤害计算前的窗口，这个窗口关闭时进行伤害计算；
 * 连锁结算到检索、从卡组（手卡）特殊召唤的一环时停下来（`resolving`），由那一环的控制者选卡（`Action.choose`），
-  选的卡要满足效果的条件（`CardFilter.matches`：怪兽的条件只有怪兽卡满足，「场地魔法」这样的条件只有那种魔法卡满足），
+  选的卡要满足效果的条件（`CardFilter.matches`：怪兽的条件只有怪兽卡满足，「「元素英雄」怪兽」只有那个系列的怪兽满足，
+  「场地魔法」这样的条件只有那种魔法卡满足），
   然后接着结算；
 * 发动无效的一环（`Effect.negateActivation`）结算时记下被无效的那一环，结算到它时不处理效果；被无效的是在场上发动的
   怪兽效果的话，那只怪兽还表侧表示在场上就破坏（`State.destroyFaceUp`）；
@@ -194,7 +195,10 @@ def CardFilter.matches (f : CardFilter) (c : Card) : Bool :=
       (match f.maxDef with
        | some n => decide (spec.dfn ≤ n)
        | none => true) &&
-      (!f.normal || spec.normal)
+      (!f.normal || spec.normal) &&
+      (match f.series with
+       | some x => spec.series.contains x
+       | none => true)
   | some t, .spell t' .. => t == t'
   | _, _ => false
 
