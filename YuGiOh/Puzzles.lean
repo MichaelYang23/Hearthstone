@@ -1049,4 +1049,108 @@ theorem puzzle38_rug :
       (fun s => (s.me.monsters.map (·.pos), s.me.grave.map Card.name, s.opp.lp)) =
       some ([.faceDown], ["热辣辣弓手"], 500) := by decide
 
+/-! # 第九部分：检索和特殊召唤的魔法卡
+
+星球改造（从卡组把 1 张场地魔法加入手卡）、增援、化石调查、召唤师的技艺（从卡组把 1 只满足条件的怪兽加入手卡）、
+古之规则、磁力召唤圆 LV2、假种子、光子引导（从手卡把 1 只满足条件的怪兽特殊召唤）：
+加入手卡、特殊召唤的是哪一张，效果结算时才选（`.choose`），不满足条件的卡选不了。
+效果特殊召唤不占用通常召唤的次数，落穴也不能响应。 -/
+
+/-! ## 残局 39：星球改造
+
+自己场上有精灵剑士（地属性战士族，1400 攻）和魔法剑士 尼奥（光属性魔法师族，1700 攻），手卡是星球改造；
+卡组里有大地力量（地属性怪兽攻击力上升 500）、草原（战士族、兽战士族攻击力上升 200）、
+暗黑地带（暗属性怪兽攻击力上升 500）和光芒冲击（光属性怪兽攻击力上升 500）。
+对手场上有攻击表示的破坏的石人（地属性岩石族，1500 攻）。
+
+场地魔法对双方的怪兽都有效：拿大地力量的话，精灵剑士变成 1900，破坏的石人也变成 2000，谁都打不过它。
+拿光芒冲击：尼奥变成 2200，打倒破坏的石人（700），精灵剑士直接攻击（1400），2100 正好。
+卡组里只有大地力量的话，干脆不发动它：尼奥打倒破坏的石人（200），精灵剑士直接攻击，1600；只有草原的话 1800。 -/
+
+/-- 卡组里的 4 张场地魔法 -/
+def fieldSpells : List Card := [gaiaPower, sogen, mysticPlasmaZone, luminousSpark]
+
+def puzzle39 (deck : List Card) (lp : Nat) : State :=
+  State.setup { hand := [terraforming], deck, monsters := [celticGuardian.toMonster, neoTheMagicSwordsman.toMonster] }
+    { lp, monsters := [destroyerGolem.toMonster] }
+
+/-- 星球改造结算时选卡组的第 3 张（光芒冲击），发动它，尼奥攻击破坏的石人，精灵剑士直接攻击 -/
+theorem puzzle39_line :
+    (puzzle39 fieldSpells 2100).isLethal [.activate 0 none, .pass, .pass, .choose (some (.deck 3 false)),
+      .activate 0 none, .pass, .pass, .toBattle, .pass, .pass,
+      .attack 1 (some 0), .pass, .pass, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle39_wins : (puzzle39 fieldSpells 2100).Wins := by decide +kernel
+
+theorem puzzle39_lp2101 : ¬ (puzzle39 fieldSpells 2101).Wins := by decide +kernel
+
+theorem puzzle39_gaia_power : (puzzle39 [gaiaPower] 1600).Wins ∧ ¬ (puzzle39 [gaiaPower] 1601).Wins :=
+  ⟨by decide +kernel, by decide +kernel⟩
+
+theorem puzzle39_sogen : (puzzle39 [sogen] 1800).Wins ∧ ¬ (puzzle39 [sogen] 1801).Wins :=
+  ⟨by decide +kernel, by decide +kernel⟩
+
+/-- 星球改造只能拿场地魔法，拿不了怪兽 -/
+theorem puzzle39_no_monster :
+    ((puzzle39 (alexandriteDragon :: fieldSpells) 2100).run
+      [.activate 0 none, .pass, .pass, .choose (some (.deck 0 false))]).isNone := by decide
+
+/-! ## 残局 40：光子引导和神圣防护罩
+
+自己场上有精灵剑士（1400 攻），手卡是光子引导（速攻魔法：从手卡把 1 只 4 星以下的光属性怪兽攻击表示特殊召唤）
+和紫翠玉龙（光属性，2000 攻）；对手盖着神圣防护罩 -反射镜力-。
+
+在主要阶段把紫翠玉龙召唤出来的话，神圣防护罩会把两只一起破坏。光子引导是速攻魔法，战斗阶段也能发动：
+先用精灵剑士攻击，对手发动神圣防护罩的话，再用光子引导特殊召唤紫翠玉龙攻击（2000）；
+对手不发动的话，精灵剑士打进 1400，紫翠玉龙攻击时对手才发动。对手会选少的那个：1400 正好。
+没有光子引导的话 1 点伤害也打不出。 -/
+
+def puzzle40 (hand : List Card) (lp : Nat) : State :=
+  State.setup { hand, monsters := [celticGuardian.toMonster] } { lp, spellTraps := [mirrorForce.toSet] }
+
+/-- 对手对精灵剑士的攻击发动神圣防护罩的话：战斗阶段发动光子引导，特殊召唤紫翠玉龙攻击 -/
+theorem puzzle40_line :
+    (puzzle40 [photonLead, alexandriteDragon] 2000).isLethal [.toBattle, .pass, .pass, .attack 0 none, .pass,
+      .activateSet 0 none, .pass, .pass, .activate 0 none, .pass, .pass, .choose (some (.hand 0 false)),
+      .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle40_wins : (puzzle40 [photonLead, alexandriteDragon] 1400).Wins := by decide +kernel
+
+theorem puzzle40_lp1401 : ¬ (puzzle40 [photonLead, alexandriteDragon] 1401).Wins := by decide +kernel
+
+theorem puzzle40_without : ¬ (puzzle40 [alexandriteDragon] 1).Wins := by decide +kernel
+
+/-! ## 残局 41：召唤师的技艺、古之规则和落穴
+
+手卡是召唤师的技艺（从卡组把 1 只 5 星以上的通常怪兽加入手卡）、古之规则（从手卡把 1 只 5 星以上的通常怪兽特殊召唤）
+和紫翠玉龙（4 星，2000 攻）；卡组里有超传导恐兽（8 星，3300 攻，效果怪兽）和青眼白龙（8 星，3000 攻，通常怪兽）。
+对手盖着落穴（对方通常召唤、反转召唤攻击力 1000 以上的怪兽时，把它破坏）。
+
+召唤师的技艺只能拿青眼白龙（超传导恐兽是效果怪兽），古之规则把它特殊召唤出来，落穴不能响应特殊召唤；
+通常召唤的紫翠玉龙会被落穴破坏：3000 正好。对手没有落穴的话 5000。 -/
+
+def puzzle41 (oppSet : List SetCard) (lp : Nat) : State :=
+  State.setup
+    { hand := [summonersArt, ancientRules, alexandriteDragon], deck := [superConductorTyranno, blueEyesWhiteDragon] }
+    { lp, spellTraps := oppSet }
+
+/-- 召唤师的技艺拿卡组的第 1 张（青眼白龙），古之规则特殊召唤手卡的第 1 张（青眼白龙） -/
+theorem puzzle41_line :
+    (puzzle41 [trapHole.toSet] 3000).isLethal [.activate 0 none, .pass, .pass, .choose (some (.deck 1 false)),
+      .activate 0 none, .pass, .pass, .choose (some (.hand 1 false)), .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle41_wins : (puzzle41 [trapHole.toSet] 3000).Wins := by decide +kernel
+
+theorem puzzle41_lp3001 : ¬ (puzzle41 [trapHole.toSet] 3001).Wins := by decide +kernel
+
+theorem puzzle41_no_trap : (puzzle41 [] 5000).Wins ∧ ¬ (puzzle41 [] 5001).Wins :=
+  ⟨by decide +kernel, by decide +kernel⟩
+
+/-- 召唤师的技艺拿不了超传导恐兽（效果怪兽），古之规则特殊召唤不了紫翠玉龙（4 星） -/
+theorem puzzle41_filters :
+    ((puzzle41 [trapHole.toSet] 3000).run [.activate 0 none, .pass, .pass, .choose (some (.deck 0 false))]).isNone ∧
+    ((puzzle41 [trapHole.toSet] 3000).run [.activate 0 none, .pass, .pass, .choose (some (.deck 1 false)),
+      .activate 0 none, .pass, .pass, .choose (some (.hand 0 false))]).isNone := by decide
+
 end YuGiOh.Puzzles

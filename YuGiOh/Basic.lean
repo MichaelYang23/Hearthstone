@@ -73,7 +73,9 @@
   必发效果和「……的场合，可以……」的效果不会错过时点；作为代价送去墓地时诱发的这些效果，连锁结算之后再发动；
 * **结算时选卡**：检索、从卡组（手卡）特殊召唤的效果，发动时只确认有可以选的卡，结算到这一环时
   连锁的结算暂停（`State.resolving`），由这个效果的控制者从**那时**的卡组（手卡）里选一张
-  （有可以选的卡就必须选）。所以同一个连锁上先结算的效果拿走的卡、魔宫的贿赂让自己抽到的卡都不能再选；
+  （有可以选的卡就必须选）。所以同一个连锁上先结算的效果拿走的卡、魔宫的贿赂让自己抽到的卡都不能再选。
+  选的卡要满足效果写的条件（`CardFilter`）：种族、属性、等级、攻击力、守备力、卡名、「通常怪兽」（古之规则、
+  召唤师的技艺），或者是某种魔法卡（星球改造：场地魔法）；
 * 先攻玩家的第一个回合不能进行战斗阶段；
 * 一方的基本分（LP）变成 0 就输了，即使是在连锁结算的途中。
 
@@ -164,8 +166,13 @@ inductive Position where
   | faceDown
   deriving Repr, DecidableEq
 
-/-- 手卡、卡组里的怪兽卡要满足的条件（「攻击力 1500 以下的地属性怪兽」「3 星怪兽」），看的是卡上原本的数值。
-列表是空的表示不限。 -/
+/-- 魔法卡的种类 -/
+inductive SpellType where
+  | normal | quick | continuous | equip | field
+  deriving Repr, DecidableEq
+
+/-- 手卡、卡组里的怪兽卡要满足的条件（「攻击力 1500 以下的地属性怪兽」「3 星怪兽」「5 星以上的通常怪兽」），
+看的是卡上原本的数值；或者魔法卡的条件（「场地魔法」，`spell`）。列表是空的表示不限。 -/
 structure CardFilter where
   races : List Race := []
   attrs : List Attribute := []
@@ -177,6 +184,10 @@ structure CardFilter where
   maxDef : Option Nat := none
   /-- 卡名是这个（「同名卡」） -/
   name : Option String := none
+  /-- 只限通常怪兽（`MonsterSpec.normal`）。古之规则、召唤师的技艺 -/
+  normal : Bool := false
+  /-- 不是怪兽卡，而是这种魔法卡（这时只看卡名，不看上面怪兽的条件）。星球改造（场地魔法） -/
+  spell : Option SpellType := none
   deriving Repr, DecidableEq
 
 /-- 卡的效果什么时候能发动（「对方」都是相对于发动的一方） -/
@@ -268,9 +279,10 @@ inductive Effect where
   /-- 以满足 `f` 的场上 1 只怪兽为对象，破坏。食人虫 -/
   | destroyMonster (f : MonsterFilter)
   /-- 从自己卡组（`fromDeck`）或手卡特殊召唤 1 只满足 `f` 的怪兽，表示形式是 `pos`
-  （`none`：表侧攻击表示或表侧守备表示，自己选）。巨大老鼠、三叉戟战士 -/
+  （`none`：表侧攻击表示或表侧守备表示，自己选）。巨大老鼠、三叉戟战士、古之规则、光子引导 -/
   | summonCard (fromDeck : Bool) (f : CardFilter) (pos : Option Position)
-  /-- 从自己卡组把 1 只满足 `f` 的怪兽加入手卡；`lock` 为真时，这回合自己不能发动这个卡名的卡和效果。三眼怪 -/
+  /-- 从自己卡组把 1 张满足 `f` 的卡加入手卡；`lock` 为真时，这回合自己不能发动这个卡名的卡和效果。
+  三眼怪、增援、召唤师的技艺、星球改造 -/
   | search (f : CardFilter) (lock : Bool)
   /-- 以攻击的怪兽为对象，那只怪兽的攻击力只在这次伤害计算时变成 0。雷魔神-桑迦、风魔神-修迦、水魔神-斯迦 -/
   | zeroAttacker
@@ -408,6 +420,8 @@ structure MonsterSpec where
   quick : Option QuickAbility := none
   /-- 「这张卡不能特殊召唤」。死灵骑士 -/
   noSpecial : Bool := false
+  /-- 通常怪兽（没有效果的怪兽；卡的种类，由导入器按卡上写的种类填） -/
+  normal : Bool := false
   deriving Repr, DecidableEq
 
 /-- 留在场上的卡（永续、装备、场地魔法，永续陷阱）的持续效果。
@@ -420,11 +434,6 @@ inductive Aura where
   | noAttack (f : MonsterFilter)
   /-- 不能攻击，也不能改变表示形式；攻击力下降 `atkDown`。六芒星之咒缚、暗之咒缚 -/
   | bind (atkDown : Nat)
-  deriving Repr, DecidableEq
-
-/-- 魔法卡的种类 -/
-inductive SpellType where
-  | normal | quick | continuous | equip | field
   deriving Repr, DecidableEq
 
 /-- 陷阱卡的种类 -/

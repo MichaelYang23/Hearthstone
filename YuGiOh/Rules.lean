@@ -17,6 +17,7 @@ import YuGiOh.Basic
   开放状态下只有回合玩家能发动，响应窗口里双方都可以；代价在发动时支付（`State.payCost`，和起动效果共用）；
 * 宣言攻击之后：攻击宣言的窗口关闭时，攻击还能继续的话打开伤害计算前的窗口，这个窗口关闭时进行伤害计算；
 * 连锁结算到检索、从卡组（手卡）特殊召唤的一环时停下来（`resolving`），由那一环的控制者选卡（`Action.choose`），
+  选的卡要满足效果的条件（`CardFilter.matches`：怪兽的条件只有怪兽卡满足，「场地魔法」这样的条件只有那种魔法卡满足），
   然后接着结算；
 * 发动无效的一环（`Effect.negateActivation`）结算时记下被无效的那一环，结算到它时不处理效果；被无效的是在场上发动的
   怪兽效果的话，那只怪兽还表侧表示在场上就破坏（`State.destroyFaceUp`）；
@@ -178,10 +179,13 @@ def MonsterFilter.matches (f : MonsterFilter) (who side : Side) (m : Monster) : 
     | some r => side == (if r == .mine then who else who.other)
     | none => true
 
-/-- 怪兽卡 `c` 满足条件 `f` 吗 -/
+/-- 卡 `c` 满足条件 `f` 吗（`f.spell` 是 `none` 的话只有怪兽卡可能满足） -/
 def CardFilter.matches (f : CardFilter) (c : Card) : Bool :=
-  match c.kind with
-  | .monster spec =>
+  (match f.name with
+   | some n => c.name == n
+   | none => true) &&
+  match f.spell, c.kind with
+  | none, .monster spec =>
     (f.races.isEmpty || f.races.contains spec.race) && (f.attrs.isEmpty || f.attrs.contains spec.attr) &&
       decide (f.minLevel ≤ spec.level) && decide (spec.level ≤ f.maxLevel) &&
       (match f.maxAtk with
@@ -190,10 +194,9 @@ def CardFilter.matches (f : CardFilter) (c : Card) : Bool :=
       (match f.maxDef with
        | some n => decide (spec.dfn ≤ n)
        | none => true) &&
-      (match f.name with
-       | some n => c.name == n
-       | none => true)
-  | _ => false
+      (!f.normal || spec.normal)
+  | some t, .spell t' .. => t == t'
+  | _, _ => false
 
 /-- 持续效果对一只怪兽的修正 -/
 structure Mods where

@@ -581,6 +581,32 @@ def stat_limit(m_value: str, m_stat: str) -> dict:
     return {"maxAtk" if m_stat == "ATK" else "maxDef": f"some {m_value}"}
 
 
+# Normal and Quick-Play Spells that add a card from the Deck to the hand or Special Summon a monster from
+# the hand (the card is chosen at resolution, see `State.choiceRef` in YuGiOh/Rules.lean).
+SPELL_LEVEL = r"(?:Level (\d+) or (lower|higher) )?"
+SPELL_WHO = rf"((?:{ATTR_RE} )?(?:{RACES_RE})?) ?(monster|Normal Monster)"
+
+
+def spell_filter(m: re.Match) -> str:
+    """The `CardFilter` of a search or summon spell matched with SPELL_LEVEL and SPELL_WHO."""
+    extra = {}
+    if m[1]:
+        extra["minLevel" if m[2] == "higher" else "maxLevel"] = m[1]
+    if m[4] == "Normal Monster":
+        extra["normal"] = "true"
+    return card_filter(m[3], **extra)
+
+
+SPELL_TEMPLATES += [
+    (r"Add 1 Field Spell from your Deck to your hand\.",
+     lambda m: f".search {card_filter(spell='some .field')} false"),
+    (rf"Add 1 {SPELL_LEVEL}{SPELL_WHO} from your Deck to your hand\.",
+     lambda m: f".search {spell_filter(m)} false"),
+    (rf"Special Summon 1 {SPELL_LEVEL}{SPELL_WHO} from your hand( in face-up Attack Position)?\.",
+     lambda m: f".summonCard false {spell_filter(m)} {'(some .attack)' if m[5] else 'none'}"),
+]
+
+
 # Effect Monsters whose whole text is one trigger effect (`TrigAbility`). Optional "When ...: You can"
 # triggers can miss the timing (`canMiss`, see `Pend.misses` in YuGiOh/Rules.lean): mandatory ones and
 # optional "If ...: You can" ones cannot.
@@ -1064,6 +1090,8 @@ def render_lean(header: dict, monsters: list, spells: list, traps: list) -> str:
             doc += "\n\n" + lean_doc(c.get("text", {}).get("zh-CN", "")) + "\n\n" \
                 + lean_doc(c["text"]["en"])
         flags = "".join(f", {k} := true" for k in kws)
+        if "Normal" in c["typeLine"]:
+            flags += ", normal := true"
         if ht:
             flags += f", handTrap := some ({ht[0]}, {paren(ht[1])})"
         if tr:

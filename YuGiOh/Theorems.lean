@@ -31,6 +31,9 @@ import YuGiOh.TurnBound
   轮到那一环的控制者（`State.resolveFrom_stops`），这时只能选卡（`State.step_resolving`）；
   选的必须是**现在**卡组（手卡）里满足条件的卡（`State.choose_forced`），有可以选的卡时不能不选（`State.choose_none`）。
   所以同一个连锁上先结算的效果拿走的卡不能再选，也不能靠「选一张会被拿走的卡」躲开强制检索。
+  条件是怪兽的（增援、古之规则……）只有怪兽卡满足（`CardFilter.matches_monster`），「通常怪兽」只有通常怪兽满足
+  （`CardFilter.matches_normal`），「场地魔法」只有场地魔法满足（`CardFilter.matches_spell`）；
+  魔法卡不能被效果特殊召唤（`State.pickMonster_spell`）。
 * **错过时点**：错过时点的只有「……时，可以……」的选发效果（`State.mem_missTiming`），必发效果不会错过时点
   （`State.mandatory_no_miss`）；解放召唤时解放的怪兽送去墓地之后才召唤，它们的「……时，可以……」错过时点，
   之后还能错过时点的只有召唤的怪兽自己的「召唤成功时，可以……」（`State.normalSummon_misses`）。
@@ -2342,6 +2345,55 @@ theorem State.pickMonster_noSpecial (s : State) (who : Side) (fromDeck : Bool) (
   simp only at hc ⊢
   rw [hc]
   simp [hs]
+
+/-! ## 检索和特殊召唤的魔法卡 -/
+
+/-- **怪兽的条件只选得到怪兽**：条件不是“某种魔法卡”的话（增援、化石调查、古之规则……），满足条件的一定是怪兽卡 -/
+theorem CardFilter.matches_monster {f : CardFilter} {c : Card} (hf : f.spell = none) (h : f.matches c = true) :
+    ∃ spec, c.kind = .monster spec := by
+  unfold CardFilter.matches at h
+  rw [hf] at h
+  cases hk : c.kind with
+  | monster spec => exact ⟨spec, rfl⟩
+  | spell _ _ _ _ => simp [hk] at h
+  | trap _ _ _ _ _ => simp [hk] at h
+
+/-- **只限通常怪兽**（召唤师的技艺、古之规则）：满足条件的一定是通常怪兽（没有效果的怪兽） -/
+theorem CardFilter.matches_normal {f : CardFilter} {c : Card} (hf : f.spell = none) (hn : f.normal = true)
+    (h : f.matches c = true) : ∃ spec, c.kind = .monster spec ∧ spec.normal = true := by
+  unfold CardFilter.matches at h
+  rw [hf] at h
+  cases hk : c.kind with
+  | monster spec =>
+    rw [hk] at h
+    simp only [hn, Bool.not_true, Bool.false_or, Bool.and_eq_true] at h
+    exact ⟨spec, rfl, h.2.2⟩
+  | spell _ _ _ _ => simp [hk] at h
+  | trap _ _ _ _ _ => simp [hk] at h
+
+/-- **检索魔法卡**（星球改造）：条件是“某种魔法卡”的话，满足条件的一定是这种魔法卡 -/
+theorem CardFilter.matches_spell {f : CardFilter} {c : Card} {t : SpellType} (hf : f.spell = some t)
+    (h : f.matches c = true) : ∃ e cost auras, c.kind = .spell t e cost auras := by
+  unfold CardFilter.matches at h
+  rw [hf] at h
+  cases hk : c.kind with
+  | monster spec => simp [hk] at h
+  | spell t' e cost auras =>
+    rw [hk] at h
+    simp only [Bool.and_eq_true, beq_iff_eq] at h
+    exact ⟨e, cost, auras, by rw [h.2]⟩
+  | trap _ _ _ _ _ => simp [hk] at h
+
+/-- 魔法卡（不是怪兽）当然不能被效果特殊召唤 -/
+theorem State.pickMonster_spell (s : State) (who : Side) (fromDeck : Bool) (f : CardFilter)
+    (pos : Option Position) (i : Nat) (d : Bool) {c : Card}
+    (hc : (if fromDeck then (s.player who).deck else (s.player who).hand)[i]? = some c)
+    (hk : ∀ spec, c.kind ≠ .monster spec) : s.pickMonster who fromDeck f pos i d = none := by
+  apply State.pickMonster_noSpecial s who fromDeck f pos i d hc
+  unfold Card.canSpecial
+  cases h : c.kind with
+  | monster spec => exact absurd h (hk spec)
+  | _ => rfl
 
 /-! ## 丢弃手卡的代价、叠返和魔法干扰阵 -/
 
