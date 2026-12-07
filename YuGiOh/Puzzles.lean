@@ -551,4 +551,128 @@ theorem puzzle24_lp3001 : ¬ (puzzle24 [kuriboh, swiftScarecrow] 3001).Wins := b
 theorem puzzle24_two_scarecrows :
     ¬ (puzzle24 [kuriboh, swiftScarecrow, swiftScarecrow] 3000).Wins := by decide +kernel
 
+/-! # 第五部分：起动效果和错过时点
+
+起动效果在自己的主要阶段、开放状态下发动（`.ignite 第几只怪兽 解放 对象`）：`.ignite 0 [1] none` 是发动自己第 0 只
+怪兽的效果，解放第 1 只怪兽（作为代价，发动时就送去墓地）；有对象的效果，对象的编号是**支付代价之后**的场上的位置。
+起动效果是连锁 1，咒文速度 1，发动之后对方先得到优先权。
+
+**错过时点**：「……时，可以……」的选发效果诱发之后又发生了别的事（解放召唤：解放之后才召唤；
+作为发动的代价送去墓地：之后才发动；连锁的一环结算之后还要结算下一环），就不能发动了。
+「……的场合」的效果和必发效果不会错过时点；作为代价送去墓地时诱发的这些效果在连锁结算之后才处理。 -/
+
+/-! ## 残局 25：加农炮兵
+
+先攻的第一个回合（不能战斗），自己场上有加农炮兵（解放 1 只怪兽：给与对方 500 伤害，可以发动任意次，
+也可以解放自己）和另一只怪兽，卡组只有彩虹花（2 星，400 攻）。
+
+另一只是三眼怪的话：解放三眼怪发动加农炮兵，三眼怪「从场上送去墓地的场合」的效果在连锁结算之后发动，
+检索彩虹花；通常召唤彩虹花，再解放它，最后解放加农炮兵自己：500 × 3 = 1500。
+另一只是植物少女（「从场上送去墓地时，可以」检索 1 只守备力 1000 以下的植物族怪兽）的话，
+它作为代价送去墓地之后才发动加农炮兵的效果，**错过时点**，检索不到彩虹花，只有 500 × 2 = 1000。 -/
+
+def puzzle25 (fodder : Card) (lp : Nat) : State :=
+  State.setup { monsters := [cannonSoldier.toMonster, fodder.toMonster], deck := [rainbowFlower] } { lp }
+    (firstTurn := true)
+
+/-- 三眼怪作为代价送去墓地：它的效果记在加农炮兵的那一环上，连锁结算之后加入待处理的队列，由自己发动 -/
+theorem puzzle25_sangan_after :
+    ((puzzle25 sangan 1500).run [.ignite 0 [1] none]).map (fun s => s.chain.map (·.after.map (·.name))) =
+      some [["三眼怪"]] := by decide
+
+theorem puzzle25_sangan_pending :
+    ((puzzle25 sangan 1500).run [.ignite 0 [1] none, .pass, .pass]).map (fun s => s.pending.map (·.name)) =
+      some ["三眼怪"] := by decide
+
+/-- 植物少女错过时点：连锁结算之后没有要处理的效果 -/
+theorem puzzle25_botanical_misses :
+    ((puzzle25 botanicalGirl 1500).run [.ignite 0 [1] none, .pass, .pass]).map (fun s => s.pending.length) =
+      some 0 := by decide
+
+theorem puzzle25_line :
+    (puzzle25 sangan 1500).isLethal [.ignite 0 [1] none, .pass, .pass, .trigger 0 none, .pass, .pass,
+      .choose (some (.deck 0 false)), .summon 0 [], .pass, .pass, .ignite 0 [1] none, .pass, .pass,
+      .ignite 0 [0] none, .pass, .pass] = true := by decide
+
+theorem puzzle25_wins : (puzzle25 sangan 1500).Wins := by decide +kernel
+
+theorem puzzle25_lp1501 : ¬ (puzzle25 sangan 1501).Wins := by decide +kernel
+
+theorem puzzle25_botanical : (puzzle25 botanicalGirl 1000).Wins := by decide +kernel
+
+theorem puzzle25_botanical_lp1001 : ¬ (puzzle25 botanicalGirl 1001).Wins := by decide +kernel
+
+/-- 亚马逊射手同时解放三眼怪和植物少女：只有三眼怪的效果留下来 -/
+theorem puzzle25_archer :
+    ((State.setup { monsters := [amazonessArcher.toMonster, sangan.toMonster, botanicalGirl.toMonster] } {}
+      (firstTurn := true)).run [.ignite 0 [1, 2] none, .pass, .pass]).map (fun s => s.pending.map (·.name)) =
+      some ["三眼怪"] := by decide
+
+/-- 解放召唤也一样：解放植物少女上级召唤弹射龟，植物少女错过时点；解放三眼怪的话，三眼怪的效果照样发动 -/
+theorem puzzle25_tribute_summon :
+    ((State.setup { monsters := [botanicalGirl.toMonster], hand := [catapultTurtle] } {}).run
+      [.summon 0 [0]]).map (fun s => s.pending.length) = some 0 ∧
+    ((State.setup { monsters := [sangan.toMonster], hand := [catapultTurtle] } {}).run
+      [.summon 0 [0]]).map (fun s => s.pending.map (·.name)) = some ["三眼怪"] := by decide
+
+/-! ## 残局 26：弹射龟的「1 回合 1 次」
+
+先攻的第一个回合，自己场上有弹射龟（1 回合 1 次：解放 1 只怪兽，给与对方那只怪兽攻击力一半的伤害）
+和两只青眼白龙（3000 攻）。
+
+弹射龟这回合只能发动一次：解放一只青眼白龙，1500。
+手卡有月之书的话：先解放一只青眼白龙（1500），再用月之书把弹射龟变成里侧守备表示，
+反转召唤之后它是一张「新的」卡，又可以发动一次：再解放另一只青眼白龙，一共 3000。 -/
+
+def puzzle26 (hand : List Card) (lp : Nat) : State :=
+  State.setup { hand, monsters := [catapultTurtle.toMonster, blueEyesWhiteDragon.toMonster,
+    blueEyesWhiteDragon.toMonster] } { lp } (firstTurn := true)
+
+/-- 发动过一次之后，这回合不能再发动 -/
+theorem puzzle26_once :
+    (puzzle26 [] 1500).run [.ignite 0 [1] none, .pass, .pass, .ignite 0 [1] none] = none := by decide
+
+theorem puzzle26_wins : (puzzle26 [] 1500).Wins := by decide +kernel
+
+theorem puzzle26_lp1501 : ¬ (puzzle26 [] 1501).Wins := by decide +kernel
+
+theorem puzzle26_book_line :
+    (puzzle26 [bookOfMoon] 3000).isLethal [.ignite 0 [1] none, .pass, .pass,
+      .activate 0 (some (.monster .mine 0)), .pass, .pass, .changePosition 0, .pass, .pass,
+      .ignite 0 [1] none, .pass, .pass] = true := by decide
+
+theorem puzzle26_book : (puzzle26 [bookOfMoon] 3000).Wins := by decide +kernel
+
+theorem puzzle26_book_lp3001 : ¬ (puzzle26 [bookOfMoon] 3001).Wins := by decide +kernel
+
+/-! ## 残局 27：流氓佣兵部队破坏自己的植物少女
+
+自己场上有流氓佣兵部队（解放这张卡，以场上 1 只怪兽为对象，破坏）和植物少女，卡组只有彩虹花（400 攻，可以直接攻击）；
+对手场上有两只青眼白龙。
+
+用流氓佣兵部队破坏一只青眼白龙的话，另一只还挡着，植物少女打不出伤害。
+破坏**自己的**植物少女：它是连锁上唯一的一环，破坏是最后发生的事，植物少女**不会**错过时点，检索彩虹花；
+通常召唤彩虹花直接攻击，400。流氓佣兵部队解放自己作为代价之后才选对象，所以不能以自己为对象。 -/
+
+def puzzle27 (lp : Nat) : State :=
+  State.setup { monsters := [exiledForce.toMonster, botanicalGirl.toMonster], deck := [rainbowFlower] }
+    { lp, monsters := [blueEyesWhiteDragon.toMonster, blueEyesWhiteDragon.toMonster] }
+
+/-- 对象的编号是支付代价之后的位置：解放了流氓佣兵部队之后，自己场上只剩植物少女（第 0 只） -/
+theorem puzzle27_no_self_target :
+    ((puzzle27 400).step (.ignite 0 [0] (some (.monster .mine 1)))).isNone = true := by decide
+
+theorem puzzle27_trigger :
+    ((puzzle27 400).run [.ignite 0 [0] (some (.monster .mine 0)), .pass, .pass]).map
+      (fun s => (s.pending.map (·.name), s.me.monsters.length)) = some (["植物少女"], 0) := by decide
+
+theorem puzzle27_line :
+    (puzzle27 400).isLethal [.ignite 0 [0] (some (.monster .mine 0)), .pass, .pass, .trigger 0 none, .pass, .pass,
+      .choose (some (.deck 0 false)), .summon 0 [], .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle27_wins : (puzzle27 400).Wins := by decide +kernel
+
+theorem puzzle27_lp401 : ¬ (puzzle27 401).Wins := by decide +kernel
+
 end YuGiOh.Puzzles

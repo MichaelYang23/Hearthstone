@@ -84,6 +84,10 @@ theorem State.ZonesOk.modifyPlayer' {s : State} {side : Side} {f : Player → Pl
 theorem State.ZonesOk.addPending {s : State} {ps : List Pend} (h : s.ZonesOk) : (s.addPending ps).ZonesOk :=
   h.same fun side => by cases side <;> exact ⟨rfl, rfl⟩
 
+/-- 错过时点：场上不变 -/
+theorem State.ZonesOk.missTiming {s : State} (h : s.ZonesOk) : s.missTiming.ZonesOk :=
+  h.same fun side => by cases side <;> exact ⟨rfl, rfl⟩
+
 theorem State.ZonesOk.toGrave {s : State} {side : Side} {ms : List Monster} {b : Bool} (h : s.ZonesOk) :
     (s.toGrave side ms b).ZonesOk :=
   State.ZonesOk.addPending
@@ -279,6 +283,7 @@ macro_rules
       | with_reducible refine State.ZonesOk.battleDestroy ?_
       | with_reducible refine State.ZonesOk.flipTo ?_
       | with_reducible refine State.ZonesOk.addPending ?_
+      | with_reducible refine State.ZonesOk.missTiming ?_
       | with_reducible refine State.ZonesOk.updateFirst (fun m => by
           with_unfolding_all first | rfl | (split <;> rfl) | (dsimp only; split <;> rfl)) ?_
       | with_reducible refine State.ZonesOk.finishLink ?_)))
@@ -349,7 +354,7 @@ theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option 
   | removeAttacker banish burn =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       try zones_tac
-    split <;> zones_tac
+    split <;> (try split) <;> zones_tac
   | _ =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       zones_tac
@@ -489,9 +494,9 @@ theorem State.ZonesOk.settle {t s : State} {l : Link} (h : t.ZonesOk) : (t.settl
     · exact State.ZonesOk.finishLink h
   · exact h
 
-theorem State.ZonesOk.resolveLink {s : State} (neg : List Nat) (pos : Nat) (l : Link) (h : s.ZonesOk) :
-    (s.resolveLink neg pos l).1.ZonesOk := by
-  unfold State.resolveLink
+theorem State.ZonesOk.resolveBody {s : State} (neg : List Nat) (pos : Nat) (l : Link) (h : s.ZonesOk) :
+    (s.resolveBody neg pos l).1.ZonesOk := by
+  unfold State.resolveBody
   split
   · exact State.ZonesOk.finishLink h
   · split
@@ -502,6 +507,10 @@ theorem State.ZonesOk.resolveLink {s : State} (neg : List Nat) (pos : Nat) (l : 
         · zones_tac
         · exact h
       · exact State.ZonesOk.settle (State.ZonesOk.resolve _ _ _ h)
+
+theorem State.ZonesOk.resolveLink {s : State} (neg : List Nat) (pos : Nat) (l : Link) (h : s.ZonesOk) :
+    (s.resolveLink neg pos l).1.ZonesOk :=
+  State.ZonesOk.addPending (State.ZonesOk.resolveBody neg pos l (State.ZonesOk.missTiming h))
 
 /-! ## 战斗 -/
 
@@ -624,6 +633,44 @@ theorem mem_pick_or_drop {α : Type} (ts : List Nat) {x : α} :
     · split <;> simp
     · rcases mem_pick_or_drop ts (b := b + 1) hx with h | h <;> split <;> simp [h]
 
+/-- 解放（作为召唤或起动效果的代价）：被解放的怪兽离场，连着它们的卡也送去墓地 -/
+theorem State.ZonesOk.tribute {s : State} {ts : List Nat} {f : Player → Player}
+    (hfm : ∀ p, (f p).monsters = dropIdxs ts p.monsters) (hfs : ∀ p, (f p).spellTraps = p.spellTraps)
+    (h : s.ZonesOk) :
+    (((s.modifyPlayer .mine f).toGrave .mine (pickIdxs ts s.me.monsters) false).detach
+      (SetCard.attachedTo ((pickIdxs ts s.me.monsters).map Monster.id))).ZonesOk := by
+  generalize hids : (pickIdxs ts s.me.monsters).map Monster.id = ids
+  constructor
+  · intro side c' hc id hid
+    have hc' : c' ∈ (s.player side).spellTraps ∧ SetCard.attachedTo ids c' = false := by
+      revert hc
+      cases side <;>
+        simp [State.detach, State.dropSpellTraps, State.toGrave, State.addPending, State.modifyPlayer,
+          State.player, Side.other, hfs]
+    obtain ⟨side', m, hm, hmid⟩ := h.attached side c' hc'.1 id hid
+    refine ⟨side', m, ?_, hmid⟩
+    cases side' with
+    | opp =>
+      simpa [State.detach, State.dropSpellTraps, State.toGrave, State.addPending, State.modifyPlayer,
+        State.player, Side.other] using hm
+    | mine =>
+      have hd : m ∈ dropIdxs ts s.me.monsters := by
+        rcases mem_pick_or_drop ts (b := 0) hm with hp | hd
+        · exfalso
+          have hin : id ∈ ids := hids ▸ List.mem_map.2 ⟨m, hp, hmid⟩
+          have := hc'.2
+          simp [SetCard.attachedTo, hid, hin] at this
+        · exact hd
+      simpa [State.detach, State.dropSpellTraps, State.toGrave, State.addPending, State.modifyPlayer,
+        State.player, Side.other, hfm] using hd
+  · intro side
+    have : List.Sublist (((((s.modifyPlayer .mine f).toGrave .mine (pickIdxs ts s.me.monsters) false).detach
+        (SetCard.attachedTo ids))).player side).spellTraps (s.player side).spellTraps := by
+      cases side <;>
+        simp [State.detach, State.dropSpellTraps, State.toGrave, State.addPending, State.modifyPlayer,
+          State.player, Side.other, hfs]
+    exact Nat.le_trans this.countP_le (h.field side)
+
 theorem State.ZonesOk.normalSummon {s x : State} {i : Nat} {ts : List Nat} {pos : Position}
     (h : s.ZonesOk) (hx : s.normalSummon i ts pos = some x) : x.ZonesOk := by
   unfold State.normalSummon at hx
@@ -638,40 +685,11 @@ theorem State.ZonesOk.normalSummon {s x : State} {i : Nat} {ts : List Nat} {pos 
             { p with hand := p.hand.eraseIdx i, monsters := dropIdxs ts p.monsters, normalSummoned := true }
           let ids := (pickIdxs ts s.me.monsters).map Monster.id
           let s2 := (s1.toGrave .mine (pickIdxs ts s.me.monsters) false).detach (SetCard.attachedTo ids)
-          have h2 : s2.ZonesOk := by
-            constructor
-            · intro side c' hc id hid
-              have hc' : c' ∈ (s.player side).spellTraps ∧ SetCard.attachedTo ids c' = false := by
-                revert hc
-                cases side <;>
-                  simp [s2, s1, State.detach, State.dropSpellTraps, State.toGrave, State.addPending, State.modifyPlayer,
-                    State.player, Side.other]
-              obtain ⟨side', m, hm, hmid⟩ := h.attached side c' hc'.1 id hid
-              refine ⟨side', m, ?_, hmid⟩
-              cases side' with
-              | opp =>
-                simpa [s2, s1, State.detach, State.dropSpellTraps, State.toGrave, State.addPending, State.modifyPlayer,
-                  State.player, Side.other] using hm
-              | mine =>
-                have hd : m ∈ dropIdxs ts s.me.monsters := by
-                  rcases mem_pick_or_drop ts (b := 0) hm with hp | hd
-                  · exfalso
-                    have hin : id ∈ ids := List.mem_map.2 ⟨m, hp, hmid⟩
-                    have := hc'.2
-                    simp [SetCard.attachedTo, hid, hin] at this
-                  · exact hd
-                simpa [s2, s1, State.detach, State.dropSpellTraps, State.toGrave, State.addPending, State.modifyPlayer,
-                  State.player, Side.other] using hd
-            · intro side
-              have : List.Sublist (s2.player side).spellTraps (s.player side).spellTraps := by
-                cases side <;>
-                  simp [s2, s1, State.detach, State.dropSpellTraps, State.toGrave, State.addPending, State.modifyPlayer,
-                    State.player, Side.other]
-              exact Nat.le_trans this.countP_le (h.field side)
-          have h3 := State.ZonesOk.players (t := { s2.modifyPlayer .mine fun p =>
+          have h2 : s2.ZonesOk := State.ZonesOk.tribute (fun _ => rfl) (fun _ => rfl) h
+          have h3 := State.ZonesOk.players (t := { s2.missTiming.modifyPlayer .mine fun p =>
             { p with monsters := p.monsters ++
               [{ id := s.nextId, name := c.name, spec, pos, summoned := true }] } with nextId := s.nextId + 1 })
-            (State.ZonesOk.addMonster h2) rfl rfl
+            (State.ZonesOk.addMonster (State.ZonesOk.missTiming h2)) rfl rfl
           split
           · exact State.ZonesOk.players h3 rfl rfl
           · split
@@ -681,6 +699,13 @@ theorem State.ZonesOk.normalSummon {s x : State} {i : Nat} {ts : List Nat} {pos 
       · contradiction
     · contradiction
   · contradiction
+
+/-- 支付起动效果的代价 -/
+theorem State.ZonesOk.payIgn {s : State} {i : Nat} {g : IgnAbility} {ts : List Nat} (h : s.ZonesOk) :
+    (s.payIgn i g ts).ZonesOk := by
+  unfold State.payIgn
+  dsimp only
+  exact State.ZonesOk.tribute (fun _ => rfl) (fun _ => rfl) (State.ZonesOk.updateAt (fun _ => rfl) h)
 
 theorem State.ZonesOk.turnAction {s x : State} {a : Action} (h : s.ZonesOk) (hx : s.turnAction a = some x) :
     x.ZonesOk := by
@@ -733,6 +758,23 @@ theorem State.ZonesOk.turnAction {s x : State} {a : Action} (h : s.ZonesOk) (hx 
   | pass => simp [State.turnAction] at hx
   | trigger k t => simp [State.turnAction] at hx
   | choose t => simp [State.turnAction] at hx
+  | ignite i ts t =>
+    simp only [State.turnAction] at hx
+    unfold State.ignite at hx
+    split at hx
+    · split at hx
+      · split at hx
+        · dsimp only at hx
+          split at hx
+          · split at hx
+            · simp only [Option.some.injEq] at hx
+              subst hx
+              exact State.ZonesOk.players (State.ZonesOk.payIgn h) rfl rfl
+            · contradiction
+          · contradiction
+        · contradiction
+      · contradiction
+    · contradiction
 
 /-- 处理诱发的效果只改变连锁和待处理的队列 -/
 theorem State.pendStep_players {s x : State} {p : Pend} {ps : List Pend} {a : Action}

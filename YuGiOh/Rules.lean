@@ -8,13 +8,16 @@ import YuGiOh.Basic
 
 一回合的流程：
 
-* **开放状态**（`window = none`）：回合玩家可以通常召唤、盖放、改变表示形式、发动卡、进入下一阶段、宣言攻击；
+* **开放状态**（`window = none`）：回合玩家可以通常召唤、盖放、改变表示形式、发动卡、发动怪兽的起动效果
+  （`State.ignite`）、进入下一阶段、宣言攻击；
 * 通常召唤和反转召唤成功、宣言攻击、进入战斗阶段、伤害计算前，以及在开放状态下发动卡，都会打开一个
   **响应窗口**（`window`）。窗口里有优先权的一方可以发动卡（加入连锁），也可以放弃（`pass`）；
   有人发动之后优先权交给另一方；双方连续放弃两次，连锁从最后加入的开始结算，窗口关闭；
 * 宣言攻击之后：攻击宣言的窗口关闭时，攻击还能继续的话打开伤害计算前的窗口，这个窗口关闭时进行伤害计算；
 * 连锁结算到检索、从卡组（手卡）特殊召唤的一环时停下来（`resolving`），由那一环的控制者选卡（`Action.choose`），
-  然后接着结算。
+  然后接着结算；
+* 诱发了的效果在有人能行动之前先处理（`pending`）；「……时，可以……」的效果诱发之后又发生了别的事，
+  就**错过时点**（`State.missTiming`）。
 -/
 
 namespace YuGiOh
@@ -50,7 +53,7 @@ def Monster.fires (m : Monster) (side : Side) (ev : TrigEvent) : List Pend :=
       let who := match ev with
         | .toGrave _ => if m.foreign then side.other else side
         | _ => side
-      [{ who, name := m.name, effect := t.effect, optional := t.optional, once := t.once }]
+      [{ who, name := m.name, effect := t.effect, optional := t.optional, once := t.once, canMiss := t.canMiss }]
     else []
   | none => []
 
@@ -62,6 +65,13 @@ def segoc (l : List Pend) : List Pend :=
 
 /-- 这些效果诱发了 -/
 def State.addPending (s : State) (ps : List Pend) : State := { s with pending := segoc (s.pending ++ ps) }
+
+/-- 会错过时点的效果：「……时，可以……」的选发效果 -/
+def Pend.misses (p : Pend) : Bool := p.optional && p.canMiss
+
+/-- **错过时点**：效果诱发之后又发生了别的事（作为召唤的解放送去墓地之后召唤，连锁的一环结算之后
+还要结算下一环，「破坏，然后给与伤害」……），诱发了的「……时，可以……」的效果都不能发动了 -/
+def State.missTiming (s : State) : State := { s with pending := s.pending.filter fun p => !p.misses }
 
 /-! ## 离场 -/
 
@@ -258,7 +268,8 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
     (s.updateMonster .mine id f).updateMonster .opp id f
   | .toFaceDown, some (.monster id) =>
     -- 变成里侧表示时，之前受到的效果（比如攻击力上升）都消失了，装备卡也送去墓地
-    let f := fun (m : Monster) => if m.faceUp then { m with pos := .faceDown, atkBonus := 0 } else m
+    let f := fun (m : Monster) =>
+      if m.faceUp then { m with pos := .faceDown, atkBonus := 0, ignUsed := false } else m
     let s := (s.updateFirst .mine id f).updateFirst .opp id f
     let eq := fun (c : SetCard) => c.card.kind.isEquip && c.attachedTo [id]
     (s.removeSpellTraps .mine eq).removeSpellTraps .opp eq
@@ -282,7 +293,10 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
     s.removeMonsters foe (fun m => (m.pos == .attack) == attackPos) banish
   | .removeAttacker banish burn, some (.monster id) =>
     match (s.player foe).monster? id with
-    | some _ => (s.removeMonsters foe (·.id == id) banish).modifyPlayer foe (·.damage burn)
+    | some _ =>
+      let s := s.removeMonsters foe (·.id == id) banish
+      -- 「破坏，然后给与伤害」：破坏不是最后发生的事
+      (if burn == 0 then s else s.missTiming).modifyPlayer foe (·.damage burn)
     | none => s
   | .negateAttack endBattle reward, some (.monster id) =>
     match s.battle with
@@ -414,9 +428,9 @@ def State.settle (t s : State) (l : Link) : State :=
     else t.finishLink l
   | none => t
 
-/-- 结算连锁的第 `pos` 环 `l`。`neg` 是已经被无效的各环。返回结算后的局面和被无效的各环。
-决斗已经结束（有一方基本分为 0）的话，不再结算效果。 -/
-def State.resolveLink (s : State) (neg : List Nat) (pos : Nat) (l : Link) : State × List Nat :=
+/-- 连锁的第 `pos` 环 `l` 的效果处理。`neg` 是已经被无效的各环。返回处理后的局面和被无效的各环。
+决斗已经结束（有一方基本分为 0）的话，不再处理效果。 -/
+def State.resolveBody (s : State) (neg : List Nat) (pos : Nat) (l : Link) : State × List Nat :=
   if s.gameOver || pos ∈ neg then (s.finishLink l, neg)
   else
     match l.trig with
@@ -427,6 +441,12 @@ def State.resolveLink (s : State) (neg : List Nat) (pos : Nat) (l : Link) : Stat
         let s := if bribe then s.modifyPlayer victim (·.draw 1) else s
         (s.finishLink l, k :: neg)
       | e, r => ((s.resolve l.who e r).settle s l, neg)
+
+/-- 结算连锁的第 `pos` 环 `l`：之前结算的各环诱发的「……时，可以……」的效果错过时点（这一环的结算发生在后面）；
+处理效果；作为这一环发动的代价离场的怪兽诱发的效果加入 `pending`（连锁结算完之后发动） -/
+def State.resolveLink (s : State) (neg : List Nat) (pos : Nat) (l : Link) : State × List Nat :=
+  let r := s.missTiming.resolveBody neg pos l
+  (r.1.addPending l.after, r.2)
 
 /-! ## 战斗 -/
 
@@ -789,7 +809,8 @@ def State.normalSummon (s : State) (i : Nat) (ts : List Nat) (pos : Position) : 
           let s1 := s.modifyPlayer .mine fun p =>
             { p with hand := p.hand.eraseIdx i, monsters := dropIdxs ts p.monsters,
                      normalSummoned := true }
-          let s2 := (s1.toGrave .mine tributes false).detach (SetCard.attachedTo (tributes.map Monster.id))
+          -- 解放的怪兽送去墓地之后才召唤：它们「……时，可以……」的效果错过时点
+          let s2 := ((s1.toGrave .mine tributes false).detach (SetCard.attachedTo (tributes.map Monster.id))).missTiming
           let m : Monster := { id := s.nextId, name := c.name, spec, pos, summoned := true }
           let s3 := { s2.modifyPlayer .mine fun p => { p with monsters := p.monsters ++ [m] }
             with nextId := s.nextId + 1 }
@@ -902,6 +923,76 @@ def State.pendStep (s : State) (p : Pend) (ps : List Pend) : Action → Option S
   | .pass => if p.optional || !s.canTrigger p then some ({ s with pending := ps } : State).afterPend else none
   | _ => none
 
+/-! ## 起动效果 -/
+
+/-- 代价里有解放 -/
+def IgnCost.tributes : IgnCost → Bool
+  | .none => false
+  | .tribute n _ => decide (0 < n)
+  | .self => true
+
+/-- 能发动的起动效果：代价里有解放，或者是「1 回合 1 次」的效果。没有解放代价、也不是「1 回合 1 次」的
+起动效果（一回合可以发动任意多次）这一阶段不收录，规则里也不能发动 -/
+def IgnAbility.ok (g : IgnAbility) : Bool := g.once || g.cost.tributes
+
+/-- 发动第 `i` 只怪兽的起动效果，代价是 `c`，解放 `ts` 合法吗 -/
+def State.ignTributesOk (s : State) (i : Nat) (c : IgnCost) (ts : List Nat) : Bool :=
+  match c with
+  | .none => ts.isEmpty
+  | .self => ts == [i]
+  | .tribute n f =>
+    strictlyIncreasing ts && ts.all (· < s.me.monsters.length) && ts.length == n && decide (n ≤ 2) &&
+      (pickIdxs ts s.me.monsters).all (f.matches .mine .mine)
+
+/-- 起动效果的效果；`atk` 是解放的怪兽在场上的攻击力（加起来） -/
+def IgnEffect.eval (e : IgnEffect) (atk : Nat) : TrigEffect :=
+  match e with
+  | .trig e => e
+  | .halfTributeAtk => .damage (atk / 2) 0
+
+/-- 发动起动效果 `g` 的怪兽：用掉「1 回合 1 次」；「发动的回合不能攻击」的话用掉攻击次数 -/
+def IgnAbility.use (g : IgnAbility) (m : Monster) : Monster :=
+  { m with ignUsed := m.ignUsed || g.once, attacks := if g.noAttack then m.spec.maxAttacks else m.attacks }
+
+/-- 发动第 `i` 只怪兽的起动效果 `g`、支付代价（解放 `ts`）之后的局面：用掉「1 回合 1 次」，
+「发动的回合不能攻击」的话用掉攻击次数，解放的怪兽送去墓地（连着它们的卡也送去墓地）。
+解放的怪兽诱发的效果在 `pending` 里（`State.ignite` 再把它们放到连锁的这一环上） -/
+def State.payIgn (s : State) (i : Nat) (g : IgnAbility) (ts : List Nat) : State :=
+  let s1 := s.modifyPlayer .mine fun p => { p with monsters := updateAt g.use p.monsters i }
+  let tributes := pickIdxs ts s1.me.monsters
+  let s2 := s1.modifyPlayer .mine fun p => { p with monsters := dropIdxs ts p.monsters }
+  (s2.toGrave .mine tributes false).detach (SetCard.attachedTo (tributes.map Monster.id))
+
+/-- 回合玩家发动自己第 `i` 只怪兽的起动效果，解放 `ts`，对象是 `t`（支付代价**之后**的场上的位置，
+所以流氓佣兵部队不能以解放的自己为对象）。
+
+只能在自己的主要阶段、开放状态（没有连锁）发动，速度 1；怪兽要表侧表示；「1 回合 1 次」的这回合还没发动过；
+「发动的回合不能攻击」的这回合还没有宣言过攻击；这回合不能发动这个卡名的效果（三眼怪）时不能发动。
+发动之后打开响应窗口，对手先得到优先权。作为代价解放的怪兽诱发的效果等这一环结算之后再发动
+（放在这一环的 `after` 里），其中「……时，可以……」的效果错过了时点（解放之后还要结算效果）。
+（这时没有诱发了的效果，所以 `pending` 里只有解放的怪兽诱发的效果。） -/
+def State.ignite (s : State) (i : Nat) (ts : List Nat) (t : Option Target) : Option State :=
+  match s.me.monsters[i]? with
+  | some m =>
+    match m.spec.ignition with
+    | some g =>
+      if s.isMain && s.isOpen && m.faceUp && g.ok && !(g.once && m.ignUsed) &&
+          !(g.noAttack && m.attacks != 0) && !s.me.locked.contains m.name && s.ignTributesOk i g.cost ts then
+        let e := g.effect.eval ((pickIdxs ts s.me.monsters).map (s.atkOf .mine)).sum
+        let s3 := s.payIgn i g ts
+        if s3.targetInRange t then
+          match s3.refFor .mine e.toEffect t with
+          | some r =>
+            let link : Link := { who := .mine, card := none, effect := e.toEffect, speed := 1, isTrap := false,
+                                 ref := r, trig := some e, after := s3.pending.filter fun p => !p.misses }
+            some { s3 with pending := [], chain := link :: s3.chain, window := some .activation,
+                           priority := .opp, passes := 0 }
+          | none => none
+        else none
+      else none
+    | none => none
+  | none => none
+
 /-! ## 一步 -/
 
 /-- 回合玩家在开放状态下的动作 -/
@@ -914,6 +1005,7 @@ def State.turnAction (s : State) : Action → Option State
     else none
   | .toMain2 => if s.phase == .battle then some { s with phase := .main2 } else none
   | .attack i t => s.attack i t
+  | .ignite i ts t => s.ignite i ts t
   | _ => none
 
 /-- 没有诱发了的效果时的动作 -/

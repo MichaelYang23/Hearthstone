@@ -31,6 +31,14 @@ import YuGiOh.TurnBound
   轮到那一环的控制者（`State.resolveFrom_stops`），这时只能选卡（`State.step_resolving`）；
   选的必须是**现在**卡组（手卡）里满足条件的卡（`State.choose_forced`），有可以选的卡时不能不选（`State.choose_none`）。
   所以同一个连锁上先结算的效果拿走的卡不能再选，也不能靠「选一张会被拿走的卡」躲开强制检索。
+* **错过时点**：错过时点的只有「……时，可以……」的选发效果（`State.mem_missTiming`），必发效果不会错过时点
+  （`State.mandatory_no_miss`）；解放召唤时解放的怪兽送去墓地之后才召唤，它们的「……时，可以……」错过时点，
+  之后还能错过时点的只有召唤的怪兽自己的「召唤成功时，可以……」（`State.normalSummon_misses`）。
+* **起动效果**：只能在自己的主要阶段、开放状态下发动表侧表示的怪兽的起动效果，代价必须合法；
+  发动之后它是连锁 1、咒文速度 1，对方先得到优先权，作为代价解放的怪兽的「……时，可以……」错过时点
+  （`State.step_ignite`）；「1 回合 1 次」的发动之后记下来（`State.ignite_marks`），这回合不能再发动
+  （`State.ignite_once`）；「发动的回合不能攻击」的攻击过就不能发动（`State.ignite_attacked`），
+  发动之后也不能再攻击（`State.ignite_marks`）。
 * **战斗伤害**（攻击力、守备力是伤害计算时的数值 `State.atkOf`、`State.defOf`，包括装备卡、场地魔法的修正）：
   攻击表示之间，攻击力高的一方破坏对方并造成差值的伤害（`State.fight_attack`）；
   攻击守备表示的怪兽，没有贯穿（自己的能力或者装备卡给的）就不给对方造成战斗伤害（`State.fight_defense_no_damage`），
@@ -44,12 +52,6 @@ import YuGiOh.TurnBound
 namespace YuGiOh
 
 /-! ## 列表小引理 -/
-
-theorem length_updateAt {α : Type} (f : α → α) : ∀ (l : List α) (i : Nat),
-    (updateAt f l i).length = l.length
-  | [], _ => rfl
-  | _ :: _, 0 => rfl
-  | _ :: xs, n + 1 => by simp [updateAt, length_updateAt f xs n]
 
 theorem length_pickIdxs_add_dropIdxs {α : Type} (idxs : List Nat) : ∀ (l : List α) (base : Nat),
     (pickIdxs idxs l base).length + (dropIdxs idxs l base).length = l.length
@@ -209,6 +211,10 @@ theorem Player.Le.put {p q : Player} (b : Bool) (cs : List Card) (h : p.Le q) : 
 theorem State.Frame.addPending {s t : State} {ps : List Pend} (h : s.Frame t) : s.Frame (t.addPending ps) :=
   h.trans ⟨⟨rfl, Or.inl rfl, rfl, id, id, id⟩, rfl, rfl, rfl, rfl, rfl⟩
 
+/-- 错过时点只丢掉待处理的诱发效果：框架不变 -/
+theorem State.Frame.missTiming {s t : State} (h : s.Frame t) : s.Frame t.missTiming :=
+  h.trans ⟨⟨rfl, Or.inl rfl, rfl, id, id, id⟩, rfl, rfl, rfl, rfl, rfl⟩
+
 theorem State.Frame.toGrave {s t : State} {side : Side} {ms : List Monster} {b : Bool}
     (h : s.Frame t) : s.Frame (t.toGrave side ms b) :=
   State.Frame.addPending (State.Frame.modifyPlayer (fun p => Player.put_le p _ _)
@@ -306,6 +312,7 @@ macro_rules
       | with_reducible refine State.Frame.flipTo ?_
       | with_reducible refine State.Frame.updateFirst ?_
       | with_reducible refine State.Frame.addPending ?_
+      | with_reducible refine State.Frame.missTiming ?_
       | with_reducible refine State.Frame.finishLink ?_)))
 
 theorem State.Frame.endAttack {s t : State} {endBattle : Bool} (h : s.Frame t) :
@@ -396,7 +403,7 @@ theorem State.resolve_frame (s : State) (who : Side) (e : Effect) (r : Option Re
   | removeAttacker banish burn =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       try frame_tac
-    split <;> frame_tac
+    split <;> (try split) <;> frame_tac
   | _ =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       frame_tac
@@ -424,9 +431,9 @@ theorem State.Frame.settle {s t u : State} {l : Link} (h : s.Frame t) : s.Frame 
     · exact State.Frame.finishLink h
   · exact h
 
-theorem State.resolveLink_frame (s : State) (neg : List Nat) (pos : Nat) (l : Link) :
-    s.Frame (s.resolveLink neg pos l).1 := by
-  unfold State.resolveLink
+theorem State.resolveBody_frame (s : State) (neg : List Nat) (pos : Nat) (l : Link) :
+    s.Frame (s.resolveBody neg pos l).1 := by
+  unfold State.resolveBody
   split
   · frame_tac
   · split
@@ -437,6 +444,10 @@ theorem State.resolveLink_frame (s : State) (neg : List Nat) (pos : Nat) (l : Li
         · frame_tac
         · exact State.Frame.refl _
       · exact State.Frame.settle (State.resolve_frame _ _ _ _)
+
+theorem State.resolveLink_frame (s : State) (neg : List Nat) (pos : Nat) (l : Link) :
+    s.Frame (s.resolveLink neg pos l).1 :=
+  State.Frame.addPending ((State.Frame.missTiming (State.Frame.refl s)).trans (State.resolveBody_frame _ _ _ _))
 
 theorem State.fight_frame (s : State) (b : Attack) (a d : Monster) : s.Frame (s.fight b a d) := by
   unfold State.fight
@@ -613,11 +624,51 @@ theorem State.normalSummon_facts {s x : State} {i : Nat} {ts : List Nat} {pos : 
           simp only [Option.some.injEq] at h
           subst h
           split <;> (try split) <;> refine ⟨rfl, rfl, hmain.2, rfl, rfl, ?_, rfl⟩ <;>
-            simp only [State.openWindow, State.openTriggers, State.addPending, State.toGrave, State.detach,
+            simp only [State.openWindow, State.openTriggers, State.addPending, State.missTiming, State.toGrave, State.detach,
               State.dropSpellTraps, State.modifyPlayer, Side.other, Player.put_monsters, List.length_append,
               List.length_cons, List.length_nil] <;>
             unfold maxMonsters at * <;> omega
         · contradiction
+  · contradiction
+
+/-- 支付起动效果的代价（用掉「1 回合 1 次」、解放）不改变框架 -/
+theorem State.payIgn_frame (s : State) (i : Nat) (g : IgnAbility) (ts : List Nat) : s.Frame (s.payIgn i g ts) := by
+  unfold State.payIgn
+  refine State.Frame.detach (State.Frame.toGrave (State.Frame.modifyPlayer (fun p => ⟨rfl, fun h => h, ?_⟩)
+    (State.Frame.modifyPlayer (fun p => ⟨rfl, fun h => h, ?_⟩) (State.Frame.refl s))))
+  · have := length_pickIdxs_add_dropIdxs ts p.monsters 0
+    show (dropIdxs ts p.monsters).length ≤ p.monsters.length
+    omega
+  · simp [length_updateAt]
+
+/-- **起动效果的发动**：只能在主要阶段、开放状态下进行；之后打开响应窗口，对方先得到优先权，
+没有待处理的诱发效果；连锁上加了一环咒文速度 1 的效果（它是怪兽的效果，和诱发效果一样记成 `trig`） -/
+theorem State.ignite_spec {s x : State} {i : Nat} {ts : List Nat} {t : Option Target}
+    (h : s.ignite i ts t = some x) :
+    s.Keeps x ∧ s.isMain = true ∧ s.isOpen = true ∧ x.pending = [] ∧ x.window = some .activation ∧
+      x.priority = .opp ∧ x.resolving = s.resolving ∧
+      ∃ l, x.chain = l :: s.chain ∧ l.speed = 1 ∧ l.trig.isSome = true ∧ l.who = .mine ∧
+        ∀ p ∈ l.after, p.misses = false := by
+  unfold State.ignite at h
+  split at h
+  · split at h
+    · rename_i g _
+      split at h
+      · rename_i hok
+        simp only [Bool.and_eq_true] at hok
+        dsimp only at h
+        split at h
+        · split at h
+          · simp only [Option.some.injEq] at h
+            subst h
+            have hf := State.payIgn_frame s i g ts
+            exact ⟨hf.toKeeps.trans (State.Keeps.of_eq rfl rfl rfl rfl), hok.1.1.1.1.1.1.1,
+              hok.1.1.1.1.1.1.2, rfl, rfl, rfl, hf.resolving, _, by rw [hf.chain], rfl, rfl, rfl,
+              fun p hp => by simpa using (List.mem_filter.1 hp).2⟩
+          · contradiction
+        · contradiction
+      · contradiction
+    · contradiction
   · contradiction
 
 theorem State.changePosition_keeps {s x : State} {i : Nat} (h : s.changePosition i = some x) :
@@ -796,6 +847,9 @@ theorem State.step_facts {s s' : State} {a : Action} (h : s.step a = some s') : 
   | activateSet i t => rw [hm] at hc; exact (State.activateFrom_keeps hc).facts rfl rfl
   | trigger k t => rw [hm] at hc; simp [State.stepMain] at hc
   | choose t => rw [hm] at hc; simp [State.stepMain] at hc
+  | ignite i ts t =>
+    obtain ⟨-, -, -, hc⟩ := State.stepCore_turn hc rfl
+    exact (State.ignite_spec hc).1.facts rfl rfl
   | summon i ts =>
     obtain ⟨-, -, -, hc⟩ := State.stepCore_turn hc rfl
     exact State.summon_stepFacts hc rfl rfl
@@ -1008,7 +1062,7 @@ theorem State.summon_tributes {s s' : State} {i : Nat} {ts : List Nat} {c : Card
       rw [hg.2, h1m] at hd
       rw [hg.1, h1] at hd
       split <;> (try split) <;>
-      · simp only [State.graveAndZones, State.openWindow, State.openTriggers, State.addPending,
+      · simp only [State.graveAndZones, State.openWindow, State.openTriggers, State.addPending, State.missTiming,
           State.modifyPlayer, List.length_append, List.length_cons, List.length_nil, hd.2] at hd ⊢
         refine ⟨hp, by omega, by omega⟩
     · contradiction
@@ -1216,9 +1270,11 @@ theorem State.activateFrom_WF {s x : State} {fromHand : Bool} {i : Nat} {t : Opt
     (s.toGrave side ms b).priority = s.priority := by simp [State.toGrave, State.addPending]
 
 /-- 回合玩家的动作不改变连锁；之后没有响应窗口的话，优先权也不变，并且没有要处理的诱发效果 -/
-theorem State.turnAction_ctl {s x : State} {a : Action} (hp : s.pending = []) (h : s.turnAction a = some x) :
+theorem State.turnAction_ctl {s x : State} {a : Action} (hp : s.pending = []) (h : s.turnAction a = some x)
+    (hi : ∀ i ts t, a ≠ .ignite i ts t) :
     x.chain = s.chain ∧ (x.window = none → x.priority = s.priority ∧ x.hasPending = false) := by
   cases a with
+  | ignite i ts t => exact absurd rfl (hi i ts t)
   | summon i ts | set i ts =>
     simp only [State.turnAction, State.normalSummon] at h
     split at h
@@ -1228,12 +1284,12 @@ theorem State.turnAction_ctl {s x : State} {a : Action} (hp : s.pending = []) (h
           · simp only [Option.some.injEq] at h
             subst h
             split
-            · simp [State.openWindow, State.addPending, State.detach, State.dropSpellTraps]
+            · simp [State.openWindow, State.addPending, State.detach, State.dropSpellTraps, State.missTiming]
             · split
-              · simp [State.openTriggers, State.detach, State.dropSpellTraps]
+              · simp [State.openTriggers, State.detach, State.dropSpellTraps, State.missTiming]
               · rename_i hq
-                refine ⟨by simp [State.detach, State.dropSpellTraps], fun _ => ⟨?_, by simpa using hq⟩⟩
-                simp [State.detach, State.dropSpellTraps]
+                refine ⟨by simp [State.detach, State.dropSpellTraps, State.missTiming], fun _ => ⟨?_, by simpa using hq⟩⟩
+                simp [State.detach, State.dropSpellTraps, State.missTiming]
           · contradiction
         · contradiction
       · contradiction
@@ -1286,6 +1342,7 @@ theorem State.turnAction_ctl {s x : State} {a : Action} (hp : s.pending = []) (h
 theorem State.turnAction_resolving {s x : State} {a : Action} (h : s.turnAction a = some x) :
     x.resolving = s.resolving := by
   cases a with
+  | ignite i ts t => exact (State.ignite_spec h).2.2.2.2.2.2.1
   | summon i ts | set i ts =>
     simp only [State.turnAction, State.normalSummon] at h
     split at h
@@ -1295,8 +1352,8 @@ theorem State.turnAction_resolving {s x : State} {a : Action} (h : s.turnAction 
           · simp only [Option.some.injEq] at h
             subst h
             split
-            · simp [State.openWindow, State.addPending, State.detach, State.dropSpellTraps]
-            · split <;> simp [State.openTriggers, State.detach, State.dropSpellTraps]
+            · simp [State.openWindow, State.addPending, State.detach, State.dropSpellTraps, State.missTiming]
+            · split <;> simp [State.openTriggers, State.detach, State.dropSpellTraps, State.missTiming]
           · contradiction
         · contradiction
       · contradiction
@@ -1442,13 +1499,28 @@ theorem State.step_WF {s s' : State} {a : Action} (hs : s.WF) (h : s.step a = so
     | activateSet i t => exact State.activateFrom_WF hs hp hc
     | trigger k t => simp [State.stepMain] at hc
     | choose t => simp [State.stepMain] at hc
+    | ignite i ts t =>
+      simp only [State.stepMain] at hc
+      split at hc
+      · rename_i ho
+        simp only [Bool.and_eq_true, beq_iff_eq, State.isOpen, Option.isNone_iff_eq_none] at ho
+        obtain ⟨hch, -, -⟩ := hs.idle ho.1
+        simp only [State.turnAction] at hc
+        obtain ⟨-, -, -, hpe, hw, -, -, l, hl, hsp, htr, -, -⟩ := State.ignite_spec hc
+        rw [hch] at hl
+        refine ⟨fun h => by rw [hw] at h; contradiction, by rw [hl]; exact List.pairwise_singleton _ _, ?_,
+          fun _ h => absurd hpe h, fun _ => by rw [hw]; rfl⟩
+        intro l' hl' _
+        rw [hl, List.mem_singleton] at hl'
+        rw [hl']; exact hsp
+      · contradiction
     | _ =>
       simp only [State.stepMain] at hc
       split at hc
       · rename_i ho
         simp only [Bool.and_eq_true, beq_iff_eq, State.isOpen, Option.isNone_iff_eq_none] at ho
         obtain ⟨hch, hpr, -⟩ := hs.idle ho.1
-        obtain ⟨h1, h2⟩ := State.turnAction_ctl hp hc
+        obtain ⟨h1, h2⟩ := State.turnAction_ctl hp hc (by intro _ _ _ h; cases h)
         have h4 := State.turnAction_resolving hc
         refine ⟨fun hw => ⟨h1.trans hch, (h2 hw).1.trans hpr, (h2 hw).2⟩, by rw [h1, hch]; exact List.Pairwise.nil,
           by rw [h1, hch]; simp, fun _ _ => by rw [h1, hch]; simp, fun h => by rw [h4, hr] at h; contradiction⟩
@@ -1698,6 +1770,176 @@ theorem State.choose_none {s : State} {neg : List Nat} {l : Link} {ls : List Lin
     obtain ⟨r, hr'⟩ := State.choose_forced hr hch hc h
     rw [State.choiceRef_none] at hr'
     contradiction
+
+/-! ## 错过时点 -/
+
+theorem mem_segoc {p : Pend} {l : List Pend} : p ∈ segoc l ↔ p ∈ l := by
+  unfold segoc
+  simp only [List.mem_append, List.mem_filter]
+  constructor
+  · rintro (((⟨h, _⟩ | ⟨h, _⟩) | ⟨h, _⟩) | ⟨h, _⟩) <;> exact h
+  · intro h
+    cases ho : p.optional <;> cases hw : p.who <;> simp_all
+
+theorem Monster.fires_name {m : Monster} {side : Side} {ev : TrigEvent} {p : Pend} (h : p ∈ m.fires side ev) :
+    p.name = m.name := by
+  unfold Monster.fires at h
+  split at h
+  · split at h
+    · simp only [List.mem_singleton] at h
+      rw [h]
+    · simp at h
+  · simp at h
+
+/-- **错过时点**：错过时点的只有「……时，可以……」的选发效果，别的效果都留下来 -/
+theorem State.mem_missTiming {s : State} {p : Pend} :
+    p ∈ s.missTiming.pending ↔ p ∈ s.pending ∧ p.misses = false := by
+  simp [State.missTiming]
+
+/-- **必发效果不会错过时点** -/
+theorem State.mandatory_no_miss {s : State} {p : Pend} (hp : p ∈ s.pending) (ho : p.optional = false) :
+    p ∈ s.missTiming.pending :=
+  State.mem_missTiming.2 ⟨hp, by simp [Pend.misses, ho]⟩
+
+/-- **解放召唤会让解放的怪兽的效果错过时点**：通常召唤、盖放时，解放的怪兽送去墓地之后才召唤，
+所以它们「……时，可以……」的效果错过时点；之后还能错过时点的效果只剩下召唤的怪兽自己的
+「召唤成功时，可以……」（盖放的话一个也没有） -/
+theorem State.normalSummon_misses {s x : State} {i : Nat} {ts : List Nat} {pos : Position}
+    (h : s.normalSummon i ts pos = some x) :
+    ∀ p ∈ x.pending, p.misses = true → pos = .attack ∧ ∃ c, s.me.hand[i]? = some c ∧ p.name = c.name := by
+  intro p hpx hm
+  unfold State.normalSummon at h
+  split at h
+  · cases hc : s.me.hand[i]? with
+    | none => simp [hc] at h
+    | some c =>
+      rw [hc] at h
+      cases hk : c.kind with
+      | spell _ _ => simp [hk] at h
+      | trap _ _ _ => simp [hk] at h
+      | monster spec =>
+        simp only [hk] at h
+        split at h
+        · simp only [Option.some.injEq] at h
+          subst h
+          generalize hX : (((s.modifyPlayer .mine fun p =>
+            { p with hand := p.hand.eraseIdx i, monsters := dropIdxs ts p.monsters,
+                     normalSummoned := true }).toGrave .mine (pickIdxs ts s.me.monsters) false).detach
+              (SetCard.attachedTo ((pickIdxs ts s.me.monsters).map Monster.id))) = X at hpx
+          have hno : ∀ q ∈ X.missTiming.pending, q.misses = false := fun q hq => (State.mem_missTiming.1 hq).2
+          split at hpx
+          · rename_i hpos
+            simp only [State.openWindow, State.addPending, mem_segoc, List.mem_append, State.modifyPlayer_pending]
+              at hpx
+            rcases hpx with hpx | hpx
+            · rw [hno p hpx] at hm; contradiction
+            · exact ⟨by simpa using hpos, c, rfl, Monster.fires_name hpx⟩
+          · split at hpx <;>
+            · simp only [State.openTriggers, State.modifyPlayer_pending] at hpx
+              rw [hno p hpx] at hm; contradiction
+        · contradiction
+  · contradiction
+
+/-! ## 起动效果 -/
+
+/-- 起动效果的发动条件和发动之后的场上 -/
+theorem State.ignite_cond {s x : State} {i : Nat} {ts : List Nat} {t : Option Target}
+    (h : s.ignite i ts t = some x) :
+    ∃ m g, s.me.monsters[i]? = some m ∧ m.spec.ignition = some g ∧ m.faceUp = true ∧ g.ok = true ∧
+      (g.once = true → m.ignUsed = false) ∧ (g.noAttack = true → m.attacks = 0) ∧
+      s.me.locked.contains m.name = false ∧ s.ignTributesOk i g.cost ts = true ∧
+      x.me = (s.payIgn i g ts).me := by
+  unfold State.ignite at h
+  split at h
+  · rename_i m hm
+    split at h
+    · rename_i g hg
+      split at h
+      · rename_i hok
+        simp only [Bool.and_eq_true] at hok
+        obtain ⟨⟨⟨⟨⟨⟨⟨-, -⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩ := hok
+        dsimp only at h
+        split at h
+        · split at h
+          · simp only [Option.some.injEq] at h
+            subst h
+            exact ⟨m, g, hm, hg, h3, h4, fun ho => by simpa [ho] using h5,
+              fun hn => by simpa [hn] using h6, by simpa using h7, h8, rfl⟩
+          · contradiction
+        · contradiction
+      · contradiction
+    · contradiction
+  · contradiction
+
+/-- **起动效果的发动**：只能在自己的主要阶段、开放状态（没有连锁，没有待处理的诱发效果，自己有优先权）下发动
+表侧表示的怪兽的起动效果；这回合用过的「1 回合 1 次」不行，攻击过的「发动的回合不能攻击」不行，
+被「这回合不能发动同名卡」限制的不行；代价必须合法（解放的数量、种类）。
+发动之后它是**连锁 1**，咒文速度 1，对方先得到优先权（可以连锁）；作为代价解放的怪兽的「……时，可以……」的效果
+错过时点，其他的效果在连锁结算之后才处理 -/
+theorem State.step_ignite {s s' : State} {i : Nat} {ts : List Nat} {t : Option Target} (hs : s.WF)
+    (h : s.step (.ignite i ts t) = some s') :
+    s.isMain = true ∧ s.window = none ∧ s.pending = [] ∧ s.priority = .mine ∧
+    (∃ m g, s.me.monsters[i]? = some m ∧ m.spec.ignition = some g ∧ m.faceUp = true ∧
+      (g.once = true → m.ignUsed = false) ∧ (g.noAttack = true → m.attacks = 0) ∧
+      s.me.locked.contains m.name = false ∧ s.ignTributesOk i g.cost ts = true) ∧
+    s'.window = some .activation ∧ s'.priority = .opp ∧ s'.pending = [] ∧
+    ∃ l, s'.chain = [l] ∧ l.speed = 1 ∧ l.who = .mine ∧ ∀ p ∈ l.after, p.misses = false := by
+  obtain ⟨hp, hw, hpr, hc⟩ := State.stepCore_turn (State.step_core h) rfl
+  simp only [State.turnAction] at hc
+  obtain ⟨-, hmain, -, hpe, hw', hpr', -, l, hl, hsp, -, hwho, haf⟩ := State.ignite_spec hc
+  obtain ⟨m, g, hm, hg, hf, -, h5, h6, h7, h8, -⟩ := State.ignite_cond hc
+  have hch := (hs.idle hw).1
+  rw [hch] at hl
+  exact ⟨hmain, hw, hp, hpr, ⟨m, g, hm, hg, hf, h5, h6, h7, h8⟩, hw', hpr', hpe, l, hl, hsp, hwho, haf⟩
+
+/-- **「1 回合 1 次」**：这回合用过起动效果的怪兽不能再发动 -/
+theorem State.ignite_once {s : State} {i : Nat} {ts : List Nat} {t : Option Target} {m : Monster} {g : IgnAbility}
+    (hm : s.me.monsters[i]? = some m) (hg : m.spec.ignition = some g) (ho : g.once = true) (hu : m.ignUsed = true) :
+    s.ignite i ts t = none := by
+  simp [State.ignite, hm, hg, ho, hu]
+
+/-- **「这个效果发动的回合，这张卡不能攻击」**：攻击过的怪兽不能发动 -/
+theorem State.ignite_attacked {s : State} {i : Nat} {ts : List Nat} {t : Option Target} {m : Monster}
+    {g : IgnAbility} (hm : s.me.monsters[i]? = some m) (hg : m.spec.ignition = some g) (hn : g.noAttack = true)
+    (ha : m.attacks ≠ 0) : s.ignite i ts t = none := by
+  simp [State.ignite, hm, hg, hn, ha]
+
+theorem getElem?_updateAt_self {α : Type} (f : α → α) : ∀ (l : List α) (i : Nat), (updateAt f l i)[i]? = l[i]?.map f
+  | [], _ => rfl
+  | _ :: _, 0 => rfl
+  | _ :: xs, n + 1 => by simp [updateAt, getElem?_updateAt_self f xs n]
+
+theorem mem_dropIdxs_of_getElem? {α : Type} (idxs : List Nat) : ∀ (l : List α) (base k : Nat) (a : α),
+    l[k]? = some a → base + k ∉ idxs → a ∈ dropIdxs idxs l base
+  | [], _, _, _, h, _ => by simp at h
+  | x :: xs, b, 0, a, h, hn => by
+    simp only [List.getElem?_cons_zero, Option.some.injEq] at h
+    subst h
+    simp only [Nat.add_zero] at hn
+    simp [dropIdxs, hn]
+  | x :: xs, b, k + 1, a, h, hn => by
+    simp only [List.getElem?_cons_succ] at h
+    have := mem_dropIdxs_of_getElem? idxs xs (b + 1) k a h (by rw [show b + 1 + k = b + (k + 1) by omega]; exact hn)
+    simp only [dropIdxs]
+    split
+    · exact this
+    · exact List.mem_cons_of_mem _ this
+
+/-- 发动之后，这只怪兽（没有作为代价被解放的话）还在场上，记下了「这回合用过了」；
+「发动的回合不能攻击」的用完了这回合的攻击次数 -/
+theorem State.ignite_marks {s x : State} {i : Nat} {ts : List Nat} {t : Option Target}
+    (h : s.ignite i ts t = some x) (hi : i ∉ ts) :
+    ∃ m g, s.me.monsters[i]? = some m ∧ m.spec.ignition = some g ∧
+      ∃ m' ∈ x.me.monsters, m'.id = m.id ∧ (g.once = true → m'.ignUsed = true) ∧
+        (g.noAttack = true → m'.attacks = m'.spec.maxAttacks) := by
+  obtain ⟨m, g, hm, hg, -, -, -, -, -, -, hx⟩ := State.ignite_cond h
+  refine ⟨m, g, hm, hg, g.use m, ?_, rfl, fun ho => by simp [IgnAbility.use, ho],
+    fun hn => by simp [IgnAbility.use, hn]⟩
+  have : (s.payIgn i g ts).me.monsters = dropIdxs ts (updateAt g.use s.me.monsters i) := by
+    simp [State.payIgn, State.detach, State.dropSpellTraps, State.toGrave, State.addPending, State.modifyPlayer,
+      Side.other]
+  rw [hx, this]
+  exact mem_dropIdxs_of_getElem? ts _ 0 i _ (by rw [getElem?_updateAt_self, hm]; rfl) (by simpa using hi)
 
 /-! ## 战斗伤害 -/
 

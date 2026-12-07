@@ -61,6 +61,35 @@ def tributeChoices (n : Nat) : List (List Nat) :=
   [] :: ((List.range n).map fun a => [a]) ++
     (List.range n).flatMap fun a => ((List.range n).filter (a < ·)).map fun b => [a, b]
 
+/-- 起动效果的代价可能的解放 -/
+def IgnCost.choices (c : IgnCost) (i n : Nat) : List (List Nat) :=
+  match c with
+  | .none => [[]]
+  | .self => [[i]]
+  | .tribute k _ => (tributeChoices n).filter (·.length == k)
+
+/-- 取对象的效果 -/
+def TrigEffect.targeted : TrigEffect → Bool
+  | .destroyMonster _ | .destroySpellTrap => true
+  | _ => false
+
+def IgnEffect.targeted : IgnEffect → Bool
+  | .trig e => e.targeted
+  | .halfTributeAtk => false
+
+/-- 回合玩家所有「形式良好」的起动效果的发动：有起动效果的每只怪兽，代价的每种解放，
+取对象的话支付代价之后的每个对象 -/
+def State.ignitions (s : State) : List Action :=
+  (List.range s.me.monsters.length).flatMap fun i =>
+    match s.me.monsters[i]? with
+    | some m =>
+      match m.spec.ignition with
+      | some g =>
+        (g.cost.choices i s.me.monsters.length).flatMap fun ts =>
+          (if g.effect.targeted then (s.payIgn i g ts).targetChoices else [none]).map (Action.ignite i ts)
+      | none => []
+    | none => []
+
 /-- 回合玩家在开放状态下的动作 -/
 def State.turnCandidates (s : State) : List Action :=
   (List.range s.me.monsters.length).flatMap
@@ -68,7 +97,7 @@ def State.turnCandidates (s : State) : List Action :=
     ++ (List.range s.me.hand.length).flatMap
       (fun i => (tributeChoices s.me.monsters.length).flatMap fun ts => [Action.summon i ts, Action.set i ts])
     ++ (List.range s.me.monsters.length).map Action.changePosition
-    ++ [Action.toBattle, Action.toMain2]
+    ++ [Action.toBattle, Action.toMain2] ++ s.ignitions
 
 /-- 有优先权的一方所有「形式良好」的发动 -/
 def State.activations (s : State) : List Action :=
@@ -293,9 +322,75 @@ theorem State.activateFrom_shape {s x : State} {fromHand : Bool} {i : Nat} {t : 
       | none => simp [hc] at hsrc
       | some _ => exact lt_length_of_getElem? hc
 
+theorem TrigEffect.refFor_untargeted {s : State} {who : Side} {e : TrigEffect} {t : Option Target}
+    {r : Option Ref} (he : e.targeted = false) (h : s.refFor who e.toEffect t = some r) : t = none := by
+  cases t with
+  | none => rfl
+  | some x => cases e <;> simp_all [TrigEffect.targeted, TrigEffect.toEffect, State.refFor]
+
+theorem IgnEffect.eval_targeted {e : IgnEffect} (he : e.targeted = false) (a : Nat) :
+    (e.eval a).targeted = false := by
+  cases e <;> simp_all [IgnEffect.targeted, IgnEffect.eval, TrigEffect.targeted]
+
+theorem State.mem_ignChoices {s : State} {i : Nat} {c : IgnCost} {ts : List Nat}
+    (h : s.ignTributesOk i c ts = true) : ts ∈ c.choices i s.me.monsters.length := by
+  cases c with
+  | none =>
+    simp only [State.ignTributesOk, List.isEmpty_iff] at h
+    simp [IgnCost.choices, h]
+  | self =>
+    simp only [State.ignTributesOk, beq_iff_eq] at h
+    simp [IgnCost.choices, h]
+  | tribute k f =>
+    simp only [State.ignTributesOk, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at h
+    simp only [IgnCost.choices, List.mem_filter, beq_iff_eq]
+    exact ⟨mem_tributeChoices h.1.1.1.1 h.1.1.1.2 (by omega), h.1.1.2⟩
+
+theorem State.ignite_mem {s x : State} {i : Nat} {ts : List Nat} {t : Option Target}
+    (h : s.ignite i ts t = some x) : Action.ignite i ts t ∈ s.ignitions := by
+  unfold State.ignite at h
+  cases hm : s.me.monsters[i]? with
+  | none => simp [hm] at h
+  | some m =>
+    rw [hm] at h
+    simp only at h
+    cases hg : m.spec.ignition with
+    | none => simp [hg] at h
+    | some g =>
+      rw [hg] at h
+      simp only at h
+      split at h
+      · rename_i hok
+        simp only [Bool.and_eq_true] at hok
+        split at h
+        · rename_i hrange
+          split at h
+          · rename_i r hr
+            have hi := lt_length_of_getElem? hm
+            unfold State.ignitions
+            refine List.mem_flatMap.2 ⟨i, List.mem_range.2 hi, ?_⟩
+            rw [hm]
+            simp only [hg]
+            refine List.mem_flatMap.2 ⟨ts, State.mem_ignChoices hok.2, ?_⟩
+            cases hte : g.effect.targeted with
+            | true =>
+              simp only [↓reduceIte]
+              exact List.mem_map.2 ⟨t, State.mem_targetChoices hrange, rfl⟩
+            | false =>
+              simp only [Bool.false_eq_true, ↓reduceIte]
+              rw [TrigEffect.refFor_untargeted (IgnEffect.eval_targeted hte _) hr]
+              exact List.mem_singleton_self _
+          · contradiction
+        · contradiction
+      · contradiction
+
 theorem State.turnAction_mem {s x : State} {a : Action} (h : s.turnAction a = some x) :
     a ∈ s.turnCandidates := by
   unfold State.turnCandidates
+  by_cases hig : ∃ i ts t, a = .ignite i ts t
+  · obtain ⟨i, ts, t, rfl⟩ := hig
+    exact List.mem_append_right _ (State.ignite_mem h)
+  refine List.mem_append_left _ ?_
   simp only [List.mem_append, List.mem_flatMap, List.mem_range, List.mem_map, List.mem_cons,
     List.not_mem_nil, or_false]
   cases a with
@@ -316,6 +411,7 @@ theorem State.turnAction_mem {s x : State} {a : Action} (h : s.turnAction a = so
   | pass => simp [State.turnAction] at h
   | trigger k t => simp [State.turnAction] at h
   | choose t => simp [State.turnAction] at h
+  | ignite i ts t => exact absurd ⟨i, ts, t, rfl⟩ hig
 
 theorem State.stepCore_nil {s : State} (hr : s.resolving = none) (h : s.pending = []) (a : Action) :
     s.stepCore a = s.stepMain a := by
