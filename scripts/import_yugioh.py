@@ -560,6 +560,7 @@ class Unsupported(Exception):
 
 
 SERIES: set[str] = set()  # every archetype in the data, filled in by `generate`
+ZH_BY_EN: dict[str, str] = {}  # filled in by `generate`, for "Special Summon 1 "Blue-Eyes White Dragon""
 
 
 def card_filter(who: str = "", **extra: str) -> str:
@@ -611,13 +612,27 @@ def summon_pos(m_pos: str | None) -> str:
 SPELL_LEVEL = r"(?:Level (\d+) or (lower|higher) )?"
 SERIES_RE = r'(?: ?"[^"]+")?'  # an archetype in quotes: "Elemental HERO" monster
 SPELL_WHO = rf"((?:{ATTR_RE} )?(?:{RACES_RE})?{SERIES_RE}) ?(monster|Normal Monster)"
-# What a search can pick (`CardSort`): any "card", a "Spell/Trap", a "(Field/Equip/...) Spell", a "Trap", a
-# "monster" or a "Normal Monster"; "Card" may follow ("Equip Spell Card").
+# What a search can pick (`CardSort`): any "card", a "Spell/Trap", a "(Field/Equip/...) Spell", a
+# "(Normal/Continuous/Counter) Trap", a "monster" or a "Normal Monster"; "Card" may follow ("Equip Spell Card").
 NOUN_RE = (r"(card|Spell/Trap(?: Card)?|(?:(?:Normal|Quick-Play|Continuous|Equip|Field) )?Spell(?: Card)?"
-           r"|Trap(?: Card)?|monster|Normal Monster)")
+           r"|(?:(?:Normal|Continuous|Counter) )?Trap(?: Card)?|monster|Normal Monster)")
 SEARCH_WHO = rf"((?:{ATTR_RE} )?(?:{RACES_RE})?{SERIES_RE}) ?{NOUN_RE}"
 SPELL_TYPE_LEAN = {"Normal": "normal", "Quick-Play": "quick", "Continuous": "continuous", "Equip": "equip",
                    "Field": "field"}
+TRAP_TYPE_LEAN = {"Normal": "normal", "Continuous": "continuous", "Counter": "counter"}
+# ", except "Celtic Guardian", "...", or "The Reliable Guardian"" at the end of a search or a Special Summon:
+# cards with these names cannot be picked (`CardFilter.except`, by their Chinese names).
+EXCEPT = r'(?:,? except (?P<exc>"[^"]+"(?:(?:,|, or| or) "[^"]+")*))?'
+
+
+def excepts(m: re.Match) -> dict:
+    """The `except` field for the names matched by EXCEPT; a name that is no card raises `Unsupported`."""
+    names = re.findall(r'"([^"]+)"', m.groupdict().get("exc") or "")
+    if not names:
+        return {}
+    if any(n not in ZH_BY_EN for n in names):
+        raise Unsupported(names)
+    return {"except": "[" + ", ".join(json.dumps(ZH_BY_EN[n], ensure_ascii=False) for n in names) + "]"}
 
 
 def search_filter(who: str, noun: str, **extra: str) -> str:
@@ -628,18 +643,20 @@ def search_filter(who: str, noun: str, **extra: str) -> str:
         return card_filter(who, **extra)
     if noun == "Normal Monster":
         return card_filter(who, **extra, normal="true")
-    if extra or re.sub(r'"[^"]+"', "", who).strip():
+    exc = {k: v for k, v in extra.items() if k == "except"}
+    if len(exc) < len(extra) or re.sub(r'"[^"]+"', "", who).strip():
         raise Unsupported(f"{who} {noun}")
     if noun == "card":
         sort = ".any"
     elif noun == "Spell/Trap":
         sort = ".spellTrap"
-    elif noun == "Trap":
-        sort = ".trap"
+    elif noun.endswith("Trap"):
+        t = noun.removesuffix("Trap").strip()
+        sort = f".trap (some .{TRAP_TYPE_LEAN[t]})" if t else ".trap none"
     else:
         t = noun.removesuffix("Spell").strip()
         sort = f".spell (some .{SPELL_TYPE_LEAN[t]})" if t else ".spell none"
-    return card_filter(who, sort=sort)
+    return card_filter(who, sort=sort, **exc)
 
 
 def spell_filter(m: re.Match) -> str:
@@ -647,11 +664,11 @@ def spell_filter(m: re.Match) -> str:
     extra = {}
     if m[1]:
         extra["minLevel" if m[2] == "higher" else "maxLevel"] = m[1]
-    return search_filter(m[3], m[4], **extra)
+    return search_filter(m[3], m[4], **extra, **excepts(m))
 
 
 SPELL_TEMPLATES += [
-    (rf"Add 1 {SPELL_LEVEL}{SEARCH_WHO} from your Deck to your hand\.",
+    (rf"Add 1 {SPELL_LEVEL}{SEARCH_WHO} from your Deck to your hand{EXCEPT}\.",
      lambda m: f".search {spell_filter(m)} false"),
     (rf"Special Summon 1 {SPELL_LEVEL}{SPELL_WHO} from your hand( in face-up Attack Position)?\.",
      lambda m: f".summonCard false {spell_filter(m)} {'(some .attack)' if m[5] else 'none'}"),
@@ -673,10 +690,14 @@ MONSTER_TRIGGER_TEMPLATES = [
     (r"FLIP: Inflict (\d+) (?:points of )?damage to your opponent(?:'s Life Points)?\.",
      lambda m: trig(".flip", f".damage {m[1]} 0")),
     # FLIP effects are not "When ..." effects: they do not miss the timing.
-    (rf"FLIP: Special Summon 1 {MON_WHO}monster(?: with (\d+) or less (ATK|DEF))? from your Deck\.",
-     lambda m: trig(".flip", f".summonCard true {card_filter(m[1], **stat_limit(m[2], m[3]) if m[2] else {})} none")),
-    (rf"FLIP: (You can add|Add) 1 (?:Level (\d+) or lower )?{SEARCH_WHO} from your Deck to your hand\.",
-     lambda m: trig(".flip", f".search {search_filter(m[3], m[4], **({'maxLevel': m[2]} if m[2] else {}))} false",
+    (rf"FLIP: Special Summon 1 (?:Level (\d+) (or lower )?)?{MON_WHO}monster(?: with (\d+) or less (ATK|DEF))? "
+     rf"from your Deck{EXCEPT}\.",
+     lambda m: trig(".flip", ".summonCard true " + card_filter(
+         m[3], **(stat_limit(m[4], m[5]) if m[4] else {}),
+         **(({"maxLevel": m[1]} if m[2] else level_is(m[1])) if m[1] else {}), **excepts(m)) + " none")),
+    (rf"FLIP: (You can add|Add) 1 (?:Level (\d+) or lower )?{SEARCH_WHO} from your Deck to your hand{EXCEPT}\.",
+     lambda m: trig(".flip", ".search " + search_filter(m[3], m[4], **({'maxLevel': m[2]} if m[2] else {}),
+                                                        **excepts(m)) + " false",
                     optional=m[1] == "You can add")),
     (BATTLE_DESTROYED + rf"[Yy]ou can Special Summon 1 {MON_WHO}monster with (\d+) or less (ATK|DEF) "
      r"from your Deck(?:,? in (?:face-up )?(Attack|Defense) Position)?\.",
@@ -715,20 +736,20 @@ MONSTER_TRIGGER_TEMPLATES = [
                     f".summonCard false {card_filter(m[2], **level_is(m[1]))} {summon_pos(m[3])}",
                     optional=True, can_miss=True)),
     (rf"When this card is Normal Summoned(?::|,) [Yy]ou can add 1 (?:Level (\d+) )?{SEARCH_WHO} from your "
-     r"Deck to your hand\.",
-     lambda m: trig("(.summoned false)", f".search {search_filter(m[2], m[3], **level_is(m[1]))} false",
+     rf"Deck to your hand{EXCEPT}\.",
+     lambda m: trig("(.summoned false)", f".search {search_filter(m[2], m[3], **level_is(m[1]), **excepts(m))} false",
                     optional=True, can_miss=True)),
     (rf"When this card is Normal Summoned: You can Special Summon 1 Level (\d+) or lower {MON_WHO}monster "
-     r"from your Deck\.",
+     rf"from your Deck{EXCEPT}\.",
      lambda m: trig("(.summoned false)",
-                    f".summonCard true {card_filter(m[2], maxLevel=m[1])} none", optional=True, can_miss=True)),
+                    f".summonCard true {card_filter(m[2], maxLevel=m[1], **excepts(m))} none", optional=True,
+                    can_miss=True)),
     (r"When this card is (Normal|Normal or Flip) Summoned: Inflict (\d+) damage to your opponent\.",
      lambda m: trig(f"(.summoned {'false' if m[1] == 'Normal' else 'true'})", f".damage {m[2]} 0")),
 ]
 # Effect Monsters whose whole text is one ignition effect (`IgnAbility`). An ignition effect with no
 # cost must be "Once per turn" (soft: per monster); "You can only use this effect of ... once per turn"
 # (hard, per card name) is left out. At most 2 monsters can be Tributed.
-ZH_BY_EN: dict[str, str] = {}  # filled in by `generate`, for "Special Summon 1 "Blue-Eyes White Dragon""
 
 
 def ign(effect: str, cost: str = ".none", once: bool = False, no_attack: bool = False) -> dict:
@@ -770,10 +791,10 @@ IGNITION_TEMPLATES = [
      lambda m: ign(".trig .destroySpellTrap", ".self")),
     (SELF + r'(?:; | to )Special Summon 1 "([^"]+)" from your hand\.',
      lambda m: ign(f".trig (.summonCard false {by_name(m[1])} none)", ".self")),
-    (SELF + rf"(?:; | to )add 1 {SEARCH_WHO} from your Deck to your hand\.",
-     lambda m: ign(f".trig (.search {search_filter(m[1], m[2])} false)", ".self")),
-    (rf"Once per turn: You can add 1 {SEARCH_WHO} from your Deck to your hand\.",
-     lambda m: ign(f".trig (.search {search_filter(m[1], m[2])} false)", once=True)),
+    (SELF + rf"(?:; | to )add 1 {SEARCH_WHO} from your Deck to your hand{EXCEPT}\.",
+     lambda m: ign(f".trig (.search {search_filter(m[1], m[2], **excepts(m))} false)", ".self")),
+    (rf"Once per turn: You can add 1 {SEARCH_WHO} from your Deck to your hand{EXCEPT}\.",
+     lambda m: ign(f".trig (.search {search_filter(m[1], m[2], **excepts(m))} false)", once=True)),
     (r"Once per turn: You can target 1 Spell/Trap(?: Card)? on the field" + DESTROY_TARGET,
      lambda m: ign(".trig .destroySpellTrap", once=True)),
     (r"Once per turn: You can target 1 monster on the field" + DESTROY_TARGET,

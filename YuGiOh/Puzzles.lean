@@ -241,14 +241,14 @@ def faceUp (c : Card) : SetCard := { c.toSet with faceUp := true }
 
 /-! ## 残局 13：装备魔法
 
-自己场上有凯尔特守护者（4 星战士族，1400 攻），手卡是传说之剑（装备魔法：装备的战士族怪兽攻击力、守备力上升 300）。
+自己场上有精灵剑士（4 星战士族，1400 攻），手卡是传说之剑（装备魔法：装备的战士族怪兽攻击力、守备力上升 300）。
 装备之后是 1700 攻：对手 1700 基本分的话直接攻击正好赢，1701 就不够。
 如果对手盖放着旋风，宣言攻击之后对手破坏传说之剑，攻击力回到 1400。 -/
 
 def puzzle13 (lp : Nat) (opp : List SetCard) : State :=
   State.setup { hand := [legendarySword], monsters := [celticGuardian.toMonster] } { lp, spellTraps := opp }
 
-/-- 传说之剑结算之后表侧表示留在场上，装备着凯尔特守护者，攻击力 1700 -/
+/-- 传说之剑结算之后表侧表示留在场上，装备着精灵剑士，攻击力 1700 -/
 theorem puzzle13_equip :
     ((puzzle13 1700 []).run [.activate 0 (some (.monster .mine 0)), .pass, .pass]).map
       (fun s => (s.me.spellTraps.map (·.attached), s.me.monsters.head?.map (s.atkOf .mine))) =
@@ -263,7 +263,7 @@ theorem puzzle13_opp_mst : ¬ (puzzle13 1700 [mysticalSpaceTyphoon.toSet]).Wins 
 /-! ## 残局 14：两张场地魔法
 
 对手场上有表侧表示的酸雨（场地魔法：地属性怪兽攻击力下降 500、守备力上升 400），对手 1400 基本分。
-自己场上有凯尔特守护者（地属性，1400 攻），被酸雨减到 900。
+自己场上有精灵剑士（地属性，1400 攻），被酸雨减到 900。
 
 双方各自可以有一张场地魔法，两张同时生效：发动大地力量（地属性怪兽攻击力上升 500、守备力下降 400），
 攻击力回到 1400；用旋风破坏酸雨也是 1400。草原（战士族攻击力、守备力上升 200）只到 1100，不够。 -/
@@ -302,10 +302,10 @@ theorem puzzle15_no_mst : ¬ (puzzle15 []).Wins := by decide +kernel
 /-! ## 残局 16：活死人的呼声
 
 对手场上有用活死人的呼声特殊召唤的青眼白龙（3000 攻），对手 1400 基本分。
-自己场上有凯尔特守护者（1400 攻），手卡是旋风。
+自己场上有精灵剑士（1400 攻），手卡是旋风。
 
 活死人的呼声离场时，它特殊召唤的怪兽被破坏：用旋风破坏活死人的呼声，青眼白龙也跟着被破坏，
-凯尔特守护者就能直接攻击。 -/
+精灵剑士就能直接攻击。 -/
 
 def puzzle16 (hand : List Card) : State :=
   State.setup { hand, monsters := [celticGuardian.toMonster] }
@@ -324,9 +324,9 @@ theorem puzzle16_no_mst : ¬ (puzzle16 []).Wins := by decide +kernel
 
 /-! ## 残局 17：自己的和平使者
 
-自己场上有青眼白龙（3000 攻）和凯尔特守护者（1400 攻），魔法与陷阱区有表侧表示的和平使者
+自己场上有青眼白龙（3000 攻）和精灵剑士（1400 攻），魔法与陷阱区有表侧表示的和平使者
 （永续魔法：攻击力 1500 以上的怪兽不能宣言攻击）。和平使者对双方都有效，挡住的是自己的青眼白龙：
-只有凯尔特守护者能攻击，对手 1400 基本分赢得了，1401 就不行。
+只有精灵剑士能攻击，对手 1400 基本分赢得了，1401 就不行。
 手卡有旋风的话，破坏自己的和平使者，两只都能攻击，4400 正好。 -/
 
 def puzzle17 (hand : List Card) (lp : Nat) : State :=
@@ -1299,11 +1299,11 @@ theorem puzzle45_filters :
 
 /-! ## 残局 46：名工 虎铁
 
-自己场上有里侧守备表示的名工 虎铁（炎属性兽战士族，500 攻。反转：从卡组把 1 张装备魔法卡加入手卡）和凯尔特守护者
+自己场上有里侧守备表示的名工 虎铁（炎属性兽战士族，500 攻。反转：从卡组把 1 张装备魔法卡加入手卡）和精灵剑士
 （地属性战士族，1400 攻）。卡组里有传说之剑（战士族，攻击力上升 300）、魔性之月（兽战士族，攻击力上升 300）、
 昼夜的大火灾和灼热之枪（炎属性，攻击力上升 400）。对手什么都没有。
 
-反转召唤名工 虎铁，拿灼热之枪装备给它：900 + 1400 = 2300 正好。传说之剑装备凯尔特守护者、魔性之月装备虎铁都只有 2200；
+反转召唤名工 虎铁，拿灼热之枪装备给它：900 + 1400 = 2300 正好。传说之剑装备精灵剑士、魔性之月装备虎铁都只有 2200；
 昼夜的大火灾不是装备魔法，拿不了。 -/
 
 /-- 卡组：传说之剑、魔性之月、昼夜的大火灾、灼热之枪 -/
@@ -1337,11 +1337,11 @@ theorem puzzle46_not_equip :
 /-! ## 残局 47：惑星探查车
 
 自己场上有惑星探查车（地属性机械族，1000 攻。起动效果：把这张卡解放，从卡组把 1 张场地魔法卡加入手卡）
-和两只新手魔法剑士（光属性，1700 攻），对手场上有攻击表示的双生精灵（地属性，1900 攻）。
+和两只魔法剑士 尼奥（光属性，1700 攻），对手场上有攻击表示的双生精灵（地属性，1900 攻）。
 卡组里有大地力量（地属性攻击力上升 500）、酸雨（地属性攻击力下降 500）、昼夜的大火灾和光芒冲击（光属性攻击力上升 500）。
 
 不发动效果的话谁也打不过双生精灵。惑星探查车自己是地属性，但大地力量也让双生精灵变成 2400；
-酸雨让双生精灵变成 1400：300 + 1700 = 2000；光芒冲击让两只新手魔法剑士变成 2200：300 + 2200 = 2500 正好。 -/
+酸雨让双生精灵变成 1400：300 + 1700 = 2000；光芒冲击让两只魔法剑士 尼奥变成 2200：300 + 2200 = 2500 正好。 -/
 
 /-- 卡组：大地力量、酸雨、昼夜的大火灾、光芒冲击 -/
 def fieldDeck : List Card := [gaiaPower, acidicDownpour, ookazi, luminousSpark]
@@ -1351,7 +1351,7 @@ def puzzle47 (deck : List Card) (lp : Nat) : State :=
     neoTheMagicSwordsman.toMonster] } { lp, monsters := [geminiElf.toMonster] }
 
 /-- 解放惑星探查车（代价是解放自己：`.ignite 0 [0] none`），拿卡组的第 3 张（光芒冲击）发动；
-一只新手魔法剑士攻击双生精灵，另一只直接攻击 -/
+一只魔法剑士 尼奥攻击双生精灵，另一只直接攻击 -/
 theorem puzzle47_line :
     (puzzle47 fieldDeck 2500).isLethal [.ignite 0 [0] none, .pass, .pass, .choose (some (.deck 3 false)),
       .activate 0 none, .pass, .pass, .toBattle, .pass, .pass,
@@ -1378,5 +1378,83 @@ theorem puzzle47_not_field :
 theorem rainbowBridge_needs_crystal :
     ((State.setup { hand := [rainbowBridge], deck := [toonTableOfContents, burningSpear, blueEyesWhiteDragon] } {}).run
       [.activate 0 none]).isNone := by decide
+
+
+/-! # 第十二部分：「除了……以外」和按陷阱卡的种类选卡
+
+「从卡组把「子狸 当当」以外的 1 只兽族·2 星怪兽特殊召唤」这样的效果，写在「除了……以外」里的卡名不能选
+（`CardFilter.except`）。「1 张反击陷阱」这样的条件只选这种陷阱卡（`CardSort.trap`）。 -/
+
+/-! ## 残局 48：子狸 当当
+
+自己场上有里侧守备表示的子狸 当当（兽族 2 星，0 攻。反转：从卡组把「子狸 当当」以外的 1 只兽族·2 星怪兽特殊召唤），
+手卡是青眼白龙；卡组里有子狸 当当和巴比伦（兽族 2 星，700 攻）。对手什么都没有。
+
+反转召唤子狸 当当，效果特殊召唤巴比伦，解放它们两只上级召唤青眼白龙：3000 正好。
+效果不能特殊召唤另一只子狸 当当；卡组里只有子狸 当当的话，效果什么也叫不出来，一点伤害也给不了。 -/
+
+def puzzle48 (deck : List Card) (lp : Nat) : State :=
+  State.setup { hand := [blueEyesWhiteDragon], deck, monsters := [babyRaccoonTantan.toMonster .faceDown] } { lp }
+
+/-- 反转召唤，效果特殊召唤卡组的第 1 张（巴比伦）；解放两只上级召唤青眼白龙，直接攻击 -/
+theorem puzzle48_line :
+    (puzzle48 [babyRaccoonTantan, meotoko] 3000).isLethal [.changePosition 0, .trigger 0 none, .pass, .pass,
+      .choose (some (.deck 1 false)), .summon 0 [0, 1], .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle48_wins : (puzzle48 [babyRaccoonTantan, meotoko] 3000).Wins := by decide +kernel
+
+theorem puzzle48_lp3001 : ¬ (puzzle48 [babyRaccoonTantan, meotoko] 3001).Wins := by decide +kernel
+
+/-- 效果特殊召唤不了另一只子狸 当当；卡组里只有子狸 当当的话一点伤害也给不了 -/
+theorem puzzle48_except :
+    ((puzzle48 [babyRaccoonTantan, meotoko] 3000).run [.changePosition 0, .trigger 0 none, .pass, .pass,
+      .choose (some (.deck 0 false))]).isNone ∧ ¬ (puzzle48 [babyRaccoonTantan] 1).Wins :=
+  ⟨by decide, by decide +kernel⟩
+
+/-! ## 残局 49：武器召唤师
+
+自己场上有里侧守备表示的武器召唤师（1600 攻。反转：从卡组把 1 张「守护者」卡加入手卡，
+除了精灵剑士、守城的翼龙、翼龙、冥界的番人、可靠的守护者），手卡是光子引导（从手卡把 1 只光属性 4 星以下的怪兽
+攻击表示特殊召唤）和精灵剑士（1400 攻）；卡组里有精灵剑士、核成守护者（地属性 4 星，1900 攻）、
+金属守护者（5 星，1150 攻）和王室前的守护者（光属性 4 星，1650 攻）。对手什么都没有。
+
+反转召唤武器召唤师，拿王室前的守护者，用光子引导特殊召唤它，再通常召唤手卡的精灵剑士：1600 + 1650 + 1400 = 4650 正好。
+拿攻击力更高的核成守护者的话，只能通常召唤它或者精灵剑士其中一只：3500。卡组里的精灵剑士不能拿。 -/
+
+/-- 卡组：精灵剑士、核成守护者、金属守护者、王室前的守护者 -/
+def guardianDeck : List Card := [celticGuardian, koakiMeiruGuardian, metalGuardian, guardianOfTheThroneRoom]
+
+def puzzle49 (lp : Nat) : State :=
+  State.setup { hand := [photonLead, celticGuardian], monsters := [arsenalSummoner.toMonster .faceDown], deck := guardianDeck }
+    { lp }
+
+/-- 反转召唤，效果拿卡组的第 3 张（王室前的守护者），光子引导特殊召唤它，通常召唤精灵剑士，三只直接攻击 -/
+theorem puzzle49_line :
+    (puzzle49 4650).isLethal [.changePosition 0, .trigger 0 none, .pass, .pass, .choose (some (.deck 3 false)),
+      .activate 0 none, .pass, .pass, .choose (some (.hand 1 false)), .summon 0 [], .pass, .pass,
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass,
+      .attack 2 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle49_wins : (puzzle49 4650).Wins := by decide +kernel
+
+theorem puzzle49_lp4651 : ¬ (puzzle49 4651).Wins := by decide +kernel
+
+/-- 武器召唤师拿不了卡组里的精灵剑士 -/
+theorem puzzle49_except :
+    ((puzzle49 4650).run [.changePosition 0, .trigger 0 none, .pass, .pass,
+      .choose (some (.deck 0 false))]).isNone := by decide
+
+/-- **雷电哥哥**（光属性雷族 4 星。通常召唤成功时，可以从卡组把「雷电哥哥」以外的 1 只雷族·光属性·4 星怪兽加入手卡）：
+卡组里只有另一只雷电哥哥和王室前的守护者（光属性 4 星，但是机械族）的话，效果发动不了 -/
+theorem brohunder_except :
+    ((State.setup { hand := [brohunder], deck := [brohunder, guardianOfTheThroneRoom] } {}).run
+      [.summon 0 [], .trigger 0 none]).isNone := by decide
+
+/-- **按陷阱卡的种类选卡**：「1 张反击陷阱」的条件选得到魔法干扰阵和叠返（反击陷阱），
+选不到神圣防护罩 -反射镜力-（通常陷阱）和活死人的呼声（永续陷阱） -/
+theorem counterTrap_filter :
+    [mirrorForce, magicJammer, pullingTheRug, callOfTheHaunted].map ({ sort := .trap (some .counter) } : CardFilter).matches =
+      [false, true, true, false] := by decide
 
 end YuGiOh.Puzzles

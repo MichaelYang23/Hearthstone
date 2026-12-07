@@ -77,7 +77,8 @@
   选的卡要满足效果写的条件（`CardFilter`）：种族、属性、等级、攻击力、守备力、卡名、「通常怪兽」（古之规则、
   召唤师的技艺）、系列（E-紧急呼唤：「元素英雄」怪兽；卡通目录：「卡通」卡，包括魔法陷阱卡；
   系列按卡牌数据记在 `Card.series` 里，怪兽到了场上也带着），卡的种类（`CardSort`：怪兽卡、某种魔法卡、
-  陷阱卡、魔法陷阱卡、哪种都行；星球改造：场地魔法；彩虹桥：「水晶」魔法陷阱卡）；
+  某种陷阱卡、魔法陷阱卡、哪种都行；星球改造：场地魔法；虹之桥梁：「宝玉」魔法陷阱卡），
+  「除了……以外」的卡名（子狸 当当：除了「子狸 当当」以外的 2 星兽族怪兽）；
 * 先攻玩家的第一个回合不能进行战斗阶段；
 * 一方的基本分（LP）变成 0 就输了，即使是在连锁结算的途中。
 
@@ -173,23 +174,28 @@ inductive SpellType where
   | normal | quick | continuous | equip | field
   deriving Repr, DecidableEq
 
+/-- 陷阱卡的种类 -/
+inductive TrapType where
+  | normal | counter | continuous
+  deriving Repr, DecidableEq
+
 /-- 选卡的条件里，卡的种类 -/
 inductive CardSort where
   /-- 怪兽卡，要满足 `CardFilter` 里怪兽的条件（默认） -/
   | monster
-  /-- 魔法卡；`some t` 只限这种魔法卡（星球改造：场地魔法；钢铁锻冶师 小铁：装备魔法） -/
+  /-- 魔法卡；`some t` 只限这种魔法卡（星球改造：场地魔法；名工 虎铁：装备魔法） -/
   | spell (t : Option SpellType)
-  /-- 陷阱卡 -/
-  | trap
-  /-- 魔法卡或者陷阱卡（彩虹桥：「水晶」魔法陷阱卡） -/
+  /-- 陷阱卡；`some t` 只限这种陷阱卡（通常陷阱、永续陷阱、反击陷阱） -/
+  | trap (t : Option TrapType)
+  /-- 魔法卡或者陷阱卡（虹之桥梁：「宝玉」魔法陷阱卡） -/
   | spellTrap
   /-- 哪种卡都可以；是怪兽卡的话要满足怪兽的条件（卡通目录：「卡通」卡） -/
   | any
   deriving Repr, DecidableEq
 
 /-- 手卡、卡组里的卡要满足的条件：卡的种类（`sort`，默认是怪兽卡），怪兽卡的条件（「攻击力 1500 以下的地属性怪兽」
-「3 星怪兽」「5 星以上的通常怪兽」，看的是卡上原本的数值），卡名，系列（「「元素英雄」怪兽」「「卡通」卡」）。
-列表是空的表示不限。 -/
+「3 星怪兽」「5 星以上的通常怪兽」，看的是卡上原本的数值），卡名，系列（「「元素英雄」怪兽」「「卡通」卡」），
+「除了……以外」的卡名。列表是空的表示不限。 -/
 structure CardFilter where
   races : List Race := []
   attrs : List Attribute := []
@@ -207,6 +213,9 @@ structure CardFilter where
   series : Option String := none
   /-- 卡的种类。魔法陷阱卡只看卡名和系列，不看上面怪兽的条件 -/
   sort : CardSort := .monster
+  /-- 「除了……以外」：这些卡名的卡不能选。子狸 当当（除了「子狸 当当」以外的 2 星兽族怪兽）、
+  武器召唤师（除了「精灵剑士」「冥界的番人」……以外的「守护者」卡） -/
+  except : List String := []
   deriving Repr, DecidableEq
 
 /-- 卡的效果什么时候能发动（「对方」都是相对于发动的一方） -/
@@ -453,11 +462,6 @@ inductive Aura where
   | noAttack (f : MonsterFilter)
   /-- 不能攻击，也不能改变表示形式；攻击力下降 `atkDown`。六芒星之咒缚、暗之咒缚 -/
   | bind (atkDown : Nat)
-  deriving Repr, DecidableEq
-
-/-- 陷阱卡的种类 -/
-inductive TrapType where
-  | normal | counter | continuous
   deriving Repr, DecidableEq
 
 /-- 卡的种类 -/

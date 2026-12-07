@@ -18,7 +18,8 @@ import YuGiOh.Basic
 * 宣言攻击之后：攻击宣言的窗口关闭时，攻击还能继续的话打开伤害计算前的窗口，这个窗口关闭时进行伤害计算；
 * 连锁结算到检索、从卡组（手卡）特殊召唤的一环时停下来（`resolving`），由那一环的控制者选卡（`Action.choose`），
   选的卡要满足效果的条件（`CardFilter.matches`：怪兽的条件只有怪兽卡满足，「「元素英雄」怪兽」只有那个系列的怪兽满足，
-  「「卡通」卡」是那个系列的任何卡，包括魔法陷阱卡，「场地魔法」「「宝玉」魔法·陷阱卡」这样的条件只有那种卡满足），
+  「「卡通」卡」是那个系列的任何卡，包括魔法陷阱卡，「场地魔法」「「宝玉」魔法·陷阱卡」「通常陷阱」这样的条件只有那种卡满足，
+  「除了……以外」的卡名不能选），
   然后接着结算；
 * 发动无效的一环（`Effect.negateActivation`）结算时记下被无效的那一环，结算到它时不处理效果；被无效的是在场上发动的
   怪兽效果的话，那只怪兽还表侧表示在场上就破坏（`State.destroyFaceUp`）；
@@ -192,12 +193,13 @@ def CardFilter.monsterOk (f : CardFilter) (spec : MonsterSpec) : Bool :=
      | none => true) &&
     (!f.normal || spec.normal)
 
-/-- 卡 `c` 满足条件 `f` 吗：卡名、系列对哪种卡都要看；然后卡的种类要对（`f.sort`），
+/-- 卡 `c` 满足条件 `f` 吗：卡名（包括「除了……以外」）、系列对哪种卡都要看；然后卡的种类要对（`f.sort`），
 是怪兽卡的话还要满足怪兽的条件（`CardFilter.monsterOk`） -/
 def CardFilter.matches (f : CardFilter) (c : Card) : Bool :=
   (match f.name with
    | some n => c.name == n
    | none => true) &&
+  !f.except.contains c.name &&
   (match f.series with
    | some x => c.series.contains x
    | none => true) &&
@@ -207,7 +209,8 @@ def CardFilter.matches (f : CardFilter) (c : Card) : Bool :=
   | .any, _ => true
   | .spell none, .spell .. => true
   | .spell (some t), .spell t' .. => t == t'
-  | .trap, .trap .. => true
+  | .trap none, .trap .. => true
+  | .trap (some t), .trap t' .. => t == t'
   | .spellTrap, .spell .. => true
   | .spellTrap, .trap .. => true
   | _, _ => false

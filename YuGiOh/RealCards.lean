@@ -11,7 +11,7 @@ import YuGiOh.Basic
 * 通常怪兽（不含灵摆怪兽）：687 张；
 * 效果只有贯穿、直接攻击、两次攻击这几种能力的效果怪兽：20 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
 * 手坑（效果是从手卡丢弃发动的一个诱发即时效果）：2 张；
-* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：50 张（反转效果、召唤成功时、被战斗破坏时、从场上送去墓地时）；
+* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：53 张（反转效果、召唤成功时、被战斗破坏时、从场上送去墓地时）；
 * 效果是一个起动效果（`IgnAbility`）的效果怪兽：18 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……）；
 * 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：8 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
 * 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：83 张（通常、速攻、永续、装备、场地魔法）；
@@ -2991,6 +2991,22 @@ When this card is Normal or Flip Summoned: Inflict 500 damage to your opponent. 
 def achachaArcher : Card :=
   { name := "热辣辣弓手", kind := .monster { level := 3, atk := 1200, dfn := 600, race := .warrior, attr := .fire, trigger := some { when := (.summoned true), effect := .damage 500 0 } } }
 
+/-- 武器召唤师（Arsenal Summoner）· 风属性 · 魔法师族 · 4 星 · 攻 1600 / 守 1600 · 效果怪兽 · 密码 85489096 · 诱发效果（反转）
+
+①：这张卡反转的场合发动。从卡组把1张「守护者」卡加入手卡。
+
+FLIP: Add 1 "Guardian" card from your Deck to your hand, except "Celtic Guardian", "Winged Dragon, Guardian of the Fortress #1", "Winged Dragon, Guardian of the Fortress #2", "Guardian of the Labyrinth", or "The Reliable Guardian". -/
+def arsenalSummoner : Card :=
+  { name := "武器召唤师", kind := .monster { level := 4, atk := 1600, dfn := 1600, race := .spellcaster, attr := .wind, trigger := some { when := .flip, effect := .search { series := some "Guardian", sort := .any, except := ["精灵剑士", "守城的翼龙", "翼龙", "冥界的番人", "可靠的守护者"] } false } } }
+
+/-- 子狸 当当（Baby Raccoon Tantan）· 地属性 · 兽族 · 2 星 · 攻 0 / 守 800 · 效果怪兽 · 密码 28118128 · 诱发效果（反转）
+
+反转：从卡组把「子狸 当当」以外的1只兽族·2星怪兽特殊召唤。
+
+FLIP: Special Summon 1 Level 2 Beast-Type monster from your Deck, except "Baby Raccoon Tantan". -/
+def babyRaccoonTantan : Card :=
+  { name := "子狸 当当", kind := .monster { level := 2, atk := 0, dfn := 800, race := .beast, attr := .earth, trigger := some { when := .flip, effect := .summonCard true { races := [.beast], minLevel := 2, maxLevel := 2, except := ["子狸 当当"] } none } } }
+
 /-- 植物少女（Botanical Girl）· 水属性 · 植物族 · 3 星 · 攻 1300 / 守 1100 · 效果怪兽 · 密码 84824601 · 诱发效果（从场上送去墓地时）
 
 这张卡从场上送去墓地时，可以从自己卡组把1只守备力1000以下的植物族怪兽加入手卡。
@@ -2998,6 +3014,14 @@ def achachaArcher : Card :=
 When this card is sent from the field to the Graveyard, you can add 1 Plant-Type monster with 1000 or less DEF from your Deck to your hand. -/
 def botanicalGirl : Card :=
   { name := "植物少女", kind := .monster { level := 3, atk := 1300, dfn := 1100, race := .plant, attr := .water, trigger := some { when := .toGrave, effect := .search { races := [.plant], maxDef := some 1000 } false, optional := true, canMiss := true } } }
+
+/-- 雷电哥哥（Brohunder）· 光属性 · 雷族 · 4 星 · 攻 900 / 守 400 · 效果怪兽 · 密码 27217742 · 诱发效果（通常召唤成功时）
+
+①：这张卡召唤成功时才能发动。从卡组把「雷电哥哥」以外的1只雷族·光属性·4星怪兽加入手卡。
+
+When this card is Normal Summoned: You can add 1 Level 4 LIGHT Thunder-Type monster from your Deck to your hand, except "Brohunder". -/
+def brohunder : Card :=
+  { name := "雷电哥哥", kind := .monster { level := 4, atk := 900, dfn := 400, race := .thunder, attr := .light, trigger := some { when := (.summoned false), effect := .search { attrs := [.light], races := [.thunder], minLevel := 4, maxLevel := 4, except := ["雷电哥哥"] } false, optional := true, canMiss := true } }, series := ["hunder"] }
 
 /-- 星圣·毕宿五（Constellar Aldebaran）· 光属性 · 兽战士族 · 3 星 · 攻 1300 / 守 800 · 效果怪兽 · 密码 15871676 · 诱发效果（通常召唤成功时）
 
@@ -5119,7 +5143,10 @@ def monsters : List Card := [
   superConductorTyranno,
   theCreatorIncarnate,
   achachaArcher,
+  arsenalSummoner,
+  babyRaccoonTantan,
   botanicalGirl,
+  brohunder,
   constellarAldebaran,
   constellarAlgiedi,
   constellarAlrescha,
