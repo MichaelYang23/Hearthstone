@@ -13,9 +13,9 @@ import YuGiOh.Basic
 * 手坑（效果是从手卡丢弃发动的一个诱发即时效果）：2 张；
 * 效果是一个诱发效果（`TrigAbility`）的效果怪兽：28 张（反转效果、召唤成功时、被战斗破坏时、从场上送去墓地时）；
 * 效果是一个起动效果（`IgnAbility`）的效果怪兽：15 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……）；
-* 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：6 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦……）；
+* 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：8 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
 * 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：66 张（通常、速攻、永续、装备、场地魔法）；
-* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：17 张（通常、反击、永续陷阱）。
+* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：18 张（通常、反击、永续陷阱）。
 
 手坑、诱发效果、起动效果、诱发即时效果、魔法和陷阱要求英文效果文本**整段**符合一个模板（比如「Draw 2 cards.」）。
 每张卡的标识符由英文名转成驼峰式，`name` 字段是中文名。完整的统计见 `data/yugioh/COVERAGE.md`。
@@ -652,6 +652,15 @@ def dollMonsterMissMadchen : Card :=
 /-- 死之沉默天使 多玛（Doma The Angel of Silence）· 暗属性 · 天使族 · 5 星 · 攻 1600 / 守 1400 · 通常怪兽 · 密码 16972957 -/
 def domaTheAngelOfSilence : Card :=
   { name := "死之沉默天使 多玛", kind := .monster { level := 5, atk := 1600, dfn := 1400, race := .fairy, attr := .dark } }
+
+/-- 死灵骑士（Doomcaliber Knight）· 暗属性 · 恶魔族 · 4 星 · 攻 1900 / 守 1800 · 效果怪兽 · 密码 78700060 · 诱发即时效果
+
+这张卡不能特殊召唤。
+①：怪兽的效果发动时，把这张卡解放发动。那个发动无效并破坏。
+
+Cannot be Special Summoned. When a monster effect is activated (Quick Effect): Tribute this face-up card; negate the activation, and if you do, destroy that monster. -/
+def doomcaliberKnight : Card :=
+  { name := "死灵骑士", kind := .monster { level := 4, atk := 1900, dfn := 1800, race := .fiend, attr := .dark, quick := some { trigger := (.monsterEffect false), effect := .negateActivation false, tribute := true }, noSpecial := true } }
 
 /-- 树精（Doriado）· 地属性 · 魔法师族 · 4 星 · 攻 1200 / 守 1400 · 通常怪兽 · 密码 84916669 -/
 def doriado : Card :=
@@ -1308,6 +1317,15 @@ def kingFog : Card :=
 /-- 暗魔界的霸王（King of Yamimakai）· 暗属性 · 恶魔族 · 5 星 · 攻 2000 / 守 1530 · 通常怪兽 · 密码 69455834 -/
 def kingOfYamimakai : Card :=
   { name := "暗魔界的霸王", kind := .monster { level := 5, atk := 2000, dfn := 1530, race := .fiend, attr := .dark } }
+
+/-- 核成守护者（Koa'ki Meiru Guardian）· 地属性 · 岩石族 · 4 星 · 攻 1900 / 守 1200 · 效果怪兽 · 密码 45041488 · 诱发即时效果
+
+这张卡的控制者在每次自己结束阶段从手卡把1张「核成兽的钢核」送去墓地、把手卡1只岩石族怪兽给对方观看或把这张卡破坏。
+①：怪兽的效果发动时，把这张卡解放才能发动。那个发动无效并破坏。
+
+During each of your End Phases, destroy this card unless you send 1 "Iron Core of Koa'ki Meiru" from your hand to the GY or reveal 1 Rock monster in your hand. When a monster effect is activated (Quick Effect): You can Tribute this card; negate the activation, and if you do, destroy that monster. -/
+def koakiMeiruGuardian : Card :=
+  { name := "核成守护者", kind := .monster { level := 4, atk := 1900, dfn := 1200, race := .rock, attr := .earth, quick := some { trigger := (.monsterEffect false), effect := .negateActivation false, tribute := true } } }
 
 /-- 魔物狩人（Kojikocy）· 地属性 · 战士族 · 4 星 · 攻 1500 / 守 1200 · 通常怪兽 · 密码 1184620 -/
 def kojikocy : Card :=
@@ -3952,6 +3970,14 @@ When an opponent's monster declares an attack: Target the attacking monster; neg
 def negateAttack : Card :=
   { name := "攻击无力化", kind := .trap .counter (.attack false) (.negateAttack true .none) }
 
+/-- 无偿交换（Recall）· 反击陷阱 · 密码 96404912
+
+①：对方把怪兽的效果发动时才能发动。那个发动无效并破坏。对方从卡组抽1张。
+
+When your opponent activates a monster effect: Your opponent draws 1 card, also negate the activation, and if you do, destroy it. -/
+def recallCard : Card :=
+  { name := "无偿交换", kind := .trap .counter (.monsterEffect true) (.negateActivation true) }
+
 /-- 炸裂装甲（Sakuretsu Armor）· 通常陷阱 · 密码 56120475
 
 ①：对方怪兽的攻击宣言时，以1只攻击怪兽为对象才能发动。那只攻击怪兽破坏。
@@ -4175,6 +4201,7 @@ def monsters : List Card := [
   dollMonsterBearBear,
   dollMonsterMissMadchen,
   domaTheAngelOfSilence,
+  doomcaliberKnight,
   doriado,
   doron,
   dorover,
@@ -4338,6 +4365,7 @@ def monsters : List Card := [
   killerNeedle,
   kingFog,
   kingOfYamimakai,
+  koakiMeiruGuardian,
   kojikocy,
   korogashi,
   koumoriDragon,
@@ -4858,6 +4886,7 @@ def traps : List Card := [
   magicCylinder,
   mirrorForce,
   negateAttack,
+  recallCard,
   sakuretsuArmor,
   sevenToolsOfTheBandit,
   shadowSpell,

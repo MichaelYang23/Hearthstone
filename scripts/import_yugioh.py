@@ -503,6 +503,8 @@ TRAP_TEMPLATES = [
     (r"When your opponent activates a Spell/Trap Card: Your opponent draws 1 card, also negate the "
      r"Spell/Trap activation, and if you do, destroy it\.",
      lambda m: (".oppSpellTrap", ".negateActivation true")),
+    (r"When your opponent activates a monster effect: Your opponent draws 1 card, also negate the "
+     r"activation, and if you do, destroy it\.", lambda m: ("(.monsterEffect true)", ".negateActivation true")),
 ]
 
 # Effect Monsters whose whole text is one of these quick effects from the hand ("hand traps"):
@@ -680,9 +682,9 @@ IGNITION_TEMPLATES = [
 
 
 def quick(trigger: str, effect: str, tribute: bool = False, once: bool = False, opp_turn: bool = False,
-          attacked: bool = False) -> dict:
+          attacked: bool = False, no_special: bool = False) -> dict:
     return {"trigger": trigger, "effect": effect, "tribute": tribute, "once": once, "oppTurn": opp_turn,
-            "attacked": attacked}
+            "attacked": attacked, "noSpecial": no_special}
 
 
 QUICK_TEMPLATES = [
@@ -700,6 +702,14 @@ QUICK_TEMPLATES = [
      r"being attacked \(Quick Effect\): You can target the attacking monster; make that target's ATK 0 "
      r"during damage calculation only\.",
      lambda m: quick(".damageCalc", ".zeroAttacker", once=True, opp_turn=True, attacked=True)),
+    (r"Cannot be Special Summoned\. When a monster effect is activated \(Quick Effect\): Tribute this face-up "
+     r"card; negate the activation, and if you do, destroy that monster\.",
+     lambda m: quick("(.monsterEffect false)", ".negateActivation false", tribute=True, no_special=True)),
+    # The End Phase upkeep happens after the modelled part of the turn (which ends in Main Phase 2).
+    (r"During each of your End Phases, destroy this card unless you send 1 \"Iron Core of Koa'ki Meiru\" from "
+     r"your hand to the GY or reveal 1 Rock monster in your hand\. When a monster effect is activated "
+     r"\(Quick Effect\): You can Tribute this card; negate the activation, and if you do, destroy that monster\.",
+     lambda m: quick("(.monsterEffect false)", ".negateActivation false", tribute=True)),
 ]
 
 TRIG_WHEN_ZH = {
@@ -789,6 +799,7 @@ TRIGGER_ZH = {
     ".free": "没有条件", "(.attack false)": "对方怪兽宣言攻击时", "(.attack true)": "对方怪兽宣言直接攻击时",
     ".damageCalc": "伤害计算时", ".trapActivated": "陷阱卡发动时", ".oppSpellTrap": "对方发动魔法、陷阱卡时",
     ".oppTrap": "对方发动陷阱卡时", ".oppSpell": "对方发动魔法卡时",
+    "(.monsterEffect false)": "怪兽的效果发动时", "(.monsterEffect true)": "对方发动怪兽的效果时",
 }
 
 
@@ -811,7 +822,7 @@ LEAN_KEYWORDS = {
     "at", "by", "calc", "catch", "class", "def", "deriving", "do", "else", "end", "example",
     "exists", "extends", "finally", "for", "forall", "from", "fun", "have", "if", "import",
     "in", "inductive", "instance", "let", "local", "match", "mut", "namespace", "open",
-    "partial", "private", "protected", "return", "section", "show", "structure", "suffices",
+    "partial", "private", "protected", "recall", "return", "section", "show", "structure", "suffices",
     "then", "theorem", "this", "try", "unless", "universe", "variable", "where", "with",
 }
 
@@ -1012,7 +1023,7 @@ def render_lean(header: dict, monsters: list, spells: list, traps: list) -> str:
         f"* 效果是一个起动效果（`IgnAbility`）的效果怪兽：{igns} 张（解放怪兽给与伤害、解放自己破坏卡、"
         "从手卡特殊召唤指定的怪兽……）；",
         f"* 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：{quicks} 张（零点守卫士、陷阱处理班 A组、"
-        "魔力吸收球体、雷魔神-桑迦……）；",
+        "魔力吸收球体、雷魔神-桑迦、死灵骑士……）；",
         f"* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：{len(spells)} 张"
         "（通常、速攻、永续、装备、场地魔法）；",
         f"* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：{len(traps)} 张（通常、反击、永续陷阱）。",
@@ -1053,6 +1064,8 @@ def render_lean(header: dict, monsters: list, spells: list, traps: list) -> str:
             flags += f", ignition := some {lean_ign(ig)}"
         if qk:
             flags += f", quick := some {lean_quick(qk)}"
+            if qk["noSpecial"]:
+                flags += ", noSpecial := true"
         out += [
             f"/-- {doc} -/",
             f"def {ident} : Card :=",

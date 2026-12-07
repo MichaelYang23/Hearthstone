@@ -47,6 +47,13 @@ import YuGiOh.TurnBound
   雷魔神-桑迦的效果让攻击的怪兽这次伤害计算时攻击力变成 0（`State.resolve_zeroAttacker`、`State.battleAtk_zero`），
   之后再结算的攻击力修正照样加减（`State.battleAtk_some`），于是它攻击攻击表示的怪兽时通常被反杀
   （`State.fight_attack_lose`）。
+* **怪兽效果的发动无效**（死灵骑士、无偿交换）：「怪兽的效果发动时」就是连锁上最后一环是怪兽的效果
+  （`State.triggerOk_monsterEffect`）。在场上发动的怪兽效果的一环记住那只怪兽（`State.quickEffect_mon`、
+  `State.ignite_mon`、`Monster.fires_field_mon`；在墓地里发动的不记：`Monster.fires_grave_mon`）；
+  发动无效时那一环不再处理，那只怪兽还表侧表示在场上的话被破坏（`State.resolveBody_negate`），
+  已经变成里侧表示的是另一张卡了，不会被破坏（`State.destroyFaceUp_faceDown`）。
+  「不能特殊召唤」的怪兽不能被效果从墓地、卡组、手卡特殊召唤（`State.refFor_reborn_noSpecial`、
+  `State.pickMonster_noSpecial`）。
 * **战斗伤害**（攻击力、守备力是伤害计算时的数值 `State.atkOf`、`State.defOf`，包括装备卡、场地魔法的修正；
   攻击的怪兽的攻击力是 `State.battleAtk`，通常就是 `State.atkOf`：`State.battleAtk_eq`）：
   攻击表示之间，攻击力高的一方破坏对方并造成差值的伤害（`State.fight_attack`），低的话自己的怪兽被破坏、
@@ -300,6 +307,9 @@ theorem State.Frame.setNextId {s t : State} {n : Nat} (h : s.Frame t) :
     s.Frame { t with nextId := n } :=
   h.trans ⟨⟨rfl, Or.inl rfl, rfl, id, id, id⟩, rfl, rfl, rfl, rfl, rfl⟩
 
+theorem State.Frame.destroyFaceUp {s t : State} {id : Nat} (h : s.Frame t) : s.Frame (t.destroyFaceUp id) :=
+  State.Frame.removeMonsters (State.Frame.removeMonsters h)
+
 /-- 把 `s.Frame (f (g s))` 这样的目标一层层拆开 -/
 syntax "frame_tac" : tactic
 macro_rules
@@ -323,7 +333,8 @@ macro_rules
       | with_reducible refine State.Frame.updateFirst ?_
       | with_reducible refine State.Frame.addPending ?_
       | with_reducible refine State.Frame.missTiming ?_
-      | with_reducible refine State.Frame.finishLink ?_)))
+      | with_reducible refine State.Frame.finishLink ?_
+      | with_reducible refine State.Frame.destroyFaceUp ?_)))
 
 theorem State.Frame.endAttack {s t : State} {endBattle : Bool} (h : s.Frame t) :
     s.Frame { t with battle := none, phase := if endBattle then .main2 else t.phase } := by
@@ -459,8 +470,13 @@ theorem State.resolveBody_frame (s : State) (neg : List Nat) (pos : Nat) (l : Li
     · split
       · refine State.Frame.finishLink ?_
         split
-        · frame_tac
-        · exact State.Frame.refl _
+        · refine State.Frame.destroyFaceUp ?_
+          split
+          · frame_tac
+          · exact State.Frame.refl _
+        · split
+          · frame_tac
+          · exact State.Frame.refl _
       · exact State.Frame.settle (State.resolve_frame _ _ _ _)
 
 theorem State.resolveLink_frame (s : State) (neg : List Nat) (pos : Nat) (l : Link) :
@@ -1701,11 +1717,11 @@ theorem State.trigger_any_order {s : State} {p q : Pend} {ps : List Pend} {k : N
     (hq : (p :: ps)[k]? = some q) (hc : p.sameClass q = true) (ht : s.trigRef q t = some r) :
     ∃ s', s.step (.trigger k t) = some s' ∧
       s'.chain = { who := q.who, card := none, effect := q.effect.toEffect, speed := 1, isTrap := false,
-                   ref := r, trig := some q.effect } :: s.chain := by
+                   ref := r, trig := some q.effect, mon := q.mon } :: s.chain := by
   have hap : ∀ u : State, u.afterPend.chain = u.chain := fun u => by unfold State.afterPend; split <;> rfl
   refine ⟨({ s with pending := (p :: ps).eraseIdx k,
                     chain := { who := q.who, card := none, effect := q.effect.toEffect, speed := 1,
-                               isTrap := false, ref := r, trig := some q.effect } :: s.chain,
+                               isTrap := false, ref := r, trig := some q.effect, mon := q.mon } :: s.chain,
                     used := if q.once then (q.who, q.name) :: s.used else s.used } : State).afterPend,
     ?_, hap _⟩
   unfold State.step
@@ -2170,6 +2186,144 @@ theorem State.battleAtk_zero (s : State) (who : Side) (b : Attack) (a : Monster)
 theorem State.battleAtk_some (s : State) (b : Attack) (a : Monster) (z : Nat) (hz : b.zeroAtk = some z) :
     s.battleAtk b a = s.atkOf .mine a - z := by
   simp [State.battleAtk, hz]
+
+/-! ## 怪兽效果的发动无效 -/
+
+/-- **「怪兽的效果发动时」**：连锁上最后一环是怪兽的效果（没有发动的卡：手坑、诱发效果、起动效果、诱发即时效果）；
+`opp` 为真时只限对方发动的 -/
+theorem State.triggerOk_monsterEffect (s : State) (who : Side) (opp : Bool) :
+    s.triggerOk who (.monsterEffect opp) = true ↔
+      ∃ l ls, s.chain = l :: ls ∧ l.card = none ∧ (opp = true → l.who ≠ who) := by
+  unfold State.triggerOk
+  cases h : s.chain with
+  | nil => simp
+  | cons l ls => cases opp <;> simp [Option.isNone_iff_eq_none]
+
+/-- 在场上发动的诱发效果（反转效果、召唤成功时的效果）记住这只怪兽 -/
+theorem Monster.fires_field_mon {m : Monster} {side : Side} {ev : TrigEvent} {p : Pend}
+    (hev : ∀ b, ev ≠ .toGrave b) (hp : p ∈ m.fires side ev) : p.mon = some m.id := by
+  unfold Monster.fires at hp
+  split at hp
+  · split at hp
+    · simp only [List.mem_singleton] at hp
+      subst hp
+      cases ev with
+      | toGrave b => exact absurd rfl (hev b)
+      | _ => rfl
+    · simp at hp
+  · simp at hp
+
+/-- 离场时诱发、在墓地里发动的效果不记（「那只怪兽破坏」破坏不了墓地里的卡） -/
+theorem Monster.fires_grave_mon {m : Monster} {side : Side} {b : Bool} {p : Pend}
+    (hp : p ∈ m.fires side (.toGrave b)) : p.mon = none := by
+  unfold Monster.fires at hp
+  split at hp
+  · split at hp
+    · simp only [List.mem_singleton] at hp
+      subst hp
+      rfl
+    · simp at hp
+  · simp at hp
+
+/-- 诱发即时效果的一环记住发动效果的怪兽 -/
+theorem State.quickEffect_mon {s x : State} {i : Nat} {t : Option Target} (h : s.quickEffect i t = some x) :
+    ∃ m l, (s.player s.priority).monsters[i]? = some m ∧ x.chain = l :: s.chain ∧ l.mon = some m.id := by
+  unfold State.quickEffect at h
+  dsimp only at h
+  cases hm : (s.player s.priority).monsters[i]? with
+  | none => simp [hm] at h
+  | some m =>
+    rw [hm] at h
+    simp only at h
+    cases hq : m.spec.quick with
+    | none => simp [hq] at h
+    | some q =>
+      rw [hq] at h
+      simp only at h
+      split at h
+      · split at h
+        · split at h
+          · simp only [Option.some.injEq] at h
+            subst h
+            exact ⟨m, _, rfl, by
+              unfold State.payQuick; rw [(State.payCost_frame s s.priority i q.use (q.tributes i)).chain], rfl⟩
+          · contradiction
+        · contradiction
+      · contradiction
+
+/-- 起动效果的一环记住发动效果的怪兽 -/
+theorem State.ignite_mon {s x : State} {i : Nat} {ts : List Nat} {t : Option Target}
+    (h : s.ignite i ts t = some x) :
+    ∃ m l, s.me.monsters[i]? = some m ∧ x.chain = l :: s.chain ∧ l.mon = some m.id := by
+  unfold State.ignite at h
+  split at h
+  · rename_i m hm
+    split at h
+    · rename_i g hg
+      split at h
+      · dsimp only at h
+        split at h
+        · split at h
+          · simp only [Option.some.injEq] at h
+            subst h
+            exact ⟨m, _, hm, by rw [(State.payIgn_frame s i g ts).chain], rfl⟩
+          · contradiction
+        · contradiction
+      · contradiction
+    · contradiction
+  · contradiction
+
+/-- 「那只怪兽破坏」：编号是 `id` 的表侧表示的怪兽离场，其他的怪兽都留着 -/
+theorem State.destroyFaceUp_monsters (s : State) (id : Nat) (side : Side) :
+    ((s.destroyFaceUp id).player side).monsters =
+      (s.player side).monsters.filter fun m => !(m.id == id && m.faceUp) := by
+  cases side <;> simp [State.destroyFaceUp, State.removeMonsters, State.dropMonsters, State.detach,
+    State.dropSpellTraps, State.toGrave, State.addPending, State.modifyPlayer, State.player, Side.other]
+
+/-- 已经变成里侧表示的怪兽是另一张卡了，不会被破坏 -/
+theorem State.destroyFaceUp_faceDown (s : State) (id : Nat) (side : Side) {m : Monster}
+    (hm : m ∈ (s.player side).monsters) (hf : m.faceUp = false) :
+    m ∈ ((s.destroyFaceUp id).player side).monsters := by
+  rw [State.destroyFaceUp_monsters]
+  simp [hm, hf]
+
+theorem State.finishLink_monsters (s : State) (l : Link) (side : Side) :
+    ((s.finishLink l).player side).monsters = (s.player side).monsters := by
+  unfold State.finishLink
+  split
+  · cases side <;> cases l.who <;> rfl
+  · rfl
+
+/-- **发动无效**（死灵骑士、无偿交换、盗贼的七道具……）：被无效的那一环记下来（结算到它的时候不处理效果）；
+被无效的是怪兽的效果的话，结算之后场上没有发动效果的那只怪兽了（还表侧表示在场上的话被破坏） -/
+theorem State.resolveBody_negate {s : State} {neg : List Nat} {pos : Nat} {l : Link} {bribe : Bool} {k : Nat}
+    {victim : Side} {mon : Option Nat} (hg : s.gameOver = false) (hn : pos ∉ neg) (ht : l.trig = none)
+    (he : l.effect = .negateActivation bribe) (hr : l.ref = some (.link k victim mon)) :
+    (s.resolveBody neg pos l).2 = k :: neg ∧
+      ∀ id, mon = some id → ∀ side, ∀ m ∈ ((s.resolveBody neg pos l).1.player side).monsters,
+        m.id = id → m.faceUp = false := by
+  unfold State.resolveBody
+  simp only [hg, hn, ht, he, hr, Bool.false_or, decide_false, Bool.false_eq_true, ↓reduceIte]
+  refine ⟨trivial, fun id hid side m hm hmid => ?_⟩
+  subst hid
+  simp only [State.finishLink_monsters, State.destroyFaceUp_monsters, List.mem_filter] at hm
+  simpa [hmid] using hm.2
+
+/-- **不能特殊召唤的怪兽**（死灵骑士）不能被死者苏生、活死人的呼声、过早的埋葬从墓地特殊召唤 -/
+theorem State.refFor_reborn_noSpecial (s : State) (who : Side) (own : Bool) (side : Side) (i : Nat) {c : Card}
+    (hc : (s.player side).grave[i]? = some c) (hs : c.canSpecial = false) :
+    s.refFor who (.reborn own) (some (.grave side i)) = none := by
+  simp [State.refFor, hc, hs]
+
+/-- 也不能被效果从卡组、手卡特殊召唤（杀人番茄、三叉戟战士、黑龙之雏……） -/
+theorem State.pickMonster_noSpecial (s : State) (who : Side) (fromDeck : Bool) (f : CardFilter)
+    (pos : Option Position) (i : Nat) (d : Bool) {c : Card}
+    (hc : (if fromDeck then (s.player who).deck else (s.player who).hand)[i]? = some c)
+    (hs : c.canSpecial = false) : s.pickMonster who fromDeck f pos i d = none := by
+  unfold State.pickMonster
+  simp only at hc ⊢
+  rw [hc]
+  simp [hs]
 
 /-! ## 战斗伤害 -/
 

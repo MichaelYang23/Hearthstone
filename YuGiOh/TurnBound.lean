@@ -505,6 +505,10 @@ theorem State.removeMonsters_core (s : State) (side : Side) (pred : Monster → 
     (s.removeMonsters side pred b).core ≤ s.core :=
   Nat.le_trans (State.detach_core _ _) (State.dropMonsters_core _ _ _ _)
 
+
+theorem State.destroyFaceUp_core (s : State) (id : Nat) : (s.destroyFaceUp id).core ≤ s.core :=
+  Nat.le_trans (State.removeMonsters_core _ _ _ _) (State.removeMonsters_core _ _ _ _)
+
 theorem State.removeSpellTraps_core (s : State) (side : Side) (pred : SetCard → Bool) (b : Bool) :
     (s.removeSpellTraps side pred b).core ≤ s.core := by
   unfold State.removeSpellTraps
@@ -873,15 +877,20 @@ theorem State.resolveBody_core (s : State) (neg : List Nat) (pos : Nat) (l : Lin
     · rename_i he
       simp only [he, Option.isSome_none, Bool.false_or]
       split
-      · rename_i bribe k victim _ _
-        have : ((if bribe = true then s.modifyPlayer victim (·.draw 1) else s).finishLink l).core ≤ s.core := by
-          refine State.core_finishLink ?_
+      · rename_i bribe k victim mon _ _
+        have hd : (if bribe = true then s.modifyPlayer victim (·.draw 1) else s).core ≤ s.core := by
           split
           · exact State.core_modifyPlayer (fun p => Player.draw_weight p _) (Nat.le_refl _)
           · exact Nat.le_refl _
-        have : 1 ≤ (if l.effect.safe = true then 1 else 23) := by split <;> omega
+        have h1 : 1 ≤ (if l.effect.safe = true then 1 else 23) := by split <;> omega
+        have key : ∀ t : State, t.core ≤ s.core →
+            (t.finishLink l).core + 1 ≤ s.core + (if l.effect.safe = true then 1 else 23) :=
+          fun t ht => by have := State.core_finishLink (l := l) ht; omega
         dsimp only
-        omega
+        apply key
+        split
+        · exact Nat.le_trans (State.destroyFaceUp_core _ _) hd
+        · exact hd
       · dsimp only
         cases hs : l.effect.safe
         · have := State.core_settle (t := s.resolve l.who l.effect l.ref) (s := s) (l := l)

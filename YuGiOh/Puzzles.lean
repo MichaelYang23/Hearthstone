@@ -817,4 +817,136 @@ theorem puzzle31_rush : (puzzle31 [rushRecklessly] 1100).Wins := by decide +kern
 
 theorem puzzle31_rush_lp1101 : ¬ (puzzle31 [rushRecklessly] 1101).Wins := by decide +kernel
 
+/-! # 第七部分：怪兽效果的发动无效
+
+「怪兽的效果发动时」（死灵骑士、核成守护者、无偿交换）：连锁上最后一环是怪兽的效果的时候才能发动，
+包括手坑、诱发效果、起动效果和诱发即时效果。发动无效的话，那一环不再处理；在场上发动的效果，
+「那只怪兽破坏」（还表侧表示在场上的话：变成里侧表示的怪兽是另一张卡了）。 -/
+
+/-! ## 残局 32：死灵骑士和栗子球
+
+自己场上有死灵骑士（1900 攻。怪兽的效果发动时，解放这张卡：那次发动无效，那只怪兽破坏。不能特殊召唤）
+和青眼白龙；对手 3000 基本分，场上没有怪兽，手卡有栗子球。
+
+青眼白龙直接攻击，伤害计算时对手丢弃栗子球，连锁解放死灵骑士，栗子球的效果无效：3000。
+两只都攻击的话，对手对第一次攻击用栗子球；第一只是死灵骑士的话，无效栗子球要解放攻击中的死灵骑士，
+这次攻击就没有了，所以最多 3000。死灵骑士换成精灵剑士（1400 攻）的话，栗子球挡住青眼白龙，只有 1400。 -/
+
+def puzzle32 (mine : Card) (lp : Nat) : State :=
+  State.setup { monsters := [mine.toMonster, blueEyesWhiteDragon.toMonster] } { lp, hand := [kuriboh] }
+
+theorem puzzle32_line :
+    (puzzle32 doomcaliberKnight 3000).isLethal [.toBattle, .pass, .pass, .attack 1 none, .pass, .pass,
+      .pass, .activate 0 none, .quick 0 none, .pass, .pass] = true := by decide
+
+theorem puzzle32_wins : (puzzle32 doomcaliberKnight 3000).Wins := by decide +kernel
+
+theorem puzzle32_lp3001 : ¬ (puzzle32 doomcaliberKnight 3001).Wins := by decide +kernel
+
+theorem puzzle32_without : (puzzle32 celticGuardian 1400).Wins ∧ ¬ (puzzle32 celticGuardian 1401).Wins :=
+  ⟨by decide +kernel, by decide +kernel⟩
+
+/-- 「不能特殊召唤」：死者苏生不能以墓地里的死灵骑士为对象 -/
+theorem puzzle32_no_reborn :
+    ((State.setup { hand := [monsterReborn] } { grave := [doomcaliberKnight] }).step
+      (.activate 0 (some (.grave .opp 0)))).isNone = true := by decide
+
+/-! ## 残局 33：对手的死灵骑士和食人虫
+
+自己场上有里侧守备表示的食人虫（反转：以场上 1 只怪兽为对象破坏）和青眼白龙；对手场上有死灵骑士。
+
+反转召唤食人虫，以死灵骑士为对象发动效果，对手连锁解放死灵骑士：食人虫的效果无效，食人虫被破坏。
+不过对手场上也空了，青眼白龙直接攻击，3000 正好（对手不连锁的话，食人虫也能直接攻击，3450）。 -/
+
+def puzzle33 (lp : Nat) : State :=
+  State.setup { monsters := [manEaterBug.toMonster .faceDown, blueEyesWhiteDragon.toMonster] }
+    { lp, monsters := [doomcaliberKnight.toMonster] }
+
+/-- 食人虫的效果无效，食人虫被破坏；死灵骑士作为代价送去墓地 -/
+theorem puzzle33_negate :
+    ((puzzle33 3000).run [.changePosition 0, .trigger 0 (some (.monster .opp 0)), .quick 0 none, .pass, .pass]).map
+      (fun s => (s.me.monsters.map (·.name), s.opp.monsters.length, s.me.grave.map Card.name,
+        s.opp.grave.map Card.name)) =
+      some (["青眼白龙"], 0, ["食人虫"], ["死灵骑士"]) := by decide
+
+theorem puzzle33_line :
+    (puzzle33 3000).isLethal [.changePosition 0, .trigger 0 (some (.monster .opp 0)), .quick 0 none, .pass, .pass,
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle33_wins : (puzzle33 3000).Wins := by decide +kernel
+
+theorem puzzle33_lp3001 : ¬ (puzzle33 3001).Wins := by decide +kernel
+
+/-! ## 残局 34：无偿交换
+
+先攻的第一个回合，自己场上有加农炮兵和两只精灵剑士，卡组只有昼夜的大火灾（800 伤害）；对手盖放着无偿交换
+（反击陷阱。对方发动怪兽的效果时：对方抽 1 张，那次发动无效，那只怪兽破坏）。
+
+加农炮兵的效果被无偿交换无效，加农炮兵被破坏，一点伤害也没有；但是无偿交换让自己抽到了昼夜的大火灾：
+800 正好。卡组是空的话，1 点伤害也打不出。 -/
+
+def puzzle34 (deck : List Card) (lp : Nat) : State :=
+  State.setup { monsters := [cannonSoldier.toMonster, celticGuardian.toMonster, celticGuardian.toMonster], deck }
+    { lp, spellTraps := [recallCard.toSet] } (firstTurn := true)
+
+/-- 加农炮兵被破坏，解放的精灵剑士也回不来了；自己抽到昼夜的大火灾 -/
+theorem puzzle34_negate :
+    ((puzzle34 [ookazi] 800).run [.ignite 0 [1] none, .activateSet 0 none, .pass, .pass]).map
+      (fun s => (s.me.monsters.map (·.name), s.me.hand.map Card.name, s.me.grave.map Card.name)) =
+      some (["精灵剑士"], ["昼夜的大火灾"], ["精灵剑士", "加农炮兵"]) := by decide
+
+theorem puzzle34_line :
+    (puzzle34 [ookazi] 800).isLethal [.ignite 0 [1] none, .activateSet 0 none, .pass, .pass,
+      .activate 0 none, .pass, .pass] = true := by decide
+
+theorem puzzle34_wins : (puzzle34 [ookazi] 800).Wins := by decide +kernel
+
+theorem puzzle34_lp801 : ¬ (puzzle34 [ookazi] 801).Wins := by decide +kernel
+
+theorem puzzle34_empty_deck : ¬ (puzzle34 [] 1).Wins := by decide +kernel
+
+/-! ## 残局 35：月之书和死灵骑士
+
+先攻的第一个回合，自己场上有加农炮兵和两只精灵剑士，手卡是月之书；对手场上有死灵骑士。
+
+先发动月之书，把死灵骑士变成里侧守备表示：月之书是魔法卡，死灵骑士不能无效它；里侧表示的怪兽不能发动效果。
+然后加农炮兵解放两只精灵剑士，再解放自己：500 × 3 = 1500 正好。没有月之书的话，1 点伤害也打不出。
+
+加农炮兵的效果被死灵骑士连锁之后，再对加农炮兵自己发动月之书的话：加农炮兵变成里侧表示，是另一张卡了，
+**不会**被死灵骑士破坏；反转召唤之后还能发动两次，但只有 1000。 -/
+
+def puzzle35 (hand : List Card) (lp : Nat) : State :=
+  State.setup { monsters := [cannonSoldier.toMonster, celticGuardian.toMonster, celticGuardian.toMonster], hand }
+    { lp, monsters := [doomcaliberKnight.toMonster] } (firstTurn := true)
+
+theorem puzzle35_line :
+    (puzzle35 [bookOfMoon] 1500).isLethal [.activate 0 (some (.monster .opp 0)), .pass, .pass,
+      .ignite 0 [1] none, .pass, .pass, .ignite 0 [1] none, .pass, .pass, .ignite 0 [0] none, .pass, .pass] = true := by
+  decide
+
+theorem puzzle35_wins : (puzzle35 [bookOfMoon] 1500).Wins := by decide +kernel
+
+theorem puzzle35_lp1501 : ¬ (puzzle35 [bookOfMoon] 1501).Wins := by decide +kernel
+
+theorem puzzle35_without : ¬ (puzzle35 [] 1).Wins := by decide +kernel
+
+/-- 被无效的加农炮兵变成了里侧表示，没有被破坏；不用月之书的话被破坏 -/
+theorem puzzle35_face_down :
+    ((puzzle35 [bookOfMoon] 1500).run [.ignite 0 [1] none, .quick 0 none, .activate 0 (some (.monster .mine 0)),
+      .pass, .pass]).map (fun s => s.me.monsters.map fun m => (m.name, m.pos)) =
+      some [("加农炮兵", .faceDown), ("精灵剑士", .attack)] ∧
+    ((puzzle35 [bookOfMoon] 1500).run [.ignite 0 [1] none, .quick 0 none, .pass, .pass]).map
+      (fun s => s.me.monsters.map (·.name)) = some ["精灵剑士"] := by decide
+
+theorem puzzle35_save_line :
+    (puzzle35 [bookOfMoon] 1000).isLethal [.ignite 0 [1] none, .quick 0 none, .activate 0 (some (.monster .mine 0)),
+      .pass, .pass, .changePosition 0, .pass, .pass, .ignite 0 [1] none, .pass, .pass,
+      .ignite 0 [0] none, .pass, .pass] = true := by decide
+
+/-- 这样打的话，对手 1001 基本分就赢不了了 -/
+theorem puzzle35_save_lp1001 :
+    ∀ t, (puzzle35 [bookOfMoon] 1001).run [.ignite 0 [1] none, .quick 0 none,
+      .activate 0 (some (.monster .mine 0)), .pass, .pass] = some t → ¬ t.Wins :=
+  State.no_win_after (by decide +kernel)
+
 end YuGiOh.Puzzles

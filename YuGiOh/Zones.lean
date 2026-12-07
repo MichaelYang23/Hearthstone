@@ -266,6 +266,9 @@ theorem State.ZonesOk.players {s t : State} (h : s.ZonesOk) (hme : t.me = s.me) 
   h.same fun side => by cases side <;> simp [State.player, hme, hopp]
 
 /-- 把 `(f (g s)).ZonesOk` 这样的目标一层层拆开 -/
+theorem State.ZonesOk.destroyFaceUp {s : State} {id : Nat} (h : s.ZonesOk) : (s.destroyFaceUp id).ZonesOk :=
+  State.ZonesOk.removeMonsters (State.ZonesOk.removeMonsters h)
+
 syntax "zones_tac" : tactic
 macro_rules
   | `(tactic| zones_tac) => `(tactic| (
@@ -510,10 +513,15 @@ theorem State.ZonesOk.resolveBody {s : State} (neg : List Nat) (pos : Nat) (l : 
   · split
     · exact State.ZonesOk.resolve _ _ _ h
     · split
-      · refine State.ZonesOk.finishLink ?_
+      · rename_i bribe _ victim _ _ _
+        refine State.ZonesOk.finishLink ?_
+        have hb : (if bribe = true then s.modifyPlayer victim (·.draw 1) else s).ZonesOk := by
+          split
+          · zones_tac
+          · exact h
         split
-        · zones_tac
-        · exact h
+        · exact State.ZonesOk.destroyFaceUp hb
+        · exact hb
       · exact State.ZonesOk.settle (State.ZonesOk.resolve _ _ _ h)
 
 theorem State.ZonesOk.resolveLink {s : State} (neg : List Nat) (pos : Nat) (l : Link) (h : s.ZonesOk) :
