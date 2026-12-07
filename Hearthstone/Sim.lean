@@ -169,6 +169,14 @@ def scoreOpp (w : Weights) (s : State) : Int :=
   else if s.meDead then w.win
   else playerScore w true s.opp - playerScore w false s.me
 
+/-- 局面评估：`cur` 是当前行动的玩家（`s.me`）的分，`other` 是另一方（`s.opp`）的分，越大越好。
+AI 只用到这两个函数（比较大小、相加、求平均）。默认是用权重算的局面分（`Weights.eval`）。 -/
+structure Eval where
+  cur : State → Int
+  other : State → Int
+
+def Weights.eval (w : Weights) : Eval := ⟨score w, scoreOpp w⟩
+
 /-! ### 权重乘一个正数，AI 的决定不变
 
 AI 只做三件事：比较局面分的大小、把几个局面分加起来、求平均。局面分对权重是线性的（`score_scale`），
@@ -330,38 +338,38 @@ def samplePlayRandom (g : Rng) (s : State) : Action → Option (State × Rng)
   | _ => none
 
 /-- 随机法术的分数：抽 6 次取平均 -/
-def randomScore (w : Weights) (g : Rng) (s : State) (a : Action) : Option Rat :=
+def randomScore (ev : Eval) (g : Rng) (s : State) (a : Action) : Option Rat :=
   let rec go : Nat → Rng → Rat → Option Rat
     | 0, _, acc => some (acc / 6)
     | k + 1, g, acc =>
       match samplePlayRandom g s a with
-      | some (x, g) => go k g (acc + score w x)
+      | some (x, g) => go k g (acc + ev.cur x)
       | none => none
   go 6 g 0
 
 /-- 做动作 `a` 之后的（期望）局面分；发现选分数最高的那张 -/
-def actionScore (w : Weights) (g : Rng) (s : State) (a : Action) : Option Rat :=
+def actionScore (ev : Eval) (g : Rng) (s : State) (a : Action) : Option Rat :=
   match s.step a with
-  | some s' => some (score w s')
+  | some s' => some (ev.cur s')
   | none =>
-    match randomScore w g s a with
+    match randomScore ev g s a with
     | some v => some v
     | none => (s.playDiscover a).map fun d =>
-        Dist.expect d fun opts => ((opts.map fun x => (score w x : Rat)).foldr max (-1000000))
+        Dist.expect d fun opts => ((opts.map fun x => (ev.cur x : Rat)).foldr max (-1000000))
 
 def isCoin (c : Card) : Bool := c.name == "幸运币"
 
 /-- 最好的动作和它的期望分 -/
-def bestScored (w : Weights) (g : Rng) (s : State) : Option (Action × Rat) :=
+def bestScored (ev : Eval) (g : Rng) (s : State) : Option (Action × Rat) :=
   (aiActions s).foldl (fun best a =>
-    match actionScore w g s a with
+    match actionScore ev g s a with
     | some v =>
       -- 幸运币：和之后最好的一个动作一起算
       let v := match a with
         | .play i _ _ _ =>
           if (s.me.hand[i]?.map isCoin).getD false then
             match s.step a with
-            | some s' => match (aiActions s').filterMap (actionScore w g s') with
+            | some s' => match (aiActions s').filterMap (actionScore ev g s') with
               | [] => v
               | vs => vs.foldr max v
             | none => v
@@ -403,7 +411,7 @@ def setup (g : Rng) (a b : Deck) : State × Rng :=
   ({ me := pa.startTurn, opp := pb }, g)
 
 /-- 有随机的动作（随机法术、发现）：抽一个结果。发现选分数最高的那张。 -/
-def sampleChance (w : Weights) (g : Rng) (s : State) (a : Action) : Option (State × Rng) :=
+def sampleChance (ev : Eval) (g : Rng) (s : State) (a : Action) : Option (State × Rng) :=
   match samplePlayRandom g s a with
   | some r => some r
   | none =>
@@ -413,41 +421,41 @@ def sampleChance (w : Weights) (g : Rng) (s : State) (a : Action) : Option (Stat
       match o with
       | some opts =>
         let pick := opts.foldl (fun b x => match b with
-          | some y => if score w x > score w y then some x else b
+          | some y => if ev.cur x > ev.cur y then some x else b
           | none => some x) none
         pick.map fun s' => (s', g)
       | none => none
     | none => none
 
 /-- 执行一个动作：确定性的直接执行，有随机的抽一个结果 -/
-def doAction (w : Weights) (g : Rng) (s : State) (a : Action) : Option (State × Rng) :=
+def doAction (ev : Eval) (g : Rng) (s : State) (a : Action) : Option (State × Rng) :=
   match s.step a with
   | some s' => some (s', g)
-  | none => sampleChance w g s a
+  | none => sampleChance ev g s a
 
 /-- 贪心 AI 做一个动作：返回动作和之后的局面；`none` 表示结束回合 -/
-def aiStep (w : Weights) (g : Rng) (s : State) : Option (Action × State × Rng) :=
+def aiStep (ev : Eval) (g : Rng) (s : State) : Option (Action × State × Rng) :=
   if s.gameOver then none
   else
     match findLethalAI s with
     | some (a :: _) => (s.step a).map fun s' => (a, s', g)
     | _ =>
-      match bestScored w g s with
+      match bestScored ev g s with
       | some (a, v) =>
-        if v ≤ (score w s : Rat) then none
-        else (doAction w g s a).map fun (s', g) => (a, s', g)
+        if v ≤ (ev.cur s : Rat) then none
+        else (doAction ev g s a).map fun (s', g) => (a, s', g)
       | none => none
 
 /-- 一回合里做过的动作，和做之前的局面（用来打印过程） -/
 abbrev Log := List (State × Action)
 
 /-- 贪心 AI 打完这一回合（最多 `fuel` 个动作），同时记下做了哪些动作 -/
-def playTurn (w : Weights) : Nat → Rng → State → State × Rng × Log
+def playTurn (ev : Eval) : Nat → Rng → State → State × Rng × Log
   | 0, g, s => (s, g, [])
   | fuel + 1, g, s =>
-    match aiStep w g s with
+    match aiStep ev g s with
     | some (a, s', g') =>
-      let (s'', g'', as) := playTurn w fuel g' s'
+      let (s'', g'', as) := playTurn ev fuel g' s'
       (s'', g'', (s, a) :: as)
     | none => (s, g, [])
 
@@ -481,30 +489,30 @@ def stateKey (s : State) : UInt64 :=
   mixHash (hash (strip s.me)) (mixHash (hash (strip s.opp)) (hash (s.me.deck.length, s.opp.deck.length)))
 
 /-- 有随机的动作的平均分：抽 `k` 次 -/
-def chanceValue (w : Weights) (k : Nat) (g : Rng) (s : State) (a : Action) : Option Rat × Rng :=
-  match sampleChance w g s a with
+def chanceValue (ev : Eval) (k : Nat) (g : Rng) (s : State) (a : Action) : Option Rat × Rng :=
+  match sampleChance ev g s a with
   | none => (none, g)
   | some (x, g) =>
     let rec go : Nat → Rng → Rat → Rat × Rng
       | 0, g, acc => (acc, g)
       | n + 1, g, acc =>
-        match sampleChance w g s a with
-        | some (y, g) => go n g (acc + score w y)
+        match sampleChance ev g s a with
+        | some (y, g) => go n g (acc + ev.cur y)
         | none => (acc, g)
-    let (tot, g) := go (k - 1) g (score w x)
+    let (tot, g) := go (k - 1) g (ev.cur x)
     (some (tot / (max k 1 : Nat)), g)
 
 /-- 束搜索的结果：每个候选是一个动作序列和它的分数 -/
 abbrev Plan := List Action × Rat
 
 /-- 整回合束搜索。返回最好的若干个计划（分数从高到低，最多 `keep` 个）。 -/
-def searchPlans (w : Weights) (cfg : SearchCfg) (keep : Nat) (g : Rng) (s0 : State) :
+def searchPlans (ev : Eval) (cfg : SearchCfg) (keep : Nat) (g : Rng) (s0 : State) :
     Array Plan × Rng := Id.run do
   let mut g := g
   let mut seen : Std.HashSet UInt64 := (∅ : Std.HashSet UInt64).insert (stateKey s0)
   -- 所有候选（动作序列倒序存放）
-  let mut cands : Array Plan := #[([], (score w s0 : Rat))]
-  let mut frontier : Array (State × List Action × Int) := #[(s0, [], score w s0)]
+  let mut cands : Array Plan := #[([], (ev.cur s0 : Rat))]
+  let mut frontier : Array (State × List Action × Int) := #[(s0, [], ev.cur s0)]
   let mut won := false
   for _ in [0:cfg.depth] do
     if frontier.isEmpty || won then break
@@ -516,12 +524,12 @@ def searchPlans (w : Weights) (cfg : SearchCfg) (keep : Nat) (g : Rng) (s0 : Sta
           let k := stateKey s'
           if !seen.contains k then
             seen := seen.insert k
-            let v := score w s'
+            let v := ev.cur s'
             cands := cands.push (a :: path, v)
             if s'.won then won := true
             if !s'.gameOver then next := next.push (s', a :: path, v)
         | none =>
-          let (cv, g') := chanceValue w cfg.samples g s a
+          let (cv, g') := chanceValue ev cfg.samples g s a
           g := g'
           match cv with
           | some v => cands := cands.push (a :: path, v)
@@ -532,18 +540,18 @@ def searchPlans (w : Weights) (cfg : SearchCfg) (keep : Nat) (g : Rng) (s0 : Sta
   return ((sorted.take keep).toArray.map fun (p, v) => (p.reverse, v), g)
 
 /-- 执行一个计划，直到做完，或者做完一个有随机的动作（这时 `true`：需要重新搜索） -/
-def execPlan (w : Weights) : List Action → Rng → State → Log → State × Rng × Log × Bool
+def execPlan (ev : Eval) : List Action → Rng → State → Log → State × Rng × Log × Bool
   | [], g, s, done => (s, g, done.reverse, false)
   | a :: rest, g, s, done =>
     match s.step a with
-    | some s' => execPlan w rest g s' ((s, a) :: done)
+    | some s' => execPlan ev rest g s' ((s, a) :: done)
     | none =>
-      match sampleChance w g s a with
+      match sampleChance ev g s a with
       | some (s', g) => (s', g, ((s, a) :: done).reverse, true)
       | none => (s, g, done.reverse, false)
 
 /-- 用整回合搜索打完这一回合（最多重新搜索 `fuel` 次） -/
-def searchTurn (w : Weights) (cfg : SearchCfg) : Nat → Rng → State → State × Rng × Log
+def searchTurn (ev : Eval) (cfg : SearchCfg) : Nat → Rng → State → State × Rng × Log
   | 0, g, s => (s, g, [])
   | fuel + 1, g, s =>
     if s.gameOver then (s, g, [])
@@ -551,11 +559,11 @@ def searchTurn (w : Weights) (cfg : SearchCfg) : Nat → Rng → State → State
       let (plan, g) := match findLethalAI s with
         | some l => (l, g)
         | none =>
-          let (ps, g) := searchPlans w cfg 1 g s
+          let (ps, g) := searchPlans ev cfg 1 g s
           ((ps[0]?.map (·.1)).getD [], g)
-      let (s, g, done, again) := execPlan w plan g s []
+      let (s, g, done, again) := execPlan ev plan g s []
       if again then
-        let (s, g, more) := searchTurn w cfg fuel g s
+        let (s, g, more) := searchTurn ev cfg fuel g s
         (s, g, done ++ more)
       else (s, g, done)
 
@@ -688,23 +696,43 @@ def determinizeFrom (cands : List (Deck × Nat)) (useEvidence : Bool) (orig : De
                           secrets := secs.map Card.toSecret } }, d), g)
 
 /-- 执行计划（不管有没有随机，一直执行完；不合法的动作就停下） -/
-def runPlan (w : Weights) : List Action → Rng → State → State × Rng
+def runPlan (ev : Eval) : List Action → Rng → State → State × Rng
   | [], g, s => (s, g)
   | a :: rest, g, s =>
-    match doAction w g s a with
-    | some (s', g) => runPlan w rest g s'
+    match doAction ev g s a with
+    | some (s', g) => runPlan ev rest g s'
     | none => (s, g)
 
 /-- 执行计划、结束回合、对手用贪心 AI（权重 `ow`）打一回合之后，从自己的角度看的局面分 -/
-def replyValue (w ow : Weights) (plan : List Action) (g : Rng) (s : State) : Int :=
-  let (x, g) := runPlan w plan g s
-  if x.gameOver then score w x
+def replyValue (ev oev : Eval) (plan : List Action) (g : Rng) (s : State) : Int :=
+  let (x, g) := runPlan ev plan g s
+  if x.gameOver then ev.cur x
   else
     let y := x.endTurn
-    if y.gameOver then scoreOpp w y
+    if y.gameOver then ev.other y
     else
-      let (z, _, _) := playTurn ow 60 g y
-      scoreOpp w z
+      let (z, _, _) := playTurn oev 60 g y
+      ev.other z
+
+/-- 再往后看一个回合：对手回应完以后，轮到自己，用整回合搜索（`cfg`）找自己下一回合最好的打法，
+返回它的分（自己下一回合结束时的局面分）。这是贝尔曼方程 `V(s) = max_a E[V(s')]` 多展开一层。 -/
+def aheadValue (ev oev : Eval) (cfg : SearchCfg) (plan : List Action) (g : Rng) (s : State) : Int :=
+  let (x, g) := runPlan ev plan g s
+  if x.gameOver then ev.cur x
+  else
+    let y := x.endTurn
+    if y.gameOver then ev.other y
+    else
+      let (z, g, _) := playTurn oev 60 g y
+      if z.gameOver then ev.other z
+      else
+        let u := z.endTurn
+        if u.gameOver then ev.cur u
+        else
+          let (ps, _) := searchPlans ev cfg 1 g u
+          match ps[0]? with
+          | some (_, v) => v.floor
+          | none => ev.cur u
 
 /-- 考虑对手的设置 -/
 structure LookCfg where
@@ -712,33 +740,50 @@ structure LookCfg where
   plans : Nat := 12
   /-- 每个计划放到几个补全的局面里 -/
   worlds : Nat := 3
+  /-- 平均分最高的几个计划再往后看自己的下一个回合（0 就是不看） -/
+  ahead : Nat := 0
+  /-- 往后看时整回合搜索的束宽 -/
+  aheadBeam : Nat := 6
   deriving Repr, Inhabited
 
 /-- 补全看不到的部分，同时给出推演对手的回应时对手用的权重（按补全时假设的对手卡组） -/
-abbrev Det := Rng → State → (State × Weights) × Rng
+abbrev Det := Rng → State → (State × Eval) × Rng
 
 /-- 选一个计划：返回计划，和用来搜索的那个补全的局面 -/
-def lookPlan (w : Weights) (cfg : SearchCfg) (lc : LookCfg) (det : Det) (g : Rng) (s : State) :
+def lookPlan (ev : Eval) (cfg : SearchCfg) (lc : LookCfg) (det : Det) (g : Rng) (s : State) :
     List Action × State × Rng := Id.run do
   let ((d0, _), g) := det g s
   match findLethalAI d0 with
   | some l => return (l, d0, g)
   | none =>
-  let (plans, g) := searchPlans w cfg lc.plans g d0
+  let (plans, g) := searchPlans ev cfg lc.plans g d0
   if plans.size ≤ 1 then return ((plans[0]?.map (·.1)).getD [], d0, g)
   -- 同一批补全的局面用来比较所有计划
   let mut g := g
-  let mut worlds : Array (State × Weights × Rng) := #[]
+  let mut worlds : Array (State × Eval × Rng) := #[]
   for _ in [0:lc.worlds] do
-    let ((d, ow), g') := det g s
+    let ((d, oev), g') := det g s
     let (k, g'') := g'.next
-    worlds := worlds.push (d, ow, ⟨k⟩)
+    worlds := worlds.push (d, oev, ⟨k⟩)
     g := g''
   let mut best : List Action := []
   let mut bestV : Int := 0
   let mut first := true
+  let mut scored : Array (List Action × Int) := #[]
   for (plan, _) in plans do
-    let v := (worlds.map fun (d, ow, r) => replyValue w ow plan r d).foldl (· + ·) 0
+    let v := (worlds.map fun (d, oev, r) => replyValue ev oev plan r d).foldl (· + ·) 0
+    scored := scored.push (plan, v)
+    if first || v > bestV then
+      best := plan
+      bestV := v
+      first := false
+  if lc.ahead ≤ 1 then return (best, d0, g)
+  -- 平均分最高的几个计划，再往后看自己的下一个回合
+  let top := (scored.toList.mergeSort (fun x y => x.2 ≥ y.2)).take lc.ahead
+  let acfg : SearchCfg := { cfg with beam := lc.aheadBeam }
+  first := true
+  for (plan, _) in top do
+    let v := (worlds.map fun (d, oev, r) => aheadValue ev oev acfg plan r d).foldl (· + ·) 0
     if first || v > bestV then
       best := plan
       bestV := v
@@ -747,32 +792,32 @@ def lookPlan (w : Weights) (cfg : SearchCfg) (lc : LookCfg) (det : Det) (g : Rng
 
 /-- 在真实的局面里执行计划，同时在补全的局面里跟着执行；看到的不一样就停下（`true`：需要重新搜索）。
 有随机的动作执行完也停下。 -/
-def execChecked (w : Weights) : List Action → Rng → State → State → Log → State × Rng × Log × Bool
+def execChecked (ev : Eval) : List Action → Rng → State → State → Log → State × Rng × Log × Bool
   | [], g, s, _, done => (s, g, done.reverse, false)
   | a :: rest, g, s, d, done =>
     match s.step a with
     | some s' =>
       match d.step a with
       | some d' =>
-        if observe s' == observe d' then execChecked w rest g s' d' ((s, a) :: done)
+        if observe s' == observe d' then execChecked ev rest g s' d' ((s, a) :: done)
         else (s', g, ((s, a) :: done).reverse, true)
       | none => (s', g, ((s, a) :: done).reverse, true)
     | none =>
-      match sampleChance w g s a with
+      match sampleChance ev g s a with
       | some (s', g) => (s', g, ((s, a) :: done).reverse, true)
       | none => (s, g, done.reverse, true)
 
 /-- 考虑对手地打完这一回合（最多重新搜索 `fuel` 次） -/
-def lookTurn (w : Weights) (cfg : SearchCfg) (lc : LookCfg) (det : Det) :
+def lookTurn (ev : Eval) (cfg : SearchCfg) (lc : LookCfg) (det : Det) :
     Nat → Rng → State → State × Rng × Log
   | 0, g, s => (s, g, [])
   | fuel + 1, g, s =>
     if s.gameOver then (s, g, [])
     else
-      let (plan, d0, g) := lookPlan w cfg lc det g s
-      let (s, g, done, again) := execChecked w plan g s d0 []
+      let (plan, d0, g) := lookPlan ev cfg lc det g s
+      let (s, g, done, again) := execChecked ev plan g s d0 []
       if again then
-        let (s, g, more) := lookTurn w cfg lc det fuel g s
+        let (s, g, more) := lookTurn ev cfg lc det fuel g s
         (s, g, done ++ more)
       else (s, g, done)
 
@@ -808,29 +853,37 @@ structure Agent where
   know : Know := .list
   /-- 环境里的卡组和先验权重：`know` 是 `infer` 或 `prior` 时，对手的卡组从同一个职业的卡组里推断 -/
   field : List (Deck × Nat) := []
-  deriving Repr, Inhabited
+  /-- 每套牌自己的局面评估（第五步学出来的胜率，见 `Value.lean`）；列表里没有的牌组用权重算的局面分 -/
+  evals : List (String × Eval) := []
+  deriving Inhabited
 
 /-- 用牌组 `d` 时的权重 -/
 def Agent.weightsFor (ag : Agent) (d : Deck) : Weights := (ag.plans.lookup d.name).getD ag.w
 
+/-- 用牌组 `d` 时的局面评估 -/
+def Agent.evalFor (ag : Agent) (d : Deck) : Eval :=
+  match ag.evals.lookup d.name with
+  | some e => e
+  | none => (ag.weightsFor d).eval
+
 /-- AI 用牌组 `myDeck` 打完自己的一回合；`oppDeck` 是对手的牌组。
 考虑对手的 AI 推演对手的回应时，假设对手按对手牌组的权重打。 -/
 def Agent.turn (ag : Agent) (myDeck oppDeck : Deck) (g : Rng) (s : State) : State × Rng × Log :=
-  let w := ag.weightsFor myDeck
+  let ev := ag.evalFor myDeck
   match ag.level with
-  | .greedy => playTurn w 60 g s
-  | .search => searchTurn w ag.cfg 20 g s
+  | .greedy => playTurn ev 60 g s
+  | .search => searchTurn ev ag.cfg 20 g s
   | .look =>
     let det : Det := match ag.know with
       | .list => fun g s =>
         let (d, g) := determinize oppDeck g s
-        ((d, ag.weightsFor oppDeck), g)
+        ((d, (ag.weightsFor oppDeck).eval), g)
       | k =>
         let cands := ag.field.filter fun (d, _) => d.heroPower == oppDeck.heroPower
         fun g s =>
           let ((d, dk), g) := determinizeFrom cands (k == .infer) oppDeck g s
-          ((d, ag.weightsFor dk), g)
-    lookTurn w ag.cfg ag.look det 20 g s
+          ((d, (ag.weightsFor dk).eval), g)
+    lookTurn ev ag.cfg ag.look det 20 g s
 
 /-- 对局结果（从先手的角度） -/
 inductive Result where

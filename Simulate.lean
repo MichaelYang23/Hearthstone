@@ -1,4 +1,4 @@
-import Hearthstone.Sim
+import Hearthstone.Agents
 
 /-!
 模拟对局，生成对阵表：`lake exe simulate [AI] [每种先后手的局数] [随机种子]`。
@@ -12,27 +12,6 @@ AI 是 `greedy`（贪心，默认）、`search`（整回合搜索）或 `look`�
 -/
 
 open Hearthstone Hearthstone.Sim
-
-/-- 按名字找 AI：`greedy`、`search`、`look`，或者 `search:束宽`、`look:计划数:补全次数`；
-前面加 `tuned-`（比如 `tuned-look`）就用每套牌自己调出来的权重（`tunedPlans`）；
-前面加 `infer-` 或 `prior-` 就不知道对手的牌表，从八套牌里同一个职业的卡组推断（`Know`） -/
-partial def agentOf (name : String) : Option Agent :=
-  if name.startsWith "tuned-" then
-    (agentOf (name.drop 6).toString).map fun ag => { ag with plans := tunedPlans }
-  else if name.startsWith "infer-" then
-    (agentOf (name.drop 6).toString).map fun ag => { ag with know := .infer, field := fieldPriors }
-  else if name.startsWith "prior-" then
-    (agentOf (name.drop 6).toString).map fun ag => { ag with know := .prior, field := fieldPriors }
-  else
-  match name.splitOn ":" with
-  | ["greedy"] => some {}
-  | ["search"] => some { level := .search }
-  | ["search", k] => k.toNat?.map fun b => { level := .search, cfg := { beam := b } }
-  | ["look"] => some { level := .look }
-  | ["look", k, m] => match k.toNat?, m.toNat? with
-    | some k, some m => some { level := .look, look := { plans := k, worlds := m } }
-    | _, _ => none
-  | _ => none
 
 /-- `lake exe simulate trace i j [种子] [AI]`：看第 `i` 套牌先手对第 `j` 套牌的一局 -/
 def trace (decks : List Deck) (args : List String) : IO Unit := do

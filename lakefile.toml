@@ -15,3 +15,7 @@ root = "Simulate"
 [[lean_exe]]
 name = "tune"
 root = "Tune"
+
+[[lean_exe]]
+name = "learn"
+root = "Learn"

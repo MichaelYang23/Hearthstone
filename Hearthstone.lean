@@ -18,5 +18,9 @@ import Hearthstone.Sim
 import Hearthstone.InferExamples
 import Hearthstone.MetaSim
 import Hearthstone.MetaSim8
+import Hearthstone.Knapsack
+import Hearthstone.Value
+import Hearthstone.ValueModels
+import Hearthstone.Agents
 import Hearthstone.Puzzles
 import Hearthstone.Puzzles2
