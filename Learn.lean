@@ -136,7 +136,7 @@ def objective (zs : Array FloatArray) (ys : Array Float) (dim : Nat) (lam : Floa
   return acc
 
 /-- 标准化的特征上的逻辑回归，牛顿法迭代 `iters` 次，罚 `lam · |β − β₀|²`（`bias` 为假时常数项不罚）。
-牛顿的一步要是让目标变差（数据几乎可分、罚得很轻的时候会这样），就把步长减半，直到变好为止。 -/
+牛顿的一步要是让目标明显变差（数据几乎可分、罚得很轻的时候会这样），就把步长减半，直到不变差为止。 -/
 def fitStd (zs : Array FloatArray) (ys : Array Float) (dim : Nat) (lam : Float) (β₀ : Array Float)
     (bias : Bool) (iters : Nat := 12) : Array Float := Id.run do
   let mut beta := β₀
@@ -167,7 +167,8 @@ def fitStd (zs : Array FloatArray) (ys : Array Float) (dim : Nat) (lam : Float) 
     let mut step := 1.0
     for _ in [0:30] do
       let cand := (List.range dim).toArray.map fun j => beta[j]! + step * d[j]!
-      if objective zs ys dim lam β₀ cand bias ≥ cur then
+      -- 浮点误差：收敛以后目标几乎不变，差一点点不算变差
+      if objective zs ys dim lam β₀ cand bias ≥ cur - 1e-9 * (cur.abs + 1) then
         beta := cand
         break
       step := step / 2
