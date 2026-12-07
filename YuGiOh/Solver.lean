@@ -8,8 +8,8 @@ import YuGiOh.Rules
 * 轮到回合玩家行动时，**存在**一个动作，之后能赢；
 * 轮到对手行动时，对手的**每一个**合法动作（包括放弃）之后都能赢。
 
-轮到谁行动由 `State.actor` 决定：有诱发了的效果要处理时，是排在最前面的那个效果的控制者，
-否则是有优先权的一方。
+轮到谁行动由 `State.actor` 决定：连锁结算停下来等着选卡时，是那一环的控制者；
+有诱发了的效果要处理时，是排在最前面的那个效果的控制者；否则是有优先权的一方。
 
 `State.Wins s` 就是这个定义（归纳定义，所以赢法一定在有限步内实现）。
 `State.solve n s` 是一个深度不超过 `n` 的博弈树搜索（与或树）。证明了
@@ -76,11 +76,15 @@ def State.activations (s : State) : List Action :=
   ((List.range p.hand.length).flatMap fun i => s.targetChoices.map (Action.activate i)) ++
     ((List.range p.spellTraps.length).flatMap fun i => s.targetChoices.map (Action.activateSet i))
 
-/-- 现在行动的一方所有「形式良好」的动作：有诱发了的效果时，是发动（各种对象）或者不发动排在最前面的那一个 -/
+/-- 现在行动的一方所有「形式良好」的动作：连锁结算停下来时，是选卡组、手卡里的哪一张（或者不选）；
+有诱发了的效果时，是发动其中的某一个（各种对象），或者不发动排在最前面的那一个 -/
 def State.candidates (s : State) : List Action :=
-  match s.pending with
-  | p :: _ => .pass :: (s.trigChoices p.who).map Action.trigger
-  | [] => .pass :: (s.activations ++ (if s.isOpen && s.priority == .mine then s.turnCandidates else []))
+  match s.resolving with
+  | some _ => (none :: (s.choiceTargets s.actor).map some).map Action.choose
+  | none =>
+    match s.pending with
+    | p :: ps => .pass :: (List.range (p :: ps).length).flatMap fun k => s.targetChoices.map (Action.trigger k)
+    | [] => .pass :: (s.activations ++ (if s.isOpen && s.priority == .mine then s.turnCandidates else []))
 
 theorem lt_length_of_getElem? {α : Type} {l : List α} {i : Nat} {x : α} (h : l[i]? = some x) :
     i < l.length := by
@@ -175,38 +179,85 @@ theorem State.mem_targetChoices {s : State} {t : Option Target} (h : s.targetInR
     | deck i d => simp [State.targetInRange] at h
     | hand i d => simp [State.targetInRange] at h
 
-theorem State.mem_trigChoices {s : State} {who : Side} {t : Option Target} (h : s.trigInRange who t = true) :
-    t ∈ s.trigChoices who := by
-  unfold State.trigChoices
-  match t, h with
-  | some (.deck i d), h =>
-    simp only [State.trigInRange, decide_eq_true_eq] at h
-    refine List.mem_append_left _ (List.mem_append_right _ (List.mem_flatMap.2 ⟨i, List.mem_range.2 h, ?_⟩))
-    cases d <;> simp
-  | some (.hand i d), h =>
-    simp only [State.trigInRange, decide_eq_true_eq] at h
-    refine List.mem_append_right _ (List.mem_flatMap.2 ⟨i, List.mem_range.2 h, ?_⟩)
-    cases d <;> simp
-  | none, _ => exact List.mem_append_left _ (List.mem_append_left _ (State.mem_targetChoices rfl))
-  | some (.monster side i), h | some (.grave side i), h | some (.spellTrap side i), h =>
-    exact List.mem_append_left _ (List.mem_append_left _ (State.mem_targetChoices h))
-
 theorem State.pendStep_mem {s x : State} {p : Pend} {ps : List Pend} {a : Action}
-    (h : s.pendStep p ps a = some x) : a ∈ Action.pass :: (s.trigChoices p.who).map Action.trigger := by
+    (h : s.pendStep p ps a = some x) :
+    a ∈ Action.pass :: (List.range (p :: ps).length).flatMap fun k => s.targetChoices.map (Action.trigger k) := by
   cases a with
   | pass => exact List.mem_cons_self
-  | trigger t =>
+  | trigger k t =>
     simp only [State.pendStep] at h
     split at h
-    · rename_i r hr
-      unfold State.trigRef at hr
-      split at hr
-      · rename_i hok
-        simp only [Bool.and_eq_true] at hok
-        exact List.mem_cons_of_mem _ (List.mem_map.2 ⟨t, State.mem_trigChoices hok.2, rfl⟩)
+    · rename_i q hq
+      split at h
+      · split at h
+        · rename_i r hr
+          unfold State.trigRef at hr
+          split at hr
+          · rename_i hok
+            simp only [Bool.and_eq_true] at hok
+            exact List.mem_cons_of_mem _ (List.mem_flatMap.2 ⟨k, List.mem_range.2 (lt_length_of_getElem? hq),
+              List.mem_map.2 ⟨t, State.mem_targetChoices hok.2, rfl⟩⟩)
+          · contradiction
+        · contradiction
       · contradiction
     · contradiction
   | _ => simp [State.pendStep] at h
+
+theorem State.mem_choiceTargets {s : State} {who : Side} {e : Effect} {t : Option Target} {r : Ref}
+    (h : s.choiceRef who e t = some r) : ∃ x, t = some x ∧ x ∈ s.choiceTargets who := by
+  unfold State.choiceRef at h
+  split at h
+  · rename_i f pos i d
+    unfold State.pickMonster at h
+    simp only [↓reduceIte] at h
+    cases hc : (s.player who).deck[i]? with
+    | none => simp [hc] at h
+    | some c =>
+      refine ⟨_, rfl, List.mem_append_left _ (List.mem_flatMap.2 ⟨i, List.mem_range.2 (lt_length_of_getElem? hc), ?_⟩)⟩
+      cases d <;> simp
+  · rename_i f pos i d
+    unfold State.pickMonster at h
+    simp only [Bool.false_eq_true, ↓reduceIte] at h
+    cases hc : (s.player who).hand[i]? with
+    | none => simp [hc] at h
+    | some c =>
+      refine ⟨_, rfl, List.mem_append_right _ (List.mem_flatMap.2 ⟨i, List.mem_range.2 (lt_length_of_getElem? hc), ?_⟩)⟩
+      cases d <;> simp
+  · rename_i f _ i
+    cases hc : (s.player who).deck[i]? with
+    | none => simp [hc] at h
+    | some c =>
+      exact ⟨_, rfl, List.mem_append_left _ (List.mem_flatMap.2 ⟨i, List.mem_range.2 (lt_length_of_getElem? hc),
+        by simp⟩)⟩
+  · contradiction
+
+theorem State.chooseStep_mem {s x : State} {neg : List Nat} {t : Option Target}
+    (hr : s.resolving.isSome = true) (h : s.chooseStep neg t = some x) :
+    Action.choose t ∈ (none :: (s.choiceTargets s.actor).map some).map Action.choose := by
+  unfold State.chooseStep at h
+  split at h
+  · rename_i l ls hch
+    have ha : s.actor = l.who := by
+      unfold State.actor
+      cases hrr : s.resolving with
+      | none => simp [hrr] at hr
+      | some _ => simp [hch]
+    split at h
+    · rename_i l' hl
+      unfold State.chooseFor at hl
+      split at hl
+      · rename_i r hcr
+        obtain ⟨y, rfl, hy⟩ := State.mem_choiceTargets hcr
+        rw [ha]
+        exact List.mem_map.2 ⟨some y, List.mem_cons_of_mem _ (List.mem_map.2 ⟨y, hy, rfl⟩), rfl⟩
+      · split at hl
+        · rename_i hn
+          simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at hn
+          rw [hn.1]
+          exact List.mem_map.2 ⟨none, List.mem_cons_self, rfl⟩
+        · contradiction
+    · contradiction
+  · contradiction
 
 theorem State.activateCard_target {s x : State} {fromHand : Bool} {i : Nat} {t : Option Target}
     {c : Card} {srcId : Option Nat} (h : s.activateCard fromHand i t c srcId = some x) :
@@ -263,26 +314,36 @@ theorem State.turnAction_mem {s x : State} {a : Action} (h : s.turnAction a = so
   | activate i t => simp [State.turnAction] at h
   | activateSet i t => simp [State.turnAction] at h
   | pass => simp [State.turnAction] at h
-  | trigger t => simp [State.turnAction] at h
+  | trigger k t => simp [State.turnAction] at h
+  | choose t => simp [State.turnAction] at h
 
-theorem State.stepCore_nil {s : State} (h : s.pending = []) (a : Action) : s.stepCore a = s.stepMain a := by
-  simp [State.stepCore, h]
+theorem State.stepCore_nil {s : State} (hr : s.resolving = none) (h : s.pending = []) (a : Action) :
+    s.stepCore a = s.stepMain a := by
+  simp [State.stepCore, hr, h]
 
-theorem State.stepCore_cons {s : State} {p : Pend} {ps : List Pend} (h : s.pending = p :: ps) (a : Action) :
-    s.stepCore a = s.pendStep p ps a := by
-  simp [State.stepCore, h]
+theorem State.stepCore_cons {s : State} {p : Pend} {ps : List Pend} (hr : s.resolving = none)
+    (h : s.pending = p :: ps) (a : Action) : s.stepCore a = s.pendStep p ps a := by
+  simp [State.stepCore, hr, h]
 
 /-- 任何一方能合法执行的任何动作都在候选列表里（枚举没有遗漏） -/
 theorem State.mem_candidates {s s' : State} {a : Action} (h : s.step a = some s') :
     a ∈ s.candidates := by
   have hc := State.step_core h
   unfold State.candidates
+  cases hr : s.resolving with
+  | some neg =>
+    simp only [State.stepCore, hr] at hc
+    cases a with
+    | choose t => exact State.chooseStep_mem (by simp [hr]) hc
+    | _ => contradiction
+  | none =>
+  simp only
   cases hp : s.pending with
   | cons p ps =>
-    rw [State.stepCore_cons hp] at hc
+    rw [State.stepCore_cons hr hp] at hc
     exact State.pendStep_mem hc
   | nil =>
-  rw [State.stepCore_nil hp] at hc
+  rw [State.stepCore_nil hr hp] at hc
   cases a with
   | pass => exact List.mem_cons_self
   | activate i t =>
@@ -295,7 +356,8 @@ theorem State.mem_candidates {s s' : State} {a : Action} (h : s.step a = some s'
     simp only [Bool.false_eq_true, ↓reduceIte] at hi
     exact List.mem_cons_of_mem _ (List.mem_append_left _ (List.mem_append_right _
       (List.mem_flatMap.2 ⟨i, List.mem_range.2 hi, List.mem_map.2 ⟨t, ht, rfl⟩⟩)))
-  | trigger t => simp [State.stepMain] at hc
+  | trigger k t => simp [State.stepMain] at hc
+  | choose t => simp [State.stepMain] at hc
   | _ =>
     simp only [State.stepMain] at hc
     split at hc

@@ -503,14 +503,6 @@ theorem State.ZonesOk.resolveLink {s : State} (neg : List Nat) (pos : Nat) (l : 
         · exact h
       · exact State.ZonesOk.settle (State.ZonesOk.resolve _ _ _ h)
 
-theorem State.ZonesOk.resolveChain (ls : List Link) :
-    ∀ {s : State} (neg : List Nat), s.ZonesOk → (s.resolveChain neg ls).ZonesOk := by
-  induction ls with
-  | nil => intro s neg h; exact h
-  | cons l ls ih =>
-    intro s neg h
-    exact ih _ (State.ZonesOk.resolveLink neg ls.length l h)
-
 /-! ## 战斗 -/
 
 theorem State.ZonesOk.fight {s : State} (b : Attack) (a d : Monster) (h : s.ZonesOk) :
@@ -551,10 +543,30 @@ theorem State.ZonesOk.afterChain {s : State} (h : s.ZonesOk) : s.afterChain.Zone
           · exact State.ZonesOk.players h1 rfl rfl
           · exact State.ZonesOk.players h1 rfl rfl
 
-theorem State.ZonesOk.closeWindow {s : State} (h : s.ZonesOk) : s.closeWindow.ZonesOk := by
-  have h0 := State.ZonesOk.resolveChain s.chain [] h
-  unfold State.closeWindow
-  exact State.ZonesOk.afterChain (State.ZonesOk.players h0 rfl rfl)
+theorem State.ZonesOk.resolveFrom (ls : List Link) :
+    ∀ {s : State} (neg : List Nat), s.ZonesOk → (s.resolveFrom neg ls).ZonesOk := by
+  induction ls with
+  | nil => intro s neg h; exact State.ZonesOk.afterChain (State.ZonesOk.players h rfl rfl)
+  | cons l ls ih =>
+    intro s neg h
+    rw [State.resolveFrom_cons]
+    split
+    · exact State.ZonesOk.players h rfl rfl
+    · exact ih _ (State.ZonesOk.resolveLink neg ls.length l h)
+
+theorem State.ZonesOk.closeWindow {s : State} (h : s.ZonesOk) : s.closeWindow.ZonesOk :=
+  State.ZonesOk.resolveFrom s.chain [] h
+
+theorem State.ZonesOk.chooseStep {s x : State} {neg : List Nat} {t : Option Target} (h : s.ZonesOk)
+    (hx : s.chooseStep neg t = some x) : x.ZonesOk := by
+  unfold State.chooseStep at hx
+  split at hx
+  · split at hx
+    · simp only [Option.some.injEq] at hx
+      subst hx
+      exact State.ZonesOk.resolveFrom _ _ (State.ZonesOk.resolveLink _ _ _ h)
+    · contradiction
+  · contradiction
 
 /-! ## 每一步 -/
 
@@ -719,19 +731,24 @@ theorem State.ZonesOk.turnAction {s x : State} {a : Action} (h : s.ZonesOk) (hx 
   | activate i t => simp [State.turnAction] at hx
   | activateSet i t => simp [State.turnAction] at hx
   | pass => simp [State.turnAction] at hx
-  | trigger t => simp [State.turnAction] at hx
+  | trigger k t => simp [State.turnAction] at hx
+  | choose t => simp [State.turnAction] at hx
 
 /-- 处理诱发的效果只改变连锁和待处理的队列 -/
 theorem State.pendStep_players {s x : State} {p : Pend} {ps : List Pend} {a : Action}
     (h : s.pendStep p ps a = some x) : x.me = s.me ∧ x.opp = s.opp := by
   cases a with
-  | trigger t =>
+  | trigger k t =>
     simp only [State.pendStep] at h
     split at h
-    · simp only [Option.some.injEq] at h
-      subst h
-      unfold State.afterPend
-      split <;> exact ⟨rfl, rfl⟩
+    · split at h
+      · split at h
+        · simp only [Option.some.injEq] at h
+          subst h
+          unfold State.afterPend
+          split <;> exact ⟨rfl, rfl⟩
+        · contradiction
+      · contradiction
     · contradiction
   | pass =>
     simp only [State.pendStep] at h
@@ -746,18 +763,27 @@ theorem State.pendStep_players {s x : State} {p : Pend} {ps : List Pend} {a : Ac
 theorem State.ZonesOk.step {s s' : State} {a : Action} (h : s.ZonesOk) (hs : s.step a = some s') :
     s'.ZonesOk := by
   have hc := State.step_core hs
+  cases hr : s.resolving with
+  | some neg =>
+    cases a with
+    | choose t =>
+      simp only [State.stepCore, hr] at hc
+      exact State.ZonesOk.chooseStep h hc
+    | _ => simp [State.stepCore, hr] at hc
+  | none =>
   cases hp : s.pending with
   | cons p ps =>
-    rw [State.stepCore_cons hp] at hc
+    rw [State.stepCore_cons hr hp] at hc
     have := State.pendStep_players hc
     exact State.ZonesOk.players h this.1 this.2
   | nil =>
-    rw [State.stepCore_nil hp] at hc
+    rw [State.stepCore_nil hr hp] at hc
     cases a with
     | pass => exact State.ZonesOk.pass h hc
     | activate i t => exact State.ZonesOk.activateFrom h hc
     | activateSet i t => exact State.ZonesOk.activateFrom h hc
-    | trigger t => simp [State.stepMain] at hc
+    | trigger k t => simp [State.stepMain] at hc
+    | choose t => simp [State.stepMain] at hc
     | _ =>
       simp only [State.stepMain] at hc
       split at hc

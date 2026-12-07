@@ -12,7 +12,9 @@ import YuGiOh.Basic
 * 通常召唤和反转召唤成功、宣言攻击、进入战斗阶段、伤害计算前，以及在开放状态下发动卡，都会打开一个
   **响应窗口**（`window`）。窗口里有优先权的一方可以发动卡（加入连锁），也可以放弃（`pass`）；
   有人发动之后优先权交给另一方；双方连续放弃两次，连锁从最后加入的开始结算，窗口关闭；
-* 宣言攻击之后：攻击宣言的窗口关闭时，攻击还能继续的话打开伤害计算前的窗口，这个窗口关闭时进行伤害计算。
+* 宣言攻击之后：攻击宣言的窗口关闭时，攻击还能继续的话打开伤害计算前的窗口，这个窗口关闭时进行伤害计算；
+* 连锁结算到检索、从卡组（手卡）特殊召唤的一环时停下来（`resolving`），由那一环的控制者选卡（`Action.choose`），
+  然后接着结算。
 -/
 
 namespace YuGiOh
@@ -52,8 +54,8 @@ def Monster.fires (m : Monster) (side : Side) (ev : TrigEvent) : List Pend :=
     else []
   | none => []
 
-/-- 同时诱发的效果组成连锁的顺序：回合玩家的必发效果、对手的必发效果、回合玩家的选发效果、对手的选发效果
-（同一类里按诱发的顺序） -/
+/-- 同时诱发的效果组成连锁的顺序：回合玩家的必发效果、对手的必发效果、回合玩家的选发效果、对手的选发效果。
+同一类里的顺序由控制者在发动时决定（见 `Action.trigger`），这里先按诱发的顺序排着。 -/
 def segoc (l : List Pend) : List Pend :=
   l.filter (fun p => !p.optional && p.who == .mine) ++ l.filter (fun p => !p.optional && p.who == .opp) ++
     l.filter (fun p => p.optional && p.who == .mine) ++ l.filter (fun p => p.optional && p.who == .opp)
@@ -324,6 +326,45 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
     else s
   | _, _ => s
 
+/-! ## 结算时选卡 -/
+
+/-- 特殊召唤的表示形式可以是这个吗（`d`：守备表示） -/
+def Position.allows : Option Position → Bool → Bool
+  | some .attack, d => !d
+  | some .defense, d => d
+  | some .faceDown, _ => false
+  | none, _ => true
+
+/-- 从自己卡组（`fromDeck`）或手卡选第 `i` 张卡特殊召唤（`d`：守备表示）合法吗；合法的话返回选的卡 -/
+def State.pickMonster (s : State) (who : Side) (fromDeck : Bool) (f : CardFilter) (pos : Option Position)
+    (i : Nat) (d : Bool) : Option Ref :=
+  let p := s.player who
+  match (if fromDeck then p.deck else p.hand)[i]? with
+  | some c =>
+    if f.matches c && Position.allows pos d && decide (p.monsters.length < maxMonsters) then
+      some (.card fromDeck c d)
+    else none
+  | none => none
+
+/-- 结算时选卡：`who` 的效果 `e`（检索、从卡组或手卡特殊召唤）选 `t` 合法吗；合法的话返回选的卡 -/
+def State.choiceRef (s : State) (who : Side) : Effect → Option Target → Option Ref
+  | .summonCard true f pos, some (.deck i d) => s.pickMonster who true f pos i d
+  | .summonCard false f pos, some (.hand i d) => s.pickMonster who false f pos i d
+  | .search f _, some (.deck i false) =>
+    match (s.player who).deck[i]? with
+    | some c => if f.matches c then some (.card true c false) else none
+    | none => none
+  | _, _ => none
+
+/-- 结算时可能选的卡：自己卡组、手卡里的每一张（特殊召唤的话，攻击表示或守备表示） -/
+def State.choiceTargets (s : State) (who : Side) : List Target :=
+  (List.range (s.player who).deck.length).flatMap (fun i => [.deck i false, .deck i true]) ++
+    (List.range (s.player who).hand.length).flatMap (fun i => [.hand i false, .hand i true])
+
+/-- `who` 的效果 `e` 现在有可以选的卡吗（检索、从卡组或手卡特殊召唤以外的效果：没有） -/
+def State.canChoose (s : State) (who : Side) (e : Effect) : Bool :=
+  (s.choiceTargets who).any fun t => (s.choiceRef who e (some t)).isSome
+
 /-! ## 连锁的结算 -/
 
 /-- 一环结算完：发动的卡送去墓地 -/
@@ -386,13 +427,6 @@ def State.resolveLink (s : State) (neg : List Nat) (pos : Nat) (l : Link) : Stat
         let s := if bribe then s.modifyPlayer victim (·.draw 1) else s
         (s.finishLink l, k :: neg)
       | e, r => ((s.resolve l.who e r).settle s l, neg)
-
-/-- 从最后加入的一环开始结算连锁 -/
-def State.resolveChain (s : State) (neg : List Nat) : List Link → State
-  | [] => s
-  | l :: ls =>
-    let r := s.resolveLink neg ls.length l
-    r.1.resolveChain r.2 ls
 
 /-! ## 战斗 -/
 
@@ -486,9 +520,42 @@ def State.afterChain (s : State) : State :=
       let t := { s.damageCalc b with battle := none }
       if t.hasPending then t.openTriggers true else t
 
-/-- 双方都放弃了：结算连锁，关闭窗口，然后 `afterChain` -/
-def State.closeWindow (s : State) : State :=
-  State.afterChain { s.resolveChain [] s.chain with chain := [], window := none, priority := .mine, passes := 0 }
+/-- 结算到第 `pos` 环 `l` 时要停下来选卡吗：决斗还没结束，这一环没有被无效，
+效果要从卡组（手卡）选卡，而且现在有可以选的卡（没有的话照常结算：什么也不做） -/
+def State.needsChoice (s : State) (neg : List Nat) (pos : Nat) (l : Link) : Bool :=
+  !s.gameOver && !decide (pos ∈ neg) && s.canChoose l.who l.effect
+
+/-- 从最后加入的一环开始结算连锁 `ls`（`neg` 是已经被无效的各环）。结算到要选卡的一环时停下来
+（`resolving`），等那一环的控制者选卡（`State.chooseStep`）；全部结算完之后关闭窗口，然后 `afterChain` -/
+def State.resolveFrom (s : State) (neg : List Nat) : List Link → State
+  | [] =>
+    State.afterChain { s with chain := [], window := none, priority := .mine, passes := 0, resolving := none }
+  | l :: ls =>
+    if s.needsChoice neg ls.length l then { s with chain := l :: ls, resolving := some neg }
+    else
+      let r := s.resolveLink neg ls.length l
+      r.1.resolveFrom r.2 ls
+
+/-- 双方都放弃了：结算连锁（中途可能停下来选卡），关闭窗口，然后 `afterChain` -/
+def State.closeWindow (s : State) : State := s.resolveFrom [] s.chain
+
+/-- 结算到要选卡的一环 `l` 时选 `t`：返回带着选好的卡的一环。有可以选的卡的话必须选一张合法的卡；
+没有的话（连锁不会停在这样的一环上）只能不选（`t = none`），照常结算 -/
+def State.chooseFor (s : State) (l : Link) (t : Option Target) : Option Link :=
+  match s.choiceRef l.who l.effect t with
+  | some r => some { l with ref := some r }
+  | none => if t.isNone && !s.canChoose l.who l.effect then some l else none
+
+/-- 连锁结算停在要选卡的一环时，那一环的控制者选 `t`：这一环用选好的卡结算，然后接着结算连锁 -/
+def State.chooseStep (s : State) (neg : List Nat) (t : Option Target) : Option State :=
+  match s.chain with
+  | l :: ls =>
+    match s.chooseFor l t with
+    | some l' =>
+      let r := s.resolveLink neg ls.length l'
+      some (r.1.resolveFrom r.2 ls)
+    | none => none
+  | [] => none
 
 /-- 放弃这次优先权。第二次连续放弃时结算连锁、关闭窗口。开放状态下不能放弃。 -/
 def State.pass (s : State) : Option State :=
@@ -573,26 +640,9 @@ def State.attackerRef (s : State) (who : Side) : Option (Option Ref) :=
   | some b => if ((s.player who.other).monster? b.attacker).isSome then some (some (.monster b.attacker)) else none
   | none => none
 
-/-- 特殊召唤的表示形式可以是这个吗（`d`：守备表示） -/
-def Position.allows : Option Position → Bool → Bool
-  | some .attack, d => !d
-  | some .defense, d => d
-  | some .faceDown, _ => false
-  | none, _ => true
-
-/-- 从自己卡组（`fromDeck`）或手卡选第 `i` 张卡特殊召唤（`d`：守备表示）合法吗 -/
-def State.pickMonster (s : State) (who : Side) (fromDeck : Bool) (f : CardFilter) (pos : Option Position)
-    (i : Nat) (d : Bool) : Option (Option Ref) :=
-  let p := s.player who
-  match (if fromDeck then p.deck else p.hand)[i]? with
-  | some c =>
-    if f.matches c && Position.allows pos d && decide (p.monsters.length < maxMonsters) then
-      some (some (.card fromDeck c d))
-    else none
-  | none => none
-
-/-- `who` 发动效果 `e`、以 `t` 为对象合法吗（包括「卡组不够抽」「没有可以破坏的卡」这类发动条件）。
-合法的话返回要记住的对象。 -/
+/-- `who` 发动效果 `e`、以 `t` 为对象合法吗（包括「卡组不够抽」「没有可以破坏的卡」
+「卡组里没有可以检索的卡」这类发动条件）。合法的话返回要记住的对象。
+检索、从卡组（手卡）特殊召唤的效果发动时不选卡，结算时才选（见 `State.resolveFrom`）。 -/
 def State.refFor (s : State) (who : Side) : Effect → Option Target → Option (Option Ref)
   | .draw n, none => if n ≤ (s.player who).deck.length then some none else none
   | .gainLP _, none => some none
@@ -649,12 +699,8 @@ def State.refFor (s : State) (who : Side) : Effect → Option Target → Option 
     match (s.player side).monsters[i]? with
     | some m => if f.matches who side m then some (some (.monster m.id)) else none
     | none => none
-  | .summonCard true f pos, some (.deck i d) => s.pickMonster who true f pos i d
-  | .summonCard false f pos, some (.hand i d) => s.pickMonster who false f pos i d
-  | .search f _, some (.deck i false) =>
-    match (s.player who).deck[i]? with
-    | some c => if f.matches c then some (some (.card true c false)) else none
-    | none => none
+  | .summonCard fd f pos, none => if s.canChoose who (.summonCard fd f pos) then some none else none
+  | .search f lock, none => if s.canChoose who (.search f lock) then some none else none
   | _, _ => none
 
 /-- 能支付代价吗 -/
@@ -812,30 +858,18 @@ def State.targetsOf (s : State) (side : Side) : List Target :=
 def State.targetChoices (s : State) : List (Option Target) :=
   none :: (s.targetsOf .mine ++ s.targetsOf .opp).map some
 
-/-- `who` 发动诱发效果时所有可能的对象选择：再加上从自己卡组、手卡选卡 -/
-def State.trigChoices (s : State) (who : Side) : List (Option Target) :=
-  s.targetChoices ++
-    (List.range (s.player who).deck.length).flatMap (fun i => [some (.deck i false), some (.deck i true)]) ++
-    (List.range (s.player who).hand.length).flatMap (fun i => [some (.hand i false), some (.hand i true)])
-
-/-- 诱发效果的对象在范围里 -/
-def State.trigInRange (s : State) (who : Side) : Option Target → Bool
-  | some (.deck i _) => decide (i < (s.player who).deck.length)
-  | some (.hand i _) => decide (i < (s.player who).hand.length)
-  | t => s.targetInRange t
-
 /-- 「1 回合只能使用 1 次」的效果 `p` 这回合已经用过了 -/
 def State.usedUp (s : State) (p : Pend) : Bool := p.once && s.used.contains (p.who, p.name)
 
 /-- 诱发的效果 `p` 以 `t` 为对象发动合法吗（这回合能不能发动这个卡名、这个效果用过没有，对象）；
 合法的话返回要记住的对象 -/
 def State.trigRef (s : State) (p : Pend) (t : Option Target) : Option (Option Ref) :=
-  if !(s.player p.who).locked.contains p.name && !s.usedUp p && s.trigInRange p.who t then
+  if !(s.player p.who).locked.contains p.name && !s.usedUp p && s.targetInRange t then
     s.refFor p.who p.effect.toEffect t
   else none
 
 /-- 诱发的效果 `p` 现在能发动吗 -/
-def State.canTrigger (s : State) (p : Pend) : Bool := (s.trigChoices p.who).any fun t => (s.trigRef p t).isSome
+def State.canTrigger (s : State) (p : Pend) : Bool := s.targetChoices.any fun t => (s.trigRef p t).isSome
 
 /-- 处理完一个诱发的效果：都处理完了的话，最后加入连锁的一方的对手得到优先权（都没有发动的话是回合玩家） -/
 def State.afterPend (s : State) : State :=
@@ -846,15 +880,24 @@ def State.afterPend (s : State) : State :=
                           | [] => .mine), passes := 0 }
   | _ :: _ => s
 
-/-- 处理排在最前面的诱发效果 `p`（后面还有 `ps`）：发动它（速度 1，加入连锁），或者不发动 -/
+/-- 和 `p` 同一类的诱发效果：同一方的，都是必发效果或者都是选发效果 -/
+def Pend.sameClass (p q : Pend) : Bool := q.who == p.who && q.optional == p.optional
+
+/-- 处理诱发了的效果（排在最前面的是 `p`，后面还有 `ps`）：发动第 `k` 个（必须和 `p` 同一类；
+速度 1，加入连锁），或者不发动 `p` -/
 def State.pendStep (s : State) (p : Pend) (ps : List Pend) : Action → Option State
-  | .trigger t =>
-    match s.trigRef p t with
-    | some r =>
-      let link : Link := { who := p.who, card := none, effect := p.effect.toEffect, speed := 1, isTrap := false,
-                           ref := r, trig := some p.effect }
-      some ({ s with pending := ps, chain := link :: s.chain,
-                     used := if p.once then (p.who, p.name) :: s.used else s.used } : State).afterPend
+  | .trigger k t =>
+    match (p :: ps)[k]? with
+    | some q =>
+      if p.sameClass q then
+        match s.trigRef q t with
+        | some r =>
+          let link : Link := { who := q.who, card := none, effect := q.effect.toEffect, speed := 1,
+                               isTrap := false, ref := r, trig := some q.effect }
+          some ({ s with pending := (p :: ps).eraseIdx k, chain := link :: s.chain,
+                         used := if q.once then (q.who, q.name) :: s.used else s.used } : State).afterPend
+        | none => none
+      else none
     | none => none
   | .pass => if p.optional || !s.canTrigger p then some ({ s with pending := ps } : State).afterPend else none
   | _ => none
@@ -878,14 +921,21 @@ def State.stepMain (s : State) : Action → Option State
   | .pass => s.pass
   | .activate i t => s.activateFrom true i t
   | .activateSet i t => s.activateFrom false i t
-  | .trigger _ => none
+  | .trigger _ _ => none
+  | .choose _ => none
   | a => if s.isOpen && s.priority == .mine then s.turnAction a else none
 
-/-- 有诱发了的效果时，只能处理排在最前面的那一个 -/
+/-- 连锁结算停下来等着选卡时，只能选卡；有诱发了的效果时，只能处理它们 -/
 def State.stepCore (s : State) (a : Action) : Option State :=
-  match s.pending with
-  | p :: ps => s.pendStep p ps a
-  | [] => s.stepMain a
+  match s.resolving with
+  | some neg =>
+    match a with
+    | .choose t => s.chooseStep neg t
+    | _ => none
+  | none =>
+    match s.pending with
+    | p :: ps => s.pendStep p ps a
+    | [] => s.stepMain a
 
 /-- 执行一个动作。决斗已经结束时不能再做任何事。 -/
 def State.step (s : State) (a : Action) : Option State :=

@@ -12,13 +12,14 @@ import YuGiOh.Solver
 * 阶段的剩余步数 × 3（主要阶段 1 为 2、战斗阶段为 1、主要阶段 2 为 0）；
 * 诱发了、还没有发动的每个效果：4；
 * 连锁上的每一环：15（怪兽的诱发效果只有 1）；
-* 打开着的响应窗口（没有诱发了的效果时）：还没有人放弃时 2，有一方放弃了时 1；
+* 打开着的响应窗口（没有诱发了的效果、连锁也没有停下来等着选卡时）：还没有人放弃时 2，有一方放弃了时 1；
   刚宣言攻击（还没到伤害计算）时再加 2。
 
 证明了**每个合法动作都让预算严格减少**（`State.step_budget`）：
 
 * 发动：卡离开手卡或魔法与陷阱区（-18），加入连锁（+15），窗口重新开始（最多 +2）；
 * 发动诱发的效果：-4，加入连锁（+1），处理完所有诱发的效果之后窗口重新开始（最多 +2）；不发动：-4；
+* 连锁结算停下来等着选卡时，窗口不算预算；选卡之后那一环结算，离开连锁（至少 -1）；
 * 放弃：窗口的预算减 1；第二次放弃时连锁结算。每一环结算之后离开连锁（-15），
   效果最多让预算增加 14（死者苏生特殊召唤的怪兽最多带来 2 次攻击，再加上它的诱发效果留着的 4；
   月之书让反转怪兽变回里侧表示，反转效果又能诱发了，每一方最多 +4），其他效果只会让卡离场、
@@ -76,10 +77,11 @@ def State.battleBudget (s : State) : Nat :=
   | some b => if b.step == .declared then 2 else 0
   | none => 0
 
-/-- 打开着的响应窗口；有诱发了的效果时不算（处理完它们之后窗口才重新开始） -/
+/-- 打开着的响应窗口；有诱发了的效果时不算（处理完它们之后窗口才重新开始），
+连锁结算停下来等着选卡时也不算 -/
 def State.windowBudget (s : State) : Nat :=
   match s.window with
-  | some _ => if s.pending.isEmpty then (if s.passes == 0 then 2 else 1) else 0
+  | some _ => if s.pending.isEmpty && s.resolving.isNone then (if s.passes == 0 then 2 else 1) else 0
   | none => 0
 
 /-- 和连锁、窗口无关的部分 -/
@@ -778,18 +780,6 @@ theorem State.resolveLink_core (s : State) (neg : List Nat) (pos : Nat) (l : Lin
         dsimp only
         omega
 
-theorem State.resolveChain_core (ls : List Link) :
-    ∀ (s : State) (neg : List Nat), (s.resolveChain neg ls).core + ls.length ≤ s.core + chainWeight ls := by
-  induction ls with
-  | nil => intro s neg; simp [State.resolveChain, chainWeight]
-  | cons l ls ih =>
-    intro s neg
-    simp only [State.resolveChain, List.length_cons, chainWeight, List.map_cons, List.sum_cons]
-    have h1 := State.resolveLink_core s neg ls.length l
-    have h2 := ih (s.resolveLink neg ls.length l).1 (s.resolveLink neg ls.length l).2
-    simp only [chainWeight] at h2
-    omega
-
 /-! ## 战斗 -/
 
 theorem State.fight_core (s : State) (b : Attack) (a d : Monster) : (s.fight b a d).core ≤ s.core := by
@@ -898,7 +888,7 @@ theorem State.open_budget {s : State} (h : s.window = none) :
 theorem State.openTriggers_budget {s : State} (h : s.hasPending = true) (dmg : Bool) :
     (s.openTriggers dmg).budget = s.core + chainWeight s.chain := by
   simp only [State.hasPending, Bool.and_eq_true, Bool.not_eq_true'] at h
-  simp only [State.budget, State.windowBudget, State.openTriggers, h.1, Bool.false_eq_true, ↓reduceIte]
+  simp only [State.budget, State.windowBudget, State.openTriggers, h.1]
   rfl
 
 theorem State.core_noBattle (s : State) : ({ s with battle := none } : State).core ≤ s.core := by
@@ -958,21 +948,79 @@ theorem State.afterChain_budget (s0 : State) (hw0 : s0.window = none) (hch0 : s0
           · rw [State.open_budget htw, htch, chainWeight_nil]
             omega
 
-/-- 关闭窗口：结算连锁（每一环至少让预算减少 1），之后继续攻击或者处理诱发的效果 -/
+/-- 连锁停下来等着选卡：窗口不算预算 -/
+theorem State.paused_budget (s : State) (ls : List Link) (neg : List Nat) :
+    ({ s with chain := ls, resolving := some neg } : State).budget = s.core + chainWeight ls := by
+  have : ({ s with chain := ls, resolving := some neg } : State).windowBudget = 0 := by
+    unfold State.windowBudget
+    split <;> simp
+  rw [State.budget_def, this]
+  rfl
+
+/-- 结算连锁：每一环至少让预算减少 1；中途停下来等着选卡时，窗口不算预算；
+结算完之后继续攻击或者处理诱发的效果 -/
+theorem State.resolveFrom_budget (ls : List Link) :
+    ∀ (s : State) (neg : List Nat), (s.resolveFrom neg ls).budget ≤ s.core + chainWeight ls := by
+  induction ls with
+  | nil =>
+    intro s neg
+    simp only [State.resolveFrom, chainWeight_nil]
+    exact State.afterChain_budget _ rfl rfl
+  | cons l ls ih =>
+    intro s neg
+    simp only [State.resolveFrom]
+    split
+    · exact Nat.le_of_eq (State.paused_budget s _ neg)
+    · have h1 := State.resolveLink_core s neg ls.length l
+      have h2 := ih (s.resolveLink neg ls.length l).1 (s.resolveLink neg ls.length l).2
+      simp only [chainWeight, List.map_cons, List.sum_cons] at h2 ⊢
+      omega
+
+/-- 关闭窗口：结算连锁，之后继续攻击或者处理诱发的效果 -/
 theorem State.closeWindow_budget (s : State) :
-    s.closeWindow.budget ≤ s.core + chainWeight s.chain := by
-  have h0 := State.resolveChain_core s.chain s []
-  unfold State.closeWindow
-  dsimp only
-  generalize s.resolveChain [] s.chain = s1 at h0 ⊢
-  have := State.afterChain_budget
-    { s1 with chain := [], window := none, priority := .mine, passes := 0 } rfl rfl
-  have he : ({ s1 with chain := [], window := none, priority := .mine, passes := 0 } : State).core = s1.core := rfl
-  omega
+    s.closeWindow.budget ≤ s.core + chainWeight s.chain :=
+  State.resolveFrom_budget s.chain s []
+
+/-- 选卡：选好的一环结算（至少 -1），然后接着结算连锁 -/
+theorem State.chooseStep_budget {s x : State} {neg neg' : List Nat} {t : Option Target}
+    (hr : s.resolving = some neg') (h : s.chooseStep neg t = some x) : x.budget < s.budget := by
+  have hs : s.budget = s.core + chainWeight s.chain := by
+    have : s.windowBudget = 0 := by
+      unfold State.windowBudget
+      split <;> simp [hr]
+    rw [State.budget_def, this]
+    omega
+  unfold State.chooseStep at h
+  split at h
+  · rename_i l ls hch
+    split at h
+    · rename_i l' hl
+      simp only [Option.some.injEq] at h
+      subst h
+      have hw : l'.weight = l.weight := by
+        unfold State.chooseFor at hl
+        split at hl
+        · simp only [Option.some.injEq] at hl
+          subst hl
+          rfl
+        · split at hl
+          · simp only [Option.some.injEq] at hl
+            subst hl
+            rfl
+          · contradiction
+      have h1 := State.resolveLink_core s neg ls.length l'
+      have h2 := State.resolveFrom_budget ls (s.resolveLink neg ls.length l').1
+        (s.resolveLink neg ls.length l').2
+      rw [hs, hch]
+      simp only [chainWeight, List.map_cons, List.sum_cons] at h2 ⊢
+      omega
+    · contradiction
+  · contradiction
 
 /-! ## 放弃和发动 -/
 
-theorem State.pass_budget {s x : State} (hp : s.pending = []) (h : s.pass = some x) : x.budget < s.budget := by
+theorem State.pass_budget {s x : State} (hr : s.resolving = none) (hp : s.pending = []) (h : s.pass = some x) :
+    x.budget < s.budget := by
   unfold State.pass at h
   split at h
   · contradiction
@@ -981,16 +1029,16 @@ theorem State.pass_budget {s x : State} (hp : s.pending = []) (h : s.pass = some
     · rename_i hp0
       simp only [Option.some.injEq] at h
       subst h
-      simp only [State.budget, State.windowBudget, hw, hp0, hp, List.isEmpty_nil, ↓reduceIte, State.core,
-        State.battleBudget]
+      simp only [State.budget, State.windowBudget, hw, hp0, hp, hr, List.isEmpty_nil, Option.isNone_none,
+        Bool.and_self, ↓reduceIte, State.core, State.battleBudget]
       simp
     · rename_i hp0
       simp only [Option.some.injEq] at h
       subst h
       have := State.closeWindow_budget s
       have h2 : s.budget = s.core + chainWeight s.chain + 1 := by
-        simp only [State.budget, State.windowBudget, hw, hp0, hp, List.isEmpty_nil, Bool.false_eq_true,
-          ↓reduceIte]
+        simp only [State.budget, State.windowBudget, hw, hp0, hp, hr, List.isEmpty_nil, Option.isNone_none,
+          Bool.and_self, Bool.false_eq_true, ↓reduceIte]
       omega
 
 /-- 处理一个诱发了的效果：少了一个（-4），连锁最多多一环（+1），窗口重新开始（最多 +2） -/
@@ -1009,15 +1057,22 @@ theorem State.pendStep_budget {s x : State} {p : Pend} {ps : List Pend} {a : Act
     rw [State.budget_def, hc, hch]
     omega
   cases a with
-  | trigger t =>
+  | trigger k t =>
     simp only [State.pendStep] at h
     split at h
-    · simp only [Option.some.injEq] at h
-      subst h
-      refine Nat.lt_of_le_of_lt (hafter _) ?_
-      simp only [State.core, State.battleBudget, chainWeight, List.map_cons, List.sum_cons, Link.weight,
-        Option.isSome_some, ↓reduceIte] at hcore hs ⊢
-      omega
+    · rename_i q hq
+      have hlen := List.length_eraseIdx_of_lt (lt_length_of_getElem? hq)
+      split at h
+      · split at h
+        · simp only [Option.some.injEq] at h
+          subst h
+          refine Nat.lt_of_le_of_lt (hafter _) ?_
+          simp only [List.length_cons] at hlen
+          simp only [State.core, State.battleBudget, chainWeight, List.map_cons, List.sum_cons, Link.weight,
+            Option.isSome_some, ↓reduceIte, hlen] at hcore hs ⊢
+          omega
+        · contradiction
+      · contradiction
     · contradiction
   | pass =>
     simp only [State.pendStep] at h
@@ -1309,7 +1364,8 @@ theorem State.turnAction_budget {s x : State} {a : Action} (hw : s.window = none
   | activate i t => simp [State.turnAction] at h
   | activateSet i t => simp [State.turnAction] at h
   | pass => simp [State.turnAction] at h
-  | trigger t => simp [State.turnAction] at h
+  | trigger k t => simp [State.turnAction] at h
+  | choose t => simp [State.turnAction] at h
 
 /-- **每个合法动作（任何一方的）都让预算严格减少** -/
 theorem State.step_budget {s s' : State} {a : Action} (h : s.step a = some s') :
@@ -1317,14 +1373,21 @@ theorem State.step_budget {s s' : State} {a : Action} (h : s.step a = some s') :
   have hc := State.step_core h
   unfold State.stepCore at hc
   split at hc
+  · rename_i neg hr
+    cases a with
+    | choose t => exact State.chooseStep_budget hr hc
+    | _ => contradiction
+  rename_i hr
+  split at hc
   · rename_i p ps hp
     exact State.pendStep_budget hp hc
   · rename_i hp
     cases a with
-    | pass => exact State.pass_budget hp hc
+    | pass => exact State.pass_budget hr hp hc
     | activate i t => exact State.activateFrom_budget hc
     | activateSet i t => exact State.activateFrom_budget hc
-    | trigger t => simp [State.stepMain] at hc
+    | trigger k t => simp [State.stepMain] at hc
+    | choose t => simp [State.stepMain] at hc
     | _ =>
       simp only [State.stepMain] at hc
       split at hc
@@ -1352,12 +1415,37 @@ theorem State.run_length_le (as : List Action) :
 
 /-! ## 完备性 -/
 
-/-- 决斗还没结束、窗口打开着的时候，有优先权的一方总有合法的动作：没有诱发了的效果时可以放弃；
-有的话，可以不发动它（选发效果，或者现在不能发动），不然就能发动它 -/
-theorem State.has_move {s : State} (hw : s.window.isSome = true) (hg : s.gameOver = false) :
-    ∃ a s', s.step a = some s' := by
+theorem State.choiceRef_none (s : State) (who : Side) (e : Effect) : s.choiceRef who e none = none := by
+  unfold State.choiceRef
+  split <;> simp_all
+
+theorem Pend.sameClass_self (p : Pend) : p.sameClass p = true := by
+  simp [Pend.sameClass]
+
+/-- 决斗还没结束、窗口打开着、轮到对手行动的时候，对手总有合法的动作：
+连锁停下来等着选卡时，有可以选的卡就选一张（没有的话不选）；
+没有诱发了的效果时可以放弃；有的话，可以不发动排在最前面的那一个（选发效果，或者现在不能发动），不然就能发动它 -/
+theorem State.has_move {s : State} (ha : s.actor = .opp) (hw : s.window.isSome = true)
+    (hg : s.gameOver = false) : ∃ a s', s.step a = some s' := by
   unfold State.step
   simp only [hg, Bool.false_eq_true, ↓reduceIte, State.stepCore]
+  cases hr : s.resolving with
+  | some neg =>
+    cases hch : s.chain with
+    | nil => simp [State.actor, hr, hch] at ha
+    | cons l ls =>
+      simp only [State.chooseStep, hch]
+      by_cases hc : s.canChoose l.who l.effect = true
+      · obtain ⟨t, _, ht⟩ := List.any_eq_true.mp hc
+        cases hcr : s.choiceRef l.who l.effect (some t) with
+        | none => simp [hcr] at ht
+        | some r => exact ⟨.choose (some t), _, by simp only [State.chooseFor, hcr]; rfl⟩
+      · simp only [Bool.not_eq_true] at hc
+        exact ⟨.choose none, _, by
+          simp only [State.chooseFor, State.choiceRef_none, Option.isNone_none, hc, Bool.not_false,
+            Bool.and_self, ↓reduceIte]; rfl⟩
+  | none =>
+  simp only
   cases hp : s.pending with
   | nil =>
     refine ⟨.pass, ?_⟩
@@ -1378,7 +1466,8 @@ theorem State.has_move {s : State} (hw : s.window.isSome = true) (hg : s.gameOve
       cases hr : s.trigRef p t with
       | none => simp [hr] at ht
       | some r =>
-        exact ⟨.trigger t, _, by simp only [State.pendStep, hr]; rfl⟩
+        exact ⟨.trigger 0 t, _, by
+          simp only [State.pendStep, List.getElem?_cons_zero, Pend.sameClass_self, ↓reduceIte, hr]; rfl⟩
 
 /-- **完备性**：能赢的话，深度取成预算的搜索一定能发现 -/
 theorem State.solve_complete {s : State} (h : s.Wins) : s.solve s.budget = true := by
@@ -1398,7 +1487,7 @@ theorem State.solve_complete {s : State} (h : s.Wins) : s.solve s.budget = true 
     simp only [State.after, hs]
     exact State.solve_mono (by omega) ih
   | @opp s hp hw hg _ ih =>
-    obtain ⟨a0, s0, h0⟩ := State.has_move hw hg
+    obtain ⟨a0, s0, h0⟩ := State.has_move hp hw hg
     have hlt := State.step_budget h0
     obtain ⟨n, hn⟩ : ∃ n, s.budget = n + 1 := ⟨s.budget - 1, by omega⟩
     rw [hn]

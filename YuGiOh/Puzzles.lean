@@ -366,9 +366,13 @@ theorem puzzle18_no_mst : ¬ (puzzle18 []).Wins := by decide +kernel
 
 /-! # 第四部分：诱发效果
 
-怪兽的诱发效果诱发之后，先由它的控制者发动（`.trigger 对象`）或者不发动（`.pass`，只能用于选发效果，
-或者现在没法发动的必发效果），然后双方才能连锁。从卡组、手卡选卡也写成对象：
-`.deck 0 false` 是卡组的第 0 张（特殊召唤时 `true` 是守备表示），`.hand 0 false` 是手卡的第 0 张。 -/
+怪兽的诱发效果诱发之后，先由它的控制者发动（`.trigger 第几个 对象`）或者不发动（`.pass`，只能用于选发效果，
+或者现在没法发动的必发效果），然后双方才能连锁。同时诱发的同一类效果，控制者可以按任意顺序发动
+（`.trigger 1 …` 先发动排在第 1 个的效果）。
+
+检索、从卡组（手卡）特殊召唤的效果发动时不选卡（对象是 `none`），连锁结算到它的时候停下来，
+由它的控制者选（`.choose 对象`）：`.deck 0 false` 是卡组的第 0 张（特殊召唤时 `true` 是守备表示），
+`.hand 0 false` 是手卡的第 0 张。 -/
 
 /-! ## 残局 19：食人虫
 
@@ -384,7 +388,7 @@ def puzzle19 (lp : Nat) : State :=
 
 /-- 反转召唤（`changePosition`）之后先处理食人虫的效果，以对手的第 0 只怪兽为对象 -/
 theorem puzzle19_line :
-    (puzzle19 2450).isLethal [.changePosition 0, .trigger (some (.monster .opp 0)), .pass, .pass,
+    (puzzle19 2450).isLethal [.changePosition 0, .trigger 0 (some (.monster .opp 0)), .pass, .pass,
       .toBattle, .pass, .pass,
       .attack 0 none, .pass, .pass, .pass, .pass,
       .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
@@ -410,11 +414,11 @@ def puzzle20 (oppHand : List Card) (lp : Nat) : State :=
   State.setup { monsters := [mysticTomato.toMonster, mysticTomato.toMonster], deck := [jinzo7, mysticLamp] }
     { lp, monsters := [blueEyesWhiteDragon.toMonster], hand := oppHand }
 
-/-- 每只杀人番茄被战斗破坏之后，从卡组特殊召唤卡组最上面的怪兽 -/
+/-- 每只杀人番茄被战斗破坏之后，效果结算时从卡组特殊召唤卡组最上面的怪兽 -/
 theorem puzzle20_line :
     (puzzle20 [] 900).isLethal [.toBattle, .pass, .pass,
-      .attack 0 (some 0), .pass, .pass, .pass, .pass, .trigger (some (.deck 0 false)), .pass, .pass,
-      .attack 0 (some 0), .pass, .pass, .pass, .pass, .trigger (some (.deck 0 false)), .pass, .pass,
+      .attack 0 (some 0), .pass, .pass, .pass, .pass, .trigger 0 none, .pass, .pass, .choose (some (.deck 0 false)),
+      .attack 0 (some 0), .pass, .pass, .pass, .pass, .trigger 0 none, .pass, .pass, .choose (some (.deck 0 false)),
       .attack 0 none, .pass, .pass, .pass, .pass,
       .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
 
@@ -443,12 +447,12 @@ def puzzle21 (hand oppDeck : List Card) : State :=
 
 /-- 雷击结算之后，对手处理三眼怪的效果：检索栗子球，这回合不能再发动「栗子球」 -/
 theorem puzzle21_search :
-    ((puzzle21 [raigeki] [kuriboh]).run [.activate 0 none, .pass, .pass, .trigger (some (.deck 0 false)),
-      .pass, .pass]).map (fun s => (s.opp.hand.length, s.opp.locked)) = some (2, ["栗子球"]) := by decide
+    ((puzzle21 [raigeki] [kuriboh]).run [.activate 0 none, .pass, .pass, .trigger 0 none,
+      .pass, .pass, .choose (some (.deck 0 false))]).map (fun s => (s.opp.hand.length, s.opp.locked)) = some (2, ["栗子球"]) := by decide
 
 theorem puzzle21_line :
-    (puzzle21 [raigeki] [kuriboh]).isLethal [.activate 0 none, .pass, .pass, .trigger (some (.deck 0 false)),
-      .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+    (puzzle21 [raigeki] [kuriboh]).isLethal [.activate 0 none, .pass, .pass, .trigger 0 none,
+      .pass, .pass, .choose (some (.deck 0 false)), .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
 
 theorem puzzle21_wins : (puzzle21 [raigeki] [kuriboh]).Wins := by decide +kernel
 
@@ -468,10 +472,10 @@ theorem puzzle21_no_raigeki : ¬ (puzzle21 [] [kuriboh]).Wins := by decide +kern
 def puzzle22 (oppSet : List SetCard) (lp : Nat) : State :=
   State.setup { hand := [tridentWarrior, hayabusaKnight] } { lp, spellTraps := oppSet }
 
-/-- 三叉戟战士的效果是连锁 1，对手的落穴是连锁 2 -/
+/-- 三叉戟战士的效果是连锁 1，对手的落穴是连锁 2；落穴先结算，之后三叉戟战士的效果结算时才选隼骑士 -/
 theorem puzzle22_line :
-    (puzzle22 [trapHole.toSet] 2000).isLethal [.summon 0 [], .trigger (some (.hand 0 false)),
-      .activateSet 0 none, .pass, .pass,
+    (puzzle22 [trapHole.toSet] 2000).isLethal [.summon 0 [], .trigger 0 none,
+      .activateSet 0 none, .pass, .pass, .choose (some (.hand 0 false)),
       .toBattle, .pass, .pass,
       .attack 0 none, .pass, .pass, .pass, .pass,
       .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
@@ -501,5 +505,50 @@ theorem puzzle23_lp2001 : ¬ (puzzle23 [hayabusaKnight] 2001).Wins := by decide 
 
 /-- 卡组里还有人造人7号也一样：检索哪一张由自己选 -/
 theorem puzzle23_choice : (puzzle23 [jinzo7, hayabusaKnight] 2000).Wins := by decide +kernel
+
+/-! ## 残局 24：三眼怪和黑森林的魔女同时检索
+
+对手 3000 基本分，场上有三眼怪（检索攻击力 1500 以下的怪兽）和黑森林的魔女（检索守备力 1500 以下的怪兽），
+两只都是「从场上送去墓地的场合」的必发效果，检索的卡这回合不能发动；对手手卡有栗子球，卡组是栗子球和速攻稻草人。
+自己场上有青眼白龙，手卡是雷击。
+
+雷击同时破坏两只：对手必须发动两个效果（同一类的两个效果，顺序由对手决定），结算时各检索一张。
+卡组里只有两张卡，第一个结算的效果拿走速攻稻草人之后，第二个效果**必须**检索栗子球，
+于是「栗子球」被锁住，手卡里原来的那张也用不了了。青眼白龙直接攻击 3000。
+
+检索的卡要是在发动时就选好，对手可以让两个效果都选速攻稻草人：后结算的那个找不到卡、什么也不做，
+栗子球就躲过去了。真实规则是结算时才选，有可以选的卡就必须选，躲不掉。
+对手卡组里再多一张速攻稻草人的话，两个效果都检索速攻稻草人，栗子球挡住攻击。 -/
+
+def puzzle24 (oppDeck : List Card) (lp : Nat) : State :=
+  State.setup { hand := [raigeki], monsters := [blueEyesWhiteDragon.toMonster] }
+    { lp, monsters := [sangan.toMonster, witchOfTheBlackForest.toMonster], hand := [kuriboh], deck := oppDeck }
+
+/-- 两个效果的顺序由对手决定：可以先发动黑森林的魔女（排在第 1 个）的效果，三眼怪的效果还在等着 -/
+theorem puzzle24_order :
+    ((puzzle24 [kuriboh, swiftScarecrow] 3000).run [.activate 0 none, .pass, .pass, .trigger 1 none]).map
+      (fun s => s.pending.map (·.name)) = some ["三眼怪"] := by decide
+
+/-- 都是必发效果，不能不发动 -/
+theorem puzzle24_mandatory :
+    (puzzle24 [kuriboh, swiftScarecrow] 3000).run [.activate 0 none, .pass, .pass, .pass] = none := by decide
+
+/-- 第一个结算的效果拿走速攻稻草人之后，连锁停在第二个效果上，由对手选；「不选」不合法 -/
+theorem puzzle24_forced :
+    ((puzzle24 [kuriboh, swiftScarecrow] 3000).run [.activate 0 none, .pass, .pass, .trigger 0 none,
+      .trigger 0 none, .pass, .pass, .choose (some (.deck 1 false))]).map
+      (fun s => (s.actor, (s.step (.choose none)).isNone)) = some (.opp, true) := by decide
+
+theorem puzzle24_line :
+    (puzzle24 [kuriboh, swiftScarecrow] 3000).isLethal [.activate 0 none, .pass, .pass, .trigger 0 none,
+      .trigger 0 none, .pass, .pass, .choose (some (.deck 1 false)), .choose (some (.deck 0 false)),
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle24_wins : (puzzle24 [kuriboh, swiftScarecrow] 3000).Wins := by decide +kernel
+
+theorem puzzle24_lp3001 : ¬ (puzzle24 [kuriboh, swiftScarecrow] 3001).Wins := by decide +kernel
+
+theorem puzzle24_two_scarecrows :
+    ¬ (puzzle24 [kuriboh, swiftScarecrow, swiftScarecrow] 3000).Wins := by decide +kernel
 
 end YuGiOh.Puzzles
