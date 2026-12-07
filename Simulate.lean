@@ -2,15 +2,20 @@ import Hearthstone.Sim
 
 /-!
 模拟对局，生成对阵表：`lake exe simulate [AI] [每种先后手的局数] [随机种子]`。
-AI 是 `greedy`（贪心，默认）、`search`（整回合搜索）或 `look`（考虑看不到的牌和对手的回应）。
+AI 是 `greedy`（贪心，默认）、`search`（整回合搜索）或 `look`（考虑看不到的牌和对手的回应），
+前面加 `tuned-` 就用每套牌自己调出来的权重。
 `lake exe simulate vs A B [局数] [种子]` 让两个 AI 对打。
 输出每两套牌的胜负，以及可以直接放进 `MetaSim.lean` 的对阵表（平局算各半）。
 -/
 
 open Hearthstone.Sim
 
-/-- 按名字找 AI：`greedy`、`search`、`look`，或者 `search:束宽`、`look:计划数:补全次数` -/
-def agentOf (name : String) : Option Agent :=
+/-- 按名字找 AI：`greedy`、`search`、`look`，或者 `search:束宽`、`look:计划数:补全次数`；
+前面加 `tuned-`（比如 `tuned-look`）就用每套牌自己调出来的权重（`tunedPlans`） -/
+partial def agentOf (name : String) : Option Agent :=
+  if name.startsWith "tuned-" then
+    (agentOf (name.drop 6).toString).map fun ag => { ag with plans := tunedPlans }
+  else
   match name.splitOn ":" with
   | ["greedy"] => some {}
   | ["search"] => some { level := .search }

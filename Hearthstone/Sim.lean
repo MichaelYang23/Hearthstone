@@ -87,10 +87,14 @@ def sample {α : Type} (g : Rng) (d : Dist α) : Option α × Rng :=
 
 /-- 局面分的权重 -/
 structure Weights where
-  /-- 随从：每点攻击力（本回合临时的攻击力不算） -/
+  /-- 我方随从：每点攻击力（本回合临时的攻击力不算） -/
   atk : Int := 2
-  /-- 随从：每点生命值 -/
+  /-- 我方随从：每点生命值 -/
   hp : Int := 1
+  /-- 敌方随从：每点攻击力 -/
+  oppAtk : Int := 2
+  /-- 敌方随从：每点生命值 -/
+  oppHp : Int := 1
   taunt : Int := 2
   /-- 圣盾：乘攻击力 -/
   shield : Int := 1
@@ -118,21 +122,24 @@ structure Weights where
   oppLife : Int := 1
   oppLife15 : Int := 1
   oppLife8 : Int := 2
+  /-- 赢了的分（输了是它的相反数） -/
+  win : Int := 100000
   deriving Repr, Inhabited, BEq
 
-/-- 所有权重乘 `k`（`k > 0` 时 AI 的决定不变：它只比较分数的大小） -/
+/-- 所有权重乘 `k`（`k > 0` 时 AI 的决定不变，见 `score_scale`） -/
 def Weights.scale (k : Int) (w : Weights) : Weights :=
-  { atk := k * w.atk, hp := k * w.hp, taunt := k * w.taunt, shield := k * w.shield,
+  { atk := k * w.atk, hp := k * w.hp, oppAtk := k * w.oppAtk, oppHp := k * w.oppHp,
+    taunt := k * w.taunt, shield := k * w.shield,
     windfury := k * w.windfury, deathrattle := k * w.deathrattle, reborn := k * w.reborn,
     lifesteal := k * w.lifesteal, poisonous := k * w.poisonous, spellDamage := k * w.spellDamage,
     trigger := k * w.trigger, aura := k * w.aura, weapon := k * w.weapon, hand := k * w.hand,
     secret := k * w.secret, life := k * w.life, life15 := k * w.life15, life8 := k * w.life8,
-    oppLife := k * w.oppLife, oppLife15 := k * w.oppLife15, oppLife8 := k * w.oppLife8 }
+    oppLife := k * w.oppLife, oppLife15 := k * w.oppLife15, oppLife8 := k * w.oppLife8, win := k * w.win }
 
-/-- 随从的分。本回合临时的攻击力不算（回合结束就没了）。 -/
-def minionScore (w : Weights) (m : Minion) : Int :=
+/-- 随从的分，`mine` 表示是不是我方的随从。本回合临时的攻击力不算（回合结束就没了）。 -/
+def minionScore (w : Weights) (mine : Bool) (m : Minion) : Int :=
   let atk : Int := (m.atk - m.tempAtk : Nat)
-  w.atk * atk + w.hp * m.hp + (if m.taunt then w.taunt else 0) + (if m.divineShield then w.shield * atk else 0)
+  (if mine then w.atk else w.oppAtk) * atk + (if mine then w.hp else w.oppHp) * m.hp + (if m.taunt then w.taunt else 0) + (if m.divineShield then w.shield * atk else 0)
     + (if m.deathrattle.isSome then w.deathrattle else 0) + (if m.reborn.isSome then w.reborn else 0)
     + (if m.windfury then w.windfury * atk else 0) + (if m.lifesteal then w.lifesteal else 0)
     + (if m.poisonous then w.poisonous else 0) + w.spellDamage * m.spellDamage
@@ -143,7 +150,7 @@ def lifeScore (a b c : Int) (hp : Nat) : Int := a * hp + b * (min hp 15 : Nat) +
 
 /-- 一方的分，`mine` 表示是不是自己（生命值的权重不同） -/
 def playerScore (w : Weights) (mine : Bool) (p : Player) : Int :=
-  (p.board.map (minionScore w)).sum
+  (p.board.map (minionScore w mine)).sum
     + (match p.weapon with | some x => w.weapon * (x.atk * x.durability : Nat) | none => 0)
     + w.hand * (min p.hand.length 10 : Nat) + w.secret * (p.secrets.length + p.dormant.length : Nat)
     + (if mine then lifeScore w.life w.life15 w.life8 else lifeScore w.oppLife w.oppLife15 w.oppLife8)
@@ -151,15 +158,78 @@ def playerScore (w : Weights) (mine : Bool) (p : Player) : Int :=
 
 /-- 当前玩家的局面分 -/
 def score (w : Weights) (s : State) : Int :=
-  if s.won then 100000
-  else if s.meDead then -100000
+  if s.won then w.win
+  else if s.meDead then -w.win
   else playerScore w true s.me - playerScore w false s.opp
 
 /-- 从对手（`s.opp`）的角度看的局面分 -/
 def scoreOpp (w : Weights) (s : State) : Int :=
-  if s.won then -100000
-  else if s.meDead then 100000
+  if s.won then -w.win
+  else if s.meDead then w.win
   else playerScore w true s.opp - playerScore w false s.me
+
+/-! ### 权重乘一个正数，AI 的决定不变
+
+AI 只做三件事：比较局面分的大小、把几个局面分加起来、求平均。局面分对权重是线性的（`score_scale`），
+所以权重都乘同一个正数 `k`，所有的分都乘 `k`，大小关系不变（`score_scale_le`），AI 的每一个决定都不变。
+（这里证明的是局面分的这两条；「AI 的每一个决定都不变」是从这两条看出来的，没有对整个 AI 写证明。）
+调权重（`Tune.lean`）时先把默认权重乘 4，就是为了能做比 1 小的调整。 -/
+
+theorem ite_scale (c : Prop) [Decidable c] (k x : Int) :
+    (if c then k * x else 0) = k * (if c then x else 0) := by
+  split <;> simp
+
+theorem ite_scale2 (c : Bool) (k x y : Int) :
+    (if c = true then k * x else k * y) = k * (if c = true then x else y) := by
+  split <;> simp
+
+theorem minionScore_scale (k : Int) (w : Weights) (mine : Bool) (m : Minion) :
+    minionScore (w.scale k) mine m = k * minionScore w mine m := by
+  simp only [minionScore, Weights.scale]
+  simp only [Int.mul_assoc, ite_scale, ite_scale2]
+  simp only [Int.mul_add]
+
+theorem sum_scale (k : Int) (l : List Int) : (l.map (k * ·)).sum = k * l.sum := by
+  induction l with
+  | nil => simp
+  | cons x l ih => simp [List.sum_cons, Int.mul_add, ih]
+
+theorem lifeScore_scale (k a b c : Int) (hp : Nat) :
+    lifeScore (k * a) (k * b) (k * c) hp = k * lifeScore a b c hp := by
+  unfold lifeScore; simp only [Int.mul_assoc, Int.mul_add]
+
+theorem playerScore_scale (k : Int) (w : Weights) (mine : Bool) (p : Player) :
+    playerScore (w.scale k) mine p = k * playerScore w mine p := by
+  have h : p.board.map (minionScore (w.scale k) mine) = (p.board.map (minionScore w mine)).map (k * ·) := by
+    simp [List.map_map, Function.comp_def, minionScore_scale]
+  unfold playerScore
+  rw [h, sum_scale]
+  dsimp only [Weights.scale]
+  cases mine <;> cases p.weapon <;>
+    simp only [Bool.false_eq_true, ite_false, ite_true, lifeScore_scale, Int.mul_assoc, Int.mul_add, Int.mul_zero]
+
+/-- **局面分对权重是线性的**：权重都乘 `k`，局面分也乘 `k` -/
+theorem score_scale (k : Int) (w : Weights) (s : State) : score (w.scale k) s = k * score w s := by
+  unfold score
+  split
+  · rfl
+  · split
+    · simp [Weights.scale, Int.mul_neg]
+    · rw [playerScore_scale, playerScore_scale, Int.mul_sub]
+
+theorem scoreOpp_scale (k : Int) (w : Weights) (s : State) : scoreOpp (w.scale k) s = k * scoreOpp w s := by
+  unfold scoreOpp
+  split
+  · simp [Weights.scale, Int.mul_neg]
+  · split
+    · rfl
+    · rw [playerScore_scale, playerScore_scale, Int.mul_sub]
+
+/-- **权重乘一个正数，两个局面谁的分高不变** -/
+theorem score_scale_le {k : Int} (hk : 0 < k) (w : Weights) (s t : State) :
+    score (w.scale k) s ≤ score (w.scale k) t ↔ score w s ≤ score w t := by
+  rw [score_scale, score_scale]
+  exact ⟨fun h => Int.le_of_mul_le_mul_left h hk, fun h => Int.mul_le_mul_of_nonneg_left h (Int.le_of_lt hk)⟩
 
 /-! ## AI -/
 
@@ -552,15 +622,15 @@ def runPlan (w : Weights) : List Action → Rng → State → State × Rng
     | some (s', g) => runPlan w rest g s'
     | none => (s, g)
 
-/-- 执行计划、结束回合、对手用贪心 AI 打一回合之后，从自己的角度看的局面分 -/
-def replyValue (w : Weights) (plan : List Action) (g : Rng) (s : State) : Int :=
+/-- 执行计划、结束回合、对手用贪心 AI（权重 `ow`）打一回合之后，从自己的角度看的局面分 -/
+def replyValue (w ow : Weights) (plan : List Action) (g : Rng) (s : State) : Int :=
   let (x, g) := runPlan w plan g s
   if x.gameOver then score w x
   else
     let y := x.endTurn
     if y.gameOver then scoreOpp w y
     else
-      let (z, _, _) := playTurn w 60 g y
+      let (z, _, _) := playTurn ow 60 g y
       scoreOpp w z
 
 /-- 考虑对手的设置 -/
@@ -572,7 +642,7 @@ structure LookCfg where
   deriving Repr, Inhabited
 
 /-- 选一个计划：返回计划，和用来搜索的那个补全的局面 -/
-def lookPlan (w : Weights) (cfg : SearchCfg) (lc : LookCfg) (oppDeck : Deck) (g : Rng) (s : State) :
+def lookPlan (w ow : Weights) (cfg : SearchCfg) (lc : LookCfg) (oppDeck : Deck) (g : Rng) (s : State) :
     List Action × State × Rng := Id.run do
   let (d0, g) := determinize oppDeck g s
   match findLethalAI d0 with
@@ -592,7 +662,7 @@ def lookPlan (w : Weights) (cfg : SearchCfg) (lc : LookCfg) (oppDeck : Deck) (g 
   let mut bestV : Int := 0
   let mut first := true
   for (plan, _) in plans do
-    let v := (worlds.map fun (d, r) => replyValue w plan r d).foldl (· + ·) 0
+    let v := (worlds.map fun (d, r) => replyValue w ow plan r d).foldl (· + ·) 0
     if first || v > bestV then
       best := plan
       bestV := v
@@ -617,16 +687,16 @@ def execChecked (w : Weights) : List Action → Rng → State → State → Log 
       | none => (s, g, done.reverse, true)
 
 /-- 考虑对手地打完这一回合（最多重新搜索 `fuel` 次） -/
-def lookTurn (w : Weights) (cfg : SearchCfg) (lc : LookCfg) (oppDeck : Deck) :
+def lookTurn (w ow : Weights) (cfg : SearchCfg) (lc : LookCfg) (oppDeck : Deck) :
     Nat → Rng → State → State × Rng × Log
   | 0, g, s => (s, g, [])
   | fuel + 1, g, s =>
     if s.gameOver then (s, g, [])
     else
-      let (plan, d0, g) := lookPlan w cfg lc oppDeck g s
+      let (plan, d0, g) := lookPlan w ow cfg lc oppDeck g s
       let (s, g, done, again) := execChecked w plan g s d0 []
       if again then
-        let (s, g, more) := lookTurn w cfg lc oppDeck fuel g s
+        let (s, g, more) := lookTurn w ow cfg lc oppDeck fuel g s
         (s, g, done ++ more)
       else (s, g, done)
 
@@ -643,17 +713,25 @@ inductive Level where
 
 structure Agent where
   level : Level := .greedy
+  /-- 局面分的权重 -/
   w : Weights := {}
+  /-- 每套牌自己的权重（「这套牌怎么赢」）；列表里没有的牌组用 `w` -/
+  plans : List (String × Weights) := []
   cfg : SearchCfg := {}
   look : LookCfg := {}
   deriving Repr, Inhabited
 
-/-- AI 打完自己的一回合；`oppDeck` 是对手的牌组 -/
-def Agent.turn (ag : Agent) (oppDeck : Deck) (g : Rng) (s : State) : State × Rng × Log :=
+/-- 用牌组 `d` 时的权重 -/
+def Agent.weightsFor (ag : Agent) (d : Deck) : Weights := (ag.plans.lookup d.name).getD ag.w
+
+/-- AI 用牌组 `myDeck` 打完自己的一回合；`oppDeck` 是对手的牌组。
+考虑对手的 AI 推演对手的回应时，假设对手按对手牌组的权重打。 -/
+def Agent.turn (ag : Agent) (myDeck oppDeck : Deck) (g : Rng) (s : State) : State × Rng × Log :=
+  let w := ag.weightsFor myDeck
   match ag.level with
-  | .greedy => playTurn ag.w 60 g s
-  | .search => searchTurn ag.w ag.cfg 20 g s
-  | .look => lookTurn ag.w ag.cfg ag.look oppDeck 20 g s
+  | .greedy => playTurn w 60 g s
+  | .search => searchTurn w ag.cfg 20 g s
+  | .look => lookTurn w (ag.weightsFor oppDeck) ag.cfg ag.look oppDeck 20 g s
 
 /-- 对局结果（从先手的角度） -/
 inductive Result where
@@ -676,7 +754,7 @@ def game (g : Rng) (a b : Deck) (aa ab : Agent) (turns : Nat := 60) : Result × 
       match resultOf s first with
       | some r => (r, g)
       | none =>
-        let (s, g, _) := if first then aa.turn b g s else ab.turn a g s
+        let (s, g, _) := if first then aa.turn a b g s else ab.turn b a g s
         match resultOf s first with
         | some r => (r, g)
         | none =>
@@ -713,7 +791,7 @@ def gameTrace (g : Rng) (a b : Deck) (aa ab : Agent) (turns : Nat := 60) : List 
     | t + 1, k, g, s, first, log =>
       let (me, opp) := if first then (a.name, b.name) else (b.name, a.name)
       let log := log ++ [s!"第 {k} 回合（{me}，{s.me.avail} 费）"]
-      let (s, g, acts) := if first then aa.turn b g s else ab.turn a g s
+      let (s, g, acts) := if first then aa.turn a b g s else ab.turn b a g s
       let log := log ++ acts.map fun (x, act) => "  " ++ describe x act
       let log := log ++ ["  " ++ playerLine me s.me, "  " ++ playerLine opp s.opp]
       match resultOf s first with
@@ -799,11 +877,8 @@ def shieldPaladin : Deck where
 
 def decks : List Deck := [aggroHunter, controlMage, midWarrior, shieldPaladin]
 
-/-- 两个 AI 对打：每一对牌组（16 对，包括同一套牌）A 先手、B 先手各 `n` 局，并行地跑。
-返回（A 赢，B 赢，平局）。 -/
-def duel (seed : Nat) (aa ab : Agent) (n : Nat) : Nat × Nat × Nat :=
-  let jobs := decks.zipIdx.flatMap fun (a, i) => decks.zipIdx.map fun (b, j) =>
-    Task.spawn fun _ => matchup (UInt64.ofNat (seed * 100 + i * 10 + j)) a b aa ab n
-  jobs.foldl (fun (x, y, z) t => let (a, b, c) := t.get; (x + a, y + b, z + c)) (0, 0, 0)
+/-- 每套牌自己的权重：`lake exe tune` 用自我对战调出来的（见 `Tune.lean`）。
+起点是默认权重乘 4，所以没调过的权重是默认值的 4 倍。 -/
+def tunedPlans : List (String × Weights) := []
 
 end Hearthstone.Sim
