@@ -3,18 +3,26 @@ import Hearthstone.Sim
 /-!
 模拟对局，生成对阵表：`lake exe simulate [AI] [每种先后手的局数] [随机种子]`。
 AI 是 `greedy`（贪心，默认）、`search`（整回合搜索）或 `look`（考虑看不到的牌和对手的回应），
-前面加 `tuned-` 就用每套牌自己调出来的权重。
+前面加 `tuned-` 就用每套牌自己调出来的权重；`look` 前面加 `infer-`（比如 `infer-look`）就不知道对手的牌表，
+只知道职业，按对手亮出来的牌推断他用的是哪种卡组，加 `prior-` 就只按先验猜，不看亮出来的牌。
 `lake exe simulate vs A B [局数] [种子]` 让两个 AI 对打。
+`lake exe simulate guess [AI] [局数] [种子]` 统计推断对手卡组推断得准不准。
+参数里加上 `all` 就用八套牌（每个职业两种），不加就是原来的四套。
 输出每两套牌的胜负，以及可以直接放进 `MetaSim.lean` 的对阵表（平局算各半）。
 -/
 
-open Hearthstone.Sim
+open Hearthstone Hearthstone.Sim
 
 /-- 按名字找 AI：`greedy`、`search`、`look`，或者 `search:束宽`、`look:计划数:补全次数`；
-前面加 `tuned-`（比如 `tuned-look`）就用每套牌自己调出来的权重（`tunedPlans`） -/
+前面加 `tuned-`（比如 `tuned-look`）就用每套牌自己调出来的权重（`tunedPlans`）；
+前面加 `infer-` 或 `prior-` 就不知道对手的牌表，从八套牌里同一个职业的卡组推断（`Know`） -/
 partial def agentOf (name : String) : Option Agent :=
   if name.startsWith "tuned-" then
     (agentOf (name.drop 6).toString).map fun ag => { ag with plans := tunedPlans }
+  else if name.startsWith "infer-" then
+    (agentOf (name.drop 6).toString).map fun ag => { ag with know := .infer, field := fieldPriors }
+  else if name.startsWith "prior-" then
+    (agentOf (name.drop 6).toString).map fun ag => { ag with know := .prior, field := fieldPriors }
   else
   match name.splitOn ":" with
   | ["greedy"] => some {}
@@ -27,7 +35,7 @@ partial def agentOf (name : String) : Option Agent :=
   | _ => none
 
 /-- `lake exe simulate trace i j [种子] [AI]`：看第 `i` 套牌先手对第 `j` 套牌的一局 -/
-def trace (args : List String) : IO Unit := do
+def trace (decks : List Deck) (args : List String) : IO Unit := do
   let i := (args.head? >>= String.toNat?).getD 0
   let j := ((args.drop 1).head? >>= String.toNat?).getD 1
   let seed := ((args.drop 2).head? >>= String.toNat?).getD 1
@@ -36,9 +44,9 @@ def trace (args : List String) : IO Unit := do
   | some a, some b => for l in gameTrace ⟨UInt64.ofNat seed⟩ a b ag ag do IO.println l
   | _, _ => IO.println "没有这套牌"
 
-/-- `lake exe simulate vs A B [局数] [种子]`：两个 AI 对打。每一对牌组（16 对，包括同一套牌）
+/-- `lake exe simulate vs A B [局数] [种子]`：两个 AI 对打。每一对牌组（四套牌是 16 对，包括同一套牌）
 A 先手、B 先手各打 `n` 局，输出 A 的胜率。 -/
-def versus (args : List String) : IO Unit := do
+def versus (decks : List Deck) (args : List String) : IO Unit := do
   let (aa, ab) := match (args.head? >>= agentOf), ((args.drop 1).head? >>= agentOf) with
     | some x, some y => (x, y)
     | _, _ => ({ level := .search }, {})
@@ -58,9 +66,84 @@ def versus (args : List String) : IO Unit := do
   let tot := wa + wb + dr
   IO.println s!"A 共 {wa} 胜 {wb} 负 {dr} 平（{tot} 局），胜率 {(2 * wa + dr) * 1000 / (2 * tot)}‰"
 
+/-- 一局里每个玩家每个回合开始时推断对手的卡组：返回（这是他的第几个回合，真卡组的后验概率，猜对的分）。
+候选是八套牌里和对手同一个职业的，先验一样；猜对的分：后验最大的只有真卡组是 1，几种一样大是 1/几，否则是 0。 -/
+def guessGame (g : Rng) (a b : Deck) (aa ab : Agent) (turns : Nat := 60) : List (Nat × Float × Float) :=
+  let (s, g) := setup g a b
+  let rec loop : Nat → Nat → Rng → State → Bool → List (Nat × Float × Float) → List (Nat × Float × Float)
+    | 0, _, _, _, _, acc => acc
+    | t + 1, k, g, s, first, acc =>
+      match resultOf s first with
+      | some _ => acc
+      | none =>
+        let opp := if first then b else a
+        let cands := fieldPriors.filter fun (d, _) => d.heroPower == opp.heroPower
+        let ws := deckWeights cands true opp s
+        let tot := (ws.map (·.2)).sum
+        let wTrue := ((ws.find? fun (d, _) => d.name == opp.name).map (·.2)).getD 0
+        let top := (ws.map (·.2)).foldl max 0
+        let nTop := (ws.filter fun (_, w) => w == top).length
+        let p := if tot == 0 then 0 else wTrue.toFloat / tot.toFloat
+        let hit := if tot != 0 && wTrue == top then 1 / nTop.toFloat else 0
+        let acc := acc ++ [(k / 2 + 1, p, hit)]
+        let (s, g, _) := if first then aa.turn a b g s else ab.turn b a g s
+        match resultOf s first with
+        | some _ => acc
+        | none => loop t (k + 1) g s.endTurn (!first) acc
+  loop turns 0 g s true []
+
+/-- `lake exe simulate guess [AI] [局数] [种子] [all]`：每一对牌组每种先后手打 `n` 局，
+按回合统计推断对手卡组的结果（真卡组的平均后验概率、猜对的比例）。 -/
+def guess (decks : List Deck) (args : List String) : IO Unit := do
+  let (ag, args) := match args.head? >>= agentOf with
+    | some ag => (ag, args.drop 1)
+    | none => ({ level := .search }, args)
+  let n := (args.head? >>= String.toNat?).getD 50
+  let seed := ((args.drop 1).head? >>= String.toNat?).getD 2026
+  let jobs := decks.zipIdx.flatMap fun (a, i) => decks.zipIdx.map fun (b, j) =>
+    (a, b, Task.spawn fun _ => Id.run do
+      let mut g : Rng := ⟨UInt64.ofNat (seed * 100 + i * 10 + j)⟩
+      let mut out : Array (Nat × Float × Float) := #[]
+      for _ in [0:n] do
+        let (r, g') := g.next
+        g := g'
+        out := out ++ (guessGame ⟨r⟩ a b ag ag).toArray
+      return out)
+  let mut byTurn : Array (Nat × Float × Float) := Array.replicate 11 (0, 0, 0)
+  let mut byDeck : Array (String × Nat × Float × Float) := #[]
+  for (_, b, job) in jobs do
+    let rs := job.get
+    let mut c := 0
+    let mut sp := 0.0
+    let mut sh := 0.0
+    for (k, p, h) in rs do
+      let k := min k 10
+      let (c0, p0, h0) := byTurn[k]!
+      byTurn := byTurn.set! k (c0 + 1, p0 + p, h0 + h)
+      if k ≤ 5 then
+        c := c + 1
+        sp := sp + p
+        sh := sh + h
+    byDeck := match byDeck.findIdx? (·.1 == b.name) with
+      | some idx => byDeck.modify idx fun (nm, c0, p0, h0) => (nm, c0 + c, p0 + sp, h0 + sh)
+      | none => byDeck.push (b.name, c, sp, sh)
+  let pct (x : Float) : String :=
+    let t := (x * 1000).round.toUInt64.toNat
+    s!"{t / 10}.{t % 10}"
+  IO.println "按回合（对手用哪套牌的推断，回合开始时）："
+  for k in [1:11] do
+    let (c, p, h) := byTurn[k]!
+    if c > 0 then
+      IO.println s!"  第 {k}{if k == 10 then " 及以后" else ""} 个回合：真卡组的平均后验 {pct (p / c.toFloat)}%，猜对 {pct (h / c.toFloat)}%（{c} 次）"
+  IO.println "按对手的卡组（前五个回合）："
+  for (nm, c, p, h) in byDeck do
+    IO.println s!"  对手是{nm}：真卡组的平均后验 {pct (p / c.toFloat)}%，猜对 {pct (h / c.toFloat)}%（{c} 次）"
+
 def main (args : List String) : IO Unit := do
-  if args.head? == some "trace" then return (← trace (args.drop 1))
-  if args.head? == some "vs" then return (← versus (args.drop 1))
+  let (decks, args) := if args.contains "all" then (allDecks, args.erase "all") else (decks, args)
+  if args.head? == some "trace" then return (← trace decks (args.drop 1))
+  if args.head? == some "vs" then return (← versus decks (args.drop 1))
+  if args.head? == some "guess" then return (← guess decks (args.drop 1))
   -- 第一个参数可以是 AI 的名字
   let (ag, args) := match args.head? >>= agentOf with
     | some ag => (ag, args.drop 1)
