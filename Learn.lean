@@ -364,6 +364,7 @@ def main (args : List String) : IO Unit := do
       out.putStrLn (s!"  {deckName d} 对 {deckName o}：" ++ ", ".intercalate ((ranked.take 4).map fun (j, b) =>
         s!"{(featureNames[j]?).getD "?"} {fmt b}"))
   showModels "matchupBase"
+  out.putStrLn "set_option maxRecDepth 100000 in"
   out.putStrLn "def matchupModels : List ((String × String) × ValueModel) :="
   let mut first := true
   for d in [0:nd] do
