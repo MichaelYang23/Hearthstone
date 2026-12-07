@@ -6,6 +6,8 @@ import Hearthstone.Agents
 选项：
 * `global`：只学「原来的局面分」的倍数和全局特征（`ValueModels.lean` 里的 `learnedModels` 就是这样学的）；
 * `life`：在 `global` 的基础上再学双方的生命值（分段）；
+* `signs`：系数有符号约束（`Value.lean` 的 `featureSigns`：对手的生命越少、我的伤害越多……胜率都不会更低），
+  投影牛顿法；
 * `matchup`：再按对手的卡组分开学（`matchupModels`）。每一对「自己的卡组，对手的卡组」的数据只有每套牌的八分之一，
   所以往每套牌的系数收缩：在标准化的特征上，罚 `λ · |β − β₀|²`（`β₀` 是同一批数据上这套牌的系数，常数项也罚），
   相当于以 `β₀` 为中心的正态先验。`λ` 从几个值里按测试集的对数损失挑。
@@ -135,11 +137,21 @@ def objective (zs : Array FloatArray) (ys : Array Float) (dim : Nat) (lam : Floa
     acc := acc - lam / 2 * (beta[j]! - β₀[j]!) * (beta[j]! - β₀[j]!)
   return acc
 
+/-- 把符号不对的系数改成 0（`signs` 是空的就不限制） -/
+def project (signs : Array Int) (beta : Array Float) : Array Float :=
+  if signs.isEmpty then beta
+  else beta.zipIdx.map fun (b, j) =>
+    let sg := signs[j]!
+    if (sg > 0 && b < 0) || (sg < 0 && b > 0) then 0 else b
+
 /-- 标准化的特征上的逻辑回归，牛顿法迭代 `iters` 次，罚 `lam · |β − β₀|²`（`bias` 为假时常数项不罚）。
-牛顿的一步要是让目标明显变差（数据几乎可分、罚得很轻的时候会这样），就把步长减半，直到不变差为止。 -/
+牛顿的一步要是让目标明显变差（数据几乎可分、罚得很轻的时候会这样），就把步长减半，直到不变差为止。
+`signs` 不是空的时候，系数有符号约束（`featureSigns`；标准差是正的，所以标准化前后符号一样），
+用**投影牛顿法**（Bertsekas 1982）：已经在边界 0 上、梯度又往外推的系数固定不动，其余的走牛顿的一步，
+再把越界的系数投影回 0。目标是凹的、约束是凸的，所以收敛到的就是带约束的最优解。 -/
 def fitStd (zs : Array FloatArray) (ys : Array Float) (dim : Nat) (lam : Float) (β₀ : Array Float)
-    (bias : Bool) (iters : Nat := 12) : Array Float := Id.run do
-  let mut beta := β₀
+    (bias : Bool) (iters : Nat := 12) (signs : Array Int := #[]) : Array Float := Id.run do
+  let mut beta := project signs β₀
   for _ in [0:iters] do
     let mut H := Array.replicate (dim * dim) 0.0
     let mut grad := Array.replicate dim 0.0
@@ -162,11 +174,20 @@ def fitStd (zs : Array FloatArray) (ys : Array Float) (dim : Nat) (lam : Float) 
     for j in [(if bias then 0 else 1):dim] do
       H := H.set! (j * dim + j) (H[j * dim + j]! + lam)
       grad := grad.set! j (grad[j]! - lam * (beta[j]! - β₀[j]!))
+    -- 在边界上、梯度往外推的系数这一步不动：对应的行和列换成单位矩阵，梯度换成 0
+    if !signs.isEmpty then
+      for j in [0:dim] do
+        let sg := signs[j]!
+        if sg != 0 && beta[j]! == 0 && grad[j]! * Float.ofInt sg ≤ 0 then
+          for k in [0:dim] do
+            H := H.set! (j * dim + k) (if j == k then 1 else 0)
+            H := H.set! (k * dim + j) (if j == k then 1 else 0)
+          grad := grad.set! j 0
     let d := solve dim H grad
     let cur := objective zs ys dim lam β₀ beta bias
     let mut step := 1.0
     for _ in [0:30] do
-      let cand := (List.range dim).toArray.map fun j => beta[j]! + step * d[j]!
+      let cand := project signs ((List.range dim).toArray.map fun j => beta[j]! + step * d[j]!)
       -- 浮点误差：收敛以后目标几乎不变，差一点点不算变差
       if objective zs ys dim lam β₀ cand bias ≥ cur - 1e-9 * (cur.abs + 1) then
         beta := cand
@@ -249,6 +270,9 @@ def main (args : List String) : IO Unit := do
   let onlyGlobal := opts.contains "global" || life
   let matchup := opts.contains "matchup"
   let keep (j : Nat) : Bool := !onlyGlobal || j == 0 || j ≥ 23 || (life && 17 ≤ j && j ≤ 22)
+  -- `signs`：系数有符号约束（`featureSigns`）
+  let signs := if opts.contains "signs" then featureSigns else #[]
+  let iters := if signs.isEmpty then 12 else 30
   let out ← IO.getStdout
   let ds := allDecks
   let nd := ds.length
@@ -288,7 +312,7 @@ def main (args : List String) : IO Unit := do
     (d, ph, Task.spawn fun _ =>
       let D := train[d]![ph]!
       let (mu, sd) := standardize D.xs dim
-      let β := fitStd (D.xs.map (applyStd mu sd dim)) D.ys dim lam (Array.replicate dim 0.0) false
+      let β := fitStd (D.xs.map (applyStd mu sd dim)) D.ys dim lam (Array.replicate dim 0.0) false iters signs
       -- 对比：只用原来的局面分
       let bx := D.bs.map fun b => (⟨#[1, b / 100]⟩ : FloatArray)
       let (θb, _) := fitLogistic bx D.ys 2 0
@@ -330,7 +354,7 @@ def main (args : List String) : IO Unit := do
       let T := test[d]![ph]!.vs o
       let zs := D.xs.map (applyStd mu sd dim)
       lams.map fun l =>
-        let β := fitStd zs D.ys dim l β₀ true
+        let β := fitStd zs D.ys dim l β₀ true iters signs
         let θ := unstd mu sd β dim
         let (ll, _) := metrics θ T.xs T.ys
         (β, θ, ll * T.xs.size.toFloat, T.xs.size))
