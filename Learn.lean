@@ -8,11 +8,19 @@ import Hearthstone.Agents
 * `life`：在 `global` 的基础上再学双方的生命值（分段）；
 * `signs`：系数有符号约束（`Value.lean` 的 `featureSigns`：对手的生命越少、我的伤害越多……胜率都不会更低），
   投影牛顿法；
-* `turns=N`：每局最多 `N` 个回合（默认 89，`Sim.turnCap`；`ValueModels.lean` 里的系数都是在 60 个回合的上限下学的，
-  要重现就加 `turns=60`）；
+* `turns=N`：每局最多 `N` 个回合（默认 89，`Sim.turnCap`；`learnedModels`、`signedBase`、`signedModels`
+  是在 60 个回合的上限下学的，要重现就加 `turns=60`）；
 * `matchup`：再按对手的卡组分开学（`matchupModels`）。每一对「自己的卡组，对手的卡组」的数据只有每套牌的八分之一，
   所以往每套牌的系数收缩：在标准化的特征上，罚 `λ · |β − β₀|²`（`β₀` 是同一批数据上这套牌的系数，常数项也罚），
   相当于以 `β₀` 为中心的正态先验。`λ` 从几个值里按测试集的对数损失挑。
+* `paired`：**成对的对局**（`pairedMain`，`ValueModels.lean` 的 `pairedModels`、`pairedFull`、`pairedBase`）。
+  每局里轮到一方时，以 1/2 的概率（找到斩杀时不做）从这里分成两支：a 按搜索排第 1 的方案打（和这一局本来的打法一样），
+  b 随机换成排第 2 到第 8 的方案；两支用同一串随机数各自打到结束（共同随机数），
+  记下两支在「回合结束」和「对手的下一回合结束」时特征的差。用两支结果的差学特征差的系数：
+  `P(a 比 b 好) = σ(θ·(x_a − x_b))`，标签是 `(1 + y_a − y_b) / 2`（成对的逻辑回归，Bradley–Terry 模型）；
+  特征按差的均方根缩放，L2 正则的系数从几个值里按测试集的成对对数损失挑。
+  成对的数据只定方向，最后用普通的样本按「最后赢没赢」学 `y ≈ σ(c + k·θ·x)`，系数取 `kθ`，常数项取 `c`。
+  同一批对局的普通样本只按结果学一次（`pairedBase`）作对照。
 
 1. 八套牌两两对战（64 对，包括同一套牌，每种先后手 `n` 局），双方用同一个 AI；
 2. 每个回合结束时记两条样本：刚打完的一方「回合结束」的特征，另一方「回合开始」的特征
@@ -67,6 +75,112 @@ def label (first : Bool) : Result → Float
   | .firstWins => if first then 1 else 0
   | .secondWins => if first then 0 else 1
   | .draw => 0.5
+
+/-! ## 成对的对局
+
+从同一个局面出发，AI 自己的打法（a）和另一个候选打法（b）各打到底。两边从分开的那一刻起用同一串随机数，
+牌库的顺序也一样，所以结果的差别主要来自这一回合打法的不同，而不是发牌的好坏。
+这样的数据回答的是「把局面改成这样，会不会更容易赢」，正是搜索在做的比较；
+只用最后赢没赢学（上面的 `gameSamples`）回答的是「什么样的局面最后赢了」，里面有和打法无关的相关性。 -/
+
+/-- 一条成对的数据 -/
+structure PairSample where
+  deck : Nat
+  opp : Nat
+  /-- 0：这一回合结束时的特征；1：对手打完下一回合时的特征（都从这一方的角度） -/
+  phase : Nat
+  /-- `x_a − x_b` -/
+  dx : FloatArray
+  /-- 两种打法的结果（这一方赢 1，平 1/2，输 0） -/
+  ya : Float
+  yb : Float
+
+/-- 从局面 `s` 接着打到底（`first`：轮到的是不是先手；`a`、`b` 是先手、后手的牌组），最多再打 `t` 个回合。
+和 `game` 的循环一样。 -/
+def playOut (a b : Deck) (ag : Agent) : Nat → Rng → State → Bool → Result
+  | 0, _, _, _ => .draw
+  | t + 1, g, s, first =>
+    match resultOf s first with
+    | some r => r
+    | none =>
+      let (s, g, _) := if first then ag.turn a b g s else ag.turn b a g s
+      match resultOf s first with
+      | some r => r
+      | none => playOut a b ag t g s.endTurn (!first)
+
+/-- 一个分支：这一回合先执行计划 `plan`（执行到有随机的动作时，和整回合搜索 AI 一样看到结果再重新搜索），
+再打到底；这一回合以后最多再打 `t` 个回合。返回（这一回合结束时的特征，对手打完下一回合时的特征，结果），
+那时已经分出胜负就没有特征。`plan` 是搜索的第一名时，这就是 AI 自己的打法，和 `game` 打出来的完全一样。 -/
+def branch (a b : Deck) (ag : Agent) (ev : Eval) (plan : List Action) (t : Nat) (g : Rng) (s : State)
+    (first : Bool) : Option FloatArray × Option FloatArray × Result :=
+  let (s, g, _, again) := execPlan ev plan g s []
+  let (s, g) := if again then (let (s, g, _) := searchTurn ev ag.cfg 19 g s; (s, g)) else (s, g)
+  match resultOf s first with
+  | some r => (none, none, r)
+  | none =>
+    let xEnd := features s.me s.opp
+    match t with
+    | 0 => (some xEnd, none, .draw)
+    | t + 1 =>
+      let s := s.endTurn
+      match resultOf s (!first) with
+      | some r => (some xEnd, none, r)
+      | none =>
+        let (s, g, _) := if first then ag.turn b a g s else ag.turn a b g s
+        match resultOf s (!first) with
+        | some r => (some xEnd, none, r)
+        | none => (some xEnd, some (features s.opp s.me), playOut a b ag t g s.endTurn first)
+
+/-- 打一局（整回合搜索 AI），记下和 `gameSamples` 一样的样本；每个回合以 1/2 的概率（随机数 `gb`，和对局的随机数分开）
+分出两个分支：搜索的第一名（AI 自己的打法）和前 `keep` 名里随机的另一个，各打到底。
+返回（样本，结果，成对的数据，分支 a 的结果和这一局对不上的次数——应该是 0）。 -/
+def gamePairs (g gb : Rng) (ia ib : Nat) (a b : Deck) (ag : Agent) (turns keep : Nat) :
+    Array Sample × Result × Array PairSample × Nat :=
+  let (s, g) := setup g a b
+  let rec loop : Nat → Rng → Rng → State → Bool → Array Sample → Array (Bool × Result × Array PairSample) →
+      Array Sample × Result × Array (Bool × Result × Array PairSample)
+    | 0, _, _, _, _, acc, ps => (acc, .draw, ps)
+    | t + 1, g, gb, s, first, acc, ps =>
+      match resultOf s first with
+      | some r => (acc, r, ps)
+      | none =>
+        let (me, op) := if first then (a, b) else (b, a)
+        let (im, io) := if first then (ia, ib) else (ib, ia)
+        let (u, gb) := gb.next
+        let (v, gb) := gb.next
+        let ps :=
+          if u % 2 == 0 && (findLethalAI s).isNone then
+            let ev := ag.evalFor me op
+            let (cands, g1) := searchPlans ev ag.cfg keep g s
+            if cands.size < 2 then ps
+            else
+              let j := 1 + (v % (cands.size - 1).toUInt64).toNat
+              let (ea, sa, ra) := branch a b ag ev cands[0]!.1 t g1 s first
+              let (eb, sb, rb) := branch a b ag ev cands[j]!.1 t g1 s first
+              let ya := label first ra
+              let yb := label first rb
+              let mk (ph : Nat) (xa xb : FloatArray) : PairSample :=
+                { deck := im, opp := io, phase := ph, dx := ⟨(xa.toList.zip xb.toList).toArray.map fun (p, q) => p - q⟩,
+                  ya := ya, yb := yb }
+              let new : Array PairSample :=
+                (match ea, eb with | some xa, some xb => #[mk 0 xa xb] | _, _ => #[]) ++
+                (match sa, sb with | some xa, some xb => #[mk 1 xa xb] | _, _ => #[])
+              ps.push (first, ra, new)
+          else ps
+        let (s, g, _) := if first then ag.turn a b g s else ag.turn b a g s
+        match resultOf s first with
+        | some r => (acc, r, ps)
+        | none =>
+          let w : Weights := {}
+          let acc := acc.push { deck := im, opp := io, phase := 0, first := first, x := features s.me s.opp,
+                                base := Float.ofInt (score w s) }
+          let acc := acc.push { deck := io, opp := im, phase := 1, first := !first, x := features s.opp s.me,
+                                base := Float.ofInt (scoreOpp w s) }
+          loop t g gb s.endTurn (!first) acc ps
+  let (acc, r, ps) := loop turns g gb s true #[] #[]
+  -- 分支 a 就是 AI 自己的打法，结果应该和这一局一样
+  let bad := (ps.filter fun (f, ra, _) => label f ra != label f r).size
+  (acc, r, ps.flatMap (·.2.2), bad)
 
 /-- 解线性方程组 `A x = b`（`A` 是 `n×n`，按行存放），高斯消元，选主元 -/
 def solve (n : Nat) (A : Array Float) (b : Array Float) : Array Float := Id.run do
@@ -260,6 +374,181 @@ def Data.vs (d : Data) (o : Nat) : Data := Id.run do
 
 def toInts (θ : Array Float) : Array Int := θ.map fun v => (v * 1000000).round.toInt64.toInt
 
+/-! ## 用成对的数据学
+
+模型还是 `V = σ(β · x)`。两种打法从同一个局面出发，`P(a 比 b 好) = σ(θ · (x_a − x_b))`（Bradley–Terry 模型，
+常数项和两边一样的特征都消掉了），标签是 `(1 + y_a − y_b) / 2`：a 赢 b 输是 1，两边结果一样是 1/2。
+特征按差的均方根缩放，罚 `λ|θ|²`，`λ` 按测试集（局号除以 5 余 0 的对局）挑。
+`θ` 只决定局面的先后；最后在普通的样本上做一维的逻辑回归 `y ~ c + k · (θ · x)`，换算成胜率（`β = k θ`，常数项 `c`）。 -/
+
+/-- 成对的数据上的逻辑回归：`dxs` 是特征之差，`ts` 是标签。返回原始特征上的 `θ`（常数项是 0） -/
+def fitPairs (dxs : Array FloatArray) (ts : Array Float) (dim : Nat) (lam : Float) : Array Float := Id.run do
+  let nf := dxs.size.toFloat
+  let mut sc := Array.replicate dim 1.0
+  for j in [1:dim] do
+    let mut s := 0.0
+    for x in dxs do s := s + x[j]! * x[j]!
+    sc := sc.set! j (Float.sqrt (s / max nf 1))
+  let zs := dxs.map fun x => Id.run do
+    let mut z : FloatArray := x
+    z := z.set! 0 0
+    for j in [1:dim] do
+      z := z.set! j (if sc[j]! < 1e-9 then 0 else x[j]! / sc[j]!)
+    return z
+  let β := fitStd zs ts dim lam (Array.replicate dim 0.0) true
+  return (List.range dim).toArray.map fun j => if j == 0 || sc[j]! < 1e-9 then 0 else β[j]! / sc[j]!
+
+/-- 成对的数据上的对数损失，和「结果不一样的对里，猜对哪边更好」的比例 -/
+def pairMetrics (θ : Array Float) (dxs : Array FloatArray) (ts : Array Float) : Float × Float := Id.run do
+  let mut ll := 0.0
+  let mut ok := 0.0
+  let mut m := 0.0
+  for i in [0:dxs.size] do
+    let e := dotF θ dxs[i]!
+    let p := min (1 - 1e-12) (max 1e-12 (sigmoid e))
+    let t := ts[i]!
+    ll := ll - (t * Float.log p + (1 - t) * Float.log (1 - p))
+    if t != 0.5 then
+      m := m + 1
+      if (e > 0 && t > 0.5) || (e < 0 && t < 0.5) then ok := ok + 1
+      else if e == 0 then ok := ok + 0.5
+  return (ll / max dxs.size.toFloat 1, ok / max m 1)
+
+/-- 一组成对的数据 -/
+structure PData where
+  dxs : Array FloatArray := #[]
+  ts : Array Float := #[]
+  deriving Inhabited
+
+/-- `lake exe learn AI 局数 种子 正则化 paired …`：成对的对局。输出 `pairedBase`（同一批对局只用最后赢没赢学的系数，对照）、
+`pairedModels`（成对的数据，只用全局特征，和 `global` 一样）、`pairedFull`（成对的数据，全部特征）。 -/
+def pairedMain (ag : Agent) (n seed : Nat) (lam : Float) (cap keep : Nat) : IO Unit := do
+  let out ← IO.getStdout
+  if ag.level != .search then
+    out.putStrLn "成对的对局只支持整回合搜索 AI（比如 value-search）"
+    return
+  let ds := allDecks
+  let nd := ds.length
+  let dim := nFeatures
+  let keepG (j : Nat) : Bool := j == 0 || j ≥ 23
+  let maskG (x : FloatArray) : FloatArray := Id.run do
+    let mut z : FloatArray := x
+    for j in [0:dim] do
+      if !keepG j then z := z.set! j 0
+    return z
+  -- 1. 自我对战，每一对牌组一个任务
+  let jobs := ds.zipIdx.flatMap fun (a, i) => ds.zipIdx.map fun (b, j) =>
+    Task.spawn fun _ => Id.run do
+      let mut g : Rng := ⟨UInt64.ofNat (seed * 100 + i * 10 + j)⟩
+      let mut res : Array (Bool × Array Sample × Result × Array PairSample × Nat) := #[]
+      for k in [0:2 * n] do
+        let (r, g') := g.next
+        g := g'
+        let gb : Rng := ⟨r ^^^ 0x5DEECE66D⟩
+        let (smp, out, ps, bad) :=
+          if k % 2 == 0 then gamePairs ⟨r⟩ gb i j a b ag cap keep else gamePairs ⟨r⟩ gb j i b a ag cap keep
+        res := res.push (k % 5 == 0, smp, out, ps, bad)
+      return res
+  let mut train : Array (Array Data) := Array.replicate nd (Array.replicate 2 {})
+  let mut test := train
+  let mut ptrain : Array (Array PData) := Array.replicate nd (Array.replicate 2 {})
+  let mut ptest := ptrain
+  let mut games := 0
+  let mut bad := 0
+  let mut npairs := 0
+  let mut ndiff := 0
+  for job in jobs do
+    for (isTest, smp, r, ps, b) in job.get do
+      games := games + 1
+      bad := bad + b
+      for x in smp do
+        let y := label x.first r
+        let add (t : Array (Array Data)) :=
+          t.modify x.deck fun row => row.modify x.phase fun d => d.add x.x y x.base x.opp
+        if isTest then test := add test else train := add train
+      for p in ps do
+        npairs := npairs + 1
+        if p.ya != p.yb then ndiff := ndiff + 1
+        let add (t : Array (Array PData)) :=
+          t.modify p.deck fun row => row.modify p.phase fun d =>
+            { dxs := d.dxs.push p.dx, ts := d.ts.push ((1 + p.ya - p.yb) / 2) }
+        if isTest then ptest := add ptest else ptrain := add ptrain
+  out.putStrLn s!"{games} 局（每局最多 {cap} 个回合）；成对的数据 {npairs} 条，结果不一样的 {ndiff} 条；分支 a 和这一局对不上 {bad} 次"
+  out.flush
+  -- 2. 每套牌、每种时刻
+  let lams : List Float := [0.1, 1, 10, 100, 1000, 10000]
+  let fits := (List.range nd).flatMap fun d => [0, 1].map fun ph =>
+    (d, ph, Task.spawn fun _ =>
+      let D := train[d]![ph]!
+      let T := test[d]![ph]!
+      let P := ptrain[d]![ph]!
+      let Q := ptest[d]![ph]!
+      -- 对照：只用最后赢没赢学（全局特征）
+      let xsG := D.xs.map maskG
+      let (mu, sd) := standardize xsG dim
+      let βo := unstd mu sd (fitStd (xsG.map (applyStd mu sd dim)) D.ys dim lam (Array.replicate dim 0.0) false) dim
+      -- 成对的数据：全局特征、全部特征，各自按测试集挑 λ
+      let pick (mask : FloatArray → FloatArray) : Array Float × Float :=
+        let dxs := P.dxs.map mask
+        let qxs := Q.dxs.map mask
+        let cands := lams.map fun l => let θ := fitPairs dxs P.ts dim l; (θ, l, (pairMetrics θ qxs Q.ts).1)
+        let best := cands.foldl (fun (acc c : Array Float × Float × Float) => if c.2.2 < acc.2.2 then c else acc) cands.head!
+        (best.1, best.2.1)
+      let (θg, lg) := pick maskG
+      let (θf, lf) := pick id
+      -- 换算成胜率：y ~ c + k (θ · x)
+      let calib (θ : Array Float) : Array Float :=
+        let zx := D.xs.map fun x => (⟨#[1, dotF θ x]⟩ : FloatArray)
+        let (ck, _) := fitLogistic zx D.ys 2 0
+        θ.zipIdx.map fun (v, j) => if j == 0 then ck[0]! else ck[1]! * v
+      -- 对照的方向在成对的数据上的表现：方向固定，只学一个倍数
+      let scaleFit (θ : Array Float) : Array Float :=
+        let zs := P.dxs.map fun x => (⟨#[0, dotF θ x]⟩ : FloatArray)
+        let k := fitStd zs P.ts 2 0 #[0, 0] true
+        θ.map (· * k[1]!)
+      (βo, scaleFit βo, θg, lg, calib θg, θf, lf, calib θf, D, T, P, Q))
+  let mut base : Array (Array Int × Array Int) := Array.replicate nd (#[], #[])
+  let mut pg := base
+  let mut pf := base
+  let deckName (d : Nat) : String := (ds[d]?.map (·.name)).getD "?"
+  for (d, ph, job) in fits do
+    let (βo, βos, θg, lg, βg, θf, lf, βf, _, T, P, Q) := job.get
+    let (llo, _) := metrics βo T.xs T.ys
+    let (llg, _) := metrics βg T.xs T.ys
+    let (llf, _) := metrics βf T.xs T.ys
+    let (plo, ao) := pairMetrics βos Q.dxs Q.ts
+    let (plg, ag') := pairMetrics θg Q.dxs Q.ts
+    let (plf, af) := pairMetrics θf Q.dxs Q.ts
+    let nDiff := (P.ts.filter (· != 0.5)).size
+    out.putStrLn s!"{deckName d}（{if ph == 0 then "自己刚打完" else "对手刚打完"}）：成对的数据训练 {P.ts.size} 条（结果不一样的 {nDiff} 条），测试 {Q.ts.size} 条"
+    out.putStrLn s!"    猜哪种打法更好（测试集对数损失，结果不一样的对里猜对的比例）：只用结果学的 {fmt plo}、{fmt ao}；成对·全局特征 {fmt plg}、{fmt ag'}（λ = {fmt lg}）；成对·全部特征 {fmt plf}、{fmt af}（λ = {fmt lf}）"
+    out.putStrLn s!"    预测最后赢没赢（测试集对数损失）：只用结果学的 {fmt llo}；成对·全局特征 {fmt llg}；成对·全部特征 {fmt llf}"
+    let sdx := (List.range nFeatures).toArray.map fun j =>
+      Float.sqrt ((P.dxs.map fun x => x[j]! * x[j]!).foldl (· + ·) 0 / max P.dxs.size.toFloat 1)
+    let ranked (θ : Array Float) : List (Nat × Float) :=
+      ((List.range dim).drop 1).map (fun j => ((j, θ[j]! * sdx[j]!) : Nat × Float))
+      |>.filter (fun (p : Nat × Float) => p.2 != 0) |>.mergeSort (fun (a b : Nat × Float) => a.2.abs ≥ b.2.abs)
+    out.putStrLn ("    成对·全局（乘差的均方根）：" ++ ", ".intercalate (((ranked θg).take 8).map fun (j, b) =>
+      s!"{(featureNames[j]?).getD "?"} {fmt b}"))
+    out.putStrLn ("    只用结果学（同样换算）：" ++ ", ".intercalate (((ranked βos).take 8).map fun (j, b) =>
+      s!"{(featureNames[j]?).getD "?"} {fmt b}"))
+    out.flush
+    let upd (m : Array (Array Int × Array Int)) (θ : Array Float) :=
+      m.modify d fun (e, s) => if ph == 0 then (toInts θ, s) else (e, toInts θ)
+    base := upd base βo
+    pg := upd pg βg
+    pf := upd pf βf
+  let emit (defName : String) (models : Array (Array Int × Array Int)) := do
+    out.putStrLn s!"def {defName} : List (String × ValueModel) :="
+    for (d, (e, s)) in models.zipIdx.map (fun (m, i) => (i, m)) do
+      let pre := if d == 0 then "  [ " else "    "
+      let post := if d + 1 == nd then " ]" else ","
+      out.putStrLn (s!"{pre}(\"{deckName d}\", \{ atEnd := #{e.toList}, atStart := #{s.toList} })" ++ post)
+    out.putStrLn ""
+  emit "pairedBase" base
+  emit "pairedModels" pg
+  emit "pairedFull" pf
+
 def main (args : List String) : IO Unit := do
   let (cap, args) := turnsArg args
   let ag := (args.head? >>= agentOf).getD { level := .search }
@@ -276,6 +565,8 @@ def main (args : List String) : IO Unit := do
   -- `signs`：系数有符号约束（`featureSigns`）
   let signs := if opts.contains "signs" then featureSigns else #[]
   let iters := if signs.isEmpty then 12 else 30
+  -- `paired`：成对的对局（见 `pairedMain`）
+  if opts.contains "paired" then return (← pairedMain ag n seed lam cap 8)
   let out ← IO.getStdout
   let ds := allDecks
   let nd := ds.length
