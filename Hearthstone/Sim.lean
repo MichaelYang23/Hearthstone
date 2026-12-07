@@ -746,49 +746,50 @@ structure LookCfg where
   aheadBeam : Nat := 6
   deriving Repr, Inhabited
 
-/-- 补全看不到的部分，同时给出推演对手的回应时对手用的权重（按补全时假设的对手卡组） -/
-abbrev Det := Rng → State → (State × Eval) × Rng
+/-- 补全看不到的部分，同时给出这个补全的局面里自己用的局面评估和推演对手的回应时对手用的局面评估
+（都按补全时假设的对手卡组：自己的评估可以按对手的卡组不同，见 `Agent.evalFor`） -/
+abbrev Det := Rng → State → (State × Eval × Eval) × Rng
 
-/-- 选一个计划：返回计划，和用来搜索的那个补全的局面 -/
-def lookPlan (ev : Eval) (cfg : SearchCfg) (lc : LookCfg) (det : Det) (g : Rng) (s : State) :
-    List Action × State × Rng := Id.run do
-  let ((d0, _), g) := det g s
+/-- 选一个计划：返回计划、用来搜索的那个补全的局面和它的局面评估 -/
+def lookPlan (cfg : SearchCfg) (lc : LookCfg) (det : Det) (g : Rng) (s : State) :
+    List Action × State × Eval × Rng := Id.run do
+  let ((d0, ev, _), g) := det g s
   match findLethalAI d0 with
-  | some l => return (l, d0, g)
+  | some l => return (l, d0, ev, g)
   | none =>
   let (plans, g) := searchPlans ev cfg lc.plans g d0
-  if plans.size ≤ 1 then return ((plans[0]?.map (·.1)).getD [], d0, g)
-  -- 同一批补全的局面用来比较所有计划
+  if plans.size ≤ 1 then return ((plans[0]?.map (·.1)).getD [], d0, ev, g)
+  -- 同一批补全的局面用来比较所有计划；每个局面用它自己的局面评估（胜率可以直接平均）
   let mut g := g
-  let mut worlds : Array (State × Eval × Rng) := #[]
+  let mut worlds : Array (State × Eval × Eval × Rng) := #[]
   for _ in [0:lc.worlds] do
-    let ((d, oev), g') := det g s
+    let ((d, wev, oev), g') := det g s
     let (k, g'') := g'.next
-    worlds := worlds.push (d, oev, ⟨k⟩)
+    worlds := worlds.push (d, wev, oev, ⟨k⟩)
     g := g''
   let mut best : List Action := []
   let mut bestV : Int := 0
   let mut first := true
   let mut scored : Array (List Action × Int) := #[]
   for (plan, _) in plans do
-    let v := (worlds.map fun (d, oev, r) => replyValue ev oev plan r d).foldl (· + ·) 0
+    let v := (worlds.map fun (d, wev, oev, r) => replyValue wev oev plan r d).foldl (· + ·) 0
     scored := scored.push (plan, v)
     if first || v > bestV then
       best := plan
       bestV := v
       first := false
-  if lc.ahead ≤ 1 then return (best, d0, g)
+  if lc.ahead ≤ 1 then return (best, d0, ev, g)
   -- 平均分最高的几个计划，再往后看自己的下一个回合
   let top := (scored.toList.mergeSort (fun x y => x.2 ≥ y.2)).take lc.ahead
   let acfg : SearchCfg := { cfg with beam := lc.aheadBeam }
   first := true
   for (plan, _) in top do
-    let v := (worlds.map fun (d, oev, r) => aheadValue ev oev acfg plan r d).foldl (· + ·) 0
+    let v := (worlds.map fun (d, wev, oev, r) => aheadValue wev oev acfg plan r d).foldl (· + ·) 0
     if first || v > bestV then
       best := plan
       bestV := v
       first := false
-  return (best, d0, g)
+  return (best, d0, ev, g)
 
 /-- 在真实的局面里执行计划，同时在补全的局面里跟着执行；看到的不一样就停下（`true`：需要重新搜索）。
 有随机的动作执行完也停下。 -/
@@ -808,16 +809,16 @@ def execChecked (ev : Eval) : List Action → Rng → State → State → Log �
       | none => (s, g, done.reverse, true)
 
 /-- 考虑对手地打完这一回合（最多重新搜索 `fuel` 次） -/
-def lookTurn (ev : Eval) (cfg : SearchCfg) (lc : LookCfg) (det : Det) :
+def lookTurn (cfg : SearchCfg) (lc : LookCfg) (det : Det) :
     Nat → Rng → State → State × Rng × Log
   | 0, g, s => (s, g, [])
   | fuel + 1, g, s =>
     if s.gameOver then (s, g, [])
     else
-      let (plan, d0, g) := lookPlan ev cfg lc det g s
+      let (plan, d0, ev, g) := lookPlan cfg lc det g s
       let (s, g, done, again) := execChecked ev plan g s d0 []
       if again then
-        let (s, g, more) := lookTurn ev cfg lc det fuel g s
+        let (s, g, more) := lookTurn cfg lc det fuel g s
         (s, g, done ++ more)
       else (s, g, done)
 
@@ -855,35 +856,41 @@ structure Agent where
   field : List (Deck × Nat) := []
   /-- 每套牌自己的局面评估（第五步学出来的胜率，见 `Value.lean`）；列表里没有的牌组用权重算的局面分 -/
   evals : List (String × Eval) := []
+  /-- 按「自己的卡组，对手的卡组」分开的局面评估；列表里没有的组合用 `evals` -/
+  vsEvals : List ((String × String) × Eval) := []
   deriving Inhabited
 
 /-- 用牌组 `d` 时的权重 -/
 def Agent.weightsFor (ag : Agent) (d : Deck) : Weights := (ag.plans.lookup d.name).getD ag.w
 
-/-- 用牌组 `d` 时的局面评估 -/
-def Agent.evalFor (ag : Agent) (d : Deck) : Eval :=
-  match ag.evals.lookup d.name with
+/-- 用牌组 `d` 打牌组 `o` 时的局面评估 -/
+def Agent.evalFor (ag : Agent) (d o : Deck) : Eval :=
+  match ag.vsEvals.lookup (d.name, o.name) with
   | some e => e
-  | none => (ag.weightsFor d).eval
+  | none =>
+    match ag.evals.lookup d.name with
+    | some e => e
+    | none => (ag.weightsFor d).eval
 
 /-- AI 用牌组 `myDeck` 打完自己的一回合；`oppDeck` 是对手的牌组。
-考虑对手的 AI 推演对手的回应时，假设对手按对手牌组的权重打。 -/
+贪心和整回合搜索 AI 在真实的局面上试动作，按真实的对手卡组评估。
+考虑对手的 AI 在每个补全的局面里按补全时假设的对手卡组评估（`know` 是 `list` 时就是真实的对手卡组），
+推演对手的回应时，假设对手按这种卡组的权重打。 -/
 def Agent.turn (ag : Agent) (myDeck oppDeck : Deck) (g : Rng) (s : State) : State × Rng × Log :=
-  let ev := ag.evalFor myDeck
   match ag.level with
-  | .greedy => playTurn ev 60 g s
-  | .search => searchTurn ev ag.cfg 20 g s
+  | .greedy => playTurn (ag.evalFor myDeck oppDeck) 60 g s
+  | .search => searchTurn (ag.evalFor myDeck oppDeck) ag.cfg 20 g s
   | .look =>
     let det : Det := match ag.know with
       | .list => fun g s =>
         let (d, g) := determinize oppDeck g s
-        ((d, (ag.weightsFor oppDeck).eval), g)
+        ((d, ag.evalFor myDeck oppDeck, (ag.weightsFor oppDeck).eval), g)
       | k =>
         let cands := ag.field.filter fun (d, _) => d.heroPower == oppDeck.heroPower
         fun g s =>
           let ((d, dk), g) := determinizeFrom cands (k == .infer) oppDeck g s
-          ((d, (ag.weightsFor dk).eval), g)
-    lookTurn ev ag.cfg ag.look det 20 g s
+          ((d, ag.evalFor myDeck dk, (ag.weightsFor dk).eval), g)
+    lookTurn ag.cfg ag.look det 20 g s
 
 /-- 对局结果（从先手的角度） -/
 inductive Result where

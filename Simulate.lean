@@ -118,11 +118,70 @@ def guess (decks : List Deck) (args : List String) : IO Unit := do
   for (nm, c, p, h) in byDeck do
     IO.println s!"  对手是{nm}：真卡组的平均后验 {pct (p / c.toFloat)}%，猜对 {pct (h / c.toFloat)}%（{c} 次）"
 
+/-- 第 `k` 局的随机数：只和种子、局号有关（和 `Tune.lean` 的一样） -/
+def pairRng (seed : Nat) (k : Nat) : Rng :=
+  let (x, _) := (⟨UInt64.ofNat seed * 0xD1B54A32D192ED03 + UInt64.ofNat k * 0x9E3779B97F4A7C15⟩ : Rng).next
+  ⟨x⟩
+
+/-- 一局里第一个玩家的得分：赢 2，平 1，输 0 -/
+def pointsOf (aFirst : Bool) : Result → Int
+  | .firstWins => if aFirst then 2 else 0
+  | .secondWins => if aFirst then 0 else 2
+  | .draw => 1
+
+/-- `lake exe simulate pair A1 A2 B i [局数] [种子]`：**成对的对局**。A1 和 A2 都用第 `i` 套牌，
+和用每一套牌的 B 打先手、后手各 `n` 局；A1 和 A2 打的是开局完全相同的对局（第 `k` 局的随机数只和种子、局号有关）。
+逐局相减（赢 2、平 1、输 0），输出 A1 和 A2 的胜率和差的标准误差。开局相同可以消掉发牌好坏带来的大部分噪声。 -/
+def pair (decks : List Deck) (args : List String) : IO Unit := do
+  match (args.head? >>= agentOf), ((args.drop 1).head? >>= agentOf), ((args.drop 2).head? >>= agentOf),
+      ((args.drop 3).head? >>= String.toNat?) with
+  | some a1, some a2, some b, some i =>
+    let n := ((args.drop 4).head? >>= String.toNat?).getD 100
+    let seed := ((args.drop 5).head? >>= String.toNat?).getD 2026
+    let some d := decks[i]? | IO.println "没有这套牌"
+    let chunk := 10
+    let jobs := decks.zipIdx.flatMap fun (e, j) => [true, false].flatMap fun first =>
+      (List.range ((n + chunk - 1) / chunk)).map fun c => (e, Task.spawn fun _ => Id.run do
+        let mut out : Array (Int × Int) := #[]
+        for k in [c * chunk : min n (c * chunk + chunk)] do
+          let g := pairRng seed (k * 20 + j * 2 + (if first then 0 else 1))
+          let play (a : Agent) : Int :=
+            let (r, _) := if first then game g d e a b else game g e d b a
+            pointsOf first r
+          out := out.push (play a1, play a2)
+        return out)
+    let mut all : Array (Int × Int) := #[]
+    let mut per : Array (String × Int × Int × Nat) := #[]
+    for (e, job) in jobs do
+      let r := job.get
+      all := all ++ r
+      let s1 := (r.map (·.1)).foldl (· + ·) 0
+      let s2 := (r.map (·.2)).foldl (· + ·) 0
+      per := match per.findIdx? (·.1 == e.name) with
+        | some k => per.modify k fun (nm, x, y, m) => (nm, x + s1, y + s2, m + r.size)
+        | none => per.push (e.name, s1, s2, r.size)
+    let pct (s : Int) (m : Nat) : Float := Float.ofInt s / (2 * m.toFloat) * 100
+    let fmt1 (x : Float) : String :=
+      let t := (x * 10).round
+      let a := t.abs.toUInt64.toNat
+      s!"{if t < 0 then "-" else ""}{a / 10}.{a % 10}"
+    for (nm, x, y, m) in per do
+      IO.println s!"-- 对{nm}：A1 {fmt1 (pct x m)}%，A2 {fmt1 (pct y m)}%（{m} 局）"
+    let m := all.size
+    let diffs := all.map fun (x, y) => Float.ofInt (x - y) / 2
+    let mean := diffs.foldl (· + ·) 0 / m.toFloat
+    let var := (diffs.map fun x => (x - mean) * (x - mean)).foldl (· + ·) 0 / m.toFloat
+    let s1 := (all.map (·.1)).foldl (· + ·) 0
+    let s2 := (all.map (·.2)).foldl (· + ·) 0
+    IO.println s!"用{d.name}：A1 {fmt1 (pct s1 m)}%，A2 {fmt1 (pct s2 m)}%，差 {fmt1 (mean * 100)} 个百分点，标准误差 {fmt1 (Float.sqrt (var / m.toFloat) * 100)}（{m} 对对局）"
+  | _, _, _, _ => IO.println "用法：simulate pair A1 A2 B 牌组编号 [局数] [种子]"
+
 def main (args : List String) : IO Unit := do
   let (decks, args) := if args.contains "all" then (allDecks, args.erase "all") else (decks, args)
   if args.head? == some "trace" then return (← trace decks (args.drop 1))
   if args.head? == some "vs" then return (← versus decks (args.drop 1))
   if args.head? == some "guess" then return (← guess decks (args.drop 1))
+  if args.head? == some "pair" then return (← pair decks (args.drop 1))
   -- 第一个参数可以是 AI 的名字
   let (ag, args) := match args.head? >>= agentOf with
     | some ag => (ag, args.drop 1)
