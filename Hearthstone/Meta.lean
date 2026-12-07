@@ -426,6 +426,13 @@ theorem solve_sound {W : Table} {p : Mix} (h : solve W = some p) : IsEquilibrium
 def Close (n : Nat) (δ : Rat) (W W' : Table) : Prop :=
   ∀ i, i < n → ∀ j, j < n → W.get i j - δ ≤ W'.get i j ∧ W'.get i j ≤ W.get i j + δ
 
+/-- 相差不超过 `δ`，当然也相差不超过更大的 `δ'` -/
+theorem Close.mono {n : Nat} {δ δ' : Rat} {W W' : Table} (hc : Close n δ W W') (h : δ ≤ δ') :
+    Close n δ' W W' := by
+  intro i hi j hj
+  have := hc i hi j hj
+  constructor <;> grind
+
 section
 variable {W W' : Table} {p q : Mix} {δ : Rat}
 
