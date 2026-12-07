@@ -99,6 +99,20 @@ def featureNames : List String :=
 
 def nFeatures : Nat := featureNames.length
 
+/-- 系数的符号约束（`learn … signs`）：1 是系数不能小于 0，−1 是不能大于 0，0 是不限制。
+约束的都是「其他不变时，胜率应该怎么变」的常识：对手的生命越少、我下回合能打出的伤害越多、我的生命越多、
+对手能打我的伤害越少，胜率都不会更低；原来的局面分越高也不会更低。
+这些特征里有对手的生命（斩杀线、「我的伤害/对手生命」、「敌方生命×回合」），所以有了约束，
+学出来的胜率对对手的生命是单调不增的，对我的生命是单调不减的。
+不加约束时，从对局里学到的相关性可能是反的（比如对手场上的伤害越多，胜率反而越高），
+AI 搜索时就会去「刷」这个特征（故意不解场），见 README「学出来的胜率为什么让奥秘猎人打得更差」。 -/
+def featureSigns : Array Int := Id.run do
+  let mut a := Array.replicate nFeatures 0
+  for (i, sg) in [(17, 1), (18, 1), (19, 1), (20, -1), (21, -1), (22, -1),
+      (24, 1), (25, -1), (26, 1), (27, -1), (29, 1), (32, -1), (33, 1), (34, 1)] do
+    a := a.set! i sg
+  return a
+
 /-- 局面的特征，从 `me` 的角度（`opp` 是对手）。只用 `me` 看得到的信息：对手的手牌只看张数。 -/
 def features (me opp : Player) : FloatArray := Id.run do
   let f (n : Nat) : Float := n.toFloat
