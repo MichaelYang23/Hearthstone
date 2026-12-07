@@ -49,8 +49,13 @@ It gains 300 ATK/DEF.」「All EARTH monsters on the field gain 500 ATK and lose
 所以通常怪兽都标上了 `normal := true`。按系列（字段）选怪兽的（E-紧急呼唤的「Add 1 "Elemental HERO" monster from your Deck to your hand.」、
 宝石犰狳的「When this card is Normal Summoned: You can add 1 "Gem-Knight" monster from your Deck to your hand.」、
 守墓的侦察者的「FLIP: Special Summon 1 "Gravekeeper's" monster with 1500 or less ATK from your Deck.」）记为 `series := some "Gem-Knight"`，
-引号里的名字必须是数据里的系列名（`archetypes`），怪兽属于哪些系列记为 `series := ["Gem-", "Gem-Knight"]`；
-按系列选「卡」（「Add 1 "Toon" card …」，也可以是魔法陷阱卡）的不收录。
+引号里的名字必须是数据里的系列名（`archetypes`），卡属于哪些系列记在卡上：`series := ["Gem-", "Gem-Knight"]`，
+魔法陷阱卡也一样（卡通目录是 `series := ["Toon"]`）。选的不只是怪兽的，按名词记卡的种类 `sort`：
+「card」是 `.any`（卡通目录的「Add 1 "Toon" card from your Deck to your hand.」，魔法陷阱卡也能选）、
+「Spell/Trap」是 `.spellTrap`（虹之桥梁的「Add 1 "Crystal" Spell/Trap …」）、「Trap」是 `.trap`、
+「Spell」「Equip Spell」「Field Spell」……是 `.spell none`、`.spell (some .equip)`、`.spell (some .field)`
+（名工 虎铁的「FLIP: Add 1 Equip Spell from your Deck to your hand.」、惑星探查车的「You can Tribute this card; add 1 Field Spell …」）。
+种族、属性、等级这些怪兽的条件只和「monster」一起出现时才收录。
 同一张卡有几个密码的（比如黑魔术师），只生成一个定义。
 
 ## 数据来源

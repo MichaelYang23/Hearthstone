@@ -32,9 +32,11 @@ import YuGiOh.TurnBound
   选的必须是**现在**卡组（手卡）里满足条件的卡（`State.choose_forced`），有可以选的卡时不能不选（`State.choose_none`）。
   所以同一个连锁上先结算的效果拿走的卡不能再选，也不能靠「选一张会被拿走的卡」躲开强制检索。
   条件是怪兽的（增援、古之规则……）只有怪兽卡满足（`CardFilter.matches_monster`），「通常怪兽」只有通常怪兽满足
-  （`CardFilter.matches_normal`），「某个系列的怪兽」只有这个系列的怪兽满足（`CardFilter.matches_series`、
-  `CardFilter.matches_not_series`），「场地魔法」只有场地魔法满足（`CardFilter.matches_spell`）；
-  魔法卡不能被效果特殊召唤（`State.pickMonster_spell`）。
+  （`CardFilter.matches_normal`），「某个系列的卡」只有这个系列的卡满足，怪兽卡、魔法陷阱卡都一样
+  （`CardFilter.matches_series`、`CardFilter.matches_not_series`），「场地魔法」「装备魔法」只有这种魔法卡满足
+  （`CardFilter.matches_spell`），陷阱卡、魔法陷阱卡的条件选不到怪兽（`CardFilter.matches_trap`、
+  `CardFilter.matches_not_monster`），「「卡通」卡」这样哪种卡都可以的条件也选得到这个系列的魔法陷阱卡
+  （`CardFilter.matches_any_spellTrap`）；魔法卡不能被效果特殊召唤（`State.pickMonster_spell`）。
 * **错过时点**：错过时点的只有「……时，可以……」的选发效果（`State.mem_missTiming`），必发效果不会错过时点
   （`State.mandatory_no_miss`）；解放召唤时解放的怪兽送去墓地之后才召唤，它们的「……时，可以……」错过时点，
   之后还能错过时点的只有召唤的怪兽自己的「召唤成功时，可以……」（`State.normalSummon_misses`）。
@@ -2349,31 +2351,31 @@ theorem State.pickMonster_noSpecial (s : State) (who : Side) (fromDeck : Bool) (
 
 /-! ## 检索和特殊召唤的魔法卡 -/
 
-/-- **怪兽的条件只选得到怪兽**：条件不是“某种魔法卡”的话（增援、化石调查、古之规则……），满足条件的一定是怪兽卡 -/
-theorem CardFilter.matches_monster {f : CardFilter} {c : Card} (hf : f.spell = none) (h : f.matches c = true) :
-    ∃ spec, c.kind = .monster spec := by
-  unfold CardFilter.matches at h
-  rw [hf] at h
-  cases hk : c.kind with
-  | monster spec => exact ⟨spec, rfl⟩
-  | spell _ _ _ _ => simp [hk] at h
-  | trap _ _ _ _ _ => simp [hk] at h
-
-/-- **只限通常怪兽**（召唤师的技艺、古之规则）：满足条件的一定是通常怪兽（没有效果的怪兽） -/
-theorem CardFilter.matches_normal {f : CardFilter} {c : Card} (hf : f.spell = none) (hn : f.normal = true)
-    (h : f.matches c = true) : ∃ spec, c.kind = .monster spec ∧ spec.normal = true := by
+/-- **怪兽的条件只选得到怪兽**：卡的种类是怪兽卡的话（增援、化石调查、古之规则……），满足条件的一定是怪兽卡，
+而且卡上原本的数值满足怪兽的条件 -/
+theorem CardFilter.matches_monster {f : CardFilter} {c : Card} (hf : f.sort = .monster) (h : f.matches c = true) :
+    ∃ spec, c.kind = .monster spec ∧ f.monsterOk spec = true := by
   unfold CardFilter.matches at h
   rw [hf] at h
   cases hk : c.kind with
   | monster spec =>
     rw [hk] at h
-    simp only [hn, Bool.not_true, Bool.false_or, Bool.and_eq_true] at h
-    exact ⟨spec, rfl, h.2.1.2⟩
+    simp only [Bool.and_eq_true] at h
+    exact ⟨spec, rfl, h.2⟩
   | spell _ _ _ _ => simp [hk] at h
   | trap _ _ _ _ _ => simp [hk] at h
 
-/-- **检索魔法卡**（星球改造）：条件是“某种魔法卡”的话，满足条件的一定是这种魔法卡 -/
-theorem CardFilter.matches_spell {f : CardFilter} {c : Card} {t : SpellType} (hf : f.spell = some t)
+/-- **只限通常怪兽**（召唤师的技艺、古之规则）：满足条件的一定是通常怪兽（没有效果的怪兽） -/
+theorem CardFilter.matches_normal {f : CardFilter} {c : Card} (hf : f.sort = .monster) (hn : f.normal = true)
+    (h : f.matches c = true) : ∃ spec, c.kind = .monster spec ∧ spec.normal = true := by
+  obtain ⟨spec, hk, ho⟩ := CardFilter.matches_monster hf h
+  refine ⟨spec, hk, ?_⟩
+  unfold CardFilter.monsterOk at ho
+  simp only [hn, Bool.not_true, Bool.false_or, Bool.and_eq_true] at ho
+  exact ho.2
+
+/-- **检索魔法卡**（星球改造、钢铁锻冶师 小铁）：卡的种类是“某种魔法卡”的话，满足条件的一定是这种魔法卡 -/
+theorem CardFilter.matches_spell {f : CardFilter} {c : Card} {t : SpellType} (hf : f.sort = .spell (some t))
     (h : f.matches c = true) : ∃ e cost auras, c.kind = .spell t e cost auras := by
   unfold CardFilter.matches at h
   rw [hf] at h
@@ -2385,36 +2387,56 @@ theorem CardFilter.matches_spell {f : CardFilter} {c : Card} {t : SpellType} (hf
     exact ⟨e, cost, auras, by rw [h.2]⟩
   | trap _ _ _ _ _ => simp [hk] at h
 
-/-- **按系列检索、特殊召唤**（E-紧急呼唤、宝石犰狳）：条件是「某个系列的怪兽」的话，
-满足条件的一定是这个系列的怪兽 -/
-theorem CardFilter.matches_series {f : CardFilter} {c : Card} {x : String} (hf : f.spell = none)
-    (hx : f.series = some x) (h : f.matches c = true) : ∃ spec, c.kind = .monster spec ∧ x ∈ spec.series := by
+/-- 卡的种类是陷阱卡的话，满足条件的一定是陷阱卡 -/
+theorem CardFilter.matches_trap {f : CardFilter} {c : Card} (hf : f.sort = .trap) (h : f.matches c = true) :
+    ∃ t tr e cost auras, c.kind = .trap t tr e cost auras := by
   unfold CardFilter.matches at h
   rw [hf] at h
   cases hk : c.kind with
-  | monster spec =>
-    rw [hk, hx] at h
-    simp only [Bool.and_eq_true] at h
-    exact ⟨spec, rfl, by simpa using h.2.2⟩
+  | trap t tr e cost auras => exact ⟨t, tr, e, cost, auras, rfl⟩
+  | monster spec => simp [hk] at h
   | spell _ _ _ _ => simp [hk] at h
-  | trap _ _ _ _ _ => simp [hk] at h
 
-/-- 不属于这个系列的怪兽不满足条件（「元素英雄」怪兽的条件选不了卡名里没有「元素英雄」的怪兽） -/
-theorem CardFilter.matches_not_series {f : CardFilter} {c : Card} {x : String} {spec : MonsterSpec}
-    (hx : f.series = some x) (hk : c.kind = .monster spec) (hs : x ∉ spec.series) : f.matches c = false := by
+/-- **魔法陷阱卡的条件选不到怪兽**（彩虹桥：「水晶」魔法陷阱卡）：卡的种类是魔法卡、陷阱卡、魔法陷阱卡的话，
+满足条件的一定不是怪兽卡 -/
+theorem CardFilter.matches_not_monster {f : CardFilter} {c : Card} (hf : f.sort ≠ .monster) (ha : f.sort ≠ .any)
+    (h : f.matches c = true) : ∀ spec, c.kind ≠ .monster spec := by
+  intro spec hk
+  unfold CardFilter.matches at h
+  rw [hk] at h
+  cases hs : f.sort with
+  | monster => exact hf hs
+  | any => exact ha hs
+  | _ => simp [hs] at h
+
+/-- **按系列选卡**（E-紧急呼唤、宝石犰狳、卡通目录、彩虹桥）：条件里有系列的话，不管选的是哪种卡，
+满足条件的一定属于这个系列 -/
+theorem CardFilter.matches_series {f : CardFilter} {c : Card} {x : String} (hx : f.series = some x)
+    (h : f.matches c = true) : x ∈ c.series := by
+  unfold CardFilter.matches at h
+  rw [hx] at h
+  simp only [Bool.and_eq_true] at h
+  simpa using h.1.2
+
+/-- 不属于这个系列的卡不满足条件（「元素英雄」怪兽的条件选不了卡名里没有「元素英雄」的怪兽，
+「卡通」卡的条件选不了不是「卡通」的魔法卡） -/
+theorem CardFilter.matches_not_series {f : CardFilter} {c : Card} {x : String}
+    (hx : f.series = some x) (hs : x ∉ c.series) : f.matches c = false := by
   cases h : f.matches c with
   | false => rfl
-  | true =>
-    cases hf : f.spell with
-    | none =>
-      obtain ⟨spec', hk', hs'⟩ := CardFilter.matches_series hf hx h
-      rw [hk] at hk'
-      cases hk'
-      exact absurd hs' hs
-    | some t =>
-      unfold CardFilter.matches at h
-      rw [hf, hk] at h
-      simp at h
+  | true => exact absurd (CardFilter.matches_series hx h) hs
+
+/-- **按系列选卡，包括魔法陷阱卡**（卡通目录：「卡通」卡）：卡的种类是“哪种卡都可以”、条件里没有卡名的话，
+属于这个系列的魔法卡、陷阱卡都满足条件 -/
+theorem CardFilter.matches_any_spellTrap {f : CardFilter} {c : Card} {x : String} (hf : f.sort = .any)
+    (hn : f.name = none) (hx : f.series = some x) (hk : ∀ spec, c.kind ≠ .monster spec) (hs : x ∈ c.series) :
+    f.matches c = true := by
+  unfold CardFilter.matches
+  rw [hf, hn, hx]
+  cases h : c.kind with
+  | monster spec => exact absurd h (hk spec)
+  | spell _ _ _ _ => simp [hs]
+  | trap _ _ _ _ _ => simp [hs]
 
 /-- 魔法卡（不是怪兽）当然不能被效果特殊召唤 -/
 theorem State.pickMonster_spell (s : State) (who : Side) (fromDeck : Bool) (f : CardFilter)

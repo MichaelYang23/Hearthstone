@@ -710,7 +710,7 @@ theorem State.ZonesOk.normalSummon {s x : State} {i : Nat} {ts : List Nat} {pos 
           have h2 : s2.ZonesOk := State.ZonesOk.tribute (who := .mine) (fun _ => rfl) (fun _ => rfl) h
           have h3 := State.ZonesOk.players (t := { s2.missTiming.modifyPlayer .mine fun p =>
             { p with monsters := p.monsters ++
-              [{ id := s.nextId, name := c.name, spec, pos, summoned := true }] } with nextId := s.nextId + 1 })
+              [{ id := s.nextId, name := c.name, spec, series := c.series, pos, summoned := true }] } with nextId := s.nextId + 1 })
             (State.ZonesOk.addMonster (State.ZonesOk.missTiming h2)) rfl rfl
           split
           · exact State.ZonesOk.players h3 rfl rfl

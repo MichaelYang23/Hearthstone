@@ -696,7 +696,8 @@ theorem State.summonCard_core (s : State) (who : Side) (fd : Bool) (f : CardFilt
   split
   · rename_i spec hk
     have hm := Monster.pot_summoned
-      ({ id := s.nextId, name := c.name, spec := spec, pos := (if d then .defense else .attack), summoned := true } : Monster) rfl
+      ({ id := s.nextId, name := c.name, spec := spec, series := c.series,
+         pos := (if d then .defense else .attack), summoned := true } : Monster) rfl
     cases fromDeck <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> split <;> (try exact Nat.le_refl _) <;>
       rename_i hc <;> simp only [Bool.and_eq_true] at hc <;> have he := length_erase_of_contains hc.1 <;>
       refine State.core_nextId ?_ <;> cases who <;>
@@ -1367,7 +1368,7 @@ theorem State.normalSummon_budget {s x : State} {i : Nat} {ts : List Nat} {pos :
             have := State.toGrave_core s1 .mine (pickIdxs ts s.me.monsters) false
             simp only [Bool.false_eq_true, ↓reduceIte] at this
             exact State.core_missTiming (State.core_detach (Nat.le_of_eq this))
-          let m : Monster := { id := s.nextId, name := c.name, spec, pos, summoned := true }
+          let m : Monster := { id := s.nextId, name := c.name, spec, series := c.series, pos, summoned := true }
           have hm := Monster.summon_pot m .mine rfl
           let s3 : State := { s2.modifyPlayer .mine fun p => { p with monsters := p.monsters ++ [m] } with
             nextId := s.nextId + 1 }

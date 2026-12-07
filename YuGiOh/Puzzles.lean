@@ -1156,7 +1156,7 @@ theorem puzzle41_filters :
 /-! # 第十部分：按系列检索和特殊召唤
 
 「从卡组把 1 只「元素英雄」怪兽加入手卡」（E-紧急呼唤）这样按系列（字段）选卡的效果，选的卡必须属于那个系列
-（`MonsterSpec.series`，按卡牌数据填）。宝石犰狳属于「宝石」系列，但不是「宝石骑士」。 -/
+（`Card.series`，按卡牌数据填）。宝石犰狳属于「宝石」系列，但不是「宝石骑士」。 -/
 
 /-! ## 残局 42：E-紧急呼唤和古之规则
 
@@ -1255,5 +1255,128 @@ theorem puzzle44_filters :
     ((puzzle44 [pullingTheRug.toSet] 1700).run [.summon 0 [], .trigger 0 none, .activateSet 0 none, .pass, .pass]).map
       (fun s => (s.me.monsters.length, s.me.hand.map Card.name, s.me.grave.map Card.name)) =
       some (0, ["古之规则"], ["宝石犰狳"]) := by decide
+
+
+/-! # 第十一部分：按系列选卡，包括魔法陷阱卡
+
+「从卡组把 1 张「卡通」卡加入手卡」（卡通目录）这样的效果，选的不只是怪兽：这个系列的魔法卡、陷阱卡也可以
+（`CardSort.any`）；「1 张装备魔法卡」（名工 虎铁）、「1 张场地魔法卡」（惑星探查车）只选这种魔法卡（`CardSort.spell`），
+「1 张「宝玉」魔法·陷阱卡」（虹之桥梁）只选这个系列的魔法卡和陷阱卡（`CardSort.spellTrap`）。
+系列记在卡上（`Card.series`），魔法陷阱卡也有。 -/
+
+/-! ## 残局 45：卡通目录
+
+手卡是卡通目录（从卡组把 1 张「卡通」卡加入手卡）和强欲之壶，卡组从上到下是卡通鳄鱼（4 星，800 攻，通常怪兽）、
+卡通目录、昼夜的大火灾、昼夜的大火灾（给与对手 800 伤害）。对手什么都没有。
+
+卡通目录本身也是「卡通」卡：先用卡通目录拿另一张卡通目录，再用它拿卡通鳄鱼，卡组只剩两张昼夜的大火灾，
+强欲之壶正好把它们抽上来：800 + 800，再加上卡通鳄鱼直接攻击 800，2400 正好。
+先拿卡通鳄鱼的话，强欲之壶抽到的是卡通目录和一张昼夜的大火灾，卡组里再没有「卡通」卡，抽到的卡通目录发动不了。 -/
+
+/-- 卡组：卡通鳄鱼、卡通目录、昼夜的大火灾、昼夜的大火灾 -/
+def toonDeck : List Card := [toonAlligator, toonTableOfContents, ookazi, ookazi]
+
+def puzzle45 (lp : Nat) : State :=
+  State.setup { hand := [toonTableOfContents, potOfGreed], deck := toonDeck } { lp }
+
+/-- 卡通目录拿卡组的第 1 张（卡通目录），它再拿第 0 张（卡通鳄鱼）；强欲之壶抽两张昼夜的大火灾 -/
+theorem puzzle45_line :
+    (puzzle45 2400).isLethal [.activate 0 none, .pass, .pass, .choose (some (.deck 1 false)),
+      .activate 1 none, .pass, .pass, .choose (some (.deck 0 false)), .activate 0 none, .pass, .pass,
+      .activate 1 none, .pass, .pass, .activate 1 none, .pass, .pass, .summon 0 [], .pass, .pass,
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle45_wins : (puzzle45 2400).Wins := by decide +kernel
+
+theorem puzzle45_lp2401 : ¬ (puzzle45 2401).Wins := by decide +kernel
+
+/-- 卡通目录拿到的卡通目录在手卡里（魔法卡也能拿）；昼夜的大火灾不是「卡通」卡，拿不了 -/
+theorem puzzle45_filters :
+    ((puzzle45 2400).run [.activate 0 none, .pass, .pass, .choose (some (.deck 1 false))]).map
+      (fun s => (s.me.hand.map Card.name, s.me.deck.map Card.name)) =
+      some (["强欲之壶", "卡通目录"], ["卡通鳄鱼", "昼夜的大火灾", "昼夜的大火灾"]) ∧
+    ((puzzle45 2400).run [.activate 0 none, .pass, .pass, .choose (some (.deck 2 false))]).isNone := by decide
+
+/-! ## 残局 46：名工 虎铁
+
+自己场上有里侧守备表示的名工 虎铁（炎属性兽战士族，500 攻。反转：从卡组把 1 张装备魔法卡加入手卡）和凯尔特守护者
+（地属性战士族，1400 攻）。卡组里有传说之剑（战士族，攻击力上升 300）、魔性之月（兽战士族，攻击力上升 300）、
+昼夜的大火灾和灼热之枪（炎属性，攻击力上升 400）。对手什么都没有。
+
+反转召唤名工 虎铁，拿灼热之枪装备给它：900 + 1400 = 2300 正好。传说之剑装备凯尔特守护者、魔性之月装备虎铁都只有 2200；
+昼夜的大火灾不是装备魔法，拿不了。 -/
+
+/-- 卡组：传说之剑、魔性之月、昼夜的大火灾、灼热之枪 -/
+def equipDeck : List Card := [legendarySword, mysticalMoon, ookazi, burningSpear]
+
+def puzzle46 (deck : List Card) (lp : Nat) : State :=
+  State.setup { deck, monsters := [ironBlacksmithKotetsu.toMonster .faceDown, celticGuardian.toMonster] } { lp }
+
+/-- 反转召唤，效果拿卡组的第 3 张（灼热之枪），装备给名工 虎铁，两只怪兽直接攻击 -/
+theorem puzzle46_line :
+    (puzzle46 equipDeck 2300).isLethal [.changePosition 0, .trigger 0 none, .pass, .pass,
+      .choose (some (.deck 3 false)), .activate 0 (some (.monster .mine 0)), .pass, .pass,
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass,
+      .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle46_wins : (puzzle46 equipDeck 2300).Wins := by decide +kernel
+
+theorem puzzle46_lp2301 : ¬ (puzzle46 equipDeck 2301).Wins := by decide +kernel
+
+/-- 没有灼热之枪的话 2200 -/
+theorem puzzle46_no_spear :
+    (puzzle46 [legendarySword, mysticalMoon, ookazi] 2200).Wins ∧
+      ¬ (puzzle46 [legendarySword, mysticalMoon, ookazi] 2201).Wins :=
+  ⟨by decide +kernel, by decide +kernel⟩
+
+/-- 名工 虎铁拿不了昼夜的大火灾（通常魔法，不是装备魔法） -/
+theorem puzzle46_not_equip :
+    ((puzzle46 equipDeck 2300).run [.changePosition 0, .trigger 0 none, .pass, .pass,
+      .choose (some (.deck 2 false))]).isNone := by decide
+
+/-! ## 残局 47：惑星探查车
+
+自己场上有惑星探查车（地属性机械族，1000 攻。起动效果：把这张卡解放，从卡组把 1 张场地魔法卡加入手卡）
+和两只新手魔法剑士（光属性，1700 攻），对手场上有攻击表示的双生精灵（地属性，1900 攻）。
+卡组里有大地力量（地属性攻击力上升 500）、酸雨（地属性攻击力下降 500）、昼夜的大火灾和光芒冲击（光属性攻击力上升 500）。
+
+不发动效果的话谁也打不过双生精灵。惑星探查车自己是地属性，但大地力量也让双生精灵变成 2400；
+酸雨让双生精灵变成 1400：300 + 1700 = 2000；光芒冲击让两只新手魔法剑士变成 2200：300 + 2200 = 2500 正好。 -/
+
+/-- 卡组：大地力量、酸雨、昼夜的大火灾、光芒冲击 -/
+def fieldDeck : List Card := [gaiaPower, acidicDownpour, ookazi, luminousSpark]
+
+def puzzle47 (deck : List Card) (lp : Nat) : State :=
+  State.setup { deck, monsters := [planetPathfinder.toMonster, neoTheMagicSwordsman.toMonster,
+    neoTheMagicSwordsman.toMonster] } { lp, monsters := [geminiElf.toMonster] }
+
+/-- 解放惑星探查车（代价是解放自己：`.ignite 0 [0] none`），拿卡组的第 3 张（光芒冲击）发动；
+一只新手魔法剑士攻击双生精灵，另一只直接攻击 -/
+theorem puzzle47_line :
+    (puzzle47 fieldDeck 2500).isLethal [.ignite 0 [0] none, .pass, .pass, .choose (some (.deck 3 false)),
+      .activate 0 none, .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 (some 0), .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by
+  decide
+
+theorem puzzle47_wins : (puzzle47 fieldDeck 2500).Wins := by decide +kernel
+
+theorem puzzle47_lp2501 : ¬ (puzzle47 fieldDeck 2501).Wins := by decide +kernel
+
+/-- 没有光芒冲击的话，酸雨最好：2000；只有大地力量的话一点伤害也给不了 -/
+theorem puzzle47_no_spark :
+    (puzzle47 [gaiaPower, acidicDownpour, ookazi] 2000).Wins ∧
+      ¬ (puzzle47 [gaiaPower, acidicDownpour, ookazi] 2001).Wins ∧ ¬ (puzzle47 [gaiaPower, ookazi] 1).Wins :=
+  ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩
+
+/-- 惑星探查车拿不了昼夜的大火灾（不是场地魔法） -/
+theorem puzzle47_not_field :
+    ((puzzle47 fieldDeck 2500).run [.ignite 0 [0] none, .pass, .pass, .choose (some (.deck 2 false))]).isNone := by
+  decide
+
+/-- **虹之桥梁**（从卡组把 1 张「宝玉」魔法·陷阱卡加入手卡）：卡组里的卡通目录、灼热之枪是魔法卡但不是「宝玉」，
+青眼白龙是怪兽，都拿不了，所以发动不了 -/
+theorem rainbowBridge_needs_crystal :
+    ((State.setup { hand := [rainbowBridge], deck := [toonTableOfContents, burningSpear, blueEyesWhiteDragon] } {}).run
+      [.activate 0 none]).isNone := by decide
 
 end YuGiOh.Puzzles

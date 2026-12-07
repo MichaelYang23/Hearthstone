@@ -18,7 +18,7 @@ import YuGiOh.Basic
 * 宣言攻击之后：攻击宣言的窗口关闭时，攻击还能继续的话打开伤害计算前的窗口，这个窗口关闭时进行伤害计算；
 * 连锁结算到检索、从卡组（手卡）特殊召唤的一环时停下来（`resolving`），由那一环的控制者选卡（`Action.choose`），
   选的卡要满足效果的条件（`CardFilter.matches`：怪兽的条件只有怪兽卡满足，「「元素英雄」怪兽」只有那个系列的怪兽满足，
-  「场地魔法」这样的条件只有那种魔法卡满足），
+  「「卡通」卡」是那个系列的任何卡，包括魔法陷阱卡，「场地魔法」「「宝玉」魔法·陷阱卡」这样的条件只有那种卡满足），
   然后接着结算；
 * 发动无效的一环（`Effect.negateActivation`）结算时记下被无效的那一环，结算到它时不处理效果；被无效的是在场上发动的
   怪兽效果的话，那只怪兽还表侧表示在场上就破坏（`State.destroyFaceUp`）；
@@ -180,26 +180,36 @@ def MonsterFilter.matches (f : MonsterFilter) (who side : Side) (m : Monster) : 
     | some r => side == (if r == .mine then who else who.other)
     | none => true
 
-/-- 卡 `c` 满足条件 `f` 吗（`f.spell` 是 `none` 的话只有怪兽卡可能满足） -/
+/-- 怪兽卡上原本的数值满足 `f` 里怪兽的条件吗（种族、属性、等级、攻击力、守备力、通常怪兽） -/
+def CardFilter.monsterOk (f : CardFilter) (spec : MonsterSpec) : Bool :=
+  (f.races.isEmpty || f.races.contains spec.race) && (f.attrs.isEmpty || f.attrs.contains spec.attr) &&
+    decide (f.minLevel ≤ spec.level) && decide (spec.level ≤ f.maxLevel) &&
+    (match f.maxAtk with
+     | some n => decide (spec.atk ≤ n)
+     | none => true) &&
+    (match f.maxDef with
+     | some n => decide (spec.dfn ≤ n)
+     | none => true) &&
+    (!f.normal || spec.normal)
+
+/-- 卡 `c` 满足条件 `f` 吗：卡名、系列对哪种卡都要看；然后卡的种类要对（`f.sort`），
+是怪兽卡的话还要满足怪兽的条件（`CardFilter.monsterOk`） -/
 def CardFilter.matches (f : CardFilter) (c : Card) : Bool :=
   (match f.name with
    | some n => c.name == n
    | none => true) &&
-  match f.spell, c.kind with
-  | none, .monster spec =>
-    (f.races.isEmpty || f.races.contains spec.race) && (f.attrs.isEmpty || f.attrs.contains spec.attr) &&
-      decide (f.minLevel ≤ spec.level) && decide (spec.level ≤ f.maxLevel) &&
-      (match f.maxAtk with
-       | some n => decide (spec.atk ≤ n)
-       | none => true) &&
-      (match f.maxDef with
-       | some n => decide (spec.dfn ≤ n)
-       | none => true) &&
-      (!f.normal || spec.normal) &&
-      (match f.series with
-       | some x => spec.series.contains x
-       | none => true)
-  | some t, .spell t' .. => t == t'
+  (match f.series with
+   | some x => c.series.contains x
+   | none => true) &&
+  match f.sort, c.kind with
+  | .monster, .monster spec => f.monsterOk spec
+  | .any, .monster spec => f.monsterOk spec
+  | .any, _ => true
+  | .spell none, .spell .. => true
+  | .spell (some t), .spell t' .. => t == t'
+  | .trap, .trap .. => true
+  | .spellTrap, .spell .. => true
+  | .spellTrap, .trap .. => true
   | _, _ => false
 
 /-- 持续效果对一只怪兽的修正 -/
@@ -295,7 +305,7 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
     match (s.player side).grave[i]?, c.kind with
     | some c', .monster spec =>
       if c' == c && decide ((s.player who).monsters.length < maxMonsters) then
-        let m : Monster := { id := s.nextId, name := c.name, spec, summoned := true,
+        let m : Monster := { id := s.nextId, name := c.name, spec, series := c.series, summoned := true,
                              foreign := side != who }
         { (s.modifyPlayer side fun p => { p with grave := p.grave.eraseIdx i }).modifyPlayer who
             fun p => { p with monsters := p.monsters ++ [m] } with nextId := s.nextId + 1 }
@@ -341,7 +351,8 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
     match c.kind with
     | .monster spec =>
       if (if fromDeck then p.deck else p.hand).contains c && decide (p.monsters.length < maxMonsters) then
-        let m : Monster := { id := s.nextId, name := c.name, spec, pos := if d then .defense else .attack,
+        let m : Monster := { id := s.nextId, name := c.name, spec, series := c.series,
+                             pos := if d then .defense else .attack,
                              summoned := true }
         { s.modifyPlayer who (fun p =>
             if fromDeck then { p with deck := p.deck.erase c, monsters := p.monsters ++ [m] }
@@ -882,7 +893,7 @@ def State.normalSummon (s : State) (i : Nat) (ts : List Nat) (pos : Position) : 
                      normalSummoned := true }
           -- 解放的怪兽送去墓地之后才召唤：它们「……时，可以……」的效果错过时点
           let s2 := ((s1.toGrave .mine tributes false).detach (SetCard.attachedTo (tributes.map Monster.id))).missTiming
-          let m : Monster := { id := s.nextId, name := c.name, spec, pos, summoned := true }
+          let m : Monster := { id := s.nextId, name := c.name, spec, series := c.series, pos, summoned := true }
           let s3 := { s2.modifyPlayer .mine fun p => { p with monsters := p.monsters ++ [m] }
             with nextId := s.nextId + 1 }
           some (if pos == .attack then (s3.addPending (m.fires .mine .normalSummon)).openWindow

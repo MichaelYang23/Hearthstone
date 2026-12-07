@@ -611,22 +611,47 @@ def summon_pos(m_pos: str | None) -> str:
 SPELL_LEVEL = r"(?:Level (\d+) or (lower|higher) )?"
 SERIES_RE = r'(?: ?"[^"]+")?'  # an archetype in quotes: "Elemental HERO" monster
 SPELL_WHO = rf"((?:{ATTR_RE} )?(?:{RACES_RE})?{SERIES_RE}) ?(monster|Normal Monster)"
+# What a search can pick (`CardSort`): any "card", a "Spell/Trap", a "(Field/Equip/...) Spell", a "Trap", a
+# "monster" or a "Normal Monster"; "Card" may follow ("Equip Spell Card").
+NOUN_RE = (r"(card|Spell/Trap(?: Card)?|(?:(?:Normal|Quick-Play|Continuous|Equip|Field) )?Spell(?: Card)?"
+           r"|Trap(?: Card)?|monster|Normal Monster)")
+SEARCH_WHO = rf"((?:{ATTR_RE} )?(?:{RACES_RE})?{SERIES_RE}) ?{NOUN_RE}"
+SPELL_TYPE_LEAN = {"Normal": "normal", "Quick-Play": "quick", "Continuous": "continuous", "Equip": "equip",
+                   "Field": "field"}
+
+
+def search_filter(who: str, noun: str, **extra: str) -> str:
+    """The `CardFilter` of "1 `who` `noun`": the archetype in `who` goes with any noun, but an Attribute, a
+    Type or a Level (`extra`) only with "monster" ("1 Level 4 "Toon" card" raises `Unsupported`)."""
+    noun = noun.removesuffix(" Card")
+    if noun == "monster":
+        return card_filter(who, **extra)
+    if noun == "Normal Monster":
+        return card_filter(who, **extra, normal="true")
+    if extra or re.sub(r'"[^"]+"', "", who).strip():
+        raise Unsupported(f"{who} {noun}")
+    if noun == "card":
+        sort = ".any"
+    elif noun == "Spell/Trap":
+        sort = ".spellTrap"
+    elif noun == "Trap":
+        sort = ".trap"
+    else:
+        t = noun.removesuffix("Spell").strip()
+        sort = f".spell (some .{SPELL_TYPE_LEAN[t]})" if t else ".spell none"
+    return card_filter(who, sort=sort)
 
 
 def spell_filter(m: re.Match) -> str:
-    """The `CardFilter` of a search or summon spell matched with SPELL_LEVEL and SPELL_WHO."""
+    """The `CardFilter` of a search or summon spell matched with SPELL_LEVEL and SEARCH_WHO or SPELL_WHO."""
     extra = {}
     if m[1]:
         extra["minLevel" if m[2] == "higher" else "maxLevel"] = m[1]
-    if m[4] == "Normal Monster":
-        extra["normal"] = "true"
-    return card_filter(m[3], **extra)
+    return search_filter(m[3], m[4], **extra)
 
 
 SPELL_TEMPLATES += [
-    (r"Add 1 Field Spell from your Deck to your hand\.",
-     lambda m: f".search {card_filter(spell='some .field')} false"),
-    (rf"Add 1 {SPELL_LEVEL}{SPELL_WHO} from your Deck to your hand\.",
+    (rf"Add 1 {SPELL_LEVEL}{SEARCH_WHO} from your Deck to your hand\.",
      lambda m: f".search {spell_filter(m)} false"),
     (rf"Special Summon 1 {SPELL_LEVEL}{SPELL_WHO} from your hand( in face-up Attack Position)?\.",
      lambda m: f".summonCard false {spell_filter(m)} {'(some .attack)' if m[5] else 'none'}"),
@@ -650,8 +675,8 @@ MONSTER_TRIGGER_TEMPLATES = [
     # FLIP effects are not "When ..." effects: they do not miss the timing.
     (rf"FLIP: Special Summon 1 {MON_WHO}monster(?: with (\d+) or less (ATK|DEF))? from your Deck\.",
      lambda m: trig(".flip", f".summonCard true {card_filter(m[1], **stat_limit(m[2], m[3]) if m[2] else {})} none")),
-    (rf"FLIP: (You can add|Add) 1 (?:Level (\d+) or lower )?{MON_WHO}monster from your Deck to your hand\.",
-     lambda m: trig(".flip", f".search {card_filter(m[3], **({'maxLevel': m[2]} if m[2] else {}))} false",
+    (rf"FLIP: (You can add|Add) 1 (?:Level (\d+) or lower )?{SEARCH_WHO} from your Deck to your hand\.",
+     lambda m: trig(".flip", f".search {search_filter(m[3], m[4], **({'maxLevel': m[2]} if m[2] else {}))} false",
                     optional=m[1] == "You can add")),
     (BATTLE_DESTROYED + rf"[Yy]ou can Special Summon 1 {MON_WHO}monster with (\d+) or less (ATK|DEF) "
      r"from your Deck(?:,? in (?:face-up )?(Attack|Defense) Position)?\.",
@@ -689,10 +714,10 @@ MONSTER_TRIGGER_TEMPLATES = [
      lambda m: trig("(.summoned false)",
                     f".summonCard false {card_filter(m[2], **level_is(m[1]))} {summon_pos(m[3])}",
                     optional=True, can_miss=True)),
-    (rf"When this card is Normal Summoned(?::|,) [Yy]ou can add 1 (?:Level (\d+) )?{MON_WHO}monster from your "
+    (rf"When this card is Normal Summoned(?::|,) [Yy]ou can add 1 (?:Level (\d+) )?{SEARCH_WHO} from your "
      r"Deck to your hand\.",
-     lambda m: trig("(.summoned false)", f".search {card_filter(m[2], **level_is(m[1]))} false", optional=True,
-                    can_miss=True)),
+     lambda m: trig("(.summoned false)", f".search {search_filter(m[2], m[3], **level_is(m[1]))} false",
+                    optional=True, can_miss=True)),
     (rf"When this card is Normal Summoned: You can Special Summon 1 Level (\d+) or lower {MON_WHO}monster "
      r"from your Deck\.",
      lambda m: trig("(.summoned false)",
@@ -745,6 +770,10 @@ IGNITION_TEMPLATES = [
      lambda m: ign(".trig .destroySpellTrap", ".self")),
     (SELF + r'(?:; | to )Special Summon 1 "([^"]+)" from your hand\.',
      lambda m: ign(f".trig (.summonCard false {by_name(m[1])} none)", ".self")),
+    (SELF + rf"(?:; | to )add 1 {SEARCH_WHO} from your Deck to your hand\.",
+     lambda m: ign(f".trig (.search {search_filter(m[1], m[2])} false)", ".self")),
+    (rf"Once per turn: You can add 1 {SEARCH_WHO} from your Deck to your hand\.",
+     lambda m: ign(f".trig (.search {search_filter(m[1], m[2])} false)", once=True)),
     (r"Once per turn: You can target 1 Spell/Trap(?: Card)? on the field" + DESTROY_TARGET,
      lambda m: ign(".trig .destroySpellTrap", once=True)),
     (r"Once per turn: You can target 1 monster on the field" + DESTROY_TARGET,
@@ -1076,6 +1105,13 @@ def ign_cost_zh(cost: str) -> str:
     return f"解放 {m[1]} 只 `{m[2]}`" if m else IGN_COST_ZH[cost]
 
 
+def series_field(c: dict) -> str:
+    """`, series := [...]` of a `Card`: the archetypes in the data (monsters, Spells and Traps alike)."""
+    if not c.get("archetypes"):
+        return ""
+    return ", series := [" + ", ".join(json.dumps(a, ensure_ascii=False) for a in c["archetypes"]) + "]"
+
+
 def render_lean(header: dict, monsters: list, spells: list, traps: list) -> str:
     normal = sum(1 for _, (k, h, t, g, q) in monsters if not k and not h and not t and not g and not q)
     keyword = sum(1 for _, (k, h, t, g, q) in monsters if k)
@@ -1139,8 +1175,6 @@ def render_lean(header: dict, monsters: list, spells: list, traps: list) -> str:
         flags = "".join(f", {k} := true" for k in kws)
         if "Normal" in c["typeLine"]:
             flags += ", normal := true"
-        if c.get("archetypes"):
-            flags += ", series := [" + ", ".join(json.dumps(a, ensure_ascii=False) for a in c["archetypes"]) + "]"
         if ht:
             flags += f", handTrap := some ({ht[0]}, {paren(ht[1])})"
         if tr:
@@ -1156,7 +1190,8 @@ def render_lean(header: dict, monsters: list, spells: list, traps: list) -> str:
             f"def {ident} : Card :=",
             f'  {{ name := {json.dumps(zh_name(c), ensure_ascii=False)}, '
             f'kind := .monster {{ level := {c["level"]}, atk := {c["atk"]}, dfn := {c["def"]}, '
-            f'race := .{RACE_LEAN[c["typeLine"][0]]}, attr := .{ATTR_LEAN[c["attribute"]]}{flags} }} }}',
+            f'race := .{RACE_LEAN[c["typeLine"][0]]}, attr := .{ATTR_LEAN[c["attribute"]]}{flags} }}'
+            f'{series_field(c)} }}',
             "",
         ]
     for title, items, ids, render, kind_zh in [
@@ -1170,7 +1205,7 @@ def render_lean(header: dict, monsters: list, spells: list, traps: list) -> str:
             out += [
                 f"/-- {card_doc(c, kind_zh(c))} -/",
                 f"def {ident} : Card :=",
-                f'  {{ name := {json.dumps(zh_name(c), ensure_ascii=False)}, kind := {render(c, r)} }}',
+                f'  {{ name := {json.dumps(zh_name(c), ensure_ascii=False)}, kind := {render(c, r)}{series_field(c)} }}',
                 "",
             ]
 
