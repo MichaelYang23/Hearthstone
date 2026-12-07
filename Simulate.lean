@@ -8,31 +8,33 @@ AI 是 `greedy`（贪心，默认）、`search`（整回合搜索）或 `look`�
 `lake exe simulate vs A B [局数] [种子]` 让两个 AI 对打。
 `lake exe simulate guess [AI] [局数] [种子]` 统计推断对手卡组推断得准不准。
 参数里加上 `all` 就用八套牌（每个职业两种），不加就是原来的四套。
+`lake exe simulate cell AI i j [局数] [种子]` 只打对阵表里的一格。
+参数里加上 `turns=N` 就是每局最多 `N` 个回合（双方合计，默认 89，见 `Sim.turnCap`；以前是 60，`turns=60` 可以重现以前的结果）。
 输出每两套牌的胜负，以及可以直接放进 `MetaSim.lean` 的对阵表（平局算各半）。
 -/
 
 open Hearthstone Hearthstone.Sim
 
 /-- `lake exe simulate trace i j [种子] [AI]`：看第 `i` 套牌先手对第 `j` 套牌的一局 -/
-def trace (decks : List Deck) (args : List String) : IO Unit := do
+def trace (decks : List Deck) (cap : Nat) (args : List String) : IO Unit := do
   let i := (args.head? >>= String.toNat?).getD 0
   let j := ((args.drop 1).head? >>= String.toNat?).getD 1
   let seed := ((args.drop 2).head? >>= String.toNat?).getD 1
   let ag := ((args.drop 3).head? >>= agentOf).getD {}
   match decks[i]?, decks[j]? with
-  | some a, some b => for l in gameTrace ⟨UInt64.ofNat seed⟩ a b ag ag do IO.println l
+  | some a, some b => for l in gameTrace ⟨UInt64.ofNat seed⟩ a b ag ag cap do IO.println l
   | _, _ => IO.println "没有这套牌"
 
 /-- `lake exe simulate vs A B [局数] [种子]`：两个 AI 对打。每一对牌组（四套牌是 16 对，包括同一套牌）
 A 先手、B 先手各打 `n` 局，输出 A 的胜率。 -/
-def versus (decks : List Deck) (args : List String) : IO Unit := do
+def versus (decks : List Deck) (cap : Nat) (args : List String) : IO Unit := do
   let (aa, ab) := match (args.head? >>= agentOf), ((args.drop 1).head? >>= agentOf) with
     | some x, some y => (x, y)
     | _, _ => ({ level := .search }, {})
   let n := ((args.drop 2).head? >>= String.toNat?).getD 50
   let seed := ((args.drop 3).head? >>= String.toNat?).getD 2026
   let jobs := decks.zipIdx.flatMap fun (a, i) => decks.zipIdx.map fun (b, j) =>
-    (a, b, Task.spawn fun _ => matchup (UInt64.ofNat (seed * 100 + i * 10 + j)) a b aa ab n)
+    (a, b, Task.spawn fun _ => matchup (UInt64.ofNat (seed * 100 + i * 10 + j)) a b aa ab n cap)
   let mut wa := 0
   let mut wb := 0
   let mut dr := 0
@@ -47,7 +49,7 @@ def versus (decks : List Deck) (args : List String) : IO Unit := do
 
 /-- 一局里每个玩家每个回合开始时推断对手的卡组：返回（这是他的第几个回合，真卡组的后验概率，猜对的分）。
 候选是八套牌里和对手同一个职业的，先验一样；猜对的分：后验最大的只有真卡组是 1，几种一样大是 1/几，否则是 0。 -/
-def guessGame (g : Rng) (a b : Deck) (aa ab : Agent) (turns : Nat := 60) : List (Nat × Float × Float) :=
+def guessGame (g : Rng) (a b : Deck) (aa ab : Agent) (turns : Nat := turnCap) : List (Nat × Float × Float) :=
   let (s, g) := setup g a b
   let rec loop : Nat → Nat → Rng → State → Bool → List (Nat × Float × Float) → List (Nat × Float × Float)
     | 0, _, _, _, _, acc => acc
@@ -73,7 +75,7 @@ def guessGame (g : Rng) (a b : Deck) (aa ab : Agent) (turns : Nat := 60) : List 
 
 /-- `lake exe simulate guess [AI] [局数] [种子] [all]`：每一对牌组每种先后手打 `n` 局，
 按回合统计推断对手卡组的结果（真卡组的平均后验概率、猜对的比例）。 -/
-def guess (decks : List Deck) (args : List String) : IO Unit := do
+def guess (decks : List Deck) (cap : Nat) (args : List String) : IO Unit := do
   let (ag, args) := match args.head? >>= agentOf with
     | some ag => (ag, args.drop 1)
     | none => ({ level := .search }, args)
@@ -86,7 +88,7 @@ def guess (decks : List Deck) (args : List String) : IO Unit := do
       for _ in [0:n] do
         let (r, g') := g.next
         g := g'
-        out := out ++ (guessGame ⟨r⟩ a b ag ag).toArray
+        out := out ++ (guessGame ⟨r⟩ a b ag ag cap).toArray
       return out)
   let mut byTurn : Array (Nat × Float × Float) := Array.replicate 11 (0, 0, 0)
   let mut byDeck : Array (String × Nat × Float × Float) := #[]
@@ -132,7 +134,7 @@ def pointsOf (aFirst : Bool) : Result → Int
 /-- `lake exe simulate pair A1 A2 B i [局数] [种子]`：**成对的对局**。A1 和 A2 都用第 `i` 套牌，
 和用每一套牌的 B 打先手、后手各 `n` 局；A1 和 A2 打的是开局完全相同的对局（第 `k` 局的随机数只和种子、局号有关）。
 逐局相减（赢 2、平 1、输 0），输出 A1 和 A2 的胜率和差的标准误差。开局相同可以消掉发牌好坏带来的大部分噪声。 -/
-def pair (decks : List Deck) (args : List String) : IO Unit := do
+def pair (decks : List Deck) (cap : Nat) (args : List String) : IO Unit := do
   match (args.head? >>= agentOf), ((args.drop 1).head? >>= agentOf), ((args.drop 2).head? >>= agentOf),
       ((args.drop 3).head? >>= String.toNat?) with
   | some a1, some a2, some b, some i =>
@@ -146,7 +148,7 @@ def pair (decks : List Deck) (args : List String) : IO Unit := do
         for k in [c * chunk : min n (c * chunk + chunk)] do
           let g := pairRng seed (k * 20 + j * 2 + (if first then 0 else 1))
           let play (a : Agent) : Int :=
-            let (r, _) := if first then game g d e a b else game g e d b a
+            let (r, _) := if first then game g d e a b cap else game g e d b a cap
             pointsOf first r
           out := out.push (play a1, play a2)
         return out)
@@ -191,7 +193,7 @@ def turnStatNames : List String :=
 
 /-- 一局里第 `i` 套牌（`a1`、`a2`）的每一个回合：两个 AI 从同一个局面、同一个随机数各打一回合，
 记下（回合数，A1 打完的量，A2 打完的量，两者是否一样）；对局按 A2 的打法继续 -/
-def diffGame (g : Rng) (d e : Deck) (dFirst : Bool) (a1 a2 b : Agent) (turns : Nat := 60) :
+def diffGame (g : Rng) (d e : Deck) (dFirst : Bool) (a1 a2 b : Agent) (turns : Nat := turnCap) :
     List (Nat × Array Float × Array Float × Bool) :=
   let (s, g) := if dFirst then setup g d e else setup g e d
   let rec loop : Nat → Rng → State → Bool → List (Nat × Array Float × Array Float × Bool) →
@@ -219,7 +221,7 @@ def diffGame (g : Rng) (d e : Deck) (dFirst : Bool) (a1 a2 b : Agent) (turns : N
 如果再用一次英雄技能，学出来的胜率 `m` 的 logit 怎么变。返回（回合数，回合结束时每个特征的贡献之差，
 对手回合结束时每个特征的贡献之差）；后者用「对手什么都不做就结束回合」的局面近似。 -/
 def heroPowerGame (g : Rng) (d e : Deck) (dFirst : Bool) (a b : Agent) (m : Hearthstone.Value.ValueModel)
-    (turns : Nat := 60) : Array (Nat × Array Float × Array Float) := Id.run do
+    (turns : Nat := turnCap) : Array (Nat × Array Float × Array Float) := Id.run do
   let (s, g) := if dFirst then setup g d e else setup g e d
   let contrib (θ : Array Int) (x y : FloatArray) : Array Float :=
     (List.range x.size).toArray.map fun i => Float.ofInt θ[i]! * (y[i]! - x[i]!) / 1000000
@@ -247,7 +249,7 @@ def heroPowerGame (g : Rng) (d e : Deck) (dFirst : Bool) (a b : Agent) (m : Hear
 /-- `lake exe simulate heropower A B i [局数] [种子] [all]`：第 `i` 套牌按 A 打，和用每一套牌的 B 打先手、后手各 `n` 局。
 在它打完、没用英雄技能、还剩至少 2 费的回合，如果再用一次英雄技能，第 1 代学出来的胜率（`learnedModels`）的 logit
 平均怎么变，按特征分开（只列变化大于 0.005 的）。用来看学出来的胜率为什么让 AI 不用英雄技能。 -/
-def heroPower (decks : List Deck) (args : List String) : IO Unit := do
+def heroPower (decks : List Deck) (cap : Nat) (args : List String) : IO Unit := do
   match (args.head? >>= agentOf), ((args.drop 1).head? >>= agentOf), ((args.drop 2).head? >>= String.toNat?) with
   | some a, some b, some i =>
     let n := ((args.drop 3).head? >>= String.toNat?).getD 10
@@ -257,7 +259,7 @@ def heroPower (decks : List Deck) (args : List String) : IO Unit := do
     let jobs := decks.zipIdx.flatMap fun (e, j) => [true, false].map fun first => Task.spawn fun _ => Id.run do
       let mut out := #[]
       for k in [0:n] do
-        out := out ++ heroPowerGame (pairRng seed (k * 20 + j * 2 + (if first then 0 else 1))) d e first a b m
+        out := out ++ heroPowerGame (pairRng seed (k * 20 + j * 2 + (if first then 0 else 1))) d e first a b m cap
       return out
     let mut rows := #[]
     for job in jobs do
@@ -284,7 +286,7 @@ def heroPower (decks : List Deck) (args : List String) : IO Unit := do
 
 /-- `lake exe simulate diff A1 A2 B i [局数] [种子] [all]`：第 `i` 套牌按 A2 打，和用每一套牌的 B 打先手、后手各 `n` 局；
 在它的每一个回合，A1 也从同一个局面打一回合。按回合数分段，输出打法不一样的比例和打完以后各个量的平均差（A1 − A2）。 -/
-def diff (decks : List Deck) (args : List String) : IO Unit := do
+def diff (decks : List Deck) (cap : Nat) (args : List String) : IO Unit := do
   match (args.head? >>= agentOf), ((args.drop 1).head? >>= agentOf), ((args.drop 2).head? >>= agentOf),
       ((args.drop 3).head? >>= String.toNat?) with
   | some a1, some a2, some b, some i =>
@@ -296,7 +298,7 @@ def diff (decks : List Deck) (args : List String) : IO Unit := do
       (List.range ((n + chunk - 1) / chunk)).map fun c => Task.spawn fun _ => Id.run do
         let mut out := #[]
         for k in [c * chunk : min n (c * chunk + chunk)] do
-          out := out ++ (diffGame (pairRng seed (k * 20 + j * 2 + (if first then 0 else 1))) d e first a1 a2 b).toArray
+          out := out ++ (diffGame (pairRng seed (k * 20 + j * 2 + (if first then 0 else 1))) d e first a1 a2 b cap).toArray
         return out
     let mut all := #[]
     for job in jobs do
@@ -321,14 +323,47 @@ def diff (decks : List Deck) (args : List String) : IO Unit := do
           IO.println s!"  {name}：A1 {fmt a}，A2 {fmt b}，差 {fmt mean}（标准误差 {fmt (Float.sqrt (var / ds.size.toFloat))}）"
   | _, _, _, _ => IO.println "用法：simulate diff A1 A2 B 牌组编号 [局数] [种子]"
 
+/-- `lake exe simulate cell AI i j [局数] [种子] [all] [turns=N]`：只打对阵表里的一格（第 `i` 套牌先手对第 `j` 套牌，
+各先手 `n` 局）。`i < j` 时随机数和 `lake exe simulate AI 局数 种子` 里这一格的一样（`seed * 100 + i * 10 + j`），
+所以回合数的上限改了以后，没有一局打满原来上限的格子结果完全相同，只要重打有平局的格子。
+`i = j` 是同一套牌的镜像对局（对阵表里没有）。
+输出胜负、回合数用完的局数，以及每局回合数的分布。 -/
+def cell (decks : List Deck) (cap : Nat) (args : List String) : IO Unit := do
+  let (ag, args) := match args.head? >>= agentOf with
+    | some ag => (ag, args.drop 1)
+    | none => ({}, args)
+  match (args.head? >>= String.toNat?), ((args.drop 1).head? >>= String.toNat?) with
+  | some i, some j =>
+    let n := ((args.drop 2).head? >>= String.toNat?).getD 100
+    let seed := ((args.drop 3).head? >>= String.toNat?).getD 2026
+    let (some a, some b) := (decks[i]?, decks[j]?) | IO.println "没有这套牌"
+    let gs := matchupGames (UInt64.ofNat (seed * 100 + i * 10 + j)) a b ag ag n cap
+    let wa := (gs.filter fun (f, r, _, _) => (f && r == .firstWins) || (!f && r == .secondWins)).size
+    let dr := (gs.filter fun (_, r, _, _) => r == .draw).size
+    let capped := (gs.filter fun (_, _, _, c) => c).size
+    IO.println s!"{a.name} 对 {b.name}：{wa} 胜 {gs.size - wa - dr} 负 {dr} 平（共 {gs.size} 局，每局最多 {cap} 个回合），其中 {capped} 局是回合数用完"
+    let lens := (gs.map fun (_, _, k, _) => k).qsort (· < ·)
+    let q (x : Nat) : Nat := lens[min (lens.size - 1) (x * lens.size / 100)]!
+    IO.println s!"回合数（双方合计）：平均 {(lens.foldl (· + ·) 0).toFloat / lens.size.toFloat}，中位数 {q 50}，90% 分位 {q 90}，99% 分位 {q 99}，最多 {lens.back!}"
+    for t in [60, 70, 80, 89, 100, 120] do
+      if t < cap then
+        IO.println s!"  超过 {t} 个回合：{(lens.filter (· > t)).size} 局"
+    -- 按回合数用完以外的结局，超过 60 个回合的那些局谁赢了
+    let long := gs.filter fun (_, r, k, c) => k > 60 && !c && r != .draw
+    let la := (long.filter fun (f, r, _, _) => (f && r == .firstWins) || (!f && r == .secondWins)).size
+    IO.println s!"  超过 60 个回合、分出胜负的 {long.size} 局：{a.name} 赢 {la} 局，{b.name} 赢 {long.size - la} 局"
+  | _, _ => IO.println "用法：simulate cell [AI] i j [局数] [种子]"
+
 def main (args : List String) : IO Unit := do
   let (decks, args) := if args.contains "all" then (allDecks, args.erase "all") else (decks, args)
-  if args.head? == some "trace" then return (← trace decks (args.drop 1))
-  if args.head? == some "vs" then return (← versus decks (args.drop 1))
-  if args.head? == some "guess" then return (← guess decks (args.drop 1))
-  if args.head? == some "pair" then return (← pair decks (args.drop 1))
-  if args.head? == some "diff" then return (← diff decks (args.drop 1))
-  if args.head? == some "heropower" then return (← heroPower decks (args.drop 1))
+  let (cap, args) := turnsArg args
+  if args.head? == some "trace" then return (← trace decks cap (args.drop 1))
+  if args.head? == some "vs" then return (← versus decks cap (args.drop 1))
+  if args.head? == some "guess" then return (← guess decks cap (args.drop 1))
+  if args.head? == some "pair" then return (← pair decks cap (args.drop 1))
+  if args.head? == some "diff" then return (← diff decks cap (args.drop 1))
+  if args.head? == some "heropower" then return (← heroPower decks cap (args.drop 1))
+  if args.head? == some "cell" then return (← cell decks cap (args.drop 1))
   -- 第一个参数可以是 AI 的名字
   let (ag, args) := match args.head? >>= agentOf with
     | some ag => (ag, args.drop 1)
@@ -340,7 +375,7 @@ def main (args : List String) : IO Unit := do
   let mut res : Array (Nat × Nat × Nat × Nat × Nat) := #[]
   -- 每一对牌组单独一个任务，并行地跑
   let jobs := decks.zipIdx.flatMap fun (a, i) => decks.zipIdx.filterMap fun (b, j) =>
-    if i < j then some (a, i, b, j, Task.spawn fun _ => matchup (UInt64.ofNat (seed * 100 + i * 10 + j)) a b ag ag n)
+    if i < j then some (a, i, b, j, Task.spawn fun _ => matchup (UInt64.ofNat (seed * 100 + i * 10 + j)) a b ag ag n cap)
     else none
   for (a, i, b, j, job) in jobs do
     let (wi, wj, dr) := job.get
