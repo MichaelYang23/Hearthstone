@@ -675,4 +675,146 @@ theorem puzzle27_wins : (puzzle27 400).Wins := by decide +kernel
 
 theorem puzzle27_lp401 : ¬ (puzzle27 401).Wins := by decide +kernel
 
+/-! # 第六部分：诱发即时效果
+
+怪兽的诱发即时效果（咒文速度 2）由有优先权的一方从场上表侧表示的怪兽发动（`.quick 第几只怪兽 对象`）：
+对手的诱发即时效果也写在动作里，轮到对手表态的时候 `.quick 0 none` 是对手发动自己第 0 只怪兽的效果。
+开放状态下只有回合玩家能发动；有对象的效果，对象的编号是**支付代价之后**的场上的位置。
+代价是解放这张卡的效果（零点守卫士、陷阱处理班 A组、魔力吸收球体），对手随时都能连锁，破坏它也来不及；
+「1 回合 1 次」的效果（雷魔神-桑迦）这回合只能发动一次。 -/
+
+/-! ## 残局 28：零点守卫士
+
+对手场上有零点守卫士（0 攻。解放这张卡：这个回合自己的怪兽不会被战斗破坏，自己不受战斗伤害，对方回合也能发动）。
+自己场上有青眼白龙，手卡是雷击（破坏对方场上全部怪兽）和昼夜的大火灾（800 伤害）。
+
+零点守卫士表侧表示的话，雷击发动之后对手连锁解放它（代价，雷击什么也破坏不了），这回合对手不受战斗伤害，
+只剩昼夜的大火灾的 800。零点守卫士里侧守备表示的话不能发动效果：雷击破坏它，青眼白龙直接攻击，3000 + 800。 -/
+
+def puzzle28 (pos : Position) (lp : Nat) : State :=
+  State.setup { monsters := [blueEyesWhiteDragon.toMonster], hand := [raigeki, ookazi] }
+    { lp, monsters := [zeroGardna.toMonster pos] }
+
+/-- 对手连锁雷击解放零点守卫士：雷击结算时对手场上已经没有怪兽，这回合对手不受战斗伤害 -/
+theorem puzzle28_response :
+    ((puzzle28 .attack 800).run [.activate 0 none, .quick 0 none, .pass, .pass]).map
+      (fun s => (s.opp.monsters.length, s.opp.grave.map Card.name, s.opp.noBattleDamage)) =
+      some (0, ["零点守卫士"], true) := by decide
+
+theorem puzzle28_line : (puzzle28 .attack 800).isLethal [.activate 1 none, .pass, .pass] = true := by decide
+
+theorem puzzle28_wins : (puzzle28 .attack 800).Wins := by decide +kernel
+
+theorem puzzle28_lp801 : ¬ (puzzle28 .attack 801).Wins := by decide +kernel
+
+/-- 里侧表示的零点守卫士不能发动效果 -/
+theorem puzzle28_face_down :
+    ((puzzle28 .faceDown 3800).run [.activate 0 none, .quick 0 none]).isNone = true := by decide
+
+theorem puzzle28_face_down_line :
+    (puzzle28 .faceDown 3800).isLethal [.activate 0 none, .pass, .pass, .activate 0 none, .pass, .pass,
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle28_face_down_wins : (puzzle28 .faceDown 3800).Wins := by decide +kernel
+
+theorem puzzle28_face_down_lp3801 : ¬ (puzzle28 .faceDown 3801).Wins := by decide +kernel
+
+/-! ## 残局 29：陷阱处理班 A组
+
+对手 3000 基本分，盖放着神圣防护罩 -反射镜力-。自己场上有陷阱处理班 A组（300 攻。对方发动陷阱卡时，
+解放这张卡：那次发动无效并破坏，对方回合也能发动）和青眼白龙。
+
+青眼白龙攻击，对手发动神圣防护罩，连锁解放陷阱处理班 A组，神圣防护罩无效，3000。
+先用陷阱处理班 A组攻击的话，对手对它发动神圣防护罩，解放它之后这次攻击就停止了，还是只有青眼白龙的 3000。
+陷阱处理班 A组换成精灵剑士（1400 攻）的话，神圣防护罩把两只都破坏，一点伤害也打不出。 -/
+
+def puzzle29 (mine : Card) (lp : Nat) : State :=
+  State.setup { monsters := [mine.toMonster, blueEyesWhiteDragon.toMonster] }
+    { lp, spellTraps := [mirrorForce.toSet] }
+
+/-- 神圣防护罩无效并破坏，陷阱处理班 A组作为代价送去墓地，青眼白龙留在场上 -/
+theorem puzzle29_negate :
+    ((puzzle29 aTeamTrapDisposalUnit 3000).run [.toBattle, .pass, .pass, .attack 1 none, .pass,
+      .activateSet 0 none, .quick 0 none, .pass, .pass]).map
+      (fun s => (s.me.monsters.map (·.name), s.me.grave.map Card.name, s.opp.grave.map Card.name)) =
+      some (["青眼白龙"], ["陷阱处理班 A组"], ["神圣防护罩 -反射镜力-"]) := by decide
+
+theorem puzzle29_line :
+    (puzzle29 aTeamTrapDisposalUnit 3000).isLethal [.toBattle, .pass, .pass, .attack 1 none, .pass,
+      .activateSet 0 none, .quick 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle29_wins : (puzzle29 aTeamTrapDisposalUnit 3000).Wins := by decide +kernel
+
+theorem puzzle29_lp3001 : ¬ (puzzle29 aTeamTrapDisposalUnit 3001).Wins := by decide +kernel
+
+theorem puzzle29_without : ¬ (puzzle29 celticGuardian 1).Wins := by decide +kernel
+
+/-! ## 残局 30：魔力吸收球体
+
+对手场上有魔力吸收球体（900 攻。对方回合，对方发动魔法卡时，解放这张卡：那次发动无效并破坏）和青眼白龙。
+自己场上有青眼白龙，手卡是雷击。
+
+先发动雷击的话，对手解放魔力吸收球体让雷击无效，两只青眼白龙同归于尽，打不出伤害。
+不发动雷击，用青眼白龙攻击魔力吸收球体：3000 − 900 = 2100。 -/
+
+def puzzle30 (lp : Nat) : State :=
+  State.setup { monsters := [blueEyesWhiteDragon.toMonster], hand := [raigeki] }
+    { lp, monsters := [maryokutai.toMonster, blueEyesWhiteDragon.toMonster] }
+
+/-- 雷击无效：对手只失去了魔力吸收球体，青眼白龙还在 -/
+theorem puzzle30_negate :
+    ((puzzle30 2100).run [.activate 0 none, .quick 0 none, .pass, .pass]).map
+      (fun s => (s.opp.monsters.map (·.name), s.me.grave.map Card.name, s.opp.grave.map Card.name)) =
+      some (["青眼白龙"], ["雷击"], ["魔力吸收球体"]) := by decide
+
+theorem puzzle30_line :
+    (puzzle30 2100).isLethal [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass] = true := by
+  decide
+
+theorem puzzle30_wins : (puzzle30 2100).Wins := by decide +kernel
+
+theorem puzzle30_lp2101 : ¬ (puzzle30 2101).Wins := by decide +kernel
+
+/-- 「对方回合才能发动」：自己的魔力吸收球体在自己的回合不能发动 -/
+theorem puzzle30_own_turn :
+    ((State.setup { monsters := [maryokutai.toMonster], hand := [raigeki] }
+      { monsters := [blueEyesWhiteDragon.toMonster] }).run [.activate 0 none, .pass, .quick 0 none]).isNone = true := by
+  decide
+
+/-! ## 残局 31：雷魔神-桑迦
+
+对手场上有雷魔神-桑迦（2600 攻。这张卡被攻击的伤害计算时，以攻击的怪兽为对象：那只怪兽的攻击力只在这次伤害计算时
+变成 0；表侧表示在场上只能使用 1 次），自己场上有两只青眼白龙。
+
+第一只青眼白龙攻击，伤害计算时对手发动雷魔神-桑迦，青眼白龙攻击力变成 0 被反杀（自己受到 2600 伤害）；
+第二只攻击，桑迦的效果已经用过了，3000 − 2600 = 400。
+手卡有突进（攻击力上升 700）的话，要留给第二只攻击的青眼白龙：3700 − 2600 = 1100。 -/
+
+def puzzle31 (hand : List Card) (lp : Nat) : State :=
+  State.setup { monsters := [blueEyesWhiteDragon.toMonster, blueEyesWhiteDragon.toMonster], hand }
+    { lp, monsters := [sangaOfTheThunder.toMonster] }
+
+/-- 第一次攻击：自己的青眼白龙被战斗破坏，自己受到 2600 伤害，对手没有受到伤害 -/
+theorem puzzle31_first :
+    ((puzzle31 [] 400).run [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .quick 0 none,
+      .pass, .pass]).map (fun s => (s.me.lp, s.me.monsters.length, s.opp.lp)) = some (5400, 1, 400) := by decide
+
+/-- 第二次攻击时不能再发动 -/
+theorem puzzle31_once :
+    ((puzzle31 [] 400).run [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .quick 0 none,
+      .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .quick 0 none]).isNone = true := by decide
+
+theorem puzzle31_wins : (puzzle31 [] 400).Wins := by decide +kernel
+
+theorem puzzle31_lp401 : ¬ (puzzle31 [] 401).Wins := by decide +kernel
+
+theorem puzzle31_rush_line :
+    (puzzle31 [rushRecklessly] 1100).isLethal [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass,
+      .quick 0 none, .pass, .pass, .activate 0 (some (.monster .mine 0)), .pass, .pass,
+      .attack 0 (some 0), .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle31_rush : (puzzle31 [rushRecklessly] 1100).Wins := by decide +kernel
+
+theorem puzzle31_rush_lp1101 : ¬ (puzzle31 [rushRecklessly] 1101).Wins := by decide +kernel
+
 end YuGiOh.Puzzles

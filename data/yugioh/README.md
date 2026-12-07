@@ -33,7 +33,10 @@ It gains 300 ATK/DEF.」「All EARTH monsters on the field gain 500 ATK and lose
 「When …: You can」的选发效果会「错过时点」，记为 `canMiss`），
 或者是一个起动效果的效果怪兽（比如加农炮兵的「You can Tribute 1 monster; inflict 500 damage to your opponent.」、
 弹射龟的「Once per turn: You can Tribute 1 monster; inflict damage to your opponent equal to half the Tributed monster's ATK on the field.」；
-没有代价的起动效果只收录「Once per turn」的，按卡名计算的「You can only use this effect of … once per turn」不收录）。
+没有代价的起动效果只收录「Once per turn」的，按卡名计算的「You can only use this effect of … once per turn」不收录），
+或者是一个从场上发动的诱发即时效果的效果怪兽（比如陷阱处理班 A组的「When your opponent activates a Trap Card, Tribute this face-up card to negate the activation of the Trap Card and destroy it.」、
+雷魔神-桑迦的「Once while face-up on the field, during damage calculation in your opponent's turn, if this card is being attacked (Quick Effect): You can target the attacking monster; make that target's ATK 0 during damage calculation only.」；
+只收录代价是解放这张卡、或者限制发动次数的）。
 同一张卡有几个密码的（比如黑魔术师），只生成一个定义。
 
 ## 数据来源

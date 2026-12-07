@@ -77,6 +77,10 @@ def IgnEffect.targeted : IgnEffect → Bool
   | .trig e => e.targeted
   | .halfTributeAtk => false
 
+def Effect.targeted : Effect → Bool
+  | .pump _ | .toFaceDown | .toAttack | .reborn _ | .removeSpellTrap _ | .attach _ | .destroyMonster _ => true
+  | _ => false
+
 /-- 回合玩家所有「形式良好」的起动效果的发动：有起动效果的每只怪兽，代价的每种解放，
 取对象的话支付代价之后的每个对象 -/
 def State.ignitions (s : State) : List Action :=
@@ -99,11 +103,25 @@ def State.turnCandidates (s : State) : List Action :=
     ++ (List.range s.me.monsters.length).map Action.changePosition
     ++ [Action.toBattle, Action.toMain2] ++ s.ignitions
 
+/-- 有优先权的一方所有「形式良好」的诱发即时效果的发动：有诱发即时效果的每只怪兽，
+取对象的话支付代价之后的每个对象 -/
+def State.quicks (s : State) : List Action :=
+  let p := s.player s.priority
+  (List.range p.monsters.length).flatMap fun i =>
+    match p.monsters[i]? with
+    | some m =>
+      match m.spec.quick with
+      | some q =>
+        (if q.effect.targeted then (s.payQuick s.priority i q).targetChoices else [none]).map (Action.quick i)
+      | none => []
+    | none => []
+
 /-- 有优先权的一方所有「形式良好」的发动 -/
 def State.activations (s : State) : List Action :=
   let p := s.player s.priority
   ((List.range p.hand.length).flatMap fun i => s.targetChoices.map (Action.activate i)) ++
-    ((List.range p.spellTraps.length).flatMap fun i => s.targetChoices.map (Action.activateSet i))
+    ((List.range p.spellTraps.length).flatMap fun i => s.targetChoices.map (Action.activateSet i)) ++
+    s.quicks
 
 /-- 现在行动的一方所有「形式良好」的动作：连锁结算停下来时，是选卡组、手卡里的哪一张（或者不选）；
 有诱发了的效果时，是发动其中的某一个（各种对象），或者不发动排在最前面的那一个 -/
@@ -384,6 +402,47 @@ theorem State.ignite_mem {s x : State} {i : Nat} {ts : List Nat} {t : Option Tar
         · contradiction
       · contradiction
 
+theorem Effect.refFor_untargeted {s : State} {who : Side} {e : Effect} {t : Option Target}
+    {r : Option Ref} (he : e.targeted = false) (h : s.refFor who e t = some r) : t = none := by
+  cases t with
+  | none => rfl
+  | some x => cases e <;> simp_all [Effect.targeted, State.refFor]
+
+theorem State.quickEffect_mem {s x : State} {i : Nat} {t : Option Target}
+    (h : s.quickEffect i t = some x) : Action.quick i t ∈ s.quicks := by
+  unfold State.quickEffect at h
+  dsimp only at h
+  cases hm : (s.player s.priority).monsters[i]? with
+  | none => simp [hm] at h
+  | some m =>
+    rw [hm] at h
+    simp only at h
+    cases hq : m.spec.quick with
+    | none => simp [hq] at h
+    | some q =>
+      rw [hq] at h
+      simp only at h
+      split at h
+      · split at h
+        · rename_i hrange
+          split at h
+          · rename_i r hr
+            unfold State.quicks
+            refine List.mem_flatMap.2 ⟨i, List.mem_range.2 (lt_length_of_getElem? hm), ?_⟩
+            rw [hm]
+            simp only [hq]
+            cases hte : q.effect.targeted with
+            | true =>
+              simp only [↓reduceIte]
+              exact List.mem_map.2 ⟨t, State.mem_targetChoices hrange, rfl⟩
+            | false =>
+              simp only [Bool.false_eq_true, ↓reduceIte]
+              rw [Effect.refFor_untargeted hte hr]
+              exact List.mem_singleton_self _
+          · contradiction
+        · contradiction
+      · contradiction
+
 theorem State.turnAction_mem {s x : State} {a : Action} (h : s.turnAction a = some x) :
     a ∈ s.turnCandidates := by
   unfold State.turnCandidates
@@ -411,6 +470,7 @@ theorem State.turnAction_mem {s x : State} {a : Action} (h : s.turnAction a = so
   | pass => simp [State.turnAction] at h
   | trigger k t => simp [State.turnAction] at h
   | choose t => simp [State.turnAction] at h
+  | quick i t => simp [State.turnAction] at h
   | ignite i ts t => exact absurd ⟨i, ts, t, rfl⟩ hig
 
 theorem State.stepCore_nil {s : State} (hr : s.resolving = none) (h : s.pending = []) (a : Action) :
@@ -445,13 +505,16 @@ theorem State.mem_candidates {s s' : State} {a : Action} (h : s.step a = some s'
   | activate i t =>
     obtain ⟨hi, ht⟩ := State.activateFrom_shape (show s.activateFrom true i t = some s' from hc)
     simp only [↓reduceIte] at hi
-    exact List.mem_cons_of_mem _ (List.mem_append_left _ (List.mem_append_left _
-      (List.mem_flatMap.2 ⟨i, List.mem_range.2 hi, List.mem_map.2 ⟨t, ht, rfl⟩⟩)))
+    exact List.mem_cons_of_mem _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+      (List.mem_flatMap.2 ⟨i, List.mem_range.2 hi, List.mem_map.2 ⟨t, ht, rfl⟩⟩))))
   | activateSet i t =>
     obtain ⟨hi, ht⟩ := State.activateFrom_shape (show s.activateFrom false i t = some s' from hc)
     simp only [Bool.false_eq_true, ↓reduceIte] at hi
+    exact List.mem_cons_of_mem _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _
+      (List.mem_flatMap.2 ⟨i, List.mem_range.2 hi, List.mem_map.2 ⟨t, ht, rfl⟩⟩))))
+  | quick i t =>
     exact List.mem_cons_of_mem _ (List.mem_append_left _ (List.mem_append_right _
-      (List.mem_flatMap.2 ⟨i, List.mem_range.2 hi, List.mem_map.2 ⟨t, ht, rfl⟩⟩)))
+      (State.quickEffect_mem (show s.quickEffect i t = some s' from hc))))
   | trigger k t => simp [State.stepMain] at hc
   | choose t => simp [State.stepMain] at hc
   | _ =>

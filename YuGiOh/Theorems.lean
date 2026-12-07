@@ -39,8 +39,18 @@ import YuGiOh.TurnBound
   （`State.step_ignite`）；「1 回合 1 次」的发动之后记下来（`State.ignite_marks`），这回合不能再发动
   （`State.ignite_once`）；「发动的回合不能攻击」的攻击过就不能发动（`State.ignite_attacked`），
   发动之后也不能再攻击（`State.ignite_marks`）。
-* **战斗伤害**（攻击力、守备力是伤害计算时的数值 `State.atkOf`、`State.defOf`，包括装备卡、场地魔法的修正）：
-  攻击表示之间，攻击力高的一方破坏对方并造成差值的伤害（`State.fight_attack`）；
+* **诱发即时效果**：有优先权的一方（哪一方的回合都可以，开放状态下只有回合玩家）发动自己场上表侧表示的怪兽的
+  诱发即时效果，必须满足时点，不能连锁到反击陷阱上，加入连锁之后另一方得到优先权（`State.step_quick`）；
+  「1 回合 1 次」的这回合不能再发动（`State.quickEffect_once`，发动之后记下来：`State.quickEffect_marks`），
+  「对方回合才能发动」的回合玩家不能发动（`State.quickEffect_oppTurn`），「这张卡被攻击时」只有这只怪兽被攻击时
+  才能发动（`State.quickEffect_attacked`）；代价是解放这张卡的，发动之后它离开了怪兽区（`State.quickEffect_marks`）。
+  雷魔神-桑迦的效果让攻击的怪兽这次伤害计算时攻击力变成 0（`State.resolve_zeroAttacker`、`State.battleAtk_zero`），
+  之后再结算的攻击力修正照样加减（`State.battleAtk_some`），于是它攻击攻击表示的怪兽时通常被反杀
+  （`State.fight_attack_lose`）。
+* **战斗伤害**（攻击力、守备力是伤害计算时的数值 `State.atkOf`、`State.defOf`，包括装备卡、场地魔法的修正；
+  攻击的怪兽的攻击力是 `State.battleAtk`，通常就是 `State.atkOf`：`State.battleAtk_eq`）：
+  攻击表示之间，攻击力高的一方破坏对方并造成差值的伤害（`State.fight_attack`），低的话自己的怪兽被破坏、
+  自己受到差值的伤害（`State.fight_attack_lose`）；
   攻击守备表示的怪兽，没有贯穿（自己的能力或者装备卡给的）就不给对方造成战斗伤害（`State.fight_defense_no_damage`），
   有贯穿时造成攻击力超过守备力的数值（`State.fight_piercing`），攻击力低于守备力时自己受到差值的伤害
   （`State.fight_rebound`）；对方场上有怪兽时，只有能直接攻击的怪兽才能直接攻击（`State.direct_attack_cond`）。
@@ -400,6 +410,14 @@ theorem State.resolve_frame (s : State) (who : Side) (e : Effect) (r : Option Re
     split
     · exact State.Frame.setBattle (State.Frame.refl _)
     · frame_tac
+  | zeroAttacker =>
+    rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
+      try frame_tac
+    split
+    · split
+      · exact State.Frame.setBattle (State.Frame.refl _)
+      · frame_tac
+    · frame_tac
   | removeAttacker banish burn =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       try frame_tac
@@ -632,14 +650,18 @@ theorem State.normalSummon_facts {s x : State} {i : Nat} {ts : List Nat} {pos : 
   · contradiction
 
 /-- 支付起动效果的代价（用掉「1 回合 1 次」、解放）不改变框架 -/
-theorem State.payIgn_frame (s : State) (i : Nat) (g : IgnAbility) (ts : List Nat) : s.Frame (s.payIgn i g ts) := by
-  unfold State.payIgn
+theorem State.payCost_frame (s : State) (who : Side) (i : Nat) (use : Monster → Monster) (ts : List Nat) :
+    s.Frame (s.payCost who i use ts) := by
+  unfold State.payCost
   refine State.Frame.detach (State.Frame.toGrave (State.Frame.modifyPlayer (fun p => ⟨rfl, fun h => h, ?_⟩)
     (State.Frame.modifyPlayer (fun p => ⟨rfl, fun h => h, ?_⟩) (State.Frame.refl s))))
   · have := length_pickIdxs_add_dropIdxs ts p.monsters 0
     show (dropIdxs ts p.monsters).length ≤ p.monsters.length
     omega
   · simp [length_updateAt]
+
+theorem State.payIgn_frame (s : State) (i : Nat) (g : IgnAbility) (ts : List Nat) : s.Frame (s.payIgn i g ts) :=
+  State.payCost_frame s .mine i g.use ts
 
 /-- **起动效果的发动**：只能在主要阶段、开放状态下进行；之后打开响应窗口，对方先得到优先权，
 没有待处理的诱发效果；连锁上加了一环咒文速度 1 的效果（它是怪兽的效果，和诱发效果一样记成 `trig`） -/
@@ -665,6 +687,39 @@ theorem State.ignite_spec {s x : State} {i : Nat} {ts : List Nat} {t : Option Ta
             exact ⟨hf.toKeeps.trans (State.Keeps.of_eq rfl rfl rfl rfl), hok.1.1.1.1.1.1.1,
               hok.1.1.1.1.1.1.2, rfl, rfl, rfl, hf.resolving, _, by rw [hf.chain], rfl, rfl, rfl,
               fun p hp => by simpa using (List.mem_filter.1 hp).2⟩
+          · contradiction
+        · contradiction
+      · contradiction
+    · contradiction
+  · contradiction
+
+/-- **诱发即时效果的发动**：有优先权的一方（开放状态下只有回合玩家）在咒文速度 2 以下的连锁上发动，
+之后有响应窗口，另一方得到优先权，没有待处理的诱发效果；连锁上加了一环咒文速度 2 的怪兽效果
+（作为代价解放的这张卡诱发的效果放在这一环上，没有会错过时点的） -/
+theorem State.quickEffect_spec {s x : State} {i : Nat} {t : Option Target}
+    (h : s.quickEffect i t = some x) :
+    s.Keeps x ∧ (s.window.isSome = true ∨ s.priority = .mine) ∧ s.topSpeed ≤ 2 ∧ x.pending = [] ∧
+      x.window = some (s.window.getD .activation) ∧ x.priority = s.priority.other ∧ x.passes = 0 ∧
+      x.resolving = s.resolving ∧
+      ∃ l, x.chain = l :: s.chain ∧ l.speed = 2 ∧ l.trig = none ∧ l.who = s.priority ∧ l.card = none ∧
+        ∀ p ∈ l.after, p.misses = false := by
+  unfold State.quickEffect at h
+  dsimp only at h
+  split at h
+  · rename_i m _
+    split at h
+    · rename_i q _
+      split at h
+      · rename_i hok
+        simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq] at hok
+        split at h
+        · split at h
+          · simp only [Option.some.injEq] at h
+            subst h
+            have hf := State.payCost_frame s s.priority i q.use (q.tributes i)
+            exact ⟨hf.toKeeps.trans (State.Keeps.of_eq rfl rfl rfl rfl), hok.1.1.1.1.1.1,
+              hok.1.2, rfl, rfl, rfl, rfl, hf.resolving, _, by unfold State.payQuick; rw [hf.chain], rfl, rfl, rfl,
+              rfl, fun p hp => by simpa using (List.mem_filter.1 hp).2⟩
           · contradiction
         · contradiction
       · contradiction
@@ -800,7 +855,7 @@ theorem State.pendStep_keeps {s x : State} {p : Pend} {ps : List Pend} {a : Acti
 
 /-- 回合玩家在开放状态下的动作（召唤、盖放、改变表示形式、攻击、进入别的阶段） -/
 def Action.isTurn : Action → Bool
-  | .pass | .activate _ _ | .activateSet _ _ | .trigger _ _ | .choose _ => false
+  | .pass | .activate _ _ | .activateSet _ _ | .quick _ _ | .trigger _ _ | .choose _ => false
   | _ => true
 
 /-- 回合玩家的动作只能在开放状态下、没有待处理的诱发效果时进行 -/
@@ -845,6 +900,7 @@ theorem State.step_facts {s s' : State} {a : Action} (h : s.step a = some s') : 
   | pass => rw [hm] at hc; exact (State.pass_keeps hc).facts rfl rfl
   | activate i t => rw [hm] at hc; exact (State.activateFrom_keeps hc).facts rfl rfl
   | activateSet i t => rw [hm] at hc; exact (State.activateFrom_keeps hc).facts rfl rfl
+  | quick i t => rw [hm] at hc; exact (State.quickEffect_spec hc).1.facts rfl rfl
   | trigger k t => rw [hm] at hc; simp [State.stepMain] at hc
   | choose t => rw [hm] at hc; simp [State.stepMain] at hc
   | ignite i ts t =>
@@ -1243,6 +1299,31 @@ theorem State.pushLink_WF {s : State} {fromHand : Bool} {i : Nat} {c : Card} {e 
       rw [hch] at this
       contradiction
 
+theorem State.quickEffect_WF {s x : State} {i : Nat} {t : Option Target} (hs : s.WF)
+    (h : s.quickEffect i t = some x) : x.WF := by
+  obtain ⟨-, -, hsp, hp, hw, -, -, -, l, hch, hl, htr, -, -, -⟩ := State.quickEffect_spec h
+  refine ⟨fun h' => by simp [hw] at h', ?_, ?_, fun _ h' => absurd hp h', fun _ => by simp [hw]⟩
+  · rw [hch]
+    refine List.Pairwise.cons ?_ hs.chain
+    intro l' hl'
+    refine ⟨?_, Or.inl (by omega)⟩
+    have hok := hs.chain
+    cases hc : s.chain with
+    | nil => rw [hc] at hl'; contradiction
+    | cons hd tl =>
+      rw [hc] at hl' hok
+      have htop : s.topSpeed = hd.speed := by simp [State.topSpeed, hc]
+      simp only [List.mem_cons] at hl'
+      rcases hl' with rfl | hl'
+      · omega
+      · have := ((List.pairwise_cons.mp hok).1 l' hl').1
+        omega
+  · intro l' hl' htr'
+    rw [hch, List.mem_cons] at hl'
+    rcases hl' with rfl | hl'
+    · simp [htr] at htr'
+    · exact hs.trigSpeed l' hl' htr'
+
 theorem State.activateFrom_WF {s x : State} {fromHand : Bool} {i : Nat} {t : Option Target}
     (hs : s.WF) (hp : s.pending = []) (h : s.activateFrom fromHand i t = some x) : x.WF := by
   unfold State.activateFrom at h
@@ -1333,7 +1414,7 @@ theorem State.turnAction_ctl {s x : State} {a : Action} (hp : s.pending = []) (h
       subst h
       exact ⟨rfl, fun _ => ⟨rfl, by simp [State.hasPending, hp]⟩⟩
     · contradiction
-  | pass | activate _ _ | activateSet _ _ | trigger _ _ | choose _ => simp [State.turnAction] at h
+  | pass | activate _ _ | activateSet _ _ | quick _ _ | trigger _ _ | choose _ => simp [State.turnAction] at h
 
 @[simp] theorem State.toGrave_resolving (s : State) (side : Side) (ms : List Monster) (b : Bool) :
     (s.toGrave side ms b).resolving = s.resolving := by simp [State.toGrave, State.addPending]
@@ -1394,7 +1475,7 @@ theorem State.turnAction_resolving {s x : State} {a : Action} (h : s.turnAction 
       subst h
       rfl
     · contradiction
-  | pass | activate _ _ | activateSet _ _ | trigger _ _ | choose _ => simp [State.turnAction] at h
+  | pass | activate _ _ | activateSet _ _ | quick _ _ | trigger _ _ | choose _ => simp [State.turnAction] at h
 
 theorem State.WF.afterPend {t : State} (h : t.WF) : t.afterPend.WF := by
   unfold State.afterPend
@@ -1497,6 +1578,7 @@ theorem State.step_WF {s s' : State} {a : Action} (hs : s.WF) (h : s.step a = so
     | pass => exact State.pass_WF hs hc
     | activate i t => exact State.activateFrom_WF hs hp hc
     | activateSet i t => exact State.activateFrom_WF hs hp hc
+    | quick i t => exact State.quickEffect_WF hs hc
     | trigger k t => simp [State.stepMain] at hc
     | choose t => simp [State.stepMain] at hc
     | ignite i ts t =>
@@ -1846,7 +1928,7 @@ theorem State.normalSummon_misses {s x : State} {i : Nat} {ts : List Nat} {pos :
 theorem State.ignite_cond {s x : State} {i : Nat} {ts : List Nat} {t : Option Target}
     (h : s.ignite i ts t = some x) :
     ∃ m g, s.me.monsters[i]? = some m ∧ m.spec.ignition = some g ∧ m.faceUp = true ∧ g.ok = true ∧
-      (g.once = true → m.ignUsed = false) ∧ (g.noAttack = true → m.attacks = 0) ∧
+      (g.once = true → m.onceUsed = false) ∧ (g.noAttack = true → m.attacks = 0) ∧
       s.me.locked.contains m.name = false ∧ s.ignTributesOk i g.cost ts = true ∧
       x.me = (s.payIgn i g ts).me := by
   unfold State.ignite at h
@@ -1880,7 +1962,7 @@ theorem State.step_ignite {s s' : State} {i : Nat} {ts : List Nat} {t : Option T
     (h : s.step (.ignite i ts t) = some s') :
     s.isMain = true ∧ s.window = none ∧ s.pending = [] ∧ s.priority = .mine ∧
     (∃ m g, s.me.monsters[i]? = some m ∧ m.spec.ignition = some g ∧ m.faceUp = true ∧
-      (g.once = true → m.ignUsed = false) ∧ (g.noAttack = true → m.attacks = 0) ∧
+      (g.once = true → m.onceUsed = false) ∧ (g.noAttack = true → m.attacks = 0) ∧
       s.me.locked.contains m.name = false ∧ s.ignTributesOk i g.cost ts = true) ∧
     s'.window = some .activation ∧ s'.priority = .opp ∧ s'.pending = [] ∧
     ∃ l, s'.chain = [l] ∧ l.speed = 1 ∧ l.who = .mine ∧ ∀ p ∈ l.after, p.misses = false := by
@@ -1894,7 +1976,7 @@ theorem State.step_ignite {s s' : State} {i : Nat} {ts : List Nat} {t : Option T
 
 /-- **「1 回合 1 次」**：这回合用过起动效果的怪兽不能再发动 -/
 theorem State.ignite_once {s : State} {i : Nat} {ts : List Nat} {t : Option Target} {m : Monster} {g : IgnAbility}
-    (hm : s.me.monsters[i]? = some m) (hg : m.spec.ignition = some g) (ho : g.once = true) (hu : m.ignUsed = true) :
+    (hm : s.me.monsters[i]? = some m) (hg : m.spec.ignition = some g) (ho : g.once = true) (hu : m.onceUsed = true) :
     s.ignite i ts t = none := by
   simp [State.ignite, hm, hg, ho, hu]
 
@@ -1930,16 +2012,164 @@ theorem mem_dropIdxs_of_getElem? {α : Type} (idxs : List Nat) : ∀ (l : List �
 theorem State.ignite_marks {s x : State} {i : Nat} {ts : List Nat} {t : Option Target}
     (h : s.ignite i ts t = some x) (hi : i ∉ ts) :
     ∃ m g, s.me.monsters[i]? = some m ∧ m.spec.ignition = some g ∧
-      ∃ m' ∈ x.me.monsters, m'.id = m.id ∧ (g.once = true → m'.ignUsed = true) ∧
+      ∃ m' ∈ x.me.monsters, m'.id = m.id ∧ (g.once = true → m'.onceUsed = true) ∧
         (g.noAttack = true → m'.attacks = m'.spec.maxAttacks) := by
   obtain ⟨m, g, hm, hg, -, -, -, -, -, -, hx⟩ := State.ignite_cond h
   refine ⟨m, g, hm, hg, g.use m, ?_, rfl, fun ho => by simp [IgnAbility.use, ho],
     fun hn => by simp [IgnAbility.use, hn]⟩
   have : (s.payIgn i g ts).me.monsters = dropIdxs ts (updateAt g.use s.me.monsters i) := by
-    simp [State.payIgn, State.detach, State.dropSpellTraps, State.toGrave, State.addPending, State.modifyPlayer,
+    simp [State.payIgn, State.payCost, State.detach, State.dropSpellTraps, State.toGrave, State.addPending, State.modifyPlayer,
       Side.other]
   rw [hx, this]
   exact mem_dropIdxs_of_getElem? ts _ 0 i _ (by rw [getElem?_updateAt_self, hm]; rfl) (by simpa using hi)
+
+/-! ## 诱发即时效果 -/
+
+theorem State.quickEffect_cond {s x : State} {i : Nat} {t : Option Target}
+    (h : s.quickEffect i t = some x) :
+    ∃ m q, (s.player s.priority).monsters[i]? = some m ∧ m.spec.quick = some q ∧ m.faceUp = true ∧
+      q.ok = true ∧ (q.once = true → m.onceUsed = false) ∧ s.quickOk s.priority m q = true ∧
+      (s.player s.priority).locked.contains m.name = false ∧
+      x.me = (s.payQuick s.priority i q).me ∧ x.opp = (s.payQuick s.priority i q).opp := by
+  unfold State.quickEffect at h
+  dsimp only at h
+  cases hm : (s.player s.priority).monsters[i]? with
+  | none => simp [hm] at h
+  | some m =>
+    rw [hm] at h
+    simp only at h
+    cases hq : m.spec.quick with
+    | none => simp [hq] at h
+    | some q =>
+      rw [hq] at h
+      simp only at h
+      split at h
+      · rename_i hok
+        simp only [Bool.and_eq_true] at hok
+        obtain ⟨⟨⟨⟨⟨⟨-, h2⟩, h3⟩, h4⟩, h5⟩, -⟩, h7⟩ := hok
+        split at h
+        · split at h
+          · simp only [Option.some.injEq] at h
+            subst h
+            exact ⟨m, q, rfl, hq, h2, h3, fun ho => by simpa [ho] using h4, h5, by simpa using h7, rfl, rfl⟩
+          · contradiction
+        · contradiction
+      · contradiction
+
+/-- **诱发即时效果的发动**：有优先权的一方（哪一方的回合都可以；开放状态下只有回合玩家）在没有待处理的诱发效果、
+连锁没有停下来的时候，发动自己场上表侧表示的怪兽的诱发即时效果。必须满足时点（`State.quickOk`：卡上写的时点，
+「对方回合」只有对手能发动，「这张卡被攻击时」）；不能连锁到反击陷阱（咒文速度 3）上；
+「1 回合 1 次」的这回合没有发动过；不能被「这回合不能发动同名卡」限制；效果是「安全」的（`QuickAbility.ok`）。
+发动之后加入连锁（咒文速度 2），另一方得到优先权；作为代价解放的这张卡的「……时，可以……」错过时点，
+其他的效果在连锁结算之后才处理 -/
+theorem State.step_quick {s s' : State} {i : Nat} {t : Option Target}
+    (h : s.step (.quick i t) = some s') :
+    s.pending = [] ∧ s.resolving = none ∧ (s.window.isSome = true ∨ s.priority = .mine) ∧ s.topSpeed ≤ 2 ∧
+    (∃ m q, (s.player s.priority).monsters[i]? = some m ∧ m.spec.quick = some q ∧ m.faceUp = true ∧
+      q.ok = true ∧ (q.once = true → m.onceUsed = false) ∧ s.quickOk s.priority m q = true ∧
+      (s.player s.priority).locked.contains m.name = false) ∧
+    s'.window.isSome = true ∧ s'.priority = s.priority.other ∧ s'.pending = [] ∧
+    ∃ l, s'.chain = l :: s.chain ∧ l.speed = 2 ∧ l.who = s.priority ∧ ∀ p ∈ l.after, p.misses = false := by
+  have hc := State.step_core h
+  cases hr : s.resolving with
+  | some neg => simp [State.stepCore, hr] at hc
+  | none =>
+  cases hp : s.pending with
+  | cons p ps =>
+    rw [State.stepCore_cons hr hp] at hc
+    simp [State.pendStep] at hc
+  | nil =>
+    rw [State.stepCore_nil hr hp] at hc
+    simp only [State.stepMain] at hc
+    obtain ⟨-, hwm, hsp, hpe, hw, hpr, -, -, l, hl, hls, -, hwho, -, haf⟩ := State.quickEffect_spec hc
+    obtain ⟨m, q, hm, hq, h3, h4, h5, h6, h7, -, -⟩ := State.quickEffect_cond hc
+    exact ⟨rfl, rfl, hwm, hsp, ⟨m, q, hm, hq, h3, h4, h5, h6, h7⟩, by rw [hw]; rfl, hpr, hpe, l, hl, hls, hwho, haf⟩
+
+/-- **「1 回合 1 次」**：这回合用过诱发即时效果的怪兽不能再发动 -/
+theorem State.quickEffect_once {s : State} {i : Nat} {t : Option Target} {m : Monster} {q : QuickAbility}
+    (hm : (s.player s.priority).monsters[i]? = some m) (hq : m.spec.quick = some q) (ho : q.once = true)
+    (hu : m.onceUsed = true) : s.quickEffect i t = none := by
+  simp [State.quickEffect, hm, hq, ho, hu]
+
+/-- **「对方回合才能发动」**（魔力吸收球体、雷魔神-桑迦）：回合玩家不能发动 -/
+theorem State.quickEffect_oppTurn {s : State} {i : Nat} {t : Option Target} {m : Monster} {q : QuickAbility}
+    (hp : s.priority = .mine) (hm : s.me.monsters[i]? = some m) (hq : m.spec.quick = some q)
+    (ho : q.oppTurn = true) : s.quickEffect i t = none := by
+  simp [State.quickEffect, State.quickOk, State.player, hp, hm, hq, ho]
+
+/-- **「这张卡被攻击时」**（雷魔神-桑迦）：不是这只怪兽被攻击的话不能发动 -/
+theorem State.quickEffect_attacked {s : State} {i : Nat} {t : Option Target} {m : Monster} {q : QuickAbility}
+    (hm : (s.player s.priority).monsters[i]? = some m) (hq : m.spec.quick = some q) (ha : q.attacked = true)
+    (hb : ∀ b, s.battle = some b → b.target ≠ some m.id) : s.quickEffect i t = none := by
+  have : s.quickOk s.priority m q = false := by
+    unfold State.quickOk
+    cases hbt : s.battle with
+    | none => simp [ha]
+    | some b => simp [ha, hb b hbt]
+  simp [State.quickEffect, hm, hq, this]
+
+theorem dropIdxs_single_lt {α : Type} (i : Nat) : ∀ (l : List α) (b : Nat), i < b → dropIdxs [i] l b = l
+  | [], _, _ => rfl
+  | x :: xs, b, h => by
+    have hb : b ≠ i := by omega
+    simp only [dropIdxs, List.mem_singleton, hb, ↓reduceIte, dropIdxs_single_lt i xs (b + 1) (by omega)]
+
+theorem length_dropIdxs_single {α : Type} (i : Nat) : ∀ (l : List α) (b : Nat), b ≤ i → i < b + l.length →
+    (dropIdxs [i] l b).length + 1 = l.length
+  | [], _, _, h => by simp at h; omega
+  | x :: xs, b, h1, h2 => by
+    simp only [dropIdxs, List.mem_singleton]
+    by_cases hb : b = i
+    · simp only [hb, ↓reduceIte, dropIdxs_single_lt i xs (i + 1) (by omega), List.length_cons]
+    · have := length_dropIdxs_single i xs (b + 1) (by omega) (by simp at h2; omega)
+      simp only [hb, ↓reduceIte, List.length_cons]
+      omega
+
+/-- 发动之后：代价是解放这张卡的话，它离开了怪兽区（怪兽区少了一只）；否则它还在场上，
+「1 回合 1 次」的记下了「这回合用过了」 -/
+theorem State.quickEffect_marks {s x : State} {i : Nat} {t : Option Target}
+    (h : s.quickEffect i t = some x) :
+    ∃ m q, (s.player s.priority).monsters[i]? = some m ∧ m.spec.quick = some q ∧
+      (q.tribute = true → (x.player s.priority).monsters.length + 1 = (s.player s.priority).monsters.length) ∧
+      (q.tribute = false → ∃ m' ∈ (x.player s.priority).monsters, m'.id = m.id ∧
+        (q.once = true → m'.onceUsed = true)) := by
+  obtain ⟨m, q, hm, hq, -, -, -, -, -, hme, hopp⟩ := State.quickEffect_cond h
+  have hx : (x.player s.priority).monsters =
+      dropIdxs (q.tributes i) (updateAt q.use (s.player s.priority).monsters i) := by
+    generalize s.priority = who at hme hopp ⊢
+    cases who <;>
+      simp [State.player, hme, hopp, State.payQuick, State.payCost, State.detach, State.dropSpellTraps,
+        State.toGrave, State.addPending, State.modifyPlayer, Side.other]
+  have hi := lt_length_of_getElem? hm
+  refine ⟨m, q, hm, hq, fun ht => ?_, fun ht => ⟨q.use m, ?_, rfl, fun ho => by simp [QuickAbility.use, ho]⟩⟩
+  · rw [hx, show q.tributes i = [i] by simp [QuickAbility.tributes, ht]]
+    have := length_dropIdxs_single i (updateAt q.use (s.player s.priority).monsters i) 0 (Nat.zero_le _)
+      (by rw [length_updateAt]; omega)
+    rw [length_updateAt] at this
+    exact this
+  · rw [hx, show q.tributes i = [] by simp [QuickAbility.tributes, ht]]
+    exact mem_dropIdxs_of_getElem? [] _ 0 i _ (by rw [getElem?_updateAt_self, hm]; rfl) (by simp)
+
+/-- **雷魔神-桑迦的效果**：以攻击的怪兽为对象结算，记下它现在的攻击力 -/
+theorem State.resolve_zeroAttacker (s : State) (who : Side) (b : Attack) (a : Monster) (hb : s.battle = some b)
+    (ha : s.me.monster? b.attacker = some a) :
+    s.resolve who .zeroAttacker (some (.monster b.attacker)) =
+      { s with battle := some { b with zeroAtk := some (s.atkOf .mine a) } } := by
+  simp [State.resolve, hb, ha]
+
+/-- 结算之后，这次伤害计算时攻击的怪兽的攻击力是 0 -/
+theorem State.battleAtk_zero (s : State) (who : Side) (b : Attack) (a : Monster) (hb : s.battle = some b)
+    (ha : s.me.monster? b.attacker = some a) :
+    (s.resolve who .zeroAttacker (some (.monster b.attacker))).battleAtk
+      { b with zeroAtk := some (s.atkOf .mine a) } a = 0 := by
+  rw [State.resolve_zeroAttacker s who b a hb ha]
+  exact Nat.sub_self _
+
+/-- 之后再有攻击力的修正的话照样加减：伤害计算时的攻击力是那时的攻击力减去桑迦的效果结算时的攻击力
+（真实的规则：先变成 0，之后的修正加在 0 上面） -/
+theorem State.battleAtk_some (s : State) (b : Attack) (a : Monster) (z : Nat) (hz : b.zeroAtk = some z) :
+    s.battleAtk b a = s.atkOf .mine a - z := by
+  simp [State.battleAtk, hz]
 
 /-! ## 战斗伤害 -/
 
@@ -2040,6 +2270,10 @@ theorem State.defOf_flipTo (s : State) (side : Side) (id : Nat) (pos : Position)
     (s.flipTo side id pos).defOf who m = s.defOf who m := by
   simp only [State.defOf, State.mods_flipTo]
 
+theorem State.battleAtk_flipTo (s : State) (side : Side) (id : Nat) (pos : Position) (b : Attack) (a : Monster) :
+    (s.flipTo side id pos).battleAtk b a = s.battleAtk b a := by
+  simp only [State.battleAtk, State.atkOf_flipTo]
+
 theorem State.piercingOf_flipTo (s : State) (side : Side) (id : Nat) (pos : Position) (who : Side)
     (m : Monster) : (s.flipTo side id pos).piercingOf who m = s.piercingOf who m := by
   simp only [State.piercingOf, State.mods_flipTo]
@@ -2073,13 +2307,25 @@ theorem State.hurt_mine_lp (s : State) (b : Attack) (n : Nat) :
   cases h2 : s.me.noBattleDamage <;>
     simp [State.hurt, State.player, State.modifyPlayer, Player.damage, h2]
 
+/-- 伤害计算时攻击的怪兽的攻击力：通常是 `State.atkOf`（原本的攻击力加上突进、装备卡、场地魔法这些修正） -/
+theorem State.battleAtk_eq (s : State) (b : Attack) (a : Monster) (hz : b.zeroAtk = none) :
+    s.battleAtk b a = s.atkOf .mine a := by
+  simp [State.battleAtk, hz]
+
 /-- **攻击表示之间的战斗**：攻击力高的一方破坏对方的怪兽，差值是对方受到的战斗伤害。
-攻击力是伤害计算时的数值 `State.atkOf`（原本的攻击力加上突进、装备卡、场地魔法这些修正）。 -/
+攻击的怪兽的攻击力是伤害计算时的数值 `State.battleAtk`（见 `State.battleAtk_eq`；雷魔神-桑迦的效果让它变成 0）。 -/
 theorem State.fight_attack (s : State) (b : Attack) (a d : Monster) (hpos : d.pos = .attack)
-    (hlt : s.atkOf .opp d < s.atkOf .mine a) (hb : b.noDamage = false)
+    (hlt : s.atkOf .opp d < s.battleAtk b a) (hb : b.noDamage = false)
     (hn : s.opp.noBattleDamage = false) :
-    (s.fight b a d).opp.lp = s.opp.lp - (s.atkOf .mine a - s.atkOf .opp d) := by
+    (s.fight b a d).opp.lp = s.opp.lp - (s.battleAtk b a - s.atkOf .opp d) := by
   simp [State.fight, hpos, hlt, State.hurt_opp_lp, State.battleDestroy_opp, hb, hn]
+
+/-- **攻击表示之间的战斗（被反杀）**：攻击的怪兽攻击力低的话，自己的怪兽被破坏，差值是自己受到的战斗伤害 -/
+theorem State.fight_attack_lose (s : State) (b : Attack) (a d : Monster) (hpos : d.pos = .attack)
+    (hlt : s.battleAtk b a < s.atkOf .opp d) (hn : s.me.noBattleDamage = false) :
+    (s.fight b a d).me.lp = s.me.lp - (s.atkOf .opp d - s.battleAtk b a) := by
+  have hnot : ¬ s.atkOf .opp d < s.battleAtk b a := by omega
+  simp [State.fight, hpos, hlt, hnot, State.hurt_mine_lp, State.battleDestroy_me, hn]
 
 /-- **攻击守备表示的怪兽**：没有贯穿（自己的能力或者装备卡给的）的话，不管胜负都不给对方造成战斗伤害 -/
 theorem State.fight_defense_no_damage (s : State) (b : Attack) (a d : Monster) (hpos : d.pos ≠ .attack)
@@ -2096,25 +2342,25 @@ theorem State.fight_defense_no_damage (s : State) (b : Attack) (a d : Monster) (
 
 /-- **贯穿**：攻击力超过守备力的部分作为战斗伤害。守备力是里侧的怪兽翻开之后的数值。 -/
 theorem State.fight_piercing (s : State) (b : Attack) (a d : Monster) (hpos : d.pos ≠ .attack)
-    (hp : s.piercingOf .mine a = true) (hlt : s.defOf .opp { d with pos := .defense } < s.atkOf .mine a)
+    (hp : s.piercingOf .mine a = true) (hlt : s.defOf .opp { d with pos := .defense } < s.battleAtk b a)
     (hb : b.noDamage = false) (hn : s.opp.noBattleDamage = false) :
-    (s.fight b a d).opp.lp = s.opp.lp - (s.atkOf .mine a - s.defOf .opp { d with pos := .defense }) := by
+    (s.fight b a d).opp.lp = s.opp.lp - (s.battleAtk b a - s.defOf .opp { d with pos := .defense }) := by
   cases hd : d.pos with
   | attack => exact absurd hd hpos
   | _ =>
-    simp [State.fight, hd, hlt, hp, State.atkOf_flipTo, State.defOf_flipTo,
+    simp [State.fight, hd, hlt, hp, State.battleAtk_flipTo, State.defOf_flipTo,
       State.piercingOf_flipTo, State.hurt_opp_lp, State.battleDestroy_opp, State.flipTo_opp,
       hb, hn]
 
 /-- **反弹伤害**：攻击力低于对方守备力时，差值是自己受到的战斗伤害 -/
 theorem State.fight_rebound (s : State) (b : Attack) (a d : Monster) (hpos : d.pos ≠ .attack)
-    (hlt : s.atkOf .mine a < s.defOf .opp { d with pos := .defense }) (hn : s.me.noBattleDamage = false) :
-    (s.fight b a d).me.lp = s.me.lp - (s.defOf .opp { d with pos := .defense } - s.atkOf .mine a) := by
-  have hnot : ¬ s.defOf .opp { d with pos := .defense } < s.atkOf .mine a := by omega
+    (hlt : s.battleAtk b a < s.defOf .opp { d with pos := .defense }) (hn : s.me.noBattleDamage = false) :
+    (s.fight b a d).me.lp = s.me.lp - (s.defOf .opp { d with pos := .defense } - s.battleAtk b a) := by
+  have hnot : ¬ s.defOf .opp { d with pos := .defense } < s.battleAtk b a := by omega
   cases hd : d.pos with
   | attack => exact absurd hd hpos
   | _ =>
-    simp [State.fight, hd, hlt, hnot, State.atkOf_flipTo, State.defOf_flipTo,
+    simp [State.fight, hd, hlt, hnot, State.battleAtk_flipTo, State.defOf_flipTo,
       State.hurt_mine_lp, State.flipTo_opp, hn]
 
 /-- **栗子球、和睦的使者（不受伤害）**：这次战斗不受伤害，或者对方这回合不受战斗伤害的话，

@@ -13,10 +13,11 @@ import YuGiOh.Basic
 * 手坑（效果是从手卡丢弃发动的一个诱发即时效果）：2 张；
 * 效果是一个诱发效果（`TrigAbility`）的效果怪兽：28 张（反转效果、召唤成功时、被战斗破坏时、从场上送去墓地时）；
 * 效果是一个起动效果（`IgnAbility`）的效果怪兽：15 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……）；
+* 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：6 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦……）；
 * 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：66 张（通常、速攻、永续、装备、场地魔法）；
 * 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：17 张（通常、反击、永续陷阱）。
 
-手坑、诱发效果、起动效果、魔法和陷阱要求英文效果文本**整段**符合一个模板（比如「Draw 2 cards.」）。
+手坑、诱发效果、起动效果、诱发即时效果、魔法和陷阱要求英文效果文本**整段**符合一个模板（比如「Draw 2 cards.」）。
 每张卡的标识符由英文名转成驼峰式，`name` 字段是中文名。完整的统计见 `data/yugioh/COVERAGE.md`。
 -/
 
@@ -31,6 +32,14 @@ def c30000YearWhiteTurtle : Card :=
 /-- 彩虹鱼（7 Colored Fish）· 水属性 · 鱼族 · 4 星 · 攻 1800 / 守 800 · 通常怪兽 · 密码 23771716 -/
 def c7ColoredFish : Card :=
   { name := "彩虹鱼", kind := .monster { level := 4, atk := 1800, dfn := 800, race := .fish, attr := .water } }
+
+/-- 陷阱处理班 A组（A-Team: Trap Disposal Unit）· 炎属性 · 机械族 · 2 星 · 攻 300 / 守 400 · 效果怪兽 · 密码 13026402 · 诱发即时效果
+
+这个效果可以在对方回合使用。对方发动陷阱时，可以把表侧表示的这张卡作祭品，陷阱的发动无效并且破坏。
+
+This effect can be used during either player's turn. When your opponent activates a Trap Card, Tribute this face-up card to negate the activation of the Trap Card and destroy it. -/
+def aTeamTrapDisposalUnit : Card :=
+  { name := "陷阱处理班 A组", kind := .monster { level := 2, atk := 300, dfn := 400, race := .machine, attr := .fire, quick := some { trigger := .oppTrap, effect := .negateActivation false, tribute := true } } }
 
 /-- 绝对的王者-大盗掠龙（Absolute King - Megaplunder）· 地属性 · 恐龙族 · 6 星 · 攻 2000 / 守 1500 · 通常怪兽 · 密码 27553701 -/
 def absoluteKingMegaplunder : Card :=
@@ -1272,6 +1281,14 @@ def kappaAvenger : Card :=
 def kattapillar : Card :=
   { name := "青虫", kind := .monster { level := 1, atk := 250, dfn := 300, race := .insect, attr := .earth } }
 
+/-- 风魔神-修迦（Kazejin）· 风属性 · 魔法师族 · 7 星 · 攻 2400 / 守 2200 · 效果怪兽 · 密码 62340868 · 诱发即时效果
+
+①：只在这张卡在场上表侧表示存在才有1次，这张卡被攻击的伤害计算时，以1只攻击怪兽为对象才能发动。那只攻击怪兽的攻击力变成0。
+
+Once while face-up on the field, during damage calculation in your opponent's turn, if this card is being attacked (Quick Effect): You can target the attacking monster; make that target's ATK 0 during damage calculation only. -/
+def kazejin : Card :=
+  { name := "风魔神-修迦", kind := .monster { level := 7, atk := 2400, dfn := 2200, race := .spellcaster, attr := .wind, quick := some { trigger := .damageCalc, effect := .zeroAttacker, once := true, oppTurn := true, attacked := true } } }
+
 /-- 心钥妖精（Key Mace）· 光属性 · 天使族 · 1 星 · 攻 400 / 守 300 · 通常怪兽 · 密码 1929294 -/
 def keyMace : Card :=
   { name := "心钥妖精", kind := .monster { level := 1, atk := 400, dfn := 300, race := .fairy, attr := .light } }
@@ -1495,6 +1512,14 @@ def manEatingPlant : Card :=
 /-- 食人宝石箱（Man-Eating Treasure Chest）· 暗属性 · 恶魔族 · 4 星 · 攻 1600 / 守 1000 · 通常怪兽 · 密码 13723605 -/
 def manEatingTreasureChest : Card :=
   { name := "食人宝石箱", kind := .monster { level := 4, atk := 1600, dfn := 1000, race := .fiend, attr := .dark } }
+
+/-- 魔力吸收球体（Maryokutai）· 水属性 · 水族 · 3 星 · 攻 900 / 守 900 · 效果怪兽 · 密码 71466592 · 诱发即时效果
+
+对方把魔法卡发动时，可以把自己场上表侧表示存在的这张卡解放，那个发动无效并破坏。这个效果在对方回合才能发动。
+
+During your opponent's turn, when your opponent activates a Spell Card (Quick Effect): You can Tribute this card; negate the activation, and if you do, destroy it. -/
+def maryokutai : Card :=
+  { name := "魔力吸收球体", kind := .monster { level := 3, atk := 900, dfn := 900, race := .aqua, attr := .water, quick := some { trigger := .oppSpell, effect := .negateActivation false, tribute := true, oppTurn := true } } }
 
 /-- 传说的剑豪 正树（Masaki the Legendary Swordsman）· 地属性 · 战士族 · 4 星 · 攻 1100 / 守 1100 · 通常怪兽 · 密码 44287299 -/
 def masakiTheLegendarySwordsman : Card :=
@@ -2036,6 +2061,14 @@ def saggiTheDarkClown : Card :=
 def sandStone : Card :=
   { name := "沙石怪", kind := .monster { level := 5, atk := 1300, dfn := 1600, race := .rock, attr := .earth } }
 
+/-- 雷魔神-桑迦（Sanga of the Thunder）· 光属性 · 雷族 · 7 星 · 攻 2600 / 守 2200 · 效果怪兽 · 密码 25955164 · 诱发即时效果
+
+①：只在这张卡在场上表侧表示存在才有1次，这张卡被攻击的伤害计算时，以1只攻击怪兽为对象才能发动。那只攻击怪兽的攻击力变成0。
+
+Once while face-up on the field, during damage calculation in your opponent's turn, if this card is being attacked (Quick Effect): You can target the attacking monster; make that target's ATK 0 during damage calculation only. -/
+def sangaOfTheThunder : Card :=
+  { name := "雷魔神-桑迦", kind := .monster { level := 7, atk := 2600, dfn := 2200, race := .thunder, attr := .light, quick := some { trigger := .damageCalc, effect := .zeroAttacker, once := true, oppTurn := true, attacked := true } } }
+
 /-- 科学特殊兵（Science Soldier）· 暗属性 · 战士族 · 3 星 · 攻 800 / 守 800 · 通常怪兽 · 密码 67532912 -/
 def scienceSoldier : Card :=
   { name := "科学特殊兵", kind := .monster { level := 3, atk := 800, dfn := 800, race := .warrior, attr := .dark } }
@@ -2271,6 +2304,14 @@ def stuffedAnimal : Card :=
 /-- 女夜魔骑士（Succubus Knight）· 暗属性 · 战士族 · 5 星 · 攻 1650 / 守 1300 · 通常怪兽 · 密码 55291359 -/
 def succubusKnight : Card :=
   { name := "女夜魔骑士", kind := .monster { level := 5, atk := 1650, dfn := 1300, race := .warrior, attr := .dark } }
+
+/-- 水魔神-斯迦（Suijin）· 水属性 · 水族 · 7 星 · 攻 2500 / 守 2400 · 效果怪兽 · 密码 98434877 · 诱发即时效果
+
+①：只在这张卡在场上表侧表示存在才有1次，这张卡被攻击的伤害计算时，以1只攻击怪兽为对象才能发动。那只攻击怪兽的攻击力变成0。
+
+Once while face-up on the field, during damage calculation in your opponent's turn, if this card is being attacked (Quick Effect): You can target the attacking monster; make that target's ATK 0 during damage calculation only. -/
+def suijin : Card :=
+  { name := "水魔神-斯迦", kind := .monster { level := 7, atk := 2500, dfn := 2400, race := .aqua, attr := .water, quick := some { trigger := .damageCalc, effect := .zeroAttacker, once := true, oppTurn := true, attacked := true } } }
 
 /-- 恶魔召唤（Summoned Skull）· 暗属性 · 恶魔族 · 6 星 · 攻 2500 / 守 1200 · 通常怪兽 · 密码 70781052 -/
 def summonedSkull : Card :=
@@ -2759,6 +2800,14 @@ def zanki : Card :=
 /-- 龙虾怪（Zarigun）· 水属性 · 水族 · 2 星 · 攻 600 / 守 700 · 通常怪兽 · 密码 10598400 -/
 def zarigun : Card :=
   { name := "龙虾怪", kind := .monster { level := 2, atk := 600, dfn := 700, race := .aqua, attr := .water } }
+
+/-- 零点守卫士（Zero Gardna）· 地属性 · 战士族 · 4 星 · 攻 0 / 守 0 · 效果怪兽 · 密码 93816465 · 诱发即时效果
+
+把这张卡解放发动。这个回合自己怪兽不会被战斗破坏，和对方怪兽的战斗发生的对自己的战斗伤害变成0。这个效果在对方回合也能发动。
+
+You can Tribute this card to activate its effect. If you do, monsters you control cannot be destroyed by battle, and you take no Battle Damage, during this turn. This effect can be activated during either player's turn. -/
+def zeroGardna : Card :=
+  { name := "零点守卫士", kind := .monster { level := 4, atk := 0, dfn := 0, race := .warrior, attr := .earth, quick := some { trigger := .free, effect := .waboku, tribute := true } } }
 
 /-- 恶魔兽灵（Zoa）· 暗属性 · 恶魔族 · 7 星 · 攻 2600 / 守 1900 · 通常怪兽 · 密码 24311372 -/
 def zoa : Card :=
@@ -3972,6 +4021,7 @@ def waboku : Card :=
 def monsters : List Card := [
   c30000YearWhiteTurtle,
   c7ColoredFish,
+  aTeamTrapDisposalUnit,
   absoluteKingMegaplunder,
   abyssFlower,
   acidCrawler,
@@ -4282,6 +4332,7 @@ def monsters : List Card := [
   kanikabuto,
   kappaAvenger,
   kattapillar,
+  kazejin,
   keyMace,
   keyMace2,
   killerNeedle,
@@ -4338,6 +4389,7 @@ def monsters : List Card := [
   manEater,
   manEatingPlant,
   manEatingTreasureChest,
+  maryokutai,
   masakiTheLegendarySwordsman,
   maskedClown,
   masterExpert,
@@ -4473,6 +4525,7 @@ def monsters : List Card := [
   sabersaurus,
   saggiTheDarkClown,
   sandStone,
+  sangaOfTheThunder,
   scienceSoldier,
   seaKamen,
   seaKingDragon,
@@ -4532,6 +4585,7 @@ def monsters : List Card := [
   stoneOgreGrotto,
   stuffedAnimal,
   succubusKnight,
+  suijin,
   summonedSkull,
   sunseedGeniusLoci,
   supporterInTheShadows,
@@ -4654,6 +4708,7 @@ def monsters : List Card := [
   yormungarde,
   zanki,
   zarigun,
+  zeroGardna,
   zoa,
   zombino,
   zureKnightOfDarkWorld,

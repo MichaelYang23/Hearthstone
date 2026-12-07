@@ -157,16 +157,16 @@ theorem State.ZonesOk.flipTo {s : State} {side : Side} {id : Nat} {pos : Positio
     · exact State.ZonesOk.updateMonster (fun _ => rfl) h
   · exact h
 
-theorem State.ZonesOk.updateAt {s : State} {f : Monster → Monster} {i : Nat}
+theorem State.ZonesOk.updateAt {s : State} {who : Side} {f : Monster → Monster} {i : Nat}
     (hf : ∀ m, (f m).id = m.id) (h : s.ZonesOk) :
-    (s.modifyPlayer .mine fun p => { p with monsters := updateAt f p.monsters i }).ZonesOk := by
+    (s.modifyPlayer who fun p => { p with monsters := updateAt f p.monsters i }).ZonesOk := by
   refine h.mono (fun side' => ?_) (fun id ⟨side', m, hm, hid⟩ => ?_)
-  · cases side' <;> exact List.Sublist.refl _
-  · cases side' with
-    | mine =>
+  · cases who <;> cases side' <;> exact List.Sublist.refl _
+  · by_cases hs : side' = who
+    · subst hs
       obtain ⟨m', hm', hid'⟩ := mem_updateAt hf (i := i) hm
-      exact ⟨.mine, m', hm', hid'.trans hid⟩
-    | opp => exact ⟨.opp, m, hm, hid⟩
+      exact ⟨side', m', by cases side' <;> exact hm', hid'.trans hid⟩
+    · exact ⟨side', m, by cases who <;> cases side' <;> first | exact absurd rfl hs | exact hm, hid⟩
 
 /-- 怪兽加入怪兽区 -/
 theorem State.ZonesOk.addMonster {s : State} {side : Side} {m : Monster} (h : s.ZonesOk) :
@@ -350,6 +350,14 @@ theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option 
     simp only [State.resolve]
     split
     · exact State.ZonesOk.players h rfl rfl
+    · zones_tac
+  | zeroAttacker =>
+    rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
+      try zones_tac
+    split
+    · split
+      · exact State.ZonesOk.players h rfl rfl
+      · zones_tac
     · zones_tac
   | removeAttacker banish burn =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
@@ -634,39 +642,40 @@ theorem mem_pick_or_drop {α : Type} (ts : List Nat) {x : α} :
     · rcases mem_pick_or_drop ts (b := b + 1) hx with h | h <;> split <;> simp [h]
 
 /-- 解放（作为召唤或起动效果的代价）：被解放的怪兽离场，连着它们的卡也送去墓地 -/
-theorem State.ZonesOk.tribute {s : State} {ts : List Nat} {f : Player → Player}
+theorem State.ZonesOk.tribute {s : State} {who : Side} {ts : List Nat} {f : Player → Player}
     (hfm : ∀ p, (f p).monsters = dropIdxs ts p.monsters) (hfs : ∀ p, (f p).spellTraps = p.spellTraps)
     (h : s.ZonesOk) :
-    (((s.modifyPlayer .mine f).toGrave .mine (pickIdxs ts s.me.monsters) false).detach
-      (SetCard.attachedTo ((pickIdxs ts s.me.monsters).map Monster.id))).ZonesOk := by
-  generalize hids : (pickIdxs ts s.me.monsters).map Monster.id = ids
+    (((s.modifyPlayer who f).toGrave who (pickIdxs ts (s.player who).monsters) false).detach
+      (SetCard.attachedTo ((pickIdxs ts (s.player who).monsters).map Monster.id))).ZonesOk := by
+  generalize hids : (pickIdxs ts (s.player who).monsters).map Monster.id = ids
   constructor
   · intro side c' hc id hid
     have hc' : c' ∈ (s.player side).spellTraps ∧ SetCard.attachedTo ids c' = false := by
       revert hc
-      cases side <;>
+      cases who <;> cases side <;>
         simp [State.detach, State.dropSpellTraps, State.toGrave, State.addPending, State.modifyPlayer,
           State.player, Side.other, hfs]
     obtain ⟨side', m, hm, hmid⟩ := h.attached side c' hc'.1 id hid
     refine ⟨side', m, ?_, hmid⟩
-    cases side' with
-    | opp =>
-      simpa [State.detach, State.dropSpellTraps, State.toGrave, State.addPending, State.modifyPlayer,
-        State.player, Side.other] using hm
-    | mine =>
-      have hd : m ∈ dropIdxs ts s.me.monsters := by
+    by_cases hs : side' = who
+    · subst hs
+      have hd : m ∈ dropIdxs ts (s.player side').monsters := by
         rcases mem_pick_or_drop ts (b := 0) hm with hp | hd
         · exfalso
           have hin : id ∈ ids := hids ▸ List.mem_map.2 ⟨m, hp, hmid⟩
           have := hc'.2
           simp [SetCard.attachedTo, hid, hin] at this
         · exact hd
-      simpa [State.detach, State.dropSpellTraps, State.toGrave, State.addPending, State.modifyPlayer,
-        State.player, Side.other, hfm] using hd
+      cases side' <;>
+        simpa [State.detach, State.dropSpellTraps, State.toGrave, State.addPending, State.modifyPlayer,
+          State.player, Side.other, hfm] using hd
+    · cases who <;> cases side' <;> simp at hs <;>
+        simpa [State.detach, State.dropSpellTraps, State.toGrave, State.addPending, State.modifyPlayer,
+          State.player, Side.other] using hm
   · intro side
-    have : List.Sublist (((((s.modifyPlayer .mine f).toGrave .mine (pickIdxs ts s.me.monsters) false).detach
+    have : List.Sublist (((((s.modifyPlayer who f).toGrave who (pickIdxs ts (s.player who).monsters) false).detach
         (SetCard.attachedTo ids))).player side).spellTraps (s.player side).spellTraps := by
-      cases side <;>
+      cases who <;> cases side <;>
         simp [State.detach, State.dropSpellTraps, State.toGrave, State.addPending, State.modifyPlayer,
           State.player, Side.other, hfs]
     exact Nat.le_trans this.countP_le (h.field side)
@@ -685,7 +694,7 @@ theorem State.ZonesOk.normalSummon {s x : State} {i : Nat} {ts : List Nat} {pos 
             { p with hand := p.hand.eraseIdx i, monsters := dropIdxs ts p.monsters, normalSummoned := true }
           let ids := (pickIdxs ts s.me.monsters).map Monster.id
           let s2 := (s1.toGrave .mine (pickIdxs ts s.me.monsters) false).detach (SetCard.attachedTo ids)
-          have h2 : s2.ZonesOk := State.ZonesOk.tribute (fun _ => rfl) (fun _ => rfl) h
+          have h2 : s2.ZonesOk := State.ZonesOk.tribute (who := .mine) (fun _ => rfl) (fun _ => rfl) h
           have h3 := State.ZonesOk.players (t := { s2.missTiming.modifyPlayer .mine fun p =>
             { p with monsters := p.monsters ++
               [{ id := s.nextId, name := c.name, spec, pos, summoned := true }] } with nextId := s.nextId + 1 })
@@ -700,12 +709,46 @@ theorem State.ZonesOk.normalSummon {s x : State} {i : Nat} {ts : List Nat} {pos 
     · contradiction
   · contradiction
 
-/-- 支付起动效果的代价 -/
-theorem State.ZonesOk.payIgn {s : State} {i : Nat} {g : IgnAbility} {ts : List Nat} (h : s.ZonesOk) :
-    (s.payIgn i g ts).ZonesOk := by
-  unfold State.payIgn
+/-- 支付起动效果、诱发即时效果的代价 -/
+theorem State.ZonesOk.payCost {s : State} {who : Side} {i : Nat} {use : Monster → Monster} {ts : List Nat}
+    (hu : ∀ m, (use m).id = m.id) (h : s.ZonesOk) : (s.payCost who i use ts).ZonesOk := by
+  unfold State.payCost
   dsimp only
-  exact State.ZonesOk.tribute (fun _ => rfl) (fun _ => rfl) (State.ZonesOk.updateAt (fun _ => rfl) h)
+  have h1 := State.ZonesOk.updateAt (who := who) (i := i) hu h
+  have := State.ZonesOk.tribute (who := who) (ts := ts)
+    (f := fun p => { p with monsters := dropIdxs ts p.monsters }) (fun _ => rfl) (fun _ => rfl) h1
+  cases who <;> exact this
+
+theorem State.ZonesOk.payIgn {s : State} {i : Nat} {g : IgnAbility} {ts : List Nat} (h : s.ZonesOk) :
+    (s.payIgn i g ts).ZonesOk :=
+  State.ZonesOk.payCost (fun _ => rfl) h
+
+/-- 发动诱发即时效果：支付代价，加入连锁 -/
+theorem State.ZonesOk.quickEffect {s x : State} {i : Nat} {t : Option Target} (h : s.ZonesOk)
+    (hx : s.quickEffect i t = some x) : x.ZonesOk := by
+  unfold State.quickEffect at hx
+  dsimp only at hx
+  cases hm : (s.player s.priority).monsters[i]? with
+  | none => simp [hm] at hx
+  | some m =>
+    rw [hm] at hx
+    simp only at hx
+    cases hq : m.spec.quick with
+    | none => simp [hq] at hx
+    | some q =>
+      rw [hq] at hx
+      simp only at hx
+      have h3 : (s.payQuick s.priority i q).ZonesOk :=
+        State.ZonesOk.payCost (who := s.priority) (i := i) (use := q.use) (ts := q.tributes i) (fun _ => rfl) h
+      split at hx
+      · split at hx
+        · split at hx
+          · simp only [Option.some.injEq] at hx
+            subst hx
+            exact State.ZonesOk.players h3 rfl rfl
+          · contradiction
+        · contradiction
+      · contradiction
 
 theorem State.ZonesOk.turnAction {s x : State} {a : Action} (h : s.ZonesOk) (hx : s.turnAction a = some x) :
     x.ZonesOk := by
@@ -718,7 +761,7 @@ theorem State.ZonesOk.turnAction {s x : State} {a : Action} (h : s.ZonesOk) (hx 
     · split at hx
       · simp only [Option.some.injEq] at hx
         subst hx
-        have h1 := State.ZonesOk.updateAt (i := i)
+        have h1 := State.ZonesOk.updateAt (who := .mine) (i := i)
           (f := fun m => { m with pos := m.pos.flip, posChanged := true }) (fun _ => rfl) h
         split
         · exact State.ZonesOk.players h1 rfl rfl
@@ -733,7 +776,7 @@ theorem State.ZonesOk.turnAction {s x : State} {a : Action} (h : s.ZonesOk) (hx 
         · split at hx
           · simp only [Option.some.injEq] at hx
             subst hx
-            exact State.ZonesOk.players (State.ZonesOk.updateAt (i := i)
+            exact State.ZonesOk.players (State.ZonesOk.updateAt (who := .mine) (i := i)
               (f := fun m => { m with attacks := m.attacks + 1 }) (fun _ => rfl) h) rfl rfl
           · contradiction
         · contradiction
@@ -758,6 +801,7 @@ theorem State.ZonesOk.turnAction {s x : State} {a : Action} (h : s.ZonesOk) (hx 
   | pass => simp [State.turnAction] at hx
   | trigger k t => simp [State.turnAction] at hx
   | choose t => simp [State.turnAction] at hx
+  | quick i t => simp [State.turnAction] at hx
   | ignite i ts t =>
     simp only [State.turnAction] at hx
     unfold State.ignite at hx
@@ -824,6 +868,7 @@ theorem State.ZonesOk.step {s s' : State} {a : Action} (h : s.ZonesOk) (hs : s.s
     | pass => exact State.ZonesOk.pass h hc
     | activate i t => exact State.ZonesOk.activateFrom h hc
     | activateSet i t => exact State.ZonesOk.activateFrom h hc
+    | quick i t => exact State.ZonesOk.quickEffect h hc
     | trigger k t => simp [State.stepMain] at hc
     | choose t => simp [State.stepMain] at hc
     | _ =>
