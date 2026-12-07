@@ -500,4 +500,66 @@ theorem equilibrium_close (hW : IsTable W) (hs : W'.size = W.size) (hc : Close W
 
 end
 
+/-! ## 打赢其他每一套牌的牌
+
+「全面压制」要求一套牌对**每一套对手**都比另一套牌打得好，条件很强。
+更常见的情况是：某一套牌对其他每一套牌的胜率都超过 1/2。这时它就是唯一的均衡，
+而且这个结论对误差很不敏感：只要误差小于它最小的领先（胜率减去 1/2）就行。 -/
+
+/-- 第 `k` 套牌**打赢其他每一套牌**：对别的每一套牌，胜率都超过 1/2 -/
+def BeatsAll (W : Table) (k : Nat) : Prop :=
+  ∀ i, i < W.size → i ≠ k → 1 / 2 < W.get k i
+
+instance (W : Table) (k : Nat) : Decidable (BeatsAll W k) := by unfold BeatsAll; infer_instance
+
+section
+variable {W W' : Table} {p q : Mix} {δ : Rat}
+
+/-- 打赢其他每一套牌的牌，对每一套牌的胜率都至少 1/2（对自己是 1/2） -/
+theorem beatsAll_ge (hW : IsTable W) {k : Nat} (hk : k < W.size) (hb : BeatsAll W k)
+    {j : Nat} (hj : j < W.size) : 1 / 2 ≤ W.get k j := by
+  by_cases h : j = k
+  · subst h; have := hW j hj j hj; grind
+  · have := hb j hj h; grind
+
+/-- **打赢其他每一套牌的牌，不管环境是什么，期望胜率都至少 1/2** -/
+theorem beatsAll_guarantee (hW : IsTable W) {k : Nat} (hk : k < W.size) (hb : BeatsAll W k)
+    (hq : IsMix W.size q) : 1 / 2 ≤ winRate W q k := by
+  have h1 : sumN W.size (fun j => (1 / 2) * q.get j) ≤ winRate W q k :=
+    sumN_le fun j hj => Rat.mul_le_mul_of_nonneg_right (beatsAll_ge hW hk hb hj) (hq.1 j hj)
+  rw [sumN_mul_left, hq.2] at h1
+  grind
+
+/-- **打赢其他每一套牌的牌是唯一的均衡**：任何均衡里，其他牌的占比都是 0 -/
+theorem beatsAll_unique (hW : IsTable W) (hp : IsEquilibrium W p) {k : Nat} (hk : k < W.size)
+    (hb : BeatsAll W k) : ∀ i, i < W.size → i ≠ k → p.get i = 0 := by
+  -- `winRate p k - 1/2 = Σⱼ (W k j - 1/2) · p j`：每一项都不是负数，加起来不超过 0
+  have hnn : ∀ j, j < W.size → 0 ≤ (W.get k j - 1 / 2) * p.get j := fun j hj =>
+    Rat.mul_nonneg (by have := beatsAll_ge hW hk hb hj; grind) (hp.1.1 j hj)
+  have hsplit : winRate W p k = sumN W.size (fun j => (W.get k j - 1 / 2) * p.get j) + 1 / 2 := by
+    have := sumN_add W.size (fun j => (W.get k j - 1 / 2) * p.get j) (fun j => (1 / 2) * p.get j)
+    rw [sumN_mul_left, hp.1.2] at this
+    unfold winRate
+    rw [Rat.mul_one] at this
+    rw [← this]
+    exact sumN_congr fun j _ => by grind
+  have hle := hp.2 k hk
+  have hzero : sumN W.size (fun j => (W.get k j - 1 / 2) * p.get j) = 0 := by
+    have := sumN_nonneg hnn; grind
+  intro i hi hik
+  rcases Rat.mul_eq_zero.mp (sumN_eq_zero hnn hzero i hi) with h | h
+  · have := hb i hi hik; grind
+  · exact h
+
+/-- **领先超过 `δ` 的「打赢其他每一套牌」，在误差 `δ` 之内仍然成立** -/
+theorem beatsAll_close (hs : W'.size = W.size) (hc : Close W.size δ W W') {k : Nat} (hk : k < W.size)
+    (hmargin : ∀ i, i < W.size → i ≠ k → 1 / 2 + δ < W.get k i) : BeatsAll W' k := by
+  intro i hi hik
+  rw [hs] at hi
+  have h1 := hc k hk i hi
+  have h2 := hmargin i hi hik
+  grind
+
+end
+
 end Hearthstone.Meta
