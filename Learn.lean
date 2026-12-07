@@ -121,7 +121,22 @@ def applyStd (mu sd : Array Float) (dim : Nat) (x : FloatArray) : FloatArray := 
     z := z.set! j (if sd[j]! < 1e-9 then 0 else (x[j]! - mu[j]!) / sd[j]!)
   return z
 
-/-- 标准化的特征上的逻辑回归，牛顿法迭代 `iters` 次，罚 `lam · |β − β₀|²`（`bias` 为假时常数项不罚） -/
+/-- 罚过的对数似然：`Σ (y log p + (1 − y) log (1 − p)) − lam/2 · |β − β₀|²`（`bias` 为假时常数项不罚） -/
+def objective (zs : Array FloatArray) (ys : Array Float) (dim : Nat) (lam : Float) (β₀ beta : Array Float)
+    (bias : Bool) : Float := Id.run do
+  let mut acc := 0.0
+  for i in [0:zs.size] do
+    let z := zs[i]!
+    let mut eta := 0.0
+    for j in [0:dim] do eta := eta + beta[j]! * z[j]!
+    let p := min (1 - 1e-15) (max 1e-15 (sigmoid eta))
+    acc := acc + ys[i]! * Float.log p + (1 - ys[i]!) * Float.log (1 - p)
+  for j in [(if bias then 0 else 1):dim] do
+    acc := acc - lam / 2 * (beta[j]! - β₀[j]!) * (beta[j]! - β₀[j]!)
+  return acc
+
+/-- 标准化的特征上的逻辑回归，牛顿法迭代 `iters` 次，罚 `lam · |β − β₀|²`（`bias` 为假时常数项不罚）。
+牛顿的一步要是让目标变差（数据几乎可分、罚得很轻的时候会这样），就把步长减半，直到变好为止。 -/
 def fitStd (zs : Array FloatArray) (ys : Array Float) (dim : Nat) (lam : Float) (β₀ : Array Float)
     (bias : Bool) (iters : Nat := 12) : Array Float := Id.run do
   let mut beta := β₀
@@ -148,8 +163,14 @@ def fitStd (zs : Array FloatArray) (ys : Array Float) (dim : Nat) (lam : Float) 
       H := H.set! (j * dim + j) (H[j * dim + j]! + lam)
       grad := grad.set! j (grad[j]! - lam * (beta[j]! - β₀[j]!))
     let d := solve dim H grad
-    for j in [0:dim] do
-      beta := beta.set! j (beta[j]! + d[j]!)
+    let cur := objective zs ys dim lam β₀ beta bias
+    let mut step := 1.0
+    for _ in [0:30] do
+      let cand := (List.range dim).toArray.map fun j => beta[j]! + step * d[j]!
+      if objective zs ys dim lam β₀ cand bias ≥ cur then
+        beta := cand
+        break
+      step := step / 2
   return beta
 
 /-- 标准化的特征上的系数换回原始特征上的系数 -/
