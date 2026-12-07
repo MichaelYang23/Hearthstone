@@ -877,8 +877,13 @@ def shieldPaladin : Deck where
 
 def decks : List Deck := [aggroHunter, controlMage, midWarrior, shieldPaladin]
 
-/-- 每套牌自己的权重：`lake exe tune` 用自我对战调出来的（见 `Tune.lean`）。
-起点是默认权重乘 4，所以没调过的权重是默认值的 4 倍。 -/
-def tunedPlans : List (String × Weights) := []
+/-- 每套牌自己的权重：`lake exe tune 300 4 9000` 用自我对战调出来的（见 `Tune.lean`，第四轮没有再变，停了）。
+起点是默认权重乘 4，下面只写和起点不同的。 -/
+def tunedPlans : List (String × Weights) :=
+  let base := Weights.scale 4 {}
+  [ ("快攻猎人", { base with deathrattle := 12, secret := 15, oppHp := 3 }),
+    ("控制法师", { base with oppAtk := 12, deathrattle := 12, secret := 30, oppLife := 2 }),
+    ("中速战士", { base with oppAtk := 12, secret := 27, life := 3 }),
+    ("圣盾骑士", { base with oppAtk := 12, deathrattle := 10, oppLife := 1, oppLife15 := 2 }) ]
 
 end Hearthstone.Sim
