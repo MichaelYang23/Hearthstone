@@ -2,7 +2,7 @@ import Hearthstone.Sim
 
 /-!
 用自我对战给每套牌调出自己的打法（局面分的权重）：
-`lake exe tune [每个对手每种先后手的局数] [轮数] [随机种子]`。
+`lake exe tune [每个对手每种先后手的局数] [轮数] [随机种子] [断点文件]`。
 
 「这套牌怎么赢」体现在权重上：比如快攻牌应该更看重对方英雄的生命值、不太在乎对方的随从，
 控制牌应该更看重解掉对方的随从（尤其是攻击力）、保住自己的生命值。这里不预先规定，
@@ -79,18 +79,57 @@ def fieldGames (seed : Nat) (ag : Agent) (d : Deck) (n : Nat) : Array Int :=
 def setPlan (plans : List (String × Weights)) (d : Deck) (w : Weights) : List (String × Weights) :=
   plans.map fun (n, v) => if n == d.name then (n, w) else (n, v)
 
+/-- 断点：每调完一套牌写一次。第一行是「第几轮（从 0 数） 第几套牌（从 0 数） 用过几个种子 这一轮换过没有（1/0）」，
+后面每行是一套牌的权重（按 `fields` 的顺序；没有调的权重是默认值乘 4）。 -/
+def saveCheckpoint (path : System.FilePath) (r di k : Nat) (changed : Bool)
+    (plans : List (String × Weights)) : IO Unit := do
+  let head := s!"{r} {di} {k} {if changed then 1 else 0}"
+  let rows := plans.map fun (_, w) => " ".intercalate (fields.map fun (_, get, _) => toString (get w))
+  IO.FS.writeFile path ("\n".intercalate (head :: rows) ++ "\n")
+
+def loadCheckpoint (path : System.FilePath) :
+    IO (Option (Nat × Nat × Nat × Bool × List (String × Weights))) := do
+  if !(← path.pathExists) then return none
+  let lines := ((← IO.FS.readFile path).splitOn "\n").filter (· ≠ "")
+  match lines with
+  | head :: rows =>
+    match (head.splitOn " ").map String.toNat? with
+    | [some r, some di, some k, some c] =>
+      if rows.length != decks.length then return none
+      let parse (row : String) : Weights :=
+        let vs := (row.splitOn " ").filterMap String.toInt?
+        (fields.zip vs).foldl (fun w ((_, _, set), v) => set w v) (Weights.scale 4 {})
+      return some (r, di, k, c == 1, (decks.zip rows).map fun (d, row) => (d.name, parse row))
+    | _ => return none
+  | [] => return none
+
+/-- `lake exe tune [n] [轮数] [种子] [断点文件]`：给了断点文件就每调完一套牌写一次断点，文件已经存在就从断点接着调
+（调权重是确定的：接着调和一口气调完结果一样）。 -/
 def main (args : List String) : IO Unit := do
   let n := (args.head? >>= String.toNat?).getD 100
   let rounds := ((args.drop 1).head? >>= String.toNat?).getD 3
   let seed := ((args.drop 2).head? >>= String.toNat?).getD 9000
+  let ckpt : Option System.FilePath := (args.drop 3).head?.map (⟨·⟩)
   let out ← IO.getStdout
   let mk (plans : List (String × Weights)) : Agent := { level := .search, plans := plans }
   let mut plans : List (String × Weights) := decks.map fun d => (d.name, Weights.scale 4 {})
   let mut k := 0
-  out.putStrLn s!"起点（每套牌一样）：{showWeights (Weights.scale 4 {})}"
-  for r in [0:rounds] do
-    let mut changed := false
-    for d in decks do
+  -- 从断点接着调：第 r0 轮的前 done 套牌已经调完
+  let mut r0 := 0
+  let mut done := 0
+  let mut changed0 := false
+  match ckpt with
+  | some path =>
+    match ← loadCheckpoint path with
+    | some (r, di, k', c, ps) =>
+      r0 := r; done := di + 1; k := k'; changed0 := c; plans := ps
+      out.putStrLn s!"从断点接着调：第 {r + 1} 轮，已经调完 {di + 1} 套牌，用过 {k'} 个种子"
+    | none => out.putStrLn s!"起点（每套牌一样）：{showWeights (Weights.scale 4 {})}"
+  | none => out.putStrLn s!"起点（每套牌一样）：{showWeights (Weights.scale 4 {})}"
+  for r in [r0:rounds] do
+    let mut changed := if r == r0 then changed0 else false
+    for (d, di) in decks.zipIdx do
+      if r == r0 && di < done then continue
       for (name, get, set) in fields do
         for dir in [1, -1] do
           let mut moved := false
@@ -120,6 +159,7 @@ def main (args : List String) : IO Unit := do
           if moved then break
       out.putStrLn s!"第 {r + 1} 轮 {d.name}：{showWeights ((plans.lookup d.name).getD {})}"
       out.flush
+      if let some path := ckpt then saveCheckpoint path r di k changed plans
     if !changed then break
   out.putStrLn "结果："
   for (name, w) in plans do

@@ -3,13 +3,15 @@ import Hearthstone.Meta
 /-!
 # 元博弈：模拟对局生成的对阵表
 
-对阵表来自 `Sim.lean` 的模拟：四套牌两两对战，双方用同一个 AI。没有平局。下面有三张表：
+对阵表来自 `Sim.lean` 的模拟：四套牌两两对战，双方用同一个 AI。没有平局。下面有四张表：
 
 * 贪心 AI，每一对 10000 局，各先手 5000 局
   （`lake exe simulate greedy 5000 2026`，原始输出在 `data/sim/matchups-5000-2026.txt`）；
 * 整回合搜索 AI，同样 10000 局（`lake exe simulate search 5000 2026`，原始输出在 `data/sim/matchups-search-5000-2026.txt`）；
 * 考虑对手的 AI，每一对 5000 局，各先手 2500 局
-  （`lake exe simulate look 2500 2026`，原始输出在 `data/sim/matchups-look-2500-2026.txt`）。
+  （`lake exe simulate look 2500 2026`，原始输出在 `data/sim/matchups-look-2500-2026.txt`）；
+* 考虑对手的 AI，每套牌用自我对战调出来的权重（`tunedPlans`，见 `Tune.lean`），同样 5000 局
+  （`lake exe simulate tuned-look 2500 2026`，原始输出在 `data/sim/matchups-tuned-look-2500-2026.txt`）。
 
 贪心 AI 的表：
 
@@ -38,17 +40,27 @@ import Hearthstone.Meta
 | 2 | 中速战士 | 82.88 | 63.36 | 50 | 25.54 |
 | 3 | 圣盾骑士 | 83.24 | 72.38 | 74.46 | 50 |
 
-**这两张表是统计结论，不是证明**：它们是有限次对局的频率，而且是「这个 AI 打这几套牌」的胜率。
+考虑对手的 AI、每套牌自己的权重：
+
+| 编号 | 牌组 | 对快攻猎人 | 对控制法师 | 对中速战士 | 对圣盾骑士 |
+|---|---|---|---|---|---|
+| 0 | 快攻猎人 | 50 | 61.52 | 17.98 | 15.86 |
+| 1 | 控制法师 | 38.48 | 50 | 39.62 | 26.76 |
+| 2 | 中速战士 | 82.02 | 60.38 | 50 | 20.58 |
+| 3 | 圣盾骑士 | 84.14 | 73.24 | 79.42 | 50 |
+
+**这几张表是统计结论，不是证明**：它们是有限次对局的频率，而且是「这个 AI 打这几套牌」的胜率。
 下面的定理分三种：
-* 关于表本身的结论（`sim_*` 是贪心 AI 的表，`search_*` 是搜索 AI 的表，`look_*` 是考虑对手的 AI 的表）：
+* 关于表本身的结论（`sim_*` 是贪心 AI 的表，`search_*` 是搜索 AI 的表，`look_*` 是考虑对手的 AI 的表，
+  `tuned_*` 是每套牌用自己的权重的表）：
   对这张表严格成立；
 * 稳健的结论（`robust_*`）：只假设真实的对阵表和贪心 AI 的表每一格相差不超过 1/50，对所有这样的表都成立。
   「每一格相差不超过 1/50」本身是统计上的判断：每一格是 10000 局独立对局的平均，
   按 Hoeffding 不等式，一格的误差超过 1/50 的概率不超过 2·e^(−2·10000·(1/50)²) = 2e⁻⁸ ≈ 0.07%，
   六格（另外六格由 `W i j + W j i = 1` 决定）同时都在 1/50 以内的概率至少 99.5%。
   这一步没有在 Lean 里证明。
-* 误差更大时的结论（`wide_*`）：每一格相差不超过 15 个百分点，对三张表都成立。
-  考虑对手的 AI 的表每一格只有 5000 局，抽样误差按 1/30 算（`look_robust_*`），由 `wide_*` 得到。
+* 误差更大时的结论（`wide_*`）：每一格相差不超过 15 个百分点，对四张表都成立。
+  考虑对手的 AI 的两张表每一格只有 5000 局，抽样误差按 1/30 算（`look_robust_*`、`tuned_robust_*`），由 `wide_*` 得到。
 -/
 
 namespace Hearthstone.MetaSim
@@ -202,15 +214,52 @@ theorem look_vs_search :
     searchTable.get 1 2 + 59 / 1000 < lookTable.get 1 2 ∧ searchTable.get 1 3 + 59 / 1000 < lookTable.get 1 3 := by
   decide +kernel
 
+/-! ## 每套牌用自己的权重
+
+第三步：每套牌用自我对战调出自己的权重（`Tune.lean`），再用考虑对手的 AI 打一遍。 -/
+
+/-- 模拟出来的对阵表（考虑对手的 AI，每套牌自己的权重） -/
+def tunedTable : Table :=
+  [ [1/2, 769/1250, 899/5000, 793/5000],
+    [481/1250, 1/2, 1981/5000, 669/2500],
+    [4101/5000, 3019/5000, 1/2, 1029/5000],
+    [4207/5000, 1831/2500, 3971/5000, 1/2] ]
+
+theorem tuned_size : tunedTable.size = 4 := rfl
+
+theorem tuned_table : IsTable tunedTable := by decide +kernel
+
+/-- **圣盾骑士仍然打赢其他每一套牌**（最小的领先是对控制法师：73.24%） -/
+theorem tuned_beats_all : BeatsAll tunedTable 3 := by decide +kernel
+
+/-- 圣盾骑士全面压制其他三套牌；对中速战士的压制仍然不厚（打快攻猎人 84.14% 对 82.02%） -/
+theorem tuned_dominates :
+    Dominates tunedTable 3 0 ∧ Dominates tunedTable 3 1 ∧ Dominates tunedTable 3 2 := by decide +kernel
+
+/-- 均衡仍然是只带圣盾骑士 -/
+theorem tuned_solve : solve tunedTable = some [0, 0, 0, 1] := by decide +kernel
+
+/-- 不带圣盾骑士的话，均衡仍然是只带中速战士 -/
+theorem tuned_solve_without_paladin :
+    solve ((tunedTable.take 3).map (·.take 3)) = some [0, 0, 1] := by decide +kernel
+
+/-- 和所有牌组用同一套权重比：控制法师打快攻猎人从 32.06% 涨到 38.48%、打中速战士从 36.64% 涨到 39.62%
+（调权重时控制法师学到了更看重敌方随从的攻击力、不急着打脸），
+圣盾骑士打中速战士从 74.46% 涨到 79.42% -/
+theorem tuned_vs_look :
+    lookTable.get 1 0 + 6 / 100 < tunedTable.get 1 0 ∧ lookTable.get 1 2 + 29 / 1000 < tunedTable.get 1 2 ∧
+    lookTable.get 3 2 + 49 / 1000 < tunedTable.get 3 2 := by decide +kernel
+
 /-! ## 误差大到 15 个百分点也成立的结论
 
-三张表上，圣盾骑士对其他每一套牌的胜率都至少 69%，比 1/2 多出 19 个百分点以上。
+四张表上，圣盾骑士对其他每一套牌的胜率都至少 69%，比 1/2 多出 19 个百分点以上。
 所以只要真实的对阵表每一格和模拟值相差不超过 15 个百分点（远远超过抽样误差），
 「打赢其他每一套牌」就仍然成立（`beatsAll_close`），于是只带圣盾骑士仍然是唯一的均衡，
 而且不管环境是什么，圣盾骑士的期望胜率都至少 1/2。
 这可以用来回答「换一个水平差不多的 AI，结论会不会变」：只要每一格的变化不超过 15 个百分点，就不会变。
 （「不超过 15 个百分点」本身没有保证。贪心换成搜索，每一格的变化不到 6 个百分点；
-搜索换成考虑对手，变化最大的一格是 14 个百分点（快攻猎人打圣盾骑士），已经接近这个界限。） -/
+搜索换成考虑对手，变化最大的一格是 14 个百分点（快攻猎人打圣盾骑士），已经接近这个界限；
+再换成每套牌自己的权重，变化最大的一格是 6.4 个百分点（快攻猎人打控制法师）。） -/
 
 /-- 大的误差：15 个百分点 -/
 def δwide : Rat := 3 / 20
@@ -219,16 +268,17 @@ section
 variable {W : Table} (hs : W.size = 4) (hW : IsTable W)
 include hs
 
-/-- 三张表中的一张 -/
-def Simulated (T : Table) : Prop := T = simTable ∨ T = searchTable ∨ T = lookTable
+/-- 四张表中的一张 -/
+def Simulated (T : Table) : Prop := T = simTable ∨ T = searchTable ∨ T = lookTable ∨ T = tunedTable
 
-/-- 一张和 `T` 每一格相差不超过 15 个百分点的表，圣盾骑士仍然打赢其他每一套牌（`T` 是三张表中的一张） -/
+/-- 一张和 `T` 每一格相差不超过 15 个百分点的表，圣盾骑士仍然打赢其他每一套牌（`T` 是四张表中的一张） -/
 theorem wide_beats_all {T : Table} (hT : Simulated T) (hc : Close T.size δwide T W) :
     BeatsAll W 3 := by
-  rcases hT with rfl | rfl | rfl
+  rcases hT with rfl | rfl | rfl | rfl
   · exact beatsAll_close hs hc (by decide) (by intro i hi; rw [sim_size] at hi; revert i; decide +kernel)
   · exact beatsAll_close hs hc (by decide) (by intro i hi; rw [search_size] at hi; revert i; decide +kernel)
   · exact beatsAll_close hs hc (by decide) (by intro i hi; rw [look_size] at hi; revert i; decide +kernel)
+  · exact beatsAll_close hs hc (by decide) (by intro i hi; rw [tuned_size] at hi; revert i; decide +kernel)
 
 include hW in
 /-- **误差 15 个百分点之内，唯一的均衡仍然是只带圣盾骑士** -/
@@ -254,7 +304,7 @@ theorem wide_guarantee {T : Table} (hT : Simulated T) (hc : Close T.size δwide 
 
 /-! ### 考虑对手的 AI 的表的抽样误差
 
-这张表每一格只有 5000 局。按 Hoeffding 不等式，一格的误差超过 1/30 的概率不超过
+考虑对手的 AI 的两张表每一格只有 5000 局。按 Hoeffding 不等式，一格的误差超过 1/30 的概率不超过
 2·e^(−2·5000·(1/30)²) = 2e^(−11.1) ≈ 0.003%，六格同时都在 1/30 以内的概率至少 99.98%。
 1/30 比 15 个百分点小得多，所以上面的结论直接适用。 -/
 
@@ -265,13 +315,25 @@ include hW in
 /-- **真实的表和考虑对手的 AI 的表每一格相差不超过 1/30 时，唯一的均衡是只带圣盾骑士** -/
 theorem look_robust_unique (hc : Close lookTable.size δlook lookTable W) {p : Mix} (hp : IsEquilibrium W p) :
     p.get 0 = 0 ∧ p.get 1 = 0 ∧ p.get 2 = 0 ∧ p.get 3 = 1 :=
-  wide_unique hs hW (Or.inr (Or.inr rfl)) (hc.mono (by decide +kernel)) hp
+  wide_unique hs hW (Or.inr (Or.inr (Or.inl rfl))) (hc.mono (by decide +kernel)) hp
 
 include hW in
 /-- 这时只带圣盾骑士在任何环境里的期望胜率都至少 1/2 -/
 theorem look_robust_guarantee (hc : Close lookTable.size δlook lookTable W) {q : Mix} (hq : IsMix 4 q) :
     1 / 2 ≤ winRate W q 3 :=
-  wide_guarantee hs hW (Or.inr (Or.inr rfl)) (hc.mono (by decide +kernel)) hq
+  wide_guarantee hs hW (Or.inr (Or.inr (Or.inl rfl))) (hc.mono (by decide +kernel)) hq
+
+include hW in
+/-- 每套牌用自己的权重的表也是每一格 5000 局，误差同样按 1/30 算：唯一的均衡是只带圣盾骑士 -/
+theorem tuned_robust_unique (hc : Close tunedTable.size δlook tunedTable W) {p : Mix} (hp : IsEquilibrium W p) :
+    p.get 0 = 0 ∧ p.get 1 = 0 ∧ p.get 2 = 0 ∧ p.get 3 = 1 :=
+  wide_unique hs hW (Or.inr (Or.inr (Or.inr rfl))) (hc.mono (by decide +kernel)) hp
+
+include hW in
+/-- 这时只带圣盾骑士在任何环境里的期望胜率都至少 1/2 -/
+theorem tuned_robust_guarantee (hc : Close tunedTable.size δlook tunedTable W) {q : Mix} (hq : IsMix 4 q) :
+    1 / 2 ≤ winRate W q 3 :=
+  wide_guarantee hs hW (Or.inr (Or.inr (Or.inr rfl))) (hc.mono (by decide +kernel)) hq
 
 end
 
