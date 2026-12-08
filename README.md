@@ -35,12 +35,12 @@
 | `Hearthstone/Knapsack.lean` | 0/1 背包：动态规划求出的就是最大值（下回合最多能打多少伤害、能花掉多少费） |
 | `Hearthstone/Value.lean` | 学出来的局面评估：局面的特征（斩杀线、曲线、回合、生命×回合……）、每套牌的逻辑回归胜率、系数的符号约束 |
 | `Hearthstone/ValueModels.lean` | 从自我对战学出来的每套牌的胜率系数，按对手的卡组分开学的系数，带符号约束学的系数，以及从成对的对局学的系数 |
-| `Hearthstone/Agents.lean` | 按名字找 AI（`look`、`ahead`、`value-look`、`mvalue-look`、`pfull-look`、`dla`、`xfull-look`……） |
+| `Hearthstone/Agents.lean` | 按名字找 AI（`look`、`ahead`、`value-look`、`mvalue-look`、`pfull-look`、`dla`、`xfull-look`……）；从文件读系数（`ModelSet`，`models=名字:文件`，AI 的名字前面加 `名字-`） |
 | `Hearthstone/CardText.lean` | 八套牌里用到的卡牌的中文描述（由 `scripts/gen_card_text.py` 自动生成，给 `lake exe play` 显示用） |
 | `Hearthstone/MetaSim8.lean` | 八套牌的对阵表：圣盾骑士打赢其他七套牌、唯一的均衡，以及每一格误差 1/10 之内仍然成立 |
 | `Simulate.lean` | 模拟器的命令行程序（`lake exe simulate`），包括成对的对局、比较两个 AI 的打法 |
 | `Tune.lean` | 用自我对战给每套牌调权重（`lake exe tune`） |
-| `Learn.lean` | 从自我对战学每套牌的胜率系数，或者按对手的卡组分开学，可以加符号约束，或者从成对的对局学，或者专门针对一个固定的对手学（剥削者）；可以分段跑（`lake exe learn`） |
+| `Learn.lean` | 从自我对战学每套牌的胜率系数，或者按对手的卡组分开学，可以加符号约束，或者从成对的对局学（也可以按对手分开），或者专门针对一个固定的对手学（剥削者）；可以分段跑，系数可以存成文件（`save=`）（`lake exe learn`） |
 | `Bench.lean` | 固定基准（`lake exe bench A B [n] 种子`）：八套牌的 64 种组合 × 先后手、复式对局、Wilson 95% 区间、按牌组的得分率 |
 | `Play.lean` | 人和 AI 对打（`lake exe play 人的牌组 AI的牌组 AI 种子 first\|second -i`），给人类小样本试打用 |
 | `Hearthstone/Puzzles.lean` | 二十八道用真实卡牌出的斩杀谜题和它们的证明（其中六道有随机效果） |
@@ -49,8 +49,10 @@
 | `data/sim/matchups-5000-2026.txt`、`matchups-search-5000-2026.txt` | 模拟器的原始输出：四套牌两两对战各 10000 局的胜负（贪心 AI、搜索 AI） |
 | `data/hearthstone/COVERAGE.md` | 覆盖率报告：收录了哪些卡牌，其余卡牌缺什么机制 |
 | `scripts/import_cards.py` | 下载数据、生成快照、把卡牌翻译成 Lean、生成覆盖率报告 |
-| `data/bench/` | 固定基准：预注册（`PREREG.md`）、和预注册不一样的地方（`DEVIATIONS.md`）、七组对局的原始输出、比赛卡组能表示多少（`competition-decks.md`） |
+| `data/bench/` | 固定基准：预注册（`PREREG.md`）、和预注册不一样的地方（`DEVIATIONS.md`）、七组对局的原始输出、比赛卡组能表示多少（`competition-decks.md`）；「把成对学习做完整」的预注册（`PREREG-paired.md`）和对局（`paired/`，训练的输出在 `data/learn/paired/`） |
 | `scripts/bench_report.py`、`scripts/check_competition_decks.py` | 汇总基准（结果表、Holm 校正、剥削者的检验）；检查比赛卡组里的牌有多少能表示 |
+| `data/models/` | 存成文件的胜率系数（`ModelSet`）：成对学习的第 1 代（`g1-种子`，五个训练种子）、第 2 代（`g2-种子`）、按对手分开的（`.mfull.tsv`） |
+| `scripts/run_paired.sh`、`scripts/paired_report.py`、`scripts/run_mcal.sh` | 「把成对学习做完整」的每一步（预注册在 `data/bench/PREREG-paired.md`）、汇总（各训练种子之间的 t 区间、Holm 校正）、探索性的对照 |
 
 ### 真实卡牌（`data/hearthstone/`、`RealCards.lean`）
 
@@ -1324,8 +1326,9 @@ Lean 版本固定在 `lean-toolchain` 里（目前是 v4.36.0），elan 会自�
    和专门针对最强 AI 学的剥削者（见上面「固定基准、文献里的基线和剥削者」）；还差人类试打（`lake exe play`，规程在 `data/bench/PREREG.md`）。
    奥秘猎人用学出来的胜率反而打得更差，原因查清楚了：学出来的系数里有符号反了的相关性，搜索会去利用它们；
    带符号约束重新学也没有修好，从成对的对局（同一个局面、两种打法各打到底）学才修好。
-   接下来是：成对的数据也按对手分开学（现在按对手分开的系数只按结果学）、用学好的 AI 再打成对的对局（多学几代）、
-   在搜索实际比较的局面上做时序差分学习、更好的特征，以及对手的回应也用更强的 AI 推演；
+   成对学习也做完整了（五个训练种子都稳定地更强；成对的数据按对手分开学反而更差；多学一代分不出来，
+   见上面「把成对学习做完整」）。接下来是：用模拟器能看到的隐藏信息造训练标签、更多的补全世界、
+   给候选计划打分的小网络、在搜索实际比较的局面上做时序差分学习、更好的特征，以及对手的回应也用更强的 AI 推演；
    更多牌组、真实天梯的对阵表（比如 HSReplay）也都可以直接接到 `Meta.lean` 上；
    还可以加上比赛赛制（比如征服赛：带几套牌、禁掉一套、每套都要赢一局）。
 7. **更快的计算**：后手的最优换牌曲线在内核里要算 40 多秒，需要更好的算法（比如直接用组合数计算补抽的分布，并证明它和逐张抽牌一致）。
