@@ -37,6 +37,8 @@ def tweakModel (op : String) : Option (ValueModel → ValueModel) :=
 `vscale<k>-`、`vdrop<i>.<j>-`、`vclip-` 是第 1 代系数的几种改法（`tweakModel`，对照实验用）；
 `pvalue-`、`pfull-` 是从成对的对局学的（`pairedModels`：全局特征，`pairedFull`：全部特征），
 `pbase-` 是对照：同一批对局只用最后赢没赢学的（`pairedBase`）；
+`xfull-`、`xvalue-`、`xbase-` 是剥削者：同样从成对的对局学，但对手固定是 `pfull-look`
+（`exploitFull`、`exploitModels`、`exploitBase`）；
 `dla` 是文献里的基线：2020 年比赛冠军的动态深度前瞻（`Sim.lean` 的 `dlaTurn`），
 `wdla` 是同样的搜索换成这个项目的局面评估（前面可以加 `pfull-` 等） -/
 partial def agentOf (name : String) : Option Agent :=
@@ -75,6 +77,15 @@ partial def agentOf (name : String) : Option Agent :=
   else if name.startsWith "pbase-" then
     (agentOf (name.drop 6).toString).map fun ag =>
       { ag with evals := pairedBase.map fun (n, m) => (n, m.eval) }
+  else if name.startsWith "xfull-" then
+    (agentOf (name.drop 6).toString).map fun ag =>
+      { ag with evals := exploitFull.map fun (n, m) => (n, m.eval) }
+  else if name.startsWith "xvalue-" then
+    (agentOf (name.drop 7).toString).map fun ag =>
+      { ag with evals := exploitModels.map fun (n, m) => (n, m.eval) }
+  else if name.startsWith "xbase-" then
+    (agentOf (name.drop 6).toString).map fun ag =>
+      { ag with evals := exploitBase.map fun (n, m) => (n, m.eval) }
   else if name.startsWith "prior-" then
     (agentOf (name.drop 6).toString).map fun ag => { ag with know := .prior, field := fieldPriors }
   else
