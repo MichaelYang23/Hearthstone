@@ -602,6 +602,11 @@ def level_is(m_level: str | None) -> dict:
     return {"minLevel": m_level, "maxLevel": m_level} if m_level else {}
 
 
+def level_upto(m_level: str | None, m_or_lower: str | None) -> dict:
+    """"Level 4 or lower monster", "Level 10 monster" (None: no Level given)."""
+    return {"maxLevel": m_level} if m_level and m_or_lower else level_is(m_level)
+
+
 def summon_pos(m_pos: str | None) -> str:
     """The `pos` of `Effect.summonCard`: "in (face-up) Attack/Defense Position", or either."""
     return {"Attack": "(some .attack)", "Defense": "(some .defense)"}.get(m_pos or "", "none")
@@ -715,13 +720,13 @@ MONSTER_TRIGGER_TEMPLATES = [
      lambda m: trig(".battleDestroyed", f".damage {m[1]} 0")),
     (r"If this card is sent from the field to the (?:GY|Graveyard): Add 1 monster with (\d+) or less "
      r"(ATK|DEF) from your Deck to your hand, but you cannot activate cards, or the effects of cards, "
-     r'with that name for the rest of this turn\. You can only use this effect of "[^"]+" once per '
-     r"turn\.",
-     lambda m: trig(".toGrave", f".search {card_filter(**stat_limit(m[1], m[2]))} true", once=True)),
+     r"with that name for the rest of this turn\.",
+     lambda m: trig(".toGrave", f".search {card_filter(**stat_limit(m[1], m[2]))} true")),
     (rf"If this card is sent from the field to the (?:GY|Graveyard): Add 1 Level (\d+) {MON_WHO}monster "
-     r'from your Deck to your hand\. You can only use this effect of "[^"]+" once per turn\.',
-     lambda m: trig(".toGrave", f".search {card_filter(m[2], minLevel=m[1], maxLevel=m[1])} false",
-                    once=True)),
+     r"from your Deck to your hand\.",
+     lambda m: trig(".toGrave", f".search {card_filter(m[2], minLevel=m[1], maxLevel=m[1])} false")),
+    (r"If this card is sent from the field to the (?:GY|Graveyard): Inflict (\d+) damage to your opponent\.",
+     lambda m: trig(".toGrave", f".damage {m[1]} 0")),
     (rf"When this card is sent from the field to the (?:GY|Graveyard)(?::|,) [Yy]ou can add 1 {MON_WHO}monster "
      r"with (\d+) or less (ATK|DEF) from your Deck to your hand\.",
      lambda m: trig(".toGrave", f".search {card_filter(m[1], **stat_limit(m[2], m[3]))} false", optional=True,
@@ -748,12 +753,12 @@ MONSTER_TRIGGER_TEMPLATES = [
      lambda m: trig(f"(.summoned {'false' if m[1] == 'Normal' else 'true'})", f".damage {m[2]} 0")),
 ]
 # Effect Monsters whose whole text is one ignition effect (`IgnAbility`). An ignition effect with no
-# cost must be "Once per turn" (soft: per monster); "You can only use this effect of ... once per turn"
-# (hard, per card name) is left out. At most 2 monsters can be Tributed.
+# cost must be "Once per turn" (soft: per monster) or "You can only use this effect of ... once per turn"
+# (hard, per card name: `nameOnce`, see `hard_once`). At most 2 monsters can be Tributed.
 
 
 def ign(effect: str, cost: str = ".none", once: bool = False, no_attack: bool = False) -> dict:
-    return {"effect": effect, "cost": cost, "once": once, "noAttack": no_attack}
+    return {"effect": effect, "cost": cost, "once": once, "nameOnce": False, "noAttack": no_attack}
 
 
 def tribute_cost(n: str, who: str) -> str:
@@ -769,7 +774,8 @@ def by_name(en: str) -> str:
 ONCE = r"(Once per turn: )?"
 TRIB_WHO = rf"((?:face-up )?(?:{ATTR_RE} )?(?:{RACES_RE})?) ?"
 TRIBUTE = rf"You can Tribute (1|2) {TRIB_WHO}monsters?(?: you control)?(?:; | to )"
-SELF = r"You can (?:Tribute this card|send this face-up card(?: you control)? to the (?:GY|Graveyard))"
+SELF = (r"You can (?:Tribute this card|send this face-up card(?: you control)? to the (?:GY|Graveyard)|"
+        r"send this card from the field to the (?:GY|Graveyard))")
 DESTROY_TARGET = r"; destroy (?:it|that target)\."
 IGNITION_TEMPLATES = [
     (ONCE + TRIBUTE + r"inflict (\d+) damage to your opponent\."
@@ -791,17 +797,19 @@ IGNITION_TEMPLATES = [
      lambda m: ign(".trig .destroySpellTrap", ".self")),
     (SELF + r'(?:; | to )Special Summon 1 "([^"]+)" from your hand\.',
      lambda m: ign(f".trig (.summonCard false {by_name(m[1])} none)", ".self")),
-    (SELF + rf"(?:; | to )add 1 {SEARCH_WHO} from your Deck to your hand{EXCEPT}\.",
-     lambda m: ign(f".trig (.search {search_filter(m[1], m[2], **excepts(m))} false)", ".self")),
-    (rf"Once per turn: You can add 1 {SEARCH_WHO} from your Deck to your hand{EXCEPT}\.",
-     lambda m: ign(f".trig (.search {search_filter(m[1], m[2], **excepts(m))} false)", once=True)),
-    (r"Once per turn: You can target 1 Spell/Trap(?: Card)? on the field" + DESTROY_TARGET,
-     lambda m: ign(".trig .destroySpellTrap", once=True)),
-    (r"Once per turn: You can target 1 monster on the field" + DESTROY_TARGET,
-     lambda m: ign(".trig (.destroyMonster { faceDown := true })", once=True)),
-    (r"Once per turn: You can target 1 (face-up )?monster your opponent controls" + DESTROY_TARGET,
-     lambda m: ign(".trig (.destroyMonster { side := some .opp" + ("" if m[1] else ", faceDown := true")
-                   + " })", once=True)),
+    (SELF + rf"(?:; | to )add 1 (?:Level (\d+) (or lower )?)?{SEARCH_WHO} from your Deck to your hand{EXCEPT}\.",
+     lambda m: ign(f".trig (.search {search_filter(m[3], m[4], **level_upto(m[1], m[2]), **excepts(m))} false)",
+                   ".self")),
+    # Without a cost these must be "Once per turn" or once per turn by name (checked in `classify_monster`).
+    (ONCE + rf"You can add 1 {SEARCH_WHO} from your Deck to your hand{EXCEPT}\.",
+     lambda m: ign(f".trig (.search {search_filter(m[2], m[3], **excepts(m))} false)", once=bool(m[1]))),
+    (ONCE + r"You can target 1 Spell/Trap(?: Card)? on the field" + DESTROY_TARGET,
+     lambda m: ign(".trig .destroySpellTrap", once=bool(m[1]))),
+    (ONCE + r"You can target 1 monster on the field" + DESTROY_TARGET,
+     lambda m: ign(".trig (.destroyMonster { faceDown := true })", once=bool(m[1]))),
+    (ONCE + r"You can target 1 (face-up )?monster your opponent controls" + DESTROY_TARGET,
+     lambda m: ign(".trig (.destroyMonster { side := some .opp" + ("" if m[2] else ", faceDown := true")
+                   + " })", once=bool(m[1]))),
 ]
 
 # Effect Monsters whose whole text is one quick effect activated from the field (`QuickAbility`): it must
@@ -810,8 +818,8 @@ IGNITION_TEMPLATES = [
 
 def quick(trigger: str, effect: str, tribute: bool = False, once: bool = False, opp_turn: bool = False,
           attacked: bool = False, no_special: bool = False) -> dict:
-    return {"trigger": trigger, "effect": effect, "tribute": tribute, "once": once, "oppTurn": opp_turn,
-            "attacked": attacked, "noSpecial": no_special}
+    return {"trigger": trigger, "effect": effect, "tribute": tribute, "once": once, "nameOnce": False,
+            "oppTurn": opp_turn, "attacked": attacked, "noSpecial": no_special}
 
 
 QUICK_TEMPLATES = [
@@ -981,25 +989,36 @@ def classify_monster(c: dict) -> tuple[list[str], tuple[str, str] | None, dict |
     if tl[1:] in (["Normal"], ["Tuner", "Normal"]):
         return [], None, None, None, None
     if tl[1:] in (["Effect"], ["Tuner", "Effect"], ["Flip", "Effect"], ["Flip", "Tuner", "Effect"]):
-        text = c.get("text", {}).get("en", "")
+        text, hard = hard_once(c)
         t = match_template(MONSTER_TRIGGER_TEMPLATES, text)
         if t:
-            return [], None, t, None, None
+            return [], None, dict(t, once=hard), None, None
         if "Flip" in tl:
             return None
         hand = match_template(HAND_TRAP_TEMPLATES, text)
         if hand:
-            return [], hand, None, None, None
+            return ([], hand, None, None, None) if not hard else None
         g = match_template(IGNITION_TEMPLATES, text)
         if g:
-            return [], None, None, g, None
+            g = dict(g, nameOnce=hard)
+            # `IgnAbility.ok`: without a Tribute cost it must be once per turn.
+            return ([], None, None, g, None) if g["once"] or hard or g["cost"] != ".none" else None
         q = match_template(QUICK_TEMPLATES, text)
         if q:
-            return [], None, None, None, q
+            return [], None, None, None, dict(q, nameOnce=hard)
         sents = sentences(text)
-        if sents and all(x in KEYWORD_SENTENCES for x in sents):
+        if not hard and sents and all(x in KEYWORD_SENTENCES for x in sents):
             return sorted({KEYWORD_SENTENCES[x] for x in sents}), None, None, None, None
     return None
+
+
+def hard_once(c: dict) -> tuple[str, bool]:
+    """The English text without a closing `You can only use this effect of "<this card>" once per turn.`, and
+    whether it had one: the effect is once per turn by card name (`TrigAbility.once`, `IgnAbility.nameOnce`,
+    `QuickAbility.nameOnce`)."""
+    text = c.get("text", {}).get("en", "")
+    suffix = f' You can only use this effect of "{c["name"]["en"]}" once per turn.'
+    return (text[:-len(suffix)], True) if text.endswith(suffix) else (text, False)
 
 
 def as_tuple(x) -> tuple:
@@ -1119,13 +1138,19 @@ def lean_trig(t: dict) -> str:
 def lean_ign(g: dict) -> str:
     """The `IgnAbility` as a Lean structure instance."""
     return (f'{{ effect := {g["effect"]}' + (f', cost := {g["cost"]}' if g["cost"] != ".none" else "")
-            + (", once := true" if g["once"] else "") + (", noAttack := true" if g["noAttack"] else "") + " }")
+            + "".join(f", {k} := true" for k in ("once", "nameOnce", "noAttack") if g[k]) + " }")
 
 
 def lean_quick(q: dict) -> str:
     """The `QuickAbility` as a Lean structure instance."""
     return (f'{{ trigger := {q["trigger"]}, effect := {q["effect"]}'
-            + "".join(f", {k} := true" for k in ("tribute", "once", "oppTurn", "attacked") if q[k]) + " }")
+            + "".join(f", {k} := true" for k in ("tribute", "once", "nameOnce", "oppTurn", "attacked") if q[k])
+            + " }")
+
+
+def once_zh(x: dict) -> str:
+    """The once-per-turn column of COVERAGE.md: "是" for once per turn, "按卡名" for once per turn by name."""
+    return "按卡名" if x.get("nameOnce") else "是" if x["once"] else ""
 
 
 IGN_COST_ZH = {".none": "", ".self": "这张卡"}
@@ -1299,18 +1324,18 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, spells: lis
     out += ["", "### 诱发效果怪兽", ""]
     out += table(("卡名", "英文名", "等级", "攻 / 守", "时点", "`TrigEffect`", "选发", "1 回合 1 次", "会错过时点"), [
         (zh_name(c), c["name"]["en"], c["level"], f'{c["atk"]} / {c["def"]}', TRIG_WHEN_ZH[t["when"]],
-         f'`{t["effect"]}`', "是" if t["optional"] else "", "是" if t["once"] else "",
+         f'`{t["effect"]}`', "是" if t["optional"] else "", "按卡名" if t["once"] else "",
          "是" if t["canMiss"] else "")
         for c, t in trigs])
     out += ["", "### 起动效果怪兽", ""]
     out += table(("卡名", "英文名", "等级", "攻 / 守", "代价", "`IgnEffect`", "1 回合 1 次", "发动的回合不能攻击"), [
         (zh_name(c), c["name"]["en"], c["level"], f'{c["atk"]} / {c["def"]}', ign_cost_zh(g["cost"]),
-         f'`{g["effect"]}`', "是" if g["once"] else "", "是" if g["noAttack"] else "")
+         f'`{g["effect"]}`', once_zh(g), "是" if g["noAttack"] else "")
         for c, g in igns])
     out += ["", "### 诱发即时效果怪兽", ""]
     out += table(("卡名", "英文名", "等级", "攻 / 守", "时点", "`Effect`", "代价", "1 回合 1 次", "条件"), [
         (zh_name(c), c["name"]["en"], c["level"], f'{c["atk"]} / {c["def"]}', trigger_zh(q["trigger"]),
-         f'`{q["effect"]}`', "解放这张卡" if q["tribute"] else "", "是" if q["once"] else "",
+         f'`{q["effect"]}`', "解放这张卡" if q["tribute"] else "", once_zh(q),
          "、".join(x for x, k in (("对方回合", "oppTurn"), ("这张卡被攻击时", "attacked")) if q[k]))
         for c, q in quicks])
     def code(x) -> str:

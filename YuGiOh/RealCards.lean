@@ -11,8 +11,8 @@ import YuGiOh.Basic
 * 通常怪兽（不含灵摆怪兽）：687 张；
 * 效果只有贯穿、直接攻击、两次攻击这几种能力的效果怪兽：20 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
 * 手坑（效果是从手卡丢弃发动的一个诱发即时效果）：2 张；
-* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：53 张（反转效果、召唤成功时、被战斗破坏时、从场上送去墓地时）；
-* 效果是一个起动效果（`IgnAbility`）的效果怪兽：18 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……）；
+* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：54 张（反转效果、召唤成功时、被战斗破坏时、从场上送去墓地时）；
+* 效果是一个起动效果（`IgnAbility`）的效果怪兽：20 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……）；
 * 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：8 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
 * 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：86 张（通常、速攻、永续、装备、场地魔法）；
 * 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：21 张（通常、反击、永续陷阱）。
@@ -2951,6 +2951,14 @@ You can send this face-up card to the Graveyard to Special Summon 1 "Phoenixian 
 def phoenixianSeed : Card :=
   { name := "凤凰花种", kind := .monster { level := 2, atk := 800, dfn := 0, race := .plant, attr := .fire, ignition := some { effect := .trig (.summonCard false { name := some "凤凰石蒜花" } none), cost := .self } } }
 
+/-- 光子蜥蜴（Photon Lizard）· 光属性 · 龙族 · 3 星 · 攻 900 / 守 1200 · 效果怪兽 · 密码 38973775 · 起动效果
+
+把这张卡解放才能发动。从卡组把1只4星以下的名字带有「光子」的怪兽加入手卡。「光子蜥蜴」的效果1回合只能使用1次。
+
+You can Tribute this card; add 1 Level 4 or lower "Photon" monster from your Deck to your hand. You can only use this effect of "Photon Lizard" once per turn. -/
+def photonLizard : Card :=
+  { name := "光子蜥蜴", kind := .monster { level := 3, atk := 900, dfn := 1200, race := .dragon, attr := .light, ignition := some { effect := .trig (.search { series := some "Photon", maxLevel := 4 } false), cost := .self, nameOnce := true } }, series := ["Photon"] }
+
 /-- 惑星探查车（Planet Pathfinder）· 地属性 · 机械族 · 4 星 · 攻 1000 / 守 1000 · 效果怪兽 · 密码 97526666 · 起动效果
 
 ①：把这张卡解放才能发动。从卡组把1张场地魔法卡加入手卡。
@@ -2982,6 +2990,15 @@ def superConductorTyranno : Card :=
 You can Tribute this card; Special Summon 1 "The Creator" from your hand. -/
 def theCreatorIncarnate : Card :=
   { name := "创世者的化身", kind := .monster { level := 4, atk := 1600, dfn := 1500, race := .warrior, attr := .light, ignition := some { effect := .trig (.summonCard false { name := some "创世神" } none), cost := .self } } }
+
+/-- 三眼死灵（Three-Eyed Ghost）· 暗属性 · 恶魔族 · 3 星 · 攻 900 / 守 800 · 效果怪兽 · 密码 31464658 · 起动效果
+
+这个卡名的效果1回合只能使用1次。
+①：把场上的这张卡送去墓地才能发动。从卡组把1只暗属性·10星怪兽加入手卡。
+
+You can send this card from the field to the GY; add 1 Level 10 DARK monster from your Deck to your hand. You can only use this effect of "Three-Eyed Ghost" once per turn. -/
+def threeEyedGhost : Card :=
+  { name := "三眼死灵", kind := .monster { level := 3, atk := 900, dfn := 800, race := .fiend, attr := .dark, ignition := some { effect := .trig (.search { attrs := [.dark], minLevel := 10, maxLevel := 10 } false), cost := .self, nameOnce := true } } }
 
 /-- 热辣辣弓手（Achacha Archer）· 炎属性 · 战士族 · 3 星 · 攻 1200 / 守 600 · 效果怪兽 · 密码 98865920 · 诱发效果（通常召唤、反转召唤成功时）
 
@@ -3167,6 +3184,15 @@ def gravekeepersSpy : Card :=
 FLIP: Target 1 monster your opponent controls; destroy it. -/
 def greenTurtleSummoner : Card :=
   { name := "玄武召唤士", kind := .monster { level := 3, atk := 400, dfn := 1500, race := .spellcaster, attr := .water, trigger := some { when := .flip, effect := .destroyMonster { side := some .opp, faceDown := true } } }, series := ["Summoner"] }
+
+/-- 游击风筝（Guerilla Kite）· 炎属性 · 恶魔族 · 4 星 · 攻 1600 / 守 200 · 调整 · 效果怪兽 · 密码 54629413 · 诱发效果（从场上送去墓地时）
+
+「游击风筝」的效果1回合只能使用1次。
+①：这张卡从场上送去墓地的场合发动。给与对方500伤害。
+
+If this card is sent from the field to the Graveyard: Inflict 500 damage to your opponent. You can only use this effect of "Guerilla Kite" once per turn. -/
+def guerillaKite : Card :=
+  { name := "游击风筝", kind := .monster { level := 4, atk := 1600, dfn := 200, race := .fiend, attr := .fire, trigger := some { when := .toGrave, effect := .damage 500 0, once := true } } }
 
 /-- 共鸣虫（Howling Insect）· 地属性 · 昆虫族 · 3 星 · 攻 1200 / 守 1300 · 效果怪兽 · 密码 93107608 · 诱发效果（被战斗破坏送去墓地时）
 
@@ -5165,10 +5191,12 @@ def monsters : List Card := [
   kaibaman,
   lonefireBlossom,
   phoenixianSeed,
+  photonLizard,
   planetPathfinder,
   shadowpriestessOfOhm,
   superConductorTyranno,
   theCreatorIncarnate,
+  threeEyedGhost,
   achachaArcher,
   arsenalSummoner,
   babyRaccoonTantan,
@@ -5192,6 +5220,7 @@ def monsters : List Card := [
   gokipon,
   gravekeepersSpy,
   greenTurtleSummoner,
+  guerillaKite,
   howlingInsect,
   ironBlacksmithKotetsu,
   manEaterBug,

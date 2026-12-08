@@ -46,11 +46,14 @@ import YuGiOh.TurnBound
 * **起动效果**：只能在自己的主要阶段、开放状态下发动表侧表示的怪兽的起动效果，代价必须合法；
   发动之后它是连锁 1、咒文速度 1，对方先得到优先权，作为代价解放的怪兽的「……时，可以……」错过时点
   （`State.step_ignite`）；「1 回合 1 次」的发动之后记下来（`State.ignite_marks`），这回合不能再发动
-  （`State.ignite_once`）；「发动的回合不能攻击」的攻击过就不能发动（`State.ignite_attacked`），
-  发动之后也不能再攻击（`State.ignite_marks`）。
+  （`State.ignite_once`）；「这个卡名的效果 1 回合只能使用 1 次」的发动之后按卡名记下来（`State.ignite_nameOnce`，
+  别的效果不记：`State.ignite_not_nameOnce`），这回合同名的哪一只都不能再发动（`State.ignite_nameOnce_used`）；
+  「发动的回合不能攻击」的攻击过就不能发动（`State.ignite_attacked`），发动之后也不能再攻击（`State.ignite_marks`）。
 * **诱发即时效果**：有优先权的一方（哪一方的回合都可以，开放状态下只有回合玩家）发动自己场上表侧表示的怪兽的
   诱发即时效果，必须满足时点，不能连锁到反击陷阱上，加入连锁之后另一方得到优先权（`State.step_quick`）；
   「1 回合 1 次」的这回合不能再发动（`State.quickEffect_once`，发动之后记下来：`State.quickEffect_marks`），
+  「这个卡名的效果 1 回合只能使用 1 次」的按发动的一方和卡名记下来（`State.quickEffect_nameOnce`），
+  这回合这一方的同名卡都不能再发动（`State.quickEffect_nameOnce_used`），
   「对方回合才能发动」的回合玩家不能发动（`State.quickEffect_oppTurn`），「这张卡被攻击时」只有这只怪兽被攻击时
   才能发动（`State.quickEffect_attacked`）；代价是解放这张卡的，发动之后它离开了怪兽区（`State.quickEffect_marks`）。
   雷魔神-桑迦的效果让攻击的怪兽这次伤害计算时攻击力变成 0（`State.resolve_zeroAttacker`、`State.battleAtk_zero`），
@@ -742,8 +745,8 @@ theorem State.ignite_spec {s x : State} {i : Nat} {ts : List Nat} {t : Option Ta
           · simp only [Option.some.injEq] at h
             subst h
             have hf := State.payIgn_frame s i g ts
-            exact ⟨hf.toKeeps.trans (State.Keeps.of_eq rfl rfl rfl rfl), hok.1.1.1.1.1.1.1,
-              hok.1.1.1.1.1.1.2, rfl, rfl, rfl, hf.resolving, _, by rw [hf.chain], rfl, rfl, rfl,
+            exact ⟨hf.toKeeps.trans (State.Keeps.of_eq rfl rfl rfl rfl), hok.1.1.1.1.1.1.1.1,
+              hok.1.1.1.1.1.1.1.2, rfl, rfl, rfl, hf.resolving, _, by rw [hf.chain], rfl, rfl, rfl,
               fun p hp => by simpa using (List.mem_filter.1 hp).2⟩
           · contradiction
         · contradiction
@@ -775,7 +778,7 @@ theorem State.quickEffect_spec {s x : State} {i : Nat} {t : Option Target}
           · simp only [Option.some.injEq] at h
             subst h
             have hf := State.payCost_frame s s.priority i q.use (q.tributes i)
-            exact ⟨hf.toKeeps.trans (State.Keeps.of_eq rfl rfl rfl rfl), hok.1.1.1.1.1.1,
+            exact ⟨hf.toKeeps.trans (State.Keeps.of_eq rfl rfl rfl rfl), hok.1.1.1.1.1.1.1,
               hok.1.2, rfl, rfl, rfl, rfl, hf.resolving, _, by unfold State.payQuick; rw [hf.chain], rfl, rfl, rfl,
               rfl, fun p hp => by simpa using (List.mem_filter.1 hp).2⟩
           · contradiction
@@ -1765,7 +1768,7 @@ theorem State.trigger_any_order {s : State} {p q : Pend} {ps : List Pend} {k : N
                     chain := { who := q.who, card := none, effect := q.effect.toEffect, speed := 1,
                                isTrap := false, ref := r, trig := some q.effect, mon := q.mon,
                                onSummon := q.onSummon } :: s.chain,
-                    used := if q.once then (q.who, q.name) :: s.used else s.used } : State).afterPend,
+                    used := if q.once then (q.who, q.name, .trigger) :: s.used else s.used } : State).afterPend,
     ?_, hap _⟩
   unfold State.step
   simp only [hg, Bool.false_eq_true, ↓reduceIte]
@@ -2035,9 +2038,12 @@ theorem State.normalSummon_misses {s x : State} {i : Nat} {ts : List Nat} {pos :
 theorem State.ignite_cond {s x : State} {i : Nat} {ts : List Nat} {t : Option Target}
     (h : s.ignite i ts t = some x) :
     ∃ m g, s.me.monsters[i]? = some m ∧ m.spec.ignition = some g ∧ m.faceUp = true ∧ g.ok = true ∧
-      (g.once = true → m.onceUsed = false) ∧ (g.noAttack = true → m.attacks = 0) ∧
+      (g.perCopy = true → m.onceUsed = false) ∧
+      (g.nameOnce = true → s.used.contains (.mine, m.name, .ignition) = false) ∧
+      (g.noAttack = true → m.attacks = 0) ∧
       s.me.locked.contains m.name = false ∧ s.ignTributesOk i g.cost ts = true ∧
-      x.me = (s.payIgn i g ts).me := by
+      x.me = (s.payIgn i g ts).me ∧
+      x.used = if g.nameOnce then (.mine, m.name, .ignition) :: s.used else s.used := by
   unfold State.ignite at h
   split at h
   · rename_i m hm
@@ -2046,14 +2052,14 @@ theorem State.ignite_cond {s x : State} {i : Nat} {ts : List Nat} {t : Option Ta
       split at h
       · rename_i hok
         simp only [Bool.and_eq_true] at hok
-        obtain ⟨⟨⟨⟨⟨⟨⟨-, -⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩ := hok
+        obtain ⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, h3⟩, h4⟩, h5⟩, hn⟩, h6⟩, h7⟩, h8⟩ := hok
         dsimp only at h
         split at h
         · split at h
           · simp only [Option.some.injEq] at h
             subst h
-            exact ⟨m, g, hm, hg, h3, h4, fun ho => by simpa [ho] using h5,
-              fun hn => by simpa [hn] using h6, by simpa using h7, h8, rfl⟩
+            exact ⟨m, g, hm, hg, h3, h4, fun ho => by simpa [ho] using h5, fun ho => by simpa [ho] using hn,
+              fun hn => by simpa [hn] using h6, by simpa using h7, h8, rfl, rfl⟩
           · contradiction
         · contradiction
       · contradiction
@@ -2061,30 +2067,32 @@ theorem State.ignite_cond {s x : State} {i : Nat} {ts : List Nat} {t : Option Ta
   · contradiction
 
 /-- **起动效果的发动**：只能在自己的主要阶段、开放状态（没有连锁，没有待处理的诱发效果，自己有优先权）下发动
-表侧表示的怪兽的起动效果；这回合用过的「1 回合 1 次」不行，攻击过的「发动的回合不能攻击」不行，
-被「这回合不能发动同名卡」限制的不行；代价必须合法（解放的数量、种类）。
+表侧表示的怪兽的起动效果；这回合用过的「1 回合 1 次」不行，这回合同名卡用过的「这个卡名的效果 1 回合只能使用 1 次」
+不行，攻击过的「发动的回合不能攻击」不行，被「这回合不能发动同名卡」限制的不行；代价必须合法（解放的数量、种类）。
 发动之后它是**连锁 1**，咒文速度 1，对方先得到优先权（可以连锁）；作为代价解放的怪兽的「……时，可以……」的效果
 错过时点，其他的效果在连锁结算之后才处理 -/
 theorem State.step_ignite {s s' : State} {i : Nat} {ts : List Nat} {t : Option Target} (hs : s.WF)
     (h : s.step (.ignite i ts t) = some s') :
     s.isMain = true ∧ s.window = none ∧ s.pending = [] ∧ s.priority = .mine ∧
     (∃ m g, s.me.monsters[i]? = some m ∧ m.spec.ignition = some g ∧ m.faceUp = true ∧
-      (g.once = true → m.onceUsed = false) ∧ (g.noAttack = true → m.attacks = 0) ∧
+      (g.perCopy = true → m.onceUsed = false) ∧
+      (g.nameOnce = true → s.used.contains (.mine, m.name, .ignition) = false) ∧
+      (g.noAttack = true → m.attacks = 0) ∧
       s.me.locked.contains m.name = false ∧ s.ignTributesOk i g.cost ts = true) ∧
     s'.window = some .activation ∧ s'.priority = .opp ∧ s'.pending = [] ∧
     ∃ l, s'.chain = [l] ∧ l.speed = 1 ∧ l.who = .mine ∧ ∀ p ∈ l.after, p.misses = false := by
   obtain ⟨hp, hw, hpr, hc⟩ := State.stepCore_turn (State.step_core h) rfl
   simp only [State.turnAction] at hc
   obtain ⟨-, hmain, -, hpe, hw', hpr', -, l, hl, hsp, -, hwho, haf⟩ := State.ignite_spec hc
-  obtain ⟨m, g, hm, hg, hf, -, h5, h6, h7, h8, -⟩ := State.ignite_cond hc
+  obtain ⟨m, g, hm, hg, hf, -, h5, hn, h6, h7, h8, -⟩ := State.ignite_cond hc
   have hch := (hs.idle hw).1
   rw [hch] at hl
-  exact ⟨hmain, hw, hp, hpr, ⟨m, g, hm, hg, hf, h5, h6, h7, h8⟩, hw', hpr', hpe, l, hl, hsp, hwho, haf⟩
+  exact ⟨hmain, hw, hp, hpr, ⟨m, g, hm, hg, hf, h5, hn, h6, h7, h8⟩, hw', hpr', hpe, l, hl, hsp, hwho, haf⟩
 
-/-- **「1 回合 1 次」**：这回合用过起动效果的怪兽不能再发动 -/
+/-- **「1 回合 1 次」**：这回合用过起动效果的怪兽不能再发动（「这个卡名的效果 1 回合只能使用 1 次」的也一样） -/
 theorem State.ignite_once {s : State} {i : Nat} {ts : List Nat} {t : Option Target} {m : Monster} {g : IgnAbility}
-    (hm : s.me.monsters[i]? = some m) (hg : m.spec.ignition = some g) (ho : g.once = true) (hu : m.onceUsed = true) :
-    s.ignite i ts t = none := by
+    (hm : s.me.monsters[i]? = some m) (hg : m.spec.ignition = some g) (ho : g.perCopy = true)
+    (hu : m.onceUsed = true) : s.ignite i ts t = none := by
   simp [State.ignite, hm, hg, ho, hu]
 
 /-- **「这个效果发动的回合，这张卡不能攻击」**：攻击过的怪兽不能发动 -/
@@ -2092,6 +2100,37 @@ theorem State.ignite_attacked {s : State} {i : Nat} {ts : List Nat} {t : Option 
     {g : IgnAbility} (hm : s.me.monsters[i]? = some m) (hg : m.spec.ignition = some g) (hn : g.noAttack = true)
     (ha : m.attacks ≠ 0) : s.ignite i ts t = none := by
   simp [State.ignite, hm, hg, hn, ha]
+
+/-- **「这个卡名的效果 1 回合只能使用 1 次」**（光子蜥蜴）：这回合自己发动过同名卡的这个起动效果的话，
+哪一只都不能再发动（同名的另一只怪兽、离场之后再回来的这一只都一样） -/
+theorem State.ignite_nameOnce_used {s : State} {i : Nat} {ts : List Nat} {t : Option Target} {m : Monster}
+    {g : IgnAbility} (hm : s.me.monsters[i]? = some m) (hg : m.spec.ignition = some g) (hn : g.nameOnce = true)
+    (hu : s.used.contains (.mine, m.name, .ignition) = true) : s.ignite i ts t = none := by
+  have hu' : (Side.mine, m.name, Ability.ignition) ∈ s.used := by simpa using hu
+  simp [State.ignite, hm, hg, hn, hu']
+
+/-- 发动「这个卡名的效果 1 回合只能使用 1 次」的起动效果之后，卡名记了下来（之后发动被无效也一样）；
+和 `State.ignite_nameOnce_used` 合起来：这回合同名卡不能再发动这个效果 -/
+theorem State.ignite_nameOnce {s x : State} {i : Nat} {ts : List Nat} {t : Option Target} {m : Monster}
+    {g : IgnAbility} (hm : s.me.monsters[i]? = some m) (hg : m.spec.ignition = some g) (hn : g.nameOnce = true)
+    (h : s.ignite i ts t = some x) : x.used.contains (.mine, m.name, .ignition) = true := by
+  obtain ⟨m', g', hm', hg', -, -, -, -, -, -, -, -, hx⟩ := State.ignite_cond h
+  rw [hm, Option.some.injEq] at hm'
+  subst hm'
+  rw [hg, Option.some.injEq] at hg'
+  subst hg'
+  simp [hx, hn]
+
+/-- 别的起动效果发动时不记卡名 -/
+theorem State.ignite_not_nameOnce {s x : State} {i : Nat} {ts : List Nat} {t : Option Target} {m : Monster}
+    {g : IgnAbility} (hm : s.me.monsters[i]? = some m) (hg : m.spec.ignition = some g) (hn : g.nameOnce = false)
+    (h : s.ignite i ts t = some x) : x.used = s.used := by
+  obtain ⟨m', g', hm', hg', -, -, -, -, -, -, -, -, hx⟩ := State.ignite_cond h
+  rw [hm, Option.some.injEq] at hm'
+  subst hm'
+  rw [hg, Option.some.injEq] at hg'
+  subst hg'
+  simp [hx, hn]
 
 theorem getElem?_updateAt_self {α : Type} (f : α → α) : ∀ (l : List α) (i : Nat), (updateAt f l i)[i]? = l[i]?.map f
   | [], _ => rfl
@@ -2119,9 +2158,9 @@ theorem mem_dropIdxs_of_getElem? {α : Type} (idxs : List Nat) : ∀ (l : List �
 theorem State.ignite_marks {s x : State} {i : Nat} {ts : List Nat} {t : Option Target}
     (h : s.ignite i ts t = some x) (hi : i ∉ ts) :
     ∃ m g, s.me.monsters[i]? = some m ∧ m.spec.ignition = some g ∧
-      ∃ m' ∈ x.me.monsters, m'.id = m.id ∧ (g.once = true → m'.onceUsed = true) ∧
+      ∃ m' ∈ x.me.monsters, m'.id = m.id ∧ (g.perCopy = true → m'.onceUsed = true) ∧
         (g.noAttack = true → m'.attacks = m'.spec.maxAttacks) := by
-  obtain ⟨m, g, hm, hg, -, -, -, -, -, -, hx⟩ := State.ignite_cond h
+  obtain ⟨m, g, hm, hg, -, -, -, -, -, -, -, hx, -⟩ := State.ignite_cond h
   refine ⟨m, g, hm, hg, g.use m, ?_, rfl, fun ho => by simp [IgnAbility.use, ho],
     fun hn => by simp [IgnAbility.use, hn]⟩
   have : (s.payIgn i g ts).me.monsters = dropIdxs ts (updateAt g.use s.me.monsters i) := by
@@ -2132,12 +2171,20 @@ theorem State.ignite_marks {s x : State} {i : Nat} {ts : List Nat} {t : Option T
 
 /-! ## 诱发即时效果 -/
 
+/-- 支付代价不改变用过的效果的记录 -/
+theorem State.payCost_used (s : State) (who : Side) (i : Nat) (use : Monster → Monster) (ts : List Nat) :
+    (s.payCost who i use ts).used = s.used := by
+  cases who <;> rfl
+
 theorem State.quickEffect_cond {s x : State} {i : Nat} {t : Option Target}
     (h : s.quickEffect i t = some x) :
     ∃ m q, (s.player s.priority).monsters[i]? = some m ∧ m.spec.quick = some q ∧ m.faceUp = true ∧
-      q.ok = true ∧ (q.once = true → m.onceUsed = false) ∧ s.quickOk s.priority m q = true ∧
+      q.ok = true ∧ (q.perCopy = true → m.onceUsed = false) ∧
+      (q.nameOnce = true → s.used.contains (s.priority, m.name, .quick) = false) ∧
+      s.quickOk s.priority m q = true ∧
       (s.player s.priority).locked.contains m.name = false ∧
-      x.me = (s.payQuick s.priority i q).me ∧ x.opp = (s.payQuick s.priority i q).opp := by
+      x.me = (s.payQuick s.priority i q).me ∧ x.opp = (s.payQuick s.priority i q).opp ∧
+      x.used = if q.nameOnce then (s.priority, m.name, .quick) :: s.used else s.used := by
   unfold State.quickEffect at h
   dsimp only at h
   cases hm : (s.player s.priority).monsters[i]? with
@@ -2153,12 +2200,13 @@ theorem State.quickEffect_cond {s x : State} {i : Nat} {t : Option Target}
       split at h
       · rename_i hok
         simp only [Bool.and_eq_true] at hok
-        obtain ⟨⟨⟨⟨⟨⟨-, h2⟩, h3⟩, h4⟩, h5⟩, -⟩, h7⟩ := hok
+        obtain ⟨⟨⟨⟨⟨⟨⟨-, h2⟩, h3⟩, h4⟩, hn⟩, h5⟩, -⟩, h7⟩ := hok
         split at h
         · split at h
           · simp only [Option.some.injEq] at h
             subst h
-            exact ⟨m, q, rfl, hq, h2, h3, fun ho => by simpa [ho] using h4, h5, by simpa using h7, rfl, rfl⟩
+            exact ⟨m, q, rfl, hq, h2, h3, fun ho => by simpa [ho] using h4, fun ho => by simpa [ho] using hn,
+              h5, by simpa using h7, rfl, rfl, by simp only [State.payQuick, State.payCost_used]⟩
           · contradiction
         · contradiction
       · contradiction
@@ -2166,14 +2214,17 @@ theorem State.quickEffect_cond {s x : State} {i : Nat} {t : Option Target}
 /-- **诱发即时效果的发动**：有优先权的一方（哪一方的回合都可以；开放状态下只有回合玩家）在没有待处理的诱发效果、
 连锁没有停下来的时候，发动自己场上表侧表示的怪兽的诱发即时效果。必须满足时点（`State.quickOk`：卡上写的时点，
 「对方回合」只有对手能发动，「这张卡被攻击时」）；不能连锁到反击陷阱（咒文速度 3）上；
-「1 回合 1 次」的这回合没有发动过；不能被「这回合不能发动同名卡」限制；效果是「安全」的（`QuickAbility.ok`）。
+「1 回合 1 次」的这回合没有发动过，「这个卡名的效果 1 回合只能使用 1 次」的这回合同名卡没有发动过；
+不能被「这回合不能发动同名卡」限制；效果是「安全」的（`QuickAbility.ok`）。
 发动之后加入连锁（咒文速度 2），另一方得到优先权；作为代价解放的这张卡的「……时，可以……」错过时点，
 其他的效果在连锁结算之后才处理 -/
 theorem State.step_quick {s s' : State} {i : Nat} {t : Option Target}
     (h : s.step (.quick i t) = some s') :
     s.pending = [] ∧ s.resolving = none ∧ (s.window.isSome = true ∨ s.priority = .mine) ∧ s.topSpeed ≤ 2 ∧
     (∃ m q, (s.player s.priority).monsters[i]? = some m ∧ m.spec.quick = some q ∧ m.faceUp = true ∧
-      q.ok = true ∧ (q.once = true → m.onceUsed = false) ∧ s.quickOk s.priority m q = true ∧
+      q.ok = true ∧ (q.perCopy = true → m.onceUsed = false) ∧
+      (q.nameOnce = true → s.used.contains (s.priority, m.name, .quick) = false) ∧
+      s.quickOk s.priority m q = true ∧
       (s.player s.priority).locked.contains m.name = false) ∧
     s'.window.isSome = true ∧ s'.priority = s.priority.other ∧ s'.pending = [] ∧
     ∃ l, s'.chain = l :: s.chain ∧ l.speed = 2 ∧ l.who = s.priority ∧ ∀ p ∈ l.after, p.misses = false := by
@@ -2189,12 +2240,12 @@ theorem State.step_quick {s s' : State} {i : Nat} {t : Option Target}
     rw [State.stepCore_nil hr hp] at hc
     simp only [State.stepMain] at hc
     obtain ⟨-, hwm, hsp, hpe, hw, hpr, -, -, l, hl, hls, -, hwho, -, haf⟩ := State.quickEffect_spec hc
-    obtain ⟨m, q, hm, hq, h3, h4, h5, h6, h7, -, -⟩ := State.quickEffect_cond hc
-    exact ⟨rfl, rfl, hwm, hsp, ⟨m, q, hm, hq, h3, h4, h5, h6, h7⟩, by rw [hw]; rfl, hpr, hpe, l, hl, hls, hwho, haf⟩
+    obtain ⟨m, q, hm, hq, h3, h4, h5, hn, h6, h7, -, -, -⟩ := State.quickEffect_cond hc
+    exact ⟨rfl, rfl, hwm, hsp, ⟨m, q, hm, hq, h3, h4, h5, hn, h6, h7⟩, by rw [hw]; rfl, hpr, hpe, l, hl, hls, hwho, haf⟩
 
-/-- **「1 回合 1 次」**：这回合用过诱发即时效果的怪兽不能再发动 -/
+/-- **「1 回合 1 次」**：这回合用过诱发即时效果的怪兽不能再发动（「这个卡名的效果 1 回合只能使用 1 次」的也一样） -/
 theorem State.quickEffect_once {s : State} {i : Nat} {t : Option Target} {m : Monster} {q : QuickAbility}
-    (hm : (s.player s.priority).monsters[i]? = some m) (hq : m.spec.quick = some q) (ho : q.once = true)
+    (hm : (s.player s.priority).monsters[i]? = some m) (hq : m.spec.quick = some q) (ho : q.perCopy = true)
     (hu : m.onceUsed = true) : s.quickEffect i t = none := by
   simp [State.quickEffect, hm, hq, ho, hu]
 
@@ -2214,6 +2265,25 @@ theorem State.quickEffect_attacked {s : State} {i : Nat} {t : Option Target} {m 
     | none => simp [ha]
     | some b => simp [ha, hb b hbt]
   simp [State.quickEffect, hm, hq, this]
+
+/-- **「这个卡名的效果 1 回合只能使用 1 次」**：这回合发动的一方发动过同名卡的这个诱发即时效果的话，
+哪一只都不能再发动 -/
+theorem State.quickEffect_nameOnce_used {s : State} {i : Nat} {t : Option Target} {m : Monster} {q : QuickAbility}
+    (hm : (s.player s.priority).monsters[i]? = some m) (hq : m.spec.quick = some q) (hn : q.nameOnce = true)
+    (hu : s.used.contains (s.priority, m.name, .quick) = true) : s.quickEffect i t = none := by
+  have hu' : (s.priority, m.name, Ability.quick) ∈ s.used := by simpa using hu
+  simp [State.quickEffect, hm, hq, hn, hu']
+
+/-- 发动「这个卡名的效果 1 回合只能使用 1 次」的诱发即时效果之后，发动的一方和卡名记了下来 -/
+theorem State.quickEffect_nameOnce {s x : State} {i : Nat} {t : Option Target} {m : Monster} {q : QuickAbility}
+    (hm : (s.player s.priority).monsters[i]? = some m) (hq : m.spec.quick = some q) (hn : q.nameOnce = true)
+    (h : s.quickEffect i t = some x) : x.used.contains (s.priority, m.name, .quick) = true := by
+  obtain ⟨m', q', hm', hq', -, -, -, -, -, -, -, -, hx⟩ := State.quickEffect_cond h
+  rw [hm, Option.some.injEq] at hm'
+  subst hm'
+  rw [hq, Option.some.injEq] at hq'
+  subst hq'
+  simp [hx, hn]
 
 theorem dropIdxs_single_lt {α : Type} (i : Nat) : ∀ (l : List α) (b : Nat), i < b → dropIdxs [i] l b = l
   | [], _, _ => rfl
@@ -2239,8 +2309,8 @@ theorem State.quickEffect_marks {s x : State} {i : Nat} {t : Option Target}
     ∃ m q, (s.player s.priority).monsters[i]? = some m ∧ m.spec.quick = some q ∧
       (q.tribute = true → (x.player s.priority).monsters.length + 1 = (s.player s.priority).monsters.length) ∧
       (q.tribute = false → ∃ m' ∈ (x.player s.priority).monsters, m'.id = m.id ∧
-        (q.once = true → m'.onceUsed = true)) := by
-  obtain ⟨m, q, hm, hq, -, -, -, -, -, hme, hopp⟩ := State.quickEffect_cond h
+        (q.perCopy = true → m'.onceUsed = true)) := by
+  obtain ⟨m, q, hm, hq, -, -, -, -, -, -, hme, hopp, -⟩ := State.quickEffect_cond h
   have hx : (x.player s.priority).monsters =
       dropIdxs (q.tributes i) (updateAt q.use (s.player s.priority).monsters i) := by
     generalize s.priority = who at hme hopp ⊢

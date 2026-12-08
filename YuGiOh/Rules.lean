@@ -25,6 +25,8 @@ import YuGiOh.Basic
   怪兽效果的话，那只怪兽还表侧表示在场上就破坏（`State.destroyFaceUp`）；
 * 发动卡时，卡先离开原来的位置（`Player.leave`），然后支付代价（`Cost.pay`：支付基本分，或者丢弃选好的那张手卡）；
   「这个卡名的卡 1 回合只能发动 1 张」的卡记下卡名（`Player.lockName`），这回合不能再发动同名卡；
+* 怪兽的「这个卡名的效果 1 回合只能使用 1 次」（诱发效果、起动效果、诱发即时效果）在发动时按发动的一方、卡名和
+  是哪一种效果记下来（`State.used`），这回合同名的哪一只都不能再发动这个效果；
 * 诱发了的效果在有人能行动之前先处理（`pending`）；「……时，可以……」的效果诱发之后又发生了别的事，
   就**错过时点**（`State.missTiming`）。
 -/
@@ -971,7 +973,7 @@ def State.targetChoices (s : State) : List (Option Target) :=
   none :: (s.targetsOf .mine ++ s.targetsOf .opp).map some
 
 /-- 「1 回合只能使用 1 次」的效果 `p` 这回合已经用过了 -/
-def State.usedUp (s : State) (p : Pend) : Bool := p.once && s.used.contains (p.who, p.name)
+def State.usedUp (s : State) (p : Pend) : Bool := p.once && s.used.contains (p.who, p.name, .trigger)
 
 /-- 诱发的效果 `p` 以 `t` 为对象发动合法吗（这回合能不能发动这个卡名、这个效果用过没有，对象）；
 合法的话返回要记住的对象 -/
@@ -1008,7 +1010,7 @@ def State.pendStep (s : State) (p : Pend) (ps : List Pend) : Action → Option S
                                isTrap := false, ref := r, trig := some q.effect, mon := q.mon,
                                onSummon := q.onSummon }
           some ({ s with pending := (p :: ps).eraseIdx k, chain := link :: s.chain,
-                         used := if q.once then (q.who, q.name) :: s.used else s.used } : State).afterPend
+                         used := if q.once then (q.who, q.name, .trigger) :: s.used else s.used } : State).afterPend
         | none => none
       else none
     | none => none
@@ -1023,9 +1025,13 @@ def IgnCost.tributes : IgnCost → Bool
   | .tribute n _ => decide (0 < n)
   | .self => true
 
-/-- 能发动的起动效果：代价里有解放，或者是「1 回合 1 次」的效果。没有解放代价、也不是「1 回合 1 次」的
+/-- 这只怪兽的这个起动效果这回合只能发动一次：「1 回合 1 次」，或者「这个卡名的效果 1 回合只能使用 1 次」
+（同一只怪兽当然也只能发动一次），记在怪兽上（`Monster.onceUsed`） -/
+def IgnAbility.perCopy (g : IgnAbility) : Bool := g.once || g.nameOnce
+
+/-- 能发动的起动效果：代价里有解放，或者一回合只能发动一次。没有解放代价、也不限次数的
 起动效果（一回合可以发动任意多次）这一阶段不收录，规则里也不能发动 -/
-def IgnAbility.ok (g : IgnAbility) : Bool := g.once || g.cost.tributes
+def IgnAbility.ok (g : IgnAbility) : Bool := g.perCopy || g.cost.tributes
 
 /-- 发动第 `i` 只怪兽的起动效果，代价是 `c`，解放 `ts` 合法吗 -/
 def State.ignTributesOk (s : State) (i : Nat) (c : IgnCost) (ts : List Nat) : Bool :=
@@ -1044,7 +1050,7 @@ def IgnEffect.eval (e : IgnEffect) (atk : Nat) : TrigEffect :=
 
 /-- 发动起动效果 `g` 的怪兽：用掉「1 回合 1 次」；「发动的回合不能攻击」的话用掉攻击次数 -/
 def IgnAbility.use (g : IgnAbility) (m : Monster) : Monster :=
-  { m with onceUsed := m.onceUsed || g.once, attacks := if g.noAttack then m.spec.maxAttacks else m.attacks }
+  { m with onceUsed := m.onceUsed || g.perCopy, attacks := if g.noAttack then m.spec.maxAttacks else m.attacks }
 
 /-- `who` 一方发动第 `i` 只怪兽的效果、支付代价之后的局面：这只怪兽变成 `use`（用掉「1 回合 1 次」这些），
 然后解放 `ts` 这几只怪兽（送去墓地，连着它们的卡也送去墓地）。它们诱发的效果在 `pending` 里 -/
@@ -1063,6 +1069,7 @@ def State.payIgn (s : State) (i : Nat) (g : IgnAbility) (ts : List Nat) : State 
 所以流氓佣兵部队不能以解放的自己为对象）。
 
 只能在自己的主要阶段、开放状态（没有连锁）发动，速度 1；怪兽要表侧表示；「1 回合 1 次」的这回合还没发动过；
+「这个卡名的效果 1 回合只能使用 1 次」的这回合同名卡还没发动过这个效果（发动之后记下来，`State.used`）；
 「发动的回合不能攻击」的这回合还没有宣言过攻击；这回合不能发动这个卡名的效果（三眼怪）时不能发动。
 发动之后打开响应窗口，对手先得到优先权。作为代价解放的怪兽诱发的效果等这一环结算之后再发动
 （放在这一环的 `after` 里），其中「……时，可以……」的效果错过了时点（解放之后还要结算效果）。
@@ -1072,7 +1079,8 @@ def State.ignite (s : State) (i : Nat) (ts : List Nat) (t : Option Target) : Opt
   | some m =>
     match m.spec.ignition with
     | some g =>
-      if s.isMain && s.isOpen && m.faceUp && g.ok && !(g.once && m.onceUsed) &&
+      if s.isMain && s.isOpen && m.faceUp && g.ok && !(g.perCopy && m.onceUsed) &&
+          !(g.nameOnce && s.used.contains (.mine, m.name, .ignition)) &&
           !(g.noAttack && m.attacks != 0) && !s.me.locked.contains m.name && s.ignTributesOk i g.cost ts then
         let e := g.effect.eval ((pickIdxs ts s.me.monsters).map (s.atkOf .mine)).sum
         let s3 := s.payIgn i g ts
@@ -1083,7 +1091,8 @@ def State.ignite (s : State) (i : Nat) (ts : List Nat) (t : Option Target) : Opt
                                  ref := r, trig := some e, after := s3.pending.filter fun p => !p.misses,
                                  mon := some m.id }
             some { s3 with pending := [], chain := link :: s3.chain, window := some .activation,
-                           priority := .opp, passes := 0 }
+                           priority := .opp, passes := 0,
+                           used := if g.nameOnce then (.mine, m.name, .ignition) :: s3.used else s3.used }
           | none => none
         else none
       else none
@@ -1092,12 +1101,15 @@ def State.ignite (s : State) (i : Nat) (ts : List Nat) (t : Option Target) : Opt
 
 /-! ## 诱发即时效果 -/
 
-/-- 能发动的诱发即时效果：代价是解放这张卡，或者是「1 回合 1 次」的效果（这样一回合里能发动的次数有限）；
+/-- 这只怪兽的这个诱发即时效果这回合只能发动一次：「1 回合 1 次」或者「这个卡名的效果 1 回合只能使用 1 次」 -/
+def QuickAbility.perCopy (q : QuickAbility) : Bool := q.once || q.nameOnce
+
+/-- 能发动的诱发即时效果：代价是解放这张卡，或者一回合只能发动一次（这样一回合里能发动的次数有限）；
 效果结算时不会让局面「变大」（`Effect.safe`，见 `TurnBound.lean`） -/
-def QuickAbility.ok (q : QuickAbility) : Bool := (q.tribute || q.once) && q.effect.safe
+def QuickAbility.ok (q : QuickAbility) : Bool := (q.tribute || q.perCopy) && q.effect.safe
 
 /-- 发动诱发即时效果 `q` 的怪兽：用掉「1 回合 1 次」 -/
-def QuickAbility.use (q : QuickAbility) (m : Monster) : Monster := { m with onceUsed := m.onceUsed || q.once }
+def QuickAbility.use (q : QuickAbility) (m : Monster) : Monster := { m with onceUsed := m.onceUsed || q.perCopy }
 
 /-- 诱发即时效果的代价解放的怪兽：解放这张卡的话是 `[i]` -/
 def QuickAbility.tributes (q : QuickAbility) (i : Nat) : List Nat := if q.tribute then [i] else []
@@ -1117,7 +1129,8 @@ def State.quickOk (s : State) (who : Side) (m : Monster) (q : QuickAbility) : Bo
 /-- 有优先权的一方发动自己第 `i` 只怪兽的诱发即时效果，对象是 `t`（支付代价**之后**的场上的位置）。
 
 开放状态下只有回合玩家能发动（和发动卡一样）。怪兽要表侧表示；满足时点；速度 2，不能连锁到反击陷阱上；
-「1 回合 1 次」的这回合还没发动过；这回合不能发动这个卡名的效果时不能发动。
+「1 回合 1 次」的这回合还没发动过；「这个卡名的效果 1 回合只能使用 1 次」的这回合发动的一方的同名卡还没发动过这个效果；
+这回合不能发动这个卡名的效果时不能发动。
 发动之后加入连锁，没有窗口的话打开一个，优先权交给另一方。作为代价解放的这张卡诱发的效果等连锁结算之后再发动
 （放在这一环的 `after` 里），其中「……时，可以……」的效果错过了时点。
 （这时没有诱发了的效果，所以 `pending` 里只有解放的怪兽诱发的效果。） -/
@@ -1127,7 +1140,8 @@ def State.quickEffect (s : State) (i : Nat) (t : Option Target) : Option State :
   | some m =>
     match m.spec.quick with
     | some q =>
-      if (s.window.isSome || who == .mine) && m.faceUp && q.ok && !(q.once && m.onceUsed) &&
+      if (s.window.isSome || who == .mine) && m.faceUp && q.ok && !(q.perCopy && m.onceUsed) &&
+          !(q.nameOnce && s.used.contains (who, m.name, .quick)) &&
           s.quickOk who m q && decide (s.topSpeed ≤ 2) && !(s.player who).locked.contains m.name then
         let s3 := s.payQuick who i q
         if s3.targetInRange t then
@@ -1136,7 +1150,8 @@ def State.quickEffect (s : State) (i : Nat) (t : Option Target) : Option State :
             let link : Link := { who, card := none, effect := q.effect, speed := 2, isTrap := false, ref := r,
                                  after := s3.pending.filter fun p => !p.misses, mon := some m.id }
             some { s3 with pending := [], chain := link :: s3.chain, window := some (s.window.getD .activation),
-                           priority := who.other, passes := 0 }
+                           priority := who.other, passes := 0,
+                           used := if q.nameOnce then (who, m.name, .quick) :: s3.used else s3.used }
           | none => none
         else none
       else none

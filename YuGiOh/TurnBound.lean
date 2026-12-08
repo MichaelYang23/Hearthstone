@@ -24,8 +24,9 @@ import YuGiOh.Solver
 * 发动：卡离开手卡或魔法与陷阱区（-26），加入连锁（最多 +23），窗口重新开始（最多 +2）；
 * 发动诱发的效果：-4，加入连锁（+1），处理完所有诱发的效果之后窗口重新开始（最多 +2）；不发动：-4；
 * 发动起动效果：用掉「1 回合 1 次」留着的 4，或者至少解放 1 只怪兽（至少 -4，它们诱发的效果用的是它们
-  留着的预算，搬到这一环上），加入连锁（+1），打开窗口（+2）。所以没有解放代价、也不是「1 回合 1 次」的
-  起动效果不能发动（`IgnAbility.ok`）；
+  留着的预算，搬到这一环上），加入连锁（+1），打开窗口（+2）。「这个卡名的效果 1 回合只能使用 1 次」的效果
+  同一只怪兽也只能发动一次，和「1 回合 1 次」一样用掉留着的 4（`IgnAbility.perCopy`；按卡名的记录只会让能做的动作更少）。
+  所以没有解放代价、也不限次数的起动效果不能发动（`IgnAbility.ok`）；
 * 发动诱发即时效果：解放这张卡（它的潜力至少 -4，它诱发的效果用的是它留着的预算，搬到这一环上），
   或者用掉「1 回合 1 次」留着的 4，加入连锁（+1：只收录 `Effect.safe` 的效果），窗口重新开始（最多 +2）。
   所以诱发即时效果要满足 `QuickAbility.ok`；
@@ -62,13 +63,13 @@ def Monster.reserve (m : Monster) : Nat :=
     | .battleDestroyed | .toGrave => 4
   | none => 0
 
-/-- 这只怪兽有「1 回合 1 次」的起动效果或诱发即时效果 -/
+/-- 这只怪兽有一回合只能发动一次的起动效果或诱发即时效果（「1 回合 1 次」或者按卡名的） -/
 def MonsterSpec.hasOnce (m : MonsterSpec) : Bool :=
   (match m.ignition with
-    | some g => g.once
+    | some g => g.perCopy
     | none => false) ||
   (match m.quick with
-    | some q => q.once
+    | some q => q.perCopy
     | none => false)
 
 /-- 「1 回合 1 次」的起动效果或诱发即时效果这回合还能发动时留着的预算：发动时用掉 -/
@@ -1530,14 +1531,14 @@ theorem State.payCost_core (s : State) (who : Side) (i : Nat) (use : Monster →
 /-- 发动起动效果、支付代价：用掉「1 回合 1 次」（-4），解放的怪兽离场（每只至少 -4），
 它们诱发的效果用的是它们留着的预算 -/
 theorem State.payIgn_core (s : State) (i : Nat) (g : IgnAbility) (ts : List Nat) {m : Monster}
-    (hm : s.me.monsters[i]? = some m) (hg : m.spec.ignition = some g) (hu : (g.once && m.onceUsed) = false) :
+    (hm : s.me.monsters[i]? = some m) (hg : m.spec.ignition = some g) (hu : (g.perCopy && m.onceUsed) = false) :
     (s.payIgn i g ts).core + 4 * (pickIdxs ts (updateAt g.use s.me.monsters i)).length +
-      (if g.once then 4 else 0) ≤ s.core := by
-  have hf : (g.use m).pot + (if g.once then 4 else 0) ≤ m.pot := by
+      (if g.perCopy then 4 else 0) ≤ s.core := by
+  have hf : (g.use m).pot + (if g.perCopy then 4 else 0) ≤ m.pot := by
     have hr : (g.use m).reserve = m.reserve := rfl
-    have hi : (g.use m).onceReserve + (if g.once then 4 else 0) ≤ m.onceReserve := by
+    have hi : (g.use m).onceReserve + (if g.perCopy then 4 else 0) ≤ m.onceReserve := by
       simp only [Monster.onceReserve, MonsterSpec.hasOnce, IgnAbility.use, hg]
-      cases ho : g.once <;> cases hu' : m.onceUsed <;> simp_all
+      cases ho : g.perCopy <;> cases hu' : m.onceUsed <;> simp_all
     have ha : 5 * ((g.use m).spec.maxAttacks - (g.use m).attacks) ≤ 5 * (m.spec.maxAttacks - m.attacks) := by
       simp only [IgnAbility.use]
       split <;> omega
@@ -1586,11 +1587,11 @@ theorem State.ignite_budget {s x : State} {i : Nat} {ts : List Nat} {t : Option 
           · rename_i r hr
             simp only [Option.some.injEq] at h
             subst h
-            have hp := State.payIgn_core s i g ts hm hg hok.1.1.1.2
+            have hp := State.payIgn_core s i g ts hm hg hok.1.1.1.1.2
             have hi := lt_length_of_getElem? hm
             have hpos : 4 ≤ 4 * (pickIdxs ts (updateAt g.use s.me.monsters i)).length +
-                (if g.once then 4 else 0) := by
-              have hok' := hok.1.1.1.1.2
+                (if g.perCopy then 4 else 0) := by
+              have hok' := hok.1.1.1.1.1.2
               simp only [IgnAbility.ok, Bool.or_eq_true] at hok'
               rcases hok' with ho | hc
               · simp [ho]
@@ -1634,17 +1635,17 @@ theorem State.quickEffect_budget {s x : State} {i : Nat} {t : Option Target}
       split at h
       · rename_i hok
         simp only [Bool.and_eq_true, Bool.not_eq_true'] at hok
-        obtain ⟨⟨⟨⟨⟨⟨_, _⟩, hqok⟩, hu⟩, _⟩, _⟩, _⟩ := hok
+        obtain ⟨⟨⟨⟨⟨⟨⟨_, _⟩, hqok⟩, hu⟩, _⟩, _⟩, _⟩, _⟩ := hok
         simp only [QuickAbility.ok, Bool.and_eq_true, Bool.or_eq_true] at hqok
         split at h
         · split at h
           · rename_i r hr
             simp only [Option.some.injEq] at h
             subst h
-            have hf : (q.use m).pot + (if q.once then 4 else 0) ≤ m.pot := by
-              have hi : (q.use m).onceReserve + (if q.once then 4 else 0) ≤ m.onceReserve := by
+            have hf : (q.use m).pot + (if q.perCopy then 4 else 0) ≤ m.pot := by
+              have hi : (q.use m).onceReserve + (if q.perCopy then 4 else 0) ≤ m.onceReserve := by
                 simp only [Monster.onceReserve, MonsterSpec.hasOnce, QuickAbility.use, hq]
-                cases ho : q.once <;> cases hu' : m.onceUsed <;> simp_all
+                cases ho : q.perCopy <;> cases hu' : m.onceUsed <;> simp_all
               have hr : (q.use m).reserve = m.reserve := rfl
               have hs : ((q.use m).summoned || (q.use m).posChanged) = (m.summoned || m.posChanged) := rfl
               have ha : (q.use m).attacks = m.attacks := rfl
@@ -1653,7 +1654,7 @@ theorem State.quickEffect_budget {s x : State} {i : Nat} {t : Option Target}
               omega
             have hp := State.payCost_core s s.priority i q.use (q.tributes i) hm hf
             have hpos : 4 ≤ 4 * (pickIdxs (q.tributes i) (updateAt q.use (s.player s.priority).monsters i)).length +
-                (if q.once then 4 else 0) := by
+                (if q.perCopy then 4 else 0) := by
               rcases hqok.1 with ht | ho
               · have hi := lt_length_of_getElem? hm
                 have := pickIdxs_pos (show i ∈ q.tributes i by simp [QuickAbility.tributes, ht])

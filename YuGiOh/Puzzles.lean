@@ -1524,4 +1524,82 @@ theorem puzzle51_lp1851 : ¬ (puzzle51 [bonfire, bonfire] 1851).Wins := by decid
 
 theorem puzzle51_one : ¬ (puzzle51 [bonfire] 1).Wins := by decide +kernel
 
+/-! # 第十四部分：按卡名计算的「1 回合 1 次」
+
+「这个卡名的效果 1 回合只能使用 1 次」按卡名记：同名的另一只怪兽、离场之后再回来的这一只，这回合都不能再用这个效果
+（诱发效果是 `TrigAbility.once`，起动效果和诱发即时效果是 `nameOnce`）。只写「1 回合 1 次」的起动效果记在怪兽上，
+离场之后再回来又能发动。 -/
+
+/-! ## 残局 52：两只游击风筝
+
+自己场上有两只游击风筝（恶魔族 4 星，1600 攻。这张卡从场上送去墓地的场合，给与对方 500 伤害。
+「游击风筝」的效果 1 回合只能使用 1 次），手卡是青眼白龙。对手什么都没有。
+
+两只游击风筝先直接攻击（3200），到主要阶段 2 再解放它们两只上级召唤青眼白龙：两只同时送去墓地，效果只有一只能发动，
+500，一共 3700 正好。主要阶段 1 就上级召唤的话，青眼白龙攻击加上 500 只有 3500。
+如果游击风筝没有这个限制，两只的效果都能发动，能打出 4200。 -/
+
+def puzzle52 (kite : Card) (lp : Nat) : State :=
+  State.setup { hand := [blueEyesWhiteDragon], monsters := [kite.toMonster, kite.toMonster] } { lp }
+
+/-- 两只游击风筝直接攻击；主要阶段 2 解放它们上级召唤青眼白龙，发动其中一只的效果，另一只的效果跳过 -/
+theorem puzzle52_line :
+    (puzzle52 guerillaKite 3700).isLethal [.toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass,
+      .attack 1 none, .pass, .pass, .pass, .pass, .toMain2, .summon 0 [0, 1], .trigger 0 none, .pass, .pass,
+      .pass] = true := by decide
+
+theorem puzzle52_wins : (puzzle52 guerillaKite 3700).Wins := by decide +kernel
+
+theorem puzzle52_lp3701 : ¬ (puzzle52 guerillaKite 3701).Wins := by decide +kernel
+
+/-- 第一只游击风筝的效果发动之后，第二只的效果不能发动 -/
+theorem puzzle52_second :
+    ((puzzle52 guerillaKite 3700).run [.summon 0 [0, 1], .trigger 0 none]).map
+      (fun s => (s.pending.length, (s.step (.trigger 0 none)).isSome)) = some (1, false) := by decide
+
+/-- 没有这个限制的话（假想的卡），两只的效果都能发动，能打出 4200 -/
+def unlimitedKite : Card :=
+  { guerillaKite with
+    kind := .monster { level := 4, atk := 1600, dfn := 200, race := .fiend, attr := .fire,
+                       trigger := some { when := .toGrave, effect := .damage 500 0 } } }
+
+theorem puzzle52_unlimited : (puzzle52 unlimitedKite 4200).Wins := by decide +kernel
+
+/-! ## 光子蜥蜴
+
+光子蜥蜴（光属性 3 星。把这张卡解放才能发动。从卡组把 1 只 4 星以下的名字带有「光子」的怪兽加入手卡。
+「光子蜥蜴」的效果 1 回合只能使用 1 次）：自己场上的两只光子蜥蜴只有一只能发动效果；
+用死者苏生把解放了的那只特殊召唤回来，它是一张新的卡（没有用过「1 回合 1 次」），但是效果照样不能发动。
+如果只写「1 回合 1 次」（假想的卡），第二只就能发动。 -/
+
+/-- 自己场上两只光子蜥蜴，手卡是死者苏生，卡组里两只光子蜥蜴 -/
+def lizardField : List Monster := [photonLizard.toMonster, photonLizard.toMonster]
+
+def lizards : State := State.setup { hand := [monsterReborn], monsters := lizardField, deck := [photonLizard, photonLizard] } {}
+
+/-- 第一只光子蜥蜴解放自己检索之后，卡名记了下来，另一只的效果不能发动 -/
+theorem photonLizard_twice :
+    (lizards.run [.ignite 0 [0] none, .pass, .pass, .choose (some (.deck 0 false))]).map
+      (fun s => (s.me.hand.map Card.name, s.used, (s.step (.ignite 0 [0] none)).isSome)) =
+      some (["死者苏生", "光子蜥蜴"], [(.mine, "光子蜥蜴", .ignition)], false) := by decide
+
+/-- 用死者苏生把解放了的光子蜥蜴特殊召唤回来：它没有用过「1 回合 1 次」，但是效果照样不能发动 -/
+theorem photonLizard_reborn :
+    (lizards.run [.ignite 0 [0] none, .pass, .pass, .choose (some (.deck 0 false)),
+      .activate 0 (some (.grave .mine 0)), .pass, .pass]).map
+      (fun s => (s.me.monsters.map Monster.name, s.me.monsters.map Monster.onceUsed, (s.step (.ignite 1 [1] none)).isSome)) =
+      some (["光子蜥蜴", "光子蜥蜴"], [false, false], false) := by decide
+
+/-- 只写「1 回合 1 次」的假想的光子蜥蜴：第二只还能发动 -/
+def softLizard : Card :=
+  { photonLizard with
+    kind := .monster { level := 3, atk := 900, dfn := 1200, race := .dragon, attr := .light,
+                       ignition := some { effect := .trig (.search { series := some "Photon", maxLevel := 4 } false),
+                                          cost := .self, once := true } } }
+
+theorem softLizard_twice :
+    ((State.setup { monsters := [softLizard.toMonster, softLizard.toMonster], deck := [photonLizard, photonLizard] } {}).run
+      [.ignite 0 [0] none, .pass, .pass, .choose (some (.deck 0 false))]).map
+      (fun s => (s.step (.ignite 0 [0] none)).isSome) = some true := by decide
+
 end YuGiOh.Puzzles
