@@ -145,6 +145,7 @@ partial def agentOf (name : String) (sets : List (String × ModelSet) := []) : O
   else
   match name.splitOn ":" with
   | ["greedy"] => some {}
+  | ["fgreedy"] => some { fair := true }
   | ["dla"] => some { level := .dla }
   | ["wdla"] => some { level := .wdla }
   | ["search"] => some { level := .search }

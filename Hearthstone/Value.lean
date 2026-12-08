@@ -149,6 +149,50 @@ def features (me opp : Player) : FloatArray := Id.run do
       Float.ofInt (playerScore {} true me - playerScore {} false opp) / 100]
   return ⟨xs⟩
 
+/-! ## 特权特征：只在训练时用
+
+模拟器知道对手的手牌和双方牌库的顺序。下面的特征用到这些看不到的信息，只用来学一个**老师**
+（训练时给局面估胜率，见 `Learn.lean` 的 `priv`），AI 打牌时不用。 -/
+
+/-- 一张随从牌的身材（攻击 + 生命）；连击、抉择牌看第一种，不是随从牌是 0 -/
+def minionStats : CardKind → Nat
+  | .minion m => m.atk + m.hp
+  | .combo b _ => minionStats b
+  | .choose a _ => minionStats a
+  | _ => 0
+
+def privNames : List String :=
+  [ "对手下回合的伤害(看穿手牌)", "对手下回合能斩杀(看穿手牌)", "对手的伤害(看穿手牌)/我的生命",
+    "对手下回合费用用满(看穿手牌)", "对手手里随从的身材/10", "我接下来两张牌的伤害",
+    "我下一张牌下回合能打出", "我下回合费用用满(知道下一张牌)" ]
+
+def nPriv : Nat := privNames.length
+
+/-- 特权特征，从 `me` 的角度（`opp` 是对手）：看穿对手的手牌和双方牌库的顺序。
+对手下回合能用的牌是他的手牌加上下回合抽到的那张（牌库顶），我下回合能用的是我的手牌加上牌库顶的那张。 -/
+def privFeatures (me opp : Player) : FloatArray := Id.run do
+  let f (n : Nat) : Float := n.toFloat
+  let atk (p : Player) : Nat := (p.board.map fun m => m.atk - m.tempAtk).sum
+  let weaponAtk (p : Player) : Nat := (p.weapon.map (·.atk)).getD 0
+  let life (p : Player) : Nat := p.hero.hp + p.hero.armor
+  let oNext := min 10 (opp.maxMana + 1) - opp.overload
+  let mNext := min 10 (me.maxMana + 1) - me.overload
+  let oCards := opp.hand ++ opp.deck.take 1
+  let mCards := me.hand ++ me.deck.take 1
+  let oBurn := knapsack oNext ((2, heroPowerBurn opp) :: oCards.map fun c => (c.cost, burn c))
+  let oReach := atk opp + weaponAtk opp + oBurn
+  let oCurve := knapsack oNext (oCards.map fun c => (c.cost, c.cost))
+  let mCurve := knapsack mNext (mCards.map fun c => (c.cost, c.cost))
+  let ml := life me
+  let ratio (a b : Nat) : Float := if b = 0 then 1 else min 1 (f a / f b)
+  let xs : Array Float :=
+    #[f oBurn, (if oReach ≥ ml then 1 else 0), ratio oReach ml,
+      (if oNext = 0 then 1 else f oCurve / f oNext), f (opp.hand.map (minionStats ·.kind)).sum / 10,
+      f ((me.deck.take 2).map burn).sum,
+      (match me.deck.head? with | some c => if c.cost ≤ mNext then 1 else 0 | none => 0),
+      (if mNext = 0 then 1 else f mCurve / f mNext)]
+  return ⟨xs⟩
+
 /-! ## 学出来的胜率 -/
 
 /-- 一套牌的系数：两种时刻各一组（长度是 `nFeatures`），存的是系数乘 10⁶ 取整 -/
