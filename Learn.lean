@@ -734,6 +734,23 @@ def pairedMain (ag : Agent) (n seed : Nat) (lam : Float) (cap keep : Nat) (opp :
   if let some pfx := save then
     ({ toSet pf with vs := vs } : ModelSet).write s!"{pfx}.mfull.tsv"
     out.putStrLn s!"按对手分开的系数存在 {pfx}.mfull.tsv（每套牌的系数和 {pfx}.full.tsv 一样）"
+  -- 探索（预注册之后加的）：方向按对手分开，换算成胜率的倍数和常数项用这套牌的（每个组合自己的普通样本太少，换算不稳）
+  let ck := (List.range nd).flatMap fun d => [0, 1].map fun ph =>
+    let D := train[d]![ph]!
+    let θ := thetaF[d]![ph]!
+    let zx := D.xs.map fun x => (⟨#[1, dotF θ x]⟩ : FloatArray)
+    ((d, ph), (fitLogistic zx D.ys 2 0).1)
+  let vsC := (List.range nd).flatMap fun d => (List.range nd).map fun o =>
+    let pick (ph : Nat) : Array Int :=
+      match results.find? (fun (d', ph', o', _) => d' == d && ph' == ph && o' == o),
+            ck.find? (fun (k, _) => k == (d, ph)) with
+      | some (_, _, _, r), some (_, c) =>
+        toInts ((r.2.2.2.2[bestK]!).1.zipIdx.map fun (v, j) => if j == 0 then c[0]! else c[1]! * v)
+      | _, _ => #[]
+    ((deckName d, deckName o), ({ atEnd := pick 0, atStart := pick 1 } : ValueModel))
+  if let some pfx := save then
+    ({ toSet pf with vs := vsC } : ModelSet).write s!"{pfx}.mcal.tsv"
+    out.putStrLn s!"探索：方向按对手分开、倍数用每套牌的，存在 {pfx}.mcal.tsv"
 
 def main (args : List String) : IO Unit := do
   let (cap, args) := turnsArg args
