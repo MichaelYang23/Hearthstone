@@ -19,3 +19,11 @@ root = "Tune"
 [[lean_exe]]
 name = "learn"
 root = "Learn"
+
+[[lean_exe]]
+name = "bench"
+root = "Bench"
+
+[[lean_exe]]
+name = "play"
+root = "Play"
