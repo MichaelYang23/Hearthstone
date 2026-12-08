@@ -96,11 +96,16 @@ def Player.put (p : Player) (banish : Bool) (cs : List Card) : Player :=
   if banish then { p with banished := p.banished ++ cs } else { p with grave := p.grave ++ cs }
 
 /-- 把 `side` 一方控制的这些怪兽送去墓地（`banish` 为真时除外）：持有者是自己的进自己的墓地，
-对手持有的（`foreign`）进对方的墓地。送去墓地时诱发的效果诱发。 -/
+对手持有的（`foreign`）进对方的墓地。它们下面的超量素材送去持有者的墓地（除外时也是送去墓地）。
+送去墓地时诱发的效果诱发（超量素材不是「从场上送去墓地」，不诱发）。 -/
 def State.toGrave (s : State) (side : Side) (ms : List Monster) (banish : Bool) : State :=
   let own := (ms.filter (fun m => !m.foreign)).map Monster.toCard
   let other := (ms.filter (fun m => m.foreign)).map Monster.toCard
-  ((s.modifyPlayer side fun p => p.put banish own).modifyPlayer side.other fun p => p.put banish other).addPending
+  let mats := ms.flatMap Monster.xyzMats
+  let ownMats := (mats.filter fun x => !x.2).map Prod.fst
+  let otherMats := (mats.filter fun x => x.2).map Prod.fst
+  ((s.modifyPlayer side fun p => (p.put banish own).put false ownMats).modifyPlayer side.other
+      fun p => (p.put banish other).put false otherMats).addPending
     (if banish then [] else ms.flatMap fun m => m.fires side (.toGrave m.byBattle))
 
 /-- `side` 一方满足 `pred` 的怪兽全部离场（破坏，或者 `banish` 为真时除外）；不处理连着它们的卡 -/
@@ -184,10 +189,13 @@ def MonsterFilter.matches (f : MonsterFilter) (who side : Side) (m : Monster) : 
     | some r => side == (if r == .mine then who else who.other)
     | none => true
 
-/-- 怪兽卡上原本的数值满足 `f` 里怪兽的条件吗（种族、属性、等级、攻击力、守备力、通常怪兽） -/
+/-- 怪兽卡上原本的数值满足 `f` 里怪兽的条件吗（种族、属性、等级、攻击力、守备力、通常怪兽；
+有等级的条件时，没有等级的超量怪兽、连接怪兽不满足） -/
 def CardFilter.monsterOk (f : CardFilter) (spec : MonsterSpec) : Bool :=
   (f.races.isEmpty || f.races.contains spec.race) && (f.attrs.isEmpty || f.attrs.contains spec.attr) &&
     decide (f.minLevel ≤ spec.level) && decide (spec.level ≤ f.maxLevel) &&
+    -- 超量怪兽、连接怪兽没有等级：有等级的条件时不满足
+    (spec.hasLevel || (f.minLevel == 0 && decide (12 ≤ f.maxLevel))) &&
     (match f.maxAtk with
      | some n => decide (spec.atk ≤ n)
      | none => true) &&
@@ -282,6 +290,36 @@ def State.positionLocked (s : State) (m : Monster) : Bool :=
     c.faceUp && c.attached == some m.id && c.card.kind.auras.any fun
       | .bind _ => true
       | _ => false
+
+/-! ## 融合召唤的素材 -/
+
+/-- 卡 `cs` 能一张对一个地满足融合素材的条件 `fs` 吗（张数正好） -/
+def matchMats : List CardFilter → List Card → Bool
+  | [], cs => cs.isEmpty
+  | f :: fs, cs =>
+    (List.range cs.length).any fun j =>
+      match cs[j]? with
+      | some c => f.matches c && matchMats fs (cs.eraseIdx j)
+      | none => false
+
+/-- `who` 的融合召唤（效果 `.fusion f h`）选额外卡组的第 `i` 张卡，第 `hs` 张手卡和自己怪兽区的第 `fs` 只怪兽
+作为素材，合法吗：那张卡是满足 `f` 的融合怪兽；手卡（`h` 为假时不能用手卡）和场上的怪兽（里侧表示的也可以）
+编号从小到大、都在范围里，张数正好，一张对一个地满足素材的条件；融合召唤之后怪兽区放得下 -/
+def State.fusionOk (s : State) (who : Side) (f : CardFilter) (h : Bool) (i : Nat) (hs fs : List Nat) : Bool :=
+  let p := s.player who
+  match p.extra[i]? with
+  | some c =>
+    match c.kind with
+    | .monster spec =>
+      match spec.extra with
+      | some (.fusion slots) =>
+        f.matches c && (h || hs.isEmpty) && strictlyIncreasing hs && hs.all (· < p.hand.length) &&
+          strictlyIncreasing fs && fs.all (· < p.monsters.length) && hs.length + fs.length == slots.length &&
+          matchMats slots (pickIdxs hs p.hand ++ (pickIdxs fs p.monsters).map Monster.toCard) &&
+          decide (p.monsters.length - fs.length < maxMonsters)
+      | _ => false
+    | _ => false
+  | none => false
 
 /-! ## 效果处理 -/
 
@@ -379,6 +417,25 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
         { s with battle := some { b with zeroAtk := some (((s.me.monster? id).map (s.atkOf .mine)).getD 0) } }
       else s
     | none => s
+  | .fusion f h, some (.fusion i hs fs d) =>
+    if s.fusionOk who f h i hs fs then
+      match (s.player who).extra[i]? with
+      | some c =>
+        match c.kind with
+        | .monster spec =>
+          let mats := pickIdxs fs (s.player who).monsters
+          -- 手卡的素材送去墓地，场上的素材送去墓地（「从场上送去墓地时」的效果诱发），然后融合召唤：
+          -- 素材的「……时，可以……」的效果错过时点
+          let s1 := s.modifyPlayer who fun p =>
+            { p with hand := dropIdxs hs p.hand, grave := p.grave ++ pickIdxs hs p.hand,
+                     monsters := dropIdxs fs p.monsters, extra := p.extra.eraseIdx i }
+          let s2 := ((s1.toGrave who mats false).detach (SetCard.attachedTo (mats.map Monster.id))).missTiming
+          let m : Monster := { id := s.nextId, name := c.name, spec, series := c.series,
+                               pos := if d then .defense else .attack, summoned := true }
+          { s2.modifyPlayer who fun p => { p with monsters := p.monsters ++ [m] } with nextId := s.nextId + 1 }
+        | _ => s
+      | none => s
+    else s
   | _, _ => s
 
 /-! ## 结算时选卡 -/
@@ -409,14 +466,26 @@ def State.choiceRef (s : State) (who : Side) : Effect → Option Target → Opti
     match (s.player who).deck[i]? with
     | some c => if f.matches c then some (.card true c false) else none
     | none => none
+  | .fusion f h, some (.fusion i hs fs d) => if s.fusionOk who f h i hs fs then some (.fusion i hs fs d) else none
   | _, _ => none
 
-/-- 结算时可能选的卡：自己卡组、手卡里的每一张（特殊召唤的话，攻击表示或守备表示） -/
+/-- 融合召唤可能的选法：额外卡组的每一张卡，和素材数一样多的手卡和场上的怪兽（编号从小到大），攻击表示或守备表示 -/
+def State.fusionTargets (s : State) (who : Side) : List Target :=
+  let p := s.player who
+  (List.range p.extra.length).flatMap fun i =>
+    let k := (p.extra[i]?.map Card.fusionSlots).getD 0
+    (List.range (k + 1)).flatMap fun j =>
+      (combos j (List.range p.hand.length)).flatMap fun hs =>
+        (combos (k - j) (List.range p.monsters.length)).flatMap fun fs =>
+          [.fusion i hs fs false, .fusion i hs fs true]
+
+/-- 结算时可能选的卡：自己卡组、手卡里的每一张（特殊召唤的话，攻击表示或守备表示），以及融合召唤的选法 -/
 def State.choiceTargets (s : State) (who : Side) : List Target :=
   (List.range (s.player who).deck.length).flatMap (fun i => [.deck i false, .deck i true]) ++
-    (List.range (s.player who).hand.length).flatMap (fun i => [.hand i false, .hand i true])
+    (List.range (s.player who).hand.length).flatMap (fun i => [.hand i false, .hand i true]) ++
+    s.fusionTargets who
 
-/-- `who` 的效果 `e` 现在有可以选的卡吗（检索、从卡组或手卡特殊召唤以外的效果：没有） -/
+/-- `who` 的效果 `e` 现在有可以选的卡吗（检索、从卡组或手卡特殊召唤、融合召唤以外的效果：没有） -/
 def State.canChoose (s : State) (who : Side) (e : Effect) : Bool :=
   (s.choiceTargets who).any fun t => (s.choiceRef who e (some t)).isSome
 
@@ -725,7 +794,7 @@ def State.targetInRange (s : State) : Option Target → Bool
   | some (.monster side i) => decide (i < (s.player side).monsters.length)
   | some (.grave side i) => decide (i < (s.player side).grave.length)
   | some (.spellTrap side i) => decide (i < (s.player side).spellTraps.length)
-  | some (.deck _ _) | some (.hand _ _) => false
+  | some (.deck _ _) | some (.hand _ _) | some (.fusion ..) => false
 
 /-- 攻击的怪兽（对方是 `who` 的对手） -/
 def State.attackerRef (s : State) (who : Side) : Option (Option Ref) :=
@@ -749,7 +818,7 @@ def State.refFor (s : State) (who : Side) : Effect → Option Target → Option 
     | none => none
   | .toFaceDown, some (.monster side i) =>
     match (s.player side).monsters[i]? with
-    | some m => if m.faceUp then some (some (.monster m.id)) else none
+    | some m => if m.faceUp && !m.spec.isLink then some (some (.monster m.id)) else none
     | none => none
   | .toAttack, some (.monster side i) =>
     match (s.player side).monsters[i]? with
@@ -795,6 +864,7 @@ def State.refFor (s : State) (who : Side) : Effect → Option Target → Option 
   | .summonCard fd f pos, none => if s.canChoose who (.summonCard fd f pos) then some none else none
   | .search f lock, none => if s.canChoose who (.search f lock) then some none else none
   | .zeroAttacker, none => s.attackerRef who
+  | .fusion f h, none => if s.canChoose who (.fusion f h) then some none else none
   | _, _ => none
 
 /-- 能支付代价吗：`p` 是发动的卡已经离开原来的位置之后的玩家，`d` 是选的丢弃的手卡
@@ -915,6 +985,76 @@ def State.normalSummon (s : State) (i : Nat) (ts : List Nat) (pos : Position) : 
     | none => none
   else none
 
+/-! ## 同调、超量、连接召唤 -/
+
+/-- 连接召唤的素材数合计能正好是 `n` 吗（`rs` 是各只素材的连接标记，不是连接怪兽的是 0）：
+每只素材算 1 个，连接怪兽也可以算作和它的连接标记一样多的素材 -/
+def linkSum : List Nat → Nat → Bool
+  | [], n => n == 0
+  | r :: rs, n => (decide (1 ≤ n) && linkSum rs (n - 1)) || (decide (2 ≤ r) && decide (r ≤ n) && linkSum rs (n - r))
+
+/-- 自己场上的怪兽 `ms` 可以作为额外卡组的怪兽 `spec`（召唤条件 `k`）的同调、超量、连接召唤的素材吗。
+素材都要表侧表示。融合怪兽只能用融合魔法融合召唤。
+
+* 同调：正好 1 只调整（满足 `tuner`），其余的是调整以外的怪兽（满足 `nonTuner`，至少 1 只，
+  `more` 为假时正好 1 只），素材都有等级，等级合计等于同调怪兽的等级；
+* 超量：素材都有等级而且等级都是 `level`，都满足 `f`，数量是 `n`（`more` 为真时至少 `n`）；
+* 连接：素材都满足 `f`，数量是 `n`（`more` 为真时至少 `n`；连接怪兽算作多个素材也还是 1 只怪兽），
+  素材数合计（`linkSum`）正好是连接标记。 -/
+def ExtraKind.matsOk (k : ExtraKind) (spec : MonsterSpec) (ms : List Monster) : Bool :=
+  ms.all Monster.faceUp &&
+  match k with
+  | .fusion _ => false
+  | .synchro tuner nonTuner more =>
+    let others := ms.filter fun m => !m.spec.tuner
+    ms.all (·.spec.hasLevel) && (ms.filter (·.spec.tuner)).length == 1 &&
+      (ms.filter (·.spec.tuner)).all (fun m => tuner.matches m.toCard) &&
+      others.all (fun m => nonTuner.matches m.toCard) && decide (1 ≤ others.length) &&
+      (more || others.length == 1) && (ms.map (·.spec.level)).sum == spec.level
+  | .xyz _ level n more f =>
+    ms.all (fun m => m.spec.hasLevel && m.spec.level == level && f.matches m.toCard) &&
+      (if more then decide (n ≤ ms.length) else ms.length == n)
+  | .link rating n more f =>
+    ms.all (fun m => f.matches m.toCard) && (if more then decide (n ≤ ms.length) else ms.length == n) &&
+      linkSum (ms.map (·.spec.linkRating)) rating
+
+/-- 同调、超量、连接召唤额外卡组的第 `i` 张卡，素材是自己怪兽区的 `ts` 这几只怪兽（编号从小到大），
+`d` 为真时表侧守备表示（连接怪兽总是攻击表示）。
+
+只能在自己的主要阶段、开放状态下进行（规则上的特殊召唤，不使用连锁，每回合不限次数）。
+同调、连接召唤的素材送去墓地（「从场上送去墓地时」的效果诱发；之后才召唤，所以「……时，可以……」的效果错过时点）；
+超量召唤的素材放在超量怪兽下面（`Monster.xyzMats`），不送去墓地。连着素材的卡（装备卡……）送去墓地。
+召唤成功之后打开响应窗口（`Event.special`）。 -/
+def State.extraSummon (s : State) (i : Nat) (ts : List Nat) (d : Bool) : Option State :=
+  if s.isMain then
+    match s.me.extra[i]? with
+    | some c =>
+      match c.kind with
+      | .monster spec =>
+        match spec.extra with
+        | some k =>
+          let mats := pickIdxs ts s.me.monsters
+          if strictlyIncreasing ts && ts.all (· < s.me.monsters.length) && k.matsOk spec mats &&
+              !(d && spec.isLink) && decide (s.me.monsters.length - ts.length < maxMonsters) then
+            let s1 := s.modifyPlayer .mine fun p =>
+              { p with extra := p.extra.eraseIdx i, monsters := dropIdxs ts p.monsters }
+            let s2 := match k with
+              | .xyz .. => s1.detach (SetCard.attachedTo (mats.map Monster.id))
+              | _ => ((s1.toGrave .mine mats false).detach (SetCard.attachedTo (mats.map Monster.id))).missTiming
+            let m : Monster := { id := s.nextId, name := c.name, spec, series := c.series,
+                                 pos := if d then .defense else .attack, summoned := true,
+                                 xyzMats := match k with
+                                   | .xyz .. => mats.map fun m => (m.toCard, m.foreign)
+                                   | _ => [] }
+            let s3 := { s2.modifyPlayer .mine fun p => { p with monsters := p.monsters ++ [m] }
+              with nextId := s.nextId + 1 }
+            some (s3.openWindow (.special s.nextId))
+          else none
+        | none => none
+      | _ => none
+    | none => none
+  else none
+
 /-! ## 改变表示形式 -/
 
 def Position.flip : Position → Position
@@ -923,11 +1063,12 @@ def Position.flip : Position → Position
   | .faceDown => .attack
 
 /-- 改变自己第 `i` 只怪兽的表示形式：攻击 ↔ 守备，里侧守备表示的翻成攻击表示（反转召唤，打开响应窗口）。
-只能在主要阶段；这回合召唤、盖放、特殊召唤的怪兽，已经改变过表示形式的怪兽，攻击过的怪兽都不行。 -/
+只能在主要阶段；这回合召唤、盖放、特殊召唤的怪兽，已经改变过表示形式的怪兽，攻击过的怪兽，
+连接怪兽（总是攻击表示）都不行。 -/
 def State.changePosition (s : State) (i : Nat) : Option State :=
   match s.me.monsters[i]? with
   | some m =>
-    if s.isMain && !m.summoned && !m.posChanged && m.attacks == 0 && !s.positionLocked m then
+    if s.isMain && !m.summoned && !m.posChanged && m.attacks == 0 && !s.positionLocked m && !m.spec.isLink then
       let s1 := s.modifyPlayer .mine fun p =>
         { p with monsters := updateAt (fun m => { m with pos := m.pos.flip, posChanged := true })
                    p.monsters i }
@@ -1171,6 +1312,7 @@ def State.turnAction (s : State) : Action → Option State
   | .toMain2 => if s.phase == .battle then some { s with phase := .main2 } else none
   | .attack i t => s.attack i t
   | .ignite i ts t => s.ignite i ts t
+  | .extraSummon i ts d => s.extraSummon i ts d
   | _ => none
 
 /-- 没有诱发了的效果时的动作 -/

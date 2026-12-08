@@ -94,6 +94,12 @@ def State.ignitions (s : State) : List Action :=
       | none => []
     | none => []
 
+/-- 同调、超量、连接召唤的所有选法：额外卡组的每一张卡，自己怪兽区的每一组怪兽（编号从小到大）作为素材，
+攻击表示或守备表示 -/
+def State.extraSummons (s : State) : List Action :=
+  (List.range s.me.extra.length).flatMap fun i =>
+    (subsets s.me.monsters.length).flatMap fun ts => [Action.extraSummon i ts false, Action.extraSummon i ts true]
+
 /-- 回合玩家在开放状态下的动作 -/
 def State.turnCandidates (s : State) : List Action :=
   (List.range s.me.monsters.length).flatMap
@@ -101,7 +107,7 @@ def State.turnCandidates (s : State) : List Action :=
     ++ (List.range s.me.hand.length).flatMap
       (fun i => (tributeChoices s.me.monsters.length).flatMap fun ts => [Action.summon i ts, Action.set i ts])
     ++ (List.range s.me.monsters.length).map Action.changePosition
-    ++ [Action.toBattle, Action.toMain2] ++ s.ignitions
+    ++ [Action.toBattle, Action.toMain2] ++ s.ignitions ++ s.extraSummons
 
 /-- 有优先权的一方所有「形式良好」的诱发即时效果的发动：有诱发即时效果的每只怪兽，
 取对象的话支付代价之后的每个对象 -/
@@ -166,6 +172,80 @@ theorem mem_tributeChoices {ts : List Nat} {n : Nat} (hinc : strictlyIncreasing 
     right
     exact ⟨a, hall.1, b, ⟨hall.2, hinc⟩, rfl⟩
   | _ :: _ :: _ :: _, _, _, hlen => simp at hlen
+
+theorem strictlyIncreasing_cons : ∀ {t : Nat} {rest : List Nat},
+    strictlyIncreasing (t :: rest) = true → strictlyIncreasing rest = true ∧ ∀ u ∈ rest, t < u
+  | _, [], _ => ⟨rfl, by simp⟩
+  | t, u :: rest, h => by
+    simp only [strictlyIncreasing, Bool.and_eq_true, decide_eq_true_eq] at h
+    obtain ⟨h1, h2⟩ := strictlyIncreasing_cons h.2
+    refine ⟨h.2, ?_⟩
+    intro v hv
+    simp only [List.mem_cons] at hv
+    rcases hv with rfl | hv
+    · exact h.1
+    · have := h2 v hv
+      omega
+
+/-- 编号严格递增、都在 `[a, a + c)` 里的话，是 `combos` 选出来的一种 -/
+theorem mem_combos_range' : ∀ (c a : Nat) (ts : List Nat), strictlyIncreasing ts = true →
+    (∀ x ∈ ts, a ≤ x ∧ x < a + c) → ts ∈ combos ts.length (List.range' a c) ∧ ts.length ≤ c
+  | 0, _, [], _, _ => ⟨by simp [combos], Nat.le_refl _⟩
+  | 0, _, x :: _, _, h => by have := h x List.mem_cons_self; omega
+  | _ + 1, _, [], _, _ => ⟨by simp [combos], Nat.zero_le _⟩
+  | c + 1, a, x :: xs, hinc, h => by
+    obtain ⟨hinc', hlt⟩ := strictlyIncreasing_cons hinc
+    have hx := h x List.mem_cons_self
+    rw [List.range'_succ]
+    by_cases hxa : x = a
+    · subst hxa
+      obtain ⟨h1, h2⟩ := mem_combos_range' c (x + 1) xs hinc' fun y hy => by
+        have := hlt y hy
+        have := h y (List.mem_cons_of_mem _ hy)
+        omega
+      refine ⟨?_, by simp only [List.length_cons]; omega⟩
+      simp only [List.length_cons, combos]
+      exact List.mem_append_left _ (List.mem_map.2 ⟨xs, h1, rfl⟩)
+    · obtain ⟨h1, h2⟩ := mem_combos_range' c (a + 1) (x :: xs) hinc fun y hy => by
+        simp only [List.mem_cons] at hy
+        rcases hy with rfl | hy
+        · omega
+        · have := hlt y hy
+          have := h y (List.mem_cons_of_mem _ hy)
+          omega
+      refine ⟨?_, by omega⟩
+      simp only [List.length_cons, combos] at h1 ⊢
+      exact List.mem_append_right _ h1
+
+theorem mem_combos_range {ts : List Nat} {n : Nat} (hinc : strictlyIncreasing ts = true)
+    (hall : ts.all (· < n) = true) : ts ∈ combos ts.length (List.range n) ∧ ts.length ≤ n := by
+  rw [List.range_eq_range']
+  exact mem_combos_range' n 0 ts hinc fun x hx => ⟨Nat.zero_le _, by simpa using List.all_eq_true.1 hall x hx⟩
+
+theorem mem_subsets {ts : List Nat} {n : Nat} (hinc : strictlyIncreasing ts = true)
+    (hall : ts.all (· < n) = true) : ts ∈ subsets n := by
+  obtain ⟨h1, h2⟩ := mem_combos_range hinc hall
+  exact List.mem_flatMap.2 ⟨ts.length, List.mem_range.2 (by omega), h1⟩
+
+theorem State.extraSummon_shape {s x : State} {i : Nat} {ts : List Nat} {d : Bool}
+    (h : s.extraSummon i ts d = some x) :
+    i < s.me.extra.length ∧ strictlyIncreasing ts = true ∧ ts.all (· < s.me.monsters.length) = true := by
+  unfold State.extraSummon at h
+  split at h
+  · split at h
+    · rename_i c hc
+      split at h
+      · split at h
+        · dsimp only at h
+          split at h
+          · rename_i hok
+            simp only [Bool.and_eq_true] at hok
+            exact ⟨lt_length_of_getElem? hc, hok.1.1.1.1, hok.1.1.1.2⟩
+          · contradiction
+        · contradiction
+      · contradiction
+    · contradiction
+  · contradiction
 
 theorem tributesFor_le (lv : Nat) : tributesFor lv ≤ 2 := by
   unfold tributesFor
@@ -235,6 +315,7 @@ theorem State.mem_targetChoices {s : State} {t : Option Target} (h : s.targetInR
       cases side <;> simp_all [State.targetChoices, State.targetsOf, State.targetInRange]
     | deck i d => simp [State.targetInRange] at h
     | hand i d => simp [State.targetInRange] at h
+    | fusion i hs fs d => simp [State.targetInRange] at h
 
 theorem State.pendStep_mem {s x : State} {p : Pend} {ps : List Pend} {a : Action}
     (h : s.pendStep p ps a = some x) :
@@ -260,6 +341,35 @@ theorem State.pendStep_mem {s x : State} {p : Pend} {ps : List Pend} {a : Action
     · contradiction
   | _ => simp [State.pendStep] at h
 
+theorem State.mem_fusionTargets {s : State} {who : Side} {f : CardFilter} {h : Bool} {i : Nat}
+    {hs fs : List Nat} (d : Bool) (hok : s.fusionOk who f h i hs fs = true) :
+    Target.fusion i hs fs d ∈ s.fusionTargets who := by
+  unfold State.fusionOk at hok
+  dsimp only at hok
+  split at hok
+  · rename_i c hc
+    split at hok
+    · rename_i spec hk
+      split at hok
+      · rename_i slots hx
+        simp only [Bool.and_eq_true, beq_iff_eq] at hok
+        obtain ⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, hhi⟩, hha⟩, hfi⟩, hfa⟩, hlen⟩, -⟩, -⟩ := hok
+        have hslots : Card.fusionSlots c = slots.length := by simp [Card.fusionSlots, hk, hx]
+        obtain ⟨hh1, -⟩ := mem_combos_range hhi hha
+        obtain ⟨hf1, -⟩ := mem_combos_range hfi hfa
+        have hk' : slots.length - hs.length = fs.length := by omega
+        unfold State.fusionTargets
+        simp only [List.mem_flatMap, List.mem_range]
+        refine ⟨i, lt_length_of_getElem? hc, hs.length, ?_, hs, hh1, fs, ?_, ?_⟩
+        · simp only [hc, Option.map_some, Option.getD_some, hslots]
+          omega
+        · simp only [hc, Option.map_some, Option.getD_some, hslots, hk']
+          exact hf1
+        · cases d <;> simp
+      · contradiction
+    · contradiction
+  · contradiction
+
 theorem State.mem_choiceTargets {s : State} {who : Side} {e : Effect} {t : Option Target} {r : Ref}
     (h : s.choiceRef who e t = some r) : ∃ x, t = some x ∧ x ∈ s.choiceTargets who := by
   unfold State.choiceRef at h
@@ -270,7 +380,8 @@ theorem State.mem_choiceTargets {s : State} {who : Side} {e : Effect} {t : Optio
     cases hc : (s.player who).deck[i]? with
     | none => simp [hc] at h
     | some c =>
-      refine ⟨_, rfl, List.mem_append_left _ (List.mem_flatMap.2 ⟨i, List.mem_range.2 (lt_length_of_getElem? hc), ?_⟩)⟩
+      refine ⟨_, rfl, List.mem_append_left _ (List.mem_append_left _
+        (List.mem_flatMap.2 ⟨i, List.mem_range.2 (lt_length_of_getElem? hc), ?_⟩))⟩
       cases d <;> simp
   · rename_i f pos i d
     unfold State.pickMonster at h
@@ -278,14 +389,20 @@ theorem State.mem_choiceTargets {s : State} {who : Side} {e : Effect} {t : Optio
     cases hc : (s.player who).hand[i]? with
     | none => simp [hc] at h
     | some c =>
-      refine ⟨_, rfl, List.mem_append_right _ (List.mem_flatMap.2 ⟨i, List.mem_range.2 (lt_length_of_getElem? hc), ?_⟩)⟩
+      refine ⟨_, rfl, List.mem_append_left _ (List.mem_append_right _
+        (List.mem_flatMap.2 ⟨i, List.mem_range.2 (lt_length_of_getElem? hc), ?_⟩))⟩
       cases d <;> simp
   · rename_i f _ i
     cases hc : (s.player who).deck[i]? with
     | none => simp [hc] at h
     | some c =>
-      exact ⟨_, rfl, List.mem_append_left _ (List.mem_flatMap.2 ⟨i, List.mem_range.2 (lt_length_of_getElem? hc),
-        by simp⟩)⟩
+      exact ⟨_, rfl, List.mem_append_left _ (List.mem_append_left _
+        (List.mem_flatMap.2 ⟨i, List.mem_range.2 (lt_length_of_getElem? hc), by simp⟩))⟩
+  · rename_i f hh i hs fs d
+    split at h
+    · rename_i hok
+      exact ⟨_, rfl, List.mem_append_right _ (State.mem_fusionTargets d hok)⟩
+    · contradiction
   · contradiction
 
 theorem State.chooseStep_mem {s x : State} {neg : List Nat} {t : Option Target}
@@ -494,6 +611,14 @@ theorem State.quickEffect_mem {s x : State} {i : Nat} {t : Option Target}
 theorem State.turnAction_mem {s x : State} {a : Action} (h : s.turnAction a = some x) :
     a ∈ s.turnCandidates := by
   unfold State.turnCandidates
+  by_cases hex : ∃ i ts d, a = .extraSummon i ts d
+  · obtain ⟨i, ts, d, rfl⟩ := hex
+    obtain ⟨hi, hinc, hall⟩ := State.extraSummon_shape h
+    refine List.mem_append_right _ ?_
+    unfold State.extraSummons
+    exact List.mem_flatMap.2 ⟨i, List.mem_range.2 hi, List.mem_flatMap.2 ⟨ts, mem_subsets hinc hall,
+      by cases d <;> simp⟩⟩
+  refine List.mem_append_left _ ?_
   by_cases hig : ∃ i ts t, a = .ignite i ts t
   · obtain ⟨i, ts, t, rfl⟩ := hig
     exact List.mem_append_right _ (State.ignite_mem h)
@@ -520,6 +645,7 @@ theorem State.turnAction_mem {s x : State} {a : Action} (h : s.turnAction a = so
   | choose t => simp [State.turnAction] at h
   | quick i t => simp [State.turnAction] at h
   | ignite i ts t => exact absurd ⟨i, ts, t, rfl⟩ hig
+  | extraSummon i ts d => exact absurd ⟨i, ts, d, rfl⟩ hex
 
 theorem State.stepCore_nil {s : State} (hr : s.resolving = none) (h : s.pending = []) (a : Action) :
     s.stepCore a = s.stepMain a := by

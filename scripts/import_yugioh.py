@@ -584,6 +584,76 @@ def card_filter(who: str = "", **extra: str) -> str:
     return "{ " + ", ".join(fields) + " }" if fields else "{}"
 
 
+WHO_RE = rf'(?:{ATTR_RE} )?(?:{RACES_RE} )?(?:"[^"]+" )?'
+
+
+def strict_filter(who: str, **extra: str) -> str:
+    """`card_filter` for a `who` made only of an Attribute, Types and an archetype ("EARTH", "Winged Beast-Type",
+    "\"Gem-Knight\""); any other word raises `Unsupported`."""
+    who = who.strip()
+    if who and not re.fullmatch(WHO_RE, who + " "):
+        raise Unsupported(who)
+    return card_filter(who, **extra)
+
+
+def name_filter(en: str) -> str:
+    """The `CardFilter` of the card named `en` (by its Chinese name); an unknown name raises `Unsupported`."""
+    if en not in ZH_BY_EN:
+        raise Unsupported(en)
+    return f"{{ name := some {json.dumps(ZH_BY_EN[en], ensure_ascii=False)} }}"
+
+
+def fusion_slots(line: str) -> list[str]:
+    """The materials of a Fusion Monster, one `CardFilter` per material: ""Blue-Eyes White Dragon" + ...",
+    "1 "Gem-Knight" monster + 1 Rock monster", "1 "Metalfoes" monster + 1 monster with 2500 or less ATK",
+    "2 Normal Monsters"."""
+    slots = []
+    for part in line.split(" + "):
+        m = re.fullmatch(r'"([^"]+)"', part)
+        if m:
+            slots.append(name_filter(m[1]))
+            continue
+        m = re.fullmatch(r"(\d+) (.*?)(monsters?|Normal Monsters?)(?: with (\d+) or less (ATK|DEF))?", part)
+        if not m:
+            raise Unsupported(part)
+        extra = stat_limit(m[4], m[5]) if m[4] else {}
+        if m[3].startswith("Normal"):
+            extra["normal"] = "true"
+        slots += [strict_filter(m[2], **extra)] * int(m[1])
+    return slots
+
+
+SYNCHRO_RE = (r'(?:1 (?P<tw>.*?)Tuner|"(?P<tn>[^"]+)") \+ (?P<n>1\+|1 or more|1) '
+              r"non-Tuner(?:s|(?: (?P<nw>.*?))? monsters?)")
+XYZ_RE = r"(?P<n>\d+)(?P<more>\+| or more)? Level (?P<lv>\d+) (?P<who>.*?)monsters"
+LINK_RE = r"(?P<n>\d+)(?P<more>\+| or more)? (?:Level (?P<lv>\d+) or lower )?(?P<who>.*?)monsters?"
+
+
+def extra_kind(c: dict, line: str) -> str:
+    """The `ExtraKind` of an Extra Deck monster with the materials `line`, or raises `Unsupported`."""
+    tl = c["typeLine"]
+    if "Fusion" in tl:
+        return f'.fusion [{", ".join(fusion_slots(line))}]'
+    if "Synchro" in tl:
+        m = re.fullmatch(SYNCHRO_RE, line)
+        if not m:
+            raise Unsupported(line)
+        tuner = name_filter(m["tn"]) if m["tn"] else strict_filter(m["tw"])
+        return f'.synchro {tuner} {strict_filter(m["nw"] or "")} {"false" if m["n"] == "1" else "true"}'
+    if "Xyz" in tl:
+        m = re.fullmatch(XYZ_RE, line)
+        if not m:
+            raise Unsupported(line)
+        return (f'.xyz {c["rank"]} {m["lv"]} {m["n"]} {"true" if m["more"] else "false"} '
+                f'{strict_filter(m["who"])}')
+    m = re.fullmatch(LINK_RE, line)
+    if not m:
+        raise Unsupported(line)
+    extra = {"maxLevel": m["lv"]} if m["lv"] else {}
+    return (f'.link {len(c["linkArrows"])} {m["n"]} {"true" if m["more"] else "false"} '
+            f'{strict_filter(m["who"], **extra)}')
+
+
 def trig(when: str, effect: str, optional: bool = False, once: bool = False, can_miss: bool = False) -> dict:
     return {"when": when, "effect": effect, "optional": optional, "once": once, "canMiss": can_miss}
 
@@ -671,6 +741,16 @@ def spell_filter(m: re.Match) -> str:
         extra["minLevel" if m[2] == "higher" else "maxLevel"] = m[1]
     return search_filter(m[3], m[4], **extra, **excepts(m))
 
+
+# Fusion Summons by Normal and Quick-Play Spells (`Effect.fusion`): "using monsters from your hand or field" (the
+# materials are sent to the GY) or "using monsters you control"; the Fusion Monster is chosen at resolution.
+# Flash Fusion destroys it during the End Phase, which is after the turn the model covers.
+FUSION_WHO = rf'((?:{ATTR_RE} )?(?:{RACES_RE} )?(?:"[^"]+" )?)'
+SPELL_TEMPLATES += [
+    (rf"Fusion Summon 1 {FUSION_WHO}Fusion Monster from your Extra Deck, using monsters "
+     r"(from your hand or field|you control)(?: as (?:Fusion )?[Mm]aterials?)?\.( Destroy it during the End Phase\.)?",
+     lambda m: f".fusion {strict_filter(m[1])} {'true' if m[2].startswith('from') else 'false'}"),
+]
 
 SPELL_TEMPLATES += [
     (rf"Add 1 {SPELL_LEVEL}{SEARCH_WHO} from your Deck to your hand{EXCEPT}\.",
@@ -1012,6 +1092,28 @@ def classify_monster(c: dict) -> tuple[list[str], tuple[str, str] | None, dict |
     return None
 
 
+def classify_extra(c: dict) -> tuple[tuple, str] | None:
+    """An Extra Deck monster (Fusion, Synchro, Xyz, Link; not Pendulum) the model can express exactly: the first
+    line of its text gives the materials (`extra_kind`), the rest must be classified like a Main Deck monster by
+    `classify_monster` (nothing for a monster without "Effect"). Returns the abilities and the `ExtraKind`."""
+    tl = c.get("typeLine", [])
+    k = next((x for x in EXTRA if x in tl), None)
+    if c["cardType"] != "Monster" or k is None or "Pendulum" in tl or c.get("atk") is None:
+        return None
+    first, _, rest = c.get("text", {}).get("en", "").partition("\n")
+    try:
+        kind_lean = extra_kind(c, first.strip())
+    except Unsupported:
+        return None
+    if "Effect" not in tl:
+        return (([], None, None, None, None), kind_lean) if not rest.strip() else None
+    fake = dict(c, text=dict(c["text"], en=rest.strip()), level=c.get("level") or 1, typeLine=[tl[0]]
+                + (["Tuner"] if "Tuner" in tl else []) + ["Effect"])
+    fake["def"] = c.get("def") if c.get("def") is not None else 0
+    r = classify_monster(fake)
+    return (r, kind_lean) if r is not None else None
+
+
 def hard_once(c: dict) -> tuple[str, bool]:
     """The English text without a closing `You can only use this effect of "<this card>" once per turn.`, and
     whether it had one: the effect is once per turn by card name (`TrigAbility.once`, `IgnAbility.nameOnce`,
@@ -1168,7 +1270,61 @@ def series_field(c: dict) -> str:
     return ", series := [" + ", ".join(json.dumps(a, ensure_ascii=False) for a in c["archetypes"]) + "]"
 
 
-def render_lean(header: dict, monsters: list, spells: list, traps: list) -> str:
+EXTRA_ZH = {"Fusion": "融合怪兽", "Synchro": "同调怪兽", "Xyz": "超量怪兽", "Link": "连接怪兽"}
+
+
+def extra_of(c: dict) -> str:
+    return next(x for x in EXTRA if x in c["typeLine"])
+
+
+def extra_stats_line(c: dict) -> str:
+    """Like `stats_line`, for an Extra Deck monster: its Level, Rank or Link Rating."""
+    race, k = c["typeLine"][0], extra_of(c)
+    rank = {"Xyz": f'{c.get("rank")} 阶', "Link": f'LINK-{len(c.get("linkArrows", []))}'}.get(k, f'{c.get("level")} 星')
+    stats = f'攻 {c["atk"]}' if k == "Link" else f'攻 {c["atk"]} / 守 {c["def"]}'
+    kinds = EXTRA_ZH[k] + (" · 调整" if "Tuner" in c["typeLine"] else "") + \
+        (" · 效果怪兽" if "Effect" in c["typeLine"] else "")
+    return (f'{zh_name(c)}（{c["name"]["en"]}）· {ATTRIBUTE_ZH.get(c.get("attribute"), "?")}属性 · '
+            f'{RACE_ZH.get(race, race)} · {rank} · {stats} · {kinds} · 密码 {passwords(c)}')
+
+
+def ability_flags(c: dict, r: tuple) -> str:
+    """The `MonsterSpec` fields for the abilities `r` (see `classify_monster`) of the monster `c`."""
+    kws, ht, tr, ig, qk = r
+    flags = "".join(f", {k} := true" for k in kws)
+    if "Normal" in c["typeLine"]:
+        flags += ", normal := true"
+    if "Tuner" in c["typeLine"]:
+        flags += ", tuner := true"
+    if ht:
+        flags += f", handTrap := some ({ht[0]}, {paren(ht[1])})"
+    if tr:
+        flags += f", trigger := some {lean_trig(tr)}"
+    if ig:
+        flags += f", ignition := some {lean_ign(ig)}"
+    if qk:
+        flags += f", quick := some {lean_quick(qk)}"
+        if qk["noSpecial"]:
+            flags += ", noSpecial := true"
+    return flags
+
+
+def ability_doc(c: dict, r: tuple) -> str:
+    kws, ht, tr, ig, qk = r
+    if kws:
+        return " · " + "、".join(KEYWORD_ZH[k] for k in kws)
+    if ht:
+        return " · 手坑"
+    if tr:
+        return " · 诱发效果（" + TRIG_WHEN_ZH[tr["when"]] + "）"
+    if ig:
+        return " · 起动效果"
+    if qk:
+        return " · 诱发即时效果"
+    return ""
+
+
+def render_lean(header: dict, monsters: list, extras: list, spells: list, traps: list) -> str:
     normal = sum(1 for _, (k, h, t, g, q) in monsters if not k and not h and not t and not g and not q)
     keyword = sum(1 for _, (k, h, t, g, q) in monsters if k)
     hand = sum(1 for _, (k, h, t, g, q) in monsters if h)
@@ -1197,6 +1353,8 @@ def render_lean(header: dict, monsters: list, spells: list, traps: list) -> str:
         "从手卡特殊召唤指定的怪兽……）；",
         f"* 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：{quicks} 张（零点守卫士、陷阱处理班 A组、"
         "魔力吸收球体、雷魔神-桑迦、死灵骑士……）；",
+        f"* 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：{len(extras)} 张，要求英文效果文本的第一行"
+        "（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；",
         f"* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：{len(spells)} 张"
         "（通常、速攻、永续、装备、场地魔法）；",
         f"* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：{len(traps)} 张（通常、反击、永续陷阱）。",
@@ -1211,36 +1369,14 @@ def render_lean(header: dict, monsters: list, spells: list, traps: list) -> str:
     taken: set[str] = set()
     mon_ids, spell_ids, trap_ids = [], [], []
     out += ["/-! ## 怪兽 -/", ""]
-    for c, (kws, ht, tr, ig, qk) in monsters:
+    for c, r in monsters:
         ident = lean_ident(c["name"]["en"], taken, c.get("password"))
         mon_ids.append(ident)
         doc = stats_line(c)
-        if kws or ht or tr or ig or qk:
-            if kws:
-                doc += " · " + "、".join(KEYWORD_ZH[k] for k in kws)
-            elif ht:
-                doc += " · 手坑"
-            elif tr:
-                doc += " · 诱发效果（" + TRIG_WHEN_ZH[tr["when"]] + "）"
-            elif ig:
-                doc += " · 起动效果"
-            else:
-                doc += " · 诱发即时效果"
-            doc += "\n\n" + lean_doc(c.get("text", {}).get("zh-CN", "")) + "\n\n" \
+        if any(r):
+            doc += ability_doc(c, r) + "\n\n" + lean_doc(c.get("text", {}).get("zh-CN", "")) + "\n\n" \
                 + lean_doc(c["text"]["en"])
-        flags = "".join(f", {k} := true" for k in kws)
-        if "Normal" in c["typeLine"]:
-            flags += ", normal := true"
-        if ht:
-            flags += f", handTrap := some ({ht[0]}, {paren(ht[1])})"
-        if tr:
-            flags += f", trigger := some {lean_trig(tr)}"
-        if ig:
-            flags += f", ignition := some {lean_ign(ig)}"
-        if qk:
-            flags += f", quick := some {lean_quick(qk)}"
-            if qk["noSpecial"]:
-                flags += ", noSpecial := true"
+        flags = ability_flags(c, r)
         out += [
             f"/-- {doc} -/",
             f"def {ident} : Card :=",
@@ -1248,6 +1384,25 @@ def render_lean(header: dict, monsters: list, spells: list, traps: list) -> str:
             f'kind := .monster {{ level := {c["level"]}, atk := {c["atk"]}, dfn := {c["def"]}, '
             f'race := .{RACE_LEAN[c["typeLine"][0]]}, attr := .{ATTR_LEAN[c["attribute"]]}{flags} }}'
             f'{series_field(c)} }}',
+            "",
+        ]
+    extra_ids = []
+    out += ["/-! ## 额外卡组的怪兽 -/", ""]
+    for c, (r, kind_lean) in extras:
+        ident = lean_ident(c["name"]["en"], taken, c.get("password"))
+        extra_ids.append(ident)
+        doc = extra_stats_line(c) + ability_doc(c, r) + "\n\n" + lean_doc(c.get("text", {}).get("zh-CN", "")) \
+            + "\n\n" + lean_doc(c["text"]["en"])
+        k = extra_of(c)
+        level = c["level"] if k in ("Fusion", "Synchro") else 0
+        dfn = c["def"] if k != "Link" else 0
+        out += [
+            f"/-- {doc} -/",
+            f"def {ident} : Card :=",
+            f'  {{ name := {json.dumps(zh_name(c), ensure_ascii=False)}, '
+            f'kind := .monster {{ level := {level}, atk := {c["atk"]}, dfn := {dfn}, '
+            f'race := .{RACE_LEAN[c["typeLine"][0]]}, attr := .{ATTR_LEAN[c["attribute"]]}{ability_flags(c, r)}, '
+            f'extra := some ({kind_lean}) }}{series_field(c)} }}',
             "",
         ]
     for title, items, ids, render, kind_zh in [
@@ -1269,14 +1424,15 @@ def render_lean(header: dict, monsters: list, spells: list, traps: list) -> str:
     def listing(name: str, doc: str, ids: list[str]) -> list[str]:
         return [f"/-- {doc} -/", f"def {name} : List Card := ["] + \
             [f"  {i}," for i in ids[:-1]] + [f"  {ids[-1]}]", ""]
-    out += listing("monsters", "这个文件里的全部怪兽", mon_ids)
+    out += listing("monsters", "这个文件里的全部怪兽（主卡组）", mon_ids)
+    out += listing("extraMonsters", "这个文件里的全部额外卡组的怪兽", extra_ids)
     out += listing("spells", "这个文件里的全部魔法卡", spell_ids)
     out += listing("traps", "这个文件里的全部陷阱卡", trap_ids)
     out += ["end YuGiOh.RealCards", ""]
     return "\n".join(out)
 
 
-def render_coverage(header: dict, cards: list[dict], monsters: list, spells: list,
+def render_coverage(header: dict, cards: list[dict], monsters: list, extras: list, spells: list,
                     traps: list) -> str:
     n = len(cards)
     normal = [c for c, (k, h, t, g, q) in monsters if not k and not h and not t and not g and not q]
@@ -1285,7 +1441,7 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, spells: lis
     trigs = [(c, t) for c, (k, h, t, g, q) in monsters if t]
     igns = [(c, g) for c, (k, h, t, g, q) in monsters if g]
     quicks = [(c, q) for c, (k, h, t, g, q) in monsters if q]
-    covered = len(monsters) + len(spells) + len(traps)
+    covered = len(monsters) + len(extras) + len(spells) + len(traps)
     n_once = sum(1 for c, _ in spells + traps if c["property"] in ("Normal", "Quick-Play", "Counter"))
     kinds = Counter(kind(c) for c in cards)
     out = [
@@ -1308,6 +1464,10 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, spells: lis
          kinds["Effect Monster (main deck)"],
          "效果文本的每一句都是贯穿 / 直接攻击 / 两次攻击的固定写法，或者整段符合一个手坑、诱发效果、起动效果、"
          "诱发即时效果的模板"),
+        ("额外卡组的怪兽", len(extras), sum(kinds[f"{k} Monster"] for k in EXTRA),
+         "不含灵摆怪兽；第一行的素材符合一个模板（融合：卡名、系列、种族、属性、攻击力 / 守备力的上限、通常怪兽；"
+         "同调：1 只调整 + 1 只（以上）调整以外的怪兽；超量：同样等级的怪兽 n 只（以上）；连接：怪兽 n 只（以上）），"
+         "其余的部分和效果怪兽的条件一样"),
         ("魔法卡", len(spells), sum(kinds[f"{k} Spell"] for k in SPELL_ZH),
          "通常、速攻、永续、装备、场地魔法：效果文本整段符合一个模板"),
         ("陷阱卡", len(traps), sum(kinds[f"{k} Trap"] for k in TRAP_ZH),
@@ -1340,6 +1500,13 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, spells: lis
         for c, q in quicks])
     def code(x) -> str:
         return f"`{x}`" if x else ""
+    out += ["", "### 额外卡组的怪兽", ""]
+    out += table(("卡名", "英文名", "种类", "等级 / 阶级 / 连接", "攻 / 守", "素材（`ExtraKind`）", "效果"), [
+        (zh_name(c), c["name"]["en"], EXTRA_ZH[extra_of(c)],
+         {"Xyz": f'{c.get("rank")} 阶', "Link": f'LINK-{len(c.get("linkArrows", []))}'}.get(extra_of(c),
+                                                                                       f'{c.get("level")} 星'),
+         f'{c["atk"]}' if extra_of(c) == "Link" else f'{c["atk"]} / {c["def"]}', code(kl),
+         ability_doc(c, r).removeprefix(" · ")) for c, (r, kl) in extras])
     out += ["", "### 魔法卡", ""]
     out += table(("卡名", "英文名", "种类", "`Effect`", "代价", "持续效果", "1 回合 1 张"), [
         (zh_name(c), c["name"]["en"], SPELL_ZH[c["property"]], code(r["effect"]), code(r.get("cost")),
@@ -1365,8 +1532,9 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, spells: lis
          f'{sum(kinds[k] for k in ("Normal Spell", "Quick-Play Spell", "Normal Trap", "Counter Trap")) - n_once} 张'),
         ("留在场上的卡的其他持续效果（永续、装备、场地魔法，永续陷阱）",
          f'{sum(kinds[k] for k in PERSISTENT_KINDS) - (len(spells) + len(traps) - n_once)} 张'),
-        ("额外卡组的召唤（融合、同调、超量、连接）",
-         f'{sum(kinds[f"{k} Monster"] for k in EXTRA)} 张'),
+        ("额外卡组的怪兽的其他素材写法（「卡名不同的怪兽」「包含……的怪兽」「效果怪兽」……）、其他效果"
+         "（召唤条件、超量素材的取除、连接标记……）",
+         f'{sum(kinds[f"{k} Monster"] for k in EXTRA) - len(extras)} 张'),
         ("仪式召唤", f'{kinds["Ritual Monster"] + kinds["Ritual Spell"]} 张'),
         ("灵摆", f'{sum(1 for c in cards if "Pendulum" in c.get("typeLine", []))} 张'),
         ("其他效果怪兽的效果（其他诱发效果、起动效果、诱发即时效果、永续效果……）",
@@ -1398,9 +1566,11 @@ def cmd_generate(args) -> None:
     spells.sort(key=lambda x: x[0]["name"]["en"])
     traps = [(c, e) for c in cards if (e := classify_trap(c)) is not None]
     traps.sort(key=lambda x: x[0]["name"]["en"])
-    LEAN_OUT.write_text(render_lean(data, monsters, spells, traps), encoding="utf-8")
-    COVERAGE_OUT.write_text(render_coverage(data, cards, monsters, spells, traps), encoding="utf-8")
-    print(f"{len(monsters)} monsters, {len(spells)} spells, {len(traps)} traps -> "
+    extras = [(c, k) for c in cards if (k := classify_extra(c)) is not None]
+    extras.sort(key=lambda x: (EXTRA.index(extra_of(x[0])), x[0]["name"]["en"]))
+    LEAN_OUT.write_text(render_lean(data, monsters, extras, spells, traps), encoding="utf-8")
+    COVERAGE_OUT.write_text(render_coverage(data, cards, monsters, extras, spells, traps), encoding="utf-8")
+    print(f"{len(monsters)} monsters, {len(extras)} Extra Deck monsters, {len(spells)} spells, {len(traps)} traps -> "
           f"{LEAN_OUT.relative_to(ROOT)}, {COVERAGE_OUT.relative_to(ROOT)}")
 
 

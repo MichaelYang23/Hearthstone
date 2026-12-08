@@ -1602,4 +1602,190 @@ theorem softLizard_twice :
       [.ignite 0 [0] none, .pass, .pass, .choose (some (.deck 0 false))]).map
       (fun s => (s.step (.ignite 0 [0] none)).isSome) = some true := by decide
 
+/-! # 第十五部分：融合、同调、超量、连接召唤
+
+额外卡组（`Player.extra`）的怪兽不能通常召唤，要用各自的方法特殊召唤：
+
+* **融合召唤**：用融合（自己的手卡·场上的怪兽作为融合素材）这样的魔法卡，把融合怪兽卡写着的素材送去墓地，
+  从额外卡组融合召唤。素材在结算时选（`.choose (some (.fusion i hs fs d))`：额外卡组的第 `i` 张，
+  第 `hs` 张手卡和第 `fs` 只自己的怪兽作为素材，`d` 为真时守备表示）。
+* **同调召唤**：自己场上表侧表示的 1 只调整和调整以外的怪兽，等级合计等于同调怪兽的等级，送去墓地。
+* **超量召唤**：自己场上表侧表示的、等级相同的怪兽，重叠起来放在超量怪兽下面作为超量素材（不送去墓地）。
+  超量怪兽离场的话，超量素材送去墓地。
+* **连接召唤**：自己场上表侧表示的怪兽送去墓地；连接怪兽可以算作和它的连接标记一样多的素材。连接怪兽总是攻击表示。
+
+同调、超量、连接召唤是 `.extraSummon i ts d`：额外卡组的第 `i` 张，素材是自己的第 `ts` 只怪兽（编号从小到大），
+只能在自己的主要阶段、开放状态下进行，召唤成功之后打开响应窗口。 -/
+
+/-! ## 残局 53：青眼究极龙
+
+手卡是融合和两只青眼白龙，场上有一只青眼白龙（3000 攻），额外卡组是青眼究极龙
+（光属性龙族 12 星，4500 攻。「青眼白龙」＋「青眼白龙」＋「青眼白龙」）。对手 4500 基本分，场上没有怪兽。
+
+场上的青眼白龙直接攻击只有 3000；融合手卡的两只和场上的一只，青眼究极龙直接攻击：4500 正好。 -/
+
+def puzzle53 (lp : Nat) : State :=
+  State.setup { hand := [polymerization, blueEyesWhiteDragon, blueEyesWhiteDragon],
+                monsters := [blueEyesWhiteDragon.toMonster], extra := [blueEyesUltimateDragon] } { lp }
+
+/-- 发动融合；结算时选额外卡组的青眼究极龙，素材是第 0、1 张手卡和自己的第 0 只怪兽，攻击表示；直接攻击 -/
+theorem puzzle53_line :
+    (puzzle53 4500).isLethal [.activate 0 none, .pass, .pass, .choose (some (.fusion 0 [0, 1] [0] false)),
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle53_wins : (puzzle53 4500).Wins := by decide +kernel
+
+theorem puzzle53_lp4501 : ¬ (puzzle53 4501).Wins := by decide +kernel
+
+/-- 融合召唤之后：三只青眼白龙和融合都在墓地 -/
+theorem puzzle53_grave :
+    ((puzzle53 4500).run [.activate 0 none, .pass, .pass, .choose (some (.fusion 0 [0, 1] [0] false))]).map
+      (fun s => (s.me.monsters.map Monster.name, s.me.grave.map Card.name, s.me.extra.length)) =
+      some (["青眼究极龙"], ["青眼白龙", "青眼白龙", "青眼白龙", "融合"], 0) := by decide
+
+/-! ## 残局 54：瞬间融合
+
+自己场上有暗黑骑士 盖亚（2300 攻）和诅咒之龙（2000 攻），手卡是瞬间融合（速攻魔法。从自己场上把融合怪兽卡决定的
+融合素材怪兽送去墓地，把那 1 只融合怪兽从额外卡组融合召唤），额外卡组是龙骑士 盖亚
+（2600 攻。「暗黑骑士 盖亚」＋「诅咒之龙」）。对手 6900 基本分，场上没有怪兽。
+
+两只怪兽先直接攻击（4300），然后在战斗阶段发动瞬间融合：已经攻击过的两只作为素材，龙骑士 盖亚还没有攻击过，
+再直接攻击 2600：6900 正好。融合是通常魔法，战斗阶段发动不了，最多只有 4300。
+（瞬间融合融合召唤的怪兽在结束阶段破坏，不在这个回合的模型里。） -/
+
+def puzzle54 (spell : Card) (lp : Nat) : State :=
+  State.setup { hand := [spell], monsters := [gaiaTheFierceKnight.toMonster, curseOfDragon.toMonster],
+                extra := [gaiaTheDragonChampion] } { lp }
+
+/-- 两只怪兽直接攻击；在战斗阶段发动瞬间融合，素材是自己的第 0、1 只怪兽；龙骑士 盖亚直接攻击 -/
+theorem puzzle54_line :
+    (puzzle54 flashFusion 6900).isLethal [.toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass,
+      .attack 1 none, .pass, .pass, .pass, .pass, .activate 0 none, .pass, .pass,
+      .choose (some (.fusion 0 [] [0, 1] false)), .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle54_wins : (puzzle54 flashFusion 6900).Wins := by decide +kernel
+
+theorem puzzle54_lp6901 : ¬ (puzzle54 flashFusion 6901).Wins := by decide +kernel
+
+/-- 换成融合的话只有 4300 -/
+theorem puzzle54_polymerization : (puzzle54 polymerization 4300).Wins ∧ ¬ (puzzle54 polymerization 4301).Wins := by
+  decide +kernel
+
+/-- 手卡是融合魔法和诅咒之龙，场上是暗黑骑士 盖亚 -/
+def curseInHand (spell : Card) : State :=
+  State.setup { hand := [spell, curseOfDragon], monsters := [gaiaTheFierceKnight.toMonster],
+                extra := [gaiaTheDragonChampion] } {}
+
+/-- 瞬间融合只能用场上的怪兽作为素材：诅咒之龙在手卡的话，瞬间融合发动不了（融合可以） -/
+theorem flashFusion_field_only :
+    ((curseInHand flashFusion).step (.activate 0 none)).isNone ∧
+    ((curseInHand polymerization).step (.activate 0 none)).isSome := by decide
+
+/-- **宝石骑士·仿钻**（「宝石骑士」怪兽＋岩石族怪兽）：素材要一张对一个地满足条件。
+宝石骑士·红榴（炎族）和宝石骑士·小琉（岩石族）可以；红榴和宝石骑士·青玉（水族）不行，两个都是「宝石骑士」但都不是岩石族；
+两只小琉可以；宝石骑士·白晶和岩石巨兵（岩石族）也可以 -/
+theorem zirconia_materials :
+    [[gemKnightGarnet, gemKnightLapis], [gemKnightGarnet, gemKnightSapphire], [gemKnightLapis, gemKnightLapis],
+      [gemKnightCrystal, giantSoldierOfStone]].map (matchMats [{ series := some "Gem-Knight" }, { races := [.rock] }]) =
+      [true, false, true, true] := by decide
+
+/-! ## 残局 55：废铁死亡恶魔
+
+自己场上有游击风筝（调整，4 星，1600 攻。从场上送去墓地的场合，给与对方 500 伤害）和格斗战士 阿提米特（3 星，700 攻），
+额外卡组是废铁死亡恶魔（7 星同调怪兽，2700 攻。调整＋调整以外的怪兽 1 只以上）。对手 3200 基本分，场上没有怪兽。
+
+4 + 3 = 7，同调召唤废铁死亡恶魔：同调素材送去墓地，游击风筝的效果给与 500 伤害，废铁死亡恶魔直接攻击 2700：3200 正好。
+两只先直接攻击（2300）再到主要阶段 2 同调召唤的话，只有 2800。 -/
+
+def puzzle55 (lp : Nat) : State :=
+  State.setup { monsters := [guerillaKite.toMonster, battleWarrior.toMonster], extra := [scrapArchfiend] } { lp }
+
+/-- 同调召唤废铁死亡恶魔，发动游击风筝的效果；直接攻击 -/
+theorem puzzle55_line :
+    (puzzle55 3200).isLethal [.extraSummon 0 [0, 1] false, .trigger 0 none, .pass, .pass,
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle55_wins : (puzzle55 3200).Wins := by decide +kernel
+
+theorem puzzle55_lp3201 : ¬ (puzzle55 3201).Wins := by decide +kernel
+
+/-- 同调召唤的条件：两只都是调整（游击风筝和调整战士，4 + 3 = 7）不行；调整以外的怪兽里侧表示不行；
+等级合计 7 不能同调召唤 6 星的大地之骑士 盖亚骑士；连接怪兽（LAN喙嘴龙）没有等级，不能作为同调素材 -/
+theorem synchro_conditions :
+    ((State.setup { monsters := [guerillaKite.toMonster, tuneWarrior.toMonster], extra := [scrapArchfiend] } {}).step
+      (.extraSummon 0 [0, 1] false)).isNone ∧
+    ((State.setup { monsters := [guerillaKite.toMonster, battleWarrior.toMonster .faceDown], extra := [scrapArchfiend] } {}).step
+      (.extraSummon 0 [0, 1] false)).isNone ∧
+    ((State.setup { monsters := [guerillaKite.toMonster, battleWarrior.toMonster], extra := [gaiaKnightTheForceOfEarth] } {}).step
+      (.extraSummon 0 [0, 1] false)).isNone ∧
+    ((State.setup { monsters := [lANphorhynchus.toMonster, guerillaKite.toMonster], extra := [scrapArchfiend] } {}).step
+      (.extraSummon 0 [0, 1] false)).isNone := by decide
+
+/-! ## 残局 56：宝石骑士·珍珠
+
+自己场上有两只暗魔界的战士 暗黑之剑（4 星，1800 攻），手卡还有一只；额外卡组是宝石骑士·珍珠（阶级 4，2600 攻。4 星怪兽 × 2）
+和觉醒的勇士 魔蜥义豪（阶级 4，2950 攻。4 星怪兽 × 3）。对手 1900 基本分，场上有攻击表示的黑魔术师（2500 攻）。
+
+暗黑之剑打不过黑魔术师。场上的两只超量召唤宝石骑士·珍珠，再通常召唤手卡的暗黑之剑：珍珠战斗破坏黑魔术师（100），
+暗黑之剑直接攻击（1800）：1900 正好。三只超量召唤觉醒的勇士 魔蜥义豪的话只有 450。 -/
+
+def puzzle56 (lp : Nat) : State :=
+  State.setup { hand := [darkBlade], monsters := [darkBlade.toMonster, darkBlade.toMonster],
+                extra := [gemKnightPearl, gagagigoTheRisen] }
+    { lp, monsters := [darkMagician.toMonster] }
+
+/-- 超量召唤宝石骑士·珍珠，通常召唤暗黑之剑；珍珠攻击黑魔术师，暗黑之剑直接攻击 -/
+theorem puzzle56_line :
+    (puzzle56 1900).isLethal [.extraSummon 0 [0, 1] false, .pass, .pass, .summon 0 [], .pass, .pass,
+      .toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass,
+      .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle56_wins : (puzzle56 1900).Wins := by decide +kernel
+
+theorem puzzle56_lp1901 : ¬ (puzzle56 1901).Wins := by decide +kernel
+
+/-- 超量素材放在宝石骑士·珍珠下面，不送去墓地；珍珠被黑洞破坏的话，两个超量素材也送去墓地 -/
+theorem xyz_overlay :
+    let s := State.setup { hand := [darkHole], monsters := [darkBlade.toMonster, darkBlade.toMonster],
+                           extra := [gemKnightPearl] } {}
+    (s.run [.extraSummon 0 [0, 1] false, .pass, .pass]).map
+        (fun s => (s.me.monsters.map Monster.name, s.me.monsters.map (·.xyzMats.length), s.me.grave.length)) =
+      some (["宝石骑士·珍珠"], [2], 0) ∧
+    (s.run [.extraSummon 0 [0, 1] false, .pass, .pass, .activate 0 none, .pass, .pass]).map
+        (fun s => (s.me.monsters.length, s.me.grave.map Card.name)) =
+      some (0, ["宝石骑士·珍珠", "暗魔界的战士 暗黑之剑", "暗魔界的战士 暗黑之剑", "黑洞"]) := by decide
+
+/-! ## 残局 57：电影之骑士 盖亚剑士
+
+自己场上有 LAN喙嘴龙（连接 2，1200 攻）和游击风筝（1600 攻），额外卡组是电影之骑士 盖亚剑士
+（连接 3，2600 攻。怪兽 2 只以上）。对手 3300 基本分，场上没有怪兽。
+
+两只怪兽只能算作 2 个素材，但 LAN喙嘴龙可以算作 2 个：LAN喙嘴龙和游击风筝正好能连接召唤盖亚剑士。
+主要阶段 1 连接召唤的话 2600 + 500 = 3100；两只先直接攻击（2800），到主要阶段 2 再连接召唤，游击风筝送去墓地，500：
+3300 正好。 -/
+
+def puzzle57 (lp : Nat) : State :=
+  State.setup { monsters := [lANphorhynchus.toMonster, guerillaKite.toMonster], extra := [gaiaSaberTheLightningShadow] }
+    { lp }
+
+/-- 两只怪兽直接攻击；主要阶段 2 用它们连接召唤盖亚剑士，发动游击风筝的效果 -/
+theorem puzzle57_line :
+    (puzzle57 3300).isLethal [.toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass,
+      .attack 1 none, .pass, .pass, .pass, .pass, .toMain2, .extraSummon 0 [0, 1] false, .trigger 0 none,
+      .pass, .pass] = true := by decide
+
+theorem puzzle57_wins : (puzzle57 3300).Wins := by decide +kernel
+
+theorem puzzle57_lp3301 : ¬ (puzzle57 3301).Wins := by decide +kernel
+
+/-- 连接召唤的条件：连接怪兽不能守备表示；两只不是连接怪兽的怪兽（格斗战士 阿提米特和游击风筝）只能算作 2 个素材，
+连接召唤不了连接 3；连接怪兽没有等级，不能作为超量素材；连接怪兽不能改变表示形式 -/
+theorem link_conditions :
+    ((puzzle57 3300).step (.extraSummon 0 [0, 1] true)).isNone ∧
+    ((State.setup { monsters := [battleWarrior.toMonster, guerillaKite.toMonster], extra := [gaiaSaberTheLightningShadow] } {}).step
+      (.extraSummon 0 [0, 1] false)).isNone ∧
+    ((State.setup { monsters := [lANphorhynchus.toMonster, darkBlade.toMonster], extra := [gemKnightPearl] } {}).step
+      (.extraSummon 0 [0, 1] false)).isNone ∧
+    ((State.setup { monsters := [lANphorhynchus.toMonster] } {}).step (.changePosition 0)).isNone := by decide
+
 end YuGiOh.Puzzles

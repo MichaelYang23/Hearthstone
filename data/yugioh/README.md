@@ -67,6 +67,20 @@ You can only activate 1 "Bonfire" per turn.」）；发动时记下卡名，这�
 诱发效果记为 `once := true`，起动效果、诱发即时效果记为 `nameOnce := true`（光子蜥蜴的「You can Tribute this card;
 add 1 Level 4 or lower "Photon" monster from your Deck to your hand. You can only use this effect of "Photon Lizard" once per turn.」）；
 手坑和只有贯穿、直接攻击这些能力的怪兽带着这一句的不收录。
+额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）的效果文本第一行是素材，符合下面的写法才收录，记为 `extra := some …`：
+融合怪兽是用「 + 」连起来的卡名或者「n 只……怪兽」，每个素材一个条件（青眼究极龙的「"Blue-Eyes White Dragon" + "Blue-Eyes White Dragon" + "Blue-Eyes White Dragon"」、
+宝石骑士·仿钻的「1 "Gem-Knight" monster + 1 Rock monster」、炼装勇士·精金超人的「1 "Metalfoes" monster + 1 monster with 2500 or less ATK」、
+无之毕竟的「2 Normal Monsters」），记为 `.fusion [条件, …]`；同调怪兽是「1 Tuner + 1 or more non-Tuner monsters」这样的写法
+（旋风之沃泰克斯的「1 Tuner + 1 or more non-Tuner Winged Beast-Type monsters」），记为 `.synchro 调整的条件 调整以外的怪兽的条件 是否可以多只`；
+超量怪兽是「2 Level 4 monsters」，记为 `.xyz 阶级 等级 只数 是否可以更多 条件`；连接怪兽是「2+ monsters」，
+记为 `.link 连接标记 只数 是否可以更多 条件`（连接标记是数据里连接箭头的个数）。素材的条件只能是属性、种族、系列、卡名、
+攻击力 / 守备力的上限和「通常怪兽」。第二行以后是效果，和主卡组的效果怪兽一样要符合模板；没有效果的怪兽（类型里没有「Effect」）
+第二行以后必须是空的。超量怪兽和连接怪兽没有等级，记为 `level := 0`，连接怪兽的守备力记为 0。
+类型里有「Tuner」的怪兽（调整）都标上 `tuner := true`。
+融合召唤的魔法卡只收录整段是「Fusion Summon 1 … Fusion Monster from your Extra Deck, using monsters from your hand or field.」
+（融合，记为 `.fusion {} true`）或者「… using monsters you control as Fusion Material.」（只能用场上的怪兽，记为 `.fusion {} false`）的；
+融合怪兽的条件记在第一个参数里（重炼装融合的「Fusion Summon 1 "Metalfoes" Fusion Monster …」是 `{ series := some "Metalfoes" }`）；
+瞬间融合末尾的「Destroy it during the End Phase.」在建模的回合之外。
 同一张卡有几个密码的（比如黑魔术师），只生成一个定义。
 
 ## 数据来源

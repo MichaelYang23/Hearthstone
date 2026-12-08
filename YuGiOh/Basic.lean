@@ -4,8 +4,8 @@
 和炉石那边一样，一个回合被建模成一个**状态机**：
 
 * `State`：某一时刻的完整局面；
-* `Action`：现在行动的一方能做的一个动作（通常召唤、盖放、发动卡、发动怪兽的起动效果和诱发即时效果、
-  改变表示形式、进入下一阶段、攻击、不再连锁、发动诱发的效果、结算时选卡）；
+* `Action`：现在行动的一方能做的一个动作（通常召唤、盖放、同调·超量·连接召唤、发动卡、
+  发动怪兽的起动效果和诱发即时效果、改变表示形式、进入下一阶段、攻击、不再连锁、发动诱发的效果、结算时选卡）；
 * `State.step`（见 `Rules.lean`）：执行一个动作，得到新局面，非法动作返回 `none`。
 
 `State` 从**回合玩家**的视角来写：`me` 是回合玩家，`opp` 是对手。
@@ -29,7 +29,7 @@
   在发动的卡离开手卡之后剩下的手卡里选，见 `Action.activate`；没有手卡就不能发动）。
   「这个卡名的卡 1 回合只能发动 1 张」的卡（`Card.once`，篝火）发动时记下卡名，这回合不能再发动同名卡，
   发动被无效也算发动过；
-* **响应窗口**：通常召唤、反转召唤成功时，宣言攻击时，进入战斗阶段时，伤害计算时，以及发动卡的时候。
+* **响应窗口**：通常召唤、反转召唤成功时，同调、超量、连接召唤成功时，宣言攻击时，进入战斗阶段时，伤害计算时，以及发动卡的时候。
   回合玩家先得到优先权；双方连续放弃之后，连锁从最后加入的开始结算；
 * **咒文速度**：通常魔法（以及永续、装备、场地魔法）是 1，速攻魔法、通常陷阱、永续陷阱、手坑是 2，
   反击陷阱是 3；只能用速度不低于连锁上最后一张卡的卡来连锁；伤害步骤里只能发动「伤害计算时」的效果和反击陷阱；
@@ -84,11 +84,24 @@
   系列按卡牌数据记在 `Card.series` 里，怪兽到了场上也带着），卡的种类（`CardSort`：怪兽卡、某种魔法卡、
   某种陷阱卡、魔法陷阱卡、哪种都行；星球改造：场地魔法；虹之桥梁：「宝玉」魔法陷阱卡），
   「除了……以外」的卡名（子狸 当当：除了「子狸 当当」以外的 2 星兽族怪兽）；
+* **额外卡组**（`Player.extra`）的怪兽（`MonsterSpec.extra`，召唤条件是 `ExtraKind`）不能通常召唤：
+  * **融合召唤**：融合魔法（`Effect.fusion`：融合、瞬间融合）结算时从额外卡组选一只融合怪兽，
+    把它写着的素材（一张对一个地满足各个条件，见 `matchMats`）从手卡和自己场上（里侧表示的也可以；
+    瞬间融合只能用场上的）送去墓地，融合召唤；
+  * **同调、超量、连接召唤**（`Action.extraSummon`）：自己的主要阶段、开放状态下，用自己场上表侧表示的怪兽作为素材。
+    同调是正好 1 只调整（`MonsterSpec.tuner`）和调整以外的怪兽，等级合计等于同调怪兽的等级；
+    超量是等级都等于那个数的怪兽，数量是写着的只数；连接是写着的只数的怪兽，连接怪兽可以算作和它的连接标记一样多的素材，
+    素材数合计正好等于连接标记。召唤成功之后打开响应窗口；
+  * 融合、同调、连接的素材送去墓地（「从场上送去墓地时」的效果诱发；之后才召唤，所以「……时，可以……」的效果错过时点）；
+    超量素材放在超量怪兽下面（`Monster.xyzMats`），不送去墓地，超量怪兽离场时（除外也一样）送去持有者的墓地；
+  * 超量怪兽和连接怪兽没有等级（`MonsterSpec.hasLevel`），按等级选的效果、同调和超量召唤都选不到；
+    连接怪兽总是攻击表示：不能守备表示特殊召唤，不能改变表示形式，不能变成里侧表示；
 * 先攻玩家的第一个回合不能进行战斗阶段；
 * 一方的基本分（LP）变成 0 就输了，即使是在连锁结算的途中。
 
 卡牌：通常怪兽、只有贯穿 / 直接攻击 / 两次攻击这几种能力的效果怪兽、两种手坑、
 效果是一个诱发效果（`TrigAbility`）、一个起动效果（`IgnAbility`）或者一个诱发即时效果（`QuickAbility`）的效果怪兽，
+素材能用 `ExtraKind` 表示的融合、同调、超量、连接怪兽（没有效果，或者效果也能这样表示），
 以及效果能用 `Effect` 和 `Aura` 精确表示的魔法卡和陷阱卡
 （见 `RealCards.lean`）。
 
@@ -111,13 +124,18 @@
 * 局面是公开信息：里侧表示的卡、对手的手牌和双方卡组的顺序都写在局面里。
 * 错过时点只看上面列出的那几种「之后又发生了别的事」；一个效果结算时只有「破坏，然后给与伤害」算两件事，
   其他效果（比如雷击破坏所有怪兽）结算时发生的事都算同时发生。
-* 起动效果只收录有解放代价、或者「1 回合 1 次」的（这样一回合里能发动的次数有限，见 `TurnBound.lean`），
-  解放最多 2 只；「这个卡名的效果 1 回合只能使用 1 次」（按卡名计算）的起动效果没有收录。
+* 起动效果只收录有解放代价、「1 回合 1 次」或者「这个卡名的效果 1 回合只能使用 1 次」的
+  （这样一回合里能发动的次数有限，见 `TurnBound.lean`），解放最多 2 只。
   「把这张卡送去墓地」和「解放这张卡」一样处理（这一阶段没有区分「被解放」的效果）。
 * 诱发即时效果只收录代价是解放这张卡、或者「1 回合 1 次」的，而且效果结算之后不会让局面「变大」
   （`Effect.safe`：不收录变成里侧表示、特殊召唤这类效果），这样一回合里能发动的次数有限（见 `TurnBound.lean`）。
   「表侧表示在场上只能使用 1 次」（雷魔神-桑迦）当作「1 回合 1 次」处理（只建模一个回合，它离场或者变成里侧表示
   之后再回来是一张新的卡，两者一样）；一只怪兽最多一个诱发即时效果，和起动效果共用「1 回合 1 次」的记录。
+* 额外卡组：没有额外怪兽区和连接标记的方向，额外卡组的怪兽和其他怪兽一样放在怪兽区（最多 5 只）。
+  额外卡组的怪兽在墓地里的话当作是正规召唤过的（可以被死者苏生特殊召唤）。不收录要取除超量素材的效果，
+  也不收录代替融合素材、用墓地的怪兽作为素材的融合魔法；瞬间融合「结束阶段破坏」的部分在建模的回合之外。
+  连接怪兽的守备力当作 0（它们不会守备表示，用不到）。残局不把额外卡组的怪兽放进卡组和手卡
+  （通常召唤和从卡组、手卡特殊召唤的效果不检查这一点）。
 * 发动无效的卡只收录没有附加条件（比如「自己场上有……时」）、效果只是「那次发动无效并破坏」的
   （死灵骑士、核成守护者、无偿交换、天罚、魔法干扰阵、叠返）。
 -/
@@ -319,6 +337,9 @@ inductive Effect where
   | search (f : CardFilter) (lock : Bool)
   /-- 以攻击的怪兽为对象，那只怪兽的攻击力只在这次伤害计算时变成 0。雷魔神-桑迦、风魔神-修迦、水魔神-斯迦 -/
   | zeroAttacker
+  /-- 自己的手卡（`hand` 为假时不行）、自己场上的怪兽作为素材，从额外卡组融合召唤 1 只满足 `f` 的融合怪兽
+  （表侧攻击表示或表侧守备表示，自己选）。融合怪兽和素材都在结算时才选。融合、瞬间融合 -/
+  | fusion (f : CardFilter) (hand : Bool)
   deriving Repr, DecidableEq
 
 /-- 结算时不会让局面「变大」的效果（见 `TurnBound.lean`）：除了把怪兽变回里侧表示（月之书：反转效果又能诱发了）
@@ -432,6 +453,23 @@ inductive Cost where
   | discard
   deriving Repr, DecidableEq
 
+/-- 额外卡组的怪兽的种类和召唤条件（素材）。素材的条件 `CardFilter` 对场上的怪兽看的是卡上原本的数值
+（`Monster.toCard`）；超量怪兽、连接怪兽没有等级（`MonsterSpec.level` 是 0，见 `MonsterSpec.hasLevel`） -/
+inductive ExtraKind where
+  /-- 融合怪兽：素材是一张对一个条件的 `mats`（「「青眼白龙」+「青眼白龙」+「青眼白龙」」
+  「1 只「宝石骑士」怪兽 + 1 只岩石族怪兽」）。只能用融合魔法（`Effect.fusion`）融合召唤 -/
+  | fusion (mats : List CardFilter)
+  /-- 同调怪兽：1 只满足 `tuner` 的调整 + 满足 `nonTuner` 的调整以外的怪兽（`more` 为真时 1 只以上，否则正好 1 只），
+  素材的等级合计等于这只怪兽的等级 -/
+  | synchro (tuner nonTuner : CardFilter) (more : Bool)
+  /-- 超量怪兽：阶级 `rank`；素材是 `n` 只（`more` 为真时 `n` 只以上）等级 `level`、满足 `f` 的怪兽。
+  素材不送去墓地，放在这只怪兽下面（`Monster.xyzMats`） -/
+  | xyz (rank level n : Nat) (more : Bool) (f : CardFilter)
+  /-- 连接怪兽：连接标记 `rating`；素材是 `n` 只（`more` 为真时 `n` 只以上）满足 `f` 的怪兽，
+  每只算 1 个素材，连接怪兽也可以算作和它的连接标记一样多的素材，合计等于 `rating` -/
+  | link (rating n : Nat) (more : Bool) (f : CardFilter)
+  deriving Repr, DecidableEq
+
 /-- 怪兽卡的数值和能力 -/
 structure MonsterSpec where
   /-- 等级 -/
@@ -460,6 +498,10 @@ structure MonsterSpec where
   noSpecial : Bool := false
   /-- 通常怪兽（没有效果的怪兽；卡的种类，由导入器按卡上写的种类填） -/
   normal : Bool := false
+  /-- 调整（同调召唤的素材里要有 1 只） -/
+  tuner : Bool := false
+  /-- 额外卡组的怪兽（融合、同调、超量、连接怪兽）和它的召唤条件；`none` 是主卡组的怪兽 -/
+  extra : Option ExtraKind := none
   deriving Repr, DecidableEq
 
 /-- 留在场上的卡（永续、装备、场地魔法，永续陷阱）的持续效果。
@@ -522,6 +564,9 @@ structure Monster where
   /-- 「1 回合 1 次」（或者「这个卡名的效果 1 回合只能使用 1 次」）的起动效果或诱发即时效果这回合已经发动过了
   （一只怪兽的这两种效果共用这个记号） -/
   onceUsed : Bool := false
+  /-- 超量素材：超量召唤时放在这只怪兽下面的卡，和它是不是对手持有的（`true`：用死者苏生从对方墓地特殊召唤的怪兽
+  作为素材）。这只怪兽离场时它们送去持有者的墓地（不是「从场上送去墓地」） -/
+  xyzMats : List (Card × Bool) := []
   deriving Repr, DecidableEq
 
 /-- 魔法与陷阱区里的一张卡：盖放的（都是上一回合以前盖放的，所以都可以发动），
@@ -549,6 +594,8 @@ structure Player where
   grave : List Card := []
   /-- 除外的卡 -/
   banished : List Card := []
+  /-- 额外卡组：融合、同调、超量、连接怪兽 -/
+  extra : List Card := []
   /-- 这回合已经通常召唤或盖放过 -/
   normalSummoned : Bool := false
   /-- 这回合不能宣言攻击（威吓之咆哮） -/
@@ -601,6 +648,8 @@ inductive Event where
   | battleStart
   /-- 伤害计算前 -/
   | damageCalc
+  /-- 同调、超量、连接召唤了编号为 `id` 的怪兽（规则上的特殊召唤） -/
+  | special (id : Nat)
   /-- 怪兽的效果诱发了：先发动（或者不发动）这些效果，组成连锁，然后才能响应。
   `damageStep` 为真时是在伤害步骤里，不能连锁伤害步骤里不能发动的卡 -/
   | trigger (damageStep : Bool)
@@ -616,6 +665,9 @@ inductive Ref where
   /-- 自己卡组（`fromDeck`）或手卡里的卡 `card`；特殊召唤的话，`defense` 为真时守备表示。
   结算时才选（见 `State.resolving`），选好之后马上处理 -/
   | card (fromDeck : Bool) (card : Card) (defense : Bool)
+  /-- 融合召唤：额外卡组的第 `idx` 张卡，素材是第 `hand` 这几张手卡和自己怪兽区的第 `field` 这几只怪兽，
+  `defense` 为真时守备表示。结算时才选，选好之后马上处理 -/
+  | fusion (idx : Nat) (hand field : List Nat) (defense : Bool)
   deriving Repr, DecidableEq
 
 /-- 怪兽的哪一种效果。「这个卡名的效果 1 回合只能使用 1 次」按发动的一方、卡名和是哪一种效果记
@@ -712,6 +764,9 @@ inductive Target where
   | deck (idx : Nat) (defense : Bool)
   /-- 自己的第 `idx` 张手卡；只在结算时选卡用 -/
   | hand (idx : Nat) (defense : Bool)
+  /-- 融合召唤额外卡组的第 `idx` 张卡，素材是第 `hand` 这几张手卡（编号从小到大）和自己怪兽区的第 `field` 这几只怪兽
+  （编号从小到大），`defense` 为真时守备表示；只在结算时选卡用 -/
+  | fusion (idx : Nat) (hand field : List Nat) (defense : Bool)
   deriving Repr, DecidableEq
 
 /-- 有优先权的一方的一个动作 -/
@@ -745,6 +800,9 @@ inductive Action where
   | ignite (idx : Nat) (tributes : List Nat) (target : Option Target)
   /-- 有优先权的一方发动自己第 `idx` 只怪兽的诱发即时效果，对象是 `target`（支付代价**之后**的场上的位置） -/
   | quick (idx : Nat) (target : Option Target)
+  /-- 同调、超量、连接召唤额外卡组的第 `idx` 张卡，素材是自己怪兽区的 `mats` 这几只怪兽（编号从小到大），
+  `defense` 为真时表侧守备表示（连接怪兽不行） -/
+  | extraSummon (idx : Nat) (mats : List Nat) (defense : Bool)
   deriving Repr, DecidableEq
 
 /-! ## 小工具 -/
@@ -844,6 +902,43 @@ def Card.canSpecial (c : Card) : Bool :=
   match c.kind with
   | .monster spec => !spec.noSpecial
   | _ => false
+
+/-- 有等级的怪兽：超量怪兽有阶级、连接怪兽有连接标记，都没有等级（`level` 是 0）。
+所以「4 星以上」这样的条件对它们不成立，它们也不能作为同调、超量召唤的素材 -/
+def MonsterSpec.hasLevel (m : MonsterSpec) : Bool :=
+  match m.extra with
+  | some (.xyz ..) | some (.link ..) => false
+  | _ => true
+
+/-- 连接怪兽 -/
+def MonsterSpec.isLink (m : MonsterSpec) : Bool :=
+  match m.extra with
+  | some (.link ..) => true
+  | _ => false
+
+/-- 连接怪兽的连接标记（其他怪兽是 0） -/
+def MonsterSpec.linkRating (m : MonsterSpec) : Nat :=
+  match m.extra with
+  | some (.link r ..) => r
+  | _ => 0
+
+/-- 融合怪兽的素材有几个（其他卡是 0） -/
+def Card.fusionSlots (c : Card) : Nat :=
+  match c.kind with
+  | .monster spec =>
+    match spec.extra with
+    | some (.fusion mats) => mats.length
+    | _ => 0
+  | _ => 0
+
+/-- 从列表 `l` 里按原来的顺序选 `k` 个元素的所有选法 -/
+def combos : Nat → List Nat → List (List Nat)
+  | 0, _ => [[]]
+  | _ + 1, [] => []
+  | k + 1, x :: xs => (combos k xs).map (x :: ·) ++ combos (k + 1) xs
+
+/-- 编号都小于 `n`、从小到大的所有编号列表（包括空的） -/
+def subsets (n : Nat) : List (List Nat) := (List.range (n + 1)).flatMap fun k => combos k (List.range n)
 
 /-- 这一方场上编号为 `id` 的怪兽 -/
 def Player.monster? (p : Player) (id : Nat) : Option Monster := p.monsters.find? (·.id == id)
