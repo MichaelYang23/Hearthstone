@@ -2,7 +2,7 @@
 
 **由 `scripts/import_yugioh.py generate` 生成，请不要手动修改。**
 
-数据日期 2026-12-05。`YuGiOh/RealCards.lean` 收录了 892 张卡，占全部 14470 张卡（同一张卡的不同密码算一张）的 6.2%。只收录模型能**精确**表示的卡：判断标准是英文效果文本，而不是人工挑选。
+数据日期 2026-12-05。`YuGiOh/RealCards.lean` 收录了 895 张卡，占全部 14470 张卡（同一张卡的不同密码算一张）的 6.2%。只收录模型能**精确**表示的卡：判断标准是英文效果文本，而不是人工挑选。
 
 ## 收录的卡
 
@@ -10,7 +10,7 @@
 |---|---|---|---|
 | 通常怪兽 | 687 | 706 | 不含灵摆怪兽（灵摆效果和灵摆召唤还没有建模） |
 | 效果怪兽 | 101 | 6353 | 效果文本的每一句都是贯穿 / 直接攻击 / 两次攻击的固定写法，或者整段符合一个手坑、诱发效果、起动效果、诱发即时效果的模板 |
-| 魔法卡 | 83 | 2837 | 通常、速攻、永续、装备、场地魔法：效果文本整段符合一个模板 |
+| 魔法卡 | 86 | 2837 | 通常、速攻、永续、装备、场地魔法：效果文本整段符合一个模板 |
 | 陷阱卡 | 21 | 2105 | 通常、反击、永续陷阱：效果文本整段符合一个模板 |
 
 ### 效果怪兽
@@ -141,117 +141,120 @@
 
 ### 魔法卡
 
-| 卡名 | 英文名 | 种类 | `Effect` | 代价 | 持续效果 |
-|---|---|---|---|---|---|
-| 酸雨 | Acidic Downpour | 场地魔法 | `.nothing` |  | `.stats { attrs := [.earth] } 0 500 400 0` |
-| 古之规则 | Ancient Rules | 通常魔法 | `.summonCard false { minLevel := 5, normal := true } none` |  |  |
-| 一骑加势 | Back-Up Rider | 通常魔法 | `.pump 1500` |  |  |
-| 猛兽之齿 | Beast Fangs | 装备魔法 | `.attach { races := [.beast] }` |  | `.stats {} 300 0 300 0` |
-| 蓝色药剂 | Blue Medicine | 通常魔法 | `.gainLP 400` |  |  |
-| 月之书 | Book of Moon | 速攻魔法 | `.toFaceDown` |  |  |
-| 秘术之书 | Book of Secret Arts | 装备魔法 | `.attach { races := [.spellcaster] }` |  | `.stats {} 300 0 300 0` |
-| 折断的竹光 | Broken Bamboo Sword | 装备魔法 | `.attach {}` |  | `.stats {} 0 0 0 0` |
-| 灼热之枪 | Burning Spear | 装备魔法 | `.attach { attrs := [.fire] }` |  | `.stats {} 400 0 0 200` |
-| 宇宙旋风 | Cosmic Cyclone | 速攻魔法 | `.removeSpellTrap true` | `.payLP 1000` |  |
-| 暗能量 | Dark Energy | 装备魔法 | `.attach { races := [.fiend] }` |  | `.stats {} 300 0 300 0` |
-| 黑洞 | Dark Hole | 通常魔法 | `.destroyMonsters true true` |  |  |
-| 治疗之神 迪安·凯特 | Dian Keto the Cure Master | 通常魔法 | `.gainLP 1000` |  |  |
-| 龙之秘宝 | Dragon Treasure | 装备魔法 | `.attach { races := [.dragon] }` |  | `.stats {} 300 0 300 0` |
-| E-紧急呼唤 | E - Emergency Call | 通常魔法 | `.search { series := some "Elemental HERO" } false` |  |  |
-| 电击鞭 | Electro-Whip | 装备魔法 | `.attach { races := [.thunder] }` |  | `.stats {} 300 0 300 0` |
-| 精灵之光 | Elf's Light | 装备魔法 | `.attach { attrs := [.light] }` |  | `.stats {} 400 0 0 200` |
-| 流星直击 | Fairy Meteor Crush | 装备魔法 | `.attach {}` |  | `.stats {} 0 0 0 0 true` |
-| 火刑 | Final Flame | 通常魔法 | `.damage 600 0` |  |  |
-| 随风翼 | Follow Wind | 装备魔法 | `.attach { races := [.wingedBeast] }` |  | `.stats {} 300 0 300 0` |
-| 森 | Forest | 场地魔法 | `.nothing` |  | `.stats { races := [.insect, .beast, .plant, .beastWarrior] } 200 0 200 0` |
-| 化石调查 | Fossil Dig | 通常魔法 | `.search { races := [.dinosaur], maxLevel := 6 } false` |  |  |
-| 大地力量 | Gaia Power | 场地魔法 | `.nothing` |  | `.stats { attrs := [.earth] } 500 0 0 400` |
-| 剑斗训练所 | Gladiator Proving Ground | 通常魔法 | `.search { series := some "Gladiator Beast", maxLevel := 4 } false` |  |  |
-| 哥布林的秘药 | Goblin's Secret Remedy | 通常魔法 | `.gainLP 600` |  |  |
-| 突风之扇 | Gust Fan | 装备魔法 | `.attach { attrs := [.wind] }` |  | `.stats {} 400 0 0 200` |
-| 鹰身女妖的羽毛扫 | Harpie's Feather Duster | 通常魔法 | `.destroySpellTraps false true` |  |  |
-| 大风暴 | Heavy Storm | 通常魔法 | `.destroySpellTraps true true` |  |  |
-| 召集之圣刻印 | Hieratic Seal of Convocation | 通常魔法 | `.search { series := some "Hieratic" } false` |  |  |
-| 超力之圣刻印 | Hieratic Seal of Supremacy | 通常魔法 | `.summonCard false { series := some "Hieratic" } none` |  |  |
-| 火球 | Hinotama | 通常魔法 | `.damage 500 0` |  |  |
-| 附火器的机甲铠 | Insect Armor with Laser Cannon | 装备魔法 | `.attach { races := [.insect] }` |  | `.stats {} 700 0 0 0` |
-| 除虫网 | Insect Barrier | 永续魔法 | `.nothing` |  | `.noAttack { races := [.insect], side := some .opp }` |
-| 觉醒 | Invigoration | 装备魔法 | `.attach { attrs := [.earth] }` |  | `.stats {} 400 0 0 200` |
-| 侏罗纪世界 | Jurassic World | 场地魔法 | `.nothing` |  | `.stats { races := [.dinosaur] } 300 0 300 0` |
-| 镭射炮机甲铠 | Laser Cannon Armor | 装备魔法 | `.attach { races := [.insect] }` |  | `.stats {} 300 0 300 0` |
-| 传说之剑 | Legendary Sword | 装备魔法 | `.attach { races := [.warrior] }` |  | `.stats {} 300 0 300 0` |
-| 光芒冲击 | Luminous Spark | 场地魔法 | `.nothing` |  | `.stats { attrs := [.light] } 500 0 0 400` |
-| 机械改造工厂 | Machine Conversion Factory | 装备魔法 | `.attach { races := [.machine] }` |  | `.stats {} 300 0 300 0` |
-| 磁力召唤圆 LV2 | Magnet Circle LV2 | 通常魔法 | `.summonCard false { races := [.machine], maxLevel := 2 } none` |  |  |
-| 冰结界的纹章 | Medallion of the Ice Barrier | 通常魔法 | `.search { series := some "Ice Barrier" } false` |  |  |
-| 和平使者 | Messenger of Peace | 永续魔法 | `.nothing` |  | `.noAttack { minAtk := 1500 }` |
-| 燃烧熔岩 | Molten Destruction | 场地魔法 | `.nothing` |  | `.stats { attrs := [.fire] } 500 0 0 400` |
-| 死者苏生 | Monster Reborn | 通常魔法 | `.reborn false` |  |  |
-| 山 | Mountain | 场地魔法 | `.nothing` |  | `.stats { races := [.dragon, .wingedBeast, .thunder] } 200 0 200 0` |
-| 暗黑地带 | Mystic Plasma Zone | 场地魔法 | `.nothing` |  | `.stats { attrs := [.dark] } 500 0 0 400` |
-| 魔性之月 | Mystical Moon | 装备魔法 | `.attach { races := [.beastWarrior] }` |  | `.stats {} 300 0 300 0` |
-| 旋风 | Mystical Space Typhoon | 速攻魔法 | `.removeSpellTrap false` |  |  |
-| 昼夜的大火灾 | Ookazi | 通常魔法 | `.damage 800 0` |  |  |
-| 光子引导 | Photon Lead | 速攻魔法 | `.summonCard false { attrs := [.light], maxLevel := 4 } (some .attack)` |  |  |
-| 强欲之壶 | Pot of Greed | 通常魔法 | `.draw 2` |  |  |
-| 波塞冬之力 | Power of Kaishin | 装备魔法 | `.attach { races := [.aqua] }` |  | `.stats {} 300 0 300 0` |
-| 过早的埋葬 | Premature Burial | 装备魔法 | `.reborn true` | `.payLP 800` |  |
-| 雷击 | Raigeki | 通常魔法 | `.destroyMonsters false true` |  |  |
-| 雷鸣 | Raimei | 通常魔法 | `.damage 300 0` |  |  |
-| 虹之桥梁 | Rainbow Bridge | 通常魔法 | `.search { series := some "Crystal", sort := .spellTrap } false` |  |  |
-| 体温上升 | Raise Body Heat | 装备魔法 | `.attach { races := [.dinosaur] }` |  | `.stats {} 300 0 300 0` |
-| 红色药剂 | Red Medicine | 通常魔法 | `.gainLP 500` |  |  |
-| 增援 | Reinforcement of the Army | 通常魔法 | `.search { races := [.warrior], maxLevel := 4 } false` |  |  |
-| 呼唤共鸣者 | Resonator Call | 通常魔法 | `.search { series := some "Resonator" } false` |  |  |
-| 沙漠风暴 | Rising Air Current | 场地魔法 | `.nothing` |  | `.stats { attrs := [.wind] } 500 0 0 400` |
-| 突进 | Rush Recklessly | 速攻魔法 | `.pump 700` |  |  |
-| 飞龙炎 | Salamandra | 装备魔法 | `.attach { attrs := [.fire] }` |  | `.stats {} 700 0 0 0` |
-| 假种子 | Seed of Deception | 速攻魔法 | `.summonCard false { races := [.plant], maxLevel := 2 } none` |  |  |
-| 紫炎的狼烟 | Shien's Smoke Signal | 通常魔法 | `.search { series := some "Six Samurai", maxLevel := 3 } false` |  |  |
-| 光之城 | Shine Palace | 装备魔法 | `.attach { attrs := [.light] }` |  | `.stats {} 700 0 0 0` |
-| 银之弓矢 | Silver Bow and Arrow | 装备魔法 | `.attach { races := [.fairy] }` |  | `.stats {} 300 0 300 0` |
-| 草原 | Sogen | 场地魔法 | `.nothing` |  | `.stats { races := [.warrior, .beastWarrior] } 200 0 200 0` |
-| 天使的鲜血 | Soul of the Pure | 通常魔法 | `.gainLP 800` |  |  |
-| 火星 | Sparks | 通常魔法 | `.damage 200 0` |  |  |
-| 钢甲壳 | Steel Shell | 装备魔法 | `.attach { attrs := [.water] }` |  | `.stats {} 400 0 0 200` |
-| 『守备』封禁 | Stop Defense | 通常魔法 | `.toAttack` |  |  |
-| 召唤师的技艺 | Summoner's Art | 通常魔法 | `.search { minLevel := 5, normal := true } false` |  |  |
-| 暗之破神剑 | Sword of Dark Destruction | 装备魔法 | `.attach { attrs := [.dark] }` |  | `.stats {} 400 0 0 200` |
-| 星球改造 | Terraforming | 通常魔法 | `.search { sort := .spell (some .field) } false` |  |  |
-| 卡通目录 | Toon Table of Contents | 通常魔法 | `.search { series := some "Toon", sort := .any } false` |  |  |
-| 火炎地狱 | Tremendous Fire | 通常魔法 | `.damage 1000 500` |  |  |
-| 海 | Umi | 场地魔法 | `.nothing` |  | `.stats { races := [.fish, .seaSerpent, .thunder, .aqua] } 200 0 200 0`<br>`.stats { races := [.machine, .pyro] } 0 200 0 200` |
-| 水世界 | Umiiruka | 场地魔法 | `.nothing` |  | `.stats { attrs := [.water] } 500 0 0 400` |
-| 魔菌 | Vile Germs | 装备魔法 | `.attach { races := [.plant] }` |  | `.stats {} 300 0 300 0` |
-| 荒野 | Wasteland | 场地魔法 | `.nothing` |  | `.stats { races := [.dinosaur, .zombie, .rock] } 200 0 200 0` |
-| 暗 | Yami | 场地魔法 | `.nothing` |  | `.stats { races := [.fiend, .spellcaster] } 200 0 200 0`<br>`.stats { races := [.fairy] } 0 200 0 200` |
-| 混沌护盾 | Yellow Luster Shield | 永续魔法 | `.nothing` |  | `.stats { side := some .mine } 0 0 300 0` |
+| 卡名 | 英文名 | 种类 | `Effect` | 代价 | 持续效果 | 1 回合 1 张 |
+|---|---|---|---|---|---|---|
+| 酸雨 | Acidic Downpour | 场地魔法 | `.nothing` |  | `.stats { attrs := [.earth] } 0 500 400 0` |  |
+| 古之规则 | Ancient Rules | 通常魔法 | `.summonCard false { minLevel := 5, normal := true } none` |  |  |  |
+| 一骑加势 | Back-Up Rider | 通常魔法 | `.pump 1500` |  |  |  |
+| 堕天使的追放 | Banishment of the Darklords | 通常魔法 | `.search { series := some "Darklord", sort := .any, except := ["堕天使的追放"] } false` |  |  | 是 |
+| 猛兽之齿 | Beast Fangs | 装备魔法 | `.attach { races := [.beast] }` |  | `.stats {} 300 0 300 0` |  |
+| 蓝色药剂 | Blue Medicine | 通常魔法 | `.gainLP 400` |  |  |  |
+| 篝火 | Bonfire | 通常魔法 | `.search { races := [.pyro], maxLevel := 4 } false` |  |  | 是 |
+| 月之书 | Book of Moon | 速攻魔法 | `.toFaceDown` |  |  |  |
+| 秘术之书 | Book of Secret Arts | 装备魔法 | `.attach { races := [.spellcaster] }` |  | `.stats {} 300 0 300 0` |  |
+| 折断的竹光 | Broken Bamboo Sword | 装备魔法 | `.attach {}` |  | `.stats {} 0 0 0 0` |  |
+| 灼热之枪 | Burning Spear | 装备魔法 | `.attach { attrs := [.fire] }` |  | `.stats {} 400 0 0 200` |  |
+| 宇宙旋风 | Cosmic Cyclone | 速攻魔法 | `.removeSpellTrap true` | `.payLP 1000` |  |  |
+| 暗能量 | Dark Energy | 装备魔法 | `.attach { races := [.fiend] }` |  | `.stats {} 300 0 300 0` |  |
+| 黑洞 | Dark Hole | 通常魔法 | `.destroyMonsters true true` |  |  |  |
+| 治疗之神 迪安·凯特 | Dian Keto the Cure Master | 通常魔法 | `.gainLP 1000` |  |  |  |
+| 龙之秘宝 | Dragon Treasure | 装备魔法 | `.attach { races := [.dragon] }` |  | `.stats {} 300 0 300 0` |  |
+| E-紧急呼唤 | E - Emergency Call | 通常魔法 | `.search { series := some "Elemental HERO" } false` |  |  |  |
+| 电击鞭 | Electro-Whip | 装备魔法 | `.attach { races := [.thunder] }` |  | `.stats {} 300 0 300 0` |  |
+| 精灵之光 | Elf's Light | 装备魔法 | `.attach { attrs := [.light] }` |  | `.stats {} 400 0 0 200` |  |
+| 流星直击 | Fairy Meteor Crush | 装备魔法 | `.attach {}` |  | `.stats {} 0 0 0 0 true` |  |
+| 火刑 | Final Flame | 通常魔法 | `.damage 600 0` |  |  |  |
+| 随风翼 | Follow Wind | 装备魔法 | `.attach { races := [.wingedBeast] }` |  | `.stats {} 300 0 300 0` |  |
+| 森 | Forest | 场地魔法 | `.nothing` |  | `.stats { races := [.insect, .beast, .plant, .beastWarrior] } 200 0 200 0` |  |
+| 化石调查 | Fossil Dig | 通常魔法 | `.search { races := [.dinosaur], maxLevel := 6 } false` |  |  |  |
+| 大地力量 | Gaia Power | 场地魔法 | `.nothing` |  | `.stats { attrs := [.earth] } 500 0 0 400` |  |
+| 剑斗训练所 | Gladiator Proving Ground | 通常魔法 | `.search { series := some "Gladiator Beast", maxLevel := 4 } false` |  |  |  |
+| 哥布林的秘药 | Goblin's Secret Remedy | 通常魔法 | `.gainLP 600` |  |  |  |
+| 突风之扇 | Gust Fan | 装备魔法 | `.attach { attrs := [.wind] }` |  | `.stats {} 400 0 0 200` |  |
+| 鹰身女妖的羽毛扫 | Harpie's Feather Duster | 通常魔法 | `.destroySpellTraps false true` |  |  |  |
+| 大风暴 | Heavy Storm | 通常魔法 | `.destroySpellTraps true true` |  |  |  |
+| 召集之圣刻印 | Hieratic Seal of Convocation | 通常魔法 | `.search { series := some "Hieratic" } false` |  |  |  |
+| 超力之圣刻印 | Hieratic Seal of Supremacy | 通常魔法 | `.summonCard false { series := some "Hieratic" } none` |  |  |  |
+| 火球 | Hinotama | 通常魔法 | `.damage 500 0` |  |  |  |
+| 附火器的机甲铠 | Insect Armor with Laser Cannon | 装备魔法 | `.attach { races := [.insect] }` |  | `.stats {} 700 0 0 0` |  |
+| 除虫网 | Insect Barrier | 永续魔法 | `.nothing` |  | `.noAttack { races := [.insect], side := some .opp }` |  |
+| 觉醒 | Invigoration | 装备魔法 | `.attach { attrs := [.earth] }` |  | `.stats {} 400 0 0 200` |  |
+| 侏罗纪世界 | Jurassic World | 场地魔法 | `.nothing` |  | `.stats { races := [.dinosaur] } 300 0 300 0` |  |
+| 镭射炮机甲铠 | Laser Cannon Armor | 装备魔法 | `.attach { races := [.insect] }` |  | `.stats {} 300 0 300 0` |  |
+| 传说之剑 | Legendary Sword | 装备魔法 | `.attach { races := [.warrior] }` |  | `.stats {} 300 0 300 0` |  |
+| 光芒冲击 | Luminous Spark | 场地魔法 | `.nothing` |  | `.stats { attrs := [.light] } 500 0 0 400` |  |
+| 机械改造工厂 | Machine Conversion Factory | 装备魔法 | `.attach { races := [.machine] }` |  | `.stats {} 300 0 300 0` |  |
+| 磁力召唤圆 LV2 | Magnet Circle LV2 | 通常魔法 | `.summonCard false { races := [.machine], maxLevel := 2 } none` |  |  |  |
+| 冰结界的纹章 | Medallion of the Ice Barrier | 通常魔法 | `.search { series := some "Ice Barrier" } false` |  |  |  |
+| 和平使者 | Messenger of Peace | 永续魔法 | `.nothing` |  | `.noAttack { minAtk := 1500 }` |  |
+| 燃烧熔岩 | Molten Destruction | 场地魔法 | `.nothing` |  | `.stats { attrs := [.fire] } 500 0 0 400` |  |
+| 死者苏生 | Monster Reborn | 通常魔法 | `.reborn false` |  |  |  |
+| 山 | Mountain | 场地魔法 | `.nothing` |  | `.stats { races := [.dragon, .wingedBeast, .thunder] } 200 0 200 0` |  |
+| 暗黑地带 | Mystic Plasma Zone | 场地魔法 | `.nothing` |  | `.stats { attrs := [.dark] } 500 0 0 400` |  |
+| 魔性之月 | Mystical Moon | 装备魔法 | `.attach { races := [.beastWarrior] }` |  | `.stats {} 300 0 300 0` |  |
+| 旋风 | Mystical Space Typhoon | 速攻魔法 | `.removeSpellTrap false` |  |  |  |
+| 昼夜的大火灾 | Ookazi | 通常魔法 | `.damage 800 0` |  |  |  |
+| 光子引导 | Photon Lead | 速攻魔法 | `.summonCard false { attrs := [.light], maxLevel := 4 } (some .attack)` |  |  |  |
+| 强欲之壶 | Pot of Greed | 通常魔法 | `.draw 2` |  |  |  |
+| 波塞冬之力 | Power of Kaishin | 装备魔法 | `.attach { races := [.aqua] }` |  | `.stats {} 300 0 300 0` |  |
+| 过早的埋葬 | Premature Burial | 装备魔法 | `.reborn true` | `.payLP 800` |  |  |
+| 雷击 | Raigeki | 通常魔法 | `.destroyMonsters false true` |  |  |  |
+| 雷鸣 | Raimei | 通常魔法 | `.damage 300 0` |  |  |  |
+| 虹之桥梁 | Rainbow Bridge | 通常魔法 | `.search { series := some "Crystal", sort := .spellTrap } false` |  |  |  |
+| 体温上升 | Raise Body Heat | 装备魔法 | `.attach { races := [.dinosaur] }` |  | `.stats {} 300 0 300 0` |  |
+| 红色药剂 | Red Medicine | 通常魔法 | `.gainLP 500` |  |  |  |
+| 增援 | Reinforcement of the Army | 通常魔法 | `.search { races := [.warrior], maxLevel := 4 } false` |  |  |  |
+| 呼唤共鸣者 | Resonator Call | 通常魔法 | `.search { series := some "Resonator" } false` |  |  |  |
+| 沙漠风暴 | Rising Air Current | 场地魔法 | `.nothing` |  | `.stats { attrs := [.wind] } 500 0 0 400` |  |
+| 突进 | Rush Recklessly | 速攻魔法 | `.pump 700` |  |  |  |
+| 飞龙炎 | Salamandra | 装备魔法 | `.attach { attrs := [.fire] }` |  | `.stats {} 700 0 0 0` |  |
+| 假种子 | Seed of Deception | 速攻魔法 | `.summonCard false { races := [.plant], maxLevel := 2 } none` |  |  |  |
+| 紫炎的狼烟 | Shien's Smoke Signal | 通常魔法 | `.search { series := some "Six Samurai", maxLevel := 3 } false` |  |  |  |
+| 光之城 | Shine Palace | 装备魔法 | `.attach { attrs := [.light] }` |  | `.stats {} 700 0 0 0` |  |
+| 银之弓矢 | Silver Bow and Arrow | 装备魔法 | `.attach { races := [.fairy] }` |  | `.stats {} 300 0 300 0` |  |
+| 草原 | Sogen | 场地魔法 | `.nothing` |  | `.stats { races := [.warrior, .beastWarrior] } 200 0 200 0` |  |
+| 天使的鲜血 | Soul of the Pure | 通常魔法 | `.gainLP 800` |  |  |  |
+| 火星 | Sparks | 通常魔法 | `.damage 200 0` |  |  |  |
+| 奥义之魔导书 | Spellbook of Secrets | 通常魔法 | `.search { series := some "Spellbook", sort := .any, except := ["奥义之魔导书"] } false` |  |  | 是 |
+| 钢甲壳 | Steel Shell | 装备魔法 | `.attach { attrs := [.water] }` |  | `.stats {} 400 0 0 200` |  |
+| 『守备』封禁 | Stop Defense | 通常魔法 | `.toAttack` |  |  |  |
+| 召唤师的技艺 | Summoner's Art | 通常魔法 | `.search { minLevel := 5, normal := true } false` |  |  |  |
+| 暗之破神剑 | Sword of Dark Destruction | 装备魔法 | `.attach { attrs := [.dark] }` |  | `.stats {} 400 0 0 200` |  |
+| 星球改造 | Terraforming | 通常魔法 | `.search { sort := .spell (some .field) } false` |  |  |  |
+| 卡通目录 | Toon Table of Contents | 通常魔法 | `.search { series := some "Toon", sort := .any } false` |  |  |  |
+| 火炎地狱 | Tremendous Fire | 通常魔法 | `.damage 1000 500` |  |  |  |
+| 海 | Umi | 场地魔法 | `.nothing` |  | `.stats { races := [.fish, .seaSerpent, .thunder, .aqua] } 200 0 200 0`<br>`.stats { races := [.machine, .pyro] } 0 200 0 200` |  |
+| 水世界 | Umiiruka | 场地魔法 | `.nothing` |  | `.stats { attrs := [.water] } 500 0 0 400` |  |
+| 魔菌 | Vile Germs | 装备魔法 | `.attach { races := [.plant] }` |  | `.stats {} 300 0 300 0` |  |
+| 荒野 | Wasteland | 场地魔法 | `.nothing` |  | `.stats { races := [.dinosaur, .zombie, .rock] } 200 0 200 0` |  |
+| 暗 | Yami | 场地魔法 | `.nothing` |  | `.stats { races := [.fiend, .spellcaster] } 200 0 200 0`<br>`.stats { races := [.fairy] } 0 200 0 200` |  |
+| 混沌护盾 | Yellow Luster Shield | 永续魔法 | `.nothing` |  | `.stats { side := some .mine } 0 0 300 0` |  |
 
 ### 陷阱卡
 
-| 卡名 | 英文名 | 种类 | 时点 | `Effect` | 代价 | 持续效果 |
-|---|---|---|---|---|---|---|
-| 活死人的呼声 | Call of the Haunted | 永续陷阱 | 没有条件 | `.reborn true` |  |  |
-| 魔宫的贿赂 | Dark Bribe | 反击陷阱 | 对方发动魔法、陷阱卡时 | `.negateActivation true` |  |  |
-| 邪恶防护罩 -暗黑之力- | Dark Mirror Force | 通常陷阱 | 对方怪兽宣言攻击时 | `.massRemoval false true` |  |  |
-| 次元幽闭 | Dimensional Prison | 通常陷阱 | 对方怪兽宣言攻击时 | `.removeAttacker true 0` |  |  |
-| 天罚 | Divine Wrath | 反击陷阱 | 怪兽的效果发动时 | `.negateActivation false` | `.discard` |  |
-| 吸收盾 | Draining Shield | 通常陷阱 | 对方怪兽宣言攻击时 | `.negateAttack false .heal` |  |  |
-| 超重力网 | Gravity Bind | 永续陷阱 | 没有条件 | `.nothing` |  | `.noAttack { minLevel := 4 }` |
-| 魔法筒 | Magic Cylinder | 通常陷阱 | 对方怪兽宣言攻击时 | `.negateAttack false .damage` |  |  |
-| 魔法干扰阵 | Magic Jammer | 反击陷阱 | 魔法卡发动时 | `.negateActivation false` | `.discard` |  |
-| 神圣防护罩 -反射镜力- | Mirror Force | 通常陷阱 | 对方怪兽宣言攻击时 | `.massRemoval true false` |  |  |
-| 攻击无力化 | Negate Attack | 反击陷阱 | 对方怪兽宣言攻击时 | `.negateAttack true .none` |  |  |
-| 叠返 | Pulling the Rug | 反击陷阱 | 通常召唤时发动的怪兽效果发动时 | `.negateActivation false` |  |  |
-| 无偿交换 | Recall | 反击陷阱 | 对方发动怪兽的效果时 | `.negateActivation true` |  |  |
-| 炸裂装甲 | Sakuretsu Armor | 通常陷阱 | 对方怪兽宣言攻击时 | `.removeAttacker false 0` |  |  |
-| 盗贼的七道具 | Seven Tools of the Bandit | 反击陷阱 | 陷阱卡发动时 | `.negateActivation false` | `.payLP 1000` |  |
-| 暗之咒缚 | Shadow Spell | 永续陷阱 | 没有条件 | `.attach { side := some .opp }` |  | `.bind 700` |
-| 六芒星之咒缚 | Spellbinding Circle | 永续陷阱 | 没有条件 | `.attach { side := some .opp, faceDown := true }` |  | `.bind 0` |
-| 威吓之咆哮 | Threatening Roar | 通常陷阱 | 没有条件 | `.noAttacks` |  |  |
-| 落穴 | Trap Hole | 通常陷阱 | 对方通常召唤、反转召唤攻击力 1000 以上的怪兽时 | `.destroySummoned` |  |  |
-| 毒蝎的陷阱 | Trap of the Poisonous Scorpion | 通常陷阱 | 对方怪兽宣言直接攻击时 | `.removeAttacker false 300` |  |  |
-| 和睦的使者 | Waboku | 通常陷阱 | 没有条件 | `.waboku` |  |  |
+| 卡名 | 英文名 | 种类 | 时点 | `Effect` | 代价 | 持续效果 | 1 回合 1 张 |
+|---|---|---|---|---|---|---|---|
+| 活死人的呼声 | Call of the Haunted | 永续陷阱 | 没有条件 | `.reborn true` |  |  |  |
+| 魔宫的贿赂 | Dark Bribe | 反击陷阱 | 对方发动魔法、陷阱卡时 | `.negateActivation true` |  |  |  |
+| 邪恶防护罩 -暗黑之力- | Dark Mirror Force | 通常陷阱 | 对方怪兽宣言攻击时 | `.massRemoval false true` |  |  |  |
+| 次元幽闭 | Dimensional Prison | 通常陷阱 | 对方怪兽宣言攻击时 | `.removeAttacker true 0` |  |  |  |
+| 天罚 | Divine Wrath | 反击陷阱 | 怪兽的效果发动时 | `.negateActivation false` | `.discard` |  |  |
+| 吸收盾 | Draining Shield | 通常陷阱 | 对方怪兽宣言攻击时 | `.negateAttack false .heal` |  |  |  |
+| 超重力网 | Gravity Bind | 永续陷阱 | 没有条件 | `.nothing` |  | `.noAttack { minLevel := 4 }` |  |
+| 魔法筒 | Magic Cylinder | 通常陷阱 | 对方怪兽宣言攻击时 | `.negateAttack false .damage` |  |  |  |
+| 魔法干扰阵 | Magic Jammer | 反击陷阱 | 魔法卡发动时 | `.negateActivation false` | `.discard` |  |  |
+| 神圣防护罩 -反射镜力- | Mirror Force | 通常陷阱 | 对方怪兽宣言攻击时 | `.massRemoval true false` |  |  |  |
+| 攻击无力化 | Negate Attack | 反击陷阱 | 对方怪兽宣言攻击时 | `.negateAttack true .none` |  |  |  |
+| 叠返 | Pulling the Rug | 反击陷阱 | 通常召唤时发动的怪兽效果发动时 | `.negateActivation false` |  |  |  |
+| 无偿交换 | Recall | 反击陷阱 | 对方发动怪兽的效果时 | `.negateActivation true` |  |  |  |
+| 炸裂装甲 | Sakuretsu Armor | 通常陷阱 | 对方怪兽宣言攻击时 | `.removeAttacker false 0` |  |  |  |
+| 盗贼的七道具 | Seven Tools of the Bandit | 反击陷阱 | 陷阱卡发动时 | `.negateActivation false` | `.payLP 1000` |  |  |
+| 暗之咒缚 | Shadow Spell | 永续陷阱 | 没有条件 | `.attach { side := some .opp }` |  | `.bind 700` |  |
+| 六芒星之咒缚 | Spellbinding Circle | 永续陷阱 | 没有条件 | `.attach { side := some .opp, faceDown := true }` |  | `.bind 0` |  |
+| 威吓之咆哮 | Threatening Roar | 通常陷阱 | 没有条件 | `.noAttacks` |  |  |  |
+| 落穴 | Trap Hole | 通常陷阱 | 对方通常召唤、反转召唤攻击力 1000 以上的怪兽时 | `.destroySummoned` |  |  |  |
+| 毒蝎的陷阱 | Trap of the Poisonous Scorpion | 通常陷阱 | 对方怪兽宣言直接攻击时 | `.removeAttacker false 300` |  |  |  |
+| 和睦的使者 | Waboku | 通常陷阱 | 没有条件 | `.waboku` |  |  |  |
 
 ## 还没有覆盖的卡，缺的是什么
 
@@ -259,7 +262,7 @@
 
 | 缺少的机制 | 涉及的卡 |
 |---|---|
-| 其他通常魔法、速攻魔法、通常陷阱、反击陷阱的效果（无效召唤、回到手卡、其他代价……） | 3154 张 |
+| 其他通常魔法、速攻魔法、通常陷阱、反击陷阱的效果（无效召唤、回到手卡、其他代价……） | 3151 张 |
 | 留在场上的卡的其他持续效果（永续、装备、场地魔法，永续陷阱） | 1684 张 |
 | 额外卡组的召唤（融合、同调、超量、连接） | 2224 张 |
 | 仪式召唤 | 245 张 |

@@ -14,7 +14,7 @@ import YuGiOh.Basic
 * 效果是一个诱发效果（`TrigAbility`）的效果怪兽：53 张（反转效果、召唤成功时、被战斗破坏时、从场上送去墓地时）；
 * 效果是一个起动效果（`IgnAbility`）的效果怪兽：18 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……）；
 * 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：8 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
-* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：83 张（通常、速攻、永续、装备、场地魔法）；
+* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：86 张（通常、速攻、永续、装备、场地魔法）；
 * 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：21 张（通常、反击、永续陷阱）。
 
 手坑、诱发效果、起动效果、诱发即时效果、魔法和陷阱要求英文效果文本**整段**符合一个模板（比如「Draw 2 cards.」）。
@@ -3612,6 +3612,15 @@ Target 1 face-up monster on the field; it gains 1500 ATK until the end of this t
 def backUpRider : Card :=
   { name := "一骑加势", kind := .spell .normal (.pump 1500) }
 
+/-- 堕天使的追放（Banishment of the Darklords）· 通常魔法 · 密码 87112784
+
+这个卡名的卡在1回合只能发动1张。
+①：从卡组把「堕天使的追放」以外的1张「堕天使」卡加入手卡。
+
+Add 1 "Darklord" card from your Deck to your hand, except "Banishment of the Darklords". You can only activate 1 "Banishment of the Darklords" per turn. -/
+def banishmentOfTheDarklords : Card :=
+  { name := "堕天使的追放", kind := .spell .normal (.search { series := some "Darklord", sort := .any, except := ["堕天使的追放"] } false), series := ["Darklord"], once := true }
+
 /-- 猛兽之齿（Beast Fangs）· 装备魔法 · 密码 46009906
 
 兽族才能装备。1只装备怪兽的攻击力和守备力上升300。
@@ -3627,6 +3636,15 @@ def beastFangs : Card :=
 Increase your Life Points by 400 points. -/
 def blueMedicine : Card :=
   { name := "蓝色药剂", kind := .spell .normal (.gainLP 400) }
+
+/-- 篝火（Bonfire）· 通常魔法 · 密码 85106525
+
+这个卡名的卡在1回合只能发动1张。
+①：从卡组把1只4星以下的炎族怪兽加入手卡。
+
+Add 1 Level 4 or lower Pyro monster from your Deck to your hand. You can only activate 1 "Bonfire" per turn. -/
+def bonfire : Card :=
+  { name := "篝火", kind := .spell .normal (.search { races := [.pyro], maxLevel := 4 } false), once := true }
 
 /-- 月之书（Book of Moon）· 速攻魔法 · 密码 14087893
 
@@ -4151,6 +4169,15 @@ def soulOfThePure : Card :=
 Inflict 200 points of damage to your opponent's Life Points. -/
 def sparks : Card :=
   { name := "火星", kind := .spell .normal (.damage 200 0) }
+
+/-- 奥义之魔导书（Spellbook of Secrets）· 通常魔法 · 密码 89739383
+
+这个卡名的卡在1回合只能发动1张。
+①：从卡组把「奥义之魔导书」以外的1张「魔导书」卡加入手卡。
+
+Add 1 "Spellbook" card from your Deck to your hand, except "Spellbook of Secrets". You can only activate 1 "Spellbook of Secrets" per turn. -/
+def spellbookOfSecrets : Card :=
+  { name := "奥义之魔导书", kind := .spell .normal (.search { series := some "Spellbook", sort := .any, except := ["奥义之魔导书"] } false), series := ["Prophecy", "Spellbook"], once := true }
 
 /-- 钢甲壳（Steel Shell）· 装备魔法 · 密码 2370081
 
@@ -5223,8 +5250,10 @@ def spells : List Card := [
   acidicDownpour,
   ancientRules,
   backUpRider,
+  banishmentOfTheDarklords,
   beastFangs,
   blueMedicine,
+  bonfire,
   bookOfMoon,
   bookOfSecretArts,
   brokenBambooSword,
@@ -5290,6 +5319,7 @@ def spells : List Card := [
   sogen,
   soulOfThePure,
   sparks,
+  spellbookOfSecrets,
   steelShell,
   stopDefense,
   summonersArt,

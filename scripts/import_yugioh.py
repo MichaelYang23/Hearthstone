@@ -1006,19 +1006,28 @@ def as_tuple(x) -> tuple:
     return x if isinstance(x, tuple) else (x,)
 
 
+def once_per_turn(c: dict) -> tuple[str, bool]:
+    """The English text without a closing `You can only activate 1 "<this card>" per turn.`, and whether
+    it had one (`Card.once`: the hard once per turn of a Spell or Trap, by its own name)."""
+    text = c.get("text", {}).get("en", "")
+    suffix = f' You can only activate 1 "{c["name"]["en"]}" per turn.'
+    return (text[:-len(suffix)], True) if text.endswith(suffix) else (text, False)
+
+
 def classify_spell(c: dict) -> dict | None:
     """The `Effect`, the `Cost` and the `Aura`s of a spell the model can express exactly, or None."""
     templates = {"Normal": SPELL_TEMPLATES, "Quick-Play": SPELL_TEMPLATES, "Equip": EQUIP_TEMPLATES,
                  "Field": FIELD_TEMPLATES, "Continuous": CONTINUOUS_SPELL_TEMPLATES}
     if c["cardType"] != "Spell" or c.get("property") not in templates:
         return None
-    r = match_template(templates[c["property"]], c.get("text", {}).get("en", ""))
+    text, once = once_per_turn(c)
+    r = match_template(templates[c["property"]], text)
     if r is None:
         return None
     if isinstance(r, dict):
-        return r
+        return dict(r, once=once)
     t = as_tuple(r)
-    return {"effect": t[0], "cost": t[1] if len(t) > 1 else None}
+    return {"effect": t[0], "cost": t[1] if len(t) > 1 else None, "once": once}
 
 
 def classify_trap(c: dict) -> dict | None:
@@ -1027,12 +1036,13 @@ def classify_trap(c: dict) -> dict | None:
                  "Continuous": CONTINUOUS_TRAP_TEMPLATES}
     if c["cardType"] != "Trap" or c.get("property") not in templates:
         return None
-    r = match_template(templates[c["property"]], c.get("text", {}).get("en", ""))
+    text, once = once_per_turn(c)
+    r = match_template(templates[c["property"]], text)
     if r is None:
         return None
     if isinstance(r, dict):
-        return r
-    return {"trigger": r[0], "effect": r[1], "cost": r[2] if len(r) > 2 else None}
+        return dict(r, once=once)
+    return {"trigger": r[0], "effect": r[1], "cost": r[2] if len(r) > 2 else None, "once": once}
 
 
 def paren(x: str) -> str:
@@ -1226,7 +1236,8 @@ def render_lean(header: dict, monsters: list, spells: list, traps: list) -> str:
             out += [
                 f"/-- {card_doc(c, kind_zh(c))} -/",
                 f"def {ident} : Card :=",
-                f'  {{ name := {json.dumps(zh_name(c), ensure_ascii=False)}, kind := {render(c, r)}{series_field(c)} }}',
+                f'  {{ name := {json.dumps(zh_name(c), ensure_ascii=False)}, kind := {render(c, r)}{series_field(c)}'
+                + (", once := true" if r["once"] else "") + " }",
                 "",
             ]
 
@@ -1305,13 +1316,14 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, spells: lis
     def code(x) -> str:
         return f"`{x}`" if x else ""
     out += ["", "### 魔法卡", ""]
-    out += table(("卡名", "英文名", "种类", "`Effect`", "代价", "持续效果"), [
+    out += table(("卡名", "英文名", "种类", "`Effect`", "代价", "持续效果", "1 回合 1 张"), [
         (zh_name(c), c["name"]["en"], SPELL_ZH[c["property"]], code(r["effect"]), code(r.get("cost")),
-         "<br>".join(code(a) for a in r.get("auras", []))) for c, r in spells])
+         "<br>".join(code(a) for a in r.get("auras", [])), "是" if r["once"] else "") for c, r in spells])
     out += ["", "### 陷阱卡", ""]
-    out += table(("卡名", "英文名", "种类", "时点", "`Effect`", "代价", "持续效果"), [
+    out += table(("卡名", "英文名", "种类", "时点", "`Effect`", "代价", "持续效果", "1 回合 1 张"), [
         (zh_name(c), c["name"]["en"], TRAP_ZH[c["property"]], trigger_zh(r["trigger"]),
-         code(r["effect"]), code(r.get("cost")), "<br>".join(code(a) for a in r.get("auras", [])))
+         code(r["effect"]), code(r.get("cost")), "<br>".join(code(a) for a in r.get("auras", [])),
+         "是" if r["once"] else "")
         for c, r in traps])
     out += [
         "",

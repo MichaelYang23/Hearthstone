@@ -1258,6 +1258,20 @@ theorem Player.leave_weight (p : Player) (fromHand : Bool) (i : Nat) (c : Card)
     simp only [Player.weight]
     omega
 
+/-! 「1 回合只能发动 1 张」的卡发动时只是记下卡名，别的都不变 -/
+
+@[simp] theorem Player.lockName_hand (p : Player) (c : Card) : (p.lockName c).hand = p.hand := rfl
+@[simp] theorem Player.lockName_deck (p : Player) (c : Card) : (p.lockName c).deck = p.deck := rfl
+@[simp] theorem Player.lockName_grave (p : Player) (c : Card) : (p.lockName c).grave = p.grave := rfl
+@[simp] theorem Player.lockName_monsters (p : Player) (c : Card) : (p.lockName c).monsters = p.monsters := rfl
+@[simp] theorem Player.lockName_spellTraps (p : Player) (c : Card) :
+    (p.lockName c).spellTraps = p.spellTraps := rfl
+@[simp] theorem Player.lockName_normalSummoned (p : Player) (c : Card) :
+    (p.lockName c).normalSummoned = p.normalSummoned := rfl
+@[simp] theorem Player.lockName_cannotAttack (p : Player) (c : Card) :
+    (p.lockName c).cannotAttack = p.cannotAttack := rfl
+@[simp] theorem Player.lockName_weight (p : Player) (c : Card) : (p.lockName c).weight = p.weight := rfl
+
 theorem Player.payFor_weight (p : Player) (fromHand : Bool) (i : Nat) (c : Card) (d : Option Nat)
     (hi : if fromHand then i < p.hand.length
       else ∃ x, p.spellTraps[i]? = some x ∧ x.faceUp = false) :
@@ -1265,6 +1279,7 @@ theorem Player.payFor_weight (p : Player) (fromHand : Bool) (i : Nat) (c : Card)
   have h1 := Player.leave_weight p fromHand i c hi
   have h2 := Cost.pay_weight c.kind.cost d (p.leave fromHand i c)
   unfold Player.payFor
+  rw [Player.lockName_weight]
   omega
 
 theorem State.pushLink_budget (s : State) (fromHand : Bool) (i : Nat) (c : Card) (e : Effect)

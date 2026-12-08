@@ -60,6 +60,9 @@ It gains 300 ATK/DEF.」「All EARTH monsters on the field gain 500 ATK and lose
 末尾的「, except "Celtic Guardian", …, or "The Reliable Guardian"」记为 `except := ["精灵剑士", …]`（卡名换成中文），
 引号里的名字必须是数据里的卡名（子狸 当当的「FLIP: Special Summon 1 Level 2 Beast-Type monster from your Deck, except "Baby Raccoon Tantan".」）。
 数据里按「1 张陷阱卡」检索的卡都还有别的效果，所以按陷阱卡的种类选卡的卡还没有收录进来。
+魔法陷阱卡末尾的「You can only activate 1 "<这张卡的英文名>" per turn.」（这个卡名的卡 1 回合只能发动 1 张）
+去掉之后，剩下的部分符合模板的话收录，记为 `once := true`（篝火的「Add 1 Level 4 or lower Pyro monster from your Deck to your hand.
+You can only activate 1 "Bonfire" per turn.」）；发动时记下卡名，这回合不能再发动同名卡。
 同一张卡有几个密码的（比如黑魔术师），只生成一个定义。
 
 ## 数据来源

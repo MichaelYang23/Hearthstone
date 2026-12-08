@@ -1457,4 +1457,71 @@ theorem counterTrap_filter :
     [mirrorForce, magicJammer, pullingTheRug, callOfTheHaunted].map ({ sort := .trap (some .counter) } : CardFilter).matches =
       [false, true, true, false] := by decide
 
+/-! # 第十三部分：「这个卡名的卡 1 回合只能发动 1 张」
+
+篝火（从卡组把 1 只 4 星以下的炎族怪兽加入手卡）这样的卡，发动过一张，这回合就不能再发动同名卡了
+（`Card.once`）；发动被无效也算发动过。 -/
+
+/-! ## 残局 50：两张篝火
+
+手卡是两张篝火（或者篝火和增援：从卡组把 1 只 4 星以下的战士族怪兽加入手卡）；卡组里有火炎木人18（炎族 4 星，1850 攻）
+和暗魔界的战士 暗黑之剑（战士族 4 星，1800 攻）。对手 1800 基本分，盖着魔法干扰阵（魔法卡发动时，丢弃 1 张手卡发动，
+那个发动无效并破坏），手卡是青眼白龙。
+
+两张篝火不是两次机会：第一张被魔法干扰阵无效之后，第二张这回合不能发动了，1 点伤害也打不出。
+篝火和增援的话，对手只能无效其中一张，另一张拿到攻击力 1800 以上的怪兽：1800 正好。
+如果篝火没有「1 回合只能发动 1 张」的限制，两张篝火就够了（1850）。 -/
+
+def puzzle50 (hand : List Card) (lp : Nat) : State :=
+  State.setup { hand, deck := [blazingInpachi, darkBlade] }
+    { lp, hand := [blueEyesWhiteDragon], spellTraps := [magicJammer.toSet] }
+
+/-- 发动篝火，对手丢弃青眼白龙发动魔法干扰阵无效它；发动增援拿暗黑之剑（卡组的第 2 张），通常召唤，直接攻击 -/
+theorem puzzle50_line :
+    (puzzle50 [bonfire, reinforcementOfTheArmy] 1800).isLethal [.activate 0 none, .activateSet 0 none (some 0),
+      .pass, .pass, .activate 0 none, .pass, .pass, .choose (some (.deck 1 false)), .summon 0 [], .pass, .pass,
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle50_wins : (puzzle50 [bonfire, reinforcementOfTheArmy] 1800).Wins := by decide +kernel
+
+theorem puzzle50_lp1801 : ¬ (puzzle50 [bonfire, reinforcementOfTheArmy] 1801).Wins := by decide +kernel
+
+/-- 两张篝火的话 1 点伤害也打不出 -/
+theorem puzzle50_twice : ¬ (puzzle50 [bonfire, bonfire] 1).Wins := by decide +kernel
+
+/-- 第一张篝火被无效之后，篝火这个卡名被记了下来，第二张篝火发动不了 -/
+theorem puzzle50_locked :
+    ((puzzle50 [bonfire, bonfire] 1800).run [.activate 0 none, .activateSet 0 none (some 0), .pass, .pass]).map
+      (fun s => (s.me.locked, s.me.hand.map Card.name, (s.step (.activate 0 none)).isSome)) =
+      some (["篝火"], ["篝火"], false) := by decide
+
+/-- 没有这个限制的话（假想的卡），两张篝火能打出 1850 -/
+theorem puzzle50_unlimited :
+    (puzzle50 [{ bonfire with once := false }, { bonfire with once := false }] 1850).Wins := by decide +kernel
+
+/-! ## 残局 51：篝火和月之书
+
+手卡是两张篝火，盖着魔法干扰阵；卡组里有火炎木人18（1850 攻）。对手盖着月之书（以场上 1 只表侧表示怪兽为对象，
+那只怪兽变成里侧守备表示）。
+
+发动篝火拿火炎木人18，通常召唤；对手发动月之书的话，丢弃第二张篝火发动魔法干扰阵：1850 正好。
+第二张篝火这回合不能发动，但还能作为魔法干扰阵的代价丢弃。只有一张篝火的话，召唤之后手卡空了，
+魔法干扰阵发动不了，1 点伤害也打不出。 -/
+
+def puzzle51 (hand : List Card) (lp : Nat) : State :=
+  State.setup { hand, deck := [blazingInpachi], spellTraps := [magicJammer.toSet] }
+    { lp, spellTraps := [bookOfMoon.toSet] }
+
+/-- 篝火拿火炎木人18，通常召唤；对手发动月之书，丢弃篝火发动魔法干扰阵；直接攻击 -/
+theorem puzzle51_line :
+    (puzzle51 [bonfire, bonfire] 1850).isLethal [.activate 0 none, .pass, .pass, .choose (some (.deck 0 false)),
+      .summon 1 [], .pass, .activateSet 0 (some (.monster .mine 0)), .activateSet 0 none (some 0), .pass, .pass,
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle51_wins : (puzzle51 [bonfire, bonfire] 1850).Wins := by decide +kernel
+
+theorem puzzle51_lp1851 : ¬ (puzzle51 [bonfire, bonfire] 1851).Wins := by decide +kernel
+
+theorem puzzle51_one : ¬ (puzzle51 [bonfire] 1).Wins := by decide +kernel
+
 end YuGiOh.Puzzles

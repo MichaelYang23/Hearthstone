@@ -614,7 +614,7 @@ theorem Player.payFor_zones (p : Player) (fromHand : Bool) (i : Nat) (c : Card) 
   have h2 := (Cost.pay_frame c.kind.cost d (p.leave fromHand i c)).2.2
   have h3 := (Player.leave_frame p fromHand i c).2.2
   unfold Player.payFor
-  rw [h1, h2, h3]
+  rw [Player.lockName_spellTraps, Player.lockName_monsters, h1, h2, h3]
   refine ⟨?_, rfl⟩
   unfold Player.leave
   cases fromHand

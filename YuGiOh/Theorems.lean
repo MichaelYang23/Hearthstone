@@ -25,7 +25,9 @@ import YuGiOh.TurnBound
   其余的顺序不变（`State.step_pending_pop`）；同一类的任何一个效果都可以先发动，组成连锁的顺序由控制者决定
   （`State.trigger_any_order`）；必发效果能发动的话不能不发动（`State.mandatory_trigger`）；
   同时诱发的效果按「回合玩家的必发 → 对方的必发 → 回合玩家的选发 → 对方的选发」分类排队（`segoc_sorted`）；
-  「这回合不能发动同名卡」限制的卡不能发动（`State.locked_no_activate`）；「1 回合只能使用 1 次」的效果发动过一次就记下来
+  「这回合不能发动同名卡」限制的卡不能发动（`State.locked_no_activate`、`State.activateFrom_locked`）；
+  「这个卡名的卡 1 回合只能发动 1 张」的魔法陷阱卡（篝火）发动时就记下卡名（`State.activateFrom_once`，发动被无效也算），
+  别的卡发动时不记（`State.activateFrom_not_once`）；「1 回合只能使用 1 次」的效果发动过一次就记下来
   （`State.once_used`），这回合不能再发动（`State.once_per_turn`），即使是必发效果也可以不发动（`State.once_skip`）。
 * **结算时选卡**：连锁结算到检索、从卡组（手卡）特殊召唤的一环时，有可以选的卡的话，结算停下来，
   轮到那一环的控制者（`State.resolveFrom_stops`），这时只能选卡（`State.step_resolving`）；
@@ -591,6 +593,23 @@ theorem Cost.pay_frame (c : Cost) (d : Option Nat) (p : Player) :
   · split <;> exact ⟨rfl, rfl, rfl⟩
   · exact ⟨rfl, rfl, rfl⟩
 
+/-- 支付代价不改变被限制的卡名 -/
+theorem Cost.pay_locked (c : Cost) (d : Option Nat) (p : Player) : (c.pay d p).locked = p.locked := by
+  unfold Cost.pay
+  split
+  · rfl
+  · split <;> rfl
+  · rfl
+
+/-- 发动的卡离开原来的位置不改变被限制的卡名 -/
+theorem Player.leave_locked (p : Player) (fromHand : Bool) (i : Nat) (c : Card) :
+    (p.leave fromHand i c).locked = p.locked := by
+  unfold Player.leave
+  cases fromHand
+  · rfl
+  · simp only [↓reduceIte]
+    split <;> rfl
+
 /-- 发动的卡离开原来的位置不改变怪兽区 -/
 theorem Player.leave_frame (p : Player) (fromHand : Bool) (i : Nat) (c : Card) :
     (p.leave fromHand i c).normalSummoned = p.normalSummoned ∧
@@ -606,7 +625,8 @@ theorem Player.payFor_le (p : Player) (fromHand : Bool) (i : Nat) (c : Card) (d 
   obtain ⟨h1, h2, h3⟩ := Cost.pay_frame c.kind.cost d (p.leave fromHand i c)
   obtain ⟨l1, l2, l3⟩ := Player.leave_frame p fromHand i c
   unfold Player.payFor
-  refine ⟨h1.trans l1, fun h => by rw [h2, l2]; exact h, by rw [h3, l3]; exact Nat.le_refl _⟩
+  refine ⟨h1.trans l1, fun h => by rw [Player.lockName_cannotAttack, h2, l2]; exact h,
+    by rw [Player.lockName_monsters, h3, l3]; exact Nat.le_refl _⟩
 
 theorem State.activateFrom_keeps {s x : State} {fromHand : Bool} {i : Nat} {t : Option Target}
     {d : Option Nat} (h : s.activateFrom fromHand i t d = some x) : s.Keeps x := by
@@ -1844,6 +1864,53 @@ theorem State.locked_no_activate {s : State} {fromHand : Bool} {i : Nat} {c : Ca
     s.canActivate fromHand i c t d = false := by
   simp only [State.canActivate, h, Bool.not_true, Bool.and_false]
 
+/-- 被限制的卡名的卡（手卡或者盖放的卡）发动不了 -/
+theorem State.activateFrom_locked {s : State} {fromHand : Bool} {i : Nat} {t : Option Target}
+    {d : Option Nat} {c : Card} {src : Option Nat} (hs : s.source fromHand i = some (c, src))
+    (h : (s.player s.priority).locked.contains c.name = true) : s.activateFrom fromHand i t d = none := by
+  simp only [State.activateFrom, hs, State.activateCard, State.locked_no_activate h]
+  split <;> rfl
+
+/-- **「这个卡名的卡 1 回合只能发动 1 张」**（篝火）：发动了这样的卡，卡名就记了下来
+（之后发动被无效也一样）。和 `State.activateFrom_locked` 合起来：这回合不能再发动同名卡 -/
+theorem State.activateFrom_once {s x : State} {fromHand : Bool} {i : Nat} {t : Option Target}
+    {d : Option Nat} {c : Card} {src : Option Nat} (hs : s.source fromHand i = some (c, src))
+    (ho : c.once = true) (h : s.activateFrom fromHand i t d = some x) :
+    (x.player s.priority).locked.contains c.name = true := by
+  simp only [State.activateFrom, hs, State.activateCard] at h
+  split at h
+  · contradiction
+  · split at h
+    · split at h
+      · contradiction
+      · split at h
+        · contradiction
+        · simp only [Option.some.injEq] at h
+          subst h
+          cases hp : s.priority <;>
+            simp [State.pushLink, State.modifyPlayer, State.player, hp, Player.payFor, Player.lockName, ho]
+    · contradiction
+
+/-- 不是「1 回合只能发动 1 张」的卡，发动时不记卡名：被限制的卡名和原来一样 -/
+theorem State.activateFrom_not_once {s x : State} {fromHand : Bool} {i : Nat} {t : Option Target}
+    {d : Option Nat} {c : Card} {src : Option Nat} (hs : s.source fromHand i = some (c, src))
+    (ho : c.once = false) (h : s.activateFrom fromHand i t d = some x) :
+    (x.player s.priority).locked = (s.player s.priority).locked := by
+  simp only [State.activateFrom, hs, State.activateCard] at h
+  split at h
+  · contradiction
+  · split at h
+    · split at h
+      · contradiction
+      · split at h
+        · contradiction
+        · simp only [Option.some.injEq] at h
+          subst h
+          cases hp : s.priority <;>
+            simp [State.pushLink, State.modifyPlayer, State.player, hp, Player.payFor, Player.lockName, ho,
+              Cost.pay_locked, Player.leave_locked]
+    · contradiction
+
 /-! ## 结算时选卡 -/
 
 /-- **连锁停下来等着选卡时，只能选卡** -/
@@ -2514,7 +2581,7 @@ theorem State.activateSet_discard {s x : State} {i j : Nat} {t : Option Target} 
           subst h
           cases hp : s.priority <;> rw [hp] at hy <;> simp only [State.player] at hy <;>
             simp [State.pushLink, State.modifyPlayer, State.player, hp, Player.payFor, Cost.pay, hc, hy,
-              Player.leave]
+              Player.leave, Player.lockName]
     · contradiction
 
 /-- **「魔法卡发动时」**（魔法干扰阵）：连锁上最后一环是魔法卡的发动，哪一方发动的都可以 -/

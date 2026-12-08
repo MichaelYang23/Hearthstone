@@ -24,6 +24,7 @@ import YuGiOh.Basic
 * 发动无效的一环（`Effect.negateActivation`）结算时记下被无效的那一环，结算到它时不处理效果；被无效的是在场上发动的
   怪兽效果的话，那只怪兽还表侧表示在场上就破坏（`State.destroyFaceUp`）；
 * 发动卡时，卡先离开原来的位置（`Player.leave`），然后支付代价（`Cost.pay`：支付基本分，或者丢弃选好的那张手卡）；
+  「这个卡名的卡 1 回合只能发动 1 张」的卡记下卡名（`Player.lockName`），这回合不能再发动同名卡；
 * 诱发了的效果在有人能行动之前先处理（`pending`）；「……时，可以……」的效果诱发之后又发生了别的事，
   就**错过时点**（`State.missTiming`）。
 -/
@@ -820,12 +821,17 @@ def Player.leave (p : Player) (fromHand : Bool) (i : Nat) (c : Card) : Player :=
     if c.isMonster then { p with grave := p.grave ++ [c] } else p
   else { p with spellTraps := p.spellTraps.eraseIdx i }
 
-/-- 发动的卡离开原来的位置，然后支付代价 -/
+/-- 发动了卡 `c`：如果它是「这个卡名的卡 1 回合只能发动 1 张」的卡，记下卡名，这回合不能再发动同名卡 -/
+def Player.lockName (p : Player) (c : Card) : Player :=
+  { p with locked := if c.once then p.locked ++ [c.name] else p.locked }
+
+/-- 发动的卡离开原来的位置，然后支付代价；「1 回合只能发动 1 张」的卡记下卡名 -/
 def Player.payFor (p : Player) (fromHand : Bool) (i : Nat) (c : Card) (d : Option Nat) : Player :=
-  c.kind.cost.pay d (p.leave fromHand i c)
+  (c.kind.cost.pay d (p.leave fromHand i c)).lockName c
 
 /-- 有优先权的一方现在能发动卡 `c`（第 `i` 张手卡或者魔法与陷阱区里的第 `i` 张卡）吗（对象的范围、时点、
-咒文速度、代价，这回合能不能发动这个卡名；对象是否合适见 `State.refFor`）。`d` 是作为代价丢弃的手卡。
+咒文速度、代价，这回合能不能发动这个卡名（检索效果的限制，或者「1 回合只能发动 1 张」的卡已经发动过）；
+对象是否合适见 `State.refFor`）。`d` 是作为代价丢弃的手卡。
 开放状态下只有回合玩家能发动。 -/
 def State.canActivate (s : State) (fromHand : Bool) (i : Nat) (c : Card) (t : Option Target)
     (d : Option Nat) : Bool :=
