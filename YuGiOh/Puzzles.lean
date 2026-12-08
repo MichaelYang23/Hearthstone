@@ -1614,8 +1614,9 @@ theorem softLizard_twice :
   超量怪兽离场的话，超量素材送去墓地。
 * **连接召唤**：自己场上表侧表示的怪兽送去墓地；连接怪兽可以算作和它的连接标记一样多的素材。连接怪兽总是攻击表示。
 
-同调、超量、连接召唤是 `.extraSummon i ts d`：额外卡组的第 `i` 张，素材是自己的第 `ts` 只怪兽（编号从小到大），
-只能在自己的主要阶段、开放状态下进行，召唤成功之后打开响应窗口。 -/
+同调、超量、连接召唤是 `.extraSummon i ts d z`：额外卡组的第 `i` 张，素材是自己的第 `ts` 只怪兽（编号从小到大），
+放在 `z`（不写的话是主要怪兽区 `.main`；连接怪兽要放在额外怪兽区 `.emz r` 或者有连接标记指着的一格 `.col c`，
+见第十六部分），只能在自己的主要阶段、开放状态下进行，召唤成功之后打开响应窗口。 -/
 
 /-! ## 残局 53：青眼究极龙
 
@@ -1723,15 +1724,15 @@ theorem synchro_conditions :
 
 /-! ## 残局 56：宝石骑士·珍珠
 
-自己场上有两只暗魔界的战士 暗黑之剑（4 星，1800 攻），手卡还有一只；额外卡组是宝石骑士·珍珠（阶级 4，2600 攻。4 星怪兽 × 2）
-和觉醒的勇士 魔蜥义豪（阶级 4，2950 攻。4 星怪兽 × 3）。对手 1900 基本分，场上有攻击表示的黑魔术师（2500 攻）。
+自己场上有两只暗魔界的战士 暗黑之剑（4 星，1800 攻），手卡还有一只；额外卡组是宝石骑士·珍珠（阶级 4，2600 攻。4 星怪兽 × 2）。
+对手 1900 基本分，场上有攻击表示的黑魔术师（2500 攻）。
 
 暗黑之剑打不过黑魔术师。场上的两只超量召唤宝石骑士·珍珠，再通常召唤手卡的暗黑之剑：珍珠战斗破坏黑魔术师（100），
-暗黑之剑直接攻击（1800）：1900 正好。三只超量召唤觉醒的勇士 魔蜥义豪的话只有 450。 -/
+暗黑之剑直接攻击（1800）：1900 正好。（珍珠可以放在主要怪兽区或者任意一个额外怪兽区，求解器每种都要试。） -/
 
 def puzzle56 (lp : Nat) : State :=
   State.setup { hand := [darkBlade], monsters := [darkBlade.toMonster, darkBlade.toMonster],
-                extra := [gemKnightPearl, gagagigoTheRisen] }
+                extra := [gemKnightPearl] }
     { lp, monsters := [darkMagician.toMonster] }
 
 /-- 超量召唤宝石骑士·珍珠，通常召唤暗黑之剑；珍珠攻击黑魔术师，暗黑之剑直接攻击 -/
@@ -1757,22 +1758,22 @@ theorem xyz_overlay :
 
 /-! ## 残局 57：电影之骑士 盖亚剑士
 
-自己场上有 LAN喙嘴龙（连接 2，1200 攻）和游击风筝（1600 攻），额外卡组是电影之骑士 盖亚剑士
+自己场上有 LAN喙嘴龙（连接 2，1200 攻，在左边的额外怪兽区）和游击风筝（1600 攻），额外卡组是电影之骑士 盖亚剑士
 （连接 3，2600 攻。怪兽 2 只以上）。对手 3300 基本分，场上没有怪兽。
 
 两只怪兽只能算作 2 个素材，但 LAN喙嘴龙可以算作 2 个：LAN喙嘴龙和游击风筝正好能连接召唤盖亚剑士。
 主要阶段 1 连接召唤的话 2600 + 500 = 3100；两只先直接攻击（2800），到主要阶段 2 再连接召唤，游击风筝送去墓地，500：
-3300 正好。 -/
+3300 正好。（LAN喙嘴龙作为素材离场，左边的额外怪兽区空出来，盖亚剑士放在那里。） -/
 
 def puzzle57 (lp : Nat) : State :=
-  State.setup { monsters := [lANphorhynchus.toMonster, guerillaKite.toMonster], extra := [gaiaSaberTheLightningShadow] }
-    { lp }
+  State.setup { monsters := [lANphorhynchus.toMonster (zone := .emz false), guerillaKite.toMonster],
+                extra := [gaiaSaberTheLightningShadow] } { lp }
 
-/-- 两只怪兽直接攻击；主要阶段 2 用它们连接召唤盖亚剑士，发动游击风筝的效果 -/
+/-- 两只怪兽直接攻击；主要阶段 2 用它们连接召唤盖亚剑士（放在左边的额外怪兽区），发动游击风筝的效果 -/
 theorem puzzle57_line :
     (puzzle57 3300).isLethal [.toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass,
-      .attack 1 none, .pass, .pass, .pass, .pass, .toMain2, .extraSummon 0 [0, 1] false, .trigger 0 none,
-      .pass, .pass] = true := by decide
+      .attack 1 none, .pass, .pass, .pass, .pass, .toMain2, .extraSummon 0 [0, 1] false (.emz false),
+      .trigger 0 none, .pass, .pass] = true := by decide
 
 theorem puzzle57_wins : (puzzle57 3300).Wins := by decide +kernel
 
@@ -1781,11 +1782,123 @@ theorem puzzle57_lp3301 : ¬ (puzzle57 3301).Wins := by decide +kernel
 /-- 连接召唤的条件：连接怪兽不能守备表示；两只不是连接怪兽的怪兽（格斗战士 阿提米特和游击风筝）只能算作 2 个素材，
 连接召唤不了连接 3；连接怪兽没有等级，不能作为超量素材；连接怪兽不能改变表示形式 -/
 theorem link_conditions :
-    ((puzzle57 3300).step (.extraSummon 0 [0, 1] true)).isNone ∧
+    ((puzzle57 3300).step (.extraSummon 0 [0, 1] true (.emz false))).isNone ∧
     ((State.setup { monsters := [battleWarrior.toMonster, guerillaKite.toMonster], extra := [gaiaSaberTheLightningShadow] } {}).step
-      (.extraSummon 0 [0, 1] false)).isNone ∧
+      (.extraSummon 0 [0, 1] false (.emz false))).isNone ∧
     ((State.setup { monsters := [lANphorhynchus.toMonster, darkBlade.toMonster], extra := [gemKnightPearl] } {}).step
       (.extraSummon 0 [0, 1] false)).isNone ∧
     ((State.setup { monsters := [lANphorhynchus.toMonster] } {}).step (.changePosition 0)).isNone := by decide
+
+/-! # 第十六部分：额外怪兽区和连接标记
+
+每一方有 5 个主要怪兽区；两方之间有两个额外怪兽区（`Zone.emz r`：`r` 为假是左边的，为真是右边的，都从回合玩家看。
+左边的在回合玩家的第 1 格、对手的第 3 格的上面，从 0 数起）。
+
+* 从额外卡组特殊召唤的怪兽放在额外怪兽区，或者主要怪兽区：同调、超量、融合怪兽放在主要怪兽区的哪一格都可以，
+  **连接怪兽只能放在有连接标记指着的一格**（`.col c`）；
+* 每一方最多用 1 个额外怪兽区，对方在用的那个不能用；
+* 连接标记（`Arrow`）：主要怪兽区的连接怪兽的左右的连接标记指着旁边的格，额外怪兽区的连接怪兽的左下、下、右下的
+  连接标记指着自己下面的三格，左上、上、右上的指着对方那边的三格（`linkedCols`）；
+* 从墓地特殊召唤的怪兽放在主要怪兽区（连接怪兽也是，不用有连接标记指着）。
+
+（简化：不是连接怪兽的怪兽在主要怪兽区不记格子，相当于事后再定它在哪一格；见 `Basic.lean` 开头。） -/
+
+/-- **连接标记指着哪里**（从各自的控制者看，主要怪兽区从左往右是第 0～4 格）：
+盖亚剑士（⬅⬇➡）在主要怪兽区第 2 格，指着第 1、3 格；在第 0 格只指着第 1 格；
+LAN喙嘴龙（↙↘）在左边的额外怪兽区，指着回合玩家的第 0、2 格；
+流量幽灵（↙⬇↘）在右边的额外怪兽区，指着回合玩家的第 2、3、4 格；对手的流量幽灵在左边的额外怪兽区，
+从对手看那是第 3 格的上面，指着对手的第 2、3、4 格，不指着回合玩家的格 -/
+theorem link_arrows :
+    linkedCols .mine [gaiaSaberTheLightningShadow.toMonster (zone := .col 2)] [] = [1, 3] ∧
+    linkedCols .mine [gaiaSaberTheLightningShadow.toMonster (zone := .col 0)] [] = [1] ∧
+    linkedCols .mine [lANphorhynchus.toMonster (zone := .emz false)] [] = [0, 2] ∧
+    linkedCols .mine [trafficGhost.toMonster (zone := .emz true)] [] = [2, 3, 4] ∧
+    linkedCols .opp [trafficGhost.toMonster (zone := .emz false)] [] = [2, 3, 4] ∧
+    linkedCols .mine [] [trafficGhost.toMonster (zone := .emz false)] = [] := by decide
+
+/-! ## 残局 58：流量幽灵的连接标记
+
+自己场上有流量幽灵（连接 3，1800 攻，↙⬇↘，在左边的额外怪兽区）和游击风筝（1600 攻。从场上送去墓地的场合，
+给与对方 500 伤害），还有这回合特殊召唤的格斗战士 阿提米特和比特机灵（守备表示，这回合不能改变表示形式）。
+额外卡组是电影之骑士 盖亚剑士（连接 3，2600 攻。怪兽 2 只以上）。对手 4900 基本分，场上没有怪兽。
+
+自己已经在用额外怪兽区了，但流量幽灵指着自己的第 0、1、2 格：用主要怪兽区的三只连接召唤盖亚剑士，放在其中一格，
+游击风筝的效果 500，流量幽灵和盖亚剑士直接攻击 4400：4900 正好。
+两只直接攻击只有 3400，到主要阶段 2 再连接召唤也只有 3900；用流量幽灵作为素材的话，盖亚剑士可以放在
+额外怪兽区，但流量幽灵就不能攻击了，最多 4200。 -/
+
+/-- 这回合特殊召唤的守备表示的怪兽（不能攻击，这回合不能改变表示形式） -/
+def thisTurnDefense (c : Card) : Monster := { c.toMonster .defense with summoned := true }
+
+def puzzle58 (lp : Nat) : State :=
+  State.setup { monsters := [trafficGhost.toMonster (zone := .emz false), guerillaKite.toMonster,
+                             thisTurnDefense battleWarrior, thisTurnDefense bitron],
+                extra := [gaiaSaberTheLightningShadow] } { lp }
+
+/-- 用第 1、2、3 只怪兽连接召唤盖亚剑士，放在流量幽灵指着的第 0 格，发动游击风筝的效果；两只直接攻击 -/
+theorem puzzle58_line :
+    (puzzle58 4900).isLethal [.extraSummon 0 [1, 2, 3] false (.col 0), .trigger 0 none, .pass, .pass,
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass,
+      .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle58_wins : (puzzle58 4900).Wins := by decide +kernel
+
+theorem puzzle58_lp4901 : ¬ (puzzle58 4901).Wins := by decide +kernel
+
+/-- 盖亚剑士能放在哪里：流量幽灵指着的第 0、1、2 格可以；第 3、4 格没有连接标记指着，不行；
+左边的额外怪兽区有流量幽灵，自己已经在用额外怪兽区了，右边的也不能用 -/
+theorem puzzle58_zones :
+    [Zone.col 0, .col 1, .col 2, .col 3, .col 4, .emz false, .emz true].map
+      (fun z => ((puzzle58 4900).step (.extraSummon 0 [1, 2, 3] false z)).isSome) =
+      [true, true, true, false, false, false, false] := by decide
+
+/-- 用流量幽灵作为素材的话，它的连接标记就不算了：盖亚剑士只能放在空出来的额外怪兽区 -/
+theorem puzzle58_material_arrows :
+    [Zone.col 0, .col 1, .col 2, .emz false, .emz true].map
+      (fun z => ((puzzle58 4900).step (.extraSummon 0 [0, 1, 2] false z)).isSome) =
+      [false, false, false, true, true] := by decide
+
+/-! ## 残局 59：第 6 只怪兽
+
+这回合已经通常召唤过了，自己的主要怪兽区放满了 5 只这回合特殊召唤的岩石巨兵（守备表示，这回合不能改变表示形式）。
+手卡是融合、暗黑骑士 盖亚和诅咒之龙，额外卡组是龙骑士 盖亚（2600 攻。「暗黑骑士 盖亚」＋「诅咒之龙」）。
+对手 2600 基本分，场上没有怪兽。
+
+主要怪兽区满了，但从额外卡组特殊召唤的怪兽可以放在额外怪兽区：用手卡的两只融合召唤龙骑士 盖亚，直接攻击。 -/
+
+/-- 这回合特殊召唤的守备表示的岩石巨兵 -/
+def stoneThisTurn : Monster := thisTurnDefense giantSoldierOfStone
+
+/-- 主要怪兽区是 5 只这回合特殊召唤的岩石巨兵（再加上 `more`），手卡是融合、暗黑骑士 盖亚和诅咒之龙 -/
+def fullField (more : List Monster) (opp : Player) : State :=
+  State.setup { hand := [polymerization, gaiaTheFierceKnight, curseOfDragon],
+                monsters := [stoneThisTurn, stoneThisTurn, stoneThisTurn, stoneThisTurn, stoneThisTurn] ++ more,
+                extra := [gaiaTheDragonChampion], normalSummoned := true } opp
+
+def puzzle59 (lp : Nat) : State := fullField [] { lp }
+
+/-- 发动融合；结算时选龙骑士 盖亚，素材是第 0、1 张手卡，放在左边的额外怪兽区；直接攻击 -/
+theorem puzzle59_line :
+    (puzzle59 2600).isLethal [.activate 0 none, .pass, .pass, .choose (some (.fusion 0 [0, 1] [] false (.emz false))),
+      .toBattle, .pass, .pass, .attack 5 none, .pass, .pass, .pass, .pass] = true := by decide +kernel
+
+theorem puzzle59_wins : (puzzle59 2600).Wins := by decide +kernel
+
+theorem puzzle59_lp2601 : ¬ (puzzle59 2601).Wins := by decide +kernel
+
+/-- 融合召唤的位置：主要怪兽区满了，不行；左右两个额外怪兽区都可以 -/
+theorem puzzle59_zones :
+    [Zone.main, .emz false, .emz true].map (fun z =>
+      ((puzzle59 2600).run [.activate 0 none, .pass, .pass, .choose (some (.fusion 0 [0, 1] [] false z))]).isSome) =
+      [false, true, true] := by decide +kernel
+
+/-- **每一方最多用 1 个额外怪兽区**：右边的额外怪兽区已经有一只自己的怪兽（LAN喙嘴龙）的话，主要怪兽区满了就不能再
+融合召唤（融合发动不了）；对方在用左边的额外怪兽区的话，只能放在右边的 -/
+theorem emz_limits :
+    ((fullField [lANphorhynchus.toMonster (zone := .emz true)] {}).step (.activate 0 none)).isNone ∧
+    [Zone.emz false, .emz true].map (fun z =>
+      ((fullField [] { monsters := [lANphorhynchus.toMonster (zone := .emz false)] }).run
+        [.activate 0 none, .pass, .pass, .choose (some (.fusion 0 [0, 1] [] false z))]).isSome) =
+      [false, true] := by decide +kernel
 
 end YuGiOh.Puzzles

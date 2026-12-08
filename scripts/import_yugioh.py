@@ -629,6 +629,17 @@ XYZ_RE = r"(?P<n>\d+)(?P<more>\+| or more)? Level (?P<lv>\d+) (?P<who>.*?)monste
 LINK_RE = r"(?P<n>\d+)(?P<more>\+| or more)? (?:Level (?P<lv>\d+) or lower )?(?P<who>.*?)monsters?"
 
 
+# 数据里的连接标记（箭头符号）对应的 `Arrow`
+ARROWS = {"↖": "topLeft", "⬆": "top", "↗": "topRight", "⬅": "left", "➡": "right",
+          "↙": "bottomLeft", "⬇": "bottom", "↘": "bottomRight"}
+
+
+def link_rank(c: dict) -> str:
+    """A Link Monster's Link Rating with its arrows, e.g. `LINK-2（↙↘）`."""
+    arrows = c.get("linkArrows", [])
+    return f'LINK-{len(arrows)}（{"".join(arrows)}）'
+
+
 def extra_kind(c: dict, line: str) -> str:
     """The `ExtraKind` of an Extra Deck monster with the materials `line`, or raises `Unsupported`."""
     tl = c["typeLine"]
@@ -650,7 +661,8 @@ def extra_kind(c: dict, line: str) -> str:
     if not m:
         raise Unsupported(line)
     extra = {"maxLevel": m["lv"]} if m["lv"] else {}
-    return (f'.link {len(c["linkArrows"])} {m["n"]} {"true" if m["more"] else "false"} '
+    arrows = ", ".join("." + ARROWS[a] for a in c["linkArrows"])
+    return (f'.link [{arrows}] {m["n"]} {"true" if m["more"] else "false"} '
             f'{strict_filter(m["who"], **extra)}')
 
 
@@ -1280,7 +1292,7 @@ def extra_of(c: dict) -> str:
 def extra_stats_line(c: dict) -> str:
     """Like `stats_line`, for an Extra Deck monster: its Level, Rank or Link Rating."""
     race, k = c["typeLine"][0], extra_of(c)
-    rank = {"Xyz": f'{c.get("rank")} 阶', "Link": f'LINK-{len(c.get("linkArrows", []))}'}.get(k, f'{c.get("level")} 星')
+    rank = {"Xyz": f'{c.get("rank")} 阶', "Link": link_rank(c)}.get(k, f'{c.get("level")} 星')
     stats = f'攻 {c["atk"]}' if k == "Link" else f'攻 {c["atk"]} / 守 {c["def"]}'
     kinds = EXTRA_ZH[k] + (" · 调整" if "Tuner" in c["typeLine"] else "") + \
         (" · 效果怪兽" if "Effect" in c["typeLine"] else "")
@@ -1503,7 +1515,7 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
     out += ["", "### 额外卡组的怪兽", ""]
     out += table(("卡名", "英文名", "种类", "等级 / 阶级 / 连接", "攻 / 守", "素材（`ExtraKind`）", "效果"), [
         (zh_name(c), c["name"]["en"], EXTRA_ZH[extra_of(c)],
-         {"Xyz": f'{c.get("rank")} 阶', "Link": f'LINK-{len(c.get("linkArrows", []))}'}.get(extra_of(c),
+         {"Xyz": f'{c.get("rank")} 阶', "Link": link_rank(c)}.get(extra_of(c),
                                                                                        f'{c.get("level")} 星'),
          f'{c["atk"]}' if extra_of(c) == "Link" else f'{c["atk"]} / {c["def"]}', code(kl),
          ability_doc(c, r).removeprefix(" · ")) for c, (r, kl) in extras])

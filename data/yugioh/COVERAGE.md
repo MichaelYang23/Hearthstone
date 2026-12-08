@@ -209,9 +209,9 @@
 | 旋风之沃泰克斯 | Vortex the Whirlwind | 同调怪兽 | 5 星 | 2100 / 700 | `.synchro {} { races := [.wingedBeast] } true` | 诱发效果（被战斗破坏送去墓地时） |
 | 觉醒的勇士 魔蜥义豪 | Gagagigo the Risen | 超量怪兽 | 4 阶 | 2950 / 2800 | `.xyz 4 4 3 false {}` |  |
 | 宝石骑士·珍珠 | Gem-Knight Pearl | 超量怪兽 | 4 阶 | 2600 / 1900 | `.xyz 4 4 2 false {}` |  |
-| 电影之骑士 盖亚剑士 | Gaia Saber, the Lightning Shadow | 连接怪兽 | LINK-3 | 2600 | `.link 3 2 true {}` |  |
-| LAN喙嘴龙 | LANphorhynchus | 连接怪兽 | LINK-2 | 1200 | `.link 2 2 false {}` |  |
-| 流量幽灵 | Traffic Ghost | 连接怪兽 | LINK-3 | 1800 | `.link 3 3 false {}` |  |
+| 电影之骑士 盖亚剑士 | Gaia Saber, the Lightning Shadow | 连接怪兽 | LINK-3（⬅⬇➡） | 2600 | `.link [.left, .bottom, .right] 2 true {}` |  |
+| LAN喙嘴龙 | LANphorhynchus | 连接怪兽 | LINK-2（↙↘） | 1200 | `.link [.bottomLeft, .bottomRight] 2 false {}` |  |
+| 流量幽灵 | Traffic Ghost | 连接怪兽 | LINK-3（↙⬇↘） | 1800 | `.link [.bottomLeft, .bottom, .bottomRight] 3 false {}` |  |
 
 ### 魔法卡
 

@@ -739,8 +739,8 @@ theorem State.ZonesOk.normalSummon {s x : State} {i : Nat} {ts : List Nat} {pos 
   · contradiction
 
 /-- 同调、超量、连接召唤：素材离场（超量召唤的素材不送去墓地），连着它们的卡送去墓地 -/
-theorem State.ZonesOk.extraSummon {s x : State} {i : Nat} {ts : List Nat} {d : Bool}
-    (h : s.ZonesOk) (hx : s.extraSummon i ts d = some x) : x.ZonesOk := by
+theorem State.ZonesOk.extraSummon {s x : State} {i : Nat} {ts : List Nat} {d : Bool} {z : Zone}
+    (h : s.ZonesOk) (hx : s.extraSummon i ts d z = some x) : x.ZonesOk := by
   unfold State.extraSummon at hx
   split at hx
   · split at hx
@@ -807,7 +807,7 @@ theorem State.ZonesOk.quickEffect {s x : State} {i : Nat} {t : Option Target} (h
 theorem State.ZonesOk.turnAction {s x : State} {a : Action} (h : s.ZonesOk) (hx : s.turnAction a = some x) :
     x.ZonesOk := by
   cases a with
-  | extraSummon i ts d => exact State.ZonesOk.extraSummon h hx
+  | extraSummon i ts d z => exact State.ZonesOk.extraSummon h hx
   | summon i ts => exact State.ZonesOk.normalSummon h hx
   | set i ts => exact State.ZonesOk.normalSummon h hx
   | changePosition i =>

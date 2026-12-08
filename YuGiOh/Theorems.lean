@@ -14,8 +14,17 @@ import YuGiOh.TurnBound
   之后自己场上的怪兽数是原来的数目减去解放的数目再加 1。
 * **先攻的第一个回合不能战斗**（`State.firstTurn_no_attack`）：任何合法的动作序列里都没有攻击。
 * **「不能宣言攻击」**（`State.cannotAttack_no_attack`，威吓咆哮）：生效之后这回合再也没有攻击宣言。
-* **怪兽区最多 5 只**（`State.run_monsters_le`）：一开始双方都不超过 5 只的话，怎么打
-  （包括用死者苏生苏生对方墓地的怪兽）都不会超过。
+* **怪兽区放得下**（`State.run_fits`）：一开始双方的主要怪兽区都不超过 5 只、额外怪兽区都最多用 1 个的话，
+  怎么打（包括用死者苏生苏生对方墓地的怪兽、同调·超量·连接召唤到额外怪兽区）都不会超过。
+* **额外卡组的召唤**：同调、超量、连接召唤只能在自己的主要阶段、开放状态下进行，召唤之后打开响应窗口
+  （`State.extraSummon_ok`、`State.extraSummon_open`）；素材满足召唤条件（`State.synchro_materials`、
+  `State.xyz_materials`、`State.link_materials`、`State.fusionOk_spec`），超量素材放在超量怪兽下面
+  （`State.xyz_overlay`），超量怪兽离场时送去墓地（`State.toGrave_xyzMats`）；连接怪兽不能改变表示形式、
+  不能变成里侧表示（`State.changePosition_not_link`、`State.toFaceDown_not_link`）。
+  **放在哪一格**（`State.extraSummon_zone`）：融合、同调、超量怪兽放在主要怪兽区或者额外怪兽区，
+  连接怪兽放在额外怪兽区或者连接标记指着的、没有别的连接怪兽的主要怪兽区（作为素材离场的连接怪兽的连接标记不算）；
+  放在额外怪兽区时自己没有在用额外怪兽区、对方也没有在用那一个。从墓地特殊召唤的怪兽不能放在额外怪兽区，
+  连接怪兽也不用放在连接标记指着的格子（`State.reborn_zone`）。
 * **连锁的咒文速度**（`State.run_chain_speeds`）：后加入连锁的每一环速度都不低于它下面的那一环，
   并且至少是 2：通常魔法只能是连锁 1，反击陷阱上面只能连锁反击陷阱；诱发效果（速度 1）只能接在诱发效果上面。
 * **对方总是有合法的动作**（`State.opp_has_move`）：轮到对方行动时一定是在响应窗口里，总可以放弃，
@@ -153,13 +162,95 @@ theorem length_filter_add_not {α : Type} (p : α → Bool) : ∀ l : List α,
 
 /-! ## 效果结算不改变什么 -/
 
-/-- 一名玩家在一次操作前后：这回合有没有通常召唤过不变，「不能宣言攻击」不会解除，怪兽不会变多 -/
+/-- 一名玩家的怪兽区放得下：主要怪兽区最多 5 只，额外怪兽区最多用 1 个 -/
+def Player.Fits (p : Player) : Prop := mainCount p.monsters ≤ maxMonsters ∧ emzCount p.monsters ≤ 1
+
+/-- 一名玩家在一次操作前后：这回合有没有通常召唤过不变，「不能宣言攻击」不会解除，
+怪兽不会变多，留下来的怪兽还在原来的位置（按顺序看各只怪兽的位置，之后的是之前的子列） -/
 structure Player.Le (p q : Player) : Prop where
   normalSummoned : q.normalSummoned = p.normalSummoned
   cannotAttack : p.cannotAttack = true → q.cannotAttack = true
-  monsters : q.monsters.length ≤ p.monsters.length
+  monsters : (q.monsters.map Monster.zone).Sublist (p.monsters.map Monster.zone)
 
-theorem Player.Le.refl (p : Player) : p.Le p := ⟨rfl, id, Nat.le_refl _⟩
+theorem Player.Le.refl (p : Player) : p.Le p := ⟨rfl, id, List.Sublist.refl _⟩
+
+/-- 怪兽少了（留下来的位置不变）的话，还是放得下 -/
+theorem fits_of_sublist {ms ns : List Monster} (h : (ns.map Monster.zone).Sublist (ms.map Monster.zone))
+    (hf : mainCount ms ≤ maxMonsters ∧ emzCount ms ≤ 1) : mainCount ns ≤ maxMonsters ∧ emzCount ns ≤ 1 :=
+  ⟨Nat.le_trans h.countP_le hf.1, Nat.le_trans h.countP_le hf.2⟩
+
+theorem Player.Fits.mono {p q : Player} (h : (q.monsters.map Monster.zone).Sublist (p.monsters.map Monster.zone))
+    (hp : p.Fits) : q.Fits :=
+  fits_of_sublist h hp
+
+theorem mainCount_append (ms : List Monster) (m : Monster) :
+    mainCount (ms ++ [m]) = mainCount ms + (if m.zone.isEmz then 0 else 1) := by
+  unfold mainCount
+  cases h : m.zone.isEmz <;> simp [List.countP_append, h]
+
+theorem emzCount_append (ms : List Monster) (m : Monster) :
+    emzCount (ms ++ [m]) = emzCount ms + (if m.zone.isEmz then 1 else 0) := by
+  unfold emzCount
+  cases h : m.zone.isEmz <;> simp [List.countP_append, h]
+
+/-- 放得下的位置：加上这只怪兽之后，主要怪兽区最多 5 只，额外怪兽区最多用 1 个 -/
+theorem fits_append_of_placeOk {side : Side} {ms os : List Monster} {link extra : Bool} {m : Monster}
+    (h : placeOk side ms os link extra m.zone = true) (hf : mainCount ms ≤ maxMonsters ∧ emzCount ms ≤ 1) :
+    mainCount (ms ++ [m]) ≤ maxMonsters ∧ emzCount (ms ++ [m]) ≤ 1 := by
+  rw [mainCount_append, emzCount_append]
+  revert h
+  cases m.zone with
+  | main =>
+    simp only [placeOk, Bool.and_eq_true, decide_eq_true_eq, Zone.isEmz]
+    intro h; simp; omega
+  | col c =>
+    simp only [placeOk, Bool.and_eq_true, decide_eq_true_eq, Zone.isEmz]
+    intro h; simp; omega
+  | emz r =>
+    simp only [placeOk, Bool.and_eq_true, beq_iff_eq, Zone.isEmz]
+    intro h; simp; omega
+
+theorem fits_append_main {ms : List Monster} {m : Monster} (hz : m.zone.isEmz = false)
+    (hlt : mainCount ms < maxMonsters) (hf : mainCount ms ≤ maxMonsters ∧ emzCount ms ≤ 1) :
+    mainCount (ms ++ [m]) ≤ maxMonsters ∧ emzCount (ms ++ [m]) ≤ 1 := by
+  rw [mainCount_append, emzCount_append, hz]
+  simp only [Bool.false_eq_true, ↓reduceIte]
+  omega
+
+/-- 去掉一些元素之后是原来的子列 -/
+theorem dropIdxs_sublist {α : Type} (idxs : List Nat) : ∀ (l : List α) (b : Nat), (dropIdxs idxs l b).Sublist l
+  | [], _ => by simp [dropIdxs]
+  | x :: xs, b => by
+    simp only [dropIdxs]
+    split
+    · exact List.Sublist.cons x (dropIdxs_sublist idxs xs (b + 1))
+    · exact List.Sublist.cons_cons x (dropIdxs_sublist idxs xs (b + 1))
+
+/-- 改变怪兽（不改变位置）之后各只怪兽的位置不变 -/
+theorem map_zone_updateAt {f : Monster → Monster} (hf : ∀ m, (f m).zone = m.zone) :
+    ∀ (l : List Monster) (i : Nat), (updateAt f l i).map Monster.zone = l.map Monster.zone
+  | [], _ => rfl
+  | x :: xs, 0 => by simp [updateAt, hf]
+  | x :: xs, n + 1 => by simp [updateAt, map_zone_updateAt hf xs n]
+
+theorem map_zone_map_if {f : Monster → Monster} (hf : ∀ m, (f m).zone = m.zone) (id : Nat) (l : List Monster) :
+    (l.map fun m => if m.id == id then f m else m).map Monster.zone = l.map Monster.zone := by
+  induction l with
+  | nil => rfl
+  | cons x xs ih =>
+    simp only [List.map_cons, ih, List.cons.injEq, and_true]
+    split <;> simp [hf]
+
+/-- 改变怪兽的函数不改变位置（`{ m with … }` 这样的） -/
+syntax "zone_tac" : tactic
+macro_rules
+  | `(tactic| zone_tac) => `(tactic| (intro m; (try dsimp only); repeat (first | rfl | split)))
+
+theorem sublist_zone_updateAt {f : Monster → Monster} (l : List Monster) (i : Nat)
+    (hf : ∀ m, (f m).zone = m.zone := by zone_tac) :
+    ((updateAt f l i).map Monster.zone).Sublist (l.map Monster.zone) := by
+  rw [map_zone_updateAt hf]
+  exact List.Sublist.refl _
 
 /-- 每一步（除了通常召唤和进入战斗阶段）都保持的性质 -/
 structure State.Keeps (s t : State) : Prop where
@@ -167,8 +258,8 @@ structure State.Keeps (s t : State) : Prop where
   phase : t.phase = s.phase ∨ t.phase = .main2
   normalSummoned : t.me.normalSummoned = s.me.normalSummoned
   cannotAttack : s.me.cannotAttack = true → t.me.cannotAttack = true
-  meMonsters : s.me.monsters.length ≤ maxMonsters → t.me.monsters.length ≤ maxMonsters
-  oppMonsters : s.opp.monsters.length ≤ maxMonsters → t.opp.monsters.length ≤ maxMonsters
+  meMonsters : s.me.Fits → t.me.Fits
+  oppMonsters : s.opp.Fits → t.opp.Fits
 
 /-- 效果结算、伤害计算还保持响应窗口、连锁和优先权 -/
 structure State.Frame (s t : State) : Prop extends s.Keeps t where
@@ -205,16 +296,16 @@ theorem State.Frame.modifyPlayer {s t : State} {side : Side} {f : Player → Pla
   cases side with
   | mine =>
     exact ⟨⟨rfl, Or.inl rfl, (hf t.me).normalSummoned, (hf t.me).cannotAttack,
-      fun h => Nat.le_trans (hf t.me).monsters h, id⟩, rfl, rfl, rfl, rfl, rfl⟩
+      Player.Fits.mono (hf t.me).monsters, id⟩, rfl, rfl, rfl, rfl, rfl⟩
   | opp =>
-    exact ⟨⟨rfl, Or.inl rfl, rfl, id, id, fun h => Nat.le_trans (hf t.opp).monsters h⟩,
+    exact ⟨⟨rfl, Or.inl rfl, rfl, id, id, Player.Fits.mono (hf t.opp).monsters⟩,
       rfl, rfl, rfl, rfl, rfl⟩
 
 theorem Player.put_le (p : Player) (b : Bool) (cs : List Card) : p.Le (p.put b cs) := by
   unfold Player.put
   split
-  · exact ⟨rfl, id, Nat.le_refl _⟩
-  · exact ⟨rfl, id, Nat.le_refl _⟩
+  · exact ⟨rfl, id, List.Sublist.refl _⟩
+  · exact ⟨rfl, id, List.Sublist.refl _⟩
 
 theorem Player.Le.put {p q : Player} (b : Bool) (cs : List Card) (h : p.Le q) : p.Le (q.put b cs) := by
   unfold Player.put
@@ -237,11 +328,11 @@ theorem State.Frame.toGrave {s t : State} {side : Side} {ms : List Monster} {b :
 
 theorem State.Frame.dropMonsters {s t : State} {side : Side} {pred : Monster → Bool} {b : Bool}
     (h : s.Frame t) : s.Frame (t.dropMonsters side pred b) :=
-  State.Frame.toGrave (State.Frame.modifyPlayer (fun _ => ⟨rfl, fun h => h, List.length_filter_le _ _⟩) h)
+  State.Frame.toGrave (State.Frame.modifyPlayer (fun _ => ⟨rfl, fun h => h, List.Sublist.map _ List.filter_sublist⟩) h)
 
 theorem State.Frame.dropSpellTraps {s t : State} {side : Side} {pred : SetCard → Bool} {b : Bool}
     (h : s.Frame t) : s.Frame (t.dropSpellTraps side pred b) :=
-  State.Frame.modifyPlayer (fun _ => Player.Le.put _ _ ⟨rfl, fun h => h, Nat.le_refl _⟩) h
+  State.Frame.modifyPlayer (fun _ => Player.Le.put _ _ ⟨rfl, fun h => h, List.Sublist.refl _⟩) h
 
 theorem State.Frame.detach {s t : State} {pred : SetCard → Bool} (h : s.Frame t) :
     s.Frame (t.detach pred) :=
@@ -256,14 +347,14 @@ theorem State.Frame.removeSpellTraps {s t : State} {side : Side} {pred : SetCard
   State.Frame.removeMonsters (State.Frame.removeMonsters (State.Frame.dropSpellTraps h))
 
 theorem State.Frame.updateMonster {s t : State} {side : Side} {id : Nat} {f : Monster → Monster}
-    (h : s.Frame t) : s.Frame (t.updateMonster side id f) :=
-  State.Frame.modifyPlayer (fun _ => ⟨rfl, fun h => h, by simp⟩) h
+    (h : s.Frame t) (hf : ∀ m, (f m).zone = m.zone := by zone_tac) : s.Frame (t.updateMonster side id f) :=
+  State.Frame.modifyPlayer (fun _ => ⟨rfl, fun h => h, by rw [map_zone_map_if hf]; exact List.Sublist.refl _⟩) h
 
 theorem State.Frame.updateFirst {s t : State} {side : Side} {id : Nat} {f : Monster → Monster}
-    (h : s.Frame t) : s.Frame (t.updateFirst side id f) := by
+    (h : s.Frame t) (hf : ∀ m, (f m).zone = m.zone := by zone_tac) : s.Frame (t.updateFirst side id f) := by
   unfold State.updateFirst
   split
-  · exact State.Frame.modifyPlayer (fun _ => ⟨rfl, fun h => h, by simp [length_updateAt]⟩) h
+  · exact State.Frame.modifyPlayer (fun _ => ⟨rfl, fun h => h, by rw [map_zone_updateAt hf]; exact List.Sublist.refl _⟩) h
   · exact h
 
 /-- 翻开：怪兽的表示形式改变，反转效果诱发；框架不变 -/
@@ -282,7 +373,7 @@ theorem State.Frame.hurt {s t : State} {side : Side} {b : Attack} {n : Nat}
   unfold State.hurt
   split
   · exact h
-  · exact State.Frame.modifyPlayer (fun _ => ⟨rfl, fun h => h, Nat.le_refl _⟩) h
+  · exact State.Frame.modifyPlayer (fun _ => ⟨rfl, fun h => h, List.Sublist.refl _⟩) h
 
 theorem State.Frame.battleDestroy {s t : State} {side : Side} {id : Nat}
     (h : s.Frame t) : s.Frame (t.battleDestroy side id) := by
@@ -294,7 +385,7 @@ theorem State.Frame.battleDestroy {s t : State} {side : Side} {id : Nat}
 theorem State.Frame.finishLink {s t : State} {l : Link} (h : s.Frame t) : s.Frame (t.finishLink l) := by
   unfold State.finishLink
   split
-  · exact State.Frame.modifyPlayer (fun _ => ⟨rfl, fun h => h, Nat.le_refl _⟩) h
+  · exact State.Frame.modifyPlayer (fun _ => ⟨rfl, fun h => h, List.Sublist.refl _⟩) h
   · exact h
 
 theorem State.Frame.setBattle {s t : State} {b : Option Attack} (h : s.Frame t) :
@@ -316,23 +407,24 @@ macro_rules
       | with_reducible exact State.Frame.refl _
       | with_reducible refine State.Frame.modifyPlayer (fun _ => by
           with_unfolding_all first
-            | exact ⟨rfl, fun h => h, Nat.le_refl _⟩
-            | exact ⟨rfl, fun _ => rfl, Nat.le_refl _⟩
+            | exact ⟨rfl, fun h => h, List.Sublist.refl _⟩
+            | exact ⟨rfl, fun _ => rfl, List.Sublist.refl _⟩
             | exact Player.put_le _ _ _) ?_
       | with_reducible refine State.Frame.toGrave ?_
       | with_reducible refine State.Frame.removeMonsters ?_
       | with_reducible refine State.Frame.removeSpellTraps ?_
       | with_reducible refine State.Frame.dropSpellTraps ?_
       | with_reducible refine State.Frame.detach ?_
-      | with_reducible refine State.Frame.updateMonster ?_
+      | with_reducible refine State.Frame.updateMonster ?_ ?_
       | with_reducible refine State.Frame.hurt ?_
       | with_reducible refine State.Frame.battleDestroy ?_
       | with_reducible refine State.Frame.flipTo ?_
-      | with_reducible refine State.Frame.updateFirst ?_
+      | with_reducible refine State.Frame.updateFirst ?_ ?_
       | with_reducible refine State.Frame.addPending ?_
       | with_reducible refine State.Frame.missTiming ?_
       | with_reducible refine State.Frame.finishLink ?_
-      | with_reducible refine State.Frame.destroyFaceUp ?_)))
+      | with_reducible refine State.Frame.destroyFaceUp ?_
+      | focus (zone_tac; done))))
 
 theorem State.Frame.endAttack {s t : State} {endBattle : Bool} (h : s.Frame t) :
     s.Frame { t with battle := none, phase := if endBattle then .main2 else t.phase } := by
@@ -341,45 +433,51 @@ theorem State.Frame.endAttack {s t : State} {endBattle : Bool} (h : s.Frame t) :
   · exact Or.inl rfl
   · exact Or.inr rfl
 
-/-- 死者苏生：只有怪兽区有空位时才特殊召唤 -/
-theorem State.Frame.reborn {s : State} {who side : Side} {i : Nat} {m : Monster}
-    (hlt : (s.player who).monsters.length < maxMonsters) :
+/-- 素材离场之后召唤一只怪兽：放得下的话，框架不变 -/
+theorem State.Frame.addMonster {s t : State} {who : Side} {m : Monster} {n : Nat} {os : List Monster}
+    {link extra : Bool} (h : s.Frame t) (hok : placeOk who (t.player who).monsters os link extra m.zone = true) :
+    s.Frame { t.modifyPlayer who (fun p => { p with monsters := p.monsters ++ [m] }) with nextId := n } := by
+  refine h.trans ?_
+  cases who
+  · exact ⟨⟨rfl, Or.inl rfl, rfl, id, fun hf => fits_append_of_placeOk hok hf, id⟩, rfl, rfl, rfl, rfl, rfl⟩
+  · exact ⟨⟨rfl, Or.inl rfl, rfl, id, id, fun hf => fits_append_of_placeOk hok hf⟩, rfl, rfl, rfl, rfl, rfl⟩
+
+/-- 死者苏生：放得下的话才特殊召唤 -/
+theorem State.Frame.reborn {s : State} {who side : Side} {i : Nat} {m : Monster} {os : List Monster}
+    {link extra : Bool} (hok : placeOk who (s.player who).monsters os link extra m.zone = true) :
     s.Frame { (s.modifyPlayer side fun p => { p with grave := p.grave.eraseIdx i }).modifyPlayer who
       (fun p => { p with monsters := p.monsters ++ [m] }) with nextId := s.nextId + 1 } := by
   have h1 : s.Frame (s.modifyPlayer side fun p => { p with grave := p.grave.eraseIdx i }) := by
     frame_tac
-  have hl : ((s.modifyPlayer side fun p => { p with grave := p.grave.eraseIdx i }).player who).monsters.length
-      < maxMonsters := by
-    cases side <;> cases who <;> exact hlt
-  generalize (s.modifyPlayer side fun p => { p with grave := p.grave.eraseIdx i }) = t at h1 hl
-  refine h1.trans ?_
-  cases who <;> refine ⟨⟨rfl, Or.inl rfl, ?_, ?_, ?_, ?_⟩, rfl, rfl, rfl, rfl, rfl⟩ <;>
-    simp only [State.modifyPlayer, State.player] at hl ⊢ <;> simp <;> omega
+  exact State.Frame.addMonster (os := os) (link := link) (extra := extra) h1
+    (by cases side <;> cases who <;> exact hok)
 
-/-- 从卡组、手卡特殊召唤：只有怪兽区有空位时才特殊召唤 -/
+/-- 从卡组、手卡特殊召唤：只有主要怪兽区有空位时才特殊召唤 -/
 theorem State.Frame.summonCard {s : State} {who : Side} {g : Player → Player} {m : Monster}
-    (hlt : (s.player who).monsters.length < maxMonsters)
+    (hlt : mainCount (s.player who).monsters < maxMonsters) (hz : m.zone.isEmz = false)
     (hg : ∀ p, (g p).monsters = p.monsters ++ [m] ∧ (g p).normalSummoned = p.normalSummoned ∧
       (g p).cannotAttack = p.cannotAttack) :
     s.Frame { s.modifyPlayer who g with nextId := s.nextId + 1 } := by
-  cases who <;> refine ⟨⟨rfl, Or.inl rfl, ?_, ?_, ?_, ?_⟩, rfl, rfl, rfl, rfl, rfl⟩ <;>
-    simp only [State.modifyPlayer, State.player, hg] at hlt ⊢ <;> simp <;> omega
+  cases who
+  · refine ⟨⟨rfl, Or.inl rfl, (hg s.me).2.1, fun h => ?_, fun hf => ?_, id⟩, rfl, rfl, rfl, rfl, rfl⟩
+    · show (g s.me).cannotAttack = true
+      rw [(hg s.me).2.2]
+      exact h
+    show mainCount (g s.me).monsters ≤ maxMonsters ∧ emzCount (g s.me).monsters ≤ 1
+    rw [(hg _).1]
+    exact fits_append_main hz hlt hf
+  · refine ⟨⟨rfl, Or.inl rfl, rfl, id, id, fun hf => ?_⟩, rfl, rfl, rfl, rfl, rfl⟩
+    show mainCount (g s.opp).monsters ≤ maxMonsters ∧ emzCount (g s.opp).monsters ≤ 1
+    rw [(hg _).1]
+    exact fits_append_main hz hlt hf
 
 /-- 检索：卡从卡组加入手卡（可能加上「这回合不能发动同名卡」的限制） -/
 theorem State.Frame.search {s : State} {who : Side} {f : Player → Player}
     (hf : ∀ p, (f p).monsters = p.monsters ∧ (f p).normalSummoned = p.normalSummoned ∧
       (f p).cannotAttack = p.cannotAttack) :
     s.Frame (s.modifyPlayer who f) :=
-  State.Frame.modifyPlayer (fun p => ⟨(hf p).2.1, fun h => (hf p).2.2 ▸ h, by rw [(hf p).1]; exact Nat.le_refl _⟩)
+  State.Frame.modifyPlayer (fun p => ⟨(hf p).2.1, fun h => (hf p).2.2 ▸ h, by rw [(hf p).1]; exact List.Sublist.refl _⟩)
     (State.Frame.refl s)
-
-/-- 素材离场之后召唤一只怪兽：之前怪兽区有空位的话，框架不变 -/
-theorem State.Frame.addMonster {s t : State} {who : Side} {m : Monster} {n : Nat} (h : s.Frame t)
-    (hlt : (t.player who).monsters.length < maxMonsters) :
-    s.Frame { t.modifyPlayer who (fun p => { p with monsters := p.monsters ++ [m] }) with nextId := n } := by
-  refine h.trans ?_
-  cases who <;> refine ⟨⟨rfl, Or.inl rfl, ?_, ?_, ?_, ?_⟩, rfl, rfl, rfl, rfl, rfl⟩ <;>
-    simp only [State.modifyPlayer, State.player] at hlt ⊢ <;> simp <;> omega
 
 /-- 编号严格递增、都在范围里的话，去掉的正好是 `ts.length` 个 -/
 theorem length_dropIdxs_of {α : Type} {l : List α} {ts : List Nat} (hinc : strictlyIncreasing ts = true)
@@ -388,18 +486,17 @@ theorem length_dropIdxs_of {α : Type} {l : List α} {ts : List Nat} (hinc : str
   have h2 := length_pickIdxs_add_dropIdxs ts l 0
   omega
 
-/-- 融合召唤合法的话，场上的素材离场之后怪兽区有空位 -/
+/-- 融合召唤合法的话，场上的素材离场之后放得下 -/
 theorem State.fusionOk_room {s : State} {who : Side} {f : CardFilter} {h : Bool} {i : Nat} {hs fs : List Nat}
-    (hok : s.fusionOk who f h i hs fs = true) : (dropIdxs fs (s.player who).monsters).length < maxMonsters := by
+    {z : Zone} (hok : s.fusionOk who f h i hs fs z = true) :
+    placeOk who (dropIdxs fs (s.player who).monsters) (s.player who.other).monsters false true z = true := by
   unfold State.fusionOk at hok
   dsimp only at hok
   split at hok
   · split at hok
     · split at hok
-      · simp only [Bool.and_eq_true, decide_eq_true_eq] at hok
-        obtain ⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, -⟩, -⟩, hfi⟩, hfa⟩, -⟩, -⟩, hroom⟩ := hok
-        rw [length_dropIdxs_of hfi hfa]
-        exact hroom
+      · simp only [Bool.and_eq_true] at hok
+        exact hok.2
       · contradiction
     · contradiction
   · contradiction
@@ -419,7 +516,7 @@ theorem State.resolve_frame (s : State) (who : Side) (e : Effect) (r : Option Re
     split
     · cases fromDeck <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> split <;> (try frame_tac) <;>
         rename_i hok <;> simp only [Bool.and_eq_true, decide_eq_true_eq] at hok <;>
-        exact State.Frame.summonCard hok.2 (fun p => ⟨rfl, rfl, rfl⟩)
+        exact State.Frame.summonCard hok.2 rfl (fun p => ⟨rfl, rfl, rfl⟩)
     · frame_tac
   | search f lock =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨_ | _, c, d⟩ <;>
@@ -433,7 +530,7 @@ theorem State.resolve_frame (s : State) (who : Side) (e : Effect) (r : Option Re
     split
     · split
       · rename_i hok
-        simp only [Bool.and_eq_true, decide_eq_true_eq] at hok
+        simp only [Bool.and_eq_true] at hok
         exact State.Frame.reborn hok.2
       · frame_tac
     · frame_tac
@@ -470,8 +567,9 @@ theorem State.resolve_frame (s : State) (who : Side) (e : Effect) (r : Option Re
       split
       · split
         · have hr := State.fusionOk_room hok
-          refine State.Frame.addMonster (State.Frame.missTiming (State.Frame.detach (State.Frame.toGrave
-            (State.Frame.modifyPlayer (fun p => ⟨rfl, id, length_dropIdxs_le _ _ _⟩) (State.Frame.refl s))))) ?_
+          refine State.Frame.addMonster (os := (s.player who.other).monsters) (link := false) (extra := true)
+            (State.Frame.missTiming (State.Frame.detach (State.Frame.toGrave
+            (State.Frame.modifyPlayer (fun p => ⟨rfl, id, List.Sublist.map _ (dropIdxs_sublist _ _ _)⟩) (State.Frame.refl s))))) ?_
           cases who <;> exact hr
         · frame_tac
       · frame_tac
@@ -491,7 +589,7 @@ theorem State.Frame.place {s t : State} {who : Side} {c : Card} {src a : Option 
     · exact h
   generalize (if c.kind.isField = true then
     t.dropSpellTraps who (fun x => x.faceUp && x.card.kind.isField) else t) = t' at h1
-  exact State.Frame.setNextId (State.Frame.modifyPlayer (fun _ => ⟨rfl, fun h => h, Nat.le_refl _⟩) h1)
+  exact State.Frame.setNextId (State.Frame.modifyPlayer (fun _ => ⟨rfl, fun h => h, List.Sublist.refl _⟩) h1)
 
 theorem State.Frame.settle {s t u : State} {l : Link} (h : s.Frame t) : s.Frame (t.settle u l) := by
   unfold State.settle
@@ -660,7 +758,7 @@ theorem Player.payFor_le (p : Player) (fromHand : Bool) (i : Nat) (c : Card) (d 
   obtain ⟨l1, l2, l3⟩ := Player.leave_frame p fromHand i c
   unfold Player.payFor
   refine ⟨h1.trans l1, fun h => by rw [Player.lockName_cannotAttack, h2, l2]; exact h,
-    by rw [Player.lockName_monsters, h3, l3]; exact Nat.le_refl _⟩
+    by rw [Player.lockName_monsters, h3, l3]; exact List.Sublist.refl _⟩
 
 theorem State.activateFrom_keeps {s x : State} {fromHand : Bool} {i : Nat} {t : Option Target}
     {d : Option Nat} (h : s.activateFrom fromHand i t d = some x) : s.Keeps x := by
@@ -699,7 +797,7 @@ theorem State.tributeOk_lengths {s : State} {level : Nat} {ts : List Nat}
     (h : s.tributeOk level ts = true) :
     (pickIdxs ts s.me.monsters).length = tributesFor level ∧
       (dropIdxs ts s.me.monsters).length + tributesFor level = s.me.monsters.length ∧
-      s.me.monsters.length - tributesFor level < maxMonsters := by
+      mainCount (dropIdxs ts s.me.monsters) < maxMonsters := by
   simp only [State.tributeOk, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq,
     beq_iff_eq] at h
   obtain ⟨⟨⟨hinc, hall⟩, hlen⟩, hroom⟩ := h
@@ -707,14 +805,14 @@ theorem State.tributeOk_lengths {s : State} {level : Nat} {ts : List Nat}
     have := hall t ht
     omega⟩)
   have hs := length_pickIdxs_add_dropIdxs ts s.me.monsters 0
-  refine ⟨by omega, by omega, by omega⟩
+  exact ⟨by omega, by omega, hroom⟩
 
 /-- 通常召唤和盖放的结果 -/
 theorem State.normalSummon_facts {s x : State} {i : Nat} {ts : List Nat} {pos : Position}
     (h : s.normalSummon i ts pos = some x) :
     x.firstTurn = s.firstTurn ∧ x.phase = s.phase ∧ s.me.normalSummoned = false ∧
       x.me.normalSummoned = true ∧ x.me.cannotAttack = s.me.cannotAttack ∧
-      x.me.monsters.length ≤ maxMonsters ∧ x.opp.monsters = s.opp.monsters := by
+      (s.me.Fits → x.me.Fits) ∧ x.opp.monsters = s.opp.monsters := by
   unfold State.normalSummon at h
   split at h
   · rename_i hmain
@@ -733,24 +831,23 @@ theorem State.normalSummon_facts {s x : State} {i : Nat} {ts : List Nat} {pos : 
           have hl := State.tributeOk_lengths hok
           simp only [Option.some.injEq] at h
           subst h
-          split <;> (try split) <;> refine ⟨rfl, rfl, hmain.2, rfl, rfl, ?_, rfl⟩ <;>
+          split <;> (try split) <;> refine ⟨rfl, rfl, hmain.2, rfl, rfl, fun hf => ?_, rfl⟩ <;>
             simp only [State.openWindow, State.openTriggers, State.addPending, State.missTiming, State.toGrave, State.detach,
-              State.dropSpellTraps, State.modifyPlayer, Side.other, Player.put_monsters, List.length_append,
-              List.length_cons, List.length_nil] <;>
-            unfold maxMonsters at * <;> omega
+              State.dropSpellTraps, State.modifyPlayer, Side.other, Player.put_monsters] <;>
+            exact fits_append_main rfl hl.2.2 (fits_of_sublist (List.Sublist.map _ (dropIdxs_sublist _ _ _)) hf)
         · contradiction
   · contradiction
 
 /-- 支付起动效果的代价（用掉「1 回合 1 次」、解放）不改变框架 -/
-theorem State.payCost_frame (s : State) (who : Side) (i : Nat) (use : Monster → Monster) (ts : List Nat) :
-    s.Frame (s.payCost who i use ts) := by
+theorem State.payCost_frame (s : State) (who : Side) (i : Nat) (use : Monster → Monster) (ts : List Nat)
+    (hu : ∀ m, (use m).zone = m.zone := by zone_tac) : s.Frame (s.payCost who i use ts) := by
   unfold State.payCost
   refine State.Frame.detach (State.Frame.toGrave (State.Frame.modifyPlayer (fun p => ⟨rfl, fun h => h, ?_⟩)
     (State.Frame.modifyPlayer (fun p => ⟨rfl, fun h => h, ?_⟩) (State.Frame.refl s))))
-  · have := length_pickIdxs_add_dropIdxs ts p.monsters 0
-    show (dropIdxs ts p.monsters).length ≤ p.monsters.length
-    omega
-  · simp [length_updateAt]
+  · exact List.Sublist.map _ (dropIdxs_sublist _ _ _)
+  · show (List.map Monster.zone (updateAt use p.monsters i)).Sublist _
+    rw [map_zone_updateAt hu]
+    exact List.Sublist.refl _
 
 theorem State.payIgn_frame (s : State) (i : Nat) (g : IgnAbility) (ts : List Nat) : s.Frame (s.payIgn i g ts) :=
   State.payCost_frame s .mine i g.use ts
@@ -818,11 +915,12 @@ theorem State.quickEffect_spec {s x : State} {i : Nat} {t : Option Target}
     · contradiction
   · contradiction
 
-/-- **同调、超量、连接召唤之后的局面**：只能在主要阶段；素材离场（框架不变）之后怪兽区有空位，
+/-- **同调、超量、连接召唤之后的局面**：只能在主要阶段；素材离场（框架不变）之后放得下（`placeOk`），
 把召唤的怪兽放进去，打开响应窗口 -/
-theorem State.extraSummon_post {s x : State} {i : Nat} {ts : List Nat} {d : Bool}
-    (h : s.extraSummon i ts d = some x) :
-    s.isMain = true ∧ ∃ (t : State) (m : Monster), s.Frame t ∧ t.me.monsters.length < maxMonsters ∧
+theorem State.extraSummon_post {s x : State} {i : Nat} {ts : List Nat} {d : Bool} {z : Zone}
+    (h : s.extraSummon i ts d z = some x) :
+    s.isMain = true ∧ ∃ (t : State) (m : Monster), s.Frame t ∧
+      (∃ os link, placeOk .mine t.me.monsters os link true m.zone = true) ∧
       x = ({ t.modifyPlayer .mine (fun p => { p with monsters := p.monsters ++ [m] }) with
         nextId := s.nextId + 1 } : State).openWindow (.special s.nextId) := by
   unfold State.extraSummon at h
@@ -834,31 +932,28 @@ theorem State.extraSummon_post {s x : State} {i : Nat} {ts : List Nat} {d : Bool
         · dsimp only at h
           split at h
           · rename_i hok
-            simp only [Bool.and_eq_true, decide_eq_true_eq] at hok
-            obtain ⟨⟨⟨⟨hinc, hall⟩, -⟩, -⟩, hroom⟩ := hok
-            have hr : (dropIdxs ts s.me.monsters).length < maxMonsters := by
-              rw [length_dropIdxs_of hinc hall]
-              exact hroom
+            simp only [Bool.and_eq_true] at hok
+            obtain ⟨-, hroom⟩ := hok
             have h1 : s.Frame (s.modifyPlayer .mine fun p =>
                 { p with extra := p.extra.eraseIdx i, monsters := dropIdxs ts p.monsters }) :=
-              State.Frame.modifyPlayer (fun p => ⟨rfl, id, length_dropIdxs_le _ _ _⟩) (State.Frame.refl s)
+              State.Frame.modifyPlayer (fun p => ⟨rfl, id, List.Sublist.map _ (dropIdxs_sublist _ _ _)⟩) (State.Frame.refl s)
             simp only [Option.some.injEq] at h
             subst h
             refine ⟨hmain, _, _, ?_, ?_, rfl⟩
             · split
               · exact State.Frame.detach h1
               · exact State.Frame.missTiming (State.Frame.detach (State.Frame.toGrave h1))
-            · split <;> exact hr
+            · split <;> exact ⟨_, _, hroom⟩
           · contradiction
         · contradiction
       · contradiction
     · contradiction
   · contradiction
 
-theorem State.extraSummon_keeps {s x : State} {i : Nat} {ts : List Nat} {d : Bool}
-    (h : s.extraSummon i ts d = some x) : s.Keeps x := by
-  obtain ⟨-, t, m, hf, hlt, rfl⟩ := State.extraSummon_post h
-  exact (State.Frame.addMonster (who := .mine) (m := m) (n := s.nextId + 1) hf hlt).toKeeps.trans
+theorem State.extraSummon_keeps {s x : State} {i : Nat} {ts : List Nat} {d : Bool} {z : Zone}
+    (h : s.extraSummon i ts d z = some x) : s.Keeps x := by
+  obtain ⟨-, t, m, hf, ⟨os, link, hok⟩, rfl⟩ := State.extraSummon_post h
+  exact (State.Frame.addMonster (who := .mine) (m := m) (n := s.nextId + 1) hf hok).toKeeps.trans
     (State.Keeps.of_eq rfl rfl rfl rfl)
 
 theorem State.changePosition_keeps {s x : State} {i : Nat} (h : s.changePosition i = some x) :
@@ -876,7 +971,7 @@ theorem State.changePosition_keeps {s x : State} {i : Nat} (h : s.changePosition
           { p with monsters := updateAt (fun m => { m with pos := m.pos.flip, posChanged := true }) p.monsters i }) :=
         by
           refine (State.Frame.modifyPlayer ?_ (State.Frame.refl s)).toKeeps
-          intro p; exact ⟨rfl, fun h => h, by simp [length_updateAt]⟩
+          intro p; exact ⟨rfl, fun h => h, sublist_zone_updateAt _ _⟩
       split
       · exact h1.trans (State.Keeps.of_eq rfl rfl rfl rfl)
       · exact h1
@@ -902,7 +997,7 @@ theorem State.attack_keeps {s x : State} {i : Nat} {t : Option Nat} (h : s.attac
               { p with monsters := updateAt (fun m => { m with attacks := m.attacks + 1 }) p.monsters i }) :=
             by
               refine (State.Frame.modifyPlayer ?_ (State.Frame.refl s)).toKeeps
-              intro p; exact ⟨rfl, fun h => h, by simp [length_updateAt]⟩
+              intro p; exact ⟨rfl, fun h => h, sublist_zone_updateAt _ _⟩
           exact h1.ctrl _ _ _ _ _
         · contradiction
       · contradiction
@@ -932,8 +1027,8 @@ structure State.StepFacts (a : Action) (s t : State) : Prop where
   cannotAttack : s.me.cannotAttack = true → t.me.cannotAttack = true
   /-- 宣言攻击：只能在战斗阶段，并且没有被「不能宣言攻击」限制 -/
   attack : a.isAttack = true → s.phase = .battle ∧ s.me.cannotAttack = false
-  meMonsters : s.me.monsters.length ≤ maxMonsters → t.me.monsters.length ≤ maxMonsters
-  oppMonsters : s.opp.monsters.length ≤ maxMonsters → t.opp.monsters.length ≤ maxMonsters
+  meMonsters : s.me.Fits → t.me.Fits
+  oppMonsters : s.opp.Fits → t.opp.Fits
 
 theorem State.Keeps.facts {s t : State} {a : Action} (h : s.Keeps t) (hs : a.isNormalSummon = false)
     (ha : a.isAttack = false) : State.StepFacts a s t where
@@ -954,7 +1049,7 @@ theorem State.summon_stepFacts {s x : State} {a : Action} {i : Nat} {ts : List N
     State.StepFacts a s x := by
   obtain ⟨h1, h2, h3, h4, h5, h6, h7⟩ := State.normalSummon_facts h
   exact ⟨h1, Or.inl h2, fun h => by rw [ha] at h; contradiction, fun _ => ⟨h3, h4⟩,
-    fun h => h5 ▸ h, fun h => by rw [hb] at h; contradiction, fun _ => h6, fun h => h7 ▸ h⟩
+    fun h => h5 ▸ h, fun h => by rw [hb] at h; contradiction, h6, fun h => by unfold Player.Fits; rw [h7]; exact h⟩
 
 theorem State.Keeps.afterPend {s t : State} (h : s.Keeps t) : s.Keeps t.afterPend := by
   unfold State.afterPend
@@ -1172,10 +1267,10 @@ theorem State.cannotAttack_no_attack {s t : State} {as : List Action} (h : s.run
         contradiction
     · exact ih hr (hfa.cannotAttack hc) b hb
 
-/-- **怪兽区最多 5 只**：一开始双方都不超过 5 只的话，怎么打（连锁、陷阱、苏生）都不会超过 -/
-theorem State.run_monsters_le {s t : State} {as : List Action} (h : s.run as = some t)
-    (h1 : s.me.monsters.length ≤ maxMonsters) (h2 : s.opp.monsters.length ≤ maxMonsters) :
-    t.me.monsters.length ≤ maxMonsters ∧ t.opp.monsters.length ≤ maxMonsters := by
+/-- **怪兽区放得下**：一开始双方的主要怪兽区都不超过 5 只、额外怪兽区都最多用 1 个的话，
+怎么打（连锁、陷阱、苏生、额外卡组的召唤）都不会超过 -/
+theorem State.run_fits {s t : State} {as : List Action} (h : s.run as = some t)
+    (h1 : s.me.Fits) (h2 : s.opp.Fits) : t.me.Fits ∧ t.opp.Fits := by
   induction as generalizing s with
   | nil =>
     simp only [State.run, Option.some.injEq] at h
@@ -3057,11 +3152,12 @@ theorem State.direct_attack_cond {s s' : State} {i : Nat} (h : s.step (.attack i
 
 /-- 同调、超量、连接召唤合法的话：额外卡组的那张卡是有召唤条件的怪兽，素材的编号从小到大，
 素材满足召唤条件（`ExtraKind.matsOk`），连接怪兽不是守备表示 -/
-theorem State.extraSummon_ok {s x : State} {i : Nat} {ts : List Nat} {d : Bool}
-    (h : s.extraSummon i ts d = some x) :
+theorem State.extraSummon_ok {s x : State} {i : Nat} {ts : List Nat} {d : Bool} {z : Zone}
+    (h : s.extraSummon i ts d z = some x) :
     ∃ c spec k, s.me.extra[i]? = some c ∧ c.kind = .monster spec ∧ spec.extra = some k ∧
       strictlyIncreasing ts = true ∧ k.matsOk spec (pickIdxs ts s.me.monsters) = true ∧
-      (d && spec.isLink) = false := by
+      (d && spec.isLink) = false ∧
+      placeOk .mine (dropIdxs ts s.me.monsters) s.opp.monsters spec.isLink true z = true := by
   unfold State.extraSummon at h
   split at h
   · split at h
@@ -3073,8 +3169,8 @@ theorem State.extraSummon_ok {s x : State} {i : Nat} {ts : List Nat} {d : Bool}
           dsimp only at h
           split at h
           · rename_i hok
-            simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at hok
-            exact ⟨c, spec, k, hc, hk, hx, hok.1.1.1.1, hok.1.1.2, hok.1.2⟩
+            simp only [Bool.and_eq_true, Bool.not_eq_true'] at hok
+            exact ⟨c, spec, k, hc, hk, hx, hok.1.1.1.1, hok.1.1.2, hok.1.2, hok.2⟩
           · contradiction
         · contradiction
       · contradiction
@@ -3083,8 +3179,8 @@ theorem State.extraSummon_ok {s x : State} {i : Nat} {ts : List Nat} {d : Bool}
 
 /-- **同调、超量、连接召唤的时机**：只能在自己的主要阶段、开放状态（没有响应窗口、没有待处理的诱发效果、
 自己有优先权）下进行；召唤之后打开响应窗口（`Event.special`），连锁不变 -/
-theorem State.extraSummon_open {s s' : State} {i : Nat} {ts : List Nat} {d : Bool}
-    (h : s.step (.extraSummon i ts d) = some s') :
+theorem State.extraSummon_open {s s' : State} {i : Nat} {ts : List Nat} {d : Bool} {z : Zone}
+    (h : s.step (.extraSummon i ts d z) = some s') :
     s.isMain = true ∧ s.window = none ∧ s.pending = [] ∧ s.priority = .mine ∧
       s'.window = some (.special s.nextId) ∧ s'.chain = s.chain := by
   obtain ⟨hp, hw, hpr, hc⟩ := State.stepCore_turn (State.step_core h) rfl
@@ -3092,26 +3188,27 @@ theorem State.extraSummon_open {s s' : State} {i : Nat} {ts : List Nat} {d : Boo
   exact ⟨hm, hw, hp, hpr, rfl, hf.chain⟩
 
 /-- 召唤额外卡组的第 `i` 张卡（召唤条件 `k`）：素材满足召唤条件 -/
-theorem State.extraSummon_kind {s s' : State} {i : Nat} {ts : List Nat} {d : Bool} {c : Card}
+theorem State.extraSummon_kind {s s' : State} {i : Nat} {ts : List Nat} {d : Bool} {z : Zone} {c : Card}
     {spec : MonsterSpec} {k : ExtraKind}
-    (h : s.step (.extraSummon i ts d) = some s') (hc : s.me.extra[i]? = some c) (hk : c.kind = .monster spec)
+    (h : s.step (.extraSummon i ts d z) = some s') (hc : s.me.extra[i]? = some c) (hk : c.kind = .monster spec)
     (hx : spec.extra = some k) :
-    strictlyIncreasing ts = true ∧ k.matsOk spec (pickIdxs ts s.me.monsters) = true ∧ (d && spec.isLink) = false := by
+    strictlyIncreasing ts = true ∧ k.matsOk spec (pickIdxs ts s.me.monsters) = true ∧ (d && spec.isLink) = false ∧
+      placeOk .mine (dropIdxs ts s.me.monsters) s.opp.monsters spec.isLink true z = true := by
   obtain ⟨-, -, -, hc'⟩ := State.stepCore_turn (State.step_core h) rfl
-  obtain ⟨c', spec', k', hc2, hk2, hx2, h1, h2, h3⟩ := State.extraSummon_ok hc'
+  obtain ⟨c', spec', k', hc2, hk2, hx2, h1, h2, h3, h4⟩ := State.extraSummon_ok hc'
   rw [hc] at hc2
   cases hc2
   rw [hk] at hk2
   cases hk2
   rw [hx] at hx2
   cases hx2
-  exact ⟨h1, h2, h3⟩
+  exact ⟨h1, h2, h3, h4⟩
 
 /-- **同调召唤的素材**：都是自己场上表侧表示、有等级的怪兽；正好 1 只调整，调整以外的怪兽至少 1 只；
 等级合计等于同调怪兽的等级 -/
-theorem State.synchro_materials {s s' : State} {i : Nat} {ts : List Nat} {d : Bool} {c : Card}
+theorem State.synchro_materials {s s' : State} {i : Nat} {ts : List Nat} {d : Bool} {z : Zone} {c : Card}
     {spec : MonsterSpec} {tf nf : CardFilter} {more : Bool}
-    (h : s.step (.extraSummon i ts d) = some s') (hc : s.me.extra[i]? = some c) (hk : c.kind = .monster spec)
+    (h : s.step (.extraSummon i ts d z) = some s') (hc : s.me.extra[i]? = some c) (hk : c.kind = .monster spec)
     (hx : spec.extra = some (.synchro tf nf more)) :
     (∀ m ∈ pickIdxs ts s.me.monsters, m.faceUp = true ∧ m.spec.hasLevel = true) ∧
       ((pickIdxs ts s.me.monsters).filter (·.spec.tuner)).length = 1 ∧
@@ -3124,9 +3221,9 @@ theorem State.synchro_materials {s s' : State} {i : Nat} {ts : List Nat} {d : Bo
 
 /-- **超量召唤的素材**：都是自己场上表侧表示的怪兽，等级都等于召唤条件上写的等级（没有等级的超量、连接怪兽不行）；
 数量至少是 `n`（「`n` 只」的话正好 `n` 只） -/
-theorem State.xyz_materials {s s' : State} {i : Nat} {ts : List Nat} {d : Bool} {c : Card}
+theorem State.xyz_materials {s s' : State} {i : Nat} {ts : List Nat} {d : Bool} {z : Zone} {c : Card}
     {spec : MonsterSpec} {r l n : Nat} {more : Bool} {f : CardFilter}
-    (h : s.step (.extraSummon i ts d) = some s') (hc : s.me.extra[i]? = some c) (hk : c.kind = .monster spec)
+    (h : s.step (.extraSummon i ts d z) = some s') (hc : s.me.extra[i]? = some c) (hk : c.kind = .monster spec)
     (hx : spec.extra = some (.xyz r l n more f)) :
     (∀ m ∈ pickIdxs ts s.me.monsters, m.faceUp = true ∧ m.spec.hasLevel = true ∧ m.spec.level = l) ∧
       n ≤ (pickIdxs ts s.me.monsters).length ∧ (more = false → (pickIdxs ts s.me.monsters).length = n) := by
@@ -3140,9 +3237,9 @@ theorem State.xyz_materials {s s' : State} {i : Nat} {ts : List Nat} {d : Bool} 
     simpa using hn
 
 /-- **超量素材**：超量召唤的素材不送去墓地，放在超量怪兽下面（`Monster.xyzMats`，记着持有者） -/
-theorem State.xyz_overlay {s s' : State} {i : Nat} {ts : List Nat} {d : Bool} {c : Card}
+theorem State.xyz_overlay {s s' : State} {i : Nat} {ts : List Nat} {d : Bool} {z : Zone} {c : Card}
     {spec : MonsterSpec} {r l n : Nat} {more : Bool} {f : CardFilter}
-    (h : s.step (.extraSummon i ts d) = some s') (hc : s.me.extra[i]? = some c) (hk : c.kind = .monster spec)
+    (h : s.step (.extraSummon i ts d z) = some s') (hc : s.me.extra[i]? = some c) (hk : c.kind = .monster spec)
     (hx : spec.extra = some (.xyz r l n more f)) :
     ∃ m, s'.me.monsters.getLast? = some m ∧ m.id = s.nextId ∧ m.spec = spec ∧
       m.xyzMats = (pickIdxs ts s.me.monsters).map fun m => (m.toCard, m.foreign) := by
@@ -3153,11 +3250,79 @@ theorem State.xyz_overlay {s s' : State} {i : Nat} {ts : List Nat} {d : Bool} {c
     · simp only [Option.some.injEq] at hc'
       subst hc'
       refine ⟨{ id := s.nextId, name := c.name, spec, series := c.series, pos := if d then .defense else .attack,
-                summoned := true, xyzMats := (pickIdxs ts s.me.monsters).map fun m => (m.toCard, m.foreign) },
+                summoned := true, zone := z,
+                xyzMats := (pickIdxs ts s.me.monsters).map fun m => (m.toCard, m.foreign) },
         ?_, rfl, rfl, rfl⟩
       simp [State.openWindow, State.modifyPlayer]
     · contradiction
   · contradiction
+
+/-! ## 额外怪兽区和连接标记 -/
+
+/-- `placeOk` 说的是什么 -/
+theorem placeOk_cases {side : Side} {ms os : List Monster} {link extra : Bool} {z : Zone}
+    (h : placeOk side ms os link extra z = true) :
+    (z = .main ∧ link = false ∧ mainCount ms < maxMonsters) ∨
+    (∃ c, z = .col c ∧ link = true ∧ c < maxMonsters ∧ mainCount ms < maxMonsters ∧
+      (∀ m ∈ ms, m.zone ≠ .col c) ∧ (extra = true → c ∈ linkedCols side ms os)) ∨
+    (∃ r, z = .emz r ∧ extra = true ∧ emzCount ms = 0 ∧ ∀ m ∈ os, m.zone ≠ .emz r) := by
+  cases z with
+  | main =>
+    simp only [placeOk, Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq] at h
+    exact Or.inl ⟨rfl, h.1, h.2⟩
+  | col c =>
+    simp only [placeOk, Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true', List.any_eq_false, beq_iff_eq,
+      Bool.or_eq_true, List.contains_iff_mem] at h
+    obtain ⟨⟨⟨⟨hl, hc⟩, hm⟩, hn⟩, he⟩ := h
+    refine Or.inr (Or.inl ⟨c, rfl, hl, hc, hm, fun m hm' => by simpa using hn m hm', fun hx => ?_⟩)
+    rw [hx] at he
+    simpa using he
+  | emz r =>
+    simp only [placeOk, Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true', List.any_eq_false] at h
+    obtain ⟨⟨he, hz⟩, ho⟩ := h
+    exact Or.inr (Or.inr ⟨r, rfl, he, hz, fun m hm => by simpa using ho m hm⟩)
+
+/-- **额外卡组的怪兽放在哪里**（素材离场之后看，`dropIdxs ts s.me.monsters` 是剩下的自己的怪兽）：
+同调、超量怪兽放在主要怪兽区（还有空位）或者额外怪兽区；连接怪兽放在额外怪兽区，或者主要怪兽区里
+有连接标记指着的一格（自己的连接怪兽的左右、下面的连接标记，对方额外怪兽区的连接怪兽上面的连接标记；
+作为素材离场的连接怪兽的不算），那一格没有别的连接怪兽。
+放在额外怪兽区的话：自己没有在用额外怪兽区（每人最多用 1 个），对方也没有在用那一个 -/
+theorem State.extraSummon_zone {s s' : State} {i : Nat} {ts : List Nat} {d : Bool} {z : Zone} {c : Card}
+    {spec : MonsterSpec} {k : ExtraKind}
+    (h : s.step (.extraSummon i ts d z) = some s') (hc : s.me.extra[i]? = some c) (hk : c.kind = .monster spec)
+    (hx : spec.extra = some k) :
+    (z = .main ∧ spec.isLink = false ∧ mainCount (dropIdxs ts s.me.monsters) < maxMonsters) ∨
+    (∃ col, z = .col col ∧ spec.isLink = true ∧ col < maxMonsters ∧
+      mainCount (dropIdxs ts s.me.monsters) < maxMonsters ∧ (∀ m ∈ dropIdxs ts s.me.monsters, m.zone ≠ .col col) ∧
+      col ∈ linkedCols .mine (dropIdxs ts s.me.monsters) s.opp.monsters) ∨
+    (∃ r, z = .emz r ∧ emzCount (dropIdxs ts s.me.monsters) = 0 ∧ ∀ m ∈ s.opp.monsters, m.zone ≠ .emz r) := by
+  obtain ⟨-, -, -, hz⟩ := State.extraSummon_kind h hc hk hx
+  rcases placeOk_cases hz with ⟨h1, h2, h3⟩ | ⟨col, h1, h2, h3, h4, h5, h6⟩ | ⟨r, h1, -, h3, h4⟩
+  · exact Or.inl ⟨h1, h2, h3⟩
+  · exact Or.inr (Or.inl ⟨col, h1, h2, h3, h4, h5, h6 rfl⟩)
+  · exact Or.inr (Or.inr ⟨r, h1, h3, h4⟩)
+
+/-- **从墓地特殊召唤放在主要怪兽区**：死者苏生这类效果发动时选好位置，不能是额外怪兽区；
+连接怪兽选主要怪兽区里没有别的连接怪兽的一格（不用有连接标记指着），其他怪兽不选格子；主要怪兽区要有空位 -/
+theorem State.reborn_zone {s : State} {who side : Side} {own : Bool} {i : Nat} {z : Zone} {r : Option Ref}
+    (h : s.refFor who (.reborn own) (some (.grave side i z)) = some r) :
+    ∃ c, (s.player side).grave[i]? = some c ∧ mainCount (s.player who).monsters < maxMonsters ∧
+      ((z = .main ∧ c.isLink = false) ∨
+        ∃ col, z = .col col ∧ c.isLink = true ∧ col < maxMonsters ∧ ∀ m ∈ (s.player who).monsters, m.zone ≠ .col col) := by
+  simp only [State.refFor] at h
+  cases hc : (s.player side).grave[i]? with
+  | none => simp [hc] at h
+  | some c =>
+    rw [hc] at h
+    simp only at h
+    split at h
+    · rename_i hok
+      simp only [Bool.and_eq_true] at hok
+      rcases placeOk_cases hok.2 with ⟨h1, h2, h3⟩ | ⟨col, h1, h2, h3, h4, h5, -⟩ | ⟨r, -, h2, -⟩
+      · exact ⟨c, rfl, h3, Or.inl ⟨h1, h2⟩⟩
+      · exact ⟨c, rfl, h4, Or.inr ⟨col, h1, h2, h3, h5⟩⟩
+      · contradiction
+    · contradiction
 
 /-- 连接召唤：每只素材至少算 1 个，所以素材的数量不超过连接标记 -/
 theorem linkSum_length : ∀ (rs : List Nat) (n : Nat), linkSum rs n = true → rs.length ≤ n
@@ -3174,15 +3339,15 @@ theorem linkSum_length : ∀ (rs : List Nat) (n : Nat), linkSum rs n = true → 
 
 /-- **连接召唤的素材**：连接怪兽总是表侧攻击表示；素材都是自己场上表侧表示、满足条件的怪兽，
 数量满足召唤条件；素材数合计（连接怪兽可以算作和连接标记一样多）正好是连接标记，素材的数量不超过连接标记 -/
-theorem State.link_materials {s s' : State} {i : Nat} {ts : List Nat} {d : Bool} {c : Card}
-    {spec : MonsterSpec} {r n : Nat} {more : Bool} {f : CardFilter}
-    (h : s.step (.extraSummon i ts d) = some s') (hc : s.me.extra[i]? = some c) (hk : c.kind = .monster spec)
-    (hx : spec.extra = some (.link r n more f)) :
+theorem State.link_materials {s s' : State} {i : Nat} {ts : List Nat} {d : Bool} {z : Zone} {c : Card}
+    {spec : MonsterSpec} {as : List Arrow} {n : Nat} {more : Bool} {f : CardFilter}
+    (h : s.step (.extraSummon i ts d z) = some s') (hc : s.me.extra[i]? = some c) (hk : c.kind = .monster spec)
+    (hx : spec.extra = some (.link as n more f)) :
     d = false ∧ (∀ m ∈ pickIdxs ts s.me.monsters, m.faceUp = true ∧ f.matches m.toCard = true) ∧
       n ≤ (pickIdxs ts s.me.monsters).length ∧ (more = false → (pickIdxs ts s.me.monsters).length = n) ∧
-      linkSum ((pickIdxs ts s.me.monsters).map (·.spec.linkRating)) r = true ∧
-      (pickIdxs ts s.me.monsters).length ≤ r := by
-  obtain ⟨-, hok, hd⟩ := State.extraSummon_kind h hc hk hx
+      linkSum ((pickIdxs ts s.me.monsters).map (·.spec.linkRating)) as.length = true ∧
+      (pickIdxs ts s.me.monsters).length ≤ as.length := by
+  obtain ⟨-, hok, hd, -⟩ := State.extraSummon_kind h hc hk hx
   have hl : spec.isLink = true := by simp [MonsterSpec.isLink, hx]
   rw [hl, Bool.and_true] at hd
   simp only [ExtraKind.matsOk, Bool.and_eq_true, List.all_eq_true] at hok
@@ -3254,15 +3419,15 @@ theorem matchMats_length : ∀ (fs : List CardFilter) (cs : List Card), matchMat
 
 /-- **融合召唤的素材**：融合召唤的怪兽满足融合魔法的条件；素材正好是融合怪兽卡上写的那些，一张对一个
 （手卡的素材加上场上的素材正好那么多张）；瞬间融合这类只用场上怪兽的融合（`h` 为假）不用手卡；
-场上的素材离场之后怪兽区有空位 -/
+场上的素材离场之后放得下：主要怪兽区（`.main`）或者额外怪兽区（`placeOk`） -/
 theorem State.fusionOk_spec {s : State} {who : Side} {f : CardFilter} {h : Bool} {i : Nat} {hs fs : List Nat}
-    (hok : s.fusionOk who f h i hs fs = true) :
+    {z : Zone} (hok : s.fusionOk who f h i hs fs z = true) :
     ∃ c spec slots, (s.player who).extra[i]? = some c ∧ c.kind = .monster spec ∧
       spec.extra = some (.fusion slots) ∧ f.matches c = true ∧ (h = false → hs = []) ∧
       hs.length + fs.length = slots.length ∧
       matchMats slots (pickIdxs hs (s.player who).hand ++ (pickIdxs fs (s.player who).monsters).map Monster.toCard)
         = true ∧
-      (dropIdxs fs (s.player who).monsters).length < maxMonsters := by
+      placeOk who (dropIdxs fs (s.player who).monsters) (s.player who.other).monsters false true z = true := by
   have hroom := State.fusionOk_room hok
   unfold State.fusionOk at hok
   dsimp only at hok

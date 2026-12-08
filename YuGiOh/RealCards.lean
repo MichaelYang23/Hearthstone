@@ -4113,29 +4113,29 @@ def gagagigoTheRisen : Card :=
 def gemKnightPearl : Card :=
   { name := "宝石骑士·珍珠", kind := .monster { level := 0, atk := 2600, dfn := 1900, race := .rock, attr := .earth, extra := some (.xyz 4 4 2 false {}) }, series := ["Gem-", "Gem-Knight"] }
 
-/-- 电影之骑士 盖亚剑士（Gaia Saber, the Lightning Shadow）· 地属性 · 机械族 · LINK-3 · 攻 2600 · 连接怪兽 · 密码 67598234
+/-- 电影之骑士 盖亚剑士（Gaia Saber, the Lightning Shadow）· 地属性 · 机械族 · LINK-3（⬅⬇➡） · 攻 2600 · 连接怪兽 · 密码 67598234
 
 怪兽2只以上
 
 2+ monsters -/
 def gaiaSaberTheLightningShadow : Card :=
-  { name := "电影之骑士 盖亚剑士", kind := .monster { level := 0, atk := 2600, dfn := 0, race := .machine, attr := .earth, extra := some (.link 3 2 true {}) }, series := ["Gaia Knight", "Saber"] }
+  { name := "电影之骑士 盖亚剑士", kind := .monster { level := 0, atk := 2600, dfn := 0, race := .machine, attr := .earth, extra := some (.link [.left, .bottom, .right] 2 true {}) }, series := ["Gaia Knight", "Saber"] }
 
-/-- LAN喙嘴龙（LANphorhynchus）· 光属性 · 电子界族 · LINK-2 · 攻 1200 · 连接怪兽 · 密码 77637979
+/-- LAN喙嘴龙（LANphorhynchus）· 光属性 · 电子界族 · LINK-2（↙↘） · 攻 1200 · 连接怪兽 · 密码 77637979
 
 怪兽2只
 
 2 monsters -/
 def lANphorhynchus : Card :=
-  { name := "LAN喙嘴龙", kind := .monster { level := 0, atk := 1200, dfn := 0, race := .cyberse, attr := .light, extra := some (.link 2 2 false {}) } }
+  { name := "LAN喙嘴龙", kind := .monster { level := 0, atk := 1200, dfn := 0, race := .cyberse, attr := .light, extra := some (.link [.bottomLeft, .bottomRight] 2 false {}) } }
 
-/-- 流量幽灵（Traffic Ghost）· 暗属性 · 电子界族 · LINK-3 · 攻 1800 · 连接怪兽 · 密码 41248270
+/-- 流量幽灵（Traffic Ghost）· 暗属性 · 电子界族 · LINK-3（↙⬇↘） · 攻 1800 · 连接怪兽 · 密码 41248270
 
 怪兽3只
 
 3 monsters -/
 def trafficGhost : Card :=
-  { name := "流量幽灵", kind := .monster { level := 0, atk := 1800, dfn := 0, race := .cyberse, attr := .dark, extra := some (.link 3 3 false {}) } }
+  { name := "流量幽灵", kind := .monster { level := 0, atk := 1800, dfn := 0, race := .cyberse, attr := .dark, extra := some (.link [.bottomLeft, .bottom, .bottomRight] 3 false {}) } }
 
 /-! ## 魔法 -/
 

@@ -96,6 +96,12 @@
     超量素材放在超量怪兽下面（`Monster.xyzMats`），不送去墓地，超量怪兽离场时（除外也一样）送去持有者的墓地；
   * 超量怪兽和连接怪兽没有等级（`MonsterSpec.hasLevel`），按等级选的效果、同调和超量召唤都选不到；
     连接怪兽总是攻击表示：不能守备表示特殊召唤，不能改变表示形式，不能变成里侧表示；
+* **额外怪兽区和连接标记**（`Zone`、`placeOk`）：每一方有 5 个主要怪兽区，两个额外怪兽区在双方之间，
+  一方同时最多用一个，对手在用的那一个不能用。从额外卡组特殊召唤的融合、同调、超量怪兽放在主要怪兽区或者额外怪兽区；
+  连接怪兽放在额外怪兽区，或者连接标记指着的主要怪兽区（`linkedCols`：自己主要怪兽区的连接怪兽向左右指，
+  额外怪兽区的连接怪兽向左下、下、右下指自己这一边，向左上、上、右上指对手那一边；`Arrow`）。
+  素材先离场再放，所以素材的连接标记不算。从墓地、卡组、手卡特殊召唤和通常召唤的怪兽只能放在主要怪兽区
+  （从墓地特殊召唤的连接怪兽也可以放在没有被连接标记指着的格子）。一方的主要怪兽区最多 5 只；
 * 先攻玩家的第一个回合不能进行战斗阶段；
 * 一方的基本分（LP）变成 0 就输了，即使是在连锁结算的途中。
 
@@ -107,7 +113,9 @@
 
 ## 简化（和真实游戏的差别）
 
-* 怪兽区、魔法与陷阱区只记录卡的顺序，不记录在第几格；回合玩家这回合不盖放魔法陷阱卡，
+* 魔法与陷阱区只记录卡的顺序，不记录在第几格；怪兽区只记录连接怪兽在第几格（`Zone.col`）和哪只怪兽在额外怪兽区，
+  其他怪兽在主要怪兽区不记在第几格（`Zone.main`），相当于它们的格子可以事后再选，总能让出连接怪兽要放的格子。
+  回合玩家这回合不盖放魔法陷阱卡，
   场上盖放的卡都是上一回合以前盖放的，所以都可以发动。
 * 发动的魔法陷阱卡离开手卡或魔法与陷阱区，放在连锁上，结算之后送去墓地（留在场上的卡结算之后再表侧表示
   放回场上，编号不变）；所以还在连锁上的卡不能被当作对象，比如不能对着发动中的永续陷阱连锁旋风。
@@ -131,8 +139,8 @@
   （`Effect.safe`：不收录变成里侧表示、特殊召唤这类效果），这样一回合里能发动的次数有限（见 `TurnBound.lean`）。
   「表侧表示在场上只能使用 1 次」（雷魔神-桑迦）当作「1 回合 1 次」处理（只建模一个回合，它离场或者变成里侧表示
   之后再回来是一张新的卡，两者一样）；一只怪兽最多一个诱发即时效果，和起动效果共用「1 回合 1 次」的记录。
-* 额外卡组：没有额外怪兽区和连接标记的方向，额外卡组的怪兽和其他怪兽一样放在怪兽区（最多 5 只）。
-  额外卡组的怪兽在墓地里的话当作是正规召唤过的（可以被死者苏生特殊召唤）。不收录要取除超量素材的效果，
+* 额外卡组：连接标记只用来决定连接怪兽能放在哪一格（没有「互相连接」「连接状态」的效果，也没有额外连接）。
+  死者苏生特殊召唤连接怪兽时，放在第几格在发动时就选好。额外卡组的怪兽在墓地里的话当作是正规召唤过的（可以被死者苏生特殊召唤）。不收录要取除超量素材的效果，
   也不收录代替融合素材、用墓地的怪兽作为素材的融合魔法；瞬间融合「结束阶段破坏」的部分在建模的回合之外。
   连接怪兽的守备力当作 0（它们不会守备表示，用不到）。残局不把额外卡组的怪兽放进卡组和手卡
   （通常召唤和从卡组、手卡特殊召唤的效果不检查这一点）。
@@ -142,7 +150,7 @@
 
 namespace YuGiOh
 
-/-- 怪兽区最多 5 只怪兽（不考虑额外怪兽区） -/
+/-- 主要怪兽区有 5 格（额外怪兽区另算，见 `Zone`） -/
 def maxMonsters : Nat := 5
 
 /-- 哪一方：回合玩家（`mine`）或对手（`opp`） -/
@@ -453,6 +461,18 @@ inductive Cost where
   | discard
   deriving Repr, DecidableEq
 
+/-- 连接怪兽的连接标记指的方向（从这只怪兽的控制者看：上是对方那一边） -/
+inductive Arrow where
+  | topLeft
+  | top
+  | topRight
+  | left
+  | right
+  | bottomLeft
+  | bottom
+  | bottomRight
+  deriving Repr, DecidableEq
+
 /-- 额外卡组的怪兽的种类和召唤条件（素材）。素材的条件 `CardFilter` 对场上的怪兽看的是卡上原本的数值
 （`Monster.toCard`）；超量怪兽、连接怪兽没有等级（`MonsterSpec.level` 是 0，见 `MonsterSpec.hasLevel`） -/
 inductive ExtraKind where
@@ -465,9 +485,10 @@ inductive ExtraKind where
   /-- 超量怪兽：阶级 `rank`；素材是 `n` 只（`more` 为真时 `n` 只以上）等级 `level`、满足 `f` 的怪兽。
   素材不送去墓地，放在这只怪兽下面（`Monster.xyzMats`） -/
   | xyz (rank level n : Nat) (more : Bool) (f : CardFilter)
-  /-- 连接怪兽：连接标记 `rating`；素材是 `n` 只（`more` 为真时 `n` 只以上）满足 `f` 的怪兽，
-  每只算 1 个素材，连接怪兽也可以算作和它的连接标记一样多的素材，合计等于 `rating` -/
-  | link (rating n : Nat) (more : Bool) (f : CardFilter)
+  /-- 连接怪兽：连接标记的方向 `arrows`（连接标记的数量 `MonsterSpec.linkRating` 就是方向的个数）；
+  素材是 `n` 只（`more` 为真时 `n` 只以上）满足 `f` 的怪兽，每只算 1 个素材，
+  连接怪兽也可以算作和它的连接标记一样多的素材，合计等于连接标记 -/
+  | link (arrows : List Arrow) (n : Nat) (more : Bool) (f : CardFilter)
   deriving Repr, DecidableEq
 
 /-- 怪兽卡的数值和能力 -/
@@ -539,6 +560,17 @@ structure Card where
   once : Bool := false
   deriving Repr, DecidableEq
 
+/-- 怪兽在场上的哪个格子。每一方有 5 个主要怪兽区；两个额外怪兽区在双方之间，
+左边的在回合玩家的第 1 格（从 0 数起）的上面、对手的第 3 格的上面，右边的在回合玩家的第 3 格、对手的第 1 格的上面 -/
+inductive Zone where
+  /-- 主要怪兽区，不记在第几格（不是连接怪兽的怪兽；见 `Basic.lean` 开头的「简化」） -/
+  | main
+  /-- 主要怪兽区的第 `c` 格（从控制者看从左往右，0～4）：连接怪兽 -/
+  | col (c : Nat)
+  /-- 额外怪兽区：`right` 为假是左边的，为真是右边的（都从回合玩家看） -/
+  | emz (right : Bool)
+  deriving Repr, DecidableEq
+
 /-- 场上的一只怪兽 -/
 structure Monster where
   /-- 编号：场上的每张卡有不同的编号，连锁上的卡用它记住对象（对象离场再回来就是另一张卡了） -/
@@ -567,6 +599,8 @@ structure Monster where
   /-- 超量素材：超量召唤时放在这只怪兽下面的卡，和它是不是对手持有的（`true`：用死者苏生从对方墓地特殊召唤的怪兽
   作为素材）。这只怪兽离场时它们送去持有者的墓地（不是「从场上送去墓地」） -/
   xyzMats : List (Card × Bool) := []
+  /-- 在哪个格子 -/
+  zone : Zone := .main
   deriving Repr, DecidableEq
 
 /-- 魔法与陷阱区里的一张卡：盖放的（都是上一回合以前盖放的，所以都可以发动），
@@ -660,14 +694,15 @@ inductive Event where
 inductive Ref where
   | monster (id : Nat)
   | spellTrap (id : Nat)
-  | grave (side : Side) (idx : Nat) (card : Card)
+  /-- 墓地的卡；特殊召唤的话放在 `zone` -/
+  | grave (side : Side) (idx : Nat) (card : Card) (zone : Zone := .main)
   | link (n : Nat) (who : Side) (mon : Option Nat)
   /-- 自己卡组（`fromDeck`）或手卡里的卡 `card`；特殊召唤的话，`defense` 为真时守备表示。
   结算时才选（见 `State.resolving`），选好之后马上处理 -/
   | card (fromDeck : Bool) (card : Card) (defense : Bool)
   /-- 融合召唤：额外卡组的第 `idx` 张卡，素材是第 `hand` 这几张手卡和自己怪兽区的第 `field` 这几只怪兽，
-  `defense` 为真时守备表示。结算时才选，选好之后马上处理 -/
-  | fusion (idx : Nat) (hand field : List Nat) (defense : Bool)
+  `defense` 为真时守备表示，放在 `zone`。结算时才选，选好之后马上处理 -/
+  | fusion (idx : Nat) (hand field : List Nat) (defense : Bool) (zone : Zone := .main)
   deriving Repr, DecidableEq
 
 /-- 怪兽的哪一种效果。「这个卡名的效果 1 回合只能使用 1 次」按发动的一方、卡名和是哪一种效果记
@@ -756,8 +791,9 @@ structure State where
 inductive Target where
   /-- `side` 一方怪兽区的第 `idx` 只怪兽（从 0 开始） -/
   | monster (side : Side) (idx : Nat)
-  /-- `side` 一方墓地的第 `idx` 张卡 -/
-  | grave (side : Side) (idx : Nat)
+  /-- `side` 一方墓地的第 `idx` 张卡；特殊召唤的话放在 `zone`（连接怪兽要选主要怪兽区的一格 `.col c`，
+  其他怪兽是 `.main`） -/
+  | grave (side : Side) (idx : Nat) (zone : Zone := .main)
   /-- `side` 一方魔法与陷阱区的第 `idx` 张卡 -/
   | spellTrap (side : Side) (idx : Nat)
   /-- 自己卡组的第 `idx` 张卡（特殊召唤的话，`defense` 为真时守备表示）；只在结算时选卡用 -/
@@ -765,8 +801,8 @@ inductive Target where
   /-- 自己的第 `idx` 张手卡；只在结算时选卡用 -/
   | hand (idx : Nat) (defense : Bool)
   /-- 融合召唤额外卡组的第 `idx` 张卡，素材是第 `hand` 这几张手卡（编号从小到大）和自己怪兽区的第 `field` 这几只怪兽
-  （编号从小到大），`defense` 为真时守备表示；只在结算时选卡用 -/
-  | fusion (idx : Nat) (hand field : List Nat) (defense : Bool)
+  （编号从小到大），`defense` 为真时守备表示，放在 `zone`（主要怪兽区 `.main` 或者额外怪兽区）；只在结算时选卡用 -/
+  | fusion (idx : Nat) (hand field : List Nat) (defense : Bool) (zone : Zone := .main)
   deriving Repr, DecidableEq
 
 /-- 有优先权的一方的一个动作 -/
@@ -801,8 +837,9 @@ inductive Action where
   /-- 有优先权的一方发动自己第 `idx` 只怪兽的诱发即时效果，对象是 `target`（支付代价**之后**的场上的位置） -/
   | quick (idx : Nat) (target : Option Target)
   /-- 同调、超量、连接召唤额外卡组的第 `idx` 张卡，素材是自己怪兽区的 `mats` 这几只怪兽（编号从小到大），
-  `defense` 为真时表侧守备表示（连接怪兽不行） -/
-  | extraSummon (idx : Nat) (mats : List Nat) (defense : Bool)
+  `defense` 为真时表侧守备表示（连接怪兽不行），放在 `zone`（同调、超量怪兽：主要怪兽区 `.main` 或者额外怪兽区；
+  连接怪兽：额外怪兽区，或者主要怪兽区里有连接标记指着的一格 `.col c`） -/
+  | extraSummon (idx : Nat) (mats : List Nat) (defense : Bool) (zone : Zone := .main)
   deriving Repr, DecidableEq
 
 /-! ## 小工具 -/
@@ -855,11 +892,11 @@ def Monster.faceUp (m : Monster) : Bool := m.pos != .faceDown
 def Monster.toCard (m : Monster) : Card := { name := m.name, kind := .monster m.spec, series := m.series }
 
 /-- 从卡摆出一只怪兽（摆残局用；不是这回合召唤的）。编号由 `State.setup` 统一分配。 -/
-def Card.toMonster (c : Card) (pos : Position := .attack) : Monster :=
+def Card.toMonster (c : Card) (pos : Position := .attack) (zone : Zone := .main) : Monster :=
   match c.kind with
-  | .monster spec => { name := c.name, spec, series := c.series, pos }
+  | .monster spec => { name := c.name, spec, series := c.series, pos, zone }
   | _ => { name := c.name, spec := { level := 0, atk := 0, dfn := 0, race := .warrior, attr := .earth },
-           series := c.series, pos }
+           series := c.series, pos, zone }
 
 /-- 盖放一张卡（摆残局用） -/
 def Card.toSet (c : Card) : SetCard := { card := c }
@@ -919,8 +956,29 @@ def MonsterSpec.isLink (m : MonsterSpec) : Bool :=
 /-- 连接怪兽的连接标记（其他怪兽是 0） -/
 def MonsterSpec.linkRating (m : MonsterSpec) : Nat :=
   match m.extra with
-  | some (.link r ..) => r
+  | some (.link as ..) => as.length
   | _ => 0
+
+/-- 连接怪兽的连接标记的方向（其他怪兽没有） -/
+def MonsterSpec.arrows (m : MonsterSpec) : List Arrow :=
+  match m.extra with
+  | some (.link as ..) => as
+  | _ => []
+
+/-- 连接怪兽卡 -/
+def Card.isLink (c : Card) : Bool :=
+  match c.kind with
+  | .monster spec => spec.isLink
+  | _ => false
+
+/-- 额外怪兽区 -/
+def Zone.isEmz : Zone → Bool
+  | .emz _ => true
+  | _ => false
+
+/-- 从墓地特殊召唤卡 `c` 时可以选的位置：连接怪兽选主要怪兽区的一格，其他怪兽不选格子 -/
+def Card.graveZones (c : Card) : List Zone :=
+  if c.isLink then (List.range maxMonsters).map Zone.col else [.main]
 
 /-- 融合怪兽的素材有几个（其他卡是 0） -/
 def Card.fusionSlots (c : Card) : Nat :=

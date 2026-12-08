@@ -1746,8 +1746,8 @@ theorem State.extraTail_budget {s s1 s2 : State} {m : Monster} {n k : Nat} {ev :
 
 /-- 同调、超量、连接召唤：怪兽离开额外卡组（-26），作为素材离场的怪兽诱发的效果不超过它们的潜力，
 召唤的怪兽最多 +22，响应窗口 +2 -/
-theorem State.extraSummon_budget {s x : State} {i : Nat} {ts : List Nat} {d : Bool}
-    (hw : s.window = none) (h : s.extraSummon i ts d = some x) : x.budget < s.budget := by
+theorem State.extraSummon_budget {s x : State} {i : Nat} {ts : List Nat} {d : Bool} {z : Zone}
+    (hw : s.window = none) (h : s.extraSummon i ts d z = some x) : x.budget < s.budget := by
   rw [State.open_budget hw]
   unfold State.extraSummon at h
   split at h
@@ -1822,7 +1822,7 @@ theorem State.turnAction_budget {s x : State} {a : Action} (hw : s.window = none
   | choose t => simp [State.turnAction] at h
   | quick i t => simp [State.turnAction] at h
   | ignite i ts t => exact State.ignite_budget hw h
-  | extraSummon i ts d => exact State.extraSummon_budget hw h
+  | extraSummon i ts d z => exact State.extraSummon_budget hw h
 
 /-- **每个合法动作（任何一方的）都让预算严格减少** -/
 theorem State.step_budget {s s' : State} {a : Action} (h : s.step a = some s') :
