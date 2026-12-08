@@ -36,7 +36,9 @@ def tweakModel (op : String) : Option (ValueModel → ValueModel) :=
 `smvalue-`、`smbase-` 是同一批数据上带符号约束学的（`signedModels`、`signedBase`）；
 `vscale<k>-`、`vdrop<i>.<j>-`、`vclip-` 是第 1 代系数的几种改法（`tweakModel`，对照实验用）；
 `pvalue-`、`pfull-` 是从成对的对局学的（`pairedModels`：全局特征，`pairedFull`：全部特征），
-`pbase-` 是对照：同一批对局只用最后赢没赢学的（`pairedBase`） -/
+`pbase-` 是对照：同一批对局只用最后赢没赢学的（`pairedBase`）；
+`dla` 是文献里的基线：2020 年比赛冠军的动态深度前瞻（`Sim.lean` 的 `dlaTurn`），
+`wdla` 是同样的搜索换成这个项目的局面评估（前面可以加 `pfull-` 等） -/
 partial def agentOf (name : String) : Option Agent :=
   if name.startsWith "v" && (name.splitOn "-").length > 1 &&
       (tweakModel ((name.splitOn "-")[0]!.drop 1).toString).isSome then
@@ -78,6 +80,8 @@ partial def agentOf (name : String) : Option Agent :=
   else
   match name.splitOn ":" with
   | ["greedy"] => some {}
+  | ["dla"] => some { level := .dla }
+  | ["wdla"] => some { level := .wdla }
   | ["search"] => some { level := .search }
   | ["search", k] => k.toNat?.map fun b => { level := .search, cfg := { beam := b } }
   | ["look"] => some { level := .look }

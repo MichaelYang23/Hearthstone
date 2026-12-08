@@ -825,6 +825,99 @@ def lookTurn (cfg : SearchCfg) (lc : LookCfg) (det : Det) :
 
 /-! ## AI 的种类 -/
 
+/-! ## 文献里的基线：动态深度的前瞻（Dynamic Lookahead）
+
+[Hearthstone AI Competition](https://hearthstoneai.github.io) 2020 年预组卡组赛道的冠军
+（Sebastian Miller，72.34%，见 [2020 年的结果](https://hearthstoneai.github.io/files/slides/2020-Results-Hearthstone-AI-Competition.pdf)；
+源代码在 [比赛网站的下载页](https://hearthstoneai.github.io/botdownloads.html)）。前三名都是这一类，
+都从 2019 年冠军 Tom Heimbrodt 的代码改来（「带启发式和可变深度的剪枝广度优先搜索」）。这里照着冠军的代码重写：
+
+* **一次只决定一个动作**：试每一个合法的动作，每个动作再往下穷举自己这一回合的动作，最多再走 `d` 步；
+  一个节点的值是「它自己的局面分」和「最好的子节点的值」中较大的那个（所以计划可以在任何地方停下）。
+  选值最高的动作（一样高时取第一个；「结束回合」排在第一个，它的值是结束回合以后的局面分），
+  在真实的局面里执行，再从头想下一个动作。
+* **深度看可以选的动作有几个**（包括结束回合）：少于 5 个再走 3 步，5 到 24 个再走 2 步，25 个以上再走 1 步。
+  没有计时器，这就是它控制计算量的唯一办法。
+* **局面分**（冠军的 `BetterScore`）：对手死了是最大值，自己死了是最小值，否则
+  `2·自己英雄的生命 − 3·对手英雄的生命 + 4·自己的随从数 − 6·对手的随从数 + Σ自己的随从(5·生命 + 6·攻击) − Σ对手的随从(9·生命 + 8·攻击)`。
+  英雄的生命不算护甲（比赛用的模拟器 SabberStone 里 `Health` 不含护甲）。
+* **不考虑对手**：不推演对手的回合，也不猜对手的牌。比赛的框架把对手的手牌和牌库换成什么也不做的假牌，
+  它就在这样的局面上模拟。这里的做法是：每次想之前把看不到的部分随机补全（`determinize`），
+  再去掉对手的奥秘（假牌不会触发），自己的牌库重新洗（不偷看抽到什么）。
+* 有随机的动作只模拟一次（抽一个结果）；没有斩杀搜索（对手死了是最大值，穷举时自然会找到短的斩杀）。
+
+和原版的差别：这里的合法动作是 `aiActions` 里合法的那些（随从只放在最右边）；发现按它的局面分挑。
+
+对照（`wdla`）：同样的搜索，换成这个项目的局面分（`Agent.evalFor`，默认是手写的权重），
+用来分开「搜索的办法」和「局面分」各自的作用。这时「结束回合」的值是现在这个局面的分（`ev.cur`），
+和整回合搜索给计划打分的办法一样：学出来的胜率分「回合结束时」和「回合开始时」两个模型，
+结束回合以后换对手行动，两个模型的分不能直接比。 -/
+
+/-- 2020 年冠军的局面分（从当前玩家 `s.me` 的角度） -/
+def dlaScore (s : State) : Int :=
+  if s.opp.hero.hp == 0 then 1000000000
+  else if s.me.hero.hp == 0 then -1000000000
+  else
+    let side (p : Player) (h a : Int) : Int := (p.board.map fun m => h * m.hp + a * m.atk).sum
+    2 * s.me.hero.hp - 3 * s.opp.hero.hp + 4 * s.me.board.length - 6 * s.opp.board.length
+      + side s.me 5 6 - side s.opp 9 8
+
+def dlaEval : Eval := ⟨dlaScore, fun s => dlaScore s.swap⟩
+
+/-- 合法的动作（`aiActions` 里能执行的；有随机的动作只要能抽到结果就算） -/
+def dlaOptions (s : State) : List Action :=
+  (aiActions s).filter fun a => (s.step a).isSome || (sampleChance dlaEval ⟨1⟩ s a).isSome
+
+/-- 再往下最多走 `d` 步时一个局面的值（局面评估 `ev`）：它自己的分和最好的子节点的值中较大的那个 -/
+def dlaValue (ev : Eval) : Nat → Rng → State → Int × Rng
+  | 0, g, s => (ev.cur s, g)
+  | d + 1, g, s =>
+    if s.gameOver then (ev.cur s, g)
+    else (dlaOptions s).foldl (init := (ev.cur s, g)) fun (best, g) a =>
+      match doAction ev g s a with
+      | some (c, g) => let (v, g) := dlaValue ev d g c; (max best v, g)
+      | none => (best, g)
+
+/-- 下一个动作（`none` 是结束回合）：在补全的局面 `m` 上想；`endV` 是结束回合的值 -/
+def dlaMove (ev : Eval) (endV : State → Int) (g : Rng) (m : State) : Option Action × Rng :=
+  let opts := dlaOptions m
+  let n := opts.length + 1
+  let d := if n ≥ 5 then (if n ≥ 25 then 1 else 2) else 3
+  -- 结束回合排第一个
+  let (best, _, g) := opts.foldl (init := ((none : Option Action), endV m, g))
+    fun (best, bv, g) a =>
+      match doAction ev g m a with
+      | some (c, g) =>
+        let (v, g) := dlaValue ev d g c
+        if v > bv then (some a, v, g) else (best, bv, g)
+      | none => (best, bv, g)
+  (best, g)
+
+/-- 想之前把看不到的部分补全：对手的手牌、牌库按对手的牌组随机补全，去掉对手的奥秘，自己的牌库重新洗 -/
+def dlaMask (oppDeck : Deck) (g : Rng) (s : State) : State × Rng :=
+  let (m, g) := determinize oppDeck g s
+  ({ m with opp := { m.opp with secrets := [], dormant := [] } }, g)
+
+/-- 原版「结束回合」的值：结束回合以后（从自己的角度看）的局面分 -/
+def dlaEnd (m : State) : Int := dlaScore m.endTurn.swap
+
+/-- 用动态深度的前瞻打完这一回合（最多 `fuel` 个动作）；`ev` 是局面评估、`endV` 是结束回合的值
+（原版是 `dlaEval` 和 `dlaEnd`） -/
+def dlaTurn (ev : Eval) (endV : State → Int) (oppDeck : Deck) : Nat → Rng → State → State × Rng × Log
+  | 0, g, s => (s, g, [])
+  | fuel + 1, g, s =>
+    if s.gameOver then (s, g, [])
+    else
+      let (m, g) := dlaMask oppDeck g s
+      match dlaMove ev endV g m with
+      | (none, g) => (s, g, [])
+      | (some a, g) =>
+        match doAction ev g s a with
+        | some (s', g) =>
+          let (s'', g, l) := dlaTurn ev endV oppDeck fuel g s'
+          (s'', g, (s, a) :: l)
+        | none => (s, g, [])
+
 inductive Level where
   /-- 贪心：每次选做完之后局面分最高的一个动作 -/
   | greedy
@@ -832,6 +925,10 @@ inductive Level where
   | search
   /-- 整回合搜索，加上看不到的牌（随机补全）和对手的回应 -/
   | look
+  /-- 文献里的基线：2020 年比赛冠军的动态深度前瞻（`dlaTurn`），用冠军的局面分（`dlaEval`） -/
+  | dla
+  /-- 同样的搜索，用这个项目的局面评估（`Agent.evalFor`） -/
+  | wdla
   deriving Repr, DecidableEq, Inhabited
 
 /-- 考虑对手的 AI 对对手的牌表知道多少 -/
@@ -881,6 +978,8 @@ def Agent.turn (ag : Agent) (myDeck oppDeck : Deck) (g : Rng) (s : State) : Stat
   match ag.level with
   | .greedy => playTurn (ag.evalFor myDeck oppDeck) 60 g s
   | .search => searchTurn (ag.evalFor myDeck oppDeck) ag.cfg 20 g s
+  | .dla => dlaTurn dlaEval dlaEnd oppDeck 60 g s
+  | .wdla => let ev := ag.evalFor myDeck oppDeck; dlaTurn ev ev.cur oppDeck 60 g s
   | .look =>
     let det : Det := match ag.know with
       | .list => fun g s =>
