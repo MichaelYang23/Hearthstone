@@ -430,12 +430,71 @@ structure PData where
   ts : Array Float := #[]
   deriving Inhabited
 
+/-- 一局成对的对局的记录：是不是测试集、普通的样本、结果、成对的样本、分支 a 和这一局对不上的次数 -/
+abbrev GameRec := Bool × Array Sample × Result × Array PairSample × Nat
+
+/-! ### 分段跑
+
+一次跑太久时可以分段（`part=K/M dump=文件`）：第 `K` 段只打编号除以 `M` 余 `K` 的那些牌组组合（编号是 `8 i + j`），
+把每局的记录原样存下来；最后用 `from=文件,文件,…` 把各段的记录按编号排好再学。每个牌组组合的随机数只和种子、`i`、`j` 有关，
+所以结果和一次跑完的**一模一样**。浮点数按二进制位存，读回来不差一位。 -/
+
+def encF (x : Float) : String := if x.toBits == 0 then "0" else toString x.toBits
+def decF (s : String) : Float := Float.ofBits (s.toNat?.getD 0).toUInt64
+def encArr (a : FloatArray) : String := " ".intercalate (a.data.toList.map encF)
+def decArr (l : List String) : FloatArray := ⟨l.toArray.map decF⟩
+def encRes : Result → String
+  | .firstWins => "0" | .secondWins => "1" | .draw => "2"
+def decRes : String → Result
+  | "0" => .firstWins | "1" => .secondWins | _ => .draw
+def encB (b : Bool) : String := if b then "1" else "0"
+
+/-- 存一段的记录：第一行是 `H 种子 局数 回合上限 K M`，然后每个牌组组合一行 `J 编号`，接着它的每一局 -/
+def writeRecs (path : String) (hdr : String) (recs : Array (Nat × Array GameRec)) : IO Unit := do
+  IO.FS.withFile path .write fun h => do
+    h.putStrLn hdr
+    for (p, games) in recs do
+      h.putStrLn s!"J {p}"
+      for (isTest, smp, r, ps, bad) in games do
+        h.putStrLn s!"G {encB isTest} {encRes r} {bad}"
+        for x in smp do
+          h.putStrLn s!"S {x.deck} {x.opp} {x.phase} {encB x.first} {encF x.base} {encArr x.x}"
+        for q in ps do
+          h.putStrLn s!"P {q.deck} {q.opp} {q.phase} {encF q.ya} {encF q.yb} {encArr q.dx}"
+
+/-- 读一段的记录（`writeRecs` 的反过来）；返回第一行和记录 -/
+def readRecs (path : String) : IO (String × Array (Nat × Array GameRec)) := do
+  let lines ← IO.FS.lines path
+  let mut recs : Array (Nat × Array GameRec) := #[]
+  let mut hdr := ""
+  for line in lines do
+    let w := (line.splitOn " ").filter (· != "")
+    let nat (k : Nat) : Nat := ((w[k]?).bind String.toNat?).getD 0
+    let upd (f : GameRec → GameRec) :=
+      recs.modify (recs.size - 1) fun (p, gs) => (p, gs.modify (gs.size - 1) f)
+    match w with
+    | "H" :: _ => hdr := line
+    | "J" :: _ => recs := recs.push (nat 1, #[])
+    | "G" :: _ => recs := recs.modify (recs.size - 1) fun (p, gs) =>
+        (p, gs.push (w[1]? == some "1", #[], decRes ((w[2]?).getD "2"), #[], nat 3))
+    | "S" :: _ =>
+      let s : Sample := { deck := nat 1, opp := nat 2, phase := nat 3, first := w[4]? == some "1",
+                          base := decF ((w[5]?).getD "0"), x := decArr (w.drop 6) }
+      recs := upd fun (t, smp, r, ps, b) => (t, smp.push s, r, ps, b)
+    | "P" :: _ =>
+      let q : PairSample := { deck := nat 1, opp := nat 2, phase := nat 3,
+                              ya := decF ((w[4]?).getD "0"), yb := decF ((w[5]?).getD "0"), dx := decArr (w.drop 6) }
+      recs := upd fun (t, smp, r, ps, b) => (t, smp, r, ps.push q, b)
+    | _ => pure ()
+  return (hdr, recs)
+
 /-- `lake exe learn AI 局数 种子 正则化 paired …`：成对的对局。输出 `pairedBase`（同一批对局只用最后赢没赢学的系数，对照）、
 `pairedModels`（成对的数据，只用全局特征，和 `global` 一样）、`pairedFull`（成对的数据，全部特征）。
 `opp` 不是 `none` 时（选项 `vs=对手`）学的是**专打这个对手的胜率**（剥削者）：每一对牌组里 AI 用第 `i` 套牌、
 对手用第 `j` 套牌，先手、后手轮流；只有 AI 这一方分支、记样本，对手的打法固定。
 输出的名字换成 `exploitBase`、`exploitModels`、`exploitFull`。 -/
-def pairedMain (ag : Agent) (n seed : Nat) (lam : Float) (cap keep : Nat) (opp : Option Agent := none) :
+def pairedMain (ag : Agent) (n seed : Nat) (lam : Float) (cap keep : Nat) (opp : Option Agent := none)
+    (part : Option (Nat × Nat) := none) (dump : Option String := none) (srcs : List String := []) :
     IO Unit := do
   let out ← IO.getStdout
   if ag.level != .search then
@@ -450,11 +509,14 @@ def pairedMain (ag : Agent) (n seed : Nat) (lam : Float) (cap keep : Nat) (opp :
     for j in [0:dim] do
       if !keepG j then z := z.set! j 0
     return z
-  -- 1. 自我对战，每一对牌组一个任务
-  let jobs := ds.zipIdx.flatMap fun (a, i) => ds.zipIdx.map fun (b, j) =>
-    Task.spawn fun _ => Id.run do
+  -- 1. 自我对战，每一对牌组一个任务（编号 `p = 8 i + j`；分段跑时只打这一段的）
+  let play (p : Nat) : Task (Array GameRec) :=
+    let i := p / nd
+    let j := p % nd
+    match ds[i]?, ds[j]? with
+    | some a, some b => Task.spawn fun _ => Id.run do
       let mut g : Rng := ⟨UInt64.ofNat (seed * 100 + i * 10 + j)⟩
-      let mut res : Array (Bool × Array Sample × Result × Array PairSample × Nat) := #[]
+      let mut res : Array GameRec := #[]
       for k in [0:2 * n] do
         let (r, g') := g.next
         g := g'
@@ -467,6 +529,31 @@ def pairedMain (ag : Agent) (n seed : Nat) (lam : Float) (cap keep : Nat) (opp :
             else gamePairs ⟨r⟩ gb j i b a o ag cap keep false true
         res := res.push (k % 5 == 0, smp, out, ps, bad)
       return res
+    | _, _ => Task.pure #[]
+  let hdr := s!"H {seed} {n} {cap}"
+  let mut recs : Array (Nat × Array GameRec) := #[]
+  if srcs.isEmpty then
+    let mine := (List.range (nd * nd)).filter fun p => match part with
+      | some (k, m) => p % m == k
+      | none => true
+    let tasks := mine.map fun p => (p, play p)
+    recs := tasks.toArray.map fun (p, t) => (p, t.get)
+    if let some path := dump then
+      let (k, m) := part.getD (0, 1)
+      writeRecs path s!"{hdr} {k} {m}" recs
+      out.putStrLn s!"第 {k} 段（共 {m} 段）：{recs.size} 个牌组组合，{(recs.map (·.2.size)).foldl (· + ·) 0} 局，存在 {path}"
+      return
+  else
+    for path in srcs do
+      let (h, rs) ← readRecs path
+      if !h.startsWith (hdr ++ " ") then
+        out.putStrLn s!"{path} 的种子、局数或回合上限和这次的参数不一样（{h}）"
+        return
+      recs := recs ++ rs
+    recs := recs.qsort (fun a b => a.1 < b.1)
+    if recs.map (·.1) != (List.range (nd * nd)).toArray then
+      out.putStrLn s!"各段合起来不是正好 {nd * nd} 个牌组组合各一次"
+      return
   let mut train : Array (Array Data) := Array.replicate nd (Array.replicate 2 {})
   let mut test := train
   let mut ptrain : Array (Array PData) := Array.replicate nd (Array.replicate 2 {})
@@ -475,8 +562,8 @@ def pairedMain (ag : Agent) (n seed : Nat) (lam : Float) (cap keep : Nat) (opp :
   let mut bad := 0
   let mut npairs := 0
   let mut ndiff := 0
-  for job in jobs do
-    for (isTest, smp, r, ps, b) in job.get do
+  for (_, job) in recs do
+    for (isTest, smp, r, ps, b) in job do
       games := games + 1
       bad := bad + b
       for x in smp do
@@ -587,7 +674,14 @@ def main (args : List String) : IO Unit := do
   -- `paired`：成对的对局（见 `pairedMain`）
   -- `vs=对手`：学专打这个对手的胜率（剥削者）
   let opp := (opts.find? (·.startsWith "vs=")) >>= fun o => agentOf (o.drop 3).toString
-  if opts.contains "paired" then return (← pairedMain ag n seed lam cap 8 opp)
+  -- 分段跑：`part=K/M dump=文件` 只打第 K 段、存下记录；`from=文件,文件,…` 读各段的记录再学
+  let part := (opts.find? (·.startsWith "part=")) >>= fun o =>
+    match ((o.drop 5).toString.splitOn "/").map String.toNat? with
+    | [some k, some m] => if k < m then some (k, m) else none
+    | _ => none
+  let dump := (opts.find? (·.startsWith "dump=")).map fun o => (o.drop 5).toString
+  let srcs := ((opts.find? (·.startsWith "from=")).map fun o => (o.drop 5).toString.splitOn ",").getD []
+  if opts.contains "paired" then return (← pairedMain ag n seed lam cap 8 opp part dump srcs)
   let out ← IO.getStdout
   let ds := allDecks
   let nd := ds.length
