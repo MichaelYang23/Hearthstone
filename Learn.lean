@@ -21,6 +21,9 @@ import Hearthstone.Agents
   特征按差的均方根缩放，L2 正则的系数从几个值里按测试集的成对对数损失挑。
   成对的数据只定方向，最后用普通的样本按「最后赢没赢」学 `y ≈ σ(c + k·θ·x)`，系数取 `kθ`，常数项取 `c`。
   同一批对局的普通样本只按结果学一次（`pairedBase`）作对照。
+* `vs=对手`（和 `paired` 一起用）：**剥削者**，学专打一个固定对手的胜率。每一对牌组里 AI 用第 `i` 套牌、
+  对手（比如 `pfull-look`）用第 `j` 套牌，只有 AI 这一方分支、记样本，两支的后续对局里对手照常用固定的打法。
+  输出 `exploitBase`、`exploitModels`、`exploitFull`（`ValueModels.lean`）。
 
 1. 八套牌两两对战（64 对，包括同一套牌，每种先后手 `n` 局），双方用同一个 AI；
 2. 每个回合结束时记两条样本：刚打完的一方「回合结束」的特征，另一方「回合开始」的特征
@@ -95,24 +98,25 @@ structure PairSample where
   ya : Float
   yb : Float
 
-/-- 从局面 `s` 接着打到底（`first`：轮到的是不是先手；`a`、`b` 是先手、后手的牌组），最多再打 `t` 个回合。
-和 `game` 的循环一样。 -/
-def playOut (a b : Deck) (ag : Agent) : Nat → Rng → State → Bool → Result
+/-- 从局面 `s` 接着打到底（`first`：轮到的是不是先手；`a`、`b` 是先手、后手的牌组，`aa`、`ab` 是先手、后手的 AI），
+最多再打 `t` 个回合。和 `game` 的循环一样。 -/
+def playOut (a b : Deck) (aa ab : Agent) : Nat → Rng → State → Bool → Result
   | 0, _, _, _ => .draw
   | t + 1, g, s, first =>
     match resultOf s first with
     | some r => r
     | none =>
-      let (s, g, _) := if first then ag.turn a b g s else ag.turn b a g s
+      let (s, g, _) := if first then aa.turn a b g s else ab.turn b a g s
       match resultOf s first with
       | some r => r
-      | none => playOut a b ag t g s.endTurn (!first)
+      | none => playOut a b aa ab t g s.endTurn (!first)
 
 /-- 一个分支：这一回合先执行计划 `plan`（执行到有随机的动作时，和整回合搜索 AI 一样看到结果再重新搜索），
 再打到底；这一回合以后最多再打 `t` 个回合。返回（这一回合结束时的特征，对手打完下一回合时的特征，结果），
 那时已经分出胜负就没有特征。`plan` 是搜索的第一名时，这就是 AI 自己的打法，和 `game` 打出来的完全一样。 -/
-def branch (a b : Deck) (ag : Agent) (ev : Eval) (plan : List Action) (t : Nat) (g : Rng) (s : State)
+def branch (a b : Deck) (aa ab : Agent) (ev : Eval) (plan : List Action) (t : Nat) (g : Rng) (s : State)
     (first : Bool) : Option FloatArray × Option FloatArray × Result :=
+  let ag := if first then aa else ab
   let (s, g, _, again) := execPlan ev plan g s []
   let (s, g) := if again then (let (s, g, _) := searchTurn ev ag.cfg 19 g s; (s, g)) else (s, g)
   match resultOf s first with
@@ -126,15 +130,18 @@ def branch (a b : Deck) (ag : Agent) (ev : Eval) (plan : List Action) (t : Nat) 
       match resultOf s (!first) with
       | some r => (some xEnd, none, r)
       | none =>
-        let (s, g, _) := if first then ag.turn b a g s else ag.turn a b g s
+        let (s, g, _) := if first then ab.turn b a g s else aa.turn a b g s
         match resultOf s (!first) with
         | some r => (some xEnd, none, r)
-        | none => (some xEnd, some (features s.opp s.me), playOut a b ag t g s.endTurn first)
+        | none => (some xEnd, some (features s.opp s.me), playOut a b aa ab t g s.endTurn first)
 
-/-- 打一局（整回合搜索 AI），记下和 `gameSamples` 一样的样本；每个回合以 1/2 的概率（随机数 `gb`，和对局的随机数分开）
-分出两个分支：搜索的第一名（AI 自己的打法）和前 `keep` 名里随机的另一个，各打到底。
+/-- 打一局（先手 `aa`、后手 `ab`），记下和 `gameSamples` 一样的样本；`useFirst`、`useSecond` 为真的一方
+每个回合以 1/2 的概率（随机数 `gb`，和对局的随机数分开）分出两个分支：搜索的第一名（AI 自己的打法）和
+前 `keep` 名里随机的另一个，各打到底（这一方的 AI 必须是整回合搜索 AI）。样本也只记这一方（或两方）的。
+自我对战时两方都是同一个 AI、都分支；学「专打某个 AI」时只有一方分支，另一方是固定的对手。
 返回（样本，结果，成对的数据，分支 a 的结果和这一局对不上的次数——应该是 0）。 -/
-def gamePairs (g gb : Rng) (ia ib : Nat) (a b : Deck) (ag : Agent) (turns keep : Nat) :
+def gamePairs (g gb : Rng) (ia ib : Nat) (a b : Deck) (aa ab : Agent) (turns keep : Nat)
+    (useFirst useSecond : Bool := true) :
     Array Sample × Result × Array PairSample × Nat :=
   let (s, g) := setup g a b
   let rec loop : Nat → Rng → Rng → State → Bool → Array Sample → Array (Bool × Result × Array PairSample) →
@@ -148,15 +155,17 @@ def gamePairs (g gb : Rng) (ia ib : Nat) (a b : Deck) (ag : Agent) (turns keep :
         let (im, io) := if first then (ia, ib) else (ib, ia)
         let (u, gb) := gb.next
         let (v, gb) := gb.next
+        let ag := if first then aa else ab
+        let use := if first then useFirst else useSecond
         let ps :=
-          if u % 2 == 0 && (findLethalAI s).isNone then
+          if use && u % 2 == 0 && (findLethalAI s).isNone then
             let ev := ag.evalFor me op
             let (cands, g1) := searchPlans ev ag.cfg keep g s
             if cands.size < 2 then ps
             else
               let j := 1 + (v % (cands.size - 1).toUInt64).toNat
-              let (ea, sa, ra) := branch a b ag ev cands[0]!.1 t g1 s first
-              let (eb, sb, rb) := branch a b ag ev cands[j]!.1 t g1 s first
+              let (ea, sa, ra) := branch a b aa ab ev cands[0]!.1 t g1 s first
+              let (eb, sb, rb) := branch a b aa ab ev cands[j]!.1 t g1 s first
               let ya := label first ra
               let yb := label first rb
               let mk (ph : Nat) (xa xb : FloatArray) : PairSample :=
@@ -167,15 +176,16 @@ def gamePairs (g gb : Rng) (ia ib : Nat) (a b : Deck) (ag : Agent) (turns keep :
                 (match sa, sb with | some xa, some xb => #[mk 1 xa xb] | _, _ => #[])
               ps.push (first, ra, new)
           else ps
-        let (s, g, _) := if first then ag.turn a b g s else ag.turn b a g s
+        let (s, g, _) := ag.turn me op g s
         match resultOf s first with
         | some r => (acc, r, ps)
         | none =>
           let w : Weights := {}
-          let acc := acc.push { deck := im, opp := io, phase := 0, first := first, x := features s.me s.opp,
-                                base := Float.ofInt (score w s) }
-          let acc := acc.push { deck := io, opp := im, phase := 1, first := !first, x := features s.opp s.me,
-                                base := Float.ofInt (scoreOpp w s) }
+          let acc := if use then acc.push { deck := im, opp := io, phase := 0, first := first,
+                                            x := features s.me s.opp, base := Float.ofInt (score w s) } else acc
+          let acc := if (if first then useSecond else useFirst) then
+              acc.push { deck := io, opp := im, phase := 1, first := !first, x := features s.opp s.me,
+                         base := Float.ofInt (scoreOpp w s) } else acc
           loop t g gb s.endTurn (!first) acc ps
   let (acc, r, ps) := loop turns g gb s true #[] #[]
   -- 分支 a 就是 AI 自己的打法，结果应该和这一局一样
@@ -421,8 +431,12 @@ structure PData where
   deriving Inhabited
 
 /-- `lake exe learn AI 局数 种子 正则化 paired …`：成对的对局。输出 `pairedBase`（同一批对局只用最后赢没赢学的系数，对照）、
-`pairedModels`（成对的数据，只用全局特征，和 `global` 一样）、`pairedFull`（成对的数据，全部特征）。 -/
-def pairedMain (ag : Agent) (n seed : Nat) (lam : Float) (cap keep : Nat) : IO Unit := do
+`pairedModels`（成对的数据，只用全局特征，和 `global` 一样）、`pairedFull`（成对的数据，全部特征）。
+`opp` 不是 `none` 时（选项 `vs=对手`）学的是**专打这个对手的胜率**（剥削者）：每一对牌组里 AI 用第 `i` 套牌、
+对手用第 `j` 套牌，先手、后手轮流；只有 AI 这一方分支、记样本，对手的打法固定。
+输出的名字换成 `exploitBase`、`exploitModels`、`exploitFull`。 -/
+def pairedMain (ag : Agent) (n seed : Nat) (lam : Float) (cap keep : Nat) (opp : Option Agent := none) :
+    IO Unit := do
   let out ← IO.getStdout
   if ag.level != .search then
     out.putStrLn "成对的对局只支持整回合搜索 AI（比如 value-search）"
@@ -445,8 +459,12 @@ def pairedMain (ag : Agent) (n seed : Nat) (lam : Float) (cap keep : Nat) : IO U
         let (r, g') := g.next
         g := g'
         let gb : Rng := ⟨r ^^^ 0x5DEECE66D⟩
-        let (smp, out, ps, bad) :=
-          if k % 2 == 0 then gamePairs ⟨r⟩ gb i j a b ag cap keep else gamePairs ⟨r⟩ gb j i b a ag cap keep
+        let (smp, out, ps, bad) := match opp with
+          | none =>
+            if k % 2 == 0 then gamePairs ⟨r⟩ gb i j a b ag ag cap keep else gamePairs ⟨r⟩ gb j i b a ag ag cap keep
+          | some o =>
+            if k % 2 == 0 then gamePairs ⟨r⟩ gb i j a b ag o cap keep true false
+            else gamePairs ⟨r⟩ gb j i b a o ag cap keep false true
         res := res.push (k % 5 == 0, smp, out, ps, bad)
       return res
   let mut train : Array (Array Data) := Array.replicate nd (Array.replicate 2 {})
@@ -545,9 +563,10 @@ def pairedMain (ag : Agent) (n seed : Nat) (lam : Float) (cap keep : Nat) : IO U
       let post := if d + 1 == nd then " ]" else ","
       out.putStrLn (s!"{pre}(\"{deckName d}\", \{ atEnd := #{e.toList}, atStart := #{s.toList} })" ++ post)
     out.putStrLn ""
-  emit "pairedBase" base
-  emit "pairedModels" pg
-  emit "pairedFull" pf
+  let pre := if opp.isSome then "exploit" else "paired"
+  emit s!"{pre}Base" base
+  emit s!"{pre}Models" pg
+  emit s!"{pre}Full" pf
 
 def main (args : List String) : IO Unit := do
   let (cap, args) := turnsArg args
@@ -566,7 +585,9 @@ def main (args : List String) : IO Unit := do
   let signs := if opts.contains "signs" then featureSigns else #[]
   let iters := if signs.isEmpty then 12 else 30
   -- `paired`：成对的对局（见 `pairedMain`）
-  if opts.contains "paired" then return (← pairedMain ag n seed lam cap 8)
+  -- `vs=对手`：学专打这个对手的胜率（剥削者）
+  let opp := (opts.find? (·.startsWith "vs=")) >>= fun o => agentOf (o.drop 3).toString
+  if opts.contains "paired" then return (← pairedMain ag n seed lam cap 8 opp)
   let out ← IO.getStdout
   let ds := allDecks
   let nd := ds.length
