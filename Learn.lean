@@ -391,22 +391,33 @@ def toInts (θ : Array Float) : Array Int := θ.map fun v => (v * 1000000).round
 特征按差的均方根缩放，罚 `λ|θ|²`，`λ` 按测试集（局号除以 5 余 0 的对局）挑。
 `θ` 只决定局面的先后；最后在普通的样本上做一维的逻辑回归 `y ~ c + k · (θ · x)`，换算成胜率（`β = k θ`，常数项 `c`）。 -/
 
-/-- 成对的数据上的逻辑回归：`dxs` 是特征之差，`ts` 是标签。返回原始特征上的 `θ`（常数项是 0） -/
-def fitPairs (dxs : Array FloatArray) (ts : Array Float) (dim : Nat) (lam : Float) : Array Float := Id.run do
+/-- 成对的数据的缩放：每个特征之差的均方根（第 0 个是 1） -/
+def pairScale (dxs : Array FloatArray) (dim : Nat) : Array Float := Id.run do
   let nf := dxs.size.toFloat
   let mut sc := Array.replicate dim 1.0
   for j in [1:dim] do
     let mut s := 0.0
     for x in dxs do s := s + x[j]! * x[j]!
     sc := sc.set! j (Float.sqrt (s / max nf 1))
+  return sc
+
+/-- 成对的数据上的逻辑回归：特征除以 `sc`，罚 `λ|θ − θ₀|²`（在缩放以后的尺度上，`θ₀` 是原始特征上的系数）。
+返回原始特征上的 `θ`（常数项是 0） -/
+def fitPairsWith (sc : Array Float) (dxs : Array FloatArray) (ts : Array Float) (dim : Nat) (lam : Float)
+    (θ₀ : Array Float) : Array Float := Id.run do
   let zs := dxs.map fun x => Id.run do
     let mut z : FloatArray := x
     z := z.set! 0 0
     for j in [1:dim] do
       z := z.set! j (if sc[j]! < 1e-9 then 0 else x[j]! / sc[j]!)
     return z
-  let β := fitStd zs ts dim lam (Array.replicate dim 0.0) true
+  let β₀ : Array Float := (List.range dim).toArray.map fun j => if j == 0 || sc[j]! < 1e-9 then 0 else θ₀[j]! * sc[j]!
+  let β := fitStd zs ts dim lam β₀ true
   return (List.range dim).toArray.map fun j => if j == 0 || sc[j]! < 1e-9 then 0 else β[j]! / sc[j]!
+
+/-- 成对的数据上的逻辑回归：`dxs` 是特征之差，`ts` 是标签。返回原始特征上的 `θ`（常数项是 0） -/
+def fitPairs (dxs : Array FloatArray) (ts : Array Float) (dim : Nat) (lam : Float) : Array Float :=
+  fitPairsWith (pairScale dxs dim) dxs ts dim lam (Array.replicate dim 0.0)
 
 /-- 成对的数据上的对数损失，和「结果不一样的对里，猜对哪边更好」的比例 -/
 def pairMetrics (θ : Array Float) (dxs : Array FloatArray) (ts : Array Float) : Float × Float := Id.run do
@@ -424,11 +435,25 @@ def pairMetrics (θ : Array Float) (dxs : Array FloatArray) (ts : Array Float) :
       else if e == 0 then ok := ok + 0.5
   return (ll / max dxs.size.toFloat 1, ok / max m 1)
 
-/-- 一组成对的数据 -/
+/-- 把成对的数据学出来的方向 `θ` 换算成胜率：在普通的样本上做一维的逻辑回归 `y ~ c + k (θ · x)`，返回 `k θ`（常数项换成 `c`） -/
+def calibrate (D : Data) (θ : Array Float) : Array Float :=
+  let zx := D.xs.map fun x => (⟨#[1, dotF θ x]⟩ : FloatArray)
+  let (ck, _) := fitLogistic zx D.ys 2 0
+  θ.zipIdx.map fun (v, j) => if j == 0 then ck[0]! else ck[1]! * v
+
+/-- 一组成对的数据（`os` 是对手的卡组） -/
 structure PData where
   dxs : Array FloatArray := #[]
   ts : Array Float := #[]
+  os : Array Nat := #[]
   deriving Inhabited
+
+/-- 只留对手用第 `o` 套牌的成对的数据 -/
+def PData.vs (d : PData) (o : Nat) : PData := Id.run do
+  let mut r : PData := {}
+  for i in [0:d.dxs.size] do
+    if d.os[i]! == o then r := { dxs := r.dxs.push d.dxs[i]!, ts := r.ts.push d.ts[i]!, os := r.os.push o }
+  return r
 
 /-- 一局成对的对局的记录：是不是测试集、普通的样本、结果、成对的样本、分支 a 和这一局对不上的次数 -/
 abbrev GameRec := Bool × Array Sample × Result × Array PairSample × Nat
@@ -494,7 +519,8 @@ def readRecs (path : String) : IO (String × Array (Nat × Array GameRec)) := do
 对手用第 `j` 套牌，先手、后手轮流；只有 AI 这一方分支、记样本，对手的打法固定。
 输出的名字换成 `exploitBase`、`exploitModels`、`exploitFull`。 -/
 def pairedMain (ag : Agent) (n seed : Nat) (lam : Float) (cap keep : Nat) (opp : Option Agent := none)
-    (part : Option (Nat × Nat) := none) (dump : Option String := none) (srcs : List String := []) :
+    (part : Option (Nat × Nat) := none) (dump : Option String := none) (srcs : List String := [])
+    (matchup : Bool := false) (save : Option String := none) :
     IO Unit := do
   let out ← IO.getStdout
   if ag.level != .search then
@@ -542,7 +568,8 @@ def pairedMain (ag : Agent) (n seed : Nat) (lam : Float) (cap keep : Nat) (opp :
       let (k, m) := part.getD (0, 1)
       writeRecs path s!"{hdr} {k} {m}" recs
       out.putStrLn s!"第 {k} 段（共 {m} 段）：{recs.size} 个牌组组合，{(recs.map (·.2.size)).foldl (· + ·) 0} 局，存在 {path}"
-      return
+      -- 分段跑时只存记录；一次跑完时存了记录接着学
+      if part.isSome then return
   else
     for path in srcs do
       let (h, rs) ← readRecs path
@@ -576,7 +603,7 @@ def pairedMain (ag : Agent) (n seed : Nat) (lam : Float) (cap keep : Nat) (opp :
         if p.ya != p.yb then ndiff := ndiff + 1
         let add (t : Array (Array PData)) :=
           t.modify p.deck fun row => row.modify p.phase fun d =>
-            { dxs := d.dxs.push p.dx, ts := d.ts.push ((1 + p.ya - p.yb) / 2) }
+            { dxs := d.dxs.push p.dx, ts := d.ts.push ((1 + p.ya - p.yb) / 2), os := d.os.push p.opp }
         if isTest then ptest := add ptest else ptrain := add ptrain
   out.putStrLn s!"{games} 局（每局最多 {cap} 个回合）；成对的数据 {npairs} 条，结果不一样的 {ndiff} 条；分支 a 和这一局对不上 {bad} 次"
   out.flush
@@ -602,10 +629,7 @@ def pairedMain (ag : Agent) (n seed : Nat) (lam : Float) (cap keep : Nat) (opp :
       let (θg, lg) := pick maskG
       let (θf, lf) := pick id
       -- 换算成胜率：y ~ c + k (θ · x)
-      let calib (θ : Array Float) : Array Float :=
-        let zx := D.xs.map fun x => (⟨#[1, dotF θ x]⟩ : FloatArray)
-        let (ck, _) := fitLogistic zx D.ys 2 0
-        θ.zipIdx.map fun (v, j) => if j == 0 then ck[0]! else ck[1]! * v
+      let calib := calibrate D
       -- 对照的方向在成对的数据上的表现：方向固定，只学一个倍数
       let scaleFit (θ : Array Float) : Array Float :=
         let zs := P.dxs.map fun x => (⟨#[0, dotF θ x]⟩ : FloatArray)
@@ -615,6 +639,7 @@ def pairedMain (ag : Agent) (n seed : Nat) (lam : Float) (cap keep : Nat) (opp :
   let mut base : Array (Array Int × Array Int) := Array.replicate nd (#[], #[])
   let mut pg := base
   let mut pf := base
+  let mut thetaF : Array (Array (Array Float)) := Array.replicate nd (Array.replicate 2 #[])
   let deckName (d : Nat) : String := (ds[d]?.map (·.name)).getD "?"
   for (d, ph, job) in fits do
     let (βo, βos, θg, lg, βg, θf, lf, βf, _, T, P, Q) := job.get
@@ -643,6 +668,7 @@ def pairedMain (ag : Agent) (n seed : Nat) (lam : Float) (cap keep : Nat) (opp :
     base := upd base βo
     pg := upd pg βg
     pf := upd pf βf
+    thetaF := thetaF.modify d fun row => row.set! ph θf
   let emit (defName : String) (models : Array (Array Int × Array Int)) := do
     out.putStrLn s!"def {defName} : List (String × ValueModel) :="
     for (d, (e, s)) in models.zipIdx.map (fun (m, i) => (i, m)) do
@@ -654,10 +680,70 @@ def pairedMain (ag : Agent) (n seed : Nat) (lam : Float) (cap keep : Nat) (opp :
   emit s!"{pre}Base" base
   emit s!"{pre}Models" pg
   emit s!"{pre}Full" pf
+  let toSet (m : Array (Array Int × Array Int)) : ModelSet :=
+    { base := (List.range nd).map fun d => (deckName d, { atEnd := m[d]!.1, atStart := m[d]!.2 }) }
+  if let some pfx := save then
+    (toSet base).write s!"{pfx}.base.tsv"
+    (toSet pg).write s!"{pfx}.global.tsv"
+    (toSet pf).write s!"{pfx}.full.tsv"
+    out.putStrLn s!"系数存在 {pfx}.base.tsv、{pfx}.global.tsv、{pfx}.full.tsv"
+  if !matchup then return
+  -- 3. 按对手的卡组分开学（成对的数据、全部特征）：往这套牌的 `θ` 收缩，`λ` 按测试集挑（所有组合用同一个 `λ`）
+  let mlams : List Float := [1, 10, 100, 1000, 10000, 100000]
+  let cells := (List.range nd).flatMap fun d => [0, 1].flatMap fun ph => (List.range nd).map fun o =>
+    (d, ph, o, Task.spawn fun _ =>
+      let P := ptrain[d]![ph]!
+      let sc := pairScale P.dxs dim
+      let θ₀ := thetaF[d]![ph]!
+      let Pv := P.vs o
+      let Qv := ptest[d]![ph]!.vs o
+      let m := Qv.ts.size.toFloat
+      let (l0, a0) := pairMetrics θ₀ Qv.dxs Qv.ts
+      let res := mlams.map fun l =>
+        let θ := fitPairsWith sc Pv.dxs Pv.ts dim l θ₀
+        let (ll, acc) := pairMetrics θ Qv.dxs Qv.ts
+        (θ, ll * m, acc)
+      (l0 * m, a0, (Qv.ts.filter (· != 0.5)).size, Qv.ts.size, res))
+  let results := cells.map fun (d, ph, o, job) => (d, ph, o, job.get)
+  let total := (results.map fun (_, _, _, (_, _, _, k, _)) => k).foldl (· + ·) 0
+  let nDiffT := (results.map fun (_, _, _, (_, _, nd', _, _)) => nd').foldl (· + ·) 0
+  let wAcc (f : Float × Float × Nat × Nat × List (Array Float × Float × Float) → Float) : Float :=
+    (results.map fun (_, _, _, r) => f r * r.2.2.1.toFloat).foldl (· + ·) 0 / max nDiffT.toFloat 1
+  let base0 := (results.map fun (_, _, _, r) => r.1).foldl (· + ·) 0
+  out.putStrLn s!"按对手分开学（成对·全部特征）：测试集 {total} 条（结果不一样的 {nDiffT} 条）"
+  out.putStrLn s!"  只按自己的卡组：对数损失 {fmt (base0 / total.toFloat)}，猜对 {fmt (wAcc fun r => r.2.1)}"
+  let mut bestK := 0
+  let mut bestLL := 0.0
+  for (l, k) in mlams.zipIdx do
+    let sLL := (results.map fun (_, _, _, r) => (r.2.2.2.2[k]!).2.1).foldl (· + ·) 0
+    out.putStrLn s!"  λ = {fmt l}：对数损失 {fmt (sLL / total.toFloat)}，猜对 {fmt (wAcc fun r => (r.2.2.2.2[k]!).2.2)}"
+    if k == 0 || sLL < bestLL then
+      bestK := k
+      bestLL := sLL
+  out.putStrLn s!"  用 λ = {fmt mlams[bestK]!}"
+  out.flush
+  -- 换算成胜率：每个组合用这个组合的普通样本
+  let calibs := results.map fun (d, ph, o, r) =>
+    (d, ph, o, Task.spawn fun _ => calibrate (train[d]![ph]!.vs o) (r.2.2.2.2[bestK]!).1)
+  let vs := (List.range nd).flatMap fun d => (List.range nd).map fun o =>
+    let pick (ph : Nat) : Array Int :=
+      match calibs.find? (fun (d', ph', o', _) => d' == d && ph' == ph && o' == o) with
+      | some (_, _, _, t) => toInts t.get
+      | none => #[]
+    ((deckName d, deckName o), ({ atEnd := pick 0, atStart := pick 1 } : ValueModel))
+  if let some pfx := save then
+    ({ toSet pf with vs := vs } : ModelSet).write s!"{pfx}.mfull.tsv"
+    out.putStrLn s!"按对手分开的系数存在 {pfx}.mfull.tsv（每套牌的系数和 {pfx}.full.tsv 一样）"
 
 def main (args : List String) : IO Unit := do
   let (cap, args) := turnsArg args
-  let ag := (args.head? >>= agentOf).getD { level := .search }
+  -- `models=名字:文件,…`：从文件读系数（`ModelSet`），AI 的名字前面加 `名字-` 就用它
+  let (sets, args) ← modelsArg args
+  let ag ← match args.head? with
+    | none => pure { level := .search }
+    | some nm => match agentOf nm sets with
+      | some a => pure a
+      | none => throw (IO.userError s!"不认识这个 AI：{nm}")
   let n := ((args.drop 1).head? >>= String.toNat?).getD 100
   let seed := ((args.drop 2).head? >>= String.toNat?).getD 5000
   let lam := (((args.drop 3).head? >>= String.toNat?).getD 1000).toFloat / 1000
@@ -673,7 +759,11 @@ def main (args : List String) : IO Unit := do
   let iters := if signs.isEmpty then 12 else 30
   -- `paired`：成对的对局（见 `pairedMain`）
   -- `vs=对手`：学专打这个对手的胜率（剥削者）
-  let opp := (opts.find? (·.startsWith "vs=")) >>= fun o => agentOf (o.drop 3).toString
+  let opp ← match opts.find? (·.startsWith "vs=") with
+    | none => pure none
+    | some o => match agentOf (o.drop 3).toString sets with
+      | some a => pure (some a)
+      | none => throw (IO.userError s!"不认识这个对手：{(o.drop 3).toString}")
   -- 分段跑：`part=K/M dump=文件` 只打第 K 段、存下记录；`from=文件,文件,…` 读各段的记录再学
   let part := (opts.find? (·.startsWith "part=")) >>= fun o =>
     match ((o.drop 5).toString.splitOn "/").map String.toNat? with
@@ -681,7 +771,9 @@ def main (args : List String) : IO Unit := do
     | _ => none
   let dump := (opts.find? (·.startsWith "dump=")).map fun o => (o.drop 5).toString
   let srcs := ((opts.find? (·.startsWith "from=")).map fun o => (o.drop 5).toString.splitOn ",").getD []
-  if opts.contains "paired" then return (← pairedMain ag n seed lam cap 8 opp part dump srcs)
+  -- `save=前缀`：系数存成文件（`前缀.full.tsv` 等，见 `ModelSet`）；`matchup`：成对的数据也按对手的卡组分开学
+  let save := (opts.find? (·.startsWith "save=")).map fun o => (o.drop 5).toString
+  if opts.contains "paired" then return (← pairedMain ag n seed lam cap 8 opp part dump srcs matchup save)
   let out ← IO.getStdout
   let ds := allDecks
   let nd := ds.length
