@@ -1,10 +1,10 @@
-import Hearthstone.Agents
+import Hearthstone.Net
 import Std.Data.HashMap
 
 /-!
 # 固定基准（`lake exe bench`）
 
-`lake exe bench A B [每一格每种先后手的局数] [种子] [turns=N] [models=名字:文件,…]`：AI A 和 AI B 在八套牌上打**固定的一组对局**，
+`lake exe bench A B [每一格每种先后手的局数] [种子] [turns=N] [models=名字:文件,…] [nets=名字:文件,…]`：AI A 和 AI B 在八套牌上打**固定的一组对局**，
 输出 A 的得分率（赢 1、平 1/2、输 0）和它的 **Wilson 95% 区间**。
 
 * 八套牌的 64 种组合（A 用第 `i` 套、B 用第 `j` 套，包括同一套牌）每种先后手各 `n` 局，共 `128 n` 局
@@ -26,7 +26,7 @@ import Std.Data.HashMap
 （牌好的一边赢），所以 Wilson 区间偏保守。也输出按层算的和按副算的标准误差作对照。
 -/
 
-open Hearthstone Hearthstone.Sim
+open Hearthstone Hearthstone.Sim Hearthstone.Net
 
 /-- 先手用第 `i` 套牌、后手用第 `j` 套牌的第 `k` 局的随机数（和谁坐哪边无关） -/
 def benchRng (seed i j k : Nat) : Rng :=
@@ -92,7 +92,9 @@ def report (out : IO.FS.Stream) (aName bName : String) (specs : List String) (se
   let rate (cs : Array Cell) : Float :=
     (cs.foldl (fun s (c : Cell) => s + c.points) 0).toFloat / (2 * (cs.foldl (fun s (c : Cell) => s + c.games) 0).toFloat)
   out.putStrLn s!"基准：A = {aName}，B = {bName}，种子 {seed}，每一格每种先后手 {n} 局，每局最多 {cap} 个回合"
-  for a in specs do out.putStrLn s!"系数：{(a.drop 7).toString}"
+  for a in specs do
+    if a.startsWith "nets=" then out.putStrLn s!"网络：{(a.drop 5).toString}"
+    else out.putStrLn s!"系数：{(a.drop 7).toString}"
   for k in [0:ds.length] do
     let cs := cells.filter (·.i == k)
     out.putStrLn s!"-- A 用{name k}：{pct1 (rate cs)}%（{cs.foldl (fun s (c : Cell) => s + c.games) 0} 局）"
@@ -176,9 +178,10 @@ def main (args : List String) : IO Unit := do
       | _ => throw <| IO.userError s!"{p}：应该是 part=K/M"
   let args := args.filter fun a => !a.startsWith "part="
   let (cap, args) := turnsArg args
-  let specs := args.filter (·.startsWith "models=")
+  let specs := args.filter fun a => a.startsWith "models=" || a.startsWith "nets="
   let (sets, args) ← modelsArg args
-  match (args.head? >>= (agentOf · sets)), ((args.drop 1).head? >>= (agentOf · sets)) with
+  let (nets, args) ← netsArg args
+  match (args.head? >>= (agentOfNet · sets nets)), ((args.drop 1).head? >>= (agentOfNet · sets nets)) with
   | some aa, some ab =>
     let n := ((args.drop 2).head? >>= String.toNat?).getD 80
     let seed := ((args.drop 3).head? >>= String.toNat?).getD 0
@@ -215,4 +218,4 @@ def main (args : List String) : IO Unit := do
         out.flush
       return
     report out args.head! args[1]! specs seed n cap (jobs.map Task.get)
-  | _, _ => out.putStrLn "用法：bench A B [每一格每种先后手的局数] 种子 [turns=N] [models=…] [part=K/M]；或者 bench from=文件,…"
+  | _, _ => out.putStrLn "用法：bench A B [每一格每种先后手的局数] 种子 [turns=N] [models=…] [nets=…] [part=K/M]；或者 bench from=文件,…"
