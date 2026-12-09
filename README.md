@@ -28,7 +28,7 @@
 | `Hearthstone/HiddenExamples.lean` | 隐藏信息的例子：不知道奥秘是法术反制还是蒸发（先试探再打）、不知道对手的手牌（18 种可能都安全的打法） |
 | `Hearthstone/Meta.lean` | 元博弈：对阵表、环境、期望胜率、最佳选择、均衡及其性质、统计数据的修正、带证明的均衡求解器 |
 | `Hearthstone/MetaExamples.lean` | 元博弈的例子（虚构数据）：六套牌的克制关系、当前天梯带什么、唯一的均衡、不该带的牌、环境变化时的临界点 |
-| `Hearthstone/Sim.lean` | 模拟对局：洗牌、换牌、幸运币、完整的一局（最多 89 个回合）；贪心、整回合搜索、考虑对手三种 AI，以及文献里的基线（2020 年比赛冠军的动态深度前瞻，`dla`）、随机数不泄漏的贪心（`fgreedy`）；每套牌自己的权重；按推断出来的对手卡组补全看不到的牌；十六套真实卡牌组成的牌组（原来的八套 `allDecks`，加上德鲁伊、牧师、潜行者、术士各两套 `newDecks`，合起来是 `pool16`），以及每套 30 张、同名的牌都是同一张牌的证明 |
+| `Hearthstone/Sim.lean` | 模拟对局：洗牌、换牌、幸运币、完整的一局（最多 89 个回合）；贪心、整回合搜索、考虑对手三种 AI，以及文献里的基线（2020 年比赛冠军的动态深度前瞻，`dla`）、随机数不泄漏的贪心（`fgreedy`）；每套牌自己的权重；按推断出来的对手卡组补全看不到的牌；十六套真实卡牌组成的牌组（原来的八套 `allDecks`，加上德鲁伊、牧师、潜行者、术士各两套 `newDecks`，合起来是 `pool16`），以及每套 30 张、同名的牌都是同一张牌、新牌组的职业和原来的都不一样、每个职业正好两种卡组的证明；推断对手卡组用的环境（`fieldPriors`，十六套牌） |
 | `Hearthstone/Infer.lean` | 推断对手的卡组：亮出来的牌的似然、后验、逐张更新和一次性更新一致 |
 | `Hearthstone/InferExamples.lean` | 推断的例子：同一个职业的两种卡组，亮出哪些牌、场上有几个奥秘时后验是多少 |
 | `Hearthstone/MetaSim.lean` | 用模拟出来的对阵表做元博弈：四张表（贪心 AI、搜索 AI、考虑对手的 AI、每套牌自己的权重）上的结论，以及「真实胜率和模拟值相差不超过 1/50（或 15 个百分点）」时仍然成立的结论 |
@@ -36,7 +36,7 @@
 | `Hearthstone/Value.lean` | 学出来的局面评估：局面的特征（斩杀线、曲线、回合、生命×回合……）、每套牌的逻辑回归胜率、系数的符号约束；只在训练时用的特权特征（`privFeatures`：看穿对手的手牌和双方牌库的顺序） |
 | `Hearthstone/ValueModels.lean` | 从自我对战学出来的每套牌的胜率系数，按对手的卡组分开学的系数，带符号约束学的系数，以及从成对的对局学的系数 |
 | `Hearthstone/Agents.lean` | 按名字找 AI（`look`、`ahead`、`value-look`、`mvalue-look`、`pfull-look`、`dla`、`fgreedy`、`xfull-look`……）；从文件读系数（`ModelSet`，`models=名字:文件`，AI 的名字前面加 `名字-`） |
-| `Hearthstone/Net.lean` | 给候选计划打分的小网络：计划执行完的局面的 376 个特征、两个隐藏层的网络加上原来的胜率模型的对数几率、从文本读系数（Lean 读回来逐位相同）、用网络选计划的 AI（`nets=名字:文件`，AI 叫 `名字-pfull-look`） |
+| `Hearthstone/Net.lean` | 给候选计划打分的小网络：计划执行完的局面的特征（按牌池编码：八套牌 376 个、十六套牌 471 个，读系数时按输入个数认出来）、两个隐藏层的网络加上原来的胜率模型的对数几率、从文本读系数（Lean 读回来逐位相同）、用网络选计划的 AI（`nets=名字:文件`，AI 叫 `名字-pfull-look`） |
 | `Hearthstone/CardText.lean` | 十六套牌里用到的卡牌的中文描述（由 `scripts/gen_card_text.py` 自动生成，给 `lake exe play` 显示用） |
 | `Hearthstone/MetaSim8.lean` | 八套牌的对阵表：圣盾骑士打赢其他七套牌、唯一的均衡，以及每一格误差 1/10 之内仍然成立 |
 | `Simulate.lean` | 模拟器的命令行程序（`lake exe simulate`），包括成对的对局、比较两个 AI 的打法 |
@@ -44,22 +44,23 @@
 | `Learn.lean` | 从自我对战学每套牌的胜率系数，或者按对手的卡组分开学，可以加符号约束，或者从成对的对局学（也可以按对手分开），或者专门针对一个固定的对手学（剥削者），或者用看得见底牌的老师造往后看几轮的标签（`priv`）；成对学习可以用十六套牌（`pool=16`）；可以分段跑，系数可以存成文件（`save=`）（`lake exe learn`） |
 | `Bench.lean` | 固定基准（`lake exe bench A B [n] 种子`）：八套牌的 64 种组合（`pool=16` 时是十六套牌的 256 种）× 先后手、复式对局、Wilson 95% 区间、按牌组的得分率；可以分段跑（`part=K/M`）再合起来（`from=文件,…`），和一次跑完逐字节相同 |
 | `Play.lean` | 人和 AI 对打（`lake exe play 人的牌组 AI的牌组 AI 种子 first\|second -i`，牌组编号 0 到 15），给人类小样本试打用 |
-| `Rl.lean` | 给网络造训练数据（`lake exe rl`）：老师（`look:12:8`）自我对战，记下每个候选计划的特征和推演出来的胜率；PPO 的一批自我对战，记下每个决策点的特征、选了哪个和输赢；都可以分段跑 |
+| `Rl.lean` | 给网络造训练数据（`lake exe rl`，`pool=16` 用十六套牌，`base=` 选老师和候选计划用的 AI）：老师（`look:12:8`）自我对战，记下每个候选计划的特征和推演出来的胜率；PPO 的一批自我对战，记下每个决策点的特征、选了哪个和输赢；都可以分段跑 |
 | `Hearthstone/Puzzles.lean` | 二十八道用真实卡牌出的斩杀谜题和它们的证明（其中六道有随机效果） |
 | `Hearthstone/Puzzles2.lean` | 谜题二十九到三十五：临时的法力水晶、对所有随从的触发器、按条件选目标（光环让目标能选或不能选）、种族光环、消灭、站位 |
 | `data/hearthstone/cards.json` | 全部 8342 张可收藏卡牌的数据快照（中英文名称和描述、费用、身材、职业、扩展包、稀有度、机制等），以及 266 个衍生物、22 个基础英雄技能和它们装备的 2 把武器 |
 | `data/sim/matchups-5000-2026.txt`、`matchups-search-5000-2026.txt` | 模拟器的原始输出：四套牌两两对战各 10000 局的胜负（贪心 AI、搜索 AI） |
 | `data/hearthstone/COVERAGE.md` | 覆盖率报告：收录了哪些卡牌，其余卡牌缺什么机制 |
 | `scripts/import_cards.py` | 下载数据、生成快照、把卡牌翻译成 Lean、生成覆盖率报告 |
-| `data/bench/` | 固定基准：预注册（`PREREG.md`）、和预注册不一样的地方（`DEVIATIONS.md`）、七组对局的原始输出、比赛卡组能表示多少（`competition-decks.md`）；「把成对学习做完整」的预注册（`PREREG-paired.md`）和对局（`paired/`，训练的输出在 `data/learn/paired/`）；「用特权信息造训练标签」的预注册（`PREREG-priv.md`、`DEVIATIONS-priv.md`）和对局（`priv/`，训练的输出在 `data/learn/priv/`）；「加大补全的世界数」的预注册（`PREREG-worlds.md`、`DEVIATIONS-worlds.md`）和对局（`worlds/`，分段的输出在 `worlds/parts/`）；「小网络给候选计划打分」的预注册（`PREREG-net.md`）和对局（`net/`，分段的输出在 `net/parts/`）；「扩卡池」的预注册（`PREREG-pool.md`、`DEVIATIONS-pool.md`）和对局（`pool/`，分段的输出在 `pool/parts/`，训练的输出在 `data/learn/pool/`） |
+| `data/bench/` | 固定基准：预注册（`PREREG.md`）、和预注册不一样的地方（`DEVIATIONS.md`）、七组对局的原始输出、比赛卡组能表示多少（`competition-decks.md`）；「把成对学习做完整」的预注册（`PREREG-paired.md`）和对局（`paired/`，训练的输出在 `data/learn/paired/`）；「用特权信息造训练标签」的预注册（`PREREG-priv.md`、`DEVIATIONS-priv.md`）和对局（`priv/`，训练的输出在 `data/learn/priv/`）；「加大补全的世界数」的预注册（`PREREG-worlds.md`、`DEVIATIONS-worlds.md`）和对局（`worlds/`，分段的输出在 `worlds/parts/`）；「小网络给候选计划打分」的预注册（`PREREG-net.md`）和对局（`net/`，分段的输出在 `net/parts/`）；「扩卡池」的预注册（`PREREG-pool.md`、`DEVIATIONS-pool.md`）和对局（`pool/`，分段的输出在 `pool/parts/`，训练的输出在 `data/learn/pool/`）；「推断对手的 AI 和小网络扩到十六套牌」的预注册（`PREREG-pool-ai.md`）和对局（`pool-ai/`，分段的输出在 `pool-ai/parts/`） |
 | `scripts/bench_report.py`、`scripts/check_competition_decks.py` | 汇总基准（结果表、Holm 校正、剥削者的检验）；检查比赛卡组里的牌有多少能表示 |
 | `data/models/` | 存成文件的胜率系数（`ModelSet`）：成对学习的第 1 代（`g1-种子`，五个训练种子）、第 2 代（`g2-种子`）、按对手分开的（`.mfull.tsv`）、探索性的 `mcal`（`.mcal.tsv`）；特权标签（`p-种子`：`.priv2/.priv4/.obs2/.obs4.tsv`）；十六套牌的成对学习（`q16-5601`）和从原来八套牌迁移过去的系数（`t16.full.tsv`） |
-| `data/nets/` | 训练出来的网络：蒸馏的（`dst/`：`policy.tsv` 是选计划用的网络，`value.tsv` 是价值网络，还有训练日志）、PPO 之后的（`ppo/`：网络、每次迭代的日志、最后的检查点）；老师的数据（约 4 GB）不进 git，重新生成逐字节相同 |
+| `data/nets/` | 训练出来的网络：蒸馏的（`dst/`：`policy.tsv` 是选计划用的网络，`value.tsv` 是价值网络，还有训练日志）、PPO 之后的（`ppo/`：网络、每次迭代的日志、最后的检查点）；十六套牌的网络（`p16-dst/`、`p16-ppo/`）；老师的数据（约 4 GB 和 5 GB，`teacher/`、`p16-teacher/`）不进 git，重新生成逐字节相同 |
 | `scripts/run_paired.sh`、`scripts/paired_report.py`、`scripts/run_mcal.sh` | 「把成对学习做完整」的每一步（预注册在 `data/bench/PREREG-paired.md`）、汇总（各训练种子之间的 t 区间、Holm 校正）、探索性的对照 |
 | `scripts/run_priv.sh`、`scripts/priv_report.py` | 「用特权信息造训练标签」和审计的每一步（预注册在 `data/bench/PREREG-priv.md`）、汇总（挑 `h*`、检查系数、Holm 校正） |
 | `scripts/run_worlds.sh`、`scripts/worlds_report.py` | 「加大补全的世界数」的对局（分 16 段跑，打断了可以接着跑，预注册在 `data/bench/PREREG-worlds.md`）、汇总（结果表、Holm 校正、每套牌的得分率） |
 | `scripts/run_net.sh`、`scripts/netlearn.py`、`scripts/net_report.py` | 「小网络给候选计划打分」的每一步（老师的数据、蒸馏、PPO、三组对局，打断了可以接着跑，预注册在 `data/bench/PREREG-net.md`）、训练（只用 numpy）、汇总（结果表、Holm 校正、每套牌的得分率） |
 | `scripts/run_pool.sh`、`scripts/pool_transfer.py`、`scripts/pool_report.py` | 「扩卡池」的每一步（十六套牌的成对学习、迁移、四组对局，打断了可以接着跑，预注册在 `data/bench/PREREG-pool.md`）、把原来八套牌的系数平均给新牌组、汇总（结果表、Holm 校正、按牌组新旧分开、每套牌的得分率） |
+| `scripts/run_pool_ai.sh`、`scripts/pool_ai_report.py` | 「推断对手的 AI 和小网络扩到十六套牌」的每一步（推断得多快、老师的数据、蒸馏、PPO、六组对局，打断了可以接着跑，预注册在 `data/bench/PREREG-pool-ai.md`）、汇总（结果表、Holm 校正、按牌组新旧分开、两组逐副比、每套牌的得分率） |
 
 ### 真实卡牌（`data/hearthstone/`、`RealCards.lean`）
 
