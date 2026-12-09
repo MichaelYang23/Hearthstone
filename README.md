@@ -41,7 +41,7 @@
 | `Simulate.lean` | 模拟器的命令行程序（`lake exe simulate`），包括成对的对局、比较两个 AI 的打法 |
 | `Tune.lean` | 用自我对战给每套牌调权重（`lake exe tune`） |
 | `Learn.lean` | 从自我对战学每套牌的胜率系数，或者按对手的卡组分开学，可以加符号约束，或者从成对的对局学（也可以按对手分开），或者专门针对一个固定的对手学（剥削者），或者用看得见底牌的老师造往后看几轮的标签（`priv`）；可以分段跑，系数可以存成文件（`save=`）（`lake exe learn`） |
-| `Bench.lean` | 固定基准（`lake exe bench A B [n] 种子`）：八套牌的 64 种组合 × 先后手、复式对局、Wilson 95% 区间、按牌组的得分率 |
+| `Bench.lean` | 固定基准（`lake exe bench A B [n] 种子`）：八套牌的 64 种组合 × 先后手、复式对局、Wilson 95% 区间、按牌组的得分率；可以分段跑（`part=K/M`）再合起来（`from=文件,…`），和一次跑完逐字节相同 |
 | `Play.lean` | 人和 AI 对打（`lake exe play 人的牌组 AI的牌组 AI 种子 first\|second -i`），给人类小样本试打用 |
 | `Hearthstone/Puzzles.lean` | 二十八道用真实卡牌出的斩杀谜题和它们的证明（其中六道有随机效果） |
 | `Hearthstone/Puzzles2.lean` | 谜题二十九到三十五：临时的法力水晶、对所有随从的触发器、按条件选目标（光环让目标能选或不能选）、种族光环、消灭、站位 |
@@ -49,11 +49,12 @@
 | `data/sim/matchups-5000-2026.txt`、`matchups-search-5000-2026.txt` | 模拟器的原始输出：四套牌两两对战各 10000 局的胜负（贪心 AI、搜索 AI） |
 | `data/hearthstone/COVERAGE.md` | 覆盖率报告：收录了哪些卡牌，其余卡牌缺什么机制 |
 | `scripts/import_cards.py` | 下载数据、生成快照、把卡牌翻译成 Lean、生成覆盖率报告 |
-| `data/bench/` | 固定基准：预注册（`PREREG.md`）、和预注册不一样的地方（`DEVIATIONS.md`）、七组对局的原始输出、比赛卡组能表示多少（`competition-decks.md`）；「把成对学习做完整」的预注册（`PREREG-paired.md`）和对局（`paired/`，训练的输出在 `data/learn/paired/`）；「用特权信息造训练标签」的预注册（`PREREG-priv.md`、`DEVIATIONS-priv.md`）和对局（`priv/`，训练的输出在 `data/learn/priv/`） |
+| `data/bench/` | 固定基准：预注册（`PREREG.md`）、和预注册不一样的地方（`DEVIATIONS.md`）、七组对局的原始输出、比赛卡组能表示多少（`competition-decks.md`）；「把成对学习做完整」的预注册（`PREREG-paired.md`）和对局（`paired/`，训练的输出在 `data/learn/paired/`）；「用特权信息造训练标签」的预注册（`PREREG-priv.md`、`DEVIATIONS-priv.md`）和对局（`priv/`，训练的输出在 `data/learn/priv/`）；「加大补全的世界数」的预注册（`PREREG-worlds.md`、`DEVIATIONS-worlds.md`）和对局（`worlds/`，分段的输出在 `worlds/parts/`） |
 | `scripts/bench_report.py`、`scripts/check_competition_decks.py` | 汇总基准（结果表、Holm 校正、剥削者的检验）；检查比赛卡组里的牌有多少能表示 |
 | `data/models/` | 存成文件的胜率系数（`ModelSet`）：成对学习的第 1 代（`g1-种子`，五个训练种子）、第 2 代（`g2-种子`）、按对手分开的（`.mfull.tsv`）、探索性的 `mcal`（`.mcal.tsv`）；特权标签（`p-种子`：`.priv2/.priv4/.obs2/.obs4.tsv`） |
 | `scripts/run_paired.sh`、`scripts/paired_report.py`、`scripts/run_mcal.sh` | 「把成对学习做完整」的每一步（预注册在 `data/bench/PREREG-paired.md`）、汇总（各训练种子之间的 t 区间、Holm 校正）、探索性的对照 |
 | `scripts/run_priv.sh`、`scripts/priv_report.py` | 「用特权信息造训练标签」和审计的每一步（预注册在 `data/bench/PREREG-priv.md`）、汇总（挑 `h*`、检查系数、Holm 校正） |
+| `scripts/run_worlds.sh`、`scripts/worlds_report.py` | 「加大补全的世界数」的对局（分 16 段跑，打断了可以接着跑，预注册在 `data/bench/PREREG-worlds.md`）、汇总（结果表、Holm 校正、每套牌的得分率） |
 
 ### 真实卡牌（`data/hearthstone/`、`RealCards.lean`）
 
@@ -1260,6 +1261,39 @@ python3 scripts/import_cards.py generate               # 由快照生成 RealCar
   汇总用 `python3 -I scripts/priv_report.py`。系数在 `data/models/p-S.*.tsv`，训练的输出在 `data/learn/priv/`，对局在 `data/bench/priv/`。
   种子 5401 的训练因为容器重启从头重跑了一遍（`DEVIATIONS-priv.md`）。
 
+### 加大补全的世界数（`Sim.lean` 的 `lookPlan`、`Bench.lean` 的分段跑、`scripts/run_worlds.sh`）
+
+`look` 选计划时，把看不到的部分（对手的手牌、牌库、奥秘，自己牌库的顺序）补全成几个「世界」，
+每个候选计划在每个世界里执行、结束回合、让对手用贪心 AI 打一回合，再用胜率模型打分，按所有世界的平均挑计划。
+原来只有 3 个世界，平均里的噪声大：对手手里刚好有没有解场的牌、下一张抽到什么，都可能让排在后面的计划偶然胜出。
+这一步把世界数加到 8、16、32，其他都不变（同一个胜率模型 `pfull`，12 个计划），和 3 个世界的 `pfull-look` 直接对打。
+预注册在 [`data/bench/PREREG-worlds.md`](data/bench/PREREG-worlds.md)，在跑任何正式的对局之前提交。
+
+**结果**（基准种子 `20261211`，每组 10240 局，复式；三组一起做 Holm 校正，汇总用 `python3 -I scripts/worlds_report.py`）
+
+| 组 | A | A 的得分率 | Wilson 95% 区间 | 双侧 p | 耗时（四核，两边加起来） | 结论 |
+|---|---|---|---|---|---|---|
+| W8 | `pfull-look:12:8` | 51.7% | [50.8, 52.7] | 0.00044 | 33 分钟 | 更好 |
+| W16 | `pfull-look:12:16` | 51.8% | [50.8, 52.7] | 0.00035 | 57 分钟 | 更好 |
+| W32 | `pfull-look:12:32` | 52.1% | [51.1, 53.1] | 0.000023 | 105 分钟 | 更好 |
+
+- **三组都显著**（Holm 最严的门槛 0.0167）。世界数从 3 加到 8，得分率高 1.7 个百分点；再加到 16、32 没有明显再变好。
+- **加到 8 个以后就饱和了**（探索性，不在预注册里）：三组用的是同一批开局和随机数，可以逐副对照。
+  W16 减 W8 是 +0.03 个百分点（按副的 95% 区间 [−0.83, +0.89]），W32 减 W8 是 +0.35（[−0.51, +1.21]），
+  W32 减 W16 是 +0.32（[−0.53, +1.17]）。两组结果完全相同的局约 80%。
+- 每套牌（描述）：八套牌每一套在三组里都高于 50%（50.2 到 53.2），好处是普遍的，不是某一套牌特别受益。
+- **为什么只多 1.7 个百分点、而且很快饱和**：世界只用来给 12 个已经挑好的计划重新排序。
+  计划本身是在一个补全的世界里用线性的胜率模型搜出来的，对手的回应用的是贪心 AI，评分用的还是同一个胜率模型。
+  世界多了只是让「这 12 个里哪个最好」的估计少一点噪声，它的上限受候选计划、对手模型和胜率模型的限制。
+  这也说明下一步（小网络给候选计划打分）该做什么：要么用网络更便宜地得到「很多世界的平均」，省下的时间去试更多的计划；
+  要么直接学一个更好的评分，而不是只减少噪声。
+- 代价：耗时差不多和世界数成正比（三组的总耗时每多一个世界多约 180 秒，按这个估计，
+  8 个世界的一方约是 3 个世界的 2.6 倍，16 个约 5 倍，32 个约 10 倍）。
+  默认的 `look` 仍然是 3 个世界（不改以前的结果）；要更强就用 `look:12:8`，再多不值得。
+- 运行：`lake build bench`，然后 `scripts/run_worlds.sh 8`（16、32 同理）。对局程序分 16 段跑（`bench … part=K/16`），
+  每段存在 `data/bench/worlds/parts/`，被打断以后再运行同一个命令就接着跑，最后用 `bench from=…` 合起来，
+  和一次跑完逐字节相同（核对见 `DEVIATIONS-worlds.md`：容器经常重启，W8 和 W16 丢过两次，所以加了分段跑）。
+
 ### 谜题（`Puzzles.lean`）
 
 - **谜题一（谁去撞嘲讽）**：对手 11 血，场上一个铁鬃灰熊（3/3 嘲讽）；我方有冰风雪人（4/5）、
@@ -1474,8 +1508,8 @@ Lean 版本固定在 `lean-toolchain` 里（目前是 v4.36.0），elan 会自�
    带符号约束重新学也没有修好，从成对的对局（同一个局面、两种打法各打到底）学才修好。
    成对学习也做完整了（五个训练种子都稳定地更强；成对的数据按对手分开学反而更差；多学一代分不出来，
    见上面「把成对学习做完整」）。用模拟器能看到的隐藏信息造训练标签也做了，这次实验分不出来（见上面「用特权信息造训练标签」）。
-   接下来是：更多的补全世界、
-   给候选计划打分的小网络、在搜索实际比较的局面上做时序差分学习、更好的特征，以及对手的回应也用更强的 AI 推演；
+   补全的世界从 3 个加到 8 个，得分率高 1.7 个百分点，再多就饱和了（见上面「加大补全的世界数」）。
+   接下来是：给候选计划打分的小网络、在搜索实际比较的局面上做时序差分学习、更好的特征，以及对手的回应也用更强的 AI 推演；
    更多牌组、真实天梯的对阵表（比如 HSReplay）也都可以直接接到 `Meta.lean` 上；
    还可以加上比赛赛制（比如征服赛：带几套牌、禁掉一套、每套都要赢一局）。
 7. **更快的计算**：后手的最优换牌曲线在内核里要算 40 多秒，需要更好的算法（比如直接用组合数计算补抽的分布，并证明它和逐张抽牌一致）。
