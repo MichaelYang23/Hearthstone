@@ -4,7 +4,7 @@ import Std.Data.HashMap
 /-!
 # 固定基准（`lake exe bench`）
 
-`lake exe bench A B [每一格每种先后手的局数] [种子] [turns=N]`：AI A 和 AI B 在八套牌上打**固定的一组对局**，
+`lake exe bench A B [每一格每种先后手的局数] [种子] [turns=N] [models=名字:文件,…]`：AI A 和 AI B 在八套牌上打**固定的一组对局**，
 输出 A 的得分率（赢 1、平 1/2、输 0）和它的 **Wilson 95% 区间**。
 
 * 八套牌的 64 种组合（A 用第 `i` 套、B 用第 `j` 套，包括同一套牌）每种先后手各 `n` 局，共 `128 n` 局
@@ -65,8 +65,10 @@ def Cell.points (c : Cell) : Nat := 2 * c.w + c.d
 
 def main (args : List String) : IO Unit := do
   let (cap, args) := turnsArg args
+  let specs := args.filter (·.startsWith "models=")
+  let (sets, args) ← modelsArg args
   let out ← IO.getStdout
-  match (args.head? >>= agentOf), ((args.drop 1).head? >>= agentOf) with
+  match (args.head? >>= (agentOf · sets)), ((args.drop 1).head? >>= (agentOf · sets)) with
   | some aa, some ab =>
     let n := ((args.drop 2).head? >>= String.toNat?).getD 80
     let seed := ((args.drop 3).head? >>= String.toNat?).getD 0
@@ -104,6 +106,7 @@ def main (args : List String) : IO Unit := do
     let rate (cs : Array Cell) : Float :=
       (cs.foldl (fun s (c : Cell) => s + c.points) 0).toFloat / (2 * (cs.foldl (fun s (c : Cell) => s + c.games) 0).toFloat)
     out.putStrLn s!"基准：A = {args.head!}，B = {args[1]!}，种子 {seed}，每一格每种先后手 {n} 局，每局最多 {cap} 个回合"
+    for a in specs do out.putStrLn s!"系数：{(a.drop 7).toString}"
     for k in [0:ds.length] do
       let cs := cells.filter (·.i == k)
       out.putStrLn s!"-- A 用{name k}：{pct1 (rate cs)}%（{cs.foldl (fun s (c : Cell) => s + c.games) 0} 局）"
