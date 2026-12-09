@@ -21,6 +21,7 @@ import Hearthstone.Agents
   特征按差的均方根缩放，L2 正则的系数从几个值里按测试集的成对对数损失挑。
   成对的数据只定方向，最后用普通的样本按「最后赢没赢」学 `y ≈ σ(c + k·θ·x)`，系数取 `kθ`，常数项取 `c`。
   同一批对局的普通样本只按结果学一次（`pairedBase`）作对照。
+* `pool=16`（和 `paired` 一起用）：用十六套牌（`Sim.lean` 的 `pool16`，扩卡池），存的系数也有十六套牌的。
 * `vs=对手`（和 `paired` 一起用）：**剥削者**，学专打一个固定对手的胜率。每一对牌组里 AI 用第 `i` 套牌、
   对手（比如 `pfull-look`）用第 `j` 套牌，只有 AI 这一方分支、记样本，两支的后续对局里对手照常用固定的打法。
   输出 `exploitBase`、`exploitModels`、`exploitFull`（`ValueModels.lean`）。
@@ -715,13 +716,12 @@ def privFits (out : IO.FS.Stream) (nd dim : Nat) (lam : Float) (deckName : Nat �
 输出的名字换成 `exploitBase`、`exploitModels`、`exploitFull`。 -/
 def pairedMain (ag : Agent) (n seed : Nat) (lam : Float) (cap keep : Nat) (opp : Option Agent := none)
     (part : Option (Nat × Nat) := none) (dump : Option String := none) (srcs : List String := [])
-    (matchup : Bool := false) (save : Option String := none) (priv : Bool := false) :
+    (matchup : Bool := false) (save : Option String := none) (priv : Bool := false) (ds : List Deck := allDecks) :
     IO Unit := do
   let out ← IO.getStdout
   if ag.level != .search then
     out.putStrLn "成对的对局只支持整回合搜索 AI（比如 value-search）"
     return
-  let ds := allDecks
   let nd := ds.length
   let dim := nFeatures
   let keepG (j : Nat) : Bool := j == 0 || j ≥ 23
@@ -732,13 +732,14 @@ def pairedMain (ag : Agent) (n seed : Nat) (lam : Float) (cap keep : Nat) (opp :
     for j in [0:dim] do
       if !keepG j then z := z.set! j 0
     return z
-  -- 1. 自我对战，每一对牌组一个任务（编号 `p = 8 i + j`；分段跑时只打这一段的）
+  -- 1. 自我对战，每一对牌组一个任务（编号 `p = nd · i + j`；分段跑时只打这一段的）
+  -- 随机数：八套牌时和以前一样（`100 · 种子 + 10 i + j`），十六套牌时是 `1000 · 种子 + 16 i + j`
   let play (p : Nat) : Task (Array GameRec) :=
     let i := p / nd
     let j := p % nd
     match ds[i]?, ds[j]? with
     | some a, some b => Task.spawn fun _ => Id.run do
-      let mut g : Rng := ⟨UInt64.ofNat (seed * 100 + i * 10 + j)⟩
+      let mut g : Rng := ⟨UInt64.ofNat (if nd == 8 then seed * 100 + i * 10 + j else seed * 1000 + i * nd + j)⟩
       let mut res : Array GameRec := #[]
       for k in [0:2 * n] do
         let (r, g') := g.next
@@ -754,7 +755,7 @@ def pairedMain (ag : Agent) (n seed : Nat) (lam : Float) (cap keep : Nat) (opp :
         res := res.push (k % 5 == 0, smp, out, ps, bad)
       return res
     | _, _ => Task.pure #[]
-  let hdr := s!"H {seed} {n} {cap}"
+  let hdr := if nd == 8 then s!"H {seed} {n} {cap}" else s!"H {seed} {n} {cap} pool{nd}"
   let mut recs : Array (Nat × Array GameRec) := #[]
   if srcs.isEmpty then
     let mine := (List.range (nd * nd)).filter fun p => match part with
@@ -971,6 +972,10 @@ def pairedMain (ag : Agent) (n seed : Nat) (lam : Float) (cap keep : Nat) (opp :
 
 def main (args : List String) : IO Unit := do
   let (cap, args) := turnsArg args
+  -- `pool=16`：十六套牌（`Sim.lean` 的 `pool16`，扩卡池；只用于 `paired`）
+  let (ds, args) ← match poolArg args with
+    | .ok r => pure r
+    | .error e => throw (IO.userError e)
   -- `models=名字:文件,…`：从文件读系数（`ModelSet`），AI 的名字前面加 `名字-` 就用它
   let (sets, args) ← modelsArg args
   let ag ← match args.head? with
@@ -1009,7 +1014,8 @@ def main (args : List String) : IO Unit := do
   let save := (opts.find? (·.startsWith "save=")).map fun o => (o.drop 5).toString
   -- `priv`：再用特权标签学（见 `privFits`；只用于自我对战）
   let priv := opts.contains "priv"
-  if opts.contains "paired" then return (← pairedMain ag n seed lam cap 8 opp part dump srcs matchup save priv)
+  if opts.contains "paired" then return (← pairedMain ag n seed lam cap 8 opp part dump srcs matchup save priv ds)
+  if ds.length != allDecks.length then throw (IO.userError "pool=16 只用于 paired")
   let out ← IO.getStdout
   let ds := allDecks
   let nd := ds.length

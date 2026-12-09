@@ -1,4 +1,4 @@
-"""生成 `Hearthstone/CardText.lean`：八套牌里用到的卡牌（和英雄技能）的中文描述，给 `lake exe play` 显示用。
+"""生成 `Hearthstone/CardText.lean`：十六套牌（`pool16`）里用到的卡牌（和英雄技能）的中文描述，给 `lake exe play` 显示用。
 
 用法：`python3 -I scripts/gen_card_text.py`（在仓库根目录运行）。
 
@@ -50,7 +50,7 @@ def main() -> None:
         "# 卡牌描述（自动生成，给 `lake exe play` 显示用）",
         "",
         "**这个文件由 `scripts/gen_card_text.py` 生成，请不要手动修改。**",
-        "八套牌里用到的卡牌和英雄技能的中文描述，取自 `RealCards.lean` 的文档注释。",
+        "十六套牌（`pool16`）里用到的卡牌和英雄技能的中文描述，取自 `RealCards.lean` 的文档注释。",
         "-/",
         "",
         "namespace Hearthstone",

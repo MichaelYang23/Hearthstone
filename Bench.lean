@@ -4,8 +4,9 @@ import Std.Data.HashMap
 /-!
 # 固定基准（`lake exe bench`）
 
-`lake exe bench A B [每一格每种先后手的局数] [种子] [turns=N] [models=名字:文件,…] [nets=名字:文件,…]`：AI A 和 AI B 在八套牌上打**固定的一组对局**，
+`lake exe bench A B [每一格每种先后手的局数] [种子] [turns=N] [models=名字:文件,…] [nets=名字:文件,…] [pool=16]`：AI A 和 AI B 在八套牌上打**固定的一组对局**，
 输出 A 的得分率（赢 1、平 1/2、输 0）和它的 **Wilson 95% 区间**。
+加 `pool=16` 时用十六套牌（`Sim.lean` 的 `pool16`，扩卡池）：256 种组合，`n = 20` 是 10240 局。
 
 * 八套牌的 64 种组合（A 用第 `i` 套、B 用第 `j` 套，包括同一套牌）每种先后手各 `n` 局，共 `128 n` 局
   （`n = 80` 是 10240 局）。
@@ -28,9 +29,10 @@ import Std.Data.HashMap
 
 open Hearthstone Hearthstone.Sim Hearthstone.Net
 
-/-- 先手用第 `i` 套牌、后手用第 `j` 套牌的第 `k` 局的随机数（和谁坐哪边无关） -/
-def benchRng (seed i j k : Nat) : Rng :=
-  let idx := (i * 8 + j) * 100000 + k
+/-- 先手用第 `i` 套牌、后手用第 `j` 套牌的第 `k` 局的随机数（和谁坐哪边无关）；`nd` 是牌池里有几套牌
+（八套牌时和以前一样） -/
+def benchRng (seed i j k : Nat) (nd : Nat := 8) : Rng :=
+  let idx := (i * nd + j) * 100000 + k
   let (x, _) := (⟨UInt64.ofNat seed * 0xD1B54A32D192ED03 + UInt64.ofNat idx * 0x9E3779B97F4A7C15⟩ : Rng).next
   ⟨x⟩
 
@@ -75,10 +77,14 @@ def batchSpecs (nd n : Nat) (chunk : Nat := 10) : List (Nat × Nat × Bool × Na
   (List.range nd).flatMap fun i => (List.range nd).flatMap fun j => [true, false].flatMap fun f =>
     (List.range ((n + chunk - 1) / chunk)).map fun c => (i, j, f, c)
 
+/-- 参数里有 `pool=16` 时是十六套牌，否则是八套牌 -/
+def poolOfSpecs (specs : List String) : List Deck :=
+  if specs.contains "pool=16" then pool16 else allDecks
+
 /-- 汇总并输出（`results` 按 `batchSpecs` 的顺序） -/
 def report (out : IO.FS.Stream) (aName bName : String) (specs : List String) (seed n cap : Nat)
     (results : List Batch) : IO Unit := do
-  let ds := allDecks
+  let ds := poolOfSpecs specs
   -- 合并成 128 层；每副牌 A 在两个座位上的得分加起来
   let mut cells : Array Cell := #[]
   let mut deals : Std.HashMap (Nat × Nat × Nat) Nat := {}
@@ -94,6 +100,7 @@ def report (out : IO.FS.Stream) (aName bName : String) (specs : List String) (se
   out.putStrLn s!"基准：A = {aName}，B = {bName}，种子 {seed}，每一格每种先后手 {n} 局，每局最多 {cap} 个回合"
   for a in specs do
     if a.startsWith "nets=" then out.putStrLn s!"网络：{(a.drop 5).toString}"
+    else if a.startsWith "pool=" then out.putStrLn s!"牌池：{(a.drop 5).toString} 套牌"
     else out.putStrLn s!"系数：{(a.drop 7).toString}"
   for k in [0:ds.length] do
     let cs := cells.filter (·.i == k)
@@ -150,7 +157,7 @@ def mergeMain (out : IO.FS.Stream) (files : List String) : IO Unit := do
       | _ => pure ()
   let some (a, b, seed, n, cap, m, specs) := head | throw <| IO.userError "没有 PART 行"
   if seen.size != m then throw <| IO.userError s!"只有 {seen.size} 段，应该有 {m} 段"
-  let nd := allDecks.length
+  let nd := (poolOfSpecs specs).length
   if pts.size != nd * nd * 2 * n then throw <| IO.userError s!"有 {pts.size} 局，应该有 {nd * nd * 2 * n} 局"
   let chunk := 10
   let results : List Batch := (batchSpecs nd n chunk).map fun (i, j, f, c) => Id.run do
@@ -178,7 +185,10 @@ def main (args : List String) : IO Unit := do
       | _ => throw <| IO.userError s!"{p}：应该是 part=K/M"
   let args := args.filter fun a => !a.startsWith "part="
   let (cap, args) := turnsArg args
-  let specs := args.filter fun a => a.startsWith "models=" || a.startsWith "nets="
+  let specs := args.filter fun a => a.startsWith "models=" || a.startsWith "nets=" || a.startsWith "pool="
+  let (ds, args) ← match poolArg args with
+    | .ok r => pure r
+    | .error e => throw <| IO.userError e
   let (sets, args) ← modelsArg args
   let (nets, args) ← netsArg args
   match (args.head? >>= (agentOfNet · sets nets)), ((args.drop 1).head? >>= (agentOfNet · sets nets)) with
@@ -188,7 +198,6 @@ def main (args : List String) : IO Unit := do
     if seed == 0 then
       out.putStrLn "要给出基准种子（写在 data/bench/PREREG.md 里的那个）"
       return
-    let ds := allDecks
     let chunk := 10
     let (pk, pm) := part.getD (0, 1)
     let mine := (batchSpecs ds.length n chunk).zipIdx.filterMap fun (s, idx) => if idx % pm == pk then some s else none
@@ -198,7 +207,7 @@ def main (args : List String) : IO Unit := do
         match ds[i]?, ds[j]? with
         | some a, some b =>
           for k in [c * chunk : min n (c * chunk + chunk)] do
-            let g := if f then benchRng seed i j k else benchRng seed j i k
+            let g := if f then benchRng seed i j k ds.length else benchRng seed j i k ds.length
             let (r, _) := if f then game g a b aa ab cap else game g b a ab aa cap
             let pts := aPoints f r
             -- 这副牌：（先手的牌组，后手的牌组，局号）
@@ -218,4 +227,4 @@ def main (args : List String) : IO Unit := do
         out.flush
       return
     report out args.head! args[1]! specs seed n cap (jobs.map Task.get)
-  | _, _ => out.putStrLn "用法：bench A B [每一格每种先后手的局数] 种子 [turns=N] [models=…] [nets=…] [part=K/M]；或者 bench from=文件,…"
+  | _, _ => out.putStrLn "用法：bench A B [每一格每种先后手的局数] 种子 [turns=N] [models=…] [nets=…] [pool=16] [part=K/M]；或者 bench from=文件,…"

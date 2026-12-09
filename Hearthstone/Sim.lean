@@ -1241,6 +1241,118 @@ def allDecks : List Deck := decks ++ moreDecks
 /-- 推断对手卡组时用的环境：八套牌，先验一样 -/
 def fieldPriors : List (Deck × Nat) := allDecks.map (·, 1)
 
+/-! ## 扩卡池：再加四个职业，每个职业两种卡组
+
+文献综述「下一步」的第 5 条。上面的八套牌（`allDecks`）只有猎人、法师、战士、圣骑士；这里加上德鲁伊、牧师、潜行者、术士，
+每个职业两种卡组，都只用引擎能精确表示的真实卡牌（`RealCards.lean`）。萨满没有能表示的英雄技能（图腾召唤是随机的），
+恶魔猎手和死亡骑士能表示的职业卡太少，没有加。
+
+`allDecks` 不变（以前所有的结果、学出来的系数、网络的输入都按它），十六套牌是 `pool16`；
+对局程序、学习程序用 `pool=16` 选它（`poolArg`）。 -/
+
+/-- 快攻德鲁伊：抉择出小随从、全体增益 -/
+def aggroDruid : Deck where
+  name := "快攻德鲁伊"
+  heroPower := HeroPowers.shapeshift
+  cards :=
+    copies 2 innervate ++ copies 2 livingRoots ++ copies 2 powerOfTheWild ++ copies 2 markOfTheLotus
+    ++ copies 2 druidOfTheReef ++ copies 2 druidOfTheSaber ++ copies 2 sowTheSoil ++ copies 2 leperGnome
+    ++ copies 2 argentSquire ++ copies 2 direWolfAlpha ++ copies 2 harvestGolem ++ copies 2 raidLeader
+    ++ copies 2 wolfrider ++ copies 2 parkPanther ++ [leeroyJenkins, abusiveSergeant]
+
+/-- 控制牧师：治疗、解场、高生命的随从 -/
+def controlPriest : Deck where
+  name := "控制牧师"
+  heroPower := HeroPowers.lesserHeal
+  cards :=
+    copies 2 holySmite ++ copies 2 powerWordShield ++ copies 2 northshireCleric ++ copies 2 shadowWordPain
+    ++ copies 2 shadowWordDeath ++ copies 2 holyNova ++ [circleOfHealing, massDispel] ++ copies 2 earthenRingFarseer
+    ++ copies 2 templeEnforcer ++ copies 2 holyFire ++ copies 2 senjinShieldmasta ++ copies 2 azureDrake
+    ++ [darkshireAlchemist, cairneBloodhoof, sunwalker, priestessOfElune] ++ copies 2 chillwindYeti
+
+/-- 节奏潜行者：连击、武器和直伤 -/
+def tempoRogue : Deck where
+  name := "节奏潜行者"
+  heroPower := HeroPowers.daggerMastery
+  cards :=
+    copies 2 backstab ++ copies 2 coldBlood ++ copies 2 eviscerate ++ copies 2 si7Agent ++ copies 2 defiasRingleader
+    ++ copies 2 perditionsBlade ++ [fanOfKnives, assassinate, sinisterStrike] ++ copies 2 leperGnome
+    ++ copies 2 bloodfenRaptor ++ copies 2 undercityValiant ++ copies 2 earthenRingFarseer ++ copies 2 azureDrake
+    ++ copies 2 chillwindYeti ++ [leeroyJenkins, bloodmageThalnos, darkIronDwarf]
+
+/-- 动物园术士：低费随从、用生命换牌 -/
+def zooWarlock : Deck where
+  name := "动物园术士"
+  heroPower := HeroPowers.lifeTap
+  cards :=
+    copies 2 flameImp ++ copies 2 voidwalker ++ copies 2 possessedVillager ++ copies 2 koboldLibrarian
+    ++ copies 2 vulgarHomunculus ++ copies 2 impGangBoss ++ copies 2 direWolfAlpha ++ copies 2 abusiveSergeant
+    ++ copies 2 leperGnome ++ copies 2 harvestGolem ++ copies 2 darkIronDwarf ++ copies 2 shatteredSunCleric
+    ++ copies 2 fiendishCircle ++ copies 2 raidLeader ++ [leeroyJenkins, cultMaster]
+
+/-- 控制德鲁伊：激活、解场、嘲讽和大随从 -/
+def rampDruid : Deck where
+  name := "控制德鲁伊"
+  heroPower := HeroPowers.shapeshift
+  cards :=
+    copies 2 innervate ++ copies 2 wrath ++ copies 2 livingRoots ++ copies 2 keeperOfTheGrove
+    ++ copies 2 starfall ++ copies 2 druidOfTheClaw ++ copies 2 ancientOfWar ++ [ancientOfLore, ironbarkProtector, moonfire]
+    ++ copies 2 senjinShieldmasta ++ copies 2 chillwindYeti ++ copies 2 azureDrake ++ copies 2 starfire
+    ++ [cairneBloodhoof, earthenRingFarseer, bite, healingTouch, sunwalker]
+
+/-- 节奏牧师：低费随从、加生命、解场 -/
+def tempoPriest : Deck where
+  name := "节奏牧师"
+  heroPower := HeroPowers.lesserHeal
+  cards :=
+    copies 2 northshireCleric ++ copies 2 powerWordShield ++ copies 2 holySmite ++ copies 2 kulTiranChaplain
+    ++ copies 2 radiantElemental ++ copies 2 kabalTalonpriest ++ copies 2 powerInfusion ++ copies 2 shadowedSpirit
+    ++ copies 2 shadowWordPain ++ copies 2 argentSquire ++ copies 2 shatteredSunCleric ++ copies 2 templeEnforcer
+    ++ copies 2 chillwindYeti ++ copies 2 darkIronDwarf ++ [lightwarden, cairneBloodhoof]
+
+/-- 控制潜行者：解场、连击消灭、过牌 -/
+def controlRogue : Deck where
+  name := "控制潜行者"
+  heroPower := HeroPowers.daggerMastery
+  cards :=
+    copies 2 backstab ++ copies 2 eviscerate ++ copies 2 fanOfKnives ++ copies 2 shiv ++ copies 2 si7Agent
+    ++ copies 2 assassinate ++ copies 2 vilespineSlayer ++ copies 2 shadoPanRider ++ copies 2 coldtoothYeti
+    ++ copies 2 azureDrake ++ copies 2 earthenRingFarseer ++ copies 2 senjinShieldmasta ++ copies 2 lootHoarder
+    ++ [sprint, gadgetzanAuctioneer, cairneBloodhoof, crazedChemist]
+
+/-- 控制术士：群体伤害、消灭、嘲讽和用生命换牌 -/
+def controlWarlock : Deck where
+  name := "控制术士"
+  heroPower := HeroPowers.lifeTap
+  cards :=
+    copies 2 hellfire ++ copies 2 shadowBolt ++ copies 2 siphonSoul ++ copies 2 drainLife ++ copies 2 voidwalker
+    ++ copies 2 despicableDreadlord ++ copies 2 senjinShieldmasta ++ copies 2 earthenRingFarseer ++ copies 2 azureDrake
+    ++ copies 2 mogushanWarden ++ copies 2 acolyteOfPain
+    ++ [twistingNether, felfirePotion, siegebreaker, cairneBloodhoof, lordOfTheArena, bigGameHunter, queenOfPain, backfire]
+
+/-- 新加的八套牌：前四套每个职业一种，后四套是同一个职业的另一种（和 `allDecks` 的排法一样） -/
+def newDecks : List Deck :=
+  [aggroDruid, controlPriest, tempoRogue, zooWarlock, rampDruid, tempoPriest, controlRogue, controlWarlock]
+
+/-- 十六套牌：前八套就是 `allDecks`（编号不变），后八套是 `newDecks` -/
+def pool16 : List Deck := allDecks ++ newDecks
+
+theorem pool16_sizes : pool16.map (·.cards.length) = List.replicate 16 30 := by decide
+
+/-- 十六套牌里同名的牌都是同一张牌（推断对手的卡组、伤害潜力的表、网络的词表都按名字找牌） -/
+theorem pool16_names : ((pool16.flatMap (·.cards)).eraseDups.map (·.name)).Nodup := by decide +kernel
+
+/-- 命令行的 `pool=8`（默认，`allDecks`）或 `pool=16`（`pool16`）；返回牌组和去掉这个参数以后的参数 -/
+def poolArg (args : List String) : Except String (List Deck × List String) :=
+  match args.find? (·.startsWith "pool=") with
+  | none => .ok (allDecks, args)
+  | some a =>
+    let rest := args.filter (· != a)
+    match (a.drop 5).toString with
+    | "8" => .ok (allDecks, rest)
+    | "16" => .ok (pool16, rest)
+    | s => .error s!"不认识的牌池：{s}（只有 8 和 16）"
+
 /-- 每套牌自己的权重：`lake exe tune 300 4 9000` 用自我对战调出来的（见 `Tune.lean`，第四轮没有再变，停了）。
 起点是默认权重乘 4，下面只写和起点不同的。 -/
 def tunedPlans : List (String × Weights) :=
