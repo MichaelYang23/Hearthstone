@@ -984,6 +984,8 @@ structure Agent where
   vsEvals : List ((String × String) × Eval) := []
   /-- 贪心 AI 打分和执行用分开的随机数（`aiStepFair`）；原来的贪心有随机数泄漏，为了能重现以前的结果保留不变 -/
   fair : Bool := false
+  /-- 别的模块定义的打法（比如 `Net.lean` 的小网络）：有的话 `Agent.turn` 直接用它，上面的设置只给它参考 -/
+  custom : Option (Deck → Deck → Rng → State → State × Rng × Log) := none
   deriving Inhabited
 
 /-- 用牌组 `d` 时的权重 -/
@@ -1002,7 +1004,7 @@ def Agent.evalFor (ag : Agent) (d o : Deck) : Eval :=
 贪心和整回合搜索 AI 在真实的局面上试动作，按真实的对手卡组评估。
 考虑对手的 AI 在每个补全的局面里按补全时假设的对手卡组评估（`know` 是 `list` 时就是真实的对手卡组），
 推演对手的回应时，假设对手按这种卡组的权重打。 -/
-def Agent.turn (ag : Agent) (myDeck oppDeck : Deck) (g : Rng) (s : State) : State × Rng × Log :=
+def Agent.turnBuiltin (ag : Agent) (myDeck oppDeck : Deck) (g : Rng) (s : State) : State × Rng × Log :=
   match ag.level with
   | .greedy => if ag.fair then playTurnFair (ag.evalFor myDeck oppDeck) 60 g s
     else playTurn (ag.evalFor myDeck oppDeck) 60 g s
@@ -1020,6 +1022,12 @@ def Agent.turn (ag : Agent) (myDeck oppDeck : Deck) (g : Rng) (s : State) : Stat
           let ((d, dk), g) := determinizeFrom cands (k == .infer) oppDeck g s
           ((d, ag.evalFor myDeck dk, (ag.weightsFor dk).eval), g)
     lookTurn ag.cfg ag.look det 20 g s
+
+/-- AI 打完自己的一回合：有别的模块定义的打法（`custom`）就用它，否则用 `Agent.turnBuiltin` -/
+def Agent.turn (ag : Agent) (myDeck oppDeck : Deck) (g : Rng) (s : State) : State × Rng × Log :=
+  match ag.custom with
+  | some f => f myDeck oppDeck g s
+  | none => ag.turnBuiltin myDeck oppDeck g s
 
 /-- 对局结果（从先手的角度） -/
 inductive Result where

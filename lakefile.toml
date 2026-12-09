@@ -27,3 +27,7 @@ root = "Bench"
 [[lean_exe]]
 name = "play"
 root = "Play"
+
+[[lean_exe]]
+name = "rl"
+root = "Rl"
