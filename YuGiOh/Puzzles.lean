@@ -1901,4 +1901,107 @@ theorem emz_limits :
         [.activate 0 none, .pass, .pass, .choose (some (.fusion 0 [0, 1] [] false z))]).isSome) =
       [false, true] := by decide +kernel
 
+/-! # 第十七部分：取除超量素材
+
+超量怪兽的效果的代价常常是「把这张卡 n 个超量素材取除」（`IgnCost.detach`、`QuickAbility.detach`）：
+超量素材不够就不能发动；取除哪几个由发动的一方选（`.ignite 第几只怪兽 [第几个素材] 对象`，
+诱发即时效果是 `.quick 第几只怪兽 对象 [第几个素材]`）；取除的素材送去持有者的墓地，这不是「从场上送去墓地」，
+什么都不诱发。没有「1 回合 1 次」的（手甲射手）只要还有素材就可以一直发动。 -/
+
+/-! ## 残局 60：手甲射手
+
+自己场上有两只恶魔召唤（6 星，2500 攻），额外卡组是手甲射手（阶级 6，2400 攻。6 星怪兽 × 2。
+把这张卡 1 个超量素材取除，选择对方场上 1 只怪兽才能发动：那只怪兽破坏）。
+对手 2400 基本分，场上有攻击表示的青眼白龙（3000 攻）和黑魔术师（2500 攻）。
+
+恶魔召唤打不过青眼白龙，和黑魔术师同归于尽。超量召唤手甲射手，取除 1 个素材破坏青眼白龙，再取除 1 个破坏黑魔术师
+（手甲射手的效果没有「1 回合 1 次」），直接攻击 2400。两个素材都取除之后就不能再发动了。 -/
+
+def puzzle60 (more : List Monster) (lp : Nat) : State :=
+  State.setup { monsters := [summonedSkull.toMonster, summonedSkull.toMonster], extra := [gauntletLauncher] }
+    { lp, monsters := [blueEyesWhiteDragon.toMonster, darkMagician.toMonster] ++ more }
+
+/-- 超量召唤手甲射手；取除 1 个素材破坏青眼白龙，再取除 1 个破坏黑魔术师；直接攻击 -/
+theorem puzzle60_line :
+    (puzzle60 [] 2400).isLethal [.extraSummon 0 [0, 1] false, .pass, .pass,
+      .ignite 0 [0] (some (.monster .opp 0)), .pass, .pass, .ignite 0 [0] (some (.monster .opp 0)), .pass, .pass,
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle60_wins : (puzzle60 [] 2400).Wins := by decide +kernel
+
+theorem puzzle60_lp2401 : ¬ (puzzle60 [] 2401).Wins := by decide +kernel
+
+/-- 取除的超量素材（恶魔召唤）送去自己的墓地，手甲射手留在场上，少了一个素材；两个都取除之后，
+素材没有了，不能再发动 -/
+theorem puzzle60_detach :
+    let s := puzzle60 [giantSoldierOfStone.toMonster .defense] 2400
+    (s.run [.extraSummon 0 [0, 1] false, .pass, .pass, .ignite 0 [0] (some (.monster .opp 0)), .pass, .pass]).map
+        (fun s => (s.me.monsters.map fun m => (m.name, m.xyzMats.length), s.me.grave.map Card.name,
+          s.opp.monsters.map Monster.name)) =
+      some ([("手甲射手", 1)], ["恶魔召唤"], ["黑魔术师", "岩石巨兵"]) ∧
+    ((s.run [.extraSummon 0 [0, 1] false, .pass, .pass, .ignite 0 [0] (some (.monster .opp 0)), .pass, .pass,
+        .ignite 0 [0] (some (.monster .opp 0)), .pass, .pass, .ignite 0 [0] (some (.monster .opp 0))])).isNone := by
+  decide
+
+/-! ## 残局 61：取除哪一个
+
+自己场上有恶魔召唤（2500 攻）和机械巨兵（6 星，1750 攻），手卡是死者苏生，额外卡组是手甲射手。
+对手 4900 基本分，场上有守备表示的岩石巨兵（1300 攻，2000 守）。
+
+超量召唤手甲射手，**取除恶魔召唤**破坏岩石巨兵，再用死者苏生把墓地的恶魔召唤特殊召唤：2400 + 2500 = 4900。
+取除机械巨兵的话，苏生它（或者岩石巨兵）不够；不超量召唤的话，恶魔召唤破坏岩石巨兵，只有机械巨兵的 1750。 -/
+
+def puzzle61 (lp : Nat) : State :=
+  State.setup { hand := [monsterReborn], monsters := [summonedSkull.toMonster, giantMechSoldier.toMonster],
+                extra := [gauntletLauncher] }
+    { lp, monsters := [giantSoldierOfStone.toMonster .defense] }
+
+/-- 超量召唤手甲射手（素材是恶魔召唤、机械巨兵）；取除第 0 个素材（恶魔召唤）破坏岩石巨兵；死者苏生恶魔召唤；
+两只直接攻击 -/
+theorem puzzle61_line :
+    (puzzle61 4900).isLethal [.extraSummon 0 [0, 1] false, .pass, .pass,
+      .ignite 0 [0] (some (.monster .opp 0)), .pass, .pass, .activate 0 (some (.grave .mine 0)), .pass, .pass,
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass,
+      .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle61_wins : (puzzle61 4900).Wins := by decide +kernel
+
+theorem puzzle61_lp4901 : ¬ (puzzle61 4901).Wins := by decide +kernel
+
+/-- 取除第 1 个素材（机械巨兵）的话，就赢不了了 -/
+theorem puzzle61_wrong_material :
+    ∀ t, (puzzle61 4900).run [.extraSummon 0 [0, 1] false, .pass, .pass,
+      .ignite 0 [1] (some (.monster .opp 0)), .pass, .pass] = some t → ¬ t.Wins :=
+  State.no_win_after (by decide +kernel)
+
+/-! ## 残局 62：风纪宫司 祝词
+
+对手场上有风纪宫司 祝词（阶级 6，2700 攻。1 回合 1 次，对方把魔法·陷阱卡发动时，把这张卡 1 个超量素材取除才能发动：
+那个发动无效并破坏），下面有 `n` 个超量素材。自己场上有恶魔召唤（2500 攻），手卡是 `k` 张突进（速攻魔法：
+1 只怪兽的攻击力上升 700）。对手 500 基本分。
+
+恶魔召唤要 + 700 才打得过祝词（3200 - 2700 = 500）。祝词的效果 1 回合 1 次：两张突进的话，第一张被无效，
+第二张就过去了；只有一张的话被无效，赢不了；祝词没有超量素材的话不能发动，一张就够。 -/
+
+def puzzle62 (k n : Nat) : State :=
+  State.setup { hand := List.replicate k rushRecklessly, monsters := [summonedSkull.toMonster] }
+    { lp := 500, monsters := [{ noritoTheMoralLeader.toMonster with
+        xyzMats := List.replicate n (darkMagician, false) }] }
+
+theorem puzzle62_wins : (puzzle62 2 1).Wins := by decide +kernel
+
+theorem puzzle62_one : ¬ (puzzle62 1 1).Wins := by decide +kernel
+
+theorem puzzle62_no_mats : (puzzle62 1 0).Wins := by decide +kernel
+
+/-- 对手用祝词无效第一张突进：取除的超量素材送去对手的墓地，突进被破坏；之后第二张突进祝词不能再无效了 -/
+theorem puzzle62_negate :
+    let s := puzzle62 2 1
+    (s.run [.activate 0 (some (.monster .mine 0)), .quick 0 none [0], .pass, .pass]).map
+        (fun s => (s.opp.monsters.map (·.xyzMats.length), s.opp.grave.map Card.name, s.me.grave.map Card.name,
+          s.me.monsters.map (s.atkOf .mine))) =
+      some ([0], ["黑魔术师"], ["突进"], [2500]) ∧
+    ((s.run [.activate 0 (some (.monster .mine 0)), .quick 0 none [0], .pass, .pass,
+        .activate 0 (some (.monster .mine 0)), .quick 0 none [0]])).isNone := by decide
+
 end YuGiOh.Puzzles

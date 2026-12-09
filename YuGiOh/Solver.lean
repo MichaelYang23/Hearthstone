@@ -61,12 +61,13 @@ def tributeChoices (n : Nat) : List (List Nat) :=
   [] :: ((List.range n).map fun a => [a]) ++
     (List.range n).flatMap fun a => ((List.range n).filter (a < ·)).map fun b => [a, b]
 
-/-- 起动效果的代价可能的解放 -/
-def IgnCost.choices (c : IgnCost) (i n : Nat) : List (List Nat) :=
+/-- 起动效果的代价可能的解放（`n` 是自己的怪兽数），或者取除的超量素材（`nm` 是这只怪兽的超量素材数） -/
+def IgnCost.choices (c : IgnCost) (i n nm : Nat) : List (List Nat) :=
   match c with
   | .none => [[]]
   | .self => [[i]]
   | .tribute k _ => (tributeChoices n).filter (·.length == k)
+  | .detach k => combos k (List.range nm)
 
 /-- 取对象的效果 -/
 def TrigEffect.targeted : TrigEffect → Bool
@@ -81,7 +82,7 @@ def Effect.targeted : Effect → Bool
   | .pump _ | .toFaceDown | .toAttack | .reborn _ | .removeSpellTrap _ | .attach _ | .destroyMonster _ => true
   | _ => false
 
-/-- 回合玩家所有「形式良好」的起动效果的发动：有起动效果的每只怪兽，代价的每种解放，
+/-- 回合玩家所有「形式良好」的起动效果的发动：有起动效果的每只怪兽，代价的每种解放（或者取除的超量素材），
 取对象的话支付代价之后的每个对象 -/
 def State.ignitions (s : State) : List Action :=
   (List.range s.me.monsters.length).flatMap fun i =>
@@ -89,7 +90,7 @@ def State.ignitions (s : State) : List Action :=
     | some m =>
       match m.spec.ignition with
       | some g =>
-        (g.cost.choices i s.me.monsters.length).flatMap fun ts =>
+        (g.cost.choices i s.me.monsters.length m.xyzMats.length).flatMap fun ts =>
           (if g.effect.targeted then (s.payIgn i g ts).targetChoices else [none]).map (Action.ignite i ts)
       | none => []
     | none => []
@@ -111,7 +112,7 @@ def State.turnCandidates (s : State) : List Action :=
     ++ [Action.toBattle, Action.toMain2] ++ s.ignitions ++ s.extraSummons
 
 /-- 有优先权的一方所有「形式良好」的诱发即时效果的发动：有诱发即时效果的每只怪兽，
-取对象的话支付代价之后的每个对象 -/
+代价是取除超量素材的话取除的每一组超量素材，取对象的话支付代价之后的每个对象 -/
 def State.quicks (s : State) : List Action :=
   let p := s.player s.priority
   (List.range p.monsters.length).flatMap fun i =>
@@ -119,7 +120,9 @@ def State.quicks (s : State) : List Action :=
     | some m =>
       match m.spec.quick with
       | some q =>
-        (if q.effect.targeted then (s.payQuick s.priority i q).targetChoices else [none]).map (Action.quick i)
+        (combos q.detach (List.range m.xyzMats.length)).flatMap fun ds =>
+          (if q.effect.targeted then (s.payQuick s.priority i q ds).targetChoices else [none]).map
+            fun t => Action.quick i t ds
       | none => []
     | none => []
 
@@ -532,8 +535,15 @@ theorem IgnEffect.eval_targeted {e : IgnEffect} (he : e.targeted = false) (a : N
     (e.eval a).targeted = false := by
   cases e <;> simp_all [IgnEffect.targeted, IgnEffect.eval, TrigEffect.targeted]
 
-theorem State.mem_ignChoices {s : State} {i : Nat} {c : IgnCost} {ts : List Nat}
-    (h : s.ignTributesOk i c ts = true) : ts ∈ c.choices i s.me.monsters.length := by
+theorem Monster.mem_detachChoices {m : Monster} {n : Nat} {ds : List Nat} (h : m.detachOk n ds = true) :
+    ds ∈ combos n (List.range m.xyzMats.length) := by
+  simp only [Monster.detachOk, Bool.and_eq_true, beq_iff_eq] at h
+  have := (mem_combos_range h.1.1 h.1.2).1
+  rwa [h.2] at this
+
+theorem State.mem_ignChoices {s : State} {i : Nat} {c : IgnCost} {ts : List Nat} {m : Monster}
+    (hm : s.me.monsters[i]? = some m) (h : s.ignTributesOk i c ts = true) :
+    ts ∈ c.choices i s.me.monsters.length m.xyzMats.length := by
   cases c with
   | none =>
     simp only [State.ignTributesOk, List.isEmpty_iff] at h
@@ -545,6 +555,9 @@ theorem State.mem_ignChoices {s : State} {i : Nat} {c : IgnCost} {ts : List Nat}
     simp only [State.ignTributesOk, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at h
     simp only [IgnCost.choices, List.mem_filter, beq_iff_eq]
     exact ⟨mem_tributeChoices h.1.1.1.1 h.1.1.1.2 (by omega), h.1.1.2⟩
+  | detach k =>
+    simp only [State.ignTributesOk, hm] at h
+    exact Monster.mem_detachChoices h
 
 theorem State.ignite_mem {s x : State} {i : Nat} {ts : List Nat} {t : Option Target}
     (h : s.ignite i ts t = some x) : Action.ignite i ts t ∈ s.ignitions := by
@@ -571,7 +584,7 @@ theorem State.ignite_mem {s x : State} {i : Nat} {ts : List Nat} {t : Option Tar
             refine List.mem_flatMap.2 ⟨i, List.mem_range.2 hi, ?_⟩
             rw [hm]
             simp only [hg]
-            refine List.mem_flatMap.2 ⟨ts, State.mem_ignChoices hok.2, ?_⟩
+            refine List.mem_flatMap.2 ⟨ts, State.mem_ignChoices hm hok.2, ?_⟩
             cases hte : g.effect.targeted with
             | true =>
               simp only [↓reduceIte]
@@ -590,8 +603,8 @@ theorem Effect.refFor_untargeted {s : State} {who : Side} {e : Effect} {t : Opti
   | none => rfl
   | some x => cases e <;> simp_all [Effect.targeted, State.refFor]
 
-theorem State.quickEffect_mem {s x : State} {i : Nat} {t : Option Target}
-    (h : s.quickEffect i t = some x) : Action.quick i t ∈ s.quicks := by
+theorem State.quickEffect_mem {s x : State} {i : Nat} {t : Option Target} {ds : List Nat}
+    (h : s.quickEffect i t ds = some x) : Action.quick i t ds ∈ s.quicks := by
   unfold State.quickEffect at h
   dsimp only at h
   cases hm : (s.player s.priority).monsters[i]? with
@@ -605,7 +618,9 @@ theorem State.quickEffect_mem {s x : State} {i : Nat} {t : Option Target}
       rw [hq] at h
       simp only at h
       split at h
-      · split at h
+      · rename_i hok
+        simp only [Bool.and_eq_true] at hok
+        split at h
         · rename_i hrange
           split at h
           · rename_i r hr
@@ -613,6 +628,7 @@ theorem State.quickEffect_mem {s x : State} {i : Nat} {t : Option Target}
             refine List.mem_flatMap.2 ⟨i, List.mem_range.2 (lt_length_of_getElem? hm), ?_⟩
             rw [hm]
             simp only [hq]
+            refine List.mem_flatMap.2 ⟨ds, Monster.mem_detachChoices hok.2, ?_⟩
             cases hte : q.effect.targeted with
             | true =>
               simp only [↓reduceIte]
@@ -660,7 +676,7 @@ theorem State.turnAction_mem {s x : State} {a : Action} (h : s.turnAction a = so
   | pass => simp [State.turnAction] at h
   | trigger k t => simp [State.turnAction] at h
   | choose t => simp [State.turnAction] at h
-  | quick i t => simp [State.turnAction] at h
+  | quick i t ds => simp [State.turnAction] at h
   | ignite i ts t => exact absurd ⟨i, ts, t, rfl⟩ hig
   | extraSummon i ts d z => exact absurd ⟨i, ts, d, z, rfl⟩ hex
 
@@ -705,9 +721,9 @@ theorem State.mem_candidates {s s' : State} {a : Action} (h : s.step a = some s'
     exact List.mem_cons_of_mem _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _
       (List.mem_flatMap.2 ⟨i, List.mem_range.2 hi.1,
         List.mem_flatMap.2 ⟨d, hi.2, List.mem_map.2 ⟨t, ht, rfl⟩⟩⟩))))
-  | quick i t =>
+  | quick i t ds =>
     exact List.mem_cons_of_mem _ (List.mem_append_left _ (List.mem_append_right _
-      (State.quickEffect_mem (show s.quickEffect i t = some s' from hc))))
+      (State.quickEffect_mem (show s.quickEffect i t ds = some s' from hc))))
   | trigger k t => simp [State.stepMain] at hc
   | choose t => simp [State.stepMain] at hc
   | _ =>

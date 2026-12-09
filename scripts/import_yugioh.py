@@ -869,6 +869,9 @@ TRIBUTE = rf"You can Tribute (1|2) {TRIB_WHO}monsters?(?: you control)?(?:; | to
 SELF = (r"You can (?:Tribute this card|send this face-up card(?: you control)? to the (?:GY|Graveyard)|"
         r"send this card from the field to the (?:GY|Graveyard))")
 DESTROY_TARGET = r"; destroy (?:it|that target)\."
+# The cost of detaching n materials from this Xyz Monster (`IgnCost.detach`, `QuickAbility.detach`).
+DETACH = r"You can detach (1|2) (?:Xyz )?[Mm]aterials? from this card"
+DETACH_TARGET = DETACH + r"(?:, then | to )target 1 "
 IGNITION_TEMPLATES = [
     (ONCE + TRIBUTE + r"inflict (\d+) damage to your opponent\."
      r"( This card cannot declare an attack the turn this effect is activated\.)?",
@@ -902,16 +905,33 @@ IGNITION_TEMPLATES = [
     (ONCE + r"You can target 1 (face-up )?monster your opponent controls" + DESTROY_TARGET,
      lambda m: ign(".trig (.destroyMonster { side := some .opp" + ("" if m[2] else ", faceDown := true")
                    + " })", once=bool(m[1]))),
+    # Xyz Monsters: the cost is detaching materials (need not be once per turn: `IgnAbility.ok`).
+    (ONCE + DETACH + r"; inflict (\d+) damage to your opponent\.",
+     lambda m: ign(f".trig (.damage {m[3]} 0)", f".detach {m[2]}", once=bool(m[1]))),
+    (ONCE + DETACH + r"; draw (1|2) cards?\.",
+     lambda m: ign(f".trig (.draw {m[3]})", f".detach {m[2]}", once=bool(m[1]))),
+    (ONCE + DETACH + rf"; add 1 {SEARCH_WHO} from your Deck to your hand{EXCEPT}\.",
+     lambda m: ign(f".trig (.search {search_filter(m[3], m[4], **excepts(m))} false)", f".detach {m[2]}",
+                   once=bool(m[1]))),
+    (ONCE + DETACH + rf"; Special Summon 1 {MON_WHO}monster from your Deck\.",
+     lambda m: ign(f".trig (.summonCard true {card_filter(m[3])} none)", f".detach {m[2]}", once=bool(m[1]))),
+    (ONCE + DETACH_TARGET + r"Spell/Trap(?: Card)? on the field" + DESTROY_TARGET,
+     lambda m: ign(".trig .destroySpellTrap", f".detach {m[2]}", once=bool(m[1]))),
+    (ONCE + DETACH_TARGET + r"monster on the field" + DESTROY_TARGET,
+     lambda m: ign(".trig (.destroyMonster { faceDown := true })", f".detach {m[2]}", once=bool(m[1]))),
+    (ONCE + DETACH_TARGET + r"(face-up )?monster your opponent controls" + DESTROY_TARGET,
+     lambda m: ign(".trig (.destroyMonster { side := some .opp" + ("" if m[3] else ", faceDown := true")
+                   + " })", f".detach {m[2]}", once=bool(m[1]))),
 ]
 
 # Effect Monsters whose whole text is one quick effect activated from the field (`QuickAbility`): it must
-# Tribute the monster or be "once" (see `QuickAbility.ok` in YuGiOh/Rules.lean).
+# Tribute the monster, detach materials or be "once" (see `QuickAbility.ok` in YuGiOh/Rules.lean).
 
 
 def quick(trigger: str, effect: str, tribute: bool = False, once: bool = False, opp_turn: bool = False,
-          attacked: bool = False, no_special: bool = False) -> dict:
+          attacked: bool = False, no_special: bool = False, detach: int = 0) -> dict:
     return {"trigger": trigger, "effect": effect, "tribute": tribute, "once": once, "nameOnce": False,
-            "oppTurn": opp_turn, "attacked": attacked, "noSpecial": no_special}
+            "oppTurn": opp_turn, "attacked": attacked, "noSpecial": no_special, "detach": detach}
 
 
 QUICK_TEMPLATES = [
@@ -937,6 +957,13 @@ QUICK_TEMPLATES = [
      r"your hand to the GY or reveal 1 Rock monster in your hand\. When a monster effect is activated "
      r"\(Quick Effect\): You can Tribute this card; negate the activation, and if you do, destroy that monster\.",
      lambda m: quick("(.monsterEffect false)", ".negateActivation false", tribute=True)),
+    # Xyz Monsters (the cost is detaching materials).
+    (r"(Once per turn )?\(Quick Effect\): " + DETACH_TARGET + r"Spell/Trap(?: Card)? on the field"
+     + DESTROY_TARGET,
+     lambda m: quick(".free", ".removeSpellTrap false", once=bool(m[1]), detach=int(m[2]))),
+    (r"(Once per turn, w|W)hen your opponent activates a Spell/Trap Card \(Quick Effect\): " + DETACH
+     + r"; negate the activation, and if you do, destroy it\.",
+     lambda m: quick(".oppSpellTrap", ".negateActivation false", once=m[1] != "W", detach=int(m[2]))),
 ]
 
 TRIG_WHEN_ZH = {
@@ -1259,7 +1286,7 @@ def lean_quick(q: dict) -> str:
     """The `QuickAbility` as a Lean structure instance."""
     return (f'{{ trigger := {q["trigger"]}, effect := {q["effect"]}'
             + "".join(f", {k} := true" for k in ("tribute", "once", "nameOnce", "oppTurn", "attacked") if q[k])
-            + " }")
+            + (f', detach := {q["detach"]}' if q["detach"] else "") + " }")
 
 
 def once_zh(x: dict) -> str:
@@ -1270,9 +1297,20 @@ def once_zh(x: dict) -> str:
 IGN_COST_ZH = {".none": "", ".self": "这张卡"}
 
 
+def level_zh(c: dict) -> str:
+    """The Level of a monster, or the Rank of an Xyz Monster, the Link Rating of a Link Monster."""
+    k = next((x for x in EXTRA if x in c.get("typeLine", [])), None)
+    return {"Xyz": f'{c.get("rank")} 阶', "Link": link_rank(c)}.get(k, str(c.get("level")))
+
+
+def atk_def_zh(c: dict) -> str:
+    return f'{c["atk"]}' if "Link" in c.get("typeLine", []) else f'{c["atk"]} / {c["def"]}'
+
+
 def ign_cost_zh(cost: str) -> str:
     m = re.fullmatch(r"\.tribute (\d) (.*)", cost)
-    return f"解放 {m[1]} 只 `{m[2]}`" if m else IGN_COST_ZH[cost]
+    d = re.fullmatch(r"\.detach (\d)", cost)
+    return f"解放 {m[1]} 只 `{m[2]}`" if m else f"取除 {d[1]} 个超量素材" if d else IGN_COST_ZH[cost]
 
 
 def series_field(c: dict) -> str:
@@ -1453,6 +1491,9 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
     trigs = [(c, t) for c, (k, h, t, g, q) in monsters if t]
     igns = [(c, g) for c, (k, h, t, g, q) in monsters if g]
     quicks = [(c, q) for c, (k, h, t, g, q) in monsters if q]
+    # The Extra Deck monsters' ignition and quick effects are listed with the Main Deck ones.
+    extra_igns = [(c, r[3]) for c, (r, _) in extras if r[3]]
+    extra_quicks = [(c, r[4]) for c, (r, _) in extras if r[4]]
     covered = len(monsters) + len(extras) + len(spells) + len(traps)
     n_once = sum(1 for c, _ in spells + traps if c["property"] in ("Normal", "Quick-Play", "Counter"))
     kinds = Counter(kind(c) for c in cards)
@@ -1501,15 +1542,15 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
         for c, t in trigs])
     out += ["", "### 起动效果怪兽", ""]
     out += table(("卡名", "英文名", "等级", "攻 / 守", "代价", "`IgnEffect`", "1 回合 1 次", "发动的回合不能攻击"), [
-        (zh_name(c), c["name"]["en"], c["level"], f'{c["atk"]} / {c["def"]}', ign_cost_zh(g["cost"]),
+        (zh_name(c), c["name"]["en"], level_zh(c), atk_def_zh(c), ign_cost_zh(g["cost"]),
          f'`{g["effect"]}`', once_zh(g), "是" if g["noAttack"] else "")
-        for c, g in igns])
+        for c, g in igns + extra_igns])
     out += ["", "### 诱发即时效果怪兽", ""]
     out += table(("卡名", "英文名", "等级", "攻 / 守", "时点", "`Effect`", "代价", "1 回合 1 次", "条件"), [
-        (zh_name(c), c["name"]["en"], c["level"], f'{c["atk"]} / {c["def"]}', trigger_zh(q["trigger"]),
-         f'`{q["effect"]}`', "解放这张卡" if q["tribute"] else "", once_zh(q),
-         "、".join(x for x, k in (("对方回合", "oppTurn"), ("这张卡被攻击时", "attacked")) if q[k]))
-        for c, q in quicks])
+        (zh_name(c), c["name"]["en"], level_zh(c), atk_def_zh(c), trigger_zh(q["trigger"]),
+         f'`{q["effect"]}`', "解放这张卡" if q["tribute"] else f'取除 {q["detach"]} 个超量素材' if q["detach"] else "",
+         once_zh(q), "、".join(x for x, k in (("对方回合", "oppTurn"), ("这张卡被攻击时", "attacked")) if q[k]))
+        for c, q in quicks + extra_quicks])
     def code(x) -> str:
         return f"`{x}`" if x else ""
     out += ["", "### 额外卡组的怪兽", ""]
@@ -1545,7 +1586,7 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
         ("留在场上的卡的其他持续效果（永续、装备、场地魔法，永续陷阱）",
          f'{sum(kinds[k] for k in PERSISTENT_KINDS) - (len(spells) + len(traps) - n_once)} 张'),
         ("额外卡组的怪兽的其他素材写法（「卡名不同的怪兽」「包含……的怪兽」「效果怪兽」……）、其他效果"
-         "（召唤条件、超量素材的取除、连接标记……）",
+         "（召唤条件、取除超量素材之后的其他效果、看连接标记的效果……）",
          f'{sum(kinds[f"{k} Monster"] for k in EXTRA) - len(extras)} 张'),
         ("仪式召唤", f'{kinds["Ritual Monster"] + kinds["Ritual Spell"]} 张'),
         ("灵摆", f'{sum(1 for c in cards if "Pendulum" in c.get("typeLine", []))} 张'),

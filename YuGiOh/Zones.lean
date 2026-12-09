@@ -773,13 +773,22 @@ theorem State.ZonesOk.payCost {s : State} {who : Side} {i : Nat} {use : Monster 
     (f := fun p => { p with monsters := dropIdxs ts p.monsters }) (fun _ => rfl) (fun _ => rfl) h1
   cases who <;> exact this
 
+/-- 取除超量素材：超量怪兽还在原来的位置，素材去墓地 -/
+theorem State.ZonesOk.detachMats {s : State} {who : Side} {i : Nat} {ds : List Nat} (h : s.ZonesOk) :
+    (s.detachMats who i ds).ZonesOk := by
+  have h1 := State.ZonesOk.updateAt (who := who) (i := i) (f := Monster.dropMats ds) (fun _ => rfl) h
+  unfold State.detachMats
+  split
+  · exact h1.same fun side => by cases who <;> cases side <;> exact ⟨rfl, rfl⟩
+  · exact h
+
 theorem State.ZonesOk.payIgn {s : State} {i : Nat} {g : IgnAbility} {ts : List Nat} (h : s.ZonesOk) :
     (s.payIgn i g ts).ZonesOk :=
-  State.ZonesOk.payCost (fun _ => rfl) h
+  State.ZonesOk.payCost (fun _ => rfl) h.detachMats
 
 /-- 发动诱发即时效果：支付代价，加入连锁 -/
-theorem State.ZonesOk.quickEffect {s x : State} {i : Nat} {t : Option Target} (h : s.ZonesOk)
-    (hx : s.quickEffect i t = some x) : x.ZonesOk := by
+theorem State.ZonesOk.quickEffect {s x : State} {i : Nat} {t : Option Target} {ds : List Nat} (h : s.ZonesOk)
+    (hx : s.quickEffect i t ds = some x) : x.ZonesOk := by
   unfold State.quickEffect at hx
   dsimp only at hx
   cases hm : (s.player s.priority).monsters[i]? with
@@ -792,8 +801,9 @@ theorem State.ZonesOk.quickEffect {s x : State} {i : Nat} {t : Option Target} (h
     | some q =>
       rw [hq] at hx
       simp only at hx
-      have h3 : (s.payQuick s.priority i q).ZonesOk :=
-        State.ZonesOk.payCost (who := s.priority) (i := i) (use := q.use) (ts := q.tributes i) (fun _ => rfl) h
+      have h3 : (s.payQuick s.priority i q ds).ZonesOk :=
+        State.ZonesOk.payCost (who := s.priority) (i := i) (use := q.use) (ts := q.tributes i) (fun _ => rfl)
+          h.detachMats
       split at hx
       · split at hx
         · split at hx
@@ -856,7 +866,7 @@ theorem State.ZonesOk.turnAction {s x : State} {a : Action} (h : s.ZonesOk) (hx 
   | pass => simp [State.turnAction] at hx
   | trigger k t => simp [State.turnAction] at hx
   | choose t => simp [State.turnAction] at hx
-  | quick i t => simp [State.turnAction] at hx
+  | quick i t ds => simp [State.turnAction] at hx
   | ignite i ts t =>
     simp only [State.turnAction] at hx
     unfold State.ignite at hx
@@ -923,7 +933,7 @@ theorem State.ZonesOk.step {s s' : State} {a : Action} (h : s.ZonesOk) (hs : s.s
     | pass => exact State.ZonesOk.pass h hc
     | activate i t => exact State.ZonesOk.activateFrom h hc
     | activateSet i t => exact State.ZonesOk.activateFrom h hc
-    | quick i t => exact State.ZonesOk.quickEffect h hc
+    | quick i t ds => exact State.ZonesOk.quickEffect h hc
     | trigger k t => simp [State.stepMain] at hc
     | choose t => simp [State.stepMain] at hc
     | _ =>

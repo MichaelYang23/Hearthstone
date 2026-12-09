@@ -76,6 +76,11 @@ add 1 Level 4 or lower "Photon" monster from your Deck to your hand. You can onl
 记为 `.link 连接标记的方向 只数 是否可以更多 条件`（连接标记的方向是数据里的连接箭头 `linkArrows`，比如 LAN喙嘴龙是 `[.bottomLeft, .bottomRight]`，连接标记的数量就是方向的个数；统计里写成「LINK-2（↙↘）」）。素材的条件只能是属性、种族、系列、卡名、
 攻击力 / 守备力的上限和「通常怪兽」。第二行以后是效果，和主卡组的效果怪兽一样要符合模板；没有效果的怪兽（类型里没有「Effect」）
 第二行以后必须是空的。超量怪兽和连接怪兽没有等级，记为 `level := 0`，连接怪兽的守备力记为 0。
+超量怪兽的效果的代价是「detach 1 material from this card」（把这张卡 1 个超量素材取除）的，起动效果记为 `cost := .detach 1`
+（手甲射手的「You can detach 1 Xyz Material from this card, then target 1 monster your opponent controls; destroy it.」，
+没有「1 回合 1 次」也收录），诱发即时效果记为 `detach := 1`（龙卷龙的「Once per turn (Quick Effect): You can detach 1 material
+from this card, then target 1 Spell/Trap on the field; destroy it.」）；取除之后的效果还是要符合模板（给与伤害、抽卡、检索、
+从卡组特殊召唤、破坏对象，无效魔法陷阱卡的发动）。统计里这些卡也列在起动效果、诱发即时效果的表里。
 类型里有「Tuner」的怪兽（调整）都标上 `tuner := true`。
 融合召唤的魔法卡只收录整段是「Fusion Summon 1 … Fusion Monster from your Extra Deck, using monsters from your hand or field.」
 （融合，记为 `.fusion {} true`）或者「… using monsters you control as Fusion Material.」（只能用场上的怪兽，记为 `.fusion {} false`）的；

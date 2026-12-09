@@ -14,7 +14,7 @@ import YuGiOh.Basic
 * 效果是一个诱发效果（`TrigAbility`）的效果怪兽：54 张（反转效果、召唤成功时、被战斗破坏时、从场上送去墓地时）；
 * 效果是一个起动效果（`IgnAbility`）的效果怪兽：20 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……）；
 * 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：8 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
-* 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：65 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
+* 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：71 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
 * 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：90 张（通常、速攻、永续、装备、场地魔法）；
 * 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：21 张（通常、反击、永续陷阱）。
 
@@ -4097,6 +4097,16 @@ When this card is destroyed by battle and sent to the Graveyard, you can Special
 def vortexTheWhirlwind : Card :=
   { name := "旋风之沃泰克斯", kind := .monster { level := 5, atk := 2100, dfn := 700, race := .wingedBeast, attr := .wind, trigger := some { when := .battleDestroyed, effect := .summonCard true { races := [.wingedBeast], maxLevel := 4 } none, optional := true, canMiss := true }, extra := some (.synchro {} { races := [.wingedBeast] } true) } }
 
+/-- 妖精啦啦队少女（Fairy Cheer Girl）· 光属性 · 天使族 · 4 阶 · 攻 1900 / 守 1500 · 超量怪兽 · 效果怪兽 · 密码 51960178 · 起动效果
+
+天使族4星怪兽×2
+把这张卡1个超量素材取除才能发动。从卡组抽1张卡。「妖精啦啦队少女」的效果1回合只能使用1次。
+
+2 Level 4 Fairy-Type monsters
+You can detach 1 Xyz Material from this card; draw 1 card. You can only use this effect of "Fairy Cheer Girl" once per turn. -/
+def fairyCheerGirl : Card :=
+  { name := "妖精啦啦队少女", kind := .monster { level := 0, atk := 1900, dfn := 1500, race := .fairy, attr := .light, ignition := some { effect := .trig (.draw 1), cost := .detach 1, nameOnce := true }, extra := some (.xyz 4 4 2 false { races := [.fairy] }) } }
+
 /-- 觉醒的勇士 魔蜥义豪（Gagagigo the Risen）· 水属性 · 爬虫类族 · 4 阶 · 攻 2950 / 守 2800 · 超量怪兽 · 密码 9053187
 
 4星怪兽×3
@@ -4105,6 +4115,16 @@ def vortexTheWhirlwind : Card :=
 def gagagigoTheRisen : Card :=
   { name := "觉醒的勇士 魔蜥义豪", kind := .monster { level := 0, atk := 2950, dfn := 2800, race := .reptile, attr := .water, extra := some (.xyz 4 4 3 false {}) }, series := ["Gigo"] }
 
+/-- 手甲射手（Gauntlet Launcher）· 地属性 · 战士族 · 6 阶 · 攻 2400 / 守 2800 · 超量怪兽 · 效果怪兽 · 密码 15561463 · 起动效果
+
+6星怪兽×2
+自己的主要阶段时，把这张卡1个超量素材取除，选择对方场上1只怪兽才能发动。选择的怪兽破坏。
+
+2 Level 6 monsters
+You can detach 1 Xyz Material from this card, then target 1 monster your opponent controls; destroy it. -/
+def gauntletLauncher : Card :=
+  { name := "手甲射手", kind := .monster { level := 0, atk := 2400, dfn := 2800, race := .warrior, attr := .earth, ignition := some { effect := .trig (.destroyMonster { side := some .opp, faceDown := true }), cost := .detach 1 }, extra := some (.xyz 6 6 2 false {}) } }
+
 /-- 宝石骑士·珍珠（Gem-Knight Pearl）· 地属性 · 岩石族 · 4 阶 · 攻 2600 / 守 1900 · 超量怪兽 · 密码 71594310
 
 4星怪兽×2
@@ -4112,6 +4132,46 @@ def gagagigoTheRisen : Card :=
 2 Level 4 monsters -/
 def gemKnightPearl : Card :=
   { name := "宝石骑士·珍珠", kind := .monster { level := 0, atk := 2600, dfn := 1900, race := .rock, attr := .earth, extra := some (.xyz 4 4 2 false {}) }, series := ["Gem-", "Gem-Knight"] }
+
+/-- 精怪王（King of the Feral Imps）· 暗属性 · 爬虫类族 · 4 阶 · 攻 2300 / 守 2000 · 超量怪兽 · 效果怪兽 · 密码 11398059 · 起动效果
+
+4星怪兽×2
+①：1回合1次，把这张卡1个超量素材取除才能发动。从卡组把1只爬虫类族怪兽加入手卡。
+
+2 Level 4 monsters
+Once per turn: You can detach 1 material from this card; add 1 Reptile monster from your Deck to your hand. -/
+def kingOfTheFeralImps : Card :=
+  { name := "精怪王", kind := .monster { level := 0, atk := 2300, dfn := 2000, race := .reptile, attr := .dark, ignition := some { effect := .trig (.search { races := [.reptile] } false), cost := .detach 1, once := true }, extra := some (.xyz 4 4 2 false {}) } }
+
+/-- 风纪宫司 祝词（Norito the Moral Leader）· 光属性 · 魔法师族 · 6 阶 · 攻 2700 / 守 2000 · 超量怪兽 · 效果怪兽 · 密码 14152862 · 诱发即时效果
+
+魔法师族6星怪兽×2
+1回合1次，对方把魔法·陷阱卡发动时把这张卡1个超量素材取除才能发动。那个发动无效并破坏。
+
+2 Level 6 Spellcaster monsters
+Once per turn, when your opponent activates a Spell/Trap Card (Quick Effect): You can detach 1 material from this card; negate the activation, and if you do, destroy it. -/
+def noritoTheMoralLeader : Card :=
+  { name := "风纪宫司 祝词", kind := .monster { level := 0, atk := 2700, dfn := 2000, race := .spellcaster, attr := .light, quick := some { trigger := .oppSpellTrap, effect := .negateActivation false, once := true, detach := 1 }, extra := some (.xyz 6 6 2 false { races := [.spellcaster] }) } }
+
+/-- 超重型炮塔列车 古斯塔夫最大炮（Superdreadnought Rail Cannon Gustav Max）· 地属性 · 机械族 · 10 阶 · 攻 3000 / 守 3000 · 超量怪兽 · 效果怪兽 · 密码 56910167 · 起动效果
+
+10星怪兽×2
+①：1回合1次，把这张卡1个超量素材取除才能发动。给与对方2000伤害。
+
+2 Level 10 monsters
+Once per turn: You can detach 1 material from this card; inflict 2000 damage to your opponent. -/
+def superdreadnoughtRailCannonGustavMax : Card :=
+  { name := "超重型炮塔列车 古斯塔夫最大炮", kind := .monster { level := 0, atk := 3000, dfn := 3000, race := .machine, attr := .earth, ignition := some { effect := .trig (.damage 2000 0), cost := .detach 1, once := true }, extra := some (.xyz 10 10 2 false {}) }, series := ["Train"] }
+
+/-- 龙卷龙（Tornado Dragon）· 风属性 · 幻龙族 · 4 阶 · 攻 2100 / 守 2000 · 超量怪兽 · 效果怪兽 · 密码 6983839 · 诱发即时效果
+
+4星怪兽×2
+①：自己·对方回合1次，把这张卡1个超量素材取除，以场上1张魔法·陷阱卡为对象才能发动。那张卡破坏。
+
+2 Level 4 monsters
+Once per turn (Quick Effect): You can detach 1 material from this card, then target 1 Spell/Trap on the field; destroy it. -/
+def tornadoDragon : Card :=
+  { name := "龙卷龙", kind := .monster { level := 0, atk := 2100, dfn := 2000, race := .wyrm, attr := .wind, quick := some { trigger := .free, effect := .removeSpellTrap false, once := true, detach := 1 }, extra := some (.xyz 4 4 2 false {}) }, series := ["Cyclone"] }
 
 /-- 电影之骑士 盖亚剑士（Gaia Saber, the Lightning Shadow）· 地属性 · 机械族 · LINK-3（⬅⬇➡） · 攻 2600 · 连接怪兽 · 密码 67598234
 
@@ -5894,8 +5954,14 @@ def extraMonsters : List Card := [
   naturiaLeodrake,
   scrapArchfiend,
   vortexTheWhirlwind,
+  fairyCheerGirl,
   gagagigoTheRisen,
+  gauntletLauncher,
   gemKnightPearl,
+  kingOfTheFeralImps,
+  noritoTheMoralLeader,
+  superdreadnoughtRailCannonGustavMax,
+  tornadoDragon,
   gaiaSaberTheLightningShadow,
   lANphorhynchus,
   trafficGhost]

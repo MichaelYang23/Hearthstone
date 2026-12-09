@@ -1227,14 +1227,34 @@ def IgnCost.tributes : IgnCost → Bool
   | .none => false
   | .tribute n _ => decide (0 < n)
   | .self => true
+  | .detach _ => false
+
+/-- 代价里有取除超量素材（至少 1 个） -/
+def IgnCost.detaches : IgnCost → Bool
+  | .detach n => decide (0 < n)
+  | _ => false
+
+/-- 动作里选的代价 `ts` 中解放的怪兽：代价是取除超量素材的话没有 -/
+def IgnCost.tributeIdxs : IgnCost → List Nat → List Nat
+  | .detach _, _ => []
+  | _, ts => ts
+
+/-- 动作里选的代价 `ts` 中取除的超量素材：代价是取除超量素材的话就是 `ts`，否则没有 -/
+def IgnCost.detachIdxs : IgnCost → List Nat → List Nat
+  | .detach _, ts => ts
+  | _, _ => []
 
 /-- 这只怪兽的这个起动效果这回合只能发动一次：「1 回合 1 次」，或者「这个卡名的效果 1 回合只能使用 1 次」
 （同一只怪兽当然也只能发动一次），记在怪兽上（`Monster.onceUsed`） -/
 def IgnAbility.perCopy (g : IgnAbility) : Bool := g.once || g.nameOnce
 
-/-- 能发动的起动效果：代价里有解放，或者一回合只能发动一次。没有解放代价、也不限次数的
+/-- 能发动的起动效果：代价里有解放或者取除超量素材，或者一回合只能发动一次。没有这样的代价、也不限次数的
 起动效果（一回合可以发动任意多次）这一阶段不收录，规则里也不能发动 -/
-def IgnAbility.ok (g : IgnAbility) : Bool := g.perCopy || g.cost.tributes
+def IgnAbility.ok (g : IgnAbility) : Bool := g.perCopy || g.cost.tributes || g.cost.detaches
+
+/-- 取除怪兽 `m` 的第 `ds` 个超量素材作为 `n` 个超量素材的代价合法吗：编号从小到大，都是有的素材，正好 `n` 个 -/
+def Monster.detachOk (m : Monster) (n : Nat) (ds : List Nat) : Bool :=
+  strictlyIncreasing ds && ds.all (· < m.xyzMats.length) && ds.length == n
 
 /-- 发动第 `i` 只怪兽的起动效果，代价是 `c`，解放 `ts` 合法吗 -/
 def State.ignTributesOk (s : State) (i : Nat) (c : IgnCost) (ts : List Nat) : Bool :=
@@ -1244,6 +1264,10 @@ def State.ignTributesOk (s : State) (i : Nat) (c : IgnCost) (ts : List Nat) : Bo
   | .tribute n f =>
     strictlyIncreasing ts && ts.all (· < s.me.monsters.length) && ts.length == n && decide (n ≤ 2) &&
       (pickIdxs ts s.me.monsters).all (f.matches .mine .mine)
+  | .detach n =>
+    match s.me.monsters[i]? with
+    | some m => m.detachOk n ts
+    | none => false
 
 /-- 起动效果的效果；`atk` 是解放的怪兽在场上的攻击力（加起来） -/
 def IgnEffect.eval (e : IgnEffect) (atk : Nat) : TrigEffect :=
@@ -1255,6 +1279,21 @@ def IgnEffect.eval (e : IgnEffect) (atk : Nat) : TrigEffect :=
 def IgnAbility.use (g : IgnAbility) (m : Monster) : Monster :=
   { m with onceUsed := m.onceUsed || g.perCopy, attacks := if g.noAttack then m.spec.maxAttacks else m.attacks }
 
+/-- 取除第 `ds` 个超量素材之后的怪兽 -/
+def Monster.dropMats (ds : List Nat) (m : Monster) : Monster := { m with xyzMats := dropIdxs ds m.xyzMats }
+
+/-- 取除 `who` 一方第 `i` 只怪兽的第 `ds` 个超量素材：送去持有者的墓地
+（不是「从场上送去墓地」，不诱发效果） -/
+def State.detachMats (s : State) (who : Side) (i : Nat) (ds : List Nat) : State :=
+  match (s.player who).monsters[i]? with
+  | some m =>
+    let mats := pickIdxs ds m.xyzMats
+    (s.modifyPlayer who fun p =>
+        { p with monsters := updateAt (Monster.dropMats ds) p.monsters i,
+                 grave := p.grave ++ (mats.filter fun x => !x.2).map Prod.fst }).modifyPlayer who.other
+      fun p => { p with grave := p.grave ++ (mats.filter fun x => x.2).map Prod.fst }
+  | none => s
+
 /-- `who` 一方发动第 `i` 只怪兽的效果、支付代价之后的局面：这只怪兽变成 `use`（用掉「1 回合 1 次」这些），
 然后解放 `ts` 这几只怪兽（送去墓地，连着它们的卡也送去墓地）。它们诱发的效果在 `pending` 里 -/
 def State.payCost (s : State) (who : Side) (i : Nat) (use : Monster → Monster) (ts : List Nat) : State :=
@@ -1263,10 +1302,12 @@ def State.payCost (s : State) (who : Side) (i : Nat) (use : Monster → Monster)
   let s2 := s1.modifyPlayer who fun p => { p with monsters := dropIdxs ts p.monsters }
   (s2.toGrave who tributes false).detach (SetCard.attachedTo (tributes.map Monster.id))
 
-/-- 发动第 `i` 只怪兽的起动效果 `g`、支付代价（解放 `ts`）之后的局面：用掉「1 回合 1 次」，
-「发动的回合不能攻击」的话用掉攻击次数，解放的怪兽送去墓地（连着它们的卡也送去墓地）。
+/-- 发动第 `i` 只怪兽的起动效果 `g`、支付代价（解放 `ts`，或者取除第 `ts` 个超量素材）之后的局面：
+用掉「1 回合 1 次」，「发动的回合不能攻击」的话用掉攻击次数，解放的怪兽送去墓地（连着它们的卡也送去墓地），
+取除的超量素材送去持有者的墓地。
 解放的怪兽诱发的效果在 `pending` 里（`State.ignite` 再把它们放到连锁的这一环上） -/
-def State.payIgn (s : State) (i : Nat) (g : IgnAbility) (ts : List Nat) : State := s.payCost .mine i g.use ts
+def State.payIgn (s : State) (i : Nat) (g : IgnAbility) (ts : List Nat) : State :=
+  (s.detachMats .mine i (g.cost.detachIdxs ts)).payCost .mine i g.use (g.cost.tributeIdxs ts)
 
 /-- 回合玩家发动自己第 `i` 只怪兽的起动效果，解放 `ts`，对象是 `t`（支付代价**之后**的场上的位置，
 所以流氓佣兵部队不能以解放的自己为对象）。
@@ -1285,7 +1326,7 @@ def State.ignite (s : State) (i : Nat) (ts : List Nat) (t : Option Target) : Opt
       if s.isMain && s.isOpen && m.faceUp && g.ok && !(g.perCopy && m.onceUsed) &&
           !(g.nameOnce && s.used.contains (.mine, m.name, .ignition)) &&
           !(g.noAttack && m.attacks != 0) && !s.me.locked.contains m.name && s.ignTributesOk i g.cost ts then
-        let e := g.effect.eval ((pickIdxs ts s.me.monsters).map (s.atkOf .mine)).sum
+        let e := g.effect.eval ((pickIdxs (g.cost.tributeIdxs ts) s.me.monsters).map (s.atkOf .mine)).sum
         let s3 := s.payIgn i g ts
         if s3.targetInRange t then
           match s3.refFor .mine e.toEffect t with
@@ -1307,9 +1348,9 @@ def State.ignite (s : State) (i : Nat) (ts : List Nat) (t : Option Target) : Opt
 /-- 这只怪兽的这个诱发即时效果这回合只能发动一次：「1 回合 1 次」或者「这个卡名的效果 1 回合只能使用 1 次」 -/
 def QuickAbility.perCopy (q : QuickAbility) : Bool := q.once || q.nameOnce
 
-/-- 能发动的诱发即时效果：代价是解放这张卡，或者一回合只能发动一次（这样一回合里能发动的次数有限）；
+/-- 能发动的诱发即时效果：代价是解放这张卡或者取除超量素材，或者一回合只能发动一次（这样一回合里能发动的次数有限）；
 效果结算时不会让局面「变大」（`Effect.safe`，见 `TurnBound.lean`） -/
-def QuickAbility.ok (q : QuickAbility) : Bool := (q.tribute || q.perCopy) && q.effect.safe
+def QuickAbility.ok (q : QuickAbility) : Bool := (q.tribute || q.perCopy || decide (0 < q.detach)) && q.effect.safe
 
 /-- 发动诱发即时效果 `q` 的怪兽：用掉「1 回合 1 次」 -/
 def QuickAbility.use (q : QuickAbility) (m : Monster) : Monster := { m with onceUsed := m.onceUsed || q.perCopy }
@@ -1317,9 +1358,9 @@ def QuickAbility.use (q : QuickAbility) (m : Monster) : Monster := { m with once
 /-- 诱发即时效果的代价解放的怪兽：解放这张卡的话是 `[i]` -/
 def QuickAbility.tributes (q : QuickAbility) (i : Nat) : List Nat := if q.tribute then [i] else []
 
-/-- `who` 一方发动第 `i` 只怪兽的诱发即时效果 `q`、支付代价之后的局面 -/
-def State.payQuick (s : State) (who : Side) (i : Nat) (q : QuickAbility) : State :=
-  s.payCost who i q.use (q.tributes i)
+/-- `who` 一方发动第 `i` 只怪兽的诱发即时效果 `q`、支付代价（取除第 `ds` 个超量素材）之后的局面 -/
+def State.payQuick (s : State) (who : Side) (i : Nat) (q : QuickAbility) (ds : List Nat) : State :=
+  (s.detachMats who i ds).payCost who i q.use (q.tributes i)
 
 /-- `who` 现在满足诱发即时效果 `q` 的条件吗（`m` 是这只怪兽）：时点，「对方回合」，「这张卡被攻击时」 -/
 def State.quickOk (s : State) (who : Side) (m : Monster) (q : QuickAbility) : Bool :=
@@ -1329,7 +1370,8 @@ def State.quickOk (s : State) (who : Side) (m : Monster) (q : QuickAbility) : Bo
       | some b => b.target == some m.id
       | none => false)
 
-/-- 有优先权的一方发动自己第 `i` 只怪兽的诱发即时效果，对象是 `t`（支付代价**之后**的场上的位置）。
+/-- 有优先权的一方发动自己第 `i` 只怪兽的诱发即时效果，对象是 `t`（支付代价**之后**的场上的位置），
+代价是取除超量素材的话取除第 `ds` 个（正好是代价写的个数）。
 
 开放状态下只有回合玩家能发动（和发动卡一样）。怪兽要表侧表示；满足时点；速度 2，不能连锁到反击陷阱上；
 「1 回合 1 次」的这回合还没发动过；「这个卡名的效果 1 回合只能使用 1 次」的这回合发动的一方的同名卡还没发动过这个效果；
@@ -1337,7 +1379,7 @@ def State.quickOk (s : State) (who : Side) (m : Monster) (q : QuickAbility) : Bo
 发动之后加入连锁，没有窗口的话打开一个，优先权交给另一方。作为代价解放的这张卡诱发的效果等连锁结算之后再发动
 （放在这一环的 `after` 里），其中「……时，可以……」的效果错过了时点。
 （这时没有诱发了的效果，所以 `pending` 里只有解放的怪兽诱发的效果。） -/
-def State.quickEffect (s : State) (i : Nat) (t : Option Target) : Option State :=
+def State.quickEffect (s : State) (i : Nat) (t : Option Target) (ds : List Nat) : Option State :=
   let who := s.priority
   match (s.player who).monsters[i]? with
   | some m =>
@@ -1345,8 +1387,9 @@ def State.quickEffect (s : State) (i : Nat) (t : Option Target) : Option State :
     | some q =>
       if (s.window.isSome || who == .mine) && m.faceUp && q.ok && !(q.perCopy && m.onceUsed) &&
           !(q.nameOnce && s.used.contains (who, m.name, .quick)) &&
-          s.quickOk who m q && decide (s.topSpeed ≤ 2) && !(s.player who).locked.contains m.name then
-        let s3 := s.payQuick who i q
+          s.quickOk who m q && decide (s.topSpeed ≤ 2) && !(s.player who).locked.contains m.name &&
+          m.detachOk q.detach ds then
+        let s3 := s.payQuick who i q ds
         if s3.targetInRange t then
           match s3.refFor who q.effect t with
           | some r =>
@@ -1382,7 +1425,7 @@ def State.stepMain (s : State) : Action → Option State
   | .pass => s.pass
   | .activate i t d => s.activateFrom true i t d
   | .activateSet i t d => s.activateFrom false i t d
-  | .quick i t => s.quickEffect i t
+  | .quick i t ds => s.quickEffect i t ds
   | .trigger _ _ => none
   | .choose _ => none
   | a => if s.isOpen && s.priority == .mine then s.turnAction a else none
