@@ -16,7 +16,7 @@ import YuGiOh.Basic
 * 有优先权的一方还可以发动自己场上表侧表示的怪兽的**诱发即时效果**（`State.quickEffect`，咒文速度 2）：
   开放状态下只有回合玩家能发动，响应窗口里双方都可以；代价在发动时支付（`State.payCost`，和起动效果共用）；
 * 宣言攻击之后：攻击宣言的窗口关闭时，攻击还能继续的话打开伤害计算前的窗口，这个窗口关闭时进行伤害计算；
-* 连锁结算到检索、从卡组（手卡）特殊召唤的一环时停下来（`resolving`），由那一环的控制者选卡（`Action.choose`），
+* 连锁结算到检索、从卡组（手卡，或者手卡或卡组）特殊召唤的一环时停下来（`resolving`），由那一环的控制者选卡（`Action.choose`），
   选的卡要满足效果的条件（`CardFilter.matches`：怪兽的条件只有怪兽卡满足，「「元素英雄」怪兽」只有那个系列的怪兽满足，
   「「卡通」卡」是那个系列的任何卡，包括魔法陷阱卡，「场地魔法」「「宝玉」魔法·陷阱卡」「通常陷阱」这样的条件只有那种卡满足，
   「除了……以外」的卡名不能选），
@@ -513,10 +513,12 @@ def State.pickMonster (s : State) (who : Side) (fromDeck : Bool) (f : CardFilter
     else none
   | none => none
 
-/-- 结算时选卡：`who` 的效果 `e`（检索、从卡组或手卡特殊召唤）选 `t` 合法吗；合法的话返回选的卡 -/
+/-- 结算时选卡：`who` 的效果 `e`（检索、从卡组或手卡特殊召唤）选 `t` 合法吗；合法的话返回选的卡。
+「从手卡或卡组」特殊召唤的效果，选卡组的卡（`.deck`）、手卡的卡（`.hand`）都可以 -/
 def State.choiceRef (s : State) (who : Side) : Effect → Option Target → Option Ref
-  | .summonCard true f pos, some (.deck i d) => s.pickMonster who true f pos i d
-  | .summonCard false f pos, some (.hand i d) => s.pickMonster who false f pos i d
+  | .summonCard src f pos, some (.deck i d) => if src.allows true then s.pickMonster who true f pos i d else none
+  | .summonCard src f pos, some (.hand i d) =>
+    if src.allows false then s.pickMonster who false f pos i d else none
   | .search f _, some (.deck i false) =>
     match (s.player who).deck[i]? with
     | some c => if f.matches c then some (.card true c false) else none
@@ -922,7 +924,7 @@ def State.refFor (s : State) (who : Side) : Effect → Option Target → Option 
     match (s.player side).monsters[i]? with
     | some m => if f.matches who side m then some (some (.monster m.id)) else none
     | none => none
-  | .summonCard fd f pos, none => if s.canChoose who (.summonCard fd f pos) then some none else none
+  | .summonCard src f pos, none => if s.canChoose who (.summonCard src f pos) then some none else none
   | .search f lock, none => if s.canChoose who (.search f lock) then some none else none
   | .zeroAttacker, none => s.attackerRef who
   | .fusion f h, none => if s.canChoose who (.fusion f h) then some none else none

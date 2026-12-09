@@ -698,7 +698,7 @@ theorem length_erase_of_contains {l : List Card} {c : Card} (h : l.contains c = 
   omega
 
 /-- 从卡组、手卡特殊召唤：卡离开卡组或手卡（-26），怪兽最多 +22 -/
-theorem State.summonCard_core (s : State) (who : Side) (fd : Bool) (f : CardFilter) (pos : Option Position)
+theorem State.summonCard_core (s : State) (who : Side) (fd : SummonFrom) (f : CardFilter) (pos : Option Position)
     (r : Option Ref) : (s.resolve who (.summonCard fd f pos) r).core ≤ s.core := by
   rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fromDeck, c, d⟩ <;>
     simp only [State.resolve] <;> try exact Nat.le_refl _

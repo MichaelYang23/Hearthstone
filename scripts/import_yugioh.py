@@ -768,7 +768,18 @@ SPELL_TEMPLATES += [
     (rf"Add 1 {SPELL_LEVEL}{SEARCH_WHO} from your Deck to your hand{EXCEPT}\.",
      lambda m: f".search {spell_filter(m)} false"),
     (rf"Special Summon 1 {SPELL_LEVEL}{SPELL_WHO} from your hand( in face-up Attack Position)?\.",
-     lambda m: f".summonCard false {spell_filter(m)} {'(some .attack)' if m[5] else 'none'}"),
+     lambda m: f".summonCard .hand {spell_filter(m)} {'(some .attack)' if m[5] else 'none'}"),
+    # "from your hand or Deck" (`SummonFrom.handOrDeck`): the monster is chosen at resolution from either.
+    # Emergency Teleport banishes it during the End Phase, after the turn the model covers.
+    (rf"Special Summon 1 {SPELL_LEVEL}{SPELL_WHO} from your hand or Deck"
+     r"(?:, but banish it during the End Phase of this turn)?\.",
+     lambda m: f".summonCard .handOrDeck {spell_filter(m)} none"),
+]
+# World Reassembly destroys the monster during the End Phase of the next turn, after the turn the model covers.
+TRAP_TEMPLATES += [
+    (rf"Special Summon 1 {SPELL_LEVEL}{SPELL_WHO} from your hand or Deck, but destroy it during the End Phase "
+     r"of the next turn\.",
+     lambda m: (".free", f".summonCard .handOrDeck {spell_filter(m)} none")),
 ]
 
 
@@ -789,7 +800,7 @@ MONSTER_TRIGGER_TEMPLATES = [
     # FLIP effects are not "When ..." effects: they do not miss the timing.
     (rf"FLIP: Special Summon 1 (?:Level (\d+) (or lower )?)?{MON_WHO}monster(?: with (\d+) or less (ATK|DEF))? "
      rf"from your Deck{EXCEPT}\.",
-     lambda m: trig(".flip", ".summonCard true " + card_filter(
+     lambda m: trig(".flip", ".summonCard .deck " + card_filter(
          m[3], **(stat_limit(m[4], m[5]) if m[4] else {}),
          **(({"maxLevel": m[1]} if m[2] else level_is(m[1])) if m[1] else {}), **excepts(m)) + " none")),
     (rf"FLIP: (You can add|Add) 1 (?:Level (\d+) or lower )?{SEARCH_WHO} from your Deck to your hand{EXCEPT}\.",
@@ -799,10 +810,10 @@ MONSTER_TRIGGER_TEMPLATES = [
     (BATTLE_DESTROYED + rf"[Yy]ou can Special Summon 1 {MON_WHO}monster with (\d+) or less (ATK|DEF) "
      r"from your Deck(?:,? in (?:face-up )?(Attack|Defense) Position)?\.",
      lambda m: trig(".battleDestroyed",
-                    f".summonCard true {card_filter(m[1], **stat_limit(m[2], m[3]))} {summon_pos(m[4])}",
+                    f".summonCard .deck {card_filter(m[1], **stat_limit(m[2], m[3]))} {summon_pos(m[4])}",
                     optional=True, can_miss=when_can_miss(m))),
     (BATTLE_DESTROYED + rf"[Yy]ou can Special Summon 1 Level (\d+) or lower {MON_WHO}monster from your Deck\.",
-     lambda m: trig(".battleDestroyed", f".summonCard true {card_filter(m[2], maxLevel=m[1])} none",
+     lambda m: trig(".battleDestroyed", f".summonCard .deck {card_filter(m[2], maxLevel=m[1])} none",
                     optional=True, can_miss=when_can_miss(m))),
     (BATTLE_DESTROYED + rf"[Yy]ou can add 1 {MON_WHO}monster with (\d+) or less (ATK|DEF) from your Deck "
      r"to your hand\.",
@@ -825,12 +836,12 @@ MONSTER_TRIGGER_TEMPLATES = [
                     can_miss=True)),
     (r"When this card is Normal Summoned: You can Special Summon 1 Level (\d+) monster from your hand\.",
      lambda m: trig("(.summoned false)",
-                    f".summonCard false {card_filter(minLevel=m[1], maxLevel=m[1])} none", optional=True,
+                    f".summonCard .hand {card_filter(minLevel=m[1], maxLevel=m[1])} none", optional=True,
                     can_miss=True)),
     (rf"When this card is Normal Summoned: You can Special Summon 1 (?:Level (\d+) )?{MON_WHO}monster from your "
      r"hand(?: in face-up (Defense) Position)?\.",
      lambda m: trig("(.summoned false)",
-                    f".summonCard false {card_filter(m[2], **level_is(m[1]))} {summon_pos(m[3])}",
+                    f".summonCard .hand {card_filter(m[2], **level_is(m[1]))} {summon_pos(m[3])}",
                     optional=True, can_miss=True)),
     (rf"When this card is Normal Summoned(?::|,) [Yy]ou can add 1 (?:Level (\d+) )?{SEARCH_WHO} from your "
      rf"Deck to your hand{EXCEPT}\.",
@@ -839,10 +850,23 @@ MONSTER_TRIGGER_TEMPLATES = [
     (rf"When this card is Normal Summoned: You can Special Summon 1 Level (\d+) or lower {MON_WHO}monster "
      rf"from your Deck{EXCEPT}\.",
      lambda m: trig("(.summoned false)",
-                    f".summonCard true {card_filter(m[2], maxLevel=m[1], **excepts(m))} none", optional=True,
+                    f".summonCard .deck {card_filter(m[2], maxLevel=m[1], **excepts(m))} none", optional=True,
                     can_miss=True)),
     (r"When this card is (Normal|Normal or Flip) Summoned: Inflict (\d+) damage to your opponent\.",
      lambda m: trig(f"(.summoned {'false' if m[1] == 'Normal' else 'true'})", f".damage {m[2]} 0")),
+    # "from your hand or Deck" (`SummonFrom.handOrDeck`): Photon Caesar, Draconnet, Tricular, Bicular.
+    (r'When this card is (Normal|Normal or Flip) Summoned: You can Special Summon 1 "([^"]+)" from your hand '
+     r"or Deck\.",
+     lambda m: trig(f"(.summoned {'false' if m[1] == 'Normal' else 'true'})",
+                    f".summonCard .handOrDeck {name_filter(m[2])} none", optional=True, can_miss=True)),
+    (rf"When this card is Normal Summoned: You can Special Summon 1 Level (\d+) or lower {SPELL_WHO} from your "
+     r"hand or Deck(?: in (Defense) Position)?\.",
+     lambda m: trig("(.summoned false)",
+                    f".summonCard .handOrDeck {search_filter(m[2], m[3], maxLevel=m[1])} {summon_pos(m[4])}",
+                    optional=True, can_miss=True)),
+    (BATTLE_DESTROYED + r'[Yy]ou can Special Summon 1 "([^"]+)" from your hand or Deck\.',
+     lambda m: trig(".battleDestroyed", f".summonCard .handOrDeck {name_filter(m[1])} none", optional=True,
+                    can_miss=when_can_miss(m))),
 ]
 # Effect Monsters whose whole text is one ignition effect (`IgnAbility`). An ignition effect with no
 # cost must be "Once per turn" (soft: per monster) or "You can only use this effect of ... once per turn"
@@ -880,7 +904,7 @@ IGNITION_TEMPLATES = [
     (ONCE + TRIBUTE + r"inflict damage to your opponent equal to half the Tributed monster's ATK on the field\.",
      lambda m: ign(".halfTributeAtk", tribute_cost(m[2], m[3]), once=bool(m[1]))),
     (ONCE + TRIBUTE + rf"Special Summon 1 {MON_WHO}monster from your Deck\.",
-     lambda m: ign(f".trig (.summonCard true {card_filter(m[4])} none)", tribute_cost(m[2], m[3]),
+     lambda m: ign(f".trig (.summonCard .deck {card_filter(m[4])} none)", tribute_cost(m[2], m[3]),
                    once=bool(m[1]))),
     (SELF + r", then target 1 monster on the field" + DESTROY_TARGET,
      lambda m: ign(".trig (.destroyMonster { faceDown := true })", ".self")),
@@ -891,7 +915,7 @@ IGNITION_TEMPLATES = [
     (SELF + r", then target 1 Spell/Trap(?: Card)? on the field" + DESTROY_TARGET,
      lambda m: ign(".trig .destroySpellTrap", ".self")),
     (SELF + r'(?:; | to )Special Summon 1 "([^"]+)" from your hand\.',
-     lambda m: ign(f".trig (.summonCard false {by_name(m[1])} none)", ".self")),
+     lambda m: ign(f".trig (.summonCard .hand {by_name(m[1])} none)", ".self")),
     (SELF + rf"(?:; | to )add 1 (?:Level (\d+) (or lower )?)?{SEARCH_WHO} from your Deck to your hand{EXCEPT}\.",
      lambda m: ign(f".trig (.search {search_filter(m[3], m[4], **level_upto(m[1], m[2]), **excepts(m))} false)",
                    ".self")),
@@ -914,7 +938,7 @@ IGNITION_TEMPLATES = [
      lambda m: ign(f".trig (.search {search_filter(m[3], m[4], **excepts(m))} false)", f".detach {m[2]}",
                    once=bool(m[1]))),
     (ONCE + DETACH + rf"; Special Summon 1 {MON_WHO}monster from your Deck\.",
-     lambda m: ign(f".trig (.summonCard true {card_filter(m[3])} none)", f".detach {m[2]}", once=bool(m[1]))),
+     lambda m: ign(f".trig (.summonCard .deck {card_filter(m[3])} none)", f".detach {m[2]}", once=bool(m[1]))),
     (ONCE + DETACH_TARGET + r"Spell/Trap(?: Card)? on the field" + DESTROY_TARGET,
      lambda m: ign(".trig .destroySpellTrap", f".detach {m[2]}", once=bool(m[1]))),
     (ONCE + DETACH_TARGET + r"monster on the field" + DESTROY_TARGET,

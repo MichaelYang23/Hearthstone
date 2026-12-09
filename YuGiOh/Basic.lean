@@ -78,7 +78,8 @@
   必发效果和「……的场合，可以……」的效果不会错过时点；作为代价送去墓地时诱发的这些效果，连锁结算之后再发动；
 * **结算时选卡**：检索、从卡组（手卡）特殊召唤的效果，发动时只确认有可以选的卡，结算到这一环时
   连锁的结算暂停（`State.resolving`），由这个效果的控制者从**那时**的卡组（手卡）里选一张
-  （有可以选的卡就必须选）。所以同一个连锁上先结算的效果拿走的卡、魔宫的贿赂让自己抽到的卡都不能再选。
+  （有可以选的卡就必须选；「从手卡或卡组」特殊召唤的效果（`SummonFrom.handOrDeck`，网络小龙、紧急瞬间移动）
+  手卡、卡组的都可以选）。所以同一个连锁上先结算的效果拿走的卡、魔宫的贿赂让自己抽到的卡都不能再选。
   选的卡要满足效果写的条件（`CardFilter`）：种族、属性、等级、攻击力、守备力、卡名、「通常怪兽」（古之规则、
   召唤师的技艺）、系列（E-紧急呼唤：「元素英雄」怪兽；卡通目录：「卡通」卡，包括魔法陷阱卡；
   系列按卡牌数据记在 `Card.series` 里，怪兽到了场上也带着），卡的种类（`CardSort`：怪兽卡、某种魔法卡、
@@ -287,6 +288,22 @@ inductive Reward where
   | heal
   deriving Repr, DecidableEq
 
+/-- 效果从哪里特殊召唤怪兽（`Effect.summonCard`）：自己的手卡、卡组，或者「手卡或卡组」（结算时选从哪一边拿） -/
+inductive SummonFrom where
+  /-- 从手卡。古之规则、光子引导 -/
+  | hand
+  /-- 从卡组。巨大老鼠、三叉戟战士 -/
+  | deck
+  /-- 从手卡或卡组：结算时选手卡的一张或者卡组的一张。网络小龙、三轮车人、紧急瞬间移动 -/
+  | handOrDeck
+  deriving Repr, DecidableEq
+
+/-- 能从卡组（`fromDeck` 为真）或手卡（为假）拿吗 -/
+def SummonFrom.allows : SummonFrom → Bool → Bool
+  | .hand, fromDeck => !fromDeck
+  | .deck, fromDeck => fromDeck
+  | .handOrDeck, _ => true
+
 /--
 卡的效果：一个很小的领域专用语言。和炉石那边一样，效果是**数据**，
 它的含义只由 `Rules.lean` 里的 `State.resolve` 给出。「自己」「对方」都是相对于发动效果的一方。
@@ -340,9 +357,9 @@ inductive Effect where
   | attach (f : MonsterFilter)
   /-- 以满足 `f` 的场上 1 只怪兽为对象，破坏。食人虫 -/
   | destroyMonster (f : MonsterFilter)
-  /-- 从自己卡组（`fromDeck`）或手卡特殊召唤 1 只满足 `f` 的怪兽，表示形式是 `pos`
-  （`none`：表侧攻击表示或表侧守备表示，自己选）。巨大老鼠、三叉戟战士、古之规则、光子引导 -/
-  | summonCard (fromDeck : Bool) (f : CardFilter) (pos : Option Position)
+  /-- 从自己的 `src`（手卡、卡组，或者手卡或卡组）特殊召唤 1 只满足 `f` 的怪兽，表示形式是 `pos`
+  （`none`：表侧攻击表示或表侧守备表示，自己选）。巨大老鼠、三叉戟战士、古之规则、光子引导、紧急瞬间移动 -/
+  | summonCard (src : SummonFrom) (f : CardFilter) (pos : Option Position)
   /-- 从自己卡组把 1 张满足 `f` 的卡加入手卡；`lock` 为真时，这回合自己不能发动这个卡名的卡和效果。
   三眼怪、增援、召唤师的技艺、星球改造 -/
   | search (f : CardFilter) (lock : Bool)
@@ -380,7 +397,7 @@ inductive TrigEffect where
   | destroyMonster (f : MonsterFilter)
   /-- 以场上 1 张魔法陷阱卡为对象，破坏 -/
   | destroySpellTrap
-  | summonCard (fromDeck : Bool) (f : CardFilter) (pos : Option Position)
+  | summonCard (src : SummonFrom) (f : CardFilter) (pos : Option Position)
   | search (f : CardFilter) (lock : Bool)
   deriving Repr, DecidableEq
 

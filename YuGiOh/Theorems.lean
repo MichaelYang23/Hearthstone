@@ -49,6 +49,10 @@ import YuGiOh.TurnBound
   陷阱卡、魔法陷阱卡的条件选不到怪兽（`CardFilter.matches_trap`、`CardFilter.matches_not_monster`），
   「「卡通」卡」这样哪种卡都可以的条件也选得到这个系列的魔法陷阱卡（`CardFilter.matches_any_spellTrap`），
   「除了……以外」的卡名一定选不了（`CardFilter.matches_except`）；魔法卡不能被效果特殊召唤（`State.pickMonster_spell`）。
+  「从手卡」特殊召唤的效果选不到卡组的卡，「从卡组」的选不到手卡（`State.choiceRef_wrong_zone`）；
+  「从手卡或卡组」（网络小龙、三轮车人、紧急瞬间移动）能选的正好是两边能选的合起来（`State.choiceRef_handOrDeck`），
+  哪一边有可以选的卡就必须选（`State.canChoose_handOrDeck`）；选了手卡的那张离开手卡、卡组不变，
+  选了卡组的那张离开卡组、手卡不变（`State.resolve_summonCard`）。
 * **错过时点**：错过时点的只有「……时，可以……」的选发效果（`State.mem_missTiming`），必发效果不会错过时点
   （`State.mandatory_no_miss`）；解放召唤时解放的怪兽送去墓地之后才召唤，它们的「……时，可以……」错过时点，
   之后还能错过时点的只有召唤的怪兽自己的「召唤成功时，可以……」（`State.normalSummon_misses`）。
@@ -2966,6 +2970,53 @@ theorem State.pickMonster_spell (s : State) (who : Side) (fromDeck : Bool) (f : 
   cases h : c.kind with
   | monster spec => exact absurd h (hk spec)
   | _ => rfl
+
+/-! ## 从手卡或卡组特殊召唤 -/
+
+/-- **「从手卡」只选得到手卡，「从卡组」只选得到卡组**：从手卡特殊召唤的效果（古之规则、光子引导）
+不能选卡组的卡，从卡组特殊召唤的效果（巨大老鼠、三叉戟战士）不能选手卡 -/
+theorem State.choiceRef_wrong_zone (s : State) (who : Side) (f : CardFilter) (pos : Option Position) (i : Nat)
+    (d : Bool) :
+    s.choiceRef who (.summonCard .hand f pos) (some (.deck i d)) = none ∧
+      s.choiceRef who (.summonCard .deck f pos) (some (.hand i d)) = none := by
+  simp [State.choiceRef, SummonFrom.allows]
+
+/-- **「从手卡或卡组」**（网络小龙、三轮车人、紧急瞬间移动）：能选的正好是「从手卡」能选的和「从卡组」能选的合起来。
+选手卡的一张和从手卡特殊召唤一样，选卡组的一张和从卡组特殊召唤一样 -/
+theorem State.choiceRef_handOrDeck (s : State) (who : Side) (f : CardFilter) (pos : Option Position)
+    (t : Option Target) :
+    s.choiceRef who (.summonCard .handOrDeck f pos) t =
+      (s.choiceRef who (.summonCard .hand f pos) t).or (s.choiceRef who (.summonCard .deck f pos) t) := by
+  rcases t with _ | ⟨_, _⟩ | ⟨_, _, _⟩ | ⟨_, _⟩ | ⟨_, _⟩ | ⟨_, _⟩ | ⟨_, _, _, _, _⟩ <;>
+    simp [State.choiceRef, SummonFrom.allows]
+
+/-- 所以手卡、卡组哪一边有可以选的卡，「从手卡或卡组」就有可以选的卡（结算时必须选：`State.choose_none`） -/
+theorem State.canChoose_handOrDeck (s : State) (who : Side) (f : CardFilter) (pos : Option Position) :
+    s.canChoose who (.summonCard .handOrDeck f pos) =
+      (s.canChoose who (.summonCard .hand f pos) || s.canChoose who (.summonCard .deck f pos)) := by
+  unfold State.canChoose
+  simp only [State.choiceRef_handOrDeck, Option.isSome_or]
+  induction s.choiceTargets who with
+  | nil => rfl
+  | cons t ts ih =>
+    simp only [List.any_cons, ih]
+    cases (s.choiceRef who (.summonCard .hand f pos) (some t)).isSome <;>
+      cases (s.choiceRef who (.summonCard .deck f pos) (some t)).isSome <;> simp
+
+/-- 结算：选了手卡的话那张卡离开手卡，卡组不变；选了卡组的话离开卡组，手卡不变。怪兽放在自己怪兽区的最后 -/
+theorem State.resolve_summonCard (s : State) (who : Side) (src : SummonFrom) (f : CardFilter)
+    (pos : Option Position) (fromDeck : Bool) (c : Card) (d : Bool) {spec : MonsterSpec}
+    (hk : c.kind = .monster spec)
+    (hc : (if fromDeck then (s.player who).deck else (s.player who).hand).contains c = true)
+    (hroom : mainCount (s.player who).monsters < maxMonsters) :
+    let p := (s.resolve who (.summonCard src f pos) (some (.card fromDeck c d))).player who
+    p.deck = (if fromDeck then (s.player who).deck.erase c else (s.player who).deck) ∧
+      p.hand = (if fromDeck then (s.player who).hand else (s.player who).hand.erase c) ∧
+      p.monsters = (s.player who).monsters ++
+        [{ id := s.nextId, name := c.name, spec, series := c.series, pos := if d then .defense else .attack,
+           summoned := true }] := by
+  simp only [State.resolve, hk, hc, hroom, decide_true, Bool.and_self, ↓reduceIte]
+  cases fromDeck <;> cases who <;> simp [State.modifyPlayer, State.player]
 
 /-! ## 丢弃手卡的代价、叠返和魔法干扰阵 -/
 

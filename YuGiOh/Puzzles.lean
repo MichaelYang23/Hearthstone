@@ -2004,4 +2004,121 @@ theorem puzzle62_negate :
     ((s.run [.activate 0 (some (.monster .mine 0)), .quick 0 none [0], .pass, .pass,
         .activate 0 (some (.monster .mine 0)), .quick 0 none [0]])).isNone := by decide
 
+/-! # 第十八部分：从手卡或卡组特殊召唤
+
+「从手卡或卡组特殊召唤」的效果（`SummonFrom.handOrDeck`）结算时才选拿哪一张：手卡的（`.choose (some (.hand 第几张 守备表示))`）
+和卡组的（`.choose (some (.deck 第几张 守备表示))`）都可以，有可以选的卡就必须选（`State.canChoose_handOrDeck`）。
+只「从手卡」的效果（光子引导）选不到卡组的卡，只「从卡组」的（巨大老鼠）选不到手卡（`State.choiceRef_wrong_zone`）。 -/
+
+/-! ## 残局 63：光子帝王
+
+自己场上有两只念力河童（2 星，400 攻），手卡是光子帝王（8 星，2000 攻。这张卡召唤·反转召唤成功时，
+可以从自己的手卡·卡组把 1 只「光子帝王」特殊召唤），另一张光子帝王在手卡或者卡组里。对手 4000 基本分，场上什么都没有。
+
+两只念力河童直接攻击只有 800。解放它们上级召唤光子帝王，效果把另一张光子帝王特殊召唤：2000 + 2000 = 4000。
+另一张在手卡、在卡组都行。 -/
+
+def puzzle63 (hand deck : List Card) (lp : Nat) : State :=
+  State.setup { hand := photonCaesar :: hand, deck, monsters := [psychicKappa.toMonster, psychicKappa.toMonster] }
+    { lp }
+
+/-- 解放两只念力河童上级召唤光子帝王；发动效果，从卡组特殊召唤另一张；两只直接攻击 -/
+theorem puzzle63_line :
+    (puzzle63 [] [photonCaesar] 4000).isLethal [.summon 0 [0, 1], .trigger 0 none, .pass, .pass,
+      .choose (some (.deck 0 false)), .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass,
+      .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle63_deck : (puzzle63 [] [photonCaesar] 4000).Wins := by decide +kernel
+
+theorem puzzle63_hand : (puzzle63 [photonCaesar] [] 4000).Wins := by decide +kernel
+
+/-- 手卡、卡组各有一张也只能多特殊召唤一只（效果只有通常召唤·反转召唤成功时才诱发） -/
+theorem puzzle63_lp4001 : ¬ (puzzle63 [photonCaesar] [photonCaesar] 4001).Wins := by decide +kernel
+
+/-- 手卡、卡组各有一张时，选手卡的那张，卡组的留着；选卡组的那张，手卡的留着。有可以选的卡时不能不选 -/
+theorem puzzle63_from :
+    let s := puzzle63 [photonCaesar] [photonCaesar] 4000
+    let pre : List Action := [.summon 0 [0, 1], .trigger 0 none, .pass, .pass]
+    let view := fun (t : State) => (t.me.hand.map Card.name, t.me.deck.map Card.name, t.me.monsters.map Monster.name)
+    (s.run (pre ++ [.choose (some (.hand 0 false))])).map view = some ([], ["光子帝王"], ["光子帝王", "光子帝王"]) ∧
+    (s.run (pre ++ [.choose (some (.deck 0 true))])).map view = some (["光子帝王"], [], ["光子帝王", "光子帝王"]) ∧
+    (s.run (pre ++ [.choose none])).isNone := by decide
+
+/-! ## 残局 64：网络小龙拿哪一张
+
+手卡是网络小龙（3 星，1400 攻。这张卡召唤成功时才能发动：从手卡·卡组把 1 只 2 星以下的通常怪兽守备表示特殊召唤）、
+光子引导（速攻魔法：从手卡把 1 只 4 星以下的光属性怪兽攻击表示特殊召唤）和神圣球体（光属性 2 星通常怪兽，500 攻），
+卡组里还有一张神圣球体，额外卡组是电影之骑士 盖亚剑士（LINK-3，2600 攻，怪兽 2 只以上）。对手 2600 基本分，场上什么都没有。
+
+要凑齐 3 只怪兽连接召唤盖亚剑士。通常召唤网络小龙，效果**从卡组**拿神圣球体，光子引导再把手卡的神圣球体特殊召唤，
+三只作为素材连接召唤盖亚剑士，直接攻击 2600。网络小龙拿了手卡的神圣球体的话，光子引导就没有可以特殊召唤的怪兽了：
+只有两只怪兽，守备表示的神圣球体不能攻击，最多 1400。卡组里没有神圣球体的话，网络小龙的效果没有可以选的卡，
+同样只有两只（1400 + 500）。 -/
+
+def puzzle64 (deck : List Card) (lp : Nat) : State :=
+  State.setup { hand := [draconnet, photonLead, mysticalShineBall], deck,
+                extra := [gaiaSaberTheLightningShadow] }
+    { lp }
+
+/-- 通常召唤网络小龙；发动效果，从卡组把神圣球体守备表示特殊召唤；光子引导把手卡的神圣球体攻击表示特殊召唤；
+连接召唤盖亚剑士（放在左边的额外怪兽区）；直接攻击 -/
+theorem puzzle64_line :
+    (puzzle64 [mysticalShineBall] 2600).isLethal [.summon 0 [], .trigger 0 none, .pass, .pass,
+      .choose (some (.deck 0 true)), .activate 0 none, .pass, .pass, .choose (some (.hand 0 false)),
+      .extraSummon 0 [0, 1, 2] false (.emz false), .pass, .pass,
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle64_wins : (puzzle64 [mysticalShineBall] 2600).Wins := by decide +kernel
+
+theorem puzzle64_lp2601 : ¬ (puzzle64 [mysticalShineBall] 2601).Wins := by decide +kernel
+
+theorem puzzle64_empty_deck : ¬ (puzzle64 [] 2600).Wins := by decide +kernel
+
+/-- 网络小龙拿了手卡的神圣球体：卡组的那张还在，可是光子引导不能发动了（它只能从手卡特殊召唤） -/
+theorem puzzle64_wrong_choice_state :
+    ((puzzle64 [mysticalShineBall] 2600).run [.summon 0 [], .trigger 0 none, .pass, .pass,
+      .choose (some (.hand 1 true))]).map (fun t => (t.me.hand.map Card.name, t.me.deck.map Card.name,
+        t.me.monsters.map Monster.name, (t.step (.activate 0 none)).isNone)) =
+      some (["光子引导"], ["神圣球体"], ["网络小龙", "神圣球体"], true) := by decide
+
+/-- 这样就赢不了了 -/
+theorem puzzle64_wrong_choice :
+    ∀ t, (puzzle64 [mysticalShineBall] 2600).run [.summon 0 [], .trigger 0 none, .pass, .pass,
+      .choose (some (.hand 1 true))] = some t → ¬ t.Wins :=
+  State.no_win_after (by decide +kernel)
+
+/-! ## 残局 65：紧急瞬间移动
+
+自己场上有黑魔术师（2500 攻），手卡是紧急瞬间移动（速攻魔法：从手卡·卡组把 1 只 3 星以下的念动力族怪兽特殊召唤，
+结束阶段除外），卡组（或者手卡）里有被星杯所选中者（念动力族 3 星通常怪兽，1600 攻）。
+对手 1600 基本分，盖着神圣防护罩 -反射镜力-（对方怪兽攻击宣言时：对方场上攻击表示的怪兽全部破坏）。
+
+主要阶段就特殊召唤的话，第一次攻击宣言时反射镜力把两只一起破坏。先用黑魔术师攻击：对手用反射镜力的话，
+**战斗阶段**再发动紧急瞬间移动（速攻魔法），特殊召唤的被星杯所选中者还没有攻击过，直接攻击 1600；
+对手不用的话黑魔术师就造成 2500。 -/
+
+def puzzle65 (hand deck : List Card) (lp : Nat) : State :=
+  State.setup { hand := emergencyTeleport :: hand, deck, monsters := [darkMagician.toMonster] }
+    { lp, spellTraps := [mirrorForce.toSet] }
+
+/-- 黑魔术师攻击宣言；对手发动反射镜力，黑魔术师被破坏；战斗阶段发动紧急瞬间移动，
+从卡组特殊召唤被星杯所选中者；直接攻击 -/
+theorem puzzle65_line :
+    (puzzle65 [] [chosenByTheWorldChalice] 1600).isLethal [.toBattle, .pass, .pass, .attack 0 none,
+      .pass, .activateSet 0 none, .pass, .pass,
+      .activate 0 none, .pass, .pass, .choose (some (.deck 0 false)),
+      .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle65_deck : (puzzle65 [] [chosenByTheWorldChalice] 1600).Wins := by decide +kernel
+
+theorem puzzle65_hand : (puzzle65 [chosenByTheWorldChalice] [] 1600).Wins := by decide +kernel
+
+theorem puzzle65_lp1601 : ¬ (puzzle65 [] [chosenByTheWorldChalice] 1601).Wins := by decide +kernel
+
+/-- 主要阶段就发动紧急瞬间移动的话赢不了 -/
+theorem puzzle65_main_phase :
+    ∀ t, (puzzle65 [] [chosenByTheWorldChalice] 1600).run [.activate 0 none, .pass, .pass,
+      .choose (some (.deck 0 false))] = some t → ¬ t.Wins :=
+  State.no_win_after (by decide +kernel)
+
 end YuGiOh.Puzzles

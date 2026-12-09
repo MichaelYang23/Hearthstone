@@ -46,7 +46,15 @@ It gains 300 ATK/DEF.」「All EARTH monsters on the field gain 500 ATK and lose
 检索和特殊召唤的通常魔法、速攻魔法只收录整段是一句的（增援的「Add 1 Level 4 or lower Warrior monster from your Deck to your hand.」、
 星球改造的「Add 1 Field Spell from your Deck to your hand.」、古之规则的「Special Summon 1 Level 5 or higher Normal Monster from your hand.」、
 光子引导的「… from your hand in face-up Attack Position.」），条件是「Normal Monster」的记为 `normal := true`，
-所以通常怪兽都标上了 `normal := true`。按系列（字段）选怪兽的（E-紧急呼唤的「Add 1 "Elemental HERO" monster from your Deck to your hand.」、
+所以通常怪兽都标上了 `normal := true`。
+特殊召唤的来源记为 `SummonFrom`：只从手卡的是 `.hand`，只从卡组的是 `.deck`，
+「from your hand or Deck」（从手卡或卡组，结算时两边都可以选）是 `.handOrDeck`，收录整段符合模板的
+紧急瞬间移动（「Special Summon 1 Level 3 or lower Psychic monster from your hand or Deck, but banish it during the End Phase of this turn.」，
+结束阶段除外在建模的回合之外）、陷阱卡创星改归（「… but destroy it during the End Phase of the next turn.」也在回合之外）、
+网络小龙（「When this card is Normal Summoned: You can Special Summon 1 Level 2 or lower Normal Monster from your hand or Deck in Defense Position.」）、
+光子帝王（「When this card is Normal or Flip Summoned: You can Special Summon 1 "Photon Caesar" from your hand or Deck.」，
+按卡名选的记为 `name := some "光子帝王"`）、三轮车人和二轮车人（被战斗破坏送去墓地时）；
+带「but negate its effects」「cannot attack directly」这些附加条件的还没有收录。按系列（字段）选怪兽的（E-紧急呼唤的「Add 1 "Elemental HERO" monster from your Deck to your hand.」、
 宝石犰狳的「When this card is Normal Summoned: You can add 1 "Gem-Knight" monster from your Deck to your hand.」、
 守墓的侦察者的「FLIP: Special Summon 1 "Gravekeeper's" monster with 1500 or less ATK from your Deck.」）记为 `series := some "Gem-Knight"`，
 引号里的名字必须是数据里的系列名（`archetypes`），卡属于哪些系列记在卡上：`series := ["Gem-", "Gem-Knight"]`，

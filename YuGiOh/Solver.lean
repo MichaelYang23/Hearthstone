@@ -394,24 +394,28 @@ theorem State.mem_choiceTargets {s : State} {who : Side} {e : Effect} {t : Optio
     (h : s.choiceRef who e t = some r) : ∃ x, t = some x ∧ x ∈ s.choiceTargets who := by
   unfold State.choiceRef at h
   split at h
-  · rename_i f pos i d
-    unfold State.pickMonster at h
-    simp only [↓reduceIte] at h
-    cases hc : (s.player who).deck[i]? with
-    | none => simp [hc] at h
-    | some c =>
-      refine ⟨_, rfl, List.mem_append_left _ (List.mem_append_left _
-        (List.mem_flatMap.2 ⟨i, List.mem_range.2 (lt_length_of_getElem? hc), ?_⟩))⟩
-      cases d <;> simp
-  · rename_i f pos i d
-    unfold State.pickMonster at h
-    simp only [Bool.false_eq_true, ↓reduceIte] at h
-    cases hc : (s.player who).hand[i]? with
-    | none => simp [hc] at h
-    | some c =>
-      refine ⟨_, rfl, List.mem_append_left _ (List.mem_append_right _
-        (List.mem_flatMap.2 ⟨i, List.mem_range.2 (lt_length_of_getElem? hc), ?_⟩))⟩
-      cases d <;> simp
+  · rename_i src f pos i d
+    split at h
+    · unfold State.pickMonster at h
+      simp only [↓reduceIte] at h
+      cases hc : (s.player who).deck[i]? with
+      | none => simp [hc] at h
+      | some c =>
+        refine ⟨_, rfl, List.mem_append_left _ (List.mem_append_left _
+          (List.mem_flatMap.2 ⟨i, List.mem_range.2 (lt_length_of_getElem? hc), ?_⟩))⟩
+        cases d <;> simp
+    · contradiction
+  · rename_i src f pos i d
+    split at h
+    · unfold State.pickMonster at h
+      simp only [Bool.false_eq_true, ↓reduceIte] at h
+      cases hc : (s.player who).hand[i]? with
+      | none => simp [hc] at h
+      | some c =>
+        refine ⟨_, rfl, List.mem_append_left _ (List.mem_append_right _
+          (List.mem_flatMap.2 ⟨i, List.mem_range.2 (lt_length_of_getElem? hc), ?_⟩))⟩
+        cases d <;> simp
+    · contradiction
   · rename_i f _ i
     cases hc : (s.player who).deck[i]? with
     | none => simp [hc] at h
