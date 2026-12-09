@@ -6,7 +6,7 @@
   存成 `输出目录/policy.tsv` 和 `输出目录/value.tsv`。
 * `python3 -I scripts/netlearn.py ppo 输出目录 蒸馏目录 种子 迭代数 每次的局数`
   从蒸馏的网络开始做 PPO：每次迭代调 `lake exe rl self` 分 4 个进程打一批对局，再更新网络。
-  每次迭代存一个检查点，被打断以后再运行同一个命令就接着跑。
+  每次迭代存一个检查点（只留最新的 `ckpt.npz`），被打断以后再运行同一个命令就接着跑，结果和一次跑完一样。
 
 网络：输入标准化以后，两个 64 个单元的隐藏层（ReLU），输出一个数，再加上 `skip` 乘最后一个输入（`lin`，原来的胜率模型的
 对数几率）。最后一层初始是 0、`skip` 初始是 1，所以没训练的网络就是原来的胜率模型，网络学的是修正。系数存成文本：每个数存它的 64 位二进制表示，
@@ -297,6 +297,7 @@ def distill(outdir, prefixes):
     d = data["d"]
     val = data["game"] % 10 == 9
     tr, va = subset(data, ~val), subset(data, val)
+    del data
     log(f"决策点：训练 {len(tr['k'])}，验证 {len(va['k'])}；候选计划：训练 {len(tr['cands'])}，验证 {len(va['cands'])}；输入 {d} 个")
     mean, std = norm_stats(tr["cands"])
     pol = Mlp(d, rng, mean, std)
@@ -413,7 +414,7 @@ def ppo_update(pol, val_net, popt, vopt, data, rng):
 
 def ppo(outdir, distdir, seed, iters, games):
     out = Path(outdir)
-    (out / "ckpt").mkdir(parents=True, exist_ok=True)
+    out.mkdir(parents=True, exist_ok=True)
     tmp = out / "tmp"
     tmp.mkdir(exist_ok=True)
     sd = np.load(Path(distdir) / "distill.npz")
@@ -426,21 +427,22 @@ def ppo(outdir, distdir, seed, iters, games):
     popt, vopt = Adam(pol.params(), LR), Adam(val_net.params(), VLR)
     init_path = Path(distdir) / "policy.tsv"
     start = 0
-    done = sorted(int(p.name[2:-4]) for p in (out / "ckpt").glob("it*.npz") if p.name[2:-4].isdigit())
-    if done:
-        start = done[-1] + 1
-        ck = np.load(out / "ckpt" / f"it{done[-1]}.npz", allow_pickle=True)
+    log_lines = ["迭代\t决策点\t对init的得分率\tclip\tkl\t熵\t价值损失\tscale\t秒"]
+    # 检查点只留最新的一个（ckpt.npz，可以提交进 git）；日志也存在里面，接着跑时从它重写日志文件
+    ckpt = out / "ckpt.npz"
+    if ckpt.exists():
+        ck = np.load(ckpt)
+        start = int(ck["it"][0]) + 1
         pol.load_state({k[2:]: v for k, v in ck.items() if k.startswith("p_")})
         val_net.load_state({k[2:]: v for k, v in ck.items() if k.startswith("v_")})
         for opt, pre in ((popt, "pa_"), (vopt, "va_")):
             opt.t = int(ck[pre + "t"][0])
-            opt.m = [ck[f"{pre}m{i}"] for i in range(len(opt.m))]
-            opt.v = [ck[f"{pre}v{i}"] for i in range(len(opt.v))]
-        rng = np.random.default_rng([seed, start])
+            opt.m = [ck[f"{pre}m{i}"].copy() for i in range(len(opt.m))]
+            opt.v = [ck[f"{pre}v{i}"].copy() for i in range(len(opt.v))]
+        log_lines = [str(x) for x in ck["log"]]
         print(f"从第 {start} 次迭代接着跑", flush=True)
     logf = out / "ppo-log.tsv"
-    if start == 0:
-        logf.write_text("迭代\t决策点\t对init的得分率\tclip\tkl\t熵\t价值损失\tscale\t秒\n", encoding="utf-8")
+    logf.write_text("\n".join(log_lines) + "\n", encoding="utf-8")
     for it in range(start, iters):
         t0 = time.time()
         rng = np.random.default_rng([seed, it])
@@ -466,18 +468,21 @@ def ppo(outdir, distdir, seed, iters, games):
         for p in prefixes:
             for ext in (".bin", ".idx"):
                 Path(str(p) + ext).unlink()
+        line = (f"{it}\t{len(data['k'])}\t{vs_init:.4f}\t{st['clip']:.3f}\t{st['kl']:.4f}\t{st['ent']:.3f}\t"
+                f"{st['vloss']:.4f}\t{pol.scale:.3f}\t{time.time() - t0:.0f}")
+        log_lines.append(line)
         ck = {"p_" + k: v for k, v in pol.state_dict().items()} | {"v_" + k: v for k, v in val_net.state_dict().items()}
         for opt, pre in ((popt, "pa_"), (vopt, "va_")):
             ck[pre + "t"] = np.array([opt.t])
             ck |= {f"{pre}m{i}": m for i, m in enumerate(opt.m)} | {f"{pre}v{i}": v for i, v in enumerate(opt.v)}
-        np.savez(out / "ckpt" / f"it{it}.tmp.npz", **ck)
-        os.replace(out / "ckpt" / f"it{it}.tmp.npz", out / "ckpt" / f"it{it}.npz")
-        line = (f"{it}\t{len(data['k'])}\t{vs_init:.4f}\t{st['clip']:.3f}\t{st['kl']:.4f}\t{st['ent']:.3f}\t"
-                f"{st['vloss']:.4f}\t{pol.scale:.3f}\t{time.time() - t0:.0f}")
-        with logf.open("a", encoding="utf-8") as fh:
-            fh.write(line + "\n")
+        ck["it"] = np.array([it])
+        ck["log"] = np.array(log_lines)
+        np.savez(out / "ckpt.tmp.npz", **ck)
+        os.replace(out / "ckpt.tmp.npz", ckpt)
+        logf.write_text("\n".join(log_lines) + "\n", encoding="utf-8")
         print(line, flush=True)
     pol.save(out / "policy.tsv", d)
+    val_net.save(out / "value.tsv", d)
 
 
 def main():

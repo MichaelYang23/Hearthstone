@@ -2,3 +2,6 @@
 __pycache__/
 # 运行脚本写到一半的输出（跑完才改名）
 *.part
+# 蒸馏用的老师数据（约 3 GB，用 scripts/run_net.sh teacher 重新生成，结果逐字节相同）和 PPO 的临时文件
+/data/nets/teacher/
+/data/nets/*/tmp/
