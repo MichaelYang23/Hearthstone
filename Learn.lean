@@ -49,6 +49,8 @@ structure Sample where
   x : FloatArray
   /-- 原来的局面分（默认权重），用来对比 -/
   base : Float
+  /-- 特权特征（`privFeatures`，只在 `priv` 时记，否则是空的） -/
+  px : FloatArray := .empty
 
 /-- 打一局，记下每个回合结束时的样本和结果 -/
 def gameSamples (g : Rng) (ia ib : Nat) (a b : Deck) (aa ab : Agent) (turns : Nat := turnCap) :
@@ -97,6 +99,10 @@ structure PairSample where
   /-- 两种打法的结果（这一方赢 1，平 1/2，输 0） -/
   ya : Float
   yb : Float
+  /-- 特权标签用（`priv`）：两个分支在对手打完分开以后的第 `h` 个回合时（`h` 是 2、4），这一方的特征接着特权特征；
+  那时已经分出胜负就是 `none` -/
+  ha : Array (Option FloatArray) := #[]
+  hb : Array (Option FloatArray) := #[]
 
 /-- 从局面 `s` 接着打到底（`first`：轮到的是不是先手；`a`、`b` 是先手、后手的牌组，`aa`、`ab` 是先手、后手的 AI），
 最多再打 `t` 个回合。和 `game` 的循环一样。 -/
@@ -111,29 +117,55 @@ def playOut (a b : Deck) (aa ab : Agent) : Nat → Rng → State → Bool → Re
       | some r => r
       | none => playOut a b aa ab t g s.endTurn (!first)
 
+def catF (x y : FloatArray) : FloatArray := ⟨x.data ++ y.data⟩
+
+/-- 和 `playOut` 一样打到底（随机数也一样用），同时记下特权标签要用的局面：分开的那一方是先手时 `pFirst` 为真；
+`k` 是分开以后对手已经打完的回合数，对手打完第 `h` 个回合（`h` 在 `hs` 里）时，
+记下分开的那一方的特征和特权特征（都从这一方的角度，和「对手刚打完」的样本一样）。 -/
+def playOutH (a b : Deck) (aa ab : Agent) (pFirst : Bool) (hs : List Nat) :
+    Nat → Nat → Rng → State → Bool → Array (Nat × FloatArray) → Result × Array (Nat × FloatArray)
+  | 0, _, _, _, _, acc => (.draw, acc)
+  | t + 1, k, g, s, first, acc =>
+    match resultOf s first with
+    | some r => (r, acc)
+    | none =>
+      let (s, g, _) := if first then aa.turn a b g s else ab.turn b a g s
+      match resultOf s first with
+      | some r => (r, acc)
+      | none =>
+        let (k, acc) := if first != pFirst then
+            (k + 1, if hs.contains (k + 1) then acc.push (k + 1, catF (features s.opp s.me) (privFeatures s.opp s.me))
+                    else acc)
+          else (k, acc)
+        playOutH a b aa ab pFirst hs t k g s.endTurn (!first) acc
+
 /-- 一个分支：这一回合先执行计划 `plan`（执行到有随机的动作时，和整回合搜索 AI 一样看到结果再重新搜索），
 再打到底；这一回合以后最多再打 `t` 个回合。返回（这一回合结束时的特征，对手打完下一回合时的特征，结果），
 那时已经分出胜负就没有特征。`plan` 是搜索的第一名时，这就是 AI 自己的打法，和 `game` 打出来的完全一样。 -/
 def branch (a b : Deck) (aa ab : Agent) (ev : Eval) (plan : List Action) (t : Nat) (g : Rng) (s : State)
-    (first : Bool) : Option FloatArray × Option FloatArray × Result :=
+    (first : Bool) (hs : List Nat := []) :
+    Option FloatArray × Option FloatArray × Result × Array (Option FloatArray) :=
   let ag := if first then aa else ab
+  let none' : Array (Option FloatArray) := hs.toArray.map fun _ => none
   let (s, g, _, again) := execPlan ev plan g s []
   let (s, g) := if again then (let (s, g, _) := searchTurn ev ag.cfg 19 g s; (s, g)) else (s, g)
   match resultOf s first with
-  | some r => (none, none, r)
+  | some r => (none, none, r, none')
   | none =>
     let xEnd := features s.me s.opp
     match t with
-    | 0 => (some xEnd, none, .draw)
+    | 0 => (some xEnd, none, .draw, none')
     | t + 1 =>
       let s := s.endTurn
       match resultOf s (!first) with
-      | some r => (some xEnd, none, r)
+      | some r => (some xEnd, none, r, none')
       | none =>
         let (s, g, _) := if first then ab.turn b a g s else aa.turn a b g s
         match resultOf s (!first) with
-        | some r => (some xEnd, none, r)
-        | none => (some xEnd, some (features s.opp s.me), playOut a b aa ab t g s.endTurn first)
+        | some r => (some xEnd, none, r, none')
+        | none =>
+          let (r, acc) := playOutH a b aa ab first hs t 1 g s.endTurn first #[]
+          (some xEnd, some (features s.opp s.me), r, hs.toArray.map fun h => (acc.find? (·.1 == h)).map (·.2))
 
 /-- 打一局（先手 `aa`、后手 `ab`），记下和 `gameSamples` 一样的样本；`useFirst`、`useSecond` 为真的一方
 每个回合以 1/2 的概率（随机数 `gb`，和对局的随机数分开）分出两个分支：搜索的第一名（AI 自己的打法）和
@@ -141,7 +173,7 @@ def branch (a b : Deck) (aa ab : Agent) (ev : Eval) (plan : List Action) (t : Na
 自我对战时两方都是同一个 AI、都分支；学「专打某个 AI」时只有一方分支，另一方是固定的对手。
 返回（样本，结果，成对的数据，分支 a 的结果和这一局对不上的次数——应该是 0）。 -/
 def gamePairs (g gb : Rng) (ia ib : Nat) (a b : Deck) (aa ab : Agent) (turns keep : Nat)
-    (useFirst useSecond : Bool := true) :
+    (useFirst useSecond : Bool := true) (hs : List Nat := []) :
     Array Sample × Result × Array PairSample × Nat :=
   let (s, g) := setup g a b
   let rec loop : Nat → Rng → Rng → State → Bool → Array Sample → Array (Bool × Result × Array PairSample) →
@@ -164,13 +196,13 @@ def gamePairs (g gb : Rng) (ia ib : Nat) (a b : Deck) (aa ab : Agent) (turns kee
             if cands.size < 2 then ps
             else
               let j := 1 + (v % (cands.size - 1).toUInt64).toNat
-              let (ea, sa, ra) := branch a b aa ab ev cands[0]!.1 t g1 s first
-              let (eb, sb, rb) := branch a b aa ab ev cands[j]!.1 t g1 s first
+              let (ea, sa, ra, ha) := branch a b aa ab ev cands[0]!.1 t g1 s first hs
+              let (eb, sb, rb, hb) := branch a b aa ab ev cands[j]!.1 t g1 s first hs
               let ya := label first ra
               let yb := label first rb
               let mk (ph : Nat) (xa xb : FloatArray) : PairSample :=
                 { deck := im, opp := io, phase := ph, dx := ⟨(xa.toList.zip xb.toList).toArray.map fun (p, q) => p - q⟩,
-                  ya := ya, yb := yb }
+                  ya := ya, yb := yb, ha := ha, hb := hb }
               let new : Array PairSample :=
                 (match ea, eb with | some xa, some xb => #[mk 0 xa xb] | _, _ => #[]) ++
                 (match sa, sb with | some xa, some xb => #[mk 1 xa xb] | _, _ => #[])
@@ -181,11 +213,14 @@ def gamePairs (g gb : Rng) (ia ib : Nat) (a b : Deck) (aa ab : Agent) (turns kee
         | some r => (acc, r, ps)
         | none =>
           let w : Weights := {}
+          let priv := !hs.isEmpty
           let acc := if use then acc.push { deck := im, opp := io, phase := 0, first := first,
-                                            x := features s.me s.opp, base := Float.ofInt (score w s) } else acc
+                                            x := features s.me s.opp, base := Float.ofInt (score w s),
+                                            px := if priv then privFeatures s.me s.opp else .empty } else acc
           let acc := if (if first then useSecond else useFirst) then
               acc.push { deck := io, opp := im, phase := 1, first := !first, x := features s.opp s.me,
-                         base := Float.ofInt (scoreOpp w s) } else acc
+                         base := Float.ofInt (scoreOpp w s),
+                         px := if priv then privFeatures s.opp s.me else .empty } else acc
           loop t g gb s.endTurn (!first) acc ps
   let (acc, r, ps) := loop turns g gb s true #[] #[]
   -- 分支 a 就是 AI 自己的打法，结果应该和这一局一样
@@ -484,8 +519,13 @@ def writeRecs (path : String) (hdr : String) (recs : Array (Nat × Array GameRec
         h.putStrLn s!"G {encB isTest} {encRes r} {bad}"
         for x in smp do
           h.putStrLn s!"S {x.deck} {x.opp} {x.phase} {encB x.first} {encF x.base} {encArr x.x}"
+          if x.px.size > 0 then h.putStrLn s!"X {encArr x.px}"
         for q in ps do
           h.putStrLn s!"P {q.deck} {q.opp} {q.phase} {encF q.ya} {encF q.yb} {encArr q.dx}"
+          for (o, i) in q.ha.zipIdx do
+            if let some z := o then h.putStrLn s!"Y 0 {i} {encArr z}"
+          for (o, i) in q.hb.zipIdx do
+            if let some z := o then h.putStrLn s!"Y 1 {i} {encArr z}"
 
 /-- 读一段的记录（`writeRecs` 的反过来）；返回第一行和记录 -/
 def readRecs (path : String) : IO (String × Array (Nat × Array GameRec)) := do
@@ -510,8 +550,163 @@ def readRecs (path : String) : IO (String × Array (Nat × Array GameRec)) := do
       let q : PairSample := { deck := nat 1, opp := nat 2, phase := nat 3,
                               ya := decF ((w[4]?).getD "0"), yb := decF ((w[5]?).getD "0"), dx := decArr (w.drop 6) }
       recs := upd fun (t, smp, r, ps, b) => (t, smp, r, ps.push q, b)
+    | "X" :: _ =>
+      recs := upd fun (t, smp, r, ps, b) => (t, smp.modify (smp.size - 1) fun x => { x with px := decArr (w.drop 1) }, r, ps, b)
+    | "Y" :: _ =>
+      -- 第 `i` 个时刻的记录；前面没有记录的时刻是 `none`（那时已经分出胜负）
+      let i := nat 2
+      let put (a : Array (Option FloatArray)) : Array (Option FloatArray) :=
+        (a ++ Array.replicate (i + 1 - min (i + 1) a.size) none).set! i (some (decArr (w.drop 3)))
+      recs := upd fun (t, smp, r, ps, b) => (t, smp, r, ps.modify (ps.size - 1) fun q =>
+        if w[1]? == some "0" then { q with ha := put q.ha } else { q with hb := put q.hb }, b)
     | _ => pure ()
   return (hdr, recs)
+
+/-! ### 特权标签（`priv`）
+
+模拟器知道对手的手牌和双方牌库的顺序；AI 打牌时看不到。这里只在**训练时**用它们：
+
+1. **老师**：每套牌一个逻辑回归，特征是公开的特征（`features`）加上特权特征（`privFeatures`），
+   在「对手刚打完」的普通样本上按最后赢没赢学。**交叉拟合**：训练的对局按 `(局号 / 2) % 2` 分成两半，
+   一半的对局用另一半学的老师（老师没见过这一局）。
+2. **往后看几轮的标签**：成对的数据里，两个分支各自往后打，到分开以后对手打完第 `h` 个回合（`h` = 2、4）时，
+   用老师估这一方的胜率 `ŷ`，代替最后的结果（那时已经分出胜负就用结果）。标签是 `(1 + ŷ_a − ŷ_b) / 2`。
+   这一回合打法不同带来的后果在两个分支里真的打了 `h` 轮，之后很多回合的运气（抽牌、随机效果）由老师求平均。
+3. **对照**：同样的做法，老师只看公开的特征（「公开老师」），用来分开「特权信息」和「往后看几轮再估」各自的作用。
+
+为什么不直接用老师给**同一时刻**的局面打标签：逻辑回归（不罚）的解满足 `Σ (y − p̂) x = 0`；
+老师的特征包含学生的全部特征，所以 `Σ p̂_老师 x = Σ y x`，学生用老师的估计当标签解出来的系数和用结果学的**完全一样**
+（罚得很轻时几乎一样；这里也报告这个检查）。特权信息要起作用，标签就得来自另一个时刻。
+
+比较的办法：成对的数据的测试集上，和**真实的结果**比（对数损失、结果不一样的对里猜对的比例）。
+用老师的标签学出来的方向尺度不一样，所以先在训练集上按真实的结果学一个倍数（方向不变），再算测试集上的对数损失。
+`λ` 也按这个挑。 -/
+
+/-- 一个特权标签的做法：老师（特权或公开）和往后看的回合数 -/
+structure PrivVariant where
+  name : String
+  /-- 老师用不用特权特征 -/
+  usePriv : Bool
+  /-- `hs` 里的第几个时刻 -/
+  hi : Nat
+
+/-- 特权标签（见上）。`tdat[d][f]` 是第 `d` 套牌第 `f` 半训练对局里「对手刚打完」的样本（公开特征接着特权特征）和结果；
+`ttest[d]` 是测试对局的；`hdat[d][ph]` 是训练对局里的成对的数据和它所在的那一半。 -/
+def privFits (out : IO.FS.Stream) (nd dim : Nat) (lam : Float) (deckName : Nat → String) (hs : List Nat)
+    (train : Array (Array Data)) (ptrain ptest : Array (Array PData))
+    (tdat : Array (Array (Array FloatArray × Array Float))) (ttest : Array (Array FloatArray × Array Float))
+    (hdat : Array (Array (Array PairSample × Array Nat))) (lams : List Float) (pfOrig : Array (Array (Array Float)))
+    (save : Option String) : IO Unit := do
+  let dimT := dim + nPriv
+  let pub (z : FloatArray) : FloatArray := ⟨z.data.extract 0 dim⟩
+  -- 1. 老师：每套牌、特权或公开、两半各一个（交叉拟合），再加一个用全部训练对局的（只用来报告）
+  let teachers := (List.range nd).map fun d => (d, Task.spawn fun _ =>
+    let fit (xs : Array FloatArray) (ys : Array Float) (usePriv : Bool) : Array Float :=
+      if usePriv then (fitLogistic xs ys dimT lam).1 else (fitLogistic (xs.map pub) ys dim lam).1
+    let (x0, y0) := tdat[d]![0]!
+    let (x1, y1) := tdat[d]![1]!
+    let xa := x0 ++ x1
+    let ya := y0 ++ y1
+    (#[fit x0 y0 true, fit x1 y1 true, fit xa ya true], #[fit x0 y0 false, fit x1 y1 false, fit xa ya false]))
+  let teachers := teachers.toArray.map fun (_, t) => t.get
+  out.putStrLn "特权标签：老师（「对手刚打完」的普通样本，按最后赢没赢学；测试集对数损失）"
+  let mut sPriv := 0.0
+  let mut sPub := 0.0
+  let mut nT := 0
+  for d in [0:nd] do
+    let (tx, ty) := ttest[d]!
+    let (tp, tq) := teachers[d]!
+    let (lp, _) := metrics tp[2]! tx ty
+    let (lq, _) := metrics tq[2]! (tx.map pub) ty
+    sPriv := sPriv + lp * tx.size.toFloat
+    sPub := sPub + lq * tx.size.toFloat
+    nT := nT + tx.size
+    -- 特权特征的系数（标准化以后）
+    let (xs, ys) := tdat[d]![0]!
+    let (_, β) := fitLogistic (xs ++ tdat[d]![1]!.1) (ys ++ tdat[d]![1]!.2) dimT lam
+    let pr := (List.range nPriv).map fun j => s!"{(privNames[j]?).getD "?"} {fmt β[dim + j]!}"
+    out.putStrLn s!"  {deckName d}：特权老师 {fmt lp}，公开老师 {fmt lq}（测试 {tx.size} 条）；特权特征（标准化）：{", ".intercalate pr}"
+  out.putStrLn s!"  合起来：特权老师 {fmt (sPriv / max nT.toFloat 1)}，公开老师 {fmt (sPub / max nT.toFloat 1)}"
+  -- 同一时刻的检查：学生用（全部训练对局学的）特权老师的估计当标签，和用结果学的比。
+  -- 理论说的是不罚的情形，所以这里老师和两个学生都只罚很轻的 λ = 0.001（只用于这个检查）
+  let lamC := 0.001
+  let checks := (List.range nd).map fun d => Task.spawn fun _ =>
+    let (x0, y0) := tdat[d]![0]!
+    let (x1, y1) := tdat[d]![1]!
+    let xs := x0 ++ x1
+    let ys := y0 ++ y1
+    let θT := (fitLogistic xs ys dimT lamC).1
+    let soft := xs.map fun z => sigmoid (dotF θT z)
+    let (_, βy) := fitLogistic (xs.map pub) ys dim lamC
+    let (_, βs) := fitLogistic (xs.map pub) soft dim lamC
+    let mx := ((List.range dim).map fun j => βy[j]!.abs).foldl max 0
+    let df := ((List.range dim).map fun j => (βy[j]! - βs[j]!).abs).foldl max 0
+    df / max mx 1e-12
+  let worst := (checks.map Task.get).foldl max 0
+  out.putStrLn s!"  同一时刻用老师的估计当标签（都只罚 λ = 0.001）：学生的系数（标准化以后）和用结果学的最多差 {fmt (100 * worst)}%（理论上不罚时完全一样）"
+  out.flush
+  -- 2. 标签和方向
+  let variants : List PrivVariant := hs.zipIdx.flatMap fun (h, i) =>
+    [{ name := s!"priv{h}", usePriv := true, hi := i }, { name := s!"obs{h}", usePriv := false, hi := i }]
+  let rescale (P : PData) (θ : Array Float) : Array Float :=
+    let zs := P.dxs.map fun x => (⟨#[0, dotF θ x]⟩ : FloatArray)
+    let k := fitStd zs P.ts 2 0 #[0, 0] true
+    θ.map (· * k[1]!)
+  let jobs := (List.range nd).flatMap fun d => [0, 1].map fun ph => (d, ph, Task.spawn fun _ =>
+    let P := ptrain[d]![ph]!
+    let Q := ptest[d]![ph]!
+    let (ps, folds) := hdat[d]![ph]!
+    let (tp, tq) := teachers[d]!
+    let res := variants.map fun (v : PrivVariant) =>
+      let est (o : Option (Option FloatArray)) (y : Float) (f : Nat) : Float :=
+        match o with
+        | some (some z) => if v.usePriv then sigmoid (dotF tp[1 - f]! z) else sigmoid (dotF tq[1 - f]! (pub z))
+        | _ => y
+      let ts := (ps.zip folds).map fun ((q, f) : PairSample × Nat) =>
+        (1 + est q.ha[v.hi]? q.ya f - est q.hb[v.hi]? q.yb f) / 2
+      let dxs := ps.map fun (q : PairSample) => q.dx
+      let cands := lams.map fun l =>
+        let θ := rescale P (fitPairs dxs ts dim l)
+        let (ll, acc) := pairMetrics θ Q.dxs Q.ts
+        (θ, l, ll, acc)
+      let best := cands.foldl (fun (acc c : Array Float × Float × Float × Float) =>
+        if c.2.2.1 < acc.2.2.1 then c else acc) cands.head!
+      -- 标签的平均偏离 1/2 的程度（结果标签大多正好是 1/2）
+      let spread := (ts.map fun t => (t - 0.5).abs).foldl (· + ·) 0 / max ts.size.toFloat 1
+      (v.name, best, spread)
+    let θo := rescale P pfOrig[d]![ph]!
+    let (llo, acco) := pairMetrics θo Q.dxs Q.ts
+    let spreadO := (P.ts.map fun t => (t - 0.5).abs).foldl (· + ·) 0 / max P.ts.size.toFloat 1
+    (llo, acco, spreadO, Q.ts.size, (Q.ts.filter (· != 0.5)).size, res))
+  let results := jobs.map fun (d, ph, j) => (d, ph, j.get)
+  out.putStrLn "特权标签：成对·全部特征，测试集上和真实的结果比（对数损失，结果不一样的对里猜对的比例；方向乘一个在训练集上按真实结果学的倍数）"
+  for (d, ph, (llo, acco, spO, _, _, res)) in results do
+    let parts := res.map fun (nm, (_, l, ll, acc), sp) => s!"{nm} {fmt ll}、{fmt acc}（λ {fmt l}，标签离 1/2 平均 {fmt sp}）"
+    out.putStrLn s!"  {deckName d}（{if ph == 0 then "自己刚打完" else "对手刚打完"}）：结果 {fmt llo}、{fmt acco}（{fmt spO}）；{"；".intercalate parts}"
+  let tot := (results.map fun (_, _, r) => r.2.2.2.1).foldl (· + ·) 0
+  let totD := (results.map fun (_, _, r) => r.2.2.2.2.1).foldl (· + ·) 0
+  let pool (f : Float × Float × Float × Nat × Nat × List (String × (Array Float × Float × Float × Float) × Float) → Float × Float) :
+      Float × Float :=
+    let ll := (results.map fun (_, _, r) => (f r).1 * r.2.2.2.1.toFloat).foldl (· + ·) 0 / max tot.toFloat 1
+    let acc := (results.map fun (_, _, r) => (f r).2 * r.2.2.2.2.1.toFloat).foldl (· + ·) 0 / max totD.toFloat 1
+    (ll, acc)
+  let (pl, pa) := pool fun r => (r.1, r.2.1)
+  out.putStrLn s!"  合起来（测试 {tot} 条，结果不一样的 {totD} 条）：结果 {fmt pl}、{fmt pa}"
+  for (v, k) in variants.zipIdx do
+    let (vl, va) := pool fun r => let (_, (_, _, ll, acc), _) := r.2.2.2.2.2[k]!; (ll, acc)
+    out.putStrLn s!"PRIV\t{v.name}\t{fmt vl}\t{fmt va}\t{fmt pl}\t{fmt pa}"
+  out.flush
+  -- 3. 换算成胜率（普通样本，按最后赢没赢）、存起来
+  if let some pfx := save then
+    for (v, k) in variants.zipIdx do
+      let models := (List.range nd).map fun d =>
+        let pick (ph : Nat) : Array Int :=
+          match results.find? (fun (d', ph', _) => d' == d && ph' == ph) with
+          | some (_, _, r) => let (_, (θ, _, _, _), _) := r.2.2.2.2.2[k]!; toInts (calibrate train[d]![ph]! θ)
+          | none => #[]
+        (deckName d, ({ atEnd := pick 0, atStart := pick 1 } : ValueModel))
+      ({ base := models } : ModelSet).write s!"{pfx}.{v.name}.tsv"
+    out.putStrLn s!"特权标签的系数存在 {pfx}.priv*.tsv、{pfx}.obs*.tsv"
 
 /-- `lake exe learn AI 局数 种子 正则化 paired …`：成对的对局。输出 `pairedBase`（同一批对局只用最后赢没赢学的系数，对照）、
 `pairedModels`（成对的数据，只用全局特征，和 `global` 一样）、`pairedFull`（成对的数据，全部特征）。
@@ -520,7 +715,7 @@ def readRecs (path : String) : IO (String × Array (Nat × Array GameRec)) := do
 输出的名字换成 `exploitBase`、`exploitModels`、`exploitFull`。 -/
 def pairedMain (ag : Agent) (n seed : Nat) (lam : Float) (cap keep : Nat) (opp : Option Agent := none)
     (part : Option (Nat × Nat) := none) (dump : Option String := none) (srcs : List String := [])
-    (matchup : Bool := false) (save : Option String := none) :
+    (matchup : Bool := false) (save : Option String := none) (priv : Bool := false) :
     IO Unit := do
   let out ← IO.getStdout
   if ag.level != .search then
@@ -530,6 +725,8 @@ def pairedMain (ag : Agent) (n seed : Nat) (lam : Float) (cap keep : Nat) (opp :
   let nd := ds.length
   let dim := nFeatures
   let keepG (j : Nat) : Bool := j == 0 || j ≥ 23
+  -- 特权标签：分支往后看到对手打完第 2、4 个回合
+  let hs : List Nat := if priv then [2, 4] else []
   let maskG (x : FloatArray) : FloatArray := Id.run do
     let mut z : FloatArray := x
     for j in [0:dim] do
@@ -549,7 +746,8 @@ def pairedMain (ag : Agent) (n seed : Nat) (lam : Float) (cap keep : Nat) (opp :
         let gb : Rng := ⟨r ^^^ 0x5DEECE66D⟩
         let (smp, out, ps, bad) := match opp with
           | none =>
-            if k % 2 == 0 then gamePairs ⟨r⟩ gb i j a b ag ag cap keep else gamePairs ⟨r⟩ gb j i b a ag ag cap keep
+            if k % 2 == 0 then gamePairs ⟨r⟩ gb i j a b ag ag cap keep true true hs
+            else gamePairs ⟨r⟩ gb j i b a ag ag cap keep true true hs
           | some o =>
             if k % 2 == 0 then gamePairs ⟨r⟩ gb i j a b ag o cap keep true false
             else gamePairs ⟨r⟩ gb j i b a o ag cap keep false true
@@ -589,15 +787,29 @@ def pairedMain (ag : Agent) (n seed : Nat) (lam : Float) (cap keep : Nat) (opp :
   let mut bad := 0
   let mut npairs := 0
   let mut ndiff := 0
+  -- 特权标签用：老师的训练数据（每套牌、每一半）、测试数据，训练对局里的成对的数据和它所在的那一半
+  let mut tdat : Array (Array (Array FloatArray × Array Float)) := Array.replicate nd (Array.replicate 2 (#[], #[]))
+  let mut ttest : Array (Array FloatArray × Array Float) := Array.replicate nd (#[], #[])
+  let mut hdat : Array (Array (Array PairSample × Array Nat)) := Array.replicate nd (Array.replicate 2 (#[], #[]))
+  let mut missing := 0
   for (_, job) in recs do
-    for (isTest, smp, r, ps, b) in job do
+    for ((isTest, smp, r, ps, b), k) in job.zipIdx do
       games := games + 1
       bad := bad + b
+      let fold := (k / 2) % 2
       for x in smp do
         let y := label x.first r
         let add (t : Array (Array Data)) :=
           t.modify x.deck fun row => row.modify x.phase fun d => d.add x.x y x.base x.opp
         if isTest then test := add test else train := add train
+        if priv && x.phase == 1 then
+          if x.px.size != nPriv then missing := missing + 1
+          let z := catF x.x x.px
+          if isTest then ttest := ttest.modify x.deck fun (a, c) => (a.push z, c.push y)
+          else tdat := tdat.modify x.deck fun row => row.modify fold fun (a, c) => (a.push z, c.push y)
+      if priv && !isTest then
+        for p in ps do
+          hdat := hdat.modify p.deck fun row => row.modify p.phase fun (a, f) => (a.push p, f.push fold)
       for p in ps do
         npairs := npairs + 1
         if p.ya != p.yb then ndiff := ndiff + 1
@@ -607,6 +819,9 @@ def pairedMain (ag : Agent) (n seed : Nat) (lam : Float) (cap keep : Nat) (opp :
         if isTest then ptest := add ptest else ptrain := add ptrain
   out.putStrLn s!"{games} 局（每局最多 {cap} 个回合）；成对的数据 {npairs} 条，结果不一样的 {ndiff} 条；分支 a 和这一局对不上 {bad} 次"
   out.flush
+  if priv && missing > 0 then
+    out.putStrLn s!"有 {missing} 条样本没有特权特征（记录是不带 priv 跑的？）"
+    return
   -- 2. 每套牌、每种时刻
   let lams : List Float := [0.1, 1, 10, 100, 1000, 10000]
   let fits := (List.range nd).flatMap fun d => [0, 1].map fun ph =>
@@ -687,6 +902,8 @@ def pairedMain (ag : Agent) (n seed : Nat) (lam : Float) (cap keep : Nat) (opp :
     (toSet pg).write s!"{pfx}.global.tsv"
     (toSet pf).write s!"{pfx}.full.tsv"
     out.putStrLn s!"系数存在 {pfx}.base.tsv、{pfx}.global.tsv、{pfx}.full.tsv"
+  if priv then
+    privFits out nd dim lam deckName hs train ptrain ptest tdat ttest hdat lams thetaF save
   if !matchup then return
   -- 3. 按对手的卡组分开学（成对的数据、全部特征）：往这套牌的 `θ` 收缩，`λ` 按测试集挑（所有组合用同一个 `λ`）
   let mlams : List Float := [1, 10, 100, 1000, 10000, 100000]
@@ -790,7 +1007,9 @@ def main (args : List String) : IO Unit := do
   let srcs := ((opts.find? (·.startsWith "from=")).map fun o => (o.drop 5).toString.splitOn ",").getD []
   -- `save=前缀`：系数存成文件（`前缀.full.tsv` 等，见 `ModelSet`）；`matchup`：成对的数据也按对手的卡组分开学
   let save := (opts.find? (·.startsWith "save=")).map fun o => (o.drop 5).toString
-  if opts.contains "paired" then return (← pairedMain ag n seed lam cap 8 opp part dump srcs matchup save)
+  -- `priv`：再用特权标签学（见 `privFits`；只用于自我对战）
+  let priv := opts.contains "priv"
+  if opts.contains "paired" then return (← pairedMain ag n seed lam cap 8 opp part dump srcs matchup save priv)
   let out ← IO.getStdout
   let ds := allDecks
   let nd := ds.length

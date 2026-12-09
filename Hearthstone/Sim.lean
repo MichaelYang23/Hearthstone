@@ -447,6 +447,22 @@ def aiStep (ev : Eval) (g : Rng) (s : State) : Option (Action × State × Rng) :
         else (doAction ev g s a).map fun (s', g) => (a, s', g)
       | none => none
 
+/-- 和 `aiStep` 一样，但给随机法术打分用的随机数和真正执行用的分开。
+`aiStep` 打分（`randomScore`）从 `g` 开始抽 6 次，执行时也用 `g`，所以真正的结果就是打分时抽到的第一个：
+打分里有六分之一是「已经知道的结果」（随机数泄漏）。这里打分用 `g` 派生出来的另一串随机数。 -/
+def aiStepFair (ev : Eval) (g : Rng) (s : State) : Option (Action × State × Rng) :=
+  if s.gameOver then none
+  else
+    let (k, g) := g.next
+    match findLethalAI s with
+    | some (a :: _) => (s.step a).map fun s' => (a, s', g)
+    | _ =>
+      match bestScored ev ⟨k⟩ s with
+      | some (a, v) =>
+        if v ≤ (ev.cur s : Rat) then none
+        else (doAction ev g s a).map fun (s', g) => (a, s', g)
+      | none => none
+
 /-- 一回合里做过的动作，和做之前的局面（用来打印过程） -/
 abbrev Log := List (State × Action)
 
@@ -457,6 +473,16 @@ def playTurn (ev : Eval) : Nat → Rng → State → State × Rng × Log
     match aiStep ev g s with
     | some (a, s', g') =>
       let (s'', g'', as) := playTurn ev fuel g' s'
+      (s'', g'', (s, a) :: as)
+    | none => (s, g, [])
+
+/-- 用 `aiStepFair` 打完这一回合（`fgreedy`） -/
+def playTurnFair (ev : Eval) : Nat → Rng → State → State × Rng × Log
+  | 0, g, s => (s, g, [])
+  | fuel + 1, g, s =>
+    match aiStepFair ev g s with
+    | some (a, s', g') =>
+      let (s'', g'', as) := playTurnFair ev fuel g' s'
       (s'', g'', (s, a) :: as)
     | none => (s, g, [])
 
@@ -956,6 +982,8 @@ structure Agent where
   evals : List (String × Eval) := []
   /-- 按「自己的卡组，对手的卡组」分开的局面评估；列表里没有的组合用 `evals` -/
   vsEvals : List ((String × String) × Eval) := []
+  /-- 贪心 AI 打分和执行用分开的随机数（`aiStepFair`）；原来的贪心有随机数泄漏，为了能重现以前的结果保留不变 -/
+  fair : Bool := false
   deriving Inhabited
 
 /-- 用牌组 `d` 时的权重 -/
@@ -976,7 +1004,8 @@ def Agent.evalFor (ag : Agent) (d o : Deck) : Eval :=
 推演对手的回应时，假设对手按这种卡组的权重打。 -/
 def Agent.turn (ag : Agent) (myDeck oppDeck : Deck) (g : Rng) (s : State) : State × Rng × Log :=
   match ag.level with
-  | .greedy => playTurn (ag.evalFor myDeck oppDeck) 60 g s
+  | .greedy => if ag.fair then playTurnFair (ag.evalFor myDeck oppDeck) 60 g s
+    else playTurn (ag.evalFor myDeck oppDeck) 60 g s
   | .search => searchTurn (ag.evalFor myDeck oppDeck) ag.cfg 20 g s
   | .dla => dlaTurn dlaEval dlaEnd oppDeck 60 g s
   | .wdla => let ev := ag.evalFor myDeck oppDeck; dlaTurn ev ev.cur oppDeck 60 g s
