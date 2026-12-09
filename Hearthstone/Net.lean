@@ -12,8 +12,10 @@ import Hearthstone.Agents
 
 * **输入**（`netFeatures`）：原来胜率模型的 35 个特征；双方场上的随从（按「攻击 + 生命」排序，最多 7 个，
   每个 15 个数：攻击、生命、受的伤、各种关键词、有没有亡语和触发器、法术伤害）；
-  自己手里每种牌有几张（八套牌里出现的所有牌名）；剩下的费用、过载、英雄技能用过没有、武器的耐久；
+  自己手里每种牌有几张（牌池里出现的所有牌名）；剩下的费用、过载、英雄技能用过没有、武器的耐久；
   自己和对手的卡组；以及原来的胜率模型给这个局面的对数几率（`lin`）。
+  牌池（`Enc`）有两种：原来的八套牌（`enc8`，376 个输入，第 4 条训练的网络）和十六套牌（`enc16`）。
+  读网络的系数时按输入的个数认出是哪一种，所以两种网络可以在同一局里用，八套牌的网络的结果不变。
 * **输出**：网络的输出加上 `skip` 乘 `lin`。训练前最后一层是 0、`skip` 是 1，就是原来的胜率模型；网络学的是修正量。
 * **训练分两步**（`scripts/netlearn.py`，用 numpy）：
   1. **蒸馏**：让 `look:12:8`（8 个世界）自我对战，记下每个决策点每个候选计划执行完的局面，
@@ -35,12 +37,26 @@ open Hearthstone Hearthstone.Sim Hearthstone.Value
 
 /-! ## 输入 -/
 
-/-- 八套牌里出现的所有牌名（排好序）：手牌按它数每种牌有几张 -/
-def vocab : Array String :=
-  ((allDecks.flatMap (·.cards)).map (·.name)).eraseDups.toArray.qsort (· < ·)
+/-- 网络的输入按哪个牌池编码：牌池里出现的所有牌名（排好序，手牌按它数每种牌有几张）和卡组的独热编码 -/
+structure Enc where
+  decks : List Deck
+  vocab : Array String
+  vocabIdx : Std.HashMap String Nat
 
-def vocabIdx : Std.HashMap String Nat :=
-  vocab.zipIdx.foldl (fun m (n, i) => m.insert n i) {}
+def Enc.ofDecks (ds : List Deck) : Enc :=
+  let v := ((ds.flatMap (·.cards)).map (·.name)).eraseDups.toArray.qsort (· < ·)
+  { decks := ds, vocab := v, vocabIdx := v.zipIdx.foldl (fun m (n, i) => m.insert n i) {} }
+
+/-- 原来的八套牌（第 4 条的网络） -/
+def enc8 : Enc := .ofDecks allDecks
+
+/-- 十六套牌（扩卡池以后） -/
+def enc16 : Enc := .ofDecks pool16
+
+instance : Inhabited Enc := ⟨enc8⟩
+
+/-- 牌组列表对应的编码：十六套牌用 `enc16`，否则用 `enc8` -/
+def encFor (ds : List Deck) : Enc := if ds.length == pool16.length then enc16 else enc8
 
 /-- 每个随从的特征数 -/
 def slotSize : Nat := 15
@@ -66,16 +82,16 @@ def boardFeats (b : List Minion) : Array Float := Id.run do
     | none => out := out ++ Array.replicate slotSize 0
   return out
 
-/-- 手牌：每种牌几张（`vocab` 里没有的牌，比如发现来的，算在最后一格） -/
-def handFeats (h : List Card) : Array Float := Id.run do
-  let mut a := Array.replicate (vocab.size + 1) (0 : Float)
+/-- 手牌：每种牌几张（词表里没有的牌，比如发现来的，算在最后一格） -/
+def handFeats (e : Enc) (h : List Card) : Array Float := Id.run do
+  let mut a := Array.replicate (e.vocab.size + 1) (0 : Float)
   for c in h do
-    a := a.modify ((vocabIdx.get? c.name).getD vocab.size) (· + 1)
+    a := a.modify ((e.vocabIdx.get? c.name).getD e.vocab.size) (· + 1)
   return a
 
-/-- 卡组的独热编码（八套牌） -/
-def deckOneHot (name : String) : Array Float :=
-  (allDecks.map fun d => b2f (d.name == name)).toArray
+/-- 卡组的独热编码 -/
+def deckOneHot (e : Enc) (name : String) : Array Float :=
+  (e.decks.map fun d => b2f (d.name == name)).toArray
 
 /-- 武器的耐久（没有武器是 0） -/
 def durabilityOf : Option Weapon → Nat
@@ -93,12 +109,12 @@ def logit (v : Int) : Float :=
   Float.log (p / (1 - p))
 
 /-- 网络的输入，从 `s.me` 的角度，只用 `s.me` 看得到的信息；`lin` 是原来的胜率模型给的对数几率 -/
-def netFeatures (myDeck oppDeck : String) (lin : Float) (s : State) : FloatArray :=
-  ⟨(features s.me s.opp).data ++ boardFeats s.me.board ++ boardFeats s.opp.board ++ handFeats s.me.hand
-    ++ extraFeats s ++ deckOneHot myDeck ++ deckOneHot oppDeck ++ #[lin]⟩
+def netFeatures (e : Enc) (myDeck oppDeck : String) (lin : Float) (s : State) : FloatArray :=
+  ⟨(features s.me s.opp).data ++ boardFeats s.me.board ++ boardFeats s.opp.board ++ handFeats e s.me.hand
+    ++ extraFeats s ++ deckOneHot e myDeck ++ deckOneHot e oppDeck ++ #[lin]⟩
 
 /-- 输入的个数 -/
-def nInputs : Nat := nFeatures + 2 * slots * slotSize + (vocab.size + 1) + 7 + 2 * allDecks.length + 1
+def Enc.nInputs (e : Enc) : Nat := nFeatures + 2 * slots * slotSize + (e.vocab.size + 1) + 7 + 2 * e.decks.length + 1
 
 /-! ## 网络 -/
 
@@ -120,6 +136,8 @@ structure Mlp where
   skip : Float := 0
   /-- 选计划的概率 `∝ exp(scale · 输出)`（只在训练时按概率抽） -/
   scale : Float := 1
+  /-- 输入按哪个牌池编码（读系数时按输入的个数认出来） -/
+  enc : Enc := enc8
   deriving Inhabited
 
 def Layer.apply (l : Layer) (x : FloatArray) (relu : Bool) : FloatArray := Id.run do
@@ -151,7 +169,8 @@ def parseBits (s : String) : IO FloatArray := do
   return a
 
 /-- 读网络的系数。每行用制表符分开：`inputs 个数`、`mean 数,…`、`std 数,…`、`scale 数`、`skip 数`、
-`layer 输入数 输出数 权重,… 偏置,…`；数都是 64 位二进制表示。输入个数和这个版本的特征对不上就报错。 -/
+`layer 输入数 输出数 权重,… 偏置,…`；数都是 64 位二进制表示。输入个数是八套牌的编码（`enc8`）的就按八套牌，
+是十六套牌的（`enc16`）就按十六套牌，都不是就报错。 -/
 def Mlp.load (path : String) : IO Mlp := do
   let mut m : Mlp := { mean := .empty, std := .empty, layers := #[] }
   let mut nIn := 0
@@ -169,9 +188,12 @@ def Mlp.load (path : String) : IO Mlp := do
       m := { m with layers := m.layers.push ly }
     | [""] => pure ()
     | _ => throw (IO.userError s!"{path}：读不懂这一行：{(l.take 40).toString}")
-  if nIn != nInputs || m.mean.size != nInputs || m.std.size != nInputs then
-    throw (IO.userError s!"{path}：输入是 {nIn} 个，这个版本的特征是 {nInputs} 个")
-  let mut width := nInputs
+  let some e := [enc8, enc16].find? (·.nInputs == nIn)
+    | throw (IO.userError s!"{path}：输入是 {nIn} 个，八套牌的特征是 {enc8.nInputs} 个，十六套牌的是 {enc16.nInputs} 个")
+  if m.mean.size != nIn || m.std.size != nIn then
+    throw (IO.userError s!"{path}：均值或标准差的个数和输入个数（{nIn}）对不上")
+  m := { m with enc := e }
+  let mut width := nIn
   for ly in m.layers do
     if ly.nIn != width then throw (IO.userError s!"{path}：层的大小接不上")
     width := ly.nOut
@@ -195,12 +217,12 @@ def afterStates (ev : Eval) (plans : Array Plan) (d0 : State) : Array State :=
   let r : Rng := ⟨stateKey d0 ^^^ 0x5DEECE66D⟩
   plans.map fun (p, _) => (runPlan ev p r d0).1
 
-def candFeatures (ev : Eval) (myDeck oppDeck : String) (after : Array State) : Array FloatArray :=
-  after.map fun a => netFeatures myDeck oppDeck (logit (ev.cur a)) a
+def candFeatures (e : Enc) (ev : Eval) (myDeck oppDeck : String) (after : Array State) : Array FloatArray :=
+  after.map fun a => netFeatures e myDeck oppDeck (logit (ev.cur a)) a
 
 /-- 决策前的局面的特征：`lin` 用「对手刚打完、轮到自己」的胜率模型 -/
-def stateFeatures (ev : Eval) (myDeck oppDeck : String) (d0 : State) : FloatArray :=
-  netFeatures myDeck oppDeck (logit (ev.other d0.swap)) d0
+def stateFeatures (e : Enc) (ev : Eval) (myDeck oppDeck : String) (d0 : State) : FloatArray :=
+  netFeatures e myDeck oppDeck (logit (ev.other d0.swap)) d0
 
 /-- 第一个最大值的位置 -/
 def argmax (xs : Array Float) : Nat := Id.run do
@@ -231,10 +253,10 @@ def netPlan (cfg : SearchCfg) (keep : Nat) (net : Mlp) (explore : Bool) (myDeck 
   | none =>
   let (plans, g) := searchPlans ev cfg keep g d0
   if plans.size ≤ 1 then return ((plans[0]?.map (·.1)).getD [], d0, ev, g, none)
-  let xs := candFeatures ev myDeck oppDeck (afterStates ev plans d0)
+  let xs := candFeatures net.enc ev myDeck oppDeck (afterStates ev plans d0)
   let scores := xs.map net.forward
   let (pick, g) := if explore then sampleSoftmax g (scores.map (· * net.scale)) else (argmax scores, g)
-  let dec : Decision := { state := stateFeatures ev myDeck oppDeck d0, cands := xs, chosen := pick }
+  let dec : Decision := { state := stateFeatures net.enc ev myDeck oppDeck d0, cands := xs, chosen := pick }
   return ((plans[pick]?.map (·.1)).getD [], d0, ev, g, some dec)
 
 /-- 一回合要做的事：用牌组 `myDeck` 打牌组 `oppDeck`，返回打完的局面、随机数、动作和决策点 -/
@@ -290,7 +312,7 @@ def agentOfNet (name : String) (sets : List (String × ModelSet)) (nets : List (
 
 /-- 和 `lookPlan`（`ahead` = 0）一样选计划，同时记下决策点：每个候选计划执行完的局面的特征，
 和它在 `worlds` 个世界里推演出来的平均胜率（目标） -/
-def teacherPlan (cfg : SearchCfg) (lc : LookCfg) (myDeck oppDeck : String) (det : Det) (g : Rng) (s : State) :
+def teacherPlan (e : Enc) (cfg : SearchCfg) (lc : LookCfg) (myDeck oppDeck : String) (det : Det) (g : Rng) (s : State) :
     List Action × State × Eval × Rng × Option Decision := Id.run do
   let ((d0, ev, _), g) := det g s
   match findLethalAI d0 with
@@ -320,27 +342,27 @@ def teacherPlan (cfg : SearchCfg) (lc : LookCfg) (myDeck oppDeck : String) (det 
       bestI := i
       first := false
     i := i + 1
-  let xs := candFeatures ev myDeck oppDeck (afterStates ev plans d0)
-  let dec : Decision := { state := stateFeatures ev myDeck oppDeck d0, cands := xs, chosen := bestI, target := targets }
+  let xs := candFeatures e ev myDeck oppDeck (afterStates ev plans d0)
+  let dec : Decision := { state := stateFeatures e ev myDeck oppDeck d0, cands := xs, chosen := bestI, target := targets }
   return (best, d0, ev, g, some dec)
 
 /-- 老师打完这一回合（和 `lookTurn` 一样） -/
-def teacherTurn (cfg : SearchCfg) (lc : LookCfg) (myDeck oppDeck : String) (det : Det) :
+def teacherTurn (e : Enc) (cfg : SearchCfg) (lc : LookCfg) (myDeck oppDeck : String) (det : Det) :
     Nat → Rng → State → State × Rng × Log × Array Decision
   | 0, g, s => (s, g, [], #[])
   | fuel + 1, g, s =>
     if s.gameOver then (s, g, [], #[])
     else
-      let (plan, d0, ev, g, dec) := teacherPlan cfg lc myDeck oppDeck det g s
+      let (plan, d0, ev, g, dec) := teacherPlan e cfg lc myDeck oppDeck det g s
       let (s, g, done, again) := execChecked ev plan g s d0 []
       let ds := match dec with | some d => #[d] | none => #[]
       if again then
-        let (s, g, more, ds') := teacherTurn cfg lc myDeck oppDeck det fuel g s
+        let (s, g, more, ds') := teacherTurn e cfg lc myDeck oppDeck det fuel g s
         (s, g, done ++ more, ds ++ ds')
       else (s, g, done, ds)
 
-def teacherTurnFn (ag : Agent) : TurnFn := fun myDeck oppDeck g s =>
-  teacherTurn ag.cfg ag.look myDeck.name oppDeck.name (listDet ag myDeck oppDeck) 20 g s
+def teacherTurnFn (e : Enc) (ag : Agent) : TurnFn := fun myDeck oppDeck g s =>
+  teacherTurn e ag.cfg ag.look myDeck.name oppDeck.name (listDet ag myDeck oppDeck) 20 g s
 
 /-- 普通的 AI 也当成 `TurnFn`（不记决策点） -/
 def plainTurnFn (ag : Agent) : TurnFn := fun myDeck oppDeck g s =>

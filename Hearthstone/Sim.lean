@@ -1238,9 +1238,6 @@ def moreDecks : List Deck := [secretHunter, tempoMage, controlWarrior, aggroPala
 /-- 八套牌：每个职业两种 -/
 def allDecks : List Deck := decks ++ moreDecks
 
-/-- 推断对手卡组时用的环境：八套牌，先验一样 -/
-def fieldPriors : List (Deck × Nat) := allDecks.map (·, 1)
-
 /-! ## 扩卡池：再加四个职业，每个职业两种卡组
 
 文献综述「下一步」的第 5 条。上面的八套牌（`allDecks`）只有猎人、法师、战士、圣骑士；这里加上德鲁伊、牧师、潜行者、术士，
@@ -1341,6 +1338,20 @@ theorem pool16_sizes : pool16.map (·.cards.length) = List.replicate 16 30 := by
 
 /-- 十六套牌里同名的牌都是同一张牌（推断对手的卡组、伤害潜力的表、网络的词表都按名字找牌） -/
 theorem pool16_names : ((pool16.flatMap (·.cards)).eraseDups.map (·.name)).Nodup := by decide +kernel
+
+/-- 新加的八套牌的职业（英雄技能）和原来的八套牌都不一样 -/
+theorem newDecks_new_classes :
+    ∀ d ∈ newDecks, ∀ e ∈ allDecks, (d.heroPower == e.heroPower) = false := by decide +kernel
+
+/-- 十六套牌里每个职业正好两种卡组 -/
+theorem pool16_two_per_class :
+    ∀ d ∈ pool16, (pool16.filter (·.heroPower == d.heroPower)).length = 2 := by decide +kernel
+
+/-- 推断对手卡组时用的环境：十六套牌，先验一样。推断只在和对手同一个职业的卡组里做（`Agent.turnBuiltin`），
+新牌组的职业和原来的都不一样（`newDecks_new_classes`），所以对手用原来的牌组时，候选和环境只有八套牌时一样，
+以前的结果逐字节重现。环境只有八套牌时，对手用新职业就没有候选，`determinizeFrom` 退回对手真正的牌组，
+等于知道对手的牌表；现在在同一个职业的两种卡组里推断（`pool16_two_per_class`）。 -/
+def fieldPriors : List (Deck × Nat) := pool16.map (·, 1)
 
 /-- 命令行的 `pool=8`（默认，`allDecks`）或 `pool=16`（`pool16`）；返回牌组和去掉这个参数以后的参数 -/
 def poolArg (args : List String) : Except String (List Deck × List String) :=

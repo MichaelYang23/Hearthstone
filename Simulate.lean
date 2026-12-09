@@ -48,7 +48,7 @@ def versus (decks : List Deck) (cap : Nat) (args : List String) : IO Unit := do
   IO.println s!"A 共 {wa} 胜 {wb} 负 {dr} 平（{tot} 局），胜率 {(2 * wa + dr) * 1000 / (2 * tot)}‰"
 
 /-- 一局里每个玩家每个回合开始时推断对手的卡组：返回（这是他的第几个回合，真卡组的后验概率，猜对的分）。
-候选是八套牌里和对手同一个职业的，先验一样；猜对的分：后验最大的只有真卡组是 1，几种一样大是 1/几，否则是 0。 -/
+候选是环境（`fieldPriors`，十六套牌）里和对手同一个职业的，先验一样；猜对的分：后验最大的只有真卡组是 1，几种一样大是 1/几，否则是 0。 -/
 def guessGame (g : Rng) (a b : Deck) (aa ab : Agent) (turns : Nat := turnCap) : List (Nat × Float × Float) :=
   let (s, g) := setup g a b
   let rec loop : Nat → Nat → Rng → State → Bool → List (Nat × Float × Float) → List (Nat × Float × Float)
@@ -73,8 +73,9 @@ def guessGame (g : Rng) (a b : Deck) (aa ab : Agent) (turns : Nat := turnCap) : 
         | none => loop t (k + 1) g s.endTurn (!first) acc
   loop turns 0 g s true []
 
-/-- `lake exe simulate guess [AI] [局数] [种子] [all]`：每一对牌组每种先后手打 `n` 局，
-按回合统计推断对手卡组的结果（真卡组的平均后验概率、猜对的比例）。 -/
+/-- `lake exe simulate guess [AI] [局数] [种子] [all|all16]`：每一对牌组每种先后手打 `n` 局，
+按回合统计推断对手卡组的结果（真卡组的平均后验概率、猜对的比例）。`all16` 用十六套牌（`pool16`），
+这时第 `i` 套打第 `j` 套的随机数从 `种子 · 1000 + i · 16 + j` 开始（八套牌时和以前一样是 `种子 · 100 + i · 10 + j`）。 -/
 def guess (decks : List Deck) (cap : Nat) (args : List String) : IO Unit := do
   let (ag, args) := match args.head? >>= agentOf with
     | some ag => (ag, args.drop 1)
@@ -83,7 +84,7 @@ def guess (decks : List Deck) (cap : Nat) (args : List String) : IO Unit := do
   let seed := ((args.drop 1).head? >>= String.toNat?).getD 2026
   let jobs := decks.zipIdx.flatMap fun (a, i) => decks.zipIdx.map fun (b, j) =>
     (a, b, Task.spawn fun _ => Id.run do
-      let mut g : Rng := ⟨UInt64.ofNat (seed * 100 + i * 10 + j)⟩
+      let mut g : Rng := ⟨UInt64.ofNat (if decks.length == 16 then seed * 1000 + i * 16 + j else seed * 100 + i * 10 + j)⟩
       let mut out : Array (Nat × Float × Float) := #[]
       for _ in [0:n] do
         let (r, g') := g.next
@@ -356,6 +357,10 @@ def cell (decks : List Deck) (cap : Nat) (args : List String) : IO Unit := do
 
 def main (args : List String) : IO Unit := do
   let (decks, args) := if args.contains "all" then (allDecks, args.erase "all") else (decks, args)
+  -- 十六套牌（扩卡池）只用于 guess：别的命令的随机数按八套牌编号，十六套牌会撞
+  if args.contains "all16" && args.head? != some "guess" then
+    IO.eprintln "all16 只用于 guess"; return
+  let (decks, args) := if args.contains "all16" then (pool16, args.erase "all16") else (decks, args)
   let (cap, args) := turnsArg args
   if args.head? == some "trace" then return (← trace decks cap (args.drop 1))
   if args.head? == some "vs" then return (← versus decks cap (args.drop 1))

@@ -4,8 +4,9 @@
   读 `lake exe rl teacher` 的输出，训练策略网络（预测每个候选计划在 8 个世界里的平均胜率）和价值网络
   （从决策前的局面预测这一方最后的得分），挑 `scale`（让 softmax(scale · 分) 最像老师的选择），
   存成 `输出目录/policy.tsv` 和 `输出目录/value.tsv`。
-* `python3 -I scripts/netlearn.py ppo 输出目录 蒸馏目录 种子 迭代数 每次的局数`
+* `python3 -I scripts/netlearn.py ppo 输出目录 蒸馏目录 种子 迭代数 每次的局数 [rl 的参数…]`
   从蒸馏的网络开始做 PPO：每次迭代调 `lake exe rl self` 分 4 个进程打一批对局，再更新网络。
+  后面的参数原样传给 `rl self`（比如 `pool=16 base=q-look models=q:文件`，十六套牌）；不给就和以前一样。
   每次迭代存一个检查点（只留最新的 `ckpt.npz`），被打断以后再运行同一个命令就接着跑，结果和一次跑完一样。
 
 网络：输入标准化以后，两个 64 个单元的隐藏层（ReLU），输出一个数，再加上 `skip` 乘最后一个输入（`lin`，原来的胜率模型的
@@ -412,7 +413,7 @@ def ppo_update(pol, val_net, popt, vopt, data, rng):
     return {k: float(np.mean(x)) for k, x in stats.items()}
 
 
-def ppo(outdir, distdir, seed, iters, games):
+def ppo(outdir, distdir, seed, iters, games, extra=()):
     out = Path(outdir)
     out.mkdir(parents=True, exist_ok=True)
     tmp = out / "tmp"
@@ -426,6 +427,8 @@ def ppo(outdir, distdir, seed, iters, games):
     val_net.load_state({k[2:]: v for k, v in sd.items() if k.startswith("v_")})
     popt, vopt = Adam(pol.params(), LR), Adam(val_net.params(), VLR)
     init_path = Path(distdir) / "policy.tsv"
+    # 对局按 n² 局一块（n 是牌组数，见 Rl.lean）
+    block = 256 if "pool=16" in extra else 64
     start = 0
     log_lines = ["迭代\t决策点\t对init的得分率\tclip\tkl\t熵\t价值损失\tscale\t秒"]
     # 检查点只留最新的一个（ckpt.npz，可以提交进 git）；日志也存在里面，接着跑时从它重写日志文件
@@ -452,14 +455,15 @@ def ppo(outdir, distdir, seed, iters, games):
         for k in range(PARTS):
             pre = tmp / f"it{it}-p{k}"
             procs.append(subprocess.Popen([str(RL), "self", str(seed * 100000 + it), str(games), f"part={k}/{PARTS}",
-                                           f"out={pre}", f"nets=cur:{cur},init:{init_path}"], stdout=subprocess.DEVNULL))
+                                           f"out={pre}", f"nets=cur:{cur},init:{init_path}", *extra],
+                                          stdout=subprocess.DEVNULL))
         for p in procs:
             if p.wait() != 0:
                 raise SystemExit(f"rl self 失败（第 {it} 次迭代）")
         prefixes = [tmp / f"it{it}-p{k}" for k in range(PARTS)]
         data = load(prefixes)
-        # 对 init 的那些局（第 t / 64 块模 3 不是 0）：cur 的得分率
-        odd = (data["game"] // 64) % 3 != 0
+        # 对 init 的那些局（第 t / n² 块模 3 不是 0）：cur 的得分率
+        odd = (data["game"] // block) % 3 != 0
         per_game = {}
         for g_, pts in zip(data["game"][odd], data["points"][odd]):
             per_game[g_] = pts
@@ -488,8 +492,8 @@ def ppo(outdir, distdir, seed, iters, games):
 def main():
     if len(sys.argv) >= 4 and sys.argv[1] == "distill":
         distill(sys.argv[2], sys.argv[3:])
-    elif len(sys.argv) == 7 and sys.argv[1] == "ppo":
-        ppo(sys.argv[2], sys.argv[3], int(sys.argv[4]), int(sys.argv[5]), int(sys.argv[6]))
+    elif len(sys.argv) >= 7 and sys.argv[1] == "ppo":
+        ppo(sys.argv[2], sys.argv[3], int(sys.argv[4]), int(sys.argv[5]), int(sys.argv[6]), sys.argv[7:])
     else:
         raise SystemExit(__doc__)
 
