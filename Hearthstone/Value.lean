@@ -71,13 +71,14 @@ def heroPowerBurnOf (h : HeroPower) : Nat := Id.run do
       best := max best (30 - s'.opp.hero.hp + (s'.me.weapon.map (·.atk)).getD 0)
   return best
 
-/-- 八套牌里每一张牌的伤害潜力（只算一次） -/
+/-- 十六套牌（`pool16`）里每一张牌的伤害潜力（只算一次；每张牌的值只和这张牌有关，
+所以前八套牌的牌和只算八套牌时一样） -/
 def burnTable : Std.HashMap String Nat :=
-  (allDecks.flatMap (·.cards)).foldl
+  (pool16.flatMap (·.cards)).foldl
     (fun m c => if m.contains c.name then m else m.insert c.name (burnOf c)) {}
 
 def heroPowerTable : Std.HashMap String Nat :=
-  allDecks.foldl (fun m d =>
+  pool16.foldl (fun m d =>
     if m.contains d.heroPower.name then m else m.insert d.heroPower.name (heroPowerBurnOf d.heroPower)) {}
 
 def burn (c : Card) : Nat := (burnTable.get? c.name).getD 0

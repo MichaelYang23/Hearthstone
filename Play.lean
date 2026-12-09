@@ -8,7 +8,7 @@ import Hearthstone.CardText
 
 `lake exe play 我的牌组 对手的牌组 AI 种子 first|second [动作编号,动作编号,…]`
 
-* 牌组是 `allDecks` 里的编号（0 到 7，`lake exe play decks` 列出来）；
+* 牌组是 `pool16` 里的编号（0 到 15，`lake exe play decks` 列出来；0 到 7 是原来的八套牌）；
 * `first` 是人先手，`second` 是人后手；
 * 后面是到目前为止人做的动作的编号，用逗号隔开，`0` 是结束回合（每一步可以选的编号程序会列出来）。
 
@@ -183,9 +183,9 @@ def main (args : List String) : IO Unit := do
   let interactive := args.contains "-i"
   let args := args.erase "-i"
   if args.head? == some "decks" then
-    for (d, i) in allDecks.zipIdx do out.putStrLn s!"{i}. {d.name}"
+    for (d, i) in pool16.zipIdx do out.putStrLn s!"{i}. {d.name}"
     return
-  match (args.head? >>= String.toNat? >>= (allDecks[·]?)), ((args.drop 1).head? >>= String.toNat? >>= (allDecks[·]?)),
+  match (args.head? >>= String.toNat? >>= (pool16[·]?)), ((args.drop 1).head? >>= String.toNat? >>= (pool16[·]?)),
       ((args.drop 2).head? >>= agentOf), ((args.drop 3).head? >>= String.toNat?), (args.drop 4).head?,
       parseMoves ((args.drop 5).head?.getD "") with
   | some mine, some opp, some ag, some seed, some side, some moves =>
