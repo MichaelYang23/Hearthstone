@@ -224,6 +224,67 @@ def seg_argmax_is(z, seg, off, chosen):
 
 # ---------- 蒸馏 ----------
 
+BETA, LAMBDA = 20.0, 1.0
+
+
+def logit(t):
+    t = np.clip(t, 1e-6, 1 - 1e-6)
+    return np.log(t / (1 - t))
+
+
+def regret(z, data):
+    """每个决策点按 z 选分最高的（第一个），它的目标比这个决策点里最高的目标低多少（平均，百分点）"""
+    off, t = data["off"], data["target"]
+    r = [t[off[i]:off[i + 1]].max() - t[off[i] + int(np.argmax(z[off[i]:off[i + 1]]))] for i in range(len(off) - 1)]
+    return 100 * float(np.mean(r))
+
+
+def policy_loss(z, data, rows=None):
+    """交叉熵（每个候选计划的平均胜率）加上 LAMBDA 乘决策点内的 listwise 交叉熵：
+    老师的分布是 softmax(BETA · logit(目标))，网络的是 softmax(BETA · z)。
+    第二项只看同一个决策点里的相对高低，最小值在 z = logit(目标) + 每个决策点一个常数。返回损失和对 z 的导数"""
+    t = data["target"] if rows is None else data["target"][rows]
+    seg = data["seg"] if rows is None else rows[1]
+    n = seg.max() + 1 if len(seg) else 0
+    lb, db = bce(z, t)
+    q = seg_softmax(BETA * logit(t), seg, n)
+    pz = seg_softmax(BETA * z, seg, n)
+    ce = -(q * np.log(np.clip(pz, 1e-12, 1)))
+    tot = np.zeros(n)
+    np.add.at(tot, seg, ce)
+    loss = lb.mean() + LAMBDA * tot.mean()
+    dz = db / len(z) + LAMBDA * BETA * (pz - q) / n
+    return loss, dz
+
+
+def fit_policy(net, tr, va, rng, lr=1e-3, batch=200, epochs=40, patience=4, log=print):
+    """按决策点分小批量；验证集上的损失 `patience` 轮不下降就停，留验证集上最好的系数"""
+    opt = Adam(net.params(), lr)
+    best, best_sd, bad = float("inf"), None, 0
+    n = len(tr["k"])
+    for ep in range(epochs):
+        perm = rng.permutation(n)
+        for s in range(0, n, batch):
+            ix = np.sort(perm[s:s + batch])
+            rows = np.concatenate([np.arange(tr["off"][i], tr["off"][i + 1]) for i in ix])
+            lseg = np.repeat(np.arange(len(ix)), tr["k"][ix])
+            z, cache = net.forward(tr["cands"][rows])
+            _, dz = policy_loss(z, dict(target=tr["target"][rows], seg=lseg))
+            opt.step(net.params(), net.backward(cache, dz))
+        zv, _ = net.forward(va["cands"])
+        lv = policy_loss(zv, va)[0]
+        log(f"  第 {ep + 1} 轮：验证集损失 {lv:.5f}，遗憾 {regret(zv, va):.3f} 个百分点")
+        if lv < best - 1e-5:
+            best, bad = lv, 0
+            best_sd = {k: v.copy() for k, v in net.state_dict().items()}
+        else:
+            bad += 1
+            if bad >= patience:
+                break
+    net.load_state(best_sd)
+    return best
+
+
 def distill(outdir, prefixes):
     log_lines = []
 
@@ -239,16 +300,16 @@ def distill(outdir, prefixes):
     log(f"决策点：训练 {len(tr['k'])}，验证 {len(va['k'])}；候选计划：训练 {len(tr['cands'])}，验证 {len(va['cands'])}；输入 {d} 个")
     mean, std = norm_stats(tr["cands"])
     pol = Mlp(d, rng, mean, std)
-    log("策略网络（预测每个候选计划的平均胜率）：")
-    lp = fit_bce(pol, tr["cands"], tr["target"], va["cands"], va["target"], rng, log=log)
-    # 对照：只用 `lin`（原来的胜率模型的对数几率，最后一个输入）
-    base = bce(va["cands"][:, -1], va["target"])[0].mean()
-    log(f"验证集损失：网络 {lp:.5f}，只用原来的胜率模型 {base:.5f}，常数（目标的平均）"
-        f" {bce(np.full(len(va['target']), np.log(va['target'].mean() / (1 - va['target'].mean()))), va['target'])[0].mean():.5f}")
+    log(f"策略网络（预测每个候选计划的平均胜率，加上决策点内的 listwise 损失，BETA = {BETA}，LAMBDA = {LAMBDA}）：")
+    lp = fit_policy(pol, tr, va, rng, log=log)
     zv, _ = pol.forward(va["cands"])
+    lin = va["cands"][:, -1].astype(np.float64)
+    log(f"验证集损失：网络 {lp:.5f}，只用原来的胜率模型 {policy_loss(lin, va)[0]:.5f}")
     agree = seg_argmax_is(zv, va["seg"], va["off"], va["chosen"]).mean()
-    agree_lin = seg_argmax_is(va["cands"][:, -1], va["seg"], va["off"], va["chosen"]).mean()
+    agree_lin = seg_argmax_is(lin, va["seg"], va["off"], va["chosen"]).mean()
     log(f"验证集上和老师选得一样的比例：网络 {agree:.3f}，只用原来的胜率模型 {agree_lin:.3f}")
+    log(f"验证集上的遗憾（选的计划的目标比最好的低多少）：网络 {regret(zv, va):.3f}，只用原来的胜率模型 {regret(lin, va):.3f}，"
+        f"随机选 {100 * float(np.mean([va['target'][va['off'][i]:va['off'][i + 1]].max() - va['target'][va['off'][i]:va['off'][i + 1]].mean() for i in range(len(va['k']))])):.3f} 个百分点")
     # scale：让 softmax(scale · 分) 下老师的选择最可能（验证集）
     n = len(va["k"])
     best = None
