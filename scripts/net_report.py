@@ -2,7 +2,7 @@
 
 用法：`python3 -I scripts/net_report.py`（在仓库根目录运行）。
 读 `data/bench/net/N1.txt`、`N2.txt`、`N3.txt` 里 `BENCH` 开头的一行：每组一次 Wilson 区间，p 值用正态近似（双侧），
-三组一起做 Holm 校正（α = 0.05）；每套牌的得分率和耗时只作描述。统计的函数和 `scripts/paired_report.py` 一样。
+三组一起做 Holm 校正（α = 0.05）；每套牌的得分率、耗时，以及 N2 和 N1 逐副的差（读 `parts/` 里的 GAME 行）只作描述。统计的函数和 `scripts/paired_report.py` 一样。
 """
 
 import importlib.util
@@ -75,6 +75,37 @@ def main():
         print("|---|" + "---|" * len(ws))
         for dk in decks:
             print(f"| {dk} | " + " | ".join(f"{per[w][dk]:.1f}" for w in ws) + " |")
+    if "N1" in per and "N2" in per:
+        paired("N1", "N2")
+
+
+def games(w):
+    """一组的每一局：(A 的牌组, B 的牌组, A 先手吗, 局号) → A 的得分（赢 1、平 1/2、输 0），从分段的 GAME 行读。"""
+    pts = {}
+    for f in sorted((ROOT / "data" / "bench" / "net" / "parts").glob(f"{w}-*.txt")):
+        for line in f.read_text(encoding="utf-8").splitlines():
+            x = line.split("\t")
+            if x[0] == "GAME":
+                pts[(int(x[1]), int(x[2]), x[3], int(x[4]))] = int(x[5]) / 2
+    return pts
+
+
+def paired(w1, w2):
+    """两组的 B 相同、开局相同（同一个基准种子）：逐副（同一副牌的两个座位）比 A 的得分，标准误差按副算。只作描述。"""
+    a, b = games(w1), games(w2)
+    assert a.keys() == b.keys() and len(a) == 10240, (len(a), len(b))
+    deal = {}
+    for (i, j, f, k), v in a.items():
+        key = (i, j, k) if f == "1" else (j, i, k)
+        deal[key] = deal.get(key, 0.0) + (b[(i, j, f, k)] - v) / 2
+    xs = list(deal.values())
+    n = len(xs)
+    m = sum(xs) / n
+    se = math.sqrt(sum((x - m) ** 2 for x in xs) / (n - 1) / n)
+    same = sum(1 for k in a if a[k] == b[k]) / len(a)
+    print(f"\n### {w2} 和 {w1} 逐副比（描述，不下结论）\n")
+    print(f"{w2} − {w1}：{100 * m:+.2f} 个百分点，按副的标准误差 {100 * se:.2f}，"
+          f"95% 区间 [{100 * (m - 1.96 * se):+.2f}, {100 * (m + 1.96 * se):+.2f}]；两组结果相同的局 {100 * same:.1f}%（{n} 副）")
 
 
 if __name__ == "__main__":
