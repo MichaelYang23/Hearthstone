@@ -108,7 +108,15 @@ def main():
                 s, m = bl[w][k]
                 cells.append(f"{100 * s / m:.1f}%（{m // 2} 局）")
             print(f"| {k[0]} | {k[1]} | " + " | ".join(cells) + " |")
+        cells = []
+        for w in ws16:
+            s1, m1 = bl[w][("旧", "新")]
+            s2, m2 = bl[w][("新", "旧")]
+            cells.append(f"{100 * (s1 + s2) / (m1 + m2):.1f}%（{(m1 + m2) // 2} 局）")
+        print("| 一旧一新 | （两个座位合起来） | " + " | ".join(cells) + " |")
         print()
+        print("「旧对新」和「新对旧」是同一批牌换了座位：各自的高低主要是新旧牌组本身谁强，"
+              "两个座位合起来（最后一行）才是这些对局里 A 比 B 多得多少。\n")
     if per:
         print("### 每套牌（描述，不下结论）：这套牌出现的对局里 A 的得分率\n")
         ws = [w for w in WS if w in per]
