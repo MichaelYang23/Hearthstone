@@ -12,7 +12,7 @@ BIN=.lake/build/bin
 TEACHER_SEED=20261214
 TEACHER_GAMES=9600
 PPO_SEED=20261215
-PPO_ITERS=PPOITERS
+PPO_ITERS=200
 PPO_GAMES=768
 BENCH_SEED=20261216
 M=16
@@ -36,7 +36,7 @@ case ${1:-} in
   N1|N2|N3)
     case $1 in
       N1) A=dst-pfull-look; B=pfull-look; NETS=nets=dst:data/nets/dst/policy.tsv ;;
-      N2) A=dst-pfull-look; B=pfull-look:12:8; NETS=nets=dst:data/nets/dst/policy.tsv ;;
+      N2) A=ppo-pfull-look; B=pfull-look; NETS=nets=ppo:data/nets/ppo/policy.tsv ;;
       N3) A=ppo-pfull-look; B=dst-pfull-look; NETS=nets=dst:data/nets/dst/policy.tsv,ppo:data/nets/ppo/policy.tsv ;;
     esac
     P=data/bench/net/parts; mkdir -p "$P"

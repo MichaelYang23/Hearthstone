@@ -17,7 +17,7 @@ pr = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(pr)
 
 BENCH_SEED, N, CAP = "20261216", "80", "89"
-GROUPS = {"N1": ("dst-pfull-look", "pfull-look"), "N2": ("dst-pfull-look", "pfull-look:12:8"),
+GROUPS = {"N1": ("dst-pfull-look", "pfull-look"), "N2": ("ppo-pfull-look", "pfull-look"),
           "N3": ("ppo-pfull-look", "dst-pfull-look")}
 WS = list(GROUPS)
 
