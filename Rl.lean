@@ -9,9 +9,11 @@ import Hearthstone.Net
   对局按 `n²` 局一块（`n` 是牌组数，每块 `n²` 种组合各一局），第 `t / n²` 块模 3：
   0 是双方都用 `cur`（按概率抽计划，双方的决策点都记），1 是 `cur` 先手打 `init`，2 是 `cur` 后手打 `init`
   （`cur` 按概率抽、记决策点；`init` 按分最高的选、不记）。
-* `rl expert 种子 局数 part=K/M out=前缀 nets=cur:文件 [k=4]`：专家迭代的老师（`Net.lean` 的 `expertPlan`）自我对战：
+* `rl expert 种子 局数 part=K/M out=前缀 nets=cur:文件[,val:文件] [k=4]`：专家迭代的老师（`Net.lean` 的 `expertPlan`）自我对战：
   双方都用网络 `cur` 加推演（`base` 的 `:12:8`，网络按自己的概率抽 `k` 个计划去推演，`k` 至少是 2），
   记下每个决策点全部候选计划的特征、选了第几个、推演过的计划的平均胜率（没推演的是 `NaN`）。
+  给了 `val`，推演最后的打分用这个价值网络（`rolloutEval`，第 10 条）。
+  另外写一份价值网络的训练数据（`前缀.v.bin`、`前缀.v.idx`，见下）：每个回合开始时轮到的一方的局面特征（`gameLogV`）。
 * 三种模式都可以加：`pool=16` 用十六套牌（网络的输入按十六套牌编码，`enc16`）；
   `models=名字:文件` 读胜率系数；`base=AI` 是老师、候选计划和 `lin` 用的 AI（默认 `pfull-look`，
   比如 `base=q-look models=q:data/models/q16-5601.full.tsv`），老师是它的 `:12:8`。
@@ -23,6 +25,9 @@ import Hearthstone.Net
 输出两个文件：`前缀.bin` 是 32 位浮点数（小端），每个决策点依次是决策前的局面的特征和每个候选计划的特征
 （每组的个数是 `.idx` 第一行的输入数）；`前缀.idx` 每个决策点一行：`局号 是不是先手(1/0) 候选数 选了第几个 这一方的得分(赢 2、平 1、输 0) 目标`
 （目标是逗号分开的平均胜率，没有时是 `-`）。第一行是 `inputs 输入数`。写完才改成正式的文件名。
+`expert` 模式的价值数据格式一样，每个回合开始是一行，候选数是 0：
+`局号 是不是先手 0 0 这一方的得分 - 第几个回合（从 0 数）`；`.v.bin` 里每行是这一方的局面特征。
+`.bin`、`.idx` 和加价值数据以前逐字节相同。
 -/
 
 open Hearthstone Hearthstone.Sim Hearthstone.Value Hearthstone.Net
@@ -65,9 +70,12 @@ def main (args : List String) : IO UInt32 := do
       | "expert" =>
         let some cur := nets.lookup "cur" | throw (IO.userError "expert 要给 nets=cur:文件")
         if cur.enc.nInputs != enc.nInputs then throw (IO.userError "网络的输入个数和牌池对不上")
+        let vnet := nets.lookup "val"
+        if let some v := vnet then
+          if v.enc.nInputs != enc.nInputs then throw (IO.userError "价值网络的输入个数和牌池对不上")
         let some k := ((opt "k").getD "4").toNat? | throw (IO.userError "k= 要是自然数")
         if k < 2 then throw (IO.userError "k 至少是 2")
-        let t := expertTurnFn base cur k
+        let t := expertTurnFn base cur k vnet
         pure (t, t)
       | "self" =>
         match nets.lookup "cur", nets.lookup "init" with
@@ -79,7 +87,13 @@ def main (args : List String) : IO UInt32 := do
     let hb ← IO.FS.Handle.mk (out ++ ".bin.part") .write
     let hi ← IO.FS.Handle.mk (out ++ ".idx.part") .write
     hi.putStrLn s!"inputs\t{enc.nInputs}"
+    -- 价值数据（只有 expert 模式写）
+    let withV := mode == "expert"
+    let hvb ← if withV then some <$> IO.FS.Handle.mk (out ++ ".v.bin.part") .write else pure none
+    let hvi ← if withV then some <$> IO.FS.Handle.mk (out ++ ".v.idx.part") .write else pure none
+    if let some h := hvi then h.putStrLn s!"inputs\t{enc.nInputs}"
     let mut nDec := 0
+    let mut nVal := 0
     for t in [0:games] do
       if t % pm != pk then continue
       let (i, j) := ((t % (nd * nd)) / nd, t % nd)
@@ -90,7 +104,19 @@ def main (args : List String) : IO UInt32 := do
         if mode != "self" || (t / (nd * nd)) % 3 == 0 then (learner, learner, true, true)
         else if (t / (nd * nd)) % 3 == 1 then (learner, opp, true, false)
         else (opp, learner, false, true)
-      let (r, decs) := gameLog (gameRng seed t) a b ta tb
+      let (r, decs, vals) := if withV then
+          gameLogV (gameRng seed t) a b ta tb (stateFeatures enc (base.evalFor a b) a.name b.name)
+            (stateFeatures enc (base.evalFor b a) b.name a.name)
+        else
+          let (r, decs) := gameLog (gameRng seed t) a b ta tb
+          (r, decs, #[])
+      if let (some hv, some hw) := (hvb, hvi) then
+        let mut vb := ByteArray.empty
+        for (x, first, turn) in vals do
+          vb := pushFeats vb x
+          hw.putStrLn s!"{t}\t{if first then 1 else 0}\t0\t0\t{points first r}\t-\t{turn}"
+          nVal := nVal + 1
+        hv.write vb
       let mut bytes := ByteArray.empty
       for (d, first) in decs do
         if (first && !logA) || (!first && !logB) then continue
@@ -101,10 +127,15 @@ def main (args : List String) : IO UInt32 := do
       hb.write bytes
     hb.flush
     hi.flush
+    if let (some hv, some hw) := (hvb, hvi) then
+      hv.flush
+      hw.flush
+      IO.FS.rename (out ++ ".v.bin.part") (out ++ ".v.bin")
+      IO.FS.rename (out ++ ".v.idx.part") (out ++ ".v.idx")
     IO.FS.rename (out ++ ".bin.part") (out ++ ".bin")
     IO.FS.rename (out ++ ".idx.part") (out ++ ".idx")
-    IO.println s!"{mode} 第 {pk}/{pm} 段：{nDec} 个决策点"
+    IO.println s!"{mode} 第 {pk}/{pm} 段：{nDec} 个决策点{if withV then s!"，{nVal} 个回合开始的局面" else ""}"
     return 0
   | _ =>
-    IO.eprintln "用法：rl teacher 种子 局数 part=K/M out=前缀；rl self 种子 局数 part=K/M out=前缀 nets=cur:文件,init:文件；rl expert 种子 局数 part=K/M out=前缀 nets=cur:文件 [k=4]；都可以加 pool=16 models=名字:文件 base=AI"
+    IO.eprintln "用法：rl teacher 种子 局数 part=K/M out=前缀；rl self 种子 局数 part=K/M out=前缀 nets=cur:文件,init:文件；rl expert 种子 局数 part=K/M out=前缀 nets=cur:文件[,val:文件] [k=4]；都可以加 pool=16 models=名字:文件 base=AI"
     return 2
