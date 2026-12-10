@@ -220,7 +220,7 @@ theorem puzzle11_no_win : ¬ (puzzle11 4900).Wins := by decide +kernel
 
 手卡的伤害一共 1500。对手 1300 基本分时，对手无效昼夜的大火灾，只剩 700，再抽到的火球也只到 1200；
 对手 1200 基本分时，正好够：被无效哪一张都不怕，**贿赂让自己抽的那张卡**补上了差额。
-卡组是空的话，1200 也赢不了。 -/
+卡组是空的话，对手反而不能发动魔宫的贿赂（要让自己抽 1 张，官方的补充说明），手卡的 1500 全部打得出去。 -/
 
 def puzzle12 (lp : Nat) (deck : List Card) : State :=
   State.setup { hand := [ookazi, hinotama, sparks], deck } { lp, spellTraps := [darkBribe.toSet] }
@@ -229,7 +229,8 @@ theorem puzzle12_wins : (puzzle12 1200 [hinotama]).Wins := by decide +kernel
 
 theorem puzzle12_no_win : ¬ (puzzle12 1300 [hinotama]).Wins := by decide +kernel
 
-theorem puzzle12_empty_deck : ¬ (puzzle12 1200 []).Wins := by decide +kernel
+theorem puzzle12_empty_deck : (puzzle12 1500 []).Wins ∧ ¬ (puzzle12 1501 []).Wins :=
+  ⟨by decide +kernel, by decide +kernel⟩
 
 /-! # 第三部分：留在场上的卡
 
@@ -821,14 +822,16 @@ theorem puzzle31_rush_lp1101 : ¬ (puzzle31 [rushRecklessly] 1101).Wins := by de
 
 「怪兽的效果发动时」（死灵骑士、核成守护者、无偿交换）：连锁上最后一环是怪兽的效果的时候才能发动，
 包括手坑、诱发效果、起动效果和诱发即时效果。发动无效的话，那一环不再处理；在场上发动的效果，
-「那只怪兽破坏」（还表侧表示在场上的话：变成里侧表示的怪兽是另一张卡了）。 -/
+「那只怪兽破坏」（还表侧表示在场上的话：变成里侧表示的怪兽是另一张卡了）。
+死灵骑士的效果是**必发**的（卡的文本是「発動する」，没有「できる」）：能发动的时候必须发动，不能放弃，
+也不能先发动别的卡（`State.must_quick`）。无偿交换让对方抽 1 张，对方卡组没有卡的话不能发动。 -/
 
 /-! ## 残局 32：死灵骑士和栗子球
 
 自己场上有死灵骑士（1900 攻。怪兽的效果发动时，解放这张卡：那次发动无效，那只怪兽破坏。不能特殊召唤）
 和青眼白龙；对手 3000 基本分，场上没有怪兽，手卡有栗子球。
 
-青眼白龙直接攻击，伤害计算时对手丢弃栗子球，连锁解放死灵骑士，栗子球的效果无效：3000。
+青眼白龙直接攻击，伤害计算时对手丢弃栗子球，死灵骑士必须连锁（必发），解放自己，栗子球的效果无效：3000。
 两只都攻击的话，对手对第一次攻击用栗子球；第一只是死灵骑士的话，无效栗子球要解放攻击中的死灵骑士，
 这次攻击就没有了，所以最多 3000。死灵骑士换成精灵剑士（1400 攻）的话，栗子球挡住青眼白龙，只有 1400。 -/
 
@@ -846,6 +849,11 @@ theorem puzzle32_lp3001 : ¬ (puzzle32 doomcaliberKnight 3001).Wins := by decide
 theorem puzzle32_without : (puzzle32 celticGuardian 1400).Wins ∧ ¬ (puzzle32 celticGuardian 1401).Wins :=
   ⟨by decide +kernel, by decide +kernel⟩
 
+/-- 死灵骑士的效果是必发的：对手发动栗子球之后，自己不能放弃 -/
+theorem puzzle32_forced :
+    ((puzzle32 doomcaliberKnight 3000).run [.toBattle, .pass, .pass, .attack 1 none, .pass, .pass,
+      .pass, .activate 0 none, .pass]).isNone = true := by decide
+
 /-- 「不能特殊召唤」：死者苏生不能以墓地里的死灵骑士为对象 -/
 theorem puzzle32_no_reborn :
     ((State.setup { hand := [monsterReborn] } { grave := [doomcaliberKnight] }).step
@@ -855,8 +863,8 @@ theorem puzzle32_no_reborn :
 
 自己场上有里侧守备表示的食人虫（反转：以场上 1 只怪兽为对象破坏）和青眼白龙；对手场上有死灵骑士。
 
-反转召唤食人虫，以死灵骑士为对象发动效果，对手连锁解放死灵骑士：食人虫的效果无效，食人虫被破坏。
-不过对手场上也空了，青眼白龙直接攻击，3000 正好（对手不连锁的话，食人虫也能直接攻击，3450）。 -/
+反转召唤食人虫，以死灵骑士为对象发动效果，对手必须连锁解放死灵骑士（必发）：食人虫的效果无效，食人虫被破坏。
+不过对手场上也空了，青眼白龙直接攻击，3000 正好。 -/
 
 def puzzle33 (lp : Nat) : State :=
   State.setup { monsters := [manEaterBug.toMonster .faceDown, blueEyesWhiteDragon.toMonster] }
@@ -883,7 +891,8 @@ theorem puzzle33_lp3001 : ¬ (puzzle33 3001).Wins := by decide +kernel
 （反击陷阱。对方发动怪兽的效果时：对方抽 1 张，那次发动无效，那只怪兽破坏）。
 
 加农炮兵的效果被无偿交换无效，加农炮兵被破坏，一点伤害也没有；但是无偿交换让自己抽到了昼夜的大火灾：
-800 正好。卡组是空的话，1 点伤害也打不出。 -/
+800 正好。卡组是空的话，对手反而不能发动无偿交换（要让自己抽 1 张，官方的补充说明）：
+加农炮兵解放两只精灵剑士再解放自己，1500。 -/
 
 def puzzle34 (deck : List Card) (lp : Nat) : State :=
   State.setup { monsters := [cannonSoldier.toMonster, celticGuardian.toMonster, celticGuardian.toMonster], deck }
@@ -903,7 +912,8 @@ theorem puzzle34_wins : (puzzle34 [ookazi] 800).Wins := by decide +kernel
 
 theorem puzzle34_lp801 : ¬ (puzzle34 [ookazi] 801).Wins := by decide +kernel
 
-theorem puzzle34_empty_deck : ¬ (puzzle34 [] 1).Wins := by decide +kernel
+theorem puzzle34_empty_deck : (puzzle34 [] 1500).Wins ∧ ¬ (puzzle34 [] 1501).Wins :=
+  ⟨by decide +kernel, by decide +kernel⟩
 
 /-! ## 残局 35：月之书和死灵骑士
 
@@ -912,7 +922,7 @@ theorem puzzle34_empty_deck : ¬ (puzzle34 [] 1).Wins := by decide +kernel
 先发动月之书，把死灵骑士变成里侧守备表示：月之书是魔法卡，死灵骑士不能无效它；里侧表示的怪兽不能发动效果。
 然后加农炮兵解放两只精灵剑士，再解放自己：500 × 3 = 1500 正好。没有月之书的话，1 点伤害也打不出。
 
-加农炮兵的效果被死灵骑士连锁之后，再对加农炮兵自己发动月之书的话：加农炮兵变成里侧表示，是另一张卡了，
+加农炮兵的效果被死灵骑士连锁（必发）之后，再对加农炮兵自己发动月之书的话：加农炮兵变成里侧表示，是另一张卡了，
 **不会**被死灵骑士破坏；反转召唤之后还能发动两次，但只有 1000。 -/
 
 def puzzle35 (hand : List Card) (lp : Nat) : State :=
@@ -2354,7 +2364,8 @@ theorem puzzle70_wrong_order :
 「以自己墓地 1 张……为对象，加入手卡」（`Effect.recover`）：发动时选对象（`.activate 第几张 (some (.grave .mine 第几张))`），
 结算时那张卡还在墓地里的话加入手卡（`State.resolve_recover`）。魔法石采掘「丢弃 2 张手卡，然后以自己墓地 1 张魔法卡为对象」、
 魔法再生「从手卡把 2 张魔法卡送去墓地，然后……」**先支付代价再选对象**（`State.targetState_recover`）：
-作为代价丢弃的卡已经在墓地里了（接在原来的墓地后面），可以选它们。丢弃的手卡在动作里写成编号的列表
+作为代价丢弃的卡已经在墓地里了（接在原来的墓地后面），可以选它们；不过支付代价之前墓地里就要有可以选的卡
+（官方的补充说明，`State.recover_needs_target`）。丢弃的手卡在动作里写成编号的列表
 （发动的卡离开手卡之后的编号，从小到大：`.activate 0 t [0, 1]`）。
 
 墓地的卡不算在回合长度的预算里，把魔法陷阱卡加入手卡会让预算增加 30，比发动一张魔法卡减少的还多：
@@ -2364,44 +2375,56 @@ theorem puzzle70_wrong_order :
 
 /-! ## 残局 71：先丢弃，再选对象
 
-手卡是魔法石采掘、死者苏生和青眼白龙，墓地里什么都没有。对手 3000 基本分，场上什么都没有。
+手卡是魔法石采掘、死者苏生和青眼白龙，墓地里只有一张火球（500 伤害）。对手 3000 基本分，场上什么都没有。
 
-青眼白龙（8 星）没有祭品不能通常召唤，死者苏生没有能叫的怪兽，魔法石采掘的墓地里也没有魔法卡。
-但是魔法石采掘先丢弃 2 张手卡：把死者苏生和青眼白龙丢弃，**然后**以刚丢弃的死者苏生为对象加入手卡；
-死者苏生把墓地的青眼白龙特殊召唤，直接攻击 3000。 -/
+青眼白龙（8 星）没有祭品不能通常召唤，死者苏生没有能叫的怪兽；魔法石采掘以火球为对象的话只有 500。
+但是魔法石采掘先丢弃 2 张手卡：把死者苏生和青眼白龙丢弃，**然后**再选对象，可以选刚丢弃的死者苏生；
+死者苏生把墓地的青眼白龙特殊召唤，直接攻击 3000。
 
-def puzzle71 (hand : List Card) (lp : Nat) : State :=
-  State.setup { hand := magicalStoneExcavation :: hand } { lp }
+火球不能少：支付代价之前墓地里就要有魔法卡（官方的补充说明）。墓地是空的话魔法石采掘不能发动，
+1 点伤害也打不出。 -/
 
-/-- 魔法石采掘丢弃死者苏生和青眼白龙，以墓地第 0 张（死者苏生）为对象；死者苏生叫青眼白龙；直接攻击 -/
+def puzzle71 (grave hand : List Card) (lp : Nat) : State :=
+  State.setup { hand := magicalStoneExcavation :: hand, grave } { lp }
+
+/-- 魔法石采掘丢弃死者苏生和青眼白龙，以墓地第 1 张（死者苏生）为对象；死者苏生叫青眼白龙；直接攻击 -/
 theorem puzzle71_line :
-    (puzzle71 [monsterReborn, blueEyesWhiteDragon] 3000).isLethal [.activate 0 (some (.grave .mine 0)) [0, 1],
-      .pass, .pass, .activate 0 (some (.grave .mine 0)), .pass, .pass, .toBattle, .pass, .pass, .attack 0 none,
-      .pass, .pass, .pass, .pass] = true := by decide
+    (puzzle71 [hinotama] [monsterReborn, blueEyesWhiteDragon] 3000).isLethal
+      [.activate 0 (some (.grave .mine 1)) [0, 1], .pass, .pass, .activate 0 (some (.grave .mine 1)), .pass, .pass,
+        .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
 
-/-- 发动之前墓地是空的；支付代价之后丢弃的两张卡在墓地里，选得到死者苏生。结算之后死者苏生回到手卡，
+/-- 发动之前墓地里只有火球；支付代价之后丢弃的两张卡接在后面，选得到死者苏生。结算之后死者苏生回到手卡，
 魔法石采掘送去墓地 -/
 theorem puzzle71_cost_first :
-    (puzzle71 [monsterReborn, blueEyesWhiteDragon] 3000).me.grave = [] ∧
-    ((puzzle71 [monsterReborn, blueEyesWhiteDragon] 3000).run [.activate 0 (some (.grave .mine 0)) [0, 1]]).map
-      (fun t => (t.me.hand.map Card.name, t.me.grave.map Card.name)) = some ([], ["死者苏生", "青眼白龙"]) ∧
-    ((puzzle71 [monsterReborn, blueEyesWhiteDragon] 3000).run [.activate 0 (some (.grave .mine 0)) [0, 1],
-      .pass, .pass]).map (fun t => (t.me.hand.map Card.name, t.me.grave.map Card.name)) =
-      some (["死者苏生"], ["青眼白龙", "魔法石采掘"]) := by decide
+    ((puzzle71 [hinotama] [monsterReborn, blueEyesWhiteDragon] 3000).run
+      [.activate 0 (some (.grave .mine 1)) [0, 1]]).map
+      (fun t => (t.me.hand.map Card.name, t.me.grave.map Card.name)) = some ([], ["火球", "死者苏生", "青眼白龙"]) ∧
+    ((puzzle71 [hinotama] [monsterReborn, blueEyesWhiteDragon] 3000).run
+      [.activate 0 (some (.grave .mine 1)) [0, 1], .pass, .pass]).map
+      (fun t => (t.me.hand.map Card.name, t.me.grave.map Card.name)) =
+      some (["死者苏生"], ["火球", "青眼白龙", "魔法石采掘"]) := by decide
 
 /-- 只能选魔法卡：以墓地的青眼白龙为对象不行 -/
 theorem puzzle71_spell_only :
-    ((puzzle71 [monsterReborn, blueEyesWhiteDragon] 3000).run [.activate 0 (some (.grave .mine 1)) [0, 1]]).isNone := by
+    ((puzzle71 [hinotama] [monsterReborn, blueEyesWhiteDragon] 3000).run
+      [.activate 0 (some (.grave .mine 2)) [0, 1]]).isNone := by
   decide
 
-theorem puzzle71_wins : (puzzle71 [monsterReborn, blueEyesWhiteDragon] 3000).Wins := by decide +kernel
+theorem puzzle71_wins : (puzzle71 [hinotama] [monsterReborn, blueEyesWhiteDragon] 3000).Wins := by decide +kernel
 
-theorem puzzle71_lp3001 : ¬ (puzzle71 [monsterReborn, blueEyesWhiteDragon] 3001).Wins := by decide +kernel
+theorem puzzle71_lp3001 : ¬ (puzzle71 [hinotama] [monsterReborn, blueEyesWhiteDragon] 3001).Wins := by
+  decide +kernel
+
+/-- 墓地是空的话，魔法石采掘不能发动（支付代价之后才有的死者苏生不算），1 点伤害也打不出 -/
+theorem puzzle71_empty_grave :
+    ((puzzle71 [] [monsterReborn, blueEyesWhiteDragon] 3000).run [.activate 0 (some (.grave .mine 0)) [0, 1]]).isNone ∧
+    ¬ (puzzle71 [] [monsterReborn, blueEyesWhiteDragon] 1).Wins := by
+  refine ⟨by decide, by decide +kernel⟩
 
 /-- 手卡不够 2 张丢弃的话，魔法石采掘不能发动 -/
 theorem puzzle71_one_card :
-    ((puzzle71 [monsterReborn] 3000).run [.activate 0 (some (.grave .mine 0)) [0]]).isNone ∧
-    ¬ (puzzle71 [monsterReborn] 3000).Wins := by
+    ((puzzle71 [hinotama] [monsterReborn] 3000).run [.activate 0 (some (.grave .mine 0)) [0]]).isNone ∧
+    ¬ (puzzle71 [hinotama] [monsterReborn] 3000).Wins := by
   refine ⟨by decide, by decide +kernel⟩
 
 /-! ## 残局 72：先让魔法干扰阵用掉
@@ -2411,7 +2434,7 @@ theorem puzzle71_one_card :
 
 先发动死者苏生：对手不无效的话青眼白龙直接攻击就赢了，所以对手要用魔法干扰阵无效它，死者苏生被破坏、送去墓地。
 然后魔法再生把两张强欲之壶送去墓地，以墓地的死者苏生为对象加入手卡，再发动一次。
-先发动魔法再生的话（墓地里没有魔法卡，只能以刚送去墓地的强欲之壶为对象），对手留着魔法干扰阵等死者苏生。 -/
+先发动魔法再生是不行的：墓地里还没有魔法卡，不能发动（送去墓地的强欲之壶是支付代价之后才有的）。 -/
 
 def puzzle72 (junk : List Card) (lp : Nat) : State :=
   State.setup { hand := [monsterReborn, spellReproduction] ++ junk, grave := [blueEyesWhiteDragon] }
@@ -2443,10 +2466,9 @@ theorem puzzle72_lp3001 : ¬ (puzzle72 [potOfGreed, potOfGreed] 3001).Wins := by
 /-- 魔法再生送去墓地的要是魔法卡：手卡是强欲之壶和青眼白龙的话不能发动，赢不了 -/
 theorem puzzle72_spells_only : ¬ (puzzle72 [potOfGreed, blueEyesWhiteDragon] 3000).Wins := by decide +kernel
 
-/-- 先发动魔法再生（以刚送去墓地的强欲之壶为对象）就赢不了了 -/
+/-- 先发动魔法再生不行：墓地里只有青眼白龙，不能以送去墓地的强欲之壶为对象 -/
 theorem puzzle72_wrong_order :
-    ∀ t, (puzzle72 [potOfGreed, potOfGreed] 3000).run [.activate 1 (some (.grave .mine 1)) [1, 2]] = some t →
-      ¬ t.Wins :=
-  State.no_win_after (by decide +kernel)
+    ((puzzle72 [potOfGreed, potOfGreed] 3000).run [.activate 1 (some (.grave .mine 1)) [1, 2]]).isNone := by
+  decide
 
 end YuGiOh.Puzzles

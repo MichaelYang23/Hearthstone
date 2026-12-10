@@ -948,7 +948,7 @@ theorem State.ZonesOk.step {s s' : State} {a : Action} (h : s.ZonesOk) (hs : s.s
     have := State.pendStep_players hc
     exact State.ZonesOk.players h this.1 this.2
   | nil =>
-    rw [State.stepCore_nil hr hp] at hc
+    replace hc := State.stepCore_main hr hp hc
     cases a with
     | pass => exact State.ZonesOk.pass h hc
     | activate i t => exact State.ZonesOk.activateFrom h hc

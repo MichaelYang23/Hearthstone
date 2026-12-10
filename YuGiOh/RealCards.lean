@@ -661,7 +661,7 @@ def domaTheAngelOfSilence : Card :=
 
 Cannot be Special Summoned. When a monster effect is activated (Quick Effect): Tribute this face-up card; negate the activation, and if you do, destroy that monster. -/
 def doomcaliberKnight : Card :=
-  { name := "死灵骑士", kind := .monster { level := 4, atk := 1900, dfn := 1800, race := .fiend, attr := .dark, quick := some { trigger := (.monsterEffect false), effect := .negateActivation false, tribute := true }, noSpecial := true } }
+  { name := "死灵骑士", kind := .monster { level := 4, atk := 1900, dfn := 1800, race := .fiend, attr := .dark, quick := some { trigger := (.monsterEffect false), effect := .negateActivation false, tribute := true, forced := true }, noSpecial := true } }
 
 /-- 树精（Doriado）· 地属性 · 魔法师族 · 4 星 · 攻 1200 / 守 1400 · 通常怪兽 · 密码 84916669 -/
 def doriado : Card :=

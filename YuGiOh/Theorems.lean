@@ -27,8 +27,8 @@ import YuGiOh.TurnBound
   连接怪兽也不用放在连接标记指着的格子（`State.reborn_zone`）。
 * **连锁的咒文速度**（`State.run_chain_speeds`）：后加入连锁的每一环速度都不低于它下面的那一环，
   并且至少是 2：通常魔法只能是连锁 1，反击陷阱上面只能连锁反击陷阱；诱发效果（速度 1）只能接在诱发效果上面。
-* **对方总是有合法的动作**（`State.opp_has_move`）：轮到对方行动时一定是在响应窗口里，总可以放弃，
-  或者不发动选发效果、发动必发效果，连锁停下来等着对方选卡时总能选一张，所以「对方怎么应对都输」不是空洞的。
+* **对方总是有合法的动作**（`State.opp_has_move`）：轮到对方行动时一定是在响应窗口里，总可以放弃
+  （有必发的诱发即时效果能发动的话，发动它），或者不发动选发效果、发动必发效果，连锁停下来等着对方选卡时总能选一张，所以「对方怎么应对都输」不是空洞的。
 * **诱发效果**：有诱发了的效果要处理时，唯一合法的动作是发动其中的某一个，或者不发动排在最前面的那个
   （`State.step_pending`）；发动的只能是和排在最前面的那个**同一类**的效果，发动或者不发动之后它离开队列，
   其余的顺序不变（`State.step_pending_pop`）；同一类的任何一个效果都可以先发动，组成连锁的顺序由控制者决定
@@ -66,7 +66,8 @@ import YuGiOh.TurnBound
   满足条件的卡（`State.refFor_recover`，对方墓地的卡选不到：`State.refFor_recover_opp`），结算时它还在原来的位置的话
   离开墓地加入手卡（`State.resolve_recover`），已经不在了的话什么都不做（`State.resolve_recover_gone`）。
   「丢弃……，然后以……为对象」先支付代价再选对象，作为代价丢弃的卡已经接在墓地后面，可以选
-  （`State.targetState_recover`）；能把魔法陷阱卡加入手卡的卡一定有丢弃手卡的代价（`Card.effect?_recover_cost`、
+  （`State.targetState_recover`），不过支付代价之前墓地里就要有可以选的卡（`State.recover_needs_target`）；
+  能把魔法陷阱卡加入手卡的卡一定有丢弃手卡的代价（`Card.effect?_recover_cost`、
   `Effect.growth_recover`）。代价是丢弃 `n` 张手卡的卡发动时正好选 `n` 张（`State.activateFrom_discard`），
   都满足条件（`State.activateFrom_discard_filter`，魔法再生「2 张魔法卡」），手卡不够就不能发动
   （`State.no_discard_no_activate`），丢弃的卡送去墓地（`State.activateSet_discard`）。
@@ -100,6 +101,8 @@ import YuGiOh.TurnBound
   `State.ignite_mon`、`Monster.fires_field_mon`；在墓地里发动的不记：`Monster.fires_grave_mon`）；
   发动无效时那一环不再处理，那只怪兽还表侧表示在场上的话被破坏（`State.resolveBody_negate`），
   已经变成里侧表示的是另一张卡了，不会被破坏（`State.destroyFaceUp_faceDown`）。
+  死灵骑士的效果是必发的：有优先权的一方能发动它的话，只能发动它（`State.must_quick`）。
+  魔宫的贿赂、无偿交换让对方抽 1 张，对方卡组没有卡的话不能发动（`State.refFor_bribe_empty`）。
   「不能特殊召唤」的怪兽不能被效果从墓地、卡组、手卡特殊召唤（`State.refFor_reborn_noSpecial`、
   `State.pickMonster_noSpecial`）。
 * **战斗伤害**（攻击力、守备力是伤害计算时的数值 `State.atkOf`、`State.defOf`，包括装备卡、场地魔法的修正，
@@ -110,7 +113,8 @@ import YuGiOh.TurnBound
   攻击守备表示的怪兽，没有贯穿（自己的能力或者装备卡给的）就不给对方造成战斗伤害（`State.fight_defense_no_damage`），
   有贯穿时造成攻击力超过守备力的数值（`State.fight_piercing`），攻击力低于守备力时自己受到差值的伤害
   （`State.fight_rebound`；这两条说的是攻击力不看对方场上的怪兽的怪兽：里侧的怪兽先翻开，破坏之剑士会把它算进去）；对方场上有怪兽时，只有能直接攻击的怪兽才能直接攻击（`State.direct_attack_cond`）。
-* **栗子球、和睦的使者**：这次战斗不受伤害，或者对方这回合不受战斗伤害的话，伤害计算不改变对方的基本分
+* **栗子球、和睦的使者**：栗子球只能在自己要受到这次战斗的伤害时发动（`State.refFor_noBattleDamage`）；
+  这次战斗不受伤害，或者对方这回合不受战斗伤害的话，伤害计算不改变对方的基本分
   （`State.damageCalc_no_damage`）；对方的怪兽这回合不会被战斗破坏的话，伤害计算之后一只也不少
   （`State.damageCalc_protected`）。
 -/
@@ -1168,7 +1172,7 @@ theorem State.stepCore_turn {s s' : State} {a : Action} (h : s.stepCore a = some
     rw [State.stepCore_cons hr hp] at h
     cases a <;> simp [Action.isTurn, State.pendStep] at ha h
   | nil =>
-    rw [State.stepCore_nil hr hp] at h
+    replace h := State.stepCore_main hr hp h
     cases a <;> simp only [Action.isTurn, Bool.false_eq_true] at ha <;>
     · simp only [State.stepMain] at h
       split at h
@@ -1194,14 +1198,14 @@ theorem State.step_facts {s s' : State} {a : Action} (h : s.step a = some s') : 
     obtain ⟨hk, ha⟩ := State.pendStep_keeps hc
     rcases ha with rfl | ⟨k, t, rfl⟩ <;> exact hk.facts rfl rfl
   | nil =>
-  have hm := State.stepCore_nil hr hp
+  have hm := State.stepCore_main hr hp hc
   cases a with
-  | pass => rw [hm] at hc; exact (State.pass_keeps hc).facts rfl rfl
-  | activate i t => rw [hm] at hc; exact (State.activateFrom_keeps hc).facts rfl rfl
-  | activateSet i t => rw [hm] at hc; exact (State.activateFrom_keeps hc).facts rfl rfl
-  | quick i t ds => rw [hm] at hc; exact (State.quickEffect_spec hc).1.facts rfl rfl
-  | trigger k t => rw [hm] at hc; simp [State.stepMain] at hc
-  | choose t => rw [hm] at hc; simp [State.stepMain] at hc
+  | pass => replace hc := hm; exact (State.pass_keeps hc).facts rfl rfl
+  | activate i t => replace hc := hm; exact (State.activateFrom_keeps hc).facts rfl rfl
+  | activateSet i t => replace hc := hm; exact (State.activateFrom_keeps hc).facts rfl rfl
+  | quick i t ds => replace hc := hm; exact (State.quickEffect_spec hc).1.facts rfl rfl
+  | trigger k t => replace hc := hm; simp [State.stepMain] at hc
+  | choose t => replace hc := hm; simp [State.stepMain] at hc
   | ignite i ts t =>
     obtain ⟨-, -, -, hc⟩ := State.stepCore_turn hc rfl
     exact (State.ignite_spec hc).1.facts rfl rfl
@@ -1884,7 +1888,7 @@ theorem State.step_WF {s s' : State} {a : Action} (hs : s.WF) (h : s.step a = so
     rw [State.stepCore_cons hr hp] at hc
     exact State.pendStep_WF hs hr hp hg hc
   | nil =>
-    rw [State.stepCore_nil hr hp] at hc
+    replace hc := State.stepCore_main hr hp hc
     cases a with
     | pass => exact State.pass_WF hs hc
     | activate i t => exact State.activateFrom_WF hs hp hc
@@ -1939,7 +1943,7 @@ theorem State.run_chain_speeds {s t : State} {as : List Action} (hs : s.WF) (h :
   exact (List.pairwise_cons.mp this).1 l' (List.mem_cons_self ..)
 
 /-- **对方总是有合法的动作**：轮到对方行动时（有优先权，或者要处理对方的诱发效果），一定是在响应窗口里，
-总有合法的动作：放弃，或者不发动选发效果、发动必发效果。
+总有合法的动作：放弃（有必发的诱发即时效果能发动的话，发动它），或者不发动选发效果、发动必发效果。
 所以「对方怎么应对都输」的证明里，对方至少有一种应对，不是空洞的。 -/
 theorem State.opp_has_move {s : State} (hs : s.WF) (hp : s.actor = .opp) (hg : s.gameOver = false) :
     ∃ a s', s.step a = some s' := by
@@ -2491,7 +2495,7 @@ theorem State.step_quick {s s' : State} {i : Nat} {t : Option Target} {ds : List
     rw [State.stepCore_cons hr hp] at hc
     simp [State.pendStep] at hc
   | nil =>
-    rw [State.stepCore_nil hr hp] at hc
+    replace hc := State.stepCore_main hr hp hc
     simp only [State.stepMain] at hc
     obtain ⟨-, hwm, hsp, hpe, hw, hpr, -, -, l, hl, hls, -, hwho, -, haf⟩ := State.quickEffect_spec hc
     obtain ⟨m, q, hm, hq, h3, h4, h5, hn, h6, h7, h8, -, -, -⟩ := State.quickEffect_cond hc
@@ -2869,6 +2873,21 @@ theorem State.resolveBody_negate {s : State} {neg : List Nat} {pos : Nat} {l : L
   subst hid
   simp only [State.finishLink_monsters, State.destroyFaceUp_monsters, List.mem_filter] at hm
   simpa [hmid] using hm.2
+
+/-- **魔宫的贿赂、无偿交换让对方抽 1 张**：对方（连锁上最后一环的控制者）卡组没有卡的话不能发动 -/
+theorem State.refFor_bribe_empty {s : State} {who : Side} {l : Link} {ls : List Link} (hc : s.chain = l :: ls)
+    (hd : (s.player l.who).deck = []) (t : Option Target) : s.refFor who (.negateActivation true) t = none := by
+  cases t <;> simp [State.refFor, hc, hd]
+
+/-- **必发的诱发即时效果**（死灵骑士）：有优先权的一方现在能发动它的话，只能发动它：放弃、发动别的卡、
+召唤、攻击……都不合法 -/
+theorem State.must_quick {s : State} {a : Action} (hr : s.resolving = none) (hp : s.pending = [])
+    (hm : s.mustQuick = true) (ha : a.forcedQuick s = false) : s.step a = none := by
+  unfold State.step
+  split
+  · rfl
+  · rw [State.stepCore_nil hr hp]
+    simp [State.stepPrio, hm, ha]
 
 /-- **不能特殊召唤的怪兽**（死灵骑士）不能被死者苏生、活死人的呼声、过早的埋葬从墓地特殊召唤 -/
 theorem State.refFor_reborn_noSpecial (s : State) (who : Side) (own : Bool) (side : Side) (i : Nat) {c : Card}
@@ -3254,6 +3273,19 @@ theorem State.targetState_recover {s : State} {fromHand : Bool} {i : Nat} {c : C
   simp only [State.targetState, he, Option.map_some, Effect.costFirst, Option.getD_some, ↓reduceIte]
   cases s.priority <;> simp [State.modifyPlayer, State.player, Player.payFor, Player.lockName, Cost.pay, hc, hl]
 
+/-- 不过**支付代价之前墓地里就要有可以选的卡**（官方的补充说明）：自己墓地里没有满足条件的卡的话不能发动，
+即使作为代价丢弃的卡满足条件 -/
+theorem State.recover_needs_target {s : State} {fromHand : Bool} {i : Nat} {t : Option Target} {d : List Nat}
+    {c : Card} {srcId : Option Nat} {f : CardFilter} (he : c.kind.effect? = some (.recover f))
+    (hg : (s.player s.priority).grave.any f.matches = false) : s.activateCard fromHand i t d c srcId = none := by
+  unfold State.activateCard
+  simp only [he]
+  split
+  · split
+    · rfl
+    · simp [State.costFirstOk, hg]
+  · rfl
+
 /-- **从墓地把魔法陷阱卡加入手卡的卡要有丢弃手卡的代价**：能发动的魔法陷阱卡的效果结算时
 预算增加得比 26 多（`Effect.growth`）的话，代价一定是丢弃手卡（否则两张这样的卡可以互相加入手卡） -/
 theorem Card.effect?_recover_cost {c : Card} {e : Effect} (h : c.kind.effect? = some e) (hg : 26 < e.growth) :
@@ -3507,6 +3539,12 @@ theorem State.hurt_mine_opp (s : State) (b : Attack) (n : Nat) : (s.hurt .mine b
 theorem State.hurt_opp_me (s : State) (b : Attack) (n : Nat) : (s.hurt .opp b n).me = s.me := by
   unfold State.hurt
   split <;> rfl
+
+/-- **栗子球「自己受到战斗伤害的伤害计算时」**：这次战斗自己不会受到战斗伤害的话（攻击的是守备表示的怪兽、
+攻击力不比自己的怪兽高……），不能发动 -/
+theorem State.refFor_noBattleDamage {s : State} {who : Side} (h : s.takesBattleDamage who = false)
+    (t : Option Target) : s.refFor who .noBattleDamage t = none := by
+  cases t <;> simp [State.refFor, h]
 
 /-- 对方受到的战斗伤害：这次战斗不受伤害（栗子球）或者对方这回合不受战斗伤害（和睦的使者）的话是 0 -/
 theorem State.hurt_opp_lp (s : State) (b : Attack) (n : Nat) :

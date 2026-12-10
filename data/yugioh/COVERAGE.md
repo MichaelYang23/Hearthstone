@@ -147,7 +147,7 @@
 | 卡名 | 英文名 | 等级 | 攻 / 守 | 时点 | `Effect` | 代价 | 1 回合 1 次 | 条件 |
 |---|---|---|---|---|---|---|---|---|
 | 陷阱处理班 A组 | A-Team: Trap Disposal Unit | 2 | 300 / 400 | 对方发动陷阱卡时 | `.negateActivation false` | 解放这张卡 |  |  |
-| 死灵骑士 | Doomcaliber Knight | 4 | 1900 / 1800 | 怪兽的效果发动时 | `.negateActivation false` | 解放这张卡 |  |  |
+| 死灵骑士 | Doomcaliber Knight | 4 | 1900 / 1800 | 怪兽的效果发动时 | `.negateActivation false` | 解放这张卡 |  | 必发 |
 | 风魔神-修迦 | Kazejin | 7 | 2400 / 2200 | 伤害计算时 | `.zeroAttacker` |  | 是 | 对方回合、这张卡被攻击时 |
 | 核成守护者 | Koa'ki Meiru Guardian | 4 | 1900 / 1200 | 怪兽的效果发动时 | `.negateActivation false` | 解放这张卡 |  |  |
 | 魔力吸收球体 | Maryokutai | 3 | 900 / 900 | 对方发动魔法卡时 | `.negateActivation false` | 解放这张卡 |  | 对方回合 |

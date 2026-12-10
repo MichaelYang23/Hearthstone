@@ -15,6 +15,7 @@ import YuGiOh.Basic
   有人发动之后优先权交给另一方；双方连续放弃两次，连锁从最后加入的开始结算，窗口关闭；
 * 有优先权的一方还可以发动自己场上表侧表示的怪兽的**诱发即时效果**（`State.quickEffect`，咒文速度 2）：
   开放状态下只有回合玩家能发动，响应窗口里双方都可以；代价在发动时支付（`State.payCost`，和起动效果共用）；
+  必发的诱发即时效果（死灵骑士）现在能发动的话，有优先权的一方只能发动它（`State.mustQuick`、`State.stepPrio`）；
 * 宣言攻击之后：攻击宣言的窗口关闭时，攻击还能继续的话打开伤害计算前的窗口，这个窗口关闭时进行伤害计算；
 * 连锁结算到检索（从卡组，或者卡组或墓地）、从卡组（手卡、墓地，或者其中写着的几处）特殊召唤的一环时停下来（`resolving`），由那一环的控制者选卡（`Action.choose`），
   选的卡要满足效果的条件（`CardFilter.matches`：怪兽的条件只有怪兽卡满足，「「元素英雄」怪兽」只有那个系列的怪兽满足，
@@ -24,7 +25,8 @@ import YuGiOh.Basic
 * 发动无效的一环（`Effect.negateActivation`）结算时记下被无效的那一环，结算到它时不处理效果；被无效的是在场上发动的
   怪兽效果的话，那只怪兽还表侧表示在场上就破坏（`State.destroyFaceUp`）；
 * 发动卡时，卡先离开原来的位置（`Player.leave`），然后支付代价（`Cost.pay`：支付基本分，或者丢弃选好的那几张手卡）；
-  「丢弃……，然后以墓地的……为对象」（`Effect.recover`，魔法石采掘）支付代价之后再选对象，可以选作为代价丢弃的卡；
+  「丢弃……，然后以墓地的……为对象」（`Effect.recover`，魔法石采掘）支付代价之后再选对象，可以选作为代价丢弃的卡，
+  不过支付代价之前墓地里就要有可以选的卡（`State.costFirstOk`）；
   「这个卡名的卡 1 回合只能发动 1 张」的卡记下卡名（`Player.lockName`），这回合不能再发动同名卡；
 * 怪兽的「这个卡名的效果 1 回合只能使用 1 次」（诱发效果、起动效果、诱发即时效果）在发动时按发动的一方、卡名和
   是哪一种效果记下来（`State.used`），这回合同名的哪一只都不能再发动这个效果；
@@ -755,6 +757,13 @@ def State.damageCalc (s : State) (b : Attack) : State :=
       | none => s
   | none => s
 
+/-- 进行中的这次战斗，`who` 一方会受到战斗伤害吗：按现在的数值进行伤害计算的话，基本分会减少
+（栗子球「自己受到战斗伤害的伤害计算时」的发动条件；已经不受战斗伤害的话就不会） -/
+def State.takesBattleDamage (s : State) (who : Side) : Bool :=
+  match s.battle with
+  | some b => decide (((s.damageCalc b).player who).lp < (s.player who).lp)
+  | none => false
+
 /-! ## 响应窗口 -/
 
 /-- 打开一个响应窗口，回合玩家先得到优先权 -/
@@ -978,10 +987,13 @@ def State.refFor (s : State) (who : Side) : Effect → Option Target → Option 
     | _ => none
   | .noAttacks, none => some none
   | .waboku, none => some none
-  | .noBattleDamage, none => some none
-  | .negateActivation _, none =>
+  | .noBattleDamage, none => if s.takesBattleDamage who then some none else none
+  | .negateActivation bribe, none =>
     match s.chain with
-    | l :: _ => some (some (.link (s.chain.length - 1) l.who l.mon))
+    | l :: _ =>
+      -- 魔宫的贿赂、无偿交换：发动的一方要能抽 1 张
+      if !bribe || !(s.player l.who).deck.isEmpty then some (some (.link (s.chain.length - 1) l.who l.mon))
+      else none
     | [] => none
   | .nothing, none => some none
   | .attach f, some (.monster side i) =>
@@ -1046,6 +1058,12 @@ def State.targetState (s : State) (fromHand : Bool) (i : Nat) (c : Card) (d : Li
   if (c.kind.effect?.map Effect.costFirst).getD false then s.modifyPlayer s.priority (·.payFor fromHand i c d)
   else s
 
+/-- 先支付代价、再选对象的效果（`Effect.costFirst`），支付代价之前就要有可以选的对象：
+`who` 一方的墓地里已经有满足条件的卡（之后选的可以是作为代价丢弃的卡） -/
+def State.costFirstOk (s : State) (who : Side) : Effect → Bool
+  | .recover f => (s.player who).grave.any f.matches
+  | _ => true
+
 /-- 有优先权的一方现在能发动卡 `c`（第 `i` 张手卡或者魔法与陷阱区里的第 `i` 张卡）吗（对象的范围、时点、
 咒文速度、代价，这回合能不能发动这个卡名（检索效果的限制，或者「1 回合只能发动 1 张」的卡已经发动过）；
 对象是否合适见 `State.refFor`）。`d` 是作为代价丢弃的手卡。
@@ -1077,8 +1095,9 @@ def State.activateCard (s : State) (fromHand : Bool) (i : Nat) (t : Option Targe
       match (s.targetState fromHand i c d).refFor s.priority e t with
       | none => none
       | some r =>
-        -- 盖放的卡发动之后就不在魔法与陷阱区了，不能以自己为对象
-        if r.isSome && r == srcId.map Ref.spellTrap then none
+        -- 盖放的卡发动之后就不在魔法与陷阱区了，不能以自己为对象；先支付代价再选对象的效果，
+        -- 支付代价之前就要有可以选的对象
+        if (r.isSome && r == srcId.map Ref.spellTrap) || !s.costFirstOk s.priority e then none
         else some (s.pushLink fromHand i c e r srcId d)
     else none
 
@@ -1489,6 +1508,33 @@ def State.quickEffect (s : State) (i : Nat) (t : Option Target) (ds : List Nat) 
     | none => none
   | none => none
 
+/-- 有优先权的一方第 `i` 只怪兽的诱发即时效果是必发的（`QuickAbility.forced`） -/
+def State.forcedAt (s : State) (i : Nat) : Bool :=
+  match (s.player s.priority).monsters[i]? with
+  | some m =>
+    match m.spec.quick with
+    | some q => q.forced
+    | none => false
+  | none => false
+
+/-- 有优先权的一方现在必须发动必发的诱发即时效果：有这样的效果现在能发动（某一组超量素材、某个对象） -/
+def State.mustQuick (s : State) : Bool :=
+  (List.range (s.player s.priority).monsters.length).any fun i =>
+    s.forcedAt i &&
+      match (s.player s.priority).monsters[i]? with
+      | some m =>
+        match m.spec.quick with
+        | some q =>
+          (combos q.detach (List.range m.xyzMats.length)).any fun ds =>
+            (s.payQuick s.priority i q ds).targetChoices.any fun t => (s.quickEffect i t ds).isSome
+        | none => false
+      | none => false
+
+/-- 发动必发的诱发即时效果的动作 -/
+def Action.forcedQuick (s : State) : Action → Bool
+  | .quick i _ _ => s.forcedAt i
+  | _ => false
+
 /-! ## 一步 -/
 
 /-- 回合玩家在开放状态下的动作 -/
@@ -1515,6 +1561,10 @@ def State.stepMain (s : State) : Action → Option State
   | .choose _ => none
   | a => if s.isOpen && s.priority == .mine then s.turnAction a else none
 
+/-- 没有诱发了的效果时：有必发的诱发即时效果现在能发动的话，只能发动它（不能放弃，也不能做别的事） -/
+def State.stepPrio (s : State) (a : Action) : Option State :=
+  if s.mustQuick && !a.forcedQuick s then none else s.stepMain a
+
 /-- 连锁结算停下来等着选卡时，只能选卡；有诱发了的效果时，只能处理它们 -/
 def State.stepCore (s : State) (a : Action) : Option State :=
   match s.resolving with
@@ -1525,7 +1575,7 @@ def State.stepCore (s : State) (a : Action) : Option State :=
   | none =>
     match s.pending with
     | p :: ps => s.pendStep p ps a
-    | [] => s.stepMain a
+    | [] => s.stepPrio a
 
 /-- 执行一个动作。决斗已经结束时不能再做任何事。 -/
 def State.step (s : State) (a : Action) : Option State :=

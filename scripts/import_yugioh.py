@@ -1008,9 +1008,10 @@ IGNITION_TEMPLATES = [
 
 
 def quick(trigger: str, effect: str, tribute: bool = False, once: bool = False, opp_turn: bool = False,
-          attacked: bool = False, no_special: bool = False, detach: int = 0) -> dict:
+          attacked: bool = False, no_special: bool = False, detach: int = 0, forced: bool = False) -> dict:
     return {"trigger": trigger, "effect": effect, "tribute": tribute, "once": once, "nameOnce": False,
-            "oppTurn": opp_turn, "attacked": attacked, "noSpecial": no_special, "detach": detach}
+            "oppTurn": opp_turn, "attacked": attacked, "noSpecial": no_special, "detach": detach,
+            "forced": forced}
 
 
 QUICK_TEMPLATES = [
@@ -1028,9 +1029,11 @@ QUICK_TEMPLATES = [
      r"being attacked \(Quick Effect\): You can target the attacking monster; make that target's ATK 0 "
      r"during damage calculation only\.",
      lambda m: quick(".damageCalc", ".zeroAttacker", once=True, opp_turn=True, attacked=True)),
+    # No "You can": the effect is mandatory (the Japanese text says 「発動する」; ygopro's EFFECT_TYPE_QUICK_F).
     (r"Cannot be Special Summoned\. When a monster effect is activated \(Quick Effect\): Tribute this face-up "
      r"card; negate the activation, and if you do, destroy that monster\.",
-     lambda m: quick("(.monsterEffect false)", ".negateActivation false", tribute=True, no_special=True)),
+     lambda m: quick("(.monsterEffect false)", ".negateActivation false", tribute=True, no_special=True,
+                     forced=True)),
     # The End Phase upkeep happens after the modelled part of the turn (which ends in Main Phase 2).
     (r"During each of your End Phases, destroy this card unless you send 1 \"Iron Core of Koa'ki Meiru\" from "
      r"your hand to the GY or reveal 1 Rock monster in your hand\. When a monster effect is activated "
@@ -1390,7 +1393,8 @@ def lean_ign(g: dict) -> str:
 def lean_quick(q: dict) -> str:
     """The `QuickAbility` as a Lean structure instance."""
     return (f'{{ trigger := {q["trigger"]}, effect := {q["effect"]}'
-            + "".join(f", {k} := true" for k in ("tribute", "once", "nameOnce", "oppTurn", "attacked") if q[k])
+            + "".join(f", {k} := true" for k in ("tribute", "once", "nameOnce", "oppTurn", "attacked", "forced")
+                      if q.get(k))
             + (f', detach := {q["detach"]}' if q["detach"] else "") + " }")
 
 
@@ -1654,7 +1658,8 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
     out += table(("卡名", "英文名", "等级", "攻 / 守", "时点", "`Effect`", "代价", "1 回合 1 次", "条件"), [
         (zh_name(c), c["name"]["en"], level_zh(c), atk_def_zh(c), trigger_zh(q["trigger"]),
          f'`{q["effect"]}`', "解放这张卡" if q["tribute"] else f'取除 {q["detach"]} 个超量素材' if q["detach"] else "",
-         once_zh(q), "、".join(x for x, k in (("对方回合", "oppTurn"), ("这张卡被攻击时", "attacked")) if q[k]))
+         once_zh(q), "、".join(x for x, k in (("对方回合", "oppTurn"), ("这张卡被攻击时", "attacked"),
+                                              ("必发", "forced")) if q.get(k)))
         for c, q in quicks + extra_quicks])
     def code(x) -> str:
         return f"`{x}`" if x else ""

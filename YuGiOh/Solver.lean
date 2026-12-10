@@ -724,8 +724,37 @@ theorem State.turnAction_mem {s x : State} {a : Action} (h : s.turnAction a = so
   | extraSummon i ts d z => exact absurd ⟨i, ts, d, z, rfl⟩ hex
 
 theorem State.stepCore_nil {s : State} (hr : s.resolving = none) (h : s.pending = []) (a : Action) :
-    s.stepCore a = s.stepMain a := by
+    s.stepCore a = s.stepPrio a := by
   simp [State.stepCore, hr, h]
+
+/-- 必发的诱发即时效果只是让一些动作不合法：合法的动作照样是 `stepMain` 里的动作 -/
+theorem State.stepPrio_main {s x : State} {a : Action} (h : s.stepPrio a = some x) : s.stepMain a = some x := by
+  unfold State.stepPrio at h
+  split at h
+  · contradiction
+  · exact h
+
+theorem State.stepCore_main {s x : State} {a : Action} (hr : s.resolving = none) (hp : s.pending = [])
+    (h : s.stepCore a = some x) : s.stepMain a = some x := by
+  rw [State.stepCore_nil hr hp] at h
+  exact State.stepPrio_main h
+
+/-- 必须发动必发的诱发即时效果的时候，有一种发动它的方法是合法的 -/
+theorem State.mustQuick_spec {s : State} (h : s.mustQuick = true) :
+    ∃ i t ds x, s.forcedAt i = true ∧ s.quickEffect i t ds = some x := by
+  unfold State.mustQuick at h
+  obtain ⟨i, -, hi⟩ := List.any_eq_true.mp h
+  simp only [Bool.and_eq_true] at hi
+  obtain ⟨hf, hi⟩ := hi
+  split at hi
+  · split at hi
+    · obtain ⟨ds, -, hds⟩ := List.any_eq_true.mp hi
+      obtain ⟨t, -, ht⟩ := List.any_eq_true.mp hds
+      cases hq : s.quickEffect i t ds with
+      | none => simp [hq] at ht
+      | some x => exact ⟨i, t, ds, x, hf, hq⟩
+    · contradiction
+  · contradiction
 
 theorem State.stepCore_cons {s : State} {p : Pend} {ps : List Pend} (hr : s.resolving = none)
     (h : s.pending = p :: ps) (a : Action) : s.stepCore a = s.pendStep p ps a := by
@@ -749,7 +778,7 @@ theorem State.mem_candidates {s s' : State} {a : Action} (h : s.step a = some s'
     rw [State.stepCore_cons hr hp] at hc
     exact State.pendStep_mem hc
   | nil =>
-  rw [State.stepCore_nil hr hp] at hc
+  replace hc := State.stepCore_main hr hp hc
   cases a with
   | pass => exact List.mem_cons_self
   | activate i t d =>

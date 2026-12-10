@@ -396,7 +396,8 @@ class Run:
                 pend = s["pending"][a["idx"]]
                 code, optional = self.ctx.code(pend["name"]), pend["optional"]
             else:
-                code, optional = self.where(a, s)[0], True
+                # a mandatory quick effect (Doomcaliber Knight) is the only legal action: no pass
+                code, optional = self.where(a, s)[0], any(b["kind"] == "pass" for b in s["legal"])
         except (IndexError, Unsupported):
             return False
         start = self.claim_start()

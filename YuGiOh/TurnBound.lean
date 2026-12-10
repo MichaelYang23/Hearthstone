@@ -2425,6 +2425,7 @@ theorem State.step_budget {s s' : State} {a : Action} (h : s.step a = some s') :
   · rename_i p ps hp
     exact State.pendStep_budget hp hc
   · rename_i hp
+    replace hc := State.stepPrio_main hc
     cases a with
     | pass => exact State.pass_budget hr hp hc
     | activate i t => exact State.activateFrom_budget hc
@@ -2468,7 +2469,7 @@ theorem Pend.sameClass_self (p : Pend) : p.sameClass p = true := by
 
 /-- 决斗还没结束、窗口打开着、轮到对手行动的时候，对手总有合法的动作：
 连锁停下来等着选卡时，有可以选的卡就选一张（没有的话不选）；
-没有诱发了的效果时可以放弃；有的话，可以不发动排在最前面的那一个（选发效果，或者现在不能发动），不然就能发动它 -/
+没有诱发了的效果时可以放弃（有必发的诱发即时效果能发动的话，发动它）；有的话，可以不发动排在最前面的那一个（选发效果，或者现在不能发动），不然就能发动它 -/
 theorem State.has_move {s : State} (ha : s.actor = .opp) (hw : s.window.isSome = true)
     (hg : s.gameOver = false) : ∃ a s', s.step a = some s' := by
   unfold State.step
@@ -2492,8 +2493,15 @@ theorem State.has_move {s : State} (ha : s.actor = .opp) (hw : s.window.isSome =
   simp only
   cases hp : s.pending with
   | nil =>
+    simp only [State.stepPrio]
+    cases hm : s.mustQuick with
+    | true =>
+      -- 必须发动必发的诱发即时效果：发动它
+      obtain ⟨i, t, ds, x, hf, hq⟩ := State.mustQuick_spec hm
+      exact ⟨.quick i t ds, x, by simp [Action.forcedQuick, hf, State.stepMain, hq]⟩
+    | false =>
     refine ⟨.pass, ?_⟩
-    simp only [State.stepMain, State.pass]
+    simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte, State.stepMain, State.pass]
     cases h : s.window with
     | none => simp [h] at hw
     | some ev =>
