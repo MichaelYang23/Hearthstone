@@ -302,10 +302,85 @@ def netsArg (args : List String) : IO (List (String × Mlp) × List String) := d
       | _ => throw (IO.userError s!"nets= 的格式是 名字:文件：{kv}")
   return (nets, args.filter fun a => !a.startsWith "nets=")
 
-/-- 按名字找 AI：`名字-…`（`名字` 是 `nets` 里的）是用这个网络给候选计划打分的 AI，`…` 按 `agentOf` 找 -/
+/-! ## 网络和推演结合：网络先挑几个计划，再推演
+
+只用网络（上面的 `netPlan`）不推演，快；`look` 把每个候选计划都放到几个世界里推演，慢。
+这里两样都用：网络给全部候选计划打分，留下分最高的 `k` 个，再只把这 `k` 个放到 `lc.worlds` 个补全的世界里推演
+（和 `lookPlan` 一样：同一批世界，执行、结束回合、对手用贪心 AI 打一回合、胜率模型打分），选平均最高的。
+推演的次数是 `k × 世界数`，`look:12:3` 是 36 次，`k = 4`、8 个世界是 32 次。
+
+* `k` 不小于候选计划的个数时，就是 `lookPlan`（`ahead` = 0），用的随机数也一样，所以逐位相同；
+* `k = 1` 时不推演、也不补全推演用的世界，就是只用网络（`netPlan`，按分最高的选），也逐位相同。
+
+命令行里的名字是 `名字-…-look:计划数:世界数:k`（比如 `p16bppo-q-look:12:8:4`）。 -/
+
+/-- 分最高的 `k` 个计划的位置（分一样时排在前面的优先），按原来的顺序（搜索的排名）排好 -/
+def topK (k : Nat) (xs : Array Float) : Array Nat :=
+  let byScore := (List.range xs.size).mergeSort fun i j => xs[i]! > xs[j]! || (xs[i]! == xs[j]! && i ≤ j)
+  ((byScore.take k).mergeSort (· ≤ ·)).toArray
+
+/-- 网络先从候选计划里挑 `k` 个，再推演（见上）：返回计划、搜索用的补全世界和它的局面评估 -/
+def netLookPlan (cfg : SearchCfg) (lc : LookCfg) (k : Nat) (net : Mlp) (myDeck oppDeck : String)
+    (det : Det) (g : Rng) (s : State) : List Action × State × Eval × Rng := Id.run do
+  let ((d0, ev, _), g) := det g s
+  match findLethalAI d0 with
+  | some l => return (l, d0, ev, g)
+  | none =>
+  let (plans, g) := searchPlans ev cfg lc.plans g d0
+  if plans.size ≤ 1 then return ((plans[0]?.map (·.1)).getD [], d0, ev, g)
+  -- 全部留下时不用网络打分
+  let keep := if k ≥ plans.size then (List.range plans.size).toArray
+    else topK k ((candFeatures net.enc ev myDeck oppDeck (afterStates ev plans d0)).map net.forward)
+  if keep.size ≤ 1 then return (((keep[0]? >>= (plans[·]?)).map (·.1)).getD [], d0, ev, g)
+  let mut g := g
+  let mut worlds : Array (State × Eval × Eval × Rng) := #[]
+  for _ in [0:lc.worlds] do
+    let ((d, wev, oev), g') := det g s
+    let (r, g'') := g'.next
+    worlds := worlds.push (d, wev, oev, ⟨r⟩)
+    g := g''
+  let mut best : List Action := []
+  let mut bestV : Int := 0
+  let mut first := true
+  for i in keep do
+    let plan := (plans[i]?.map (·.1)).getD []
+    let v := (worlds.map fun (d, wev, oev, r) => replyValue wev oev plan r d).foldl (· + ·) 0
+    if first || v > bestV then
+      best := plan
+      bestV := v
+      first := false
+  return (best, d0, ev, g)
+
+/-- 网络和推演结合地打完这一回合（最多重新想 `fuel` 次；和 `lookTurn` 一样） -/
+def netLookTurn (cfg : SearchCfg) (lc : LookCfg) (k : Nat) (net : Mlp) (myDeck oppDeck : String) (det : Det) :
+    Nat → Rng → State → State × Rng × Log
+  | 0, g, s => (s, g, [])
+  | fuel + 1, g, s =>
+    if s.gameOver then (s, g, [])
+    else
+      let (plan, d0, ev, g) := netLookPlan cfg lc k net myDeck oppDeck det g s
+      let (s, g, done, again) := execChecked ev plan g s d0 []
+      if again then
+        let (s, g, more) := netLookTurn cfg lc k net myDeck oppDeck det fuel g s
+        (s, g, done ++ more)
+      else (s, g, done)
+
+/-- 网络和推演结合的 AI：候选计划、`lin`、补全和推演都按 `ag`（比如 `q-look:12:8`）的设置，网络留下 `k` 个计划 -/
+def netLookAgent (ag : Agent) (net : Mlp) (k : Nat) : Agent :=
+  { ag with custom := some fun myDeck oppDeck g s =>
+      netLookTurn ag.cfg ag.look k net myDeck.name oppDeck.name (listDet ag myDeck oppDeck) 20 g s }
+
+/-- 按名字找 AI：`名字-…`（`名字` 是 `nets` 里的）是用这个网络给候选计划打分的 AI，`…` 按 `agentOf` 找；
+`名字-…-look:计划数:世界数:k` 是网络先留下 `k` 个计划、再推演的 AI（`netLookAgent`，`k` 至少是 1） -/
 def agentOfNet (name : String) (sets : List (String × ModelSet)) (nets : List (String × Mlp)) : Option Agent :=
   match nets.find? (fun (k, _) => name.startsWith (k ++ "-")) with
-  | some (k, net) => (agentOf (name.drop (k.length + 1)).toString sets).map (netAgent · net)
+  | some (k, net) =>
+    let rest := (name.drop (k.length + 1)).toString
+    match rest.splitOn ":" with
+    | [a, p, w, t] => match t.toNat? with
+      | some t => if t == 0 then none else (agentOf s!"{a}:{p}:{w}" sets).map (netLookAgent · net t)
+      | none => none
+    | _ => (agentOf rest sets).map (netAgent · net)
   | none => agentOf name sets
 
 /-! ## 蒸馏的老师：`look`，同时记下每个候选计划的平均胜率 -/
