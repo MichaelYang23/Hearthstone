@@ -35,7 +35,8 @@ import YuGiOh.TurnBound
   （`State.trigger_any_order`）；必发效果能发动的话不能不发动（`State.mandatory_trigger`）；
   同时诱发的效果按「回合玩家的必发 → 对方的必发 → 回合玩家的选发 → 对方的选发」分类排队（`segoc_sorted`）；
   「这回合不能发动同名卡」限制的卡不能发动（`State.locked_no_activate`、`State.activateFrom_locked`）；
-  「这个卡名的卡 1 回合只能发动 1 张」的魔法陷阱卡（篝火）发动时就记下卡名（`State.activateFrom_once`，发动被无效也算），
+  「这个卡名的卡 1 回合只能发动 1 张」的魔法陷阱卡（篝火）发动时就记下卡名（`State.activateFrom_once`），
+  发动被无效的话这次不算，那一环离开连锁时去掉记下的卡名（`State.resolveBody_negated_once`），
   别的卡发动时不记（`State.activateFrom_not_once`）；「1 回合只能使用 1 次」的效果发动过一次就记下来
   （`State.once_used`），这回合不能再发动（`State.once_per_turn`），即使是必发效果也可以不发动（`State.once_skip`）。
 * **结算时选卡**：连锁结算到检索、从卡组（手卡）特殊召唤的一环时，有可以选的卡的话，结算停下来，
@@ -416,6 +417,13 @@ theorem State.Frame.finishLink {s t : State} {l : Link} (h : s.Frame t) : s.Fram
   · exact State.Frame.modifyPlayer (fun _ => ⟨rfl, fun h => h, List.Sublist.refl _⟩) h
   · exact h
 
+theorem State.Frame.skipLink {s t : State} {negated : Bool} {l : Link} (h : s.Frame t) :
+    s.Frame (t.skipLink negated l) := by
+  unfold State.skipLink
+  split
+  · exact State.Frame.modifyPlayer (fun _ => ⟨rfl, fun h => h, List.Sublist.refl _⟩) h
+  · exact h
+
 theorem State.Frame.setBattle {s t : State} {b : Option Attack} (h : s.Frame t) :
     s.Frame { t with battle := b } :=
   h.trans ⟨⟨rfl, Or.inl rfl, rfl, id, id, id⟩, rfl, rfl, rfl, rfl, rfl⟩
@@ -655,7 +663,7 @@ theorem State.resolveBody_frame (s : State) (neg : List Nat) (pos : Nat) (l : Li
     s.Frame (s.resolveBody neg pos l).1 := by
   unfold State.resolveBody
   split
-  · frame_tac
+  · exact State.Frame.skipLink (State.Frame.refl _)
   · split
     · exact State.resolve_frame _ _ _ _
     · split
@@ -2128,8 +2136,9 @@ theorem State.activateFrom_locked {s : State} {fromHand : Bool} {i : Nat} {t : O
   simp only [State.activateFrom, hs, State.activateCard, State.locked_no_activate h]
   split <;> rfl
 
-/-- **「这个卡名的卡 1 回合只能发动 1 张」**（篝火）：发动了这样的卡，卡名就记了下来
-（之后发动被无效也一样）。和 `State.activateFrom_locked` 合起来：这回合不能再发动同名卡 -/
+/-- **「这个卡名的卡 1 回合只能发动 1 张」**（篝火）：发动了这样的卡，卡名就记了下来。
+和 `State.activateFrom_locked` 合起来：这回合不能再发动同名卡（发动被无效的话这次不算：
+`State.resolveBody_negated_once`） -/
 theorem State.activateFrom_once {s x : State} {fromHand : Bool} {i : Nat} {t : Option Target}
     {d : List Nat} {c : Card} {src : Option Nat} (hs : s.source fromHand i = some (c, src))
     (ho : c.once = true) (h : s.activateFrom fromHand i t d = some x) :
@@ -2167,6 +2176,23 @@ theorem State.activateFrom_not_once {s x : State} {fromHand : Bool} {i : Nat} {t
             simp [State.pushLink, State.modifyPlayer, State.player, hp, Player.payFor, Player.lockName, ho,
               Cost.pay_locked, Player.leave_locked]
     · contradiction
+
+/-- **被无效的发动不算**：「这个卡名的卡 1 回合只能发动 1 张」的卡的发动被无效的话，那一环离开连锁时
+去掉发动时记下的卡名（只去掉一个：别的效果禁止发动这个卡名的记录还在），这回合还能再发动同名卡 -/
+theorem State.resolveBody_negated_once {s : State} {neg : List Nat} {pos : Nat} {l : Link} {c : Card}
+    (hn : pos ∈ neg) (hc : l.card = some c) (ho : c.once = true) :
+    ((s.resolveBody neg pos l).1.player l.who).locked = (s.player l.who).locked.erase c.name := by
+  unfold State.resolveBody State.skipLink
+  simp only [hn, decide_true, Bool.or_true, ↓reduceIte, hc, ho, Bool.and_self]
+  cases l.who <;> rfl
+
+/-- 没有被无效的一环（决斗已经结束，不处理效果）离开连锁时，记下的卡名不变 -/
+theorem State.skipLink_locked (s : State) (l : Link) (side : Side) :
+    ((s.skipLink false l).player side).locked = (s.player side).locked := by
+  unfold State.skipLink
+  split
+  · cases side <;> cases l.who <;> rfl
+  · rfl
 
 /-! ## 结算时选卡 -/
 

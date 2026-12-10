@@ -262,6 +262,13 @@ theorem State.ZonesOk.finishLink {s : State} {l : Link} (h : s.ZonesOk) : (s.fin
   · exact State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h
   · exact h
 
+theorem State.ZonesOk.skipLink {s : State} {negated : Bool} {l : Link} (h : s.ZonesOk) :
+    (s.skipLink negated l).ZonesOk := by
+  unfold State.skipLink
+  split
+  · exact State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h
+  · exact h
+
 /-- 只改动双方玩家以外的部分（阶段、战斗、连锁、编号……） -/
 theorem State.ZonesOk.players {s t : State} (h : s.ZonesOk) (hme : t.me = s.me) (hopp : t.opp = s.opp) :
     t.ZonesOk :=
@@ -595,7 +602,7 @@ theorem State.ZonesOk.resolveBody {s : State} (neg : List Nat) (pos : Nat) (l : 
     (s.resolveBody neg pos l).1.ZonesOk := by
   unfold State.resolveBody
   split
-  · exact State.ZonesOk.finishLink h
+  · exact State.ZonesOk.skipLink h
   · split
     · exact State.ZonesOk.resolve _ _ _ h
     · split

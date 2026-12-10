@@ -22,12 +22,13 @@ import YuGiOh.Basic
   「「卡通」卡」是那个系列的任何卡，包括魔法陷阱卡，「场地魔法」「「宝玉」魔法·陷阱卡」「通常陷阱」这样的条件只有那种卡满足，
   「除了……以外」的卡名不能选），
   然后接着结算；
-* 发动无效的一环（`Effect.negateActivation`）结算时记下被无效的那一环，结算到它时不处理效果；被无效的是在场上发动的
-  怪兽效果的话，那只怪兽还表侧表示在场上就破坏（`State.destroyFaceUp`）；
+* 发动无效的一环（`Effect.negateActivation`）结算时记下被无效的那一环，结算到它时不处理效果（`State.skipLink`）；
+  被无效的是在场上发动的怪兽效果的话，那只怪兽还表侧表示在场上就破坏（`State.destroyFaceUp`）；
 * 发动卡时，卡先离开原来的位置（`Player.leave`），然后支付代价（`Cost.pay`：支付基本分，或者丢弃选好的那几张手卡）；
   「丢弃……，然后以墓地的……为对象」（`Effect.recover`，魔法石采掘）支付代价之后再选对象，可以选作为代价丢弃的卡，
   不过支付代价之前墓地里就要有可以选的卡（`State.costFirstOk`）；
   「这个卡名的卡 1 回合只能发动 1 张」的卡记下卡名（`Player.lockName`），这回合不能再发动同名卡；
+  它的发动被无效的话这次不算，去掉记下的卡名（`State.skipLink`），这回合还能再发动同名卡；
 * 怪兽的「这个卡名的效果 1 回合只能使用 1 次」（诱发效果、起动效果、诱发即时效果）在发动时按发动的一方、卡名和
   是哪一种效果记下来（`State.used`），这回合同名的哪一只都不能再发动这个效果；
 * 诱发了的效果在有人能行动之前先处理（`pending`）；「……时，可以……」的效果诱发之后又发生了别的事，
@@ -626,6 +627,16 @@ def State.finishLink (s : State) (l : Link) : State :=
   | some c => s.modifyPlayer l.who fun p => { p with grave := p.grave ++ [c] }
   | none => s
 
+/-- 不处理效果就离开连锁的一环（决斗已经结束，或者发动被无效：`negated`）：发动的卡送去墓地。
+发动被无效的话，「这个卡名的卡 1 回合只能发动 1 张」的卡这次发动不算：去掉发动时记下的卡名
+（`Player.lockName` 记的那一个；别的效果禁止发动这个卡名的记录还在），这回合还能再发动同名卡 -/
+def State.skipLink (s : State) (negated : Bool) (l : Link) : State :=
+  match l.card with
+  | some c =>
+    s.modifyPlayer l.who fun p =>
+      { p with grave := p.grave ++ [c], locked := if negated && c.once then p.locked.erase c.name else p.locked }
+  | none => s
+
 /-- 编号为 `id` 的怪兽在场上（哪一方的都可以） -/
 def State.hasMonster (s : State) (id : Nat) : Bool := (s.me.monster? id).isSome || (s.opp.monster? id).isSome
 
@@ -672,9 +683,9 @@ def State.settle (t s : State) (l : Link) : State :=
   | none => t
 
 /-- 连锁的第 `pos` 环 `l` 的效果处理。`neg` 是已经被无效的各环。返回处理后的局面和被无效的各环。
-决斗已经结束（有一方基本分为 0）的话，不再处理效果。 -/
+决斗已经结束（有一方基本分为 0）或者这一环的发动被无效的话，不处理效果（`State.skipLink`）。 -/
 def State.resolveBody (s : State) (neg : List Nat) (pos : Nat) (l : Link) : State × List Nat :=
-  if s.gameOver || pos ∈ neg then (s.finishLink l, neg)
+  if s.gameOver || pos ∈ neg then (s.skipLink (decide (pos ∈ neg)) l, neg)
   else
     match l.trig with
     | some e => (s.resolve l.who e.toEffect l.ref, neg)

@@ -1215,6 +1215,13 @@ theorem State.core_finishLink {s : State} {l : Link} {k : Nat} (h : s.core ≤ k
   · exact State.core_modifyPlayer (fun _ => rfl) h
   · exact h
 
+theorem State.core_skipLink {s : State} {negated : Bool} {l : Link} {k : Nat} (h : s.core ≤ k) :
+    (s.skipLink negated l).core ≤ k := by
+  unfold State.skipLink
+  split
+  · exact State.core_modifyPlayer (fun _ => rfl) h
+  · exact h
+
 /-- 表侧表示的卡放到魔法与陷阱区：预算不变 -/
 theorem State.core_place {t : State} {who : Side} {c : Card} {src a : Option Nat} {k : Nat}
     (h : t.core ≤ k) : (t.place who c src a).core ≤ k := by
@@ -1261,7 +1268,7 @@ theorem State.resolveBody_core (s : State) (neg : List Nat) (pos : Nat) (l : Lin
     (s.resolveBody neg pos l).1.core + 1 ≤ s.core + 1 + l.growth := by
   unfold State.resolveBody
   split
-  · have := State.core_finishLink (l := l) (Nat.le_refl s.core)
+  · have := State.core_skipLink (negated := decide (pos ∈ neg)) (l := l) (Nat.le_refl s.core)
     dsimp only
     omega
   · split
