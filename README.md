@@ -38,7 +38,7 @@
 | `Hearthstone/Value.lean` | 学出来的局面评估：局面的特征（斩杀线、曲线、回合、生命×回合……）、每套牌的逻辑回归胜率、系数的符号约束；只在训练时用的特权特征（`privFeatures`：看穿对手的手牌和双方牌库的顺序） |
 | `Hearthstone/ValueModels.lean` | 从自我对战学出来的每套牌的胜率系数，按对手的卡组分开学的系数，带符号约束学的系数，以及从成对的对局学的系数 |
 | `Hearthstone/Agents.lean` | 按名字找 AI（`look`、`ahead`、`value-look`、`mvalue-look`、`pfull-look`、`dla`、`fgreedy`、`xfull-look`……）；从文件读系数（`ModelSet`，`models=名字:文件`，AI 的名字前面加 `名字-`） |
-| `Hearthstone/Net.lean` | 给候选计划打分的小网络：计划执行完的局面的特征（按牌池编码：八套牌 376 个、十六套牌 471 个，读系数时按输入个数认出来）、两个隐藏层的网络加上原来的胜率模型的对数几率、从文本读系数（Lean 读回来逐位相同）、用网络选计划的 AI（`nets=名字:文件`，AI 叫 `名字-pfull-look`）、网络先挑几个计划再推演的 AI（`名字-…-look:计划数:世界数:k`） |
+| `Hearthstone/Net.lean` | 给候选计划打分的小网络：计划执行完的局面的特征（按牌池编码：八套牌 376 个、十六套牌 471 个，读系数时按输入个数认出来）、两个隐藏层的网络加上原来的胜率模型的对数几率、从文本读系数（Lean 读回来逐位相同）、用网络选计划的 AI（`nets=名字:文件`，AI 叫 `名字-pfull-look`）、网络先挑几个计划再推演的 AI（`名字-…-look:计划数:世界数:k`）、专家迭代的老师（`expertPlan`：网络按自己的概率抽 `k` 个计划去推演） |
 | `Hearthstone/CardText.lean` | 十六套牌里用到的卡牌的中文描述（由 `scripts/gen_card_text.py` 自动生成，给 `lake exe play` 显示用） |
 | `Hearthstone/MetaSim8.lean` | 八套牌的对阵表：圣盾骑士打赢其他七套牌、唯一的均衡，以及每一格误差 1/10 之内仍然成立 |
 | `Simulate.lean` | 模拟器的命令行程序（`lake exe simulate`），包括成对的对局、比较两个 AI 的打法 |
@@ -46,25 +46,26 @@
 | `Learn.lean` | 从自我对战学每套牌的胜率系数，或者按对手的卡组分开学，可以加符号约束，或者从成对的对局学（也可以按对手分开），或者专门针对一个固定的对手学（剥削者），或者用看得见底牌的老师造往后看几轮的标签（`priv`）；成对学习可以用十六套牌（`pool=16`）；可以分段跑，系数可以存成文件（`save=`）（`lake exe learn`） |
 | `Bench.lean` | 固定基准（`lake exe bench A B [n] 种子`）：八套牌的 64 种组合（`pool=16` 时是十六套牌的 256 种）× 先后手、复式对局、Wilson 95% 区间、按牌组的得分率；可以分段跑（`part=K/M`）再合起来（`from=文件,…`），和一次跑完逐字节相同 |
 | `Play.lean` | 人和 AI 对打（`lake exe play 人的牌组 AI的牌组 AI 种子 first\|second -i`，牌组编号 0 到 15），给人类小样本试打用 |
-| `Rl.lean` | 给网络造训练数据（`lake exe rl`，`pool=16` 用十六套牌，`base=` 选老师和候选计划用的 AI）：老师（`look:12:8`）自我对战，记下每个候选计划的特征和推演出来的胜率；PPO 的一批自我对战，记下每个决策点的特征、选了哪个和输赢；都可以分段跑 |
+| `Rl.lean` | 给网络造训练数据（`lake exe rl`，`pool=16` 用十六套牌，`base=` 选老师和候选计划用的 AI）：老师（`look:12:8`）自我对战，记下每个候选计划的特征和推演出来的胜率；PPO 的一批自我对战，记下每个决策点的特征、选了哪个和输赢；专家迭代的老师（`rl expert`）自我对战，记下全部候选计划的特征和推演过的计划的胜率；都可以分段跑 |
 | `Hearthstone/Puzzles.lean` | 二十八道用真实卡牌出的斩杀谜题和它们的证明（其中六道有随机效果） |
 | `Hearthstone/Puzzles2.lean` | 谜题二十九到三十五：临时的法力水晶、对所有随从的触发器、按条件选目标（光环让目标能选或不能选）、种族光环、消灭、站位 |
 | `data/hearthstone/cards.json` | 全部 8342 张可收藏卡牌的数据快照（中英文名称和描述、费用、身材、职业、扩展包、稀有度、机制等），以及 266 个衍生物、22 个基础英雄技能和它们装备的 2 把武器 |
 | `data/sim/matchups-5000-2026.txt`、`matchups-search-5000-2026.txt` | 模拟器的原始输出：四套牌两两对战各 10000 局的胜负（贪心 AI、搜索 AI） |
 | `data/hearthstone/COVERAGE.md` | 覆盖率报告：收录了哪些卡牌，其余卡牌缺什么机制 |
 | `scripts/import_cards.py` | 下载数据、生成快照、把卡牌翻译成 Lean、生成覆盖率报告 |
-| `data/bench/` | 固定基准：预注册（`PREREG.md`）、和预注册不一样的地方（`DEVIATIONS.md`）、七组对局的原始输出、比赛卡组能表示多少（`competition-decks.md`）；「把成对学习做完整」的预注册（`PREREG-paired.md`）和对局（`paired/`，训练的输出在 `data/learn/paired/`）；「用特权信息造训练标签」的预注册（`PREREG-priv.md`、`DEVIATIONS-priv.md`）和对局（`priv/`，训练的输出在 `data/learn/priv/`）；「加大补全的世界数」的预注册（`PREREG-worlds.md`、`DEVIATIONS-worlds.md`）和对局（`worlds/`，分段的输出在 `worlds/parts/`）；「小网络给候选计划打分」的预注册（`PREREG-net.md`）和对局（`net/`，分段的输出在 `net/parts/`）；「扩卡池」的预注册（`PREREG-pool.md`、`DEVIATIONS-pool.md`）和对局（`pool/`，分段的输出在 `pool/parts/`，训练的输出在 `data/learn/pool/`）；「推断对手的 AI 和小网络扩到十六套牌」的预注册（`PREREG-pool-ai.md`）和对局（`pool-ai/`，分段的输出在 `pool-ai/parts/`）；「十六套牌的网络：每套牌的数据和第 4 条一样多」的预注册（`PREREG-pool-net.md`）和对局（`pool-net/`，分段的输出在 `pool-net/parts/`）；「网络和少量推演结合」的预注册（`PREREG-net-look.md`）和对局（`net-look/`，分段的输出在 `net-look/parts/`，耗时在 `net-look/time.txt`） |
+| `data/bench/` | 固定基准：预注册（`PREREG.md`）、和预注册不一样的地方（`DEVIATIONS.md`）、七组对局的原始输出、比赛卡组能表示多少（`competition-decks.md`）；「把成对学习做完整」的预注册（`PREREG-paired.md`）和对局（`paired/`，训练的输出在 `data/learn/paired/`）；「用特权信息造训练标签」的预注册（`PREREG-priv.md`、`DEVIATIONS-priv.md`）和对局（`priv/`，训练的输出在 `data/learn/priv/`）；「加大补全的世界数」的预注册（`PREREG-worlds.md`、`DEVIATIONS-worlds.md`）和对局（`worlds/`，分段的输出在 `worlds/parts/`）；「小网络给候选计划打分」的预注册（`PREREG-net.md`）和对局（`net/`，分段的输出在 `net/parts/`）；「扩卡池」的预注册（`PREREG-pool.md`、`DEVIATIONS-pool.md`）和对局（`pool/`，分段的输出在 `pool/parts/`，训练的输出在 `data/learn/pool/`）；「推断对手的 AI 和小网络扩到十六套牌」的预注册（`PREREG-pool-ai.md`）和对局（`pool-ai/`，分段的输出在 `pool-ai/parts/`）；「十六套牌的网络：每套牌的数据和第 4 条一样多」的预注册（`PREREG-pool-net.md`）和对局（`pool-net/`，分段的输出在 `pool-net/parts/`）；「网络和少量推演结合」的预注册（`PREREG-net-look.md`）和对局（`net-look/`，分段的输出在 `net-look/parts/`，耗时在 `net-look/time.txt`）；「搜索当老师」的预注册（`PREREG-expert-iter.md`）和对局（`expert-iter/`，分段的输出在 `expert-iter/parts/`） |
 | `scripts/bench_report.py`、`scripts/check_competition_decks.py` | 汇总基准（结果表、Holm 校正、剥削者的检验）；检查比赛卡组里的牌有多少能表示 |
 | `data/models/` | 存成文件的胜率系数（`ModelSet`）：成对学习的第 1 代（`g1-种子`，五个训练种子）、第 2 代（`g2-种子`）、按对手分开的（`.mfull.tsv`）、探索性的 `mcal`（`.mcal.tsv`）；特权标签（`p-种子`：`.priv2/.priv4/.obs2/.obs4.tsv`）；十六套牌的成对学习（`q16-5601`）和从原来八套牌迁移过去的系数（`t16.full.tsv`） |
-| `data/nets/` | 训练出来的网络：蒸馏的（`dst/`：`policy.tsv` 是选计划用的网络，`value.tsv` 是价值网络，还有训练日志）、PPO 之后的（`ppo/`：网络、每次迭代的日志、最后的检查点）；十六套牌的网络（`p16-dst/`、`p16-ppo/`；老师 19200 局的 `p16b-dst/`、`p16b-ppo/`）；老师的数据（约 3.8 GB、4.8 GB 和 9.6 GB，`teacher/`、`p16-teacher/`、`p16b-teacher/`）不进 git，重新生成逐字节相同（前两份的校验和在 `teacher-data.sha256`） |
+| `data/nets/` | 训练出来的网络：蒸馏的（`dst/`：`policy.tsv` 是选计划用的网络，`value.tsv` 是价值网络，还有训练日志）、PPO 之后的（`ppo/`：网络、每次迭代的日志、最后的检查点）；十六套牌的网络（`p16-dst/`、`p16-ppo/`；老师 19200 局的 `p16b-dst/`、`p16b-ppo/`）；老师的数据（约 3.8 GB、4.8 GB 和 9.6 GB，`teacher/`、`p16-teacher/`、`p16b-teacher/`）不进 git，重新生成逐字节相同（前两份的校验和在 `teacher-data.sha256`）；专家迭代三轮的网络（`ei1/` 到 `ei3/`：`policy.tsv` 和训练日志 `expert-log.txt`），每轮的数据（各约 9.1 GB，`ei-data/`）不进 git |
 | `scripts/run_paired.sh`、`scripts/paired_report.py`、`scripts/run_mcal.sh` | 「把成对学习做完整」的每一步（预注册在 `data/bench/PREREG-paired.md`）、汇总（各训练种子之间的 t 区间、Holm 校正）、探索性的对照 |
 | `scripts/run_priv.sh`、`scripts/priv_report.py` | 「用特权信息造训练标签」和审计的每一步（预注册在 `data/bench/PREREG-priv.md`）、汇总（挑 `h*`、检查系数、Holm 校正） |
 | `scripts/run_worlds.sh`、`scripts/worlds_report.py` | 「加大补全的世界数」的对局（分 16 段跑，打断了可以接着跑，预注册在 `data/bench/PREREG-worlds.md`）、汇总（结果表、Holm 校正、每套牌的得分率） |
-| `scripts/run_net.sh`、`scripts/netlearn.py`、`scripts/net_report.py` | 「小网络给候选计划打分」的每一步（老师的数据、蒸馏、PPO、三组对局，打断了可以接着跑，预注册在 `data/bench/PREREG-net.md`）、训练（只用 numpy）、汇总（结果表、Holm 校正、每套牌的得分率） |
+| `scripts/run_net.sh`、`scripts/netlearn.py`、`scripts/net_report.py` | 「小网络给候选计划打分」的每一步（老师的数据、蒸馏、PPO、三组对局，打断了可以接着跑，预注册在 `data/bench/PREREG-net.md`）、训练（只用 numpy；`expert` 是专家迭代的一轮训练）、汇总（结果表、Holm 校正、每套牌的得分率） |
 | `scripts/run_pool.sh`、`scripts/pool_transfer.py`、`scripts/pool_report.py` | 「扩卡池」的每一步（十六套牌的成对学习、迁移、四组对局，打断了可以接着跑，预注册在 `data/bench/PREREG-pool.md`）、把原来八套牌的系数平均给新牌组、汇总（结果表、Holm 校正、按牌组新旧分开、每套牌的得分率） |
 | `scripts/run_pool_ai.sh`、`scripts/pool_ai_report.py` | 「推断对手的 AI 和小网络扩到十六套牌」的每一步（推断得多快、老师的数据、蒸馏、PPO、六组对局，打断了可以接着跑，预注册在 `data/bench/PREREG-pool-ai.md`）、汇总（结果表、Holm 校正、按牌组新旧分开、两组逐副比、每套牌的得分率） |
 | `scripts/run_pool_net.sh`、`scripts/pool_net_report.py` | 「十六套牌的网络：每套牌的数据和第 4 条一样多」的每一步（老师的数据、蒸馏、PPO、五组对局，打断了可以接着跑，预注册在 `data/bench/PREREG-pool-net.md`）、汇总（和 `pool_ai_report.py` 同一个脚本，只换了组） |
 | `scripts/run_net_look.sh`、`scripts/net_look_report.py` | 「网络和少量推演结合」的七组对局和测耗时（打断了可以接着跑，预注册在 `data/bench/PREREG-net-look.md`）、汇总（结果表、Holm 校正、两组逐副比、耗时、每套牌的得分率） |
+| `scripts/run_expert_iter.sh`、`scripts/expert_iter_report.py` | 「搜索当老师」三轮的造数据和训练、十组对局（打断了可以接着跑，预注册在 `data/bench/PREREG-expert-iter.md`）、汇总（结果表、Holm 校正、一轮一轮的趋势、每轮的训练、两组逐副比、每套牌的得分率） |
 | `reports/卡牌游戏 AI 文献综述.md` | 卡牌游戏 AI 的文献综述（杀戮尖塔、炉石、万智牌和游戏王、德州扑克等），以及和我们的设计比的差距；最后的优先级就是后面几步 AI 实验的顺序 |
 
 ### 真实卡牌（`data/hearthstone/`、`RealCards.lean`）
@@ -1660,6 +1661,73 @@ Holm 校正以后 C7 以外的六组都显著（最严的门槛 0.0071，C2 的�
 - 运行：`lake build bench`，然后 `scripts/run_net_look.sh C1` 到 `C7`、`scripts/run_net_look.sh time`；每组被打断以后再运行同一个命令就接着跑。
   七组加测耗时共 55 分钟（16 核）。对局在 `data/bench/net-look/`。
 
+### 搜索当老师：专家迭代（`Net.lean` 的 `expertPlan`、`scripts/netlearn.py` 的 `expert`、`scripts/run_expert_iter.sh`）
+
+上一节测出，网络先挑几个计划、再推演，比只用网络强（C2，51.5%）。也就是说，网络加推演选的计划比网络自己选的好。
+AlphaZero 就是这样用搜索的：搜索给出比网络更好的选择，网络学这个选择，学完的网络加搜索当下一轮的老师，反复做
+（Danihelka 等 2022 的 Gumbel AlphaZero；一个人用一台 8 核加一块 GPU 的机器训练的杀戮尖塔 AI
+[Amber Eye](https://8e9f.github.io/amber_eye/) 用的也是它）。到上一节为止，网络只学过一次老师（`q-look:12:8`），PPO 训练时不推演。
+这一节从第 7 条 PPO 之后的网络（p16b-ppo）开始，做三轮：
+
+- **老师**（`expertPlan`，`lake exe rl expert`）：双方都用同一个网络加推演，和上一节的 `名字-q-look:12:8:4` 只差一处：
+  留下哪 4 个计划去推演，不取网络分最高的 4 个，而是按网络自己的概率 softmax(scale · 分) 不放回地抽 4 个
+  （Gumbel-top-k：每个分乘 scale 再加一个 Gumbel 噪声，取最高的 4 个）。不这样的话，网络排在第 4 名以后的计划永远不会被推演，排错了也改不过来。
+  记下每个决策点全部候选计划的特征、选了哪个、推演过的计划在 8 个世界里的平均胜率。
+- **训练**（`netlearn.py expert`）：目标是 Gumbel AlphaZero 的「补全的 Q」：网络原来的概率乘上推演给的权重 exp(20 · logit(Q))。
+  推演过的计划 Q 是推演的平均胜率；没推演的计划 Q 是推演过的那几个按网络的概率加权的平均，所以它们之间的相对高低保持网络原来的样子，
+  不会因为没被抽到就被压低。从上一轮的网络接着训练，只用这一轮的数据；验证集不再变好就停。
+- 每轮 19200 局（十六套牌，和第 7 条的老师一样多），种子 `20261229`、`20261230`、`20261231`；三轮的网络是 `ei1`、`ei2`、`ei3`
+  （`data/nets/ei1/` 到 `ei3/`）。评估用的 AI 不抽样：`ei3-q-look` 只用网络，`ei3-q-look:12:8:4` 和上一节一样取分最高的 4 个再推演。
+- 以前的程序逐字节不变（`rl teacher`、`rl self` 和对局，新旧程序各跑一遍比较）；`rl expert k=12`（全部推演、不抽样）和 `rl teacher` 逐字节相同。
+- 预注册在 [`data/bench/PREREG-expert-iter.md`](data/bench/PREREG-expert-iter.md)，在生成任何正式的数据之前提交。
+
+**结果**（基准种子 `20261232`，十组开局相同；每组 10240 局，复式，平局按半局算；G1 到 G4 一起做 Holm 校正，
+汇总用 `python3 -I scripts/expert_iter_report.py`）
+
+| 组 | A | B | A 的得分率 | Wilson 95% 区间 | 双侧 p | 耗时（16 核） | 结论 |
+|---|---|---|---|---|---|---|---|
+| G1 | `ei3-q-look:12:8:4`（三轮后，网络加推演） | `p16bppo-q-look:12:8:4`（开始时，网络加推演） | 49.7% | [48.7, 50.7] | 0.55 | 439 秒 | 分不出来 |
+| G2 | `ei3-q-look`（三轮后，只用网络） | `p16bppo-q-look`（开始时，只用网络） | 51.2% | [50.3, 52.2] | 0.011 | 73 秒 | 更好 |
+| G3 | `ei3-q-look` | `q-look`（3 个世界的推演） | 52.4% | [51.4, 53.3] | 1.7 × 10⁻⁶ | 270 秒 | 更好 |
+| G4 | `ei3-q-look:12:8:4` | `q-look` | 52.5% | [51.6, 53.5] | 2.8 × 10⁻⁷ | 448 秒 | 更好 |
+
+Holm 校正以后 G2、G3、G4 显著（G2 的门槛 0.025），G1 不显著。脚本和预注册的一样，执行时没有和预注册不一样的地方。
+
+一轮一轮对 `q-look` 的得分率（描述，不下结论；同一批开局，每格 10240 局，区间都是 ±1 个百分点左右）：
+
+| | 第 0 轮（p16b-ppo） | 第 1 轮 | 第 2 轮 | 第 3 轮 |
+|---|---|---|---|---|
+| 只用网络 | 51.1%（G5） | 52.2%（G6） | 52.8%（G7） | 52.4%（G3） |
+| 网络加推演（`:12:8:4`） | 52.8%（G8） | 53.1%（G9） | 53.0%（G10） | 52.5%（G4） |
+
+每轮的训练（描述）：「网络分最高的就是老师选的」是验证集上的比例，老师是这一轮的网络加推演。
+
+| 轮 | 决策点（训练 / 验证） | 验证集损失（训练前 → 留下的） | 网络分最高的就是老师选的（训练前 → 留下的） |
+|---|---|---|---|
+| 1 | 398610 / 44740 | 0.869 → 0.790 | 57.7% → 61.3% |
+| 2 | 398423 / 44906 | 0.890 → 0.850 | 60.1% → 62.9% |
+| 3 | 398483 / 44949 | 0.915 → 0.895 | 62.0% → 63.6% |
+
+- **只用网络变强了**（G2，51.2%）：网络学了「它自己加推演」的选择。对 `q-look` 从 51.1% 升到 52.4%，
+  G3 和 G5 逐副比（对手相同、开局相同）多 1.3 个百分点（按副的 95% 区间 [0.5, 2.1]，描述）。
+  提升主要在第 1 轮（52.2%），之后差不多是平的（52.8%、52.4%）。
+- **网络加推演没有变强**（G1，49.7%，分不出来）：对 `q-look` 一轮一轮是 52.8%、53.1%、53.0%、52.5%；
+  G4 和 G8 逐副比差 −0.3 个百分点（[−0.9, +0.3]，描述）。
+- **只用网络追上了开始时的网络加推演**（预注册以外加看的，描述）：第 0 轮两者对 `q-look` 差 1.7 个百分点，第 3 轮只差 0.1。
+  G3 和 G8 逐副比（三轮后只用网络 − 开始时网络加推演）是 −0.5 个百分点（[−1.4, +0.4]），第 2 轮的 G7 和 G8 是 −0.0（[−0.9, +0.9]），都分不出来。
+  只用网络的耗时约是网络加推演的七分之一（上一节测的：0.15 对 1.05），所以十六套牌上要省时间时，可以用只用网络的 `ei3-q-look`。
+  上一节性价比最高的是 `p16bppo-q-look:12:8:2`（对 `q-look` 52.6%，耗时 0.55），开局不同，只能粗略比。
+- **推演为什么加上去不再有用**：这和预注册里事先写的风险一致。推演的评估是固定的（线性的胜率模型，对手用贪心 AI），
+  网络学到的正是推演会选的，推演能给的已经学进了网络，再加推演就多不出什么。AlphaZero 能一轮一轮变强，
+  是因为评估（价值网络）也从对局的结果里学、跟着变好；这次没有这一步。这是一个解释，这次实验没有直接检验。
+- 训练每轮都是第 1 遍之后验证集就不再变好，留下的是第 1 遍的系数；训练前的比例一轮比一轮高（57.7%、60.1%、62.0%），
+  网络越来越像它自己加推演时的选择。
+- 每套牌（描述）：G2 里十六套牌有十五套在 50% 以上（快攻骑士 49.5%），G3 里十四套在 50% 以上（控制牧师 49.5%、节奏牧师 50.0%）；
+  G1 里在 48.5% 到 50.8% 之间。
+- 运行：`lake build rl bench`，然后 `scripts/run_expert_iter.sh gen 1`、`train 1`、`gen 2`、`train 2`、`gen 3`、`train 3`、`G1` 到 `G10`
+  （`python3` 要有 numpy）。每轮造数据约 14.5 分钟（16 段同时跑）、训练约 2.5 分钟，十组对局 56 分钟，共 1 小时 47 分（16 核）。
+  每轮的数据约 9.1 GB（`data/nets/ei-data/`，不进 git，重新运行 `gen` 能生成）；对局在 `data/bench/expert-iter/`。
+
 ### 谜题（`Puzzles.lean`）
 
 - **谜题一（谁去撞嘲讽）**：对手 11 血，场上一个铁鬃灰熊（3/3 嘲讽）；我方有冰风雪人（4/5）、
@@ -1881,7 +1949,8 @@ Lean 自带的 clang 要 glibc 2.29 以上；系统更老的机器（比如 Rock
    而且快得多（见上面「小网络给候选计划打分」）。
    卡池也扩到了十六套牌（加上德鲁伊、牧师、潜行者、术士）：在十六套牌上重新做成对学习，比新牌组用手写的权重强（52.8%）；
    不训练、把原来八套牌的系数平均一下搬过去也更强（51.5%），大约是重新学的一半的好处；原来的牌组上重新学的系数和原来的分不出来（见上面「扩卡池」）。
-   接下来是：把网络省下来的时间拿去试更多的候选计划、在搜索实际比较的局面上做时序差分学习、更好的特征，以及对手的回应也用更强的 AI 推演；
+   接下来是：把网络省下来的时间拿去试更多的候选计划、用自我对战的结果训练价值网络并换掉推演里的线性胜率模型（让推演的评估也随迭代变好）、
+   在搜索实际比较的局面上做时序差分学习、更好的特征，以及对手的回应也用更强的 AI 推演；
    推断对手卡组的 AI 和小网络也扩到了十六套牌：推断还是很准、对胜率影响很小；重新训练的网络 PPO 以后和 3 个世界的推演分不出来（50.2%），
    在原来的八套牌上比第 4 条的网络差（47.9%），看起来每套牌的数据不够（见上面「推断对手的 AI 和小网络扩到十六套牌」）；
    老师按每套牌的数据量和第 4 条一样（19200 局）重新训练以后，PPO 之后的网络比 3 个世界的推演强（51.5%），
@@ -1889,6 +1958,9 @@ Lean 自带的 clang 要 glibc 2.29 以上；系统更老的机器（比如 Rock
    网络和少量推演结合以后（网络先从 12 个计划里留 2 到 4 个，再在 8 个世界里推演），十六套牌上比 3 个世界的推演（52.6%）、
    12 个计划都推演的 8 个世界（51.6%）和只用网络（51.5%）都强，留 2 个时耗时约是 3 个世界的推演的一半；
    八套牌上和只用第 4 条的网络分不出来（见上面「网络和少量推演结合」）；
+   让网络学「它自己加推演」的选择、学完再当下一轮的老师（专家迭代，三轮）以后，只用网络对 `q-look` 从 51.1% 升到 52.4%，
+   和开始时的网络加推演分不出来、耗时约七分之一；网络加推演本身没有变强（49.7%）。要接着变强，推演的评估大概也得跟着学
+   （见上面「搜索当老师」）；
    十六套牌的对阵表、再多的牌组（萨满要先能表示随机的图腾召唤）、
    真实天梯的对阵表（比如 HSReplay）也都可以直接接到 `Meta.lean` 上；
    还可以加上比赛赛制（比如征服赛：带几套牌、禁掉一套、每套都要赢一局）。
