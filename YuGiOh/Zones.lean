@@ -373,12 +373,18 @@ theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option 
   | destroySpellTraps a b =>
     cases a <;> cases b <;> simp only [State.resolve, ↓reduceIte, Bool.false_eq_true] <;> zones_tac
   | summonCard fd f pos =>
-    rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fromDeck, c, d⟩ <;>
+    rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fromDeck, c, d⟩ | ⟨fi, hs, fs, fdef, fz⟩ |
+        ⟨gi, gc, gd⟩ <;>
       simp only [State.resolve] <;> try zones_tac
-    split
-    · cases fromDeck <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> split <;> (try zones_tac) <;>
-        exact State.ZonesOk.summonCard h (fun _ => ⟨rfl, rfl⟩)
-    · zones_tac
+    · split
+      · cases fromDeck <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> split <;> (try zones_tac) <;>
+          exact State.ZonesOk.summonCard h (fun _ => ⟨rfl, rfl⟩)
+      · zones_tac
+    · split
+      · split
+        · exact State.ZonesOk.summonCard h (fun _ => ⟨rfl, rfl⟩)
+        · zones_tac
+      · zones_tac
   | search f lock =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨_ | _, c, d⟩ <;>
       simp only [State.resolve] <;> try zones_tac

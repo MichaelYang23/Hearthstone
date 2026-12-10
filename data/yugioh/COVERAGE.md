@@ -2,16 +2,16 @@
 
 **由 `scripts/import_yugioh.py generate` 生成，请不要手动修改。**
 
-数据日期 2026-12-05。`YuGiOh/RealCards.lean` 收录了 979 张卡，占全部 14470 张卡（同一张卡的不同密码算一张）的 6.8%。只收录模型能**精确**表示的卡：判断标准是英文效果文本，而不是人工挑选。
+数据日期 2026-12-05。`YuGiOh/RealCards.lean` 收录了 983 张卡，占全部 14470 张卡（同一张卡的不同密码算一张）的 6.8%。只收录模型能**精确**表示的卡：判断标准是英文效果文本，而不是人工挑选。
 
 ## 收录的卡
 
 | 种类 | 收录 | 这一种类共有 | 条件 |
 |---|---|---|---|
 | 通常怪兽 | 687 | 706 | 不含灵摆怪兽（灵摆效果和灵摆召唤还没有建模） |
-| 效果怪兽 | 108 | 6353 | 效果文本的每一句都是贯穿 / 直接攻击 / 两次攻击的固定写法，或者整段符合一个手坑、诱发效果、起动效果、诱发即时效果的模板 |
+| 效果怪兽 | 111 | 6353 | 效果文本的每一句都是贯穿 / 直接攻击 / 两次攻击的固定写法，或者整段符合一个手坑、诱发效果、起动效果、诱发即时效果的模板 |
 | 额外卡组的怪兽 | 71 | 2224 | 不含灵摆怪兽；第一行的素材符合一个模板（融合：卡名、系列、种族、属性、攻击力 / 守备力的上限、通常怪兽；同调：1 只调整 + 1 只（以上）调整以外的怪兽；超量：同样等级的怪兽 n 只（以上）；连接：怪兽 n 只（以上）），其余的部分和效果怪兽的条件一样 |
-| 魔法卡 | 91 | 2837 | 通常、速攻、永续、装备、场地魔法：效果文本整段符合一个模板 |
+| 魔法卡 | 92 | 2837 | 通常、速攻、永续、装备、场地魔法：效果文本整段符合一个模板 |
 | 陷阱卡 | 22 | 2105 | 通常、反击、永续陷阱：效果文本整段符合一个模板 |
 
 ### 效果怪兽
@@ -68,6 +68,7 @@
 | 进化虫·半甲齿龟 | Evoltile Odonto | 2 | 500 / 1200 | 通常召唤成功时 | `.summonCard .hand { series := some "Evolsaur" } none` | 是 |  | 是 |
 | 进化虫·西洛仙蜥 | Evoltile Westlo | 3 | 700 / 1900 | 反转 | `.summonCard .deck { series := some "Evolsaur" } none` |  |  |  |
 | 蜻蜓 | Flying Kamakiri #1 | 4 | 1400 / 900 | 被战斗破坏送去墓地时 | `.summonCard .deck { attrs := [.wind], maxAtk := some 1500 } (some .attack)` | 是 |  | 是 |
+| 加把劲枪兵 | Ganbara Lancer | 5 | 1000 / 2000 | 通常召唤成功时 | `.summonCard .handOrGrave { name := some "加把劲枪兵" } (some .defense)` | 是 |  | 是 |
 | 宝石犰狳 | Gem-Armadillo | 4 | 1700 / 500 | 通常召唤成功时 | `.search { series := some "Gem-Knight" } false` | 是 |  | 是 |
 | 次世代搜索员 | Genex Searcher | 4 | 1600 / 400 | 被战斗破坏送去墓地时 | `.summonCard .deck { series := some "Genex", maxAtk := some 1500 } (some .attack)` | 是 |  | 是 |
 | 巨大老鼠 | Giant Rat | 4 | 1400 / 1450 | 被战斗破坏送去墓地时 | `.summonCard .deck { attrs := [.earth], maxAtk := some 1500 } (some .attack)` | 是 |  | 是 |
@@ -83,7 +84,9 @@
 | 地雷石人 | Mine Golem | 3 | 1000 / 1900 | 被战斗破坏送去墓地时 | `.damage 500 0` |  |  |  |
 | 母灰熊 | Mother Grizzly | 4 | 1400 / 1000 | 被战斗破坏送去墓地时 | `.summonCard .deck { attrs := [.water], maxAtk := some 1500 } (some .attack)` | 是 |  | 是 |
 | 杀人番茄 | Mystic Tomato | 4 | 1400 / 1100 | 被战斗破坏送去墓地时 | `.summonCard .deck { attrs := [.dark], maxAtk := some 1500 } (some .attack)` | 是 |  | 是 |
+| 迅捷河狸 | Nimble Beaver | 2 | 400 / 100 | 通常召唤成功时 | `.summonCard .deckOrGrave { series := some "Nimble", maxLevel := 3 } none` | 是 |  | 是 |
 | 执着的老魔术师 | Old Vindictive Magician | 2 | 450 / 600 | 反转 | `.destroyMonster { side := some .opp, faceDown := true }` |  |  |  |
+| 娱乐伙伴 助手驴 | Performapal Friendonkey | 3 | 1600 / 600 | 通常召唤成功时 | `.summonCard .handOrGrave { series := some "Performapal", maxLevel := 4 } none` | 是 |  | 是 |
 | 幻影魔术士 | Phantom Magician | 3 | 600 / 700 | 被战斗破坏送去墓地时 | `.summonCard .deck { series := some "HERO", maxAtk := some 1000 } (some .defense)` | 是 |  | 是 |
 | 光子帝王 | Photon Caesar | 8 | 2000 / 2800 | 通常召唤、反转召唤成功时 | `.summonCard .handOrDeck { name := some "光子帝王" } none` | 是 |  | 是 |
 | 剧毒木乃伊 | Poison Mummy | 4 | 1000 / 1800 | 反转 | `.damage 500 0` |  |  |  |
@@ -247,6 +250,7 @@
 | 宇宙旋风 | Cosmic Cyclone | 速攻魔法 | `.removeSpellTrap true` | `.payLP 1000` |  |  |
 | 暗能量 | Dark Energy | 装备魔法 | `.attach { races := [.fiend] }` |  | `.stats {} 300 0 300 0` |  |
 | 黑洞 | Dark Hole | 通常魔法 | `.destroyMonsters true true` |  |  |  |
+| 黑魔术的帷幕 | Dark Magic Veil | 通常魔法 | `.summonCard .handOrGrave { attrs := [.dark], races := [.spellcaster] } none` | `.payLP 1000` |  |  |
 | 治疗之神 迪安·凯特 | Dian Keto the Cure Master | 通常魔法 | `.gainLP 1000` |  |  |  |
 | 龙之秘宝 | Dragon Treasure | 装备魔法 | `.attach { races := [.dragon] }` |  | `.stats {} 300 0 300 0` |  |
 | E-紧急呼唤 | E - Emergency Call | 通常魔法 | `.search { series := some "Elemental HERO" } false` |  |  |  |
@@ -358,9 +362,9 @@
 
 | 缺少的机制 | 涉及的卡 |
 |---|---|
-| 其他通常魔法、速攻魔法、通常陷阱、反击陷阱的效果（无效召唤、回到手卡、其他代价……） | 3145 张 |
+| 其他通常魔法、速攻魔法、通常陷阱、反击陷阱的效果（无效召唤、回到手卡、其他代价……） | 3144 张 |
 | 留在场上的卡的其他持续效果（永续、装备、场地魔法，永续陷阱） | 1684 张 |
 | 额外卡组的怪兽的其他素材写法（「卡名不同的怪兽」「包含……的怪兽」「效果怪兽」……）、其他效果（召唤条件、取除超量素材之后的其他效果、看连接标记的效果……） | 2153 张 |
 | 仪式召唤 | 245 张 |
 | 灵摆 | 392 张 |
-| 其他效果怪兽的效果（其他诱发效果、起动效果、诱发即时效果、永续效果……） | 6245 张 |
+| 其他效果怪兽的效果（其他诱发效果、起动效果、诱发即时效果、永续效果……） | 6242 张 |

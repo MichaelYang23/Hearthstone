@@ -11,11 +11,11 @@ import YuGiOh.Basic
 * 通常怪兽（不含灵摆怪兽）：687 张；
 * 效果只有贯穿、直接攻击、两次攻击这几种能力的效果怪兽：20 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
 * 手坑（效果是从手卡丢弃发动的一个诱发即时效果）：2 张；
-* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：58 张（反转效果、召唤成功时、被战斗破坏时、从场上送去墓地时）；
+* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：61 张（反转效果、召唤成功时、被战斗破坏时、从场上送去墓地时）；
 * 效果是一个起动效果（`IgnAbility`）的效果怪兽：20 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……）；
 * 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：8 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
 * 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：71 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
-* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：91 张（通常、速攻、永续、装备、场地魔法）；
+* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：92 张（通常、速攻、永续、装备、场地魔法）；
 * 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：22 张（通常、反击、永续陷阱）。
 
 手坑、诱发效果、起动效果、诱发即时效果、魔法和陷阱要求英文效果文本**整段**符合一个模板（比如「Draw 2 cards.」）。
@@ -3146,6 +3146,14 @@ When this card is destroyed by battle and sent to the GY: You can Special Summon
 def flyingKamakiri1 : Card :=
   { name := "蜻蜓", kind := .monster { level := 4, atk := 1400, dfn := 900, race := .insect, attr := .wind, trigger := some { when := .battleDestroyed, effect := .summonCard .deck { attrs := [.wind], maxAtk := some 1500 } (some .attack), optional := true, canMiss := true } }, series := ["Attribute Summoner"] }
 
+/-- 加把劲枪兵（Ganbara Lancer）· 光属性 · 战士族 · 5 星 · 攻 1000 / 守 2000 · 效果怪兽 · 密码 65758454 · 诱发效果（通常召唤成功时）
+
+这张卡召唤成功时，可以从自己的手卡·墓地选1只「加把劲枪兵」表侧守备表示特殊召唤。
+
+When this card is Normal Summoned: You can Special Summon 1 "Ganbara Lancer" from your hand or Graveyard in face-up Defense Position. -/
+def ganbaraLancer : Card :=
+  { name := "加把劲枪兵", kind := .monster { level := 5, atk := 1000, dfn := 2000, race := .warrior, attr := .light, trigger := some { when := (.summoned false), effect := .summonCard .handOrGrave { name := some "加把劲枪兵" } (some .defense), optional := true, canMiss := true } } }
+
 /-- 宝石犰狳（Gem-Armadillo）· 地属性 · 岩石族 · 4 星 · 攻 1700 / 守 500 · 效果怪兽 · 密码 27004302 · 诱发效果（通常召唤成功时）
 
 ①：这张卡召唤时才能发动。从卡组把1只「宝石骑士」怪兽加入手卡。
@@ -3267,6 +3275,14 @@ When this card is destroyed by battle and sent to the GY: You can Special Summon
 def mysticTomato : Card :=
   { name := "杀人番茄", kind := .monster { level := 4, atk := 1400, dfn := 1100, race := .plant, attr := .dark, trigger := some { when := .battleDestroyed, effect := .summonCard .deck { attrs := [.dark], maxAtk := some 1500 } (some .attack), optional := true, canMiss := true } }, series := ["Attribute Summoner"] }
 
+/-- 迅捷河狸（Nimble Beaver）· 水属性 · 兽族 · 2 星 · 攻 400 / 守 100 · 效果怪兽 · 密码 68353324 · 诱发效果（通常召唤成功时）
+
+①：这张卡召唤成功时才能发动。从自己的卡组·墓地选1只3星以下的「迅捷」怪兽特殊召唤。
+
+When this card is Normal Summoned: You can Special Summon 1 Level 3 or lower "Nimble" monster from your Deck or GY. -/
+def nimbleBeaver : Card :=
+  { name := "迅捷河狸", kind := .monster { level := 2, atk := 400, dfn := 100, race := .beast, attr := .water, trigger := some { when := (.summoned false), effect := .summonCard .deckOrGrave { series := some "Nimble", maxLevel := 3 } none, optional := true, canMiss := true } }, series := ["Nimble"] }
+
 /-- 执着的老魔术师（Old Vindictive Magician）· 暗属性 · 魔法师族 · 2 星 · 攻 450 / 守 600 · 效果怪兽 · 密码 45141844 · 诱发效果（反转）
 
 ①：这张卡反转的场合，以对方场上1只怪兽为对象发动。那只对方怪兽破坏。
@@ -3274,6 +3290,14 @@ def mysticTomato : Card :=
 FLIP: Target 1 monster your opponent controls; destroy that target. -/
 def oldVindictiveMagician : Card :=
   { name := "执着的老魔术师", kind := .monster { level := 2, atk := 450, dfn := 600, race := .spellcaster, attr := .dark, trigger := some { when := .flip, effect := .destroyMonster { side := some .opp, faceDown := true } } }, series := ["Magician"] }
+
+/-- 娱乐伙伴 助手驴（Performapal Friendonkey）· 地属性 · 兽族 · 3 星 · 攻 1600 / 守 600 · 效果怪兽 · 密码 96606246 · 诱发效果（通常召唤成功时）
+
+①：这张卡召唤成功时才能发动。从自己的手卡·墓地选1只4星以下的「娱乐伙伴」怪兽特殊召唤。
+
+When this card is Normal Summoned: You can Special Summon 1 Level 4 or lower "Performapal" monster from your hand or Graveyard. -/
+def performapalFriendonkey : Card :=
+  { name := "娱乐伙伴 助手驴", kind := .monster { level := 3, atk := 1600, dfn := 600, race := .beast, attr := .earth, trigger := some { when := (.summoned false), effect := .summonCard .handOrGrave { series := some "Performapal", maxLevel := 4 } none, optional := true, canMiss := true } }, series := ["Performapal"] }
 
 /-- 幻影魔术士（Phantom Magician）· 暗属性 · 魔法师族 · 3 星 · 攻 600 / 守 700 · 效果怪兽 · 密码 24103628 · 诱发效果（被战斗破坏送去墓地时）
 
@@ -4345,6 +4369,14 @@ def darkEnergy : Card :=
 Destroy all monsters on the field. -/
 def darkHole : Card :=
   { name := "黑洞", kind := .spell .normal (.destroyMonsters true true), series := ["Hole"] }
+
+/-- 黑魔术的帷幕（Dark Magic Veil）· 通常魔法 · 密码 82404868
+
+①：支付1000基本分才能发动。从自己的手卡·墓地选1只魔法师族·暗属性怪兽特殊召唤。
+
+Pay 1000 LP; Special Summon 1 DARK Spellcaster-Type monster from your hand or Graveyard. -/
+def darkMagicVeil : Card :=
+  { name := "黑魔术的帷幕", kind := .spell .normal (.summonCard .handOrGrave { attrs := [.dark], races := [.spellcaster] } none) (cost := .payLP 1000) }
 
 /-- 治疗之神 迪安·凯特（Dian Keto the Cure Master）· 通常魔法 · 密码 84257639
 
@@ -5882,6 +5914,7 @@ def monsters : List Card := [
   evoltileOdonto,
   evoltileWestlo,
   flyingKamakiri1,
+  ganbaraLancer,
   gemArmadillo,
   genexSearcher,
   giantRat,
@@ -5897,7 +5930,9 @@ def monsters : List Card := [
   mineGolem,
   motherGrizzly,
   mysticTomato,
+  nimbleBeaver,
   oldVindictiveMagician,
+  performapalFriendonkey,
   phantomMagician,
   photonCaesar,
   poisonMummy,
@@ -6035,6 +6070,7 @@ def spells : List Card := [
   cosmicCyclone,
   darkEnergy,
   darkHole,
+  darkMagicVeil,
   dianKetoTheCureMaster,
   dragonTreasure,
   eEmergencyCall,

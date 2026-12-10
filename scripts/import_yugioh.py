@@ -775,6 +775,15 @@ SPELL_TEMPLATES += [
      r"(?:, but banish it during the End Phase of this turn)?\.",
      lambda m: f".summonCard .handOrDeck {spell_filter(m)} none"),
 ]
+# "from your hand or GY" / "from your Deck or GY" (`SummonFrom.handOrGrave`, `.deckOrGrave`): a monster in the
+# GY can be picked too (not a Link Monster, which needs a zone). Dark Magic Veil pays LP as its cost.
+GRAVE_SRC = {"hand": ".handOrGrave", "Deck": ".deckOrGrave"}
+SPELL_TEMPLATES += [
+    (rf"(?:Pay (\d+) LP; )?Special Summon 1 {SPELL_LEVEL}{SPELL_WHO} from your (hand|Deck) or (?:GY|Graveyard)\.",
+     lambda m: (f".summonCard {GRAVE_SRC[m[6]]} "
+                f"{search_filter(m[4], m[5], **({'minLevel' if m[3] == 'higher' else 'maxLevel': m[2]} if m[2] else {}))}"
+                " none", f".payLP {m[1]}" if m[1] else None)),
+]
 # World Reassembly destroys the monster during the End Phase of the next turn, after the turn the model covers.
 TRAP_TEMPLATES += [
     (rf"Special Summon 1 {SPELL_LEVEL}{SPELL_WHO} from your hand or Deck, but destroy it during the End Phase "
@@ -867,6 +876,18 @@ MONSTER_TRIGGER_TEMPLATES = [
     (BATTLE_DESTROYED + r'[Yy]ou can Special Summon 1 "([^"]+)" from your hand or Deck\.',
      lambda m: trig(".battleDestroyed", f".summonCard .handOrDeck {name_filter(m[1])} none", optional=True,
                     can_miss=when_can_miss(m))),
+    # "from your Deck or GY" / "from your hand or GY": only "When this card is Normal Summoned" (`TrigAbility.ok`:
+    # the GY is not in the budget of YuGiOh/TurnBound.lean, the Normal Summon of the turn pays for it).
+    # Nimble Beaver, Ganbara Lancer, Performapal Friendonkey.
+    (rf"When this card is Normal Summoned: You can Special Summon 1 (?:Level (\d+) or lower )?{MON_WHO}monster "
+     r"from your (hand|Deck) or (?:GY|Graveyard)(?: in face-up (Defense) Position)?\.",
+     lambda m: trig("(.summoned false)",
+                    f".summonCard {GRAVE_SRC[m[3]]} {card_filter(m[2], **({'maxLevel': m[1]} if m[1] else {}))} "
+                    f"{summon_pos(m[4])}", optional=True, can_miss=True)),
+    (r'When this card is Normal Summoned: You can Special Summon 1 "([^"]+)" from your (hand|Deck) or '
+     r"(?:GY|Graveyard)(?: in face-up (Defense) Position)?\.",
+     lambda m: trig("(.summoned false)", f".summonCard {GRAVE_SRC[m[2]]} {name_filter(m[1])} {summon_pos(m[3])}",
+                    optional=True, can_miss=True)),
 ]
 # Effect Monsters whose whole text is one ignition effect (`IgnAbility`). An ignition effect with no
 # cost must be "Once per turn" (soft: per monster) or "You can only use this effect of ... once per turn"

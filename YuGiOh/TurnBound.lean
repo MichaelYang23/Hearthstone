@@ -6,15 +6,16 @@ import YuGiOh.Solver
 定义一个「预算」（`State.budget`）：
 
 * 双方每张手卡、卡组里的每张卡、魔法与陷阱区里每张盖放着的卡：26
-  （表侧表示留在场上的卡不能再发动，不计入）；
+  （表侧表示留在场上的卡不能再发动，不计入）；还没有通常召唤时再加 22（`Player.weight`）；
 * 双方每只怪兽的「潜力」（`Monster.pot`）：它自己 4（可以被解放，作为起动效果的代价），
   剩余的攻击次数 × 5，还能手动改变表示形式时再加 3，
   再加上它的诱发效果还能诱发时留着的 4（`Monster.reserve`：离场时诱发的效果；里侧表示时的反转效果），
   「1 回合 1 次」的起动效果或者诱发即时效果还能发动时留着的 4（`Monster.onceReserve`，两者共用一个记录）；
 * 阶段的剩余步数 × 3（主要阶段 1 为 2、战斗阶段为 1、主要阶段 2 为 0）；
-* 诱发了、还没有发动的每个效果：4；
-* 连锁上的每一环：怪兽的诱发效果、起动效果的一环，以及效果结算时不会让预算增加的一环（`Effect.safe`：
-  除了月之书这类变成里侧表示的效果、死者苏生这类特殊召唤的效果以外都是）1，其他的 23；
+* 诱发了、还没有发动的每个效果：4；会从墓地特殊召唤的（迅捷河狸：`TrigEffect.safe` 不成立）26（`Pend.weight`）；
+* 连锁上的每一环：效果结算时不会让预算增加的一环（`Link.safe`：怪兽的诱发效果、起动效果看 `TrigEffect.safe`，
+  其他看 `Effect.safe`；除了月之书这类变成里侧表示的效果、死者苏生这类特殊召唤的效果、从墓地特殊召唤的效果以外都是）1，
+  其他的 23；
   再加上作为这一环的代价离场的怪兽诱发的效果，每个 4；
 * 打开着的响应窗口（没有诱发了的效果、连锁也没有停下来等着选卡时）：还没有人放弃时 2，有一方放弃了时 1；
   刚宣言攻击（还没到伤害计算）时再加 2。
@@ -22,11 +23,12 @@ import YuGiOh.Solver
 证明了**每个合法动作都让预算严格减少**（`State.step_budget`）：
 
 * 发动：卡离开手卡或魔法与陷阱区（-26），加入连锁（最多 +23），窗口重新开始（最多 +2）；
-* 发动诱发的效果：-4，加入连锁（+1），处理完所有诱发的效果之后窗口重新开始（最多 +2）；不发动：-4；
+* 发动诱发的效果：-4，加入连锁（+1），处理完所有诱发的效果之后窗口重新开始（最多 +2）；
+  会从墓地特殊召唤的效果 -26，加入连锁（+23）；不发动：-4 或 -26；
 * 发动起动效果：用掉「1 回合 1 次」留着的 4，或者至少解放 1 只怪兽（至少 -4，它们诱发的效果用的是它们
   留着的预算，搬到这一环上），加入连锁（+1），打开窗口（+2）。「这个卡名的效果 1 回合只能使用 1 次」的效果
   同一只怪兽也只能发动一次，和「1 回合 1 次」一样用掉留着的 4（`IgnAbility.perCopy`；按卡名的记录只会让能做的动作更少）。
-  所以没有解放代价、也不限次数的起动效果不能发动（`IgnAbility.ok`）；
+  所以没有解放代价、也不限次数的起动效果不能发动，起动效果也不能从墓地特殊召唤（`IgnAbility.ok`）；
 * 发动诱发即时效果：解放这张卡（它的潜力至少 -4，它诱发的效果用的是它留着的预算，搬到这一环上），
   或者用掉「1 回合 1 次」留着的 4，加入连锁（+1：只收录 `Effect.safe` 的效果），窗口重新开始（最多 +2）。
   所以诱发即时效果要满足 `QuickAbility.ok`；
@@ -36,10 +38,12 @@ import YuGiOh.Solver
   其他效果最多让预算增加 22（这一环 -23。死者苏生特殊召唤的怪兽：它自己 4，最多 2 次攻击，再加上诱发效果、
   「1 回合 1 次」的效果留着的 4 + 4；月之书让怪兽变回里侧表示，反转效果又能诱发、「1 回合 1 次」的效果又能发动了，
   每一方最多 +8）；错过时点的效果只会让预算减少。
-  诱发效果、起动效果的一环（-1）结算时不增加预算：从卡组、手卡特殊召唤怪兽，卡离开卡组或手卡（-26），
-  怪兽最多 +22；
+  诱发效果、起动效果的一环（-1）从卡组、手卡特殊召唤怪兽时不增加预算：卡离开卡组或手卡（-26），怪兽最多 +22；
+  从墓地特殊召唤（-23）时怪兽最多 +22。墓地的卡不算预算，所以从墓地特殊召唤的诱发效果只能在通常召唤成功时诱发
+  （`TrigAbility.ok`），用的是通常召唤留着的 22；特殊召唤的怪兽不会再诱发它；
 * 效果诱发：怪兽留着的 4 变成诱发了的效果的 4；诱发了效果时打开的窗口不算预算；
-* 通常召唤：卡离开手卡（-26），新的怪兽最多 +22（它自己 4，2 次攻击，诱发效果 4，起动效果 4），打开窗口（+2）；
+* 通常召唤：卡离开手卡（-26），用掉通常召唤留着的 22，新的怪兽和它通常召唤成功时诱发的效果合起来最多 +44
+  （它自己 4，2 次攻击，诱发效果 4，起动效果 4；从墓地特殊召唤的诱发效果 26），打开窗口（+2）；
 * 改变表示形式（-3），反转召唤再打开窗口（+2）；进入下一个阶段（-3），进入战斗阶段再打开窗口（+2）；
 * 宣言攻击：剩余攻击次数减一（-5），打开窗口（+2），刚宣言攻击（+2）；
   攻击宣言的窗口关闭、进入伤害计算的窗口时，「刚宣言攻击」的 2 变成新窗口的 2，旧窗口的 1 没有了。
@@ -92,12 +96,26 @@ def Phase.rank : Phase → Nat
 /-- 魔法与陷阱区里盖放着的卡的数量 -/
 def faceDowns (l : List SetCard) : Nat := l.countP fun c => !c.faceUp
 
+/-- 手卡、卡组、盖放着的卡、额外卡组的卡每张 26，怪兽的潜力，
+再加上还没有通常召唤时留着的 22（通常召唤成功时诱发的、从墓地特殊召唤的效果（迅捷河狸）用的是它） -/
 def Player.weight (p : Player) : Nat :=
-  26 * (p.hand.length + p.deck.length + faceDowns p.spellTraps + p.extra.length) + potential p.monsters
+  26 * (p.hand.length + p.deck.length + faceDowns p.spellTraps + p.extra.length) + potential p.monsters +
+    22 * (!p.normalSummoned).toNat
 
-/-- 连锁上的一环：1；结算时会让局面「变大」的（死者苏生、月之书：`Effect.safe` 不成立）23。
-再加上作为代价离场的怪兽诱发的效果，每个 4 -/
-def Link.weight (l : Link) : Nat := (if l.trig.isSome || l.effect.safe then 1 else 23) + 4 * l.after.length
+/-- 诱发了、还没有发动的效果：4；结算时会让局面「变大」的（从墓地特殊召唤：`TrigEffect.safe` 不成立）26 -/
+def Pend.weight (p : Pend) : Nat := 4 + 22 * (!p.effect.safe).toNat
+
+def pendWeight (ps : List Pend) : Nat := (ps.map Pend.weight).sum
+
+/-- 结算时不会让局面「变大」的一环：怪兽的诱发效果、起动效果看 `TrigEffect.safe`，其他看 `Effect.safe` -/
+def Link.safe (l : Link) : Bool :=
+  match l.trig with
+  | some e => e.safe
+  | none => l.effect.safe
+
+/-- 连锁上的一环：1；结算时会让局面「变大」的（死者苏生、月之书、从墓地特殊召唤：`Link.safe` 不成立）23。
+再加上作为代价离场的怪兽诱发的效果（`Pend.weight`） -/
+def Link.weight (l : Link) : Nat := 1 + 22 * (!l.safe).toNat + pendWeight l.after
 
 def chainWeight (ls : List Link) : Nat := (ls.map Link.weight).sum
 
@@ -115,7 +133,7 @@ def State.windowBudget (s : State) : Nat :=
 
 /-- 和连锁、窗口无关的部分 -/
 def State.core (s : State) : Nat :=
-  s.me.weight + s.opp.weight + 3 * s.phase.rank + s.battleBudget + 4 * s.pending.length
+  s.me.weight + s.opp.weight + 3 * s.phase.rank + s.battleBudget + pendWeight s.pending
 
 def State.budget (s : State) : Nat := s.core + chainWeight s.chain + s.windowBudget
 
@@ -126,6 +144,102 @@ theorem State.windowBudget_le (s : State) : s.windowBudget ≤ 2 := by
     · split <;> omega
     · omega
   · omega
+
+/-! ## 诱发了的效果的预算 -/
+
+@[simp] theorem pendWeight_nil : pendWeight [] = 0 := rfl
+
+@[simp] theorem pendWeight_cons (p : Pend) (ps : List Pend) :
+    pendWeight (p :: ps) = p.weight + pendWeight ps := by
+  simp [pendWeight]
+
+theorem pendWeight_append (a b : List Pend) : pendWeight (a ++ b) = pendWeight a + pendWeight b := by
+  simp [pendWeight, List.sum_append]
+
+theorem Pend.weight_le (p : Pend) : p.weight ≤ 26 := by
+  have := Bool.toNat_le (!p.effect.safe)
+  unfold Pend.weight
+  omega
+
+theorem Pend.weight_ge (p : Pend) : 4 ≤ p.weight := by
+  unfold Pend.weight
+  omega
+
+theorem Pend.weight_safe {p : Pend} (h : p.effect.safe = true) : p.weight = 4 := by
+  simp [Pend.weight, h]
+
+theorem pendWeight_filter_le (ps : List Pend) (f : Pend → Bool) : pendWeight (ps.filter f) ≤ pendWeight ps := by
+  induction ps with
+  | nil => simp
+  | cons p ps ih =>
+    simp only [List.filter_cons]
+    split <;> simp only [pendWeight_cons] <;> omega
+
+/-- 都是「安全」的效果的话，每个 4 -/
+theorem pendWeight_safe {ps : List Pend} (h : ∀ p ∈ ps, p.effect.safe = true) : pendWeight ps = 4 * ps.length := by
+  induction ps with
+  | nil => simp
+  | cons p ps ih =>
+    simp only [pendWeight_cons, List.length_cons, Pend.weight_safe (h p List.mem_cons_self),
+      ih (fun q hq => h q (List.mem_cons_of_mem _ hq))]
+    omega
+
+theorem pendWeight_segoc (l : List Pend) : pendWeight (segoc l) = pendWeight l := by
+  induction l with
+  | nil => rfl
+  | cons p ps ih =>
+    simp only [segoc, pendWeight_append] at ih ⊢
+    cases hopt : p.optional <;> cases hw : p.who <;> simp [hopt, hw] <;> omega
+
+theorem pendWeight_eraseIdx {l : List Pend} {k : Nat} {q : Pend} (h : l[k]? = some q) :
+    pendWeight (l.eraseIdx k) + q.weight = pendWeight l := by
+  induction l generalizing k with
+  | nil => simp at h
+  | cons x xs ih =>
+    cases k with
+    | zero =>
+      simp only [List.getElem?_cons_zero, Option.some.injEq] at h
+      subst h
+      simp only [List.eraseIdx_cons_zero, pendWeight_cons]
+      omega
+    | succ k =>
+      simp only [List.getElem?_cons_succ] at h
+      have := ih h
+      simp only [List.eraseIdx_cons_succ, pendWeight_cons]
+      omega
+
+/-- 通常召唤以外的时候诱发的效果都是「安全」的效果（`TrigAbility.ok`） -/
+theorem Monster.fires_safe (m : Monster) (side : Side) (ev : TrigEvent) (hev : ev ≠ .normalSummon) :
+    ∀ p ∈ m.fires side ev, p.effect.safe = true := by
+  unfold Monster.fires
+  cases ht : m.spec.trigger with
+  | none => simp
+  | some t =>
+    simp only
+    split
+    · rename_i hok
+      simp only [Bool.and_eq_true, TrigAbility.ok, Bool.or_eq_true, beq_iff_eq] at hok
+      intro p hp
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
+      subst hp
+      rcases hok with ⟨h1 | h1, h2⟩
+      · exact h1
+      · rw [h1] at h2
+        cases ev <;> simp_all [TrigWhen.firesOn]
+    · simp
+
+theorem Monster.fires_weight (m : Monster) (side : Side) (ev : TrigEvent) (hev : ev ≠ .normalSummon) :
+    pendWeight (m.fires side ev) = 4 * (m.fires side ev).length :=
+  pendWeight_safe (m.fires_safe side ev hev)
+
+/-- 离场时诱发的效果：每个 4 -/
+theorem pendWeight_toGrave (side : Side) (ms : List Monster) :
+    pendWeight (ms.flatMap fun m => m.fires side (.toGrave m.byBattle)) =
+      4 * (ms.flatMap fun m => m.fires side (.toGrave m.byBattle)).length := by
+  apply pendWeight_safe
+  intro p hp
+  obtain ⟨m, -, hm⟩ := List.mem_flatMap.1 hp
+  exact m.fires_safe side _ (by simp) p hm
 
 /-! ## 留着的预算 -/
 
@@ -169,7 +283,7 @@ theorem Monster.fires_toGrave (m : Monster) (side : Side) (b : Bool) :
     | summoned fl => cases fl <;> simp [TrigWhen.firesOn]
     | flip => simp [TrigWhen.firesOn]
     | battleDestroyed => split <;> simp
-    | toGrave => simp [TrigWhen.firesOn]
+    | toGrave => simp only [TrigWhen.firesOn, Bool.and_true]; split <;> simp
 
 theorem Monster.fires_toGrave_pot (m : Monster) (side : Side) (b : Bool) :
     4 * (m.fires side (.toGrave b)).length ≤ m.pot := by
@@ -209,8 +323,8 @@ theorem Monster.flip_reserve (m : Monster) (side : Side) (pos : Position) (hm : 
   | some t =>
     simp only
     cases hw : t.when with
-    | summoned fl => cases fl <;> simp [TrigWhen.firesOn, hm, hpf]
-    | flip => simp [TrigWhen.firesOn, hm, hpf]
+    | summoned fl => cases fl <;> simp [TrigWhen.firesOn, hm, hpf] <;> split <;> simp
+    | flip => simp [TrigWhen.firesOn, hm, hpf]; split <;> simp
     | battleDestroyed => simp [TrigWhen.firesOn]
     | toGrave => simp [TrigWhen.firesOn]
 
@@ -238,7 +352,7 @@ theorem Monster.changePos_pot (m : Monster) (h1 : m.summoned = false) (h2 : m.po
     | some t =>
       simp only
       cases hp : m.pos <;> cases hw : t.when <;>
-        simp [TrigWhen.firesOn, Position.flip] <;> (try split) <;> simp_all
+        simp [TrigWhen.firesOn, Position.flip] <;> (repeat' split) <;> simp_all
   have hs : (({ m with pos := m.pos.flip, posChanged := true } : Monster).summoned ||
       ({ m with pos := m.pos.flip, posChanged := true } : Monster).posChanged) = true := by simp
   have ha : ({ m with pos := m.pos.flip, posChanged := true } : Monster).spec = m.spec ∧
@@ -250,18 +364,31 @@ theorem Monster.changePos_pot (m : Monster) (h1 : m.summoned = false) (h2 : m.po
   simp only [hs, h1, h2, ha.1, ha.2.1, ha.2.2.1, ha.2.2.2, Bool.or_self, Bool.false_eq_true, ↓reduceIte]
   omega
 
-/-- 这回合上场的怪兽：它自己 4，最多 2 次攻击，加上诱发效果（「通常召唤成功时」的效果，或者留着的预算），
-再加上起动效果留着的预算，最多 22；再加上超量素材每个 4 -/
+/-- 这回合上场的怪兽不能改变表示形式：它自己 4，最多 2 次攻击，再加上诱发效果、起动效果留着的 4 + 4，
+再加上超量素材每个 4 -/
+theorem Monster.pot_summoned (m : Monster) (h : m.summoned = true) : m.pot ≤ 22 + 4 * m.xyzMats.length := by
+  have := m.reserve_le
+  have := m.onceReserve_le
+  have : 5 * (m.spec.maxAttacks - m.attacks) ≤ 10 := by
+    unfold MonsterSpec.maxAttacks
+    split <;> omega
+  simp only [Monster.pot, h, Bool.true_or, ↓reduceIte]
+  omega
+
+/-- 通常召唤的怪兽：它自己 4，最多 2 次攻击，起动效果留着的 4；「通常召唤成功时」的效果诱发的话，
+诱发效果不再留着预算，诱发了的效果最多 26（从墓地特殊召唤的效果），否则诱发效果留着的最多 4 -/
 theorem Monster.summon_pot (m : Monster) (side : Side) (h : m.summoned = true) :
-    m.pot + 4 * (if m.pos == .attack then (m.fires side .normalSummon).length else 0) ≤
-      22 + 4 * m.xyzMats.length := by
-  have hr : m.reserve + 4 * (if m.pos == .attack then (m.fires side .normalSummon).length else 0) ≤ 4 := by
+    m.pot + (if m.pos == .attack then pendWeight (m.fires side .normalSummon) else 0) ≤
+      44 + 4 * m.xyzMats.length := by
+  have hr : m.reserve + (if m.pos == .attack then pendWeight (m.fires side .normalSummon) else 0) ≤ 26 := by
     unfold Monster.reserve Monster.fires
     cases ht : m.spec.trigger with
     | none => simp
     | some t =>
       simp only
-      cases hp : m.pos <;> cases hw : t.when <;> simp [TrigWhen.firesOn] <;> (try split) <;> simp_all
+      have := Pend.weight_le
+      split <;> rename_i hw <;> simp only [hw, TrigWhen.firesOn, Bool.and_false, Bool.false_eq_true,
+        ↓reduceIte, pendWeight_nil] <;> (repeat' split) <;> simp_all
   have : 5 * (m.spec.maxAttacks - m.attacks) ≤ 10 := by
     unfold MonsterSpec.maxAttacks
     split <;> omega
@@ -319,12 +446,6 @@ theorem potential_updateAt (f : Monster → Monster) {l : List Monster} {i : Nat
       simp only [updateAt, potential_cons]
       have := ih hm
       omega
-
-/-- 这回合上场的怪兽不能改变表示形式：它自己 4，最多 2 次攻击，再加上诱发效果、起动效果留着的 4 + 4，
-再加上超量素材每个 4 -/
-theorem Monster.pot_summoned (m : Monster) (h : m.summoned = true) : m.pot ≤ 22 + 4 * m.xyzMats.length := by
-  have := m.summon_pot .mine h
-  omega
 
 /-- 离场的怪兽：留下的潜力加上诱发的效果，不超过原来的潜力 -/
 theorem potential_filter_fires (l : List Monster) (pred : Monster → Bool) (F : Monster → List Pend)
@@ -466,8 +587,8 @@ theorem segoc_length (l : List Pend) : (segoc l).length = l.length := by
     simp only [segoc, List.length_append] at ih ⊢
     cases hopt : p.optional <;> cases hw : p.who <;> simp [hopt, hw] <;> omega
 
-theorem State.addPending_core (s : State) (ps : List Pend) : (s.addPending ps).core = s.core + 4 * ps.length := by
-  simp only [State.addPending, State.core, segoc_length, List.length_append, State.battleBudget]
+theorem State.addPending_core (s : State) (ps : List Pend) : (s.addPending ps).core = s.core + pendWeight ps := by
+  simp only [State.addPending, State.core, pendWeight_segoc, pendWeight_append, State.battleBudget]
   omega
 
 theorem State.toGrave_core (s : State) (side : Side) (ms : List Monster) (b : Bool) :
@@ -478,6 +599,10 @@ theorem State.toGrave_core (s : State) (side : Side) (ms : List Monster) (b : Bo
   rw [State.addPending_core,
     State.modifyPlayer_core_eq _ _ _ (fun p => (Player.put_weight _ _ _).trans (Player.put_weight p _ _)),
     State.modifyPlayer_core_eq _ _ _ (fun p => (Player.put_weight _ _ _).trans (Player.put_weight p _ _))]
+  congr 1
+  split
+  · simp
+  · exact pendWeight_toGrave side ms
 
 theorem State.dropMonsters_core (s : State) (side : Side) (pred : Monster → Bool) (b : Bool) :
     (s.dropMonsters side pred b).core ≤ s.core := by
@@ -577,7 +702,7 @@ theorem State.flipTo_core (s : State) (side : Side) (id : Nat) (pos : Position) 
     split
     · rename_i hfd
       have hfd : m.pos = .faceDown := by simpa using hfd
-      rw [State.addPending_core]
+      rw [State.addPending_core, Monster.fires_weight _ _ _ (by decide)]
       exact key _ (m.flip_pot side pos hfd hp)
     · exact Nat.le_trans (Nat.le_add_right _ 0) (key 0 (Nat.le_trans (Nat.le_of_eq (Nat.add_zero _))
         (m.pos_pot pos hp)))
@@ -635,7 +760,7 @@ theorem State.core_battleDestroy {s : State} {side : Side} {id k : Nat} (h : s.c
 
 /-- 错过时点：诱发了的效果变少 -/
 theorem State.missTiming_core (s : State) : s.missTiming.core ≤ s.core := by
-  have := List.length_filter_le (fun p => !p.misses) s.pending
+  have := pendWeight_filter_le s.pending (fun p => !p.misses)
   simp only [State.missTiming, State.core, State.battleBudget]
   omega
 
@@ -650,8 +775,9 @@ macro_rules
       | with_reducible exact Nat.le_refl _
       | with_reducible exact Nat.le_add_right _ _
       | with_reducible refine State.core_modifyPlayer (fun p => by
-          with_unfolding_all first
-            | exact Player.draw_weight p _ | exact Player.put_weight p _ _ | rfl) ?_
+          first
+            | with_reducible exact Player.draw_weight p _ | with_reducible exact Player.put_weight p _ _
+            | with_unfolding_all rfl) ?_
       | with_reducible refine State.core_flipTo (by decide) ?_
       | with_reducible refine State.core_removeMonsters ?_
       | with_reducible refine State.core_removeSpellTraps ?_
@@ -697,11 +823,32 @@ theorem length_erase_of_contains {l : List Card} {c : Card} (h : l.contains c = 
   have := List.length_pos_of_mem hm
   omega
 
-/-- 从卡组、手卡特殊召唤：卡离开卡组或手卡（-26），怪兽最多 +22 -/
+/-- 从卡组、手卡特殊召唤：卡离开卡组或手卡（-26），怪兽最多 +22，预算不增加；
+从墓地特殊召唤（只有效果写着可以从墓地的时候）：墓地的卡不计入预算，怪兽最多 +22 -/
 theorem State.summonCard_core (s : State) (who : Side) (fd : SummonFrom) (f : CardFilter) (pos : Option Position)
-    (r : Option Ref) : (s.resolve who (.summonCard fd f pos) r).core ≤ s.core := by
-  rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fromDeck, c, d⟩ <;>
-    simp only [State.resolve] <;> try exact Nat.le_refl _
+    (r : Option Ref) : (s.resolve who (.summonCard fd f pos) r).core ≤ s.core + (if fd.fromGrave then 22 else 0) := by
+  rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fromDeck, c, d⟩ | ⟨fi, hs, fs, fdef, fz⟩ |
+      ⟨gi, gc, gd⟩ <;>
+    simp only [State.resolve] <;> try exact Nat.le_add_right _ _
+  rotate_left
+  · split
+    · rename_i c' spec hg hk
+      split
+      · rename_i hcond
+        simp only [Bool.and_eq_true] at hcond
+        simp only [hcond.1.1, ↓reduceIte]
+        have hm := Monster.pot_summoned
+          ({ id := s.nextId, name := gc.name, spec := spec, series := gc.series,
+             pos := (if gd then .defense else .attack), summoned := true } : Monster) rfl
+        simp only [List.length_nil, Nat.mul_zero, Nat.add_zero] at hm
+        refine State.core_nextId ?_
+        cases who <;>
+          simp only [State.core, State.modifyPlayer, Player.weight, potential_append,
+            State.battleBudget] at hm ⊢ <;>
+          simp only [potential, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil] at hm ⊢ <;> omega
+      · exact Nat.le_add_right _ _
+    · exact Nat.le_add_right _ _
+  refine Nat.le_trans ?_ (Nat.le_add_right _ _)
   split
   · rename_i spec hk
     have hm := Monster.pot_summoned
@@ -811,7 +958,10 @@ set_option maxHeartbeats 4000000 in
 theorem State.resolveSafe_core (s : State) (who : Side) (e : Effect) (r : Option Ref) (he : e.safe = true) :
     (s.resolve who e r).core ≤ s.core := by
   cases e with
-  | summonCard fd f pos => exact State.summonCard_core _ _ _ _ _ _
+  | summonCard fd f pos =>
+    have := State.summonCard_core s who fd f pos r
+    simp only [Effect.safe, Bool.not_eq_eq_eq_not, Bool.not_true] at he
+    simpa [he] using this
   | search f lock => exact State.search_core _ _ _ _ _
   | fusion f h => exact State.fusion_core _ _ _ _ _
   | toFaceDown => simp [Effect.safe] at he
@@ -876,6 +1026,9 @@ theorem State.resolve_core (s : State) (who : Side) (e : Effect) (r : Option Ref
           core_le
         · core_le
       · core_le
+    | summonCard fd f pos =>
+      have := State.summonCard_core s who fd f pos r
+      split at this <;> omega
     | _ => simp [Effect.safe] at he
   · exact Nat.le_trans (State.resolveSafe_core s who e r he) (Nat.le_add_right _ _)
 
@@ -915,39 +1068,45 @@ theorem State.core_settle {t s : State} {l : Link} {k : Nat} (h : t.core ≤ k) 
     · exact State.core_finishLink h
   · exact h
 
-/-- 诱发效果都是「安全」的效果 -/
-theorem TrigEffect.safe (te : TrigEffect) : te.toEffect.safe = true := by
+theorem TrigEffect.toEffect_safe (te : TrigEffect) : te.toEffect.safe = te.safe := by
   cases te <;> rfl
 
-/-- 诱发效果的结算：只有「安全」的效果，预算不会增加 -/
-theorem State.resolveTrig_core (s : State) (who : Side) (te : TrigEffect) (r : Option Ref) :
-    (s.resolve who te.toEffect r).core ≤ s.core :=
-  State.resolveSafe_core s who _ r te.safe
+theorem IgnEffect.eval_safe (e : IgnEffect) (atk : Nat) (h : e.safe = true) : (e.eval atk).safe = true := by
+  cases e <;> simp_all [IgnEffect.eval, IgnEffect.safe, TrigEffect.safe]
 
-/-- 一环的效果处理：「安全」的效果、诱发效果、起动效果（1）不会增加预算，其他效果（23）最多让预算增加 22 -/
+/-- 「安全」的诱发效果的结算：预算不会增加 -/
+theorem State.resolveTrig_core (s : State) (who : Side) (te : TrigEffect) (r : Option Ref) (h : te.safe = true) :
+    (s.resolve who te.toEffect r).core ≤ s.core :=
+  State.resolveSafe_core s who _ r (by rw [TrigEffect.toEffect_safe]; exact h)
+
+/-- 一环的效果处理：「安全」的一环（1）不会增加预算，其他的（23）最多让预算增加 22 -/
 theorem State.resolveBody_core (s : State) (neg : List Nat) (pos : Nat) (l : Link) :
-    (s.resolveBody neg pos l).1.core + 1 ≤ s.core + (if l.trig.isSome || l.effect.safe then 1 else 23) := by
+    (s.resolveBody neg pos l).1.core + 1 ≤ s.core + 1 + 22 * (!l.safe).toNat := by
   unfold State.resolveBody
   split
   · have := State.core_finishLink (l := l) (Nat.le_refl s.core)
     dsimp only
-    split <;> omega
+    omega
   · split
     · rename_i e he
-      simp only [he, Option.isSome_some, Bool.true_or, ↓reduceIte]
-      have := State.resolveTrig_core s l.who e l.ref
-      omega
+      simp only [Link.safe, he]
+      cases hs : e.safe
+      · have := State.resolve_core s l.who e.toEffect l.ref
+        simp only [Bool.not_false, Bool.toNat_true]
+        omega
+      · have := State.resolveTrig_core s l.who e l.ref hs
+        simp only [Bool.not_true, Bool.toNat_false]
+        omega
     · rename_i he
-      simp only [he, Option.isSome_none, Bool.false_or]
+      simp only [Link.safe, he]
       split
       · rename_i bribe k victim mon _ _
         have hd : (if bribe = true then s.modifyPlayer victim (·.draw 1) else s).core ≤ s.core := by
           split
           · exact State.core_modifyPlayer (fun p => Player.draw_weight p _) (Nat.le_refl _)
           · exact Nat.le_refl _
-        have h1 : 1 ≤ (if l.effect.safe = true then 1 else 23) := by split <;> omega
         have key : ∀ t : State, t.core ≤ s.core →
-            (t.finishLink l).core + 1 ≤ s.core + (if l.effect.safe = true then 1 else 23) :=
+            (t.finishLink l).core + 1 ≤ s.core + 1 + 22 * (!l.effect.safe).toNat :=
           fun t ht => by have := State.core_finishLink (l := l) ht; omega
         dsimp only
         apply key
@@ -958,14 +1117,14 @@ theorem State.resolveBody_core (s : State) (neg : List Nat) (pos : Nat) (l : Lin
         cases hs : l.effect.safe
         · have := State.core_settle (t := s.resolve l.who l.effect l.ref) (s := s) (l := l)
             (State.resolve_core s l.who l.effect l.ref)
-          simp only [Bool.false_eq_true, ↓reduceIte]
+          simp only [Bool.not_false, Bool.toNat_true]
           omega
         · have := State.core_settle (t := s.resolve l.who l.effect l.ref) (s := s) (l := l)
             (State.resolveSafe_core s l.who l.effect l.ref hs)
-          simp only [↓reduceIte]
+          simp only [Bool.not_true, Bool.toNat_false]
           omega
 
-/-- 结算一环：离开连锁（至少 -1）；代价诱发的效果从这一环（每个 4）变成诱发了的效果（每个 4） -/
+/-- 结算一环：离开连锁（至少 -1）；代价诱发的效果从这一环变成诱发了的效果（`Pend.weight` 不变） -/
 theorem State.resolveLink_core (s : State) (neg : List Nat) (pos : Nat) (l : Link) :
     (s.resolveLink neg pos l).1.core + 1 ≤ s.core + l.weight := by
   unfold State.resolveLink Link.weight
@@ -1235,14 +1394,15 @@ theorem State.pass_budget {s x : State} (hr : s.resolving = none) (hp : s.pendin
           Bool.and_self, Bool.false_eq_true, ↓reduceIte]
       omega
 
-/-- 处理一个诱发了的效果：少了一个（-4），连锁最多多一环（+1），窗口重新开始（最多 +2） -/
+/-- 处理一个诱发了的效果：少了一个（-4，从墓地特殊召唤的 -26），连锁最多多一环（+1，从墓地特殊召唤的 +23），
+窗口重新开始（最多 +2） -/
 theorem State.pendStep_budget {s x : State} {p : Pend} {ps : List Pend} {a : Action}
     (hp : s.pending = p :: ps) (h : s.pendStep p ps a = some x) : x.budget < s.budget := by
   have hs : s.budget = s.core + chainWeight s.chain := by
     simp [State.budget, State.windowBudget, hp]
     split <;> simp
-  have hcore : s.core = s.me.weight + s.opp.weight + 3 * s.phase.rank + s.battleBudget + 4 * (ps.length + 1) := by
-    simp [State.core, hp]
+  have hcore : s.core = s.me.weight + s.opp.weight + 3 * s.phase.rank + s.battleBudget + pendWeight (p :: ps) := by
+    simp only [State.core, hp]
   have hafter : ∀ t : State, t.afterPend.budget ≤ t.core + chainWeight t.chain + 2 := by
     intro t
     have := State.windowBudget_le t.afterPend
@@ -1255,15 +1415,17 @@ theorem State.pendStep_budget {s x : State} {p : Pend} {ps : List Pend} {a : Act
     simp only [State.pendStep] at h
     split at h
     · rename_i q hq
-      have hlen := List.length_eraseIdx_of_lt (lt_length_of_getElem? hq)
+      have he := pendWeight_eraseIdx hq
+      have hq4 : 1 + 22 * (!q.effect.safe).toNat + 2 < q.weight := by
+        unfold Pend.weight
+        omega
       split at h
       · split at h
         · simp only [Option.some.injEq] at h
           subst h
           refine Nat.lt_of_le_of_lt (hafter _) ?_
-          simp only [List.length_cons] at hlen
           simp only [State.core, State.battleBudget, chainWeight, List.map_cons, List.sum_cons, Link.weight,
-            Option.isSome_some, Bool.true_or, ↓reduceIte, hlen, List.length_nil] at hcore hs ⊢
+            Link.safe, pendWeight_nil, Nat.add_zero] at hcore hs ⊢
           omega
         · contradiction
       · contradiction
@@ -1274,7 +1436,8 @@ theorem State.pendStep_budget {s x : State} {p : Pend} {ps : List Pend} {a : Act
     · simp only [Option.some.injEq] at h
       subst h
       refine Nat.lt_of_le_of_lt (hafter _) ?_
-      simp only [State.core, State.battleBudget] at hcore hs ⊢
+      have := p.weight_ge
+      simp only [State.core, State.battleBudget, pendWeight_cons] at hcore hs ⊢
       omega
     · contradiction
   | _ => simp [State.pendStep] at h
@@ -1357,8 +1520,9 @@ theorem State.pushLink_budget (s : State) (fromHand : Bool) (i : Nat) (c : Card)
       simp only [State.core, State.modifyPlayer, State.player, State.battleBudget] at hp ⊢ <;> omega
   have hch : chainWeight (s.pushLink fromHand i c e r src d).chain ≤ 23 + chainWeight s.chain := by
     unfold State.pushLink
-    simp only [chainWeight, Link.weight, List.map_cons, List.sum_cons, List.length_nil]
-    split <;> omega
+    simp only [chainWeight, Link.weight, Link.safe, List.map_cons, List.sum_cons, pendWeight_nil]
+    have := Bool.toNat_le (!e.safe)
+    omega
   simp only [State.budget]
   omega
 
@@ -1418,7 +1582,9 @@ theorem State.normalSummon_budget {s x : State} {i : Nat} {ts : List Nat} {pos :
   rw [State.open_budget hw]
   unfold State.normalSummon at h
   split at h
-  · cases hc : s.me.hand[i]? with
+  · rename_i hns
+    have hns : s.me.normalSummoned = false := by simp_all
+    cases hc : s.me.hand[i]? with
     | none => simp [hc] at h
     | some c =>
       rw [hc] at h
@@ -1436,8 +1602,9 @@ theorem State.normalSummon_budget {s x : State} {i : Nat} {ts : List Nat} {pos :
           let s1 := s.modifyPlayer .mine fun p =>
             { p with hand := p.hand.eraseIdx i, monsters := dropIdxs ts p.monsters,
                      normalSummoned := true }
-          have h1 : s1.core + 26 + 4 * ((pickIdxs ts s.me.monsters).flatMap F).length ≤ s.core := by
-            simp only [s1, State.core, State.modifyPlayer, Player.weight, State.battleBudget]
+          have h1 : s1.core + 48 + 4 * ((pickIdxs ts s.me.monsters).flatMap F).length ≤ s.core := by
+            simp only [s1, State.core, State.modifyPlayer, Player.weight, State.battleBudget, hns,
+              Bool.not_true, Bool.not_false, Bool.toNat_true, Bool.toNat_false]
             omega
           let s2 := ((s1.toGrave .mine (pickIdxs ts s.me.monsters) false).detach
             (SetCard.attachedTo ((pickIdxs ts s.me.monsters).map Monster.id))).missTiming
@@ -1509,7 +1676,7 @@ theorem State.changePosition_budget {s x : State} {i : Nat} (hw : s.window = non
       · rename_i hpos
         simp only [hpos, ↓reduceIte] at h1
         have := State.openWindow_budget (s1.addPending (m.fires .mine .flipSummon)) (.summoned m.id true)
-        rw [State.addPending_core] at this
+        rw [State.addPending_core, Monster.fires_weight _ _ _ (by decide)] at this
         have hch' : (s1.addPending (m.fires .mine .flipSummon)).chain = s.chain := rfl
         rw [hch'] at this
         omega
@@ -1758,10 +1925,10 @@ theorem State.ignite_budget {s x : State} {i : Nat} {ts : List Nat} {t : Option 
                 (updateAt g.use (updateAt (Monster.dropMats (g.cost.detachIdxs ts)) s.me.monsters i) i)).length +
                 4 * (pickIdxs (g.cost.detachIdxs ts) m.xyzMats).length + (if g.perCopy then 4 else 0) := by
               have hok' := hok.1.1.1.1.1.2
-              simp only [IgnAbility.ok, Bool.or_eq_true] at hok'
+              simp only [IgnAbility.ok, Bool.and_eq_true, Bool.or_eq_true] at hok'
               have hL : (updateAt g.use (updateAt (Monster.dropMats (g.cost.detachIdxs ts)) s.me.monsters i) i).length =
                   s.me.monsters.length := by rw [length_updateAt, length_updateAt]
-              rcases hok' with (ho | hc) | hc
+              rcases hok'.1 with (ho | hc) | hc
               · simp [ho]
               · have := State.ignCost_pos _ hm hL hok.2 (by simp [hc])
                 omega
@@ -1770,13 +1937,18 @@ theorem State.ignite_budget {s x : State} {i : Nat} {ts : List Nat} {t : Option 
             have hch : (s.payIgn i g ts).chain = s.chain := by
               unfold State.payIgn
               rw [State.payCost_chain, State.detachMats_chain]
+            have hes : ∀ atk, (g.effect.eval atk).safe = true := by
+              have hok' := hok.1.1.1.1.1.2
+              simp only [IgnAbility.ok, Bool.and_eq_true] at hok'
+              exact fun atk => IgnEffect.eval_safe _ _ hok'.2
             generalize s.payIgn i g ts = s3 at hp hch ⊢
-            have hf := List.length_filter_le (fun p => !p.misses) s3.pending
+            have hf := pendWeight_filter_le s3.pending (fun p => !p.misses)
             have hwb : (if (([] : List Pend).isEmpty && s3.resolving.isNone) = true then
                 (if ((0 : Nat) == 0) = true then 2 else 1) else 0) ≤ 2 := by
               split <;> simp
             simp only [State.budget, State.windowBudget, State.core, State.battleBudget, chainWeight, List.map_cons,
-              List.sum_cons, Link.weight, Option.isSome_some, Bool.true_or, ↓reduceIte, List.length_nil, hch] at hp ⊢
+              List.sum_cons, Link.weight, Link.safe, hes, Bool.not_true, Bool.toNat_false, Nat.mul_zero,
+              Nat.add_zero, pendWeight_nil, hch] at hp ⊢
             omega
           · contradiction
         · contradiction
@@ -1839,13 +2011,13 @@ theorem State.quickEffect_budget {s x : State} {i : Nat} {t : Option Target} {ds
               omega
             have hwb0 : 0 ≤ s.windowBudget := Nat.zero_le _
             generalize s.payQuick s.priority i q ds = s3 at hp' hch ⊢
-            have hfl := List.length_filter_le (fun p => !p.misses) s3.pending
+            have hfl := pendWeight_filter_le s3.pending (fun p => !p.misses)
             have hwb : (if (([] : List Pend).isEmpty && s3.resolving.isNone) = true then
                 (if ((0 : Nat) == 0) = true then 2 else 1) else 0) ≤ 2 := by
               split <;> simp
             simp only [State.budget, State.windowBudget, State.core, State.battleBudget, chainWeight, List.map_cons,
-              List.sum_cons, Link.weight, Option.isSome_none, Bool.false_or, hsafe, ↓reduceIte, List.length_nil,
-              hch] at hp' ⊢
+              List.sum_cons, Link.weight, Link.safe, hsafe, Bool.not_true, Bool.toNat_false, Nat.mul_zero,
+              Nat.add_zero, pendWeight_nil, hch] at hp' ⊢
             omega
           · contradiction
         · contradiction

@@ -53,6 +53,11 @@ import YuGiOh.TurnBound
   「从手卡或卡组」（网络小龙、三轮车人、紧急瞬间移动）能选的正好是两边能选的合起来（`State.choiceRef_handOrDeck`），
   哪一边有可以选的卡就必须选（`State.canChoose_handOrDeck`）；选了手卡的那张离开手卡、卡组不变，
   选了卡组的那张离开卡组、手卡不变（`State.resolve_summonCard`）。
+  写着「墓地」的（迅捷河狸「从卡组或墓地」、黑魔术的帷幕「从手卡或墓地」）才能选自己墓地的怪兽（`State.choiceRef_gy`），
+  没写的选不到；「从卡组或墓地」选不到手卡，「从手卡或墓地」选不到卡组（`State.choiceRef_grave_zone`）；
+  选到的墓地的卡满足条件、能特殊召唤、不是连接怪兽（`State.pickGrave_spec`、`State.pickGrave_link`），
+  结算时离开墓地，卡组、手卡不变（`State.resolve_summonGrave`）。会从墓地特殊召唤的诱发效果只在通常召唤成功时诱发
+  （`State.fires_grave_normalSummon`），怪兽的起动效果不能从墓地特殊召唤（`IgnAbility.ok_safe`）。
 * **错过时点**：错过时点的只有「……时，可以……」的选发效果（`State.mem_missTiming`），必发效果不会错过时点
   （`State.mandatory_no_miss`）；解放召唤时解放的怪兽送去墓地之后才召唤，它们的「……时，可以……」错过时点，
   之后还能错过时点的只有召唤的怪兽自己的「召唤成功时，可以……」（`State.normalSummon_misses`）。
@@ -516,13 +521,21 @@ theorem State.resolve_frame (s : State) (who : Side) (e : Effect) (r : Option Re
   | destroySpellTraps a b =>
     cases a <;> cases b <;> simp only [State.resolve, ↓reduceIte, Bool.false_eq_true] <;> frame_tac
   | summonCard fd f pos =>
-    rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fromDeck, c, d⟩ <;>
+    rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fromDeck, c, d⟩ | ⟨fi, hs, fs, fdef, fz⟩ |
+        ⟨gi, gc, gd⟩ <;>
       simp only [State.resolve] <;> try frame_tac
-    split
-    · cases fromDeck <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> split <;> (try frame_tac) <;>
-        rename_i hok <;> simp only [Bool.and_eq_true, decide_eq_true_eq] at hok <;>
-        exact State.Frame.summonCard hok.2 rfl (fun p => ⟨rfl, rfl, rfl⟩)
-    · frame_tac
+    · split
+      · cases fromDeck <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> split <;> (try frame_tac) <;>
+          rename_i hok <;> simp only [Bool.and_eq_true, decide_eq_true_eq] at hok <;>
+          exact State.Frame.summonCard hok.2 rfl (fun p => ⟨rfl, rfl, rfl⟩)
+      · frame_tac
+    · split
+      · split
+        · rename_i hok
+          simp only [Bool.and_eq_true, decide_eq_true_eq] at hok
+          exact State.Frame.summonCard hok.2 rfl (fun p => ⟨rfl, rfl, rfl⟩)
+        · frame_tac
+      · frame_tac
   | search f lock =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨_ | _, c, d⟩ <;>
       simp only [State.resolve] <;> try frame_tac
@@ -2979,7 +2992,7 @@ theorem State.choiceRef_wrong_zone (s : State) (who : Side) (f : CardFilter) (po
     (d : Bool) :
     s.choiceRef who (.summonCard .hand f pos) (some (.deck i d)) = none ∧
       s.choiceRef who (.summonCard .deck f pos) (some (.hand i d)) = none := by
-  simp [State.choiceRef, SummonFrom.allows]
+  simp [State.choiceRef, SummonFrom.hand, SummonFrom.deck]
 
 /-- **「从手卡或卡组」**（网络小龙、三轮车人、紧急瞬间移动）：能选的正好是「从手卡」能选的和「从卡组」能选的合起来。
 选手卡的一张和从手卡特殊召唤一样，选卡组的一张和从卡组特殊召唤一样 -/
@@ -2987,8 +3000,8 @@ theorem State.choiceRef_handOrDeck (s : State) (who : Side) (f : CardFilter) (po
     (t : Option Target) :
     s.choiceRef who (.summonCard .handOrDeck f pos) t =
       (s.choiceRef who (.summonCard .hand f pos) t).or (s.choiceRef who (.summonCard .deck f pos) t) := by
-  rcases t with _ | ⟨_, _⟩ | ⟨_, _, _⟩ | ⟨_, _⟩ | ⟨_, _⟩ | ⟨_, _⟩ | ⟨_, _, _, _, _⟩ <;>
-    simp [State.choiceRef, SummonFrom.allows]
+  rcases t with _ | t <;> (try cases t) <;>
+    simp [State.choiceRef, SummonFrom.hand, SummonFrom.deck, SummonFrom.handOrDeck]
 
 /-- 所以手卡、卡组哪一边有可以选的卡，「从手卡或卡组」就有可以选的卡（结算时必须选：`State.choose_none`） -/
 theorem State.canChoose_handOrDeck (s : State) (who : Side) (f : CardFilter) (pos : Option Position) :
@@ -3017,6 +3030,86 @@ theorem State.resolve_summonCard (s : State) (who : Side) (src : SummonFrom) (f 
            summoned := true }] := by
   simp only [State.resolve, hk, hc, hroom, decide_true, Bool.and_self, ↓reduceIte]
   cases fromDeck <;> cases who <;> simp [State.modifyPlayer, State.player]
+
+/-! ## 从卡组或墓地、从手卡或墓地特殊召唤 -/
+
+/-- **选墓地的卡**：特殊召唤的效果写着「墓地」（迅捷河狸「从卡组或墓地」、黑魔术的帷幕「从手卡或墓地」）才能选
+自己墓地的卡，选的是墓地里第 `i` 张满足条件的、能特殊召唤的怪兽 -/
+theorem State.choiceRef_gy (s : State) (who : Side) (src : SummonFrom) (f : CardFilter) (pos : Option Position)
+    (i : Nat) (d : Bool) :
+    s.choiceRef who (.summonCard src f pos) (some (.gy i d)) =
+      if src.fromGrave then s.pickGrave who f pos i d else none := rfl
+
+/-- 没写「墓地」的（「从手卡」「从卡组」「从手卡或卡组」）选不到墓地的卡；「从卡组或墓地」选不到手卡，
+「从手卡或墓地」选不到卡组 -/
+theorem State.choiceRef_grave_zone (s : State) (who : Side) (f : CardFilter) (pos : Option Position) (i : Nat)
+    (d : Bool) :
+    s.choiceRef who (.summonCard .hand f pos) (some (.gy i d)) = none ∧
+      s.choiceRef who (.summonCard .deck f pos) (some (.gy i d)) = none ∧
+      s.choiceRef who (.summonCard .handOrDeck f pos) (some (.gy i d)) = none ∧
+      s.choiceRef who (.summonCard .deckOrGrave f pos) (some (.hand i d)) = none ∧
+      s.choiceRef who (.summonCard .handOrGrave f pos) (some (.deck i d)) = none := by
+  simp [State.choiceRef, SummonFrom.hand, SummonFrom.deck, SummonFrom.handOrDeck, SummonFrom.deckOrGrave,
+    SummonFrom.handOrGrave]
+
+/-- 选到的墓地的卡满足条件、能特殊召唤、不是连接怪兽（连接怪兽要选放在哪一格，这里不能选；死者苏生可以），
+表示形式是效果允许的，自己的主要怪兽区还有空位 -/
+theorem State.pickGrave_spec {s : State} {who : Side} {f : CardFilter} {pos : Option Position} {i : Nat}
+    {d : Bool} {r : Ref} (h : s.pickGrave who f pos i d = some r) :
+    ∃ c, (s.player who).grave[i]? = some c ∧ r = .gy i c d ∧ f.matches c = true ∧ c.canSpecial = true ∧
+      c.isLink = false ∧ Position.allows pos d = true ∧ mainCount (s.player who).monsters < maxMonsters := by
+  unfold State.pickGrave at h
+  cases hc : (s.player who).grave[i]? with
+  | none => simp only [hc] at h; cases h
+  | some c =>
+    simp only [hc] at h
+    split at h
+    · rename_i hok
+      simp only [Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq] at hok
+      obtain ⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩ := hok
+      exact ⟨c, rfl, (Option.some.inj h).symm, h1, h2, h3, h4, h5⟩
+    · cases h
+
+/-- 所以墓地里的连接怪兽选不到 -/
+theorem State.pickGrave_link (s : State) (who : Side) (f : CardFilter) (pos : Option Position) (i : Nat)
+    (d : Bool) {c : Card} (hc : (s.player who).grave[i]? = some c) (hl : c.isLink = true) :
+    s.pickGrave who f pos i d = none := by
+  cases h : s.pickGrave who f pos i d with
+  | none => rfl
+  | some r =>
+    obtain ⟨c', hc', -, -, -, hl', -⟩ := State.pickGrave_spec h
+    rw [hc] at hc'
+    cases hc'
+    rw [hl] at hl'
+    cases hl'
+
+/-- **从墓地特殊召唤的结算**：选了墓地第 `i` 张的话，那张卡离开墓地，卡组、手卡不变，
+怪兽放在自己怪兽区的最后 -/
+theorem State.resolve_summonGrave (s : State) (who : Side) (src : SummonFrom) (f : CardFilter)
+    (pos : Option Position) (i : Nat) (c : Card) (d : Bool) {spec : MonsterSpec}
+    (hk : c.kind = .monster spec) (hsrc : src.fromGrave = true) (hc : (s.player who).grave[i]? = some c)
+    (hroom : mainCount (s.player who).monsters < maxMonsters) :
+    let p := (s.resolve who (.summonCard src f pos) (some (.gy i c d))).player who
+    p.grave = (s.player who).grave.eraseIdx i ∧ p.deck = (s.player who).deck ∧ p.hand = (s.player who).hand ∧
+      p.monsters = (s.player who).monsters ++
+        [{ id := s.nextId, name := c.name, spec, series := c.series, pos := if d then .defense else .attack,
+           summoned := true }] := by
+  simp only [State.resolve, hk, hc, hsrc, hroom, beq_self_eq_true, decide_true, Bool.and_self, ↓reduceIte]
+  cases who <;> simp [State.modifyPlayer, State.player]
+
+/-- **从墓地特殊召唤的诱发效果只在通常召唤时诱发**：怪兽诱发的效果如果会从墓地特殊召唤（迅捷河狸），
+那一定是通常召唤成功时诱发的。其余时候（特殊召唤、反转、送去墓地……）诱发的效果都不从墓地特殊召唤，
+所以不会一直从墓地特殊召唤下去 -/
+theorem State.fires_grave_normalSummon (m : Monster) (side : Side) (ev : TrigEvent) (p : Pend)
+    (hp : p ∈ m.fires side ev) (hs : p.effect.safe = false) : ev = .normalSummon := by
+  refine Classical.byContradiction fun hev => ?_
+  rw [Monster.fires_safe m side ev hev p hp] at hs
+  cases hs
+
+/-- 怪兽的起动效果不能从墓地特殊召唤（`IgnAbility.ok`） -/
+theorem IgnAbility.ok_safe {g : IgnAbility} (h : g.ok = true) : g.effect.safe = true := by
+  simp only [IgnAbility.ok, Bool.and_eq_true] at h
+  exact h.2
 
 /-! ## 丢弃手卡的代价、叠返和魔法干扰阵 -/
 

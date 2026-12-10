@@ -16,7 +16,7 @@ import YuGiOh.Basic
 * 有优先权的一方还可以发动自己场上表侧表示的怪兽的**诱发即时效果**（`State.quickEffect`，咒文速度 2）：
   开放状态下只有回合玩家能发动，响应窗口里双方都可以；代价在发动时支付（`State.payCost`，和起动效果共用）；
 * 宣言攻击之后：攻击宣言的窗口关闭时，攻击还能继续的话打开伤害计算前的窗口，这个窗口关闭时进行伤害计算；
-* 连锁结算到检索、从卡组（手卡，或者手卡或卡组）特殊召唤的一环时停下来（`resolving`），由那一环的控制者选卡（`Action.choose`），
+* 连锁结算到检索、从卡组（手卡、墓地，或者其中写着的几处）特殊召唤的一环时停下来（`resolving`），由那一环的控制者选卡（`Action.choose`），
   选的卡要满足效果的条件（`CardFilter.matches`：怪兽的条件只有怪兽卡满足，「「元素英雄」怪兽」只有那个系列的怪兽满足，
   「「卡通」卡」是那个系列的任何卡，包括魔法陷阱卡，「场地魔法」「「宝玉」魔法·陷阱卡」「通常陷阱」这样的条件只有那种卡满足，
   「除了……以外」的卡名不能选），
@@ -56,11 +56,16 @@ def TrigWhen.firesOn : TrigWhen → TrigEvent → Bool
   | .toGrave, .toGrave _ => true
   | _, _ => false
 
+/-- 收录的诱发效果：结算时会让局面「变大」的（从墓地特殊召唤，`TrigEffect.safe` 不成立）只收录
+「这张卡通常召唤成功时」诱发的（迅捷河狸）。一回合只能通常召唤一次，所以这样的效果一回合最多诱发一次
+（见 `TurnBound.lean`）。不是这样的诱发效果不会诱发 -/
+def TrigAbility.ok (t : TrigAbility) : Bool := t.effect.safe || t.when == .summoned false
+
 /-- `side` 一方的怪兽 `m` 在 `ev` 时诱发的效果。离场时诱发的效果在墓地里发动，由持有者发动。 -/
 def Monster.fires (m : Monster) (side : Side) (ev : TrigEvent) : List Pend :=
   match m.spec.trigger with
   | some t =>
-    if t.when.firesOn ev then
+    if t.ok && t.when.firesOn ev then
       let who := match ev with
         | .toGrave _ => if m.foreign then side.other else side
         | _ => side
@@ -459,6 +464,18 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
           with nextId := s.nextId + 1 }
       else s
     | _ => s
+  | .summonCard src _ _, some (.gy i c d) =>
+    let p := s.player who
+    match p.grave[i]?, c.kind with
+    | some c', .monster spec =>
+      if src.fromGrave && c' == c && decide (mainCount p.monsters < maxMonsters) then
+        let m : Monster := { id := s.nextId, name := c.name, spec, series := c.series,
+                             pos := if d then .defense else .attack,
+                             summoned := true }
+        { s.modifyPlayer who (fun p => { p with grave := p.grave.eraseIdx i, monsters := p.monsters ++ [m] })
+          with nextId := s.nextId + 1 }
+      else s
+    | _, _ => s
   | .search _ lock, some (.card true c _) =>
     if (s.player who).deck.contains c then
       s.modifyPlayer who fun p =>
@@ -513,12 +530,26 @@ def State.pickMonster (s : State) (who : Side) (fromDeck : Bool) (f : CardFilter
     else none
   | none => none
 
-/-- 结算时选卡：`who` 的效果 `e`（检索、从卡组或手卡特殊召唤）选 `t` 合法吗；合法的话返回选的卡。
-「从手卡或卡组」特殊召唤的效果，选卡组的卡（`.deck`）、手卡的卡（`.hand`）都可以 -/
+/-- 从自己墓地选第 `i` 张卡特殊召唤（`d`：守备表示）合法吗；合法的话返回选的卡。
+连接怪兽要选放在哪一格（`Card.graveZones`），这种效果不能选 -/
+def State.pickGrave (s : State) (who : Side) (f : CardFilter) (pos : Option Position) (i : Nat) (d : Bool) :
+    Option Ref :=
+  let p := s.player who
+  match p.grave[i]? with
+  | some c =>
+    if f.matches c && c.canSpecial && !c.isLink && Position.allows pos d &&
+        decide (mainCount p.monsters < maxMonsters) then
+      some (.gy i c d)
+    else none
+  | none => none
+
+/-- 结算时选卡：`who` 的效果 `e`（检索、从卡组、手卡或墓地特殊召唤）选 `t` 合法吗；合法的话返回选的卡。
+特殊召唤的效果写着的每一处都可以选：卡组的卡（`.deck`）、手卡的卡（`.hand`）、自己墓地的卡（`.gy`） -/
 def State.choiceRef (s : State) (who : Side) : Effect → Option Target → Option Ref
-  | .summonCard src f pos, some (.deck i d) => if src.allows true then s.pickMonster who true f pos i d else none
+  | .summonCard src f pos, some (.deck i d) => if src.fromDeck then s.pickMonster who true f pos i d else none
   | .summonCard src f pos, some (.hand i d) =>
-    if src.allows false then s.pickMonster who false f pos i d else none
+    if src.fromHand then s.pickMonster who false f pos i d else none
+  | .summonCard src f pos, some (.gy i d) => if src.fromGrave then s.pickGrave who f pos i d else none
   | .search f _, some (.deck i false) =>
     match (s.player who).deck[i]? with
     | some c => if f.matches c then some (.card true c false) else none
@@ -538,13 +569,14 @@ def State.fusionTargets (s : State) (who : Side) : List Target :=
         (combos (k - j) (List.range p.monsters.length)).flatMap fun fs =>
           allZones.flatMap fun z => [.fusion i hs fs false z, .fusion i hs fs true z]
 
-/-- 结算时可能选的卡：自己卡组、手卡里的每一张（特殊召唤的话，攻击表示或守备表示），以及融合召唤的选法 -/
+/-- 结算时可能选的卡：自己卡组、手卡、墓地里的每一张（特殊召唤的话，攻击表示或守备表示），以及融合召唤的选法 -/
 def State.choiceTargets (s : State) (who : Side) : List Target :=
   (List.range (s.player who).deck.length).flatMap (fun i => [.deck i false, .deck i true]) ++
     (List.range (s.player who).hand.length).flatMap (fun i => [.hand i false, .hand i true]) ++
+    (List.range (s.player who).grave.length).flatMap (fun i => [.gy i false, .gy i true]) ++
     s.fusionTargets who
 
-/-- `who` 的效果 `e` 现在有可以选的卡吗（检索、从卡组或手卡特殊召唤、融合召唤以外的效果：没有） -/
+/-- `who` 的效果 `e` 现在有可以选的卡吗（检索、从卡组、手卡或墓地特殊召唤、融合召唤以外的效果：没有） -/
 def State.canChoose (s : State) (who : Side) (e : Effect) : Bool :=
   (s.choiceTargets who).any fun t => (s.choiceRef who e (some t)).isSome
 
@@ -856,7 +888,7 @@ def State.targetInRange (s : State) : Option Target → Bool
     | some c => c.graveZones.contains z
     | none => false
   | some (.spellTrap side i) => decide (i < (s.player side).spellTraps.length)
-  | some (.deck _ _) | some (.hand _ _) | some (.fusion ..) => false
+  | some (.deck _ _) | some (.hand _ _) | some (.gy _ _) | some (.fusion ..) => false
 
 /-- 攻击的怪兽（对方是 `who` 的对手） -/
 def State.attackerRef (s : State) (who : Side) : Option (Option Ref) :=
@@ -1251,8 +1283,9 @@ def IgnCost.detachIdxs : IgnCost → List Nat → List Nat
 def IgnAbility.perCopy (g : IgnAbility) : Bool := g.once || g.nameOnce
 
 /-- 能发动的起动效果：代价里有解放或者取除超量素材，或者一回合只能发动一次。没有这样的代价、也不限次数的
-起动效果（一回合可以发动任意多次）这一阶段不收录，规则里也不能发动 -/
-def IgnAbility.ok (g : IgnAbility) : Bool := g.perCopy || g.cost.tributes || g.cost.detaches
+起动效果（一回合可以发动任意多次）这一阶段不收录，规则里也不能发动。效果结算时不能让局面「变大」
+（`IgnEffect.safe`：不能从墓地特殊召唤，见 `TurnBound.lean`） -/
+def IgnAbility.ok (g : IgnAbility) : Bool := (g.perCopy || g.cost.tributes || g.cost.detaches) && g.effect.safe
 
 /-- 取除怪兽 `m` 的第 `ds` 个超量素材作为 `n` 个超量素材的代价合法吗：编号从小到大，都是有的素材，正好 `n` 个 -/
 def Monster.detachOk (m : Monster) (n : Nat) (ds : List Nat) : Bool :=

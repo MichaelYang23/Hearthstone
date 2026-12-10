@@ -1362,6 +1362,7 @@ theorem puzzle47_wins : (puzzle47 fieldDeck 2500).Wins := by decide +kernel
 
 theorem puzzle47_lp2501 : ¬ (puzzle47 fieldDeck 2501).Wins := by decide +kernel
 
+set_option maxHeartbeats 400000 in
 /-- 没有光芒冲击的话，酸雨最好：2000；只有大地力量的话一点伤害也给不了 -/
 theorem puzzle47_no_spark :
     (puzzle47 [gaiaPower, acidicDownpour, ookazi] 2000).Wins ∧
@@ -2120,5 +2121,127 @@ theorem puzzle65_main_phase :
     ∀ t, (puzzle65 [] [chosenByTheWorldChalice] 1600).run [.activate 0 none, .pass, .pass,
       .choose (some (.deck 0 false))] = some t → ¬ t.Wins :=
   State.no_win_after (by decide +kernel)
+
+/-! # 第十九部分：从卡组或墓地、手卡或墓地特殊召唤
+
+「从卡组或墓地」（`SummonFrom.deckOrGrave`）、「从手卡或墓地」（`SummonFrom.handOrGrave`）特殊召唤的效果
+结算时还可以选自己墓地的怪兽（`.choose (some (.gy 第几张 守备表示))`，`State.choiceRef_gy`），选的是**那时**墓地里的卡；
+没写「墓地」的效果选不到墓地的卡，「从卡组或墓地」选不到手卡，「从手卡或墓地」选不到卡组（`State.choiceRef_grave_zone`）。
+墓地的卡不算在回合长度的预算里，所以会从墓地特殊召唤的诱发效果只收录「这张卡通常召唤成功时」的
+（`State.fires_grave_normalSummon`）：一回合只能通常召唤一次，特殊召唤的同名怪兽不会再诱发。 -/
+
+/-! ## 残局 66：迅捷河狸留一只给死者苏生
+
+手卡是迅捷河狸（2 星，400 攻。这张卡召唤成功时才能发动：从自己的卡组·墓地选 1 只 3 星以下的「迅捷」怪兽特殊召唤）
+和死者苏生，卡组和墓地里各有一只迅捷河狸。对手 1200 基本分，场上什么都没有。
+
+要三只迅捷河狸一起直接攻击。通常召唤迅捷河狸，效果**从卡组**拿另一只，墓地的那只留给死者苏生。
+效果拿了墓地的那只的话，死者苏生就没有对象了（对手的墓地也是空的），只有两只（800）。
+第二只迅捷河狸在手卡的话也不行：效果不能从手卡特殊召唤。 -/
+
+def puzzle66 (hand deck grave : List Card) (lp : Nat) : State :=
+  State.setup { hand := nimbleBeaver :: hand, deck, grave } { lp }
+
+/-- 通常召唤迅捷河狸；发动效果，从卡组特殊召唤另一只；死者苏生把墓地的那只特殊召唤；三只直接攻击 -/
+theorem puzzle66_line :
+    (puzzle66 [monsterReborn] [nimbleBeaver] [nimbleBeaver] 1200).isLethal [.summon 0 [], .trigger 0 none,
+      .pass, .pass, .choose (some (.deck 0 false)), .activate 0 (some (.grave .mine 0)), .pass, .pass,
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass,
+      .attack 1 none, .pass, .pass, .pass, .pass, .attack 2 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle66_wins : (puzzle66 [monsterReborn] [nimbleBeaver] [nimbleBeaver] 1200).Wins := by decide +kernel
+
+theorem puzzle66_lp1201 : ¬ (puzzle66 [monsterReborn] [nimbleBeaver] [nimbleBeaver] 1201).Wins := by
+  decide +kernel
+
+/-- 第二只在手卡的话赢不了：效果只能从卡组、墓地特殊召唤 -/
+theorem puzzle66_not_hand : ¬ (puzzle66 [monsterReborn, nimbleBeaver] [] [nimbleBeaver] 1200).Wins := by
+  decide +kernel
+
+/-- 效果拿了墓地的那只：卡组的那只还在，可是死者苏生没有对象了 -/
+theorem puzzle66_wrong_choice_state :
+    ((puzzle66 [monsterReborn] [nimbleBeaver] [nimbleBeaver] 1200).run [.summon 0 [], .trigger 0 none, .pass, .pass,
+      .choose (some (.gy 0 false))]).map (fun t => (t.me.deck.map Card.name, t.me.grave.map Card.name,
+        t.me.monsters.map Monster.name, (t.step (.activate 0 (some (.grave .mine 0)))).isNone)) =
+      some (["迅捷河狸"], [], ["迅捷河狸", "迅捷河狸"], true) := by decide
+
+/-- 这样就赢不了了 -/
+theorem puzzle66_wrong_choice :
+    ∀ t, (puzzle66 [monsterReborn] [nimbleBeaver] [nimbleBeaver] 1200).run [.summon 0 [], .trigger 0 none,
+      .pass, .pass, .choose (some (.gy 0 false))] = some t → ¬ t.Wins :=
+  State.no_win_after (by decide +kernel)
+
+/-! ## 残局 67：黑魔术的帷幕
+
+手卡是黑魔术的帷幕（通常魔法：支付 1000 基本分才能发动。从自己的手卡·墓地选 1 只魔法师族·暗属性怪兽特殊召唤）
+和黑魔族的幕帘（暗属性魔法师族 2 星通常怪兽，600 攻），墓地里有青眼白龙和黑魔术师（2500 攻）。
+对手 3100 基本分，场上什么都没有。
+
+帷幕从**墓地**叫出黑魔术师，手卡的黑魔族的幕帘留着通常召唤：2500 + 600 = 3100。
+帷幕叫了手卡的幕帘的话只有 600。墓地的青眼白龙是光属性龙族，帷幕选不到。 -/
+
+def puzzle67 (lp : Nat) : State :=
+  State.setup { hand := [darkMagicVeil, curtainOfTheDarkOnes], grave := [blueEyesWhiteDragon, darkMagician] }
+    { lp }
+
+/-- 发动黑魔术的帷幕，从墓地把黑魔术师特殊召唤；通常召唤黑魔族的幕帘；两只直接攻击 -/
+theorem puzzle67_line :
+    (puzzle67 3100).isLethal [.activate 0 none, .pass, .pass, .choose (some (.gy 1 false)), .summon 0 [],
+      .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass,
+      .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle67_wins : (puzzle67 3100).Wins := by decide +kernel
+
+theorem puzzle67_lp3101 : ¬ (puzzle67 3101).Wins := by decide +kernel
+
+/-- 发动时支付 1000 基本分；墓地的青眼白龙选不到；选了黑魔术师的话它离开墓地，帷幕结算之后才送去墓地 -/
+theorem puzzle67_choices :
+    let pre : List Action := [.activate 0 none, .pass, .pass]
+    ((puzzle67 3100).run pre).map (fun t => t.me.lp) = some 7000 ∧
+    ((puzzle67 3100).run (pre ++ [.choose (some (.gy 0 false))])).isNone ∧
+    ((puzzle67 3100).run (pre ++ [.choose (some (.gy 1 false))])).map
+      (fun t => (t.me.hand.map Card.name, t.me.grave.map Card.name, t.me.monsters.map Monster.name)) =
+      some (["黑魔族的幕帘"], ["青眼白龙", "黑魔术的帷幕"], ["黑魔术师"]) := by decide
+
+/-- 帷幕叫了手卡的幕帘的话赢不了 -/
+theorem puzzle67_wrong_choice :
+    ∀ t, (puzzle67 3100).run [.activate 0 none, .pass, .pass, .choose (some (.hand 0 false))] = some t →
+      ¬ t.Wins :=
+  State.no_win_after (by decide +kernel)
+
+/-! ## 残局 68：加把劲枪兵凑连接素材
+
+自己场上有两只念力河童（2 星，400 攻），手卡是加把劲枪兵（5 星，1000 攻。这张卡召唤成功时，
+可以从自己的手卡·墓地选 1 只「加把劲枪兵」表侧守备表示特殊召唤），另一只加把劲枪兵在墓地（或者手卡）里，
+额外卡组是电影之骑士 盖亚剑士（LINK-3，2600 攻，怪兽 2 只以上）。对手 2600 基本分，场上什么都没有。
+
+解放一只念力河童上级召唤加把劲枪兵，效果把另一只守备表示特殊召唤（只能守备表示），
+三只怪兽作为素材连接召唤盖亚剑士，直接攻击 2600。不用效果的话最多 1000 + 400。
+另一只在墓地、在手卡都行，在卡组的话叫不出来。 -/
+
+def puzzle68 (hand deck grave : List Card) (lp : Nat) : State :=
+  State.setup { hand := ganbaraLancer :: hand, deck, grave, monsters := [psychicKappa.toMonster, psychicKappa.toMonster],
+                extra := [gaiaSaberTheLightningShadow] }
+    { lp }
+
+/-- 解放一只念力河童上级召唤加把劲枪兵；发动效果，从墓地把另一只守备表示特殊召唤；三只怪兽连接召唤盖亚剑士；直接攻击 -/
+theorem puzzle68_line :
+    (puzzle68 [] [] [ganbaraLancer] 2600).isLethal [.summon 0 [0], .trigger 0 none, .pass, .pass,
+      .choose (some (.gy 0 true)), .extraSummon 0 [0, 1, 2] false (.emz false), .pass, .pass,
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle68_grave : (puzzle68 [] [] [ganbaraLancer] 2600).Wins := by decide +kernel
+
+theorem puzzle68_hand : (puzzle68 [ganbaraLancer] [] [] 2600).Wins := by decide +kernel
+
+/-- 另一只在卡组的话赢不了：效果只能从手卡、墓地特殊召唤 -/
+theorem puzzle68_deck : ¬ (puzzle68 [] [ganbaraLancer] [] 2600).Wins := by decide +kernel
+
+theorem puzzle68_lp2601 : ¬ (puzzle68 [] [] [ganbaraLancer] 2601).Wins := by decide +kernel
+
+/-- 效果只能守备表示特殊召唤 -/
+theorem puzzle68_defense :
+    ((puzzle68 [] [] [ganbaraLancer] 2600).run [.summon 0 [0], .trigger 0 none, .pass, .pass,
+      .choose (some (.gy 0 false))]).isNone := by decide
 
 end YuGiOh.Puzzles

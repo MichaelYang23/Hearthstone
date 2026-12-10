@@ -79,7 +79,10 @@
 * **结算时选卡**：检索、从卡组（手卡）特殊召唤的效果，发动时只确认有可以选的卡，结算到这一环时
   连锁的结算暂停（`State.resolving`），由这个效果的控制者从**那时**的卡组（手卡）里选一张
   （有可以选的卡就必须选；「从手卡或卡组」特殊召唤的效果（`SummonFrom.handOrDeck`，网络小龙、紧急瞬间移动）
-  手卡、卡组的都可以选）。所以同一个连锁上先结算的效果拿走的卡、魔宫的贿赂让自己抽到的卡都不能再选。
+  手卡、卡组的都可以选；「从卡组或墓地」（`SummonFrom.deckOrGrave`，迅捷河狸）、「从手卡或墓地」
+  （`SummonFrom.handOrGrave`，黑魔术的帷幕、加把劲枪兵）还可以选自己墓地的怪兽（连接怪兽要选格子，这里不能选）。
+  所以同一个连锁上先结算的效果拿走的卡、魔宫的贿赂让自己抽到的卡都不能再选，先结算的效果送去墓地的怪兽可以选。
+  从墓地特殊召唤的诱发效果只在通常召唤成功时诱发（`TrigAbility.ok`，见 `TurnBound.lean`）。
   选的卡要满足效果写的条件（`CardFilter`）：种族、属性、等级、攻击力、守备力、卡名、「通常怪兽」（古之规则、
   召唤师的技艺）、系列（E-紧急呼唤：「元素英雄」怪兽；卡通目录：「卡通」卡，包括魔法陷阱卡；
   系列按卡牌数据记在 `Card.series` 里，怪兽到了场上也带着），卡的种类（`CardSort`：怪兽卡、某种魔法卡、
@@ -288,21 +291,26 @@ inductive Reward where
   | heal
   deriving Repr, DecidableEq
 
-/-- 效果从哪里特殊召唤怪兽（`Effect.summonCard`）：自己的手卡、卡组，或者「手卡或卡组」（结算时选从哪一边拿） -/
-inductive SummonFrom where
-  /-- 从手卡。古之规则、光子引导 -/
-  | hand
-  /-- 从卡组。巨大老鼠、三叉戟战士 -/
-  | deck
-  /-- 从手卡或卡组：结算时选手卡的一张或者卡组的一张。网络小龙、三轮车人、紧急瞬间移动 -/
-  | handOrDeck
+/-- 效果从哪里特殊召唤怪兽（`Effect.summonCard`）：自己的手卡、卡组、墓地里写着的几处，结算时选从哪一处拿 -/
+structure SummonFrom where
+  /-- 可以从手卡 -/
+  fromHand : Bool := false
+  /-- 可以从卡组 -/
+  fromDeck : Bool := false
+  /-- 可以从墓地（结算时会让局面「变大」，见 `Effect.safe`） -/
+  fromGrave : Bool := false
   deriving Repr, DecidableEq
 
-/-- 能从卡组（`fromDeck` 为真）或手卡（为假）拿吗 -/
-def SummonFrom.allows : SummonFrom → Bool → Bool
-  | .hand, fromDeck => !fromDeck
-  | .deck, fromDeck => fromDeck
-  | .handOrDeck, _ => true
+/-- 从手卡。古之规则、光子引导 -/
+def SummonFrom.hand : SummonFrom := { fromHand := true }
+/-- 从卡组。巨大老鼠、三叉戟战士 -/
+def SummonFrom.deck : SummonFrom := { fromDeck := true }
+/-- 从手卡或卡组：结算时选手卡的一张或者卡组的一张。网络小龙、三轮车人、紧急瞬间移动 -/
+def SummonFrom.handOrDeck : SummonFrom := { fromHand := true, fromDeck := true }
+/-- 从卡组或墓地：结算时还可以选自己墓地的一只（连接怪兽要选放在哪一格，不能选）。迅捷河狸 -/
+def SummonFrom.deckOrGrave : SummonFrom := { fromDeck := true, fromGrave := true }
+/-- 从手卡或墓地。黑魔术的帷幕、加把劲枪兵、娱乐伙伴 助手驴 -/
+def SummonFrom.handOrGrave : SummonFrom := { fromHand := true, fromGrave := true }
 
 /--
 卡的效果：一个很小的领域专用语言。和炉石那边一样，效果是**数据**，
@@ -357,8 +365,9 @@ inductive Effect where
   | attach (f : MonsterFilter)
   /-- 以满足 `f` 的场上 1 只怪兽为对象，破坏。食人虫 -/
   | destroyMonster (f : MonsterFilter)
-  /-- 从自己的 `src`（手卡、卡组，或者手卡或卡组）特殊召唤 1 只满足 `f` 的怪兽，表示形式是 `pos`
-  （`none`：表侧攻击表示或表侧守备表示，自己选）。巨大老鼠、三叉戟战士、古之规则、光子引导、紧急瞬间移动 -/
+  /-- 从自己的 `src`（手卡、卡组、墓地里写着的几处）特殊召唤 1 只满足 `f` 的怪兽，表示形式是 `pos`
+  （`none`：表侧攻击表示或表侧守备表示，自己选）。巨大老鼠、三叉戟战士、古之规则、光子引导、紧急瞬间移动、
+  黑魔术的帷幕（手卡或墓地） -/
   | summonCard (src : SummonFrom) (f : CardFilter) (pos : Option Position)
   /-- 从自己卡组把 1 张满足 `f` 的卡加入手卡；`lock` 为真时，这回合自己不能发动这个卡名的卡和效果。
   三眼怪、增援、召唤师的技艺、星球改造 -/
@@ -371,9 +380,11 @@ inductive Effect where
   deriving Repr, DecidableEq
 
 /-- 结算时不会让局面「变大」的效果（见 `TurnBound.lean`）：除了把怪兽变回里侧表示（月之书：反转效果又能诱发了）
-和从墓地特殊召唤（死者苏生）以外都是。怪兽的诱发即时效果只能是这样的效果 -/
+和从墓地特殊召唤（死者苏生，可以从墓地特殊召唤的 `summonCard`）以外都是。
+怪兽的诱发即时效果、起动效果只能是这样的效果 -/
 def Effect.safe : Effect → Bool
   | .toFaceDown | .reborn _ => false
+  | .summonCard src _ _ => !src.fromGrave
   | _ => true
 
 /-- 怪兽的诱发效果什么时候诱发 -/
@@ -388,8 +399,9 @@ inductive TrigWhen where
   | toGrave
   deriving Repr, DecidableEq
 
-/-- 怪兽的诱发效果能做的事：`Effect` 的一部分，结算时不会让局面「变大」（比如不能从墓地特殊召唤，
-见 `TurnBound.lean`）。含义见 `TrigEffect.toEffect`。 -/
+/-- 怪兽的诱发效果、起动效果能做的事：`Effect` 的一部分。含义见 `TrigEffect.toEffect`。
+除了可以从墓地特殊召唤的 `summonCard`（迅捷河狸）以外，结算时都不会让局面「变大」（`TrigEffect.safe`，
+见 `TurnBound.lean`） -/
 inductive TrigEffect where
   | draw (n : Nat)
   | gainLP (n : Nat)
@@ -409,6 +421,12 @@ def TrigEffect.toEffect : TrigEffect → Effect
   | .destroySpellTrap => .removeSpellTrap false
   | .summonCard d f p => .summonCard d f p
   | .search f l => .search f l
+
+/-- 结算时不会让局面「变大」的诱发效果（和 `Effect.safe` 一样）：除了可以从墓地特殊召唤的以外都是。
+不是这样的诱发效果只在通常召唤成功时诱发（`TrigAbility.ok`），起动效果不能是这样的效果（`IgnAbility.ok`） -/
+def TrigEffect.safe : TrigEffect → Bool
+  | .summonCard src _ _ => !src.fromGrave
+  | _ => true
 
 /-- 怪兽的诱发效果 -/
 structure TrigAbility where
@@ -441,6 +459,11 @@ inductive IgnEffect where
   /-- 给与对方解放的怪兽在场上的攻击力一半的伤害。弹射龟 -/
   | halfTributeAtk
   deriving Repr, DecidableEq
+
+/-- 结算时不会让局面「变大」的起动效果（`TrigEffect.safe`） -/
+def IgnEffect.safe : IgnEffect → Bool
+  | .trig e => e.safe
+  | .halfTributeAtk => true
 
 /-- 怪兽的起动效果：回合玩家在自己的主要阶段、开放状态（没有连锁）时，从自己场上表侧表示的怪兽发动，
 速度 1（见 `State.ignite`） -/
@@ -727,6 +750,8 @@ inductive Ref where
   /-- 融合召唤：额外卡组的第 `idx` 张卡，素材是第 `hand` 这几张手卡和自己怪兽区的第 `field` 这几只怪兽，
   `defense` 为真时守备表示，放在 `zone`。结算时才选，选好之后马上处理 -/
   | fusion (idx : Nat) (hand field : List Nat) (defense : Bool) (zone : Zone := .main)
+  /-- 自己墓地的第 `idx` 张卡 `card`，特殊召唤，`defense` 为真时守备表示。结算时才选，选好之后马上处理 -/
+  | gy (idx : Nat) (card : Card) (defense : Bool)
   deriving Repr, DecidableEq
 
 /-- 怪兽的哪一种效果。「这个卡名的效果 1 回合只能使用 1 次」按发动的一方、卡名和是哪一种效果记
@@ -824,6 +849,8 @@ inductive Target where
   | deck (idx : Nat) (defense : Bool)
   /-- 自己的第 `idx` 张手卡；只在结算时选卡用 -/
   | hand (idx : Nat) (defense : Bool)
+  /-- 自己墓地的第 `idx` 张卡（特殊召唤的话，`defense` 为真时守备表示）；只在结算时选卡用 -/
+  | gy (idx : Nat) (defense : Bool)
   /-- 融合召唤额外卡组的第 `idx` 张卡，素材是第 `hand` 这几张手卡（编号从小到大）和自己怪兽区的第 `field` 这几只怪兽
   （编号从小到大），`defense` 为真时守备表示，放在 `zone`（主要怪兽区 `.main` 或者额外怪兽区）；只在结算时选卡用 -/
   | fusion (idx : Nat) (hand field : List Nat) (defense : Bool) (zone : Zone := .main)
