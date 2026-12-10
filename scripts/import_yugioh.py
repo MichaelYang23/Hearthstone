@@ -766,7 +766,7 @@ SPELL_TEMPLATES += [
 
 SPELL_TEMPLATES += [
     (rf"Add 1 {SPELL_LEVEL}{SEARCH_WHO} from your Deck to your hand{EXCEPT}\.",
-     lambda m: f".search {spell_filter(m)} false"),
+     lambda m: f".search {spell_filter(m)} false false"),
     (rf"Special Summon 1 {SPELL_LEVEL}{SPELL_WHO} from your hand( in face-up Attack Position)?\.",
      lambda m: f".summonCard .hand {spell_filter(m)} {'(some .attack)' if m[5] else 'none'}"),
     # "from your hand or Deck" (`SummonFrom.handOrDeck`): the monster is chosen at resolution from either.
@@ -783,6 +783,13 @@ SPELL_TEMPLATES += [
      lambda m: (f".summonCard {GRAVE_SRC[m[6]]} "
                 f"{search_filter(m[4], m[5], **({'minLevel' if m[3] == 'higher' else 'maxLevel': m[2]} if m[2] else {}))}"
                 " none", f".payLP {m[1]}" if m[1] else None)),
+]
+# "from your Deck or GY" (`Effect.search` with `fromGrave`, Emblem of Dragon Destroyer): the named monster in the
+# GY can be picked too. Only monster cards can be added from the GY (see `Effect.search` in YuGiOh/Basic.lean),
+# which a card name of a monster ensures.
+SPELL_TEMPLATES += [
+    (r'Add 1 "([^"]+)" from your Deck or (?:GY|Graveyard) to your hand\.',
+     lambda m: f".search {name_filter(m[1])} false true"),
 ]
 # World Reassembly destroys the monster during the End Phase of the next turn, after the turn the model covers.
 TRAP_TEMPLATES += [
@@ -1142,6 +1149,31 @@ def match_template(templates: list, text: str):
     return None
 
 
+# "Gains 500 ATK for each Dragon monster your opponent controls or is in their GY." (Buster Blader):
+# `MonsterSpec.atkPer`, see `State.atkOf` in YuGiOh/Rules.lean.
+ATK_PER_RE = rf"Gains (\d+) ATK for each {MON_WHO}monster your opponent controls or is in their (?:GY|Graveyard)\."
+
+
+def keyword_of(sent: str) -> str | None:
+    """The `MonsterSpec` field of an ability sentence: a name in KEYWORD_SENTENCES (a `Bool` field), or
+    `atkPer := ...` for ATK_PER_RE; None for any other sentence."""
+    if sent in KEYWORD_SENTENCES:
+        return KEYWORD_SENTENCES[sent]
+    m = re.fullmatch(ATK_PER_RE, sent)
+    if m:
+        try:
+            return f"atkPer := some ({strict_filter(m[2])}, {m[1]})"
+        except Unsupported:
+            return None
+    return None
+
+
+def keyword_zh(k: str) -> str:
+    """The Chinese name of an ability from `keyword_of`."""
+    m = re.fullmatch(r"atkPer := some \((.*), (\d+)\)", k)
+    return f"对方场上·墓地每有 1 只 `{m[1]}` 怪兽攻击力上升 {m[2]}" if m else KEYWORD_ZH[k]
+
+
 def classify_monster(c: dict) -> tuple[list[str], tuple[str, str] | None, dict | None, dict | None,
                                       dict | None] | None:
     """The abilities, the hand-trap effect, the trigger effect, the ignition effect and the quick effect of a
@@ -1171,8 +1203,9 @@ def classify_monster(c: dict) -> tuple[list[str], tuple[str, str] | None, dict |
         if q:
             return [], None, None, None, dict(q, nameOnce=hard)
         sents = sentences(text)
-        if not hard and sents and all(x in KEYWORD_SENTENCES for x in sents):
-            return sorted({KEYWORD_SENTENCES[x] for x in sents}), None, None, None, None
+        kws = [keyword_of(x) for x in sents]
+        if not hard and sents and all(kws):
+            return sorted(set(kws)), None, None, None, None
     return None
 
 
@@ -1386,7 +1419,7 @@ def extra_stats_line(c: dict) -> str:
 def ability_flags(c: dict, r: tuple) -> str:
     """The `MonsterSpec` fields for the abilities `r` (see `classify_monster`) of the monster `c`."""
     kws, ht, tr, ig, qk = r
-    flags = "".join(f", {k} := true" for k in kws)
+    flags = "".join(f", {k}" if k.startswith("atkPer") else f", {k} := true" for k in kws)
     if "Normal" in c["typeLine"]:
         flags += ", normal := true"
     if "Tuner" in c["typeLine"]:
@@ -1407,7 +1440,7 @@ def ability_flags(c: dict, r: tuple) -> str:
 def ability_doc(c: dict, r: tuple) -> str:
     kws, ht, tr, ig, qk = r
     if kws:
-        return " · " + "、".join(KEYWORD_ZH[k] for k in kws)
+        return " · " + "、".join(keyword_zh(k) for k in kws)
     if ht:
         return " · 手坑"
     if tr:
@@ -1439,7 +1472,7 @@ def render_lean(header: dict, monsters: list, extras: list, spells: list, traps:
         "只收录这一阶段的模型（`Basic.lean`）能**精确**表示的卡：",
         "",
         f"* 通常怪兽（不含灵摆怪兽）：{normal} 张；",
-        f"* 效果只有贯穿、直接攻击、两次攻击这几种能力的效果怪兽：{keyword} 张，"
+        f"* 效果只有贯穿、直接攻击、两次攻击、按对方场上·墓地的怪兽上升攻击力这几种能力的效果怪兽：{keyword} 张，"
         "要求英文效果文本的**每一句**都是这几种能力的固定写法之一；",
         f"* 手坑（效果是从手卡丢弃发动的一个诱发即时效果）：{hand} 张；",
         f"* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：{trigs} 张（反转效果、召唤成功时、"
@@ -1560,8 +1593,8 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
          "不含灵摆怪兽（灵摆效果和灵摆召唤还没有建模）"),
         ("效果怪兽", len(keyword) + len(hand) + len(trigs) + len(igns) + len(quicks),
          kinds["Effect Monster (main deck)"],
-         "效果文本的每一句都是贯穿 / 直接攻击 / 两次攻击的固定写法，或者整段符合一个手坑、诱发效果、起动效果、"
-         "诱发即时效果的模板"),
+         "效果文本的每一句都是贯穿 / 直接攻击 / 两次攻击 / 按对方场上·墓地的怪兽上升攻击力的固定写法，"
+         "或者整段符合一个手坑、诱发效果、起动效果、诱发即时效果的模板"),
         ("额外卡组的怪兽", len(extras), sum(kinds[f"{k} Monster"] for k in EXTRA),
          "不含灵摆怪兽；第一行的素材符合一个模板（融合：卡名、系列、种族、属性、攻击力 / 守备力的上限、通常怪兽；"
          "同调：1 只调整 + 1 只（以上）调整以外的怪兽；超量：同样等级的怪兽 n 只（以上）；连接：怪兽 n 只（以上）），"
@@ -1574,7 +1607,7 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
     out += ["", "### 效果怪兽", ""]
     out += table(("卡名", "英文名", "等级", "攻 / 守", "能力"), [
         (zh_name(c), c["name"]["en"], c["level"], f'{c["atk"]} / {c["def"]}',
-         "、".join(KEYWORD_ZH[x] for x in k)) for c, k in keyword])
+         "、".join(keyword_zh(x) for x in k)) for c, k in keyword])
     out += ["", "### 手坑", ""]
     out += table(("卡名", "英文名", "等级", "攻 / 守", "时点", "`Effect`"), [
         (zh_name(c), c["name"]["en"], c["level"], f'{c["atk"]} / {c["def"]}', trigger_zh(h[0]),

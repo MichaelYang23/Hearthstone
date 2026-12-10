@@ -9,13 +9,13 @@ import YuGiOh.Basic
 只收录这一阶段的模型（`Basic.lean`）能**精确**表示的卡：
 
 * 通常怪兽（不含灵摆怪兽）：687 张；
-* 效果只有贯穿、直接攻击、两次攻击这几种能力的效果怪兽：20 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
+* 效果只有贯穿、直接攻击、两次攻击、按对方场上·墓地的怪兽上升攻击力这几种能力的效果怪兽：21 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
 * 手坑（效果是从手卡丢弃发动的一个诱发即时效果）：2 张；
 * 效果是一个诱发效果（`TrigAbility`）的效果怪兽：61 张（反转效果、召唤成功时、被战斗破坏时、从场上送去墓地时）；
 * 效果是一个起动效果（`IgnAbility`）的效果怪兽：20 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……）；
 * 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：8 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
 * 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：71 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
-* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：92 张（通常、速攻、永续、装备、场地魔法）；
+* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：93 张（通常、速攻、永续、装备、场地魔法）；
 * 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：22 张（通常、反击、永续陷阱）。
 
 手坑、诱发效果、起动效果、诱发即时效果、魔法和陷阱要求英文效果文本**整段**符合一个模板（比如「Draw 2 cards.」）。
@@ -3517,6 +3517,14 @@ If this card attacks a Defense Position monster, inflict piercing battle damage 
 def bitelon : Card :=
   { name := "咬噬龙", kind := .monster { level := 6, atk := 2400, dfn := 1000, race := .reptile, attr := .water, piercing := true } }
 
+/-- 破坏之剑士（Buster Blader）· 地属性 · 战士族 · 7 星 · 攻 2600 / 守 2300 · 效果怪兽 · 密码 78193831 · 对方场上·墓地每有 1 只 `{ races := [.dragon] }` 怪兽攻击力上升 500
+
+①：这张卡的攻击力上升对方的场上·墓地的龙族怪兽数量×500。
+
+Gains 500 ATK for each Dragon monster your opponent controls or is in their GY. -/
+def busterBlader : Card :=
+  { name := "破坏之剑士", kind := .monster { level := 7, atk := 2600, dfn := 2300, race := .warrior, attr := .earth, atkPer := some ({ races := [.dragon] }, 500) }, series := ["Buster Blader"] }
+
 /-- 暗黑三角怪鸟龙（Dark Driceratops）· 地属性 · 恐龙族 · 6 星 · 攻 2400 / 守 1500 · 效果怪兽 · 密码 65287621 · 贯穿
 
 这张卡攻击守备表示的怪兽时，攻击力超出部分对对方造成战斗伤害。
@@ -4286,7 +4294,7 @@ def backUpRider : Card :=
 
 Add 1 "Darklord" card from your Deck to your hand, except "Banishment of the Darklords". You can only activate 1 "Banishment of the Darklords" per turn. -/
 def banishmentOfTheDarklords : Card :=
-  { name := "堕天使的追放", kind := .spell .normal (.search { series := some "Darklord", sort := .any, except := ["堕天使的追放"] } false), series := ["Darklord"], once := true }
+  { name := "堕天使的追放", kind := .spell .normal (.search { series := some "Darklord", sort := .any, except := ["堕天使的追放"] } false false), series := ["Darklord"], once := true }
 
 /-- 猛兽之齿（Beast Fangs）· 装备魔法 · 密码 46009906
 
@@ -4311,7 +4319,7 @@ def blueMedicine : Card :=
 
 Add 1 Level 4 or lower Pyro monster from your Deck to your hand. You can only activate 1 "Bonfire" per turn. -/
 def bonfire : Card :=
-  { name := "篝火", kind := .spell .normal (.search { races := [.pyro], maxLevel := 4 } false), once := true }
+  { name := "篝火", kind := .spell .normal (.search { races := [.pyro], maxLevel := 4 } false false), once := true }
 
 /-- 月之书（Book of Moon）· 速攻魔法 · 密码 14087893
 
@@ -4400,7 +4408,7 @@ def dragonTreasure : Card :=
 
 Add 1 "Elemental HERO" monster from your Deck to your hand. -/
 def eEmergencyCall : Card :=
-  { name := "E-紧急呼唤", kind := .spell .normal (.search { series := some "Elemental HERO" } false) }
+  { name := "E-紧急呼唤", kind := .spell .normal (.search { series := some "Elemental HERO" } false false) }
 
 /-- 与神之假身的接触（El Shaddoll Fusion）· 速攻魔法 · 密码 6417578
 
@@ -4426,6 +4434,14 @@ def electroWhip : Card :=
 A LIGHT monster equipped with this card increases its ATK by 400 points and decreases its DEF by 200 points. -/
 def elfsLight : Card :=
   { name := "精灵之光", kind := .spell .equip (.attach { attrs := [.light] }) (auras := [.stats {} 400 0 0 200]), series := ["Attribute Booster"] }
+
+/-- 龙破坏之证（Emblem of Dragon Destroyer）· 通常魔法 · 密码 6390406
+
+①：从自己的卡组·墓地选1只「破坏之剑士」加入手卡。
+
+Add 1 "Buster Blader" from your Deck or GY to your hand. -/
+def emblemOfDragonDestroyer : Card :=
+  { name := "龙破坏之证", kind := .spell .normal (.search { name := some "破坏之剑士" } false true) }
 
 /-- 紧急瞬间移动（Emergency Teleport）· 速攻魔法 · 密码 67723438
 
@@ -4481,7 +4497,7 @@ def forest : Card :=
 
 Add 1 Level 6 or lower Dinosaur monster from your Deck to your hand. -/
 def fossilDig : Card :=
-  { name := "化石调查", kind := .spell .normal (.search { races := [.dinosaur], maxLevel := 6 } false), series := ["Fossil"] }
+  { name := "化石调查", kind := .spell .normal (.search { races := [.dinosaur], maxLevel := 6 } false false), series := ["Fossil"] }
 
 /-- 重炼装融合（Fullmetalfoes Fusion）· 速攻魔法 · 密码 39564736
 
@@ -4505,7 +4521,7 @@ def gaiaPower : Card :=
 
 Add 1 Level 4 or lower "Gladiator Beast" monster from your Deck to your hand. -/
 def gladiatorProvingGround : Card :=
-  { name := "剑斗训练所", kind := .spell .normal (.search { series := some "Gladiator Beast", maxLevel := 4 } false), series := ["Gladiator"] }
+  { name := "剑斗训练所", kind := .spell .normal (.search { series := some "Gladiator Beast", maxLevel := 4 } false false), series := ["Gladiator"] }
 
 /-- 哥布林的秘药（Goblin's Secret Remedy）· 通常魔法 · 密码 11868825
 
@@ -4545,7 +4561,7 @@ def heavyStorm : Card :=
 
 Add 1 "Hieratic" monster from your Deck to your hand. -/
 def hieraticSealOfConvocation : Card :=
-  { name := "召集之圣刻印", kind := .spell .normal (.search { series := some "Hieratic" } false), series := ["Hieratic"] }
+  { name := "召集之圣刻印", kind := .spell .normal (.search { series := some "Hieratic" } false false), series := ["Hieratic"] }
 
 /-- 超力之圣刻印（Hieratic Seal of Supremacy）· 通常魔法 · 密码 51365514
 
@@ -4642,7 +4658,7 @@ def magnetCircleLV2 : Card :=
 
 Add 1 "Ice Barrier" monster from your Deck to your hand. -/
 def medallionOfTheIceBarrier : Card :=
-  { name := "冰结界的纹章", kind := .spell .normal (.search { series := some "Ice Barrier" } false), series := ["Ice Barrier"] }
+  { name := "冰结界的纹章", kind := .spell .normal (.search { series := some "Ice Barrier" } false false), series := ["Ice Barrier"] }
 
 /-- 和平使者（Messenger of Peace）· 永续魔法 · 密码 44656491
 
@@ -4770,7 +4786,7 @@ def raimei : Card :=
 
 Add 1 "Crystal" Spell/Trap from your Deck to your hand. -/
 def rainbowBridge : Card :=
-  { name := "虹之桥梁", kind := .spell .normal (.search { series := some "Crystal", sort := .spellTrap } false), series := ["Rainbow Bridge"] }
+  { name := "虹之桥梁", kind := .spell .normal (.search { series := some "Crystal", sort := .spellTrap } false false), series := ["Rainbow Bridge"] }
 
 /-- 体温上升（Raise Body Heat）· 装备魔法 · 密码 51267887
 
@@ -4794,7 +4810,7 @@ def redMedicine : Card :=
 
 Add 1 Level 4 or lower Warrior monster from your Deck to your hand. -/
 def reinforcementOfTheArmy : Card :=
-  { name := "增援", kind := .spell .normal (.search { races := [.warrior], maxLevel := 4 } false) }
+  { name := "增援", kind := .spell .normal (.search { races := [.warrior], maxLevel := 4 } false false) }
 
 /-- 呼唤共鸣者（Resonator Call）· 通常魔法 · 密码 23008320
 
@@ -4802,7 +4818,7 @@ def reinforcementOfTheArmy : Card :=
 
 Add 1 "Resonator" monster from your Deck to your hand. -/
 def resonatorCall : Card :=
-  { name := "呼唤共鸣者", kind := .spell .normal (.search { series := some "Resonator" } false), series := ["Resonator"] }
+  { name := "呼唤共鸣者", kind := .spell .normal (.search { series := some "Resonator" } false false), series := ["Resonator"] }
 
 /-- 沙漠风暴（Rising Air Current）· 场地魔法 · 密码 45778932
 
@@ -4843,7 +4859,7 @@ def seedOfDeception : Card :=
 
 Add 1 Level 3 or lower "Six Samurai" monster from your Deck to your hand. -/
 def shiensSmokeSignal : Card :=
-  { name := "紫炎的狼烟", kind := .spell .normal (.search { series := some "Six Samurai", maxLevel := 3 } false), series := ["Shien"] }
+  { name := "紫炎的狼烟", kind := .spell .normal (.search { series := some "Six Samurai", maxLevel := 3 } false false), series := ["Shien"] }
 
 /-- 光之城（Shine Palace）· 装备魔法 · 密码 82878489
 
@@ -4893,7 +4909,7 @@ def sparks : Card :=
 
 Add 1 "Spellbook" card from your Deck to your hand, except "Spellbook of Secrets". You can only activate 1 "Spellbook of Secrets" per turn. -/
 def spellbookOfSecrets : Card :=
-  { name := "奥义之魔导书", kind := .spell .normal (.search { series := some "Spellbook", sort := .any, except := ["奥义之魔导书"] } false), series := ["Prophecy", "Spellbook"], once := true }
+  { name := "奥义之魔导书", kind := .spell .normal (.search { series := some "Spellbook", sort := .any, except := ["奥义之魔导书"] } false false), series := ["Prophecy", "Spellbook"], once := true }
 
 /-- 钢甲壳（Steel Shell）· 装备魔法 · 密码 2370081
 
@@ -4917,7 +4933,7 @@ def stopDefense : Card :=
 
 Add 1 Level 5 or higher Normal Monster from your Deck to your hand. -/
 def summonersArt : Card :=
-  { name := "召唤师的技艺", kind := .spell .normal (.search { minLevel := 5, normal := true } false) }
+  { name := "召唤师的技艺", kind := .spell .normal (.search { minLevel := 5, normal := true } false false) }
 
 /-- 暗之破神剑（Sword of Dark Destruction）· 装备魔法 · 密码 37120512
 
@@ -4933,7 +4949,7 @@ def swordOfDarkDestruction : Card :=
 
 Add 1 Field Spell from your Deck to your hand. -/
 def terraforming : Card :=
-  { name := "星球改造", kind := .spell .normal (.search { sort := .spell (some .field) } false) }
+  { name := "星球改造", kind := .spell .normal (.search { sort := .spell (some .field) } false false) }
 
 /-- 卡通目录（Toon Table of Contents）· 通常魔法 · 密码 89997728
 
@@ -4941,7 +4957,7 @@ def terraforming : Card :=
 
 Add 1 "Toon" card from your Deck to your hand. -/
 def toonTableOfContents : Card :=
-  { name := "卡通目录", kind := .spell .normal (.search { series := some "Toon", sort := .any } false), series := ["Toon"] }
+  { name := "卡通目录", kind := .spell .normal (.search { series := some "Toon", sort := .any } false false), series := ["Toon"] }
 
 /-- 火炎地狱（Tremendous Fire）· 通常魔法 · 密码 46918794
 
@@ -5960,6 +5976,7 @@ def monsters : List Card := [
   kuriboh,
   swiftScarecrow,
   bitelon,
+  busterBlader,
   darkDriceratops,
   elementalHEROBladedge,
   gravekeepersSpearSoldier,
@@ -6077,6 +6094,7 @@ def spells : List Card := [
   elShaddollFusion,
   electroWhip,
   elfsLight,
+  emblemOfDragonDestroyer,
   emergencyTeleport,
   fairyMeteorCrush,
   finalFlame,

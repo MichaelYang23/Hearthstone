@@ -58,6 +58,11 @@ import YuGiOh.TurnBound
   选到的墓地的卡满足条件、能特殊召唤、不是连接怪兽（`State.pickGrave_spec`、`State.pickGrave_link`），
   结算时离开墓地，卡组、手卡不变（`State.resolve_summonGrave`）。会从墓地特殊召唤的诱发效果只在通常召唤成功时诱发
   （`State.fires_grave_normalSummon`），怪兽的起动效果不能从墓地特殊召唤（`IgnAbility.ok_safe`）。
+  检索的效果也是写着「墓地」的（龙破坏之证「从卡组或墓地加入手卡」）才能选自己墓地的卡
+  （`State.choiceRef_search_no_gy`），卡组的卡照常选（`State.choiceRef_search_deck`）；墓地里只能选满足条件的
+  怪兽卡（`State.choiceRef_search_gy`，魔法陷阱卡选不到：`State.choiceRef_search_gy_spellTrap`），
+  结算时离开墓地加入手卡，卡组不变（`State.resolve_searchGrave`）。
+  手坑（丢弃手卡里的怪兽发动的效果）只能是不会让局面「变大」的效果（`Card.effect?_safe`）。
 * **错过时点**：错过时点的只有「……时，可以……」的选发效果（`State.mem_missTiming`），必发效果不会错过时点
   （`State.mandatory_no_miss`）；解放召唤时解放的怪兽送去墓地之后才召唤，它们的「……时，可以……」错过时点，
   之后还能错过时点的只有召唤的怪兽自己的「召唤成功时，可以……」（`State.normalSummon_misses`）。
@@ -89,13 +94,14 @@ import YuGiOh.TurnBound
   已经变成里侧表示的是另一张卡了，不会被破坏（`State.destroyFaceUp_faceDown`）。
   「不能特殊召唤」的怪兽不能被效果从墓地、卡组、手卡特殊召唤（`State.refFor_reborn_noSpecial`、
   `State.pickMonster_noSpecial`）。
-* **战斗伤害**（攻击力、守备力是伤害计算时的数值 `State.atkOf`、`State.defOf`，包括装备卡、场地魔法的修正；
+* **战斗伤害**（攻击力、守备力是伤害计算时的数值 `State.atkOf`、`State.defOf`，包括装备卡、场地魔法的修正，
+  破坏之剑士这样按对方场上表侧表示的和墓地里的怪兽上升的攻击力（`State.atkOf_atkPer`）；
   攻击的怪兽的攻击力是 `State.battleAtk`，通常就是 `State.atkOf`：`State.battleAtk_eq`）：
   攻击表示之间，攻击力高的一方破坏对方并造成差值的伤害（`State.fight_attack`），低的话自己的怪兽被破坏、
   自己受到差值的伤害（`State.fight_attack_lose`）；
   攻击守备表示的怪兽，没有贯穿（自己的能力或者装备卡给的）就不给对方造成战斗伤害（`State.fight_defense_no_damage`），
   有贯穿时造成攻击力超过守备力的数值（`State.fight_piercing`），攻击力低于守备力时自己受到差值的伤害
-  （`State.fight_rebound`）；对方场上有怪兽时，只有能直接攻击的怪兽才能直接攻击（`State.direct_attack_cond`）。
+  （`State.fight_rebound`；这两条说的是攻击力不看对方场上的怪兽的怪兽：里侧的怪兽先翻开，破坏之剑士会把它算进去）；对方场上有怪兽时，只有能直接攻击的怪兽才能直接攻击（`State.direct_attack_cond`）。
 * **栗子球、和睦的使者**：这次战斗不受伤害，或者对方这回合不受战斗伤害的话，伤害计算不改变对方的基本分
   （`State.damageCalc_no_damage`）；对方的怪兽这回合不会被战斗破坏的话，伤害计算之后一只也不少
   （`State.damageCalc_protected`）。
@@ -481,7 +487,7 @@ theorem State.Frame.summonCard {s : State} {who : Side} {g : Player → Player} 
     rw [(hg _).1]
     exact fits_append_main hz hlt hf
 
-/-- 检索：卡从卡组加入手卡（可能加上「这回合不能发动同名卡」的限制） -/
+/-- 检索：卡从卡组（或者墓地）加入手卡（可能加上「这回合不能发动同名卡」的限制） -/
 theorem State.Frame.search {s : State} {who : Side} {f : Player → Player}
     (hf : ∀ p, (f p).monsters = p.monsters ∧ (f p).normalSummoned = p.normalSummoned ∧
       (f p).cannotAttack = p.cannotAttack) :
@@ -536,12 +542,18 @@ theorem State.resolve_frame (s : State) (who : Side) (e : Effect) (r : Option Re
           exact State.Frame.summonCard hok.2 rfl (fun p => ⟨rfl, rfl, rfl⟩)
         · frame_tac
       · frame_tac
-  | search f lock =>
-    rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨_ | _, c, d⟩ <;>
+  | search f lock g =>
+    rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨_ | _, c, d⟩ | ⟨fi, hs, fs, fdef, fz⟩ |
+        ⟨gi, gc, gd⟩ <;>
       simp only [State.resolve] <;> try frame_tac
-    split
-    · exact State.Frame.search (fun p => ⟨rfl, rfl, rfl⟩)
-    · frame_tac
+    · split
+      · exact State.Frame.search (fun p => ⟨rfl, rfl, rfl⟩)
+      · frame_tac
+    · split
+      · split
+        · exact State.Frame.search (fun p => ⟨rfl, rfl, rfl⟩)
+        · frame_tac
+      · frame_tac
   | reborn own =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       try frame_tac
@@ -3111,6 +3123,64 @@ theorem IgnAbility.ok_safe {g : IgnAbility} (h : g.ok = true) : g.effect.safe = 
   simp only [IgnAbility.ok, Bool.and_eq_true] at h
   exact h.2
 
+/-! ## 从卡组或墓地检索 -/
+
+/-- **没写「墓地」的检索选不到墓地的卡** -/
+theorem State.choiceRef_search_no_gy (s : State) (who : Side) (f : CardFilter) (lock : Bool) (i : Nat) (d : Bool) :
+    s.choiceRef who (.search f lock false) (some (.gy i d)) = none := by
+  cases d <;> rfl
+
+/-- **「从卡组或墓地加入手卡」**（龙破坏之证）：卡组的卡和只能从卡组检索的效果一样选 -/
+theorem State.choiceRef_search_deck (s : State) (who : Side) (f : CardFilter) (lock g : Bool) (i : Nat) (d : Bool) :
+    s.choiceRef who (.search f lock g) (some (.deck i d)) =
+      s.choiceRef who (.search f lock false) (some (.deck i d)) := by
+  cases d <;> rfl
+
+/-- **从墓地只能选怪兽卡**：「从卡组或墓地加入手卡」的效果选到的墓地的卡是自己墓地第 `i` 张、满足条件的怪兽卡
+（墓地的卡不算预算，从墓地加入手卡会让局面「变大」，魔法陷阱卡在手卡里比怪兽卡多算 4，见 `TurnBound.lean`） -/
+theorem State.choiceRef_search_gy {s : State} {who : Side} {f : CardFilter} {lock g : Bool} {i : Nat} {d : Bool}
+    {r : Ref} (h : s.choiceRef who (.search f lock g) (some (.gy i d)) = some r) :
+    g = true ∧ d = false ∧ ∃ c, (s.player who).grave[i]? = some c ∧ r = .gy i c false ∧
+      f.matches c = true ∧ c.isMonster = true := by
+  cases d with
+  | true => cases h
+  | false =>
+    cases g with
+    | false => cases h
+    | true =>
+      simp only [State.choiceRef, ↓reduceIte] at h
+      cases hc : (s.player who).grave[i]? with
+      | none => simp only [hc] at h; cases h
+      | some c =>
+        simp only [hc] at h
+        split at h
+        · rename_i hok
+          simp only [Bool.and_eq_true] at hok
+          exact ⟨rfl, rfl, c, rfl, (Option.some.inj h).symm, hok.1, hok.2⟩
+        · cases h
+
+/-- 所以墓地的魔法陷阱卡选不到 -/
+theorem State.choiceRef_search_gy_spellTrap (s : State) (who : Side) (f : CardFilter) (lock g : Bool) (i : Nat)
+    (d : Bool) {c : Card} (hc : (s.player who).grave[i]? = some c) (hm : c.isMonster = false) :
+    s.choiceRef who (.search f lock g) (some (.gy i d)) = none := by
+  cases h : s.choiceRef who (.search f lock g) (some (.gy i d)) with
+  | none => rfl
+  | some r =>
+    obtain ⟨-, -, c', hc', -, -, hm'⟩ := State.choiceRef_search_gy h
+    rw [hc] at hc'
+    cases hc'
+    rw [hm] at hm'
+    cases hm'
+
+/-- **从墓地加入手卡的结算**：选了墓地第 `i` 张的话，那张卡离开墓地加入手卡（放在最后），卡组不变 -/
+theorem State.resolve_searchGrave (s : State) (who : Side) (f : CardFilter) (lock : Bool) (i : Nat) (c : Card)
+    (d : Bool) (hc : (s.player who).grave[i]? = some c) (hm : c.isMonster = true) :
+    let p := (s.resolve who (.search f lock true) (some (.gy i c d))).player who
+    p.grave = (s.player who).grave.eraseIdx i ∧ p.hand = (s.player who).hand ++ [c] ∧
+      p.deck = (s.player who).deck := by
+  simp only [State.resolve, hc, hm, beq_self_eq_true, Bool.and_self, ↓reduceIte]
+  cases who <;> simp [State.modifyPlayer, State.player]
+
 /-! ## 丢弃手卡的代价、叠返和魔法干扰阵 -/
 
 /-- **代价是丢弃手卡**：代价是丢弃 1 张手卡的卡，发动时必须选丢弃哪一张（发动的卡离开之后还有的手卡）；
@@ -3238,9 +3308,25 @@ theorem State.mods_updateMonster (s : State) (side : Side) (id : Nat) (f : Monst
     (who : Side) (m : Monster) : (s.updateMonster side id f).mods who m = s.mods who m := by
   cases side <;> rfl
 
+/-- 破坏之剑士这样按对方场上和墓地的怪兽上升攻击力的怪兽以外，这个数值是 0 -/
+theorem State.atkPerBonus_none (s : State) (side : Side) (m : Monster) (hm : m.spec.atkPer = none) :
+    s.atkPerBonus side m = 0 := by
+  simp [State.atkPerBonus, hm]
+
+/-- **破坏之剑士**：表侧表示的这只怪兽的攻击力是原本的攻击力加上「对方场上表侧表示的、满足条件的怪兽和
+对方墓地里满足条件的卡的数量 × `n`」，再加上别的修正 -/
+theorem State.atkOf_atkPer (s : State) (side : Side) (m : Monster) {f : CardFilter} {n : Nat}
+    (h : m.spec.atkPer = some (f, n)) (hf : m.faceUp = true) :
+    s.atkOf side m = m.spec.atk + m.atkBonus +
+      n * ((s.player side.other).monsters.countP (fun x => x.faceUp && f.matches x.toCard) +
+        (s.player side.other).grave.countP f.matches) + (s.mods side m).atkUp - (s.mods side m).atkDown := by
+  simp only [State.atkOf, State.atkPerBonus, h, hf, ↓reduceIte]
+
+/-- 改变一只怪兽：攻击力不变（破坏之剑士这样按对方场上的怪兽上升攻击力的怪兽除外） -/
 theorem State.atkOf_updateMonster (s : State) (side : Side) (id : Nat) (f : Monster → Monster)
-    (who : Side) (m : Monster) : (s.updateMonster side id f).atkOf who m = s.atkOf who m := by
-  simp only [State.atkOf, State.mods_updateMonster]
+    (who : Side) (m : Monster) (hm : m.spec.atkPer = none) :
+    (s.updateMonster side id f).atkOf who m = s.atkOf who m := by
+  simp only [State.atkOf, State.mods_updateMonster, State.atkPerBonus_none _ _ _ hm]
 
 theorem State.defOf_updateMonster (s : State) (side : Side) (id : Nat) (f : Monster → Monster)
     (who : Side) (m : Monster) : (s.updateMonster side id f).defOf who m = s.defOf who m := by
@@ -3281,17 +3367,18 @@ theorem State.mods_flipTo (s : State) (side : Side) (id : Nat) (pos : Position) 
   State.flipTo_induct (fun t => t.mods who m = s.mods who m) s side id pos rfl
     (State.mods_updateMonster ..) (fun _ => State.mods_updateMonster ..)
 
-theorem State.atkOf_flipTo (s : State) (side : Side) (id : Nat) (pos : Position) (who : Side) (m : Monster) :
-    (s.flipTo side id pos).atkOf who m = s.atkOf who m := by
-  simp only [State.atkOf, State.mods_flipTo]
+/-- 翻开怪兽：攻击力不变（破坏之剑士这样按对方场上的怪兽上升攻击力的怪兽除外：翻开的是龙族怪兽的话，它的攻击力上升） -/
+theorem State.atkOf_flipTo (s : State) (side : Side) (id : Nat) (pos : Position) (who : Side) (m : Monster)
+    (hm : m.spec.atkPer = none) : (s.flipTo side id pos).atkOf who m = s.atkOf who m := by
+  simp only [State.atkOf, State.mods_flipTo, State.atkPerBonus_none _ _ _ hm]
 
 theorem State.defOf_flipTo (s : State) (side : Side) (id : Nat) (pos : Position) (who : Side) (m : Monster) :
     (s.flipTo side id pos).defOf who m = s.defOf who m := by
   simp only [State.defOf, State.mods_flipTo]
 
-theorem State.battleAtk_flipTo (s : State) (side : Side) (id : Nat) (pos : Position) (b : Attack) (a : Monster) :
-    (s.flipTo side id pos).battleAtk b a = s.battleAtk b a := by
-  simp only [State.battleAtk, State.atkOf_flipTo]
+theorem State.battleAtk_flipTo (s : State) (side : Side) (id : Nat) (pos : Position) (b : Attack) (a : Monster)
+    (ha : a.spec.atkPer = none) : (s.flipTo side id pos).battleAtk b a = s.battleAtk b a := by
+  simp only [State.battleAtk, State.atkOf_flipTo _ _ _ _ _ _ ha]
 
 theorem State.piercingOf_flipTo (s : State) (side : Side) (id : Nat) (pos : Position) (who : Side)
     (m : Monster) : (s.flipTo side id pos).piercingOf who m = s.piercingOf who m := by
@@ -3359,27 +3446,29 @@ theorem State.fight_defense_no_damage (s : State) (b : Attack) (a d : Monster) (
       · rw [State.hurt_mine_opp, (State.flipTo_opp ..).1]
       · exact (State.flipTo_opp ..).1
 
-/-- **贯穿**：攻击力超过守备力的部分作为战斗伤害。守备力是里侧的怪兽翻开之后的数值。 -/
+/-- **贯穿**：攻击力超过守备力的部分作为战斗伤害。守备力是里侧的怪兽翻开之后的数值。
+（攻击的怪兽是破坏之剑士这样按对方场上的怪兽上升攻击力的怪兽的话，翻开的怪兽也算进去，所以这里不算它） -/
 theorem State.fight_piercing (s : State) (b : Attack) (a d : Monster) (hpos : d.pos ≠ .attack)
     (hp : s.piercingOf .mine a = true) (hlt : s.defOf .opp { d with pos := .defense } < s.battleAtk b a)
-    (hb : b.noDamage = false) (hn : s.opp.noBattleDamage = false) :
+    (hb : b.noDamage = false) (hn : s.opp.noBattleDamage = false) (ha : a.spec.atkPer = none) :
     (s.fight b a d).opp.lp = s.opp.lp - (s.battleAtk b a - s.defOf .opp { d with pos := .defense }) := by
   cases hd : d.pos with
   | attack => exact absurd hd hpos
   | _ =>
-    simp [State.fight, hd, hlt, hp, State.battleAtk_flipTo, State.defOf_flipTo,
+    simp [State.fight, hd, hlt, hp, State.battleAtk_flipTo _ _ _ _ _ _ ha, State.defOf_flipTo,
       State.piercingOf_flipTo, State.hurt_opp_lp, State.battleDestroy_opp, State.flipTo_opp,
       hb, hn]
 
-/-- **反弹伤害**：攻击力低于对方守备力时，差值是自己受到的战斗伤害 -/
+/-- **反弹伤害**：攻击力低于对方守备力时，差值是自己受到的战斗伤害（破坏之剑士这样的怪兽同上） -/
 theorem State.fight_rebound (s : State) (b : Attack) (a d : Monster) (hpos : d.pos ≠ .attack)
-    (hlt : s.battleAtk b a < s.defOf .opp { d with pos := .defense }) (hn : s.me.noBattleDamage = false) :
+    (hlt : s.battleAtk b a < s.defOf .opp { d with pos := .defense }) (hn : s.me.noBattleDamage = false)
+    (ha : a.spec.atkPer = none) :
     (s.fight b a d).me.lp = s.me.lp - (s.defOf .opp { d with pos := .defense } - s.battleAtk b a) := by
   have hnot : ¬ s.defOf .opp { d with pos := .defense } < s.battleAtk b a := by omega
   cases hd : d.pos with
   | attack => exact absurd hd hpos
   | _ =>
-    simp [State.fight, hd, hlt, hnot, State.battleAtk_flipTo, State.defOf_flipTo,
+    simp [State.fight, hd, hlt, hnot, State.battleAtk_flipTo _ _ _ _ _ _ ha, State.defOf_flipTo,
       State.hurt_mine_lp, State.flipTo_opp, hn]
 
 /-- **栗子球、和睦的使者（不受伤害）**：这次战斗不受伤害，或者对方这回合不受战斗伤害的话，

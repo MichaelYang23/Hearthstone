@@ -20,7 +20,7 @@ python3 scripts/import_yugioh.py generate                         # 生成 YuGiO
 ```
 
 `generate` 只收录模型能**精确**表示的卡，判断标准是英文效果文本：通常怪兽（不含灵摆怪兽）；
-效果文本的每一句都是贯穿、直接攻击、两次攻击的固定写法的效果怪兽；
+效果文本的每一句都是贯穿、直接攻击、两次攻击的固定写法的效果怪兽，以及破坏之剑士的「Gains 500 ATK for each Dragon monster your opponent controls or is in their GY.」（记为 `atkPer := some ({ races := [.dragon] }, 500)`：对方场上表侧表示的和对方墓地里满足条件的怪兽每有 1 只，攻击力上升 500）；
 效果文本整段符合一个模板（比如「Draw 2 cards.」「Destroy all monsters on the field.」）的通常魔法和速攻魔法、
 通常陷阱和反击陷阱（比如「When an opponent's monster declares an attack: Destroy all your opponent's Attack Position monsters.」）；
 留在场上的永续魔法、装备魔法、场地魔法和永续陷阱，它们的持续效果是攻击力、守备力的修正（比如「Equip only to a Warrior monster.
@@ -58,7 +58,7 @@ It gains 300 ATK/DEF.」「All EARTH monsters on the field gain 500 ATK and lose
 墓地的怪兽也可以选（连接怪兽除外），收录迅捷河狸（「When this card is Normal Summoned: You can Special Summon 1 Level 3 or lower "Nimble" monster from your Deck or GY.」）、
 加把劲枪兵（「… 1 "Ganbara Lancer" from your hand or Graveyard in face-up Defense Position.」）、娱乐伙伴 助手驴，
 以及黑魔术的帷幕（「Pay 1000 LP; Special Summon 1 DARK Spellcaster-Type monster from your hand or Graveyard.」，记为 `cost := .payLP 1000`）。
-墓地的卡不算在回合长度的预算里，所以从墓地特殊召唤的怪兽效果只收录「When this card is Normal Summoned」诱发的（`TrigAbility.ok`）；
+墓地的卡不算在回合长度的预算里，所以从墓地特殊召唤的怪兽效果只收录「When this card is Normal Summoned」诱发的（`TrigAbility.ok`）；检索也一样，「from your Deck or GY」（从卡组或墓地）加入手卡记为 `.search 条件 false true`（第三个参数是「也可以从墓地」），墓地里只能选怪兽卡，现在收录的是龙破坏之证（「Add 1 "Buster Blader" from your Deck or GY to your hand.」）；不给糖就捣蛋！（两种卡名任选一种）还没有收录；
 带「but negate its effects」「cannot attack directly」这些附加条件的还没有收录。按系列（字段）选怪兽的（E-紧急呼唤的「Add 1 "Elemental HERO" monster from your Deck to your hand.」、
 宝石犰狳的「When this card is Normal Summoned: You can add 1 "Gem-Knight" monster from your Deck to your hand.」、
 守墓的侦察者的「FLIP: Special Summon 1 "Gravekeeper's" monster with 1500 or less ATK from your Deck.」）记为 `series := some "Gem-Knight"`，

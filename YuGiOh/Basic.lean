@@ -39,7 +39,7 @@
   装备卡这样「连着」一只怪兽的卡（`SetCard.attached`）：怪兽离场时，连着它的卡也送去墓地；
   活死人的呼声、过早的埋葬离场时，它们特殊召唤的怪兽被破坏。发动新的场地魔法时，自己原来的场地魔法送去墓地；
 * 战斗：攻击表示的怪兽攻击对方怪兽或直接攻击，攻击里侧守备表示的怪兽时先把它翻开，
-  按伤害计算时的攻击力和攻击力（或守备力）计算战斗伤害、破坏怪兽（`State.atkOf`：原本的数值加上持续效果的修正）；
+  按伤害计算时的攻击力和攻击力（或守备力）计算战斗伤害、破坏怪兽（`State.atkOf`：原本的数值加上持续效果的修正，破坏之剑士再加上对方场上表侧表示的和对方墓地里的龙族怪兽每只 500）；
   攻击可以被无效；
 * **诱发效果**（`TrigAbility`）：怪兽反转时（反转召唤、攻击里侧表示的怪兽时翻开、被效果变成表侧表示）、
   通常召唤（或者反转召唤）成功时、被战斗破坏送去墓地时、从场上送去墓地时诱发。诱发了的效果先排队
@@ -80,9 +80,11 @@
   连锁的结算暂停（`State.resolving`），由这个效果的控制者从**那时**的卡组（手卡）里选一张
   （有可以选的卡就必须选；「从手卡或卡组」特殊召唤的效果（`SummonFrom.handOrDeck`，网络小龙、紧急瞬间移动）
   手卡、卡组的都可以选；「从卡组或墓地」（`SummonFrom.deckOrGrave`，迅捷河狸）、「从手卡或墓地」
-  （`SummonFrom.handOrGrave`，黑魔术的帷幕、加把劲枪兵）还可以选自己墓地的怪兽（连接怪兽要选格子，这里不能选）。
+  （`SummonFrom.handOrGrave`，黑魔术的帷幕、加把劲枪兵）还可以选自己墓地的怪兽（连接怪兽要选格子，这里不能选）；
+  「从卡组或墓地」检索的效果（龙破坏之证）还可以把自己墓地的怪兽卡加入手卡（墓地的魔法陷阱卡不能选）。
   所以同一个连锁上先结算的效果拿走的卡、魔宫的贿赂让自己抽到的卡都不能再选，先结算的效果送去墓地的怪兽可以选。
-  从墓地特殊召唤的诱发效果只在通常召唤成功时诱发（`TrigAbility.ok`，见 `TurnBound.lean`）。
+  从墓地特殊召唤的诱发效果只在通常召唤成功时诱发（`TrigAbility.ok`，见 `TurnBound.lean`）；
+  手坑的效果只能是不会让局面「变大」的效果（`CardKind.effect?`，见 `TurnBound.lean`）。
   选的卡要满足效果写的条件（`CardFilter`）：种族、属性、等级、攻击力、守备力、卡名、「通常怪兽」（古之规则、
   召唤师的技艺）、系列（E-紧急呼唤：「元素英雄」怪兽；卡通目录：「卡通」卡，包括魔法陷阱卡；
   系列按卡牌数据记在 `Card.series` 里，怪兽到了场上也带着），卡的种类（`CardSort`：怪兽卡、某种魔法卡、
@@ -369,9 +371,10 @@ inductive Effect where
   （`none`：表侧攻击表示或表侧守备表示，自己选）。巨大老鼠、三叉戟战士、古之规则、光子引导、紧急瞬间移动、
   黑魔术的帷幕（手卡或墓地） -/
   | summonCard (src : SummonFrom) (f : CardFilter) (pos : Option Position)
-  /-- 从自己卡组把 1 张满足 `f` 的卡加入手卡；`lock` 为真时，这回合自己不能发动这个卡名的卡和效果。
-  三眼怪、增援、召唤师的技艺、星球改造 -/
-  | search (f : CardFilter) (lock : Bool)
+  /-- 从自己卡组（`fromGrave` 为真时：卡组或墓地）把 1 张满足 `f` 的卡加入手卡；`lock` 为真时，
+  这回合自己不能发动这个卡名的卡和效果。三眼怪、增援、召唤师的技艺、星球改造、龙破坏之证（卡组或墓地）。
+  从墓地只能选怪兽卡（见 `TurnBound.lean`；导入的这种卡的条件都是怪兽） -/
+  | search (f : CardFilter) (lock : Bool) (fromGrave : Bool)
   /-- 以攻击的怪兽为对象，那只怪兽的攻击力只在这次伤害计算时变成 0。雷魔神-桑迦、风魔神-修迦、水魔神-斯迦 -/
   | zeroAttacker
   /-- 自己的手卡（`hand` 为假时不行）、自己场上的怪兽作为素材，从额外卡组融合召唤 1 只满足 `f` 的融合怪兽
@@ -379,12 +382,13 @@ inductive Effect where
   | fusion (f : CardFilter) (hand : Bool)
   deriving Repr, DecidableEq
 
-/-- 结算时不会让局面「变大」的效果（见 `TurnBound.lean`）：除了把怪兽变回里侧表示（月之书：反转效果又能诱发了）
-和从墓地特殊召唤（死者苏生，可以从墓地特殊召唤的 `summonCard`）以外都是。
+/-- 结算时不会让局面「变大」的效果（见 `TurnBound.lean`）：除了把怪兽变回里侧表示（月之书：反转效果又能诱发了）、
+从墓地特殊召唤（死者苏生，可以从墓地特殊召唤的 `summonCard`）和从墓地加入手卡（可以从墓地检索的 `search`）以外都是。
 怪兽的诱发即时效果、起动效果只能是这样的效果 -/
 def Effect.safe : Effect → Bool
   | .toFaceDown | .reborn _ => false
   | .summonCard src _ _ => !src.fromGrave
+  | .search _ _ g => !g
   | _ => true
 
 /-- 怪兽的诱发效果什么时候诱发 -/
@@ -420,7 +424,7 @@ def TrigEffect.toEffect : TrigEffect → Effect
   | .destroyMonster f => .destroyMonster f
   | .destroySpellTrap => .removeSpellTrap false
   | .summonCard d f p => .summonCard d f p
-  | .search f l => .search f l
+  | .search f l => .search f l false
 
 /-- 结算时不会让局面「变大」的诱发效果（和 `Effect.safe` 一样）：除了可以从墓地特殊召唤的以外都是。
 不是这样的诱发效果只在通常召唤成功时诱发（`TrigAbility.ok`），起动效果不能是这样的效果（`IgnAbility.ok`） -/
@@ -554,6 +558,9 @@ structure MonsterSpec where
   directAttack : Bool := false
   /-- 每次战斗阶段可以攻击两次 -/
   doubleAttack : Bool := false
+  /-- 「对方场上和墓地每有 1 只……怪兽，攻击力上升 `n`」（破坏之剑士：龙族怪兽，500）：对方场上表侧表示的、
+  满足条件的怪兽和对方墓地里满足条件的卡，每有 1 张这张卡的攻击力上升 `n`（这张卡表侧表示时，`State.atkOf`） -/
+  atkPer : Option (CardFilter × Nat) := none
   /-- 手坑：在手卡里、满足时点时，丢弃这张卡发动的效果（速度 2）。栗子球、速攻稻草人 -/
   handTrap : Option (Trigger × Effect) := none
   /-- 诱发效果。杀人番茄、食人虫、三眼怪 -/
@@ -970,9 +977,10 @@ def CardKind.isEquip : CardKind → Bool
   | .spell .equip .. => true
   | _ => false
 
-/-- 发动时结算的效果（没有手坑效果的怪兽卡不能发动） -/
+/-- 发动时结算的效果（没有手坑效果的怪兽卡不能发动）。手坑只支持「安全」的效果（`Effect.safe`）：
+不安全的效果放在手坑上可能让一回合永远不结束（丢弃这张卡发动，再把它从墓地加入手卡），这样的手坑不能发动 -/
 def CardKind.effect? : CardKind → Option Effect
-  | .monster spec => spec.handTrap.map (·.2)
+  | .monster spec => spec.handTrap.bind fun h => if h.2.safe then some h.2 else none
   | .spell _ e .. => some e
   | .trap _ _ e .. => some e
 

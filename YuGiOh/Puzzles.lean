@@ -2244,4 +2244,109 @@ theorem puzzle68_defense :
     ((puzzle68 [] [] [ganbaraLancer] 2600).run [.summon 0 [0], .trigger 0 none, .pass, .pass,
       .choose (some (.gy 0 false))]).isNone := by decide
 
+/-! # 第二十部分：从卡组或墓地检索，破坏之剑士
+
+「从卡组或墓地加入手卡」的检索（龙破坏之证：`Effect.search` 的 `fromGrave`）结算时还可以选自己墓地的卡
+（`.choose (some (.gy 第几张 false))`，`State.choiceRef_search_gy`），不过墓地里只能选怪兽卡：
+墓地的卡不算在回合长度的预算里，从墓地加入手卡会让预算增加，魔法陷阱卡在手卡里比怪兽卡多算 4，
+发动魔法卡减少的预算才够付这一环（见 `TurnBound.lean`）。
+
+破坏之剑士（7 星，2600 攻）：对方场上表侧表示的和对方墓地里的龙族怪兽每有 1 只，攻击力上升 500
+（`MonsterSpec.atkPer`，`State.atkOf_atkPer`）。攻击里侧表示的怪兽时先翻开再计算伤害，
+翻开的是龙族怪兽的话，伤害计算时它已经算进去了。 -/
+
+/-! ## 残局 69：龙破坏之证该拿哪一只
+
+手卡是龙破坏之证（通常魔法：从自己的卡组·墓地选 1 只「破坏之剑士」加入手卡）和死者苏生，
+卡组和墓地里各有一只破坏之剑士。自己场上有两只这回合特殊召唤的念力河童（守备表示，不能攻击，也不能改变表示形式）。
+对手 7200 基本分，场上什么都没有，墓地里有两只青眼白龙。
+
+龙破坏之证**从卡组**拿破坏之剑士，解放两只念力河童上级召唤；死者苏生把墓地的那只特殊召唤。
+对手墓地里有两只龙族怪兽，两只破坏之剑士都是 3600：7200。
+龙破坏之证拿了墓地的那只的话，死者苏生只能叫对手的青眼白龙（3000），对手墓地只剩一只龙族怪兽，
+破坏之剑士只有 3100：6100。两只都在墓地也行（龙破坏之证拿一只，死者苏生叫另一只）；两只都在卡组就不行。 -/
+
+def puzzle69 (deck grave : List Card) (lp : Nat) : State :=
+  let kappa : Monster := { psychicKappa.toMonster .defense with summoned := true }
+  State.setup { hand := [emblemOfDragonDestroyer, monsterReborn], deck, grave, monsters := [kappa, kappa] }
+    { lp, grave := [blueEyesWhiteDragon, blueEyesWhiteDragon] }
+
+/-- 发动龙破坏之证，从卡组拿破坏之剑士；死者苏生把墓地的破坏之剑士特殊召唤；解放两只念力河童上级召唤手卡的那只；
+两只直接攻击 -/
+theorem puzzle69_line :
+    (puzzle69 [busterBlader] [busterBlader] 7200).isLethal [.activate 0 none, .pass, .pass,
+      .choose (some (.deck 0 false)), .activate 0 (some (.grave .mine 0)), .pass, .pass, .summon 0 [0, 1],
+      .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass,
+      .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+/-- 两只破坏之剑士都是 2600 + 2 × 500 -/
+theorem puzzle69_atk :
+    ((puzzle69 [busterBlader] [busterBlader] 7200).run [.activate 0 none, .pass, .pass,
+      .choose (some (.deck 0 false)), .activate 0 (some (.grave .mine 0)), .pass, .pass, .summon 0 [0, 1],
+      .pass, .pass]).map (fun t => t.me.monsters.map (t.atkOf .mine)) = some [3600, 3600] := by decide
+
+theorem puzzle69_wins : (puzzle69 [busterBlader] [busterBlader] 7200).Wins := by decide +kernel
+
+theorem puzzle69_lp7201 : ¬ (puzzle69 [busterBlader] [busterBlader] 7201).Wins := by decide +kernel
+
+/-- 两只都在墓地也行：龙破坏之证从墓地拿一只 -/
+theorem puzzle69_both_grave : (puzzle69 [] [busterBlader, busterBlader] 7200).Wins := by decide +kernel
+
+/-- 两只都在卡组就不行：死者苏生没有破坏之剑士可以叫 -/
+theorem puzzle69_both_deck : ¬ (puzzle69 [busterBlader, busterBlader] [] 7200).Wins := by decide +kernel
+
+/-- 龙破坏之证拿了墓地的那只，死者苏生叫对手的青眼白龙：青眼白龙 3000，破坏之剑士只有 3100 -/
+theorem puzzle69_wrong_state :
+    ((puzzle69 [busterBlader] [busterBlader] 7200).run [.activate 0 none, .pass, .pass,
+      .choose (some (.gy 0 false)), .activate 0 (some (.grave .opp 0)), .pass, .pass, .summon 0 [0, 1],
+      .pass, .pass]).map (fun t => (t.me.monsters.map Monster.name, t.me.monsters.map (t.atkOf .mine))) =
+      some (["青眼白龙", "破坏之剑士"], [3000, 3100]) := by decide
+
+/-- 龙破坏之证拿了墓地的那只就赢不了了 -/
+theorem puzzle69_wrong_choice :
+    ∀ t, (puzzle69 [busterBlader] [busterBlader] 7200).run [.activate 0 none, .pass, .pass,
+      .choose (some (.gy 0 false))] = some t → ¬ t.Wins :=
+  State.no_win_after (by decide +kernel)
+
+/-- 墓地里的魔法卡（另一张死者苏生）选不到，只能选怪兽卡 -/
+theorem puzzle69_no_spell :
+    ((puzzle69 [] [monsterReborn, busterBlader] 7200).run [.activate 0 none, .pass, .pass,
+      .choose (some (.gy 0 false))]).isNone ∧
+    ((puzzle69 [] [monsterReborn, busterBlader] 7200).run [.activate 0 none, .pass, .pass,
+      .choose (some (.gy 1 false))]).map (fun t => (t.me.hand.map Card.name, t.me.grave.map Card.name)) =
+      some (["死者苏生", "破坏之剑士"], ["死者苏生", "龙破坏之证"]) := by decide
+
+/-! ## 残局 70：破坏之剑士打里侧的龙
+
+自己场上有破坏之剑士和念力河童（400 攻），对手场上有一只里侧守备表示的钻石龙（7 星龙族，守备力 2800），400 基本分。
+
+破坏之剑士攻击里侧的钻石龙：先翻开，这时它是对方场上表侧表示的龙族怪兽，破坏之剑士 3100，钻石龙被破坏；
+对手场上没有怪兽了，念力河童直接攻击 400。念力河童先攻击的话被弹回来（自己受到 2400 的伤害），
+破坏之剑士再破坏钻石龙也没有用了。 -/
+
+def puzzle70 (lp : Nat) : State :=
+  State.setup { monsters := [busterBlader.toMonster, psychicKappa.toMonster] }
+    { lp, monsters := [hyozanryu.toMonster .faceDown] }
+
+/-- 破坏之剑士攻击钻石龙；念力河童直接攻击 -/
+theorem puzzle70_line :
+    (puzzle70 400).isLethal [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass,
+      .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+/-- 翻开之后才算龙族怪兽：破坏之剑士 3100，钻石龙被破坏、送去墓地（在墓地里也算），自己不受伤害 -/
+theorem puzzle70_flip :
+    ((puzzle70 400).run [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass]).map
+      (fun t => (t.me.lp, t.opp.monsters.length, t.opp.grave.map Card.name, t.me.monsters.map (t.atkOf .mine))) =
+      some (8000, 0, ["钻石龙"], [3100, 400]) := by decide
+
+theorem puzzle70_wins : (puzzle70 400).Wins := by decide +kernel
+
+theorem puzzle70_lp401 : ¬ (puzzle70 401).Wins := by decide +kernel
+
+/-- 念力河童先攻击就赢不了了 -/
+theorem puzzle70_wrong_order :
+    ∀ t, (puzzle70 400).run [.toBattle, .pass, .pass, .attack 1 (some 0), .pass, .pass, .pass, .pass] = some t →
+      ¬ t.Wins :=
+  State.no_win_after (by decide +kernel)
+
 end YuGiOh.Puzzles

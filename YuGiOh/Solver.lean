@@ -427,13 +427,22 @@ theorem State.mem_choiceTargets {s : State} {who : Side} {e : Effect} {t : Optio
         simp only [State.choiceTargets, List.mem_append, List.mem_flatMap, List.mem_range]
         exact Or.inl (Or.inr ⟨i, lt_length_of_getElem? hc, by cases d <;> simp⟩)
     · contradiction
-  · rename_i f _ i
+  · rename_i f _ _ i
     cases hc : (s.player who).deck[i]? with
     | none => simp [hc] at h
     | some c =>
       refine ⟨_, rfl, ?_⟩
       simp only [State.choiceTargets, List.mem_append, List.mem_flatMap, List.mem_range]
       exact Or.inl (Or.inl (Or.inl ⟨i, lt_length_of_getElem? hc, by simp⟩))
+  · rename_i f _ g i
+    split at h
+    · cases hc : (s.player who).grave[i]? with
+      | none => simp [hc] at h
+      | some c =>
+        refine ⟨_, rfl, ?_⟩
+        simp only [State.choiceTargets, List.mem_append, List.mem_flatMap, List.mem_range]
+        exact Or.inl (Or.inr ⟨i, lt_length_of_getElem? hc, by simp⟩)
+    · contradiction
   · rename_i f hh i hs fs d z
     split at h
     · rename_i hok

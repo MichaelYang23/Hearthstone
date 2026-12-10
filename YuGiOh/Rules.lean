@@ -16,7 +16,7 @@ import YuGiOh.Basic
 * 有优先权的一方还可以发动自己场上表侧表示的怪兽的**诱发即时效果**（`State.quickEffect`，咒文速度 2）：
   开放状态下只有回合玩家能发动，响应窗口里双方都可以；代价在发动时支付（`State.payCost`，和起动效果共用）；
 * 宣言攻击之后：攻击宣言的窗口关闭时，攻击还能继续的话打开伤害计算前的窗口，这个窗口关闭时进行伤害计算；
-* 连锁结算到检索、从卡组（手卡、墓地，或者其中写着的几处）特殊召唤的一环时停下来（`resolving`），由那一环的控制者选卡（`Action.choose`），
+* 连锁结算到检索（从卡组，或者卡组或墓地）、从卡组（手卡、墓地，或者其中写着的几处）特殊召唤的一环时停下来（`resolving`），由那一环的控制者选卡（`Action.choose`），
   选的卡要满足效果的条件（`CardFilter.matches`：怪兽的条件只有怪兽卡满足，「「元素英雄」怪兽」只有那个系列的怪兽满足，
   「「卡通」卡」是那个系列的任何卡，包括魔法陷阱卡，「场地魔法」「「宝玉」魔法·陷阱卡」「通常陷阱」这样的条件只有那种卡满足，
   「除了……以外」的卡名不能选），
@@ -267,10 +267,22 @@ def State.mods (s : State) (side : Side) (m : Monster) : Mods :=
     (s.player who).spellTraps.foldl (fun (acc : Mods) c => acc.add (c.mods who side m)) ({} : Mods)
   Mods.add (f .mine) (f .opp)
 
-/-- 现在的攻击力：原本攻击力，加上直到回合结束的上升（突进），再加上持续效果的修正（最低为 0） -/
+/-- 破坏之剑士这样「对方场上和墓地每有 1 只……怪兽，攻击力上升」的数值（`MonsterSpec.atkPer`）：
+对方场上表侧表示的、满足条件的怪兽和对方墓地里满足条件的卡的数量 × 每张上升的数值；这只怪兽里侧表示时是 0 -/
+def State.atkPerBonus (s : State) (side : Side) (m : Monster) : Nat :=
+  match m.spec.atkPer with
+  | some (f, n) =>
+    if m.faceUp then
+      let p := s.player side.other
+      n * (p.monsters.countP (fun x => x.faceUp && f.matches x.toCard) + p.grave.countP f.matches)
+    else 0
+  | none => 0
+
+/-- 现在的攻击力：原本攻击力，加上直到回合结束的上升（突进），按对方场上和墓地的怪兽上升的数值（破坏之剑士），
+再加上持续效果的修正（最低为 0） -/
 def State.atkOf (s : State) (side : Side) (m : Monster) : Nat :=
   let d := s.mods side m
-  m.spec.atk + m.atkBonus + d.atkUp - d.atkDown
+  m.spec.atk + m.atkBonus + s.atkPerBonus side m + d.atkUp - d.atkDown
 
 /-- 现在的守备力 -/
 def State.defOf (s : State) (side : Side) (m : Monster) : Nat :=
@@ -476,12 +488,21 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
           with nextId := s.nextId + 1 }
       else s
     | _, _ => s
-  | .search _ lock, some (.card true c _) =>
+  | .search _ lock _, some (.card true c _) =>
     if (s.player who).deck.contains c then
       s.modifyPlayer who fun p =>
         { p with deck := p.deck.erase c, hand := p.hand ++ [c],
                  locked := if lock then p.locked ++ [c.name] else p.locked }
     else s
+  | .search _ lock g, some (.gy i c _) =>
+    match (s.player who).grave[i]? with
+    | some c' =>
+      if g && c' == c && c.isMonster then
+        s.modifyPlayer who fun p =>
+          { p with grave := p.grave.eraseIdx i, hand := p.hand ++ [c],
+                   locked := if lock then p.locked ++ [c.name] else p.locked }
+      else s
+    | none => s
   | .zeroAttacker, some (.monster id) =>
     match s.battle with
     | some b =>
@@ -544,16 +565,23 @@ def State.pickGrave (s : State) (who : Side) (f : CardFilter) (pos : Option Posi
   | none => none
 
 /-- 结算时选卡：`who` 的效果 `e`（检索、从卡组、手卡或墓地特殊召唤）选 `t` 合法吗；合法的话返回选的卡。
-特殊召唤的效果写着的每一处都可以选：卡组的卡（`.deck`）、手卡的卡（`.hand`）、自己墓地的卡（`.gy`） -/
+特殊召唤的效果写着的每一处都可以选：卡组的卡（`.deck`）、手卡的卡（`.hand`）、自己墓地的卡（`.gy`）；
+「从卡组或墓地」检索的效果还可以选自己墓地的怪兽卡（`.gy i false`） -/
 def State.choiceRef (s : State) (who : Side) : Effect → Option Target → Option Ref
   | .summonCard src f pos, some (.deck i d) => if src.fromDeck then s.pickMonster who true f pos i d else none
   | .summonCard src f pos, some (.hand i d) =>
     if src.fromHand then s.pickMonster who false f pos i d else none
   | .summonCard src f pos, some (.gy i d) => if src.fromGrave then s.pickGrave who f pos i d else none
-  | .search f _, some (.deck i false) =>
+  | .search f _ _, some (.deck i false) =>
     match (s.player who).deck[i]? with
     | some c => if f.matches c then some (.card true c false) else none
     | none => none
+  | .search f _ g, some (.gy i false) =>
+    if g then
+      match (s.player who).grave[i]? with
+      | some c => if f.matches c && c.isMonster then some (.gy i c false) else none
+      | none => none
+    else none
   | .fusion f h, some (.fusion i hs fs d z) =>
     if s.fusionOk who f h i hs fs z then some (.fusion i hs fs d z) else none
   | _, _ => none
@@ -898,7 +926,7 @@ def State.attackerRef (s : State) (who : Side) : Option (Option Ref) :=
 
 /-- `who` 发动效果 `e`、以 `t` 为对象合法吗（包括「卡组不够抽」「没有可以破坏的卡」
 「卡组里没有可以检索的卡」这类发动条件）。合法的话返回要记住的对象。
-检索、从卡组（手卡）特殊召唤的效果发动时不选卡，结算时才选（见 `State.resolveFrom`）。 -/
+检索、从卡组（手卡、墓地）特殊召唤的效果发动时不选卡，结算时才选（见 `State.resolveFrom`）。 -/
 def State.refFor (s : State) (who : Side) : Effect → Option Target → Option (Option Ref)
   | .draw n, none => if n ≤ (s.player who).deck.length then some none else none
   | .gainLP _, none => some none
@@ -957,7 +985,7 @@ def State.refFor (s : State) (who : Side) : Effect → Option Target → Option 
     | some m => if f.matches who side m then some (some (.monster m.id)) else none
     | none => none
   | .summonCard src f pos, none => if s.canChoose who (.summonCard src f pos) then some none else none
-  | .search f lock, none => if s.canChoose who (.search f lock) then some none else none
+  | .search f lock g, none => if s.canChoose who (.search f lock g) then some none else none
   | .zeroAttacker, none => s.attackerRef who
   | .fusion f h, none => if s.canChoose who (.fusion f h) then some none else none
   | _, _ => none
