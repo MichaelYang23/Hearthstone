@@ -66,7 +66,7 @@
 | `scripts/run_pool_net.sh`、`scripts/pool_net_report.py` | 「十六套牌的网络：每套牌的数据和第 4 条一样多」的每一步（老师的数据、蒸馏、PPO、五组对局，打断了可以接着跑，预注册在 `data/bench/PREREG-pool-net.md`）、汇总（和 `pool_ai_report.py` 同一个脚本，只换了组） |
 | `scripts/run_net_look.sh`、`scripts/net_look_report.py` | 「网络和少量推演结合」的七组对局和测耗时（打断了可以接着跑，预注册在 `data/bench/PREREG-net-look.md`）、汇总（结果表、Holm 校正、两组逐副比、耗时、每套牌的得分率） |
 | `scripts/run_expert_iter.sh`、`scripts/expert_iter_report.py` | 「搜索当老师」三轮的造数据和训练、十组对局（打断了可以接着跑，预注册在 `data/bench/PREREG-expert-iter.md`）、汇总（结果表、Holm 校正、一轮一轮的趋势、每轮的训练、两组逐副比、每套牌的得分率） |
-| `reports/卡牌游戏 AI 文献综述.md` | 卡牌游戏 AI 的文献综述（杀戮尖塔、炉石、万智牌和游戏王、德州扑克等），以及和我们的设计比的差距；最后的优先级就是后面几步 AI 实验的顺序 |
+| `reports/卡牌游戏 AI 文献综述.md`、`research_notes/卡牌游戏 AI 文献综述/` | 卡牌游戏 AI 的文献综述（杀戮尖塔、炉石、万智牌和游戏王、德州扑克等），以及和我们的设计比的差距；最后的优先级就是后面几步 AI 实验的顺序。研究笔记是写综述时查资料的原始记录（一部分是英文，每条带来源的链接） |
 
 ### 真实卡牌（`data/hearthstone/`、`RealCards.lean`）
 
