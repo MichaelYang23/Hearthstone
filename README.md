@@ -56,7 +56,7 @@
 | `data/bench/` | 固定基准：预注册（`PREREG.md`）、和预注册不一样的地方（`DEVIATIONS.md`）、七组对局的原始输出、比赛卡组能表示多少（`competition-decks.md`）；「把成对学习做完整」的预注册（`PREREG-paired.md`）和对局（`paired/`，训练的输出在 `data/learn/paired/`）；「用特权信息造训练标签」的预注册（`PREREG-priv.md`、`DEVIATIONS-priv.md`）和对局（`priv/`，训练的输出在 `data/learn/priv/`）；「加大补全的世界数」的预注册（`PREREG-worlds.md`、`DEVIATIONS-worlds.md`）和对局（`worlds/`，分段的输出在 `worlds/parts/`）；「小网络给候选计划打分」的预注册（`PREREG-net.md`）和对局（`net/`，分段的输出在 `net/parts/`）；「扩卡池」的预注册（`PREREG-pool.md`、`DEVIATIONS-pool.md`）和对局（`pool/`，分段的输出在 `pool/parts/`，训练的输出在 `data/learn/pool/`）；「推断对手的 AI 和小网络扩到十六套牌」的预注册（`PREREG-pool-ai.md`）和对局（`pool-ai/`，分段的输出在 `pool-ai/parts/`）；「十六套牌的网络：每套牌的数据和第 4 条一样多」的预注册（`PREREG-pool-net.md`）和对局（`pool-net/`，分段的输出在 `pool-net/parts/`）；「网络和少量推演结合」的预注册（`PREREG-net-look.md`）和对局（`net-look/`，分段的输出在 `net-look/parts/`，耗时在 `net-look/time.txt`） |
 | `scripts/bench_report.py`、`scripts/check_competition_decks.py` | 汇总基准（结果表、Holm 校正、剥削者的检验）；检查比赛卡组里的牌有多少能表示 |
 | `data/models/` | 存成文件的胜率系数（`ModelSet`）：成对学习的第 1 代（`g1-种子`，五个训练种子）、第 2 代（`g2-种子`）、按对手分开的（`.mfull.tsv`）、探索性的 `mcal`（`.mcal.tsv`）；特权标签（`p-种子`：`.priv2/.priv4/.obs2/.obs4.tsv`）；十六套牌的成对学习（`q16-5601`）和从原来八套牌迁移过去的系数（`t16.full.tsv`） |
-| `data/nets/` | 训练出来的网络：蒸馏的（`dst/`：`policy.tsv` 是选计划用的网络，`value.tsv` 是价值网络，还有训练日志）、PPO 之后的（`ppo/`：网络、每次迭代的日志、最后的检查点）；十六套牌的网络（`p16-dst/`、`p16-ppo/`；老师 19200 局的 `p16b-dst/`、`p16b-ppo/`）；老师的数据（约 4 GB、5 GB 和 9.6 GB，`teacher/`、`p16-teacher/`、`p16b-teacher/`）不进 git，重新生成逐字节相同 |
+| `data/nets/` | 训练出来的网络：蒸馏的（`dst/`：`policy.tsv` 是选计划用的网络，`value.tsv` 是价值网络，还有训练日志）、PPO 之后的（`ppo/`：网络、每次迭代的日志、最后的检查点）；十六套牌的网络（`p16-dst/`、`p16-ppo/`；老师 19200 局的 `p16b-dst/`、`p16b-ppo/`）；老师的数据（约 3.8 GB、4.8 GB 和 9.6 GB，`teacher/`、`p16-teacher/`、`p16b-teacher/`）不进 git，重新生成逐字节相同（前两份的校验和在 `teacher-data.sha256`） |
 | `scripts/run_paired.sh`、`scripts/paired_report.py`、`scripts/run_mcal.sh` | 「把成对学习做完整」的每一步（预注册在 `data/bench/PREREG-paired.md`）、汇总（各训练种子之间的 t 区间、Holm 校正）、探索性的对照 |
 | `scripts/run_priv.sh`、`scripts/priv_report.py` | 「用特权信息造训练标签」和审计的每一步（预注册在 `data/bench/PREREG-priv.md`）、汇总（挑 `h*`、检查系数、Holm 校正） |
 | `scripts/run_worlds.sh`、`scripts/worlds_report.py` | 「加大补全的世界数」的对局（分 16 段跑，打断了可以接着跑，预注册在 `data/bench/PREREG-worlds.md`）、汇总（结果表、Holm 校正、每套牌的得分率） |
@@ -65,6 +65,7 @@
 | `scripts/run_pool_ai.sh`、`scripts/pool_ai_report.py` | 「推断对手的 AI 和小网络扩到十六套牌」的每一步（推断得多快、老师的数据、蒸馏、PPO、六组对局，打断了可以接着跑，预注册在 `data/bench/PREREG-pool-ai.md`）、汇总（结果表、Holm 校正、按牌组新旧分开、两组逐副比、每套牌的得分率） |
 | `scripts/run_pool_net.sh`、`scripts/pool_net_report.py` | 「十六套牌的网络：每套牌的数据和第 4 条一样多」的每一步（老师的数据、蒸馏、PPO、五组对局，打断了可以接着跑，预注册在 `data/bench/PREREG-pool-net.md`）、汇总（和 `pool_ai_report.py` 同一个脚本，只换了组） |
 | `scripts/run_net_look.sh`、`scripts/net_look_report.py` | 「网络和少量推演结合」的七组对局和测耗时（打断了可以接着跑，预注册在 `data/bench/PREREG-net-look.md`）、汇总（结果表、Holm 校正、两组逐副比、耗时、每套牌的得分率） |
+| `reports/卡牌游戏 AI 文献综述.md` | 卡牌游戏 AI 的文献综述（杀戮尖塔、炉石、万智牌和游戏王、德州扑克等），以及和我们的设计比的差距；最后的优先级就是后面几步 AI 实验的顺序 |
 
 ### 真实卡牌（`data/hearthstone/`、`RealCards.lean`）
 
