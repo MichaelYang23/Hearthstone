@@ -128,13 +128,13 @@ def State.discover (s : State) (d : Discover) : Dist (List State) :=
 加上法术伤害（多发射几枚飞弹）后结算随机效果，再对每个可能的结果结算「施放法术之后」的奥秘和触发器、
 「打出三张牌」的奥秘、受伤（治疗、召唤）触发器和死亡。 -/
 def State.playRandom (s : State) : Action → Option (Dist State)
-  | .play i none false =>
+  | .play i none false none =>
     match s.me.hand[i]? with
     | none => none
     | some c =>
       match c.kind with
       | .randomSpell r =>
-        if s.gameOver || !decide (s.me.costOf c ≤ s.me.mana) then none
+        if s.gameOver || !decide (s.me.costOf c ≤ s.me.avail) then none
         else some (match (s.spend i c).counterspell with
           | some s' => Dist.pure s'.afterPlay.settle
           | none => Dist.mapOut (fun x => x.afterSpell.afterPlay.settle)
@@ -142,22 +142,23 @@ def State.playRandom (s : State) : Action → Option (Dist State)
       | _ => none
   | _ => none
 
-/-- 和 `State.play` 一样支付费用、结算第 `i` 张手牌 `c`，再结算触发器和死亡（不检查合法性） -/
-def State.playAs (s : State) (i : Nat) (c : Card) (t : Option Target) (ch : Bool) : State :=
-  (((s.spend i c).resolveCard c.name (s.kindOf c ch) t c.overload).afterPlay).settle
+/-- 和 `State.play` 一样支付费用、结算第 `i` 张手牌 `c`（随从放在第 `p` 个位置），再结算触发器和死亡
+（不检查合法性） -/
+def State.playAs (s : State) (i : Nat) (c : Card) (t : Option Target) (ch : Bool) (p : Nat) : State :=
+  (((s.spend i c).resolveCard c.name (s.kindOf c ch) t c.overload p).afterPlay).settle
 
 /-- 以目标 `t`、选择 `ch` 打出第 `i` 张手牌 `c`，它会进行发现 `d`：和 `State.play` 一样检查合法性、
 支付费用、结算这张牌，结算完触发器和死亡之后再进行发现（真实游戏里，发现的牌也是在这一串结算结束时
 才放进手牌）。被反制的法术不会发现。 -/
-def State.discoverPlay (s : State) (i : Nat) (t : Option Target) (ch : Bool) (c : Card) (d : Discover) :
-    Option (Dist (List State)) :=
-  if s.gameOver || !s.wellFormed (.play i t ch) || !s.canPlayAs c t ch then none
-  else if (s.kindOf c ch).isSpell && s.counterspell.isSome then some (Dist.pure [s.playAs i c t ch])
-  else some ((s.playAs i c t ch).discover d)
+def State.discoverPlay (s : State) (i : Nat) (t : Option Target) (ch : Bool) (sl : Option Nat) (c : Card)
+    (d : Discover) : Option (Dist (List State)) :=
+  if s.gameOver || !s.wellFormed (.play i t ch sl) || !s.canPlayAs c t ch || !s.slotOk (s.kindOf c ch) sl then none
+  else if (s.kindOf c ch).isSpell && s.counterspell.isSome then some (Dist.pure [s.playAs i c t ch (s.slotPos sl)])
+  else some ((s.playAs i c t ch (s.slotPos sl)).discover d)
 
 /-- 打出一张会发现的牌（确定性引擎不打出它） -/
 def State.playDiscover (s : State) : Action → Option (Dist (List State))
-  | .play i t ch => s.me.hand[i]?.bind fun c => c.discover.bind (s.discoverPlay i t ch c)
+  | .play i t ch sl => s.me.hand[i]?.bind fun c => c.discover.bind (s.discoverPlay i t ch sl c)
   | _ => none
 
 /-- 带随机性的一步，结果是「选项列表」上的分布：确定性引擎能执行的动作，结果是必然的，只有一个选项；
@@ -451,24 +452,25 @@ theorem State.discover_spec (s : State) (d : Discover) :
 
 /-- 打出一张牌（不进行发现）：预算至少减「5 × 这张牌的分量 - 4」 -/
 theorem State.playAs_budget {s : State} {i : Nat} {c : Card} (hc : s.me.hand[i]? = some c)
-    (t : Option Target) (ch : Bool) : (s.playAs i c t ch).budget + 5 * c.weight ≤ s.budget + 4 := by
+    (t : Option Target) (ch : Bool) (p : Nat) : (s.playAs i c t ch p).budget + 5 * c.weight ≤ s.budget + 4 := by
   have h1 := State.spend_budget hc
-  have h2 := State.resolveCard_budget (s.spend i c) c.name (s.kindOf c ch) t c.overload
+  have h2 := State.resolveCard_budget (s.spend i c) c.name (s.kindOf c ch) t c.overload p
   have h3 := ((State.afterPlay_le ((s.spend i c).resolveCard c.name (s.kindOf c ch) t
-    c.overload)).trans (State.settle_le _)).budget
+    c.overload p)).trans (State.settle_le _)).budget
   unfold State.playAs
   omega
 
 /-- 打出一张会发现的牌：结果是一个概率分布，每个选项都让预算严格减少
 （这张牌算 2 张，打出它 -10；随从最多 +4；发现的牌最多 +5） -/
-theorem State.discoverPlay_spec {s : State} {i : Nat} {t : Option Target} {ch : Bool} {c : Card}
-    {dsc : Discover} {d : Dist (List State)} (hc : s.me.hand[i]? = some c) (hd : c.discover = some dsc)
-    (h : s.discoverPlay i t ch c dsc = some d) :
+theorem State.discoverPlay_spec {s : State} {i : Nat} {t : Option Target} {ch : Bool} {sl : Option Nat}
+    {c : Card} {dsc : Discover} {d : Dist (List State)} (hc : s.me.hand[i]? = some c)
+    (hd : c.discover = some dsc) (h : s.discoverPlay i t ch sl c dsc = some d) :
     Dist.IsProb d ∧ ∀ y ∈ d, ∀ x ∈ y.2, x.budget < s.budget := by
   unfold State.discoverPlay at h
-  have h1 := State.playAs_budget hc t ch
+  have h1 := State.playAs_budget hc t ch (s.slotPos sl)
   have hw : c.weight = 2 := by simp [Card.weight, hd]
-  by_cases g1 : (s.gameOver || !s.wellFormed (Action.play i t ch) || !s.canPlayAs c t ch) = true
+  by_cases g1 : (s.gameOver || !s.wellFormed (Action.play i t ch sl) || !s.canPlayAs c t ch ||
+      !s.slotOk (s.kindOf c ch) sl) = true
   · rw [ite_eq_left g1] at h; contradiction
   · rw [ite_eq_right g1] at h
     by_cases g2 : ((s.kindOf c ch).isSpell && s.counterspell.isSome) = true
@@ -481,16 +483,16 @@ theorem State.discoverPlay_spec {s : State} {i : Nat} {t : Option Target} {ch : 
       omega
     · rw [ite_eq_right g2, Option.some.injEq] at h
       subst h
-      obtain ⟨hp, hb⟩ := State.discover_spec (s.playAs i c t ch) dsc
+      obtain ⟨hp, hb⟩ := State.discover_spec (s.playAs i c t ch (s.slotPos sl)) dsc
       exact ⟨hp, fun y hy x hx => by have := hb y hy x hx; omega⟩
 
 /-- 打出会发现的牌成功，就是：手牌里确实有这张牌、它会发现 -/
 theorem State.playDiscover_some {s : State} {a : Action} {d : Dist (List State)}
     (h : s.playDiscover a = some d) :
-    ∃ i t ch c dsc, a = .play i t ch ∧ s.me.hand[i]? = some c ∧ c.discover = some dsc ∧
-      s.discoverPlay i t ch c dsc = some d := by
+    ∃ i t ch sl c dsc, a = .play i t ch sl ∧ s.me.hand[i]? = some c ∧ c.discover = some dsc ∧
+      s.discoverPlay i t ch sl c dsc = some d := by
   cases a with
-  | play i t ch =>
+  | play i t ch sl =>
     simp only [State.playDiscover] at h
     cases hc : s.me.hand[i]? with
     | none => rw [hc] at h; contradiction
@@ -500,7 +502,7 @@ theorem State.playDiscover_some {s : State} {a : Action} {d : Dist (List State)}
       | some dsc =>
         rw [hc] at h
         simp only [Option.bind_some, hd] at h
-        exact ⟨i, t, ch, c, dsc, rfl, hc, hd, h⟩
+        exact ⟨i, t, ch, sl, c, dsc, rfl, hc, hd, h⟩
   | attack _ _ => simp only [State.playDiscover] at h; contradiction
   | heroAttack _ => simp only [State.playDiscover] at h; contradiction
   | heroPower _ => simp only [State.playDiscover] at h; contradiction
@@ -508,7 +510,7 @@ theorem State.playDiscover_some {s : State} {a : Action} {d : Dist (List State)}
 theorem State.playDiscover_spec {s : State} {a : Action} {d : Dist (List State)}
     (h : s.playDiscover a = some d) :
     Dist.IsProb d ∧ ∀ y ∈ d, ∀ x ∈ y.2, x.budget < s.budget := by
-  obtain ⟨i, t, ch, c, dsc, -, hc, hd, h⟩ := State.playDiscover_some h
+  obtain ⟨i, t, ch, sl, c, dsc, -, hc, hd, h⟩ := State.playDiscover_some h
   exact State.discoverPlay_spec hc hd h
 
 /-- 带随机性的一步给出一个概率分布，而且每个可能的结果的每个选项都让预算严格减少 -/
@@ -714,16 +716,16 @@ theorem winProb_of_isLethal :
           exact le_maxList hmem
 
 /-- 形式良好、选择合法的出牌动作在候选列表里 -/
-theorem State.mem_candidates_play {s : State} {i : Nat} {t : Option Target} {ch : Bool}
-    (hw : s.wellFormed (.play i t ch) = true) (hch : ch ∈ s.choicesAt i) :
-    Action.play i t ch ∈ s.candidates := by
+theorem State.mem_candidates_play {s : State} {i : Nat} {t : Option Target} {ch : Bool} {sl : Option Nat}
+    (hw : s.wellFormed (.play i t ch sl) = true) (hch : ch ∈ s.choicesAt i) (hsl : sl ∈ s.slotsAt i ch) :
+    Action.play i t ch sl ∈ s.candidates := by
   simp only [State.wellFormed, Bool.and_eq_true, decide_eq_true_eq] at hw
   obtain ⟨hi, ht⟩ := hw
   simp only [State.candidates, List.mem_append]
   left; left; left
   exact List.mem_flatMap.mpr
     ⟨i, List.mem_range.mpr hi, List.mem_flatMap.mpr ⟨ch, hch,
-      List.mem_map.mpr ⟨t, Target.mem_optTargets t ht, rfl⟩⟩⟩
+      List.mem_flatMap.mpr ⟨t, Target.mem_optTargets t ht, List.mem_map.mpr ⟨sl, hsl, rfl⟩⟩⟩⟩
 
 /-- 能执行的动作（包括随机法术和会发现的牌）都在候选列表里 -/
 theorem State.mem_candidates_of_stepR {s : State} {a : Action} {d : Dist (List State)}
@@ -747,20 +749,27 @@ theorem State.mem_candidates_of_stepR {s : State} {a : Action} {d : Dist (List S
             split
             · split <;> simp
             · simp
+          have hn : (none : Option Nat) ∈ s.slotsAt i false := by
+            unfold State.slotsAt
+            split
+            · split <;> simp
+            · simp
           simp only [State.candidates, List.mem_append]
           left; left; left
           exact List.mem_flatMap.mpr ⟨i, List.mem_range.mpr hi,
-            List.mem_flatMap.mpr ⟨false, hf, List.mem_map.mpr ⟨none, List.mem_cons_self .., rfl⟩⟩⟩
+            List.mem_flatMap.mpr ⟨false, hf, List.mem_flatMap.mpr ⟨none, List.mem_cons_self ..,
+              List.mem_map.mpr ⟨none, hn, rfl⟩⟩⟩⟩
       · contradiction
     | none =>
       simp only [hr] at h
-      obtain ⟨i, t, ch, c, dsc, rfl, hc, -, h⟩ := State.playDiscover_some h
+      obtain ⟨i, t, ch, sl, c, dsc, rfl, hc, -, h⟩ := State.playDiscover_some h
       unfold State.discoverPlay at h
-      by_cases g1 : (s.gameOver || !s.wellFormed (Action.play i t ch) || !s.canPlayAs c t ch) = true
+      by_cases g1 : (s.gameOver || !s.wellFormed (Action.play i t ch sl) || !s.canPlayAs c t ch ||
+          !s.slotOk (s.kindOf c ch) sl) = true
       · rw [ite_eq_left g1] at h; contradiction
       · simp only [Bool.or_eq_true, Bool.not_eq_true', not_or, Bool.not_eq_false] at g1
-        obtain ⟨⟨-, hw⟩, hp⟩ := g1
-        apply State.mem_candidates_play hw
+        obtain ⟨⟨⟨-, hw⟩, hp⟩, hsl⟩ := g1
+        apply State.mem_candidates_play hw _ (State.mem_slotsAt hc hsl)
         unfold State.choicesAt
         rw [hc]
         simp only [State.canPlayAs, Bool.and_eq_true] at hp

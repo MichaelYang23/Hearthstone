@@ -32,6 +32,30 @@ inductive Target where
   | minion (side : Side) (idx : Nat)
   deriving Repr, DecidableEq
 
+/-- 随从的种族（类型）。一个随从可以有两个种族；`all`（「全部」）算作每一个种族。
+沉默不移除种族。 -/
+inductive Tribe where
+  | beast | demon | draenei | dragon | elemental | mech | murloc | naga | pirate | quilboar | totem | undead
+  | all
+  deriving Repr, DecidableEq
+
+/-- 有这些种族的随从算不算种族 `t`：种族里有 `t` 或者「全部」 -/
+def Tribe.within (t : Tribe) (l : List Tribe) : Bool := l.contains t || l.contains .all
+
+/-- 选目标时附加的条件（只对随从成立；英雄不满足任何条件）。攻击力算上光环。 -/
+inductive Cond where
+  /-- 受伤的（生命值低于上限） -/
+  | damaged
+  /-- 没受伤的 -/
+  | undamaged
+  /-- 攻击力不超过 `n` -/
+  | atkAtMost (n : Nat)
+  /-- 攻击力至少为 `n` -/
+  | atkAtLeast (n : Nat)
+  /-- 是某个种族 -/
+  | tribe (t : Tribe)
+  deriving Repr, DecidableEq
+
 /-- 指定目标的效果能选哪一类目标 -/
 inductive Scope where
   /-- 一个角色（英雄或随从） -/
@@ -44,6 +68,8 @@ inductive Scope where
   | friendlyMinion
   /-- 一个敌方随从 -/
   | enemyMinion
+  /-- `base` 里满足条件 `c` 的随从，例如「一个攻击力小于或等于 3 的随从」「一个友方野兽」 -/
+  | such (base : Scope) (c : Cond)
   deriving Repr, DecidableEq
 
 /-- 不指定目标的效果作用于哪些角色（从效果拥有者的视角）。四个开关可以任意组合。 -/
@@ -93,6 +119,9 @@ inductive Hit where
   和所有增益（包括本回合的临时攻击力和免疫），身材回到牌面数值。受到的伤害不会移除：
   生命值上限降低时，当前生命值只在超过新的上限时才降低。 -/
   | silence
+  /-- 消灭（只对随从有效）：生命值直接变成 0。这不是伤害：圣盾和免疫挡不住，不触发受伤触发器；
+  随从在死亡结算中被移除，亡语和复生照常。 -/
+  | destroy
   deriving Repr, DecidableEq
 
 /--
@@ -114,6 +143,7 @@ structure Token where
   poisonous : Bool := false
   stealth : Bool := false
   elusive : Bool := false
+  tribes : List Tribe := []
   deriving Repr, DecidableEq
 
 /--
@@ -139,6 +169,9 @@ inductive Effect where
   /-- 召唤 `n` 个衍生物 `token`，放在场上最右边（场上满 7 个就不再召唤）。
   `forOpponent` 为真时召唤到对手的场上。 -/
   | summon (n : Nat) (token : Token) (forOpponent : Bool)
+  /-- 获得 `n` 个临时的法力水晶（「在本回合中获得 N 个法力水晶」，比如幸运币）：
+  只在本回合有效，付费时先用它，可以超过 10 个 -/
+  | gainMana (n : Nat)
   /-- 先结算 `e₁`，再结算 `e₂`（卡牌描述里的两句话）。打出时选的目标交给需要目标的那一部分。 -/
   | both (e₁ e₂ : Effect)
   deriving Repr, DecidableEq
@@ -194,6 +227,10 @@ inductive Reaction where
   | hero (mine : Bool) (hits : List Hit)
   /-- 召唤 `n` 个衍生物 -/
   | summon (n : Nat) (token : Token)
+  /-- 对一组角色依次做几件事，比如「在你施放一个法术后，对所有随从造成 1 点伤害」。
+  它会对随从造成伤害，所以只用于动作类事件（回合结束、施放法术、攻击、打出随从）：
+  计数类事件（受伤、治疗、召唤、死亡）不结算它（`Reaction.counted`），否则可能无限循环。 -/
+  | area (g : Group) (hits : List Hit)
   deriving Repr, DecidableEq
 
 def Hit.isHeal : Hit → Bool
@@ -205,6 +242,12 @@ def Hit.isHeal : Hit → Bool
 def Reaction.quiet : Reaction → Bool
   | .summon _ _ => false
   | .hero _ hits => !hits.any Hit.isHeal
+  | .area _ _ => false
+  | _ => true
+
+/-- 计数类事件（受伤、治疗、召唤、死亡）结算不结算这个效果：对一组角色做事的效果不结算 -/
+def Reaction.counted : Reaction → Bool
+  | .area _ _ => false
   | _ => true
 
 /-- 一个触发器：发生事件 `event` 时，结算 `reaction` -/
@@ -225,6 +268,8 @@ inductive Aura where
   | othersAtk (n : Nat)
   /-- 你的法术的法力值消耗减少 `n` 点；`atLeastOne` 为真时，不会因此少于 1 点 -/
   | spellCost (n : Nat) (atLeastOne : Bool)
+  /-- 你的其他 `t` 种族的随从 +`n` 攻击力 -/
+  | tribeAtk (t : Tribe) (n : Nat)
   deriving Repr, DecidableEq
 
 /-- 随从牌上印的属性 -/
@@ -265,6 +310,8 @@ structure MinionSpec where
   printedAtk : Nat := atk
   /-- 牌面上印的生命值（沉默后生命值上限回到它） -/
   printedHp : Nat := hp
+  /-- 种族 -/
+  tribes : List Tribe := []
   deriving Repr, DecidableEq
 
 /-- 装备着的武器 -/
@@ -424,6 +471,8 @@ inductive CardFilter where
   | cost (n : Nat)
   /-- 有嘲讽的随从牌 -/
   | tauntMinion
+  /-- 某个种族的随从牌 -/
+  | tribe (t : Tribe)
   deriving Repr, DecidableEq
 
 /-- 发现：从 `source` 里符合 `filter` 的牌中随机给出三张不同的牌，玩家选一张放进手牌
@@ -458,12 +507,24 @@ def CardKind.isWeapon : CardKind → Bool
   | .choose a _ => a.isWeapon
   | _ => false
 
+/-- 按这一种打出时，是不是把一个随从放到场上（`CardKind.select` 之后用） -/
+def CardKind.placesMinion : CardKind → Bool
+  | .minion _ => true
+  | _ => false
+
 /-- 是不是有嘲讽的随从牌 -/
 def CardKind.isTauntMinion : CardKind → Bool
   | .minion spec => spec.taunt
   | .combo b _ => b.isTauntMinion
   | .choose a _ => a.isTauntMinion
   | _ => false
+
+/-- 随从牌的种族（连击、抉择牌看第一种；不是随从牌时没有种族） -/
+def CardKind.tribes : CardKind → List Tribe
+  | .minion spec => spec.tribes
+  | .combo b _ => b.tribes
+  | .choose a _ => a.tribes
+  | _ => []
 
 /-- 一张牌符不符合发现的条件 -/
 def CardFilter.ok : CardFilter → Card → Bool
@@ -473,6 +534,7 @@ def CardFilter.ok : CardFilter → Card → Bool
   | .weapon, c => c.kind.isWeapon
   | .cost n, c => c.cost == n
   | .tauntMinion, c => c.kind.isTauntMinion
+  | .tribe t, c => c.kind.isMinion && t.within c.kind.tribes
 
 /-- 一张牌在预算（`TurnBound.lean`）里算几张：会发现的牌打出后还会多出一张牌，算 2 张 -/
 def Card.weight (c : Card) : Nat := if c.discover.isSome then 2 else 1
@@ -522,6 +584,8 @@ structure Minion where
   baseAtk : Nat := atk
   /-- 牌面生命值：沉默后生命值上限回到它 -/
   baseHp : Nat := maxHp
+  /-- 种族（沉默不移除） -/
+  tribes : List Tribe := []
   deriving Repr, DecidableEq
 
 /-- 根据随从牌召唤出一个随从（有召唤失调） -/
@@ -533,14 +597,14 @@ def Minion.ofSpec (name : String) (spec : MinionSpec) : Minion :=
     spellDamage := spec.spellDamage, sick := true, fresh := true,
     reborn := if spec.reborn then some { spec with reborn := false } else none,
     deathrattle := spec.deathrattle, trigger := spec.trigger, aura := spec.aura,
-    baseAtk := spec.printedAtk, baseHp := spec.printedHp }
+    baseAtk := spec.printedAtk, baseHp := spec.printedHp, tribes := spec.tribes }
 
 /-- 召唤出一个衍生物（有召唤失调） -/
 def Minion.ofToken (t : Token) : Minion :=
   { name := t.name, atk := t.atk, hp := t.hp, maxHp := t.hp,
     taunt := t.taunt, divineShield := t.divineShield, windfury := t.windfury,
     lifesteal := t.lifesteal, poisonous := t.poisonous, stealth := t.stealth,
-    elusive := t.elusive, sick := true, fresh := true }
+    elusive := t.elusive, sick := true, fresh := true, tribes := t.tribes }
 
 /-- 一张随从牌在场上的样子，用来摆残局。`ready := false` 表示这回合刚打出（有召唤失调）。
 连击、抉择牌取 `combo`、`choice` 选中的那一种。不是随从牌时得到一个 0/0 的占位随从。 -/
@@ -578,8 +642,10 @@ structure Hero where
 
 structure Player where
   hero : Hero := {}
-  /-- 本回合剩余法力 -/
+  /-- 本回合剩余法力（不算临时的法力水晶） -/
   mana : Nat := 0
+  /-- 本回合剩余的临时法力水晶（幸运币等）：付费时先用它，回合结束时清零 -/
+  bonus : Nat := 0
   maxMana : Nat := 0
   hand : List Card := []
   /-- 牌库，按抽牌顺序排列（相当于固定了一次洗牌结果） -/
@@ -617,8 +683,11 @@ structure State where
 /-- 当前玩家在回合内可以做的动作 -/
 inductive Action where
   /-- 打出手牌中第 `idx` 张牌（从 0 开始），可选地指定一个目标。
-  抉择牌 `choice` 为真时选第二种，否则选第一种；其他牌 `choice` 必须为假。 -/
-  | play (idx : Nat) (target : Option Target) (choice : Bool := false)
+  抉择牌 `choice` 为真时选第二种，否则选第一种；其他牌 `choice` 必须为假。
+  `slot` 是随从放在哪里：`some k` 放在我方第 `k` 个随从的左边（`k` 小于场上随从数），
+  `none` 放在最右边；不是随从的牌 `slot` 必须是 `none`。
+  战吼的目标按放下随从之前的站位指定。 -/
+  | play (idx : Nat) (target : Option Target) (choice : Bool := false) (slot : Option Nat := none)
   /-- 用我方第 `attacker` 个随从攻击 `defender` -/
   | attack (attacker : Nat) (defender : Target)
   /-- 用我方英雄攻击 `defender` -/

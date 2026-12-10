@@ -16,3 +16,27 @@ roots = ["DiffTest.Cases", "DiffTest.Json", "DiffTest.Main"]
 [[lean_exe]]
 name = "ygodiff"
 root = "DiffTest.Main"
+
+[[lean_exe]]
+name = "simulate"
+root = "Simulate"
+
+[[lean_exe]]
+name = "tune"
+root = "Tune"
+
+[[lean_exe]]
+name = "learn"
+root = "Learn"
+
+[[lean_exe]]
+name = "bench"
+root = "Bench"
+
+[[lean_exe]]
+name = "play"
+root = "Play"
+
+[[lean_exe]]
+name = "rl"
+root = "Rl"

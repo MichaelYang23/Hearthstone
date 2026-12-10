@@ -224,8 +224,9 @@ def plain(text: str, cjk: bool = False) -> str:
 
     Chinese text has no spaces between words, so there a line break is dropped,
     except after a bold keyword ("<b>嘲讽</b>\\n<b>圣盾</b>")."""
-    # A stray "&" follows some bold headings in both locales ("<b>Deathrattle:</b>& Summon ...").
-    text = (text or "").replace("</b>&", "</b>")
+    # A stray "&" follows some bold headings in both locales ("<b>Deathrattle:</b>& Summon ...")
+    # and some commas ("After you cast a spell,& deal 1 damage ..."): a line-break hint, not text.
+    text = (text or "").replace("</b>&", "</b>").replace(",&", ",").replace("，&", "，")
     if cjk:
         text = text.replace("</b>\n", "</b> ").replace("\n", "")
     text = re.sub(r"<[^>]+>", "", text)
@@ -237,8 +238,11 @@ def plain(text: str, cjk: bool = False) -> str:
 # A card effect is parsed into a small tree that mirrors the Lean `Effect`:
 #   ("target", scope, hits)  ("all", group, hits)  ("draw", n)  ("armor", n)
 #   ("summon", n, token ident, for the opponent)
+#   ("mana", n) (temporary mana crystals)
 # and a hit is ("damage", n) / ("heal", n) / ("buff", atk, hp) / ("freeze",) / ("temp", atk) /
-# ("immune",) / ("silence",).
+# ("immune",) / ("silence",) / ("destroy",).
+# A scope is the Lean `Scope` without its leading dot: "minion", or with a condition
+# "such .minion (.atkAtMost 3)" (see `lean_scope`).
 # A card text is a sequence of sentences; each sentence is one clause, and the clauses
 # are chained with `Effect.both` (resolved in order).
 
@@ -256,6 +260,44 @@ GROUPS = {
     " to your hero": "myHeroOnly", " to all friendly characters": "friendlies",
     " to each hero": "heroes", " to both heroes": "heroes",
 }
+# Minion types: the data's `races` -> Lean `Tribe`, and the words card texts use for them.
+TRIBES = {"BEAST": "beast", "DEMON": "demon", "DRAENEI": "draenei", "DRAGON": "dragon",
+          "ELEMENTAL": "elemental", "MECHANICAL": "mech", "MURLOC": "murloc", "NAGA": "naga",
+          "PIRATE": "pirate", "QUILBOAR": "quilboar", "TOTEM": "totem", "UNDEAD": "undead", "ALL": "all"}
+TRIBE_WORDS = {"beast": "beast", "beasts": "beast", "demon": "demon", "demons": "demon",
+               "draenei": "draenei", "dragon": "dragon", "dragons": "dragon", "elemental": "elemental",
+               "elementals": "elemental", "mech": "mech", "mechs": "mech", "murloc": "murloc",
+               "murlocs": "murloc", "naga": "naga", "pirate": "pirate", "pirates": "pirate",
+               "quilboar": "quilboar", "totem": "totem", "totems": "totem", "undead": "undead"}
+_TRIBE = "(?:" + "|".join(sorted(TRIBE_WORDS, key=len, reverse=True)) + ")"
+
+
+def lean_tribes(card: dict) -> str:
+    """The Lean list of a minion's (or token's) types: "[.beast, .undead]"."""
+    return "[" + ", ".join("." + TRIBES[r] for r in card.get("races") or []) + "]"
+
+
+def lean_scope(sc: str) -> str:
+    return f"(.{sc})" if " " in sc else f".{sc}"
+
+
+def such(base: str, cond: str) -> str:
+    return f"such .{base} ({cond})"
+
+
+# Single-target phrases with a condition: "a minion with 3 or less attack", "a friendly beast".
+def cond_scope(phrase: str) -> str | None:
+    if phrase in BUFF_SCOPES or phrase in SILENCE_SCOPES:
+        return (BUFF_SCOPES | SILENCE_SCOPES)[phrase]
+    if m := re.fullmatch(r"a minion with (\d+) or (less|more) attack", phrase):
+        return such("minion", f".atkAtMost {m[1]}" if m[2] == "less" else f".atkAtLeast {m[1]}")
+    if m := re.fullmatch(r"an? (damaged|undamaged) (enemy )?minion", phrase):
+        return such("enemyMinion" if m[2] else "minion", "." + m[1])
+    if m := re.fullmatch(rf"an? (friendly )?({_TRIBE})", phrase):
+        return such("friendlyMinion" if m[1] else "minion", f".tribe .{TRIBE_WORDS[m[2]]}")
+    return None
+
+
 FREEZE_SCOPES = {"a character": "character", "a minion": "minion", "an enemy": "enemyCharacter",
                  "an enemy character": "enemyCharacter", "an enemy minion": "enemyMinion"}
 FREEZE_GROUPS = {"all enemy minions": "enemyMinionsOnly", "all minions": "allMinions",
@@ -283,7 +325,7 @@ TOKEN_CARDS: dict[tuple, dict] = {}       # token key -> the printing the Lean d
 
 
 def token_key(t: dict) -> tuple | None:
-    """(English name, attack, health, keywords) of a token whose whole text is its keywords
+    """(English name, attack, health, keywords, types) of a token whose whole text is its keywords
     and whose mechanics are exactly those keywords; None for anything else."""
     if t.get("type") != "MINION" or "attack" not in t or "health" not in t or "hideStats" in t:
         return None
@@ -292,7 +334,8 @@ def token_key(t: dict) -> tuple | None:
         return None
     if set(t.get("mechanics", [])) != {KEYWORDS[k][0] for k in kws}:
         return None
-    return (t["name"]["enUS"].lower(), t["attack"], t["health"], tuple(sorted(kws)))
+    return (t["name"]["enUS"].lower(), t["attack"], t["health"], tuple(sorted(kws)),
+            tuple(sorted(t.get("races") or [])))
 
 
 def load_tokens(tokens: list[dict]) -> None:
@@ -304,10 +347,18 @@ def load_tokens(tokens: list[dict]) -> None:
         if (k := token_key(t)) is not None:
             by_key[k].append(t)
     base = Counter(camel(k[0]) for k in by_key)
+    long = Counter(k[:4] for k in by_key)
     for k, ts in sorted(by_key.items()):
         b = camel(k[0])
-        TOKEN_IDENTS[k] = b if base[b] == 1 else f"{b}_{k[1]}_{k[2]}" + "".join("_" + camel(w) for w in k[3])
+        ident = b if base[b] == 1 else f"{b}_{k[1]}_{k[2]}" + "".join("_" + camel(w) for w in k[3])
+        if long[k[:4]] > 1:  # the same token with and without a type: name the types
+            ident += "_" + ("".join(camel(r) for r in k[4]) or "noType")
+        TOKEN_IDENTS[k] = ident
         TOKEN_CARDS[k] = min(ts, key=rank)
+
+
+# Hero powers do not name their token by id: the basic Paladin hero powers summon CS2_101t.
+HERO_POWER_TOKENS = {"HERO_04bp": "CS2_101t", "HERO_04bp2": "CS2_101t"}
 
 
 def find_token(name: str, count: int, atk: int, hp: int, kws: list[str], owner: str) -> str | None:
@@ -317,13 +368,20 @@ def find_token(name: str, count: int, atk: int, hp: int, kws: list[str], owner: 
     stats. If some of them are the card's own tokens (id = the card's id + "t...", as in
     `EX1_573` -> `EX1_573t`), only those count. Every candidate must be a token the engine can
     model (no text but its keywords): card texts state a token's keywords ("with Taunt") but
-    not always its other abilities. Among them exactly one may carry the clause's keywords."""
+    not always its other abilities. Among them exactly one may carry the clause's keywords.
+    Card texts do not state a token's type either, and some tokens are printed both with and
+    without one: a classic-mode (VAN_) card counts only VAN_ tokens if there are any, other
+    cards only the others; if the candidates still disagree on the type, the card is left out."""
     cands = [t for t in TOKENS if t.get("attack") == atk and t.get("health") == hp and
              (t["name"]["enUS"].lower() == name if count == 1
               else name in plural_forms(t["name"]["enUS"].lower()))]
+    if owner in HERO_POWER_TOKENS:
+        cands = [t for t in cands if t["id"] == HERO_POWER_TOKENS[owner]]
     base = re.sub(r"^(CORE|VAN)_", "", owner)
     own = [t for t in cands if t["id"].startswith((owner + "t", base + "t"))]
-    keys = {token_key(t) for t in (own or cands)}
+    pool = own or cands
+    era = [t for t in pool if t["id"].startswith("VAN_") == owner.startswith("VAN_")]
+    keys = {token_key(t) for t in (era or pool)}
     if None in keys:
         return None
     match = [k for k in keys if list(k[3]) == sorted(kws)]
@@ -341,6 +399,9 @@ def parse_clause(c: str, owner: str = ""):
         hits = [("damage" if verb == "deal" else "heal", int(n))] + ([("freeze",)] if freeze else [])
         if where in SCOPES and freeze != " and freeze them":
             return ("target", SCOPES[where], hits)
+        if where.startswith(" to ") and (sc := cond_scope(where[4:])) and sc.startswith("such") and \
+                freeze != " and freeze them":
+            return ("target", sc, hits)
         if where in GROUPS and freeze != " and freeze it":
             return ("all", GROUPS[where], hits)
         return None
@@ -381,6 +442,17 @@ def parse_clause(c: str, owner: str = ""):
         count = COUNT_WORDS[m[1]]
         tok = find_token(m[4], count, int(m[2]), int(m[3]), re.findall(_KW, m[5] or ""), owner)
         return None if tok is None else ("summon", count, tok, bool(m[6]))
+    if m := re.fullmatch(r"gain (\d+) mana crystals? this turn only", c):
+        return ("mana", int(m[1]))
+    if c == "destroy all minions":
+        return ("all", "allMinions", [("destroy",)])
+    if m := re.fullmatch(r"destroy (.*)", c):
+        sc = cond_scope(m[1])
+        return None if sc is None else ("target", sc, [("destroy",)])
+    if m := re.fullmatch(r"give (.*) \+(\d+)/\+(\d+)", c):
+        sc = cond_scope(m[1])
+        if sc is not None and sc.startswith("such"):
+            return ("target", sc, [("buff", int(m[2]), int(m[3]))])
     if c == "draw a card":
         return ("draw", 1)
     if m := re.fullmatch(r"draw (\d+) cards", c):
@@ -417,19 +489,21 @@ def lean_hit(h: tuple) -> str:
     return {"damage": lambda: f".damage {h[1]}", "heal": lambda: f".heal {h[1]}",
             "buff": lambda: f".buff {h[1]} {h[2]}", "freeze": lambda: ".freeze",
             "temp": lambda: f".tempAtk {h[1]}", "immune": lambda: ".immune",
-            "silence": lambda: ".silence"}[h[0]]()
+            "silence": lambda: ".silence", "destroy": lambda: ".destroy"}[h[0]]()
 
 
 def lean_clause(c: tuple) -> str:
     hits = lambda hs: "[" + ", ".join(lean_hit(h) for h in hs) + "]"
     if c[0] == "target":
-        return f".target .{c[1]} {hits(c[2])}"
+        return f".target {lean_scope(c[1])} {hits(c[2])}"
     if c[0] == "all":
         return f".all .{c[1]} {hits(c[2])}"
     if c[0] == "draw":
         return f".draw {c[1]}"
     if c[0] == "summon":
         return f".summon {c[1]} Tokens.{c[2]} {'true' if c[3] else 'false'}"
+    if c[0] == "mana":
+        return f".gainMana {c[1]}"
     return f".gainArmor {c[1]}"
 
 
@@ -524,6 +598,9 @@ TRIGGERS = [
 # healing), so that they cannot set off themselves again (see `Rules.lean`). A card whose
 # reaction is not quiet would be silently ignored by the engine: such cards are left out.
 QUIET_EVENTS = {"summoned", "minionHealed", "characterHealed", "friendlyDies", "anyDies"}
+# Action events (at most once per action): only these resolve area reactions ("deal 1 damage to
+# all minions"); the counted events (damage, healing, summons, deaths) skip them (`Reaction.counted`).
+ACTION_EVENTS = {"endOfTurn", "castSpell", "attacks", "afterSpell", "played", "heroAttacks"}
 
 
 def quiet(reaction: str, hits: list) -> bool:
@@ -554,6 +631,8 @@ def parse_reaction(c: str, owner: str = "") -> tuple[str, list] | None:
                 for h in clause[2]):
         mine = "true" if clause[1] == "myHeroOnly" else "false"
         return f".hero {mine} [" + ", ".join(lean_hit(h) for h in clause[2]) + "]", clause[2]
+    if clause[0] == "all":
+        return f".area .{clause[1]} [" + ", ".join(lean_hit(h) for h in clause[2]) + "]", clause[2]
     return None
 
 
@@ -563,6 +642,7 @@ AURAS = [
     (r"your other minions have \+(\d+) attack\.", lambda m: f".othersAtk {m[1]}"),
     (r"your spells cost \((\d+)\) less \(but not less than 1\)\.", lambda m: f".spellCost {m[1]} true"),
     (r"your spells cost \((\d+)\) less\.", lambda m: f".spellCost {m[1]} false"),
+    (rf"your other ({_TRIBE}) have \+(\d+) attack\.", lambda m: f".tribeAtk .{TRIBE_WORDS[m[1]]} {m[2]}"),
 ]
 
 
@@ -587,6 +667,8 @@ def minion_effect(rest: str, owner: str = "") -> tuple[str, object] | None | boo
         if rest.startswith(phrase) and rest.endswith("."):
             reaction = parse_reaction(rest[len(phrase):-1], owner)
             if reaction is None or (event in QUIET_EVENTS and not quiet(*reaction)):
+                return None
+            if reaction[0].startswith(".area") and event not in ACTION_EVENTS:
                 return None
             return "trigger", (event, *reaction)
     return None
@@ -643,6 +725,8 @@ def parse_discover(text: str) -> str | None:
         source, filt = ".deck", DISCOVER_FILTERS[m[1]]
     elif m := re.fullmatch(r"an? (card|spell|minion|weapon|taunt minion)\.", text):
         source, filt = ".pool", DISCOVER_FILTERS[m[1]]
+    elif m := re.fullmatch(rf"an? ({_TRIBE})\.", text):
+        source, filt = ".pool", f"(.tribe .{TRIBE_WORDS[m[1]]})"
     else:
         return None
     return f"{{ source := {source}, filter := {filt} }}"
@@ -687,6 +771,9 @@ def translate(card: dict) -> Translation | None:
     # Card draws are written in Chinese numerals there: "抽两张牌" (draw 2 cards). Other counts
     # are words in English too ("plays three cards" / "使用三张牌").
     zh = re.sub(r"抽([二两三四五六七八九十])张", lambda m: f"抽{ZH_NUMERALS[m[1]]}张", zh)
+    # So are temporary mana crystals: "获得一个法力水晶" (gain 1 mana crystal).
+    zh = re.sub(r"获得([一二两三四五六七八九十])个法力水晶",
+                lambda m: f"获得{({"一": 1} | ZH_NUMERALS)[m[1]]}个法力水晶", zh)
     if sorted(re.findall(r"\d+", text)) != sorted(re.findall(r"\d+", zh)):
         return None
     if ("OVERLOAD" in mechanics) != bool(card.get("overload")):
@@ -772,6 +859,8 @@ def translate_plain(card: dict, raw: str, mechanics: set) -> Translation | None:
         return None
     if spell_damage:
         fields.append(f"spellDamage := {spell_damage}")
+    if card.get("races"):
+        fields.append(f"tribes := {lean_tribes(card)}")
     effect = minion_effect(plain(rest_raw).lower(), card["id"])
     if effect is None:
         return None
@@ -1262,7 +1351,8 @@ def render_lean(entries: list[Entry], hero_powers: list[tuple[str, dict, str]], 
         out.append(f"/-- {t['name']['zhCN']} · {t['name']['enUS']}（{t['attack']}/{t['health']}"
                    + (f"，{text}" if text else "") + f"）。衍生物 id：`{t['id']}`（{t['set']}） -/")
         out.append(f"def {ident} : Token :=")
-        out.append(f"  {{ name := {lean_string(t['name']['zhCN'])}, atk := {t['attack']}, hp := {t['health']}{kws} }}")
+        tribes = f", tribes := {lean_tribes(t)}" if t.get("races") else ""
+        out.append(f"  {{ name := {lean_string(t['name']['zhCN'])}, atk := {t['attack']}, hp := {t['health']}{kws}{tribes} }}")
         out.append("")
     out += ["end Tokens", ""]
     weapons = sorted({re.search(r"Weapons\.([A-Za-z0-9_]+)", f)[1] for _, _, f in hero_powers if "Weapons." in f})

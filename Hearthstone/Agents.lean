@@ -1,0 +1,161 @@
+import Hearthstone.ValueModels
+
+/-! 按名字找 AI（`simulate`、`learn` 用） -/
+
+namespace Hearthstone.Sim
+
+open Hearthstone.Value
+
+/-- 两种时刻的系数都改一下 -/
+def ValueModel.mapCoef (f : Array Int → Array Int) (m : ValueModel) : ValueModel :=
+  { atEnd := f m.atEnd, atStart := f m.atStart }
+
+/-- 符号不对的系数改成 0（`featureSigns`） -/
+def clipSigns : ValueModel → ValueModel :=
+  ValueModel.mapCoef fun a => a.zipIdx.map fun (c, i) => if c * featureSigns[i]! < 0 then 0 else c
+
+/-- 对照实验用：第 1 代系数（`learnedModels`）的几种改法，`op` 是前缀去掉 `v` 以后的部分：
+`scale<k>`：「原来的局面分」的系数乘 k/10；`drop<i>.<j>…`：这几个特征的系数改成 0；
+`clip`：符号不对的系数改成 0 -/
+def tweakModel (op : String) : Option (ValueModel → ValueModel) :=
+  if op == "clip" then some clipSigns
+  else if op.startsWith "scale" then
+    ((op.drop 5).toString.toNat?).map fun k => ValueModel.mapCoef (·.modify 34 (· * k / 10))
+  else if op.startsWith "drop" then
+    (((op.drop 4).toString.splitOn ".").mapM String.toNat?).map fun ks =>
+      ValueModel.mapCoef fun a => ks.foldl (fun a i => a.set! i 0) a
+  else none
+
+/-! ## 从文件读进来的系数
+
+`learn … paired save=前缀` 把学出来的系数存成文本文件（`ModelSet.write`），每行用制表符分开：
+`B 牌组 atEnd atStart`（每套牌的系数）或 `V 牌组 对手的牌组 atEnd atStart`（按对手分开的系数），
+系数是乘过 10⁶ 的整数，用逗号分开。命令行里用 `models=名字:文件,名字:文件` 读进来，
+AI 的名字前面加 `名字-` 就用这套系数（比如 `models=g1:data/models/g1-5401.full.tsv` 和 `g1-look`）。
+这样新学的系数不用改代码就能用，预注册时代码可以完全固定。 -/
+
+/-- 一套系数：每套牌的，和按对手分开的（没有的组合用每套牌的） -/
+structure ModelSet where
+  base : List (String × ValueModel) := []
+  vs : List ((String × String) × ValueModel) := []
+  deriving Inhabited
+
+private def showInts (a : Array Int) : String := ",".intercalate (a.toList.map toString)
+
+/-- 存成文本（格式见上） -/
+def ModelSet.write (ms : ModelSet) (path : String) : IO Unit := do
+  let bs := ms.base.map fun (d, m) => s!"B\t{d}\t{showInts m.atEnd}\t{showInts m.atStart}"
+  let vs := ms.vs.map fun ((d, o), m) => s!"V\t{d}\t{o}\t{showInts m.atEnd}\t{showInts m.atStart}"
+  IO.FS.writeFile path ("\n".intercalate (bs ++ vs) ++ "\n")
+
+/-- 读一套系数；格式不对（比如系数的个数不是 `nFeatures`）就报错 -/
+def ModelSet.load (path : String) : IO ModelSet := do
+  let ints (s : String) : IO (Array Int) := do
+    let xs := (s.splitOn ",").map String.toInt?
+    if xs.any (·.isNone) || xs.length != nFeatures then
+      throw (IO.userError s!"{path}：系数应该是 {nFeatures} 个整数")
+    return (xs.filterMap id).toArray
+  let mut ms : ModelSet := {}
+  for l in ← IO.FS.lines path do
+    match l.splitOn "\t" with
+    | ["B", d, e, s] => ms := { ms with base := ms.base ++ [(d, { atEnd := ← ints e, atStart := ← ints s })] }
+    | ["V", d, o, e, s] => ms := { ms with vs := ms.vs ++ [((d, o), { atEnd := ← ints e, atStart := ← ints s })] }
+    | [""] => pure ()
+    | _ => throw (IO.userError s!"{path}：读不懂这一行：{(l.take 40).toString}")
+  return ms
+
+/-- 从命令行参数里取出 `models=名字:文件,…`，读进来；返回读到的系数和其余的参数 -/
+def modelsArg (args : List String) : IO (List (String × ModelSet) × List String) := do
+  let mut sets := []
+  for a in args.filter (·.startsWith "models=") do
+    for kv in (a.drop 7).toString.splitOn "," do
+      match kv.splitOn ":" with
+      | [k, path] => sets := sets ++ [(k, ← ModelSet.load path)]
+      | _ => throw (IO.userError s!"models= 的格式是 名字:文件：{kv}")
+  return (sets, args.filter fun a => !a.startsWith "models=")
+
+/-- 按名字找 AI：`greedy`、`search`、`look`，或者 `search:束宽`、`look:计划数:补全次数`，
+`ahead`（`ahead:k`）是考虑对手、再让最好的 3 个（`k` 个）计划往后看自己的下一个回合；
+前面加 `tuned-`（比如 `tuned-look`）就用每套牌自己调出来的权重（`tunedPlans`）；
+前面加 `infer-` 或 `prior-` 就不知道对手的牌表，从十六套牌里同一个职业的两种卡组推断（`Know`、`fieldPriors`）；
+前面加 `value-` 就用学出来的胜率（`learnedModels`）代替局面分；
+前面加 `mvalue-` 就用按对手的卡组分开学的胜率（`matchupModels`），
+`mbase-` 是对照：同一批数据上只按自己的卡组学的胜率（`matchupBase`）；
+`smvalue-`、`smbase-` 是同一批数据上带符号约束学的（`signedModels`、`signedBase`）；
+`vscale<k>-`、`vdrop<i>.<j>-`、`vclip-` 是第 1 代系数的几种改法（`tweakModel`，对照实验用）；
+`pvalue-`、`pfull-` 是从成对的对局学的（`pairedModels`：全局特征，`pairedFull`：全部特征），
+`pbase-` 是对照：同一批对局只用最后赢没赢学的（`pairedBase`）；
+`sets` 里的名字加 `-`（比如 `g1-look`）用从文件读进来的系数（`ModelSet`，见上）；
+`xfull-`、`xvalue-`、`xbase-` 是剥削者：同样从成对的对局学，但对手固定是 `pfull-look`
+（`exploitFull`、`exploitModels`、`exploitBase`）；
+`dla` 是文献里的基线：2020 年比赛冠军的动态深度前瞻（`Sim.lean` 的 `dlaTurn`），
+`wdla` 是同样的搜索换成这个项目的局面评估（前面可以加 `pfull-` 等） -/
+partial def agentOf (name : String) (sets : List (String × ModelSet) := []) : Option Agent :=
+  match sets.find? (fun (k, _) => name.startsWith (k ++ "-")) with
+  | some (k, ms) =>
+    (agentOf (name.drop (k.length + 1)).toString sets).map fun ag =>
+      { ag with evals := ms.base.map (fun (n, m) => (n, m.eval)), vsEvals := ms.vs.map fun (o, m) => (o, m.eval) }
+  | none =>
+  if name.startsWith "v" && (name.splitOn "-").length > 1 &&
+      (tweakModel ((name.splitOn "-")[0]!.drop 1).toString).isSome then
+    let f := (tweakModel ((name.splitOn "-")[0]!.drop 1).toString).get!
+    (agentOf ("-".intercalate ((name.splitOn "-").drop 1)) sets).map fun ag =>
+      { ag with evals := learnedModels.map fun (n, m) => (n, (f m).eval) }
+  else if name.startsWith "tuned-" then
+    (agentOf (name.drop 6).toString sets).map fun ag => { ag with plans := tunedPlans }
+  else if name.startsWith "infer-" then
+    (agentOf (name.drop 6).toString sets).map fun ag => { ag with know := .infer, field := fieldPriors }
+  else if name.startsWith "value-" then
+    (agentOf (name.drop 6).toString sets).map fun ag =>
+      { ag with evals := learnedModels.map fun (n, m) => (n, m.eval) }
+  else if name.startsWith "mvalue-" then
+    (agentOf (name.drop 7).toString sets).map fun ag =>
+      { ag with evals := matchupBase.map (fun (n, m) => (n, m.eval)),
+                vsEvals := matchupModels.map fun (k, m) => (k, m.eval) }
+  else if name.startsWith "mbase-" then
+    (agentOf (name.drop 6).toString sets).map fun ag =>
+      { ag with evals := matchupBase.map fun (n, m) => (n, m.eval) }
+  else if name.startsWith "smvalue-" then
+    (agentOf (name.drop 8).toString sets).map fun ag =>
+      { ag with evals := signedBase.map (fun (n, m) => (n, m.eval)),
+                vsEvals := signedModels.map fun (k, m) => (k, m.eval) }
+  else if name.startsWith "smbase-" then
+    (agentOf (name.drop 7).toString sets).map fun ag =>
+      { ag with evals := signedBase.map fun (n, m) => (n, m.eval) }
+  else if name.startsWith "pvalue-" then
+    (agentOf (name.drop 7).toString sets).map fun ag =>
+      { ag with evals := pairedModels.map fun (n, m) => (n, m.eval) }
+  else if name.startsWith "pfull-" then
+    (agentOf (name.drop 6).toString sets).map fun ag =>
+      { ag with evals := pairedFull.map fun (n, m) => (n, m.eval) }
+  else if name.startsWith "pbase-" then
+    (agentOf (name.drop 6).toString sets).map fun ag =>
+      { ag with evals := pairedBase.map fun (n, m) => (n, m.eval) }
+  else if name.startsWith "xfull-" then
+    (agentOf (name.drop 6).toString sets).map fun ag =>
+      { ag with evals := exploitFull.map fun (n, m) => (n, m.eval) }
+  else if name.startsWith "xvalue-" then
+    (agentOf (name.drop 7).toString sets).map fun ag =>
+      { ag with evals := exploitModels.map fun (n, m) => (n, m.eval) }
+  else if name.startsWith "xbase-" then
+    (agentOf (name.drop 6).toString sets).map fun ag =>
+      { ag with evals := exploitBase.map fun (n, m) => (n, m.eval) }
+  else if name.startsWith "prior-" then
+    (agentOf (name.drop 6).toString sets).map fun ag => { ag with know := .prior, field := fieldPriors }
+  else
+  match name.splitOn ":" with
+  | ["greedy"] => some {}
+  | ["fgreedy"] => some { fair := true }
+  | ["dla"] => some { level := .dla }
+  | ["wdla"] => some { level := .wdla }
+  | ["search"] => some { level := .search }
+  | ["search", k] => k.toNat?.map fun b => { level := .search, cfg := { beam := b } }
+  | ["look"] => some { level := .look }
+  | ["look", k, m] => match k.toNat?, m.toNat? with
+    | some k, some m => some { level := .look, look := { plans := k, worlds := m } }
+    | _, _ => none
+  | ["ahead"] => some { level := .look, look := { ahead := 3 } }
+  | ["ahead", t] => t.toNat?.map fun t => { level := .look, look := { ahead := t } }
+  | _ => none
+
+end Hearthstone.Sim
