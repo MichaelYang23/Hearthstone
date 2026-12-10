@@ -397,6 +397,14 @@ theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option 
         · exact State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h
         · zones_tac
       · zones_tac
+  | recover f =>
+    rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
+      try zones_tac
+    split
+    · split
+      · exact State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h
+      · zones_tac
+    · zones_tac
   | reborn own =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       try zones_tac
@@ -685,7 +693,7 @@ theorem State.ZonesOk.pass {s x : State} (h : s.ZonesOk) (hx : s.pass = some x) 
       subst hx
       exact State.ZonesOk.closeWindow h
 
-theorem Player.payFor_zones (p : Player) (fromHand : Bool) (i : Nat) (c : Card) (d : Option Nat) :
+theorem Player.payFor_zones (p : Player) (fromHand : Bool) (i : Nat) (c : Card) (d : List Nat) :
     List.Sublist (p.payFor fromHand i c d).spellTraps p.spellTraps ∧
       (p.payFor fromHand i c d).monsters = p.monsters := by
   have h1 := Cost.pay_spellTraps c.kind.cost d (p.leave fromHand i c)
@@ -701,7 +709,7 @@ theorem Player.payFor_zones (p : Player) (fromHand : Bool) (i : Nat) (c : Card) 
     split <;> exact List.Sublist.refl _
 
 theorem State.ZonesOk.activateFrom {s x : State} {fromHand : Bool} {i : Nat} {t : Option Target}
-    {d : Option Nat} (h : s.ZonesOk) (hx : s.activateFrom fromHand i t d = some x) : x.ZonesOk := by
+    {d : List Nat} (h : s.ZonesOk) (hx : s.activateFrom fromHand i t d = some x) : x.ZonesOk := by
   unfold State.activateFrom at hx
   split at hx
   · contradiction

@@ -62,6 +62,14 @@ import YuGiOh.TurnBound
   （`State.choiceRef_search_no_gy`），卡组的卡照常选（`State.choiceRef_search_deck`）；墓地里只能选满足条件的
   怪兽卡（`State.choiceRef_search_gy`，魔法陷阱卡选不到：`State.choiceRef_search_gy_spellTrap`），
   结算时离开墓地加入手卡，卡组不变（`State.resolve_searchGrave`）。
+* **以墓地的卡为对象加入手卡**（魔法石采掘、魔法再生、死者转生、战士生还、古代的整备场）：对象只能是自己墓地里
+  满足条件的卡（`State.refFor_recover`，对方墓地的卡选不到：`State.refFor_recover_opp`），结算时它还在原来的位置的话
+  离开墓地加入手卡（`State.resolve_recover`），已经不在了的话什么都不做（`State.resolve_recover_gone`）。
+  「丢弃……，然后以……为对象」先支付代价再选对象，作为代价丢弃的卡已经接在墓地后面，可以选
+  （`State.targetState_recover`）；能把魔法陷阱卡加入手卡的卡一定有丢弃手卡的代价（`Card.effect?_recover_cost`、
+  `Effect.growth_recover`）。代价是丢弃 `n` 张手卡的卡发动时正好选 `n` 张（`State.activateFrom_discard`），
+  都满足条件（`State.activateFrom_discard_filter`，魔法再生「2 张魔法卡」），手卡不够就不能发动
+  （`State.no_discard_no_activate`），丢弃的卡送去墓地（`State.activateSet_discard`）。
   手坑（丢弃手卡里的怪兽发动的效果）只能是不会让局面「变大」的效果（`Card.effect?_safe`）。
 * **错过时点**：错过时点的只有「……时，可以……」的选发效果（`State.mem_missTiming`），必发效果不会错过时点
   （`State.mandatory_no_miss`）；解放召唤时解放的怪兽送去墓地之后才召唤，它们的「……时，可以……」错过时点，
@@ -554,6 +562,14 @@ theorem State.resolve_frame (s : State) (who : Side) (e : Effect) (r : Option Re
         · exact State.Frame.search (fun p => ⟨rfl, rfl, rfl⟩)
         · frame_tac
       · frame_tac
+  | recover f =>
+    rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
+      try frame_tac
+    split
+    · split
+      · exact State.Frame.search (fun p => ⟨rfl, rfl, rfl⟩)
+      · frame_tac
+    · frame_tac
   | reborn own =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       try frame_tac
@@ -746,22 +762,14 @@ theorem State.pass_keeps {s x : State} (h : s.pass = some x) : s.Keeps x := by
       exact State.closeWindow_keeps s
 
 /-- 支付代价不改变怪兽区（丢弃的是手卡） -/
-theorem Cost.pay_frame (c : Cost) (d : Option Nat) (p : Player) :
+theorem Cost.pay_frame (c : Cost) (d : List Nat) (p : Player) :
     (c.pay d p).normalSummoned = p.normalSummoned ∧ (c.pay d p).cannotAttack = p.cannotAttack ∧
       (c.pay d p).monsters = p.monsters := by
-  unfold Cost.pay
-  split
-  · exact ⟨rfl, rfl, rfl⟩
-  · split <;> exact ⟨rfl, rfl, rfl⟩
-  · exact ⟨rfl, rfl, rfl⟩
+  cases c <;> exact ⟨rfl, rfl, rfl⟩
 
 /-- 支付代价不改变被限制的卡名 -/
-theorem Cost.pay_locked (c : Cost) (d : Option Nat) (p : Player) : (c.pay d p).locked = p.locked := by
-  unfold Cost.pay
-  split
-  · rfl
-  · split <;> rfl
-  · rfl
+theorem Cost.pay_locked (c : Cost) (d : List Nat) (p : Player) : (c.pay d p).locked = p.locked := by
+  cases c <;> rfl
 
 /-- 发动的卡离开原来的位置不改变被限制的卡名 -/
 theorem Player.leave_locked (p : Player) (fromHand : Bool) (i : Nat) (c : Card) :
@@ -782,7 +790,7 @@ theorem Player.leave_frame (p : Player) (fromHand : Bool) (i : Nat) (c : Card) :
   · simp only [↓reduceIte]
     split <;> simp
 
-theorem Player.payFor_le (p : Player) (fromHand : Bool) (i : Nat) (c : Card) (d : Option Nat) :
+theorem Player.payFor_le (p : Player) (fromHand : Bool) (i : Nat) (c : Card) (d : List Nat) :
     p.Le (p.payFor fromHand i c d) := by
   obtain ⟨h1, h2, h3⟩ := Cost.pay_frame c.kind.cost d (p.leave fromHand i c)
   obtain ⟨l1, l2, l3⟩ := Player.leave_frame p fromHand i c
@@ -791,7 +799,7 @@ theorem Player.payFor_le (p : Player) (fromHand : Bool) (i : Nat) (c : Card) (d 
     by rw [Player.lockName_monsters, h3, l3]; exact List.Sublist.refl _⟩
 
 theorem State.activateFrom_keeps {s x : State} {fromHand : Bool} {i : Nat} {t : Option Target}
-    {d : Option Nat} (h : s.activateFrom fromHand i t d = some x) : s.Keeps x := by
+    {d : List Nat} (h : s.activateFrom fromHand i t d = some x) : s.Keeps x := by
   unfold State.activateFrom at h
   split at h
   · contradiction
@@ -1560,7 +1568,7 @@ theorem CardKind.speed_one {s : State} {who : Side} {fromHand : Bool} {k : CardK
     cases q <;> simp [CardKind.speed] at hk <;> simp_all [State.timingOk, State.isOpen]
 
 theorem State.pushLink_WF {s : State} {fromHand : Bool} {i : Nat} {c : Card} {e : Effect}
-    {r : Option Ref} {src : Option Nat} {t : Option Target} {d : Option Nat} (hs : s.WF) (hp : s.pending = [])
+    {r : Option Ref} {src : Option Nat} {t : Option Target} {d : List Nat} (hs : s.WF) (hp : s.pending = [])
     (hc : s.canActivate fromHand i c t d = true) : (s.pushLink fromHand i c e r src d).WF := by
   simp only [State.canActivate, Bool.and_eq_true, decide_eq_true_eq] at hc
   obtain ⟨⟨⟨⟨⟨-, -⟩, ht⟩, hsp⟩, -⟩, -⟩ := hc
@@ -1622,7 +1630,7 @@ theorem State.quickEffect_WF {s x : State} {i : Nat} {t : Option Target} {ds : L
     · exact hs.trigSpeed l' hl' htr'
 
 theorem State.activateFrom_WF {s x : State} {fromHand : Bool} {i : Nat} {t : Option Target}
-    {d : Option Nat} (hs : s.WF) (hp : s.pending = []) (h : s.activateFrom fromHand i t d = some x) : x.WF := by
+    {d : List Nat} (hs : s.WF) (hp : s.pending = []) (h : s.activateFrom fromHand i t d = some x) : x.WF := by
   unfold State.activateFrom at h
   split at h
   · contradiction
@@ -2105,13 +2113,13 @@ theorem segoc_sorted (l : List Pend) : (segoc l).Pairwise fun a b => a.rank ≤ 
 /-- **「这回合不能发动同名卡」**（检索效果的限制，比如「这个效果加入手卡的卡以及同名卡这回合不能发动」）：
 被限制的卡名的卡不能发动 -/
 theorem State.locked_no_activate {s : State} {fromHand : Bool} {i : Nat} {c : Card} {t : Option Target}
-    {d : Option Nat} (h : (s.player s.priority).locked.contains c.name = true) :
+    {d : List Nat} (h : (s.player s.priority).locked.contains c.name = true) :
     s.canActivate fromHand i c t d = false := by
   simp only [State.canActivate, h, Bool.not_true, Bool.and_false]
 
 /-- 被限制的卡名的卡（手卡或者盖放的卡）发动不了 -/
 theorem State.activateFrom_locked {s : State} {fromHand : Bool} {i : Nat} {t : Option Target}
-    {d : Option Nat} {c : Card} {src : Option Nat} (hs : s.source fromHand i = some (c, src))
+    {d : List Nat} {c : Card} {src : Option Nat} (hs : s.source fromHand i = some (c, src))
     (h : (s.player s.priority).locked.contains c.name = true) : s.activateFrom fromHand i t d = none := by
   simp only [State.activateFrom, hs, State.activateCard, State.locked_no_activate h]
   split <;> rfl
@@ -2119,7 +2127,7 @@ theorem State.activateFrom_locked {s : State} {fromHand : Bool} {i : Nat} {t : O
 /-- **「这个卡名的卡 1 回合只能发动 1 张」**（篝火）：发动了这样的卡，卡名就记了下来
 （之后发动被无效也一样）。和 `State.activateFrom_locked` 合起来：这回合不能再发动同名卡 -/
 theorem State.activateFrom_once {s x : State} {fromHand : Bool} {i : Nat} {t : Option Target}
-    {d : Option Nat} {c : Card} {src : Option Nat} (hs : s.source fromHand i = some (c, src))
+    {d : List Nat} {c : Card} {src : Option Nat} (hs : s.source fromHand i = some (c, src))
     (ho : c.once = true) (h : s.activateFrom fromHand i t d = some x) :
     (x.player s.priority).locked.contains c.name = true := by
   simp only [State.activateFrom, hs, State.activateCard] at h
@@ -2138,7 +2146,7 @@ theorem State.activateFrom_once {s x : State} {fromHand : Bool} {i : Nat} {t : O
 
 /-- 不是「1 回合只能发动 1 张」的卡，发动时不记卡名：被限制的卡名和原来一样 -/
 theorem State.activateFrom_not_once {s x : State} {fromHand : Bool} {i : Nat} {t : Option Target}
-    {d : Option Nat} {c : Card} {src : Option Nat} (hs : s.source fromHand i = some (c, src))
+    {d : List Nat} {c : Card} {src : Option Nat} (hs : s.source fromHand i = some (c, src))
     (ho : c.once = false) (h : s.activateFrom fromHand i t d = some x) :
     (x.player s.priority).locked = (s.player s.priority).locked := by
   simp only [State.activateFrom, hs, State.activateCard] at h
@@ -3181,40 +3189,138 @@ theorem State.resolve_searchGrave (s : State) (who : Side) (f : CardFilter) (loc
   simp only [State.resolve, hc, hm, beq_self_eq_true, Bool.and_self, ↓reduceIte]
   cases who <;> simp [State.modifyPlayer, State.player]
 
+/-! ## 以墓地的卡为对象加入手卡（魔法石采掘、魔法再生） -/
+
+/-- **只能以自己墓地满足条件的卡为对象**：`recover f` 的对象是自己墓地里满足 `f` 的一张卡 -/
+theorem State.refFor_recover {s : State} {who side : Side} {f : CardFilter} {i : Nat} {z : Zone}
+    {r : Option Ref} (h : s.refFor who (.recover f) (some (.grave side i z)) = some r) :
+    side = who ∧ ∃ c, (s.player side).grave[i]? = some c ∧ f.matches c = true ∧ r = some (.grave side i c z) := by
+  simp only [State.refFor] at h
+  split at h
+  · rename_i c hc
+    split at h
+    · rename_i hok
+      simp only [Bool.and_eq_true, beq_iff_eq] at hok
+      simp only [Option.some.injEq] at h
+      exact ⟨hok.1.1, c, hc, hok.1.2, h.symm⟩
+    · contradiction
+  · contradiction
+
+/-- **对方墓地的卡不能选** -/
+theorem State.refFor_recover_opp (s : State) (who : Side) (f : CardFilter) (i : Nat) (z : Zone) :
+    s.refFor who (.recover f) (some (.grave who.other i z)) = none := by
+  cases h : s.refFor who (.recover f) (some (.grave who.other i z)) with
+  | none => rfl
+  | some r =>
+    have := (State.refFor_recover h).1
+    cases who <;> simp [Side.other] at this
+
+/-- **结算**：对象还在墓地里的话，那张卡离开墓地加入手卡（放在最后），卡组不变 -/
+theorem State.resolve_recover (s : State) (who : Side) (f : CardFilter) (i : Nat) (c : Card) (z : Zone)
+    (hc : (s.player who).grave[i]? = some c) (hm : f.matches c = true) :
+    let p := (s.resolve who (.recover f) (some (.grave who i c z))).player who
+    p.grave = (s.player who).grave.eraseIdx i ∧ p.hand = (s.player who).hand ++ [c] ∧
+      p.deck = (s.player who).deck := by
+  simp only [State.resolve, hc, hm, beq_self_eq_true, Bool.and_self, ↓reduceIte]
+  cases who <;> simp [State.modifyPlayer, State.player]
+
+/-- **对象不在了**：结算时墓地的那个位置已经不是那张卡（被别的效果拿走了），什么都不做 -/
+theorem State.resolve_recover_gone (s : State) (who side : Side) (f : CardFilter) (i : Nat) (c : Card) (z : Zone)
+    (hc : (s.player who).grave[i]? ≠ some c) :
+    s.resolve who (.recover f) (some (.grave side i c z)) = s := by
+  simp only [State.resolve]
+  split
+  · rename_i c' hc'
+    have hne : (c' == c) = false := by
+      simp only [beq_eq_false_iff_ne]
+      rintro rfl
+      exact hc hc'
+    simp [hne]
+  · rfl
+
+/-- **先支付代价、再选对象**（魔法石采掘：「丢弃 2 张手卡，然后以自己墓地 1 张魔法卡为对象」）：
+选对象时作为代价丢弃的卡已经在墓地里了（接在原来的墓地后面），所以可以选它们 -/
+theorem State.targetState_recover {s : State} {fromHand : Bool} {i : Nat} {c : Card} {d : List Nat}
+    {f g : CardFilter} {n : Nat} (he : c.kind.effect? = some (.recover f)) (hc : c.kind.cost = .discard n g) :
+    ((s.targetState fromHand i c d).player s.priority).grave =
+      (s.player s.priority).grave ++ pickIdxs d ((s.player s.priority).leave fromHand i c).hand := by
+  have hm : c.isMonster = false := by
+    unfold Card.isMonster
+    cases hk : c.kind <;> simp_all [CardKind.cost]
+  have hl : ∀ p : Player, (p.leave fromHand i c).grave = p.grave := by
+    intro p
+    unfold Player.leave
+    cases fromHand <;> simp [hm]
+  simp only [State.targetState, he, Option.map_some, Effect.costFirst, Option.getD_some, ↓reduceIte]
+  cases s.priority <;> simp [State.modifyPlayer, State.player, Player.payFor, Player.lockName, Cost.pay, hc, hl]
+
+/-- **从墓地把魔法陷阱卡加入手卡的卡要有丢弃手卡的代价**：能发动的魔法陷阱卡的效果结算时
+预算增加得比 26 多（`Effect.growth`）的话，代价一定是丢弃手卡（否则两张这样的卡可以互相加入手卡） -/
+theorem Card.effect?_recover_cost {c : Card} {e : Effect} (h : c.kind.effect? = some e) (hg : 26 < e.growth) :
+    0 < c.kind.cost.cards := by
+  have := Card.effect?_growth h
+  have hm : c.isMonster = false := by
+    cases hc : c.isMonster
+    · rfl
+    · have := Effect.growth_of_safe (Card.effect?_safe h hc)
+      omega
+  simp only [hm, Bool.not_false, Bool.toNat_true] at this
+  omega
+
+/-- 从墓地加入手卡的效果：条件可以选魔法陷阱卡的话，`Effect.growth` 是 30 -/
+theorem Effect.growth_recover {f : CardFilter} (h : f.sort ≠ .monster) : (Effect.recover f).growth = 30 := by
+  simp [Effect.growth, h]
+
 /-! ## 丢弃手卡的代价、叠返和魔法干扰阵 -/
 
-/-- **代价是丢弃手卡**：代价是丢弃 1 张手卡的卡，发动时必须选丢弃哪一张（发动的卡离开之后还有的手卡）；
-代价不是丢弃手卡的卡不能选 -/
+/-- **代价是丢弃手卡**：代价是丢弃 `n` 张手卡的卡，发动时选的正好是 `n` 张（发动的卡离开之后还有的手卡，
+编号从小到大）；代价不是丢弃手卡的卡不能选（`Cost.cards` 是 0） -/
 theorem State.activateFrom_discard {s x : State} {fromHand : Bool} {i : Nat} {t : Option Target}
-    {d : Option Nat} {c : Card} {src : Option Nat} (hs : s.source fromHand i = some (c, src))
+    {d : List Nat} {c : Card} {src : Option Nat} (hs : s.source fromHand i = some (c, src))
     (h : s.activateFrom fromHand i t d = some x) :
-    (c.kind.cost = .discard ↔ d.isSome = true) ∧
-      ∀ j, d = some j → j < ((s.player s.priority).leave fromHand i c).hand.length := by
+    d.length = c.kind.cost.cards ∧ strictlyIncreasing d = true ∧
+      ∀ j ∈ d, j < ((s.player s.priority).leave fromHand i c).hand.length := by
   simp only [State.activateFrom, hs] at h
   have hok := State.activateCard_cost h
   revert hok
-  cases c.kind.cost <;> cases d <;> simp [Cost.ok]
+  cases c.kind.cost with
+  | none => simp [Cost.ok, Cost.cards]; rintro rfl; simp [strictlyIncreasing]
+  | payLP n => simp [Cost.ok, Cost.cards]; rintro rfl; simp [strictlyIncreasing]
+  | discard n f =>
+    simp only [Cost.ok, Bool.and_eq_true, beq_iff_eq, Cost.cards, List.all_eq_true, decide_eq_true_eq]
+    rintro ⟨⟨⟨hinc, hlen⟩, hall⟩, -⟩
+    exact ⟨hlen, hinc, hall⟩
 
-/-- 没有别的手卡可以丢弃的话，代价是丢弃手卡的卡不能发动 -/
+/-- **丢弃的手卡要满足条件**（魔法再生：「把 2 张魔法卡从手卡送去墓地」）：丢弃的都是满足 `f` 的卡 -/
+theorem State.activateFrom_discard_filter {s x : State} {fromHand : Bool} {i : Nat} {t : Option Target}
+    {d : List Nat} {c : Card} {src : Option Nat} {n : Nat} {f : CardFilter}
+    (hs : s.source fromHand i = some (c, src)) (hc : c.kind.cost = .discard n f)
+    (h : s.activateFrom fromHand i t d = some x) :
+    ∀ y ∈ pickIdxs d ((s.player s.priority).leave fromHand i c).hand, f.matches y = true := by
+  simp only [State.activateFrom, hs] at h
+  have hok := State.activateCard_cost h
+  rw [hc] at hok
+  simp only [Cost.ok, Bool.and_eq_true, List.all_eq_true] at hok
+  exact hok.2
+
+/-- 手卡不够丢弃的话（发动的卡离开之后），代价是丢弃手卡的卡不能发动 -/
 theorem State.no_discard_no_activate {s : State} {fromHand : Bool} {i : Nat} {t : Option Target}
-    {d : Option Nat} {c : Card} {src : Option Nat} (hs : s.source fromHand i = some (c, src))
-    (hc : c.kind.cost = .discard) (hh : ((s.player s.priority).leave fromHand i c).hand = []) :
+    {d : List Nat} {c : Card} {src : Option Nat} (hs : s.source fromHand i = some (c, src))
+    (hh : ((s.player s.priority).leave fromHand i c).hand.length < c.kind.cost.cards) :
     s.activateFrom fromHand i t d = none := by
   cases h : s.activateFrom fromHand i t d with
   | none => rfl
   | some x =>
-    obtain ⟨h1, h2⟩ := State.activateFrom_discard hs h
-    obtain ⟨j, rfl⟩ := Option.isSome_iff_exists.1 (h1.1 hc)
-    have := h2 j rfl
-    rw [hh] at this
-    exact absurd this (Nat.not_lt_zero _)
+    obtain ⟨h1, h2, h3⟩ := State.activateFrom_discard hs h
+    have := (mem_combos_range h2 (List.all_eq_true.2 fun j hj => decide_eq_true (h3 j hj))).2
+    omega
 
-/-- **丢弃的手卡送去墓地**：发动盖放的卡、丢弃第 `j` 张手卡之后，那张卡从手卡送去墓地 -/
-theorem State.activateSet_discard {s x : State} {i j : Nat} {t : Option Target} {c y : Card}
-    {src : Option Nat} (hs : s.source false i = some (c, src)) (hc : c.kind.cost = .discard)
-    (hy : (s.player s.priority).hand[j]? = some y) (h : s.activateFrom false i t (some j) = some x) :
-    (x.player s.priority).hand = (s.player s.priority).hand.eraseIdx j ∧
-      (x.player s.priority).grave = (s.player s.priority).grave ++ [y] := by
+/-- **丢弃的手卡送去墓地**：发动盖放的卡、丢弃 `js` 这几张手卡之后，那几张卡从手卡送去墓地 -/
+theorem State.activateSet_discard {s x : State} {i : Nat} {js : List Nat} {t : Option Target} {c : Card}
+    {src : Option Nat} {n : Nat} {f : CardFilter} (hs : s.source false i = some (c, src))
+    (hc : c.kind.cost = .discard n f) (h : s.activateFrom false i t js = some x) :
+    (x.player s.priority).hand = dropIdxs js (s.player s.priority).hand ∧
+      (x.player s.priority).grave = (s.player s.priority).grave ++ pickIdxs js (s.player s.priority).hand := by
   simp only [State.activateFrom, hs, State.activateCard] at h
   split at h
   · contradiction
@@ -3225,8 +3331,8 @@ theorem State.activateSet_discard {s x : State} {i j : Nat} {t : Option Target} 
         · contradiction
         · simp only [Option.some.injEq] at h
           subst h
-          cases hp : s.priority <;> rw [hp] at hy <;> simp only [State.player] at hy <;>
-            simp [State.pushLink, State.modifyPlayer, State.player, hp, Player.payFor, Cost.pay, hc, hy,
+          cases hp : s.priority <;>
+            simp [State.pushLink, State.modifyPlayer, State.player, hp, Player.payFor, Cost.pay, hc,
               Player.leave, Player.lockName]
     · contradiction
 

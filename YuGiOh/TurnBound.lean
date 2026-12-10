@@ -14,16 +14,18 @@ import YuGiOh.Solver
   「1 回合 1 次」的起动效果或者诱发即时效果还能发动时留着的 4（`Monster.onceReserve`，两者共用一个记录）；
 * 阶段的剩余步数 × 3（主要阶段 1 为 2、战斗阶段为 1、主要阶段 2 为 0）；
 * 诱发了、还没有发动的每个效果：4；会从墓地特殊召唤的（迅捷河狸：`TrigEffect.safe` 不成立）30（`Pend.weight`）；
-* 连锁上的每一环：效果结算时不会让预算增加的一环（`Link.safe`：怪兽的诱发效果、起动效果看 `TrigEffect.safe`，
-  其他看 `Effect.safe`；除了月之书这类变成里侧表示的效果、死者苏生这类特殊召唤的效果、从墓地特殊召唤的效果、
-  从墓地加入手卡的效果以外都是）1，其他的 27；
-  再加上作为这一环的代价离场的怪兽诱发的效果，每个 4；
+* 连锁上的每一环：1，加上这一环结算时预算最多增加的（`Link.growth`：怪兽的诱发效果、起动效果看 `TrigEffect.safe`，
+  其他看 `Effect.growth`）：「安全」的效果（`Effect.safe`：除了月之书这类变成里侧表示的效果、死者苏生这类特殊召唤的效果、
+  从墓地特殊召唤的效果、从墓地加入手卡的效果以外都是）0，以墓地的魔法陷阱卡为对象加入手卡的效果（魔法石采掘）30，
+  其他 26；再加上作为这一环的代价离场的怪兽诱发的效果，每个 4；
 * 打开着的响应窗口（没有诱发了的效果、连锁也没有停下来等着选卡时）：还没有人放弃时 2，有一方放弃了时 1；
   刚宣言攻击（还没到伤害计算）时再加 2。
 
 证明了**每个合法动作都让预算严格减少**（`State.step_budget`）：
 
-* 发动：魔法陷阱卡离开手卡或魔法与陷阱区（-30），加入连锁（最多 +27），窗口重新开始（最多 +2）；
+* 发动：魔法陷阱卡离开手卡或魔法与陷阱区（-30），丢弃手卡的代价至少 -26，加入连锁（最多 +27，
+  从墓地把魔法陷阱卡加入手卡的 +31），窗口重新开始（最多 +2）。所以从墓地把魔法陷阱卡加入手卡的卡要有丢弃手卡的代价
+  （`CardKind.effect?`）：-30 - 26 + 31 + 2 < 0。没有代价的话，两张这样的卡可以互相加入手卡，一回合真的永远不会结束；
   手坑离开手卡（-26），它的效果只能是 `Effect.safe` 的（`CardKind.effect?`），加入连锁（+1）；
 * 发动诱发的效果：-4，加入连锁（+1），处理完所有诱发的效果之后窗口重新开始（最多 +2）；
   会从墓地特殊召唤的效果 -30，加入连锁（+27）；不发动：-4 或 -30；
@@ -37,7 +39,8 @@ import YuGiOh.Solver
 * 连锁结算停下来等着选卡时，窗口不算预算；选卡之后那一环结算，离开连锁（至少 -1）；
 * 放弃：窗口的预算减 1；第二次放弃时连锁结算。每一环结算之后离开连锁：`Effect.safe` 的效果只会让卡离场、
   在手卡和卡组之间移动，或者改变基本分、攻击力和表示形式，留在场上的卡表侧表示放回场上，不增加预算（这一环 -1）；
-  其他效果最多让预算增加 26（这一环 -27。从墓地把怪兽卡加入手卡：+26，所以从墓地只能加入怪兽卡；
+  其他效果最多让预算增加 `Effect.growth`（这一环 -27 或 -31。从墓地把怪兽卡加入手卡：+26，魔法陷阱卡：+30，
+  所以检索（`Effect.search`）从墓地只能加入怪兽卡，以墓地的魔法陷阱卡为对象加入手卡的卡要有丢弃手卡的代价；
   死者苏生特殊召唤的怪兽：它自己 4，最多 2 次攻击，再加上诱发效果、「1 回合 1 次」的效果留着的 4 + 4；
   月之书让怪兽变回里侧表示，反转效果又能诱发、「1 回合 1 次」的效果又能发动了，每一方最多 +8）；
   错过时点的效果只会让预算减少。检索（从卡组加入手卡）不改变预算：魔法陷阱卡多算的 4 跟着卡走。
@@ -116,15 +119,30 @@ def Pend.weight (p : Pend) : Nat := 4 + 26 * (!p.effect.safe).toNat
 
 def pendWeight (ps : List Pend) : Nat := (ps.map Pend.weight).sum
 
-/-- 结算时不会让局面「变大」的一环：怪兽的诱发效果、起动效果看 `TrigEffect.safe`，其他看 `Effect.safe` -/
-def Link.safe (l : Link) : Bool :=
+/-- 这一环结算时预算最多增加多少：怪兽的诱发效果、起动效果是 0 或者 26（看 `TrigEffect.safe`），
+其他看 `Effect.growth`（「安全」的 0，从墓地把魔法陷阱卡加入手卡的 30，其他 26） -/
+def Link.growth (l : Link) : Nat :=
   match l.trig with
-  | some e => e.safe
-  | none => l.effect.safe
+  | some e => 26 * (!e.safe).toNat
+  | none => l.effect.growth
 
-/-- 连锁上的一环：1；结算时会让局面「变大」的（死者苏生、月之书、从墓地特殊召唤或者加入手卡：`Link.safe` 不成立）27。
-再加上作为代价离场的怪兽诱发的效果（`Pend.weight`） -/
-def Link.weight (l : Link) : Nat := 1 + 26 * (!l.safe).toNat + pendWeight l.after
+/-- 连锁上的一环：1，再加上结算时预算最多增加的（`Link.growth`：死者苏生、月之书、从墓地特殊召唤或者加入手卡 26，
+从墓地把魔法陷阱卡加入手卡 30），再加上作为代价离场的怪兽诱发的效果（`Pend.weight`） -/
+def Link.weight (l : Link) : Nat := 1 + l.growth + pendWeight l.after
+
+theorem Effect.growth_le (e : Effect) : e.growth ≤ 30 := by
+  unfold Effect.growth
+  split
+  · split <;> omega
+  · have := Bool.toNat_le (!e.safe)
+    omega
+
+theorem Effect.growth_of_safe {e : Effect} (h : e.safe = true) : e.growth = 0 := by
+  cases e <;> simp_all [Effect.growth, Effect.safe]
+
+theorem Effect.growth_unsafe {e : Effect} (h : e.safe = false) : 26 ≤ e.growth := by
+  cases e <;> simp_all [Effect.growth, Effect.safe]
+  all_goals split <;> omega
 
 def chainWeight (ls : List Link) : Nat := (ls.map Link.weight).sum
 
@@ -968,6 +986,41 @@ theorem State.search_core (s : State) (who : Side) (f : CardFilter) (lock g : Bo
       · exact Nat.le_add_right _ _
     · exact Nat.le_add_right _ _
 
+/-- 种类是怪兽卡的条件只有怪兽卡满足 -/
+theorem CardFilter.isMonster_of_matches {f : CardFilter} {c : Card} (hs : f.sort = .monster)
+    (h : f.matches c = true) : c.isMonster = true := by
+  unfold CardFilter.matches at h
+  rw [hs] at h
+  unfold Card.isMonster
+  cases hk : c.kind <;> simp_all
+
+/-- 从墓地加入手卡：手卡多一张（怪兽卡 +26，魔法陷阱卡 +30），不超过 `Effect.growth` -/
+theorem State.recover_core (s : State) (who : Side) (f : CardFilter) (r : Option Ref) :
+    (s.resolve who (.recover f) r).core ≤ s.core + (Effect.recover f).growth := by
+  rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c, z⟩ | ⟨n, victim⟩ | ⟨_ | _, c, d⟩ | ⟨fi, hs, fs, fdef, fz⟩ |
+      ⟨gi, gc, gd⟩ <;>
+    simp only [State.resolve] <;> try exact Nat.le_add_right _ _
+  split
+  · split
+    · rename_i hcond
+      simp only [Bool.and_eq_true] at hcond
+      have hm := hcond.2
+      have hg : 26 + 4 * (!c.isMonster).toNat ≤ (Effect.recover f).growth := by
+        simp only [Effect.growth]
+        split
+        · rename_i hsort
+          simp only [beq_iff_eq] at hsort
+          simp [CardFilter.isMonster_of_matches hsort hm]
+        · have := Bool.toNat_le (!c.isMonster)
+          omega
+      cases who <;>
+        simp only [State.core, State.modifyPlayer, Player.weight, State.battleBudget,
+          List.length_append, List.length_cons, List.length_nil, stCount_append, stCount_cons,
+          stCount_nil] <;>
+        omega
+    · exact Nat.le_add_right _ _
+  · exact Nat.le_add_right _ _
+
 /-- 素材离场之后召唤一只这回合上场的怪兽：素材离场的那一步至少减少 26（加上诱发的效果），预算不增加 -/
 theorem State.summonTail_core {s s1 s2 : State} {who : Side} {m : Monster} {n k : Nat} (hm : m.summoned = true)
     (hx : m.xyzMats = []) (h1 : s1.core + 26 + 4 * k ≤ s.core) (h2 : s2.core ≤ s1.core + 4 * k) :
@@ -1069,6 +1122,7 @@ theorem State.resolveSafe_core (s : State) (who : Side) (e : Effect) (r : Option
   | fusion f h => exact State.fusion_core _ _ _ _ _
   | toFaceDown => simp [Effect.safe] at he
   | reborn own => simp [Effect.safe] at he
+  | recover f => simp [Effect.safe] at he
   | destroyMonsters a b =>
     cases a <;> cases b <;> simp only [State.resolve, ↓reduceIte, Bool.false_eq_true] <;> core_le
   | destroySpellTraps a b =>
@@ -1110,12 +1164,13 @@ theorem State.resolveSafe_core (s : State) (who : Side) (e : Effect) (r : Option
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       core_le
 
-/-- 效果的结算最多让预算增加 26：从墓地加入手卡（+26），死者苏生特殊召唤的怪兽（最多 22），
-月之书让怪兽变回里侧表示（每一方最多 +8） -/
-theorem State.resolve_core (s : State) (who : Side) (e : Effect) (r : Option Ref) :
-    (s.resolve who e r).core ≤ s.core + 26 := by
+/-- 从墓地加入手卡以外的效果的结算最多让预算增加 26：从墓地把怪兽卡加入手卡（+26），
+死者苏生特殊召唤的怪兽（最多 22），月之书让怪兽变回里侧表示（每一方最多 +8） -/
+theorem State.resolve_core26 (s : State) (who : Side) (e : Effect) (r : Option Ref)
+    (hr : ∀ f, e ≠ .recover f) : (s.resolve who e r).core ≤ s.core + 26 := by
   cases he : e.safe
   · cases e with
+    | recover f => exact absurd rfl (hr f)
     | toFaceDown =>
       rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve]
       case some.monster => exact Nat.le_trans (State.toFaceDown_core s id _ State.faceDown_pot _) (by omega)
@@ -1138,6 +1193,18 @@ theorem State.resolve_core (s : State) (who : Side) (e : Effect) (r : Option Ref
       split at this <;> omega
     | _ => simp [Effect.safe] at he
   · exact Nat.le_trans (State.resolveSafe_core s who e r he) (Nat.le_add_right _ _)
+
+/-- 效果的结算最多让预算增加 `Effect.growth`：「安全」的效果 0，从墓地把魔法陷阱卡加入手卡 30，其他 26 -/
+theorem State.resolve_core (s : State) (who : Side) (e : Effect) (r : Option Ref) :
+    (s.resolve who e r).core ≤ s.core + e.growth := by
+  cases he : e.safe
+  · cases e with
+    | recover f => exact State.recover_core s who f r
+    | _ =>
+      exact Nat.le_trans (State.resolve_core26 s who _ r (by intro f h; cases h))
+        (Nat.add_le_add_left (Effect.growth_unsafe he) _)
+  · rw [Effect.growth_of_safe he]
+    exact State.resolveSafe_core s who e r he
 
 /-! ## 连锁的结算 -/
 
@@ -1181,14 +1248,17 @@ theorem TrigEffect.toEffect_safe (te : TrigEffect) : te.toEffect.safe = te.safe 
 theorem IgnEffect.eval_safe (e : IgnEffect) (atk : Nat) (h : e.safe = true) : (e.eval atk).safe = true := by
   cases e <;> simp_all [IgnEffect.eval, IgnEffect.safe, TrigEffect.safe]
 
+theorem TrigEffect.toEffect_growth (te : TrigEffect) : te.toEffect.growth = 26 * (!te.safe).toNat := by
+  cases te <;> simp [TrigEffect.toEffect, Effect.growth, Effect.safe, TrigEffect.safe]
+
 /-- 「安全」的诱发效果的结算：预算不会增加 -/
 theorem State.resolveTrig_core (s : State) (who : Side) (te : TrigEffect) (r : Option Ref) (h : te.safe = true) :
     (s.resolve who te.toEffect r).core ≤ s.core :=
   State.resolveSafe_core s who _ r (by rw [TrigEffect.toEffect_safe]; exact h)
 
-/-- 一环的效果处理：「安全」的一环（1）不会增加预算，其他的（27）最多让预算增加 26 -/
+/-- 一环的效果处理：最多让预算增加 `Link.growth`（「安全」的一环不会增加预算） -/
 theorem State.resolveBody_core (s : State) (neg : List Nat) (pos : Nat) (l : Link) :
-    (s.resolveBody neg pos l).1.core + 1 ≤ s.core + 1 + 26 * (!l.safe).toNat := by
+    (s.resolveBody neg pos l).1.core + 1 ≤ s.core + 1 + l.growth := by
   unfold State.resolveBody
   split
   · have := State.core_finishLink (l := l) (Nat.le_refl s.core)
@@ -1196,16 +1266,12 @@ theorem State.resolveBody_core (s : State) (neg : List Nat) (pos : Nat) (l : Lin
     omega
   · split
     · rename_i e he
-      simp only [Link.safe, he]
-      cases hs : e.safe
-      · have := State.resolve_core s l.who e.toEffect l.ref
-        simp only [Bool.not_false, Bool.toNat_true]
-        omega
-      · have := State.resolveTrig_core s l.who e l.ref hs
-        simp only [Bool.not_true, Bool.toNat_false]
-        omega
+      simp only [Link.growth, he]
+      have := State.resolve_core s l.who e.toEffect l.ref
+      rw [TrigEffect.toEffect_growth] at this
+      omega
     · rename_i he
-      simp only [Link.safe, he]
+      simp only [Link.growth, he]
       split
       · rename_i bribe k victim mon _ _
         have hd : (if bribe = true then s.modifyPlayer victim (·.draw 1) else s).core ≤ s.core := by
@@ -1213,7 +1279,7 @@ theorem State.resolveBody_core (s : State) (neg : List Nat) (pos : Nat) (l : Lin
           · exact State.core_modifyPlayer (fun p => Player.draw_weight p _) (Nat.le_refl _)
           · exact Nat.le_refl _
         have key : ∀ t : State, t.core ≤ s.core →
-            (t.finishLink l).core + 1 ≤ s.core + 1 + 26 * (!l.effect.safe).toNat :=
+            (t.finishLink l).core + 1 ≤ s.core + 1 + l.effect.growth :=
           fun t ht => by have := State.core_finishLink (l := l) ht; omega
         dsimp only
         apply key
@@ -1221,15 +1287,9 @@ theorem State.resolveBody_core (s : State) (neg : List Nat) (pos : Nat) (l : Lin
         · exact Nat.le_trans (State.destroyFaceUp_core _ _) hd
         · exact hd
       · dsimp only
-        cases hs : l.effect.safe
-        · have := State.core_settle (t := s.resolve l.who l.effect l.ref) (s := s) (l := l)
-            (State.resolve_core s l.who l.effect l.ref)
-          simp only [Bool.not_false, Bool.toNat_true]
-          omega
-        · have := State.core_settle (t := s.resolve l.who l.effect l.ref) (s := s) (l := l)
-            (State.resolveSafe_core s l.who l.effect l.ref hs)
-          simp only [Bool.not_true, Bool.toNat_false]
-          omega
+        have := State.core_settle (t := s.resolve l.who l.effect l.ref) (s := s) (l := l)
+          (State.resolve_core s l.who l.effect l.ref)
+        omega
 
 /-- 结算一环：离开连锁（至少 -1）；代价诱发的效果从这一环变成诱发了的效果（`Pend.weight` 不变） -/
 theorem State.resolveLink_core (s : State) (neg : List Nat) (pos : Nat) (l : Link) :
@@ -1532,7 +1592,7 @@ theorem State.pendStep_budget {s x : State} {p : Pend} {ps : List Pend} {a : Act
           subst h
           refine Nat.lt_of_le_of_lt (hafter _) ?_
           simp only [State.core, State.battleBudget, chainWeight, List.map_cons, List.sum_cons, Link.weight,
-            Link.safe, pendWeight_nil, Nat.add_zero] at hcore hs ⊢
+            Link.growth, pendWeight_nil, Nat.add_zero] at hcore hs ⊢
           omega
         · contradiction
       · contradiction
@@ -1549,25 +1609,57 @@ theorem State.pendStep_budget {s x : State} {p : Pend} {ps : List Pend} {a : Act
     · contradiction
   | _ => simp [State.pendStep] at h
 
-theorem Cost.pay_weight (c : Cost) (d : Option Nat) (p : Player) : (c.pay d p).weight ≤ p.weight := by
-  unfold Cost.pay
-  split
-  · exact Nat.le_refl _
-  · rename_i j
-    split
-    · simp only [Player.weight]
-      have := List.length_eraseIdx_le p.hand j
-      have := stCount_eraseIdx_le p.hand j
+/-- 编号在范围里的一个元素被去掉了：至少少一个 -/
+theorem length_dropIdxs_lt_of_mem {α : Type} (idxs : List Nat) : ∀ (l : List α) (b j : Nat), j ∈ idxs →
+    b ≤ j → j < b + l.length → (dropIdxs idxs l b).length + 1 ≤ l.length
+  | [], _, _, _, _, h2 => by simp at h2; omega
+  | x :: xs, b, j, hj, h1, h2 => by
+    simp only [dropIdxs]
+    by_cases hb : b ∈ idxs
+    · simp only [hb, ↓reduceIte, List.length_cons]
+      have := length_dropIdxs_le idxs xs (b + 1)
       omega
-    · exact Nat.le_refl _
-  · exact Nat.le_refl _
+    · simp only [hb, ↓reduceIte, List.length_cons]
+      have hne : j ≠ b := fun h => hb (h ▸ hj)
+      have := length_dropIdxs_lt_of_mem idxs xs (b + 1) j hj (by omega) (by simp at h2; omega)
+      omega
 
-theorem Cost.pay_spellTraps (c : Cost) (d : Option Nat) (p : Player) : (c.pay d p).spellTraps = p.spellTraps := by
-  unfold Cost.pay
-  split
-  · rfl
-  · split <;> rfl
-  · rfl
+/-- 支付代价：预算不会增加 -/
+theorem Cost.pay_weight (c : Cost) (d : List Nat) (p : Player) : (c.pay d p).weight ≤ p.weight := by
+  cases c with
+  | none => exact Nat.le_refl _
+  | payLP n => exact Nat.le_refl _
+  | discard n f =>
+    simp only [Cost.pay, Player.weight]
+    have := length_dropIdxs_le d p.hand 0
+    have := stCount_dropIdxs_le d p.hand 0
+    omega
+
+/-- 丢弃手卡的代价：至少 -26 -/
+theorem Cost.pay_weight_discard {c : Cost} {d : List Nat} {p : Player} (h : c.ok p d = true) :
+    (c.pay d p).weight + 26 * min 1 c.cards ≤ p.weight := by
+  cases c with
+  | none => simp [Cost.cards, Cost.pay]
+  | payLP n => simp [Cost.cards, Cost.pay, Player.damage, Player.weight]
+  | discard n f =>
+    simp only [Cost.ok, Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨⟨⟨-, hlen⟩, hall⟩, -⟩ := h
+    simp only [Cost.cards]
+    cases d with
+    | nil =>
+      simp only [List.length_nil] at hlen
+      subst hlen
+      simpa using Cost.pay_weight (.discard 0 f) [] p
+    | cons j js =>
+      have hj := List.all_eq_true.1 hall j List.mem_cons_self
+      simp only [decide_eq_true_eq] at hj
+      have := length_dropIdxs_lt_of_mem (j :: js) p.hand 0 j List.mem_cons_self (Nat.zero_le _) (by omega)
+      have := stCount_dropIdxs_le (j :: js) p.hand 0
+      simp only [Cost.pay, Player.weight]
+      omega
+
+theorem Cost.pay_spellTraps (c : Cost) (d : List Nat) (p : Player) : (c.pay d p).spellTraps = p.spellTraps := by
+  cases c <;> rfl
 
 theorem length_eraseIdx_of_lt {α : Type} {l : List α} {i : Nat} (h : i < l.length) :
     (l.eraseIdx i).length + 1 = l.length := by
@@ -1608,15 +1700,63 @@ theorem Player.leave_weight (p : Player) (fromHand : Bool) (i : Nat) (c : Card)
     (p.lockName c).cannotAttack = p.cannotAttack := rfl
 @[simp] theorem Player.lockName_weight (p : Player) (c : Card) : (p.lockName c).weight = p.weight := rfl
 
-theorem Player.payFor_weight (p : Player) (fromHand : Bool) (i : Nat) (c : Card) (d : Option Nat)
+/-- 发动的卡离开原来的位置（手坑 -26，魔法陷阱卡 -30），再支付代价（丢弃手卡的话至少 -26） -/
+theorem Player.payFor_weight (p : Player) (fromHand : Bool) (i : Nat) (c : Card) (d : List Nat)
     (hi : if fromHand then p.hand[i]? = some c
-      else ∃ x, p.spellTraps[i]? = some x ∧ x.faceUp = false) :
-    (p.payFor fromHand i c d).weight + 26 + 4 * (!c.isMonster).toNat ≤ p.weight := by
+      else ∃ x, p.spellTraps[i]? = some x ∧ x.faceUp = false)
+    (hok : c.kind.cost.ok (p.leave fromHand i c) d = true) :
+    (p.payFor fromHand i c d).weight + 26 + 4 * (!c.isMonster).toNat + 26 * min 1 c.kind.cost.cards ≤
+      p.weight := by
   have h1 := Player.leave_weight p fromHand i c hi
-  have h2 := Cost.pay_weight c.kind.cost d (p.leave fromHand i c)
+  have h2 := Cost.pay_weight_discard hok
   unfold Player.payFor
   rw [Player.lockName_weight]
   omega
+
+/-- 发动的卡的效果结算时预算最多增加的，比卡离开原来的位置、支付代价减少的至少少 4：
+手坑的效果是「安全」的（0），魔法陷阱卡（-30）的效果最多 26，否则（30）要丢弃手卡（至少 -26） -/
+theorem Card.effect?_growth {c : Card} {e : Effect} (h : c.kind.effect? = some e) :
+    e.growth + 4 ≤ 26 + 4 * (!c.isMonster).toNat + 26 * min 1 c.kind.cost.cards := by
+  have hg := Effect.growth_le e
+  cases hk : c.kind with
+  | monster spec =>
+    rw [hk] at h
+    simp only [CardKind.effect?] at h
+    cases ht : spec.handTrap with
+    | none => simp [ht] at h
+    | some p =>
+      simp only [ht, Option.bind_some] at h
+      split at h
+      · rename_i hs
+        simp only [Option.some.injEq] at h
+        subst h
+        rw [Effect.growth_of_safe hs]
+        omega
+      · contradiction
+  | spell t e' co a =>
+    rw [hk] at h
+    simp only [CardKind.effect?] at h
+    have hm : c.isMonster = false := by simp [Card.isMonster, hk]
+    simp only [hm, CardKind.cost, Bool.not_false, Bool.toNat_true]
+    split at h
+    · rename_i hc
+      simp only [Option.some.injEq] at h
+      subst h
+      simp only [Bool.or_eq_true, decide_eq_true_eq] at hc
+      omega
+    · contradiction
+  | trap t tr e' co a =>
+    rw [hk] at h
+    simp only [CardKind.effect?] at h
+    have hm : c.isMonster = false := by simp [Card.isMonster, hk]
+    simp only [hm, CardKind.cost, Bool.not_false, Bool.toNat_true]
+    split at h
+    · rename_i hc
+      simp only [Option.some.injEq] at h
+      subst h
+      simp only [Bool.or_eq_true, decide_eq_true_eq] at hc
+      omega
+    · contradiction
 
 /-- 怪兽卡发动的效果（手坑）是「安全」的 -/
 theorem Card.effect?_safe {c : Card} {e : Effect} (h : c.kind.effect? = some e) (hm : c.isMonster = true) :
@@ -1639,33 +1779,30 @@ theorem Card.effect?_safe {c : Card} {e : Effect} (h : c.kind.effect? = some e) 
   | spell _ _ _ _ => simp [hk] at hm
   | trap _ _ _ _ _ => simp [hk] at hm
 
-/-- 发动一张卡：卡离开原来的位置（手坑 -26，魔法陷阱卡 -30），连锁多一环（+1，不安全的 +27；
-手坑的效果是安全的），窗口最多 +2 -/
+/-- 发动一张卡：卡离开原来的位置（手坑 -26，魔法陷阱卡 -30），支付代价（丢弃手卡的话至少 -26），
+连锁多一环（+1 + `Effect.growth`：手坑的效果是安全的；魔法陷阱卡最多 +27，或者丢弃了手卡时 +31），窗口最多 +2 -/
 theorem State.pushLink_budget (s : State) (fromHand : Bool) (i : Nat) (c : Card) (e : Effect)
-    (r : Option Ref) (src : Option Nat) (d : Option Nat)
+    (r : Option Ref) (src : Option Nat) (d : List Nat)
     (hi : if fromHand then (s.player s.priority).hand[i]? = some c
       else ∃ x, (s.player s.priority).spellTraps[i]? = some x ∧ x.faceUp = false)
-    (he : c.isMonster = true → e.safe = true) :
+    (hok : c.kind.cost.ok ((s.player s.priority).leave fromHand i c) d = true)
+    (he : c.kind.effect? = some e) :
     (s.pushLink fromHand i c e r src d).budget < s.budget := by
-  have hp := Player.payFor_weight (s.player s.priority) fromHand i c d hi
+  have hp := Player.payFor_weight (s.player s.priority) fromHand i c d hi hok
+  have hg := Card.effect?_growth he
   have hw := State.windowBudget_le (s.pushLink fromHand i c e r src d)
-  have hcore : (s.pushLink fromHand i c e r src d).core + 26 + 4 * (!c.isMonster).toNat ≤ s.core := by
+  have hcore : (s.pushLink fromHand i c e r src d).core + 26 + 4 * (!c.isMonster).toNat +
+      26 * min 1 c.kind.cost.cards ≤ s.core := by
     unfold State.pushLink
     cases hs : s.priority <;> rw [hs] at hp <;>
       simp only [State.core, State.modifyPlayer, State.player, State.battleBudget] at hp ⊢ <;> omega
   have hch : chainWeight (s.pushLink fromHand i c e r src d).chain =
-      1 + 26 * (!e.safe).toNat + chainWeight s.chain := by
+      1 + e.growth + chainWeight s.chain := by
     unfold State.pushLink
-    simp only [chainWeight, Link.weight, Link.safe, List.map_cons, List.sum_cons, pendWeight_nil]
+    simp only [chainWeight, Link.weight, Link.growth, List.map_cons, List.sum_cons, pendWeight_nil]
     omega
   simp only [State.budget]
-  cases hm : c.isMonster
-  · have := Bool.toNat_le (!e.safe)
-    simp only [hm, Bool.not_false, Bool.toNat_true] at hcore
-    omega
-  · simp only [hm, Bool.not_true, Bool.toNat_false] at hcore
-    simp only [he hm, Bool.not_true, Bool.toNat_false] at hch
-    omega
+  omega
 
 /-- 发动的卡：第 `i` 张手卡，或者魔法与陷阱区里盖放着的卡 -/
 theorem State.source_spec {s : State} {fromHand : Bool} {i : Nat} {c : Card} {srcId : Option Nat}
@@ -1692,12 +1829,13 @@ theorem State.source_spec {s : State} {fromHand : Bool} {i : Nat} {c : Card} {sr
       · simp [Option.filter, hc, hf] at h
 
 theorem State.activateFrom_budget {s x : State} {fromHand : Bool} {i : Nat} {t : Option Target}
-    {d : Option Nat} (h : s.activateFrom fromHand i t d = some x) : x.budget < s.budget := by
+    {d : List Nat} (h : s.activateFrom fromHand i t d = some x) : x.budget < s.budget := by
   unfold State.activateFrom at h
   split at h
   · contradiction
   · rename_i c srcId hsrc
     have hi := State.source_spec hsrc
+    have hok := State.activateCard_cost h
     unfold State.activateCard at h
     split at h
     · contradiction
@@ -1709,7 +1847,7 @@ theorem State.activateFrom_budget {s x : State} {fromHand : Bool} {i : Nat} {t :
           · contradiction
           · simp only [Option.some.injEq] at h
             subst h
-            exact State.pushLink_budget _ _ _ _ _ _ _ _ hi (Card.effect?_safe he)
+            exact State.pushLink_budget _ _ _ _ _ _ _ _ hi hok he
       · contradiction
 
 theorem State.openWindow_budget (s : State) (ev : Event) :
@@ -2095,7 +2233,7 @@ theorem State.ignite_budget {s x : State} {i : Nat} {ts : List Nat} {t : Option 
                 (if ((0 : Nat) == 0) = true then 2 else 1) else 0) ≤ 2 := by
               split <;> simp
             simp only [State.budget, State.windowBudget, State.core, State.battleBudget, chainWeight, List.map_cons,
-              List.sum_cons, Link.weight, Link.safe, hes, Bool.not_true, Bool.toNat_false, Nat.mul_zero,
+              List.sum_cons, Link.weight, Link.growth, hes, Bool.not_true, Bool.toNat_false, Nat.mul_zero,
               Nat.add_zero, pendWeight_nil, hch] at hp ⊢
             omega
           · contradiction
@@ -2164,7 +2302,7 @@ theorem State.quickEffect_budget {s x : State} {i : Nat} {t : Option Target} {ds
                 (if ((0 : Nat) == 0) = true then 2 else 1) else 0) ≤ 2 := by
               split <;> simp
             simp only [State.budget, State.windowBudget, State.core, State.battleBudget, chainWeight, List.map_cons,
-              List.sum_cons, Link.weight, Link.safe, hsafe, Bool.not_true, Bool.toNat_false, Nat.mul_zero,
+              List.sum_cons, Link.weight, Link.growth, Effect.growth_of_safe hsafe,
               Nat.add_zero, pendWeight_nil, hch] at hp' ⊢
             omega
           · contradiction

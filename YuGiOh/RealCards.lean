@@ -15,7 +15,7 @@ import YuGiOh.Basic
 * 效果是一个起动效果（`IgnAbility`）的效果怪兽：20 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……）；
 * 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：8 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
 * 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：71 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
-* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：93 张（通常、速攻、永续、装备、场地魔法）；
+* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：98 张（通常、速攻、永续、装备、场地魔法）；
 * 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：22 张（通常、反击、永续陷阱）。
 
 手坑、诱发效果、起动效果、诱发即时效果、魔法和陷阱要求英文效果文本**整段**符合一个模板（比如「Draw 2 cards.」）。
@@ -4271,6 +4271,14 @@ All EARTH monsters lose 500 ATK and gain 400 DEF. -/
 def acidicDownpour : Card :=
   { name := "酸雨", kind := .spell .field .nothing (auras := [.stats { attrs := [.earth] } 0 500 400 0]) }
 
+/-- 古代的整备场（Ancient Gear Workshop）· 通常魔法 · 密码 59811955
+
+①：以自己墓地1只「古代的机械」怪兽为对象才能发动。那只怪兽加入手卡。
+
+Target 1 "Ancient Gear" monster in your Graveyard; add that target to your hand. -/
+def ancientGearWorkshop : Card :=
+  { name := "古代的整备场", kind := .spell .normal (.recover { series := some "Ancient Gear" }), series := ["Ancient Gear"] }
+
 /-- 古之规则（Ancient Rules）· 通常魔法 · 密码 10667321
 
 从手卡把1只5星以上的通常怪兽特殊召唤。
@@ -4644,6 +4652,14 @@ Equip only to a Machine monster. It gains 300 ATK/DEF. -/
 def machineConversionFactory : Card :=
   { name := "机械改造工厂", kind := .spell .equip (.attach { races := [.machine] }) (auras := [.stats {} 300 0 300 0]), series := ["Type Booster"] }
 
+/-- 魔法石采掘（Magical Stone Excavation）· 通常魔法 · 密码 98494543
+
+①：丢弃2张手卡，以自己墓地1张魔法卡为对象才能发动。那张卡加入手卡。
+
+Discard 2 cards, then target 1 Spell in your GY; add it to your hand. -/
+def magicalStoneExcavation : Card :=
+  { name := "魔法石采掘", kind := .spell .normal (.recover { sort := .spell none }) (cost := .discard 2) }
+
 /-- 磁力召唤圆 LV2（Magnet Circle LV2）· 通常魔法 · 密码 94940436
 
 从手卡特殊召唤1只2星以下的机械族怪兽。
@@ -4683,6 +4699,14 @@ def moltenDestruction : Card :=
 Target 1 monster in either GY; Special Summon it. -/
 def monsterReborn : Card :=
   { name := "死者苏生", kind := .spell .normal (.reborn false) }
+
+/-- 死者转生（Monster Reincarnation）· 通常魔法 · 密码 74848038
+
+①：丢弃1张手卡，以自己墓地1只怪兽为对象才能发动。那只怪兽加入手卡。
+
+Discard 1 card, then target 1 monster in your GY; add it to your hand. -/
+def monsterReincarnation : Card :=
+  { name := "死者转生", kind := .spell .normal (.recover {}) (cost := .discard 1) }
 
 /-- 山（Mountain）· 场地魔法 · 密码 50913601
 
@@ -4902,6 +4926,14 @@ Inflict 200 points of damage to your opponent's Life Points. -/
 def sparks : Card :=
   { name := "火星", kind := .spell .normal (.damage 200 0) }
 
+/-- 魔法再生（Spell Reproduction）· 通常魔法 · 密码 29228529
+
+将自己手卡中的2张魔法卡送去墓地。从自己墓地里选择1张魔法卡加入手卡。
+
+Send 2 Spells from your hand to the GY, then target 1 Spell in your GY; add it to your hand. -/
+def spellReproduction : Card :=
+  { name := "魔法再生", kind := .spell .normal (.recover { sort := .spell none }) (cost := .discard 2 { sort := .spell none }) }
+
 /-- 奥义之魔导书（Spellbook of Secrets）· 通常魔法 · 密码 89739383
 
 这个卡名的卡在1回合只能发动1张。
@@ -4950,6 +4982,14 @@ def swordOfDarkDestruction : Card :=
 Add 1 Field Spell from your Deck to your hand. -/
 def terraforming : Card :=
   { name := "星球改造", kind := .spell .normal (.search { sort := .spell (some .field) } false false) }
+
+/-- 战士生还（The Warrior Returning Alive）· 通常魔法 · 密码 95281259
+
+①：以自己墓地1只战士族怪兽为对象才能发动。那只战士族怪兽加入手卡。
+
+Target 1 Warrior monster in your GY; add that target to your hand. -/
+def theWarriorReturningAlive : Card :=
+  { name := "战士生还", kind := .spell .normal (.recover { races := [.warrior] }) }
 
 /-- 卡通目录（Toon Table of Contents）· 通常魔法 · 密码 89997728
 
@@ -5055,7 +5095,7 @@ def dimensionalPrison : Card :=
 
 When a monster effect is activated: Discard 1 card; negate the activation, and if you do, destroy that monster. -/
 def divineWrath : Card :=
-  { name := "天罚", kind := .trap .counter (.monsterEffect false) (.negateActivation false) (cost := .discard) }
+  { name := "天罚", kind := .trap .counter (.monsterEffect false) (.negateActivation false) (cost := .discard 1) }
 
 /-- 吸收盾（Draining Shield）· 通常陷阱 · 密码 43250041
 
@@ -5087,7 +5127,7 @@ def magicCylinder : Card :=
 
 When a Spell Card is activated: Discard 1 card; negate the activation, and if you do, destroy it. -/
 def magicJammer : Card :=
-  { name := "魔法干扰阵", kind := .trap .counter .spellActivated (.negateActivation false) (cost := .discard) }
+  { name := "魔法干扰阵", kind := .trap .counter .spellActivated (.negateActivation false) (cost := .discard 1) }
 
 /-- 神圣防护罩 -反射镜力-（Mirror Force）· 通常陷阱 · 密码 44095762
 
@@ -6074,6 +6114,7 @@ def extraMonsters : List Card := [
 /-- 这个文件里的全部魔法卡 -/
 def spells : List Card := [
   acidicDownpour,
+  ancientGearWorkshop,
   ancientRules,
   backUpRider,
   banishmentOfTheDarklords,
@@ -6120,11 +6161,13 @@ def spells : List Card := [
   legendarySword,
   luminousSpark,
   machineConversionFactory,
+  magicalStoneExcavation,
   magnetCircleLV2,
   medallionOfTheIceBarrier,
   messengerOfPeace,
   moltenDestruction,
   monsterReborn,
+  monsterReincarnation,
   mountain,
   mysticPlasmaZone,
   mysticalMoon,
@@ -6152,12 +6195,14 @@ def spells : List Card := [
   sogen,
   soulOfThePure,
   sparks,
+  spellReproduction,
   spellbookOfSecrets,
   steelShell,
   stopDefense,
   summonersArt,
   swordOfDarkDestruction,
   terraforming,
+  theWarriorReturningAlive,
   toonTableOfContents,
   tremendousFire,
   umi,

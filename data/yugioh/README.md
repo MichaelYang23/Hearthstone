@@ -41,7 +41,7 @@ It gains 300 ATK/DEF.」「All EARTH monsters on the field gain 500 ATK and lose
 核成守护者结束阶段的维持代价在建模的回合之外，不处理）。
 反击陷阱无偿交换（「When your opponent activates a monster effect: Your opponent draws 1 card, also negate the activation, and if you do, destroy it.」）
 也是怪兽效果的发动无效；天罚（「When a monster effect is activated: Discard 1 card; negate the activation, and if you do, destroy that monster.」）、
-魔法干扰阵（「When a Spell Card is activated: Discard 1 card; …」）的代价是丢弃 1 张手卡，记为 `cost := .discard`；
+魔法干扰阵（「When a Spell Card is activated: Discard 1 card; …」）的代价是丢弃 1 张手卡，记为 `cost := .discard 1`；
 叠返（「When a monster effect is activated that activates when a monster is Normal Summoned: …」）的时点是 `.summonEffect`。
 检索和特殊召唤的通常魔法、速攻魔法只收录整段是一句的（增援的「Add 1 Level 4 or lower Warrior monster from your Deck to your hand.」、
 星球改造的「Add 1 Field Spell from your Deck to your hand.」、古之规则的「Special Summon 1 Level 5 or higher Normal Monster from your hand.」、
@@ -59,6 +59,12 @@ It gains 300 ATK/DEF.」「All EARTH monsters on the field gain 500 ATK and lose
 加把劲枪兵（「… 1 "Ganbara Lancer" from your hand or Graveyard in face-up Defense Position.」）、娱乐伙伴 助手驴，
 以及黑魔术的帷幕（「Pay 1000 LP; Special Summon 1 DARK Spellcaster-Type monster from your hand or Graveyard.」，记为 `cost := .payLP 1000`）。
 墓地的卡不算在回合长度的预算里，所以从墓地特殊召唤的怪兽效果只收录「When this card is Normal Summoned」诱发的（`TrigAbility.ok`）；检索也一样，「from your Deck or GY」（从卡组或墓地）加入手卡记为 `.search 条件 false true`（第三个参数是「也可以从墓地」），墓地里只能选怪兽卡，现在收录的是龙破坏之证（「Add 1 "Buster Blader" from your Deck or GY to your hand.」）；不给糖就捣蛋！（两种卡名任选一种）还没有收录；
+「Target 1 … in your GY; add it to your hand.」（以自己墓地 1 张……为对象加入手卡）记为 `.recover 条件`，
+收录死者转生（「Discard 1 card, then target 1 monster in your GY; add it to your hand.」）、战士生还、古代的整备场，
+以及能选魔法卡的魔法石采掘（「Discard 2 cards, then target 1 Spell in your GY; add it to your hand.」，记为 `cost := .discard 2`）、
+魔法再生（「Send 2 Spells from your hand to the GY, then target 1 Spell in your GY; …」，记为 `cost := .discard 2 { sort := .spell none }`）。
+「……, then target」的代价先支付再选对象，作为代价丢弃的卡也可以选。能选魔法陷阱卡的要有丢弃手卡的代价（`CardKind.effect?`，
+否则两张这样的卡可以互相加入手卡，一回合永远不结束），没有代价的不收录；反转效果的（圣魔术师）也不收录；
 带「but negate its effects」「cannot attack directly」这些附加条件的还没有收录。按系列（字段）选怪兽的（E-紧急呼唤的「Add 1 "Elemental HERO" monster from your Deck to your hand.」、
 宝石犰狳的「When this card is Normal Summoned: You can add 1 "Gem-Knight" monster from your Deck to your hand.」、
 守墓的侦察者的「FLIP: Special Summon 1 "Gravekeeper's" monster with 1500 or less ATK from your Deck.」）记为 `series := some "Gem-Knight"`，

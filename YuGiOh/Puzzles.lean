@@ -988,8 +988,8 @@ theorem puzzle36_no_hand : (puzzle36 [] 5400).Wins ∧ ¬ (puzzle36 [] 5401).Win
 theorem puzzle36_no_wrath :
     ((puzzle36 [kuriboh] 2400).run [.toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass,
       .attack 1 none, .pass, .pass, .pass, .activate 0 none, .pass, .pass, .toMain2, .ignite 0 [1] none]).map
-      (fun s => (s.opp.hand.length, (s.step (.activateSet 0 none (some 0))).isSome,
-        (s.step (.activateSet 0 none none)).isSome)) = some (0, false, false) := by decide
+      (fun s => (s.opp.hand.length, (s.step (.activateSet 0 none [0])).isSome,
+        (s.step (.activateSet 0 none [])).isSome)) = some (0, false, false) := by decide
 
 /-! ## 残局 37：魔法干扰阵和月之书
 
@@ -1005,7 +1005,7 @@ def puzzle37 (hand : List Card) (lp : Nat) : State :=
 
 theorem puzzle37_line :
     (puzzle37 [ookazi] 3000).isLethal [.toBattle, .pass, .pass, .attack 0 none, .pass,
-      .activateSet 0 (some (.monster .mine 0)), .activateSet 0 none (some 0), .pass, .pass, .pass, .pass] = true := by
+      .activateSet 0 (some (.monster .mine 0)), .activateSet 0 none [0], .pass, .pass, .pass, .pass] = true := by
   decide
 
 theorem puzzle37_wins : (puzzle37 [ookazi] 3000).Wins := by decide +kernel
@@ -1018,9 +1018,9 @@ theorem puzzle37_without : ¬ (puzzle37 [] 1).Wins := by decide +kernel
 留着的话，丢弃它发动魔法干扰阵，昼夜的大火灾送去墓地 -/
 theorem puzzle37_discard :
     ((puzzle37 [ookazi] 3000).run [.activate 0 none, .activateSet 0 (some (.monster .mine 0)),
-      .activateSet 0 none (some 0)]).isNone ∧
+      .activateSet 0 none [0]]).isNone ∧
     ((puzzle37 [ookazi] 3000).run [.toBattle, .pass, .pass, .attack 0 none, .pass,
-      .activateSet 0 (some (.monster .mine 0)), .activateSet 0 none (some 0)]).map
+      .activateSet 0 (some (.monster .mine 0)), .activateSet 0 none [0]]).map
       (fun s => (s.me.hand.length, s.me.grave.map Card.name)) = some (0, ["昼夜的大火灾"]) := by decide
 
 /-! ## 残局 38：叠返
@@ -1479,7 +1479,7 @@ def puzzle50 (hand : List Card) (lp : Nat) : State :=
 
 /-- 发动篝火，对手丢弃青眼白龙发动魔法干扰阵无效它；发动增援拿暗黑之剑（卡组的第 2 张），通常召唤，直接攻击 -/
 theorem puzzle50_line :
-    (puzzle50 [bonfire, reinforcementOfTheArmy] 1800).isLethal [.activate 0 none, .activateSet 0 none (some 0),
+    (puzzle50 [bonfire, reinforcementOfTheArmy] 1800).isLethal [.activate 0 none, .activateSet 0 none [0],
       .pass, .pass, .activate 0 none, .pass, .pass, .choose (some (.deck 1 false)), .summon 0 [], .pass, .pass,
       .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
 
@@ -1492,7 +1492,7 @@ theorem puzzle50_twice : ¬ (puzzle50 [bonfire, bonfire] 1).Wins := by decide +k
 
 /-- 第一张篝火被无效之后，篝火这个卡名被记了下来，第二张篝火发动不了 -/
 theorem puzzle50_locked :
-    ((puzzle50 [bonfire, bonfire] 1800).run [.activate 0 none, .activateSet 0 none (some 0), .pass, .pass]).map
+    ((puzzle50 [bonfire, bonfire] 1800).run [.activate 0 none, .activateSet 0 none [0], .pass, .pass]).map
       (fun s => (s.me.locked, s.me.hand.map Card.name, (s.step (.activate 0 none)).isSome)) =
       some (["篝火"], ["篝火"], false) := by decide
 
@@ -1516,7 +1516,7 @@ def puzzle51 (hand : List Card) (lp : Nat) : State :=
 /-- 篝火拿火炎木人18，通常召唤；对手发动月之书，丢弃篝火发动魔法干扰阵；直接攻击 -/
 theorem puzzle51_line :
     (puzzle51 [bonfire, bonfire] 1850).isLethal [.activate 0 none, .pass, .pass, .choose (some (.deck 0 false)),
-      .summon 1 [], .pass, .activateSet 0 (some (.monster .mine 0)), .activateSet 0 none (some 0), .pass, .pass,
+      .summon 1 [], .pass, .activateSet 0 (some (.monster .mine 0)), .activateSet 0 none [0], .pass, .pass,
       .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
 
 theorem puzzle51_wins : (puzzle51 [bonfire, bonfire] 1850).Wins := by decide +kernel
@@ -2346,6 +2346,106 @@ theorem puzzle70_lp401 : ¬ (puzzle70 401).Wins := by decide +kernel
 /-- 念力河童先攻击就赢不了了 -/
 theorem puzzle70_wrong_order :
     ∀ t, (puzzle70 400).run [.toBattle, .pass, .pass, .attack 1 (some 0), .pass, .pass, .pass, .pass] = some t →
+      ¬ t.Wins :=
+  State.no_win_after (by decide +kernel)
+
+/-! # 第二十一部分：以墓地的卡为对象加入手卡（魔法石采掘、魔法再生）
+
+「以自己墓地 1 张……为对象，加入手卡」（`Effect.recover`）：发动时选对象（`.activate 第几张 (some (.grave .mine 第几张))`），
+结算时那张卡还在墓地里的话加入手卡（`State.resolve_recover`）。魔法石采掘「丢弃 2 张手卡，然后以自己墓地 1 张魔法卡为对象」、
+魔法再生「从手卡把 2 张魔法卡送去墓地，然后……」**先支付代价再选对象**（`State.targetState_recover`）：
+作为代价丢弃的卡已经在墓地里了（接在原来的墓地后面），可以选它们。丢弃的手卡在动作里写成编号的列表
+（发动的卡离开手卡之后的编号，从小到大：`.activate 0 t [0, 1]`）。
+
+墓地的卡不算在回合长度的预算里，把魔法陷阱卡加入手卡会让预算增加 30，比发动一张魔法卡减少的还多：
+所以能把魔法陷阱卡从墓地加入手卡的卡都要有丢弃手卡的代价（`CardKind.effect?`、`Card.effect?_recover_cost`），
+不然两张这样的卡可以互相加入手卡，一回合永远不结束（见 `TurnBound.lean`）。这里收录的魔法石采掘、魔法再生都有。
+只能选怪兽卡的（死者转生、战士生还）和以前从墓地加入手卡的效果一样（+26）。 -/
+
+/-! ## 残局 71：先丢弃，再选对象
+
+手卡是魔法石采掘、死者苏生和青眼白龙，墓地里什么都没有。对手 3000 基本分，场上什么都没有。
+
+青眼白龙（8 星）没有祭品不能通常召唤，死者苏生没有能叫的怪兽，魔法石采掘的墓地里也没有魔法卡。
+但是魔法石采掘先丢弃 2 张手卡：把死者苏生和青眼白龙丢弃，**然后**以刚丢弃的死者苏生为对象加入手卡；
+死者苏生把墓地的青眼白龙特殊召唤，直接攻击 3000。 -/
+
+def puzzle71 (hand : List Card) (lp : Nat) : State :=
+  State.setup { hand := magicalStoneExcavation :: hand } { lp }
+
+/-- 魔法石采掘丢弃死者苏生和青眼白龙，以墓地第 0 张（死者苏生）为对象；死者苏生叫青眼白龙；直接攻击 -/
+theorem puzzle71_line :
+    (puzzle71 [monsterReborn, blueEyesWhiteDragon] 3000).isLethal [.activate 0 (some (.grave .mine 0)) [0, 1],
+      .pass, .pass, .activate 0 (some (.grave .mine 0)), .pass, .pass, .toBattle, .pass, .pass, .attack 0 none,
+      .pass, .pass, .pass, .pass] = true := by decide
+
+/-- 发动之前墓地是空的；支付代价之后丢弃的两张卡在墓地里，选得到死者苏生。结算之后死者苏生回到手卡，
+魔法石采掘送去墓地 -/
+theorem puzzle71_cost_first :
+    (puzzle71 [monsterReborn, blueEyesWhiteDragon] 3000).me.grave = [] ∧
+    ((puzzle71 [monsterReborn, blueEyesWhiteDragon] 3000).run [.activate 0 (some (.grave .mine 0)) [0, 1]]).map
+      (fun t => (t.me.hand.map Card.name, t.me.grave.map Card.name)) = some ([], ["死者苏生", "青眼白龙"]) ∧
+    ((puzzle71 [monsterReborn, blueEyesWhiteDragon] 3000).run [.activate 0 (some (.grave .mine 0)) [0, 1],
+      .pass, .pass]).map (fun t => (t.me.hand.map Card.name, t.me.grave.map Card.name)) =
+      some (["死者苏生"], ["青眼白龙", "魔法石采掘"]) := by decide
+
+/-- 只能选魔法卡：以墓地的青眼白龙为对象不行 -/
+theorem puzzle71_spell_only :
+    ((puzzle71 [monsterReborn, blueEyesWhiteDragon] 3000).run [.activate 0 (some (.grave .mine 1)) [0, 1]]).isNone := by
+  decide
+
+theorem puzzle71_wins : (puzzle71 [monsterReborn, blueEyesWhiteDragon] 3000).Wins := by decide +kernel
+
+theorem puzzle71_lp3001 : ¬ (puzzle71 [monsterReborn, blueEyesWhiteDragon] 3001).Wins := by decide +kernel
+
+/-- 手卡不够 2 张丢弃的话，魔法石采掘不能发动 -/
+theorem puzzle71_one_card :
+    ((puzzle71 [monsterReborn] 3000).run [.activate 0 (some (.grave .mine 0)) [0]]).isNone ∧
+    ¬ (puzzle71 [monsterReborn] 3000).Wins := by
+  refine ⟨by decide, by decide +kernel⟩
+
+/-! ## 残局 72：先让魔法干扰阵用掉
+
+手卡是死者苏生、魔法再生和两张强欲之壶（卡组是空的，强欲之壶不能发动），墓地里有青眼白龙。
+对手 3000 基本分，场上盖放着魔法干扰阵（魔法卡发动时，丢弃 1 张手卡，那次发动无效并破坏），手卡有一张黑魔术师。
+
+先发动死者苏生：对手不无效的话青眼白龙直接攻击就赢了，所以对手要用魔法干扰阵无效它，死者苏生被破坏、送去墓地。
+然后魔法再生把两张强欲之壶送去墓地，以墓地的死者苏生为对象加入手卡，再发动一次。
+先发动魔法再生的话（墓地里没有魔法卡，只能以刚送去墓地的强欲之壶为对象），对手留着魔法干扰阵等死者苏生。 -/
+
+def puzzle72 (junk : List Card) (lp : Nat) : State :=
+  State.setup { hand := [monsterReborn, spellReproduction] ++ junk, grave := [blueEyesWhiteDragon] }
+    { lp, hand := [darkMagician], spellTraps := [magicJammer.toSet] }
+
+/-- 死者苏生被魔法干扰阵无效；魔法再生把它拿回来；再发动死者苏生；直接攻击 -/
+theorem puzzle72_line :
+    (puzzle72 [potOfGreed, potOfGreed] 3000).isLethal [.activate 0 (some (.grave .mine 0)),
+      .activateSet 0 none [0], .pass, .pass, .activate 0 (some (.grave .mine 1)) [0, 1], .pass, .pass,
+      .activate 0 (some (.grave .mine 0)), .pass, .pass, .toBattle, .pass, .pass, .attack 0 none,
+      .pass, .pass, .pass, .pass] = true := by decide
+
+/-- 被无效的死者苏生被破坏、送去墓地（对手丢弃了黑魔术师）；魔法再生发动时两张强欲之壶送去墓地，
+对象是墓地第 1 张的死者苏生 -/
+theorem puzzle72_negated :
+    ((puzzle72 [potOfGreed, potOfGreed] 3000).run [.activate 0 (some (.grave .mine 0)),
+      .activateSet 0 none [0], .pass, .pass]).map
+      (fun t => (t.me.hand.map Card.name, t.me.grave.map Card.name, t.opp.grave.map Card.name)) =
+      some (["魔法再生", "强欲之壶", "强欲之壶"], ["青眼白龙", "死者苏生"], ["黑魔术师", "魔法干扰阵"]) ∧
+    ((puzzle72 [potOfGreed, potOfGreed] 3000).run [.activate 0 (some (.grave .mine 0)),
+      .activateSet 0 none [0], .pass, .pass, .activate 0 (some (.grave .mine 1)) [0, 1]]).map
+      (fun t => (t.me.hand.map Card.name, t.me.grave.map Card.name)) =
+      some ([], ["青眼白龙", "死者苏生", "强欲之壶", "强欲之壶"]) := by decide
+
+theorem puzzle72_wins : (puzzle72 [potOfGreed, potOfGreed] 3000).Wins := by decide +kernel
+
+theorem puzzle72_lp3001 : ¬ (puzzle72 [potOfGreed, potOfGreed] 3001).Wins := by decide +kernel
+
+/-- 魔法再生送去墓地的要是魔法卡：手卡是强欲之壶和青眼白龙的话不能发动，赢不了 -/
+theorem puzzle72_spells_only : ¬ (puzzle72 [potOfGreed, blueEyesWhiteDragon] 3000).Wins := by decide +kernel
+
+/-- 先发动魔法再生（以刚送去墓地的强欲之壶为对象）就赢不了了 -/
+theorem puzzle72_wrong_order :
+    ∀ t, (puzzle72 [potOfGreed, potOfGreed] 3000).run [.activate 1 (some (.grave .mine 1)) [1, 2]] = some t →
       ¬ t.Wins :=
   State.no_win_after (by decide +kernel)
 

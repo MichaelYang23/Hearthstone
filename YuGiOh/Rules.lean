@@ -23,7 +23,8 @@ import YuGiOh.Basic
   然后接着结算；
 * 发动无效的一环（`Effect.negateActivation`）结算时记下被无效的那一环，结算到它时不处理效果；被无效的是在场上发动的
   怪兽效果的话，那只怪兽还表侧表示在场上就破坏（`State.destroyFaceUp`）；
-* 发动卡时，卡先离开原来的位置（`Player.leave`），然后支付代价（`Cost.pay`：支付基本分，或者丢弃选好的那张手卡）；
+* 发动卡时，卡先离开原来的位置（`Player.leave`），然后支付代价（`Cost.pay`：支付基本分，或者丢弃选好的那几张手卡）；
+  「丢弃……，然后以墓地的……为对象」（`Effect.recover`，魔法石采掘）支付代价之后再选对象，可以选作为代价丢弃的卡；
   「这个卡名的卡 1 回合只能发动 1 张」的卡记下卡名（`Player.lockName`），这回合不能再发动同名卡；
 * 怪兽的「这个卡名的效果 1 回合只能使用 1 次」（诱发效果、起动效果、诱发即时效果）在发动时按发动的一方、卡名和
   是哪一种效果记下来（`State.used`），这回合同名的哪一只都不能再发动这个效果；
@@ -501,6 +502,13 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
         s.modifyPlayer who fun p =>
           { p with grave := p.grave.eraseIdx i, hand := p.hand ++ [c],
                    locked := if lock then p.locked ++ [c.name] else p.locked }
+      else s
+    | none => s
+  | .recover f, some (.grave side i c _) =>
+    match (s.player who).grave[i]? with
+    | some c' =>
+      if side == who && c' == c && f.matches c then
+        s.modifyPlayer who fun p => { p with grave := p.grave.eraseIdx i, hand := p.hand ++ [c] }
       else s
     | none => s
   | .zeroAttacker, some (.monster id) =>
@@ -988,26 +996,29 @@ def State.refFor (s : State) (who : Side) : Effect → Option Target → Option 
   | .search f lock g, none => if s.canChoose who (.search f lock g) then some none else none
   | .zeroAttacker, none => s.attackerRef who
   | .fusion f h, none => if s.canChoose who (.fusion f h) then some none else none
+  | .recover f, some (.grave side i z) =>
+    match (s.player side).grave[i]? with
+    | some c =>
+      -- 加入手卡不用选格子：只用这张卡的第一个格子
+      if side == who && f.matches c && c.graveZones.head? == some z then some (some (.grave side i c z)) else none
+    | none => none
   | _, _ => none
 
-/-- 能支付代价吗：`p` 是发动的卡已经离开原来的位置之后的玩家，`d` 是选的丢弃的手卡
-（代价是丢弃手卡的时候必须选，不是的时候不能选） -/
-def Cost.ok (c : Cost) (p : Player) (d : Option Nat) : Bool :=
-  match c, d with
-  | .none, Option.none => true
-  | .payLP n, Option.none => decide (n ≤ p.lp)
-  | .discard, some j => decide (j < p.hand.length)
-  | _, _ => false
+/-- 能支付代价吗：`p` 是发动的卡已经离开原来的位置之后的玩家，`d` 是选的丢弃的手卡（编号从小到大）
+（代价是丢弃手卡的时候正好选 `n` 张满足条件的，不是的时候不能选） -/
+def Cost.ok (c : Cost) (p : Player) (d : List Nat) : Bool :=
+  match c with
+  | .none => d.isEmpty
+  | .payLP n => d.isEmpty && decide (n ≤ p.lp)
+  | .discard n f =>
+    strictlyIncreasing d && d.length == n && d.all (· < p.hand.length) && (pickIdxs d p.hand).all f.matches
 
 /-- 支付代价；丢弃的手卡送去墓地 -/
-def Cost.pay (c : Cost) (d : Option Nat) (p : Player) : Player :=
-  match c, d with
-  | .payLP n, _ => p.damage n
-  | .discard, some j =>
-    match p.hand[j]? with
-    | some x => { p with hand := p.hand.eraseIdx j, grave := p.grave ++ [x] }
-    | Option.none => p
-  | _, _ => p
+def Cost.pay (c : Cost) (d : List Nat) (p : Player) : Player :=
+  match c with
+  | .payLP n => p.damage n
+  | .discard _ _ => { p with hand := dropIdxs d p.hand, grave := p.grave ++ pickIdxs d p.hand }
+  | .none => p
 
 /-- 发动的卡离开原来的位置；手坑作为代价丢弃，送去墓地 -/
 def Player.leave (p : Player) (fromHand : Bool) (i : Nat) (c : Card) : Player :=
@@ -1021,23 +1032,34 @@ def Player.lockName (p : Player) (c : Card) : Player :=
   { p with locked := if c.once then p.locked ++ [c.name] else p.locked }
 
 /-- 发动的卡离开原来的位置，然后支付代价；「1 回合只能发动 1 张」的卡记下卡名 -/
-def Player.payFor (p : Player) (fromHand : Bool) (i : Nat) (c : Card) (d : Option Nat) : Player :=
+def Player.payFor (p : Player) (fromHand : Bool) (i : Nat) (c : Card) (d : List Nat) : Player :=
   (c.kind.cost.pay d (p.leave fromHand i c)).lockName c
+
+/-- 先支付代价、再选对象的效果（「丢弃……，然后以……为对象」：从墓地加入手卡的 `Effect.recover`） -/
+def Effect.costFirst : Effect → Bool
+  | .recover _ => true
+  | _ => false
+
+/-- 选对象时的局面：先支付代价的效果（`Effect.costFirst`）是有优先权的一方的卡已经离开原来的位置、
+支付了代价之后的局面（作为代价丢弃的卡已经在墓地里了，编号接在原来的墓地后面）；其他效果是发动之前的局面 -/
+def State.targetState (s : State) (fromHand : Bool) (i : Nat) (c : Card) (d : List Nat) : State :=
+  if (c.kind.effect?.map Effect.costFirst).getD false then s.modifyPlayer s.priority (·.payFor fromHand i c d)
+  else s
 
 /-- 有优先权的一方现在能发动卡 `c`（第 `i` 张手卡或者魔法与陷阱区里的第 `i` 张卡）吗（对象的范围、时点、
 咒文速度、代价，这回合能不能发动这个卡名（检索效果的限制，或者「1 回合只能发动 1 张」的卡已经发动过）；
 对象是否合适见 `State.refFor`）。`d` 是作为代价丢弃的手卡。
 开放状态下只有回合玩家能发动。 -/
 def State.canActivate (s : State) (fromHand : Bool) (i : Nat) (c : Card) (t : Option Target)
-    (d : Option Nat) : Bool :=
-  (s.window.isSome || s.priority == .mine) && s.targetInRange t &&
+    (d : List Nat) : Bool :=
+  (s.window.isSome || s.priority == .mine) && (s.targetState fromHand i c d).targetInRange t &&
     s.timingOk s.priority fromHand c.kind && decide (s.topSpeed ≤ c.kind.speed) &&
     c.kind.cost.ok ((s.player s.priority).leave fromHand i c) d && !(s.player s.priority).locked.contains c.name
 
 /-- 有优先权的一方发动卡 `c`，效果 `e`，对象 `r`：卡离开原来的位置、支付代价，加入连锁；
 没有窗口的话打开一个；优先权交给另一方。 -/
 def State.pushLink (s : State) (fromHand : Bool) (i : Nat) (c : Card) (e : Effect) (r : Option Ref)
-    (src : Option Nat) (d : Option Nat) : State :=
+    (src : Option Nat) (d : List Nat) : State :=
   let who := s.priority
   let link : Link := { who, card := if c.isMonster then none else some c, effect := e,
                        speed := c.kind.speed, isTrap := c.kind.isTrap, ref := r, src }
@@ -1046,13 +1068,13 @@ def State.pushLink (s : State) (fromHand : Bool) (i : Nat) (c : Card) (e : Effec
     passes := 0 }
 
 /-- 发动卡 `c`（第 `i` 张手卡，或者魔法与陷阱区里编号为 `srcId` 的卡），对象是 `t`，丢弃 `d` -/
-def State.activateCard (s : State) (fromHand : Bool) (i : Nat) (t : Option Target) (d : Option Nat) (c : Card)
+def State.activateCard (s : State) (fromHand : Bool) (i : Nat) (t : Option Target) (d : List Nat) (c : Card)
     (srcId : Option Nat) : Option State :=
   match c.kind.effect? with
   | none => none
   | some e =>
     if s.canActivate fromHand i c t d then
-      match s.refFor s.priority e t with
+      match (s.targetState fromHand i c d).refFor s.priority e t with
       | none => none
       | some r =>
         -- 盖放的卡发动之后就不在魔法与陷阱区了，不能以自己为对象
@@ -1068,7 +1090,7 @@ def State.source (s : State) (fromHand : Bool) (i : Nat) : Option (Card × Optio
 
 /-- 有优先权的一方发动第 `i` 张手卡（`fromHand`）或者魔法与陷阱区里的第 `i` 张卡，对象是 `t`，
 作为代价丢弃第 `d` 张手卡 -/
-def State.activateFrom (s : State) (fromHand : Bool) (i : Nat) (t : Option Target) (d : Option Nat) :
+def State.activateFrom (s : State) (fromHand : Bool) (i : Nat) (t : Option Target) (d : List Nat) :
     Option State :=
   match s.source fromHand i with
   | none => none

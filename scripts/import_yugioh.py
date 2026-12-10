@@ -506,9 +506,9 @@ TRAP_TEMPLATES = [
     (r"When your opponent activates a monster effect: Your opponent draws 1 card, also negate the "
      r"activation, and if you do, destroy it\.", lambda m: ("(.monsterEffect true)", ".negateActivation true")),
     (r"When a monster effect is activated: Discard 1 card; negate the activation, and if you do, destroy "
-     r"that monster\.", lambda m: ("(.monsterEffect false)", ".negateActivation false", ".discard")),
+     r"that monster\.", lambda m: ("(.monsterEffect false)", ".negateActivation false", ".discard 1")),
     (r"When a Spell Card is activated: Discard 1 card; negate the activation, and if you do, destroy it\.",
-     lambda m: (".spellActivated", ".negateActivation false", ".discard")),
+     lambda m: (".spellActivated", ".negateActivation false", ".discard 1")),
     (r"When a monster effect is activated that activates when a monster is Normal Summoned: Negate the "
      r"activation, and if you do, destroy that monster\.",
      lambda m: (".summonEffect", ".negateActivation false")),
@@ -790,6 +790,33 @@ SPELL_TEMPLATES += [
 SPELL_TEMPLATES += [
     (r'Add 1 "([^"]+)" from your Deck or (?:GY|Graveyard) to your hand\.',
      lambda m: f".search {name_filter(m[1])} false true"),
+]
+# "target 1 ... in your GY; add it to your hand" (`Effect.recover`): the cost ("Discard 2 cards, then", "Send 2 Spells
+# from your hand to the GY, then", `Cost.discard`) is paid before the target is chosen, so a discarded card can be
+# the target. A card that can target a Spell/Trap must have a discard cost (`CardKind.effect?`: two such cards without
+# one could add each other back forever), so one without a cost whose target is not limited to monsters ("Target 1
+# card in your GY") is left out; Ancient Gear Workshop and The Warrior Returning Alive target monsters.
+RECOVER_COST = r"(?:(?:Discard (\d+) cards?|Send (\d+) Spells? from your hand to the (?:GY|Graveyard)), then t|T)"
+
+
+def recover_spell(m: re.Match) -> tuple[str, str | None]:
+    """The `Effect` and the `Cost` of a spell matched with RECOVER_COST, SPELL_LEVEL and SEARCH_WHO."""
+    extra = {}
+    if m[3]:
+        extra["minLevel" if m[4] == "higher" else "maxLevel"] = m[3]
+    effect = f".recover {search_filter(m[5], m[6], **extra)}"
+    if m[1]:
+        return effect, f".discard {m[1]}"
+    if m[2]:
+        return effect, f".discard {m[2]} {{ sort := .spell none }}"
+    if m[6].removesuffix(" Card") not in ("monster", "Normal Monster"):
+        raise Unsupported(f"recover {m[5]} {m[6]} without a cost")
+    return effect, None
+
+
+SPELL_TEMPLATES += [
+    (rf"{RECOVER_COST}arget 1 {SPELL_LEVEL}{SEARCH_WHO} in your (?:GY|Graveyard); add (?:it|that target) to your "
+     r"hand\.", recover_spell),
 ]
 # World Reassembly destroys the monster during the End Phase of the next turn, after the turn the model covers.
 TRAP_TEMPLATES += [

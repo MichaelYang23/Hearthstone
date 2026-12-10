@@ -79,7 +79,8 @@ def IgnEffect.targeted : IgnEffect → Bool
   | .halfTributeAtk => false
 
 def Effect.targeted : Effect → Bool
-  | .pump _ | .toFaceDown | .toAttack | .reborn _ | .removeSpellTrap _ | .attach _ | .destroyMonster _ => true
+  | .pump _ | .toFaceDown | .toAttack | .reborn _ | .removeSpellTrap _ | .attach _ | .destroyMonster _
+  | .recover _ => true
   | _ => false
 
 /-- 回合玩家所有「形式良好」的起动效果的发动：有起动效果的每只怪兽，代价的每种解放（或者取除的超量素材），
@@ -126,21 +127,27 @@ def State.quicks (s : State) : List Action :=
       | none => []
     | none => []
 
-/-- 发动卡 `c` 时作为代价丢弃的手卡的所有选法（`n` 是手卡的张数）：代价是丢弃手卡的话每一张，否则不选 -/
-def Card.discards (c : Card) (n : Nat) : List (Option Nat) :=
+/-- 发动卡 `c` 时作为代价丢弃的手卡的所有选法（`n` 是手卡的张数）：代价是丢弃 `k` 张手卡的话每一组 `k` 张
+（编号从小到大），否则不选 -/
+def Card.discards (c : Card) (n : Nat) : List (List Nat) :=
   match c.kind.cost with
-  | .discard => (List.range n).map some
-  | _ => [none]
+  | .discard k _ => combos k (List.range n)
+  | _ => [[]]
+
+/-- 有优先权的一方发动第 `i` 张手卡（`fromHand`）或者魔法与陷阱区里的第 `i` 张卡 `c` 的所有选法：
+每一种丢弃的选法，和选对象时的局面（`State.targetState`）里的每个对象 -/
+def State.activationsOf (s : State) (fromHand : Bool) (i : Nat) (c : Card) : List (List Nat × Option Target) :=
+  (c.discards (s.player s.priority).hand.length).flatMap fun d =>
+    (s.targetState fromHand i c d).targetChoices.map fun t => (d, t)
 
 /-- 有优先权的一方所有「形式良好」的发动（代价是丢弃手卡的卡，每一种丢弃的选法） -/
 def State.activations (s : State) : List Action :=
   let p := s.player s.priority
   ((List.range p.hand.length).flatMap fun i =>
-      ((p.hand[i]?.map fun c => c.discards p.hand.length).getD []).flatMap fun d =>
-        s.targetChoices.map fun t => Action.activate i t d) ++
+      ((p.hand[i]?.map fun c => s.activationsOf true i c).getD []).map fun dt => Action.activate i dt.2 dt.1) ++
     ((List.range p.spellTraps.length).flatMap fun i =>
-      ((p.spellTraps[i]?.map fun c => c.card.discards p.hand.length).getD []).flatMap fun d =>
-        s.targetChoices.map fun t => Action.activateSet i t d) ++
+      ((p.spellTraps[i]?.map fun c => s.activationsOf false i c.card).getD []).map fun dt =>
+        Action.activateSet i dt.2 dt.1) ++
     s.quicks
 
 /-- 现在行动的一方所有「形式良好」的动作：连锁结算停下来时，是选卡组、手卡里的哪一张（或者不选）；
@@ -479,8 +486,8 @@ theorem State.chooseStep_mem {s x : State} {neg : List Nat} {t : Option Target}
   · contradiction
 
 theorem State.activateCard_target {s x : State} {fromHand : Bool} {i : Nat} {t : Option Target}
-    {d : Option Nat} {c : Card} {srcId : Option Nat} (h : s.activateCard fromHand i t d c srcId = some x) :
-    s.targetInRange t = true := by
+    {d : List Nat} {c : Card} {srcId : Option Nat} (h : s.activateCard fromHand i t d c srcId = some x) :
+    (s.targetState fromHand i c d).targetInRange t = true := by
   unfold State.activateCard at h
   split at h
   · contradiction
@@ -492,7 +499,7 @@ theorem State.activateCard_target {s x : State} {fromHand : Bool} {i : Nat} {t :
 
 /-- 发动的时候能支付代价（发动的卡离开原来的位置之后） -/
 theorem State.activateCard_cost {s x : State} {fromHand : Bool} {i : Nat} {t : Option Target}
-    {d : Option Nat} {c : Card} {srcId : Option Nat} (h : s.activateCard fromHand i t d c srcId = some x) :
+    {d : List Nat} {c : Card} {srcId : Option Nat} (h : s.activateCard fromHand i t d c srcId = some x) :
     c.kind.cost.ok ((s.player s.priority).leave fromHand i c) d = true := by
   unfold State.activateCard at h
   split at h
@@ -511,26 +518,37 @@ theorem Player.leave_hand_le (p : Player) (fromHand : Bool) (i : Nat) (c : Card)
   · simp only [↓reduceIte]
     split <;> exact List.length_eraseIdx_le _ _
 
-theorem Card.mem_discards {c : Card} {p : Player} {d : Option Nat} {n : Nat}
+theorem Card.mem_discards {c : Card} {p : Player} {d : List Nat} {n : Nat}
     (h : c.kind.cost.ok p d = true) (hn : p.hand.length ≤ n) : d ∈ c.discards n := by
   unfold Card.discards
   revert h
-  cases c.kind.cost <;> cases d <;> simp [Cost.ok] <;> omega
+  cases c.kind.cost with
+  | none => simp [Cost.ok]
+  | payLP k =>
+    simp only [Cost.ok, Bool.and_eq_true, List.isEmpty_iff]
+    rintro ⟨rfl, -⟩
+    simp
+  | discard k f =>
+    simp only [Cost.ok, Bool.and_eq_true, beq_iff_eq]
+    rintro ⟨⟨⟨hinc, rfl⟩, hall⟩, -⟩
+    refine (mem_combos_range hinc (List.all_eq_true.2 fun x hx => ?_)).1
+    have := List.all_eq_true.1 hall x hx
+    simp only [decide_eq_true_eq] at this ⊢
+    omega
 
 theorem State.activateFrom_shape {s x : State} {fromHand : Bool} {i : Nat} {t : Option Target}
-    {d : Option Nat} (h : s.activateFrom fromHand i t d = some x) :
-    (if fromHand then i < (s.player s.priority).hand.length ∧
-        d ∈ (((s.player s.priority).hand[i]?.map fun c => c.discards (s.player s.priority).hand.length).getD [])
+    {d : List Nat} (h : s.activateFrom fromHand i t d = some x) :
+    if fromHand then i < (s.player s.priority).hand.length ∧
+        (d, t) ∈ (((s.player s.priority).hand[i]?.map fun c => s.activationsOf true i c).getD [])
       else i < (s.player s.priority).spellTraps.length ∧
-        d ∈ (((s.player s.priority).spellTraps[i]?.map fun c =>
-          c.card.discards (s.player s.priority).hand.length).getD [])) ∧
-    t ∈ s.targetChoices := by
+        (d, t) ∈ (((s.player s.priority).spellTraps[i]?.map fun c => s.activationsOf false i c.card).getD []) := by
   unfold State.activateFrom at h
   split at h
   · contradiction
   · rename_i c srcId hsrc
-    refine ⟨?_, State.mem_targetChoices (State.activateCard_target h)⟩
     have hd := Card.mem_discards (State.activateCard_cost h) (Player.leave_hand_le _ _ _ _)
+    have hdt : (d, t) ∈ s.activationsOf fromHand i c :=
+      List.mem_flatMap.2 ⟨d, hd, List.mem_map.2 ⟨t, State.mem_targetChoices (State.activateCard_target h), rfl⟩⟩
     unfold State.source at hsrc
     cases fromHand with
     | true =>
@@ -540,7 +558,7 @@ theorem State.activateFrom_shape {s x : State} {fromHand : Bool} {i : Nat} {t : 
       | some c' =>
         simp only [hc, Option.map_some, Option.some.injEq, Prod.mk.injEq] at hsrc
         obtain ⟨rfl, -⟩ := hsrc
-        exact ⟨lt_length_of_getElem? hc, by simpa using hd⟩
+        exact ⟨lt_length_of_getElem? hc, by simpa using hdt⟩
     | false =>
       simp only [Bool.false_eq_true, ↓reduceIte] at hsrc ⊢
       cases hc : (s.player s.priority).spellTraps[i]? with
@@ -548,7 +566,7 @@ theorem State.activateFrom_shape {s x : State} {fromHand : Bool} {i : Nat} {t : 
       | some c' =>
         cases hf : c'.faceUp <;> simp [hc, Option.filter, hf] at hsrc
         obtain ⟨rfl, -⟩ := hsrc
-        exact ⟨lt_length_of_getElem? hc, by simpa using hd⟩
+        exact ⟨lt_length_of_getElem? hc, by simpa using hdt⟩
 
 theorem TrigEffect.refFor_untargeted {s : State} {who : Side} {e : TrigEffect} {t : Option Target}
     {r : Option Ref} (he : e.targeted = false) (h : s.refFor who e.toEffect t = some r) : t = none := by
@@ -735,17 +753,15 @@ theorem State.mem_candidates {s s' : State} {a : Action} (h : s.step a = some s'
   cases a with
   | pass => exact List.mem_cons_self
   | activate i t d =>
-    obtain ⟨hi, ht⟩ := State.activateFrom_shape (show s.activateFrom true i t d = some s' from hc)
+    have hi := State.activateFrom_shape (show s.activateFrom true i t d = some s' from hc)
     simp only [↓reduceIte] at hi
     exact List.mem_cons_of_mem _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
-      (List.mem_flatMap.2 ⟨i, List.mem_range.2 hi.1,
-        List.mem_flatMap.2 ⟨d, hi.2, List.mem_map.2 ⟨t, ht, rfl⟩⟩⟩))))
+      (List.mem_flatMap.2 ⟨i, List.mem_range.2 hi.1, List.mem_map.2 ⟨(d, t), hi.2, rfl⟩⟩))))
   | activateSet i t d =>
-    obtain ⟨hi, ht⟩ := State.activateFrom_shape (show s.activateFrom false i t d = some s' from hc)
+    have hi := State.activateFrom_shape (show s.activateFrom false i t d = some s' from hc)
     simp only [Bool.false_eq_true, ↓reduceIte] at hi
     exact List.mem_cons_of_mem _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _
-      (List.mem_flatMap.2 ⟨i, List.mem_range.2 hi.1,
-        List.mem_flatMap.2 ⟨d, hi.2, List.mem_map.2 ⟨t, ht, rfl⟩⟩⟩))))
+      (List.mem_flatMap.2 ⟨i, List.mem_range.2 hi.1, List.mem_map.2 ⟨(d, t), hi.2, rfl⟩⟩))))
   | quick i t ds =>
     exact List.mem_cons_of_mem _ (List.mem_append_left _ (List.mem_append_right _
       (State.quickEffect_mem (show s.quickEffect i t ds = some s' from hc))))

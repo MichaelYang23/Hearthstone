@@ -25,8 +25,8 @@
 * 改变表示形式和反转召唤（每只怪兽每回合一次；这回合召唤、盖放的怪兽和攻击过的怪兽不行）；
 * 发动魔法卡（通常魔法只能在自己的主要阶段、没有连锁的时候发动；速攻魔法从手卡发动只能在自己的回合）；
   发动盖放的陷阱卡和速攻魔法；从手卡发动手坑（丢弃这张卡作为代价）。发动卡的代价（`Cost`）在发动时支付：
-  支付基本分（盗贼的七道具），或者丢弃 1 张手卡（天罚、魔法干扰阵：丢弃哪一张由发动的一方选，
-  在发动的卡离开手卡之后剩下的手卡里选，见 `Action.activate`；没有手卡就不能发动）。
+  支付基本分（盗贼的七道具），或者丢弃手卡（天罚、魔法干扰阵 1 张，魔法石采掘 2 张，魔法再生 2 张魔法卡：
+  丢弃哪几张由发动的一方选，在发动的卡离开手卡之后剩下的手卡里选，见 `Action.activate`；手卡不够就不能发动）。
   「这个卡名的卡 1 回合只能发动 1 张」的卡（`Card.once`，篝火）发动时记下卡名，这回合不能再发动同名卡，
   发动被无效也算发动过；
 * **响应窗口**：通常召唤、反转召唤成功时，同调、超量、连接召唤成功时，宣言攻击时，进入战斗阶段时，伤害计算时，以及发动卡的时候。
@@ -72,6 +72,10 @@
   「通常召唤时发动的怪兽效果发动时」（`Trigger.summonEffect`，叠返）是通常召唤成功时诱发的怪兽效果
   （`Link.onSummon`：反转召唤成功时诱发的效果不算）；
 * 「不能特殊召唤」的怪兽（`MonsterSpec.noSpecial`，死灵骑士）不能被效果从墓地、卡组、手卡特殊召唤；
+* **以墓地的卡为对象加入手卡**（`Effect.recover`：魔法石采掘、魔法再生、死者转生、战士生还）：发动时以自己墓地里
+  满足条件的 1 张卡为对象，结算时它还在墓地里的话加入手卡。「丢弃……，然后以……为对象」**先支付代价再选对象**，
+  可以选作为代价丢弃的卡（`State.targetState`）。能选魔法陷阱卡的卡要有丢弃手卡的代价，否则不能发动
+  （`CardKind.effect?`，见 `TurnBound.lean`：两张这样的卡可以互相加入手卡，一回合永远不结束）；
 * **错过时点**（`State.missTiming`）：「……时，可以……」的选发效果诱发之后，又发生了别的事，就不能发动了：
   通常召唤、盖放时解放的怪兽（解放之后才召唤），作为起动效果的代价送去墓地的怪兽（之后才发动），
   连锁上的一环结算时诱发、但之后还要结算下一环的效果（包括被无效的环），「破坏，然后给与伤害」的破坏。
@@ -375,6 +379,10 @@ inductive Effect where
   这回合自己不能发动这个卡名的卡和效果。三眼怪、增援、召唤师的技艺、星球改造、龙破坏之证（卡组或墓地）。
   从墓地只能选怪兽卡（见 `TurnBound.lean`；导入的这种卡的条件都是怪兽） -/
   | search (f : CardFilter) (lock : Bool) (fromGrave : Bool)
+  /-- 以自己墓地 1 张满足 `f` 的卡为对象，加入手卡。魔法石采掘、魔法再生（魔法卡），死者转生（怪兽）。
+  先支付代价、再选对象（「丢弃 2 张手卡，然后以……为对象」：可以选作为代价送去墓地的卡，见 `State.activateCard`）。
+  可以选魔法陷阱卡的话（`f` 的种类不是怪兽卡），这张卡要有丢弃手卡的代价（`CardKind.effect?`，见 `TurnBound.lean`） -/
+  | recover (f : CardFilter)
   /-- 以攻击的怪兽为对象，那只怪兽的攻击力只在这次伤害计算时变成 0。雷魔神-桑迦、风魔神-修迦、水魔神-斯迦 -/
   | zeroAttacker
   /-- 自己的手卡（`hand` 为假时不行）、自己场上的怪兽作为素材，从额外卡组融合召唤 1 只满足 `f` 的融合怪兽
@@ -383,13 +391,20 @@ inductive Effect where
   deriving Repr, DecidableEq
 
 /-- 结算时不会让局面「变大」的效果（见 `TurnBound.lean`）：除了把怪兽变回里侧表示（月之书：反转效果又能诱发了）、
-从墓地特殊召唤（死者苏生，可以从墓地特殊召唤的 `summonCard`）和从墓地加入手卡（可以从墓地检索的 `search`）以外都是。
+从墓地特殊召唤（死者苏生，可以从墓地特殊召唤的 `summonCard`）和从墓地加入手卡（可以从墓地检索的 `search`、以墓地的卡为对象的 `recover`）以外都是。
 怪兽的诱发即时效果、起动效果只能是这样的效果 -/
 def Effect.safe : Effect → Bool
-  | .toFaceDown | .reborn _ => false
+  | .toFaceDown | .reborn _ | .recover _ => false
   | .summonCard src _ _ => !src.fromGrave
   | .search _ _ g => !g
   | _ => true
+
+/-- 效果结算时预算最多增加多少（见 `TurnBound.lean`）：「安全」的效果 0；从墓地把魔法陷阱卡加入手卡（`recover`，
+种类不只是怪兽卡）30；其他 26 -/
+def Effect.growth (e : Effect) : Nat :=
+  match e with
+  | .recover f => if f.sort == .monster then 26 else 30
+  | _ => 26 * (!e.safe).toNat
 
 /-- 怪兽的诱发效果什么时候诱发 -/
 inductive TrigWhen where
@@ -508,9 +523,15 @@ inductive Cost where
   | none
   /-- 支付 `n` 基本分。盗贼的七道具 -/
   | payLP (n : Nat)
-  /-- 丢弃 1 张手卡（丢弃哪一张由发动的一方选，见 `Action.activate`）。天罚、魔法干扰阵 -/
-  | discard
+  /-- 丢弃 `n` 张满足 `f` 的手卡（丢弃哪几张由发动的一方选，见 `Action.activate`）。天罚、魔法干扰阵（1 张）、
+  魔法石采掘（2 张）、魔法再生（2 张魔法卡：「从手卡送去墓地」和丢弃一样处理，这一阶段没有「被丢弃时」的效果） -/
+  | discard (n : Nat) (f : CardFilter := { sort := .any })
   deriving Repr, DecidableEq
+
+/-- 作为代价丢弃的手卡的张数 -/
+def Cost.cards : Cost → Nat
+  | .discard n _ => n
+  | _ => 0
 
 /-- 连接怪兽的连接标记指的方向（从这只怪兽的控制者看：上是对方那一边） -/
 inductive Arrow where
@@ -870,10 +891,10 @@ inductive Action where
   /-- 把第 `idx` 张手卡里侧守备表示盖放，解放 `tributes` -/
   | set (idx : Nat) (tributes : List Nat)
   /-- 发动第 `idx` 张手卡（魔法卡，或者手坑），对象是 `target`。
-  代价是丢弃 1 张手卡的话，`discard` 是丢弃的那张手卡（发动的卡离开手卡**之后**的编号）；否则是 `none` -/
-  | activate (idx : Nat) (target : Option Target) (discard : Option Nat := none)
+  代价是丢弃手卡的话，`discard` 是丢弃的那几张手卡（发动的卡离开手卡**之后**的编号，从小到大）；否则是 `[]` -/
+  | activate (idx : Nat) (target : Option Target) (discard : List Nat := [])
   /-- 发动魔法与陷阱区里盖放的第 `idx` 张卡，对象是 `target`，`discard` 同上 -/
-  | activateSet (idx : Nat) (target : Option Target) (discard : Option Nat := none)
+  | activateSet (idx : Nat) (target : Option Target) (discard : List Nat := [])
   /-- 改变自己第 `idx` 只怪兽的表示形式（里侧守备表示的是反转召唤） -/
   | changePosition (idx : Nat)
   /-- 从主要阶段 1 进入战斗阶段 -/
@@ -978,11 +999,13 @@ def CardKind.isEquip : CardKind → Bool
   | _ => false
 
 /-- 发动时结算的效果（没有手坑效果的怪兽卡不能发动）。手坑只支持「安全」的效果（`Effect.safe`）：
-不安全的效果放在手坑上可能让一回合永远不结束（丢弃这张卡发动，再把它从墓地加入手卡），这样的手坑不能发动 -/
+不安全的效果放在手坑上可能让一回合永远不结束（丢弃这张卡发动，再把它从墓地加入手卡），这样的手坑不能发动。
+从墓地把魔法陷阱卡加入手卡的魔法陷阱卡（`Effect.growth` 是 30）要有丢弃手卡的代价，否则不能发动：
+两张这样的卡可以互相加入手卡，一回合永远不结束（见 `TurnBound.lean`） -/
 def CardKind.effect? : CardKind → Option Effect
   | .monster spec => spec.handTrap.bind fun h => if h.2.safe then some h.2 else none
-  | .spell _ e .. => some e
-  | .trap _ _ e .. => some e
+  | .spell _ e c _ => if e.growth ≤ 26 || 0 < c.cards then some e else none
+  | .trap _ _ e c _ => if e.growth ≤ 26 || 0 < c.cards then some e else none
 
 /-- 留在场上时的持续效果 -/
 def CardKind.auras : CardKind → List Aura
