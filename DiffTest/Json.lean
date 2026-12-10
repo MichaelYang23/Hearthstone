@@ -1,0 +1,128 @@
+import Lean.Data.Json
+import YuGiOh.Solver
+
+/-!
+# 差分测试：把局面和动作写成 JSON
+
+只写比较时要看的部分（`scripts/difftest/README.md`）：双方的基本分、各区域的卡（卡名）、怪兽的表示形式和
+现在的攻击力守备力、连锁、诱发了的效果、窗口，以及现在行动的一方的所有合法动作。
+-/
+
+namespace YuGiOh.DiffTest
+
+open Lean (Json)
+
+/-- 数、字符串、真假值、列表写成 JSON -/
+private def js {α : Type} [Lean.ToJson α] (x : α) : Json := Lean.ToJson.toJson x
+
+def Side.toJson : Side → Json
+  | .mine => "mine"
+  | .opp => "opp"
+
+def Position.toJson : Position → Json
+  | .attack => "attack"
+  | .defense => "defense"
+  | .faceDown => "faceDown"
+
+def Zone.toJson : Zone → Json
+  | .main => "main"
+  | .col c => Json.mkObj [("col", js c)]
+  | .emz r => Json.mkObj [("emz", js r)]
+
+def Phase.toJson : Phase → Json
+  | .main1 => "main1"
+  | .battle => "battle"
+  | .main2 => "main2"
+
+def Event.toJson : Event → Json
+  | .activation => "activation"
+  | .summoned _ flip => if flip then "flipSummoned" else "summoned"
+  | .attackDeclared => "attackDeclared"
+  | .battleStart => "battleStart"
+  | .damageCalc => "damageCalc"
+  | .special _ => "special"
+  | .trigger d => if d then "triggerDamageStep" else "trigger"
+
+def nats (l : List Nat) : Json := js l
+
+def Target.toJson : Target → Json
+  | .monster side i => Json.mkObj [("kind", "monster"), ("side", Side.toJson side), ("idx", js i)]
+  | .grave side i z => Json.mkObj [("kind", "grave"), ("side", Side.toJson side), ("idx", js i),
+      ("zone", Zone.toJson z)]
+  | .spellTrap side i => Json.mkObj [("kind", "spellTrap"), ("side", Side.toJson side), ("idx", js i)]
+  | .deck i d => Json.mkObj [("kind", "deck"), ("idx", js i), ("defense", js d)]
+  | .hand i d => Json.mkObj [("kind", "hand"), ("idx", js i), ("defense", js d)]
+  | .gy i d => Json.mkObj [("kind", "gy"), ("idx", js i), ("defense", js d)]
+  | .fusion i h f d z => Json.mkObj [("kind", "fusion"), ("idx", js i), ("hand", nats h), ("field", nats f),
+      ("defense", js d), ("zone", Zone.toJson z)]
+
+def optTarget : Option Target → Json
+  | some t => Target.toJson t
+  | none => Json.null
+
+def Action.toJson (a : Action) : Json :=
+  let base := fun (kind : String) (fields : List (String × Json)) =>
+    Json.mkObj (("kind", js kind) :: ("repr", js (toString (repr a))) :: fields)
+  match a with
+  | .summon i ts => base "summon" [("idx", js i), ("tributes", nats ts)]
+  | .set i ts => base "set" [("idx", js i), ("tributes", nats ts)]
+  | .activate i t d => base "activate" [("idx", js i), ("target", optTarget t), ("discard", nats d)]
+  | .activateSet i t d => base "activateSet" [("idx", js i), ("target", optTarget t), ("discard", nats d)]
+  | .changePosition i => base "changePosition" [("idx", js i)]
+  | .toBattle => base "toBattle" []
+  | .toMain2 => base "toMain2" []
+  | .attack i t => base "attack" [("idx", js i), ("target", match t with | some j => js j | none => Json.null)]
+  | .pass => base "pass" []
+  | .trigger i t => base "trigger" [("idx", js i), ("target", optTarget t)]
+  | .choose t => base "choose" [("target", optTarget t)]
+  | .ignite i ts t => base "ignite" [("idx", js i), ("tributes", nats ts), ("target", optTarget t)]
+  | .quick i t ms => base "quick" [("idx", js i), ("target", optTarget t), ("mats", nats ms)]
+  | .extraSummon i ms d z => base "extraSummon" [("idx", js i), ("mats", nats ms), ("defense", js d),
+      ("zone", Zone.toJson z)]
+
+def names (l : List Card) : Json := Json.arr (l.map (fun c => js c.name)).toArray
+
+def Monster.toJson (s : State) (side : Side) (m : Monster) : Json :=
+  Json.mkObj [("id", js m.id), ("name", js m.name), ("pos", Position.toJson m.pos), ("atk", js (s.atkOf side m)),
+    ("def", js (s.defOf side m)), ("attacks", js m.attacks), ("zone", Zone.toJson m.zone),
+    ("foreign", js m.foreign), ("summoned", js m.summoned), ("posChanged", js m.posChanged),
+    ("onceUsed", js m.onceUsed), ("atkBonus", js m.atkBonus), ("mats", Json.arr (m.xyzMats.map (fun (c, _) => js c.name)).toArray)]
+
+def SetCard.toJson (c : SetCard) : Json :=
+  Json.mkObj [("id", js c.id), ("name", js c.card.name), ("faceUp", js c.faceUp),
+    ("attached", match c.attached with | some i => js i | none => Json.null)]
+
+def Player.toJson (s : State) (side : Side) : Json :=
+  let p := s.player side
+  Json.mkObj [("lp", js p.lp), ("hand", names p.hand), ("deck", names p.deck), ("grave", names p.grave),
+    ("banished", names p.banished), ("extra", names p.extra),
+    ("monsters", Json.arr (p.monsters.map (Monster.toJson s side)).toArray),
+    ("spellTraps", Json.arr (p.spellTraps.map SetCard.toJson).toArray),
+    ("normalSummoned", js p.normalSummoned)]
+
+def Link.toJson (l : Link) : Json :=
+  Json.mkObj [("who", Side.toJson l.who), ("card", match l.card with | some c => js c.name | none => Json.null),
+    ("speed", js l.speed), ("trig", js l.trig.isSome)]
+
+def Pend.toJson (p : Pend) : Json :=
+  Json.mkObj [("who", Side.toJson p.who), ("name", js p.name), ("optional", js p.optional)]
+
+/-- 现在行动的一方的合法动作：求解器的候选动作里 `State.step` 成功的那些（求解器的完备性保证这就是全部） -/
+def legal (s : State) : List Action := s.candidates.filter fun a => (s.step a).isSome
+
+def State.toJson (s : State) : Json :=
+  Json.mkObj [("phase", Phase.toJson s.phase), ("firstTurn", js s.firstTurn), ("actor", Side.toJson s.actor),
+    ("priority", Side.toJson s.priority),
+    ("window", match s.window with | some e => Event.toJson e | none => Json.null), ("passes", js s.passes),
+    ("chain", Json.arr (s.chain.map Link.toJson).toArray),
+    ("pending", Json.arr (s.pending.map Pend.toJson).toArray), ("resolving", js s.resolving.isSome),
+    ("battle", match s.battle with
+      | some b => Json.mkObj [("attacker", js b.attacker),
+          ("target", match b.target with | some t => js t | none => Json.null),
+          ("step", match b.step with | .declared => "declared" | .damageCalc => "damageCalc")]
+      | none => Json.null),
+    ("wins", js s.wins), ("lost", js s.me.lost),
+    ("me", Player.toJson s .mine), ("opp", Player.toJson s .opp),
+    ("legal", Json.arr ((legal s).map Action.toJson).toArray)]
+
+end YuGiOh.DiffTest
