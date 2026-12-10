@@ -31,57 +31,77 @@ PARTS = 4
 
 # ---------- 数据 ----------
 
-def load(prefixes):
+def _read_idx(p):
+    """读一个 `.idx`：输入个数、`.bin` 的行数和每个决策点的那几列"""
+    lines = Path(str(p) + ".idx").read_text(encoding="utf-8").splitlines()
+    head = lines[0].split("\t")
+    assert head[0] == "inputs", p
+    d = int(head[1])
+    n = len(lines) - 1
+    m = dict(d=d, k=np.empty(n, np.int64), chosen=np.empty(n, np.int64), game=np.empty(n, np.int64),
+             first=np.empty(n, np.int64), points=np.empty(n, np.float64))
+    targets = []
+    for i, line in enumerate(lines[1:]):
+        f = line.split("\t")
+        m["game"][i], m["first"][i], m["k"][i], m["chosen"][i] = int(f[0]), int(f[1]), int(f[2]), int(f[3])
+        m["points"][i] = int(f[4])
+        if f[5] != "-":
+            t = np.array([float(x) for x in f[5].split(",")], dtype=np.float64)
+            assert len(t) == m["k"][i], (p, i)
+            targets.append(t)
+    assert len(targets) in (0, n), p
+    m["target"] = np.concatenate(targets) if targets else None
+    m["rows"] = n + int(m["k"].sum())
+    assert os.path.getsize(str(p) + ".bin") == 4 * d * m["rows"], p
+    return m
+
+
+def load(prefixes, val=None):
     """读若干个 `rl` 的输出。返回 dict：
     state (N, D)、cands (总候选数, D)、off (N + 1，第 i 个决策点的候选是 cands[off[i]:off[i+1]])、
-    chosen、game、first、points（这一方的得分 0/1/2）、target（每个候选的目标，没有时是 None）、seg（每个候选属于第几个决策点）"""
-    states, cands, ks, chosen, game, first, points, targets = [], [], [], [], [], [], [], []
-    d = None
-    for p in prefixes:
-        lines = Path(str(p) + ".idx").read_text(encoding="utf-8").splitlines()
-        head = lines[0].split("\t")
-        assert head[0] == "inputs", p
-        if d is None:
-            d = int(head[1])
-        assert int(head[1]) == d, p
-        raw = np.fromfile(str(p) + ".bin", dtype="<f4")
-        rows = raw.reshape(-1, d)
-        r = 0
-        for line in lines[1:]:
-            f = line.split("\t")
-            k = int(f[2])
-            states.append(rows[r])
-            cands.append(rows[r + 1: r + 1 + k])
-            r += 1 + k
-            ks.append(k)
-            chosen.append(int(f[3]))
-            game.append(int(f[0]))
-            first.append(int(f[1]))
-            points.append(int(f[4]))
-            if f[5] != "-":
-                targets.append(np.array([float(x) for x in f[5].split(",")], dtype=np.float64))
-        assert r == rows.shape[0], (p, r, rows.shape)
-    ks = np.array(ks)
-    off = np.concatenate([[0], np.cumsum(ks)])
-    out = dict(state=np.array(states, dtype=np.float32), cands=np.concatenate(cands), off=off,
-               k=ks, chosen=np.array(chosen), game=np.array(game), first=np.array(first),
-               points=np.array(points, dtype=np.float64), d=d)
-    out["seg"] = np.repeat(np.arange(len(ks)), ks)
-    out["target"] = np.concatenate(targets) if targets else None
-    return out
-
-
-def subset(data, mask):
-    """按决策点挑一部分"""
-    idx = np.nonzero(mask)[0]
-    rows = np.concatenate([np.arange(data["off"][i], data["off"][i + 1]) for i in idx]) if len(idx) else np.array([], int)
-    ks = data["k"][idx]
-    out = dict(state=data["state"][idx], cands=data["cands"][rows], k=ks, off=np.concatenate([[0], np.cumsum(ks)]),
-               chosen=data["chosen"][idx], game=data["game"][idx], first=data["first"][idx],
-               points=data["points"][idx], d=data["d"])
-    out["seg"] = np.repeat(np.arange(len(ks)), ks)
-    out["target"] = data["target"][rows] if data["target"] is not None else None
-    return out
+    chosen、game、first、points（这一方的得分 0/1/2）、target（每个候选的目标，没有时是 None）、seg（每个候选属于第几个决策点）。
+    给了 `val`（从对局编号的数组算出每个决策点是不是验证集的函数），就先按对局分好，返回 (训练集, 验证集) 两个 dict。
+    `.bin` 用 `np.memmap` 一个文件一个文件地读，每个决策点只复制一次，内存的峰值约是数据的一倍"""
+    metas = [_read_idx(p) for p in prefixes]
+    d = metas[0]["d"]
+    assert all(m["d"] == d for m in metas), prefixes
+    has_t = metas[0]["target"] is not None
+    assert all((m["target"] is not None) == has_t for m in metas), prefixes
+    cat = {key: np.concatenate([m[key] for m in metas]) for key in ("k", "chosen", "game", "first", "points")}
+    groups = [np.ones(len(cat["k"]), bool)] if val is None else [~val(cat["game"]), val(cat["game"])]
+    outs = []
+    for g in groups:
+        idx = np.nonzero(g)[0]
+        ks = cat["k"][idx]
+        nc = int(ks.sum())
+        out = dict(state=np.empty((len(idx), d), np.float32), cands=np.empty((nc, d), np.float32), k=ks,
+                   off=np.concatenate([[0], np.cumsum(ks)]), chosen=cat["chosen"][idx], game=cat["game"][idx],
+                   first=cat["first"][idx], points=cat["points"][idx], d=d)
+        out["seg"] = np.repeat(np.arange(len(ks)), ks)
+        out["target"] = np.empty(nc) if has_t else None
+        outs.append(out)
+    pos = [[0, 0] for _ in groups]
+    base = 0
+    for p, m in zip(prefixes, metas):
+        k = m["k"]
+        n = len(k)
+        before = np.cumsum(k) - k  # 这个文件里每个决策点前面有几个候选
+        mm = np.memmap(str(p) + ".bin", dtype="<f4", mode="r", shape=(m["rows"], d))
+        for g, out, ps in zip(groups, outs, pos):
+            sel = np.nonzero(g[base:base + n])[0]
+            ks = k[sel]
+            nc = int(ks.sum())
+            # 第 i 个决策点的局面在第 i + before[i] 行，后面接着它的 k[i] 个候选
+            out["state"][ps[0]:ps[0] + len(sel)] = mm[sel + before[sel]]
+            ti = np.repeat(before[sel] - (np.cumsum(ks) - ks), ks) + np.arange(nc)  # 在这个文件的候选里的位置
+            out["cands"][ps[1]:ps[1] + nc] = mm[ti + np.repeat(sel, ks) + 1]
+            if has_t:
+                out["target"][ps[1]:ps[1] + nc] = m["target"][ti]
+            ps[0] += len(sel)
+            ps[1] += nc
+        del mm
+        base += n
+    return outs[0] if val is None else tuple(outs)
 
 
 # ---------- 网络 ----------
@@ -172,9 +192,20 @@ def bce(z, t):
     return loss, p - t
 
 
-def norm_stats(x):
-    mean = x.mean(0)
-    std = x.std(0)
+def norm_stats(x, chunk=16384):
+    """每一列的平均和标准差（和 `x.mean(0)`、`x.std(0)` 逐位相同：numpy 沿第 0 维是一行一行按顺序加的），
+    分块算，不复制整个 `x`"""
+    n = len(x)
+    acc = np.zeros(x.shape[1], x.dtype)
+    for s in range(0, n, chunk):
+        acc = np.add.reduce(np.concatenate([acc[None], x[s:s + chunk]]), axis=0)
+    mean = acc / n
+    acc = np.zeros(x.shape[1], x.dtype)
+    for s in range(0, n, chunk):
+        c = x[s:s + chunk] - mean
+        np.multiply(c, c, out=c)
+        acc = np.add.reduce(np.concatenate([acc[None], c]), axis=0)
+    std = np.sqrt(acc / n)
     std[std < 1e-6] = 1.0
     return mean, std
 
@@ -294,11 +325,8 @@ def distill(outdir, prefixes):
         log_lines.append(s)
 
     rng = np.random.default_rng(20261213)
-    data = load(prefixes)
-    d = data["d"]
-    val = data["game"] % 10 == 9
-    tr, va = subset(data, ~val), subset(data, val)
-    del data
+    tr, va = load(prefixes, val=lambda game: game % 10 == 9)
+    d = tr["d"]
     log(f"决策点：训练 {len(tr['k'])}，验证 {len(va['k'])}；候选计划：训练 {len(tr['cands'])}，验证 {len(va['cands'])}；输入 {d} 个")
     mean, std = norm_stats(tr["cands"])
     pol = Mlp(d, rng, mean, std)
