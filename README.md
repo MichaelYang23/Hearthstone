@@ -64,7 +64,7 @@
 | `scripts/run_pool.sh`、`scripts/pool_transfer.py`、`scripts/pool_report.py` | 「扩卡池」的每一步（十六套牌的成对学习、迁移、四组对局，打断了可以接着跑，预注册在 `data/bench/PREREG-pool.md`）、把原来八套牌的系数平均给新牌组、汇总（结果表、Holm 校正、按牌组新旧分开、每套牌的得分率） |
 | `scripts/run_pool_ai.sh`、`scripts/pool_ai_report.py` | 「推断对手的 AI 和小网络扩到十六套牌」的每一步（推断得多快、老师的数据、蒸馏、PPO、六组对局，打断了可以接着跑，预注册在 `data/bench/PREREG-pool-ai.md`）、汇总（结果表、Holm 校正、按牌组新旧分开、两组逐副比、每套牌的得分率） |
 | `scripts/run_pool_net.sh`、`scripts/pool_net_report.py` | 「十六套牌的网络：每套牌的数据和第 4 条一样多」的每一步（老师的数据、蒸馏、PPO、五组对局，打断了可以接着跑，预注册在 `data/bench/PREREG-pool-net.md`）、汇总（和 `pool_ai_report.py` 同一个脚本，只换了组） |
-| `reports/卡牌游戏 AI 文献综述.md` | 卡牌游戏 AI 的文献综述（杀戮尖塔、炉石、万智牌和游戏王、德州扑克等），以及和我们的设计比的差距；最后的优先级就是后面几步 AI 实验的顺序 |
+| `reports/卡牌游戏 AI 文献综述.md`、`research_notes/卡牌游戏 AI 文献综述/` | 卡牌游戏 AI 的文献综述（杀戮尖塔、炉石、万智牌和游戏王、德州扑克等），以及和我们的设计比的差距；最后的优先级就是后面几步 AI 实验的顺序。研究笔记是写综述时查资料的原始记录（一部分是英文，每条带来源的链接） |
 
 ### 真实卡牌（`data/hearthstone/`、`RealCards.lean`）
 
