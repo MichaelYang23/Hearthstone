@@ -872,6 +872,9 @@ class Run:
                 return      # ygopro asks the other player first, at another timing, or is resolving already
             else:
                 ygo = set()
+                if not any(b["kind"] == "pass" for b in s["legal"]):
+                    # a mandatory quick effect (Doomcaliber Knight), which ygopro activates by itself
+                    lean = set()
         for key in sorted(lean - ygo):
             self.note("lean-only option", f"{key} (window {s['window']})")
         for key in sorted(ygo - lean):
