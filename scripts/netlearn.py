@@ -11,10 +11,12 @@
 * `python3 -I scripts/netlearn.py expert 输出目录 当前网络.tsv 种子 数据前缀…`
   专家迭代的一轮：读 `lake exe rl expert`（网络加推演的老师自我对战）的输出，从当前网络接着训练，
   存成 `输出目录/policy.tsv`（见下面的「专家迭代」）。
-* `python3 -I scripts/netlearn.py value 输出目录 起点网络.tsv|- 种子 数据前缀…`
+* `python3 -I scripts/netlearn.py value 输出目录 起点网络.tsv|- 种子 数据前缀… [data=v|c|v+c]`
   价值网络（第 10 条）：读 `lake exe rl expert` 写的价值数据（`数据前缀.v.bin`、`.v.idx`：每个回合开始时轮到的一方的局面特征
   和这一方最后的得分），预测最后的得分；`-` 是从「只用原来的胜率模型」开始（最后一层是 0、`skip` 是 1），
   否则从给的网络接着训练。存成 `输出目录/value.tsv`（见下面的「价值网络」）；从 `-` 开始时没训练的起点也存成 `value-start.tsv`。
+  `data=c` 改用反事实分支的数据（`rl expert … branch=1` 写的 `数据前缀.c.bin`、`.c.idx`：
+  推演过的每个计划执行完、到自己下一个回合开始的局面和这个分支打到结束的得分）；`data=v+c` 两种都用。默认是 `v`。
 
 网络：输入标准化以后，两个 64 个单元的隐藏层（ReLU），输出一个数，再加上 `skip` 乘最后一个输入（`lin`，原来的胜率模型的
 对数几率）。最后一层初始是 0、`skip` 初始是 1，所以没训练的网络就是原来的胜率模型，网络学的是修正。系数存成文本：每个数存它的 64 位二进制表示，
@@ -500,7 +502,7 @@ def expert(outdir, cur_path, seed, prefixes):
 VAL_LR, VAL_EPOCHS, VAL_PATIENCE, VAL_BATCH = 1e-3, 40, 4, 2048
 
 
-def value(outdir, start, seed, prefixes):
+def value(outdir, start, seed, prefixes, kind="v"):
     log_lines = []
 
     def log(s):
@@ -509,7 +511,10 @@ def value(outdir, start, seed, prefixes):
 
     t0 = time.time()
     rng = np.random.default_rng(seed)
-    tr, va = load([str(p) + ".v" for p in prefixes], val=lambda game: game % 10 == 9)
+    kinds = kind.split("+")
+    assert kinds and all(k in ("v", "c") for k in kinds), kind
+    log(f"数据：{'、'.join({'v': '回合开始的局面（.v）', 'c': '反事实分支（.c）'}[k] for k in kinds)}")
+    tr, va = load([f"{p}.{k}" for p in prefixes for k in kinds], val=lambda game: game % 10 == 9)
     d = tr["d"]
     assert len(tr["cands"]) == 0 and len(va["cands"]) == 0
     if start == "-":
@@ -520,7 +525,7 @@ def value(outdir, start, seed, prefixes):
         assert d0 == d, (d0, d)
         log(f"起点：{start}")
     t, tv = tr["points"] / 2, va["points"] / 2
-    log(f"回合开始的局面：训练 {len(t)}（{len(np.unique(tr['game']))} 局），验证 {len(tv)}（{len(np.unique(va['game']))} 局）；"
+    log(f"局面：训练 {len(t)}（{len(np.unique(tr['game']))} 局），验证 {len(tv)}（{len(np.unique(va['game']))} 局）；"
         f"输入 {d} 个；训练集里这一方最后的平均得分 {t.mean():.4f}")
     log(f"  只用原来的胜率模型：验证集损失 {bce(va['state'][:, -1].astype(np.float64), tv)[0].mean():.5f}")
 
@@ -718,7 +723,9 @@ def main():
     elif len(sys.argv) >= 6 and sys.argv[1] == "expert":
         expert(sys.argv[2], sys.argv[3], int(sys.argv[4]), sys.argv[5:])
     elif len(sys.argv) >= 6 and sys.argv[1] == "value":
-        value(sys.argv[2], sys.argv[3], int(sys.argv[4]), sys.argv[5:])
+        rest = [a for a in sys.argv[5:] if not a.startswith("data=")]
+        kind = ([a[5:] for a in sys.argv[5:] if a.startswith("data=")] or ["v"])[-1]
+        value(sys.argv[2], sys.argv[3], int(sys.argv[4]), rest, kind)
     elif len(sys.argv) >= 7 and sys.argv[1] == "ppo":
         ppo(sys.argv[2], sys.argv[3], int(sys.argv[4]), int(sys.argv[5]), int(sys.argv[6]), sys.argv[7:])
     else:

@@ -31,7 +31,8 @@ import Hearthstone.Agents
 候选计划和 `lin` 用 `pfull-look` 的胜率模型和搜索设置，计划数是 `look` 的计划数。
 
 后来加的：网络先挑几个计划再推演（第 8 条，`netLookPlan`）；网络加推演当老师（第 9 条，`expertPlan`）；
-推演最后的打分换成价值网络（第 10 条，`rolloutEval`），价值网络的训练数据是每个回合开始的局面（`gameLogV`）。
+推演最后的打分换成价值网络（第 10 条，`rolloutEval`），价值网络的训练数据是每个回合开始的局面（`gameLogV`），
+或者在决策点把推演过的每个计划都在真实的对局里执行、各自打到结束的「反事实分支」（`branchOut`）。
 -/
 
 namespace Hearthstone.Net
@@ -205,13 +206,22 @@ def Mlp.load (path : String) : IO Mlp := do
 
 /-! ## 打牌 -/
 
+/-- 反事实分支要用的东西（第 10 条）：决策点的真实局面、搜索用的补全世界和它的局面评估（`execChecked` 要用），
+以及推演过的计划（在全部候选计划里是第几个、动作） -/
+structure Branch where
+  real : State
+  d0 : State
+  ev : Eval
+  plans : Array (Nat × List Action)
+
 /-- 一个决策点（训练用）：决策前的局面的特征（价值网络用）、每个候选计划执行完的局面的特征、
-选了第几个，以及（蒸馏时）每个候选计划的目标（8 个世界的平均胜率） -/
+选了第几个，以及（蒸馏时）每个候选计划的目标（8 个世界的平均胜率）；专家迭代的老师另外记下反事实分支要用的东西 -/
 structure Decision where
   state : FloatArray
   cands : Array FloatArray
   chosen : Nat
   target : Array Float := #[]
+  branch : Option Branch := none
   deriving Inhabited
 
 /-- 候选计划执行完的局面（在搜索用的补全世界里；有随机的动作时，所有计划用同一串随机数各抽一次结果）。
@@ -528,7 +538,9 @@ def expertPlan (cfg : SearchCfg) (lc : LookCfg) (k : Nat) (net : Mlp) (vnet : Op
       bestV := v
       bestI := i
       first := false
-  let dec : Decision := { state := stateFeatures net.enc ev myDeck oppDeck d0, cands := xs, chosen := bestI, target := targets }
+  let br : Branch := { real := s, d0, ev, plans := keep.map fun i => (i, (plans[i]?.map (·.1)).getD []) }
+  let dec : Decision := { state := stateFeatures net.enc ev myDeck oppDeck d0, cands := xs, chosen := bestI, target := targets,
+                          branch := some br }
   return (best, d0, ev, g, some dec)
 
 /-- 专家迭代的老师打完这一回合（和 `teacherTurn` 一样） -/
@@ -575,27 +587,100 @@ def gameLog (g : Rng) (a b : Deck) (ta tb : TurnFn) (turns : Nat := turnCap) :
         | none => loop t g s.endTurn (!first) acc
   loop turns g s true #[]
 
+/-- 从一个回合开始的局面 `s`（轮到的一方是不是先手是 `first`，还剩 `turns` 个回合，和 `gameLog` 的计数一样）
+接着打到结束，先手用 `ta`、后手用 `tb`：返回结果（从先手的角度） -/
+def playFrom (a b : Deck) (ta tb : TurnFn) : Nat → Rng → State → Bool → Result
+  | 0, _, _, _ => .draw
+  | t + 1, g, s, first =>
+    match resultOf s first with
+    | some r => r
+    | none =>
+      let (s, g, _, _) := if first then ta a b g s else tb b a g s
+      match resultOf s first with
+      | some r => r
+      | none => playFrom a b ta tb t g s.endTurn (!first)
+
+/-- 一个反事实分支（第 10 条）：在决策点的真实局面里执行计划 `plan`（看到的和补全的世界不一样、要重新想时，
+用 `ta` 或 `tb` 打完这一回合），对手用 `tb` 或 `ta` 打一回合，到自己的下一个回合开始（抽了牌、费用回满），
+记下这个局面的特征（`fa` 或 `fb`，和 `gameLogV` 的一样）；再用 `ta`、`tb` 打到结束。
+这就是推演最后用价值网络打分的那个时刻（`rolloutEval`），只是对手的回应和后面的对局是真的打出来的，不是模型估的。
+`first` 是做决定的一方是不是先手，`t` 是这一回合打完以后还剩的回合数（`gameLog` 的计数）。
+到自己的下一个回合开始之前已经分出胜负（或者回合数用完）的不记，返回 `none`：推演遇到这种情况用的是真实的结果。
+返回特征和结果（从先手的角度）。 -/
+def branchOut (a b : Deck) (ta tb : TurnFn) (fa fb : State → FloatArray) (first : Bool) (t : Nat)
+    (br : Branch) (g : Rng) (plan : List Action) : Option (FloatArray × Result) :=
+  let (s, g, _, again) := execChecked br.ev plan g br.real br.d0 []
+  let (s, g) := if again then
+      let (s, g, _, _) := if first then ta a b g s else tb b a g s
+      (s, g)
+    else (s, g)
+  if (resultOf s first).isSome then none else
+  match t with
+  | 0 => none
+  | t + 1 =>
+    let s := s.endTurn
+    if (resultOf s (!first)).isSome then none else
+    let (s, g, _, _) := if first then tb b a g s else ta a b g s
+    if (resultOf s (!first)).isSome then none else
+    match t with
+    | 0 => none
+    | t + 1 =>
+      let u := s.endTurn
+      if (resultOf u first).isSome then none else
+      some (if first then fa u else fb u, playFrom a b ta tb (t + 1) g u first)
+
+/-- 一个反事实分支的记录：自己下一个回合开始的局面的特征、做决定的一方是不是先手、做决定的回合（从 0 数）、
+这一局的第几个决策点（双方一起数，从 0 数）、推演过的计划里的第几个、是不是老师选的那个，和这个分支打完的结果 -/
+structure BranchRec where
+  feats : FloatArray
+  first : Bool
+  turn : Nat
+  dec : Nat
+  plan : Nat
+  chosen : Bool
+  result : Result
+
 /-- 和 `gameLog` 一样打一局（同一个随机数、同样的步骤，结果和决策点都一样），另外在每个回合开始时（轮到的一方还没动）
 记下这一方的局面特征，给价值网络当训练数据。`fa`、`fb` 分别从先手、后手的角度算特征（`stateFeatures`）。
 这里在真实的局面上算：特征只用这一方看得到的信息，和在补全的世界里算的一样。和决策点不同，
-有斩杀的回合和只有一个计划的回合也记。返回结果、决策点和回合开始的记录（特征、是不是先手、第几个回合，从 0 数）。 -/
-def gameLogV (g : Rng) (a b : Deck) (ta tb : TurnFn) (fa fb : State → FloatArray) (turns : Nat := turnCap) :
-    Result × Array (Decision × Bool) × Array (FloatArray × Bool × Nat) :=
+有斩杀的回合和只有一个计划的回合也记。返回结果、决策点、回合开始的记录（特征、是不是先手、第几个回合，从 0 数）
+和反事实分支的记录。
+
+给了 `branch`（先手、后手打分支用的 `TurnFn` 和一个种子）时，每个带着 `Decision.branch` 的决策点
+把推演过的每个计划各做一个分支（`branchOut`）。分支用自己的随机数（种子和决策点的真实局面的哈希），
+同一个决策点的几个分支用同一个（共同随机数），不动这一局的随机数，所以这一局本身和不做分支时一样。 -/
+def gameLogV (g : Rng) (a b : Deck) (ta tb : TurnFn) (fa fb : State → FloatArray) (turns : Nat := turnCap)
+    (branch : Option (TurnFn × TurnFn × UInt64) := none) :
+    Result × Array (Decision × Bool) × Array (FloatArray × Bool × Nat) × Array BranchRec :=
   let (s, g) := setup g a b
   let rec loop : Nat → Rng → State → Bool → Array (Decision × Bool) → Array (FloatArray × Bool × Nat) →
-      Result × Array (Decision × Bool) × Array (FloatArray × Bool × Nat)
-    | 0, _, _, _, acc, vs => (.draw, acc, vs)
-    | t + 1, g, s, first, acc, vs =>
+      Array BranchRec → Result × Array (Decision × Bool) × Array (FloatArray × Bool × Nat) × Array BranchRec
+    | 0, _, _, _, acc, vs, bs => (.draw, acc, vs, bs)
+    | t + 1, g, s, first, acc, vs, bs =>
       match resultOf s first with
-      | some r => (r, acc, vs)
+      | some r => (r, acc, vs, bs)
       | none =>
-        let vs := vs.push (if first then fa s else fb s, first, turns - (t + 1))
+        let turn := turns - (t + 1)
+        let vs := vs.push (if first then fa s else fb s, first, turn)
         let (s, g, _, ds) := if first then ta a b g s else tb b a g s
+        let bs := match branch with
+          | none => bs
+          | some (pa, pb, seed) => Id.run do
+            let mut bs := bs
+            for j in [0:ds.size] do
+              let some br := ds[j]!.branch | continue
+              let r : Rng := ⟨stateKey br.real ^^^ seed⟩
+              for q in [0:br.plans.size] do
+                let (idx, plan) := br.plans[q]!
+                if let some (x, res) := branchOut a b pa pb fa fb first t br r plan then
+                  bs := bs.push { feats := x, first, turn, dec := acc.size + j, plan := q,
+                                  chosen := idx == ds[j]!.chosen, result := res }
+            return bs
         let acc := acc ++ ds.map (·, first)
         match resultOf s first with
-        | some r => (r, acc, vs)
-        | none => loop t g s.endTurn (!first) acc vs
-  loop turns g s true #[] #[]
+        | some r => (r, acc, vs, bs)
+        | none => loop t g s.endTurn (!first) acc vs bs
+  loop turns g s true #[] #[] #[]
 
 /-! ## 写给 numpy 读的文件 -/
 
