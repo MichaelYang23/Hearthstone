@@ -9,7 +9,10 @@ import Hearthstone.Net
   对局按 `n²` 局一块（`n` 是牌组数，每块 `n²` 种组合各一局），第 `t / n²` 块模 3：
   0 是双方都用 `cur`（按概率抽计划，双方的决策点都记），1 是 `cur` 先手打 `init`，2 是 `cur` 后手打 `init`
   （`cur` 按概率抽、记决策点；`init` 按分最高的选、不记）。
-* 两种模式都可以加：`pool=16` 用十六套牌（网络的输入按十六套牌编码，`enc16`）；
+* `rl expert 种子 局数 part=K/M out=前缀 nets=cur:文件 [k=4]`：专家迭代的老师（`Net.lean` 的 `expertPlan`）自我对战：
+  双方都用网络 `cur` 加推演（`base` 的 `:12:8`，网络按自己的概率抽 `k` 个计划去推演，`k` 至少是 2），
+  记下每个决策点全部候选计划的特征、选了第几个、推演过的计划的平均胜率（没推演的是 `NaN`）。
+* 三种模式都可以加：`pool=16` 用十六套牌（网络的输入按十六套牌编码，`enc16`）；
   `models=名字:文件` 读胜率系数；`base=AI` 是老师、候选计划和 `lin` 用的 AI（默认 `pfull-look`，
   比如 `base=q-look models=q:data/models/q16-5601.full.tsv`），老师是它的 `:12:8`。
 
@@ -59,6 +62,13 @@ def main (args : List String) : IO UInt32 := do
     let teacher := teacherTurnFn enc base
     let (learner, opp) ← match mode with
       | "teacher" => pure (teacher, teacher)
+      | "expert" =>
+        let some cur := nets.lookup "cur" | throw (IO.userError "expert 要给 nets=cur:文件")
+        if cur.enc.nInputs != enc.nInputs then throw (IO.userError "网络的输入个数和牌池对不上")
+        let some k := ((opt "k").getD "4").toNat? | throw (IO.userError "k= 要是自然数")
+        if k < 2 then throw (IO.userError "k 至少是 2")
+        let t := expertTurnFn base cur k
+        pure (t, t)
       | "self" =>
         match nets.lookup "cur", nets.lookup "init" with
         | some cur, some init =>
@@ -77,7 +87,7 @@ def main (args : List String) : IO UInt32 := do
       let some b := ds[j]? | continue
       -- 第 `t` 局谁先手、两边各用哪个
       let (ta, tb, logA, logB) :=
-        if mode == "teacher" || (t / (nd * nd)) % 3 == 0 then (learner, learner, true, true)
+        if mode != "self" || (t / (nd * nd)) % 3 == 0 then (learner, learner, true, true)
         else if (t / (nd * nd)) % 3 == 1 then (learner, opp, true, false)
         else (opp, learner, false, true)
       let (r, decs) := gameLog (gameRng seed t) a b ta tb
@@ -96,5 +106,5 @@ def main (args : List String) : IO UInt32 := do
     IO.println s!"{mode} 第 {pk}/{pm} 段：{nDec} 个决策点"
     return 0
   | _ =>
-    IO.eprintln "用法：rl teacher 种子 局数 part=K/M out=前缀；rl self 种子 局数 part=K/M out=前缀 nets=cur:文件,init:文件；都可以加 pool=16 models=名字:文件 base=AI"
+    IO.eprintln "用法：rl teacher 种子 局数 part=K/M out=前缀；rl self 种子 局数 part=K/M out=前缀 nets=cur:文件,init:文件；rl expert 种子 局数 part=K/M out=前缀 nets=cur:文件 [k=4]；都可以加 pool=16 models=名字:文件 base=AI"
     return 2

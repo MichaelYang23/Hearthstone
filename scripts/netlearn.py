@@ -8,6 +8,9 @@
   从蒸馏的网络开始做 PPO：每次迭代调 `lake exe rl self` 分 4 个进程打一批对局，再更新网络。
   后面的参数原样传给 `rl self`（比如 `pool=16 base=q-look models=q:文件`，十六套牌）；不给就和以前一样。
   每次迭代存一个检查点（只留最新的 `ckpt.npz`），被打断以后再运行同一个命令就接着跑，结果和一次跑完一样。
+* `python3 -I scripts/netlearn.py expert 输出目录 当前网络.tsv 种子 数据前缀…`
+  专家迭代的一轮：读 `lake exe rl expert`（网络加推演的老师自我对战）的输出，从当前网络接着训练，
+  存成 `输出目录/policy.tsv`（见下面的「专家迭代」）。
 
 网络：输入标准化以后，两个 64 个单元的隐藏层（ReLU），输出一个数，再加上 `skip` 乘最后一个输入（`lin`，原来的胜率模型的
 对数几率）。最后一层初始是 0、`skip` 初始是 1，所以没训练的网络就是原来的胜率模型，网络学的是修正。系数存成文本：每个数存它的 64 位二进制表示，
@@ -317,6 +320,32 @@ def fit_policy(net, tr, va, rng, lr=1e-3, batch=200, epochs=40, patience=4, log=
     return best
 
 
+def load_tsv(path):
+    """读 `Mlp.save` 存的系数（逐位相同），返回 (网络, 输入个数)"""
+    def arr(v):
+        return np.array([int(x) for x in v.split(",")], dtype=np.uint64).view(np.float64).copy()
+    net = Mlp.__new__(Mlp)
+    net.W, net.b = [], []
+    d = None
+    for line in Path(path).read_text(encoding="utf-8").splitlines():
+        f = line.split("\t")
+        if f[0] == "inputs":
+            d = int(f[1])
+        elif f[0] in ("mean", "std", "skip"):
+            setattr(net, f[0], arr(f[1]))
+        elif f[0] == "scale":
+            net.scale = float(arr(f[1])[0])
+        elif f[0] == "layer":
+            net.W.append(arr(f[3]).reshape(int(f[2]), int(f[1])))
+            net.b.append(arr(f[4]))
+    return net, d
+
+
+def forward_chunks(net, x, chunk=65536):
+    """`net.forward(x)[0]`，分块算，省内存"""
+    return np.concatenate([net.forward(x[s:s + chunk])[0] for s in range(0, len(x), chunk)])
+
+
 def distill(outdir, prefixes):
     log_lines = []
 
@@ -363,6 +392,97 @@ def distill(outdir, prefixes):
     np.savez(out / "distill.npz", **{"p_" + k: v for k, v in pol.state_dict().items()},
              **{"v_" + k: v for k, v in val_net.state_dict().items()})
     (out / "distill-log.txt").write_text("\n".join(log_lines) + "\n", encoding="utf-8")
+
+
+# ---------- 专家迭代 ----------
+#
+# 老师是网络加推演（`Net.lean` 的 `expertPlan`）：网络按 softmax(scale · 分) 不放回地抽 k 个计划，推演它们，选推演的平均最高的。
+# 记下的目标只有推演过的计划有（其他是 NaN）。训练的目标是 Gumbel AlphaZero（Danihelka 等 2022）的「补全的 Q」：
+#   π'(i) ∝ exp(scale · 分(i) + BETA · logit(Q(i)))，
+# 推演过的计划的 Q 是推演的平均胜率；没推演的计划的 Q 是推演过的那几个按网络的概率加权的平均（v_mix，这里没有价值网络）。
+# 也就是网络原来的概率乘上推演给的权重 exp(BETA · logit(Q))（BETA 和蒸馏的 listwise 一样是 20）：
+# 没推演的计划之间的相对高低保持网络原来的样子，不会因为没被抽到就被压低。
+# 损失是 π' 和网络的 softmax(scale · 分) 的交叉熵（每个决策点一个），从当前网络接着训练，scale、输入的均值和标准差不变；
+# 按决策点分小批量，验证集（局号模 10 余 9）上的损失 EI_PATIENCE 轮不下降就停，留验证集上最好的系数
+# （包括没训练的当前网络：训练没让验证集变好，就原样留着）。
+
+EI_LR, EI_EPOCHS, EI_PATIENCE, EI_BATCH = 3e-4, 20, 3, 200
+
+
+def expert_target(a, t, seg, n):
+    """补全的 Q 给出的目标分布 π'。`a` 是 scale · 当前网络的分，`t` 是推演的平均胜率（没推演的是 NaN）"""
+    vis = ~np.isnan(t)
+    p = seg_softmax(a, seg, n)
+    num, den = np.zeros(n), np.zeros(n)
+    np.add.at(num, seg[vis], p[vis] * t[vis])
+    np.add.at(den, seg[vis], p[vis])
+    assert (den > 0).all()
+    q = np.where(vis, t, (num / den)[seg])
+    return seg_softmax(a + BETA * logit(q), seg, n)
+
+
+def expert_loss(z, scale, tgt, seg, n):
+    """每个决策点 π' 和 softmax(scale · z) 的交叉熵的平均，和它对 z 的导数"""
+    pz = seg_softmax(scale * z, seg, n)
+    tot = np.zeros(n)
+    np.add.at(tot, seg, -(tgt * np.log(np.clip(pz, 1e-12, 1))))
+    return tot.mean(), scale * (pz - tgt) / n
+
+
+def expert(outdir, cur_path, seed, prefixes):
+    log_lines = []
+
+    def log(s):
+        print(s, flush=True)
+        log_lines.append(s)
+
+    t0 = time.time()
+    rng = np.random.default_rng(seed)
+    net, d = load_tsv(cur_path)
+    tr, va = load(prefixes, val=lambda game: game % 10 == 9)
+    assert tr["d"] == d, (tr["d"], d)
+    for data in (tr, va):
+        n = len(data["k"])
+        data["vis"] = np.bincount(data["seg"], weights=~np.isnan(data["target"]), minlength=n)
+        data["pi"] = expert_target(net.scale * forward_chunks(net, data["cands"]), data["target"], data["seg"], n)
+    log(f"决策点：训练 {len(tr['k'])}，验证 {len(va['k'])}；候选计划：训练 {len(tr['cands'])}，验证 {len(va['cands'])}；"
+        f"每个决策点平均 {tr['k'].mean():.2f} 个候选、推演 {tr['vis'].mean():.2f} 个；输入 {d} 个；scale = {net.scale:.3f}")
+
+    def check(tag):
+        zv = forward_chunks(net, va["cands"])
+        lv = expert_loss(zv, net.scale, va["pi"], va["seg"], len(va["k"]))[0]
+        agree = seg_argmax_is(zv, va["seg"], va["off"], va["chosen"]).mean()
+        log(f"  {tag}：验证集损失 {lv:.5f}，网络分最高的就是老师选的比例 {agree:.4f}")
+        return lv
+
+    best = check("训练前")
+    best_sd, bad = {k: v.copy() for k, v in net.state_dict().items()}, 0
+    opt = Adam(net.params(), EI_LR)
+    n = len(tr["k"])
+    for ep in range(EI_EPOCHS):
+        perm = rng.permutation(n)
+        for s in range(0, n, EI_BATCH):
+            ix = np.sort(perm[s:s + EI_BATCH])
+            rows = np.concatenate([np.arange(tr["off"][i], tr["off"][i + 1]) for i in ix])
+            lseg = np.repeat(np.arange(len(ix)), tr["k"][ix])
+            z, cache = net.forward(tr["cands"][rows])
+            _, dz = expert_loss(z, net.scale, tr["pi"][rows], lseg, len(ix))
+            opt.step(net.params(), net.backward(cache, dz))
+        lv = check(f"第 {ep + 1} 轮")
+        if lv < best - 1e-5:
+            best, bad = lv, 0
+            best_sd = {k: v.copy() for k, v in net.state_dict().items()}
+        else:
+            bad += 1
+            if bad >= EI_PATIENCE:
+                break
+    net.load_state(best_sd)
+    check("留下的网络")
+    out = Path(outdir)
+    out.mkdir(parents=True, exist_ok=True)
+    net.save(out / "policy.tsv", d)
+    log(f"用时 {time.time() - t0:.0f} 秒")
+    (out / "expert-log.txt").write_text("\n".join(log_lines) + "\n", encoding="utf-8")
 
 
 # ---------- PPO ----------
@@ -520,6 +640,8 @@ def ppo(outdir, distdir, seed, iters, games, extra=()):
 def main():
     if len(sys.argv) >= 4 and sys.argv[1] == "distill":
         distill(sys.argv[2], sys.argv[3:])
+    elif len(sys.argv) >= 6 and sys.argv[1] == "expert":
+        expert(sys.argv[2], sys.argv[3], int(sys.argv[4]), sys.argv[5:])
     elif len(sys.argv) >= 7 and sys.argv[1] == "ppo":
         ppo(sys.argv[2], sys.argv[3], int(sys.argv[4]), int(sys.argv[5]), int(sys.argv[6]), sys.argv[7:])
     else:
