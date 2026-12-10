@@ -439,6 +439,89 @@ def teacherTurn (e : Enc) (cfg : SearchCfg) (lc : LookCfg) (myDeck oppDeck : Str
 def teacherTurnFn (e : Enc) (ag : Agent) : TurnFn := fun myDeck oppDeck g s =>
   teacherTurn e ag.cfg ag.look myDeck.name oppDeck.name (listDet ag myDeck oppDeck) 20 g s
 
+/-! ## 搜索当老师（专家迭代）：网络加推演自我对战，记下决策点
+
+和 AlphaZero 一样，「网络加推演」（`netLookPlan`）比网络自己选得好（第 8 条），所以可以拿它当老师：
+网络学老师的选择，学完的网络加推演当下一轮的老师。
+
+老师和 `netLookPlan` 只差一处：留下哪 `k` 个计划去推演，不是取网络的分最高的 `k` 个，而是按网络自己的概率
+`softmax(scale · 分)` 不放回地抽 `k` 个（Gumbel-top-k：每个分乘 `scale` 再加一个 Gumbel 噪声，取最高的 `k` 个，
+见 Danihelka 等 2022 的 Gumbel AlphaZero）。不这样的话，网络排在第 `k` 名以后的计划永远不会被推演，排错了也改不过来。
+候选计划不多于 `k` 个时全部推演，不抽。最后和 `netLookPlan` 一样选推演的平均最高的。
+
+记下的决策点：全部候选计划的特征、选了第几个，以及推演过的计划在 `lc.worlds` 个世界里的平均胜率（没推演的是 NaN）。 -/
+
+/-- 一个 Gumbel 噪声 `−log(−log u)`，`u` 在 (0, 1) 里均匀（取 53 位） -/
+def gumbel (g : Rng) : Float × Rng :=
+  let (x, g) := g.next
+  let u := ((x >>> 11).toFloat + 0.5) / 9007199254740992.0
+  (-Float.log (-Float.log u), g)
+
+/-- 按 `softmax(scale · xs)` 不放回地抽 `k` 个的位置（Gumbel-top-k），按原来的顺序排好 -/
+def gumbelTopK (k : Nat) (scale : Float) (xs : Array Float) (g : Rng) : Array Nat × Rng := Id.run do
+  let mut g := g
+  let mut ys : Array Float := #[]
+  for x in xs do
+    let (e, g') := gumbel g
+    ys := ys.push (scale * x + e)
+    g := g'
+  return (topK k ys, g)
+
+/-- 专家迭代的老师选一个计划（见上），同时记下决策点 -/
+def expertPlan (cfg : SearchCfg) (lc : LookCfg) (k : Nat) (net : Mlp) (myDeck oppDeck : String)
+    (det : Det) (g : Rng) (s : State) : List Action × State × Eval × Rng × Option Decision := Id.run do
+  let ((d0, ev, _), g) := det g s
+  match findLethalAI d0 with
+  | some l => return (l, d0, ev, g, none)
+  | none =>
+  let (plans, g) := searchPlans ev cfg lc.plans g d0
+  if plans.size ≤ 1 then return ((plans[0]?.map (·.1)).getD [], d0, ev, g, none)
+  let xs := candFeatures net.enc ev myDeck oppDeck (afterStates ev plans d0)
+  let (keep, g) := if k ≥ plans.size then ((List.range plans.size).toArray, g)
+    else gumbelTopK k net.scale (xs.map net.forward) g
+  let mut g := g
+  let mut worlds : Array (State × Eval × Eval × Rng) := #[]
+  for _ in [0:lc.worlds] do
+    let ((d, wev, oev), g') := det g s
+    let (r, g'') := g'.next
+    worlds := worlds.push (d, wev, oev, ⟨r⟩)
+    g := g''
+  let mut best : List Action := []
+  let mut bestV : Int := 0
+  let mut bestI := 0
+  let mut first := true
+  let mut targets : Array Float := Array.replicate plans.size (0.0 / 0.0)
+  for i in keep do
+    let plan := (plans[i]?.map (·.1)).getD []
+    let v := (worlds.map fun (d, wev, oev, r) => replyValue wev oev plan r d).foldl (· + ·) 0
+    targets := targets.set! i (Float.ofInt v / (1e9 * lc.worlds.toFloat))
+    if first || v > bestV then
+      best := plan
+      bestV := v
+      bestI := i
+      first := false
+  let dec : Decision := { state := stateFeatures net.enc ev myDeck oppDeck d0, cands := xs, chosen := bestI, target := targets }
+  return (best, d0, ev, g, some dec)
+
+/-- 专家迭代的老师打完这一回合（和 `teacherTurn` 一样） -/
+def expertTurn (cfg : SearchCfg) (lc : LookCfg) (k : Nat) (net : Mlp) (myDeck oppDeck : String) (det : Det) :
+    Nat → Rng → State → State × Rng × Log × Array Decision
+  | 0, g, s => (s, g, [], #[])
+  | fuel + 1, g, s =>
+    if s.gameOver then (s, g, [], #[])
+    else
+      let (plan, d0, ev, g, dec) := expertPlan cfg lc k net myDeck oppDeck det g s
+      let (s, g, done, again) := execChecked ev plan g s d0 []
+      let ds := match dec with | some d => #[d] | none => #[]
+      if again then
+        let (s, g, more, ds') := expertTurn cfg lc k net myDeck oppDeck det fuel g s
+        (s, g, done ++ more, ds ++ ds')
+      else (s, g, done, ds)
+
+/-- 专家迭代的老师：候选计划、`lin`、补全和推演按 `ag`（比如 `q-look:12:8`）的设置，网络 `net` 抽 `k` 个计划去推演 -/
+def expertTurnFn (ag : Agent) (net : Mlp) (k : Nat) : TurnFn := fun myDeck oppDeck g s =>
+  expertTurn ag.cfg ag.look k net myDeck.name oppDeck.name (listDet ag myDeck oppDeck) 20 g s
+
 /-- 普通的 AI 也当成 `TurnFn`（不记决策点） -/
 def plainTurnFn (ag : Agent) : TurnFn := fun myDeck oppDeck g s =>
   let (s, g, log) := ag.turn myDeck oppDeck g s
