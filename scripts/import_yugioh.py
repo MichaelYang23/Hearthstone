@@ -824,6 +824,16 @@ TRAP_TEMPLATES += [
      r"of the next turn\.",
      lambda m: (".free", f".summonCard .handOrDeck {spell_filter(m)} none")),
 ]
+# "from your Deck" (`SummonFrom.deck`): Reinforce Truth, which cannot be activated after the Battle Phase was entered
+# (`Card.oath`, see `oath_of`).
+DECK_SUMMON = rf"Special Summon 1 {SPELL_LEVEL}{SPELL_WHO} from your Deck\."
+SPELL_TEMPLATES += [(DECK_SUMMON, lambda m: f".summonCard .deck {spell_filter(m)} none")]
+TRAP_TEMPLATES += [(DECK_SUMMON, lambda m: (".free", f".summonCard .deck {spell_filter(m)} none"))]
+# "Banish 1 ... from your hand; draw 2 cards." (`Cost.banish`, chosen like a discard): Cards for Black Feathers.
+SPELL_TEMPLATES += [
+    (rf"Banish (\d+) {SEARCH_WHO} from your hand; draw (\d+) cards?\.",
+     lambda m: (f".draw {m[4]}", f".banish {m[1]} {search_filter(m[2], m[3])}")),
+]
 
 
 # Effect Monsters whose whole text is one trigger effect (`TrigAbility`). Optional "When ...: You can"
@@ -1282,6 +1292,33 @@ def once_per_turn(c: dict) -> tuple[str, bool]:
     return (text[:-len(suffix)], True) if text.endswith(suffix) else (text, False)
 
 
+# "You cannot Special Summon during the turn you activate this card." and the like (`Card.oath`): the restrictions
+# for the turn a card is activated that the model has, which also forbid activating the card once the player has done
+# the thing this turn. Ones with exceptions ("except "Melodious" monsters"), on other things (Setting Spells/Traps,
+# attacking) or only on Normal Summons (Normal Sets allowed) are left out.
+OATH_RE = (r"You cannot (Special Summon(?: monsters)?|conduct your Battle Phase|Normal Summon/Set|Special Summon or "
+           r"conduct your Battle Phase) (?:during )?the turn you activate this card\.")
+OATH_FIELDS = {"Special Summon": ("noSpecial",), "Special Summon monsters": ("noSpecial",),
+               "conduct your Battle Phase": ("noBattle",), "Normal Summon/Set": ("noNormal",),
+               "Special Summon or conduct your Battle Phase": ("noSpecial", "noBattle")}
+OATH_ZH = {"noSpecial": "不能特殊召唤", "noBattle": "不能进行战斗阶段", "noNormal": "不能通常召唤·盖放"}
+
+
+def oath_of(text: str) -> tuple[str, tuple[str, ...]]:
+    """The English text without its one OATH_RE sentence, and the `Oath` fields that sentence sets (the text as it
+    is and no fields without one)."""
+    sents = sentences(text)
+    hits = [x for x in sents if re.fullmatch(OATH_RE, x)]
+    if len(hits) != 1:
+        return text, ()
+    return " ".join(x for x in sents if x != hits[0]), OATH_FIELDS[re.fullmatch(OATH_RE, hits[0])[1]]
+
+
+def oath_lean(fields: tuple[str, ...]) -> str:
+    """The `oath` field of a `Card` (nothing without a restriction)."""
+    return ", oath := { " + ", ".join(f"{k} := true" for k in fields) + " }" if fields else ""
+
+
 def classify_spell(c: dict) -> dict | None:
     """The `Effect`, the `Cost` and the `Aura`s of a spell the model can express exactly, or None."""
     templates = {"Normal": SPELL_TEMPLATES, "Quick-Play": SPELL_TEMPLATES, "Equip": EQUIP_TEMPLATES,
@@ -1289,13 +1326,14 @@ def classify_spell(c: dict) -> dict | None:
     if c["cardType"] != "Spell" or c.get("property") not in templates:
         return None
     text, once = once_per_turn(c)
+    text, oath = oath_of(text)
     r = match_template(templates[c["property"]], text)
     if r is None:
         return None
     if isinstance(r, dict):
-        return dict(r, once=once)
+        return dict(r, once=once, oath=oath)
     t = as_tuple(r)
-    return {"effect": t[0], "cost": t[1] if len(t) > 1 else None, "once": once}
+    return {"effect": t[0], "cost": t[1] if len(t) > 1 else None, "once": once, "oath": oath}
 
 
 def classify_trap(c: dict) -> dict | None:
@@ -1305,12 +1343,13 @@ def classify_trap(c: dict) -> dict | None:
     if c["cardType"] != "Trap" or c.get("property") not in templates:
         return None
     text, once = once_per_turn(c)
+    text, oath = oath_of(text)
     r = match_template(templates[c["property"]], text)
     if r is None:
         return None
     if isinstance(r, dict):
-        return dict(r, once=once)
-    return {"trigger": r[0], "effect": r[1], "cost": r[2] if len(r) > 2 else None, "once": once}
+        return dict(r, once=once, oath=oath)
+    return {"trigger": r[0], "effect": r[1], "cost": r[2] if len(r) > 2 else None, "once": once, "oath": oath}
 
 
 def paren(x: str) -> str:
@@ -1576,7 +1615,7 @@ def render_lean(header: dict, monsters: list, extras: list, spells: list, traps:
                 f"/-- {card_doc(c, kind_zh(c))} -/",
                 f"def {ident} : Card :=",
                 f'  {{ name := {json.dumps(zh_name(c), ensure_ascii=False)}, kind := {render(c, r)}{series_field(c)}'
-                + (", once := true" if r["once"] else "") + " }",
+                + (", once := true" if r["once"] else "") + oath_lean(r["oath"]) + " }",
                 "",
             ]
 
@@ -1671,14 +1710,15 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
          f'{c["atk"]}' if extra_of(c) == "Link" else f'{c["atk"]} / {c["def"]}', code(kl),
          ability_doc(c, r).removeprefix(" · ")) for c, (r, kl) in extras])
     out += ["", "### 魔法卡", ""]
-    out += table(("卡名", "英文名", "种类", "`Effect`", "代价", "持续效果", "1 回合 1 张"), [
+    out += table(("卡名", "英文名", "种类", "`Effect`", "代价", "持续效果", "1 回合 1 张", "发动的回合"), [
         (zh_name(c), c["name"]["en"], SPELL_ZH[c["property"]], code(r["effect"]), code(r.get("cost")),
-         "<br>".join(code(a) for a in r.get("auras", [])), "是" if r["once"] else "") for c, r in spells])
+         "<br>".join(code(a) for a in r.get("auras", [])), "是" if r["once"] else "",
+         "、".join(OATH_ZH[k] for k in r["oath"])) for c, r in spells])
     out += ["", "### 陷阱卡", ""]
-    out += table(("卡名", "英文名", "种类", "时点", "`Effect`", "代价", "持续效果", "1 回合 1 张"), [
+    out += table(("卡名", "英文名", "种类", "时点", "`Effect`", "代价", "持续效果", "1 回合 1 张", "发动的回合"), [
         (zh_name(c), c["name"]["en"], TRAP_ZH[c["property"]], trigger_zh(r["trigger"]),
          code(r["effect"]), code(r.get("cost")), "<br>".join(code(a) for a in r.get("auras", [])),
-         "是" if r["once"] else "")
+         "是" if r["once"] else "", "、".join(OATH_ZH[k] for k in r["oath"]))
         for c, r in traps])
     out += [
         "",

@@ -2477,4 +2477,111 @@ theorem puzzle72_wrong_order :
     ((puzzle72 [potOfGreed, potOfGreed] 3000).run [.activate 1 (some (.grave .mine 1)) [1, 2]]).isNone := by
   decide
 
+/-! # 第二十二部分：「发动的回合，自己不能……」
+
+黑羽之宝札（从手卡把 1 只「黑羽」怪兽除外发动。抽 2 张卡。这张卡发动的回合，自己不能把怪兽特殊召唤）、
+休战增援（从卡组把 1 只 2 星以下的战士族怪兽特殊召唤。这张卡发动的回合，自己不能进行战斗阶段）
+这样的限制（`Card.oath`）有两面：
+
+* 这回合**已经**特殊召唤过（进入过战斗阶段）的话，这张卡不能发动（`State.oath_no_activate`）；
+* 发动之后，这回合不能再特殊召唤（进入战斗阶段）（`State.activateFrom_swear`、`State.reborn_noSpecial`、
+  `State.extraSummon_noSpecial`、`State.toBattle_noBattle`）。
+
+发动被无效的话，这个限制也不算（`State.resolveBody_negated_oath`）。对手在自己的回合发动休战增援不受影响：
+不能进行战斗阶段的是发动的玩家「自己」的回合。 -/
+
+/-! ## 残局 73：先抽卡，还是先苏生
+
+手卡是黑羽之宝札、黑羽-东云之东风（暗属性鸟兽族 4 星调整，700 攻）和死者苏生；墓地里有多隆（900 攻），
+卡组从上往下是火炎地狱（给对手 1000 伤害，自己受到 500 伤害）和另一只黑羽-东云之东风。对手 1700 基本分，场上什么都没有。
+
+死者苏生叫多隆、通常召唤黑羽-东云之东风，一共只有 900 + 700 = 1600；苏生之后黑羽之宝札就不能发动了。
+先发动黑羽之宝札：除外手卡的黑羽-东云之东风，抽到火炎地狱和另一只，1000 + 700 = 1700。这之后死者苏生不能发动。
+没有这个限制的话（假想的卡）可以全都用上，打出 2600。 -/
+
+/-- 黑羽-东云之东风（Blackwing - Kochi the Daybreak）· 调整·效果怪兽 · 密码 41902352
+
+特殊召唤的这张卡不能作为同调素材。
+
+导入不了（模型没有这种限制），这里照着它的数值写：残局 73 里没有同调召唤，用不到它的效果。
+差分测试把它当作真卡（`DiffTest.standIns`）。 -/
+def kochiTheDaybreak : Card :=
+  { name := "黑羽-东云之东风",
+    kind := .monster { level := 4, atk := 700, dfn := 1500, race := .wingedBeast, attr := .dark, tuner := true },
+    series := ["Blackwing"] }
+
+def puzzle73 (feathers : Card) (lp : Nat) (oppST : List SetCard := []) (oppHand : List Card := []) : State :=
+  State.setup { hand := [feathers, kochiTheDaybreak, monsterReborn], grave := [doron],
+                deck := [tremendousFire, kochiTheDaybreak] }
+    { lp, spellTraps := oppST, hand := oppHand }
+
+/-- 黑羽之宝札除外黑羽-东云之东风，抽 2 张；火炎地狱；通常召唤抽到的另一只，直接攻击 -/
+theorem puzzle73_line :
+    (puzzle73 cardsForBlackFeathers 1700).isLethal [.activate 0 none [0], .pass, .pass, .activate 1 none, .pass, .pass,
+      .summon 1 [], .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by
+  decide
+
+theorem puzzle73_wins : (puzzle73 cardsForBlackFeathers 1700).Wins := by decide +kernel
+
+theorem puzzle73_lp1701 : ¬ (puzzle73 cardsForBlackFeathers 1701).Wins := by decide +kernel
+
+/-- 黑羽之宝札结算之后：黑羽-东云之东风除外了，记下了限制，死者苏生不能发动 -/
+theorem puzzle73_after :
+    ((puzzle73 cardsForBlackFeathers 1700).run [.activate 0 none [0], .pass, .pass]).map
+      (fun s => (s.me.hand.map Card.name, s.me.banished.map Card.name, s.me.oaths,
+        (s.step (.activate 0 (some (.grave .mine 0)))).isSome)) =
+      some (["死者苏生", "火炎地狱", "黑羽-东云之东风"], ["黑羽-东云之东风"], [{ noSpecial := true }], false) := by decide
+
+/-- 先用死者苏生特殊召唤的话，黑羽之宝札不能发动 -/
+theorem puzzle73_reborn_first :
+    ((puzzle73 cardsForBlackFeathers 1700).run [.activate 2 (some (.grave .mine 0)), .pass, .pass]).map
+      (fun s => (s.me.monsters.map Monster.name, s.me.specialSummoned, (s.step (.activate 0 none [0])).isSome)) =
+      some (["多隆"], true, false) := by decide
+
+/-- 没有「不能特殊召唤」的假想的黑羽之宝札：抽卡之后还能苏生，1000 + 900 + 700 = 2600 -/
+theorem puzzle73_no_oath : (puzzle73 { cardsForBlackFeathers with oath := {} } 2600).Wins := by decide +kernel
+
+/-- 对手用魔法干扰阵把黑羽之宝札无效的话（作为代价除外的黑羽-东云之东风回不来），限制不算，死者苏生可以发动 -/
+theorem puzzle73_negated :
+    ((puzzle73 cardsForBlackFeathers 1700 [magicJammer.toSet] [doron]).run
+      [.activate 0 none [0], .activateSet 0 none [0], .pass, .pass]).map
+      (fun s => (s.me.banished.map Card.name, s.me.oaths, s.me.locked,
+        (s.step (.activate 0 (some (.grave .mine 0)))).isSome)) =
+      some (["黑羽-东云之东风"], [], [], true) := by decide
+
+/-! ## 残局 74：休战增援的代价
+
+自己场上有加农炮兵（1400 攻。解放自己 1 只怪兽才能发动：给对手 500 伤害），盖着休战增援；
+卡组里有暗影战士（战士族 2 星，800 攻）。对手 1900 基本分，场上什么都没有。
+
+休战增援能多叫一只怪兽，但是发动的回合不能进行战斗阶段：只能解放两只给 1000 伤害。
+不发动它：加农炮兵直接攻击 1400，主要阶段 2 解放自己 500，一共 1900。战斗阶段之后休战增援就不能发动了。
+没有这个限制的话（假想的卡）：两只直接攻击 2200，再解放两只 1000，一共 3200。 -/
+
+def puzzle74 (truth : Card) (lp : Nat) : State :=
+  State.setup { monsters := [cannonSoldier.toMonster], spellTraps := [truth.toSet], deck := [kageningen] } { lp }
+
+/-- 加农炮兵直接攻击；主要阶段 2 解放自己，给 500 伤害 -/
+theorem puzzle74_line :
+    (puzzle74 reinforceTruth 1900).isLethal [.toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass,
+      .toMain2, .ignite 0 [0] none, .pass, .pass] = true := by decide
+
+theorem puzzle74_wins : (puzzle74 reinforceTruth 1900).Wins := by decide +kernel
+
+theorem puzzle74_lp1901 : ¬ (puzzle74 reinforceTruth 1901).Wins := by decide +kernel
+
+/-- 休战增援叫出暗影战士之后，不能进入战斗阶段 -/
+theorem puzzle74_no_battle :
+    ((puzzle74 reinforceTruth 1900).run [.activateSet 0 none, .pass, .pass, .choose (some (.deck 0 false))]).map
+      (fun s => (s.me.monsters.map Monster.name, s.me.oaths, (s.step .toBattle).isSome)) =
+      some (["加农炮兵", "暗影战士"], [{ noBattle := true }], false) := by decide
+
+/-- 进入过战斗阶段的话，主要阶段 2 不能发动休战增援 -/
+theorem puzzle74_after_battle :
+    ((puzzle74 reinforceTruth 1900).run [.toBattle, .pass, .pass, .toMain2]).map
+      (fun s => (s.step (.activateSet 0 none)).isSome) = some false := by decide
+
+/-- 没有「不能进行战斗阶段」的假想的休战增援：1400 + 800 + 500 + 500 = 3200 -/
+theorem puzzle74_no_oath : (puzzle74 { reinforceTruth with oath := {} } 3200).Wins := by decide +kernel
+
 end YuGiOh.Puzzles

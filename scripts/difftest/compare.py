@@ -118,6 +118,8 @@ def position_script(ctx: Context, s: dict) -> tuple[str, int, dict[int, tuple[in
         pl = s[side]
         if pl["normalSummoned"]:
             raise Unsupported("a player has already Normal Summoned")
+        if pl.get("specialSummoned") or pl.get("oaths"):
+            raise Unsupported("a player has already Special Summoned or is under an activation-turn restriction")
         out.append(f"Debug.SetPlayerInfo({p}, {pl['lp']}, 0, 0)")
         for n in pl["hand"]:
             add(ctx.code(n), p, p, "LOCATION_HAND", 0, "POS_FACEDOWN")
@@ -651,7 +653,8 @@ class Run:
             hand_after.pop(a["idx"])
         if k in ("activate", "activateSet") and a["discard"]:
             gone = [hand_after[i] for i in a["discard"]]
-            self.plan.append({"what": "discard cost", "refs": [("code", self.ctx.code(n), p, HAND) for n in gone]})
+            # discarded, or banished (`Cost.banish`: no card with that cost also targets the GY)
+            self.plan.append({"what": "hand cost", "refs": [("code", self.ctx.code(n), p, HAND) for n in gone]})
             hand_after = [n for i, n in enumerate(hand_after) if i not in a["discard"]]
             grave_after[side] += gone
         if k in ("summon", "set") and a["tributes"]:

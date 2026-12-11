@@ -98,7 +98,8 @@ def Player.toJson (s : State) (side : Side) : Json :=
     ("banished", names p.banished), ("extra", names p.extra),
     ("monsters", Json.arr (p.monsters.map (Monster.toJson s side)).toArray),
     ("spellTraps", Json.arr (p.spellTraps.map SetCard.toJson).toArray),
-    ("normalSummoned", js p.normalSummoned)]
+    ("normalSummoned", js p.normalSummoned), ("specialSummoned", js p.specialSummoned),
+    ("oaths", js p.oaths.length)]
 
 def Link.toJson (l : Link) : Json :=
   Json.mkObj [("who", Side.toJson l.who), ("card", match l.card with | some c => js c.name | none => Json.null),

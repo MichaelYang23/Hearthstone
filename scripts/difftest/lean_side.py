@@ -63,13 +63,16 @@ class LeanSide:
 
 
 def card_codes(known: set[int] | None = None,
-               path: Path = ROOT / "YuGiOh" / "RealCards.lean") -> dict[str, int]:
+               paths: tuple[Path, ...] = (ROOT / "YuGiOh" / "RealCards.lean", ROOT / "YuGiOh" / "Puzzles.lean"),
+               ) -> dict[str, int]:
     """Card name -> passcode, read from the doc comments of RealCards.lean (`... · 密码 NNN ...`) and the
-    `name := "..."` that follows each of them. A card with several passcodes (`密码 36996508 / 46986414`) gets
+    `name := "..."` that follows each of them; Puzzles.lean has a few such comments too, on the real cards it
+    writes out itself (`DiffTest.standIns`). A card with several passcodes (`密码 36996508 / 46986414`) gets
     the first one in `known` (the codes of the card database), if given."""
     out: dict[str, int] = {}
     codes: list[int] = []
-    for line in path.read_text(encoding="utf-8").splitlines():
+    lines = [line for path in paths for line in path.read_text(encoding="utf-8").splitlines()]
+    for line in lines:
         m = re.search(r"密码 (\d+(?: / \d+)*)", line)
         if m:
             codes = [int(c) for c in m.group(1).split(" / ")]

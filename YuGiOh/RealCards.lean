@@ -15,8 +15,8 @@ import YuGiOh.Basic
 * 效果是一个起动效果（`IgnAbility`）的效果怪兽：20 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……）；
 * 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：8 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
 * 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：71 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
-* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：98 张（通常、速攻、永续、装备、场地魔法）；
-* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：22 张（通常、反击、永续陷阱）。
+* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：99 张（通常、速攻、永续、装备、场地魔法）；
+* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：23 张（通常、反击、永续陷阱）。
 
 手坑、诱发效果、起动效果、诱发即时效果、魔法和陷阱要求英文效果文本**整段**符合一个模板（比如「Draw 2 cards.」）。
 每张卡的标识符由英文名转成驼峰式，`name` 字段是中文名。完整的统计见 `data/yugioh/COVERAGE.md`。
@@ -4361,6 +4361,14 @@ A FIRE monster equipped with this card increases its ATK by 400 points and decre
 def burningSpear : Card :=
   { name := "灼热之枪", kind := .spell .equip (.attach { attrs := [.fire] }) (auras := [.stats {} 400 0 0 200]), series := ["Attribute Booster"] }
 
+/-- 黑羽之宝札（Cards for Black Feathers）· 通常魔法 · 密码 4168871
+
+从手卡把1只名字带有「黑羽」的怪兽从游戏中除外发动。从自己卡组抽2张卡。这张卡发动的回合，自己不能把怪兽特殊召唤。「黑羽之宝札」在1回合只能发动1张。
+
+Banish 1 "Blackwing" monster from your hand; draw 2 cards. You cannot Special Summon during the turn you activate this card. You can only activate 1 "Cards for Black Feathers" per turn. -/
+def cardsForBlackFeathers : Card :=
+  { name := "黑羽之宝札", kind := .spell .normal (.draw 2) (cost := .banish 1 { series := some "Blackwing" }), series := ["Treasure Cards"], once := true, oath := { noSpecial := true } }
+
 /-- 宇宙旋风（Cosmic Cyclone）· 速攻魔法 · 密码 8267140
 
 ①：支付1000基本分，以场上1张魔法·陷阱卡为对象才能发动。那张卡除外。
@@ -5160,6 +5168,15 @@ def pullingTheRug : Card :=
 When your opponent activates a monster effect: Your opponent draws 1 card, also negate the activation, and if you do, destroy it. -/
 def recallCard : Card :=
   { name := "无偿交换", kind := .trap .counter (.monsterEffect true) (.negateActivation true) }
+
+/-- 休战增援（Reinforce Truth）· 通常陷阱 · 密码 10118318
+
+这张卡发动的回合，自己不能进行战斗阶段。
+①：从卡组把1只2星以下的战士族怪兽特殊召唤。
+
+Special Summon 1 Level 2 or lower Warrior-Type monster from your Deck. You cannot conduct your Battle Phase the turn you activate this card. -/
+def reinforceTruth : Card :=
+  { name := "休战增援", kind := .trap .normal .free (.summonCard .deck { races := [.warrior], maxLevel := 2 } none), oath := { noBattle := true } }
 
 /-- 炸裂装甲（Sakuretsu Armor）· 通常陷阱 · 密码 56120475
 
@@ -6125,6 +6142,7 @@ def spells : List Card := [
   bookOfSecretArts,
   brokenBambooSword,
   burningSpear,
+  cardsForBlackFeathers,
   cosmicCyclone,
   darkEnergy,
   darkHole,
@@ -6227,6 +6245,7 @@ def traps : List Card := [
   negateAttack,
   pullingTheRug,
   recallCard,
+  reinforceTruth,
   sakuretsuArmor,
   sevenToolsOfTheBandit,
   shadowSpell,

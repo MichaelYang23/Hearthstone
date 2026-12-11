@@ -87,10 +87,15 @@ elab "#difftest_collect_cases" : command => do
 def realCardList : List Card :=
   RealCards.monsters ++ RealCards.extraMonsters ++ RealCards.spells ++ RealCards.traps
 
+/-- 导入不了、但在残局里照着数值写出来的真卡（文档注释里写着密码）：用到它们的残局用不到它们的效果，
+ygopro 里放真卡比较 -/
+def standIns : List Card := [Puzzles.kochiTheDaybreak]
+
 /-- 局面里不是真卡的卡的名字：残局里假想的卡（比如去掉了「1 回合 1 次」的游击风筝），ygopro 里没有它们 -/
 def fakeCards (s : State) : List String :=
-  let fake (c : Card) := !realCardList.contains c
-  let fakeMonster (m : Monster) := !realCardList.any fun c => c.name == m.name && c.kind == .monster m.spec
+  let real := realCardList ++ standIns
+  let fake (c : Card) := !real.contains c
+  let fakeMonster (m : Monster) := !real.any fun c => c.name == m.name && c.kind == .monster m.spec
   let side (p : Player) :=
     ((p.hand ++ p.deck ++ p.grave ++ p.banished ++ p.extra ++ p.spellTraps.map (·.card)).filter fake).map (·.name) ++
       (p.monsters.filter fakeMonster).map (·.name)

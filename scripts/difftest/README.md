@@ -45,21 +45,22 @@ ygopro-core 是 MIT 许可证。卡片脚本 [ygopro-scripts](https://github.com
 
 | 文件 | 内容 |
 |---|---|
-| `DiffTest/Cases.lean` | 编译时用元程序遍历 `YuGiOh.Puzzles` 里名字以 `puzzle` 开头的定理，把其中出现的每个 `State.run s as`、`State.isLethal s as`、`State.Wins s`、`State.hasWin s`（`s`、`as` 不含变量）收集成一个用例：初始局面和打法。新加的残局不用另外登记。`fakeCards` 找出局面里不在 `RealCards.lean` 里的假想卡（比如去掉了「1 回合 1 次」的游击风筝），这样的用例不比较 |
+| `DiffTest/Cases.lean` | 编译时用元程序遍历 `YuGiOh.Puzzles` 里名字以 `puzzle` 开头的定理，把其中出现的每个 `State.run s as`、`State.isLethal s as`、`State.Wins s`、`State.hasWin s`（`s`、`as` 不含变量）收集成一个用例：初始局面和打法。新加的残局不用另外登记。`fakeCards` 找出局面里不在 `RealCards.lean` 里的假想卡（比如去掉了「1 回合 1 次」的游击风筝），这样的用例不比较；`standIns` 是导入不了、在残局里照着数值写出来的真卡（黑羽-东云之东风，残局里用不到它的效果），当作真卡比较 |
 | `DiffTest/Json.lean` | 局面、动作转成 JSON；局面里带上所有合法动作（`candidates` 里 `step` 成功的那些） |
 | `DiffTest/Main.lean` | `ygodiff`：一行一个 JSON 命令（`cases`、`load`、`step`、`line`、`back`） |
 | `scripts/difftest/setup.sh` | 下载、编译 ygopro-core 和 Lua，下载脚本和卡片数据库 |
 | `scripts/difftest/ocg.py` | 用 `ctypes` 调用 `libocgcore.so`：建立对局、读引擎发出的消息、回答引擎的问题、查询场上的卡 |
-| `scripts/difftest/lean_side.py` | 启动 `ygodiff` 并收发 JSON；从 `RealCards.lean` 的注释里读出卡名对应的密码 |
+| `scripts/difftest/lean_side.py` | 启动 `ygodiff` 并收发 JSON；从 `RealCards.lean`（和 `Puzzles.lean` 里的 `standIns`）的注释里读出卡名对应的密码 |
 | `scripts/difftest/compare.py` | 比较程序 |
 
 ## 怎么比
 
 1. **摆局面**：Lean 的初始局面写成一段 Lua（`Debug.AddCard` 等），在 ygopro 里摆出同样的手卡、卡组（顺序一样，
    ygopro 不洗卡组）、墓地、额外卡组、场上的怪兽（表示形式、超量素材）、魔法陷阱卡（盖放或表侧表示、装备对象）。
-   这回合特殊召唤的怪兽在 ygopro 里加上「不能改变表示形式」。已经通常召唤过、已经攻击过的局面不比较。
+   这回合特殊召唤的怪兽在 ygopro 里加上「不能改变表示形式」。已经通常召唤过、已经攻击过、已经特殊召唤过或者有「发动的回合，
+   自己不能……」的限制的局面不比较（ygopro 里摆不出这回合做过的事）。
 2. **翻译动作**：Lean 的每个动作翻译成对 ygopro 问题的回答：召唤、发动、攻击是对 `SELECT_IDLECMD`、`SELECT_BATTLECMD`、
-   `SELECT_CHAIN` 的回答；解放、丢弃、对象、结算时选卡、融合素材按 Lean 动作里的编号找到 ygopro 里对应的卡来回答；
+   `SELECT_CHAIN` 的回答；解放、丢弃（或者除外）手卡的代价、对象、结算时选卡、融合素材按 Lean 动作里的编号找到 ygopro 里对应的卡来回答；
    放在哪一格、攻击还是守备表示也照 Lean 的来。
 3. **比较选项**：两边对同一个问题时，比较行动的一方能做的事（按「做什么、哪张卡」比较）。
 4. **比较场面**：两边都停在开放状态（没有连锁、没有响应窗口、回合玩家可以自由行动）时，比较基本分、手卡、卡组、
