@@ -627,7 +627,7 @@ theorem State.ignite_mem {s x : State} {i : Nat} {ts : List Nat} {t : Option Tar
             refine List.mem_flatMap.2 ⟨i, List.mem_range.2 hi, ?_⟩
             rw [hm]
             simp only [hg]
-            refine List.mem_flatMap.2 ⟨ts, State.mem_ignChoices hm hok.2, ?_⟩
+            refine List.mem_flatMap.2 ⟨ts, State.mem_ignChoices hm hok.1.2, ?_⟩
             cases hte : g.effect.targeted with
             | true =>
               simp only [↓reduceIte]

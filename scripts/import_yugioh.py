@@ -826,7 +826,7 @@ TRAP_TEMPLATES += [
 ]
 # "from your Deck" (`SummonFrom.deck`): Reinforce Truth, which cannot be activated after the Battle Phase was entered
 # (`Card.oath`, see `oath_of`).
-DECK_SUMMON = rf"Special Summon 1 {SPELL_LEVEL}{SPELL_WHO} from your Deck\."
+DECK_SUMMON = rf"Special Summon 1 {SPELL_LEVEL}{SPELL_WHO} from (?:your|the) Deck\."
 SPELL_TEMPLATES += [(DECK_SUMMON, lambda m: f".summonCard .deck {spell_filter(m)} none")]
 TRAP_TEMPLATES += [(DECK_SUMMON, lambda m: (".free", f".summonCard .deck {spell_filter(m)} none"))]
 # "Banish 1 ... from your hand; draw 2 cards." (`Cost.banish`, chosen like a discard): Cards for Black Feathers.
@@ -939,7 +939,7 @@ MONSTER_TRIGGER_TEMPLATES = [
 
 
 def ign(effect: str, cost: str = ".none", once: bool = False, no_attack: bool = False) -> dict:
-    return {"effect": effect, "cost": cost, "once": once, "nameOnce": False, "noAttack": no_attack}
+    return {"effect": effect, "cost": cost, "once": once, "nameOnce": False, "noAttack": no_attack, "oath": ()}
 
 
 def tribute_cost(n: str, who: str) -> str:
@@ -987,6 +987,9 @@ IGNITION_TEMPLATES = [
     # Without a cost these must be "Once per turn" or once per turn by name (checked in `classify_monster`).
     (ONCE + rf"You can add 1 {SEARCH_WHO} from your Deck to your hand{EXCEPT}\.",
      lambda m: ign(f".trig (.search {search_filter(m[2], m[3], **excepts(m))} false)", once=bool(m[1]))),
+    # Mozarta the Melodious Maestra, Aquaactress Guppy.
+    (ONCE + rf"You can Special Summon 1 {MON_WHO}monster from your hand\.",
+     lambda m: ign(f".trig (.summonCard .hand {card_filter(m[2])} none)", once=bool(m[1]))),
     (ONCE + r"You can target 1 Spell/Trap(?: Card)? on the field" + DESTROY_TARGET,
      lambda m: ign(".trig .destroySpellTrap", once=bool(m[1]))),
     (ONCE + r"You can target 1 monster on the field" + DESTROY_TARGET,
@@ -1234,9 +1237,12 @@ def classify_monster(c: dict) -> tuple[list[str], tuple[str, str] | None, dict |
         hand = match_template(HAND_TRAP_TEMPLATES, text)
         if hand:
             return ([], hand, None, None, None) if not hard else None
-        g = match_template(IGNITION_TEMPLATES, text)
+        # "You cannot Special Summon ... the turn you activate this effect" (`IgnAbility.oath`): only with an
+        # ignition effect (the only effect left in the text).
+        rest, oath = oath_of(text, "effect")
+        g = match_template(IGNITION_TEMPLATES, rest)
         if g:
-            g = dict(g, nameOnce=hard)
+            g = dict(g, nameOnce=hard, oath=oath)
             # `IgnAbility.ok`: without a Tribute cost it must be once per turn.
             return ([], None, None, g, None) if g["once"] or hard or g["cost"] != ".none" else None
         q = match_template(QUICK_TEMPLATES, text)
@@ -1284,39 +1290,69 @@ def as_tuple(x) -> tuple:
     return x if isinstance(x, tuple) else (x,)
 
 
-def once_per_turn(c: dict) -> tuple[str, bool]:
-    """The English text without a closing `You can only activate 1 "<this card>" per turn.`, and whether
-    it had one (`Card.once`: the hard once per turn of a Spell or Trap, by its own name)."""
-    text = c.get("text", {}).get("en", "")
+def once_per_turn(c: dict, text: str) -> tuple[str, bool]:
+    """The English text `text` of `c` without a closing `You can only activate 1 "<this card>" per turn.`, and
+    whether it had one (`Card.once`: the hard once per turn of a Spell or Trap, by its own name)."""
     suffix = f' You can only activate 1 "{c["name"]["en"]}" per turn.'
     return (text[:-len(suffix)], True) if text.endswith(suffix) else (text, False)
 
 
-# "You cannot Special Summon during the turn you activate this card." and the like (`Card.oath`): the restrictions
-# for the turn a card is activated that the model has, which also forbid activating the card once the player has done
-# the thing this turn. Ones with exceptions ("except "Melodious" monsters"), on other things (Setting Spells/Traps,
-# attacking) or only on Normal Summons (Normal Sets allowed) are left out.
+# "You cannot Special Summon during the turn you activate this card." and the like (`Card.oath`, and
+# `IgnAbility.oath` for "this effect" of a monster): the restrictions for the turn a card or an effect is activated
+# that the model has, which also forbid activating it once the player has done the thing this turn.
+# "You cannot Special Summon monsters the turn you activate this card, except "Melodious" monsters." (`Oath.spExcept`):
+# only the other monsters cannot be Special Summoned (an archetype, an Attribute or Types, like the `CardFilter` of a
+# summon). Ones with other exceptions ("from the Extra Deck", "except by Xyz Summon", "except monsters that cannot be
+# Normal Summoned"), on other things (Setting Spells/Traps, attacking) or only on Normal Summons (Normal Sets allowed)
+# are left out.
 OATH_RE = (r"You cannot (Special Summon(?: monsters)?|conduct your Battle Phase|Normal Summon/Set|Special Summon or "
-           r"conduct your Battle Phase) (?:during )?the turn you activate this card\.")
+           r"conduct your Battle Phase) (?:during )?the turn you activate this (card|effect)\.")
+OATH_EXCEPT_RE = (rf"You cannot Special Summon(?: (?:any |other )?monsters)? (?:during )?the turn you activate this "
+                  rf"(card|effect), except (?:for )?((?:{ATTR_RE} )?(?:{RACES_RE})?{SERIES_RE}) ?monsters\.")
 OATH_FIELDS = {"Special Summon": ("noSpecial",), "Special Summon monsters": ("noSpecial",),
                "conduct your Battle Phase": ("noBattle",), "Normal Summon/Set": ("noNormal",),
                "Special Summon or conduct your Battle Phase": ("noSpecial", "noBattle")}
 OATH_ZH = {"noSpecial": "不能特殊召唤", "noBattle": "不能进行战斗阶段", "noNormal": "不能通常召唤·盖放"}
 
 
-def oath_of(text: str) -> tuple[str, tuple[str, ...]]:
-    """The English text without its one OATH_RE sentence, and the `Oath` fields that sentence sets (the text as it
-    is and no fields without one)."""
+def oath_of(text: str, what: str = "card") -> tuple[str, tuple[tuple[str, str], ...]]:
+    """The English text without its one oath sentence ("... the turn you activate this `what`"), and the `Oath`
+    fields that sentence sets as (field, Lean value) pairs (the text as it is and no fields without one)."""
     sents = sentences(text)
-    hits = [x for x in sents if re.fullmatch(OATH_RE, x)]
-    if len(hits) != 1:
+    hits = [(x, m) for x in sents if (m := re.fullmatch(OATH_RE, x) or re.fullmatch(OATH_EXCEPT_RE, x))]
+    if len(hits) != 1 or hits[0][1][2 if hits[0][1].re.pattern == OATH_RE else 1] != what:
         return text, ()
-    return " ".join(x for x in sents if x != hits[0]), OATH_FIELDS[re.fullmatch(OATH_RE, hits[0])[1]]
+    x, m = hits[0]
+    if m.re.pattern == OATH_RE:
+        fields = tuple((k, "true") for k in OATH_FIELDS[m[1]])
+    else:
+        try:
+            fields = (("noSpecial", "true"), ("spExcept", f"some {card_filter(m[2])}"))
+        except Unsupported:
+            return text, ()
+    return " ".join(y for y in sents if y != x), fields
 
 
-def oath_lean(fields: tuple[str, ...]) -> str:
-    """The `oath` field of a `Card` (nothing without a restriction)."""
-    return ", oath := { " + ", ".join(f"{k} := true" for k in fields) + " }" if fields else ""
+def oath_lean(fields: tuple[tuple[str, str], ...]) -> str:
+    """The `oath` field of a `Card` or an `IgnAbility` (nothing without a restriction)."""
+    return ", oath := { " + ", ".join(f"{k} := {v}" for k, v in fields) + " }" if fields else ""
+
+
+def oath_zh(fields: tuple[tuple[str, str], ...]) -> str:
+    """The restrictions of an oath for COVERAGE.md."""
+    exc = dict(fields).get("spExcept")
+    return "、".join(OATH_ZH[k] + (f"（除了 `{exc.removeprefix('some ')}` 以外）" if k == "noSpecial" and exc else "")
+                    for k, _ in fields if k in OATH_ZH)
+
+
+# "If you control no monsters: ..." (`Card.ifNoMonsters`): a Spell that can only be activated while its controller
+# has no monster on the field (not checked again on resolution). 1st Movement Solo, Unexpected Dai.
+NO_MONSTERS = "If you control no monsters: "
+
+
+def cond_of(text: str) -> tuple[str, bool]:
+    """The English text without a leading NO_MONSTERS, and whether it had one."""
+    return (text.removeprefix(NO_MONSTERS), True) if text.startswith(NO_MONSTERS) else (text, False)
 
 
 def classify_spell(c: dict) -> dict | None:
@@ -1325,15 +1361,16 @@ def classify_spell(c: dict) -> dict | None:
                  "Field": FIELD_TEMPLATES, "Continuous": CONTINUOUS_SPELL_TEMPLATES}
     if c["cardType"] != "Spell" or c.get("property") not in templates:
         return None
-    text, once = once_per_turn(c)
-    text, oath = oath_of(text)
+    text, oath = oath_of(c.get("text", {}).get("en", ""))
+    text, once = once_per_turn(c, text)
+    text, cond = cond_of(text) if c["property"] in ("Normal", "Quick-Play") else (text, False)
     r = match_template(templates[c["property"]], text)
     if r is None:
         return None
     if isinstance(r, dict):
-        return dict(r, once=once, oath=oath)
+        return dict(r, once=once, oath=oath, cond=cond)
     t = as_tuple(r)
-    return {"effect": t[0], "cost": t[1] if len(t) > 1 else None, "once": once, "oath": oath}
+    return {"effect": t[0], "cost": t[1] if len(t) > 1 else None, "once": once, "oath": oath, "cond": cond}
 
 
 def classify_trap(c: dict) -> dict | None:
@@ -1342,14 +1379,15 @@ def classify_trap(c: dict) -> dict | None:
                  "Continuous": CONTINUOUS_TRAP_TEMPLATES}
     if c["cardType"] != "Trap" or c.get("property") not in templates:
         return None
-    text, once = once_per_turn(c)
-    text, oath = oath_of(text)
+    text, oath = oath_of(c.get("text", {}).get("en", ""))
+    text, once = once_per_turn(c, text)
     r = match_template(templates[c["property"]], text)
     if r is None:
         return None
     if isinstance(r, dict):
-        return dict(r, once=once, oath=oath)
-    return {"trigger": r[0], "effect": r[1], "cost": r[2] if len(r) > 2 else None, "once": once, "oath": oath}
+        return dict(r, once=once, oath=oath, cond=False)
+    return {"trigger": r[0], "effect": r[1], "cost": r[2] if len(r) > 2 else None, "once": once, "oath": oath,
+            "cond": False}
 
 
 def paren(x: str) -> str:
@@ -1426,7 +1464,8 @@ def lean_trig(t: dict) -> str:
 def lean_ign(g: dict) -> str:
     """The `IgnAbility` as a Lean structure instance."""
     return (f'{{ effect := {g["effect"]}' + (f', cost := {g["cost"]}' if g["cost"] != ".none" else "")
-            + "".join(f", {k} := true" for k in ("once", "nameOnce", "noAttack") if g[k]) + " }")
+            + "".join(f", {k} := true" for k in ("once", "nameOnce", "noAttack") if g[k]) + oath_lean(g["oath"])
+            + " }")
 
 
 def lean_quick(q: dict) -> str:
@@ -1615,7 +1654,8 @@ def render_lean(header: dict, monsters: list, extras: list, spells: list, traps:
                 f"/-- {card_doc(c, kind_zh(c))} -/",
                 f"def {ident} : Card :=",
                 f'  {{ name := {json.dumps(zh_name(c), ensure_ascii=False)}, kind := {render(c, r)}{series_field(c)}'
-                + (", once := true" if r["once"] else "") + oath_lean(r["oath"]) + " }",
+                + (", once := true" if r["once"] else "") + oath_lean(r["oath"])
+                + (", ifNoMonsters := true" if r["cond"] else "") + " }",
                 "",
             ]
 
@@ -1689,9 +1729,10 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
          "是" if t["canMiss"] else "")
         for c, t in trigs])
     out += ["", "### 起动效果怪兽", ""]
-    out += table(("卡名", "英文名", "等级", "攻 / 守", "代价", "`IgnEffect`", "1 回合 1 次", "发动的回合不能攻击"), [
+    out += table(("卡名", "英文名", "等级", "攻 / 守", "代价", "`IgnEffect`", "1 回合 1 次", "发动的回合"), [
         (zh_name(c), c["name"]["en"], level_zh(c), atk_def_zh(c), ign_cost_zh(g["cost"]),
-         f'`{g["effect"]}`', once_zh(g), "是" if g["noAttack"] else "")
+         f'`{g["effect"]}`', once_zh(g), "、".join(x for x in ("这张卡不能攻击" if g["noAttack"] else "",
+                                                               oath_zh(g["oath"])) if x))
         for c, g in igns + extra_igns])
     out += ["", "### 诱发即时效果怪兽", ""]
     out += table(("卡名", "英文名", "等级", "攻 / 守", "时点", "`Effect`", "代价", "1 回合 1 次", "条件"), [
@@ -1710,15 +1751,15 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
          f'{c["atk"]}' if extra_of(c) == "Link" else f'{c["atk"]} / {c["def"]}', code(kl),
          ability_doc(c, r).removeprefix(" · ")) for c, (r, kl) in extras])
     out += ["", "### 魔法卡", ""]
-    out += table(("卡名", "英文名", "种类", "`Effect`", "代价", "持续效果", "1 回合 1 张", "发动的回合"), [
+    out += table(("卡名", "英文名", "种类", "`Effect`", "代价", "持续效果", "1 回合 1 张", "发动条件", "发动的回合"), [
         (zh_name(c), c["name"]["en"], SPELL_ZH[c["property"]], code(r["effect"]), code(r.get("cost")),
          "<br>".join(code(a) for a in r.get("auras", [])), "是" if r["once"] else "",
-         "、".join(OATH_ZH[k] for k in r["oath"])) for c, r in spells])
+         "自己场上没有怪兽" if r["cond"] else "", oath_zh(r["oath"])) for c, r in spells])
     out += ["", "### 陷阱卡", ""]
     out += table(("卡名", "英文名", "种类", "时点", "`Effect`", "代价", "持续效果", "1 回合 1 张", "发动的回合"), [
         (zh_name(c), c["name"]["en"], TRAP_ZH[c["property"]], trigger_zh(r["trigger"]),
          code(r["effect"]), code(r.get("cost")), "<br>".join(code(a) for a in r.get("auras", [])),
-         "是" if r["once"] else "", "、".join(OATH_ZH[k] for k in r["oath"]))
+         "是" if r["once"] else "", oath_zh(r["oath"]))
         for c, r in traps])
     out += [
         "",

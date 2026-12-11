@@ -30,7 +30,11 @@
   「这个卡名的卡 1 回合只能发动 1 张」的卡（`Card.once`，篝火）发动时记下卡名，这回合不能再发动同名卡，
   不过发动被无效的话这次不算（`State.skipLink`），还能再发动同名卡。
   「发动的回合，自己不能特殊召唤（不能进行战斗阶段、不能通常召唤·盖放）」的卡（`Card.oath`，黑羽之宝札、休战增援）：
-  这回合已经做过这件事就不能发动；发动之后这回合不能做（`Player.oaths`）；发动被无效的话这个限制也不算；
+  这回合已经做过这件事就不能发动；发动之后这回合不能做（`Player.oaths`）；发动被无效的话这个限制也不算。
+  限制可以带例外：「除了『幻奏』怪兽以外不能特殊召唤」（`Oath.spExcept`，独奏的第1乐章）只挡不满足条件的怪兽，
+  这回合特殊召唤过的怪兽（`Player.specials`）全都满足条件的话照样能发动。怪兽的起动效果也可以带这种限制
+  （`IgnAbility.oath`，幻奏的音姬 天才之莫扎特）。「自己场上没有怪兽的场合才能发动」（`Card.ifNoMonsters`）
+  只在发动的时候看；
 * **响应窗口**：通常召唤、反转召唤成功时，同调、超量、连接召唤成功时，宣言攻击时，进入战斗阶段时，伤害计算时，以及发动卡的时候。
   回合玩家先得到优先权；双方连续放弃之后，连锁从最后加入的开始结算；
 * **咒文速度**：通常魔法（以及永续、装备、场地魔法）是 1，速攻魔法、通常陷阱、永续陷阱、手坑是 2，
@@ -268,6 +272,25 @@ structure CardFilter where
   except : List String := []
   deriving Repr, DecidableEq
 
+/-- 「发动的回合，自己不能……」（誓约）：这回合已经做过这件事的话不能发动；发动之后，这回合自己不能做这件事
+（发动被无效的话，这个限制也不算）。只限制发动的一方。魔法陷阱卡（`Card.oath`）和怪兽的起动效果
+（`IgnAbility.oath`）都有 -/
+structure Oath where
+  /-- 不能特殊召唤（同调、超量、连接召唤和效果的特殊召唤都不行）。黑羽之宝札 -/
+  noSpecial : Bool := false
+  /-- 「除了……以外不能特殊召唤」：不能特殊召唤的只是不满足这个条件的怪兽（`noSpecial` 为真时才有意义）；
+  这回合已经特殊召唤过的怪兽都满足的话也还能发动。独奏的第1乐章（「幻奏」怪兽）、
+  幻奏的音姬 天才之莫扎特（光属性怪兽） -/
+  spExcept : Option CardFilter := none
+  /-- 不能进行战斗阶段。休战增援 -/
+  noBattle : Bool := false
+  /-- 不能通常召唤、盖放。加速之光 -/
+  noNormal : Bool := false
+  deriving Repr, DecidableEq
+
+/-- 有限制（不是什么都不限制的誓约） -/
+def Oath.any (o : Oath) : Bool := o.noSpecial || o.noBattle || o.noNormal
+
 /-- 卡的效果什么时候能发动（「对方」都是相对于发动的一方） -/
 inductive Trigger where
   /-- 没有条件：伤害步骤以外，有优先权的任何时候。通常陷阱、速攻魔法 -/
@@ -504,6 +527,9 @@ structure IgnAbility where
   nameOnce : Bool := false
   /-- 「发动的回合，这张卡不能宣言攻击」：这回合已经宣言过攻击的话不能发动，发动之后这回合不能攻击 -/
   noAttack : Bool := false
+  /-- 「这个效果发动的回合，自己不能……」：和魔法陷阱卡的 `Card.oath` 一样，支付代价时记下来。
+  幻奏的音姬 天才之莫扎特 -/
+  oath : Oath := {}
   deriving Repr, DecidableEq
 
 /-- 怪兽的诱发即时效果：满足时点 `trigger` 时，有优先权的一方（哪一方的回合都可以）从自己场上表侧表示的怪兽发动，
@@ -635,20 +661,6 @@ inductive CardKind where
       (auras : List Aura := [])
   deriving Repr, DecidableEq
 
-/-- 「发动的回合，自己不能……」（誓约）：这回合已经做过这件事的话不能发动；发动之后，这回合自己不能做这件事
-（发动被无效的话，这个限制也不算）。只限制发动的一方 -/
-structure Oath where
-  /-- 不能特殊召唤（同调、超量、连接召唤和效果的特殊召唤都不行）。黑羽之宝札 -/
-  noSpecial : Bool := false
-  /-- 不能进行战斗阶段。休战增援 -/
-  noBattle : Bool := false
-  /-- 不能通常召唤、盖放。加速之光 -/
-  noNormal : Bool := false
-  deriving Repr, DecidableEq
-
-/-- 有限制（不是什么都不限制的誓约） -/
-def Oath.any (o : Oath) : Bool := o.noSpecial || o.noBattle || o.noNormal
-
 /-- 一张卡（在手卡、卡组、墓地或者除外状态） -/
 structure Card where
   name : String
@@ -661,6 +673,8 @@ structure Card where
   once : Bool := false
   /-- 「发动的回合，自己不能……」（魔法陷阱卡） -/
   oath : Oath := {}
+  /-- 「自己场上没有怪兽的场合才能发动」（魔法陷阱卡；只在发动时看，结算时不看）。独奏的第1乐章 -/
+  ifNoMonsters : Bool := false
   deriving Repr, DecidableEq
 
 /-- 怪兽在场上的哪个格子。每一方有 5 个主要怪兽区；两个额外怪兽区在双方之间，
@@ -735,8 +749,9 @@ structure Player where
   extra : List Card := []
   /-- 这回合已经通常召唤或盖放过 -/
   normalSummoned : Bool := false
-  /-- 这回合已经特殊召唤过（「发动的回合不能特殊召唤」的卡不能发动了） -/
-  specialSummoned : Bool := false
+  /-- 这回合特殊召唤过的怪兽（特殊召唤时的样子，`Monster.toCard`）：有的话「发动的回合不能特殊召唤」的卡
+  不能发动了；「除了……以外不能特殊召唤」的卡要看其中有没有不是例外的（`State.oathOk`） -/
+  specials : List Card := []
   /-- 这回合不能宣言攻击（威吓之咆哮） -/
   cannotAttack : Bool := false
   /-- 这回合不受战斗伤害（和睦的使者） -/
@@ -867,6 +882,8 @@ structure Link where
   mon : Option Nat := none
   /-- 通常召唤成功时诱发的怪兽效果（`Pend.onSummon`） -/
   onSummon : Bool := false
+  /-- 怪兽效果发动时记下的誓约（`IgnAbility.oath`）：这一环的发动被无效的话去掉它（魔法陷阱卡的誓约在 `card` 上） -/
+  oath : Oath := {}
   deriving Repr, DecidableEq
 
 /-- 一个局面 -/

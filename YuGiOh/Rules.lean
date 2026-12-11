@@ -29,10 +29,13 @@ import YuGiOh.Basic
   不过支付代价之前墓地里就要有可以选的卡（`State.costFirstOk`）；
   「这个卡名的卡 1 回合只能发动 1 张」的卡记下卡名（`Player.lockName`），这回合不能再发动同名卡；
   它的发动被无效的话这次不算，去掉记下的卡名（`State.skipLink`），这回合还能再发动同名卡；
-* 「发动的回合，自己不能特殊召唤（不能进行战斗阶段、不能通常召唤·盖放）」的卡（`Card.oath`）：这回合已经做过这件事的话不能发动
-  （`State.oathOk`）；发动时记下这个誓约（`Player.swear`），这回合之后不能特殊召唤（`Player.noSpecial`：同调、超量、连接召唤，
-  效果的特殊召唤都不行）、不能进入战斗阶段（`Player.noBattle`）、不能通常召唤和盖放（`Player.noNormal`）；
-  发动被无效的话去掉记下的誓约（`State.skipLink`）；
+* 「发动的回合，自己不能特殊召唤（不能进行战斗阶段、不能通常召唤·盖放）」的卡（`Card.oath`）和怪兽的起动效果
+  （`IgnAbility.oath`）：这回合已经做过这件事的话不能发动（`State.oathOk`）；发动时记下这个誓约（`Player.swear`、
+  `State.payIgn`），这回合之后不能特殊召唤（`Player.maySpecial`：同调、超量、连接召唤，效果的特殊召唤都不行）、
+  不能进入战斗阶段（`Player.noBattle`）、不能通常召唤和盖放（`Player.noNormal`）；发动被无效的话去掉记下的誓约
+  （`State.skipLink`）。「除了……以外不能特殊召唤」（`Oath.spExcept`）只禁止不满足条件的怪兽，
+  这回合特殊召唤过的怪兽（`Player.specials`）都满足条件的话也还能发动；
+* 「自己场上没有怪兽的场合才能发动」的卡（`Card.ifNoMonsters`）只在发动时看（`State.condOk`）；
 * 怪兽的「这个卡名的效果 1 回合只能使用 1 次」（诱发效果、起动效果、诱发即时效果）在发动时按发动的一方、卡名和
   是哪一种效果记下来（`State.used`），这回合同名的哪一只都不能再发动这个效果；
 * 诱发了的效果在有人能行动之前先处理（`pending`）；「……时，可以……」的效果诱发之后又发生了别的事，
@@ -194,8 +197,8 @@ def Player.draw (p : Player) (n : Nat) : Player :=
 
 /-! ## 誓约（「发动的回合，自己不能……」） -/
 
-/-- 这回合不能特殊召唤（发动过「发动的回合不能特殊召唤」的卡） -/
-def Player.noSpecial (p : Player) : Bool := p.oaths.any (·.noSpecial)
+/-- 这回合特殊召唤过怪兽 -/
+def Player.specialSummoned (p : Player) : Bool := !p.specials.isEmpty
 
 /-- 这回合不能进行战斗阶段 -/
 def Player.noBattle (p : Player) : Bool := p.oaths.any (·.noBattle)
@@ -249,6 +252,12 @@ def CardFilter.matches (f : CardFilter) (c : Card) : Bool :=
   | .spellTrap, .spell .. => true
   | .spellTrap, .trap .. => true
   | _, _ => false
+
+/-- 誓约 `o` 禁止特殊召唤卡 `c`：不能特殊召唤，`c` 也不是「除了……以外」的那种怪兽 -/
+def Oath.forbids (o : Oath) (c : Card) : Bool := o.noSpecial && !(o.spExcept.any (·.matches c))
+
+/-- 这回合还能特殊召唤卡 `c`：发动过的卡的誓约都不禁止（`Oath.forbids`） -/
+def Player.maySpecial (p : Player) (c : Card) : Bool := !p.oaths.any (·.forbids c)
 
 /-- 持续效果对一只怪兽的修正 -/
 structure Mods where
@@ -394,7 +403,7 @@ def matchMats : List CardFilter → List Card → Bool
 /-- `who` 的融合召唤（效果 `.fusion f h`）选额外卡组的第 `i` 张卡，第 `hs` 张手卡和自己怪兽区的第 `fs` 只怪兽
 作为素材，合法吗：那张卡是满足 `f` 的融合怪兽；手卡（`h` 为假时不能用手卡）和场上的怪兽（里侧表示的也可以）
 编号从小到大、都在范围里，张数正好，一张对一个地满足素材的条件；素材离场之后放得下（`placeOk`）：
-主要怪兽区（`.main`），或者额外怪兽区；这回合不能特殊召唤的话（`Player.noSpecial`）不行 -/
+主要怪兽区（`.main`），或者额外怪兽区；这回合不能特殊召唤这张卡的话（`Player.maySpecial`）不行 -/
 def State.fusionOk (s : State) (who : Side) (f : CardFilter) (h : Bool) (i : Nat) (hs fs : List Nat) (z : Zone) :
     Bool :=
   let p := s.player who
@@ -407,7 +416,7 @@ def State.fusionOk (s : State) (who : Side) (f : CardFilter) (h : Bool) (i : Nat
         f.matches c && (h || hs.isEmpty) && strictlyIncreasing hs && hs.all (· < p.hand.length) &&
           strictlyIncreasing fs && fs.all (· < p.monsters.length) && hs.length + fs.length == slots.length &&
           matchMats slots (pickIdxs hs p.hand ++ (pickIdxs fs p.monsters).map Monster.toCard) &&
-          placeOk who (dropIdxs fs p.monsters) (s.player who.other).monsters false true z && !p.noSpecial
+          placeOk who (dropIdxs fs p.monsters) (s.player who.other).monsters false true z && p.maySpecial c
       | _ => false
     | _ => false
   | none => false
@@ -440,11 +449,12 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
     match (s.player side).grave[i]?, c.kind with
     | some c', .monster spec =>
       if c' == c && placeOk who (s.player who).monsters (s.player who.other).monsters c.isLink false z &&
-          !(s.player who).noSpecial then
+          (s.player who).maySpecial c then
         let m : Monster := { id := s.nextId, name := c.name, spec, series := c.series, summoned := true,
                              foreign := side != who, zone := z }
         { (s.modifyPlayer side fun p => { p with grave := p.grave.eraseIdx i }).modifyPlayer who
-            fun p => { p with monsters := p.monsters ++ [m], specialSummoned := true } with nextId := s.nextId + 1 }
+            fun p => { p with monsters := p.monsters ++ [m], specials := p.specials ++ [m.toCard] }
+          with nextId := s.nextId + 1 }
       else s
     | _, _ => s
   | .destroySpellTraps mine opp, _ =>
@@ -491,8 +501,9 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
                              pos := if d then .defense else .attack,
                              summoned := true }
         { s.modifyPlayer who (fun p =>
-            if fromDeck then { p with deck := p.deck.erase c, monsters := p.monsters ++ [m], specialSummoned := true }
-            else { p with hand := p.hand.erase c, monsters := p.monsters ++ [m], specialSummoned := true })
+            if fromDeck then
+              { p with deck := p.deck.erase c, monsters := p.monsters ++ [m], specials := p.specials ++ [m.toCard] }
+            else { p with hand := p.hand.erase c, monsters := p.monsters ++ [m], specials := p.specials ++ [m.toCard] })
           with nextId := s.nextId + 1 }
       else s
     | _ => s
@@ -505,7 +516,7 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
                              pos := if d then .defense else .attack,
                              summoned := true }
         { s.modifyPlayer who (fun p =>
-            { p with grave := p.grave.eraseIdx i, monsters := p.monsters ++ [m], specialSummoned := true })
+            { p with grave := p.grave.eraseIdx i, monsters := p.monsters ++ [m], specials := p.specials ++ [m.toCard] })
           with nextId := s.nextId + 1 }
       else s
     | _, _ => s
@@ -553,7 +564,7 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
           let s2 := ((s1.toGrave who mats false).detach (SetCard.attachedTo (mats.map Monster.id))).missTiming
           let m : Monster := { id := s.nextId, name := c.name, spec, series := c.series,
                                pos := if d then .defense else .attack, summoned := true, zone := z }
-          { s2.modifyPlayer who fun p => { p with monsters := p.monsters ++ [m], specialSummoned := true }
+          { s2.modifyPlayer who fun p => { p with monsters := p.monsters ++ [m], specials := p.specials ++ [m.toCard] }
             with nextId := s.nextId + 1 }
         | _ => s
       | none => s
@@ -570,27 +581,27 @@ def Position.allows : Option Position → Bool → Bool
   | none, _ => true
 
 /-- 从自己卡组（`fromDeck`）或手卡选第 `i` 张卡特殊召唤（`d`：守备表示）合法吗；合法的话返回选的卡。
-这回合不能特殊召唤的话（`Player.noSpecial`）选不到 -/
+这回合不能特殊召唤这张卡的话（`Player.maySpecial`）选不到 -/
 def State.pickMonster (s : State) (who : Side) (fromDeck : Bool) (f : CardFilter) (pos : Option Position)
     (i : Nat) (d : Bool) : Option Ref :=
   let p := s.player who
   match (if fromDeck then p.deck else p.hand)[i]? with
   | some c =>
     if f.matches c && c.canSpecial && Position.allows pos d && decide (mainCount p.monsters < maxMonsters) &&
-        !p.noSpecial then
+        p.maySpecial c then
       some (.card fromDeck c d)
     else none
   | none => none
 
 /-- 从自己墓地选第 `i` 张卡特殊召唤（`d`：守备表示）合法吗；合法的话返回选的卡。
-连接怪兽要选放在哪一格（`Card.graveZones`），这种效果不能选；这回合不能特殊召唤的话选不到 -/
+连接怪兽要选放在哪一格（`Card.graveZones`），这种效果不能选；这回合不能特殊召唤这张卡的话选不到 -/
 def State.pickGrave (s : State) (who : Side) (f : CardFilter) (pos : Option Position) (i : Nat) (d : Bool) :
     Option Ref :=
   let p := s.player who
   match p.grave[i]? with
   | some c =>
     if f.matches c && c.canSpecial && !c.isLink && Position.allows pos d &&
-        decide (mainCount p.monsters < maxMonsters) && !p.noSpecial then
+        decide (mainCount p.monsters < maxMonsters) && p.maySpecial c then
       some (.gy i c d)
     else none
   | none => none
@@ -650,14 +661,15 @@ def State.finishLink (s : State) (l : Link) : State :=
 /-- 不处理效果就离开连锁的一环（决斗已经结束，或者发动被无效：`negated`）：发动的卡送去墓地。
 发动被无效的话，「这个卡名的卡 1 回合只能发动 1 张」的卡这次发动不算：去掉发动时记下的卡名
 （`Player.lockName` 记的那一个；别的效果禁止发动这个卡名的记录还在），这回合还能再发动同名卡；
-「发动的回合，自己不能……」的誓约也不算：去掉发动时记下的那一个（`Player.swear`） -/
+「发动的回合，自己不能……」的誓约也不算：去掉发动时记下的那一个（`Player.swear`；
+怪兽效果的誓约记在这一环上，`Link.oath`） -/
 def State.skipLink (s : State) (negated : Bool) (l : Link) : State :=
   match l.card with
   | some c =>
     s.modifyPlayer l.who fun p =>
       { p with grave := p.grave ++ [c], locked := if negated && c.once then p.locked.erase c.name else p.locked,
                oaths := if negated then p.oaths.erase c.oath else p.oaths }
-  | none => s
+  | none => s.modifyPlayer l.who fun p => { p with oaths := if negated then p.oaths.erase l.oath else p.oaths }
 
 /-- 编号为 `id` 的怪兽在场上（哪一方的都可以） -/
 def State.hasMonster (s : State) (id : Nat) : Bool := (s.me.monster? id).isSome || (s.opp.monster? id).isSome
@@ -1001,7 +1013,7 @@ def State.refFor (s : State) (who : Side) : Effect → Option Target → Option 
     | some c =>
       if (!own || side == who) && c.canSpecial &&
           placeOk who (s.player who).monsters (s.player who.other).monsters c.isLink false z &&
-          !(s.player who).noSpecial then
+          (s.player who).maySpecial c then
         some (some (.grave side i c z))
       else none
     | none => none
@@ -1078,9 +1090,12 @@ def Player.leave (p : Player) (fromHand : Bool) (i : Nat) (c : Card) : Player :=
 def Player.lockName (p : Player) (c : Card) : Player :=
   { p with locked := if c.once then p.locked ++ [c.name] else p.locked }
 
+/-- 发动了有誓约 `o` 的卡或效果：有限制的话记下来（这回合之后不能做那件事） -/
+def Player.swearOath (p : Player) (o : Oath) : Player :=
+  { p with oaths := if o.any then p.oaths ++ [o] else p.oaths }
+
 /-- 发动了卡 `c`：如果它有「发动的回合，自己不能……」的誓约，记下来（这回合之后不能做那件事） -/
-def Player.swear (p : Player) (c : Card) : Player :=
-  { p with oaths := if c.oath.any then p.oaths ++ [c.oath] else p.oaths }
+def Player.swear (p : Player) (c : Card) : Player := p.swearOath c.oath
 
 /-- 发动的卡离开原来的位置，然后支付代价；「1 回合只能发动 1 张」的卡记下卡名，有誓约的卡记下誓约 -/
 def Player.payFor (p : Player) (fromHand : Bool) (i : Nat) (c : Card) (d : List Nat) : Player :=
@@ -1104,23 +1119,27 @@ def State.costFirstOk (s : State) (who : Side) : Effect → Bool
   | _ => true
 
 /-- `who` 现在能发动有誓约 `o` 的卡吗：这回合还没有做过誓约禁止的事。特殊召唤、通常召唤或盖放记在玩家上
-（`Player.specialSummoned`、`Player.normalSummoned`）；战斗阶段只有回合玩家有，还在主要阶段 1 就是还没进入过
+（`Player.specials`、`Player.normalSummoned`）：这回合特殊召唤过的怪兽里没有誓约禁止的（`Oath.forbids`：
+「除了……以外不能特殊召唤」的话，都是例外的那种就可以）；战斗阶段只有回合玩家有，还在主要阶段 1 就是还没进入过
 （阶段只会往后走）。对手在回合玩家的回合里没有战斗阶段，不能进行战斗阶段的卡总是可以发动 -/
 def State.oathOk (s : State) (who : Side) (o : Oath) : Bool :=
-  (!o.noSpecial || !(s.player who).specialSummoned) && (!o.noBattle || who == .opp || s.phase == .main1) &&
+  !(s.player who).specials.any o.forbids && (!o.noBattle || who == .opp || s.phase == .main1) &&
     (!o.noNormal || !(s.player who).normalSummoned)
+
+/-- `who` 现在满足卡 `c` 的发动条件吗：「自己场上没有怪兽的场合才能发动」（`Card.ifNoMonsters`） -/
+def State.condOk (s : State) (who : Side) (c : Card) : Bool := !c.ifNoMonsters || (s.player who).monsters.isEmpty
 
 /-- 有优先权的一方现在能发动卡 `c`（第 `i` 张手卡或者魔法与陷阱区里的第 `i` 张卡）吗（对象的范围、时点、
 咒文速度、代价，这回合能不能发动这个卡名（检索效果的限制，或者「1 回合只能发动 1 张」的卡已经发动过），
-誓约（这回合已经特殊召唤过的话不能发动「发动的回合不能特殊召唤」的卡，见 `State.oathOk`）；
-对象是否合适见 `State.refFor`）。`d` 是作为代价丢弃（或者除外）的手卡。
+誓约（这回合已经特殊召唤过的话不能发动「发动的回合不能特殊召唤」的卡，见 `State.oathOk`），
+发动条件（`State.condOk`）；对象是否合适见 `State.refFor`）。`d` 是作为代价丢弃（或者除外）的手卡。
 开放状态下只有回合玩家能发动。 -/
 def State.canActivate (s : State) (fromHand : Bool) (i : Nat) (c : Card) (t : Option Target)
     (d : List Nat) : Bool :=
   (s.window.isSome || s.priority == .mine) && (s.targetState fromHand i c d).targetInRange t &&
     s.timingOk s.priority fromHand c.kind && decide (s.topSpeed ≤ c.kind.speed) &&
     c.kind.cost.ok ((s.player s.priority).leave fromHand i c) d && !(s.player s.priority).locked.contains c.name &&
-    s.oathOk s.priority c.oath
+    (s.oathOk s.priority c.oath && s.condOk s.priority c)
 
 /-- 有优先权的一方发动卡 `c`，效果 `e`，对象 `r`：卡离开原来的位置、支付代价，加入连锁；
 没有窗口的话打开一个；优先权交给另一方。 -/
@@ -1234,8 +1253,8 @@ def ExtraKind.matsOk (k : ExtraKind) (spec : MonsterSpec) (ms : List Monster) : 
 /-- 同调、超量、连接召唤额外卡组的第 `i` 张卡，素材是自己怪兽区的 `ts` 这几只怪兽（编号从小到大），
 `d` 为真时表侧守备表示（连接怪兽总是攻击表示），放在 `z`：素材离场之后放得下（`placeOk`）。
 
-只能在自己的主要阶段、开放状态下进行（规则上的特殊召唤，不使用连锁，每回合不限次数）；这回合不能特殊召唤的话
-（`Player.noSpecial`）不能。
+只能在自己的主要阶段、开放状态下进行（规则上的特殊召唤，不使用连锁，每回合不限次数）；这回合不能特殊召唤这张卡的话
+（`Player.maySpecial`）不能。
 同调、连接召唤的素材送去墓地（「从场上送去墓地时」的效果诱发；之后才召唤，所以「……时，可以……」的效果错过时点）；
 超量召唤的素材放在超量怪兽下面（`Monster.xyzMats`），不送去墓地。连着素材的卡（装备卡……）送去墓地。
 召唤成功之后打开响应窗口（`Event.special`）。 -/
@@ -1250,7 +1269,7 @@ def State.extraSummon (s : State) (i : Nat) (ts : List Nat) (d : Bool) (z : Zone
           let mats := pickIdxs ts s.me.monsters
           if strictlyIncreasing ts && ts.all (· < s.me.monsters.length) && k.matsOk spec mats &&
               !(d && spec.isLink) && placeOk .mine (dropIdxs ts s.me.monsters) s.opp.monsters spec.isLink true z &&
-              !s.me.noSpecial then
+              s.me.maySpecial c then
             let s1 := s.modifyPlayer .mine fun p =>
               { p with extra := p.extra.eraseIdx i, monsters := dropIdxs ts p.monsters }
             let s2 := match k with
@@ -1261,7 +1280,8 @@ def State.extraSummon (s : State) (i : Nat) (ts : List Nat) (d : Bool) (z : Zone
                                  xyzMats := match k with
                                    | .xyz .. => mats.map fun m => (m.toCard, m.foreign)
                                    | _ => [] }
-            let s3 := { s2.modifyPlayer .mine fun p => { p with monsters := p.monsters ++ [m], specialSummoned := true }
+            let s3 := { s2.modifyPlayer .mine fun p =>
+                { p with monsters := p.monsters ++ [m], specials := p.specials ++ [m.toCard] }
               with nextId := s.nextId + 1 }
             some (s3.openWindow (.special s.nextId))
           else none
@@ -1459,17 +1479,19 @@ def State.payCost (s : State) (who : Side) (i : Nat) (use : Monster → Monster)
 
 /-- 发动第 `i` 只怪兽的起动效果 `g`、支付代价（解放 `ts`，或者取除第 `ts` 个超量素材）之后的局面：
 用掉「1 回合 1 次」，「发动的回合不能攻击」的话用掉攻击次数，解放的怪兽送去墓地（连着它们的卡也送去墓地），
-取除的超量素材送去持有者的墓地。
+取除的超量素材送去持有者的墓地；有誓约的话记下来（`Player.swearOath`）。
 解放的怪兽诱发的效果在 `pending` 里（`State.ignite` 再把它们放到连锁的这一环上） -/
 def State.payIgn (s : State) (i : Nat) (g : IgnAbility) (ts : List Nat) : State :=
-  (s.detachMats .mine i (g.cost.detachIdxs ts)).payCost .mine i g.use (g.cost.tributeIdxs ts)
+  ((s.detachMats .mine i (g.cost.detachIdxs ts)).payCost .mine i g.use (g.cost.tributeIdxs ts)).modifyPlayer .mine
+    (·.swearOath g.oath)
 
 /-- 回合玩家发动自己第 `i` 只怪兽的起动效果，解放 `ts`，对象是 `t`（支付代价**之后**的场上的位置，
 所以流氓佣兵部队不能以解放的自己为对象）。
 
 只能在自己的主要阶段、开放状态（没有连锁）发动，速度 1；怪兽要表侧表示；「1 回合 1 次」的这回合还没发动过；
 「这个卡名的效果 1 回合只能使用 1 次」的这回合同名卡还没发动过这个效果（发动之后记下来，`State.used`）；
-「发动的回合不能攻击」的这回合还没有宣言过攻击；这回合不能发动这个卡名的效果（三眼怪）时不能发动。
+「发动的回合不能攻击」的这回合还没有宣言过攻击；有誓约的这回合还没有做过誓约禁止的事（`State.oathOk`）；
+这回合不能发动这个卡名的效果（三眼怪）时不能发动。
 发动之后打开响应窗口，对手先得到优先权。作为代价解放的怪兽诱发的效果等这一环结算之后再发动
 （放在这一环的 `after` 里），其中「……时，可以……」的效果错过了时点（解放之后还要结算效果）。
 （这时没有诱发了的效果，所以 `pending` 里只有解放的怪兽诱发的效果。） -/
@@ -1480,7 +1502,8 @@ def State.ignite (s : State) (i : Nat) (ts : List Nat) (t : Option Target) : Opt
     | some g =>
       if s.isMain && s.isOpen && m.faceUp && g.ok && !(g.perCopy && m.onceUsed) &&
           !(g.nameOnce && s.used.contains (.mine, m.name, .ignition)) &&
-          !(g.noAttack && m.attacks != 0) && !s.me.locked.contains m.name && s.ignTributesOk i g.cost ts then
+          !(g.noAttack && m.attacks != 0) && !s.me.locked.contains m.name && s.ignTributesOk i g.cost ts &&
+          s.oathOk .mine g.oath then
         let e := g.effect.eval ((pickIdxs (g.cost.tributeIdxs ts) s.me.monsters).map (s.atkOf .mine)).sum
         let s3 := s.payIgn i g ts
         if s3.targetInRange t then
@@ -1488,7 +1511,7 @@ def State.ignite (s : State) (i : Nat) (ts : List Nat) (t : Option Target) : Opt
           | some r =>
             let link : Link := { who := .mine, card := none, effect := e.toEffect, speed := 1, isTrap := false,
                                  ref := r, trig := some e, after := s3.pending.filter fun p => !p.misses,
-                                 mon := some m.id }
+                                 mon := some m.id, oath := g.oath }
             some { s3 with pending := [], chain := link :: s3.chain, window := some .activation,
                            priority := .opp, passes := 0,
                            used := if g.nameOnce then (.mine, m.name, .ignition) :: s3.used else s3.used }

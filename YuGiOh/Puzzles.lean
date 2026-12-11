@@ -2484,8 +2484,8 @@ theorem puzzle72_wrong_order :
 这样的限制（`Card.oath`）有两面：
 
 * 这回合**已经**特殊召唤过（进入过战斗阶段）的话，这张卡不能发动（`State.oath_no_activate`）；
-* 发动之后，这回合不能再特殊召唤（进入战斗阶段）（`State.activateFrom_swear`、`State.reborn_noSpecial`、
-  `State.extraSummon_noSpecial`、`State.toBattle_noBattle`）。
+* 发动之后，这回合不能再特殊召唤（进入战斗阶段）（`State.activateFrom_swear`、`State.reborn_oath`、
+  `State.extraSummon_maySpecial`、`State.toBattle_noBattle`）。
 
 发动被无效的话，这个限制也不算（`State.resolveBody_negated_oath`）。对手在自己的回合发动休战增援不受影响：
 不能进行战斗阶段的是发动的玩家「自己」的回合。 -/
@@ -2583,5 +2583,138 @@ theorem puzzle74_after_battle :
 
 /-- 没有「不能进行战斗阶段」的假想的休战增援：1400 + 800 + 500 + 500 = 3200 -/
 theorem puzzle74_no_oath : (puzzle74 { reinforceTruth with oath := {} } 3200).Wins := by decide +kernel
+
+/-! # 第二十三部分：「除了……以外不能特殊召唤」
+
+幻奏的音姬 天才之莫扎特（1 回合 1 次，从手卡把 1 只光属性天使族怪兽特殊召唤。这个效果发动的回合，
+自己不是光属性怪兽不能特殊召唤）、独奏的第1乐章（自己场上没有怪兽的场合才能发动。从手卡·卡组把 1 只
+4 星以下的「幻奏」怪兽特殊召唤。这张卡发动的回合，自己不是「幻奏」怪兽不能特殊召唤）这样的限制带着例外
+（`Oath.spExcept`）：
+
+* 例外的怪兽不受限制：发动之后还能特殊召唤它们（`Oath.forbids_except`、`State.reborn_oath`）；
+* 只有不是例外的特殊召唤才挡住发动：这回合特殊召唤过的怪兽全都是例外的话，照样能发动
+  （`State.oathOk_except`）。ygopro 里这是只数不符合例外的特殊召唤的计数器（`GetCustomActivityCount`）。
+
+怪兽的起动效果也可以带这种限制（`IgnAbility.oath`）：效果发动的时候记下（`State.ignite_swear`），
+这回合已经有过不允许的特殊召唤的话不能发动（`State.ignite_oath`）；效果的发动被无效的话限制不算
+（`State.resolveBody_negated_oath_effect`）。
+
+「自己场上没有怪兽的场合才能发动」（`Card.ifNoMonsters`）只在发动的时候看（`State.activateFrom_cond`）：
+叫出来的怪兽不影响结算。 -/
+
+/-! ## 残局 75：莫扎特的回合
+
+自己场上有幻奏的音姬 天才之莫扎特（2600 攻）；手卡是织翼者（光属性天使族 7 星，2750 攻）和死者苏生，
+墓地里有真红眼黑龙（暗属性，2400 攻）和北风与太阳（光属性天使族，1000 攻）。对手 6350 基本分，场上什么都没有。
+
+莫扎特的效果叫出织翼者之后，死者苏生不能叫真红眼黑龙，只能叫北风与太阳：2600 + 2750 + 1000 = 6350。
+先用死者苏生叫真红眼黑龙的话，莫扎特的效果就不能发动了；先叫北风与太阳（光属性）不影响。
+没有这个限制的话（假想的卡）：2600 + 2750 + 2400 = 7750。 -/
+
+def puzzle75 (maestra : Card) (lp : Nat) (oppST : List SetCard := []) (oppHand : List Card := []) : State :=
+  State.setup { monsters := [maestra.toMonster], hand := [wingweaver, monsterReborn],
+                grave := [redEyesBlackDragon, rayTemperature] }
+    { lp, spellTraps := oppST, hand := oppHand }
+
+/-- 没有「不是光属性怪兽不能特殊召唤」的假想的莫扎特 -/
+def mozartaNoOath : Card :=
+  { mozartaTheMelodiousMaestra with
+    kind := .monster { level := 8, atk := 2600, dfn := 2000, race := .fairy, attr := .light,
+                       ignition := some { effect := .trig (.summonCard .hand { attrs := [.light], races := [.fairy] } none),
+                                          once := true } } }
+
+/-- 莫扎特叫出织翼者；死者苏生叫北风与太阳；三只直接攻击 -/
+theorem puzzle75_line :
+    (puzzle75 mozartaTheMelodiousMaestra 6350).isLethal [.ignite 0 [] none, .pass, .pass, .choose (some (.hand 0 false)),
+      .activate 0 (some (.grave .mine 1)), .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass,
+      .attack 2 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle75_wins : (puzzle75 mozartaTheMelodiousMaestra 6350).Wins := by decide +kernel
+
+theorem puzzle75_lp6351 : ¬ (puzzle75 mozartaTheMelodiousMaestra 6351).Wins := by decide +kernel
+
+/-- 莫扎特的效果结算之后：记下了带例外的限制，死者苏生能叫北风与太阳，不能叫真红眼黑龙 -/
+theorem puzzle75_after :
+    ((puzzle75 mozartaTheMelodiousMaestra 6350).run [.ignite 0 [] none, .pass, .pass, .choose (some (.hand 0 false))]).map
+      (fun s => (s.me.monsters.map Monster.name, s.me.oaths,
+        (s.step (.activate 0 (some (.grave .mine 0)))).isSome, (s.step (.activate 0 (some (.grave .mine 1)))).isSome)) =
+      some (["幻奏的音姬 天才之莫扎特", "织翼者"], [{ noSpecial := true, spExcept := some { attrs := [.light] } }],
+        false, true) := by decide
+
+/-- 先用死者苏生叫真红眼黑龙的话，莫扎特的效果不能发动 -/
+theorem puzzle75_dark_first :
+    ((puzzle75 mozartaTheMelodiousMaestra 6350).run [.activate 1 (some (.grave .mine 0)), .pass, .pass]).map
+      (fun s => (s.me.monsters.map Monster.name, (s.step (.ignite 0 [] none)).isSome)) =
+      some (["幻奏的音姬 天才之莫扎特", "真红眼黑龙"], false) := by decide
+
+/-- 先叫光属性的北风与太阳不影响：莫扎特的效果照样能发动 -/
+theorem puzzle75_light_first :
+    ((puzzle75 mozartaTheMelodiousMaestra 6350).run [.activate 1 (some (.grave .mine 1)), .pass, .pass]).map
+      (fun s => (s.me.monsters.map Monster.name, (s.step (.ignite 0 [] none)).isSome)) =
+      some (["幻奏的音姬 天才之莫扎特", "北风与太阳"], true) := by decide
+
+/-- 没有限制的假想的莫扎特：2600 + 2750 + 2400 = 7750 -/
+theorem puzzle75_no_oath : (puzzle75 mozartaNoOath 7750).Wins := by decide +kernel
+
+/-- 对手用天罚（丢弃 1 张手卡）把莫扎特的效果的发动无效并破坏的话，限制不算：死者苏生能叫真红眼黑龙 -/
+theorem puzzle75_negated :
+    ((puzzle75 mozartaTheMelodiousMaestra 6350 [divineWrath.toSet] [doron]).run
+      [.ignite 0 [] none, .activateSet 0 none [0], .pass, .pass]).map
+      (fun s => (s.me.monsters.map Monster.name, s.me.grave.map Card.name, s.me.oaths,
+        (s.step (.activate 1 (some (.grave .mine 0)))).isSome)) =
+      some ([], ["真红眼黑龙", "北风与太阳", "幻奏的音姬 天才之莫扎特"], [], true) := by decide
+
+/-! ## 残局 76：独奏的第1乐章
+
+手卡是独奏的第1乐章和死者苏生，卡组里有幻奏的音女 阿莉娅（4 星，1600 攻）；墓地里有幻奏的音姬 天才之莫扎特
+（2600 攻）和青眼白龙（3000 攻）。自己场上什么都没有，对手 4200 基本分，场上也什么都没有。
+
+独奏的第1乐章叫出阿莉娅之后，死者苏生不能叫青眼白龙，只能叫莫扎特（「幻奏」怪兽）：1600 + 2600 = 4200。
+先用死者苏生的话场上就有怪兽了，独奏的第1乐章不能发动。
+没有「不能特殊召唤」的限制的话（假想的卡）：1600 + 3000 = 4600。 -/
+
+/-- 幻奏的音女 阿莉娅（Aria the Melodious Diva）· 效果怪兽 · 密码 40502912
+
+只要特殊召唤的这张卡在怪兽区域存在，自己场上的「幻奏」怪兽不会成为效果的对象，不会被战斗破坏。
+
+导入不了（模型没有这种效果），这里照着它的数值写：残局 76 里对手什么都没有，用不到它的效果。
+差分测试把它当作真卡（`DiffTest.standIns`）。 -/
+def ariaTheMelodiousDiva : Card :=
+  { name := "幻奏的音女 阿莉娅",
+    kind := .monster { level := 4, atk := 1600, dfn := 1200, race := .fairy, attr := .light },
+    series := ["Melodious"] }
+
+def puzzle76 (solo : Card) (lp : Nat) : State :=
+  State.setup { hand := [solo, monsterReborn], deck := [ariaTheMelodiousDiva],
+                grave := [mozartaTheMelodiousMaestra, blueEyesWhiteDragon] } { lp }
+
+/-- 独奏的第1乐章叫出阿莉娅；死者苏生叫莫扎特；两只直接攻击 -/
+theorem puzzle76_line :
+    (puzzle76 c1stMovementSolo 4200).isLethal [.activate 0 none, .pass, .pass, .choose (some (.deck 0 false)),
+      .activate 0 (some (.grave .mine 0)), .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle76_wins : (puzzle76 c1stMovementSolo 4200).Wins := by decide +kernel
+
+theorem puzzle76_lp4201 : ¬ (puzzle76 c1stMovementSolo 4201).Wins := by decide +kernel
+
+/-- 独奏的第1乐章结算之后：死者苏生能叫莫扎特，不能叫青眼白龙 -/
+theorem puzzle76_after :
+    ((puzzle76 c1stMovementSolo 4200).run [.activate 0 none, .pass, .pass, .choose (some (.deck 0 false))]).map
+      (fun s => (s.me.monsters.map Monster.name, s.me.oaths,
+        (s.step (.activate 0 (some (.grave .mine 0)))).isSome, (s.step (.activate 0 (some (.grave .mine 1)))).isSome)) =
+      some (["幻奏的音女 阿莉娅"], [{ noSpecial := true, spExcept := some { series := some "Melodious" } }],
+        true, false) := by decide
+
+/-- 先用死者苏生叫莫扎特的话，特殊召唤的是「幻奏」怪兽，限制挡不住；但是场上有怪兽了，独奏的第1乐章不能发动 -/
+theorem puzzle76_reborn_first :
+    ((puzzle76 c1stMovementSolo 4200).run [.activate 1 (some (.grave .mine 0)), .pass, .pass]).map
+      (fun s => (s.me.monsters.map Monster.name, s.oathOk .mine c1stMovementSolo.oath,
+        (s.step (.activate 0 none)).isSome)) =
+      some (["幻奏的音姬 天才之莫扎特"], true, false) := by decide
+
+/-- 没有「不能特殊召唤」的假想的独奏的第1乐章：1600 + 3000 = 4600 -/
+theorem puzzle76_no_oath : (puzzle76 { c1stMovementSolo with oath := {} } 4600).Wins := by decide +kernel
 
 end YuGiOh.Puzzles

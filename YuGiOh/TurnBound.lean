@@ -880,7 +880,7 @@ macro_rules
 /-- 特殊召唤一只这回合上场的怪兽（记下这回合特殊召唤过）：预算最多增加 22 -/
 theorem State.addMonster_core (s : State) (side : Side) (m : Monster) (h : m.summoned = true)
     (hx : m.xyzMats = []) :
-    (s.modifyPlayer side fun p => { p with monsters := p.monsters ++ [m], specialSummoned := true }).core ≤ s.core + 22 := by
+    (s.modifyPlayer side fun p => { p with monsters := p.monsters ++ [m], specials := p.specials ++ [m.toCard] }).core ≤ s.core + 22 := by
   have := m.pot_summoned h
   rw [hx] at this
   simp only [List.length_nil, Nat.mul_zero, Nat.add_zero] at this
@@ -900,7 +900,7 @@ theorem State.core_nextId {s : State} {n k : Nat} (h : s.core ≤ k) :
 
 theorem State.core_addMonster {s : State} {side : Side} {m : Monster} {k : Nat}
     (hm : m.summoned = true) (hx : m.xyzMats = []) (h : s.core ≤ k) :
-    (s.modifyPlayer side fun p => { p with monsters := p.monsters ++ [m], specialSummoned := true }).core ≤ k + 22 := by
+    (s.modifyPlayer side fun p => { p with monsters := p.monsters ++ [m], specials := p.specials ++ [m.toCard] }).core ≤ k + 22 := by
   have := State.addMonster_core s side m hm hx
   omega
 
@@ -1024,7 +1024,7 @@ theorem State.recover_core (s : State) (who : Side) (f : CardFilter) (r : Option
 /-- 素材离场之后召唤一只这回合上场的怪兽：素材离场的那一步至少减少 26（加上诱发的效果），预算不增加 -/
 theorem State.summonTail_core {s s1 s2 : State} {who : Side} {m : Monster} {n k : Nat} (hm : m.summoned = true)
     (hx : m.xyzMats = []) (h1 : s1.core + 26 + 4 * k ≤ s.core) (h2 : s2.core ≤ s1.core + 4 * k) :
-    ({ s2.modifyPlayer who fun p => { p with monsters := p.monsters ++ [m], specialSummoned := true } with nextId := n } : State).core ≤
+    ({ s2.modifyPlayer who fun p => { p with monsters := p.monsters ++ [m], specials := p.specials ++ [m.toCard] } with nextId := n } : State).core ≤
       s.core := by
   have := State.addMonster_core s2 who m hm hx
   exact State.core_nextId (by omega)
@@ -1218,9 +1218,7 @@ theorem State.core_finishLink {s : State} {l : Link} {k : Nat} (h : s.core ≤ k
 theorem State.core_skipLink {s : State} {negated : Bool} {l : Link} {k : Nat} (h : s.core ≤ k) :
     (s.skipLink negated l).core ≤ k := by
   unfold State.skipLink
-  split
-  · exact State.core_modifyPlayer (fun _ => rfl) h
-  · exact h
+  split <;> exact State.core_modifyPlayer (fun _ => rfl) h
 
 /-- 表侧表示的卡放到魔法与陷阱区：预算不变 -/
 theorem State.core_place {t : State} {who : Side} {c : Card} {src a : Option Nat} {k : Nat}
@@ -1881,7 +1879,7 @@ theorem State.addMonster_core_eq (s : State) (side : Side) (m : Monster) :
 
 /-- 特殊召唤（记下这回合特殊召唤过）：和 `State.addMonster_core_eq` 一样 -/
 theorem State.addSpecial_core_eq (s : State) (side : Side) (m : Monster) :
-    (s.modifyPlayer side fun p => { p with monsters := p.monsters ++ [m], specialSummoned := true }).core = s.core + m.pot := by
+    (s.modifyPlayer side fun p => { p with monsters := p.monsters ++ [m], specials := p.specials ++ [m.toCard] }).core = s.core + m.pot := by
   cases side <;>
     simp only [State.core, State.modifyPlayer, State.battleBudget, Player.weight, potential_append] <;>
       simp [potential] <;> omega
@@ -2150,6 +2148,10 @@ theorem QuickAbility.use_pot {q : QuickAbility} (m : Monster) (hq : m.spec.quick
   simp only [Monster.pot, hs, ha, hsp, hx]
   omega
 
+theorem State.modifyPlayer_chain' (s : State) (side : Side) (f : Player → Player) :
+    (s.modifyPlayer side f).chain = s.chain := by
+  cases side <;> rfl
+
 theorem State.payCost_chain (s : State) (who : Side) (i : Nat) (use : Monster → Monster) (ts : List Nat) :
     (s.payCost who i use ts).chain = s.chain := by
   cases who <;> rfl
@@ -2169,6 +2171,7 @@ theorem State.payIgn_core (s : State) (i : Nat) (g : IgnAbility) (ts : List Nat)
   rw [State.detachMats_monsters s .mine i (g.cost.detachIdxs ts) hm] at hp
   simp only [State.player] at hp
   unfold State.payIgn
+  rw [State.modifyPlayer_core_eq _ _ (·.swearOath g.oath) (fun _ => rfl)]
   omega
 
 /-- 起动效果的代价里有解放或者取除超量素材的话，至少解放 1 只（`L` 是支付代价时的怪兽区），或者至少取除 1 个 -/
@@ -2230,25 +2233,25 @@ theorem State.ignite_budget {s x : State} {i : Nat} {ts : List Nat} {t : Option 
           · rename_i r hr
             simp only [Option.some.injEq] at h
             subst h
-            have hp := State.payIgn_core s i g ts hm hg hok.1.1.1.1.2
+            have hp := State.payIgn_core s i g ts hm hg hok.1.1.1.1.1.2
             have hpos : 4 ≤ 4 * (pickIdxs (g.cost.tributeIdxs ts)
                 (updateAt g.use (updateAt (Monster.dropMats (g.cost.detachIdxs ts)) s.me.monsters i) i)).length +
                 4 * (pickIdxs (g.cost.detachIdxs ts) m.xyzMats).length + (if g.perCopy then 4 else 0) := by
-              have hok' := hok.1.1.1.1.1.2
+              have hok' := hok.1.1.1.1.1.1.2
               simp only [IgnAbility.ok, Bool.and_eq_true, Bool.or_eq_true] at hok'
               have hL : (updateAt g.use (updateAt (Monster.dropMats (g.cost.detachIdxs ts)) s.me.monsters i) i).length =
                   s.me.monsters.length := by rw [length_updateAt, length_updateAt]
               rcases hok'.1 with (ho | hc) | hc
               · simp [ho]
-              · have := State.ignCost_pos _ hm hL hok.2 (by simp [hc])
+              · have := State.ignCost_pos _ hm hL hok.1.2 (by simp [hc])
                 omega
-              · have := State.ignCost_pos _ hm hL hok.2 (by simp [hc])
+              · have := State.ignCost_pos _ hm hL hok.1.2 (by simp [hc])
                 omega
             have hch : (s.payIgn i g ts).chain = s.chain := by
               unfold State.payIgn
-              rw [State.payCost_chain, State.detachMats_chain]
+              rw [State.modifyPlayer_chain', State.payCost_chain, State.detachMats_chain]
             have hes : ∀ atk, (g.effect.eval atk).safe = true := by
-              have hok' := hok.1.1.1.1.1.2
+              have hok' := hok.1.1.1.1.1.1.2
               simp only [IgnAbility.ok, Bool.and_eq_true] at hok'
               exact fun atk => IgnEffect.eval_safe _ _ hok'.2
             generalize s.payIgn i g ts = s3 at hp hch ⊢
@@ -2336,19 +2339,19 @@ theorem State.quickEffect_budget {s x : State} {i : Nat} {t : Option Target} {ds
 theorem State.extraTail_budget {s s1 s2 : State} {m : Monster} {n k : Nat} {ev : Event} (hm : m.summoned = true)
     (h1 : s1.core + 26 + 4 * k ≤ s.core) (h2 : s2.core + 4 * m.xyzMats.length ≤ s1.core + 4 * k)
     (hch : s2.chain = s.chain) :
-    (({ s2.modifyPlayer .mine fun p => { p with monsters := p.monsters ++ [m], specialSummoned := true } with nextId := n } : State).openWindow
+    (({ s2.modifyPlayer .mine fun p => { p with monsters := p.monsters ++ [m], specials := p.specials ++ [m.toCard] } with nextId := n } : State).openWindow
       ev).budget < s.core + chainWeight s.chain := by
-  have h3 : (s2.modifyPlayer .mine fun p => { p with monsters := p.monsters ++ [m], specialSummoned := true }).core ≤
+  have h3 : (s2.modifyPlayer .mine fun p => { p with monsters := p.monsters ++ [m], specials := p.specials ++ [m.toCard] }).core ≤
       s2.core + 22 + 4 * m.xyzMats.length := by
     have := State.addSpecial_core_eq s2 .mine m
     have := m.pot_summoned hm
     omega
   have := State.openWindow_budget
-    ({ s2.modifyPlayer .mine fun p => { p with monsters := p.monsters ++ [m], specialSummoned := true } with nextId := n } : State) ev
-  have hc : ({ s2.modifyPlayer .mine fun p => { p with monsters := p.monsters ++ [m], specialSummoned := true } with nextId := n } :
+    ({ s2.modifyPlayer .mine fun p => { p with monsters := p.monsters ++ [m], specials := p.specials ++ [m.toCard] } with nextId := n } : State) ev
+  have hc : ({ s2.modifyPlayer .mine fun p => { p with monsters := p.monsters ++ [m], specials := p.specials ++ [m.toCard] } with nextId := n } :
     State).chain = s.chain := hch
   rw [hc] at this
-  have h4 : ({ s2.modifyPlayer .mine fun p => { p with monsters := p.monsters ++ [m], specialSummoned := true } with nextId := n } :
+  have h4 : ({ s2.modifyPlayer .mine fun p => { p with monsters := p.monsters ++ [m], specials := p.specials ++ [m.toCard] } with nextId := n } :
     State).core ≤ s2.core + 22 + 4 * m.xyzMats.length := State.core_nextId h3
   omega
 

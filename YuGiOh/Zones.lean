@@ -182,7 +182,7 @@ theorem State.ZonesOk.addMonster {s : State} {side : Side} {m : Monster} (h : s.
 
 /-- 特殊召唤（记下这回合特殊召唤过）：和 `State.ZonesOk.addMonster` 一样 -/
 theorem State.ZonesOk.addSpecial {s : State} {side : Side} {m : Monster} (h : s.ZonesOk) :
-    (s.modifyPlayer side fun p => { p with monsters := p.monsters ++ [m], specialSummoned := true }).ZonesOk := by
+    (s.modifyPlayer side fun p => { p with monsters := p.monsters ++ [m], specials := p.specials ++ [m.toCard] }).ZonesOk := by
   refine h.mono (fun side' => ?_) (fun id ⟨side', m', hm, hid⟩ => ⟨side', m', ?_, hid⟩)
   · cases side <;> cases side' <;> exact List.Sublist.refl _
   · rw [State.player_modifyPlayer]
@@ -275,9 +275,7 @@ theorem State.ZonesOk.finishLink {s : State} {l : Link} (h : s.ZonesOk) : (s.fin
 theorem State.ZonesOk.skipLink {s : State} {negated : Bool} {l : Link} (h : s.ZonesOk) :
     (s.skipLink negated l).ZonesOk := by
   unfold State.skipLink
-  split
-  · exact State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h
-  · exact h
+  split <;> exact State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h
 
 /-- 只改动双方玩家以外的部分（阶段、战斗、连锁、编号……） -/
 theorem State.ZonesOk.players {s t : State} (h : s.ZonesOk) (hme : t.me = s.me) (hopp : t.opp = s.opp) :
@@ -821,7 +819,7 @@ theorem State.ZonesOk.detachMats {s : State} {who : Side} {i : Nat} {ds : List N
 
 theorem State.ZonesOk.payIgn {s : State} {i : Nat} {g : IgnAbility} {ts : List Nat} (h : s.ZonesOk) :
     (s.payIgn i g ts).ZonesOk :=
-  State.ZonesOk.payCost (fun _ => rfl) h.detachMats
+  State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) (State.ZonesOk.payCost (fun _ => rfl) h.detachMats)
 
 /-- 发动诱发即时效果：支付代价，加入连锁 -/
 theorem State.ZonesOk.quickEffect {s x : State} {i : Nat} {t : Option Target} {ds : List Nat} (h : s.ZonesOk)

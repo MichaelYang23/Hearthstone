@@ -12,10 +12,10 @@ import YuGiOh.Basic
 * 效果只有贯穿、直接攻击、两次攻击、按对方场上·墓地的怪兽上升攻击力这几种能力的效果怪兽：21 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
 * 手坑（效果是从手卡丢弃发动的一个诱发即时效果）：2 张；
 * 效果是一个诱发效果（`TrigAbility`）的效果怪兽：61 张（反转效果、召唤成功时、被战斗破坏时、从场上送去墓地时）；
-* 效果是一个起动效果（`IgnAbility`）的效果怪兽：20 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……）；
+* 效果是一个起动效果（`IgnAbility`）的效果怪兽：22 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……）；
 * 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：8 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
 * 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：71 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
-* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：99 张（通常、速攻、永续、装备、场地魔法）；
+* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：101 张（通常、速攻、永续、装备、场地魔法）；
 * 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：23 张（通常、反击、永续陷阱）。
 
 手坑、诱发效果、起动效果、诱发即时效果、魔法和陷阱要求英文效果文本**整段**符合一个模板（比如「Draw 2 cards.」）。
@@ -2856,6 +2856,14 @@ Once per turn: You can add 1 "Aquaactress" monster from your Deck to your hand. 
 def aquaactressArowana : Card :=
   { name := "水伶女·龙鱼", kind := .monster { level := 6, atk := 2000, dfn := 2000, race := .aqua, attr := .water, ignition := some { effect := .trig (.search { series := some "Aquaactress" } false), once := true } }, series := ["Aquaactress"] }
 
+/-- 水伶女·孔雀鱼（Aquaactress Guppy）· 水属性 · 水族 · 2 星 · 攻 600 / 守 600 · 效果怪兽 · 密码 66668900 · 起动效果
+
+①：1回合1次，自己主要阶段才能发动。从手卡把1只「水伶女」怪兽特殊召唤。
+
+Once per turn: You can Special Summon 1 "Aquaactress" monster from your hand. -/
+def aquaactressGuppy : Card :=
+  { name := "水伶女·孔雀鱼", kind := .monster { level := 2, atk := 600, dfn := 600, race := .aqua, attr := .water, ignition := some { effect := .trig (.summonCard .hand { series := some "Aquaactress" } none), once := true } }, series := ["Aquaactress"] }
+
 /-- 水伶女·灯鱼（Aquaactress Tetra）· 水属性 · 水族 · 1 星 · 攻 300 / 守 300 · 效果怪兽 · 密码 39260991 · 起动效果
 
 ①：1回合1次，自己主要阶段才能发动。从卡组把1张「水族馆」卡加入手卡。
@@ -2943,6 +2951,15 @@ def kaibaman : Card :=
 Once per turn: You can Tribute 1 face-up Plant monster; Special Summon 1 Plant monster from your Deck. -/
 def lonefireBlossom : Card :=
   { name := "孤火花", kind := .monster { level := 3, atk := 500, dfn := 1400, race := .plant, attr := .fire, ignition := some { effect := .trig (.summonCard .deck { races := [.plant] } none), cost := .tribute 1 { races := [.plant] }, once := true } } }
+
+/-- 幻奏的音姬 天才之莫扎特（Mozarta the Melodious Maestra）· 光属性 · 天使族 · 8 星 · 攻 2600 / 守 2000 · 效果怪兽 · 密码 3395226 · 起动效果
+
+这张卡的效果发动的回合，自己不能把光属性以外的怪兽特殊召唤。
+①：1回合1次，自己主要阶段才能发动。从手卡把1只天使族·光属性怪兽特殊召唤。
+
+Once per turn: You can Special Summon 1 LIGHT Fairy-Type monster from your hand. You cannot Special Summon other monsters the turn you activate this effect, except for LIGHT monsters. -/
+def mozartaTheMelodiousMaestra : Card :=
+  { name := "幻奏的音姬 天才之莫扎特", kind := .monster { level := 8, atk := 2600, dfn := 2000, race := .fairy, attr := .light, ignition := some { effect := .trig (.summonCard .hand { attrs := [.light], races := [.fairy] } none), once := true, oath := { noSpecial := true, spExcept := some { attrs := [.light] } } } }, series := ["Melodious", "Melodious Maestra"] }
 
 /-- 凤凰花种（Phoenixian Seed）· 炎属性 · 植物族 · 2 星 · 攻 800 / 守 0 · 效果怪兽 · 密码 96553688 · 起动效果
 
@@ -4263,6 +4280,15 @@ def trafficGhost : Card :=
 
 /-! ## 魔法 -/
 
+/-- 独奏的第1乐章（1st Movement Solo）· 通常魔法 · 密码 44256816
+
+「独奏的第1乐章」在1回合只能发动1张，这张卡发动的回合，自己不是「幻奏」怪兽不能特殊召唤。
+①：自己场上没有怪兽存在的场合才能发动。从手卡·卡组把1只4星以下的「幻奏」怪兽特殊召唤。
+
+If you control no monsters: Special Summon 1 Level 4 or lower "Melodious" monster from your hand or Deck. You can only activate 1 "1st Movement Solo" per turn. You cannot Special Summon monsters during the turn you activate this card, except "Melodious" monsters. -/
+def c1stMovementSolo : Card :=
+  { name := "独奏的第1乐章", kind := .spell .normal (.summonCard .handOrDeck { series := some "Melodious", maxLevel := 4 } none), once := true, oath := { noSpecial := true, spExcept := some { series := some "Melodious" } }, ifNoMonsters := true }
+
 /-- 酸雨（Acidic Downpour）· 场地魔法 · 密码 35956022
 
 全部地属性怪兽的攻击力下降500，守备力上升400。
@@ -5030,6 +5056,14 @@ def umi : Card :=
 Increase the ATK of all WATER monsters by 500 points and decrease their DEF by 400 points. -/
 def umiiruka : Card :=
   { name := "水世界", kind := .spell .field .nothing (auras := [.stats { attrs := [.water] } 500 0 0 400]), series := ["Attribute Booster"] }
+
+/-- 粗人预料（Unexpected Dai）· 通常魔法 · 密码 911883
+
+①：自己场上没有怪兽存在的场合才能发动。从卡组把1只4星以下的通常怪兽特殊召唤。
+
+If you control no monsters: Special Summon 1 Level 4 or lower Normal Monster from the Deck. -/
+def unexpectedDai : Card :=
+  { name := "粗人预料", kind := .spell .normal (.summonCard .deck { maxLevel := 4, normal := true } none), ifNoMonsters := true }
 
 /-- 魔菌（Vile Germs）· 装备魔法 · 密码 39774685
 
@@ -5951,6 +5985,7 @@ def monsters : List Card := [
   zureKnightOfDarkWorld,
   amazonessArcher,
   aquaactressArowana,
+  aquaactressGuppy,
   aquaactressTetra,
   blackDragonsChick,
   cannonSoldier,
@@ -5962,6 +5997,7 @@ def monsters : List Card := [
   exiledForce,
   kaibaman,
   lonefireBlossom,
+  mozartaTheMelodiousMaestra,
   phoenixianSeed,
   photonLizard,
   planetPathfinder,
@@ -6130,6 +6166,7 @@ def extraMonsters : List Card := [
 
 /-- 这个文件里的全部魔法卡 -/
 def spells : List Card := [
+  c1stMovementSolo,
   acidicDownpour,
   ancientGearWorkshop,
   ancientRules,
@@ -6225,6 +6262,7 @@ def spells : List Card := [
   tremendousFire,
   umi,
   umiiruka,
+  unexpectedDai,
   vileGerms,
   wasteland,
   yami,
