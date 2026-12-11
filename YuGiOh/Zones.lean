@@ -180,6 +180,16 @@ theorem State.ZonesOk.addMonster {s : State} {side : Side} {m : Monster} (h : s.
     · exact List.mem_append_left _ hm
     · exact hm
 
+/-- 特殊召唤（记下这回合特殊召唤过）：和 `State.ZonesOk.addMonster` 一样 -/
+theorem State.ZonesOk.addSpecial {s : State} {side : Side} {m : Monster} (h : s.ZonesOk) :
+    (s.modifyPlayer side fun p => { p with monsters := p.monsters ++ [m], specialSummoned := true }).ZonesOk := by
+  refine h.mono (fun side' => ?_) (fun id ⟨side', m', hm, hid⟩ => ⟨side', m', ?_, hid⟩)
+  · cases side <;> cases side' <;> exact List.Sublist.refl _
+  · rw [State.player_modifyPlayer]
+    split
+    · exact List.mem_append_left _ hm
+    · exact hm
+
 theorem State.ZonesOk.dropSpellTraps {s : State} {side : Side} {pred : SetCard → Bool} {b : Bool}
     (h : s.ZonesOk) : (s.dropSpellTraps side pred b).ZonesOk := by
   unfold State.dropSpellTraps
@@ -417,7 +427,7 @@ theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option 
       try zones_tac
     split
     · split
-      · refine State.ZonesOk.players (State.ZonesOk.addMonster (by zones_tac)) rfl rfl
+      · refine State.ZonesOk.players (State.ZonesOk.addSpecial (by zones_tac)) rfl rfl
       · zones_tac
     · zones_tac
   | negateAttack endBattle reward =>
@@ -451,7 +461,7 @@ theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option 
     split
     · split
       · split
-        · exact State.ZonesOk.players (State.ZonesOk.addMonster (side := who) (State.ZonesOk.missTiming
+        · exact State.ZonesOk.players (State.ZonesOk.addSpecial (side := who) (State.ZonesOk.missTiming
             (State.ZonesOk.tribute (who := who) (ts := fs) (f := fun p =>
               { p with hand := dropIdxs hs p.hand, grave := p.grave ++ pickIdxs hs p.hand,
                        monsters := dropIdxs fs p.monsters, extra := p.extra.eraseIdx i })
@@ -707,7 +717,7 @@ theorem Player.payFor_zones (p : Player) (fromHand : Bool) (i : Nat) (c : Card) 
   have h2 := (Cost.pay_frame c.kind.cost d (p.leave fromHand i c)).2.2
   have h3 := (Player.leave_frame p fromHand i c).2.2
   unfold Player.payFor
-  rw [Player.lockName_spellTraps, Player.lockName_monsters, h1, h2, h3]
+  rw [Player.swear_spellTraps, Player.swear_monsters, Player.lockName_spellTraps, Player.lockName_monsters, h1, h2, h3]
   refine ⟨?_, rfl⟩
   unfold Player.leave
   cases fromHand
@@ -780,7 +790,7 @@ theorem State.ZonesOk.extraSummon {s x : State} {i : Nat} {ts : List Nat} {d : B
             have h2 := State.ZonesOk.tribute (s := s) (who := .mine) (ts := ts)
               (f := fun p => { p with extra := p.extra.eraseIdx i, monsters := dropIdxs ts p.monsters })
               (fun _ => rfl) (fun _ => rfl) h
-            refine State.ZonesOk.players (State.ZonesOk.addMonster (side := .mine) ?_) rfl rfl
+            refine State.ZonesOk.players (State.ZonesOk.addSpecial (side := .mine) ?_) rfl rfl
             split
             · exact h2.same fun side => by cases side <;> exact ⟨rfl, rfl⟩
             · exact State.ZonesOk.missTiming h2

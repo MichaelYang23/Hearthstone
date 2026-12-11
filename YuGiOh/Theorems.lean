@@ -37,7 +37,12 @@ import YuGiOh.TurnBound
   「这回合不能发动同名卡」限制的卡不能发动（`State.locked_no_activate`、`State.activateFrom_locked`）；
   「这个卡名的卡 1 回合只能发动 1 张」的魔法陷阱卡（篝火）发动时就记下卡名（`State.activateFrom_once`），
   发动被无效的话这次不算，那一环离开连锁时去掉记下的卡名（`State.resolveBody_negated_once`），
-  别的卡发动时不记（`State.activateFrom_not_once`）；「1 回合只能使用 1 次」的效果发动过一次就记下来
+  别的卡发动时不记（`State.activateFrom_not_once`）；「发动的回合，自己不能特殊召唤（不能进行战斗阶段、不能通常召唤·盖放）」
+  的卡（`Card.oath`）：这回合已经做过那件事的话不能发动（`State.oathOk_iff`、`State.activateFrom_oath`），
+  发动时记下誓约（`State.activateFrom_swear`），之后不能同调·超量·连接召唤（`State.extraSummon_noSpecial`）、
+  效果不能特殊召唤（`State.choiceRef_noSpecial`、`State.reborn_noSpecial`）、不能进入战斗阶段（`State.toBattle_noBattle`）、
+  不能通常召唤和盖放（`State.normalSummon_noNormal`），发动被无效的话去掉记下的誓约（`State.resolveBody_negated_oath`）；
+  「1 回合只能使用 1 次」的效果发动过一次就记下来
   （`State.once_used`），这回合不能再发动（`State.once_per_turn`），即使是必发效果也可以不发动（`State.once_skip`）。
 * **结算时选卡**：连锁结算到检索、从卡组（手卡）特殊召唤的一环时，有可以选的卡的话，结算停下来，
   轮到那一环的控制者（`State.resolveFrom_stops`），这时只能选卡（`State.step_resolving`）；
@@ -478,14 +483,23 @@ theorem State.Frame.addMonster {s t : State} {who : Side} {m : Monster} {n : Nat
   · exact ⟨⟨rfl, Or.inl rfl, rfl, id, fun hf => fits_append_of_placeOk hok hf, id⟩, rfl, rfl, rfl, rfl, rfl⟩
   · exact ⟨⟨rfl, Or.inl rfl, rfl, id, id, fun hf => fits_append_of_placeOk hok hf⟩, rfl, rfl, rfl, rfl, rfl⟩
 
+/-- 特殊召唤（记下这回合特殊召唤过）：和 `State.Frame.addMonster` 一样 -/
+theorem State.Frame.addSpecial {s t : State} {who : Side} {m : Monster} {n : Nat} {os : List Monster}
+    {link extra : Bool} (h : s.Frame t) (hok : placeOk who (t.player who).monsters os link extra m.zone = true) :
+    s.Frame { t.modifyPlayer who (fun p => { p with monsters := p.monsters ++ [m], specialSummoned := true }) with nextId := n } := by
+  refine h.trans ?_
+  cases who
+  · exact ⟨⟨rfl, Or.inl rfl, rfl, id, fun hf => fits_append_of_placeOk hok hf, id⟩, rfl, rfl, rfl, rfl, rfl⟩
+  · exact ⟨⟨rfl, Or.inl rfl, rfl, id, id, fun hf => fits_append_of_placeOk hok hf⟩, rfl, rfl, rfl, rfl, rfl⟩
+
 /-- 死者苏生：放得下的话才特殊召唤 -/
 theorem State.Frame.reborn {s : State} {who side : Side} {i : Nat} {m : Monster} {os : List Monster}
     {link extra : Bool} (hok : placeOk who (s.player who).monsters os link extra m.zone = true) :
     s.Frame { (s.modifyPlayer side fun p => { p with grave := p.grave.eraseIdx i }).modifyPlayer who
-      (fun p => { p with monsters := p.monsters ++ [m] }) with nextId := s.nextId + 1 } := by
+      (fun p => { p with monsters := p.monsters ++ [m], specialSummoned := true }) with nextId := s.nextId + 1 } := by
   have h1 : s.Frame (s.modifyPlayer side fun p => { p with grave := p.grave.eraseIdx i }) := by
     frame_tac
-  exact State.Frame.addMonster (os := os) (link := link) (extra := extra) h1
+  exact State.Frame.addSpecial (os := os) (link := link) (extra := extra) h1
     (by cases side <;> cases who <;> exact hok)
 
 /-- 从卡组、手卡特殊召唤：只有主要怪兽区有空位时才特殊召唤 -/
@@ -532,7 +546,7 @@ theorem State.fusionOk_room {s : State} {who : Side} {f : CardFilter} {h : Bool}
   · split at hok
     · split at hok
       · simp only [Bool.and_eq_true] at hok
-        exact hok.2
+        exact hok.1.2
       · contradiction
     · contradiction
   · contradiction
@@ -589,7 +603,7 @@ theorem State.resolve_frame (s : State) (who : Side) (e : Effect) (r : Option Re
     · split
       · rename_i hok
         simp only [Bool.and_eq_true] at hok
-        exact State.Frame.reborn hok.2
+        exact State.Frame.reborn hok.1.2
       · frame_tac
     · frame_tac
   | negateAttack endBattle reward =>
@@ -625,7 +639,7 @@ theorem State.resolve_frame (s : State) (who : Side) (e : Effect) (r : Option Re
       split
       · split
         · have hr := State.fusionOk_room hok
-          refine State.Frame.addMonster (os := (s.player who.other).monsters) (link := false) (extra := true)
+          refine State.Frame.addSpecial (os := (s.player who.other).monsters) (link := false) (extra := true)
             (State.Frame.missTiming (State.Frame.detach (State.Frame.toGrave
             (State.Frame.modifyPlayer (fun p => ⟨rfl, id, List.Sublist.map _ (dropIdxs_sublist _ _ _)⟩) (State.Frame.refl s))))) ?_
           cases who <;> exact hr
@@ -783,6 +797,19 @@ theorem Cost.pay_frame (c : Cost) (d : List Nat) (p : Player) :
 theorem Cost.pay_locked (c : Cost) (d : List Nat) (p : Player) : (c.pay d p).locked = p.locked := by
   cases c <;> rfl
 
+/-- 支付代价不改变记下的誓约 -/
+theorem Cost.pay_oaths (c : Cost) (d : List Nat) (p : Player) : (c.pay d p).oaths = p.oaths := by
+  cases c <;> rfl
+
+/-- 发动的卡离开原来的位置不改变记下的誓约 -/
+theorem Player.leave_oaths (p : Player) (fromHand : Bool) (i : Nat) (c : Card) :
+    (p.leave fromHand i c).oaths = p.oaths := by
+  unfold Player.leave
+  cases fromHand
+  · rfl
+  · simp only [↓reduceIte]
+    split <;> rfl
+
 /-- 发动的卡离开原来的位置不改变被限制的卡名 -/
 theorem Player.leave_locked (p : Player) (fromHand : Bool) (i : Nat) (c : Card) :
     (p.leave fromHand i c).locked = p.locked := by
@@ -807,8 +834,8 @@ theorem Player.payFor_le (p : Player) (fromHand : Bool) (i : Nat) (c : Card) (d 
   obtain ⟨h1, h2, h3⟩ := Cost.pay_frame c.kind.cost d (p.leave fromHand i c)
   obtain ⟨l1, l2, l3⟩ := Player.leave_frame p fromHand i c
   unfold Player.payFor
-  refine ⟨h1.trans l1, fun h => by rw [Player.lockName_cannotAttack, h2, l2]; exact h,
-    by rw [Player.lockName_monsters, h3, l3]; exact List.Sublist.refl _⟩
+  refine ⟨h1.trans l1, fun h => by rw [Player.swear_cannotAttack, Player.lockName_cannotAttack, h2, l2]; exact h,
+    by rw [Player.swear_monsters, Player.lockName_monsters, h3, l3]; exact List.Sublist.refl _⟩
 
 theorem State.activateFrom_keeps {s x : State} {fromHand : Bool} {i : Nat} {t : Option Target}
     {d : List Nat} (h : s.activateFrom fromHand i t d = some x) : s.Keeps x := by
@@ -881,7 +908,7 @@ theorem State.normalSummon_facts {s x : State} {i : Nat} {ts : List Nat} {pos : 
           have hl := State.tributeOk_lengths hok
           simp only [Option.some.injEq] at h
           subst h
-          split <;> (try split) <;> refine ⟨rfl, rfl, hmain.2, rfl, rfl, fun hf => ?_, rfl⟩ <;>
+          split <;> (try split) <;> refine ⟨rfl, rfl, hmain.1.2, rfl, rfl, fun hf => ?_, rfl⟩ <;>
             simp only [State.openWindow, State.openTriggers, State.addPending, State.missTiming, State.toGrave, State.detach,
               State.dropSpellTraps, State.modifyPlayer, Side.other, Player.put_monsters] <;>
             exact fits_append_main rfl hl.2.2 (fits_of_sublist (List.Sublist.map _ (dropIdxs_sublist _ _ _)) hf)
@@ -1002,7 +1029,7 @@ theorem State.extraSummon_post {s x : State} {i : Nat} {ts : List Nat} {d : Bool
     (h : s.extraSummon i ts d z = some x) :
     s.isMain = true ∧ ∃ (t : State) (m : Monster), s.Frame t ∧
       (∃ os link, placeOk .mine t.me.monsters os link true m.zone = true) ∧
-      x = ({ t.modifyPlayer .mine (fun p => { p with monsters := p.monsters ++ [m] }) with
+      x = ({ t.modifyPlayer .mine (fun p => { p with monsters := p.monsters ++ [m], specialSummoned := true }) with
         nextId := s.nextId + 1 } : State).openWindow (.special s.nextId) := by
   unfold State.extraSummon at h
   split at h
@@ -1014,7 +1041,7 @@ theorem State.extraSummon_post {s x : State} {i : Nat} {ts : List Nat} {d : Bool
           split at h
           · rename_i hok
             simp only [Bool.and_eq_true] at hok
-            obtain ⟨-, hroom⟩ := hok
+            obtain ⟨⟨-, hroom⟩, -⟩ := hok
             have h1 : s.Frame (s.modifyPlayer .mine fun p =>
                 { p with extra := p.extra.eraseIdx i, monsters := dropIdxs ts p.monsters }) :=
               State.Frame.modifyPlayer (fun p => ⟨rfl, id, List.Sublist.map _ (dropIdxs_sublist _ _ _)⟩) (State.Frame.refl s)
@@ -1034,7 +1061,7 @@ theorem State.extraSummon_post {s x : State} {i : Nat} {ts : List Nat} {d : Bool
 theorem State.extraSummon_keeps {s x : State} {i : Nat} {ts : List Nat} {d : Bool} {z : Zone}
     (h : s.extraSummon i ts d z = some x) : s.Keeps x := by
   obtain ⟨-, t, m, hf, ⟨os, link, hok⟩, rfl⟩ := State.extraSummon_post h
-  exact (State.Frame.addMonster (who := .mine) (m := m) (n := s.nextId + 1) hf hok).toKeeps.trans
+  exact (State.Frame.addSpecial (who := .mine) (m := m) (n := s.nextId + 1) hf hok).toKeeps.trans
     (State.Keeps.of_eq rfl rfl rfl rfl)
 
 theorem State.changePosition_keeps {s x : State} {i : Nat} (h : s.changePosition i = some x) :
@@ -1240,7 +1267,7 @@ theorem State.step_facts {s s' : State} {a : Action} (h : s.step a = some s') : 
       simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true'] at hp
       simp only [Option.some.injEq] at hc
       subst hc
-      exact ⟨rfl, Or.inr (Or.inr ⟨rfl, hp.2⟩), fun _ => rfl, fun h => by simp [Action.isNormalSummon] at h,
+      exact ⟨rfl, Or.inr (Or.inr ⟨rfl, hp.1.2⟩), fun _ => rfl, fun h => by simp [Action.isNormalSummon] at h,
         fun h => h, fun h => by simp [Action.isAttack] at h, fun h => h, fun h => h⟩
     · contradiction
   | toMain2 =>
@@ -1583,7 +1610,7 @@ theorem State.pushLink_WF {s : State} {fromHand : Bool} {i : Nat} {c : Card} {e 
     {r : Option Ref} {src : Option Nat} {t : Option Target} {d : List Nat} (hs : s.WF) (hp : s.pending = [])
     (hc : s.canActivate fromHand i c t d = true) : (s.pushLink fromHand i c e r src d).WF := by
   simp only [State.canActivate, Bool.and_eq_true, decide_eq_true_eq] at hc
-  obtain ⟨⟨⟨⟨⟨-, -⟩, ht⟩, hsp⟩, -⟩, -⟩ := hc
+  obtain ⟨⟨⟨⟨⟨⟨-, -⟩, ht⟩, hsp⟩, -⟩, -⟩, -⟩ := hc
   refine ⟨fun h => by simp [State.pushLink] at h, ?_, ?_, fun _ h => by simp [State.pushLink, hp] at h,
     fun _ => by simp [State.pushLink]⟩
   rotate_left
@@ -2127,7 +2154,7 @@ theorem segoc_sorted (l : List Pend) : (segoc l).Pairwise fun a b => a.rank ≤ 
 theorem State.locked_no_activate {s : State} {fromHand : Bool} {i : Nat} {c : Card} {t : Option Target}
     {d : List Nat} (h : (s.player s.priority).locked.contains c.name = true) :
     s.canActivate fromHand i c t d = false := by
-  simp only [State.canActivate, h, Bool.not_true, Bool.and_false]
+  simp only [State.canActivate, h, Bool.not_true, Bool.and_false, Bool.false_and]
 
 /-- 被限制的卡名的卡（手卡或者盖放的卡）发动不了 -/
 theorem State.activateFrom_locked {s : State} {fromHand : Bool} {i : Nat} {t : Option Target}
@@ -2189,6 +2216,140 @@ theorem State.resolveBody_negated_once {s : State} {neg : List Nat} {pos : Nat} 
 /-- 没有被无效的一环（决斗已经结束，不处理效果）离开连锁时，记下的卡名不变 -/
 theorem State.skipLink_locked (s : State) (l : Link) (side : Side) :
     ((s.skipLink false l).player side).locked = (s.player side).locked := by
+  unfold State.skipLink
+  split
+  · cases side <;> cases l.who <;> rfl
+  · rfl
+
+/-! ## 誓约（「发动的回合，自己不能……」） -/
+
+/-- 誓约的条件：这回合还没有特殊召唤过（不能特殊召唤的话）、还没有进入过战斗阶段（不能进行战斗阶段的话；
+对手在回合玩家的回合里没有战斗阶段）、还没有通常召唤或盖放过（不能通常召唤·盖放的话） -/
+theorem State.oathOk_iff {s : State} {who : Side} {o : Oath} :
+    s.oathOk who o = true ↔ (o.noSpecial = true → (s.player who).specialSummoned = false) ∧
+      (o.noBattle = true → who = .opp ∨ s.phase = .main1) ∧
+      (o.noNormal = true → (s.player who).normalSummoned = false) := by
+  unfold State.oathOk
+  cases o.noSpecial <;> cases o.noBattle <;> cases o.noNormal <;> cases who <;>
+    simp [Bool.or_eq_true, beq_iff_eq, and_assoc]
+
+/-- **「发动的回合，自己不能……」**：这回合已经做过誓约禁止的事（特殊召唤、进入战斗阶段、通常召唤或盖放）的话，
+这张卡不能发动 -/
+theorem State.oath_no_activate {s : State} {fromHand : Bool} {i : Nat} {c : Card} {t : Option Target}
+    {d : List Nat} (h : s.oathOk s.priority c.oath = false) :
+    s.canActivate fromHand i c t d = false := by
+  simp only [State.canActivate, h, Bool.and_false]
+
+/-- 誓约的条件不满足的卡（手卡或者盖放的卡）发动不了 -/
+theorem State.activateFrom_oath {s : State} {fromHand : Bool} {i : Nat} {t : Option Target}
+    {d : List Nat} {c : Card} {src : Option Nat} (hs : s.source fromHand i = some (c, src))
+    (h : s.oathOk s.priority c.oath = false) : s.activateFrom fromHand i t d = none := by
+  simp only [State.activateFrom, hs, State.activateCard, State.oath_no_activate h]
+  split <;> rfl
+
+/-- 发动了有誓约的卡，誓约就记了下来（没有誓约的卡什么也不记）：这回合之后不能做誓约禁止的事
+（发动被无效的话这次不算：`State.resolveBody_negated_oath`） -/
+theorem State.activateFrom_swear {s x : State} {fromHand : Bool} {i : Nat} {t : Option Target}
+    {d : List Nat} {c : Card} {src : Option Nat} (hs : s.source fromHand i = some (c, src))
+    (h : s.activateFrom fromHand i t d = some x) :
+    (x.player s.priority).oaths = (s.player s.priority).oaths ++ (if c.oath.any then [c.oath] else []) := by
+  simp only [State.activateFrom, hs, State.activateCard] at h
+  split at h
+  · contradiction
+  · split at h
+    · split at h
+      · contradiction
+      · split at h
+        · contradiction
+        · simp only [Option.some.injEq] at h
+          subst h
+          have h1 := Cost.pay_oaths c.kind.cost d ((s.player s.priority).leave fromHand i c)
+          have h2 := Player.leave_oaths (s.player s.priority) fromHand i c
+          cases hp : s.priority <;>
+            simp only [State.pushLink, State.modifyPlayer, State.player, hp, Player.payFor, Player.swear,
+              Player.lockName] <;> rw [hp] at h1 h2 <;> simp only [State.player] at h1 h2 <;>
+            split <;> simp [h1, h2]
+    · contradiction
+
+/-- **不能特殊召唤**：同调、超量、连接召唤不行 -/
+theorem State.extraSummon_noSpecial {s : State} {i : Nat} {ts : List Nat} {d : Bool} {z : Zone}
+    (h : s.me.noSpecial = true) : s.extraSummon i ts d z = none := by
+  unfold State.extraSummon
+  split
+  · split
+    · split
+      · split
+        · dsimp only
+          simp only [h, Bool.not_true, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
+        · rfl
+      · rfl
+    · rfl
+  · rfl
+
+/-- **不能特殊召唤**：从卡组、手卡、墓地特殊召唤的效果和融合召唤，结算时选不到卡
+（所以发动时也不能发动：`State.refFor` 要有可以选的卡） -/
+theorem State.choiceRef_noSpecial {s : State} {who : Side} {src : SummonFrom} {f : CardFilter}
+    {pos : Option Position} {h : Bool} {t : Option Target} (hn : (s.player who).noSpecial = true) :
+    s.choiceRef who (.summonCard src f pos) t = none ∧ s.choiceRef who (.fusion f h) t = none := by
+  constructor
+  · rcases t with _ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨i, dd⟩ | ⟨i, dd⟩ | ⟨i, dd⟩ | ⟨_⟩ <;> simp only [State.choiceRef] <;>
+      (try split) <;> (try rfl) <;>
+      simp only [State.pickMonster, State.pickGrave] <;> split <;> simp [hn]
+  · rcases t with _ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨i, hs, fs, dd, z⟩ <;> simp only [State.choiceRef]
+    have : s.fusionOk who f h i hs fs z = false := by
+      unfold State.fusionOk
+      dsimp only
+      split
+      · split
+        · split <;> simp [hn]
+        · rfl
+      · rfl
+    simp [this]
+
+/-- **不能特殊召唤**：死者苏生这类以墓地的怪兽为对象特殊召唤的卡不能发动，已经发动了的结算时也不特殊召唤 -/
+theorem State.reborn_noSpecial {s : State} {who : Side} {own : Bool} {t : Option Target} {r : Option Ref}
+    (hn : (s.player who).noSpecial = true) :
+    s.refFor who (.reborn own) t = none ∧ s.resolve who (.reborn own) r = s := by
+  constructor
+  · rcases t with _ | ⟨_⟩ | ⟨side, i, z⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ <;> simp only [State.refFor]
+    split
+    · simp [hn]
+    · rfl
+  · rcases r with _ | ⟨_⟩ | ⟨_⟩ | ⟨side, i, c, z⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ <;> simp only [State.resolve]
+    split
+    · split
+      · rename_i hc
+        simp [hn] at hc
+      · rfl
+    · rfl
+
+/-- **不能进行战斗阶段**：不能进入战斗阶段 -/
+theorem State.toBattle_noBattle {s : State} (h : s.me.noBattle = true) : s.turnAction .toBattle = none := by
+  simp [State.turnAction, h]
+
+/-- **不能通常召唤·盖放** -/
+theorem State.normalSummon_noNormal {s : State} {i : Nat} {ts : List Nat} {pos : Position}
+    (h : s.me.noNormal = true) : s.normalSummon i ts pos = none := by
+  simp [State.normalSummon, h]
+
+/-- 同调、超量、连接召唤之后，这回合特殊召唤过了（「发动的回合不能特殊召唤」的卡不能发动了） -/
+theorem State.extraSummon_specialSummoned {s x : State} {i : Nat} {ts : List Nat} {d : Bool} {z : Zone}
+    (h : s.extraSummon i ts d z = some x) : x.me.specialSummoned = true := by
+  obtain ⟨-, t, m, -, -, rfl⟩ := State.extraSummon_post h
+  rfl
+
+/-- **被无效的发动不算**：发动被无效的一环离开连锁时去掉发动时记下的誓约（只去掉一个），
+这回合又可以做那件事了 -/
+theorem State.resolveBody_negated_oath {s : State} {neg : List Nat} {pos : Nat} {l : Link} {c : Card}
+    (hn : pos ∈ neg) (hc : l.card = some c) :
+    ((s.resolveBody neg pos l).1.player l.who).oaths = (s.player l.who).oaths.erase c.oath := by
+  unfold State.resolveBody State.skipLink
+  simp only [hn, decide_true, Bool.or_true, ↓reduceIte, hc]
+  cases l.who <;> rfl
+
+/-- 没有被无效的一环（决斗已经结束，不处理效果）离开连锁时，记下的誓约不变 -/
+theorem State.skipLink_oaths (s : State) (l : Link) (side : Side) :
+    ((s.skipLink false l).player side).oaths = (s.player side).oaths := by
   unfold State.skipLink
   split
   · cases side <;> cases l.who <;> rfl
@@ -3131,7 +3292,7 @@ theorem State.pickGrave_spec {s : State} {who : Side} {f : CardFilter} {pos : Op
     split at h
     · rename_i hok
       simp only [Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq] at hok
-      obtain ⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩ := hok
+      obtain ⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, -⟩ := hok
       exact ⟨c, rfl, (Option.some.inj h).symm, h1, h2, h3, h4, h5⟩
     · cases h
 
@@ -3344,7 +3505,7 @@ theorem State.activateFrom_discard {s x : State} {fromHand : Bool} {i : Nat} {t 
   cases c.kind.cost with
   | none => simp [Cost.ok, Cost.cards]; rintro rfl; simp [strictlyIncreasing]
   | payLP n => simp [Cost.ok, Cost.cards]; rintro rfl; simp [strictlyIncreasing]
-  | discard n f =>
+  | discard n f | banish n f =>
     simp only [Cost.ok, Bool.and_eq_true, beq_iff_eq, Cost.cards, List.all_eq_true, decide_eq_true_eq]
     rintro ⟨⟨⟨hinc, hlen⟩, hall⟩, -⟩
     exact ⟨hlen, hinc, hall⟩
@@ -3754,7 +3915,7 @@ theorem State.extraSummon_ok {s x : State} {i : Nat} {ts : List Nat} {d : Bool} 
           split at h
           · rename_i hok
             simp only [Bool.and_eq_true, Bool.not_eq_true'] at hok
-            exact ⟨c, spec, k, hc, hk, hx, hok.1.1.1.1, hok.1.1.2, hok.1.2, hok.2⟩
+            exact ⟨c, spec, k, hc, hk, hx, hok.1.1.1.1.1, hok.1.1.1.2, hok.1.1.2, hok.1.2⟩
           · contradiction
         · contradiction
       · contradiction
@@ -3902,7 +4063,7 @@ theorem State.reborn_zone {s : State} {who side : Side} {own : Bool} {i : Nat} {
     split at h
     · rename_i hok
       simp only [Bool.and_eq_true] at hok
-      rcases placeOk_cases hok.2 with ⟨h1, h2, h3⟩ | ⟨col, h1, h2, h3, h4, h5, -⟩ | ⟨r, -, h2, -⟩
+      rcases placeOk_cases hok.1.2 with ⟨h1, h2, h3⟩ | ⟨col, h1, h2, h3, h4, h5, -⟩ | ⟨r, -, h2, -⟩
       · exact ⟨c, rfl, h3, Or.inl ⟨h1, h2⟩⟩
       · exact ⟨c, rfl, h4, Or.inr ⟨col, h1, h2, h3, h5⟩⟩
       · contradiction
@@ -4022,7 +4183,7 @@ theorem State.fusionOk_spec {s : State} {who : Side} {f : CardFilter} {h : Bool}
       split at hok
       · rename_i slots hx
         simp only [Bool.and_eq_true, beq_iff_eq] at hok
-        obtain ⟨⟨⟨⟨⟨⟨⟨⟨hf, hb⟩, -⟩, -⟩, -⟩, -⟩, hlen⟩, hm⟩, -⟩ := hok
+        obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨hf, hb⟩, -⟩, -⟩, -⟩, -⟩, hlen⟩, hm⟩, -⟩, -⟩ := hok
         refine ⟨c, spec, slots, hc, hk, hx, hf, fun h0 => ?_, hlen, hm, hroom⟩
         subst h0
         simpa using hb

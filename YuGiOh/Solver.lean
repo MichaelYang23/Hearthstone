@@ -127,11 +127,11 @@ def State.quicks (s : State) : List Action :=
       | none => []
     | none => []
 
-/-- 发动卡 `c` 时作为代价丢弃的手卡的所有选法（`n` 是手卡的张数）：代价是丢弃 `k` 张手卡的话每一组 `k` 张
-（编号从小到大），否则不选 -/
+/-- 发动卡 `c` 时作为代价丢弃（或者除外）的手卡的所有选法（`n` 是手卡的张数）：代价是丢弃（除外）`k` 张手卡的话
+每一组 `k` 张（编号从小到大），否则不选 -/
 def Card.discards (c : Card) (n : Nat) : List (List Nat) :=
   match c.kind.cost with
-  | .discard k _ => combos k (List.range n)
+  | .discard k _ | .banish k _ => combos k (List.range n)
   | _ => [[]]
 
 /-- 有优先权的一方发动第 `i` 张手卡（`fromHand`）或者魔法与陷阱区里的第 `i` 张卡 `c` 的所有选法：
@@ -262,7 +262,7 @@ theorem State.extraSummon_shape {s x : State} {i : Nat} {ts : List Nat} {d : Boo
           split at h
           · rename_i hok
             simp only [Bool.and_eq_true] at hok
-            exact ⟨lt_length_of_getElem? hc, hok.1.1.1.1, hok.1.1.1.2, placeOk_mem_allZones hok.2⟩
+            exact ⟨lt_length_of_getElem? hc, hok.1.1.1.1.1, hok.1.1.1.1.2, placeOk_mem_allZones hok.1.2⟩
           · contradiction
         · contradiction
       · contradiction
@@ -381,7 +381,7 @@ theorem State.mem_fusionTargets {s : State} {who : Side} {f : CardFilter} {h : B
       split at hok
       · rename_i slots hx
         simp only [Bool.and_eq_true, beq_iff_eq] at hok
-        obtain ⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, hhi⟩, hha⟩, hfi⟩, hfa⟩, hlen⟩, -⟩, hz⟩ := hok
+        obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, hhi⟩, hha⟩, hfi⟩, hfa⟩, hlen⟩, -⟩, hz⟩, -⟩ := hok
         have hslots : Card.fusionSlots c = slots.length := by simp [Card.fusionSlots, hk, hx]
         obtain ⟨hh1, -⟩ := mem_combos_range hhi hha
         obtain ⟨hf1, -⟩ := mem_combos_range hfi hfa
@@ -494,7 +494,7 @@ theorem State.activateCard_target {s x : State} {fromHand : Bool} {i : Nat} {t :
   · split at h
     · rename_i hok
       simp only [State.canActivate, Bool.and_eq_true] at hok
-      exact hok.1.1.1.1.2
+      exact hok.1.1.1.1.1.2
     · contradiction
 
 /-- 发动的时候能支付代价（发动的卡离开原来的位置之后） -/
@@ -507,7 +507,7 @@ theorem State.activateCard_cost {s x : State} {fromHand : Bool} {i : Nat} {t : O
   · split at h
     · rename_i hok
       simp only [State.canActivate, Bool.and_eq_true] at hok
-      exact hok.1.2
+      exact hok.1.1.2
     · contradiction
 
 theorem Player.leave_hand_le (p : Player) (fromHand : Bool) (i : Nat) (c : Card) :
@@ -528,7 +528,7 @@ theorem Card.mem_discards {c : Card} {p : Player} {d : List Nat} {n : Nat}
     simp only [Cost.ok, Bool.and_eq_true, List.isEmpty_iff]
     rintro ⟨rfl, -⟩
     simp
-  | discard k f =>
+  | discard k f | banish k f =>
     simp only [Cost.ok, Bool.and_eq_true, beq_iff_eq]
     rintro ⟨⟨⟨hinc, rfl⟩, hall⟩, -⟩
     refine (mem_combos_range hinc (List.all_eq_true.2 fun x hx => ?_)).1
