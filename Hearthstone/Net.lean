@@ -29,6 +29,10 @@ import Hearthstone.Agents
 网络的系数存在文本文件里（每个数存它的 64 位二进制表示，读回来逐位相同），
 命令行里用 `nets=名字:文件` 读进来，AI 的名字前面加 `名字-`（比如 `nets=d1:data/nets/d1.tsv` 和 `d1-pfull-look`）：
 候选计划和 `lin` 用 `pfull-look` 的胜率模型和搜索设置，计划数是 `look` 的计划数。
+
+后来加的：网络先挑几个计划再推演（第 8 条，`netLookPlan`）；网络加推演当老师（第 9 条，`expertPlan`）；
+推演最后的打分换成价值网络（第 10 条，`rolloutEval`），价值网络的训练数据是每个回合开始的局面（`gameLogV`），
+或者在决策点把推演过的每个计划都在真实的对局里执行、各自打到结束的「反事实分支」（`branchOut`）。
 -/
 
 namespace Hearthstone.Net
@@ -202,13 +206,22 @@ def Mlp.load (path : String) : IO Mlp := do
 
 /-! ## 打牌 -/
 
+/-- 反事实分支要用的东西（第 10 条）：决策点的真实局面、搜索用的补全世界和它的局面评估（`execChecked` 要用），
+以及推演过的计划（在全部候选计划里是第几个、动作） -/
+structure Branch where
+  real : State
+  d0 : State
+  ev : Eval
+  plans : Array (Nat × List Action)
+
 /-- 一个决策点（训练用）：决策前的局面的特征（价值网络用）、每个候选计划执行完的局面的特征、
-选了第几个，以及（蒸馏时）每个候选计划的目标（8 个世界的平均胜率） -/
+选了第几个，以及（蒸馏时）每个候选计划的目标（8 个世界的平均胜率）；专家迭代的老师另外记下反事实分支要用的东西 -/
 structure Decision where
   state : FloatArray
   cands : Array FloatArray
   chosen : Nat
   target : Array Float := #[]
+  branch : Option Branch := none
   deriving Inhabited
 
 /-- 候选计划执行完的局面（在搜索用的补全世界里；有随机的动作时，所有计划用同一串随机数各抽一次结果）。
@@ -314,13 +327,30 @@ def netsArg (args : List String) : IO (List (String × Mlp) × List String) := d
 
 命令行里的名字是 `名字-…-look:计划数:世界数:k`（比如 `p16bppo-q-look:12:8:4`）。 -/
 
+/-- 推演最后的打分（第 10 条）：`vnet` 是 `none` 时就是 `ev`，和以前一样。给了价值网络时只换 `other`
+（`replyValue` 推演到对手回应完以后从自己的角度打的分）：对手的回合先结束，到自己的回合开始（抽牌、费用回满），
+分出胜负就用结果，否则用价值网络估的胜率。价值网络的输入和决策前的局面一样（`stateFeatures`，`lin` 用 `ev`），
+训练用的也是「轮到自己、还没动」的局面（`gameLogV`）。对手回应完时已经分出胜负的，仍然用 `ev`。 -/
+def rolloutEval (vnet : Option Mlp) (myDeck oppDeck : String) (ev : Eval) : Eval :=
+  match vnet with
+  | none => ev
+  | some v =>
+    let other (z : State) : Int :=
+      if z.gameOver then ev.other z
+      else
+        let u := z.endTurn
+        if u.won then winScore
+        else if u.meDead then 0
+        else toScore (sigmoid (v.forward (stateFeatures v.enc ev myDeck oppDeck u)))
+    { ev with other := other }
+
 /-- 分最高的 `k` 个计划的位置（分一样时排在前面的优先），按原来的顺序（搜索的排名）排好 -/
 def topK (k : Nat) (xs : Array Float) : Array Nat :=
   let byScore := (List.range xs.size).mergeSort fun i j => xs[i]! > xs[j]! || (xs[i]! == xs[j]! && i ≤ j)
   ((byScore.take k).mergeSort (· ≤ ·)).toArray
 
 /-- 网络先从候选计划里挑 `k` 个，再推演（见上）：返回计划、搜索用的补全世界和它的局面评估 -/
-def netLookPlan (cfg : SearchCfg) (lc : LookCfg) (k : Nat) (net : Mlp) (myDeck oppDeck : String)
+def netLookPlan (cfg : SearchCfg) (lc : LookCfg) (k : Nat) (net : Mlp) (vnet : Option Mlp) (myDeck oppDeck : String)
     (det : Det) (g : Rng) (s : State) : List Action × State × Eval × Rng := Id.run do
   let ((d0, ev, _), g) := det g s
   match findLethalAI d0 with
@@ -344,7 +374,8 @@ def netLookPlan (cfg : SearchCfg) (lc : LookCfg) (k : Nat) (net : Mlp) (myDeck o
   let mut first := true
   for i in keep do
     let plan := (plans[i]?.map (·.1)).getD []
-    let v := (worlds.map fun (d, wev, oev, r) => replyValue wev oev plan r d).foldl (· + ·) 0
+    let v := (worlds.map fun (d, wev, oev, r) =>
+      replyValue (rolloutEval vnet myDeck oppDeck wev) oev plan r d).foldl (· + ·) 0
     if first || v > bestV then
       best := plan
       bestV := v
@@ -352,26 +383,29 @@ def netLookPlan (cfg : SearchCfg) (lc : LookCfg) (k : Nat) (net : Mlp) (myDeck o
   return (best, d0, ev, g)
 
 /-- 网络和推演结合地打完这一回合（最多重新想 `fuel` 次；和 `lookTurn` 一样） -/
-def netLookTurn (cfg : SearchCfg) (lc : LookCfg) (k : Nat) (net : Mlp) (myDeck oppDeck : String) (det : Det) :
-    Nat → Rng → State → State × Rng × Log
+def netLookTurn (cfg : SearchCfg) (lc : LookCfg) (k : Nat) (net : Mlp) (vnet : Option Mlp) (myDeck oppDeck : String)
+    (det : Det) : Nat → Rng → State → State × Rng × Log
   | 0, g, s => (s, g, [])
   | fuel + 1, g, s =>
     if s.gameOver then (s, g, [])
     else
-      let (plan, d0, ev, g) := netLookPlan cfg lc k net myDeck oppDeck det g s
+      let (plan, d0, ev, g) := netLookPlan cfg lc k net vnet myDeck oppDeck det g s
       let (s, g, done, again) := execChecked ev plan g s d0 []
       if again then
-        let (s, g, more) := netLookTurn cfg lc k net myDeck oppDeck det fuel g s
+        let (s, g, more) := netLookTurn cfg lc k net vnet myDeck oppDeck det fuel g s
         (s, g, done ++ more)
       else (s, g, done)
 
-/-- 网络和推演结合的 AI：候选计划、`lin`、补全和推演都按 `ag`（比如 `q-look:12:8`）的设置，网络留下 `k` 个计划 -/
-def netLookAgent (ag : Agent) (net : Mlp) (k : Nat) : Agent :=
+/-- 网络和推演结合的 AI：候选计划、`lin`、补全和推演都按 `ag`（比如 `q-look:12:8`）的设置，网络留下 `k` 个计划；
+给了价值网络 `vnet` 时，推演最后的打分用它（`rolloutEval`） -/
+def netLookAgent (ag : Agent) (net : Mlp) (k : Nat) (vnet : Option Mlp := none) : Agent :=
   { ag with custom := some fun myDeck oppDeck g s =>
-      netLookTurn ag.cfg ag.look k net myDeck.name oppDeck.name (listDet ag myDeck oppDeck) 20 g s }
+      netLookTurn ag.cfg ag.look k net vnet myDeck.name oppDeck.name (listDet ag myDeck oppDeck) 20 g s }
 
 /-- 按名字找 AI：`名字-…`（`名字` 是 `nets` 里的）是用这个网络给候选计划打分的 AI，`…` 按 `agentOf` 找；
-`名字-…-look:计划数:世界数:k` 是网络先留下 `k` 个计划、再推演的 AI（`netLookAgent`，`k` 至少是 1） -/
+`名字-…-look:计划数:世界数:k` 是网络先留下 `k` 个计划、再推演的 AI（`netLookAgent`，`k` 至少是 1）；
+`名字-…-look:计划数:世界数:k:价值网络名` 是同样的 AI，推演最后的打分用 `nets` 里的这个价值网络（`rolloutEval`）。
+`k` 不小于计划数时不用策略网络，就是推演全部计划的 `look`（换了价值网络）。 -/
 def agentOfNet (name : String) (sets : List (String × ModelSet)) (nets : List (String × Mlp)) : Option Agent :=
   match nets.find? (fun (k, _) => name.startsWith (k ++ "-")) with
   | some (k, net) =>
@@ -380,6 +414,9 @@ def agentOfNet (name : String) (sets : List (String × ModelSet)) (nets : List (
     | [a, p, w, t] => match t.toNat? with
       | some t => if t == 0 then none else (agentOf s!"{a}:{p}:{w}" sets).map (netLookAgent · net t)
       | none => none
+    | [a, p, w, t, v] => match t.toNat?, nets.lookup v with
+      | some t, some vn => if t == 0 then none else (agentOf s!"{a}:{p}:{w}" sets).map (netLookAgent · net t (some vn))
+      | _, _ => none
     | _ => (agentOf rest sets).map (netAgent · net)
   | none => agentOf name sets
 
@@ -468,7 +505,7 @@ def gumbelTopK (k : Nat) (scale : Float) (xs : Array Float) (g : Rng) : Array Na
   return (topK k ys, g)
 
 /-- 专家迭代的老师选一个计划（见上），同时记下决策点 -/
-def expertPlan (cfg : SearchCfg) (lc : LookCfg) (k : Nat) (net : Mlp) (myDeck oppDeck : String)
+def expertPlan (cfg : SearchCfg) (lc : LookCfg) (k : Nat) (net : Mlp) (vnet : Option Mlp) (myDeck oppDeck : String)
     (det : Det) (g : Rng) (s : State) : List Action × State × Eval × Rng × Option Decision := Id.run do
   let ((d0, ev, _), g) := det g s
   match findLethalAI d0 with
@@ -493,34 +530,38 @@ def expertPlan (cfg : SearchCfg) (lc : LookCfg) (k : Nat) (net : Mlp) (myDeck op
   let mut targets : Array Float := Array.replicate plans.size (0.0 / 0.0)
   for i in keep do
     let plan := (plans[i]?.map (·.1)).getD []
-    let v := (worlds.map fun (d, wev, oev, r) => replyValue wev oev plan r d).foldl (· + ·) 0
+    let v := (worlds.map fun (d, wev, oev, r) =>
+      replyValue (rolloutEval vnet myDeck oppDeck wev) oev plan r d).foldl (· + ·) 0
     targets := targets.set! i (Float.ofInt v / (1e9 * lc.worlds.toFloat))
     if first || v > bestV then
       best := plan
       bestV := v
       bestI := i
       first := false
-  let dec : Decision := { state := stateFeatures net.enc ev myDeck oppDeck d0, cands := xs, chosen := bestI, target := targets }
+  let br : Branch := { real := s, d0, ev, plans := keep.map fun i => (i, (plans[i]?.map (·.1)).getD []) }
+  let dec : Decision := { state := stateFeatures net.enc ev myDeck oppDeck d0, cands := xs, chosen := bestI, target := targets,
+                          branch := some br }
   return (best, d0, ev, g, some dec)
 
 /-- 专家迭代的老师打完这一回合（和 `teacherTurn` 一样） -/
-def expertTurn (cfg : SearchCfg) (lc : LookCfg) (k : Nat) (net : Mlp) (myDeck oppDeck : String) (det : Det) :
-    Nat → Rng → State → State × Rng × Log × Array Decision
+def expertTurn (cfg : SearchCfg) (lc : LookCfg) (k : Nat) (net : Mlp) (vnet : Option Mlp) (myDeck oppDeck : String)
+    (det : Det) : Nat → Rng → State → State × Rng × Log × Array Decision
   | 0, g, s => (s, g, [], #[])
   | fuel + 1, g, s =>
     if s.gameOver then (s, g, [], #[])
     else
-      let (plan, d0, ev, g, dec) := expertPlan cfg lc k net myDeck oppDeck det g s
+      let (plan, d0, ev, g, dec) := expertPlan cfg lc k net vnet myDeck oppDeck det g s
       let (s, g, done, again) := execChecked ev plan g s d0 []
       let ds := match dec with | some d => #[d] | none => #[]
       if again then
-        let (s, g, more, ds') := expertTurn cfg lc k net myDeck oppDeck det fuel g s
+        let (s, g, more, ds') := expertTurn cfg lc k net vnet myDeck oppDeck det fuel g s
         (s, g, done ++ more, ds ++ ds')
       else (s, g, done, ds)
 
-/-- 专家迭代的老师：候选计划、`lin`、补全和推演按 `ag`（比如 `q-look:12:8`）的设置，网络 `net` 抽 `k` 个计划去推演 -/
-def expertTurnFn (ag : Agent) (net : Mlp) (k : Nat) : TurnFn := fun myDeck oppDeck g s =>
-  expertTurn ag.cfg ag.look k net myDeck.name oppDeck.name (listDet ag myDeck oppDeck) 20 g s
+/-- 专家迭代的老师：候选计划、`lin`、补全和推演按 `ag`（比如 `q-look:12:8`）的设置，网络 `net` 抽 `k` 个计划去推演；
+给了价值网络 `vnet` 时，推演最后的打分用它（`rolloutEval`） -/
+def expertTurnFn (ag : Agent) (net : Mlp) (k : Nat) (vnet : Option Mlp := none) : TurnFn := fun myDeck oppDeck g s =>
+  expertTurn ag.cfg ag.look k net vnet myDeck.name oppDeck.name (listDet ag myDeck oppDeck) 20 g s
 
 /-- 普通的 AI 也当成 `TurnFn`（不记决策点） -/
 def plainTurnFn (ag : Agent) : TurnFn := fun myDeck oppDeck g s =>
@@ -545,6 +586,101 @@ def gameLog (g : Rng) (a b : Deck) (ta tb : TurnFn) (turns : Nat := turnCap) :
         | some r => (r, acc)
         | none => loop t g s.endTurn (!first) acc
   loop turns g s true #[]
+
+/-- 从一个回合开始的局面 `s`（轮到的一方是不是先手是 `first`，还剩 `turns` 个回合，和 `gameLog` 的计数一样）
+接着打到结束，先手用 `ta`、后手用 `tb`：返回结果（从先手的角度） -/
+def playFrom (a b : Deck) (ta tb : TurnFn) : Nat → Rng → State → Bool → Result
+  | 0, _, _, _ => .draw
+  | t + 1, g, s, first =>
+    match resultOf s first with
+    | some r => r
+    | none =>
+      let (s, g, _, _) := if first then ta a b g s else tb b a g s
+      match resultOf s first with
+      | some r => r
+      | none => playFrom a b ta tb t g s.endTurn (!first)
+
+/-- 一个反事实分支（第 10 条）：在决策点的真实局面里执行计划 `plan`（看到的和补全的世界不一样、要重新想时，
+用 `ta` 或 `tb` 打完这一回合），对手用 `tb` 或 `ta` 打一回合，到自己的下一个回合开始（抽了牌、费用回满），
+记下这个局面的特征（`fa` 或 `fb`，和 `gameLogV` 的一样）；再用 `ta`、`tb` 打到结束。
+这就是推演最后用价值网络打分的那个时刻（`rolloutEval`），只是对手的回应和后面的对局是真的打出来的，不是模型估的。
+`first` 是做决定的一方是不是先手，`t` 是这一回合打完以后还剩的回合数（`gameLog` 的计数）。
+到自己的下一个回合开始之前已经分出胜负（或者回合数用完）的不记，返回 `none`：推演遇到这种情况用的是真实的结果。
+返回特征和结果（从先手的角度）。 -/
+def branchOut (a b : Deck) (ta tb : TurnFn) (fa fb : State → FloatArray) (first : Bool) (t : Nat)
+    (br : Branch) (g : Rng) (plan : List Action) : Option (FloatArray × Result) :=
+  let (s, g, _, again) := execChecked br.ev plan g br.real br.d0 []
+  let (s, g) := if again then
+      let (s, g, _, _) := if first then ta a b g s else tb b a g s
+      (s, g)
+    else (s, g)
+  if (resultOf s first).isSome then none else
+  match t with
+  | 0 => none
+  | t + 1 =>
+    let s := s.endTurn
+    if (resultOf s (!first)).isSome then none else
+    let (s, g, _, _) := if first then tb b a g s else ta a b g s
+    if (resultOf s (!first)).isSome then none else
+    match t with
+    | 0 => none
+    | t + 1 =>
+      let u := s.endTurn
+      if (resultOf u first).isSome then none else
+      some (if first then fa u else fb u, playFrom a b ta tb (t + 1) g u first)
+
+/-- 一个反事实分支的记录：自己下一个回合开始的局面的特征、做决定的一方是不是先手、做决定的回合（从 0 数）、
+这一局的第几个决策点（双方一起数，从 0 数）、推演过的计划里的第几个、是不是老师选的那个，和这个分支打完的结果 -/
+structure BranchRec where
+  feats : FloatArray
+  first : Bool
+  turn : Nat
+  dec : Nat
+  plan : Nat
+  chosen : Bool
+  result : Result
+
+/-- 和 `gameLog` 一样打一局（同一个随机数、同样的步骤，结果和决策点都一样），另外在每个回合开始时（轮到的一方还没动）
+记下这一方的局面特征，给价值网络当训练数据。`fa`、`fb` 分别从先手、后手的角度算特征（`stateFeatures`）。
+这里在真实的局面上算：特征只用这一方看得到的信息，和在补全的世界里算的一样。和决策点不同，
+有斩杀的回合和只有一个计划的回合也记。返回结果、决策点、回合开始的记录（特征、是不是先手、第几个回合，从 0 数）
+和反事实分支的记录。
+
+给了 `branch`（先手、后手打分支用的 `TurnFn` 和一个种子）时，每个带着 `Decision.branch` 的决策点
+把推演过的每个计划各做一个分支（`branchOut`）。分支用自己的随机数（种子和决策点的真实局面的哈希），
+同一个决策点的几个分支用同一个（共同随机数），不动这一局的随机数，所以这一局本身和不做分支时一样。 -/
+def gameLogV (g : Rng) (a b : Deck) (ta tb : TurnFn) (fa fb : State → FloatArray) (turns : Nat := turnCap)
+    (branch : Option (TurnFn × TurnFn × UInt64) := none) :
+    Result × Array (Decision × Bool) × Array (FloatArray × Bool × Nat) × Array BranchRec :=
+  let (s, g) := setup g a b
+  let rec loop : Nat → Rng → State → Bool → Array (Decision × Bool) → Array (FloatArray × Bool × Nat) →
+      Array BranchRec → Result × Array (Decision × Bool) × Array (FloatArray × Bool × Nat) × Array BranchRec
+    | 0, _, _, _, acc, vs, bs => (.draw, acc, vs, bs)
+    | t + 1, g, s, first, acc, vs, bs =>
+      match resultOf s first with
+      | some r => (r, acc, vs, bs)
+      | none =>
+        let turn := turns - (t + 1)
+        let vs := vs.push (if first then fa s else fb s, first, turn)
+        let (s, g, _, ds) := if first then ta a b g s else tb b a g s
+        let bs := match branch with
+          | none => bs
+          | some (pa, pb, seed) => Id.run do
+            let mut bs := bs
+            for j in [0:ds.size] do
+              let some br := ds[j]!.branch | continue
+              let r : Rng := ⟨stateKey br.real ^^^ seed⟩
+              for q in [0:br.plans.size] do
+                let (idx, plan) := br.plans[q]!
+                if let some (x, res) := branchOut a b pa pb fa fb first t br r plan then
+                  bs := bs.push { feats := x, first, turn, dec := acc.size + j, plan := q,
+                                  chosen := idx == ds[j]!.chosen, result := res }
+            return bs
+        let acc := acc ++ ds.map (·, first)
+        match resultOf s first with
+        | some r => (r, acc, vs, bs)
+        | none => loop t g s.endTurn (!first) acc vs bs
+  loop turns g s true #[] #[] #[]
 
 /-! ## 写给 numpy 读的文件 -/
 

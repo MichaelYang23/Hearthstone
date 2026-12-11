@@ -11,6 +11,12 @@
 * `python3 -I scripts/netlearn.py expert 输出目录 当前网络.tsv 种子 数据前缀…`
   专家迭代的一轮：读 `lake exe rl expert`（网络加推演的老师自我对战）的输出，从当前网络接着训练，
   存成 `输出目录/policy.tsv`（见下面的「专家迭代」）。
+* `python3 -I scripts/netlearn.py value 输出目录 起点网络.tsv|- 种子 数据前缀… [data=v|c|v+c]`
+  价值网络（第 10 条）：读 `lake exe rl expert` 写的价值数据（`数据前缀.v.bin`、`.v.idx`：每个回合开始时轮到的一方的局面特征
+  和这一方最后的得分），预测最后的得分；`-` 是从「只用原来的胜率模型」开始（最后一层是 0、`skip` 是 1），
+  否则从给的网络接着训练。存成 `输出目录/value.tsv`（见下面的「价值网络」）；从 `-` 开始时没训练的起点也存成 `value-start.tsv`。
+  `data=c` 改用反事实分支的数据（`rl expert … branch=1` 写的 `数据前缀.c.bin`、`.c.idx`：
+  推演过的每个计划执行完、到自己下一个回合开始的局面和这个分支打到结束的得分）；`data=v+c` 两种都用。默认是 `v`。
 
 网络：输入标准化以后，两个 64 个单元的隐藏层（ReLU），输出一个数，再加上 `skip` 乘最后一个输入（`lin`，原来的胜率模型的
 对数几率）。最后一层初始是 0、`skip` 初始是 1，所以没训练的网络就是原来的胜率模型，网络学的是修正。系数存成文本：每个数存它的 64 位二进制表示，
@@ -485,6 +491,80 @@ def expert(outdir, cur_path, seed, prefixes):
     (out / "expert-log.txt").write_text("\n".join(log_lines) + "\n", encoding="utf-8")
 
 
+# ---------- 价值网络（第 10 条） ----------
+#
+# 推演最后的打分（`Net.lean` 的 `rolloutEval`）从原来的线性胜率模型换成价值网络：输入是「轮到自己、还没动」的局面的特征，
+# 输出加上 skip 乘 lin 以后过 sigmoid，是这一方最后赢的概率。训练数据是自我对战里每个回合开始的局面和这一方最后的得分
+# （赢 1、平 1/2、输 0），损失是二元交叉熵。超参数和第 4 条蒸馏时的价值网络（`fit_bce`）一样：Adam，学习率 1e-3，
+# 每批 2048 个局面，最多 40 遍，验证集（局号模 10 余 9）上的损失 4 遍不下降就停。和专家迭代一样，留验证集上最好的系数，
+# 包括没训练的起点：训练没让验证集变好，就原样留着。从 `-` 开始时输入的均值和标准差从训练集算，接着训练时不变。
+
+VAL_LR, VAL_EPOCHS, VAL_PATIENCE, VAL_BATCH = 1e-3, 40, 4, 2048
+
+
+def value(outdir, start, seed, prefixes, kind="v"):
+    log_lines = []
+
+    def log(s):
+        print(s, flush=True)
+        log_lines.append(s)
+
+    t0 = time.time()
+    rng = np.random.default_rng(seed)
+    kinds = kind.split("+")
+    assert kinds and all(k in ("v", "c") for k in kinds), kind
+    log(f"数据：{'、'.join({'v': '回合开始的局面（.v）', 'c': '反事实分支（.c）'}[k] for k in kinds)}")
+    tr, va = load([f"{p}.{k}" for p in prefixes for k in kinds], val=lambda game: game % 10 == 9)
+    d = tr["d"]
+    assert len(tr["cands"]) == 0 and len(va["cands"]) == 0
+    if start == "-":
+        net = Mlp(d, rng, *norm_stats(tr["state"]))
+        log(f"起点：只用原来的胜率模型（输入的均值和标准差从训练集算）")
+    else:
+        net, d0 = load_tsv(start)
+        assert d0 == d, (d0, d)
+        log(f"起点：{start}")
+    t, tv = tr["points"] / 2, va["points"] / 2
+    log(f"局面：训练 {len(t)}（{len(np.unique(tr['game']))} 局），验证 {len(tv)}（{len(np.unique(va['game']))} 局）；"
+        f"输入 {d} 个；训练集里这一方最后的平均得分 {t.mean():.4f}")
+    log(f"  只用原来的胜率模型：验证集损失 {bce(va['state'][:, -1].astype(np.float64), tv)[0].mean():.5f}")
+
+    def check(tag):
+        lv = float(bce(forward_chunks(net, va["state"]), tv)[0].mean())
+        log(f"  {tag}：验证集损失 {lv:.5f}")
+        return lv
+
+    best = check("训练前")
+    out = Path(outdir)
+    out.mkdir(parents=True, exist_ok=True)
+    if start == "-":
+        # 没训练的起点也存一份：推演最后的打分就是原来的线性模型，只是换到自己的回合开始以后打分
+        net.save(out / "value-start.tsv", d)
+    best_sd, bad = {k: v.copy() for k, v in net.state_dict().items()}, 0
+    opt = Adam(net.params(), VAL_LR)
+    n = len(t)
+    for ep in range(VAL_EPOCHS):
+        perm = rng.permutation(n)
+        for s in range(0, n, VAL_BATCH):
+            ix = np.sort(perm[s:s + VAL_BATCH])
+            z, cache = net.forward(tr["state"][ix])
+            _, dz = bce(z, t[ix])
+            opt.step(net.params(), net.backward(cache, dz / len(ix)))
+        lv = check(f"第 {ep + 1} 遍")
+        if lv < best - 1e-5:
+            best, bad = lv, 0
+            best_sd = {k: v.copy() for k, v in net.state_dict().items()}
+        else:
+            bad += 1
+            if bad >= VAL_PATIENCE:
+                break
+    net.load_state(best_sd)
+    check("留下的网络")
+    net.save(out / "value.tsv", d)
+    log(f"用时 {time.time() - t0:.0f} 秒")
+    (out / "value-log.txt").write_text("\n".join(log_lines) + "\n", encoding="utf-8")
+
+
 # ---------- PPO ----------
 
 CLIP, ENT, LAM, EPOCHS, MINI, LR, VLR = 0.2, 0.01, 0.95, 4, 256, 3e-4, 1e-3
@@ -642,6 +722,10 @@ def main():
         distill(sys.argv[2], sys.argv[3:])
     elif len(sys.argv) >= 6 and sys.argv[1] == "expert":
         expert(sys.argv[2], sys.argv[3], int(sys.argv[4]), sys.argv[5:])
+    elif len(sys.argv) >= 6 and sys.argv[1] == "value":
+        rest = [a for a in sys.argv[5:] if not a.startswith("data=")]
+        kind = ([a[5:] for a in sys.argv[5:] if a.startswith("data=")] or ["v"])[-1]
+        value(sys.argv[2], sys.argv[3], int(sys.argv[4]), rest, kind)
     elif len(sys.argv) >= 7 and sys.argv[1] == "ppo":
         ppo(sys.argv[2], sys.argv[3], int(sys.argv[4]), int(sys.argv[5]), int(sys.argv[6]), sys.argv[7:])
     else:
