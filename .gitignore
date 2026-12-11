@@ -3,7 +3,8 @@ __pycache__/
 # 运行脚本写到一半的输出（跑完才改名）
 *.part
 # 蒸馏用的老师数据（约 3 GB、5 GB 和 9 GB，用 scripts/run_net.sh teacher、scripts/run_pool_ai.sh teacher、scripts/run_pool_net.sh teacher 重新生成，结果逐字节相同）、PPO 的临时文件，
-# 专家迭代每轮的数据（每轮约 9 GB，用 scripts/run_expert_iter.sh gen 1、2、3 重新生成）
+# 专家迭代每轮的数据（每轮约 9 GB，用 scripts/run_expert_iter.sh gen 1、2、3 重新生成）、
+# 价值网络的数据（约 6 GB，在 data/nets/ei-data/value/，用 scripts/run_value_net.sh gen 重新生成）
 /data/nets/teacher/
 /data/nets/p16-teacher/
 /data/nets/p16b-teacher/
