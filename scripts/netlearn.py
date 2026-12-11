@@ -17,6 +17,10 @@
   否则从给的网络接着训练。存成 `输出目录/value.tsv`（见下面的「价值网络」）；从 `-` 开始时没训练的起点也存成 `value-start.tsv`。
   `data=c` 改用反事实分支的数据（`rl expert … branch=1` 写的 `数据前缀.c.bin`、`.c.idx`：
   推演过的每个计划执行完、到自己下一个回合开始的局面和这个分支打到结束的得分）；`data=v+c` 两种都用。默认是 `v`。
+* `python3 -I scripts/netlearn.py valrank 输出目录 种子 数据前缀…`
+  价值网络（第 11 条）：只用反事实分支的数据（`数据前缀.c.bin`、`.c.idx`），网络是线性的（原来的胜率模型加一个线性修正，
+  没有隐藏层），损失是交叉熵加上「同一个决策点里一赢一输的两个分支，赢的分更高」的成对损失（见下面的「价值网络：学谁高谁低」）。
+  存成 `输出目录/value.tsv`。
 
 网络：输入标准化以后，两个 64 个单元的隐藏层（ReLU），输出一个数，再加上 `skip` 乘最后一个输入（`lin`，原来的胜率模型的
 对数几率）。最后一层初始是 0、`skip` 初始是 1，所以没训练的网络就是原来的胜率模型，网络学的是修正。系数存成文本：每个数存它的 64 位二进制表示，
@@ -565,6 +569,146 @@ def value(outdir, start, seed, prefixes, kind="v"):
     (out / "value-log.txt").write_text("\n".join(log_lines) + "\n", encoding="utf-8")
 
 
+# ---------- 价值网络：学谁高谁低（第 11 条） ----------
+#
+# 第 10 条只用交叉熵训练价值网络：预测得准了，给同一个决策点的几个计划排高低却不比线性模型准。
+# 推演只用价值网络比较同一个决策点的几个计划，所以这里直接学这个：同一个决策点（同一个文件、同一局、同一个决策点编号）
+# 里两个分支一赢一输（得分不同）时，成对损失是 log(1 + exp(-(z_赢 - z_输)))（Bradley–Terry）。
+# 只用成对损失时分数的高低对了，概率却不准（开发时验证集的交叉熵比线性模型还差）；推演里分出胜负的世界用真实的 0 或 1，
+# 和网络估的概率放在一起平均，所以再加上交叉熵（权重 1 比 1）。
+# 网络是线性的：z = skip · lin + w · (标准化的输入) + b，w 和 b 从 0 开始。开发时两个 64 单元的隐藏层排得不比线性的好、
+# 过拟合得多（训练局和验证局差得多）。
+# 每一步一批 VR_PAIRS 对加一批 VR_ROWS 个分支（行按一个打乱的顺序轮流取），一遍是所有训练的对各一次；
+# 验证集（局号模 10 余 9）上的成对损失加交叉熵 VAL_PATIENCE 遍不下降就停，留最好的系数。
+
+VR_PAIRS, VR_ROWS = 1024, 2048
+
+
+def _read_c(p):
+    """读一个 `.c.idx`、`.c.bin`：输入个数、每个分支的（局号、得分、决策点编号）和特征"""
+    lines = Path(str(p) + ".c.idx").read_text(encoding="utf-8").splitlines()
+    head = lines[0].split("\t")
+    assert head[0] == "inputs", p
+    d = int(head[1])
+    a = np.array([[int(f[0]), int(f[4]), int(f[7])] for f in (ln.split("\t") for ln in lines[1:])], np.int64).reshape(-1, 3)
+    assert os.path.getsize(str(p) + ".c.bin") == 4 * d * len(a), p
+    x = np.fromfile(str(p) + ".c.bin", dtype="<f4").reshape(len(a), d)
+    return d, a, x
+
+
+def win_pairs(key, pts):
+    """`key` 相同的行里得分不同的有序对 (i, j)，pts[i] > pts[j]；返回 (i, j) 和得分不全一样的组数"""
+    order = np.lexsort((np.arange(len(key)), key))
+    k = key[order]
+    starts = np.flatnonzero(np.r_[True, k[1:] != k[:-1]])
+    ends = np.r_[starts[1:], len(k)]
+    pi, pj, differ = [], [], 0
+    for s, e in zip(starts, ends):
+        rows = order[s:e]
+        p = pts[rows]
+        if len(rows) < 2 or p.min() == p.max():
+            continue
+        differ += 1
+        for u in rows:
+            for v in rows:
+                if pts[u] > pts[v]:
+                    pi.append(u)
+                    pj.append(v)
+    return np.array(pi, np.int64), np.array(pj, np.int64), differ, len(starts)
+
+
+def pair_loss(z, pi, pj):
+    """成对损失的平均，和它对 z 的导数"""
+    dz = z[pi] - z[pj]
+    g = -sigmoid(-dz) / len(pi)
+    grad = np.zeros(len(z))
+    np.add.at(grad, pi, g)
+    np.add.at(grad, pj, -g)
+    return float(np.logaddexp(0, -dz).mean()), grad
+
+
+def concordance(z, pi, pj):
+    dz = z[pi] - z[pj]
+    return float(np.where(dz > 0, 1.0, np.where(dz < 0, 0.0, 0.5)).mean())
+
+
+def valrank(outdir, seed, prefixes):
+    log_lines = []
+
+    def log(s):
+        print(s, flush=True)
+        log_lines.append(s)
+
+    t0 = time.time()
+    rng = np.random.default_rng(seed)
+    parts = [_read_c(p) for p in prefixes]
+    d = parts[0][0]
+    assert all(q[0] == d for q in parts), prefixes
+    a = np.concatenate([q[1] for q in parts])
+    x = np.concatenate([q[2] for q in parts])
+    fid = np.repeat(np.arange(len(prefixes)), [len(q[1]) for q in parts])
+    del parts
+    game, pts, dec = a.T
+    # 决策点：同一个文件、同一局、同一个决策点编号
+    key = (fid * 10_000_000 + game) * 10_000 + dec
+    pi, pj, differ, ndec = win_pairs(key, pts)
+    val = game % 10 == 9
+    tr_rows = np.flatnonzero(~val)
+    tr_pairs, va_pairs = np.flatnonzero(~val[pi]), np.flatnonzero(val[pi])
+    t = pts / 2
+    log(f"数据：反事实分支（.c），{len(prefixes)} 个文件")
+    log(f"分支：训练 {len(tr_rows)}（{len(np.unique(key[~val] // 10_000))} 局），验证 {int(val.sum())}（{len(np.unique(key[val] // 10_000))} 局）；"
+        f"输入 {d} 个；决策点 {ndec} 个，分支的结果不全一样的 {differ} 个；一赢一输的对：训练 {len(tr_pairs)}，验证 {len(va_pairs)}")
+    net = Mlp(d, rng, *norm_stats(x[tr_rows]))
+    net.W, net.b = [np.zeros((1, d))], [np.zeros(1)]
+    vrows = np.flatnonzero(val)
+    vpi, vpj = pi[va_pairs], pj[va_pairs]
+
+    def check(tag):
+        z = forward_chunks(net, x)
+        lb = float(bce(z[vrows], t[vrows])[0].mean())
+        lp = pair_loss(z, vpi, vpj)[0]
+        log(f"  {tag}：验证集的交叉熵 {lb:.5f}，成对损失 {lp:.5f}，一赢一输时赢的分更高 {100 * concordance(z, vpi, vpj):.2f}%")
+        return lb + lp
+
+    best = check("训练前（就是原来的胜率模型）")
+    best_sd, bad = {k: v.copy() for k, v in net.state_dict().items()}, 0
+    opt = Adam(net.params(), VAL_LR)
+    rperm, rpos = rng.permutation(tr_rows), 0
+    for ep in range(VAL_EPOCHS):
+        pperm = rng.permutation(tr_pairs)
+        for s in range(0, len(pperm), VR_PAIRS):
+            ix = pperm[s:s + VR_PAIRS]
+            if rpos + VR_ROWS > len(rperm):
+                rperm, rpos = rng.permutation(tr_rows), 0
+            ir = rperm[rpos:rpos + VR_ROWS]
+            rpos += VR_ROWS
+            # 这一批要算的行：成对的两边和交叉熵的行
+            rows, inv = np.unique(np.concatenate([pi[ix], pj[ix], ir]), return_inverse=True)
+            z, cache = net.forward(x[rows])
+            k = len(ix)
+            _, gp = pair_loss(z, inv[:k], inv[k:2 * k])
+            _, db = bce(z[inv[2 * k:]], t[ir])
+            np.add.at(gp, inv[2 * k:], db / len(ir))
+            opt.step(net.params(), net.backward(cache, gp))
+        lv = check(f"第 {ep + 1} 遍")
+        if lv < best - 1e-6:
+            best, bad = lv, 0
+            best_sd = {k: v.copy() for k, v in net.state_dict().items()}
+        else:
+            bad += 1
+            if bad >= VAL_PATIENCE:
+                break
+    net.load_state(best_sd)
+    check("留下的网络")
+    log(f"  skip {net.skip[0]:.4f}，偏置 {net.b[0][0]:+.4f}，修正的系数（标准化的输入上）的范数 {np.linalg.norm(net.W[0]):.4f}")
+    out = Path(outdir)
+    out.mkdir(parents=True, exist_ok=True)
+    net.save(out / "value.tsv", d)
+    log(f"用时 {time.time() - t0:.0f} 秒")
+    (out / "value-log.txt").write_text("\n".join(log_lines) + "\n", encoding="utf-8")
+
+
 # ---------- PPO ----------
 
 CLIP, ENT, LAM, EPOCHS, MINI, LR, VLR = 0.2, 0.01, 0.95, 4, 256, 3e-4, 1e-3
@@ -726,6 +870,8 @@ def main():
         rest = [a for a in sys.argv[5:] if not a.startswith("data=")]
         kind = ([a[5:] for a in sys.argv[5:] if a.startswith("data=")] or ["v"])[-1]
         value(sys.argv[2], sys.argv[3], int(sys.argv[4]), rest, kind)
+    elif len(sys.argv) >= 5 and sys.argv[1] == "valrank":
+        valrank(sys.argv[2], int(sys.argv[3]), sys.argv[4:])
     elif len(sys.argv) >= 7 and sys.argv[1] == "ppo":
         ppo(sys.argv[2], sys.argv[3], int(sys.argv[4]), int(sys.argv[5]), int(sys.argv[6]), sys.argv[7:])
     else:
