@@ -261,7 +261,7 @@ def sampleSoftmax (g : Rng) (zs : Array Float) : Nat × Rng := Id.run do
 def netPlan (cfg : SearchCfg) (keep : Nat) (net : Mlp) (explore : Bool) (myDeck oppDeck : String)
     (det : Det) (g : Rng) (s : State) : List Action × State × Eval × Rng × Option Decision := Id.run do
   let ((d0, ev, _), g) := det g s
-  match findLethalAI d0 with
+  match cfg.lethal d0 with
   | some l => return (l, d0, ev, g, none)
   | none =>
   let (plans, g) := searchPlans ev cfg keep g d0
@@ -353,7 +353,7 @@ def topK (k : Nat) (xs : Array Float) : Array Nat :=
 def netLookPlan (cfg : SearchCfg) (lc : LookCfg) (k : Nat) (net : Mlp) (vnet : Option Mlp) (myDeck oppDeck : String)
     (det : Det) (g : Rng) (s : State) : List Action × State × Eval × Rng := Id.run do
   let ((d0, ev, _), g) := det g s
-  match findLethalAI d0 with
+  match cfg.lethal d0 with
   | some l => return (l, d0, ev, g)
   | none =>
   let (plans, g) := searchPlans ev cfg lc.plans g d0
@@ -406,19 +406,26 @@ def netLookAgent (ag : Agent) (net : Mlp) (k : Nat) (vnet : Option Mlp := none) 
 `名字-…-look:计划数:世界数:k` 是网络先留下 `k` 个计划、再推演的 AI（`netLookAgent`，`k` 至少是 1）；
 `名字-…-look:计划数:世界数:k:价值网络名` 是同样的 AI，推演最后的打分用 `nets` 里的这个价值网络（`rolloutEval`）。
 `k` 不小于计划数时不用策略网络，就是推演全部计划的 `look`（换了价值网络）。 -/
-def agentOfNet (name : String) (sets : List (String × ModelSet)) (nets : List (String × Mlp)) : Option Agent :=
+def agentOfNetWith (tw : Agent → Agent) (name : String) (sets : List (String × ModelSet)) (nets : List (String × Mlp)) :
+    Option Agent :=
   match nets.find? (fun (k, _) => name.startsWith (k ++ "-")) with
   | some (k, net) =>
     let rest := (name.drop (k.length + 1)).toString
     match rest.splitOn ":" with
     | [a, p, w, t] => match t.toNat? with
-      | some t => if t == 0 then none else (agentOf s!"{a}:{p}:{w}" sets).map (netLookAgent · net t)
+      | some t => if t == 0 then none else ((agentOf s!"{a}:{p}:{w}" sets).map tw).map (netLookAgent · net t)
       | none => none
     | [a, p, w, t, v] => match t.toNat?, nets.lookup v with
-      | some t, some vn => if t == 0 then none else (agentOf s!"{a}:{p}:{w}" sets).map (netLookAgent · net t (some vn))
+      | some t, some vn =>
+        if t == 0 then none else ((agentOf s!"{a}:{p}:{w}" sets).map tw).map (netLookAgent · net t (some vn))
       | _, _ => none
-    | _ => (agentOf rest sets).map (netAgent · net)
-  | none => agentOf name sets
+    | _ => ((agentOf rest sets).map tw).map (netAgent · net)
+  | none => (agentOf name sets).map tw
+
+/-- 见上；名字前加 `xl-` 是同样的 AI，找斩杀时再用完整的判定（`xlAgent`） -/
+def agentOfNet (name : String) (sets : List (String × ModelSet)) (nets : List (String × Mlp)) : Option Agent :=
+  if name.startsWith "xl-" then agentOfNetWith xlAgent (name.drop 3).toString sets nets
+  else agentOfNetWith id name sets nets
 
 /-! ## 蒸馏的老师：`look`，同时记下每个候选计划的平均胜率 -/
 
@@ -427,7 +434,7 @@ def agentOfNet (name : String) (sets : List (String × ModelSet)) (nets : List (
 def teacherPlan (e : Enc) (cfg : SearchCfg) (lc : LookCfg) (myDeck oppDeck : String) (det : Det) (g : Rng) (s : State) :
     List Action × State × Eval × Rng × Option Decision := Id.run do
   let ((d0, ev, _), g) := det g s
-  match findLethalAI d0 with
+  match cfg.lethal d0 with
   | some l => return (l, d0, ev, g, none)
   | none =>
   let (plans, g) := searchPlans ev cfg lc.plans g d0
@@ -508,7 +515,7 @@ def gumbelTopK (k : Nat) (scale : Float) (xs : Array Float) (g : Rng) : Array Na
 def expertPlan (cfg : SearchCfg) (lc : LookCfg) (k : Nat) (net : Mlp) (vnet : Option Mlp) (myDeck oppDeck : String)
     (det : Det) (g : Rng) (s : State) : List Action × State × Eval × Rng × Option Decision := Id.run do
   let ((d0, ev, _), g) := det g s
-  match findLethalAI d0 with
+  match cfg.lethal d0 with
   | some l => return (l, d0, ev, g, none)
   | none =>
   let (plans, g) := searchPlans ev cfg lc.plans g d0

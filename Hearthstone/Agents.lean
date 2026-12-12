@@ -6,6 +6,10 @@ namespace Hearthstone.Sim
 
 open Hearthstone.Value
 
+/-- 名字前加 `xl-`：`findLethalAI` 没找到斩杀、对手的生命加护甲不超过 30 时，再用完整的判定（`exactLethal`），
+最多试 10 万个局面（`SearchCfg.lethal`） -/
+def xlAgent (ag : Agent) : Agent := { ag with cfg := { ag.cfg with exact := 100000, exactHp := 30 } }
+
 /-- 两种时刻的系数都改一下 -/
 def ValueModel.mapCoef (f : Array Int → Array Int) (m : ValueModel) : ValueModel :=
   { atEnd := f m.atEnd, atStart := f m.atStart }
@@ -89,14 +93,16 @@ def modelsArg (args : List String) : IO (List (String × ModelSet) × List Strin
 `xfull-`、`xvalue-`、`xbase-` 是剥削者：同样从成对的对局学，但对手固定是 `pfull-look`
 （`exploitFull`、`exploitModels`、`exploitBase`）；
 `dla` 是文献里的基线：2020 年比赛冠军的动态深度前瞻（`Sim.lean` 的 `dlaTurn`），
-`wdla` 是同样的搜索换成这个项目的局面评估（前面可以加 `pfull-` 等） -/
+`wdla` 是同样的搜索换成这个项目的局面评估（前面可以加 `pfull-` 等）；
+`xl-` 是同样的 AI，找斩杀时再用完整的判定（`xlAgent`） -/
 partial def agentOf (name : String) (sets : List (String × ModelSet) := []) : Option Agent :=
   match sets.find? (fun (k, _) => name.startsWith (k ++ "-")) with
   | some (k, ms) =>
     (agentOf (name.drop (k.length + 1)).toString sets).map fun ag =>
       { ag with evals := ms.base.map (fun (n, m) => (n, m.eval)), vsEvals := ms.vs.map fun (o, m) => (o, m.eval) }
   | none =>
-  if name.startsWith "v" && (name.splitOn "-").length > 1 &&
+  if name.startsWith "xl-" then (agentOf (name.drop 3).toString sets).map xlAgent
+  else if name.startsWith "v" && (name.splitOn "-").length > 1 &&
       (tweakModel ((name.splitOn "-")[0]!.drop 1).toString).isSome then
     let f := (tweakModel ((name.splitOn "-")[0]!.drop 1).toString).get!
     (agentOf ("-".intercalate ((name.splitOn "-").drop 1)) sets).map fun ag =>
