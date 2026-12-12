@@ -5,6 +5,7 @@ import Hearthstone.RealCards
 import Hearthstone.Theorems
 import Hearthstone.Solver
 import Hearthstone.TurnBound
+import Hearthstone.ExactLethal
 import Hearthstone.Random
 import Hearthstone.Deck
 import Hearthstone.DeckExamples
