@@ -112,7 +112,7 @@ def stCount (l : List Card) : Nat := l.countP fun c => !c.isMonster
 def Player.weight (p : Player) : Nat :=
   26 * (p.hand.length + p.deck.length + faceDowns p.spellTraps + p.extra.length) +
     4 * (stCount p.hand + stCount p.deck + faceDowns p.spellTraps) + potential p.monsters +
-    26 * (!p.normalSummoned).toNat
+    26 * (!p.normalSummoned).toNat + 26 * (!p.pendSummoned).toNat + 78 * (!p.refilled).toNat
 
 /-- 诱发了、还没有发动的效果：4；结算时会让局面「变大」的（从墓地特殊召唤：`TrigEffect.safe` 不成立）30 -/
 def Pend.weight (p : Pend) : Nat := 4 + 26 * (!p.effect.safe).toNat
@@ -249,7 +249,7 @@ theorem Monster.fires_safe (m : Monster) (side : Side) (ev : TrigEvent) (hev : e
       intro p hp
       simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
       subst hp
-      rcases hok with ⟨h1 | h1, h2⟩
+      rcases hok with ⟨⟨h1 | h1, h2⟩, -⟩
       · exact h1
       · rw [h1] at h2
         cases ev <;> simp_all [TrigWhen.firesOn]
@@ -414,8 +414,7 @@ theorem Monster.summon_pot (m : Monster) (side : Side) (h : m.summoned = true) :
     | some t =>
       simp only
       have := Pend.weight_le
-      split <;> rename_i hw <;> simp only [hw, TrigWhen.firesOn, Bool.and_false, Bool.false_eq_true,
-        ↓reduceIte, pendWeight_nil] <;> (repeat' split) <;> simp_all
+      split <;> rename_i hw <;> simp only [hw, TrigWhen.firesOn, Bool.and_false] <;> (repeat' split) <;> simp_all
   have : 5 * (m.spec.maxAttacks - m.attacks) ≤ 10 := by
     unfold MonsterSpec.maxAttacks
     split <;> omega
@@ -589,6 +588,63 @@ theorem faceDowns_eraseIdx {l : List SetCard} {i : Nat} {c : SetCard} (hc : l[i]
 
 /-! ## 魔法陷阱卡的数量 -/
 
+theorem pickIdxs_nil {α : Type} : ∀ (l : List α) (b : Nat), pickIdxs [] l b = []
+  | [], _ => rfl
+  | _ :: xs, b => by simp [pickIdxs, pickIdxs_nil xs]
+
+theorem dropIdxs_nil {α : Type} : ∀ (l : List α) (b : Nat), dropIdxs [] l b = l
+  | [], _ => rfl
+  | _ :: xs, b => by simp [dropIdxs, dropIdxs_nil xs]
+
+/-- 编号已经小于当前位置的元素不会再被选到 -/
+theorem pickIdxs_cons_lt {α : Type} (t : Nat) (rest : List Nat) : ∀ (l : List α) (b : Nat),
+    t < b → pickIdxs (t :: rest) l b = pickIdxs rest l b
+  | [], _, _ => rfl
+  | _ :: xs, b, h => by
+    have ih := pickIdxs_cons_lt t rest xs (b + 1) (by omega)
+    have hne : b ≠ t := by omega
+    simp [pickIdxs, ih, hne]
+
+/-- 编号严格递增、都在范围里时，正好选出 `ts.length` 个元素 -/
+theorem length_pickIdxs {α : Type} : ∀ (l : List α) (ts : List Nat) (b : Nat),
+    strictlyIncreasing ts = true → (∀ t ∈ ts, b ≤ t ∧ t < b + l.length) →
+    (pickIdxs ts l b).length = ts.length
+  | [], [], _, _, _ => rfl
+  | [], t :: _, _, _, h => by
+    have := h t (by simp)
+    simp at this
+    omega
+  | _ :: xs, [], b, _, _ => by simp [pickIdxs, pickIdxs_nil]
+  | _ :: xs, t :: rest, b, hs, h => by
+    obtain ⟨hs', hlt⟩ := strictlyIncreasing_cons hs
+    have ht := h t (by simp)
+    by_cases htb : t = b
+    · subst htb
+      have h1 : pickIdxs (t :: rest) xs (t + 1) = pickIdxs rest xs (t + 1) :=
+        pickIdxs_cons_lt t rest xs (t + 1) (by omega)
+      have ih := length_pickIdxs xs rest (t + 1) hs' (fun u hu => by
+        have := hlt u hu
+        have := h u (by simp [hu])
+        simp only [List.length_cons] at this
+        omega)
+      simp [pickIdxs, h1, ih]
+    · have hb : b ∉ t :: rest := by
+        intro hm
+        simp only [List.mem_cons] at hm
+        rcases hm with h1 | h1
+        · omega
+        · have := hlt b h1
+          omega
+      have ih := length_pickIdxs xs (t :: rest) (b + 1) hs (fun u hu => by
+        have := h u hu
+        simp only [List.mem_cons] at hu
+        simp only [List.length_cons] at this
+        rcases hu with rfl | hu
+        · omega
+        · have := hlt u hu
+          omega)
+      simp [pickIdxs, hb, ih]
+
 @[simp] theorem stCount_nil : stCount [] = 0 := rfl
 
 theorem stCount_append (a b : List Card) : stCount (a ++ b) = stCount a + stCount b := by
@@ -676,10 +732,36 @@ theorem Player.put_weight (p : Player) (b : Bool) (cs : List Card) : (p.put b cs
   unfold Player.put
   split <;> rfl
 
+theorem Player.bury_weight (p : Player) (cs : List Card) : (p.bury cs).weight = p.weight := rfl
+
 theorem Player.draw_weight (p : Player) (n : Nat) : (p.draw n).weight = p.weight := by
   have := stCount_take_drop p.deck n
   simp only [Player.draw, Player.weight, List.length_append, List.length_take, List.length_drop,
     stCount_append]
+  omega
+
+/-- 金满之壶的结算：卡组多了 3 张怪兽卡（+78），用掉留着的 78 -/
+theorem Player.refill_weight {p : Player} {gs us : List Nat} (hok : p.refillOk gs us = true)
+    (hr : p.refilled = false) : (p.refill gs us).weight = p.weight := by
+  simp only [Player.refillOk, Bool.and_eq_true, beq_iff_eq] at hok
+  obtain ⟨⟨⟨⟨⟨⟨hgi, hga⟩, hui⟩, hua⟩, hlen⟩, hgp⟩, hup⟩ := hok
+  have hg := length_pickIdxs p.grave gs 0 hgi fun t ht => ⟨Nat.zero_le _, by
+    simpa using List.all_eq_true.1 hga t ht⟩
+  have hu := length_pickIdxs p.extraUp us 0 hui fun t ht => ⟨Nat.zero_le _, by
+    simpa using List.all_eq_true.1 hua t ht⟩
+  have hst : ∀ l : List Card, l.all Card.isPendulum = true → stCount l = 0 := by
+    intro l hl
+    unfold stCount
+    rw [List.countP_eq_zero]
+    intro c hc
+    have := List.all_eq_true.1 hl c hc
+    unfold Card.isPendulum at this
+    unfold Card.isMonster
+    split at this <;> simp_all
+  unfold Player.refill
+  rw [Player.draw_weight]
+  simp only [Player.weight, List.length_append, stCount_append, hst _ hgp, hst _ hup, hr, Bool.not_false,
+    Bool.not_true, Bool.toNat_true, Bool.toNat_false] at hg hu ⊢
   omega
 
 theorem segoc_length (l : List Pend) : (segoc l).length = l.length := by
@@ -699,8 +781,8 @@ theorem State.toGrave_core (s : State) (side : Side) (ms : List Monster) (b : Bo
   unfold State.toGrave
   dsimp only
   rw [State.addPending_core,
-    State.modifyPlayer_core_eq _ _ _ (fun p => (Player.put_weight _ _ _).trans (Player.put_weight p _ _)),
-    State.modifyPlayer_core_eq _ _ _ (fun p => (Player.put_weight _ _ _).trans (Player.put_weight p _ _))]
+    State.modifyPlayer_core_eq _ _ _ (fun p => (Player.bury_weight _ _).trans (Player.put_weight p _ _)),
+    State.modifyPlayer_core_eq _ _ _ (fun p => (Player.bury_weight _ _).trans (Player.put_weight p _ _))]
   congr 1
   split
   · simp
@@ -1133,6 +1215,20 @@ theorem State.resolveSafe_core (s : State) (who : Side) (e : Effect) (r : Option
     simp only [Effect.safe, Bool.not_eq_eq_eq_not, Bool.not_true] at he
     simpa [he] using this
   | fusion f h => exact State.fusion_core _ _ _ _ _
+  | refill =>
+    cases r with
+    | some x =>
+      cases x with
+      | refill gs us =>
+        simp only [State.resolve]
+        split
+        · rename_i hok
+          simp only [Bool.and_eq_true, Bool.not_eq_eq_eq_not, Bool.not_true] at hok
+          have hw := Player.refill_weight hok.1 hok.2
+          cases who <;> simp_all [State.core, State.modifyPlayer, State.battleBudget, State.player]
+        · exact Nat.le_refl _
+      | _ => simp only [State.resolve]; exact Nat.le_refl _
+    | none => simp only [State.resolve]; exact Nat.le_refl _
   | toFaceDown => simp [Effect.safe] at he
   | reborn own => simp [Effect.safe] at he
   | recover f => simp [Effect.safe] at he
@@ -2412,9 +2508,83 @@ theorem State.extraSummon_budget {s x : State} {i : Nat} {ts : List Nat} {d : Bo
     · contradiction
   · contradiction
 
+theorem Card.pendMonster_pot (c : Card) (d : Bool) (z : Zone) (id : Nat) : (c.pendMonster d z id).pot ≤ 22 := by
+  have h := Monster.pot_summoned (c.pendMonster d z id) rfl
+  have hx : (c.pendMonster d z id).xyzMats = [] := by
+    simp only [Card.pendMonster, Card.toMonster]
+    split <;> rfl
+  rw [hx] at h
+  simpa using h
+
+theorem Card.pendMonsters_pot : ∀ (l : List (Card × Bool × Zone)) (n : Nat),
+    potential (Card.pendMonsters l n) ≤ 22 * l.length
+  | [], _ => by simp [Card.pendMonsters, potential]
+  | (c, d, z) :: xs, n => by
+    have := Card.pendMonsters_pot xs (n + 1)
+    have := c.pendMonster_pot d z n
+    simp only [Card.pendMonsters, potential_cons, List.length_cons]
+    omega
+
+/-- 灵摆召唤：手卡的怪兽离开手卡（每只 -26），用掉灵摆召唤留着的 26，召唤的怪兽每只最多 +22（额外卡组的最多 1 只，
+合计至少 1 只），响应窗口 +2 -/
+theorem State.pendulum_budget {s x : State} {hs : List (Nat × Bool)} {up : Option (Nat × Bool × Zone)}
+    (hw : s.window = none) (h : s.pendulum hs up = some x) : x.budget < s.budget := by
+  rw [State.open_budget hw]
+  unfold State.pendulum at h
+  split at h
+  · contradiction
+  · rename_i lo hi hr
+    split at h
+    · contradiction
+    · rename_i ex hex
+      dsimp only at h
+      split at h
+      · rename_i hok
+        simp only [Bool.and_eq_true, Bool.not_eq_eq_eq_not, Bool.not_true, decide_eq_true_eq] at hok
+        obtain ⟨⟨⟨⟨⟨⟨-, hps⟩, hinc⟩, hall⟩, -⟩, hne⟩, -⟩ := hok
+        simp only [Option.some.injEq] at h
+        subst h
+        have hex1 : ex.length ≤ 1 ∧ 1 ≤ ex.length + hs.length := by
+          cases up with
+          | none =>
+            simp only [State.pendExtra, Option.some.injEq] at hex
+            subst hex
+            cases hs with
+            | nil => simp at hne
+            | cons _ _ => simp
+          | some u =>
+            obtain ⟨j, d, z⟩ := u
+            simp only [State.pendExtra] at hex
+            cases hc : s.me.extraUp[j]? with
+            | none => simp [hc] at hex
+            | some c =>
+              simp only [hc] at hex
+              split at hex
+              · simp only [Option.some.injEq] at hex
+                subst hex
+                simp
+              · contradiction
+        have hpick := length_pickIdxs s.me.hand (hs.map Prod.fst) 0 hinc fun t ht => ⟨Nat.zero_le _, by
+          simpa using List.all_eq_true.1 hall t ht⟩
+        have hsum := length_pickIdxs_add_dropIdxs (hs.map Prod.fst) s.me.hand 0
+        have hst := stCount_dropIdxs_le (hs.map Prod.fst) s.me.hand 0
+        have hpe := Card.pendMonsters_pot ex s.nextId
+        have hph := Card.pendMonsters_pot
+          (((pickIdxs (hs.map Prod.fst) s.me.hand).zip (hs.map Prod.snd)).map fun x => (x.1, x.2, Zone.main))
+          (s.nextId + ex.length)
+        simp only [List.length_zip, List.length_map] at hpe hph
+        refine Nat.lt_of_le_of_lt (State.openWindow_budget _ _) ?_
+        simp only [State.core, State.modifyPlayer, Player.weight, State.battleBudget, potential_append,
+          hps, Bool.not_false, Bool.not_true, Bool.toNat_true, Bool.toNat_false] at hpe hph ⊢
+        rw [List.length_map] at hpick
+        rw [hpick, Nat.min_self] at hph
+        omega
+      · contradiction
+
 theorem State.turnAction_budget {s x : State} {a : Action} (hw : s.window = none)
     (h : s.turnAction a = some x) : x.budget < s.budget := by
   cases a with
+  | pendulum hs up => exact State.pendulum_budget hw h
   | summon i ts => exact State.normalSummon_budget hw h
   | set i ts => exact State.normalSummon_budget hw h
   | changePosition i => exact State.changePosition_budget hw h

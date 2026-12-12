@@ -103,6 +103,20 @@ def State.extraSummons (s : State) : List Action :=
     (subsets s.me.monsters.length).flatMap fun ts =>
       allZones.flatMap fun z => [Action.extraSummon i ts false z, Action.extraSummon i ts true z]
 
+/-- 手卡 `ts`（编号从小到大）各自选攻击表示或守备表示的所有选法 -/
+def posChoices : List Nat → List (List (Nat × Bool))
+  | [] => [[]]
+  | i :: is => (posChoices is).flatMap fun l => [(i, false) :: l, (i, true) :: l]
+
+/-- 灵摆召唤的所有选法（灵摆区有两张卡、这回合还没有灵摆召唤过时）：手卡的每一组（编号从小到大，各自攻击表示或
+守备表示），额外卡组里表侧表示的每一张（攻击表示或守备表示，每一个位置），或者不选 -/
+def State.pendulums (s : State) : List Action :=
+  if s.me.pendRange.isSome && !s.me.pendSummoned then
+    (subsets s.me.hand.length).flatMap fun ts => (posChoices ts).flatMap fun hs =>
+      (none :: (List.range s.me.extraUp.length).flatMap fun j =>
+        allZones.flatMap fun z => [some (j, false, z), some (j, true, z)]).map (Action.pendulum hs)
+  else []
+
 /-- 回合玩家在开放状态下的动作 -/
 def State.turnCandidates (s : State) : List Action :=
   (List.range s.me.monsters.length).flatMap
@@ -110,7 +124,7 @@ def State.turnCandidates (s : State) : List Action :=
     ++ (List.range s.me.hand.length).flatMap
       (fun i => (tributeChoices s.me.monsters.length).flatMap fun ts => [Action.summon i ts, Action.set i ts])
     ++ (List.range s.me.monsters.length).map Action.changePosition
-    ++ [Action.toBattle, Action.toMain2] ++ s.ignitions ++ s.extraSummons
+    ++ [Action.toBattle, Action.toMain2] ++ s.ignitions ++ s.extraSummons ++ s.pendulums
 
 /-- 有优先权的一方所有「形式良好」的诱发即时效果的发动：有诱发即时效果的每只怪兽，
 代价是取除超量素材的话取除的每一组超量素材，取对象的话支付代价之后的每个对象 -/
@@ -269,6 +283,45 @@ theorem State.extraSummon_shape {s x : State} {i : Nat} {ts : List Nat} {d : Boo
     · contradiction
   · contradiction
 
+theorem mem_posChoices : ∀ hs : List (Nat × Bool), hs ∈ posChoices (hs.map Prod.fst)
+  | [] => by simp [posChoices]
+  | (i, d) :: hs => by
+    simp only [List.map_cons, posChoices, List.mem_flatMap]
+    exact ⟨hs, mem_posChoices hs, by cases d <;> simp⟩
+
+theorem State.pendulum_shape {s x : State} {hs : List (Nat × Bool)} {up : Option (Nat × Bool × Zone)}
+    (h : s.pendulum hs up = some x) :
+    s.me.pendRange.isSome = true ∧ s.me.pendSummoned = false ∧ strictlyIncreasing (hs.map Prod.fst) = true ∧
+      (hs.map Prod.fst).all (· < s.me.hand.length) = true ∧
+      (up = none ∨ ∃ j d z, up = some (j, d, z) ∧ j < s.me.extraUp.length ∧ z ∈ allZones) := by
+  unfold State.pendulum at h
+  split at h
+  · contradiction
+  · rename_i lo hi hr
+    split at h
+    · contradiction
+    · rename_i ex hex
+      dsimp only at h
+      split at h
+      · rename_i hok
+        simp only [Bool.and_eq_true, Bool.not_eq_eq_eq_not, Bool.not_true] at hok
+        refine ⟨by simp [hr], hok.1.1.1.1.1.2, hok.1.1.1.1.2, hok.1.1.1.2, ?_⟩
+        cases up with
+        | none => exact Or.inl rfl
+        | some u =>
+          obtain ⟨j, d, z⟩ := u
+          simp only [State.pendExtra] at hex
+          cases hc : s.me.extraUp[j]? with
+          | none => simp [hc] at hex
+          | some c =>
+            simp only [hc] at hex
+            split at hex
+            · rename_i hok'
+              simp only [Bool.and_eq_true] at hok'
+              exact Or.inr ⟨j, d, z, rfl, lt_length_of_getElem? hc, placeOk_mem_allZones hok'.2⟩
+            · contradiction
+      · contradiction
+
 theorem tributesFor_le (lv : Nat) : tributesFor lv ≤ 2 := by
   unfold tributesFor
   split
@@ -344,6 +397,7 @@ theorem State.mem_targetChoices {s : State} {t : Option Target} (h : s.targetInR
     | hand i d => simp [State.targetInRange] at h
     | gy i d => simp [State.targetInRange] at h
     | fusion i hs fs d z => simp [State.targetInRange] at h
+    | refill gs us => simp [State.targetInRange] at h
 
 theorem State.pendStep_mem {s x : State} {p : Pend} {ps : List Pend} {a : Action}
     (h : s.pendStep p ps a = some x) :
@@ -398,6 +452,18 @@ theorem State.mem_fusionTargets {s : State} {who : Side} {f : CardFilter} {h : B
     · contradiction
   · contradiction
 
+theorem State.mem_refillTargets {s : State} {who : Side} {gs us : List Nat}
+    (hok : (s.player who).refillOk gs us = true) : Target.refill gs us ∈ s.refillTargets who := by
+  simp only [Player.refillOk, Bool.and_eq_true, beq_iff_eq] at hok
+  obtain ⟨⟨⟨⟨⟨⟨hgi, hga⟩, hui⟩, hua⟩, hlen⟩, -⟩, -⟩ := hok
+  obtain ⟨hg1, -⟩ := mem_combos_range hgi hga
+  obtain ⟨hu1, -⟩ := mem_combos_range hui hua
+  unfold State.refillTargets
+  simp only [List.mem_flatMap, List.mem_range, List.mem_map]
+  refine ⟨gs.length, by omega, gs, hg1, us, ?_, rfl⟩
+  rw [show 3 - gs.length = us.length by omega]
+  exact hu1
+
 theorem State.mem_choiceTargets {s : State} {who : Side} {e : Effect} {t : Option Target} {r : Ref}
     (h : s.choiceRef who e t = some r) : ∃ x, t = some x ∧ x ∈ s.choiceTargets who := by
   unfold State.choiceRef at h
@@ -411,7 +477,7 @@ theorem State.mem_choiceTargets {s : State} {who : Side} {e : Effect} {t : Optio
       | some c =>
         refine ⟨_, rfl, ?_⟩
         simp only [State.choiceTargets, List.mem_append, List.mem_flatMap, List.mem_range]
-        exact Or.inl (Or.inl (Or.inl ⟨i, lt_length_of_getElem? hc, by cases d <;> simp⟩))
+        exact Or.inl (Or.inl (Or.inl (Or.inl ⟨i, lt_length_of_getElem? hc, by cases d <;> simp⟩)))
     · contradiction
   · rename_i src f pos i d
     split at h
@@ -422,7 +488,7 @@ theorem State.mem_choiceTargets {s : State} {who : Side} {e : Effect} {t : Optio
       | some c =>
         refine ⟨_, rfl, ?_⟩
         simp only [State.choiceTargets, List.mem_append, List.mem_flatMap, List.mem_range]
-        exact Or.inl (Or.inl (Or.inr ⟨i, lt_length_of_getElem? hc, by cases d <;> simp⟩))
+        exact Or.inl (Or.inl (Or.inl (Or.inr ⟨i, lt_length_of_getElem? hc, by cases d <;> simp⟩)))
     · contradiction
   · rename_i src f pos i d
     split at h
@@ -432,7 +498,7 @@ theorem State.mem_choiceTargets {s : State} {who : Side} {e : Effect} {t : Optio
       | some c =>
         refine ⟨_, rfl, ?_⟩
         simp only [State.choiceTargets, List.mem_append, List.mem_flatMap, List.mem_range]
-        exact Or.inl (Or.inr ⟨i, lt_length_of_getElem? hc, by cases d <;> simp⟩)
+        exact Or.inl (Or.inl (Or.inr ⟨i, lt_length_of_getElem? hc, by cases d <;> simp⟩))
     · contradiction
   · rename_i f _ _ i
     cases hc : (s.player who).deck[i]? with
@@ -440,7 +506,7 @@ theorem State.mem_choiceTargets {s : State} {who : Side} {e : Effect} {t : Optio
     | some c =>
       refine ⟨_, rfl, ?_⟩
       simp only [State.choiceTargets, List.mem_append, List.mem_flatMap, List.mem_range]
-      exact Or.inl (Or.inl (Or.inl ⟨i, lt_length_of_getElem? hc, by simp⟩))
+      exact Or.inl (Or.inl (Or.inl (Or.inl ⟨i, lt_length_of_getElem? hc, by simp⟩)))
   · rename_i f _ g i
     split at h
     · cases hc : (s.player who).grave[i]? with
@@ -448,12 +514,17 @@ theorem State.mem_choiceTargets {s : State} {who : Side} {e : Effect} {t : Optio
       | some c =>
         refine ⟨_, rfl, ?_⟩
         simp only [State.choiceTargets, List.mem_append, List.mem_flatMap, List.mem_range]
-        exact Or.inl (Or.inr ⟨i, lt_length_of_getElem? hc, by simp⟩)
+        exact Or.inl (Or.inl (Or.inr ⟨i, lt_length_of_getElem? hc, by simp⟩))
     · contradiction
   · rename_i f hh i hs fs d z
     split at h
     · rename_i hok
-      exact ⟨_, rfl, List.mem_append_right _ (State.mem_fusionTargets d hok)⟩
+      exact ⟨_, rfl, List.mem_append_left _ (List.mem_append_right _ (State.mem_fusionTargets d hok))⟩
+    · contradiction
+  · rename_i gs us
+    split at h
+    · rename_i hok
+      refine ⟨_, rfl, List.mem_append_right _ (State.mem_refillTargets hok)⟩
     · contradiction
   · contradiction
 
@@ -696,6 +767,19 @@ theorem State.quickEffect_mem {s x : State} {i : Nat} {t : Option Target} {ds : 
 theorem State.turnAction_mem {s x : State} {a : Action} (h : s.turnAction a = some x) :
     a ∈ s.turnCandidates := by
   unfold State.turnCandidates
+  by_cases hpe : ∃ hs up, a = .pendulum hs up
+  · obtain ⟨hs, up, rfl⟩ := hpe
+    obtain ⟨hr, hp, hinc, hall, hup⟩ := State.pendulum_shape h
+    refine List.mem_append_right _ ?_
+    unfold State.pendulums
+    simp only [hr, hp, Bool.not_false, Bool.and_self, ↓reduceIte]
+    refine List.mem_flatMap.2 ⟨_, mem_subsets hinc hall, List.mem_flatMap.2 ⟨hs, mem_posChoices hs, ?_⟩⟩
+    refine List.mem_map.2 ⟨up, ?_, rfl⟩
+    rcases hup with rfl | ⟨j, d, z, rfl, hj, hz⟩
+    · exact List.mem_cons_self
+    · exact List.mem_cons_of_mem _ (List.mem_flatMap.2 ⟨j, List.mem_range.2 hj,
+        List.mem_flatMap.2 ⟨z, hz, by cases d <;> simp⟩⟩)
+  refine List.mem_append_left _ ?_
   by_cases hex : ∃ i ts d z, a = .extraSummon i ts d z
   · obtain ⟨i, ts, d, z, rfl⟩ := hex
     obtain ⟨hi, hinc, hall, hz⟩ := State.extraSummon_shape h
@@ -731,6 +815,7 @@ theorem State.turnAction_mem {s x : State} {a : Action} (h : s.turnAction a = so
   | quick i t ds => simp [State.turnAction] at h
   | ignite i ts t => exact absurd ⟨i, ts, t, rfl⟩ hig
   | extraSummon i ts d z => exact absurd ⟨i, ts, d, z, rfl⟩ hex
+  | pendulum hs up => exact absurd ⟨hs, up, rfl⟩ hpe
 
 theorem State.stepCore_nil {s : State} (hr : s.resolving = none) (h : s.pending = []) (a : Action) :
     s.stepCore a = s.stepPrio a := by

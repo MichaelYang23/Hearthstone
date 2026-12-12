@@ -4,7 +4,7 @@
 和炉石那边一样，一个回合被建模成一个**状态机**：
 
 * `State`：某一时刻的完整局面；
-* `Action`：现在行动的一方能做的一个动作（通常召唤、盖放、同调·超量·连接召唤、发动卡、
+* `Action`：现在行动的一方能做的一个动作（通常召唤、盖放、同调·超量·连接召唤、灵摆召唤、发动卡、
   发动怪兽的起动效果和诱发即时效果、改变表示形式、进入下一阶段、攻击、不再连锁、发动诱发的效果、结算时选卡）；
 * `State.step`（见 `Rules.lean`）：执行一个动作，得到新局面，非法动作返回 `none`。
 
@@ -36,6 +36,7 @@
   （`IgnAbility.oath`，幻奏的音姬 天才之莫扎特）。例外也可以按召唤方法算：「不能作超量召唤以外的特殊召唤」
   （`Oath.spHows`，我我我学园的紧急联络网），这回合的特殊召唤都记着方法（`Special`）；「这张卡的效果以外」
   （`Oath.spSelf`）：这次发动的效果自己的特殊召唤不受限制；「不能从额外卡组特殊召唤」（`Oath.spExtra`）。
+  「灵摆召唤以外」（金满之壶）也是按方法算的例外（`SpHow.pendulum`）。
   「自己场上没有怪兽的场合才能发动」（`Card.ifNoMonsters`）、「对方场上有怪兽的场合」（`Card.ifOppMonsters`）
   只在发动的时候看；
 * **响应窗口**：通常召唤、反转召唤成功时，同调、超量、连接召唤成功时，宣言攻击时，进入战斗阶段时，伤害计算时，以及发动卡的时候。
@@ -127,12 +128,20 @@
   额外怪兽区的连接怪兽向左下、下、右下指自己这一边，向左上、上、右上指对手那一边；`Arrow`）。
   素材先离场再放，所以素材的连接标记不算。从墓地、卡组、手卡特殊召唤和通常召唤的怪兽只能放在主要怪兽区
   （从墓地特殊召唤的连接怪兽也可以放在没有被连接标记指着的格子）。一方的主要怪兽区最多 5 只；
+* **灵摆召唤**（`Action.pendulum`）：魔法与陷阱区里表侧表示的灵摆怪兽卡在灵摆区（`Player.pzone`），正好两张的话，
+  自己的主要阶段、开放状态下，每回合一次，从手卡和额外卡组（表侧表示的，`Player.extraUp`）同时特殊召唤
+  等级在两张卡的刻度之间（不含两端，`MonsterSpec.scale`）的怪兽，合计至少 1 只。手卡的放在主要怪兽区，
+  额外卡组的放在额外怪兽区或者连接标记指着的格子。召唤成功之后打开响应窗口。
+  灵摆怪兽卡从场上离开时不送去墓地，表侧表示加入额外卡组（`Player.put`；超量素材还是送去墓地），
+  「送去墓地时」的效果不诱发。金满之壶（`Effect.refill`）：自己墓地和额外卡组里表侧表示的灵摆怪兽合计 3 张
+  回到卡组，然后抽 2 张；
 * 先攻玩家的第一个回合不能进行战斗阶段；
 * 一方的基本分（LP）变成 0 就输了，即使是在连锁结算的途中。
 
 卡牌：通常怪兽、只有贯穿 / 直接攻击 / 两次攻击这几种能力的效果怪兽、两种手坑、
 效果是一个诱发效果（`TrigAbility`）、一个起动效果（`IgnAbility`）或者一个诱发即时效果（`QuickAbility`）的效果怪兽，
 素材能用 `ExtraKind` 表示的融合、同调、超量、连接怪兽（没有效果，或者效果也能这样表示），
+没有灵摆效果的灵摆怪兽（怪兽的部分也要能这样表示），
 以及效果能用 `Effect` 和 `Aura` 精确表示的魔法卡和陷阱卡
 （见 `RealCards.lean`）。
 
@@ -170,6 +179,8 @@
   也不收录代替融合素材、用墓地的怪兽作为素材的融合魔法；瞬间融合「结束阶段破坏」的部分在建模的回合之外。
   连接怪兽的守备力当作 0（它们不会守备表示，用不到）。残局不把额外卡组的怪兽放进卡组和手卡
   （通常召唤和从卡组、手卡特殊召唤的效果不检查这一点）。
+* 灵摆：灵摆区的卡只在残局里摆好（不收录把灵摆怪兽当作魔法卡发动、灵摆效果），魔法与陷阱区不分哪两格是灵摆区；
+  一次灵摆召唤从额外卡组最多召唤 1 只（真实游戏里还有连接标记指着的空格子的话可以召唤更多）。金满之壶回到卡组的卡放在卡组最下面（模型不洗切卡组，见上面「局面是公开信息」）。
 * 发动无效的卡只收录没有附加条件（比如「自己场上有……时」）、效果只是「那次发动无效并破坏」的
   （死灵骑士、核成守护者、无偿交换、天罚、魔法干扰阵、叠返）。
 -/
@@ -276,18 +287,21 @@ structure CardFilter where
   deriving Repr, DecidableEq
 
 /-- 怎样特殊召唤的：效果（死者苏生、从卡组·手卡·墓地特殊召唤），融合召唤（融合魔法的效果），
-同调、超量、连接召唤。融合、同调、超量、连接召唤都是从额外卡组特殊召唤 -/
+同调、超量、连接召唤，灵摆召唤（`extra` 为真时是从额外卡组表侧表示的灵摆怪兽）。
+融合、同调、超量、连接召唤都是从额外卡组特殊召唤 -/
 inductive SpHow where
   | effect
   | fusion
   | synchro
   | xyz
   | link
+  | pendulum (extra : Bool)
   deriving Repr, DecidableEq
 
 /-- 从额外卡组特殊召唤 -/
 def SpHow.fromExtra : SpHow → Bool
   | .effect => false
+  | .pendulum e => e
   | _ => true
 
 /-- 「发动的回合，自己不能……」（誓约）：这回合已经做过这件事的话不能发动；发动之后，这回合自己不能做这件事
@@ -301,7 +315,8 @@ structure Oath where
   幻奏的音姬 天才之莫扎特（光属性怪兽） -/
   spExcept : Option CardFilter := none
   /-- 「除了超量召唤以外不能特殊召唤」：用这些方法的特殊召唤不受限制（`noSpecial` 为真时才有意义）。
-  我我我学园的紧急联络网（`[.xyz]`）；「除了从额外卡组以外」是 `[.fusion, .synchro, .xyz, .link]` -/
+  我我我学园的紧急联络网（`[.xyz]`）；「除了从额外卡组以外」是 `[.fusion, .synchro, .xyz, .link, .pendulum true]`；
+  「除了灵摆召唤以外」是 `[.pendulum false, .pendulum true]`（金满之壶） -/
   spHows : List SpHow := []
   /-- 「不能把其他的怪兽特殊召唤」「除了这张卡的效果以外」：这张卡（这个效果）自己结算时的特殊召唤不受这个限制
   （`State.lift`）。这回合已经特殊召唤过的怪兽照样要看（发动前的条件里不算例外） -/
@@ -444,6 +459,12 @@ inductive Effect where
   /-- 自己的手卡（`hand` 为假时不行）、自己场上的怪兽作为素材，从额外卡组融合召唤 1 只满足 `f` 的融合怪兽
   （表侧攻击表示或表侧守备表示，自己选）。融合怪兽和素材都在结算时才选。融合、瞬间融合 -/
   | fusion (f : CardFilter) (hand : Bool)
+  /-- 从自己墓地的灵摆怪兽和额外卡组里表侧表示的灵摆怪兽（`Player.extraUp`）之中选合计 3 只回到卡组，
+  之后自己从卡组抽 2 张。金满之壶。发动时要有 3 只可以选的灵摆怪兽，卡组要有 2 张；结算时才选，
+  那时不到 3 只的话什么都不做。回到卡组的卡放在卡组最下面（卡组洗切不建模）。
+  一回合里每一方只能结算一次（`Player.refilled`，见 `TurnBound.lean`：卡组多了 3 张卡）：
+  金满之壶「1 回合只能发动 1 张」，发动被无效的话也没有结算，所以和真实游戏一样 -/
+  | refill
   deriving Repr, DecidableEq
 
 /-- 结算时不会让局面「变大」的效果（见 `TurnBound.lean`）：除了把怪兽变回里侧表示（月之书：反转效果又能诱发了）、
@@ -662,6 +683,10 @@ structure MonsterSpec where
   tuner : Bool := false
   /-- 额外卡组的怪兽（融合、同调、超量、连接怪兽）和它的召唤条件；`none` 是主卡组的怪兽 -/
   extra : Option ExtraKind := none
+  /-- 灵摆怪兽的灵摆刻度；`none` 不是灵摆怪兽。灵摆怪兽卡表侧表示放在魔法与陷阱区里就是在灵摆区
+  （`Player.pzone`；灵摆效果不建模，导入的灵摆怪兽都没有灵摆效果）；从场上离开时不送去墓地，
+  表侧表示加入额外卡组（`Player.extraUp`） -/
+  scale : Option Nat := none
   deriving Repr, DecidableEq
 
 /-- 留在场上的卡（永续、装备、场地魔法，永续陷阱）的持续效果。
@@ -782,8 +807,14 @@ structure Player where
   banished : List Card := []
   /-- 额外卡组：融合、同调、超量、连接怪兽 -/
   extra : List Card := []
+  /-- 额外卡组里表侧表示的灵摆怪兽：灵摆怪兽卡从场上离开、要送去墓地时加入这里（灵摆召唤可以从这里召唤） -/
+  extraUp : List Card := []
   /-- 这回合已经通常召唤或盖放过 -/
   normalSummoned : Bool := false
+  /-- 这回合已经灵摆召唤过（每回合一次） -/
+  pendSummoned : Bool := false
+  /-- 这回合已经结算过 `Effect.refill`（金满之壶）：不能再发动这种效果，结算时也不再处理 -/
+  refilled : Bool := false
   /-- 这回合的特殊召唤（特殊召唤时的样子和方法）：有的话「发动的回合不能特殊召唤」的卡
   不能发动了；「除了……以外不能特殊召唤」的卡要看其中有没有不是例外的（`State.oathOk`） -/
   specials : List Special := []
@@ -840,7 +871,7 @@ inductive Event where
   | battleStart
   /-- 伤害计算前 -/
   | damageCalc
-  /-- 同调、超量、连接召唤了编号为 `id` 的怪兽（规则上的特殊召唤） -/
+  /-- 同调、超量、连接、灵摆召唤了编号为 `id` 的怪兽（规则上的特殊召唤；灵摆召唤是召唤的第一只） -/
   | special (id : Nat)
   /-- 怪兽的效果诱发了：先发动（或者不发动）这些效果，组成连锁，然后才能响应。
   `damageStep` 为真时是在伤害步骤里，不能连锁伤害步骤里不能发动的卡 -/
@@ -863,6 +894,8 @@ inductive Ref where
   | fusion (idx : Nat) (hand field : List Nat) (defense : Bool) (zone : Zone := .main)
   /-- 自己墓地的第 `idx` 张卡 `card`，特殊召唤，`defense` 为真时守备表示。结算时才选，选好之后马上处理 -/
   | gy (idx : Nat) (card : Card) (defense : Bool)
+  /-- 金满之壶回到卡组的卡：自己墓地的第 `gy` 这几张和额外卡组里表侧表示的第 `ups` 这几张。结算时才选，选好之后马上处理 -/
+  | refill (gy ups : List Nat)
   deriving Repr, DecidableEq
 
 /-- 怪兽的哪一种效果。「这个卡名的效果 1 回合只能使用 1 次」按发动的一方、卡名和是哪一种效果记
@@ -967,6 +1000,9 @@ inductive Target where
   /-- 融合召唤额外卡组的第 `idx` 张卡，素材是第 `hand` 这几张手卡（编号从小到大）和自己怪兽区的第 `field` 这几只怪兽
   （编号从小到大），`defense` 为真时守备表示，放在 `zone`（主要怪兽区 `.main` 或者额外怪兽区）；只在结算时选卡用 -/
   | fusion (idx : Nat) (hand field : List Nat) (defense : Bool) (zone : Zone := .main)
+  /-- 金满之壶回到卡组的卡：自己墓地的第 `gy` 这几张和额外卡组里表侧表示的第 `ups` 这几张（编号从小到大）；
+  只在结算时选卡用 -/
+  | refill (gy ups : List Nat)
   deriving Repr, DecidableEq
 
 /-- 有优先权的一方的一个动作 -/
@@ -1006,6 +1042,9 @@ inductive Action where
   `defense` 为真时表侧守备表示（连接怪兽不行），放在 `zone`（同调、超量怪兽：主要怪兽区 `.main` 或者额外怪兽区；
   连接怪兽：额外怪兽区，或者主要怪兽区里有连接标记指着的一格 `.col c`） -/
   | extraSummon (idx : Nat) (mats : List Nat) (defense : Bool) (zone : Zone := .main)
+  /-- 灵摆召唤：自己的 `hand` 这几张手卡（编号从小到大，各自为真时表侧守备表示），
+  和额外卡组里表侧表示的灵摆怪兽（`up = some (j, defense, zone)`：第 `j` 张，放在额外怪兽区或者连接标记指着的一格） -/
+  | pendulum (hand : List (Nat × Bool)) (up : Option (Nat × Bool × Zone))
   deriving Repr, DecidableEq
 
 /-! ## 小工具 -/
@@ -1102,6 +1141,18 @@ def Card.isMonster (c : Card) : Bool :=
   match c.kind with
   | .monster _ => true
   | _ => false
+
+/-- 灵摆怪兽卡 -/
+def Card.isPendulum (c : Card) : Bool :=
+  match c.kind with
+  | .monster spec => spec.scale.isSome
+  | _ => false
+
+/-- 灵摆刻度（不是灵摆怪兽卡的话是 0） -/
+def Card.scale (c : Card) : Nat :=
+  match c.kind with
+  | .monster spec => spec.scale.getD 0
+  | _ => 0
 
 /-- 可以特殊召唤的怪兽卡（不是「不能特殊召唤」的） -/
 def Card.canSpecial (c : Card) : Bool :=

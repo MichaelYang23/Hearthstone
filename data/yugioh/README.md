@@ -19,7 +19,7 @@ python3 scripts/import_yugioh.py snapshot --raw-dir /path/to/raw  # 用下载好
 python3 scripts/import_yugioh.py generate                         # 生成 YuGiOh/RealCards.lean 和 COVERAGE.md（不需要联网）
 ```
 
-`generate` 只收录模型能**精确**表示的卡，判断标准是英文效果文本：通常怪兽（不含灵摆怪兽）；
+`generate` 只收录模型能**精确**表示的卡，判断标准是英文效果文本：通常怪兽（灵摆怪兽只收录没有灵摆效果的，记下刻度 `scale := some N`；灵摆召唤建模了，灵摆效果还没有）；
 效果文本的每一句都是贯穿、直接攻击、两次攻击的固定写法的效果怪兽，以及破坏之剑士的「Gains 500 ATK for each Dragon monster your opponent controls or is in their GY.」（记为 `atkPer := some ({ races := [.dragon] }, 500)`：对方场上表侧表示的和对方墓地里满足条件的怪兽每有 1 只，攻击力上升 500）；
 效果文本整段符合一个模板（比如「Draw 2 cards.」「Destroy all monsters on the field.」）的通常魔法和速攻魔法、
 通常陷阱和反击陷阱（比如「When an opponent's monster declares an attack: Destroy all your opponent's Attack Position monsters.」）；

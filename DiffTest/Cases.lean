@@ -97,7 +97,8 @@ def fakeCards (s : State) : List String :=
   let fake (c : Card) := !real.contains c
   let fakeMonster (m : Monster) := !real.any fun c => c.name == m.name && c.kind == .monster m.spec
   let side (p : Player) :=
-    ((p.hand ++ p.deck ++ p.grave ++ p.banished ++ p.extra ++ p.spellTraps.map (·.card)).filter fake).map (·.name) ++
+    ((p.hand ++ p.deck ++ p.grave ++ p.banished ++ p.extra ++ p.extraUp ++ p.spellTraps.map (·.card)).filter fake).map
+      (·.name) ++
       (p.monsters.filter fakeMonster).map (·.name)
   side s.me ++ side s.opp
 

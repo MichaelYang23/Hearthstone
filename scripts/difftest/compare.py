@@ -40,6 +40,8 @@ POS_NAME = {ocg.POS_FACEUP_ATTACK: "attack", ocg.POS_FACEUP_DEFENSE: "defense",
 LOC_NAME = {DECK: "deck", HAND: "hand", MZONE: "mzone", SZONE: "szone", GRAVE: "grave", REMOVED: "banished",
             EXTRA: "extra", OVERLAY: "overlay"}
 TYPE_EQUIP = 0x40000
+TYPE_PENDULUM = 0x1000000
+HINT_SELECTMSG = 3
 SELECTIONS = ("SELECT_CARD", "SELECT_TRIBUTE", "SELECT_UNSELECT_CARD", "SELECT_SUM")
 # ygopro's timing hints (TIMING_* in the scripts' constant.lua) that go with the Lean side's response windows
 WINDOW_TIMINGS = {"battleStart": 0x8, "attackDeclared": 0x1000, "damageCalc": 0x4000,
@@ -118,8 +120,9 @@ def position_script(ctx: Context, s: dict) -> tuple[str, int, dict[int, tuple[in
         pl = s[side]
         if pl["normalSummoned"]:
             raise Unsupported("a player has already Normal Summoned")
-        if pl.get("specialSummoned") or pl.get("oaths"):
-            raise Unsupported("a player has already Special Summoned or is under an activation-turn restriction")
+        if pl.get("specialSummoned") or pl.get("oaths") or pl.get("pendSummoned") or pl.get("refilled"):
+            raise Unsupported("a player has already Special Summoned (or Pendulum Summoned, or activated Pot of "
+                              "Riches) or is under an activation-turn restriction")
         out.append(f"Debug.SetPlayerInfo({p}, {pl['lp']}, 0, 0)")
         for n in pl["hand"]:
             add(ctx.code(n), p, p, "LOCATION_HAND", 0, "POS_FACEDOWN")
@@ -127,6 +130,8 @@ def position_script(ctx: Context, s: dict) -> tuple[str, int, dict[int, tuple[in
             add(ctx.code(n), p, p, "LOCATION_DECK", 0, "POS_FACEDOWN")
         for n in pl["extra"]:
             add(ctx.code(n), p, p, "LOCATION_EXTRA", 0, "POS_FACEDOWN")
+        for n in pl.get("extraUp", []):     # face-up Pendulum Monsters in the Extra Deck
+            add(ctx.code(n), p, p, "LOCATION_EXTRA", 0, "POS_FACEUP")
         for n in pl["grave"]:
             add(ctx.code(n), p, p, "LOCATION_GRAVE", 0, "POS_FACEUP")
         for n in pl["banished"]:
@@ -157,9 +162,20 @@ def position_script(ctx: Context, s: dict) -> tuple[str, int, dict[int, tuple[in
             for mat in m["mats"]:
                 add(ctx.code(mat), p, p, "LOCATION_MZONE", seq, "POS_FACEUP")
             layout[m["id"]] = (p, MZONE, seq)
-        free = iter(range(5))
+        # the Pendulum Zones: the face-up Pendulum Monster Cards among the spells and traps (`Player.pzone`), in
+        # the leftmost and the rightmost Spell & Trap Zone (sequences 0 and 4 under the current Master Rule)
+        pz = [c["id"] for c in pl["spellTraps"]
+              if c["faceUp"] and ctx.engine.card_type(ctx.code(c["name"])) & TYPE_PENDULUM]
+        if len(pz) > 2:
+            raise Unsupported("more than two cards in the Pendulum Zones")
+        free = iter([b for b in range(5) if b not in (0, 4)[:len(pz)]])
         for c in pl["spellTraps"]:
             code = ctx.code(c["name"])
+            if c["id"] in pz:
+                k = pz.index(c["id"])
+                add(code, p, p, "LOCATION_PZONE", k, "POS_FACEUP", f"c{c['id']}")
+                layout[c["id"]] = (p, SZONE, 4 * k)
+                continue
             seq = 5 if ctx.engine.card_type(code) & ocg.TYPE_FIELD else next(free)
             add(code, p, p, "LOCATION_SZONE", seq, "POS_FACEUP" if c["faceUp"] else "POS_FACEDOWN", f"c{c['id']}")
             layout[c["id"]] = (p, SZONE, seq)
@@ -187,7 +203,7 @@ def lean_view(s: dict) -> dict:
         pl = s[side]
         out[side] = dict(
             lp=pl["lp"], hand=sorted(pl["hand"]), deck=list(pl["deck"]), grave=sorted(pl["grave"]),
-            banished=sorted(pl["banished"]), extra=sorted(pl["extra"]),
+            banished=sorted(pl["banished"]), extra=sorted(pl["extra"]), extraUp=sorted(pl.get("extraUp", [])),
             monsters=sorted(monster_key(m["name"], m["pos"], m["atk"], m["def"], len(m["mats"]))
                             for m in pl["monsters"]),
             spellTraps=sorted((c["name"], c["faceUp"]) for c in pl["spellTraps"]))
@@ -212,8 +228,11 @@ def ygo_view(ctx: Context, duel: ocg.Duel) -> dict:
             mons.append(monster_key(ctx.name(c.code), POS_NAME.get(c.pos, str(c.pos)), max(atk, 0), max(dfn, 0),
                                     len(c.overlay)))
         sts = [(ctx.name(c.code), bool(c.pos & ocg.POS_FACEUP)) for c in duel.query(p, SZONE)]
+        ex = duel.query(p, EXTRA)
         out[side] = dict(lp=max(lps[p], 0), hand=sorted(names(HAND)), deck=list(reversed(names(DECK))),
-                         grave=sorted(names(GRAVE)), banished=sorted(names(REMOVED)), extra=sorted(names(EXTRA)),
+                         grave=sorted(names(GRAVE)), banished=sorted(names(REMOVED)),
+                         extra=sorted(ctx.name(c.code) for c in ex if not c.pos & ocg.POS_FACEUP),
+                         extraUp=sorted(ctx.name(c.code) for c in ex if c.pos & ocg.POS_FACEUP),
                          monsters=sorted(mons, key=repr), spellTraps=sorted(sts))
     return out
 
@@ -240,6 +259,8 @@ def lean_option_keys(s: dict) -> set[tuple]:
             keys.add(("attack", me["monsters"][a["idx"]]["name"]))
         elif k == "extraSummon":
             keys.add(("extraSummon", me["extra"][a["idx"]]))
+        elif k == "pendulum":
+            keys.add(("pendulum",))
         elif k == "trigger":
             keys.add(("trigger", s["pending"][a["idx"]]["name"]))
         elif k in ("toBattle", "toMain2"):
@@ -263,6 +284,8 @@ def ygo_option_keys(ctx: Context, q: dict, triggers: bool = False) -> tuple[set[
         for e in q["spsummon"]:
             if e["loc"] == EXTRA:
                 keys.add(("extraSummon", ctx.name(e["code"])))
+            elif e["loc"] == SZONE:     # the Pendulum Summon (a procedure of the card in the left Pendulum Zone)
+                keys.add(("pendulum",))
             else:
                 keys.add(("spsummon", ctx.name(e["code"]), LOC_NAME.get(e["loc"], str(e["loc"]))))
         if q["to_bp"]:
@@ -316,6 +339,7 @@ class Run:
         self.plan: list[dict] = []           # cards the Lean action chose, for ygopro's later questions
         self.want_zone: object = "main"       # where the next summoned monster goes
         self.want_def = False                 # whether it is summoned in Defense Position
+        self.pend_places: list[dict] = []     # the monsters of a Pendulum Summon still to be placed
         self.position_asked = False           # whether ygopro asked for a position (check_illegal)
         self.picking = False                  # in the middle of an iterated selection
         self.q: dict | None = None
@@ -547,11 +571,26 @@ class Run:
             return True
         return False
 
+    def pendulum_place(self, mz: list[int]) -> None:
+        """ygopro places the monsters of a Pendulum Summon one at a time (the zone, then the position): which one is
+        it now? The hint before the question names the card; only the one from the Extra Deck may go to an Extra
+        Monster Zone."""
+        code = next((m["data"] for m in reversed(self.duel.log)
+                     if m["name"] == "HINT" and m["hint"] == HINT_SELECTMSG), None)
+        same = [e for e in self.pend_places if e["code"] == code] or self.pend_places
+        ed = [e for e in same if e["ed"]]
+        hand = [e for e in same if not e["ed"]]
+        e = ed[0] if ed and (5 in mz or 6 in mz or not hand) else (hand or ed)[0]
+        self.pend_places.remove(e)
+        self.want_zone, self.want_def = e["zone"], e["defense"]
+
     def answer_place(self, q: dict) -> None:
         p = q["player"]
         flag = q["flag"]
         free = [b for b in range(32) if not flag & (1 << b)]
         mz = [b for b in free if b < 7]
+        if mz and self.pend_places:
+            self.pendulum_place(mz)
         if mz:
             z = self.want_zone
             if isinstance(z, dict) and "col" in z:
@@ -639,6 +678,9 @@ class Run:
             return [("code", self.ctx.code(grave_after[side][t["idx"]]), p, GRAVE)], "choice"
         if k == "fusion":
             return [("code", self.ctx.code(s[side]["extra"][t["idx"]]), p, EXTRA)], "fusion monster"
+        if k == "refill":
+            return ([("code", self.ctx.code(grave_after[side][i]), p, GRAVE) for i in t["gy"]] +
+                    [("code", self.ctx.code(s[side]["extraUp"][i]), p, EXTRA) for i in t["ups"]]), "choice"
         raise Desync(f"unknown target {t}")
 
     def make_plan(self, a: dict, s: dict) -> None:
@@ -696,6 +738,16 @@ class Run:
             self.want_zone = a["zone"]
         if k in ("summon", "set"):
             self.want_zone, self.want_def = "main", False
+        if k == "pendulum":
+            hand = [(self.ctx.code(me["hand"][h["idx"]]), h["defense"]) for h in a["hand"]]
+            up = a["up"]
+            refs = [("code", code, p, HAND) for code, _ in hand]
+            self.pend_places = [{"code": code, "ed": False, "zone": "main", "defense": d} for code, d in hand]
+            if up is not None:
+                code = self.ctx.code(me["extraUp"][up["idx"]])
+                refs.append(("code", code, p, EXTRA))
+                self.pend_places.append({"code": code, "ed": True, "zone": up["zone"], "defense": up["defense"]})
+            self.plan.append({"what": "pendulum summon", "refs": refs})
 
     # -- one Lean action --
 
@@ -802,6 +854,8 @@ class Run:
                 i, typ = self.entry(q["repos"], code, MZONE, seq), 2
             elif k == "extraSummon":
                 i, typ = self.entry(q["spsummon"], self.ctx.code(s[s["actor"]]["extra"][a["idx"]]), EXTRA), 1
+            elif k == "pendulum":
+                i, typ = next((j for j, e in enumerate(q["spsummon"]) if e["loc"] == SZONE), -1), 1
             elif k == "toBattle":
                 i, typ = (0 if q["to_bp"] else -1), 6
             else:

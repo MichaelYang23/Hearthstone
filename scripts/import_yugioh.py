@@ -834,6 +834,12 @@ SPELL_TEMPLATES += [
     (rf"Banish (\d+) {SEARCH_WHO} from your hand; draw (\d+) cards?\.",
      lambda m: (f".draw {m[4]}", f".banish {m[1]} {search_filter(m[2], m[3])}")),
 ]
+# "Shuffle 3 Pendulum Monsters into the Deck, from your GY and/or face-up from your Extra Deck, then draw 2 cards."
+# (`Effect.refill`): Pot of Riches.
+SPELL_TEMPLATES += [
+    (r"Shuffle 3 Pendulum Monsters into the Deck, from your GY and/or face-up from your Extra Deck, then draw 2 "
+     r"cards\.", lambda m: ".refill"),
+]
 
 
 # Effect Monsters whose whole text is one trigger effect (`TrigAbility`). Optional "When ...: You can"
@@ -1222,8 +1228,14 @@ def classify_monster(c: dict) -> tuple[list[str], tuple[str, str] | None, dict |
     """The abilities, the hand-trap effect, the trigger effect, the ignition effect and the quick effect of a
     monster the model can express exactly, or None."""
     tl = c.get("typeLine", [])
+    if "Pendulum" in tl:
+        # A Pendulum Monster without a Pendulum Effect (`MonsterSpec.scale`) is classified like the same monster
+        # without "Pendulum"; the model has its Pendulum Scale and Pendulum Summon, but no Pendulum Effects.
+        if c.get("pendulumEffect", {}).get("en") or c.get("scale") is None:
+            return None
+        tl = [x for x in tl if x != "Pendulum"]
     if c["cardType"] != "Monster" or c.get("level") is None or c.get("atk") is None \
-            or c.get("def") is None or "Pendulum" in tl:
+            or c.get("def") is None:
         return None
     if tl[1:] in (["Normal"], ["Tuner", "Normal"]):
         return [], None, None, None, None
@@ -1304,20 +1316,24 @@ def once_per_turn(c: dict, text: str) -> tuple[str, bool]:
 # only the other monsters cannot be Special Summoned (an archetype, an Attribute or Types, like the `CardFilter` of a
 # summon). "other monsters ... except X monsters" is the same: every such effect only Summons X monsters itself.
 # "You cannot Special Summon any other monsters, except by Xyz Summon, ..." (`Oath.spHows`, Gagaga Academy Emergency
-# Network): the Summons by those methods are not restricted ("except from the Extra Deck": Fusion, Synchro, Xyz and
-# Link); "other" and "except by this card's effect" exempt the Summons by this card itself (`Oath.spSelf`).
+# Network): the Summons by those methods are not restricted ("except from the Extra Deck": Fusion, Synchro, Xyz, Link
+# and Pendulum Summons from the Extra Deck); "other" and "except by this card's effect" exempt the Summons by this card
+# itself (`Oath.spSelf`). "You cannot Special Summon the turn you activate this card, except by Pendulum Summon."
+# (Pot of Riches) is the same with the Pendulum Summons from the hand and from the Extra Deck.
 # "You cannot Special Summon monsters from the Extra Deck the turn ..." (`Oath.spExtra`): only the Summons from the
-# Extra Deck are restricted, with or without an exception. Ones with other exceptions ("except by Pendulum Summon",
-# "except monsters that cannot be Normal Summoned", "except Synchro Monsters"), on other things (Setting
-# Spells/Traps, attacking) or only on Normal Summons (Normal Sets allowed) are left out.
+# Extra Deck are restricted, with or without an exception. Ones with other exceptions ("except monsters that cannot
+# be Normal Summoned", "except Synchro Monsters"), on other things (Setting Spells/Traps, attacking) or only on Normal
+# Summons (Normal Sets allowed) are left out.
 OATH_RE = (r"You cannot (Special Summon(?: monsters)?|conduct your Battle Phase|Normal Summon/Set|Special Summon or "
            r"conduct your Battle Phase) (?:during )?the turn you activate this (?P<what>card|effect)\.")
 OATH_FILTER_RE = rf"(?:{ATTR_RE} )?(?:{RACES_RE})?{SERIES_RE}"
 OATH_EXCEPT_RE = (rf"You cannot Special Summon(?: (?:any |other )?monsters)? (?:during )?the turn you activate this "
                   rf"(?P<what>card|effect), except (?:for )?(?P<f>{OATH_FILTER_RE}) ?monsters\.")
 OATH_METHOD_RE = (r"You cannot Special Summon (?:any )?(?P<other>other )?monsters,? except (?P<how>by Xyz Summon|"
-                  r"by Fusion Summon|by Synchro Summon|by Link Summon|from the Extra Deck|by this card's effect|"
-                  r"by this effect),? (?:during )?the turn you activate this (?P<what>card|effect)\.")
+                  r"by Fusion Summon|by Synchro Summon|by Link Summon|by Pendulum Summon|from the Extra Deck|"
+                  r"by this card's effect|by this effect),? (?:during )?the turn you activate this (?P<what>card|effect)\.")
+OATH_METHOD_AFTER_RE = (r"You cannot Special Summon (?:monsters )?(?:during )?the turn you activate this "
+                        r"(?P<what>card|effect), except (?P<how>by Pendulum Summon)\.")
 OATH_EXTRA_RE = (rf"You cannot Special Summon (?:monsters )?from (?:the|your) Extra Deck(?:,? except "
                  rf"(?P<f1>{OATH_FILTER_RE}) ?monsters,)? (?:during )?the turn you activate this (?P<what>card|effect)"
                  rf"(?:, except (?P<f2>{OATH_FILTER_RE}) ?monsters)?\.")
@@ -1325,10 +1341,12 @@ OATH_FIELDS = {"Special Summon": ("noSpecial",), "Special Summon monsters": ("no
                "conduct your Battle Phase": ("noBattle",), "Normal Summon/Set": ("noNormal",),
                "Special Summon or conduct your Battle Phase": ("noSpecial", "noBattle")}
 OATH_HOWS = {"by Xyz Summon": (".xyz",), "by Fusion Summon": (".fusion",), "by Synchro Summon": (".synchro",),
-             "by Link Summon": (".link",), "from the Extra Deck": (".fusion", ".synchro", ".xyz", ".link")}
+             "by Link Summon": (".link",), "by Pendulum Summon": (".pendulum false", ".pendulum true"),
+             "from the Extra Deck": (".fusion", ".synchro", ".xyz", ".link", ".pendulum true")}
 OATH_ZH = {"noSpecial": "不能特殊召唤", "noBattle": "不能进行战斗阶段", "noNormal": "不能通常召唤·盖放"}
 HOW_ZH = {"[.xyz]": "超量召唤", "[.fusion]": "融合召唤", "[.synchro]": "同调召唤", "[.link]": "连接召唤",
-          "[.fusion, .synchro, .xyz, .link]": "从额外卡组"}
+          "[.pendulum false, .pendulum true]": "灵摆召唤",
+          "[.fusion, .synchro, .xyz, .link, .pendulum true]": "从额外卡组"}
 
 
 def oath_fields(m: re.Match) -> tuple[tuple[str, str], ...]:
@@ -1340,7 +1358,7 @@ def oath_fields(m: re.Match) -> tuple[tuple[str, str], ...]:
     hows = OATH_HOWS.get(g.get("how") or "")
     return (("noSpecial", "true"),) + ((("spExcept", f"some {card_filter(f)}"),) if f else ()) + \
         ((("spHows", "[" + ", ".join(hows) + "]"),) if hows else ()) + \
-        ((("spSelf", "true"),) if "how" in g and (g["other"] or not hows) else ()) + \
+        ((("spSelf", "true"),) if "how" in g and (g.get("other") or not hows) else ()) + \
         ((("spExtra", "true"),) if "f1" in g else ())
 
 
@@ -1349,7 +1367,8 @@ def oath_of(text: str, what: str = "card") -> tuple[str, tuple[tuple[str, str], 
     fields that sentence sets as (field, Lean value) pairs (the text as it is and no fields without one)."""
     sents = sentences(text)
     hits = [(x, m) for x in sents
-            if (m := next((m for r in (OATH_RE, OATH_EXCEPT_RE, OATH_METHOD_RE, OATH_EXTRA_RE)
+            if (m := next((m for r in (OATH_RE, OATH_EXCEPT_RE, OATH_METHOD_RE, OATH_METHOD_AFTER_RE,
+                                       OATH_EXTRA_RE)
                            if (m := re.fullmatch(r, x))), None))]
     if len(hits) != 1 or hits[0][1]["what"] != what:
         return text, ()
@@ -1471,6 +1490,8 @@ def stats_line(c: dict) -> str:
     kinds = "效果怪兽" if "Effect" in c["typeLine"] else "通常怪兽"
     if "Tuner" in c["typeLine"]:
         kinds = "调整 · " + kinds
+    if "Pendulum" in c["typeLine"]:
+        kinds = f'灵摆 · {kinds} · 刻度 {c["scale"]}'
     return (f'{zh_name(c)}（{c["name"]["en"]}）· {ATTRIBUTE_ZH.get(c.get("attribute"), "?")}属性 · '
             f'{RACE_ZH.get(race, race)} · {c["level"]} 星 · 攻 {c["atk"]} / 守 {c["def"]} · {kinds} · '
             f'密码 {passwords(c)}')
@@ -1577,6 +1598,8 @@ def ability_flags(c: dict, r: tuple) -> str:
         flags += ", normal := true"
     if "Tuner" in c["typeLine"]:
         flags += ", tuner := true"
+    if "Pendulum" in c["typeLine"]:
+        flags += f", scale := some {c['scale']}"
     if ht:
         flags += f", handTrap := some ({ht[0]}, {paren(ht[1])})"
     if tr:
@@ -1624,7 +1647,7 @@ def render_lean(header: dict, monsters: list, extras: list, spells: list, traps:
         "",
         "只收录这一阶段的模型（`Basic.lean`）能**精确**表示的卡：",
         "",
-        f"* 通常怪兽（不含灵摆怪兽）：{normal} 张；",
+        f"* 通常怪兽（灵摆怪兽只收录没有灵摆效果的）：{normal} 张；",
         f"* 效果只有贯穿、直接攻击、两次攻击、按对方场上·墓地的怪兽上升攻击力这几种能力的效果怪兽：{keyword} 张，"
         "要求英文效果文本的**每一句**都是这几种能力的固定写法之一；",
         f"* 手坑（效果是从手卡丢弃发动的一个诱发即时效果）：{hand} 张；",
@@ -1744,7 +1767,7 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
     ]
     out += table(("种类", "收录", "这一种类共有", "条件"), [
         ("通常怪兽", len(normal), kinds["Normal Monster"],
-         "不含灵摆怪兽（灵摆效果和灵摆召唤还没有建模）"),
+         "灵摆怪兽只收录没有灵摆效果的（灵摆召唤和刻度建模了，灵摆效果还没有）"),
         ("效果怪兽", len(keyword) + len(hand) + len(trigs) + len(igns) + len(quicks),
          kinds["Effect Monster (main deck)"],
          "效果文本的每一句都是贯穿 / 直接攻击 / 两次攻击 / 按对方场上·墓地的怪兽上升攻击力的固定写法，"
@@ -1824,7 +1847,8 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
          "（召唤条件、取除超量素材之后的其他效果、看连接标记的效果……）",
          f'{sum(kinds[f"{k} Monster"] for k in EXTRA) - len(extras)} 张'),
         ("仪式召唤", f'{kinds["Ritual Monster"] + kinds["Ritual Spell"]} 张'),
-        ("灵摆", f'{sum(1 for c in cards if "Pendulum" in c.get("typeLine", []))} 张'),
+        ("灵摆效果（灵摆区的卡的效果；没有灵摆效果的灵摆怪兽已经收录）",
+         f'{sum(1 for c in cards if "Pendulum" in c.get("typeLine", [])) - sum(1 for c, _ in monsters if "Pendulum" in c["typeLine"])} 张'),
         ("其他效果怪兽的效果（其他诱发效果、起动效果、诱发即时效果、永续效果……）",
          f'{kinds["Effect Monster (main deck)"] - len(keyword) - len(hand) - len(trigs) - len(igns) - len(quicks)} 张'),
     ])

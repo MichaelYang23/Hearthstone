@@ -55,6 +55,7 @@ def Target.toJson : Target → Json
   | .gy i d => Json.mkObj [("kind", "gy"), ("idx", js i), ("defense", js d)]
   | .fusion i h f d z => Json.mkObj [("kind", "fusion"), ("idx", js i), ("hand", nats h), ("field", nats f),
       ("defense", js d), ("zone", Zone.toJson z)]
+  | .refill gs us => Json.mkObj [("kind", "refill"), ("gy", nats gs), ("ups", nats us)]
 
 def optTarget : Option Target → Json
   | some t => Target.toJson t
@@ -79,6 +80,11 @@ def Action.toJson (a : Action) : Json :=
   | .quick i t ms => base "quick" [("idx", js i), ("target", optTarget t), ("mats", nats ms)]
   | .extraSummon i ms d z => base "extraSummon" [("idx", js i), ("mats", nats ms), ("defense", js d),
       ("zone", Zone.toJson z)]
+  | .pendulum hs up => base "pendulum" [("hand", Json.arr (hs.map fun (i, d) =>
+        Json.mkObj [("idx", js i), ("defense", js d)]).toArray),
+      ("up", match up with
+        | some (j, d, z) => Json.mkObj [("idx", js j), ("defense", js d), ("zone", Zone.toJson z)]
+        | none => Json.null)]
 
 def names (l : List Card) : Json := Json.arr (l.map (fun c => js c.name)).toArray
 
@@ -95,10 +101,11 @@ def SetCard.toJson (c : SetCard) : Json :=
 def Player.toJson (s : State) (side : Side) : Json :=
   let p := s.player side
   Json.mkObj [("lp", js p.lp), ("hand", names p.hand), ("deck", names p.deck), ("grave", names p.grave),
-    ("banished", names p.banished), ("extra", names p.extra),
+    ("banished", names p.banished), ("extra", names p.extra), ("extraUp", names p.extraUp),
     ("monsters", Json.arr (p.monsters.map (Monster.toJson s side)).toArray),
     ("spellTraps", Json.arr (p.spellTraps.map SetCard.toJson).toArray),
     ("normalSummoned", js p.normalSummoned), ("specialSummoned", js p.specialSummoned),
+    ("pendSummoned", js p.pendSummoned), ("refilled", js p.refilled),
     ("oaths", js p.oaths.length)]
 
 def Link.toJson (l : Link) : Json :=

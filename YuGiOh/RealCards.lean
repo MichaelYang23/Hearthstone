@@ -8,14 +8,14 @@ import YuGiOh.Basic
 
 只收录这一阶段的模型（`Basic.lean`）能**精确**表示的卡：
 
-* 通常怪兽（不含灵摆怪兽）：687 张；
+* 通常怪兽（灵摆怪兽只收录没有灵摆效果的）：691 张；
 * 效果只有贯穿、直接攻击、两次攻击、按对方场上·墓地的怪兽上升攻击力这几种能力的效果怪兽：21 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
 * 手坑（效果是从手卡丢弃发动的一个诱发即时效果）：2 张；
 * 效果是一个诱发效果（`TrigAbility`）的效果怪兽：61 张（反转效果、召唤成功时、被战斗破坏时、从场上送去墓地时）；
 * 效果是一个起动效果（`IgnAbility`）的效果怪兽：22 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……）；
 * 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：8 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
 * 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：71 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
-* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：102 张（通常、速攻、永续、装备、场地魔法）；
+* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：103 张（通常、速攻、永续、装备、场地魔法）；
 * 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：23 张（通常、反击、永续陷阱）。
 
 手坑、诱发效果、起动效果、诱发即时效果、魔法和陷阱要求英文效果文本**整段**符合一个模板（比如「Draw 2 cards.」）。
@@ -815,6 +815,10 @@ def fireEye : Card :=
 def fireKraken : Card :=
   { name := "火焰乌贼", kind := .monster { level := 4, atk := 1600, dfn := 1500, race := .aqua, attr := .fire, normal := true } }
 
+/-- 火蛋白石头龙头领（Fire Opal Head）· 炎属性 · 恐龙族 · 6 星 · 攻 2500 / 守 1000 · 灵摆 · 通常怪兽 · 刻度 0 · 密码 28363749 -/
+def fireOpalHead : Card :=
+  { name := "火蛋白石头龙头领", kind := .monster { level := 6, atk := 2500, dfn := 1000, race := .dinosaur, attr := .fire, normal := true, scale := some 0 } }
+
 /-- 火焰恶魔（Fire Reaper）· 暗属性 · 不死族 · 2 星 · 攻 700 / 守 500 · 通常怪兽 · 密码 53581214 -/
 def fireReaper : Card :=
   { name := "火焰恶魔", kind := .monster { level := 2, atk := 700, dfn := 500, race := .zombie, attr := .dark, normal := true } }
@@ -855,6 +859,10 @@ def flameViper : Card :=
 def flamvellGuard : Card :=
   { name := "炎狱护卫龙", kind := .monster { level := 1, atk := 100, dfn := 2000, race := .dragon, attr := .fire, normal := true, tuner := true }, series := ["Flamvell"] }
 
+/-- 闪光之骑士（Flash Knight）· 光属性 · 战士族 · 4 星 · 攻 1800 / 守 600 · 灵摆 · 通常怪兽 · 刻度 7 · 密码 17390179 -/
+def flashKnight : Card :=
+  { name := "闪光之骑士", kind := .monster { level := 4, atk := 1800, dfn := 600, race := .warrior, attr := .light, normal := true, scale := some 7 } }
+
 /-- 飞鱼（Flying Fish）· 风属性 · 鱼族 · 4 星 · 攻 800 / 守 500 · 通常怪兽 · 密码 31987274 -/
 def flyingFish : Card :=
   { name := "飞鱼", kind := .monster { level := 4, atk := 800, dfn := 500, race := .fish, attr := .wind, normal := true } }
@@ -894,6 +902,10 @@ def gaiaTheFierceKnight : Card :=
 /-- 银河海蛇（Galaxy Serpent）· 光属性 · 龙族 · 2 星 · 攻 1000 / 守 0 · 调整 · 通常怪兽 · 密码 11066358 -/
 def galaxySerpent : Card :=
   { name := "银河海蛇", kind := .monster { level := 2, atk := 1000, dfn := 0, race := .dragon, attr := .light, normal := true, tuner := true }, series := ["Galaxy"] }
+
+/-- 迦楼加鲁之尸炼魔（Gallugallud the Endless Enigma）· 炎属性 · 恶魔族 · 6 星 · 攻 2000 / 守 2000 · 灵摆 · 通常怪兽 · 刻度 9 · 密码 32872239 -/
+def gallugalludTheEndlessEnigma : Card :=
+  { name := "迦楼加鲁之尸炼魔", kind := .monster { level := 6, atk := 2000, dfn := 2000, race := .fiend, attr := .fire, normal := true, scale := some 9 } }
 
 /-- 磁石战士γ（Gamma The Magnet Warrior）· 地属性 · 岩石族 · 4 星 · 攻 1500 / 守 1800 · 通常怪兽 · 密码 11549357 -/
 def gammaTheMagnetWarrior : Card :=
@@ -1531,6 +1543,10 @@ def manEatingPlant : Card :=
 /-- 食人宝石箱（Man-Eating Treasure Chest）· 暗属性 · 恶魔族 · 4 星 · 攻 1600 / 守 1000 · 通常怪兽 · 密码 13723605 -/
 def manEatingTreasureChest : Card :=
   { name := "食人宝石箱", kind := .monster { level := 4, atk := 1600, dfn := 1000, race := .fiend, attr := .dark, normal := true } }
+
+/-- 曼陀林草龙（Mandragon）· 地属性 · 植物族 · 5 星 · 攻 2500 / 守 1000 · 灵摆 · 通常怪兽 · 刻度 2 · 密码 19474136 -/
+def mandragon : Card :=
+  { name := "曼陀林草龙", kind := .monster { level := 5, atk := 2500, dfn := 1000, race := .plant, attr := .earth, normal := true, scale := some 2 } }
 
 /-- 魔力吸收球体（Maryokutai）· 水属性 · 水族 · 3 星 · 攻 900 / 守 900 · 效果怪兽 · 密码 71466592 · 诱发即时效果
 
@@ -4815,6 +4831,15 @@ Draw 2 cards. -/
 def potOfGreed : Card :=
   { name := "强欲之壶", kind := .spell .normal (.draw 2), series := ["Greed"] }
 
+/-- 金满之壶（Pot of Riches）· 通常魔法 · 密码 96598015
+
+这个卡名的卡在1回合只能发动1张，这张卡发动的回合，自己不能作灵摆召唤以外的特殊召唤。
+①：从自己的额外卡组的表侧表示的灵摆怪兽以及自己墓地的灵摆怪兽之中选合计3只，回到卡组洗切。那之后，自己从卡组抽2张。
+
+Shuffle 3 Pendulum Monsters into the Deck, from your GY and/or face-up from your Extra Deck, then draw 2 cards. You can only activate 1 "Pot of Riches" per turn. You cannot Special Summon the turn you activate this card, except by Pendulum Summon. -/
+def potOfRiches : Card :=
+  { name := "金满之壶", kind := .spell .normal .refill, series := ["Greed"], once := true, oath := { noSpecial := true, spHows := [.pendulum false, .pendulum true] } }
+
 /-- 波塞冬之力（Power of Kaishin）· 装备魔法 · 密码 77027445
 
 水族才能装备。1只装备怪兽的攻击力和守备力上升300。
@@ -5492,6 +5517,7 @@ def monsters : List Card := [
   fiendsHand,
   fireEye,
   fireKraken,
+  fireOpalHead,
   fireReaper,
   firegrass,
   firewingPegasus,
@@ -5502,6 +5528,7 @@ def monsters : List Card := [
   flameManipulator,
   flameViper,
   flamvellGuard,
+  flashKnight,
   flyingFish,
   flyingKamakiri2,
   flyingPenguin,
@@ -5512,6 +5539,7 @@ def monsters : List Card := [
   gagagigo,
   gaiaTheFierceKnight,
   galaxySerpent,
+  gallugalludTheEndlessEnigma,
   gammaTheMagnetWarrior,
   ganigumo,
   garneciaElefantis,
@@ -5669,6 +5697,7 @@ def monsters : List Card := [
   manEater,
   manEatingPlant,
   manEatingTreasureChest,
+  mandragon,
   maryokutai,
   masakiTheLegendarySwordsman,
   maskedClown,
@@ -6241,6 +6270,7 @@ def spells : List Card := [
   photonLead,
   polymerization,
   potOfGreed,
+  potOfRiches,
   powerOfKaishin,
   prematureBurial,
   raigeki,

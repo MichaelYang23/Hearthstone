@@ -62,6 +62,11 @@ inductive TrigEvent where
   | toGrave (battle : Bool)
   deriving Repr, DecidableEq
 
+/-- 从场上送去墓地 -/
+def TrigEvent.isToGrave : TrigEvent → Bool
+  | .toGrave _ => true
+  | _ => false
+
 def TrigWhen.firesOn : TrigWhen → TrigEvent → Bool
   | .flip, .flip => true
   | .flip, .flipSummon => true
@@ -76,11 +81,12 @@ def TrigWhen.firesOn : TrigWhen → TrigEvent → Bool
 （见 `TurnBound.lean`）。不是这样的诱发效果不会诱发 -/
 def TrigAbility.ok (t : TrigAbility) : Bool := t.effect.safe || t.when == .summoned false
 
-/-- `side` 一方的怪兽 `m` 在 `ev` 时诱发的效果。离场时诱发的效果在墓地里发动，由持有者发动。 -/
+/-- `side` 一方的怪兽 `m` 在 `ev` 时诱发的效果。离场时诱发的效果在墓地里发动，由持有者发动。
+灵摆怪兽从场上离开时不送去墓地（表侧表示加入额外卡组），「送去墓地时」的效果不诱发 -/
 def Monster.fires (m : Monster) (side : Side) (ev : TrigEvent) : List Pend :=
   match m.spec.trigger with
   | some t =>
-    if t.ok && t.when.firesOn ev then
+    if t.ok && t.when.firesOn ev && !(ev.isToGrave && m.spec.scale.isSome) then
       let who := match ev with
         | .toGrave _ => if m.foreign then side.other else side
         | _ => side
@@ -111,12 +117,18 @@ def State.missTiming (s : State) : State := { s with pending := s.pending.filter
 
 /-! ## 离场 -/
 
-/-- 送去墓地，或者除外 -/
+/-- 场上的卡离场：送去墓地，或者（`banish` 为真时）除外。灵摆怪兽卡不送去墓地，表侧表示加入额外卡组
+（`Player.extraUp`） -/
 def Player.put (p : Player) (banish : Bool) (cs : List Card) : Player :=
-  if banish then { p with banished := p.banished ++ cs } else { p with grave := p.grave ++ cs }
+  if banish then { p with banished := p.banished ++ cs }
+  else { p with grave := p.grave ++ cs.filter (!·.isPendulum), extraUp := p.extraUp ++ cs.filter (·.isPendulum) }
+
+/-- 送去墓地（超量素材：灵摆怪兽也送去墓地） -/
+def Player.bury (p : Player) (cs : List Card) : Player := { p with grave := p.grave ++ cs }
 
 /-- 把 `side` 一方控制的这些怪兽送去墓地（`banish` 为真时除外）：持有者是自己的进自己的墓地，
-对手持有的（`foreign`）进对方的墓地。它们下面的超量素材送去持有者的墓地（除外时也是送去墓地）。
+对手持有的（`foreign`）进对方的墓地（灵摆怪兽表侧表示加入持有者的额外卡组，`Player.put`）。
+它们下面的超量素材送去持有者的墓地（除外时也是送去墓地；灵摆怪兽也一样）。
 送去墓地时诱发的效果诱发（超量素材不是「从场上送去墓地」，不诱发）。 -/
 def State.toGrave (s : State) (side : Side) (ms : List Monster) (banish : Bool) : State :=
   let own := (ms.filter (fun m => !m.foreign)).map Monster.toCard
@@ -124,8 +136,8 @@ def State.toGrave (s : State) (side : Side) (ms : List Monster) (banish : Bool) 
   let mats := ms.flatMap Monster.xyzMats
   let ownMats := (mats.filter fun x => !x.2).map Prod.fst
   let otherMats := (mats.filter fun x => x.2).map Prod.fst
-  ((s.modifyPlayer side fun p => (p.put banish own).put false ownMats).modifyPlayer side.other
-      fun p => (p.put banish other).put false otherMats).addPending
+  ((s.modifyPlayer side fun p => (p.put banish own).bury ownMats).modifyPlayer side.other
+      fun p => (p.put banish other).bury otherMats).addPending
     (if banish then [] else ms.flatMap fun m => m.fires side (.toGrave m.byBattle))
 
 /-- `side` 一方满足 `pred` 的怪兽全部离场（破坏，或者 `banish` 为真时除外）；不处理连着它们的卡 -/
@@ -427,6 +439,23 @@ def State.fusionOk (s : State) (who : Side) (f : CardFilter) (h : Bool) (i : Nat
     | _ => false
   | none => false
 
+/-! ## 金满之壶 -/
+
+/-- 金满之壶（`Effect.refill`）选的卡合法吗：自己墓地的第 `gs` 这几张和额外卡组里表侧表示的第 `us` 这几张
+（编号从小到大、都在范围里），合计正好 3 张，都是灵摆怪兽卡 -/
+def Player.refillOk (p : Player) (gs us : List Nat) : Bool :=
+  strictlyIncreasing gs && gs.all (· < p.grave.length) && strictlyIncreasing us && us.all (· < p.extraUp.length) &&
+    gs.length + us.length == 3 && (pickIdxs gs p.grave).all Card.isPendulum &&
+    (pickIdxs us p.extraUp).all Card.isPendulum
+
+/-- 金满之壶能选的灵摆怪兽：自己墓地的和额外卡组里表侧表示的 -/
+def Player.refillCount (p : Player) : Nat := p.grave.countP Card.isPendulum + p.extraUp.countP Card.isPendulum
+
+/-- 金满之壶的结算：选的卡回到卡组（放在最下面），之后抽 2 张；这回合记下已经结算过 -/
+def Player.refill (p : Player) (gs us : List Nat) : Player :=
+  ({ p with grave := dropIdxs gs p.grave, extraUp := dropIdxs us p.extraUp,
+            deck := p.deck ++ pickIdxs gs p.grave ++ pickIdxs us p.extraUp, refilled := true } : Player).draw 2
+
 /-! ## 效果处理 -/
 
 /-- `who` 一方的效果结算。`r` 是发动时记住的对象；对象已经不在了的话，对它的处理不进行。
@@ -575,6 +604,8 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
         | _ => s
       | none => s
     else s
+  | .refill, some (.refill gs us) =>
+    if (s.player who).refillOk gs us && !(s.player who).refilled then s.modifyPlayer who (·.refill gs us) else s
   | _, _ => s
 
 /-! ## 结算时选卡 -/
@@ -632,6 +663,7 @@ def State.choiceRef (s : State) (who : Side) : Effect → Option Target → Opti
     else none
   | .fusion f h, some (.fusion i hs fs d z) =>
     if s.fusionOk who f h i hs fs z then some (.fusion i hs fs d z) else none
+  | .refill, some (.refill gs us) => if (s.player who).refillOk gs us then some (.refill gs us) else none
   | _, _ => none
 
 /-- 融合召唤可能的选法：额外卡组的每一张卡，和素材数一样多的手卡和场上的怪兽（编号从小到大），攻击表示或守备表示，
@@ -645,12 +677,20 @@ def State.fusionTargets (s : State) (who : Side) : List Target :=
         (combos (k - j) (List.range p.monsters.length)).flatMap fun fs =>
           allZones.flatMap fun z => [.fusion i hs fs false z, .fusion i hs fs true z]
 
-/-- 结算时可能选的卡：自己卡组、手卡、墓地里的每一张（特殊召唤的话，攻击表示或守备表示），以及融合召唤的选法 -/
+/-- 金满之壶可能的选法：自己墓地的 `j` 张和额外卡组里表侧表示的 `3 - j` 张（编号从小到大） -/
+def State.refillTargets (s : State) (who : Side) : List Target :=
+  let p := s.player who
+  (List.range 4).flatMap fun j =>
+    (combos j (List.range p.grave.length)).flatMap fun gs =>
+      (combos (3 - j) (List.range p.extraUp.length)).map fun us => .refill gs us
+
+/-- 结算时可能选的卡：自己卡组、手卡、墓地里的每一张（特殊召唤的话，攻击表示或守备表示），融合召唤的选法，
+以及金满之壶的选法 -/
 def State.choiceTargets (s : State) (who : Side) : List Target :=
   (List.range (s.player who).deck.length).flatMap (fun i => [.deck i false, .deck i true]) ++
     (List.range (s.player who).hand.length).flatMap (fun i => [.hand i false, .hand i true]) ++
     (List.range (s.player who).grave.length).flatMap (fun i => [.gy i false, .gy i true]) ++
-    s.fusionTargets who
+    s.fusionTargets who ++ s.refillTargets who
 
 /-- `who` 的效果 `e` 现在有可以选的卡吗（检索、从卡组、手卡或墓地特殊召唤、融合召唤以外的效果：没有） -/
 def State.canChoose (s : State) (who : Side) (e : Effect) : Bool :=
@@ -1004,7 +1044,7 @@ def State.targetInRange (s : State) : Option Target → Bool
     | some c => c.graveZones.contains z
     | none => false
   | some (.spellTrap side i) => decide (i < (s.player side).spellTraps.length)
-  | some (.deck _ _) | some (.hand _ _) | some (.gy _ _) | some (.fusion ..) => false
+  | some (.deck _ _) | some (.hand _ _) | some (.gy _ _) | some (.fusion ..) | some (.refill ..) => false
 
 /-- 攻击的怪兽（对方是 `who` 的对手） -/
 def State.attackerRef (s : State) (who : Side) : Option (Option Ref) :=
@@ -1086,6 +1126,9 @@ def State.refFor (s : State) (who : Side) : Effect → Option Target → Option 
       -- 加入手卡不用选格子：只用这张卡的第一个格子
       if side == who && f.matches c && c.graveZones.head? == some z then some (some (.grave side i c z)) else none
     | none => none
+  | .refill, none =>
+    let p := s.player who
+    if 2 ≤ p.deck.length && !p.refilled && 3 ≤ p.refillCount then some none else none
   | _, _ => none
 
 /-- 能支付代价吗：`p` 是发动的卡已经离开原来的位置之后的玩家，`d` 是选的丢弃的手卡（编号从小到大）
@@ -1325,6 +1368,77 @@ def State.extraSummon (s : State) (i : Nat) (ts : List Nat) (d : Bool) (z : Zone
       | _ => none
     | none => none
   else none
+
+/-! ## 灵摆召唤 -/
+
+/-- 灵摆区的卡：魔法与陷阱区里表侧表示的灵摆怪兽卡 -/
+def Player.pzone (p : Player) : List Card :=
+  (p.spellTraps.filter fun c => c.faceUp && c.card.isPendulum).map SetCard.card
+
+/-- 灵摆召唤能召唤的等级的范围（不含两端）：灵摆区正好有两张卡时，两张卡的刻度的较小者和较大者 -/
+def Player.pendRange (p : Player) : Option (Nat × Nat) :=
+  match p.pzone with
+  | [a, b] => some (min a.scale b.scale, max a.scale b.scale)
+  | _ => none
+
+/-- 卡 `c` 能用刻度 `lo`、`hi` 灵摆召唤吗：主卡组的怪兽卡（额外卡组的融合、同调、超量、连接怪兽不行），
+不是「不能特殊召唤」的，等级比 `lo` 大、比 `hi` 小 -/
+def Card.pendOk (c : Card) (lo hi : Nat) : Bool :=
+  match c.kind with
+  | .monster spec => spec.extra.isNone && !spec.noSpecial && decide (lo < spec.level) && decide (spec.level < hi)
+  | _ => false
+
+/-- 灵摆召唤的一只怪兽：卡 `c`，`d` 为真时表侧守备表示，放在 `z`，编号 `id` -/
+def Card.pendMonster (c : Card) (d : Bool) (z : Zone) (id : Nat) : Monster :=
+  { c.toMonster (if d then .defense else .attack) z with id, summoned := true }
+
+/-- 灵摆召唤的这些怪兽（卡、是否守备表示、位置），编号从 `id` 开始 -/
+def Card.pendMonsters : List (Card × Bool × Zone) → Nat → List Monster
+  | [], _ => []
+  | (c, d, z) :: rest, id => c.pendMonster d z id :: Card.pendMonsters rest (id + 1)
+
+/-- 从额外卡组灵摆召唤的那一只（`up = some (j, d, z)`）：额外卡组里表侧表示的第 `j` 张卡，能用刻度 `lo`、`hi`
+灵摆召唤，这回合还能灵摆召唤它，放在额外怪兽区或者连接标记指着的一格（`placeOk`，和连接怪兽一样），
+`d` 为真时守备表示。合法的话返回 `[(卡, d, z)]`；`up = none` 时返回 `[]` -/
+def State.pendExtra (s : State) (lo hi : Nat) : Option (Nat × Bool × Zone) → Option (List (Card × Bool × Zone))
+  | none => some []
+  | some (j, d, z) =>
+    match s.me.extraUp[j]? with
+    | some c =>
+      if c.isPendulum && c.pendOk lo hi && s.me.maySpecial c (.pendulum true) &&
+          placeOk .mine s.me.monsters s.opp.monsters true true z then some [(c, d, z)]
+      else none
+    | none => none
+
+/-- **灵摆召唤**：自己的第 `hs` 这几张手卡（编号从小到大，各自为真时表侧守备表示），和额外卡组里表侧表示的
+灵摆怪兽（`up`，见 `State.pendExtra`），合计至少 1 只，同时特殊召唤。
+
+只能在自己的主要阶段、开放状态下进行（规则上的特殊召唤，不使用连锁），每回合一次（`Player.pendSummoned`）；
+灵摆区要正好有两张卡（`Player.pendRange`），召唤的怪兽的等级要在两张卡的刻度之间（不含两端，`Card.pendOk`）；
+这回合不能特殊召唤的怪兽（`Player.maySpecial`，方法是 `.pendulum`）不行。手卡的怪兽放在主要怪兽区（`.main`），
+都放得下才行。召唤成功之后打开响应窗口（`Event.special`，第一只的编号）。 -/
+def State.pendulum (s : State) (hs : List (Nat × Bool)) (up : Option (Nat × Bool × Zone)) : Option State :=
+  match s.me.pendRange with
+  | none => none
+  | some (lo, hi) =>
+    match s.pendExtra lo hi up with
+    | none => none
+    | some ex =>
+      let idxs := hs.map Prod.fst
+      let cs := pickIdxs idxs s.me.hand
+      let exMs := Card.pendMonsters ex s.nextId
+      let handMs := Card.pendMonsters ((cs.zip (hs.map Prod.snd)).map fun x => (x.1, x.2, Zone.main)) (s.nextId + ex.length)
+      if s.isMain && !s.me.pendSummoned && strictlyIncreasing idxs && idxs.all (· < s.me.hand.length) &&
+          cs.all (fun c => c.pendOk lo hi && s.me.maySpecial c (.pendulum false)) && !(hs.isEmpty && up.isNone) &&
+          decide (mainCount (s.me.monsters ++ exMs) + hs.length ≤ maxMonsters) then
+        let t := { s.modifyPlayer .mine fun p =>
+            { p with hand := dropIdxs idxs p.hand, extraUp := (up.map fun u => p.extraUp.eraseIdx u.1).getD p.extraUp,
+                     monsters := p.monsters ++ exMs ++ handMs, pendSummoned := true,
+                     specials := p.specials ++ exMs.map (fun m => ⟨m.toCard, .pendulum true⟩) ++
+                       handMs.map (fun m => ⟨m.toCard, .pendulum false⟩) }
+          with nextId := s.nextId + ex.length + hs.length }
+        some (t.openWindow (.special s.nextId))
+      else none
 
 /-! ## 改变表示形式 -/
 
@@ -1659,6 +1773,7 @@ def State.turnAction (s : State) : Action → Option State
   | .attack i t => s.attack i t
   | .ignite i ts t => s.ignite i ts t
   | .extraSummon i ts d z => s.extraSummon i ts d z
+  | .pendulum hs up => s.pendulum hs up
   | _ => none
 
 /-- 没有诱发了的效果时的动作 -/

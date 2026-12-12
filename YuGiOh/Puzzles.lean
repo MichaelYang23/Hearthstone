@@ -2824,4 +2824,111 @@ theorem puzzle77_negated :
         (s.step (.activate 0 (some (.grave .mine 0)))).isSome)) =
       some (["北风与太阳", "我我我学园的紧急联络网"], [], [], true) := by decide
 
+/-! # 第二十五部分：灵摆
+
+**灵摆区**是魔法与陷阱区里表侧表示的灵摆怪兽卡（`Player.pzone`；残局里直接摆好，从手卡发动到灵摆区还没有建模）。
+两边都有卡的时候，自己的主要阶段可以**灵摆召唤**（`Action.pendulum`，每回合一次）：手卡里等级在两个刻度之间
+（不含两端）的怪兽，加上额外卡组里表侧表示的灵摆怪兽（最多 1 只，放在额外怪兽区或者连接标记指着的一格），
+同时特殊召唤（`State.pendulum_spec`、`State.pendulum_extra`）。召唤方法记作 `.pendulum`。
+
+**灵摆怪兽离场**（被破坏、被解放、作为素材）时不进墓地，表侧表示加入额外卡组（`Player.put_pendulum`），
+同一回合还没有灵摆召唤过的话还能再灵摆召唤出来。
+
+**金满之壶**（自己墓地和额外卡组里表侧表示的灵摆怪兽合计 3 只回到卡组洗切，那之后抽 2 张；1 回合只能发动 1 张；
+这张卡发动的回合，自己不能作灵摆召唤以外的特殊召唤）：誓约的例外是 `.pendulum` 这个召唤方法
+（`Oath.forbids_exceptPendulum`）。模型不洗切卡组：回到卡组的卡放在最下面（`Player.refill`），
+所以下面的残局让卡组里的卡和回去的卡都一样。 -/
+
+/-! ## 残局 78：金满之壶
+
+自己的灵摆区是火蛋白石头龙头领（刻度 0）和迦楼加鲁之尸炼魔（刻度 9），灵摆召唤能召唤 1～8 星的怪兽。
+手卡是金满之壶和死者苏生，卡组里有 2 只曼陀林草龙（5 星，2500 攻，灵摆怪兽），墓地里有 3 只曼陀林草龙和
+青眼白龙（3000 攻）。自己场上没有怪兽，对手 5000 基本分，场上也什么都没有。
+
+金满之壶让墓地的 3 只曼陀林草龙回到卡组，抽 2 只曼陀林草龙，灵摆召唤它们：2500 + 2500 = 5000。
+这之后死者苏生不能发动（灵摆召唤以外的特殊召唤）。先用死者苏生叫青眼白龙的话，金满之壶就不能发动了：只有 3000。
+没有这个限制的话（假想的卡）：再苏生青眼白龙，5000 + 3000 = 8000。 -/
+
+def puzzle78 (riches : Card) (lp : Nat) : State :=
+  State.setup { hand := [riches, monsterReborn], deck := [mandragon, mandragon],
+                spellTraps := [fireOpalHead.toFaceUp, gallugalludTheEndlessEnigma.toFaceUp],
+                grave := [mandragon, mandragon, mandragon, blueEyesWhiteDragon] } { lp }
+
+/-- 金满之壶让墓地的 3 只曼陀林草龙回到卡组，抽 2 张；灵摆召唤这 2 只曼陀林草龙，直接攻击 -/
+theorem puzzle78_line :
+    (puzzle78 potOfRiches 5000).isLethal [.activate 0 none, .pass, .pass, .choose (some (.refill [0, 1, 2] [])),
+      .pendulum [(1, false), (2, false)] none, .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle78_wins : (puzzle78 potOfRiches 5000).Wins := by decide +kernel
+
+theorem puzzle78_lp5001 : ¬ (puzzle78 potOfRiches 5001).Wins := by decide +kernel
+
+/-- 金满之壶结算之后：墓地的 3 只曼陀林草龙回到卡组，抽了 2 张；记下了「灵摆召唤以外不能特殊召唤」，
+这回合结算过金满之壶了 -/
+theorem puzzle78_after :
+    ((puzzle78 potOfRiches 5000).run [.activate 0 none, .pass, .pass, .choose (some (.refill [0, 1, 2] []))]).map
+      (fun s => (s.me.hand.map Card.name, s.me.deck.length, s.me.grave.map Card.name, s.me.oaths, s.me.refilled)) =
+      some (["死者苏生", "曼陀林草龙", "曼陀林草龙"], 3, ["青眼白龙", "金满之壶"],
+        [{ noSpecial := true, spHows := [.pendulum false, .pendulum true] }], true) := by decide
+
+/-- 这之后死者苏生不能发动，灵摆召唤照样可以 -/
+theorem puzzle78_after_moves :
+    ((puzzle78 potOfRiches 5000).run [.activate 0 none, .pass, .pass, .choose (some (.refill [0, 1, 2] []))]).map
+      (fun s => ((s.step (.activate 0 (some (.grave .mine 0)))).isSome,
+        (s.step (.pendulum [(1, false), (2, false)] none)).isSome)) =
+      some (false, true) := by decide
+
+/-- 灵摆召唤每回合一次：只灵摆召唤 1 只的话，另一只这回合不能再灵摆召唤了；召唤的方法记作灵摆召唤 -/
+theorem puzzle78_once :
+    ((puzzle78 potOfRiches 5000).run [.activate 0 none, .pass, .pass, .choose (some (.refill [0, 1, 2] [])),
+      .pendulum [(1, true)] none, .pass, .pass]).map
+      (fun s => (s.me.monsters.map fun m => (m.name, m.pos), s.me.specials.map Special.how, s.me.pendSummoned,
+        (s.step (.pendulum [(1, false)] none)).isSome)) =
+      some ([("曼陀林草龙", .defense)], [.pendulum false], true, false) := by decide
+
+/-- 先用死者苏生叫青眼白龙的话，这回合有了灵摆召唤以外的特殊召唤，金满之壶不能发动 -/
+theorem puzzle78_reborn_first :
+    ((puzzle78 potOfRiches 5000).run [.activate 1 (some (.grave .mine 3)), .pass, .pass]).map
+      (fun s => (s.me.monsters.map Monster.name, s.oathOk .mine potOfRiches.oath,
+        (s.step (.activate 0 none)).isSome)) =
+      some (["青眼白龙"], false, false) := by decide
+
+/-- 没有「灵摆召唤以外不能特殊召唤」的假想的金满之壶：再苏生青眼白龙，5000 + 3000 = 8000 -/
+theorem puzzle78_no_oath : (puzzle78 { potOfRiches with oath := {} } 8000).Wins := by decide +kernel
+
+/-! ## 残局 79：回到额外卡组的灵摆怪兽
+
+自己的灵摆区和残局 78 一样（刻度 0 和 9），场上有曼陀林草龙（2500 攻），手卡是黑洞；对手场上有青眼白龙（3000 攻），
+2500 基本分。
+
+曼陀林草龙打不过青眼白龙。黑洞把双方的怪兽全部破坏，曼陀林草龙不进墓地，表侧表示加入额外卡组；
+这回合还没有灵摆召唤过，从额外卡组把它灵摆召唤到额外怪兽区，直接攻击：2500。 -/
+
+def puzzle79 (lp : Nat) : State :=
+  State.setup { hand := [darkHole], monsters := [mandragon.toMonster],
+                spellTraps := [fireOpalHead.toFaceUp, gallugalludTheEndlessEnigma.toFaceUp] }
+    { lp, monsters := [blueEyesWhiteDragon.toMonster] }
+
+/-- 黑洞；从额外卡组灵摆召唤曼陀林草龙；直接攻击 -/
+theorem puzzle79_line :
+    (puzzle79 2500).isLethal [.activate 0 none, .pass, .pass, .pendulum [] (some (0, false, .emz false)), .pass, .pass,
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle79_wins : (puzzle79 2500).Wins := by decide +kernel
+
+theorem puzzle79_lp2501 : ¬ (puzzle79 2501).Wins := by decide +kernel
+
+/-- 黑洞结算之后：曼陀林草龙表侧表示加入了额外卡组，墓地里只有黑洞；青眼白龙进了对手的墓地 -/
+theorem puzzle79_after :
+    ((puzzle79 2500).run [.activate 0 none, .pass, .pass]).map
+      (fun s => (s.me.extraUp.map Card.name, s.me.grave.map Card.name, s.opp.grave.map Card.name)) =
+      some (["曼陀林草龙"], ["黑洞"], ["青眼白龙"]) := by decide
+
+/-- 被战斗破坏也一样：曼陀林草龙攻击青眼白龙被破坏，表侧表示加入额外卡组 -/
+theorem puzzle79_battle :
+    ((puzzle79 2500).run [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass]).map
+      (fun s => (s.me.monsters.length, s.me.extraUp.map Card.name, s.me.grave.length, s.me.lp)) =
+      some (0, ["曼陀林草龙"], 0, 7500) := by decide
+
 end YuGiOh.Puzzles

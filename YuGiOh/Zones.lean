@@ -34,11 +34,6 @@ theorem State.player_modifyPlayer (s : State) (side side' : Side) (f : Player �
     (s.modifyPlayer side f).player side' = if side' = side then f (s.player side') else s.player side' := by
   cases side <;> cases side' <;> rfl
 
-@[simp] theorem Player.put_spellTraps (p : Player) (b : Bool) (cs : List Card) :
-    (p.put b cs).spellTraps = p.spellTraps := by
-  unfold Player.put
-  split <;> rfl
-
 /-- 魔法与陷阱区只会变少、场上的怪兽（按编号）只会变多的操作保持 `ZonesOk` -/
 theorem State.ZonesOk.mono {s t : State} (h : s.ZonesOk)
     (hst : ∀ side, List.Sublist (t.player side).spellTraps (s.player side).spellTraps)
@@ -91,10 +86,10 @@ theorem State.ZonesOk.missTiming {s : State} (h : s.ZonesOk) : s.missTiming.Zone
 theorem State.ZonesOk.toGrave {s : State} {side : Side} {ms : List Monster} {b : Bool} (h : s.ZonesOk) :
     (s.toGrave side ms b).ZonesOk :=
   State.ZonesOk.addPending
-    (State.ZonesOk.modifyPlayer (fun _ => (Player.put_monsters _ _ _).trans (Player.put_monsters _ _ _))
-      (fun _ => (Player.put_spellTraps _ _ _).trans (Player.put_spellTraps _ _ _))
-      (State.ZonesOk.modifyPlayer (fun _ => (Player.put_monsters _ _ _).trans (Player.put_monsters _ _ _))
-        (fun _ => (Player.put_spellTraps _ _ _).trans (Player.put_spellTraps _ _ _)) h))
+    (State.ZonesOk.modifyPlayer (fun _ => (Player.bury_monsters _ _).trans (Player.put_monsters _ _ _))
+      (fun _ => (Player.bury_spellTraps _ _).trans (Player.put_spellTraps _ _ _))
+      (State.ZonesOk.modifyPlayer (fun _ => (Player.bury_monsters _ _).trans (Player.put_monsters _ _ _))
+        (fun _ => (Player.bury_spellTraps _ _).trans (Player.put_spellTraps _ _ _)) h))
 
 /-- 改动怪兽（不改变编号） -/
 theorem State.ZonesOk.updateMonster {s : State} {side : Side} {id : Nat} {f : Monster → Monster}
@@ -466,6 +461,13 @@ theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option 
               (fun _ => rfl) (fun _ => rfl) h))) rfl rfl
         · zones_tac
       · zones_tac
+    · zones_tac
+  | refill =>
+    rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c, z⟩ | ⟨n, w, mo⟩ | ⟨fd, c, d⟩ | ⟨i, hs, fs, d, z⟩ | ⟨i, c, d⟩ |
+        ⟨gs, us⟩ <;>
+      simp only [State.resolve] <;> try zones_tac
+    split
+    · exact State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h
     · zones_tac
   | _ =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
@@ -862,10 +864,30 @@ theorem State.ZonesOk.quickEffect {s x : State} {i : Nat} {t : Option Target} {d
         · contradiction
       · contradiction
 
+/-- 灵摆召唤：怪兽只会变多，魔法与陷阱区不变 -/
+theorem State.ZonesOk.pendulum {s x : State} {hs : List (Nat × Bool)} {up : Option (Nat × Bool × Zone)}
+    (h : s.ZonesOk) (hx : s.pendulum hs up = some x) : x.ZonesOk := by
+  unfold State.pendulum at hx
+  split at hx
+  · contradiction
+  · split at hx
+    · contradiction
+    · dsimp only at hx
+      split at hx
+      · simp only [Option.some.injEq] at hx
+        subst hx
+        refine h.mono (fun side' => ?_) (fun id ⟨side', m', hm, hid⟩ => ⟨side', m', ?_, hid⟩)
+        · cases side' <;> exact List.Sublist.refl _
+        · cases side'
+          · exact List.mem_append_left _ (List.mem_append_left _ hm)
+          · exact hm
+      · contradiction
+
 theorem State.ZonesOk.turnAction {s x : State} {a : Action} (h : s.ZonesOk) (hx : s.turnAction a = some x) :
     x.ZonesOk := by
   cases a with
   | extraSummon i ts d z => exact State.ZonesOk.extraSummon h hx
+  | pendulum hs up => exact State.ZonesOk.pendulum h hx
   | summon i ts => exact State.ZonesOk.normalSummon h hx
   | set i ts => exact State.ZonesOk.normalSummon h hx
   | changePosition i =>
