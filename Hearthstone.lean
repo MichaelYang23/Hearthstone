@@ -7,6 +7,7 @@ import Hearthstone.Solver
 import Hearthstone.TurnBound
 import Hearthstone.ExactLethal
 import Hearthstone.RobustLethal
+import Hearthstone.ProbLethal
 import Hearthstone.Random
 import Hearthstone.Deck
 import Hearthstone.DeckExamples

@@ -1,5 +1,6 @@
 import Hearthstone.Hidden
 import Hearthstone.RobustLethal
+import Hearthstone.ProbLethal
 import Hearthstone.RealCards
 
 /-!
@@ -11,6 +12,7 @@ import Hearthstone.RealCards
   但没有一个固定的动作序列在两种情况下都能斩杀；先打一个法术试探，看它有没有被反制，再决定怎么打，
   就两种情况都能斩杀。如果奥秘还可能是寒冰屏障，就没有万全之策了。
   对局里用的带记忆的判定（`RobustLethal.lean` 的 `robustExact`）在这个例子上找到的也是这样的打法。
+  斩杀成功的概率最大的打法（`ProbLethal.lean` 的 `probExact`）在加上寒冰屏障以后，拿到的是另外两个世界。
 * **不知道对手手里是什么**：对手手里两张牌、下回合再抽一张，每张都可能是火球术、寒冰箭或奥术射击，
   一共 18 种可能。拿随从换掉对方的随从，18 种可能里对手都杀不死我；打脸的话，有 11 种可能会被斩杀。
 -/
@@ -118,6 +120,25 @@ theorem secret_iceBlock_hopeless :
   .found [.play 0 (some (.hero .enemy)), .play 0 none, .attack 1 (.hero .enemy), .attack 0 (.hero .enemy)]
 
 #guard (robustExact 100000 (secretWorlds ++ [secretWorld iceBlock])).1 == .none
+
+/-! ### 斩杀成功的概率最大的打法（`ProbLethal.lean`）在例一上
+
+每个世界配一个权重，`probExact` 返回斩杀的世界的权重之和的最大值，和拿到它的策略在第一个世界里走的那一串：
+* 法术反制、蒸发各 1：最大值 2，就是全部，走的和 `robustExact` 一样；
+* 再加上寒冰屏障，权重 3、1、5：最大值 4（法术反制和蒸发的两个世界），寒冰屏障的世界拿不到；
+* 寒冰屏障的世界排第一（权重 5、3、1）：最大值还是 4，走的是这个策略在寒冰屏障的世界里的那一串
+  （奥术射击没被反制，就当成蒸发打）。
+
+也是运行检查；`probExact` 的结论在 `ProbLethal.lean` 里证明了。 -/
+
+#guard (probExact 100000 (secretWorlds.zip [1, 1])).1 ==
+  some (2, [.play 0 (some (.hero .enemy)), .play 1 (some (.hero .enemy)), .attack 0 (.hero .enemy)])
+
+#guard (probExact 100000 ((secretWorlds ++ [secretWorld iceBlock]).zip [3, 1, 5])).1 ==
+  some (4, [.play 0 (some (.hero .enemy)), .play 1 (some (.hero .enemy)), .attack 0 (.hero .enemy)])
+
+#guard (probExact 100000 (([secretWorld iceBlock] ++ secretWorlds).zip [5, 3, 1])).1 ==
+  some (4, [.play 0 (some (.hero .enemy)), .play 0 none, .attack 1 (.hero .enemy)])
 
 /-! ## 例二：不管对手手里是什么，都杀不死我
 

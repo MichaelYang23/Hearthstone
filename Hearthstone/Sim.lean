@@ -1,6 +1,7 @@
 import Std.Data.HashSet
 import Hearthstone.ExactLethal
 import Hearthstone.RobustLethal
+import Hearthstone.ProbLethal
 import Hearthstone.Infer
 import Hearthstone.Random
 import Hearthstone.RealCards
@@ -26,6 +27,9 @@ AI 有三种（`Level`），都先做同一件事：对手生命值加护甲不�
 证明过可靠、完备的判定再找一次（`ExactLethal.lean` 的 `exactLethal`，见 `SearchCfg.lethal`）。
 名字前加 `xr-` 时，对手的奥秘猜不准的话，先找不管对手是哪个奥秘都能斩杀的打法（`RobustLethal.lean`）；
 `xs-` 时，找不到这样的打法就不走找斩杀这条捷径，照常搜索。
+`xp-` 时和 `xs-` 一样，再算出斩杀成功的概率最大的打法（`ProbLethal.lean`），把「试这条斩杀」当成一个候选计划，
+和照常搜索出来的计划一起比（见 `Gamble`）。`xd-` 时和 `xs-` 一样，再加上防守：选出的计划打完以后一定会被对手斩杀，
+而别的计划不会，就换成别的（见 `SearchCfg.defend`）。
 1. **贪心**（`aiStep`）：试每一个合法动作，算出做完之后的局面分（`score`），选分数最高的；
    不比现在高就结束回合。随机法术抽 6 次结果取平均分，发现选分数最高的那张。
    幸运币单独处理：和「之后最好的一个动作」一起算。
@@ -517,6 +521,11 @@ structure SearchCfg where
   robust : Bool := false
   /-- 和 `robust` 一起用：对手的奥秘猜不准、又没有万全之策时，不走找斩杀这条捷径，照常搜索 -/
   strict : Bool := false
+  /-- 和 `robust`、`strict` 一起用：没有万全之策时，算斩杀成功的概率最大的打法（`Hidden.probExact`，最多试 `exact` 次动作），
+  把「试这条斩杀」当成一个候选计划（`SearchCfg.gamble`） -/
+  prob : Bool := false
+  /-- 防守（名字前加 `xd-`）：选出的计划打完以后一定会被对手斩杀，而别的计划不会，就换成别的（`SearchCfg.defend`） -/
+  guard : Bool := false
   deriving Repr, Inhabited
 
 /-- 不管对手是哪个奥秘都能斩杀的打法：在可能的世界 `ws`（拿掉自己的牌库）里找万全之策（`Hidden.robustExact`，
@@ -561,6 +570,86 @@ def SearchCfg.lethal (cfg : SearchCfg) (s : State) : Option (List Action) :=
           match (exactLethal cfg.exact s.noDraw).1 with
           | .found l => some l
           | _ => none
+
+/-! ### 不是万全之策的斩杀：按成功的概率打分（`xp-`）
+
+对手的奥秘猜不准、又没有万全之策时（`SearchCfg.lethal` 返回 `none`），斩杀能不能成，要看对手真正的奥秘是哪一个。
+`xs-` 这时不走捷径、照常搜索；`xl-` 照样赌。`xp-` 把赌不赌交给局面评估：
+
+* 算出斩杀成功的概率最大的打法（`Hidden.probExact`，每一步看到结果再决定下一步），把「试这条斩杀」当成一个候选计划；
+* 照常搜索出来的计划里，在补全的局面里能斩杀的，也当成赌一把（不看结果地打这一串）。
+
+赌一把的分是 `p × 赢 + (1 − p) × 赌输以后的局面分`：`p` 是成功的概率；赌输以后的局面分，是在这一串（不看结果地打）
+斩杀不了的世界里执行这一串以后的局面分，按权重平均。怎么给局面打分由 AI 决定（`lookPlan` 推演对手的回应，
+`Net.netPlan` 用网络）。真的打的时候，看到的和补全的局面里预想的不一样（比如奥秘触发了），AI 停下来重新想，
+那时再按剩下的世界重新算。
+
+**每个世界的权重**（`secretWeights`）是对手的奥秘是这一组的可能性，和补全时抽奥秘的办法（`determinize`）一样：
+对手还没亮出来的牌里，每种奥秘牌有几张，第一个奥秘是某一种的可能性就和它的张数成正比；
+第二个在剩下的（不同名的）奥秘牌里再这样抽。乘上公分母变成整数。 -/
+
+/-- 对手的奥秘按顺序是 `xs` 的可能性：`cnt` 是每种奥秘（按名字）还没亮出来的张数，`names` 是可能的奥秘的名字 -/
+def secretProb (cnt : String → Nat) : List String → List Secret → Rat
+  | _, [] => 1
+  | names, x :: rest =>
+    let tot := (names.map cnt).sum
+    if tot == 0 then 0
+    else ((cnt x.name : Nat) : Rat) / ((tot : Nat) : Rat) * secretProb cnt (names.filter (· != x.name)) rest
+
+/-- 带权重的可能的世界（都拿掉自己的牌库）：`Hidden.secretWorldsOf`，权重是对手的奥秘是这一组的可能性（见上） -/
+def secretWeights (s : State) : List Hidden.WWorld :=
+  let ws := Hidden.secretWorldsOf s.noDraw
+  let hidden := s.opp.secrets ++ (s.opp.hand ++ s.opp.deck).filterMap Hidden.cardSecret
+  let cnt (n : String) : Nat := (hidden.filter (·.name == n)).length
+  let names := (Hidden.possibleSecrets s).map (·.name)
+  let ps := ws.map fun w => secretProb cnt names w.opp.secrets
+  let den := ps.foldl (fun acc p => Nat.lcm acc p.den) 1
+  ws.zip (ps.map fun p => (p * (den : Rat)).num.toNat)
+
+/-- 赌一把：打哪一串（在第一个世界，也就是补全的局面里走的），成功的概率，
+和这一串（不看结果地打）斩杀不了的世界里对手的奥秘和权重 -/
+structure Gamble where
+  line : List Action
+  p : Rat
+  fails : List (List Secret × Nat)
+
+/-- 成功的权重是 `v` 的一串 -/
+def mkGamble (ws : List Hidden.WWorld) (v : Nat) (l : List Action) : Gamble :=
+  { line := l, p := (v : Rat) / (Hidden.totalW ws : Rat),
+    fails := (ws.filter fun x => !x.1.isLethal l).map fun x => (x.1.opp.secrets, x.2) }
+
+/-- 不看结果地打这一串：成功的权重是它斩杀的世界的权重之和 -/
+def blindGamble (ws : List Hidden.WWorld) (l : List Action) : Gamble :=
+  mkGamble ws (Hidden.totalW (ws.filter fun x => x.1.isLethal l)) l
+
+/-- `xp-` 的可能的世界：对手的奥秘猜不准（不止一个世界）、对手的生命加护甲不超过 `exactHp` 时，带权重的可能的世界；
+不然是 `none`（这时 `xp-` 和 `xs-` 一样） -/
+def SearchCfg.gambleWorlds (cfg : SearchCfg) (s : State) : Option (List Hidden.WWorld) :=
+  if !cfg.prob || cfg.exact == 0 || s.opp.hero.hp + s.opp.hero.armor > cfg.exactHp then none
+  else
+    let ws := secretWeights s
+    if ws.length ≤ 1 then none else some ws
+
+/-- 斩杀成功的概率最大的打法（`Hidden.probExact`，最多试 `exact` 次动作）。试满了还不知道，就用 `xl-` 会打的那一串
+（`findLethalAI` 或 `exactLethal` 找到的），不看结果地打。哪个世界都斩杀不了就是 `none`。 -/
+def SearchCfg.gamble (cfg : SearchCfg) (ws : List Hidden.WWorld) (s : State) : Option Gamble :=
+  match (Hidden.probExact cfg.exact ws).1 with
+  | some (v, l) => if v == 0 then none else some (mkGamble ws v l)
+  | none =>
+    let l? := match findLethalAI s with
+      | some l => some l
+      | none => match (exactLethal cfg.exact s.noDraw).1 with
+        | .found l => some l
+        | _ => none
+    match l? with
+    | some l => let gm := blindGamble ws l; if gm.p == 0 then none else some gm
+    | none => none
+
+/-- 计划在第一个世界（补全的局面，拿掉自己的牌库）里是斩杀 -/
+def killsFirst (ws : List Hidden.WWorld) (l : List Action) : Bool :=
+  match ws with
+  | x :: _ => x.1.isLethal l
+  | [] => false
 
 /-- 有随机的动作的平均分：抽 `k` 次 -/
 def chanceValue (ev : Eval) (k : Nat) (g : Rng) (s : State) (a : Action) : Option Rat × Rng :=
@@ -777,6 +866,36 @@ def runPlan (ev : Eval) : List Action → Rng → State → State × Rng
     | some (s', g) => runPlan ev rest g s'
     | none => (s, g)
 
+/-! ### 防守：不打一定会被斩杀的计划（`xd-`）
+
+打完一个计划、结束回合以后，对手**不用手牌**（只用场上的随从、武器和英雄技能）就能斩杀我，而且不管对手是哪个奥秘都这样，
+这个计划就一定会输（对手的 AI 也用完整的斩杀判定，找得到）。选出的计划是这样的、别的计划里有不是这样的，就换成分最高的那个。
+对手回合开始时抽的牌和原来的手牌、牌库都拿掉，所以对手手里是什么都不影响结论
+（手牌一般只会让他更容易斩杀）。用的是证明过可靠、完备的 `exactLethal`：说有斩杀就一定有；试满了不知道就当作没有。 -/
+
+/-- 打完 `plan`、结束回合以后，不管对手是哪个奥秘，对手不用手牌都能斩杀我（`exactLethal`，最多试 `cap` 个局面）。
+有随机的动作时按一串固定的随机数抽一次结果（和 `Net.afterStates` 一样）。 -/
+def certainDeath (ev : Eval) (cap : Nat) (d0 : State) (plan : List Action) : Bool :=
+  let r : Rng := ⟨stateKey d0 ^^^ 0x5DEECE66D⟩
+  (Hidden.secretWorldsOf d0).all fun w =>
+    let x := (runPlan ev plan r w).1
+    if x.gameOver then x.meDead
+    else
+      let y := x.endTurn
+      if y.gameOver then y.oppDead
+      else
+        match (exactLethal cap { y with me := { y.me with hand := [], deck := [] } }).1 with
+        | .found _ => true
+        | _ => false
+
+/-- 防守（`guard`）：我方的生命加护甲不超过 `exactHp` 时，`best` 一定会被斩杀的话，按 `alts` 的顺序（分从高到低）
+换成第一个不会的；都会就还是 `best`。不是 `xd-` 时就是 `best`。 -/
+def SearchCfg.defend (cfg : SearchCfg) (ev : Eval) (d0 : State) (best : List Action) (alts : List (List Action)) :
+    List Action :=
+  if !cfg.guard || cfg.exact == 0 || d0.me.hero.hp + d0.me.hero.armor > cfg.exactHp then best
+  else if !certainDeath ev cfg.exact d0 best then best
+  else (alts.find? fun p => !certainDeath ev cfg.exact d0 p).getD best
+
 /-- 执行计划、结束回合、对手用贪心 AI（权重 `ow`）打一回合之后，从自己的角度看的局面分 -/
 def replyValue (ev oev : Eval) (plan : List Action) (g : Rng) (s : State) : Int :=
   let (x, g) := runPlan ev plan g s
@@ -787,6 +906,18 @@ def replyValue (ev oev : Eval) (plan : List Action) (g : Rng) (s : State) : Int 
     else
       let (z, _, _) := playTurn oev 60 g y
       ev.other z
+
+/-- 赌一把（`Gamble`）在一个补全的世界 `d` 里的分，和 `replyValue` 一样的尺度：成功的概率乘赢的分，
+加上失败的概率乘赌输以后的分。赌输以后的分：把 `d` 里对手的奥秘换成这一串斩杀不了的每一组，执行这一串、
+结束回合、对手回应以后的分（`replyValue`），按权重平均。 -/
+def gambleValue (ev oev : Eval) (gm : Gamble) (g : Rng) (d : State) : Rat :=
+  let winV : Rat := ev.cur { d with opp := { d.opp with hero := { d.opp.hero with hp := 0 } } }
+  let tot := (gm.fails.map (·.2)).sum
+  let failV : Rat :=
+    if tot == 0 then 0
+    else (gm.fails.map fun (xs, c) =>
+        (c : Rat) * replyValue ev oev gm.line g { d with opp := { d.opp with secrets := xs } }).sum / (tot : Rat)
+  gm.p * winV + (1 - gm.p) * failV
 
 /-- 再往后看一个回合：对手回应完以后，轮到自己，用整回合搜索（`cfg`）找自己下一回合最好的打法，
 返回它的分（自己下一回合结束时的局面分）。这是贝尔曼方程 `V(s) = max_a E[V(s')]` 多展开一层。 -/
@@ -831,6 +962,9 @@ def lookPlan (cfg : SearchCfg) (lc : LookCfg) (det : Det) (g : Rng) (s : State) 
   match cfg.lethal d0 with
   | some l => return (l, d0, ev, g)
   | none =>
+  -- `xp-`：带权重的可能的世界和斩杀成功的概率最大的打法（不是 `xp-` 或者对手的奥秘猜得准时都是 `none`）
+  let gws := cfg.gambleWorlds d0
+  let gam := gws.bind fun ws => cfg.gamble ws d0
   let (plans, g) := searchPlans ev cfg lc.plans g d0
   if plans.size ≤ 1 then return ((plans[0]?.map (·.1)).getD [], d0, ev, g)
   -- 同一批补全的局面用来比较所有计划；每个局面用它自己的局面评估（胜率可以直接平均）
@@ -842,23 +976,40 @@ def lookPlan (cfg : SearchCfg) (lc : LookCfg) (det : Det) (g : Rng) (s : State) 
     worlds := worlds.push (d, wev, oev, ⟨k⟩)
     g := g''
   let mut best : List Action := []
-  let mut bestV : Int := 0
+  let mut bestV : Rat := 0
   let mut first := true
-  let mut scored : Array (List Action × Int) := #[]
+  let mut scored : Array (List Action × Rat) := #[]
   for (plan, _) in plans do
-    let v := (worlds.map fun (d, wev, oev, r) => replyValue wev oev plan r d).foldl (· + ·) 0
+    -- `xp-`：在补全的局面里能斩杀的计划当成赌一把（`gambleValue`）
+    let v : Rat := match gws with
+      | some ws =>
+        if killsFirst ws plan then
+          (worlds.map fun (d, wev, oev, r) => gambleValue wev oev (blindGamble ws plan) r d).foldl (· + ·) 0
+        else ((worlds.map fun (d, wev, oev, r) => replyValue wev oev plan r d).foldl (· + ·) 0 : Int)
+      | none => ((worlds.map fun (d, wev, oev, r) => replyValue wev oev plan r d).foldl (· + ·) 0 : Int)
     scored := scored.push (plan, v)
     if first || v > bestV then
       best := plan
       bestV := v
       first := false
-  if lc.ahead ≤ 1 then return (best, d0, ev, g)
+  -- `xp-`：「试这条斩杀」（概率最大的打法）也在同一批世界里打分，比所有计划都高才打它
+  let mut pick := best
+  if let some gm := gam then
+    let v := (worlds.map fun (d, wev, oev, r) => gambleValue wev oev gm r d).foldl (· + ·) 0
+    if v > bestV then
+      if !cfg.guard then return (gm.line, d0, ev, g)
+      pick := gm.line
+  if lc.ahead ≤ 1 then
+    -- `xd-`：一定会被斩杀的话换成分最高的不会的
+    if !cfg.guard then return (pick, d0, ev, g)
+    let alts := (scored.toList.mergeSort (fun x y => x.2 ≥ y.2)).map (·.1)
+    return (cfg.defend ev d0 pick alts, d0, ev, g)
   -- 平均分最高的几个计划，再往后看自己的下一个回合
   let top := (scored.toList.mergeSort (fun x y => x.2 ≥ y.2)).take lc.ahead
   let acfg : SearchCfg := { cfg with beam := lc.aheadBeam }
   first := true
   for (plan, _) in top do
-    let v := (worlds.map fun (d, wev, oev, r) => aheadValue wev oev acfg plan r d).foldl (· + ·) 0
+    let v : Rat := ((worlds.map fun (d, wev, oev, r) => aheadValue wev oev acfg plan r d).foldl (· + ·) 0 : Int)
     if first || v > bestV then
       best := plan
       bestV := v

@@ -3,7 +3,7 @@ import Hearthstone.Net
 /-!
 # 奥秘猜不准时的斩杀检查（`lake exe secrets`）
 
-`lake exe secrets A B [每一格每种先后手的局数] 种子 [cap=N] [hp=N] [turns=N] [models=…] [nets=…] [pool=16] [part=K/M]`：
+`lake exe secrets A B [每一格每种先后手的局数] 种子 [cap=N] [hp=N] [prob=1] [turns=N] [models=…] [nets=…] [pool=16] [part=K/M]`：
 和 `bench` 打同一组对局（同样的种子、牌组、局号就是同一局）。每个回合开始、轮到的一方还没动的时候，
 和 `lake exe lethal` 一样，把看不到的部分补全一次（`determinize`，用另外的随机数，不影响对局）。
 对手的生命加护甲不超过 `hp`（默认 30），而且补全的局面里对手的奥秘有不止一种可能
@@ -19,6 +19,11 @@ import Hearthstone.Net
 再让 AI 打这一回合，记下轮到的一方这一回合赢了没有。每个查过的回合输出一行 `SEC`：
 牌组、局号、第几个回合、轮到谁、对手的生命加护甲、世界数、对手真正的奥秘在不在这些世界里（1/0），
 接着是上面五项（第四项两个数），最后是这一回合赢了没有（1/0）。
+
+加 `prob=1` 时（第 14 条），在「这一回合赢了没有」前面再加五项（带权重的世界见 `Sim.secretWeights`）：
+全部权重；斩杀成功的概率最大的打法（`Hidden.probExact`，最多试 `cap` 次动作）：1 有结论、2 不知道，
+它的权重之和（不知道时是 0），试了几次；`xl-` 那一串（没有时是 0）斩杀的世界的权重之和。
+不加 `prob=1` 时，输出和以前一样。
 -/
 
 open Hearthstone Hearthstone.Sim Hearthstone.Net
@@ -35,27 +40,36 @@ def answerCode : Hearthstone.LethalAnswer → Nat
   | .unknown => 2
 
 /-- 查一个回合开始：`s` 是真实的局面，`d` 是补全的局面。返回这一行要写的数（世界只有一个时是 `none`） -/
-def checkSecrets (cap : Nat) (s d : State) : Option String :=
+def checkSecrets (cap : Nat) (prob : Bool) (s d : State) : Option String :=
   let ws := Hidden.secretWorldsOf d
   if ws.length ≤ 1 then none
   else
     let trueIn := ws.any (·.opp.secrets == s.opp.secrets)
     let dt : State := { d with opp := { d.opp with secrets := s.opp.secrets } }
     -- `xl-` 会打的那一串，和它在每个世界里、在换上真正的奥秘的局面上是不是斩杀
-    let (src, rob, tru) : Nat × Bool × Bool :=
+    let (src, rob, tru, xl) : Nat × Bool × Bool × List Action :=
       match findLethalAI d with
-      | some l => (1, ws.all (·.isLethal l), dt.isLethal l)
+      | some l => (1, ws.all (·.isLethal l), dt.isLethal l, l)
       | none =>
         match (exactLethal cap d.noDraw).1 with
-        | .found l => (2, ws.all (·.noDraw.isLethal l), dt.noDraw.isLethal l)
-        | _ => (0, false, false)
+        | .found l => (2, ws.all (·.noDraw.isLethal l), dt.noDraw.isLethal l, l)
+        | _ => (0, false, false, [])
     let (r, rn) := Hidden.robustExact cap (ws.map State.noDraw)
     let (te, _) := exactLethal cap dt.noDraw
     let b (x : Bool) := if x then 1 else 0
-    some s!"{ws.length}\t{b trueIn}\t{src}\t{b rob}\t{b tru}\t{answerCode r}\t{rn}\t{answerCode te}"
+    let row := s!"{ws.length}\t{b trueIn}\t{src}\t{b rob}\t{b tru}\t{answerCode r}\t{rn}\t{answerCode te}"
+    if !prob then some row
+    else
+      let ww := secretWeights d
+      let (pr, pn) := Hidden.probExact cap ww
+      let (pc, pv) : Nat × Nat := match pr with
+        | some (v, _) => (1, v)
+        | none => (2, 0)
+      let xw := if src == 0 then 0 else Hidden.totalW (ww.filter fun x => x.1.isLethal xl)
+      some s!"{row}\t{Hidden.totalW ww}\t{pc}\t{pv}\t{pn}\t{xw}"
 
 /-- 打一局，`a` 先手由 `aa` 操作，`b` 后手由 `ab` 操作；每个回合开始时查。返回查过的回合的一行（还没加牌组和局号） -/
-def secretsGame (cap hp : Nat) (g : Rng) (a b : Deck) (aa ab : Agent) (turns : Nat) : Array String := Id.run do
+def secretsGame (cap hp : Nat) (prob : Bool) (g : Rng) (a b : Deck) (aa ab : Agent) (turns : Nat) : Array String := Id.run do
   let (s0, g0) := setup g a b
   let mut s := s0
   let mut g := g0
@@ -66,7 +80,7 @@ def secretsGame (cap hp : Nat) (g : Rng) (a b : Deck) (aa ab : Agent) (turns : N
     let oppHp := s.opp.hero.hp + s.opp.hero.armor
     let oppDeck := if first then b else a
     let (d, _) := determinize oppDeck ⟨stateKey s ^^^ 0x1F2E3D4C5B6A7988⟩ s
-    let row := if oppHp ≤ hp then checkSecrets cap s d else none
+    let row := if oppHp ≤ hp then checkSecrets cap prob s d else none
     let (s', g', _) := if first then aa.turn a b g s else ab.turn b a g s
     let won := s'.oppDead && !s'.meDead
     if let some r := row then
@@ -88,7 +102,9 @@ def main (args : List String) : IO Unit := do
     ((args.find? (·.startsWith (key ++ "="))).bind fun a => (a.drop (key.length + 1)).toString.toNat?).getD dflt
   let cap := num "cap" 100000
   let hp := num "hp" 30
-  let args := args.filter fun a => !a.startsWith "part=" && !a.startsWith "cap=" && !a.startsWith "hp="
+  let prob := num "prob" 0 == 1
+  let args := args.filter fun a =>
+    !a.startsWith "part=" && !a.startsWith "cap=" && !a.startsWith "hp=" && !a.startsWith "prob="
   let (turns, args) := turnsArg args
   let (ds, args) ← match poolArg args with
     | .ok r => pure r
@@ -113,14 +129,15 @@ def main (args : List String) : IO Unit := do
         | some a, some b =>
           for k in [c * chunk : min n (c * chunk + chunk)] do
             let g := if f then secRng seed i j k ds.length else secRng seed j i k ds.length
-            let rs := if f then secretsGame cap hp g a b aa ab turns else secretsGame cap hp g b a ab aa turns
+            let rs := if f then secretsGame cap hp prob g a b aa ab turns else secretsGame cap hp prob g b a ab aa turns
             for r in rs do
               rows := rows.push s!"SEC\t{i}\t{j}\t{if f then 1 else 0}\t{k}\t{r}"
         | _, _ => pure ()
         return rows
-    out.putStrLn s!"SECRETS\t{pk}\t{pm}\t{args.head!}\t{args[1]!}\t{seed}\t{n}\t{turns}\tcap={cap}\thp={hp}"
+    out.putStrLn (s!"SECRETS\t{pk}\t{pm}\t{args.head!}\t{args[1]!}\t{seed}\t{n}\t{turns}\tcap={cap}\thp={hp}"
+      ++ (if prob then "\tprob=1" else ""))
     for job in jobs do
       for r in job.get do
         out.putStrLn r
       out.flush
-  | _, _ => out.putStrLn "用法：secrets A B [每一格每种先后手的局数] 种子 [cap=N] [hp=N] [turns=N] [models=…] [nets=…] [pool=16] [part=K/M]"
+  | _, _ => out.putStrLn "用法：secrets A B [每一格每种先后手的局数] 种子 [cap=N] [hp=N] [prob=1] [turns=N] [models=…] [nets=…] [pool=16] [part=K/M]"

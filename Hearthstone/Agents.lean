@@ -19,6 +19,16 @@ def xrAgent (ag : Agent) : Agent := { ag with cfg := { ag.cfg with exact := 1000
 def xsAgent (ag : Agent) : Agent :=
   { ag with cfg := { ag.cfg with exact := 100000, exactHp := 30, robust := true, strict := true } }
 
+/-- 名字前加 `xp-`：和 `xs-` 一样，再把赌一把的打法按成功的概率打分（`SearchCfg.prob`，见 `Sim.Gamble`）：
+斩杀成功的概率最大的打法（最多试 10 万次动作）当成一个候选计划；照常搜索出来的计划里在补全的局面里能斩杀的，也按成功的概率打分 -/
+def xpAgent (ag : Agent) : Agent :=
+  { ag with cfg := { ag.cfg with exact := 100000, exactHp := 30, robust := true, strict := true, prob := true } }
+
+/-- 名字前加 `xd-`：和 `xs-` 一样，再加上防守（`SearchCfg.guard`）：选出的计划打完以后，对手不用手牌、不管是哪个奥秘
+都能斩杀我，而别的计划不会，就换成分最高的那个 -/
+def xdAgent (ag : Agent) : Agent :=
+  { ag with cfg := { ag.cfg with exact := 100000, exactHp := 30, robust := true, strict := true, guard := true } }
+
 /-- 两种时刻的系数都改一下 -/
 def ValueModel.mapCoef (f : Array Int → Array Int) (m : ValueModel) : ValueModel :=
   { atEnd := f m.atEnd, atStart := f m.atStart }
@@ -103,7 +113,8 @@ def modelsArg (args : List String) : IO (List (String × ModelSet) × List Strin
 （`exploitFull`、`exploitModels`、`exploitBase`）；
 `dla` 是文献里的基线：2020 年比赛冠军的动态深度前瞻（`Sim.lean` 的 `dlaTurn`），
 `wdla` 是同样的搜索换成这个项目的局面评估（前面可以加 `pfull-` 等）；
-`xl-` 是同样的 AI，找斩杀时再用完整的判定（`xlAgent`）；`xr-` 再加上不管对手是哪个奥秘都能斩杀的打法（`xrAgent`）；`xs-` 只在有这样的打法时才走找斩杀的捷径（`xsAgent`） -/
+`xl-` 是同样的 AI，找斩杀时再用完整的判定（`xlAgent`）；`xr-` 再加上不管对手是哪个奥秘都能斩杀的打法（`xrAgent`）；`xs-` 只在有这样的打法时才走找斩杀的捷径（`xsAgent`）；
+`xp-` 再把赌一把的打法按成功的概率打分（`xpAgent`）；`xd-` 是 `xs-` 再加上防守（`xdAgent`） -/
 partial def agentOf (name : String) (sets : List (String × ModelSet) := []) : Option Agent :=
   match sets.find? (fun (k, _) => name.startsWith (k ++ "-")) with
   | some (k, ms) =>
@@ -113,6 +124,8 @@ partial def agentOf (name : String) (sets : List (String × ModelSet) := []) : O
   if name.startsWith "xl-" then (agentOf (name.drop 3).toString sets).map xlAgent
   else if name.startsWith "xr-" then (agentOf (name.drop 3).toString sets).map xrAgent
   else if name.startsWith "xs-" then (agentOf (name.drop 3).toString sets).map xsAgent
+  else if name.startsWith "xp-" then (agentOf (name.drop 3).toString sets).map xpAgent
+  else if name.startsWith "xd-" then (agentOf (name.drop 3).toString sets).map xdAgent
   else if name.startsWith "v" && (name.splitOn "-").length > 1 &&
       (tweakModel ((name.splitOn "-")[0]!.drop 1).toString).isSome then
     let f := (tweakModel ((name.splitOn "-")[0]!.drop 1).toString).get!
