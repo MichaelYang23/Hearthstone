@@ -53,20 +53,21 @@
 | `data/sim/matchups-5000-2026.txt`、`matchups-search-5000-2026.txt` | 模拟器的原始输出：四套牌两两对战各 10000 局的胜负（贪心 AI、搜索 AI） |
 | `data/hearthstone/COVERAGE.md` | 覆盖率报告：收录了哪些卡牌，其余卡牌缺什么机制 |
 | `scripts/import_cards.py` | 下载数据、生成快照、把卡牌翻译成 Lean、生成覆盖率报告 |
-| `data/bench/` | 固定基准：预注册（`PREREG.md`）、和预注册不一样的地方（`DEVIATIONS.md`）、七组对局的原始输出、比赛卡组能表示多少（`competition-decks.md`）；「把成对学习做完整」的预注册（`PREREG-paired.md`）和对局（`paired/`，训练的输出在 `data/learn/paired/`）；「用特权信息造训练标签」的预注册（`PREREG-priv.md`、`DEVIATIONS-priv.md`）和对局（`priv/`，训练的输出在 `data/learn/priv/`）；「加大补全的世界数」的预注册（`PREREG-worlds.md`、`DEVIATIONS-worlds.md`）和对局（`worlds/`，分段的输出在 `worlds/parts/`）；「小网络给候选计划打分」的预注册（`PREREG-net.md`）和对局（`net/`，分段的输出在 `net/parts/`）；「扩卡池」的预注册（`PREREG-pool.md`、`DEVIATIONS-pool.md`）和对局（`pool/`，分段的输出在 `pool/parts/`，训练的输出在 `data/learn/pool/`）；「推断对手的 AI 和小网络扩到十六套牌」的预注册（`PREREG-pool-ai.md`）和对局（`pool-ai/`，分段的输出在 `pool-ai/parts/`）；「十六套牌的网络：每套牌的数据和第 4 条一样多」的预注册（`PREREG-pool-net.md`）和对局（`pool-net/`，分段的输出在 `pool-net/parts/`）；「网络和少量推演结合」的预注册（`PREREG-net-look.md`）和对局（`net-look/`，分段的输出在 `net-look/parts/`，耗时在 `net-look/time.txt`）；「搜索当老师」的预注册（`PREREG-expert-iter.md`）和对局（`expert-iter/`，分段的输出在 `expert-iter/parts/`）；「推演的评估也跟着学」的预注册（`PREREG-value-net.md`）和对局（`value-net/`，分段的输出在 `value-net/parts/`，反事实分支上排得对不对的检查在 `value-net/rank.txt`） |
+| `data/bench/` | 固定基准：预注册（`PREREG.md`）、和预注册不一样的地方（`DEVIATIONS.md`）、七组对局的原始输出、比赛卡组能表示多少（`competition-decks.md`）；「把成对学习做完整」的预注册（`PREREG-paired.md`）和对局（`paired/`，训练的输出在 `data/learn/paired/`）；「用特权信息造训练标签」的预注册（`PREREG-priv.md`、`DEVIATIONS-priv.md`）和对局（`priv/`，训练的输出在 `data/learn/priv/`）；「加大补全的世界数」的预注册（`PREREG-worlds.md`、`DEVIATIONS-worlds.md`）和对局（`worlds/`，分段的输出在 `worlds/parts/`）；「小网络给候选计划打分」的预注册（`PREREG-net.md`）和对局（`net/`，分段的输出在 `net/parts/`）；「扩卡池」的预注册（`PREREG-pool.md`、`DEVIATIONS-pool.md`）和对局（`pool/`，分段的输出在 `pool/parts/`，训练的输出在 `data/learn/pool/`）；「推断对手的 AI 和小网络扩到十六套牌」的预注册（`PREREG-pool-ai.md`）和对局（`pool-ai/`，分段的输出在 `pool-ai/parts/`）；「十六套牌的网络：每套牌的数据和第 4 条一样多」的预注册（`PREREG-pool-net.md`）和对局（`pool-net/`，分段的输出在 `pool-net/parts/`）；「网络和少量推演结合」的预注册（`PREREG-net-look.md`）和对局（`net-look/`，分段的输出在 `net-look/parts/`，耗时在 `net-look/time.txt`）；「搜索当老师」的预注册（`PREREG-expert-iter.md`）和对局（`expert-iter/`，分段的输出在 `expert-iter/parts/`）；「推演的评估也跟着学」的预注册（`PREREG-value-net.md`）和对局（`value-net/`，分段的输出在 `value-net/parts/`，反事实分支上排得对不对的检查在 `value-net/rank.txt`）；「价值网络学谁高谁低」的预注册（`PREREG-value-rank.md`）和对局（`value-rank/`，分段的输出在 `value-rank/parts/`，排得对不对的检查在 `value-rank/rank.txt`） |
 | `scripts/bench_report.py`、`scripts/check_competition_decks.py` | 汇总基准（结果表、Holm 校正、剥削者的检验）；检查比赛卡组里的牌有多少能表示 |
 | `data/models/` | 存成文件的胜率系数（`ModelSet`）：成对学习的第 1 代（`g1-种子`，五个训练种子）、第 2 代（`g2-种子`）、按对手分开的（`.mfull.tsv`）、探索性的 `mcal`（`.mcal.tsv`）；特权标签（`p-种子`：`.priv2/.priv4/.obs2/.obs4.tsv`）；十六套牌的成对学习（`q16-5601`）和从原来八套牌迁移过去的系数（`t16.full.tsv`） |
-| `data/nets/` | 训练出来的网络：蒸馏的（`dst/`：`policy.tsv` 是选计划用的网络，`value.tsv` 是价值网络，还有训练日志）、PPO 之后的（`ppo/`：网络、每次迭代的日志、最后的检查点）；十六套牌的网络（`p16-dst/`、`p16-ppo/`；老师 19200 局的 `p16b-dst/`、`p16b-ppo/`）；老师的数据（约 3.8 GB、4.8 GB 和 9.6 GB，`teacher/`、`p16-teacher/`、`p16b-teacher/`）不进 git，重新生成逐字节相同（前两份的校验和在 `teacher-data.sha256`）；专家迭代三轮的网络（`ei1/` 到 `ei3/`：`policy.tsv` 和训练日志 `expert-log.txt`），每轮的数据（各约 9.1 GB，`ei-data/`）不进 git；推演最后打分用的价值网络（`val-out/` 只用输赢训练、`val-cf/` 用反事实分支训练：`value.tsv`、训练前的起点 `value-start.tsv`、训练日志 `value-log.txt`），它们的数据（约 6.3 GB，`ei-data/value/`）不进 git |
+| `data/nets/` | 训练出来的网络：蒸馏的（`dst/`：`policy.tsv` 是选计划用的网络，`value.tsv` 是价值网络，还有训练日志）、PPO 之后的（`ppo/`：网络、每次迭代的日志、最后的检查点）；十六套牌的网络（`p16-dst/`、`p16-ppo/`；老师 19200 局的 `p16b-dst/`、`p16b-ppo/`）；老师的数据（约 3.8 GB、4.8 GB 和 9.6 GB，`teacher/`、`p16-teacher/`、`p16b-teacher/`）不进 git，重新生成逐字节相同（前两份的校验和在 `teacher-data.sha256`）；专家迭代三轮的网络（`ei1/` 到 `ei3/`：`policy.tsv` 和训练日志 `expert-log.txt`），每轮的数据（各约 9.1 GB，`ei-data/`）不进 git；推演最后打分用的价值网络（`val-out/` 只用输赢训练、`val-cf/` 用反事实分支训练：`value.tsv`、训练前的起点 `value-start.tsv`、训练日志 `value-log.txt`），它们的数据（约 6.3 GB，`ei-data/value/`）不进 git；学「谁高谁低」的价值网络（`val-rank/`：`value.tsv`、训练日志 `value-log.txt`），用它给推演打分再做三轮专家迭代的网络（`ev1/` 到 `ev3/`：`policy.tsv` 和 `expert-log.txt`），每轮的数据（各约 9.8 GB，`ei-data/ev1` 到 `ev3`）不进 git |
 | `scripts/run_paired.sh`、`scripts/paired_report.py`、`scripts/run_mcal.sh` | 「把成对学习做完整」的每一步（预注册在 `data/bench/PREREG-paired.md`）、汇总（各训练种子之间的 t 区间、Holm 校正）、探索性的对照 |
 | `scripts/run_priv.sh`、`scripts/priv_report.py` | 「用特权信息造训练标签」和审计的每一步（预注册在 `data/bench/PREREG-priv.md`）、汇总（挑 `h*`、检查系数、Holm 校正） |
 | `scripts/run_worlds.sh`、`scripts/worlds_report.py` | 「加大补全的世界数」的对局（分 16 段跑，打断了可以接着跑，预注册在 `data/bench/PREREG-worlds.md`）、汇总（结果表、Holm 校正、每套牌的得分率） |
-| `scripts/run_net.sh`、`scripts/netlearn.py`、`scripts/net_report.py` | 「小网络给候选计划打分」的每一步（老师的数据、蒸馏、PPO、三组对局，打断了可以接着跑，预注册在 `data/bench/PREREG-net.md`）、训练（只用 numpy；`expert` 是专家迭代的一轮训练，`value` 训练推演最后打分用的价值网络）、汇总（结果表、Holm 校正、每套牌的得分率） |
+| `scripts/run_net.sh`、`scripts/netlearn.py`、`scripts/net_report.py` | 「小网络给候选计划打分」的每一步（老师的数据、蒸馏、PPO、三组对局，打断了可以接着跑，预注册在 `data/bench/PREREG-net.md`）、训练（只用 numpy；`expert` 是专家迭代的一轮训练，`value` 训练推演最后打分用的价值网络，`valrank` 训练学「谁高谁低」的价值网络）、汇总（结果表、Holm 校正、每套牌的得分率） |
 | `scripts/run_pool.sh`、`scripts/pool_transfer.py`、`scripts/pool_report.py` | 「扩卡池」的每一步（十六套牌的成对学习、迁移、四组对局，打断了可以接着跑，预注册在 `data/bench/PREREG-pool.md`）、把原来八套牌的系数平均给新牌组、汇总（结果表、Holm 校正、按牌组新旧分开、每套牌的得分率） |
 | `scripts/run_pool_ai.sh`、`scripts/pool_ai_report.py` | 「推断对手的 AI 和小网络扩到十六套牌」的每一步（推断得多快、老师的数据、蒸馏、PPO、六组对局，打断了可以接着跑，预注册在 `data/bench/PREREG-pool-ai.md`）、汇总（结果表、Holm 校正、按牌组新旧分开、两组逐副比、每套牌的得分率） |
 | `scripts/run_pool_net.sh`、`scripts/pool_net_report.py` | 「十六套牌的网络：每套牌的数据和第 4 条一样多」的每一步（老师的数据、蒸馏、PPO、五组对局，打断了可以接着跑，预注册在 `data/bench/PREREG-pool-net.md`）、汇总（和 `pool_ai_report.py` 同一个脚本，只换了组） |
 | `scripts/run_net_look.sh`、`scripts/net_look_report.py` | 「网络和少量推演结合」的七组对局和测耗时（打断了可以接着跑，预注册在 `data/bench/PREREG-net-look.md`）、汇总（结果表、Holm 校正、两组逐副比、耗时、每套牌的得分率） |
 | `scripts/run_expert_iter.sh`、`scripts/expert_iter_report.py` | 「搜索当老师」三轮的造数据和训练、十组对局（打断了可以接着跑，预注册在 `data/bench/PREREG-expert-iter.md`）、汇总（结果表、Holm 校正、一轮一轮的趋势、每轮的训练、两组逐副比、每套牌的得分率） |
 | `scripts/run_value_net.sh`、`scripts/value_net_report.py`、`scripts/value_net_rank.py` | 「推演的评估也跟着学」的造数据（带反事实分支）、训练两个价值网络、四组对局（打断了可以接着跑，预注册在 `data/bench/PREREG-value-net.md`）、汇总（结果表、Holm 校正、两个网络的训练、三组逐副比、每套牌的得分率）、反事实分支上各种打分排得对不对 |
+| `scripts/run_value_rank.sh`、`scripts/value_rank_report.py` | 「价值网络学谁高谁低，再放进专家迭代」的训练价值网络、排得对不对的检查、三轮的造数据和训练、十组对局（打断了可以接着跑，预注册在 `data/bench/PREREG-value-rank.md`）、汇总（结果表、Holm 校正、价值网络和每轮的训练、一轮一轮的趋势、两组逐副比、每套牌的得分率） |
 | `reports/卡牌游戏 AI 文献综述.md`、`research_notes/卡牌游戏 AI 文献综述/` | 卡牌游戏 AI 的文献综述（杀戮尖塔、炉石、万智牌和游戏王、德州扑克等），以及和我们的设计比的差距；最后的优先级就是后面几步 AI 实验的顺序。研究笔记是写综述时查资料的原始记录（一部分是英文，每条带来源的链接） |
 
 ### 真实卡牌（`data/hearthstone/`、`RealCards.lean`）
@@ -1801,6 +1802,84 @@ Holm 校正以后 H2、H3 显著，H1 不显著。三组都和事先的预计一
   数据约 6.3 GB（`data/nets/ei-data/value/`，不进 git，重新运行 `gen` 能生成）；两个价值网络在 `data/nets/val-out/`、`data/nets/val-cf/`，
   对局在 `data/bench/value-net/`。
 
+### 价值网络学谁高谁低，再放进专家迭代（`scripts/netlearn.py` 的 `valrank`，`scripts/run_value_rank.sh`）
+
+上一节的结论是：价值网络要先在「同一个决策点里两个分支一赢一输，给赢的打分更高」的比例上明显超过线性模型，再放进专家迭代。
+这一节做这两件事：
+
+- **换训练目标**：直接学「同一个决策点里谁高谁低」。同一个决策点里得分不同的两个分支，损失是 `log(1 + exp(-(z_赢 - z_输)))`（成对损失），
+  再加上每个分支的交叉熵，1 比 1。只用成对损失时排得一样准，但估的概率不准（推演里分出胜负的世界用真实的 0 或 1，要和网络估的概率一起平均），
+  所以加了交叉熵。
+- **网络是线性的修正**：`z = skip · lin + w · (标准化的输入) + b`，`lin` 是线性胜率模型的对数几率；训练前就是线性模型。
+  开发时线性的修正和有两个隐藏层的排得一样准或更准，过拟合少得多。存成一层的网络，Lean 直接能读，Lean 的代码没改。
+- **数据**：第 10 条的两份反事实分支数据（开发时的和正式的，共 19200 局、161 万个分支），种子 `20261235`，训练 81 秒，得到 `val-rank`（`data/nets/val-rank/`）。
+- **专家迭代**：和第 9 条只差推演最后的打分（`val-rank` 代替线性模型），从第 9 条的 `ei3` 接着做三轮，每轮 19200 局，种子 `20261236` 到 `20261238`，
+  三轮的网络是 `ev1`、`ev2`、`ev3`（`data/nets/ev1/` 到 `ev3/`）。价值网络三轮都用同一个，不重新训练。
+- `scripts/value_net_rank.py`（上一节的检查）改了一处：决策点按「文件、局号、决策点编号」分（两份数据的局号会重复）；上一节的 `rank.txt` 重新算逐字节相同。
+- 预注册在 [`data/bench/PREREG-value-rank.md`](data/bench/PREREG-value-rank.md)，在生成任何正式的数据之前提交（价值网络在预注册之前训练好、一起提交）。
+
+开发时（别的种子）在反事实分支上排得对不对（正式那份数据里没参加训练的局，预注册里有十种的表）：线性模型 64.7%，上一节的 `val-cf` 64.3%，
+线性的修正只学成对 66.5%，加上交叉熵（和正式的 `val-rank` 做法一样）也是 66.5%；
+推演最后用它们，对推演最后用线性模型的同一个 AI 打 4096 局：`val-cf` 49.6%，只学成对的 52.6%，`val-rank` 52.0%。
+
+**结果**（基准种子 `20261239`，十组开局相同；每组 10240 局，复式，平局按半局算；H1 到 H4 一起做 Holm 校正，
+汇总用 `python3 -I scripts/value_rank_report.py`；`:vr` 是推演最后用 `val-rank`，没有的就是用线性模型）
+
+| 组 | A | B | A 的得分率 | Wilson 95% 区间 | 双侧 p | 耗时（16 核） | 结论 |
+|---|---|---|---|---|---|---|---|
+| H1 | `ei3-q-look:12:8:4:vr` | `ei3-q-look:12:8:4` | 52.1% | [51.2, 53.1] | 1.5 × 10⁻⁵ | 445 秒 | 更好 |
+| H2 | `ev3-q-look`（三轮后，只用网络） | `ei3-q-look`（开始时，只用网络） | 50.8% | [49.8, 51.7] | 0.11 | 74 秒 | 分不出来 |
+| H3 | `ev3-q-look:12:8:4:vr` | `ei3-q-look:12:8:4:vr` | 49.7% | [48.7, 50.7] | 0.53 | 463 秒 | 分不出来 |
+| H4 | `ev3-q-look:12:8:4:vr` | `ei3-q-look:12:8:4`（第 9 条的网络加推演） | 52.5% | [51.5, 53.5] | 4.9 × 10⁻⁷ | 444 秒 | 更好 |
+
+Holm 校正以后 H1、H4 显著，H2、H3 不显著。事先的预计是 H1、H2、H4 更好，H3 分不出来：H2 没对上。
+脚本和预注册的一样，执行时没有和预注册不一样的地方。
+
+一轮一轮（描述，不下结论；同一批开局，每格 10240 局，区间都是 ±1 个百分点左右）：
+
+| | 第 1 轮 | 第 2 轮 | 第 3 轮 |
+|---|---|---|---|
+| 只用网络，对 `ei3-q-look` | 51.0%（D1） | 51.1%（D2） | 50.8%（H2） |
+| 网络加推演（都用 `:vr`），对 `ei3-q-look:12:8:4:vr` | 50.0%（D3） | 49.8%（D4） | 49.7%（H3） |
+| 对 `q-look`（3 个世界的推演） | | | 网络加推演 55.8%（D5），只用网络 53.2%（D6） |
+
+每轮的训练（描述）：「网络分最高的就是老师选的」是验证集上的比例，老师是这一轮的网络加推演（推演最后用 `val-rank`）。
+
+| 轮 | 决策点（训练 / 验证） | 验证集损失（训练前 → 留下的） | 网络分最高的就是老师选的（训练前 → 留下的） | 留下的是第几遍 |
+|---|---|---|---|---|
+| 1 | 398223 / 44709 | 1.072 → 0.972 | 61.2% → 65.1% | 第 3 遍（共 6 遍） |
+| 2 | 397559 / 44698 | 1.029 → 0.993 | 64.5% → 66.2% | 第 2 遍（共 5 遍） |
+| 3 | 394173 / 44550 | 1.006 → 0.996 | 65.6% → 66.3% | 第 1 遍（共 4 遍） |
+
+反事实分支上排得对不对（描述，`data/bench/value-rank/rank.txt`；两份数据，一赢一输的对 282807 个，验证集的局里 30655 个；
+± 是按局算的标准误差；`val-rank` 早停时也看过验证集的局，所以只作参考）：
+
+| 打分 | 验证集的局 | 全部的局 |
+|---|---|---|
+| 线性模型 | 64.3%（±0.3） | 65.4% |
+| 上一节的 `val-cf`（只用正式的那份数据训练） | 64.6%（±0.3） | 66.3% |
+| `val-rank` | 65.9%（±0.3） | 66.9% |
+| 老师选的计划赢的比例 | 56.8% | 57.3% |
+
+- **学「谁高谁低」的价值网络让推演变强了**（H1，52.1%）：这是第一次学出来的评估在推演里赢了线性模型。
+  上一节的两个价值网络一个更差（47.2%）、一个分不出来（49.8%）。三个网络在对局里的高低，和它们在反事实分支上排得对不对的高低一致。
+  在验证集的局里，排得对的比例比线性模型高 1.6 个百分点（64.3% → 65.9%）。
+- **专家迭代没有再多出什么**：只用网络三轮以后对 `ei3` 是 50.8%（H2，分不出来），一轮一轮是 51.0%、51.1%、50.8%，没有往上走；
+  网络加推演也分不出来（H3，49.7%）。H4 和 H1 的 B 相同，逐副比 +0.35 个百分点（按副的 95% 区间 [−0.27, +0.96]，描述），
+  也就是说 H4 的 52.5% 几乎都来自价值网络，三轮专家迭代多出来的分不出来。开发时一轮（9600 局）只用网络是 52.1%（4096 局），这次没有重现。
+  一个解释（没有直接检验）：`ei3` 已经学过三轮同一种老师，换了推演的打分以后，老师选的和 `ei3` 选的差别不大
+  （训练前网络分最高的就是老师选的已经有 61.2%，学完 66.3%，第 3 轮第 1 遍以后就不再变好）；价值网络三轮没有重新训练，评估还是固定的。
+- **推演又有用了**（预注册以外加看的，描述）：D5 和 D6 逐副比（同一个网络 `ev3`，加不加推演，对手都是 `q-look`）是 +2.54 个百分点（[+1.66, +3.42]）。
+  第 9 条里同样的比较（`ei3` 加用线性模型打分的推演对只用 `ei3`，G4 − G3，种子 `20261232`）是 +0.18（[−0.72, +1.07]）。
+  网络和开局都不同，只能粗略比：推演最后用线性模型时，网络已经学会了推演会选的；用 `val-rank` 时，推演还能挑出网络没学到的。
+- **对 `q-look`**（描述）：`ev3-q-look:12:8:4:vr` 55.8%（D5），是到现在为止对 `q-look` 最高的；第 9 条的 `ei3-q-look:12:8:4` 是 52.5%（开局不同）。
+  因为 H4 − H1 分不出来，`ei3-q-look:12:8:4:vr` 大概也差不多强（没有直接对 `q-look` 比过）。
+- 每套牌（描述）：H1 和 H4 里十六套牌都在 50% 以上（H1 50.5% 到 54.2%，H4 50.5% 到 55.2%）；H2 在 48.9% 到 53.4% 之间，H3 在 48.2% 到 51.4% 之间。
+- 运行：`lake build rl bench`，然后 `scripts/run_value_rank.sh rank`、`gen 1`、`train 1`、`gen 2`、`train 2`、`gen 3`、`train 3`、`H1` 到 `H4`、`D1` 到 `D6`
+  （`python3` 要有 numpy；`value` 是训练 `val-rank`，在预注册之前跑过）。每轮造数据 924 到 976 秒（16 段同时跑）、训练 139 到 160 秒，
+  十组对局 54 分钟，共 1 小时 49 分（16 核）。每轮的数据约 9.8 GB（`data/nets/ei-data/ev1` 到 `ev3`，不进 git，重新运行 `gen` 能生成）；
+  对局在 `data/bench/value-rank/`。
+
 ### 谜题（`Puzzles.lean`）
 
 - **谜题一（谁去撞嘲讽）**：对手 11 血，场上一个铁鬃灰熊（3/3 嘲讽）；我方有冰风雪人（4/5）、
@@ -2022,7 +2101,7 @@ Lean 自带的 clang 要 glibc 2.29 以上；系统更老的机器（比如 Rock
    而且快得多（见上面「小网络给候选计划打分」）。
    卡池也扩到了十六套牌（加上德鲁伊、牧师、潜行者、术士）：在十六套牌上重新做成对学习，比新牌组用手写的权重强（52.8%）；
    不训练、把原来八套牌的系数平均一下搬过去也更强（51.5%），大约是重新学的一半的好处；原来的牌组上重新学的系数和原来的分不出来（见上面「扩卡池」）。
-   接下来是：把网络省下来的时间拿去试更多的候选计划、让价值网络比线性模型更会比较计划（更多的反事实数据、每个分支打多局取平均、学「同一个决策点里谁高谁低」）以后再做专家迭代、
+   接下来是：把网络省下来的时间拿去试更多的候选计划、让价值网络在专家迭代里一轮一轮跟着重新训练、把证明过完备的斩杀判定接进对局的 AI、和动作级的纯 PPO 比、
    在搜索实际比较的局面上做时序差分学习、更好的特征，以及对手的回应也用更强的 AI 推演；
    推断对手卡组的 AI 和小网络也扩到了十六套牌：推断还是很准、对胜率影响很小；重新训练的网络 PPO 以后和 3 个世界的推演分不出来（50.2%），
    在原来的八套牌上比第 4 条的网络差（47.9%），看起来每套牌的数据不够（见上面「推断对手的 AI 和小网络扩到十六套牌」）；
@@ -2036,6 +2115,8 @@ Lean 自带的 clang 要 glibc 2.29 以上；系统更老的机器（比如 Rock
    （见上面「搜索当老师」）；
    推演最后的打分换成价值网络以后：只用输赢训练的让推演变差（47.2%），用反事实分支（决策点上推演过的每个计划都在真实的对局里打到结束）
    训练的和线性模型分不出来（49.8%），两种直接对打反事实分支的强（53.2%）（见上面「推演的评估也跟着学」）；
+   价值网络改学「同一个决策点里谁高谁低」以后，推演变强了（对推演最后用线性模型 52.1%），网络加推演对 `q-look` 55.8%，是到现在最高的；
+   再用它当推演的打分做三轮专家迭代，只用网络和网络加推演都分不出来（50.8%、49.7%）（见上面「价值网络学谁高谁低，再放进专家迭代」）；
    十六套牌的对阵表、再多的牌组（萨满要先能表示随机的图腾召唤）、
    真实天梯的对阵表（比如 HSReplay）也都可以直接接到 `Meta.lean` 上；
    还可以加上比赛赛制（比如征服赛：带几套牌、禁掉一套、每套都要赢一局）。
