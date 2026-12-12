@@ -888,6 +888,10 @@ theorem State.ZonesOk.turnAction {s x : State} {a : Action} (h : s.ZonesOk) (hx 
   cases a with
   | extraSummon i ts d z => exact State.ZonesOk.extraSummon h hx
   | pendulum hs up => exact State.ZonesOk.pendulum h hx
+  | scale i =>
+    obtain ⟨c, -, -, -, -, -, rfl⟩ := State.activateScale_spec hx
+    exact State.ZonesOk.players (State.ZonesOk.modifyPlayer (side := .mine)
+      (f := fun p => { p with hand := p.hand.eraseIdx i }) (fun _ => rfl) (fun _ => rfl) h) rfl rfl
   | summon i ts => exact State.ZonesOk.normalSummon h hx
   | set i ts => exact State.ZonesOk.normalSummon h hx
   | changePosition i =>

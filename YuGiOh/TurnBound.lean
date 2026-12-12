@@ -2581,9 +2581,46 @@ theorem State.pendulum_budget {s x : State} {hs : List (Nat × Bool)} {up : Opti
         omega
       · contradiction
 
+/-- 灵摆怪兽卡不是魔法陷阱卡 -/
+theorem Card.isMonster_of_isPendulum {c : Card} (h : c.isPendulum = true) : c.isMonster = true := by
+  unfold Card.isPendulum at h
+  unfold Card.isMonster
+  split at h
+  · rfl
+  · contradiction
+
+/-- 把灵摆怪兽卡发动到灵摆区：卡离开手卡（-26；是怪兽卡，不多算 4），加入连锁（+1：没有效果），
+打开响应窗口（最多 +2） -/
+theorem State.activateScale_budget {s x : State} {i : Nat} (hw : s.window = none)
+    (h : s.activateScale i = some x) : x.budget < s.budget := by
+  rw [State.open_budget hw]
+  unfold State.activateScale at h
+  cases hc : s.me.hand[i]? with
+  | none => simp [hc] at h
+  | some c =>
+    rw [hc] at h
+    simp only at h
+    split at h
+    · rename_i hok
+      simp only [Bool.and_eq_true] at hok
+      simp only [Option.some.injEq] at h
+      have hwb := State.windowBudget_le x
+      subst h
+      have hl := length_eraseIdx_of_lt (lt_length_of_getElem? hc)
+      have hst := stCount_eraseIdx hc
+      have hm := Card.isMonster_of_isPendulum hok.1.1.2
+      rw [hm] at hst
+      simp only [State.budget, State.core, State.modifyPlayer, Player.weight, chainWeight,
+        List.map_cons, List.sum_cons, Link.weight, Link.growth, Effect.growth, Effect.safe, Bool.not_true,
+        Bool.toNat_false, Nat.mul_zero, pendWeight_nil, State.battleBudget] at hwb ⊢
+      simp only [Bool.not_true, Bool.toNat_false] at hst
+      omega
+    · contradiction
+
 theorem State.turnAction_budget {s x : State} {a : Action} (hw : s.window = none)
     (h : s.turnAction a = some x) : x.budget < s.budget := by
   cases a with
+  | scale i => exact State.activateScale_budget hw h
   | pendulum hs up => exact State.pendulum_budget hw h
   | summon i ts => exact State.normalSummon_budget hw h
   | set i ts => exact State.normalSummon_budget hw h

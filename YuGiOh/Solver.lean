@@ -117,7 +117,7 @@ def State.pendulums (s : State) : List Action :=
         allZones.flatMap fun z => [some (j, false, z), some (j, true, z)]).map (Action.pendulum hs)
   else []
 
-/-- 回合玩家在开放状态下的动作 -/
+/-- 回合玩家在开放状态下的动作（最后是把每一张手卡发动到灵摆区） -/
 def State.turnCandidates (s : State) : List Action :=
   (List.range s.me.monsters.length).flatMap
       (fun i => (none :: (List.range s.opp.monsters.length).map some).map (Action.attack i))
@@ -125,6 +125,7 @@ def State.turnCandidates (s : State) : List Action :=
       (fun i => (tributeChoices s.me.monsters.length).flatMap fun ts => [Action.summon i ts, Action.set i ts])
     ++ (List.range s.me.monsters.length).map Action.changePosition
     ++ [Action.toBattle, Action.toMain2] ++ s.ignitions ++ s.extraSummons ++ s.pendulums
+    ++ (List.range s.me.hand.length).map Action.scale
 
 /-- 有优先权的一方所有「形式良好」的诱发即时效果的发动：有诱发即时效果的每只怪兽，
 代价是取除超量素材的话取除的每一组超量素材，取对象的话支付代价之后的每个对象 -/
@@ -767,6 +768,14 @@ theorem State.quickEffect_mem {s x : State} {i : Nat} {t : Option Target} {ds : 
 theorem State.turnAction_mem {s x : State} {a : Action} (h : s.turnAction a = some x) :
     a ∈ s.turnCandidates := by
   unfold State.turnCandidates
+  by_cases hsc : ∃ i, a = .scale i
+  · obtain ⟨i, rfl⟩ := hsc
+    refine List.mem_append_right _ (List.mem_map.2 ⟨i, List.mem_range.2 ?_, rfl⟩)
+    simp only [State.turnAction, State.activateScale] at h
+    cases hc : s.me.hand[i]? with
+    | none => simp [hc] at h
+    | some c => exact lt_length_of_getElem? hc
+  refine List.mem_append_left _ ?_
   by_cases hpe : ∃ hs up, a = .pendulum hs up
   · obtain ⟨hs, up, rfl⟩ := hpe
     obtain ⟨hr, hp, hinc, hall, hup⟩ := State.pendulum_shape h
@@ -816,6 +825,7 @@ theorem State.turnAction_mem {s x : State} {a : Action} (h : s.turnAction a = so
   | ignite i ts t => exact absurd ⟨i, ts, t, rfl⟩ hig
   | extraSummon i ts d z => exact absurd ⟨i, ts, d, z, rfl⟩ hex
   | pendulum hs up => exact absurd ⟨hs, up, rfl⟩ hpe
+  | scale i => exact absurd ⟨i, rfl⟩ hsc
 
 theorem State.stepCore_nil {s : State} (hr : s.resolving = none) (h : s.pending = []) (a : Action) :
     s.stepCore a = s.stepPrio a := by

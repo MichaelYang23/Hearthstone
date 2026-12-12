@@ -2826,7 +2826,8 @@ theorem puzzle77_negated :
 
 /-! # 第二十五部分：灵摆
 
-**灵摆区**是魔法与陷阱区里表侧表示的灵摆怪兽卡（`Player.pzone`；残局里直接摆好，从手卡发动到灵摆区还没有建模）。
+**灵摆区**是魔法与陷阱区里表侧表示的灵摆怪兽卡（`Player.pzone`；残局里可以直接摆好，也可以从手卡发动，
+见第二十六部分）。
 两边都有卡的时候，自己的主要阶段可以**灵摆召唤**（`Action.pendulum`，每回合一次）：手卡里等级在两个刻度之间
 （不含两端）的怪兽，加上额外卡组里表侧表示的灵摆怪兽（最多 1 只，放在额外怪兽区或者连接标记指着的一格），
 同时特殊召唤（`State.pendulum_spec`、`State.pendulum_extra`）。召唤方法记作 `.pendulum`。
@@ -2930,5 +2931,93 @@ theorem puzzle79_battle :
     ((puzzle79 2500).run [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass]).map
       (fun s => (s.me.monsters.length, s.me.extraUp.map Card.name, s.me.grave.length, s.me.lp)) =
       some (0, ["曼陀林草龙"], 0, 7500) := by decide
+
+/-! # 第二十六部分：把灵摆怪兽卡发动到灵摆区
+
+自己的主要阶段、开放状态下，灵摆区不到两张的话，可以把手卡的灵摆怪兽卡**当作魔法卡发动**到灵摆区
+（`Action.scale`，`State.activateScale_isSome`；灵摆区已经有两张就不行，`State.activateScale_full`）。
+它是咒文速度 1 的魔法卡的发动：加入连锁，对手可以用「魔法卡发动时」的卡连锁（`State.activateScale_spell`），
+结算之后这张卡表侧表示在灵摆区（`State.resolveBody_scale`）。发动被无效的话被破坏：这时它还在连锁上，
+不算场上的卡，所以和别的魔法卡一样送去墓地，不加入额外卡组（`State.resolveBody_scale_negated`）。 -/
+
+/-! ## 残局 80：选哪张当刻度
+
+自己的灵摆区有火蛋白石头龙头领（刻度 0），另一边空着。手卡是迦楼加鲁之尸炼魔（刻度 9，6 星 2000 攻）、
+闪光之骑士（刻度 7，4 星 1800 攻）和青眼白龙（8 星 3000 攻）。对手 4800 基本分，场上什么都没有。
+
+把迦楼加鲁之尸炼魔发动到灵摆区：刻度 0 和 9，能灵摆召唤 1～8 星，闪光之骑士和青眼白龙一起灵摆召唤，
+1800 + 3000 = 4800。把闪光之骑士当刻度的话只能召唤 1～6 星：只有迦楼加鲁之尸炼魔，2000。 -/
+
+def puzzle80 (lp : Nat) : State :=
+  State.setup { hand := [gallugalludTheEndlessEnigma, flashKnight, blueEyesWhiteDragon],
+                spellTraps := [fireOpalHead.toFaceUp] } { lp }
+
+/-- 把迦楼加鲁之尸炼魔发动到灵摆区；灵摆召唤闪光之骑士和青眼白龙，直接攻击 -/
+theorem puzzle80_line :
+    (puzzle80 4800).isLethal [.scale 0, .pass, .pass, .pendulum [(0, false), (1, false)] none, .pass, .pass,
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass,
+      .pass] = true := by decide
+
+theorem puzzle80_wins : (puzzle80 4800).Wins := by decide +kernel
+
+theorem puzzle80_lp4801 : ¬ (puzzle80 4801).Wins := by decide +kernel
+
+/-- 发动之后、结算之前：这张卡离开了手卡，在连锁上（还不在灵摆区），对手有优先权 -/
+theorem puzzle80_chain :
+    ((puzzle80 4800).run [.scale 0]).map
+      (fun s => (s.me.hand.map Card.name, s.me.pzone.map Card.name, s.chain.map Link.card, s.priority)) =
+      some (["闪光之骑士", "青眼白龙"], ["火蛋白石头龙头领"], [some gallugalludTheEndlessEnigma], .opp) := by decide
+
+/-- 结算之后：迦楼加鲁之尸炼魔在灵摆区，刻度是 0 和 9；灵摆区满了，闪光之骑士不能再发动到灵摆区 -/
+theorem puzzle80_after :
+    ((puzzle80 4800).run [.scale 0, .pass, .pass]).map
+      (fun s => (s.me.pzone.map Card.name, s.me.pendRange, s.me.grave.length, (s.step (.scale 0)).isSome)) =
+      some (["火蛋白石头龙头领", "迦楼加鲁之尸炼魔"], some (0, 9), 0, false) := by decide
+
+/-- 把闪光之骑士当刻度的话：刻度 0 和 7，青眼白龙（8 星）不能灵摆召唤，迦楼加鲁之尸炼魔（6 星）可以 -/
+theorem puzzle80_wrong_scale :
+    ((puzzle80 4800).run [.scale 1, .pass, .pass]).map
+      (fun s => (s.me.pendRange, (s.step (.pendulum [(1, false)] none)).isSome,
+        (s.step (.pendulum [(0, false)] none)).isSome)) =
+      some (some (0, 7), false, true) := by decide
+
+/-! ## 残局 81：魔法干扰阵
+
+和残局 80 一样，不过对手盖放着魔法干扰阵（魔法卡发动时，丢弃 1 张手卡，那次发动无效并破坏），手卡有 1 张可以丢弃。
+
+先发动迦楼加鲁之尸炼魔的话，对手会无效它：它送去墓地（不加入额外卡组），剩下的最多是通常召唤闪光之骑士，1800。
+要先把闪光之骑士发动到灵摆区：对手无效它的话，迦楼加鲁之尸炼魔照样当刻度 9，灵摆召唤青眼白龙，3000；
+所以对手不会无效它。刻度 0 和 7，灵摆召唤迦楼加鲁之尸炼魔（6 星），2000。 -/
+
+def puzzle81 (lp : Nat) : State :=
+  State.setup { hand := [gallugalludTheEndlessEnigma, flashKnight, blueEyesWhiteDragon],
+                spellTraps := [fireOpalHead.toFaceUp] }
+    { lp, hand := [blueEyesWhiteDragon], spellTraps := [magicJammer.toSet] }
+
+/-- 把闪光之骑士发动到灵摆区，对手不无效；灵摆召唤迦楼加鲁之尸炼魔，直接攻击 -/
+theorem puzzle81_line :
+    (puzzle81 2000).isLethal [.scale 1, .pass, .pass, .pendulum [(0, false)] none, .pass, .pass, .toBattle,
+      .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle81_wins : (puzzle81 2000).Wins := by decide +kernel
+
+theorem puzzle81_lp2001 : ¬ (puzzle81 2001).Wins := by decide +kernel
+
+/-- 先发动迦楼加鲁之尸炼魔、被魔法干扰阵无效：它送去墓地，不加入额外卡组；灵摆区还是只有一张；
+对手丢弃的青眼白龙和魔法干扰阵进了对手的墓地 -/
+theorem puzzle81_negated :
+    ((puzzle81 2000).run [.scale 0, .activateSet 0 none [0], .pass, .pass]).map
+      (fun s => (s.me.grave.map Card.name, s.me.extraUp.length, s.me.pzone.map Card.name, s.opp.grave.map Card.name)) =
+      some (["迦楼加鲁之尸炼魔"], 0, ["火蛋白石头龙头领"], ["青眼白龙", "魔法干扰阵"]) := by decide
+
+/-- 先发动迦楼加鲁之尸炼魔的话：被无效之后最多打出 1800（通常召唤闪光之骑士） -/
+theorem puzzle81_wrong_order :
+    [1800, 1801].map (fun lp => ((puzzle81 lp).run [.scale 0, .activateSet 0 none [0], .pass, .pass]).map
+      State.hasWin) = [some true, some false] := by decide +kernel
+
+/-- 对手无效闪光之骑士的话：迦楼加鲁之尸炼魔当刻度，灵摆召唤青眼白龙，能打出 3000 -/
+theorem puzzle81_negate_flash :
+    [3000, 3001].map (fun lp => ((puzzle81 lp).run [.scale 1, .activateSet 0 none [0], .pass, .pass]).map
+      State.hasWin) = [some true, some false] := by decide +kernel
 
 end YuGiOh.Puzzles

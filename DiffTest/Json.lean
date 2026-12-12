@@ -85,6 +85,7 @@ def Action.toJson (a : Action) : Json :=
       ("up", match up with
         | some (j, d, z) => Json.mkObj [("idx", js j), ("defense", js d), ("zone", Zone.toJson z)]
         | none => Json.null)]
+  | .scale i => base "scale" [("idx", js i)]
 
 def names (l : List Card) : Json := Json.arr (l.map (fun c => js c.name)).toArray
 

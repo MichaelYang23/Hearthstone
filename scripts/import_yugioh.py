@@ -1767,7 +1767,7 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
     ]
     out += table(("种类", "收录", "这一种类共有", "条件"), [
         ("通常怪兽", len(normal), kinds["Normal Monster"],
-         "灵摆怪兽只收录没有灵摆效果的（灵摆召唤和刻度建模了，灵摆效果还没有）"),
+         "灵摆怪兽只收录没有灵摆效果的（刻度、发动到灵摆区和灵摆召唤建模了，灵摆效果还没有）"),
         ("效果怪兽", len(keyword) + len(hand) + len(trigs) + len(igns) + len(quicks),
          kinds["Effect Monster (main deck)"],
          "效果文本的每一句都是贯穿 / 直接攻击 / 两次攻击 / 按对方场上·墓地的怪兽上升攻击力的固定写法，"

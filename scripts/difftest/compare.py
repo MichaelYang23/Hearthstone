@@ -52,7 +52,7 @@ WINDOW_TIMINGS = {"battleStart": 0x8, "attackDeclared": 0x1000, "damageCalc": 0x
 BATTLE_ORDER = {0x4: 0, 0x8: 0.5, 0x1000: 1, 0x1000000: 2, 0x2000: 4, 0x4000: 5, 0x8000000: 6}
 WINDOW_ORDER = {"battleStart": 0.5, "attackDeclared": 1, "damageCalc": 5}
 TIMING_CHAIN_END = 0x8000
-ACTIVATIONS = ("activate", "activateSet", "quick", "ignite", "trigger")
+ACTIVATIONS = ("activate", "activateSet", "quick", "ignite", "trigger", "scale")
 
 
 class Desync(Exception):
@@ -168,7 +168,9 @@ def position_script(ctx: Context, s: dict) -> tuple[str, int, dict[int, tuple[in
               if c["faceUp"] and ctx.engine.card_type(ctx.code(c["name"])) & TYPE_PENDULUM]
         if len(pz) > 2:
             raise Unsupported("more than two cards in the Pendulum Zones")
-        free = iter([b for b in range(5) if b not in (0, 4)[:len(pz)]])
+        # the other spells and traps go in the middle three zones first, so the Pendulum Zones stay free for a
+        # Pendulum Monster Card activated from the hand (the model does not tell the zones apart)
+        free = iter([b for b in (1, 2, 3, 0, 4) if b not in (0, 4)[:len(pz)]])
         for c in pl["spellTraps"]:
             code = ctx.code(c["name"])
             if c["id"] in pz:
@@ -247,7 +249,7 @@ def lean_option_keys(s: dict) -> set[tuple]:
             keys.add(("summon", me["hand"][a["idx"]]))
         elif k == "set":
             keys.add(("set", me["hand"][a["idx"]]))
-        elif k == "activate":
+        elif k in ("activate", "scale"):     # scale: a Pendulum Monster Card activated to the Pendulum Zone
             keys.add(("activate", me["hand"][a["idx"]], "hand"))
         elif k == "activateSet":
             keys.add(("activate", me["spellTraps"][a["idx"]]["name"], "szone"))
@@ -606,7 +608,9 @@ class Run:
             return
         sz = [b - 8 for b in free if 8 <= b < 13]
         if sz:
-            self.respond([p, SZONE, sz[0]])
+            # the model does not say which Spell & Trap Zone: keep the Pendulum Zones (0 and 4) free when it can
+            # (a Pendulum Monster Card activated to the Pendulum Zone is only offered those)
+            self.respond([p, SZONE, ([b for b in sz if 1 <= b <= 3] or sz)[0]])
             return
         b = free[0]
         self.respond([1 - p if b >= 16 else p, MZONE if b % 16 < 8 else SZONE, b % 8])
@@ -762,7 +766,7 @@ class Run:
         """The card a Lean activation uses: (code, location, sequence)."""
         me = s[s["actor"]]
         k = a["kind"]
-        if k == "activate":
+        if k in ("activate", "scale"):
             return self.ctx.code(me["hand"][a["idx"]]), HAND, None
         if k == "activateSet":
             c = me["spellTraps"][a["idx"]]
@@ -846,7 +850,7 @@ class Run:
             if k in ("summon", "set"):
                 lst, typ = (q["summon"], 0) if k == "summon" else (q["mset"], 3)
                 i = self.entry(lst, self.ctx.code(s[s["actor"]]["hand"][a["idx"]]), HAND)
-            elif k in ("activate", "activateSet", "ignite", "quick"):
+            elif k in ("activate", "activateSet", "ignite", "quick", "scale"):
                 code, loc, seq = self.where(a, s)
                 i, typ = self.entry(q["activate"], code, loc, seq), 5
             elif k == "changePosition":

@@ -705,6 +705,9 @@ def State.finishLink (s : State) (l : Link) : State :=
   | none => s
 
 /-- 不处理效果就离开连锁的一环（决斗已经结束，或者发动被无效：`negated`）：发动的卡送去墓地。
+发动到灵摆区的灵摆怪兽卡也送去墓地，不加入额外卡组：它还在连锁上，不算场上的卡
+（2014 年的官方 FAQ：被魔法干扰阵无效的话，这张卡不当作场上的卡，被破坏送去墓地；
+ygopro 里发动被无效的卡也不放到额外卡组，`STATUS_ACTIVATE_DISABLED`）。
 发动被无效的话，「这个卡名的卡 1 回合只能发动 1 张」的卡这次发动不算：去掉发动时记下的卡名
 （`Player.lockName` 记的那一个；别的效果禁止发动这个卡名的记录还在），这回合还能再发动同名卡；
 「发动的回合，自己不能……」的誓约也不算：去掉发动时记下的那一个（`Player.swear`；
@@ -751,11 +754,12 @@ def State.place (t : State) (who : Side) (c : Card) (src a : Option Nat) : State
     with nextId := t.nextId + 1 }
 
 /-- 一环正常结算完（`t` 是效果处理之后的局面，`s` 是之前的）：
-留在场上的卡（永续、装备、场地魔法，永续陷阱）放到场上，其他的卡送去墓地 -/
+留在场上的卡（永续、装备、场地魔法，永续陷阱）和发动到灵摆区的灵摆怪兽卡（`Action.scale`）放到场上，
+其他的卡送去墓地 -/
 def State.settle (t s : State) (l : Link) : State :=
   match l.card with
   | some c =>
-    if c.kind.persistent then
+    if c.kind.persistent || c.isPendulum then
       match t.attachTo s l with
       | some a => t.place l.who c l.src a
       | none => t.finishLink l
@@ -1440,6 +1444,22 @@ def State.pendulum (s : State) (hs : List (Nat × Bool)) (up : Option (Nat × Bo
         some (t.openWindow (.special s.nextId))
       else none
 
+/-- **把灵摆怪兽卡发动到灵摆区**（`Action.scale`）：自己的第 `i` 张手卡是灵摆怪兽卡，在自己的主要阶段、
+开放状态下（见 `State.stepMain`），灵摆区（`Player.pzone`）不到两张，这回合能发动这个卡名的卡（`Player.locked`）
+的话，当作魔法卡发动：卡离开手卡，加入连锁（咒文速度 1，没有效果，`Effect.nothing`），打开响应窗口，
+优先权交给对手（「魔法卡发动时」的卡可以连锁）。结算之后这张卡表侧表示放在魔法与陷阱区（`State.settle`），
+就是在灵摆区了；发动被无效的话被破坏，送去墓地（不加入额外卡组：`State.skipLink`） -/
+def State.activateScale (s : State) (i : Nat) : Option State :=
+  match s.me.hand[i]? with
+  | some c =>
+    if s.isMain && c.isPendulum && decide (s.me.pzone.length < 2) && !s.me.locked.contains c.name then
+      let link : Link := { who := .mine, card := some c, effect := .nothing, speed := 1, isTrap := false,
+                           ref := none }
+      some { s.modifyPlayer .mine (fun p => { p with hand := p.hand.eraseIdx i }) with
+             chain := link :: s.chain, window := some .activation, priority := .opp, passes := 0 }
+    else none
+  | none => none
+
 /-! ## 改变表示形式 -/
 
 def Position.flip : Position → Position
@@ -1774,6 +1794,7 @@ def State.turnAction (s : State) : Action → Option State
   | .ignite i ts t => s.ignite i ts t
   | .extraSummon i ts d z => s.extraSummon i ts d z
   | .pendulum hs up => s.pendulum hs up
+  | .scale i => s.activateScale i
   | _ => none
 
 /-- 没有诱发了的效果时的动作 -/

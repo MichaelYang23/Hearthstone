@@ -1156,6 +1156,32 @@ theorem State.pendulum_ctl {s x : State} {hs : List (Nat × Bool)} {up : Option 
         simp [State.openWindow, State.modifyPlayer]
       · contradiction
 
+/-- **把灵摆怪兽卡发动到灵摆区**：第 `i` 张手卡是灵摆怪兽卡，在主要阶段，灵摆区不到两张，这回合能发动这个卡名的卡；
+之后这张卡离开手卡，作为魔法卡的发动（咒文速度 1，没有效果）加入连锁，打开响应窗口，优先权交给对手 -/
+theorem State.activateScale_spec {s x : State} {i : Nat} (h : s.activateScale i = some x) :
+    ∃ c, s.me.hand[i]? = some c ∧ c.isPendulum = true ∧ s.isMain = true ∧ s.me.pzone.length < 2 ∧
+      s.me.locked.contains c.name = false ∧
+      x = { s.modifyPlayer .mine (fun p => { p with hand := p.hand.eraseIdx i }) with
+            chain := { who := .mine, card := some c, effect := .nothing, speed := 1, isTrap := false,
+                       ref := none } :: s.chain,
+            window := some .activation, priority := .opp, passes := 0 } := by
+  unfold State.activateScale at h
+  cases hc : s.me.hand[i]? with
+  | none => simp [hc] at h
+  | some c =>
+    rw [hc] at h
+    simp only at h
+    split at h
+    · rename_i hok
+      simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at hok
+      simp only [Option.some.injEq] at h
+      exact ⟨c, rfl, hok.1.1.2, hok.1.1.1, hok.1.2, hok.2, h.symm⟩
+    · contradiction
+
+theorem State.activateScale_keeps {s x : State} {i : Nat} (h : s.activateScale i = some x) : s.Keeps x := by
+  obtain ⟨c, -, -, -, -, -, rfl⟩ := State.activateScale_spec h
+  exact ⟨rfl, Or.inl rfl, rfl, id, id, id⟩
+
 theorem State.changePosition_keeps {s x : State} {i : Nat} (h : s.changePosition i = some x) :
     s.Keeps x := by
   unfold State.changePosition at h
@@ -1377,6 +1403,9 @@ theorem State.step_facts {s s' : State} {a : Action} (h : s.step a = some s') : 
   | pendulum hs up =>
     obtain ⟨-, -, -, hc⟩ := State.stepCore_turn hc rfl
     exact (State.pendulum_keeps hc).2.facts rfl rfl
+  | scale i =>
+    obtain ⟨-, -, -, hc⟩ := State.stepCore_turn hc rfl
+    exact (State.activateScale_keeps hc).facts rfl rfl
 
 /-! ## 规则定理：对任何合法的动作序列（双方的动作交替出现）都成立 -/
 
@@ -1808,10 +1837,11 @@ theorem State.activateFrom_WF {s x : State} {fromHand : Bool} {i : Nat} {t : Opt
 
 /-- 回合玩家的动作不改变连锁；之后没有响应窗口的话，优先权也不变，并且没有要处理的诱发效果 -/
 theorem State.turnAction_ctl {s x : State} {a : Action} (hp : s.pending = []) (h : s.turnAction a = some x)
-    (hi : ∀ i ts t, a ≠ .ignite i ts t) :
+    (hi : ∀ i ts t, a ≠ .ignite i ts t) (hsc : ∀ i, a ≠ .scale i) :
     x.chain = s.chain ∧ (x.window = none → x.priority = s.priority ∧ x.hasPending = false) := by
   cases a with
   | ignite i ts t => exact absurd rfl (hi i ts t)
+  | scale i => exact absurd rfl (hsc i)
   | extraSummon i ts d =>
     obtain ⟨-, t, m, _, hf, -, rfl⟩ := State.extraSummon_post h
     exact ⟨hf.chain, fun hw => by simp [State.openWindow] at hw⟩
@@ -1890,6 +1920,9 @@ theorem State.turnAction_resolving {s x : State} {a : Action} (h : s.turnAction 
     obtain ⟨-, t, m, _, hf, -, rfl⟩ := State.extraSummon_post h
     exact hf.resolving
   | pendulum hs up => exact (State.pendulum_ctl (s := s) h).2.2.1
+  | scale i =>
+    obtain ⟨c, -, -, -, -, -, rfl⟩ := State.activateScale_spec h
+    rfl
   | summon i ts | set i ts =>
     simp only [State.turnAction, State.normalSummon] at h
     split at h
@@ -2062,13 +2095,27 @@ theorem State.step_WF {s s' : State} {a : Action} (hs : s.WF) (h : s.step a = so
         rw [hl, List.mem_singleton] at hl'
         rw [hl']; exact hsp
       · contradiction
+    | scale i =>
+      simp only [State.stepMain] at hc
+      split at hc
+      · rename_i ho
+        simp only [Bool.and_eq_true, beq_iff_eq, State.isOpen, Option.isNone_iff_eq_none] at ho
+        obtain ⟨hch, -, -⟩ := hs.idle ho.1
+        simp only [State.turnAction] at hc
+        obtain ⟨c, -, -, -, -, -, rfl⟩ := State.activateScale_spec hc
+        refine ⟨fun h => by simp at h, by rw [hch]; exact List.pairwise_singleton _ _, ?_,
+          fun _ h => absurd hp h, fun _ => rfl⟩
+        intro l' hl' ht
+        rw [hch, List.mem_singleton] at hl'
+        rw [hl'] at ht; simp at ht
+      · contradiction
     | _ =>
       simp only [State.stepMain] at hc
       split at hc
       · rename_i ho
         simp only [Bool.and_eq_true, beq_iff_eq, State.isOpen, Option.isNone_iff_eq_none] at ho
         obtain ⟨hch, hpr, -⟩ := hs.idle ho.1
-        obtain ⟨h1, h2⟩ := State.turnAction_ctl hp hc (by intro _ _ _ h; cases h)
+        obtain ⟨h1, h2⟩ := State.turnAction_ctl hp hc (by intro _ _ _ h; cases h) (by intro _ h; cases h)
         have h4 := State.turnAction_resolving hc
         refine ⟨fun hw => ⟨h1.trans hch, (h2 hw).1.trans hpr, (h2 hw).2⟩, by rw [h1, hch]; exact List.Pairwise.nil,
           by rw [h1, hch]; simp, fun _ _ => by rw [h1, hch]; simp, fun h => by rw [h4, hr] at h; contradiction⟩
@@ -4809,5 +4856,81 @@ theorem Oath.forbids_exceptPendulum {o : Oath} (hn : o.noSpecial = true) (hx : o
 
 /-- 从额外卡组的灵摆召唤算作从额外卡组特殊召唤，从手卡的不算 -/
 theorem SpHow.fromExtra_pendulum (e : Bool) : (SpHow.pendulum e).fromExtra = e := rfl
+
+/-! ## 把灵摆怪兽卡发动到灵摆区 -/
+
+/-- **灵摆区最多两张**：灵摆区已经有两张卡的话，不能再把灵摆怪兽卡发动到灵摆区 -/
+theorem State.activateScale_full {s : State} (h : 2 ≤ s.me.pzone.length) (i : Nat) : s.activateScale i = none := by
+  unfold State.activateScale
+  split
+  · rw [ite_eq_right]
+    simp only [Bool.and_eq_true, decide_eq_true_eq]
+    rintro ⟨⟨-, hl⟩, -⟩
+    omega
+  · rfl
+
+/-- **发动到灵摆区的条件**：那张手卡是灵摆怪兽卡，在主要阶段，灵摆区不到两张，这回合能发动这个卡名的卡
+（开放状态、回合玩家有优先权见 `State.step_scale`） -/
+theorem State.activateScale_isSome {s : State} {i : Nat} :
+    (s.activateScale i).isSome = true ↔ ∃ c, s.me.hand[i]? = some c ∧ c.isPendulum = true ∧ s.isMain = true ∧
+      s.me.pzone.length < 2 ∧ s.me.locked.contains c.name = false := by
+  constructor
+  · intro h
+    cases hx : s.activateScale i with
+    | none => rw [hx] at h; contradiction
+    | some x =>
+      obtain ⟨c, h1, h2, h3, h4, h5, -⟩ := State.activateScale_spec hx
+      exact ⟨c, h1, h2, h3, h4, h5⟩
+  · rintro ⟨c, h1, h2, h3, h4, h5⟩
+    simp only [List.contains_eq_any_beq, List.any_eq_false, beq_iff_eq] at h5
+    simp [State.activateScale, h1, h2, h3, h4]
+    exact fun h => h5 _ h rfl
+
+/-- **发动到灵摆区是魔法卡的发动**：之后对手可以用「魔法卡发动时」「对方发动魔法卡时」「对方发动魔法陷阱卡时」的卡
+连锁，「陷阱卡发动时」的卡不行 -/
+theorem State.activateScale_spell {s x : State} {i : Nat} (h : s.activateScale i = some x) :
+    x.triggerOk .opp .spellActivated = true ∧ x.triggerOk .opp .oppSpell = true ∧
+      x.triggerOk .opp .oppSpellTrap = true ∧ x.triggerOk .opp .oppTrap = false ∧
+      x.triggerOk .opp .trapActivated = false := by
+  obtain ⟨c, -, -, -, -, -, rfl⟩ := State.activateScale_spec h
+  simp [State.triggerOk]
+
+/-- **只能在开放状态下发动到灵摆区**：没有响应窗口（所以也没有连锁），回合玩家有优先权，没有要处理的诱发效果；
+对手不能这样发动，也不能作为连锁 2 以上发动 -/
+theorem State.step_scale {s x : State} {i : Nat} (h : s.step (.scale i) = some x) :
+    s.window = none ∧ s.priority = .mine ∧ s.pending = [] ∧ s.activateScale i = some x := by
+  obtain ⟨h1, h2, h3, h4⟩ := State.stepCore_turn (State.step_core h) rfl
+  exact ⟨h2, h3, h1, by simpa [State.turnAction] using h4⟩
+
+/-- **发动到灵摆区的结算**：没有被无效的话，结算之后这张卡表侧表示在自己的灵摆区（加在最后），
+不送去墓地，也不加入额外卡组 -/
+theorem State.resolveBody_scale {s : State} {neg : List Nat} {pos : Nat} {l : Link} {c : Card}
+    (hw : l.who = .mine) (hc : l.card = some c) (hp : c.isPendulum = true) (he : l.effect = .nothing)
+    (hr : l.ref = none) (ht : l.trig = none) (hg : s.gameOver = false) (hn : pos ∉ neg) :
+    (s.resolveBody neg pos l).1.me.pzone = s.me.pzone ++ [c] ∧
+      (s.resolveBody neg pos l).1.me.grave = s.me.grave ∧
+      (s.resolveBody neg pos l).1.me.extraUp = s.me.extraUp := by
+  obtain ⟨who, card, effect, speed, isTrap, ref, src, trig, after, mon, onSummon, oath⟩ := l
+  simp only at hw hc he hr ht
+  subst hw hc he hr ht
+  have hk : c.kind.isField = false := by
+    unfold Card.isPendulum at hp; unfold CardKind.isField; split at hp <;> simp_all
+  simp only [State.resolveBody, hg, hn, decide_false, Bool.or_self, Bool.false_eq_true, ↓reduceIte,
+    State.resolve, State.settle, State.attachTo, hp, Bool.or_true, State.place, hk, State.lift, State.unlift,
+    Link.ownOath]
+  by_cases hsp : c.oath.spSelf = true ∧ c.oath ∈ s.me.oaths <;>
+    simp [hsp, State.modifyPlayer, State.player, Player.pzone, hp]
+
+/-- **发动到灵摆区被无效**：这张卡还在连锁上，不算场上的卡，所以被破坏之后送去墓地，不加入额外卡组
+（是灵摆怪兽卡也一样）；灵摆区（魔法与陷阱区）不变 -/
+theorem State.resolveBody_scale_negated {s : State} {neg : List Nat} {pos : Nat} {l : Link} {c : Card}
+    (hw : l.who = .mine) (hc : l.card = some c) (_hp : c.isPendulum = true) (hn : pos ∈ neg) :
+    (s.resolveBody neg pos l).1.me.grave = s.me.grave ++ [c] ∧
+      (s.resolveBody neg pos l).1.me.extraUp = s.me.extraUp ∧
+      (s.resolveBody neg pos l).1.me.spellTraps = s.me.spellTraps := by
+  obtain ⟨who, card, effect, speed, isTrap, ref, src, trig, after, mon, onSummon, oath⟩ := l
+  simp only at hw hc
+  subst hw hc
+  simp [State.resolveBody, hn, State.skipLink, State.modifyPlayer]
 
 end YuGiOh
