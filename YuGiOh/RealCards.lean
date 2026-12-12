@@ -11,12 +11,12 @@ import YuGiOh.Basic
 * 通常怪兽（灵摆怪兽只收录没有灵摆效果的）：691 张；
 * 效果只有贯穿、直接攻击、两次攻击、按对方场上·墓地的怪兽上升攻击力这几种能力的效果怪兽：21 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
 * 手坑（效果是从手卡丢弃发动的一个诱发即时效果）：2 张；
-* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：61 张（反转效果、召唤成功时、被战斗破坏时、从场上送去墓地时）；
-* 效果是一个起动效果（`IgnAbility`）的效果怪兽：22 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……）；
+* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：67 张（反转效果、召唤成功时、被战斗破坏时、从场上送去墓地时）；
+* 效果是一个起动效果（`IgnAbility`）的效果怪兽：23 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……）；
 * 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：8 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
-* 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：71 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
-* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：109 张（通常、速攻、永续、装备、场地魔法）；
-* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：26 张（通常、反击、永续陷阱）。
+* 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：72 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
+* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：125 张（通常、速攻、永续、装备、场地魔法）；
+* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：27 张（通常、反击、永续陷阱）。
 
 手坑、诱发效果、起动效果、诱发即时效果、魔法和陷阱要求英文效果文本**整段**符合一个模板（比如「Draw 2 cards.」）。
 每张卡的标识符由英文名转成驼峰式，`name` 字段是中文名。完整的统计见 `data/yugioh/COVERAGE.md`。
@@ -2936,6 +2936,14 @@ You can Tribute this card, then target 1 Spell/Trap Card on the field; destroy t
 def deepSweeper : Card :=
   { name := "深海清道鲎", kind := .monster { level := 4, atk := 1600, dfn := 1300, race := .fish, attr := .water, ignition := some { effect := .trig .destroySpellTrap, cost := .self } } }
 
+/-- 入魔鲸人（Evilswarm Ketos）· 暗属性 · 水族 · 4 星 · 攻 1750 / 守 1050 · 效果怪兽 · 密码 40921545 · 起动效果
+
+把这张卡解放发动。选择对方场上存在的1张魔法·陷阱卡破坏。
+
+You can Tribute this card, then target 1 Spell/Trap Card your opponent controls; destroy that target. -/
+def evilswarmKetos : Card :=
+  { name := "入魔鲸人", kind := .monster { level := 4, atk := 1750, dfn := 1050, race := .aqua, attr := .dark, ignition := some { effect := .trig (.destroyCard { monsters := false, side := some .opp }), cost := .self } }, series := ["lswarm"] }
+
 /-- 入魔鬼灯人（Evilswarm O'lantern）· 暗属性 · 炎族 · 4 星 · 攻 1650 / 守 1250 · 效果怪兽 · 密码 72429240 · 起动效果
 
 把这张卡解放发动。选择对方场上表侧表示存在的1只怪兽破坏。
@@ -3227,6 +3235,22 @@ When this card is destroyed by battle and sent to the GY: You can add 1 Insect m
 def gokipon : Card :=
   { name := "蟑螂宝宝", kind := .monster { level := 2, atk := 800, dfn := 800, race := .insect, attr := .earth, trigger := some { when := .battleDestroyed, effect := .search { races := [.insect], maxAtk := some 1500 } false, optional := true, canMiss := true } } }
 
+/-- 地帝 格兰玛格（Granmarg the Rock Monarch）· 地属性 · 岩石族 · 6 星 · 攻 2400 / 守 1000 · 效果怪兽 · 密码 60229110 · 诱发效果（通常召唤成功时）
+
+①：这张卡上级召唤成功的场合，以场上盖放的1张卡为对象发动。盖放的那张卡破坏。
+
+If this card is Tribute Summoned: Target 1 Set card on the field; destroy that target. -/
+def granmargTheRockMonarch : Card :=
+  { name := "地帝 格兰玛格", kind := .monster { level := 6, atk := 2400, dfn := 1000, race := .rock, attr := .earth, trigger := some { when := (.summoned false), effect := .destroyCard { faceUp := false } } }, series := ["Monarch"] }
+
+/-- 墓场蠕动者（Grave Squirmer）· 暗属性 · 恶魔族 · 1 星 · 攻 0 / 守 0 · 效果怪兽 · 密码 48343627 · 诱发效果（被战斗破坏送去墓地时）
+
+①：这张卡被战斗破坏送去墓地的场合，以场上1张卡为对象发动。那张卡破坏。
+
+If this card is destroyed by battle and sent to the GY: Target 1 card on the field; destroy that target. -/
+def graveSquirmer : Card :=
+  { name := "墓场蠕动者", kind := .monster { level := 1, atk := 0, dfn := 0, race := .fiend, attr := .dark, trigger := some { when := .battleDestroyed, effect := .destroyCard {} } } }
+
 /-- 守墓的侦察者（Gravekeeper's Spy）· 暗属性 · 魔法师族 · 4 星 · 攻 1200 / 守 2000 · 效果怪兽 · 密码 24317029 · 诱发效果（反转）
 
 反转：从自己的卡组中特殊召唤1张攻击力1500以下名称中带有「守墓」的怪兽卡。
@@ -3259,6 +3283,14 @@ def guerillaKite : Card :=
 When this card is destroyed by battle and sent to the GY: You can Special Summon 1 Insect monster with 1500 or less ATK from your Deck. -/
 def howlingInsect : Card :=
   { name := "共鸣虫", kind := .monster { level := 3, atk := 1200, dfn := 1300, race := .insect, attr := .earth, trigger := some { when := .battleDestroyed, effect := .summonCard .deck { races := [.insect], maxAtk := some 1500 } none, optional := true, canMiss := true } } }
+
+/-- 魔装战士 水龟（Hydrotortoise, the Empowered Warrior）· 水属性 · 战士族 · 3 星 · 攻 1400 / 守 900 · 效果怪兽 · 密码 82176812 · 诱发效果（反转）
+
+①：这张卡反转的场合，以对方场上1张魔法·陷阱卡为对象发动。那张卡破坏。
+
+FLIP: Target 1 Spell/Trap Card your opponent controls; destroy it. -/
+def hydrotortoiseTheEmpoweredWarrior : Card :=
+  { name := "魔装战士 水龟", kind := .monster { level := 3, atk := 1400, dfn := 900, race := .warrior, attr := .water, trigger := some { when := .flip, effect := .destroyCard { monsters := false, side := some .opp } } }, series := ["Empower", "Empowered Warrior"] }
 
 /-- 名工 虎铁（Iron Blacksmith Kotetsu）· 炎属性 · 兽战士族 · 2 星 · 攻 500 / 守 500 · 效果怪兽 · 密码 73431236 · 诱发效果（反转）
 
@@ -3307,6 +3339,14 @@ def motherGrizzly : Card :=
 When this card is destroyed by battle and sent to the GY: You can Special Summon 1 DARK monster with 1500 or less ATK from your Deck in Attack Position. -/
 def mysticTomato : Card :=
   { name := "杀人番茄", kind := .monster { level := 4, atk := 1400, dfn := 1100, race := .plant, attr := .dark, trigger := some { when := .battleDestroyed, effect := .summonCard .deck { attrs := [.dark], maxAtk := some 1500 } (some .attack), optional := true, canMiss := true } }, series := ["Attribute Summoner"] }
+
+/-- 阴间领路人（Newdoria）· 暗属性 · 恶魔族 · 4 星 · 攻 1200 / 守 800 · 效果怪兽 · 密码 4335645 · 诱发效果（被战斗破坏送去墓地时）
+
+①：这张卡被战斗破坏送去墓地的场合，以场上1只怪兽为对象发动。那只怪兽破坏。
+
+If this card is destroyed by battle and sent to the GY: Target 1 monster on the field; destroy that target. -/
+def newdoria : Card :=
+  { name := "阴间领路人", kind := .monster { level := 4, atk := 1200, dfn := 800, race := .fiend, attr := .dark, trigger := some { when := .battleDestroyed, effect := .destroyMonster { faceDown := true } } } }
 
 /-- 迅捷河狸（Nimble Beaver）· 水属性 · 兽族 · 2 星 · 攻 400 / 守 100 · 效果怪兽 · 密码 68353324 · 诱发效果（通常召唤成功时）
 
@@ -3412,6 +3452,14 @@ def shiensFootsoldier : Card :=
 When this card is destroyed by battle and sent to the GY: You can Special Summon 1 LIGHT monster with 1500 or less ATK from your Deck in Attack Position. -/
 def shiningAngel : Card :=
   { name := "光辉天使", kind := .monster { level := 4, atk := 1400, dfn := 800, race := .fairy, attr := .light, trigger := some { when := .battleDestroyed, effect := .summonCard .deck { attrs := [.light], maxAtk := some 1500 } (some .attack), optional := true, canMiss := true } }, series := ["Attribute Summoner"] }
+
+/-- 雪人食人怪（Snowman Eater）· 水属性 · 水族 · 3 星 · 攻 0 / 守 1900 · 效果怪兽 · 密码 91133740 · 诱发效果（反转）
+
+这张卡反转时，选择场上表侧表示存在的1只怪兽破坏。
+
+If this card is flipped face-up: Target 1 face-up monster on the field; destroy that target. -/
+def snowmanEater : Card :=
+  { name := "雪人食人怪", kind := .monster { level := 3, atk := 0, dfn := 1900, race := .aqua, attr := .water, trigger := some { when := .flip, effect := .destroyCard { spellTraps := false, faceDown := false } } } }
 
 /-- 光天使 天翼（Star Seraph Scout）· 光属性 · 天使族 · 4 星 · 攻 1200 / 守 1800 · 效果怪兽 · 密码 8875971 · 诱发效果（通常召唤成功时）
 
@@ -3525,6 +3573,14 @@ def wormCartaros : Card :=
 When this card is destroyed by battle and sent to the GY: You can Special Summon 1 Level 4 or lower "X-Saber" monster from your Deck. -/
 def xXSaberEmmersblade : Card :=
   { name := "XX-剑士 埃默斯布莱德", kind := .monster { level := 3, atk := 1300, dfn := 800, race := .insect, attr := .earth, trigger := some { when := .battleDestroyed, effect := .summonCard .deck { series := some "X-Saber", maxLevel := 4 } none, optional := true, canMiss := true } }, series := ["Saber", "X-Saber", "XX-Saber"] }
+
+/-- 雷帝 扎博尔格（Zaborg the Thunder Monarch）· 光属性 · 雷族 · 5 星 · 攻 2400 / 守 1000 · 效果怪兽 · 密码 51945556 · 诱发效果（通常召唤成功时）
+
+①：这张卡上级召唤成功的场合，以场上1只怪兽为对象发动。那只怪兽破坏。
+
+If this card is Tribute Summoned: Target 1 monster on the field; destroy that target. -/
+def zaborgTheThunderMonarch : Card :=
+  { name := "雷帝 扎博尔格", kind := .monster { level := 5, atk := 2400, dfn := 1000, race := .thunder, attr := .light, trigger := some { when := (.summoned false), effect := .destroyMonster { faceDown := true } } }, series := ["Monarch"] }
 
 /-- 栗子球（Kuriboh）· 暗属性 · 恶魔族 · 1 星 · 攻 300 / 守 200 · 效果怪兽 · 密码 40640057 · 手坑
 
@@ -4194,6 +4250,16 @@ When this card is destroyed by battle and sent to the Graveyard, you can Special
 def vortexTheWhirlwind : Card :=
   { name := "旋风之沃泰克斯", kind := .monster { level := 5, atk := 2100, dfn := 700, race := .wingedBeast, attr := .wind, trigger := some { when := .battleDestroyed, effect := .summonCard .deck { races := [.wingedBeast], maxLevel := 4 } none, optional := true, canMiss := true }, extra := some (.synchro {} { races := [.wingedBeast] } true) } }
 
+/-- 终焉守护者 阿德琉斯（Adreus, Keeper of Armageddon）· 暗属性 · 恶魔族 · 5 阶 · 攻 2600 / 守 1700 · 超量怪兽 · 效果怪兽 · 密码 94119480 · 起动效果
+
+5星怪兽×2
+①：1回合1次，把这张卡1个超量素材取除，以对方场上1张表侧表示卡为对象才能发动。那张卡破坏。
+
+2 Level 5 monsters
+Once per turn: You can detach 1 material from this card, then target 1 face-up card your opponent controls; destroy it. -/
+def adreusKeeperOfArmageddon : Card :=
+  { name := "终焉守护者 阿德琉斯", kind := .monster { level := 0, atk := 2600, dfn := 1700, race := .fiend, attr := .dark, ignition := some { effect := .trig (.destroyCard { side := some .opp, faceDown := false }), cost := .detach 1, once := true }, extra := some (.xyz 5 5 2 false {}) }, series := ["Keeper"] }
+
 /-- 妖精啦啦队少女（Fairy Cheer Girl）· 光属性 · 天使族 · 4 阶 · 攻 1900 / 守 1500 · 超量怪兽 · 效果怪兽 · 密码 51960178 · 起动效果
 
 天使族4星怪兽×2
@@ -4305,6 +4371,14 @@ If you control no monsters: Special Summon 1 Level 4 or lower "Melodious" monste
 def c1stMovementSolo : Card :=
   { name := "独奏的第1乐章", kind := .spell .normal (.summonCard .handOrDeck { series := some "Melodious", maxLevel := 4 } none), once := true, oath := { noSpecial := true, spExcept := some { series := some "Melodious" } }, ifNoMonsters := true }
 
+/-- 酸性风暴（Acid Rain）· 通常魔法 · 密码 21323861
+
+场上表侧表示存在的机械族怪兽全部破坏。
+
+Destroy all Machine monsters on the field. -/
+def acidRain : Card :=
+  { name := "酸性风暴", kind := .spell .normal (.destroyMonsters true true { races := [.machine] }), series := ["Type Destroyer"] }
+
 /-- 酸雨（Acidic Downpour）· 场地魔法 · 密码 35956022
 
 全部地属性怪兽的攻击力下降500，守备力上升400。
@@ -4387,6 +4461,14 @@ A Spellcaster-Type monster equipped with this card increases its ATK and DEF by 
 def bookOfSecretArts : Card :=
   { name := "秘术之书", kind := .spell .equip (.attach { races := [.spellcaster] }) (auras := [.stats {} 300 0 300 0]), series := ["Type Booster"] }
 
+/-- 神之息吹（Breath of Light）· 通常魔法 · 密码 20101223
+
+场上表侧表示存在的岩石族怪兽全部破坏。
+
+Destroy all face-up Rock-Type monsters on the field. -/
+def breathOfLight : Card :=
+  { name := "神之息吹", kind := .spell .normal (.destroyMonsters true true { races := [.rock] }), series := ["Type Destroyer"] }
+
 /-- 折断的竹光（Broken Bamboo Sword）· 装备魔法 · 密码 41587307
 
 ①：装备怪兽的攻击力上升0。
@@ -4419,6 +4501,14 @@ Pay 1000 LP, then target 1 Spell/Trap on the field; banish it. -/
 def cosmicCyclone : Card :=
   { name := "宇宙旋风", kind := .spell .quick (.removeSpellTrap true) (cost := .payLP 1000), series := ["Cyclone"] }
 
+/-- 黑·魔·导·爆·裂·破（Dark Burning Attack）· 通常魔法 · 密码 49702428
+
+①：自己场上有「黑魔术少女」怪兽存在的场合才能发动。对方场上的表侧表示怪兽全部破坏。
+
+If you control a "Dark Magician Girl" monster: Destroy all face-up monsters your opponent controls. -/
+def darkBurningAttack : Card :=
+  { name := "黑·魔·导·爆·裂·破", kind := .spell .normal (.destroyMonsters false true {}), series := ["Signature move"], ifControl := some { series := some "Dark Magician Girl" } }
+
 /-- 暗能量（Dark Energy）· 装备魔法 · 密码 4614116
 
 恶魔族怪兽才能装备。
@@ -4435,6 +4525,14 @@ def darkEnergy : Card :=
 Destroy all monsters on the field. -/
 def darkHole : Card :=
   { name := "黑洞", kind := .spell .normal (.destroyMonsters true true), series := ["Hole"] }
+
+/-- 黑·魔·导（Dark Magic Attack）· 通常魔法 · 密码 2314238
+
+①：自己场上有「黑魔术师」存在的场合才能发动。对方场上的魔法·陷阱卡全部破坏。
+
+If you control "Dark Magician": Destroy all Spells and Traps your opponent controls. -/
+def darkMagicAttack : Card :=
+  { name := "黑·魔·导", kind := .spell .normal (.destroySpellTraps false true), series := ["Signature move"], ifControl := some { name := some "黑魔术师" } }
 
 /-- 黑魔术的帷幕（Dark Magic Veil）· 通常魔法 · 密码 82404868
 
@@ -4467,6 +4565,14 @@ def dragonTreasure : Card :=
 Add 1 "Elemental HERO" monster from your Deck to your hand. -/
 def eEmergencyCall : Card :=
   { name := "E-紧急呼唤", kind := .spell .normal (.search { series := some "Elemental HERO" } false false) }
+
+/-- 地缚旋风（Earthbound Whirlwind）· 通常魔法 · 密码 96907086
+
+自己场上有名字带有「地缚神」的怪兽表侧表示存在的场合才能发动。对方场上存在的魔法·陷阱卡全部破坏。
+
+If you control an "Earthbound Immortal" monster: Destroy all Spells and Traps your opponent controls. -/
+def earthboundWhirlwind : Card :=
+  { name := "地缚旋风", kind := .spell .normal (.destroySpellTraps false true), series := ["Earthbound"], ifControl := some { series := some "Earthbound Immortal" } }
 
 /-- 与神之假身的接触（El Shaddoll Fusion）· 速攻魔法 · 密码 6417578
 
@@ -4508,6 +4614,30 @@ def emblemOfDragonDestroyer : Card :=
 Special Summon 1 Level 3 or lower Psychic monster from your hand or Deck, but banish it during the End Phase of this turn. -/
 def emergencyTeleport : Card :=
   { name := "紧急瞬间移动", kind := .spell .quick (.summonCard .handOrDeck { races := [.psychic], maxLevel := 3 } none), series := ["Teleport"] }
+
+/-- 尖刺神的杀虫剂（Eradicating Aerosol）· 通常魔法 · 密码 94716515
+
+场上表侧表示存在的昆虫族怪兽全部破坏。
+
+Destroy all Insect monsters on the field. -/
+def eradicatingAerosol : Card :=
+  { name := "尖刺神的杀虫剂", kind := .spell .normal (.destroyMonsters true true { races := [.insect] }), series := ["Type Destroyer"] }
+
+/-- 永远的渴水（Eternal Drought）· 通常魔法 · 密码 56606928
+
+场上表侧表示存在的鱼族怪兽全部破坏。
+
+Destroy all face-up Fish-Type monsters on the field. -/
+def eternalDrought : Card :=
+  { name := "永远的渴水", kind := .spell .normal (.destroyMonsters true true { races := [.fish] }), series := ["Type Destroyer"] }
+
+/-- 恶魔祓除（Exile of the Wicked）· 通常魔法 · 密码 26725158
+
+场上的恶魔族怪兽全部破坏。
+
+Destroy all Fiend monsters on the field. -/
+def exileOfTheWicked : Card :=
+  { name := "恶魔祓除", kind := .spell .normal (.destroyMonsters true true { races := [.fiend] }), series := ["Type Destroyer"] }
 
 /-- 流星直击（Fairy Meteor Crush）· 装备魔法 · 密码 97687912
 
@@ -4573,6 +4703,14 @@ def fullmetalfoesFusion : Card :=
 If your opponent controls a monster and you control no monsters: Special Summon 1 "Gagaga" monster from your Deck. You cannot Special Summon any other monsters, except by Xyz Summon, during the turn you activate this card. You can only activate 1 "Gagaga Academy Emergency Network" per turn. -/
 def gagagaAcademyEmergencyNetwork : Card :=
   { name := "我我我学园的紧急联络网", kind := .spell .normal (.summonCard .deck { series := some "Gagaga" } none), series := ["Gagaga"], once := true, oath := { noSpecial := true, spHows := [.xyz], spSelf := true }, ifNoMonsters := true, ifOppMonsters := true }
+
+/-- 我我我电击（Gagagabolt）· 通常魔法 · 密码 17494901
+
+自己场上有名字带有「我我我」的怪兽存在的场合才能发动。选择场上1张卡破坏。
+
+If you control a "Gagaga" monster: Target 1 card on the field; destroy that target. -/
+def gagagabolt : Card :=
+  { name := "我我我电击", kind := .spell .normal (.destroyCard {}), series := ["Gagaga"], ifControl := some { series := some "Gagaga" } }
 
 /-- 大地力量（Gaia Power）· 场地魔法 · 密码 56594520
 
@@ -4703,6 +4841,14 @@ def jurassicWorld : Card :=
 Equip only to an Insect monster. It gains 300 ATK/DEF. -/
 def laserCannonArmor : Card :=
   { name := "镭射炮机甲铠", kind := .spell .equip (.attach { races := [.insect] }) (auras := [.stats {} 300 0 300 0]), series := ["Type Booster"] }
+
+/-- 魔女狩猎（Last Day of Witch）· 通常魔法 · 密码 90330453
+
+场上表侧表示的魔法师族的怪兽全部破坏。
+
+Destroy all Spellcaster monsters on the field. -/
+def lastDayOfWitch : Card :=
+  { name := "魔女狩猎", kind := .spell .normal (.destroyMonsters true true { races := [.spellcaster] }), series := ["Type Destroyer"] }
 
 /-- 传说之剑（Legendary Sword）· 装备魔法 · 密码 61854111
 
@@ -4971,6 +5117,14 @@ Equip only to a FIRE monster. It gains 700 ATK. -/
 def salamandra : Card :=
   { name := "飞龙炎", kind := .spell .equip (.attach { attrs := [.fire] }) (auras := [.stats {} 700 0 0 0]), series := ["Salamandra"] }
 
+/-- 深红狱防术（Scarlet Security）· 通常魔法 · 密码 50215517
+
+自己场上有「红莲魔龙」表侧表示存在的场合才能发动。对方场上存在的魔法·陷阱卡全部破坏。
+
+If you control a "Red Dragon Archfiend": Destroy all Spell and Trap Cards your opponent controls. -/
+def scarletSecurity : Card :=
+  { name := "深红狱防术", kind := .spell .normal (.destroySpellTraps false true), ifControl := some { name := some "红莲魔龙" } }
+
 /-- 假种子（Seed of Deception）· 速攻魔法 · 密码 18752938
 
 从手卡把1只2星以下的植物族怪兽特殊召唤。
@@ -5110,6 +5264,14 @@ Target 1 Warrior monster in your GY; add that target to your hand. -/
 def theWarriorReturningAlive : Card :=
   { name := "战士生还", kind := .spell .normal (.recover { races := [.warrior] }) }
 
+/-- 千把刀（Thousand Knives）· 通常魔法 · 密码 63391643
+
+①：自己场上有「黑魔术师」存在的场合，以对方场上1只怪兽为对象才能发动。那只对方怪兽破坏。
+
+If you control "Dark Magician": Target 1 monster your opponent controls; destroy that target. -/
+def thousandKnives : Card :=
+  { name := "千把刀", kind := .spell .normal (.destroyMonster { side := some .opp, faceDown := true }), ifControl := some { name := some "黑魔术师" } }
+
 /-- 卡通目录（Toon Table of Contents）· 通常魔法 · 密码 89997728
 
 ①：从卡组把1张「卡通」卡加入手卡。
@@ -5125,6 +5287,22 @@ def toonTableOfContents : Card :=
 Inflict 1000 points of damage to your opponent's Life Points and 500 points of damage to your Life Points. -/
 def tremendousFire : Card :=
   { name := "火炎地狱", kind := .spell .normal (.damage 1000 500) }
+
+/-- 对死者的供奉（Tribute to The Doomed）· 通常魔法 · 密码 79759861
+
+①：丢弃1张手卡，以场上1只怪兽为对象才能发动。那只怪兽破坏。
+
+Discard 1 card, then target 1 monster on the field; destroy it. -/
+def tributeToTheDoomed : Card :=
+  { name := "对死者的供奉", kind := .spell .normal (.destroyMonster { faceDown := true }) (cost := .discard 1) }
+
+/-- 龙卷（Twister）· 速攻魔法 · 密码 45939841
+
+支付500基本分才能发动。选择场上表侧表示存在的1张魔法·陷阱卡破坏。
+
+Pay 500 LP, then target 1 face-up Spell/Trap on the field; destroy that target. -/
+def twister : Card :=
+  { name := "龙卷", kind := .spell .quick (.destroyCard { monsters := false, faceDown := false }) (cost := .payLP 500), series := ["Cyclone"] }
 
 /-- 海（Umi）· 场地魔法 · 密码 22702055
 
@@ -5142,6 +5320,14 @@ Increase the ATK of all WATER monsters by 500 points and decrease their DEF by 4
 def umiiruka : Card :=
   { name := "水世界", kind := .spell .field .nothing (auras := [.stats { attrs := [.water] } 500 0 0 400]), series := ["Attribute Booster"] }
 
+/-- 难以接受的结果（Unacceptable Result）· 速攻魔法 · 密码 4072687
+
+①：自己场上有魔法师族怪兽存在的场合才能发动。从手卡把1只「占卜魔女」怪兽特殊召唤。
+
+If you control a Spellcaster monster: Special Summon 1 "Fortune Fairy" monster from your hand. -/
+def unacceptableResult : Card :=
+  { name := "难以接受的结果", kind := .spell .quick (.summonCard .hand { series := some "Fortune Fairy" } none), ifControl := some { races := [.spellcaster] } }
+
 /-- 粗人预料（Unexpected Dai）· 通常魔法 · 密码 911883
 
 ①：自己场上没有怪兽存在的场合才能发动。从卡组把1只4星以下的通常怪兽特殊召唤。
@@ -5157,6 +5343,14 @@ def unexpectedDai : Card :=
 A Plant-Type monster equipped with this card increases its ATK and DEF by 300 points. -/
 def vileGerms : Card :=
   { name := "魔菌", kind := .spell .equip (.attach { races := [.plant] }) (auras := [.stats {} 300 0 300 0]), series := ["Type Booster"] }
+
+/-- 战士抹杀（Warrior Elimination）· 通常魔法 · 密码 90873992
+
+场上表侧表示存在的战士族怪兽全部破坏。
+
+Destroy all Warrior monsters on the field. -/
+def warriorElimination : Card :=
+  { name := "战士抹杀", kind := .spell .normal (.destroyMonsters true true { races := [.warrior] }), series := ["Type Destroyer"] }
 
 /-- 荒野（Wasteland）· 场地魔法 · 密码 23424603
 
@@ -5279,6 +5473,14 @@ def negateAttack : Card :=
 When a monster effect is activated that activates when a monster is Normal Summoned: Negate the activation, and if you do, destroy that monster. -/
 def pullingTheRug : Card :=
   { name := "叠返", kind := .trap .counter .summonEffect (.negateActivation false) }
+
+/-- 雷破（Raigeki Break）· 通常陷阱 · 密码 4178474
+
+①：丢弃1张手卡，以场上1张卡为对象才能发动。那张卡破坏。
+
+Discard 1 card, then target 1 card on the field; destroy it. -/
+def raigekiBreak : Card :=
+  { name := "雷破", kind := .trap .normal .free (.destroyCard {}) (cost := .discard 1), series := ["Raigeki"] }
 
 /-- 无偿交换（Recall）· 反击陷阱 · 密码 96404912
 
@@ -6106,6 +6308,7 @@ def monsters : List Card := [
   catapultTurtle,
   chachakaArcher,
   deepSweeper,
+  evilswarmKetos,
   evilswarmOlantern,
   exiledForce,
   kaibaman,
@@ -6142,16 +6345,20 @@ def monsters : List Card := [
   giantRat,
   gishkiAriel,
   gokipon,
+  granmargTheRockMonarch,
+  graveSquirmer,
   gravekeepersSpy,
   greenTurtleSummoner,
   guerillaKite,
   howlingInsect,
+  hydrotortoiseTheEmpoweredWarrior,
   ironBlacksmithKotetsu,
   manEaterBug,
   maskedDragon,
   mineGolem,
   motherGrizzly,
   mysticTomato,
+  newdoria,
   nimbleBeaver,
   oldVindictiveMagician,
   performapalFriendonkey,
@@ -6165,6 +6372,7 @@ def monsters : List Card := [
   sangan,
   shiensFootsoldier,
   shiningAngel,
+  snowmanEater,
   starSeraphScout,
   testApe,
   tinGoldfish,
@@ -6179,6 +6387,7 @@ def monsters : List Card := [
   wormApocalypse,
   wormCartaros,
   xXSaberEmmersblade,
+  zaborgTheThunderMonarch,
   kuriboh,
   swiftScarecrow,
   bitelon,
@@ -6265,6 +6474,7 @@ def extraMonsters : List Card := [
   naturiaLeodrake,
   scrapArchfiend,
   vortexTheWhirlwind,
+  adreusKeeperOfArmageddon,
   fairyCheerGirl,
   gagagigoTheRisen,
   gauntletLauncher,
@@ -6280,6 +6490,7 @@ def extraMonsters : List Card := [
 /-- 这个文件里的全部魔法卡 -/
 def spells : List Card := [
   c1stMovementSolo,
+  acidRain,
   acidicDownpour,
   ancientGearWorkshop,
   ancientRules,
@@ -6290,21 +6501,28 @@ def spells : List Card := [
   bonfire,
   bookOfMoon,
   bookOfSecretArts,
+  breathOfLight,
   brokenBambooSword,
   burningSpear,
   cardsForBlackFeathers,
   cosmicCyclone,
+  darkBurningAttack,
   darkEnergy,
   darkHole,
+  darkMagicAttack,
   darkMagicVeil,
   dianKetoTheCureMaster,
   dragonTreasure,
   eEmergencyCall,
+  earthboundWhirlwind,
   elShaddollFusion,
   electroWhip,
   elfsLight,
   emblemOfDragonDestroyer,
   emergencyTeleport,
+  eradicatingAerosol,
+  eternalDrought,
+  exileOfTheWicked,
   fairyMeteorCrush,
   finalFlame,
   flashFusion,
@@ -6313,6 +6531,7 @@ def spells : List Card := [
   fossilDig,
   fullmetalfoesFusion,
   gagagaAcademyEmergencyNetwork,
+  gagagabolt,
   gaiaPower,
   gladiatorProvingGround,
   goblinsSecretRemedy,
@@ -6329,6 +6548,7 @@ def spells : List Card := [
   junkPuppet,
   jurassicWorld,
   laserCannonArmor,
+  lastDayOfWitch,
   legendarySword,
   luminousSpark,
   machineConversionFactory,
@@ -6362,6 +6582,7 @@ def spells : List Card := [
   risingAirCurrent,
   rushRecklessly,
   salamandra,
+  scarletSecurity,
   seedOfDeception,
   shiensSmokeSignal,
   shinePalace,
@@ -6379,12 +6600,17 @@ def spells : List Card := [
   swordOfDarkDestruction,
   terraforming,
   theWarriorReturningAlive,
+  thousandKnives,
   toonTableOfContents,
   tremendousFire,
+  tributeToTheDoomed,
+  twister,
   umi,
   umiiruka,
+  unacceptableResult,
   unexpectedDai,
   vileGerms,
+  warriorElimination,
   wasteland,
   yami,
   yellowLusterShield]
@@ -6403,6 +6629,7 @@ def traps : List Card := [
   mirrorForce,
   negateAttack,
   pullingTheRug,
+  raigekiBreak,
   recallCard,
   redEyesSpirit,
   reinforceTruth,

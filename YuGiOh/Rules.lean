@@ -38,8 +38,8 @@ import YuGiOh.Basic
   「不能作超量召唤以外的特殊召唤」）也一样，所以每次特殊召唤都记着方法（`SpHow`）；「不能从额外卡组特殊召唤」
   （`Oath.spExtra`）只管融合、同调、超量、连接召唤；「这张卡的效果以外」（`Oath.spSelf`）的卡（效果）结算时
   暂时去掉这次发动记下的誓约（`State.lift`），结算完了再记回去（`State.unlift`）；
-* 「自己场上没有怪兽（对方场上有怪兽）的场合才能发动」的卡（`Card.ifNoMonsters`、`Card.ifOppMonsters`）
-  只在发动时看（`State.condOk`）；
+* 「自己场上没有怪兽（对方场上有怪兽）的场合才能发动」的卡（`Card.ifNoMonsters`、`Card.ifOppMonsters`）、
+  「自己场上有……的场合才能发动」的卡（`Card.ifControl`）只在发动时看（`State.condOk`）；
 * 怪兽的「这个卡名的效果 1 回合只能使用 1 次」（诱发效果、起动效果、诱发即时效果）在发动时按发动的一方、卡名和
   是哪一种效果记下来（`State.used`），这回合同名的哪一只都不能再发动这个效果；
 * 诱发了的效果在有人能行动之前先处理（`pending`）；「……时，可以……」的效果诱发之后又发生了别的事，
@@ -228,6 +228,14 @@ def Player.noNormal (p : Player) : Bool := p.oaths.any (·.noNormal)
 def MonsterFilter.matches (f : MonsterFilter) (who side : Side) (m : Monster) : Bool :=
   (f.faceDown || m.faceUp) && (f.races.isEmpty || f.races.contains m.spec.race) &&
     (f.attrs.isEmpty || f.attrs.contains m.spec.attr) && decide (f.minLevel ≤ m.spec.level) &&
+    match f.side with
+    | some r => side == (if r == .mine then who else who.other)
+    | none => true
+
+/-- `who` 发动的效果能以 `side` 一方场上表侧表示（`faceUp`）或里侧表示的卡为对象吗（`FieldFilter` 里一方和表示形式的条件；
+怪兽还是魔法陷阱卡另外看） -/
+def FieldFilter.ok (f : FieldFilter) (who side : Side) (faceUp : Bool) : Bool :=
+  (if faceUp then f.faceUp else f.faceDown) &&
     match f.side with
     | some r => side == (if r == .mine then who else who.other)
     | none => true
@@ -480,9 +488,9 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
   | .draw n, _ => s.modifyPlayer who (·.draw n)
   | .gainLP n, _ => s.modifyPlayer who (·.heal n)
   | .damage a b, _ => (s.modifyPlayer foe (·.damage a)).modifyPlayer who (·.damage b)
-  | .destroyMonsters mine opp, _ =>
-    let s := if mine then s.removeMonsters who (fun _ => true) else s
-    if opp then s.removeMonsters foe (fun _ => true) else s
+  | .destroyMonsters mine opp f, _ =>
+    let s := if mine then s.removeMonsters who (f.matches who who) else s
+    if opp then s.removeMonsters foe (f.matches who foe) else s
   | .pump n, some (.monster id) =>
     let f := fun (m : Monster) => if m.faceUp then { m with atkBonus := m.atkBonus + n } else m
     (s.updateMonster .mine id f).updateMonster .opp id f
@@ -545,6 +553,13 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
     | none => s
   | .destroyMonster _, some (.monster id) =>
     (s.removeMonsters .mine (·.id == id)).removeMonsters .opp (·.id == id)
+  | .destroyCard f, some (.monster id) =>
+    -- 结算时还要是对象的条件里的表示形式（盖放的卡被翻开了的话不破坏）
+    let g := fun (m : Monster) => m.id == id && (if m.faceUp then f.faceUp else f.faceDown)
+    (s.removeMonsters .mine g).removeMonsters .opp g
+  | .destroyCard f, some (.spellTrap id) =>
+    let g := fun (c : SetCard) => c.id == id && (if c.faceUp then f.faceUp else f.faceDown)
+    (s.removeSpellTraps .mine g).removeSpellTraps .opp g
   | .summonCard _ _ _, some (.card fromDeck c d) =>
     let p := s.player who
     match c.kind with
@@ -1087,8 +1102,9 @@ def State.refFor (s : State) (who : Side) : Effect → Option Target → Option 
   | .draw n, none => if n ≤ (s.player who).deck.length then some none else none
   | .gainLP _, none => some none
   | .damage _ _, none => some none
-  | .destroyMonsters mine opp, none =>
-    if (mine && !(s.player who).monsters.isEmpty) || (opp && !(s.player who.other).monsters.isEmpty)
+  | .destroyMonsters mine opp f, none =>
+    if (mine && (s.player who).monsters.any (f.matches who who)) ||
+        (opp && (s.player who.other).monsters.any (f.matches who who.other))
     then some none else none
   | .pump _, some (.monster side i) =>
     match (s.player side).monsters[i]? with
@@ -1143,6 +1159,14 @@ def State.refFor (s : State) (who : Side) : Effect → Option Target → Option 
   | .destroyMonster f, some (.monster side i) =>
     match (s.player side).monsters[i]? with
     | some m => if f.matches who side m then some (some (.monster m.id)) else none
+    | none => none
+  | .destroyCard f, some (.monster side i) =>
+    match (s.player side).monsters[i]? with
+    | some m => if f.monsters && f.ok who side m.faceUp then some (some (.monster m.id)) else none
+    | none => none
+  | .destroyCard f, some (.spellTrap side i) =>
+    match (s.player side).spellTraps[i]? with
+    | some c => if f.spellTraps && f.ok who side c.faceUp then some (some (.spellTrap c.id)) else none
     | none => none
   | .summonCard src f pos, none => if s.canChoose who (.summonCard src f pos) then some none else none
   | .search f lock g, none => if s.canChoose who (.search f lock g) then some none else none
@@ -1225,9 +1249,13 @@ def State.oathOk (s : State) (who : Side) (o : Oath) : Bool :=
     (!o.noNormal || !(s.player who).normalSummoned)
 
 /-- `who` 现在满足卡 `c` 的发动条件吗：「自己场上没有怪兽的场合才能发动」（`Card.ifNoMonsters`），
-「对方场上有怪兽的场合才能发动」（`Card.ifOppMonsters`） -/
+「对方场上有怪兽的场合才能发动」（`Card.ifOppMonsters`），「自己场上有……的场合才能发动」（`Card.ifControl`：
+表侧表示的、卡上原本的数值满足条件的怪兽） -/
 def State.condOk (s : State) (who : Side) (c : Card) : Bool :=
-  (!c.ifNoMonsters || (s.player who).monsters.isEmpty) && (!c.ifOppMonsters || !(s.player who.other).monsters.isEmpty)
+  (!c.ifNoMonsters || (s.player who).monsters.isEmpty) && (!c.ifOppMonsters || !(s.player who.other).monsters.isEmpty) &&
+    match c.ifControl with
+    | some f => (s.player who).monsters.any fun m => m.faceUp && f.matches m.toCard
+    | none => true
 
 /-- 有优先权的一方现在能发动卡 `c`（第 `i` 张手卡或者魔法与陷阱区里的第 `i` 张卡）吗（对象的范围、时点、
 咒文速度、代价，这回合能不能发动这个卡名（检索效果的限制，或者「1 回合只能发动 1 张」的卡已经发动过），

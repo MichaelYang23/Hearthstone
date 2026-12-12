@@ -3110,4 +3110,119 @@ theorem puzzle83_same_target :
       .pass]).map (fun s => (s.me.monsters.map Monster.name, s.me.grave.map Card.name)) =
       some (["真红眼黑龙"], ["宇宙女王", "三角魔龙", "银龙的轰咆", "真红眼之魂"]) := by decide
 
+/-! # 第二十八部分：破坏场上的卡
+
+「破坏场上全部的战士族怪兽」（战士抹杀、神之息吹）这样的卡只破坏表侧表示的、满足条件的怪兽：里侧表示的怪兽
+看不出种族，不会被破坏，也不算（范围里没有的话不能发动，`State.refFor_destroyMonsters_none`）。
+以场上的卡为对象破坏的效果，对象的条件写在 `FieldFilter` 里：哪一方的卡、怪兽还是魔法陷阱卡、表侧表示还是盖放的卡
+（地帝 格兰玛格「盖放的卡」，龙卷「表侧表示的魔法·陷阱卡」；`State.refFor_destroyCard_side`、
+`State.refFor_destroyCard_face`、`State.refFor_destroyCard_kind`），结算时对象的表示形式变了的话不破坏
+（`State.resolve_destroyCard_flipped`）。千把刀这样「自己场上有「黑魔术师」存在的场合才能发动」的卡，
+要有表侧表示的那只怪兽（`Card.ifControl`，`State.cond_no_activate_ctl`）。 -/
+
+/-! ## 残局 84：先破坏，再翻开
+
+自己场上盖放着上一回合的黑魔术师（2500 攻）和暗黑骑士 盖亚（战士族，2300 攻），手卡是战士抹杀和千把刀。
+对手场上有元素英雄 新宇侠（战士族，2500 攻）和青眼白龙（3000 攻），4800 基本分。
+
+战士抹杀破坏场上全部的战士族怪兽，盖亚表侧表示的话也会被破坏；千把刀要自己场上有表侧表示的黑魔术师才能发动。
+所以先发动战士抹杀（里侧表示的盖亚不会被破坏），再把两只都反转召唤，千把刀破坏青眼白龙，2500 + 2300 = 4800。 -/
+
+def puzzle84 (lp : Nat) : State :=
+  State.setup { hand := [warriorElimination, thousandKnives],
+                monsters := [darkMagician.toMonster .faceDown, gaiaTheFierceKnight.toMonster .faceDown] }
+    { lp, monsters := [elementalHERONeos.toMonster, blueEyesWhiteDragon.toMonster] }
+
+/-- 战士抹杀、反转召唤黑魔术师和盖亚、千把刀以青眼白龙为对象，两只直接攻击 -/
+theorem puzzle84_line :
+    (puzzle84 4800).isLethal [.activate 0 none, .pass, .pass, .changePosition 0, .pass, .pass,
+      .changePosition 1, .pass, .pass, .activate 0 (some (.monster .opp 0)), .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle84_wins : (puzzle84 4800).Wins := by decide +kernel
+
+theorem puzzle84_lp4801 : ¬ (puzzle84 4801).Wins := by decide +kernel
+
+/-- 黑魔术师里侧表示的时候千把刀发动不了；反转召唤之后可以 -/
+theorem puzzle84_knives :
+    [((puzzle84 4800).step (.activate 1 (some (.monster .opp 1)))).isSome,
+     (((puzzle84 4800).run [.changePosition 0, .pass, .pass]).bind
+       (·.step (.activate 1 (some (.monster .opp 1))))).isSome] = [false, true] := by decide
+
+/-- 战士抹杀不破坏里侧表示的盖亚，只破坏元素英雄 新宇侠 -/
+theorem puzzle84_facedown :
+    ((puzzle84 4800).run [.activate 0 none, .pass, .pass]).map
+      (fun s => (s.me.monsters.map Monster.name, s.opp.monsters.map Monster.name, s.opp.grave.map Card.name)) =
+      some (["黑魔术师", "暗黑骑士 盖亚"], ["青眼白龙"], ["元素英雄 新宇侠"]) := by decide
+
+/-- 先反转召唤盖亚的话，战士抹杀把它也破坏了：最多 2500 -/
+theorem puzzle84_wrong_order :
+    [2500, 2501].map (fun lp => ((puzzle84 lp).run [.changePosition 1, .pass, .pass, .activate 0 none, .pass, .pass]).map
+      State.hasWin) = [some true, some false] := by decide +kernel
+
+/-! ## 残局 85：盖放的交给格兰玛格，表侧的交给龙卷
+
+自己场上有精灵剑士（1400 攻），手卡是地帝 格兰玛格（6 星，2400 攻：上级召唤成功时，以场上 1 张盖放的卡为对象破坏）
+和龙卷（速攻魔法：支付 500 基本分，以场上 1 张表侧表示的魔法·陷阱卡为对象破坏）。
+对手场上有表侧表示的和平使者（攻击力 1500 以上的怪兽不能攻击宣言）和盖放的神圣防护罩，2400 基本分。
+
+精灵剑士能攻击，但会被神圣防护罩破坏。解放它上级召唤格兰玛格，破坏神圣防护罩；格兰玛格不能以和平使者为对象，
+龙卷不能以神圣防护罩为对象，所以用龙卷破坏和平使者，格兰玛格直接攻击，2400。 -/
+
+def puzzle85 (lp : Nat) : State :=
+  State.setup { hand := [granmargTheRockMonarch, twister], monsters := [celticGuardian.toMonster] }
+    { lp, spellTraps := [faceUp messengerOfPeace, mirrorForce.toSet] }
+
+/-- 解放精灵剑士上级召唤格兰玛格，它的效果以神圣防护罩为对象；龙卷以和平使者为对象；格兰玛格直接攻击 -/
+theorem puzzle85_line :
+    (puzzle85 2400).isLethal [.summon 0 [0], .trigger 0 (some (.spellTrap .opp 1)), .pass, .pass,
+      .activate 0 (some (.spellTrap .opp 0)), .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle85_wins : (puzzle85 2400).Wins := by decide +kernel
+
+theorem puzzle85_lp2401 : ¬ (puzzle85 2401).Wins := by decide +kernel
+
+/-- 格兰玛格只能以盖放的卡为对象（不能以和平使者为对象），龙卷只能以表侧表示的卡为对象（不能以神圣防护罩为对象） -/
+theorem puzzle85_targets :
+    [(((puzzle85 2400).run [.summon 0 [0]]).bind (·.step (.trigger 0 (some (.spellTrap .opp 0))))).isSome,
+     (((puzzle85 2400).run [.summon 0 [0]]).bind (·.step (.trigger 0 (some (.spellTrap .opp 1))))).isSome,
+     ((puzzle85 2400).step (.activate 1 (some (.spellTrap .opp 0)))).isSome,
+     ((puzzle85 2400).step (.activate 1 (some (.spellTrap .opp 1)))).isSome] = [false, true, true, false] := by decide
+
+/-- 精灵剑士（1400 攻）不受和平使者限制，但攻击的话会被神圣防护罩破坏 -/
+theorem puzzle85_mirror :
+    ((puzzle85 2400).run [.toBattle, .pass, .pass, .attack 0 none, .pass, .activateSet 1 none, .pass, .pass]).map
+      (fun s => (s.me.monsters.length, s.opp.lp)) = some (0, 2400) := by decide
+
+/-! ## 残局 86：留一张卡丢弃
+
+自己场上有黑魔术师（2500 攻），盖放着雷破（通常陷阱：丢弃 1 张手卡，以场上 1 张卡为对象破坏），手卡是精灵剑士。
+对手场上有青眼白龙（3000 攻），2500 基本分。
+
+通常召唤精灵剑士的话，手卡没有卡，雷破发动不了。丢弃精灵剑士发动雷破，破坏青眼白龙，黑魔术师直接攻击，2500。 -/
+
+def puzzle86 (lp : Nat) : State :=
+  State.setup { hand := [celticGuardian], monsters := [darkMagician.toMonster], spellTraps := [raigekiBreak.toSet] }
+    { lp, monsters := [blueEyesWhiteDragon.toMonster] }
+
+/-- 丢弃精灵剑士发动雷破，以青眼白龙为对象，黑魔术师直接攻击 -/
+theorem puzzle86_line :
+    (puzzle86 2500).isLethal [.activateSet 0 (some (.monster .opp 0)) [0], .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle86_wins : (puzzle86 2500).Wins := by decide +kernel
+
+theorem puzzle86_lp2501 : ¬ (puzzle86 2501).Wins := by decide +kernel
+
+/-- 通常召唤了精灵剑士的话，手卡没有可以丢弃的卡，雷破发动不了 -/
+theorem puzzle86_no_discard :
+    (((puzzle86 2500).run [.summon 0 [], .pass, .pass]).bind
+      (·.step (.activateSet 0 (some (.monster .opp 0)) [0]))).isNone = true := by decide
+
+/-- 雷破也可以以自己的卡为对象（「场上 1 张卡」） -/
+theorem puzzle86_own :
+    ((puzzle86 2500).run [.activateSet 0 (some (.monster .mine 0)) [0], .pass, .pass]).map
+      (fun s => (s.me.monsters.length, s.me.grave.map Card.name)) = some (0, ["精灵剑士", "黑魔术师", "雷破"]) := by decide
+
 end YuGiOh.Puzzles

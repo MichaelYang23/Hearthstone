@@ -465,7 +465,7 @@ SPELL_TEMPLATES = [
      r"Position\.", lambda m: ".toAttack"),
     (r"Target 1 monster in either GY; Special Summon it\.", lambda m: ".reborn false"),
     (r"Destroy all Spell and Trap Cards on the field\.", lambda m: ".destroySpellTraps true true"),
-    (r"Destroy all Spells and Traps your opponent controls\.",
+    (r"Destroy all (?:Spells and Traps|Spell and Trap Cards) your opponent controls\.",
      lambda m: ".destroySpellTraps false true"),
     (r"Target 1 Spell/Trap on the field; destroy that target\.",
      lambda m: ".removeSpellTrap false"),
@@ -855,6 +855,61 @@ def reborn_effect(m: re.Match) -> str:
 
 SPELL_TEMPLATES += [(REBORN, reborn_effect)]
 TRAP_TEMPLATES += [(REBORN, lambda m: (".free", reborn_effect(m)))]
+# Destroying cards on the field. "Destroy all [face-up] Warrior monsters on the field." (`Effect.destroyMonsters` with a
+# `MonsterFilter`): a Type or an Attribute is only known for face-up monsters, so face-down ones are not destroyed and
+# do not count (Warrior Elimination, Breath of Light, Acid Rain).
+DESTROY_ALL = (rf"Destroy all (face-up )?((?:{ATTR_RE} )?(?:{RACES_RE})?) ?monsters (on the field|your opponent "
+               r"controls)\.")
+
+
+def destroy_all(m: re.Match) -> str:
+    """The `Effect.destroyMonsters` of a spell matched with DESTROY_ALL."""
+    f = lean_filter(m[2].strip() or None)
+    return f".destroyMonsters {'true' if m[3] == 'on the field' else 'false'} true {f}"
+
+
+# "target 1 [face-up |Set ]card/monster/Spell/Trap on the field / your opponent controls; destroy it". A monster of
+# either face is `destroyMonster` (as in the older templates); a face-up or Set one, a card and a Spell/Trap limited to
+# a side or a face are `destroyCard` with a `FieldFilter`, which checks the face again at resolution (a Set card
+# flipped face-up in response to Granmarg the Rock Monarch is not destroyed).
+DESTROY_WHAT = (r"(face-up |Set )?(card|monster|Spell/Trap(?: Card)?) (on the field|your opponent controls)"
+                r"; destroy (?:it|that target)\.")
+
+
+def destroy_target(m_face: str | None, m_noun: str, m_where: str, trigger: bool = False) -> str:
+    """The `Effect` (or with `trigger` the `TrigEffect`) of a target matched with DESTROY_WHAT."""
+    opp = m_where == "your opponent controls"
+    face = (m_face or "").strip()
+    if m_noun == "monster" and not face:
+        return ".destroyMonster " + lean_filter(None, **({"side": "some .opp"} if opp else {}), faceDown="true")
+    spell_trap = m_noun.startswith("Spell/Trap")
+    if spell_trap and not face and not opp:
+        return ".destroySpellTrap" if trigger else ".removeSpellTrap false"
+    fields = []
+    if m_noun == "monster":
+        fields.append("spellTraps := false")
+    if spell_trap:
+        fields.append("monsters := false")
+    if opp:
+        fields.append("side := some .opp")
+    if face:
+        fields.append("faceDown := false" if face == "face-up" else "faceUp := false")
+    return ".destroyCard { " + ", ".join(fields) + " }" if fields else ".destroyCard {}"
+
+
+# The cost is paid before the target is chosen: "Discard 1 card, then target" (Tribute to The Doomed, Raigeki Break),
+# "Pay 500 LP, then target" (Twister).
+DESTROY_COST = r"(?:(?:Discard (\d+) cards?|Pay (\d+) LP), then t|T)arget 1 "
+
+
+def destroy_spell(m: re.Match) -> tuple[str, str | None]:
+    """The `Effect` and the `Cost` of a spell or trap matched with DESTROY_COST and DESTROY_WHAT."""
+    cost = f".discard {m[1]}" if m[1] else f".payLP {m[2]}" if m[2] else None
+    return destroy_target(m[3], m[4], m[5]), cost
+
+
+SPELL_TEMPLATES += [(DESTROY_ALL, destroy_all), (DESTROY_COST + DESTROY_WHAT, destroy_spell)]
+TRAP_TEMPLATES += [(DESTROY_COST + DESTROY_WHAT, lambda m: (".free",) + destroy_spell(m))]
 
 
 # Effect Monsters whose whole text is one trigger effect (`TrigAbility`). Optional "When ...: You can"
@@ -953,6 +1008,16 @@ MONSTER_TRIGGER_TEMPLATES = [
      r"(?:GY|Graveyard)(?: in face-up (Defense) Position)?\.",
      lambda m: trig("(.summoned false)", f".summonCard {GRAVE_SRC[m[2]]} {name_filter(m[1])} {summon_pos(m[3])}",
                     optional=True, can_miss=True)),
+    # Destroying a target: FLIP (Hydrotortoise), "If this card is flipped face-up" (Snowman Eater; the model does not
+    # tell it from a FLIP effect), destroyed by battle (Newdoria, Grave Squirmer), and "If this card is Tribute
+    # Summoned" (Zaborg the Thunder Monarch, Granmarg the Rock Monarch): a Normal Summon of a Level 5 or higher
+    # monster is a Tribute Summon in the model, so `classify_monster` keeps these only for such monsters ("tribute").
+    (r"(?:FLIP|If this card is flipped face-up): Target 1 " + DESTROY_WHAT,
+     lambda m: trig(".flip", destroy_target(m[1], m[2], m[3], trigger=True))),
+    (BATTLE_DESTROYED + r"Target 1 " + DESTROY_WHAT,
+     lambda m: trig(".battleDestroyed", destroy_target(m[1], m[2], m[3], trigger=True))),
+    (r"If this card is Tribute Summoned: Target 1 " + DESTROY_WHAT,
+     lambda m: dict(trig("(.summoned false)", destroy_target(m[1], m[2], m[3], trigger=True)), tribute=True)),
 ]
 # Effect Monsters whose whole text is one ignition effect (`IgnAbility`). An ignition effect with no
 # cost must be "Once per turn" (soft: per monster) or "You can only use this effect of ... once per turn"
@@ -1035,6 +1100,12 @@ IGNITION_TEMPLATES = [
     (ONCE + DETACH_TARGET + r"(face-up )?monster your opponent controls" + DESTROY_TARGET,
      lambda m: ign(".trig (.destroyMonster { side := some .opp" + ("" if m[3] else ", faceDown := true")
                    + " })", f".detach {m[2]}", once=bool(m[1]))),
+    # Any other target to destroy (`destroy_target`): Evilswarm Ketos, Adreus, Keeper of Armageddon.
+    (SELF + r", then target 1 " + DESTROY_WHAT,
+     lambda m: ign(f".trig ({destroy_target(m[1], m[2], m[3], trigger=True)})", ".self")),
+    (ONCE + DETACH_TARGET + DESTROY_WHAT,
+     lambda m: ign(f".trig ({destroy_target(m[3], m[4], m[5], trigger=True)})", f".detach {m[2]}",
+                   once=bool(m[1]))),
 ]
 
 # Effect Monsters whose whole text is one quick effect activated from the field (`QuickAbility`): it must
@@ -1258,6 +1329,10 @@ def classify_monster(c: dict) -> tuple[list[str], tuple[str, str] | None, dict |
         text, hard = hard_once(c)
         t = match_template(MONSTER_TRIGGER_TEMPLATES, text)
         if t:
+            # "If this card is Tribute Summoned" is "when this card is Normal Summoned" only for a monster that
+            # needs a Tribute (`tributesFor`).
+            if t.pop("tribute", False) and c["level"] < 5:
+                return None
             return [], None, dict(t, once=hard), None, None
         if "Flip" in tl:
             return None
@@ -1425,12 +1500,45 @@ COND_LEAN = {"": "", "noMonsters": ", ifNoMonsters := true", "oppOnly": ", ifNoM
 COND_ZH = {"": "", "noMonsters": "自己场上没有怪兽", "oppOnly": "只有对方场上有怪兽"}
 
 
-def cond_of(text: str) -> tuple[str, str]:
-    """The English text without a leading activation condition (`CONDS`), and which one it had ("" for none)."""
+# "If you control "Dark Magician": ..." (`Card.ifControl`): a face-up monster with that name, of that archetype
+# ("If you control a "Gagaga" monster") or of that Type ("If you control a Spellcaster monster") must be on the
+# controller's field when the card is activated. Thousand Knives, Gagagabolt, Unacceptable Result.
+CONTROL_RE = (rf'If you control (?:a |an )?(?:"(?P<name>[^"]+)"|(?P<who>(?:{ATTR_RE} )?(?:{RACES_RE})?(?: ?"[^"]+")?) '
+              r"monster): ")
+
+
+def control_cond(m: re.Match) -> tuple[str, str, str]:
+    """The `cond` of a text starting with CONTROL_RE: ("ctl", the `CardFilter`, a Chinese description)."""
+    if m["name"]:
+        return "ctl", name_filter(m["name"]), f"自己场上有「{ZH_BY_EN[m['name']]}」"
+    who = m["who"].strip()
+    f = card_filter(who)
+    races = [RACE_ZH.get(r, r) for r in re.findall(RACE_RE, who)]
+    series = re.findall(r'"([^"]+)"', who)
+    return "ctl", f, "自己场上有" + "".join(f"「{x}」" for x in series) + "".join(races) + "怪兽"
+
+
+def cond_of(text: str) -> tuple[str, str | tuple[str, str, str]]:
+    """The English text without a leading activation condition (`CONDS`, `CONTROL_RE`), and which one it had
+    ("" for none)."""
     for k, x in CONDS.items():
         if text.startswith(x):
             return text.removeprefix(x), k
+    m = re.match(CONTROL_RE, text)
+    if m:
+        try:
+            return text[m.end():], control_cond(m)
+        except Unsupported:
+            return text, ""
     return text, ""
+
+
+def cond_lean(cond: str | tuple[str, str, str]) -> str:
+    return COND_LEAN[cond] if isinstance(cond, str) else f", ifControl := some {cond[1]}"
+
+
+def cond_zh(cond: str | tuple[str, str, str]) -> str:
+    return COND_ZH[cond] if isinstance(cond, str) else cond[2]
 
 
 def classify_spell(c: dict) -> dict | None:
@@ -1737,7 +1845,7 @@ def render_lean(header: dict, monsters: list, extras: list, spells: list, traps:
                 f"def {ident} : Card :=",
                 f'  {{ name := {json.dumps(zh_name(c), ensure_ascii=False)}, kind := {render(c, r)}{series_field(c)}'
                 + (", once := true" if r["once"] else "") + oath_lean(r["oath"])
-                + COND_LEAN[r["cond"]] + " }",
+                + cond_lean(r["cond"]) + " }",
                 "",
             ]
 
@@ -1836,7 +1944,7 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
     out += table(("卡名", "英文名", "种类", "`Effect`", "代价", "持续效果", "1 回合 1 张", "发动条件", "发动的回合"), [
         (zh_name(c), c["name"]["en"], SPELL_ZH[c["property"]], code(r["effect"]), code(r.get("cost")),
          "<br>".join(code(a) for a in r.get("auras", [])), "是" if r["once"] else "",
-         COND_ZH[r["cond"]], oath_zh(r["oath"])) for c, r in spells])
+         cond_zh(r["cond"]), oath_zh(r["oath"])) for c, r in spells])
     out += ["", "### 陷阱卡", ""]
     out += table(("卡名", "英文名", "种类", "时点", "`Effect`", "代价", "持续效果", "1 回合 1 张", "发动的回合"), [
         (zh_name(c), c["name"]["en"], TRAP_ZH[c["property"]], trigger_zh(r["trigger"]),

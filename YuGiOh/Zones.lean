@@ -383,7 +383,7 @@ set_option maxHeartbeats 1000000 in
 theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option Ref) (h : s.ZonesOk) :
     (s.resolve who e r).ZonesOk := by
   cases e with
-  | destroyMonsters a b =>
+  | destroyMonsters a b f =>
     cases a <;> cases b <;> simp only [State.resolve, ↓reduceIte, Bool.false_eq_true] <;> zones_tac
   | destroySpellTraps a b =>
     cases a <;> cases b <;> simp only [State.resolve, ↓reduceIte, Bool.false_eq_true] <;> zones_tac

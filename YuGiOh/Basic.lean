@@ -188,6 +188,11 @@
   一次灵摆召唤从额外卡组最多召唤 1 只（真实游戏里还有连接标记指着的空格子的话可以召唤更多）。金满之壶回到卡组的卡放在卡组最下面（模型不洗切卡组，见上面「局面是公开信息」）。
 * 发动无效的卡只收录没有附加条件（比如「自己场上有……时」）、效果只是「那次发动无效并破坏」的
   （死灵骑士、核成守护者、无偿交换、天罚、魔法干扰阵、叠返）。
+* 破坏场上的卡：「上级召唤成功时」（雷帝 扎博尔格、地帝 格兰玛格）按「通常召唤成功时」处理，只收录 5 星以上的怪兽
+  （它们的通常召唤一定要解放，就是上级召唤）；「这张卡反转的场合」（雪人食人怪）和反转效果一样处理
+  （这一阶段没有区分反转效果的效果）。以表侧表示（盖放）的卡为对象破坏的效果，结算时对象变成了里侧（表侧）表示的话
+  一律不破坏；ygopro 的脚本里有的卡这样处理（地帝 格兰玛格、雪人食人怪），有的只看对象还在不在场上
+  （终焉守护者 阿德琉斯），只有对象在连锁上被变成里侧表示时两者不一样。
 -/
 
 namespace YuGiOh
@@ -393,6 +398,18 @@ def SummonFrom.deckOrGrave : SummonFrom := { fromDeck := true, fromGrave := true
 /-- 从手卡或墓地。黑魔术的帷幕、加把劲枪兵、娱乐伙伴 助手驴 -/
 def SummonFrom.handOrGrave : SummonFrom := { fromHand := true, fromGrave := true }
 
+/-- 以场上 1 张卡为对象的效果（`Effect.destroyCard`）能选哪些卡：怪兽（`monsters`）、魔法与陷阱区的卡
+（`spellTraps`，包括灵摆区的卡），只限一方（`side`：`some .mine` 是发动效果的一方，`some .opp` 是对方），
+表侧表示的（`faceUp`）、里侧表示的（`faceDown`）。「场上 1 张卡」是默认值，「对方场上 1 张魔法·陷阱卡」是
+`{ monsters := false, side := some .opp }`，「场上 1 张盖放的卡」是 `{ faceUp := false }` -/
+structure FieldFilter where
+  monsters : Bool := true
+  spellTraps : Bool := true
+  side : Option Side := none
+  faceUp : Bool := true
+  faceDown : Bool := true
+  deriving Repr, DecidableEq
+
 /--
 卡的效果：一个很小的领域专用语言。和炉石那边一样，效果是**数据**，
 它的含义只由 `Rules.lean` 里的 `State.resolve` 给出。「自己」「对方」都是相对于发动效果的一方。
@@ -404,9 +421,10 @@ inductive Effect where
   | gainLP (n : Nat)
   /-- 给与对方 `toOpp` 伤害，给与自己 `toMe` 伤害。火球（500, 0）、火炎地狱（1000, 500） -/
   | damage (toOpp toMe : Nat)
-  /-- 破坏自己场上（`mine`）和 / 或对方场上（`opp`）的全部怪兽。黑洞、雷击。
-  范围内没有怪兽时不能发动。 -/
-  | destroyMonsters (mine opp : Bool)
+  /-- 破坏自己场上（`mine`）和 / 或对方场上（`opp`）满足 `f` 的全部怪兽（默认是全部怪兽，里侧表示的也算）。
+  黑洞、雷击；战士抹杀（场上表侧表示的战士族怪兽：`{ races := [.warrior] }`，里侧表示的怪兽不算）。
+  范围内没有满足条件的怪兽时不能发动。 -/
+  | destroyMonsters (mine opp : Bool) (f : MonsterFilter := { faceDown := true })
   /-- 以场上 1 只表侧表示怪兽为对象，攻击力上升 `n` 直到回合结束。突进 -/
   | pump (n : Nat)
   /-- 以场上 1 只表侧表示怪兽为对象，变成里侧守备表示。月之书 -/
@@ -448,6 +466,10 @@ inductive Effect where
   | attach (f : MonsterFilter)
   /-- 以满足 `f` 的场上 1 只怪兽为对象，破坏。食人虫 -/
   | destroyMonster (f : MonsterFilter)
+  /-- 以场上满足 `f` 的 1 张卡（怪兽或者魔法与陷阱区的卡）为对象，破坏。雷破（场上 1 张卡）、龙卷（场上 1 张表侧表示的
+  魔法·陷阱卡）、地帝 格兰玛格（场上 1 张盖放的卡）。结算时对象变成了不满足 `f` 的表示形式（比如盖放的卡被翻开）的话
+  不破坏 -/
+  | destroyCard (f : FieldFilter)
   /-- 从自己的 `src`（手卡、卡组、墓地里写着的几处）特殊召唤 1 只满足 `f` 的怪兽，表示形式是 `pos`
   （`none`：表侧攻击表示或表侧守备表示，自己选）。巨大老鼠、三叉戟战士、古之规则、光子引导、紧急瞬间移动、
   黑魔术的帷幕（手卡或墓地） -/
@@ -513,6 +535,8 @@ inductive TrigEffect where
   | destroySpellTrap
   | summonCard (src : SummonFrom) (f : CardFilter) (pos : Option Position)
   | search (f : CardFilter) (lock : Bool)
+  /-- 以场上满足 `f` 的 1 张卡为对象，破坏（`Effect.destroyCard`）。墓场蠕动者、魔装战士 水龟 -/
+  | destroyCard (f : FieldFilter)
   deriving Repr, DecidableEq
 
 def TrigEffect.toEffect : TrigEffect → Effect
@@ -523,6 +547,7 @@ def TrigEffect.toEffect : TrigEffect → Effect
   | .destroySpellTrap => .removeSpellTrap false
   | .summonCard d f p => .summonCard d f p
   | .search f l => .search f l false
+  | .destroyCard f => .destroyCard f
 
 /-- 结算时不会让局面「变大」的诱发效果（和 `Effect.safe` 一样）：除了可以从墓地特殊召唤的以外都是。
 不是这样的诱发效果只在通常召唤成功时诱发（`TrigAbility.ok`），起动效果不能是这样的效果（`IgnAbility.ok`） -/
@@ -735,6 +760,9 @@ structure Card where
   /-- 「对方场上有怪兽的场合才能发动」（魔法陷阱卡；只在发动时看）。我我我学园的紧急联络网（「只有对方场上才有怪兽
   存在的场合」：和 `ifNoMonsters` 一起） -/
   ifOppMonsters : Bool := false
+  /-- 「自己场上有满足条件的怪兽的场合才能发动」（魔法陷阱卡；只在发动时看）：自己场上要有表侧表示的、卡上原本的数值
+  满足条件的怪兽。千把刀（「黑魔术师」）、我我我电击（「我我我」怪兽） -/
+  ifControl : Option CardFilter := none
   deriving Repr, DecidableEq
 
 /-- 这回合的一次特殊召唤：特殊召唤时的样子（`Monster.toCard`）和召唤的方法 -/

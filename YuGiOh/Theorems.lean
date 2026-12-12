@@ -53,7 +53,8 @@ import YuGiOh.TurnBound
   怪兽的起动效果的誓约（`IgnAbility.oath`）在效果发动时记下（`State.ignite_swear`），这回合做过那件事的话
   不能发动（`State.ignite_oath`），发动被无效的话也去掉（`State.resolveBody_negated_oath_effect`）；
   「自己场上没有怪兽的场合才能发动」的卡场上有怪兽时不能发动（`State.cond_no_activate`、`State.activateFrom_cond`），
-  「对方场上有怪兽的场合」的卡对方场上没有怪兽时不能发动（`State.cond_no_activate_opp`）；
+  「对方场上有怪兽的场合」的卡对方场上没有怪兽时不能发动（`State.cond_no_activate_opp`），
+  「自己场上有「黑魔术师」存在的场合」的卡（千把刀）自己场上没有表侧表示的那种怪兽时不能发动（`State.cond_no_activate_ctl`）；
   「1 回合只能使用 1 次」的效果发动过一次就记下来
   （`State.once_used`），这回合不能再发动（`State.once_per_turn`），即使是必发效果也可以不发动（`State.once_skip`）。
 * **结算时选卡**：连锁结算到检索、从卡组（手卡）特殊召唤的一环时，有可以选的卡的话，结算停下来，
@@ -126,6 +127,11 @@ import YuGiOh.TurnBound
   「不能特殊召唤」的怪兽不能被效果从墓地、卡组、手卡特殊召唤（`State.refFor_reborn_noSpecial`、
   `State.pickMonster_noSpecial`）。苏生纹章、银龙的轰咆这类卡只能以自己墓地里满足条件的怪兽为对象
   （`State.refFor_reborn_filter`、`State.refFor_reborn_own`）。
+  战士抹杀、神之息吹这类「破坏全部满足条件的怪兽」的卡，范围里没有满足条件的怪兽的话不能发动
+  （`State.refFor_destroyMonsters_none`）；雷破、龙卷、地帝 格兰玛格这类以场上的卡为对象破坏的效果，
+  只能以条件里那一方、那种表示形式、那种卡为对象（`State.refFor_destroyCard_side`、`State.refFor_destroyCard_face`、
+  `State.refFor_destroyCard_kind`），结算时对象的表示形式变了的话不破坏（`State.resolve_destroyCard_monsters`、
+  `State.resolve_destroyCard_flipped`）。
 * **战斗伤害**（攻击力、守备力是伤害计算时的数值 `State.atkOf`、`State.defOf`，包括装备卡、场地魔法的修正，
   破坏之剑士这样按对方场上表侧表示的和墓地里的怪兽上升的攻击力（`State.atkOf_atkPer`）；
   攻击的怪兽的攻击力是 `State.battleAtk`，通常就是 `State.atkOf`：`State.battleAtk_eq`）：
@@ -542,7 +548,7 @@ set_option maxHeartbeats 1000000 in
 theorem State.resolve_frame (s : State) (who : Side) (e : Effect) (r : Option Ref) :
     s.Frame (s.resolve who e r) := by
   cases e with
-  | destroyMonsters a b =>
+  | destroyMonsters a b f =>
     cases a <;> cases b <;> simp only [State.resolve, ↓reduceIte, Bool.false_eq_true] <;> frame_tac
   | destroySpellTraps a b =>
     cases a <;> cases b <;> simp only [State.resolve, ↓reduceIte, Bool.false_eq_true] <;> frame_tac
@@ -2640,6 +2646,15 @@ theorem State.cond_no_activate_opp {s : State} {fromHand : Bool} {i : Nat} {c : 
   have : s.condOk s.priority c = false := by simp [State.condOk, hc, hm]
   simp only [State.canActivate, this, Bool.and_false]
 
+/-- **发动条件**：「自己场上有「黑魔术师」存在的场合才能发动」的卡（千把刀、我我我电击），
+自己场上没有表侧表示的满足条件的怪兽的话不能发动（里侧表示的不算） -/
+theorem State.cond_no_activate_ctl {s : State} {fromHand : Bool} {i : Nat} {c : Card} {t : Option Target}
+    {d : List Nat} {f : CardFilter} (hc : c.ifControl = some f)
+    (hm : (s.player s.priority).monsters.any (fun m => m.faceUp && f.matches m.toCard) = false) :
+    s.canActivate fromHand i c t d = false := by
+  have : s.condOk s.priority c = false := by simp [State.condOk, hc, hm]
+  simp only [State.canActivate, this, Bool.and_false]
+
 /-- 发动条件不满足的卡（手卡或者盖放的卡）发动不了 -/
 theorem State.activateFrom_cond {s : State} {fromHand : Bool} {i : Nat} {t : Option Target}
     {d : List Nat} {c : Card} {src : Option Nat} (hs : s.source fromHand i = some (c, src))
@@ -3551,6 +3566,60 @@ theorem State.refFor_reborn_filter (s : State) (who : Side) (own : Bool) (f : Ca
 theorem State.refFor_reborn_own (s : State) (who : Side) (f : CardFilter) (i : Nat) :
     s.refFor who (.reborn true f) (some (.grave who.other i)) = none := by
   cases hc : (s.player who.other).grave[i]? <;> cases who <;> simp_all [State.refFor, Side.other]
+
+/-- **破坏全部满足条件的怪兽**（战士抹杀、神之息吹、黑·魔·导·爆·裂·破）：
+范围里没有满足条件的怪兽的话不能发动（「表侧表示的」岩石族怪兽只有里侧表示的也不行） -/
+theorem State.refFor_destroyMonsters_none (s : State) (who : Side) (mine opp : Bool) (f : MonsterFilter)
+    (hm : mine = false ∨ (s.player who).monsters.any (f.matches who who) = false)
+    (ho : opp = false ∨ (s.player who.other).monsters.any (f.matches who who.other) = false) :
+    s.refFor who (.destroyMonsters mine opp f) none = none := by
+  rcases hm with hm | hm <;> rcases ho with ho | ho <;> simp [State.refFor, hm, ho]
+
+/-- **以场上的卡为对象破坏**（雷破、龙卷、地帝 格兰玛格）：只能以条件里那一方的卡为对象
+（「对方场上的卡」不能以自己的卡为对象） -/
+theorem State.refFor_destroyCard_side (s : State) (who : Side) (f : FieldFilter) (hf : f.side = some .opp)
+    (i : Nat) : s.refFor who (.destroyCard f) (some (.monster who i)) = none ∧
+      s.refFor who (.destroyCard f) (some (.spellTrap who i)) = none := by
+  constructor
+  · cases h : (s.player who).monsters[i]? <;> cases who <;> simp_all [State.refFor, FieldFilter.ok, Side.other]
+  · cases h : (s.player who).spellTraps[i]? <;> cases who <;> simp_all [State.refFor, FieldFilter.ok, Side.other]
+
+/-- 「盖放的卡」（地帝 格兰玛格）不能以表侧表示的卡为对象，「表侧表示的卡」（龙卷）不能以盖放的卡为对象 -/
+theorem State.refFor_destroyCard_face (s : State) (who side : Side) (f : FieldFilter) (i : Nat) :
+    (∀ m, (s.player side).monsters[i]? = some m → (if m.faceUp then f.faceUp else f.faceDown) = false →
+      s.refFor who (.destroyCard f) (some (.monster side i)) = none) ∧
+    (∀ c, (s.player side).spellTraps[i]? = some c → (if c.faceUp then f.faceUp else f.faceDown) = false →
+      s.refFor who (.destroyCard f) (some (.spellTrap side i)) = none) := by
+  constructor
+  · intro m hm hf
+    simp [State.refFor, hm, FieldFilter.ok, hf]
+  · intro c hc hf
+    simp [State.refFor, hc, FieldFilter.ok, hf]
+
+/-- **以场上的怪兽为对象破坏的结算**：编号是 `id` 的怪兽在结算时还是对象的条件里的表示形式的话离场，其他的怪兽都留着 -/
+theorem State.resolve_destroyCard_monsters (s : State) (who : Side) (f : FieldFilter) (id : Nat) (side : Side) :
+    ((s.resolve who (.destroyCard f) (some (.monster id))).player side).monsters =
+      (s.player side).monsters.filter fun m => !(m.id == id && (if m.faceUp then f.faceUp else f.faceDown)) := by
+  cases side <;> simp [State.resolve, State.removeMonsters, State.dropMonsters, State.detach,
+    State.dropSpellTraps, State.toGrave, State.addPending, State.modifyPlayer, State.player, Side.other]
+
+/-- 结算前对象的表示形式变了（地帝 格兰玛格以盖放的怪兽为对象，它被反转召唤了；雪人食人怪以表侧表示的怪兽为对象，
+它被月之书变成了里侧表示），就不破坏 -/
+theorem State.resolve_destroyCard_flipped (s : State) (who : Side) (f : FieldFilter) (id : Nat) (side : Side)
+    {m : Monster} (hm : m ∈ (s.player side).monsters) (hf : (if m.faceUp then f.faceUp else f.faceDown) = false) :
+    m ∈ ((s.resolve who (.destroyCard f) (some (.monster id))).player side).monsters := by
+  rw [State.resolve_destroyCard_monsters]
+  simp [hm, hf]
+
+/-- 「魔法·陷阱卡」（龙卷、入魔鲸人）不能以怪兽为对象，「怪兽」（雪人食人怪）不能以魔法陷阱卡为对象 -/
+theorem State.refFor_destroyCard_kind (s : State) (who side : Side) (f : FieldFilter) (i : Nat) :
+    (f.monsters = false → s.refFor who (.destroyCard f) (some (.monster side i)) = none) ∧
+    (f.spellTraps = false → s.refFor who (.destroyCard f) (some (.spellTrap side i)) = none) := by
+  constructor
+  · intro hf
+    cases h : (s.player side).monsters[i]? <;> simp [State.refFor, h, hf]
+  · intro hf
+    cases h : (s.player side).spellTraps[i]? <;> simp [State.refFor, h, hf]
 
 /-- 也不能被效果从卡组、手卡特殊召唤（杀人番茄、三叉戟战士、黑龙之雏……） -/
 theorem State.pickMonster_noSpecial (s : State) (who : Side) (fromDeck : Bool) (f : CardFilter)

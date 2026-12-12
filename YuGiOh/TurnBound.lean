@@ -1240,7 +1240,7 @@ theorem State.resolveSafe_core (s : State) (who : Side) (e : Effect) (r : Option
   | toFaceDown => simp [Effect.safe] at he
   | reborn own f => simp [Effect.safe] at he
   | recover f => simp [Effect.safe] at he
-  | destroyMonsters a b =>
+  | destroyMonsters a b f =>
     cases a <;> cases b <;> simp only [State.resolve, ↓reduceIte, Bool.false_eq_true] <;> core_le
   | destroySpellTraps a b =>
     cases a <;> cases b <;> simp only [State.resolve, ↓reduceIte, Bool.false_eq_true] <;> core_le

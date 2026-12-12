@@ -71,7 +71,22 @@ It gains 300 ATK/DEF.」「All EARTH monsters on the field gain 500 ATK and lose
 收录苏生纹章（「Target 1 "Heraldic Beast" monster in your GY; Special Summon it.」）、银龙的轰咆（「Target 1 Dragon Normal Monster
 in your GY; Special Summon that target. You can only activate 1 "Silver's Cry" per turn.」，记为 `{ races := [.dragon], normal := true }`、
 `once := true`）、通常陷阱真红眼之魂、星尘的残光；回忆的秋千、六武众推参！在结束阶段破坏特殊召唤的怪兽，那在模型覆盖的回合之后，
-所以一样收录。写着「in Defense Position」「but its effects are negated」这些附加条件的还没有收录。按系列（字段）选怪兽的（E-紧急呼唤的「Add 1 "Elemental HERO" monster from your Deck to your hand.」、
+所以一样收录。写着「in Defense Position」「but its effects are negated」这些附加条件的还没有收录。
+破坏场上的卡：「Destroy all Warrior monsters on the field.」（战士抹杀）记为 `.destroyMonsters true true { races := [.warrior] }`，
+种族、属性只看得到表侧表示的怪兽，所以里侧表示的怪兽不破坏、也不算（神之息吹写着「face-up」，一样）；
+「Target 1 [face-up |Set ]card / monster / Spell/Trap on the field / your opponent controls; destroy it.」（以场上的卡为对象破坏）
+里任意表示形式的「monster」记为 `.destroyMonster 条件`（和以前的反转、起动效果的模板一样），别的记为 `.destroyCard 条件`
+（`FieldFilter`：哪一方、怪兽还是魔法陷阱卡、表侧表示还是盖放的卡）：龙卷的「Pay 500 LP, then target 1 face-up Spell/Trap on the field;
+destroy that target.」是 `.destroyCard { monsters := false, faceDown := false }`、`cost := .payLP 500`，
+地帝 格兰玛格的「If this card is Tribute Summoned: Target 1 Set card on the field; destroy that target.」是 `.destroyCard { faceUp := false }`，
+雷破的「Discard 1 card, then target 1 card on the field; destroy it.」是 `.destroyCard {}`、`cost := .discard 1`。
+怪兽的诱发时机有反转（雪人食人怪的「If this card is flipped face-up」也当作反转）、被战斗破坏（阴间领路人、墓场蠕动者）、
+「If this card is Tribute Summoned」（只收录 5 星以上的怪兽：它们的通常召唤一定是上级召唤，按通常召唤成功时诱发处理）；
+起动效果有解放自己（入魔鲸人）和取除超量素材（终焉守护者 阿德琉斯）。
+开头的「If you control "Dark Magician": 」（自己场上有「黑魔术师」存在的场合才能发动）去掉之后剩下的部分符合模板的话收录，
+记为 `ifControl := some 条件`：引号后面没有「monster」的是卡名（千把刀、黑·魔·导、深红狱防术），有「monster」的是系列
+（我我我电击的「If you control a "Gagaga" monster: 」、地缚旋风、黑·魔·导·爆·裂·破），也可以是种族（难以接受的结果的
+「If you control a Spellcaster monster: 」）；要有表侧表示的、满足条件的怪兽才能发动。按系列（字段）选怪兽的（E-紧急呼唤的「Add 1 "Elemental HERO" monster from your Deck to your hand.」、
 宝石犰狳的「When this card is Normal Summoned: You can add 1 "Gem-Knight" monster from your Deck to your hand.」、
 守墓的侦察者的「FLIP: Special Summon 1 "Gravekeeper's" monster with 1500 or less ATK from your Deck.」）记为 `series := some "Gem-Knight"`，
 引号里的名字必须是数据里的系列名（`archetypes`），卡属于哪些系列记在卡上：`series := ["Gem-", "Gem-Knight"]`，
