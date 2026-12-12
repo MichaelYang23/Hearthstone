@@ -457,6 +457,14 @@ theorem State.mem_choiceTargets {s : State} {who : Side} {e : Effect} {t : Optio
     · contradiction
   · contradiction
 
+/-- 「这张卡的效果」的例外只动誓约，可以选的卡不变 -/
+theorem State.lift_choiceTargets (s : State) (l : Link) (w : Side) :
+    (s.lift l).choiceTargets w = s.choiceTargets w := by
+  unfold State.lift
+  split
+  · cases l.who <;> cases w <;> rfl
+  · rfl
+
 theorem State.chooseStep_mem {s x : State} {neg : List Nat} {t : Option Target}
     (hr : s.resolving.isSome = true) (h : s.chooseStep neg t = some x) :
     Action.choose t ∈ (none :: (s.choiceTargets s.actor).map some).map Action.choose := by
@@ -474,6 +482,7 @@ theorem State.chooseStep_mem {s x : State} {neg : List Nat} {t : Option Target}
       split at hl
       · rename_i r hcr
         obtain ⟨y, rfl, hy⟩ := State.mem_choiceTargets hcr
+        rw [State.lift_choiceTargets] at hy
         rw [ha]
         exact List.mem_map.2 ⟨some y, List.mem_cons_of_mem _ (List.mem_map.2 ⟨y, hy, rfl⟩), rfl⟩
       · split at hl

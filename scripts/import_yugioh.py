@@ -1302,34 +1302,62 @@ def once_per_turn(c: dict, text: str) -> tuple[str, bool]:
 # that the model has, which also forbid activating it once the player has done the thing this turn.
 # "You cannot Special Summon monsters the turn you activate this card, except "Melodious" monsters." (`Oath.spExcept`):
 # only the other monsters cannot be Special Summoned (an archetype, an Attribute or Types, like the `CardFilter` of a
-# summon). Ones with other exceptions ("from the Extra Deck", "except by Xyz Summon", "except monsters that cannot be
-# Normal Summoned"), on other things (Setting Spells/Traps, attacking) or only on Normal Summons (Normal Sets allowed)
-# are left out.
+# summon). "other monsters ... except X monsters" is the same: every such effect only Summons X monsters itself.
+# "You cannot Special Summon any other monsters, except by Xyz Summon, ..." (`Oath.spHows`, Gagaga Academy Emergency
+# Network): the Summons by those methods are not restricted ("except from the Extra Deck": Fusion, Synchro, Xyz and
+# Link); "other" and "except by this card's effect" exempt the Summons by this card itself (`Oath.spSelf`).
+# "You cannot Special Summon monsters from the Extra Deck the turn ..." (`Oath.spExtra`): only the Summons from the
+# Extra Deck are restricted, with or without an exception. Ones with other exceptions ("except by Pendulum Summon",
+# "except monsters that cannot be Normal Summoned", "except Synchro Monsters"), on other things (Setting
+# Spells/Traps, attacking) or only on Normal Summons (Normal Sets allowed) are left out.
 OATH_RE = (r"You cannot (Special Summon(?: monsters)?|conduct your Battle Phase|Normal Summon/Set|Special Summon or "
-           r"conduct your Battle Phase) (?:during )?the turn you activate this (card|effect)\.")
+           r"conduct your Battle Phase) (?:during )?the turn you activate this (?P<what>card|effect)\.")
+OATH_FILTER_RE = rf"(?:{ATTR_RE} )?(?:{RACES_RE})?{SERIES_RE}"
 OATH_EXCEPT_RE = (rf"You cannot Special Summon(?: (?:any |other )?monsters)? (?:during )?the turn you activate this "
-                  rf"(card|effect), except (?:for )?((?:{ATTR_RE} )?(?:{RACES_RE})?{SERIES_RE}) ?monsters\.")
+                  rf"(?P<what>card|effect), except (?:for )?(?P<f>{OATH_FILTER_RE}) ?monsters\.")
+OATH_METHOD_RE = (r"You cannot Special Summon (?:any )?(?P<other>other )?monsters,? except (?P<how>by Xyz Summon|"
+                  r"by Fusion Summon|by Synchro Summon|by Link Summon|from the Extra Deck|by this card's effect|"
+                  r"by this effect),? (?:during )?the turn you activate this (?P<what>card|effect)\.")
+OATH_EXTRA_RE = (rf"You cannot Special Summon (?:monsters )?from (?:the|your) Extra Deck(?:,? except "
+                 rf"(?P<f1>{OATH_FILTER_RE}) ?monsters,)? (?:during )?the turn you activate this (?P<what>card|effect)"
+                 rf"(?:, except (?P<f2>{OATH_FILTER_RE}) ?monsters)?\.")
 OATH_FIELDS = {"Special Summon": ("noSpecial",), "Special Summon monsters": ("noSpecial",),
                "conduct your Battle Phase": ("noBattle",), "Normal Summon/Set": ("noNormal",),
                "Special Summon or conduct your Battle Phase": ("noSpecial", "noBattle")}
+OATH_HOWS = {"by Xyz Summon": (".xyz",), "by Fusion Summon": (".fusion",), "by Synchro Summon": (".synchro",),
+             "by Link Summon": (".link",), "from the Extra Deck": (".fusion", ".synchro", ".xyz", ".link")}
 OATH_ZH = {"noSpecial": "不能特殊召唤", "noBattle": "不能进行战斗阶段", "noNormal": "不能通常召唤·盖放"}
+HOW_ZH = {"[.xyz]": "超量召唤", "[.fusion]": "融合召唤", "[.synchro]": "同调召唤", "[.link]": "连接召唤",
+          "[.fusion, .synchro, .xyz, .link]": "从额外卡组"}
+
+
+def oath_fields(m: re.Match) -> tuple[tuple[str, str], ...]:
+    """The `Oath` fields an oath sentence sets as (field, Lean value) pairs."""
+    if m.re.pattern == OATH_RE:
+        return tuple((k, "true") for k in OATH_FIELDS[m[1]])
+    g = m.groupdict()
+    f = g.get("f") or g.get("f1") or g.get("f2")
+    hows = OATH_HOWS.get(g.get("how") or "")
+    return (("noSpecial", "true"),) + ((("spExcept", f"some {card_filter(f)}"),) if f else ()) + \
+        ((("spHows", "[" + ", ".join(hows) + "]"),) if hows else ()) + \
+        ((("spSelf", "true"),) if "how" in g and (g["other"] or not hows) else ()) + \
+        ((("spExtra", "true"),) if "f1" in g else ())
 
 
 def oath_of(text: str, what: str = "card") -> tuple[str, tuple[tuple[str, str], ...]]:
     """The English text without its one oath sentence ("... the turn you activate this `what`"), and the `Oath`
     fields that sentence sets as (field, Lean value) pairs (the text as it is and no fields without one)."""
     sents = sentences(text)
-    hits = [(x, m) for x in sents if (m := re.fullmatch(OATH_RE, x) or re.fullmatch(OATH_EXCEPT_RE, x))]
-    if len(hits) != 1 or hits[0][1][2 if hits[0][1].re.pattern == OATH_RE else 1] != what:
+    hits = [(x, m) for x in sents
+            if (m := next((m for r in (OATH_RE, OATH_EXCEPT_RE, OATH_METHOD_RE, OATH_EXTRA_RE)
+                           if (m := re.fullmatch(r, x))), None))]
+    if len(hits) != 1 or hits[0][1]["what"] != what:
         return text, ()
     x, m = hits[0]
-    if m.re.pattern == OATH_RE:
-        fields = tuple((k, "true") for k in OATH_FIELDS[m[1]])
-    else:
-        try:
-            fields = (("noSpecial", "true"), ("spExcept", f"some {card_filter(m[2])}"))
-        except Unsupported:
-            return text, ()
+    try:
+        fields = oath_fields(m)
+    except Unsupported:
+        return text, ()
     return " ".join(y for y in sents if y != x), fields
 
 
@@ -1340,19 +1368,35 @@ def oath_lean(fields: tuple[tuple[str, str], ...]) -> str:
 
 def oath_zh(fields: tuple[tuple[str, str], ...]) -> str:
     """The restrictions of an oath for COVERAGE.md."""
-    exc = dict(fields).get("spExcept")
-    return "、".join(OATH_ZH[k] + (f"（除了 `{exc.removeprefix('some ')}` 以外）" if k == "noSpecial" and exc else "")
-                    for k, _ in fields if k in OATH_ZH)
+    d = dict(fields)
+    exc = [f" `{d['spExcept'].removeprefix('some ')}` "] if "spExcept" in d else []
+    exc += [HOW_ZH[d["spHows"]]] if "spHows" in d else []
+    exc += ["这张卡的效果"] if "spSelf" in d else []
+
+    def zh(k: str) -> str:
+        if k != "noSpecial":
+            return OATH_ZH[k]
+        return ("不能从额外卡组特殊召唤" if "spExtra" in d else OATH_ZH[k]) + \
+            (f"（除了{'、'.join(exc)}以外）" if exc else "")
+    return "、".join(zh(k) for k, _ in fields if k in OATH_ZH)
 
 
 # "If you control no monsters: ..." (`Card.ifNoMonsters`): a Spell that can only be activated while its controller
 # has no monster on the field (not checked again on resolution). 1st Movement Solo, Unexpected Dai.
-NO_MONSTERS = "If you control no monsters: "
+# "If your opponent controls a monster and you control no monsters: ..." (also `Card.ifOppMonsters`).
+# Gagaga Academy Emergency Network.
+CONDS = {"noMonsters": "If you control no monsters: ",
+         "oppOnly": "If your opponent controls a monster and you control no monsters: "}
+COND_LEAN = {"": "", "noMonsters": ", ifNoMonsters := true", "oppOnly": ", ifNoMonsters := true, ifOppMonsters := true"}
+COND_ZH = {"": "", "noMonsters": "自己场上没有怪兽", "oppOnly": "只有对方场上有怪兽"}
 
 
-def cond_of(text: str) -> tuple[str, bool]:
-    """The English text without a leading NO_MONSTERS, and whether it had one."""
-    return (text.removeprefix(NO_MONSTERS), True) if text.startswith(NO_MONSTERS) else (text, False)
+def cond_of(text: str) -> tuple[str, str]:
+    """The English text without a leading activation condition (`CONDS`), and which one it had ("" for none)."""
+    for k, x in CONDS.items():
+        if text.startswith(x):
+            return text.removeprefix(x), k
+    return text, ""
 
 
 def classify_spell(c: dict) -> dict | None:
@@ -1363,7 +1407,7 @@ def classify_spell(c: dict) -> dict | None:
         return None
     text, oath = oath_of(c.get("text", {}).get("en", ""))
     text, once = once_per_turn(c, text)
-    text, cond = cond_of(text) if c["property"] in ("Normal", "Quick-Play") else (text, False)
+    text, cond = cond_of(text) if c["property"] in ("Normal", "Quick-Play") else (text, "")
     r = match_template(templates[c["property"]], text)
     if r is None:
         return None
@@ -1385,9 +1429,9 @@ def classify_trap(c: dict) -> dict | None:
     if r is None:
         return None
     if isinstance(r, dict):
-        return dict(r, once=once, oath=oath, cond=False)
+        return dict(r, once=once, oath=oath, cond="")
     return {"trigger": r[0], "effect": r[1], "cost": r[2] if len(r) > 2 else None, "once": once, "oath": oath,
-            "cond": False}
+            "cond": ""}
 
 
 def paren(x: str) -> str:
@@ -1655,7 +1699,7 @@ def render_lean(header: dict, monsters: list, extras: list, spells: list, traps:
                 f"def {ident} : Card :=",
                 f'  {{ name := {json.dumps(zh_name(c), ensure_ascii=False)}, kind := {render(c, r)}{series_field(c)}'
                 + (", once := true" if r["once"] else "") + oath_lean(r["oath"])
-                + (", ifNoMonsters := true" if r["cond"] else "") + " }",
+                + COND_LEAN[r["cond"]] + " }",
                 "",
             ]
 
@@ -1754,7 +1798,7 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
     out += table(("卡名", "英文名", "种类", "`Effect`", "代价", "持续效果", "1 回合 1 张", "发动条件", "发动的回合"), [
         (zh_name(c), c["name"]["en"], SPELL_ZH[c["property"]], code(r["effect"]), code(r.get("cost")),
          "<br>".join(code(a) for a in r.get("auras", [])), "是" if r["once"] else "",
-         "自己场上没有怪兽" if r["cond"] else "", oath_zh(r["oath"])) for c, r in spells])
+         COND_ZH[r["cond"]], oath_zh(r["oath"])) for c, r in spells])
     out += ["", "### 陷阱卡", ""]
     out += table(("卡名", "英文名", "种类", "时点", "`Effect`", "代价", "持续效果", "1 回合 1 张", "发动的回合"), [
         (zh_name(c), c["name"]["en"], TRAP_ZH[c["property"]], trigger_zh(r["trigger"]),

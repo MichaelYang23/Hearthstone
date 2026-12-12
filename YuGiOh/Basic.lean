@@ -33,7 +33,10 @@
   这回合已经做过这件事就不能发动；发动之后这回合不能做（`Player.oaths`）；发动被无效的话这个限制也不算。
   限制可以带例外：「除了『幻奏』怪兽以外不能特殊召唤」（`Oath.spExcept`，独奏的第1乐章）只挡不满足条件的怪兽，
   这回合特殊召唤过的怪兽（`Player.specials`）全都满足条件的话照样能发动。怪兽的起动效果也可以带这种限制
-  （`IgnAbility.oath`，幻奏的音姬 天才之莫扎特）。「自己场上没有怪兽的场合才能发动」（`Card.ifNoMonsters`）
+  （`IgnAbility.oath`，幻奏的音姬 天才之莫扎特）。例外也可以按召唤方法算：「不能作超量召唤以外的特殊召唤」
+  （`Oath.spHows`，我我我学园的紧急联络网），这回合的特殊召唤都记着方法（`Special`）；「这张卡的效果以外」
+  （`Oath.spSelf`）：这次发动的效果自己的特殊召唤不受限制；「不能从额外卡组特殊召唤」（`Oath.spExtra`）。
+  「自己场上没有怪兽的场合才能发动」（`Card.ifNoMonsters`）、「对方场上有怪兽的场合」（`Card.ifOppMonsters`）
   只在发动的时候看；
 * **响应窗口**：通常召唤、反转召唤成功时，同调、超量、连接召唤成功时，宣言攻击时，进入战斗阶段时，伤害计算时，以及发动卡的时候。
   回合玩家先得到优先权；双方连续放弃之后，连锁从最后加入的开始结算；
@@ -272,6 +275,21 @@ structure CardFilter where
   except : List String := []
   deriving Repr, DecidableEq
 
+/-- 怎样特殊召唤的：效果（死者苏生、从卡组·手卡·墓地特殊召唤），融合召唤（融合魔法的效果），
+同调、超量、连接召唤。融合、同调、超量、连接召唤都是从额外卡组特殊召唤 -/
+inductive SpHow where
+  | effect
+  | fusion
+  | synchro
+  | xyz
+  | link
+  deriving Repr, DecidableEq
+
+/-- 从额外卡组特殊召唤 -/
+def SpHow.fromExtra : SpHow → Bool
+  | .effect => false
+  | _ => true
+
 /-- 「发动的回合，自己不能……」（誓约）：这回合已经做过这件事的话不能发动；发动之后，这回合自己不能做这件事
 （发动被无效的话，这个限制也不算）。只限制发动的一方。魔法陷阱卡（`Card.oath`）和怪兽的起动效果
 （`IgnAbility.oath`）都有 -/
@@ -282,6 +300,14 @@ structure Oath where
   这回合已经特殊召唤过的怪兽都满足的话也还能发动。独奏的第1乐章（「幻奏」怪兽）、
   幻奏的音姬 天才之莫扎特（光属性怪兽） -/
   spExcept : Option CardFilter := none
+  /-- 「除了超量召唤以外不能特殊召唤」：用这些方法的特殊召唤不受限制（`noSpecial` 为真时才有意义）。
+  我我我学园的紧急联络网（`[.xyz]`）；「除了从额外卡组以外」是 `[.fusion, .synchro, .xyz, .link]` -/
+  spHows : List SpHow := []
+  /-- 「不能把其他的怪兽特殊召唤」「除了这张卡的效果以外」：这张卡（这个效果）自己结算时的特殊召唤不受这个限制
+  （`State.lift`）。这回合已经特殊召唤过的怪兽照样要看（发动前的条件里不算例外） -/
+  spSelf : Bool := false
+  /-- 只限制从额外卡组的特殊召唤（「不能从额外卡组特殊召唤」，`noSpecial` 为真时才有意义） -/
+  spExtra : Bool := false
   /-- 不能进行战斗阶段。休战增援 -/
   noBattle : Bool := false
   /-- 不能通常召唤、盖放。加速之光 -/
@@ -675,6 +701,15 @@ structure Card where
   oath : Oath := {}
   /-- 「自己场上没有怪兽的场合才能发动」（魔法陷阱卡；只在发动时看，结算时不看）。独奏的第1乐章 -/
   ifNoMonsters : Bool := false
+  /-- 「对方场上有怪兽的场合才能发动」（魔法陷阱卡；只在发动时看）。我我我学园的紧急联络网（「只有对方场上才有怪兽
+  存在的场合」：和 `ifNoMonsters` 一起） -/
+  ifOppMonsters : Bool := false
+  deriving Repr, DecidableEq
+
+/-- 这回合的一次特殊召唤：特殊召唤时的样子（`Monster.toCard`）和召唤的方法 -/
+structure Special where
+  card : Card
+  how : SpHow
   deriving Repr, DecidableEq
 
 /-- 怪兽在场上的哪个格子。每一方有 5 个主要怪兽区；两个额外怪兽区在双方之间，
@@ -749,9 +784,9 @@ structure Player where
   extra : List Card := []
   /-- 这回合已经通常召唤或盖放过 -/
   normalSummoned : Bool := false
-  /-- 这回合特殊召唤过的怪兽（特殊召唤时的样子，`Monster.toCard`）：有的话「发动的回合不能特殊召唤」的卡
+  /-- 这回合的特殊召唤（特殊召唤时的样子和方法）：有的话「发动的回合不能特殊召唤」的卡
   不能发动了；「除了……以外不能特殊召唤」的卡要看其中有没有不是例外的（`State.oathOk`） -/
-  specials : List Card := []
+  specials : List Special := []
   /-- 这回合不能宣言攻击（威吓之咆哮） -/
   cannotAttack : Bool := false
   /-- 这回合不受战斗伤害（和睦的使者） -/

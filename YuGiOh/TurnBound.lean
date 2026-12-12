@@ -653,6 +653,19 @@ theorem State.modifyPlayer_core_eq (s : State) (side : Side) (f : Player → Pla
     (h : ∀ p, (f p).weight = p.weight) : (s.modifyPlayer side f).core = s.core := by
   cases side <;> simp [State.core, State.modifyPlayer, State.battleBudget, h]
 
+/-- 「这张卡的效果」的例外只动誓约，预算不变 -/
+theorem State.lift_core (s : State) (l : Link) : (s.lift l).core = s.core := by
+  unfold State.lift
+  split
+  · exact State.modifyPlayer_core_eq _ _ _ (fun _ => rfl)
+  · rfl
+
+theorem State.unlift_core (t s : State) (l : Link) : (t.unlift s l).core = t.core := by
+  unfold State.unlift
+  split
+  · exact State.modifyPlayer_core_eq _ _ _ (fun _ => rfl)
+  · rfl
+
 theorem State.modifyPlayer_core_le (s : State) (side : Side) (f : Player → Player)
     (h : ∀ p, (f p).weight ≤ p.weight) : (s.modifyPlayer side f).core ≤ s.core := by
   have := h s.me
@@ -878,9 +891,9 @@ macro_rules
       | with_reducible refine State.core_battleDestroy ?_)))
 
 /-- 特殊召唤一只这回合上场的怪兽（记下这回合特殊召唤过）：预算最多增加 22 -/
-theorem State.addMonster_core (s : State) (side : Side) (m : Monster) (h : m.summoned = true)
+theorem State.addMonster_core {how : SpHow} (s : State) (side : Side) (m : Monster) (h : m.summoned = true)
     (hx : m.xyzMats = []) :
-    (s.modifyPlayer side fun p => { p with monsters := p.monsters ++ [m], specials := p.specials ++ [m.toCard] }).core ≤ s.core + 22 := by
+    (s.modifyPlayer side fun p => { p with monsters := p.monsters ++ [m], specials := p.specials ++ [⟨m.toCard, how⟩] }).core ≤ s.core + 22 := by
   have := m.pot_summoned h
   rw [hx] at this
   simp only [List.length_nil, Nat.mul_zero, Nat.add_zero] at this
@@ -898,10 +911,10 @@ theorem State.core_endAttack {s : State} {ph : Phase} {k : Nat} (hph : ph.rank �
 theorem State.core_nextId {s : State} {n k : Nat} (h : s.core ≤ k) :
     ({ s with nextId := n } : State).core ≤ k := h
 
-theorem State.core_addMonster {s : State} {side : Side} {m : Monster} {k : Nat}
+theorem State.core_addMonster {how : SpHow} {s : State} {side : Side} {m : Monster} {k : Nat}
     (hm : m.summoned = true) (hx : m.xyzMats = []) (h : s.core ≤ k) :
-    (s.modifyPlayer side fun p => { p with monsters := p.monsters ++ [m], specials := p.specials ++ [m.toCard] }).core ≤ k + 22 := by
-  have := State.addMonster_core s side m hm hx
+    (s.modifyPlayer side fun p => { p with monsters := p.monsters ++ [m], specials := p.specials ++ [⟨m.toCard, how⟩] }).core ≤ k + 22 := by
+  have := State.addMonster_core (how := how) s side m hm hx
   omega
 
 /-- 列表里有 `c` 的话，删掉一张 `c` 之后少一张 -/
@@ -1022,11 +1035,11 @@ theorem State.recover_core (s : State) (who : Side) (f : CardFilter) (r : Option
   · exact Nat.le_add_right _ _
 
 /-- 素材离场之后召唤一只这回合上场的怪兽：素材离场的那一步至少减少 26（加上诱发的效果），预算不增加 -/
-theorem State.summonTail_core {s s1 s2 : State} {who : Side} {m : Monster} {n k : Nat} (hm : m.summoned = true)
+theorem State.summonTail_core {how : SpHow} {s s1 s2 : State} {who : Side} {m : Monster} {n k : Nat} (hm : m.summoned = true)
     (hx : m.xyzMats = []) (h1 : s1.core + 26 + 4 * k ≤ s.core) (h2 : s2.core ≤ s1.core + 4 * k) :
-    ({ s2.modifyPlayer who fun p => { p with monsters := p.monsters ++ [m], specials := p.specials ++ [m.toCard] } with nextId := n } : State).core ≤
+    ({ s2.modifyPlayer who fun p => { p with monsters := p.monsters ++ [m], specials := p.specials ++ [⟨m.toCard, how⟩] } with nextId := n } : State).core ≤
       s.core := by
-  have := State.addMonster_core s2 who m hm hx
+  have := State.addMonster_core (how := how) s2 who m hm hx
   exact State.core_nextId (by omega)
 
 theorem length_dropIdxs_le {α : Type} (idxs : List Nat) : ∀ (l : List α) (b : Nat),
@@ -1272,8 +1285,9 @@ theorem State.resolveBody_core (s : State) (neg : List Nat) (pos : Nat) (l : Lin
   · split
     · rename_i e he
       simp only [Link.growth, he]
-      have := State.resolve_core s l.who e.toEffect l.ref
-      rw [TrigEffect.toEffect_growth] at this
+      have := State.resolve_core (s.lift l) l.who e.toEffect l.ref
+      rw [TrigEffect.toEffect_growth, State.lift_core] at this
+      rw [State.unlift_core]
       omega
     · rename_i he
       simp only [Link.growth, he]
@@ -1292,8 +1306,10 @@ theorem State.resolveBody_core (s : State) (neg : List Nat) (pos : Nat) (l : Lin
         · exact Nat.le_trans (State.destroyFaceUp_core _ _) hd
         · exact hd
       · dsimp only
-        have := State.core_settle (t := s.resolve l.who l.effect l.ref) (s := s) (l := l)
-          (State.resolve_core s l.who l.effect l.ref)
+        have h0 := State.resolve_core (s.lift l) l.who l.effect l.ref
+        rw [State.lift_core] at h0
+        have := State.core_settle (t := ((s.lift l).resolve l.who l.effect l.ref).unlift s l) (s := s) (l := l)
+          (by rw [State.unlift_core]; exact h0)
         omega
 
 /-- 结算一环：离开连锁（至少 -1）；代价诱发的效果从这一环变成诱发了的效果（`Pend.weight` 不变） -/
@@ -1878,8 +1894,8 @@ theorem State.addMonster_core_eq (s : State) (side : Side) (m : Monster) :
       simp [potential] <;> omega
 
 /-- 特殊召唤（记下这回合特殊召唤过）：和 `State.addMonster_core_eq` 一样 -/
-theorem State.addSpecial_core_eq (s : State) (side : Side) (m : Monster) :
-    (s.modifyPlayer side fun p => { p with monsters := p.monsters ++ [m], specials := p.specials ++ [m.toCard] }).core = s.core + m.pot := by
+theorem State.addSpecial_core_eq {how : SpHow} (s : State) (side : Side) (m : Monster) :
+    (s.modifyPlayer side fun p => { p with monsters := p.monsters ++ [m], specials := p.specials ++ [⟨m.toCard, how⟩] }).core = s.core + m.pot := by
   cases side <;>
     simp only [State.core, State.modifyPlayer, State.battleBudget, Player.weight, potential_append] <;>
       simp [potential] <;> omega
@@ -2336,22 +2352,22 @@ theorem State.quickEffect_budget {s x : State} {i : Nat} {t : Option Target} {ds
         · contradiction
       · contradiction
 
-theorem State.extraTail_budget {s s1 s2 : State} {m : Monster} {n k : Nat} {ev : Event} (hm : m.summoned = true)
+theorem State.extraTail_budget {how : SpHow} {s s1 s2 : State} {m : Monster} {n k : Nat} {ev : Event} (hm : m.summoned = true)
     (h1 : s1.core + 26 + 4 * k ≤ s.core) (h2 : s2.core + 4 * m.xyzMats.length ≤ s1.core + 4 * k)
     (hch : s2.chain = s.chain) :
-    (({ s2.modifyPlayer .mine fun p => { p with monsters := p.monsters ++ [m], specials := p.specials ++ [m.toCard] } with nextId := n } : State).openWindow
+    (({ s2.modifyPlayer .mine fun p => { p with monsters := p.monsters ++ [m], specials := p.specials ++ [⟨m.toCard, how⟩] } with nextId := n } : State).openWindow
       ev).budget < s.core + chainWeight s.chain := by
-  have h3 : (s2.modifyPlayer .mine fun p => { p with monsters := p.monsters ++ [m], specials := p.specials ++ [m.toCard] }).core ≤
+  have h3 : (s2.modifyPlayer .mine fun p => { p with monsters := p.monsters ++ [m], specials := p.specials ++ [⟨m.toCard, how⟩] }).core ≤
       s2.core + 22 + 4 * m.xyzMats.length := by
-    have := State.addSpecial_core_eq s2 .mine m
+    have := State.addSpecial_core_eq (how := how) s2 .mine m
     have := m.pot_summoned hm
     omega
   have := State.openWindow_budget
-    ({ s2.modifyPlayer .mine fun p => { p with monsters := p.monsters ++ [m], specials := p.specials ++ [m.toCard] } with nextId := n } : State) ev
-  have hc : ({ s2.modifyPlayer .mine fun p => { p with monsters := p.monsters ++ [m], specials := p.specials ++ [m.toCard] } with nextId := n } :
+    ({ s2.modifyPlayer .mine fun p => { p with monsters := p.monsters ++ [m], specials := p.specials ++ [⟨m.toCard, how⟩] } with nextId := n } : State) ev
+  have hc : ({ s2.modifyPlayer .mine fun p => { p with monsters := p.monsters ++ [m], specials := p.specials ++ [⟨m.toCard, how⟩] } with nextId := n } :
     State).chain = s.chain := hch
   rw [hc] at this
-  have h4 : ({ s2.modifyPlayer .mine fun p => { p with monsters := p.monsters ++ [m], specials := p.specials ++ [m.toCard] } with nextId := n } :
+  have h4 : ({ s2.modifyPlayer .mine fun p => { p with monsters := p.monsters ++ [m], specials := p.specials ++ [⟨m.toCard, how⟩] } with nextId := n } :
     State).core ≤ s2.core + 22 + 4 * m.xyzMats.length := State.core_nextId h3
   omega
 
@@ -2507,9 +2523,9 @@ theorem State.has_move {s : State} (ha : s.actor = .opp) (hw : s.window.isSome =
     | nil => simp [State.actor, hr, hch] at ha
     | cons l ls =>
       simp only [State.chooseStep, hch]
-      by_cases hc : s.canChoose l.who l.effect = true
+      by_cases hc : (s.lift l).canChoose l.who l.effect = true
       · obtain ⟨t, _, ht⟩ := List.any_eq_true.mp hc
-        cases hcr : s.choiceRef l.who l.effect (some t) with
+        cases hcr : (s.lift l).choiceRef l.who l.effect (some t) with
         | none => simp [hcr] at ht
         | some r => exact ⟨.choose (some t), _, by simp only [State.chooseFor, hcr]; rfl⟩
       · simp only [Bool.not_eq_true] at hc

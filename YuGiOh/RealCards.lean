@@ -15,7 +15,7 @@ import YuGiOh.Basic
 * 效果是一个起动效果（`IgnAbility`）的效果怪兽：22 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……）；
 * 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：8 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
 * 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：71 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
-* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：101 张（通常、速攻、永续、装备、场地魔法）；
+* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：102 张（通常、速攻、永续、装备、场地魔法）；
 * 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：23 张（通常、反击、永续陷阱）。
 
 手坑、诱发效果、起动效果、诱发即时效果、魔法和陷阱要求英文效果文本**整段**符合一个模板（比如「Draw 2 cards.」）。
@@ -4549,6 +4549,15 @@ Fusion Summon 1 "Metalfoes" Fusion Monster from your Extra Deck, using monsters 
 def fullmetalfoesFusion : Card :=
   { name := "重炼装融合", kind := .spell .quick (.fusion { series := some "Metalfoes" } true), series := ["Metalfoes", "Fusion"] }
 
+/-- 我我我学园的紧急联络网（Gagaga Academy Emergency Network）· 通常魔法 · 密码 21715135
+
+这个卡名的卡在1回合只能发动1张，这张卡发动的回合，自己不能作超量召唤以外的特殊召唤。
+①：只有对方场上才有怪兽存在的场合才能发动。从卡组把1只「我我我」怪兽特殊召唤。
+
+If your opponent controls a monster and you control no monsters: Special Summon 1 "Gagaga" monster from your Deck. You cannot Special Summon any other monsters, except by Xyz Summon, during the turn you activate this card. You can only activate 1 "Gagaga Academy Emergency Network" per turn. -/
+def gagagaAcademyEmergencyNetwork : Card :=
+  { name := "我我我学园的紧急联络网", kind := .spell .normal (.summonCard .deck { series := some "Gagaga" } none), series := ["Gagaga"], once := true, oath := { noSpecial := true, spHows := [.xyz], spSelf := true }, ifNoMonsters := true, ifOppMonsters := true }
+
 /-- 大地力量（Gaia Power）· 场地魔法 · 密码 56594520
 
 全部的地属性的怪兽攻击力上升500，守备力下降400。
@@ -6199,6 +6208,7 @@ def spells : List Card := [
   forest,
   fossilDig,
   fullmetalfoesFusion,
+  gagagaAcademyEmergencyNetwork,
   gaiaPower,
   gladiatorProvingGround,
   goblinsSecretRemedy,

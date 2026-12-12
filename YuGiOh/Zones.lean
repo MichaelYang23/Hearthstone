@@ -181,8 +181,8 @@ theorem State.ZonesOk.addMonster {s : State} {side : Side} {m : Monster} (h : s.
     · exact hm
 
 /-- 特殊召唤（记下这回合特殊召唤过）：和 `State.ZonesOk.addMonster` 一样 -/
-theorem State.ZonesOk.addSpecial {s : State} {side : Side} {m : Monster} (h : s.ZonesOk) :
-    (s.modifyPlayer side fun p => { p with monsters := p.monsters ++ [m], specials := p.specials ++ [m.toCard] }).ZonesOk := by
+theorem State.ZonesOk.addSpecial {how : SpHow} {s : State} {side : Side} {m : Monster} (h : s.ZonesOk) :
+    (s.modifyPlayer side fun p => { p with monsters := p.monsters ++ [m], specials := p.specials ++ [⟨m.toCard, how⟩] }).ZonesOk := by
   refine h.mono (fun side' => ?_) (fun id ⟨side', m', hm, hid⟩ => ⟨side', m', ?_, hid⟩)
   · cases side <;> cases side' <;> exact List.Sublist.refl _
   · rw [State.player_modifyPlayer]
@@ -606,13 +606,26 @@ theorem State.ZonesOk.settle {t s : State} {l : Link} (h : t.ZonesOk) : (t.settl
     · exact State.ZonesOk.finishLink h
   · exact h
 
+/-- 「这张卡的效果」的例外只动誓约 -/
+theorem State.ZonesOk.lift {s : State} (l : Link) (h : s.ZonesOk) : (s.lift l).ZonesOk := by
+  unfold State.lift
+  split
+  · exact State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h
+  · exact h
+
+theorem State.ZonesOk.unlift {t : State} (s : State) (l : Link) (h : t.ZonesOk) : (t.unlift s l).ZonesOk := by
+  unfold State.unlift
+  split
+  · exact State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h
+  · exact h
+
 theorem State.ZonesOk.resolveBody {s : State} (neg : List Nat) (pos : Nat) (l : Link) (h : s.ZonesOk) :
     (s.resolveBody neg pos l).1.ZonesOk := by
   unfold State.resolveBody
   split
   · exact State.ZonesOk.skipLink h
   · split
-    · exact State.ZonesOk.resolve _ _ _ h
+    · exact State.ZonesOk.unlift _ _ (State.ZonesOk.resolve _ _ _ (State.ZonesOk.lift l h))
     · split
       · rename_i bribe _ victim _ _ _
         refine State.ZonesOk.finishLink ?_
@@ -623,7 +636,7 @@ theorem State.ZonesOk.resolveBody {s : State} (neg : List Nat) (pos : Nat) (l : 
         split
         · exact State.ZonesOk.destroyFaceUp hb
         · exact hb
-      · exact State.ZonesOk.settle (State.ZonesOk.resolve _ _ _ h)
+      · exact State.ZonesOk.settle (State.ZonesOk.unlift _ _ (State.ZonesOk.resolve _ _ _ (State.ZonesOk.lift l h)))
 
 theorem State.ZonesOk.resolveLink {s : State} (neg : List Nat) (pos : Nat) (l : Link) (h : s.ZonesOk) :
     (s.resolveLink neg pos l).1.ZonesOk :=

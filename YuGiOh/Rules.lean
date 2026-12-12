@@ -34,8 +34,12 @@ import YuGiOh.Basic
   `State.payIgn`），这回合之后不能特殊召唤（`Player.maySpecial`：同调、超量、连接召唤，效果的特殊召唤都不行）、
   不能进入战斗阶段（`Player.noBattle`）、不能通常召唤和盖放（`Player.noNormal`）；发动被无效的话去掉记下的誓约
   （`State.skipLink`）。「除了……以外不能特殊召唤」（`Oath.spExcept`）只禁止不满足条件的怪兽，
-  这回合特殊召唤过的怪兽（`Player.specials`）都满足条件的话也还能发动；
-* 「自己场上没有怪兽的场合才能发动」的卡（`Card.ifNoMonsters`）只在发动时看（`State.condOk`）；
+  这回合特殊召唤过的怪兽（`Player.specials`）都满足条件的话也还能发动；例外的召唤方法（`Oath.spHows`，
+  「不能作超量召唤以外的特殊召唤」）也一样，所以每次特殊召唤都记着方法（`SpHow`）；「不能从额外卡组特殊召唤」
+  （`Oath.spExtra`）只管融合、同调、超量、连接召唤；「这张卡的效果以外」（`Oath.spSelf`）的卡（效果）结算时
+  暂时去掉这次发动记下的誓约（`State.lift`），结算完了再记回去（`State.unlift`）；
+* 「自己场上没有怪兽（对方场上有怪兽）的场合才能发动」的卡（`Card.ifNoMonsters`、`Card.ifOppMonsters`）
+  只在发动时看（`State.condOk`）；
 * 怪兽的「这个卡名的效果 1 回合只能使用 1 次」（诱发效果、起动效果、诱发即时效果）在发动时按发动的一方、卡名和
   是哪一种效果记下来（`State.used`），这回合同名的哪一只都不能再发动这个效果；
 * 诱发了的效果在有人能行动之前先处理（`pending`）；「……时，可以……」的效果诱发之后又发生了别的事，
@@ -253,11 +257,13 @@ def CardFilter.matches (f : CardFilter) (c : Card) : Bool :=
   | .spellTrap, .trap .. => true
   | _, _ => false
 
-/-- 誓约 `o` 禁止特殊召唤卡 `c`：不能特殊召唤，`c` 也不是「除了……以外」的那种怪兽 -/
-def Oath.forbids (o : Oath) (c : Card) : Bool := o.noSpecial && !(o.spExcept.any (·.matches c))
+/-- 誓约 `o` 禁止用方法 `how` 特殊召唤卡 `c`：不能特殊召唤（只限制从额外卡组的话，`how` 是从额外卡组），
+`c` 不是「除了……以外」的那种怪兽，`how` 也不是例外的方法（「除了超量召唤以外」） -/
+def Oath.forbids (o : Oath) (c : Card) (how : SpHow) : Bool :=
+  o.noSpecial && (!o.spExtra || how.fromExtra) && !(o.spExcept.any (·.matches c)) && !o.spHows.contains how
 
-/-- 这回合还能特殊召唤卡 `c`：发动过的卡的誓约都不禁止（`Oath.forbids`） -/
-def Player.maySpecial (p : Player) (c : Card) : Bool := !p.oaths.any (·.forbids c)
+/-- 这回合还能用方法 `how` 特殊召唤卡 `c`：发动过的卡的誓约都不禁止（`Oath.forbids`） -/
+def Player.maySpecial (p : Player) (c : Card) (how : SpHow) : Bool := !p.oaths.any (·.forbids c how)
 
 /-- 持续效果对一只怪兽的修正 -/
 structure Mods where
@@ -416,7 +422,7 @@ def State.fusionOk (s : State) (who : Side) (f : CardFilter) (h : Bool) (i : Nat
         f.matches c && (h || hs.isEmpty) && strictlyIncreasing hs && hs.all (· < p.hand.length) &&
           strictlyIncreasing fs && fs.all (· < p.monsters.length) && hs.length + fs.length == slots.length &&
           matchMats slots (pickIdxs hs p.hand ++ (pickIdxs fs p.monsters).map Monster.toCard) &&
-          placeOk who (dropIdxs fs p.monsters) (s.player who.other).monsters false true z && p.maySpecial c
+          placeOk who (dropIdxs fs p.monsters) (s.player who.other).monsters false true z && p.maySpecial c .fusion
       | _ => false
     | _ => false
   | none => false
@@ -449,11 +455,11 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
     match (s.player side).grave[i]?, c.kind with
     | some c', .monster spec =>
       if c' == c && placeOk who (s.player who).monsters (s.player who.other).monsters c.isLink false z &&
-          (s.player who).maySpecial c then
+          (s.player who).maySpecial c .effect then
         let m : Monster := { id := s.nextId, name := c.name, spec, series := c.series, summoned := true,
                              foreign := side != who, zone := z }
         { (s.modifyPlayer side fun p => { p with grave := p.grave.eraseIdx i }).modifyPlayer who
-            fun p => { p with monsters := p.monsters ++ [m], specials := p.specials ++ [m.toCard] }
+            fun p => { p with monsters := p.monsters ++ [m], specials := p.specials ++ [⟨m.toCard, .effect⟩] }
           with nextId := s.nextId + 1 }
       else s
     | _, _ => s
@@ -502,8 +508,8 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
                              summoned := true }
         { s.modifyPlayer who (fun p =>
             if fromDeck then
-              { p with deck := p.deck.erase c, monsters := p.monsters ++ [m], specials := p.specials ++ [m.toCard] }
-            else { p with hand := p.hand.erase c, monsters := p.monsters ++ [m], specials := p.specials ++ [m.toCard] })
+              { p with deck := p.deck.erase c, monsters := p.monsters ++ [m], specials := p.specials ++ [⟨m.toCard, .effect⟩] }
+            else { p with hand := p.hand.erase c, monsters := p.monsters ++ [m], specials := p.specials ++ [⟨m.toCard, .effect⟩] })
           with nextId := s.nextId + 1 }
       else s
     | _ => s
@@ -516,7 +522,7 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
                              pos := if d then .defense else .attack,
                              summoned := true }
         { s.modifyPlayer who (fun p =>
-            { p with grave := p.grave.eraseIdx i, monsters := p.monsters ++ [m], specials := p.specials ++ [m.toCard] })
+            { p with grave := p.grave.eraseIdx i, monsters := p.monsters ++ [m], specials := p.specials ++ [⟨m.toCard, .effect⟩] })
           with nextId := s.nextId + 1 }
       else s
     | _, _ => s
@@ -564,7 +570,7 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
           let s2 := ((s1.toGrave who mats false).detach (SetCard.attachedTo (mats.map Monster.id))).missTiming
           let m : Monster := { id := s.nextId, name := c.name, spec, series := c.series,
                                pos := if d then .defense else .attack, summoned := true, zone := z }
-          { s2.modifyPlayer who fun p => { p with monsters := p.monsters ++ [m], specials := p.specials ++ [m.toCard] }
+          { s2.modifyPlayer who fun p => { p with monsters := p.monsters ++ [m], specials := p.specials ++ [⟨m.toCard, .fusion⟩] }
             with nextId := s.nextId + 1 }
         | _ => s
       | none => s
@@ -588,7 +594,7 @@ def State.pickMonster (s : State) (who : Side) (fromDeck : Bool) (f : CardFilter
   match (if fromDeck then p.deck else p.hand)[i]? with
   | some c =>
     if f.matches c && c.canSpecial && Position.allows pos d && decide (mainCount p.monsters < maxMonsters) &&
-        p.maySpecial c then
+        p.maySpecial c .effect then
       some (.card fromDeck c d)
     else none
   | none => none
@@ -601,7 +607,7 @@ def State.pickGrave (s : State) (who : Side) (f : CardFilter) (pos : Option Posi
   match p.grave[i]? with
   | some c =>
     if f.matches c && c.canSpecial && !c.isLink && Position.allows pos d &&
-        decide (mainCount p.monsters < maxMonsters) && p.maySpecial c then
+        decide (mainCount p.monsters < maxMonsters) && p.maySpecial c .effect then
       some (.gy i c d)
     else none
   | none => none
@@ -716,13 +722,33 @@ def State.settle (t s : State) (l : Link) : State :=
     else t.finishLink l
   | none => t
 
+/-- 一环自己的誓约：魔法陷阱卡的在卡上（`Card.oath`），怪兽效果的在这一环上（`Link.oath`） -/
+def Link.ownOath (l : Link) : Oath :=
+  match l.card with
+  | some c => c.oath
+  | none => l.oath
+
+/-- 「不能把其他的怪兽特殊召唤」「除了这张卡的效果以外」（`Oath.spSelf`）：结算 `l` 的时候（包括结算时选卡），
+先拿掉它发动时记下的誓约，这一环自己的特殊召唤不受它限制。同样的誓约有两条的话只拿掉一条：
+另一次发动记下的那条照样限制这一环 -/
+def State.lift (s : State) (l : Link) : State :=
+  if l.ownOath.spSelf && (s.player l.who).oaths.contains l.ownOath then
+    s.modifyPlayer l.who fun p => { p with oaths := p.oaths.erase l.ownOath }
+  else s
+
+/-- 结算完（`t` 是结算之后的局面，`s` 是之前的）把拿掉的誓约记回去（`State.lift`） -/
+def State.unlift (t s : State) (l : Link) : State :=
+  if l.ownOath.spSelf && (s.player l.who).oaths.contains l.ownOath then
+    t.modifyPlayer l.who fun p => { p with oaths := p.oaths ++ [l.ownOath] }
+  else t
+
 /-- 连锁的第 `pos` 环 `l` 的效果处理。`neg` 是已经被无效的各环。返回处理后的局面和被无效的各环。
 决斗已经结束（有一方基本分为 0）或者这一环的发动被无效的话，不处理效果（`State.skipLink`）。 -/
 def State.resolveBody (s : State) (neg : List Nat) (pos : Nat) (l : Link) : State × List Nat :=
   if s.gameOver || pos ∈ neg then (s.skipLink (decide (pos ∈ neg)) l, neg)
   else
     match l.trig with
-    | some e => (s.resolve l.who e.toEffect l.ref, neg)
+    | some e => (((s.lift l).resolve l.who e.toEffect l.ref).unlift s l, neg)
     | none =>
       match l.effect, l.ref with
       | .negateActivation bribe, some (.link k victim mon) =>
@@ -732,7 +758,7 @@ def State.resolveBody (s : State) (neg : List Nat) (pos : Nat) (l : Link) : Stat
           | some id => s.destroyFaceUp id
           | none => s
         (s.finishLink l, k :: neg)
-      | e, r => ((s.resolve l.who e r).settle s l, neg)
+      | e, r => ((((s.lift l).resolve l.who e r).unlift s l).settle s l, neg)
 
 /-- 结算连锁的第 `pos` 环 `l`：之前结算的各环诱发的「……时，可以……」的效果错过时点（这一环的结算发生在后面）；
 处理效果；作为这一环发动的代价离场的怪兽诱发的效果加入 `pending`（连锁结算完之后发动） -/
@@ -846,7 +872,7 @@ def State.afterChain (s : State) : State :=
 /-- 结算到第 `pos` 环 `l` 时要停下来选卡吗：决斗还没结束，这一环没有被无效，
 效果要从卡组（手卡）选卡，而且现在有可以选的卡（没有的话照常结算：什么也不做） -/
 def State.needsChoice (s : State) (neg : List Nat) (pos : Nat) (l : Link) : Bool :=
-  !s.gameOver && !decide (pos ∈ neg) && s.canChoose l.who l.effect
+  !s.gameOver && !decide (pos ∈ neg) && (s.lift l).canChoose l.who l.effect
 
 /-- 从最后加入的一环开始结算连锁 `ls`（`neg` 是已经被无效的各环）。结算到要选卡的一环时停下来
 （`resolving`），等那一环的控制者选卡（`State.chooseStep`）；全部结算完之后关闭窗口，然后 `afterChain` -/
@@ -865,9 +891,9 @@ def State.closeWindow (s : State) : State := s.resolveFrom [] s.chain
 /-- 结算到要选卡的一环 `l` 时选 `t`：返回带着选好的卡的一环。有可以选的卡的话必须选一张合法的卡；
 没有的话（连锁不会停在这样的一环上）只能不选（`t = none`），照常结算 -/
 def State.chooseFor (s : State) (l : Link) (t : Option Target) : Option Link :=
-  match s.choiceRef l.who l.effect t with
+  match (s.lift l).choiceRef l.who l.effect t with
   | some r => some { l with ref := some r }
-  | none => if t.isNone && !s.canChoose l.who l.effect then some l else none
+  | none => if t.isNone && !(s.lift l).canChoose l.who l.effect then some l else none
 
 /-- 连锁结算停在要选卡的一环时，那一环的控制者选 `t`：这一环用选好的卡结算，然后接着结算连锁 -/
 def State.chooseStep (s : State) (neg : List Nat) (t : Option Target) : Option State :=
@@ -1013,7 +1039,7 @@ def State.refFor (s : State) (who : Side) : Effect → Option Target → Option 
     | some c =>
       if (!own || side == who) && c.canSpecial &&
           placeOk who (s.player who).monsters (s.player who.other).monsters c.isLink false z &&
-          (s.player who).maySpecial c then
+          (s.player who).maySpecial c .effect then
         some (some (.grave side i c z))
       else none
     | none => none
@@ -1119,15 +1145,18 @@ def State.costFirstOk (s : State) (who : Side) : Effect → Bool
   | _ => true
 
 /-- `who` 现在能发动有誓约 `o` 的卡吗：这回合还没有做过誓约禁止的事。特殊召唤、通常召唤或盖放记在玩家上
-（`Player.specials`、`Player.normalSummoned`）：这回合特殊召唤过的怪兽里没有誓约禁止的（`Oath.forbids`：
-「除了……以外不能特殊召唤」的话，都是例外的那种就可以）；战斗阶段只有回合玩家有，还在主要阶段 1 就是还没进入过
+（`Player.specials`、`Player.normalSummoned`）：这回合的特殊召唤里没有誓约禁止的（`Oath.forbids`：
+「除了……以外不能特殊召唤」的话，都是例外的那种怪兽或者例外的方法就可以；「这张卡的效果以外」在这里不算例外，
+ygopro 的计数器也是这样）；战斗阶段只有回合玩家有，还在主要阶段 1 就是还没进入过
 （阶段只会往后走）。对手在回合玩家的回合里没有战斗阶段，不能进行战斗阶段的卡总是可以发动 -/
 def State.oathOk (s : State) (who : Side) (o : Oath) : Bool :=
-  !(s.player who).specials.any o.forbids && (!o.noBattle || who == .opp || s.phase == .main1) &&
+  !(s.player who).specials.any (fun x => o.forbids x.card x.how) && (!o.noBattle || who == .opp || s.phase == .main1) &&
     (!o.noNormal || !(s.player who).normalSummoned)
 
-/-- `who` 现在满足卡 `c` 的发动条件吗：「自己场上没有怪兽的场合才能发动」（`Card.ifNoMonsters`） -/
-def State.condOk (s : State) (who : Side) (c : Card) : Bool := !c.ifNoMonsters || (s.player who).monsters.isEmpty
+/-- `who` 现在满足卡 `c` 的发动条件吗：「自己场上没有怪兽的场合才能发动」（`Card.ifNoMonsters`），
+「对方场上有怪兽的场合才能发动」（`Card.ifOppMonsters`） -/
+def State.condOk (s : State) (who : Side) (c : Card) : Bool :=
+  (!c.ifNoMonsters || (s.player who).monsters.isEmpty) && (!c.ifOppMonsters || !(s.player who.other).monsters.isEmpty)
 
 /-- 有优先权的一方现在能发动卡 `c`（第 `i` 张手卡或者魔法与陷阱区里的第 `i` 张卡）吗（对象的范围、时点、
 咒文速度、代价，这回合能不能发动这个卡名（检索效果的限制，或者「1 回合只能发动 1 张」的卡已经发动过），
@@ -1225,6 +1254,13 @@ def linkSum : List Nat → Nat → Bool
   | [], n => n == 0
   | r :: rs, n => (decide (1 ≤ n) && linkSum rs (n - 1)) || (decide (2 ≤ r) && decide (r ≤ n) && linkSum rs (n - r))
 
+/-- 用额外卡组的这种怪兽的召唤方法（融合怪兽是融合召唤） -/
+def ExtraKind.spHow : ExtraKind → SpHow
+  | .fusion .. => .fusion
+  | .synchro .. => .synchro
+  | .xyz .. => .xyz
+  | .link .. => .link
+
 /-- 自己场上的怪兽 `ms` 可以作为额外卡组的怪兽 `spec`（召唤条件 `k`）的同调、超量、连接召唤的素材吗。
 素材都要表侧表示。融合怪兽只能用融合魔法融合召唤。
 
@@ -1269,7 +1305,7 @@ def State.extraSummon (s : State) (i : Nat) (ts : List Nat) (d : Bool) (z : Zone
           let mats := pickIdxs ts s.me.monsters
           if strictlyIncreasing ts && ts.all (· < s.me.monsters.length) && k.matsOk spec mats &&
               !(d && spec.isLink) && placeOk .mine (dropIdxs ts s.me.monsters) s.opp.monsters spec.isLink true z &&
-              s.me.maySpecial c then
+              s.me.maySpecial c k.spHow then
             let s1 := s.modifyPlayer .mine fun p =>
               { p with extra := p.extra.eraseIdx i, monsters := dropIdxs ts p.monsters }
             let s2 := match k with
@@ -1281,7 +1317,7 @@ def State.extraSummon (s : State) (i : Nat) (ts : List Nat) (d : Bool) (z : Zone
                                    | .xyz .. => mats.map fun m => (m.toCard, m.foreign)
                                    | _ => [] }
             let s3 := { s2.modifyPlayer .mine fun p =>
-                { p with monsters := p.monsters ++ [m], specials := p.specials ++ [m.toCard] }
+                { p with monsters := p.monsters ++ [m], specials := p.specials ++ [⟨m.toCard, k.spHow⟩] }
               with nextId := s.nextId + 1 }
             some (s3.openWindow (.special s.nextId))
           else none

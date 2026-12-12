@@ -2717,4 +2717,111 @@ theorem puzzle76_reborn_first :
 /-- 没有「不能特殊召唤」的假想的独奏的第1乐章：1600 + 3000 = 4600 -/
 theorem puzzle76_no_oath : (puzzle76 { c1stMovementSolo with oath := {} } 4600).Wins := by decide +kernel
 
+/-! # 第二十四部分：按召唤方法算的例外
+
+我我我学园的紧急联络网（只有对方场上才有怪兽存在的场合才能发动。从卡组把 1 只「我我我」怪兽特殊召唤。
+这张卡发动的回合，自己不能作超量召唤以外的特殊召唤）这样的限制，例外按**召唤方法**算（`Oath.spHows`）：
+
+* 超量召唤不受限制（`Oath.forbids_how`）；这回合的特殊召唤都是超量召唤的话，照样能发动（`State.oathOk_hows`）；
+* 这张卡自己的效果的特殊召唤也不受限制（「其他的怪兽」「这张卡的效果以外」，`Oath.spSelf`）：结算的时候暂时去掉
+  这一次发动记下的限制（`State.lift_maySpecial`），另一次发动记下的同样的限制照样算（`State.lift_other_copy`）。
+  ygopro 里限制是发动时登记的一个效果，比较的是特殊召唤它的效果是不是这次发动的效果；
+  发动之前的条件不管这个例外：这回合效果的特殊召唤，哪张卡的效果都算（`State.oathOk_hows`）；
+* 「不能从额外卡组特殊召唤」只限制融合、同调、超量、连接召唤（`Oath.spExtra`、`Oath.forbids_effect`、
+  `State.oathOk_extra`）；「除了从额外卡组以外」反过来，例外是这四种方法。
+
+所以这回合的每一次特殊召唤都记着方法（`Special`）：效果从卡组、手卡、墓地特殊召唤是 `.effect`，
+融合召唤（融合魔法的效果）是 `.fusion`，同调、超量、连接召唤各是自己的方法（`ExtraKind.spHow`）。
+
+「只有对方场上才有怪兽存在的场合」：对方场上有怪兽，自己场上没有怪兽（`Card.ifNoMonsters` 加上
+`Card.ifOppMonsters`，`State.cond_no_activate_opp`）。和「自己场上没有怪兽」一样只在发动的时候看。 -/
+
+/-! ## 残局 77：紧急联络网
+
+对手场上有暗魔界的战士 暗黑之剑（1800 攻）。自己场上什么都没有；手卡是我我我学园的紧急联络网、死者苏生和
+磁石战士α（4 星，1400 攻），卡组里有我我我守卫者（4 星，1500 攻），墓地里有北风与太阳（3 星，1000 攻），
+额外卡组是宝石骑士·珍珠（4 阶，2 只 4 星怪兽，2600 攻）。对手 800 基本分。
+
+自己的怪兽谁都打不过暗黑之剑，只有超量召唤的宝石骑士·珍珠可以：2600 − 1800 = 800。
+紧急联络网要在自己场上没有怪兽的时候发动，所以必须最先发动；叫出我我我守卫者（这张卡自己的效果，不受限制），
+通常召唤磁石战士α，两只超量召唤宝石骑士·珍珠（超量召唤，不受限制）。死者苏生这之后不能发动。
+先用死者苏生的话，自己场上有了怪兽，这回合也有了超量召唤以外的特殊召唤，紧急联络网不能发动。
+没有这个限制的话（假想的卡）：超量召唤之后再苏生北风与太阳直接攻击，800 + 1000 = 1800。 -/
+
+/-- 我我我守卫者（Gagaga Gardna）· 地属性 · 战士族 · 4 星 · 攻 1500 / 守 2000 · 效果怪兽 · 密码 12423762
+
+对方怪兽的直接攻击宣言时，这张卡可以从手卡特殊召唤。此外，这张卡被选择作为攻击对象时，可以丢弃1张手卡，
+这张卡不会被那次战斗破坏。
+
+导入不了（模型没有这种效果），这里照着它的数值写：残局 77 里它从卡组出来当超量素材，对手不攻击，用不到它的效果。
+差分测试把它当作真卡（`DiffTest.standIns`）。 -/
+def gagagaGardna : Card :=
+  { name := "我我我守卫者",
+    kind := .monster { level := 4, atk := 1500, dfn := 2000, race := .warrior, attr := .earth },
+    series := ["Gagaga"] }
+
+def puzzle77 (network : Card) (lp : Nat) (oppST : List SetCard := []) (oppHand : List Card := []) : State :=
+  State.setup { hand := [network, monsterReborn, alphaTheMagnetWarrior], deck := [gagagaGardna],
+                grave := [rayTemperature], extra := [gemKnightPearl] }
+    { lp, monsters := [darkBlade.toMonster], spellTraps := oppST, hand := oppHand }
+
+/-- 紧急联络网叫出我我我守卫者；通常召唤磁石战士α；超量召唤宝石骑士·珍珠，攻击暗黑之剑 -/
+theorem puzzle77_line :
+    (puzzle77 gagagaAcademyEmergencyNetwork 800).isLethal [.activate 0 none, .pass, .pass,
+      .choose (some (.deck 0 false)), .summon 1 [], .pass, .pass, .extraSummon 0 [0, 1] false, .pass, .pass,
+      .toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle77_wins : (puzzle77 gagagaAcademyEmergencyNetwork 800).Wins := by decide +kernel
+
+theorem puzzle77_lp801 : ¬ (puzzle77 gagagaAcademyEmergencyNetwork 801).Wins := by decide +kernel
+
+/-- 紧急联络网结算之后：自己的效果叫出了我我我守卫者（记作效果的特殊召唤），记下了限制；
+死者苏生不能发动，通常召唤照样可以 -/
+theorem puzzle77_after :
+    ((puzzle77 gagagaAcademyEmergencyNetwork 800).run [.activate 0 none, .pass, .pass,
+      .choose (some (.deck 0 false))]).map
+      (fun s => (s.me.monsters.map Monster.name, s.me.specials.map Special.how, s.me.oaths,
+        (s.step (.activate 0 (some (.grave .mine 0)))).isSome, (s.step (.summon 1 [])).isSome)) =
+      some (["我我我守卫者"], [.effect], [{ noSpecial := true, spHows := [.xyz], spSelf := true }], false, true) := by
+  decide
+
+/-- 超量召唤不受限制：宝石骑士·珍珠记作超量召唤；死者苏生还是不能发动 -/
+theorem puzzle77_xyz :
+    ((puzzle77 gagagaAcademyEmergencyNetwork 800).run [.activate 0 none, .pass, .pass,
+      .choose (some (.deck 0 false)), .summon 1 [], .pass, .pass, .extraSummon 0 [0, 1] false, .pass, .pass]).map
+      (fun s => (s.me.monsters.map Monster.name, s.me.specials.map Special.how,
+        (s.step (.activate 0 (some (.grave .mine 0)))).isSome)) =
+      some (["宝石骑士·珍珠"], [.effect, .xyz], false) := by decide
+
+/-- 先用死者苏生叫北风与太阳的话：自己场上有怪兽，这回合也有了超量召唤以外的特殊召唤，紧急联络网不能发动 -/
+theorem puzzle77_reborn_first :
+    ((puzzle77 gagagaAcademyEmergencyNetwork 800).run [.activate 1 (some (.grave .mine 0)), .pass, .pass]).map
+      (fun s => (s.me.monsters.map Monster.name, s.condOk .mine gagagaAcademyEmergencyNetwork,
+        s.oathOk .mine gagagaAcademyEmergencyNetwork.oath, (s.step (.activate 0 none)).isSome)) =
+      some (["北风与太阳"], false, false, false) := by decide
+
+/-- 没有「这张卡的效果以外」的话（假想的卡），这张卡发动时记下的限制会挡住它自己的效果：什么也叫不出来 -/
+theorem puzzle77_no_self :
+    ((puzzle77 { gagagaAcademyEmergencyNetwork with oath := { noSpecial := true, spHows := [.xyz] } } 800).run
+      [.activate 0 none, .pass, .pass]).map
+      (fun s => (s.me.monsters.map Monster.name, s.me.deck.map Card.name)) =
+      some ([], ["我我我守卫者"]) := by decide
+
+/-- 对方场上没有怪兽的话不能发动 -/
+theorem puzzle77_opp_empty :
+    ((State.setup { hand := [gagagaAcademyEmergencyNetwork], deck := [gagagaGardna] } { lp := 800 }).step
+      (.activate 0 none)).isSome = false := by decide
+
+/-- 没有限制的假想的紧急联络网：超量召唤之后再苏生北风与太阳，800 + 1000 = 1800 -/
+theorem puzzle77_no_oath : (puzzle77 { gagagaAcademyEmergencyNetwork with oath := {} } 1800).Wins := by
+  decide +kernel
+
+/-- 对手用魔法干扰阵把紧急联络网无效的话，限制不算（「1 回合只能发动 1 张」也不算），死者苏生可以发动 -/
+theorem puzzle77_negated :
+    ((puzzle77 gagagaAcademyEmergencyNetwork 800 [magicJammer.toSet] [doron]).run
+      [.activate 0 none, .activateSet 0 none [0], .pass, .pass]).map
+      (fun s => (s.me.grave.map Card.name, s.me.oaths, s.me.locked,
+        (s.step (.activate 0 (some (.grave .mine 0)))).isSome)) =
+      some (["北风与太阳", "我我我学园的紧急联络网"], [], [], true) := by decide
+
 end YuGiOh.Puzzles

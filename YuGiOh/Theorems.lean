@@ -44,9 +44,16 @@ import YuGiOh.TurnBound
   不能进入战斗阶段（`State.toBattle_noBattle`）、不能通常召唤和盖放（`State.normalSummon_noNormal`），
   发动被无效的话去掉记下的誓约（`State.resolveBody_negated_oath`）；誓约带例外（`Oath.spExcept`）的话，例外的怪兽
   照样能特殊召唤（`Oath.forbids_except`），这回合特殊召唤过的怪兽全是例外的话照样能发动（`State.oathOk_except`）；
+  例外按召唤方法算（`Oath.spHows`，「不能作超量召唤以外的特殊召唤」）的话，用例外的方法照样能特殊召唤
+  （`Oath.forbids_how`），这回合的特殊召唤都用了例外的方法的话照样能发动（`State.oathOk_hows`）；「不能从额外卡组
+  特殊召唤」（`Oath.spExtra`）不管效果从卡组、手卡、墓地的特殊召唤（`Oath.forbids_effect`、`State.oathOk_extra`、
+  `ExtraKind.spHow_fromExtra`）；「这张卡的效果以外」（`Oath.spSelf`）：结算时暂时去掉这次发动记下的誓约
+  （`State.lift_oaths`、`State.unlift_oaths`），只有它禁止的话这一环照样能特殊召唤（`State.lift_maySpecial`），
+  另一次发动记下的同样的誓约照样禁止（`State.lift_other_copy`）；
   怪兽的起动效果的誓约（`IgnAbility.oath`）在效果发动时记下（`State.ignite_swear`），这回合做过那件事的话
   不能发动（`State.ignite_oath`），发动被无效的话也去掉（`State.resolveBody_negated_oath_effect`）；
-  「自己场上没有怪兽的场合才能发动」的卡场上有怪兽时不能发动（`State.cond_no_activate`、`State.activateFrom_cond`）；
+  「自己场上没有怪兽的场合才能发动」的卡场上有怪兽时不能发动（`State.cond_no_activate`、`State.activateFrom_cond`），
+  「对方场上有怪兽的场合」的卡对方场上没有怪兽时不能发动（`State.cond_no_activate_opp`）；
   「1 回合只能使用 1 次」的效果发动过一次就记下来
   （`State.once_used`），这回合不能再发动（`State.once_per_turn`），即使是必发效果也可以不发动（`State.once_skip`）。
 * **结算时选卡**：连锁结算到检索、从卡组（手卡）特殊召唤的一环时，有可以选的卡的话，结算停下来，
@@ -340,6 +347,19 @@ theorem State.Frame.modifyPlayer {s t : State} {side : Side} {f : Player → Pla
     exact ⟨⟨rfl, Or.inl rfl, rfl, id, id, Player.Fits.mono (hf t.opp).monsters⟩,
       rfl, rfl, rfl, rfl, rfl⟩
 
+/-- 「这张卡的效果」的例外只动誓约：框架不变 -/
+theorem State.Frame.lift (s : State) (l : Link) : s.Frame (s.lift l) := by
+  unfold State.lift
+  split
+  · exact State.Frame.modifyPlayer (fun _ => ⟨rfl, id, List.Sublist.refl _⟩) (State.Frame.refl s)
+  · exact State.Frame.refl s
+
+theorem State.Frame.unlift (t s : State) (l : Link) : t.Frame (t.unlift s l) := by
+  unfold State.unlift
+  split
+  · exact State.Frame.modifyPlayer (fun _ => ⟨rfl, id, List.Sublist.refl _⟩) (State.Frame.refl t)
+  · exact State.Frame.refl t
+
 theorem Player.put_le (p : Player) (b : Bool) (cs : List Card) : p.Le (p.put b cs) := by
   unfold Player.put
   split
@@ -487,19 +507,19 @@ theorem State.Frame.addMonster {s t : State} {who : Side} {m : Monster} {n : Nat
   · exact ⟨⟨rfl, Or.inl rfl, rfl, id, id, fun hf => fits_append_of_placeOk hok hf⟩, rfl, rfl, rfl, rfl, rfl⟩
 
 /-- 特殊召唤（记下这回合特殊召唤过）：和 `State.Frame.addMonster` 一样 -/
-theorem State.Frame.addSpecial {s t : State} {who : Side} {m : Monster} {n : Nat} {os : List Monster}
+theorem State.Frame.addSpecial {how : SpHow} {s t : State} {who : Side} {m : Monster} {n : Nat} {os : List Monster}
     {link extra : Bool} (h : s.Frame t) (hok : placeOk who (t.player who).monsters os link extra m.zone = true) :
-    s.Frame { t.modifyPlayer who (fun p => { p with monsters := p.monsters ++ [m], specials := p.specials ++ [m.toCard] }) with nextId := n } := by
+    s.Frame { t.modifyPlayer who (fun p => { p with monsters := p.monsters ++ [m], specials := p.specials ++ [⟨m.toCard, how⟩] }) with nextId := n } := by
   refine h.trans ?_
   cases who
   · exact ⟨⟨rfl, Or.inl rfl, rfl, id, fun hf => fits_append_of_placeOk hok hf, id⟩, rfl, rfl, rfl, rfl, rfl⟩
   · exact ⟨⟨rfl, Or.inl rfl, rfl, id, id, fun hf => fits_append_of_placeOk hok hf⟩, rfl, rfl, rfl, rfl, rfl⟩
 
 /-- 死者苏生：放得下的话才特殊召唤 -/
-theorem State.Frame.reborn {s : State} {who side : Side} {i : Nat} {m : Monster} {os : List Monster}
+theorem State.Frame.reborn {how : SpHow} {s : State} {who side : Side} {i : Nat} {m : Monster} {os : List Monster}
     {link extra : Bool} (hok : placeOk who (s.player who).monsters os link extra m.zone = true) :
     s.Frame { (s.modifyPlayer side fun p => { p with grave := p.grave.eraseIdx i }).modifyPlayer who
-      (fun p => { p with monsters := p.monsters ++ [m], specials := p.specials ++ [m.toCard] }) with nextId := s.nextId + 1 } := by
+      (fun p => { p with monsters := p.monsters ++ [m], specials := p.specials ++ [⟨m.toCard, how⟩] }) with nextId := s.nextId + 1 } := by
   have h1 : s.Frame (s.modifyPlayer side fun p => { p with grave := p.grave.eraseIdx i }) := by
     frame_tac
   exact State.Frame.addSpecial (os := os) (link := link) (extra := extra) h1
@@ -682,7 +702,7 @@ theorem State.resolveBody_frame (s : State) (neg : List Nat) (pos : Nat) (l : Li
   split
   · exact State.Frame.skipLink (State.Frame.refl _)
   · split
-    · exact State.resolve_frame _ _ _ _
+    · exact ((State.Frame.lift s l).trans (State.resolve_frame _ _ _ _)).trans (State.Frame.unlift _ _ _)
     · split
       · refine State.Frame.finishLink ?_
         split
@@ -693,7 +713,8 @@ theorem State.resolveBody_frame (s : State) (neg : List Nat) (pos : Nat) (l : Li
         · split
           · frame_tac
           · exact State.Frame.refl _
-      · exact State.Frame.settle (State.resolve_frame _ _ _ _)
+      · exact State.Frame.settle
+          (((State.Frame.lift s l).trans (State.resolve_frame _ _ _ _)).trans (State.Frame.unlift _ _ _))
 
 theorem State.resolveLink_frame (s : State) (neg : List Nat) (pos : Nat) (l : Link) :
     s.Frame (s.resolveLink neg pos l).1 :=
@@ -1031,9 +1052,9 @@ theorem State.quickEffect_spec {s x : State} {i : Nat} {t : Option Target} {ds :
 把召唤的怪兽放进去，打开响应窗口 -/
 theorem State.extraSummon_post {s x : State} {i : Nat} {ts : List Nat} {d : Bool} {z : Zone}
     (h : s.extraSummon i ts d z = some x) :
-    s.isMain = true ∧ ∃ (t : State) (m : Monster), s.Frame t ∧
+    s.isMain = true ∧ ∃ (t : State) (m : Monster) (how : SpHow), s.Frame t ∧
       (∃ os link, placeOk .mine t.me.monsters os link true m.zone = true) ∧
-      x = ({ t.modifyPlayer .mine (fun p => { p with monsters := p.monsters ++ [m], specials := p.specials ++ [m.toCard] }) with
+      x = ({ t.modifyPlayer .mine (fun p => { p with monsters := p.monsters ++ [m], specials := p.specials ++ [⟨m.toCard, how⟩] }) with
         nextId := s.nextId + 1 } : State).openWindow (.special s.nextId) := by
   unfold State.extraSummon at h
   split at h
@@ -1051,7 +1072,7 @@ theorem State.extraSummon_post {s x : State} {i : Nat} {ts : List Nat} {d : Bool
               State.Frame.modifyPlayer (fun p => ⟨rfl, id, List.Sublist.map _ (dropIdxs_sublist _ _ _)⟩) (State.Frame.refl s)
             simp only [Option.some.injEq] at h
             subst h
-            refine ⟨hmain, _, _, ?_, ?_, rfl⟩
+            refine ⟨hmain, _, _, _, ?_, ?_, rfl⟩
             · split
               · exact State.Frame.detach h1
               · exact State.Frame.missTiming (State.Frame.detach (State.Frame.toGrave h1))
@@ -1064,7 +1085,7 @@ theorem State.extraSummon_post {s x : State} {i : Nat} {ts : List Nat} {d : Bool
 
 theorem State.extraSummon_keeps {s x : State} {i : Nat} {ts : List Nat} {d : Bool} {z : Zone}
     (h : s.extraSummon i ts d z = some x) : s.Keeps x := by
-  obtain ⟨-, t, m, hf, ⟨os, link, hok⟩, rfl⟩ := State.extraSummon_post h
+  obtain ⟨-, t, m, _, hf, ⟨os, link, hok⟩, rfl⟩ := State.extraSummon_post h
   exact (State.Frame.addSpecial (who := .mine) (m := m) (n := s.nextId + 1) hf hok).toKeeps.trans
     (State.Keeps.of_eq rfl rfl rfl rfl)
 
@@ -1705,7 +1726,7 @@ theorem State.turnAction_ctl {s x : State} {a : Action} (hp : s.pending = []) (h
   cases a with
   | ignite i ts t => exact absurd rfl (hi i ts t)
   | extraSummon i ts d =>
-    obtain ⟨-, t, m, hf, -, rfl⟩ := State.extraSummon_post h
+    obtain ⟨-, t, m, _, hf, -, rfl⟩ := State.extraSummon_post h
     exact ⟨hf.chain, fun hw => by simp [State.openWindow] at hw⟩
   | summon i ts | set i ts =>
     simp only [State.turnAction, State.normalSummon] at h
@@ -1776,7 +1797,7 @@ theorem State.turnAction_resolving {s x : State} {a : Action} (h : s.turnAction 
   cases a with
   | ignite i ts t => exact (State.ignite_spec h).2.2.2.2.2.2.1
   | extraSummon i ts d =>
-    obtain ⟨-, t, m, hf, -, rfl⟩ := State.extraSummon_post h
+    obtain ⟨-, t, m, _, hf, -, rfl⟩ := State.extraSummon_post h
     exact hf.resolving
   | summon i ts | set i ts =>
     simp only [State.turnAction, State.normalSummon] at h
@@ -2265,41 +2286,56 @@ theorem State.payIgn_oaths (s : State) (i : Nat) (g : IgnAbility) (ts : List Nat
   simp only [State.payIgn, State.modifyPlayer, Player.swearOath, h]
   split <;> simp
 
-/-- 誓约禁止特殊召唤的怪兽：誓约不能特殊召唤；有「除了……以外」的话，这只怪兽不满足那个条件 -/
-theorem Oath.forbids_iff {o : Oath} {c : Card} :
-    o.forbids c = true ↔ o.noSpecial = true ∧ ∀ f, o.spExcept = some f → f.matches c = false := by
+/-- 誓约禁止用方法 `how` 特殊召唤怪兽 `c`：誓约不能特殊召唤；只限额外卡组的话，是从额外卡组特殊召唤；
+有「除了……以外」的话，这只怪兽不满足那个条件；召唤方法也不是例外的方法 -/
+theorem Oath.forbids_iff {o : Oath} {c : Card} {how : SpHow} :
+    o.forbids c how = true ↔ o.noSpecial = true ∧ (o.spExtra = true → how.fromExtra = true) ∧
+      (∀ f, o.spExcept = some f → f.matches c = false) ∧ how ∉ o.spHows := by
   unfold Oath.forbids
-  cases o.spExcept <;> simp
+  cases o.spExcept <;> cases o.spExtra <;> simp [and_assoc]
 
-/-- 没有例外的「不能特殊召唤」禁止所有的怪兽 -/
-theorem Oath.forbids_of_none {o : Oath} (hn : o.noSpecial = true) (he : o.spExcept = none) (c : Card) :
-    o.forbids c = true := by
-  simp [Oath.forbids, hn, he]
+/-- 没有例外的「不能特殊召唤」禁止所有的怪兽、所有的召唤方法 -/
+theorem Oath.forbids_of_none {o : Oath} (hn : o.noSpecial = true) (he : o.spExcept = none) (hh : o.spHows = [])
+    (hx : o.spExtra = false) (c : Card) (how : SpHow) : o.forbids c how = true := by
+  simp [Oath.forbids, hn, he, hh, hx]
 
 /-- **除了……以外**：满足例外的条件的怪兽不被禁止 -/
-theorem Oath.forbids_except {o : Oath} {f : CardFilter} {c : Card} (he : o.spExcept = some f)
-    (hc : f.matches c = true) : o.forbids c = false := by
+theorem Oath.forbids_except {o : Oath} {f : CardFilter} {c : Card} {how : SpHow} (he : o.spExcept = some f)
+    (hc : f.matches c = true) : o.forbids c how = false := by
   simp [Oath.forbids, he, hc]
 
-/-- 这回合还能特殊召唤卡 `c`：记下的誓约都不禁止它 -/
-theorem Player.maySpecial_iff {p : Player} {c : Card} :
-    p.maySpecial c = true ↔ ∀ o ∈ p.oaths, o.forbids c = false := by
+/-- **除了超量召唤以外**：用例外的方法特殊召唤不被禁止（我我我学园的紧急联络网） -/
+theorem Oath.forbids_how {o : Oath} {c : Card} {how : SpHow} (hh : how ∈ o.spHows) : o.forbids c how = false := by
+  simp [Oath.forbids, hh]
+
+/-- **不能从额外卡组特殊召唤**：只限额外卡组的誓约不禁止效果从卡组、手卡、墓地的特殊召唤 -/
+theorem Oath.forbids_effect {o : Oath} {c : Card} (hx : o.spExtra = true) : o.forbids c .effect = false := by
+  simp [Oath.forbids, hx, SpHow.fromExtra]
+
+/-- 融合、同调、超量、连接召唤都是从额外卡组特殊召唤 -/
+theorem ExtraKind.spHow_fromExtra (k : ExtraKind) : k.spHow.fromExtra = true := by
+  cases k <;> rfl
+
+/-- 这回合还能用方法 `how` 特殊召唤卡 `c`：记下的誓约都不禁止 -/
+theorem Player.maySpecial_iff {p : Player} {c : Card} {how : SpHow} :
+    p.maySpecial c how = true ↔ ∀ o ∈ p.oaths, o.forbids c how = false := by
   simp [Player.maySpecial]
 
 /-- 记下了没有例外的「不能特殊召唤」的誓约，就什么都不能特殊召唤了 -/
 theorem Player.maySpecial_none {p : Player} {o : Oath} (ho : o ∈ p.oaths) (hn : o.noSpecial = true)
-    (he : o.spExcept = none) (c : Card) : p.maySpecial c = false := by
-  cases h : p.maySpecial c
+    (he : o.spExcept = none) (hh : o.spHows = []) (hx : o.spExtra = false) (c : Card) (how : SpHow) :
+    p.maySpecial c how = false := by
+  cases h : p.maySpecial c how
   · rfl
   · have := Player.maySpecial_iff.1 h o ho
-    rw [Oath.forbids_of_none hn he c] at this
+    rw [Oath.forbids_of_none hn he hh hx c how] at this
     contradiction
 
-/-- 誓约的条件：这回合特殊召唤过的怪兽里没有誓约禁止的（不能特殊召唤的话；「除了……以外」的话，
-都是例外的那种就可以）、还没有进入过战斗阶段（不能进行战斗阶段的话；对手在回合玩家的回合里没有战斗阶段）、
+/-- 誓约的条件：这回合的特殊召唤里没有誓约禁止的（不能特殊召唤的话；有例外的话，都是例外就可以）、
+还没有进入过战斗阶段（不能进行战斗阶段的话；对手在回合玩家的回合里没有战斗阶段）、
 还没有通常召唤或盖放过（不能通常召唤·盖放的话） -/
 theorem State.oathOk_iff {s : State} {who : Side} {o : Oath} :
-    s.oathOk who o = true ↔ (∀ c ∈ (s.player who).specials, o.forbids c = false) ∧
+    s.oathOk who o = true ↔ (∀ x ∈ (s.player who).specials, o.forbids x.card x.how = false) ∧
       (o.noBattle = true → who = .opp ∨ s.phase = .main1) ∧
       (o.noNormal = true → (s.player who).normalSummoned = false) := by
   unfold State.oathOk
@@ -2308,31 +2344,119 @@ theorem State.oathOk_iff {s : State} {who : Side} {o : Oath} :
 
 /-- 没有例外的「发动的回合不能特殊召唤」：这回合特殊召唤过的话不能发动 -/
 theorem State.oathOk_specialSummoned {s : State} {who : Side} {o : Oath} (hn : o.noSpecial = true)
-    (he : o.spExcept = none) (h : (s.player who).specialSummoned = true) : s.oathOk who o = false := by
+    (he : o.spExcept = none) (hh : o.spHows = []) (hx : o.spExtra = false)
+    (h : (s.player who).specialSummoned = true) : s.oathOk who o = false := by
   cases hk : s.oathOk who o
   · rfl
   · have h1 := (State.oathOk_iff.1 hk).1
     cases hs : (s.player who).specials with
     | nil => simp [Player.specialSummoned, hs] at h
-    | cons c _ =>
-      have := h1 c (by simp [hs])
-      rw [Oath.forbids_of_none hn he c] at this
+    | cons x _ =>
+      have := h1 x (by simp [hs])
+      rw [Oath.forbids_of_none hn he hh hx] at this
       contradiction
 
 /-- **除了……以外**：只有「除了满足 `f` 的怪兽以外不能特殊召唤」的誓约，能不能发动只看这回合特殊召唤过的怪兽
 是不是都满足 `f`（特殊召唤过满足 `f` 的怪兽也还能发动） -/
 theorem State.oathOk_except (s : State) (who : Side) (f : CardFilter) :
-    s.oathOk who { noSpecial := true, spExcept := some f } = (s.player who).specials.all f.matches := by
-  cases h : (s.player who).specials.all f.matches
+    s.oathOk who { noSpecial := true, spExcept := some f } = (s.player who).specials.all (f.matches ·.card) := by
+  cases h : (s.player who).specials.all (f.matches ·.card)
   · simp only [List.all_eq_false] at h
-    obtain ⟨c, hc, hf⟩ := h
-    have : (s.player who).specials.any (Oath.forbids { noSpecial := true, spExcept := some f }) = true :=
-      List.any_eq_true.2 ⟨c, hc, by simp [Oath.forbids, hf]⟩
+    obtain ⟨x, hx, hf⟩ := h
+    have : (s.player who).specials.any
+        (fun x => Oath.forbids { noSpecial := true, spExcept := some f } x.card x.how) = true :=
+      List.any_eq_true.2 ⟨x, hx, by simp [Oath.forbids, hf]⟩
     simp [State.oathOk, this]
   · simp only [List.all_eq_true] at h
-    have : (s.player who).specials.any (Oath.forbids { noSpecial := true, spExcept := some f }) = false :=
-      List.any_eq_false.2 fun c hc => by simp [Oath.forbids, h c hc]
+    have : (s.player who).specials.any
+        (fun x => Oath.forbids { noSpecial := true, spExcept := some f } x.card x.how) = false :=
+      List.any_eq_false.2 fun x hx => by simp [Oath.forbids, h x hx]
     simp [State.oathOk, this]
+
+/-- **除了超量召唤以外**：「除了用 `hs` 里的方法以外不能特殊召唤」的誓约，能不能发动只看这回合的特殊召唤
+是不是都用了这些方法（超量召唤过也还能发动）。「除了这张卡的效果以外」（`spSelf`）不影响发动前的条件：
+ygopro 的计数器也不管之前的特殊召唤是哪张卡的效果 -/
+theorem State.oathOk_hows (s : State) (who : Side) (hs : List SpHow) (b : Bool) :
+    s.oathOk who { noSpecial := true, spHows := hs, spSelf := b } =
+      (s.player who).specials.all (hs.contains ·.how) := by
+  cases h : (s.player who).specials.all (hs.contains ·.how)
+  · simp only [List.all_eq_false] at h
+    obtain ⟨x, hx, hf⟩ := h
+    have : (s.player who).specials.any
+        (fun x => Oath.forbids { noSpecial := true, spHows := hs, spSelf := b } x.card x.how) = true :=
+      List.any_eq_true.2 ⟨x, hx, by simpa [Oath.forbids] using hf⟩
+    simp [State.oathOk, this]
+  · simp only [List.all_eq_true] at h
+    have : (s.player who).specials.any
+        (fun x => Oath.forbids { noSpecial := true, spHows := hs, spSelf := b } x.card x.how) = false :=
+      List.any_eq_false.2 fun x hx => by simpa [Oath.forbids] using h x hx
+    simp [State.oathOk, this]
+
+/-- **不能从额外卡组特殊召唤**：只限额外卡组的誓约，能不能发动只看这回合有没有从额外卡组特殊召唤过 -/
+theorem State.oathOk_extra (s : State) (who : Side) :
+    s.oathOk who { noSpecial := true, spExtra := true } = (s.player who).specials.all (!·.how.fromExtra) := by
+  cases h : (s.player who).specials.all (!·.how.fromExtra)
+  · simp only [List.all_eq_false] at h
+    obtain ⟨x, hx, hf⟩ := h
+    have : (s.player who).specials.any
+        (fun x => Oath.forbids { noSpecial := true, spExtra := true } x.card x.how) = true :=
+      List.any_eq_true.2 ⟨x, hx, by simpa [Oath.forbids] using hf⟩
+    simp [State.oathOk, this]
+  · simp only [List.all_eq_true] at h
+    have : (s.player who).specials.any
+        (fun x => Oath.forbids { noSpecial := true, spExtra := true } x.card x.how) = false :=
+      List.any_eq_false.2 fun x hx => by simpa [Oath.forbids] using h x hx
+    simp [State.oathOk, this]
+
+/-- **除了这张卡的效果以外**：誓约有 `spSelf` 的卡（效果）结算时，暂时去掉它记下的誓约（一个），结算完了再记回去 -/
+theorem State.lift_oaths (s : State) (l : Link) :
+    ((s.lift l).player l.who).oaths =
+      if l.ownOath.spSelf && (s.player l.who).oaths.contains l.ownOath then
+        (s.player l.who).oaths.erase l.ownOath
+      else (s.player l.who).oaths := by
+  unfold State.lift
+  by_cases hc : (l.ownOath.spSelf && (s.player l.who).oaths.contains l.ownOath) = true
+  · simp only [hc, ↓reduceIte]
+    cases l.who <;> rfl
+  · simp only [hc, Bool.false_eq_true, ↓reduceIte]
+
+theorem State.unlift_oaths (t s : State) (l : Link) :
+    ((t.unlift s l).player l.who).oaths =
+      if l.ownOath.spSelf && (s.player l.who).oaths.contains l.ownOath then
+        (t.player l.who).oaths ++ [l.ownOath]
+      else (t.player l.who).oaths := by
+  unfold State.unlift
+  by_cases hc : (l.ownOath.spSelf && (s.player l.who).oaths.contains l.ownOath) = true
+  · simp only [hc, ↓reduceIte]
+    cases l.who <;> rfl
+  · simp only [hc, Bool.false_eq_true, ↓reduceIte]
+
+/-- **除了这张卡的效果以外**：只有这一张卡的誓约禁止的话（别的誓约都不禁止），它自己的效果结算时照样能特殊召唤 -/
+theorem State.lift_maySpecial {s : State} {l : Link} {c : Card} {how : SpHow} (hs : l.ownOath.spSelf = true)
+    (h1 : (s.player l.who).oaths.count l.ownOath = 1)
+    (ho : ∀ o ∈ (s.player l.who).oaths, o ≠ l.ownOath → o.forbids c how = false) :
+    ((s.lift l).player l.who).maySpecial c how = true := by
+  have hm : l.ownOath ∈ (s.player l.who).oaths := List.count_pos_iff.1 (by omega)
+  have hc : (l.ownOath.spSelf && (s.player l.who).oaths.contains l.ownOath) = true := by simp [hs, hm]
+  rw [Player.maySpecial_iff, State.lift_oaths]
+  simp only [hc, ↓reduceIte]
+  intro o hoe
+  by_cases he : o = l.ownOath
+  · subst he
+    have := List.count_pos_iff.2 hoe
+    rw [List.count_erase_self] at this
+    omega
+  · exact ho o (List.mem_of_mem_erase hoe) he
+
+/-- 另一张同名卡（或者再发动一次）记下的同样的誓约照样禁止：ygopro 里每次发动的誓约是各自的效果，
+只免除这次发动的效果自己的特殊召唤 -/
+theorem State.lift_other_copy {s : State} {l : Link} (h2 : 2 ≤ (s.player l.who).oaths.count l.ownOath) :
+    l.ownOath ∈ ((s.lift l).player l.who).oaths := by
+  rw [State.lift_oaths]
+  split
+  · rw [← List.count_pos_iff, List.count_erase_self]
+    omega
+  · exact List.count_pos_iff.1 (by omega)
 
 /-- **「发动的回合，自己不能……」**：这回合已经做过誓约禁止的事（特殊召唤、进入战斗阶段、通常召唤或盖放）的话，
 这张卡不能发动 -/
@@ -2356,6 +2480,13 @@ theorem State.cond_no_activate {s : State} {fromHand : Bool} {i : Nat} {c : Card
     cases h : (s.player s.priority).monsters with
     | nil => exact absurd h hm
     | cons _ _ => simp [State.condOk, hc, h]
+  simp only [State.canActivate, this, Bool.and_false]
+
+/-- **发动条件**：「对方场上有怪兽的场合才能发动」的卡，对方场上没有怪兽的话不能发动 -/
+theorem State.cond_no_activate_opp {s : State} {fromHand : Bool} {i : Nat} {c : Card} {t : Option Target}
+    {d : List Nat} (hc : c.ifOppMonsters = true) (hm : (s.player s.priority.other).monsters = []) :
+    s.canActivate fromHand i c t d = false := by
+  have : s.condOk s.priority c = false := by simp [State.condOk, hc, hm]
   simp only [State.canActivate, this, Bool.and_false]
 
 /-- 发动条件不满足的卡（手卡或者盖放的卡）发动不了 -/
@@ -2392,13 +2523,15 @@ theorem State.activateFrom_swear {s x : State} {fromHand : Bool} {i : Nat} {t : 
 
 /-- **不能特殊召唤**：这回合不能特殊召唤的额外卡组的怪兽，不能同调、超量、连接召唤 -/
 theorem State.extraSummon_maySpecial {s : State} {i : Nat} {ts : List Nat} {d : Bool} {z : Zone} {c : Card}
-    (hc : s.me.extra[i]? = some c) (h : s.me.maySpecial c = false) : s.extraSummon i ts d z = none := by
+    (hc : s.me.extra[i]? = some c) (h : ∀ how, how.fromExtra = true → s.me.maySpecial c how = false) :
+    s.extraSummon i ts d z = none := by
   unfold State.extraSummon
   split
   · simp only [hc]
     split
     · split
-      · simp only [h, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
+      · rename_i k _
+        simp only [h k.spHow (ExtraKind.spHow_fromExtra k), Bool.and_false, Bool.false_eq_true, ↓reduceIte]
       · rfl
     · rfl
   · rfl
@@ -2407,7 +2540,7 @@ theorem State.extraSummon_maySpecial {s : State} {i : Nat} {ts : List Nat} {d : 
 theorem State.pickMonster_oath (s : State) (who : Side) (fromDeck : Bool) (f : CardFilter)
     (pos : Option Position) (i : Nat) (d : Bool) {c : Card}
     (hc : (if fromDeck then (s.player who).deck else (s.player who).hand)[i]? = some c)
-    (hs : (s.player who).maySpecial c = false) : s.pickMonster who fromDeck f pos i d = none := by
+    (hs : (s.player who).maySpecial c .effect = false) : s.pickMonster who fromDeck f pos i d = none := by
   unfold State.pickMonster
   simp only at hc ⊢
   rw [hc]
@@ -2415,7 +2548,7 @@ theorem State.pickMonster_oath (s : State) (who : Side) (fromDeck : Bool) (f : C
 
 /-- 从墓地特殊召唤的效果也选不到 -/
 theorem State.pickGrave_oath (s : State) (who : Side) (f : CardFilter) (pos : Option Position) (i : Nat)
-    (d : Bool) {c : Card} (hc : (s.player who).grave[i]? = some c) (hs : (s.player who).maySpecial c = false) :
+    (d : Bool) {c : Card} (hc : (s.player who).grave[i]? = some c) (hs : (s.player who).maySpecial c .effect = false) :
     s.pickGrave who f pos i d = none := by
   unfold State.pickGrave
   simp only at hc ⊢
@@ -2425,7 +2558,7 @@ theorem State.pickGrave_oath (s : State) (who : Side) (f : CardFilter) (pos : Op
 /-- **不能特殊召唤**：什么都不能特殊召唤的话（没有例外的「不能特殊召唤」，`Player.maySpecial_none`），
 从卡组、手卡、墓地特殊召唤的效果和融合召唤，结算时选不到卡（所以发动时也不能发动：`State.refFor` 要有可以选的卡） -/
 theorem State.choiceRef_noSpecial {s : State} {who : Side} {src : SummonFrom} {f : CardFilter}
-    {pos : Option Position} {h : Bool} {t : Option Target} (hn : ∀ c, (s.player who).maySpecial c = false) :
+    {pos : Option Position} {h : Bool} {t : Option Target} (hn : ∀ c how, (s.player who).maySpecial c how = false) :
     s.choiceRef who (.summonCard src f pos) t = none ∧ s.choiceRef who (.fusion f h) t = none := by
   constructor
   · rcases t with _ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨i, dd⟩ | ⟨i, dd⟩ | ⟨i, dd⟩ | ⟨_⟩ <;> simp only [State.choiceRef] <;>
@@ -2445,7 +2578,7 @@ theorem State.choiceRef_noSpecial {s : State} {who : Side} {src : SummonFrom} {f
 /-- **不能特殊召唤**：死者苏生这类以墓地的怪兽为对象特殊召唤的卡，不能以这回合不能特殊召唤的怪兽为对象；
 已经以它为对象发动了的（连锁上后面的卡的誓约），结算时也不特殊召唤 -/
 theorem State.reborn_oath {s : State} {who : Side} {own : Bool} {side : Side} {i : Nat} {z : Zone} {c : Card}
-    (hc : (s.player side).grave[i]? = some c) (hn : (s.player who).maySpecial c = false) :
+    (hc : (s.player side).grave[i]? = some c) (hn : (s.player who).maySpecial c .effect = false) :
     s.refFor who (.reborn own) (some (.grave side i z)) = none ∧
       s.resolve who (.reborn own) (some (.grave side i c z)) = s := by
   constructor
@@ -2467,7 +2600,7 @@ theorem State.normalSummon_noNormal {s : State} {i : Nat} {ts : List Nat} {pos :
 /-- 同调、超量、连接召唤之后，这回合特殊召唤过了（「发动的回合不能特殊召唤」的卡不能发动了） -/
 theorem State.extraSummon_specialSummoned {s x : State} {i : Nat} {ts : List Nat} {d : Bool} {z : Zone}
     (h : s.extraSummon i ts d z = some x) : x.me.specialSummoned = true := by
-  obtain ⟨-, t, m, -, -, rfl⟩ := State.extraSummon_post h
+  obtain ⟨-, t, m, _, -, -, rfl⟩ := State.extraSummon_post h
   simp [Player.specialSummoned, State.openWindow, State.modifyPlayer]
 
 /-- **被无效的发动不算**：发动被无效的一环离开连锁时去掉发动时记下的誓约（只去掉一个），
@@ -2518,8 +2651,8 @@ theorem State.resolveFrom_stops {s : State} {neg : List Nat} {l : Link} {ls : Li
 /-- **结算时才选卡，有可以选的卡就必须选**：连锁停在要选卡的一环上时，选的必须是**现在**
 卡组（手卡）里满足条件的卡。所以同一个连锁上先结算的效果拿走的卡、魔宫的贿赂让自己抽到的卡都不能再选 -/
 theorem State.choose_forced {s s' : State} {neg : List Nat} {l : Link} {ls : List Link} {t : Option Target}
-    (hr : s.resolving = some neg) (hch : s.chain = l :: ls) (hc : s.canChoose l.who l.effect = true)
-    (h : s.step (.choose t) = some s') : ∃ r, s.choiceRef l.who l.effect t = some r := by
+    (hr : s.resolving = some neg) (hch : s.chain = l :: ls) (hc : (s.lift l).canChoose l.who l.effect = true)
+    (h : s.step (.choose t) = some s') : ∃ r, (s.lift l).choiceRef l.who l.effect t = some r := by
   have hs := State.step_core h
   simp only [State.stepCore, hr, State.chooseStep, hch] at hs
   split at hs
@@ -2533,7 +2666,7 @@ theorem State.choose_forced {s s' : State} {neg : List Nat} {l : Link} {ls : Lis
 
 /-- 有可以选的卡时，「不选」不合法 -/
 theorem State.choose_none {s : State} {neg : List Nat} {l : Link} {ls : List Link}
-    (hr : s.resolving = some neg) (hch : s.chain = l :: ls) (hc : s.canChoose l.who l.effect = true) :
+    (hr : s.resolving = some neg) (hch : s.chain = l :: ls) (hc : (s.lift l).canChoose l.who l.effect = true) :
     s.step (.choose none) = none := by
   cases h : s.step (.choose none) with
   | none => rfl
@@ -4101,7 +4234,7 @@ theorem State.extraSummon_open {s s' : State} {i : Nat} {ts : List Nat} {d : Boo
     s.isMain = true ∧ s.window = none ∧ s.pending = [] ∧ s.priority = .mine ∧
       s'.window = some (.special s.nextId) ∧ s'.chain = s.chain := by
   obtain ⟨hp, hw, hpr, hc⟩ := State.stepCore_turn (State.step_core h) rfl
-  obtain ⟨hm, t, m, hf, -, rfl⟩ := State.extraSummon_post hc
+  obtain ⟨hm, t, m, _, hf, -, rfl⟩ := State.extraSummon_post hc
   exact ⟨hm, hw, hp, hpr, rfl, hf.chain⟩
 
 /-- 召唤额外卡组的第 `i` 张卡（召唤条件 `k`）：素材满足召唤条件 -/

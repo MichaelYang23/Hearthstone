@@ -89,7 +89,7 @@ def realCardList : List Card :=
 
 /-- 导入不了、但在残局里照着数值写出来的真卡（文档注释里写着密码）：用到它们的残局用不到它们的效果，
 ygopro 里放真卡比较 -/
-def standIns : List Card := [Puzzles.kochiTheDaybreak, Puzzles.ariaTheMelodiousDiva]
+def standIns : List Card := [Puzzles.kochiTheDaybreak, Puzzles.ariaTheMelodiousDiva, Puzzles.gagagaGardna]
 
 /-- 局面里不是真卡的卡的名字：残局里假想的卡（比如去掉了「1 回合 1 次」的游击风筝），ygopro 里没有它们 -/
 def fakeCards (s : State) : List String :=
