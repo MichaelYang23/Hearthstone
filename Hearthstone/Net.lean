@@ -422,9 +422,12 @@ def agentOfNetWith (tw : Agent → Agent) (name : String) (sets : List (String �
     | _ => ((agentOf rest sets).map tw).map (netAgent · net)
   | none => (agentOf name sets).map tw
 
-/-- 见上；名字前加 `xl-` 是同样的 AI，找斩杀时再用完整的判定（`xlAgent`） -/
+/-- 见上；名字前加 `xl-` 是同样的 AI，找斩杀时再用完整的判定（`xlAgent`）；
+`xr-` 再加上不管对手是哪个奥秘都能斩杀的打法（`xrAgent`）；`xs-` 只在有这样的打法时才走找斩杀的捷径（`xsAgent`） -/
 def agentOfNet (name : String) (sets : List (String × ModelSet)) (nets : List (String × Mlp)) : Option Agent :=
   if name.startsWith "xl-" then agentOfNetWith xlAgent (name.drop 3).toString sets nets
+  else if name.startsWith "xr-" then agentOfNetWith xrAgent (name.drop 3).toString sets nets
+  else if name.startsWith "xs-" then agentOfNetWith xsAgent (name.drop 3).toString sets nets
   else agentOfNetWith id name sets nets
 
 /-! ## 蒸馏的老师：`look`，同时记下每个候选计划的平均胜率 -/

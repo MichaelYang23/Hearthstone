@@ -1,5 +1,6 @@
 import Std.Data.HashSet
 import Hearthstone.ExactLethal
+import Hearthstone.RobustLethal
 import Hearthstone.Infer
 import Hearthstone.Random
 import Hearthstone.RealCards
@@ -23,6 +24,8 @@ AI 有三种（`Level`），都先做同一件事：对手生命值加护甲不�
 （只用打敌方英雄、不指定目标、或者打敌方嘲讽随从的动作，最多试 3000 个局面，`findLethalAI`）。
 整回合搜索和考虑对手的 AI 设置了 `SearchCfg.exact` 时（名字前加 `xl-`），`findLethalAI` 没找到还会用
 证明过可靠、完备的判定再找一次（`ExactLethal.lean` 的 `exactLethal`，见 `SearchCfg.lethal`）。
+名字前加 `xr-` 时，对手的奥秘猜不准的话，先找不管对手是哪个奥秘都能斩杀的打法（`RobustLethal.lean`）；
+`xs-` 时，找不到这样的打法就不走找斩杀这条捷径，照常搜索。
 1. **贪心**（`aiStep`）：试每一个合法动作，算出做完之后的局面分（`score`），选分数最高的；
    不比现在高就结束回合。随机法术抽 6 次结果取平均分，发现选分数最高的那张。
    幸运币单独处理：和「之后最好的一个动作」一起算。
@@ -510,20 +513,54 @@ structure SearchCfg where
   exact : Nat := 0
   /-- 对手的生命加护甲不超过这个数时才用完整的斩杀判定 -/
   exactHp : Nat := 30
+  /-- 对手的奥秘猜不准时，先找不管对手是哪个奥秘都能斩杀的打法（`RobustLethal.lean`；要 `exact` 不是 0） -/
+  robust : Bool := false
+  /-- 和 `robust` 一起用：对手的奥秘猜不准、又没有万全之策时，不走找斩杀这条捷径，照常搜索 -/
+  strict : Bool := false
   deriving Repr, Inhabited
+
+/-- 不管对手是哪个奥秘都能斩杀的打法：在可能的世界 `ws`（拿掉自己的牌库）里找万全之策（`Hidden.robustExact`，
+最多试 `cap` 次动作），返回它在第一个世界里走的那一串 -/
+def safeLethal (cap : Nat) (ws : List State) : Option (List Action) :=
+  match (Hidden.robustExact cap (ws.map State.noDraw)).1 with
+  | .found l => some l
+  | _ => none
 
 /-- AI 找斩杀：先用 `findLethalAI`；没找到、`exact` 不是 0、对手的生命加护甲不超过 `exactHp` 时，
 再用完整的判定（`exactLethal`，最多试 `exact` 个局面），在拿掉自己牌库的局面上找（不靠抽牌）。
-`exact` 是 0 时就是 `findLethalAI`。 -/
+`exact` 是 0 时就是 `findLethalAI`。
+
+`robust` 时（名字前加 `xr-`），对手的奥秘有不止一种可能（`Hidden.secretWorldsOf` 不止一个世界）的时候：
+* `findLethalAI` 找到的那一串在每个可能的世界里都是斩杀，就打它；不是的话，先找万全之策（`safeLethal`），
+  找不到再打它；
+* `findLethalAI` 没找到，先找万全之策，找不到再用 `exactLethal`。
+
+所以只有对手的奥秘猜不准、而且有万全之策的时候，`xr-` 才和 `xl-` 打得不一样。
+
+`strict` 时（名字前加 `xs-`），对手的奥秘猜不准、又找不到万全之策（没有，或者试满了还不知道），就不打这两串，
+返回 `none`：不走找斩杀这条捷径，照常搜索（`look` 会把计划放到几个补全的局面里推演，
+那些局面里对手的奥秘各不相同）。 -/
 def SearchCfg.lethal (cfg : SearchCfg) (s : State) : Option (List Action) :=
+  let ws := if cfg.robust && cfg.exact != 0 && s.opp.hero.hp + s.opp.hero.armor ≤ cfg.exactHp
+    then Hidden.secretWorldsOf s else [s]
   match findLethalAI s with
-  | some l => some l
+  | some l =>
+    if ws.length ≤ 1 || ws.all (·.isLethal l) then some l
+    else
+      match safeLethal cfg.exact ws with
+      | some l' => some l'
+      | none => if cfg.strict then none else some l
   | none =>
     if cfg.exact == 0 || s.opp.hero.hp + s.opp.hero.armor > cfg.exactHp then none
     else
-      match (exactLethal cfg.exact s.noDraw).1 with
-      | .found l => some l
-      | _ => none
+      match (if ws.length ≤ 1 then none else safeLethal cfg.exact ws) with
+      | some l => some l
+      | none =>
+        if cfg.strict && ws.length > 1 then none
+        else
+          match (exactLethal cfg.exact s.noDraw).1 with
+          | .found l => some l
+          | _ => none
 
 /-- 有随机的动作的平均分：抽 `k` 次 -/
 def chanceValue (ev : Eval) (k : Nat) (g : Rng) (s : State) (a : Action) : Option Rat × Rng :=

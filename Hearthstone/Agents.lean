@@ -10,6 +10,15 @@ open Hearthstone.Value
 最多试 10 万个局面（`SearchCfg.lethal`） -/
 def xlAgent (ag : Agent) : Agent := { ag with cfg := { ag.cfg with exact := 100000, exactHp := 30 } }
 
+/-- 名字前加 `xr-`：和 `xl-` 一样，再加上对手的奥秘猜不准时，先找不管对手是哪个奥秘都能斩杀的打法
+（`SearchCfg.robust`，最多试 10 万次动作） -/
+def xrAgent (ag : Agent) : Agent := { ag with cfg := { ag.cfg with exact := 100000, exactHp := 30, robust := true } }
+
+/-- 名字前加 `xs-`：和 `xr-` 一样，但对手的奥秘猜不准、又找不到万全之策时，不走找斩杀这条捷径，照常搜索
+（`SearchCfg.strict`） -/
+def xsAgent (ag : Agent) : Agent :=
+  { ag with cfg := { ag.cfg with exact := 100000, exactHp := 30, robust := true, strict := true } }
+
 /-- 两种时刻的系数都改一下 -/
 def ValueModel.mapCoef (f : Array Int → Array Int) (m : ValueModel) : ValueModel :=
   { atEnd := f m.atEnd, atStart := f m.atStart }
@@ -94,7 +103,7 @@ def modelsArg (args : List String) : IO (List (String × ModelSet) × List Strin
 （`exploitFull`、`exploitModels`、`exploitBase`）；
 `dla` 是文献里的基线：2020 年比赛冠军的动态深度前瞻（`Sim.lean` 的 `dlaTurn`），
 `wdla` 是同样的搜索换成这个项目的局面评估（前面可以加 `pfull-` 等）；
-`xl-` 是同样的 AI，找斩杀时再用完整的判定（`xlAgent`） -/
+`xl-` 是同样的 AI，找斩杀时再用完整的判定（`xlAgent`）；`xr-` 再加上不管对手是哪个奥秘都能斩杀的打法（`xrAgent`）；`xs-` 只在有这样的打法时才走找斩杀的捷径（`xsAgent`） -/
 partial def agentOf (name : String) (sets : List (String × ModelSet) := []) : Option Agent :=
   match sets.find? (fun (k, _) => name.startsWith (k ++ "-")) with
   | some (k, ms) =>
@@ -102,6 +111,8 @@ partial def agentOf (name : String) (sets : List (String × ModelSet) := []) : O
       { ag with evals := ms.base.map (fun (n, m) => (n, m.eval)), vsEvals := ms.vs.map fun (o, m) => (o, m.eval) }
   | none =>
   if name.startsWith "xl-" then (agentOf (name.drop 3).toString sets).map xlAgent
+  else if name.startsWith "xr-" then (agentOf (name.drop 3).toString sets).map xrAgent
+  else if name.startsWith "xs-" then (agentOf (name.drop 3).toString sets).map xsAgent
   else if name.startsWith "v" && (name.splitOn "-").length > 1 &&
       (tweakModel ((name.splitOn "-")[0]!.drop 1).toString).isSome then
     let f := (tweakModel ((name.splitOn "-")[0]!.drop 1).toString).get!
