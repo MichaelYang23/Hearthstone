@@ -170,11 +170,28 @@ def SetCard.binds (c : SetCard) : Bool :=
 def State.detach (s : State) (pred : SetCard → Bool) : State :=
   (s.dropSpellTraps .mine pred).dropSpellTraps .opp pred
 
-/-- `side` 一方满足 `pred` 的怪兽全部离场；连着它们的卡（装备卡、六芒星之咒缚、活死人的呼声）也送去墓地 -/
+/-- 只在连着的怪兽被破坏时才离场的卡：活死人的呼声（不是装备魔法的 `SetCard.binds`）。
+它的怪兽被除外的话，它不连着怪兽留在场上（`State.release`）；过早的埋葬是装备魔法，照样送去墓地 -/
+def SetCard.staysOn (c : SetCard) : Bool := c.binds && !c.card.kind.isEquip
+
+/-- 连着编号在 `ids` 里的怪兽的活死人的呼声不再连着怪兽 -/
+def SetCard.release (ids : List Nat) (c : SetCard) : SetCard :=
+  if c.attachedTo ids && c.staysOn then { c with attached := none } else c
+
+/-- 编号在 `ids` 里的怪兽被除外（`banish`）：双方魔法与陷阱区里连着它们的活死人的呼声（`SetCard.staysOn`）
+不再连着怪兽，留在场上。不是除外的话什么都不做 -/
+def State.release (s : State) (ids : List Nat) (banish : Bool) : State :=
+  if banish then
+    let f := fun (p : Player) => { p with spellTraps := p.spellTraps.map (SetCard.release ids) }
+    (s.modifyPlayer .mine f).modifyPlayer .opp f
+  else s
+
+/-- `side` 一方满足 `pred` 的怪兽全部离场；连着它们的卡（装备卡、六芒星之咒缚、活死人的呼声）也送去墓地。
+例外：怪兽被除外的话，活死人的呼声留在场上（`State.release`） -/
 def State.removeMonsters (s : State) (side : Side) (pred : Monster → Bool) (banish : Bool := false) :
     State :=
   let ids := ((s.player side).monsters.filter pred).map Monster.id
-  (s.dropMonsters side pred banish).detach (SetCard.attachedTo ids)
+  ((s.release ids banish).dropMonsters side pred banish).detach (SetCard.attachedTo ids)
 
 /-- `side` 一方魔法与陷阱区里满足 `pred` 的卡全部离场；
 和怪兽同生共死的卡（活死人的呼声、过早的埋葬）离场时，那只怪兽被破坏 -/
@@ -553,13 +570,13 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
     | none => s
   | .destroyMonster _, some (.monster id) =>
     (s.removeMonsters .mine (·.id == id)).removeMonsters .opp (·.id == id)
-  | .destroyCard f, some (.monster id) =>
+  | .destroyCard f b, some (.monster id) =>
     -- 结算时还要是对象的条件里的表示形式（盖放的卡被翻开了的话不破坏）
     let g := fun (m : Monster) => m.id == id && (if m.faceUp then f.faceUp else f.faceDown)
-    (s.removeMonsters .mine g).removeMonsters .opp g
-  | .destroyCard f, some (.spellTrap id) =>
+    (s.removeMonsters .mine g b).removeMonsters .opp g b
+  | .destroyCard f b, some (.spellTrap id) =>
     let g := fun (c : SetCard) => c.id == id && (if c.faceUp then f.faceUp else f.faceDown)
-    (s.removeSpellTraps .mine g).removeSpellTraps .opp g
+    (s.removeSpellTraps .mine g b).removeSpellTraps .opp g b
   | .summonCard _ _ _, some (.card fromDeck c d) =>
     let p := s.player who
     match c.kind with
@@ -610,6 +627,18 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
       | some c' =>
         if side == who && c' == c && f.matches c then
           (s.modifyPlayer who fun p => { p with grave := p.grave.eraseIdx i, hand := p.hand ++ [c] }).noteGrave side [i]
+        else s
+      | none => s
+    | none => s
+  | .banishGrave _, some (.grave side i c _) =>
+    -- 发动之后先结算的环让墓地的卡离开了的话，对象的位置变了（`graveIdx`）
+    match graveIdx side s.graveOut i with
+    | some i =>
+      match (s.player side).grave[i]? with
+      | some c' =>
+        if side == foe && c' == c then
+          (s.modifyPlayer side fun p => { p with grave := p.grave.eraseIdx i, banished := p.banished ++ [c] }).noteGrave
+            side [i]
         else s
       | none => s
     | none => s
@@ -778,8 +807,10 @@ def State.attachTo (t s : State) (l : Link) : Option (Option Nat) :=
         | none => false
     if ok then some (some id) else none
   | .reborn _ _, _ =>
-    -- 特殊召唤成功的话，新的怪兽的编号是 `s.nextId`
-    if s.nextId < t.nextId && t.hasMonster s.nextId then some (some s.nextId) else none
+    -- 特殊召唤成功的话，新的怪兽的编号是 `s.nextId`。没有特殊召唤（对象已经不在墓地了，比如被 D.D.乌鸦除外）的话，
+    -- 永续陷阱（活死人的呼声）不连着怪兽留在场上，装备魔法（过早的埋葬）送去墓地
+    if s.nextId < t.nextId && t.hasMonster s.nextId then some (some s.nextId)
+    else if l.isTrap then some none else none
   | _, _ => some none
 
 /-- 发动的卡表侧表示留在场上，连着怪兽 `a`；编号是 `src`（从手卡发动的卡用新的编号）。
@@ -1069,9 +1100,11 @@ def State.triggerOk (s : State) (who : Side) : Trigger → Bool
 /-- `who` 现在能从手卡（`fromHand`）或者魔法与陷阱区发动这种卡吗（不考虑速度、代价和对象） -/
 def State.timingOk (s : State) (who : Side) (fromHand : Bool) : CardKind → Bool
   | .monster spec =>
-    fromHand && s.window.isSome &&
+    -- 手坑：时点是「没有条件」的（D.D.乌鸦）和速攻魔法一样，开放状态下回合玩家也能发动（`State.canActivate`）；
+    -- 其他的手坑只在它的时点的窗口里
+    fromHand &&
       match spec.handTrap with
-      | some (tr, _) => s.triggerOk who tr
+      | some (tr, _) => (s.window.isSome || tr == .free) && s.triggerOk who tr
       | none => false
   | .spell t .. =>
     if t == .quick then (!fromHand || who == .mine) && s.triggerOk who .free
@@ -1160,11 +1193,11 @@ def State.refFor (s : State) (who : Side) : Effect → Option Target → Option 
     match (s.player side).monsters[i]? with
     | some m => if f.matches who side m then some (some (.monster m.id)) else none
     | none => none
-  | .destroyCard f, some (.monster side i) =>
+  | .destroyCard f _, some (.monster side i) =>
     match (s.player side).monsters[i]? with
     | some m => if f.monsters && f.ok who side m.faceUp then some (some (.monster m.id)) else none
     | none => none
-  | .destroyCard f, some (.spellTrap side i) =>
+  | .destroyCard f _, some (.spellTrap side i) =>
     match (s.player side).spellTraps[i]? with
     | some c => if f.spellTraps && f.ok who side c.faceUp then some (some (.spellTrap c.id)) else none
     | none => none
@@ -1181,6 +1214,12 @@ def State.refFor (s : State) (who : Side) : Effect → Option Target → Option 
   | .refill, none =>
     let p := s.player who
     if 2 ≤ p.deck.length && !p.refilled && 3 ≤ p.refillCount then some none else none
+  | .banishGrave f, some (.grave side i z) =>
+    match (s.player side).grave[i]? with
+    | some c =>
+      -- 除外不用选格子：只用这张卡的第一个格子
+      if side == who.other && f.matches c && c.graveZones.head? == some z then some (some (.grave side i c z)) else none
+    | none => none
   | _, _ => none
 
 /-- 能支付代价吗：`p` 是发动的卡已经离开原来的位置之后的玩家，`d` 是选的丢弃的手卡（编号从小到大）

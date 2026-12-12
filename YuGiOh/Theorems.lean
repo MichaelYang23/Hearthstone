@@ -132,6 +132,14 @@ import YuGiOh.TurnBound
   只能以条件里那一方、那种表示形式、那种卡为对象（`State.refFor_destroyCard_side`、`State.refFor_destroyCard_face`、
   `State.refFor_destroyCard_kind`），结算时对象的表示形式变了的话不破坏（`State.resolve_destroyCard_monsters`、
   `State.resolve_destroyCard_flipped`）。
+* **除外**：以场上的卡为对象除外（黑核）和破坏一样选对象，只是离场的卡不进墓地，「送去墓地时」的效果不诱发
+  （`State.resolve_destroyCard_banish_pending`）。以墓地的卡为对象除外（D.D.乌鸦、卡片除外士）只能选对方墓地里的卡
+  （`State.refFor_banishGrave`、`State.refFor_banishGrave_own`），没有的话不能发动（`State.refFor_banishGrave_none`）；
+  结算时那张卡还在的话离开墓地除外（`State.resolve_banishGrave`），已经不在了的话什么都不做
+  （`State.resolve_banishGrave_gone`）。对着以墓地的怪兽为对象的特殊召唤（死者苏生、活死人的呼声）连锁 D.D.乌鸦
+  除外那只怪兽，特殊召唤就什么都不做（`State.reborn_after_banishGrave`）；这时活死人的呼声不连着怪兽留在场上
+  （`State.attachTo_reborn_trap`）。活死人的呼声特殊召唤的怪兽被除外（黑核）的话，活死人的呼声也留在场上
+  （`State.removeMonsters_banish_staysOn`），被破坏的话才一起送去墓地。
 * **战斗伤害**（攻击力、守备力是伤害计算时的数值 `State.atkOf`、`State.defOf`，包括装备卡、场地魔法的修正，
   破坏之剑士这样按对方场上表侧表示的和墓地里的怪兽上升的攻击力（`State.atkOf_atkPer`）；
   攻击的怪兽的攻击力是 `State.battleAtk`，通常就是 `State.atkOf`：`State.battleAtk_eq`）：
@@ -361,9 +369,17 @@ theorem State.Frame.detach {s t : State} {pred : SetCard → Bool} (h : s.Frame 
     s.Frame (t.detach pred) :=
   State.Frame.dropSpellTraps (State.Frame.dropSpellTraps h)
 
+theorem State.Frame.release {s t : State} {ids : List Nat} {b : Bool} (h : s.Frame t) :
+    s.Frame (t.release ids b) := by
+  unfold State.release
+  split
+  · exact State.Frame.modifyPlayer (fun _ => ⟨rfl, fun h => h, List.Sublist.refl _⟩)
+      (State.Frame.modifyPlayer (fun _ => ⟨rfl, fun h => h, List.Sublist.refl _⟩) h)
+  · exact h
+
 theorem State.Frame.removeMonsters {s t : State} {side : Side} {pred : Monster → Bool} {b : Bool}
     (h : s.Frame t) : s.Frame (t.removeMonsters side pred b) :=
-  State.Frame.detach (State.Frame.dropMonsters h)
+  State.Frame.detach (State.Frame.dropMonsters (State.Frame.release h))
 
 theorem State.Frame.removeSpellTraps {s t : State} {side : Side} {pred : SetCard → Bool} {b : Bool}
     (h : s.Frame t) : s.Frame (t.removeSpellTraps side pred b) :=
@@ -588,6 +604,16 @@ theorem State.resolve_frame (s : State) (who : Side) (e : Effect) (r : Option Re
     · split
       · split
         · exact State.Frame.noteGrave (State.Frame.search (fun p => ⟨rfl, rfl, rfl⟩))
+        · frame_tac
+      · frame_tac
+    · frame_tac
+  | banishGrave f =>
+    rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
+      try frame_tac
+    split
+    · split
+      · split
+        · exact State.Frame.noteGrave (State.Frame.modifyPlayer (fun _ => ⟨rfl, id, List.Sublist.refl _⟩) (State.Frame.refl s))
         · frame_tac
       · frame_tac
     · frame_tac
@@ -3502,7 +3528,7 @@ theorem State.ignite_mon {s x : State} {i : Nat} {ts : List Nat} {t : Option Tar
 theorem State.destroyFaceUp_monsters (s : State) (id : Nat) (side : Side) :
     ((s.destroyFaceUp id).player side).monsters =
       (s.player side).monsters.filter fun m => !(m.id == id && m.faceUp) := by
-  cases side <;> simp [State.destroyFaceUp, State.removeMonsters, State.dropMonsters, State.detach,
+  cases side <;> simp [State.destroyFaceUp, State.removeMonsters, State.release, State.dropMonsters, State.detach,
     State.dropSpellTraps, State.toGrave, State.addPending, State.modifyPlayer, State.player, Side.other]
 
 /-- 已经变成里侧表示的怪兽是另一张卡了，不会被破坏 -/
@@ -3575,46 +3601,46 @@ theorem State.refFor_destroyMonsters_none (s : State) (who : Side) (mine opp : B
     s.refFor who (.destroyMonsters mine opp f) none = none := by
   rcases hm with hm | hm <;> rcases ho with ho | ho <;> simp [State.refFor, hm, ho]
 
-/-- **以场上的卡为对象破坏**（雷破、龙卷、地帝 格兰玛格）：只能以条件里那一方的卡为对象
+/-- **以场上的卡为对象破坏（除外）**（雷破、龙卷、地帝 格兰玛格、黑核）：只能以条件里那一方的卡为对象
 （「对方场上的卡」不能以自己的卡为对象） -/
-theorem State.refFor_destroyCard_side (s : State) (who : Side) (f : FieldFilter) (hf : f.side = some .opp)
-    (i : Nat) : s.refFor who (.destroyCard f) (some (.monster who i)) = none ∧
-      s.refFor who (.destroyCard f) (some (.spellTrap who i)) = none := by
+theorem State.refFor_destroyCard_side (s : State) (who : Side) (f : FieldFilter) (b : Bool) (hf : f.side = some .opp)
+    (i : Nat) : s.refFor who (.destroyCard f b) (some (.monster who i)) = none ∧
+      s.refFor who (.destroyCard f b) (some (.spellTrap who i)) = none := by
   constructor
   · cases h : (s.player who).monsters[i]? <;> cases who <;> simp_all [State.refFor, FieldFilter.ok, Side.other]
   · cases h : (s.player who).spellTraps[i]? <;> cases who <;> simp_all [State.refFor, FieldFilter.ok, Side.other]
 
 /-- 「盖放的卡」（地帝 格兰玛格）不能以表侧表示的卡为对象，「表侧表示的卡」（龙卷）不能以盖放的卡为对象 -/
-theorem State.refFor_destroyCard_face (s : State) (who side : Side) (f : FieldFilter) (i : Nat) :
+theorem State.refFor_destroyCard_face (s : State) (who side : Side) (f : FieldFilter) (b : Bool) (i : Nat) :
     (∀ m, (s.player side).monsters[i]? = some m → (if m.faceUp then f.faceUp else f.faceDown) = false →
-      s.refFor who (.destroyCard f) (some (.monster side i)) = none) ∧
+      s.refFor who (.destroyCard f b) (some (.monster side i)) = none) ∧
     (∀ c, (s.player side).spellTraps[i]? = some c → (if c.faceUp then f.faceUp else f.faceDown) = false →
-      s.refFor who (.destroyCard f) (some (.spellTrap side i)) = none) := by
+      s.refFor who (.destroyCard f b) (some (.spellTrap side i)) = none) := by
   constructor
   · intro m hm hf
     simp [State.refFor, hm, FieldFilter.ok, hf]
   · intro c hc hf
     simp [State.refFor, hc, FieldFilter.ok, hf]
 
-/-- **以场上的怪兽为对象破坏的结算**：编号是 `id` 的怪兽在结算时还是对象的条件里的表示形式的话离场，其他的怪兽都留着 -/
-theorem State.resolve_destroyCard_monsters (s : State) (who : Side) (f : FieldFilter) (id : Nat) (side : Side) :
-    ((s.resolve who (.destroyCard f) (some (.monster id))).player side).monsters =
+/-- **以场上的怪兽为对象破坏（除外）的结算**：编号是 `id` 的怪兽在结算时还是对象的条件里的表示形式的话离场，其他的怪兽都留着 -/
+theorem State.resolve_destroyCard_monsters (s : State) (who : Side) (f : FieldFilter) (b : Bool) (id : Nat) (side : Side) :
+    ((s.resolve who (.destroyCard f b) (some (.monster id))).player side).monsters =
       (s.player side).monsters.filter fun m => !(m.id == id && (if m.faceUp then f.faceUp else f.faceDown)) := by
-  cases side <;> simp [State.resolve, State.removeMonsters, State.dropMonsters, State.detach,
+  cases b <;> cases side <;> simp [State.resolve, State.removeMonsters, State.release, State.dropMonsters, State.detach,
     State.dropSpellTraps, State.toGrave, State.addPending, State.modifyPlayer, State.player, Side.other]
 
 /-- 结算前对象的表示形式变了（地帝 格兰玛格以盖放的怪兽为对象，它被反转召唤了；雪人食人怪以表侧表示的怪兽为对象，
-它被月之书变成了里侧表示），就不破坏 -/
-theorem State.resolve_destroyCard_flipped (s : State) (who : Side) (f : FieldFilter) (id : Nat) (side : Side)
+它被月之书变成了里侧表示；黑核以表侧表示的怪兽为对象，它被月之书变成了里侧表示），就不破坏（不除外） -/
+theorem State.resolve_destroyCard_flipped (s : State) (who : Side) (f : FieldFilter) (b : Bool) (id : Nat) (side : Side)
     {m : Monster} (hm : m ∈ (s.player side).monsters) (hf : (if m.faceUp then f.faceUp else f.faceDown) = false) :
-    m ∈ ((s.resolve who (.destroyCard f) (some (.monster id))).player side).monsters := by
+    m ∈ ((s.resolve who (.destroyCard f b) (some (.monster id))).player side).monsters := by
   rw [State.resolve_destroyCard_monsters]
   simp [hm, hf]
 
 /-- 「魔法·陷阱卡」（龙卷、入魔鲸人）不能以怪兽为对象，「怪兽」（雪人食人怪）不能以魔法陷阱卡为对象 -/
-theorem State.refFor_destroyCard_kind (s : State) (who side : Side) (f : FieldFilter) (i : Nat) :
-    (f.monsters = false → s.refFor who (.destroyCard f) (some (.monster side i)) = none) ∧
-    (f.spellTraps = false → s.refFor who (.destroyCard f) (some (.spellTrap side i)) = none) := by
+theorem State.refFor_destroyCard_kind (s : State) (who side : Side) (f : FieldFilter) (b : Bool) (i : Nat) :
+    (f.monsters = false → s.refFor who (.destroyCard f b) (some (.monster side i)) = none) ∧
+    (f.spellTraps = false → s.refFor who (.destroyCard f b) (some (.spellTrap side i)) = none) := by
   constructor
   · intro hf
     cases h : (s.player side).monsters[i]? <;> simp [State.refFor, h, hf]
@@ -4074,6 +4100,130 @@ theorem Card.effect?_recover_cost {c : Card} {e : Effect} (h : c.kind.effect? = 
 theorem Effect.growth_recover {f : CardFilter} (h : f.sort ≠ .monster) : (Effect.recover f).growth = 30 := by
   simp [Effect.growth, h]
 
+/-! ## 除外（黑核、D.D.乌鸦、卡片除外士） -/
+
+/-- **除外不诱发「送去墓地时」的效果**：以场上的怪兽为对象除外（黑核）的效果结算之后，诱发了的效果还是原来那些
+（三眼怪、黑森林的魔女被除外的话不能检索，游击风筝被除外的话不给与伤害） -/
+theorem State.resolve_destroyCard_banish_pending (s : State) (who : Side) (f : FieldFilter) (id : Nat) (p : Pend) :
+    p ∈ (s.resolve who (.destroyCard f true) (some (.monster id))).pending ↔ p ∈ s.pending := by
+  simp only [State.resolve, State.removeMonsters, State.release, State.dropMonsters, State.toGrave, State.addPending,
+    State.detach, State.dropSpellTraps, State.modifyPlayer_pending, mem_segoc, List.mem_append, ↓reduceIte,
+    List.not_mem_nil, or_false]
+
+/-- **只能以对方墓地满足条件的卡为对象**：`banishGrave f` 的对象是对方墓地里满足 `f` 的一张卡 -/
+theorem State.refFor_banishGrave {s : State} {who side : Side} {f : CardFilter} {i : Nat} {z : Zone}
+    {r : Option Ref} (h : s.refFor who (.banishGrave f) (some (.grave side i z)) = some r) :
+    side = who.other ∧ ∃ c, (s.player side).grave[i]? = some c ∧ f.matches c = true ∧
+      r = some (.grave side i c z) := by
+  simp only [State.refFor] at h
+  split at h
+  · rename_i c hc
+    split at h
+    · rename_i hok
+      simp only [Bool.and_eq_true, beq_iff_eq] at hok
+      simp only [Option.some.injEq] at h
+      exact ⟨hok.1.1, c, hc, hok.1.2, h.symm⟩
+    · contradiction
+  · contradiction
+
+/-- **自己墓地的卡不能选** -/
+theorem State.refFor_banishGrave_own (s : State) (who : Side) (f : CardFilter) (i : Nat) (z : Zone) :
+    s.refFor who (.banishGrave f) (some (.grave who i z)) = none := by
+  cases h : s.refFor who (.banishGrave f) (some (.grave who i z)) with
+  | none => rfl
+  | some r =>
+    have := (State.refFor_banishGrave h).1
+    cases who <;> simp [Side.other] at this
+
+/-- **没有对象就不能发动**：对方墓地里没有满足条件的卡的话，选什么都不行（D.D.乌鸦、卡片除外士） -/
+theorem State.refFor_banishGrave_none (s : State) (who : Side) (f : CardFilter)
+    (h : ∀ c ∈ (s.player who.other).grave, f.matches c = false) (t : Option Target) :
+    s.refFor who (.banishGrave f) t = none := by
+  cases t with
+  | none => simp [State.refFor]
+  | some t =>
+    cases t with
+    | grave side idx z =>
+      cases hr : s.refFor who (.banishGrave f) (some (.grave side idx z)) with
+      | none => rfl
+      | some r =>
+        obtain ⟨hs, c, hc, hm, -⟩ := State.refFor_banishGrave hr
+        subst hs
+        have := h c (List.mem_of_getElem? hc)
+        simp [hm] at this
+    | _ => simp [State.refFor]
+
+/-- **结算**：对象还在对方墓地里的话，那张卡离开墓地、除外（放在最后），发动的一方什么都不变。
+发动时它是第 `i` 张，连锁上先结算的环让墓地的卡离开了的话，现在是第 `j` 张（`graveIdx`） -/
+theorem State.resolve_banishGrave (s : State) (who : Side) (f : CardFilter) (i j : Nat) (c : Card) (z : Zone)
+    (hj : graveIdx who.other s.graveOut i = some j) (hc : (s.player who.other).grave[j]? = some c) :
+    let t := s.resolve who (.banishGrave f) (some (.grave who.other i c z))
+    (t.player who.other).grave = (s.player who.other).grave.eraseIdx j ∧
+      (t.player who.other).banished = (s.player who.other).banished ++ [c] ∧ t.player who = s.player who := by
+  simp only [State.resolve, hj, hc, beq_self_eq_true, Bool.and_self, ↓reduceIte]
+  cases who <;> simp [State.modifyPlayer, State.player, State.noteGrave, Side.other]
+
+/-- **对象不在了**：结算时对象已经离开了墓地，或者换算之后的位置上已经不是那张卡，什么都不做 -/
+theorem State.resolve_banishGrave_gone (s : State) (who side : Side) (f : CardFilter) (i : Nat) (c : Card) (z : Zone)
+    (hc : ∀ j, graveIdx side s.graveOut i = some j → (s.player side).grave[j]? ≠ some c) :
+    s.resolve who (.banishGrave f) (some (.grave side i c z)) = s := by
+  simp only [State.resolve]
+  split
+  · rename_i j hj
+    split
+    · rename_i c' hc'
+      have hne : (c' == c) = false := by
+        simp only [beq_eq_false_iff_ne]
+        rintro rfl
+        exact hc j hj hc'
+      simp [hne]
+    · rfl
+  · rfl
+
+/-- **对着死者苏生连锁 D.D.乌鸦**：对方以自己墓地的怪兽为对象发动特殊召唤的效果（死者苏生、活死人的呼声），
+连锁发动 D.D.乌鸦以同一张卡为对象。D.D.乌鸦先结算，那张卡除外；之后特殊召唤的效果结算时对象已经不在墓地里了，
+什么都不做（连锁开始时还没有卡离开墓地：`graveOut = []`） -/
+theorem State.reborn_after_banishGrave (s : State) (who : Side) (g : CardFilter) (own : Bool) (f : CardFilter)
+    (i : Nat) (c : Card) (z z' : Zone) (h0 : s.graveOut = []) (hc : (s.player who.other).grave[i]? = some c) :
+    let t := s.resolve who (.banishGrave g) (some (.grave who.other i c z))
+    t.resolve who.other (.reborn own f) (some (.grave who.other i c z')) = t := by
+  have hj : graveIdx who.other s.graveOut i = some i := by rw [h0]; rfl
+  simp only [State.resolve, State.noteGrave, h0]
+  have : graveIdx who.other [(who.other, [i])] i = none := graveIdx_self _ _ _
+  cases who <;> simp_all [State.modifyPlayer, Side.other]
+
+/-- **活死人的呼声特殊召唤失败也留在场上**：从墓地特殊召唤的永续陷阱（活死人的呼声）结算之后总是留在场上
+（对象被 D.D.乌鸦除外了的话不连着怪兽） -/
+theorem State.attachTo_reborn_trap {t s : State} {l : Link} {own : Bool} {f : CardFilter}
+    (he : l.effect = .reborn own f) (ht : l.isTrap = true) : t.attachTo s l ≠ none := by
+  unfold State.attachTo
+  rw [he]
+  split <;> simp_all <;> split <;> simp
+
+/-- **除外活死人的呼声的怪兽，活死人的呼声留在场上**：怪兽被除外（黑核）的话，连着它的活死人的呼声
+（`SetCard.staysOn`）还在魔法与陷阱区里（编号和卡不变，不再连着怪兽）。被破坏的话它和怪兽一起送去墓地 -/
+theorem State.removeMonsters_banish_staysOn (s : State) (side side' : Side) (pred : Monster → Bool) (c : SetCard)
+    (hc : c ∈ (s.player side').spellTraps) (hs : c.staysOn = true) :
+    ∃ c' ∈ ((s.removeMonsters side pred true).player side').spellTraps, c'.id = c.id ∧ c'.card = c.card := by
+  generalize hids : ((s.player side).monsters.filter pred).map Monster.id = ids
+  refine ⟨SetCard.release ids c, ?_, by unfold SetCard.release; split <;> rfl,
+    by unfold SetCard.release; split <;> rfl⟩
+  have hkeep : SetCard.attachedTo ids (SetCard.release ids c) = false := by
+    unfold SetCard.release
+    split
+    · rfl
+    · rename_i hn
+      simp only [hs, Bool.and_true, Bool.not_eq_true] at hn
+      exact hn
+  have hmem : SetCard.release ids c ∈ ((s.release ids true).player side').spellTraps := by
+    unfold State.release
+    cases side' <;> exact List.mem_map_of_mem hc
+  unfold State.removeMonsters
+  rw [hids]
+  cases side <;> cases side' <;>
+    simp_all [State.detach, State.dropSpellTraps, State.dropMonsters, State.toGrave, State.addPending,
+      State.modifyPlayer, State.player, Player.put, Player.bury, Side.other]
+
 /-! ## 丢弃手卡的代价、叠返和魔法干扰阵 -/
 
 /-- **代价是丢弃手卡**：代价是丢弃 `n` 张手卡的卡，发动时选的正好是 `n` 张（发动的卡离开之后还有的手卡，
@@ -4178,8 +4328,8 @@ theorem State.battleDestroy_opp (s : State) (side : Side) (id : Nat) :
   unfold State.battleDestroy
   split
   · exact ⟨rfl, rfl, rfl⟩
-  · cases side <;> simp [State.removeMonsters, State.dropMonsters, State.detach, State.dropSpellTraps, State.toGrave,
-    State.addPending, State.updateMonster, State.modifyPlayer, Player.put, Player.bury, Side.other]
+  · cases side <;> simp [State.removeMonsters, State.release, State.dropMonsters, State.detach, State.dropSpellTraps,
+    State.toGrave, State.addPending, State.updateMonster, State.modifyPlayer, Player.put, Player.bury, Side.other]
 
 theorem State.battleDestroy_me (s : State) (side : Side) (id : Nat) :
     (s.battleDestroy side id).me.lp = s.me.lp ∧
@@ -4187,8 +4337,8 @@ theorem State.battleDestroy_me (s : State) (side : Side) (id : Nat) :
   unfold State.battleDestroy
   split
   · exact ⟨rfl, rfl⟩
-  · cases side <;> simp [State.removeMonsters, State.dropMonsters, State.detach, State.dropSpellTraps, State.toGrave,
-    State.addPending, State.updateMonster, State.modifyPlayer, Player.put, Player.bury, Side.other]
+  · cases side <;> simp [State.removeMonsters, State.release, State.dropMonsters, State.detach, State.dropSpellTraps,
+    State.toGrave, State.addPending, State.updateMonster, State.modifyPlayer, Player.put, Player.bury, Side.other]
 
 /-- 和睦的使者：战斗破坏不了受保护一方的怪兽 -/
 theorem State.battleDestroy_protected (s : State) (id : Nat) (h : s.opp.battleProtected = true) :
@@ -4200,8 +4350,8 @@ theorem State.battleDestroy_mine_oppMonsters (s : State) (id : Nat) :
   unfold State.battleDestroy
   split
   · rfl
-  · simp [State.removeMonsters, State.dropMonsters, State.detach, State.dropSpellTraps, State.toGrave,
-    State.addPending, State.updateMonster, State.modifyPlayer, Player.put, Player.bury, Side.other]
+  · simp [State.removeMonsters, State.release, State.dropMonsters, State.detach, State.dropSpellTraps,
+    State.toGrave, State.addPending, State.updateMonster, State.modifyPlayer, Player.put, Player.bury, Side.other]
 
 theorem State.updateMonster_opp (s : State) (side : Side) (id : Nat) (f : Monster → Monster) :
     (s.updateMonster side id f).opp.lp = s.opp.lp ∧

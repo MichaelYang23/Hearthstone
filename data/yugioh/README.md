@@ -83,6 +83,12 @@ destroy that target.」是 `.destroyCard { monsters := false, faceDown := false 
 怪兽的诱发时机有反转（雪人食人怪的「If this card is flipped face-up」也当作反转）、被战斗破坏（阴间领路人、墓场蠕动者）、
 「If this card is Tribute Summoned」（只收录 5 星以上的怪兽：它们的通常召唤一定是上级召唤，按通常召唤成功时诱发处理）；
 起动效果有解放自己（入魔鲸人）和取除超量素材（终焉守护者 阿德琉斯）。
+除外：上面这些「destroy it / that target」换成「banish it / that target」的记为 `.destroyCard 条件 true`（离场的卡不进墓地，「送去墓地时」的效果不诱发），
+黑核的「Discard 1 card, then target 1 face-up monster on the field; banish that target.」是 `.destroyCard { spellTraps := false, faceDown := false } true`、
+`cost := .discard 1`；「target 1 card / monster / Spell/Trap in your opponent's GY; banish it / that target.」（以对方墓地的卡为对象除外）
+记为 `.banishGrave 条件`：卡片除外士的「Once per turn: You can target 1 card in your opponent's Graveyard; banish that target.」是起动效果
+`.trig (.banishGrave { sort := .any })`、`once := true`，D.D.乌鸦的「(Quick Effect): You can discard this card to the GY,
+then target 1 card in your opponent's GY; banish that target.」是没有时点条件的手坑（`Trigger.free`，开放状态下回合玩家也能发动）。
 开头的「If you control "Dark Magician": 」（自己场上有「黑魔术师」存在的场合才能发动）去掉之后剩下的部分符合模板的话收录，
 记为 `ifControl := some 条件`：引号后面没有「monster」的是卡名（千把刀、黑·魔·导、深红狱防术），有「monster」的是系列
 （我我我电击的「If you control a "Gagaga" monster: 」、地缚旋风、黑·魔·导·爆·裂·破），也可以是种族（难以接受的结果的

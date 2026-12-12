@@ -514,9 +514,25 @@ TRAP_TEMPLATES = [
      lambda m: (".summonEffect", ".negateActivation false")),
 ]
 
+# "target 1 card / monster / Spell / Trap in your opponent's GY; banish it" (`Effect.banishGrave`): the kind of card.
+GRAVE_WHAT = r"(card|monster|Spell/Trap(?: Card)?|Spell(?: Card)?|Trap(?: Card)?)"
+BANISH_TARGET = r"; banish (?:it|that target)\."
+
+
+def grave_filter(noun: str) -> str:
+    """The `CardFilter` of a card in the GY matched with GRAVE_WHAT."""
+    noun = noun.removesuffix(" Card")
+    return {"card": "{ sort := .any }", "monster": "{}", "Spell/Trap": "{ sort := .spellTrap }",
+            "Spell": "{ sort := .spell none }", "Trap": "{ sort := .trap none }"}[noun]
+
+
 # Effect Monsters whose whole text is one of these quick effects from the hand ("hand traps"):
-# the `Trigger` and the `Effect`.
+# the `Trigger` and the `Effect`. D.D. Crow can be activated at any time (`Trigger.free`), also by the turn player
+# with no chain (`State.timingOk`).
 HAND_TRAP_TEMPLATES = [
+    (r"\(Quick Effect\): You can discard this card to the (?:GY|Graveyard), then target 1 " + GRAVE_WHAT +
+     r" in your opponent's (?:GY|Graveyard)" + BANISH_TARGET,
+     lambda m: (".free", f".banishGrave {grave_filter(m[1])}")),
     (r"During damage calculation, if your opponent's monster attacks \(Quick Effect\): You can "
      r"discard this card; you take no battle damage from that battle\.",
      lambda m: (".damageCalc", ".noBattleDamage")),
@@ -871,19 +887,22 @@ def destroy_all(m: re.Match) -> str:
 # "target 1 [face-up |Set ]card/monster/Spell/Trap on the field / your opponent controls; destroy it". A monster of
 # either face is `destroyMonster` (as in the older templates); a face-up or Set one, a card and a Spell/Trap limited to
 # a side or a face are `destroyCard` with a `FieldFilter`, which checks the face again at resolution (a Set card
-# flipped face-up in response to Granmarg the Rock Monarch is not destroyed).
+# flipped face-up in response to Granmarg the Rock Monarch is not destroyed). "; banish it" instead of "; destroy it"
+# is always `destroyCard` with `banish` (Dark Core: "1 face-up monster on the field", the face checked again too).
 DESTROY_WHAT = (r"(face-up |Set )?(card|monster|Spell/Trap(?: Card)?) (on the field|your opponent controls)"
-                r"; destroy (?:it|that target)\.")
+                r"; (destroy|banish) (?:it|that target)\.")
 
 
-def destroy_target(m_face: str | None, m_noun: str, m_where: str, trigger: bool = False) -> str:
-    """The `Effect` (or with `trigger` the `TrigEffect`) of a target matched with DESTROY_WHAT."""
+def destroy_target(m_face: str | None, m_noun: str, m_where: str, trigger: bool = False, verb: str = "destroy") -> str:
+    """The `Effect` (or with `trigger` the `TrigEffect`) of a target matched with DESTROY_WHAT (`verb` is its last
+    group: "destroy" or "banish")."""
     opp = m_where == "your opponent controls"
     face = (m_face or "").strip()
-    if m_noun == "monster" and not face:
+    banish = verb == "banish"
+    if m_noun == "monster" and not face and not banish:
         return ".destroyMonster " + lean_filter(None, **({"side": "some .opp"} if opp else {}), faceDown="true")
     spell_trap = m_noun.startswith("Spell/Trap")
-    if spell_trap and not face and not opp:
+    if spell_trap and not face and not opp and not banish:
         return ".destroySpellTrap" if trigger else ".removeSpellTrap false"
     fields = []
     if m_noun == "monster":
@@ -894,7 +913,7 @@ def destroy_target(m_face: str | None, m_noun: str, m_where: str, trigger: bool 
         fields.append("side := some .opp")
     if face:
         fields.append("faceDown := false" if face == "face-up" else "faceUp := false")
-    return ".destroyCard { " + ", ".join(fields) + " }" if fields else ".destroyCard {}"
+    return (".destroyCard { " + ", ".join(fields) + " }" if fields else ".destroyCard {}") + (" true" if banish else "")
 
 
 # The cost is paid before the target is chosen: "Discard 1 card, then target" (Tribute to The Doomed, Raigeki Break),
@@ -905,7 +924,7 @@ DESTROY_COST = r"(?:(?:Discard (\d+) cards?|Pay (\d+) LP), then t|T)arget 1 "
 def destroy_spell(m: re.Match) -> tuple[str, str | None]:
     """The `Effect` and the `Cost` of a spell or trap matched with DESTROY_COST and DESTROY_WHAT."""
     cost = f".discard {m[1]}" if m[1] else f".payLP {m[2]}" if m[2] else None
-    return destroy_target(m[3], m[4], m[5]), cost
+    return destroy_target(m[3], m[4], m[5], verb=m[6]), cost
 
 
 SPELL_TEMPLATES += [(DESTROY_ALL, destroy_all), (DESTROY_COST + DESTROY_WHAT, destroy_spell)]
@@ -1013,11 +1032,12 @@ MONSTER_TRIGGER_TEMPLATES = [
     # Summoned" (Zaborg the Thunder Monarch, Granmarg the Rock Monarch): a Normal Summon of a Level 5 or higher
     # monster is a Tribute Summon in the model, so `classify_monster` keeps these only for such monsters ("tribute").
     (r"(?:FLIP|If this card is flipped face-up): Target 1 " + DESTROY_WHAT,
-     lambda m: trig(".flip", destroy_target(m[1], m[2], m[3], trigger=True))),
+     lambda m: trig(".flip", destroy_target(m[1], m[2], m[3], trigger=True, verb=m[4]))),
     (BATTLE_DESTROYED + r"Target 1 " + DESTROY_WHAT,
-     lambda m: trig(".battleDestroyed", destroy_target(m[1], m[2], m[3], trigger=True))),
+     lambda m: trig(".battleDestroyed", destroy_target(m[1], m[2], m[3], trigger=True, verb=m[4]))),
     (r"If this card is Tribute Summoned: Target 1 " + DESTROY_WHAT,
-     lambda m: dict(trig("(.summoned false)", destroy_target(m[1], m[2], m[3], trigger=True)), tribute=True)),
+     lambda m: dict(trig("(.summoned false)", destroy_target(m[1], m[2], m[3], trigger=True, verb=m[4])),
+                    tribute=True)),
 ]
 # Effect Monsters whose whole text is one ignition effect (`IgnAbility`). An ignition effect with no
 # cost must be "Once per turn" (soft: per monster) or "You can only use this effect of ... once per turn"
@@ -1102,10 +1122,13 @@ IGNITION_TEMPLATES = [
                    + " })", f".detach {m[2]}", once=bool(m[1]))),
     # Any other target to destroy (`destroy_target`): Evilswarm Ketos, Adreus, Keeper of Armageddon.
     (SELF + r", then target 1 " + DESTROY_WHAT,
-     lambda m: ign(f".trig ({destroy_target(m[1], m[2], m[3], trigger=True)})", ".self")),
+     lambda m: ign(f".trig ({destroy_target(m[1], m[2], m[3], trigger=True, verb=m[4])})", ".self")),
     (ONCE + DETACH_TARGET + DESTROY_WHAT,
-     lambda m: ign(f".trig ({destroy_target(m[3], m[4], m[5], trigger=True)})", f".detach {m[2]}",
+     lambda m: ign(f".trig ({destroy_target(m[3], m[4], m[5], trigger=True, verb=m[6])})", f".detach {m[2]}",
                    once=bool(m[1]))),
+    # Banishing a card from the opponent's GY (`TrigEffect.banishGrave`): Card Ejector.
+    (ONCE + r"You can target 1 " + GRAVE_WHAT + r" in your opponent's (?:GY|Graveyard)" + BANISH_TARGET,
+     lambda m: ign(f".trig (.banishGrave {grave_filter(m[2])})", once=bool(m[1]))),
 ]
 
 # Effect Monsters whose whole text is one quick effect activated from the field (`QuickAbility`): it must

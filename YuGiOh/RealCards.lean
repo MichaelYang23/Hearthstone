@@ -10,12 +10,12 @@ import YuGiOh.Basic
 
 * 通常怪兽（灵摆怪兽只收录没有灵摆效果的）：691 张；
 * 效果只有贯穿、直接攻击、两次攻击、按对方场上·墓地的怪兽上升攻击力这几种能力的效果怪兽：21 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
-* 手坑（效果是从手卡丢弃发动的一个诱发即时效果）：2 张；
+* 手坑（效果是从手卡丢弃发动的一个诱发即时效果）：3 张；
 * 效果是一个诱发效果（`TrigAbility`）的效果怪兽：67 张（反转效果、召唤成功时、被战斗破坏时、从场上送去墓地时）；
-* 效果是一个起动效果（`IgnAbility`）的效果怪兽：23 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……）；
+* 效果是一个起动效果（`IgnAbility`）的效果怪兽：24 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……）；
 * 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：8 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
 * 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：72 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
-* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：125 张（通常、速攻、永续、装备、场地魔法）；
+* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：126 张（通常、速攻、永续、装备、场地魔法）；
 * 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：27 张（通常、反击、永续陷阱）。
 
 手坑、诱发效果、起动效果、诱发即时效果、魔法和陷阱要求英文效果文本**整段**符合一个模板（比如「Draw 2 cards.」）。
@@ -2912,6 +2912,14 @@ You can Tribute 2 monsters to inflict 1500 damage to your opponent. -/
 def cannonSoldierMK2 : Card :=
   { name := "大型加农炮兵", kind := .monster { level := 5, atk := 1900, dfn := 1200, race := .machine, attr := .earth, ignition := some { effect := .trig (.damage 1500 0), cost := .tribute 2 { faceDown := true } } } }
 
+/-- 卡片除外士（Card Ejector）· 地属性 · 魔法师族 · 3 星 · 攻 400 / 守 400 · 效果怪兽 · 密码 26701483 · 起动效果
+
+选择对方墓地存在的1张卡从游戏中除外。这个效果1回合只能使用1次。
+
+Once per turn: You can target 1 card in your opponent's Graveyard; banish that target. -/
+def cardEjector : Card :=
+  { name := "卡片除外士", kind := .monster { level := 3, atk := 400, dfn := 400, race := .spellcaster, attr := .earth, ignition := some { effect := .trig (.banishGrave { sort := .any }), once := true } } }
+
 /-- 弹射龟（Catapult Turtle）· 水属性 · 水族 · 5 星 · 攻 1000 / 守 2000 · 效果怪兽 · 密码 95727991 · 起动效果
 
 1回合1次，把自己场上1只怪兽解放才能发动。给与对方基本分解放的怪兽的攻击力一半数值的伤害。
@@ -3581,6 +3589,14 @@ def xXSaberEmmersblade : Card :=
 If this card is Tribute Summoned: Target 1 monster on the field; destroy that target. -/
 def zaborgTheThunderMonarch : Card :=
   { name := "雷帝 扎博尔格", kind := .monster { level := 5, atk := 2400, dfn := 1000, race := .thunder, attr := .light, trigger := some { when := (.summoned false), effect := .destroyMonster { faceDown := true } } }, series := ["Monarch"] }
+
+/-- D.D.乌鸦（D.D. Crow）· 暗属性 · 鸟兽族 · 1 星 · 攻 100 / 守 100 · 效果怪兽 · 密码 24508238 · 手坑
+
+①：自己·对方回合，把这张卡从手卡丢弃去墓地，以对方墓地1张卡为对象才能发动。那张卡除外。
+
+(Quick Effect): You can discard this card to the GY, then target 1 card in your opponent's GY; banish that target. -/
+def dDCrow : Card :=
+  { name := "D.D.乌鸦", kind := .monster { level := 1, atk := 100, dfn := 100, race := .wingedBeast, attr := .dark, handTrap := some (.free, (.banishGrave { sort := .any })) }, series := ["D.D."] }
 
 /-- 栗子球（Kuriboh）· 暗属性 · 恶魔族 · 1 星 · 攻 300 / 守 200 · 效果怪兽 · 密码 40640057 · 手坑
 
@@ -4508,6 +4524,14 @@ def cosmicCyclone : Card :=
 If you control a "Dark Magician Girl" monster: Destroy all face-up monsters your opponent controls. -/
 def darkBurningAttack : Card :=
   { name := "黑·魔·导·爆·裂·破", kind := .spell .normal (.destroyMonsters false true {}), series := ["Signature move"], ifControl := some { series := some "Dark Magician Girl" } }
+
+/-- 黑核（Dark Core）· 通常魔法 · 密码 70231910
+
+丢弃1张手卡。将场上1只表侧表示的怪兽从游戏中除外。
+
+Discard 1 card, then target 1 face-up monster on the field; banish that target. -/
+def darkCore : Card :=
+  { name := "黑核", kind := .spell .normal (.destroyCard { spellTraps := false, faceDown := false } true) (cost := .discard 1) }
 
 /-- 暗能量（Dark Energy）· 装备魔法 · 密码 4614116
 
@@ -6305,6 +6329,7 @@ def monsters : List Card := [
   blackDragonsChick,
   cannonSoldier,
   cannonSoldierMK2,
+  cardEjector,
   catapultTurtle,
   chachakaArcher,
   deepSweeper,
@@ -6388,6 +6413,7 @@ def monsters : List Card := [
   wormCartaros,
   xXSaberEmmersblade,
   zaborgTheThunderMonarch,
+  dDCrow,
   kuriboh,
   swiftScarecrow,
   bitelon,
@@ -6507,6 +6533,7 @@ def spells : List Card := [
   cardsForBlackFeathers,
   cosmicCyclone,
   darkBurningAttack,
+  darkCore,
   darkEnergy,
   darkHole,
   darkMagicAttack,

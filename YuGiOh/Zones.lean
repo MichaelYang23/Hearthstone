@@ -196,12 +196,55 @@ theorem State.ZonesOk.detach {s : State} {pred : SetCard → Bool} (h : s.ZonesO
     (s.detach pred).ZonesOk :=
   State.ZonesOk.dropSpellTraps (State.ZonesOk.dropSpellTraps h)
 
+/-- 活死人的呼声不再连着怪兽：其他的卡连着的怪兽不变 -/
+theorem State.ZonesOk.release {s : State} {ids : List Nat} {b : Bool} (h : s.ZonesOk) :
+    (s.release ids b).ZonesOk := by
+  unfold State.release
+  split
+  · have hP : ∀ side, ((s.modifyPlayer .mine fun p => { p with spellTraps := p.spellTraps.map (SetCard.release ids) })
+        |>.modifyPlayer .opp fun p => { p with spellTraps := p.spellTraps.map (SetCard.release ids) }).player side =
+        { s.player side with spellTraps := (s.player side).spellTraps.map (SetCard.release ids) } := by
+      intro side
+      cases side <;> rfl
+    have hf : ∀ q : List SetCard, fieldCount (q.map (SetCard.release ids)) = fieldCount q := by
+      intro q
+      induction q with
+      | nil => rfl
+      | cons c q ih =>
+        have : (SetCard.release ids c).faceUp = c.faceUp ∧ (SetCard.release ids c).card = c.card := by
+          unfold SetCard.release
+          split <;> exact ⟨rfl, rfl⟩
+        simp only [fieldCount, List.map_cons, List.countP_cons, this] at ih ⊢
+        rw [ih]
+    constructor
+    · intro side c hc id hid
+      rw [hP, List.mem_map] at hc
+      obtain ⟨c0, hc0, rfl⟩ := hc
+      have : c0.attached = some id := by
+        unfold SetCard.release at hid
+        split at hid
+        · simp at hid
+        · exact hid
+      obtain ⟨side', m, hm, hmid⟩ := h.attached side c0 hc0 id this
+      exact ⟨side', m, by rw [hP]; exact hm, hmid⟩
+    · intro side
+      rw [hP]
+      simp only
+      rw [hf]
+      exact h.field side
+  · exact h
+
+theorem State.release_monsters (s : State) (ids : List Nat) (b : Bool) (side : Side) :
+    ((s.release ids b).player side).monsters = (s.player side).monsters := by
+  unfold State.release
+  split
+  · cases side <;> rfl
+  · rfl
+
 /-- 怪兽离场：连着它们的卡也送去墓地，所以剩下的卡连着的怪兽还在场上 -/
-theorem State.ZonesOk.removeMonsters {s : State} {side : Side} {pred : Monster → Bool} {b : Bool}
-    (h : s.ZonesOk) : (s.removeMonsters side pred b).ZonesOk := by
-  unfold State.removeMonsters
-  dsimp only
-  generalize hids : ((s.player side).monsters.filter pred).map Monster.id = ids
+theorem State.ZonesOk.dropDetach {s : State} {side : Side} {pred : Monster → Bool} {b : Bool} {ids : List Nat}
+    (h : s.ZonesOk) (hids : ((s.player side).monsters.filter pred).map Monster.id = ids) :
+    ((s.dropMonsters side pred b).detach (SetCard.attachedTo ids)).ZonesOk := by
   have hT : ∀ side', ((s.dropMonsters side pred b).player side').spellTraps = (s.player side').spellTraps := by
     intro side'
     cases side <;> cases side' <;>
@@ -240,6 +283,12 @@ theorem State.ZonesOk.removeMonsters {s : State} {side : Side} {pred : Monster �
   · intro side'
     rw [hdT, hT]
     exact Nat.le_trans List.filter_sublist.countP_le (h.field side')
+
+/-- 怪兽离场：连着它们的卡也送去墓地（被除外的话活死人的呼声不再连着怪兽），所以剩下的卡连着的怪兽还在场上 -/
+theorem State.ZonesOk.removeMonsters {s : State} {side : Side} {pred : Monster → Bool} {b : Bool}
+    (h : s.ZonesOk) : (s.removeMonsters side pred b).ZonesOk := by
+  unfold State.removeMonsters
+  exact State.ZonesOk.dropDetach h.release (by rw [State.release_monsters])
 
 theorem State.ZonesOk.removeSpellTraps {s : State} {side : Side} {pred : SetCard → Bool} {b : Bool}
     (h : s.ZonesOk) : (s.removeSpellTraps side pred b).ZonesOk := by
@@ -422,6 +471,16 @@ theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option 
         · zones_tac
       · zones_tac
     · zones_tac
+  | banishGrave f =>
+    rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
+      try zones_tac
+    split
+    · split
+      · split
+        · exact State.ZonesOk.noteGrave (State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h)
+        · zones_tac
+      · zones_tac
+    · zones_tac
   | reborn own f =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       try zones_tac
@@ -530,7 +589,7 @@ theorem State.attachTo_onField {t s : State} {l : Link} {a : Option Nat} (h : t.
       subst h
       simp only [Bool.and_eq_true] at hok
       exact State.hasMonster_onField hok.2
-    · contradiction
+    · split at h <;> simp at h
   · simp at h
 
 /-- 发动的卡表侧表示放到场上：场地魔法先把自己原来的场地魔法送去墓地 -/

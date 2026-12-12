@@ -816,9 +816,31 @@ theorem State.dropSpellTraps_core (s : State) (side : Side) (pred : SetCard → 
 theorem State.detach_core (s : State) (pred : SetCard → Bool) : (s.detach pred).core ≤ s.core :=
   Nat.le_trans (State.dropSpellTraps_core _ _ _ _) (State.dropSpellTraps_core _ _ _ _)
 
+/-- 活死人的呼声不再连着怪兽：盖放的卡的数量不变，预算不变 -/
+theorem State.release_core (s : State) (ids : List Nat) (b : Bool) : (s.release ids b).core = s.core := by
+  unfold State.release
+  split
+  · have hf : ∀ (q : List SetCard) (f : SetCard → SetCard), (∀ c, (f c).faceUp = c.faceUp) →
+        faceDowns (q.map f) = faceDowns q := by
+      intro q f hf
+      induction q with
+      | nil => rfl
+      | cons c q ih => simp only [faceDowns, List.map_cons, List.countP_cons, hf] at ih ⊢; rw [ih]
+    have hw : ∀ p : Player, ({ p with spellTraps := p.spellTraps.map (SetCard.release ids) } : Player).weight =
+        p.weight := by
+      intro p
+      simp only [Player.weight]
+      rw [hf]
+      intro c
+      unfold SetCard.release
+      split <;> rfl
+    rw [State.modifyPlayer_core_eq _ _ _ hw, State.modifyPlayer_core_eq _ _ _ hw]
+  · rfl
+
 theorem State.removeMonsters_core (s : State) (side : Side) (pred : Monster → Bool) (b : Bool) :
     (s.removeMonsters side pred b).core ≤ s.core :=
-  Nat.le_trans (State.detach_core _ _) (State.dropMonsters_core _ _ _ _)
+  Nat.le_trans (State.detach_core _ _)
+    (Nat.le_trans (State.dropMonsters_core _ _ _ _) (Nat.le_of_eq (State.release_core _ _ _)))
 
 
 theorem State.destroyFaceUp_core (s : State) (id : Nat) : (s.destroyFaceUp id).core ≤ s.core :=
@@ -1240,6 +1262,17 @@ theorem State.resolveSafe_core (s : State) (who : Side) (e : Effect) (r : Option
   | toFaceDown => simp [Effect.safe] at he
   | reborn own f => simp [Effect.safe] at he
   | recover f => simp [Effect.safe] at he
+  | banishGrave f =>
+    -- 墓地、除外的卡不算预算
+    rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
+      try core_le
+    split
+    · split
+      · split
+        · exact State.core_noteGrave (State.core_modifyPlayer (fun p => rfl) (Nat.le_refl _))
+        · core_le
+      · core_le
+    · core_le
   | destroyMonsters a b f =>
     cases a <;> cases b <;> simp only [State.resolve, ↓reduceIte, Bool.false_eq_true] <;> core_le
   | destroySpellTraps a b =>
@@ -1456,9 +1489,16 @@ theorem State.wc_dropSpellTraps {t s : State} {side : Side} {pred : SetCard → 
     (h : t.SameWC s) : (t.dropSpellTraps side pred b).SameWC s :=
   State.wc_modifyPlayer h
 
+theorem State.wc_release {t s : State} {ids : List Nat} {b : Bool} (h : t.SameWC s) :
+    (t.release ids b).SameWC s := by
+  unfold State.release
+  split
+  · exact State.wc_modifyPlayer (State.wc_modifyPlayer h)
+  · exact h
+
 theorem State.wc_removeMonsters {t s : State} {side : Side} {pred : Monster → Bool} {b : Bool}
     (h : t.SameWC s) : (t.removeMonsters side pred b).SameWC s :=
-  State.wc_dropSpellTraps (State.wc_dropSpellTraps (State.wc_dropMonsters h))
+  State.wc_dropSpellTraps (State.wc_dropSpellTraps (State.wc_dropMonsters (State.wc_release h)))
 
 theorem State.wc_hurt {t s : State} {side : Side} {b : Attack} {n : Nat} (h : t.SameWC s) :
     (t.hurt side b n).SameWC s := by

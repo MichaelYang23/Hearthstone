@@ -3225,4 +3225,110 @@ theorem puzzle86_own :
     ((puzzle86 2500).run [.activateSet 0 (some (.monster .mine 0)) [0], .pass, .pass]).map
       (fun s => (s.me.monsters.length, s.me.grave.map Card.name)) = some (0, ["精灵剑士", "黑魔术师", "雷破"]) := by decide
 
+/-! # 第二十九部分：除外
+
+以场上的怪兽为对象除外（黑核）和破坏一样选对象，只是离场的卡不进墓地：「送去墓地时」的效果不诱发
+（`State.resolve_destroyCard_banish_pending`）。以墓地的卡为对象除外（D.D.乌鸦、卡片除外士）只能选对方墓地里的卡
+（`State.refFor_banishGrave`）；对着以墓地的怪兽为对象的特殊召唤连锁除外那只怪兽，特殊召唤就什么都不做
+（`State.reborn_after_banishGrave`）。活死人的呼声没能特殊召唤、或者它的怪兽被除外的话，它不连着怪兽留在场上
+（`State.attachTo_reborn_trap`、`State.removeMonsters_banish_staysOn`）。D.D.乌鸦这样没有时点条件的手坑，
+开放状态下回合玩家也能发动。 -/
+
+/-! ## 残局 87：不让它进墓地
+
+自己只剩 500 基本分，场上有黑魔术师（2500 攻），手卡是黑核（通常魔法：丢弃 1 张手卡，以场上 1 只表侧表示的怪兽为对象除外）
+和精灵剑士。对手场上有游击风筝（1600 攻：从场上送去墓地的场合，给与对方 500 伤害），2500 基本分。
+
+黑魔术师战斗破坏游击风筝的话，它的效果让自己的基本分变成 0。丢弃精灵剑士发动黑核，把游击风筝除外（不进墓地，
+效果不诱发），黑魔术师直接攻击，2500。 -/
+
+def puzzle87 (lp : Nat) : State :=
+  State.setup { lp := 500, hand := [darkCore, celticGuardian], monsters := [darkMagician.toMonster] }
+    { lp, monsters := [guerillaKite.toMonster] }
+
+/-- 丢弃精灵剑士发动黑核，以游击风筝为对象，黑魔术师直接攻击 -/
+theorem puzzle87_line :
+    (puzzle87 2500).isLethal [.activate 0 (some (.monster .opp 0)) [0], .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle87_wins : (puzzle87 2500).Wins := by decide +kernel
+
+theorem puzzle87_lp2501 : ¬ (puzzle87 2501).Wins := by decide +kernel
+
+/-- 被除外的游击风筝不进墓地，效果不诱发（自己的墓地里是丢弃的精灵剑士和黑核） -/
+theorem puzzle87_banished :
+    ((puzzle87 2500).run [.activate 0 (some (.monster .opp 0)) [0], .pass, .pass]).map
+      (fun s => (s.opp.monsters.length, s.opp.banished.map Card.name, s.opp.grave.map Card.name,
+        s.me.grave.map Card.name, s.pending.length)) = some (0, ["游击风筝"], [], ["精灵剑士", "黑核"], 0) := by decide
+
+/-- 黑魔术师攻击游击风筝的话，它的效果让自己的基本分变成 0 -/
+theorem puzzle87_battle :
+    ((puzzle87 2500).run [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass,
+      .trigger 0 none, .pass, .pass]).map (fun s => (s.me.lp, s.opp.lp)) = some (0, 1600) := by decide
+
+/-! ## 残局 88：等它先发动
+
+自己场上有黑魔术师（2500 攻）和精灵剑士（1400 攻），手卡是 D.D.乌鸦（自己·对方回合，把这张卡从手卡丢弃，
+以对方墓地 1 张卡为对象除外）。对手场上盖放着活死人的呼声，墓地里有青眼白龙（3000 攻），3900 基本分。
+
+先发动 D.D.乌鸦的话，对手连锁活死人的呼声特殊召唤青眼白龙，D.D.乌鸦什么都不做。等对手发动活死人的呼声，
+再连锁 D.D.乌鸦把青眼白龙除外，活死人的呼声什么都不做（留在场上）；对手不发动的话也不用。两只直接攻击，3900。 -/
+
+def puzzle88 (lp : Nat) : State :=
+  State.setup { hand := [dDCrow], monsters := [darkMagician.toMonster, celticGuardian.toMonster] }
+    { lp, spellTraps := [callOfTheHaunted.toSet], grave := [blueEyesWhiteDragon] }
+
+/-- 进入战斗阶段，对手发动活死人的呼声，连锁 D.D.乌鸦除外青眼白龙，两只直接攻击 -/
+theorem puzzle88_line :
+    (puzzle88 3900).isLethal [.toBattle, .pass, .activateSet 0 (some (.grave .opp 0)),
+      .activate 0 (some (.grave .opp 0)) [], .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass,
+      .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle88_wins : (puzzle88 3900).Wins := by decide +kernel
+
+theorem puzzle88_lp3901 : ¬ (puzzle88 3901).Wins := by decide +kernel
+
+/-- 连锁 D.D.乌鸦之后，青眼白龙被除外，活死人的呼声不连着怪兽留在场上 -/
+theorem puzzle88_haunted_stays :
+    ((puzzle88 3900).run [.toBattle, .pass, .activateSet 0 (some (.grave .opp 0)),
+      .activate 0 (some (.grave .opp 0)) [], .pass, .pass]).map
+      (fun s => (s.opp.monsters.length, s.opp.banished.map Card.name, s.opp.spellTraps.map (·.card.name),
+        s.opp.spellTraps.map (·.attached))) = some (0, ["青眼白龙"], ["活死人的呼声"], [none]) := by decide
+
+/-- 先发动 D.D.乌鸦的话，对手连锁活死人的呼声，青眼白龙特殊召唤，赢不了 -/
+theorem puzzle88_crow_first :
+    (puzzle88 3900).hasWinAfter [.activate 0 (some (.grave .opp 0)) []] = false := by decide +kernel
+
+/-! ## 残局 89：先逼它出来
+
+自己场上有卡片除外士（400 攻：1 回合 1 次，以对方墓地 1 张卡为对象除外）和黑魔术师（2500 攻），
+手卡是黑核和神圣防护罩（手卡的陷阱卡发动不了，只能当作黑核丢弃的卡）。
+对手场上盖放着活死人的呼声，墓地里有青眼白龙，2900 基本分。
+
+进入战斗阶段的话，对手用活死人的呼声特殊召唤青眼白龙挡住攻击，黑核在战斗阶段发动不了。
+所以在主要阶段用卡片除外士以青眼白龙为对象：对手不连锁的话青眼白龙被除外；连锁活死人的呼声的话，
+特殊召唤的青眼白龙用黑核除外（活死人的呼声留在场上）。两只直接攻击，400 + 2500 = 2900。 -/
+
+def puzzle89 (lp : Nat) : State :=
+  State.setup { hand := [darkCore, mirrorForce], monsters := [cardEjector.toMonster, darkMagician.toMonster] }
+    { lp, spellTraps := [callOfTheHaunted.toSet], grave := [blueEyesWhiteDragon] }
+
+/-- 卡片除外士以青眼白龙为对象，对手连锁活死人的呼声；丢弃神圣防护罩发动黑核除外青眼白龙；两只直接攻击 -/
+theorem puzzle89_line :
+    (puzzle89 2900).isLethal [.ignite 0 [] (some (.grave .opp 0)), .activateSet 0 (some (.grave .opp 0)), .pass, .pass,
+      .activate 0 (some (.monster .opp 0)) [0], .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle89_wins : (puzzle89 2900).Wins := by decide +kernel
+
+theorem puzzle89_lp2901 : ¬ (puzzle89 2901).Wins := by decide +kernel
+
+/-- 对手不连锁的话，青眼白龙被除外，活死人的呼声没有对象了 -/
+theorem puzzle89_no_chain :
+    ((puzzle89 2900).run [.ignite 0 [] (some (.grave .opp 0)), .pass, .pass]).map
+      (fun s => (s.opp.banished.map Card.name, s.opp.grave.length)) = some (["青眼白龙"], 0) := by decide
+
+/-- 先进入战斗阶段的话赢不了 -/
+theorem puzzle89_battle_first : (puzzle89 2900).hasWinAfter [.toBattle] = false := by decide +kernel
+
 end YuGiOh.Puzzles
