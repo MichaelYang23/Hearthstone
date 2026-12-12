@@ -19,9 +19,92 @@ python3 scripts/import_yugioh.py snapshot --raw-dir /path/to/raw  # 用下载好
 python3 scripts/import_yugioh.py generate                         # 生成 YuGiOh/RealCards.lean 和 COVERAGE.md（不需要联网）
 ```
 
-`generate` 只收录模型能**精确**表示的卡，判断标准是英文效果文本：通常怪兽（不含灵摆怪兽）；
-效果文本的每一句都是贯穿、直接攻击、两次攻击的固定写法的效果怪兽；
-效果文本整段符合一个模板（比如「Draw 2 cards.」「Destroy all monsters on the field.」）的通常魔法和速攻魔法。
+`generate` 只收录模型能**精确**表示的卡，判断标准是英文效果文本：通常怪兽（灵摆怪兽只收录没有灵摆效果的，记下刻度 `scale := some N`；发动到灵摆区和灵摆召唤建模了，灵摆效果还没有）；
+效果文本的每一句都是贯穿、直接攻击、两次攻击的固定写法的效果怪兽，以及破坏之剑士的「Gains 500 ATK for each Dragon monster your opponent controls or is in their GY.」（记为 `atkPer := some ({ races := [.dragon] }, 500)`：对方场上表侧表示的和对方墓地里满足条件的怪兽每有 1 只，攻击力上升 500）；
+效果文本整段符合一个模板（比如「Draw 2 cards.」「Destroy all monsters on the field.」）的通常魔法和速攻魔法、
+通常陷阱和反击陷阱（比如「When an opponent's monster declares an attack: Destroy all your opponent's Attack Position monsters.」）；
+留在场上的永续魔法、装备魔法、场地魔法和永续陷阱，它们的持续效果是攻击力、守备力的修正（比如「Equip only to a Warrior monster.
+It gains 300 ATK/DEF.」「All EARTH monsters on the field gain 500 ATK and lose 400 DEF.」）、
+「不能宣言攻击」（比如超重力网的「Level 4 or higher monsters cannot attack.」）、束缚（六芒星之咒缚），
+或者特殊召唤并且连着那只怪兽（活死人的呼声、过早的埋葬），
+手坑（比如栗子球的「During damage calculation, if your opponent's monster attacks (Quick Effect): You can discard this card; you take no battle damage from that battle.」），
+以及效果是一个诱发效果的效果怪兽（比如食人虫的「FLIP: Target 1 monster on the field; destroy it.」、
+杀人番茄的「When this card is destroyed by battle and sent to the GY: You can Special Summon 1 DARK monster with 1500 or less ATK from your Deck in Attack Position.」；
+「When …: You can」的选发效果会「错过时点」，记为 `canMiss`），
+或者是一个起动效果的效果怪兽（比如加农炮兵的「You can Tribute 1 monster; inflict 500 damage to your opponent.」、
+弹射龟的「Once per turn: You can Tribute 1 monster; inflict damage to your opponent equal to half the Tributed monster's ATK on the field.」；
+没有代价的起动效果只收录「Once per turn」或者按卡名计算的「You can only use this effect of … once per turn」的），
+或者是一个从场上发动的诱发即时效果的效果怪兽（比如陷阱处理班 A组的「When your opponent activates a Trap Card, Tribute this face-up card to negate the activation of the Trap Card and destroy it.」、
+雷魔神-桑迦的「Once while face-up on the field, during damage calculation in your opponent's turn, if this card is being attacked (Quick Effect): You can target the attacking monster; make that target's ATK 0 during damage calculation only.」；
+只收录代价是解放这张卡、或者限制发动次数的；死灵骑士的「Cannot be Special Summoned. When a monster effect is activated (Quick Effect): Tribute this face-up card; negate the activation, and if you do, destroy that monster.」
+让怪兽效果的发动无效、破坏那只怪兽，「Cannot be Special Summoned.」记为 `noSpecial`；
+核成守护者结束阶段的维持代价在建模的回合之外，不处理）。
+反击陷阱无偿交换（「When your opponent activates a monster effect: Your opponent draws 1 card, also negate the activation, and if you do, destroy it.」）
+也是怪兽效果的发动无效；天罚（「When a monster effect is activated: Discard 1 card; negate the activation, and if you do, destroy that monster.」）、
+魔法干扰阵（「When a Spell Card is activated: Discard 1 card; …」）的代价是丢弃 1 张手卡，记为 `cost := .discard 1`；
+叠返（「When a monster effect is activated that activates when a monster is Normal Summoned: …」）的时点是 `.summonEffect`。
+检索和特殊召唤的通常魔法、速攻魔法只收录整段是一句的（增援的「Add 1 Level 4 or lower Warrior monster from your Deck to your hand.」、
+星球改造的「Add 1 Field Spell from your Deck to your hand.」、古之规则的「Special Summon 1 Level 5 or higher Normal Monster from your hand.」、
+光子引导的「… from your hand in face-up Attack Position.」），条件是「Normal Monster」的记为 `normal := true`，
+所以通常怪兽都标上了 `normal := true`。
+特殊召唤的来源记为 `SummonFrom`：只从手卡的是 `.hand`，只从卡组的是 `.deck`，
+「from your hand or Deck」（从手卡或卡组，结算时两边都可以选）是 `.handOrDeck`，收录整段符合模板的
+紧急瞬间移动（「Special Summon 1 Level 3 or lower Psychic monster from your hand or Deck, but banish it during the End Phase of this turn.」，
+结束阶段除外在建模的回合之外）、陷阱卡创星改归（「… but destroy it during the End Phase of the next turn.」也在回合之外）、
+网络小龙（「When this card is Normal Summoned: You can Special Summon 1 Level 2 or lower Normal Monster from your hand or Deck in Defense Position.」）、
+光子帝王（「When this card is Normal or Flip Summoned: You can Special Summon 1 "Photon Caesar" from your hand or Deck.」，
+按卡名选的记为 `name := some "光子帝王"`）、三轮车人和二轮车人（被战斗破坏送去墓地时）；
+「from your Deck or GY」（从卡组或墓地）是 `.deckOrGrave`，「from your hand or GY」（从手卡或墓地）是 `.handOrGrave`，
+墓地的怪兽也可以选（连接怪兽除外），收录迅捷河狸（「When this card is Normal Summoned: You can Special Summon 1 Level 3 or lower "Nimble" monster from your Deck or GY.」）、
+加把劲枪兵（「… 1 "Ganbara Lancer" from your hand or Graveyard in face-up Defense Position.」）、娱乐伙伴 助手驴，
+以及黑魔术的帷幕（「Pay 1000 LP; Special Summon 1 DARK Spellcaster-Type monster from your hand or Graveyard.」，记为 `cost := .payLP 1000`）。
+墓地的卡不算在回合长度的预算里，所以从墓地特殊召唤的怪兽效果只收录「When this card is Normal Summoned」诱发的（`TrigAbility.ok`）；检索也一样，「from your Deck or GY」（从卡组或墓地）加入手卡记为 `.search 条件 false true`（第三个参数是「也可以从墓地」），墓地里只能选怪兽卡，现在收录的是龙破坏之证（「Add 1 "Buster Blader" from your Deck or GY to your hand.」）；不给糖就捣蛋！（两种卡名任选一种）还没有收录；
+「Target 1 … in your GY; add it to your hand.」（以自己墓地 1 张……为对象加入手卡）记为 `.recover 条件`，
+收录死者转生（「Discard 1 card, then target 1 monster in your GY; add it to your hand.」）、战士生还、古代的整备场，
+以及能选魔法卡的魔法石采掘（「Discard 2 cards, then target 1 Spell in your GY; add it to your hand.」，记为 `cost := .discard 2`）、
+魔法再生（「Send 2 Spells from your hand to the GY, then target 1 Spell in your GY; …」，记为 `cost := .discard 2 { sort := .spell none }`）。
+「……, then target」的代价先支付再选对象，作为代价丢弃的卡也可以选。能选魔法陷阱卡的要有丢弃手卡的代价（`CardKind.effect?`，
+否则两张这样的卡可以互相加入手卡，一回合永远不结束），没有代价的不收录；反转效果的（圣魔术师）也不收录；
+带「but negate its effects」「cannot attack directly」这些附加条件的还没有收录。按系列（字段）选怪兽的（E-紧急呼唤的「Add 1 "Elemental HERO" monster from your Deck to your hand.」、
+宝石犰狳的「When this card is Normal Summoned: You can add 1 "Gem-Knight" monster from your Deck to your hand.」、
+守墓的侦察者的「FLIP: Special Summon 1 "Gravekeeper's" monster with 1500 or less ATK from your Deck.」）记为 `series := some "Gem-Knight"`，
+引号里的名字必须是数据里的系列名（`archetypes`），卡属于哪些系列记在卡上：`series := ["Gem-", "Gem-Knight"]`，
+魔法陷阱卡也一样（卡通目录是 `series := ["Toon"]`）。选的不只是怪兽的，按名词记卡的种类 `sort`：
+「card」是 `.any`（卡通目录的「Add 1 "Toon" card from your Deck to your hand.」，魔法陷阱卡也能选）、
+「Spell/Trap」是 `.spellTrap`（虹之桥梁的「Add 1 "Crystal" Spell/Trap …」）、
+「Trap」「Normal Trap」「Continuous Trap」「Counter Trap」是 `.trap none`、`.trap (some .normal)`……、
+「Spell」「Equip Spell」「Field Spell」……是 `.spell none`、`.spell (some .equip)`、`.spell (some .field)`
+（名工 虎铁的「FLIP: Add 1 Equip Spell from your Deck to your hand.」、惑星探查车的「You can Tribute this card; add 1 Field Spell …」）。
+种族、属性、等级这些怪兽的条件只和「monster」一起出现时才收录。
+末尾的「, except "Celtic Guardian", …, or "The Reliable Guardian"」记为 `except := ["精灵剑士", …]`（卡名换成中文），
+引号里的名字必须是数据里的卡名（子狸 当当的「FLIP: Special Summon 1 Level 2 Beast-Type monster from your Deck, except "Baby Raccoon Tantan".」）。
+数据里按「1 张陷阱卡」检索的卡都还有别的效果，所以按陷阱卡的种类选卡的卡还没有收录进来。
+魔法陷阱卡末尾的「You can only activate 1 "<这张卡的英文名>" per turn.」（这个卡名的卡 1 回合只能发动 1 张）
+去掉之后，剩下的部分符合模板的话收录，记为 `once := true`（篝火的「Add 1 Level 4 or lower Pyro monster from your Deck to your hand.
+You can only activate 1 "Bonfire" per turn.」）；发动时记下卡名，这回合不能再发动同名卡。
+效果怪兽末尾的「You can only use this effect of "<这张卡的英文名>" once per turn.」也一样先去掉再匹配模板，
+诱发效果记为 `once := true`，起动效果、诱发即时效果记为 `nameOnce := true`（光子蜥蜴的「You can Tribute this card;
+add 1 Level 4 or lower "Photon" monster from your Deck to your hand. You can only use this effect of "Photon Lizard" once per turn.」）；
+手坑和只有贯穿、直接攻击这些能力的怪兽带着这一句的不收录。
+额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）的效果文本第一行是素材，符合下面的写法才收录，记为 `extra := some …`：
+融合怪兽是用「 + 」连起来的卡名或者「n 只……怪兽」，每个素材一个条件（青眼究极龙的「"Blue-Eyes White Dragon" + "Blue-Eyes White Dragon" + "Blue-Eyes White Dragon"」、
+宝石骑士·仿钻的「1 "Gem-Knight" monster + 1 Rock monster」、炼装勇士·精金超人的「1 "Metalfoes" monster + 1 monster with 2500 or less ATK」、
+无之毕竟的「2 Normal Monsters」），记为 `.fusion [条件, …]`；同调怪兽是「1 Tuner + 1 or more non-Tuner monsters」这样的写法
+（旋风之沃泰克斯的「1 Tuner + 1 or more non-Tuner Winged Beast-Type monsters」），记为 `.synchro 调整的条件 调整以外的怪兽的条件 是否可以多只`；
+超量怪兽是「2 Level 4 monsters」，记为 `.xyz 阶级 等级 只数 是否可以更多 条件`；连接怪兽是「2+ monsters」，
+记为 `.link 连接标记的方向 只数 是否可以更多 条件`（连接标记的方向是数据里的连接箭头 `linkArrows`，比如 LAN喙嘴龙是 `[.bottomLeft, .bottomRight]`，连接标记的数量就是方向的个数；统计里写成「LINK-2（↙↘）」）。素材的条件只能是属性、种族、系列、卡名、
+攻击力 / 守备力的上限和「通常怪兽」。第二行以后是效果，和主卡组的效果怪兽一样要符合模板；没有效果的怪兽（类型里没有「Effect」）
+第二行以后必须是空的。超量怪兽和连接怪兽没有等级，记为 `level := 0`，连接怪兽的守备力记为 0。
+超量怪兽的效果的代价是「detach 1 material from this card」（把这张卡 1 个超量素材取除）的，起动效果记为 `cost := .detach 1`
+（手甲射手的「You can detach 1 Xyz Material from this card, then target 1 monster your opponent controls; destroy it.」，
+没有「1 回合 1 次」也收录），诱发即时效果记为 `detach := 1`（龙卷龙的「Once per turn (Quick Effect): You can detach 1 material
+from this card, then target 1 Spell/Trap on the field; destroy it.」）；取除之后的效果还是要符合模板（给与伤害、抽卡、检索、
+从卡组特殊召唤、破坏对象，无效魔法陷阱卡的发动）。统计里这些卡也列在起动效果、诱发即时效果的表里。
+类型里有「Tuner」的怪兽（调整）都标上 `tuner := true`。
+融合召唤的魔法卡只收录整段是「Fusion Summon 1 … Fusion Monster from your Extra Deck, using monsters from your hand or field.」
+（融合，记为 `.fusion {} true`）或者「… using monsters you control as Fusion Material.」（只能用场上的怪兽，记为 `.fusion {} false`）的；
+融合怪兽的条件记在第一个参数里（重炼装融合的「Fusion Summon 1 "Metalfoes" Fusion Monster …」是 `{ series := some "Metalfoes" }`）；
+瞬间融合末尾的「Destroy it during the End Phase.」在建模的回合之外。
 同一张卡有几个密码的（比如黑魔术师），只生成一个定义。
 
 ## 数据来源

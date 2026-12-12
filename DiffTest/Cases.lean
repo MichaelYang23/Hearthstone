@@ -1,0 +1,105 @@
+import Lean
+import YuGiOh.Puzzles
+
+/-!
+# 差分测试：从残局定理里收集局面和打法
+
+`Puzzles.lean` 的定理里出现的每一个 `State.run s as`、`State.isLethal s as`（`s` 和 `as` 都是不含变量的项），
+以及 `State.Wins s`、`State.hasWin s`，都收集成一个测试用例：初始局面 `s` 和打法 `as`（只有局面的话打法是空的）。
+收集是在编译这个文件的时候由元程序完成的，所以新加的残局不用另外登记。
+-/
+
+namespace YuGiOh.DiffTest
+
+open Lean Meta Elab Command
+
+/-- 一个测试用例：出自哪条定理，初始局面，打法（`hasLine` 为假时只有局面） -/
+structure Case where
+  name : String
+  state : State
+  line : List Action
+  hasLine : Bool
+
+/-- 不含变量的项 -/
+private def closedTerm (e : Expr) : Bool := !e.hasLooseBVars && !e.hasFVar && !e.hasMVar
+
+/-- 收集 `e` 里出现的局面和打法 -/
+private partial def collect (e : Expr) (acc : Array (Expr × Option Expr)) : Array (Expr × Option Expr) :=
+  let fn := e.getAppFn
+  let args := e.getAppArgs
+  let acc :=
+    if (fn.isConstOf ``State.run || fn.isConstOf ``State.isLethal) && args.size == 2
+        && closedTerm args[0]! && closedTerm args[1]! then
+      acc.push (args[0]!, some args[1]!)
+    else if (fn.isConstOf ``State.Wins || fn.isConstOf ``State.hasWin) && args.size == 1 && closedTerm args[0]! then
+      acc.push (args[0]!, none)
+    else acc
+  match e with
+  | .app f a => collect a (collect f acc)
+  | .lam _ t b _ | .forallE _ t b _ => collect b (collect t acc)
+  | .letE _ t v b _ => collect b (collect v (collect t acc))
+  | .mdata _ b => collect b acc
+  | .proj _ _ b => collect b acc
+  | _ => acc
+
+/-- 名字的最后一段（`YuGiOh.Puzzles.puzzle12_line` 是 `puzzle12_line`） -/
+private def lastPart : Name → String
+  | .str _ s => s
+  | _ => ""
+
+/-- 残局的编号（`puzzle12_line` 是 12），用来排序 -/
+private def puzzleNumber (n : Name) : Nat :=
+  let s := lastPart n
+  ((s.drop "puzzle".length).takeWhile Char.isDigit).toNat?.getD 0
+
+/-- 定义 `YuGiOh.DiffTest.cases : List Case`：`YuGiOh.Puzzles` 里所有残局定理的用例 -/
+elab "#difftest_collect_cases" : command => do
+  let env ← getEnv
+  let thms := env.constants.fold (init := #[]) fun acc n ci =>
+    match ci with
+    | .thmInfo _ =>
+      if (`YuGiOh.Puzzles).isPrefixOf n && (lastPart n).startsWith "puzzle" then acc.push n else acc
+    | _ => acc
+  let thms := thms.qsort fun a b =>
+    puzzleNumber a < puzzleNumber b || (puzzleNumber a == puzzleNumber b && a.toString < b.toString)
+  let mut seen : Array (Expr × Option Expr) := #[]
+  let mut items : Array Expr := #[]
+  for n in thms do
+    let some ci := env.find? n | continue
+    let found := collect ci.type #[]
+    let mut k := 0
+    for (st, line) in found do
+      if seen.contains (st, line) then continue
+      seen := seen.push (st, line)
+      let label := if k == 0 then lastPart n else s!"{lastPart n}#{k}"
+      k := k + 1
+      let lineE := line.getD (mkApp (mkConst ``List.nil [0]) (mkConst ``Action))
+      items := items.push (mkAppN (mkConst ``Case.mk) #[toExpr label, st, lineE, toExpr line.isSome])
+  let value ← liftTermElabM do mkListLit (mkConst ``Case) items.toList
+  let decl := Declaration.defnDecl
+    { name := `YuGiOh.DiffTest.cases, levelParams := [], type := mkApp (mkConst ``List [0]) (mkConst ``Case),
+      value, hints := .opaque, safety := .safe }
+  liftCoreM (addAndCompile decl)
+
+#difftest_collect_cases
+
+/-- 导入的真卡（`RealCards.lean`） -/
+def realCardList : List Card :=
+  RealCards.monsters ++ RealCards.extraMonsters ++ RealCards.spells ++ RealCards.traps
+
+/-- 导入不了、但在残局里照着数值写出来的真卡（文档注释里写着密码）：用到它们的残局用不到它们的效果，
+ygopro 里放真卡比较 -/
+def standIns : List Card := [Puzzles.kochiTheDaybreak, Puzzles.ariaTheMelodiousDiva, Puzzles.gagagaGardna]
+
+/-- 局面里不是真卡的卡的名字：残局里假想的卡（比如去掉了「1 回合 1 次」的游击风筝），ygopro 里没有它们 -/
+def fakeCards (s : State) : List String :=
+  let real := realCardList ++ standIns
+  let fake (c : Card) := !real.contains c
+  let fakeMonster (m : Monster) := !real.any fun c => c.name == m.name && c.kind == .monster m.spec
+  let side (p : Player) :=
+    ((p.hand ++ p.deck ++ p.grave ++ p.banished ++ p.extra ++ p.extraUp ++ p.spellTraps.map (·.card)).filter fake).map
+      (·.name) ++
+      (p.monsters.filter fakeMonster).map (·.name)
+  side s.me ++ side s.opp
+
+end YuGiOh.DiffTest

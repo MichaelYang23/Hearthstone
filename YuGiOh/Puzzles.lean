@@ -1,144 +1,3023 @@
-import YuGiOh.Theorems
+import YuGiOh.Zones
 import YuGiOh.RealCards
 
 /-!
 # 游戏王：用真实卡牌出的残局
 
-每个残局都是「这回合能不能斩杀」的问题，卡全部来自 `RealCards.lean`（由真实卡牌数据生成）。
+每个残局都是「这回合能不能赢」的问题，卡全部来自 `RealCards.lean`（由真实卡牌数据生成）。
+对手可以用盖放的陷阱卡、速攻魔法和手卡里的手坑响应，所以「能赢」的意思是 `State.Wins`：
+**无论对手怎么应对**，回合玩家都有办法让对手的基本分变成 0。
 
-* 能斩杀的，给出一串动作，用 `decide` 让 Lean 执行规则检查它确实合法、确实斩杀；
-* 不能斩杀的，用 `State.no_lethal` 证明：`State.hasLethal` 在预算（`TurnBound.lean`）
-  以内搜索了**所有**动作序列，`decide +kernel` 让 Lean 的内核把这个搜索重新算一遍。
-  搜索器的完备性和预算的上界都已经证明过，所以结论是「**无论怎么打都斩杀不了**」，
-  而不是「我们试过的打法都不行」。
+结论都用 `decide +kernel` 证明：Lean 的内核把博弈树搜索（`State.hasWin`）完整地算一遍。
+搜索的可靠性和完备性都已经证明过（`State.hasWin_iff`），所以
+
+* `p.Wins` 的意思是「有必胜的打法」，
+* `¬ p.Wins` 的意思是「**无论回合玩家怎么打，对手都有办法不输**」，不是「我们试过的打法都不行」。
 
 动作里的编号都从 0 开始：`.summon 0 []` 是通常召唤第 0 张手卡、不解放；
-`.activate 1 (some (.monster .mine 0))` 是发动第 1 张手卡，对象是自己的第 0 只怪兽。
-注意每用掉一张手卡，后面的手卡编号都会往前移一位。
+`.activate 1 (some (.monster .mine 0))` 是发动第 1 张手卡，对象是自己的第 0 只怪兽；
+`.activateSet 0 none` 是发动魔法与陷阱区里的第 0 张卡。注意每用掉一张卡，后面的编号都会往前移一位。
+一串动作里双方的动作写在一起：每打开一个响应窗口，双方都要表态，不连锁就写 `.pass`。
 -/
 
 namespace YuGiOh.Puzzles
 
 open YuGiOh RealCards
 
+/-! # 第一部分：对手没有可以响应的卡
+
+第一阶段的六个残局。对手什么都没有，但每个响应窗口里双方仍然要轮流放弃。 -/
+
 /-! ## 残局 1：两次攻击 + 突进
 
 对手 3400 基本分，场上没有怪兽。手卡是隼骑士（1000 攻，可以攻击两次）和突进。
+通常召唤隼骑士，用突进让它的攻击力变成 1700，进入战斗阶段攻击两次，1700 × 2 = 3400。 -/
 
-解法：通常召唤隼骑士，用突进让它的攻击力变成 1700，进入战斗阶段攻击两次，1700 × 2 = 3400。
--/
+def puzzle1 : State := State.setup { hand := [hayabusaKnight, rushRecklessly] } { lp := 3400 }
 
-def puzzle1 : State :=
-  { me := { hand := [hayabusaKnight, rushRecklessly] }
-    opp := { lp := 3400 } }
+/-- 一条完整的打法：召唤成功、发动突进、进入战斗阶段、每次攻击宣言和伤害计算前，双方都放弃连锁 -/
+theorem puzzle1_line :
+    puzzle1.isLethal [.summon 0 [], .pass, .pass,
+      .activate 0 (some (.monster .mine 0)), .pass, .pass,
+      .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
 
-theorem puzzle1_lethal :
-    puzzle1.isLethal [.summon 0 [], .activate 0 (some (.monster .mine 0)), .toBattle,
-      .attack 0 none, .attack 0 none] = true := by decide
-
-/-- 突进也可以在战斗阶段发动（它是速攻魔法），但必须在第一次攻击之前：
-攻击一次之后再发动，伤害只有 1000 + 1700 = 2700 -/
-theorem puzzle1_late :
-    puzzle1.isLethal [.summon 0 [], .toBattle, .attack 0 none,
-      .activate 0 (some (.monster .mine 0)), .attack 0 none] = false := by decide
+theorem puzzle1_wins : puzzle1.Wins := by decide +kernel
 
 /-! ## 残局 2：黑洞 + 死者苏生
 
-对手 5000 基本分，场上有一只青眼白龙（3000 攻）。手卡是黑洞、死者苏生、紫翠玉龙（4 星，2000 攻）。
+对手场上有一只青眼白龙（3000 攻）。手卡是黑洞、死者苏生、紫翠玉龙（4 星，2000 攻）。
+黑洞把双方的怪兽全部破坏，死者苏生把对手墓地的青眼白龙特殊召唤到自己场上，再通常召唤紫翠玉龙，
+两只怪兽直接攻击，3000 + 2000 = 5000。对手多 100 基本分就赢不了了。 -/
 
-解法：黑洞把双方的怪兽全部破坏，青眼白龙进了**对手的**墓地；死者苏生以对手墓地的青眼白龙为对象，
-在自己场上特殊召唤；通常召唤紫翠玉龙；两只怪兽直接攻击，3000 + 2000 = 5000。
--/
+def puzzle2 (lp : Nat) : State :=
+  State.setup { hand := [darkHole, monsterReborn, alexandriteDragon] }
+    { lp, monsters := [blueEyesWhiteDragon.toMonster] }
 
-def puzzle2 : State :=
-  { me := { hand := [darkHole, monsterReborn, alexandriteDragon] }
-    opp := { lp := 5000, monsters := [blueEyesWhiteDragon.toMonster] } }
+theorem puzzle2_wins : (puzzle2 5000).Wins := by decide +kernel
 
-theorem puzzle2_lethal :
-    puzzle2.isLethal [.activate 0 none, .activate 0 (some (.grave .opp 0)), .summon 0 [],
-      .toBattle, .attack 0 none, .attack 1 none] = true := by decide
-
-/-- 对手多 100 基本分就斩杀不了了：无论按什么顺序、以什么为对象发动、召唤还是盖放、攻击谁，
-伤害都到不了 5100 -/
-theorem puzzle2_plus100_no_lethal :
-    ∀ as, ({ puzzle2 with opp := { puzzle2.opp with lp := 5100 } } : State).isLethal as = false :=
-  State.no_lethal (by decide +kernel)
+theorem puzzle2_plus100 : ¬ (puzzle2 5100).Wins := by decide +kernel
 
 /-! ## 残局 3：先攻的第一个回合
 
-先攻玩家的第一个回合不能进行战斗阶段。自己场上有青眼白龙，手卡是昼夜的大火灾（800 伤害）和火星（200 伤害）。
-对手 1000 基本分的话，两张烧血魔法正好斩杀；1100 基本分的话，场上的青眼白龙也帮不上忙。
--/
+先攻玩家的第一个回合不能进行战斗阶段。自己场上有青眼白龙，手卡是昼夜的大火灾（800 伤害）和火星（200 伤害）。 -/
 
 def puzzle3 (lp : Nat) : State :=
-  { me := { hand := [ookazi, sparks], monsters := [blueEyesWhiteDragon.toMonster] }
-    opp := { lp }, firstTurn := true }
+  State.setup { hand := [ookazi, sparks], monsters := [blueEyesWhiteDragon.toMonster] } { lp }
+    (firstTurn := true)
 
-theorem puzzle3_lethal : (puzzle3 1000).isLethal [.activate 0 none, .activate 0 none] = true := by
-  decide
+theorem puzzle3_wins : (puzzle3 1000).Wins := by decide +kernel
 
-theorem puzzle3_no_lethal : ∀ as, (puzzle3 1100).isLethal as = false :=
-  State.no_lethal (by decide +kernel)
-
-/-- 这个结论也可以直接从一般的规则定理 `State.firstTurn_no_attack` 得到一部分：
-这个局面下任何合法的动作序列里都没有攻击 -/
-theorem puzzle3_no_attack (lp : Nat) {as : List Action} {t : State}
-    (h : (puzzle3 lp).run as = some t) : ∀ a ∈ as, a.isAttack = false :=
-  (State.firstTurn_no_attack h rfl (by simp [puzzle3])).1
+theorem puzzle3_no_win : ¬ (puzzle3 1100).Wins := by decide +kernel
 
 /-! ## 残局 4：贯穿 + 『守备』封禁
 
 对手 1300 基本分，场上有一只里侧守备表示的岩石巨兵（1300 攻 / 2000 守）。
-自己场上有元素英雄 金刃侠（2600 攻，贯穿），手卡是『守备』封禁。
+自己场上有元素英雄 金刃侠（2600 攻，贯穿）。直接攻击里侧的岩石巨兵，贯穿伤害只有 2600 - 2000 = 600；
+先用『守备』封禁把它变成攻击表示，再攻击：2600 - 1300 = 1300。 -/
 
-直接攻击里侧的岩石巨兵：它被翻开，贯穿伤害只有 2600 - 2000 = 600。
-先用『守备』封禁把它变成攻击表示，再攻击：2600 - 1300 = 1300，正好斩杀。
--/
+def puzzle4 (hand : List Card) : State :=
+  State.setup { hand, monsters := [elementalHEROBladedge.toMonster] }
+    { lp := 1300, monsters := [giantSoldierOfStone.toMonster .faceDown] }
 
-def puzzle4 : State :=
-  { me := { hand := [stopDefense], monsters := [elementalHEROBladedge.toMonster] }
-    opp := { lp := 1300, monsters := [giantSoldierOfStone.toMonster .faceDown] } }
+theorem puzzle4_wins : (puzzle4 [stopDefense]).Wins := by decide +kernel
 
-theorem puzzle4_lethal :
-    puzzle4.isLethal [.activate 0 (some (.monster .opp 0)), .toBattle, .attack 0 (some 0)] = true := by
-  decide
-
-theorem puzzle4_pierce_only :
-    puzzle4.isLethal [.toBattle, .attack 0 (some 0)] = false := by decide
-
-/-- 没有『守备』封禁就斩杀不了 -/
-theorem puzzle4_without_spell :
-    ∀ as, ({ puzzle4 with me := { puzzle4.me with hand := [] } } : State).isLethal as = false :=
-  State.no_lethal (by decide +kernel)
+theorem puzzle4_without_spell : ¬ (puzzle4 []).Wins := by decide +kernel
 
 /-! ## 残局 5：强欲之壶
 
-局面是公开信息，所以卡组的顺序也是已知的。对手 1300 基本分。手卡只有强欲之壶，
-卡组最上面两张是火球（500 伤害）和昼夜的大火灾（800 伤害）。
--/
+局面是公开信息，卡组的顺序也是已知的。对手 1300 基本分。手卡只有强欲之壶，
+卡组最上面两张是火球（500 伤害）和昼夜的大火灾（800 伤害）。 -/
 
 def puzzle5 : State :=
-  { me := { hand := [potOfGreed], deck := [hinotama, ookazi, blueEyesWhiteDragon] }
-    opp := { lp := 1300 } }
+  State.setup { hand := [potOfGreed], deck := [hinotama, ookazi, blueEyesWhiteDragon] } { lp := 1300 }
 
-theorem puzzle5_lethal :
-    puzzle5.isLethal [.activate 0 none, .activate 0 none, .activate 0 none] = true := by decide
+theorem puzzle5_wins : puzzle5.Wins := by decide +kernel
 
 /-! ## 残局 6：解放召唤
 
-对手 3000 基本分，场上没有怪兽。自己场上有魔法灯（400 攻）和百足虫（300 攻），手卡是青眼白龙（8 星）。
-
-两只小怪兽直接攻击只有 700 伤害；把它们解放掉上级召唤青眼白龙，直接攻击 3000。
--/
+自己场上有魔法灯（400 攻）和百足虫（300 攻），手卡是青眼白龙（8 星）。
+两只小怪兽直接攻击只有 700 伤害；把它们解放掉上级召唤青眼白龙，直接攻击 3000。 -/
 
 def puzzle6 : State :=
-  { me := { hand := [blueEyesWhiteDragon], monsters := [mysticLamp.toMonster, leghul.toMonster] }
-    opp := { lp := 3000 } }
+  State.setup { hand := [blueEyesWhiteDragon], monsters := [mysticLamp.toMonster, leghul.toMonster] }
+    { lp := 3000 }
 
-theorem puzzle6_lethal :
-    puzzle6.isLethal [.summon 0 [0, 1], .toBattle, .attack 0 none] = true := by decide
+theorem puzzle6_wins : puzzle6.Wins := by decide +kernel
 
 /-- 解放的数量必须正好：8 星怪兽只解放 1 只是不合法的 -/
 theorem puzzle6_one_tribute : puzzle6.step (.summon 0 [0]) = none := by decide
+
+/-! # 第二部分：对手会响应 -/
+
+/-! ## 残局 7：先拆陷阱，再攻击
+
+对手 3000 基本分，盖放着神圣防护罩 -反射镜力-（对方怪兽宣言攻击时，破坏对方场上全部攻击表示怪兽）。
+自己场上有青眼白龙，手卡是旋风。
+
+神圣防护罩只能在宣言攻击时发动，所以在主要阶段发动旋风时，对手没有办法连锁它，只能看着它被破坏。
+先攻击的话，对手发动神圣防护罩，青眼白龙被破坏，旋风也救不了它。 -/
+
+def puzzle7 (hand : List Card) : State :=
+  State.setup { hand, monsters := [blueEyesWhiteDragon.toMonster] }
+    { lp := 3000, spellTraps := [mirrorForce.toSet] }
+
+/-- 一条打法：旋风破坏神圣防护罩（对手不能连锁），然后直接攻击 -/
+theorem puzzle7_line :
+    (puzzle7 [mysticalSpaceTyphoon]).isLethal [.activate 0 (some (.spellTrap .opp 0)), .pass, .pass,
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle7_wins : (puzzle7 [mysticalSpaceTyphoon]).Wins := by decide +kernel
+
+theorem puzzle7_without_mst : ¬ (puzzle7 []).Wins := by decide +kernel
+
+/-- 先攻击就晚了：宣言攻击之后，无论怎么打，对手都有办法不输 -/
+theorem puzzle7_attack_first :
+    ∀ t, (puzzle7 [mysticalSpaceTyphoon]).run [.toBattle, .pass, .pass, .attack 0 none] = some t →
+      ¬ t.Wins :=
+  State.no_win_after (by decide +kernel)
+
+/-- 对手的应对：发动神圣防护罩，青眼白龙被破坏 -/
+theorem puzzle7_mirror_force :
+    ((puzzle7 [mysticalSpaceTyphoon]).run [.toBattle, .pass, .pass, .attack 0 none,
+      .pass, .activateSet 0 none, .pass, .pass]).map (·.me.monsters.length) = some 0 := by decide
+
+/-! ## 残局 8：栗子球
+
+对手 3000 基本分，手卡里有栗子球（伤害计算时丢弃，这次战斗不受伤害）。
+自己场上有青眼白龙（3000 攻）和黑魔导（2500 攻），手卡是突进（速攻魔法，攻击力上升 700）。
+
+栗子球只能挡一次攻击。没有突进的话，对手用栗子球挡下青眼白龙，黑魔导的 2500 不够；
+有突进的话，被栗子球挡下的是哪一只，另一只都能造成 3000 以上的伤害。 -/
+
+def puzzle8 (hand : List Card) : State :=
+  State.setup { hand, monsters := [blueEyesWhiteDragon.toMonster, darkMagician.toMonster] }
+    { lp := 3000, hand := [kuriboh] }
+
+theorem puzzle8_wins : (puzzle8 [rushRecklessly]).Wins := by decide +kernel
+
+theorem puzzle8_without_rush : ¬ (puzzle8 []).Wins := by decide +kernel
+
+/-! ## 残局 9：盗贼的七道具对魔法筒
+
+对手 3000 基本分，盖放着魔法筒（攻击无效，给与攻击怪兽攻击力数值的伤害）。
+自己场上有青眼白龙，魔法与陷阱区盖放着盗贼的七道具（反击陷阱：支付 1000 基本分，无效陷阱卡的发动）。
+
+青眼白龙攻击时对手发动魔法筒，自己连锁盗贼的七道具把它无效，攻击继续，3000 伤害。
+但如果自己只剩 1000 基本分：支付代价之后基本分是 0，自己先输了。 -/
+
+def puzzle9 (lp : Nat) : State :=
+  State.setup { lp, monsters := [blueEyesWhiteDragon.toMonster], spellTraps := [sevenToolsOfTheBandit.toSet] }
+    { lp := 3000, spellTraps := [magicCylinder.toSet] }
+
+theorem puzzle9_wins : (puzzle9 3000).Wins := by decide +kernel
+
+theorem puzzle9_lp1000 : ¬ (puzzle9 1000).Wins := by decide +kernel
+
+theorem puzzle9_lp1001 : (puzzle9 1001).Wins := by decide +kernel
+
+/-! ## 残局 10：拆不掉的威吓之咆哮
+
+对手 3000 基本分，盖放着威吓之咆哮（这回合对方不能宣言攻击）。自己场上有青眼白龙，手卡是旋风。
+
+和残局 7 不同，威吓之咆哮没有发动时点的限制：对旋风连锁发动就行。旋风最后结算时，它已经不在场上了。
+要赢，得用盗贼的七道具无效它的发动。 -/
+
+def puzzle10 (sets : List SetCard) : State :=
+  State.setup { monsters := [blueEyesWhiteDragon.toMonster], hand := [mysticalSpaceTyphoon], spellTraps := sets }
+    { lp := 3000, spellTraps := [threateningRoar.toSet] }
+
+/-- 对手的应对：对旋风连锁发动威吓之咆哮。连锁结算之后，自己这回合不能宣言攻击 -/
+theorem puzzle10_roar :
+    ((puzzle10 []).run [.activate 0 (some (.spellTrap .opp 0)), .activateSet 0 none, .pass, .pass]).map
+      (·.me.cannotAttack) = some true := by decide
+
+theorem puzzle10_no_win : ¬ (puzzle10 []).Wins := by decide +kernel
+
+theorem puzzle10_seven_tools : (puzzle10 [sevenToolsOfTheBandit.toSet]).Wins := by decide +kernel
+
+/-! ## 残局 11：落穴管不了特殊召唤
+
+对手盖放着落穴（对方通常召唤、反转召唤攻击力 1000 以上的怪兽时，破坏它）。
+自己的墓地里有青眼白龙，手卡是变形斗士·狼人（4 星，1900 攻）和死者苏生。
+
+通常召唤的狼人会被落穴破坏，死者苏生特殊召唤的青眼白龙不会。对手 3000 基本分的话，青眼白龙直接攻击就够了；
+4900 基本分需要两只怪兽都打到，落穴不会放过狼人。 -/
+
+def puzzle11 (lp : Nat) : State :=
+  State.setup { hand := [geneWarpedWarwolf, monsterReborn], grave := [blueEyesWhiteDragon] }
+    { lp, spellTraps := [trapHole.toSet] }
+
+theorem puzzle11_wins : (puzzle11 3000).Wins := by decide +kernel
+
+theorem puzzle11_no_win : ¬ (puzzle11 4900).Wins := by decide +kernel
+
+/-! ## 残局 12：魔宫的贿赂
+
+对手盖放着魔宫的贿赂（反击陷阱：对方发动魔法、陷阱卡时，无效那次发动，对方抽 1 张）。
+手卡是昼夜的大火灾（800）、火球（500）、火星（200），卡组最上面是另一张火球。
+
+手卡的伤害一共 1500。对手 1300 基本分时，对手无效昼夜的大火灾，只剩 700，再抽到的火球也只到 1200；
+对手 1200 基本分时，正好够：被无效哪一张都不怕，**贿赂让自己抽的那张卡**补上了差额。
+卡组是空的话，对手反而不能发动魔宫的贿赂（要让自己抽 1 张，官方的补充说明），手卡的 1500 全部打得出去。 -/
+
+def puzzle12 (lp : Nat) (deck : List Card) : State :=
+  State.setup { hand := [ookazi, hinotama, sparks], deck } { lp, spellTraps := [darkBribe.toSet] }
+
+theorem puzzle12_wins : (puzzle12 1200 [hinotama]).Wins := by decide +kernel
+
+theorem puzzle12_no_win : ¬ (puzzle12 1300 [hinotama]).Wins := by decide +kernel
+
+theorem puzzle12_empty_deck : (puzzle12 1500 []).Wins ∧ ¬ (puzzle12 1501 []).Wins :=
+  ⟨by decide +kernel, by decide +kernel⟩
+
+/-! # 第三部分：留在场上的卡
+
+永续魔法、装备魔法、场地魔法、永续陷阱结算之后表侧表示留在场上，它们的持续效果一直生效，
+直到它们离场。攻击力、守备力都按伤害计算时场上的卡来算（`State.atkOf`）。 -/
+
+/-- 表侧表示放在魔法与陷阱区的卡 -/
+def faceUp (c : Card) : SetCard := { c.toSet with faceUp := true }
+
+/-! ## 残局 13：装备魔法
+
+自己场上有精灵剑士（4 星战士族，1400 攻），手卡是传说之剑（装备魔法：装备的战士族怪兽攻击力、守备力上升 300）。
+装备之后是 1700 攻：对手 1700 基本分的话直接攻击正好赢，1701 就不够。
+如果对手盖放着旋风，宣言攻击之后对手破坏传说之剑，攻击力回到 1400。 -/
+
+def puzzle13 (lp : Nat) (opp : List SetCard) : State :=
+  State.setup { hand := [legendarySword], monsters := [celticGuardian.toMonster] } { lp, spellTraps := opp }
+
+/-- 传说之剑结算之后表侧表示留在场上，装备着精灵剑士，攻击力 1700 -/
+theorem puzzle13_equip :
+    ((puzzle13 1700 []).run [.activate 0 (some (.monster .mine 0)), .pass, .pass]).map
+      (fun s => (s.me.spellTraps.map (·.attached), s.me.monsters.head?.map (s.atkOf .mine))) =
+      some ([some 0], some 1700) := by decide
+
+theorem puzzle13_wins : (puzzle13 1700 []).Wins := by decide +kernel
+
+theorem puzzle13_lp1701 : ¬ (puzzle13 1701 []).Wins := by decide +kernel
+
+theorem puzzle13_opp_mst : ¬ (puzzle13 1700 [mysticalSpaceTyphoon.toSet]).Wins := by decide +kernel
+
+/-! ## 残局 14：两张场地魔法
+
+对手场上有表侧表示的酸雨（场地魔法：地属性怪兽攻击力下降 500、守备力上升 400），对手 1400 基本分。
+自己场上有精灵剑士（地属性，1400 攻），被酸雨减到 900。
+
+双方各自可以有一张场地魔法，两张同时生效：发动大地力量（地属性怪兽攻击力上升 500、守备力下降 400），
+攻击力回到 1400；用旋风破坏酸雨也是 1400。草原（战士族攻击力、守备力上升 200）只到 1100，不够。 -/
+
+def puzzle14 (hand : List Card) : State :=
+  State.setup { hand, monsters := [celticGuardian.toMonster] } { lp := 1400, spellTraps := [faceUp acidicDownpour] }
+
+theorem puzzle14_no_win : ¬ (puzzle14 []).Wins := by decide +kernel
+
+theorem puzzle14_gaia_power : (puzzle14 [gaiaPower]).Wins := by decide +kernel
+
+theorem puzzle14_mst : (puzzle14 [mysticalSpaceTyphoon]).Wins := by decide +kernel
+
+theorem puzzle14_sogen : ¬ (puzzle14 [sogen]).Wins := by decide +kernel
+
+/-! ## 残局 15：超重力网逃不过旋风
+
+对手 3000 基本分，盖放着超重力网（永续陷阱：4 星以上的怪兽不能攻击）。自己场上有青眼白龙（8 星），手卡是旋风。
+
+对手可以对旋风连锁发动超重力网：它先结算，表侧表示留在场上；然后旋风结算，照样把它破坏。
+和残局 10 的威吓之咆哮（通常陷阱，结算之后就送去墓地）不同，永续陷阱连锁之后还在场上，逃不过旋风。 -/
+
+def puzzle15 (hand : List Card) : State :=
+  State.setup { hand, monsters := [blueEyesWhiteDragon.toMonster] } { lp := 3000, spellTraps := [gravityBind.toSet] }
+
+/-- 对手对旋风连锁发动超重力网：连锁结算完，超重力网在墓地里 -/
+theorem puzzle15_chain :
+    ((puzzle15 [mysticalSpaceTyphoon]).run [.activate 0 (some (.spellTrap .opp 0)), .activateSet 0 none,
+      .pass, .pass]).map (fun s => (s.opp.spellTraps.length, s.opp.grave.map Card.name)) =
+      some (0, ["超重力网"]) := by decide
+
+theorem puzzle15_wins : (puzzle15 [mysticalSpaceTyphoon]).Wins := by decide +kernel
+
+theorem puzzle15_no_mst : ¬ (puzzle15 []).Wins := by decide +kernel
+
+/-! ## 残局 16：活死人的呼声
+
+对手场上有用活死人的呼声特殊召唤的青眼白龙（3000 攻），对手 1400 基本分。
+自己场上有精灵剑士（1400 攻），手卡是旋风。
+
+活死人的呼声离场时，它特殊召唤的怪兽被破坏：用旋风破坏活死人的呼声，青眼白龙也跟着被破坏，
+精灵剑士就能直接攻击。 -/
+
+def puzzle16 (hand : List Card) : State :=
+  State.setup { hand, monsters := [celticGuardian.toMonster] }
+    { lp := 1400, monsters := [{ blueEyesWhiteDragon.toMonster with id := 1 }],
+      spellTraps := [{ faceUp callOfTheHaunted with attached := some 1 }] }
+
+/-- 旋风破坏活死人的呼声，青眼白龙也被破坏，两张卡都进了墓地 -/
+theorem puzzle16_line :
+    ((puzzle16 [mysticalSpaceTyphoon]).run [.activate 0 (some (.spellTrap .opp 0)), .pass, .pass]).map
+      (fun s => (s.opp.monsters.length, s.opp.grave.map Card.name)) =
+      some (0, ["活死人的呼声", "青眼白龙"]) := by decide
+
+theorem puzzle16_wins : (puzzle16 [mysticalSpaceTyphoon]).Wins := by decide +kernel
+
+theorem puzzle16_no_mst : ¬ (puzzle16 []).Wins := by decide +kernel
+
+/-! ## 残局 17：自己的和平使者
+
+自己场上有青眼白龙（3000 攻）和精灵剑士（1400 攻），魔法与陷阱区有表侧表示的和平使者
+（永续魔法：攻击力 1500 以上的怪兽不能宣言攻击）。和平使者对双方都有效，挡住的是自己的青眼白龙：
+只有精灵剑士能攻击，对手 1400 基本分赢得了，1401 就不行。
+手卡有旋风的话，破坏自己的和平使者，两只都能攻击，4400 正好。 -/
+
+def puzzle17 (hand : List Card) (lp : Nat) : State :=
+  State.setup { hand, monsters := [blueEyesWhiteDragon.toMonster, celticGuardian.toMonster],
+                spellTraps := [faceUp messengerOfPeace] } { lp }
+
+theorem puzzle17_wins : (puzzle17 [] 1400).Wins := by decide +kernel
+
+theorem puzzle17_lp1401 : ¬ (puzzle17 [] 1401).Wins := by decide +kernel
+
+theorem puzzle17_mst : (puzzle17 [mysticalSpaceTyphoon] 4400).Wins := by decide +kernel
+
+theorem puzzle17_mst_lp4401 : ¬ (puzzle17 [mysticalSpaceTyphoon] 4401).Wins := by decide +kernel
+
+/-! ## 残局 18：六芒星之咒缚
+
+对手 3000 基本分，盖放着六芒星之咒缚（永续陷阱：以对方 1 只怪兽为对象发动，那只怪兽不能攻击，
+也不能改变表示形式）。自己场上有青眼白龙，手卡是旋风。
+
+没有旋风的话，对手会在进入战斗阶段时把青眼白龙束缚起来。用旋风破坏六芒星之咒缚：
+对手连锁发动它束缚青眼白龙，但旋风随后把它破坏，束缚也就解除了。 -/
+
+def puzzle18 (hand : List Card) : State :=
+  State.setup { hand, monsters := [blueEyesWhiteDragon.toMonster] }
+    { lp := 3000, spellTraps := [spellbindingCircle.toSet] }
+
+/-- 对手对旋风连锁发动六芒星之咒缚：连锁结算完，六芒星之咒缚被破坏，青眼白龙又能攻击了 -/
+theorem puzzle18_chain :
+    ((puzzle18 [mysticalSpaceTyphoon]).run [.activate 0 (some (.spellTrap .opp 0)),
+      .activateSet 0 (some (.monster .mine 0)), .pass, .pass]).map
+      (fun s => (s.opp.spellTraps.length, s.me.monsters.head?.map (s.attackBlocked .mine))) =
+      some (0, some false) := by decide
+
+theorem puzzle18_wins : (puzzle18 [mysticalSpaceTyphoon]).Wins := by decide +kernel
+
+theorem puzzle18_no_mst : ¬ (puzzle18 []).Wins := by decide +kernel
+
+/-! # 第四部分：诱发效果
+
+怪兽的诱发效果诱发之后，先由它的控制者发动（`.trigger 第几个 对象`）或者不发动（`.pass`，只能用于选发效果，
+或者现在没法发动的必发效果），然后双方才能连锁。同时诱发的同一类效果，控制者可以按任意顺序发动
+（`.trigger 1 …` 先发动排在第 1 个的效果）。
+
+检索、从卡组（手卡）特殊召唤的效果发动时不选卡（对象是 `none`），连锁结算到它的时候停下来，
+由它的控制者选（`.choose 对象`）：`.deck 0 false` 是卡组的第 0 张（特殊召唤时 `true` 是守备表示），
+`.hand 0 false` 是手卡的第 0 张。 -/
+
+/-! ## 残局 19：食人虫
+
+自己场上有上一回合盖放的食人虫（反转：以场上 1 只怪兽为对象，破坏它）和紫翠玉龙（2000 攻），
+对手场上有青眼白龙（3000 攻），对手 2450 基本分。
+
+反转召唤食人虫，它的效果破坏青眼白龙，两只怪兽直接攻击：2000 + 450 = 2450。
+食人虫的效果是必发效果：反转之后一定要发动，场上只剩自己的怪兽的话也得破坏一只。 -/
+
+def puzzle19 (lp : Nat) : State :=
+  State.setup { monsters := [manEaterBug.toMonster .faceDown, alexandriteDragon.toMonster] }
+    { lp, monsters := [blueEyesWhiteDragon.toMonster] }
+
+/-- 反转召唤（`changePosition`）之后先处理食人虫的效果，以对手的第 0 只怪兽为对象 -/
+theorem puzzle19_line :
+    (puzzle19 2450).isLethal [.changePosition 0, .trigger 0 (some (.monster .opp 0)), .pass, .pass,
+      .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass,
+      .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+/-- 食人虫的效果不能不发动 -/
+theorem puzzle19_mandatory : (puzzle19 2450).run [.changePosition 0, .pass] = none := by decide
+
+theorem puzzle19_wins : (puzzle19 2450).Wins := by decide +kernel
+
+theorem puzzle19_lp2451 : ¬ (puzzle19 2451).Wins := by decide +kernel
+
+/-! ## 残局 20：杀人番茄
+
+自己场上有两只杀人番茄（1400 攻；被战斗破坏送去墓地时，可以从卡组把 1 只攻击力 1500 以下的暗属性怪兽
+攻击表示特殊召唤），卡组是人造人7号（500 攻）和魔法灯（400 攻），都可以直接攻击。
+对手场上有青眼白龙（3000 攻）。
+
+让两只杀人番茄去撞青眼白龙，换来两只能直接攻击的怪兽：500 + 400 = 900。
+特殊召唤的怪兽这回合还没有攻击过，可以马上攻击。
+对手手卡有栗子球的话，会挡住人造人7号的攻击，只剩 400。 -/
+
+def puzzle20 (oppHand : List Card) (lp : Nat) : State :=
+  State.setup { monsters := [mysticTomato.toMonster, mysticTomato.toMonster], deck := [jinzo7, mysticLamp] }
+    { lp, monsters := [blueEyesWhiteDragon.toMonster], hand := oppHand }
+
+/-- 每只杀人番茄被战斗破坏之后，效果结算时从卡组特殊召唤卡组最上面的怪兽 -/
+theorem puzzle20_line :
+    (puzzle20 [] 900).isLethal [.toBattle, .pass, .pass,
+      .attack 0 (some 0), .pass, .pass, .pass, .pass, .trigger 0 none, .pass, .pass, .choose (some (.deck 0 false)),
+      .attack 0 (some 0), .pass, .pass, .pass, .pass, .trigger 0 none, .pass, .pass, .choose (some (.deck 0 false)),
+      .attack 0 none, .pass, .pass, .pass, .pass,
+      .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle20_wins : (puzzle20 [] 900).Wins := by decide +kernel
+
+theorem puzzle20_lp901 : ¬ (puzzle20 [] 901).Wins := by decide +kernel
+
+theorem puzzle20_kuriboh : (puzzle20 [kuriboh] 400).Wins := by decide +kernel
+
+theorem puzzle20_kuriboh_lp401 : ¬ (puzzle20 [kuriboh] 401).Wins := by decide +kernel
+
+/-! ## 残局 21：三眼怪的限制
+
+对手 3000 基本分，场上有三眼怪（从场上送去墓地的场合：从卡组把 1 只攻击力 1500 以下的怪兽加入手卡，
+这回合不能发动这个卡名的卡和效果），手卡有栗子球，卡组只有另一张栗子球。自己场上有青眼白龙，手卡是雷击。
+
+用雷击破坏三眼怪：三眼怪的效果是必发效果，卡组里能检索的只有栗子球，对手只能把它加入手卡，
+于是这回合不能发动「栗子球」，手卡原来的那张栗子球也用不了了。青眼白龙直接攻击 3000。
+
+对手卡组里还有速攻稻草人的话，对手会检索速攻稻草人，栗子球就还能用。
+不用雷击、直接攻击三眼怪的话，对手用栗子球挡住这次攻击，之后检索的栗子球虽然不能用，但已经没有怪兽能攻击了。 -/
+
+def puzzle21 (hand oppDeck : List Card) : State :=
+  State.setup { hand, monsters := [blueEyesWhiteDragon.toMonster] }
+    { lp := 3000, monsters := [sangan.toMonster], hand := [kuriboh], deck := oppDeck }
+
+/-- 雷击结算之后，对手处理三眼怪的效果：检索栗子球，这回合不能再发动「栗子球」 -/
+theorem puzzle21_search :
+    ((puzzle21 [raigeki] [kuriboh]).run [.activate 0 none, .pass, .pass, .trigger 0 none,
+      .pass, .pass, .choose (some (.deck 0 false))]).map (fun s => (s.opp.hand.length, s.opp.locked)) = some (2, ["栗子球"]) := by decide
+
+theorem puzzle21_line :
+    (puzzle21 [raigeki] [kuriboh]).isLethal [.activate 0 none, .pass, .pass, .trigger 0 none,
+      .pass, .pass, .choose (some (.deck 0 false)), .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle21_wins : (puzzle21 [raigeki] [kuriboh]).Wins := by decide +kernel
+
+theorem puzzle21_scarecrow : ¬ (puzzle21 [raigeki] [kuriboh, swiftScarecrow]).Wins := by decide +kernel
+
+theorem puzzle21_no_raigeki : ¬ (puzzle21 [] [kuriboh]).Wins := by decide +kernel
+
+/-! ## 残局 22：三叉戟战士和落穴
+
+手卡是三叉戟战士（1800 攻；通常召唤成功时，可以从手卡特殊召唤 1 只 3 星怪兽）和隼骑士（3 星，1000 攻，
+可以攻击两次），对手场上什么都没有。
+
+通常召唤三叉戟战士，用它的效果特殊召唤隼骑士：1800 + 1000 × 2 = 3800。
+对手盖放着落穴的话，会对三叉戟战士的效果连锁发动落穴把它破坏，但三叉戟战士的效果照样结算，
+隼骑士还是能特殊召唤（落穴只能响应通常召唤、反转召唤），剩下 2000。 -/
+
+def puzzle22 (oppSet : List SetCard) (lp : Nat) : State :=
+  State.setup { hand := [tridentWarrior, hayabusaKnight] } { lp, spellTraps := oppSet }
+
+/-- 三叉戟战士的效果是连锁 1，对手的落穴是连锁 2；落穴先结算，之后三叉戟战士的效果结算时才选隼骑士 -/
+theorem puzzle22_line :
+    (puzzle22 [trapHole.toSet] 2000).isLethal [.summon 0 [], .trigger 0 none,
+      .activateSet 0 none, .pass, .pass, .choose (some (.hand 0 false)),
+      .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle22_wins : (puzzle22 [] 3800).Wins := by decide +kernel
+
+theorem puzzle22_lp3801 : ¬ (puzzle22 [] 3801).Wins := by decide +kernel
+
+theorem puzzle22_trap_hole : (puzzle22 [trapHole.toSet] 2000).Wins := by decide +kernel
+
+theorem puzzle22_trap_hole_lp2001 : ¬ (puzzle22 [trapHole.toSet] 2001).Wins := by decide +kernel
+
+/-! ## 残局 23：自己的三眼怪
+
+自己场上有三眼怪，手卡是黑洞，卡组里有隼骑士；对手场上有青眼白龙，2000 基本分。
+
+黑洞破坏双方的怪兽，三眼怪的效果检索隼骑士。「不能发动这个卡名的卡和效果」不妨碍通常召唤：
+召唤隼骑士攻击两次，1000 × 2 = 2000。 -/
+
+def puzzle23 (deck : List Card) (lp : Nat) : State :=
+  State.setup { monsters := [sangan.toMonster], hand := [darkHole], deck }
+    { lp, monsters := [blueEyesWhiteDragon.toMonster] }
+
+theorem puzzle23_wins : (puzzle23 [hayabusaKnight] 2000).Wins := by decide +kernel
+
+theorem puzzle23_lp2001 : ¬ (puzzle23 [hayabusaKnight] 2001).Wins := by decide +kernel
+
+/-- 卡组里还有人造人7号也一样：检索哪一张由自己选 -/
+theorem puzzle23_choice : (puzzle23 [jinzo7, hayabusaKnight] 2000).Wins := by decide +kernel
+
+/-! ## 残局 24：三眼怪和黑森林的魔女同时检索
+
+对手 3000 基本分，场上有三眼怪（检索攻击力 1500 以下的怪兽）和黑森林的魔女（检索守备力 1500 以下的怪兽），
+两只都是「从场上送去墓地的场合」的必发效果，检索的卡这回合不能发动；对手手卡有栗子球，卡组是栗子球和速攻稻草人。
+自己场上有青眼白龙，手卡是雷击。
+
+雷击同时破坏两只：对手必须发动两个效果（同一类的两个效果，顺序由对手决定），结算时各检索一张。
+卡组里只有两张卡，第一个结算的效果拿走速攻稻草人之后，第二个效果**必须**检索栗子球，
+于是「栗子球」被锁住，手卡里原来的那张也用不了了。青眼白龙直接攻击 3000。
+
+检索的卡要是在发动时就选好，对手可以让两个效果都选速攻稻草人：后结算的那个找不到卡、什么也不做，
+栗子球就躲过去了。真实规则是结算时才选，有可以选的卡就必须选，躲不掉。
+对手卡组里再多一张速攻稻草人的话，两个效果都检索速攻稻草人，栗子球挡住攻击。 -/
+
+def puzzle24 (oppDeck : List Card) (lp : Nat) : State :=
+  State.setup { hand := [raigeki], monsters := [blueEyesWhiteDragon.toMonster] }
+    { lp, monsters := [sangan.toMonster, witchOfTheBlackForest.toMonster], hand := [kuriboh], deck := oppDeck }
+
+/-- 两个效果的顺序由对手决定：可以先发动黑森林的魔女（排在第 1 个）的效果，三眼怪的效果还在等着 -/
+theorem puzzle24_order :
+    ((puzzle24 [kuriboh, swiftScarecrow] 3000).run [.activate 0 none, .pass, .pass, .trigger 1 none]).map
+      (fun s => s.pending.map (·.name)) = some ["三眼怪"] := by decide
+
+/-- 都是必发效果，不能不发动 -/
+theorem puzzle24_mandatory :
+    (puzzle24 [kuriboh, swiftScarecrow] 3000).run [.activate 0 none, .pass, .pass, .pass] = none := by decide
+
+/-- 第一个结算的效果拿走速攻稻草人之后，连锁停在第二个效果上，由对手选；「不选」不合法 -/
+theorem puzzle24_forced :
+    ((puzzle24 [kuriboh, swiftScarecrow] 3000).run [.activate 0 none, .pass, .pass, .trigger 0 none,
+      .trigger 0 none, .pass, .pass, .choose (some (.deck 1 false))]).map
+      (fun s => (s.actor, (s.step (.choose none)).isNone)) = some (.opp, true) := by decide
+
+theorem puzzle24_line :
+    (puzzle24 [kuriboh, swiftScarecrow] 3000).isLethal [.activate 0 none, .pass, .pass, .trigger 0 none,
+      .trigger 0 none, .pass, .pass, .choose (some (.deck 1 false)), .choose (some (.deck 0 false)),
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle24_wins : (puzzle24 [kuriboh, swiftScarecrow] 3000).Wins := by decide +kernel
+
+theorem puzzle24_lp3001 : ¬ (puzzle24 [kuriboh, swiftScarecrow] 3001).Wins := by decide +kernel
+
+theorem puzzle24_two_scarecrows :
+    ¬ (puzzle24 [kuriboh, swiftScarecrow, swiftScarecrow] 3000).Wins := by decide +kernel
+
+/-! # 第五部分：起动效果和错过时点
+
+起动效果在自己的主要阶段、开放状态下发动（`.ignite 第几只怪兽 解放 对象`）：`.ignite 0 [1] none` 是发动自己第 0 只
+怪兽的效果，解放第 1 只怪兽（作为代价，发动时就送去墓地）；有对象的效果，对象的编号是**支付代价之后**的场上的位置。
+起动效果是连锁 1，咒文速度 1，发动之后对方先得到优先权。
+
+**错过时点**：「……时，可以……」的选发效果诱发之后又发生了别的事（解放召唤：解放之后才召唤；
+作为发动的代价送去墓地：之后才发动；连锁的一环结算之后还要结算下一环），就不能发动了。
+「……的场合」的效果和必发效果不会错过时点；作为代价送去墓地时诱发的这些效果在连锁结算之后才处理。 -/
+
+/-! ## 残局 25：加农炮兵
+
+先攻的第一个回合（不能战斗），自己场上有加农炮兵（解放 1 只怪兽：给与对方 500 伤害，可以发动任意次，
+也可以解放自己）和另一只怪兽，卡组只有彩虹花（2 星，400 攻）。
+
+另一只是三眼怪的话：解放三眼怪发动加农炮兵，三眼怪「从场上送去墓地的场合」的效果在连锁结算之后发动，
+检索彩虹花；通常召唤彩虹花，再解放它，最后解放加农炮兵自己：500 × 3 = 1500。
+另一只是植物少女（「从场上送去墓地时，可以」检索 1 只守备力 1000 以下的植物族怪兽）的话，
+它作为代价送去墓地之后才发动加农炮兵的效果，**错过时点**，检索不到彩虹花，只有 500 × 2 = 1000。 -/
+
+def puzzle25 (fodder : Card) (lp : Nat) : State :=
+  State.setup { monsters := [cannonSoldier.toMonster, fodder.toMonster], deck := [rainbowFlower] } { lp }
+    (firstTurn := true)
+
+/-- 三眼怪作为代价送去墓地：它的效果记在加农炮兵的那一环上，连锁结算之后加入待处理的队列，由自己发动 -/
+theorem puzzle25_sangan_after :
+    ((puzzle25 sangan 1500).run [.ignite 0 [1] none]).map (fun s => s.chain.map (·.after.map (·.name))) =
+      some [["三眼怪"]] := by decide
+
+theorem puzzle25_sangan_pending :
+    ((puzzle25 sangan 1500).run [.ignite 0 [1] none, .pass, .pass]).map (fun s => s.pending.map (·.name)) =
+      some ["三眼怪"] := by decide
+
+/-- 植物少女错过时点：连锁结算之后没有要处理的效果 -/
+theorem puzzle25_botanical_misses :
+    ((puzzle25 botanicalGirl 1500).run [.ignite 0 [1] none, .pass, .pass]).map (fun s => s.pending.length) =
+      some 0 := by decide
+
+theorem puzzle25_line :
+    (puzzle25 sangan 1500).isLethal [.ignite 0 [1] none, .pass, .pass, .trigger 0 none, .pass, .pass,
+      .choose (some (.deck 0 false)), .summon 0 [], .pass, .pass, .ignite 0 [1] none, .pass, .pass,
+      .ignite 0 [0] none, .pass, .pass] = true := by decide
+
+theorem puzzle25_wins : (puzzle25 sangan 1500).Wins := by decide +kernel
+
+theorem puzzle25_lp1501 : ¬ (puzzle25 sangan 1501).Wins := by decide +kernel
+
+theorem puzzle25_botanical : (puzzle25 botanicalGirl 1000).Wins := by decide +kernel
+
+theorem puzzle25_botanical_lp1001 : ¬ (puzzle25 botanicalGirl 1001).Wins := by decide +kernel
+
+/-- 亚马逊射手同时解放三眼怪和植物少女：只有三眼怪的效果留下来 -/
+theorem puzzle25_archer :
+    ((State.setup { monsters := [amazonessArcher.toMonster, sangan.toMonster, botanicalGirl.toMonster] } {}
+      (firstTurn := true)).run [.ignite 0 [1, 2] none, .pass, .pass]).map (fun s => s.pending.map (·.name)) =
+      some ["三眼怪"] := by decide
+
+/-- 解放召唤也一样：解放植物少女上级召唤弹射龟，植物少女错过时点；解放三眼怪的话，三眼怪的效果照样发动 -/
+theorem puzzle25_tribute_summon :
+    ((State.setup { monsters := [botanicalGirl.toMonster], hand := [catapultTurtle] } {}).run
+      [.summon 0 [0]]).map (fun s => s.pending.length) = some 0 ∧
+    ((State.setup { monsters := [sangan.toMonster], hand := [catapultTurtle] } {}).run
+      [.summon 0 [0]]).map (fun s => s.pending.map (·.name)) = some ["三眼怪"] := by decide
+
+/-! ## 残局 26：弹射龟的「1 回合 1 次」
+
+先攻的第一个回合，自己场上有弹射龟（1 回合 1 次：解放 1 只怪兽，给与对方那只怪兽攻击力一半的伤害）
+和两只青眼白龙（3000 攻）。
+
+弹射龟这回合只能发动一次：解放一只青眼白龙，1500。
+手卡有月之书的话：先解放一只青眼白龙（1500），再用月之书把弹射龟变成里侧守备表示，
+反转召唤之后它是一张「新的」卡，又可以发动一次：再解放另一只青眼白龙，一共 3000。 -/
+
+def puzzle26 (hand : List Card) (lp : Nat) : State :=
+  State.setup { hand, monsters := [catapultTurtle.toMonster, blueEyesWhiteDragon.toMonster,
+    blueEyesWhiteDragon.toMonster] } { lp } (firstTurn := true)
+
+/-- 发动过一次之后，这回合不能再发动 -/
+theorem puzzle26_once :
+    (puzzle26 [] 1500).run [.ignite 0 [1] none, .pass, .pass, .ignite 0 [1] none] = none := by decide
+
+theorem puzzle26_wins : (puzzle26 [] 1500).Wins := by decide +kernel
+
+theorem puzzle26_lp1501 : ¬ (puzzle26 [] 1501).Wins := by decide +kernel
+
+theorem puzzle26_book_line :
+    (puzzle26 [bookOfMoon] 3000).isLethal [.ignite 0 [1] none, .pass, .pass,
+      .activate 0 (some (.monster .mine 0)), .pass, .pass, .changePosition 0, .pass, .pass,
+      .ignite 0 [1] none, .pass, .pass] = true := by decide
+
+theorem puzzle26_book : (puzzle26 [bookOfMoon] 3000).Wins := by decide +kernel
+
+theorem puzzle26_book_lp3001 : ¬ (puzzle26 [bookOfMoon] 3001).Wins := by decide +kernel
+
+/-! ## 残局 27：流氓佣兵部队破坏自己的植物少女
+
+自己场上有流氓佣兵部队（解放这张卡，以场上 1 只怪兽为对象，破坏）和植物少女，卡组只有彩虹花（400 攻，可以直接攻击）；
+对手场上有两只青眼白龙。
+
+用流氓佣兵部队破坏一只青眼白龙的话，另一只还挡着，植物少女打不出伤害。
+破坏**自己的**植物少女：它是连锁上唯一的一环，破坏是最后发生的事，植物少女**不会**错过时点，检索彩虹花；
+通常召唤彩虹花直接攻击，400。流氓佣兵部队解放自己作为代价之后才选对象，所以不能以自己为对象。 -/
+
+def puzzle27 (lp : Nat) : State :=
+  State.setup { monsters := [exiledForce.toMonster, botanicalGirl.toMonster], deck := [rainbowFlower] }
+    { lp, monsters := [blueEyesWhiteDragon.toMonster, blueEyesWhiteDragon.toMonster] }
+
+/-- 对象的编号是支付代价之后的位置：解放了流氓佣兵部队之后，自己场上只剩植物少女（第 0 只） -/
+theorem puzzle27_no_self_target :
+    ((puzzle27 400).step (.ignite 0 [0] (some (.monster .mine 1)))).isNone = true := by decide
+
+theorem puzzle27_trigger :
+    ((puzzle27 400).run [.ignite 0 [0] (some (.monster .mine 0)), .pass, .pass]).map
+      (fun s => (s.pending.map (·.name), s.me.monsters.length)) = some (["植物少女"], 0) := by decide
+
+theorem puzzle27_line :
+    (puzzle27 400).isLethal [.ignite 0 [0] (some (.monster .mine 0)), .pass, .pass, .trigger 0 none, .pass, .pass,
+      .choose (some (.deck 0 false)), .summon 0 [], .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle27_wins : (puzzle27 400).Wins := by decide +kernel
+
+theorem puzzle27_lp401 : ¬ (puzzle27 401).Wins := by decide +kernel
+
+/-! # 第六部分：诱发即时效果
+
+怪兽的诱发即时效果（咒文速度 2）由有优先权的一方从场上表侧表示的怪兽发动（`.quick 第几只怪兽 对象`）：
+对手的诱发即时效果也写在动作里，轮到对手表态的时候 `.quick 0 none` 是对手发动自己第 0 只怪兽的效果。
+开放状态下只有回合玩家能发动；有对象的效果，对象的编号是**支付代价之后**的场上的位置。
+代价是解放这张卡的效果（零点守卫士、陷阱处理班 A组、魔力吸收球体），对手随时都能连锁，破坏它也来不及；
+「1 回合 1 次」的效果（雷魔神-桑迦）这回合只能发动一次。 -/
+
+/-! ## 残局 28：零点守卫士
+
+对手场上有零点守卫士（0 攻。解放这张卡：这个回合自己的怪兽不会被战斗破坏，自己不受战斗伤害，对方回合也能发动）。
+自己场上有青眼白龙，手卡是雷击（破坏对方场上全部怪兽）和昼夜的大火灾（800 伤害）。
+
+零点守卫士表侧表示的话，雷击发动之后对手连锁解放它（代价，雷击什么也破坏不了），这回合对手不受战斗伤害，
+只剩昼夜的大火灾的 800。零点守卫士里侧守备表示的话不能发动效果：雷击破坏它，青眼白龙直接攻击，3000 + 800。 -/
+
+def puzzle28 (pos : Position) (lp : Nat) : State :=
+  State.setup { monsters := [blueEyesWhiteDragon.toMonster], hand := [raigeki, ookazi] }
+    { lp, monsters := [zeroGardna.toMonster pos] }
+
+/-- 对手连锁雷击解放零点守卫士：雷击结算时对手场上已经没有怪兽，这回合对手不受战斗伤害 -/
+theorem puzzle28_response :
+    ((puzzle28 .attack 800).run [.activate 0 none, .quick 0 none, .pass, .pass]).map
+      (fun s => (s.opp.monsters.length, s.opp.grave.map Card.name, s.opp.noBattleDamage)) =
+      some (0, ["零点守卫士"], true) := by decide
+
+theorem puzzle28_line : (puzzle28 .attack 800).isLethal [.activate 1 none, .pass, .pass] = true := by decide
+
+theorem puzzle28_wins : (puzzle28 .attack 800).Wins := by decide +kernel
+
+theorem puzzle28_lp801 : ¬ (puzzle28 .attack 801).Wins := by decide +kernel
+
+/-- 里侧表示的零点守卫士不能发动效果 -/
+theorem puzzle28_face_down :
+    ((puzzle28 .faceDown 3800).run [.activate 0 none, .quick 0 none]).isNone = true := by decide
+
+theorem puzzle28_face_down_line :
+    (puzzle28 .faceDown 3800).isLethal [.activate 0 none, .pass, .pass, .activate 0 none, .pass, .pass,
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle28_face_down_wins : (puzzle28 .faceDown 3800).Wins := by decide +kernel
+
+theorem puzzle28_face_down_lp3801 : ¬ (puzzle28 .faceDown 3801).Wins := by decide +kernel
+
+/-! ## 残局 29：陷阱处理班 A组
+
+对手 3000 基本分，盖放着神圣防护罩 -反射镜力-。自己场上有陷阱处理班 A组（300 攻。对方发动陷阱卡时，
+解放这张卡：那次发动无效并破坏，对方回合也能发动）和青眼白龙。
+
+青眼白龙攻击，对手发动神圣防护罩，连锁解放陷阱处理班 A组，神圣防护罩无效，3000。
+先用陷阱处理班 A组攻击的话，对手对它发动神圣防护罩，解放它之后这次攻击就停止了，还是只有青眼白龙的 3000。
+陷阱处理班 A组换成精灵剑士（1400 攻）的话，神圣防护罩把两只都破坏，一点伤害也打不出。 -/
+
+def puzzle29 (mine : Card) (lp : Nat) : State :=
+  State.setup { monsters := [mine.toMonster, blueEyesWhiteDragon.toMonster] }
+    { lp, spellTraps := [mirrorForce.toSet] }
+
+/-- 神圣防护罩无效并破坏，陷阱处理班 A组作为代价送去墓地，青眼白龙留在场上 -/
+theorem puzzle29_negate :
+    ((puzzle29 aTeamTrapDisposalUnit 3000).run [.toBattle, .pass, .pass, .attack 1 none, .pass,
+      .activateSet 0 none, .quick 0 none, .pass, .pass]).map
+      (fun s => (s.me.monsters.map (·.name), s.me.grave.map Card.name, s.opp.grave.map Card.name)) =
+      some (["青眼白龙"], ["陷阱处理班 A组"], ["神圣防护罩 -反射镜力-"]) := by decide
+
+theorem puzzle29_line :
+    (puzzle29 aTeamTrapDisposalUnit 3000).isLethal [.toBattle, .pass, .pass, .attack 1 none, .pass,
+      .activateSet 0 none, .quick 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle29_wins : (puzzle29 aTeamTrapDisposalUnit 3000).Wins := by decide +kernel
+
+theorem puzzle29_lp3001 : ¬ (puzzle29 aTeamTrapDisposalUnit 3001).Wins := by decide +kernel
+
+theorem puzzle29_without : ¬ (puzzle29 celticGuardian 1).Wins := by decide +kernel
+
+/-! ## 残局 30：魔力吸收球体
+
+对手场上有魔力吸收球体（900 攻。对方回合，对方发动魔法卡时，解放这张卡：那次发动无效并破坏）和青眼白龙。
+自己场上有青眼白龙，手卡是雷击。
+
+先发动雷击的话，对手解放魔力吸收球体让雷击无效，两只青眼白龙同归于尽，打不出伤害。
+不发动雷击，用青眼白龙攻击魔力吸收球体：3000 − 900 = 2100。 -/
+
+def puzzle30 (lp : Nat) : State :=
+  State.setup { monsters := [blueEyesWhiteDragon.toMonster], hand := [raigeki] }
+    { lp, monsters := [maryokutai.toMonster, blueEyesWhiteDragon.toMonster] }
+
+/-- 雷击无效：对手只失去了魔力吸收球体，青眼白龙还在 -/
+theorem puzzle30_negate :
+    ((puzzle30 2100).run [.activate 0 none, .quick 0 none, .pass, .pass]).map
+      (fun s => (s.opp.monsters.map (·.name), s.me.grave.map Card.name, s.opp.grave.map Card.name)) =
+      some (["青眼白龙"], ["雷击"], ["魔力吸收球体"]) := by decide
+
+theorem puzzle30_line :
+    (puzzle30 2100).isLethal [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass] = true := by
+  decide
+
+theorem puzzle30_wins : (puzzle30 2100).Wins := by decide +kernel
+
+theorem puzzle30_lp2101 : ¬ (puzzle30 2101).Wins := by decide +kernel
+
+/-- 「对方回合才能发动」：自己的魔力吸收球体在自己的回合不能发动 -/
+theorem puzzle30_own_turn :
+    ((State.setup { monsters := [maryokutai.toMonster], hand := [raigeki] }
+      { monsters := [blueEyesWhiteDragon.toMonster] }).run [.activate 0 none, .pass, .quick 0 none]).isNone = true := by
+  decide
+
+/-! ## 残局 31：雷魔神-桑迦
+
+对手场上有雷魔神-桑迦（2600 攻。这张卡被攻击的伤害计算时，以攻击的怪兽为对象：那只怪兽的攻击力只在这次伤害计算时
+变成 0；表侧表示在场上只能使用 1 次），自己场上有两只青眼白龙。
+
+第一只青眼白龙攻击，伤害计算时对手发动雷魔神-桑迦，青眼白龙攻击力变成 0 被反杀（自己受到 2600 伤害）；
+第二只攻击，桑迦的效果已经用过了，3000 − 2600 = 400。
+手卡有突进（攻击力上升 700）的话，要留给第二只攻击的青眼白龙：3700 − 2600 = 1100。 -/
+
+def puzzle31 (hand : List Card) (lp : Nat) : State :=
+  State.setup { monsters := [blueEyesWhiteDragon.toMonster, blueEyesWhiteDragon.toMonster], hand }
+    { lp, monsters := [sangaOfTheThunder.toMonster] }
+
+/-- 第一次攻击：自己的青眼白龙被战斗破坏，自己受到 2600 伤害，对手没有受到伤害 -/
+theorem puzzle31_first :
+    ((puzzle31 [] 400).run [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .quick 0 none,
+      .pass, .pass]).map (fun s => (s.me.lp, s.me.monsters.length, s.opp.lp)) = some (5400, 1, 400) := by decide
+
+/-- 第二次攻击时不能再发动 -/
+theorem puzzle31_once :
+    ((puzzle31 [] 400).run [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .quick 0 none,
+      .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .quick 0 none]).isNone = true := by decide
+
+theorem puzzle31_wins : (puzzle31 [] 400).Wins := by decide +kernel
+
+theorem puzzle31_lp401 : ¬ (puzzle31 [] 401).Wins := by decide +kernel
+
+theorem puzzle31_rush_line :
+    (puzzle31 [rushRecklessly] 1100).isLethal [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass,
+      .quick 0 none, .pass, .pass, .activate 0 (some (.monster .mine 0)), .pass, .pass,
+      .attack 0 (some 0), .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle31_rush : (puzzle31 [rushRecklessly] 1100).Wins := by decide +kernel
+
+theorem puzzle31_rush_lp1101 : ¬ (puzzle31 [rushRecklessly] 1101).Wins := by decide +kernel
+
+/-! # 第七部分：怪兽效果的发动无效
+
+「怪兽的效果发动时」（死灵骑士、核成守护者、无偿交换）：连锁上最后一环是怪兽的效果的时候才能发动，
+包括手坑、诱发效果、起动效果和诱发即时效果。发动无效的话，那一环不再处理；在场上发动的效果，
+「那只怪兽破坏」（还表侧表示在场上的话：变成里侧表示的怪兽是另一张卡了）。
+死灵骑士的效果是**必发**的（卡的文本是「発動する」，没有「できる」）：能发动的时候必须发动，不能放弃，
+也不能先发动别的卡（`State.must_quick`）。无偿交换让对方抽 1 张，对方卡组没有卡的话不能发动。 -/
+
+/-! ## 残局 32：死灵骑士和栗子球
+
+自己场上有死灵骑士（1900 攻。怪兽的效果发动时，解放这张卡：那次发动无效，那只怪兽破坏。不能特殊召唤）
+和青眼白龙；对手 3000 基本分，场上没有怪兽，手卡有栗子球。
+
+青眼白龙直接攻击，伤害计算时对手丢弃栗子球，死灵骑士必须连锁（必发），解放自己，栗子球的效果无效：3000。
+两只都攻击的话，对手对第一次攻击用栗子球；第一只是死灵骑士的话，无效栗子球要解放攻击中的死灵骑士，
+这次攻击就没有了，所以最多 3000。死灵骑士换成精灵剑士（1400 攻）的话，栗子球挡住青眼白龙，只有 1400。 -/
+
+def puzzle32 (mine : Card) (lp : Nat) : State :=
+  State.setup { monsters := [mine.toMonster, blueEyesWhiteDragon.toMonster] } { lp, hand := [kuriboh] }
+
+theorem puzzle32_line :
+    (puzzle32 doomcaliberKnight 3000).isLethal [.toBattle, .pass, .pass, .attack 1 none, .pass, .pass,
+      .pass, .activate 0 none, .quick 0 none, .pass, .pass] = true := by decide
+
+theorem puzzle32_wins : (puzzle32 doomcaliberKnight 3000).Wins := by decide +kernel
+
+theorem puzzle32_lp3001 : ¬ (puzzle32 doomcaliberKnight 3001).Wins := by decide +kernel
+
+theorem puzzle32_without : (puzzle32 celticGuardian 1400).Wins ∧ ¬ (puzzle32 celticGuardian 1401).Wins :=
+  ⟨by decide +kernel, by decide +kernel⟩
+
+/-- 死灵骑士的效果是必发的：对手发动栗子球之后，自己不能放弃 -/
+theorem puzzle32_forced :
+    ((puzzle32 doomcaliberKnight 3000).run [.toBattle, .pass, .pass, .attack 1 none, .pass, .pass,
+      .pass, .activate 0 none, .pass]).isNone = true := by decide
+
+/-- 「不能特殊召唤」：死者苏生不能以墓地里的死灵骑士为对象 -/
+theorem puzzle32_no_reborn :
+    ((State.setup { hand := [monsterReborn] } { grave := [doomcaliberKnight] }).step
+      (.activate 0 (some (.grave .opp 0)))).isNone = true := by decide
+
+/-! ## 残局 33：对手的死灵骑士和食人虫
+
+自己场上有里侧守备表示的食人虫（反转：以场上 1 只怪兽为对象破坏）和青眼白龙；对手场上有死灵骑士。
+
+反转召唤食人虫，以死灵骑士为对象发动效果，对手必须连锁解放死灵骑士（必发）：食人虫的效果无效，食人虫被破坏。
+不过对手场上也空了，青眼白龙直接攻击，3000 正好。 -/
+
+def puzzle33 (lp : Nat) : State :=
+  State.setup { monsters := [manEaterBug.toMonster .faceDown, blueEyesWhiteDragon.toMonster] }
+    { lp, monsters := [doomcaliberKnight.toMonster] }
+
+/-- 食人虫的效果无效，食人虫被破坏；死灵骑士作为代价送去墓地 -/
+theorem puzzle33_negate :
+    ((puzzle33 3000).run [.changePosition 0, .trigger 0 (some (.monster .opp 0)), .quick 0 none, .pass, .pass]).map
+      (fun s => (s.me.monsters.map (·.name), s.opp.monsters.length, s.me.grave.map Card.name,
+        s.opp.grave.map Card.name)) =
+      some (["青眼白龙"], 0, ["食人虫"], ["死灵骑士"]) := by decide
+
+theorem puzzle33_line :
+    (puzzle33 3000).isLethal [.changePosition 0, .trigger 0 (some (.monster .opp 0)), .quick 0 none, .pass, .pass,
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle33_wins : (puzzle33 3000).Wins := by decide +kernel
+
+theorem puzzle33_lp3001 : ¬ (puzzle33 3001).Wins := by decide +kernel
+
+/-! ## 残局 34：无偿交换
+
+先攻的第一个回合，自己场上有加农炮兵和两只精灵剑士，卡组只有昼夜的大火灾（800 伤害）；对手盖放着无偿交换
+（反击陷阱。对方发动怪兽的效果时：对方抽 1 张，那次发动无效，那只怪兽破坏）。
+
+加农炮兵的效果被无偿交换无效，加农炮兵被破坏，一点伤害也没有；但是无偿交换让自己抽到了昼夜的大火灾：
+800 正好。卡组是空的话，对手反而不能发动无偿交换（要让自己抽 1 张，官方的补充说明）：
+加农炮兵解放两只精灵剑士再解放自己，1500。 -/
+
+def puzzle34 (deck : List Card) (lp : Nat) : State :=
+  State.setup { monsters := [cannonSoldier.toMonster, celticGuardian.toMonster, celticGuardian.toMonster], deck }
+    { lp, spellTraps := [recallCard.toSet] } (firstTurn := true)
+
+/-- 加农炮兵被破坏，解放的精灵剑士也回不来了；自己抽到昼夜的大火灾 -/
+theorem puzzle34_negate :
+    ((puzzle34 [ookazi] 800).run [.ignite 0 [1] none, .activateSet 0 none, .pass, .pass]).map
+      (fun s => (s.me.monsters.map (·.name), s.me.hand.map Card.name, s.me.grave.map Card.name)) =
+      some (["精灵剑士"], ["昼夜的大火灾"], ["精灵剑士", "加农炮兵"]) := by decide
+
+theorem puzzle34_line :
+    (puzzle34 [ookazi] 800).isLethal [.ignite 0 [1] none, .activateSet 0 none, .pass, .pass,
+      .activate 0 none, .pass, .pass] = true := by decide
+
+theorem puzzle34_wins : (puzzle34 [ookazi] 800).Wins := by decide +kernel
+
+theorem puzzle34_lp801 : ¬ (puzzle34 [ookazi] 801).Wins := by decide +kernel
+
+theorem puzzle34_empty_deck : (puzzle34 [] 1500).Wins ∧ ¬ (puzzle34 [] 1501).Wins :=
+  ⟨by decide +kernel, by decide +kernel⟩
+
+/-! ## 残局 35：月之书和死灵骑士
+
+先攻的第一个回合，自己场上有加农炮兵和两只精灵剑士，手卡是月之书；对手场上有死灵骑士。
+
+先发动月之书，把死灵骑士变成里侧守备表示：月之书是魔法卡，死灵骑士不能无效它；里侧表示的怪兽不能发动效果。
+然后加农炮兵解放两只精灵剑士，再解放自己：500 × 3 = 1500 正好。没有月之书的话，1 点伤害也打不出。
+
+加农炮兵的效果被死灵骑士连锁（必发）之后，再对加农炮兵自己发动月之书的话：加农炮兵变成里侧表示，是另一张卡了，
+**不会**被死灵骑士破坏；反转召唤之后还能发动两次，但只有 1000。 -/
+
+def puzzle35 (hand : List Card) (lp : Nat) : State :=
+  State.setup { monsters := [cannonSoldier.toMonster, celticGuardian.toMonster, celticGuardian.toMonster], hand }
+    { lp, monsters := [doomcaliberKnight.toMonster] } (firstTurn := true)
+
+theorem puzzle35_line :
+    (puzzle35 [bookOfMoon] 1500).isLethal [.activate 0 (some (.monster .opp 0)), .pass, .pass,
+      .ignite 0 [1] none, .pass, .pass, .ignite 0 [1] none, .pass, .pass, .ignite 0 [0] none, .pass, .pass] = true := by
+  decide
+
+theorem puzzle35_wins : (puzzle35 [bookOfMoon] 1500).Wins := by decide +kernel
+
+theorem puzzle35_lp1501 : ¬ (puzzle35 [bookOfMoon] 1501).Wins := by decide +kernel
+
+theorem puzzle35_without : ¬ (puzzle35 [] 1).Wins := by decide +kernel
+
+/-- 被无效的加农炮兵变成了里侧表示，没有被破坏；不用月之书的话被破坏 -/
+theorem puzzle35_face_down :
+    ((puzzle35 [bookOfMoon] 1500).run [.ignite 0 [1] none, .quick 0 none, .activate 0 (some (.monster .mine 0)),
+      .pass, .pass]).map (fun s => s.me.monsters.map fun m => (m.name, m.pos)) =
+      some [("加农炮兵", .faceDown), ("精灵剑士", .attack)] ∧
+    ((puzzle35 [bookOfMoon] 1500).run [.ignite 0 [1] none, .quick 0 none, .pass, .pass]).map
+      (fun s => s.me.monsters.map (·.name)) = some ["精灵剑士"] := by decide
+
+theorem puzzle35_save_line :
+    (puzzle35 [bookOfMoon] 1000).isLethal [.ignite 0 [1] none, .quick 0 none, .activate 0 (some (.monster .mine 0)),
+      .pass, .pass, .changePosition 0, .pass, .pass, .ignite 0 [1] none, .pass, .pass,
+      .ignite 0 [0] none, .pass, .pass] = true := by decide
+
+/-- 这样打的话，对手 1001 基本分就赢不了了 -/
+theorem puzzle35_save_lp1001 :
+    ∀ t, (puzzle35 [bookOfMoon] 1001).run [.ignite 0 [1] none, .quick 0 none,
+      .activate 0 (some (.monster .mine 0)), .pass, .pass] = some t → ¬ t.Wins :=
+  State.no_win_after (by decide +kernel)
+
+/-! # 第八部分：丢弃手卡的代价和叠返
+
+天罚（怪兽的效果发动时，丢弃 1 张手卡：那次发动无效，那只怪兽破坏）、魔法干扰阵（魔法卡发动时，丢弃 1 张手卡：
+那次发动无效，那张卡破坏）：发动时选丢弃哪一张手卡，没有手卡就不能发动。
+叠返（通常召唤时发动的怪兽效果发动时：那次发动无效，那只怪兽破坏）：反转召唤时的效果不能无效。 -/
+
+/-! ## 残局 36：天罚和栗子球
+
+自己场上有加农炮兵（解放 1 只怪兽：给与对方 500 伤害）和青眼白龙；对手场上没有怪兽，盖着天罚，手卡是栗子球。
+
+天罚要丢弃 1 张手卡，对手唯一的手卡是栗子球：两张只能用一张。先在主要阶段 1 发动加农炮兵的话，
+解放青眼白龙就被天罚无效（加农炮兵也被破坏），解放自己的话对手不管它，留着栗子球挡青眼白龙，只有 500。
+所以先进入战斗阶段：加农炮兵直接攻击 1400，青眼白龙被栗子球挡住；主要阶段 2 对手没有手卡了，天罚发动不了，
+加农炮兵解放青眼白龙、再解放自己：1400 + 500 + 500 = 2400 正好。
+对手手卡还有一张精灵剑士的话，丢弃它发动天罚，只有 1400；对手没有手卡的话，天罚发动不了：3000 + 1400 + 500 + 500 = 5400。 -/
+
+def puzzle36 (hand : List Card) (lp : Nat) : State :=
+  State.setup { monsters := [cannonSoldier.toMonster, blueEyesWhiteDragon.toMonster] }
+    { lp, hand, spellTraps := [divineWrath.toSet] }
+
+theorem puzzle36_line :
+    (puzzle36 [kuriboh] 2400).isLethal [.toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass,
+      .attack 1 none, .pass, .pass, .pass, .activate 0 none, .pass, .pass, .toMain2, .ignite 0 [1] none, .pass, .pass,
+      .ignite 0 [0] none, .pass, .pass] = true := by decide
+
+theorem puzzle36_wins : (puzzle36 [kuriboh] 2400).Wins := by decide +kernel
+
+theorem puzzle36_lp2401 : ¬ (puzzle36 [kuriboh] 2401).Wins := by decide +kernel
+
+theorem puzzle36_two_cards : (puzzle36 [kuriboh, celticGuardian] 1400).Wins ∧
+    ¬ (puzzle36 [kuriboh, celticGuardian] 1401).Wins := ⟨by decide +kernel, by decide +kernel⟩
+
+theorem puzzle36_no_hand : (puzzle36 [] 5400).Wins ∧ ¬ (puzzle36 [] 5401).Wins :=
+  ⟨by decide +kernel, by decide +kernel⟩
+
+/-- 栗子球用掉之后，对手没有手卡可以丢弃，天罚发动不了 -/
+theorem puzzle36_no_wrath :
+    ((puzzle36 [kuriboh] 2400).run [.toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass,
+      .attack 1 none, .pass, .pass, .pass, .activate 0 none, .pass, .pass, .toMain2, .ignite 0 [1] none]).map
+      (fun s => (s.opp.hand.length, (s.step (.activateSet 0 none [0])).isSome,
+        (s.step (.activateSet 0 none [])).isSome)) = some (0, false, false) := by decide
+
+/-! ## 残局 37：魔法干扰阵和月之书
+
+自己场上有青眼白龙，盖着魔法干扰阵，手卡是昼夜的大火灾（800 伤害）；对手 3000 基本分，盖着月之书。
+
+先发动昼夜的大火灾的话，对手连锁月之书把青眼白龙变成里侧表示，手卡空了，魔法干扰阵发动不了：只有 800。
+所以留着昼夜的大火灾：青眼白龙攻击，对手发动月之书，丢弃昼夜的大火灾发动魔法干扰阵，3000 正好。
+没有手卡的话 1 点伤害也打不出。 -/
+
+def puzzle37 (hand : List Card) (lp : Nat) : State :=
+  State.setup { monsters := [blueEyesWhiteDragon.toMonster], hand, spellTraps := [magicJammer.toSet] }
+    { lp, spellTraps := [bookOfMoon.toSet] }
+
+theorem puzzle37_line :
+    (puzzle37 [ookazi] 3000).isLethal [.toBattle, .pass, .pass, .attack 0 none, .pass,
+      .activateSet 0 (some (.monster .mine 0)), .activateSet 0 none [0], .pass, .pass, .pass, .pass] = true := by
+  decide
+
+theorem puzzle37_wins : (puzzle37 [ookazi] 3000).Wins := by decide +kernel
+
+theorem puzzle37_lp3001 : ¬ (puzzle37 [ookazi] 3001).Wins := by decide +kernel
+
+theorem puzzle37_without : ¬ (puzzle37 [] 1).Wins := by decide +kernel
+
+/-- 先发动昼夜的大火灾、对手连锁月之书的话，手卡空了，魔法干扰阵发动不了；
+留着的话，丢弃它发动魔法干扰阵，昼夜的大火灾送去墓地 -/
+theorem puzzle37_discard :
+    ((puzzle37 [ookazi] 3000).run [.activate 0 none, .activateSet 0 (some (.monster .mine 0)),
+      .activateSet 0 none [0]]).isNone ∧
+    ((puzzle37 [ookazi] 3000).run [.toBattle, .pass, .pass, .attack 0 none, .pass,
+      .activateSet 0 (some (.monster .mine 0)), .activateSet 0 none [0]]).map
+      (fun s => (s.me.hand.length, s.me.grave.map Card.name)) = some (0, ["昼夜的大火灾"]) := by decide
+
+/-! ## 残局 38：叠返
+
+先攻的第一个回合，自己场上有里侧守备表示的热辣辣弓手（召唤·反转召唤成功时给与对方 500 伤害），
+手卡也是热辣辣弓手；对手盖着叠返。
+
+通常召唤的热辣辣弓手的效果会被叠返无效（热辣辣弓手被破坏）；反转召唤的热辣辣弓手的效果叠返无效不了：
+只有 500，正好。 -/
+
+def puzzle38 (lp : Nat) : State :=
+  State.setup { monsters := [achachaArcher.toMonster .faceDown], hand := [achachaArcher] }
+    { lp, spellTraps := [pullingTheRug.toSet] } (firstTurn := true)
+
+theorem puzzle38_line : (puzzle38 500).isLethal [.changePosition 0, .trigger 0 none, .pass, .pass] = true := by
+  decide
+
+theorem puzzle38_wins : (puzzle38 500).Wins := by decide +kernel
+
+theorem puzzle38_lp501 : ¬ (puzzle38 501).Wins := by decide +kernel
+
+/-- 反转召唤时的效果，叠返不能发动；通常召唤时的效果被叠返无效，那只热辣辣弓手被破坏 -/
+theorem puzzle38_rug :
+    ((puzzle38 500).run [.changePosition 0, .trigger 0 none, .activateSet 0 none]).isNone ∧
+    ((puzzle38 500).run [.summon 0 [], .trigger 0 none, .activateSet 0 none, .pass, .pass]).map
+      (fun s => (s.me.monsters.map (·.pos), s.me.grave.map Card.name, s.opp.lp)) =
+      some ([.faceDown], ["热辣辣弓手"], 500) := by decide
+
+/-! # 第九部分：检索和特殊召唤的魔法卡
+
+星球改造（从卡组把 1 张场地魔法加入手卡）、增援、化石调查、召唤师的技艺（从卡组把 1 只满足条件的怪兽加入手卡）、
+古之规则、磁力召唤圆 LV2、假种子、光子引导（从手卡把 1 只满足条件的怪兽特殊召唤）：
+加入手卡、特殊召唤的是哪一张，效果结算时才选（`.choose`），不满足条件的卡选不了。
+效果特殊召唤不占用通常召唤的次数，落穴也不能响应。 -/
+
+/-! ## 残局 39：星球改造
+
+自己场上有精灵剑士（地属性战士族，1400 攻）和魔法剑士 尼奥（光属性魔法师族，1700 攻），手卡是星球改造；
+卡组里有大地力量（地属性怪兽攻击力上升 500）、草原（战士族、兽战士族攻击力上升 200）、
+暗黑地带（暗属性怪兽攻击力上升 500）和光芒冲击（光属性怪兽攻击力上升 500）。
+对手场上有攻击表示的破坏的石人（地属性岩石族，1500 攻）。
+
+场地魔法对双方的怪兽都有效：拿大地力量的话，精灵剑士变成 1900，破坏的石人也变成 2000，谁都打不过它。
+拿光芒冲击：尼奥变成 2200，打倒破坏的石人（700），精灵剑士直接攻击（1400），2100 正好。
+卡组里只有大地力量的话，干脆不发动它：尼奥打倒破坏的石人（200），精灵剑士直接攻击，1600；只有草原的话 1800。 -/
+
+/-- 卡组里的 4 张场地魔法 -/
+def fieldSpells : List Card := [gaiaPower, sogen, mysticPlasmaZone, luminousSpark]
+
+def puzzle39 (deck : List Card) (lp : Nat) : State :=
+  State.setup { hand := [terraforming], deck, monsters := [celticGuardian.toMonster, neoTheMagicSwordsman.toMonster] }
+    { lp, monsters := [destroyerGolem.toMonster] }
+
+/-- 星球改造结算时选卡组的第 3 张（光芒冲击），发动它，尼奥攻击破坏的石人，精灵剑士直接攻击 -/
+theorem puzzle39_line :
+    (puzzle39 fieldSpells 2100).isLethal [.activate 0 none, .pass, .pass, .choose (some (.deck 3 false)),
+      .activate 0 none, .pass, .pass, .toBattle, .pass, .pass,
+      .attack 1 (some 0), .pass, .pass, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle39_wins : (puzzle39 fieldSpells 2100).Wins := by decide +kernel
+
+theorem puzzle39_lp2101 : ¬ (puzzle39 fieldSpells 2101).Wins := by decide +kernel
+
+theorem puzzle39_gaia_power : (puzzle39 [gaiaPower] 1600).Wins ∧ ¬ (puzzle39 [gaiaPower] 1601).Wins :=
+  ⟨by decide +kernel, by decide +kernel⟩
+
+theorem puzzle39_sogen : (puzzle39 [sogen] 1800).Wins ∧ ¬ (puzzle39 [sogen] 1801).Wins :=
+  ⟨by decide +kernel, by decide +kernel⟩
+
+/-- 星球改造只能拿场地魔法，拿不了怪兽 -/
+theorem puzzle39_no_monster :
+    ((puzzle39 (alexandriteDragon :: fieldSpells) 2100).run
+      [.activate 0 none, .pass, .pass, .choose (some (.deck 0 false))]).isNone := by decide
+
+/-! ## 残局 40：光子引导和神圣防护罩
+
+自己场上有精灵剑士（1400 攻），手卡是光子引导（速攻魔法：从手卡把 1 只 4 星以下的光属性怪兽攻击表示特殊召唤）
+和紫翠玉龙（光属性，2000 攻）；对手盖着神圣防护罩 -反射镜力-。
+
+在主要阶段把紫翠玉龙召唤出来的话，神圣防护罩会把两只一起破坏。光子引导是速攻魔法，战斗阶段也能发动：
+先用精灵剑士攻击，对手发动神圣防护罩的话，再用光子引导特殊召唤紫翠玉龙攻击（2000）；
+对手不发动的话，精灵剑士打进 1400，紫翠玉龙攻击时对手才发动。对手会选少的那个：1400 正好。
+没有光子引导的话 1 点伤害也打不出。 -/
+
+def puzzle40 (hand : List Card) (lp : Nat) : State :=
+  State.setup { hand, monsters := [celticGuardian.toMonster] } { lp, spellTraps := [mirrorForce.toSet] }
+
+/-- 对手对精灵剑士的攻击发动神圣防护罩的话：战斗阶段发动光子引导，特殊召唤紫翠玉龙攻击 -/
+theorem puzzle40_line :
+    (puzzle40 [photonLead, alexandriteDragon] 2000).isLethal [.toBattle, .pass, .pass, .attack 0 none, .pass,
+      .activateSet 0 none, .pass, .pass, .activate 0 none, .pass, .pass, .choose (some (.hand 0 false)),
+      .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle40_wins : (puzzle40 [photonLead, alexandriteDragon] 1400).Wins := by decide +kernel
+
+theorem puzzle40_lp1401 : ¬ (puzzle40 [photonLead, alexandriteDragon] 1401).Wins := by decide +kernel
+
+theorem puzzle40_without : ¬ (puzzle40 [alexandriteDragon] 1).Wins := by decide +kernel
+
+/-! ## 残局 41：召唤师的技艺、古之规则和落穴
+
+手卡是召唤师的技艺（从卡组把 1 只 5 星以上的通常怪兽加入手卡）、古之规则（从手卡把 1 只 5 星以上的通常怪兽特殊召唤）
+和紫翠玉龙（4 星，2000 攻）；卡组里有超传导恐兽（8 星，3300 攻，效果怪兽）和青眼白龙（8 星，3000 攻，通常怪兽）。
+对手盖着落穴（对方通常召唤、反转召唤攻击力 1000 以上的怪兽时，把它破坏）。
+
+召唤师的技艺只能拿青眼白龙（超传导恐兽是效果怪兽），古之规则把它特殊召唤出来，落穴不能响应特殊召唤；
+通常召唤的紫翠玉龙会被落穴破坏：3000 正好。对手没有落穴的话 5000。 -/
+
+def puzzle41 (oppSet : List SetCard) (lp : Nat) : State :=
+  State.setup
+    { hand := [summonersArt, ancientRules, alexandriteDragon], deck := [superConductorTyranno, blueEyesWhiteDragon] }
+    { lp, spellTraps := oppSet }
+
+/-- 召唤师的技艺拿卡组的第 1 张（青眼白龙），古之规则特殊召唤手卡的第 1 张（青眼白龙） -/
+theorem puzzle41_line :
+    (puzzle41 [trapHole.toSet] 3000).isLethal [.activate 0 none, .pass, .pass, .choose (some (.deck 1 false)),
+      .activate 0 none, .pass, .pass, .choose (some (.hand 1 false)), .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle41_wins : (puzzle41 [trapHole.toSet] 3000).Wins := by decide +kernel
+
+theorem puzzle41_lp3001 : ¬ (puzzle41 [trapHole.toSet] 3001).Wins := by decide +kernel
+
+theorem puzzle41_no_trap : (puzzle41 [] 5000).Wins ∧ ¬ (puzzle41 [] 5001).Wins :=
+  ⟨by decide +kernel, by decide +kernel⟩
+
+/-- 召唤师的技艺拿不了超传导恐兽（效果怪兽），古之规则特殊召唤不了紫翠玉龙（4 星） -/
+theorem puzzle41_filters :
+    ((puzzle41 [trapHole.toSet] 3000).run [.activate 0 none, .pass, .pass, .choose (some (.deck 0 false))]).isNone ∧
+    ((puzzle41 [trapHole.toSet] 3000).run [.activate 0 none, .pass, .pass, .choose (some (.deck 1 false)),
+      .activate 0 none, .pass, .pass, .choose (some (.hand 0 false))]).isNone := by decide
+
+/-! # 第十部分：按系列检索和特殊召唤
+
+「从卡组把 1 只「元素英雄」怪兽加入手卡」（E-紧急呼唤）这样按系列（字段）选卡的效果，选的卡必须属于那个系列
+（`Card.series`，按卡牌数据填）。宝石犰狳属于「宝石」系列，但不是「宝石骑士」。 -/
+
+/-! ## 残局 42：E-紧急呼唤和古之规则
+
+自己场上有精灵剑士（1400 攻）和元素英雄 羽翼侠（1000 攻），手卡是 E-紧急呼唤（从卡组把 1 只「元素英雄」怪兽加入手卡）
+和古之规则；卡组里有青眼白龙、元素英雄 金刃侠（7 星，2600 攻，贯穿，效果怪兽）、元素英雄 新宇侠（7 星，2500 攻，通常怪兽）
+和元素英雄 电光侠（4 星，1600 攻）。对手场上有里侧守备表示的睡狮子（守备力 1700）。
+
+对手场上有怪兽，就得先打倒睡狮子才能直接攻击，电光侠的 1600 打不过它。E-紧急呼唤拿新宇侠，古之规则特殊召唤它
+（金刃侠是效果怪兽，古之规则叫不出来；青眼白龙不是元素英雄，E-紧急呼唤拿不了），新宇侠打倒睡狮子，
+精灵剑士和羽翼侠直接攻击：2400 正好。没有古之规则的话，只能拿金刃侠、解放精灵剑士和羽翼侠上级召唤，贯穿只有 900。 -/
+
+/-- 卡组：青眼白龙、元素英雄 金刃侠、元素英雄 新宇侠、元素英雄 电光侠 -/
+def heroDeck : List Card := [blueEyesWhiteDragon, elementalHEROBladedge, elementalHERONeos, elementalHEROSparkman]
+
+def puzzle42 (hand : List Card) (lp : Nat) : State :=
+  State.setup { hand, deck := heroDeck, monsters := [celticGuardian.toMonster, elementalHEROAvian.toMonster] }
+    { lp, monsters := [sleepingLion.toMonster .faceDown] }
+
+/-- E-紧急呼唤拿卡组的第 2 张（新宇侠），古之规则特殊召唤它；新宇侠攻击睡狮子，另外两只直接攻击 -/
+theorem puzzle42_line :
+    (puzzle42 [eEmergencyCall, ancientRules] 2400).isLethal [.activate 0 none, .pass, .pass,
+      .choose (some (.deck 2 false)), .activate 0 none, .pass, .pass, .choose (some (.hand 0 false)),
+      .toBattle, .pass, .pass, .attack 2 (some 0), .pass, .pass, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle42_wins : (puzzle42 [eEmergencyCall, ancientRules] 2400).Wins := by decide +kernel
+
+theorem puzzle42_lp2401 : ¬ (puzzle42 [eEmergencyCall, ancientRules] 2401).Wins := by decide +kernel
+
+theorem puzzle42_bladedge : (puzzle42 [eEmergencyCall] 900).Wins ∧ ¬ (puzzle42 [eEmergencyCall] 901).Wins :=
+  ⟨by decide +kernel, by decide +kernel⟩
+
+/-- E-紧急呼唤拿不了青眼白龙（不是元素英雄） -/
+theorem puzzle42_not_hero :
+    ((puzzle42 [eEmergencyCall, ancientRules] 2400).run
+      [.activate 0 none, .pass, .pass, .choose (some (.deck 0 false))]).isNone := by decide
+
+/-! ## 残局 43：守墓的侦察者
+
+自己场上有里侧守备表示的守墓的侦察者（1200 攻。反转：从卡组把 1 只攻击力 1500 以下的「守墓」怪兽特殊召唤），
+卡组里有守墓的侦察者、青眼白龙和守墓的长枪兵（1500 攻，贯穿）；对手场上有里侧守备表示的埴轮（守备力 500）。
+
+反转召唤守墓的侦察者，效果特殊召唤守墓的长枪兵；长枪兵攻击埴轮，贯穿 1000，侦察者直接攻击 1200：2200 正好。
+反过来让侦察者打倒埴轮、长枪兵直接攻击的话只有 1500。卡组里只有守墓的侦察者的话 1200。 -/
+
+def puzzle43 (deck : List Card) (lp : Nat) : State :=
+  State.setup { deck, monsters := [gravekeepersSpy.toMonster .faceDown] } { lp, monsters := [haniwa.toMonster .faceDown] }
+
+/-- 卡组：守墓的侦察者、青眼白龙、守墓的长枪兵 -/
+def gravekeeperDeck : List Card := [gravekeepersSpy, blueEyesWhiteDragon, gravekeepersSpearSoldier]
+
+/-- 反转召唤，效果特殊召唤卡组的第 2 张（长枪兵）；长枪兵攻击埴轮，侦察者直接攻击 -/
+theorem puzzle43_line :
+    (puzzle43 gravekeeperDeck 2200).isLethal [.changePosition 0, .trigger 0 none, .pass, .pass,
+      .choose (some (.deck 2 false)), .toBattle, .pass, .pass, .attack 1 (some 0), .pass, .pass, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle43_wins : (puzzle43 gravekeeperDeck 2200).Wins := by decide +kernel
+
+theorem puzzle43_lp2201 : ¬ (puzzle43 gravekeeperDeck 2201).Wins := by decide +kernel
+
+theorem puzzle43_spy_only : (puzzle43 [gravekeepersSpy] 1200).Wins ∧ ¬ (puzzle43 [gravekeepersSpy] 1201).Wins :=
+  ⟨by decide +kernel, by decide +kernel⟩
+
+/-! ## 残局 44：宝石犰狳、落穴和叠返
+
+手卡是宝石犰狳（1700 攻；通常召唤成功时，可以从卡组把 1 只「宝石骑士」怪兽加入手卡）和古之规则，
+卡组里有宝石犰狳、宝石骑士·红榴（4 星，1900 攻）和宝石骑士·白晶（7 星，2450 攻，通常怪兽）。
+
+对手什么都没有的话：宝石犰狳拿白晶，古之规则特殊召唤它，1700 + 2450 = 4150。宝石犰狳不是「宝石骑士」，拿不了另一张宝石犰狳。
+对手盖着落穴：落穴破坏宝石犰狳，但宝石犰狳的效果照样结算，拿来的白晶照样能特殊召唤：2450。
+对手盖着叠返：发动效果的话，叠返让它无效并破坏宝石犰狳，什么都拿不到；所以干脆不发动，宝石犰狳直接攻击：1700。 -/
+
+def puzzle44 (oppSet : List SetCard) (lp : Nat) : State :=
+  State.setup { hand := [gemArmadillo, ancientRules], deck := [gemArmadillo, gemKnightGarnet, gemKnightCrystal] }
+    { lp, spellTraps := oppSet }
+
+/-- 对手对宝石犰狳的效果连锁落穴；效果结算时拿卡组的第 2 张（白晶），古之规则特殊召唤它 -/
+theorem puzzle44_line :
+    (puzzle44 [trapHole.toSet] 2450).isLethal [.summon 0 [], .trigger 0 none, .activateSet 0 none, .pass, .pass,
+      .choose (some (.deck 2 false)), .activate 0 none, .pass, .pass, .choose (some (.hand 0 false)),
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle44_trap_hole : (puzzle44 [trapHole.toSet] 2450).Wins ∧ ¬ (puzzle44 [trapHole.toSet] 2451).Wins :=
+  ⟨by decide +kernel, by decide +kernel⟩
+
+theorem puzzle44_no_trap : (puzzle44 [] 4150).Wins ∧ ¬ (puzzle44 [] 4151).Wins :=
+  ⟨by decide +kernel, by decide +kernel⟩
+
+theorem puzzle44_rug : (puzzle44 [pullingTheRug.toSet] 1700).Wins ∧ ¬ (puzzle44 [pullingTheRug.toSet] 1701).Wins :=
+  ⟨by decide +kernel, by decide +kernel⟩
+
+/-- 宝石犰狳拿不了另一张宝石犰狳；对手用叠返的话，宝石犰狳被破坏，什么都没拿到 -/
+theorem puzzle44_filters :
+    ((puzzle44 [] 4150).run [.summon 0 [], .trigger 0 none, .pass, .pass, .choose (some (.deck 0 false))]).isNone ∧
+    ((puzzle44 [pullingTheRug.toSet] 1700).run [.summon 0 [], .trigger 0 none, .activateSet 0 none, .pass, .pass]).map
+      (fun s => (s.me.monsters.length, s.me.hand.map Card.name, s.me.grave.map Card.name)) =
+      some (0, ["古之规则"], ["宝石犰狳"]) := by decide
+
+
+/-! # 第十一部分：按系列选卡，包括魔法陷阱卡
+
+「从卡组把 1 张「卡通」卡加入手卡」（卡通目录）这样的效果，选的不只是怪兽：这个系列的魔法卡、陷阱卡也可以
+（`CardSort.any`）；「1 张装备魔法卡」（名工 虎铁）、「1 张场地魔法卡」（惑星探查车）只选这种魔法卡（`CardSort.spell`），
+「1 张「宝玉」魔法·陷阱卡」（虹之桥梁）只选这个系列的魔法卡和陷阱卡（`CardSort.spellTrap`）。
+系列记在卡上（`Card.series`），魔法陷阱卡也有。 -/
+
+/-! ## 残局 45：卡通目录
+
+手卡是卡通目录（从卡组把 1 张「卡通」卡加入手卡）和强欲之壶，卡组从上到下是卡通鳄鱼（4 星，800 攻，通常怪兽）、
+卡通目录、昼夜的大火灾、昼夜的大火灾（给与对手 800 伤害）。对手什么都没有。
+
+卡通目录本身也是「卡通」卡：先用卡通目录拿另一张卡通目录，再用它拿卡通鳄鱼，卡组只剩两张昼夜的大火灾，
+强欲之壶正好把它们抽上来：800 + 800，再加上卡通鳄鱼直接攻击 800，2400 正好。
+先拿卡通鳄鱼的话，强欲之壶抽到的是卡通目录和一张昼夜的大火灾，卡组里再没有「卡通」卡，抽到的卡通目录发动不了。 -/
+
+/-- 卡组：卡通鳄鱼、卡通目录、昼夜的大火灾、昼夜的大火灾 -/
+def toonDeck : List Card := [toonAlligator, toonTableOfContents, ookazi, ookazi]
+
+def puzzle45 (lp : Nat) : State :=
+  State.setup { hand := [toonTableOfContents, potOfGreed], deck := toonDeck } { lp }
+
+/-- 卡通目录拿卡组的第 1 张（卡通目录），它再拿第 0 张（卡通鳄鱼）；强欲之壶抽两张昼夜的大火灾 -/
+theorem puzzle45_line :
+    (puzzle45 2400).isLethal [.activate 0 none, .pass, .pass, .choose (some (.deck 1 false)),
+      .activate 1 none, .pass, .pass, .choose (some (.deck 0 false)), .activate 0 none, .pass, .pass,
+      .activate 1 none, .pass, .pass, .activate 1 none, .pass, .pass, .summon 0 [], .pass, .pass,
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle45_wins : (puzzle45 2400).Wins := by decide +kernel
+
+theorem puzzle45_lp2401 : ¬ (puzzle45 2401).Wins := by decide +kernel
+
+/-- 卡通目录拿到的卡通目录在手卡里（魔法卡也能拿）；昼夜的大火灾不是「卡通」卡，拿不了 -/
+theorem puzzle45_filters :
+    ((puzzle45 2400).run [.activate 0 none, .pass, .pass, .choose (some (.deck 1 false))]).map
+      (fun s => (s.me.hand.map Card.name, s.me.deck.map Card.name)) =
+      some (["强欲之壶", "卡通目录"], ["卡通鳄鱼", "昼夜的大火灾", "昼夜的大火灾"]) ∧
+    ((puzzle45 2400).run [.activate 0 none, .pass, .pass, .choose (some (.deck 2 false))]).isNone := by decide
+
+/-! ## 残局 46：名工 虎铁
+
+自己场上有里侧守备表示的名工 虎铁（炎属性兽战士族，500 攻。反转：从卡组把 1 张装备魔法卡加入手卡）和精灵剑士
+（地属性战士族，1400 攻）。卡组里有传说之剑（战士族，攻击力上升 300）、魔性之月（兽战士族，攻击力上升 300）、
+昼夜的大火灾和灼热之枪（炎属性，攻击力上升 400）。对手什么都没有。
+
+反转召唤名工 虎铁，拿灼热之枪装备给它：900 + 1400 = 2300 正好。传说之剑装备精灵剑士、魔性之月装备虎铁都只有 2200；
+昼夜的大火灾不是装备魔法，拿不了。 -/
+
+/-- 卡组：传说之剑、魔性之月、昼夜的大火灾、灼热之枪 -/
+def equipDeck : List Card := [legendarySword, mysticalMoon, ookazi, burningSpear]
+
+def puzzle46 (deck : List Card) (lp : Nat) : State :=
+  State.setup { deck, monsters := [ironBlacksmithKotetsu.toMonster .faceDown, celticGuardian.toMonster] } { lp }
+
+/-- 反转召唤，效果拿卡组的第 3 张（灼热之枪），装备给名工 虎铁，两只怪兽直接攻击 -/
+theorem puzzle46_line :
+    (puzzle46 equipDeck 2300).isLethal [.changePosition 0, .trigger 0 none, .pass, .pass,
+      .choose (some (.deck 3 false)), .activate 0 (some (.monster .mine 0)), .pass, .pass,
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass,
+      .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle46_wins : (puzzle46 equipDeck 2300).Wins := by decide +kernel
+
+theorem puzzle46_lp2301 : ¬ (puzzle46 equipDeck 2301).Wins := by decide +kernel
+
+/-- 没有灼热之枪的话 2200 -/
+theorem puzzle46_no_spear :
+    (puzzle46 [legendarySword, mysticalMoon, ookazi] 2200).Wins ∧
+      ¬ (puzzle46 [legendarySword, mysticalMoon, ookazi] 2201).Wins :=
+  ⟨by decide +kernel, by decide +kernel⟩
+
+/-- 名工 虎铁拿不了昼夜的大火灾（通常魔法，不是装备魔法） -/
+theorem puzzle46_not_equip :
+    ((puzzle46 equipDeck 2300).run [.changePosition 0, .trigger 0 none, .pass, .pass,
+      .choose (some (.deck 2 false))]).isNone := by decide
+
+/-! ## 残局 47：惑星探查车
+
+自己场上有惑星探查车（地属性机械族，1000 攻。起动效果：把这张卡解放，从卡组把 1 张场地魔法卡加入手卡）
+和两只魔法剑士 尼奥（光属性，1700 攻），对手场上有攻击表示的双生精灵（地属性，1900 攻）。
+卡组里有大地力量（地属性攻击力上升 500）、酸雨（地属性攻击力下降 500）、昼夜的大火灾和光芒冲击（光属性攻击力上升 500）。
+
+不发动效果的话谁也打不过双生精灵。惑星探查车自己是地属性，但大地力量也让双生精灵变成 2400；
+酸雨让双生精灵变成 1400：300 + 1700 = 2000；光芒冲击让两只魔法剑士 尼奥变成 2200：300 + 2200 = 2500 正好。 -/
+
+/-- 卡组：大地力量、酸雨、昼夜的大火灾、光芒冲击 -/
+def fieldDeck : List Card := [gaiaPower, acidicDownpour, ookazi, luminousSpark]
+
+def puzzle47 (deck : List Card) (lp : Nat) : State :=
+  State.setup { deck, monsters := [planetPathfinder.toMonster, neoTheMagicSwordsman.toMonster,
+    neoTheMagicSwordsman.toMonster] } { lp, monsters := [geminiElf.toMonster] }
+
+/-- 解放惑星探查车（代价是解放自己：`.ignite 0 [0] none`），拿卡组的第 3 张（光芒冲击）发动；
+一只魔法剑士 尼奥攻击双生精灵，另一只直接攻击 -/
+theorem puzzle47_line :
+    (puzzle47 fieldDeck 2500).isLethal [.ignite 0 [0] none, .pass, .pass, .choose (some (.deck 3 false)),
+      .activate 0 none, .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 (some 0), .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by
+  decide
+
+theorem puzzle47_wins : (puzzle47 fieldDeck 2500).Wins := by decide +kernel
+
+theorem puzzle47_lp2501 : ¬ (puzzle47 fieldDeck 2501).Wins := by decide +kernel
+
+set_option maxHeartbeats 400000 in
+/-- 没有光芒冲击的话，酸雨最好：2000；只有大地力量的话一点伤害也给不了 -/
+theorem puzzle47_no_spark :
+    (puzzle47 [gaiaPower, acidicDownpour, ookazi] 2000).Wins ∧
+      ¬ (puzzle47 [gaiaPower, acidicDownpour, ookazi] 2001).Wins ∧ ¬ (puzzle47 [gaiaPower, ookazi] 1).Wins :=
+  ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩
+
+/-- 惑星探查车拿不了昼夜的大火灾（不是场地魔法） -/
+theorem puzzle47_not_field :
+    ((puzzle47 fieldDeck 2500).run [.ignite 0 [0] none, .pass, .pass, .choose (some (.deck 2 false))]).isNone := by
+  decide
+
+/-- **虹之桥梁**（从卡组把 1 张「宝玉」魔法·陷阱卡加入手卡）：卡组里的卡通目录、灼热之枪是魔法卡但不是「宝玉」，
+青眼白龙是怪兽，都拿不了，所以发动不了 -/
+theorem rainbowBridge_needs_crystal :
+    ((State.setup { hand := [rainbowBridge], deck := [toonTableOfContents, burningSpear, blueEyesWhiteDragon] } {}).run
+      [.activate 0 none]).isNone := by decide
+
+
+/-! # 第十二部分：「除了……以外」和按陷阱卡的种类选卡
+
+「从卡组把「子狸 当当」以外的 1 只兽族·2 星怪兽特殊召唤」这样的效果，写在「除了……以外」里的卡名不能选
+（`CardFilter.except`）。「1 张反击陷阱」这样的条件只选这种陷阱卡（`CardSort.trap`）。 -/
+
+/-! ## 残局 48：子狸 当当
+
+自己场上有里侧守备表示的子狸 当当（兽族 2 星，0 攻。反转：从卡组把「子狸 当当」以外的 1 只兽族·2 星怪兽特殊召唤），
+手卡是青眼白龙；卡组里有子狸 当当和巴比伦（兽族 2 星，700 攻）。对手什么都没有。
+
+反转召唤子狸 当当，效果特殊召唤巴比伦，解放它们两只上级召唤青眼白龙：3000 正好。
+效果不能特殊召唤另一只子狸 当当；卡组里只有子狸 当当的话，效果什么也叫不出来，一点伤害也给不了。 -/
+
+def puzzle48 (deck : List Card) (lp : Nat) : State :=
+  State.setup { hand := [blueEyesWhiteDragon], deck, monsters := [babyRaccoonTantan.toMonster .faceDown] } { lp }
+
+/-- 反转召唤，效果特殊召唤卡组的第 1 张（巴比伦）；解放两只上级召唤青眼白龙，直接攻击 -/
+theorem puzzle48_line :
+    (puzzle48 [babyRaccoonTantan, meotoko] 3000).isLethal [.changePosition 0, .trigger 0 none, .pass, .pass,
+      .choose (some (.deck 1 false)), .summon 0 [0, 1], .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle48_wins : (puzzle48 [babyRaccoonTantan, meotoko] 3000).Wins := by decide +kernel
+
+theorem puzzle48_lp3001 : ¬ (puzzle48 [babyRaccoonTantan, meotoko] 3001).Wins := by decide +kernel
+
+/-- 效果特殊召唤不了另一只子狸 当当；卡组里只有子狸 当当的话一点伤害也给不了 -/
+theorem puzzle48_except :
+    ((puzzle48 [babyRaccoonTantan, meotoko] 3000).run [.changePosition 0, .trigger 0 none, .pass, .pass,
+      .choose (some (.deck 0 false))]).isNone ∧ ¬ (puzzle48 [babyRaccoonTantan] 1).Wins :=
+  ⟨by decide, by decide +kernel⟩
+
+/-! ## 残局 49：武器召唤师
+
+自己场上有里侧守备表示的武器召唤师（1600 攻。反转：从卡组把 1 张「守护者」卡加入手卡，
+除了精灵剑士、守城的翼龙、翼龙、冥界的番人、可靠的守护者），手卡是光子引导（从手卡把 1 只光属性 4 星以下的怪兽
+攻击表示特殊召唤）和精灵剑士（1400 攻）；卡组里有精灵剑士、核成守护者（地属性 4 星，1900 攻）、
+金属守护者（5 星，1150 攻）和王室前的守护者（光属性 4 星，1650 攻）。对手什么都没有。
+
+反转召唤武器召唤师，拿王室前的守护者，用光子引导特殊召唤它，再通常召唤手卡的精灵剑士：1600 + 1650 + 1400 = 4650 正好。
+拿攻击力更高的核成守护者的话，只能通常召唤它或者精灵剑士其中一只：3500。卡组里的精灵剑士不能拿。 -/
+
+/-- 卡组：精灵剑士、核成守护者、金属守护者、王室前的守护者 -/
+def guardianDeck : List Card := [celticGuardian, koakiMeiruGuardian, metalGuardian, guardianOfTheThroneRoom]
+
+def puzzle49 (lp : Nat) : State :=
+  State.setup { hand := [photonLead, celticGuardian], monsters := [arsenalSummoner.toMonster .faceDown], deck := guardianDeck }
+    { lp }
+
+/-- 反转召唤，效果拿卡组的第 3 张（王室前的守护者），光子引导特殊召唤它，通常召唤精灵剑士，三只直接攻击 -/
+theorem puzzle49_line :
+    (puzzle49 4650).isLethal [.changePosition 0, .trigger 0 none, .pass, .pass, .choose (some (.deck 3 false)),
+      .activate 0 none, .pass, .pass, .choose (some (.hand 1 false)), .summon 0 [], .pass, .pass,
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass,
+      .attack 2 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle49_wins : (puzzle49 4650).Wins := by decide +kernel
+
+theorem puzzle49_lp4651 : ¬ (puzzle49 4651).Wins := by decide +kernel
+
+/-- 武器召唤师拿不了卡组里的精灵剑士 -/
+theorem puzzle49_except :
+    ((puzzle49 4650).run [.changePosition 0, .trigger 0 none, .pass, .pass,
+      .choose (some (.deck 0 false))]).isNone := by decide
+
+/-- **雷电哥哥**（光属性雷族 4 星。通常召唤成功时，可以从卡组把「雷电哥哥」以外的 1 只雷族·光属性·4 星怪兽加入手卡）：
+卡组里只有另一只雷电哥哥和王室前的守护者（光属性 4 星，但是机械族）的话，效果发动不了 -/
+theorem brohunder_except :
+    ((State.setup { hand := [brohunder], deck := [brohunder, guardianOfTheThroneRoom] } {}).run
+      [.summon 0 [], .trigger 0 none]).isNone := by decide
+
+/-- **按陷阱卡的种类选卡**：「1 张反击陷阱」的条件选得到魔法干扰阵和叠返（反击陷阱），
+选不到神圣防护罩 -反射镜力-（通常陷阱）和活死人的呼声（永续陷阱） -/
+theorem counterTrap_filter :
+    [mirrorForce, magicJammer, pullingTheRug, callOfTheHaunted].map ({ sort := .trap (some .counter) } : CardFilter).matches =
+      [false, true, true, false] := by decide
+
+/-! # 第十三部分：「这个卡名的卡 1 回合只能发动 1 张」
+
+篝火（从卡组把 1 只 4 星以下的炎族怪兽加入手卡）这样的卡，发动过一张，这回合就不能再发动同名卡了
+（`Card.once`）。不过发动被无效的话这次不算，还能再发动同名卡（`State.resolveBody_negated_once`）：
+ygopro 也是这样处理的（`EFFECT_COUNT_CODE_OATH`），官方 Q&A 对「限制魔法・陷阱卡发动次数的效果」也是这样裁定的
+（fid 11730：发动被无效的那一回合还能再发动一次）。怪兽效果的「1 回合只能使用 1 次」不一样，被无效也算用过（`State.used`）。 -/
+
+/-! ## 残局 50：两张篝火
+
+手卡是两张篝火（或者篝火和增援：从卡组把 1 只 4 星以下的战士族怪兽加入手卡）；卡组里有火炎木人18（炎族 4 星，1850 攻）
+和暗魔界的战士 暗黑之剑（战士族 4 星，1800 攻）。对手盖着魔法干扰阵（魔法卡发动时，丢弃 1 张手卡发动，
+那个发动无效并破坏），手卡是青眼白龙。
+
+两张篝火是两次机会：第一张被魔法干扰阵无效的话，这次发动不算，第二张照样能发动，拿到火炎木人18：1850 正好。
+对手不无效第一张的话，第一张就拿到了火炎木人18（这时第二张不能发动了）。
+篝火和增援反而差一些：对手无效篝火，增援只能拿暗黑之剑，1800。 -/
+
+def puzzle50 (hand : List Card) (lp : Nat) : State :=
+  State.setup { hand, deck := [blazingInpachi, darkBlade] }
+    { lp, hand := [blueEyesWhiteDragon], spellTraps := [magicJammer.toSet] }
+
+/-- 发动篝火，对手丢弃青眼白龙发动魔法干扰阵无效它；再发动另一张篝火拿火炎木人18，通常召唤，直接攻击 -/
+theorem puzzle50_line :
+    (puzzle50 [bonfire, bonfire] 1850).isLethal [.activate 0 none, .activateSet 0 none [0], .pass, .pass,
+      .activate 0 none, .pass, .pass, .choose (some (.deck 0 false)), .summon 0 [], .pass, .pass,
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle50_wins : (puzzle50 [bonfire, bonfire] 1850).Wins := by decide +kernel
+
+theorem puzzle50_lp1851 : ¬ (puzzle50 [bonfire, bonfire] 1851).Wins := by decide +kernel
+
+/-- 第一张篝火被无效之后，记下的卡名去掉了，第二张篝火可以发动 -/
+theorem puzzle50_negated :
+    ((puzzle50 [bonfire, bonfire] 1850).run [.activate 0 none, .activateSet 0 none [0], .pass, .pass]).map
+      (fun s => (s.me.locked, s.me.hand.map Card.name, (s.step (.activate 0 none)).isSome)) =
+      some ([], ["篝火"], true) := by decide
+
+/-- 第一张篝火结算了（拿到火炎木人18）的话，篝火这个卡名记着，第二张篝火这回合不能发动 -/
+theorem puzzle50_resolved :
+    ((puzzle50 [bonfire, bonfire] 1850).run [.activate 0 none, .pass, .pass, .choose (some (.deck 0 false))]).map
+      (fun s => (s.me.locked, s.me.hand.map Card.name, (s.step (.activate 0 none)).isSome)) =
+      some (["篝火"], ["篝火", "火炎木人18"], false) := by decide
+
+/-- 篝火和增援只能打出 1800：对手无效篝火，增援拿暗黑之剑 -/
+theorem puzzle50_reinforcement :
+    (puzzle50 [bonfire, reinforcementOfTheArmy] 1800).Wins ∧ ¬ (puzzle50 [bonfire, reinforcementOfTheArmy] 1801).Wins :=
+  ⟨by decide +kernel, by decide +kernel⟩
+
+/-! ## 残局 51：篝火和月之书
+
+手卡是两张篝火，盖着魔法干扰阵；卡组里有火炎木人18（1850 攻）。对手盖着月之书（以场上 1 只表侧表示怪兽为对象，
+那只怪兽变成里侧守备表示）。
+
+发动篝火拿火炎木人18，通常召唤；对手发动月之书的话，丢弃第二张篝火发动魔法干扰阵：1850 正好。
+第二张篝火这回合不能发动，但还能作为魔法干扰阵的代价丢弃。只有一张篝火的话，召唤之后手卡空了，
+魔法干扰阵发动不了，1 点伤害也打不出。 -/
+
+def puzzle51 (hand : List Card) (lp : Nat) : State :=
+  State.setup { hand, deck := [blazingInpachi], spellTraps := [magicJammer.toSet] }
+    { lp, spellTraps := [bookOfMoon.toSet] }
+
+/-- 篝火拿火炎木人18，通常召唤；对手发动月之书，丢弃篝火发动魔法干扰阵；直接攻击 -/
+theorem puzzle51_line :
+    (puzzle51 [bonfire, bonfire] 1850).isLethal [.activate 0 none, .pass, .pass, .choose (some (.deck 0 false)),
+      .summon 1 [], .pass, .activateSet 0 (some (.monster .mine 0)), .activateSet 0 none [0], .pass, .pass,
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle51_wins : (puzzle51 [bonfire, bonfire] 1850).Wins := by decide +kernel
+
+theorem puzzle51_lp1851 : ¬ (puzzle51 [bonfire, bonfire] 1851).Wins := by decide +kernel
+
+theorem puzzle51_one : ¬ (puzzle51 [bonfire] 1).Wins := by decide +kernel
+
+/-! # 第十四部分：按卡名计算的「1 回合 1 次」
+
+「这个卡名的效果 1 回合只能使用 1 次」按卡名记：同名的另一只怪兽、离场之后再回来的这一只，这回合都不能再用这个效果
+（诱发效果是 `TrigAbility.once`，起动效果和诱发即时效果是 `nameOnce`）。只写「1 回合 1 次」的起动效果记在怪兽上，
+离场之后再回来又能发动。 -/
+
+/-! ## 残局 52：两只游击风筝
+
+自己场上有两只游击风筝（恶魔族 4 星，1600 攻。这张卡从场上送去墓地的场合，给与对方 500 伤害。
+「游击风筝」的效果 1 回合只能使用 1 次），手卡是青眼白龙。对手什么都没有。
+
+两只游击风筝先直接攻击（3200），到主要阶段 2 再解放它们两只上级召唤青眼白龙：两只同时送去墓地，效果只有一只能发动，
+500，一共 3700 正好。主要阶段 1 就上级召唤的话，青眼白龙攻击加上 500 只有 3500。
+如果游击风筝没有这个限制，两只的效果都能发动，能打出 4200。 -/
+
+def puzzle52 (kite : Card) (lp : Nat) : State :=
+  State.setup { hand := [blueEyesWhiteDragon], monsters := [kite.toMonster, kite.toMonster] } { lp }
+
+/-- 两只游击风筝直接攻击；主要阶段 2 解放它们上级召唤青眼白龙，发动其中一只的效果，另一只的效果跳过 -/
+theorem puzzle52_line :
+    (puzzle52 guerillaKite 3700).isLethal [.toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass,
+      .attack 1 none, .pass, .pass, .pass, .pass, .toMain2, .summon 0 [0, 1], .trigger 0 none, .pass, .pass,
+      .pass] = true := by decide
+
+theorem puzzle52_wins : (puzzle52 guerillaKite 3700).Wins := by decide +kernel
+
+theorem puzzle52_lp3701 : ¬ (puzzle52 guerillaKite 3701).Wins := by decide +kernel
+
+/-- 第一只游击风筝的效果发动之后，第二只的效果不能发动 -/
+theorem puzzle52_second :
+    ((puzzle52 guerillaKite 3700).run [.summon 0 [0, 1], .trigger 0 none]).map
+      (fun s => (s.pending.length, (s.step (.trigger 0 none)).isSome)) = some (1, false) := by decide
+
+/-- 没有这个限制的话（假想的卡），两只的效果都能发动，能打出 4200 -/
+def unlimitedKite : Card :=
+  { guerillaKite with
+    kind := .monster { level := 4, atk := 1600, dfn := 200, race := .fiend, attr := .fire,
+                       trigger := some { when := .toGrave, effect := .damage 500 0 } } }
+
+theorem puzzle52_unlimited : (puzzle52 unlimitedKite 4200).Wins := by decide +kernel
+
+/-! ## 光子蜥蜴
+
+光子蜥蜴（光属性 3 星。把这张卡解放才能发动。从卡组把 1 只 4 星以下的名字带有「光子」的怪兽加入手卡。
+「光子蜥蜴」的效果 1 回合只能使用 1 次）：自己场上的两只光子蜥蜴只有一只能发动效果；
+用死者苏生把解放了的那只特殊召唤回来，它是一张新的卡（没有用过「1 回合 1 次」），但是效果照样不能发动。
+如果只写「1 回合 1 次」（假想的卡），第二只就能发动。 -/
+
+/-- 自己场上两只光子蜥蜴，手卡是死者苏生，卡组里两只光子蜥蜴 -/
+def lizardField : List Monster := [photonLizard.toMonster, photonLizard.toMonster]
+
+def lizards : State := State.setup { hand := [monsterReborn], monsters := lizardField, deck := [photonLizard, photonLizard] } {}
+
+/-- 第一只光子蜥蜴解放自己检索之后，卡名记了下来，另一只的效果不能发动 -/
+theorem photonLizard_twice :
+    (lizards.run [.ignite 0 [0] none, .pass, .pass, .choose (some (.deck 0 false))]).map
+      (fun s => (s.me.hand.map Card.name, s.used, (s.step (.ignite 0 [0] none)).isSome)) =
+      some (["死者苏生", "光子蜥蜴"], [(.mine, "光子蜥蜴", .ignition)], false) := by decide
+
+/-- 用死者苏生把解放了的光子蜥蜴特殊召唤回来：它没有用过「1 回合 1 次」，但是效果照样不能发动 -/
+theorem photonLizard_reborn :
+    (lizards.run [.ignite 0 [0] none, .pass, .pass, .choose (some (.deck 0 false)),
+      .activate 0 (some (.grave .mine 0)), .pass, .pass]).map
+      (fun s => (s.me.monsters.map Monster.name, s.me.monsters.map Monster.onceUsed, (s.step (.ignite 1 [1] none)).isSome)) =
+      some (["光子蜥蜴", "光子蜥蜴"], [false, false], false) := by decide
+
+/-- 只写「1 回合 1 次」的假想的光子蜥蜴：第二只还能发动 -/
+def softLizard : Card :=
+  { photonLizard with
+    kind := .monster { level := 3, atk := 900, dfn := 1200, race := .dragon, attr := .light,
+                       ignition := some { effect := .trig (.search { series := some "Photon", maxLevel := 4 } false),
+                                          cost := .self, once := true } } }
+
+theorem softLizard_twice :
+    ((State.setup { monsters := [softLizard.toMonster, softLizard.toMonster], deck := [photonLizard, photonLizard] } {}).run
+      [.ignite 0 [0] none, .pass, .pass, .choose (some (.deck 0 false))]).map
+      (fun s => (s.step (.ignite 0 [0] none)).isSome) = some true := by decide
+
+/-! # 第十五部分：融合、同调、超量、连接召唤
+
+额外卡组（`Player.extra`）的怪兽不能通常召唤，要用各自的方法特殊召唤：
+
+* **融合召唤**：用融合（自己的手卡·场上的怪兽作为融合素材）这样的魔法卡，把融合怪兽卡写着的素材送去墓地，
+  从额外卡组融合召唤。素材在结算时选（`.choose (some (.fusion i hs fs d))`：额外卡组的第 `i` 张，
+  第 `hs` 张手卡和第 `fs` 只自己的怪兽作为素材，`d` 为真时守备表示）。
+* **同调召唤**：自己场上表侧表示的 1 只调整和调整以外的怪兽，等级合计等于同调怪兽的等级，送去墓地。
+* **超量召唤**：自己场上表侧表示的、等级相同的怪兽，重叠起来放在超量怪兽下面作为超量素材（不送去墓地）。
+  超量怪兽离场的话，超量素材送去墓地。
+* **连接召唤**：自己场上表侧表示的怪兽送去墓地；连接怪兽可以算作和它的连接标记一样多的素材。连接怪兽总是攻击表示。
+
+同调、超量、连接召唤是 `.extraSummon i ts d z`：额外卡组的第 `i` 张，素材是自己的第 `ts` 只怪兽（编号从小到大），
+放在 `z`（不写的话是主要怪兽区 `.main`；连接怪兽要放在额外怪兽区 `.emz r` 或者有连接标记指着的一格 `.col c`，
+见第十六部分），只能在自己的主要阶段、开放状态下进行，召唤成功之后打开响应窗口。 -/
+
+/-! ## 残局 53：青眼究极龙
+
+手卡是融合和两只青眼白龙，场上有一只青眼白龙（3000 攻），额外卡组是青眼究极龙
+（光属性龙族 12 星，4500 攻。「青眼白龙」＋「青眼白龙」＋「青眼白龙」）。对手 4500 基本分，场上没有怪兽。
+
+场上的青眼白龙直接攻击只有 3000；融合手卡的两只和场上的一只，青眼究极龙直接攻击：4500 正好。 -/
+
+def puzzle53 (lp : Nat) : State :=
+  State.setup { hand := [polymerization, blueEyesWhiteDragon, blueEyesWhiteDragon],
+                monsters := [blueEyesWhiteDragon.toMonster], extra := [blueEyesUltimateDragon] } { lp }
+
+/-- 发动融合；结算时选额外卡组的青眼究极龙，素材是第 0、1 张手卡和自己的第 0 只怪兽，攻击表示；直接攻击 -/
+theorem puzzle53_line :
+    (puzzle53 4500).isLethal [.activate 0 none, .pass, .pass, .choose (some (.fusion 0 [0, 1] [0] false)),
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle53_wins : (puzzle53 4500).Wins := by decide +kernel
+
+theorem puzzle53_lp4501 : ¬ (puzzle53 4501).Wins := by decide +kernel
+
+/-- 融合召唤之后：三只青眼白龙和融合都在墓地 -/
+theorem puzzle53_grave :
+    ((puzzle53 4500).run [.activate 0 none, .pass, .pass, .choose (some (.fusion 0 [0, 1] [0] false))]).map
+      (fun s => (s.me.monsters.map Monster.name, s.me.grave.map Card.name, s.me.extra.length)) =
+      some (["青眼究极龙"], ["青眼白龙", "青眼白龙", "青眼白龙", "融合"], 0) := by decide
+
+/-! ## 残局 54：瞬间融合
+
+自己场上有暗黑骑士 盖亚（2300 攻）和诅咒之龙（2000 攻），手卡是瞬间融合（速攻魔法。从自己场上把融合怪兽卡决定的
+融合素材怪兽送去墓地，把那 1 只融合怪兽从额外卡组融合召唤），额外卡组是龙骑士 盖亚
+（2600 攻。「暗黑骑士 盖亚」＋「诅咒之龙」）。对手 6900 基本分，场上没有怪兽。
+
+两只怪兽先直接攻击（4300），然后在战斗阶段发动瞬间融合：已经攻击过的两只作为素材，龙骑士 盖亚还没有攻击过，
+再直接攻击 2600：6900 正好。融合是通常魔法，战斗阶段发动不了，最多只有 4300。
+（瞬间融合融合召唤的怪兽在结束阶段破坏，不在这个回合的模型里。） -/
+
+def puzzle54 (spell : Card) (lp : Nat) : State :=
+  State.setup { hand := [spell], monsters := [gaiaTheFierceKnight.toMonster, curseOfDragon.toMonster],
+                extra := [gaiaTheDragonChampion] } { lp }
+
+/-- 两只怪兽直接攻击；在战斗阶段发动瞬间融合，素材是自己的第 0、1 只怪兽；龙骑士 盖亚直接攻击 -/
+theorem puzzle54_line :
+    (puzzle54 flashFusion 6900).isLethal [.toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass,
+      .attack 1 none, .pass, .pass, .pass, .pass, .activate 0 none, .pass, .pass,
+      .choose (some (.fusion 0 [] [0, 1] false)), .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle54_wins : (puzzle54 flashFusion 6900).Wins := by decide +kernel
+
+theorem puzzle54_lp6901 : ¬ (puzzle54 flashFusion 6901).Wins := by decide +kernel
+
+/-- 换成融合的话只有 4300 -/
+theorem puzzle54_polymerization : (puzzle54 polymerization 4300).Wins ∧ ¬ (puzzle54 polymerization 4301).Wins := by
+  decide +kernel
+
+/-- 手卡是融合魔法和诅咒之龙，场上是暗黑骑士 盖亚 -/
+def curseInHand (spell : Card) : State :=
+  State.setup { hand := [spell, curseOfDragon], monsters := [gaiaTheFierceKnight.toMonster],
+                extra := [gaiaTheDragonChampion] } {}
+
+/-- 瞬间融合只能用场上的怪兽作为素材：诅咒之龙在手卡的话，瞬间融合发动不了（融合可以） -/
+theorem flashFusion_field_only :
+    ((curseInHand flashFusion).step (.activate 0 none)).isNone ∧
+    ((curseInHand polymerization).step (.activate 0 none)).isSome := by decide
+
+/-- **宝石骑士·仿钻**（「宝石骑士」怪兽＋岩石族怪兽）：素材要一张对一个地满足条件。
+宝石骑士·红榴（炎族）和宝石骑士·小琉（岩石族）可以；红榴和宝石骑士·青玉（水族）不行，两个都是「宝石骑士」但都不是岩石族；
+两只小琉可以；宝石骑士·白晶和岩石巨兵（岩石族）也可以 -/
+theorem zirconia_materials :
+    [[gemKnightGarnet, gemKnightLapis], [gemKnightGarnet, gemKnightSapphire], [gemKnightLapis, gemKnightLapis],
+      [gemKnightCrystal, giantSoldierOfStone]].map (matchMats [{ series := some "Gem-Knight" }, { races := [.rock] }]) =
+      [true, false, true, true] := by decide
+
+/-! ## 残局 55：废铁死亡恶魔
+
+自己场上有游击风筝（调整，4 星，1600 攻。从场上送去墓地的场合，给与对方 500 伤害）和格斗战士 阿提米特（3 星，700 攻），
+额外卡组是废铁死亡恶魔（7 星同调怪兽，2700 攻。调整＋调整以外的怪兽 1 只以上）。对手 3200 基本分，场上没有怪兽。
+
+4 + 3 = 7，同调召唤废铁死亡恶魔：同调素材送去墓地，游击风筝的效果给与 500 伤害，废铁死亡恶魔直接攻击 2700：3200 正好。
+两只先直接攻击（2300）再到主要阶段 2 同调召唤的话，只有 2800。 -/
+
+def puzzle55 (lp : Nat) : State :=
+  State.setup { monsters := [guerillaKite.toMonster, battleWarrior.toMonster], extra := [scrapArchfiend] } { lp }
+
+/-- 同调召唤废铁死亡恶魔，发动游击风筝的效果；直接攻击 -/
+theorem puzzle55_line :
+    (puzzle55 3200).isLethal [.extraSummon 0 [0, 1] false, .trigger 0 none, .pass, .pass,
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle55_wins : (puzzle55 3200).Wins := by decide +kernel
+
+theorem puzzle55_lp3201 : ¬ (puzzle55 3201).Wins := by decide +kernel
+
+/-- 同调召唤的条件：两只都是调整（游击风筝和调整战士，4 + 3 = 7）不行；调整以外的怪兽里侧表示不行；
+等级合计 7 不能同调召唤 6 星的大地之骑士 盖亚骑士；连接怪兽（LAN喙嘴龙）没有等级，不能作为同调素材 -/
+theorem synchro_conditions :
+    ((State.setup { monsters := [guerillaKite.toMonster, tuneWarrior.toMonster], extra := [scrapArchfiend] } {}).step
+      (.extraSummon 0 [0, 1] false)).isNone ∧
+    ((State.setup { monsters := [guerillaKite.toMonster, battleWarrior.toMonster .faceDown], extra := [scrapArchfiend] } {}).step
+      (.extraSummon 0 [0, 1] false)).isNone ∧
+    ((State.setup { monsters := [guerillaKite.toMonster, battleWarrior.toMonster], extra := [gaiaKnightTheForceOfEarth] } {}).step
+      (.extraSummon 0 [0, 1] false)).isNone ∧
+    ((State.setup { monsters := [lANphorhynchus.toMonster, guerillaKite.toMonster], extra := [scrapArchfiend] } {}).step
+      (.extraSummon 0 [0, 1] false)).isNone := by decide
+
+/-! ## 残局 56：宝石骑士·珍珠
+
+自己场上有两只暗魔界的战士 暗黑之剑（4 星，1800 攻），手卡还有一只；额外卡组是宝石骑士·珍珠（阶级 4，2600 攻。4 星怪兽 × 2）。
+对手 1900 基本分，场上有攻击表示的黑魔术师（2500 攻）。
+
+暗黑之剑打不过黑魔术师。场上的两只超量召唤宝石骑士·珍珠，再通常召唤手卡的暗黑之剑：珍珠战斗破坏黑魔术师（100），
+暗黑之剑直接攻击（1800）：1900 正好。（珍珠可以放在主要怪兽区或者任意一个额外怪兽区，求解器每种都要试。） -/
+
+def puzzle56 (lp : Nat) : State :=
+  State.setup { hand := [darkBlade], monsters := [darkBlade.toMonster, darkBlade.toMonster],
+                extra := [gemKnightPearl] }
+    { lp, monsters := [darkMagician.toMonster] }
+
+/-- 超量召唤宝石骑士·珍珠，通常召唤暗黑之剑；珍珠攻击黑魔术师，暗黑之剑直接攻击 -/
+theorem puzzle56_line :
+    (puzzle56 1900).isLethal [.extraSummon 0 [0, 1] false, .pass, .pass, .summon 0 [], .pass, .pass,
+      .toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass,
+      .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle56_wins : (puzzle56 1900).Wins := by decide +kernel
+
+theorem puzzle56_lp1901 : ¬ (puzzle56 1901).Wins := by decide +kernel
+
+/-- 超量素材放在宝石骑士·珍珠下面，不送去墓地；珍珠被黑洞破坏的话，两个超量素材也送去墓地 -/
+theorem xyz_overlay :
+    let s := State.setup { hand := [darkHole], monsters := [darkBlade.toMonster, darkBlade.toMonster],
+                           extra := [gemKnightPearl] } {}
+    (s.run [.extraSummon 0 [0, 1] false, .pass, .pass]).map
+        (fun s => (s.me.monsters.map Monster.name, s.me.monsters.map (·.xyzMats.length), s.me.grave.length)) =
+      some (["宝石骑士·珍珠"], [2], 0) ∧
+    (s.run [.extraSummon 0 [0, 1] false, .pass, .pass, .activate 0 none, .pass, .pass]).map
+        (fun s => (s.me.monsters.length, s.me.grave.map Card.name)) =
+      some (0, ["宝石骑士·珍珠", "暗魔界的战士 暗黑之剑", "暗魔界的战士 暗黑之剑", "黑洞"]) := by decide
+
+/-! ## 残局 57：电影之骑士 盖亚剑士
+
+自己场上有 LAN喙嘴龙（连接 2，1200 攻，在左边的额外怪兽区）和游击风筝（1600 攻），额外卡组是电影之骑士 盖亚剑士
+（连接 3，2600 攻。怪兽 2 只以上）。对手 3300 基本分，场上没有怪兽。
+
+两只怪兽只能算作 2 个素材，但 LAN喙嘴龙可以算作 2 个：LAN喙嘴龙和游击风筝正好能连接召唤盖亚剑士。
+主要阶段 1 连接召唤的话 2600 + 500 = 3100；两只先直接攻击（2800），到主要阶段 2 再连接召唤，游击风筝送去墓地，500：
+3300 正好。（LAN喙嘴龙作为素材离场，左边的额外怪兽区空出来，盖亚剑士放在那里。） -/
+
+def puzzle57 (lp : Nat) : State :=
+  State.setup { monsters := [lANphorhynchus.toMonster (zone := .emz false), guerillaKite.toMonster],
+                extra := [gaiaSaberTheLightningShadow] } { lp }
+
+/-- 两只怪兽直接攻击；主要阶段 2 用它们连接召唤盖亚剑士（放在左边的额外怪兽区），发动游击风筝的效果 -/
+theorem puzzle57_line :
+    (puzzle57 3300).isLethal [.toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass,
+      .attack 1 none, .pass, .pass, .pass, .pass, .toMain2, .extraSummon 0 [0, 1] false (.emz false),
+      .trigger 0 none, .pass, .pass] = true := by decide
+
+theorem puzzle57_wins : (puzzle57 3300).Wins := by decide +kernel
+
+theorem puzzle57_lp3301 : ¬ (puzzle57 3301).Wins := by decide +kernel
+
+/-- 连接召唤的条件：连接怪兽不能守备表示；两只不是连接怪兽的怪兽（格斗战士 阿提米特和游击风筝）只能算作 2 个素材，
+连接召唤不了连接 3；连接怪兽没有等级，不能作为超量素材；连接怪兽不能改变表示形式 -/
+theorem link_conditions :
+    ((puzzle57 3300).step (.extraSummon 0 [0, 1] true (.emz false))).isNone ∧
+    ((State.setup { monsters := [battleWarrior.toMonster, guerillaKite.toMonster], extra := [gaiaSaberTheLightningShadow] } {}).step
+      (.extraSummon 0 [0, 1] false (.emz false))).isNone ∧
+    ((State.setup { monsters := [lANphorhynchus.toMonster, darkBlade.toMonster], extra := [gemKnightPearl] } {}).step
+      (.extraSummon 0 [0, 1] false)).isNone ∧
+    ((State.setup { monsters := [lANphorhynchus.toMonster] } {}).step (.changePosition 0)).isNone := by decide
+
+/-! # 第十六部分：额外怪兽区和连接标记
+
+每一方有 5 个主要怪兽区；两方之间有两个额外怪兽区（`Zone.emz r`：`r` 为假是左边的，为真是右边的，都从回合玩家看。
+左边的在回合玩家的第 1 格、对手的第 3 格的上面，从 0 数起）。
+
+* 从额外卡组特殊召唤的怪兽放在额外怪兽区，或者主要怪兽区：同调、超量、融合怪兽放在主要怪兽区的哪一格都可以，
+  **连接怪兽只能放在有连接标记指着的一格**（`.col c`）；
+* 每一方最多用 1 个额外怪兽区，对方在用的那个不能用；
+* 连接标记（`Arrow`）：主要怪兽区的连接怪兽的左右的连接标记指着旁边的格，额外怪兽区的连接怪兽的左下、下、右下的
+  连接标记指着自己下面的三格，左上、上、右上的指着对方那边的三格（`linkedCols`）；
+* 从墓地特殊召唤的怪兽放在主要怪兽区（连接怪兽也是，不用有连接标记指着）。
+
+（简化：不是连接怪兽的怪兽在主要怪兽区不记格子，相当于事后再定它在哪一格；见 `Basic.lean` 开头。） -/
+
+/-- **连接标记指着哪里**（从各自的控制者看，主要怪兽区从左往右是第 0～4 格）：
+盖亚剑士（⬅⬇➡）在主要怪兽区第 2 格，指着第 1、3 格；在第 0 格只指着第 1 格；
+LAN喙嘴龙（↙↘）在左边的额外怪兽区，指着回合玩家的第 0、2 格；
+流量幽灵（↙⬇↘）在右边的额外怪兽区，指着回合玩家的第 2、3、4 格；对手的流量幽灵在左边的额外怪兽区，
+从对手看那是第 3 格的上面，指着对手的第 2、3、4 格，不指着回合玩家的格 -/
+theorem link_arrows :
+    linkedCols .mine [gaiaSaberTheLightningShadow.toMonster (zone := .col 2)] [] = [1, 3] ∧
+    linkedCols .mine [gaiaSaberTheLightningShadow.toMonster (zone := .col 0)] [] = [1] ∧
+    linkedCols .mine [lANphorhynchus.toMonster (zone := .emz false)] [] = [0, 2] ∧
+    linkedCols .mine [trafficGhost.toMonster (zone := .emz true)] [] = [2, 3, 4] ∧
+    linkedCols .opp [trafficGhost.toMonster (zone := .emz false)] [] = [2, 3, 4] ∧
+    linkedCols .mine [] [trafficGhost.toMonster (zone := .emz false)] = [] := by decide
+
+/-! ## 残局 58：流量幽灵的连接标记
+
+自己场上有流量幽灵（连接 3，1800 攻，↙⬇↘，在左边的额外怪兽区）和游击风筝（1600 攻。从场上送去墓地的场合，
+给与对方 500 伤害），还有这回合特殊召唤的格斗战士 阿提米特和比特机灵（守备表示，这回合不能改变表示形式）。
+额外卡组是电影之骑士 盖亚剑士（连接 3，2600 攻。怪兽 2 只以上）。对手 4900 基本分，场上没有怪兽。
+
+自己已经在用额外怪兽区了，但流量幽灵指着自己的第 0、1、2 格：用主要怪兽区的三只连接召唤盖亚剑士，放在其中一格，
+游击风筝的效果 500，流量幽灵和盖亚剑士直接攻击 4400：4900 正好。
+两只直接攻击只有 3400，到主要阶段 2 再连接召唤也只有 3900；用流量幽灵作为素材的话，盖亚剑士可以放在
+额外怪兽区，但流量幽灵就不能攻击了，最多 4200。 -/
+
+/-- 这回合特殊召唤的守备表示的怪兽（不能攻击，这回合不能改变表示形式） -/
+def thisTurnDefense (c : Card) : Monster := { c.toMonster .defense with summoned := true }
+
+def puzzle58 (lp : Nat) : State :=
+  State.setup { monsters := [trafficGhost.toMonster (zone := .emz false), guerillaKite.toMonster,
+                             thisTurnDefense battleWarrior, thisTurnDefense bitron],
+                extra := [gaiaSaberTheLightningShadow] } { lp }
+
+/-- 用第 1、2、3 只怪兽连接召唤盖亚剑士，放在流量幽灵指着的第 0 格，发动游击风筝的效果；两只直接攻击 -/
+theorem puzzle58_line :
+    (puzzle58 4900).isLethal [.extraSummon 0 [1, 2, 3] false (.col 0), .trigger 0 none, .pass, .pass,
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass,
+      .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle58_wins : (puzzle58 4900).Wins := by decide +kernel
+
+theorem puzzle58_lp4901 : ¬ (puzzle58 4901).Wins := by decide +kernel
+
+/-- 盖亚剑士能放在哪里：流量幽灵指着的第 0、1、2 格可以；第 3、4 格没有连接标记指着，不行；
+左边的额外怪兽区有流量幽灵，自己已经在用额外怪兽区了，右边的也不能用 -/
+theorem puzzle58_zones :
+    [Zone.col 0, .col 1, .col 2, .col 3, .col 4, .emz false, .emz true].map
+      (fun z => ((puzzle58 4900).step (.extraSummon 0 [1, 2, 3] false z)).isSome) =
+      [true, true, true, false, false, false, false] := by decide
+
+/-- 用流量幽灵作为素材的话，它的连接标记就不算了：盖亚剑士只能放在空出来的额外怪兽区 -/
+theorem puzzle58_material_arrows :
+    [Zone.col 0, .col 1, .col 2, .emz false, .emz true].map
+      (fun z => ((puzzle58 4900).step (.extraSummon 0 [0, 1, 2] false z)).isSome) =
+      [false, false, false, true, true] := by decide
+
+/-! ## 残局 59：第 6 只怪兽
+
+这回合已经通常召唤过了，自己的主要怪兽区放满了 5 只这回合特殊召唤的岩石巨兵（守备表示，这回合不能改变表示形式）。
+手卡是融合、暗黑骑士 盖亚和诅咒之龙，额外卡组是龙骑士 盖亚（2600 攻。「暗黑骑士 盖亚」＋「诅咒之龙」）。
+对手 2600 基本分，场上没有怪兽。
+
+主要怪兽区满了，但从额外卡组特殊召唤的怪兽可以放在额外怪兽区：用手卡的两只融合召唤龙骑士 盖亚，直接攻击。 -/
+
+/-- 这回合特殊召唤的守备表示的岩石巨兵 -/
+def stoneThisTurn : Monster := thisTurnDefense giantSoldierOfStone
+
+/-- 主要怪兽区是 5 只这回合特殊召唤的岩石巨兵（再加上 `more`），手卡是融合、暗黑骑士 盖亚和诅咒之龙 -/
+def fullField (more : List Monster) (opp : Player) : State :=
+  State.setup { hand := [polymerization, gaiaTheFierceKnight, curseOfDragon],
+                monsters := [stoneThisTurn, stoneThisTurn, stoneThisTurn, stoneThisTurn, stoneThisTurn] ++ more,
+                extra := [gaiaTheDragonChampion], normalSummoned := true } opp
+
+def puzzle59 (lp : Nat) : State := fullField [] { lp }
+
+/-- 发动融合；结算时选龙骑士 盖亚，素材是第 0、1 张手卡，放在左边的额外怪兽区；直接攻击 -/
+theorem puzzle59_line :
+    (puzzle59 2600).isLethal [.activate 0 none, .pass, .pass, .choose (some (.fusion 0 [0, 1] [] false (.emz false))),
+      .toBattle, .pass, .pass, .attack 5 none, .pass, .pass, .pass, .pass] = true := by decide +kernel
+
+theorem puzzle59_wins : (puzzle59 2600).Wins := by decide +kernel
+
+theorem puzzle59_lp2601 : ¬ (puzzle59 2601).Wins := by decide +kernel
+
+/-- 融合召唤的位置：主要怪兽区满了，不行；左右两个额外怪兽区都可以 -/
+theorem puzzle59_zones :
+    [Zone.main, .emz false, .emz true].map (fun z =>
+      ((puzzle59 2600).run [.activate 0 none, .pass, .pass, .choose (some (.fusion 0 [0, 1] [] false z))]).isSome) =
+      [false, true, true] := by decide +kernel
+
+/-- **每一方最多用 1 个额外怪兽区**：右边的额外怪兽区已经有一只自己的怪兽（LAN喙嘴龙）的话，主要怪兽区满了就不能再
+融合召唤（融合发动不了）；对方在用左边的额外怪兽区的话，只能放在右边的 -/
+theorem emz_limits :
+    ((fullField [lANphorhynchus.toMonster (zone := .emz true)] {}).step (.activate 0 none)).isNone ∧
+    [Zone.emz false, .emz true].map (fun z =>
+      ((fullField [] { monsters := [lANphorhynchus.toMonster (zone := .emz false)] }).run
+        [.activate 0 none, .pass, .pass, .choose (some (.fusion 0 [0, 1] [] false z))]).isSome) =
+      [false, true] := by decide +kernel
+
+/-! # 第十七部分：取除超量素材
+
+超量怪兽的效果的代价常常是「把这张卡 n 个超量素材取除」（`IgnCost.detach`、`QuickAbility.detach`）：
+超量素材不够就不能发动；取除哪几个由发动的一方选（`.ignite 第几只怪兽 [第几个素材] 对象`，
+诱发即时效果是 `.quick 第几只怪兽 对象 [第几个素材]`）；取除的素材送去持有者的墓地，这不是「从场上送去墓地」，
+什么都不诱发。没有「1 回合 1 次」的（手甲射手）只要还有素材就可以一直发动。 -/
+
+/-! ## 残局 60：手甲射手
+
+自己场上有两只恶魔召唤（6 星，2500 攻），额外卡组是手甲射手（阶级 6，2400 攻。6 星怪兽 × 2。
+把这张卡 1 个超量素材取除，选择对方场上 1 只怪兽才能发动：那只怪兽破坏）。
+对手 2400 基本分，场上有攻击表示的青眼白龙（3000 攻）和黑魔术师（2500 攻）。
+
+恶魔召唤打不过青眼白龙，和黑魔术师同归于尽。超量召唤手甲射手，取除 1 个素材破坏青眼白龙，再取除 1 个破坏黑魔术师
+（手甲射手的效果没有「1 回合 1 次」），直接攻击 2400。两个素材都取除之后就不能再发动了。 -/
+
+def puzzle60 (more : List Monster) (lp : Nat) : State :=
+  State.setup { monsters := [summonedSkull.toMonster, summonedSkull.toMonster], extra := [gauntletLauncher] }
+    { lp, monsters := [blueEyesWhiteDragon.toMonster, darkMagician.toMonster] ++ more }
+
+/-- 超量召唤手甲射手；取除 1 个素材破坏青眼白龙，再取除 1 个破坏黑魔术师；直接攻击 -/
+theorem puzzle60_line :
+    (puzzle60 [] 2400).isLethal [.extraSummon 0 [0, 1] false, .pass, .pass,
+      .ignite 0 [0] (some (.monster .opp 0)), .pass, .pass, .ignite 0 [0] (some (.monster .opp 0)), .pass, .pass,
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle60_wins : (puzzle60 [] 2400).Wins := by decide +kernel
+
+theorem puzzle60_lp2401 : ¬ (puzzle60 [] 2401).Wins := by decide +kernel
+
+/-- 取除的超量素材（恶魔召唤）送去自己的墓地，手甲射手留在场上，少了一个素材；两个都取除之后，
+素材没有了，不能再发动 -/
+theorem puzzle60_detach :
+    let s := puzzle60 [giantSoldierOfStone.toMonster .defense] 2400
+    (s.run [.extraSummon 0 [0, 1] false, .pass, .pass, .ignite 0 [0] (some (.monster .opp 0)), .pass, .pass]).map
+        (fun s => (s.me.monsters.map fun m => (m.name, m.xyzMats.length), s.me.grave.map Card.name,
+          s.opp.monsters.map Monster.name)) =
+      some ([("手甲射手", 1)], ["恶魔召唤"], ["黑魔术师", "岩石巨兵"]) ∧
+    ((s.run [.extraSummon 0 [0, 1] false, .pass, .pass, .ignite 0 [0] (some (.monster .opp 0)), .pass, .pass,
+        .ignite 0 [0] (some (.monster .opp 0)), .pass, .pass, .ignite 0 [0] (some (.monster .opp 0))])).isNone := by
+  decide
+
+/-! ## 残局 61：取除哪一个
+
+自己场上有恶魔召唤（2500 攻）和机械巨兵（6 星，1750 攻），手卡是死者苏生，额外卡组是手甲射手。
+对手 4900 基本分，场上有守备表示的岩石巨兵（1300 攻，2000 守）。
+
+超量召唤手甲射手，**取除恶魔召唤**破坏岩石巨兵，再用死者苏生把墓地的恶魔召唤特殊召唤：2400 + 2500 = 4900。
+取除机械巨兵的话，苏生它（或者岩石巨兵）不够；不超量召唤的话，恶魔召唤破坏岩石巨兵，只有机械巨兵的 1750。 -/
+
+def puzzle61 (lp : Nat) : State :=
+  State.setup { hand := [monsterReborn], monsters := [summonedSkull.toMonster, giantMechSoldier.toMonster],
+                extra := [gauntletLauncher] }
+    { lp, monsters := [giantSoldierOfStone.toMonster .defense] }
+
+/-- 超量召唤手甲射手（素材是恶魔召唤、机械巨兵）；取除第 0 个素材（恶魔召唤）破坏岩石巨兵；死者苏生恶魔召唤；
+两只直接攻击 -/
+theorem puzzle61_line :
+    (puzzle61 4900).isLethal [.extraSummon 0 [0, 1] false, .pass, .pass,
+      .ignite 0 [0] (some (.monster .opp 0)), .pass, .pass, .activate 0 (some (.grave .mine 0)), .pass, .pass,
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass,
+      .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle61_wins : (puzzle61 4900).Wins := by decide +kernel
+
+theorem puzzle61_lp4901 : ¬ (puzzle61 4901).Wins := by decide +kernel
+
+/-- 取除第 1 个素材（机械巨兵）的话，就赢不了了 -/
+theorem puzzle61_wrong_material :
+    ∀ t, (puzzle61 4900).run [.extraSummon 0 [0, 1] false, .pass, .pass,
+      .ignite 0 [1] (some (.monster .opp 0)), .pass, .pass] = some t → ¬ t.Wins :=
+  State.no_win_after (by decide +kernel)
+
+/-! ## 残局 62：风纪宫司 祝词
+
+对手场上有风纪宫司 祝词（阶级 6，2700 攻。1 回合 1 次，对方把魔法·陷阱卡发动时，把这张卡 1 个超量素材取除才能发动：
+那个发动无效并破坏），下面有 `n` 个超量素材。自己场上有恶魔召唤（2500 攻），手卡是 `k` 张突进（速攻魔法：
+1 只怪兽的攻击力上升 700）。对手 500 基本分。
+
+恶魔召唤要 + 700 才打得过祝词（3200 - 2700 = 500）。祝词的效果 1 回合 1 次：两张突进的话，第一张被无效，
+第二张就过去了；只有一张的话被无效，赢不了；祝词没有超量素材的话不能发动，一张就够。 -/
+
+def puzzle62 (k n : Nat) : State :=
+  State.setup { hand := List.replicate k rushRecklessly, monsters := [summonedSkull.toMonster] }
+    { lp := 500, monsters := [{ noritoTheMoralLeader.toMonster with
+        xyzMats := List.replicate n (darkMagician, false) }] }
+
+theorem puzzle62_wins : (puzzle62 2 1).Wins := by decide +kernel
+
+theorem puzzle62_one : ¬ (puzzle62 1 1).Wins := by decide +kernel
+
+theorem puzzle62_no_mats : (puzzle62 1 0).Wins := by decide +kernel
+
+/-- 对手用祝词无效第一张突进：取除的超量素材送去对手的墓地，突进被破坏；之后第二张突进祝词不能再无效了 -/
+theorem puzzle62_negate :
+    let s := puzzle62 2 1
+    (s.run [.activate 0 (some (.monster .mine 0)), .quick 0 none [0], .pass, .pass]).map
+        (fun s => (s.opp.monsters.map (·.xyzMats.length), s.opp.grave.map Card.name, s.me.grave.map Card.name,
+          s.me.monsters.map (s.atkOf .mine))) =
+      some ([0], ["黑魔术师"], ["突进"], [2500]) ∧
+    ((s.run [.activate 0 (some (.monster .mine 0)), .quick 0 none [0], .pass, .pass,
+        .activate 0 (some (.monster .mine 0)), .quick 0 none [0]])).isNone := by decide
+
+/-! # 第十八部分：从手卡或卡组特殊召唤
+
+「从手卡或卡组特殊召唤」的效果（`SummonFrom.handOrDeck`）结算时才选拿哪一张：手卡的（`.choose (some (.hand 第几张 守备表示))`）
+和卡组的（`.choose (some (.deck 第几张 守备表示))`）都可以，有可以选的卡就必须选（`State.canChoose_handOrDeck`）。
+只「从手卡」的效果（光子引导）选不到卡组的卡，只「从卡组」的（巨大老鼠）选不到手卡（`State.choiceRef_wrong_zone`）。 -/
+
+/-! ## 残局 63：光子帝王
+
+自己场上有两只念力河童（2 星，400 攻），手卡是光子帝王（8 星，2000 攻。这张卡召唤·反转召唤成功时，
+可以从自己的手卡·卡组把 1 只「光子帝王」特殊召唤），另一张光子帝王在手卡或者卡组里。对手 4000 基本分，场上什么都没有。
+
+两只念力河童直接攻击只有 800。解放它们上级召唤光子帝王，效果把另一张光子帝王特殊召唤：2000 + 2000 = 4000。
+另一张在手卡、在卡组都行。 -/
+
+def puzzle63 (hand deck : List Card) (lp : Nat) : State :=
+  State.setup { hand := photonCaesar :: hand, deck, monsters := [psychicKappa.toMonster, psychicKappa.toMonster] }
+    { lp }
+
+/-- 解放两只念力河童上级召唤光子帝王；发动效果，从卡组特殊召唤另一张；两只直接攻击 -/
+theorem puzzle63_line :
+    (puzzle63 [] [photonCaesar] 4000).isLethal [.summon 0 [0, 1], .trigger 0 none, .pass, .pass,
+      .choose (some (.deck 0 false)), .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass,
+      .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle63_deck : (puzzle63 [] [photonCaesar] 4000).Wins := by decide +kernel
+
+theorem puzzle63_hand : (puzzle63 [photonCaesar] [] 4000).Wins := by decide +kernel
+
+/-- 手卡、卡组各有一张也只能多特殊召唤一只（效果只有通常召唤·反转召唤成功时才诱发） -/
+theorem puzzle63_lp4001 : ¬ (puzzle63 [photonCaesar] [photonCaesar] 4001).Wins := by decide +kernel
+
+/-- 手卡、卡组各有一张时，选手卡的那张，卡组的留着；选卡组的那张，手卡的留着。有可以选的卡时不能不选 -/
+theorem puzzle63_from :
+    let s := puzzle63 [photonCaesar] [photonCaesar] 4000
+    let pre : List Action := [.summon 0 [0, 1], .trigger 0 none, .pass, .pass]
+    let view := fun (t : State) => (t.me.hand.map Card.name, t.me.deck.map Card.name, t.me.monsters.map Monster.name)
+    (s.run (pre ++ [.choose (some (.hand 0 false))])).map view = some ([], ["光子帝王"], ["光子帝王", "光子帝王"]) ∧
+    (s.run (pre ++ [.choose (some (.deck 0 true))])).map view = some (["光子帝王"], [], ["光子帝王", "光子帝王"]) ∧
+    (s.run (pre ++ [.choose none])).isNone := by decide
+
+/-! ## 残局 64：网络小龙拿哪一张
+
+手卡是网络小龙（3 星，1400 攻。这张卡召唤成功时才能发动：从手卡·卡组把 1 只 2 星以下的通常怪兽守备表示特殊召唤）、
+光子引导（速攻魔法：从手卡把 1 只 4 星以下的光属性怪兽攻击表示特殊召唤）和神圣球体（光属性 2 星通常怪兽，500 攻），
+卡组里还有一张神圣球体，额外卡组是电影之骑士 盖亚剑士（LINK-3，2600 攻，怪兽 2 只以上）。对手 2600 基本分，场上什么都没有。
+
+要凑齐 3 只怪兽连接召唤盖亚剑士。通常召唤网络小龙，效果**从卡组**拿神圣球体，光子引导再把手卡的神圣球体特殊召唤，
+三只作为素材连接召唤盖亚剑士，直接攻击 2600。网络小龙拿了手卡的神圣球体的话，光子引导就没有可以特殊召唤的怪兽了：
+只有两只怪兽，守备表示的神圣球体不能攻击，最多 1400。卡组里没有神圣球体的话，网络小龙的效果没有可以选的卡，
+同样只有两只（1400 + 500）。 -/
+
+def puzzle64 (deck : List Card) (lp : Nat) : State :=
+  State.setup { hand := [draconnet, photonLead, mysticalShineBall], deck,
+                extra := [gaiaSaberTheLightningShadow] }
+    { lp }
+
+/-- 通常召唤网络小龙；发动效果，从卡组把神圣球体守备表示特殊召唤；光子引导把手卡的神圣球体攻击表示特殊召唤；
+连接召唤盖亚剑士（放在左边的额外怪兽区）；直接攻击 -/
+theorem puzzle64_line :
+    (puzzle64 [mysticalShineBall] 2600).isLethal [.summon 0 [], .trigger 0 none, .pass, .pass,
+      .choose (some (.deck 0 true)), .activate 0 none, .pass, .pass, .choose (some (.hand 0 false)),
+      .extraSummon 0 [0, 1, 2] false (.emz false), .pass, .pass,
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle64_wins : (puzzle64 [mysticalShineBall] 2600).Wins := by decide +kernel
+
+theorem puzzle64_lp2601 : ¬ (puzzle64 [mysticalShineBall] 2601).Wins := by decide +kernel
+
+theorem puzzle64_empty_deck : ¬ (puzzle64 [] 2600).Wins := by decide +kernel
+
+/-- 网络小龙拿了手卡的神圣球体：卡组的那张还在，可是光子引导不能发动了（它只能从手卡特殊召唤） -/
+theorem puzzle64_wrong_choice_state :
+    ((puzzle64 [mysticalShineBall] 2600).run [.summon 0 [], .trigger 0 none, .pass, .pass,
+      .choose (some (.hand 1 true))]).map (fun t => (t.me.hand.map Card.name, t.me.deck.map Card.name,
+        t.me.monsters.map Monster.name, (t.step (.activate 0 none)).isNone)) =
+      some (["光子引导"], ["神圣球体"], ["网络小龙", "神圣球体"], true) := by decide
+
+/-- 这样就赢不了了 -/
+theorem puzzle64_wrong_choice :
+    ∀ t, (puzzle64 [mysticalShineBall] 2600).run [.summon 0 [], .trigger 0 none, .pass, .pass,
+      .choose (some (.hand 1 true))] = some t → ¬ t.Wins :=
+  State.no_win_after (by decide +kernel)
+
+/-! ## 残局 65：紧急瞬间移动
+
+自己场上有黑魔术师（2500 攻），手卡是紧急瞬间移动（速攻魔法：从手卡·卡组把 1 只 3 星以下的念动力族怪兽特殊召唤，
+结束阶段除外），卡组（或者手卡）里有被星杯所选中者（念动力族 3 星通常怪兽，1600 攻）。
+对手 1600 基本分，盖着神圣防护罩 -反射镜力-（对方怪兽攻击宣言时：对方场上攻击表示的怪兽全部破坏）。
+
+主要阶段就特殊召唤的话，第一次攻击宣言时反射镜力把两只一起破坏。先用黑魔术师攻击：对手用反射镜力的话，
+**战斗阶段**再发动紧急瞬间移动（速攻魔法），特殊召唤的被星杯所选中者还没有攻击过，直接攻击 1600；
+对手不用的话黑魔术师就造成 2500。 -/
+
+def puzzle65 (hand deck : List Card) (lp : Nat) : State :=
+  State.setup { hand := emergencyTeleport :: hand, deck, monsters := [darkMagician.toMonster] }
+    { lp, spellTraps := [mirrorForce.toSet] }
+
+/-- 黑魔术师攻击宣言；对手发动反射镜力，黑魔术师被破坏；战斗阶段发动紧急瞬间移动，
+从卡组特殊召唤被星杯所选中者；直接攻击 -/
+theorem puzzle65_line :
+    (puzzle65 [] [chosenByTheWorldChalice] 1600).isLethal [.toBattle, .pass, .pass, .attack 0 none,
+      .pass, .activateSet 0 none, .pass, .pass,
+      .activate 0 none, .pass, .pass, .choose (some (.deck 0 false)),
+      .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle65_deck : (puzzle65 [] [chosenByTheWorldChalice] 1600).Wins := by decide +kernel
+
+theorem puzzle65_hand : (puzzle65 [chosenByTheWorldChalice] [] 1600).Wins := by decide +kernel
+
+theorem puzzle65_lp1601 : ¬ (puzzle65 [] [chosenByTheWorldChalice] 1601).Wins := by decide +kernel
+
+/-- 主要阶段就发动紧急瞬间移动的话赢不了 -/
+theorem puzzle65_main_phase :
+    ∀ t, (puzzle65 [] [chosenByTheWorldChalice] 1600).run [.activate 0 none, .pass, .pass,
+      .choose (some (.deck 0 false))] = some t → ¬ t.Wins :=
+  State.no_win_after (by decide +kernel)
+
+/-! # 第十九部分：从卡组或墓地、手卡或墓地特殊召唤
+
+「从卡组或墓地」（`SummonFrom.deckOrGrave`）、「从手卡或墓地」（`SummonFrom.handOrGrave`）特殊召唤的效果
+结算时还可以选自己墓地的怪兽（`.choose (some (.gy 第几张 守备表示))`，`State.choiceRef_gy`），选的是**那时**墓地里的卡；
+没写「墓地」的效果选不到墓地的卡，「从卡组或墓地」选不到手卡，「从手卡或墓地」选不到卡组（`State.choiceRef_grave_zone`）。
+墓地的卡不算在回合长度的预算里，所以会从墓地特殊召唤的诱发效果只收录「这张卡通常召唤成功时」的
+（`State.fires_grave_normalSummon`）：一回合只能通常召唤一次，特殊召唤的同名怪兽不会再诱发。 -/
+
+/-! ## 残局 66：迅捷河狸留一只给死者苏生
+
+手卡是迅捷河狸（2 星，400 攻。这张卡召唤成功时才能发动：从自己的卡组·墓地选 1 只 3 星以下的「迅捷」怪兽特殊召唤）
+和死者苏生，卡组和墓地里各有一只迅捷河狸。对手 1200 基本分，场上什么都没有。
+
+要三只迅捷河狸一起直接攻击。通常召唤迅捷河狸，效果**从卡组**拿另一只，墓地的那只留给死者苏生。
+效果拿了墓地的那只的话，死者苏生就没有对象了（对手的墓地也是空的），只有两只（800）。
+第二只迅捷河狸在手卡的话也不行：效果不能从手卡特殊召唤。 -/
+
+def puzzle66 (hand deck grave : List Card) (lp : Nat) : State :=
+  State.setup { hand := nimbleBeaver :: hand, deck, grave } { lp }
+
+/-- 通常召唤迅捷河狸；发动效果，从卡组特殊召唤另一只；死者苏生把墓地的那只特殊召唤；三只直接攻击 -/
+theorem puzzle66_line :
+    (puzzle66 [monsterReborn] [nimbleBeaver] [nimbleBeaver] 1200).isLethal [.summon 0 [], .trigger 0 none,
+      .pass, .pass, .choose (some (.deck 0 false)), .activate 0 (some (.grave .mine 0)), .pass, .pass,
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass,
+      .attack 1 none, .pass, .pass, .pass, .pass, .attack 2 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle66_wins : (puzzle66 [monsterReborn] [nimbleBeaver] [nimbleBeaver] 1200).Wins := by decide +kernel
+
+theorem puzzle66_lp1201 : ¬ (puzzle66 [monsterReborn] [nimbleBeaver] [nimbleBeaver] 1201).Wins := by
+  decide +kernel
+
+/-- 第二只在手卡的话赢不了：效果只能从卡组、墓地特殊召唤 -/
+theorem puzzle66_not_hand : ¬ (puzzle66 [monsterReborn, nimbleBeaver] [] [nimbleBeaver] 1200).Wins := by
+  decide +kernel
+
+/-- 效果拿了墓地的那只：卡组的那只还在，可是死者苏生没有对象了 -/
+theorem puzzle66_wrong_choice_state :
+    ((puzzle66 [monsterReborn] [nimbleBeaver] [nimbleBeaver] 1200).run [.summon 0 [], .trigger 0 none, .pass, .pass,
+      .choose (some (.gy 0 false))]).map (fun t => (t.me.deck.map Card.name, t.me.grave.map Card.name,
+        t.me.monsters.map Monster.name, (t.step (.activate 0 (some (.grave .mine 0)))).isNone)) =
+      some (["迅捷河狸"], [], ["迅捷河狸", "迅捷河狸"], true) := by decide
+
+/-- 这样就赢不了了 -/
+theorem puzzle66_wrong_choice :
+    ∀ t, (puzzle66 [monsterReborn] [nimbleBeaver] [nimbleBeaver] 1200).run [.summon 0 [], .trigger 0 none,
+      .pass, .pass, .choose (some (.gy 0 false))] = some t → ¬ t.Wins :=
+  State.no_win_after (by decide +kernel)
+
+/-! ## 残局 67：黑魔术的帷幕
+
+手卡是黑魔术的帷幕（通常魔法：支付 1000 基本分才能发动。从自己的手卡·墓地选 1 只魔法师族·暗属性怪兽特殊召唤）
+和黑魔族的幕帘（暗属性魔法师族 2 星通常怪兽，600 攻），墓地里有青眼白龙和黑魔术师（2500 攻）。
+对手 3100 基本分，场上什么都没有。
+
+帷幕从**墓地**叫出黑魔术师，手卡的黑魔族的幕帘留着通常召唤：2500 + 600 = 3100。
+帷幕叫了手卡的幕帘的话只有 600。墓地的青眼白龙是光属性龙族，帷幕选不到。 -/
+
+def puzzle67 (lp : Nat) : State :=
+  State.setup { hand := [darkMagicVeil, curtainOfTheDarkOnes], grave := [blueEyesWhiteDragon, darkMagician] }
+    { lp }
+
+/-- 发动黑魔术的帷幕，从墓地把黑魔术师特殊召唤；通常召唤黑魔族的幕帘；两只直接攻击 -/
+theorem puzzle67_line :
+    (puzzle67 3100).isLethal [.activate 0 none, .pass, .pass, .choose (some (.gy 1 false)), .summon 0 [],
+      .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass,
+      .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle67_wins : (puzzle67 3100).Wins := by decide +kernel
+
+theorem puzzle67_lp3101 : ¬ (puzzle67 3101).Wins := by decide +kernel
+
+/-- 发动时支付 1000 基本分；墓地的青眼白龙选不到；选了黑魔术师的话它离开墓地，帷幕结算之后才送去墓地 -/
+theorem puzzle67_choices :
+    let pre : List Action := [.activate 0 none, .pass, .pass]
+    ((puzzle67 3100).run pre).map (fun t => t.me.lp) = some 7000 ∧
+    ((puzzle67 3100).run (pre ++ [.choose (some (.gy 0 false))])).isNone ∧
+    ((puzzle67 3100).run (pre ++ [.choose (some (.gy 1 false))])).map
+      (fun t => (t.me.hand.map Card.name, t.me.grave.map Card.name, t.me.monsters.map Monster.name)) =
+      some (["黑魔族的幕帘"], ["青眼白龙", "黑魔术的帷幕"], ["黑魔术师"]) := by decide
+
+/-- 帷幕叫了手卡的幕帘的话赢不了 -/
+theorem puzzle67_wrong_choice :
+    ∀ t, (puzzle67 3100).run [.activate 0 none, .pass, .pass, .choose (some (.hand 0 false))] = some t →
+      ¬ t.Wins :=
+  State.no_win_after (by decide +kernel)
+
+/-! ## 残局 68：加把劲枪兵凑连接素材
+
+自己场上有两只念力河童（2 星，400 攻），手卡是加把劲枪兵（5 星，1000 攻。这张卡召唤成功时，
+可以从自己的手卡·墓地选 1 只「加把劲枪兵」表侧守备表示特殊召唤），另一只加把劲枪兵在墓地（或者手卡）里，
+额外卡组是电影之骑士 盖亚剑士（LINK-3，2600 攻，怪兽 2 只以上）。对手 2600 基本分，场上什么都没有。
+
+解放一只念力河童上级召唤加把劲枪兵，效果把另一只守备表示特殊召唤（只能守备表示），
+三只怪兽作为素材连接召唤盖亚剑士，直接攻击 2600。不用效果的话最多 1000 + 400。
+另一只在墓地、在手卡都行，在卡组的话叫不出来。 -/
+
+def puzzle68 (hand deck grave : List Card) (lp : Nat) : State :=
+  State.setup { hand := ganbaraLancer :: hand, deck, grave, monsters := [psychicKappa.toMonster, psychicKappa.toMonster],
+                extra := [gaiaSaberTheLightningShadow] }
+    { lp }
+
+/-- 解放一只念力河童上级召唤加把劲枪兵；发动效果，从墓地把另一只守备表示特殊召唤；三只怪兽连接召唤盖亚剑士；直接攻击 -/
+theorem puzzle68_line :
+    (puzzle68 [] [] [ganbaraLancer] 2600).isLethal [.summon 0 [0], .trigger 0 none, .pass, .pass,
+      .choose (some (.gy 0 true)), .extraSummon 0 [0, 1, 2] false (.emz false), .pass, .pass,
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle68_grave : (puzzle68 [] [] [ganbaraLancer] 2600).Wins := by decide +kernel
+
+theorem puzzle68_hand : (puzzle68 [ganbaraLancer] [] [] 2600).Wins := by decide +kernel
+
+/-- 另一只在卡组的话赢不了：效果只能从手卡、墓地特殊召唤 -/
+theorem puzzle68_deck : ¬ (puzzle68 [] [ganbaraLancer] [] 2600).Wins := by decide +kernel
+
+theorem puzzle68_lp2601 : ¬ (puzzle68 [] [] [ganbaraLancer] 2601).Wins := by decide +kernel
+
+/-- 效果只能守备表示特殊召唤 -/
+theorem puzzle68_defense :
+    ((puzzle68 [] [] [ganbaraLancer] 2600).run [.summon 0 [0], .trigger 0 none, .pass, .pass,
+      .choose (some (.gy 0 false))]).isNone := by decide
+
+/-! # 第二十部分：从卡组或墓地检索，破坏之剑士
+
+「从卡组或墓地加入手卡」的检索（龙破坏之证：`Effect.search` 的 `fromGrave`）结算时还可以选自己墓地的卡
+（`.choose (some (.gy 第几张 false))`，`State.choiceRef_search_gy`），不过墓地里只能选怪兽卡：
+墓地的卡不算在回合长度的预算里，从墓地加入手卡会让预算增加，魔法陷阱卡在手卡里比怪兽卡多算 4，
+发动魔法卡减少的预算才够付这一环（见 `TurnBound.lean`）。
+
+破坏之剑士（7 星，2600 攻）：对方场上表侧表示的和对方墓地里的龙族怪兽每有 1 只，攻击力上升 500
+（`MonsterSpec.atkPer`，`State.atkOf_atkPer`）。攻击里侧表示的怪兽时先翻开再计算伤害，
+翻开的是龙族怪兽的话，伤害计算时它已经算进去了。 -/
+
+/-! ## 残局 69：龙破坏之证该拿哪一只
+
+手卡是龙破坏之证（通常魔法：从自己的卡组·墓地选 1 只「破坏之剑士」加入手卡）和死者苏生，
+卡组和墓地里各有一只破坏之剑士。自己场上有两只这回合特殊召唤的念力河童（守备表示，不能攻击，也不能改变表示形式）。
+对手 7200 基本分，场上什么都没有，墓地里有两只青眼白龙。
+
+龙破坏之证**从卡组**拿破坏之剑士，解放两只念力河童上级召唤；死者苏生把墓地的那只特殊召唤。
+对手墓地里有两只龙族怪兽，两只破坏之剑士都是 3600：7200。
+龙破坏之证拿了墓地的那只的话，死者苏生只能叫对手的青眼白龙（3000），对手墓地只剩一只龙族怪兽，
+破坏之剑士只有 3100：6100。两只都在墓地也行（龙破坏之证拿一只，死者苏生叫另一只）；两只都在卡组就不行。 -/
+
+def puzzle69 (deck grave : List Card) (lp : Nat) : State :=
+  let kappa : Monster := { psychicKappa.toMonster .defense with summoned := true }
+  State.setup { hand := [emblemOfDragonDestroyer, monsterReborn], deck, grave, monsters := [kappa, kappa] }
+    { lp, grave := [blueEyesWhiteDragon, blueEyesWhiteDragon] }
+
+/-- 发动龙破坏之证，从卡组拿破坏之剑士；死者苏生把墓地的破坏之剑士特殊召唤；解放两只念力河童上级召唤手卡的那只；
+两只直接攻击 -/
+theorem puzzle69_line :
+    (puzzle69 [busterBlader] [busterBlader] 7200).isLethal [.activate 0 none, .pass, .pass,
+      .choose (some (.deck 0 false)), .activate 0 (some (.grave .mine 0)), .pass, .pass, .summon 0 [0, 1],
+      .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass,
+      .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+/-- 两只破坏之剑士都是 2600 + 2 × 500 -/
+theorem puzzle69_atk :
+    ((puzzle69 [busterBlader] [busterBlader] 7200).run [.activate 0 none, .pass, .pass,
+      .choose (some (.deck 0 false)), .activate 0 (some (.grave .mine 0)), .pass, .pass, .summon 0 [0, 1],
+      .pass, .pass]).map (fun t => t.me.monsters.map (t.atkOf .mine)) = some [3600, 3600] := by decide
+
+theorem puzzle69_wins : (puzzle69 [busterBlader] [busterBlader] 7200).Wins := by decide +kernel
+
+theorem puzzle69_lp7201 : ¬ (puzzle69 [busterBlader] [busterBlader] 7201).Wins := by decide +kernel
+
+/-- 两只都在墓地也行：龙破坏之证从墓地拿一只 -/
+theorem puzzle69_both_grave : (puzzle69 [] [busterBlader, busterBlader] 7200).Wins := by decide +kernel
+
+/-- 两只都在卡组就不行：死者苏生没有破坏之剑士可以叫 -/
+theorem puzzle69_both_deck : ¬ (puzzle69 [busterBlader, busterBlader] [] 7200).Wins := by decide +kernel
+
+/-- 龙破坏之证拿了墓地的那只，死者苏生叫对手的青眼白龙：青眼白龙 3000，破坏之剑士只有 3100 -/
+theorem puzzle69_wrong_state :
+    ((puzzle69 [busterBlader] [busterBlader] 7200).run [.activate 0 none, .pass, .pass,
+      .choose (some (.gy 0 false)), .activate 0 (some (.grave .opp 0)), .pass, .pass, .summon 0 [0, 1],
+      .pass, .pass]).map (fun t => (t.me.monsters.map Monster.name, t.me.monsters.map (t.atkOf .mine))) =
+      some (["青眼白龙", "破坏之剑士"], [3000, 3100]) := by decide
+
+/-- 龙破坏之证拿了墓地的那只就赢不了了 -/
+theorem puzzle69_wrong_choice :
+    ∀ t, (puzzle69 [busterBlader] [busterBlader] 7200).run [.activate 0 none, .pass, .pass,
+      .choose (some (.gy 0 false))] = some t → ¬ t.Wins :=
+  State.no_win_after (by decide +kernel)
+
+/-- 墓地里的魔法卡（另一张死者苏生）选不到，只能选怪兽卡 -/
+theorem puzzle69_no_spell :
+    ((puzzle69 [] [monsterReborn, busterBlader] 7200).run [.activate 0 none, .pass, .pass,
+      .choose (some (.gy 0 false))]).isNone ∧
+    ((puzzle69 [] [monsterReborn, busterBlader] 7200).run [.activate 0 none, .pass, .pass,
+      .choose (some (.gy 1 false))]).map (fun t => (t.me.hand.map Card.name, t.me.grave.map Card.name)) =
+      some (["死者苏生", "破坏之剑士"], ["死者苏生", "龙破坏之证"]) := by decide
+
+/-! ## 残局 70：破坏之剑士打里侧的龙
+
+自己场上有破坏之剑士和念力河童（400 攻），对手场上有一只里侧守备表示的钻石龙（7 星龙族，守备力 2800），400 基本分。
+
+破坏之剑士攻击里侧的钻石龙：先翻开，这时它是对方场上表侧表示的龙族怪兽，破坏之剑士 3100，钻石龙被破坏；
+对手场上没有怪兽了，念力河童直接攻击 400。念力河童先攻击的话被弹回来（自己受到 2400 的伤害），
+破坏之剑士再破坏钻石龙也没有用了。 -/
+
+def puzzle70 (lp : Nat) : State :=
+  State.setup { monsters := [busterBlader.toMonster, psychicKappa.toMonster] }
+    { lp, monsters := [hyozanryu.toMonster .faceDown] }
+
+/-- 破坏之剑士攻击钻石龙；念力河童直接攻击 -/
+theorem puzzle70_line :
+    (puzzle70 400).isLethal [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass,
+      .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+/-- 翻开之后才算龙族怪兽：破坏之剑士 3100，钻石龙被破坏、送去墓地（在墓地里也算），自己不受伤害 -/
+theorem puzzle70_flip :
+    ((puzzle70 400).run [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass]).map
+      (fun t => (t.me.lp, t.opp.monsters.length, t.opp.grave.map Card.name, t.me.monsters.map (t.atkOf .mine))) =
+      some (8000, 0, ["钻石龙"], [3100, 400]) := by decide
+
+theorem puzzle70_wins : (puzzle70 400).Wins := by decide +kernel
+
+theorem puzzle70_lp401 : ¬ (puzzle70 401).Wins := by decide +kernel
+
+/-- 念力河童先攻击就赢不了了 -/
+theorem puzzle70_wrong_order :
+    ∀ t, (puzzle70 400).run [.toBattle, .pass, .pass, .attack 1 (some 0), .pass, .pass, .pass, .pass] = some t →
+      ¬ t.Wins :=
+  State.no_win_after (by decide +kernel)
+
+/-! # 第二十一部分：以墓地的卡为对象加入手卡（魔法石采掘、魔法再生）
+
+「以自己墓地 1 张……为对象，加入手卡」（`Effect.recover`）：发动时选对象（`.activate 第几张 (some (.grave .mine 第几张))`），
+结算时那张卡还在墓地里的话加入手卡（`State.resolve_recover`）。魔法石采掘「丢弃 2 张手卡，然后以自己墓地 1 张魔法卡为对象」、
+魔法再生「从手卡把 2 张魔法卡送去墓地，然后……」**先支付代价再选对象**（`State.targetState_recover`）：
+作为代价丢弃的卡已经在墓地里了（接在原来的墓地后面），可以选它们；不过支付代价之前墓地里就要有可以选的卡
+（官方的补充说明，`State.recover_needs_target`）。丢弃的手卡在动作里写成编号的列表
+（发动的卡离开手卡之后的编号，从小到大：`.activate 0 t [0, 1]`）。
+
+墓地的卡不算在回合长度的预算里，把魔法陷阱卡加入手卡会让预算增加 30，比发动一张魔法卡减少的还多：
+所以能把魔法陷阱卡从墓地加入手卡的卡都要有丢弃手卡的代价（`CardKind.effect?`、`Card.effect?_recover_cost`），
+不然两张这样的卡可以互相加入手卡，一回合永远不结束（见 `TurnBound.lean`）。这里收录的魔法石采掘、魔法再生都有。
+只能选怪兽卡的（死者转生、战士生还）和以前从墓地加入手卡的效果一样（+26）。 -/
+
+/-! ## 残局 71：先丢弃，再选对象
+
+手卡是魔法石采掘、死者苏生和青眼白龙，墓地里只有一张火球（500 伤害）。对手 3000 基本分，场上什么都没有。
+
+青眼白龙（8 星）没有祭品不能通常召唤，死者苏生没有能叫的怪兽；魔法石采掘以火球为对象的话只有 500。
+但是魔法石采掘先丢弃 2 张手卡：把死者苏生和青眼白龙丢弃，**然后**再选对象，可以选刚丢弃的死者苏生；
+死者苏生把墓地的青眼白龙特殊召唤，直接攻击 3000。
+
+火球不能少：支付代价之前墓地里就要有魔法卡（官方的补充说明）。墓地是空的话魔法石采掘不能发动，
+1 点伤害也打不出。 -/
+
+def puzzle71 (grave hand : List Card) (lp : Nat) : State :=
+  State.setup { hand := magicalStoneExcavation :: hand, grave } { lp }
+
+/-- 魔法石采掘丢弃死者苏生和青眼白龙，以墓地第 1 张（死者苏生）为对象；死者苏生叫青眼白龙；直接攻击 -/
+theorem puzzle71_line :
+    (puzzle71 [hinotama] [monsterReborn, blueEyesWhiteDragon] 3000).isLethal
+      [.activate 0 (some (.grave .mine 1)) [0, 1], .pass, .pass, .activate 0 (some (.grave .mine 1)), .pass, .pass,
+        .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+/-- 发动之前墓地里只有火球；支付代价之后丢弃的两张卡接在后面，选得到死者苏生。结算之后死者苏生回到手卡，
+魔法石采掘送去墓地 -/
+theorem puzzle71_cost_first :
+    ((puzzle71 [hinotama] [monsterReborn, blueEyesWhiteDragon] 3000).run
+      [.activate 0 (some (.grave .mine 1)) [0, 1]]).map
+      (fun t => (t.me.hand.map Card.name, t.me.grave.map Card.name)) = some ([], ["火球", "死者苏生", "青眼白龙"]) ∧
+    ((puzzle71 [hinotama] [monsterReborn, blueEyesWhiteDragon] 3000).run
+      [.activate 0 (some (.grave .mine 1)) [0, 1], .pass, .pass]).map
+      (fun t => (t.me.hand.map Card.name, t.me.grave.map Card.name)) =
+      some (["死者苏生"], ["火球", "青眼白龙", "魔法石采掘"]) := by decide
+
+/-- 只能选魔法卡：以墓地的青眼白龙为对象不行 -/
+theorem puzzle71_spell_only :
+    ((puzzle71 [hinotama] [monsterReborn, blueEyesWhiteDragon] 3000).run
+      [.activate 0 (some (.grave .mine 2)) [0, 1]]).isNone := by
+  decide
+
+theorem puzzle71_wins : (puzzle71 [hinotama] [monsterReborn, blueEyesWhiteDragon] 3000).Wins := by decide +kernel
+
+theorem puzzle71_lp3001 : ¬ (puzzle71 [hinotama] [monsterReborn, blueEyesWhiteDragon] 3001).Wins := by
+  decide +kernel
+
+/-- 墓地是空的话，魔法石采掘不能发动（支付代价之后才有的死者苏生不算），1 点伤害也打不出 -/
+theorem puzzle71_empty_grave :
+    ((puzzle71 [] [monsterReborn, blueEyesWhiteDragon] 3000).run [.activate 0 (some (.grave .mine 0)) [0, 1]]).isNone ∧
+    ¬ (puzzle71 [] [monsterReborn, blueEyesWhiteDragon] 1).Wins := by
+  refine ⟨by decide, by decide +kernel⟩
+
+/-- 手卡不够 2 张丢弃的话，魔法石采掘不能发动 -/
+theorem puzzle71_one_card :
+    ((puzzle71 [hinotama] [monsterReborn] 3000).run [.activate 0 (some (.grave .mine 0)) [0]]).isNone ∧
+    ¬ (puzzle71 [hinotama] [monsterReborn] 3000).Wins := by
+  refine ⟨by decide, by decide +kernel⟩
+
+/-! ## 残局 72：先让魔法干扰阵用掉
+
+手卡是死者苏生、魔法再生和两张强欲之壶（卡组是空的，强欲之壶不能发动），墓地里有青眼白龙。
+对手 3000 基本分，场上盖放着魔法干扰阵（魔法卡发动时，丢弃 1 张手卡，那次发动无效并破坏），手卡有一张黑魔术师。
+
+先发动死者苏生：对手不无效的话青眼白龙直接攻击就赢了，所以对手要用魔法干扰阵无效它，死者苏生被破坏、送去墓地。
+然后魔法再生把两张强欲之壶送去墓地，以墓地的死者苏生为对象加入手卡，再发动一次。
+先发动魔法再生是不行的：墓地里还没有魔法卡，不能发动（送去墓地的强欲之壶是支付代价之后才有的）。 -/
+
+def puzzle72 (junk : List Card) (lp : Nat) : State :=
+  State.setup { hand := [monsterReborn, spellReproduction] ++ junk, grave := [blueEyesWhiteDragon] }
+    { lp, hand := [darkMagician], spellTraps := [magicJammer.toSet] }
+
+/-- 死者苏生被魔法干扰阵无效；魔法再生把它拿回来；再发动死者苏生；直接攻击 -/
+theorem puzzle72_line :
+    (puzzle72 [potOfGreed, potOfGreed] 3000).isLethal [.activate 0 (some (.grave .mine 0)),
+      .activateSet 0 none [0], .pass, .pass, .activate 0 (some (.grave .mine 1)) [0, 1], .pass, .pass,
+      .activate 0 (some (.grave .mine 0)), .pass, .pass, .toBattle, .pass, .pass, .attack 0 none,
+      .pass, .pass, .pass, .pass] = true := by decide
+
+/-- 被无效的死者苏生被破坏、送去墓地（对手丢弃了黑魔术师）；魔法再生发动时两张强欲之壶送去墓地，
+对象是墓地第 1 张的死者苏生 -/
+theorem puzzle72_negated :
+    ((puzzle72 [potOfGreed, potOfGreed] 3000).run [.activate 0 (some (.grave .mine 0)),
+      .activateSet 0 none [0], .pass, .pass]).map
+      (fun t => (t.me.hand.map Card.name, t.me.grave.map Card.name, t.opp.grave.map Card.name)) =
+      some (["魔法再生", "强欲之壶", "强欲之壶"], ["青眼白龙", "死者苏生"], ["黑魔术师", "魔法干扰阵"]) ∧
+    ((puzzle72 [potOfGreed, potOfGreed] 3000).run [.activate 0 (some (.grave .mine 0)),
+      .activateSet 0 none [0], .pass, .pass, .activate 0 (some (.grave .mine 1)) [0, 1]]).map
+      (fun t => (t.me.hand.map Card.name, t.me.grave.map Card.name)) =
+      some ([], ["青眼白龙", "死者苏生", "强欲之壶", "强欲之壶"]) := by decide
+
+theorem puzzle72_wins : (puzzle72 [potOfGreed, potOfGreed] 3000).Wins := by decide +kernel
+
+theorem puzzle72_lp3001 : ¬ (puzzle72 [potOfGreed, potOfGreed] 3001).Wins := by decide +kernel
+
+/-- 魔法再生送去墓地的要是魔法卡：手卡是强欲之壶和青眼白龙的话不能发动，赢不了 -/
+theorem puzzle72_spells_only : ¬ (puzzle72 [potOfGreed, blueEyesWhiteDragon] 3000).Wins := by decide +kernel
+
+/-- 先发动魔法再生不行：墓地里只有青眼白龙，不能以送去墓地的强欲之壶为对象 -/
+theorem puzzle72_wrong_order :
+    ((puzzle72 [potOfGreed, potOfGreed] 3000).run [.activate 1 (some (.grave .mine 1)) [1, 2]]).isNone := by
+  decide
+
+/-! # 第二十二部分：「发动的回合，自己不能……」
+
+黑羽之宝札（从手卡把 1 只「黑羽」怪兽除外发动。抽 2 张卡。这张卡发动的回合，自己不能把怪兽特殊召唤）、
+休战增援（从卡组把 1 只 2 星以下的战士族怪兽特殊召唤。这张卡发动的回合，自己不能进行战斗阶段）
+这样的限制（`Card.oath`）有两面：
+
+* 这回合**已经**特殊召唤过（进入过战斗阶段）的话，这张卡不能发动（`State.oath_no_activate`）；
+* 发动之后，这回合不能再特殊召唤（进入战斗阶段）（`State.activateFrom_swear`、`State.reborn_oath`、
+  `State.extraSummon_maySpecial`、`State.toBattle_noBattle`）。
+
+发动被无效的话，这个限制也不算（`State.resolveBody_negated_oath`）。对手在自己的回合发动休战增援不受影响：
+不能进行战斗阶段的是发动的玩家「自己」的回合。 -/
+
+/-! ## 残局 73：先抽卡，还是先苏生
+
+手卡是黑羽之宝札、黑羽-东云之东风（暗属性鸟兽族 4 星调整，700 攻）和死者苏生；墓地里有多隆（900 攻），
+卡组从上往下是火炎地狱（给对手 1000 伤害，自己受到 500 伤害）和另一只黑羽-东云之东风。对手 1700 基本分，场上什么都没有。
+
+死者苏生叫多隆、通常召唤黑羽-东云之东风，一共只有 900 + 700 = 1600；苏生之后黑羽之宝札就不能发动了。
+先发动黑羽之宝札：除外手卡的黑羽-东云之东风，抽到火炎地狱和另一只，1000 + 700 = 1700。这之后死者苏生不能发动。
+没有这个限制的话（假想的卡）可以全都用上，打出 2600。 -/
+
+/-- 黑羽-东云之东风（Blackwing - Kochi the Daybreak）· 调整·效果怪兽 · 密码 41902352
+
+特殊召唤的这张卡不能作为同调素材。
+
+导入不了（模型没有这种限制），这里照着它的数值写：残局 73 里没有同调召唤，用不到它的效果。
+差分测试把它当作真卡（`DiffTest.standIns`）。 -/
+def kochiTheDaybreak : Card :=
+  { name := "黑羽-东云之东风",
+    kind := .monster { level := 4, atk := 700, dfn := 1500, race := .wingedBeast, attr := .dark, tuner := true },
+    series := ["Blackwing"] }
+
+def puzzle73 (feathers : Card) (lp : Nat) (oppST : List SetCard := []) (oppHand : List Card := []) : State :=
+  State.setup { hand := [feathers, kochiTheDaybreak, monsterReborn], grave := [doron],
+                deck := [tremendousFire, kochiTheDaybreak] }
+    { lp, spellTraps := oppST, hand := oppHand }
+
+/-- 黑羽之宝札除外黑羽-东云之东风，抽 2 张；火炎地狱；通常召唤抽到的另一只，直接攻击 -/
+theorem puzzle73_line :
+    (puzzle73 cardsForBlackFeathers 1700).isLethal [.activate 0 none [0], .pass, .pass, .activate 1 none, .pass, .pass,
+      .summon 1 [], .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by
+  decide
+
+theorem puzzle73_wins : (puzzle73 cardsForBlackFeathers 1700).Wins := by decide +kernel
+
+theorem puzzle73_lp1701 : ¬ (puzzle73 cardsForBlackFeathers 1701).Wins := by decide +kernel
+
+/-- 黑羽之宝札结算之后：黑羽-东云之东风除外了，记下了限制，死者苏生不能发动 -/
+theorem puzzle73_after :
+    ((puzzle73 cardsForBlackFeathers 1700).run [.activate 0 none [0], .pass, .pass]).map
+      (fun s => (s.me.hand.map Card.name, s.me.banished.map Card.name, s.me.oaths,
+        (s.step (.activate 0 (some (.grave .mine 0)))).isSome)) =
+      some (["死者苏生", "火炎地狱", "黑羽-东云之东风"], ["黑羽-东云之东风"], [{ noSpecial := true }], false) := by decide
+
+/-- 先用死者苏生特殊召唤的话，黑羽之宝札不能发动 -/
+theorem puzzle73_reborn_first :
+    ((puzzle73 cardsForBlackFeathers 1700).run [.activate 2 (some (.grave .mine 0)), .pass, .pass]).map
+      (fun s => (s.me.monsters.map Monster.name, s.me.specialSummoned, (s.step (.activate 0 none [0])).isSome)) =
+      some (["多隆"], true, false) := by decide
+
+/-- 没有「不能特殊召唤」的假想的黑羽之宝札：抽卡之后还能苏生，1000 + 900 + 700 = 2600 -/
+theorem puzzle73_no_oath : (puzzle73 { cardsForBlackFeathers with oath := {} } 2600).Wins := by decide +kernel
+
+/-- 对手用魔法干扰阵把黑羽之宝札无效的话（作为代价除外的黑羽-东云之东风回不来），限制不算，死者苏生可以发动 -/
+theorem puzzle73_negated :
+    ((puzzle73 cardsForBlackFeathers 1700 [magicJammer.toSet] [doron]).run
+      [.activate 0 none [0], .activateSet 0 none [0], .pass, .pass]).map
+      (fun s => (s.me.banished.map Card.name, s.me.oaths, s.me.locked,
+        (s.step (.activate 0 (some (.grave .mine 0)))).isSome)) =
+      some (["黑羽-东云之东风"], [], [], true) := by decide
+
+/-! ## 残局 74：休战增援的代价
+
+自己场上有加农炮兵（1400 攻。解放自己 1 只怪兽才能发动：给对手 500 伤害），盖着休战增援；
+卡组里有暗影战士（战士族 2 星，800 攻）。对手 1900 基本分，场上什么都没有。
+
+休战增援能多叫一只怪兽，但是发动的回合不能进行战斗阶段：只能解放两只给 1000 伤害。
+不发动它：加农炮兵直接攻击 1400，主要阶段 2 解放自己 500，一共 1900。战斗阶段之后休战增援就不能发动了。
+没有这个限制的话（假想的卡）：两只直接攻击 2200，再解放两只 1000，一共 3200。 -/
+
+def puzzle74 (truth : Card) (lp : Nat) : State :=
+  State.setup { monsters := [cannonSoldier.toMonster], spellTraps := [truth.toSet], deck := [kageningen] } { lp }
+
+/-- 加农炮兵直接攻击；主要阶段 2 解放自己，给 500 伤害 -/
+theorem puzzle74_line :
+    (puzzle74 reinforceTruth 1900).isLethal [.toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass,
+      .toMain2, .ignite 0 [0] none, .pass, .pass] = true := by decide
+
+theorem puzzle74_wins : (puzzle74 reinforceTruth 1900).Wins := by decide +kernel
+
+theorem puzzle74_lp1901 : ¬ (puzzle74 reinforceTruth 1901).Wins := by decide +kernel
+
+/-- 休战增援叫出暗影战士之后，不能进入战斗阶段 -/
+theorem puzzle74_no_battle :
+    ((puzzle74 reinforceTruth 1900).run [.activateSet 0 none, .pass, .pass, .choose (some (.deck 0 false))]).map
+      (fun s => (s.me.monsters.map Monster.name, s.me.oaths, (s.step .toBattle).isSome)) =
+      some (["加农炮兵", "暗影战士"], [{ noBattle := true }], false) := by decide
+
+/-- 进入过战斗阶段的话，主要阶段 2 不能发动休战增援 -/
+theorem puzzle74_after_battle :
+    ((puzzle74 reinforceTruth 1900).run [.toBattle, .pass, .pass, .toMain2]).map
+      (fun s => (s.step (.activateSet 0 none)).isSome) = some false := by decide
+
+/-- 没有「不能进行战斗阶段」的假想的休战增援：1400 + 800 + 500 + 500 = 3200 -/
+theorem puzzle74_no_oath : (puzzle74 { reinforceTruth with oath := {} } 3200).Wins := by decide +kernel
+
+/-! # 第二十三部分：「除了……以外不能特殊召唤」
+
+幻奏的音姬 天才之莫扎特（1 回合 1 次，从手卡把 1 只光属性天使族怪兽特殊召唤。这个效果发动的回合，
+自己不是光属性怪兽不能特殊召唤）、独奏的第1乐章（自己场上没有怪兽的场合才能发动。从手卡·卡组把 1 只
+4 星以下的「幻奏」怪兽特殊召唤。这张卡发动的回合，自己不是「幻奏」怪兽不能特殊召唤）这样的限制带着例外
+（`Oath.spExcept`）：
+
+* 例外的怪兽不受限制：发动之后还能特殊召唤它们（`Oath.forbids_except`、`State.reborn_oath`）；
+* 只有不是例外的特殊召唤才挡住发动：这回合特殊召唤过的怪兽全都是例外的话，照样能发动
+  （`State.oathOk_except`）。ygopro 里这是只数不符合例外的特殊召唤的计数器（`GetCustomActivityCount`）。
+
+怪兽的起动效果也可以带这种限制（`IgnAbility.oath`）：效果发动的时候记下（`State.ignite_swear`），
+这回合已经有过不允许的特殊召唤的话不能发动（`State.ignite_oath`）；效果的发动被无效的话限制不算
+（`State.resolveBody_negated_oath_effect`）。
+
+「自己场上没有怪兽的场合才能发动」（`Card.ifNoMonsters`）只在发动的时候看（`State.activateFrom_cond`）：
+叫出来的怪兽不影响结算。 -/
+
+/-! ## 残局 75：莫扎特的回合
+
+自己场上有幻奏的音姬 天才之莫扎特（2600 攻）；手卡是织翼者（光属性天使族 7 星，2750 攻）和死者苏生，
+墓地里有真红眼黑龙（暗属性，2400 攻）和北风与太阳（光属性天使族，1000 攻）。对手 6350 基本分，场上什么都没有。
+
+莫扎特的效果叫出织翼者之后，死者苏生不能叫真红眼黑龙，只能叫北风与太阳：2600 + 2750 + 1000 = 6350。
+先用死者苏生叫真红眼黑龙的话，莫扎特的效果就不能发动了；先叫北风与太阳（光属性）不影响。
+没有这个限制的话（假想的卡）：2600 + 2750 + 2400 = 7750。 -/
+
+def puzzle75 (maestra : Card) (lp : Nat) (oppST : List SetCard := []) (oppHand : List Card := []) : State :=
+  State.setup { monsters := [maestra.toMonster], hand := [wingweaver, monsterReborn],
+                grave := [redEyesBlackDragon, rayTemperature] }
+    { lp, spellTraps := oppST, hand := oppHand }
+
+/-- 没有「不是光属性怪兽不能特殊召唤」的假想的莫扎特 -/
+def mozartaNoOath : Card :=
+  { mozartaTheMelodiousMaestra with
+    kind := .monster { level := 8, atk := 2600, dfn := 2000, race := .fairy, attr := .light,
+                       ignition := some { effect := .trig (.summonCard .hand { attrs := [.light], races := [.fairy] } none),
+                                          once := true } } }
+
+/-- 莫扎特叫出织翼者；死者苏生叫北风与太阳；三只直接攻击 -/
+theorem puzzle75_line :
+    (puzzle75 mozartaTheMelodiousMaestra 6350).isLethal [.ignite 0 [] none, .pass, .pass, .choose (some (.hand 0 false)),
+      .activate 0 (some (.grave .mine 1)), .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass,
+      .attack 2 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle75_wins : (puzzle75 mozartaTheMelodiousMaestra 6350).Wins := by decide +kernel
+
+theorem puzzle75_lp6351 : ¬ (puzzle75 mozartaTheMelodiousMaestra 6351).Wins := by decide +kernel
+
+/-- 莫扎特的效果结算之后：记下了带例外的限制，死者苏生能叫北风与太阳，不能叫真红眼黑龙 -/
+theorem puzzle75_after :
+    ((puzzle75 mozartaTheMelodiousMaestra 6350).run [.ignite 0 [] none, .pass, .pass, .choose (some (.hand 0 false))]).map
+      (fun s => (s.me.monsters.map Monster.name, s.me.oaths,
+        (s.step (.activate 0 (some (.grave .mine 0)))).isSome, (s.step (.activate 0 (some (.grave .mine 1)))).isSome)) =
+      some (["幻奏的音姬 天才之莫扎特", "织翼者"], [{ noSpecial := true, spExcept := some { attrs := [.light] } }],
+        false, true) := by decide
+
+/-- 先用死者苏生叫真红眼黑龙的话，莫扎特的效果不能发动 -/
+theorem puzzle75_dark_first :
+    ((puzzle75 mozartaTheMelodiousMaestra 6350).run [.activate 1 (some (.grave .mine 0)), .pass, .pass]).map
+      (fun s => (s.me.monsters.map Monster.name, (s.step (.ignite 0 [] none)).isSome)) =
+      some (["幻奏的音姬 天才之莫扎特", "真红眼黑龙"], false) := by decide
+
+/-- 先叫光属性的北风与太阳不影响：莫扎特的效果照样能发动 -/
+theorem puzzle75_light_first :
+    ((puzzle75 mozartaTheMelodiousMaestra 6350).run [.activate 1 (some (.grave .mine 1)), .pass, .pass]).map
+      (fun s => (s.me.monsters.map Monster.name, (s.step (.ignite 0 [] none)).isSome)) =
+      some (["幻奏的音姬 天才之莫扎特", "北风与太阳"], true) := by decide
+
+/-- 没有限制的假想的莫扎特：2600 + 2750 + 2400 = 7750 -/
+theorem puzzle75_no_oath : (puzzle75 mozartaNoOath 7750).Wins := by decide +kernel
+
+/-- 对手用天罚（丢弃 1 张手卡）把莫扎特的效果的发动无效并破坏的话，限制不算：死者苏生能叫真红眼黑龙 -/
+theorem puzzle75_negated :
+    ((puzzle75 mozartaTheMelodiousMaestra 6350 [divineWrath.toSet] [doron]).run
+      [.ignite 0 [] none, .activateSet 0 none [0], .pass, .pass]).map
+      (fun s => (s.me.monsters.map Monster.name, s.me.grave.map Card.name, s.me.oaths,
+        (s.step (.activate 1 (some (.grave .mine 0)))).isSome)) =
+      some ([], ["真红眼黑龙", "北风与太阳", "幻奏的音姬 天才之莫扎特"], [], true) := by decide
+
+/-! ## 残局 76：独奏的第1乐章
+
+手卡是独奏的第1乐章和死者苏生，卡组里有幻奏的音女 阿莉娅（4 星，1600 攻）；墓地里有幻奏的音姬 天才之莫扎特
+（2600 攻）和青眼白龙（3000 攻）。自己场上什么都没有，对手 4200 基本分，场上也什么都没有。
+
+独奏的第1乐章叫出阿莉娅之后，死者苏生不能叫青眼白龙，只能叫莫扎特（「幻奏」怪兽）：1600 + 2600 = 4200。
+先用死者苏生的话场上就有怪兽了，独奏的第1乐章不能发动。
+没有「不能特殊召唤」的限制的话（假想的卡）：1600 + 3000 = 4600。 -/
+
+/-- 幻奏的音女 阿莉娅（Aria the Melodious Diva）· 效果怪兽 · 密码 40502912
+
+只要特殊召唤的这张卡在怪兽区域存在，自己场上的「幻奏」怪兽不会成为效果的对象，不会被战斗破坏。
+
+导入不了（模型没有这种效果），这里照着它的数值写：残局 76 里对手什么都没有，用不到它的效果。
+差分测试把它当作真卡（`DiffTest.standIns`）。 -/
+def ariaTheMelodiousDiva : Card :=
+  { name := "幻奏的音女 阿莉娅",
+    kind := .monster { level := 4, atk := 1600, dfn := 1200, race := .fairy, attr := .light },
+    series := ["Melodious"] }
+
+def puzzle76 (solo : Card) (lp : Nat) : State :=
+  State.setup { hand := [solo, monsterReborn], deck := [ariaTheMelodiousDiva],
+                grave := [mozartaTheMelodiousMaestra, blueEyesWhiteDragon] } { lp }
+
+/-- 独奏的第1乐章叫出阿莉娅；死者苏生叫莫扎特；两只直接攻击 -/
+theorem puzzle76_line :
+    (puzzle76 c1stMovementSolo 4200).isLethal [.activate 0 none, .pass, .pass, .choose (some (.deck 0 false)),
+      .activate 0 (some (.grave .mine 0)), .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle76_wins : (puzzle76 c1stMovementSolo 4200).Wins := by decide +kernel
+
+theorem puzzle76_lp4201 : ¬ (puzzle76 c1stMovementSolo 4201).Wins := by decide +kernel
+
+/-- 独奏的第1乐章结算之后：死者苏生能叫莫扎特，不能叫青眼白龙 -/
+theorem puzzle76_after :
+    ((puzzle76 c1stMovementSolo 4200).run [.activate 0 none, .pass, .pass, .choose (some (.deck 0 false))]).map
+      (fun s => (s.me.monsters.map Monster.name, s.me.oaths,
+        (s.step (.activate 0 (some (.grave .mine 0)))).isSome, (s.step (.activate 0 (some (.grave .mine 1)))).isSome)) =
+      some (["幻奏的音女 阿莉娅"], [{ noSpecial := true, spExcept := some { series := some "Melodious" } }],
+        true, false) := by decide
+
+/-- 先用死者苏生叫莫扎特的话，特殊召唤的是「幻奏」怪兽，限制挡不住；但是场上有怪兽了，独奏的第1乐章不能发动 -/
+theorem puzzle76_reborn_first :
+    ((puzzle76 c1stMovementSolo 4200).run [.activate 1 (some (.grave .mine 0)), .pass, .pass]).map
+      (fun s => (s.me.monsters.map Monster.name, s.oathOk .mine c1stMovementSolo.oath,
+        (s.step (.activate 0 none)).isSome)) =
+      some (["幻奏的音姬 天才之莫扎特"], true, false) := by decide
+
+/-- 没有「不能特殊召唤」的假想的独奏的第1乐章：1600 + 3000 = 4600 -/
+theorem puzzle76_no_oath : (puzzle76 { c1stMovementSolo with oath := {} } 4600).Wins := by decide +kernel
+
+/-! # 第二十四部分：按召唤方法算的例外
+
+我我我学园的紧急联络网（只有对方场上才有怪兽存在的场合才能发动。从卡组把 1 只「我我我」怪兽特殊召唤。
+这张卡发动的回合，自己不能作超量召唤以外的特殊召唤）这样的限制，例外按**召唤方法**算（`Oath.spHows`）：
+
+* 超量召唤不受限制（`Oath.forbids_how`）；这回合的特殊召唤都是超量召唤的话，照样能发动（`State.oathOk_hows`）；
+* 这张卡自己的效果的特殊召唤也不受限制（「其他的怪兽」「这张卡的效果以外」，`Oath.spSelf`）：结算的时候暂时去掉
+  这一次发动记下的限制（`State.lift_maySpecial`），另一次发动记下的同样的限制照样算（`State.lift_other_copy`）。
+  ygopro 里限制是发动时登记的一个效果，比较的是特殊召唤它的效果是不是这次发动的效果；
+  发动之前的条件不管这个例外：这回合效果的特殊召唤，哪张卡的效果都算（`State.oathOk_hows`）；
+* 「不能从额外卡组特殊召唤」只限制融合、同调、超量、连接召唤（`Oath.spExtra`、`Oath.forbids_effect`、
+  `State.oathOk_extra`）；「除了从额外卡组以外」反过来，例外是这四种方法。
+
+所以这回合的每一次特殊召唤都记着方法（`Special`）：效果从卡组、手卡、墓地特殊召唤是 `.effect`，
+融合召唤（融合魔法的效果）是 `.fusion`，同调、超量、连接召唤各是自己的方法（`ExtraKind.spHow`）。
+
+「只有对方场上才有怪兽存在的场合」：对方场上有怪兽，自己场上没有怪兽（`Card.ifNoMonsters` 加上
+`Card.ifOppMonsters`，`State.cond_no_activate_opp`）。和「自己场上没有怪兽」一样只在发动的时候看。 -/
+
+/-! ## 残局 77：紧急联络网
+
+对手场上有暗魔界的战士 暗黑之剑（1800 攻）。自己场上什么都没有；手卡是我我我学园的紧急联络网、死者苏生和
+磁石战士α（4 星，1400 攻），卡组里有我我我守卫者（4 星，1500 攻），墓地里有北风与太阳（3 星，1000 攻），
+额外卡组是宝石骑士·珍珠（4 阶，2 只 4 星怪兽，2600 攻）。对手 800 基本分。
+
+自己的怪兽谁都打不过暗黑之剑，只有超量召唤的宝石骑士·珍珠可以：2600 − 1800 = 800。
+紧急联络网要在自己场上没有怪兽的时候发动，所以必须最先发动；叫出我我我守卫者（这张卡自己的效果，不受限制），
+通常召唤磁石战士α，两只超量召唤宝石骑士·珍珠（超量召唤，不受限制）。死者苏生这之后不能发动。
+先用死者苏生的话，自己场上有了怪兽，这回合也有了超量召唤以外的特殊召唤，紧急联络网不能发动。
+没有这个限制的话（假想的卡）：超量召唤之后再苏生北风与太阳直接攻击，800 + 1000 = 1800。 -/
+
+/-- 我我我守卫者（Gagaga Gardna）· 地属性 · 战士族 · 4 星 · 攻 1500 / 守 2000 · 效果怪兽 · 密码 12423762
+
+对方怪兽的直接攻击宣言时，这张卡可以从手卡特殊召唤。此外，这张卡被选择作为攻击对象时，可以丢弃1张手卡，
+这张卡不会被那次战斗破坏。
+
+导入不了（模型没有这种效果），这里照着它的数值写：残局 77 里它从卡组出来当超量素材，对手不攻击，用不到它的效果。
+差分测试把它当作真卡（`DiffTest.standIns`）。 -/
+def gagagaGardna : Card :=
+  { name := "我我我守卫者",
+    kind := .monster { level := 4, atk := 1500, dfn := 2000, race := .warrior, attr := .earth },
+    series := ["Gagaga"] }
+
+def puzzle77 (network : Card) (lp : Nat) (oppST : List SetCard := []) (oppHand : List Card := []) : State :=
+  State.setup { hand := [network, monsterReborn, alphaTheMagnetWarrior], deck := [gagagaGardna],
+                grave := [rayTemperature], extra := [gemKnightPearl] }
+    { lp, monsters := [darkBlade.toMonster], spellTraps := oppST, hand := oppHand }
+
+/-- 紧急联络网叫出我我我守卫者；通常召唤磁石战士α；超量召唤宝石骑士·珍珠，攻击暗黑之剑 -/
+theorem puzzle77_line :
+    (puzzle77 gagagaAcademyEmergencyNetwork 800).isLethal [.activate 0 none, .pass, .pass,
+      .choose (some (.deck 0 false)), .summon 1 [], .pass, .pass, .extraSummon 0 [0, 1] false, .pass, .pass,
+      .toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle77_wins : (puzzle77 gagagaAcademyEmergencyNetwork 800).Wins := by decide +kernel
+
+theorem puzzle77_lp801 : ¬ (puzzle77 gagagaAcademyEmergencyNetwork 801).Wins := by decide +kernel
+
+/-- 紧急联络网结算之后：自己的效果叫出了我我我守卫者（记作效果的特殊召唤），记下了限制；
+死者苏生不能发动，通常召唤照样可以 -/
+theorem puzzle77_after :
+    ((puzzle77 gagagaAcademyEmergencyNetwork 800).run [.activate 0 none, .pass, .pass,
+      .choose (some (.deck 0 false))]).map
+      (fun s => (s.me.monsters.map Monster.name, s.me.specials.map Special.how, s.me.oaths,
+        (s.step (.activate 0 (some (.grave .mine 0)))).isSome, (s.step (.summon 1 [])).isSome)) =
+      some (["我我我守卫者"], [.effect], [{ noSpecial := true, spHows := [.xyz], spSelf := true }], false, true) := by
+  decide
+
+/-- 超量召唤不受限制：宝石骑士·珍珠记作超量召唤；死者苏生还是不能发动 -/
+theorem puzzle77_xyz :
+    ((puzzle77 gagagaAcademyEmergencyNetwork 800).run [.activate 0 none, .pass, .pass,
+      .choose (some (.deck 0 false)), .summon 1 [], .pass, .pass, .extraSummon 0 [0, 1] false, .pass, .pass]).map
+      (fun s => (s.me.monsters.map Monster.name, s.me.specials.map Special.how,
+        (s.step (.activate 0 (some (.grave .mine 0)))).isSome)) =
+      some (["宝石骑士·珍珠"], [.effect, .xyz], false) := by decide
+
+/-- 先用死者苏生叫北风与太阳的话：自己场上有怪兽，这回合也有了超量召唤以外的特殊召唤，紧急联络网不能发动 -/
+theorem puzzle77_reborn_first :
+    ((puzzle77 gagagaAcademyEmergencyNetwork 800).run [.activate 1 (some (.grave .mine 0)), .pass, .pass]).map
+      (fun s => (s.me.monsters.map Monster.name, s.condOk .mine gagagaAcademyEmergencyNetwork,
+        s.oathOk .mine gagagaAcademyEmergencyNetwork.oath, (s.step (.activate 0 none)).isSome)) =
+      some (["北风与太阳"], false, false, false) := by decide
+
+/-- 没有「这张卡的效果以外」的话（假想的卡），这张卡发动时记下的限制会挡住它自己的效果：什么也叫不出来 -/
+theorem puzzle77_no_self :
+    ((puzzle77 { gagagaAcademyEmergencyNetwork with oath := { noSpecial := true, spHows := [.xyz] } } 800).run
+      [.activate 0 none, .pass, .pass]).map
+      (fun s => (s.me.monsters.map Monster.name, s.me.deck.map Card.name)) =
+      some ([], ["我我我守卫者"]) := by decide
+
+/-- 对方场上没有怪兽的话不能发动 -/
+theorem puzzle77_opp_empty :
+    ((State.setup { hand := [gagagaAcademyEmergencyNetwork], deck := [gagagaGardna] } { lp := 800 }).step
+      (.activate 0 none)).isSome = false := by decide
+
+/-- 没有限制的假想的紧急联络网：超量召唤之后再苏生北风与太阳，800 + 1000 = 1800 -/
+theorem puzzle77_no_oath : (puzzle77 { gagagaAcademyEmergencyNetwork with oath := {} } 1800).Wins := by
+  decide +kernel
+
+/-- 对手用魔法干扰阵把紧急联络网无效的话，限制不算（「1 回合只能发动 1 张」也不算），死者苏生可以发动 -/
+theorem puzzle77_negated :
+    ((puzzle77 gagagaAcademyEmergencyNetwork 800 [magicJammer.toSet] [doron]).run
+      [.activate 0 none, .activateSet 0 none [0], .pass, .pass]).map
+      (fun s => (s.me.grave.map Card.name, s.me.oaths, s.me.locked,
+        (s.step (.activate 0 (some (.grave .mine 0)))).isSome)) =
+      some (["北风与太阳", "我我我学园的紧急联络网"], [], [], true) := by decide
+
+/-! # 第二十五部分：灵摆
+
+**灵摆区**是魔法与陷阱区里表侧表示的灵摆怪兽卡（`Player.pzone`；残局里可以直接摆好，也可以从手卡发动，
+见第二十六部分）。
+两边都有卡的时候，自己的主要阶段可以**灵摆召唤**（`Action.pendulum`，每回合一次）：手卡里等级在两个刻度之间
+（不含两端）的怪兽，加上额外卡组里表侧表示的灵摆怪兽（最多 1 只，放在额外怪兽区或者连接标记指着的一格），
+同时特殊召唤（`State.pendulum_spec`、`State.pendulum_extra`）。召唤方法记作 `.pendulum`。
+
+**灵摆怪兽离场**（被破坏、被解放、作为素材）时不进墓地，表侧表示加入额外卡组（`Player.put_pendulum`），
+同一回合还没有灵摆召唤过的话还能再灵摆召唤出来。
+
+**金满之壶**（自己墓地和额外卡组里表侧表示的灵摆怪兽合计 3 只回到卡组洗切，那之后抽 2 张；1 回合只能发动 1 张；
+这张卡发动的回合，自己不能作灵摆召唤以外的特殊召唤）：誓约的例外是 `.pendulum` 这个召唤方法
+（`Oath.forbids_exceptPendulum`）。模型不洗切卡组：回到卡组的卡放在最下面（`Player.refill`），
+所以下面的残局让卡组里的卡和回去的卡都一样。 -/
+
+/-! ## 残局 78：金满之壶
+
+自己的灵摆区是火蛋白石头龙头领（刻度 0）和迦楼加鲁之尸炼魔（刻度 9），灵摆召唤能召唤 1～8 星的怪兽。
+手卡是金满之壶和死者苏生，卡组里有 2 只曼陀林草龙（5 星，2500 攻，灵摆怪兽），墓地里有 3 只曼陀林草龙和
+青眼白龙（3000 攻）。自己场上没有怪兽，对手 5000 基本分，场上也什么都没有。
+
+金满之壶让墓地的 3 只曼陀林草龙回到卡组，抽 2 只曼陀林草龙，灵摆召唤它们：2500 + 2500 = 5000。
+这之后死者苏生不能发动（灵摆召唤以外的特殊召唤）。先用死者苏生叫青眼白龙的话，金满之壶就不能发动了：只有 3000。
+没有这个限制的话（假想的卡）：再苏生青眼白龙，5000 + 3000 = 8000。 -/
+
+def puzzle78 (riches : Card) (lp : Nat) : State :=
+  State.setup { hand := [riches, monsterReborn], deck := [mandragon, mandragon],
+                spellTraps := [fireOpalHead.toFaceUp, gallugalludTheEndlessEnigma.toFaceUp],
+                grave := [mandragon, mandragon, mandragon, blueEyesWhiteDragon] } { lp }
+
+/-- 金满之壶让墓地的 3 只曼陀林草龙回到卡组，抽 2 张；灵摆召唤这 2 只曼陀林草龙，直接攻击 -/
+theorem puzzle78_line :
+    (puzzle78 potOfRiches 5000).isLethal [.activate 0 none, .pass, .pass, .choose (some (.refill [0, 1, 2] [])),
+      .pendulum [(1, false), (2, false)] none, .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle78_wins : (puzzle78 potOfRiches 5000).Wins := by decide +kernel
+
+theorem puzzle78_lp5001 : ¬ (puzzle78 potOfRiches 5001).Wins := by decide +kernel
+
+/-- 金满之壶结算之后：墓地的 3 只曼陀林草龙回到卡组，抽了 2 张；记下了「灵摆召唤以外不能特殊召唤」，
+这回合结算过金满之壶了 -/
+theorem puzzle78_after :
+    ((puzzle78 potOfRiches 5000).run [.activate 0 none, .pass, .pass, .choose (some (.refill [0, 1, 2] []))]).map
+      (fun s => (s.me.hand.map Card.name, s.me.deck.length, s.me.grave.map Card.name, s.me.oaths, s.me.refilled)) =
+      some (["死者苏生", "曼陀林草龙", "曼陀林草龙"], 3, ["青眼白龙", "金满之壶"],
+        [{ noSpecial := true, spHows := [.pendulum false, .pendulum true] }], true) := by decide
+
+/-- 这之后死者苏生不能发动，灵摆召唤照样可以 -/
+theorem puzzle78_after_moves :
+    ((puzzle78 potOfRiches 5000).run [.activate 0 none, .pass, .pass, .choose (some (.refill [0, 1, 2] []))]).map
+      (fun s => ((s.step (.activate 0 (some (.grave .mine 0)))).isSome,
+        (s.step (.pendulum [(1, false), (2, false)] none)).isSome)) =
+      some (false, true) := by decide
+
+/-- 灵摆召唤每回合一次：只灵摆召唤 1 只的话，另一只这回合不能再灵摆召唤了；召唤的方法记作灵摆召唤 -/
+theorem puzzle78_once :
+    ((puzzle78 potOfRiches 5000).run [.activate 0 none, .pass, .pass, .choose (some (.refill [0, 1, 2] [])),
+      .pendulum [(1, true)] none, .pass, .pass]).map
+      (fun s => (s.me.monsters.map fun m => (m.name, m.pos), s.me.specials.map Special.how, s.me.pendSummoned,
+        (s.step (.pendulum [(1, false)] none)).isSome)) =
+      some ([("曼陀林草龙", .defense)], [.pendulum false], true, false) := by decide
+
+/-- 先用死者苏生叫青眼白龙的话，这回合有了灵摆召唤以外的特殊召唤，金满之壶不能发动 -/
+theorem puzzle78_reborn_first :
+    ((puzzle78 potOfRiches 5000).run [.activate 1 (some (.grave .mine 3)), .pass, .pass]).map
+      (fun s => (s.me.monsters.map Monster.name, s.oathOk .mine potOfRiches.oath,
+        (s.step (.activate 0 none)).isSome)) =
+      some (["青眼白龙"], false, false) := by decide
+
+/-- 没有「灵摆召唤以外不能特殊召唤」的假想的金满之壶：再苏生青眼白龙，5000 + 3000 = 8000 -/
+theorem puzzle78_no_oath : (puzzle78 { potOfRiches with oath := {} } 8000).Wins := by decide +kernel
+
+/-! ## 残局 79：回到额外卡组的灵摆怪兽
+
+自己的灵摆区和残局 78 一样（刻度 0 和 9），场上有曼陀林草龙（2500 攻），手卡是黑洞；对手场上有青眼白龙（3000 攻），
+2500 基本分。
+
+曼陀林草龙打不过青眼白龙。黑洞把双方的怪兽全部破坏，曼陀林草龙不进墓地，表侧表示加入额外卡组；
+这回合还没有灵摆召唤过，从额外卡组把它灵摆召唤到额外怪兽区，直接攻击：2500。 -/
+
+def puzzle79 (lp : Nat) : State :=
+  State.setup { hand := [darkHole], monsters := [mandragon.toMonster],
+                spellTraps := [fireOpalHead.toFaceUp, gallugalludTheEndlessEnigma.toFaceUp] }
+    { lp, monsters := [blueEyesWhiteDragon.toMonster] }
+
+/-- 黑洞；从额外卡组灵摆召唤曼陀林草龙；直接攻击 -/
+theorem puzzle79_line :
+    (puzzle79 2500).isLethal [.activate 0 none, .pass, .pass, .pendulum [] (some (0, false, .emz false)), .pass, .pass,
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle79_wins : (puzzle79 2500).Wins := by decide +kernel
+
+theorem puzzle79_lp2501 : ¬ (puzzle79 2501).Wins := by decide +kernel
+
+/-- 黑洞结算之后：曼陀林草龙表侧表示加入了额外卡组，墓地里只有黑洞；青眼白龙进了对手的墓地 -/
+theorem puzzle79_after :
+    ((puzzle79 2500).run [.activate 0 none, .pass, .pass]).map
+      (fun s => (s.me.extraUp.map Card.name, s.me.grave.map Card.name, s.opp.grave.map Card.name)) =
+      some (["曼陀林草龙"], ["黑洞"], ["青眼白龙"]) := by decide
+
+/-- 被战斗破坏也一样：曼陀林草龙攻击青眼白龙被破坏，表侧表示加入额外卡组 -/
+theorem puzzle79_battle :
+    ((puzzle79 2500).run [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass]).map
+      (fun s => (s.me.monsters.length, s.me.extraUp.map Card.name, s.me.grave.length, s.me.lp)) =
+      some (0, ["曼陀林草龙"], 0, 7500) := by decide
+
+/-! # 第二十六部分：把灵摆怪兽卡发动到灵摆区
+
+自己的主要阶段、开放状态下，灵摆区不到两张的话，可以把手卡的灵摆怪兽卡**当作魔法卡发动**到灵摆区
+（`Action.scale`，`State.activateScale_isSome`；灵摆区已经有两张就不行，`State.activateScale_full`）。
+它是咒文速度 1 的魔法卡的发动：加入连锁，对手可以用「魔法卡发动时」的卡连锁（`State.activateScale_spell`），
+结算之后这张卡表侧表示在灵摆区（`State.resolveBody_scale`）。发动被无效的话被破坏：这时它还在连锁上，
+不算场上的卡，所以和别的魔法卡一样送去墓地，不加入额外卡组（`State.resolveBody_scale_negated`）。 -/
+
+/-! ## 残局 80：选哪张当刻度
+
+自己的灵摆区有火蛋白石头龙头领（刻度 0），另一边空着。手卡是迦楼加鲁之尸炼魔（刻度 9，6 星 2000 攻）、
+闪光之骑士（刻度 7，4 星 1800 攻）和青眼白龙（8 星 3000 攻）。对手 4800 基本分，场上什么都没有。
+
+把迦楼加鲁之尸炼魔发动到灵摆区：刻度 0 和 9，能灵摆召唤 1～8 星，闪光之骑士和青眼白龙一起灵摆召唤，
+1800 + 3000 = 4800。把闪光之骑士当刻度的话只能召唤 1～6 星：只有迦楼加鲁之尸炼魔，2000。 -/
+
+def puzzle80 (lp : Nat) : State :=
+  State.setup { hand := [gallugalludTheEndlessEnigma, flashKnight, blueEyesWhiteDragon],
+                spellTraps := [fireOpalHead.toFaceUp] } { lp }
+
+/-- 把迦楼加鲁之尸炼魔发动到灵摆区；灵摆召唤闪光之骑士和青眼白龙，直接攻击 -/
+theorem puzzle80_line :
+    (puzzle80 4800).isLethal [.scale 0, .pass, .pass, .pendulum [(0, false), (1, false)] none, .pass, .pass,
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass,
+      .pass] = true := by decide
+
+theorem puzzle80_wins : (puzzle80 4800).Wins := by decide +kernel
+
+theorem puzzle80_lp4801 : ¬ (puzzle80 4801).Wins := by decide +kernel
+
+/-- 发动之后、结算之前：这张卡离开了手卡，在连锁上（还不在灵摆区），对手有优先权 -/
+theorem puzzle80_chain :
+    ((puzzle80 4800).run [.scale 0]).map
+      (fun s => (s.me.hand.map Card.name, s.me.pzone.map Card.name, s.chain.map Link.card, s.priority)) =
+      some (["闪光之骑士", "青眼白龙"], ["火蛋白石头龙头领"], [some gallugalludTheEndlessEnigma], .opp) := by decide
+
+/-- 结算之后：迦楼加鲁之尸炼魔在灵摆区，刻度是 0 和 9；灵摆区满了，闪光之骑士不能再发动到灵摆区 -/
+theorem puzzle80_after :
+    ((puzzle80 4800).run [.scale 0, .pass, .pass]).map
+      (fun s => (s.me.pzone.map Card.name, s.me.pendRange, s.me.grave.length, (s.step (.scale 0)).isSome)) =
+      some (["火蛋白石头龙头领", "迦楼加鲁之尸炼魔"], some (0, 9), 0, false) := by decide
+
+/-- 把闪光之骑士当刻度的话：刻度 0 和 7，青眼白龙（8 星）不能灵摆召唤，迦楼加鲁之尸炼魔（6 星）可以 -/
+theorem puzzle80_wrong_scale :
+    ((puzzle80 4800).run [.scale 1, .pass, .pass]).map
+      (fun s => (s.me.pendRange, (s.step (.pendulum [(1, false)] none)).isSome,
+        (s.step (.pendulum [(0, false)] none)).isSome)) =
+      some (some (0, 7), false, true) := by decide
+
+/-! ## 残局 81：魔法干扰阵
+
+和残局 80 一样，不过对手盖放着魔法干扰阵（魔法卡发动时，丢弃 1 张手卡，那次发动无效并破坏），手卡有 1 张可以丢弃。
+
+先发动迦楼加鲁之尸炼魔的话，对手会无效它：它送去墓地（不加入额外卡组），剩下的最多是通常召唤闪光之骑士，1800。
+要先把闪光之骑士发动到灵摆区：对手无效它的话，迦楼加鲁之尸炼魔照样当刻度 9，灵摆召唤青眼白龙，3000；
+所以对手不会无效它。刻度 0 和 7，灵摆召唤迦楼加鲁之尸炼魔（6 星），2000。 -/
+
+def puzzle81 (lp : Nat) : State :=
+  State.setup { hand := [gallugalludTheEndlessEnigma, flashKnight, blueEyesWhiteDragon],
+                spellTraps := [fireOpalHead.toFaceUp] }
+    { lp, hand := [blueEyesWhiteDragon], spellTraps := [magicJammer.toSet] }
+
+/-- 把闪光之骑士发动到灵摆区，对手不无效；灵摆召唤迦楼加鲁之尸炼魔，直接攻击 -/
+theorem puzzle81_line :
+    (puzzle81 2000).isLethal [.scale 1, .pass, .pass, .pendulum [(0, false)] none, .pass, .pass, .toBattle,
+      .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle81_wins : (puzzle81 2000).Wins := by decide +kernel
+
+theorem puzzle81_lp2001 : ¬ (puzzle81 2001).Wins := by decide +kernel
+
+/-- 先发动迦楼加鲁之尸炼魔、被魔法干扰阵无效：它送去墓地，不加入额外卡组；灵摆区还是只有一张；
+对手丢弃的青眼白龙和魔法干扰阵进了对手的墓地 -/
+theorem puzzle81_negated :
+    ((puzzle81 2000).run [.scale 0, .activateSet 0 none [0], .pass, .pass]).map
+      (fun s => (s.me.grave.map Card.name, s.me.extraUp.length, s.me.pzone.map Card.name, s.opp.grave.map Card.name)) =
+      some (["迦楼加鲁之尸炼魔"], 0, ["火蛋白石头龙头领"], ["青眼白龙", "魔法干扰阵"]) := by decide
+
+/-- 先发动迦楼加鲁之尸炼魔的话：被无效之后最多打出 1800（通常召唤闪光之骑士） -/
+theorem puzzle81_wrong_order :
+    [1800, 1801].map (fun lp => ((puzzle81 lp).run [.scale 0, .activateSet 0 none [0], .pass, .pass]).map
+      State.hasWin) = [some true, some false] := by decide +kernel
+
+/-- 对手无效闪光之骑士的话：迦楼加鲁之尸炼魔当刻度，灵摆召唤青眼白龙，能打出 3000 -/
+theorem puzzle81_negate_flash :
+    [3000, 3001].map (fun lp => ((puzzle81 lp).run [.scale 1, .activateSet 0 none [0], .pass, .pass]).map
+      State.hasWin) = [some true, some false] := by decide +kernel
 
 end YuGiOh.Puzzles

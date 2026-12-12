@@ -4,41 +4,195 @@
 和炉石那边一样，一个回合被建模成一个**状态机**：
 
 * `State`：某一时刻的完整局面；
-* `Action`：回合玩家能做的一个动作（通常召唤、盖放、发动魔法、改变表示形式、进入下一阶段、攻击）；
+* `Action`：现在行动的一方能做的一个动作（通常召唤、盖放、同调·超量·连接召唤、灵摆召唤、发动卡（包括把灵摆怪兽卡发动到灵摆区）、
+  发动怪兽的起动效果和诱发即时效果、改变表示形式、进入下一阶段、攻击、不再连锁、发动诱发的效果、结算时选卡）；
 * `State.step`（见 `Rules.lean`）：执行一个动作，得到新局面，非法动作返回 `none`。
 
 `State` 从**回合玩家**的视角来写：`me` 是回合玩家，`opp` 是对手。
 
 ## 这一阶段建模了什么
 
-只建模回合玩家的**一个回合**，从主要阶段 1 开始，经过战斗阶段，到主要阶段 2；
-**对手不能响应**：没有连锁、陷阱、手坑，也没有诱发效果。这和炉石那边一开始的做法一样：
-先把「我这回合能不能斩杀」这类单人问题做严格，再逐步加入双方互动。
+只建模回合玩家的**一个回合**，从主要阶段 1 开始，经过战斗阶段，到主要阶段 2。
+对手可以**响应**：在响应窗口里发动盖放的陷阱卡、速攻魔法和手卡里的手坑，双方轮流连锁，
+连锁从最后加入的开始结算。双方的怪兽还可以有**诱发效果**（食人虫、杀人番茄、三眼怪），
+回合玩家的怪兽可以有**起动效果**（加农炮兵、弹射龟、流氓佣兵部队），双方的怪兽可以有**诱发即时效果**
+（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦）。所以「这回合能不能斩杀」是一个**双人博弈**的问题：
+回合玩家要找一个打法，使得**无论对手怎么应对**，对手的基本分都会变成 0（见 `Solver.lean` 的 `Wins`）。
 
 规则（见 `Rules.lean`）：
 
 * 通常召唤和盖放（每回合一次；5～6 星要解放 1 只，7 星以上要解放 2 只）；
 * 改变表示形式和反转召唤（每只怪兽每回合一次；这回合召唤、盖放的怪兽和攻击过的怪兽不行）；
-* 发动魔法卡（通常魔法只能在主要阶段发动，速攻魔法在战斗阶段也能发动）；
+* 发动魔法卡（通常魔法只能在自己的主要阶段、没有连锁的时候发动；速攻魔法从手卡发动只能在自己的回合）；
+  发动盖放的陷阱卡和速攻魔法；从手卡发动手坑（丢弃这张卡作为代价）。发动卡的代价（`Cost`）在发动时支付：
+  支付基本分（盗贼的七道具），或者丢弃手卡（天罚、魔法干扰阵 1 张，魔法石采掘 2 张，魔法再生 2 张魔法卡：
+  丢弃哪几张由发动的一方选，在发动的卡离开手卡之后剩下的手卡里选，见 `Action.activate`；手卡不够就不能发动）。
+  「这个卡名的卡 1 回合只能发动 1 张」的卡（`Card.once`，篝火）发动时记下卡名，这回合不能再发动同名卡，
+  不过发动被无效的话这次不算（`State.skipLink`），还能再发动同名卡。
+  「发动的回合，自己不能特殊召唤（不能进行战斗阶段、不能通常召唤·盖放）」的卡（`Card.oath`，黑羽之宝札、休战增援）：
+  这回合已经做过这件事就不能发动；发动之后这回合不能做（`Player.oaths`）；发动被无效的话这个限制也不算。
+  限制可以带例外：「除了『幻奏』怪兽以外不能特殊召唤」（`Oath.spExcept`，独奏的第1乐章）只挡不满足条件的怪兽，
+  这回合特殊召唤过的怪兽（`Player.specials`）全都满足条件的话照样能发动。怪兽的起动效果也可以带这种限制
+  （`IgnAbility.oath`，幻奏的音姬 天才之莫扎特）。例外也可以按召唤方法算：「不能作超量召唤以外的特殊召唤」
+  （`Oath.spHows`，我我我学园的紧急联络网），这回合的特殊召唤都记着方法（`Special`）；「这张卡的效果以外」
+  （`Oath.spSelf`）：这次发动的效果自己的特殊召唤不受限制；「不能从额外卡组特殊召唤」（`Oath.spExtra`）。
+  「灵摆召唤以外」（金满之壶）也是按方法算的例外（`SpHow.pendulum`）。
+  「自己场上没有怪兽的场合才能发动」（`Card.ifNoMonsters`）、「对方场上有怪兽的场合」（`Card.ifOppMonsters`）
+  只在发动的时候看；
+* **响应窗口**：通常召唤、反转召唤成功时，同调、超量、连接召唤成功时，宣言攻击时，进入战斗阶段时，伤害计算时，以及发动卡的时候。
+  回合玩家先得到优先权；双方连续放弃之后，连锁从最后加入的开始结算；
+* **咒文速度**：通常魔法（以及永续、装备、场地魔法）是 1，速攻魔法、通常陷阱、永续陷阱、手坑是 2，
+  反击陷阱是 3；只能用速度不低于连锁上最后一张卡的卡来连锁；伤害步骤里只能发动「伤害计算时」的效果和反击陷阱；
+* **留在场上的卡**：永续魔法、装备魔法、场地魔法、永续陷阱结算之后表侧表示留在魔法与陷阱区，
+  它们的持续效果（`Aura`）一直生效：攻击力、守备力的修正（装备卡、场地魔法），给与贯穿，
+  「不能宣言攻击」（超重力网、和平使者），束缚（六芒星之咒缚：不能攻击、不能改变表示形式）。
+  装备卡这样「连着」一只怪兽的卡（`SetCard.attached`）：怪兽离场时，连着它的卡也送去墓地；
+  活死人的呼声、过早的埋葬离场时，它们特殊召唤的怪兽被破坏。发动新的场地魔法时，自己原来的场地魔法送去墓地；
 * 战斗：攻击表示的怪兽攻击对方怪兽或直接攻击，攻击里侧守备表示的怪兽时先把它翻开，
-  按攻击力和攻击力（或守备力）计算战斗伤害、破坏怪兽；
+  按伤害计算时的攻击力和攻击力（或守备力）计算战斗伤害、破坏怪兽（`State.atkOf`：原本的数值加上持续效果的修正，破坏之剑士再加上对方场上表侧表示的和对方墓地里的龙族怪兽每只 500）；
+  攻击可以被无效；
+* **诱发效果**（`TrigAbility`）：怪兽反转时（反转召唤、攻击里侧表示的怪兽时翻开、被效果变成表侧表示）、
+  通常召唤（或者反转召唤）成功时、被战斗破坏送去墓地时、从场上送去墓地时诱发。诱发了的效果先排队
+  （`State.pending`，同时诱发的按「回合玩家的必发 → 对方的必发 → 回合玩家的选发 → 对方的选发」分成四类，
+  同一类里的几个效果由它们的控制者决定组成连锁的顺序），一个个发动或者不发动（必发效果能发动就一定要发动），
+  组成速度 1 的连锁，然后双方才能用速度 2 以上的卡连锁。
+  连锁结算途中、伤害计算时诱发的效果等结算完、伤害计算之后再处理（被攻击翻开的反转效果也在伤害计算之后发动）。
+  离场时诱发的效果在墓地里发动，由卡的持有者发动。「这回合不能发动同名卡」（三眼怪检索的卡）和
+  「1 回合只能使用 1 次」都有记录；
+* **起动效果**（`IgnAbility`）：回合玩家在自己的主要阶段、开放状态（没有连锁、没有要处理的诱发效果）下，
+  发动自己场上表侧表示的怪兽的起动效果，咒文速度 1，是连锁 1。代价（解放怪兽、解放这张卡）在发动时支付，
+  对象在支付代价之后选（流氓佣兵部队不能以解放的自己为对象）。「1 回合 1 次」记在这只怪兽上：
+  它离场或者变成里侧表示之后再回来，是一张新的卡，又可以发动（`Monster.onceUsed`）。
+  「这个卡名的效果 1 回合只能使用 1 次」（`IgnAbility.nameOnce`，光子蜥蜴）按卡名记（`State.used`）：
+  同名的另一只怪兽、离场之后再回来的这只怪兽，这回合都不能再发动这个效果。
+  「发动的回合不能攻击」：攻击过就不能发动，发动之后这回合不能攻击；
+* **诱发即时效果**（`QuickAbility`）：有优先权的一方发动自己场上表侧表示的怪兽的诱发即时效果，咒文速度 2，
+  满足时点（`Trigger`：自由时点、对方发动陷阱卡时、对方发动魔法卡时、伤害计算时……）就能发动，
+  不能连锁到反击陷阱上。开放状态下只有回合玩家能发动；对手在响应窗口里发动（哪一方的回合都可以，
+  「对方回合也能发动」的效果在回合玩家的回合由对手发动）。「对方回合才能发动」的回合玩家不能发动，
+  「这张卡被攻击的伤害计算时」只有这只怪兽是攻击对象时才能发动。代价（解放这张卡）在发动时支付，
+  作为代价送去墓地时诱发的效果在连锁结算之后再处理；「1 回合 1 次」和起动效果共用一个记录（`Monster.onceUsed`），
+  「这个卡名的效果 1 回合只能使用 1 次」（`QuickAbility.nameOnce`）和起动效果一样按卡名记；
+  **必发**的诱发即时效果（`QuickAbility.forced`，死灵骑士）：有优先权的一方能发动它的时候只能发动它，
+  不能放弃，也不能发动别的卡（`State.mustQuick`）；
+* **发动无效**（`Effect.negateActivation`）：连锁上前一环的发动无效，那一环结算时不处理效果。
+  无效的是魔法陷阱卡的话破坏那张卡；是怪兽的效果的话「那只怪兽破坏」（死灵骑士、无偿交换、天罚、叠返）：
+  在场上发动的怪兽效果（起动效果、诱发即时效果、反转效果、召唤成功时的效果）记住发动它的怪兽（`Link.mon`），
+  那只怪兽还表侧表示在场上的话被破坏（变成里侧表示的怪兽是另一张卡了）；手坑、在墓地里发动的效果没有要破坏的怪兽。
+  「怪兽的效果发动时」（`Trigger.monsterEffect`）就是连锁上最后一环是怪兽的效果；
+  「魔法卡发动时」（`Trigger.spellActivated`，魔法干扰阵）是魔法卡的发动，哪一方的都可以；
+  「通常召唤时发动的怪兽效果发动时」（`Trigger.summonEffect`，叠返）是通常召唤成功时诱发的怪兽效果
+  （`Link.onSummon`：反转召唤成功时诱发的效果不算）。让对方抽 1 张的（魔宫的贿赂、无偿交换）对方卡组没有卡的话
+  不能发动；
+* 「不能特殊召唤」的怪兽（`MonsterSpec.noSpecial`，死灵骑士）不能被效果从墓地、卡组、手卡特殊召唤；
+* **以墓地的卡为对象加入手卡**（`Effect.recover`：魔法石采掘、魔法再生、死者转生、战士生还）：发动时以自己墓地里
+  满足条件的 1 张卡为对象，结算时它还在墓地里的话加入手卡。「丢弃……，然后以……为对象」**先支付代价再选对象**，
+  可以选作为代价丢弃的卡（`State.targetState`），不过支付代价之前自己墓地里就要有可以选的卡
+  （`State.costFirstOk`，官方的补充说明）。能选魔法陷阱卡的卡要有丢弃手卡的代价，否则不能发动
+  （`CardKind.effect?`，见 `TurnBound.lean`：两张这样的卡可以互相加入手卡，一回合永远不结束）；
+* **错过时点**（`State.missTiming`）：「……时，可以……」的选发效果诱发之后，又发生了别的事，就不能发动了：
+  通常召唤、盖放时解放的怪兽（解放之后才召唤），作为起动效果的代价送去墓地的怪兽（之后才发动），
+  连锁上的一环结算时诱发、但之后还要结算下一环的效果（包括被无效的环），「破坏，然后给与伤害」的破坏。
+  必发效果和「……的场合，可以……」的效果不会错过时点；作为代价送去墓地时诱发的这些效果，连锁结算之后再发动；
+* **结算时选卡**：检索、从卡组（手卡）特殊召唤的效果，发动时只确认有可以选的卡，结算到这一环时
+  连锁的结算暂停（`State.resolving`），由这个效果的控制者从**那时**的卡组（手卡）里选一张
+  （有可以选的卡就必须选；「从手卡或卡组」特殊召唤的效果（`SummonFrom.handOrDeck`，网络小龙、紧急瞬间移动）
+  手卡、卡组的都可以选；「从卡组或墓地」（`SummonFrom.deckOrGrave`，迅捷河狸）、「从手卡或墓地」
+  （`SummonFrom.handOrGrave`，黑魔术的帷幕、加把劲枪兵）还可以选自己墓地的怪兽（连接怪兽要选格子，这里不能选）；
+  「从卡组或墓地」检索的效果（龙破坏之证）还可以把自己墓地的怪兽卡加入手卡（墓地的魔法陷阱卡不能选）。
+  所以同一个连锁上先结算的效果拿走的卡、魔宫的贿赂让自己抽到的卡都不能再选，先结算的效果送去墓地的怪兽可以选。
+  从墓地特殊召唤的诱发效果只在通常召唤成功时诱发（`TrigAbility.ok`，见 `TurnBound.lean`）；
+  手坑的效果只能是不会让局面「变大」的效果（`CardKind.effect?`，见 `TurnBound.lean`）。
+  选的卡要满足效果写的条件（`CardFilter`）：种族、属性、等级、攻击力、守备力、卡名、「通常怪兽」（古之规则、
+  召唤师的技艺）、系列（E-紧急呼唤：「元素英雄」怪兽；卡通目录：「卡通」卡，包括魔法陷阱卡；
+  系列按卡牌数据记在 `Card.series` 里，怪兽到了场上也带着），卡的种类（`CardSort`：怪兽卡、某种魔法卡、
+  某种陷阱卡、魔法陷阱卡、哪种都行；星球改造：场地魔法；虹之桥梁：「宝玉」魔法陷阱卡），
+  「除了……以外」的卡名（子狸 当当：除了「子狸 当当」以外的 2 星兽族怪兽）；
+* **额外卡组**（`Player.extra`）的怪兽（`MonsterSpec.extra`，召唤条件是 `ExtraKind`）不能通常召唤：
+  * **融合召唤**：融合魔法（`Effect.fusion`：融合、瞬间融合）结算时从额外卡组选一只融合怪兽，
+    把它写着的素材（一张对一个地满足各个条件，见 `matchMats`）从手卡和自己场上（里侧表示的也可以；
+    瞬间融合只能用场上的）送去墓地，融合召唤；
+  * **同调、超量、连接召唤**（`Action.extraSummon`）：自己的主要阶段、开放状态下，用自己场上表侧表示的怪兽作为素材。
+    同调是正好 1 只调整（`MonsterSpec.tuner`）和调整以外的怪兽，等级合计等于同调怪兽的等级；
+    超量是等级都等于那个数的怪兽，数量是写着的只数；连接是写着的只数的怪兽，连接怪兽可以算作和它的连接标记一样多的素材，
+    素材数合计正好等于连接标记。召唤成功之后打开响应窗口；
+  * 融合、同调、连接的素材送去墓地（「从场上送去墓地时」的效果诱发；之后才召唤，所以「……时，可以……」的效果错过时点）；
+    超量素材放在超量怪兽下面（`Monster.xyzMats`），不送去墓地，超量怪兽离场时（除外也一样）送去持有者的墓地；
+  * **取除超量素材**作为代价（`IgnCost.detach`、`QuickAbility.detach`）：超量素材不够就不能发动，取除哪几个由发动的一方选；
+    取除的素材送去持有者的墓地，这不是「从场上送去墓地」，什么都不诱发；超量怪兽变成里侧表示的话素材还在下面；
+  * 超量怪兽和连接怪兽没有等级（`MonsterSpec.hasLevel`），按等级选的效果、同调和超量召唤都选不到；
+    连接怪兽总是攻击表示：不能守备表示特殊召唤，不能改变表示形式，不能变成里侧表示；
+* **额外怪兽区和连接标记**（`Zone`、`placeOk`）：每一方有 5 个主要怪兽区，两个额外怪兽区在双方之间，
+  一方同时最多用一个，对手在用的那一个不能用。从额外卡组特殊召唤的融合、同调、超量怪兽放在主要怪兽区或者额外怪兽区；
+  连接怪兽放在额外怪兽区，或者连接标记指着的主要怪兽区（`linkedCols`：自己主要怪兽区的连接怪兽向左右指，
+  额外怪兽区的连接怪兽向左下、下、右下指自己这一边，向左上、上、右上指对手那一边；`Arrow`）。
+  素材先离场再放，所以素材的连接标记不算。从墓地、卡组、手卡特殊召唤和通常召唤的怪兽只能放在主要怪兽区
+  （从墓地特殊召唤的连接怪兽也可以放在没有被连接标记指着的格子）。一方的主要怪兽区最多 5 只；
+* **把灵摆怪兽卡发动到灵摆区**（`Action.scale`）：自己的主要阶段、开放状态下，灵摆区（`Player.pzone`）不到两张的话，
+  可以把手卡的灵摆怪兽卡当作魔法卡发动（咒文速度 1，「魔法卡发动时」的卡可以连锁；这回合不能发动的卡名不行）。
+  结算之后表侧表示留在魔法与陷阱区，就是在灵摆区了；发动被无效的话这张卡被破坏，送去墓地（还在连锁上，不算场上的卡，
+  所以不加入额外卡组）；
+* **灵摆召唤**（`Action.pendulum`）：魔法与陷阱区里表侧表示的灵摆怪兽卡在灵摆区（`Player.pzone`），正好两张的话，
+  自己的主要阶段、开放状态下，每回合一次，从手卡和额外卡组（表侧表示的，`Player.extraUp`）同时特殊召唤
+  等级在两张卡的刻度之间（不含两端，`MonsterSpec.scale`）的怪兽，合计至少 1 只。手卡的放在主要怪兽区，
+  额外卡组的放在额外怪兽区或者连接标记指着的格子。召唤成功之后打开响应窗口。
+  灵摆怪兽卡从场上离开时不送去墓地，表侧表示加入额外卡组（`Player.put`；超量素材还是送去墓地），
+  「送去墓地时」的效果不诱发。金满之壶（`Effect.refill`）：自己墓地和额外卡组里表侧表示的灵摆怪兽合计 3 张
+  回到卡组，然后抽 2 张；
 * 先攻玩家的第一个回合不能进行战斗阶段；
-* 一方的基本分（LP）变成 0 就输了。
+* 一方的基本分（LP）变成 0 就输了，即使是在连锁结算的途中。
 
-卡牌：通常怪兽、只有贯穿 / 直接攻击 / 两次攻击这几种能力的效果怪兽，
-以及效果能用 `Effect` 精确表示的魔法卡（见 `RealCards.lean`）。
+卡牌：通常怪兽、只有贯穿 / 直接攻击 / 两次攻击这几种能力的效果怪兽、两种手坑、
+效果是一个诱发效果（`TrigAbility`）、一个起动效果（`IgnAbility`）或者一个诱发即时效果（`QuickAbility`）的效果怪兽，
+素材能用 `ExtraKind` 表示的融合、同调、超量、连接怪兽（没有效果，或者效果也能这样表示），
+没有灵摆效果的灵摆怪兽（怪兽的部分也要能这样表示），
+以及效果能用 `Effect` 和 `Aura` 精确表示的魔法卡和陷阱卡
+（见 `RealCards.lean`）。
 
 ## 简化（和真实游戏的差别）
 
-* 怪兽区只记录怪兽的顺序，不记录在第几格（这一阶段没有和格子、纵列有关的效果）；
-  魔法与陷阱区不建模：魔法卡发动后直接送去墓地（这一阶段没有永续魔法、装备魔法和盖放）。
+* 魔法与陷阱区只记录卡的顺序，不记录在第几格；怪兽区只记录连接怪兽在第几格（`Zone.col`）和哪只怪兽在额外怪兽区，
+  其他怪兽在主要怪兽区不记在第几格（`Zone.main`），相当于它们的格子可以事后再选，总能让出连接怪兽要放的格子。
+  回合玩家这回合不盖放魔法陷阱卡，
+  场上盖放的卡都是上一回合以前盖放的，所以都可以发动。
+* 发动的魔法陷阱卡离开手卡或魔法与陷阱区，放在连锁上，结算之后送去墓地（留在场上的卡结算之后再表侧表示
+  放回场上，编号不变）；所以还在连锁上的卡不能被当作对象，比如不能对着发动中的永续陷阱连锁旋风。
+* 连着怪兽的卡：怪兽以任何方式离场（包括除外、变成里侧表示时的装备卡）连着它的卡都送去墓地；
+  活死人的呼声、过早的埋葬以任何方式离场，它们特殊召唤的怪兽都被破坏。
+* 场地魔法也放在魔法与陷阱区里；魔法与陷阱区不限制张数。
+* 已经宣言的攻击，不会因为之后生效的「不能宣言攻击」而停止。
+* 和平使者「准备阶段支付 100 基本分」、核成守护者「结束阶段不送去墓地 1 张卡就破坏」的部分在建模的回合之外，不处理。
+* 攻击对象在连锁结算之后不在场上了，这次攻击就结束（真实游戏里会「重新选择攻击对象」）。
+* 伤害步骤里只能发动「伤害计算时」的效果和反击陷阱（真实游戏里还可以发动改变攻击力、守备力的效果）。
+* 连锁结算途中特殊召唤的怪兽不开启响应窗口（这一阶段没有响应特殊召唤的卡）。
 * 「死者苏生」特殊召唤的怪兽总是攻击表示。
-* 局面是公开信息：里侧表示的怪兽、对手的手牌和双方卡组的顺序都写在局面里。
+* 不能抽卡的时候就不抽（不会因为卡组没有卡而输）。
+* 局面是公开信息：里侧表示的卡、对手的手牌和双方卡组的顺序都写在局面里。
+* 错过时点只看上面列出的那几种「之后又发生了别的事」；一个效果结算时只有「破坏，然后给与伤害」算两件事，
+  其他效果（比如雷击破坏所有怪兽）结算时发生的事都算同时发生。
+* 起动效果只收录有解放代价、「1 回合 1 次」或者「这个卡名的效果 1 回合只能使用 1 次」的
+  （这样一回合里能发动的次数有限，见 `TurnBound.lean`），解放最多 2 只。
+  「把这张卡送去墓地」和「解放这张卡」一样处理（这一阶段没有区分「被解放」的效果）。
+* 诱发即时效果只收录代价是解放这张卡、或者「1 回合 1 次」的，而且效果结算之后不会让局面「变大」
+  （`Effect.safe`：不收录变成里侧表示、特殊召唤这类效果），这样一回合里能发动的次数有限（见 `TurnBound.lean`）。
+  「表侧表示在场上只能使用 1 次」（雷魔神-桑迦）当作「1 回合 1 次」处理（只建模一个回合，它离场或者变成里侧表示
+  之后再回来是一张新的卡，两者一样）；一只怪兽最多一个诱发即时效果，和起动效果共用「1 回合 1 次」的记录。
+* 额外卡组：连接标记只用来决定连接怪兽能放在哪一格（没有「互相连接」「连接状态」的效果，也没有额外连接）。
+  死者苏生特殊召唤连接怪兽时，放在第几格在发动时就选好。额外卡组的怪兽在墓地里的话当作是正规召唤过的（可以被死者苏生特殊召唤）。
+  取除超量素材只作为发动的代价（不收录「取除对方的超量素材」「取除 1 个以上」、看超量素材数量的效果）；
+  也不收录代替融合素材、用墓地的怪兽作为素材的融合魔法；瞬间融合「结束阶段破坏」的部分在建模的回合之外。
+  连接怪兽的守备力当作 0（它们不会守备表示，用不到）。残局不把额外卡组的怪兽放进卡组和手卡
+  （通常召唤和从卡组、手卡特殊召唤的效果不检查这一点）。
+* 灵摆：不收录灵摆效果。魔法与陷阱区不分哪两格是灵摆区（相当于别的魔法陷阱卡总是放在中间的三格）；
+  发动到灵摆区的卡和别的发动的卡一样，结算之前在连锁上，不在场上（见上面）。
+  一次灵摆召唤从额外卡组最多召唤 1 只（真实游戏里还有连接标记指着的空格子的话可以召唤更多）。金满之壶回到卡组的卡放在卡组最下面（模型不洗切卡组，见上面「局面是公开信息」）。
+* 发动无效的卡只收录没有附加条件（比如「自己场上有……时」）、效果只是「那次发动无效并破坏」的
+  （死灵骑士、核成守护者、无偿交换、天罚、魔法干扰阵、叠返）。
 -/
 
 namespace YuGiOh
 
-/-- 怪兽区最多 5 只怪兽（不考虑额外怪兽区） -/
+/-- 主要怪兽区有 5 格（额外怪兽区另算，见 `Zone`） -/
 def maxMonsters : Nat := 5
 
 /-- 哪一方：回合玩家（`mine`）或对手（`opp`） -/
@@ -51,25 +205,197 @@ def Side.other : Side → Side
   | .mine => .opp
   | .opp => .mine
 
-/-- 怪兽卡的数值和能力 -/
-structure MonsterSpec where
-  /-- 等级 -/
-  level : Nat
-  /-- 攻击力（原本攻击力） -/
-  atk : Nat
-  /-- 守备力 -/
-  dfn : Nat
-  /-- 贯穿：攻击守备表示怪兽时，攻击力超过守备力的数值给与对方战斗伤害 -/
-  piercing : Bool := false
-  /-- 可以直接攻击（即使对方场上有怪兽） -/
-  directAttack : Bool := false
-  /-- 每次战斗阶段可以攻击两次 -/
-  doubleAttack : Bool := false
+/-- 种族 -/
+inductive Race where
+  | aqua | beast | beastWarrior | creatorGod | cyberse | dinosaur | divineBeast | dragon | fairy | fiend
+  | fish | illusion | insect | machine | plant | psychic | pyro | reptile | rock | seaSerpent
+  | spellcaster | thunder | warrior | wingedBeast | wyrm | zombie
   deriving Repr, DecidableEq
 
+/-- 属性 -/
+inductive Attribute where
+  | dark | divine | earth | fire | light | water | wind
+  deriving Repr, DecidableEq
+
+/-- 怪兽要满足的条件（「战士族」「地属性」「4 星以上」……）。列表是空的表示不限。
+「自己」「对方」都是相对于这张卡的控制者。 -/
+structure MonsterFilter where
+  races : List Race := []
+  attrs : List Attribute := []
+  /-- 等级至少是多少 -/
+  minLevel : Nat := 0
+  /-- 现在的攻击力至少是多少（和平使者）；只用在「不能宣言攻击」里 -/
+  minAtk : Nat := 0
+  /-- 只限一方的怪兽：`some .mine` 是这张卡的控制者自己，`some .opp` 是对方 -/
+  side : Option Side := none
+  /-- 里侧表示的怪兽也可以（六芒星之咒缚）；否则只限表侧表示 -/
+  faceDown : Bool := false
+  deriving Repr, DecidableEq
+
+/-- 表示形式 -/
+inductive Position where
+  /-- 表侧攻击表示 -/
+  | attack
+  /-- 表侧守备表示 -/
+  | defense
+  /-- 里侧守备表示 -/
+  | faceDown
+  deriving Repr, DecidableEq
+
+/-- 魔法卡的种类 -/
+inductive SpellType where
+  | normal | quick | continuous | equip | field
+  deriving Repr, DecidableEq
+
+/-- 陷阱卡的种类 -/
+inductive TrapType where
+  | normal | counter | continuous
+  deriving Repr, DecidableEq
+
+/-- 选卡的条件里，卡的种类 -/
+inductive CardSort where
+  /-- 怪兽卡，要满足 `CardFilter` 里怪兽的条件（默认） -/
+  | monster
+  /-- 魔法卡；`some t` 只限这种魔法卡（星球改造：场地魔法；名工 虎铁：装备魔法） -/
+  | spell (t : Option SpellType)
+  /-- 陷阱卡；`some t` 只限这种陷阱卡（通常陷阱、永续陷阱、反击陷阱） -/
+  | trap (t : Option TrapType)
+  /-- 魔法卡或者陷阱卡（虹之桥梁：「宝玉」魔法陷阱卡） -/
+  | spellTrap
+  /-- 哪种卡都可以；是怪兽卡的话要满足怪兽的条件（卡通目录：「卡通」卡） -/
+  | any
+  deriving Repr, DecidableEq
+
+/-- 手卡、卡组里的卡要满足的条件：卡的种类（`sort`，默认是怪兽卡），怪兽卡的条件（「攻击力 1500 以下的地属性怪兽」
+「3 星怪兽」「5 星以上的通常怪兽」，看的是卡上原本的数值），卡名，系列（「「元素英雄」怪兽」「「卡通」卡」），
+「除了……以外」的卡名。列表是空的表示不限。 -/
+structure CardFilter where
+  races : List Race := []
+  attrs : List Attribute := []
+  minLevel : Nat := 0
+  maxLevel : Nat := 12
+  /-- 攻击力最多是多少 -/
+  maxAtk : Option Nat := none
+  /-- 守备力最多是多少 -/
+  maxDef : Option Nat := none
+  /-- 卡名是这个（「同名卡」） -/
+  name : Option String := none
+  /-- 只限通常怪兽（`MonsterSpec.normal`）。古之规则、召唤师的技艺 -/
+  normal : Bool := false
+  /-- 只限这个系列的卡（`Card.series`）。E-紧急呼唤（「元素英雄」怪兽）、卡通目录（「卡通」卡） -/
+  series : Option String := none
+  /-- 卡的种类。魔法陷阱卡只看卡名和系列，不看上面怪兽的条件 -/
+  sort : CardSort := .monster
+  /-- 「除了……以外」：这些卡名的卡不能选。子狸 当当（除了「子狸 当当」以外的 2 星兽族怪兽）、
+  武器召唤师（除了「精灵剑士」「冥界的番人」……以外的「守护者」卡） -/
+  except : List String := []
+  deriving Repr, DecidableEq
+
+/-- 怎样特殊召唤的：效果（死者苏生、从卡组·手卡·墓地特殊召唤），融合召唤（融合魔法的效果），
+同调、超量、连接召唤，灵摆召唤（`extra` 为真时是从额外卡组表侧表示的灵摆怪兽）。
+融合、同调、超量、连接召唤都是从额外卡组特殊召唤 -/
+inductive SpHow where
+  | effect
+  | fusion
+  | synchro
+  | xyz
+  | link
+  | pendulum (extra : Bool)
+  deriving Repr, DecidableEq
+
+/-- 从额外卡组特殊召唤 -/
+def SpHow.fromExtra : SpHow → Bool
+  | .effect => false
+  | .pendulum e => e
+  | _ => true
+
+/-- 「发动的回合，自己不能……」（誓约）：这回合已经做过这件事的话不能发动；发动之后，这回合自己不能做这件事
+（发动被无效的话，这个限制也不算）。只限制发动的一方。魔法陷阱卡（`Card.oath`）和怪兽的起动效果
+（`IgnAbility.oath`）都有 -/
+structure Oath where
+  /-- 不能特殊召唤（同调、超量、连接召唤和效果的特殊召唤都不行）。黑羽之宝札 -/
+  noSpecial : Bool := false
+  /-- 「除了……以外不能特殊召唤」：不能特殊召唤的只是不满足这个条件的怪兽（`noSpecial` 为真时才有意义）；
+  这回合已经特殊召唤过的怪兽都满足的话也还能发动。独奏的第1乐章（「幻奏」怪兽）、
+  幻奏的音姬 天才之莫扎特（光属性怪兽） -/
+  spExcept : Option CardFilter := none
+  /-- 「除了超量召唤以外不能特殊召唤」：用这些方法的特殊召唤不受限制（`noSpecial` 为真时才有意义）。
+  我我我学园的紧急联络网（`[.xyz]`）；「除了从额外卡组以外」是 `[.fusion, .synchro, .xyz, .link, .pendulum true]`；
+  「除了灵摆召唤以外」是 `[.pendulum false, .pendulum true]`（金满之壶） -/
+  spHows : List SpHow := []
+  /-- 「不能把其他的怪兽特殊召唤」「除了这张卡的效果以外」：这张卡（这个效果）自己结算时的特殊召唤不受这个限制
+  （`State.lift`）。这回合已经特殊召唤过的怪兽照样要看（发动前的条件里不算例外） -/
+  spSelf : Bool := false
+  /-- 只限制从额外卡组的特殊召唤（「不能从额外卡组特殊召唤」，`noSpecial` 为真时才有意义） -/
+  spExtra : Bool := false
+  /-- 不能进行战斗阶段。休战增援 -/
+  noBattle : Bool := false
+  /-- 不能通常召唤、盖放。加速之光 -/
+  noNormal : Bool := false
+  deriving Repr, DecidableEq
+
+/-- 有限制（不是什么都不限制的誓约） -/
+def Oath.any (o : Oath) : Bool := o.noSpecial || o.noBattle || o.noNormal
+
+/-- 卡的效果什么时候能发动（「对方」都是相对于发动的一方） -/
+inductive Trigger where
+  /-- 没有条件：伤害步骤以外，有优先权的任何时候。通常陷阱、速攻魔法 -/
+  | free
+  /-- 对方怪兽宣言攻击时（`direct`：只限直接攻击）。神圣防护罩、速攻稻草人 -/
+  | attack (direct : Bool)
+  /-- 对方通常召唤、反转召唤攻击力 `minAtk` 以上的怪兽时。落穴 -/
+  | summon (minAtk : Nat)
+  /-- 对方怪兽攻击的伤害计算时。栗子球 -/
+  | damageCalc
+  /-- 陷阱卡发动时。盗贼的七道具 -/
+  | trapActivated
+  /-- 对方发动魔法、陷阱卡时。魔宫的贿赂 -/
+  | oppSpellTrap
+  /-- 对方发动陷阱卡时。陷阱处理班 A组 -/
+  | oppTrap
+  /-- 对方发动魔法卡时。魔力吸收球体 -/
+  | oppSpell
+  /-- 怪兽的效果发动时（`opp` 为真时只限对方发动的）。死灵骑士、无偿交换、天罚 -/
+  | monsterEffect (opp : Bool)
+  /-- 魔法卡发动时（哪一方发动的都可以）。魔法干扰阵 -/
+  | spellActivated
+  /-- 通常召唤成功时诱发的怪兽效果发动时。叠返 -/
+  | summonEffect
+  deriving Repr, DecidableEq
+
+/-- 攻击被无效之后的附加效果 -/
+inductive Reward where
+  | none
+  /-- 给与对方那只怪兽攻击力数值的伤害。魔法筒 -/
+  | damage
+  /-- 回复那只怪兽攻击力数值的基本分。吸收盾 -/
+  | heal
+  deriving Repr, DecidableEq
+
+/-- 效果从哪里特殊召唤怪兽（`Effect.summonCard`）：自己的手卡、卡组、墓地里写着的几处，结算时选从哪一处拿 -/
+structure SummonFrom where
+  /-- 可以从手卡 -/
+  fromHand : Bool := false
+  /-- 可以从卡组 -/
+  fromDeck : Bool := false
+  /-- 可以从墓地（结算时会让局面「变大」，见 `Effect.safe`） -/
+  fromGrave : Bool := false
+  deriving Repr, DecidableEq
+
+/-- 从手卡。古之规则、光子引导 -/
+def SummonFrom.hand : SummonFrom := { fromHand := true }
+/-- 从卡组。巨大老鼠、三叉戟战士 -/
+def SummonFrom.deck : SummonFrom := { fromDeck := true }
+/-- 从手卡或卡组：结算时选手卡的一张或者卡组的一张。网络小龙、三轮车人、紧急瞬间移动 -/
+def SummonFrom.handOrDeck : SummonFrom := { fromHand := true, fromDeck := true }
+/-- 从卡组或墓地：结算时还可以选自己墓地的一只（连接怪兽要选放在哪一格，不能选）。迅捷河狸 -/
+def SummonFrom.deckOrGrave : SummonFrom := { fromDeck := true, fromGrave := true }
+/-- 从手卡或墓地。黑魔术的帷幕、加把劲枪兵、娱乐伙伴 助手驴 -/
+def SummonFrom.handOrGrave : SummonFrom := { fromHand := true, fromGrave := true }
+
 /--
-魔法卡的效果：一个很小的领域专用语言。和炉石那边一样，效果是**数据**，
-它的含义只由 `Rules.lean` 里的 `State.resolve` 给出。
+卡的效果：一个很小的领域专用语言。和炉石那边一样，效果是**数据**，
+它的含义只由 `Rules.lean` 里的 `State.resolve` 给出。「自己」「对方」都是相对于发动效果的一方。
 -/
 inductive Effect where
   /-- 自己从卡组抽 `n` 张（卡组不足 `n` 张时不能发动）。强欲之壶 -/
@@ -85,40 +411,356 @@ inductive Effect where
   | pump (n : Nat)
   /-- 以场上 1 只表侧表示怪兽为对象，变成里侧守备表示。月之书 -/
   | toFaceDown
-  /-- 以对方场上 1 只守备表示怪兽为对象，变成攻击表示（里侧的翻成表侧）。 -/
+  /-- 以对方场上 1 只守备表示怪兽为对象，变成攻击表示（里侧的翻成表侧）。『守备』封禁 -/
   | toAttack
-  /-- 以双方墓地 1 只怪兽为对象，在自己场上特殊召唤（攻击表示）。死者苏生 -/
-  | reborn
+  /-- 以双方墓地（`own` 为真时只限自己墓地）1 只怪兽为对象，在自己场上特殊召唤（攻击表示）。
+  死者苏生；留在场上的卡（活死人的呼声、过早的埋葬）之后和这只怪兽连在一起。
+  这回合不能特殊召唤的话不能发动，发动之后才不能特殊召唤的话（连锁上后面的卡的誓约）结算时不特殊召唤 -/
+  | reborn (own : Bool)
+  /-- 破坏自己（`mine`）和 / 或对方（`opp`）的魔法与陷阱区的全部卡。大风暴、鹰身女妖的羽毛扫。
+  范围内没有卡时不能发动。 -/
+  | destroySpellTraps (mine opp : Bool)
+  /-- 以场上 1 张魔法陷阱卡为对象，破坏（`banish` 为真时除外）。旋风 -/
+  | removeSpellTrap (banish : Bool)
+  /-- 对方场上攻击表示（`attackPos`）或守备表示（否则）的怪兽全部破坏（`banish` 为真时除外）。
+  神圣防护罩 -反射镜力- -/
+  | massRemoval (attackPos banish : Bool)
+  /-- 以攻击的怪兽为对象，破坏（`banish` 为真时除外），之后给与对方 `burn` 伤害。炸裂装甲、次元幽闭 -/
+  | removeAttacker (banish : Bool) (burn : Nat)
+  /-- 以攻击的怪兽为对象，攻击无效（`endBattle` 为真时之后结束战斗阶段），再按 `reward` 附加效果。
+  攻击无力化、速攻稻草人、魔法筒 -/
+  | negateAttack (endBattle : Bool) (reward : Reward)
+  /-- 以召唤的那只怪兽为对象，破坏。落穴 -/
+  | destroySummoned
+  /-- 这回合对方不能宣言攻击。威吓之咆哮 -/
+  | noAttacks
+  /-- 这回合自己不受战斗伤害，自己的怪兽不会被战斗破坏。和睦的使者 -/
+  | waboku
+  /-- 这次战斗自己不受战斗伤害。栗子球：自己要受到这次战斗的伤害时才能发动（`State.takesBattleDamage`） -/
+  | noBattleDamage
+  /-- 连锁上前一环的发动无效并破坏（`bribe` 为真时，发动它的一方抽 1 张，所以它的卡组要有卡才能发动）：魔法陷阱卡的话破坏那张卡，
+  怪兽的效果的话破坏那只怪兽（还表侧表示在场上的话）。盗贼的七道具、魔宫的贿赂、死灵骑士、无偿交换 -/
+  | negateActivation (bribe : Bool)
+  /-- 发动时没有效果，只是把卡放到场上（场地魔法、永续魔法、永续陷阱） -/
+  | nothing
+  /-- 以满足 `f` 的 1 只怪兽为对象：结算时这张卡留在场上，作用于这只怪兽。装备魔法、六芒星之咒缚 -/
+  | attach (f : MonsterFilter)
+  /-- 以满足 `f` 的场上 1 只怪兽为对象，破坏。食人虫 -/
+  | destroyMonster (f : MonsterFilter)
+  /-- 从自己的 `src`（手卡、卡组、墓地里写着的几处）特殊召唤 1 只满足 `f` 的怪兽，表示形式是 `pos`
+  （`none`：表侧攻击表示或表侧守备表示，自己选）。巨大老鼠、三叉戟战士、古之规则、光子引导、紧急瞬间移动、
+  黑魔术的帷幕（手卡或墓地） -/
+  | summonCard (src : SummonFrom) (f : CardFilter) (pos : Option Position)
+  /-- 从自己卡组（`fromGrave` 为真时：卡组或墓地）把 1 张满足 `f` 的卡加入手卡；`lock` 为真时，
+  这回合自己不能发动这个卡名的卡和效果。三眼怪、增援、召唤师的技艺、星球改造、龙破坏之证（卡组或墓地）。
+  从墓地只能选怪兽卡（见 `TurnBound.lean`；导入的这种卡的条件都是怪兽） -/
+  | search (f : CardFilter) (lock : Bool) (fromGrave : Bool)
+  /-- 以自己墓地 1 张满足 `f` 的卡为对象，加入手卡。魔法石采掘、魔法再生（魔法卡），死者转生（怪兽）。
+  先支付代价、再选对象（「丢弃 2 张手卡，然后以……为对象」：可以选作为代价送去墓地的卡，见 `State.activateCard`）。
+  可以选魔法陷阱卡的话（`f` 的种类不是怪兽卡），这张卡要有丢弃手卡的代价（`CardKind.effect?`，见 `TurnBound.lean`） -/
+  | recover (f : CardFilter)
+  /-- 以攻击的怪兽为对象，那只怪兽的攻击力只在这次伤害计算时变成 0。雷魔神-桑迦、风魔神-修迦、水魔神-斯迦 -/
+  | zeroAttacker
+  /-- 自己的手卡（`hand` 为假时不行）、自己场上的怪兽作为素材，从额外卡组融合召唤 1 只满足 `f` 的融合怪兽
+  （表侧攻击表示或表侧守备表示，自己选）。融合怪兽和素材都在结算时才选。融合、瞬间融合 -/
+  | fusion (f : CardFilter) (hand : Bool)
+  /-- 从自己墓地的灵摆怪兽和额外卡组里表侧表示的灵摆怪兽（`Player.extraUp`）之中选合计 3 只回到卡组，
+  之后自己从卡组抽 2 张。金满之壶。发动时要有 3 只可以选的灵摆怪兽，卡组要有 2 张；结算时才选，
+  那时不到 3 只的话什么都不做。回到卡组的卡放在卡组最下面（卡组洗切不建模）。
+  一回合里每一方只能结算一次（`Player.refilled`，见 `TurnBound.lean`：卡组多了 3 张卡）：
+  金满之壶「1 回合只能发动 1 张」，发动被无效的话也没有结算，所以和真实游戏一样 -/
+  | refill
+  deriving Repr, DecidableEq
+
+/-- 结算时不会让局面「变大」的效果（见 `TurnBound.lean`）：除了把怪兽变回里侧表示（月之书：反转效果又能诱发了）、
+从墓地特殊召唤（死者苏生，可以从墓地特殊召唤的 `summonCard`）和从墓地加入手卡（可以从墓地检索的 `search`、以墓地的卡为对象的 `recover`）以外都是。
+怪兽的诱发即时效果、起动效果只能是这样的效果 -/
+def Effect.safe : Effect → Bool
+  | .toFaceDown | .reborn _ | .recover _ => false
+  | .summonCard src _ _ => !src.fromGrave
+  | .search _ _ g => !g
+  | _ => true
+
+/-- 效果结算时预算最多增加多少（见 `TurnBound.lean`）：「安全」的效果 0；从墓地把魔法陷阱卡加入手卡（`recover`，
+种类不只是怪兽卡）30；其他 26 -/
+def Effect.growth (e : Effect) : Nat :=
+  match e with
+  | .recover f => if f.sort == .monster then 26 else 30
+  | _ => 26 * (!e.safe).toNat
+
+/-- 怪兽的诱发效果什么时候诱发 -/
+inductive TrigWhen where
+  /-- 反转：这张卡从里侧表示变成表侧表示时（反转召唤、被攻击翻开、被效果变成表侧表示）。食人虫 -/
+  | flip
+  /-- 这张卡通常召唤成功时（`flip` 为真时：通常召唤或者反转召唤成功时） -/
+  | summoned (flip : Bool)
+  /-- 这张卡被战斗破坏送去墓地时。巨大老鼠、杀人番茄 -/
+  | battleDestroyed
+  /-- 这张卡从场上送去墓地时（被破坏、被解放都算，除外不算）。三眼怪、黑森林的魔女 -/
+  | toGrave
+  deriving Repr, DecidableEq
+
+/-- 怪兽的诱发效果、起动效果能做的事：`Effect` 的一部分。含义见 `TrigEffect.toEffect`。
+除了可以从墓地特殊召唤的 `summonCard`（迅捷河狸）以外，结算时都不会让局面「变大」（`TrigEffect.safe`，
+见 `TurnBound.lean`） -/
+inductive TrigEffect where
+  | draw (n : Nat)
+  | gainLP (n : Nat)
+  | damage (toOpp toMe : Nat)
+  | destroyMonster (f : MonsterFilter)
+  /-- 以场上 1 张魔法陷阱卡为对象，破坏 -/
+  | destroySpellTrap
+  | summonCard (src : SummonFrom) (f : CardFilter) (pos : Option Position)
+  | search (f : CardFilter) (lock : Bool)
+  deriving Repr, DecidableEq
+
+def TrigEffect.toEffect : TrigEffect → Effect
+  | .draw n => .draw n
+  | .gainLP n => .gainLP n
+  | .damage a b => .damage a b
+  | .destroyMonster f => .destroyMonster f
+  | .destroySpellTrap => .removeSpellTrap false
+  | .summonCard d f p => .summonCard d f p
+  | .search f l => .search f l false
+
+/-- 结算时不会让局面「变大」的诱发效果（和 `Effect.safe` 一样）：除了可以从墓地特殊召唤的以外都是。
+不是这样的诱发效果只在通常召唤成功时诱发（`TrigAbility.ok`），起动效果不能是这样的效果（`IgnAbility.ok`） -/
+def TrigEffect.safe : TrigEffect → Bool
+  | .summonCard src _ _ => !src.fromGrave
+  | _ => true
+
+/-- 怪兽的诱发效果 -/
+structure TrigAbility where
+  when : TrigWhen
+  effect : TrigEffect
+  /-- 「可以」发动（选发效果）；否则是必发效果，能发动就一定要发动 -/
+  optional : Bool := false
+  /-- 「这个卡名的效果 1 回合只能使用 1 次」：发动过一次之后，这回合同名卡的这个效果不能再发动 -/
+  once : Bool := false
+  /-- 「……时，可以……」：诱发之后又发生了别的事，就**错过时点**，不能发动（见 `Pend.misses`）。
+  只对选发效果有意义；必发效果和「……的场合，可以……」的效果不会错过时点 -/
+  canMiss : Bool := false
+  deriving Repr, DecidableEq
+
+/-- 起动效果的代价 -/
+inductive IgnCost where
+  | none
+  /-- 解放自己场上 `n` 只满足 `f` 的怪兽（可以是这张卡自己；`n` 最多是 2）。
+  加农炮兵（1 只）、亚马逊射手（2 只）、圣音女祭司（1 只表侧表示的暗属性怪兽） -/
+  | tribute (n : Nat) (f : MonsterFilter)
+  /-- 解放这张卡（或者把这张卡送去墓地）。流氓佣兵部队、正义的同伴 海马侠、黑龙之雏 -/
+  | self
+  /-- 取除这张卡的 `n` 个超量素材（取除哪几个由发动的一方选，见 `Action.ignite`）。手甲射手、超重型炮塔列车 古斯塔夫最大炮 -/
+  | detach (n : Nat)
+  deriving Repr, DecidableEq
+
+/-- 起动效果的效果 -/
+inductive IgnEffect where
+  | trig (e : TrigEffect)
+  /-- 给与对方解放的怪兽在场上的攻击力一半的伤害。弹射龟 -/
+  | halfTributeAtk
+  deriving Repr, DecidableEq
+
+/-- 结算时不会让局面「变大」的起动效果（`TrigEffect.safe`） -/
+def IgnEffect.safe : IgnEffect → Bool
+  | .trig e => e.safe
+  | .halfTributeAtk => true
+
+/-- 怪兽的起动效果：回合玩家在自己的主要阶段、开放状态（没有连锁）时，从自己场上表侧表示的怪兽发动，
+速度 1（见 `State.ignite`） -/
+structure IgnAbility where
+  effect : IgnEffect
+  cost : IgnCost := .none
+  /-- 「1 回合 1 次」：这只怪兽表侧表示在场上的期间，这回合只能发动一次
+  （离场、变成里侧表示之后再回来，就是一张新的卡，又可以发动了） -/
+  once : Bool := false
+  /-- 「这个卡名的效果 1 回合只能使用 1 次」：发动过一次之后，这回合同名卡的这个效果都不能再发动了
+  （同名的另一只怪兽、离场之后再回来的这只怪兽都不行；见 `State.used`）。光子蜥蜴 -/
+  nameOnce : Bool := false
+  /-- 「发动的回合，这张卡不能宣言攻击」：这回合已经宣言过攻击的话不能发动，发动之后这回合不能攻击 -/
+  noAttack : Bool := false
+  /-- 「这个效果发动的回合，自己不能……」：和魔法陷阱卡的 `Card.oath` 一样，支付代价时记下来。
+  幻奏的音姬 天才之莫扎特 -/
+  oath : Oath := {}
+  deriving Repr, DecidableEq
+
+/-- 怪兽的诱发即时效果：满足时点 `trigger` 时，有优先权的一方（哪一方的回合都可以）从自己场上表侧表示的怪兽发动，
+速度 2（见 `State.quickEffect`）。「对方」是相对于这只怪兽的控制者 -/
+structure QuickAbility where
+  trigger : Trigger
+  effect : Effect
+  /-- 代价是解放这张卡。零点守卫士、陷阱处理班 A组、魔力吸收球体 -/
+  tribute : Bool := false
+  /-- 代价是取除这张卡的这么多个超量素材（取除哪几个由发动的一方选，见 `Action.quick`）。龙卷龙、风纪宫司 祝词 -/
+  detach : Nat := 0
+  /-- 「1 回合 1 次」（「表侧表示在场上只能使用 1 次」也一样：一回合之内没有区别）。雷魔神-桑迦 -/
+  once : Bool := false
+  /-- 「这个卡名的效果 1 回合只能使用 1 次」：和起动效果的 `IgnAbility.nameOnce` 一样按卡名记 -/
+  nameOnce : Bool := false
+  /-- 只在对方回合才能发动：这一回合只有对手能发动。魔力吸收球体、雷魔神-桑迦 -/
+  oppTurn : Bool := false
+  /-- 只在这张卡被攻击时才能发动。雷魔神-桑迦 -/
+  attacked : Bool := false
+  /-- 必发（卡的文本是「发动」，没有「可以」）：能发动的时候必须发动，不能放弃，也不能做别的事
+  （`State.mustQuick`）。死灵骑士 -/
+  forced : Bool := false
+  deriving Repr, DecidableEq
+
+/-- 发动的代价 -/
+inductive Cost where
+  | none
+  /-- 支付 `n` 基本分。盗贼的七道具 -/
+  | payLP (n : Nat)
+  /-- 丢弃 `n` 张满足 `f` 的手卡（丢弃哪几张由发动的一方选，见 `Action.activate`）。天罚、魔法干扰阵（1 张）、
+  魔法石采掘（2 张）、魔法再生（2 张魔法卡：「从手卡送去墓地」和丢弃一样处理，这一阶段没有「被丢弃时」的效果） -/
+  | discard (n : Nat) (f : CardFilter := { sort := .any })
+  /-- 把 `n` 张满足 `f` 的手卡除外（除外哪几张由发动的一方选，和丢弃一样）。黑羽之宝札 -/
+  | banish (n : Nat) (f : CardFilter)
+  deriving Repr, DecidableEq
+
+/-- 作为代价丢弃（或者除外）的手卡的张数 -/
+def Cost.cards : Cost → Nat
+  | .discard n _ | .banish n _ => n
+  | _ => 0
+
+/-- 连接怪兽的连接标记指的方向（从这只怪兽的控制者看：上是对方那一边） -/
+inductive Arrow where
+  | topLeft
+  | top
+  | topRight
+  | left
+  | right
+  | bottomLeft
+  | bottom
+  | bottomRight
+  deriving Repr, DecidableEq
+
+/-- 额外卡组的怪兽的种类和召唤条件（素材）。素材的条件 `CardFilter` 对场上的怪兽看的是卡上原本的数值
+（`Monster.toCard`）；超量怪兽、连接怪兽没有等级（`MonsterSpec.level` 是 0，见 `MonsterSpec.hasLevel`） -/
+inductive ExtraKind where
+  /-- 融合怪兽：素材是一张对一个条件的 `mats`（「「青眼白龙」+「青眼白龙」+「青眼白龙」」
+  「1 只「宝石骑士」怪兽 + 1 只岩石族怪兽」）。只能用融合魔法（`Effect.fusion`）融合召唤 -/
+  | fusion (mats : List CardFilter)
+  /-- 同调怪兽：1 只满足 `tuner` 的调整 + 满足 `nonTuner` 的调整以外的怪兽（`more` 为真时 1 只以上，否则正好 1 只），
+  素材的等级合计等于这只怪兽的等级 -/
+  | synchro (tuner nonTuner : CardFilter) (more : Bool)
+  /-- 超量怪兽：阶级 `rank`；素材是 `n` 只（`more` 为真时 `n` 只以上）等级 `level`、满足 `f` 的怪兽。
+  素材不送去墓地，放在这只怪兽下面（`Monster.xyzMats`） -/
+  | xyz (rank level n : Nat) (more : Bool) (f : CardFilter)
+  /-- 连接怪兽：连接标记的方向 `arrows`（连接标记的数量 `MonsterSpec.linkRating` 就是方向的个数）；
+  素材是 `n` 只（`more` 为真时 `n` 只以上）满足 `f` 的怪兽，每只算 1 个素材，
+  连接怪兽也可以算作和它的连接标记一样多的素材，合计等于连接标记 -/
+  | link (arrows : List Arrow) (n : Nat) (more : Bool) (f : CardFilter)
+  deriving Repr, DecidableEq
+
+/-- 怪兽卡的数值和能力 -/
+structure MonsterSpec where
+  /-- 等级 -/
+  level : Nat
+  /-- 攻击力（原本攻击力） -/
+  atk : Nat
+  /-- 守备力 -/
+  dfn : Nat
+  race : Race
+  attr : Attribute
+  /-- 贯穿：攻击守备表示怪兽时，攻击力超过守备力的数值给与对方战斗伤害 -/
+  piercing : Bool := false
+  /-- 可以直接攻击（即使对方场上有怪兽） -/
+  directAttack : Bool := false
+  /-- 每次战斗阶段可以攻击两次 -/
+  doubleAttack : Bool := false
+  /-- 「对方场上和墓地每有 1 只……怪兽，攻击力上升 `n`」（破坏之剑士：龙族怪兽，500）：对方场上表侧表示的、
+  满足条件的怪兽和对方墓地里满足条件的卡，每有 1 张这张卡的攻击力上升 `n`（这张卡表侧表示时，`State.atkOf`） -/
+  atkPer : Option (CardFilter × Nat) := none
+  /-- 手坑：在手卡里、满足时点时，丢弃这张卡发动的效果（速度 2）。栗子球、速攻稻草人 -/
+  handTrap : Option (Trigger × Effect) := none
+  /-- 诱发效果。杀人番茄、食人虫、三眼怪 -/
+  trigger : Option TrigAbility := none
+  /-- 起动效果。加农炮兵、弹射龟、流氓佣兵部队 -/
+  ignition : Option IgnAbility := none
+  /-- 诱发即时效果。零点守卫士、陷阱处理班 A组、雷魔神-桑迦 -/
+  quick : Option QuickAbility := none
+  /-- 「这张卡不能特殊召唤」。死灵骑士 -/
+  noSpecial : Bool := false
+  /-- 通常怪兽（没有效果的怪兽；卡的种类，由导入器按卡上写的种类填） -/
+  normal : Bool := false
+  /-- 调整（同调召唤的素材里要有 1 只） -/
+  tuner : Bool := false
+  /-- 额外卡组的怪兽（融合、同调、超量、连接怪兽）和它的召唤条件；`none` 是主卡组的怪兽 -/
+  extra : Option ExtraKind := none
+  /-- 灵摆怪兽的灵摆刻度；`none` 不是灵摆怪兽。灵摆怪兽卡表侧表示放在魔法与陷阱区里就是在灵摆区
+  （`Player.pzone`；可以从手卡发动到这里，`Action.scale`；灵摆效果不建模，导入的灵摆怪兽都没有灵摆效果）；
+  从场上离开时不送去墓地，表侧表示加入额外卡组（`Player.extraUp`）；发动到灵摆区被无效的话还不在场上，送去墓地 -/
+  scale : Option Nat := none
+  deriving Repr, DecidableEq
+
+/-- 留在场上的卡（永续、装备、场地魔法，永续陷阱）的持续效果。
+装备卡和取对象的永续陷阱只作用于它连着的那只怪兽（条件 `f` 不用），其他的作用于满足 `f` 的所有表侧表示怪兽。 -/
+inductive Aura where
+  /-- 攻击力上升 `atkUp`、下降 `atkDown`，守备力上升 `defUp`、下降 `defDown`；`piercing` 为真时得到贯穿。
+  草原、海、传说之剑、混沌护盾 -/
+  | stats (f : MonsterFilter) (atkUp atkDown defUp defDown : Nat) (piercing : Bool := false)
+  /-- 不能宣言攻击。超重力网、除虫网、和平使者 -/
+  | noAttack (f : MonsterFilter)
+  /-- 不能攻击，也不能改变表示形式；攻击力下降 `atkDown`。六芒星之咒缚、暗之咒缚 -/
+  | bind (atkDown : Nat)
   deriving Repr, DecidableEq
 
 /-- 卡的种类 -/
 inductive CardKind where
   /-- 怪兽卡 -/
   | monster (spec : MonsterSpec)
-  /-- 魔法卡：`quick` 为真是速攻魔法，否则是通常魔法 -/
-  | spell (quick : Bool) (effect : Effect)
+  /-- 魔法卡：发动时的效果 `effect`，代价 `cost`，留在场上时的持续效果 `auras` -/
+  | spell (type : SpellType) (effect : Effect) (cost : Cost := .none) (auras : List Aura := [])
+  /-- 陷阱卡：能发动的时点 `trigger`，发动时的效果 `effect`，代价 `cost`，留在场上时的持续效果 `auras` -/
+  | trap (type : TrapType) (trigger : Trigger) (effect : Effect) (cost : Cost := .none)
+      (auras : List Aura := [])
   deriving Repr, DecidableEq
 
-/-- 一张卡（在手卡、卡组或墓地里） -/
+/-- 一张卡（在手卡、卡组、墓地或者除外状态） -/
 structure Card where
   name : String
   kind : CardKind
+  /-- 属于哪些系列（字段，比如元素英雄 `"Elemental HERO"`、卡通 `"Toon"`），怪兽卡、魔法陷阱卡都有。
+  系列名用英文，由导入器按卡牌数据填（中文数据没有系列字段） -/
+  series : List String := []
+  /-- 「这个卡名的卡 1 回合只能发动 1 张」（魔法陷阱卡，比如篝火）：发动过一张，这回合就不能再发动同名卡了
+  （发动被无效的话这次不算） -/
+  once : Bool := false
+  /-- 「发动的回合，自己不能……」（魔法陷阱卡） -/
+  oath : Oath := {}
+  /-- 「自己场上没有怪兽的场合才能发动」（魔法陷阱卡；只在发动时看，结算时不看）。独奏的第1乐章 -/
+  ifNoMonsters : Bool := false
+  /-- 「对方场上有怪兽的场合才能发动」（魔法陷阱卡；只在发动时看）。我我我学园的紧急联络网（「只有对方场上才有怪兽
+  存在的场合」：和 `ifNoMonsters` 一起） -/
+  ifOppMonsters : Bool := false
   deriving Repr, DecidableEq
 
-/-- 表示形式 -/
-inductive Position where
-  /-- 表侧攻击表示 -/
-  | attack
-  /-- 表侧守备表示 -/
-  | defense
-  /-- 里侧守备表示 -/
-  | faceDown
+/-- 这回合的一次特殊召唤：特殊召唤时的样子（`Monster.toCard`）和召唤的方法 -/
+structure Special where
+  card : Card
+  how : SpHow
+  deriving Repr, DecidableEq
+
+/-- 怪兽在场上的哪个格子。每一方有 5 个主要怪兽区；两个额外怪兽区在双方之间，
+左边的在回合玩家的第 1 格（从 0 数起）的上面、对手的第 3 格的上面，右边的在回合玩家的第 3 格、对手的第 1 格的上面 -/
+inductive Zone where
+  /-- 主要怪兽区，不记在第几格（不是连接怪兽的怪兽；见 `Basic.lean` 开头的「简化」） -/
+  | main
+  /-- 主要怪兽区的第 `c` 格（从控制者看从左往右，0～4）：连接怪兽 -/
+  | col (c : Nat)
+  /-- 额外怪兽区：`right` 为假是左边的，为真是右边的（都从回合玩家看） -/
+  | emz (right : Bool)
   deriving Repr, DecidableEq
 
 /-- 场上的一只怪兽 -/
 structure Monster where
+  /-- 编号：场上的每张卡有不同的编号，连锁上的卡用它记住对象（对象离场再回来就是另一张卡了） -/
+  id : Nat := 0
   name : String
   spec : MonsterSpec
+  /-- 这张卡属于的系列（`Card.series`） -/
+  series : List String := []
   pos : Position := .attack
   /-- 直到回合结束的攻击力上升（突进） -/
   atkBonus : Nat := 0
@@ -129,8 +771,28 @@ structure Monster where
   /-- 这回合已经手动改变过表示形式（包括反转召唤） -/
   posChanged : Bool := false
   /-- 这只怪兽的持有者是控制者的对手（比如用死者苏生从对方墓地特殊召唤的）。
-  离场时回到持有者的墓地。 -/
+  离场时回到持有者的墓地（或者除外）。 -/
   foreign : Bool := false
+  /-- 正在被战斗破坏：送去墓地时，「被战斗破坏送去墓地时」的效果诱发 -/
+  byBattle : Bool := false
+  /-- 「1 回合 1 次」（或者「这个卡名的效果 1 回合只能使用 1 次」）的起动效果或诱发即时效果这回合已经发动过了
+  （一只怪兽的这两种效果共用这个记号） -/
+  onceUsed : Bool := false
+  /-- 超量素材：超量召唤时放在这只怪兽下面的卡，和它是不是对手持有的（`true`：用死者苏生从对方墓地特殊召唤的怪兽
+  作为素材）。这只怪兽离场时它们送去持有者的墓地（不是「从场上送去墓地」） -/
+  xyzMats : List (Card × Bool) := []
+  /-- 在哪个格子 -/
+  zone : Zone := .main
+  deriving Repr, DecidableEq
+
+/-- 魔法与陷阱区里的一张卡：盖放的（都是上一回合以前盖放的，所以都可以发动），
+或者表侧表示留在场上的（永续、装备、场地魔法，永续陷阱） -/
+structure SetCard where
+  id : Nat := 0
+  card : Card
+  faceUp : Bool := false
+  /-- 连着的怪兽的编号（装备卡装备的怪兽、取对象的永续陷阱的对象、活死人的呼声特殊召唤的怪兽） -/
+  attached : Option Nat := none
   deriving Repr, DecidableEq
 
 /-- 一名玩家 -/
@@ -142,10 +804,36 @@ structure Player where
   deck : List Card := []
   /-- 怪兽区，从左往右 -/
   monsters : List Monster := []
+  /-- 魔法与陷阱区（场地魔法也放在这里）：盖放的卡和表侧表示的卡 -/
+  spellTraps : List SetCard := []
   /-- 墓地，按送去的顺序 -/
   grave : List Card := []
+  /-- 除外的卡 -/
+  banished : List Card := []
+  /-- 额外卡组：融合、同调、超量、连接怪兽 -/
+  extra : List Card := []
+  /-- 额外卡组里表侧表示的灵摆怪兽：灵摆怪兽卡从场上离开、要送去墓地时加入这里（灵摆召唤可以从这里召唤） -/
+  extraUp : List Card := []
   /-- 这回合已经通常召唤或盖放过 -/
   normalSummoned : Bool := false
+  /-- 这回合已经灵摆召唤过（每回合一次） -/
+  pendSummoned : Bool := false
+  /-- 这回合已经结算过 `Effect.refill`（金满之壶）：不能再发动这种效果，结算时也不再处理 -/
+  refilled : Bool := false
+  /-- 这回合的特殊召唤（特殊召唤时的样子和方法）：有的话「发动的回合不能特殊召唤」的卡
+  不能发动了；「除了……以外不能特殊召唤」的卡要看其中有没有不是例外的（`State.oathOk`） -/
+  specials : List Special := []
+  /-- 这回合不能宣言攻击（威吓之咆哮） -/
+  cannotAttack : Bool := false
+  /-- 这回合不受战斗伤害（和睦的使者） -/
+  noBattleDamage : Bool := false
+  /-- 这回合怪兽不会被战斗破坏（和睦的使者） -/
+  battleProtected : Bool := false
+  /-- 这回合不能发动的卡名（三眼怪、黑森林的魔女加入手卡的卡；已经发动过的「1 回合只能发动 1 张」的卡） -/
+  locked : List String := []
+  /-- 这回合发动过的卡的誓约（`Card.oath`）：其中有一个禁止的事，这回合就不能做。
+  一次发动记一个，发动被无效的话去掉那一个 -/
+  oaths : List Oath := []
   deriving Repr, DecidableEq
 
 /-- 回合中的阶段。抽卡阶段和准备阶段这一阶段没有可做的选择，从主要阶段 1 开始。 -/
@@ -155,6 +843,123 @@ inductive Phase where
   | main2
   deriving Repr, DecidableEq
 
+/-- 进行中的攻击处在哪一步 -/
+inductive AttackStep where
+  /-- 刚宣言攻击（战斗步骤），响应攻击宣言的窗口 -/
+  | declared
+  /-- 伤害计算前，响应伤害计算的窗口 -/
+  | damageCalc
+  deriving Repr, DecidableEq
+
+/-- 一次进行中的攻击（怪兽用编号记住） -/
+structure Attack where
+  attacker : Nat
+  /-- `none` 是直接攻击 -/
+  target : Option Nat
+  step : AttackStep := .declared
+  /-- 这次战斗被攻击的一方不受战斗伤害（栗子球） -/
+  noDamage : Bool := false
+  /-- 雷魔神-桑迦的效果结算的时候攻击的怪兽的攻击力（`none`：没有结算过）。这次伤害计算时它的攻击力先变成 0，
+  之后再加减的照样算：伤害计算时的攻击力是那时的攻击力减去这个数（`State.battleAtk`） -/
+  zeroAtk : Option Nat := none
+  deriving Repr, DecidableEq
+
+/-- 打开响应窗口的事件 -/
+inductive Event where
+  /-- 开放状态下发动了一张卡 -/
+  | activation
+  /-- 通常召唤（`flip` 为假）或反转召唤（`flip` 为真）了编号为 `id` 的怪兽 -/
+  | summoned (id : Nat) (flip : Bool)
+  /-- 宣言了攻击（见 `State.attack`） -/
+  | attackDeclared
+  /-- 进入了战斗阶段 -/
+  | battleStart
+  /-- 伤害计算前 -/
+  | damageCalc
+  /-- 同调、超量、连接、灵摆召唤了编号为 `id` 的怪兽（规则上的特殊召唤；灵摆召唤是召唤的第一只） -/
+  | special (id : Nat)
+  /-- 怪兽的效果诱发了：先发动（或者不发动）这些效果，组成连锁，然后才能响应。
+  `damageStep` 为真时是在伤害步骤里，不能连锁伤害步骤里不能发动的卡 -/
+  | trigger (damageStep : Bool)
+  deriving Repr, DecidableEq
+
+/-- 连锁上记住的对象：场上的卡用编号，墓地的卡用位置和卡本身，
+连锁上的一环用它是第几环（从 0 开始，最早发动的是 0）、发动它的一方和发动效果的怪兽（`Link.mon`） -/
+inductive Ref where
+  | monster (id : Nat)
+  | spellTrap (id : Nat)
+  /-- 墓地的卡；特殊召唤的话放在 `zone` -/
+  | grave (side : Side) (idx : Nat) (card : Card) (zone : Zone := .main)
+  | link (n : Nat) (who : Side) (mon : Option Nat)
+  /-- 自己卡组（`fromDeck`）或手卡里的卡 `card`；特殊召唤的话，`defense` 为真时守备表示。
+  结算时才选（见 `State.resolving`），选好之后马上处理 -/
+  | card (fromDeck : Bool) (card : Card) (defense : Bool)
+  /-- 融合召唤：额外卡组的第 `idx` 张卡，素材是第 `hand` 这几张手卡和自己怪兽区的第 `field` 这几只怪兽，
+  `defense` 为真时守备表示，放在 `zone`。结算时才选，选好之后马上处理 -/
+  | fusion (idx : Nat) (hand field : List Nat) (defense : Bool) (zone : Zone := .main)
+  /-- 自己墓地的第 `idx` 张卡 `card`，特殊召唤，`defense` 为真时守备表示。结算时才选，选好之后马上处理 -/
+  | gy (idx : Nat) (card : Card) (defense : Bool)
+  /-- 金满之壶回到卡组的卡：自己墓地的第 `gy` 这几张和额外卡组里表侧表示的第 `ups` 这几张。结算时才选，选好之后马上处理 -/
+  | refill (gy ups : List Nat)
+  deriving Repr, DecidableEq
+
+/-- 怪兽的哪一种效果。「这个卡名的效果 1 回合只能使用 1 次」按发动的一方、卡名和是哪一种效果记
+（`State.used`）：同一张卡的诱发效果和起动效果各算各的 -/
+inductive Ability where
+  | trigger
+  | ignition
+  | quick
+  deriving Repr, DecidableEq
+
+/-- 诱发了、还没有发动的效果 -/
+structure Pend where
+  /-- 发动的一方 -/
+  who : Side
+  /-- 这个效果的怪兽的卡名 -/
+  name : String
+  effect : TrigEffect
+  /-- 选发效果 -/
+  optional : Bool
+  /-- 1 回合只能使用 1 次（见 `TrigAbility.once`） -/
+  once : Bool := false
+  /-- 「……时，可以……」，会错过时点（见 `TrigAbility.canMiss`） -/
+  canMiss : Bool := false
+  /-- 在场上发动的效果（反转效果、召唤成功时的效果）：这只怪兽的编号；离场时诱发、在墓地里发动的效果是 `none` -/
+  mon : Option Nat := none
+  /-- 通常召唤成功时诱发的效果（叠返只能无效这种效果） -/
+  onSummon : Bool := false
+  deriving Repr, DecidableEq
+
+/-- 连锁上的一环 -/
+structure Link where
+  /-- 发动的一方 -/
+  who : Side
+  /-- 发动的卡（结算之后送去墓地；留在场上的卡和发动到灵摆区的灵摆怪兽卡放到场上，`State.settle`）；
+  手坑是怪兽效果，卡已经作为代价丢弃了，这里是 `none` -/
+  card : Option Card
+  effect : Effect
+  /-- 咒文速度 -/
+  speed : Nat
+  /-- 是陷阱卡的发动（盗贼的七道具只能无效陷阱卡） -/
+  isTrap : Bool
+  ref : Option Ref
+  /-- 从魔法与陷阱区发动的卡原来的编号：留在场上的卡结算之后还用这个编号，
+  所以连锁到旋风上发动的永续陷阱，结算之后还会被旋风破坏 -/
+  src : Option Nat := none
+  /-- 怪兽的诱发效果、起动效果（这时 `effect` 是 `trig.toEffect`） -/
+  trig : Option TrigEffect := none
+  /-- 作为发动的代价离场的怪兽诱发的效果：这一环结算之后（连锁结算完）才发动
+  （「……时，可以……」的效果已经错过了时点，不在这里） -/
+  after : List Pend := []
+  /-- 在场上发动的怪兽效果（起动效果、诱发即时效果、反转效果、召唤成功时的效果）：这只怪兽的编号。
+  这一环的发动被无效时破坏「那只怪兽」 -/
+  mon : Option Nat := none
+  /-- 通常召唤成功时诱发的怪兽效果（`Pend.onSummon`） -/
+  onSummon : Bool := false
+  /-- 怪兽效果发动时记下的誓约（`IgnAbility.oath`）：这一环的发动被无效的话去掉它（魔法陷阱卡的誓约在 `card` 上） -/
+  oath : Oath := {}
+  deriving Repr, DecidableEq
+
 /-- 一个局面 -/
 structure State where
   me : Player
@@ -162,24 +967,61 @@ structure State where
   phase : Phase := .main1
   /-- 这是先攻玩家的第一个回合：不能进行战斗阶段 -/
   firstTurn : Bool := false
+  /-- 下一张上场的卡用的编号 -/
+  nextId : Nat := 0
+  /-- 进行中的攻击 -/
+  battle : Option Attack := none
+  /-- 打开着的响应窗口；`none` 是开放状态（回合玩家可以自由行动） -/
+  window : Option Event := none
+  /-- 连锁，最后加入的在最前面 -/
+  chain : List Link := []
+  /-- 现在有优先权的一方 -/
+  priority : Side := .mine
+  /-- 最后一次发动之后（或者窗口打开之后）连续放弃的次数；到 2 次就结算连锁、关闭窗口 -/
+  passes : Nat := 0
+  /-- 诱发了、还没有发动的效果，排在前面的先处理（这时由它的控制者行动，见 `State.actor`） -/
+  pending : List Pend := []
+  /-- 这回合已经使用过的「这个卡名的效果 1 回合只能使用 1 次」的效果（发动的一方、卡名、哪一种效果） -/
+  used : List (Side × String × Ability) := []
+  /-- 连锁结算到一半、停下来等着选卡：`chain` 是还没结算的各环，最前面的那一环要从卡组（手卡）选卡，
+  由它的控制者选（见 `State.actor`）；记着的是已经被无效的各环。`none` 是没有在结算 -/
+  resolving : Option (List Nat) := none
   deriving Repr, DecidableEq
 
-/-- 效果的对象 -/
+/-- 效果的对象（动作里用位置指定） -/
 inductive Target where
   /-- `side` 一方怪兽区的第 `idx` 只怪兽（从 0 开始） -/
   | monster (side : Side) (idx : Nat)
-  /-- `side` 一方墓地的第 `idx` 张卡 -/
-  | grave (side : Side) (idx : Nat)
+  /-- `side` 一方墓地的第 `idx` 张卡；特殊召唤的话放在 `zone`（连接怪兽要选主要怪兽区的一格 `.col c`，
+  其他怪兽是 `.main`） -/
+  | grave (side : Side) (idx : Nat) (zone : Zone := .main)
+  /-- `side` 一方魔法与陷阱区的第 `idx` 张卡 -/
+  | spellTrap (side : Side) (idx : Nat)
+  /-- 自己卡组的第 `idx` 张卡（特殊召唤的话，`defense` 为真时守备表示）；只在结算时选卡用 -/
+  | deck (idx : Nat) (defense : Bool)
+  /-- 自己的第 `idx` 张手卡；只在结算时选卡用 -/
+  | hand (idx : Nat) (defense : Bool)
+  /-- 自己墓地的第 `idx` 张卡（特殊召唤的话，`defense` 为真时守备表示）；只在结算时选卡用 -/
+  | gy (idx : Nat) (defense : Bool)
+  /-- 融合召唤额外卡组的第 `idx` 张卡，素材是第 `hand` 这几张手卡（编号从小到大）和自己怪兽区的第 `field` 这几只怪兽
+  （编号从小到大），`defense` 为真时守备表示，放在 `zone`（主要怪兽区 `.main` 或者额外怪兽区）；只在结算时选卡用 -/
+  | fusion (idx : Nat) (hand field : List Nat) (defense : Bool) (zone : Zone := .main)
+  /-- 金满之壶回到卡组的卡：自己墓地的第 `gy` 这几张和额外卡组里表侧表示的第 `ups` 这几张（编号从小到大）；
+  只在结算时选卡用 -/
+  | refill (gy ups : List Nat)
   deriving Repr, DecidableEq
 
-/-- 回合玩家的一个动作 -/
+/-- 有优先权的一方的一个动作 -/
 inductive Action where
   /-- 通常召唤第 `idx` 张手卡，解放自己怪兽区的 `tributes` 这几只怪兽（编号从小到大） -/
   | summon (idx : Nat) (tributes : List Nat)
   /-- 把第 `idx` 张手卡里侧守备表示盖放，解放 `tributes` -/
   | set (idx : Nat) (tributes : List Nat)
-  /-- 发动第 `idx` 张手卡（魔法卡），对象是 `target` -/
-  | activate (idx : Nat) (target : Option Target)
+  /-- 发动第 `idx` 张手卡（魔法卡，或者手坑），对象是 `target`。
+  代价是丢弃手卡的话，`discard` 是丢弃的那几张手卡（发动的卡离开手卡**之后**的编号，从小到大）；否则是 `[]` -/
+  | activate (idx : Nat) (target : Option Target) (discard : List Nat := [])
+  /-- 发动魔法与陷阱区里盖放的第 `idx` 张卡，对象是 `target`，`discard` 同上 -/
+  | activateSet (idx : Nat) (target : Option Target) (discard : List Nat := [])
   /-- 改变自己第 `idx` 只怪兽的表示形式（里侧守备表示的是反转召唤） -/
   | changePosition (idx : Nat)
   /-- 从主要阶段 1 进入战斗阶段 -/
@@ -188,6 +1030,29 @@ inductive Action where
   | toMain2
   /-- 自己第 `idx` 只怪兽攻击对方第 `target` 只怪兽；`none` 是直接攻击 -/
   | attack (idx : Nat) (target : Option Nat)
+  /-- 不发动：放弃这次优先权；或者不发动排在最前面的诱发效果（只能是选发效果，或者现在没法发动的必发效果） -/
+  | pass
+  /-- 发动第 `idx` 个诱发了的效果，对象是 `target`。只能是和排在最前面的那个同一类的效果
+  （同一方的、都是必发或者都是选发）：同一类的几个效果组成连锁的顺序由控制者决定 -/
+  | trigger (idx : Nat) (target : Option Target)
+  /-- 连锁结算到要选卡的一环时，选自己卡组（手卡）里的一张卡（`target` 是 `.deck` 或 `.hand`） -/
+  | choose (target : Option Target)
+  /-- 发动自己第 `idx` 只怪兽的起动效果，作为代价解放自己怪兽区的 `tributes` 这几只怪兽（编号从小到大；
+  解放这张卡自己的效果是 `[idx]`；代价是取除超量素材的话，是取除的这只怪兽的第几个超量素材），
+  对象是 `target`（支付代价**之后**的场上的位置） -/
+  | ignite (idx : Nat) (tributes : List Nat) (target : Option Target)
+  /-- 有优先权的一方发动自己第 `idx` 只怪兽的诱发即时效果，对象是 `target`（支付代价**之后**的场上的位置）；
+  代价是取除超量素材的话，`mats` 是取除的第几个超量素材（编号从小到大） -/
+  | quick (idx : Nat) (target : Option Target) (mats : List Nat := [])
+  /-- 同调、超量、连接召唤额外卡组的第 `idx` 张卡，素材是自己怪兽区的 `mats` 这几只怪兽（编号从小到大），
+  `defense` 为真时表侧守备表示（连接怪兽不行），放在 `zone`（同调、超量怪兽：主要怪兽区 `.main` 或者额外怪兽区；
+  连接怪兽：额外怪兽区，或者主要怪兽区里有连接标记指着的一格 `.col c`） -/
+  | extraSummon (idx : Nat) (mats : List Nat) (defense : Bool) (zone : Zone := .main)
+  /-- 灵摆召唤：自己的 `hand` 这几张手卡（编号从小到大，各自为真时表侧守备表示），
+  和额外卡组里表侧表示的灵摆怪兽（`up = some (j, defense, zone)`：第 `j` 张，放在额外怪兽区或者连接标记指着的一格） -/
+  | pendulum (hand : List (Nat × Bool)) (up : Option (Nat × Bool × Zone))
+  /-- 把第 `idx` 张手卡（灵摆怪兽卡）当作魔法卡在灵摆区发动 -/
+  | scale (idx : Nat)
   deriving Repr, DecidableEq
 
 /-! ## 小工具 -/
@@ -234,19 +1099,135 @@ def Monster.atk (m : Monster) : Nat := m.spec.atk + m.atkBonus
 
 def Monster.dfn (m : Monster) : Nat := m.spec.dfn
 
-/-- 离场时变成的卡 -/
-def Monster.toCard (m : Monster) : Card := { name := m.name, kind := .monster m.spec }
+def Monster.faceUp (m : Monster) : Bool := m.pos != .faceDown
 
-/-- 从卡摆出一只怪兽（摆残局用；不是这回合召唤的） -/
-def Card.toMonster (c : Card) (pos : Position := .attack) : Monster :=
+/-- 离场时变成的卡 -/
+def Monster.toCard (m : Monster) : Card := { name := m.name, kind := .monster m.spec, series := m.series }
+
+/-- 从卡摆出一只怪兽（摆残局用；不是这回合召唤的）。编号由 `State.setup` 统一分配。 -/
+def Card.toMonster (c : Card) (pos : Position := .attack) (zone : Zone := .main) : Monster :=
   match c.kind with
-  | .monster spec => { name := c.name, spec, pos }
-  | .spell _ _ => { name := c.name, spec := { level := 0, atk := 0, dfn := 0 }, pos }
+  | .monster spec => { name := c.name, spec, series := c.series, pos, zone }
+  | _ => { name := c.name, spec := { level := 0, atk := 0, dfn := 0, race := .warrior, attr := .earth },
+           series := c.series, pos, zone }
+
+/-- 盖放一张卡（摆残局用） -/
+def Card.toSet (c : Card) : SetCard := { card := c }
+
+/-- 表侧表示放在场上的一张卡（摆残局用；装备卡要用 `attached` 写上怪兽的编号） -/
+def Card.toFaceUp (c : Card) (attached : Option Nat := none) : SetCard := { card := c, faceUp := true, attached }
+
+/-- 发动之后留在场上的卡：永续、装备、场地魔法，永续陷阱 -/
+def CardKind.persistent : CardKind → Bool
+  | .spell .continuous .. | .spell .equip .. | .spell .field .. | .trap .continuous .. => true
+  | _ => false
+
+def CardKind.isField : CardKind → Bool
+  | .spell .field .. => true
+  | _ => false
+
+def CardKind.isEquip : CardKind → Bool
+  | .spell .equip .. => true
+  | _ => false
+
+/-- 发动时结算的效果（没有手坑效果的怪兽卡不能发动）。手坑只支持「安全」的效果（`Effect.safe`）：
+不安全的效果放在手坑上可能让一回合永远不结束（丢弃这张卡发动，再把它从墓地加入手卡），这样的手坑不能发动。
+从墓地把魔法陷阱卡加入手卡的魔法陷阱卡（`Effect.growth` 是 30）要有丢弃手卡的代价，否则不能发动：
+两张这样的卡可以互相加入手卡，一回合永远不结束（见 `TurnBound.lean`） -/
+def CardKind.effect? : CardKind → Option Effect
+  | .monster spec => spec.handTrap.bind fun h => if h.2.safe then some h.2 else none
+  | .spell _ e c _ => if e.growth ≤ 26 || 0 < c.cards then some e else none
+  | .trap _ _ e c _ => if e.growth ≤ 26 || 0 < c.cards then some e else none
+
+/-- 留在场上时的持续效果 -/
+def CardKind.auras : CardKind → List Aura
+  | .spell _ _ _ a => a
+  | .trap _ _ _ _ a => a
+  | .monster _ => []
 
 def Card.isMonster (c : Card) : Bool :=
   match c.kind with
   | .monster _ => true
-  | .spell _ _ => false
+  | _ => false
+
+/-- 灵摆怪兽卡 -/
+def Card.isPendulum (c : Card) : Bool :=
+  match c.kind with
+  | .monster spec => spec.scale.isSome
+  | _ => false
+
+/-- 灵摆刻度（不是灵摆怪兽卡的话是 0） -/
+def Card.scale (c : Card) : Nat :=
+  match c.kind with
+  | .monster spec => spec.scale.getD 0
+  | _ => 0
+
+/-- 可以特殊召唤的怪兽卡（不是「不能特殊召唤」的） -/
+def Card.canSpecial (c : Card) : Bool :=
+  match c.kind with
+  | .monster spec => !spec.noSpecial
+  | _ => false
+
+/-- 有等级的怪兽：超量怪兽有阶级、连接怪兽有连接标记，都没有等级（`level` 是 0）。
+所以「4 星以上」这样的条件对它们不成立，它们也不能作为同调、超量召唤的素材 -/
+def MonsterSpec.hasLevel (m : MonsterSpec) : Bool :=
+  match m.extra with
+  | some (.xyz ..) | some (.link ..) => false
+  | _ => true
+
+/-- 连接怪兽 -/
+def MonsterSpec.isLink (m : MonsterSpec) : Bool :=
+  match m.extra with
+  | some (.link ..) => true
+  | _ => false
+
+/-- 连接怪兽的连接标记（其他怪兽是 0） -/
+def MonsterSpec.linkRating (m : MonsterSpec) : Nat :=
+  match m.extra with
+  | some (.link as ..) => as.length
+  | _ => 0
+
+/-- 连接怪兽的连接标记的方向（其他怪兽没有） -/
+def MonsterSpec.arrows (m : MonsterSpec) : List Arrow :=
+  match m.extra with
+  | some (.link as ..) => as
+  | _ => []
+
+/-- 连接怪兽卡 -/
+def Card.isLink (c : Card) : Bool :=
+  match c.kind with
+  | .monster spec => spec.isLink
+  | _ => false
+
+/-- 额外怪兽区 -/
+def Zone.isEmz : Zone → Bool
+  | .emz _ => true
+  | _ => false
+
+/-- 从墓地特殊召唤卡 `c` 时可以选的位置：连接怪兽选主要怪兽区的一格，其他怪兽不选格子 -/
+def Card.graveZones (c : Card) : List Zone :=
+  if c.isLink then (List.range maxMonsters).map Zone.col else [.main]
+
+/-- 融合怪兽的素材有几个（其他卡是 0） -/
+def Card.fusionSlots (c : Card) : Nat :=
+  match c.kind with
+  | .monster spec =>
+    match spec.extra with
+    | some (.fusion mats) => mats.length
+    | _ => 0
+  | _ => 0
+
+/-- 从列表 `l` 里按原来的顺序选 `k` 个元素的所有选法 -/
+def combos : Nat → List Nat → List (List Nat)
+  | 0, _ => [[]]
+  | _ + 1, [] => []
+  | k + 1, x :: xs => (combos k xs).map (x :: ·) ++ combos (k + 1) xs
+
+/-- 编号都小于 `n`、从小到大的所有编号列表（包括空的） -/
+def subsets (n : Nat) : List (List Nat) := (List.range (n + 1)).flatMap fun k => combos k (List.range n)
+
+/-- 这一方场上编号为 `id` 的怪兽 -/
+def Player.monster? (p : Player) (id : Nat) : Option Monster := p.monsters.find? (·.id == id)
 
 def Player.lost (p : Player) : Bool := p.lp == 0
 
@@ -257,5 +1238,41 @@ def State.gameOver (s : State) : Bool := s.me.lost || s.opp.lost
 def State.wins (s : State) : Bool := s.opp.lost && !s.me.lost
 
 def State.isMain (s : State) : Bool := s.phase == .main1 || s.phase == .main2
+
+/-- 开放状态：没有响应窗口，回合玩家可以自由行动 -/
+def State.isOpen (s : State) : Bool := s.window.isNone
+
+/-- 现在行动的一方：连锁结算到要选卡的一环时，是那一环的控制者；有诱发了的效果时，
+是排在最前面的那个效果的控制者；否则是有优先权的一方 -/
+def State.actor (s : State) : Side :=
+  match s.resolving with
+  | some _ =>
+    match s.chain with
+    | l :: _ => l.who
+    | [] => .mine
+  | none =>
+    match s.pending with
+    | p :: _ => p.who
+    | [] => s.priority
+
+/-- 给场上的卡分配编号（摆残局用）：双方的怪兽和魔法与陷阱区的卡按顺序编号 0, 1, 2, ...
+已经装备着怪兽的卡写 `attached := some id`，`id` 是那只怪兽在这里给的编号（各只怪兽的编号要不同）。 -/
+def State.setup (me opp : Player) (firstTurn : Bool := false) : State :=
+  let n1 := me.monsters.length
+  let n2 := n1 + me.spellTraps.length
+  let n3 := n2 + opp.monsters.length
+  let n4 := n3 + opp.spellTraps.length
+  let numberM := fun (base : Nat) (l : List Monster) =>
+    (l.zipIdx base).map fun (m, i) => { m with id := i }
+  -- 连着怪兽的卡（装备卡……）：按原来的编号找到那只怪兽，换成它的新编号
+  let newId : Nat → Option Nat := fun id =>
+    match me.monsters.findIdx? (·.id == id) with
+    | some j => some j
+    | none => (opp.monsters.findIdx? (·.id == id)).map (n2 + ·)
+  let numberS := fun (base : Nat) (l : List SetCard) =>
+    (l.zipIdx base).map fun (c, i) => { c with id := i, attached := c.attached.bind newId }
+  { me := { me with monsters := numberM 0 me.monsters, spellTraps := numberS n1 me.spellTraps }
+    opp := { opp with monsters := numberM n2 opp.monsters, spellTraps := numberS n3 opp.spellTraps }
+    firstTurn, nextId := n4 }
 
 end YuGiOh

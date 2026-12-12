@@ -8,6 +8,15 @@ name = "Hearthstone"
 [[lean_lib]]
 name = "YuGiOh"
 
+# 差分测试（scripts/difftest/README.md）：Lean 模型这一侧的程序
+[[lean_lib]]
+name = "DiffTest"
+roots = ["DiffTest.Cases", "DiffTest.Json", "DiffTest.Main"]
+
+[[lean_exe]]
+name = "ygodiff"
+root = "DiffTest.Main"
+
 [[lean_exe]]
 name = "simulate"
 root = "Simulate"
