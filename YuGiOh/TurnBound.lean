@@ -993,6 +993,10 @@ theorem State.core_endAttack {s : State} {ph : Phase} {k : Nat} (hph : ph.rank �
 theorem State.core_nextId {s : State} {n k : Nat} (h : s.core ≤ k) :
     ({ s with nextId := n } : State).core ≤ k := h
 
+/-- 记下离开墓地的卡（`State.noteGrave`）不影响预算 -/
+theorem State.core_noteGrave {s : State} {side : Side} {gs : List Nat} {k : Nat} (h : s.core ≤ k) :
+    (s.noteGrave side gs).core ≤ k := h
+
 theorem State.core_addMonster {how : SpHow} {s : State} {side : Side} {m : Monster} {k : Nat}
     (hm : m.summoned = true) (hx : m.xyzMats = []) (h : s.core ≤ k) :
     (s.modifyPlayer side fun p => { p with monsters := p.monsters ++ [m], specials := p.specials ++ [⟨m.toCard, how⟩] }).core ≤ k + 22 := by
@@ -1025,7 +1029,7 @@ theorem State.summonCard_core (s : State) (who : Side) (fd : SummonFrom) (f : Ca
           ({ id := s.nextId, name := gc.name, spec := spec, series := gc.series,
              pos := (if gd then .defense else .attack), summoned := true } : Monster) rfl
         simp only [List.length_nil, Nat.mul_zero, Nat.add_zero] at hm
-        refine State.core_nextId ?_
+        refine State.core_noteGrave (State.core_nextId ?_)
         cases who <;>
           simp only [State.core, State.modifyPlayer, Player.weight, potential_append,
             State.battleBudget] at hm ⊢ <;>
@@ -1073,6 +1077,7 @@ theorem State.search_core (s : State) (who : Side) (f : CardFilter) (lock g : Bo
         simp only [Bool.and_eq_true] at hcond
         obtain ⟨⟨hg, -⟩, hm⟩ := hcond
         simp only [hg, ↓reduceIte]
+        refine State.core_noteGrave ?_
         cases who <;>
           simp only [State.core, State.modifyPlayer, Player.weight, State.battleBudget,
             List.length_append, List.length_cons, List.length_nil, stCount_append, stCount_cons,
@@ -1097,22 +1102,25 @@ theorem State.recover_core (s : State) (who : Side) (f : CardFilter) (r : Option
     simp only [State.resolve] <;> try exact Nat.le_add_right _ _
   split
   · split
-    · rename_i hcond
-      simp only [Bool.and_eq_true] at hcond
-      have hm := hcond.2
-      have hg : 26 + 4 * (!c.isMonster).toNat ≤ (Effect.recover f).growth := by
-        simp only [Effect.growth]
-        split
-        · rename_i hsort
-          simp only [beq_iff_eq] at hsort
-          simp [CardFilter.isMonster_of_matches hsort hm]
-        · have := Bool.toNat_le (!c.isMonster)
+    · split
+      · rename_i hcond
+        simp only [Bool.and_eq_true] at hcond
+        have hm := hcond.2
+        have hg : 26 + 4 * (!c.isMonster).toNat ≤ (Effect.recover f).growth := by
+          simp only [Effect.growth]
+          split
+          · rename_i hsort
+            simp only [beq_iff_eq] at hsort
+            simp [CardFilter.isMonster_of_matches hsort hm]
+          · have := Bool.toNat_le (!c.isMonster)
+            omega
+        refine State.core_noteGrave ?_
+        cases who <;>
+          simp only [State.core, State.modifyPlayer, Player.weight, State.battleBudget,
+            List.length_append, List.length_cons, List.length_nil, stCount_append, stCount_cons,
+            stCount_nil] <;>
           omega
-      cases who <;>
-        simp only [State.core, State.modifyPlayer, Player.weight, State.battleBudget,
-          List.length_append, List.length_cons, List.length_nil, stCount_append, stCount_cons,
-          stCount_nil] <;>
-        omega
+      · exact Nat.le_add_right _ _
     · exact Nat.le_add_right _ _
   · exact Nat.le_add_right _ _
 
@@ -1225,12 +1233,12 @@ theorem State.resolveSafe_core (s : State) (who : Side) (e : Effect) (r : Option
         · rename_i hok
           simp only [Bool.and_eq_true, Bool.not_eq_eq_eq_not, Bool.not_true] at hok
           have hw := Player.refill_weight hok.1 hok.2
-          cases who <;> simp_all [State.core, State.modifyPlayer, State.battleBudget, State.player]
+          cases who <;> simp_all [State.core, State.modifyPlayer, State.noteGrave, State.battleBudget, State.player]
         · exact Nat.le_refl _
       | _ => simp only [State.resolve]; exact Nat.le_refl _
     | none => simp only [State.resolve]; exact Nat.le_refl _
   | toFaceDown => simp [Effect.safe] at he
-  | reborn own => simp [Effect.safe] at he
+  | reborn own f => simp [Effect.safe] at he
   | recover f => simp [Effect.safe] at he
   | destroyMonsters a b =>
     cases a <;> cases b <;> simp only [State.resolve, ↓reduceIte, Bool.false_eq_true] <;> core_le
@@ -1284,14 +1292,16 @@ theorem State.resolve_core26 (s : State) (who : Side) (e : Effect) (r : Option R
       rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve]
       case some.monster => exact Nat.le_trans (State.toFaceDown_core s id _ State.faceDown_pot _) (by omega)
       all_goals core_le
-    | reborn own =>
+    | reborn own f =>
       rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
         try core_le
       split
       · split
-        · refine State.core_nextId ?_
-          refine State.core_addMonster rfl rfl ?_
-          core_le
+        · split
+          · refine State.core_noteGrave (State.core_nextId ?_)
+            refine State.core_addMonster rfl rfl ?_
+            core_le
+          · core_le
         · core_le
       · core_le
     | summonCard fd f pos =>

@@ -840,6 +840,21 @@ SPELL_TEMPLATES += [
     (r"Shuffle 3 Pendulum Monsters into the Deck, from your GY and/or face-up from your Extra Deck, then draw 2 "
      r"cards\.", lambda m: ".refill"),
 ]
+# "Target 1 ... monster in your GY; Special Summon it." (`Effect.reborn` with a `CardFilter`, own GY only): Heraldry
+# Reborn, Silver's Cry, Red-Eyes Spirit. Swing of Memories and Return of the Six Samurai destroy it during the End
+# Phase, after the turn the model covers.
+REBORN = (rf"Target 1 {SPELL_LEVEL}{SPELL_WHO} in your (?:GY|Graveyard); Special Summon (?:it|that target)"
+          r"(?:, but destroy it during the End Phase of this turn)?\.(?: Destroy it during the End Phase of this turn\.)?")
+
+
+def reborn_effect(m: re.Match) -> str:
+    """The `Effect.reborn` of a spell or trap matched with REBORN."""
+    f = spell_filter(m)
+    return ".reborn true" if f == "{}" else f".reborn true {f}"
+
+
+SPELL_TEMPLATES += [(REBORN, reborn_effect)]
+TRAP_TEMPLATES += [(REBORN, lambda m: (".free", reborn_effect(m)))]
 
 
 # Effect Monsters whose whole text is one trigger effect (`TrigAbility`). Optional "When ...: You can"

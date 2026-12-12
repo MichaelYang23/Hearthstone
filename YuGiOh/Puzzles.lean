@@ -3020,4 +3020,94 @@ theorem puzzle81_negate_flash :
     [3000, 3001].map (fun lp => ((puzzle81 lp).run [.scale 1, .activateSet 0 none [0], .pass, .pass]).map
       State.hasWin) = [some true, some false] := by decide +kernel
 
+/-! # 第二十七部分：以自己墓地满足条件的怪兽为对象特殊召唤
+
+死者苏生以双方墓地任意 1 只怪兽为对象；苏生纹章（「纹章兽」怪兽）、银龙的轰咆（龙族通常怪兽）、
+真红眼之魂（「真红眼」怪兽）这类卡只能以**自己墓地满足条件的**怪兽为对象（`Effect.reborn` 的 `own` 和 `f`；
+`State.refFor_reborn_filter`、`State.refFor_reborn_own`）。条件看的是卡上原本的数值（`CardFilter.matches`）。
+银龙的轰咆还写着「这个卡名的卡在 1 回合只能发动 1 张」（`Card.once`）。
+
+墓地的卡没有编号，连锁上的一环记的是对象在墓地里的位置。连锁上先结算的环让墓地前面的卡离开的话，
+对象的位置往前挪；对象自己离开了墓地的话，后结算的环失去对象（`State.graveOut`、`graveIdx`）。 -/
+
+/-! ## 残局 82：银龙的轰咆只能发动 1 张
+
+手卡是 2 张银龙的轰咆（速攻魔法），墓地有宇宙女王（魔法师族通常怪兽，2900 攻）、三角魔龙（龙族通常怪兽，2850 攻）
+和真红眼黑龙（龙族通常怪兽，2400 攻）。对手 2850 基本分，场上什么都没有。
+
+宇宙女王不是龙族，不能作为对象；银龙的轰咆 1 回合只能发动 1 张，三角魔龙和真红眼黑龙不能都特殊召唤。
+以三角魔龙为对象，2850。 -/
+
+def puzzle82 (lp : Nat) : State :=
+  State.setup { hand := [silversCry, silversCry], grave := [cosmoQueen, triHornedDragon, redEyesBlackDragon] } { lp }
+
+/-- 银龙的轰咆以三角魔龙为对象，特殊召唤，直接攻击 -/
+theorem puzzle82_line :
+    (puzzle82 2850).isLethal [.activate 0 (some (.grave .mine 1)), .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle82_wins : (puzzle82 2850).Wins := by decide +kernel
+
+theorem puzzle82_lp2851 : ¬ (puzzle82 2851).Wins := by decide +kernel
+
+/-- 银龙的轰咆不能以宇宙女王为对象，可以以三角魔龙、真红眼黑龙为对象 -/
+theorem puzzle82_filter :
+    [0, 1, 2].map (fun i => ((puzzle82 2850).step (.activate 0 (some (.grave .mine i)))).isSome) =
+      [false, true, true] := by decide
+
+/-- 结算之后：三角魔龙在场上，第 1 张银龙的轰咆在墓地；另 1 张银龙的轰咆这回合不能再发动，
+以宇宙女王、真红眼黑龙为对象都不行 -/
+theorem puzzle82_once :
+    ((puzzle82 2850).run [.activate 0 (some (.grave .mine 1)), .pass, .pass]).map
+      (fun s => (s.me.monsters.map Monster.name, s.me.grave.map Card.name,
+        [0, 1].map fun i => (s.step (.activate 0 (some (.grave .mine i)))).isSome)) =
+      some (["三角魔龙"], ["宇宙女王", "真红眼黑龙", "银龙的轰咆"], [false, false]) := by decide
+
+/-! ## 残局 83：哪张卡复活哪只
+
+和残局 82 一样，不过手卡只有 1 张银龙的轰咆，自己场上盖放着真红眼之魂（通常陷阱：以自己墓地 1 只「真红眼」怪兽
+为对象，特殊召唤）。对手 5250 基本分。
+
+真红眼之魂只能以真红眼黑龙为对象，所以银龙的轰咆要以三角魔龙为对象：2850 + 2400 = 5250。
+银龙的轰咆以真红眼黑龙为对象的话，真红眼之魂就没有对象了，只有 2400。 -/
+
+def puzzle83 (lp : Nat) : State :=
+  State.setup { hand := [silversCry], spellTraps := [redEyesSpirit.toSet],
+                grave := [cosmoQueen, triHornedDragon, redEyesBlackDragon] } { lp }
+
+/-- 银龙的轰咆以三角魔龙为对象，真红眼之魂以真红眼黑龙为对象，两只直接攻击 -/
+theorem puzzle83_line :
+    (puzzle83 5250).isLethal [.activate 0 (some (.grave .mine 1)), .pass, .pass,
+      .activateSet 0 (some (.grave .mine 1)), .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle83_wins : (puzzle83 5250).Wins := by decide +kernel
+
+theorem puzzle83_lp5251 : ¬ (puzzle83 5251).Wins := by decide +kernel
+
+/-- 真红眼之魂只能以「真红眼」怪兽为对象：宇宙女王、三角魔龙都不行 -/
+theorem puzzle83_filter :
+    [0, 1, 2].map (fun i => ((puzzle83 5250).step (.activateSet 0 (some (.grave .mine i)))).isSome) =
+      [false, false, true] := by decide
+
+/-- 银龙的轰咆以真红眼黑龙为对象的话：最多打出 2400 -/
+theorem puzzle83_wrong_target :
+    [2400, 2401].map (fun lp => ((puzzle83 lp).run [.activate 0 (some (.grave .mine 2)), .pass, .pass]).map
+      State.hasWin) = [some true, some false] := by decide +kernel
+
+/-- 先发动真红眼之魂（以真红眼黑龙为对象），再连锁银龙的轰咆（以三角魔龙为对象）：银龙的轰咆先结算，
+三角魔龙离开墓地，真红眼黑龙在墓地里的位置往前挪了一格，真红眼之魂照样特殊召唤它（`graveIdx_before`）；
+连锁结算完，离开墓地的记录清空 -/
+theorem puzzle83_chain :
+    ((puzzle83 5250).run [.activateSet 0 (some (.grave .mine 2)), .pass, .activate 0 (some (.grave .mine 1)), .pass,
+      .pass]).map (fun s => (s.me.monsters.map Monster.name, s.me.grave.map Card.name, s.graveOut)) =
+      some (["三角魔龙", "真红眼黑龙"], ["宇宙女王", "银龙的轰咆", "真红眼之魂"], []) := by decide
+
+/-- 两张卡都以真红眼黑龙为对象的话：先结算的银龙的轰咆特殊召唤它，真红眼之魂失去对象，
+墓地里的三角魔龙不会被当成对象（`graveIdx_self`） -/
+theorem puzzle83_same_target :
+    ((puzzle83 5250).run [.activateSet 0 (some (.grave .mine 2)), .pass, .activate 0 (some (.grave .mine 2)), .pass,
+      .pass]).map (fun s => (s.me.monsters.map Monster.name, s.me.grave.map Card.name)) =
+      some (["真红眼黑龙"], ["宇宙女王", "三角魔龙", "银龙的轰咆", "真红眼之魂"]) := by decide
+
 end YuGiOh.Puzzles

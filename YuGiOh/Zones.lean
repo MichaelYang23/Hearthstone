@@ -277,6 +277,11 @@ theorem State.ZonesOk.players {s t : State} (h : s.ZonesOk) (hme : t.me = s.me) 
     t.ZonesOk :=
   h.same fun side => by cases side <;> simp [State.player, hme, hopp]
 
+/-- 记下离开墓地的卡（`State.noteGrave`）不改变场上的卡 -/
+theorem State.ZonesOk.noteGrave {s : State} {side : Side} {gs : List Nat} (h : s.ZonesOk) :
+    (s.noteGrave side gs).ZonesOk :=
+  State.ZonesOk.players h rfl rfl
+
 /-- 把 `(f (g s)).ZonesOk` 这样的目标一层层拆开 -/
 theorem State.ZonesOk.destroyFaceUp {s : State} {id : Nat} (h : s.ZonesOk) : (s.destroyFaceUp id).ZonesOk :=
   State.ZonesOk.removeMonsters (State.ZonesOk.removeMonsters h)
@@ -392,7 +397,7 @@ theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option 
       · zones_tac
     · split
       · split
-        · exact State.ZonesOk.summonCard h (fun _ => ⟨rfl, rfl⟩)
+        · exact State.ZonesOk.noteGrave (State.ZonesOk.summonCard h (fun _ => ⟨rfl, rfl⟩))
         · zones_tac
       · zones_tac
   | search f lock g =>
@@ -404,7 +409,7 @@ theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option 
       · zones_tac
     · split
       · split
-        · exact State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h
+        · exact State.ZonesOk.noteGrave (State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h)
         · zones_tac
       · zones_tac
   | recover f =>
@@ -412,15 +417,19 @@ theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option 
       try zones_tac
     split
     · split
-      · exact State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h
+      · split
+        · exact State.ZonesOk.noteGrave (State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h)
+        · zones_tac
       · zones_tac
     · zones_tac
-  | reborn own =>
+  | reborn own f =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       try zones_tac
     split
     · split
-      · refine State.ZonesOk.players (State.ZonesOk.addSpecial (by zones_tac)) rfl rfl
+      · split
+        · refine State.ZonesOk.noteGrave (State.ZonesOk.players (State.ZonesOk.addSpecial (by zones_tac)) rfl rfl)
+        · zones_tac
       · zones_tac
     · zones_tac
   | negateAttack endBattle reward =>
@@ -467,7 +476,7 @@ theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option 
         ⟨gs, us⟩ <;>
       simp only [State.resolve] <;> try zones_tac
     split
-    · exact State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h
+    · exact State.ZonesOk.noteGrave (State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h)
     · zones_tac
   | _ =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>

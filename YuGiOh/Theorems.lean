@@ -81,8 +81,10 @@ import YuGiOh.TurnBound
   怪兽卡（`State.choiceRef_search_gy`，魔法陷阱卡选不到：`State.choiceRef_search_gy_spellTrap`），
   结算时离开墓地加入手卡，卡组不变（`State.resolve_searchGrave`）。
 * **以墓地的卡为对象加入手卡**（魔法石采掘、魔法再生、死者转生、战士生还、古代的整备场）：对象只能是自己墓地里
-  满足条件的卡（`State.refFor_recover`，对方墓地的卡选不到：`State.refFor_recover_opp`），结算时它还在原来的位置的话
+  满足条件的卡（`State.refFor_recover`，对方墓地的卡选不到：`State.refFor_recover_opp`），结算时它还在墓地里的话
   离开墓地加入手卡（`State.resolve_recover`），已经不在了的话什么都不做（`State.resolve_recover_gone`）。
+  连锁上以墓地的卡为对象的环记的是位置：先结算的环让墓地前面的卡离开了的话，对象往前挪一格（`graveIdx_before`），
+  后面的卡离开不影响（`graveIdx_after`、`graveIdx_other`），对象自己离开了的话失去对象（`graveIdx_self`）。
   「丢弃……，然后以……为对象」先支付代价再选对象，作为代价丢弃的卡已经接在墓地后面，可以选
   （`State.targetState_recover`），不过支付代价之前墓地里就要有可以选的卡（`State.recover_needs_target`）；
   能把魔法陷阱卡加入手卡的卡一定有丢弃手卡的代价（`Card.effect?_recover_cost`、
@@ -122,7 +124,8 @@ import YuGiOh.TurnBound
   死灵骑士的效果是必发的：有优先权的一方能发动它的话，只能发动它（`State.must_quick`）。
   魔宫的贿赂、无偿交换让对方抽 1 张，对方卡组没有卡的话不能发动（`State.refFor_bribe_empty`）。
   「不能特殊召唤」的怪兽不能被效果从墓地、卡组、手卡特殊召唤（`State.refFor_reborn_noSpecial`、
-  `State.pickMonster_noSpecial`）。
+  `State.pickMonster_noSpecial`）。苏生纹章、银龙的轰咆这类卡只能以自己墓地里满足条件的怪兽为对象
+  （`State.refFor_reborn_filter`、`State.refFor_reborn_own`）。
 * **战斗伤害**（攻击力、守备力是伤害计算时的数值 `State.atkOf`、`State.defOf`，包括装备卡、场地魔法的修正，
   破坏之剑士这样按对方场上表侧表示的和墓地里的怪兽上升的攻击力（`State.atkOf_atkPer`）；
   攻击的怪兽的攻击力是 `State.battleAtk`，通常就是 `State.atkOf`：`State.battleAtk_eq`）：
@@ -445,6 +448,11 @@ macro_rules
       | with_reducible refine State.Frame.destroyFaceUp ?_
       | focus (zone_tac; done))))
 
+/-- 记下离开墓地的卡（`State.noteGrave`）：框架不变 -/
+theorem State.Frame.noteGrave {s t : State} {side : Side} {gs : List Nat} (h : s.Frame t) :
+    s.Frame (t.noteGrave side gs) :=
+  h.trans ⟨⟨rfl, Or.inl rfl, rfl, id, id, id⟩, rfl, rfl, rfl, rfl, rfl⟩
+
 theorem State.Frame.endAttack {s t : State} {endBattle : Bool} (h : s.Frame t) :
     s.Frame { t with battle := none, phase := if endBattle then .main2 else t.phase } := by
   refine h.trans ⟨⟨rfl, ?_, rfl, fun h => h, fun h => h, fun h => h⟩, rfl, rfl, rfl, rfl, rfl⟩
@@ -551,6 +559,7 @@ theorem State.resolve_frame (s : State) (who : Side) (e : Effect) (r : Option Re
       · split
         · rename_i hok
           simp only [Bool.and_eq_true, decide_eq_true_eq] at hok
+          refine State.Frame.noteGrave ?_
           exact State.Frame.summonCard hok.2 rfl (fun p => ⟨rfl, rfl, rfl⟩)
         · frame_tac
       · frame_tac
@@ -563,7 +572,7 @@ theorem State.resolve_frame (s : State) (who : Side) (e : Effect) (r : Option Re
       · frame_tac
     · split
       · split
-        · exact State.Frame.search (fun p => ⟨rfl, rfl, rfl⟩)
+        · exact State.Frame.noteGrave (State.Frame.search (fun p => ⟨rfl, rfl, rfl⟩))
         · frame_tac
       · frame_tac
   | recover f =>
@@ -571,17 +580,21 @@ theorem State.resolve_frame (s : State) (who : Side) (e : Effect) (r : Option Re
       try frame_tac
     split
     · split
-      · exact State.Frame.search (fun p => ⟨rfl, rfl, rfl⟩)
+      · split
+        · exact State.Frame.noteGrave (State.Frame.search (fun p => ⟨rfl, rfl, rfl⟩))
+        · frame_tac
       · frame_tac
     · frame_tac
-  | reborn own =>
+  | reborn own f =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       try frame_tac
     split
     · split
-      · rename_i hok
-        simp only [Bool.and_eq_true] at hok
-        exact State.Frame.reborn hok.1.2
+      · split
+        · rename_i hok
+          simp only [Bool.and_eq_true] at hok
+          exact State.Frame.noteGrave (State.Frame.reborn hok.1.2)
+        · frame_tac
       · frame_tac
     · frame_tac
   | negateAttack endBattle reward =>
@@ -629,7 +642,7 @@ theorem State.resolve_frame (s : State) (who : Side) (e : Effect) (r : Option Re
         ⟨gs, us⟩ <;>
       simp only [State.resolve] <;> try frame_tac
     split
-    · exact State.Frame.modifyPlayer (fun _ => ⟨rfl, id, List.Sublist.refl _⟩) (State.Frame.refl s)
+    · exact State.Frame.noteGrave (State.Frame.modifyPlayer (fun _ => ⟨rfl, id, List.Sublist.refl _⟩) (State.Frame.refl s))
     · frame_tac
   | _ =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
@@ -739,7 +752,7 @@ theorem State.resolveFrom_keeps (ls : List Link) :
   | nil =>
     intro s neg
     exact State.Keeps.trans
-      (t := { s with chain := [], window := none, priority := .mine, passes := 0, resolving := none })
+      (t := { s with chain := [], window := none, priority := .mine, passes := 0, resolving := none, graveOut := [] })
       (State.Keeps.of_eq rfl rfl rfl rfl) (State.afterChain_keeps _)
   | cons l ls ih =>
     intro s neg
@@ -1700,7 +1713,7 @@ theorem State.resolveFrom_ctl (ls : List Link) : ∀ (s : State) (neg : List Nat
     intro s neg
     left
     obtain ⟨h1, h2, h3⟩ := State.afterChain_ctl
-      { s with chain := [], window := none, priority := .mine, passes := 0, resolving := none } rfl rfl
+      { s with chain := [], window := none, priority := .mine, passes := 0, resolving := none, graveOut := [] } rfl rfl
     exact ⟨State.afterChain_resolving _, h1, h2, h3⟩
   | cons l ls ih =>
     intro s neg
@@ -2715,15 +2728,17 @@ theorem State.choiceRef_noSpecial {s : State} {who : Side} {src : SummonFrom} {f
 
 /-- **不能特殊召唤**：死者苏生这类以墓地的怪兽为对象特殊召唤的卡，不能以这回合不能特殊召唤的怪兽为对象；
 已经以它为对象发动了的（连锁上后面的卡的誓约），结算时也不特殊召唤 -/
-theorem State.reborn_oath {s : State} {who : Side} {own : Bool} {side : Side} {i : Nat} {z : Zone} {c : Card}
-    (hc : (s.player side).grave[i]? = some c) (hn : (s.player who).maySpecial c .effect = false) :
-    s.refFor who (.reborn own) (some (.grave side i z)) = none ∧
-      s.resolve who (.reborn own) (some (.grave side i c z)) = s := by
+theorem State.reborn_oath {s : State} {who : Side} {own : Bool} {f : CardFilter} {side : Side} {i : Nat} {z : Zone}
+    {c : Card} (hc : (s.player side).grave[i]? = some c) (hn : (s.player who).maySpecial c .effect = false) :
+    s.refFor who (.reborn own f) (some (.grave side i z)) = none ∧
+      s.resolve who (.reborn own f) (some (.grave side i c z)) = s := by
   constructor
   · simp [State.refFor, hc, hn]
-  · simp only [State.resolve, hc]
+  · simp only [State.resolve]
     split
-    · simp [hn]
+    · split
+      · simp [hn]
+      · rfl
     · rfl
 
 /-- **不能进行战斗阶段**：不能进入战斗阶段 -/
@@ -3520,10 +3535,22 @@ theorem State.must_quick {s : State} {a : Action} (hr : s.resolving = none) (hp 
     simp [State.stepPrio, hm, ha]
 
 /-- **不能特殊召唤的怪兽**（死灵骑士）不能被死者苏生、活死人的呼声、过早的埋葬从墓地特殊召唤 -/
-theorem State.refFor_reborn_noSpecial (s : State) (who : Side) (own : Bool) (side : Side) (i : Nat) {c : Card}
-    (hc : (s.player side).grave[i]? = some c) (hs : c.canSpecial = false) :
-    s.refFor who (.reborn own) (some (.grave side i)) = none := by
+theorem State.refFor_reborn_noSpecial (s : State) (who : Side) (own : Bool) (f : CardFilter) (side : Side) (i : Nat)
+    {c : Card} (hc : (s.player side).grave[i]? = some c) (hs : c.canSpecial = false) :
+    s.refFor who (.reborn own f) (some (.grave side i)) = none := by
   simp [State.refFor, hc, hs]
+
+/-- **以满足条件的怪兽为对象**：苏生纹章、银龙的轰咆这类卡只能以墓地里满足条件的怪兽为对象
+（「纹章兽」怪兽、龙族通常怪兽，看的是卡上原本的数值，`CardFilter.matches`） -/
+theorem State.refFor_reborn_filter (s : State) (who : Side) (own : Bool) (f : CardFilter) (side : Side) (i : Nat)
+    {c : Card} (hc : (s.player side).grave[i]? = some c) (hf : f.matches c = false) :
+    s.refFor who (.reborn own f) (some (.grave side i)) = none := by
+  simp [State.refFor, hc, hf]
+
+/-- 只以自己墓地为对象的卡（`own` 为真）不能以对方墓地的怪兽为对象 -/
+theorem State.refFor_reborn_own (s : State) (who : Side) (f : CardFilter) (i : Nat) :
+    s.refFor who (.reborn true f) (some (.grave who.other i)) = none := by
+  cases hc : (s.player who.other).grave[i]? <;> cases who <;> simp_all [State.refFor, Side.other]
 
 /-- 也不能被效果从卡组、手卡特殊召唤（杀人番茄、三叉戟战士、黑龙之雏……） -/
 theorem State.pickMonster_noSpecial (s : State) (who : Side) (fromDeck : Bool) (f : CardFilter)
@@ -3764,7 +3791,7 @@ theorem State.resolve_summonGrave (s : State) (who : Side) (src : SummonFrom) (f
         [{ id := s.nextId, name := c.name, spec, series := c.series, pos := if d then .defense else .attack,
            summoned := true }] := by
   simp only [State.resolve, hk, hc, hsrc, hroom, beq_self_eq_true, decide_true, Bool.and_self, ↓reduceIte]
-  cases who <;> simp [State.modifyPlayer, State.player]
+  cases who <;> simp [State.modifyPlayer, State.player, State.noteGrave]
 
 /-- **从墓地特殊召唤的诱发效果只在通常召唤时诱发**：怪兽诱发的效果如果会从墓地特殊召唤（迅捷河狸），
 那一定是通常召唤成功时诱发的。其余时候（特殊召唤、反转、送去墓地……）诱发的效果都不从墓地特殊召唤，
@@ -3836,7 +3863,7 @@ theorem State.resolve_searchGrave (s : State) (who : Side) (f : CardFilter) (loc
     p.grave = (s.player who).grave.eraseIdx i ∧ p.hand = (s.player who).hand ++ [c] ∧
       p.deck = (s.player who).deck := by
   simp only [State.resolve, hc, hm, beq_self_eq_true, Bool.and_self, ↓reduceIte]
-  cases who <;> simp [State.modifyPlayer, State.player]
+  cases who <;> simp [State.modifyPlayer, State.player, State.noteGrave]
 
 /-! ## 以墓地的卡为对象加入手卡（魔法石采掘、魔法再生） -/
 
@@ -3864,28 +3891,73 @@ theorem State.refFor_recover_opp (s : State) (who : Side) (f : CardFilter) (i : 
     have := (State.refFor_recover h).1
     cases who <;> simp [Side.other] at this
 
-/-- **结算**：对象还在墓地里的话，那张卡离开墓地加入手卡（放在最后），卡组不变 -/
-theorem State.resolve_recover (s : State) (who : Side) (f : CardFilter) (i : Nat) (c : Card) (z : Zone)
-    (hc : (s.player who).grave[i]? = some c) (hm : f.matches c = true) :
+/-- **结算**：对象还在墓地里的话，那张卡离开墓地加入手卡（放在最后），卡组不变。发动时它是第 `i` 张，
+连锁上先结算的环让墓地的卡离开了的话，现在是第 `j` 张（`graveIdx`） -/
+theorem State.resolve_recover (s : State) (who : Side) (f : CardFilter) (i j : Nat) (c : Card) (z : Zone)
+    (hj : graveIdx who s.graveOut i = some j) (hc : (s.player who).grave[j]? = some c) (hm : f.matches c = true) :
     let p := (s.resolve who (.recover f) (some (.grave who i c z))).player who
-    p.grave = (s.player who).grave.eraseIdx i ∧ p.hand = (s.player who).hand ++ [c] ∧
+    p.grave = (s.player who).grave.eraseIdx j ∧ p.hand = (s.player who).hand ++ [c] ∧
       p.deck = (s.player who).deck := by
-  simp only [State.resolve, hc, hm, beq_self_eq_true, Bool.and_self, ↓reduceIte]
-  cases who <;> simp [State.modifyPlayer, State.player]
+  simp only [State.resolve, hj, hc, hm, beq_self_eq_true, Bool.and_self, ↓reduceIte]
+  cases who <;> simp [State.modifyPlayer, State.player, State.noteGrave]
 
-/-- **对象不在了**：结算时墓地的那个位置已经不是那张卡（被别的效果拿走了），什么都不做 -/
+/-- **对象不在了**：结算时对象已经离开了墓地（`graveIdx` 是 `none`），或者换算之后的位置上已经不是那张卡，
+什么都不做 -/
 theorem State.resolve_recover_gone (s : State) (who side : Side) (f : CardFilter) (i : Nat) (c : Card) (z : Zone)
-    (hc : (s.player who).grave[i]? ≠ some c) :
+    (hc : ∀ j, graveIdx side s.graveOut i = some j → (s.player who).grave[j]? ≠ some c) :
     s.resolve who (.recover f) (some (.grave side i c z)) = s := by
   simp only [State.resolve]
   split
-  · rename_i c' hc'
-    have hne : (c' == c) = false := by
-      simp only [beq_eq_false_iff_ne]
-      rintro rfl
-      exact hc hc'
-    simp [hne]
+  · rename_i j hj
+    split
+    · rename_i c' hc'
+      have hne : (c' == c) = false := by
+        simp only [beq_eq_false_iff_ne]
+        rintro rfl
+        exact hc j hj hc'
+      simp [hne]
+    · rfl
   · rfl
+
+/-! ## 连锁上以墓地的卡为对象的环 -/
+
+/-- 还没有卡离开墓地的话，对象的位置不变 -/
+theorem graveIdx_nil (side : Side) (i : Nat) : graveIdx side [] i = some i := rfl
+
+/-- **对象自己离开了墓地**（连锁上先结算的环以同一张卡为对象）：后结算的环失去对象 -/
+theorem graveIdx_self (side : Side) (i : Nat) (log : List (Side × List Nat)) :
+    graveIdx side ((side, [i]) :: log) i = none := by
+  simp [graveIdx, shiftIdx]
+
+/-- 前 `i` 个位置里有几个是 `j`：`j < i` 的话 1 个，否则 0 个 -/
+theorem range_filter_single (i j : Nat) :
+    (List.filter (fun x => [j].contains x) (List.range i)).length = if j < i then 1 else 0 := by
+  induction i with
+  | zero => simp
+  | succ n ih =>
+    rw [List.range_succ, List.filter_append, List.length_append, ih]
+    by_cases h : n = j
+    · subst h; simp
+    · have hf : List.filter (fun x => [j].contains x) [n] = [] := by simp [h]
+      rw [hf, List.length_nil, Nat.add_zero]
+      split <;> split <;> omega
+
+/-- **前面的卡离开了墓地**：对象往前挪一格 -/
+theorem graveIdx_before (side : Side) {i j : Nat} (h : j < i) (log : List (Side × List Nat)) :
+    graveIdx side ((side, [j]) :: log) i = graveIdx side log (i - 1) := by
+  have hne : j ≠ i := by omega
+  simp [graveIdx, shiftIdx, hne.symm, range_filter_single, h]
+
+/-- **后面的卡、另一方的墓地的卡离开墓地**：对象的位置不变 -/
+theorem graveIdx_after (side : Side) {i j : Nat} (h : i < j) (log : List (Side × List Nat)) :
+    graveIdx side ((side, [j]) :: log) i = graveIdx side log i := by
+  have hne : j ≠ i := by omega
+  have : ¬ j < i := by omega
+  simp [graveIdx, shiftIdx, hne.symm, range_filter_single, this]
+
+theorem graveIdx_other (side : Side) (gs : List Nat) (i : Nat) (log : List (Side × List Nat)) :
+    graveIdx side ((side.other, gs) :: log) i = graveIdx side log i := by
+  cases side <;> simp [graveIdx, Side.other]
 
 /-- **先支付代价、再选对象**（魔法石采掘：「丢弃 2 张手卡，然后以自己墓地 1 张魔法卡为对象」）：
 选对象时作为代价丢弃的卡已经在墓地里了（接在原来的墓地后面），所以可以选它们 -/
@@ -4492,8 +4564,8 @@ theorem State.extraSummon_zone {s s' : State} {i : Nat} {ts : List Nat} {d : Boo
 
 /-- **从墓地特殊召唤放在主要怪兽区**：死者苏生这类效果发动时选好位置，不能是额外怪兽区；
 连接怪兽选主要怪兽区里没有别的连接怪兽的一格（不用有连接标记指着），其他怪兽不选格子；主要怪兽区要有空位 -/
-theorem State.reborn_zone {s : State} {who side : Side} {own : Bool} {i : Nat} {z : Zone} {r : Option Ref}
-    (h : s.refFor who (.reborn own) (some (.grave side i z)) = some r) :
+theorem State.reborn_zone {s : State} {who side : Side} {own : Bool} {f : CardFilter} {i : Nat} {z : Zone}
+    {r : Option Ref} (h : s.refFor who (.reborn own f) (some (.grave side i z)) = some r) :
     ∃ c, (s.player side).grave[i]? = some c ∧ mainCount (s.player who).monsters < maxMonsters ∧
       ((z = .main ∧ c.isLink = false) ∨
         ∃ col, z = .col col ∧ c.isLink = true ∧ col < maxMonsters ∧ ∀ m ∈ (s.player who).monsters, m.zone ≠ .col col) := by

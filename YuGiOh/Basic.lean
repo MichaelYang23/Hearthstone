@@ -413,10 +413,11 @@ inductive Effect where
   | toFaceDown
   /-- 以对方场上 1 只守备表示怪兽为对象，变成攻击表示（里侧的翻成表侧）。『守备』封禁 -/
   | toAttack
-  /-- 以双方墓地（`own` 为真时只限自己墓地）1 只怪兽为对象，在自己场上特殊召唤（攻击表示）。
-  死者苏生；留在场上的卡（活死人的呼声、过早的埋葬）之后和这只怪兽连在一起。
+  /-- 以双方墓地（`own` 为真时只限自己墓地）1 只满足 `f` 的怪兽为对象，在自己场上特殊召唤（攻击表示）。
+  死者苏生；苏生纹章（「纹章兽」怪兽）、银龙的轰咆（龙族通常怪兽）只以自己墓地满足条件的怪兽为对象。
+  留在场上的卡（活死人的呼声、过早的埋葬）之后和这只怪兽连在一起。
   这回合不能特殊召唤的话不能发动，发动之后才不能特殊召唤的话（连锁上后面的卡的誓约）结算时不特殊召唤 -/
-  | reborn (own : Bool)
+  | reborn (own : Bool) (f : CardFilter := {})
   /-- 破坏自己（`mine`）和 / 或对方（`opp`）的魔法与陷阱区的全部卡。大风暴、鹰身女妖的羽毛扫。
   范围内没有卡时不能发动。 -/
   | destroySpellTraps (mine opp : Bool)
@@ -476,7 +477,7 @@ inductive Effect where
 从墓地特殊召唤（死者苏生，可以从墓地特殊召唤的 `summonCard`）和从墓地加入手卡（可以从墓地检索的 `search`、以墓地的卡为对象的 `recover`）以外都是。
 怪兽的诱发即时效果、起动效果只能是这样的效果 -/
 def Effect.safe : Effect → Bool
-  | .toFaceDown | .reborn _ | .recover _ => false
+  | .toFaceDown | .reborn _ _ | .recover _ => false
   | .summonCard src _ _ => !src.fromGrave
   | .search _ _ g => !g
   | _ => true
@@ -986,6 +987,10 @@ structure State where
   /-- 连锁结算到一半、停下来等着选卡：`chain` 是还没结算的各环，最前面的那一环要从卡组（手卡）选卡，
   由它的控制者选（见 `State.actor`）；记着的是已经被无效的各环。`none` 是没有在结算 -/
   resolving : Option (List Nat) := none
+  /-- 这次连锁结算中从墓地离开的卡，按发生的顺序：哪一方的墓地，同时离开的是第几张。墓地的卡没有编号，
+  连锁上以墓地的卡为对象的一环记的是位置；先结算的环让前面的卡离开墓地的话，位置要往前挪，
+  对象自己离开了的话就不处理（`graveIdx`）。连锁结算完清空 -/
+  graveOut : List (Side × List Nat) := []
   deriving Repr, DecidableEq
 
 /-- 效果的对象（动作里用位置指定） -/

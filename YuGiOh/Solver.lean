@@ -79,7 +79,7 @@ def IgnEffect.targeted : IgnEffect → Bool
   | .halfTributeAtk => false
 
 def Effect.targeted : Effect → Bool
-  | .pump _ | .toFaceDown | .toAttack | .reborn _ | .removeSpellTrap _ | .attach _ | .destroyMonster _
+  | .pump _ | .toFaceDown | .toAttack | .reborn _ _ | .removeSpellTrap _ | .attach _ | .destroyMonster _
   | .recover _ => true
   | _ => false
 

@@ -65,7 +65,13 @@ It gains 300 ATK/DEF.」「All EARTH monsters on the field gain 500 ATK and lose
 魔法再生（「Send 2 Spells from your hand to the GY, then target 1 Spell in your GY; …」，记为 `cost := .discard 2 { sort := .spell none }`）。
 「……, then target」的代价先支付再选对象，作为代价丢弃的卡也可以选。能选魔法陷阱卡的要有丢弃手卡的代价（`CardKind.effect?`，
 否则两张这样的卡可以互相加入手卡，一回合永远不结束），没有代价的不收录；反转效果的（圣魔术师）也不收录；
-带「but negate its effects」「cannot attack directly」这些附加条件的还没有收录。按系列（字段）选怪兽的（E-紧急呼唤的「Add 1 "Elemental HERO" monster from your Deck to your hand.」、
+带「but negate its effects」「cannot attack directly」这些附加条件的还没有收录。
+「Target 1 … monster in your GY; Special Summon it.」（以自己墓地 1 只……怪兽为对象特殊召唤）记为 `.reborn true 条件`
+（第一个参数是「只限自己墓地」，死者苏生的「Target 1 monster in either GY; Special Summon it.」记为 `.reborn false`），
+收录苏生纹章（「Target 1 "Heraldic Beast" monster in your GY; Special Summon it.」）、银龙的轰咆（「Target 1 Dragon Normal Monster
+in your GY; Special Summon that target. You can only activate 1 "Silver's Cry" per turn.」，记为 `{ races := [.dragon], normal := true }`、
+`once := true`）、通常陷阱真红眼之魂、星尘的残光；回忆的秋千、六武众推参！在结束阶段破坏特殊召唤的怪兽，那在模型覆盖的回合之后，
+所以一样收录。写着「in Defense Position」「but its effects are negated」这些附加条件的还没有收录。按系列（字段）选怪兽的（E-紧急呼唤的「Add 1 "Elemental HERO" monster from your Deck to your hand.」、
 宝石犰狳的「When this card is Normal Summoned: You can add 1 "Gem-Knight" monster from your Deck to your hand.」、
 守墓的侦察者的「FLIP: Special Summon 1 "Gravekeeper's" monster with 1500 or less ATK from your Deck.」）记为 `series := some "Gem-Knight"`，
 引号里的名字必须是数据里的系列名（`archetypes`），卡属于哪些系列记在卡上：`series := ["Gem-", "Gem-Knight"]`，

@@ -163,7 +163,7 @@ def SetCard.attachedTo (ids : List Nat) (c : SetCard) : Bool :=
 /-- 和连着的怪兽同生共死的卡（活死人的呼声、过早的埋葬）：这张卡离场时，那只怪兽被破坏 -/
 def SetCard.binds (c : SetCard) : Bool :=
   match c.card.kind.effect? with
-  | some (.reborn _) => true
+  | some (.reborn _ _) => true
   | _ => false
 
 /-- 双方魔法与陷阱区里满足 `pred` 的卡送去墓地（连着的怪兽离场了） -/
@@ -458,6 +458,20 @@ def Player.refill (p : Player) (gs us : List Nat) : Player :=
 
 /-! ## 效果处理 -/
 
+/-- 墓地的第 `i` 张卡在第 `gs` 这几张同时离开墓地之后是第几张；离开的就是它的话是 `none` -/
+def shiftIdx (gs : List Nat) (i : Nat) : Option Nat :=
+  if gs.contains i then none else some (i - ((List.range i).filter gs.contains).length)
+
+/-- 发动时 `side` 一方墓地的第 `i` 张卡，经过 `log` 里记下的离开墓地（`State.graveOut`）之后是第几张；
+它自己离开了墓地的话是 `none` -/
+def graveIdx (side : Side) : List (Side × List Nat) → Nat → Option Nat
+  | [], i => some i
+  | (s, gs) :: log, i => if s == side then (shiftIdx gs i).bind (graveIdx side log) else graveIdx side log i
+
+/-- 记下 `side` 一方墓地的第 `gs` 这几张卡同时离开了墓地（`State.graveOut`） -/
+def State.noteGrave (s : State) (side : Side) (gs : List Nat) : State :=
+  { s with graveOut := s.graveOut ++ [(side, gs)] }
+
 /-- `who` 一方的效果结算。`r` 是发动时记住的对象；对象已经不在了的话，对它的处理不进行。
 （「无效发动」在 `State.resolveLink` 里处理。） -/
 def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State :=
@@ -480,18 +494,22 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
     let eq := fun (c : SetCard) => c.card.kind.isEquip && c.attachedTo [id]
     (s.removeSpellTraps .mine eq).removeSpellTraps .opp eq
   | .toAttack, some (.monster id) => s.flipTo foe id .attack
-  | .reborn _, some (.grave side i c z) =>
-    match (s.player side).grave[i]?, c.kind with
-    | some c', .monster spec =>
-      if c' == c && placeOk who (s.player who).monsters (s.player who.other).monsters c.isLink false z &&
-          (s.player who).maySpecial c .effect then
-        let m : Monster := { id := s.nextId, name := c.name, spec, series := c.series, summoned := true,
-                             foreign := side != who, zone := z }
-        { (s.modifyPlayer side fun p => { p with grave := p.grave.eraseIdx i }).modifyPlayer who
-            fun p => { p with monsters := p.monsters ++ [m], specials := p.specials ++ [⟨m.toCard, .effect⟩] }
-          with nextId := s.nextId + 1 }
-      else s
-    | _, _ => s
+  | .reborn _ _, some (.grave side i c z) =>
+    -- 发动之后先结算的环让墓地的卡离开了的话，对象的位置变了（`graveIdx`）
+    match graveIdx side s.graveOut i with
+    | some i =>
+      match (s.player side).grave[i]?, c.kind with
+      | some c', .monster spec =>
+        if c' == c && placeOk who (s.player who).monsters (s.player who.other).monsters c.isLink false z &&
+            (s.player who).maySpecial c .effect then
+          let m : Monster := { id := s.nextId, name := c.name, spec, series := c.series, summoned := true,
+                               foreign := side != who, zone := z }
+          ({ (s.modifyPlayer side fun p => { p with grave := p.grave.eraseIdx i }).modifyPlayer who
+              fun p => { p with monsters := p.monsters ++ [m], specials := p.specials ++ [⟨m.toCard, .effect⟩] }
+            with nextId := s.nextId + 1 } : State).noteGrave side [i]
+        else s
+      | _, _ => s
+    | none => s
   | .destroySpellTraps mine opp, _ =>
     let s := if mine then s.removeSpellTraps who (fun _ => true) else s
     if opp then s.removeSpellTraps foe (fun _ => true) else s
@@ -550,9 +568,9 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
         let m : Monster := { id := s.nextId, name := c.name, spec, series := c.series,
                              pos := if d then .defense else .attack,
                              summoned := true }
-        { s.modifyPlayer who (fun p =>
+        ({ s.modifyPlayer who (fun p =>
             { p with grave := p.grave.eraseIdx i, monsters := p.monsters ++ [m], specials := p.specials ++ [⟨m.toCard, .effect⟩] })
-          with nextId := s.nextId + 1 }
+          with nextId := s.nextId + 1 } : State).noteGrave who [i]
       else s
     | _, _ => s
   | .search _ lock _, some (.card true c _) =>
@@ -565,17 +583,20 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
     match (s.player who).grave[i]? with
     | some c' =>
       if g && c' == c && c.isMonster then
-        s.modifyPlayer who fun p =>
-          { p with grave := p.grave.eraseIdx i, hand := p.hand ++ [c],
-                   locked := if lock then p.locked ++ [c.name] else p.locked }
+        (s.modifyPlayer who fun p =>
+            { p with grave := p.grave.eraseIdx i, hand := p.hand ++ [c],
+                     locked := if lock then p.locked ++ [c.name] else p.locked }).noteGrave who [i]
       else s
     | none => s
   | .recover f, some (.grave side i c _) =>
-    match (s.player who).grave[i]? with
-    | some c' =>
-      if side == who && c' == c && f.matches c then
-        s.modifyPlayer who fun p => { p with grave := p.grave.eraseIdx i, hand := p.hand ++ [c] }
-      else s
+    match graveIdx side s.graveOut i with
+    | some i =>
+      match (s.player who).grave[i]? with
+      | some c' =>
+        if side == who && c' == c && f.matches c then
+          (s.modifyPlayer who fun p => { p with grave := p.grave.eraseIdx i, hand := p.hand ++ [c] }).noteGrave side [i]
+        else s
+      | none => s
     | none => s
   | .zeroAttacker, some (.monster id) =>
     match s.battle with
@@ -605,7 +626,9 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
       | none => s
     else s
   | .refill, some (.refill gs us) =>
-    if (s.player who).refillOk gs us && !(s.player who).refilled then s.modifyPlayer who (·.refill gs us) else s
+    if (s.player who).refillOk gs us && !(s.player who).refilled then
+      (s.modifyPlayer who (·.refill gs us)).noteGrave who gs
+    else s
   | _, _ => s
 
 /-! ## 结算时选卡 -/
@@ -739,7 +762,7 @@ def State.attachTo (t s : State) (l : Link) : Option (Option Nat) :=
         | some m => f.matches l.who .opp m
         | none => false
     if ok then some (some id) else none
-  | .reborn _, _ =>
+  | .reborn _ _, _ =>
     -- 特殊召唤成功的话，新的怪兽的编号是 `s.nextId`
     if s.nextId < t.nextId && t.hasMonster s.nextId then some (some s.nextId) else none
   | _, _ => some none
@@ -922,7 +945,8 @@ def State.needsChoice (s : State) (neg : List Nat) (pos : Nat) (l : Link) : Bool
 （`resolving`），等那一环的控制者选卡（`State.chooseStep`）；全部结算完之后关闭窗口，然后 `afterChain` -/
 def State.resolveFrom (s : State) (neg : List Nat) : List Link → State
   | [] =>
-    State.afterChain { s with chain := [], window := none, priority := .mine, passes := 0, resolving := none }
+    State.afterChain { s with chain := [], window := none, priority := .mine, passes := 0, resolving := none,
+                              graveOut := [] }
   | l :: ls =>
     if s.needsChoice neg ls.length l then { s with chain := l :: ls, resolving := some neg }
     else
@@ -1078,10 +1102,10 @@ def State.refFor (s : State) (who : Side) : Effect → Option Target → Option 
     match (s.player side).monsters[i]? with
     | some m => if side == who.other && m.pos != .attack then some (some (.monster m.id)) else none
     | none => none
-  | .reborn own, some (.grave side i z) =>
+  | .reborn own f, some (.grave side i z) =>
     match (s.player side).grave[i]? with
     | some c =>
-      if (!own || side == who) && c.canSpecial &&
+      if (!own || side == who) && f.matches c && c.canSpecial &&
           placeOk who (s.player who).monsters (s.player who.other).monsters c.isLink false z &&
           (s.player who).maySpecial c .effect then
         some (some (.grave side i c z))

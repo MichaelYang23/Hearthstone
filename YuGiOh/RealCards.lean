@@ -15,8 +15,8 @@ import YuGiOh.Basic
 * 效果是一个起动效果（`IgnAbility`）的效果怪兽：22 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……）；
 * 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：8 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
 * 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：71 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
-* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：103 张（通常、速攻、永续、装备、场地魔法）；
-* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：23 张（通常、反击、永续陷阱）。
+* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：109 张（通常、速攻、永续、装备、场地魔法）；
+* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：26 张（通常、反击、永续陷阱）。
 
 手坑、诱发效果、起动效果、诱发即时效果、魔法和陷阱要求英文效果文本**整段**符合一个模板（比如「Draw 2 cards.」）。
 每张卡的标识符由英文名转成驼峰式，`name` 字段是中文名。完整的统计见 `data/yugioh/COVERAGE.md`。
@@ -4622,6 +4622,14 @@ Destroy all Spell and Trap Cards on the field. -/
 def heavyStorm : Card :=
   { name := "大风暴", kind := .spell .normal (.destroySpellTraps true true), series := ["Cyclone"] }
 
+/-- 苏生纹章（Heraldry Reborn）· 通常魔法 · 密码 84220251
+
+选择自己墓地1只名字带有「纹章兽」的怪兽才能发动。选择的怪兽特殊召唤。
+
+Target 1 "Heraldic Beast" monster in your GY; Special Summon it. -/
+def heraldryReborn : Card :=
+  { name := "苏生纹章", kind := .spell .normal (.reborn true { series := some "Heraldic Beast" }), series := ["Heraldry"] }
+
 /-- 召集之圣刻印（Hieratic Seal of Convocation）· 通常魔法 · 密码 25377819
 
 ①：从卡组把1只「圣刻」怪兽加入手卡。
@@ -4670,6 +4678,15 @@ def insectBarrier : Card :=
 An EARTH monster equipped with this card increases its ATK by 400 points and decreases its DEF by 200 points. -/
 def invigoration : Card :=
   { name := "觉醒", kind := .spell .equip (.attach { attrs := [.earth] }) (auras := [.stats {} 400 0 0 200]), series := ["Attribute Booster"] }
+
+/-- 废品傀儡（Junk Puppet）· 通常魔法 · 密码 67968069
+
+这个卡名的卡在1回合只能发动1张。
+①：以自己墓地1只「机关傀儡」怪兽为对象才能发动。那只怪兽特殊召唤。
+
+Target 1 "Gimmick Puppet" monster in your GY; Special Summon it. You can only activate 1 "Junk Puppet" per turn. -/
+def junkPuppet : Card :=
+  { name := "废品傀儡", kind := .spell .normal (.reborn true { series := some "Gimmick Puppet" }), series := ["Junk", "Puppet"], once := true }
 
 /-- 侏罗纪世界（Jurassic World）· 场地魔法 · 密码 10080320
 
@@ -4735,6 +4752,15 @@ Add 1 "Ice Barrier" monster from your Deck to your hand. -/
 def medallionOfTheIceBarrier : Card :=
   { name := "冰结界的纹章", kind := .spell .normal (.search { series := some "Ice Barrier" } false false), series := ["Ice Barrier"] }
 
+/-- 童话动物的追逐游戏（Melffy Tag）· 速攻魔法 · 密码 37256135
+
+这个卡名的卡在1回合只能发动1张。
+①：以自己墓地1只「童话动物」怪兽为对象才能发动。那只怪兽特殊召唤。
+
+Target 1 "Melffy" monster in your GY; Special Summon it. You can only activate 1 "Melffy Tag" per turn. -/
+def melffyTag : Card :=
+  { name := "童话动物的追逐游戏", kind := .spell .quick (.reborn true { series := some "Melffy" }), series := ["Melffy"], once := true }
+
 /-- 和平使者（Messenger of Peace）· 永续魔法 · 密码 44656491
 
 场上表侧表示存在的攻击力1500以上的怪兽不能攻击宣言。这张卡的控制者在每次自己的准备阶段支付100基本分。或者不支付100基本分让这张卡破坏。
@@ -4798,6 +4824,14 @@ def mysticalMoon : Card :=
 Target 1 Spell/Trap on the field; destroy that target. -/
 def mysticalSpaceTyphoon : Card :=
   { name := "旋风", kind := .spell .quick (.removeSpellTrap false), series := ["Cyclone"] }
+
+/-- O-超越灵魂（O - Oversoul）· 通常魔法 · 密码 63703130
+
+①：以自己墓地1只「元素英雄」通常怪兽为对象才能发动。那只怪兽特殊召唤。
+
+Target 1 "Elemental HERO" Normal Monster in your GY; Special Summon that target. -/
+def oOversoul : Card :=
+  { name := "O-超越灵魂", kind := .spell .normal (.reborn true { series := some "Elemental HERO", normal := true }) }
 
 /-- 昼夜的大火灾（Ookazi）· 通常魔法 · 密码 19523799
 
@@ -4970,6 +5004,15 @@ A Fairy-Type monster equipped with this card increases its ATK and DEF by 300 po
 def silverBowAndArrow : Card :=
   { name := "银之弓矢", kind := .spell .equip (.attach { races := [.fairy] }) (auras := [.stats {} 300 0 300 0]), series := ["Type Booster"] }
 
+/-- 银龙的轰咆（Silver's Cry）· 速攻魔法 · 密码 87025064
+
+这个卡名的卡在1回合只能发动1张。
+①：以自己墓地1只龙族通常怪兽为对象才能发动。那只龙族怪兽特殊召唤。
+
+Target 1 Dragon Normal Monster in your GY; Special Summon that target. You can only activate 1 "Silver's Cry" per turn. -/
+def silversCry : Card :=
+  { name := "银龙的轰咆", kind := .spell .quick (.reborn true { races := [.dragon], normal := true }), once := true }
+
 /-- 草原（Sogen）· 场地魔法 · 密码 86318356
 
 全部战士族·兽战士族的怪兽攻击力·守备力上升200。
@@ -5034,6 +5077,14 @@ def stopDefense : Card :=
 Add 1 Level 5 or higher Normal Monster from your Deck to your hand. -/
 def summonersArt : Card :=
   { name := "召唤师的技艺", kind := .spell .normal (.search { minLevel := 5, normal := true } false false) }
+
+/-- 回忆的秋千（Swing of Memories）· 通常魔法 · 密码 96765646
+
+①：以自己墓地1只通常怪兽为对象才能发动。那只怪兽特殊召唤。这个效果特殊召唤的怪兽在这个回合的结束阶段破坏。
+
+Target 1 Normal Monster in your GY; Special Summon it, but destroy it during the End Phase of this turn. -/
+def swingOfMemories : Card :=
+  { name := "回忆的秋千", kind := .spell .normal (.reborn true { normal := true }) }
 
 /-- 暗之破神剑（Sword of Dark Destruction）· 装备魔法 · 密码 37120512
 
@@ -5237,6 +5288,14 @@ When your opponent activates a monster effect: Your opponent draws 1 card, also 
 def recallCard : Card :=
   { name := "无偿交换", kind := .trap .counter (.monsterEffect true) (.negateActivation true) }
 
+/-- 真红眼之魂（Red-Eyes Spirit）· 通常陷阱 · 密码 44397496
+
+①：以自己墓地1只「真红眼」怪兽为对象才能发动。那只怪兽特殊召唤。
+
+Target 1 "Red-Eyes" monster in your GY; Special Summon it. -/
+def redEyesSpirit : Card :=
+  { name := "真红眼之魂", kind := .trap .normal .free (.reborn true { series := some "Red-Eyes" }), series := ["Red-Eyes"] }
+
 /-- 休战增援（Reinforce Truth）· 通常陷阱 · 密码 10118318
 
 这张卡发动的回合，自己不能进行战斗阶段。
@@ -5245,6 +5304,14 @@ def recallCard : Card :=
 Special Summon 1 Level 2 or lower Warrior-Type monster from your Deck. You cannot conduct your Battle Phase the turn you activate this card. -/
 def reinforceTruth : Card :=
   { name := "休战增援", kind := .trap .normal .free (.summonCard .deck { races := [.warrior], maxLevel := 2 } none), oath := { noBattle := true } }
+
+/-- 六武众推参！（Return of the Six Samurai）· 通常陷阱 · 密码 46874015
+
+选择自己墓地1只名字带有「六武众」的怪兽才能发动。选择的怪兽从墓地特殊召唤。这个效果特殊召唤的怪兽在这个回合的结束阶段时破坏。
+
+Target 1 "Six Samurai" monster in your GY; Special Summon that target. Destroy it during the End Phase of this turn. -/
+def returnOfTheSixSamurai : Card :=
+  { name := "六武众推参！", kind := .trap .normal .free (.reborn true { series := some "Six Samurai" }), series := ["Six Samurai"] }
 
 /-- 炸裂装甲（Sakuretsu Armor）· 通常陷阱 · 密码 56120475
 
@@ -5278,6 +5345,14 @@ def shadowSpell : Card :=
 Activate this card by targeting 1 monster your opponent controls; it cannot attack or change its battle position. When that monster is destroyed, destroy this card. -/
 def spellbindingCircle : Card :=
   { name := "六芒星之咒缚", kind := .trap .continuous .free (.attach { side := some .opp, faceDown := true }) (auras := [.bind 0]) }
+
+/-- 星尘的残光（Stardust Flash）· 通常陷阱 · 密码 27196937
+
+①：以自己墓地1只「星尘」怪兽为对象才能发动。那只怪兽特殊召唤。
+
+Target 1 "Stardust" monster in your GY; Special Summon it. -/
+def stardustFlash : Card :=
+  { name := "星尘的残光", kind := .trap .normal .free (.reborn true { series := some "Stardust" }), series := ["Stardust"] }
 
 /-- 威吓之咆哮（Threatening Roar）· 通常陷阱 · 密码 36361633
 
@@ -6244,12 +6319,14 @@ def spells : List Card := [
   gustFan,
   harpiesFeatherDuster,
   heavyStorm,
+  heraldryReborn,
   hieraticSealOfConvocation,
   hieraticSealOfSupremacy,
   hinotama,
   insectArmorWithLaserCannon,
   insectBarrier,
   invigoration,
+  junkPuppet,
   jurassicWorld,
   laserCannonArmor,
   legendarySword,
@@ -6258,6 +6335,7 @@ def spells : List Card := [
   magicalStoneExcavation,
   magnetCircleLV2,
   medallionOfTheIceBarrier,
+  melffyTag,
   messengerOfPeace,
   moltenDestruction,
   monsterReborn,
@@ -6266,6 +6344,7 @@ def spells : List Card := [
   mysticPlasmaZone,
   mysticalMoon,
   mysticalSpaceTyphoon,
+  oOversoul,
   ookazi,
   photonLead,
   polymerization,
@@ -6287,6 +6366,7 @@ def spells : List Card := [
   shiensSmokeSignal,
   shinePalace,
   silverBowAndArrow,
+  silversCry,
   sogen,
   soulOfThePure,
   sparks,
@@ -6295,6 +6375,7 @@ def spells : List Card := [
   steelShell,
   stopDefense,
   summonersArt,
+  swingOfMemories,
   swordOfDarkDestruction,
   terraforming,
   theWarriorReturningAlive,
@@ -6323,11 +6404,14 @@ def traps : List Card := [
   negateAttack,
   pullingTheRug,
   recallCard,
+  redEyesSpirit,
   reinforceTruth,
+  returnOfTheSixSamurai,
   sakuretsuArmor,
   sevenToolsOfTheBandit,
   shadowSpell,
   spellbindingCircle,
+  stardustFlash,
   threateningRoar,
   trapHole,
   trapOfThePoisonousScorpion,
