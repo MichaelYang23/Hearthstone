@@ -1,4 +1,5 @@
 import Std.Data.HashSet
+import Hearthstone.ExactLethal
 import Hearthstone.Infer
 import Hearthstone.Random
 import Hearthstone.RealCards
@@ -20,6 +21,8 @@ import Hearthstone.RealCards
 
 AI 有三种（`Level`），都先做同一件事：对手生命值加护甲不超过 20 时，先找 4 步以内的斩杀
 （只用打敌方英雄、不指定目标、或者打敌方嘲讽随从的动作，最多试 3000 个局面，`findLethalAI`）。
+整回合搜索和考虑对手的 AI 设置了 `SearchCfg.exact` 时（名字前加 `xl-`），`findLethalAI` 没找到还会用
+证明过可靠、完备的判定再找一次（`ExactLethal.lean` 的 `exactLethal`，见 `SearchCfg.lethal`）。
 1. **贪心**（`aiStep`）：试每一个合法动作，算出做完之后的局面分（`score`），选分数最高的；
    不比现在高就结束回合。随机法术抽 6 次结果取平均分，发现选分数最高的那张。
    幸运币单独处理：和「之后最好的一个动作」一起算。
@@ -39,12 +42,7 @@ namespace Hearthstone.Sim
 
 open Hearthstone Hearthstone.RealCards
 
--- 搜索时用哈希判断两个局面是否相同
-deriving instance Hashable for Side, Target, Tribe, Cond, Scope, Group, Hit, Token
-deriving instance Hashable for Effect
-deriving instance Hashable for Event, Reaction, Trigger, Aura, MinionSpec, Weapon, WeaponSpec,
-  HeroPower, RandomEffect, SecretTrigger, SecretAction, Secret, CardKind, DiscoverSource,
-  CardFilter, Discover, Card, Minion, Hero, Player, State
+-- 局面的哈希（`Hashable` 和 `stateKey`）在 `ExactLethal.lean` 里
 
 /-! ## 伪随机数（splitmix64） -/
 
@@ -508,12 +506,24 @@ structure SearchCfg where
   depth : Nat := 12
   /-- 有随机的动作抽几次结果 -/
   samples : Nat := 4
+  /-- 完整的斩杀判定最多试几个局面；0 是不用（只用 `findLethalAI`） -/
+  exact : Nat := 0
+  /-- 对手的生命加护甲不超过这个数时才用完整的斩杀判定 -/
+  exactHp : Nat := 30
   deriving Repr, Inhabited
 
-/-- 局面的哈希。牌库只在回合内抽牌时变化（从顶上拿走），所以只算张数。 -/
-def stateKey (s : State) : UInt64 :=
-  let strip (p : Player) : Player := { p with deck := [], pool := [] }
-  mixHash (hash (strip s.me)) (mixHash (hash (strip s.opp)) (hash (s.me.deck.length, s.opp.deck.length)))
+/-- AI 找斩杀：先用 `findLethalAI`；没找到、`exact` 不是 0、对手的生命加护甲不超过 `exactHp` 时，
+再用完整的判定（`exactLethal`，最多试 `exact` 个局面），在拿掉自己牌库的局面上找（不靠抽牌）。
+`exact` 是 0 时就是 `findLethalAI`。 -/
+def SearchCfg.lethal (cfg : SearchCfg) (s : State) : Option (List Action) :=
+  match findLethalAI s with
+  | some l => some l
+  | none =>
+    if cfg.exact == 0 || s.opp.hero.hp + s.opp.hero.armor > cfg.exactHp then none
+    else
+      match (exactLethal cfg.exact s.noDraw).1 with
+      | .found l => some l
+      | _ => none
 
 /-- 有随机的动作的平均分：抽 `k` 次 -/
 def chanceValue (ev : Eval) (k : Nat) (g : Rng) (s : State) (a : Action) : Option Rat × Rng :=
@@ -583,7 +593,7 @@ def searchTurn (ev : Eval) (cfg : SearchCfg) : Nat → Rng → State → State �
   | fuel + 1, g, s =>
     if s.gameOver then (s, g, [])
     else
-      let (plan, g) := match findLethalAI s with
+      let (plan, g) := match cfg.lethal s with
         | some l => (l, g)
         | none =>
           let (ps, g) := searchPlans ev cfg 1 g s
@@ -781,7 +791,7 @@ abbrev Det := Rng → State → (State × Eval × Eval) × Rng
 def lookPlan (cfg : SearchCfg) (lc : LookCfg) (det : Det) (g : Rng) (s : State) :
     List Action × State × Eval × Rng := Id.run do
   let ((d0, ev, _), g) := det g s
-  match findLethalAI d0 with
+  match cfg.lethal d0 with
   | some l => return (l, d0, ev, g)
   | none =>
   let (plans, g) := searchPlans ev cfg lc.plans g d0

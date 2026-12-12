@@ -31,3 +31,7 @@ root = "Play"
 [[lean_exe]]
 name = "rl"
 root = "Rl"
+
+[[lean_exe]]
+name = "lethal"
+root = "Lethal"
