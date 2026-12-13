@@ -604,7 +604,7 @@ theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option 
       · zones_tac
     · split
       · split
-        · exact State.ZonesOk.noteGrave (State.ZonesOk.summonCard h (fun _ => ⟨rfl, rfl⟩))
+        · exact State.ZonesOk.addPending (State.ZonesOk.noteGrave (State.ZonesOk.summonCard h (fun _ => ⟨rfl, rfl⟩)))
         · zones_tac
       · zones_tac
   | search f lock g =>
@@ -646,7 +646,7 @@ theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option 
     split
     · split
       · split
-        · refine State.ZonesOk.noteGrave (State.ZonesOk.players (State.ZonesOk.addSpecial (by zones_tac)) rfl rfl)
+        · refine State.ZonesOk.addPending (State.ZonesOk.noteGrave (State.ZonesOk.players (State.ZonesOk.addSpecial (by zones_tac)) rfl rfl))
         · zones_tac
       · zones_tac
     · zones_tac
@@ -681,7 +681,7 @@ theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option 
     split
     · split
       · split
-        · exact State.ZonesOk.players (State.ZonesOk.addSpecial (side := who) (State.ZonesOk.missTiming
+        · exact State.ZonesOk.addPending <| State.ZonesOk.players (State.ZonesOk.addSpecial (side := who) (State.ZonesOk.missTiming
             (State.ZonesOk.tributeRelease (who := who) (ts := fs) (f := fun p =>
               { p with hand := dropIdxs hs p.hand, grave := p.grave ++ pickIdxs hs p.hand,
                        monsters := dropIdxs fs p.monsters, extra := p.extra.eraseIdx i })
@@ -696,7 +696,7 @@ theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option 
     split
     · split
       · split
-        · exact State.ZonesOk.players (State.ZonesOk.addSpecial (side := who) (State.ZonesOk.missTiming
+        · exact State.ZonesOk.addPending <| State.ZonesOk.players (State.ZonesOk.addSpecial (side := who) (State.ZonesOk.missTiming
             (State.ZonesOk.tributeRelease (who := who) (ts := fs) (f := fun p =>
               { p with hand := dropIdxs (i :: hs) p.hand, grave := p.grave ++ pickIdxs hs p.hand,
                        monsters := dropIdxs fs p.monsters })
@@ -992,9 +992,10 @@ theorem State.ZonesOk.endSummon {s0 t y : State} {b : Bool} {ids : List Nat} {ki
   · exact hy
   · exact ht.same fun side => by cases side <;> exact ⟨rfl, rfl⟩
 
-theorem State.ZonesOk.endSummon' {s0 t : State} {b : Bool} {ids : List Nat} {kind : SumKind} {fires : List Pend}
-    {ev : Event} (ht : t.ZonesOk) : (if b then s0.beginSummon t ids kind fires else t.openWindow ev).ZonesOk :=
-  State.ZonesOk.endSummon ht ht.openWindow
+theorem State.ZonesOk.endSummon' {s0 t : State} {b : Bool} {ids : List Nat} {kind : SumKind} {fires ps : List Pend}
+    {ev : Event} (ht : t.ZonesOk) :
+    (if b then s0.beginSummon t ids kind fires else (t.addPending ps).openWindow ev).ZonesOk :=
+  State.ZonesOk.endSummon ht ht.addPending.openWindow
 
 theorem State.ZonesOk.resolveFrom (ls : List Link) :
     ∀ {s : State} (neg : List Nat), s.ZonesOk → (s.resolveFrom neg ls).ZonesOk := by

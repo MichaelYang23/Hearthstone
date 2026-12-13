@@ -1483,6 +1483,50 @@ MONSTER_TRIGGER_TEMPLATES = [
      lambda m: dict(trig("(.summoned false)", destroy_target(m[1], m[2], m[3], trigger=True, verb=m[4])),
                     tribute=True)),
 ]
+# "If this card is Special Summoned" / "Normal or Special Summoned" / "Summoned" (`TrigWhen.spSummoned`: the scripts
+# register the effect for EVENT_SPSUMMON_SUCCESS, also EVENT_SUMMON_SUCCESS, also EVENT_FLIP_SUMMON_SUCCESS). Only
+# effects that do not grow the position (`TrigEffect.safe`, `TrigAbility.ok`). Optional "When ...: You can" ones have no
+# EFFECT_FLAG_DELAY and can miss the timing; "If ...: You can" ones have it. Sacred Crane and Ipiria draw (mandatory),
+# Gravekeeper's Curse inflicts 500 (mandatory), Satellarknight Alsahm can inflict 1000; the Gadgets, Sniffer Dragon,
+# Genex Blastfan, Constellar Zubeneschamali, Gishki Abyss, Lady Debug and Satellarknight Deneb search; Daybreaker, Gimmick
+# Puppet Humpty Dumpty, Satellarknight Vega and Widget Kid Special Summon from the hand; Psychic Emperor gains 500 for each
+# Psychic monster in your GY (mandatory, no check: `need := false`); Ryu-Kishin Clown changes the battle position of a
+# face-up monster (mandatory; it can target itself, so it always has a target).
+SUMMONED = r"(When|If) this card is (Normal or Special |Special |)Summoned(?::|,) "
+
+
+def summoned(m: re.Match) -> str:
+    """The `TrigWhen.spSummoned` of a text starting with SUMMONED."""
+    return {"Normal or Special ": "(.spSummoned true false)", "Special ": "(.spSummoned false false)",
+            "": "(.spSummoned true true)"}[m[2]]
+
+
+MONSTER_TRIGGER_TEMPLATES += [
+    (SUMMONED + r"Draw (\d+) cards?\.", lambda m: trig(summoned(m), f".draw {m[3]}")),
+    (SUMMONED + r"Inflict (\d+) damage to your opponent\.", lambda m: trig(summoned(m), f".damage {m[3]} 0")),
+    (SUMMONED + r"[Yy]ou can inflict (\d+) damage to your opponent\.",
+     lambda m: trig(summoned(m), f".damage {m[3]} 0", optional=True, can_miss=when_can_miss(m))),
+    (SUMMONED + r'[Yy]ou can add 1 "([^"]+)" from your Deck to your hand\.',
+     lambda m: trig(summoned(m), f".search {name_filter(m[3])} false", optional=True, can_miss=when_can_miss(m))),
+    (SUMMONED + rf"[Yy]ou can add 1 (?:Level (\d+) (or lower )?)?{SEARCH_WHO}(?: with (\d+) or less (ATK|DEF))? "
+     rf"from your Deck to your hand{EXCEPT}\.",
+     lambda m: trig(summoned(m), ".search " + search_filter(
+         m[5], m[6], **(stat_limit(m[7], m[8]) if m[7] else {}),
+         **(({"maxLevel": m[3]} if m[4] else level_is(m[3])) if m[3] else {}), **excepts(m)) + " false",
+         optional=True, can_miss=when_can_miss(m))),
+    (SUMMONED + r'[Yy]ou can Special Summon 1 "([^"]+)" from your hand\.',
+     lambda m: trig(summoned(m), f".summonCard .hand {name_filter(m[3])} none", optional=True,
+                    can_miss=when_can_miss(m))),
+    (SUMMONED + rf"[Yy]ou can Special Summon 1 (?:Level (\d+) (or lower )?)?{MON_WHO}monster from your hand"
+     rf"(?: in (?:face-up )?(Defense) Position)?{EXCEPT}\.",
+     lambda m: trig(summoned(m), ".summonCard .hand " + card_filter(
+         m[5], **(({"maxLevel": m[3]} if m[4] else level_is(m[3])) if m[3] else {}), **excepts(m))
+         + f" {summon_pos(m[6])}", optional=True, can_miss=when_can_miss(m))),
+    (SUMMONED + r"[Gg]ain (\d+) (?:LP|Life Points) for each (.+)\.",
+     lambda m: trig(summoned(m), tally(m[3], m[4], gain=True, need=False))),
+    (SUMMONED + r"Target 1 face-up monster on the field; change its battle position\.",
+     lambda m: trig(summoned(m), ".repos true true { atk := true, dfn := true }")),
+]
 # Effect Monsters whose whole text is one ignition effect (`IgnAbility`). An ignition effect with no
 # cost must be "Once per turn" (soft: per monster) or "You can only use this effect of ... once per turn"
 # (hard, per card name: `nameOnce`, see `hard_once`). At most 2 monsters can be Tributed.
@@ -1664,6 +1708,8 @@ TRIG_WHEN_ZH = {
     ".battleDestroyed": "被战斗破坏送去墓地时", ".toGrave": "从场上送去墓地时",
     "(.destroysByBattle false)": "战斗破坏对方怪兽时", "(.destroysByBattle true)": "战斗破坏对方怪兽送去墓地时",
     "(.battleDamage false)": "给与对方战斗伤害时", "(.battleDamage true)": "直接攻击给与对方战斗伤害时",
+    "(.spSummoned false false)": "特殊召唤成功时", "(.spSummoned true false)": "通常召唤、特殊召唤成功时",
+    "(.spSummoned true true)": "召唤·反转召唤·特殊召唤成功时",
 }
 
 

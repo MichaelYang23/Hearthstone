@@ -12,7 +12,7 @@ import YuGiOh.Basic
 * 没有效果的仪式怪兽（`MonsterSpec.ritual`；效果文本只是「可以用……仪式召唤」这样的提示）：15 张；
 * 效果只有贯穿、直接攻击、两次攻击、按张数上升攻击力（`StatPer`，破坏之剑士、机械王）、给场上的怪兽加减攻击力（`Boost`，总剑司令 加特姆士、超级流星）、不会被战斗破坏（`BattleProof`，翻弄敌人的精灵剑士、旋翼机人；`Shield`，亚马逊女王）、这张卡进行的战斗中不受战斗伤害（重型战士）、召唤规则的特殊召唤（`Proc`，电子龙、诡术师）这几种能力的效果怪兽：75 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
 * 手坑（效果是从手卡丢弃发动的一个诱发即时效果）：3 张；
-* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：86 张（反转效果、召唤成功时、被战斗破坏时、从场上送去墓地时、战斗破坏对方怪兽时）；
+* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：105 张（反转效果、召唤成功时、被战斗破坏时、从场上送去墓地时、战斗破坏对方怪兽时）；
 * 效果是一个起动效果（`IgnAbility`）的效果怪兽：30 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……）；
 * 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：8 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
 * 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：76 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
@@ -3195,6 +3195,14 @@ When this card is Normal Summoned: You can Special Summon 1 Level 5 "Constellar"
 def constellarVirgo : Card :=
   { name := "星圣·角宿一", kind := .monster { level := 5, atk := 2300, dfn := 1600, race := .fairy, attr := .light, trigger := some { when := (.summoned false), effect := .summonCard .hand { series := some "Constellar", minLevel := 5, maxLevel := 5 } (some .defense), optional := true, canMiss := true } }, series := ["Constellar"] }
 
+/-- 星圣·氐宿四（Constellar Zubeneschamali）· 光属性 · 机械族 · 5 星 · 攻 2100 / 守 1400 · 效果怪兽 · 密码 14759024 · 诱发效果（通常召唤、特殊召唤成功时）
+
+这张卡召唤·特殊召唤成功时，可以从自己卡组把1只名字带有「星圣」的怪兽加入手卡。
+
+When this card is Normal or Special Summoned: You can add 1 "Constellar" monster from your Deck to your hand. -/
+def constellarZubeneschamali : Card :=
+  { name := "星圣·氐宿四", kind := .monster { level := 5, atk := 2100, dfn := 1400, race := .machine, attr := .light, trigger := some { when := (.spSummoned true false), effect := .search { series := some "Constellar" } false, optional := true, canMiss := true } }, series := ["Constellar"] }
+
 /-- 死亡兔（Creepy Coney）· 地属性 · 兽族 · 3 星 · 攻 1000 / 守 1900 · 效果怪兽 · 密码 49144107 · 诱发效果（反转）
 
 反转：衍生物以外的自己场上表侧表示存在的通常怪兽每有1只，给与对方基本分1000分伤害。
@@ -3210,6 +3218,14 @@ def creepyConey : Card :=
 When this card is destroyed by battle and sent to the GY: You can add 1 Insect monster with 1000 or less DEF from your Deck to your hand. -/
 def danipon : Card :=
   { name := "壁虱宝宝", kind := .monster { level := 2, atk := 600, dfn := 600, race := .insect, attr := .earth, trigger := some { when := .battleDestroyed, effect := .search { races := [.insect], maxDef := some 1000 } false, optional := true, canMiss := true } } }
+
+/-- 破晓者（Daybreaker）· 光属性 · 战士族 · 4 星 · 攻 1700 / 守 0 · 效果怪兽 · 密码 29116732 · 诱发效果（特殊召唤成功时）
+
+这张卡特殊召唤成功时，可以从手卡把1只「破晓者」特殊召唤。
+
+When this card is Special Summoned: You can Special Summon 1 "Daybreaker" from your hand. -/
+def daybreaker : Card :=
+  { name := "破晓者", kind := .monster { level := 4, atk := 1700, dfn := 0, race := .warrior, attr := .light, trigger := some { when := (.spSummoned false false), effect := .summonCard .hand { name := some "破晓者" } none, optional := true, canMiss := true } } }
 
 /-- 深海歌后（Deep Sea Diva）· 水属性 · 海龙族 · 2 星 · 攻 200 / 守 400 · 调整 · 效果怪兽 · 密码 78868119 · 诱发效果（通常召唤成功时）
 
@@ -3316,6 +3332,14 @@ When this card is Normal Summoned: You can add 1 "Gem-Knight" monster from your 
 def gemArmadillo : Card :=
   { name := "宝石犰狳", kind := .monster { level := 4, atk := 1700, dfn := 500, race := .rock, attr := .earth, trigger := some { when := (.summoned false), effect := .search { series := some "Gem-Knight" } false, optional := true, canMiss := true } }, series := ["Gem-"] }
 
+/-- 次世代鼓风人（Genex Blastfan）· 风属性 · 魔法师族 · 4 星 · 攻 1600 / 守 1300 · 效果怪兽 · 密码 24432029 · 诱发效果（特殊召唤成功时）
+
+①：这张卡特殊召唤时才能发动。从卡组把1只暗属性「次世代」怪兽加入手卡。
+
+When this card is Special Summoned, you can add 1 DARK "Genex" monster from your Deck to your hand. -/
+def genexBlastfan : Card :=
+  { name := "次世代鼓风人", kind := .monster { level := 4, atk := 1600, dfn := 1300, race := .spellcaster, attr := .wind, trigger := some { when := (.spSummoned false false), effect := .search { attrs := [.dark], series := some "Genex" } false, optional := true, canMiss := true } }, series := ["Genex"] }
+
 /-- 次世代搜索员（Genex Searcher）· 地属性 · 机械族 · 4 星 · 攻 1600 / 守 400 · 效果怪兽 · 密码 67483216 · 诱发效果（被战斗破坏送去墓地时）
 
 ①：这张卡被战斗破坏送去墓地时才能发动。从卡组把1只攻击力1500以下的「次世代」怪兽攻击表示特殊召唤。
@@ -3331,6 +3355,23 @@ def genexSearcher : Card :=
 When this card is destroyed by battle and sent to the GY: You can Special Summon 1 EARTH monster with 1500 or less ATK from your Deck in Attack Position. -/
 def giantRat : Card :=
   { name := "巨大老鼠", kind := .monster { level := 4, atk := 1400, dfn := 1450, race := .beast, attr := .earth, trigger := some { when := .battleDestroyed, effect := .summonCard .deck { attrs := [.earth], maxAtk := some 1500 } (some .attack), optional := true, canMiss := true } }, series := ["Attribute Summoner"] }
+
+/-- 机关傀儡-小矮蛋（Gimmick Puppet Humpty Dumpty）· 暗属性 · 机械族 · 4 星 · 攻 0 / 守 100 · 效果怪兽 · 密码 8226374 · 诱发效果（通常召唤、特殊召唤成功时）
+
+这个卡名的效果1回合只能使用1次。
+①：这张卡召唤·特殊召唤成功时才能发动。从手卡把1只「机关傀儡」怪兽特殊召唤。
+
+When this card is Normal or Special Summoned: You can Special Summon 1 "Gimmick Puppet" monster from your hand. You can only use this effect of "Gimmick Puppet Humpty Dumpty" once per turn. -/
+def gimmickPuppetHumptyDumpty : Card :=
+  { name := "机关傀儡-小矮蛋", kind := .monster { level := 4, atk := 0, dfn := 100, race := .machine, attr := .dark, trigger := some { when := (.spSummoned true false), effect := .summonCard .hand { series := some "Gimmick Puppet" } none, optional := true, once := true, canMiss := true } }, series := ["Gimmick Puppet", "Puppet"] }
+
+/-- 遗式深渊鲛（Gishki Abyss）· 水属性 · 鱼族 · 2 星 · 攻 800 / 守 500 · 效果怪兽 · 密码 67111213 · 诱发效果（召唤·反转召唤·特殊召唤成功时）
+
+①：这张卡召唤·反转召唤·特殊召唤成功时才能发动。从卡组把「遗式深渊鲛」以外的1只守备力1000以下的「遗式」怪兽加入手卡。
+
+When this card is Summoned: You can add 1 "Gishki" monster with 1000 or less DEF from your Deck to your hand, except "Gishki Abyss". -/
+def gishkiAbyss : Card :=
+  { name := "遗式深渊鲛", kind := .monster { level := 2, atk := 800, dfn := 500, race := .fish, attr := .water, trigger := some { when := (.spSummoned true true), effect := .search { series := some "Gishki", maxDef := some 1000, except := ["遗式深渊鲛"] } false, optional := true, canMiss := true } }, series := ["Abyss-", "Gishki"] }
 
 /-- 遗式术师·艾莉娅儿（Gishki Ariel）· 水属性 · 魔法师族 · 4 星 · 攻 1000 / 守 1800 · 效果怪兽 · 密码 92784374 · 诱发效果（反转）
 
@@ -3364,6 +3405,14 @@ If this card is destroyed by battle and sent to the GY: Target 1 card on the fie
 def graveSquirmer : Card :=
   { name := "墓场蠕动者", kind := .monster { level := 1, atk := 0, dfn := 0, race := .fiend, attr := .dark, trigger := some { when := .battleDestroyed, effect := .destroyCard {} } } }
 
+/-- 守墓的咒术师（Gravekeeper's Curse）· 暗属性 · 魔法师族 · 3 星 · 攻 800 / 守 800 · 效果怪兽 · 密码 50712728 · 诱发效果（召唤·反转召唤·特殊召唤成功时）
+
+这张卡召唤·反转召唤·特殊召唤时，给与对方玩家基本分500分的伤害。
+
+If this card is Summoned: Inflict 500 damage to your opponent. -/
+def gravekeepersCurse : Card :=
+  { name := "守墓的咒术师", kind := .monster { level := 3, atk := 800, dfn := 800, race := .spellcaster, attr := .dark, trigger := some { when := (.spSummoned true true), effect := .damage 500 0 } }, series := ["Gravekeeper's"] }
+
 /-- 守墓的侦察者（Gravekeeper's Spy）· 暗属性 · 魔法师族 · 4 星 · 攻 1200 / 守 2000 · 效果怪兽 · 密码 24317029 · 诱发效果（反转）
 
 反转：从自己的卡组中特殊召唤1张攻击力1500以下名称中带有「守墓」的怪兽卡。
@@ -3379,6 +3428,14 @@ def gravekeepersSpy : Card :=
 FLIP: Change the battle positions of all face-up monsters your opponent controls. -/
 def graviticOrb : Card :=
   { name := "重力球", kind := .monster { level := 3, atk := 1100, dfn := 700, race := .fiend, attr := .dark, trigger := some { when := .flip, effect := .positions false true { atk := true, dfn := true } } } }
+
+/-- 绿色零件（Green Gadget）· 地属性 · 机械族 · 4 星 · 攻 1400 / 守 600 · 效果怪兽 · 密码 41172955 · 诱发效果（通常召唤、特殊召唤成功时）
+
+①：这张卡召唤·特殊召唤成功时才能发动。从卡组把1只「红色零件」加入手卡。
+
+When this card is Normal or Special Summoned: You can add 1 "Red Gadget" from your Deck to your hand. -/
+def greenGadget : Card :=
+  { name := "绿色零件", kind := .monster { level := 4, atk := 1400, dfn := 600, race := .machine, attr := .earth, trigger := some { when := (.spSummoned true false), effect := .search { name := some "红色零件" } false, optional := true, canMiss := true } }, series := ["Gadget"] }
 
 /-- 玄武召唤士（Green Turtle Summoner）· 水属性 · 魔法师族 · 3 星 · 攻 400 / 守 1500 · 效果怪兽 · 密码 54747648 · 诱发效果（反转）
 
@@ -3421,6 +3478,15 @@ When this card inflicts battle damage to your opponent: You can target 1 monster
 def hyperAncientSharkMegalodon : Card :=
   { name := "古代鲨 超巨齿鲨", kind := .monster { level := 8, atk := 2900, dfn := 1300, race := .fish, attr := .water, trigger := some { when := (.battleDamage false), effect := .destroyMonster { side := some .opp, faceDown := true }, optional := true, canMiss := true } }, series := ["Shark"] }
 
+/-- 虹蜥（Ipiria）· 地属性 · 爬虫类族 · 2 星 · 攻 500 / 守 500 · 效果怪兽 · 密码 70744296 · 诱发效果（召唤·反转召唤·特殊召唤成功时）
+
+这个卡名的效果1回合只能使用1次。
+①：这张卡召唤·反转召唤·特殊召唤成功的场合发动。自己从卡组抽1张。
+
+If this card is Summoned: Draw 1 card. You can only use this effect of "Ipiria" once per turn. -/
+def ipiria : Card :=
+  { name := "虹蜥", kind := .monster { level := 2, atk := 500, dfn := 500, race := .reptile, attr := .earth, trigger := some { when := (.spSummoned true true), effect := .draw 1, once := true } } }
+
 /-- 名工 虎铁（Iron Blacksmith Kotetsu）· 炎属性 · 兽战士族 · 2 星 · 攻 500 / 守 500 · 效果怪兽 · 密码 73431236 · 诱发效果（反转）
 
 ①：这张卡反转的场合发动。从卡组把1张装备魔法卡加入手卡。
@@ -3428,6 +3494,15 @@ def hyperAncientSharkMegalodon : Card :=
 FLIP: Add 1 Equip Spell from your Deck to your hand. -/
 def ironBlacksmithKotetsu : Card :=
   { name := "名工 虎铁", kind := .monster { level := 2, atk := 500, dfn := 500, race := .beastWarrior, attr := .fire, trigger := some { when := .flip, effect := .search { sort := .spell (some .equip) } false } } }
+
+/-- 调试瓢虫女郎（Lady Debug）· 光属性 · 电子界族 · 4 星 · 攻 1700 / 守 1400 · 效果怪兽 · 密码 16188701 · 诱发效果（通常召唤、特殊召唤成功时）
+
+这个卡名的效果1回合只能使用1次。
+①：这张卡召唤·特殊召唤的场合才能发动。从卡组把1只3星以下的电子界族怪兽加入手卡。
+
+If this card is Normal or Special Summoned: You can add 1 Level 3 or lower Cyberse monster from your Deck to your hand. You can only use this effect of "Lady Debug" once per turn. -/
+def ladyDebug : Card :=
+  { name := "调试瓢虫女郎", kind := .monster { level := 4, atk := 1700, dfn := 1400, race := .cyberse, attr := .light, trigger := some { when := (.spSummoned true false), effect := .search { races := [.cyberse], maxLevel := 3 } false, optional := true, once := true } } }
 
 /-- 食人虫（Man-Eater Bug）· 地属性 · 昆虫族 · 2 星 · 攻 450 / 守 600 · 效果怪兽 · 密码 54652250 · 诱发效果（反转）
 
@@ -3549,6 +3624,14 @@ FLIP: Inflict 500 points of damage to your opponent's Life Points for each Spell
 def princessOfTsurugi : Card :=
   { name := "剑之女王", kind := .monster { level := 3, atk := 900, dfn := 700, race := .warrior, attr := .wind, trigger := some { when := .flip, effect := .tally 500 { oppSpellTraps := true, need := false } } } }
 
+/-- 念力帝皇（Psychic Emperor）· 光属性 · 念动力族 · 6 星 · 攻 2400 / 守 1000 · 效果怪兽 · 密码 77600660 · 诱发效果（通常召唤、特殊召唤成功时）
+
+这张卡召唤·特殊召唤成功时，自己墓地存在的念动力族怪兽每有1只，自己回复500基本分。
+
+When this card is Normal or Special Summoned, gain 500 Life Points for each Psychic-Type monster in your Graveyard. -/
+def psychicEmperor : Card :=
+  { name := "念力帝皇", kind := .monster { level := 6, atk := 2400, dfn := 1000, race := .psychic, attr := .light, trigger := some { when := (.spSummoned true false), effect := .tally 500 { myGrave := some { races := [.psychic] }, need := false } true } } }
+
 /-- 金字塔龟（Pyramid Turtle）· 地属性 · 不死族 · 4 星 · 攻 1200 / 守 1400 · 效果怪兽 · 密码 77044671 · 诱发效果（被战斗破坏送去墓地时）
 
 ①：这张卡被战斗破坏送去墓地时才能发动。从卡组把1只守备力2000以下的不死族怪兽特殊召唤。
@@ -3589,6 +3672,30 @@ FLIP: Take control of 1 face-up monster on your opponent's side of the field unt
 def rafflesiaSeduction : Card :=
   { name := "幻惑之大花草", kind := .monster { level := 2, atk := 300, dfn := 900, race := .plant, attr := .earth, trigger := some { when := .flip, effect := .control {} } } }
 
+/-- 红色零件（Red Gadget）· 地属性 · 机械族 · 4 星 · 攻 1300 / 守 1500 · 效果怪兽 · 密码 86445415 · 诱发效果（通常召唤、特殊召唤成功时）
+
+①：这张卡召唤·特殊召唤成功时才能发动。从卡组把1只「黄色零件」加入手卡。
+
+When this card is Normal or Special Summoned: You can add 1 "Yellow Gadget" from your Deck to your hand. -/
+def redGadget : Card :=
+  { name := "红色零件", kind := .monster { level := 4, atk := 1300, dfn := 1500, race := .machine, attr := .earth, trigger := some { when := (.spSummoned true false), effect := .search { name := some "黄色零件" } false, optional := true, canMiss := true } }, series := ["Gadget"] }
+
+/-- 石像怪道化师（Ryu-Kishin Clown）· 暗属性 · 恶魔族 · 2 星 · 攻 800 / 守 500 · 效果怪兽 · 密码 42647539 · 诱发效果（召唤·反转召唤·特殊召唤成功时）
+
+这张卡片召唤·反转召唤·特殊召唤时可以使对方1只表侧表示的怪兽的表示形式改变。
+
+When this card is Summoned: Target 1 face-up monster on the field; change its battle position. -/
+def ryuKishinClown : Card :=
+  { name := "石像怪道化师", kind := .monster { level := 2, atk := 800, dfn := 500, race := .fiend, attr := .dark, trigger := some { when := (.spSummoned true true), effect := .repos true true { atk := true, dfn := true } } }, series := ["Ryu-Kishin"] }
+
+/-- 圣鸟 仙鹤（Sacred Crane）· 光属性 · 鸟兽族 · 4 星 · 攻 1600 / 守 400 · 效果怪兽 · 密码 30914564 · 诱发效果（特殊召唤成功时）
+
+①：这张卡特殊召唤成功的场合发动。自己从卡组抽1张。
+
+If this card is Special Summoned: Draw 1 card. -/
+def sacredCrane : Card :=
+  { name := "圣鸟 仙鹤", kind := .monster { level := 4, atk := 1600, dfn := 400, race := .wingedBeast, attr := .light, trigger := some { when := (.spSummoned false false), effect := .draw 1 } } }
+
 /-- 三眼怪（Sangan）· 暗属性 · 恶魔族 · 3 星 · 攻 1000 / 守 600 · 效果怪兽 · 密码 26202165 · 诱发效果（从场上送去墓地时）
 
 这个卡名的效果1回合只能使用1次。
@@ -3597,6 +3704,33 @@ def rafflesiaSeduction : Card :=
 If this card is sent from the field to the GY: Add 1 monster with 1500 or less ATK from your Deck to your hand, but you cannot activate cards, or the effects of cards, with that name for the rest of this turn. You can only use this effect of "Sangan" once per turn. -/
 def sangan : Card :=
   { name := "三眼怪", kind := .monster { level := 3, atk := 1000, dfn := 600, race := .fiend, attr := .dark, trigger := some { when := .toGrave, effect := .search { maxAtk := some 1500 } true, once := true } } }
+
+/-- 星因士 左旗一（Satellarknight Alsahm）· 光属性 · 战士族 · 4 星 · 攻 1400 / 守 1800 · 效果怪兽 · 密码 65056481 · 诱发效果（召唤·反转召唤·特殊召唤成功时）
+
+「星因士 左旗一」的效果1回合只能使用1次。
+①：这张卡召唤·反转召唤·特殊召唤成功的场合才能发动。给与对方1000伤害。
+
+If this card is Summoned: You can inflict 1000 damage to your opponent. You can only use this effect of "Satellarknight Alsahm" once per turn. -/
+def satellarknightAlsahm : Card :=
+  { name := "星因士 左旗一", kind := .monster { level := 4, atk := 1400, dfn := 1800, race := .warrior, attr := .light, trigger := some { when := (.spSummoned true true), effect := .damage 1000 0, optional := true, once := true } }, series := ["tellarknight"] }
+
+/-- 星因士 天津四（Satellarknight Deneb）· 光属性 · 战士族 · 4 星 · 攻 1500 / 守 1000 · 效果怪兽 · 密码 75878039 · 诱发效果（召唤·反转召唤·特殊召唤成功时）
+
+这个卡名的效果1回合只能使用1次。
+①：这张卡召唤·反转召唤·特殊召唤的场合才能发动。从卡组把「星因士 天津四」以外的1只「星骑士」怪兽加入手卡。
+
+If this card is Summoned: You can add 1 "tellarknight" monster from your Deck to your hand, except "Satellarknight Deneb". You can only use this effect of "Satellarknight Deneb" once per turn. -/
+def satellarknightDeneb : Card :=
+  { name := "星因士 天津四", kind := .monster { level := 4, atk := 1500, dfn := 1000, race := .warrior, attr := .light, trigger := some { when := (.spSummoned true true), effect := .search { series := some "tellarknight", except := ["星因士 天津四"] } false, optional := true, once := true } }, series := ["tellarknight"] }
+
+/-- 星因士 织女一（Satellarknight Vega）· 光属性 · 战士族 · 4 星 · 攻 1200 / 守 1600 · 效果怪兽 · 密码 38667773 · 诱发效果（召唤·反转召唤·特殊召唤成功时）
+
+这个卡名的效果1回合只能使用1次。
+①：这张卡召唤·反转召唤·特殊召唤的场合才能发动。从手卡把「星因士 织女一」以外的1只「星骑士」怪兽特殊召唤。
+
+If this card is Summoned: You can Special Summon 1 "tellarknight" monster from your hand, except "Satellarknight Vega". You can only use this effect of "Satellarknight Vega" once per turn. -/
+def satellarknightVega : Card :=
+  { name := "星因士 织女一", kind := .monster { level := 4, atk := 1200, dfn := 1600, race := .warrior, attr := .light, trigger := some { when := (.spSummoned true true), effect := .summonCard .hand { series := some "tellarknight", except := ["星因士 织女一"] } none, optional := true, once := true } }, series := ["tellarknight"] }
 
 /-- 恶魔驯服者（Shadow Tamer）· 地属性 · 战士族 · 3 星 · 攻 800 / 守 700 · 效果怪兽 · 密码 37620434 · 诱发效果（反转）
 
@@ -3630,6 +3764,15 @@ def shiningAngel : Card :=
 FLIP: Draw 1 card. -/
 def skelengel : Card :=
   { name := "骸骨天使", kind := .monster { level := 2, atk := 900, dfn := 400, race := .fairy, attr := .light, trigger := some { when := .flip, effect := .draw 1 } } }
+
+/-- 嗅探龙（Sniffer Dragon）· 暗属性 · 龙族 · 2 星 · 攻 800 / 守 400 · 效果怪兽 · 密码 27877771 · 诱发效果（通常召唤、特殊召唤成功时）
+
+这个卡名的效果1回合只能使用1次。
+①：这张卡召唤·特殊召唤成功的场合才能发动。从卡组把1只「嗅探龙」加入手卡。
+
+If this card is Normal or Special Summoned: You can add 1 "Sniffer Dragon" from your Deck to your hand. You can only use this effect of "Sniffer Dragon" once per turn. -/
+def snifferDragon : Card :=
+  { name := "嗅探龙", kind := .monster { level := 2, atk := 800, dfn := 400, race := .dragon, attr := .dark, trigger := some { when := (.spSummoned true false), effect := .search { name := some "嗅探龙" } false, optional := true, once := true } } }
 
 /-- 雪人食人怪（Snowman Eater）· 水属性 · 水族 · 3 星 · 攻 0 / 守 1900 · 效果怪兽 · 密码 91133740 · 诱发效果（反转）
 
@@ -3719,6 +3862,15 @@ When this card is destroyed by battle and sent to the GY: You can Special Summon
 def warriorLadyOfTheWasteland : Card :=
   { name := "荒野的女战士", kind := .monster { level := 4, atk := 1100, dfn := 1200, race := .warrior, attr := .earth, trigger := some { when := .battleDestroyed, effect := .summonCard .deck { attrs := [.earth], races := [.warrior], maxAtk := some 1500 } (some .attack), optional := true, canMiss := true } }, series := ["Warrior Lady"] }
 
+/-- 控件小子（Widget Kid）· 地属性 · 电子界族 · 3 星 · 攻 1500 / 守 900 · 效果怪兽 · 密码 10705656 · 诱发效果（通常召唤、特殊召唤成功时）
+
+这个卡名的效果1回合只能使用1次。
+①：这张卡召唤·特殊召唤成功的场合才能发动。从手卡把1只电子界族怪兽守备表示特殊召唤。
+
+If this card is Normal or Special Summoned: You can Special Summon 1 Cyberse monster from your hand in Defense Position. You can only use this effect of "Widget Kid" once per turn. -/
+def widgetKid : Card :=
+  { name := "控件小子", kind := .monster { level := 3, atk := 1500, dfn := 900, race := .cyberse, attr := .earth, trigger := some { when := (.spSummoned true false), effect := .summonCard .hand { races := [.cyberse] } (some .defense), optional := true, once := true } } }
+
 /-- 发条蜜蜂（Wind-Up Honeybee）· 地属性 · 昆虫族 · 1 星 · 攻 100 / 守 300 · 效果怪兽 · 密码 93451636 · 诱发效果（被战斗破坏送去墓地时）
 
 这张卡被战斗破坏送去墓地时，可以从卡组把1只4星以下的名字带有「发条」的怪兽特殊召唤。
@@ -3767,6 +3919,14 @@ def wormCartaros : Card :=
 When this card is destroyed by battle and sent to the GY: You can Special Summon 1 Level 4 or lower "X-Saber" monster from your Deck. -/
 def xXSaberEmmersblade : Card :=
   { name := "XX-剑士 埃默斯布莱德", kind := .monster { level := 3, atk := 1300, dfn := 800, race := .insect, attr := .earth, trigger := some { when := .battleDestroyed, effect := .summonCard .deck { series := some "X-Saber", maxLevel := 4 } none, optional := true, canMiss := true } }, series := ["Saber", "X-Saber", "XX-Saber"] }
+
+/-- 黄色零件（Yellow Gadget）· 地属性 · 机械族 · 4 星 · 攻 1200 / 守 1200 · 效果怪兽 · 密码 13839120 · 诱发效果（通常召唤、特殊召唤成功时）
+
+①：这张卡召唤·特殊召唤成功时才能发动。从卡组把1只「绿色零件」加入手卡。
+
+When this card is Normal or Special Summoned: You can add 1 "Green Gadget" from your Deck to your hand. -/
+def yellowGadget : Card :=
+  { name := "黄色零件", kind := .monster { level := 4, atk := 1200, dfn := 1200, race := .machine, attr := .earth, trigger := some { when := (.spSummoned true false), effect := .search { name := some "绿色零件" } false, optional := true, canMiss := true } }, series := ["Gadget"] }
 
 /-- 雷帝 扎博尔格（Zaborg the Thunder Monarch）· 光属性 · 雷族 · 5 星 · 攻 2400 / 守 1000 · 效果怪兽 · 密码 51945556 · 诱发效果（通常召唤成功时）
 
@@ -7840,8 +8000,10 @@ def monsters : List Card := [
   constellarAlrescha,
   constellarSheratan,
   constellarVirgo,
+  constellarZubeneschamali,
   creepyConey,
   danipon,
+  daybreaker,
   deepSeaDiva,
   desKoala,
   desmanianDevil,
@@ -7855,20 +8017,27 @@ def monsters : List Card := [
   fossilTusker,
   ganbaraLancer,
   gemArmadillo,
+  genexBlastfan,
   genexSearcher,
   giantRat,
+  gimmickPuppetHumptyDumpty,
+  gishkiAbyss,
   gishkiAriel,
   gokipon,
   granmargTheRockMonarch,
   graveSquirmer,
+  gravekeepersCurse,
   gravekeepersSpy,
   graviticOrb,
+  greenGadget,
   greenTurtleSummoner,
   guerillaKite,
   howlingInsect,
   hydrotortoiseTheEmpoweredWarrior,
   hyperAncientSharkMegalodon,
+  ipiria,
   ironBlacksmithKotetsu,
+  ladyDebug,
   manEaterBug,
   maskedDragon,
   maskedSorcerer,
@@ -7884,16 +8053,24 @@ def monsters : List Card := [
   photonCaesar,
   poisonMummy,
   princessOfTsurugi,
+  psychicEmperor,
   pyramidTurtle,
   rGenexCrusher,
   rGenexMagma,
   rGenexTurbo,
   rafflesiaSeduction,
+  redGadget,
+  ryuKishinClown,
+  sacredCrane,
   sangan,
+  satellarknightAlsahm,
+  satellarknightDeneb,
+  satellarknightVega,
   shadowTamer,
   shiensFootsoldier,
   shiningAngel,
   skelengel,
+  snifferDragon,
   snowmanEater,
   starSeraphScout,
   testApe,
@@ -7905,12 +8082,14 @@ def monsters : List Card := [
   uFOroid,
   unmaskedDragon,
   warriorLadyOfTheWasteland,
+  widgetKid,
   windUpHoneybee,
   witchOfTheBlackForest,
   wormApocalypse,
   wormBarses,
   wormCartaros,
   xXSaberEmmersblade,
+  yellowGadget,
   zaborgTheThunderMonarch,
   dDCrow,
   kuriboh,

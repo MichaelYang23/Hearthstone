@@ -5400,4 +5400,171 @@ theorem puzzle143_rules :
     ((puzzle143 [] [potOfGreed] 8000).run [.toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass,
       .trigger 0 none, .pass, .pass]).map (fun s => (s.opp.lp, s.chain.length)) = some (5900, 0) := by decide
 
+/-! # 第四十四部分：召唤·特殊召唤成功时
+
+「这张卡特殊召唤成功时」（`TrigWhen.spSummoned false false`）、「这张卡通常召唤·特殊召唤成功时」
+（`.spSummoned true false`）、「这张卡召唤·反转召唤·特殊召唤成功时」（`.spSummoned true true`）的诱发效果。
+和 ygopro 一样（脚本登记的是 `EVENT_SPSUMMON_SUCCESS`，还有 `EVENT_SUMMON_SUCCESS`、`EVENT_FLIP_SUMMON_SUCCESS`）：
+
+* 规则上的特殊召唤（灵摆召唤、额外卡组的召唤、召唤规则的特殊召唤）在召唤成功时诱发；效果的特殊召唤
+  （死者苏生、光子引导、怪兽的效果从手卡·卡组·墓地特殊召唤、融合召唤、仪式召唤）在那一环结算时诱发；
+* 「……时，可以……」的选发效果（`EFFECT_TYPE_TRIGGER_O`，没有 `EFFECT_FLAG_DELAY`）在连锁 2 以上被特殊召唤、
+  之后还有别的环要结算的话，**错过时点**；「……的场合，可以……」（有 `EFFECT_FLAG_DELAY`）和必发效果不会；
+* 只写了「特殊召唤」的圣鸟 仙鹤、破晓者通常召唤的时候不诱发。
+
+收录的卡：圣鸟 仙鹤、虹蜥（抽 1 张，必发）、守墓的咒术师（500 伤害，必发）、星因士 左旗一（可以给与 1000 伤害）；
+绿色·红色·黄色零件、嗅探龙、次世代鼓风人、星圣·氐宿四、遗式深渊鲛、调试瓢虫女郎、星因士 天津四（从卡组检索）；
+破晓者、机关傀儡-小矮蛋、星因士 织女一、控件小子（从手卡特殊召唤）；念力帝皇（自己墓地的念动力族怪兽每只回复 500，
+必发）；石像怪道化师（改变场上 1 只表侧表示怪兽的表示形式，必发）。 -/
+
+/-! ## 残局 144：星因士 织女一和星因士 左旗一
+
+手卡是星因士 织女一（1200 攻。召唤·反转召唤·特殊召唤的场合，可以从手卡把织女一以外的 1 只「星因士」怪兽
+特殊召唤）和 2 只星因士 左旗一（1400 攻。召唤·反转召唤·特殊召唤的场合，可以给与对方 1000 伤害）。
+这两张卡的效果都是「这个卡名的效果 1 回合只能使用 1 次」。双方场上都没有卡。
+
+通常召唤织女一，效果特殊召唤左旗一，左旗一的效果 1000；两只直接攻击（2600）：一共 3600。
+通常召唤左旗一的话只有 2400；另一只左旗一出来也不能再给与伤害。 -/
+
+def puzzle144 (lp : Nat) : State :=
+  State.setup { hand := [satellarknightVega, satellarknightAlsahm, satellarknightAlsahm] } { lp }
+
+/-- 通常召唤织女一，效果特殊召唤手卡的第 0 张（左旗一），左旗一的效果给与 1000；两只直接攻击 -/
+theorem puzzle144_line :
+    (puzzle144 3600).isLethal [.summon 0 [], .trigger 0 none, .pass, .pass, .choose (some (.hand 0 false)),
+      .trigger 0 none, .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass,
+      .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle144_wins : (puzzle144 3600).Wins := by decide +kernel
+
+theorem puzzle144_lp3601 : ¬ (puzzle144 3601).Wins := by decide +kernel
+
+/-- 织女一的效果是选发效果（可以不发动），「……的场合」不会错过时点；效果特殊召唤的左旗一诱发；
+通常召唤的左旗一也诱发。左旗一的效果 1 回合只能使用 1 次：再用死者苏生特殊召唤墓地的左旗一，诱发了也不能发动。
+反转召唤的左旗一也诱发 -/
+theorem puzzle144_rules :
+    ((puzzle144 8000).run [.summon 0 []]).map
+      (fun s => (s.pending.map Pend.name, (s.step .pass).isSome, s.pending.map Pend.canMiss)) =
+      some (["星因士 织女一"], true, [false]) ∧
+    ((puzzle144 8000).run [.summon 0 [], .trigger 0 none, .pass, .pass, .choose (some (.hand 0 false))]).map
+      (fun s => (s.pending.map Pend.name, s.pending.map Pend.canMiss, s.me.monsters.map Monster.name)) =
+      some (["星因士 左旗一"], [false], ["星因士 织女一", "星因士 左旗一"]) ∧
+    ((puzzle144 8000).run [.summon 1 [], .trigger 0 none, .pass, .pass]).map
+      (fun s => (s.opp.lp, s.me.hand.map Card.name)) = some (7000, ["星因士 织女一", "星因士 左旗一"]) ∧
+    ((State.setup { hand := [satellarknightVega, satellarknightAlsahm, monsterReborn],
+                    grave := [satellarknightAlsahm] } {}).run [.summon 0 [], .trigger 0 none, .pass, .pass,
+      .choose (some (.hand 0 false)), .trigger 0 none, .pass, .pass, .activate 0 (some (.grave .mine 0)), .pass,
+      .pass]).map (fun s => (s.pending.map Pend.name, s.opp.lp, (s.step .pass).isSome)) =
+      some (["星因士 左旗一"], 7000, true) ∧
+    (State.setup { hand := [satellarknightVega, satellarknightAlsahm, monsterReborn],
+                   grave := [satellarknightAlsahm] } {}).run [.summon 0 [], .trigger 0 none, .pass, .pass,
+      .choose (some (.hand 0 false)), .trigger 0 none, .pass, .pass, .activate 0 (some (.grave .mine 0)), .pass,
+      .pass, .trigger 0 none] = none ∧
+    ((State.setup { monsters := [satellarknightAlsahm.toMonster .faceDown] } {}).run [.changePosition 0]).map
+      (fun s => s.pending.map Pend.name) = some ["星因士 左旗一"] := by decide
+
+/-! ## 残局 145：光子引导和破晓者
+
+自己的魔法与陷阱区盖着光子引导（速攻魔法：从手卡把 1 只 4 星以下的光属性怪兽攻击表示特殊召唤），
+手卡是 2 只破晓者（光属性，4 星，1700 攻。特殊召唤成功时，可以从手卡把 1 只「破晓者」特殊召唤）和死者苏生，
+墓地里有青眼白龙（3000 攻）。这回合已经通常召唤过了。对手场上没有卡。
+
+发动光子引导，特殊召唤破晓者，效果再特殊召唤另一只；死者苏生青眼白龙：1700 + 1700 + 3000 = 6400。
+先发动死者苏生、再连锁光子引导的话：破晓者在连锁 2 特殊召唤，之后连锁 1 还要结算，「……时，可以……」的效果
+**错过时点**，另一只破晓者出不来：只有 4700。 -/
+
+def puzzle145 (lp : Nat) : State :=
+  State.setup { hand := [daybreaker, daybreaker, monsterReborn], grave := [blueEyesWhiteDragon],
+                spellTraps := [photonLead.toSet], normalSummoned := true } { lp }
+
+/-- 发动光子引导，特殊召唤手卡的第 0 张（破晓者），效果再特殊召唤手卡的第 0 张（另一只）；
+它的效果没有能特殊召唤的卡，不发动（双方再各让过一次）；死者苏生墓地的第 0 张（青眼白龙），三只直接攻击 -/
+theorem puzzle145_line :
+    (puzzle145 6400).isLethal [.activateSet 0 none, .pass, .pass, .choose (some (.hand 0 false)), .trigger 0 none,
+      .pass, .pass, .choose (some (.hand 0 false)), .pass, .pass, .pass, .activate 0 (some (.grave .mine 0)), .pass,
+      .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass,
+      .pass, .attack 2 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle145_wins : (puzzle145 6400).Wins := by decide +kernel
+
+theorem puzzle145_lp6401 : ¬ (puzzle145 6401).Wins := by decide +kernel
+
+/-- 光子引导特殊召唤的破晓者诱发（「……时，可以……」：会错过时点）。死者苏生（连锁 1）连锁光子引导（连锁 2）：
+光子引导特殊召唤的破晓者错过时点，诱发的效果没有了，不能发动；死者苏生把青眼白龙特殊召唤，另一只破晓者留在手卡。
+通常召唤的破晓者不诱发 -/
+theorem puzzle145_rules :
+    ((puzzle145 8000).run [.activateSet 0 none, .pass, .pass, .choose (some (.hand 0 false))]).map
+      (fun s => (s.pending.map Pend.name, s.pending.map Pend.canMiss)) = some (["破晓者"], [true]) ∧
+    ((puzzle145 8000).run [.activate 2 (some (.grave .mine 0)), .pass, .activateSet 0 none, .pass, .pass,
+      .choose (some (.hand 0 false))]).map
+      (fun s => (s.pending.map Pend.name, s.me.monsters.map Monster.name, s.me.hand.map Card.name)) =
+      some ([], ["破晓者", "青眼白龙"], ["破晓者"]) ∧
+    (puzzle145 8000).run [.activate 2 (some (.grave .mine 0)), .pass, .activateSet 0 none, .pass, .pass,
+      .choose (some (.hand 0 false)), .trigger 0 none] = none ∧
+    ((State.setup { hand := [daybreaker, daybreaker] } {}).run [.summon 0 []]).map
+      (fun s => s.pending.map Pend.name) = some [] := by decide
+
+/-! ## 残局 146：灵摆召唤圣鸟 仙鹤
+
+自己的灵摆区是火蛋白石头龙头领（刻度 0）和迦楼加鲁之尸炼魔（刻度 9），手卡是圣鸟 仙鹤（4 星，1600 攻。
+特殊召唤成功时，自己抽 1 张），卡组是昼夜的大火灾（800 伤害）。对手场上没有卡。
+
+灵摆召唤圣鸟 仙鹤，抽到昼夜的大火灾，发动；圣鸟 仙鹤直接攻击：一共 2400。通常召唤的话不诱发：只有 1600。 -/
+
+def puzzle146 (lp : Nat) : State :=
+  State.setup { hand := [sacredCrane], deck := [ookazi],
+                spellTraps := [fireOpalHead.toFaceUp, gallugalludTheEndlessEnigma.toFaceUp] } { lp }
+
+/-- 灵摆召唤圣鸟 仙鹤，效果抽 1 张；发动昼夜的大火灾，直接攻击 -/
+theorem puzzle146_line :
+    (puzzle146 2400).isLethal [.pendulum [(0, false)] none, .trigger 0 none, .pass, .pass, .activate 0 none, .pass,
+      .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle146_wins : (puzzle146 2400).Wins := by decide +kernel
+
+theorem puzzle146_lp2401 : ¬ (puzzle146 2401).Wins := by decide +kernel
+
+/-- 灵摆召唤（规则上的特殊召唤）成功时诱发，必发效果（不能不发动）；通常召唤的话不诱发 -/
+theorem puzzle146_rules :
+    ((puzzle146 8000).run [.pendulum [(0, false)] none]).map
+      (fun s => (s.pending.map Pend.name, (s.step .pass).isSome, s.me.specials.map Special.how)) =
+      some (["圣鸟 仙鹤"], false, [.pendulum false]) ∧
+    ((puzzle146 8000).run [.summon 0 []]).map (fun s => (s.pending.map Pend.name, s.me.hand.length)) = some ([], 0) ∧
+    (puzzle146 8000).run [.summon 0 [], .trigger 0 none] = none := by decide
+
+/-! ## 残局 147：守墓的咒术师和石像怪道化师
+
+自己场上有里侧守备表示的守墓的咒术师（800 攻。召唤·反转召唤·特殊召唤的场合，给与对方 500 伤害），
+手卡是石像怪道化师（800 攻。召唤·反转召唤·特殊召唤时，以场上 1 只表侧表示怪兽为对象，改变它的表示形式；必发）。
+对手场上有表侧守备表示的比特机灵（200 攻，2000 守）。
+
+反转召唤守墓的咒术师（500）；通常召唤石像怪道化师，效果让比特机灵变成攻击表示；守墓的咒术师攻击比特机灵（600），
+道化师直接攻击（800）：一共 1900。比特机灵还是守备表示的话一点战斗伤害都打不出：只有 500。 -/
+
+def puzzle147 (lp : Nat) : State :=
+  State.setup { hand := [ryuKishinClown], monsters := [gravekeepersCurse.toMonster .faceDown] }
+    { lp, monsters := [bitron.toMonster .defense] }
+
+/-- 反转召唤守墓的咒术师，效果 500；通常召唤石像怪道化师，效果以比特机灵为对象；咒术师攻击比特机灵，道化师直接攻击 -/
+theorem puzzle147_line :
+    (puzzle147 1900).isLethal [.changePosition 0, .trigger 0 none, .pass, .pass, .summon 0 [],
+      .trigger 0 (some (.monster .opp 0)), .pass, .pass, .toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass,
+      .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle147_wins : (puzzle147 1900).Wins := by decide +kernel
+
+theorem puzzle147_lp1901 : ¬ (puzzle147 1901).Wins := by decide +kernel
+
+/-- 两只的效果都是必发效果；道化师的效果要有对象，也可以以自己为对象（变成守备表示） -/
+theorem puzzle147_rules :
+    ((puzzle147 8000).run [.changePosition 0]).map (fun s => (s.pending.map Pend.name, (s.step .pass).isSome)) =
+      some (["守墓的咒术师"], false) ∧
+    (puzzle147 8000).run [.changePosition 0, .pass] = none ∧
+    ((puzzle147 8000).run [.changePosition 0, .trigger 0 none, .pass, .pass, .summon 0 []]).map
+      (fun s => (s.opp.lp, s.pending.map Pend.name, (s.step .pass).isSome, (s.step (.trigger 0 none)).isSome)) =
+      some (7500, ["石像怪道化师"], false, false) ∧
+    ((puzzle147 8000).run [.changePosition 0, .trigger 0 none, .pass, .pass, .summon 0 [],
+      .trigger 0 (some (.monster .mine 1)), .pass, .pass]).map (fun s => s.me.monsters.map fun m => (m.name, m.pos)) =
+      some [("守墓的咒术师", .attack), ("石像怪道化师", .defense)] := by decide
+
 end YuGiOh.Puzzles

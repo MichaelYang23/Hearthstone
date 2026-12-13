@@ -47,6 +47,10 @@ import YuGiOh.Basic
   是哪一种效果记下来（`State.used`），这回合同名的哪一只都不能再发动这个效果；
 * 诱发了的效果在有人能行动之前先处理（`pending`）；「……时，可以……」的效果诱发之后又发生了别的事，
   就**错过时点**（`State.missTiming`）。
+* 「这张卡特殊召唤成功时」诱发的效果（`TrigWhen.spSummoned`、`TrigEvent.specialSummon`）：规则上的特殊召唤
+  （额外卡组召唤、手卡特殊召唤、灵摆召唤）召唤成功时（`State.finishSummon`，不能被无效的话马上）加进 `pending`；
+  效果的特殊召唤（苏生、从手卡·卡组·墓地特殊召唤、融合召唤、仪式召唤）结算时加进 `pending`，之后连锁接着结算的话，
+  「……时，可以……」的就错过时点。
 -/
 
 namespace YuGiOh
@@ -67,6 +71,8 @@ inductive TrigEvent where
   | destroysByBattle (toGrave : Bool)
   /-- 给与了对方战斗伤害（`direct`：直接攻击） -/
   | battleDamage (direct : Bool)
+  /-- 特殊召唤成功 -/
+  | specialSummon
   deriving Repr, DecidableEq
 
 /-- 从场上送去墓地 -/
@@ -83,6 +89,9 @@ def TrigWhen.firesOn : TrigWhen → TrigEvent → Bool
   | .toGrave, .toGrave _ => true
   | .destroysByBattle g, .destroysByBattle t => !g || t
   | .battleDamage d, .battleDamage t => !d || t
+  | .spSummoned _ _, .specialSummon => true
+  | .spSummoned n _, .normalSummon => n
+  | .spSummoned _ fl, .flipSummon => fl
   | _, _ => false
 
 /-- 收录的诱发效果：结算时会让局面「变大」的（从墓地特殊召唤，`TrigEffect.safe` 不成立）只收录
@@ -744,9 +753,9 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
             (s.player who).maySpecial c .effect then
           let m : Monster := { id := s.nextId, name := c.name, spec, series := c.series, summoned := true,
                                foreign := side != who, zone := z }
-          ({ (s.modifyPlayer side fun p => { p with grave := p.grave.eraseIdx i }).modifyPlayer who
+          (({ (s.modifyPlayer side fun p => { p with grave := p.grave.eraseIdx i }).modifyPlayer who
               fun p => { p with monsters := p.monsters ++ [m], specials := p.specials ++ [⟨m.toCard, .effect⟩] }
-            with nextId := s.nextId + 1 } : State).noteGrave side [i]
+            with nextId := s.nextId + 1 } : State).noteGrave side [i]).addPending (m.fires who .specialSummon)
         else s
       | _, _ => s
     | none => s
@@ -813,11 +822,11 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
         let m : Monster := { id := s.nextId, name := c.name, spec, series := c.series,
                              pos := if d then .defense else .attack,
                              summoned := true }
-        { s.modifyPlayer who (fun p =>
+        ({ s.modifyPlayer who (fun p =>
             if fromDeck then
               { p with deck := p.deck.erase c, monsters := p.monsters ++ [m], specials := p.specials ++ [⟨m.toCard, .effect⟩] }
             else { p with hand := p.hand.erase c, monsters := p.monsters ++ [m], specials := p.specials ++ [⟨m.toCard, .effect⟩] })
-          with nextId := s.nextId + 1 }
+          with nextId := s.nextId + 1 } : State).addPending (m.fires who .specialSummon)
       else s
     | _ => s
   | .summonCard src _ _, some (.gy i c d) =>
@@ -828,9 +837,9 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
         let m : Monster := { id := s.nextId, name := c.name, spec, series := c.series,
                              pos := if d then .defense else .attack,
                              summoned := true }
-        ({ s.modifyPlayer who (fun p =>
+        (({ s.modifyPlayer who (fun p =>
             { p with grave := p.grave.eraseIdx i, monsters := p.monsters ++ [m], specials := p.specials ++ [⟨m.toCard, .effect⟩] })
-          with nextId := s.nextId + 1 } : State).noteGrave who [i]
+          with nextId := s.nextId + 1 } : State).noteGrave who [i]).addPending (m.fires who .specialSummon)
       else s
     | _, _ => s
   | .search _ lock _, some (.card true c _) =>
@@ -893,8 +902,8 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
             (SetCard.attachedTo (mats.map Monster.id))).missTiming
           let m : Monster := { id := s.nextId, name := c.name, spec, series := c.series,
                                pos := if d then .defense else .attack, summoned := true, zone := z }
-          { s2.modifyPlayer who fun p => { p with monsters := p.monsters ++ [m], specials := p.specials ++ [⟨m.toCard, .fusion⟩] }
-            with nextId := s.nextId + 1 }
+          ({ s2.modifyPlayer who fun p => { p with monsters := p.monsters ++ [m], specials := p.specials ++ [⟨m.toCard, .fusion⟩] }
+            with nextId := s.nextId + 1 } : State).addPending (m.fires who .specialSummon)
         | _ => s
       | none => s
     else s
@@ -914,8 +923,8 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
             (SetCard.attachedTo (mats.map Monster.id))).missTiming
           let m : Monster := { id := s.nextId, name := c.name, spec, series := c.series,
                                pos := if d then .defense else .attack, summoned := true }
-          { s2.modifyPlayer who fun p => { p with monsters := p.monsters ++ [m], specials := p.specials ++ [⟨m.toCard, .ritual⟩] }
-            with nextId := s.nextId + 1 }
+          ({ s2.modifyPlayer who fun p => { p with monsters := p.monsters ++ [m], specials := p.specials ++ [⟨m.toCard, .ritual⟩] }
+            with nextId := s.nextId + 1 } : State).addPending (m.fires who .specialSummon)
         | _ => s
       | none => s
     else s
@@ -1406,7 +1415,7 @@ def State.finishSummon (s : State) (ids : List Nat) (kind : SumKind) (later fire
       ((s.modifyPlayer .mine fun p =>
           { p with specials := p.specials ++
               ((ids.zip sps).filter (fun (x : Nat × Special) => up.contains x.1)).map Prod.snd }).addPending
-        later).openWindow (.special id)
+        (later ++ fires)).openWindow (.special id)
 
 /-- 结算到第 `pos` 环 `l` 时要停下来选卡吗：决斗还没结束，这一环没有被无效，
 效果要从卡组（手卡）选卡，而且现在有可以选的卡（没有的话照常结算：什么也不做） -/
@@ -2035,8 +2044,9 @@ def State.extraSummon (s : State) (i : Nat) (ts : List Nat) (d : Bool) (z : Zone
             let s3 := { s2.modifyPlayer .mine fun p =>
                 { p with monsters := p.monsters ++ [m], specials := p.specials ++ [⟨m.toCard, k.spHow⟩] }
               with nextId := s.nextId + 1 }
-            some (if s3.negatable (.special []) then s.beginSummon s3 [s.nextId] (.special [⟨m.toCard, k.spHow⟩]) []
-              else s3.openWindow (.special s.nextId))
+            some (if s3.negatable (.special []) then
+                s.beginSummon s3 [s.nextId] (.special [⟨m.toCard, k.spHow⟩]) (m.fires .mine .specialSummon)
+              else (s3.addPending (m.fires .mine .specialSummon)).openWindow (.special s.nextId))
           else none
         | none => none
       | _ => none
@@ -2113,8 +2123,8 @@ def State.pendulum (s : State) (hs : List (Nat × Bool)) (up : Option (Nat × Bo
           with nextId := s.nextId + ex.length + hs.length }
         some (if t.negatable (.special []) then
             s.beginSummon t ((exMs ++ handMs).map Monster.id) (.special (exMs.map (fun m => ⟨m.toCard, .pendulum true⟩) ++
-              handMs.map (fun m => ⟨m.toCard, .pendulum false⟩))) []
-          else t.openWindow (.special s.nextId))
+              handMs.map (fun m => ⟨m.toCard, .pendulum false⟩))) ((exMs ++ handMs).flatMap (·.fires .mine .specialSummon))
+          else (t.addPending ((exMs ++ handMs).flatMap (·.fires .mine .specialSummon))).openWindow (.special s.nextId))
       else none
 
 /-! ## 召唤规则的特殊召唤 -/
@@ -2174,8 +2184,9 @@ def State.procSummon (s : State) (i : Nat) (d : Bool) (cs : List Nat) : Option S
           let s3 := { s2.modifyPlayer .mine fun q =>
               { q with monsters := q.monsters ++ [m], specials := q.specials ++ [⟨m.toCard, .proc⟩] }
             with nextId := s.nextId + 1 }
-          some (if s3.negatable (.special []) then s.beginSummon s3 [s.nextId] (.special [⟨m.toCard, .proc⟩]) []
-            else s3.openWindow (.special s.nextId))
+          some (if s3.negatable (.special []) then
+              s.beginSummon s3 [s.nextId] (.special [⟨m.toCard, .proc⟩]) (m.fires .mine .specialSummon)
+            else (s3.addPending (m.fires .mine .specialSummon)).openWindow (.special s.nextId))
         else none
       | none => none
     | _ => none
