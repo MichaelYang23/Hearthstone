@@ -253,6 +253,24 @@ def State.flipTo (s : State) (side : Side) (id : Nat) (pos : Position) : State :
     if m.pos == .faceDown then t.addPending (m.fires side .flip) else t
   | none => s
 
+/-- 改变表示形式的效果 `p` 改变怪兽 `m` 的表示形式吗（连接怪兽不能改变表示形式） -/
+def PosMap.moves (p : PosMap) (m : Monster) : Bool := !m.spec.isLink && (p.apply m.pos).isSome
+
+/-- `side` 一方编号为 `id` 的怪兽按 `p` 改变表示形式（`State.flipTo`：里侧表示的翻开时反转效果诱发）；
+`p` 不改变它现在的表示形式的话不变 -/
+def State.reposAt (s : State) (p : PosMap) (side : Side) (id : Nat) : State :=
+  match (s.player side).monster? id with
+  | some m =>
+    if m.spec.isLink then s else
+      match p.apply m.pos with
+      | some pos => s.flipTo side id pos
+      | none => s
+  | none => s
+
+/-- `side` 一方的怪兽全部按 `p` 改变表示形式（从左到右；一起翻开的怪兽的反转效果按这个顺序诱发） -/
+def State.reposAll (s : State) (p : PosMap) (side : Side) : State :=
+  ((s.player side).monsters.map (·.id)).foldl (fun t id => t.reposAt p side id) s
+
 /-- 受到 `n` 点伤害（基本分最低为 0） -/
 def Player.damage (p : Player) (n : Nat) : Player := { p with lp := p.lp - n }
 
@@ -673,6 +691,10 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
     let eq := fun (c : SetCard) => c.card.kind.isEquip && c.attachedTo [id]
     (s.removeSpellTraps .mine eq).removeSpellTraps .opp eq
   | .toAttack, some (.monster id) => s.flipTo foe id .attack
+  | .positions mine opp p, _ =>
+    let s := if mine then s.reposAll p who else s
+    if opp then s.reposAll p foe else s
+  | .repos _ _ p, some (.monster id) => (s.reposAt p .mine id).reposAt p .opp id
   | .reborn _ _, some (.grave side i c z) =>
     -- 发动之后先结算的环让墓地的卡离开了的话，对象的位置变了（`graveIdx`）
     match graveIdx side s.graveOut i with
@@ -1481,6 +1503,14 @@ def State.refFor (s : State) (who : Side) : Effect → Option Target → Option 
   | .toAttack, some (.monster side i) =>
     match (s.player side).monsters[i]? with
     | some m => if side == who.other && m.pos != .attack then some (some (.monster m.id)) else none
+    | none => none
+  | .positions mine opp p, none =>
+    if (mine && (s.player who).monsters.any p.moves) || (opp && (s.player who.other).monsters.any p.moves) then
+      some none
+    else none
+  | .repos mine opp p, some (.monster side i) =>
+    match (s.player side).monsters[i]? with
+    | some m => if (if side == who then mine else opp) && p.moves m then some (some (.monster m.id)) else none
     | none => none
   | .reborn own f, some (.grave side i z) =>
     match (s.player side).grave[i]? with

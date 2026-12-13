@@ -150,6 +150,15 @@ theorem State.ZonesOk.flipTo {s : State} {side : Side} {id : Nat} {pos : Positio
     · exact State.ZonesOk.updateMonster (fun _ => rfl) h
   · exact h
 
+/-- 改变表示形式（`State.reposAt`、`State.reposAll`） -/
+theorem State.ZonesOk.reposAt {s : State} {p : PosMap} {side : Side} {id : Nat} (h : s.ZonesOk) :
+    (s.reposAt p side id).ZonesOk :=
+  State.reposAt_induct State.ZonesOk s p side id h fun _ _ => h.flipTo
+
+theorem State.ZonesOk.reposAll {s : State} {p : PosMap} {side : Side} (h : s.ZonesOk) :
+    (s.reposAll p side).ZonesOk :=
+  State.reposAll_induct State.ZonesOk s p side h fun _ _ _ hu _ => hu.flipTo
+
 theorem State.ZonesOk.updateAt {s : State} {who : Side} {f : Monster → Monster} {i : Nat}
     (hf : ∀ m, (f m).id = m.id) (h : s.ZonesOk) :
     (s.modifyPlayer who fun p => { p with monsters := updateAt f p.monsters i }).ZonesOk := by
@@ -432,6 +441,8 @@ macro_rules
       | with_reducible refine State.ZonesOk.hurt ?_
       | with_reducible refine State.ZonesOk.battleDestroy ?_
       | with_reducible refine State.ZonesOk.flipTo ?_
+      | with_reducible refine State.ZonesOk.reposAt ?_
+      | with_reducible refine State.ZonesOk.reposAll ?_
       | with_reducible refine State.ZonesOk.addPending ?_
       | with_reducible refine State.ZonesOk.missTiming ?_
       | with_reducible refine State.ZonesOk.updateFirst (fun m => by
@@ -558,6 +569,8 @@ theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option 
   | destroyMonsters a b f =>
     cases a <;> cases b <;> simp only [State.resolve, ↓reduceIte, Bool.false_eq_true] <;> zones_tac
   | destroySpellTraps a b =>
+    cases a <;> cases b <;> simp only [State.resolve, ↓reduceIte, Bool.false_eq_true] <;> zones_tac
+  | positions a b p =>
     cases a <;> cases b <;> simp only [State.resolve, ↓reduceIte, Bool.false_eq_true] <;> zones_tac
   | summonCard fd f pos =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fromDeck, c, d⟩ | ⟨fi, hs, fs, fdef, fz⟩ |

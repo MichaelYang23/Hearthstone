@@ -12,12 +12,12 @@ import YuGiOh.Basic
 * 没有效果的仪式怪兽（`MonsterSpec.ritual`；效果文本只是「可以用……仪式召唤」这样的提示）：15 张；
 * 效果只有贯穿、直接攻击、两次攻击、按张数上升攻击力（`StatPer`，破坏之剑士、机械王）、给场上的怪兽加减攻击力（`Boost`，总剑司令 加特姆士、超级流星）、不会被战斗破坏（`BattleProof`，翻弄敌人的精灵剑士、旋翼机人；`Shield`，亚马逊女王）、这张卡进行的战斗中不受战斗伤害（重型战士）、召唤规则的特殊召唤（`Proc`，电子龙、诡术师）这几种能力的效果怪兽：73 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
 * 手坑（效果是从手卡丢弃发动的一个诱发即时效果）：3 张；
-* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：70 张（反转效果、召唤成功时、被战斗破坏时、从场上送去墓地时）；
-* 效果是一个起动效果（`IgnAbility`）的效果怪兽：24 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……）；
+* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：72 张（反转效果、召唤成功时、被战斗破坏时、从场上送去墓地时）；
+* 效果是一个起动效果（`IgnAbility`）的效果怪兽：25 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……）；
 * 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：8 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
-* 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：73 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
-* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：159 张（通常、速攻、永续、装备、场地、仪式魔法）；
-* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：53 张（通常、反击、永续陷阱）。
+* 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：74 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
+* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：164 张（通常、速攻、永续、装备、场地、仪式魔法）；
+* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：57 张（通常、反击、永续陷阱）。
 
 手坑、诱发效果、起动效果、诱发即时效果、魔法和陷阱要求英文效果文本**整段**符合一个模板（比如「Draw 2 cards.」）。
 每张卡的标识符由英文名转成驼峰式，`name` 字段是中文名。完整的统计见 `data/yugioh/COVERAGE.md`。
@@ -3018,6 +3018,14 @@ You can Tribute this card; add 1 Field Spell from your Deck to your hand. -/
 def planetPathfinder : Card :=
   { name := "惑星探查车", kind := .monster { level := 4, atk := 1000, dfn := 1000, race := .machine, attr := .earth, ignition := some { effect := .trig (.search { sort := .spell (some .field) } false), cost := .self } } }
 
+/-- 侍刀男爵（Samurai Sword Baron）· 地属性 · 战士族 · 4 星 · 攻 1600 / 守 1200 · 效果怪兽 · 密码 14344682 · 起动效果
+
+1回合1次，选择对方场上守备表示存在的1只怪兽才能发动。选择的怪兽变成表侧攻击表示。
+
+Once per turn, you can select 1 Defense Position monster your opponent controls. Change it to face-up Attack Position. -/
+def samuraiSwordBaron : Card :=
+  { name := "侍刀男爵", kind := .monster { level := 4, atk := 1600, dfn := 1200, race := .warrior, attr := .earth, ignition := some { effect := .trig (.repos false true { dfn := true, down := some true }), once := true } } }
+
 /-- 圣音女祭司（Shadowpriestess of Ohm）· 暗属性 · 魔法师族 · 4 星 · 攻 1700 / 守 1600 · 效果怪兽 · 密码 27869883 · 起动效果
 
 可以把自己场上表侧表示存在的1只暗属性怪兽作为祭品，给与对方基本分800分伤害。
@@ -3275,6 +3283,14 @@ def graveSquirmer : Card :=
 FLIP: Special Summon 1 "Gravekeeper's" monster with 1500 or less ATK from your Deck. -/
 def gravekeepersSpy : Card :=
   { name := "守墓的侦察者", kind := .monster { level := 4, atk := 1200, dfn := 2000, race := .spellcaster, attr := .dark, trigger := some { when := .flip, effect := .summonCard .deck { series := some "Gravekeeper's", maxAtk := some 1500 } none } }, series := ["Gravekeeper's"] }
+
+/-- 重力球（Gravitic Orb）· 暗属性 · 恶魔族 · 3 星 · 攻 1100 / 守 700 · 效果怪兽 · 密码 29216198 · 诱发效果（反转）
+
+反转：对方场上存在的表侧表示怪兽全部的表示形式改变。
+
+FLIP: Change the battle positions of all face-up monsters your opponent controls. -/
+def graviticOrb : Card :=
+  { name := "重力球", kind := .monster { level := 3, atk := 1100, dfn := 700, race := .fiend, attr := .dark, trigger := some { when := .flip, effect := .positions false true { atk := true, dfn := true } } } }
 
 /-- 玄武召唤士（Green Turtle Summoner）· 水属性 · 魔法师族 · 3 星 · 攻 400 / 守 1500 · 效果怪兽 · 密码 54747648 · 诱发效果（反转）
 
@@ -3591,6 +3607,14 @@ def witchOfTheBlackForest : Card :=
 FLIP: Target 1 Spell/Trap Card on the field; destroy that target. -/
 def wormApocalypse : Card :=
   { name := "阿波克立普斯异虫", kind := .monster { level := 1, atk := 300, dfn := 200, race := .reptile, attr := .light, trigger := some { when := .flip, effect := .destroySpellTrap } }, series := ["Worm"] }
+
+/-- 巴尔萨斯异虫（Worm Barses）· 光属性 · 爬虫类族 · 3 星 · 攻 1400 / 守 1500 · 效果怪兽 · 密码 15658249 · 诱发效果（通常召唤成功时）
+
+这张卡召唤成功时，把场上守备表示存在的1只怪兽变成表侧攻击表示。
+
+When this card is Normal Summoned: Target 1 Defense Position monster; change that target to face-up Attack Position. -/
+def wormBarses : Card :=
+  { name := "巴尔萨斯异虫", kind := .monster { level := 3, atk := 1400, dfn := 1500, race := .reptile, attr := .light, trigger := some { when := (.summoned false), effect := .repos true true { dfn := true, down := some true } } }, series := ["Worm"] }
 
 /-- 卡尔塔罗斯异虫（Worm Cartaros）· 光属性 · 爬虫类族 · 4 星 · 攻 1200 / 守 500 · 效果怪兽 · 密码 51043243 · 诱发效果（反转）
 
@@ -4851,6 +4875,16 @@ Once per turn: You can detach 1 material from this card, then target 1 face-up c
 def adreusKeeperOfArmageddon : Card :=
   { name := "终焉守护者 阿德琉斯", kind := .monster { level := 0, atk := 2600, dfn := 1700, race := .fiend, attr := .dark, ignition := some { effect := .trig (.destroyCard { side := some .opp, faceDown := false }), cost := .detach 1, once := true }, extra := some (.xyz 5 5 2 false {}) }, series := ["Keeper"] }
 
+/-- 星圣·毕星团（Constellar Hyades）· 光属性 · 兽战士族 · 3 阶 · 攻 1900 / 守 1100 · 超量怪兽 · 效果怪兽 · 密码 47579719 · 起动效果
+
+光属性3星怪兽×2
+1回合1次，把这张卡1个超量素材取除才能发动。对方场上存在的怪兽全部变成表侧守备表示。
+
+2 Level 3 LIGHT monsters
+Once per turn: You can detach 1 Xyz Material from this card; change all monsters your opponent controls to face-up Defense Position. -/
+def constellarHyades : Card :=
+  { name := "星圣·毕星团", kind := .monster { level := 0, atk := 1900, dfn := 1100, race := .beastWarrior, attr := .light, ignition := some { effect := .trig (.positions false true { atk := true, down := some false }), cost := .detach 1, once := true }, extra := some (.xyz 3 3 2 false { attrs := [.light] }) }, series := ["Constellar"] }
+
 /-- 妖精啦啦队少女（Fairy Cheer Girl）· 光属性 · 天使族 · 4 阶 · 攻 1900 / 守 1500 · 超量怪兽 · 效果怪兽 · 密码 51960178 · 起动效果
 
 天使族4星怪兽×2
@@ -5060,6 +5094,14 @@ This card is used to Ritual Summon "Magician of Black Chaos". You must also Trib
 def blackMagicRitual : Card :=
   { name := "混沌-黑魔术的仪式", kind := .spell .ritual (.ritual { name := some "黑混沌之魔术师" } false), series := ["Chaos"] }
 
+/-- 『攻击』封禁（Block Attack）· 通常魔法 · 密码 25880422
+
+指定的对方场上的1只表侧表示的怪兽转为守备表示。
+
+Target 1 face-up Attack Position monster your opponent controls; change that target to face-up Defense Position. -/
+def blockAttack : Card :=
+  { name := "『攻击』封禁", kind := .spell .normal (.repos false true { atk := true }) }
+
 /-- 蓝色药剂（Blue Medicine）· 通常魔法 · 密码 20871001
 
 ①：自己回复400基本分。
@@ -5092,6 +5134,14 @@ def bookOfMoon : Card :=
 A Spellcaster-Type monster equipped with this card increases its ATK and DEF by 300 points. -/
 def bookOfSecretArts : Card :=
   { name := "秘术之书", kind := .spell .equip (.attach { races := [.spellcaster] }) (auras := [.stats {} 300 0 300 0]), series := ["Type Booster"] }
+
+/-- 太阳之书（Book of Taiyou）· 通常魔法 · 密码 38699854
+
+①：以场上1只里侧表示怪兽为对象才能发动。那只里侧表示怪兽变成表侧攻击表示。
+
+Target 1 face-down monster on the field; change that target to face-up Attack Position. -/
+def bookOfTaiyou : Card :=
+  { name := "太阳之书", kind := .spell .normal (.repos true true { down := some true }), series := ["Book of"] }
 
 /-- 洗脑（Brain Control）· 通常魔法 · 密码 87910978
 
@@ -5133,6 +5183,14 @@ def brokenBambooSword : Card :=
 A FIRE monster equipped with this card increases its ATK by 400 points and decreases its DEF by 200 points. -/
 def burningSpear : Card :=
   { name := "灼热之枪", kind := .spell .equip (.attach { attrs := [.fire] }) (auras := [.stats {} 400 0 0 200]), series := ["Attribute Booster"] }
+
+/-- 卡片反转者（Card Rotator）· 通常魔法 · 密码 72767833
+
+把1张手卡送去墓地发动。把对方场上存在的全部怪兽的表示形式改变。
+
+Send 1 card from your hand to the Graveyard. Change the battle positions of all monsters your opponent controls. (Face-down Defense Position monsters are flipped to face-up Attack Position.) -/
+def cardRotator : Card :=
+  { name := "卡片反转者", kind := .spell .normal (.positions false true { atk := true, dfn := true, down := some true }) (cost := .discard 1) }
 
 /-- 黑羽之宝札（Cards for Black Feathers）· 通常魔法 · 密码 4168871
 
@@ -5242,6 +5300,14 @@ Pay 1000 LP; Special Summon 1 DARK Spellcaster-Type monster from your hand or Gr
 def darkMagicVeil : Card :=
   { name := "黑魔术的帷幕", kind := .spell .normal (.summonCard .handOrGrave { attrs := [.dark], races := [.spellcaster] } none) (cost := .payLP 1000) }
 
+/-- 暗之拜访（Darkness Approaches）· 通常魔法 · 密码 80168720
+
+丢弃2张手卡。选择表侧表示的1只怪兽，变成里侧守备表示。
+
+Discard 2 cards from your hand. Select 1 face-up monster and change it to face-down Defense Position. -/
+def darknessApproaches : Card :=
+  { name := "暗之拜访", kind := .spell .normal .toFaceDown (cost := .discard 2) }
+
 /-- 命运抽卡（Destiny Draw）· 通常魔法 · 密码 45809008
 
 ①：从手卡丢弃1张「命运英雄」卡才能发动。自己从卡组抽2张。
@@ -5289,6 +5355,14 @@ def earthChant : Card :=
 If you control an "Earthbound Immortal" monster: Destroy all Spells and Traps your opponent controls. -/
 def earthboundWhirlwind : Card :=
   { name := "地缚旋风", kind := .spell .normal (.destroySpellTraps false true), series := ["Earthbound"], ifControl := some { series := some "Earthbound Immortal" } }
+
+/-- 地震（Earthquake）· 通常魔法 · 密码 82828051
+
+场上存在的表侧表示怪兽全部变成守备表示。
+
+Change all face-up monsters on the field to Defense Position. -/
+def earthquake : Card :=
+  { name := "地震", kind := .spell .normal (.positions true true { atk := true }) }
 
 /-- 与神之假身的接触（El Shaddoll Fusion）· 速攻魔法 · 密码 6417578
 
@@ -6310,6 +6384,14 @@ When an opponent's monster declares an attack: Banish all Defense Position monst
 def darkMirrorForce : Card :=
   { name := "邪恶防护罩 -暗黑之力-", kind := .trap .normal (.attack false) (.massRemoval false true), series := ["Mirror Trap"] }
 
+/-- 沙漠之光（Desert Sunlight）· 通常陷阱 · 密码 93747864
+
+自己场上的所有怪兽全部变成表侧守备表示。
+
+All monsters on your side of the field are changed to face-up Defense Position. -/
+def desertSunlight : Card :=
+  { name := "沙漠之光", kind := .trap .normal .free (.positions true false { atk := true, down := some false }) }
+
 /-- 次元幽闭（Dimensional Prison）· 通常陷阱 · 密码 70342110
 
 对方怪兽的攻击宣言时，选择1只攻击怪兽才能发动。选择的攻击怪兽从游戏中除外。
@@ -6456,6 +6538,14 @@ def mirrorForce : Card :=
 When an opponent's monster declares an attack: Target the attacking monster; negate the attack, then end the Battle Phase. -/
 def negateAttack : Card :=
   { name := "攻击无力化", kind := .trap .counter (.attack false) (.negateAttack true .none) }
+
+/-- 进入禁止！No Entry！！（No Entry!!）· 通常陷阱 · 密码 60306104
+
+场上存在的攻击表示怪兽全部变成守备表示。
+
+Change all Attack Position monsters to Defense Position. -/
+def noEntry : Card :=
+  { name := "进入禁止！No Entry！！", kind := .trap .normal .free (.positions true true { atk := true }) }
 
 /-- 误爆（Oops!）· 通常陷阱 · 密码 55573346
 
@@ -6681,6 +6771,14 @@ When your opponent would Normal or Special Summon a monster(s): Discard 1 "Watt"
 def wattcancel : Card :=
   { name := "电气抵消", kind := .trap .counter (.summoning { flip := false, opp := true }) (.negateSummon {} .destroy) (cost := .discard 1 { series := some "Watt" }), series := ["Watt"] }
 
+/-- 伊塔库亚的暴风（Windstorm of Etaqua）· 通常陷阱 · 密码 59744639
+
+①：对方场上的全部表侧表示怪兽的表示形式变更。
+
+Change the battle positions of all face-up monsters your opponent controls. -/
+def windstormOfEtaqua : Card :=
+  { name := "伊塔库亚的暴风", kind := .trap .normal .free (.positions false true { atk := true, dfn := true }) }
+
 /-- 创星改归（World Reassembly）· 通常陷阱 · 密码 42172465
 
 这个卡名的卡在1回合只能发动1张。
@@ -6689,6 +6787,14 @@ def wattcancel : Card :=
 Special Summon 1 "World Legacy" monster from your hand or Deck, but destroy it during the End Phase of the next turn. You can only activate 1 "World Reassembly" per turn. -/
 def worldReassembly : Card :=
   { name := "创星改归", kind := .trap .normal .free (.summonCard .handOrDeck { series := some "World Legacy" } none), once := true }
+
+/-- 重力解除（Zero Gravity）· 通常陷阱 · 密码 83133491
+
+①：场上的全部表侧表示怪兽的表示形式变更。
+
+Change the battle positions of all face-up monsters on the field. -/
+def zeroGravity : Card :=
+  { name := "重力解除", kind := .trap .normal .free (.positions true true { atk := true, dfn := true }) }
 
 /-- 这个文件里的全部怪兽（主卡组） -/
 def monsters : List Card := [
@@ -7411,6 +7517,7 @@ def monsters : List Card := [
   phoenixianSeed,
   photonLizard,
   planetPathfinder,
+  samuraiSwordBaron,
   shadowpriestessOfOhm,
   superConductorTyranno,
   theCreatorIncarnate,
@@ -7443,6 +7550,7 @@ def monsters : List Card := [
   granmargTheRockMonarch,
   graveSquirmer,
   gravekeepersSpy,
+  graviticOrb,
   greenTurtleSummoner,
   guerillaKite,
   howlingInsect,
@@ -7482,6 +7590,7 @@ def monsters : List Card := [
   windUpHoneybee,
   witchOfTheBlackForest,
   wormApocalypse,
+  wormBarses,
   wormCartaros,
   xXSaberEmmersblade,
   zaborgTheThunderMonarch,
@@ -7641,6 +7750,7 @@ def extraMonsters : List Card := [
   scrapArchfiend,
   vortexTheWhirlwind,
   adreusKeeperOfArmageddon,
+  constellarHyades,
   fairyCheerGirl,
   gagagigoTheRisen,
   gauntletLauncher,
@@ -7668,15 +7778,18 @@ def spells : List Card := [
   beastlyMirrorRitual,
   blackLusterRitual,
   blackMagicRitual,
+  blockAttack,
   blueMedicine,
   bonfire,
   bookOfMoon,
   bookOfSecretArts,
+  bookOfTaiyou,
   brainControl,
   breathOfAcclamation,
   breathOfLight,
   brokenBambooSword,
   burningSpear,
+  cardRotator,
   cardsForBlackFeathers,
   changeOfHeart,
   commencementDance,
@@ -7690,12 +7803,14 @@ def spells : List Card := [
   darkHole,
   darkMagicAttack,
   darkMagicVeil,
+  darknessApproaches,
   destinyDraw,
   dianKetoTheCureMaster,
   dragonTreasure,
   eEmergencyCall,
   earthChant,
   earthboundWhirlwind,
+  earthquake,
   elShaddollFusion,
   electroWhip,
   elfsLight,
@@ -7824,6 +7939,7 @@ def traps : List Card := [
   compulsoryEvacuationDevice,
   darkBribe,
   darkMirrorForce,
+  desertSunlight,
   dimensionalPrison,
   divineWrath,
   drainingShield,
@@ -7842,6 +7958,7 @@ def traps : List Card := [
   mindOverMatter,
   mirrorForce,
   negateAttack,
+  noEntry,
   oops,
   pollinosis,
   pullingTheRug,
@@ -7869,6 +7986,8 @@ def traps : List Card := [
   vanquishingLight,
   waboku,
   wattcancel,
-  worldReassembly]
+  windstormOfEtaqua,
+  worldReassembly,
+  zeroGravity]
 
 end YuGiOh.RealCards

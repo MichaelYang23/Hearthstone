@@ -187,6 +187,12 @@ import YuGiOh.TurnBound
   记录撤回（`State.finishSummon_refund`），自己的局面不变、只处理解放的怪兽诱发的效果（`State.finishSummon_negated`）；
   留下的话记作召唤过，召唤成功时诱发的效果排上去，打开召唤成功的窗口（`State.finishSummon_normal`）。
   额外卡组的怪兽和仪式怪兽一样，没有正规召唤过的话不能用效果特殊召唤（`Card.canSpecial_extra`）。
+* **改变表示形式**（伊塔库亚的暴风、重力解除、地震、进入禁止！No Entry！！、卡片反转者、沙漠之光、『攻击』封禁、
+  太阳之书；`PosMap`）：全部改变的效果要范围内有会改变表示形式的怪兽才能发动（`State.refFor_positions`），
+  以 1 只为对象的效果的对象在范围内、会改变表示形式（`State.refFor_repos`）。连接怪兽不能改变表示形式
+  （`State.reposAt_link`）；改变表示形式只会变成表侧表示（`PosMap.apply_ne`），只改变那只怪兽的表示形式，攻击次数、
+  手动改变过表示形式的记录都不变，里侧表示的翻开时反转效果诱发（`State.reposAt_monster`、`State.flipTo_monster`）。
+  预算不会增加（`State.reposAt_core`、`State.reposAll_core`）。
 * **战斗伤害**（攻击力、守备力是伤害计算时的数值 `State.atkOf`、`State.defOf`，包括装备卡、场地魔法的修正，
   按张数上升的攻击力和怪兽的持续效果（见下一条）；
   攻击的怪兽的攻击力是 `State.battleAtk`，通常就是 `State.atkOf`：`State.battleAtk_eq`）：
@@ -521,6 +527,15 @@ theorem State.Frame.flipTo {s t : State} {side : Side} {id : Nat} {pos : Positio
     · exact State.Frame.updateMonster h
   · exact h
 
+/-- 改变表示形式（`State.reposAt`、`State.reposAll`）：框架不变 -/
+theorem State.Frame.reposAt {s t : State} {p : PosMap} {side : Side} {id : Nat}
+    (h : s.Frame t) : s.Frame (t.reposAt p side id) :=
+  State.reposAt_induct (fun u => s.Frame u) t p side id h fun _ _ => State.Frame.flipTo h
+
+theorem State.Frame.reposAll {s t : State} {p : PosMap} {side : Side}
+    (h : s.Frame t) : s.Frame (t.reposAll p side) :=
+  State.reposAll_induct (fun u => s.Frame u) t p side h fun _ _ _ hu _ => State.Frame.flipTo hu
+
 theorem State.Frame.hurt {s t : State} {side : Side} {b : Attack} {n : Nat}
     (h : s.Frame t) : s.Frame (t.hurt side b n) := by
   unfold State.hurt
@@ -580,6 +595,8 @@ macro_rules
       | with_reducible refine State.Frame.hurt ?_
       | with_reducible refine State.Frame.battleDestroy ?_
       | with_reducible refine State.Frame.flipTo ?_
+      | with_reducible refine State.Frame.reposAt ?_
+      | with_reducible refine State.Frame.reposAll ?_
       | with_reducible refine State.Frame.updateFirst ?_ ?_
       | with_reducible refine State.Frame.addPending ?_
       | with_reducible refine State.Frame.missTiming ?_
@@ -747,6 +764,8 @@ theorem State.resolve_frame (s : State) (who : Side) (e : Effect) (r : Option Re
   | destroyMonsters a b f =>
     cases a <;> cases b <;> simp only [State.resolve, ↓reduceIte, Bool.false_eq_true] <;> frame_tac
   | destroySpellTraps a b =>
+    cases a <;> cases b <;> simp only [State.resolve, ↓reduceIte, Bool.false_eq_true] <;> frame_tac
+  | positions a b p =>
     cases a <;> cases b <;> simp only [State.resolve, ↓reduceIte, Bool.false_eq_true] <;> frame_tac
   | summonCard fd f pos =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fromDeck, c, d⟩ | ⟨fi, hs, fs, fdef, fz⟩ |
@@ -6911,5 +6930,83 @@ theorem State.finishSummon_normal {s : State} {ids : List Nat} {later fires : Li
       (s.finishSummon ids .normal later fires).window = some (.summoned id false) := by
   simp only [State.finishSummon, hup]
   exact ⟨rfl, rfl, rfl⟩
+
+/-! ## 改变表示形式（伊塔库亚的暴风、重力解除、地震、卡片反转者、『攻击』封禁、太阳之书） -/
+
+/-- **全部改变表示形式的效果的发动条件**：范围内要有会改变表示形式的怪兽（连接怪兽不算；`PosMap.moves`） -/
+theorem State.refFor_positions (s : State) (who : Side) (mine opp : Bool) (p : PosMap) :
+    (s.refFor who (.positions mine opp p) none).isSome =
+      ((mine && (s.player who).monsters.any p.moves) || (opp && (s.player who.other).monsters.any p.moves)) := by
+  simp only [State.refFor]
+  split <;> simp_all
+
+/-- **以 1 只怪兽为对象改变表示形式**：对象在范围内（`mine` 是自己场上，`opp` 是对方场上），
+而且会按 `p` 改变表示形式 -/
+theorem State.refFor_repos {s : State} {who side : Side} {mine opp : Bool} {p : PosMap} {i : Nat} {r : Option Ref}
+    (h : s.refFor who (.repos mine opp p) (some (.monster side i)) = some r) :
+    ∃ m, (s.player side).monsters[i]? = some m ∧ p.moves m = true ∧
+      (if side = who then mine else opp) = true ∧ r = some (.monster m.id) := by
+  simp only [State.refFor] at h
+  cases hm : (s.player side).monsters[i]? with
+  | none => simp [hm] at h
+  | some m =>
+    rw [hm] at h
+    simp only at h
+    refine ⟨m, rfl, ?_⟩
+    by_cases hsw : side = who
+    · subst hsw
+      simp only [beq_self_eq_true, ↓reduceIte] at h
+      split at h
+      · rename_i hok
+        simp only [Bool.and_eq_true] at hok
+        exact ⟨hok.2, by simp [hok.1], (Option.some.inj h).symm⟩
+      · contradiction
+    · have hne : (side == who) = false := by cases side <;> cases who <;> simp_all
+      simp only [hne, Bool.false_eq_true, ↓reduceIte] at h
+      split at h
+      · rename_i hok
+        simp only [Bool.and_eq_true] at hok
+        exact ⟨hok.2, by simp [hsw, hok.1], (Option.some.inj h).symm⟩
+      · contradiction
+
+/-- 翻成表侧表示（`State.flipTo`）只改变那只怪兽的表示形式：攻击次数、这回合召唤过、手动改变过表示形式的记录
+都不变（效果改变表示形式之后还能手动改变表示形式，和 ocgcore 一样） -/
+theorem State.flipTo_monster {s : State} {side : Side} {id : Nat} {m : Monster} {pos : Position}
+    (hm : (s.player side).monster? id = some m) :
+    ((s.flipTo side id pos).player side).monster? id = some { m with pos } := by
+  have key : ((s.updateMonster side id fun m => { m with pos }).player side).monster? id = some { m with pos } := by
+    have hf : ((fun x : Monster => x.id == id) ∘ fun x : Monster => if x.id == id then { x with pos } else x) =
+        fun x : Monster => x.id == id := by
+      funext x; simp only [Function.comp]; split <;> simp_all
+    cases side <;>
+      simp only [State.updateMonster, State.modifyPlayer, State.player, Player.monster?, List.find?_map, hf] at hm ⊢ <;>
+      rw [hm] <;> simp only [Option.map_some] <;> have := List.find?_some hm <;> simp_all
+  unfold State.flipTo
+  rw [hm]
+  simp only
+  split
+  · simpa [State.addPending, State.player] using key
+  · exact key
+
+/-- **连接怪兽不能改变表示形式**（ocgcore 的 `change_position` 去掉 `TYPE_LINK`） -/
+theorem State.reposAt_link {s : State} {p : PosMap} {side : Side} {id : Nat} {m : Monster}
+    (hm : (s.player side).monster? id = some m) (hl : m.spec.isLink = true) : s.reposAt p side id = s := by
+  simp [State.reposAt, hm, hl]
+
+/-- **改变表示形式**：那只怪兽变成 `p` 给出的表示形式，别的都不变；里侧表示的翻开时它的反转效果诱发
+（太阳之书、卡片反转者让反转效果发动） -/
+theorem State.reposAt_monster {s : State} {p : PosMap} {side : Side} {id : Nat} {m : Monster} {pos : Position}
+    (hm : (s.player side).monster? id = some m) (hl : m.spec.isLink = false) (hp : p.apply m.pos = some pos) :
+    ((s.reposAt p side id).player side).monster? id = some { m with pos } ∧
+      (s.reposAt p side id).pending =
+        if m.pos == .faceDown then segoc (s.pending ++ m.fires side .flip) else s.pending := by
+  have he : s.reposAt p side id = s.flipTo side id pos := by simp [State.reposAt, hm, hl, hp]
+  rw [he]
+  refine ⟨State.flipTo_monster hm, ?_⟩
+  unfold State.flipTo
+  rw [hm]
+  simp only
+  split <;> simp_all [State.addPending, State.updateMonster, State.modifyPlayer]
+  all_goals cases side <;> rfl
 
 end YuGiOh

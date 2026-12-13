@@ -4456,4 +4456,146 @@ theorem puzzle118_rules :
       [true, false] ∧
     ((t.run [.summon 0 [], .pass]).map State.actor) = some .mine := by decide
 
+/-! # 第三十八部分：改变表示形式
+
+改变表示形式的效果：`Effect.positions` 改变一方或双方场上的所有怪兽，`Effect.repos` 改变作为对象的 1 只怪兽，
+`PosMap` 写着每种表示形式变成什么。魔法陷阱有伊塔库亚的暴风、重力解除（表侧表示的怪兽攻击 ↔ 守备）、地震、
+进入禁止！No Entry！！（攻击表示的变成守备表示）、沙漠之光（自己的怪兽都变成表侧守备表示）、卡片反转者（对方的怪兽：
+里侧表示的变成表侧攻击表示，其他的攻击 ↔ 守备）、『攻击』封禁、太阳之书；怪兽有重力球（反转）、巴尔萨斯异虫
+（通常召唤成功时，必须发动）、星圣·毕星团和侍刀男爵（起动效果）。和 ygopro 一样：
+
+* 连接怪兽不会改变表示形式；没有会改变的怪兽的话不能发动；
+* 里侧表示的怪兽被效果翻成表侧表示时，反转效果诱发（`State.flipTo`）；
+* 被效果改变表示形式不算「改变过表示形式」：这回合没有召唤、没有手动改变过表示形式、没有攻击过的怪兽，
+  还可以在主要阶段手动改回来；
+* 攻击宣言之后攻击怪兽变成守备表示的话攻击取消（`State.attackValid`），战斗阶段不能手动改回来。 -/
+
+/-! ## 残局 119：进入禁止！No Entry！！
+
+自己场上有暗魔界的战士 暗黑之剑（1800 攻，攻击表示，不是这回合召唤的），手卡是旋风和豌豆战士（1400 攻）；
+对手场上没有怪兽，盖放着进入禁止！No Entry！！（场上的攻击表示怪兽全部变成守备表示）。
+
+直接攻击的话，对手在攻击宣言时发动：攻击取消，怪兽都变成守备表示，战斗阶段改不回来，一点伤害都没有。
+先发动旋风：对手连锁发动，暗黑之剑变成守备表示，但是被效果改变表示形式不妨碍手动改回来；再通常召唤豌豆战士：
+1800 + 1400 = 3200。先召唤豌豆战士的话，对手在召唤成功后发动，这回合召唤的豌豆战士改不回来：只有 1800。
+换成伊塔库亚的暴风、重力解除也是 3200；沙漠之光只改变对手自己的怪兽，发动不了，也是 3200。 -/
+
+def puzzle119 (trap : Card) (lp : Nat) : State :=
+  State.setup { hand := [mysticalSpaceTyphoon, beanSoldier], monsters := [darkBlade.toMonster] }
+    { lp, spellTraps := [trap.toSet] }
+
+/-- 发动旋风，对手连锁进入禁止！No Entry！！；暗黑之剑改回攻击表示，通常召唤豌豆战士，两只直接攻击 -/
+theorem puzzle119_line :
+    (puzzle119 noEntry 3200).isLethal [.activate 0 (some (.spellTrap .opp 0)), .activateSet 0 none [], .pass, .pass,
+      .changePosition 0, .summon 0 [], .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle119_wins : (puzzle119 noEntry 3200).Wins := by decide +kernel
+
+theorem puzzle119_lp3201 : ¬ (puzzle119 noEntry 3201).Wins := by decide +kernel
+
+/-- 换成伊塔库亚的暴风也是 3200 -/
+theorem puzzle119_windstorm :
+    (puzzle119 windstormOfEtaqua 3200).Wins ∧ ¬ (puzzle119 windstormOfEtaqua 3201).Wins := by decide +kernel
+
+/-- 换成重力解除也是 3200 -/
+theorem puzzle119_zeroGravity :
+    (puzzle119 zeroGravity 3200).Wins ∧ ¬ (puzzle119 zeroGravity 3201).Wins := by decide +kernel
+
+/-- 换成沙漠之光（发动不了）也是 3200 -/
+theorem puzzle119_desertSunlight :
+    (puzzle119 desertSunlight 3200).Wins ∧ ¬ (puzzle119 desertSunlight 3201).Wins := by decide +kernel
+
+/-- 攻击宣言时对手发动进入禁止！No Entry！！：暗黑之剑变成守备表示，攻击取消（对手的基本分不变），轮到自己，
+也不能再攻击了。召唤豌豆战士之后对手发动的话，暗黑之剑还可以手动改回攻击表示，这回合召唤的豌豆战士不行。
+伊塔库亚的暴风改变不了连接怪兽（流量幽灵）的表示形式，自己场上只有它的话对手发动不了 -/
+theorem puzzle119_rules :
+    ((puzzle119 noEntry 8000).run [.toBattle, .pass, .pass, .attack 0 none, .pass, .activateSet 0 none [], .pass,
+      .pass]).map (fun s => (s.me.monsters.map (·.pos), s.opp.lp, s.actor, (s.step (.attack 0 none)).isSome)) =
+      some ([.defense], 8000, .mine, false) ∧
+    ((puzzle119 noEntry 8000).run [.summon 1 [], .pass, .activateSet 0 none [], .pass, .pass]).map
+      (fun s => (s.me.monsters.map (·.pos), [0, 1].map fun i => (s.step (.changePosition i)).isSome)) =
+      some ([.defense, .defense], [true, false]) ∧
+    [trafficGhost, darkBlade].map (fun c =>
+      ((State.setup { monsters := [c.toMonster] } { spellTraps := [windstormOfEtaqua.toSet] }).run [.toBattle, .pass]).map
+        fun s => (s.step (.activateSet 0 none [])).isSome) = [some false, some true] := by decide
+
+/-! ## 残局 120：卡片反转者和重力球
+
+自己场上有基因狼人（2000 攻，攻击表示，不是这回合召唤的）；手卡是卡片反转者（把 1 张手卡送去墓地发动：
+对方场上的怪兽全部改变表示形式，里侧守备表示的变成表侧攻击表示）和蟹龟（仪式怪兽，不能通常召唤）。
+对手场上有里侧守备表示的重力球（1100 攻 / 700 守。反转：对方场上的表侧表示怪兽全部改变表示形式）和
+守备表示的人造木人18（500 攻 / 2500 守）。
+
+攻击守备表示的怪兽没有伤害。把蟹龟送去墓地发动卡片反转者：重力球和人造木人18 都变成表侧攻击表示；
+重力球被翻开，反转效果诱发（对手的效果），基因狼人变成守备表示。它不是这回合召唤的，还可以手动改回攻击表示，
+攻击人造木人18：1500。换成太阳之书只能翻开重力球（人造木人18 还是守备表示），攻击重力球：900；
+『攻击』封禁（对方的表侧攻击表示怪兽）、暗之拜访（要丢弃 2 张手卡）发动不了，一点伤害都没有。 -/
+
+def puzzle120 (spell : Card) (lp : Nat) : State :=
+  State.setup { hand := [spell, crabTurtle], monsters := [geneWarpedWarwolf.toMonster] }
+    { lp, monsters := [graviticOrb.toMonster .faceDown, woodborgInpachi.toMonster .defense] }
+
+/-- 把蟹龟送去墓地发动卡片反转者；对手的重力球的反转效果把基因狼人变成守备表示，手动改回来，攻击人造木人18 -/
+theorem puzzle120_line :
+    (puzzle120 cardRotator 1500).isLethal [.activate 0 none [0], .pass, .pass, .trigger 0 none, .pass, .pass,
+      .changePosition 0, .toBattle, .pass, .pass, .attack 0 (some 1), .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle120_wins : (puzzle120 cardRotator 1500).Wins := by decide +kernel
+
+theorem puzzle120_lp1501 : ¬ (puzzle120 cardRotator 1501).Wins := by decide +kernel
+
+/-- 换成太阳之书是 900；『攻击』封禁、暗之拜访发动不了，一点伤害都没有 -/
+theorem puzzle120_others :
+    (puzzle120 bookOfTaiyou 900).Wins ∧ ¬ (puzzle120 bookOfTaiyou 901).Wins ∧
+    ¬ (puzzle120 blockAttack 1).Wins ∧ ¬ (puzzle120 darknessApproaches 1).Wins := by decide +kernel
+
+/-- 卡片反转者处理完：对手的两只怪兽都是表侧攻击表示，被翻开的重力球的反转效果等着对手发动；
+它把基因狼人变成守备表示之后，基因狼人还可以手动改变表示形式 -/
+theorem puzzle120_rules :
+    ((puzzle120 cardRotator 8000).run [.activate 0 none [0], .pass, .pass]).map
+      (fun s => (s.opp.monsters.map (·.pos), s.me.grave.map Card.name, s.actor, s.pending.length)) =
+      some ([.attack, .attack], ["蟹龟", "卡片反转者"], .opp, 1) ∧
+    ((puzzle120 cardRotator 8000).run [.activate 0 none [0], .pass, .pass, .trigger 0 none, .pass, .pass]).map
+      (fun s => (s.me.monsters.map (·.pos), (s.step (.changePosition 0)).isSome)) = some ([.defense], true) := by
+  decide
+
+/-! ## 残局 121：侍刀男爵和巴尔萨斯异虫
+
+自己场上有侍刀男爵（1600 攻，不是这回合召唤的。1 回合 1 次：对方场上 1 只守备表示的怪兽变成表侧攻击表示），
+手卡是巴尔萨斯异虫（1400 攻。通常召唤成功时必须发动：场上 1 只守备表示的怪兽变成表侧攻击表示）。
+对手场上只有里侧守备表示的重力球（1100 攻 / 700 守。反转：对方场上的表侧表示怪兽全部改变表示形式）。
+
+先用侍刀男爵的效果翻开重力球：它的反转效果只把侍刀男爵变成守备表示，手动改回来；再通常召唤巴尔萨斯异虫，
+场上没有守备表示的怪兽，它的效果不发动：侍刀男爵攻击重力球（500），巴尔萨斯异虫直接攻击（1400）：1900。
+先召唤巴尔萨斯异虫的话，它的效果必须以重力球为对象，重力球翻开时巴尔萨斯异虫也变成守备表示，
+这回合召唤的改不回来：只有 500。战斗阶段攻击里侧表示的重力球的话，反转效果在战斗之后把攻击怪兽变成守备表示。 -/
+
+def puzzle121 (lp : Nat) : State :=
+  State.setup { hand := [wormBarses], monsters := [samuraiSwordBaron.toMonster] }
+    { lp, monsters := [graviticOrb.toMonster .faceDown] }
+
+/-- 侍刀男爵的效果翻开重力球，重力球的反转效果把侍刀男爵变成守备表示，手动改回来；通常召唤巴尔萨斯异虫
+（效果没有对象，不能发动，放弃）；侍刀男爵攻击重力球，巴尔萨斯异虫直接攻击 -/
+theorem puzzle121_line :
+    (puzzle121 1900).isLethal [.ignite 0 [] (some (.monster .opp 0)), .pass, .pass, .trigger 0 none, .pass, .pass,
+      .changePosition 0, .summon 0 [], .pass, .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 (some 0), .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by
+  decide
+
+theorem puzzle121_wins : (puzzle121 1900).Wins := by decide +kernel
+
+theorem puzzle121_lp1901 : ¬ (puzzle121 1901).Wins := by decide +kernel
+
+/-- 先召唤巴尔萨斯异虫的话，它的效果必须发动（不能放弃），只能以里侧守备表示的重力球为对象；重力球的反转效果
+把自己的两只怪兽都变成守备表示，侍刀男爵可以手动改回来，这回合召唤的巴尔萨斯异虫不行 -/
+theorem puzzle121_rules :
+    ((puzzle121 8000).run [.summon 0 []]).map
+      (fun s => ([some (Target.monster .opp 0), some (.monster .mine 0), some (.monster .mine 1), none].map
+        fun t => (s.step (.trigger 0 t)).isSome, (s.step .pass).isSome)) =
+      some ([true, false, false, false], false) ∧
+    ((puzzle121 8000).run [.summon 0 [], .trigger 0 (some (.monster .opp 0)), .pass, .pass, .trigger 0 none, .pass,
+      .pass]).map (fun s => (s.me.monsters.map (·.pos), [0, 1].map fun i => (s.step (.changePosition i)).isSome)) =
+      some ([.defense, .defense], [true, false]) := by decide
+
 end YuGiOh.Puzzles

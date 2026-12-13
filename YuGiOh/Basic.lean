@@ -283,6 +283,26 @@ inductive Position where
   | faceDown
   deriving Repr, DecidableEq
 
+/-- 改变表示形式的效果把每种表示形式的怪兽变成什么（只会变成表侧表示，`PosMap.apply`）：`atk` 为真时表侧攻击表示
+变成表侧守备表示，`dfn` 为真时表侧守备表示变成表侧攻击表示，`down` 是里侧守备表示的怪兽翻成表侧的哪种表示形式
+（`some true` 攻击表示，`some false` 守备表示，`none` 不变；翻开时反转效果诱发）。连接怪兽不能改变表示形式。
+伊塔库亚的暴风、重力解除 `{ atk := true, dfn := true }`；地震、进入禁止！No Entry！！、『攻击』封禁 `{ atk := true }`；
+卡片反转者 `{ atk := true, dfn := true, down := some true }`；沙漠之光 `{ atk := true, down := some false }`；
+太阳之书 `{ down := some true }`。
+效果改变表示形式不算手动改变过（ocgcore 只在手动改变表示形式、召唤时加上 `STATUS_CANNOT_CHANGE_FORM`），
+攻击的怪兽变成守备表示的话这次攻击中止（`State.attackValid`，ocgcore 的 `STATUS_ATTACK_CANCELED`） -/
+structure PosMap where
+  atk : Bool := false
+  dfn : Bool := false
+  down : Option Bool := none
+  deriving Repr, DecidableEq
+
+/-- 现在是 `pos` 的怪兽按 `p` 变成什么表示形式（`none`：不变）；不会是里侧表示 -/
+def PosMap.apply (p : PosMap) : Position → Option Position
+  | .attack => if p.atk then some .defense else none
+  | .defense => if p.dfn then some .attack else none
+  | .faceDown => p.down.map fun a => if a then .attack else .defense
+
 /-- 魔法卡的种类：通常、速攻、永续、装备、场地、仪式魔法（`ritual`：和通常魔法一样发动、结算后送去墓地） -/
 inductive SpellType where
   | normal | quick | continuous | equip | field | ritual
@@ -533,6 +553,13 @@ inductive Effect where
   | toFaceDown
   /-- 以对方场上 1 只守备表示怪兽为对象，变成攻击表示（里侧的翻成表侧）。『守备』封禁 -/
   | toAttack
+  /-- 自己场上（`mine`）和 / 或对方场上（`opp`）的怪兽全部按 `p` 改变表示形式（`PosMap`，没有对象）；
+  范围内没有会改变表示形式的怪兽时不能发动。伊塔库亚的暴风、重力解除、地震、进入禁止！No Entry！！、卡片反转者、沙漠之光 -/
+  | positions (mine opp : Bool) (p : PosMap)
+  /-- 以自己场上（`mine`）或对方场上（`opp`）1 只会按 `p` 改变表示形式的怪兽为对象，按它结算时的表示形式改变
+  （那时 `p` 不改变它的话什么都不做）。『攻击』封禁（对方表侧攻击表示的怪兽变成守备表示）、
+  太阳之书（场上里侧表示的怪兽变成表侧攻击表示） -/
+  | repos (mine opp : Bool) (p : PosMap)
   /-- 以双方墓地（`own` 为真时只限自己墓地）1 只满足 `f` 的怪兽为对象，在自己场上特殊召唤（攻击表示）。
   死者苏生；苏生纹章（「纹章兽」怪兽）、银龙的轰咆（龙族通常怪兽）只以自己墓地满足条件的怪兽为对象。
   留在场上的卡（活死人的呼声、过早的埋葬）之后和这只怪兽连在一起。
@@ -689,6 +716,10 @@ inductive TrigEffect where
   | banishGrave (f : CardFilter)
   /-- 以对方场上满足 `f` 的 1 只怪兽为对象，得到控制权（`Effect.control`）。恶魔驯服者、龙骑手 -/
   | control (f : MonsterFilter)
+  /-- 怪兽全部改变表示形式（`Effect.positions`）。重力球（反转）、星圣·毕星团 -/
+  | positions (mine opp : Bool) (p : PosMap)
+  /-- 以 1 只怪兽为对象改变表示形式（`Effect.repos`）。巴尔萨斯异虫、侍刀男爵 -/
+  | repos (mine opp : Bool) (p : PosMap)
   deriving Repr, DecidableEq
 
 def TrigEffect.toEffect : TrigEffect → Effect
@@ -702,6 +733,8 @@ def TrigEffect.toEffect : TrigEffect → Effect
   | .destroyCard f b => .destroyCard f b
   | .banishGrave f => .banishGrave f
   | .control f => .control f
+  | .positions a b p => .positions a b p
+  | .repos a b p => .repos a b p
 
 /-- 结算时不会让局面「变大」的诱发效果（和 `Effect.safe` 一样）：除了可以从墓地特殊召唤的以外都是。
 不是这样的诱发效果只在通常召唤成功时诱发（`TrigAbility.ok`），起动效果不能是这样的效果（`IgnAbility.ok`） -/

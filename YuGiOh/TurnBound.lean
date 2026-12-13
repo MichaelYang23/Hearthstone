@@ -41,7 +41,9 @@ import YuGiOh.Solver
   所以诱发即时效果要满足 `QuickAbility.ok`；
 * 连锁结算停下来等着选卡时，窗口不算预算；选卡之后那一环结算，离开连锁（至少 -1）；
 * 放弃：窗口的预算减 1；第二次放弃时连锁结算。每一环结算之后离开连锁：`Effect.safe` 的效果只会让卡离场、
-  在手卡和卡组之间移动，或者改变基本分、攻击力和表示形式，留在场上的卡表侧表示放回场上，不增加预算（这一环 -1）；
+  在手卡和卡组之间移动，或者改变基本分、攻击力和表示形式（伊塔库亚的暴风、太阳之书这样改变表示形式的效果
+  只会变成表侧表示，翻开时诱发的反转效果用的是怪兽留着的 4：`State.reposAll_core`），留在场上的卡表侧表示放回场上，
+  不增加预算（这一环 -1）；
   其他效果最多让预算增加 `Effect.growth`（这一环 -27 或 -31。从墓地把怪兽卡加入手卡：+26，魔法陷阱卡：+30，
   所以检索（`Effect.search`）从墓地只能加入怪兽卡，以墓地的魔法陷阱卡为对象加入手卡的卡要有丢弃手卡的代价；
   死者苏生特殊召唤的怪兽：它自己 4，最多 2 次攻击，再加上诱发效果、「1 回合 1 次」的效果留着的 4 + 4；
@@ -1138,6 +1140,42 @@ theorem State.updateFirst_core (s : State) (side : Side) (id : Nat) (f : Monster
       omega
   · omega
 
+/-- 改变表示形式的效果只会变成表侧表示 -/
+theorem PosMap.apply_ne {p : PosMap} {x pos : Position} (h : p.apply x = some pos) : pos ≠ .faceDown := by
+  obtain ⟨a, d, w⟩ := p
+  rcases w with _ | ⟨_ | _⟩ <;> cases a <;> cases d <;> cases x <;> simp [PosMap.apply] at h <;> subst h <;> decide
+
+/-- `State.reposAt` 是一次（或者零次）翻成表侧表示的 `State.flipTo` -/
+theorem State.reposAt_induct (P : State → Prop) (s : State) (p : PosMap) (side : Side) (id : Nat) (h0 : P s)
+    (h : ∀ pos, pos ≠ .faceDown → P (s.flipTo side id pos)) : P (s.reposAt p side id) := by
+  unfold State.reposAt
+  split
+  · split
+    · exact h0
+    · split
+      · exact h _ (PosMap.apply_ne ‹_›)
+      · exact h0
+  · exact h0
+
+/-- `State.reposAll` 是一连串翻成表侧表示的 `State.flipTo` -/
+theorem State.reposAll_induct (P : State → Prop) (s : State) (p : PosMap) (side : Side) (h0 : P s)
+    (h : ∀ t id pos, P t → pos ≠ .faceDown → P (t.flipTo side id pos)) : P (s.reposAll p side) := by
+  unfold State.reposAll
+  generalize (s.player side).monsters.map (·.id) = l
+  induction l generalizing s with
+  | nil => exact h0
+  | cons id l ih =>
+    exact ih _ (State.reposAt_induct P s p side id h0 fun pos hp => h s id pos h0 hp)
+
+/-- 改变表示形式：预算不会增加 -/
+theorem State.reposAt_core (s : State) (p : PosMap) (side : Side) (id : Nat) : (s.reposAt p side id).core ≤ s.core :=
+  State.reposAt_induct (fun t => t.core ≤ s.core) s p side id (Nat.le_refl _)
+    fun _ hp => State.flipTo_core _ _ _ _ hp
+
+theorem State.reposAll_core (s : State) (p : PosMap) (side : Side) : (s.reposAll p side).core ≤ s.core :=
+  State.reposAll_induct (fun t => t.core ≤ s.core) s p side (Nat.le_refl _)
+    fun _ _ _ h hp => Nat.le_trans (State.flipTo_core _ _ _ _ hp) h
+
 /-! 下面这些引理的形式都是「`s.core ≤ k` 推出 `(操作 s).core ≤ k`」，
 用来把 `(f (g s)).core ≤ s.core + k` 这样的目标一层层拆开（`core_le`）。 -/
 
@@ -1149,6 +1187,14 @@ theorem State.core_modifyPlayer {s : State} {side : Side} {f : Player → Player
 theorem State.core_flipTo {s : State} {side : Side} {id : Nat} {pos : Position} {k : Nat}
     (hp : pos ≠ .faceDown) (h : s.core ≤ k) : (s.flipTo side id pos).core ≤ k :=
   Nat.le_trans (State.flipTo_core _ _ _ _ hp) h
+
+theorem State.core_reposAt {s : State} {p : PosMap} {side : Side} {id : Nat} {k : Nat} (h : s.core ≤ k) :
+    (s.reposAt p side id).core ≤ k :=
+  Nat.le_trans (State.reposAt_core _ _ _ _) h
+
+theorem State.core_reposAll {s : State} {p : PosMap} {side : Side} {k : Nat} (h : s.core ≤ k) :
+    (s.reposAll p side).core ≤ k :=
+  Nat.le_trans (State.reposAll_core _ _ _) h
 
 theorem State.core_removeMonsters {s : State} {side : Side} {pred : Monster → Bool} {b : Bool}
     {k : Nat} (h : s.core ≤ k) : (s.removeMonsters side pred b).core ≤ k :=
@@ -1198,6 +1244,8 @@ macro_rules
             | with_reducible exact Player.draw_weight p _ | with_reducible exact Player.put_weight p _ _
             | with_unfolding_all rfl) ?_
       | with_reducible refine State.core_flipTo (by decide) ?_
+      | with_reducible refine State.core_reposAt ?_
+      | with_reducible refine State.core_reposAll ?_
       | with_reducible refine State.core_removeMonsters ?_
       | with_reducible refine State.core_removeSpellTraps ?_
       | with_reducible refine State.core_detach ?_
@@ -1604,6 +1652,8 @@ theorem State.resolveSafe_core (s : State) (who : Side) (e : Effect) (r : Option
   | destroyMonsters a b f =>
     cases a <;> cases b <;> simp only [State.resolve, ↓reduceIte, Bool.false_eq_true] <;> core_le
   | destroySpellTraps a b =>
+    cases a <;> cases b <;> simp only [State.resolve, ↓reduceIte, Bool.false_eq_true] <;> core_le
+  | positions a b p =>
     cases a <;> cases b <;> simp only [State.resolve, ↓reduceIte, Bool.false_eq_true] <;> core_le
   | negateAttack endBattle reward =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>

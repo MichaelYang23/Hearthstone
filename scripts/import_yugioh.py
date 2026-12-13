@@ -467,6 +467,32 @@ SPELL_TEMPLATES = [
      lambda m: ".toFaceDown"),
     (r"Target 1 Defense Position monster your opponent controls; change that target to Attack "
      r"Position\.", lambda m: ".toAttack"),
+    # Changing battle positions (`Effect.positions` for all monsters, `Effect.repos` for a target; `PosMap` says what
+    # each position becomes). The scripts only change monsters that can change (`IsCanChangePosition`: not Link
+    # Monsters) and need one that would change: Windstorm of Etaqua and Zero Gravity swap face-up monsters
+    # (`ChangePosition(g, POS_FACEUP_DEFENSE, 0, POS_FACEUP_ATTACK, 0)`), Earthquake and No Entry!! change Attack
+    # Position monsters to Defense Position, Desert Sunlight changes your Attack Position and face-down monsters to
+    # face-up Defense Position (flipping them face-up), Block Attack and Book of Taiyou change a target.
+    (r"Change the battle positions of all face-up monsters your opponent controls\.",
+     lambda m: ".positions false true { atk := true, dfn := true }"),
+    (r"Change the battle positions of all face-up monsters on the field\.",
+     lambda m: ".positions true true { atk := true, dfn := true }"),
+    (r"Change all (?:face-up monsters on the field|Attack Position monsters) to Defense Position\.",
+     lambda m: ".positions true true { atk := true }"),
+    (r"All monsters on your side of the field are changed to face-up Defense Position\.",
+     lambda m: ".positions true false { atk := true, down := some false }"),
+    (r"Target 1 face-up Attack Position monster your opponent controls; change that target to face-up Defense "
+     r"Position\.", lambda m: ".repos false true { atk := true }"),
+    (r"Target 1 face-down monster on the field; change that target to face-up Attack Position\.",
+     lambda m: ".repos true true { down := some true }"),
+    # Old texts whose first sentence is the cost (in the scripts: `DiscardHand` in `SetCost`): Card Rotator flips the
+    # opponent's face-down monsters to face-up Attack Position and swaps the face-up ones; Darkness Approaches
+    # targets a face-up monster (`EFFECT_FLAG_CARD_TARGET`) like Book of Moon.
+    (r"Send 1 card from your hand to the Graveyard\. Change the battle positions of all monsters your opponent "
+     r"controls\. \(Face-down Defense Position monsters are flipped to face-up Attack Position\.\)",
+     lambda m: (".positions false true { atk := true, dfn := true, down := some true }", ".discard 1")),
+    (r"Discard 2 cards from your hand\. Select 1 face-up monster and change it to face-down Defense Position\.",
+     lambda m: (".toFaceDown", ".discard 2")),
     (r"Target 1 monster in either GY; Special Summon it\.", lambda m: ".reborn false"),
     (r"Destroy all Spell and Trap Cards on the field\.", lambda m: ".destroySpellTraps true true"),
     (r"Destroy all (?:Spells and Traps|Spell and Trap Cards) your opponent controls\.",
@@ -1244,6 +1270,14 @@ MONSTER_TRIGGER_TEMPLATES = [
      lambda m: trig(".flip", ".destroySpellTrap")),
     (r"FLIP: Inflict (\d+) (?:points of )?damage to your opponent(?:'s Life Points)?\.",
      lambda m: trig(".flip", f".damage {m[1]} 0")),
+    # Changing battle positions (`TrigEffect.positions`, `TrigEffect.repos`; see SPELL_TEMPLATES): Gravitic Orb swaps
+    # the opponent's face-up monsters (`ChangePosition(sg, POS_FACEUP_DEFENSE, 0, POS_FACEUP_ATTACK, 0)`); Worm Barses
+    # (mandatory) changes a Defense Position monster, face-up or face-down, to face-up Attack Position.
+    (r"FLIP: Change the battle positions of all face-up monsters your opponent controls\.",
+     lambda m: trig(".flip", ".positions false true { atk := true, dfn := true }")),
+    (r"When this card is Normal Summoned: Target 1 Defense Position monster; change that target to face-up Attack "
+     r"Position\.",
+     lambda m: trig("(.summoned false)", ".repos true true { dfn := true, down := some true }")),
     # FLIP effects are not "When ..." effects: they do not miss the timing.
     (rf"FLIP: Special Summon 1 (?:Level (\d+) (or lower )?)?{MON_WHO}monster(?: with (\d+) or less (ATK|DEF))? "
      rf"from your Deck{EXCEPT}\.",
@@ -1425,6 +1459,16 @@ IGNITION_TEMPLATES = [
     (ONCE + DETACH_TARGET + DESTROY_WHAT,
      lambda m: ign(f".trig ({destroy_target(m[3], m[4], m[5], trigger=True, verb=m[6])})", f".detach {m[2]}",
                    once=bool(m[1]))),
+    # Changing battle positions (see SPELL_TEMPLATES): Constellar Hyades changes the opponent's Attack Position and
+    # face-down monsters to face-up Defense Position (`ChangePosition(g, POS_FACEUP_DEFENSE, ...)` for every
+    # position); Samurai Sword Baron targets a Defense Position monster ("select" in older texts) and changes it to
+    # face-up Attack Position.
+    (ONCE + DETACH + r"; change all monsters your opponent controls to face-up Defense Position\.",
+     lambda m: ign(".trig (.positions false true { atk := true, down := some false })", f".detach {m[2]}",
+                   once=bool(m[1]))),
+    (r"Once per turn, you can select 1 Defense Position monster your opponent controls\. Change it to face-up Attack "
+     r"Position\.",
+     lambda m: ign(".trig (.repos false true { dfn := true, down := some true })", once=True)),
     # Banishing a card from the opponent's GY (`TrigEffect.banishGrave`): Card Ejector.
     (ONCE + r"You can target 1 " + GRAVE_WHAT + r" in your opponent's (?:GY|Graveyard)" + BANISH_TARGET,
      lambda m: ign(f".trig (.banishGrave {grave_filter(m[2])})", once=bool(m[1]))),
@@ -2652,7 +2696,7 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
         "",
     ]
     out += table(("缺少的机制", "涉及的卡"), [
-        ("其他通常魔法、速攻魔法、通常陷阱、反击陷阱的效果（召唤无效的其他写法、回到手卡、其他代价……）",
+        ("其他通常魔法、速攻魔法、通常陷阱、反击陷阱的效果（召唤无效的其他写法、回到手卡、表示形式变更的其他写法、其他代价……）",
          f'{sum(kinds[k] for k in ("Normal Spell", "Quick-Play Spell", "Normal Trap", "Counter Trap")) - n_once} 张'),
         ("留在场上的卡的其他持续效果（永续、装备、场地魔法，永续陷阱）",
          f'{sum(kinds[k] for k in PERSISTENT_KINDS) - (len(spells) + len(traps) - n_once - n_ritual)} 张'),

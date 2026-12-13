@@ -67,6 +67,8 @@ negate the Summon, and if you do, destroy that monster(s).」）的时点是 `.s
 除外，反冲回到手卡）；代价是支付基本分（「Pay half your LP」记为 `.halfLP`）、解放 1 只怪兽（「Tribute 1 Psychic-Type monster」：
 里侧表示的也可以）或者丢弃 1 张手卡。剑之落穴的「…, while you control an "X-Saber" monster:」是发动条件
 （和魔弹-亡命之徒一样记为 `ifControl`）。
+改变表示形式的卡记为 `.positions 自己 对方 m`（场上的全部怪兽）或者 `.repos 自己 对方 m`（以 1 只怪兽为对象），`m : PosMap` 记着攻击表示、守备表示、里侧守备表示的怪兽分别变成什么（`atk`、`dfn` 为真时攻击 ↔ 守备，`down` 是里侧表示的翻成表侧攻击表示还是表侧守备表示）。
+伊塔库亚的暴风、重力解除的「Change the battle positions of all face-up monsters …」只改变表侧表示的怪兽（ygopro 的脚本是 `ChangePosition(g, POS_FACEUP_DEFENSE, 0, POS_FACEUP_ATTACK, 0)`），地震、进入禁止！No Entry！！把攻击表示的变成守备表示，沙漠之光的「changed to face-up Defense Position」也把里侧表示的翻开，卡片反转者（旧的写法「Send 1 card from your hand to the Graveyard. …」：第一句是代价）把对方里侧表示的怪兽翻成表侧攻击表示；怪兽有重力球（反转）、巴尔萨斯异虫（「When this card is Normal Summoned: Target …」没有「You can」，必须发动）、星圣·毕星团（取除 1 个超量素材）、侍刀男爵（「Once per turn, you can select …」，旧的写法里 select 就是取对象）。暗之拜访（「Discard 2 cards from your hand. Select 1 face-up monster …」）和月之书一样记为 `.toFaceDown`，代价是丢弃 2 张手卡。连接怪兽不能改变表示形式（`IsCanChangePosition`），ygopro 的脚本要求有会改变的怪兽才能发动，模型也是；卡片反转者、重力解除在 ygopro 里只要对方（场上）有怪兽就能发动，场上只有连接怪兽时模型不能发动，ygopro 能发动但什么都不做。十手武士的类型行（Warrior/Tuner）没有「Effect」，按非效果怪兽的规则不收录；石像怪道化师「When this card is Summoned」包括特殊召唤，诱发的时机没有，不收录。
 检索和特殊召唤的通常魔法、速攻魔法只收录整段是一句的（增援的「Add 1 Level 4 or lower Warrior monster from your Deck to your hand.」、
 星球改造的「Add 1 Field Spell from your Deck to your hand.」、古之规则的「Special Summon 1 Level 5 or higher Normal Monster from your hand.」、
 光子引导的「… from your hand in face-up Attack Position.」），条件是「Normal Monster」的记为 `normal := true`，
