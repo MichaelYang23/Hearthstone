@@ -723,6 +723,12 @@ theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option 
       · exact h.negateSummon
       · exact h
     | some x => simp only [State.resolve]; exact h
+  | drawDiscard n m =>
+    rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
+      (try split) <;> zones_tac
+  | draws mine opp gain =>
+    rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
+      split <;> zones_tac
   | _ =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       zones_tac

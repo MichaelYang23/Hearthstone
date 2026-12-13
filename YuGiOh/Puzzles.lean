@@ -4598,4 +4598,132 @@ theorem puzzle121_rules :
       .pass]).map (fun s => (s.me.monsters.map (·.pos), [0, 1].map fun i => (s.step (.changePosition i)).isSome)) =
       some ([.defense, .defense], [true, false]) := by decide
 
+/-! # 第三十九部分：抽卡和丢弃
+
+抽卡和丢弃的效果：天使的施舍（`Effect.drawDiscard`：抽 3 张，然后从抽卡之后的手卡里选 2 张丢弃）、成金哥布林和
+强欲的赠物（`Effect.draws`：自己抽、对方抽，自己真的抽到了的话对方回复基本分）、手札抹杀和变形壶
+（`Effect.handReset`：双方丢弃全部手卡，再抽丢弃的张数或者 5 张）、骸骨天使（反转：抽 1 张）、冰结界的番人 冰凤
+（被战斗破坏送去墓地时抽 1 张）。和 ygopro 一样：
+
+* 发动时要卡组的张数够：天使的施舍 3 张，成金哥布林 1 张，强欲的赠物是对方 2 张，手札抹杀是自己手卡的张数
+  （这张卡不算）而且双方手卡合计 1 张以上；
+* 天使的施舍抽到 3 张才丢弃，丢弃的卡在结算时从抽卡之后的手卡里选（`.choose (some (.discard 编号))`，
+  抽到的卡排在原来的手卡后面）；成金哥布林抽到了才让对方回复；
+* 卡组不够时 ygopro 的玩家会输，这个模型只是抽完为止（见 `YuGiOh/Basic.lean` 的简化）。 -/
+
+/-! ## 残局 122：天使的施舍
+
+自己场上没有怪兽，手卡是天使的施舍和蟹龟（仪式怪兽，不能通常召唤）；卡组从上往下是豌豆战士（1400 攻）、死者苏生、
+青眼白龙（3000 攻，8 星：没有解放的怪兽不能通常召唤）。对手场上什么都没有。
+
+发动天使的施舍抽 3 张：手卡是蟹龟、豌豆战士、死者苏生、青眼白龙，选 2 张丢弃。丢弃蟹龟和青眼白龙，用死者苏生
+特殊召唤青眼白龙，再通常召唤豌豆战士：3000 + 1400 = 4400。丢弃豌豆战士的话只有 3000，丢弃死者苏生的话只有 1400。
+卡组只有 2 张的话天使的施舍发动不了。 -/
+
+def puzzle122 (deck : List Card) (lp : Nat) : State :=
+  State.setup { hand := [gracefulCharity, crabTurtle], deck } { lp }
+
+/-- 卡组：豌豆战士、死者苏生、青眼白龙 -/
+def puzzle122Deck : List Card := [beanSoldier, monsterReborn, blueEyesWhiteDragon]
+
+/-- 发动天使的施舍，丢弃第 0 张（蟹龟）和第 3 张（青眼白龙）；死者苏生特殊召唤青眼白龙，通常召唤豌豆战士 -/
+theorem puzzle122_line :
+    (puzzle122 puzzle122Deck 4400).isLethal [.activate 0 none, .pass, .pass, .choose (some (.discard [0, 3])),
+      .activate 1 (some (.grave .mine 1)), .pass, .pass, .summon 0 [], .pass, .pass,
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] =
+      true := by decide
+
+theorem puzzle122_wins : (puzzle122 puzzle122Deck 4400).Wins := by decide +kernel
+
+theorem puzzle122_lp4401 : ¬ (puzzle122 puzzle122Deck 4401).Wins := by decide +kernel
+
+/-- 天使的施舍结算时要选 2 张丢弃（编号是抽卡之后的手卡：蟹龟、豌豆战士、死者苏生、青眼白龙），不能不选，
+不能只选 1 张；丢弃的 2 张和天使的施舍进墓地。卡组只有 2 张的话不能发动 -/
+theorem puzzle122_rules :
+    ((puzzle122 puzzle122Deck 8000).run [.activate 0 none, .pass, .pass]).map
+      (fun s => ([none, some (Target.discard [3]), some (.discard [0, 3]), some (.discard [1, 2]),
+          some (.discard [0, 4])].map fun t => (s.step (.choose t)).isSome)) =
+      some [false, false, true, true, false] ∧
+    ((puzzle122 puzzle122Deck 8000).run [.activate 0 none, .pass, .pass, .choose (some (.discard [0, 3]))]).map
+      (fun s => (s.me.hand.map Card.name, s.me.grave.map Card.name, s.me.deck.length)) =
+      some (["豌豆战士", "死者苏生"], ["蟹龟", "青眼白龙", "天使的施舍"], 0) ∧
+    ((puzzle122 [monsterReborn, blueEyesWhiteDragon] 8000).step (.activate 0 none)).isSome = false := by decide
+
+/-! ## 残局 123：冰结界的番人 冰凤和成金哥布林
+
+自己场上有冰结界的番人 冰凤（300 攻）和暗魔界的战士 暗黑之剑（1800 攻），都不是这回合召唤的；手卡是成金哥布林；
+卡组只有 1 张火球（给与对方 500 伤害）。对手场上有攻击表示的杂技猴（1000 攻）。
+
+冰凤先攻击杂技猴，被战斗破坏送去墓地，效果抽 1 张：火球。暗黑之剑攻击杂技猴（800），第二主要阶段发动火球（500）：
+1300。先发动成金哥布林的话抽到火球，对手回复 1000：800 + 300 + 500 − 1000 = 600。
+暗黑之剑先攻击的话杂技猴没了，冰凤只能直接攻击：800 + 300 = 1100。 -/
+
+def puzzle123 (lp : Nat) : State :=
+  State.setup { hand := [upstartGoblin], deck := [hinotama],
+                monsters := [blizzedDefenderOfTheIceBarrier.toMonster, darkBlade.toMonster] }
+    { lp, monsters := [acrobatMonkey.toMonster] }
+
+/-- 冰凤攻击杂技猴，被破坏，抽到火球；暗黑之剑攻击杂技猴；第二主要阶段发动火球 -/
+theorem puzzle123_line :
+    (puzzle123 1300).isLethal [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass,
+      .trigger 0 none, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass, .toMain2,
+      .activate 1 none, .pass, .pass] = true := by decide
+
+theorem puzzle123_wins : (puzzle123 1300).Wins := by decide +kernel
+
+theorem puzzle123_lp1301 : ¬ (puzzle123 1301).Wins := by decide +kernel
+
+/-- 成金哥布林：自己抽 1 张，对手回复 1000；卡组没有卡的话不能发动。冰凤被战斗破坏之后抽卡的效果必须发动 -/
+theorem puzzle123_rules :
+    ((puzzle123 8000).run [.activate 0 none, .pass, .pass]).map (fun s => (s.me.hand.map Card.name, s.opp.lp)) =
+      some (["火球"], 9000) ∧
+    ((State.setup { hand := [upstartGoblin] } {}).step (.activate 0 none)).isSome = false ∧
+    ((puzzle123 8000).run [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass]).map
+      (fun s => (s.pending.map Pend.name, (s.step .pass).isSome)) = some (["冰结界的番人 冰凤"], false) := by decide
+
+/-! ## 残局 124：手札抹杀和栗子球
+
+自己场上有暗魔界的战士 暗黑之剑（1800 攻，不是这回合召唤的），手卡是手札抹杀、蟹龟（仪式怪兽，不能通常召唤）和
+青眼白龙（没有解放的怪兽不能通常召唤）；卡组从上往下是豌豆战士（1400 攻）、基因狼人（2000 攻）。
+对手手卡是栗子球（伤害计算时丢弃：那次战斗的伤害变成 0），卡组是 2 张杂技猴。
+
+不发动手札抹杀的话，暗黑之剑的攻击被栗子球挡住，一点伤害都没有。发动手札抹杀：自己丢弃蟹龟和青眼白龙抽 2 张
+（豌豆战士、基因狼人），对手丢弃栗子球抽 1 张杂技猴。通常召唤基因狼人：1800 + 2000 = 3800。
+对手卡组最上面是另一张栗子球的话，对手又拿到栗子球：只有 1800（对手挡住基因狼人的攻击）。
+换成变形壶（自己场上里侧守备表示，不是这回合放的，反转召唤：双方丢弃全部手卡，各抽 5 张）也能丢掉栗子球。 -/
+
+def puzzle124 (oppDeck : List Card) (lp : Nat) : State :=
+  State.setup { hand := [cardDestruction, crabTurtle, blueEyesWhiteDragon], deck := [beanSoldier, geneWarpedWarwolf],
+                monsters := [darkBlade.toMonster] }
+    { lp, hand := [kuriboh], deck := oppDeck }
+
+/-- 发动手札抹杀；通常召唤基因狼人，两只直接攻击 -/
+theorem puzzle124_line :
+    (puzzle124 [acrobatMonkey, acrobatMonkey] 3800).isLethal [.activate 0 none, .pass, .pass, .summon 1 [], .pass,
+      .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass,
+      .pass] = true := by decide
+
+theorem puzzle124_wins : (puzzle124 [acrobatMonkey, acrobatMonkey] 3800).Wins := by decide +kernel
+
+theorem puzzle124_lp3801 : ¬ (puzzle124 [acrobatMonkey, acrobatMonkey] 3801).Wins := by decide +kernel
+
+/-- 对手卡组最上面是栗子球的话只有 1800 -/
+theorem puzzle124_kuriboh :
+    (puzzle124 [kuriboh, acrobatMonkey] 1800).Wins ∧ ¬ (puzzle124 [kuriboh, acrobatMonkey] 1801).Wins := by
+  decide +kernel
+
+/-- 手札抹杀：自己丢弃 2 张抽 2 张，对手丢弃 1 张抽 1 张，丢弃的卡按手卡的顺序进墓地。
+双方都没有别的手卡的话不能发动（手札抹杀自己不算）。变形壶反转召唤：双方丢弃全部手卡，各抽 5 张（卡组不够就抽完） -/
+theorem puzzle124_rules :
+    ((puzzle124 [acrobatMonkey, acrobatMonkey] 8000).run [.activate 0 none, .pass, .pass]).map
+      (fun s => (s.me.hand.map Card.name, s.me.grave.map Card.name, s.opp.hand.map Card.name, s.opp.grave.map Card.name,
+        s.opp.deck.length)) =
+      some (["豌豆战士", "基因狼人"], ["蟹龟", "青眼白龙", "手札抹杀"], ["杂技猴"], ["栗子球"], 1) ∧
+    ((State.setup { hand := [cardDestruction], deck := [beanSoldier] } { deck := [beanSoldier] }).step
+      (.activate 0 none)).isSome = false ∧
+    ((State.setup { hand := [crabTurtle], deck := [beanSoldier, geneWarpedWarwolf], monsters := [morphingJar.toMonster .faceDown] }
+      { hand := [kuriboh], deck := [acrobatMonkey] }).run [.changePosition 0, .trigger 0 none, .pass, .pass]).map
+      (fun s => (s.me.hand.map Card.name, s.me.grave.map Card.name, s.opp.hand.map Card.name)) =
+      some (["豌豆战士", "基因狼人"], ["蟹龟"], ["杂技猴"]) := by decide
+
 end YuGiOh.Puzzles

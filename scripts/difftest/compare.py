@@ -713,6 +713,12 @@ class Run:
         if k == "refill":
             return ([("code", self.ctx.code(grave_after[side][i]), p, GRAVE) for i in t["gy"]] +
                     [("code", self.ctx.code(s[side]["extraUp"][i]), p, EXTRA) for i in t["ups"]]), "choice"
+        if k == "discard":
+            # Graceful Charity: the numbers are of the hand after drawing (the drawn cards come last); ygopro draws
+            # first and then asks which cards to discard. The resolving link says how many cards it draws.
+            drawn = s["chain"][0].get("draw", 0) if s["chain"] else 0
+            after = list(s[side]["hand"]) + list(s[side]["deck"][:drawn])
+            return [("code", self.ctx.code(after[i]), p, HAND) for i in t["hand"]], "discard"
         raise Desync(f"unknown target {t}")
 
     def make_plan(self, a: dict, s: dict) -> None:

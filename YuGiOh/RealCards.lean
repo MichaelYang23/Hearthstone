@@ -12,12 +12,12 @@ import YuGiOh.Basic
 * 没有效果的仪式怪兽（`MonsterSpec.ritual`；效果文本只是「可以用……仪式召唤」这样的提示）：15 张；
 * 效果只有贯穿、直接攻击、两次攻击、按张数上升攻击力（`StatPer`，破坏之剑士、机械王）、给场上的怪兽加减攻击力（`Boost`，总剑司令 加特姆士、超级流星）、不会被战斗破坏（`BattleProof`，翻弄敌人的精灵剑士、旋翼机人；`Shield`，亚马逊女王）、这张卡进行的战斗中不受战斗伤害（重型战士）、召唤规则的特殊召唤（`Proc`，电子龙、诡术师）这几种能力的效果怪兽：73 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
 * 手坑（效果是从手卡丢弃发动的一个诱发即时效果）：3 张；
-* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：72 张（反转效果、召唤成功时、被战斗破坏时、从场上送去墓地时）；
+* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：75 张（反转效果、召唤成功时、被战斗破坏时、从场上送去墓地时）；
 * 效果是一个起动效果（`IgnAbility`）的效果怪兽：25 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……）；
 * 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：8 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
 * 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：74 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
-* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：164 张（通常、速攻、永续、装备、场地、仪式魔法）；
-* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：57 张（通常、反击、永续陷阱）。
+* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：167 张（通常、速攻、永续、装备、场地、仪式魔法）；
+* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：59 张（通常、反击、永续陷阱）。
 
 手坑、诱发效果、起动效果、诱发即时效果、魔法和陷阱要求英文效果文本**整段**符合一个模板（比如「Draw 2 cards.」）。
 每张卡的标识符由英文名转成驼峰式，`name` 字段是中文名。完整的统计见 `data/yugioh/COVERAGE.md`。
@@ -3091,6 +3091,14 @@ When this card is destroyed by battle and sent to the Graveyard, you can Special
 def bicular : Card :=
   { name := "二轮车人", kind := .monster { level := 2, atk := 200, dfn := 200, race := .machine, attr := .earth, trigger := some { when := .battleDestroyed, effect := .summonCard .handOrDeck { name := some "单轮车人" } none, optional := true, canMiss := true } }, series := ["cular"] }
 
+/-- 冰结界的番人 冰凤（Blizzed, Defender of the Ice Barrier）· 水属性 · 水族 · 1 星 · 攻 300 / 守 500 · 效果怪兽 · 密码 60161788 · 诱发效果（被战斗破坏送去墓地时）
+
+①：这张卡被战斗破坏送去墓地的场合发动。自己抽1张。
+
+If this card is destroyed by battle and sent to the GY: Draw 1 card. -/
+def blizzedDefenderOfTheIceBarrier : Card :=
+  { name := "冰结界的番人 冰凤", kind := .monster { level := 1, atk := 300, dfn := 500, race := .aqua, attr := .water, trigger := some { when := .battleDestroyed, effect := .draw 1 } }, series := ["Ice Barrier"] }
+
 /-- 植物少女（Botanical Girl）· 水属性 · 植物族 · 3 星 · 攻 1300 / 守 1100 · 效果怪兽 · 密码 84824601 · 诱发效果（从场上送去墓地时）
 
 这张卡从场上送去墓地时，可以从自己卡组把1只守备力1000以下的植物族怪兽加入手卡。
@@ -3357,6 +3365,14 @@ When this card is destroyed by battle and sent to the Graveyard, inflict 500 dam
 def mineGolem : Card :=
   { name := "地雷石人", kind := .monster { level := 3, atk := 1000, dfn := 1900, race := .rock, attr := .earth, trigger := some { when := .battleDestroyed, effect := .damage 500 0 } } }
 
+/-- 变形壶（Morphing Jar）· 地属性 · 岩石族 · 2 星 · 攻 700 / 守 600 · 效果怪兽 · 密码 33508719 · 诱发效果（反转）
+
+①：这张卡反转的场合发动。有手卡的玩家把那些手卡全部丢弃。双方从卡组抽5张。
+
+FLIP: Both players discard as many cards as possible from their hands, then each player draws 5 cards. -/
+def morphingJar : Card :=
+  { name := "变形壶", kind := .monster { level := 2, atk := 700, dfn := 600, race := .rock, attr := .earth, trigger := some { when := .flip, effect := .handReset (some 5) } }, series := ["Jar", "Recolored counterpart"] }
+
 /-- 母灰熊（Mother Grizzly）· 水属性 · 兽战士族 · 4 星 · 攻 1400 / 守 1000 · 效果怪兽 · 密码 57839750 · 诱发效果（被战斗破坏送去墓地时）
 
 ①：这张卡被战斗破坏送去墓地时才能发动。从卡组把1只攻击力1500以下的水属性怪兽攻击表示特殊召唤。
@@ -3502,6 +3518,14 @@ def shiensFootsoldier : Card :=
 When this card is destroyed by battle and sent to the GY: You can Special Summon 1 LIGHT monster with 1500 or less ATK from your Deck in Attack Position. -/
 def shiningAngel : Card :=
   { name := "光辉天使", kind := .monster { level := 4, atk := 1400, dfn := 800, race := .fairy, attr := .light, trigger := some { when := .battleDestroyed, effect := .summonCard .deck { attrs := [.light], maxAtk := some 1500 } (some .attack), optional := true, canMiss := true } }, series := ["Attribute Summoner"] }
+
+/-- 骸骨天使（Skelengel）· 光属性 · 天使族 · 2 星 · 攻 900 / 守 400 · 效果怪兽 · 密码 60694662 · 诱发效果（反转）
+
+①：这张卡反转的场合发动。自己从卡组抽1张。
+
+FLIP: Draw 1 card. -/
+def skelengel : Card :=
+  { name := "骸骨天使", kind := .monster { level := 2, atk := 900, dfn := 400, race := .fairy, attr := .light, trigger := some { when := .flip, effect := .draw 1 } } }
 
 /-- 雪人食人怪（Snowman Eater）· 水属性 · 水族 · 3 星 · 攻 0 / 守 1900 · 效果怪兽 · 密码 91133740 · 诱发效果（反转）
 
@@ -5184,6 +5208,14 @@ A FIRE monster equipped with this card increases its ATK by 400 points and decre
 def burningSpear : Card :=
   { name := "灼热之枪", kind := .spell .equip (.attach { attrs := [.fire] }) (auras := [.stats {} 400 0 0 200]), series := ["Attribute Booster"] }
 
+/-- 手札抹杀（Card Destruction）· 通常魔法 · 密码 72892473
+
+①：有手卡的玩家把那些手卡全部丢弃。那之后，那些玩家抽出自身丢弃的数量。
+
+Both players discard as many cards as possible from their hands, then each player draws the same number of cards they discarded. -/
+def cardDestruction : Card :=
+  { name := "手札抹杀", kind := .spell .normal (.handReset none) }
+
 /-- 卡片反转者（Card Rotator）· 通常魔法 · 密码 72767833
 
 把1张手卡送去墓地发动。把对方场上存在的全部怪兽的表示形式改变。
@@ -5542,6 +5574,14 @@ def gladiatorProvingGround : Card :=
 Increase your Life Points by 600 points. -/
 def goblinsSecretRemedy : Card :=
   { name := "哥布林的秘药", kind := .spell .normal (.gainLP 600), series := ["Goblin"] }
+
+/-- 天使的施舍（Graceful Charity）· 通常魔法 · 密码 79571449
+
+①：自己抽3张。那之后，选自己2张手卡丢弃。
+
+Draw 3 cards, then discard 2 cards. -/
+def gracefulCharity : Card :=
+  { name := "天使的施舍", kind := .spell .normal (.drawDiscard 3 2) }
 
 /-- 突风之扇（Gust Fan）· 装备魔法 · 密码 55321970
 
@@ -6270,6 +6310,14 @@ If you control no monsters: Special Summon 1 Level 4 or lower Normal Monster fro
 def unexpectedDai : Card :=
   { name := "粗人预料", kind := .spell .normal (.summonCard .deck { maxLevel := 4, normal := true } none), ifNoMonsters := true }
 
+/-- 成金哥布林（Upstart Goblin）· 通常魔法 · 密码 70368879
+
+①：自己抽1张。那之后，对方回复1000基本分。
+
+Draw 1 card, then your opponent gains 1000 LP. -/
+def upstartGoblin : Card :=
+  { name := "成金哥布林", kind := .spell .normal (.draws 1 0 1000), series := ["Goblin"] }
+
 /-- 魔菌（Vile Germs）· 装备魔法 · 密码 39774685
 
 植物族才能装备。1只装备怪兽的攻击力·守备力上升300。
@@ -6587,6 +6635,14 @@ When your opponent activates a monster effect: Your opponent draws 1 card, also 
 def recallCard : Card :=
   { name := "无偿交换", kind := .trap .counter (.monsterEffect true) (.negateActivation true) }
 
+/-- 无谋的贪心（Reckless Greed）· 通常陷阱 · 密码 37576645
+
+①：自己从卡组抽2张，那之后的自己抽卡阶段跳过2次。
+
+Draw 2 cards and skip your next 2 Draw Phases. -/
+def recklessGreed : Card :=
+  { name := "无谋的贪心", kind := .trap .normal .free (.draw 2), series := ["Greed"] }
+
 /-- 真红眼之魂（Red-Eyes Spirit）· 通常陷阱 · 密码 44397496
 
 ①：以自己墓地1只「真红眼」怪兽为对象才能发动。那只怪兽特殊召唤。
@@ -6722,6 +6778,14 @@ def spiritualFireArtKurenai : Card :=
 Target 1 "Stardust" monster in your GY; Special Summon it. -/
 def stardustFlash : Card :=
   { name := "星尘的残光", kind := .trap .normal .free (.reborn true { series := some "Stardust" }), series := ["Stardust"] }
+
+/-- 强欲的赠物（The Gift of Greed）· 通常陷阱 · 密码 5915629
+
+对方从卡组抽2张卡。
+
+Your opponent draws 2 cards. -/
+def theGiftOfGreed : Card :=
+  { name := "强欲的赠物", kind := .trap .normal .free (.draws 0 2 0), series := ["Greed"] }
 
 /-- 威吓之咆哮（Threatening Roar）· 通常陷阱 · 密码 36361633
 
@@ -7526,6 +7590,7 @@ def monsters : List Card := [
   arsenalSummoner,
   babyRaccoonTantan,
   bicular,
+  blizzedDefenderOfTheIceBarrier,
   botanicalGirl,
   brohunder,
   constellarAldebaran,
@@ -7559,6 +7624,7 @@ def monsters : List Card := [
   manEaterBug,
   maskedDragon,
   mineGolem,
+  morphingJar,
   motherGrizzly,
   mysticTomato,
   newdoria,
@@ -7577,6 +7643,7 @@ def monsters : List Card := [
   shadowTamer,
   shiensFootsoldier,
   shiningAngel,
+  skelengel,
   snowmanEater,
   starSeraphScout,
   testApe,
@@ -7789,6 +7856,7 @@ def spells : List Card := [
   breathOfLight,
   brokenBambooSword,
   burningSpear,
+  cardDestruction,
   cardRotator,
   cardsForBlackFeathers,
   changeOfHeart,
@@ -7833,6 +7901,7 @@ def spells : List Card := [
   garmaSwordOath,
   gladiatorProvingGround,
   goblinsSecretRemedy,
+  gracefulCharity,
   gustFan,
   hamburgerRecipe,
   harpiesFeatherDuster,
@@ -7922,6 +7991,7 @@ def spells : List Card := [
   umiiruka,
   unacceptableResult,
   unexpectedDai,
+  upstartGoblin,
   vileGerms,
   warLionRitual,
   warriorElimination,
@@ -7964,6 +8034,7 @@ def traps : List Card := [
   pullingTheRug,
   raigekiBreak,
   recallCard,
+  recklessGreed,
   redEyesSpirit,
   reinforceTruth,
   reinforcements,
@@ -7980,6 +8051,7 @@ def traps : List Card := [
   spellbindingCircle,
   spiritualFireArtKurenai,
   stardustFlash,
+  theGiftOfGreed,
   threateningRoar,
   trapHole,
   trapOfThePoisonousScorpion,

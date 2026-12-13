@@ -63,6 +63,7 @@ def Target.toJson : Target → Json
   | .ritual i h f d => Json.mkObj [("kind", "ritual"), ("idx", js i), ("hand", nats h), ("field", nats f),
       ("defense", js d)]
   | .refill gs us => Json.mkObj [("kind", "refill"), ("gy", nats gs), ("ups", nats us)]
+  | .discard hs => Json.mkObj [("kind", "discard"), ("hand", nats hs)]
   | .take side i z => Json.mkObj [("kind", "take"), ("side", Side.toJson side), ("idx", js i),
       ("zone", Zone.toJson z)]
 
@@ -151,7 +152,9 @@ def Player.toJson (s : State) (side : Side) : Json :=
 
 def Link.toJson (l : Link) : Json :=
   Json.mkObj [("who", Side.toJson l.who), ("card", match l.card with | some c => js c.name | none => Json.null),
-    ("speed", js l.speed), ("trig", js l.trig.isSome)]
+    ("speed", js l.speed), ("trig", js l.trig.isSome),
+    -- 天使的施舍结算时先抽几张（丢弃的卡的编号是抽卡之后的手卡）
+    ("draw", js (match l.effect with | .drawDiscard n _ => n | _ => 0))]
 
 def Pend.toJson (p : Pend) : Json :=
   Json.mkObj [("who", Side.toJson p.who), ("name", js p.name), ("optional", js p.optional)]

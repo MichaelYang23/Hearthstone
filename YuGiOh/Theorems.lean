@@ -193,6 +193,12 @@ import YuGiOh.TurnBound
   （`State.reposAt_link`）；改变表示形式只会变成表侧表示（`PosMap.apply_ne`），只改变那只怪兽的表示形式，攻击次数、
   手动改变过表示形式的记录都不变，里侧表示的翻开时反转效果诱发（`State.reposAt_monster`、`State.flipTo_monster`）。
   预算不会增加（`State.reposAt_core`、`State.reposAll_core`）。
+* **抽卡和丢弃**（天使的施舍、成金哥布林、强欲的赠物、手札抹杀、变形壶）：发动时卡组要够（`State.refFor_drawDiscard`、
+  `State.refFor_draws`、`State.refFor_handReset`；手札抹杀这张卡不算在手卡里：`Effect.costFirst_handReset`；
+  变形壶总能发动：`State.refFor_handReset_some`）。天使的施舍抽 3 张、丢弃 2 张，丢弃的卡在结算时从抽卡之后的
+  手卡里选（`Player.drawDiscard_spec`），卡组不够 3 张的话只抽不丢弃（`State.resolve_drawDiscard_short`）；
+  成金哥布林的对手只在自己抽到卡时回复基本分（`State.resolve_draws`）；手札抹杀、变形壶让双方的手卡全部送去墓地，
+  再抽那么多张（`State.resolve_handReset`）。这些效果都不会让预算增加（`Effect.draw_family_safe`）。
 * **战斗伤害**（攻击力、守备力是伤害计算时的数值 `State.atkOf`、`State.defOf`，包括装备卡、场地魔法的修正，
   按张数上升的攻击力和怪兽的持续效果（见下一条）；
   攻击的怪兽的攻击力是 `State.battleAtk`，通常就是 `State.atkOf`：`State.battleAtk_eq`）：
@@ -926,6 +932,12 @@ theorem State.resolve_frame (s : State) (who : Side) (e : Effect) (r : Option Re
     all_goals split <;> first
       | exact State.Frame.negateSummon (State.Frame.refl s)
       | exact State.Frame.refl s
+  | drawDiscard n m =>
+    rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
+      (try split) <;> frame_tac
+  | draws mine opp gain =>
+    rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
+      split <;> frame_tac
   | _ =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       frame_tac
@@ -4323,8 +4335,9 @@ theorem State.canChoose_handOrDeck (s : State) (who : Side) (f : CardFilter) (po
     s.canChoose who (.summonCard .handOrDeck f pos) =
       (s.canChoose who (.summonCard .hand f pos) || s.canChoose who (.summonCard .deck f pos)) := by
   unfold State.canChoose
-  simp only [State.choiceRef_handOrDeck, Option.isSome_or]
-  induction s.choiceTargets who with
+  simp only [State.choiceRef_handOrDeck, Option.isSome_or, State.choiceTargets, State.discardTargets,
+    List.append_nil]
+  induction s.baseTargets who with
   | nil => rfl
   | cons t ts ih =>
     simp only [List.any_cons, ih]
@@ -7008,5 +7021,97 @@ theorem State.reposAt_monster {s : State} {p : PosMap} {side : Side} {id : Nat} 
   simp only
   split <;> simp_all [State.addPending, State.updateMonster, State.modifyPlayer]
   all_goals cases side <;> rfl
+
+/-! ## 抽卡、丢弃（天使的施舍、成金哥布林、强欲的赠物、手札抹杀、变形壶） -/
+
+/-- **天使的施舍的发动条件**：自己卡组有 `n` 张以上（ocgcore 的 `Duel.IsPlayerCanDraw(tp,3)`） -/
+theorem State.refFor_drawDiscard (s : State) (who : Side) (n m : Nat) :
+    (s.refFor who (.drawDiscard n m) none).isSome = decide (n ≤ (s.player who).deck.length) := by
+  simp only [State.refFor]
+  split <;> simp_all
+
+/-- **成金哥布林、强欲的赠物的发动条件**：自己卡组有 `mine` 张以上，对方卡组有 `opp` 张以上 -/
+theorem State.refFor_draws (s : State) (who : Side) (mine opp gain : Nat) :
+    (s.refFor who (.draws mine opp gain) none).isSome =
+      (decide (mine ≤ (s.player who).deck.length) && decide (opp ≤ (s.player who.other).deck.length)) := by
+  simp only [State.refFor]
+  split <;> simp_all
+
+/-- **手札抹杀的发动条件**：（这张卡离开手卡之后）双方手卡合计 1 张以上，自己卡组的张数在自己手卡的张数以上
+（对方的卡组不够也能发动：ocgcore 的 `IsPlayerCanDraw(1-tp)` 只看对方能不能抽卡） -/
+theorem State.refFor_handReset (s : State) (who : Side) :
+    (s.refFor who (.handReset none) none).isSome = true ↔
+      0 < (s.player who).hand.length + (s.player who.other).hand.length ∧
+        (s.player who).hand.length ≤ (s.player who).deck.length := by
+  simp only [State.refFor]
+  split <;> simp_all
+
+/-- **变形壶**的反转效果总能发动（没有发动条件） -/
+theorem State.refFor_handReset_some (s : State) (who : Side) (k : Nat) :
+    s.refFor who (.handReset (some k)) none = some none := by
+  simp [State.refFor]
+
+/-- 手札抹杀这张卡算在手卡外：发动时先离开手卡，再看手卡的张数 -/
+theorem Effect.costFirst_handReset : (Effect.handReset none).costFirst = true := rfl
+
+/-- **天使的施舍的结算**（选法合法时）：抽 `n` 张，然后丢弃 `m` 张（手卡不够的话全部）；手卡少的、墓地多的正好是丢弃的
+张数，卡组少 `n` 张，场上不变 -/
+theorem Player.drawDiscard_spec {p : Player} {n m : Nat} {hs : List Nat} (hok : p.discardOk n m hs = true) :
+    (p.drawDiscard n hs).hand.length + min m (p.hand.length + n) = p.hand.length + n ∧
+      (p.drawDiscard n hs).grave.length = p.grave.length + min m (p.hand.length + n) ∧
+      (p.drawDiscard n hs).deck.length + n = p.deck.length ∧
+      (p.drawDiscard n hs).monsters = p.monsters ∧ (p.drawDiscard n hs).spellTraps = p.spellTraps := by
+  simp only [Player.discardOk, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hok
+  obtain ⟨⟨⟨hn, hinc⟩, hall⟩, hlen⟩ := hok
+  have hq : (p.draw n).hand.length = p.hand.length + n := by
+    simp only [Player.draw, List.length_append, List.length_take]
+    omega
+  have hall' : hs.all (· < (p.draw n).hand.length) = true := by rw [hq]; exact hall
+  have h1 := length_dropIdxs_of hinc hall'
+  have h2 := length_pickIdxs (p.draw n).hand hs 0 hinc fun t ht =>
+    ⟨Nat.zero_le _, by simpa using List.all_eq_true.1 hall' t ht⟩
+  have hle : min m (p.hand.length + n) ≤ p.hand.length + n := Nat.min_le_right _ _
+  simp only [Player.drawDiscard, List.length_append]
+  refine ⟨?_, ?_, ?_, rfl, rfl⟩
+  · rw [h1, hq, hlen]; omega
+  · rw [h2, hlen]; rfl
+  · simp only [Player.draw, List.length_drop]; omega
+
+/-- **天使的施舍的结算**：卡组不足 `n` 张的话，能抽的全部抽，不丢弃（ocgcore：`if Duel.Draw(p,d,REASON_EFFECT)==3`） -/
+theorem State.resolve_drawDiscard_short {s : State} {who : Side} {n m : Nat} (h : (s.player who).deck.length < n)
+    (r : Option Ref) : s.resolve who (.drawDiscard n m) r = s.modifyPlayer who (·.draw n) := by
+  have hno : ∀ hs, (s.player who).discardOk n m hs = false := fun hs => by
+    simp only [Player.discardOk]
+    have : decide (n ≤ (s.player who).deck.length) = false := by simp; omega
+    simp [this]
+  rcases r with _ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨hs⟩ <;> simp [State.resolve, hno]
+
+/-- **成金哥布林、强欲的赠物的结算**：自己抽 `mine` 张、对方抽 `opp` 张；自己真的抽到了的话对方回复 `gain` 基本分 -/
+theorem State.resolve_draws (s : State) (who : Side) (mine opp gain : Nat) (r : Option Ref) :
+    (s.resolve who (.draws mine opp gain) r).player who = (s.player who).draw mine ∧
+      (s.resolve who (.draws mine opp gain) r).player who.other =
+        ((s.player who.other).draw opp).heal
+          (if mine ≠ 0 ∧ (s.player who).deck.length ≠ 0 then gain else 0) := by
+  have hz : ∀ p : Player, p.heal 0 = p := fun _ => rfl
+  cases who <;> rcases r with _ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ <;>
+    simp only [State.resolve] <;> split <;> rename_i hc
+  all_goals simp only [Bool.and_eq_true, bne_iff_ne, ne_eq] at hc
+  all_goals first
+    | (rw [ite_eq_left hc]; exact ⟨rfl, rfl⟩)
+    | (rw [ite_eq_right hc, hz]; exact ⟨rfl, rfl⟩)
+
+/-- **手札抹杀、变形壶的结算**：双方都把手卡全部送去墓地，再抽丢弃的张数（变形壶是 5 张；卡组不够就抽完为止） -/
+theorem State.resolve_handReset (s : State) (who : Side) (n : Option Nat) (r : Option Ref) (side : Side) :
+    ((s.resolve who (.handReset n) r).player side).hand = (s.player side).deck.take (n.getD (s.player side).hand.length) ∧
+      ((s.resolve who (.handReset n) r).player side).deck = (s.player side).deck.drop (n.getD (s.player side).hand.length) ∧
+      ((s.resolve who (.handReset n) r).player side).grave = (s.player side).grave ++ (s.player side).hand ∧
+      ((s.resolve who (.handReset n) r).player side).monsters = (s.player side).monsters := by
+  cases who <;> cases side <;> rcases r with _ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ <;>
+    simp [State.resolve, State.modifyPlayer, State.player, Side.other, Player.handReset, Player.draw]
+
+/-- 抽卡、丢弃不会让预算增加（`Effect.safe`）：抽卡时手卡和卡组的预算一样，丢弃的卡进墓地之后不算预算 -/
+theorem Effect.draw_family_safe (n m mine opp gain : Nat) (k : Option Nat) :
+    (Effect.drawDiscard n m).safe = true ∧ (Effect.draws mine opp gain).safe = true ∧
+      (Effect.handReset k).safe = true := ⟨rfl, rfl, rfl⟩
 
 end YuGiOh

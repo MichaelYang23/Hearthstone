@@ -455,6 +455,20 @@ KEYWORD_ZH = {"piercing": "贯穿", "directAttack": "直接攻击", "doubleAttac
 # templates; the second item gives the `Effect` (see YuGiOh/Basic.lean).
 SPELL_TEMPLATES = [
     (r"Draw (\d+) cards?\.", lambda m: f".draw {m[1]}"),
+    # Drawing and discarding. Graceful Charity (`Effect.drawDiscard`): the script needs `IsPlayerCanDraw(tp,3)` and
+    # discards only if it drew all 3 (`if Duel.Draw(p,d,REASON_EFFECT)==3`); the cards to discard are chosen from the
+    # hand after drawing. Upstart Goblin and The Gift of Greed (`Effect.draws`): the drawing player must be able to
+    # draw that many; the opponent gains LP only if a card was drawn (`if Duel.Draw(...)>0`). Card Destruction
+    # (`Effect.handReset none`): the hands must not both be empty (not counting Card Destruction itself) and you must
+    # be able to draw as many as your hand; each player draws as many as they discarded. Reckless Greed: skipping the
+    # next Draw Phases is beyond the modeled turn. In ygopro a player who must draw from a too-small Deck loses; the
+    # model draws what is left (see the simplifications in YuGiOh/Basic.lean).
+    (r"Draw (\d+) cards?, then discard (\d+) cards?\.", lambda m: f".drawDiscard {m[1]} {m[2]}"),
+    (r"Draw (\d+) cards?, then your opponent gains (\d+) LP\.", lambda m: f".draws {m[1]} 0 {m[2]}"),
+    (r"Your opponent draws (\d+) cards?\.", lambda m: f".draws 0 {m[1]} 0"),
+    (r"Both players discard as many cards as possible from their hands, then each player draws the same number of "
+     r"cards they discarded\.", lambda m: ".handReset none"),
+    (r"Draw (\d+) cards and skip your next \d+ Draw Phases\.", lambda m: f".draw {m[1]}"),
     (r"Increase your Life Points by (\d+) points\.", lambda m: f".gainLP {m[1]}"),
     (r"Inflict (\d+) (?:points of )?damage to your opponent(?:'s Life Points)?\.",
      lambda m: f".damage {m[1]} 0"),
@@ -1270,6 +1284,12 @@ MONSTER_TRIGGER_TEMPLATES = [
      lambda m: trig(".flip", ".destroySpellTrap")),
     (r"FLIP: Inflict (\d+) (?:points of )?damage to your opponent(?:'s Life Points)?\.",
      lambda m: trig(".flip", f".damage {m[1]} 0")),
+    # Drawing (`TrigEffect.draw`, `TrigEffect.handReset`): Skelengel and Blizzed draw (mandatory; the scripts have no
+    # check, the model needs the cards in the Deck); Morphing Jar discards both hands, then each player draws 5.
+    (r"FLIP: Draw (\d+) cards?\.", lambda m: trig(".flip", f".draw {m[1]}")),
+    (r"FLIP: Both players discard as many cards as possible from their hands, then each player draws (\d+) cards\.",
+     lambda m: trig(".flip", f".handReset (some {m[1]})")),
+    (BATTLE_DESTROYED + r"[Dd]raw (\d+) cards?\.", lambda m: trig(".battleDestroyed", f".draw {m[1]}")),
     # Changing battle positions (`TrigEffect.positions`, `TrigEffect.repos`; see SPELL_TEMPLATES): Gravitic Orb swaps
     # the opponent's face-up monsters (`ChangePosition(sg, POS_FACEUP_DEFENSE, 0, POS_FACEUP_ATTACK, 0)`); Worm Barses
     # (mandatory) changes a Defense Position monster, face-up or face-down, to face-up Attack Position.

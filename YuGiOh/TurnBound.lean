@@ -53,6 +53,8 @@ import YuGiOh.Solver
   只让 1 张卡回到手卡：「全部回到手卡」（飓风、神风防护罩 -大气之力-）回到手卡的卡数没有上限，预算放不下，不收录；
   怪兽的诱发效果、起动效果、诱发即时效果让怪兽回到手卡（企鹅士兵、星圣·昴星团）也一样，预算放不下，不收录；
   错过时点的效果只会让预算减少。检索（从卡组加入手卡）不改变预算：魔法陷阱卡多算的 4 跟着卡走。
+  抽卡也不改变预算（卡组和手卡的卡算得一样），丢弃手卡（天使的施舍、手札抹杀、变形壶）让预算减少
+  （`Player.drawDiscard_weight_le`、`Player.handReset_weight_le`）。
   诱发效果、起动效果的一环（-1）从卡组、手卡特殊召唤怪兽时不增加预算：卡离开卡组或手卡（-26），怪兽最多 +22；
   从墓地特殊召唤（-27）时怪兽最多 +22。墓地的卡不算预算，所以从墓地特殊召唤的诱发效果只能在通常召唤成功时诱发
   （`TrigAbility.ok`），用的是通常召唤留着的 26；特殊召唤的怪兽不会再诱发它；
@@ -1434,6 +1436,23 @@ theorem stCount_dropIdxs_le (idxs : List Nat) : ∀ (l : List Card) (b : Nat),
     simp only [dropIdxs]
     split <;> simp only [stCount_cons] <;> omega
 
+/-- 天使的施舍的结算：抽卡不改变预算，丢弃让预算变小 -/
+theorem Player.drawDiscard_weight_le (p : Player) (n : Nat) (hs : List Nat) :
+    (p.drawDiscard n hs).weight ≤ p.weight := by
+  have h1 := Player.draw_weight p n
+  have h2 := length_dropIdxs_le hs (p.draw n).hand 0
+  have h3 := stCount_dropIdxs_le hs (p.draw n).hand 0
+  simp only [Player.drawDiscard, Player.weight] at h1 ⊢
+  omega
+
+/-- 手札抹杀、变形壶的结算：手卡全部送去墓地（预算变小），再抽卡（预算不变） -/
+theorem Player.handReset_weight_le (p : Player) (n : Option Nat) : (p.handReset n).weight ≤ p.weight := by
+  unfold Player.handReset
+  rw [Player.draw_weight]
+  simp only [Player.weight, List.length_nil]
+  have : stCount ([] : List Card) = 0 := rfl
+  omega
+
 /-- 去掉的编号里有一个在范围里的话，至少少一个 -/
 theorem length_dropIdxs_lt {α : Type} (idxs : List Nat) : ∀ (l : List α) (b i : Nat), i ∈ idxs → b ≤ i →
     i < b + l.length → (dropIdxs idxs l b).length + 1 ≤ l.length
@@ -1724,6 +1743,23 @@ theorem State.resolveSafe_core (s : State) (who : Side) (e : Effect) (r : Option
         · simp [Effect.safe] at he
       · exact Nat.le_refl _
     | some x => simp only [State.resolve]; exact Nat.le_refl _
+  | drawDiscard n m =>
+    cases r with
+    | some x =>
+      cases x with
+      | discard hs =>
+        simp only [State.resolve]
+        split
+        · exact State.modifyPlayer_core_le _ _ _ (fun p => Player.drawDiscard_weight_le p n hs)
+        · core_le
+      | _ => simp only [State.resolve]; core_le
+    | none => simp only [State.resolve]; core_le
+  | draws mine opp gain =>
+    cases r <;> simp only [State.resolve] <;> split <;> core_le
+  | handReset n =>
+    cases r <;> simp only [State.resolve] <;>
+      exact Nat.le_trans (State.modifyPlayer_core_le _ _ _ (fun p => Player.handReset_weight_le p n))
+        (State.modifyPlayer_core_le _ _ _ (fun p => Player.handReset_weight_le p n))
   | _ =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       core_le

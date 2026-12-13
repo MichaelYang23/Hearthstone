@@ -280,6 +280,21 @@ def Player.heal (p : Player) (n : Nat) : Player := { p with lp := p.lp + n }
 def Player.draw (p : Player) (n : Nat) : Player :=
   { p with hand := p.hand ++ p.deck.take n, deck := p.deck.drop n }
 
+/-- 天使的施舍的结算：抽 `n` 张，然后丢弃第 `hs` 张手卡（编号是抽卡之后的手卡：抽到的卡排在原来的手卡后面） -/
+def Player.drawDiscard (p : Player) (n : Nat) (hs : List Nat) : Player :=
+  let q := p.draw n
+  { q with hand := dropIdxs hs q.hand, grave := q.grave ++ pickIdxs hs q.hand }
+
+/-- 天使的施舍丢弃的选法合法吗：卡组有 `n` 张以上（抽到的不足 `n` 张的话不丢弃），`hs` 从小到大、都在抽卡之后的手卡里，
+张数是 `m`（手卡不够的话是全部） -/
+def Player.discardOk (p : Player) (n m : Nat) (hs : List Nat) : Bool :=
+  decide (n ≤ p.deck.length) && strictlyIncreasing hs && hs.all (· < p.hand.length + n) &&
+    hs.length == min m (p.hand.length + n)
+
+/-- 手札抹杀、变形壶：丢弃全部手卡，然后抽丢弃的张数（`n = some k` 时抽 `k` 张；卡组不够就抽完为止） -/
+def Player.handReset (p : Player) (n : Option Nat) : Player :=
+  ({ p with hand := [], grave := p.grave ++ p.hand } : Player).draw (n.getD p.hand.length)
+
 /-! ## 誓约（「发动的回合，自己不能……」） -/
 
 /-- 这回合特殊召唤过怪兽 -/
@@ -896,6 +911,15 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
   | .tokens t n opp, _ =>
     -- 结算时还要放得下、能特殊召唤；不满足的话一只都不特殊召唤
     if s.tokensOk who t n opp then s.addTokens who (if opp then foe else who) t n else s
+  | .drawDiscard n m, some (.discard hs) =>
+    if (s.player who).discardOk n m hs then s.modifyPlayer who (·.drawDiscard n hs) else s.modifyPlayer who (·.draw n)
+  -- 没有选（卡组不足 `n` 张：抽完为止，不丢弃）
+  | .drawDiscard n _, _ => s.modifyPlayer who (·.draw n)
+  | .draws mine opp gain, _ =>
+    let t := (s.modifyPlayer who (·.draw mine)).modifyPlayer foe (·.draw opp)
+    -- 自己抽到了卡的话对方回复（ygopro：`if Duel.Draw(p,d,REASON_EFFECT)>0 then ... Recover`）
+    if mine != 0 && (s.player who).deck.length != 0 then t.modifyPlayer foe (·.heal gain) else t
+  | .handReset n, _ => (s.modifyPlayer who (·.handReset n)).modifyPlayer foe (·.handReset n)
   | .negateSummon f fate, none =>
     match s.window with
     | some (.summoning ids kind _ _) => s.negateSummon who ids (kind == .flip) f fate
@@ -960,6 +984,7 @@ def State.choiceRef (s : State) (who : Side) : Effect → Option Target → Opti
   | .ritual f e, some (.ritual i hs fs d) =>
     if s.ritualOk who f e i hs fs then some (.ritual i hs fs d) else none
   | .refill, some (.refill gs us) => if (s.player who).refillOk gs us then some (.refill gs us) else none
+  | .drawDiscard n m, some (.discard hs) => if (s.player who).discardOk n m hs then some (.discard hs) else none
   | _, _ => none
 
 /-- 融合召唤可能的选法：额外卡组的每一张卡，和素材数一样多的手卡和场上的怪兽（编号从小到大），攻击表示或守备表示，
@@ -991,17 +1016,32 @@ def State.refillTargets (s : State) (who : Side) : List Target :=
     (combos j (List.range p.grave.length)).flatMap fun gs =>
       (combos (3 - j) (List.range p.extraUp.length)).map fun us => .refill gs us
 
-/-- 结算时可能选的卡：自己卡组、手卡、墓地里的每一张（特殊召唤的话，攻击表示或守备表示），融合召唤、仪式召唤的选法，
-以及金满之壶的选法 -/
-def State.choiceTargets (s : State) (who : Side) : List Target :=
+/-- 结算时不看效果就能列出的选法：自己卡组、手卡、墓地里的每一张（特殊召唤的话，攻击表示或守备表示），
+融合召唤、仪式召唤的选法，以及金满之壶的选法 -/
+def State.baseTargets (s : State) (who : Side) : List Target :=
   (List.range (s.player who).deck.length).flatMap (fun i => [.deck i false, .deck i true]) ++
     (List.range (s.player who).hand.length).flatMap (fun i => [.hand i false, .hand i true]) ++
     (List.range (s.player who).grave.length).flatMap (fun i => [.gy i false, .gy i true]) ++
     s.fusionTargets who ++ s.ritualTargets who ++ s.refillTargets who
 
-/-- `who` 的效果 `e` 现在有可以选的卡吗（检索、从卡组、手卡或墓地特殊召唤、融合召唤、仪式召唤以外的效果：没有） -/
+/-- 天使的施舍（`Effect.drawDiscard n m`）可能的选法：抽卡之后的手卡里 `m` 张（手卡不够的话全部）的每一种组合
+（编号从小到大）；卡组不足 `n` 张时没有（不丢弃）。别的效果没有 -/
+def State.discardTargets (s : State) (who : Side) : Effect → List Target
+  | .drawDiscard n m =>
+    let p := s.player who
+    if n ≤ p.deck.length then
+      (combos (min m (p.hand.length + n)) (List.range (p.hand.length + n))).map .discard
+    else []
+  | _ => []
+
+/-- 结算时 `who` 的效果 `e` 可能选的卡：`State.baseTargets`，以及天使的施舍丢弃的选法（只有 `e` 是它的时候） -/
+def State.choiceTargets (s : State) (who : Side) (e : Effect) : List Target :=
+  s.baseTargets who ++ s.discardTargets who e
+
+/-- `who` 的效果 `e` 现在有可以选的卡吗（检索、从卡组、手卡或墓地特殊召唤、融合召唤、仪式召唤、
+金满之壶、天使的施舍以外的效果：没有） -/
 def State.canChoose (s : State) (who : Side) (e : Effect) : Bool :=
-  (s.choiceTargets who).any fun t => (s.choiceRef who e (some t)).isSome
+  (s.choiceTargets who e).any fun t => (s.choiceRef who e (some t)).isSome
 
 /-! ## 连锁的结算 -/
 
@@ -1469,8 +1509,8 @@ def State.targetInRange (s : State) : Option Target → Bool
     match (s.player side).monsters[i]? with
     | some m => m.takeZones.contains z
     | none => false
-  | some (.deck _ _) | some (.hand _ _) | some (.gy _ _) | some (.fusion ..) | some (.ritual ..) | some (.refill ..) =>
-    false
+  | some (.deck _ _) | some (.hand _ _) | some (.gy _ _) | some (.fusion ..) | some (.ritual ..) | some (.refill ..)
+  | some (.discard _) => false
 
 /-- 攻击的怪兽（对方是 `who` 的对手） -/
 def State.attackerRef (s : State) (who : Side) : Option (Option Ref) :=
@@ -1600,6 +1640,16 @@ def State.refFor (s : State) (who : Side) : Effect → Option Target → Option 
       else none
     | none => none
   | .tokens t n opp, none => if s.tokensOk who t n opp then some none else none
+  | .drawDiscard n _, none => if n ≤ (s.player who).deck.length then some none else none
+  | .draws mine opp _, none =>
+    if mine ≤ (s.player who).deck.length && opp ≤ (s.player who.other).deck.length then some none else none
+  -- 手札抹杀：这张卡已经离开手卡（`Effect.costFirst`）；双方手卡合计至少 1 张，自己卡组至少有自己手卡的张数
+  -- （ygopro：`(h1+h2>0) and (Duel.IsPlayerCanDraw(tp,h1) or h1==0)`）
+  | .handReset none, none =>
+    let h := (s.player who).hand.length
+    if 0 < h + (s.player who.other).hand.length && h ≤ (s.player who).deck.length then some none else none
+  -- 变形壶（反转，必发）：总能发动
+  | .handReset (some _), none => some none
   | .negateSummon f _, none =>
     match s.window, s.chain with
     -- 召唤之际：那次召唤里有满足条件的怪兽（混沌落穴：光·暗属性）
@@ -1679,6 +1729,9 @@ def Player.payFor (p : Player) (fromHand : Bool) (i : Nat) (c : Card) (d : List 
 /-- 先支付代价、再选对象的效果（「丢弃……，然后以……为对象」：从墓地加入手卡的 `Effect.recover`） -/
 def Effect.costFirst : Effect → Bool
   | .recover _ => true
+  -- 手札抹杀：数自己的手卡时不算这张卡（ygopro：`if e:GetHandler():IsLocation(LOCATION_HAND) then h1=h1-1`），
+  -- 所以也在卡离开手卡之后再看能不能发动
+  | .handReset none => true
   | _ => false
 
 /-- 有优先权的一方发动卡 `c`：卡离开原来的位置、支付代价（解放怪兽的话，解放的怪兽已经送去墓地了）之后的局面 -/

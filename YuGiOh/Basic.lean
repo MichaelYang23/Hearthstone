@@ -113,7 +113,8 @@
   召唤师的技艺）、系列（E-紧急呼唤：「元素英雄」怪兽；卡通目录：「卡通」卡，包括魔法陷阱卡；
   系列按卡牌数据记在 `Card.series` 里，怪兽到了场上也带着），卡的种类（`CardSort`：怪兽卡、某种魔法卡、
   某种陷阱卡、魔法陷阱卡、哪种都行；星球改造：场地魔法；虹之桥梁：「宝玉」魔法陷阱卡），
-  「除了……以外」的卡名（子狸 当当：除了「子狸 当当」以外的 2 星兽族怪兽）；
+  「除了……以外」的卡名（子狸 当当：除了「子狸 当当」以外的 2 星兽族怪兽）。
+  天使的施舍丢弃的卡也在结算时选（`Target.discard`）：先抽卡，再从**抽卡之后**的手卡里选（抽到的卡排在原来的手卡后面）；
 * **额外卡组**（`Player.extra`）的怪兽（`MonsterSpec.extra`，召唤条件是 `ExtraKind`）不能通常召唤：
   * **融合召唤**：融合魔法（`Effect.fusion`：融合、瞬间融合）结算时从额外卡组选一只融合怪兽，
     把它写着的素材（一张对一个地满足各个条件，见 `matchMats`）从手卡和自己场上（里侧表示的也可以；
@@ -187,7 +188,8 @@
 * 伤害步骤里只能发动「伤害计算时」的效果和反击陷阱（真实游戏里还可以发动改变攻击力、守备力的效果）。
 * 连锁结算途中特殊召唤的怪兽不开启响应窗口（这一阶段没有响应特殊召唤的卡）。
 * 「死者苏生」特殊召唤的怪兽总是攻击表示。
-* 不能抽卡的时候就不抽（不会因为卡组没有卡而输）。
+* 不能抽卡的时候就不抽，效果让玩家抽的卡比卡组的卡多的话抽完为止（不会因为卡组没有卡而输；ygopro 里这样的玩家
+  输掉决斗）。手札抹杀这样要抽很多张的卡，发动时自己卡组要够（和 ygopro 一样），对手卡组不够的话对手只是抽完为止。
 * 局面是公开信息：里侧表示的卡、对手的手牌和双方卡组的顺序都写在局面里。
 * 错过时点只看上面列出的那几种「之后又发生了别的事」；一个效果结算时只有「破坏，然后给与伤害」算两件事，
   其他效果（比如雷击破坏所有怪兽）结算时发生的事都算同时发生。
@@ -655,6 +657,16 @@ inductive Effect where
   结算时再看一次，不满足的话一只都不特殊召唤。衍生物离场时消失（`State.toGrave`、`State.toHand`），
   不能成为超量素材，不能变成里侧表示。会让局面「变大」（`Effect.safe`） -/
   | tokens (t : TokenSpec) (n : Nat) (opp : Bool := false)
+  /-- 自己从卡组抽 `n` 张，然后丢弃 `m` 张手卡（结算时选，可以选刚抽到的卡）。天使的施舍（3, 2）。
+  卡组不足 `n` 张时不能发动；结算时抽到的不足 `n` 张的话不丢弃（ygopro：`Duel.Draw(p,d,REASON_EFFECT)==3` 才丢弃） -/
+  | drawDiscard (n m : Nat)
+  /-- 自己从卡组抽 `mine` 张，对方从卡组抽 `opp` 张；自己抽到了卡的话，之后对方基本分回复 `gain`。
+  成金哥布林（1, 0, 1000）、强欲的赠物（0, 2, 0）。抽卡的一方卡组不足那么多张时不能发动 -/
+  | draws (mine opp gain : Nat)
+  /-- 双方丢弃全部手卡，然后各自从卡组抽丢弃的张数（`n = some k` 时各自抽 `k` 张）。
+  手札抹杀（发动时双方手卡合计至少 1 张、自己卡组至少有自己手卡的张数；这张卡已经离开手卡，不算）、
+  变形壶（反转，各自抽 5 张）。卡组不够的话抽完为止（不会因为卡组没有卡而输） -/
+  | handReset (n : Option Nat)
   deriving Repr, DecidableEq
 
 /-- 结算时不会让局面「变大」的效果（见 `TurnBound.lean`）：除了把怪兽变回里侧表示（月之书：反转效果又能诱发了）、
@@ -720,6 +732,8 @@ inductive TrigEffect where
   | positions (mine opp : Bool) (p : PosMap)
   /-- 以 1 只怪兽为对象改变表示形式（`Effect.repos`）。巴尔萨斯异虫、侍刀男爵 -/
   | repos (mine opp : Bool) (p : PosMap)
+  /-- 双方丢弃全部手卡，然后各自抽卡（`Effect.handReset`）。变形壶（反转，各自抽 5 张） -/
+  | handReset (n : Option Nat)
   deriving Repr, DecidableEq
 
 def TrigEffect.toEffect : TrigEffect → Effect
@@ -735,6 +749,7 @@ def TrigEffect.toEffect : TrigEffect → Effect
   | .control f => .control f
   | .positions a b p => .positions a b p
   | .repos a b p => .repos a b p
+  | .handReset n => .handReset n
 
 /-- 结算时不会让局面「变大」的诱发效果（和 `Effect.safe` 一样）：除了可以从墓地特殊召唤的以外都是。
 不是这样的诱发效果只在通常召唤成功时诱发（`TrigAbility.ok`），起动效果不能是这样的效果（`IgnAbility.ok`） -/
@@ -1282,6 +1297,8 @@ inductive Ref where
   | gy (idx : Nat) (card : Card) (defense : Bool)
   /-- 金满之壶回到卡组的卡：自己墓地的第 `gy` 这几张和额外卡组里表侧表示的第 `ups` 这几张。结算时才选，选好之后马上处理 -/
   | refill (gy ups : List Nat)
+  /-- 天使的施舍丢弃的手卡：抽卡之后的第 `hand` 这几张。结算时才选，选好之后马上处理 -/
+  | discard (hand : List Nat)
   /-- 得到编号为 `id` 的怪兽的控制权，放在 `zone`（`Effect.control`） -/
   | take (id : Nat) (zone : Zone)
   deriving Repr, DecidableEq
@@ -1382,6 +1399,9 @@ inductive Target where
   /-- 金满之壶回到卡组的卡：自己墓地的第 `gy` 这几张和额外卡组里表侧表示的第 `ups` 这几张（编号从小到大）；
   只在结算时选卡用 -/
   | refill (gy ups : List Nat)
+  /-- 天使的施舍丢弃的手卡：抽卡之后的第 `hand` 这几张手卡（编号从小到大；抽到的卡排在原来的手卡后面）；
+  只在结算时选卡用 -/
+  | discard (hand : List Nat)
   /-- `side` 一方怪兽区的第 `idx` 只怪兽，得到控制权之后放在自己的 `zone`（连接怪兽选主要怪兽区的一格 `.col c`，
   其他怪兽是 `.main`；`Effect.control`） -/
   | take (side : Side) (idx : Nat) (zone : Zone)

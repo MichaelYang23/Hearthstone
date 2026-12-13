@@ -188,11 +188,17 @@ def State.activations (s : State) : List Action :=
         Action.activateSet i dt.2 dt.1) ++
     s.quicks
 
+/-- 连锁上最后一环的效果（连锁结算停下来时，就是等着选卡的那一环；没有连锁时随便取一个） -/
+def State.headEffect (s : State) : Effect :=
+  match s.chain with
+  | l :: _ => l.effect
+  | [] => .nothing
+
 /-- 现在行动的一方所有「形式良好」的动作：连锁结算停下来时，是选卡组、手卡里的哪一张（或者不选）；
 有诱发了的效果时，是发动其中的某一个（各种对象），或者不发动排在最前面的那一个 -/
 def State.candidates (s : State) : List Action :=
   match s.resolving with
-  | some _ => (none :: (s.choiceTargets s.actor).map some).map Action.choose
+  | some _ => (none :: (s.choiceTargets s.actor s.headEffect).map some).map Action.choose
   | none =>
     match s.pending with
     | p :: ps => .pass :: (List.range (p :: ps).length).flatMap fun k => s.targetChoices.map (Action.trigger k)
@@ -430,6 +436,7 @@ theorem State.mem_targetChoices {s : State} {t : Option Target} (h : s.targetInR
     | fusion i hs fs d z => simp [State.targetInRange] at h
     | ritual i hs fs d => simp [State.targetInRange] at h
     | refill gs us => simp [State.targetInRange] at h
+    | discard hs => simp [State.targetInRange] at h
 
 theorem State.pendStep_mem {s x : State} {p : Pend} {ps : List Pend} {a : Action}
     (h : s.pendStep p ps a = some x) :
@@ -520,8 +527,16 @@ theorem State.mem_refillTargets {s : State} {who : Side} {gs us : List Nat}
   rw [show 3 - gs.length = us.length by omega]
   exact hu1
 
+theorem State.mem_discardTargets {s : State} {who : Side} {n m : Nat} {hs : List Nat}
+    (hok : (s.player who).discardOk n m hs = true) : Target.discard hs ∈ s.discardTargets who (.drawDiscard n m) := by
+  simp only [Player.discardOk, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hok
+  obtain ⟨⟨⟨hd, hinc⟩, hall⟩, hlen⟩ := hok
+  obtain ⟨h1, -⟩ := mem_combos_range hinc hall
+  simp only [State.discardTargets, hd, ↓reduceIte, List.mem_map]
+  exact ⟨hs, hlen ▸ h1, rfl⟩
+
 theorem State.mem_choiceTargets {s : State} {who : Side} {e : Effect} {t : Option Target} {r : Ref}
-    (h : s.choiceRef who e t = some r) : ∃ x, t = some x ∧ x ∈ s.choiceTargets who := by
+    (h : s.choiceRef who e t = some r) : ∃ x, t = some x ∧ x ∈ s.choiceTargets who e := by
   unfold State.choiceRef at h
   split at h
   · rename_i src f pos i d
@@ -531,8 +546,8 @@ theorem State.mem_choiceTargets {s : State} {who : Side} {e : Effect} {t : Optio
       cases hc : (s.player who).deck[i]? with
       | none => simp [hc] at h
       | some c =>
-        refine ⟨_, rfl, ?_⟩
-        simp only [State.choiceTargets, List.mem_append, List.mem_flatMap, List.mem_range]
+        refine ⟨_, rfl, List.mem_append_left _ ?_⟩
+        simp only [State.baseTargets, List.mem_append, List.mem_flatMap, List.mem_range]
         exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inl ⟨i, lt_length_of_getElem? hc, by cases d <;> simp⟩))))
     · contradiction
   · rename_i src f pos i d
@@ -542,8 +557,8 @@ theorem State.mem_choiceTargets {s : State} {who : Side} {e : Effect} {t : Optio
       cases hc : (s.player who).hand[i]? with
       | none => simp [hc] at h
       | some c =>
-        refine ⟨_, rfl, ?_⟩
-        simp only [State.choiceTargets, List.mem_append, List.mem_flatMap, List.mem_range]
+        refine ⟨_, rfl, List.mem_append_left _ ?_⟩
+        simp only [State.baseTargets, List.mem_append, List.mem_flatMap, List.mem_range]
         exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inr ⟨i, lt_length_of_getElem? hc, by cases d <;> simp⟩))))
     · contradiction
   · rename_i src f pos i d
@@ -552,46 +567,51 @@ theorem State.mem_choiceTargets {s : State} {who : Side} {e : Effect} {t : Optio
       cases hc : (s.player who).grave[i]? with
       | none => simp [hc] at h
       | some c =>
-        refine ⟨_, rfl, ?_⟩
-        simp only [State.choiceTargets, List.mem_append, List.mem_flatMap, List.mem_range]
+        refine ⟨_, rfl, List.mem_append_left _ ?_⟩
+        simp only [State.baseTargets, List.mem_append, List.mem_flatMap, List.mem_range]
         exact Or.inl (Or.inl (Or.inl (Or.inr ⟨i, lt_length_of_getElem? hc, by cases d <;> simp⟩)))
     · contradiction
   · rename_i f _ _ i
     cases hc : (s.player who).deck[i]? with
     | none => simp [hc] at h
     | some c =>
-      refine ⟨_, rfl, ?_⟩
-      simp only [State.choiceTargets, List.mem_append, List.mem_flatMap, List.mem_range]
+      refine ⟨_, rfl, List.mem_append_left _ ?_⟩
+      simp only [State.baseTargets, List.mem_append, List.mem_flatMap, List.mem_range]
       exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inl ⟨i, lt_length_of_getElem? hc, by simp⟩))))
   · rename_i f _ g i
     split at h
     · cases hc : (s.player who).grave[i]? with
       | none => simp [hc] at h
       | some c =>
-        refine ⟨_, rfl, ?_⟩
-        simp only [State.choiceTargets, List.mem_append, List.mem_flatMap, List.mem_range]
+        refine ⟨_, rfl, List.mem_append_left _ ?_⟩
+        simp only [State.baseTargets, List.mem_append, List.mem_flatMap, List.mem_range]
         exact Or.inl (Or.inl (Or.inl (Or.inr ⟨i, lt_length_of_getElem? hc, by simp⟩)))
     · contradiction
   · rename_i f hh i hs fs d z
     split at h
     · rename_i hok
-      exact ⟨_, rfl, List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ (State.mem_fusionTargets d hok)))⟩
+      exact ⟨_, rfl, List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ (State.mem_fusionTargets d hok))))⟩
     · contradiction
   · rename_i f e i hs fs d
     split at h
     · rename_i hok
-      exact ⟨_, rfl, List.mem_append_left _ (List.mem_append_right _ (State.mem_ritualTargets d hok))⟩
+      exact ⟨_, rfl, List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ (State.mem_ritualTargets d hok)))⟩
     · contradiction
   · rename_i gs us
     split at h
     · rename_i hok
-      refine ⟨_, rfl, List.mem_append_right _ (State.mem_refillTargets hok)⟩
+      refine ⟨_, rfl, List.mem_append_left _ (List.mem_append_right _ (State.mem_refillTargets hok))⟩
+    · contradiction
+  · rename_i n m hs
+    split at h
+    · rename_i hok
+      exact ⟨_, rfl, List.mem_append_right _ (State.mem_discardTargets hok)⟩
     · contradiction
   · contradiction
 
 /-- 「这张卡的效果」的例外只动誓约，可以选的卡不变 -/
-theorem State.lift_choiceTargets (s : State) (l : Link) (w : Side) :
-    (s.lift l).choiceTargets w = s.choiceTargets w := by
+theorem State.lift_choiceTargets (s : State) (l : Link) (w : Side) (e : Effect) :
+    (s.lift l).choiceTargets w e = s.choiceTargets w e := by
   unfold State.lift
   split
   · cases l.who <;> cases w <;> rfl
@@ -599,7 +619,7 @@ theorem State.lift_choiceTargets (s : State) (l : Link) (w : Side) :
 
 theorem State.chooseStep_mem {s x : State} {neg : List Nat} {t : Option Target}
     (hr : s.resolving.isSome = true) (h : s.chooseStep neg t = some x) :
-    Action.choose t ∈ (none :: (s.choiceTargets s.actor).map some).map Action.choose := by
+    Action.choose t ∈ (none :: (s.choiceTargets s.actor s.headEffect).map some).map Action.choose := by
   unfold State.chooseStep at h
   split at h
   · rename_i l ls hch
@@ -615,7 +635,8 @@ theorem State.chooseStep_mem {s x : State} {neg : List Nat} {t : Option Target}
       · rename_i r hcr
         obtain ⟨y, rfl, hy⟩ := State.mem_choiceTargets hcr
         rw [State.lift_choiceTargets] at hy
-        rw [ha]
+        have he : s.headEffect = l.effect := by simp [State.headEffect, hch]
+        rw [ha, he]
         exact List.mem_map.2 ⟨some y, List.mem_cons_of_mem _ (List.mem_map.2 ⟨y, hy, rfl⟩), rfl⟩
       · split at hl
         · rename_i hn
