@@ -442,8 +442,14 @@ KEYWORD_SENTENCES = {
     "This card can make a second attack during each Battle Phase.": "doubleAttack",
     "This card can attack twice during each Battle Phase.": "doubleAttack",
     "This card can attack twice during the same Battle Phase.": "doubleAttack",
+    # `MonsterSpec.noBattleDamage` (`Monster.battleDamage`): the controller of this card takes no battle damage from
+    # the battles it is in (ygopro `EFFECT_AVOID_BATTLE_DAMAGE` with value 1). Amazoness Fighter, Fortress Warrior.
+    "You take no battle damage from attacks involving this card.": "noBattleDamage",
+    "You take no battle damage from battles involving this card.": "noBattleDamage",
+    "You take no Battle Damage from battles involving this card.": "noBattleDamage",
 }
-KEYWORD_ZH = {"piercing": "贯穿", "directAttack": "直接攻击", "doubleAttack": "两次攻击"}
+KEYWORD_ZH = {"piercing": "贯穿", "directAttack": "直接攻击", "doubleAttack": "两次攻击",
+              "noBattleDamage": "这张卡进行的战斗中自己不受战斗伤害"}
 
 # Normal and Quick-Play Spells qualify only if their whole English text matches one of these
 # templates; the second item gives the `Effect` (see YuGiOh/Basic.lean).
@@ -1608,13 +1614,64 @@ def boost_filter(who: str, **extra: str) -> str:
     return lean_filter(who or None, **extra)
 
 
+# "Cannot be destroyed by battle with a monster that has 1900 or more ATK." and the like: this card's own
+# `MonsterSpec.battleProof` (`BattleProof`; see `State.battleGuard` in YuGiOh/Rules.lean). Each pattern gives the
+# fields: `minAtk` (Obnoxious Celtic Guard, Sonic Chick: ygopro `EFFECT_INDESTRUCTABLE_BATTLE` whose value checks the
+# ATK of the monster it battles), `times` ("The first time ... each turn", "Once/Twice per turn": ygopro
+# `EFFECT_INDESTRUCTABLE_COUNT` with a count limit; Gyroid, Shield Wing), `pos` (Gogogo Golem's "this Defense Position
+# card"), `noHand` (Reborn Zombie).
+BATTLE_PROOF_RE = [
+    (r"(?:This card c|C)annot be destroyed by battle\.", lambda m: {}),
+    (r"(?:This card c|C)annot be destroyed by battle with a monster that has (\d+) or more ATK\.",
+     lambda m: {"minAtk": f"some {m[1]}"}),
+    (r"The first time this (?:(Attack|Defense) Position )?card would be destroyed by battle each turn, "
+     r"it is not destroyed\.", lambda m: {"times": "some 1", **({"pos": f"some .{m[1].lower()}"} if m[1] else {})}),
+    (r"(Once|Twice) per turn, this (?:(Attack|Defense) Position )?card cannot be destroyed by battle\.",
+     lambda m: {"times": f"some {1 if m[1] == 'Once' else 2}", **({"pos": f"some .{m[2].lower()}"} if m[2] else {})}),
+    (r"This (Attack|Defense) Position card cannot be destroyed by battle\.",
+     lambda m: {"pos": f"some .{m[1].lower()}"}),
+    (r"While you have no cards in your hand and this card is in Attack Position, it cannot be destroyed by battle\.",
+     lambda m: {"pos": "some .attack", "noHand": "true"}),
+]
+
+# '"Amazoness" monsters you control cannot be destroyed by battle.', "Other Beast, Beast-Warrior, and Winged
+# Beast-Type monsters you control cannot be destroyed by battle." (`MonsterSpec.shields`, `Shield`: ygopro
+# `EFFECT_INDESTRUCTABLE_BATTLE` of a field effect on the monsters you control; "Other" leaves out this card).
+SHIELD_RE = (rf"(Other )?((?:{ATTR_RE} )?(?:{RACES_OR_RE})?(?: ?\"[^\"]+\")?) ?monsters you control "
+             r"cannot be destroyed by battle\.")
+
+
+def battle_of(sent: str) -> str | None:
+    """`battleProof := some { ... }` of a sentence matched with BATTLE_PROOF_RE, or `shields := [...]` of SHIELD_RE."""
+    for pat, fields in BATTLE_PROOF_RE:
+        m = re.fullmatch(pat, sent)
+        if not m:
+            continue
+        fs = fields(m)
+        k = "battleProof := some {" + (" " + ", ".join(f"{x} := {v}" for x, v in fs.items()) + " }" if fs else "}")
+        conds = ([f"和攻击力 {fs['minAtk'].removeprefix('some ')} 以上的怪兽战斗"] if "minAtk" in fs else []) + \
+            (["自己没有手卡"] if "noHand" in fs else []) + \
+            ([f"这张卡{'攻击' if fs['pos'] == 'some .attack' else '守备'}表示"] if "pos" in fs else [])
+        KEYWORD_ZH_DYN[k] = ("、".join(conds) + "时" if conds else "") + \
+            (f"每回合 {fs['times'].removeprefix('some ')} 次" if "times" in fs else "") + "不会被战斗破坏"
+        return k
+    m = re.fullmatch(SHIELD_RE, sent)
+    if m and m[2].strip():
+        f = boost_filter(m[2], side="some .mine")
+        k = f"shields := [{{ f := {f}" + (", other := true" if m[1] else "") + " }]"
+        KEYWORD_ZH_DYN[k] = f"自己场上{'这张卡以外的' if m[1] else ''}表侧表示的 `{f}` 怪兽不会被战斗破坏"
+        return k
+    return None
+
+
 def keyword_of(sent: str) -> str | None:
     """The `MonsterSpec` field of an ability sentence: a name in KEYWORD_SENTENCES (a `Bool` field), `atkPer := ...`
-    for ATK_PER_RE or `boosts := ...` for BOOST_CLAUSE; None for any other sentence."""
+    for ATK_PER_RE, `boosts := ...` for BOOST_CLAUSE, `battleProof := ...` or `shields := ...` (`battle_of`); None for
+    any other sentence."""
     if sent in KEYWORD_SENTENCES:
         return KEYWORD_SENTENCES[sent]
     try:
-        return atk_per_of(sent) or boosts_of(sent)
+        return atk_per_of(sent) or boosts_of(sent) or battle_of(sent)
     except Unsupported:
         return None
 
@@ -1792,7 +1849,12 @@ def classify_monster(c: dict) -> tuple[list[str], tuple[str, str] | None, dict |
         sents = sentences(text)
         kws = [keyword_of(x) for x in sents]
         if not hard and (sents or proc) and all(kws):
-            return merge_boosts(sorted(set(kws))) + ([proc] if proc else []), None, None, None, None
+            kws = merge_boosts(sorted(set(kws)))
+            # One field each (two `battleProof` sentences would not make one `MonsterSpec`).
+            names = [k.split(" := ")[0] for k in kws]
+            if len(names) != len(set(names)):
+                return None
+            return kws + ([proc] if proc else []), None, None, None, None
     return None
 
 
@@ -2233,7 +2295,9 @@ def render_lean(header: dict, monsters: list, extras: list, spells: list, traps:
         "只收录这一阶段的模型（`Basic.lean`）能**精确**表示的卡：",
         "",
         f"* 通常怪兽（灵摆怪兽只收录没有灵摆效果的）：{normal} 张；",
-        f"* 效果只有贯穿、直接攻击、两次攻击、按张数上升攻击力（`StatPer`，破坏之剑士、机械王）、给场上的怪兽加减攻击力（`Boost`，总剑司令 加特姆士、超级流星）、召唤规则的特殊召唤（`Proc`，电子龙、"
+        f"* 效果只有贯穿、直接攻击、两次攻击、按张数上升攻击力（`StatPer`，破坏之剑士、机械王）、给场上的怪兽加减攻击力（`Boost`，总剑司令 加特姆士、超级流星）、"
+        f"不会被战斗破坏（`BattleProof`，翻弄敌人的精灵剑士、旋翼机人；`Shield`，亚马逊女王）、这张卡进行的战斗中不受战斗伤害"
+        f"（重型战士）、召唤规则的特殊召唤（`Proc`，电子龙、"
         f"诡术师）这几种能力的效果怪兽：{keyword} 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；",
         f"* 手坑（效果是从手卡丢弃发动的一个诱发即时效果）：{hand} 张；",
         f"* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：{trigs} 张（反转效果、召唤成功时、"
@@ -2355,7 +2419,8 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
          "灵摆怪兽只收录没有灵摆效果的（刻度、发动到灵摆区和灵摆召唤建模了，灵摆效果还没有）"),
         ("效果怪兽", len(keyword) + len(hand) + len(trigs) + len(igns) + len(quicks),
          kinds["Effect Monster (main deck)"],
-         "效果文本的每一句都是贯穿 / 直接攻击 / 两次攻击 / 按张数上升攻击力 / 给场上的怪兽加减攻击力 / 召唤规则的特殊召唤的固定写法，"
+         "效果文本的每一句都是贯穿 / 直接攻击 / 两次攻击 / 按张数上升攻击力 / 给场上的怪兽加减攻击力 / 不会被战斗破坏 / "
+         "不受战斗伤害 / 召唤规则的特殊召唤的固定写法，"
          "或者整段符合一个手坑、诱发效果、起动效果、诱发即时效果的模板"),
         ("额外卡组的怪兽", len(extras), sum(kinds[f"{k} Monster"] for k in EXTRA),
          "不含灵摆怪兽；第一行的素材符合一个模板（融合：卡名、系列、种族、属性、攻击力 / 守备力的上限、通常怪兽；"

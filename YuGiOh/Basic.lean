@@ -843,6 +843,25 @@ structure Boost where
   atkDown : Nat := 0
   deriving Repr, DecidableEq
 
+/-- 怪兽自己的「不会被战斗破坏」（`MonsterSpec.battleProof`，`State.battleGuard`），这张卡表侧表示时才有：
+`minAtk` 是只在和攻击力 `minAtk` 以上的怪兽战斗时（翻弄敌人的精灵剑士、小走鹃：1900）；
+`times` 是每回合只有 `times` 次（`Monster.proofUsed` 记着这回合已经用了几次；旋翼机人、暗黑共鸣者 1 次，盾翼怪鸟 2 次）；
+`pos` 是只在这个表示形式时（隆隆隆石人只在守备表示）；`noHand` 是只在自己没有手卡时（再生僵尸） -/
+structure BattleProof where
+  minAtk : Option Nat := none
+  times : Option Nat := none
+  pos : Option Position := none
+  noHand : Bool := false
+  deriving Repr, DecidableEq
+
+/-- 怪兽的持续效果：这只怪兽表侧表示在场上时，满足 `f` 的表侧表示怪兽不会被战斗破坏
+（`f.side` 相对于这只怪兽的控制者；`other` 为真时不包括这只怪兽自己）。
+亚马逊女王（自己场上的「亚马逊」怪兽，也包括自己）、武神器-足（自己场上的其他兽族·兽战士族·鸟兽族怪兽） -/
+structure Shield where
+  f : MonsterFilter
+  other : Bool := false
+  deriving Repr, DecidableEq
+
 /-- 怪兽卡的数值和能力 -/
 structure MonsterSpec where
   /-- 等级 -/
@@ -863,6 +882,13 @@ structure MonsterSpec where
   atkPer : Option StatPer := none
   /-- 怪兽的持续效果：场上满足条件的怪兽攻击力上升·下降（`Boost`，`State.boost`）。总剑司令 加特姆士、超级流星 -/
   boosts : List Boost := []
+  /-- 「这张卡不会被战斗破坏」（`BattleProof`，`State.battleGuard`）。翻弄敌人的精灵剑士、旋翼机人、盾翼怪鸟、再生僵尸 -/
+  battleProof : Option BattleProof := none
+  /-- 怪兽的持续效果：场上满足条件的怪兽不会被战斗破坏（`Shield`，`State.shielded`）。亚马逊女王 -/
+  shields : List Shield := []
+  /-- 「这张卡进行的战斗中自己不受战斗伤害」：这只怪兽进行战斗的伤害计算时，它的控制者受到的战斗伤害是 0
+  （`Monster.battleDamage`）。重型战士、亚马逊格斗战士 -/
+  noBattleDamage : Bool := false
   /-- 手坑：在手卡里、满足时点时，丢弃这张卡发动的效果（速度 2）。栗子球、速攻稻草人、D.D.乌鸦（`Trigger.free`） -/
   handTrap : Option (Trigger × Effect) := none
   /-- 诱发效果。杀人番茄、食人虫、三眼怪 -/
@@ -969,6 +995,9 @@ structure Monster where
   /-- 直到回合结束的守备力上升、下降（盾矛） -/
   defBonus : Nat := 0
   defLoss : Nat := 0
+  /-- 「每回合 n 次不会被战斗破坏」（`BattleProof.times`）这回合已经用了几次。变成里侧表示时归零
+  （和 ygopro 一样：里侧表示时次数限制重新计算） -/
+  proofUsed : Nat := 0
   /-- 这回合已经宣言攻击的次数 -/
   attacks : Nat := 0
   /-- 这回合召唤、盖放或特殊召唤的：不能手动改变表示形式 -/

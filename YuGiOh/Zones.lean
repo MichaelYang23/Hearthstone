@@ -376,12 +376,15 @@ theorem State.ZonesOk.hurt {s : State} {side : Side} {b : Attack} {n : Nat} (h :
   · exact h
   · exact State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h
 
-theorem State.ZonesOk.battleDestroy {s : State} {side : Side} {id : Nat} (h : s.ZonesOk) :
-    (s.battleDestroy side id).ZonesOk := by
+theorem State.ZonesOk.battleDestroy {s : State} {side : Side} {id foe : Nat} (h : s.ZonesOk) :
+    (s.battleDestroy side id foe).ZonesOk := by
   unfold State.battleDestroy
   split
   · exact h
-  · exact State.ZonesOk.removeMonsters (State.ZonesOk.updateMonster (fun _ => rfl) h)
+  · split
+    · exact h
+    · exact State.ZonesOk.updateMonster (fun _ => rfl) h
+    · exact State.ZonesOk.removeMonsters (State.ZonesOk.updateMonster (fun _ => rfl) h)
 
 theorem State.ZonesOk.finishLink {s : State} {l : Link} (h : s.ZonesOk) : (s.finishLink l).ZonesOk := by
   unfold State.finishLink

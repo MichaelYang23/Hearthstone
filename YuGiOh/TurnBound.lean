@@ -294,6 +294,8 @@ theorem Monster.reserve_le (m : Monster) : m.reserve ≤ 4 := by
     ({ m with defBonus := n } : Monster).reserve = m.reserve := rfl
 @[simp] theorem Monster.reserve_defLoss (m : Monster) (n : Nat) :
     ({ m with defLoss := n } : Monster).reserve = m.reserve := rfl
+@[simp] theorem Monster.reserve_proofUsed (m : Monster) (n : Nat) :
+    ({ m with proofUsed := n } : Monster).reserve = m.reserve := rfl
 @[simp] theorem Monster.reserve_byBattle (m : Monster) (b : Bool) :
     ({ m with byBattle := b } : Monster).reserve = m.reserve := rfl
 
@@ -311,6 +313,8 @@ theorem Monster.onceReserve_le (m : Monster) : m.onceReserve ≤ 4 := by
     ({ m with defBonus := n } : Monster).onceReserve = m.onceReserve := rfl
 @[simp] theorem Monster.onceReserve_defLoss (m : Monster) (n : Nat) :
     ({ m with defLoss := n } : Monster).onceReserve = m.onceReserve := rfl
+@[simp] theorem Monster.onceReserve_proofUsed (m : Monster) (n : Nat) :
+    ({ m with proofUsed := n } : Monster).onceReserve = m.onceReserve := rfl
 @[simp] theorem Monster.onceReserve_byBattle (m : Monster) (b : Bool) :
     ({ m with byBattle := b } : Monster).onceReserve = m.onceReserve := rfl
 @[simp] theorem Monster.onceReserve_pos (m : Monster) (pos : Position) :
@@ -1052,13 +1056,16 @@ theorem State.hurt_core (s : State) (side : Side) (b : Attack) (n : Nat) :
   · rfl
   · exact State.modifyPlayer_core_eq _ _ _ (fun _ => rfl)
 
-theorem State.battleDestroy_core (s : State) (side : Side) (id : Nat) :
-    (s.battleDestroy side id).core ≤ s.core := by
+theorem State.battleDestroy_core (s : State) (side : Side) (id foe : Nat) :
+    (s.battleDestroy side id foe).core ≤ s.core := by
   unfold State.battleDestroy
   split
   · exact Nat.le_refl _
-  · exact Nat.le_trans (State.removeMonsters_core _ _ _ _)
-      (Nat.le_of_eq (State.updateMonster_core _ _ _ _ (fun _ => rfl)))
+  · split
+    · exact Nat.le_refl _
+    · exact Nat.le_of_eq (State.updateMonster_core _ _ _ _ (fun _ => rfl))
+    · exact Nat.le_trans (State.removeMonsters_core _ _ _ _)
+        (Nat.le_of_eq (State.updateMonster_core _ _ _ _ (fun _ => rfl)))
 
 /-- 翻开怪兽：反转效果诱发，用的是它留着的预算 -/
 theorem State.flipTo_core (s : State) (side : Side) (id : Nat) (pos : Position) (hp : pos ≠ .faceDown) :
@@ -1140,9 +1147,9 @@ theorem State.core_hurt {s : State} {side : Side} {b : Attack} {n k : Nat} (h : 
   rw [State.hurt_core]
   exact h
 
-theorem State.core_battleDestroy {s : State} {side : Side} {id k : Nat} (h : s.core ≤ k) :
-    (s.battleDestroy side id).core ≤ k :=
-  Nat.le_trans (State.battleDestroy_core _ _ _) h
+theorem State.core_battleDestroy {s : State} {side : Side} {id foe k : Nat} (h : s.core ≤ k) :
+    (s.battleDestroy side id foe).core ≤ k :=
+  Nat.le_trans (State.battleDestroy_core _ _ _ _) h
 
 /-- 错过时点：诱发了的效果变少 -/
 theorem State.missTiming_core (s : State) : s.missTiming.core ≤ s.core := by
@@ -1388,15 +1395,15 @@ theorem State.fusion_core (s : State) (who : Side) (f : CardFilter) (h : Bool) (
 
 /-- 变成里侧表示：反转效果又能诱发了，「1 回合 1 次」的起动效果又能发动了（新的卡），每一方最多 +8 -/
 theorem State.faceDown_pot (m : Monster) :
-    (if m.faceUp = true then ({ m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0, onceUsed := false } : Monster)
+    (if m.faceUp = true then ({ m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0, proofUsed := 0, onceUsed := false } : Monster)
       else m).pot ≤ m.pot + 8 := by
   split
-  · have := ({ m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0, onceUsed := false } : Monster).reserve_le
-    have := ({ m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0, onceUsed := false } : Monster).onceReserve_le
-    have h : ({ m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0, onceUsed := false } : Monster).pot =
+  · have := ({ m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0, proofUsed := 0, onceUsed := false } : Monster).reserve_le
+    have := ({ m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0, proofUsed := 0, onceUsed := false } : Monster).onceReserve_le
+    have h : ({ m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0, proofUsed := 0, onceUsed := false } : Monster).pot =
         4 + 5 * (m.spec.maxAttacks - m.attacks) + (if m.summoned || m.posChanged then 0 else 3) +
-          ({ m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0, onceUsed := false } : Monster).reserve +
-          ({ m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0, onceUsed := false } : Monster).onceReserve +
+          ({ m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0, proofUsed := 0, onceUsed := false } : Monster).reserve +
+          ({ m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0, proofUsed := 0, onceUsed := false } : Monster).onceReserve +
           4 * m.xyzMats.length := rfl
     rw [h]
     simp only [Monster.pot]
@@ -1799,12 +1806,15 @@ theorem State.wc_flipTo {t s : State} {side : Side} {id : Nat} {pos : Position} 
     · exact State.wc_updateMonster h
   · exact h
 
-theorem State.wc_battleDestroy {t s : State} {side : Side} {id : Nat} (h : t.SameWC s) :
-    (t.battleDestroy side id).SameWC s := by
+theorem State.wc_battleDestroy {t s : State} {side : Side} {id foe : Nat} (h : t.SameWC s) :
+    (t.battleDestroy side id foe).SameWC s := by
   unfold State.battleDestroy
   split
   · exact h
-  · exact State.wc_removeMonsters (State.wc_updateMonster h)
+  · split
+    · exact h
+    · exact State.wc_updateMonster h
+    · exact State.wc_removeMonsters (State.wc_updateMonster h)
 
 theorem State.fight_wc (s : State) (b : Attack) (a d : Monster) : (s.fight b a d).SameWC s := by
   unfold State.fight

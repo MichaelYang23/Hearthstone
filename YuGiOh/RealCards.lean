@@ -9,7 +9,7 @@ import YuGiOh.Basic
 只收录这一阶段的模型（`Basic.lean`）能**精确**表示的卡：
 
 * 通常怪兽（灵摆怪兽只收录没有灵摆效果的）：691 张；
-* 效果只有贯穿、直接攻击、两次攻击、按张数上升攻击力（`StatPer`，破坏之剑士、机械王）、给场上的怪兽加减攻击力（`Boost`，总剑司令 加特姆士、超级流星）、召唤规则的特殊召唤（`Proc`，电子龙、诡术师）这几种能力的效果怪兽：60 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
+* 效果只有贯穿、直接攻击、两次攻击、按张数上升攻击力（`StatPer`，破坏之剑士、机械王）、给场上的怪兽加减攻击力（`Boost`，总剑司令 加特姆士、超级流星）、不会被战斗破坏（`BattleProof`，翻弄敌人的精灵剑士、旋翼机人；`Shield`，亚马逊女王）、这张卡进行的战斗中不受战斗伤害（重型战士）、召唤规则的特殊召唤（`Proc`，电子龙、诡术师）这几种能力的效果怪兽：73 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
 * 手坑（效果是从手卡丢弃发动的一个诱发即时效果）：3 张；
 * 效果是一个诱发效果（`TrigAbility`）的效果怪兽：70 张（反转效果、召唤成功时、被战斗破坏时、从场上送去墓地时）；
 * 效果是一个起动效果（`IgnAbility`）的效果怪兽：24 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……）；
@@ -3639,6 +3639,14 @@ When an opponent's monster declares a direct attack (Quick Effect): You can disc
 def swiftScarecrow : Card :=
   { name := "速攻稻草人", kind := .monster { level := 1, atk := 0, dfn := 0, race := .machine, attr := .earth, handTrap := some ((.attack true), (.negateAttack true .none)) } }
 
+/-- 亚马逊格斗战士（Amazoness Fighter）· 地属性 · 战士族 · 4 星 · 攻 1500 / 守 1300 · 效果怪兽 · 密码 55821894 · 这张卡进行的战斗中自己不受战斗伤害
+
+这张卡进行战斗时，这张卡的控制者所受的战斗伤害为零。
+
+You take no battle damage from attacks involving this card. -/
+def amazonessFighter : Card :=
+  { name := "亚马逊格斗战士", kind := .monster { level := 4, atk := 1500, dfn := 1300, race := .warrior, attr := .earth, noBattleDamage := true }, series := ["Amazoness"] }
+
 /-- 亚马逊圣战士（Amazoness Paladin）· 地属性 · 战士族 · 4 星 · 攻 1700 / 守 300 · 效果怪兽 · 密码 47480070 · 自己场上每有 1 只 `{ series := some "Amazoness" }` 怪兽攻击力上升 100
 
 自己场上每存在1张名称中含有「亚马逊」的怪兽卡，这张卡的攻击力上升100点。
@@ -3646,6 +3654,14 @@ def swiftScarecrow : Card :=
 Gains 100 ATK for each "Amazoness" monster you control. -/
 def amazonessPaladin : Card :=
   { name := "亚马逊圣战士", kind := .monster { level := 4, atk := 1700, dfn := 300, race := .warrior, attr := .earth, atkPer := some { f := { series := some "Amazoness" }, n := 100, myField := true } }, series := ["Amazoness"] }
+
+/-- 亚马逊女王（Amazoness Queen）· 地属性 · 战士族 · 6 星 · 攻 2400 / 守 1800 · 效果怪兽 · 密码 15951532 · 自己场上表侧表示的 `{ series := some "Amazoness", side := some .mine }` 怪兽不会被战斗破坏
+
+①：只要这张卡在怪兽区域存在，自己的「亚马逊」怪兽不会被战斗破坏。
+
+"Amazoness" monsters you control cannot be destroyed by battle. -/
+def amazonessQueen : Card :=
+  { name := "亚马逊女王", kind := .monster { level := 6, atk := 2400, dfn := 1800, race := .warrior, attr := .earth, shields := [{ f := { series := some "Amazoness", side := some .mine } }] }, series := ["Amazoness"] }
 
 /-- 古代的齿车（Ancient Gear）· 地属性 · 机械族 · 2 星 · 攻 100 / 守 800 · 效果怪兽 · 密码 31557782 · 召唤规则的特殊召唤（自己场上有表侧表示的 `{ name := some "古代的齿车" }` 怪兽，只能表侧攻击表示）
 
@@ -3688,6 +3704,14 @@ def bitelon : Card :=
 If you control a "Blackwing" monster other than "Blackwing - Bora the Spear", you can Special Summon this card (from your hand). If this card attacks a Defense Position monster, inflict piercing battle damage to your opponent. -/
 def blackwingBoraTheSpear : Card :=
   { name := "黑羽-黑枪之布拉斯特", kind := .monster { level := 4, atk := 1700, dfn := 800, race := .wingedBeast, attr := .dark, piercing := true, proc := some { cond := .control { series := some "Blackwing", except := ["黑羽-黑枪之布拉斯特"] } 1 false } }, series := ["Blackwing"] }
+
+/-- 武神器-足（Bujingi Wolf）· 光属性 · 兽族 · 4 星 · 攻 1100 / 守 2000 · 效果怪兽 · 密码 32202803 · 自己场上这张卡以外的表侧表示的 `{ races := [.beast, .beastWarrior, .wingedBeast], side := some .mine }` 怪兽不会被战斗破坏
+
+只要这张卡在场上表侧表示存在，这张卡以外的自己场上的兽族·兽战士族·鸟兽族怪兽不会被战斗破坏。
+
+Other Beast, Beast-Warrior, and Winged Beast-Type monsters you control cannot be destroyed by battle. -/
+def bujingiWolf : Card :=
+  { name := "武神器-足", kind := .monster { level := 4, atk := 1100, dfn := 2000, race := .beast, attr := .light, shields := [{ f := { races := [.beast, .beastWarrior, .wingedBeast], side := some .mine }, other := true }] }, series := ["Bujin"] }
 
 /-- 破坏之剑士（Buster Blader）· 地属性 · 战士族 · 7 星 · 攻 2600 / 守 2300 · 效果怪兽 · 密码 78193831 · 对方场上·墓地每有 1 只 `{ races := [.dragon] }` 怪兽攻击力上升 500
 
@@ -3738,6 +3762,14 @@ If this card attacks a Defense Position monster, inflict piercing battle damage.
 def darkDriceratops : Card :=
   { name := "暗黑三角怪鸟龙", kind := .monster { level := 6, atk := 2400, dfn := 1500, race := .dinosaur, attr := .earth, piercing := true } }
 
+/-- 暗黑共鸣者（Dark Resonator）· 暗属性 · 恶魔族 · 3 星 · 攻 1300 / 守 300 · 调整 · 效果怪兽 · 密码 97021916 · 每回合 1 次不会被战斗破坏
+
+①：这张卡1回合只有1次不会被战斗破坏。
+
+The first time this card would be destroyed by battle each turn, it is not destroyed. -/
+def darkResonator : Card :=
+  { name := "暗黑共鸣者", kind := .monster { level := 3, atk := 1300, dfn := 300, race := .fiend, attr := .dark, battleProof := some { times := some 1 }, tuner := true }, series := ["Resonator"] }
+
 /-- 机甲忍者 地（Earth Armor Ninja）· 地属性 · 战士族 · 5 星 · 攻 1600 / 守 1200 · 效果怪兽 · 密码 22812068 · 召唤规则的特殊召唤（只有对方场上有怪兽）
 
 对方场上有怪兽存在，自己场上没有怪兽存在的场合，这张卡可以从手卡特殊召唤。
@@ -3778,6 +3810,14 @@ If your opponent controls more monsters than you do, you can Special Summon this
 def evilswarmMandragora : Card :=
   { name := "入魔曼德拉草", kind := .monster { level := 4, atk := 1550, dfn := 1450, race := .plant, attr := .dark, proc := some { cond := .oppMore 1 } }, series := ["lswarm"] }
 
+/-- 重型战士（Fortress Warrior）· 地属性 · 战士族 · 2 星 · 攻 600 / 守 1200 · 效果怪兽 · 密码 66288028 · 每回合 1 次不会被战斗破坏、这张卡进行的战斗中自己不受战斗伤害
+
+这张卡的战斗发生的对自己的战斗伤害变成0。这张卡1回合只有1次不会被战斗破坏。
+
+You take no battle damage from attacks involving this card. Once per turn, this card cannot be destroyed by battle. -/
+def fortressWarrior : Card :=
+  { name := "重型战士", kind := .monster { level := 2, atk := 600, dfn := 1200, race := .warrior, attr := .earth, battleProof := some { times := some 1 }, noBattleDamage := true }, series := ["Warrior"] }
+
 /-- 我我我书记（Gagaga Clerk）· 地属性 · 战士族 · 2 星 · 攻 400 / 守 800 · 效果怪兽 · 密码 44250812 · 召唤规则的特殊召唤（自己场上有表侧表示的 `{ series := some "Gagaga", except := ["我我我书记"] }` 怪兽）
 
 ①：自己场上有「我我我书记」以外的「我我我」怪兽存在的场合，这张卡可以从手卡特殊召唤。
@@ -3794,6 +3834,14 @@ All face-up "Genex" monsters you control gain 400 ATK. -/
 def genexTurbine : Card :=
   { name := "次世代涡轮机", kind := .monster { level := 4, atk := 1400, dfn := 1300, race := .machine, attr := .earth, boosts := [{ f := { series := some "Genex", side := some .mine }, atkUp := 400 }] }, series := ["Genex"] }
 
+/-- 隆隆隆石人（Gogogo Golem）· 地属性 · 岩石族 · 4 星 · 攻 1800 / 守 1500 · 效果怪兽 · 密码 62476815 · 这张卡守备表示时每回合 1 次不会被战斗破坏
+
+①：守备表示的这张卡1回合只有1次不会被战斗破坏。
+
+Once per turn, this Defense Position card cannot be destroyed by battle. -/
+def gogogoGolem : Card :=
+  { name := "隆隆隆石人", kind := .monster { level := 4, atk := 1800, dfn := 1500, race := .rock, attr := .earth, battleProof := some { times := some 1, pos := some .defense } }, series := ["Gogogo"] }
+
 /-- 幻灵草（Grass Phantom）· 水属性 · 植物族 · 3 星 · 攻 1000 / 守 1000 · 效果怪兽 · 密码 41249545 · 自己墓地每有 1 只 `{ name := some "幻灵草" }` 怪兽攻击力上升 500
 
 这张卡的攻击力上升自己墓地存在的「幻灵草」的数量×500的数值。
@@ -3809,6 +3857,14 @@ def grassPhantom : Card :=
 If this card attacks a Defense Position monster, inflict piercing battle damage to your opponent. -/
 def gravekeepersSpearSoldier : Card :=
   { name := "守墓的长枪兵", kind := .monster { level := 4, atk := 1500, dfn := 1000, race := .spellcaster, attr := .dark, piercing := true }, series := ["Gravekeeper's"] }
+
+/-- 旋翼机人（Gyroid）· 风属性 · 机械族 · 3 星 · 攻 1000 / 守 1000 · 效果怪兽 · 密码 18325492 · 每回合 1 次不会被战斗破坏
+
+这张卡1回合1次不会被战斗破坏。（伤害计算适用）。
+
+The first time this card would be destroyed by battle each turn, it is not destroyed. -/
+def gyroid : Card :=
+  { name := "旋翼机人", kind := .monster { level := 3, atk := 1000, dfn := 1000, race := .machine, attr := .wind, battleProof := some { times := some 1 } }, series := ["roid"] }
 
 /-- 入侵蠕虫（Hack Worm）· 暗属性 · 机械族 · 1 星 · 攻 400 / 守 0 · 效果怪兽 · 密码 97466712 · 召唤规则的特殊召唤（对方场上没有怪兽）
 
@@ -3962,6 +4018,14 @@ If you control an EARTH monster, you can Special Summon this card (from your han
 def mythicWaterDragon : Card :=
   { name := "幻水龙", kind := .monster { level := 8, atk := 1000, dfn := 2000, race := .dragon, attr := .water, proc := some { cond := .control { attrs := [.earth] } 1 false, once := true } } }
 
+/-- 自然蜻蜓（Naturia Dragonfly）· 地属性 · 昆虫族 · 4 星 · 攻 1200 / 守 400 · 效果怪兽 · 密码 70083723 · 自己墓地每有 1 只 `{ series := some "Naturia" }` 怪兽攻击力上升 200、和攻击力 2000 以上的怪兽战斗时不会被战斗破坏
+
+这张卡不会被和攻击力2000以上的怪兽的战斗破坏。这张卡的攻击力上升自己墓地存在的名字带有「自然」的怪兽数量×200的数值。
+
+Cannot be destroyed by battle with a monster that has 2000 or more ATK. Gains 200 ATK for each "Naturia" monster in your GY. -/
+def naturiaDragonfly : Card :=
+  { name := "自然蜻蜓", kind := .monster { level := 4, atk := 1200, dfn := 400, race := .insect, attr := .earth, atkPer := some { f := { series := some "Naturia" }, n := 200, myGrave := true }, battleProof := some { minAtk := some 2000 } }, series := ["Naturia"] }
+
 /-- 梦魇马（Nightmare Horse）· 暗属性 · 不死族 · 2 星 · 攻 500 / 守 400 · 效果怪兽 · 密码 59290628 · 直接攻击
 
 这张卡在对方场上存在怪兽的状态下也能对对方进行直接攻击。
@@ -3977,6 +4041,14 @@ def nightmareHorse : Card :=
 If you control a LIGHT Normal Monster, you can Special Summon this card (from your hand) in Defense Position. -/
 def nobleKnightGawayn : Card :=
   { name := "圣骑士 高文", kind := .monster { level := 4, atk := 1900, dfn := 500, race := .warrior, attr := .light, proc := some { cond := .control { attrs := [.light], normal := true } 1 false, pos := some .defense } }, series := ["Noble Knight"] }
+
+/-- 翻弄敌人的精灵剑士（Obnoxious Celtic Guard）· 地属性 · 战士族 · 4 星 · 攻 1400 / 守 1200 · 效果怪兽 · 密码 52077741 · 和攻击力 1900 以上的怪兽战斗时不会被战斗破坏
+
+①：这张卡不会被和攻击力1900以上的怪兽的战斗破坏。
+
+Cannot be destroyed by battle with a monster that has 1900 or more ATK. -/
+def obnoxiousCelticGuard : Card :=
+  { name := "翻弄敌人的精灵剑士", kind := .monster { level := 4, atk := 1400, dfn := 1200, race := .warrior, attr := .earth, battleProof := some { minAtk := some 1900 } }, series := ["Celtic Guard"] }
 
 /-- 巨口（Ooguchi）· 水属性 · 水族 · 1 星 · 攻 300 / 守 250 · 效果怪兽 · 密码 58861941 · 直接攻击
 
@@ -4002,6 +4074,14 @@ If this card attacks a Defense Position monster, inflict piercing battle damage.
 def phantomBeastWildHorn : Card :=
   { name := "幻兽 野角驼鹿", kind := .monster { level := 4, atk := 1700, dfn := 0, race := .beastWarrior, attr := .earth, piercing := true }, series := ["Phantom Beast"] }
 
+/-- 冰结界的修验者（Pilgrim of the Ice Barrier）· 水属性 · 战士族 · 4 星 · 攻 1500 / 守 1000 · 效果怪兽 · 密码 20700531 · 和攻击力 1900 以上的怪兽战斗时不会被战斗破坏
+
+①：这张卡不会被和攻击力1900以上的怪兽的战斗破坏。
+
+Cannot be destroyed by battle with a monster that has 1900 or more ATK. -/
+def pilgrimOfTheIceBarrier : Card :=
+  { name := "冰结界的修验者", kind := .monster { level := 4, atk := 1500, dfn := 1000, race := .warrior, attr := .water, battleProof := some { minAtk := some 1900 } }, series := ["Ice Barrier"] }
+
 /-- 女王的影武者（Queen's Double）· 地属性 · 战士族 · 1 星 · 攻 350 / 守 300 · 效果怪兽 · 密码 5901497 · 直接攻击
 
 这张卡可以直接攻击对方玩家。
@@ -4025,6 +4105,14 @@ def rageOfTheDeepSea : Card :=
 This monster may attack your opponent's Life Points directly. -/
 def rainbowFlower : Card :=
   { name := "彩虹花", kind := .monster { level := 2, atk := 400, dfn := 500, race := .plant, attr := .earth, directAttack := true } }
+
+/-- 再生僵尸（Reborn Zombie）· 暗属性 · 不死族 · 4 星 · 攻 1000 / 守 1600 · 效果怪兽 · 密码 23421244 · 自己没有手卡、这张卡攻击表示时不会被战斗破坏
+
+只要自己手卡是0张，场上攻击表示存在的这张卡不会被战斗破坏。
+
+While you have no cards in your hand and this card is in Attack Position, it cannot be destroyed by battle. -/
+def rebornZombie : Card :=
+  { name := "再生僵尸", kind := .monster { level := 4, atk := 1000, dfn := 1600, race := .zombie, attr := .dark, battleProof := some { pos := some .attack, noHand := true } } }
 
 /-- 剑角甲虫（Saber Beetle）· 地属性 · 昆虫族 · 6 星 · 攻 2400 / 守 600 · 效果怪兽 · 密码 49645921 · 贯穿
 
@@ -4065,6 +4153,22 @@ def shadowGhoul : Card :=
 You can Special Summon this card (from your hand) by Tributing 1 WATER monster. -/
 def sharkraken : Card :=
   { name := "触腕鲨", kind := .monster { level := 6, atk := 2400, dfn := 2100, race := .fish, attr := .water, proc := some { cost := .tribute { attrs := [.water] } } }, series := ["Shark"] }
+
+/-- 盾翼怪鸟（Shield Wing）· 风属性 · 鸟兽族 · 2 星 · 攻 0 / 守 900 · 效果怪兽 · 密码 28859794 · 每回合 2 次不会被战斗破坏
+
+这张卡1回合最多2次不会被战斗破坏。
+
+Twice per turn, this card cannot be destroyed by battle. -/
+def shieldWing : Card :=
+  { name := "盾翼怪鸟", kind := .monster { level := 2, atk := 0, dfn := 900, race := .wingedBeast, attr := .wind, battleProof := some { times := some 2 } } }
+
+/-- 小走鹃（Sonic Chick）· 地属性 · 鸟兽族 · 1 星 · 攻 300 / 守 300 · 效果怪兽 · 密码 36472900 · 和攻击力 1900 以上的怪兽战斗时不会被战斗破坏
+
+①：这张卡不会被和攻击力1900以上的怪兽的战斗破坏。
+
+Cannot be destroyed by battle with a monster that has 1900 or more ATK. -/
+def sonicChick : Card :=
+  { name := "小走鹃", kind := .monster { level := 1, atk := 300, dfn := 300, race := .wingedBeast, attr := .earth, battleProof := some { minAtk := some 1900 } } }
 
 /-- 旗鱼战士（Spearfish Soldier）· 风属性 · 海龙族 · 4 星 · 攻 1700 / 守 1100 · 效果怪兽 · 密码 84569017 · 自己除外状态每有 1 只 `{ races := [.fish, .seaSerpent, .aqua] }` 怪兽攻击力上升 100
 
@@ -6992,27 +7096,34 @@ def monsters : List Card := [
   dDCrow,
   kuriboh,
   swiftScarecrow,
+  amazonessFighter,
   amazonessPaladin,
+  amazonessQueen,
   ancientGear,
   backupSecretary,
   beelzeFrog,
   bitelon,
   blackwingBoraTheSpear,
+  bujingiWolf,
   busterBlader,
   caligoClawCrow,
   chronomalyMoai,
   commanderGottomsSwordmaster,
   cyberDragon,
   darkDriceratops,
+  darkResonator,
   earthArmorNinja,
   elderOfTheSixSamurai,
   elementalHEROBladedge,
   elementalHEROHeat,
   evilswarmMandragora,
+  fortressWarrior,
   gagagaClerk,
   genexTurbine,
+  gogogoGolem,
   grassPhantom,
   gravekeepersSpearSoldier,
+  gyroid,
   hackWorm,
   hayabusaKnight,
   heraldicBeastEale,
@@ -7032,19 +7143,25 @@ def monsters : List Card := [
   mudora,
   mysticLamp,
   mythicWaterDragon,
+  naturiaDragonfly,
   nightmareHorse,
   nobleKnightGawayn,
+  obnoxiousCelticGuard,
   ooguchi,
   perfectMachineKing,
   phantomBeastWildHorn,
+  pilgrimOfTheIceBarrier,
   queensDouble,
   rageOfTheDeepSea,
   rainbowFlower,
+  rebornZombie,
   saberBeetle,
   schwarzschildLimitDragon,
   servantOfCatabolism,
   shadowGhoul,
   sharkraken,
+  shieldWing,
+  sonicChick,
   spearfishSoldier,
   spinedGillman,
   submarineFrog,

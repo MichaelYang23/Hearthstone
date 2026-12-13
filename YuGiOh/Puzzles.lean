@@ -4073,4 +4073,130 @@ theorem puzzle110_rules :
       [.activate 0 (some (.monster .mine 0)) [], .pass, .pass, .activate 0 (some (.monster .mine 0)) [], .pass,
         .pass]).map (fun s => s.me.monsters.map fun m => (m.pos, m.atkBonus)) = some [(.faceDown, 0)] := by decide
 
+/-- 进入战斗阶段，自己的第 1 只怪兽攻击对手的第 1 只怪兽，双方都不发动卡（残局 111～113 的规则检查用） -/
+def battleOnce : List Action := [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass]
+
+/-! ## 残局 111：翻弄敌人的精灵剑士
+
+自己场上有电子龙（2100 攻）和枪兵龙人（1500 攻）。对手场上有攻击表示的翻弄敌人的精灵剑士（1400 攻；
+不会被和攻击力 1900 以上的怪兽的战斗破坏），2200 基本分。
+
+电子龙攻击的话精灵剑士不会被破坏（700 伤害），还挡着直接攻击。先用枪兵龙人战斗破坏它（100），
+电子龙再直接攻击（2100）。 -/
+
+def puzzle111 (lp : Nat) : State :=
+  State.setup { monsters := [cyberDragon.toMonster, lancerDragonute.toMonster] }
+    { monsters := [obnoxiousCelticGuard.toMonster], lp }
+
+/-- 枪兵龙人攻击翻弄敌人的精灵剑士，电子龙直接攻击 -/
+theorem puzzle111_line :
+    (puzzle111 2200).isLethal [.toBattle, .pass, .pass, .attack 1 (some 0), .pass, .pass, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle111_wins : (puzzle111 2200).Wins := by decide +kernel
+
+theorem puzzle111_lp2201 : ¬ (puzzle111 2201).Wins := by decide +kernel
+
+/-- 攻击力 1900 的恶魔士兵破坏不了翻弄敌人的精灵剑士（伤害照样有），1800 的长枪鳞虫可以；
+精灵剑士攻击电子龙的话也不会被破坏，只是自己受到伤害；自然蜻蜓要对方攻击力 2000 以上才不会被破坏 -/
+theorem puzzle111_rules :
+    [(State.setup { monsters := [archfiendSoldier.toMonster] } { monsters := [obnoxiousCelticGuard.toMonster] }).run
+        battleOnce,
+      (State.setup { monsters := [lancerLindwurm.toMonster] } { monsters := [obnoxiousCelticGuard.toMonster] }).run
+        battleOnce,
+      (State.setup { monsters := [obnoxiousCelticGuard.toMonster] } { monsters := [cyberDragon.toMonster] }).run
+        battleOnce,
+      (State.setup { monsters := [archfiendSoldier.toMonster] } { monsters := [naturiaDragonfly.toMonster] }).run
+        battleOnce].map
+      (·.map fun s => (s.me.lp, s.opp.lp, s.me.monsters.map (·.name), s.opp.monsters.map (·.name))) =
+      [some (8000, 7500, ["恶魔士兵"], ["翻弄敌人的精灵剑士"]), some (8000, 7600, ["长枪鳞虫"], []),
+        some (7300, 8000, ["翻弄敌人的精灵剑士"], ["电子龙"]), some (8000, 7300, ["恶魔士兵"], [])] := by decide
+
+/-! ## 残局 112：旋翼机人
+
+自己场上有电子龙（2100 攻）、长枪鳞虫（1800 攻，贯穿）和枪兵龙人（1500 攻，贯穿）。对手场上有表侧守备表示的
+旋翼机人（守备力 1000；每回合第一次要被战斗破坏时不会被破坏），3400 基本分。
+
+旋翼机人要攻击两次才能破坏。让两只贯穿的怪兽去攻击它（800 + 500），电子龙留着直接攻击（2100）。
+电子龙去攻击旋翼机人的话没有伤害，只有 800 + 1500 = 2300。 -/
+
+def puzzle112 (lp : Nat) : State :=
+  State.setup { monsters := [cyberDragon.toMonster, lancerLindwurm.toMonster, lancerDragonute.toMonster] }
+    { monsters := [gyroid.toMonster .defense], lp }
+
+/-- 长枪鳞虫、枪兵龙人攻击旋翼机人，电子龙直接攻击 -/
+theorem puzzle112_line :
+    (puzzle112 3400).isLethal [.toBattle, .pass, .pass, .attack 1 (some 0), .pass, .pass, .pass, .pass,
+      .attack 2 (some 0), .pass, .pass, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by
+  decide
+
+theorem puzzle112_wins : (puzzle112 3400).Wins := by decide +kernel
+
+theorem puzzle112_lp3401 : ¬ (puzzle112 3401).Wins := by decide +kernel
+
+/-- 盾翼怪鸟每回合 2 次不会被战斗破坏，第 3 次才被破坏；隆隆隆石人只在守备表示时不会被破坏；
+和睦的使者保护着的话不用掉次数；变成里侧表示（月之书）之后次数重新计算 -/
+theorem puzzle112_rules :
+    (let s := State.setup {} { monsters := [shieldWing.toMonster .defense] };
+      let s1 := s.battleDestroy .opp 0 2000;
+      let s2 := s1.battleDestroy .opp 0 2000;
+      let s3 := s2.battleDestroy .opp 0 2000;
+      [s1, s2, s3].map (·.opp.monsters.map (·.proofUsed))) = [[1], [2], []] ∧
+    [(State.setup { monsters := [cyberDragon.toMonster] } { monsters := [gogogoGolem.toMonster] }).run battleOnce,
+      (State.setup { monsters := [cyberDragon.toMonster] } { monsters := [gogogoGolem.toMonster .defense] }).run
+        battleOnce].map (·.map fun s => s.opp.monsters.map (·.proofUsed)) = [some [], some [1]] ∧
+    (let s := State.setup {} { monsters := [gyroid.toMonster], battleProtected := true };
+      (s.battleDestroy .opp 0 2000).opp.monsters.map (·.proofUsed)) = [0] ∧
+    ((State.setup { hand := [bookOfMoon] } { monsters := [{ gyroid.toMonster with proofUsed := 1 }] }).run
+      [.activate 0 (some (.monster .opp 0)) [], .pass, .pass]).map
+      (·.opp.monsters.map fun m => (m.pos, m.proofUsed)) = some [(.faceDown, 0)] := by decide
+
+/-! ## 残局 113：再生僵尸
+
+自己场上有电子龙（2100 攻）和长枪鳞虫（1800 攻，贯穿），手卡是月之书。对手场上有攻击表示的再生僵尸
+（1000 攻 / 1600 守；自己没有手卡、这张卡攻击表示时不会被战斗破坏），没有手卡，2300 基本分。
+
+直接攻击再生僵尸只有 1100 + 800 = 1900 伤害，它也不会被破坏。用月之书把它变成里侧守备表示：长枪鳞虫攻击它，
+翻开是守备表示，不再受保护，被破坏并造成 200 贯穿伤害，电子龙再直接攻击（2100）。 -/
+
+def puzzle113 (lp : Nat) : State :=
+  State.setup { monsters := [cyberDragon.toMonster, lancerLindwurm.toMonster], hand := [bookOfMoon] }
+    { monsters := [rebornZombie.toMonster], lp }
+
+/-- 月之书让再生僵尸变成里侧表示，长枪鳞虫攻击它，电子龙直接攻击 -/
+theorem puzzle113_line :
+    (puzzle113 2300).isLethal [.activate 0 (some (.monster .opp 0)) [], .pass, .pass, .toBattle, .pass, .pass,
+      .attack 1 (some 0), .pass, .pass, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by
+  decide
+
+theorem puzzle113_wins : (puzzle113 2300).Wins := by decide +kernel
+
+theorem puzzle113_lp2301 : ¬ (puzzle113 2301).Wins := by decide +kernel
+
+/-- 再生僵尸在对手有手卡时被破坏；亚马逊格斗战士进行的战斗中对手不受伤害，亚马逊女王表侧表示时它（和女王自己）
+不会被战斗破坏，女王里侧表示时不保护；武神器-足保护自己场上的兽战士族怪兽（牛头人），不保护自己；
+重型战士攻击电子龙时自己不受伤害、也不被破坏（每回合 1 次） -/
+theorem puzzle113_rules :
+    [(State.setup { monsters := [cyberDragon.toMonster] } { monsters := [rebornZombie.toMonster] }).run battleOnce,
+      (State.setup { monsters := [cyberDragon.toMonster] }
+        { monsters := [rebornZombie.toMonster], hand := [beanSoldier] }).run battleOnce,
+      (State.setup { monsters := [cyberDragon.toMonster] } { monsters := [amazonessFighter.toMonster] }).run
+        battleOnce,
+      (State.setup { monsters := [cyberDragon.toMonster] }
+        { monsters := [amazonessFighter.toMonster, amazonessQueen.toMonster] }).run battleOnce,
+      (State.setup { monsters := [cyberDragon.toMonster] }
+        { monsters := [amazonessQueen.toMonster .faceDown, amazonessFighter.toMonster] }).run
+        [.toBattle, .pass, .pass, .attack 0 (some 1), .pass, .pass, .pass, .pass],
+      (State.setup { monsters := [cyberDragon.toMonster] }
+        { monsters := [bujingiWolf.toMonster, battleOx.toMonster] }).run battleOnce,
+      (State.setup { monsters := [cyberDragon.toMonster] }
+        { monsters := [battleOx.toMonster, bujingiWolf.toMonster] }).run battleOnce,
+      (State.setup { monsters := [fortressWarrior.toMonster] } { monsters := [cyberDragon.toMonster] }).run
+        battleOnce].map
+      (·.map fun s => (s.me.lp, s.opp.lp, s.me.monsters.map (·.name), s.opp.monsters.map (·.name))) =
+      [some (8000, 6900, ["电子龙"], ["再生僵尸"]), some (8000, 6900, ["电子龙"], []), some (8000, 8000, ["电子龙"], []),
+        some (8000, 8000, ["电子龙"], ["亚马逊格斗战士", "亚马逊女王"]), some (8000, 8000, ["电子龙"], ["亚马逊女王"]),
+        some (8000, 7000, ["电子龙"], ["牛头人"]), some (8000, 7600, ["电子龙"], ["牛头人", "武神器-足"]),
+        some (8000, 8000, ["重型战士"], ["电子龙"])] := by decide
+
 end YuGiOh.Puzzles

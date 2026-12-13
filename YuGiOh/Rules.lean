@@ -608,7 +608,8 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
     -- 变成里侧表示时，之前受到的效果（比如攻击力上升）都消失了，装备卡也送去墓地
     let f := fun (m : Monster) =>
       if m.faceUp then
-        { m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0, onceUsed := false }
+        { m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0, proofUsed := 0,
+                 onceUsed := false }
       else m
     let s := (s.updateFirst .mine id f).updateFirst .opp id f
     let eq := fun (c : SetCard) => c.card.kind.isEquip && c.attachedTo [id]
@@ -1018,10 +1019,50 @@ def State.hurt (s : State) (side : Side) (b : Attack) (n : Nat) : State :=
   if (side == .opp && b.noDamage) || (s.player side).noBattleDamage then s
   else s.modifyPlayer side (·.damage n)
 
-/-- `side` 一方编号为 `id` 的怪兽被战斗破坏（和睦的使者可以保护它） -/
-def State.battleDestroy (s : State) (side : Side) (id : Nat) : State :=
+/-- `who` 一方场上的怪兽 `c` 的持续效果（`MonsterSpec.shields`）让 `side` 一方的怪兽 `m` 不会被战斗破坏吗：
+`c` 表侧表示时才有（`m` 是不是表侧表示在 `MonsterFilter.matches` 里看） -/
+def Monster.shieldsFor (c : Monster) (who side : Side) (m : Monster) : Bool :=
+  c.faceUp && c.spec.shields.any fun sh => sh.f.matches who side m && !(sh.other && c.id == m.id)
+
+/-- 双方场上的怪兽的持续效果让 `side` 一方的怪兽 `m` 不会被战斗破坏吗（亚马逊女王、武神器-足） -/
+def State.shielded (s : State) (side : Side) (m : Monster) : Bool :=
+  [Side.mine, .opp].any fun who => (s.player who).monsters.any fun c => c.shieldsFor who side m
+
+/-- 怪兽自己的「不会被战斗破坏」（`BattleProof`）的条件现在满足吗（次数另外看）：这张卡表侧表示，
+战斗的对方怪兽的攻击力 `foe` 至少是 `minAtk`，表示形式对，`noHand` 的话自己没有手卡 -/
+def BattleProof.holds (p : BattleProof) (s : State) (side : Side) (m : Monster) (foe : Nat) : Bool :=
+  m.faceUp && decide (p.minAtk.getD 0 ≤ foe) &&
+    (match p.pos with
+     | some q => m.pos == q
+     | none => true) &&
+    (!p.noHand || (s.player side).hand.isEmpty)
+
+/-- `side` 一方的怪兽 `m` 要被战斗破坏时（战斗的对方怪兽的攻击力是 `foe`）：`none` 是被破坏，
+`some false` 是不会被破坏（持续效果，或者自己没有次数限制的效果），`some true` 是用掉 1 次「每回合 n 次」不会被破坏。
+和 ygopro 一样先看没有次数限制的（`EFFECT_INDESTRUCTABLE_BATTLE`），都不适用时才用次数（`EFFECT_INDESTRUCTABLE_COUNT`） -/
+def State.battleGuard (s : State) (side : Side) (m : Monster) (foe : Nat) : Option Bool :=
+  if s.shielded side m then some false
+  else match m.spec.battleProof with
+    | some p =>
+      if p.holds s side m foe then
+        match p.times with
+        | some n => if m.proofUsed < n then some true else none
+        | none => some false
+      else none
+    | none => none
+
+/-- `side` 一方编号为 `id` 的怪兽要被战斗破坏，战斗的对方怪兽的攻击力是 `foe`：和睦的使者保护着的话、
+怪兽自己或者场上的怪兽的效果让它不会被战斗破坏的话（`State.battleGuard`）留在场上 -/
+def State.battleDestroy (s : State) (side : Side) (id foe : Nat) : State :=
   if (s.player side).battleProtected then s
-  else (s.updateMonster side id fun m => { m with byBattle := true }).removeMonsters side (·.id == id)
+  else match ((s.player side).monster? id).bind (s.battleGuard side · foe) with
+    | some false => s
+    | some true => s.updateMonster side id fun m => { m with proofUsed := m.proofUsed + 1 }
+    | none => (s.updateMonster side id fun m => { m with byBattle := true }).removeMonsters side (·.id == id)
+
+/-- 怪兽 `m` 进行的战斗中它的控制者受到的战斗伤害：`m` 有「这张卡进行的战斗中自己不受战斗伤害」的效果的话是 0
+（`MonsterSpec.noBattleDamage`；重型战士、亚马逊格斗战士） -/
+def Monster.battleDamage (m : Monster) (n : Nat) : Nat := if m.spec.noBattleDamage then 0 else n
 
 /-- 伤害计算时攻击的怪兽 `a` 的攻击力。雷魔神-桑迦的效果让它变成 0：减去效果结算时的攻击力，
 所以之后再结算的突进这些效果照样加上去 -/
@@ -1034,10 +1075,10 @@ def State.fight (s : State) (b : Attack) (a d : Monster) : State :=
   | .attack =>
     let av := s.battleAtk b a
     let dv := s.atkOf .opp d
-    if dv < av then (s.battleDestroy .opp d.id).hurt .opp b (av - dv)
-    else if av < dv then (s.battleDestroy .mine a.id).hurt .mine b (dv - av)
+    if dv < av then (s.battleDestroy .opp d.id av).hurt .opp b (d.battleDamage (av - dv))
+    else if av < dv then (s.battleDestroy .mine a.id dv).hurt .mine b (a.battleDamage (dv - av))
     else if av == 0 then s
-    else (s.battleDestroy .opp d.id).battleDestroy .mine a.id
+    else (s.battleDestroy .opp d.id av).battleDestroy .mine a.id dv
   | _ =>
     -- 守备表示：里侧的先翻成表侧（反转效果诱发）
     let s := s.flipTo .opp d.id .defense
@@ -1045,9 +1086,9 @@ def State.fight (s : State) (b : Attack) (a d : Monster) : State :=
     let dv := s.defOf .opp { d with pos := .defense }
     let pierce := s.piercingOf .mine a
     if dv < av then
-      let s := s.battleDestroy .opp d.id
-      if pierce then s.hurt .opp b (av - dv) else s
-    else if av < dv then s.hurt .mine b (dv - av)
+      let s := s.battleDestroy .opp d.id av
+      if pierce then s.hurt .opp b (d.battleDamage (av - dv)) else s
+    else if av < dv then s.hurt .mine b (a.battleDamage (dv - av))
     else s
 
 /-- 伤害计算 -/
