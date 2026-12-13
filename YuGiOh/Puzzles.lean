@@ -4726,4 +4726,92 @@ theorem puzzle124_rules :
       (fun s => (s.me.hand.map Card.name, s.me.grave.map Card.name, s.opp.hand.map Card.name)) =
       some (["豌豆战士", "基因狼人"], ["蟹龟"], ["杂技猴"]) := by decide
 
+/-! # 第四十部分：战斗破坏对方怪兽时
+
+「这张卡战斗破坏对方怪兽时」的诱发效果（`TrigWhen.destroysByBattle`）：死魔袋獾（从卡组把 1 只 4 星以下的兽族怪兽
+加入手卡）、长毛兽化石（战斗破坏对方怪兽送去墓地时，给与对方 400 伤害）。和 ygopro 一样：
+
+* 和被破坏的怪兽「送去墓地时」的效果一起处理（按 SEGOC 的顺序组成连锁）；
+* 这张卡要还在场上：两只怪兽互相破坏的话不诱发（ygopro 的条件 `aux.bdocon`、`aux.bdogcon` 要 `c:IsRelateToBattle()`）；
+* 「送去墓地时」的效果在被破坏的是衍生物、灵摆怪兽（表侧表示加入额外卡组）时不诱发。 -/
+
+/-! ## 残局 125：死魔袋獾和加农炮兵
+
+自己场上有死魔袋獾（1700 攻）和加农炮兵（1400 攻。解放自己 1 只怪兽：给与对方 500 伤害），都不是这回合召唤的，
+这回合还没有通常召唤，手卡没有卡；卡组是豌豆战士（战士族）和暗黑之狂犬（4 星兽族）。
+对手场上有攻击表示的斩首的美女（1600 攻）。
+
+死魔袋獾攻击斩首的美女（100），效果把暗黑之狂犬加入手卡；加农炮兵直接攻击（1400）。第二主要阶段通常召唤暗黑之狂犬，
+加农炮兵解放暗黑之狂犬、死魔袋獾和自己（1500）：一共 3000。加农炮兵打不过斩首的美女，要死魔袋獾先破坏它。
+卡组里没有兽族怪兽的话只有 2500。 -/
+
+def puzzle125 (deck : List Card) (lp : Nat) : State :=
+  State.setup { deck, monsters := [desmanianDevil.toMonster, cannonSoldier.toMonster] }
+    { lp, monsters := [beautifulHeadhuntress.toMonster] }
+
+/-- 卡组：豌豆战士、暗黑之狂犬 -/
+def puzzle125Deck : List Card := [beanSoldier, madDogOfDarkness]
+
+/-- 死魔袋獾攻击斩首的美女，效果把暗黑之狂犬（卡组第 1 张）加入手卡；加农炮兵直接攻击；第二主要阶段通常召唤暗黑之狂犬，
+加农炮兵（第 1 只）解放暗黑之狂犬（第 2 只）、死魔袋獾（第 0 只），最后解放自己 -/
+theorem puzzle125_line :
+    (puzzle125 puzzle125Deck 3000).isLethal [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass,
+      .trigger 0 none, .pass, .pass, .choose (some (.deck 1 false)), .attack 1 none, .pass, .pass, .pass, .pass,
+      .toMain2, .summon 0 [], .pass, .pass, .ignite 1 [2] none, .pass, .pass, .ignite 1 [0] none, .pass, .pass,
+      .ignite 0 [0] none, .pass, .pass] = true := by decide
+
+theorem puzzle125_wins : (puzzle125 puzzle125Deck 3000).Wins := by decide +kernel
+
+theorem puzzle125_lp3001 : ¬ (puzzle125 puzzle125Deck 3001).Wins := by decide +kernel
+
+/-- 卡组里没有兽族怪兽的话只有 2500 -/
+theorem puzzle125_noBeast : (puzzle125 [beanSoldier] 2500).Wins ∧ ¬ (puzzle125 [beanSoldier] 2501).Wins := by
+  decide +kernel
+
+/-- 死魔袋獾的效果是选发效果（可以不发动）；结算时只能选兽族怪兽（豌豆战士是战士族）。
+和攻击力相同的暗杀者（1700 攻）互相破坏的话不诱发 -/
+theorem puzzle125_rules :
+    ((puzzle125 puzzle125Deck 8000).run [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass]).map
+      (fun s => (s.pending.map Pend.name, (s.step .pass).isSome)) = some (["死魔袋獾"], true) ∧
+    ((puzzle125 puzzle125Deck 8000).run [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass,
+      .trigger 0 none, .pass, .pass]).map
+      (fun s => [0, 1].map fun i => (s.step (.choose (some (.deck i false)))).isSome) = some [false, true] ∧
+    ((State.setup { monsters := [desmanianDevil.toMonster], deck := [madDogOfDarkness] }
+      { monsters := [ansatsu.toMonster] }).run [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass,
+      .pass]).map (fun s => (s.me.monsters.length, s.opp.monsters.length, s.pending.length)) = some (0, 0, 0) := by
+  decide
+
+/-! ## 残局 126：长毛兽化石和闪光之骑士
+
+自己场上有长毛兽化石（1800 攻）和暗魔界的战士 暗黑之剑（1800 攻），都不是这回合召唤的。对手场上有表侧守备表示的
+闪光之骑士（灵摆怪兽，1800 攻 / 600 守）和攻击表示的斩首的美女（1600 攻）。
+
+长毛兽化石攻击斩首的美女（200），斩首的美女送去墓地，效果给与 400 伤害：600。长毛兽化石攻击闪光之骑士的话，
+闪光之骑士表侧表示加入额外卡组，没有送去墓地，效果不诱发：暗黑之剑再攻击斩首的美女也只有 200。 -/
+
+def puzzle126 (lp : Nat) : State :=
+  State.setup { monsters := [fossilTusker.toMonster, darkBlade.toMonster] }
+    { lp, monsters := [flashKnight.toMonster .defense, beautifulHeadhuntress.toMonster] }
+
+/-- 长毛兽化石攻击斩首的美女（对手的第 1 只），效果给与 400 伤害 -/
+theorem puzzle126_line :
+    (puzzle126 600).isLethal [.toBattle, .pass, .pass, .attack 0 (some 1), .pass, .pass, .pass, .pass,
+      .trigger 0 none, .pass, .pass] = true := by decide
+
+theorem puzzle126_wins : (puzzle126 600).Wins := by decide +kernel
+
+theorem puzzle126_lp601 : ¬ (puzzle126 601).Wins := by decide +kernel
+
+/-- 长毛兽化石破坏闪光之骑士：闪光之骑士加入额外卡组，效果不诱发。破坏斩首的美女：效果必须发动（不能放弃），
+战斗伤害已经让对手少了 200。和攻击力相同的暗黑之剑互相破坏的话不诱发 -/
+theorem puzzle126_rules :
+    ((puzzle126 8000).run [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass]).map
+      (fun s => (s.pending.map Pend.name, s.opp.extraUp.map Card.name, s.opp.grave.map Card.name)) =
+      some ([], ["闪光之骑士"], []) ∧
+    ((puzzle126 8000).run [.toBattle, .pass, .pass, .attack 0 (some 1), .pass, .pass, .pass, .pass]).map
+      (fun s => (s.pending.map Pend.name, (s.step .pass).isSome, s.opp.lp)) = some (["长毛兽化石"], false, 7800) ∧
+    ((State.setup { monsters := [fossilTusker.toMonster] } { monsters := [darkBlade.toMonster] }).run
+      [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass]).map
+      (fun s => (s.me.monsters.length, s.opp.monsters.length, s.pending.length)) = some (0, 0, 0) := by decide
+
 end YuGiOh.Puzzles

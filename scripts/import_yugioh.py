@@ -1262,6 +1262,7 @@ SPELL_TEMPLATES += [(TOKEN_SPELL, token_spell)]
 # triggers can miss the timing (`canMiss`, see `Pend.misses` in YuGiOh/Rules.lean): mandatory ones and
 # optional "If ...: You can" ones cannot.
 BATTLE_DESTROYED = r"(?:When|If) this card is destroyed by battle and sent to the (?:GY|Graveyard)(?::|,) "
+DESTROYS_BY_BATTLE = r"(?:When|If) this card destroys an opponent's monster by battle( and sends it to the (?:GY|Graveyard))?: "
 MON_WHO = rf"((?:{ATTR_RE} )?(?:{RACES_RE})?{SERIES_RE}) ?"
 CONTROL_WHO = rf"((?:{ATTR_RE} )?(?:{RACES_RE})?) ?"
 MONSTER_TRIGGER_TEMPLATES = [
@@ -1322,6 +1323,17 @@ MONSTER_TRIGGER_TEMPLATES = [
                     optional=True, can_miss=when_can_miss(m))),
     (BATTLE_DESTROYED + r"[Ii]nflict (\d+) (?:points of )?damage to your opponent(?:'s Life Points)?\.",
      lambda m: trig(".battleDestroyed", f".damage {m[1]} 0")),
+    # "When this card destroys an opponent's monster by battle (and sends it to the GY): ..." (`TrigWhen.destroysByBattle`,
+    # EVENT_BATTLE_DESTROYING): the scripts' conditions `aux.bdocon` / `aux.bdogcon` need this card still on the field
+    # (`c:IsRelateToBattle()`), and with "and sends it to the GY" the destroyed monster in the GY (not a Token or a
+    # Pendulum Monster). Desmanian Devil searches; Fossil Tusker inflicts damage. Masked Chopper ("If this card destroys
+    # an opponent's monster by battle, inflict 2000 damage ...") is left out: its script has no condition, so ygopro
+    # activates it even when both monsters were destroyed.
+    (DESTROYS_BY_BATTLE + rf"You can add 1 Level (\d+) or lower {MON_WHO}monster from your Deck to your hand\.",
+     lambda m: trig(f"(.destroysByBattle {'true' if m[1] else 'false'})",
+                    f".search {card_filter(m[3], maxLevel=m[2])} false", optional=True, can_miss=when_can_miss(m))),
+    (DESTROYS_BY_BATTLE + r"Inflict (\d+) (?:points of )?damage to your opponent\.",
+     lambda m: trig(f"(.destroysByBattle {'true' if m[1] else 'false'})", f".damage {m[2]} 0")),
     (r"If this card is sent from the field to the (?:GY|Graveyard): Add 1 monster with (\d+) or less "
      r"(ATK|DEF) from your Deck to your hand, but you cannot activate cards, or the effects of cards, "
      r"with that name for the rest of this turn\.",
@@ -1542,6 +1554,7 @@ QUICK_TEMPLATES = [
 TRIG_WHEN_ZH = {
     ".flip": "反转", "(.summoned false)": "通常召唤成功时", "(.summoned true)": "通常召唤、反转召唤成功时",
     ".battleDestroyed": "被战斗破坏送去墓地时", ".toGrave": "从场上送去墓地时",
+    "(.destroysByBattle false)": "战斗破坏对方怪兽时", "(.destroysByBattle true)": "战斗破坏对方怪兽送去墓地时",
 }
 
 
@@ -2518,7 +2531,7 @@ def render_lean(header: dict, monsters: list, extras: list, spells: list, traps:
         f"诡术师）这几种能力的效果怪兽：{keyword} 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；",
         f"* 手坑（效果是从手卡丢弃发动的一个诱发即时效果）：{hand} 张；",
         f"* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：{trigs} 张（反转效果、召唤成功时、"
-        "被战斗破坏时、从场上送去墓地时）；",
+        "被战斗破坏时、从场上送去墓地时、战斗破坏对方怪兽时）；",
         f"* 效果是一个起动效果（`IgnAbility`）的效果怪兽：{igns} 张（解放怪兽给与伤害、解放自己破坏卡、"
         "从手卡特殊召唤指定的怪兽……）；",
         f"* 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：{quicks} 张（零点守卫士、陷阱处理班 A组、"

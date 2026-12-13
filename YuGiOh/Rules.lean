@@ -17,6 +17,8 @@ import YuGiOh.Basic
   开放状态下只有回合玩家能发动，响应窗口里双方都可以；代价在发动时支付（`State.payCost`，和起动效果共用）；
   必发的诱发即时效果（死灵骑士）现在能发动的话，有优先权的一方只能发动它（`State.mustQuick`、`State.stepPrio`）；
 * 宣言攻击之后：攻击宣言的窗口关闭时，攻击还能继续的话打开伤害计算前的窗口，这个窗口关闭时进行伤害计算；
+  被战斗破坏的怪兽「送去墓地时」的效果和破坏了它、还在场上的怪兽「战斗破坏对方怪兽时」的效果（`State.destroying`）
+  一起诱发；
 * 连锁结算到检索（从卡组，或者卡组或墓地）、从卡组（手卡、墓地，或者其中写着的几处）特殊召唤的一环时停下来（`resolving`），由那一环的控制者选卡（`Action.choose`），
   选的卡要满足效果的条件（`CardFilter.matches`：怪兽的条件只有怪兽卡满足，「「元素英雄」怪兽」只有那个系列的怪兽满足，
   「「卡通」卡」是那个系列的任何卡，包括魔法陷阱卡，「场地魔法」「「宝玉」魔法·陷阱卡」「通常陷阱」这样的条件只有那种卡满足，
@@ -60,6 +62,8 @@ inductive TrigEvent where
   | normalSummon
   /-- 从场上送去墓地（`battle`：被战斗破坏） -/
   | toGrave (battle : Bool)
+  /-- 战斗破坏了对方的怪兽（`toGrave`：被破坏的怪兽送去了墓地） -/
+  | destroysByBattle (toGrave : Bool)
   deriving Repr, DecidableEq
 
 /-- 从场上送去墓地 -/
@@ -74,6 +78,7 @@ def TrigWhen.firesOn : TrigWhen → TrigEvent → Bool
   | .summoned fl, .flipSummon => fl
   | .battleDestroyed, .toGrave b => b
   | .toGrave, .toGrave _ => true
+  | .destroysByBattle g, .destroysByBattle t => !g || t
   | _, _ => false
 
 /-- 收录的诱发效果：结算时会让局面「变大」的（从墓地特殊召唤，`TrigEffect.safe` 不成立）只收录
@@ -1228,21 +1233,49 @@ def State.battleDestroy (s : State) (side : Side) (id foe : Nat) : State :=
 （`MonsterSpec.noBattleDamage`；重型战士、亚马逊格斗战士） -/
 def Monster.battleDamage (m : Monster) (n : Nat) : Nat := if m.spec.noBattleDamage then 0 else n
 
+/-- `side` 一方编号为 `id` 的怪兽这次会被战斗破坏吗（`State.battleDestroy` 让它离场）：在场上，
+没有和睦的使者保护着，怪兽自己或者场上的怪兽的效果也不让它留在场上 -/
+def State.battleKills (s : State) (side : Side) (id foe : Nat) : Bool :=
+  !(s.player side).battleProtected &&
+    match (s.player side).monster? id with
+    | some m => (s.battleGuard side m foe).isNone
+    | none => false
+
+/-- 被战斗破坏的怪兽会送去墓地吗：衍生物消失，灵摆怪兽表侧表示加入额外卡组 -/
+def Monster.goesToGrave (m : Monster) : Bool := !m.token && m.spec.scale.isNone
+
+/-- 战斗破坏之后：`side` 一方的怪兽 `m` 战斗破坏了对方的怪兽 `foe`（`kill`：`foe` 真的被破坏了），
+`m` 还在场上的话，它的「这张卡战斗破坏对方怪兽时」的效果诱发（`foe` 送去了墓地的话，
+「战斗破坏对方怪兽送去墓地时」的效果也诱发）。两只怪兽互相破坏的话都不在场上了，都不诱发
+（ygopro 照样产生 `EVENT_BATTLE_DESTROYING` 事件，脚本的条件 `aux.bdocon`、`aux.bdogcon` 要 `c:IsRelateToBattle()`） -/
+def State.destroying (s : State) (kill : Bool) (side : Side) (m foe : Monster) : State :=
+  if kill && ((s.player side).monster? m.id).isSome then
+    s.addPending (m.fires side (.destroysByBattle foe.goesToGrave))
+  else s
+
 /-- 伤害计算时攻击的怪兽 `a` 的攻击力。雷魔神-桑迦的效果让它变成 0：减去效果结算时的攻击力，
 所以之后再结算的突进这些效果照样加上去 -/
 def State.battleAtk (s : State) (b : Attack) (a : Monster) : Nat := s.atkOf .mine a - b.zeroAtk.getD 0
 
 /-- 自己的怪兽 `a` 和对方的怪兽 `d` 战斗：伤害计算和破坏。攻击力、守备力用的是伤害计算时的数值
-（包括场地魔法、装备卡这些持续效果）。 -/
+（包括场地魔法、装备卡这些持续效果）。破坏了对方怪兽、自己还在场上的怪兽的「战斗破坏对方怪兽时」的效果诱发
+（`State.destroying`）。 -/
 def State.fight (s : State) (b : Attack) (a d : Monster) : State :=
   match d.pos with
   | .attack =>
     let av := s.battleAtk b a
     let dv := s.atkOf .opp d
-    if dv < av then (s.battleDestroy .opp d.id av).hurt .opp b (d.battleDamage (av - dv))
-    else if av < dv then (s.battleDestroy .mine a.id dv).hurt .mine b (a.battleDamage (dv - av))
+    if dv < av then
+      ((s.battleDestroy .opp d.id av).destroying (s.battleKills .opp d.id av) .mine a d).hurt .opp b
+        (d.battleDamage (av - dv))
+    else if av < dv then
+      ((s.battleDestroy .mine a.id dv).destroying (s.battleKills .mine a.id dv) .opp d a).hurt .mine b
+        (a.battleDamage (dv - av))
     else if av == 0 then s
-    else (s.battleDestroy .opp d.id av).battleDestroy .mine a.id dv
+    else
+      let s1 := s.battleDestroy .opp d.id av
+      ((s1.battleDestroy .mine a.id dv).destroying (s.battleKills .opp d.id av) .mine a d).destroying
+        (s1.battleKills .mine a.id dv) .opp d a
   | _ =>
     -- 守备表示：里侧的先翻成表侧（反转效果诱发）
     let s := s.flipTo .opp d.id .defense
@@ -1250,7 +1283,7 @@ def State.fight (s : State) (b : Attack) (a d : Monster) : State :=
     let dv := s.defOf .opp { d with pos := .defense }
     let pierce := s.piercingOf .mine a
     if dv < av then
-      let s := s.battleDestroy .opp d.id av
+      let s := (s.battleDestroy .opp d.id av).destroying (s.battleKills .opp d.id av) .mine a d
       if pierce then s.hurt .opp b (d.battleDamage (av - dv)) else s
     else if av < dv then s.hurt .mine b (a.battleDamage (dv - av))
     else s

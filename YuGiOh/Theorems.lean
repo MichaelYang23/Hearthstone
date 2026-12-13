@@ -222,6 +222,11 @@ import YuGiOh.TurnBound
   旋翼机人、盾翼怪鸟这样「每回合 n 次」的用掉 1 次，怪兽留在场上（`State.battleDestroy_count`），用完了就照样被破坏
   （`State.battleGuard_used_up`）。重型战士、亚马逊格斗战士进行的战斗中它的控制者不受战斗伤害
   （`State.fight_noBattleDamage_opp`、`State.fight_noBattleDamage_me`）。
+* **战斗破坏对方怪兽时**（死魔袋獾、长毛兽化石）：真的被战斗破坏的怪兽不在场上了（`State.battleDestroy_kills`）；
+  破坏了对方怪兽、自己还在场上的怪兽的效果诱发，和被破坏的怪兽诱发的效果一起处理（`State.fight_destroys`）；
+  已经不在场上的怪兽不诱发（`State.destroying_gone`），两只怪兽互相破坏的话都不诱发（`State.fight_mutual`）；
+  「送去墓地时」的效果在被破坏的是衍生物、灵摆怪兽时不诱发（`Monster.fires_destroysByBattle_noGrave`、
+  `Monster.goesToGrave_token`、`Monster.goesToGrave_pendulum`）。
 * **栗子球、和睦的使者**：栗子球只能在自己要受到这次战斗的伤害时发动（`State.refFor_noBattleDamage`）；
   这次战斗不受伤害，或者对方这回合不受战斗伤害的话，伤害计算不改变对方的基本分
   （`State.damageCalc_no_damage`）；对方的怪兽这回合不会被战斗破坏的话，伤害计算之后一只也不少
@@ -559,6 +564,13 @@ theorem State.Frame.battleDestroy {s t : State} {side : Side} {id foe : Nat}
     · exact State.Frame.updateMonster h
     · exact State.Frame.removeMonsters (State.Frame.updateMonster h)
 
+theorem State.Frame.destroying {s t : State} {kill : Bool} {side : Side} {m foe : Monster}
+    (h : s.Frame t) : s.Frame (t.destroying kill side m foe) := by
+  unfold State.destroying
+  split
+  · exact State.Frame.addPending h
+  · exact h
+
 theorem State.Frame.finishLink {s t : State} {l : Link} (h : s.Frame t) : s.Frame (t.finishLink l) := by
   unfold State.finishLink
   split
@@ -600,6 +612,7 @@ macro_rules
       | with_reducible refine State.Frame.updateMonster ?_ ?_
       | with_reducible refine State.Frame.hurt ?_
       | with_reducible refine State.Frame.battleDestroy ?_
+      | with_reducible refine State.Frame.destroying ?_
       | with_reducible refine State.Frame.flipTo ?_
       | with_reducible refine State.Frame.reposAt ?_
       | with_reducible refine State.Frame.reposAll ?_
@@ -5147,6 +5160,17 @@ theorem Monster.fires_onSummon {m : Monster} {side : Side} {ev : TrigEvent} {p :
 
 /-! ## 战斗伤害 -/
 
+/-- 「战斗破坏对方怪兽时」的效果诱发：双方的卡和基本分都不变 -/
+@[simp] theorem State.destroying_me (s : State) (kill : Bool) (side : Side) (m foe : Monster) :
+    (s.destroying kill side m foe).me = s.me := by
+  unfold State.destroying
+  split <;> rfl
+
+@[simp] theorem State.destroying_opp (s : State) (kill : Bool) (side : Side) (m foe : Monster) :
+    (s.destroying kill side m foe).opp = s.opp := by
+  unfold State.destroying
+  split <;> rfl
+
 theorem State.battleDestroy_opp (s : State) (side : Side) (id foe : Nat) :
     (s.battleDestroy side id foe).opp.lp = s.opp.lp ∧
       (s.battleDestroy side id foe).opp.noBattleDamage = s.opp.noBattleDamage ∧
@@ -5179,6 +5203,17 @@ theorem State.battleDestroy_protected (s : State) (id foe : Nat) (h : s.opp.batt
 
 theorem State.battleDestroy_mine_oppMonsters (s : State) (id foe : Nat) :
     (s.battleDestroy .mine id foe).opp.monsters = s.opp.monsters := by
+  unfold State.battleDestroy
+  split
+  · rfl
+  · split
+    · rfl
+    · simp [State.updateMonster, State.modifyPlayer]
+    · simp [State.removeMonsters, State.release, State.dropMonsters, State.detach, State.dropSpellTraps,
+    State.toGrave, State.addPending, State.updateMonster, State.modifyPlayer, Player.put, Player.bury, Side.other]
+
+theorem State.battleDestroy_opp_meMonsters (s : State) (id foe : Nat) :
+    (s.battleDestroy .opp id foe).me.monsters = s.me.monsters := by
   unfold State.battleDestroy
   split
   · rfl
@@ -5518,19 +5553,20 @@ theorem State.damageCalc_no_damage (s : State) (b : Attack)
       · unfold State.fight
         split <;> dsimp only
         · split
-          · rw [State.hurt_opp_lp, ite_eq_left (hc _ (State.battleDestroy_opp ..).2.1),
+          · rw [State.hurt_opp_lp, State.destroying_opp, ite_eq_left (hc _ (State.battleDestroy_opp ..).2.1),
               (State.battleDestroy_opp ..).1]
           · split
-            · rw [State.hurt_mine_opp, (State.battleDestroy_opp ..).1]
+            · rw [State.hurt_mine_opp, State.destroying_opp, (State.battleDestroy_opp ..).1]
             · split
               · rfl
-              · rw [(State.battleDestroy_opp ..).1, (State.battleDestroy_opp ..).1]
+              · rw [State.destroying_opp, State.destroying_opp, (State.battleDestroy_opp ..).1,
+                  (State.battleDestroy_opp ..).1]
         · split
           · split
-            · rw [State.hurt_opp_lp, ite_eq_left (hc _ (by
+            · rw [State.hurt_opp_lp, State.destroying_opp, ite_eq_left (hc _ (by
                 rw [(State.battleDestroy_opp ..).2.1, (State.flipTo_opp ..).2.1])),
                 (State.battleDestroy_opp ..).1, (State.flipTo_opp ..).1]
-            · rw [(State.battleDestroy_opp ..).1, (State.flipTo_opp ..).1]
+            · rw [State.destroying_opp, (State.battleDestroy_opp ..).1, (State.flipTo_opp ..).1]
           · split
             · rw [State.hurt_mine_opp, (State.flipTo_opp ..).1]
             · exact (State.flipTo_opp ..).1
@@ -5591,18 +5627,19 @@ theorem State.fight_noBattleDamage_opp (s : State) (b : Attack) (a d : Monster) 
   unfold State.fight
   split <;> dsimp only
   · split
-    · rw [h0, State.hurt_opp_lp, (State.battleDestroy_opp ..).1]
+    · rw [h0, State.hurt_opp_lp, State.destroying_opp, (State.battleDestroy_opp ..).1]
       simp
     · split
-      · rw [State.hurt_mine_opp, (State.battleDestroy_opp ..).1]
+      · rw [State.hurt_mine_opp, State.destroying_opp, (State.battleDestroy_opp ..).1]
       · split
         · rfl
-        · rw [(State.battleDestroy_opp ..).1, (State.battleDestroy_opp ..).1]
+        · rw [State.destroying_opp, State.destroying_opp, (State.battleDestroy_opp ..).1,
+            (State.battleDestroy_opp ..).1]
   · split
     · split
-      · rw [h0, State.hurt_opp_lp, (State.battleDestroy_opp ..).1, (State.flipTo_opp ..).1]
+      · rw [h0, State.hurt_opp_lp, State.destroying_opp, (State.battleDestroy_opp ..).1, (State.flipTo_opp ..).1]
         simp
-      · rw [(State.battleDestroy_opp ..).1, (State.flipTo_opp ..).1]
+      · rw [State.destroying_opp, (State.battleDestroy_opp ..).1, (State.flipTo_opp ..).1]
     · split
       · rw [State.hurt_mine_opp, (State.flipTo_opp ..).1]
       · exact (State.flipTo_opp ..).1
@@ -5614,21 +5651,103 @@ theorem State.fight_noBattleDamage_me (s : State) (b : Attack) (a d : Monster) (
   unfold State.fight
   split <;> dsimp only
   · split
-    · rw [State.hurt_opp_me, (State.battleDestroy_me ..).1]
+    · rw [State.hurt_opp_me, State.destroying_me, (State.battleDestroy_me ..).1]
     · split
-      · rw [h0, State.hurt_mine_lp, (State.battleDestroy_me ..).1]
+      · rw [h0, State.hurt_mine_lp, State.destroying_me, (State.battleDestroy_me ..).1]
         simp
       · split
         · rfl
-        · rw [(State.battleDestroy_me ..).1, (State.battleDestroy_me ..).1]
+        · rw [State.destroying_me, State.destroying_me, (State.battleDestroy_me ..).1,
+            (State.battleDestroy_me ..).1]
   · split
     · split
-      · rw [State.hurt_opp_me, (State.battleDestroy_me ..).1, (State.flipTo_opp ..).2.2.2.2.1]
-      · rw [(State.battleDestroy_me ..).1, (State.flipTo_opp ..).2.2.2.2.1]
+      · rw [State.hurt_opp_me, State.destroying_me, (State.battleDestroy_me ..).1, (State.flipTo_opp ..).2.2.2.2.1]
+      · rw [State.destroying_me, (State.battleDestroy_me ..).1, (State.flipTo_opp ..).2.2.2.2.1]
     · split
       · rw [h0, State.hurt_mine_lp, (State.flipTo_opp ..).2.2.2.2.1]
         simp
       · exact (State.flipTo_opp ..).2.2.2.2.1
+
+/-! ## 战斗破坏对方怪兽时 -/
+
+theorem State.hurt_pending (s : State) (side : Side) (b : Attack) (n : Nat) :
+    (s.hurt side b n).pending = s.pending := by
+  unfold State.hurt
+  split
+  · rfl
+  · cases side <;> rfl
+
+/-- 真的被战斗破坏的话（`State.battleKills`），那只怪兽不在场上了 -/
+theorem State.battleDestroy_kills (s : State) (side : Side) (id foe : Nat) (h : s.battleKills side id foe = true) :
+    ((s.battleDestroy side id foe).player side).monster? id = none := by
+  unfold State.battleKills at h
+  cases hp : (s.player side).battleProtected with
+  | true => simp [hp] at h
+  | false =>
+    cases hm : (s.player side).monster? id with
+    | none => simp [hp, hm] at h
+    | some m =>
+      simp only [hp, hm, Bool.not_false, Bool.true_and, Option.isNone_iff_eq_none] at h
+      unfold State.battleDestroy
+      simp only [hp, hm, Option.bind_some, h, Bool.false_eq_true, ↓reduceIte]
+      unfold Player.monster?
+      simp only [State.removeMonsters_monsters, ↓reduceIte]
+      rw [List.find?_eq_none]
+      intro x hx
+      simp only [List.mem_filter] at hx
+      simpa using hx.2
+
+/-- 「战斗破坏对方怪兽时」：这张卡已经不在场上的话不诱发 -/
+theorem State.destroying_gone (s : State) (kill : Bool) (side : Side) (m foe : Monster)
+    (h : (s.player side).monster? m.id = none) : s.destroying kill side m foe = s := by
+  simp [State.destroying, h]
+
+/-- **战斗破坏对方怪兽时**（死魔袋獾、长毛兽化石）：攻击表示之间，攻击的怪兽攻击力高、对方的怪兽真的被破坏了的话，
+还在场上的攻击的怪兽的「战斗破坏对方怪兽时」的效果诱发，和被破坏的怪兽诱发的效果按 SEGOC 的顺序排在一起 -/
+theorem State.fight_destroys (s : State) (b : Attack) (a d : Monster) (hpos : d.pos = .attack)
+    (hlt : s.atkOf .opp d < s.battleAtk b a) (hk : s.battleKills .opp d.id (s.battleAtk b a) = true)
+    (ha : (s.me.monster? a.id).isSome = true) :
+    (s.fight b a d).pending =
+      segoc ((s.battleDestroy .opp d.id (s.battleAtk b a)).pending ++
+        a.fires .mine (.destroysByBattle d.goesToGrave)) := by
+  have hme := State.battleDestroy_opp_meMonsters s d.id (s.battleAtk b a)
+  have ha' : (((s.battleDestroy .opp d.id (s.battleAtk b a)).player .mine).monster? a.id).isSome = true := by
+    simpa [State.player, Player.monster?, hme] using ha
+  simp only [State.fight, hpos, hlt, ↓reduceIte, State.hurt_pending, State.destroying, hk, ha', Bool.true_and]
+  rfl
+
+/-- **两只怪兽互相破坏**：攻击力相同、两只都真的被破坏了的话，「战斗破坏对方怪兽时」的效果都不诱发
+（ygopro 的 `aux.bdocon`、`aux.bdogcon` 要这张卡还和战斗有关系：`c:IsRelateToBattle()`） -/
+theorem State.fight_mutual (s : State) (b : Attack) (a d : Monster) (hpos : d.pos = .attack)
+    (heq : s.atkOf .opp d = s.battleAtk b a) (h0 : s.battleAtk b a ≠ 0)
+    (h1 : s.battleKills .opp d.id (s.battleAtk b a) = true)
+    (h2 : (s.battleDestroy .opp d.id (s.battleAtk b a)).battleKills .mine a.id (s.atkOf .opp d) = true) :
+    s.fight b a d = (s.battleDestroy .opp d.id (s.battleAtk b a)).battleDestroy .mine a.id (s.atkOf .opp d) := by
+  have ga := State.battleDestroy_kills _ _ _ _ h2
+  have gd := State.battleDestroy_kills _ _ _ _ h1
+  have gd' : ((((s.battleDestroy .opp d.id (s.battleAtk b a)).battleDestroy .mine a.id
+      (s.atkOf .opp d)).player .opp).monster? d.id) = none := by
+    simp only [State.player, Player.monster?, State.battleDestroy_mine_oppMonsters] at gd ⊢
+    exact gd
+  have hn1 : ¬ s.atkOf .opp d < s.battleAtk b a := by omega
+  have hn2 : ¬ s.battleAtk b a < s.atkOf .opp d := by omega
+  have hz : (s.battleAtk b a == 0) = false := by simpa using h0
+  simp only [State.fight, hpos, hn1, hn2, hz, ↓reduceIte, Bool.false_eq_true]
+  rw [State.destroying_gone _ _ _ _ _ ga]
+  exact State.destroying_gone _ _ _ _ _ (by simpa [State.player] using gd')
+
+/-- **「战斗破坏对方怪兽送去墓地时」**（长毛兽化石）：被破坏的怪兽没有送去墓地的话不诱发。
+衍生物（`Monster.goesToGrave_token`）、灵摆怪兽（`Monster.goesToGrave_pendulum`）被战斗破坏时就是这样 -/
+theorem Monster.fires_destroysByBattle_noGrave (m : Monster) (side : Side) (t : TrigAbility)
+    (ht : m.spec.trigger = some t) (hw : t.when = .destroysByBattle true) :
+    m.fires side (.destroysByBattle false) = [] := by
+  simp [Monster.fires, ht, hw, TrigWhen.firesOn]
+
+theorem Monster.goesToGrave_token (m : Monster) (h : m.token = true) : m.goesToGrave = false := by
+  simp [Monster.goesToGrave, h]
+
+theorem Monster.goesToGrave_pendulum (m : Monster) (h : m.spec.scale.isSome = true) : m.goesToGrave = false := by
+  simp [Monster.goesToGrave, h]
 
 /-- **和睦的使者（不被战斗破坏）**：对方的怪兽这回合不会被战斗破坏的话，伤害计算之后对方的怪兽一只也不少 -/
 theorem State.damageCalc_protected (s : State) (b : Attack) (h : s.opp.battleProtected = true) :
@@ -5642,20 +5761,21 @@ theorem State.damageCalc_protected (s : State) (b : Attack) (h : s.opp.battlePro
         split
         · dsimp only
           split
-          · rw [State.battleDestroy_protected _ _ _ h, (State.hurt_opp ..).2.2.1]
+          · rw [State.battleDestroy_protected _ _ _ h, (State.hurt_opp ..).2.2.1, State.destroying_opp]
           · split
-            · rw [State.hurt_mine_opp, State.battleDestroy_mine_oppMonsters]
+            · rw [State.hurt_mine_opp, State.destroying_opp, State.battleDestroy_mine_oppMonsters]
             · split
               · rfl
-              · rw [State.battleDestroy_mine_oppMonsters, State.battleDestroy_protected _ _ _ h]
+              · rw [State.destroying_opp, State.destroying_opp, State.battleDestroy_mine_oppMonsters,
+                  State.battleDestroy_protected _ _ _ h]
         · rename_i d _ _ _
           have hu := State.flipTo_opp s .opp d.id .defense
           dsimp only
           split
           · rw [State.battleDestroy_protected _ _ _ (hu.2.2.1.trans h)]
             split
-            · rw [(State.hurt_opp ..).2.2.1, hu.2.2.2.1]
-            · exact hu.2.2.2.1
+            · rw [(State.hurt_opp ..).2.2.1, State.destroying_opp, hu.2.2.2.1]
+            · rw [State.destroying_opp]; exact hu.2.2.2.1
           · split
             · rw [State.hurt_mine_opp, hu.2.2.2.1]
             · exact hu.2.2.2.1

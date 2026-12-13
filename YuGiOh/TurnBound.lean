@@ -59,6 +59,8 @@ import YuGiOh.Solver
   从墓地特殊召唤（-27）时怪兽最多 +22。墓地的卡不算预算，所以从墓地特殊召唤的诱发效果只能在通常召唤成功时诱发
   （`TrigAbility.ok`），用的是通常召唤留着的 26；特殊召唤的怪兽不会再诱发它；
 * 效果诱发：怪兽留着的 4 变成诱发了的效果的 4；诱发了效果时打开的窗口不算预算；
+  「战斗破坏对方怪兽时」的效果（死魔袋獾）没有留着的预算，这只怪兽还在场上，还能再诱发；用的是被破坏的那只怪兽
+  它自己的 4（`State.battleDestroy_core_kill`：真的被战斗破坏的怪兽至少让预算减少 4，`State.fight_core`）；
 * 通常召唤：卡离开手卡（-26），用掉通常召唤留着的 26，新的怪兽和它通常召唤成功时诱发的效果合起来最多 +48
   （它自己 4，2 次攻击，诱发效果 4，起动效果 4；从墓地特殊召唤的诱发效果 30），打开窗口（+2；
   对方盖放着能无效这次召唤的卡时打开召唤之际的窗口，+3，诱发了的效果搬到窗口里）；
@@ -86,6 +88,7 @@ def Monster.reserve (m : Monster) : Nat :=
     | .flip | .summoned true => if m.pos == .faceDown then 4 else 0
     | .summoned false => 0
     | .battleDestroyed | .toGrave => 4
+    | .destroysByBattle _ => 0
   | none => 0
 
 /-- 这只怪兽有一回合只能发动一次的起动效果或诱发即时效果（「1 回合 1 次」或者按卡名的） -/
@@ -292,6 +295,13 @@ theorem Monster.fires_weight (m : Monster) (side : Side) (ev : TrigEvent) (hev :
     pendWeight (m.fires side ev) = 4 * (m.fires side ev).length :=
   pendWeight_safe (m.fires_safe side ev hev)
 
+/-- 一只怪兽一次最多诱发一个效果 -/
+theorem Monster.fires_length (m : Monster) (side : Side) (ev : TrigEvent) : (m.fires side ev).length ≤ 1 := by
+  unfold Monster.fires
+  split
+  · split <;> simp
+  · simp
+
 /-- 离场时诱发的效果：每个 4 -/
 theorem pendWeight_toGrave (side : Side) (ms : List Monster) :
     pendWeight (ms.flatMap fun m => m.fires side (.toGrave m.byBattle)) =
@@ -360,9 +370,17 @@ theorem Monster.fires_toGrave (m : Monster) (side : Side) (b : Bool) :
     | flip => simp [TrigWhen.firesOn]
     | battleDestroyed => split <;> simp
     | toGrave => simp only [TrigWhen.firesOn, Bool.and_true]; split <;> simp
+    | destroysByBattle => simp [TrigWhen.firesOn]
 
 theorem Monster.fires_toGrave_pot (m : Monster) (side : Side) (b : Bool) :
     4 * (m.fires side (.toGrave b)).length ≤ m.pot := by
+  have := m.fires_toGrave side b
+  unfold Monster.pot
+  omega
+
+/-- 离场的怪兽：它自己的 4，再加上它离场时诱发的效果 -/
+theorem Monster.fires_toGrave_pot_base (m : Monster) (side : Side) (b : Bool) :
+    4 + 4 * (m.fires side (.toGrave b)).length ≤ m.pot := by
   have := m.fires_toGrave side b
   unfold Monster.pot
   omega
@@ -388,6 +406,7 @@ theorem Monster.reserve_faceUp (m : Monster) (pos : Position) (hp : pos ≠ .fac
       omega
     | battleDestroyed => simp
     | toGrave => simp
+    | destroysByBattle => simp
 
 /-- 里侧表示的怪兽被翻开：反转效果用的是留着的预算 -/
 theorem Monster.flip_reserve (m : Monster) (side : Side) (pos : Position) (hm : m.pos = .faceDown)
@@ -403,6 +422,7 @@ theorem Monster.flip_reserve (m : Monster) (side : Side) (pos : Position) (hm : 
     | flip => simp [TrigWhen.firesOn, hm, hpf]; split <;> simp
     | battleDestroyed => simp [TrigWhen.firesOn]
     | toGrave => simp [TrigWhen.firesOn]
+    | destroysByBattle => simp [TrigWhen.firesOn]
 
 theorem Monster.pos_pot (m : Monster) (pos : Position) (hp : pos ≠ .faceDown) :
     ({ m with pos } : Monster).pot ≤ m.pot := by
@@ -526,6 +546,17 @@ theorem potential_updateAt (f : Monster → Monster) {l : List Monster} {i : Nat
 theorem potential_filter_fires (l : List Monster) (pred : Monster → Bool) (F : Monster → List Pend)
     (hF : ∀ m, 4 * (F m).length ≤ m.pot) :
     potential (l.filter (fun m => !pred m)) + 4 * ((l.filter pred).flatMap F).length ≤ potential l := by
+  induction l with
+  | nil => simp [potential]
+  | cons x xs ih =>
+    have := hF x
+    cases h : pred x <;> simp [h, potential_cons] at ih ⊢ <;> omega
+
+/-- 离场的怪兽：每只至少 4（它自己），再加上诱发的效果 -/
+theorem potential_filter_fires_base (l : List Monster) (pred : Monster → Bool) (F : Monster → List Pend)
+    (hF : ∀ m, 4 + 4 * (F m).length ≤ m.pot) :
+    potential (l.filter (fun m => !pred m)) + 4 * (l.filter pred).length +
+      4 * ((l.filter pred).flatMap F).length ≤ potential l := by
   induction l with
   | nil => simp [potential]
   | cons x xs ih =>
@@ -895,6 +926,38 @@ theorem State.removeMonsters_core (s : State) (side : Side) (pred : Monster → 
   Nat.le_trans (State.detach_core _ _)
     (Nat.le_trans (State.dropMonsters_core _ _ _ _) (Nat.le_of_eq (State.release_core _ _ _)))
 
+/-- 离场的怪兽每只至少让预算减少 4（它自己的 4；「战斗破坏对方怪兽时」的效果诱发用的是它） -/
+theorem State.dropMonsters_core_lt (s : State) (side : Side) (pred : Monster → Bool) (b : Bool) :
+    (s.dropMonsters side pred b).core + 4 * ((s.player side).monsters.filter pred).length ≤ s.core := by
+  unfold State.dropMonsters
+  dsimp only
+  rw [State.toGrave_core]
+  have h := potential_filter_fires_base (s.player side).monsters pred
+    (fun m => m.fires side (.toGrave m.byBattle)) (fun m => m.fires_toGrave_pot_base side _)
+  have hb : (if b then ([] : List Pend) else ((s.player side).monsters.filter pred).flatMap
+      fun m => m.fires side (.toGrave m.byBattle)).length ≤
+      (((s.player side).monsters.filter pred).flatMap fun m => m.fires side (.toGrave m.byBattle)).length := by
+    split <;> simp
+  generalize (if b then ([] : List Pend) else ((s.player side).monsters.filter pred).flatMap
+      fun m => m.fires side (.toGrave m.byBattle)) = ps at hb ⊢
+  cases side <;> simp only [State.core, State.modifyPlayer, State.player, Player.weight, State.battleBudget] at h hb ⊢ <;> omega
+
+theorem State.release_monsters (s : State) (ids : List Nat) (b : Bool) (side : Side) :
+    ((s.release ids b).player side).monsters = (s.player side).monsters := by
+  unfold State.release
+  split <;> cases side <;> rfl
+
+theorem State.removeMonsters_core_lt (s : State) (side : Side) (pred : Monster → Bool) (b : Bool) :
+    (s.removeMonsters side pred b).core + 4 * ((s.player side).monsters.filter pred).length ≤ s.core := by
+  have h2 := State.dropMonsters_core_lt (s.release (((s.player side).monsters.filter pred).map Monster.id) b)
+    side pred b
+  rw [State.release_monsters, State.release_core] at h2
+  have h1 := State.detach_core ((s.release (((s.player side).monsters.filter pred).map Monster.id) b).dropMonsters
+    side pred b) (SetCard.attachedTo (((s.player side).monsters.filter pred).map Monster.id))
+  unfold State.removeMonsters
+  dsimp only
+  omega
+
 
 theorem State.destroyFaceUp_core (s : State) (id : Nat) : (s.destroyFaceUp id).core ≤ s.core :=
   Nat.le_trans (State.removeMonsters_core _ _ _ _) (State.removeMonsters_core _ _ _ _)
@@ -1096,6 +1159,52 @@ theorem State.battleDestroy_core (s : State) (side : Side) (id foe : Nat) :
     · exact Nat.le_of_eq (State.updateMonster_core _ _ _ _ (fun _ => rfl))
     · exact Nat.le_trans (State.removeMonsters_core _ _ _ _)
         (Nat.le_of_eq (State.updateMonster_core _ _ _ _ (fun _ => rfl)))
+
+/-- 真的被战斗破坏的话（`State.battleKills`），离场的怪兽至少让预算减少 4 -/
+theorem State.battleDestroy_core_kill {s : State} {side : Side} {id foe : Nat}
+    (h : s.battleKills side id foe = true) : (s.battleDestroy side id foe).core + 4 ≤ s.core := by
+  unfold State.battleKills at h
+  cases hp : (s.player side).battleProtected with
+  | true => simp [hp] at h
+  | false =>
+    cases hm : (s.player side).monster? id with
+    | none => simp [hp, hm] at h
+    | some m =>
+      simp only [hp, hm, Bool.not_false, Bool.true_and, Option.isNone_iff_eq_none] at h
+      have hmem : m ∈ (s.player side).monsters := List.mem_of_find?_eq_some hm
+      have hid : m.id = id := by simpa using List.find?_some hm
+      unfold State.battleDestroy
+      simp only [hp, hm, Option.bind_some, h, Bool.false_eq_true, ↓reduceIte]
+      have hr := State.removeMonsters_core_lt (s.updateMonster side id fun m => { m with byBattle := true }) side
+        (·.id == id) false
+      have hu := State.updateMonster_core s side id (fun m => { m with byBattle := true }) (fun _ => rfl)
+      have hc : 0 < (((s.updateMonster side id fun m => { m with byBattle := true }).player side).monsters.filter
+          (·.id == id)).length := by
+        apply List.length_pos_of_mem (a := { m with byBattle := true })
+        rw [List.mem_filter]
+        refine ⟨?_, by simp [hid]⟩
+        cases side <;> simp only [State.updateMonster, State.modifyPlayer, State.player] at hmem ⊢ <;>
+          exact List.mem_map.2 ⟨m, hmem, by simp [hid]⟩
+      omega
+
+/-- 「战斗破坏对方怪兽时」的效果诱发：最多 4，用的是被破坏的怪兽留下的 4 -/
+theorem State.destroying_core (s : State) (kill : Bool) (side : Side) (m foe : Monster) :
+    (s.destroying kill side m foe).core ≤ s.core + 4 * kill.toNat := by
+  unfold State.destroying
+  split
+  · rename_i h
+    simp only [Bool.and_eq_true] at h
+    rw [State.addPending_core, m.fires_weight side _ (by simp)]
+    have := m.fires_length side (.destroysByBattle foe.goesToGrave)
+    simp only [h.1, Bool.toNat_true]
+    omega
+  · omega
+
+theorem State.battleDestroy_core_toNat (s : State) (side : Side) (id foe : Nat) :
+    (s.battleDestroy side id foe).core + 4 * (s.battleKills side id foe).toNat ≤ s.core := by
+  cases hk : s.battleKills side id foe
+  · simpa using State.battleDestroy_core s side id foe
+  · simpa using State.battleDestroy_core_kill hk
 
 /-- 翻开怪兽：反转效果诱发，用的是它留着的预算 -/
 theorem State.flipTo_core (s : State) (side : Side) (id : Nat) (pos : Position) (hp : pos ≠ .faceDown) :
@@ -1969,7 +2078,44 @@ theorem State.resolveLink_core (s : State) (neg : List Nat) (pos : Nat) (l : Lin
 
 theorem State.fight_core (s : State) (b : Attack) (a d : Monster) : (s.fight b a d).core ≤ s.core := by
   unfold State.fight
-  split <;> dsimp only <;> (repeat' split) <;> core_le
+  split
+  · dsimp only
+    split
+    · rw [State.hurt_core]
+      have := State.destroying_core (s.battleDestroy .opp d.id (s.battleAtk b a))
+        (s.battleKills .opp d.id (s.battleAtk b a)) .mine a d
+      have := State.battleDestroy_core_toNat s .opp d.id (s.battleAtk b a)
+      omega
+    · split
+      · rw [State.hurt_core]
+        have := State.destroying_core (s.battleDestroy .mine a.id (s.atkOf .opp d))
+          (s.battleKills .mine a.id (s.atkOf .opp d)) .opp d a
+        have := State.battleDestroy_core_toNat s .mine a.id (s.atkOf .opp d)
+        omega
+      · split
+        · exact Nat.le_refl _
+        · have h1 := State.battleDestroy_core_toNat s .opp d.id (s.battleAtk b a)
+          have h2 := State.battleDestroy_core_toNat (s.battleDestroy .opp d.id (s.battleAtk b a)) .mine a.id
+            (s.atkOf .opp d)
+          have h3 := State.destroying_core ((s.battleDestroy .opp d.id (s.battleAtk b a)).battleDestroy .mine a.id
+            (s.atkOf .opp d)) (s.battleKills .opp d.id (s.battleAtk b a)) .mine a d
+          have h4 := State.destroying_core (((s.battleDestroy .opp d.id (s.battleAtk b a)).battleDestroy .mine a.id
+            (s.atkOf .opp d)).destroying (s.battleKills .opp d.id (s.battleAtk b a)) .mine a d)
+            ((s.battleDestroy .opp d.id (s.battleAtk b a)).battleKills .mine a.id (s.atkOf .opp d)) .opp d a
+          omega
+  · dsimp only
+    have hf := State.flipTo_core s .opp d.id .defense (by decide)
+    generalize s.flipTo .opp d.id .defense = t at hf ⊢
+    split
+    · have h1 := State.battleDestroy_core_toNat t .opp d.id (t.battleAtk b a)
+      have h2 := State.destroying_core (t.battleDestroy .opp d.id (t.battleAtk b a))
+        (t.battleKills .opp d.id (t.battleAtk b a)) .mine a d
+      split
+      · rw [State.hurt_core]; omega
+      · omega
+    · split
+      · rw [State.hurt_core]; exact hf
+      · exact hf
 
 /-! 伤害计算不改变窗口和连锁 -/
 
@@ -2038,6 +2184,13 @@ theorem State.wc_battleDestroy {t s : State} {side : Side} {id foe : Nat} (h : t
     · exact State.wc_updateMonster h
     · exact State.wc_removeMonsters (State.wc_updateMonster h)
 
+theorem State.wc_destroying {t s : State} {kill : Bool} {side : Side} {m foe : Monster} (h : t.SameWC s) :
+    (t.destroying kill side m foe).SameWC s := by
+  unfold State.destroying
+  split
+  · exact State.wc_addPending h
+  · exact h
+
 theorem State.fight_wc (s : State) (b : Attack) (a d : Monster) : (s.fight b a d).SameWC s := by
   unfold State.fight
   split <;> dsimp only <;> (repeat' split) <;>
@@ -2045,6 +2198,7 @@ theorem State.fight_wc (s : State) (b : Attack) (a d : Monster) : (s.fight b a d
       | exact State.SameWC.refl _
       | refine State.wc_hurt ?_
       | refine State.wc_battleDestroy ?_
+      | refine State.wc_destroying ?_
       | refine State.wc_flipTo ?_
       | refine State.wc_updateMonster ?_)
 

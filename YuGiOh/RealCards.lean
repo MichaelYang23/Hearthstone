@@ -12,7 +12,7 @@ import YuGiOh.Basic
 * 没有效果的仪式怪兽（`MonsterSpec.ritual`；效果文本只是「可以用……仪式召唤」这样的提示）：15 张；
 * 效果只有贯穿、直接攻击、两次攻击、按张数上升攻击力（`StatPer`，破坏之剑士、机械王）、给场上的怪兽加减攻击力（`Boost`，总剑司令 加特姆士、超级流星）、不会被战斗破坏（`BattleProof`，翻弄敌人的精灵剑士、旋翼机人；`Shield`，亚马逊女王）、这张卡进行的战斗中不受战斗伤害（重型战士）、召唤规则的特殊召唤（`Proc`，电子龙、诡术师）这几种能力的效果怪兽：73 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
 * 手坑（效果是从手卡丢弃发动的一个诱发即时效果）：3 张；
-* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：75 张（反转效果、召唤成功时、被战斗破坏时、从场上送去墓地时）；
+* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：77 张（反转效果、召唤成功时、被战斗破坏时、从场上送去墓地时、战斗破坏对方怪兽时）；
 * 效果是一个起动效果（`IgnAbility`）的效果怪兽：25 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……）；
 * 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：8 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
 * 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：74 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
@@ -3171,6 +3171,14 @@ When this card is Normal Summoned: You can Special Summon 1 Level 3 or lower Sea
 def deepSeaDiva : Card :=
   { name := "深海歌后", kind := .monster { level := 2, atk := 200, dfn := 400, race := .seaSerpent, attr := .water, tuner := true, trigger := some { when := (.summoned false), effect := .summonCard .deck { races := [.seaSerpent], maxLevel := 3 } none, optional := true, canMiss := true } }, series := ["Deep Sea"] }
 
+/-- 死魔袋獾（Desmanian Devil）· 地属性 · 兽族 · 4 星 · 攻 1700 / 守 1400 · 效果怪兽 · 密码 42908201 · 诱发效果（战斗破坏对方怪兽时）
+
+①：这张卡战斗破坏对方怪兽时才能发动。从卡组把1只4星以下的兽族怪兽加入手卡。
+
+When this card destroys an opponent's monster by battle: You can add 1 Level 4 or lower Beast monster from your Deck to your hand. -/
+def desmanianDevil : Card :=
+  { name := "死魔袋獾", kind := .monster { level := 4, atk := 1700, dfn := 1400, race := .beast, attr := .earth, trigger := some { when := (.destroysByBattle false), effect := .search { races := [.beast], maxLevel := 4 } false, optional := true, canMiss := true } } }
+
 /-- 魔犬 八鬼犬（Doomdog Octhros）· 暗属性 · 恶魔族 · 3 星 · 攻 800 / 守 800 · 效果怪兽 · 密码 58616392 · 诱发效果（从场上送去墓地时）
 
 这个卡名的效果1回合只能使用1次。
@@ -3219,6 +3227,14 @@ def evoltileWestlo : Card :=
 When this card is destroyed by battle and sent to the GY: You can Special Summon 1 WIND monster with 1500 or less ATK from your Deck in Attack Position. -/
 def flyingKamakiri1 : Card :=
   { name := "蜻蜓", kind := .monster { level := 4, atk := 1400, dfn := 900, race := .insect, attr := .wind, trigger := some { when := .battleDestroyed, effect := .summonCard .deck { attrs := [.wind], maxAtk := some 1500 } (some .attack), optional := true, canMiss := true } }, series := ["Attribute Summoner"] }
+
+/-- 长毛兽化石（Fossil Tusker）· 地属性 · 岩石族 · 4 星 · 攻 1800 / 守 0 · 效果怪兽 · 密码 17706537 · 诱发效果（战斗破坏对方怪兽送去墓地时）
+
+这张卡战斗破坏对方怪兽送去墓地时，给与对方基本分400分伤害。
+
+If this card destroys an opponent's monster by battle and sends it to the GY: Inflict 400 damage to your opponent. -/
+def fossilTusker : Card :=
+  { name := "长毛兽化石", kind := .monster { level := 4, atk := 1800, dfn := 0, race := .rock, attr := .earth, trigger := some { when := (.destroysByBattle true), effect := .damage 400 0 } } }
 
 /-- 加把劲枪兵（Ganbara Lancer）· 光属性 · 战士族 · 5 星 · 攻 1000 / 守 2000 · 效果怪兽 · 密码 65758454 · 诱发效果（通常召唤成功时）
 
@@ -7600,12 +7616,14 @@ def monsters : List Card := [
   constellarVirgo,
   danipon,
   deepSeaDiva,
+  desmanianDevil,
   doomdogOcthros,
   draconnet,
   dragonManipulator,
   evoltileOdonto,
   evoltileWestlo,
   flyingKamakiri1,
+  fossilTusker,
   ganbaraLancer,
   gemArmadillo,
   genexSearcher,

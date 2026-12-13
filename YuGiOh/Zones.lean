@@ -75,6 +75,14 @@ theorem State.ZonesOk.modifyPlayer' {s : State} {side : Side} {f : Player → Pl
 theorem State.ZonesOk.addPending {s : State} {ps : List Pend} (h : s.ZonesOk) : (s.addPending ps).ZonesOk :=
   h.same fun side => by cases side <;> exact ⟨rfl, rfl⟩
 
+/-- 「战斗破坏对方怪兽时」的效果诱发：场上不变 -/
+theorem State.ZonesOk.destroying {s : State} {kill : Bool} {side : Side} {m foe : Monster} (h : s.ZonesOk) :
+    (s.destroying kill side m foe).ZonesOk := by
+  unfold State.destroying
+  split
+  · exact State.ZonesOk.addPending h
+  · exact h
+
 /-- 错过时点：场上不变 -/
 theorem State.ZonesOk.missTiming {s : State} (h : s.ZonesOk) : s.missTiming.ZonesOk :=
   h.same fun side => by cases side <;> exact ⟨rfl, rfl⟩
@@ -238,13 +246,6 @@ theorem State.ZonesOk.release {s : State} {ids : List Nat} {b : Bool} (h : s.Zon
       rw [hf]
       exact h.field side
   · exact h
-
-theorem State.release_monsters (s : State) (ids : List Nat) (b : Bool) (side : Side) :
-    ((s.release ids b).player side).monsters = (s.player side).monsters := by
-  unfold State.release
-  split
-  · cases side <;> rfl
-  · rfl
 
 /-- 怪兽离场（`side` 一方满足 `pred` 的怪兽没有了，魔法与陷阱区不变），连着它们的卡也送去墓地：
 剩下的卡连着的怪兽还在场上 -/
@@ -444,6 +445,7 @@ macro_rules
       | with_reducible refine State.ZonesOk.reposAt ?_
       | with_reducible refine State.ZonesOk.reposAll ?_
       | with_reducible refine State.ZonesOk.addPending ?_
+      | with_reducible refine State.ZonesOk.destroying ?_
       | with_reducible refine State.ZonesOk.missTiming ?_
       | with_reducible refine State.ZonesOk.updateFirst (fun m => by
           with_unfolding_all first | rfl | (split <;> rfl) | (dsimp only; split <;> rfl)) ?_
