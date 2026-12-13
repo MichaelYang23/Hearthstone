@@ -369,6 +369,7 @@ theorem State.normalSummon_shape {s x : State} {i : Nat} {ts : List Nat} {pos : 
         split at h
         · rename_i hok
           simp only [State.tributeOk, Bool.and_eq_true, beq_iff_eq] at hok
+          obtain ⟨-, hok⟩ := hok
           refine ⟨lt_length_of_getElem? hc, mem_tributeChoices hok.1.1.1.1 hok.1.1.1.2 ?_⟩
           rw [hok.1.1.2]
           exact tributesFor_le _
@@ -427,6 +428,7 @@ theorem State.mem_targetChoices {s : State} {t : Option Target} (h : s.targetInR
     | hand i d => simp [State.targetInRange] at h
     | gy i d => simp [State.targetInRange] at h
     | fusion i hs fs d z => simp [State.targetInRange] at h
+    | ritual i hs fs d => simp [State.targetInRange] at h
     | refill gs us => simp [State.targetInRange] at h
 
 theorem State.pendStep_mem {s x : State} {p : Pend} {ps : List Pend} {a : Action}
@@ -482,6 +484,30 @@ theorem State.mem_fusionTargets {s : State} {who : Side} {f : CardFilter} {h : B
     · contradiction
   · contradiction
 
+theorem State.mem_ritualTargets {s : State} {who : Side} {f : CardFilter} {e : Bool} {i : Nat}
+    {hs fs : List Nat} (d : Bool) (hok : s.ritualOk who f e i hs fs = true) :
+    Target.ritual i hs fs d ∈ s.ritualTargets who := by
+  unfold State.ritualOk at hok
+  dsimp only at hok
+  split at hok
+  · rename_i c hc
+    split at hok
+    · rename_i spec hk
+      simp only [Bool.and_eq_true] at hok
+      obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hr, -⟩, hni⟩, hhi⟩, hha⟩, hfi⟩, hfa⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := hok
+      have hrit : (Option.map Card.isRitual (s.player who).hand[i]?).getD false = true := by
+        simp [hc, Card.isRitual, hk, hr]
+      have hni' : hs.contains i = false := by simpa using hni
+      unfold State.ritualTargets
+      simp only [List.mem_flatMap, List.mem_range]
+      refine ⟨i, lt_length_of_getElem? hc, ?_⟩
+      simp only [hrit, ↓reduceIte, List.mem_flatMap]
+      refine ⟨hs, mem_subsets hhi hha, ?_⟩
+      simp only [hni', Bool.false_eq_true, ↓reduceIte, List.mem_flatMap]
+      exact ⟨fs, mem_subsets hfi hfa, by cases d <;> simp⟩
+    · contradiction
+  · contradiction
+
 theorem State.mem_refillTargets {s : State} {who : Side} {gs us : List Nat}
     (hok : (s.player who).refillOk gs us = true) : Target.refill gs us ∈ s.refillTargets who := by
   simp only [Player.refillOk, Bool.and_eq_true, beq_iff_eq] at hok
@@ -507,7 +533,7 @@ theorem State.mem_choiceTargets {s : State} {who : Side} {e : Effect} {t : Optio
       | some c =>
         refine ⟨_, rfl, ?_⟩
         simp only [State.choiceTargets, List.mem_append, List.mem_flatMap, List.mem_range]
-        exact Or.inl (Or.inl (Or.inl (Or.inl ⟨i, lt_length_of_getElem? hc, by cases d <;> simp⟩)))
+        exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inl ⟨i, lt_length_of_getElem? hc, by cases d <;> simp⟩))))
     · contradiction
   · rename_i src f pos i d
     split at h
@@ -518,7 +544,7 @@ theorem State.mem_choiceTargets {s : State} {who : Side} {e : Effect} {t : Optio
       | some c =>
         refine ⟨_, rfl, ?_⟩
         simp only [State.choiceTargets, List.mem_append, List.mem_flatMap, List.mem_range]
-        exact Or.inl (Or.inl (Or.inl (Or.inr ⟨i, lt_length_of_getElem? hc, by cases d <;> simp⟩)))
+        exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inr ⟨i, lt_length_of_getElem? hc, by cases d <;> simp⟩))))
     · contradiction
   · rename_i src f pos i d
     split at h
@@ -528,7 +554,7 @@ theorem State.mem_choiceTargets {s : State} {who : Side} {e : Effect} {t : Optio
       | some c =>
         refine ⟨_, rfl, ?_⟩
         simp only [State.choiceTargets, List.mem_append, List.mem_flatMap, List.mem_range]
-        exact Or.inl (Or.inl (Or.inr ⟨i, lt_length_of_getElem? hc, by cases d <;> simp⟩))
+        exact Or.inl (Or.inl (Or.inl (Or.inr ⟨i, lt_length_of_getElem? hc, by cases d <;> simp⟩)))
     · contradiction
   · rename_i f _ _ i
     cases hc : (s.player who).deck[i]? with
@@ -536,7 +562,7 @@ theorem State.mem_choiceTargets {s : State} {who : Side} {e : Effect} {t : Optio
     | some c =>
       refine ⟨_, rfl, ?_⟩
       simp only [State.choiceTargets, List.mem_append, List.mem_flatMap, List.mem_range]
-      exact Or.inl (Or.inl (Or.inl (Or.inl ⟨i, lt_length_of_getElem? hc, by simp⟩)))
+      exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inl ⟨i, lt_length_of_getElem? hc, by simp⟩))))
   · rename_i f _ g i
     split at h
     · cases hc : (s.player who).grave[i]? with
@@ -544,12 +570,17 @@ theorem State.mem_choiceTargets {s : State} {who : Side} {e : Effect} {t : Optio
       | some c =>
         refine ⟨_, rfl, ?_⟩
         simp only [State.choiceTargets, List.mem_append, List.mem_flatMap, List.mem_range]
-        exact Or.inl (Or.inl (Or.inr ⟨i, lt_length_of_getElem? hc, by simp⟩))
+        exact Or.inl (Or.inl (Or.inl (Or.inr ⟨i, lt_length_of_getElem? hc, by simp⟩)))
     · contradiction
   · rename_i f hh i hs fs d z
     split at h
     · rename_i hok
-      exact ⟨_, rfl, List.mem_append_left _ (List.mem_append_right _ (State.mem_fusionTargets d hok))⟩
+      exact ⟨_, rfl, List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ (State.mem_fusionTargets d hok)))⟩
+    · contradiction
+  · rename_i f e i hs fs d
+    split at h
+    · rename_i hok
+      exact ⟨_, rfl, List.mem_append_left _ (List.mem_append_right _ (State.mem_ritualTargets d hok))⟩
     · contradiction
   · rename_i gs us
     split at h

@@ -181,6 +181,14 @@ from this card, then target 1 Spell/Trap on the field; destroy it.」）；取�
 （融合，记为 `.fusion {} true`）或者「… using monsters you control as Fusion Material.」（只能用场上的怪兽，记为 `.fusion {} false`）的；
 融合怪兽的条件记在第一个参数里（重炼装融合的「Fusion Summon 1 "Metalfoes" Fusion Monster …」是 `{ series := some "Metalfoes" }`）；
 瞬间融合末尾的「Destroy it during the End Phase.」在建模的回合之外。
+没有效果的仪式怪兽（`ritual := true`）收录效果文本只是「You can Ritual Summon this card with "…".」
+「This card can only be Ritual Summoned with the Ritual Spell Card, "…".」这样的提示的（ygopro 的脚本里这些卡只有
+`EnableReviveLimit`，不限制用哪张仪式魔法，所以能用任何能仪式召唤它的仪式魔法）。仪式魔法收录两种写法：
+「This card is used to Ritual Summon "X". You must also Tribute monsters from your hand or field whose total Levels equal N or more.」
+（还有「offer monsters whose total Level Stars equal N or more as a Tribute from the field or your hand」这样的旧写法；X 要是收录了的仪式怪兽，N 等于它的等级；记为 `.ritual { name := some "X" } false`，等级合计直到 N 以上）和
+「This card can be used to Ritual Summon any DARK Ritual Monster. You must also Tribute monsters from your hand or field
+whose total Levels exactly equal the Level of the Ritual Monster you Ritual Summon.」（与奈落的契约，记为
+`.ritual { attrs := [.dark] } true`，等级合计正好相等）。
 同一张卡有几个密码的（比如黑魔术师），只生成一个定义。
 
 ## 数据来源

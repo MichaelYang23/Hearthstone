@@ -128,6 +128,13 @@
     取除的素材送去持有者的墓地，这不是「从场上送去墓地」，什么都不诱发；超量怪兽变成里侧表示的话素材还在下面；
   * 超量怪兽和连接怪兽没有等级（`MonsterSpec.hasLevel`），按等级选的效果、同调和超量召唤都选不到；
     连接怪兽总是攻击表示：不能守备表示特殊召唤，不能改变表示形式，不能变成里侧表示；
+* **仪式召唤**：仪式怪兽（`MonsterSpec.ritual`）不能通常召唤、盖放。仪式魔法（`SpellType.ritual`，效果 `Effect.ritual`）
+  结算时选手卡的一只仪式怪兽和素材：从自己的手卡（这只仪式怪兽以外的怪兽卡）和自己场上（里侧表示的也可以）
+  解放有等级的怪兽，「等级合计直到 N 以上」的（大部分仪式魔法）合计不少于仪式怪兽的等级、去掉哪一只都不够
+  （多余的素材不能解放，`ritualSum`），「等级合计直到变成和仪式召唤的怪兽相同」的（与奈落的契约）合计正好相等；
+  素材离场之后主要怪兽区要放得下。仪式怪兽在场上记作正规召唤过（`Card.proper`），之后送去墓地或者除外也一样；
+  没有正规召唤过的（从手卡丢弃、从卡组送去墓地的）不能用别的方法特殊召唤（`Card.canSpecial`，死者苏生选不到），
+  回到手卡、卡组的话重新算作没有正规召唤过（`Card.reset`）；
 * **额外怪兽区和连接标记**（`Zone`、`placeOk`）：每一方有 5 个主要怪兽区，两个额外怪兽区在双方之间，
   一方同时最多用一个，对手在用的那一个不能用。从额外卡组特殊召唤的融合、同调、超量怪兽放在主要怪兽区或者额外怪兽区；
   连接怪兽放在额外怪兽区，或者连接标记指着的主要怪兽区（`linkedCols`：自己主要怪兽区的连接怪兽向左右指，
@@ -158,7 +165,7 @@
 卡牌：通常怪兽、只有贯穿 / 直接攻击 / 两次攻击这几种能力的效果怪兽、三种手坑、
 效果是一个诱发效果（`TrigAbility`）、一个起动效果（`IgnAbility`）或者一个诱发即时效果（`QuickAbility`）的效果怪兽，
 素材能用 `ExtraKind` 表示的融合、同调、超量、连接怪兽（没有效果，或者效果也能这样表示），
-没有灵摆效果的灵摆怪兽（怪兽的部分也要能这样表示），
+没有效果的仪式怪兽，没有灵摆效果的灵摆怪兽（怪兽的部分也要能这样表示），
 以及效果能用 `Effect` 和 `Aura` 精确表示的魔法卡和陷阱卡
 （见 `RealCards.lean`）。
 
@@ -197,6 +204,10 @@
   也不收录代替融合素材、用墓地的怪兽作为素材的融合魔法；瞬间融合「结束阶段破坏」的部分在建模的回合之外。
   连接怪兽的守备力当作 0（它们不会守备表示，用不到）。残局不把额外卡组的怪兽放进卡组和手卡
   （通常召唤和从卡组、手卡特殊召唤的效果不检查这一点）。
+* 仪式召唤：只收录从手卡仪式召唤 1 只的仪式魔法（不收录从墓地、卡组仪式召唤，用墓地的怪兽作为素材，
+  仪式召唤多只的），仪式怪兽放在主要怪兽区（不能放在额外怪兽区）。残局开始时墓地、除外状态的仪式怪兽默认没有正规召唤过
+  （`Card.proper` 默认是 `false`），要写成 `{ c with proper := true }`；手卡、卡组里的卡不要这样写（模型里回到手卡、
+  卡组的卡都会清掉这个标记）。
 * 灵摆：不收录灵摆效果。魔法与陷阱区不分哪两格是灵摆区（相当于别的魔法陷阱卡总是放在中间的三格）；
   发动到灵摆区的卡和别的发动的卡一样，结算之前在连锁上，不在场上（见上面）。
   一次灵摆召唤从额外卡组最多召唤 1 只（真实游戏里还有连接标记指着的空格子的话可以召唤更多）。金满之壶回到卡组的卡放在卡组最下面（模型不洗切卡组，见上面「局面是公开信息」）。
@@ -271,9 +282,9 @@ inductive Position where
   | faceDown
   deriving Repr, DecidableEq
 
-/-- 魔法卡的种类 -/
+/-- 魔法卡的种类：通常、速攻、永续、装备、场地、仪式魔法（`ritual`：和通常魔法一样发动、结算后送去墓地） -/
 inductive SpellType where
-  | normal | quick | continuous | equip | field
+  | normal | quick | continuous | equip | field | ritual
   deriving Repr, DecidableEq
 
 /-- 陷阱卡的种类 -/
@@ -322,11 +333,12 @@ structure CardFilter where
 
 /-- 怎样特殊召唤的：效果（死者苏生、从卡组·手卡·墓地特殊召唤），融合召唤（融合魔法的效果），
 同调、超量、连接召唤，灵摆召唤（`extra` 为真时是从额外卡组表侧表示的灵摆怪兽），
-召唤规则的特殊召唤（`MonsterSpec.proc`，电子龙）。
+召唤规则的特殊召唤（`MonsterSpec.proc`，电子龙），仪式召唤（仪式魔法的效果，`Effect.ritual`）。
 融合、同调、超量、连接召唤都是从额外卡组特殊召唤 -/
 inductive SpHow where
   | effect
   | fusion
+  | ritual
   | synchro
   | xyz
   | link
@@ -339,6 +351,7 @@ def SpHow.fromExtra : SpHow → Bool
   | .effect => false
   | .pendulum e => e
   | .proc => false
+  | .ritual => false
   | _ => true
 
 /-- 「发动的回合，自己不能……」（誓约）：这回合已经做过这件事的话不能发动；发动之后，这回合自己不能做这件事
@@ -542,6 +555,10 @@ inductive Effect where
   /-- 自己的手卡（`hand` 为假时不行）、自己场上的怪兽作为素材，从额外卡组融合召唤 1 只满足 `f` 的融合怪兽
   （表侧攻击表示或表侧守备表示，自己选）。融合怪兽和素材都在结算时才选。融合、瞬间融合 -/
   | fusion (f : CardFilter) (hand : Bool)
+  /-- 仪式召唤：自己手卡 1 只满足 `f` 的仪式怪兽（`MonsterSpec.ritual`），解放自己的手卡·场上的怪兽，
+  等级合计在那只怪兽的等级以上（`exact` 为真时：正好等于），表侧攻击表示或表侧守备表示（自己选）特殊召唤。
+  仪式怪兽和解放的怪兽都在结算时才选（`State.ritualOk`）。混沌的仪式（「混沌战士」）、与奈落的契约（暗属性，正好等于） -/
+  | ritual (f : CardFilter) (exact : Bool)
   /-- 从自己墓地的灵摆怪兽和额外卡组里表侧表示的灵摆怪兽（`Player.extraUp`）之中选合计 3 只回到卡组，
   之后自己从卡组抽 2 张。金满之壶。发动时要有 3 只可以选的灵摆怪兽，卡组要有 2 张；结算时才选，
   那时不到 3 只的话什么都不做。回到卡组的卡放在卡组最下面（卡组洗切不建模）。
@@ -899,6 +916,9 @@ structure MonsterSpec where
   quick : Option QuickAbility := none
   /-- 「这张卡不能特殊召唤」。死灵骑士 -/
   noSpecial : Bool := false
+  /-- 仪式怪兽：不能通常召唤、盖放；只能用仪式魔法的效果仪式召唤（`Effect.ritual`）。正规仪式召唤过、之后送去墓地或者
+  除外的话（`Card.proper`）可以用别的效果特殊召唤。混沌战士、黑混沌之魔术师、假面魔兽 鬼面修道士 -/
+  ritual : Bool := false
   /-- 通常怪兽（没有效果的怪兽；卡的种类，由导入器按卡上写的种类填） -/
   normal : Bool := false
   /-- 调整（同调召唤的素材里要有 1 只） -/
@@ -960,6 +980,10 @@ structure Card where
   /-- 「那只怪兽破坏时，这张卡破坏」（连着怪兽的永续陷阱卡）：那只怪兽不是被破坏而离场（被除外、回到手卡、被解放、
   作为素材）的话，这张卡不连着怪兽留在场上（`SetCard.staysOn`）。六芒星之咒缚；暗之咒缚（「那只怪兽离场时」）不是 -/
   staysOnLeave : Bool := false
+  /-- 正规召唤过（怪兽卡）：在场上出现过的怪兽离场时是真（`Monster.toCard`），加入手卡时变回假（`Card.reset`）。
+  仪式怪兽（`MonsterSpec.ritual`）只有这样的才能用效果特殊召唤（`Card.canSpecial`；和 ygopro 的 `STATUS_PROC_COMPLETE`
+  一样：送去墓地、除外还记着，回到手卡、卡组就没有了） -/
+  proper : Bool := false
   deriving Repr, DecidableEq
 
 /-- 这回合的一次特殊召唤：特殊召唤时的样子（`Monster.toCard`）和召唤的方法 -/
@@ -1137,6 +1161,9 @@ inductive Ref where
   /-- 融合召唤：额外卡组的第 `idx` 张卡，素材是第 `hand` 这几张手卡和自己怪兽区的第 `field` 这几只怪兽，
   `defense` 为真时守备表示，放在 `zone`。结算时才选，选好之后马上处理 -/
   | fusion (idx : Nat) (hand field : List Nat) (defense : Bool) (zone : Zone := .main)
+  /-- 仪式召唤：第 `idx` 张手卡，解放第 `hand` 这几张手卡和自己怪兽区的第 `field` 这几只怪兽，`defense` 为真时守备表示。
+  结算时才选，选好之后马上处理 -/
+  | ritual (idx : Nat) (hand field : List Nat) (defense : Bool)
   /-- 自己墓地的第 `idx` 张卡 `card`，特殊召唤，`defense` 为真时守备表示。结算时才选，选好之后马上处理 -/
   | gy (idx : Nat) (card : Card) (defense : Bool)
   /-- 金满之壶回到卡组的卡：自己墓地的第 `gy` 这几张和额外卡组里表侧表示的第 `ups` 这几张。结算时才选，选好之后马上处理 -/
@@ -1254,6 +1281,9 @@ inductive Target where
   /-- 融合召唤额外卡组的第 `idx` 张卡，素材是第 `hand` 这几张手卡（编号从小到大）和自己怪兽区的第 `field` 这几只怪兽
   （编号从小到大），`defense` 为真时守备表示，放在 `zone`（主要怪兽区 `.main` 或者额外怪兽区）；只在结算时选卡用 -/
   | fusion (idx : Nat) (hand field : List Nat) (defense : Bool) (zone : Zone := .main)
+  /-- 仪式召唤第 `idx` 张手卡，解放第 `hand` 这几张手卡（编号从小到大，不含第 `idx` 张）和自己怪兽区的第 `field` 这几只怪兽
+  （编号从小到大），`defense` 为真时守备表示；只在结算时选卡用 -/
+  | ritual (idx : Nat) (hand field : List Nat) (defense : Bool)
   /-- 金满之壶回到卡组的卡：自己墓地的第 `gy` 这几张和额外卡组里表侧表示的第 `ups` 这几张（编号从小到大）；
   只在结算时选卡用 -/
   | refill (gy ups : List Nat)
@@ -1356,7 +1386,10 @@ def Monster.dfn (m : Monster) : Nat := m.spec.dfn
 def Monster.faceUp (m : Monster) : Bool := m.pos != .faceDown
 
 /-- 离场时变成的卡 -/
-def Monster.toCard (m : Monster) : Card := { name := m.name, kind := .monster m.spec, series := m.series }
+def Monster.toCard (m : Monster) : Card := { name := m.name, kind := .monster m.spec, series := m.series, proper := true }
+
+/-- 加入手卡（卡组）的卡：不再算正规召唤过（`Card.proper`） -/
+def Card.reset (c : Card) : Card := { c with proper := false }
 
 /-- 衍生物的样子：通常怪兽 -/
 def TokenSpec.spec (t : TokenSpec) : MonsterSpec :=
@@ -1417,6 +1450,10 @@ def Card.isMonster (c : Card) : Bool :=
   | .monster _ => true
   | _ => false
 
+@[simp] theorem Card.reset_kind (c : Card) : c.reset.kind = c.kind := rfl
+
+@[simp] theorem Card.isMonster_reset (c : Card) : c.reset.isMonster = c.isMonster := rfl
+
 /-- 额外卡组的怪兽卡（融合、同调、超量、连接怪兽）：回到手卡时回到额外卡组 -/
 def Card.isExtra (c : Card) : Bool :=
   match c.kind with
@@ -1435,10 +1472,16 @@ def Card.scale (c : Card) : Nat :=
   | .monster spec => spec.scale.getD 0
   | _ => 0
 
-/-- 可以特殊召唤的怪兽卡（不是「不能特殊召唤」的） -/
+/-- 仪式怪兽卡（`MonsterSpec.ritual`） -/
+def Card.isRitual (c : Card) : Bool :=
+  match c.kind with
+  | .monster spec => spec.ritual
+  | _ => false
+
+/-- 可以用效果特殊召唤的怪兽卡：不是「不能特殊召唤」的；仪式怪兽只有正规召唤过的（`Card.proper`）才行 -/
 def Card.canSpecial (c : Card) : Bool :=
   match c.kind with
-  | .monster spec => !spec.noSpecial
+  | .monster spec => !spec.noSpecial && (!spec.ritual || c.proper)
   | _ => false
 
 /-- 有等级的怪兽：超量怪兽有阶级、连接怪兽有连接标记，都没有等级（`level` 是 0）。

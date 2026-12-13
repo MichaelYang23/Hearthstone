@@ -9,13 +9,14 @@ import YuGiOh.Basic
 只收录这一阶段的模型（`Basic.lean`）能**精确**表示的卡：
 
 * 通常怪兽（灵摆怪兽只收录没有灵摆效果的）：691 张；
+* 没有效果的仪式怪兽（`MonsterSpec.ritual`；效果文本只是「可以用……仪式召唤」这样的提示）：15 张；
 * 效果只有贯穿、直接攻击、两次攻击、按张数上升攻击力（`StatPer`，破坏之剑士、机械王）、给场上的怪兽加减攻击力（`Boost`，总剑司令 加特姆士、超级流星）、不会被战斗破坏（`BattleProof`，翻弄敌人的精灵剑士、旋翼机人；`Shield`，亚马逊女王）、这张卡进行的战斗中不受战斗伤害（重型战士）、召唤规则的特殊召唤（`Proc`，电子龙、诡术师）这几种能力的效果怪兽：73 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
 * 手坑（效果是从手卡丢弃发动的一个诱发即时效果）：3 张；
 * 效果是一个诱发效果（`TrigAbility`）的效果怪兽：70 张（反转效果、召唤成功时、被战斗破坏时、从场上送去墓地时）；
 * 效果是一个起动效果（`IgnAbility`）的效果怪兽：24 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……）；
 * 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：8 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
 * 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：73 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
-* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：140 张（通常、速攻、永续、装备、场地魔法）；
+* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：159 张（通常、速攻、永续、装备、场地、仪式魔法）；
 * 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：40 张（通常、反击、永续陷阱）。
 
 手坑、诱发效果、起动效果、诱发即时效果、魔法和陷阱要求英文效果文本**整段**符合一个模板（比如「Draw 2 cards.」）。
@@ -4226,6 +4227,126 @@ This card can attack twice during the same Battle Phase. -/
 def twinheadedBeast : Card :=
   { name := "双头猛兽", kind := .monster { level := 6, atk := 1700, dfn := 1900, race := .beast, attr := .fire, doubleAttack := true } }
 
+/-- 混沌战士（Black Luster Soldier）· 地属性 · 战士族 · 8 星 · 攻 3000 / 守 2500 · 仪式怪兽 · 密码 5405694
+
+「混沌的仪式」降临。
+
+You can Ritual Summon this card with "Black Luster Ritual". -/
+def blackLusterSoldier5405694 : Card :=
+  { name := "混沌战士", kind := .monster { level := 8, atk := 3000, dfn := 2500, race := .warrior, attr := .earth, ritual := true }, series := ["Chaos", "Black Luster Soldier"] }
+
+/-- 查克拉（Chakra）· 暗属性 · 恶魔族 · 7 星 · 攻 2450 / 守 2000 · 仪式怪兽 · 密码 65393205
+
+借由「查克拉的复活」降临。必须从场上或者手札，牺牲奉献等级合计为7个以上的卡。
+
+You can Ritual Summon this card with "Resurrection of Chakra". -/
+def chakra : Card :=
+  { name := "查克拉", kind := .monster { level := 7, atk := 2450, dfn := 2000, race := .fiend, attr := .dark, ritual := true } }
+
+/-- 蟹龟（Crab Turtle）· 水属性 · 水族 · 8 星 · 攻 2550 / 守 2500 · 仪式怪兽 · 密码 91782219
+
+「龟的誓言」降临。必须从场地和手卡把等级直到8以上的卡作为祭品。
+
+This monster can only be Ritual Summoned with the Ritual Spell Card, "Turtle Oath". You must also offer monsters whose total Level Stars equal 8 or more as a Tribute from the field or your hand. -/
+def crabTurtle : Card :=
+  { name := "蟹龟", kind := .monster { level := 8, atk := 2550, dfn := 2500, race := .aqua, attr := .water, ritual := true } }
+
+/-- 骷髅骑手（Dokurorider）· 暗属性 · 不死族 · 6 星 · 攻 1900 / 守 1850 · 仪式怪兽 · 密码 99721536
+
+使用「骷髅骑手的复活」特殊召唤。
+
+You can Ritual Summon this card with "Revival of Dokurorider". -/
+def dokurorider : Card :=
+  { name := "骷髅骑手", kind := .monster { level := 6, atk := 1900, dfn := 1850, race := .zombie, attr := .dark, ritual := true }, series := ["Rider"] }
+
+/-- 恶魔镜（Fiend's Mirror）· 暗属性 · 恶魔族 · 6 星 · 攻 2100 / 守 1800 · 仪式怪兽 · 密码 31890399
+
+「恶魔镜的仪式」降临。
+
+You can Ritual Summon this card with "Beastly Mirror Ritual". -/
+def fiendsMirror : Card :=
+  { name := "恶魔镜", kind := .monster { level := 6, atk := 2100, dfn := 1800, race := .fiend, attr := .dark, ritual := true } }
+
+/-- 要塞鲸（Fortress Whale）· 水属性 · 鱼族 · 7 星 · 攻 2350 / 守 2150 · 仪式怪兽 · 密码 62337487
+
+借由「要塞鲸的誓言」降临。必须从场上或者手札，牺牲奉献等级合计为7个以上的卡。
+
+You can Ritual Summon this card with "Fortress Whale's Oath". -/
+def fortressWhale : Card :=
+  { name := "要塞鲸", kind := .monster { level := 7, atk := 2350, dfn := 2150, race := .fish, attr := .water, ritual := true }, series := ["Fortress Whale"] }
+
+/-- 伽玛剑（Garma Sword）· 暗属性 · 战士族 · 7 星 · 攻 2550 / 守 2150 · 仪式怪兽 · 密码 90844184
+
+「伽玛剑的誓言」降临。
+
+This monster can only be Ritual Summoned with the Ritual Spell Card, "Garma Sword Oath". -/
+def garmaSword : Card :=
+  { name := "伽玛剑", kind := .monster { level := 7, atk := 2550, dfn := 2150, race := .warrior, attr := .dark, ritual := true } }
+
+/-- 饥饿的汉堡（Hungry Burger）· 暗属性 · 战士族 · 6 星 · 攻 2000 / 守 1850 · 仪式怪兽 · 密码 30243636
+
+「汉堡的食谱」降临
+
+You can Ritual Summon this card with "Hamburger Recipe". -/
+def hungryBurger : Card :=
+  { name := "饥饿的汉堡", kind := .monster { level := 6, atk := 2000, dfn := 1850, race := .warrior, attr := .dark, ritual := true } }
+
+/-- 标枪甲虫（Javelin Beetle）· 地属性 · 昆虫族 · 8 星 · 攻 2450 / 守 2550 · 仪式怪兽 · 密码 26932788
+
+借由「标枪甲虫的契约」降临。必须从场上或者手札，牺牲奉献等级合计为8个以上的卡。
+
+This card can only be Ritual Summoned with the Ritual Spell Card, "Javelin Beetle Pact". -/
+def javelinBeetle : Card :=
+  { name := "标枪甲虫", kind := .monster { level := 8, atk := 2450, dfn := 2550, race := .insect, attr := .earth, ritual := true } }
+
+/-- 黑混沌之魔术师（Magician of Black Chaos）· 暗属性 · 魔法师族 · 8 星 · 攻 2800 / 守 2600 · 仪式怪兽 · 密码 30208479
+
+「混沌-黑魔术的仪式」降临
+
+You can Ritual Summon this card with "Black Magic Ritual". -/
+def magicianOfBlackChaos : Card :=
+  { name := "黑混沌之魔术师", kind := .monster { level := 8, atk := 2800, dfn := 2600, race := .spellcaster, attr := .dark, ritual := true }, series := ["Chaos"] }
+
+/-- 舞蹈战士（Performance of Sword）· 地属性 · 战士族 · 6 星 · 攻 1950 / 守 1850 · 仪式怪兽 · 密码 4849037
+
+「诱发之舞」降临。必须从场地和手卡把等级直到6以上的卡作为祭品。
+
+You can Ritual Summon this card with "Commencement Dance". -/
+def performanceOfSword : Card :=
+  { name := "舞蹈战士", kind := .monster { level := 6, atk := 1950, dfn := 1850, race := .warrior, attr := .earth, ritual := true } }
+
+/-- 法理守护者（Skull Guardian）· 光属性 · 战士族 · 7 星 · 攻 2050 / 守 2500 · 仪式怪兽 · 密码 3627449
+
+借由「法理的祈祷」降临。必须从场上或者手札，牺牲奉献等级合计为7个以上的卡。
+
+This monster can only be Ritual Summoned with the Ritual Spell Card, "Novox's Prayer". You must also offer monsters whose total Level Stars equal 7 or more as a Tribute from the field or your hand. -/
+def skullGuardian : Card :=
+  { name := "法理守护者", kind := .monster { level := 7, atk := 2050, dfn := 2500, race := .warrior, attr := .light, ritual := true }, series := ["Guardian", "Skull Guardian"] }
+
+/-- 超级战狮（Super War-Lion）· 地属性 · 兽族 · 7 星 · 攻 2300 / 守 2100 · 仪式怪兽 · 密码 33951077
+
+「狮子的仪式」降临。
+
+You can Ritual Summon this card with "War-Lion Ritual". -/
+def superWarLion : Card :=
+  { name := "超级战狮", kind := .monster { level := 7, atk := 2300, dfn := 2100, race := .beast, attr := .earth, ritual := true } }
+
+/-- 假面魔兽 鬼面修道士（The Masked Beast）· 暗属性 · 恶魔族 · 8 星 · 攻 3200 / 守 1800 · 仪式怪兽 · 密码 49064413
+
+「假面魔兽的仪式」降临。
+
+You can Ritual Summon this card with "Curse of the Masked Beast". -/
+def theMaskedBeast : Card :=
+  { name := "假面魔兽 鬼面修道士", kind := .monster { level := 8, atk := 3200, dfn := 1800, race := .fiend, attr := .dark, ritual := true }, series := ["Mask"] }
+
+/-- 杰拉（Zera the Mant）· 暗属性 · 恶魔族 · 8 星 · 攻 2800 / 守 2300 · 仪式怪兽 · 密码 69123138
+
+「杰拉的仪式」降临。
+
+You can Ritual Summon this card with "Zera Ritual". -/
+def zeraTheMant : Card :=
+  { name := "杰拉", kind := .monster { level := 8, atk := 2800, dfn := 2300, race := .fiend, attr := .dark, ritual := true }, series := ["Zera"] }
+
 /-! ## 额外卡组的怪兽 -/
 
 /-- 无之毕竟（Allvain the Essence of Vanity）· 暗属性 · 天使族 · 2 星 · 攻 0 / 守 2100 · 融合怪兽 · 调整 · 密码 3544583
@@ -4914,6 +5035,31 @@ A Beast-Type monster equipped with this card increases its ATK and DEF by 300 po
 def beastFangs : Card :=
   { name := "猛兽之齿", kind := .spell .equip (.attach { races := [.beast] }) (auras := [.stats {} 300 0 300 0]), series := ["Type Booster"] }
 
+/-- 恶魔镜的仪式（Beastly Mirror Ritual）· 仪式魔法 · 密码 81933259
+
+「恶魔镜」降临必要。场上和手卡加起来总共6颗星以上的怪兽作祭品。
+
+This card is used to Ritual Summon "Fiend's Mirror". You must also Tribute monsters from the field or your hand whose total Levels equal 6 or more. -/
+def beastlyMirrorRitual : Card :=
+  { name := "恶魔镜的仪式", kind := .spell .ritual (.ritual { name := some "恶魔镜" } false) }
+
+/-- 混沌的仪式（Black Luster Ritual）· 仪式魔法 · 密码 55761792
+
+「混沌战士」的降临必需。
+①：从自己的手卡·场上把等级合计直到8以上的怪兽解放，从手卡把「混沌战士」仪式召唤。
+
+This card is used to Ritual Summon "Black Luster Soldier". You must also Tribute monsters from your hand or field whose total Levels equal 8 or more. -/
+def blackLusterRitual : Card :=
+  { name := "混沌的仪式", kind := .spell .ritual (.ritual { name := some "混沌战士" } false), series := ["Chaos"] }
+
+/-- 混沌-黑魔术的仪式（Black Magic Ritual）· 仪式魔法 · 密码 76792184
+
+「黑混沌之魔术师」的降临必需。必须从自己的手卡·场上把等级合计直到8以上的怪兽解放。
+
+This card is used to Ritual Summon "Magician of Black Chaos". You must also Tribute monsters from your hand or field whose total Levels equal 8 or more. -/
+def blackMagicRitual : Card :=
+  { name := "混沌-黑魔术的仪式", kind := .spell .ritual (.ritual { name := some "黑混沌之魔术师" } false), series := ["Chaos"] }
+
 /-- 蓝色药剂（Blue Medicine）· 通常魔法 · 密码 20871001
 
 ①：自己回复400基本分。
@@ -4955,6 +5101,15 @@ Pay 800 LP, then target 1 face-up monster your opponent controls that can be Nor
 def brainControl : Card :=
   { name := "洗脑", kind := .spell .normal (.control {} true) (cost := .payLP 800) }
 
+/-- 褒誉之息吹（Breath of Acclamation）· 仪式魔法 · 密码 44221928
+
+风属性仪式怪兽的降临必需。
+①：等级合计直到变成和仪式召唤的怪兽相同为止，把自己的手卡·场上的怪兽解放，从手卡把1只风属性仪式怪兽仪式召唤。
+
+This card can be used to Ritual Summon any WIND Ritual Monster. You must also Tribute monsters from your hand or field whose total Levels exactly equal the Level of the Ritual Monster you Ritual Summon. -/
+def breathOfAcclamation : Card :=
+  { name := "褒誉之息吹", kind := .spell .ritual (.ritual { attrs := [.wind] } true) }
+
 /-- 神之息吹（Breath of Light）· 通常魔法 · 密码 20101223
 
 场上表侧表示存在的岩石族怪兽全部破坏。
@@ -4995,6 +5150,23 @@ Target 1 monster your opponent controls; take control of it until the End Phase.
 def changeOfHeart : Card :=
   { name := "心变", kind := .spell .normal (.control { faceDown := true }) }
 
+/-- 诱发之舞（Commencement Dance）· 仪式魔法 · 密码 43417563
+
+「舞蹈战士」的降临必需。若不从场地和手卡把等级直到6以上的卡作为祭品，则「舞蹈战士」不能降临。
+
+This card is used to Ritual Summon "Performance of Sword". You must also Tribute monsters from your hand or field whose total Levels equal 6 or more. -/
+def commencementDance : Card :=
+  { name := "诱发之舞", kind := .spell .ritual (.ritual { name := some "舞蹈战士" } false) }
+
+/-- 与奈落的契约（Contract with the Abyss）· 仪式魔法 · 密码 69035382
+
+暗属性仪式怪兽的降临必需。
+①：等级合计直到变成和仪式召唤的怪兽相同为止，把自己的手卡·场上的怪兽解放，从手卡把1只暗属性仪式怪兽仪式召唤。
+
+This card can be used to Ritual Summon any DARK Ritual Monster. You must also Tribute monsters from your hand or field whose total Levels exactly equal the Level of the Ritual Monster you Ritual Summon. -/
+def contractWithTheAbyss : Card :=
+  { name := "与奈落的契约", kind := .spell .ritual (.ritual { attrs := [.dark] } true) }
+
 /-- 宇宙旋风（Cosmic Cyclone）· 速攻魔法 · 密码 8267140
 
 ①：支付1000基本分，以场上1张魔法·陷阱卡为对象才能发动。那张卡除外。
@@ -5002,6 +5174,15 @@ def changeOfHeart : Card :=
 Pay 1000 LP, then target 1 Spell/Trap on the field; banish it. -/
 def cosmicCyclone : Card :=
   { name := "宇宙旋风", kind := .spell .quick (.removeSpellTrap true) (cost := .payLP 1000), series := ["Cyclone"] }
+
+/-- 假面魔兽的仪式（Curse of the Masked Beast）· 仪式魔法 · 密码 94377247
+
+「假面魔兽 鬼面修道士」的降临必需。
+①：从自己的手卡·场上把等级合计直到8以上的怪兽解放，从手卡把「假面魔兽 鬼面修道士」仪式召唤。
+
+This card is used to Ritual Summon "The Masked Beast". You must also Tribute monsters from your hand or field whose total Levels equal 8 or more. -/
+def curseOfTheMaskedBeast : Card :=
+  { name := "假面魔兽的仪式", kind := .spell .ritual (.ritual { name := some "假面魔兽 鬼面修道士" } false), series := ["Mask"] }
 
 /-- 电脑网挖矿（Cynet Mining）· 通常魔法 · 密码 57160136
 
@@ -5092,6 +5273,14 @@ def dragonTreasure : Card :=
 Add 1 "Elemental HERO" monster from your Deck to your hand. -/
 def eEmergencyCall : Card :=
   { name := "E-紧急呼唤", kind := .spell .normal (.search { series := some "Elemental HERO" } false false) }
+
+/-- 大地赞颂（Earth Chant）· 仪式魔法 · 密码 59820352
+
+可以使地属性的仪式怪兽降临。特殊召唤时，必须以场上和/或手卡中合计等级与此地属性仪式怪兽等级相同的怪兽作为祭品。
+
+This card can be used to Ritual Summon any EARTH Ritual Monster. You must also Tribute monsters from your hand or field whose total Levels exactly equal the Level of the Ritual Monster you Ritual Summon. -/
+def earthChant : Card :=
+  { name := "大地赞颂", kind := .spell .ritual (.ritual { attrs := [.earth] } true) }
 
 /-- 地缚旋风（Earthbound Whirlwind）· 通常魔法 · 密码 96907086
 
@@ -5206,6 +5395,14 @@ All Insect, Beast, Plant, and Beast-Warrior monsters on the field gain 200 ATK/D
 def forest : Card :=
   { name := "森", kind := .spell .field .nothing (auras := [.stats { races := [.insect, .beast, .plant, .beastWarrior] } 200 0 200 0]), series := ["Type Booster"] }
 
+/-- 要塞鲸的誓言（Fortress Whale's Oath）· 仪式魔法 · 密码 77454922
+
+「要塞鲸」的降临必要。必须从场上或者手札，牺牲奉献等级合计为7个以上的卡。
+
+This card is used to Ritual Summon "Fortress Whale". You must also Tribute monsters from your hand or field whose total Levels equal 7 or more. -/
+def fortressWhalesOath : Card :=
+  { name := "要塞鲸的誓言", kind := .spell .ritual (.ritual { name := some "要塞鲸" } false), series := ["Fortress Whale"] }
+
 /-- 化石调查（Fossil Dig）· 通常魔法 · 密码 47325505
 
 ①：从卡组把1只6星以下的恐龙族怪兽加入手卡。
@@ -5247,6 +5444,15 @@ Increase the ATK of all EARTH monsters by 500 points and decrease their DEF by 4
 def gaiaPower : Card :=
   { name := "大地力量", kind := .spell .field .nothing (auras := [.stats { attrs := [.earth] } 500 0 0 400]), series := ["Attribute Booster"] }
 
+/-- 伽玛剑的誓言（Garma Sword Oath）· 仪式魔法 · 密码 78577570
+
+「伽玛剑」的降临必需。
+①：从自己的手卡·场上把等级合计直到7以上的怪兽解放，从手卡把1只「伽玛剑」仪式召唤。
+
+This card is used to Ritual Summon "Garma Sword". You must also Tribute monsters whose total Levels equal 7 or more from the field or your hand. -/
+def garmaSwordOath : Card :=
+  { name := "伽玛剑的誓言", kind := .spell .ritual (.ritual { name := some "伽玛剑" } false) }
+
 /-- 剑斗训练所（Gladiator Proving Ground）· 通常魔法 · 密码 35224440
 
 从自己卡组把1只4星以下的名字带有「剑斗兽」的怪兽加入手卡。
@@ -5270,6 +5476,15 @@ def goblinsSecretRemedy : Card :=
 A WIND monster equipped with this card increases its ATK by 400 points and decreases its DEF by 200 points. -/
 def gustFan : Card :=
   { name := "突风之扇", kind := .spell .equip (.attach { attrs := [.wind] }) (auras := [.stats {} 400 0 0 200]), series := ["Attribute Booster"] }
+
+/-- 汉堡的食谱（Hamburger Recipe）· 仪式魔法 · 密码 80811661
+
+「饥饿的汉堡」的降临必需。
+①：从自己的手卡·场上把等级合计直到6以上的怪兽解放，从手卡把「饥饿的汉堡」仪式召唤。
+
+This card is used to Ritual Summon "Hungry Burger". You must also Tribute monsters from your hand or field whose total Levels equal 6 or more. -/
+def hamburgerRecipe : Card :=
+  { name := "汉堡的食谱", kind := .spell .ritual (.ritual { name := some "饥饿的汉堡" } false), series := ["Recipe"] }
 
 /-- 鹰身女妖的羽毛扫（Harpie's Feather Duster）· 通常魔法 · 密码 18144506
 
@@ -5343,6 +5558,14 @@ def insectBarrier : Card :=
 An EARTH monster equipped with this card increases its ATK by 400 points and decreases its DEF by 200 points. -/
 def invigoration : Card :=
   { name := "觉醒", kind := .spell .equip (.attach { attrs := [.earth] }) (auras := [.stats {} 400 0 0 200]), series := ["Attribute Booster"] }
+
+/-- 标枪甲虫的契约（Javelin Beetle Pact）· 仪式魔法 · 密码 41182875
+
+「标枪甲虫」的降临必要。必须从场上或者手札，牺牲奉献等级合计为8个以上的卡。
+
+This card is used to Ritual Summon "Javelin Beetle". You must also Tribute monsters from the field or your hand whose total Levels equal 8 or more. -/
+def javelinBeetlePact : Card :=
+  { name := "标枪甲虫的契约", kind := .spell .ritual (.ritual { name := some "标枪甲虫" } false) }
 
 /-- 废品傀儡（Junk Puppet）· 通常魔法 · 密码 67968069
 
@@ -5506,6 +5729,14 @@ Target 1 Spell/Trap on the field; destroy that target. -/
 def mysticalSpaceTyphoon : Card :=
   { name := "旋风", kind := .spell .quick (.removeSpellTrap false), series := ["Cyclone"] }
 
+/-- 法理的祈祷（Novox's Prayer）· 仪式魔法 · 密码 43694075
+
+「法理守护者」的降临必要。必须从场上或者手札，牺牲奉献等级合计为7个以上的卡。
+
+This card is used to Ritual Summon "Skull Guardian". You must also offer monsters whose total Level Stars equal 7 or more as a Tribute from the field or your hand. -/
+def novoxsPrayer : Card :=
+  { name := "法理的祈祷", kind := .spell .ritual (.ritual { name := some "法理守护者" } false) }
+
 /-- O-超越灵魂（O - Oversoul）· 通常魔法 · 密码 63703130
 
 ①：以自己墓地1只「元素英雄」通常怪兽为对象才能发动。那只怪兽特殊召唤。
@@ -5645,6 +5876,22 @@ Discard 1 "Resonator" monster; add 1 Level 4 or lower Fiend monster from your De
 def resonatorCommand : Card :=
   { name := "指挥共鸣者", kind := .spell .quick (.search { races := [.fiend], maxLevel := 4 } false false) (cost := .discard 1 { series := some "Resonator" }), series := ["Resonator"], once := true }
 
+/-- 查克拉的复活（Resurrection of Chakra）· 仪式魔法 · 密码 39399168
+
+「查克拉」的降临必要。必须从场上或者手札，牺牲奉献等级合计为7个以上的卡。
+
+This card is used to Ritual Summon "Chakra". You must also Tribute monsters from your hand or field whose total Levels equal 7 or more. -/
+def resurrectionOfChakra : Card :=
+  { name := "查克拉的复活", kind := .spell .ritual (.ritual { name := some "查克拉" } false) }
+
+/-- 骷髅骑手的复活（Revival of Dokurorider）· 仪式魔法 · 密码 31066283
+
+「骷髅骑手」降临必要。场上和手卡加起来总共6颗星以上的怪兽作祭品。
+
+This card is used to Ritual Summon "Dokurorider". You must also Tribute monsters from your hand or field whose total Levels equal 6 or more. -/
+def revivalOfDokurorider : Card :=
+  { name := "骷髅骑手的复活", kind := .spell .ritual (.ritual { name := some "骷髅骑手" } false), series := ["Rider"] }
+
 /-- 沙漠风暴（Rising Air Current）· 场地魔法 · 密码 45778932
 
 全部的风属性的怪兽攻击力上升500，守备力下降400。
@@ -5779,6 +6026,15 @@ Add 1 "Spellbook" card from your Deck to your hand, except "Spellbook of Secrets
 def spellbookOfSecrets : Card :=
   { name := "奥义之魔导书", kind := .spell .normal (.search { series := some "Spellbook", sort := .any, except := ["奥义之魔导书"] } false false), series := ["Prophecy", "Spellbook"], once := true }
 
+/-- 精灵的祝福（Sprite's Blessing）· 仪式魔法 · 密码 37626500
+
+光属性仪式怪兽的降临必需。
+①：等级合计直到变成和仪式召唤的怪兽相同为止，把自己的手卡·场上的怪兽解放，从手卡把1只光属性仪式怪兽仪式召唤。
+
+This card can be used to Ritual Summon any LIGHT Ritual Monster. You must also Tribute monsters from your hand or field whose total Levels exactly equal the Level of the Ritual Monster you Ritual Summon. -/
+def spritesBlessing : Card :=
+  { name := "精灵的祝福", kind := .spell .ritual (.ritual { attrs := [.light] } true) }
+
 /-- 钢甲壳（Steel Shell）· 装备魔法 · 密码 2370081
 
 水属性怪兽才能装备。装备怪兽的攻击力上升400，守备力下降200。
@@ -5884,6 +6140,14 @@ Discard 1 card, then target 1 monster on the field; destroy it. -/
 def tributeToTheDoomed : Card :=
   { name := "对死者的供奉", kind := .spell .normal (.destroyMonster { faceDown := true }) (cost := .discard 1) }
 
+/-- 龟的誓言（Turtle Oath）· 仪式魔法 · 密码 76806714
+
+「蟹龟」的降临必需。若不从场地和手卡把等级直到8以上的卡作为祭品，则「蟹龟」不能降临。
+
+This card is used to Ritual Summon "Crab Turtle". You must also offer monsters whose total Level Stars equal 8 or more as a Tribute from the field or your hand. -/
+def turtleOath : Card :=
+  { name := "龟的誓言", kind := .spell .ritual (.ritual { name := some "蟹龟" } false) }
+
 /-- 龙卷（Twister）· 速攻魔法 · 密码 45939841
 
 支付500基本分才能发动。选择场上表侧表示存在的1张魔法·陷阱卡破坏。
@@ -5940,6 +6204,14 @@ A Plant-Type monster equipped with this card increases its ATK and DEF by 300 po
 def vileGerms : Card :=
   { name := "魔菌", kind := .spell .equip (.attach { races := [.plant] }) (auras := [.stats {} 300 0 300 0]), series := ["Type Booster"] }
 
+/-- 狮子的仪式（War-Lion Ritual）· 仪式魔法 · 密码 54539105
+
+「超级战狮」的降临必需。必须从手卡·自己场上把等级合计直到7以上的怪兽解放。
+
+This card is used to Ritual Summon "Super War-Lion". You must also Tribute monsters from your hand or field whose total Levels equal 7 or more. -/
+def warLionRitual : Card :=
+  { name := "狮子的仪式", kind := .spell .ritual (.ritual { name := some "超级战狮" } false) }
+
 /-- 战士抹杀（Warrior Elimination）· 通常魔法 · 密码 90873992
 
 场上表侧表示存在的战士族怪兽全部破坏。
@@ -5971,6 +6243,14 @@ def yami : Card :=
 Increase the DEF of all monsters on your side of the field by 300 points. -/
 def yellowLusterShield : Card :=
   { name := "混沌护盾", kind := .spell .continuous .nothing (auras := [.stats { side := some .mine } 0 0 300 0]), series := ["Chaos"] }
+
+/-- 杰拉的仪式（Zera Ritual）· 仪式魔法 · 密码 81756897
+
+召唤「杰拉」降临必要。场上和手卡加起来总共8颗星以上的怪兽作祭品。
+
+This card is used to Ritual Summon "Zera the Mant". You must also Tribute monsters from your hand or field whose total Levels equal 8 or more. -/
+def zeraRitual : Card :=
+  { name := "杰拉的仪式", kind := .spell .ritual (.ritual { name := some "杰拉" } false), series := ["Zera"] }
 
 /-! ## 陷阱 -/
 
@@ -7168,7 +7448,22 @@ def monsters : List Card := [
   tenshin,
   theFiendMegacyber,
   theTricky,
-  twinheadedBeast]
+  twinheadedBeast,
+  blackLusterSoldier5405694,
+  chakra,
+  crabTurtle,
+  dokurorider,
+  fiendsMirror,
+  fortressWhale,
+  garmaSword,
+  hungryBurger,
+  javelinBeetle,
+  magicianOfBlackChaos,
+  performanceOfSword,
+  skullGuardian,
+  superWarLion,
+  theMaskedBeast,
+  zeraTheMant]
 
 /-- 这个文件里的全部额外卡组的怪兽 -/
 def extraMonsters : List Card := [
@@ -7258,17 +7553,24 @@ def spells : List Card := [
   backUpRider,
   banishmentOfTheDarklords,
   beastFangs,
+  beastlyMirrorRitual,
+  blackLusterRitual,
+  blackMagicRitual,
   blueMedicine,
   bonfire,
   bookOfMoon,
   bookOfSecretArts,
   brainControl,
+  breathOfAcclamation,
   breathOfLight,
   brokenBambooSword,
   burningSpear,
   cardsForBlackFeathers,
   changeOfHeart,
+  commencementDance,
+  contractWithTheAbyss,
   cosmicCyclone,
+  curseOfTheMaskedBeast,
   cynetMining,
   darkBurningAttack,
   darkCore,
@@ -7280,6 +7582,7 @@ def spells : List Card := [
   dianKetoTheCureMaster,
   dragonTreasure,
   eEmergencyCall,
+  earthChant,
   earthboundWhirlwind,
   elShaddollFusion,
   electroWhip,
@@ -7294,14 +7597,17 @@ def spells : List Card := [
   flashFusion,
   followWind,
   forest,
+  fortressWhalesOath,
   fossilDig,
   fullmetalfoesFusion,
   gagagaAcademyEmergencyNetwork,
   gagagabolt,
   gaiaPower,
+  garmaSwordOath,
   gladiatorProvingGround,
   goblinsSecretRemedy,
   gustFan,
+  hamburgerRecipe,
   harpiesFeatherDuster,
   heavyStorm,
   heraldryReborn,
@@ -7311,6 +7617,7 @@ def spells : List Card := [
   insectArmorWithLaserCannon,
   insectBarrier,
   invigoration,
+  javelinBeetlePact,
   junkPuppet,
   jurassicWorld,
   laserCannonArmor,
@@ -7331,6 +7638,7 @@ def spells : List Card := [
   mysticPlasmaZone,
   mysticalMoon,
   mysticalSpaceTyphoon,
+  novoxsPrayer,
   oOversoul,
   oneTimePasscode,
   ookazi,
@@ -7348,6 +7656,8 @@ def spells : List Card := [
   reinforcementOfTheArmy,
   resonatorCall,
   resonatorCommand,
+  resurrectionOfChakra,
+  revivalOfDokurorider,
   risingAirCurrent,
   rushRecklessly,
   salamandra,
@@ -7364,6 +7674,7 @@ def spells : List Card := [
   speedroidScratch,
   spellReproduction,
   spellbookOfSecrets,
+  spritesBlessing,
   steelShell,
   stopDefense,
   strayLambs,
@@ -7377,6 +7688,7 @@ def spells : List Card := [
   tradeIn,
   tremendousFire,
   tributeToTheDoomed,
+  turtleOath,
   twister,
   ultraEvolutionPill,
   umi,
@@ -7384,10 +7696,12 @@ def spells : List Card := [
   unacceptableResult,
   unexpectedDai,
   vileGerms,
+  warLionRitual,
   warriorElimination,
   wasteland,
   yami,
-  yellowLusterShield]
+  yellowLusterShield,
+  zeraRitual]
 
 /-- 这个文件里的全部陷阱卡 -/
 def traps : List Card := [

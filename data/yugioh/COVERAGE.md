@@ -2,17 +2,38 @@
 
 **由 `scripts/import_yugioh.py generate` 生成，请不要手动修改。**
 
-数据日期 2026-12-05。`YuGiOh/RealCards.lean` 收录了 1122 张卡，占全部 14470 张卡（同一张卡的不同密码算一张）的 7.8%。只收录模型能**精确**表示的卡：判断标准是英文效果文本，而不是人工挑选。
+数据日期 2026-12-05。`YuGiOh/RealCards.lean` 收录了 1156 张卡，占全部 14470 张卡（同一张卡的不同密码算一张）的 8.0%。只收录模型能**精确**表示的卡：判断标准是英文效果文本，而不是人工挑选。
 
 ## 收录的卡
 
 | 种类 | 收录 | 这一种类共有 | 条件 |
 |---|---|---|---|
 | 通常怪兽 | 691 | 706 | 灵摆怪兽只收录没有灵摆效果的（刻度、发动到灵摆区和灵摆召唤建模了，灵摆效果还没有） |
+| 仪式怪兽 | 15 | 161 | 没有效果的：效果文本只是「可以用……仪式召唤」「只能用仪式魔法卡……仪式召唤」这样的提示 |
 | 效果怪兽 | 178 | 6353 | 效果文本的每一句都是贯穿 / 直接攻击 / 两次攻击 / 按张数上升攻击力 / 给场上的怪兽加减攻击力 / 不会被战斗破坏 / 不受战斗伤害 / 召唤规则的特殊召唤的固定写法，或者整段符合一个手坑、诱发效果、起动效果、诱发即时效果的模板 |
 | 额外卡组的怪兽 | 73 | 2224 | 不含灵摆怪兽；第一行的素材符合一个模板（融合：卡名、系列、种族、属性、攻击力 / 守备力的上限、通常怪兽；同调：1 只调整 + 1 只（以上）调整以外的怪兽；超量：同样等级的怪兽 n 只（以上）；连接：怪兽 n 只（以上）），其余的部分和效果怪兽的条件一样 |
-| 魔法卡 | 140 | 2837 | 通常、速攻、永续、装备、场地魔法：效果文本整段符合一个模板 |
+| 魔法卡 | 159 | 2921 | 通常、速攻、永续、装备、场地、仪式魔法：效果文本整段符合一个模板（仪式魔法：仪式召唤收录了的仪式怪兽，或者某个属性的任意仪式怪兽） |
 | 陷阱卡 | 40 | 2105 | 通常、反击、永续陷阱：效果文本整段符合一个模板 |
+
+### 仪式怪兽
+
+| 卡名 | 英文名 | 等级 | 攻 / 守 |
+|---|---|---|---|
+| 混沌战士 | Black Luster Soldier | 8 | 3000 / 2500 |
+| 查克拉 | Chakra | 7 | 2450 / 2000 |
+| 蟹龟 | Crab Turtle | 8 | 2550 / 2500 |
+| 骷髅骑手 | Dokurorider | 6 | 1900 / 1850 |
+| 恶魔镜 | Fiend's Mirror | 6 | 2100 / 1800 |
+| 要塞鲸 | Fortress Whale | 7 | 2350 / 2150 |
+| 伽玛剑 | Garma Sword | 7 | 2550 / 2150 |
+| 饥饿的汉堡 | Hungry Burger | 6 | 2000 / 1850 |
+| 标枪甲虫 | Javelin Beetle | 8 | 2450 / 2550 |
+| 黑混沌之魔术师 | Magician of Black Chaos | 8 | 2800 / 2600 |
+| 舞蹈战士 | Performance of Sword | 6 | 1950 / 1850 |
+| 法理守护者 | Skull Guardian | 7 | 2050 / 2500 |
+| 超级战狮 | Super War-Lion | 7 | 2300 / 2100 |
+| 假面魔兽 鬼面修道士 | The Masked Beast | 8 | 3200 / 1800 |
+| 杰拉 | Zera the Mant | 8 | 2800 / 2300 |
 
 ### 效果怪兽
 
@@ -316,17 +337,24 @@
 | 一骑加势 | Back-Up Rider | 通常魔法 | `.pump { n := 1500 }` |  |  |  |  |  |
 | 堕天使的追放 | Banishment of the Darklords | 通常魔法 | `.search { series := some "Darklord", sort := .any, except := ["堕天使的追放"] } false false` |  |  | 是 |  |  |
 | 猛兽之齿 | Beast Fangs | 装备魔法 | `.attach { races := [.beast] }` |  | `.stats {} 300 0 300 0` |  |  |  |
+| 恶魔镜的仪式 | Beastly Mirror Ritual | 仪式魔法 | `.ritual { name := some "恶魔镜" } false` |  |  |  |  |  |
+| 混沌的仪式 | Black Luster Ritual | 仪式魔法 | `.ritual { name := some "混沌战士" } false` |  |  |  |  |  |
+| 混沌-黑魔术的仪式 | Black Magic Ritual | 仪式魔法 | `.ritual { name := some "黑混沌之魔术师" } false` |  |  |  |  |  |
 | 蓝色药剂 | Blue Medicine | 通常魔法 | `.gainLP 400` |  |  |  |  |  |
 | 篝火 | Bonfire | 通常魔法 | `.search { races := [.pyro], maxLevel := 4 } false false` |  |  | 是 |  |  |
 | 月之书 | Book of Moon | 速攻魔法 | `.toFaceDown` |  |  |  |  |  |
 | 秘术之书 | Book of Secret Arts | 装备魔法 | `.attach { races := [.spellcaster] }` |  | `.stats {} 300 0 300 0` |  |  |  |
 | 洗脑 | Brain Control | 通常魔法 | `.control {} true` | `.payLP 800` |  |  |  |  |
+| 褒誉之息吹 | Breath of Acclamation | 仪式魔法 | `.ritual { attrs := [.wind] } true` |  |  |  |  |  |
 | 神之息吹 | Breath of Light | 通常魔法 | `.destroyMonsters true true { races := [.rock] }` |  |  |  |  |  |
 | 折断的竹光 | Broken Bamboo Sword | 装备魔法 | `.attach {}` |  | `.stats {} 0 0 0 0` |  |  |  |
 | 灼热之枪 | Burning Spear | 装备魔法 | `.attach { attrs := [.fire] }` |  | `.stats {} 400 0 0 200` |  |  |  |
 | 黑羽之宝札 | Cards for Black Feathers | 通常魔法 | `.draw 2` | `.banish 1 { series := some "Blackwing" }` |  | 是 |  | 不能特殊召唤 |
 | 心变 | Change of Heart | 通常魔法 | `.control { faceDown := true }` |  |  |  |  |  |
+| 诱发之舞 | Commencement Dance | 仪式魔法 | `.ritual { name := some "舞蹈战士" } false` |  |  |  |  |  |
+| 与奈落的契约 | Contract with the Abyss | 仪式魔法 | `.ritual { attrs := [.dark] } true` |  |  |  |  |  |
 | 宇宙旋风 | Cosmic Cyclone | 速攻魔法 | `.removeSpellTrap true` | `.payLP 1000` |  |  |  |  |
+| 假面魔兽的仪式 | Curse of the Masked Beast | 仪式魔法 | `.ritual { name := some "假面魔兽 鬼面修道士" } false` |  |  |  |  |  |
 | 电脑网挖矿 | Cynet Mining | 通常魔法 | `.search { races := [.cyberse], maxLevel := 4 } false false` | `.discard 1` |  | 是 |  |  |
 | 黑·魔·导·爆·裂·破 | Dark Burning Attack | 通常魔法 | `.destroyMonsters false true {}` |  |  |  | 自己场上有「Dark Magician Girl」怪兽 |  |
 | 黑核 | Dark Core | 通常魔法 | `.destroyCard { spellTraps := false, faceDown := false } true` | `.discard 1` |  |  |  |  |
@@ -338,6 +366,7 @@
 | 治疗之神 迪安·凯特 | Dian Keto the Cure Master | 通常魔法 | `.gainLP 1000` |  |  |  |  |  |
 | 龙之秘宝 | Dragon Treasure | 装备魔法 | `.attach { races := [.dragon] }` |  | `.stats {} 300 0 300 0` |  |  |  |
 | E-紧急呼唤 | E - Emergency Call | 通常魔法 | `.search { series := some "Elemental HERO" } false false` |  |  |  |  |  |
+| 大地赞颂 | Earth Chant | 仪式魔法 | `.ritual { attrs := [.earth] } true` |  |  |  |  |  |
 | 地缚旋风 | Earthbound Whirlwind | 通常魔法 | `.destroySpellTraps false true` |  |  |  | 自己场上有「Earthbound Immortal」怪兽 |  |
 | 与神之假身的接触 | El Shaddoll Fusion | 速攻魔法 | `.fusion { series := some "Shaddoll" } true` |  |  | 是 |  |  |
 | 电击鞭 | Electro-Whip | 装备魔法 | `.attach { races := [.thunder] }` |  | `.stats {} 300 0 300 0` |  |  |  |
@@ -352,14 +381,17 @@
 | 瞬间融合 | Flash Fusion | 速攻魔法 | `.fusion {} false` |  |  |  |  |  |
 | 随风翼 | Follow Wind | 装备魔法 | `.attach { races := [.wingedBeast] }` |  | `.stats {} 300 0 300 0` |  |  |  |
 | 森 | Forest | 场地魔法 | `.nothing` |  | `.stats { races := [.insect, .beast, .plant, .beastWarrior] } 200 0 200 0` |  |  |  |
+| 要塞鲸的誓言 | Fortress Whale's Oath | 仪式魔法 | `.ritual { name := some "要塞鲸" } false` |  |  |  |  |  |
 | 化石调查 | Fossil Dig | 通常魔法 | `.search { races := [.dinosaur], maxLevel := 6 } false false` |  |  |  |  |  |
 | 重炼装融合 | Fullmetalfoes Fusion | 速攻魔法 | `.fusion { series := some "Metalfoes" } true` |  |  |  |  |  |
 | 我我我学园的紧急联络网 | Gagaga Academy Emergency Network | 通常魔法 | `.summonCard .deck { series := some "Gagaga" } none` |  |  | 是 | 只有对方场上有怪兽 | 不能特殊召唤（除了超量召唤、这张卡的效果以外） |
 | 我我我电击 | Gagagabolt | 通常魔法 | `.destroyCard {}` |  |  |  | 自己场上有「Gagaga」怪兽 |  |
 | 大地力量 | Gaia Power | 场地魔法 | `.nothing` |  | `.stats { attrs := [.earth] } 500 0 0 400` |  |  |  |
+| 伽玛剑的誓言 | Garma Sword Oath | 仪式魔法 | `.ritual { name := some "伽玛剑" } false` |  |  |  |  |  |
 | 剑斗训练所 | Gladiator Proving Ground | 通常魔法 | `.search { series := some "Gladiator Beast", maxLevel := 4 } false false` |  |  |  |  |  |
 | 哥布林的秘药 | Goblin's Secret Remedy | 通常魔法 | `.gainLP 600` |  |  |  |  |  |
 | 突风之扇 | Gust Fan | 装备魔法 | `.attach { attrs := [.wind] }` |  | `.stats {} 400 0 0 200` |  |  |  |
+| 汉堡的食谱 | Hamburger Recipe | 仪式魔法 | `.ritual { name := some "饥饿的汉堡" } false` |  |  |  |  |  |
 | 鹰身女妖的羽毛扫 | Harpie's Feather Duster | 通常魔法 | `.destroySpellTraps false true` |  |  |  |  |  |
 | 大风暴 | Heavy Storm | 通常魔法 | `.destroySpellTraps true true` |  |  |  |  |  |
 | 苏生纹章 | Heraldry Reborn | 通常魔法 | `.reborn true { series := some "Heraldic Beast" }` |  |  |  |  |  |
@@ -369,6 +401,7 @@
 | 附火器的机甲铠 | Insect Armor with Laser Cannon | 装备魔法 | `.attach { races := [.insect] }` |  | `.stats {} 700 0 0 0` |  |  |  |
 | 除虫网 | Insect Barrier | 永续魔法 | `.nothing` |  | `.noAttack { races := [.insect], side := some .opp }` |  |  |  |
 | 觉醒 | Invigoration | 装备魔法 | `.attach { attrs := [.earth] }` |  | `.stats {} 400 0 0 200` |  |  |  |
+| 标枪甲虫的契约 | Javelin Beetle Pact | 仪式魔法 | `.ritual { name := some "标枪甲虫" } false` |  |  |  |  |  |
 | 废品傀儡 | Junk Puppet | 通常魔法 | `.reborn true { series := some "Gimmick Puppet" }` |  |  | 是 |  |  |
 | 侏罗纪世界 | Jurassic World | 场地魔法 | `.nothing` |  | `.stats { races := [.dinosaur] } 300 0 300 0` |  |  |  |
 | 镭射炮机甲铠 | Laser Cannon Armor | 装备魔法 | `.attach { races := [.insect] }` |  | `.stats {} 300 0 300 0` |  |  |  |
@@ -389,6 +422,7 @@
 | 暗黑地带 | Mystic Plasma Zone | 场地魔法 | `.nothing` |  | `.stats { attrs := [.dark] } 500 0 0 400` |  |  |  |
 | 魔性之月 | Mystical Moon | 装备魔法 | `.attach { races := [.beastWarrior] }` |  | `.stats {} 300 0 300 0` |  |  |  |
 | 旋风 | Mystical Space Typhoon | 速攻魔法 | `.removeSpellTrap false` |  |  |  |  |  |
+| 法理的祈祷 | Novox's Prayer | 仪式魔法 | `.ritual { name := some "法理守护者" } false` |  |  |  |  |  |
 | O-超越灵魂 | O - Oversoul | 通常魔法 | `.reborn true { series := some "Elemental HERO", normal := true }` |  |  |  |  |  |
 | 动态密码 | One-Time Passcode | 通常魔法 | `.tokens { name := "安全令牌衍生物", level := 4, atk := 2000, dfn := 2000, race := .cyberse, attr := .light } 1` |  |  | 是 |  |  |
 | 昼夜的大火灾 | Ookazi | 通常魔法 | `.damage 800 0` |  |  |  |  |  |
@@ -406,6 +440,8 @@
 | 增援 | Reinforcement of the Army | 通常魔法 | `.search { races := [.warrior], maxLevel := 4 } false false` |  |  |  |  |  |
 | 呼唤共鸣者 | Resonator Call | 通常魔法 | `.search { series := some "Resonator" } false false` |  |  |  |  |  |
 | 指挥共鸣者 | Resonator Command | 速攻魔法 | `.search { races := [.fiend], maxLevel := 4 } false false` | `.discard 1 { series := some "Resonator" }` |  | 是 |  |  |
+| 查克拉的复活 | Resurrection of Chakra | 仪式魔法 | `.ritual { name := some "查克拉" } false` |  |  |  |  |  |
+| 骷髅骑手的复活 | Revival of Dokurorider | 仪式魔法 | `.ritual { name := some "骷髅骑手" } false` |  |  |  |  |  |
 | 沙漠风暴 | Rising Air Current | 场地魔法 | `.nothing` |  | `.stats { attrs := [.wind] } 500 0 0 400` |  |  |  |
 | 突进 | Rush Recklessly | 速攻魔法 | `.pump { n := 700 }` |  |  |  |  |  |
 | 飞龙炎 | Salamandra | 装备魔法 | `.attach { attrs := [.fire] }` |  | `.stats {} 700 0 0 0` |  |  |  |
@@ -422,6 +458,7 @@
 | 疾行机人刮刮乐 | Speedroid Scratch | 通常魔法 | `.search { series := some "Speedroid" } false false` | `.discard 1 { series := some "Speedroid", sort := .any }` |  | 是 |  |  |
 | 魔法再生 | Spell Reproduction | 通常魔法 | `.recover { sort := .spell none }` | `.discard 2 { sort := .spell none }` |  |  |  |  |
 | 奥义之魔导书 | Spellbook of Secrets | 通常魔法 | `.search { series := some "Spellbook", sort := .any, except := ["奥义之魔导书"] } false false` |  |  | 是 |  |  |
+| 精灵的祝福 | Sprite's Blessing | 仪式魔法 | `.ritual { attrs := [.light] } true` |  |  |  |  |  |
 | 钢甲壳 | Steel Shell | 装备魔法 | `.attach { attrs := [.water] }` |  | `.stats {} 400 0 0 200` |  |  |  |
 | 『守备』封禁 | Stop Defense | 通常魔法 | `.toAttack` |  |  |  |  |  |
 | 迷途的羔羊 | Stray Lambs | 通常魔法 | `.tokens { name := "羔羊衍生物", level := 1, atk := 0, dfn := 0, race := .beast, attr := .earth } 2` |  |  |  |  | 不能特殊召唤（除了这张卡的效果以外）、不能召唤·反转召唤（可以盖放） |
@@ -435,6 +472,7 @@
 | 抵价购物 | Trade-In | 通常魔法 | `.draw 2` | `.discard 1 { minLevel := 8, maxLevel := 8 }` |  |  |  |  |
 | 火炎地狱 | Tremendous Fire | 通常魔法 | `.damage 1000 500` |  |  |  |  |  |
 | 对死者的供奉 | Tribute to The Doomed | 通常魔法 | `.destroyMonster { faceDown := true }` | `.discard 1` |  |  |  |  |
+| 龟的誓言 | Turtle Oath | 仪式魔法 | `.ritual { name := some "蟹龟" } false` |  |  |  |  |  |
 | 龙卷 | Twister | 速攻魔法 | `.destroyCard { monsters := false, faceDown := false }` | `.payLP 500` |  |  |  |  |
 | 超进化药 | Ultra Evolution Pill | 通常魔法 | `.summonCard .hand { races := [.dinosaur] } none` | `.tribute 1 { races := [.reptile], faceDown := true }` |  |  |  |  |
 | 海 | Umi | 场地魔法 | `.nothing` |  | `.stats { races := [.fish, .seaSerpent, .thunder, .aqua] } 200 0 200 0`<br>`.stats { races := [.machine, .pyro] } 0 200 0 200` |  |  |  |
@@ -442,10 +480,12 @@
 | 难以接受的结果 | Unacceptable Result | 速攻魔法 | `.summonCard .hand { series := some "Fortune Fairy" } none` |  |  |  | 自己场上有魔法师族怪兽 |  |
 | 粗人预料 | Unexpected Dai | 通常魔法 | `.summonCard .deck { maxLevel := 4, normal := true } none` |  |  |  | 自己场上没有怪兽 |  |
 | 魔菌 | Vile Germs | 装备魔法 | `.attach { races := [.plant] }` |  | `.stats {} 300 0 300 0` |  |  |  |
+| 狮子的仪式 | War-Lion Ritual | 仪式魔法 | `.ritual { name := some "超级战狮" } false` |  |  |  |  |  |
 | 战士抹杀 | Warrior Elimination | 通常魔法 | `.destroyMonsters true true { races := [.warrior] }` |  |  |  |  |  |
 | 荒野 | Wasteland | 场地魔法 | `.nothing` |  | `.stats { races := [.dinosaur, .zombie, .rock] } 200 0 200 0` |  |  |  |
 | 暗 | Yami | 场地魔法 | `.nothing` |  | `.stats { races := [.fiend, .spellcaster] } 200 0 200 0`<br>`.stats { races := [.fairy] } 0 200 0 200` |  |  |  |
 | 混沌护盾 | Yellow Luster Shield | 永续魔法 | `.nothing` |  | `.stats { side := some .mine } 0 0 300 0` |  |  |  |
+| 杰拉的仪式 | Zera Ritual | 仪式魔法 | `.ritual { name := some "杰拉" } false` |  |  |  |  |  |
 
 ### 陷阱卡
 
@@ -501,6 +541,6 @@
 | 其他通常魔法、速攻魔法、通常陷阱、反击陷阱的效果（无效召唤、回到手卡、其他代价……） | 3078 张 |
 | 留在场上的卡的其他持续效果（永续、装备、场地魔法，永续陷阱） | 1684 张 |
 | 额外卡组的怪兽的其他素材写法（「卡名不同的怪兽」「包含……的怪兽」「效果怪兽」……）、其他效果（召唤条件、取除超量素材之后的其他效果、看连接标记的效果……） | 2151 张 |
-| 仪式召唤 | 245 张 |
+| 有效果的仪式怪兽，其他仪式魔法（别的写法、仪式召唤收录不了的怪兽、解放墓地的怪兽……） | 211 张 |
 | 灵摆效果（灵摆区的卡的效果；没有灵摆效果的灵摆怪兽已经收录） | 388 张 |
 | 其他效果怪兽的效果（其他诱发效果、起动效果、诱发即时效果、永续效果……） | 6175 张 |

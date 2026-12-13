@@ -3627,10 +3627,11 @@ theorem puzzle99_wins : (puzzle99 2500).Wins := by decide +kernel
 
 theorem puzzle99_lp2501 : ¬ (puzzle99 2501).Wins := by decide +kernel
 
-/-- 解放的圣精灵送去持有者（对手）的墓地，心变送去自己的墓地 -/
+/-- 解放的圣精灵送去持有者（对手）的墓地（在场上出现过，记作正规召唤过），心变送去自己的墓地 -/
 theorem puzzle99_owner :
     ((puzzle99 2500).run [.activate 0 (some (.take .opp 0 .main)), .pass, .pass, .summon 0 [0]]).map
-      (fun s => (s.opp.grave, s.me.grave)) = some ([mysticalElf], [changeOfHeart]) := by decide
+      (fun s => (s.opp.grave, s.me.grave)) = some ([{ mysticalElf with proper := true }], [changeOfHeart]) := by
+  decide
 
 /-! ## 残局 100：洗脑只能拿主卡组的怪兽
 
@@ -3808,7 +3809,8 @@ theorem puzzle104_bambooScrap :
     ((State.setup { monsters := [beanSoldier.toMonster], spellTraps := [bambooScrap.toSet] } {}).run
       [.activateSet 0 none [0], .pass, .pass]).map (fun s => (s.opp.monsters.map fun m => (m.name, m.pos),
         s.me.monsters.length, s.me.grave)) =
-      some ([("植物衍生物", .defense), ("植物衍生物", .defense)], 0, [beanSoldier, bambooScrap]) ∧
+      some ([("植物衍生物", .defense), ("植物衍生物", .defense)], 0,
+        [{ beanSoldier with proper := true }, bambooScrap]) ∧
     ((State.setup { monsters := [beanSoldier.toMonster], spellTraps := [bambooScrap.toSet] }
       { monsters := List.replicate 4 mysticalElf.toMonster }).run [.activateSet 0 none [0]]).isSome = false := by
   decide
@@ -4198,5 +4200,145 @@ theorem puzzle113_rules :
         some (8000, 8000, ["电子龙"], ["亚马逊格斗战士", "亚马逊女王"]), some (8000, 8000, ["电子龙"], ["亚马逊女王"]),
         some (8000, 7000, ["电子龙"], ["牛头人"]), some (8000, 7600, ["电子龙"], ["牛头人", "武神器-足"]),
         some (8000, 8000, ["重型战士"], ["电子龙"])] := by decide
+
+/-! # 第三十六部分：仪式召唤
+
+仪式怪兽（`MonsterSpec.ritual`）不能通常召唤，要用对应的仪式魔法（`SpellType.ritual`，效果 `.ritual f e`）仪式召唤：
+从自己的手卡·场上解放等级合计足够的怪兽（里侧表示的也可以），从手卡把仪式怪兽特殊召唤。
+仪式怪兽和素材在结算时选（`.choose (some (.ritual i hs fs d))`：手卡的第 `i` 张仪式怪兽，解放第 `hs` 张手卡和
+自己的第 `fs` 只怪兽，`d` 为真时守备表示；编号都是仪式魔法离开手卡之后的）。
+
+* 「等级合计直到 N 以上」（`e = false`，大部分仪式魔法）：合计不少于仪式怪兽的等级，而且去掉哪一只都不够，
+  多余的素材不能解放；
+* 「等级合计直到变成和仪式召唤的怪兽相同」（`e = true`，与奈落的契约这样的）：合计正好等于等级。
+
+仪式怪兽没有正规仪式召唤过的话不能用其他方法特殊召唤（`Card.proper`）：从手卡丢弃、从卡组送去墓地的不能用死者苏生
+复活；正规召唤过之后送去墓地或者除外的可以；回到手卡、卡组的话重新算作没有正规召唤过。 -/
+
+/-! ## 残局 114：混沌的仪式
+
+手卡是混沌的仪式（「混沌战士」的降临必需。从手卡·场上把等级合计直到 8 以上的怪兽解放）、
+混沌战士（8 星仪式怪兽，3000 攻）和冥界的番人（4 星，1000 攻），这回合已经通常召唤过。自己场上有
+电子龙（5 星，2100 攻）和里侧守备表示的战斗橄榄球员（4 星，1000 攻）。对手 5100 基本分，场上没有怪兽。
+
+不仪式召唤的话，反转召唤战斗橄榄球员，一共 2100 + 1000 = 3100。解放电子龙的话只剩 3000 + 1000。
+解放手卡的冥界的番人和里侧表示的战斗橄榄球员（4 + 4 = 8），混沌战士和电子龙一起攻击：5100 正好。
+三只都解放不行：去掉一只还有 8 以上，多余的素材不能解放。 -/
+
+def puzzle114 (lp : Nat) : State :=
+  State.setup { hand := [blackLusterRitual, blackLusterSoldier5405694, guardianOfTheLabyrinth],
+                monsters := [cyberDragon.toMonster, battleFootballer.toMonster .faceDown], normalSummoned := true }
+    { lp }
+
+/-- 发动混沌的仪式；结算时选手卡的混沌战士（仪式魔法离开之后是第 0 张），解放第 1 张手卡（冥界的番人）和
+自己的第 1 只怪兽（战斗橄榄球员），攻击表示；电子龙和混沌战士直接攻击 -/
+theorem puzzle114_line :
+    (puzzle114 5100).isLethal [.activate 0 none, .pass, .pass, .choose (some (.ritual 0 [1] [1] false)),
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass,
+      .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle114_wins : (puzzle114 5100).Wins := by decide +kernel
+
+theorem puzzle114_lp5101 : ¬ (puzzle114 5101).Wins := by decide +kernel
+
+/-- 仪式召唤之后：两只素材和混沌的仪式在墓地，混沌战士在场上、算作正规召唤过 -/
+theorem puzzle114_grave :
+    ((puzzle114 5100).run [.activate 0 none, .pass, .pass, .choose (some (.ritual 0 [1] [1] false))]).map
+      (fun s => (s.me.monsters.map Monster.name, s.me.grave.map Card.name, s.me.hand.length,
+        s.me.monsters.map (·.toCard.proper))) =
+      some (["电子龙", "混沌战士"], ["冥界的番人", "战斗橄榄球员", "混沌的仪式"], 0, [true, true]) := by decide
+
+/-- 仪式召唤的规则：多余的素材（三只合计 13，去掉一只还有 8 以上）和不够的素材（4）都不行；
+手卡·场上的等级合计不够 8 的话混沌的仪式发动不了，手卡没有混沌战士的话也发动不了；
+混沌战士不能解放两只通常召唤或者盖放 -/
+theorem puzzle114_rules :
+    [[.ritual 0 [1] [0, 1] false], [.ritual 0 [] [1] false], [.ritual 0 [1] [] false],
+        [.ritual 0 [1] [0] false], [.ritual 0 [] [0, 1] true]].map
+      (fun ts => ((puzzle114 5100).run ([.activate 0 none, .pass, .pass] ++ ts.map (.choose ∘ some))).isSome) =
+      [false, false, false, true, true] ∧
+    ((State.setup { hand := [blackLusterRitual, blackLusterSoldier5405694, guardianOfTheLabyrinth] } {}).step
+      (.activate 0 none)).isNone ∧
+    ((State.setup { hand := [blackLusterRitual, guardianOfTheLabyrinth, guardianOfTheLabyrinth] } {}).step
+      (.activate 0 none)).isNone ∧
+    [Action.summon 0 [0, 1], .set 0 [0, 1]].map (fun a =>
+      ((State.setup { hand := [blackLusterSoldier5405694], monsters := [cyberDragon.toMonster, lancerDragonute.toMonster] }
+        {}).step a).isSome) = [false, false] := by
+  decide
+
+/-! ## 残局 115：假面魔兽的仪式和与奈落的契约
+
+手卡是一张仪式魔法、假面魔兽 鬼面修道士（暗属性 8 星仪式怪兽，3200 攻）和冥界的番人（4 星，1000 攻），
+这回合已经通常召唤过。自己场上有电子龙（5 星，2100 攻）和岩石巨兵（3 星，1300 攻）。对手场上没有怪兽。
+
+* 仪式魔法是假面魔兽的仪式（等级合计直到 8 以上）：解放电子龙和手卡的冥界的番人（5 + 4 = 9，去掉哪一只都不够 8），
+  假面魔兽和岩石巨兵攻击：3200 + 1300 = 4500。
+* 仪式魔法是与奈落的契约（等级合计正好等于仪式怪兽的等级）：合计正好 8 只有电子龙和岩石巨兵（5 + 3），
+  只有 3200，不如不仪式召唤：2100 + 1300 = 3400。 -/
+
+def puzzle115 (spell : Card) (lp : Nat) : State :=
+  State.setup { hand := [spell, theMaskedBeast, guardianOfTheLabyrinth],
+                monsters := [cyberDragon.toMonster, giantSoldierOfStone.toMonster], normalSummoned := true } { lp }
+
+/-- 发动假面魔兽的仪式，解放手卡的冥界的番人和电子龙；岩石巨兵和假面魔兽直接攻击 -/
+theorem puzzle115_line :
+    (puzzle115 curseOfTheMaskedBeast 4500).isLethal [.activate 0 none, .pass, .pass,
+      .choose (some (.ritual 0 [1] [0] false)), .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass,
+      .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle115_wins : (puzzle115 curseOfTheMaskedBeast 4500).Wins := by decide +kernel
+
+theorem puzzle115_lp4501 : ¬ (puzzle115 curseOfTheMaskedBeast 4501).Wins := by decide +kernel
+
+/-- 换成与奈落的契约的话只有 3400 -/
+theorem puzzle115_contract :
+    (puzzle115 contractWithTheAbyss 3400).Wins ∧ ¬ (puzzle115 contractWithTheAbyss 3401).Wins := by
+  decide +kernel
+
+/-- 与奈落的契约只能解放合计正好 8 的电子龙和岩石巨兵（守备表示也可以），电子龙和冥界的番人（9）不行；
+假面魔兽的仪式两种都可以 -/
+theorem puzzle115_rules :
+    [contractWithTheAbyss, curseOfTheMaskedBeast].map (fun spell =>
+      [Target.ritual 0 [1] [0] false, .ritual 0 [] [0, 1] true].map fun t =>
+        ((puzzle115 spell 4500).run [.activate 0 none, .pass, .pass, .choose (some t)]).isSome) =
+      [[false, true], [true, true]] := by decide
+
+/-! ## 残局 116：仪式怪兽和死者苏生
+
+手卡是死者苏生，自己场上有电子龙（2100 攻）。自己墓地有混沌战士（仪式怪兽，3000 攻；仪式召唤之后被破坏的），
+对手墓地有假面魔兽 鬼面修道士（仪式怪兽，3200 攻；从手卡送去墓地的，没有正规召唤过）。对手 5100 基本分。
+
+攻击力更高的假面魔兽没有正规仪式召唤过，死者苏生不能以它为对象；特殊召唤自己墓地的混沌战士，
+和电子龙一起攻击：5100 正好。 -/
+
+def puzzle116 (lp : Nat) : State :=
+  State.setup { hand := [monsterReborn], monsters := [cyberDragon.toMonster],
+                grave := [{ blackLusterSoldier5405694 with proper := true }] }
+    { grave := [theMaskedBeast], lp }
+
+/-- 死者苏生特殊召唤自己墓地的混沌战士；电子龙和混沌战士直接攻击 -/
+theorem puzzle116_line :
+    (puzzle116 5100).isLethal [.activate 0 (some (.grave .mine 0)), .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle116_wins : (puzzle116 5100).Wins := by decide +kernel
+
+theorem puzzle116_lp5101 : ¬ (puzzle116 5101).Wins := by decide +kernel
+
+/-- 混沌的仪式的场面（残局 114），再加上几张手卡和盖放的卡 -/
+def chaosRitual (hand : List Card) (sts : List SetCard := []) : State :=
+  State.setup { hand := [blackLusterRitual, blackLusterSoldier5405694, guardianOfTheLabyrinth] ++ hand,
+                monsters := [cyberDragon.toMonster, battleFootballer.toMonster .faceDown], spellTraps := sts } {}
+
+/-- 死者苏生不能以没有正规召唤过的假面魔兽为对象；仪式召唤的混沌战士被黑洞破坏之后可以用死者苏生复活；
+被强制脱出装置送回手卡的话重新算作没有正规召唤过 -/
+theorem puzzle116_rules :
+    ((puzzle116 5100).step (.activate 0 (some (.grave .opp 0)))).isNone ∧
+    ((chaosRitual [darkHole, monsterReborn]).run [.activate 0 none, .pass, .pass,
+      .choose (some (.ritual 0 [1] [1] false)), .activate 0 none, .pass, .pass,
+      .activate 0 (some (.grave .mine 4)), .pass, .pass]).map (·.me.monsters.map Monster.name) = some ["混沌战士"] ∧
+    ((chaosRitual [] [compulsoryEvacuationDevice.toSet]).run [.activate 0 none, .pass, .pass,
+      .choose (some (.ritual 0 [1] [1] false)), .activateSet 0 (some (.monster .mine 1)), .pass, .pass]).map
+      (fun s => (s.me.monsters.map Monster.name, s.me.hand.map fun c => (c.name, c.proper))) =
+      some (["电子龙"], [("混沌战士", false)]) := by decide
 
 end YuGiOh.Puzzles

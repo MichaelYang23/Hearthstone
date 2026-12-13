@@ -41,6 +41,7 @@ LOC_NAME = {DECK: "deck", HAND: "hand", MZONE: "mzone", SZONE: "szone", GRAVE: "
             EXTRA: "extra", OVERLAY: "overlay"}
 TYPE_EQUIP = 0x40000
 TYPE_PENDULUM = 0x1000000
+TYPE_RITUAL = 0x80
 HINT_SELECTMSG = 3
 SELECTIONS = ("SELECT_CARD", "SELECT_TRIBUTE", "SELECT_UNSELECT_CARD", "SELECT_SUM")
 # ygopro's timing hints (TIMING_* in the scripts' constant.lua) that go with the Lean side's response windows
@@ -115,15 +116,29 @@ def position_script(ctx: Context, s: dict) -> tuple[str, int, dict[int, tuple[in
     out = [f"Debug.ReloadFieldBegin({flags})"]
     layout: dict[int, tuple[int, int, int]] = {}
     attach = []
+    late: list[str] = []
 
-    def add(code: int, owner: int, player: int, loc: str, seq: int, pos: str, var: str | None = None) -> None:
-        call = f"Debug.AddCard({code}, {owner}, {player}, {loc}, {seq}, {pos}, true)"
+    def add(code: int, owner: int, player: int, loc: str, seq: int, pos: str, var: str | None = None,
+            proper: bool = False) -> None:
+        # the last argument sets STATUS_PROC_COMPLETE ("properly summoned"). A Ritual Monster has it only if the Lean
+        # card does (`Card.proper`: it was on the field and went to the GY or was banished); every other card keeps
+        # the setting the comparison has always used
+        proc = proper if ctx.engine.card_type(code) & TYPE_RITUAL else True
+        call = f"Debug.AddCard({code}, {owner}, {player}, {loc}, {seq}, {pos}, {'true' if proc else 'false'})"
         out.append(f"local {var} = {call}" if var else call)
 
     for side, p in SIDE.items():
         pl = s[side]
-        if pl["normalSummoned"] or pl.get("summonedUp"):
-            raise Unsupported("a player has already Normal Summoned (or Flip Summoned)")
+        if pl.get("summonedUp") or (pl["normalSummoned"] and side != "mine"):
+            raise Unsupported("a player has already Normal Summoned face-up (or Flip Summoned)")
+        if pl["normalSummoned"]:
+            # the turn player has already Normal Summoned or Set this turn. ygopro clears the count when the turn
+            # starts, so effects until the End Phase that forbid the Normal Summon and the Set stand in for it
+            # (they do not count as a summon for the cards that ask whether one happened: `summonedUp` is false)
+            for code in ("EFFECT_CANNOT_SUMMON", "EFFECT_CANNOT_MSET"):
+                late.append(f"do local e = Effect.GlobalEffect() e:SetType(EFFECT_TYPE_FIELD) e:SetCode({code}) "
+                            f"e:SetProperty(EFFECT_FLAG_PLAYER_TARGET) e:SetTargetRange(1, 0) "
+                            f"e:SetReset(RESET_PHASE+PHASE_END) Duel.RegisterEffect(e, {p}) end")
         if pl.get("specialSummoned") or pl.get("oaths") or pl.get("pendSummoned") or pl.get("refilled"):
             raise Unsupported("a player has already Special Summoned (or Pendulum Summoned, or activated Pot of "
                               "Riches) or is under an activation-turn restriction")
@@ -136,10 +151,10 @@ def position_script(ctx: Context, s: dict) -> tuple[str, int, dict[int, tuple[in
             add(ctx.code(n), p, p, "LOCATION_EXTRA", 0, "POS_FACEDOWN")
         for n in pl.get("extraUp", []):     # face-up Pendulum Monsters in the Extra Deck
             add(ctx.code(n), p, p, "LOCATION_EXTRA", 0, "POS_FACEUP")
-        for n in pl["grave"]:
-            add(ctx.code(n), p, p, "LOCATION_GRAVE", 0, "POS_FACEUP")
-        for n in pl["banished"]:
-            add(ctx.code(n), p, p, "LOCATION_REMOVED", 0, "POS_FACEUP")
+        for n, ok in zip(pl["grave"], pl["graveProper"]):
+            add(ctx.code(n), p, p, "LOCATION_GRAVE", 0, "POS_FACEUP", proper=ok)
+        for n, ok in zip(pl["banished"], pl["banishedProper"]):
+            add(ctx.code(n), p, p, "LOCATION_REMOVED", 0, "POS_FACEUP", proper=ok)
         taken = {m["zone"]["col"] for m in pl["monsters"] if isinstance(m["zone"], dict) and "col" in m["zone"]}
         for m in pl["monsters"]:
             if m["attacks"]:
@@ -155,7 +170,8 @@ def position_script(ctx: Context, s: dict) -> tuple[str, int, dict[int, tuple[in
             if m["onceUsed"] or m["atkBonus"] or m["atkLoss"] or m["defBonus"] or m["defLoss"] or m["proofUsed"]:
                 raise Unsupported("a monster has a turn effect (used once, ATK/DEF change, battle protection used)")
             owner = 1 - p if m["foreign"] else p
-            add(ctx.code(m["name"]), owner, p, "LOCATION_MZONE", seq, str(POS_OF[m["pos"]]), f"c{m['id']}")
+            add(ctx.code(m["name"]), owner, p, "LOCATION_MZONE", seq, str(POS_OF[m["pos"]]), f"c{m['id']}",
+                proper=True)
             if m["summoned"] or m["posChanged"]:
                 # summoned (or changed) this turn: no manual change of position. The status that says so is
                 # cleared when the turn starts, so an effect until the End Phase stands in for it
@@ -191,6 +207,7 @@ def position_script(ctx: Context, s: dict) -> tuple[str, int, dict[int, tuple[in
         how = "PreEquip" if ctx.engine.card_type(code) & TYPE_EQUIP else "PreSetTarget"
         out.append(f"Debug.{how}(c{cid}, c{target})")
     out.append("Debug.ReloadFieldEnd()")
+    out += late
     return "\n".join(out) + "\n", flags, layout
 
 
@@ -689,6 +706,8 @@ class Run:
             return [("code", self.ctx.code(grave_after[side][t["idx"]]), p, GRAVE)], "choice"
         if k == "fusion":
             return [("code", self.ctx.code(s[side]["extra"][t["idx"]]), p, EXTRA)], "fusion monster"
+        if k == "ritual":
+            return [("code", self.ctx.code(hand_after[t["idx"]]), p, HAND)], "ritual monster"
         if k == "refill":
             return ([("code", self.ctx.code(grave_after[side][i]), p, GRAVE) for i in t["gy"]] +
                     [("code", self.ctx.code(s[side]["extraUp"][i]), p, EXTRA) for i in t["ups"]]), "choice"
@@ -752,6 +771,12 @@ class Run:
                 mats = [("code", self.ctx.code(hand_after[i]), p, HAND) for i in t["hand"]]
                 mats += [self.monster_ref(side, i, s) for i in t["field"]]
                 self.plan.append({"what": "materials (fusion)", "refs": mats})
+            if t["kind"] == "ritual":
+                # the Ritual Monster first (SELECT_CARD), then the monsters to Tribute one at a time
+                # (SELECT_UNSELECT_CARD: `Group.SelectSubGroup` in procedure.lua)
+                mats = [("code", self.ctx.code(hand_after[i]), p, HAND) for i in t["hand"]]
+                mats += [self.monster_ref(side, i, s) for i in t["field"]]
+                self.plan.append({"what": "materials (ritual)", "refs": mats})
             self.want_def = bool(t.get("defense", False))
             z = t.get("zone")
             self.want_zone = z if z is not None else "main"

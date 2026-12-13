@@ -680,6 +680,9 @@ theorem stCount_cons (c : Card) (l : List Card) :
 
 theorem stCount_le_length (l : List Card) : stCount l ≤ l.length := List.countP_le_length
 
+@[simp] theorem stCount_map_reset (l : List Card) : stCount (l.map Card.reset) = stCount l := by
+  simp [stCount, List.countP_map, Function.comp_def]
+
 theorem stCount_erase_le (l : List Card) (c : Card) : stCount (l.erase c) ≤ stCount l :=
   List.erase_sublist.countP_le
 
@@ -784,7 +787,8 @@ theorem Player.refill_weight {p : Player} {gs us : List Nat} (hok : p.refillOk g
     split at this <;> simp_all
   unfold Player.refill
   rw [Player.draw_weight]
-  simp only [Player.weight, List.length_append, stCount_append, hst _ hgp, hst _ hup, hr, Bool.not_false,
+  simp only [Player.weight, List.length_append, List.length_map, stCount_append, stCount_map_reset, hst _ hgp,
+    hst _ hup, hr, Bool.not_false,
     Bool.not_true, Bool.toNat_true, Bool.toNat_false] at hg hu ⊢
   omega
 
@@ -893,7 +897,8 @@ theorem Player.takeBack_weight (p : Player) (cs : List Card) :
     (p.takeBack cs).weight ≤ p.weight + 26 * cs.length + 4 * stCount cs := by
   have h1 := length_filter_add_filter_not cs (fun c => c.isExtra)
   have h2 := stCount_filter_le cs (fun c => !c.isExtra)
-  simp only [Player.takeBack, Player.weight, List.length_append, stCount_append] at h1 ⊢
+  simp only [Player.takeBack, Player.weight, List.length_append, stCount_append, List.length_map,
+    stCount_map_reset] at h1 ⊢
   omega
 
 theorem stCount_map_toCard (ms : List Monster) : stCount (ms.map Monster.toCard) = 0 := by
@@ -1225,6 +1230,7 @@ theorem length_erase_of_contains {l : List Card} {c : Card} (h : l.contains c = 
 theorem State.summonCard_core (s : State) (who : Side) (fd : SummonFrom) (f : CardFilter) (pos : Option Position)
     (r : Option Ref) : (s.resolve who (.summonCard fd f pos) r).core ≤ s.core + (if fd.fromGrave then 22 else 0) := by
   rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fromDeck, c, d⟩ | ⟨fi, hs, fs, fdef, fz⟩ |
+      ⟨ri, rhs, rfs, rd⟩ |
       ⟨gi, gc, gd⟩ <;>
     simp only [State.resolve] <;> try exact Nat.le_add_right _ _
   rotate_left
@@ -1267,6 +1273,7 @@ theorem State.summonCard_core (s : State) (who : Side) (fd : SummonFrom) (f : Ca
 theorem State.search_core (s : State) (who : Side) (f : CardFilter) (lock g : Bool) (r : Option Ref) :
     (s.resolve who (.search f lock g) r).core ≤ s.core + (if g then 26 else 0) := by
   rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨_ | _, c, d⟩ | ⟨fi, hs, fs, fdef, fz⟩ |
+      ⟨ri, rhs, rfs, rd⟩ |
       ⟨gi, gc, gd⟩ <;>
     simp only [State.resolve] <;> try exact Nat.le_add_right _ _
   · refine Nat.le_trans ?_ (Nat.le_add_right _ _)
@@ -1290,7 +1297,7 @@ theorem State.search_core (s : State) (who : Side) (f : CardFilter) (lock g : Bo
         cases who <;>
           simp only [State.core, State.modifyPlayer, Player.weight, State.battleBudget,
             List.length_append, List.length_cons, List.length_nil, stCount_append, stCount_cons,
-            stCount_nil, hm, Bool.not_true, Bool.toNat_false] <;>
+            stCount_nil, Card.isMonster_reset, hm, Bool.not_true, Bool.toNat_false] <;>
           omega
       · exact Nat.le_add_right _ _
     · exact Nat.le_add_right _ _
@@ -1307,6 +1314,7 @@ theorem CardFilter.isMonster_of_matches {f : CardFilter} {c : Card} (hs : f.sort
 theorem State.recover_core (s : State) (who : Side) (f : CardFilter) (r : Option Ref) :
     (s.resolve who (.recover f) r).core ≤ s.core + (Effect.recover f).growth := by
   rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c, z⟩ | ⟨n, victim⟩ | ⟨_ | _, c, d⟩ | ⟨fi, hs, fs, fdef, fz⟩ |
+      ⟨ri, rhs, rfs, rd⟩ |
       ⟨gi, gc, gd⟩ <;>
     simp only [State.resolve] <;> try exact Nat.le_add_right _ _
   split
@@ -1327,7 +1335,7 @@ theorem State.recover_core (s : State) (who : Side) (f : CardFilter) (r : Option
         cases who <;>
           simp only [State.core, State.modifyPlayer, Player.weight, State.battleBudget,
             List.length_append, List.length_cons, List.length_nil, stCount_append, stCount_cons,
-            stCount_nil] <;>
+            stCount_nil, Card.isMonster_reset] <;>
           omega
       · exact Nat.le_add_right _ _
     · exact Nat.le_add_right _ _
@@ -1357,6 +1365,20 @@ theorem stCount_dropIdxs_le (idxs : List Nat) : ∀ (l : List Card) (b : Nat),
     simp only [dropIdxs]
     split <;> simp only [stCount_cons] <;> omega
 
+/-- 去掉的编号里有一个在范围里的话，至少少一个 -/
+theorem length_dropIdxs_lt {α : Type} (idxs : List Nat) : ∀ (l : List α) (b i : Nat), i ∈ idxs → b ≤ i →
+    i < b + l.length → (dropIdxs idxs l b).length + 1 ≤ l.length
+  | [], _, _, _, _, h => by simp at h; omega
+  | x :: xs, b, i, hi, hb, hl => by
+    simp only [dropIdxs]
+    by_cases hbi : b = i
+    · subst hbi
+      have := length_dropIdxs_le idxs xs (b + 1)
+      simp only [hi, ↓reduceIte, List.length_cons]
+      omega
+    · have := length_dropIdxs_lt idxs xs (b + 1) i hi (by omega) (by simp only [List.length_cons] at hl; omega)
+      split <;> simp only [List.length_cons] <;> omega
+
 /-- 融合召唤：融合怪兽离开额外卡组（-26），手卡的素材送去墓地，场上的素材送去墓地（诱发的效果不超过它们的潜力），
 融合召唤的怪兽最多 +22 -/
 theorem State.fusion_core (s : State) (who : Side) (f : CardFilter) (h : Bool) (r : Option Ref) :
@@ -1381,6 +1403,43 @@ theorem State.fusion_core (s : State) (who : Side) (f : CardFilter) (h : Bool) (
           cases who <;>
             simp only [s1, State.core, State.modifyPlayer, State.player, Player.weight, State.battleBudget]
               at hi hi' hd hsd hp ⊢ <;> omega
+        let mats := pickIdxs fs (s.player who).monsters
+        let s2 := (((s1.release (mats.map Monster.id) true).toGrave who mats false).detach
+          (SetCard.attachedTo (mats.map Monster.id))).missTiming
+        have h2 : s2.core ≤ s1.core + 4 * ((pickIdxs fs (s.player who).monsters).flatMap F).length := by
+          have := State.toGrave_core (s1.release (mats.map Monster.id) true) who mats false
+          simp only [Bool.false_eq_true, ↓reduceIte, State.release_core] at this
+          exact State.core_missTiming (State.core_detach (Nat.le_of_eq this))
+        exact State.summonTail_core rfl rfl h1 h2
+      · exact Nat.le_refl _
+    · exact Nat.le_refl _
+  · exact Nat.le_refl _
+
+/-- 仪式召唤：仪式怪兽离开手卡（-26），手卡的素材送去墓地，场上的素材送去墓地（诱发的效果不超过它们的潜力），
+仪式召唤的怪兽最多 +22 -/
+theorem State.ritual_core (s : State) (who : Side) (f : CardFilter) (e : Bool) (r : Option Ref) :
+    (s.resolve who (.ritual f e) r).core ≤ s.core := by
+  rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fromDeck, c, d⟩ | ⟨fi, fhs, ffs, fd, fz⟩ |
+      ⟨i, hs, fs, d⟩ <;>
+    simp only [State.resolve] <;> try exact Nat.le_refl _
+  split
+  · split
+    · rename_i c hc
+      split
+      · rename_i spec hk
+        have hi' := lt_length_of_getElem? hc
+        have hd := length_dropIdxs_lt (i :: hs) (s.player who).hand 0 i List.mem_cons_self (Nat.zero_le _)
+          (by omega)
+        have hsd := stCount_dropIdxs_le (i :: hs) (s.player who).hand 0
+        let F := fun (m : Monster) => m.fires who (.toGrave m.byBattle)
+        have hp := potential_dropIdxs_fires fs F (fun m => m.fires_toGrave_pot who _) (s.player who).monsters 0
+        let s1 := s.modifyPlayer who fun p =>
+          { p with hand := dropIdxs (i :: hs) p.hand, grave := p.grave ++ pickIdxs hs p.hand,
+                   monsters := dropIdxs fs p.monsters }
+        have h1 : s1.core + 26 + 4 * ((pickIdxs fs (s.player who).monsters).flatMap F).length ≤ s.core := by
+          cases who <;>
+            simp only [s1, State.core, State.modifyPlayer, State.player, Player.weight, State.battleBudget]
+              at hi' hd hsd hp ⊢ <;> omega
         let mats := pickIdxs fs (s.player who).monsters
         let s2 := (((s1.release (mats.map Monster.id) true).toGrave who mats false).detach
           (SetCard.attachedTo (mats.map Monster.id))).missTiming
@@ -1468,6 +1527,7 @@ theorem State.resolveSafe_core (s : State) (who : Side) (e : Effect) (r : Option
     simp only [Effect.safe, Bool.not_eq_eq_eq_not, Bool.not_true] at he
     simpa [he] using this
   | fusion f h => exact State.fusion_core _ _ _ _ _
+  | ritual f e => exact State.ritual_core _ _ _ _ _
   | refill =>
     cases r with
     | some x =>

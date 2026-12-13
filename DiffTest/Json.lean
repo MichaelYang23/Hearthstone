@@ -55,6 +55,8 @@ def Target.toJson : Target → Json
   | .gy i d => Json.mkObj [("kind", "gy"), ("idx", js i), ("defense", js d)]
   | .fusion i h f d z => Json.mkObj [("kind", "fusion"), ("idx", js i), ("hand", nats h), ("field", nats f),
       ("defense", js d), ("zone", Zone.toJson z)]
+  | .ritual i h f d => Json.mkObj [("kind", "ritual"), ("idx", js i), ("hand", nats h), ("field", nats f),
+      ("defense", js d)]
   | .refill gs us => Json.mkObj [("kind", "refill"), ("gy", nats gs), ("ups", nats us)]
   | .take side i z => Json.mkObj [("kind", "take"), ("side", Side.toJson side), ("idx", js i),
       ("zone", Zone.toJson z)]
@@ -135,6 +137,7 @@ def Player.toJson (s : State) (side : Side) : Json :=
   let p := s.player side
   Json.mkObj [("lp", js p.lp), ("hand", names p.hand), ("deck", names p.deck), ("grave", names p.grave),
     ("banished", names p.banished), ("extra", names p.extra), ("extraUp", names p.extraUp),
+    ("graveProper", js (p.grave.map Card.proper)), ("banishedProper", js (p.banished.map Card.proper)),
     ("monsters", Json.arr (p.monsters.map (Monster.toJson s side)).toArray),
     ("spellTraps", Json.arr (p.spellTraps.map SetCard.toJson).toArray),
     ("normalSummoned", js p.normalSummoned), ("specialSummoned", js p.specialSummoned),

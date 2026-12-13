@@ -538,6 +538,7 @@ theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option 
     cases a <;> cases b <;> simp only [State.resolve, ↓reduceIte, Bool.false_eq_true] <;> zones_tac
   | summonCard fd f pos =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fromDeck, c, d⟩ | ⟨fi, hs, fs, fdef, fz⟩ |
+      ⟨ri, rhs, rfs, rd⟩ |
         ⟨gi, gc, gd⟩ <;>
       simp only [State.resolve] <;> try zones_tac
     · split
@@ -551,6 +552,7 @@ theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option 
       · zones_tac
   | search f lock g =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨_ | _, c, d⟩ | ⟨fi, hs, fs, fdef, fz⟩ |
+      ⟨ri, rhs, rfs, rd⟩ |
         ⟨gi, gc, gd⟩ <;>
       simp only [State.resolve] <;> try zones_tac
     · split
@@ -626,6 +628,21 @@ theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option 
             (State.ZonesOk.tributeRelease (who := who) (ts := fs) (f := fun p =>
               { p with hand := dropIdxs hs p.hand, grave := p.grave ++ pickIdxs hs p.hand,
                        monsters := dropIdxs fs p.monsters, extra := p.extra.eraseIdx i })
+              (fun _ => rfl) (fun _ => rfl) (by cases who <;> rfl) h))) rfl rfl
+        · zones_tac
+      · zones_tac
+    · zones_tac
+  | ritual f e =>
+    rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ | ⟨fi, fhs, ffs, fdd, fz⟩ |
+        ⟨i, hs, fs, d⟩ <;>
+      simp only [State.resolve] <;> try zones_tac
+    split
+    · split
+      · split
+        · exact State.ZonesOk.players (State.ZonesOk.addSpecial (side := who) (State.ZonesOk.missTiming
+            (State.ZonesOk.tributeRelease (who := who) (ts := fs) (f := fun p =>
+              { p with hand := dropIdxs (i :: hs) p.hand, grave := p.grave ++ pickIdxs hs p.hand,
+                       monsters := dropIdxs fs p.monsters })
               (fun _ => rfl) (fun _ => rfl) (by cases who <;> rfl) h))) rfl rfl
         · zones_tac
       · zones_tac

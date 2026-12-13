@@ -205,9 +205,9 @@ def State.removeSpellTraps (s : State) (side : Side) (pred : SetCard → Bool) (
 
 /-! ## 回到手卡 -/
 
-/-- 卡回到手卡：额外卡组的怪兽卡回到额外卡组（`Card.isExtra`），其他的加入手卡 -/
+/-- 卡回到手卡：额外卡组的怪兽卡回到额外卡组（`Card.isExtra`），其他的加入手卡（不再算正规召唤过，`Card.reset`） -/
 def Player.takeBack (p : Player) (cs : List Card) : Player :=
-  { p with hand := p.hand ++ cs.filter (!·.isExtra), extra := p.extra ++ cs.filter (·.isExtra) }
+  { p with hand := p.hand ++ (cs.filter (!·.isExtra)).map Card.reset, extra := p.extra ++ cs.filter (·.isExtra) }
 
 /-- `side` 一方控制的这些怪兽回到持有者的手卡（`Player.takeBack`；对手持有的（`foreign`）回到对方那里；衍生物消失），
 它们下面的超量素材送去持有者的墓地。不是送去墓地，「送去墓地时」的效果不诱发 -/
@@ -533,6 +533,37 @@ def State.fusionOk (s : State) (who : Side) (f : CardFilter) (h : Bool) (i : Nat
     | _ => false
   | none => false
 
+/-! ## 仪式召唤 -/
+
+/-- 仪式召唤解放的怪兽的等级合计（等级是 `lvs`）够不够仪式怪兽的等级 `lv`：`exact` 为真时正好等于；
+否则在 `lv` 以上，而且没有多余的怪兽（去掉任何一只合计都不到 `lv`；和 ygopro 的 `CheckWithSumGreater` 一样） -/
+def ritualSum (exact : Bool) (lv : Nat) (lvs : List Nat) : Bool :=
+  if exact then lvs.sum == lv else decide (lv ≤ lvs.sum) && lvs.all fun l => decide (lvs.sum - l < lv)
+
+/-- 仪式召唤的素材的等级：怪兽卡的等级（有等级的怪兽才行，`MonsterSpec.hasLevel`；不是怪兽卡的话 `none`） -/
+def Card.ritualLevel (c : Card) : Option Nat :=
+  match c.kind with
+  | .monster spec => if spec.hasLevel && decide (0 < spec.level) then some spec.level else none
+  | _ => none
+
+/-- `who` 的仪式召唤（效果 `.ritual f e`）选第 `i` 张手卡，解放第 `hs` 张手卡和自己怪兽区的第 `fs` 只怪兽，合法吗：
+那张卡是满足 `f` 的仪式怪兽，不在 `hs` 里；手卡和场上的怪兽（里侧表示的也可以）编号从小到大、都在范围里，至少 1 只，
+都是有等级的怪兽，等级合计满足 `ritualSum`；解放之后主要怪兽区放得下；这回合不能特殊召唤这张卡的话
+（`Player.maySpecial`）不行 -/
+def State.ritualOk (s : State) (who : Side) (f : CardFilter) (e : Bool) (i : Nat) (hs fs : List Nat) : Bool :=
+  let p := s.player who
+  match p.hand[i]? with
+  | some c =>
+    match c.kind with
+    | .monster spec =>
+      let mats := pickIdxs hs p.hand ++ (pickIdxs fs p.monsters).map Monster.toCard
+      spec.ritual && f.matches c && !hs.contains i && strictlyIncreasing hs && hs.all (· < p.hand.length) &&
+        strictlyIncreasing fs && fs.all (· < p.monsters.length) && decide (0 < hs.length + fs.length) &&
+        mats.all (·.ritualLevel.isSome) && ritualSum e spec.level (mats.filterMap Card.ritualLevel) &&
+        placeOk who (dropIdxs fs p.monsters) (s.player who.other).monsters false false .main && p.maySpecial c .ritual
+    | _ => false
+  | none => false
+
 /-! ## 金满之壶 -/
 
 /-- 金满之壶（`Effect.refill`）选的卡合法吗：自己墓地的第 `gs` 这几张和额外卡组里表侧表示的第 `us` 这几张
@@ -545,10 +576,12 @@ def Player.refillOk (p : Player) (gs us : List Nat) : Bool :=
 /-- 金满之壶能选的灵摆怪兽：自己墓地的和额外卡组里表侧表示的 -/
 def Player.refillCount (p : Player) : Nat := p.grave.countP Card.isPendulum + p.extraUp.countP Card.isPendulum
 
-/-- 金满之壶的结算：选的卡回到卡组（放在最下面），之后抽 2 张；这回合记下已经结算过 -/
+/-- 金满之壶的结算：选的卡回到卡组（放在最下面，不再算作正规召唤过：`Card.reset`），之后抽 2 张；
+这回合记下已经结算过 -/
 def Player.refill (p : Player) (gs us : List Nat) : Player :=
   ({ p with grave := dropIdxs gs p.grave, extraUp := dropIdxs us p.extraUp,
-            deck := p.deck ++ pickIdxs gs p.grave ++ pickIdxs us p.extraUp, refilled := true } : Player).draw 2
+            deck := p.deck ++ (pickIdxs gs p.grave).map Card.reset ++ (pickIdxs us p.extraUp).map Card.reset,
+            refilled := true } : Player).draw 2
 
 /-! ## 效果处理 -/
 
@@ -725,7 +758,7 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
     | some c' =>
       if g && c' == c && c.isMonster then
         (s.modifyPlayer who fun p =>
-            { p with grave := p.grave.eraseIdx i, hand := p.hand ++ [c],
+            { p with grave := p.grave.eraseIdx i, hand := p.hand ++ [c.reset],
                      locked := if lock then p.locked ++ [c.name] else p.locked }).noteGrave who [i]
       else s
     | none => s
@@ -735,7 +768,7 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
       match (s.player who).grave[i]? with
       | some c' =>
         if side == who && c' == c && f.matches c then
-          (s.modifyPlayer who fun p => { p with grave := p.grave.eraseIdx i, hand := p.hand ++ [c] }).noteGrave side [i]
+          (s.modifyPlayer who fun p => { p with grave := p.grave.eraseIdx i, hand := p.hand ++ [c.reset] }).noteGrave side [i]
         else s
       | none => s
     | none => s
@@ -775,6 +808,27 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
           let m : Monster := { id := s.nextId, name := c.name, spec, series := c.series,
                                pos := if d then .defense else .attack, summoned := true, zone := z }
           { s2.modifyPlayer who fun p => { p with monsters := p.monsters ++ [m], specials := p.specials ++ [⟨m.toCard, .fusion⟩] }
+            with nextId := s.nextId + 1 }
+        | _ => s
+      | none => s
+    else s
+  | .ritual f e, some (.ritual i hs fs d) =>
+    if s.ritualOk who f e i hs fs then
+      match (s.player who).hand[i]? with
+      | some c =>
+        match c.kind with
+        | .monster spec =>
+          let mats := pickIdxs fs (s.player who).monsters
+          -- 解放手卡、场上的怪兽（送去墓地；「从场上送去墓地时」的效果诱发），然后仪式召唤：
+          -- 解放的怪兽的「……时，可以……」的效果错过时点
+          let s1 := s.modifyPlayer who fun p =>
+            { p with hand := dropIdxs (i :: hs) p.hand, grave := p.grave ++ pickIdxs hs p.hand,
+                     monsters := dropIdxs fs p.monsters }
+          let s2 := (((s1.release (mats.map Monster.id) true).toGrave who mats false).detach
+            (SetCard.attachedTo (mats.map Monster.id))).missTiming
+          let m : Monster := { id := s.nextId, name := c.name, spec, series := c.series,
+                               pos := if d then .defense else .attack, summoned := true }
+          { s2.modifyPlayer who fun p => { p with monsters := p.monsters ++ [m], specials := p.specials ++ [⟨m.toCard, .ritual⟩] }
             with nextId := s.nextId + 1 }
         | _ => s
       | none => s
@@ -852,6 +906,8 @@ def State.choiceRef (s : State) (who : Side) : Effect → Option Target → Opti
     else none
   | .fusion f h, some (.fusion i hs fs d z) =>
     if s.fusionOk who f h i hs fs z then some (.fusion i hs fs d z) else none
+  | .ritual f e, some (.ritual i hs fs d) =>
+    if s.ritualOk who f e i hs fs then some (.ritual i hs fs d) else none
   | .refill, some (.refill gs us) => if (s.player who).refillOk gs us then some (.refill gs us) else none
   | _, _ => none
 
@@ -866,6 +922,17 @@ def State.fusionTargets (s : State) (who : Side) : List Target :=
         (combos (k - j) (List.range p.monsters.length)).flatMap fun fs =>
           allZones.flatMap fun z => [.fusion i hs fs false z, .fusion i hs fs true z]
 
+/-- 仪式召唤可能的选法：手卡里的每一只仪式怪兽，不含它的手卡和场上的怪兽的每一种组合（编号从小到大），
+攻击表示或守备表示 -/
+def State.ritualTargets (s : State) (who : Side) : List Target :=
+  let p := s.player who
+  (List.range p.hand.length).flatMap fun i =>
+    if (p.hand[i]?.map Card.isRitual).getD false then
+      (subsets p.hand.length).flatMap fun hs =>
+        if hs.contains i then []
+        else (subsets p.monsters.length).flatMap fun fs => [.ritual i hs fs false, .ritual i hs fs true]
+    else []
+
 /-- 金满之壶可能的选法：自己墓地的 `j` 张和额外卡组里表侧表示的 `3 - j` 张（编号从小到大） -/
 def State.refillTargets (s : State) (who : Side) : List Target :=
   let p := s.player who
@@ -873,15 +940,15 @@ def State.refillTargets (s : State) (who : Side) : List Target :=
     (combos j (List.range p.grave.length)).flatMap fun gs =>
       (combos (3 - j) (List.range p.extraUp.length)).map fun us => .refill gs us
 
-/-- 结算时可能选的卡：自己卡组、手卡、墓地里的每一张（特殊召唤的话，攻击表示或守备表示），融合召唤的选法，
+/-- 结算时可能选的卡：自己卡组、手卡、墓地里的每一张（特殊召唤的话，攻击表示或守备表示），融合召唤、仪式召唤的选法，
 以及金满之壶的选法 -/
 def State.choiceTargets (s : State) (who : Side) : List Target :=
   (List.range (s.player who).deck.length).flatMap (fun i => [.deck i false, .deck i true]) ++
     (List.range (s.player who).hand.length).flatMap (fun i => [.hand i false, .hand i true]) ++
     (List.range (s.player who).grave.length).flatMap (fun i => [.gy i false, .gy i true]) ++
-    s.fusionTargets who ++ s.refillTargets who
+    s.fusionTargets who ++ s.ritualTargets who ++ s.refillTargets who
 
-/-- `who` 的效果 `e` 现在有可以选的卡吗（检索、从卡组、手卡或墓地特殊召唤、融合召唤以外的效果：没有） -/
+/-- `who` 的效果 `e` 现在有可以选的卡吗（检索、从卡组、手卡或墓地特殊召唤、融合召唤、仪式召唤以外的效果：没有） -/
 def State.canChoose (s : State) (who : Side) (e : Effect) : Bool :=
   (s.choiceTargets who).any fun t => (s.choiceRef who e (some t)).isSome
 
@@ -1286,7 +1353,8 @@ def State.targetInRange (s : State) : Option Target → Bool
     match (s.player side).monsters[i]? with
     | some m => m.takeZones.contains z
     | none => false
-  | some (.deck _ _) | some (.hand _ _) | some (.gy _ _) | some (.fusion ..) | some (.refill ..) => false
+  | some (.deck _ _) | some (.hand _ _) | some (.gy _ _) | some (.fusion ..) | some (.ritual ..) | some (.refill ..) =>
+    false
 
 /-- 攻击的怪兽（对方是 `who` 的对手） -/
 def State.attackerRef (s : State) (who : Side) : Option (Option Ref) :=
@@ -1382,6 +1450,7 @@ def State.refFor (s : State) (who : Side) : Effect → Option Target → Option 
   | .search f lock g, none => if s.canChoose who (.search f lock g) then some none else none
   | .zeroAttacker, none => s.attackerRef who
   | .fusion f h, none => if s.canChoose who (.fusion f h) then some none else none
+  | .ritual f e, none => if s.canChoose who (.ritual f e) then some none else none
   | .recover f, some (.grave side i z) =>
     match (s.player side).grave[i]? with
     | some c =>
@@ -1583,7 +1652,7 @@ def State.tributeOk (s : State) (level : Nat) (ts : List Nat) : Bool :=
 
 /-- 通常召唤（`pos = .attack`）或盖放（`pos = .faceDown`）第 `i` 张手卡，解放 `ts`。
 这回合不能通常召唤、盖放的话（`Player.noNormal`）不能；不能召唤的话（`Player.noSummon`）只能盖放。
-通常召唤成功之后打开响应窗口（「通常召唤成功时」的效果，落穴）；盖放不是召唤，不打开
+仪式怪兽（`MonsterSpec.ritual`）不能通常召唤、盖放。通常召唤成功之后打开响应窗口（「通常召唤成功时」的效果，落穴）；盖放不是召唤，不打开
 （解放的怪兽有效果诱发的话，打开窗口处理它们）。 -/
 def State.normalSummon (s : State) (i : Nat) (ts : List Nat) (pos : Position) : Option State :=
   if s.isMain && !s.me.normalSummoned && !s.me.noNormal && (pos == .faceDown || !s.me.noSummon) then
@@ -1591,7 +1660,7 @@ def State.normalSummon (s : State) (i : Nat) (ts : List Nat) (pos : Position) : 
     | some c =>
       match c.kind with
       | .monster spec =>
-        if s.tributeOk spec.level ts then
+        if !spec.ritual && s.tributeOk spec.level ts then
           let tributes := pickIdxs ts s.me.monsters
           let s1 := s.modifyPlayer .mine fun p =>
             { p with hand := p.hand.eraseIdx i, monsters := dropIdxs ts p.monsters,

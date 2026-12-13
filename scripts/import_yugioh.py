@@ -725,7 +725,7 @@ NOUN_RE = (r"(card|Spell/Trap(?: Card)?|(?:(?:Normal|Quick-Play|Continuous|Equip
            r"|(?:(?:Normal|Continuous|Counter) )?Trap(?: Card)?|monster|Normal Monster)")
 SEARCH_WHO = rf"((?:{ATTR_RE} )?(?:{RACES_RE})?{SERIES_RE}) ?{NOUN_RE}"
 SPELL_TYPE_LEAN = {"Normal": "normal", "Quick-Play": "quick", "Continuous": "continuous", "Equip": "equip",
-                   "Field": "field"}
+                   "Field": "field", "Ritual": "ritual"}
 TRAP_TYPE_LEAN = {"Normal": "normal", "Continuous": "continuous", "Counter": "counter"}
 # ", except "Celtic Guardian", "...", or "The Reliable Guardian"" at the end of a search or a Special Summon:
 # cards with these names cannot be picked (`CardFilter.except`, by their Chinese names).
@@ -782,6 +782,32 @@ SPELL_TEMPLATES += [
     (rf"Fusion Summon 1 {FUSION_WHO}Fusion Monster from your Extra Deck, using monsters "
      r"(from your hand or field|you control)(?: as (?:Fusion )?[Mm]aterials?)?\.( Destroy it during the End Phase\.)?",
      lambda m: f".fusion {strict_filter(m[1])} {'true' if m[2].startswith('from') else 'false'}"),
+]
+
+# Ritual Spells (`Effect.ritual`, `SpellType.ritual`): "This card is used to Ritual Summon "X". You must also Tribute
+# monsters from your hand or field whose total Levels equal N or more." (three wordings; ygopro:
+# `aux.AddRitualProcGreaterCode`: the total at least the Ritual Monster's Level and no monster that is not needed) for
+# a Ritual Monster the model has (`RITUAL_OK`, filled in by `generate`), and "This card can be used to Ritual Summon
+# any DARK Ritual Monster. You must also Tribute monsters from your hand or field whose total Levels exactly equal the
+# Level of the Ritual Monster you Ritual Summon." (`aux.AddRitualProcEqual2` with an Attribute filter).
+RITUAL_OK: set[str] = set()
+
+
+def ritual_named(en: str, level: str) -> str:
+    if en not in RITUAL_OK or RITUAL_OK_LEVEL.get(en) != int(level):
+        raise Unsupported(en)
+    return f".ritual {name_filter(en)} false"
+
+
+RITUAL_OK_LEVEL: dict[str, int] = {}
+RITUAL_TEMPLATES = [
+    (r'This card is used to Ritual Summon "([^"]+)"\. You must also (?:Tribute monsters (?:from your hand or field '
+     r'|from the field or your hand )?whose total Levels equal (\d+) or more(?: from the field or your hand)?|offer '
+     r'monsters whose total Level Stars equal (\d+) or more as a Tribute from the field or your hand)\.',
+     lambda m: ritual_named(m[1], m[2] or m[3])),
+    (rf"This card can be used to Ritual Summon any ({ATTR_RE}) Ritual Monster\. You must also Tribute monsters from "
+     r"your hand or field whose total Levels exactly equal the Level of the Ritual Monster you Ritual Summon\.",
+     lambda m: f".ritual {card_filter(m[1])} true"),
 ]
 
 SPELL_TEMPLATES += [
@@ -1449,10 +1475,10 @@ CONTINUOUS_TRAP_TEMPLATES = [
 ]
 PERSISTENT_KINDS = ("Continuous Spell", "Equip Spell", "Field Spell", "Continuous Trap")
 SPELL_KIND = {"Normal": "normal", "Quick-Play": "quick", "Continuous": "continuous", "Equip": "equip",
-              "Field": "field"}
+              "Field": "field", "Ritual": "ritual"}
 TRAP_KIND = {"Normal": "normal", "Counter": "counter", "Continuous": "continuous"}
 SPELL_ZH = {"Normal": "通常魔法", "Quick-Play": "速攻魔法", "Continuous": "永续魔法", "Equip": "装备魔法",
-            "Field": "场地魔法"}
+            "Field": "场地魔法", "Ritual": "仪式魔法"}
 TRAP_ZH = {"Normal": "通常陷阱", "Counter": "反击陷阱", "Continuous": "永续陷阱"}
 
 TRIGGER_ZH = {
@@ -1803,6 +1829,11 @@ def proc_zh(k: str) -> str:
     return "召唤规则的特殊召唤（" + "，".join(parts) + "）"
 
 
+RITUAL_REMINDER = (r'(?:You can Ritual Summon this card with "[^"]+"\.|This (?:card|monster) can only be Ritual Summoned '
+                   r'with the Ritual Spell Card, "[^"]+"\.(?: You must also offer monsters whose total Level Stars equal '
+                   r'\d+ or more as a Tribute from the field or your hand\.)?)')
+
+
 def classify_monster(c: dict) -> tuple[list[str], tuple[str, str] | None, dict | None, dict | None,
                                       dict | None] | None:
     """The abilities, the hand-trap effect, the trigger effect, the ignition effect and the quick effect of a
@@ -1819,6 +1850,14 @@ def classify_monster(c: dict) -> tuple[list[str], tuple[str, str] | None, dict |
         return None
     if tl[1:] in (["Normal"], ["Tuner", "Normal"]):
         return [], None, None, None, None
+    # A Ritual Monster without effects (`MonsterSpec.ritual`): its text only says which Ritual Spell Summons it
+    # ("You can Ritual Summon this card with "Black Luster Ritual"." and two older wordings); the scripts have only
+    # `EnableReviveLimit` (and `AddCodeList`), so the card can be Ritual Summoned by any Ritual Spell that can.
+    if tl[1:] == ["Ritual"]:
+        text = c.get("text", {}).get("en", "")
+        if re.fullmatch(RITUAL_REMINDER, text):
+            return [], None, None, None, None
+        return None
     if tl[1:] in (["Effect"], ["Tuner", "Effect"], ["Flip", "Effect"], ["Flip", "Tuner", "Effect"]):
         text, hard = hard_once(c)
         t = match_template(MONSTER_TRIGGER_TEMPLATES, text)
@@ -2060,7 +2099,7 @@ def cond_zh(cond: str | tuple[str, str, str]) -> str:
 def classify_spell(c: dict) -> dict | None:
     """The `Effect`, the `Cost` and the `Aura`s of a spell the model can express exactly, or None."""
     templates = {"Normal": SPELL_TEMPLATES, "Quick-Play": SPELL_TEMPLATES, "Equip": EQUIP_TEMPLATES,
-                 "Field": FIELD_TEMPLATES, "Continuous": CONTINUOUS_SPELL_TEMPLATES}
+                 "Field": FIELD_TEMPLATES, "Continuous": CONTINUOUS_SPELL_TEMPLATES, "Ritual": RITUAL_TEMPLATES}
     if c["cardType"] != "Spell" or c.get("property") not in templates:
         return None
     text, oath = oath_of(c.get("text", {}).get("en", ""))
@@ -2135,6 +2174,8 @@ def passwords(c: dict) -> str:
 def stats_line(c: dict) -> str:
     race = c["typeLine"][0]
     kinds = "效果怪兽" if "Effect" in c["typeLine"] else "通常怪兽"
+    if "Ritual" in c["typeLine"]:
+        kinds = "仪式怪兽"
     if "Tuner" in c["typeLine"]:
         kinds = "调整 · " + kinds
     if "Pendulum" in c["typeLine"]:
@@ -2243,6 +2284,8 @@ def ability_flags(c: dict, r: tuple) -> str:
     flags = "".join(f", {k}" if " := " in k else f", {k} := true" for k in kws)
     if "Normal" in c["typeLine"]:
         flags += ", normal := true"
+    if "Ritual" in c["typeLine"]:
+        flags += ", ritual := true"
     if "Tuner" in c["typeLine"]:
         flags += ", tuner := true"
     if "Pendulum" in c["typeLine"]:
@@ -2276,7 +2319,9 @@ def ability_doc(c: dict, r: tuple) -> str:
 
 
 def render_lean(header: dict, monsters: list, extras: list, spells: list, traps: list) -> str:
-    normal = sum(1 for _, (k, h, t, g, q) in monsters if not k and not h and not t and not g and not q)
+    normal = sum(1 for c, (k, h, t, g, q) in monsters
+                 if not k and not h and not t and not g and not q and "Ritual" not in c["typeLine"])
+    rituals = sum(1 for c, _ in monsters if "Ritual" in c["typeLine"])
     keyword = sum(1 for _, (k, h, t, g, q) in monsters if k)
     hand = sum(1 for _, (k, h, t, g, q) in monsters if h)
     trigs = sum(1 for _, (k, h, t, g, q) in monsters if t)
@@ -2295,6 +2340,7 @@ def render_lean(header: dict, monsters: list, extras: list, spells: list, traps:
         "只收录这一阶段的模型（`Basic.lean`）能**精确**表示的卡：",
         "",
         f"* 通常怪兽（灵摆怪兽只收录没有灵摆效果的）：{normal} 张；",
+        f"* 没有效果的仪式怪兽（`MonsterSpec.ritual`；效果文本只是「可以用……仪式召唤」这样的提示）：{rituals} 张；",
         f"* 效果只有贯穿、直接攻击、两次攻击、按张数上升攻击力（`StatPer`，破坏之剑士、机械王）、给场上的怪兽加减攻击力（`Boost`，总剑司令 加特姆士、超级流星）、"
         f"不会被战斗破坏（`BattleProof`，翻弄敌人的精灵剑士、旋翼机人；`Shield`，亚马逊女王）、这张卡进行的战斗中不受战斗伤害"
         f"（重型战士）、召唤规则的特殊召唤（`Proc`，电子龙、"
@@ -2309,7 +2355,7 @@ def render_lean(header: dict, monsters: list, extras: list, spells: list, traps:
         f"* 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：{len(extras)} 张，要求英文效果文本的第一行"
         "（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；",
         f"* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：{len(spells)} 张"
-        "（通常、速攻、永续、装备、场地魔法）；",
+        "（通常、速攻、永续、装备、场地、仪式魔法）；",
         f"* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：{len(traps)} 张（通常、反击、永续陷阱）。",
         "",
         "手坑、诱发效果、起动效果、诱发即时效果、魔法和陷阱要求英文效果文本**整段**符合一个模板（比如「Draw 2 cards.」）。",
@@ -2326,7 +2372,7 @@ def render_lean(header: dict, monsters: list, extras: list, spells: list, traps:
         ident = lean_ident(c["name"]["en"], taken, c.get("password"))
         mon_ids.append(ident)
         doc = stats_line(c)
-        if any(r):
+        if any(r) or "Ritual" in c["typeLine"]:
             doc += ability_doc(c, r) + "\n\n" + lean_doc(c.get("text", {}).get("zh-CN", "")) + "\n\n" \
                 + lean_doc(c["text"]["en"])
         flags = ability_flags(c, r)
@@ -2389,7 +2435,9 @@ def render_lean(header: dict, monsters: list, extras: list, spells: list, traps:
 def render_coverage(header: dict, cards: list[dict], monsters: list, extras: list, spells: list,
                     traps: list) -> str:
     n = len(cards)
-    normal = [c for c, (k, h, t, g, q) in monsters if not k and not h and not t and not g and not q]
+    normal = [c for c, (k, h, t, g, q) in monsters
+              if not k and not h and not t and not g and not q and "Ritual" not in c["typeLine"]]
+    rituals = [c for c, _ in monsters if "Ritual" in c["typeLine"]]
     keyword = [(c, k) for c, (k, h, t, g, q) in monsters if k]
     hand = [(c, h) for c, (k, h, t, g, q) in monsters if h]
     trigs = [(c, t) for c, (k, h, t, g, q) in monsters if t]
@@ -2400,6 +2448,7 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
     extra_quicks = [(c, r[4]) for c, (r, _) in extras if r[4]]
     covered = len(monsters) + len(extras) + len(spells) + len(traps)
     n_once = sum(1 for c, _ in spells + traps if c["property"] in ("Normal", "Quick-Play", "Counter"))
+    n_ritual = sum(1 for c, _ in spells if c["property"] == "Ritual")
     kinds = Counter(kind(c) for c in cards)
     out = [
         "# 游戏王：Lean 模型覆盖了哪些真实卡牌",
@@ -2417,6 +2466,8 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
     out += table(("种类", "收录", "这一种类共有", "条件"), [
         ("通常怪兽", len(normal), kinds["Normal Monster"],
          "灵摆怪兽只收录没有灵摆效果的（刻度、发动到灵摆区和灵摆召唤建模了，灵摆效果还没有）"),
+        ("仪式怪兽", len(rituals), kinds["Ritual Monster"],
+         "没有效果的：效果文本只是「可以用……仪式召唤」「只能用仪式魔法卡……仪式召唤」这样的提示"),
         ("效果怪兽", len(keyword) + len(hand) + len(trigs) + len(igns) + len(quicks),
          kinds["Effect Monster (main deck)"],
          "效果文本的每一句都是贯穿 / 直接攻击 / 两次攻击 / 按张数上升攻击力 / 给场上的怪兽加减攻击力 / 不会被战斗破坏 / "
@@ -2427,10 +2478,14 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
          "同调：1 只调整 + 1 只（以上）调整以外的怪兽；超量：同样等级的怪兽 n 只（以上）；连接：怪兽 n 只（以上）），"
          "其余的部分和效果怪兽的条件一样"),
         ("魔法卡", len(spells), sum(kinds[f"{k} Spell"] for k in SPELL_ZH),
-         "通常、速攻、永续、装备、场地魔法：效果文本整段符合一个模板"),
+         "通常、速攻、永续、装备、场地、仪式魔法：效果文本整段符合一个模板（仪式魔法：仪式召唤收录了的仪式怪兽，"
+         "或者某个属性的任意仪式怪兽）"),
         ("陷阱卡", len(traps), sum(kinds[f"{k} Trap"] for k in TRAP_ZH),
          "通常、反击、永续陷阱：效果文本整段符合一个模板"),
     ])
+    out += ["", "### 仪式怪兽", ""]
+    out += table(("卡名", "英文名", "等级", "攻 / 守"), [
+        (zh_name(c), c["name"]["en"], c["level"], f'{c["atk"]} / {c["def"]}') for c in rituals])
     out += ["", "### 效果怪兽", ""]
     out += table(("卡名", "英文名", "等级", "攻 / 守", "能力"), [
         (zh_name(c), c["name"]["en"], c["level"], f'{c["atk"]} / {c["def"]}',
@@ -2493,11 +2548,12 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
         ("其他通常魔法、速攻魔法、通常陷阱、反击陷阱的效果（无效召唤、回到手卡、其他代价……）",
          f'{sum(kinds[k] for k in ("Normal Spell", "Quick-Play Spell", "Normal Trap", "Counter Trap")) - n_once} 张'),
         ("留在场上的卡的其他持续效果（永续、装备、场地魔法，永续陷阱）",
-         f'{sum(kinds[k] for k in PERSISTENT_KINDS) - (len(spells) + len(traps) - n_once)} 张'),
+         f'{sum(kinds[k] for k in PERSISTENT_KINDS) - (len(spells) + len(traps) - n_once - n_ritual)} 张'),
         ("额外卡组的怪兽的其他素材写法（「卡名不同的怪兽」「包含……的怪兽」「效果怪兽」……）、其他效果"
          "（召唤条件、取除超量素材之后的其他效果、看连接标记的效果……）",
          f'{sum(kinds[f"{k} Monster"] for k in EXTRA) - len(extras)} 张'),
-        ("仪式召唤", f'{kinds["Ritual Monster"] + kinds["Ritual Spell"]} 张'),
+        ("有效果的仪式怪兽，其他仪式魔法（别的写法、仪式召唤收录不了的怪兽、解放墓地的怪兽……）",
+         f'{kinds["Ritual Monster"] + kinds["Ritual Spell"] - len(rituals) - n_ritual} 张'),
         ("灵摆效果（灵摆区的卡的效果；没有灵摆效果的灵摆怪兽已经收录）",
          f'{sum(1 for c in cards if "Pendulum" in c.get("typeLine", [])) - sum(1 for c, _ in monsters if "Pendulum" in c["typeLine"])} 张'),
         ("其他效果怪兽的效果（其他诱发效果、起动效果、诱发即时效果、永续效果……）",
@@ -2532,8 +2588,11 @@ def cmd_generate(args) -> None:
             zh.setdefault(en.pop(), set()).update(cn)
     TOKEN_ZH.update((k, v.pop()) for k, v in zh.items() if len(v) == 1)
     monsters = [(c, k) for c in cards if (k := classify_monster(c)) is not None]
-    monsters.sort(key=lambda x: (bool(x[1][0]), x[1][1] is not None, x[1][2] is not None,
-                                 x[1][3] is not None, x[0]["name"]["en"]))
+    # The Ritual Monsters come last (Black Luster Soldier has a Normal Monster namesake, which keeps its identifier)
+    monsters.sort(key=lambda x: ("Ritual" in x[0]["typeLine"], bool(x[1][0]), x[1][1] is not None,
+                                 x[1][2] is not None, x[1][3] is not None, x[0]["name"]["en"]))
+    RITUAL_OK.update(c["name"]["en"] for c, _ in monsters if "Ritual" in c["typeLine"])
+    RITUAL_OK_LEVEL.update((c["name"]["en"], c["level"]) for c, _ in monsters if "Ritual" in c["typeLine"])
     spells = [(c, e) for c in cards if (e := classify_spell(c)) is not None]
     spells.sort(key=lambda x: x[0]["name"]["en"])
     traps = [(c, e) for c in cards if (e := classify_trap(c)) is not None]
