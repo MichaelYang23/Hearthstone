@@ -2934,6 +2934,62 @@ theorem State.pendulum_budget {s x : State} {hs : List (Nat × Bool)} {up : Opti
         omega
       · contradiction
 
+/-- 召唤规则的特殊召唤：卡离开手卡（-26：是怪兽卡，不多算 4），代价丢弃的手卡离开手卡（预算不增加），
+解放的怪兽离场（诱发的效果用的是它留着的预算），召唤的怪兽最多 +22，响应窗口 +2 -/
+theorem State.procSummon_budget {s x : State} {i : Nat} {d : Bool} {cs : List Nat}
+    (hw : s.window = none) (h : s.procSummon i d cs = some x) : x.budget < s.budget := by
+  rw [State.open_budget hw]
+  unfold State.procSummon at h
+  cases hc : s.me.hand[i]? with
+  | none => simp [hc] at h
+  | some c =>
+    rw [hc] at h
+    simp only at h
+    split at h
+    · rename_i spec hk
+      split at h
+      · rename_i p hp
+        split at h
+        · simp only [Option.some.injEq] at h
+          subst h
+          have hl := List.length_eraseIdx_of_lt (lt_length_of_getElem? hc)
+          have hl' := lt_length_of_getElem? hc
+          have hst := stCount_eraseIdx hc
+          have hm : c.isMonster = true := by simp [Card.isMonster, hk]
+          rw [hm] at hst
+          simp only [Bool.not_true, Bool.toNat_false] at hst
+          have hx : (c.pendMonster d .main s.nextId).xyzMats = [] := by
+            simp only [Card.pendMonster, Card.toMonster]
+            split <;> rfl
+          let s1 : State := { s.modifyPlayer .mine (fun q => { q with hand := q.hand.eraseIdx i }) with
+                      used := if p.once then (.mine, c.name, .proc) :: s.used else s.used }
+          have h1 : s1.core + 26 + 4 * 0 ≤ s.core := by
+            simp only [s1, State.core, State.modifyPlayer, Player.weight, State.battleBudget]
+            omega
+          refine State.extraTail_budget rfl h1 ?_ ?_
+          · rw [hx]
+            cases hcost : p.cost with
+            | none => exact Nat.le_refl _
+            | discard =>
+              have hsum := length_pickIdxs_add_dropIdxs cs (s.me.hand.eraseIdx i) 0
+              have hd := stCount_dropIdxs_le cs (s.me.hand.eraseIdx i) 0
+              simp only [s1, State.core, State.modifyPlayer, Player.weight, State.battleBudget,
+                List.length_nil, Nat.mul_zero, Nat.add_zero] at hd ⊢
+              omega
+            | tribute f =>
+              have := State.payCost_core_of s1 .mine 0 id cs (k := 0)
+                (by have := potential_updateAt_le id 0 (fun m => Nat.le_refl _) (s1.player .mine).monsters 0; omega)
+              have := State.core_missTiming (s := s1.payCost .mine 0 id cs) (k := s1.core) (by omega)
+              simp only [List.length_nil, Nat.mul_zero, Nat.add_zero]
+              exact this
+          · cases p.cost with
+            | none => rfl
+            | discard => exact State.modifyPlayer_chain' _ _ _
+            | tribute f => exact State.payCost_chain _ _ _ _ _
+        · contradiction
+      · contradiction
+    · contradiction
+
 /-- 灵摆怪兽卡不是魔法陷阱卡 -/
 theorem Card.isMonster_of_isPendulum {c : Card} (h : c.isPendulum = true) : c.isMonster = true := by
   unfold Card.isPendulum at h
@@ -2975,6 +3031,7 @@ theorem State.turnAction_budget {s x : State} {a : Action} (hw : s.window = none
   cases a with
   | scale i => exact State.activateScale_budget hw h
   | pendulum hs up => exact State.pendulum_budget hw h
+  | proc i d cs => exact State.procSummon_budget hw h
   | summon i ts => exact State.normalSummon_budget hw h
   | set i ts => exact State.normalSummon_budget hw h
   | changePosition i => exact State.changePosition_budget hw h

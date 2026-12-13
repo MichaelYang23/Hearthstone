@@ -117,6 +117,28 @@ def State.pendulums (s : State) : List Action :=
         allZones.flatMap fun z => [some (j, false, z), some (j, true, z)]).map (Action.pendulum hs)
   else []
 
+/-- 召唤规则的特殊召唤的代价的所有选法（`n` 是这张卡离开之后的手卡张数，`m` 是自己场上的怪兽的数量）：
+丢弃的话每一张手卡，解放的话每一只怪兽，没有代价的话不选 -/
+def ProcCost.choices (c : ProcCost) (n m : Nat) : List (List Nat) :=
+  match c with
+  | .none => [[]]
+  | .discard => (List.range n).map fun j => [j]
+  | .tribute _ => (List.range m).map fun j => [j]
+
+/-- 召唤规则的特殊召唤的所有选法：有 `MonsterSpec.proc` 的每一张手卡，代价的每一种选法，攻击表示或守备表示 -/
+def State.procs (s : State) : List Action :=
+  (List.range s.me.hand.length).flatMap fun i =>
+    match s.me.hand[i]? with
+    | some c =>
+      match c.kind with
+      | .monster spec =>
+        match spec.proc with
+        | some p => (p.cost.choices (s.me.hand.length - 1) s.me.monsters.length).flatMap fun cs =>
+            [Action.proc i false cs, Action.proc i true cs]
+        | none => []
+      | _ => []
+    | none => []
+
 /-- 回合玩家在开放状态下的动作（最后是把每一张手卡发动到灵摆区） -/
 def State.turnCandidates (s : State) : List Action :=
   (List.range s.me.monsters.length).flatMap
@@ -125,7 +147,7 @@ def State.turnCandidates (s : State) : List Action :=
       (fun i => (tributeChoices s.me.monsters.length).flatMap fun ts => [Action.summon i ts, Action.set i ts])
     ++ (List.range s.me.monsters.length).map Action.changePosition
     ++ [Action.toBattle, Action.toMain2] ++ s.ignitions ++ s.extraSummons ++ s.pendulums
-    ++ (List.range s.me.hand.length).map Action.scale
+    ++ (List.range s.me.hand.length).map Action.scale ++ s.procs
 
 /-- 有优先权的一方所有「形式良好」的诱发即时效果的发动：有诱发即时效果的每只怪兽，
 代价是取除超量素材的话取除的每一组超量素材，取对象的话支付代价之后的每个对象 -/
@@ -788,9 +810,51 @@ theorem State.quickEffect_mem {s x : State} {i : Nat} {t : Option Target} {ds : 
         · contradiction
       · contradiction
 
+theorem State.mem_procChoices {s : State} {n : Nat} {c : ProcCost} {cs : List Nat}
+    (h : s.procCostOk n c cs = true) : cs ∈ c.choices n s.me.monsters.length := by
+  unfold State.procCostOk at h
+  unfold ProcCost.choices
+  split at h
+  · simp
+  · rename_i j
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+    exact List.mem_map.2 ⟨j, List.mem_range.2 h.1, rfl⟩
+  · rename_i f j
+    cases hm : s.me.monsters[j]? with
+    | none => simp [hm] at h
+    | some m => exact List.mem_map.2 ⟨j, List.mem_range.2 (lt_length_of_getElem? hm), rfl⟩
+  · contradiction
+
+theorem State.procSummon_mem {s x : State} {i : Nat} {d : Bool} {cs : List Nat}
+    (h : s.procSummon i d cs = some x) : Action.proc i d cs ∈ s.procs := by
+  unfold State.procSummon at h
+  unfold State.procs
+  cases hc : s.me.hand[i]? with
+  | none => simp [hc] at h
+  | some c =>
+    rw [hc] at h
+    simp only at h
+    split at h
+    · rename_i spec hk
+      split at h
+      · rename_i p hp
+        split at h
+        · rename_i hok
+          simp only [Bool.and_eq_true] at hok
+          refine List.mem_flatMap.2 ⟨i, List.mem_range.2 (lt_length_of_getElem? hc), ?_⟩
+          simp only [hc, hk, hp]
+          exact List.mem_flatMap.2 ⟨cs, State.mem_procChoices hok.1.1.2, by cases d <;> simp⟩
+        · contradiction
+      · contradiction
+    · contradiction
+
 theorem State.turnAction_mem {s x : State} {a : Action} (h : s.turnAction a = some x) :
     a ∈ s.turnCandidates := by
   unfold State.turnCandidates
+  by_cases hpr : ∃ i d cs, a = .proc i d cs
+  · obtain ⟨i, d, cs, rfl⟩ := hpr
+    exact List.mem_append_right _ (State.procSummon_mem h)
+  refine List.mem_append_left _ ?_
   by_cases hsc : ∃ i, a = .scale i
   · obtain ⟨i, rfl⟩ := hsc
     refine List.mem_append_right _ (List.mem_map.2 ⟨i, List.mem_range.2 ?_, rfl⟩)
@@ -849,6 +913,7 @@ theorem State.turnAction_mem {s x : State} {a : Action} (h : s.turnAction a = so
   | extraSummon i ts d z => exact absurd ⟨i, ts, d, z, rfl⟩ hex
   | pendulum hs up => exact absurd ⟨hs, up, rfl⟩ hpe
   | scale i => exact absurd ⟨i, rfl⟩ hsc
+  | proc i d cs => exact absurd ⟨i, d, cs, rfl⟩ hpr
 
 theorem State.stepCore_nil {s : State} (hr : s.resolving = none) (h : s.pending = []) (a : Action) :
     s.stepCore a = s.stepPrio a := by

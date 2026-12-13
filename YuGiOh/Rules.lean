@@ -1679,6 +1679,69 @@ def State.pendulum (s : State) (hs : List (Nat × Bool)) (up : Option (Nat × Bo
         some (t.openWindow (.special s.nextId))
       else none
 
+/-! ## 召唤规则的特殊召唤 -/
+
+/-- 召唤规则的特殊召唤的条件（`ProcCond`）现在成立吗（自己是回合玩家） -/
+def State.procCond (s : State) : ProcCond → Bool
+  | .free => true
+  | .noMonsters oppHas => s.me.monsters.isEmpty && (!oppHas || !s.opp.monsters.isEmpty)
+  | .control f n oppHas =>
+    decide (n ≤ s.me.monsters.countP fun m => m.faceUp && f.matches m.toCard) && (!oppHas || !s.opp.monsters.isEmpty)
+  | .oppMore n => decide (s.me.monsters.length + n ≤ s.opp.monsters.length)
+  | .oppNone => s.opp.monsters.isEmpty
+  | .oppAtk n => s.opp.monsters.any fun m => m.faceUp && decide (n ≤ s.atkOf .opp m)
+
+/-- 表示形式（`d` 为真时表侧守备表示）符合 `Proc.pos` 的限制吗 -/
+def Proc.posOk (p : Proc) (d : Bool) : Bool :=
+  match p.pos with
+  | some .attack => !d
+  | some .defense => d
+  | _ => true
+
+/-- 代价的选择合法、召唤的怪兽放得下吗（`n` 是这张卡离开之后的手卡张数）：没有代价时 `cs = []`；
+丢弃的话是 1 张手卡；解放的话是自己场上 1 只满足条件的怪兽（里侧表示的也行），解放之后主要怪兽区要放得下 -/
+def State.procCostOk (s : State) (n : Nat) : ProcCost → List Nat → Bool
+  | .none, [] => decide (mainCount s.me.monsters < maxMonsters)
+  | .discard, [j] => decide (j < n) && decide (mainCount s.me.monsters < maxMonsters)
+  | .tribute f, [j] =>
+    match s.me.monsters[j]? with
+    | some m => f.matches m.toCard && decide (mainCount (dropIdxs [j] s.me.monsters) < maxMonsters)
+    | none => false
+  | _, _ => false
+
+/-- **召唤规则的特殊召唤**（`Action.proc`）：把第 `i` 张手卡（有 `MonsterSpec.proc` 的怪兽）特殊召唤到主要怪兽区，
+`d` 为真时表侧守备表示，代价是 `cs`（`State.procCostOk`）。
+
+只能在自己的主要阶段、开放状态下进行（规则上的特殊召唤，不使用连锁，不能被连锁），条件（`State.procCond`）要成立；
+每回合不限次数，`Proc.once` 的话这个卡名的这种特殊召唤 1 回合 1 次（`State.used`）；这回合不能特殊召唤这张卡的话
+（`Player.maySpecial`，方法是 `.proc`）不能。作为代价丢弃的手卡送去墓地；解放的怪兽送去墓地（连着它的卡也送去墓地，
+它的效果诱发；之后才召唤，所以「……时，可以……」的效果错过时点）。召唤成功之后打开响应窗口（`Event.special`）。 -/
+def State.procSummon (s : State) (i : Nat) (d : Bool) (cs : List Nat) : Option State :=
+  match s.me.hand[i]? with
+  | some c =>
+    match c.kind with
+    | .monster spec =>
+      match spec.proc with
+      | some p =>
+        if s.isMain && s.procCond p.cond && p.posOk d && s.procCostOk (s.me.hand.length - 1) p.cost cs &&
+            s.me.maySpecial c .proc && !(p.once && s.used.contains (.mine, c.name, .proc)) then
+          let s1 := { s.modifyPlayer .mine (fun q => { q with hand := q.hand.eraseIdx i }) with
+                      used := if p.once then (.mine, c.name, .proc) :: s.used else s.used }
+          let s2 := match p.cost with
+            | .none => s1
+            | .discard => s1.modifyPlayer .mine fun q =>
+                { q with hand := dropIdxs cs q.hand, grave := q.grave ++ pickIdxs cs q.hand }
+            | .tribute _ => (s1.payCost .mine 0 id cs).missTiming
+          let m := c.pendMonster d .main s.nextId
+          let s3 := { s2.modifyPlayer .mine fun q =>
+              { q with monsters := q.monsters ++ [m], specials := q.specials ++ [⟨m.toCard, .proc⟩] }
+            with nextId := s.nextId + 1 }
+          some (s3.openWindow (.special s.nextId))
+        else none
+      | none => none
+    | _ => none
+  | none => none
+
 /-- **把灵摆怪兽卡发动到灵摆区**（`Action.scale`）：自己的第 `i` 张手卡是灵摆怪兽卡，在自己的主要阶段、
 开放状态下（见 `State.stepMain`），灵摆区（`Player.pzone`）不到两张，这回合能发动这个卡名的卡（`Player.locked`）
 的话，当作魔法卡发动：卡离开手卡，加入连锁（咒文速度 1，没有效果，`Effect.nothing`），打开响应窗口，
@@ -2025,6 +2088,7 @@ def State.turnAction (s : State) : Action → Option State
   | .extraSummon i ts d z => s.extraSummon i ts d z
   | .pendulum hs up => s.pendulum hs up
   | .scale i => s.activateScale i
+  | .proc i d cs => s.procSummon i d cs
   | _ => none
 
 /-- 没有诱发了的效果时的动作 -/

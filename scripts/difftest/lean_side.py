@@ -15,7 +15,9 @@ EXE = ROOT / ".lake" / "build" / "bin" / "ygodiff"
 
 
 class LeanError(RuntimeError):
-    pass
+    def __init__(self, msg: str, action: dict | None = None) -> None:
+        super().__init__(msg)
+        self.action = action    # `line` answering `illegal`: the action as the current state writes it
 
 
 class LeanSide:
@@ -34,7 +36,7 @@ class LeanSide:
             raise LeanError("ygodiff exited")
         r = json.loads(line)
         if "error" in r:
-            raise LeanError(r["error"])
+            raise LeanError(r["error"], r.get("action"))
         if "state" in r:
             r["state"]["mine"] = r["state"].pop("me")   # the sides by the names `Side` gives them
         return r

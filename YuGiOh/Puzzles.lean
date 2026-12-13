@@ -3813,4 +3813,154 @@ theorem puzzle104_bambooScrap :
       { monsters := List.replicate 4 mysticalElf.toMonster }).run [.activateSet 0 none [0]]).isSome = false := by
   decide
 
+/-! # 第三十五部分：召唤规则的特殊召唤
+
+电子龙（「只有对方场上有怪兽存在的场合，这张卡可以从手卡特殊召唤」）这样的卡用自己的规则从手卡特殊召唤
+（`MonsterSpec.proc`，动作 `Action.proc`）：不入连锁，不是效果，也不占通常召唤的次数；特殊召唤之后和别的特殊召唤
+一样有一次响应的机会。条件有：自己场上没有怪兽（只有对方场上有怪兽）、对方场上没有怪兽、对方的怪兽比自己多 n 只以上、
+对方场上有攻击力 n 以上的怪兽、自己场上有 n 只表侧表示的某种怪兽（「除了……以外」）。数怪兽的数目时里侧表示的也算，
+「自己场上有……怪兽」要表侧表示的。代价有丢弃 1 张手卡（诡术师）和解放自己 1 只怪兽（触腕鲨，里侧表示的也行）。
+有的卡只能表侧攻击表示或者表侧守备表示特殊召唤（古代的齿车、先史遗产 摩艾石像），没写的话两种都行；
+「这个方法的特殊召唤 1 回合只能有 1 次」按卡名计（乌爪鸦）。「不能特殊召唤」的誓约也管这种特殊召唤。 -/
+
+/-! ## 残局 105：电子龙和诡术师
+
+自己场上没有怪兽，手卡是诡术师（丢弃 1 张手卡，从手卡特殊召唤；2000 攻）、电子龙（只有对方场上有怪兽的场合，
+从手卡特殊召唤；2100 攻）和豌豆战士（1400 攻）。对手场上有守备表示的圣精灵（守备力 2000），2000 基本分。
+
+电子龙要先特殊召唤：自己场上有了怪兽就不行了。然后诡术师丢弃豌豆战士特殊召唤。
+电子龙战斗破坏圣精灵，诡术师直接攻击：2000。通常召唤豌豆战士的话，诡术师就没有可以丢弃的手卡了。 -/
+
+def puzzle105 (lp : Nat) : State :=
+  State.setup { hand := [theTricky, cyberDragon, beanSoldier] } { monsters := [mysticalElf.toMonster .defense], lp }
+
+/-- 电子龙，诡术师丢弃豌豆战士；电子龙攻击圣精灵，诡术师直接攻击 -/
+theorem puzzle105_line :
+    (puzzle105 2000).isLethal [.proc 1 false [], .pass, .pass, .proc 0 false [0], .pass, .pass, .toBattle, .pass,
+      .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by
+  decide
+
+theorem puzzle105_wins : (puzzle105 2000).Wins := by decide +kernel
+
+theorem puzzle105_lp2001 : ¬ (puzzle105 2001).Wins := by decide +kernel
+
+/-- 诡术师或者豌豆战士先上场的话，自己场上有了怪兽，电子龙就不能特殊召唤了 -/
+theorem puzzle105_order :
+    ((puzzle105 2000).run [.proc 0 false [1], .pass, .pass, .proc 0 false []]).isSome = false ∧
+    ((puzzle105 2000).run [.summon 2 [], .pass, .pass, .proc 1 false []]).isSome = false := by decide
+
+/-- 电子龙可以表侧守备表示特殊召唤，之后还能通常召唤；对方场上没有怪兽、自己场上有里侧表示的怪兽的话
+电子龙不能特殊召唤；诡术师没有别的手卡可以丢弃的话不能特殊召唤 -/
+theorem puzzle105_rules :
+    ((puzzle105 2000).run [.proc 1 true [], .pass, .pass, .summon 1 [], .pass, .pass]).map
+      (fun s => (s.me.monsters.map fun m => (m.name, m.pos), s.me.hand.map Card.name)) =
+      some ([("电子龙", .defense), ("豌豆战士", .attack)], ["诡术师"]) ∧
+    ((State.setup { hand := [cyberDragon] } {}).run [.proc 0 false []]).isSome = false ∧
+    ((State.setup { monsters := [beanSoldier.toMonster .faceDown], hand := [cyberDragon] }
+      { monsters := [mysticalElf.toMonster] }).run [.proc 0 false []]).isSome = false ∧
+    [((State.setup { hand := [theTricky] } {}).run [.proc 0 false []]).isSome,
+      ((State.setup { hand := [theTricky] } {}).run [.proc 0 false [0]]).isSome] = [false, false] := by decide
+
+/-! ## 残局 106：废品前锋和触腕鲨
+
+自己场上没有怪兽，手卡是废品前锋（自己场上没有怪兽的场合，从手卡特殊召唤；900 攻）、触腕鲨（解放自己 1 只水属性怪兽，
+从手卡特殊召唤；6 星，2400 攻）和狂鱼（水属性 4 星，1600 攻）。对手 3300 基本分，场上什么都没有。
+
+废品前锋特殊召唤，通常召唤狂鱼，解放狂鱼特殊召唤触腕鲨：900 + 2400 = 3300。
+上级召唤触腕鲨（解放废品前锋）只有 2400；狂鱼先上场的话废品前锋就不能特殊召唤了。 -/
+
+def puzzle106 (lp : Nat) : State :=
+  State.setup { hand := [junkForward, sharkraken, crazyFish] } { lp }
+
+/-- 废品前锋，通常召唤狂鱼，解放它特殊召唤触腕鲨，两只直接攻击 -/
+theorem puzzle106_line :
+    (puzzle106 3300).isLethal [.proc 0 false [], .pass, .pass, .summon 1 [], .pass, .pass, .proc 0 false [1], .pass,
+      .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass,
+      .pass] = true := by decide
+
+theorem puzzle106_wins : (puzzle106 3300).Wins := by decide +kernel
+
+theorem puzzle106_lp3301 : ¬ (puzzle106 3301).Wins := by decide +kernel
+
+/-- 触腕鲨可以解放里侧表示的狂鱼（狂鱼进墓地），不能解放地属性的废品前锋；
+自己场上有里侧表示的怪兽的话废品前锋不能特殊召唤 -/
+theorem puzzle106_rules :
+    ((State.setup { monsters := [crazyFish.toMonster .faceDown], hand := [sharkraken] } {}).run
+      [.proc 0 false [0], .pass, .pass]).map (fun s => (s.me.monsters.map Monster.name, s.me.grave.map Card.name)) =
+      some (["触腕鲨"], ["狂鱼"]) ∧
+    ((State.setup { monsters := [junkForward.toMonster], hand := [sharkraken] } {}).run
+      [.proc 0 false [0]]).isSome = false ∧
+    ((State.setup { monsters := [crazyFish.toMonster .faceDown], hand := [junkForward] } {}).run
+      [.proc 0 false []]).isSome = false := by decide
+
+/-! ## 残局 107：乌爪鸦 1 回合 1 次
+
+自己场上没有怪兽，手卡是 2 张乌爪鸦（暗属性 2 星，900 攻；自己场上有表侧表示的暗属性怪兽的场合，从手卡特殊召唤，
+这个方法的特殊召唤 1 回合只能有 1 次）和恶魔士兵（暗属性 4 星，1900 攻）。对手 2800 基本分，场上什么都没有。
+
+通常召唤恶魔士兵，乌爪鸦特殊召唤：1900 + 900 = 2800。第二张乌爪鸦不能用同样的方法特殊召唤了；
+没有 1 回合 1 次的限制的话（假想的卡）两张乌爪鸦都能特殊召唤，打出 3700。 -/
+
+def puzzle107 (lp : Nat) : State :=
+  State.setup { hand := [caligoClawCrow, caligoClawCrow, archfiendSoldier] } { lp }
+
+/-- 通常召唤恶魔士兵，乌爪鸦特殊召唤，两只直接攻击 -/
+theorem puzzle107_line :
+    (puzzle107 2800).isLethal [.summon 2 [], .pass, .pass, .proc 0 false [], .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle107_wins : (puzzle107 2800).Wins := by decide +kernel
+
+theorem puzzle107_lp2801 : ¬ (puzzle107 2801).Wins := by decide +kernel
+
+/-- 没有「1 回合只能有 1 次」的假想的乌爪鸦 -/
+def caligoClawCrowNoOnce : Card :=
+  { caligoClawCrow with
+    kind := .monster { level := 2, atk := 900, dfn := 600, race := .wingedBeast, attr := .dark,
+                       proc := some { cond := .control { attrs := [.dark] } 1 false } } }
+
+/-- 假想的乌爪鸦两张都能特殊召唤：1900 + 900 + 900 = 3700 -/
+theorem puzzle107_no_once :
+    (State.setup { hand := [caligoClawCrowNoOnce, caligoClawCrowNoOnce, archfiendSoldier] } { lp := 3700 }).Wins := by
+  decide +kernel
+
+/-- 第二张乌爪鸦不能用这个方法特殊召唤；里侧表示的暗属性怪兽不算 -/
+theorem puzzle107_once :
+    ((puzzle107 2800).run [.summon 2 [], .pass, .pass, .proc 0 false [], .pass, .pass, .proc 0 false []]).isSome =
+      false ∧
+    ((State.setup { monsters := [archfiendSoldier.toMonster .faceDown], hand := [caligoClawCrow] } {}).run
+      [.proc 0 false []]).isSome = false := by decide
+
+/-- 先史遗产 摩艾石像只能表侧守备表示、古代的齿车只能表侧攻击表示特殊召唤；我我我书记要「我我我书记」以外的
+「我我我」怪兽；似耳怪要对方场上有怪兽（自己场上有 3 星的魔天老） -/
+theorem puzzle107_conditions :
+    [((State.setup { monsters := [chronomalyMoai.toMonster], hand := [chronomalyMoai] } {}).run
+        [.proc 0 false []]).isSome,
+      ((State.setup { monsters := [chronomalyMoai.toMonster], hand := [chronomalyMoai] } {}).run
+        [.proc 0 true []]).isSome,
+      ((State.setup { monsters := [ancientGear.toMonster], hand := [ancientGear] } {}).run
+        [.proc 0 false []]).isSome,
+      ((State.setup { monsters := [ancientGear.toMonster], hand := [ancientGear] } {}).run
+        [.proc 0 true []]).isSome,
+      ((State.setup { monsters := [gagagaClerk.toMonster], hand := [gagagaClerk] } {}).run
+        [.proc 0 false []]).isSome,
+      ((State.setup { monsters := [ancientBrain.toMonster], hand := [mimimic] } {}).run
+        [.proc 0 false []]).isSome,
+      ((State.setup { monsters := [ancientBrain.toMonster], hand := [mimimic] }
+        { monsters := [mysticalElf.toMonster] }).run [.proc 0 false []]).isSome] =
+      [false, true, true, false, false, false, true] := by decide
+
+/-- 自己场上有黑羽-东云之东风，手卡是黑羽之宝札、黑羽-东云之东风和黑羽-黑枪之布拉斯特（自己场上有布拉斯特以外的
+「黑羽」怪兽的场合，从手卡特殊召唤） -/
+def puzzle107b : State :=
+  State.setup { monsters := [kochiTheDaybreak.toMonster], hand := [cardsForBlackFeathers, kochiTheDaybreak,
+    blackwingBoraTheSpear], deck := [beanSoldier, beanSoldier] } {}
+
+/-- 黑羽之宝札的「不能特殊召唤」也管召唤规则的特殊召唤：发动之后布拉斯特不能特殊召唤，
+布拉斯特特殊召唤之后黑羽之宝札不能发动 -/
+theorem puzzle107_oath :
+    [(puzzle107b.run [.activate 0 none [0], .pass, .pass, .proc 2 false []]).isSome,
+      (puzzle107b.run [.proc 2 false [], .pass, .pass, .activate 0 none [0]]).isSome,
+      (puzzle107b.run [.proc 2 false [], .pass, .pass]).isSome] = [false, false, true] := by decide
+
 end YuGiOh.Puzzles

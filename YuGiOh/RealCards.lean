@@ -9,7 +9,7 @@ import YuGiOh.Basic
 只收录这一阶段的模型（`Basic.lean`）能**精确**表示的卡：
 
 * 通常怪兽（灵摆怪兽只收录没有灵摆效果的）：691 张；
-* 效果只有贯穿、直接攻击、两次攻击、按对方场上·墓地的怪兽上升攻击力这几种能力的效果怪兽：21 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
+* 效果只有贯穿、直接攻击、两次攻击、按对方场上·墓地的怪兽上升攻击力、召唤规则的特殊召唤（`Proc`，电子龙、诡术师）这几种能力的效果怪兽：42 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
 * 手坑（效果是从手卡丢弃发动的一个诱发即时效果）：3 张；
 * 效果是一个诱发效果（`TrigAbility`）的效果怪兽：70 张（反转效果、召唤成功时、被战斗破坏时、从场上送去墓地时）；
 * 效果是一个起动效果（`IgnAbility`）的效果怪兽：24 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……）；
@@ -3639,6 +3639,23 @@ When an opponent's monster declares a direct attack (Quick Effect): You can disc
 def swiftScarecrow : Card :=
   { name := "速攻稻草人", kind := .monster { level := 1, atk := 0, dfn := 0, race := .machine, attr := .earth, handTrap := some ((.attack true), (.negateAttack true .none)) } }
 
+/-- 古代的齿车（Ancient Gear）· 地属性 · 机械族 · 2 星 · 攻 100 / 守 800 · 效果怪兽 · 密码 31557782 · 召唤规则的特殊召唤（自己场上有表侧表示的 `{ name := some "古代的齿车" }` 怪兽，只能表侧攻击表示）
+
+自己场上有「古代的齿车」表侧表示存在时，这张卡可以从手卡以攻击表示特殊召唤。
+
+If you control an "Ancient Gear", you can Special Summon this card (from your hand) in Attack Position. -/
+def ancientGear : Card :=
+  { name := "古代的齿车", kind := .monster { level := 2, atk := 100, dfn := 800, race := .machine, attr := .earth, proc := some { cond := .control { name := some "古代的齿车" } 1 false, pos := some .attack } }, series := ["Ancient Gear"] }
+
+/-- 备份秘书（Backup Secretary）· 光属性 · 电子界族 · 3 星 · 攻 1200 / 守 800 · 效果怪兽 · 密码 63528891 · 召唤规则的特殊召唤（自己场上有表侧表示的 `{ races := [.cyberse] }` 怪兽，1 回合 1 次）
+
+这个卡名的①的方法的特殊召唤1回合只能有1次。
+①：自己场上有电子界族怪兽存在的场合，这张卡可以从手卡特殊召唤。
+
+If you control a Cyberse monster, you can Special Summon this card (from your hand). You can only Special Summon "Backup Secretary" once per turn this way. -/
+def backupSecretary : Card :=
+  { name := "备份秘书", kind := .monster { level := 3, atk := 1200, dfn := 800, race := .cyberse, attr := .light, proc := some { cond := .control { races := [.cyberse] } 1 false, once := true } }, series := ["Backup"] }
+
 /-- 咬噬龙（Bitelon）· 水属性 · 爬虫类族 · 6 星 · 攻 2400 / 守 1000 · 效果怪兽 · 密码 44702857 · 贯穿
 
 这张卡攻击守备表示怪兽时，若攻击力超过那个守备力，给与对方基本分那个数值的战斗伤害。
@@ -3646,6 +3663,15 @@ def swiftScarecrow : Card :=
 If this card attacks a Defense Position monster, inflict piercing battle damage to your opponent. -/
 def bitelon : Card :=
   { name := "咬噬龙", kind := .monster { level := 6, atk := 2400, dfn := 1000, race := .reptile, attr := .water, piercing := true } }
+
+/-- 黑羽-黑枪之布拉斯特（Blackwing - Bora the Spear）· 暗属性 · 鸟兽族 · 4 星 · 攻 1700 / 守 800 · 效果怪兽 · 密码 49003716 · 贯穿、召唤规则的特殊召唤（自己场上有表侧表示的 `{ series := some "Blackwing", except := ["黑羽-黑枪之布拉斯特"] }` 怪兽）
+
+①：自己场上有「黑羽-黑枪之布拉斯特」以外的「黑羽」怪兽存在的场合，这张卡可以从手卡特殊召唤。
+②：这张卡向守备表示怪兽攻击的场合，给与攻击力超过那个守备力的数值的战斗伤害。
+
+If you control a "Blackwing" monster other than "Blackwing - Bora the Spear", you can Special Summon this card (from your hand). If this card attacks a Defense Position monster, inflict piercing battle damage to your opponent. -/
+def blackwingBoraTheSpear : Card :=
+  { name := "黑羽-黑枪之布拉斯特", kind := .monster { level := 4, atk := 1700, dfn := 800, race := .wingedBeast, attr := .dark, piercing := true, proc := some { cond := .control { series := some "Blackwing", except := ["黑羽-黑枪之布拉斯特"] } 1 false } }, series := ["Blackwing"] }
 
 /-- 破坏之剑士（Buster Blader）· 地属性 · 战士族 · 7 星 · 攻 2600 / 守 2300 · 效果怪兽 · 密码 78193831 · 对方场上·墓地每有 1 只 `{ races := [.dragon] }` 怪兽攻击力上升 500
 
@@ -3655,6 +3681,31 @@ Gains 500 ATK for each Dragon monster your opponent controls or is in their GY. 
 def busterBlader : Card :=
   { name := "破坏之剑士", kind := .monster { level := 7, atk := 2600, dfn := 2300, race := .warrior, attr := .earth, atkPer := some ({ races := [.dragon] }, 500) }, series := ["Buster Blader"] }
 
+/-- 乌爪鸦（Caligo Claw Crow）· 暗属性 · 鸟兽族 · 2 星 · 攻 900 / 守 600 · 效果怪兽 · 密码 67692580 · 召唤规则的特殊召唤（自己场上有表侧表示的 `{ attrs := [.dark] }` 怪兽，1 回合 1 次）
+
+这个卡名的①的方法的特殊召唤1回合只能有1次。
+①：自己场上有暗属性怪兽存在的场合，这张卡可以从手卡特殊召唤。
+
+If you control a DARK monster, you can Special Summon this card (from your hand). You can only Special Summon "Caligo Claw Crow" once per turn this way. -/
+def caligoClawCrow : Card :=
+  { name := "乌爪鸦", kind := .monster { level := 2, atk := 900, dfn := 600, race := .wingedBeast, attr := .dark, proc := some { cond := .control { attrs := [.dark] } 1 false, once := true } } }
+
+/-- 先史遗产 摩艾石像（Chronomaly Moai）· 地属性 · 岩石族 · 5 星 · 攻 1800 / 守 1600 · 效果怪兽 · 密码 87430304 · 召唤规则的特殊召唤（自己场上有表侧表示的 `{ series := some "Chronomaly" }` 怪兽，只能表侧守备表示）
+
+自己场上有名字带有「先史遗产」的怪兽存在的场合，这张卡可以从手卡表侧守备表示特殊召唤。
+
+If you control a face-up "Chronomaly" monster, you can Special Summon this card (from your hand) in face-up Defense Position. -/
+def chronomalyMoai : Card :=
+  { name := "先史遗产 摩艾石像", kind := .monster { level := 5, atk := 1800, dfn := 1600, race := .rock, attr := .earth, proc := some { cond := .control { series := some "Chronomaly" } 1 false, pos := some .defense } }, series := ["Chronomaly"] }
+
+/-- 电子龙（Cyber Dragon）· 光属性 · 机械族 · 5 星 · 攻 2100 / 守 1600 · 效果怪兽 · 密码 70095154 · 召唤规则的特殊召唤（只有对方场上有怪兽）
+
+①：只有对方场上才有怪兽存在的场合，这张卡可以从手卡特殊召唤。
+
+If only your opponent controls a monster, you can Special Summon this card (from your hand). -/
+def cyberDragon : Card :=
+  { name := "电子龙", kind := .monster { level := 5, atk := 2100, dfn := 1600, race := .machine, attr := .light, proc := some { cond := .noMonsters true } }, series := ["Cyber", "Cyber Dragon"] }
+
 /-- 暗黑三角怪鸟龙（Dark Driceratops）· 地属性 · 恐龙族 · 6 星 · 攻 2400 / 守 1500 · 效果怪兽 · 密码 65287621 · 贯穿
 
 这张卡攻击守备表示的怪兽时，攻击力超出部分对对方造成战斗伤害。
@@ -3662,6 +3713,22 @@ def busterBlader : Card :=
 If this card attacks a Defense Position monster, inflict piercing battle damage. -/
 def darkDriceratops : Card :=
   { name := "暗黑三角怪鸟龙", kind := .monster { level := 6, atk := 2400, dfn := 1500, race := .dinosaur, attr := .earth, piercing := true } }
+
+/-- 机甲忍者 地（Earth Armor Ninja）· 地属性 · 战士族 · 5 星 · 攻 1600 / 守 1200 · 效果怪兽 · 密码 22812068 · 召唤规则的特殊召唤（只有对方场上有怪兽）
+
+对方场上有怪兽存在，自己场上没有怪兽存在的场合，这张卡可以从手卡特殊召唤。
+
+If your opponent controls a monster and you control no monsters, you can Special Summon this card (from your hand). -/
+def earthArmorNinja : Card :=
+  { name := "机甲忍者 地", kind := .monster { level := 5, atk := 1600, dfn := 1200, race := .warrior, attr := .earth, proc := some { cond := .noMonsters true } }, series := ["Armor Ninja", "Ninja"] }
+
+/-- 六武众的隐退者（Elder of the Six Samurai）· 地属性 · 战士族 · 3 星 · 攻 400 / 守 0 · 效果怪兽 · 密码 61737116 · 召唤规则的特殊召唤（只有对方场上有怪兽）
+
+对方场上有怪兽存在，自己场上没有怪兽存在的场合，这张卡可以从手卡特殊召唤。
+
+If your opponent controls a monster and you control no monsters, you can Special Summon this card (from your hand). -/
+def elderOfTheSixSamurai : Card :=
+  { name := "六武众的隐退者", kind := .monster { level := 3, atk := 400, dfn := 0, race := .warrior, attr := .earth, proc := some { cond := .noMonsters true } }, series := ["Six Samurai"] }
 
 /-- 元素英雄 金刃侠（Elemental HERO Bladedge）· 地属性 · 战士族 · 7 星 · 攻 2600 / 守 1800 · 效果怪兽 · 密码 59793705 · 贯穿
 
@@ -3671,6 +3738,22 @@ If this card attacks a Defense Position monster, inflict piercing battle damage.
 def elementalHEROBladedge : Card :=
   { name := "元素英雄 金刃侠", kind := .monster { level := 7, atk := 2600, dfn := 1800, race := .warrior, attr := .earth, piercing := true }, series := ["Elemental HERO", "HERO"] }
 
+/-- 入魔曼德拉草（Evilswarm Mandragora）· 暗属性 · 植物族 · 4 星 · 攻 1550 / 守 1450 · 效果怪兽 · 密码 8814959 · 召唤规则的特殊召唤（对方场上的怪兽比自己多）
+
+①：对方场上的怪兽数量比自己场上的怪兽多的场合，这张卡可以从手卡特殊召唤。
+
+If your opponent controls more monsters than you do, you can Special Summon this card (from your hand). -/
+def evilswarmMandragora : Card :=
+  { name := "入魔曼德拉草", kind := .monster { level := 4, atk := 1550, dfn := 1450, race := .plant, attr := .dark, proc := some { cond := .oppMore 1 } }, series := ["lswarm"] }
+
+/-- 我我我书记（Gagaga Clerk）· 地属性 · 战士族 · 2 星 · 攻 400 / 守 800 · 效果怪兽 · 密码 44250812 · 召唤规则的特殊召唤（自己场上有表侧表示的 `{ series := some "Gagaga", except := ["我我我书记"] }` 怪兽）
+
+①：自己场上有「我我我书记」以外的「我我我」怪兽存在的场合，这张卡可以从手卡特殊召唤。
+
+If you control a "Gagaga" monster other than "Gagaga Clerk", you can Special Summon this card (from your hand). -/
+def gagagaClerk : Card :=
+  { name := "我我我书记", kind := .monster { level := 2, atk := 400, dfn := 800, race := .warrior, attr := .earth, proc := some { cond := .control { series := some "Gagaga", except := ["我我我书记"] } 1 false } }, series := ["Gagaga"] }
+
 /-- 守墓的长枪兵（Gravekeeper's Spear Soldier）· 暗属性 · 魔法师族 · 4 星 · 攻 1500 / 守 1000 · 效果怪兽 · 密码 63695531 · 贯穿
 
 这张卡攻击守备表示的怪兽时，若这张卡的攻击力高于守备怪兽的守备力，则超过部分的数值对对方造成战斗伤害。
@@ -3678,6 +3761,14 @@ def elementalHEROBladedge : Card :=
 If this card attacks a Defense Position monster, inflict piercing battle damage to your opponent. -/
 def gravekeepersSpearSoldier : Card :=
   { name := "守墓的长枪兵", kind := .monster { level := 4, atk := 1500, dfn := 1000, race := .spellcaster, attr := .dark, piercing := true }, series := ["Gravekeeper's"] }
+
+/-- 入侵蠕虫（Hack Worm）· 暗属性 · 机械族 · 1 星 · 攻 400 / 守 0 · 效果怪兽 · 密码 97466712 · 召唤规则的特殊召唤（对方场上没有怪兽）
+
+①：对方场上没有怪兽存在的场合，这张卡可以从手卡特殊召唤。
+
+If your opponent controls no monsters, you can Special Summon this card (from your hand). -/
+def hackWorm : Card :=
+  { name := "入侵蠕虫", kind := .monster { level := 1, atk := 400, dfn := 0, race := .machine, attr := .dark, proc := some { cond := .oppNone } }, series := ["Worm"] }
 
 /-- 隼骑士（Hayabusa Knight）· 地属性 · 战士族 · 3 星 · 攻 1000 / 守 700 · 效果怪兽 · 密码 21015833 · 两次攻击
 
@@ -3687,6 +3778,14 @@ This card can make a second attack during each Battle Phase. -/
 def hayabusaKnight : Card :=
   { name := "隼骑士", kind := .monster { level := 3, atk := 1000, dfn := 700, race := .warrior, attr := .earth, doubleAttack := true } }
 
+/-- 纹章兽 野迩（Heraldic Beast Eale）· 地属性 · 兽族 · 4 星 · 攻 1000 / 守 1800 · 效果怪兽 · 密码 82315772 · 召唤规则的特殊召唤（自己场上有表侧表示的 `{ series := some "Heraldic Beast" }` 怪兽 2 只以上）
+
+自己场上有名字带有「纹章兽」的怪兽2只以上存在的场合，这张卡可以从手卡特殊召唤。
+
+If you control 2 or more "Heraldic Beast" monsters, you can Special Summon this card (from your hand). -/
+def heraldicBeastEale : Card :=
+  { name := "纹章兽 野迩", kind := .monster { level := 4, atk := 1000, dfn := 1800, race := .beast, attr := .earth, proc := some { cond := .control { series := some "Heraldic Beast" } 2 false } }, series := ["Heraldic", "Heraldic Beast"] }
+
 /-- 人造人7号（Jinzo #7）· 暗属性 · 机械族 · 2 星 · 攻 500 / 守 400 · 效果怪兽 · 密码 32809211 · 直接攻击
 
 这张卡可以直接攻击对方玩家。
@@ -3694,6 +3793,22 @@ def hayabusaKnight : Card :=
 This monster can attack your opponent's Life Points directly. -/
 def jinzo7 : Card :=
   { name := "人造人7号", kind := .monster { level := 2, atk := 500, dfn := 400, race := .machine, attr := .dark, directAttack := true }, series := ["Jinzo"] }
+
+/-- 废品前锋（Junk Forward）· 地属性 · 战士族 · 3 星 · 攻 900 / 守 1500 · 效果怪兽 · 密码 56410040 · 召唤规则的特殊召唤（自己场上没有怪兽）
+
+自己场上没有怪兽存在的场合，这张卡可以从手卡特殊召唤。
+
+If you control no monsters, you can Special Summon this card (from your hand). -/
+def junkForward : Card :=
+  { name := "废品前锋", kind := .monster { level := 3, atk := 900, dfn := 1500, race := .warrior, attr := .earth, proc := some { cond := .noMonsters false } }, series := ["Junk"] }
+
+/-- 废品从者（Junk Servant）· 地属性 · 战士族 · 4 星 · 攻 1500 / 守 1000 · 效果怪兽 · 密码 78922939 · 召唤规则的特殊召唤（自己场上有表侧表示的 `{ series := some "Junk" }` 怪兽）
+
+自己场上有名字带有「废品」的怪兽表侧表示存在的场合，这张卡可以从手卡特殊召唤。
+
+If you control a "Junk" monster, you can Special Summon this card (from your hand). -/
+def junkServant : Card :=
+  { name := "废品从者", kind := .monster { level := 4, atk := 1500, dfn := 1000, race := .warrior, attr := .earth, proc := some { cond := .control { series := some "Junk" } 1 false } }, series := ["Junk"] }
 
 /-- 枪兵龙人（Lancer Dragonute）· 暗属性 · 龙族 · 4 星 · 攻 1500 / 守 1800 · 效果怪兽 · 密码 11125718 · 贯穿
 
@@ -3727,6 +3842,14 @@ If this card attacks a Defense Position monster, inflict piercing battle damage.
 def madSwordBeast : Card :=
   { name := "猛进的剑角兽", kind := .monster { level := 4, atk := 1400, dfn := 1200, race := .dinosaur, attr := .earth, piercing := true } }
 
+/-- 似耳怪（Mimimic）· 地属性 · 机械族 · 3 星 · 攻 300 / 守 300 · 效果怪兽 · 密码 45651298 · 召唤规则的特殊召唤（对方场上有怪兽、自己场上有表侧表示的 `{ minLevel := 3, maxLevel := 3 }` 怪兽，1 回合 1 次）
+
+对方场上有怪兽存在，自己场上有3星的怪兽存在的场合，这张卡可以从手卡特殊召唤。这个方法的「似耳怪」的特殊召唤1回合只能有1次。
+
+If your opponent controls a monster and you control a Level 3 monster, you can Special Summon this card (from your hand). You can only Special Summon "Mimimic" once per turn this way. -/
+def mimimic : Card :=
+  { name := "似耳怪", kind := .monster { level := 3, atk := 300, dfn := 300, race := .machine, attr := .earth, proc := some { cond := .control { minLevel := 3, maxLevel := 3 } 1 true, once := true } } }
+
 /-- 魔法灯（Mystic Lamp）· 暗属性 · 魔法师族 · 1 星 · 攻 400 / 守 300 · 效果怪兽 · 密码 98049915 · 直接攻击
 
 这张卡可以直接攻击对方玩家。
@@ -3735,6 +3858,14 @@ This monster can attack your opponent's Life Points directly. -/
 def mysticLamp : Card :=
   { name := "魔法灯", kind := .monster { level := 1, atk := 400, dfn := 300, race := .spellcaster, attr := .dark, directAttack := true } }
 
+/-- 幻水龙（Mythic Water Dragon）· 水属性 · 龙族 · 8 星 · 攻 1000 / 守 2000 · 效果怪兽 · 密码 92841002 · 召唤规则的特殊召唤（自己场上有表侧表示的 `{ attrs := [.earth] }` 怪兽，1 回合 1 次）
+
+自己场上有地属性怪兽存在的场合，这张卡可以从手卡特殊召唤。这个方法的「幻水龙」的特殊召唤1回合只能有1次。
+
+If you control an EARTH monster, you can Special Summon this card (from your hand). You can only Special Summon "Mythic Water Dragon" once per turn this way. -/
+def mythicWaterDragon : Card :=
+  { name := "幻水龙", kind := .monster { level := 8, atk := 1000, dfn := 2000, race := .dragon, attr := .water, proc := some { cond := .control { attrs := [.earth] } 1 false, once := true } } }
+
 /-- 梦魇马（Nightmare Horse）· 暗属性 · 不死族 · 2 星 · 攻 500 / 守 400 · 效果怪兽 · 密码 59290628 · 直接攻击
 
 这张卡在对方场上存在怪兽的状态下也能对对方进行直接攻击。
@@ -3742,6 +3873,14 @@ def mysticLamp : Card :=
 This card can attack your opponent's Life Points directly even if there is a monster on your opponent's side of the field. -/
 def nightmareHorse : Card :=
   { name := "梦魇马", kind := .monster { level := 2, atk := 500, dfn := 400, race := .zombie, attr := .dark, directAttack := true } }
+
+/-- 圣骑士 高文（Noble Knight Gawayn）· 光属性 · 战士族 · 4 星 · 攻 1900 / 守 500 · 效果怪兽 · 密码 19680539 · 召唤规则的特殊召唤（自己场上有表侧表示的 `{ attrs := [.light], normal := true }` 怪兽，只能表侧守备表示）
+
+自己场上有光属性的通常怪兽存在的场合，这张卡可以从手卡表侧守备表示特殊召唤。
+
+If you control a LIGHT Normal Monster, you can Special Summon this card (from your hand) in Defense Position. -/
+def nobleKnightGawayn : Card :=
+  { name := "圣骑士 高文", kind := .monster { level := 4, atk := 1900, dfn := 500, race := .warrior, attr := .light, proc := some { cond := .control { attrs := [.light], normal := true } 1 false, pos := some .defense } }, series := ["Noble Knight"] }
 
 /-- 巨口（Ooguchi）· 水属性 · 水族 · 1 星 · 攻 300 / 守 250 · 效果怪兽 · 密码 58861941 · 直接攻击
 
@@ -3783,6 +3922,14 @@ During battle between this attacking card and a Defense Position monster whose D
 def saberBeetle : Card :=
   { name := "剑角甲虫", kind := .monster { level := 6, atk := 2400, dfn := 600, race := .insect, attr := .earth, piercing := true }, series := ["Saber"] }
 
+/-- 限界龙 施瓦西龙（Schwarzschild Limit Dragon）· 暗属性 · 龙族 · 8 星 · 攻 2000 / 守 0 · 效果怪兽 · 密码 6930746 · 召唤规则的特殊召唤（对方场上有攻击力 2000 以上的怪兽）
+
+①：对方场上有攻击力2000以上的怪兽存在的场合，这张卡可以从手卡特殊召唤。
+
+If your opponent controls a monster with 2000 or more ATK, you can Special Summon this card (from your hand). -/
+def schwarzschildLimitDragon : Card :=
+  { name := "限界龙 施瓦西龙", kind := .monster { level := 8, atk := 2000, dfn := 0, race := .dragon, attr := .dark, proc := some { cond := .oppAtk 2000 } } }
+
 /-- 异形的从者（Servant of Catabolism）· 光属性 · 水族 · 3 星 · 攻 700 / 守 500 · 效果怪兽 · 密码 2792265 · 直接攻击
 
 这张卡可以直接攻击对方玩家。
@@ -3791,6 +3938,14 @@ This monster may attack your opponent's Life Points directly. -/
 def servantOfCatabolism : Card :=
   { name := "异形的从者", kind := .monster { level := 3, atk := 700, dfn := 500, race := .aqua, attr := .light, directAttack := true } }
 
+/-- 触腕鲨（Sharkraken）· 水属性 · 鱼族 · 6 星 · 攻 2400 / 守 2100 · 效果怪兽 · 密码 71923655 · 召唤规则的特殊召唤（解放 1 只 `{ attrs := [.water] }` 怪兽）
+
+这张卡可以把自己场上1只水属性怪兽解放，从手卡特殊召唤。
+
+You can Special Summon this card (from your hand) by Tributing 1 WATER monster. -/
+def sharkraken : Card :=
+  { name := "触腕鲨", kind := .monster { level := 6, atk := 2400, dfn := 2100, race := .fish, attr := .water, proc := some { cost := .tribute { attrs := [.water] } } }, series := ["Shark"] }
+
 /-- 未知青蛙（Submarine Frog）· 水属性 · 水族 · 2 星 · 攻 1200 / 守 600 · 效果怪兽 · 密码 63948258 · 贯穿
 
 这张卡向守备表示怪兽攻击时，若攻击力超过那个守备力，给与对方基本分那个数值的战斗伤害。
@@ -3798,6 +3953,22 @@ def servantOfCatabolism : Card :=
 During battle between this attacking card and a Defense Position monster whose DEF is lower than the ATK of this card, inflict the difference as Battle Damage to your opponent. -/
 def submarineFrog : Card :=
   { name := "未知青蛙", kind := .monster { level := 2, atk := 1200, dfn := 600, race := .aqua, attr := .water, piercing := true }, series := ["Frog"] }
+
+/-- 魔导电子巨人（The Fiend Megacyber）· 暗属性 · 战士族 · 6 星 · 攻 2200 / 守 1200 · 效果怪兽 · 密码 66362965 · 召唤规则的特殊召唤（对方场上的怪兽比自己多 2 只以上）
+
+①：自己场上的怪兽数量比对方场上的怪兽少2只以上的场合，这张卡可以从手卡特殊召唤。
+
+If your opponent controls at least 2 more monsters than you do, you can Special Summon this card (from your hand). -/
+def theFiendMegacyber : Card :=
+  { name := "魔导电子巨人", kind := .monster { level := 6, atk := 2200, dfn := 1200, race := .warrior, attr := .dark, proc := some { cond := .oppMore 2 } }, series := ["Prophecy", "Cyber"] }
+
+/-- 诡术师（The Tricky）· 风属性 · 魔法师族 · 5 星 · 攻 2000 / 守 1200 · 效果怪兽 · 密码 14778250 · 召唤规则的特殊召唤（丢弃 1 张手卡）
+
+①：这张卡可以丢弃1张手卡，从手卡特殊召唤。
+
+You can Special Summon this card (from your hand) by discarding 1 card. -/
+def theTricky : Card :=
+  { name := "诡术师", kind := .monster { level := 5, atk := 2000, dfn := 1200, race := .spellcaster, attr := .wind, proc := some { cost := .discard } } }
 
 /-- 双头猛兽（Twinheaded Beast）· 炎属性 · 兽族 · 6 星 · 攻 1700 / 守 1900 · 效果怪兽 · 密码 82035781 · 两次攻击
 
@@ -6627,26 +6798,47 @@ def monsters : List Card := [
   dDCrow,
   kuriboh,
   swiftScarecrow,
+  ancientGear,
+  backupSecretary,
   bitelon,
+  blackwingBoraTheSpear,
   busterBlader,
+  caligoClawCrow,
+  chronomalyMoai,
+  cyberDragon,
   darkDriceratops,
+  earthArmorNinja,
+  elderOfTheSixSamurai,
   elementalHEROBladedge,
+  evilswarmMandragora,
+  gagagaClerk,
   gravekeepersSpearSoldier,
+  hackWorm,
   hayabusaKnight,
+  heraldicBeastEale,
   jinzo7,
+  junkForward,
+  junkServant,
   lancerDragonute,
   lancerLindwurm,
   leghul,
   madSwordBeast,
+  mimimic,
   mysticLamp,
+  mythicWaterDragon,
   nightmareHorse,
+  nobleKnightGawayn,
   ooguchi,
   phantomBeastWildHorn,
   queensDouble,
   rainbowFlower,
   saberBeetle,
+  schwarzschildLimitDragon,
   servantOfCatabolism,
+  sharkraken,
   submarineFrog,
+  theFiendMegacyber,
+  theTricky,
   twinheadedBeast]
 
 /-- 这个文件里的全部额外卡组的怪兽 -/

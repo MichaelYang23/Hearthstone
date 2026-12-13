@@ -20,7 +20,21 @@ python3 scripts/import_yugioh.py generate                         # 生成 YuGiO
 ```
 
 `generate` 只收录模型能**精确**表示的卡，判断标准是英文效果文本：通常怪兽（灵摆怪兽只收录没有灵摆效果的，记下刻度 `scale := some N`；发动到灵摆区和灵摆召唤建模了，灵摆效果还没有）；
-效果文本的每一句都是贯穿、直接攻击、两次攻击的固定写法的效果怪兽，以及破坏之剑士的「Gains 500 ATK for each Dragon monster your opponent controls or is in their GY.」（记为 `atkPer := some ({ races := [.dragon] }, 500)`：对方场上表侧表示的和对方墓地里满足条件的怪兽每有 1 只，攻击力上升 500）；
+效果文本的每一句都是贯穿、直接攻击、两次攻击的固定写法的效果怪兽，以及破坏之剑士的「Gains 500 ATK for each Dragon monster your opponent controls or is in their GY.」（记为 `atkPer := some ({ races := [.dragon] }, 500)`：对方场上表侧表示的和对方墓地里满足条件的怪兽每有 1 只，攻击力上升 500），
+以及第一句是召唤规则的特殊召唤、其余每一句都是上面这几种能力的（黑羽-黑枪之布拉斯特还有贯穿；召唤规则记为 `proc := some { cond, cost, pos, once }`，`MonsterSpec.proc`）：
+「If only your opponent controls a monster, you can Special Summon this card (from your hand).」（电子龙）是 `.noMonsters true`，
+「If you control no monsters, …」（废品前锋）是 `.noMonsters false`，「If your opponent controls no monsters, …」是 `.oppNone`，
+「If your opponent controls (at least 2) more monsters than you do, …」是 `.oppMore n`，
+「If your opponent controls a monster with 2000 or more ATK, …」是 `.oppAtk 2000`，
+「If you control a DARK monster, …」「If you control 2 or more "Heraldic Beast" monsters, …」「If you control a "Gagaga" monster
+other than "Gagaga Clerk", …」「If you control an "Ancient Gear", …」（引号后面没有「monster」的是卡名）是 `.control 条件 只数 false`，
+前面再加「your opponent controls a monster and」的是 `.control 条件 只数 true`（似耳怪）。ygopro 的脚本数自己、对方场上的怪兽时
+里侧表示的也算（`GetFieldGroupCount`），「If you control a … monster」要表侧表示的（`IsFaceup`），模型也一样。
+「You can Special Summon this card (from your hand) by discarding 1 card.」（诡术师）是代价 `.discard`，「… by Tributing 1 WATER
+monster.」（触腕鲨）是代价 `.tribute 条件`（自己场上的怪兽，里侧表示的也行）。「in (face-up) Attack/Defense Position」是
+`pos := some .attack / .defense`（ygopro 的 `EFFECT_FLAG_SPSUM_PARAM`），后面紧跟着「You can only Special Summon "这张卡" once per turn
+this way.」的是 `once := true`。条件是同调·超量怪兽、墓地、魔法陷阱卡的，代价是让怪兽回到手卡、从手卡送去墓地的，
+带着「but its original ATK/DEF become halved」这样的附加条件的不收录；
 效果文本整段符合一个模板（比如「Draw 2 cards.」「Destroy all monsters on the field.」）的通常魔法和速攻魔法、
 通常陷阱和反击陷阱（比如「When an opponent's monster declares an attack: Destroy all your opponent's Attack Position monsters.」）；
 留在场上的永续魔法、装备魔法、场地魔法和永续陷阱，它们的持续效果是攻击力、守备力的修正（比如「Equip only to a Warrior monster.

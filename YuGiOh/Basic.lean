@@ -4,7 +4,7 @@
 和炉石那边一样，一个回合被建模成一个**状态机**：
 
 * `State`：某一时刻的完整局面；
-* `Action`：现在行动的一方能做的一个动作（通常召唤、盖放、同调·超量·连接召唤、灵摆召唤、发动卡（包括把灵摆怪兽卡发动到灵摆区）、
+* `Action`：现在行动的一方能做的一个动作（通常召唤、盖放、同调·超量·连接召唤、灵摆召唤、召唤规则的特殊召唤、发动卡（包括把灵摆怪兽卡发动到灵摆区）、
   发动怪兽的起动效果和诱发即时效果、改变表示形式、进入下一阶段、攻击、不再连锁、发动诱发的效果、结算时选卡）；
 * `State.step`（见 `Rules.lean`）：执行一个动作，得到新局面，非法动作返回 `none`。
 
@@ -22,6 +22,9 @@
 规则（见 `Rules.lean`）：
 
 * 通常召唤和盖放（每回合一次；5～6 星要解放 1 只，7 星以上要解放 2 只）；
+* 召唤规则的特殊召唤（`MonsterSpec.proc`，电子龙、诡术师）：自己的主要阶段、开放状态下，满足条件（`ProcCond`）、
+  支付代价（`ProcCost`，丢弃手卡或者解放怪兽）就能把手卡的这张卡特殊召唤，不入连锁，不占通常召唤的次数；
+  之后有一次响应窗口。「不能特殊召唤」的誓约也管它（`SpHow.proc`）；
 * 改变表示形式和反转召唤（每只怪兽每回合一次；这回合召唤、盖放的怪兽和攻击过的怪兽不行）；
 * 发动魔法卡（通常魔法只能在自己的主要阶段、没有连锁的时候发动；速攻魔法从手卡发动只能在自己的回合）；
   发动盖放的陷阱卡和速攻魔法；从手卡发动手坑（丢弃这张卡作为代价；没有时点条件的手坑（D.D.乌鸦）和速攻魔法一样，开放状态下回合玩家也能发动）。发动卡的代价（`Cost`）在发动时支付：
@@ -316,7 +319,8 @@ structure CardFilter where
   deriving Repr, DecidableEq
 
 /-- 怎样特殊召唤的：效果（死者苏生、从卡组·手卡·墓地特殊召唤），融合召唤（融合魔法的效果），
-同调、超量、连接召唤，灵摆召唤（`extra` 为真时是从额外卡组表侧表示的灵摆怪兽）。
+同调、超量、连接召唤，灵摆召唤（`extra` 为真时是从额外卡组表侧表示的灵摆怪兽），
+召唤规则的特殊召唤（`MonsterSpec.proc`，电子龙）。
 融合、同调、超量、连接召唤都是从额外卡组特殊召唤 -/
 inductive SpHow where
   | effect
@@ -325,12 +329,14 @@ inductive SpHow where
   | xyz
   | link
   | pendulum (extra : Bool)
+  | proc
   deriving Repr, DecidableEq
 
 /-- 从额外卡组特殊召唤 -/
 def SpHow.fromExtra : SpHow → Bool
   | .effect => false
   | .pendulum e => e
+  | .proc => false
   | _ => true
 
 /-- 「发动的回合，自己不能……」（誓约）：这回合已经做过这件事的话不能发动；发动之后，这回合自己不能做这件事
@@ -758,6 +764,42 @@ inductive ExtraKind where
   | link (arrows : List Arrow) (n : Nat) (more : Bool) (f : CardFilter)
   deriving Repr, DecidableEq
 
+/-- 召唤规则的特殊召唤（「可以把这张卡从手卡特殊召唤」）的条件。自己、对方场上怪兽的只数都包括里侧表示的
+（ygopro 的 `GetFieldGroupCount`）；「自己场上有……怪兽」只看表侧表示的 -/
+inductive ProcCond where
+  /-- 没有条件（只有代价）。诡术师、触腕鲨 -/
+  | free
+  /-- 自己场上没有怪兽；`oppHas` 为真时对方场上还要有怪兽（「只有对方场上有怪兽」）。废品前锋；电子龙 -/
+  | noMonsters (oppHas : Bool)
+  /-- 自己场上有至少 `n` 只满足 `f` 的表侧表示怪兽；`oppHas` 为真时对方场上还要有怪兽。
+  废品从者（「废品」怪兽）、纹章兽 野迩（2 只「纹章兽」怪兽）、似耳怪（对方有怪兽、自己有 3 星怪兽） -/
+  | control (f : CardFilter) (n : Nat) (oppHas : Bool)
+  /-- 对方场上的怪兽比自己场上的至少多 `n` 只。入魔曼德拉草（1）、魔导电子巨人（2） -/
+  | oppMore (n : Nat)
+  /-- 对方场上没有怪兽。入侵蠕虫 -/
+  | oppNone
+  /-- 对方场上有攻击力 `n` 以上的表侧表示怪兽。限界龙 施瓦西龙 -/
+  | oppAtk (n : Nat)
+  deriving Repr, DecidableEq
+
+/-- 召唤规则的特殊召唤的代价（不是发动，不能被连锁） -/
+inductive ProcCost where
+  | none
+  /-- 丢弃这张卡以外的 1 张手卡。诡术师 -/
+  | discard
+  /-- 解放自己场上 1 只满足 `f` 的怪兽（里侧表示的也行）。触腕鲨（水属性怪兽） -/
+  | tribute (f : CardFilter)
+  deriving Repr, DecidableEq
+
+/-- 召唤规则的特殊召唤：条件、代价、表示形式（`pos = some .attack` 只能表侧攻击表示，`some .defense` 只能表侧守备表示，
+`none` 自己选），`once` 为真时「这个方法的特殊召唤 1 回合只能有 1 次」（按卡名记，`State.used`） -/
+structure Proc where
+  cond : ProcCond := .free
+  cost : ProcCost := .none
+  pos : Option Position := none
+  once : Bool := false
+  deriving Repr, DecidableEq
+
 /-- 怪兽卡的数值和能力 -/
 structure MonsterSpec where
   /-- 等级 -/
@@ -797,6 +839,9 @@ structure MonsterSpec where
   （`Player.pzone`；可以从手卡发动到这里，`Action.scale`；灵摆效果不建模，导入的灵摆怪兽都没有灵摆效果）；
   从场上离开时不送去墓地，表侧表示加入额外卡组（`Player.extraUp`）；发动到灵摆区被无效的话还不在场上，送去墓地 -/
   scale : Option Nat := none
+  /-- 召唤规则的特殊召唤（`Action.proc`）：满足条件的话，自己的主要阶段可以把手卡的这张卡特殊召唤，
+  不使用连锁，每回合不限次数（`Proc.once` 除外）。电子龙、诡术师、废品前锋 -/
+  proc : Option Proc := none
   deriving Repr, DecidableEq
 
 /-- 留在场上的卡（永续、装备、场地魔法，永续陷阱）的持续效果。
@@ -1028,6 +1073,8 @@ inductive Ability where
   | trigger
   | ignition
   | quick
+  /-- 召唤规则的特殊召唤（`Proc.once`：「这个方法的特殊召唤 1 回合只能有 1 次」） -/
+  | proc
   deriving Repr, DecidableEq
 
 /-- 诱发了、还没有发动的效果 -/
@@ -1179,6 +1226,9 @@ inductive Action where
   | pendulum (hand : List (Nat × Bool)) (up : Option (Nat × Bool × Zone))
   /-- 把第 `idx` 张手卡（灵摆怪兽卡）当作魔法卡在灵摆区发动 -/
   | scale (idx : Nat)
+  /-- 召唤规则的特殊召唤第 `idx` 张手卡（`MonsterSpec.proc`），`defense` 为真时表侧守备表示；
+  `cost` 是代价：丢弃的手卡（这张卡离开手卡**之后**的编号）或者解放的怪兽的编号，没有代价时是 `[]` -/
+  | proc (idx : Nat) (defense : Bool) (cost : List Nat)
   deriving Repr, DecidableEq
 
 /-! ## 小工具 -/

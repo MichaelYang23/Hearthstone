@@ -10,7 +10,8 @@ import DiffTest.Json
 * `{"cmd": "load", "case": i}`：从第 `i` 个用例的初始局面开始，回答局面（`State.toJson`，包括所有合法动作）和打法；
 * （`load` 的回答里 `fakeCards` 是局面里假想的卡的名字，ygopro 里没有它们）
 * `{"cmd": "step", "legal": k}`：做现在第 `k` 个合法动作，回答新的局面；
-* `{"cmd": "line", "j": j}`：做打法里的第 `j` 个动作（不合法的话回答 `error`）；
+* `{"cmd": "line", "j": j}`：做打法里的第 `j` 个动作（不合法的话回答 `error`，`action` 是这个动作在现在的局面里的写法，
+  和合法动作的写法一样：比如召唤规则的特殊召唤的代价的种类）；
 * `{"cmd": "back"}`：退回上一步。
 -/
 
@@ -59,7 +60,7 @@ partial def loop (stdin : IO.FS.Stream) (hist : List State) (line : Array Action
       | some a =>
         match s.step a with
         | some t => reply (Json.mkObj [("state", State.toJson t)]); loop stdin (t :: hist) line
-        | none => reply (errorJson "illegal"); loop stdin hist line
+        | none => reply ((errorJson "illegal").setObjVal! "action" (Action.toJsonIn s a)); loop stdin hist line
       | none => reply (errorJson "no such action"); loop stdin hist line
     | "back", _ :: t :: rest =>
       reply (Json.mkObj [("state", State.toJson t)]); loop stdin (t :: rest) line

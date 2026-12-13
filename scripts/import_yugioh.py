@@ -1495,8 +1495,119 @@ def keyword_of(sent: str) -> str | None:
 
 def keyword_zh(k: str) -> str:
     """The Chinese name of an ability from `keyword_of`."""
+    if k.startswith("proc := "):
+        return proc_zh(k)
     m = re.fullmatch(r"atkPer := some \((.*), (\d+)\)", k)
     return f"对方场上·墓地每有 1 只 `{m[1]}` 怪兽攻击力上升 {m[2]}" if m else KEYWORD_ZH[k]
+
+
+# "If only your opponent controls a monster, you can Special Summon this card (from your hand)." (Cyber Dragon) and the
+# like (`MonsterSpec.proc`, see `State.procSummon` in YuGiOh/Rules.lean): a Special Summon by the card's own procedure
+# (EFFECT_SPSUMMON_PROC), which starts no chain and is no effect. The scripts count face-down monsters for "controls a
+# monster", "no monsters" and "more monsters" (`GetFieldGroupCount`), but "control a <X> monster" needs a face-up one
+# (`ProcCond.control`). "in (face-up) Attack/Defense Position" fixes the position (EFFECT_FLAG_SPSUM_PARAM); otherwise
+# it is face-up Attack or Defense. "by discarding 1 card" (The Tricky) and "by Tributing 1 WATER monster" (Sharkraken)
+# are the costs (`ProcCost`); the Tribute is one of your own monsters, face-down ones too. A closing "You can only
+# Special Summon "<this card>" once per turn this way." is `Proc.once` (EFFECT_COUNT_CODE_OATH). Procedures with other
+# conditions (a Synchro or Xyz Monster on the field, cards in the GY, Spells/Traps), other costs or a drawback ("but its
+# original ATK/DEF become halved") are left out.
+PROC_TAIL = (r"you can Special Summon this card \(from your hand\)"
+             r"(?: in (?:face-up )?(?P<pos>Attack|Defense) Position)?\.")
+PROC_CONTROL = (rf'(?:an?|(?P<n>\d+) or more) (?:face-up )?(?:Level (?P<lv>\d+) )?(?P<who>(?:{ATTR_RE} )?(?:{RACES_RE})?{SERIES_RE}) ?'
+                rf'(?P<noun>monsters?|Normal Monster)(?: other than "(?P<other>[^"]+)")?')
+
+
+def proc_control(m: re.Match, opp_has: bool) -> str:
+    """The `ProcCond.control` of PROC_CONTROL: "a DARK monster", "2 or more "Heraldic Beast" monsters", "a LIGHT
+    Normal Monster", "a "Gagaga" monster other than "Gagaga Clerk"", "a Level 3 monster"."""
+    if (m["n"] is None) != (m["noun"] != "monsters"):
+        raise Unsupported(m[0])
+    extra = level_is(m["lv"])
+    if m["noun"] == "Normal Monster":
+        extra["normal"] = "true"
+    if m["other"]:
+        if m["other"] not in ZH_BY_EN:
+            raise Unsupported(m["other"])
+        extra["except"] = f'[{json.dumps(ZH_BY_EN[m["other"]], ensure_ascii=False)}]'
+    return f'.control {strict_filter(m["who"], **extra)} {m["n"] or 1} {"true" if opp_has else "false"}'
+
+
+PROC_TEMPLATES = [
+    (r"If only your opponent controls a monster, " + PROC_TAIL, lambda m: ".noMonsters true"),
+    (r"If your opponent controls a monster and you control no monsters, " + PROC_TAIL,
+     lambda m: ".noMonsters true"),
+    (r"If you control no monsters, " + PROC_TAIL, lambda m: ".noMonsters false"),
+    (r"If your opponent controls no monsters, " + PROC_TAIL, lambda m: ".oppNone"),
+    (r"If your opponent controls more monsters than you do, " + PROC_TAIL, lambda m: ".oppMore 1"),
+    (r"If your opponent controls at least (?P<k>\d+) more monsters than you do, " + PROC_TAIL,
+     lambda m: f'.oppMore {m["k"]}'),
+    (r"If your opponent controls a monster with (?P<k>\d+) or more ATK, " + PROC_TAIL, lambda m: f'.oppAtk {m["k"]}'),
+    (rf"If you control {PROC_CONTROL}, " + PROC_TAIL, lambda m: proc_control(m, False)),
+    (rf"If your opponent controls a monster and you control {PROC_CONTROL}, " + PROC_TAIL,
+     lambda m: proc_control(m, True)),
+    (r'If you control an? "(?P<name>[^"]+)", ' + PROC_TAIL, lambda m: f'.control {name_filter(m["name"])} 1 false'),
+    (r"You can Special Summon this card \(from your hand\) by discarding 1 card\.", lambda m: ("", ".discard")),
+    (rf"You can Special Summon this card \(from your hand\) by Tributing 1 {MON_WHO}monster\.",
+     lambda m: ("", f".tribute {strict_filter(m[1])}")),
+]
+
+
+def proc_of(c: dict, text: str) -> tuple[str | None, str]:
+    """The `Proc` (Lean) of the first sentence of `text` if it is a summon procedure in PROC_TEMPLATES (with a
+    closing "You can only Special Summon "<this card>" once per turn this way." right after it), and the rest of
+    the text; or None and `text`."""
+    sents = sentences(text)
+    if not sents:
+        return None, text
+    for pat, result in PROC_TEMPLATES:
+        m = re.fullmatch(pat, sents[0])
+        if m:
+            try:
+                r = result(m)
+            except Unsupported:
+                return None, text
+            break
+    else:
+        return None, text
+    cond, cost = r if isinstance(r, tuple) else (r, "")
+    fields = ([f"cond := {cond}"] if cond else []) + ([f"cost := {cost}"] if cost else [])
+    if m.groupdict().get("pos"):
+        fields.append(f'pos := some .{m["pos"].lower()}')
+    rest = sents[1:]
+    if rest and rest[0] == f'You can only Special Summon "{c["name"]["en"]}" once per turn this way.':
+        fields.append("once := true")
+        rest = rest[1:]
+    return "proc := some { " + ", ".join(fields) + " }", " ".join(rest)
+
+
+PROC_COND_ZH = [
+    (r"\.noMonsters true", lambda m: "只有对方场上有怪兽"),
+    (r"\.noMonsters false", lambda m: "自己场上没有怪兽"),
+    (r"\.oppNone", lambda m: "对方场上没有怪兽"),
+    (r"\.oppMore 1", lambda m: "对方场上的怪兽比自己多"),
+    (r"\.oppMore (\d+)", lambda m: f"对方场上的怪兽比自己多 {m[1]} 只以上"),
+    (r"\.oppAtk (\d+)", lambda m: f"对方场上有攻击力 {m[1]} 以上的怪兽"),
+    (r"\.control (\{.*\}) (\d+) (true|false)",
+     lambda m: ("对方场上有怪兽、" if m[3] == "true" else "") + f"自己场上有表侧表示的 `{m[1]}` 怪兽" +
+     (f" {m[2]} 只以上" if m[2] != "1" else "")),
+]
+
+
+def proc_zh(k: str) -> str:
+    """The Chinese description of a `proc := some { ... }` from `proc_of`."""
+    parts = []
+    cond = re.search(r"cond := (.*?)(?:, cost := |, pos := |, once := | \}$)", k)
+    if cond:
+        parts.append(next(f(m) for pat, f in PROC_COND_ZH for m in [re.fullmatch(pat, cond[1])] if m))
+    cost = re.search(r"cost := (\.discard|\.tribute \{.*?\})(?:, pos := |, once := | \}$)", k)
+    if cost:
+        parts.append("丢弃 1 张手卡" if cost[1] == ".discard" else f"解放 1 只 `{cost[1].removeprefix('.tribute ')}` 怪兽")
+    pos = re.search(r"pos := some \.(attack|defense)", k)
+    if pos:
+        parts.append({"attack": "只能表侧攻击表示", "defense": "只能表侧守备表示"}[pos[1]])
+    if "once := true" in k:
+        parts.append("1 回合 1 次")
+    return "召唤规则的特殊召唤（" + "，".join(parts) + "）"
 
 
 def classify_monster(c: dict) -> tuple[list[str], tuple[str, str] | None, dict | None, dict | None,
@@ -1540,10 +1651,12 @@ def classify_monster(c: dict) -> tuple[list[str], tuple[str, str] | None, dict |
         q = match_template(QUICK_TEMPLATES, text)
         if q:
             return [], None, None, None, dict(q, nameOnce=hard)
+        # A summon procedure (`MonsterSpec.proc`), alone or with keyword abilities (Blackwing - Bora the Spear).
+        proc, text = proc_of(c, text)
         sents = sentences(text)
         kws = [keyword_of(x) for x in sents]
-        if not hard and sents and all(kws):
-            return sorted(set(kws)), None, None, None, None
+        if not hard and (sents or proc) and all(kws):
+            return sorted(set(kws)) + ([proc] if proc else []), None, None, None, None
     return None
 
 
@@ -1566,6 +1679,9 @@ def classify_extra(c: dict) -> tuple[tuple, str] | None:
                 + (["Tuner"] if "Tuner" in tl else []) + ["Effect"])
     fake["def"] = c.get("def") if c.get("def") is not None else 0
     r = classify_monster(fake)
+    # A summon procedure from the hand is no ability of an Extra Deck monster.
+    if r is not None and any(k.startswith("proc := ") for k in r[0]):
+        return None
     return (r, kind_lean) if r is not None else None
 
 
@@ -1926,7 +2042,7 @@ def extra_stats_line(c: dict) -> str:
 def ability_flags(c: dict, r: tuple) -> str:
     """The `MonsterSpec` fields for the abilities `r` (see `classify_monster`) of the monster `c`."""
     kws, ht, tr, ig, qk = r
-    flags = "".join(f", {k}" if k.startswith("atkPer") else f", {k} := true" for k in kws)
+    flags = "".join(f", {k}" if " := " in k else f", {k} := true" for k in kws)
     if "Normal" in c["typeLine"]:
         flags += ", normal := true"
     if "Tuner" in c["typeLine"]:
@@ -1981,8 +2097,8 @@ def render_lean(header: dict, monsters: list, extras: list, spells: list, traps:
         "只收录这一阶段的模型（`Basic.lean`）能**精确**表示的卡：",
         "",
         f"* 通常怪兽（灵摆怪兽只收录没有灵摆效果的）：{normal} 张；",
-        f"* 效果只有贯穿、直接攻击、两次攻击、按对方场上·墓地的怪兽上升攻击力这几种能力的效果怪兽：{keyword} 张，"
-        "要求英文效果文本的**每一句**都是这几种能力的固定写法之一；",
+        f"* 效果只有贯穿、直接攻击、两次攻击、按对方场上·墓地的怪兽上升攻击力、召唤规则的特殊召唤（`Proc`，电子龙、"
+        f"诡术师）这几种能力的效果怪兽：{keyword} 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；",
         f"* 手坑（效果是从手卡丢弃发动的一个诱发即时效果）：{hand} 张；",
         f"* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：{trigs} 张（反转效果、召唤成功时、"
         "被战斗破坏时、从场上送去墓地时）；",
@@ -2103,7 +2219,7 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
          "灵摆怪兽只收录没有灵摆效果的（刻度、发动到灵摆区和灵摆召唤建模了，灵摆效果还没有）"),
         ("效果怪兽", len(keyword) + len(hand) + len(trigs) + len(igns) + len(quicks),
          kinds["Effect Monster (main deck)"],
-         "效果文本的每一句都是贯穿 / 直接攻击 / 两次攻击 / 按对方场上·墓地的怪兽上升攻击力的固定写法，"
+         "效果文本的每一句都是贯穿 / 直接攻击 / 两次攻击 / 按对方场上·墓地的怪兽上升攻击力 / 召唤规则的特殊召唤的固定写法，"
          "或者整段符合一个手坑、诱发效果、起动效果、诱发即时效果的模板"),
         ("额外卡组的怪兽", len(extras), sum(kinds[f"{k} Monster"] for k in EXTRA),
          "不含灵摆怪兽；第一行的素材符合一个模板（融合：卡名、系列、种族、属性、攻击力 / 守备力的上限、通常怪兽；"

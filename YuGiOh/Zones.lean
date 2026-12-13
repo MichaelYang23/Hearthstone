@@ -1081,11 +1081,40 @@ theorem State.ZonesOk.pendulum {s x : State} {hs : List (Nat × Bool)} {up : Opt
           · exact hm
       · contradiction
 
+/-- 召唤规则的特殊召唤：手卡离开（场上不变），代价丢弃手卡或者解放怪兽，之后怪兽区多一只 -/
+theorem State.ZonesOk.procSummon {s x : State} {i : Nat} {d : Bool} {cs : List Nat}
+    (h : s.ZonesOk) (hx : s.procSummon i d cs = some x) : x.ZonesOk := by
+  unfold State.procSummon at hx
+  cases hc : s.me.hand[i]? with
+  | none => simp [hc] at hx
+  | some c =>
+    rw [hc] at hx
+    simp only at hx
+    split at hx
+    · split at hx
+      · rename_i p hp
+        split at hx
+        · simp only [Option.some.injEq] at hx
+          subst hx
+          have h1 : ({ s.modifyPlayer .mine (fun q => { q with hand := q.hand.eraseIdx i }) with
+              used := if p.once then (.mine, c.name, .proc) :: s.used else s.used } : State).ZonesOk :=
+            State.ZonesOk.players (State.ZonesOk.modifyPlayer (side := .mine)
+              (f := fun q => { q with hand := q.hand.eraseIdx i }) (fun _ => rfl) (fun _ => rfl) h) rfl rfl
+          refine State.ZonesOk.players (State.ZonesOk.addSpecial (side := .mine) ?_) rfl rfl
+          cases p.cost with
+          | none => exact h1
+          | discard => exact State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h1
+          | tribute f => exact State.ZonesOk.missTiming (State.ZonesOk.payCost (fun _ => rfl) h1)
+        · contradiction
+      · contradiction
+    · contradiction
+
 theorem State.ZonesOk.turnAction {s x : State} {a : Action} (h : s.ZonesOk) (hx : s.turnAction a = some x) :
     x.ZonesOk := by
   cases a with
   | extraSummon i ts d z => exact State.ZonesOk.extraSummon h hx
   | pendulum hs up => exact State.ZonesOk.pendulum h hx
+  | proc i d cs => exact State.ZonesOk.procSummon h hx
   | scale i =>
     obtain ⟨c, -, -, -, -, -, rfl⟩ := State.activateScale_spec hx
     exact State.ZonesOk.players (State.ZonesOk.modifyPlayer (side := .mine)

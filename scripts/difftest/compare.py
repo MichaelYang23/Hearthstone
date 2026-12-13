@@ -265,6 +265,8 @@ def lean_option_keys(s: dict) -> set[tuple]:
             keys.add(("attack", me["monsters"][a["idx"]]["name"]))
         elif k == "extraSummon":
             keys.add(("extraSummon", me["extra"][a["idx"]]))
+        elif k == "proc":       # a Special Summon by the card's own procedure (Cyber Dragon)
+            keys.add(("spsummon", me["hand"][a["idx"]], "hand"))
         elif k == "pendulum":
             keys.add(("pendulum",))
         elif k == "trigger":
@@ -700,8 +702,20 @@ class Run:
         hand_after = list(me["hand"])
         grave_after = {sd: list(s[sd]["grave"]) for sd in SIDE}
         removed: list[int] | None = None
-        if k == "activate":
+        if k in ("activate", "proc"):
             hand_after.pop(a["idx"])
+        if k == "proc" and a["cost"]:
+            if a["costKind"] == "tribute":      # `ProcCost.tribute`: one of the player's monsters (Sharkraken)
+                self.plan.append({"what": "tribute cost", "refs": [self.monster_ref(side, i, s) for i in a["cost"]]})
+                grave_after[side] += [me["monsters"][i]["name"] for i in a["cost"]
+                                      if not me["monsters"][i].get("token")]
+            else:                               # `ProcCost.discard`: a card in the hand (The Tricky)
+                gone = [hand_after[i] for i in a["cost"]]
+                self.plan.append({"what": "hand cost", "refs": [("code", self.ctx.code(n), p, HAND) for n in gone]})
+                hand_after = [n for i, n in enumerate(hand_after) if i not in a["cost"]]
+                grave_after[side] += gone
+        if k == "proc":
+            self.want_def, self.want_zone = a["defense"], "main"
         if k in ("activate", "activateSet") and a["discard"] and a.get("tributeCost"):
             # `Cost.tribute`: the numbers are monsters of the activating player
             self.plan.append({"what": "tribute cost", "refs": [self.monster_ref(side, i, s) for i in a["discard"]]})
@@ -871,6 +885,8 @@ class Run:
                 i, typ = self.entry(q["repos"], code, MZONE, seq), 2
             elif k == "extraSummon":
                 i, typ = self.entry(q["spsummon"], self.ctx.code(s[s["actor"]]["extra"][a["idx"]]), EXTRA), 1
+            elif k == "proc":
+                i, typ = self.entry(q["spsummon"], self.ctx.code(s[s["actor"]]["hand"][a["idx"]]), HAND), 1
             elif k == "pendulum":
                 i, typ = next((j for j, e in enumerate(q["spsummon"]) if e["loc"] == SZONE), -1), 1
             elif k == "toBattle":
@@ -1070,6 +1086,14 @@ class Run:
                 m["name"] == "MOVE" and m["to"]["loc"] == MZONE and m["to"]["pos"] & 0xC
                 for m in self.duel.log[start:]):
             return "illegal on both sides (ygopro summons it in Defense Position without asking)"
+        if a["kind"] == "proc" and not self.position_asked:
+            # a summon procedure with a fixed position (`SPSUM_PARAM`: Chronomaly Moai only in Defense Position,
+            # Ancient Gear only in Attack Position) asks for no position: the Lean action in the other position
+            # has no counterpart
+            moved = [m for m in self.duel.log[start:] if m["name"] == "MOVE" and m["to"]["loc"] == MZONE]
+            if moved and bool(moved[-1]["to"]["pos"] & 0xC) != a["defense"]:
+                return (f"illegal on both sides (ygopro summons it in "
+                        f"{'Defense' if moved[-1]['to']['pos'] & 0xC else 'Attack'} Position without asking)")
         self.note("lean-only rule", f"Lean forbids {a['repr']}; ygopro allows it")
         return "illegal in Lean only"
 
@@ -1123,7 +1147,9 @@ def run_line(ctx: Context, i: int, name: str, verbose: bool) -> tuple[list[Findi
             except LeanError as e:
                 if str(e) != "illegal":
                     raise
-                status = r.check_illegal(a)
+                # an illegal action is not among the legal ones: the Lean side writes it for this state instead
+                # (what the numbers of a summon procedure's cost mean, "costKind")
+                status = r.check_illegal(e.action or a)
                 break
             r.step(a, after)
         else:

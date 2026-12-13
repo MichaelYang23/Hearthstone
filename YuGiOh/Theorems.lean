@@ -170,6 +170,12 @@ import YuGiOh.TurnBound
   不能通常召唤（盖放可以）、反转召唤（`State.noSummon_no_summon`、`State.noSummon_no_flip`），
   这回合已经通常召唤（表侧表示）或反转召唤过的话不能发动（`State.normalSummon_summonedUp`、`State.oathOk_iff`）。
   会让局面「变大」：结算最多让预算增加 20（`Effect.tokens_growth`、`State.tokens_core`）。
+* **召唤规则的特殊召唤**（电子龙、诡术师、触腕鲨）：只能在自己的主要阶段、开放状态下，条件成立、代价付得起、
+  主要怪兽区放得下、这回合能这样特殊召唤（誓约）才行（`State.procSummon_cond`、`State.procSummon_open`）；
+  这张卡表侧表示放在自己场上最后，记作召唤规则的特殊召唤，通常召唤的次数不变（`State.procSummon_monster`）。
+  「1 回合只能有 1 次」的记下卡名，这回合不能再这样特殊召唤同名卡（`State.procSummon_once`、`State.procSummon_once_used`）。
+  电子龙的「只有对方场上有怪兽」数的怪兽包括里侧表示的（`State.procCond_noMonsters`），
+  「自己场上有……怪兽」只数表侧表示的（`State.procCond_control`）。
 * **战斗伤害**（攻击力、守备力是伤害计算时的数值 `State.atkOf`、`State.defOf`，包括装备卡、场地魔法的修正，
   破坏之剑士这样按对方场上表侧表示的和墓地里的怪兽上升的攻击力（`State.atkOf_atkPer`）；
   攻击的怪兽的攻击力是 `State.battleAtk`，通常就是 `State.atkOf`：`State.battleAtk_eq`）：
@@ -1254,6 +1260,83 @@ theorem State.extraSummon_keeps {s x : State} {i : Nat} {ts : List Nat} {d : Boo
 theorem Card.pendMonster_zone (c : Card) (d : Bool) (z : Zone) (id : Nat) : (c.pendMonster d z id).zone = z := by
   unfold Card.pendMonster Card.toMonster; split <;> rfl
 
+theorem updateAt_id {α : Type} : ∀ (l : List α) (i : Nat), updateAt id l i = l
+  | [], _ => rfl
+  | _ :: _, 0 => rfl
+  | x :: xs, i + 1 => by simp [updateAt, updateAt_id xs i]
+
+/-- 召唤规则的特殊召唤的代价合法的话，召唤的怪兽放得下：解放的话是解放之后，否则是现在的主要怪兽区 -/
+theorem State.procCostOk_room {s : State} {n : Nat} {c : ProcCost} {cs : List Nat} (h : s.procCostOk n c cs = true) :
+    (c = .none ∨ c = .discard → mainCount s.me.monsters < maxMonsters) ∧
+      (∀ f, c = .tribute f → mainCount (dropIdxs cs s.me.monsters) < maxMonsters) := by
+  unfold State.procCostOk at h
+  split at h
+  · simp only [decide_eq_true_eq] at h
+    exact ⟨fun _ => h, fun f hf => by cases hf⟩
+  · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+    exact ⟨fun _ => h.2, fun f hf => by cases hf⟩
+  · rename_i f j
+    cases hm : s.me.monsters[j]? with
+    | none => simp [hm] at h
+    | some m =>
+      simp only [hm, Bool.and_eq_true, decide_eq_true_eq] at h
+      exact ⟨fun hc => (by rcases hc with hc | hc <;> cases hc), fun g _ => h.2⟩
+  · contradiction
+
+/-- **召唤规则的特殊召唤之后的局面**：只能在主要阶段；卡离开手卡、支付代价（框架不变），
+召唤的怪兽放在主要怪兽区（放得下），打开响应窗口 -/
+theorem State.procSummon_post {s x : State} {i : Nat} {d : Bool} {cs : List Nat}
+    (h : s.procSummon i d cs = some x) :
+    s.isMain = true ∧ ∃ (t : State) (m : Monster) (how : SpHow), s.Frame t ∧
+      (∃ os link, placeOk .mine t.me.monsters os link true m.zone = true) ∧
+      x = ({ t.modifyPlayer .mine (fun p => { p with monsters := p.monsters ++ [m], specials := p.specials ++ [⟨m.toCard, how⟩] }) with
+        nextId := s.nextId + 1 } : State).openWindow (.special s.nextId) := by
+  unfold State.procSummon at h
+  cases hc : s.me.hand[i]? with
+  | none => simp [hc] at h
+  | some c =>
+    rw [hc] at h
+    simp only at h
+    split at h
+    · split at h
+      · rename_i p hp
+        split at h
+        · rename_i hok
+          simp only [Bool.and_eq_true] at hok
+          obtain ⟨⟨⟨⟨⟨hmain, -⟩, -⟩, hcost⟩, -⟩, -⟩ := hok
+          have hroom := State.procCostOk_room hcost
+          have h1 : s.Frame ({ s.modifyPlayer .mine (fun q => { q with hand := q.hand.eraseIdx i }) with
+              used := if p.once then (.mine, c.name, .proc) :: s.used else s.used } : State) :=
+            (State.Frame.modifyPlayer (side := .mine) (f := fun q => { q with hand := q.hand.eraseIdx i })
+              (fun q => ⟨rfl, id, List.Sublist.refl _⟩) (State.Frame.refl s)).trans
+              ⟨⟨rfl, Or.inl rfl, rfl, id, id, id⟩, rfl, rfl, rfl, rfl, rfl⟩
+          simp only [Option.some.injEq] at h
+          subst h
+          refine ⟨hmain, _, _, _, ?_, ?_, rfl⟩
+          · cases p.cost with
+            | none => exact h1
+            | discard => exact State.Frame.modifyPlayer (fun q => ⟨rfl, id, List.Sublist.refl _⟩) h1
+            | tribute f => exact State.Frame.missTiming (h1.trans (State.payCost_frame _ .mine 0 id cs (fun _ => rfl)))
+          · rw [Card.pendMonster_zone]
+            refine ⟨[], false, ?_⟩
+            simp only [placeOk, Bool.not_false, Bool.true_and, decide_eq_true_eq]
+            cases hpc : p.cost with
+            | none => exact hroom.1 (Or.inl hpc)
+            | discard => exact hroom.1 (Or.inr hpc)
+            | tribute f =>
+              have := hroom.2 f hpc
+              simpa [State.player, State.payCost, State.detach, State.dropSpellTraps, State.toGrave, State.addPending,
+                State.release, State.modifyPlayer, Side.other, State.missTiming, updateAt_id] using this
+        · contradiction
+      · contradiction
+    · contradiction
+
+theorem State.procSummon_keeps {s x : State} {i : Nat} {d : Bool} {cs : List Nat}
+    (h : s.procSummon i d cs = some x) : s.Keeps x := by
+  obtain ⟨-, t, m, _, hf, ⟨os, link, hok⟩, rfl⟩ := State.procSummon_post h
+  exact (State.Frame.addSpecial (who := .mine) (m := m) (n := s.nextId + 1) hf hok).toKeeps.trans
+    (State.Keeps.of_eq rfl rfl rfl rfl)
+
 theorem Card.pendMonsters_zone : ∀ (l : List (Card × Bool × Zone)) (id : Nat),
     (Card.pendMonsters l id).map Monster.zone = l.map (·.2.2)
   | [], _ => rfl
@@ -1588,6 +1671,9 @@ theorem State.step_facts {s s' : State} {a : Action} (h : s.step a = some s') : 
   | scale i =>
     obtain ⟨-, -, -, hc⟩ := State.stepCore_turn hc rfl
     exact (State.activateScale_keeps hc).facts rfl rfl
+  | proc i d cs =>
+    obtain ⟨-, -, -, hc⟩ := State.stepCore_turn hc rfl
+    exact (State.procSummon_keeps hc).facts rfl rfl
 
 /-! ## 规则定理：对任何合法的动作序列（双方的动作交替出现）都成立 -/
 
@@ -2031,6 +2117,9 @@ theorem State.turnAction_ctl {s x : State} {a : Action} (hp : s.pending = []) (h
   | extraSummon i ts d =>
     obtain ⟨-, t, m, _, hf, -, rfl⟩ := State.extraSummon_post h
     exact ⟨hf.chain, fun hw => by simp [State.openWindow] at hw⟩
+  | proc i d cs =>
+    obtain ⟨-, t, m, _, hf, -, rfl⟩ := State.procSummon_post h
+    exact ⟨hf.chain, fun hw => by simp [State.openWindow] at hw⟩
   | pendulum hs up =>
     obtain ⟨h1, h2, -⟩ := State.pendulum_ctl (s := s) h
     exact ⟨h1, fun hw => by simp [h2] at hw⟩
@@ -2104,6 +2193,9 @@ theorem State.turnAction_resolving {s x : State} {a : Action} (h : s.turnAction 
   | ignite i ts t => exact (State.ignite_spec h).2.2.2.2.2.2.1
   | extraSummon i ts d =>
     obtain ⟨-, t, m, _, hf, -, rfl⟩ := State.extraSummon_post h
+    exact hf.resolving
+  | proc i d cs =>
+    obtain ⟨-, t, m, _, hf, -, rfl⟩ := State.procSummon_post h
     exact hf.resolving
   | pendulum hs up => exact (State.pendulum_ctl (s := s) h).2.2.1
   | scale i =>
@@ -4653,11 +4745,6 @@ theorem State.player_modifyPlayer (s : State) (side side' : Side) (f : Player �
     (s.modifyPlayer side f).player side' = if side' = side then f (s.player side') else s.player side' := by
   cases side <;> cases side' <;> rfl
 
-theorem updateAt_id {α : Type} : ∀ (l : List α) (i : Nat), updateAt id l i = l
-  | [], _ => rfl
-  | _ :: _, 0 => rfl
-  | x :: xs, i + 1 => by simp [updateAt, updateAt_id xs i]
-
 theorem Player.leave_monsters_eq (p : Player) (fromHand : Bool) (i : Nat) (c : Card) :
     (p.leave fromHand i c).monsters = p.monsters := by
   unfold Player.leave
@@ -5936,5 +6023,105 @@ theorem State.normalSummon_summonedUp {s x : State} {i : Nat} {ts : List Nat} {p
 
 /-- **衍生物是会让局面「变大」的效果**：结算最多让预算增加 26（`State.tokens_core`：最多 5 只，每只 4） -/
 theorem Effect.tokens_growth (t : TokenSpec) (n : Nat) (opp : Bool) : (Effect.tokens t n opp).growth = 26 := rfl
+
+/-! ## 召唤规则的特殊召唤（电子龙、诡术师） -/
+
+/-- **召唤规则的特殊召唤的条件**：第 `i` 张手卡是有召唤规则 `p` 的怪兽；只能在自己的主要阶段；条件成立（`State.procCond`）、
+表示形式符合限制、代价合法（召唤的怪兽放得下），这回合可以这样特殊召唤它（誓约不禁止，方法是 `.proc`），
+`Proc.once` 的话这回合还没有这样特殊召唤过这个卡名。不使用连锁（连锁不变），之后打开响应窗口 -/
+theorem State.procSummon_cond {s x : State} {i : Nat} {d : Bool} {cs : List Nat} (h : s.procSummon i d cs = some x) :
+    ∃ c spec p, s.me.hand[i]? = some c ∧ c.kind = .monster spec ∧ spec.proc = some p ∧ s.isMain = true ∧
+      s.procCond p.cond = true ∧ p.posOk d = true ∧ s.procCostOk (s.me.hand.length - 1) p.cost cs = true ∧
+      s.me.maySpecial c .proc = true ∧ (p.once = true → (Side.mine, c.name, Ability.proc) ∉ s.used) ∧
+      x.window = some (.special s.nextId) ∧ x.chain = s.chain := by
+  have hpost := State.procSummon_post h
+  unfold State.procSummon at h
+  cases hc : s.me.hand[i]? with
+  | none => simp [hc] at h
+  | some c =>
+    rw [hc] at h
+    simp only at h
+    split at h
+    · rename_i spec hk
+      split at h
+      · rename_i p hp
+        split at h
+        · rename_i hok
+          simp only [Bool.and_eq_true, Bool.not_eq_true', Bool.and_eq_false_imp] at hok
+          obtain ⟨⟨⟨⟨⟨hm, hcond⟩, hpos⟩, hcost⟩, hmay⟩, hon⟩ := hok
+          obtain ⟨-, t, m, how, hf, -, hx⟩ := hpost
+          refine ⟨c, spec, p, rfl, hk, hp, hm, hcond, hpos, hcost, hmay, fun ho => by simpa using hon ho, ?_, ?_⟩
+          · rw [hx]; rfl
+          · rw [hx]; exact hf.chain
+        · contradiction
+      · contradiction
+    · contradiction
+
+/-- **只能在开放状态下**：召唤规则的特殊召唤是回合玩家在开放状态下（没有响应窗口、没有待处理的诱发效果、
+自己有优先权）的动作，不能在连锁中、对方的回合或者战斗阶段进行 -/
+theorem State.procSummon_open {s s' : State} {i : Nat} {d : Bool} {cs : List Nat}
+    (h : s.step (.proc i d cs) = some s') :
+    s.isMain = true ∧ s.window = none ∧ s.pending = [] ∧ s.priority = .mine ∧
+      s'.window = some (.special s.nextId) ∧ s'.chain = s.chain := by
+  obtain ⟨hp, hw, hpr, hc⟩ := State.stepCore_turn (State.step_core h) rfl
+  obtain ⟨-, -, -, -, -, -, hm, -, -, -, -, -, hx, hch⟩ := State.procSummon_cond hc
+  exact ⟨hm, hw, hp, hpr, hx, hch⟩
+
+theorem Card.pendMonster_facts (c : Card) (d : Bool) (z : Zone) (id : Nat) :
+    (c.pendMonster d z id).name = c.name ∧ (c.pendMonster d z id).pos = (if d then .defense else .attack) ∧
+      (c.pendMonster d z id).summoned = true ∧ (c.pendMonster d z id).id = id := by
+  unfold Card.pendMonster Card.toMonster
+  split <;> simp
+
+/-- **召唤出来的怪兽**：召唤之后自己场上最后多了这张卡（表侧攻击表示，`d` 为真时表侧守备表示，这回合召唤的，
+在主要怪兽区），这回合的特殊召唤多了这一次（方法是 `.proc`）；不算通常召唤 -/
+theorem State.procSummon_monster {s x : State} {i : Nat} {d : Bool} {cs : List Nat} {c : Card}
+    (hc : s.me.hand[i]? = some c) (h : s.procSummon i d cs = some x) :
+    (∃ ms, x.me.monsters = ms ++ [c.pendMonster d .main s.nextId]) ∧
+      (∃ sp, x.me.specials = sp ++ [⟨(c.pendMonster d .main s.nextId).toCard, .proc⟩]) ∧
+      x.me.normalSummoned = s.me.normalSummoned := by
+  refine ⟨?_, ?_, (State.procSummon_keeps h).normalSummoned⟩ <;>
+  · unfold State.procSummon at h
+    rw [hc] at h
+    simp only at h
+    split at h
+    · split at h
+      · split at h
+        · simp only [Option.some.injEq] at h
+          subst h
+          exact ⟨_, rfl⟩
+        · contradiction
+      · contradiction
+    · contradiction
+
+/-- **「这个方法的特殊召唤 1 回合只能有 1 次」**（`Proc.once`）：这样特殊召唤之后卡名记了下来；
+记着的话，同名卡这回合不能再这样特殊召唤 -/
+theorem State.procSummon_once {s x : State} {i : Nat} {d : Bool} {cs : List Nat} {c : Card} {spec : MonsterSpec}
+    {p : Proc} (hc : s.me.hand[i]? = some c) (hk : c.kind = .monster spec) (hp : spec.proc = some p)
+    (ho : p.once = true) (h : s.procSummon i d cs = some x) : (Side.mine, c.name, Ability.proc) ∈ x.used := by
+  unfold State.procSummon at h
+  rw [hc] at h
+  simp only [hk, hp] at h
+  split at h
+  · simp only [Option.some.injEq] at h
+    subst h
+    cases hpc : p.cost <;> simp [State.openWindow, State.payCost, State.detach, State.dropSpellTraps,
+      State.toGrave, State.addPending, State.release, State.modifyPlayer, State.missTiming, Side.other]
+  · contradiction
+
+theorem State.procSummon_once_used {s : State} {i : Nat} {d : Bool} {cs : List Nat} {c : Card} {spec : MonsterSpec}
+    {p : Proc} (hc : s.me.hand[i]? = some c) (hk : c.kind = .monster spec) (hp : spec.proc = some p)
+    (ho : p.once = true) (hu : (Side.mine, c.name, Ability.proc) ∈ s.used) : s.procSummon i d cs = none := by
+  simp [State.procSummon, hc, hk, hp, ho, hu]
+
+/-- 电子龙的条件（`.noMonsters true`）：自己场上没有怪兽、对方场上有怪兽（里侧表示的也算） -/
+theorem State.procCond_noMonsters (s : State) :
+    s.procCond (.noMonsters true) = true ↔ s.me.monsters = [] ∧ s.opp.monsters ≠ [] := by
+  simp [State.procCond]
+
+/-- 「自己场上有……怪兽」（`.control f n oppHas`）只数表侧表示、满足条件的 -/
+theorem State.procCond_control (s : State) (f : CardFilter) (n : Nat) :
+    s.procCond (.control f n false) = true ↔ n ≤ s.me.monsters.countP fun m => m.faceUp && f.matches m.toCard := by
+  simp [State.procCond]
 
 end YuGiOh
