@@ -105,7 +105,7 @@ def Monster.toJson (s : State) (side : Side) (m : Monster) : Json :=
   Json.mkObj [("id", js m.id), ("name", js m.name), ("pos", Position.toJson m.pos), ("atk", js (s.atkOf side m)),
     ("def", js (s.defOf side m)), ("attacks", js m.attacks), ("zone", Zone.toJson m.zone),
     ("foreign", js m.foreign), ("summoned", js m.summoned), ("posChanged", js m.posChanged),
-    ("onceUsed", js m.onceUsed), ("atkBonus", js m.atkBonus), ("mats", Json.arr (m.xyzMats.map (fun (c, _) => js c.name)).toArray)]
+    ("onceUsed", js m.onceUsed), ("atkBonus", js m.atkBonus), ("token", js m.token), ("mats", Json.arr (m.xyzMats.map (fun (c, _) => js c.name)).toArray)]
 
 def SetCard.toJson (c : SetCard) : Json :=
   Json.mkObj [("id", js c.id), ("name", js c.card.name), ("faceUp", js c.faceUp),
@@ -118,7 +118,7 @@ def Player.toJson (s : State) (side : Side) : Json :=
     ("monsters", Json.arr (p.monsters.map (Monster.toJson s side)).toArray),
     ("spellTraps", Json.arr (p.spellTraps.map SetCard.toJson).toArray),
     ("normalSummoned", js p.normalSummoned), ("specialSummoned", js p.specialSummoned),
-    ("pendSummoned", js p.pendSummoned), ("refilled", js p.refilled),
+    ("pendSummoned", js p.pendSummoned), ("refilled", js p.refilled), ("summonedUp", js p.summonedUp),
     ("oaths", js p.oaths.length)]
 
 def Link.toJson (l : Link) : Json :=

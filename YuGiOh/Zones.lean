@@ -501,6 +501,14 @@ theorem State.ZonesOk.tribute {s : State} {who : Side} {ts : List Nat} {f : Play
           State.player, Side.other, hfs]
     exact Nat.le_trans this.countP_le (h.field side)
 
+/-- 特殊召唤衍生物：魔法与陷阱区不变，场上的怪兽只多不少 -/
+theorem State.ZonesOk.addTokens {s : State} {who side : Side} {t : TokenSpec} {n : Nat} (h : s.ZonesOk) :
+    (s.addTokens who side t n).ZonesOk :=
+  h.mono (fun sd => by unfold State.addTokens; cases side <;> cases who <;> cases sd <;> exact List.Sublist.refl _)
+    (fun _ ⟨sd, m, hm, hid⟩ => ⟨sd, m, by
+      unfold State.addTokens
+      cases side <;> cases who <;> cases sd <;> simp_all [State.player, State.modifyPlayer], hid⟩)
+
 /-- 解放、作为素材离场：连着它们的活死人的呼声、六芒星之咒缚先不再连着怪兽（`State.release`），然后同
 `State.ZonesOk.tribute`。`he`：`f` 不碰魔法与陷阱区，和 `State.release` 可以交换（具体的 `f` 用 `rfl` 证明） -/
 theorem State.ZonesOk.tributeRelease {s : State} {who : Side} {ts : List Nat} {f : Player → Player}
@@ -648,6 +656,9 @@ theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option 
       | exact State.ZonesOk.bounceMonster h
       | exact State.ZonesOk.bounceSpellTrap h
       | exact h
+  | tokens t n opp =>
+    rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
+      split <;> first | exact h.addTokens | exact h
   | _ =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       zones_tac
@@ -928,7 +939,8 @@ theorem State.ZonesOk.normalSummon {s x : State} {i : Nat} {ts : List Nat} {pos 
           subst hx
           rename_i c _ _ spec _ _
           let s1 := s.modifyPlayer .mine fun p =>
-            { p with hand := p.hand.eraseIdx i, monsters := dropIdxs ts p.monsters, normalSummoned := true }
+            { p with hand := p.hand.eraseIdx i, monsters := dropIdxs ts p.monsters, normalSummoned := true,
+                     summonedUp := p.summonedUp || pos != .faceDown }
           let ids := (pickIdxs ts s.me.monsters).map Monster.id
           let s2 := ((s1.release ids true).toGrave .mine (pickIdxs ts s.me.monsters) false).detach (SetCard.attachedTo ids)
           have h2 : s2.ZonesOk := State.ZonesOk.tributeRelease (who := .mine) (fun _ => rfl) (fun _ => rfl) rfl h
@@ -1088,9 +1100,7 @@ theorem State.ZonesOk.turnAction {s x : State} {a : Action} (h : s.ZonesOk) (hx 
         subst hx
         have h1 := State.ZonesOk.updateAt (who := .mine) (i := i)
           (f := fun m => { m with pos := m.pos.flip, posChanged := true }) (fun _ => rfl) h
-        split
-        · exact State.ZonesOk.players h1 rfl rfl
-        · exact h1
+        split <;> exact h1.same fun side => by cases side <;> exact ⟨rfl, rfl⟩
       · contradiction
     · contradiction
   | attack i t =>
@@ -1264,7 +1274,7 @@ theorem State.changePosition_not_locked {s s' : State} {i : Nat}
     split at hc
     · rename_i hok
       simp only [Bool.and_eq_true, Bool.not_eq_true'] at hok
-      exact ⟨m, rfl, hok.1.2⟩
+      exact ⟨m, rfl, hok.1.1.2⟩
     · contradiction
 
 end YuGiOh

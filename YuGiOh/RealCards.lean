@@ -15,8 +15,8 @@ import YuGiOh.Basic
 * 效果是一个起动效果（`IgnAbility`）的效果怪兽：24 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……）；
 * 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：8 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
 * 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：72 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
-* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：136 张（通常、速攻、永续、装备、场地魔法）；
-* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：35 张（通常、反击、永续陷阱）。
+* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：139 张（通常、速攻、永续、装备、场地魔法）；
+* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：36 张（通常、反击、永续陷阱）。
 
 手坑、诱发效果、起动效果、诱发即时效果、魔法和陷阱要求英文效果文本**整段**符合一个模板（比如「Draw 2 cards.」）。
 每张卡的标识符由英文名转成驼峰式，`name` 字段是中文名。完整的统计见 `data/yugioh/COVERAGE.md`。
@@ -5077,6 +5077,15 @@ Target 1 "Elemental HERO" Normal Monster in your GY; Special Summon that target.
 def oOversoul : Card :=
   { name := "O-超越灵魂", kind := .spell .normal (.reborn true { series := some "Elemental HERO", normal := true }) }
 
+/-- 动态密码（One-Time Passcode）· 通常魔法 · 密码 93104632
+
+这个卡名的卡在1回合只能发动1张。
+①：在自己场上把1只「安全令牌衍生物」（电子界族·光·4星·攻/守2000）守备表示特殊召唤。
+
+Special Summon 1 "Security Token" (Cyberse/LIGHT/Level 4/ATK 2000/DEF 2000) in Defense Position. You can only activate 1 "One-Time Passcode" per turn. -/
+def oneTimePasscode : Card :=
+  { name := "动态密码", kind := .spell .normal (.tokens { name := "安全令牌衍生物", level := 4, atk := 2000, dfn := 2000, race := .cyberse, attr := .light } 1), once := true }
+
 /-- 昼夜的大火灾（Ookazi）· 通常魔法 · 密码 19523799
 
 给与对方基本分800分伤害。
@@ -5224,6 +5233,15 @@ Equip only to a FIRE monster. It gains 700 ATK. -/
 def salamandra : Card :=
   { name := "飞龙炎", kind := .spell .equip (.attach { attrs := [.fire] }) (auras := [.stats {} 700 0 0 0]), series := ["Salamandra"] }
 
+/-- 替罪羊（Scapegoat）· 速攻魔法 · 密码 73915051
+
+这张卡发动的回合，自己不能用这张卡的效果以外把怪兽召唤·反转召唤·特殊召唤。
+①：在自己场上把4只「羊衍生物」（兽族·地·1星·攻/守0）守备表示特殊召唤。这衍生物不能为上级召唤而解放。
+
+Special Summon 4 "Sheep Tokens" (Beast/EARTH/Level 1/ATK 0/DEF 0) in Defense Position. They cannot be Tributed for a Tribute Summon. You cannot Summon other monsters the turn you activate this card (but you can Normal Set). -/
+def scapegoat : Card :=
+  { name := "替罪羊", kind := .spell .quick (.tokens { name := "羊衍生物", level := 1, atk := 0, dfn := 0, race := .beast, attr := .earth, noTribute := true } 4), oath := { noSpecial := true, spSelf := true, noSummon := true } }
+
 /-- 深红狱防术（Scarlet Security）· 通常魔法 · 密码 50215517
 
 自己场上有「红莲魔龙」表侧表示存在的场合才能发动。对方场上存在的魔法·陷阱卡全部破坏。
@@ -5339,6 +5357,15 @@ def steelShell : Card :=
 Target 1 Defense Position monster your opponent controls; change that target to Attack Position. -/
 def stopDefense : Card :=
   { name := "『守备』封禁", kind := .spell .normal .toAttack }
+
+/-- 迷途的羔羊（Stray Lambs）· 通常魔法 · 密码 60764581
+
+这张卡发动的回合，自己不能用这张卡的效果以外把怪兽召唤·反转召唤·特殊召唤。
+①：在自己场上把2只「羔羊衍生物」（兽族·地·1星·攻/守0）守备表示特殊召唤。
+
+Special Summon 2 "Lamb Tokens" (Beast/EARTH/Level 1/ATK 0/DEF 0) in Defense Position. You cannot Summon other monsters the turn you activate this card (but you can Set). -/
+def strayLambs : Card :=
+  { name := "迷途的羔羊", kind := .spell .normal (.tokens { name := "羔羊衍生物", level := 1, atk := 0, dfn := 0, race := .beast, attr := .earth } 2), oath := { noSpecial := true, spSelf := true, noSummon := true } }
 
 /-- 召唤师的技艺（Summoner's Art）· 通常魔法 · 密码 79816536
 
@@ -5509,6 +5536,14 @@ def yellowLusterShield : Card :=
   { name := "混沌护盾", kind := .spell .continuous .nothing (auras := [.stats { side := some .mine } 0 0 300 0]), series := ["Chaos"] }
 
 /-! ## 陷阱 -/
+
+/-- 竹头木屑（Bamboo Scrap）· 通常陷阱 · 密码 28062325
+
+把自己场上存在的1只植物族怪兽解放发动。在对方场上把2只「植物衍生物」（植物族·地·1星·攻800/守500）守备表示特殊召唤。
+
+Tribute 1 Plant-Type monster. Special Summon 2 "Plant Tokens" (Plant-Type/EARTH/Level 1/ATK 800/DEF 500) to your opponent's side of the field in Defense Position. -/
+def bambooScrap : Card :=
+  { name := "竹头木屑", kind := .trap .normal .free (.tokens { name := "植物衍生物", level := 1, atk := 800, dfn := 500, race := .plant, attr := .earth } 2 true) (cost := .tribute 1 { races := [.plant], faceDown := true }) }
 
 /-- 活死人的呼声（Call of the Haunted）· 永续陷阱 · 密码 97077563
 
@@ -6774,6 +6809,7 @@ def spells : List Card := [
   mysticalMoon,
   mysticalSpaceTyphoon,
   oOversoul,
+  oneTimePasscode,
   ookazi,
   photonLead,
   polymerization,
@@ -6792,6 +6828,7 @@ def spells : List Card := [
   risingAirCurrent,
   rushRecklessly,
   salamandra,
+  scapegoat,
   scarletSecurity,
   seedOfDeception,
   shiensSmokeSignal,
@@ -6806,6 +6843,7 @@ def spells : List Card := [
   spellbookOfSecrets,
   steelShell,
   stopDefense,
+  strayLambs,
   summonersArt,
   swingOfMemories,
   swordOfDarkDestruction,
@@ -6830,6 +6868,7 @@ def spells : List Card := [
 
 /-- 这个文件里的全部陷阱卡 -/
 def traps : List Card := [
+  bambooScrap,
   callOfTheHaunted,
   compulsoryEvacuationDevice,
   darkBribe,

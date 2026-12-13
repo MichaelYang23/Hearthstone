@@ -3691,4 +3691,126 @@ theorem puzzle101_fiendOnly :
     (State.setup { monsters := [shadowTamer.toMonster .faceDown] } { monsters := [blueEyesWhiteDragon.toMonster] }
       |>.run [.changePosition 0, .trigger 0 (some (.take .opp 0 .main))]) = none := by decide
 
+/-! # 第三十四部分：衍生物
+
+动态密码、替罪羊、迷途的羔羊（魔法卡）和竹头木屑（陷阱卡）把衍生物守备表示特殊召唤（`Effect.tokens`）：
+发动时那一边的主要怪兽区要空着足够的格子，结算时格子不够的话一只也不特殊召唤。衍生物是表侧守备表示的，
+这回合不能攻击，也不能改变表示形式；它可以解放（替罪羊的「羊衍生物」不能为上级召唤而解放，作为代价解放可以），
+可以作为连接素材，不能作为超量素材；离场的话直接消失，不进墓地。
+
+替罪羊和迷途的羔羊的「这张卡发动的回合，自己不能用这张卡的效果以外把怪兽召唤·反转召唤·特殊召唤」
+是誓约（`Oath.noSummon`）：这回合已经通常召唤（表侧）、反转召唤或者特殊召唤过的话不能发动，
+发动之后不能通常召唤、反转召唤、特殊召唤；盖放不受限制。 -/
+
+/-! ## 残局 102：动态密码，再上级召唤
+
+自己场上没有怪兽，手卡是动态密码（通常魔法：把 1 只「安全令牌衍生物」守备表示特殊召唤）和恶魔召唤（6 星，2500 攻）。
+对手场上没有怪兽，2500 基本分。
+
+恶魔召唤要解放 1 只怪兽。先用动态密码特殊召唤衍生物，解放它上级召唤恶魔召唤，直接攻击：2500。 -/
+
+def puzzle102 (lp : Nat) : State :=
+  State.setup { hand := [oneTimePasscode, summonedSkull] } { lp }
+
+/-- 动态密码特殊召唤衍生物，解放它上级召唤恶魔召唤，直接攻击 -/
+theorem puzzle102_line :
+    (puzzle102 2500).isLethal [.activate 0 none, .pass, .pass, .summon 0 [0], .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle102_wins : (puzzle102 2500).Wins := by decide +kernel
+
+theorem puzzle102_lp2501 : ¬ (puzzle102 2501).Wins := by decide +kernel
+
+/-- 衍生物是表侧守备表示的，这回合不能攻击；解放之后它不进墓地，墓地里只有动态密码 -/
+theorem puzzle102_token :
+    ((puzzle102 2500).run [.activate 0 none, .pass, .pass]).map
+      (fun s => s.me.monsters.map fun m => (m.name, m.pos, m.token)) =
+      some [("安全令牌衍生物", .defense, true)] ∧
+    ((puzzle102 2500).run [.activate 0 none, .pass, .pass, .toBattle, .pass, .pass, .attack 0 none]).isSome = false ∧
+    ((puzzle102 2500).run [.activate 0 none, .pass, .pass, .summon 0 [0], .pass, .pass]).map (·.me.grave) =
+      some [oneTimePasscode] := by decide
+
+/-- 「动态密码」在 1 回合只能发动 1 张 -/
+theorem puzzle102_once :
+    ((State.setup { hand := [oneTimePasscode, oneTimePasscode] } {}).run [.activate 0 none, .pass, .pass,
+      .activate 0 none]).isSome = false := by decide
+
+/-! ## 残局 103：迷途的羔羊和加农炮兵
+
+自己场上有加农炮兵（解放 1 只怪兽：给与对方 500 伤害；1400 攻），手卡是迷途的羔羊（通常魔法：
+把 2 只「羔羊衍生物」守备表示特殊召唤）。对手场上没有怪兽，2900 基本分。
+
+用迷途的羔羊特殊召唤 2 只衍生物，加农炮兵解放它们：500 + 500；加农炮兵直接攻击：1400；
+第二个主要阶段再解放加农炮兵自己：500。一共 2900。 -/
+
+def puzzle103 (lp : Nat) : State :=
+  State.setup { monsters := [cannonSoldier.toMonster], hand := [strayLambs] } { lp }
+
+/-- 迷途的羔羊，加农炮兵解放两只衍生物，直接攻击，第二个主要阶段解放自己 -/
+theorem puzzle103_line :
+    (puzzle103 2900).isLethal [.activate 0 none, .pass, .pass, .ignite 0 [1] none, .pass, .pass,
+      .ignite 0 [1] none, .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass,
+      .toMain2, .ignite 0 [0] none, .pass, .pass] = true := by decide
+
+theorem puzzle103_wins : (puzzle103 2900).Wins := by decide +kernel
+
+theorem puzzle103_lp2901 : ¬ (puzzle103 2901).Wins := by decide +kernel
+
+/-- 残局 103 的手卡多了豌豆战士和恶魔召唤 -/
+def puzzle103b : State :=
+  State.setup { monsters := [cannonSoldier.toMonster], hand := [strayLambs, beanSoldier, summonedSkull] } {}
+
+/-- 迷途的羔羊发动之后不能通常召唤豌豆战士，可以盖放它；羔羊衍生物可以解放来盖放恶魔召唤 -/
+theorem puzzle103_set :
+    [(puzzle103b.run [.activate 0 none, .pass, .pass, .summon 0 []]).isSome,
+      (puzzle103b.run [.activate 0 none, .pass, .pass, .set 0 []]).isSome,
+      (puzzle103b.run [.activate 0 none, .pass, .pass, .set 1 [1]]).isSome] = [false, true, true] := by decide
+
+/-! ## 残局 104：替罪羊的衍生物作为代价
+
+先攻的第一个回合（不能进行战斗阶段）。自己场上有亚马逊射手（解放 2 只怪兽：给与对方 1200 伤害），
+手卡是替罪羊（速攻魔法：把 4 只「羊衍生物」守备表示特殊召唤）。对手 2400 基本分。
+
+羊衍生物不能为上级召唤而解放，但是可以作为亚马逊射手的代价解放：两次 1200，一共 2400。 -/
+
+def puzzle104 (lp : Nat) : State :=
+  State.setup { monsters := [amazonessArcher.toMonster], hand := [scapegoat] } { lp } (firstTurn := true)
+
+/-- 替罪羊，亚马逊射手两次各解放两只衍生物 -/
+theorem puzzle104_line :
+    (puzzle104 2400).isLethal [.activate 0 none, .pass, .pass, .ignite 0 [1, 2] none, .pass, .pass,
+      .ignite 0 [1, 2] none, .pass, .pass] = true := by decide
+
+theorem puzzle104_wins : (puzzle104 2400).Wins := by decide +kernel
+
+theorem puzzle104_lp2401 : ¬ (puzzle104 2401).Wins := by decide +kernel
+
+/-- 替罪羊和恶魔召唤（不是先攻的第一个回合） -/
+def puzzle104b : State :=
+  State.setup { monsters := [amazonessArcher.toMonster], hand := [scapegoat, summonedSkull] } {}
+
+/-- 替罪羊和豌豆战士 -/
+def puzzle104c : State :=
+  State.setup { hand := [scapegoat, beanSoldier] } {}
+
+/-- 羊衍生物不能解放来盖放恶魔召唤（解放亚马逊射手可以）；通常召唤（表侧）豌豆战士之后不能发动替罪羊，
+盖放之后可以；自己场上已经有 2 只怪兽（主要怪兽区只空着 3 格）的话不能发动替罪羊 -/
+theorem puzzle104_rules :
+    [(puzzle104b.run [.activate 0 none, .pass, .pass, .set 0 [1]]).isSome,
+      (puzzle104b.run [.activate 0 none, .pass, .pass, .set 0 [0]]).isSome] = [false, true] ∧
+    [(puzzle104c.run [.summon 1 [], .pass, .pass, .activate 0 none]).isSome,
+      (puzzle104c.run [.set 1 [], .activate 0 none]).isSome] = [false, true] ∧
+    ((State.setup { monsters := [amazonessArcher.toMonster, beanSoldier.toMonster], hand := [scapegoat] } {}).run
+      [.activate 0 none]).isSome = false := by decide
+
+/-- 竹头木屑解放豌豆战士，在对手场上把 2 只植物衍生物守备表示特殊召唤；对手场上已经有 4 只怪兽的话不能发动 -/
+theorem puzzle104_bambooScrap :
+    ((State.setup { monsters := [beanSoldier.toMonster], spellTraps := [bambooScrap.toSet] } {}).run
+      [.activateSet 0 none [0], .pass, .pass]).map (fun s => (s.opp.monsters.map fun m => (m.name, m.pos),
+        s.me.monsters.length, s.me.grave)) =
+      some ([("植物衍生物", .defense), ("植物衍生物", .defense)], 0, [beanSoldier, bambooScrap]) ∧
+    ((State.setup { monsters := [beanSoldier.toMonster], spellTraps := [bambooScrap.toSet] }
+      { monsters := List.replicate 4 mysticalElf.toMonster }).run [.activateSet 0 none [0]]).isSome = false := by
+  decide
+
 end YuGiOh.Puzzles

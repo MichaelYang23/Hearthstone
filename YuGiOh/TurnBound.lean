@@ -902,7 +902,8 @@ theorem State.toHand_core (s : State) (side : Side) (ms : List Monster) :
     (s.toHand side ms).core ≤ s.core + 26 * ms.length := by
   unfold State.toHand
   dsimp only
-  have hlen := length_filter_add_filter_not ms (fun m => m.foreign)
+  have hlen := length_filter_add_filter_not (ms.filter (!·.token)) (fun m => m.foreign)
+  have hle := List.length_filter_le (fun m : Monster => !m.token) ms
   refine Nat.le_trans (State.modifyPlayer_takeBack_core _ _ _ _) ?_
   refine Nat.le_trans (Nat.add_le_add_right (State.modifyPlayer_takeBack_core _ _ _ _) _) ?_
   omega
@@ -1533,9 +1534,44 @@ theorem State.resolveSafe_core (s : State) (who : Side) (e : Effect) (r : Option
           · exact Nat.le_refl _
         · exact Nat.le_refl _
       | _ => simp only [State.resolve]; exact Nat.le_refl _
+  | tokens => simp [Effect.safe] at he
   | _ =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       core_le
+
+/-- 衍生物：表侧守备表示、这回合特殊召唤的、没有效果的怪兽，潜力是 4（它自己，可以被解放） -/
+theorem TokenSpec.monster_pot (t : TokenSpec) (id : Nat) (f : Bool) : (t.monster id f).pot = 4 := by
+  simp [TokenSpec.monster, TokenSpec.spec, Monster.pot, Monster.reserve, Monster.onceReserve, MonsterSpec.hasOnce]
+
+theorem potential_tokens (t : TokenSpec) (k : Nat) (f : Bool) (l : List Nat) :
+    potential (l.map fun i => t.monster (k + i) f) = 4 * l.length := by
+  induction l with
+  | nil => rfl
+  | cons i l ih => rw [List.map_cons, potential_cons, ih, TokenSpec.monster_pot, List.length_cons]; omega
+
+/-- 特殊召唤 `n` 只衍生物：预算增加 `4 * n` -/
+theorem State.addTokens_core (s : State) (who side : Side) (t : TokenSpec) (n : Nat) :
+    (s.addTokens who side t n).core ≤ s.core + 4 * n := by
+  unfold State.addTokens
+  refine State.core_nextId ?_
+  have h1 := State.modifyPlayer_core_add s side
+    (fun p => { p with monsters := p.monsters ++ (List.range n).map fun k => t.monster (s.nextId + k) (side != who) })
+    (4 * n) (by simp only [Player.weight, potential_append, potential_tokens, List.length_range]; omega)
+  refine Nat.le_trans (State.modifyPlayer_core_add _ who _ 0 (by simp only [Player.weight]; omega)) ?_
+  omega
+
+/-- 衍生物的效果的结算最多让预算增加 20：放得下才特殊召唤，最多 5 只 -/
+theorem State.tokens_core (s : State) (who : Side) (t : TokenSpec) (n : Nat) (opp : Bool) :
+    (if s.tokensOk who t n opp then s.addTokens who (if opp then who.other else who) t n else s).core ≤
+      s.core + 20 := by
+  split
+  · rename_i hok
+    simp only [State.tokensOk, Bool.and_eq_true] at hok
+    have hn := of_decide_eq_true hok.1
+    simp only [maxMonsters] at hn
+    have := State.addTokens_core s who (if opp then who.other else who) t n
+    omega
+  · omega
 
 /-- 从墓地加入手卡以外的效果的结算最多让预算增加 26：从墓地把怪兽卡加入手卡（+26），
 死者苏生特殊召唤的怪兽（最多 22），月之书让怪兽变回里侧表示（每一方最多 +8） -/
@@ -1567,6 +1603,9 @@ theorem State.resolve_core26 (s : State) (who : Side) (e : Effect) (r : Option R
     | search f lock g =>
       have := State.search_core s who f lock g r
       split at this <;> omega
+    | tokens t n opp =>
+      rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
+        exact Nat.le_trans (State.tokens_core s who t _ opp) (by omega)
     | _ => simp [Effect.safe] at he
   · exact Nat.le_trans (State.resolveSafe_core s who e r he) (Nat.le_add_right _ _)
 
@@ -2232,7 +2271,7 @@ theorem State.normalSummon_budget {s x : State} {i : Nat} {ts : List Nat} {pos :
           have hp := potential_dropIdxs_fires ts F (fun m => m.fires_toGrave_pot .mine _) s.me.monsters 0
           let s1 := s.modifyPlayer .mine fun p =>
             { p with hand := p.hand.eraseIdx i, monsters := dropIdxs ts p.monsters,
-                     normalSummoned := true }
+                     normalSummoned := true, summonedUp := p.summonedUp || pos != .faceDown }
           have h1 : s1.core + 52 + 4 * ((pickIdxs ts s.me.monsters).flatMap F).length ≤ s.core := by
             simp only [s1, State.core, State.modifyPlayer, Player.weight, State.battleBudget, hns,
               Bool.not_true, Bool.not_false, Bool.toNat_true, Bool.toNat_false]
@@ -2291,12 +2330,12 @@ theorem State.changePosition_budget {s x : State} {i : Nat} (hw : s.window = non
       simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at hok
       simp only [Option.some.injEq] at h
       subst h
-      obtain ⟨⟨⟨⟨⟨_, hsum⟩, hpc⟩, _⟩, _⟩, _⟩ := hok
+      obtain ⟨⟨⟨⟨⟨⟨_, hsum⟩, hpc⟩, _⟩, _⟩, _⟩, _⟩ := hok
       have := potential_updateAt (fun m => { m with pos := m.pos.flip, posChanged := true }) hm
       have hpot := Monster.changePos_pot m hsum hpc
       let s1 := s.modifyPlayer .mine fun p =>
         { p with monsters := updateAt (fun m => { m with pos := m.pos.flip, posChanged := true })
-                   p.monsters i }
+                   p.monsters i, summonedUp := p.summonedUp || m.pos == .faceDown }
       have h1 : s1.core + 3 + 4 * (if m.pos == .faceDown then (m.fires .mine .flipSummon).length else 0) ≤
           s.core := by
         simp only [s1, State.core, State.modifyPlayer, Player.weight, State.battleBudget]

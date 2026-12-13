@@ -10,8 +10,8 @@ import YuGiOh.TurnBound
 * **通常召唤每回合最多一次**（`State.run_normalSummons_le_one`）：任何合法的动作序列里，
   通常召唤和盖放加起来最多一次；这回合已经通常召唤过的话，一次也没有（`State.run_no_normalSummon`）。
 * **解放的数量**（`State.summon_tributes`）：通常召唤或盖放一只 `L` 星怪兽，解放的怪兽正好是 `tributesFor L` 只，
-  它们进了墓地（装备在它们身上的卡也从魔法与陷阱区进了墓地，所以「墓地 + 魔法与陷阱区」的卡数正好多了解放的数目）；
-  之后自己场上的怪兽数是原来的数目减去解放的数目再加 1。
+  它们进了墓地（装备在它们身上的卡也从魔法与陷阱区进了墓地，所以「墓地 + 魔法与陷阱区」的卡数正好多了解放的数目；
+  解放的衍生物消失，不算）；之后自己场上的怪兽数是原来的数目减去解放的数目再加 1。
 * **先攻的第一个回合不能战斗**（`State.firstTurn_no_attack`）：任何合法的动作序列里都没有攻击。
 * **「不能宣言攻击」**（`State.cannotAttack_no_attack`，威吓咆哮）：生效之后这回合再也没有攻击宣言。
 * **怪兽区放得下**（`State.run_fits`）：一开始双方的主要怪兽区都不超过 5 只、额外怪兽区都最多用 1 个的话，
@@ -20,7 +20,7 @@ import YuGiOh.TurnBound
   （`State.extraSummon_ok`、`State.extraSummon_open`）；素材满足召唤条件（`State.synchro_materials`、
   `State.xyz_materials`、`State.link_materials`、`State.fusionOk_spec`），超量素材放在超量怪兽下面
   （`State.xyz_overlay`），超量怪兽离场时送去墓地（`State.toGrave_xyzMats`）；连接怪兽不能改变表示形式、
-  不能变成里侧表示（`State.changePosition_not_link`、`State.toFaceDown_not_link`）。
+  不能变成里侧表示（`State.changePosition_not_link`、`State.toFaceDown_not_link`；衍生物也不能变成里侧表示）。
   **放在哪一格**（`State.extraSummon_zone`）：融合、同调、超量怪兽放在主要怪兽区或者额外怪兽区，
   连接怪兽放在额外怪兽区或者连接标记指着的、没有别的连接怪兽的主要怪兽区（作为素材离场的连接怪兽的连接标记不算）；
   放在额外怪兽区时自己没有在用额外怪兽区、对方也没有在用那一个。从墓地特殊召唤的怪兽不能放在额外怪兽区，
@@ -161,6 +161,15 @@ import YuGiOh.TurnBound
   什么都不做（`State.resolve_control_gone`、`State.resolve_control_unmatched`），放不下的话那只怪兽破坏
   （`State.resolve_control_full`）。装备在它身上的卡还连着它（`State.takeMonster_spellTraps`、`State.ZonesOk.takeMonster`）。
   潜力不分是哪一方的，所以这是「安全」的效果（`Effect.control_safe`、`State.takeMonster_core`）。
+* **衍生物**（替罪羊、迷途的羔羊、动态密码、竹头木屑）：特殊召唤到的那一方的主要怪兽区放得下、这回合能特殊召唤才能发动
+  （`State.refFor_tokens`）；结算时还满足的话，衍生物放在那一方的怪兽区最后（`State.resolve_tokens`、
+  `State.addTokens_monsters`），否则一只都不特殊召唤（`State.resolve_tokens_none`）。衍生物是表侧守备表示的通常怪兽
+  （`TokenSpec.monster_facts`），离场时消失，不进墓地、不进除外、不回到手卡（`State.toGrave_tokens`、`State.toHand_tokens`），
+  不能作为超量素材（`State.xyz_not_token`），不能变成里侧表示（`State.toFaceDown_not_link`）；
+  「不能为上级召唤而解放」的不能作为通常召唤的解放（`State.summon_noTribute`）。替罪羊的誓约「不能把怪兽召唤·反转召唤」：
+  不能通常召唤（盖放可以）、反转召唤（`State.noSummon_no_summon`、`State.noSummon_no_flip`），
+  这回合已经通常召唤（表侧表示）或反转召唤过的话不能发动（`State.normalSummon_summonedUp`、`State.oathOk_iff`）。
+  会让局面「变大」：结算最多让预算增加 20（`Effect.tokens_growth`、`State.tokens_core`）。
 * **战斗伤害**（攻击力、守备力是伤害计算时的数值 `State.atkOf`、`State.defOf`，包括装备卡、场地魔法的修正，
   破坏之剑士这样按对方场上表侧表示的和墓地里的怪兽上升的攻击力（`State.atkOf_atkPer`）；
   攻击的怪兽的攻击力是 `State.battleAtk`，通常就是 `State.atkOf`：`State.battleAtk_eq`）：
@@ -559,6 +568,43 @@ theorem State.Frame.takeMonster {s : State} {who : Side} {m : Monster} {z : Zone
   · exact h1.trans ⟨⟨rfl, Or.inl rfl, rfl, id, id, fun hf => fits_append_of_placeOk (m := m.taken z) hok hf⟩,
       rfl, rfl, rfl, rfl, rfl⟩
 
+theorem mainCount_append' (ms ns : List Monster) : mainCount (ms ++ ns) = mainCount ms + mainCount ns := by
+  simp [mainCount, List.countP_append]
+
+theorem emzCount_append' (ms ns : List Monster) : emzCount (ms ++ ns) = emzCount ms + emzCount ns := by
+  simp [emzCount, List.countP_append]
+
+/-- 衍生物都放在主要怪兽区（`.main`） -/
+theorem mainCount_tokens (t : TokenSpec) (k : Nat) (f : Bool) (l : List Nat) :
+    mainCount (l.map fun i => t.monster (k + i) f) = l.length ∧
+      emzCount (l.map fun i => t.monster (k + i) f) = 0 := by
+  unfold mainCount emzCount
+  simp [TokenSpec.monster, Zone.isEmz]
+
+theorem fits_append_tokens {ms : List Monster} {t : TokenSpec} {k n : Nat} {f : Bool}
+    (hn : mainCount ms + n ≤ maxMonsters) (hf : mainCount ms ≤ maxMonsters ∧ emzCount ms ≤ 1) :
+    mainCount (ms ++ (List.range n).map fun i => t.monster (k + i) f) ≤ maxMonsters ∧
+      emzCount (ms ++ (List.range n).map fun i => t.monster (k + i) f) ≤ 1 := by
+  obtain ⟨h1, h2⟩ := mainCount_tokens t k f (List.range n)
+  rw [List.length_range] at h1
+  rw [mainCount_append', emzCount_append', h1, h2]
+  omega
+
+/-- 特殊召唤衍生物（那一方的主要怪兽区放得下）：框架不变 -/
+theorem State.Frame.addTokens {s : State} {who side : Side} {t : TokenSpec} {n : Nat}
+    (hok : mainCount (s.player side).monsters + n ≤ maxMonsters) : s.Frame (s.addTokens who side t n) := by
+  unfold State.addTokens
+  cases side <;> cases who <;>
+    exact ⟨⟨rfl, Or.inl rfl, rfl, id, fun hf => by first | exact fits_append_tokens hok hf | exact hf,
+      fun hf => by first | exact fits_append_tokens hok hf | exact hf⟩, rfl, rfl, rfl, rfl, rfl⟩
+
+/-- 衍生物的效果的发动条件和结算条件：那一方的主要怪兽区放得下 -/
+theorem State.tokensOk_room {s : State} {who : Side} {t : TokenSpec} {n : Nat} {opp : Bool}
+    (h : s.tokensOk who t n opp = true) :
+    mainCount (s.player (if opp then who.other else who)).monsters + n ≤ maxMonsters := by
+  simp only [State.tokensOk, Bool.and_eq_true] at h
+  exact of_decide_eq_true h.1
+
 /-- 死者苏生：放得下的话才特殊召唤 -/
 theorem State.Frame.reborn {how : SpHow} {s : State} {who side : Side} {i : Nat} {m : Monster} {os : List Monster}
     {link extra : Bool} (hok : placeOk who (s.player who).monsters os link extra m.zone = true) :
@@ -757,6 +803,11 @@ theorem State.resolve_frame (s : State) (who : Side) (e : Effect) (r : Option Re
       | exact State.Frame.bounceMonster (State.Frame.refl s)
       | exact State.Frame.bounceSpellTrap (State.Frame.refl s)
       | exact State.Frame.refl s
+  | tokens t n opp =>
+    rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
+      split <;> first
+        | exact State.Frame.refl s
+        | (rename_i hok; exact State.Frame.addTokens (State.tokensOk_room hok))
   | _ =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       frame_tac
@@ -982,7 +1033,7 @@ theorem State.tributeOk_lengths {s : State} {level : Nat} {ts : List Nat}
       mainCount (dropIdxs ts s.me.monsters) < maxMonsters := by
   simp only [State.tributeOk, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq,
     beq_iff_eq] at h
-  obtain ⟨⟨⟨hinc, hall⟩, hlen⟩, hroom⟩ := h
+  obtain ⟨⟨⟨⟨hinc, hall⟩, hlen⟩, hroom⟩, -⟩ := h
   have hp := length_pickIdxs s.me.monsters ts 0 hinc (fun t ht => ⟨Nat.zero_le _, by
     have := hall t ht
     omega⟩)
@@ -1013,7 +1064,7 @@ theorem State.normalSummon_facts {s x : State} {i : Nat} {ts : List Nat} {pos : 
           have hl := State.tributeOk_lengths hok
           simp only [Option.some.injEq] at h
           subst h
-          split <;> (try split) <;> refine ⟨rfl, rfl, hmain.1.2, rfl, rfl, fun hf => ?_, rfl⟩ <;>
+          split <;> (try split) <;> refine ⟨rfl, rfl, hmain.1.1.2, rfl, rfl, fun hf => ?_, rfl⟩ <;>
             simp only [State.openWindow, State.openTriggers, State.addPending, State.missTiming, State.toGrave, State.detach,
               State.dropSpellTraps, State.release, ↓reduceIte, State.modifyPlayer, Side.other, Player.put_monsters] <;>
             exact fits_append_main rfl hl.2.2 (fits_of_sublist (List.Sublist.map _ (dropIdxs_sublist _ _ _)) hf)
@@ -1209,12 +1260,6 @@ theorem Card.pendMonsters_zone : ∀ (l : List (Card × Bool × Zone)) (id : Nat
   | (c, d, z) :: rest, id => by
     simp only [Card.pendMonsters, List.map_cons, Card.pendMonster_zone, Card.pendMonsters_zone rest]
 
-theorem mainCount_append' (ms ns : List Monster) : mainCount (ms ++ ns) = mainCount ms + mainCount ns := by
-  simp [mainCount, List.countP_append]
-
-theorem emzCount_append' (ms ns : List Monster) : emzCount (ms ++ ns) = emzCount ms + emzCount ns := by
-  simp [emzCount, List.countP_append]
-
 /-- 手卡灵摆召唤的怪兽都在主要怪兽区：主要怪兽区的数目不超过只数，额外怪兽区没有 -/
 theorem Card.pendMonsters_main (cs : List Card) (bs : List Bool) (id : Nat) :
     mainCount (Card.pendMonsters ((cs.zip bs).map fun x => (x.1, x.2, Zone.main)) id) ≤ bs.length ∧
@@ -1330,7 +1375,8 @@ theorem State.changePosition_keeps {s x : State} {i : Nat} (h : s.changePosition
     · simp only [Option.some.injEq] at h
       subst h
       have h1 : s.Keeps (s.modifyPlayer .mine fun p =>
-          { p with monsters := updateAt (fun m => { m with pos := m.pos.flip, posChanged := true }) p.monsters i }) :=
+          { p with monsters := updateAt (fun m => { m with pos := m.pos.flip, posChanged := true }) p.monsters i,
+                   summonedUp := p.summonedUp || m.pos == .faceDown }) :=
         by
           refine (State.Frame.modifyPlayer ?_ (State.Frame.refl s)).toKeeps
           intro p; exact ⟨rfl, fun h => h, sublist_zone_updateAt _ _⟩
@@ -1661,14 +1707,15 @@ theorem Player.put_count (p : Player) (cs : List Card) :
   simp only [Player.put, Bool.false_eq_true, ↓reduceIte, List.length_append] at h ⊢
   omega
 
-/-- 送去墓地：双方墓地的卡加起来正好多了 `ms.length` 张，再加上它们的超量素材；怪兽区和魔法与陷阱区不变 -/
+/-- 送去墓地：双方墓地的卡加起来正好多了这些怪兽里衍生物以外的只数，再加上它们的超量素材；怪兽区和魔法与陷阱区不变 -/
 theorem State.toGrave_mine_graves (s : State) (ms : List Monster) :
-    (s.toGrave .mine ms false).graveAndZones = s.graveAndZones + ms.length + (ms.flatMap Monster.xyzMats).length ∧
+    (s.toGrave .mine ms false).graveAndZones =
+      s.graveAndZones + (ms.filter (!·.token)).length + (ms.flatMap Monster.xyzMats).length ∧
     (s.toGrave .mine ms false).me.monsters = s.me.monsters := by
-  have := length_filter_add_not (fun m : Monster => m.foreign) ms
+  have := length_filter_add_not (fun m : Monster => m.foreign) (ms.filter (!·.token))
   have := length_filter_add_not (fun x : Card × Bool => x.2) (ms.flatMap Monster.xyzMats)
-  have := Player.put_count s.me ((ms.filter fun m => !m.foreign).map Monster.toCard)
-  have := Player.put_count s.opp ((ms.filter fun m => m.foreign).map Monster.toCard)
+  have := Player.put_count s.me (((ms.filter (!·.token)).filter fun m => !m.foreign).map Monster.toCard)
+  have := Player.put_count s.opp (((ms.filter (!·.token)).filter fun m => m.foreign).map Monster.toCard)
   simp only [List.length_map] at *
   simp only [State.graveAndZones, State.toGrave, State.addPending, State.modifyPlayer, Side.other, Player.bury_grave,
     Player.bury_extraUp, Player.bury_spellTraps, Player.bury_monsters, Player.put_spellTraps, Player.put_monsters,
@@ -1699,20 +1746,20 @@ theorem State.detach_graves (s : State) (pred : SetCard → Bool) :
 
 /-- **解放的数量**：通常召唤或盖放一只 `L` 星怪兽，正好解放 `tributesFor L` 只怪兽，它们进了墓地
 （装备在它们身上的卡也从魔法与陷阱区送去墓地，所以「墓地 + 魔法与陷阱区」的卡数正好多了解放的数目，
-再加上被解放的超量怪兽下面的超量素材）；之后自己场上的怪兽数是原来的数目减去解放的数目再加 1 -/
+再加上被解放的超量怪兽下面的超量素材；解放的衍生物消失，不算）；之后自己场上的怪兽数是原来的数目减去解放的数目再加 1 -/
 theorem State.summon_tributes {s s' : State} {i : Nat} {ts : List Nat} {c : Card}
     {spec : MonsterSpec}
     (h : s.step (.summon i ts) = some s' ∨ s.step (.set i ts) = some s')
     (hc : s.me.hand[i]? = some c) (hk : c.kind = .monster spec) :
     (pickIdxs ts s.me.monsters).length = tributesFor spec.level ∧
       s'.me.monsters.length + tributesFor spec.level = s.me.monsters.length + 1 ∧
-      s'.graveAndZones = s.graveAndZones + tributesFor spec.level +
-        ((pickIdxs ts s.me.monsters).flatMap Monster.xyzMats).length := by
+      s'.graveAndZones + ((pickIdxs ts s.me.monsters).filter (·.token)).length =
+        s.graveAndZones + tributesFor spec.level + ((pickIdxs ts s.me.monsters).flatMap Monster.xyzMats).length := by
   suffices key : ∀ pos, s.normalSummon i ts pos = some s' →
       (pickIdxs ts s.me.monsters).length = tributesFor spec.level ∧
       s'.me.monsters.length + tributesFor spec.level = s.me.monsters.length + 1 ∧
-      s'.graveAndZones = s.graveAndZones + tributesFor spec.level +
-        ((pickIdxs ts s.me.monsters).flatMap Monster.xyzMats).length by
+      s'.graveAndZones + ((pickIdxs ts s.me.monsters).filter (·.token)).length =
+        s.graveAndZones + tributesFor spec.level + ((pickIdxs ts s.me.monsters).flatMap Monster.xyzMats).length by
     rcases h with h | h <;>
     · obtain ⟨-, -, -, hc⟩ := State.stepCore_turn (State.step_core h) rfl
       exact key _ hc
@@ -1728,7 +1775,8 @@ theorem State.summon_tributes {s s' : State} {i : Nat} {ts : List Nat} {c : Card
       subst h
       let s1 := s.modifyPlayer .mine fun p =>
           { p with hand := p.hand.eraseIdx i, monsters := dropIdxs ts p.monsters,
-                   normalSummoned := true }
+                   normalSummoned := true, summonedUp := p.summonedUp || pos != .faceDown }
+      have htk := length_filter_add_not (fun m : Monster => m.token) (pickIdxs ts s.me.monsters)
       let s1' := s1.release ((pickIdxs ts s.me.monsters).map Monster.id) true
       have hg := State.toGrave_mine_graves s1' (pickIdxs ts s.me.monsters)
       have hd := State.detach_graves (s1'.toGrave .mine (pickIdxs ts s.me.monsters) false)
@@ -2645,13 +2693,14 @@ theorem Player.maySpecial_none {p : Player} {o : Oath} (ho : o ∈ p.oaths) (hn 
 
 /-- 誓约的条件：这回合的特殊召唤里没有誓约禁止的（不能特殊召唤的话；有例外的话，都是例外就可以）、
 还没有进入过战斗阶段（不能进行战斗阶段的话；对手在回合玩家的回合里没有战斗阶段）、
-还没有通常召唤或盖放过（不能通常召唤·盖放的话） -/
+还没有通常召唤或盖放过（不能通常召唤·盖放的话）、还没有通常召唤（表侧表示）或反转召唤过（不能召唤·反转召唤的话） -/
 theorem State.oathOk_iff {s : State} {who : Side} {o : Oath} :
     s.oathOk who o = true ↔ (∀ x ∈ (s.player who).specials, o.forbids x.card x.how = false) ∧
       (o.noBattle = true → who = .opp ∨ s.phase = .main1) ∧
-      (o.noNormal = true → (s.player who).normalSummoned = false) := by
+      (o.noNormal = true → (s.player who).normalSummoned = false) ∧
+      (o.noSummon = true → (s.player who).summonedUp = false) := by
   unfold State.oathOk
-  cases o.noBattle <;> cases o.noNormal <;> cases who <;>
+  cases o.noBattle <;> cases o.noNormal <;> cases o.noSummon <;> cases who <;>
     simp [Bool.or_eq_true, beq_iff_eq, and_assoc]
 
 /-- 没有例外的「发动的回合不能特殊召唤」：这回合特殊召唤过的话不能发动 -/
@@ -3052,7 +3101,7 @@ theorem State.normalSummon_misses {s x : State} {i : Nat} {ts : List Nat} {pos :
           subst h
           generalize hX : ((((s.modifyPlayer .mine fun p =>
             { p with hand := p.hand.eraseIdx i, monsters := dropIdxs ts p.monsters,
-                     normalSummoned := true }).release ((pickIdxs ts s.me.monsters).map Monster.id) true).toGrave
+                     normalSummoned := true, summonedUp := p.summonedUp || pos != .faceDown }).release ((pickIdxs ts s.me.monsters).map Monster.id) true).toGrave
                 .mine (pickIdxs ts s.me.monsters) false).detach
               (SetCard.attachedTo ((pickIdxs ts s.me.monsters).map Monster.id))) = X at hpx
           have hno : ∀ q ∈ X.missTiming.pending, q.misses = false := fun q hq => (State.mem_missTiming.1 hq).2
@@ -4489,20 +4538,20 @@ theorem State.bounceMonster_monsters (s : State) (side : Side) (m : Monster) :
 
 /-- **回到持有者的手卡**：自己的（不是得到控制权的）主卡组的怪兽回到自己的手卡 -/
 theorem State.bounceMonster_hand (s : State) (side : Side) (m : Monster) (hf : m.foreign = false)
-    (hx : m.toCard.isExtra = false) :
+    (ht : m.token = false) (hx : m.toCard.isExtra = false) :
     ((s.bounceMonster side m).player side).hand = (s.player side).hand ++ [m.toCard] := by
   unfold State.bounceMonster State.release
   cases side <;> simp [State.detach, State.dropSpellTraps, State.toHand, State.modifyPlayer, State.player,
-    Player.takeBack, Player.bury, Player.put, Side.other, hf, hx]
+    Player.takeBack, Player.bury, Player.put, Side.other, hf, ht, hx]
 
 /-- 额外卡组的怪兽（融合、同调、超量、连接怪兽）不加入手卡，回到额外卡组 -/
 theorem State.bounceMonster_extra (s : State) (side : Side) (m : Monster) (hf : m.foreign = false)
-    (hx : m.toCard.isExtra = true) :
+    (ht : m.token = false) (hx : m.toCard.isExtra = true) :
     ((s.bounceMonster side m).player side).hand = (s.player side).hand ∧
       ((s.bounceMonster side m).player side).extra = (s.player side).extra ++ [m.toCard] := by
   unfold State.bounceMonster State.release
   cases side <;> simp [State.detach, State.dropSpellTraps, State.toHand, State.modifyPlayer, State.player,
-    Player.takeBack, Player.bury, Player.put, Side.other, hf, hx]
+    Player.takeBack, Player.bury, Player.put, Side.other, hf, ht, hx]
 
 /-- 回到手卡不是送去墓地：「送去墓地时」的效果不诱发（待处理的诱发效果不变） -/
 theorem State.bounceMonster_pending (s : State) (side : Side) (m : Monster) :
@@ -5132,7 +5181,7 @@ theorem State.xyz_materials {s s' : State} {i : Nat} {ts : List Nat} {d : Bool} 
   obtain ⟨-, hok, -⟩ := State.extraSummon_kind h hc hk hx
   simp only [ExtraKind.matsOk, Bool.and_eq_true, List.all_eq_true, beq_iff_eq] at hok
   obtain ⟨hf, hl, hn⟩ := hok
-  refine ⟨fun m hm => ⟨hf m hm, (hl m hm).1.1, (hl m hm).1.2⟩, ?_, ?_⟩
+  refine ⟨fun m hm => ⟨hf m hm, (hl m hm).1.1.2, (hl m hm).1.2⟩, ?_, ?_⟩
   · cases more <;> simp at hn <;> omega
   · intro hm
     subst hm
@@ -5276,13 +5325,13 @@ theorem State.changePosition_not_link {s s' : State} {i : Nat}
     split at hc
     · rename_i hok
       simp only [Bool.and_eq_true, Bool.not_eq_true'] at hok
-      exact ⟨m, rfl, hok.2⟩
+      exact ⟨m, rfl, hok.1.2⟩
     · contradiction
 
-/-- **连接怪兽不能变成里侧表示**：月之书这类效果不能以连接怪兽为对象 -/
+/-- **连接怪兽、衍生物不能变成里侧表示**：月之书这类效果不能以连接怪兽、衍生物为对象 -/
 theorem State.toFaceDown_not_link {s : State} {who side : Side} {i : Nat} {r : Option Ref}
     (h : s.refFor who .toFaceDown (some (.monster side i)) = some r) :
-    ∃ m, (s.player side).monsters[i]? = some m ∧ m.faceUp = true ∧ m.spec.isLink = false := by
+    ∃ m, (s.player side).monsters[i]? = some m ∧ m.faceUp = true ∧ m.spec.isLink = false ∧ m.token = false := by
   simp only [State.refFor] at h
   cases hm : (s.player side).monsters[i]? with
   | none => simp [hm] at h
@@ -5292,7 +5341,7 @@ theorem State.toFaceDown_not_link {s : State} {who side : Side} {i : Nat} {r : O
     split at h
     · rename_i hok
       simp only [Bool.and_eq_true, Bool.not_eq_true'] at hok
-      exact ⟨m, rfl, hok.1, hok.2⟩
+      exact ⟨m, rfl, hok.1.1, hok.1.2, hok.2⟩
     · contradiction
 
 /-- **超量素材的去向**：超量怪兽离场时（被除外也一样），下面的超量素材送去持有者的墓地 -/
@@ -5519,10 +5568,11 @@ theorem State.toGrave_grave_pendulum (s : State) (side side' : Side) (ms : List 
     rcases hc with (h | ⟨-, h⟩) | ⟨x, hx, rfl⟩ <;>
     first | exact Or.inl h | contradiction | exact Or.inr ⟨x, hx.1, rfl⟩
 
-/-- 自己的怪兽送去墓地：其中的灵摆怪兽表侧表示加入自己的额外卡组 -/
+/-- 自己的怪兽送去墓地：其中的灵摆怪兽表侧表示加入自己的额外卡组（衍生物不是灵摆怪兽，消失） -/
 theorem State.toGrave_extraUp (s : State) (side : Side) (ms : List Monster) :
     ((s.toGrave side ms false).player side).extraUp =
-      (s.player side).extraUp ++ ((ms.filter fun m => !m.foreign).map Monster.toCard).filter (·.isPendulum) := by
+      (s.player side).extraUp ++
+        (((ms.filter (!·.token)).filter fun m => !m.foreign).map Monster.toCard).filter (·.isPendulum) := by
   unfold State.toGrave State.addPending
   cases side <;> rfl
 
@@ -5745,5 +5795,146 @@ theorem Effect.control_safe (f : MonsterFilter) (nd : Bool) : (Effect.control f 
 theorem State.takeMonster_spellTraps (s : State) (who side : Side) (m : Monster) (z : Zone) :
     ((s.takeMonster who m z).player side).spellTraps = (s.player side).spellTraps := by
   cases who <;> cases side <;> rfl
+
+/-! ## 衍生物 -/
+
+/-- **衍生物的发动条件**（替罪羊、迷途的羔羊、动态密码、竹头木屑）：特殊召唤到的那一方（`opp` 为真时是对方）的主要怪兽区
+放得下 `n` 只，这回合能特殊召唤这种衍生物（`Player.maySpecial`：比如替罪羊发动之后，别的卡的效果不能特殊召唤） -/
+theorem State.refFor_tokens (s : State) (who : Side) (t : TokenSpec) (n : Nat) (opp : Bool) :
+    (s.refFor who (.tokens t n opp) none).isSome = true ↔
+      mainCount (s.player (if opp then who.other else who)).monsters + n ≤ maxMonsters ∧
+        (s.player who).maySpecial t.card .effect = true := by
+  simp only [State.refFor]
+  split <;> rename_i h <;> simp only [State.tokensOk, Bool.and_eq_true, decide_eq_true_eq] at h <;> simp [h]
+
+/-- **衍生物的结算**：还放得下、还能特殊召唤的话，`n` 只衍生物放在那一方的怪兽区最后（编号接着 `nextId`），
+特殊召唤记在发动的一方 -/
+theorem State.resolve_tokens {s : State} {who : Side} {t : TokenSpec} {n : Nat} {opp : Bool} {r : Option Ref}
+    (h : s.tokensOk who t n opp = true) :
+    s.resolve who (.tokens t n opp) r = s.addTokens who (if opp then who.other else who) t n := by
+  cases r with
+  | none => simp [State.resolve, h]
+  | some x => cases x <;> simp [State.resolve, h]
+
+/-- 特殊召唤衍生物之后：那一方的怪兽区最后多了 `n` 只衍生物，特殊召唤的一方记下 `n` 次特殊召唤 -/
+theorem State.addTokens_monsters (s : State) (who side : Side) (t : TokenSpec) (n : Nat) :
+    ((s.addTokens who side t n).player side).monsters =
+        (s.player side).monsters ++ (List.range n).map (fun k => t.monster (s.nextId + k) (side != who)) ∧
+      ((s.addTokens who side t n).player who).specials =
+        (s.player who).specials ++ List.replicate n ⟨t.card, .effect⟩ ∧
+      ((s.addTokens who side t n).player side.other).monsters = (s.player side.other).monsters := by
+  unfold State.addTokens
+  cases side <;> cases who <;> simp [State.modifyPlayer, State.player, Side.other]
+
+/-- **不满足的话一只都不特殊召唤**：结算时放不下（比如连锁上的效果先占了怪兽区）或者不能特殊召唤了的话什么都不做 -/
+theorem State.resolve_tokens_none {s : State} {who : Side} {t : TokenSpec} {n : Nat} {opp : Bool} {r : Option Ref}
+    (h : s.tokensOk who t n opp = false) : s.resolve who (.tokens t n opp) r = s := by
+  cases r with
+  | none => simp [State.resolve, h]
+  | some x => cases x <;> simp [State.resolve, h]
+
+/-- **衍生物的样子**：表侧守备表示的通常怪兽，这回合特殊召唤的，在主要怪兽区，数值是效果写的 -/
+theorem TokenSpec.monster_facts (t : TokenSpec) (id : Nat) (f : Bool) :
+    (t.monster id f).token = true ∧ (t.monster id f).pos = .defense ∧ (t.monster id f).summoned = true ∧
+      (t.monster id f).zone = .main ∧ (t.monster id f).spec.normal = true ∧ (t.monster id f).spec.atk = t.atk ∧
+      (t.monster id f).spec.dfn = t.dfn ∧ (t.monster id f).spec.level = t.level ∧
+      (t.monster id f).noTribute = t.noTribute ∧ (t.monster id f).foreign = f := by
+  simp [TokenSpec.monster, TokenSpec.spec]
+
+/-- **衍生物离场时消失**：送去墓地（或者除外）的只有衍生物（没有超量素材）的话，双方的墓地、除外的卡、
+额外卡组里表侧表示的卡都不变 -/
+theorem State.toGrave_tokens (s : State) (side : Side) (ms : List Monster) (b : Bool) (sd : Side)
+    (ht : ∀ m ∈ ms, m.token = true) (hx : ∀ m ∈ ms, m.xyzMats = []) :
+    ((s.toGrave side ms b).player sd).grave = (s.player sd).grave ∧
+      ((s.toGrave side ms b).player sd).banished = (s.player sd).banished ∧
+      ((s.toGrave side ms b).player sd).extraUp = (s.player sd).extraUp := by
+  have h1 : ms.filter (!·.token) = [] := List.filter_eq_nil_iff.2 fun m hm => by simp [ht m hm]
+  have h2 : ms.flatMap Monster.xyzMats = [] := List.flatMap_eq_nil_iff.2 fun m hm => hx m hm
+  unfold State.toGrave
+  simp only [h1, h2, List.filter_nil, List.map_nil]
+  cases b <;> cases side <;> cases sd <;>
+    simp [State.addPending, State.modifyPlayer, State.player, Side.other, Player.put, Player.bury]
+
+/-- **回到手卡的衍生物也消失**：双方的手卡、额外卡组不变 -/
+theorem State.toHand_tokens (s : State) (side : Side) (ms : List Monster) (sd : Side)
+    (ht : ∀ m ∈ ms, m.token = true) :
+    ((s.toHand side ms).player sd).hand = (s.player sd).hand ∧
+      ((s.toHand side ms).player sd).extra = (s.player sd).extra := by
+  have h1 : ms.filter (!·.token) = [] := List.filter_eq_nil_iff.2 fun m hm => by simp [ht m hm]
+  unfold State.toHand
+  simp only [h1, List.filter_nil, List.map_nil]
+  cases side <;> cases sd <;>
+    simp [State.modifyPlayer, State.player, Side.other, Player.takeBack, Player.bury]
+
+/-- **衍生物不能作为超量素材** -/
+theorem State.xyz_not_token {s s' : State} {i : Nat} {ts : List Nat} {d : Bool} {z : Zone} {c : Card}
+    {spec : MonsterSpec} {r l n : Nat} {more : Bool} {f : CardFilter}
+    (h : s.step (.extraSummon i ts d z) = some s') (hc : s.me.extra[i]? = some c) (hk : c.kind = .monster spec)
+    (hx : spec.extra = some (.xyz r l n more f)) : ∀ m ∈ pickIdxs ts s.me.monsters, m.token = false := by
+  obtain ⟨-, hok, -⟩ := State.extraSummon_kind h hc hk hx
+  simp only [ExtraKind.matsOk, Bool.and_eq_true, List.all_eq_true, Bool.not_eq_true'] at hok
+  exact fun m hm => (hok.2.1 m hm).1.1.1
+
+/-- **「不能为上级召唤而解放」**（替罪羊的羊衍生物）：通常召唤、盖放解放的怪兽里没有这样的怪兽 -/
+theorem State.summon_noTribute {s s' : State} {i : Nat} {ts : List Nat}
+    (h : s.step (.summon i ts) = some s' ∨ s.step (.set i ts) = some s') :
+    ∀ m ∈ pickIdxs ts s.me.monsters, m.noTribute = false := by
+  have key : ∀ pos, s.normalSummon i ts pos = some s' → ∀ m ∈ pickIdxs ts s.me.monsters, m.noTribute = false := by
+    intro pos h
+    unfold State.normalSummon at h
+    split at h
+    · split at h
+      · split at h
+        · split at h
+          · rename_i hok
+            simp only [State.tributeOk, Bool.and_eq_true, List.all_eq_true, Bool.not_eq_true'] at hok
+            exact hok.2
+          · contradiction
+        · contradiction
+      · contradiction
+    · contradiction
+  rcases h with h | h <;>
+  · obtain ⟨-, -, -, hc⟩ := State.stepCore_turn (State.step_core h) rfl
+    exact key _ hc
+
+/-- **「不能把怪兽召唤·反转召唤（可以盖放）」**（替罪羊、迷途的羔羊的誓约，`Player.noSummon`）：不能通常召唤（表侧表示），
+盖放可以；不能反转召唤 -/
+theorem State.noSummon_no_summon {s : State} (hn : s.me.noSummon = true) (i : Nat) (ts : List Nat) :
+    s.normalSummon i ts .attack = none := by
+  unfold State.normalSummon
+  simp [hn]
+
+theorem State.noSummon_no_flip {s x : State} {i : Nat} {m : Monster} (hn : s.me.noSummon = true)
+    (hm : s.me.monsters[i]? = some m) (h : s.changePosition i = some x) : m.pos ≠ .faceDown := by
+  unfold State.changePosition at h
+  rw [hm] at h
+  simp only at h
+  split at h
+  · rename_i hok
+    simp only [Bool.and_eq_true, hn, Bool.not_true, Bool.or_false, bne_iff_ne, ne_eq] at hok
+    exact hok.2
+  · contradiction
+
+/-- **通常召唤（表侧表示）之后记下来**：之后「不能把怪兽召唤·反转召唤」的卡（替罪羊）不能发动（`State.oathOk_iff`）；盖放不记 -/
+theorem State.normalSummon_summonedUp {s x : State} {i : Nat} {ts : List Nat} {pos : Position}
+    (h : s.normalSummon i ts pos = some x) : x.me.summonedUp = (s.me.summonedUp || pos != .faceDown) := by
+  unfold State.normalSummon at h
+  split at h
+  · split at h
+    · split at h
+      · split at h
+        · simp only [Option.some.injEq] at h
+          subst h
+          split <;> (try split) <;>
+            simp [State.openWindow, State.openTriggers, State.addPending, State.missTiming, State.toGrave,
+              State.detach, State.dropSpellTraps, State.release, State.modifyPlayer, Side.other, Player.put,
+              Player.bury]
+        · contradiction
+      · contradiction
+    · contradiction
+  · contradiction
+
+/-- **衍生物是会让局面「变大」的效果**：结算最多让预算增加 26（`State.tokens_core`：最多 5 只，每只 4） -/
+theorem Effect.tokens_growth (t : TokenSpec) (n : Nat) (opp : Bool) : (Effect.tokens t n opp).growth = 26 := rfl
 
 end YuGiOh

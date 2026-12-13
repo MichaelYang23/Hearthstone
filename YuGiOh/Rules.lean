@@ -127,12 +127,13 @@ def Player.put (p : Player) (banish : Bool) (cs : List Card) : Player :=
 def Player.bury (p : Player) (cs : List Card) : Player := { p with grave := p.grave ++ cs }
 
 /-- 把 `side` 一方控制的这些怪兽送去墓地（`banish` 为真时除外）：持有者是自己的进自己的墓地，
-对手持有的（`foreign`）进对方的墓地（灵摆怪兽表侧表示加入持有者的额外卡组，`Player.put`）。
+对手持有的（`foreign`）进对方的墓地（灵摆怪兽表侧表示加入持有者的额外卡组，`Player.put`）；衍生物（`Monster.token`）消失。
 它们下面的超量素材送去持有者的墓地（除外时也是送去墓地；灵摆怪兽也一样）。
 送去墓地时诱发的效果诱发（超量素材不是「从场上送去墓地」，不诱发）。 -/
 def State.toGrave (s : State) (side : Side) (ms : List Monster) (banish : Bool) : State :=
-  let own := (ms.filter (fun m => !m.foreign)).map Monster.toCard
-  let other := (ms.filter (fun m => m.foreign)).map Monster.toCard
+  let cs := ms.filter (!·.token)
+  let own := (cs.filter (fun m => !m.foreign)).map Monster.toCard
+  let other := (cs.filter (fun m => m.foreign)).map Monster.toCard
   let mats := ms.flatMap Monster.xyzMats
   let ownMats := (mats.filter fun x => !x.2).map Prod.fst
   let otherMats := (mats.filter fun x => x.2).map Prod.fst
@@ -208,11 +209,12 @@ def State.removeSpellTraps (s : State) (side : Side) (pred : SetCard → Bool) (
 def Player.takeBack (p : Player) (cs : List Card) : Player :=
   { p with hand := p.hand ++ cs.filter (!·.isExtra), extra := p.extra ++ cs.filter (·.isExtra) }
 
-/-- `side` 一方控制的这些怪兽回到持有者的手卡（`Player.takeBack`；对手持有的（`foreign`）回到对方那里），
+/-- `side` 一方控制的这些怪兽回到持有者的手卡（`Player.takeBack`；对手持有的（`foreign`）回到对方那里；衍生物消失），
 它们下面的超量素材送去持有者的墓地。不是送去墓地，「送去墓地时」的效果不诱发 -/
 def State.toHand (s : State) (side : Side) (ms : List Monster) : State :=
-  let own := (ms.filter (fun m => !m.foreign)).map Monster.toCard
-  let other := (ms.filter (fun m => m.foreign)).map Monster.toCard
+  let cs := ms.filter (!·.token)
+  let own := (cs.filter (fun m => !m.foreign)).map Monster.toCard
+  let other := (cs.filter (fun m => m.foreign)).map Monster.toCard
   let mats := ms.flatMap Monster.xyzMats
   let ownMats := (mats.filter fun x => !x.2).map Prod.fst
   let otherMats := (mats.filter fun x => x.2).map Prod.fst
@@ -270,6 +272,9 @@ def Player.noBattle (p : Player) : Bool := p.oaths.any (·.noBattle)
 
 /-- 这回合不能通常召唤、盖放 -/
 def Player.noNormal (p : Player) : Bool := p.oaths.any (·.noNormal)
+
+/-- 这回合不能通常召唤（表侧表示）、反转召唤（盖放可以；替罪羊、迷途的羔羊） -/
+def Player.noSummon (p : Player) : Bool := p.oaths.any (·.noSummon)
 
 /-! ## 持续效果 -/
 
@@ -529,6 +534,19 @@ def graveIdx (side : Side) : List (Side × List Nat) → Nat → Option Nat
 def State.noteGrave (s : State) (side : Side) (gs : List Nat) : State :=
   { s with graveOut := s.graveOut ++ [(side, gs)] }
 
+/-- `who` 一方能把 `n` 只衍生物 `t` 特殊召唤到自己场上（`opp` 为真时对方场上）吗：那一方的主要怪兽区放得下，
+这回合能特殊召唤这种衍生物（`Effect.tokens` 发动时和结算时都看） -/
+def State.tokensOk (s : State) (who : Side) (t : TokenSpec) (n : Nat) (opp : Bool) : Bool :=
+  decide (mainCount (s.player (if opp then who.other else who)).monsters + n ≤ maxMonsters) &&
+    (s.player who).maySpecial t.card .effect
+
+/-- `who` 一方把 `n` 只衍生物 `t` 特殊召唤到 `side` 一方的场上：编号接着 `nextId`，特殊召唤记在 `who` 一方 -/
+def State.addTokens (s : State) (who side : Side) (t : TokenSpec) (n : Nat) : State :=
+  { (s.modifyPlayer side fun p =>
+        { p with monsters := p.monsters ++ (List.range n).map fun k => t.monster (s.nextId + k) (side != who) }).modifyPlayer
+      who fun p => { p with specials := p.specials ++ List.replicate n ⟨t.card, .effect⟩ }
+    with nextId := s.nextId + n }
+
 /-- `who` 得到对方场上的怪兽 `m` 的控制权，放在自己的 `z`：从对方的怪兽区拿走（编号相同的），放到自己的怪兽区最后
 （编号不变，装备在它身上的卡还连着它） -/
 def State.takeMonster (s : State) (who : Side) (m : Monster) (z : Zone) : State :=
@@ -734,6 +752,9 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
         else s.removeMonsters foe (·.id == id)
       else s
     | none => s
+  | .tokens t n opp, _ =>
+    -- 结算时还要放得下、能特殊召唤；不满足的话一只都不特殊召唤
+    if s.tokensOk who t n opp then s.addTokens who (if opp then foe else who) t n else s
   | _, _ => s
 
 /-! ## 结算时选卡 -/
@@ -1210,7 +1231,7 @@ def State.refFor (s : State) (who : Side) : Effect → Option Target → Option 
     | none => none
   | .toFaceDown, some (.monster side i) =>
     match (s.player side).monsters[i]? with
-    | some m => if m.faceUp && !m.spec.isLink then some (some (.monster m.id)) else none
+    | some m => if m.faceUp && !m.spec.isLink && !m.token then some (some (.monster m.id)) else none
     | none => none
   | .toAttack, some (.monster side i) =>
     match (s.player side).monsters[i]? with
@@ -1302,6 +1323,7 @@ def State.refFor (s : State) (who : Side) : Effect → Option Target → Option 
         some (some (.take m.id z))
       else none
     | none => none
+  | .tokens t n opp, none => if s.tokensOk who t n opp then some none else none
   | _, _ => none
 
 /-- 能支付代价吗：`p` 是发动的卡已经离开原来的位置之后的玩家，`d` 是选的丢弃的手卡（编号从小到大）
@@ -1392,13 +1414,13 @@ def State.costFirstOk (s : State) (who : Side) : Effect → Bool
   | _ => true
 
 /-- `who` 现在能发动有誓约 `o` 的卡吗：这回合还没有做过誓约禁止的事。特殊召唤、通常召唤或盖放记在玩家上
-（`Player.specials`、`Player.normalSummoned`）：这回合的特殊召唤里没有誓约禁止的（`Oath.forbids`：
+（`Player.specials`、`Player.normalSummoned`、`Player.summonedUp`）：这回合的特殊召唤里没有誓约禁止的（`Oath.forbids`：
 「除了……以外不能特殊召唤」的话，都是例外的那种怪兽或者例外的方法就可以；「这张卡的效果以外」在这里不算例外，
 ygopro 的计数器也是这样）；战斗阶段只有回合玩家有，还在主要阶段 1 就是还没进入过
 （阶段只会往后走）。对手在回合玩家的回合里没有战斗阶段，不能进行战斗阶段的卡总是可以发动 -/
 def State.oathOk (s : State) (who : Side) (o : Oath) : Bool :=
   !(s.player who).specials.any (fun x => o.forbids x.card x.how) && (!o.noBattle || who == .opp || s.phase == .main1) &&
-    (!o.noNormal || !(s.player who).normalSummoned)
+    (!o.noNormal || !(s.player who).normalSummoned) && (!o.noSummon || !(s.player who).summonedUp)
 
 /-- `who` 现在满足卡 `c` 的发动条件吗：「自己场上没有怪兽的场合才能发动」（`Card.ifNoMonsters`），
 「对方场上有怪兽的场合才能发动」（`Card.ifOppMonsters`），「自己场上有……的场合才能发动」（`Card.ifControl`：
@@ -1470,17 +1492,18 @@ def State.activateFrom (s : State) (fromHand : Bool) (i : Nat) (t : Option Targe
 
 /-! ## 通常召唤和盖放 -/
 
-/-- 解放的选择合法：编号从小到大、都在怪兽区里、数量正好、解放之后主要怪兽区放得下 -/
+/-- 解放的选择合法：编号从小到大、都在怪兽区里、数量正好、解放之后主要怪兽区放得下，
+没有「不能为上级召唤而解放」的怪兽（`Monster.noTribute`） -/
 def State.tributeOk (s : State) (level : Nat) (ts : List Nat) : Bool :=
   strictlyIncreasing ts && ts.all (· < s.me.monsters.length) && ts.length == tributesFor level &&
-    decide (mainCount (dropIdxs ts s.me.monsters) < maxMonsters)
+    decide (mainCount (dropIdxs ts s.me.monsters) < maxMonsters) && (pickIdxs ts s.me.monsters).all (!·.noTribute)
 
 /-- 通常召唤（`pos = .attack`）或盖放（`pos = .faceDown`）第 `i` 张手卡，解放 `ts`。
-这回合不能通常召唤、盖放的话（`Player.noNormal`）不能。
+这回合不能通常召唤、盖放的话（`Player.noNormal`）不能；不能召唤的话（`Player.noSummon`）只能盖放。
 通常召唤成功之后打开响应窗口（「通常召唤成功时」的效果，落穴）；盖放不是召唤，不打开
 （解放的怪兽有效果诱发的话，打开窗口处理它们）。 -/
 def State.normalSummon (s : State) (i : Nat) (ts : List Nat) (pos : Position) : Option State :=
-  if s.isMain && !s.me.normalSummoned && !s.me.noNormal then
+  if s.isMain && !s.me.normalSummoned && !s.me.noNormal && (pos == .faceDown || !s.me.noSummon) then
     match s.me.hand[i]? with
     | some c =>
       match c.kind with
@@ -1489,7 +1512,7 @@ def State.normalSummon (s : State) (i : Nat) (ts : List Nat) (pos : Position) : 
           let tributes := pickIdxs ts s.me.monsters
           let s1 := s.modifyPlayer .mine fun p =>
             { p with hand := p.hand.eraseIdx i, monsters := dropIdxs ts p.monsters,
-                     normalSummoned := true }
+                     normalSummoned := true, summonedUp := p.summonedUp || pos != .faceDown }
           -- 解放的怪兽送去墓地之后才召唤：它们「……时，可以……」的效果错过时点
           let s2 := (((s1.release (tributes.map Monster.id) true).toGrave .mine tributes false).detach
             (SetCard.attachedTo (tributes.map Monster.id))).missTiming
@@ -1524,7 +1547,7 @@ def ExtraKind.spHow : ExtraKind → SpHow
 
 * 同调：正好 1 只调整（满足 `tuner`），其余的是调整以外的怪兽（满足 `nonTuner`，至少 1 只，
   `more` 为假时正好 1 只），素材都有等级，等级合计等于同调怪兽的等级；
-* 超量：素材都有等级而且等级都是 `level`，都满足 `f`，数量是 `n`（`more` 为真时至少 `n`）；
+* 超量：素材都有等级而且等级都是 `level`，都满足 `f`，数量是 `n`（`more` 为真时至少 `n`），衍生物不行；
 * 连接：素材都满足 `f`，数量是 `n`（`more` 为真时至少 `n`；连接怪兽算作多个素材也还是 1 只怪兽），
   素材数合计（`linkSum`）正好是连接标记。 -/
 def ExtraKind.matsOk (k : ExtraKind) (spec : MonsterSpec) (ms : List Monster) : Bool :=
@@ -1538,7 +1561,7 @@ def ExtraKind.matsOk (k : ExtraKind) (spec : MonsterSpec) (ms : List Monster) : 
       others.all (fun m => nonTuner.matches m.toCard) && decide (1 ≤ others.length) &&
       (more || others.length == 1) && (ms.map (·.spec.level)).sum == spec.level
   | .xyz _ level n more f =>
-    ms.all (fun m => m.spec.hasLevel && m.spec.level == level && f.matches m.toCard) &&
+    ms.all (fun m => !m.token && m.spec.hasLevel && m.spec.level == level && f.matches m.toCard) &&
       (if more then decide (n ≤ ms.length) else ms.length == n)
   | .link arrows n more f =>
     ms.all (fun m => f.matches m.toCard) && (if more then decide (n ≤ ms.length) else ms.length == n) &&
@@ -1681,14 +1704,15 @@ def Position.flip : Position → Position
 
 /-- 改变自己第 `i` 只怪兽的表示形式：攻击 ↔ 守备，里侧守备表示的翻成攻击表示（反转召唤，打开响应窗口）。
 只能在主要阶段；这回合召唤、盖放、特殊召唤的怪兽，已经改变过表示形式的怪兽，攻击过的怪兽，
-连接怪兽（总是攻击表示）都不行。 -/
+连接怪兽（总是攻击表示）都不行；这回合不能反转召唤的话（`Player.noSummon`）里侧表示的怪兽不行。 -/
 def State.changePosition (s : State) (i : Nat) : Option State :=
   match s.me.monsters[i]? with
   | some m =>
-    if s.isMain && !m.summoned && !m.posChanged && m.attacks == 0 && !s.positionLocked m && !m.spec.isLink then
+    if s.isMain && !m.summoned && !m.posChanged && m.attacks == 0 && !s.positionLocked m && !m.spec.isLink &&
+        (m.pos != .faceDown || !s.me.noSummon) then
       let s1 := s.modifyPlayer .mine fun p =>
         { p with monsters := updateAt (fun m => { m with pos := m.pos.flip, posChanged := true })
-                   p.monsters i }
+                   p.monsters i, summonedUp := p.summonedUp || m.pos == .faceDown }
       some (if m.pos == .faceDown then (s1.addPending (m.fires .mine .flipSummon)).openWindow (.summoned m.id true)
         else s1)
     else none

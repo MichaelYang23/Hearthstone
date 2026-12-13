@@ -998,13 +998,14 @@ SPELL_TEMPLATES += [(HAND_COST, hand_cost_spell)]
 
 # "Tribute 1 Reptile monster; Special Summon 1 Dinosaur monster from your hand." (`Cost.tribute`): Tributing monsters
 # you control as the cost, in front of an effect without a target that a spell without a cost can have (drawing,
-# Special Summoning or adding from the Deck, gaining LP): Advance Draw, Ultra Evolution Pill, Evo-Instant. A face-down
+# Special Summoning or adding from the Deck, gaining LP, Special Summoning Tokens): Advance Draw, Ultra Evolution Pill,
+# Evo-Instant; "Tribute 1 Plant-Type monster." in older texts (Bamboo Scrap, a cost in its ygopro script). A face-down
 # monster can be Tributed unless the text says "face-up" (its Type and Attribute still count, as in ygopro).
 # Spiritual Fire Art - Kurenai inflicts damage equal to the Tributed monster's original ATK (`atkDamage`). An effect
 # with a target is left out: the model chooses targets after the cost is paid, and no such card is covered yet.
-TRIBUTE_COST = r"Tribute (\d+) (.+?)(?: you control)?; (.+)"
+TRIBUTE_COST = r"Tribute (\d+) (.+?)(?: you control)?[;.] (.+)"
 TRIBUTE_WHO = rf"(face-up )?(?:Level (\d+) or higher )?((?:{ATTR_RE} )?(?:{RACES_RE})?) ?monsters?"
-NO_TARGET = (".draw ", ".summonCard ", ".search ", ".gainLP ")
+NO_TARGET = (".draw ", ".summonCard ", ".search ", ".gainLP ", ".tokens ")
 TRIBUTE_ATK = "Inflict damage to your opponent equal to that monster's original ATK."
 
 
@@ -1050,6 +1051,38 @@ def control_spell(m: re.Match) -> tuple[str, str | None]:
 
 
 SPELL_TEMPLATES += [(CONTROL_SPELL, control_spell)]
+
+# "Special Summon 4 "Sheep Tokens" (Beast/EARTH/Level 1/ATK 0/DEF 0) in Defense Position." (`Effect.tokens`):
+# Scapegoat, Stray Lambs, One-Time Passcode; "to your opponent's side of the field" (Bamboo Scrap). "They cannot be
+# Tributed for a Tribute Summon." (`TokenSpec.noTribute`). The ygopro scripts check that there are enough free Main
+# Monster Zones on that side when the card is activated, and Summon none of them if there are not on resolution.
+# The Token's stats must be those of the Token in the card data (`TOKENS`); its name is the Chinese one in the card
+# text (「羊衍生物」, `TOKEN_ZH`), which is also its name in ygopro's card database. Tokens Summoned in Attack
+# Position or in either position are left out: a Token in Attack Position could attack this turn.
+TOKENS: dict[str, dict] = {}  # English Token name -> its entry in the snapshot's "tokens", filled in by `generate`
+TOKEN_ZH: dict[str, str] = {}  # English Token name -> its Chinese name, filled in by `generate`
+TOKEN_SPELL = (rf'Special Summon ([1-5]) "([^"]+? Token)s?" \(({RACE_RE})(?:-Type)?/({ATTR_RE})/Level (\d+)/ATK (\d+)/'
+               r"DEF (\d+)\)( to your opponent's (?:side of the )?field)? in Defense Position\."
+               r"( (?:They|These Tokens|This Token) cannot be Tributed for a Tribute Summon\.)?")
+
+
+def token_spec(m: re.Match) -> str:
+    """The `TokenSpec` of the Token named in a text matched with TOKEN_SPELL, checked against the card data."""
+    t = TOKENS.get(m[2])
+    stats = (m[3], m[4], int(m[5]), int(m[6]), int(m[7]))
+    if t is None or (t["typeLine"][0], t.get("attribute"), t.get("level"), t.get("atk"), t.get("def")) != stats:
+        raise Unsupported(f"token {m[2]}")
+    name = json.dumps(TOKEN_ZH.get(m[2], m[2]), ensure_ascii=False)
+    return (f"{{ name := {name}, level := {m[5]}, atk := {m[6]}, dfn := {m[7]}, race := .{RACE_LEAN[m[3]]}, "
+            f"attr := .{ATTR_LEAN[m[4]]}" + (", noTribute := true" if m[9] else "") + " }")
+
+
+def token_spell(m: re.Match) -> str:
+    """The `Effect` of a spell matched with TOKEN_SPELL."""
+    return f".tokens {token_spec(m)} {m[1]}" + (" true" if m[8] else "")
+
+
+SPELL_TEMPLATES += [(TOKEN_SPELL, token_spell)]
 
 
 # Effect Monsters whose whole text is one trigger effect (`TrigAbility`). Optional "When ...: You can"
@@ -1588,13 +1621,19 @@ OATH_METHOD_AFTER_RE = (r"You cannot Special Summon (?:monsters )?(?:during )?th
 OATH_EXTRA_RE = (rf"You cannot Special Summon (?:monsters )?from (?:the|your) Extra Deck(?:,? except "
                  rf"(?P<f1>{OATH_FILTER_RE}) ?monsters,)? (?:during )?the turn you activate this (?P<what>card|effect)"
                  rf"(?:, except (?P<f2>{OATH_FILTER_RE}) ?monsters)?\.")
+# "You cannot Summon other monsters the turn you activate this card (but you can Normal Set)." (`Oath.noSummon`, with
+# `noSpecial` and `spSelf`: Scapegoat, Stray Lambs): no Normal Summon, Flip Summon or Special Summon but by this card,
+# and none of them may have happened this turn; Setting a monster is allowed and does not count.
+OATH_NOSUMMON_RE = (r"You cannot Summon other monsters the turn you activate this (?P<what>card) "
+                    r"\(but you can (?:Normal )?Set\)\.")
 OATH_FIELDS = {"Special Summon": ("noSpecial",), "Special Summon monsters": ("noSpecial",),
                "conduct your Battle Phase": ("noBattle",), "Normal Summon/Set": ("noNormal",),
                "Special Summon or conduct your Battle Phase": ("noSpecial", "noBattle")}
 OATH_HOWS = {"by Xyz Summon": (".xyz",), "by Fusion Summon": (".fusion",), "by Synchro Summon": (".synchro",),
              "by Link Summon": (".link",), "by Pendulum Summon": (".pendulum false", ".pendulum true"),
              "from the Extra Deck": (".fusion", ".synchro", ".xyz", ".link", ".pendulum true")}
-OATH_ZH = {"noSpecial": "不能特殊召唤", "noBattle": "不能进行战斗阶段", "noNormal": "不能通常召唤·盖放"}
+OATH_ZH = {"noSpecial": "不能特殊召唤", "noBattle": "不能进行战斗阶段", "noNormal": "不能通常召唤·盖放",
+           "noSummon": "不能召唤·反转召唤（可以盖放）"}
 HOW_ZH = {"[.xyz]": "超量召唤", "[.fusion]": "融合召唤", "[.synchro]": "同调召唤", "[.link]": "连接召唤",
           "[.pendulum false, .pendulum true]": "灵摆召唤",
           "[.fusion, .synchro, .xyz, .link, .pendulum true]": "从额外卡组"}
@@ -1604,6 +1643,8 @@ def oath_fields(m: re.Match) -> tuple[tuple[str, str], ...]:
     """The `Oath` fields an oath sentence sets as (field, Lean value) pairs."""
     if m.re.pattern == OATH_RE:
         return tuple((k, "true") for k in OATH_FIELDS[m[1]])
+    if m.re.pattern == OATH_NOSUMMON_RE:
+        return ("noSpecial", "true"), ("spSelf", "true"), ("noSummon", "true")
     g = m.groupdict()
     f = g.get("f") or g.get("f1") or g.get("f2")
     hows = OATH_HOWS.get(g.get("how") or "")
@@ -1619,7 +1660,7 @@ def oath_of(text: str, what: str = "card") -> tuple[str, tuple[tuple[str, str], 
     sents = sentences(text)
     hits = [(x, m) for x in sents
             if (m := next((m for r in (OATH_RE, OATH_EXCEPT_RE, OATH_METHOD_RE, OATH_METHOD_AFTER_RE,
-                                       OATH_EXTRA_RE)
+                                       OATH_EXTRA_RE, OATH_NOSUMMON_RE)
                            if (m := re.fullmatch(r, x))), None))]
     if len(hits) != 1 or hits[0][1]["what"] != what:
         return text, ()
@@ -2164,6 +2205,15 @@ def cmd_generate(args) -> None:
         cards.append(c)
     ZH_BY_EN.update((c["name"]["en"], zh_name(c)) for c in cards)
     SERIES.update(a for c in cards for a in c.get("archetypes") or [])
+    TOKENS.update((t["name"]["en"], t) for t in data.get("tokens", []))
+    # The Chinese name of a Token: the one 「...衍生物」 in the Chinese text of each card that Summons only that Token.
+    zh: dict[str, set[str]] = {}
+    for c in cards:
+        en = set(re.findall(r'"([^"]+? Token)s?"', c.get("text", {}).get("en", "")))
+        cn = set(re.findall(r"「([^」]+衍生物)」", c.get("text", {}).get("zh-CN", "")))
+        if len(en) == 1 and len(cn) == 1:
+            zh.setdefault(en.pop(), set()).update(cn)
+    TOKEN_ZH.update((k, v.pop()) for k, v in zh.items() if len(v) == 1)
     monsters = [(c, k) for c in cards if (k := classify_monster(c)) is not None]
     monsters.sort(key=lambda x: (bool(x[1][0]), x[1][1] is not None, x[1][2] is not None,
                                  x[1][3] is not None, x[0]["name"]["en"]))

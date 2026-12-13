@@ -80,6 +80,10 @@ class Context:
         self.lean = LeanSide()
         self.codes = card_codes(set(self.engine.names))
         self.names = {code: name for name, code in self.codes.items()}
+        # Tokens are not cards of RealCards.lean: their names (`TokenSpec.name`) are those of the card database,
+        # also for the passcodes that are aliases (Scapegoat's four Sheep Tokens have four)
+        for (code,) in self.engine.db.execute("select id from datas where type & ?", (ocg.TYPE_TOKEN,)):
+            self.names.setdefault(code, self.engine.names.get(code, "?"))
 
     def name(self, code: int) -> str:
         return self.names.get(code) or f"{self.engine.names.get(code, '?')}#{code}"
@@ -118,8 +122,8 @@ def position_script(ctx: Context, s: dict) -> tuple[str, int, dict[int, tuple[in
 
     for side, p in SIDE.items():
         pl = s[side]
-        if pl["normalSummoned"]:
-            raise Unsupported("a player has already Normal Summoned")
+        if pl["normalSummoned"] or pl.get("summonedUp"):
+            raise Unsupported("a player has already Normal Summoned (or Flip Summoned)")
         if pl.get("specialSummoned") or pl.get("oaths") or pl.get("pendSummoned") or pl.get("refilled"):
             raise Unsupported("a player has already Special Summoned (or Pendulum Summoned, or activated Pot of "
                               "Riches) or is under an activation-turn restriction")
@@ -720,7 +724,8 @@ class Run:
                 self.plan.append({"what": "tribute cost", "refs": [self.monster_ref(side, i, s)
                                                                    for i in a["tributes"]]})
                 removed = a["tributes"]
-                grave_after[side] += [me["monsters"][i]["name"] for i in a["tributes"]]
+                grave_after[side] += [me["monsters"][i]["name"] for i in a["tributes"]
+                                      if not me["monsters"][i].get("token")]    # a Token does not go to the GY
         if k == "quick" and a["mats"]:
             mon = me["monsters"][a["idx"]]
             self.plan.append({"what": "detach cost", "refs": [("code", self.ctx.code(mon["mats"][i]), p, OVERLAY)
@@ -780,7 +785,9 @@ class Run:
             return self.ctx.code(c["name"]), SZONE, at[2] if at else None
         m = me["monsters"][a["idx"]]
         at = self.seq_of(m["id"])
-        return self.ctx.code(m["name"]), MZONE, at[2] if at else None
+        # the passcode of the card in that place: Tokens of one name can have several (Scapegoat's Sheep Tokens)
+        code = next((c.code for c in self.duel.query(at[0], at[1]) if c.seq == at[2]), None) if at else None
+        return code if code is not None else self.ctx.code(m["name"]), MZONE, at[2] if at else None
 
     def apply(self, a: dict) -> None:
         s = self.s

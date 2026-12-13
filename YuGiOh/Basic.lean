@@ -142,6 +142,13 @@
   灵摆怪兽卡从场上离开时不送去墓地，表侧表示加入额外卡组（`Player.put`；超量素材还是送去墓地），
   「送去墓地时」的效果不诱发。金满之壶（`Effect.refill`）：自己墓地和额外卡组里表侧表示的灵摆怪兽合计 3 张
   回到卡组，然后抽 2 张；
+* **衍生物**（`Effect.tokens`，`Monster.token`）：效果特殊召唤的、没有卡的怪兽（替罪羊、迷途的羔羊、动态密码，
+  竹头木屑在对方场上），表侧守备表示，是通常怪兽。离场时（送去墓地、除外、回到手卡）消失，不进墓地；
+  不能成为超量素材（同调、连接、融合的素材，代价的解放都可以），不能变成里侧表示（月之书选不到）。
+  「这衍生物不能为上级召唤而解放」（`Monster.noTribute`）只限通常召唤的解放。怪兽区放得下、这回合能特殊召唤
+  （`Player.maySpecial`）才能发动，结算时也一样，不满足的话一只都不特殊召唤。
+  「不能把怪兽召唤·反转召唤·特殊召唤（可以盖放）」（`Oath.noSummon`，替罪羊、迷途的羔羊）：这回合已经通常召唤
+  （表侧表示）或反转召唤过的话不能发动（`Player.summonedUp`），发动之后不能通常召唤、反转召唤，盖放可以；
 * 先攻玩家的第一个回合不能进行战斗阶段；
 * 一方的基本分（LP）变成 0 就输了，即使是在连锁结算的途中。
 
@@ -201,6 +208,10 @@
   放的位置在发动时就和对象一起选（真实游戏里结算时才选）；选的那一格结算时已经放不下的话那只怪兽破坏
   （真实游戏里只在主要怪兽区满了时才破坏）。反转效果的对象也要自己的怪兽区放得下（ygopro 里怪兽效果不看这一点，
   放不下的话结算时破坏）。
+* 衍生物：守备表示特殊召唤的衍生物记作这回合已经攻击过（`Monster.attacks` 用完；守备表示的怪兽本来就不能攻击，
+  这回合特殊召唤的也不能自己改成攻击表示），只有对方场上的衍生物被『守备』封禁变成攻击表示、再被自己得到控制权时
+  和真实游戏不同（真实游戏里它这回合还可以攻击）。不收录攻击表示特殊召唤、自己选表示形式的衍生物，
+  也不收录离场时给与伤害、不能攻击这类带额外限制的衍生物。「1 次只能特殊召唤 1 只」（青眼精灵龙）不建模。
 -/
 
 namespace YuGiOh
@@ -345,10 +356,13 @@ structure Oath where
   noBattle : Bool := false
   /-- 不能通常召唤、盖放。加速之光 -/
   noNormal : Bool := false
+  /-- 不能通常召唤（表侧表示）、反转召唤，可以盖放。替罪羊、迷途的羔羊（「不能把怪兽召唤·反转召唤·特殊召唤」，
+  和 `noSpecial`、`spSelf` 一起） -/
+  noSummon : Bool := false
   deriving Repr, DecidableEq
 
 /-- 有限制（不是什么都不限制的誓约） -/
-def Oath.any (o : Oath) : Bool := o.noSpecial || o.noBattle || o.noNormal
+def Oath.any (o : Oath) : Bool := o.noSpecial || o.noBattle || o.noNormal || o.noSummon
 
 /-- 卡的效果什么时候能发动（「对方」都是相对于发动的一方） -/
 inductive Trigger where
@@ -416,6 +430,18 @@ structure FieldFilter where
   side : Option Side := none
   faceUp : Bool := true
   faceDown : Bool := true
+  deriving Repr, DecidableEq
+
+/-- 衍生物的数值（`Effect.tokens`）：卡名、等级、攻击力、守备力、种族、属性（都是通常怪兽，`TokenSpec.spec`）。
+`noTribute`：「这衍生物不能为上级召唤而解放」（替罪羊的羊衍生物） -/
+structure TokenSpec where
+  name : String
+  level : Nat
+  atk : Nat
+  dfn : Nat
+  race : Race
+  attr : Attribute
+  noTribute : Bool := false
   deriving Repr, DecidableEq
 
 /--
@@ -518,9 +544,16 @@ inductive Effect where
   （ygopro 的 `get_control`）。控制权转移不是召唤，那只怪兽的攻击次数、表示形式、这回合召唤过没有都不变；
   持有者不变（`Monster.foreign` 反过来），离场时回到持有者的墓地；装备在它身上的卡还连着它 -/
   | control (f : MonsterFilter) (summonable : Bool := false)
+  /-- 在自己场上（`opp` 为真时在对方场上）把 `n` 只衍生物 `t` 表侧守备表示特殊召唤（特殊召唤的是发动的一方）。
+  替罪羊（4 只羊衍生物）、迷途的羔羊（2 只）、动态密码（1 只）、竹头木屑（在对方场上 2 只）。
+  那一方的主要怪兽区要放得下 `n` 只、这回合要能特殊召唤这种衍生物（`Player.maySpecial`）才能发动；
+  结算时再看一次，不满足的话一只都不特殊召唤。衍生物离场时消失（`State.toGrave`、`State.toHand`），
+  不能成为超量素材，不能变成里侧表示。会让局面「变大」（`Effect.safe`） -/
+  | tokens (t : TokenSpec) (n : Nat) (opp : Bool := false)
   deriving Repr, DecidableEq
 
 /-- 结算时不会让局面「变大」的效果（见 `TurnBound.lean`）：除了把怪兽变回里侧表示（月之书：反转效果又能诱发了）、
+特殊召唤衍生物、
 从墓地特殊召唤（死者苏生，可以从墓地特殊召唤的 `summonCard`）、从墓地加入手卡（可以从墓地检索的 `search`、以墓地的卡为对象的 `recover`）
 和让怪兽或表侧表示的卡回到手卡（`bounce`：盖放的魔法陷阱卡回到手卡不变大）以外都是。
 怪兽的诱发即时效果、起动效果只能是这样的效果 -/
@@ -529,6 +562,7 @@ def Effect.safe : Effect → Bool
   | .summonCard src _ _ => !src.fromGrave
   | .search _ _ g => !g
   | .bounce f => !f.monsters && !f.faceUp
+  | .tokens .. => false
   | _ => true
 
 /-- 效果结算时预算最多增加多少（见 `TurnBound.lean`）：「安全」的效果 0；从墓地把魔法陷阱卡加入手卡（`recover`，
@@ -860,6 +894,10 @@ structure Monster where
   xyzMats : List (Card × Bool) := []
   /-- 在哪个格子 -/
   zone : Zone := .main
+  /-- 衍生物（`Effect.tokens`）：离场时消失，不能成为超量素材，不能变成里侧表示 -/
+  token : Bool := false
+  /-- 不能为上级召唤而解放（替罪羊的羊衍生物） -/
+  noTribute : Bool := false
   deriving Repr, DecidableEq
 
 /-- 魔法与陷阱区里的一张卡：盖放的（都是上一回合以前盖放的，所以都可以发动），
@@ -893,6 +931,8 @@ structure Player where
   extraUp : List Card := []
   /-- 这回合已经通常召唤或盖放过 -/
   normalSummoned : Bool := false
+  /-- 这回合已经通常召唤（表侧表示，不是盖放）或反转召唤过：「不能把怪兽召唤·反转召唤」的卡不能发动了（`Oath.noSummon`） -/
+  summonedUp : Bool := false
   /-- 这回合已经灵摆召唤过（每回合一次） -/
   pendSummoned : Bool := false
   /-- 这回合已经结算过 `Effect.refill`（金满之壶）：不能再发动这种效果，结算时也不再处理 -/
@@ -1189,6 +1229,19 @@ def Monster.faceUp (m : Monster) : Bool := m.pos != .faceDown
 
 /-- 离场时变成的卡 -/
 def Monster.toCard (m : Monster) : Card := { name := m.name, kind := .monster m.spec, series := m.series }
+
+/-- 衍生物的样子：通常怪兽 -/
+def TokenSpec.spec (t : TokenSpec) : MonsterSpec :=
+  { level := t.level, atk := t.atk, dfn := t.dfn, race := t.race, attr := t.attr, normal := true }
+
+/-- 衍生物当作卡（特殊召唤的记录 `Player.specials`、`Player.maySpecial` 用） -/
+def TokenSpec.card (t : TokenSpec) : Card := { name := t.name, kind := .monster t.spec }
+
+/-- 特殊召唤的一只衍生物：表侧守备表示，编号 `id`；`foreign` 为真时持有者是控制者的对手（竹头木屑）。
+守备表示的衍生物这回合不能攻击，记作攻击次数用完了（见 `Basic.lean` 开头的「简化」） -/
+def TokenSpec.monster (t : TokenSpec) (id : Nat) (foreign : Bool) : Monster :=
+  { id, name := t.name, spec := t.spec, pos := .defense, attacks := t.spec.maxAttacks, summoned := true, foreign,
+    token := true, noTribute := t.noTribute }
 
 /-- 从卡摆出一只怪兽（摆残局用；不是这回合召唤的）。编号由 `State.setup` 统一分配。 -/
 def Card.toMonster (c : Card) (pos : Position := .attack) (zone : Zone := .main) : Monster :=

@@ -118,6 +118,7 @@ opponent controls; take control of that target until the End Phase.」（恶魔�
 Dragon-Type monster on your opponent's side of the field until the end of the End Phase.」（龙骑手、幻惑之大花草）记为
 `TrigEffect.control 条件`，只能以表侧表示的怪兽为对象（ygopro 的脚本也是）。「until the End Phase」在建模的回合之外，
 这一回合里控制权不会回去。结算时自己的主要怪兽区放不下的话那只怪兽被破坏（ygopro 的 `get_control`）。
+「Special Summon 4 "Sheep Tokens" (Beast/EARTH/Level 1/ATK 0/DEF 0) in Defense Position.」（替罪羊）这样把衍生物守备表示特殊召唤的记为 `.tokens { name, level, atk, dfn, race, attr } 只数`，「to your opponent's (side of the) field」（竹头木屑）后面再加 `true`。衍生物的能力值要和 `tokens` 里同名的衍生物一样，名字用卡的中文文本里的「羊衍生物」（也是 ygopro 数据库里的名字）；「They cannot be Tributed for a Tribute Summon.」记为 `noTribute := true`。攻击表示或者不指定表示形式的不收录（这回合能攻击）。竹头木屑旧的写法「Tribute 1 Plant-Type monster.」（句号）和分号的一样是代价（ygopro 的脚本里是 `SetCost`）。「You cannot Summon other monsters the turn you activate this card (but you can Normal Set).」（替罪羊、迷途的羔羊）记为 `oath := { noSpecial := true, spSelf := true, noSummon := true }`：这回合不能通常召唤（表侧）、反转召唤，这张卡的效果以外不能特殊召唤，已经做过的话不能发动；盖放不受限制。
 开头的「If you control "Dark Magician": 」（自己场上有「黑魔术师」存在的场合才能发动）去掉之后剩下的部分符合模板的话收录，
 记为 `ifControl := some 条件`：引号后面没有「monster」的是卡名（千把刀、黑·魔·导、深红狱防术），有「monster」的是系列
 （我我我电击的「If you control a "Gagaga" monster: 」、地缚旋风、黑·魔·导·爆·裂·破），也可以是种族（难以接受的结果的
