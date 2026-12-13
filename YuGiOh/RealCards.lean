@@ -10,14 +10,14 @@ import YuGiOh.Basic
 
 * 通常怪兽（灵摆怪兽只收录没有灵摆效果的）：691 张；
 * 没有效果的仪式怪兽（`MonsterSpec.ritual`；效果文本只是「可以用……仪式召唤」这样的提示）：15 张；
-* 效果只有贯穿、直接攻击、两次攻击、按张数上升攻击力（`StatPer`，破坏之剑士、机械王）、给场上的怪兽加减攻击力（`Boost`，总剑司令 加特姆士、超级流星）、不会被战斗破坏（`BattleProof`，翻弄敌人的精灵剑士、旋翼机人；`Shield`，亚马逊女王）、这张卡进行的战斗中不受战斗伤害（重型战士）、召唤规则的特殊召唤（`Proc`，电子龙、诡术师）这几种能力的效果怪兽：75 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
+* 效果只有贯穿、直接攻击、两次攻击、按张数上升攻击力（`StatPer`，破坏之剑士、机械王）、给场上的怪兽加减攻击力（`Boost`，总剑司令 加特姆士、超级流星）、不会被战斗破坏（`BattleProof`，翻弄敌人的精灵剑士、旋翼机人；`Shield`，亚马逊女王）、这张卡进行的战斗中不受战斗伤害（重型战士）、召唤规则的特殊召唤（`Proc`，电子龙、诡术师）这几种能力的效果怪兽：76 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
 * 手坑（效果是从手卡丢弃发动的一个诱发即时效果）：3 张；
-* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：105 张（反转效果、召唤成功时、被战斗破坏时、从场上送去墓地时、战斗破坏对方怪兽时）；
+* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：111 张（反转效果、召唤成功时、被战斗破坏时、从场上送去墓地时、战斗破坏对方怪兽时）；
 * 效果是一个起动效果（`IgnAbility`）的效果怪兽：30 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……）；
 * 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：8 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
 * 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：76 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
-* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：169 张（通常、速攻、永续、装备、场地、仪式魔法）；
-* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：68 张（通常、反击、永续陷阱）。
+* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：170 张（通常、速攻、永续、装备、场地、仪式魔法）；
+* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：69 张（通常、反击、永续陷阱）。
 
 手坑、诱发效果、起动效果、诱发即时效果、魔法和陷阱要求英文效果文本**整段**符合一个模板（比如「Draw 2 cards.」）。
 每张卡的标识符由英文名转成驼峰式，`name` 字段是中文名。完整的统计见 `data/yugioh/COVERAGE.md`。
@@ -3381,6 +3381,14 @@ FLIP: You can add 1 "Gishki" monster from your Deck to your hand. -/
 def gishkiAriel : Card :=
   { name := "遗式术师·艾莉娅儿", kind := .monster { level := 4, atk := 1000, dfn := 1800, race := .spellcaster, attr := .water, trigger := some { when := .flip, effect := .search { series := some "Gishki" } false, optional := true } }, series := ["Gishki"] }
 
+/-- 遗式兽（Gishki Beast）· 水属性 · 兽族 · 4 星 · 攻 1500 / 守 1300 · 效果怪兽 · 密码 36227804 · 诱发效果（通常召唤成功时）
+
+这张卡召唤成功时，可以选择自己墓地存在的1只4星以下的名字带有「遗式」的怪兽表侧守备表示特殊召唤。
+
+When this card is Normal Summoned: You can target 1 Level 4 or lower "Gishki" monster in your Graveyard; Special Summon that target in face-up Defense Position. -/
+def gishkiBeast : Card :=
+  { name := "遗式兽", kind := .monster { level := 4, atk := 1500, dfn := 1300, race := .beast, attr := .water, trigger := some { when := (.summoned false), effect := .reborn { series := some "Gishki", maxLevel := 4 } true, optional := true, canMiss := true } }, series := ["Gishki"] }
+
 /-- 蟑螂宝宝（Gokipon）· 地属性 · 昆虫族 · 2 星 · 攻 800 / 守 800 · 效果怪兽 · 密码 14472500 · 诱发效果（被战斗破坏送去墓地时）
 
 这张卡被战斗破坏送去墓地时，可以从卡组选择1只攻击力1500以下的昆虫族怪兽加入自己手卡。
@@ -3454,6 +3462,14 @@ If this card is sent from the field to the Graveyard: Inflict 500 damage to your
 def guerillaKite : Card :=
   { name := "游击风筝", kind := .monster { level := 4, atk := 1600, dfn := 200, race := .fiend, attr := .fire, tuner := true, trigger := some { when := .toGrave, effect := .damage 500 0, once := true } } }
 
+/-- 天轮之葬送士（Guiding Light）· 光属性 · 天使族 · 1 星 · 攻 0 / 守 0 · 效果怪兽 · 密码 69865139 · 诱发效果（通常召唤成功时）
+
+①：这张卡召唤成功时，以自己墓地1只光属性·1星怪兽为对象才能发动。那只光属性怪兽特殊召唤。
+
+When this card is Normal Summoned: You can target 1 Level 1 LIGHT monster in your GY; Special Summon that target. -/
+def guidingLight : Card :=
+  { name := "天轮之葬送士", kind := .monster { level := 1, atk := 0, dfn := 0, race := .fairy, attr := .light, trigger := some { when := (.summoned false), effect := .reborn { attrs := [.light], minLevel := 1, maxLevel := 1 } false, optional := true, canMiss := true } } }
+
 /-- 共鸣虫（Howling Insect）· 地属性 · 昆虫族 · 3 星 · 攻 1200 / 守 1300 · 效果怪兽 · 密码 93107608 · 诱发效果（被战斗破坏送去墓地时）
 
 这张卡被战斗破坏送去墓地时，可以从卡组选择1只攻击力1500以下的昆虫族怪兽特殊召唤到自己场上。之后卡组洗切。
@@ -3503,6 +3519,14 @@ def ironBlacksmithKotetsu : Card :=
 If this card is Normal or Special Summoned: You can add 1 Level 3 or lower Cyberse monster from your Deck to your hand. You can only use this effect of "Lady Debug" once per turn. -/
 def ladyDebug : Card :=
   { name := "调试瓢虫女郎", kind := .monster { level := 4, atk := 1700, dfn := 1400, race := .cyberse, attr := .light, trigger := some { when := (.spSummoned true false), effect := .search { races := [.cyberse], maxLevel := 3 } false, optional := true, once := true } } }
+
+/-- 食恶餐刀鬼（Malicevorous Knife）· 暗属性 · 恶魔族 · 2 星 · 攻 600 / 守 100 · 效果怪兽 · 密码 98780137 · 诱发效果（通常召唤成功时）
+
+这张卡召唤成功时，可以从自己墓地选择「食恶餐刀鬼」以外的1只名字带有「食恶」的怪兽特殊召唤。
+
+When this card is Normal Summoned: You can target 1 "Malicevorous" monster in your Graveyard except "Malicevorous Knife"; Special Summon that target. -/
+def malicevorousKnife : Card :=
+  { name := "食恶餐刀鬼", kind := .monster { level := 2, atk := 600, dfn := 100, race := .fiend, attr := .dark, trigger := some { when := (.summoned false), effect := .reborn { series := some "Malicevorous", except := ["食恶餐刀鬼"] } false, optional := true, canMiss := true } }, series := ["Malicevorous"] }
 
 /-- 食人虫（Man-Eater Bug）· 地属性 · 昆虫族 · 2 星 · 攻 450 / 守 600 · 效果怪兽 · 密码 54652250 · 诱发效果（反转）
 
@@ -3782,6 +3806,14 @@ If this card is flipped face-up: Target 1 face-up monster on the field; destroy 
 def snowmanEater : Card :=
   { name := "雪人食人怪", kind := .monster { level := 3, atk := 0, dfn := 1900, race := .aqua, attr := .water, trigger := some { when := .flip, effect := .destroyCard { spellTraps := false, faceDown := false } } } }
 
+/-- 疾行机人 双球悠悠（Speedroid Double Yoyo）· 风属性 · 机械族 · 4 星 · 攻 1400 / 守 1400 · 效果怪兽 · 密码 53054833 · 诱发效果（通常召唤成功时）
+
+①：这张卡召唤成功时，以自己墓地1只3星以下的「疾行机人」怪兽为对象才能发动。那只怪兽特殊召唤。
+
+When this card is Normal Summoned: You can target 1 Level 3 or lower "Speedroid" monster in your GY; Special Summon it. -/
+def speedroidDoubleYoyo : Card :=
+  { name := "疾行机人 双球悠悠", kind := .monster { level := 4, atk := 1400, dfn := 1400, race := .machine, attr := .wind, trigger := some { when := (.summoned false), effect := .reborn { series := some "Speedroid", maxLevel := 3 } false, optional := true, canMiss := true } }, series := ["roid", "Speedroid"] }
+
 /-- 光天使 天翼（Star Seraph Scout）· 光属性 · 天使族 · 4 星 · 攻 1200 / 守 1800 · 效果怪兽 · 密码 8875971 · 诱发效果（通常召唤成功时）
 
 这张卡召唤成功时，可以从手卡把1只名字带有「光天使」的怪兽特殊召唤。
@@ -3789,6 +3821,14 @@ def snowmanEater : Card :=
 When this card is Normal Summoned: You can Special Summon 1 "Star Seraph" monster from your hand. -/
 def starSeraphScout : Card :=
   { name := "光天使 天翼", kind := .monster { level := 4, atk := 1200, dfn := 1800, race := .fairy, attr := .light, trigger := some { when := (.summoned false), effect := .summonCard .hand { series := some "Star Seraph" } none, optional := true, canMiss := true } }, series := ["Star Seraph"] }
+
+/-- 极星灵 暗精灵（Svartalf of the Nordic Alfar）· 暗属性 · 魔法师族 · 5 星 · 攻 1400 / 守 1600 · 调整 · 效果怪兽 · 密码 77060848 · 诱发效果（通常召唤成功时）
+
+这张卡召唤成功时，可以选择自己墓地存在的1只名字带有「极星」的怪兽加入手卡。
+
+When this card is Normal Summoned: You can target 1 "Nordic" monster in your GY; add that target to your hand. -/
+def svartalfOfTheNordicAlfar : Card :=
+  { name := "极星灵 暗精灵", kind := .monster { level := 5, atk := 1400, dfn := 1600, race := .spellcaster, attr := .dark, tuner := true, trigger := some { when := (.summoned false), effect := .recover { series := some "Nordic" }, optional := true, canMiss := true } }, series := ["Nordic", "Nordic Alfar"] }
 
 /-- 奴隶猿（Test Ape）· 地属性 · 兽族 · 2 星 · 攻 700 / 守 300 · 效果怪兽 · 密码 3030892 · 诱发效果（被战斗破坏送去墓地时）
 
@@ -4547,7 +4587,7 @@ This card can attack twice during the same Battle Phase. -/
 def twinheadedBeast : Card :=
   { name := "双头猛兽", kind := .monster { level := 6, atk := 1700, dfn := 1900, race := .beast, attr := .fire, doubleAttack := true } }
 
-/-- 天空骑士 珀耳修斯（Airknight Parshath）· 光属性 · 天使族 · 5 星 · 攻 1900 / 守 1400 · 效果怪兽 · 密码 18036057 · 贯穿
+/-- 天空骑士 珀耳修斯（Airknight Parshath）· 光属性 · 天使族 · 5 星 · 攻 1900 / 守 1400 · 效果怪兽 · 密码 18036057 · 贯穿 · 诱发效果（给与对方战斗伤害时）
 
 ①：这张卡向守备表示怪兽攻击的场合，给与攻击力超过那个守备力的数值的战斗伤害。
 ②：这张卡给与对方战斗伤害的场合发动。自己从卡组抽1张。
@@ -4556,7 +4596,16 @@ If this card attacks a Defense Position monster, inflict piercing battle damage 
 def airknightParshath : Card :=
   { name := "天空骑士 珀耳修斯", kind := .monster { level := 5, atk := 1900, dfn := 1400, race := .fairy, attr := .light, piercing := true, trigger := some { when := (.battleDamage false), effect := .draw 1 } }, series := ["Parshath"] }
 
-/-- 电气眼镜王蛇（Wattcobra）· 光属性 · 雷族 · 4 星 · 攻 1000 / 守 500 · 效果怪兽 · 密码 88205593 · 直接攻击
+/-- 黑羽-极北之布利扎德（Blackwing - Blizzard the Far North）· 暗属性 · 鸟兽族 · 2 星 · 攻 1300 / 守 0 · 调整 · 效果怪兽 · 密码 22835145 · 不能特殊召唤 · 诱发效果（通常召唤成功时）
+
+这张卡不能特殊召唤。
+①：这张卡召唤成功时，以自己墓地1只4星以下的「黑羽」怪兽为对象才能发动。那只怪兽守备表示特殊召唤。
+
+Cannot be Special Summoned. When this card is Normal Summoned: You can target 1 Level 4 or lower "Blackwing" monster in your GY; Special Summon that target in Defense Position. -/
+def blackwingBlizzardTheFarNorth : Card :=
+  { name := "黑羽-极北之布利扎德", kind := .monster { level := 2, atk := 1300, dfn := 0, race := .wingedBeast, attr := .dark, noSpecial := true, tuner := true, trigger := some { when := (.summoned false), effect := .reborn { series := some "Blackwing", maxLevel := 4 } true, optional := true, canMiss := true } }, series := ["Blackwing"] }
+
+/-- 电气眼镜王蛇（Wattcobra）· 光属性 · 雷族 · 4 星 · 攻 1000 / 守 500 · 效果怪兽 · 密码 88205593 · 直接攻击 · 诱发效果（直接攻击给与对方战斗伤害时）
 
 这张卡可以直接攻击对方玩家。这张卡直接攻击给与对方基本分战斗伤害时，从自己卡组把1只名字带有「电气」的怪兽加入手卡。
 
@@ -6499,6 +6548,14 @@ Add 1 Level 5 or higher Normal Monster from your Deck to your hand. -/
 def summonersArt : Card :=
   { name := "召唤师的技艺", kind := .spell .normal (.search { minLevel := 5, normal := true } false false) }
 
+/-- 浮上（Surface）· 通常魔法 · 密码 33057951
+
+①：以自己墓地1只3星以下的鱼族·海龙族·水族怪兽为对象才能发动。那只怪兽守备表示特殊召唤。
+
+Target 1 Level 3 or lower Fish, Sea Serpent, or Aqua monster in your GY; Special Summon it in Defense Position. -/
+def surface : Card :=
+  { name := "浮上", kind := .spell .normal (.reborn true { races := [.fish, .seaSerpent, .aqua], maxLevel := 3 } true) }
+
 /-- 回忆的秋千（Swing of Memories）· 通常魔法 · 密码 96765646
 
 ①：以自己墓地1只通常怪兽为对象才能发动。那只怪兽特殊召唤。这个效果特殊召唤的怪兽在这个回合的结束阶段破坏。
@@ -6700,6 +6757,14 @@ def zeraRitual : Card :=
   { name := "杰拉的仪式", kind := .spell .ritual (.ritual { name := some "杰拉" } false), series := ["Zera"] }
 
 /-! ## 陷阱 -/
+
+/-- 战线复归（Back to the Front）· 通常陷阱 · 密码 59919307
+
+①：以自己墓地1只怪兽为对象才能发动。那只怪兽守备表示特殊召唤。
+
+Target 1 monster in your GY; Special Summon it in Defense Position. -/
+def backToTheFront : Card :=
+  { name := "战线复归", kind := .trap .normal .free (.reborn true {} true) }
 
 /-- 竹头木屑（Bamboo Scrap）· 通常陷阱 · 密码 28062325
 
@@ -8023,6 +8088,7 @@ def monsters : List Card := [
   gimmickPuppetHumptyDumpty,
   gishkiAbyss,
   gishkiAriel,
+  gishkiBeast,
   gokipon,
   granmargTheRockMonarch,
   graveSquirmer,
@@ -8032,12 +8098,14 @@ def monsters : List Card := [
   greenGadget,
   greenTurtleSummoner,
   guerillaKite,
+  guidingLight,
   howlingInsect,
   hydrotortoiseTheEmpoweredWarrior,
   hyperAncientSharkMegalodon,
   ipiria,
   ironBlacksmithKotetsu,
   ladyDebug,
+  malicevorousKnife,
   manEaterBug,
   maskedDragon,
   maskedSorcerer,
@@ -8072,7 +8140,9 @@ def monsters : List Card := [
   skelengel,
   snifferDragon,
   snowmanEater,
+  speedroidDoubleYoyo,
   starSeraphScout,
+  svartalfOfTheNordicAlfar,
   testApe,
   theBistroButcher,
   tinGoldfish,
@@ -8168,6 +8238,7 @@ def monsters : List Card := [
   theTricky,
   twinheadedBeast,
   airknightParshath,
+  blackwingBlizzardTheFarNorth,
   wattcobra,
   blackLusterSoldier5405694,
   chakra,
@@ -8410,6 +8481,7 @@ def spells : List Card := [
   stopDefense,
   strayLambs,
   summonersArt,
+  surface,
   swingOfMemories,
   swordOfDarkDestruction,
   terraforming,
@@ -8438,6 +8510,7 @@ def spells : List Card := [
 
 /-- 这个文件里的全部陷阱卡 -/
 def traps : List Card := [
+  backToTheFront,
   bambooScrap,
   blackHornOfHeaven,
   callOfTheHaunted,

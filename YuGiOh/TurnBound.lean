@@ -1916,7 +1916,7 @@ theorem State.resolveSafe_core (s : State) (who : Side) (e : Effect) (r : Option
       | _ => simp only [State.resolve]; exact Nat.le_refl _
     | none => simp only [State.resolve]; exact Nat.le_refl _
   | toFaceDown => simp [Effect.safe] at he
-  | reborn own f => simp [Effect.safe] at he
+  | reborn _ _ _ => simp [Effect.safe] at he
   | recover f => simp [Effect.safe] at he
   | banishGrave f =>
     -- 墓地、除外的卡不算预算
@@ -2073,13 +2073,14 @@ theorem State.resolve_core26 (s : State) (who : Side) (e : Effect) (r : Option R
       rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve]
       case some.monster => exact Nat.le_trans (State.toFaceDown_core s id _ State.faceDown_pot _) (by omega)
       all_goals core_le
-    | reborn own f =>
+    | reborn own f dfn =>
       rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
         try core_le
       split
       · split
         · split
-          · refine Nat.le_trans (State.core_spSummon (how := .effect) (k := s.core) rfl (by simp) rfl
+          · refine Nat.le_trans (State.core_spSummon (how := .effect) (k := s.core) rfl
+              (Position.ite_ne_faceDown dfn) rfl
               (by rw [State.noteGrave_core, State.core_nextId_eq]) ?_) (by omega)
             core_le
           · core_le

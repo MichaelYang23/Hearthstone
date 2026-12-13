@@ -5567,4 +5567,174 @@ theorem puzzle147_rules :
       .trigger 0 (some (.monster .mine 1)), .pass, .pass]).map (fun s => s.me.monsters.map fun m => (m.name, m.pos)) =
       some [("守墓的咒术师", .attack), ("石像怪道化师", .defense)] := by decide
 
+/-! # 第四十五部分：以自己墓地的怪兽为对象的诱发效果，守备表示特殊召唤
+
+「这张卡召唤成功时，以自己墓地 1 只……怪兽为对象」加入手卡（`TrigEffect.recover`）或者特殊召唤（`TrigEffect.reborn`）
+的诱发效果，和「以自己墓地 1 只怪兽为对象，守备表示特殊召唤」的魔法陷阱卡（`Effect.reborn own f true`）。
+和 ygopro 一样（`EFFECT_TYPE_SINGLE+EFFECT_TYPE_TRIGGER_O`、`EVENT_SUMMON_SUCCESS`、`EFFECT_FLAG_CARD_TARGET`）：
+
+* 发动时选对象，要满足效果的条件（系列、等级、属性、种族，「……以外」的卡名不能选）；没有对象就不能发动；
+* 只在通常召唤成功时诱发：特殊召唤、反转召唤的时候不诱发；
+* 「守备表示特殊召唤」（`POS_FACEUP_DEFENSE`）的怪兽这回合不能攻击，也不能改变表示形式；连接怪兽不能守备表示，选不到；
+* 黑羽-极北之布利扎德「不能特殊召唤」（`EFFECT_SPSUMMON_CONDITION`）。
+
+收录的卡：极星灵 暗精灵（加入手卡）；食恶餐刀鬼、天轮之葬送士、疾行机人 双球悠悠（特殊召唤）；遗式兽、黑羽-极北之布利扎德
+（守备表示特殊召唤）；浮上、战线复归（守备表示特殊召唤的魔法、陷阱卡）。 -/
+
+/-! ## 残局 148：黑羽-极北之布利扎德和大地之骑士 盖亚骑士
+
+手卡是黑羽-极北之布利扎德（2 星调整，1300 攻。不能特殊召唤。召唤成功时，可以以自己墓地 1 只 4 星以下的「黑羽」怪兽为对象，
+守备表示特殊召唤），墓地里有黑羽-黑枪之布拉斯特（4 星，1700 攻），额外卡组是大地之骑士 盖亚骑士（6 星同调，2600 攻。
+调整＋调整以外的怪兽 1 只以上）。双方场上都没有卡。
+
+通常召唤布利扎德，效果守备表示特殊召唤布拉斯特；两只同调召唤盖亚骑士，直接攻击：2600。
+布拉斯特是守备表示，不能攻击，也不能改变表示形式：不同调的话只有 1300。 -/
+
+def puzzle148 (lp : Nat) : State :=
+  State.setup { hand := [blackwingBlizzardTheFarNorth], grave := [blackwingBoraTheSpear],
+                extra := [gaiaKnightTheForceOfEarth] } { lp }
+
+/-- 通常召唤布利扎德，效果以墓地的第 0 张（布拉斯特）为对象；同调召唤盖亚骑士，直接攻击 -/
+theorem puzzle148_line :
+    (puzzle148 2600).isLethal [.summon 0 [], .trigger 0 (some (.grave .mine 0)), .pass, .pass,
+      .extraSummon 0 [0, 1] false, .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass,
+      .pass] = true := by decide
+
+theorem puzzle148_wins : (puzzle148 2600).Wins := by decide +kernel
+
+theorem puzzle148_lp2601 : ¬ (puzzle148 2601).Wins := by decide +kernel
+
+/-- 布利扎德的效果是选发效果（可以不发动）；布拉斯特守备表示特殊召唤，不能改变表示形式；布利扎德不能用死者苏生特殊召唤；
+反转召唤的话不诱发 -/
+theorem puzzle148_rules :
+    ((puzzle148 8000).run [.summon 0 []]).map (fun s => (s.pending.map Pend.name, (s.step .pass).isSome)) =
+      some (["黑羽-极北之布利扎德"], true) ∧
+    ((puzzle148 8000).run [.summon 0 [], .trigger 0 (some (.grave .mine 0)), .pass, .pass]).map
+      (fun s => (s.me.monsters.map fun m => (m.name, m.pos), (s.step (.changePosition 1)).isSome)) =
+      some ([("黑羽-极北之布利扎德", .attack), ("黑羽-黑枪之布拉斯特", .defense)], false) ∧
+    (State.setup { hand := [monsterReborn], grave := [blackwingBlizzardTheFarNorth] } {}).run
+      [.activate 0 (some (.grave .mine 0))] = none ∧
+    ((State.setup { monsters := [blackwingBlizzardTheFarNorth.toMonster .faceDown],
+                    grave := [blackwingBoraTheSpear] } {}).run [.changePosition 0]).map
+      (fun s => s.pending.map Pend.name) = some [] := by decide
+
+/-! ## 残局 149：遗式兽和宝石骑士·珍珠
+
+手卡是遗式兽（4 星，1500 攻。召唤成功时，可以以自己墓地 1 只 4 星以下的「遗式」怪兽为对象，表侧守备表示特殊召唤）和
+疾行机人 双球悠悠（4 星，1400 攻。召唤成功时，可以以自己墓地 1 只 3 星以下的「疾行机人」怪兽为对象，特殊召唤），
+墓地里有疾行机人 弹珠机卡丁车（4 星）和遗式术师·艾莉娅儿（4 星），额外卡组是宝石骑士·珍珠（4 阶超量，2600 攻。
+4 星怪兽 × 2）。双方场上都没有卡。
+
+通常召唤遗式兽，效果守备表示特殊召唤艾莉娅儿；两只超量召唤珍珠，直接攻击：2600。
+双球悠悠的效果选不了 4 星的弹珠机卡丁车：通常召唤双球悠悠的话只有 1400。 -/
+
+def puzzle149 (lp : Nat) : State :=
+  State.setup { hand := [gishkiBeast, speedroidDoubleYoyo], grave := [speedroidPachingoKart, gishkiAriel],
+                extra := [gemKnightPearl] } { lp }
+
+/-- 通常召唤遗式兽，效果以墓地的第 1 张（艾莉娅儿）为对象；超量召唤珍珠，直接攻击 -/
+theorem puzzle149_line :
+    (puzzle149 2600).isLethal [.summon 0 [], .trigger 0 (some (.grave .mine 1)), .pass, .pass,
+      .extraSummon 0 [0, 1] false, .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass,
+      .pass] = true := by decide
+
+theorem puzzle149_wins : (puzzle149 2600).Wins := by decide +kernel
+
+theorem puzzle149_lp2601 : ¬ (puzzle149 2601).Wins := by decide +kernel
+
+/-- 双球悠悠诱发了，但是选不了 4 星的弹珠机卡丁车，不能发动；遗式兽也选不了不是「遗式」的弹珠机卡丁车；
+艾莉娅儿表侧守备表示特殊召唤；用死者苏生特殊召唤遗式兽的话不诱发 -/
+theorem puzzle149_rules :
+    ((puzzle149 8000).run [.summon 1 []]).map (fun s => (s.pending.map Pend.name, (s.step .pass).isSome)) =
+      some (["疾行机人 双球悠悠"], true) ∧
+    (puzzle149 8000).run [.summon 1 [], .trigger 0 (some (.grave .mine 0))] = none ∧
+    (puzzle149 8000).run [.summon 0 [], .trigger 0 (some (.grave .mine 0))] = none ∧
+    ((puzzle149 8000).run [.summon 0 [], .trigger 0 (some (.grave .mine 1)), .pass, .pass]).map
+      (fun s => s.me.monsters.map fun m => (m.name, m.pos)) =
+      some [("遗式兽", .attack), ("遗式术师·艾莉娅儿", .defense)] ∧
+    ((State.setup { hand := [monsterReborn], grave := [gishkiBeast, gishkiAriel] } {}).run
+      [.activate 0 (some (.grave .mine 0)), .pass, .pass]).map
+      (fun s => (s.me.monsters.map Monster.name, s.pending.map Pend.name)) = some (["遗式兽"], []) := by decide
+
+/-! ## 残局 150：战线复归和死者苏生
+
+自己的魔法与陷阱区盖着战线复归（通常陷阱：以自己墓地 1 只怪兽为对象，守备表示特殊召唤），手卡是死者苏生，
+墓地里有正规召唤过的电影之骑士 盖亚剑士（连接 3，2600 攻）和星因士 左旗一（1400 攻。召唤·反转召唤·特殊召唤的场合，
+可以给与对方 1000 伤害）。双方场上都没有怪兽。
+
+死者苏生特殊召唤盖亚剑士，战线复归守备表示特殊召唤左旗一（1000）；盖亚剑士直接攻击（2600）：一共 3600。
+连接怪兽不能守备表示，战线复归选不了盖亚剑士：死者苏生用在左旗一身上的话只有 2400。 -/
+
+def puzzle150 (lp : Nat) : State :=
+  State.setup { hand := [monsterReborn], grave := [{ gaiaSaberTheLightningShadow with proper := true },
+                satellarknightAlsahm], spellTraps := [backToTheFront.toSet] } { lp }
+
+/-- 死者苏生墓地的第 0 张（盖亚剑士，放在中间一格）；战线复归墓地的第 0 张（左旗一），左旗一的效果给与 1000；
+盖亚剑士直接攻击 -/
+theorem puzzle150_line :
+    (puzzle150 3600).isLethal [.activate 0 (some (.grave .mine 0 (.col 2))), .pass, .pass,
+      .activateSet 0 (some (.grave .mine 0)), .pass, .pass, .trigger 0 none, .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle150_wins : (puzzle150 3600).Wins := by decide +kernel
+
+theorem puzzle150_lp3601 : ¬ (puzzle150 3601).Wins := by decide +kernel
+
+/-- 战线复归选不了连接怪兽；守备表示特殊召唤的左旗一诱发；死者苏生的话是攻击表示 -/
+theorem puzzle150_rules :
+    (puzzle150 8000).run [.activateSet 0 (some (.grave .mine 0 (.col 2)))] = none ∧
+    ((puzzle150 8000).run [.activateSet 0 (some (.grave .mine 1)), .pass, .pass]).map
+      (fun s => (s.me.monsters.map fun m => (m.name, m.pos), s.pending.map Pend.name)) =
+      some ([("星因士 左旗一", .defense)], ["星因士 左旗一"]) ∧
+    ((puzzle150 8000).run [.activate 0 (some (.grave .mine 1)), .pass, .pass]).map
+      (fun s => s.me.monsters.map fun m => (m.name, m.pos)) = some [("星因士 左旗一", .attack)] := by decide
+
+/-! ## 残局 151：浮上和食恶餐刀鬼
+
+手卡是食恶餐刀鬼（2 星，600 攻。召唤成功时，可以以自己墓地「食恶餐刀鬼」以外的 1 只「食恶」怪兽为对象，特殊召唤）
+和浮上（通常魔法：以自己墓地 1 只 3 星以下的鱼族·海龙族·水族怪兽为对象，守备表示特殊召唤），墓地里有另一只食恶餐刀鬼和
+海皇的长枪兵（2 星海龙族，1400 攻），额外卡组是 LAN喙嘴龙（连接 2，1200 攻。怪兽 2 只）。双方场上都没有卡。
+
+通常召唤食恶餐刀鬼（效果选不了另一只食恶餐刀鬼，不能发动），浮上守备表示特殊召唤海皇的长枪兵；两只连接召唤 LAN喙嘴龙，
+直接攻击：1200。长枪兵是守备表示，不能攻击：不连接召唤的话只有 600。 -/
+
+def puzzle151 (lp : Nat) : State :=
+  State.setup { hand := [malicevorousKnife, surface], grave := [malicevorousKnife, atlanteanPikeman],
+                extra := [lANphorhynchus] } { lp }
+
+/-- 通常召唤食恶餐刀鬼，效果不发动（双方再各让过一次）；浮上以墓地的第 1 张（海皇的长枪兵）为对象；
+连接召唤 LAN喙嘴龙（放在左边的额外怪兽区），直接攻击 -/
+theorem puzzle151_line :
+    (puzzle151 1200).isLethal [.summon 0 [], .pass, .pass, .pass, .activate 0 (some (.grave .mine 1)), .pass, .pass,
+      .extraSummon 0 [0, 1] false (.emz false), .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass,
+      .pass, .pass] = true := by decide
+
+theorem puzzle151_wins : (puzzle151 1200).Wins := by decide +kernel
+
+theorem puzzle151_lp1201 : ¬ (puzzle151 1201).Wins := by decide +kernel
+
+/-- 食恶餐刀鬼的效果选不了另一只食恶餐刀鬼（「……以外」），也选不了不是「食恶」的长枪兵；浮上守备表示特殊召唤，
+选不了不是鱼族·海龙族·水族的食恶餐刀鬼。极星灵 暗精灵（5 星，解放 1 只上级召唤）的效果把墓地的「极星」怪兽加入手卡，
+选不了不是「极星」的怪兽；天轮之葬送士的效果把墓地的光属性 1 星怪兽攻击表示特殊召唤，选不了地属性的格斗战士 阿提米特 -/
+theorem puzzle151_rules :
+    ((puzzle151 8000).run [.summon 0 []]).map
+      (fun s => (s.pending.map Pend.name, (s.step (.trigger 0 (some (.grave .mine 0)))).isSome,
+        (s.step (.trigger 0 (some (.grave .mine 1)))).isSome)) = some (["食恶餐刀鬼"], false, false) ∧
+    ((puzzle151 8000).run [.summon 0 [], .pass, .pass, .pass, .activate 0 (some (.grave .mine 1)), .pass,
+      .pass]).map (fun s => s.me.monsters.map fun m => (m.name, m.pos)) =
+      some [("食恶餐刀鬼", .attack), ("海皇的长枪兵", .defense)] ∧
+    (puzzle151 8000).run [.activate 1 (some (.grave .mine 0))] = none ∧
+    ((State.setup { hand := [svartalfOfTheNordicAlfar], monsters := [battleWarrior.toMonster],
+                    grave := [svartalfOfTheNordicAlfar] } {}).run [.summon 0 [0], .trigger 0 (some (.grave .mine 0)),
+      .pass, .pass]).map (fun s => (s.me.hand.map Card.name, s.me.grave.map Card.name)) =
+      some (["极星灵 暗精灵"], ["格斗战士 阿提米特"]) ∧
+    (State.setup { hand := [svartalfOfTheNordicAlfar], monsters := [battleWarrior.toMonster],
+                   grave := [svartalfOfTheNordicAlfar] } {}).run [.summon 0 [0], .trigger 0 (some (.grave .mine 1))] =
+      none ∧
+    ((State.setup { hand := [guidingLight], grave := [keyMace, battleWarrior] } {}).run [.summon 0 [],
+      .trigger 0 (some (.grave .mine 0)), .pass, .pass]).map (fun s => s.me.monsters.map fun m => (m.name, m.pos)) =
+      some [("天轮之葬送士", .attack), ("心钥妖精", .attack)] ∧
+    (State.setup { hand := [guidingLight], grave := [keyMace, battleWarrior] } {}).run [.summon 0 [],
+      .trigger 0 (some (.grave .mine 1))] = none := by decide
+
 end YuGiOh.Puzzles

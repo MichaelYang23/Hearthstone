@@ -7676,4 +7676,45 @@ theorem State.finishSummon_special_pending (s : State) (ids : List Nat) (sps : L
   simp only [State.finishSummon, hup]
   exact ⟨rfl, rfl⟩
 
+
+/-! ## 以自己墓地的怪兽为对象的诱发效果，守备表示特殊召唤 -/
+
+/-- **以墓地的怪兽为对象加入手卡、特殊召唤的诱发效果会让局面「变大」**（`TrigEffect.safe` 不成立）：
+所以只在通常召唤成功时诱发（`TrigAbility.ok`）。极星灵 暗精灵、遗式兽、食恶餐刀鬼 -/
+theorem TrigEffect.grave_unsafe (f : CardFilter) (d : Bool) :
+    (TrigEffect.recover f).safe = false ∧ (TrigEffect.reborn f d).safe = false := ⟨rfl, rfl⟩
+
+/-- **通常召唤以外的时候不诱发以墓地的怪兽为对象的效果**：特殊召唤、反转召唤、被翻开、送去墓地……的时候
+诱发的效果都不是 `TrigEffect.recover`、`TrigEffect.reborn` -/
+theorem Monster.fires_grave_normalOnly (m : Monster) (side : Side) (ev : TrigEvent) (hev : ev ≠ .normalSummon) :
+    ∀ p ∈ m.fires side ev, (∀ f, p.effect ≠ .recover f) ∧ ∀ f d, p.effect ≠ .reborn f d := by
+  intro p hp
+  have hs := m.fires_safe side ev hev p hp
+  refine ⟨fun f h => ?_, fun f d h => ?_⟩ <;> rw [h] at hs <;> simp [TrigEffect.safe] at hs
+
+/-- **诱发效果的「加入手卡」只能选怪兽卡**：`TrigEffect.recover` 的对象是自己墓地满足条件的怪兽卡 -/
+theorem TrigEffect.recover_toEffect (f : CardFilter) :
+    (TrigEffect.recover f).toEffect = .recover { f with sort := .monster } ∧
+      (TrigEffect.reborn f true).toEffect = .reborn true f true := ⟨rfl, rfl⟩
+
+/-- **守备表示特殊召唤**（战线复归、浮上、遗式兽）：连接怪兽不能守备表示特殊召唤，不能作为对象 -/
+theorem State.refFor_reborn_link (s : State) (who side : Side) (own : Bool) (f : CardFilter) (i : Nat) (z : Zone)
+    (c : Card) (hc : (s.player side).grave[i]? = some c) (hl : c.isLink = true) :
+    s.refFor who (.reborn own f true) (some (.grave side i z)) = none := by
+  simp [State.refFor, hc, hl]
+
+/-- **守备表示特殊召唤的怪兽是表侧守备表示**：对象还在墓地里、能特殊召唤的话，在自己场上表侧守备表示特殊召唤 -/
+theorem State.resolve_reborn_defense (s : State) (who side : Side) (own : Bool) (f : CardFilter) (i j : Nat)
+    (c : Card) (z : Zone) {spec : MonsterSpec} (hj : graveIdx side s.graveOut i = some j)
+    (hc : (s.player side).grave[j]? = some c) (hk : c.kind = .monster spec)
+    (hok : (placeOk who (s.player who).monsters (s.player who.other).monsters c.isLink false z &&
+      (s.player who).maySpecial c .effect) = true) :
+    ((s.resolve who (.reborn own f true) (some (.grave side i c z))).player who).monsters =
+      (s.player who).monsters ++
+        [{ id := s.nextId, name := c.name, spec, series := c.series, summoned := true,
+           foreign := side != who, zone := z, pos := .defense }] := by
+  simp only [Bool.and_eq_true] at hok
+  simp only [State.resolve, hj, hc, hk, beq_self_eq_true, hok.1, hok.2, Bool.and_self, ↓reduceIte]
+  cases who <;> cases side <;> rfl
+
 end YuGiOh

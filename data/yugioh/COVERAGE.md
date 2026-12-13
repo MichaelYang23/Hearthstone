@@ -2,7 +2,7 @@
 
 **由 `scripts/import_yugioh.py generate` 生成，请不要手动修改。**
 
-数据日期 2026-12-05。`YuGiOh/RealCards.lean` 收录了 1238 张卡，占全部 14470 张卡（同一张卡的不同密码算一张）的 8.6%。只收录模型能**精确**表示的卡：判断标准是英文效果文本，而不是人工挑选。
+数据日期 2026-12-05。`YuGiOh/RealCards.lean` 收录了 1246 张卡，占全部 14470 张卡（同一张卡的不同密码算一张）的 8.6%。只收录模型能**精确**表示的卡：判断标准是英文效果文本，而不是人工挑选。
 
 ## 收录的卡
 
@@ -10,10 +10,10 @@
 |---|---|---|---|
 | 通常怪兽 | 691 | 706 | 灵摆怪兽只收录没有灵摆效果的（刻度、发动到灵摆区和灵摆召唤建模了，灵摆效果还没有） |
 | 仪式怪兽 | 15 | 161 | 没有效果的：效果文本只是「可以用……仪式召唤」「只能用仪式魔法卡……仪式召唤」这样的提示 |
-| 效果怪兽 | 219 | 6353 | 效果文本的每一句都是贯穿 / 直接攻击 / 两次攻击 / 按张数上升攻击力 / 给场上的怪兽加减攻击力 / 不会被战斗破坏 / 不受战斗伤害 / 召唤规则的特殊召唤的固定写法，或者整段符合一个手坑、诱发效果、起动效果、诱发即时效果的模板（也可以是贯穿 / 直接攻击加上一个诱发效果） |
+| 效果怪兽 | 225 | 6353 | 效果文本的每一句都是贯穿 / 直接攻击 / 两次攻击 / 按张数上升攻击力 / 给场上的怪兽加减攻击力 / 不会被战斗破坏 / 不受战斗伤害 / 召唤规则的特殊召唤的固定写法，或者整段符合一个手坑、诱发效果、起动效果、诱发即时效果的模板（也可以是贯穿 / 直接攻击加上一个诱发效果） |
 | 额外卡组的怪兽 | 76 | 2224 | 不含灵摆怪兽；第一行的素材符合一个模板（融合：卡名、系列、种族、属性、攻击力 / 守备力的上限、通常怪兽；同调：1 只调整 + 1 只（以上）调整以外的怪兽；超量：同样等级的怪兽 n 只（以上）；连接：怪兽 n 只（以上）），其余的部分和效果怪兽的条件一样 |
-| 魔法卡 | 169 | 2921 | 通常、速攻、永续、装备、场地、仪式魔法：效果文本整段符合一个模板（仪式魔法：仪式召唤收录了的仪式怪兽，或者某个属性的任意仪式怪兽） |
-| 陷阱卡 | 68 | 2105 | 通常、反击、永续陷阱：效果文本整段符合一个模板 |
+| 魔法卡 | 170 | 2921 | 通常、速攻、永续、装备、场地、仪式魔法：效果文本整段符合一个模板（仪式魔法：仪式召唤收录了的仪式怪兽，或者某个属性的任意仪式怪兽） |
+| 陷阱卡 | 69 | 2105 | 通常、反击、永续陷阱：效果文本整段符合一个模板 |
 
 ### 仪式怪兽
 
@@ -113,6 +113,7 @@
 | 诡术师 | The Tricky | 5 | 2000 / 1200 | 召唤规则的特殊召唤（丢弃 1 张手卡） |
 | 双头猛兽 | Twinheaded Beast | 6 | 1700 / 1900 | 两次攻击 |
 | 天空骑士 珀耳修斯 | Airknight Parshath | 5 | 1900 / 1400 | 贯穿 |
+| 黑羽-极北之布利扎德 | Blackwing - Blizzard the Far North | 2 | 1300 / 0 | 不能特殊召唤 |
 | 电气眼镜王蛇 | Wattcobra | 4 | 1000 / 500 | 直接攻击 |
 
 ### 手坑
@@ -162,6 +163,7 @@
 | 机关傀儡-小矮蛋 | Gimmick Puppet Humpty Dumpty | 4 | 0 / 100 | 通常召唤、特殊召唤成功时 | `.summonCard .hand { series := some "Gimmick Puppet" } none` | 是 | 按卡名 | 是 |
 | 遗式深渊鲛 | Gishki Abyss | 2 | 800 / 500 | 召唤·反转召唤·特殊召唤成功时 | `.search { series := some "Gishki", maxDef := some 1000, except := ["遗式深渊鲛"] } false` | 是 |  | 是 |
 | 遗式术师·艾莉娅儿 | Gishki Ariel | 4 | 1000 / 1800 | 反转 | `.search { series := some "Gishki" } false` | 是 |  |  |
+| 遗式兽 | Gishki Beast | 4 | 1500 / 1300 | 通常召唤成功时 | `.reborn { series := some "Gishki", maxLevel := 4 } true` | 是 |  | 是 |
 | 蟑螂宝宝 | Gokipon | 2 | 800 / 800 | 被战斗破坏送去墓地时 | `.search { races := [.insect], maxAtk := some 1500 } false` | 是 |  | 是 |
 | 地帝 格兰玛格 | Granmarg the Rock Monarch | 6 | 2400 / 1000 | 通常召唤成功时 | `.destroyCard { faceUp := false }` |  |  |  |
 | 墓场蠕动者 | Grave Squirmer | 1 | 0 / 0 | 被战斗破坏送去墓地时 | `.destroyCard {}` |  |  |  |
@@ -171,12 +173,14 @@
 | 绿色零件 | Green Gadget | 4 | 1400 / 600 | 通常召唤、特殊召唤成功时 | `.search { name := some "红色零件" } false` | 是 |  | 是 |
 | 玄武召唤士 | Green Turtle Summoner | 3 | 400 / 1500 | 反转 | `.destroyMonster { side := some .opp, faceDown := true }` |  |  |  |
 | 游击风筝 | Guerilla Kite | 4 | 1600 / 200 | 从场上送去墓地时 | `.damage 500 0` |  | 按卡名 |  |
+| 天轮之葬送士 | Guiding Light | 1 | 0 / 0 | 通常召唤成功时 | `.reborn { attrs := [.light], minLevel := 1, maxLevel := 1 } false` | 是 |  | 是 |
 | 共鸣虫 | Howling Insect | 3 | 1200 / 1300 | 被战斗破坏送去墓地时 | `.summonCard .deck { races := [.insect], maxAtk := some 1500 } none` | 是 |  | 是 |
 | 魔装战士 水龟 | Hydrotortoise, the Empowered Warrior | 3 | 1400 / 900 | 反转 | `.destroyCard { monsters := false, side := some .opp }` |  |  |  |
 | 古代鲨 超巨齿鲨 | Hyper-Ancient Shark Megalodon | 8 | 2900 / 1300 | 给与对方战斗伤害时 | `.destroyMonster { side := some .opp, faceDown := true }` | 是 |  | 是 |
 | 虹蜥 | Ipiria | 2 | 500 / 500 | 召唤·反转召唤·特殊召唤成功时 | `.draw 1` |  | 按卡名 |  |
 | 名工 虎铁 | Iron Blacksmith Kotetsu | 2 | 500 / 500 | 反转 | `.search { sort := .spell (some .equip) } false` |  |  |  |
 | 调试瓢虫女郎 | Lady Debug | 4 | 1700 / 1400 | 通常召唤、特殊召唤成功时 | `.search { races := [.cyberse], maxLevel := 3 } false` | 是 | 按卡名 |  |
+| 食恶餐刀鬼 | Malicevorous Knife | 2 | 600 / 100 | 通常召唤成功时 | `.reborn { series := some "Malicevorous", except := ["食恶餐刀鬼"] } false` | 是 |  | 是 |
 | 食人虫 | Man-Eater Bug | 2 | 450 / 600 | 反转 | `.destroyMonster { faceDown := true }` |  |  |  |
 | 假面龙 | Masked Dragon | 3 | 1400 / 1100 | 被战斗破坏送去墓地时 | `.summonCard .deck { races := [.dragon], maxAtk := some 1500 } none` | 是 |  | 是 |
 | 假面魔道士 | Masked Sorcerer | 4 | 900 / 1400 | 给与对方战斗伤害时 | `.draw 1` |  |  |  |
@@ -211,7 +215,9 @@
 | 骸骨天使 | Skelengel | 2 | 900 / 400 | 反转 | `.draw 1` |  |  |  |
 | 嗅探龙 | Sniffer Dragon | 2 | 800 / 400 | 通常召唤、特殊召唤成功时 | `.search { name := some "嗅探龙" } false` | 是 | 按卡名 |  |
 | 雪人食人怪 | Snowman Eater | 3 | 0 / 1900 | 反转 | `.destroyCard { spellTraps := false, faceDown := false }` |  |  |  |
+| 疾行机人 双球悠悠 | Speedroid Double Yoyo | 4 | 1400 / 1400 | 通常召唤成功时 | `.reborn { series := some "Speedroid", maxLevel := 3 } false` | 是 |  | 是 |
 | 光天使 天翼 | Star Seraph Scout | 4 | 1200 / 1800 | 通常召唤成功时 | `.summonCard .hand { series := some "Star Seraph" } none` | 是 |  | 是 |
+| 极星灵 暗精灵 | Svartalf of the Nordic Alfar | 5 | 1400 / 1600 | 通常召唤成功时 | `.recover { series := some "Nordic" }` | 是 |  | 是 |
 | 奴隶猿 | Test Ape | 2 | 700 / 300 | 被战斗破坏送去墓地时 | `.summonCard .deck { series := some "Gladiator Beast", maxLevel := 4 } none` | 是 |  | 是 |
 | 恶魔烹调师 | The Bistro Butcher | 4 | 1800 / 1000 | 给与对方战斗伤害时 | `.draws 0 2` |  |  |  |
 | 铁皮金鱼 | Tin Goldfish | 4 | 800 / 2000 | 通常召唤成功时 | `.summonCard .hand { minLevel := 4, maxLevel := 4 } none` | 是 |  | 是 |
@@ -231,6 +237,7 @@
 | 黄色零件 | Yellow Gadget | 4 | 1200 / 1200 | 通常召唤、特殊召唤成功时 | `.search { name := some "绿色零件" } false` | 是 |  | 是 |
 | 雷帝 扎博尔格 | Zaborg the Thunder Monarch | 5 | 2400 / 1000 | 通常召唤成功时 | `.destroyMonster { faceDown := true }` |  |  |  |
 | 天空骑士 珀耳修斯 | Airknight Parshath | 5 | 1900 / 1400 | 给与对方战斗伤害时 | `.draw 1` |  |  |  |
+| 黑羽-极北之布利扎德 | Blackwing - Blizzard the Far North | 2 | 1300 / 0 | 通常召唤成功时 | `.reborn { series := some "Blackwing", maxLevel := 4 } true` | 是 |  | 是 |
 | 电气眼镜王蛇 | Wattcobra | 4 | 1000 / 500 | 直接攻击给与对方战斗伤害时 | `.search { series := some "Watt" } false` |  |  |  |
 
 ### 起动效果怪兽
@@ -520,6 +527,7 @@
 | 『守备』封禁 | Stop Defense | 通常魔法 | `.toAttack` |  |  |  |  |  |
 | 迷途的羔羊 | Stray Lambs | 通常魔法 | `.tokens { name := "羔羊衍生物", level := 1, atk := 0, dfn := 0, race := .beast, attr := .earth } 2` |  |  |  |  | 不能特殊召唤（除了这张卡的效果以外）、不能召唤·反转召唤（可以盖放） |
 | 召唤师的技艺 | Summoner's Art | 通常魔法 | `.search { minLevel := 5, normal := true } false false` |  |  |  |  |  |
+| 浮上 | Surface | 通常魔法 | `.reborn true { races := [.fish, .seaSerpent, .aqua], maxLevel := 3 } true` |  |  |  |  |  |
 | 回忆的秋千 | Swing of Memories | 通常魔法 | `.reborn true { normal := true }` |  |  |  |  |  |
 | 暗之破神剑 | Sword of Dark Destruction | 装备魔法 | `.attach { attrs := [.dark] }` |  | `.stats {} 400 0 0 200` |  |  |  |
 | 星球改造 | Terraforming | 通常魔法 | `.search { sort := .spell (some .field) } false false` |  |  |  |  |  |
@@ -550,6 +558,7 @@
 
 | 卡名 | 英文名 | 种类 | 时点 | `Effect` | 代价 | 持续效果 | 1 回合 1 张 | 发动条件 | 发动的回合 |
 |---|---|---|---|---|---|---|---|---|---|
+| 战线复归 | Back to the Front | 通常陷阱 | 没有条件 | `.reborn true {} true` |  |  |  |  |  |
 | 竹头木屑 | Bamboo Scrap | 通常陷阱 | 没有条件 | `.tokens { name := "植物衍生物", level := 1, atk := 800, dfn := 500, race := .plant, attr := .earth } 2 true` | `.tribute 1 { races := [.plant], faceDown := true }` |  |  |  |  |
 | 升天之黑角笛 | Black Horn of Heaven | 反击陷阱 | 对方只把 1 只怪兽特殊召唤之际 | `.negateSummon {} .destroy` |  |  |  |  |  |
 | 活死人的呼声 | Call of the Haunted | 永续陷阱 | 没有条件 | `.reborn true` |  |  |  |  |  |
@@ -625,9 +634,9 @@
 
 | 缺少的机制 | 涉及的卡 |
 |---|---|
-| 其他通常魔法、速攻魔法、通常陷阱、反击陷阱的效果（召唤无效的其他写法、回到手卡、表示形式变更的其他写法、其他代价……） | 3040 张 |
+| 其他通常魔法、速攻魔法、通常陷阱、反击陷阱的效果（召唤无效的其他写法、回到手卡、表示形式变更的其他写法、其他代价……） | 3038 张 |
 | 留在场上的卡的其他持续效果（永续、装备、场地魔法，永续陷阱） | 1684 张 |
 | 额外卡组的怪兽的其他素材写法（「卡名不同的怪兽」「包含……的怪兽」「效果怪兽」……）、其他效果（召唤条件、取除超量素材之后的其他效果、看连接标记的效果……） | 2148 张 |
 | 有效果的仪式怪兽，其他仪式魔法（别的写法、仪式召唤收录不了的怪兽、解放墓地的怪兽……） | 211 张 |
 | 灵摆效果（灵摆区的卡的效果；没有灵摆效果的灵摆怪兽已经收录） | 388 张 |
-| 其他效果怪兽的效果（其他诱发效果、起动效果、诱发即时效果、永续效果……） | 6132 张 |
+| 其他效果怪兽的效果（其他诱发效果、起动效果、诱发即时效果、永续效果……） | 6125 张 |

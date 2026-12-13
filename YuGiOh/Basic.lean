@@ -110,7 +110,8 @@
   （`SummonFrom.handOrGrave`，黑魔术的帷幕、加把劲枪兵）还可以选自己墓地的怪兽（连接怪兽要选格子，这里不能选）；
   「从卡组或墓地」检索的效果（龙破坏之证）还可以把自己墓地的怪兽卡加入手卡（墓地的魔法陷阱卡不能选）。
   所以同一个连锁上先结算的效果拿走的卡、魔宫的贿赂让自己抽到的卡都不能再选，先结算的效果送去墓地的怪兽可以选。
-  从墓地特殊召唤的诱发效果只在通常召唤成功时诱发（`TrigAbility.ok`，见 `TurnBound.lean`）；
+  从墓地特殊召唤、以自己墓地的怪兽为对象加入手卡或者特殊召唤（`TrigEffect.recover`、`TrigEffect.reborn`：极星灵 暗精灵、
+  遗式兽）的诱发效果只在通常召唤成功时诱发（`TrigAbility.ok`，见 `TurnBound.lean`）；
   手坑的效果只能是不会让局面「变大」的效果（`CardKind.effect?`，见 `TurnBound.lean`）。
   选的卡要满足效果写的条件（`CardFilter`）：种族、属性、等级、攻击力、守备力、卡名、「通常怪兽」（古之规则、
   召唤师的技艺）、系列（E-紧急呼唤：「元素英雄」怪兽；卡通目录：「卡通」卡，包括魔法陷阱卡；
@@ -594,11 +595,13 @@ inductive Effect where
   （那时 `p` 不改变它的话什么都不做）。『攻击』封禁（对方表侧攻击表示的怪兽变成守备表示）、
   太阳之书（场上里侧表示的怪兽变成表侧攻击表示） -/
   | repos (mine opp : Bool) (p : PosMap)
-  /-- 以双方墓地（`own` 为真时只限自己墓地）1 只满足 `f` 的怪兽为对象，在自己场上特殊召唤（攻击表示）。
-  死者苏生；苏生纹章（「纹章兽」怪兽）、银龙的轰咆（龙族通常怪兽）只以自己墓地满足条件的怪兽为对象。
+  /-- 以双方墓地（`own` 为真时只限自己墓地）1 只满足 `f` 的怪兽为对象，在自己场上特殊召唤（攻击表示；
+  `dfn` 为真时表侧守备表示，连接怪兽不能这样特殊召唤，选不到）。
+  死者苏生；苏生纹章（「纹章兽」怪兽）、银龙的轰咆（龙族通常怪兽）只以自己墓地满足条件的怪兽为对象；
+  战线复归、浮上守备表示特殊召唤。
   留在场上的卡（活死人的呼声、过早的埋葬）之后和这只怪兽连在一起。
   这回合不能特殊召唤的话不能发动，发动之后才不能特殊召唤的话（连锁上后面的卡的誓约）结算时不特殊召唤 -/
-  | reborn (own : Bool) (f : CardFilter := {})
+  | reborn (own : Bool) (f : CardFilter := {}) (dfn : Bool := false)
   /-- 破坏自己（`mine`）和 / 或对方（`opp`）的魔法与陷阱区的全部卡。大风暴、鹰身女妖的羽毛扫。
   范围内没有卡时不能发动。 -/
   | destroySpellTraps (mine opp : Bool)
@@ -713,7 +716,7 @@ inductive Effect where
 以外都是。
 怪兽的诱发即时效果、起动效果只能是这样的效果 -/
 def Effect.safe : Effect → Bool
-  | .toFaceDown | .reborn _ _ | .recover _ | .negateSummon _ .hand => false
+  | .toFaceDown | .reborn .. | .recover _ | .negateSummon _ .hand => false
   | .summonCard src _ _ => !src.fromGrave
   | .search _ _ g => !g
   | .bounce f => !f.monsters && !f.faceUp
@@ -761,8 +764,8 @@ inductive TrigWhen where
   deriving Repr, DecidableEq
 
 /-- 怪兽的诱发效果、起动效果能做的事：`Effect` 的一部分。含义见 `TrigEffect.toEffect`。
-除了可以从墓地特殊召唤的 `summonCard`（迅捷河狸）以外，结算时都不会让局面「变大」（`TrigEffect.safe`，
-见 `TurnBound.lean`） -/
+除了可以从墓地特殊召唤的 `summonCard`（迅捷河狸）、以墓地的怪兽为对象的 `recover`、`reborn` 以外，
+结算时都不会让局面「变大」（`TrigEffect.safe`，见 `TurnBound.lean`） -/
 inductive TrigEffect where
   | draw (n : Nat)
   | gainLP (n : Nat)
@@ -789,6 +792,11 @@ inductive TrigEffect where
   | tally (n : Nat) (t : Tally) (gain : Bool := false)
   /-- 自己抽 `mine` 张，对方抽 `opp` 张（`Effect.draws`）。恶魔烹调师（对方抽 2 张） -/
   | draws (mine opp : Nat)
+  /-- 以自己墓地 1 只满足 `f` 的怪兽为对象，加入手卡（`Effect.recover`，只能选怪兽卡）。极星灵 暗精灵 -/
+  | recover (f : CardFilter)
+  /-- 以自己墓地 1 只满足 `f` 的怪兽为对象，特殊召唤（`Effect.reborn`；`dfn` 为真时表侧守备表示）。
+  食恶餐刀鬼、天轮之葬送士、遗式兽（守备表示） -/
+  | reborn (f : CardFilter) (dfn : Bool)
   deriving Repr, DecidableEq
 
 def TrigEffect.toEffect : TrigEffect → Effect
@@ -807,11 +815,15 @@ def TrigEffect.toEffect : TrigEffect → Effect
   | .handReset n => .handReset n
   | .tally n t g => .tally n t g
   | .draws a b => .draws a b 0
+  | .recover f => .recover { f with sort := .monster }
+  | .reborn f d => .reborn true f d
 
-/-- 结算时不会让局面「变大」的诱发效果（和 `Effect.safe` 一样）：除了可以从墓地特殊召唤的以外都是。
+/-- 结算时不会让局面「变大」的诱发效果（和 `Effect.safe` 一样）：除了可以从墓地特殊召唤的、以墓地的怪兽为对象
+加入手卡或者特殊召唤的以外都是。
 不是这样的诱发效果只在通常召唤成功时诱发（`TrigAbility.ok`），起动效果不能是这样的效果（`IgnAbility.ok`） -/
 def TrigEffect.safe : TrigEffect → Bool
   | .summonCard src _ _ => !src.fromGrave
+  | .recover _ | .reborn _ _ => false
   | _ => true
 
 /-- 怪兽的诱发效果 -/

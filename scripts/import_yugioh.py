@@ -449,7 +449,7 @@ KEYWORD_SENTENCES = {
     "You take no Battle Damage from battles involving this card.": "noBattleDamage",
 }
 KEYWORD_ZH = {"piercing": "贯穿", "directAttack": "直接攻击", "doubleAttack": "两次攻击",
-              "noBattleDamage": "这张卡进行的战斗中自己不受战斗伤害"}
+              "noBattleDamage": "这张卡进行的战斗中自己不受战斗伤害", "noSpecial": "不能特殊召唤"}
 
 # Normal and Quick-Play Spells qualify only if their whole English text matches one of these
 # templates; the second item gives the `Effect` (see YuGiOh/Basic.lean).
@@ -597,7 +597,7 @@ RACE_LEAN = {
 ATTR_LEAN = {"DARK": "dark", "DIVINE": "divine", "EARTH": "earth", "FIRE": "fire", "LIGHT": "light",
              "WATER": "water", "WIND": "wind"}
 RACE_RE = "(?:" + "|".join(re.escape(r) for r in sorted(RACE_LEAN, key=len, reverse=True)) + ")"
-RACES_RE = rf"{RACE_RE}(?:-Type)?(?:(?:, and |, | and ){RACE_RE}(?:-Type)?)*"
+RACES_RE = rf"{RACE_RE}(?:-Type)?(?:(?:, and |, or |, | and | or ){RACE_RE}(?:-Type)?)*"
 ATTR_RE = "(?:" + "|".join(ATTR_LEAN) + ")"
 
 
@@ -928,14 +928,18 @@ SPELL_TEMPLATES += [
 ]
 # "Target 1 ... monster in your GY; Special Summon it." (`Effect.reborn` with a `CardFilter`, own GY only): Heraldry
 # Reborn, Silver's Cry, Red-Eyes Spirit. Swing of Memories and Return of the Six Samurai destroy it during the End
-# Phase, after the turn the model covers.
+# Phase, after the turn the model covers. "in (face-up) Defense Position" (`dfn`, POS_FACEUP_DEFENSE; a Link Monster
+# cannot be picked): Back to the Front, Surface.
 REBORN = (rf"Target 1 {SPELL_LEVEL}{SPELL_WHO} in your (?:GY|Graveyard); Special Summon (?:it|that target)"
+          r"(?P<dfn> in (?:face-up )?Defense Position)?"
           r"(?:, but destroy it during the End Phase of this turn)?\.(?: Destroy it during the End Phase of this turn\.)?")
 
 
 def reborn_effect(m: re.Match) -> str:
     """The `Effect.reborn` of a spell or trap matched with REBORN."""
     f = spell_filter(m)
+    if m["dfn"]:
+        return f".reborn true {f} true"
     return ".reborn true" if f == "{}" else f".reborn true {f}"
 
 
@@ -1471,6 +1475,22 @@ MONSTER_TRIGGER_TEMPLATES = [
      r"(?:GY|Graveyard)(?: in face-up (Defense) Position)?\.",
      lambda m: trig("(.summoned false)", f".summonCard {GRAVE_SRC[m[2]]} {name_filter(m[1])} {summon_pos(m[3])}",
                     optional=True, can_miss=True)),
+    # Targeting a monster in your own GY (`TrigEffect.recover`, `TrigEffect.reborn`; EFFECT_FLAG_CARD_TARGET, the target
+    # is chosen on activation): add it to the hand (Svartalf of the Nordic Alfar) or Special Summon it, "in (face-up)
+    # Defense Position" (`dfn`: Gishki Beast, Blackwing - Blizzard the Far North) or in either position (POS_FACEUP:
+    # Malicevorous Knife, Guiding Light, Speedroid Double Yoyo). Only "When this card is Normal Summoned"
+    # (`TrigAbility.ok`: the Normal Summon of the turn pays for the GY card). Revivals that negate the effects, fix the
+    # Attack Position or destroy the monster later are left out (the sentence goes on).
+    (rf"When this card is Normal Summoned: You can target 1 (?:Level (\d+)( or lower)? )?{MON_WHO}monster in your "
+     rf"(?:GY|Graveyard){EXCEPT}; add (?:it|that target) to your hand\.",
+     lambda m: trig("(.summoned false)", f".recover {card_filter(m[3], **level_upto(m[1], m[2]), **excepts(m))}",
+                    optional=True, can_miss=True)),
+    (rf"When this card is Normal Summoned: You can target 1 (?:Level (\d+)( or lower)? )?{MON_WHO}monster in your "
+     rf"(?:GY|Graveyard){EXCEPT}; Special Summon (?:it|that target|that monster)"
+     r"(?P<dfn> in (?:face-up )?Defense Position)?\.",
+     lambda m: trig("(.summoned false)",
+                    f".reborn {card_filter(m[3], **level_upto(m[1], m[2]), **excepts(m))} "
+                    f"{'true' if m['dfn'] else 'false'}", optional=True, can_miss=True)),
     # Destroying a target: FLIP (Hydrotortoise), "If this card is flipped face-up" (Snowman Eater; the model does not
     # tell it from a FLIP effect), destroyed by battle (Newdoria, Grave Squirmer), and "If this card is Tribute
     # Summoned" (Zaborg the Thunder Monarch, Granmarg the Rock Monarch): a Normal Summon of a Level 5 or higher
@@ -2202,6 +2222,12 @@ def classify_monster(c: dict) -> tuple[list[str], tuple[str, str] | None, dict |
             t = match_template(MONSTER_TRIGGER_TEMPLATES, " ".join(sents[k:])) if all(kws) else None
             if t and t["when"].startswith("(.battleDamage") and "doubleAttack" not in kws and not t.get("tribute"):
                 return kws, None, dict(t, once=hard), None, None
+        # "Cannot be Special Summoned." before a trigger (`MonsterSpec.noSpecial`, EFFECT_SPSUMMON_CONDITION with
+        # aux.FALSE): Blackwing - Blizzard the Far North.
+        if len(sents) > 1 and sents[0] == "Cannot be Special Summoned.":
+            t = match_template(MONSTER_TRIGGER_TEMPLATES, " ".join(sents[1:]))
+            if t and not t.get("tribute"):
+                return ["noSpecial"], None, dict(t, once=hard), None, None
         if "Flip" in tl:
             return None
         hand = match_template(HAND_TRAP_TEMPLATES, text)
@@ -2662,7 +2688,8 @@ def ability_flags(c: dict, r: tuple) -> str:
 def ability_doc(c: dict, r: tuple) -> str:
     kws, ht, tr, ig, qk = r
     if kws:
-        return " · " + "、".join(keyword_zh(k) for k in kws)
+        return " · " + "、".join(keyword_zh(k) for k in kws) + \
+            (" · 诱发效果（" + TRIG_WHEN_ZH[tr["when"]] + "）" if tr else "")
     if ht:
         return " · 手坑"
     if tr:

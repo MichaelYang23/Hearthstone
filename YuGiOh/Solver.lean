@@ -73,7 +73,8 @@ def IgnCost.choices (c : IgnCost) (i n nm nh : Nat) : List (List Nat) :=
 
 /-- 取对象的效果 -/
 def TrigEffect.targeted : TrigEffect → Bool
-  | .destroyMonster _ | .destroySpellTrap | .destroyCard _ _ | .banishGrave _ | .control _ | .repos .. => true
+  | .destroyMonster _ | .destroySpellTrap | .destroyCard _ _ | .banishGrave _ | .control _ | .repos ..
+  | .recover _ | .reborn _ _ => true
   | _ => false
 
 def IgnEffect.targeted : IgnEffect → Bool
@@ -81,7 +82,7 @@ def IgnEffect.targeted : IgnEffect → Bool
   | .halfTributeAtk => false
 
 def Effect.targeted : Effect → Bool
-  | .pump _ | .toFaceDown | .toAttack | .reborn _ _ | .removeSpellTrap _ | .attach _ | .destroyMonster _
+  | .pump _ | .toFaceDown | .toAttack | .reborn .. | .removeSpellTrap _ | .attach _ | .destroyMonster _
   | .destroyCard _ _ | .recover _ | .banishGrave _ | .bounce _ | .control _ _ | .repos .. => true
   | _ => false
 

@@ -51,6 +51,10 @@ import YuGiOh.Basic
   （额外卡组召唤、手卡特殊召唤、灵摆召唤）召唤成功时（`State.finishSummon`，不能被无效的话马上）加进 `pending`；
   效果的特殊召唤（苏生、从手卡·卡组·墓地特殊召唤、融合召唤、仪式召唤）结算时加进 `pending`，之后连锁接着结算的话，
   「……时，可以……」的就错过时点。
+* 苏生（`Effect.reborn own f dfn`）`dfn` 为真时表侧守备表示特殊召唤（战线复归、浮上、遗式兽），
+  连接怪兽不能守备表示，选不到（`State.refFor`）；「这张卡召唤成功时，以自己墓地的怪兽为对象」加入手卡或者
+  特殊召唤的诱发效果（`TrigEffect.recover`、`TrigEffect.reborn`）发动时选对象（`.trigger i (some (.grave .mine j))`），
+  和魔法陷阱卡的 `Effect.recover`、`Effect.reborn` 一样结算。
 -/
 
 namespace YuGiOh
@@ -182,7 +186,7 @@ def SetCard.attachedTo (ids : List Nat) (c : SetCard) : Bool :=
 /-- 和连着的怪兽同生共死的卡（活死人的呼声、过早的埋葬）：这张卡离场时，那只怪兽被破坏 -/
 def SetCard.binds (c : SetCard) : Bool :=
   match c.card.kind.effect? with
-  | some (.reborn _ _) => true
+  | some (.reborn ..) => true
   | _ => false
 
 /-- 双方魔法与陷阱区里满足 `pred` 的卡送去墓地（连着的怪兽离场了） -/
@@ -743,7 +747,7 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
     let s := if mine then s.reposAll p who else s
     if opp then s.reposAll p foe else s
   | .repos _ _ p, some (.monster id) => (s.reposAt p .mine id).reposAt p .opp id
-  | .reborn _ _, some (.grave side i c z) =>
+  | .reborn _ _ dfn, some (.grave side i c z) =>
     -- 发动之后先结算的环让墓地的卡离开了的话，对象的位置变了（`graveIdx`）
     match graveIdx side s.graveOut i with
     | some i =>
@@ -752,7 +756,7 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
         if c' == c && placeOk who (s.player who).monsters (s.player who.other).monsters c.isLink false z &&
             (s.player who).maySpecial c .effect then
           let m : Monster := { id := s.nextId, name := c.name, spec, series := c.series, summoned := true,
-                               foreign := side != who, zone := z }
+                               foreign := side != who, zone := z, pos := if dfn then .defense else .attack }
           (({ (s.modifyPlayer side fun p => { p with grave := p.grave.eraseIdx i }).modifyPlayer who
               fun p => { p with monsters := p.monsters ++ [m], specials := p.specials ++ [⟨m.toCard, .effect⟩] }
             with nextId := s.nextId + 1 } : State).noteGrave side [i]).addPending (m.fires who .specialSummon)
@@ -1119,7 +1123,7 @@ def State.attachTo (t s : State) (l : Link) : Option (Option Nat) :=
         | some m => f.matches l.who .opp m
         | none => false
     if ok then some (some id) else none
-  | .reborn _ _, _ =>
+  | .reborn .., _ =>
     -- 特殊召唤成功的话，新的怪兽的编号是 `s.nextId`。没有特殊召唤（对象已经不在墓地了，比如被 D.D.乌鸦除外）的话，
     -- 永续陷阱（活死人的呼声）不连着怪兽留在场上，装备魔法（过早的埋葬）送去墓地
     if s.nextId < t.nextId && t.hasMonster s.nextId then some (some s.nextId)
@@ -1631,10 +1635,11 @@ def State.refFor (s : State) (who : Side) : Effect → Option Target → Option 
     match (s.player side).monsters[i]? with
     | some m => if (if side == who then mine else opp) && p.moves m then some (some (.monster m.id)) else none
     | none => none
-  | .reborn own f, some (.grave side i z) =>
+  | .reborn own f dfn, some (.grave side i z) =>
     match (s.player side).grave[i]? with
     | some c =>
-      if (!own || side == who) && f.matches c && c.canSpecial &&
+      -- 连接怪兽不能守备表示特殊召唤
+      if (!own || side == who) && f.matches c && c.canSpecial && (!dfn || !c.isLink) &&
           placeOk who (s.player who).monsters (s.player who.other).monsters c.isLink false z &&
           (s.player who).maySpecial c .effect then
         some (some (.grave side i c z))
