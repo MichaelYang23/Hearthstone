@@ -1399,6 +1399,41 @@ theorem State.toFaceDown_core (s : State) (id : Nat) (f : Monster → Monster) (
   refine State.core_removeSpellTraps (State.core_removeSpellTraps ?_)
   omega
 
+/-- 拿走列表里的怪兽 `m`（和编号与它相同的）之后，潜力至少少了 `m` 的潜力 -/
+theorem potential_filter_id {m : Monster} {l : List Monster} (hm : m ∈ l) :
+    potential (l.filter (·.id != m.id)) + m.pot ≤ potential l := by
+  induction l with
+  | nil => simp at hm
+  | cons x xs ih =>
+    have hle := potential_filter_le xs (·.id != m.id)
+    by_cases hx : x.id = m.id
+    · have hf : (x :: xs).filter (·.id != m.id) = xs.filter (·.id != m.id) := by
+        simp [hx]
+      rw [hf, potential_cons]
+      rcases List.mem_cons.1 hm with h | h
+      · subst h; omega
+      · have := ih h; omega
+    · have hf : (x :: xs).filter (·.id != m.id) = x :: xs.filter (·.id != m.id) := by
+        simp [hx]
+      rw [hf, potential_cons, potential_cons]
+      rcases List.mem_cons.1 hm with h | h
+      · subst h; exact absurd rfl hx
+      · have := ih h; omega
+
+/-- 控制权转移不改变怪兽的潜力 -/
+theorem Monster.taken_pot (m : Monster) (z : Zone) : (m.taken z).pot = m.pot := by
+  simp [Monster.taken, Monster.pot, Monster.reserve, Monster.onceReserve]
+
+/-- 得到对方场上的怪兽的控制权：潜力不分是哪一方的，预算不会增加 -/
+theorem State.takeMonster_core (s : State) (who : Side) (m : Monster) (z : Zone)
+    (hm : m ∈ (s.player who.other).monsters) : (s.takeMonster who m z).core ≤ s.core := by
+  have h1 := potential_filter_id hm
+  have h2 := Monster.taken_pot m z
+  have h3 : potential [] = 0 := rfl
+  cases who <;>
+    simp_all [State.takeMonster, State.core, State.modifyPlayer, State.player, Player.weight, potential_append,
+      Side.other, State.battleBudget, potential_cons] <;> omega
+
 set_option maxHeartbeats 4000000 in
 /-- 「安全」的效果（`Effect.safe`）结算时预算不会增加 -/
 theorem State.resolveSafe_core (s : State) (who : Side) (e : Effect) (r : Option Ref) (he : e.safe = true) :
@@ -1482,6 +1517,22 @@ theorem State.resolveSafe_core (s : State) (who : Side) (e : Effect) (r : Option
     have := State.bounce_core s who f r
     rw [Effect.growth_of_safe he] at this
     exact this
+  | control f nd =>
+    cases r with
+    | none => simp only [State.resolve]; exact Nat.le_refl _
+    | some x =>
+      cases x with
+      | take id z =>
+        simp only [State.resolve]
+        split
+        · rename_i m hm
+          split
+          · split
+            · exact State.takeMonster_core s who m z (List.mem_of_find?_eq_some hm)
+            · core_le
+          · exact Nat.le_refl _
+        · exact Nat.le_refl _
+      | _ => simp only [State.resolve]; exact Nat.le_refl _
   | _ =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       core_le

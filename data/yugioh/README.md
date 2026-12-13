@@ -110,6 +110,14 @@ Level 8 or higher monster you control; 」），后面剩下的部分是没有�
 代价记为 `.tribute 只数 条件`：没写「face-up」的话里侧表示的怪兽也可以解放（`faceDown := true`；和 ygopro 一样，
 里侧表示的怪兽也看种族、属性）。火灵术-「红」的「inflict damage to your opponent equal to that monster's original ATK」
 记为 `.tribute 1 { attrs := [.fire], faceDown := true } true`：伤害是解放的怪兽原本的攻击力。后面的效果有对象的不收录。
+「Target 1 monster your opponent controls; take control of it until the End Phase.」（心变）这样以对方场上的怪兽为对象
+得到控制权的魔法卡记为 `.control 条件`：没写「face-up」的话里侧表示的怪兽也可以作为对象（`faceDown := true`）。洗脑的
+「Pay 800 LP, then target 1 face-up monster your opponent controls that can be Normal Summoned/Set; …」记为
+`.control {} true`（只能以不是额外卡组的怪兽为对象），代价是 `.payLP 800`。反转效果的「FLIP: Target 1 Fiend monster your
+opponent controls; take control of that target until the End Phase.」（恶魔驯服者）和旧的写法「FLIP: Take control of 1 face-up
+Dragon-Type monster on your opponent's side of the field until the end of the End Phase.」（龙骑手、幻惑之大花草）记为
+`TrigEffect.control 条件`，只能以表侧表示的怪兽为对象（ygopro 的脚本也是）。「until the End Phase」在建模的回合之外，
+这一回合里控制权不会回去。结算时自己的主要怪兽区放不下的话那只怪兽被破坏（ygopro 的 `get_control`）。
 开头的「If you control "Dark Magician": 」（自己场上有「黑魔术师」存在的场合才能发动）去掉之后剩下的部分符合模板的话收录，
 记为 `ifControl := some 条件`：引号后面没有「monster」的是卡名（千把刀、黑·魔·导、深红狱防术），有「monster」的是系列
 （我我我电击的「If you control a "Gagaga" monster: 」、地缚旋风、黑·魔·导·爆·裂·破），也可以是种族（难以接受的结果的

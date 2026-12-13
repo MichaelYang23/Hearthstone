@@ -56,6 +56,8 @@ def Target.toJson : Target → Json
   | .fusion i h f d z => Json.mkObj [("kind", "fusion"), ("idx", js i), ("hand", nats h), ("field", nats f),
       ("defense", js d), ("zone", Zone.toJson z)]
   | .refill gs us => Json.mkObj [("kind", "refill"), ("gy", nats gs), ("ups", nats us)]
+  | .take side i z => Json.mkObj [("kind", "take"), ("side", Side.toJson side), ("idx", js i),
+      ("zone", Zone.toJson z)]
 
 def optTarget : Option Target → Json
   | some t => Target.toJson t

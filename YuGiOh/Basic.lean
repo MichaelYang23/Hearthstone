@@ -197,6 +197,10 @@
   （这一阶段没有区分反转效果的效果）。以表侧表示（盖放）的卡为对象破坏的效果，结算时对象变成了里侧（表侧）表示的话
   一律不破坏；ygopro 的脚本里有的卡这样处理（地帝 格兰玛格、雪人食人怪），有的只看对象还在不在场上
   （终焉守护者 阿德琉斯），只有对象在连锁上被变成里侧表示时两者不一样。
+* 得到控制权（`Effect.control`）：「直到结束阶段」「直到下次的结束阶段」在建模的回合之外，相当于这回合一直是自己的。
+  放的位置在发动时就和对象一起选（真实游戏里结算时才选）；选的那一格结算时已经放不下的话那只怪兽破坏
+  （真实游戏里只在主要怪兽区满了时才破坏）。反转效果的对象也要自己的怪兽区放得下（ygopro 里怪兽效果不看这一点，
+  放不下的话结算时破坏）。
 -/
 
 namespace YuGiOh
@@ -506,6 +510,14 @@ inductive Effect where
   「送去墓地时」的效果不诱发。会让局面「变大」（`Effect.safe`、`Effect.growth`）：只能选盖放的魔法陷阱卡时安全，
   能选表侧表示的魔法陷阱卡时要有丢弃手卡的代价（`CardKind.effect?`） -/
   | bounce (f : FieldFilter)
+  /-- 以对方场上 1 只满足 `f` 的怪兽为对象（`summonable` 为真时只限可以通常召唤、盖放的怪兽：不是额外卡组的怪兽），
+  得到它的控制权，放在自己的 `zone`（发动时和对象一起选，`Target.take`；连接怪兽选主要怪兽区的一格，
+  其他怪兽是 `.main`）。心变、洗脑（支付 800 基本分，表侧表示的、可以通常召唤的怪兽）、恶魔驯服者（反转，恶魔族）。
+  「直到结束阶段」：模型只到这回合结束，控制权在这之前不会回去。
+  结算时对象已经不在对方场上、或者不再满足条件（比如变成了里侧表示）的话不处理；自己主要怪兽区放不下的话那只怪兽破坏
+  （ygopro 的 `get_control`）。控制权转移不是召唤，那只怪兽的攻击次数、表示形式、这回合召唤过没有都不变；
+  持有者不变（`Monster.foreign` 反过来），离场时回到持有者的墓地；装备在它身上的卡还连着它 -/
+  | control (f : MonsterFilter) (summonable : Bool := false)
   deriving Repr, DecidableEq
 
 /-- 结算时不会让局面「变大」的效果（见 `TurnBound.lean`）：除了把怪兽变回里侧表示（月之书：反转效果又能诱发了）、
@@ -556,6 +568,8 @@ inductive TrigEffect where
   | destroyCard (f : FieldFilter) (banish : Bool := false)
   /-- 以对方墓地 1 张满足 `f` 的卡为对象，除外（`Effect.banishGrave`）。卡片除外士 -/
   | banishGrave (f : CardFilter)
+  /-- 以对方场上满足 `f` 的 1 只怪兽为对象，得到控制权（`Effect.control`）。恶魔驯服者、龙骑手 -/
+  | control (f : MonsterFilter)
   deriving Repr, DecidableEq
 
 def TrigEffect.toEffect : TrigEffect → Effect
@@ -568,6 +582,7 @@ def TrigEffect.toEffect : TrigEffect → Effect
   | .search f l => .search f l false
   | .destroyCard f b => .destroyCard f b
   | .banishGrave f => .banishGrave f
+  | .control f => .control f
 
 /-- 结算时不会让局面「变大」的诱发效果（和 `Effect.safe` 一样）：除了可以从墓地特殊召唤的以外都是。
 不是这样的诱发效果只在通常召唤成功时诱发（`TrigAbility.ok`），起动效果不能是这样的效果（`IgnAbility.ok`） -/
@@ -963,6 +978,8 @@ inductive Ref where
   | gy (idx : Nat) (card : Card) (defense : Bool)
   /-- 金满之壶回到卡组的卡：自己墓地的第 `gy` 这几张和额外卡组里表侧表示的第 `ups` 这几张。结算时才选，选好之后马上处理 -/
   | refill (gy ups : List Nat)
+  /-- 得到编号为 `id` 的怪兽的控制权，放在 `zone`（`Effect.control`） -/
+  | take (id : Nat) (zone : Zone)
   deriving Repr, DecidableEq
 
 /-- 怪兽的哪一种效果。「这个卡名的效果 1 回合只能使用 1 次」按发动的一方、卡名和是哪一种效果记
@@ -1075,6 +1092,9 @@ inductive Target where
   /-- 金满之壶回到卡组的卡：自己墓地的第 `gy` 这几张和额外卡组里表侧表示的第 `ups` 这几张（编号从小到大）；
   只在结算时选卡用 -/
   | refill (gy ups : List Nat)
+  /-- `side` 一方怪兽区的第 `idx` 只怪兽，得到控制权之后放在自己的 `zone`（连接怪兽选主要怪兽区的一格 `.col c`，
+  其他怪兽是 `.main`；`Effect.control`） -/
+  | take (side : Side) (idx : Nat) (zone : Zone)
   deriving Repr, DecidableEq
 
 /-- 有优先权的一方的一个动作 -/
@@ -1279,6 +1299,14 @@ def Zone.isEmz : Zone → Bool
 /-- 从墓地特殊召唤卡 `c` 时可以选的位置：连接怪兽选主要怪兽区的一格，其他怪兽不选格子 -/
 def Card.graveZones (c : Card) : List Zone :=
   if c.isLink then (List.range maxMonsters).map Zone.col else [.main]
+
+/-- 得到怪兽 `m` 的控制权时可以放的位置：连接怪兽选主要怪兽区的一格，其他怪兽不选格子 -/
+def Monster.takeZones (m : Monster) : List Zone :=
+  if m.spec.isLink then (List.range maxMonsters).map Zone.col else [.main]
+
+/-- 控制权转移到对方之后的怪兽 `m`（放在 `z`）：持有者不变，所以「持有者是控制者的对手」反过来，超量素材也一样 -/
+def Monster.taken (m : Monster) (z : Zone) : Monster :=
+  { m with foreign := !m.foreign, zone := z, xyzMats := m.xyzMats.map fun x => (x.1, !x.2) }
 
 /-- 融合怪兽的素材有几个（其他卡是 0） -/
 def Card.fusionSlots (c : Card) : Nat :=

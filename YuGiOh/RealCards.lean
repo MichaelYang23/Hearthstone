@@ -11,11 +11,11 @@ import YuGiOh.Basic
 * 通常怪兽（灵摆怪兽只收录没有灵摆效果的）：691 张；
 * 效果只有贯穿、直接攻击、两次攻击、按对方场上·墓地的怪兽上升攻击力这几种能力的效果怪兽：21 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
 * 手坑（效果是从手卡丢弃发动的一个诱发即时效果）：3 张；
-* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：67 张（反转效果、召唤成功时、被战斗破坏时、从场上送去墓地时）；
+* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：70 张（反转效果、召唤成功时、被战斗破坏时、从场上送去墓地时）；
 * 效果是一个起动效果（`IgnAbility`）的效果怪兽：24 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……）；
 * 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：8 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
 * 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：72 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
-* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：134 张（通常、速攻、永续、装备、场地魔法）；
+* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：136 张（通常、速攻、永续、装备、场地魔法）；
 * 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：35 张（通常、反击、永续陷阱）。
 
 手坑、诱发效果、起动效果、诱发即时效果、魔法和陷阱要求英文效果文本**整段**符合一个模板（比如「Draw 2 cards.」）。
@@ -3171,6 +3171,14 @@ When this card is Normal Summoned: You can Special Summon 1 Level 2 or lower Nor
 def draconnet : Card :=
   { name := "网络小龙", kind := .monster { level := 3, atk := 1400, dfn := 1200, race := .cyberse, attr := .dark, trigger := some { when := (.summoned false), effect := .summonCard .handOrDeck { maxLevel := 2, normal := true } (some .defense), optional := true, canMiss := true } } }
 
+/-- 龙骑手（Dragon Manipulator）· 地属性 · 战士族 · 3 星 · 攻 700 / 守 800 · 效果怪兽 · 密码 63018132 · 诱发效果（反转）
+
+反转：在回合结束前得到对方场上的1只表侧表示存在的龙族怪兽。
+
+FLIP: Take control of 1 face-up Dragon-Type monster on your opponent's side of the field until the end of the End Phase. -/
+def dragonManipulator : Card :=
+  { name := "龙骑手", kind := .monster { level := 3, atk := 700, dfn := 800, race := .warrior, attr := .earth, trigger := some { when := .flip, effect := .control { races := [.dragon] } } } }
+
 /-- 进化虫·半甲齿龟（Evoltile Odonto）· 炎属性 · 爬虫类族 · 2 星 · 攻 500 / 守 1200 · 效果怪兽 · 密码 28877602 · 诱发效果（通常召唤成功时）
 
 这张卡召唤成功时，可以从手卡把1只名字带有「进化龙」的怪兽特殊召唤。
@@ -3436,6 +3444,14 @@ When this card is Normal Summoned, you can add 1 Level 1 "Genex" monster from yo
 def rGenexTurbo : Card :=
   { name := "真次世代涡轮人", kind := .monster { level := 4, atk := 1500, dfn := 1300, race := .machine, attr := .wind, trigger := some { when := (.summoned false), effect := .search { series := some "Genex", minLevel := 1, maxLevel := 1 } false, optional := true, canMiss := true } }, series := ["Genex", "R-Genex"] }
 
+/-- 幻惑之大花草（Rafflesia Seduction）· 地属性 · 植物族 · 2 星 · 攻 300 / 守 900 · 效果怪兽 · 密码 31440542 · 诱发效果（反转）
+
+反转：直到回合结束前，得到对方场上的1只表侧表示的怪兽的控制权。
+
+FLIP: Take control of 1 face-up monster on your opponent's side of the field until the end of this turn. -/
+def rafflesiaSeduction : Card :=
+  { name := "幻惑之大花草", kind := .monster { level := 2, atk := 300, dfn := 900, race := .plant, attr := .earth, trigger := some { when := .flip, effect := .control {} } } }
+
 /-- 三眼怪（Sangan）· 暗属性 · 恶魔族 · 3 星 · 攻 1000 / 守 600 · 效果怪兽 · 密码 26202165 · 诱发效果（从场上送去墓地时）
 
 这个卡名的效果1回合只能使用1次。
@@ -3444,6 +3460,15 @@ def rGenexTurbo : Card :=
 If this card is sent from the field to the GY: Add 1 monster with 1500 or less ATK from your Deck to your hand, but you cannot activate cards, or the effects of cards, with that name for the rest of this turn. You can only use this effect of "Sangan" once per turn. -/
 def sangan : Card :=
   { name := "三眼怪", kind := .monster { level := 3, atk := 1000, dfn := 600, race := .fiend, attr := .dark, trigger := some { when := .toGrave, effect := .search { maxAtk := some 1500 } true, once := true } } }
+
+/-- 恶魔驯服者（Shadow Tamer）· 地属性 · 战士族 · 3 星 · 攻 800 / 守 700 · 效果怪兽 · 密码 37620434 · 诱发效果（反转）
+
+反转：在回合结束前得到对方场上的1只表侧表示存在的恶魔族怪兽。
+
+(This card is always treated as an "Archfiend" card.)
+FLIP: Target 1 Fiend-Type monster your opponent controls; take control of that target until the End Phase. -/
+def shadowTamer : Card :=
+  { name := "恶魔驯服者", kind := .monster { level := 3, atk := 800, dfn := 700, race := .warrior, attr := .earth, trigger := some { when := .flip, effect := .control { races := [.fiend] } } }, series := ["Archfiend"] }
 
 /-- 紫炎的足轻（Shien's Footsoldier）· 地属性 · 战士族 · 2 星 · 攻 700 / 守 300 · 效果怪兽 · 密码 99675356 · 诱发效果（被战斗破坏送去墓地时）
 
@@ -4485,6 +4510,14 @@ A Spellcaster-Type monster equipped with this card increases its ATK and DEF by 
 def bookOfSecretArts : Card :=
   { name := "秘术之书", kind := .spell .equip (.attach { races := [.spellcaster] }) (auras := [.stats {} 300 0 300 0]), series := ["Type Booster"] }
 
+/-- 洗脑（Brain Control）· 通常魔法 · 密码 87910978
+
+①：支付800基本分，以对方场上1只可以通常召唤的表侧表示怪兽为对象才能发动。那只表侧表示怪兽的控制权直到结束阶段得到。
+
+Pay 800 LP, then target 1 face-up monster your opponent controls that can be Normal Summoned/Set; take control of that target until the End Phase. -/
+def brainControl : Card :=
+  { name := "洗脑", kind := .spell .normal (.control {} true) (cost := .payLP 800) }
+
 /-- 神之息吹（Breath of Light）· 通常魔法 · 密码 20101223
 
 场上表侧表示存在的岩石族怪兽全部破坏。
@@ -4516,6 +4549,14 @@ def burningSpear : Card :=
 Banish 1 "Blackwing" monster from your hand; draw 2 cards. You cannot Special Summon during the turn you activate this card. You can only activate 1 "Cards for Black Feathers" per turn. -/
 def cardsForBlackFeathers : Card :=
   { name := "黑羽之宝札", kind := .spell .normal (.draw 2) (cost := .banish 1 { series := some "Blackwing" }), series := ["Treasure Cards"], once := true, oath := { noSpecial := true } }
+
+/-- 心变（Change of Heart）· 通常魔法 · 密码 4031928
+
+①：以对方场上1只怪兽为对象才能发动。那只怪兽的控制权直到结束阶段得到。
+
+Target 1 monster your opponent controls; take control of it until the End Phase. -/
+def changeOfHeart : Card :=
+  { name := "心变", kind := .spell .normal (.control { faceDown := true }) }
 
 /-- 宇宙旋风（Cosmic Cyclone）· 速攻魔法 · 密码 8267140
 
@@ -6493,6 +6534,7 @@ def monsters : List Card := [
   deepSeaDiva,
   doomdogOcthros,
   draconnet,
+  dragonManipulator,
   evoltileOdonto,
   evoltileWestlo,
   flyingKamakiri1,
@@ -6526,7 +6568,9 @@ def monsters : List Card := [
   rGenexCrusher,
   rGenexMagma,
   rGenexTurbo,
+  rafflesiaSeduction,
   sangan,
+  shadowTamer,
   shiensFootsoldier,
   shiningAngel,
   snowmanEater,
@@ -6660,10 +6704,12 @@ def spells : List Card := [
   bonfire,
   bookOfMoon,
   bookOfSecretArts,
+  brainControl,
   breathOfLight,
   brokenBambooSword,
   burningSpear,
   cardsForBlackFeathers,
+  changeOfHeart,
   cosmicCyclone,
   cynetMining,
   darkBurningAttack,

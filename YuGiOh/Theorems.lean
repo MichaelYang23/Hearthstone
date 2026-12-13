@@ -155,6 +155,12 @@ import YuGiOh.TurnBound
   （`State.bounceMonster_staysOn`）；活死人的呼声自己回到手卡的话，它的怪兽被破坏（`State.bounceSpellTrap_binds`）。
   魔法与陷阱区的卡回到手卡（`State.bounceSpellTrap_hand`）。回到手卡会让局面「变大」：结算最多让预算增加
   `Effect.growth`（`State.bounce_core`：怪兽 26，表侧表示的魔法陷阱卡 30，盖放的卡 0）。
+* **得到控制权**（心变、洗脑、恶魔驯服者）：只能以对方场上满足条件、自己的怪兽区放得下的怪兽为对象
+  （`State.refFor_control`、`State.refFor_control_own`）。结算时它从对方的怪兽区移到自己的怪兽区（`State.resolve_control`），
+  不是召唤，编号、表示形式、攻击次数都不变，持有者不变（`Monster.taken_keeps`）；对象已经不在对方场上、不再满足条件的话
+  什么都不做（`State.resolve_control_gone`、`State.resolve_control_unmatched`），放不下的话那只怪兽破坏
+  （`State.resolve_control_full`）。装备在它身上的卡还连着它（`State.takeMonster_spellTraps`、`State.ZonesOk.takeMonster`）。
+  潜力不分是哪一方的，所以这是「安全」的效果（`Effect.control_safe`、`State.takeMonster_core`）。
 * **战斗伤害**（攻击力、守备力是伤害计算时的数值 `State.atkOf`、`State.defOf`，包括装备卡、场地魔法的修正，
   破坏之剑士这样按对方场上表侧表示的和墓地里的怪兽上升的攻击力（`State.atkOf_atkPer`）；
   攻击的怪兽的攻击力是 `State.battleAtk`，通常就是 `State.atkOf`：`State.battleAtk_eq`）：
@@ -540,6 +546,19 @@ theorem State.Frame.addSpecial {how : SpHow} {s t : State} {who : Side} {m : Mon
   · exact ⟨⟨rfl, Or.inl rfl, rfl, id, fun hf => fits_append_of_placeOk hok hf, id⟩, rfl, rfl, rfl, rfl, rfl⟩
   · exact ⟨⟨rfl, Or.inl rfl, rfl, id, id, fun hf => fits_append_of_placeOk hok hf⟩, rfl, rfl, rfl, rfl, rfl⟩
 
+/-- 得到对方场上的怪兽的控制权（自己的怪兽区放得下）：框架不变 -/
+theorem State.Frame.takeMonster {s : State} {who : Side} {m : Monster} {z : Zone} {os : List Monster}
+    (hok : placeOk who (s.player who).monsters os m.spec.isLink false z = true) :
+    s.Frame (s.takeMonster who m z) := by
+  have h1 : s.Frame (s.modifyPlayer who.other fun p => { p with monsters := p.monsters.filter (·.id != m.id) }) :=
+    State.Frame.modifyPlayer (fun p => ⟨rfl, id, List.Sublist.map _ (List.filter_sublist)⟩) (State.Frame.refl s)
+  unfold State.takeMonster
+  cases who
+  · exact h1.trans ⟨⟨rfl, Or.inl rfl, rfl, id, fun hf => fits_append_of_placeOk (m := m.taken z) hok hf, id⟩,
+      rfl, rfl, rfl, rfl, rfl⟩
+  · exact h1.trans ⟨⟨rfl, Or.inl rfl, rfl, id, id, fun hf => fits_append_of_placeOk (m := m.taken z) hok hf⟩,
+      rfl, rfl, rfl, rfl, rfl⟩
+
 /-- 死者苏生：放得下的话才特殊召唤 -/
 theorem State.Frame.reborn {how : SpHow} {s : State} {who side : Side} {i : Nat} {m : Monster} {os : List Monster}
     {link extra : Bool} (hok : placeOk who (s.player who).monsters os link extra m.zone = true) :
@@ -716,6 +735,21 @@ theorem State.resolve_frame (s : State) (who : Side) (e : Effect) (r : Option Re
     split
     · exact State.Frame.noteGrave (State.Frame.modifyPlayer (fun _ => ⟨rfl, id, List.Sublist.refl _⟩) (State.Frame.refl s))
     · frame_tac
+  | control f nd =>
+    cases r with
+    | none => simp only [State.resolve]; exact State.Frame.refl _
+    | some x =>
+      cases x with
+      | take id z =>
+        simp only [State.resolve]
+        split
+        · split
+          · split
+            · rename_i hok; exact State.Frame.takeMonster hok
+            · frame_tac
+          · frame_tac
+        · frame_tac
+      | _ => simp only [State.resolve]; exact State.Frame.refl _
   | bounce f =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       try frame_tac
@@ -5612,5 +5646,104 @@ theorem State.resolveBody_scale_negated {s : State} {neg : List Nat} {pos : Nat}
   simp only at hw hc
   subst hw hc
   simp [State.resolveBody, hn, State.skipLink, State.modifyPlayer]
+
+/-! ## 得到控制权 -/
+
+/-- **得到控制权的对象**（心变、洗脑、恶魔驯服者）：只能以对方场上满足条件的怪兽为对象（`summonable` 的话不能是额外卡组的
+怪兽），放的位置要在自己的怪兽区放得下（不是连接怪兽的话是 `.main`，连接怪兽是主要怪兽区空着的一格）；记住的是那只怪兽的编号 -/
+theorem State.refFor_control {s : State} {who side : Side} {f : MonsterFilter} {nd : Bool} {i : Nat} {z : Zone}
+    {r : Option Ref} (h : s.refFor who (.control f nd) (some (.take side i z)) = some r) :
+    ∃ m, (s.player side).monsters[i]? = some m ∧ side = who.other ∧ f.matches who side m = true ∧
+      (nd = true → m.spec.extra = none) ∧
+      placeOk who (s.player who).monsters (s.player side).monsters m.spec.isLink false z = true ∧
+      r = some (.take m.id z) := by
+  simp only [State.refFor] at h
+  split at h
+  · rename_i m hm
+    split at h
+    · rename_i hok
+      simp only [Bool.and_eq_true, beq_iff_eq] at hok
+      obtain ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩ := hok
+      refine ⟨m, hm, h1, h2, ?_, h4, (Option.some.inj h).symm⟩
+      intro hn
+      subst hn
+      simpa using h3
+    · contradiction
+  · contradiction
+
+/-- 不能以自己场上的怪兽为对象 -/
+theorem State.refFor_control_own (s : State) (who : Side) (f : MonsterFilter) (nd : Bool) (i : Nat) (z : Zone) :
+    s.refFor who (.control f nd) (some (.take who i z)) = none := by
+  cases h : s.refFor who (.control f nd) (some (.take who i z)) with
+  | none => rfl
+  | some r =>
+    obtain ⟨_, -, hs, -⟩ := State.refFor_control h
+    cases who <;> simp [Side.other] at hs
+
+/-- **得到控制权的结算**：对象还在对方场上、还满足条件、自己的怪兽区放得下的话，它从对方的怪兽区移到自己的怪兽区最后
+（编号不变，`Monster.taken`） -/
+theorem State.resolve_control {s : State} {who : Side} {f : MonsterFilter} {nd : Bool} {id : Nat} {z : Zone}
+    {m : Monster} (hm : (s.player who.other).monster? id = some m) (hf : f.matches who who.other m = true)
+    (hn : nd = true → m.spec.extra = none)
+    (hok : placeOk who (s.player who).monsters (s.player who.other).monsters m.spec.isLink false z = true) :
+    ((s.resolve who (.control f nd) (some (.take id z))).player who).monsters =
+        (s.player who).monsters ++ [m.taken z] ∧
+      ((s.resolve who (.control f nd) (some (.take id z))).player who.other).monsters =
+        (s.player who.other).monsters.filter (·.id != id) := by
+  have hid : m.id = id := by simpa using List.find?_some hm
+  have hc : (f.matches who who.other m && (!nd || m.spec.extra.isNone)) = true := by
+    cases nd
+    · simp [hf]
+    · simp [hf, hn rfl]
+  simp only [State.resolve, hm, hc, hok, ↓reduceIte, State.takeMonster]
+  cases who <;> simp [State.modifyPlayer, State.player, Side.other, hid]
+
+/-- **放不下的话破坏**：对象还在对方场上、满足条件，但自己的怪兽区放不下（比如连锁上的效果把主要怪兽区占满了）的话，
+那只怪兽破坏（ygopro 的 `get_control`） -/
+theorem State.resolve_control_full {s : State} {who : Side} {f : MonsterFilter} {nd : Bool} {id : Nat} {z : Zone}
+    {m : Monster} (hm : (s.player who.other).monster? id = some m)
+    (hc : (f.matches who who.other m && (!nd || m.spec.extra.isNone)) = true)
+    (hok : placeOk who (s.player who).monsters (s.player who.other).monsters m.spec.isLink false z = false) :
+    s.resolve who (.control f nd) (some (.take id z)) = s.removeMonsters who.other (·.id == id) := by
+  simp [State.resolve, hm, hc, hok]
+
+/-- **对象不在了**：对象已经不在对方场上（被破坏、回到手卡，或者已经被连锁上的另一张心变拿走了控制权）的话什么都不做 -/
+theorem State.resolve_control_gone {s : State} {who : Side} {f : MonsterFilter} {nd : Bool} {id : Nat} {z : Zone}
+    (hm : (s.player who.other).monster? id = none) : s.resolve who (.control f nd) (some (.take id z)) = s := by
+  simp [State.resolve, hm]
+
+/-- **不再满足条件**：结算时对象不再满足条件（比如洗脑的对象被月之书变成了里侧表示）的话什么都不做 -/
+theorem State.resolve_control_unmatched {s : State} {who : Side} {f : MonsterFilter} {nd : Bool} {id : Nat}
+    {z : Zone} {m : Monster} (hm : (s.player who.other).monster? id = some m)
+    (hc : (f.matches who who.other m && (!nd || m.spec.extra.isNone)) = false) :
+    s.resolve who (.control f nd) (some (.take id z)) = s := by
+  simp [State.resolve, hm, hc]
+
+/-- **控制权转移不是召唤**：那只怪兽的编号、卡、表示形式、攻击次数、这回合召唤过没有、改变过表示形式没有、攻击力的上升、
+「1 回合 1 次」用过没有、超量素材的张数都不变；持有者不变，所以「持有者是控制者的对手」反过来 -/
+theorem Monster.taken_keeps (m : Monster) (z : Zone) :
+    (m.taken z).id = m.id ∧ (m.taken z).spec = m.spec ∧ (m.taken z).pos = m.pos ∧
+      (m.taken z).attacks = m.attacks ∧ (m.taken z).summoned = m.summoned ∧
+      (m.taken z).posChanged = m.posChanged ∧ (m.taken z).atkBonus = m.atkBonus ∧
+      (m.taken z).onceUsed = m.onceUsed ∧ (m.taken z).xyzMats.length = m.xyzMats.length ∧
+      (m.taken z).foreign = !m.foreign ∧ (m.taken z).zone = z := by
+  simp [Monster.taken]
+
+/-- 再转移一次控制权，就回到原来的样子（除了位置） -/
+theorem Monster.taken_taken (m : Monster) (z z' : Zone) : (m.taken z).taken z' = { m with zone := z' } := by
+  have h : ∀ l : List (Card × Bool), (l.map fun x => (x.1, !x.2)).map (fun x => (x.1, !x.2)) = l := by
+    intro l
+    induction l with
+    | nil => rfl
+    | cons x xs ih => simp only [List.map_cons, Bool.not_not]; rw [ih]
+  simp only [Monster.taken, Bool.not_not, h]
+
+/-- **得到控制权是「安全」的效果**：潜力不分是哪一方的，结算不会让预算增加（`State.takeMonster_core`） -/
+theorem Effect.control_safe (f : MonsterFilter) (nd : Bool) : (Effect.control f nd).safe = true := rfl
+
+/-- 得到控制权不动魔法与陷阱区：装备在那只怪兽身上的卡还在原来的控制者那边，还连着它（编号不变，见 `State.ZonesOk.takeMonster`） -/
+theorem State.takeMonster_spellTraps (s : State) (who side : Side) (m : Monster) (z : Zone) :
+    ((s.takeMonster who m z).player side).spellTraps = (s.player side).spellTraps := by
+  cases who <;> cases side <;> rfl
 
 end YuGiOh

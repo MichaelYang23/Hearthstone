@@ -280,6 +280,18 @@ theorem State.ZonesOk.dropDetach {s : State} {side : Side} {pred : Monster → B
     rw [hdT, hT]
     exact Nat.le_trans List.filter_sublist.countP_le (h.field side')
 
+/-- 得到对方场上的怪兽的控制权：编号不变，所以连着它的卡还连着场上的怪兽；魔法与陷阱区不变 -/
+theorem State.ZonesOk.takeMonster {s : State} {who : Side} {m : Monster} {z : Zone} (h : s.ZonesOk) :
+    (s.takeMonster who m z).ZonesOk := by
+  refine h.mono (fun side => ?_) (fun id ⟨side, x, hx, hid⟩ => ?_)
+  · cases who <;> cases side <;> exact List.Sublist.refl _
+  · by_cases hxm : x.id = m.id
+    · refine ⟨who, m.taken z, ?_, ?_⟩
+      · cases who <;> simp [State.takeMonster, State.modifyPlayer, State.player, Side.other]
+      · simp only [Monster.taken]; rw [← hxm]; exact hid
+    · refine ⟨side, x, ?_, hid⟩
+      cases who <;> cases side <;> simp_all [State.takeMonster, State.modifyPlayer, State.player, Side.other]
+
 /-- 怪兽离场：连着它们的卡也送去墓地（被除外的话活死人的呼声不再连着怪兽），所以剩下的卡连着的怪兽还在场上 -/
 theorem State.ZonesOk.removeMonsters {s : State} {side : Side} {pred : Monster → Bool} {b : Bool}
     (h : s.ZonesOk) : (s.removeMonsters side pred b).ZonesOk := by
@@ -614,6 +626,21 @@ theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option 
     split
     · exact State.ZonesOk.noteGrave (State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h)
     · zones_tac
+  | control f nd =>
+    cases r with
+    | none => simp only [State.resolve]; exact h
+    | some x =>
+      cases x with
+      | take id z =>
+        simp only [State.resolve]
+        split
+        · split
+          · split
+            · exact h.takeMonster
+            · exact h.removeMonsters
+          · exact h
+        · exact h
+      | _ => simp only [State.resolve]; exact h
   | bounce f =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       try zones_tac

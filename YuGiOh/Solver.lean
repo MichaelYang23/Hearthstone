@@ -71,7 +71,7 @@ def IgnCost.choices (c : IgnCost) (i n nm : Nat) : List (List Nat) :=
 
 /-- 取对象的效果 -/
 def TrigEffect.targeted : TrigEffect → Bool
-  | .destroyMonster _ | .destroySpellTrap | .destroyCard _ _ | .banishGrave _ => true
+  | .destroyMonster _ | .destroySpellTrap | .destroyCard _ _ | .banishGrave _ | .control _ => true
   | _ => false
 
 def IgnEffect.targeted : IgnEffect → Bool
@@ -80,7 +80,7 @@ def IgnEffect.targeted : IgnEffect → Bool
 
 def Effect.targeted : Effect → Bool
   | .pump _ | .toFaceDown | .toAttack | .reborn _ _ | .removeSpellTrap _ | .attach _ | .destroyMonster _
-  | .destroyCard _ _ | .recover _ | .banishGrave _ | .bounce _ => true
+  | .destroyCard _ _ | .recover _ | .banishGrave _ | .bounce _ | .control _ _ => true
   | _ => false
 
 /-- 回合玩家所有「形式良好」的起动效果的发动：有起动效果的每只怪兽，代价的每种解放（或者取除的超量素材），
@@ -395,6 +395,12 @@ theorem State.mem_targetChoices {s : State} {t : Option Target} (h : s.targetInR
         cases side <;> simp_all [State.targetChoices, State.targetsOf, State.targetInRange]
     | spellTrap side i =>
       cases side <;> simp_all [State.targetChoices, State.targetsOf, State.targetInRange]
+    | take side i z =>
+      cases hm : (s.player side).monsters[i]? with
+      | none => simp [State.targetInRange, hm] at h
+      | some m =>
+        have hi := lt_length_of_getElem? hm
+        cases side <;> simp_all [State.targetChoices, State.targetsOf, State.targetInRange]
     | deck i d => simp [State.targetInRange] at h
     | hand i d => simp [State.targetInRange] at h
     | gy i d => simp [State.targetInRange] at h

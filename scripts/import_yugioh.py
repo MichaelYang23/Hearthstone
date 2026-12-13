@@ -1033,13 +1033,43 @@ def tribute_cost_spell(m: re.Match) -> tuple[str, str]:
 
 SPELL_TEMPLATES += [(TRIBUTE_COST, tribute_cost_spell)]
 
+# "Target 1 monster your opponent controls; take control of it until the End Phase." (`Effect.control`): Change of
+# Heart; Brain Control ("Pay 800 LP, then target 1 face-up monster your opponent controls that can be Normal
+# Summoned/Set": `summonable`, not an Extra Deck monster; Ritual Monsters and monsters that cannot be Normal Summoned
+# are not in the model). "until the End Phase" is beyond the modeled turn. The ygopro scripts check that the monster
+# can still be moved (a free zone) when it is targeted, and take control of it only if it is still there (and
+# still face-up for Brain Control) on resolution.
+CONTROL_SPELL = (r"(?:Pay (\d+) LP, then t|T)arget 1 (face-up )?monster your opponent controls( that can be Normal "
+                 r"Summoned/Set)?; take control of (?:it|that target) until the End Phase\.")
+
+
+def control_spell(m: re.Match) -> tuple[str, str | None]:
+    """The `Effect` and the `Cost` of a spell matched with CONTROL_SPELL."""
+    f = lean_filter(None) if m[2] else lean_filter(None, faceDown="true")
+    return ".control " + f + (" true" if m[3] else ""), (f".payLP {m[1]}" if m[1] else None)
+
+
+SPELL_TEMPLATES += [(CONTROL_SPELL, control_spell)]
+
 
 # Effect Monsters whose whole text is one trigger effect (`TrigAbility`). Optional "When ...: You can"
 # triggers can miss the timing (`canMiss`, see `Pend.misses` in YuGiOh/Rules.lean): mandatory ones and
 # optional "If ...: You can" ones cannot.
 BATTLE_DESTROYED = r"(?:When|If) this card is destroyed by battle and sent to the (?:GY|Graveyard)(?::|,) "
 MON_WHO = rf"((?:{ATTR_RE} )?(?:{RACES_RE})?{SERIES_RE}) ?"
+CONTROL_WHO = rf"((?:{ATTR_RE} )?(?:{RACES_RE})?) ?"
 MONSTER_TRIGGER_TEMPLATES = [
+    # "FLIP: Target 1 Fiend monster your opponent controls; take control of that target until the End Phase." and the
+    # older "FLIP: Take control of 1 face-up Dragon-Type monster on your opponent's side of the field until the end of
+    # the End Phase." (`TrigEffect.control`): the scripts target a face-up monster (of that Type) your opponent
+    # controls and take control of it if it is still face-up (Shadow Tamer, Dragon Manipulator, Rafflesia Seduction).
+    # The first form needs a Type or an Attribute (the face-up condition comes from it); "until the End Phase" and
+    # "until the end of this turn" are beyond the modeled turn.
+    (rf"FLIP: Target 1 {CONTROL_WHO}monster your opponent controls; take control of that target until the End Phase\.",
+     lambda m: trig(".flip", ".control " + lean_filter(m[1].strip())) if m[1].strip() else None),
+    (rf"FLIP: Take control of 1 face-up {CONTROL_WHO}monster on your opponent's side of the field until the end of "
+     rf"(?:this turn|the End Phase)\.",
+     lambda m: trig(".flip", ".control " + lean_filter(m[1].strip() or None))),
     (r"FLIP: Target 1 monster on the field; destroy (?:it|that target)\.",
      lambda m: trig(".flip", ".destroyMonster { faceDown := true }")),
     (r"FLIP: Target 1 monster your opponent controls; destroy (?:it|that target)\.",
@@ -1509,8 +1539,12 @@ def classify_extra(c: dict) -> tuple[tuple, str] | None:
 def hard_once(c: dict) -> tuple[str, bool]:
     """The English text without a closing `You can only use this effect of "<this card>" once per turn.`, and
     whether it had one: the effect is once per turn by card name (`TrigAbility.once`, `IgnAbility.nameOnce`,
-    `QuickAbility.nameOnce`)."""
+    `QuickAbility.nameOnce`). A leading `(This card is always treated as an "Archfiend" card.)` is dropped when the
+    archetype is among the card's archetypes (`Card.series` already has it)."""
     text = c.get("text", {}).get("en", "")
+    t = re.match(r'\(This card is always treated as an? "([^"]+)" card\.\)\s+', text)
+    if t and t[1] in c.get("archetypes", []):
+        text = text[t.end():]
     suffix = f' You can only use this effect of "{c["name"]["en"]}" once per turn.'
     return (text[:-len(suffix)], True) if text.endswith(suffix) else (text, False)
 

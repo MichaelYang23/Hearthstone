@@ -666,7 +666,8 @@ class Run:
         """The ygopro cards a Lean target means, and what it is for (for messages)."""
         k = t["kind"]
         p = SIDE[side]
-        if k == "monster":
+        if k in ("monster", "take"):
+            # "take": a monster to take control of (`Effect.control`); its zone is answered at resolution
             return [self.monster_ref(t["side"], t["idx"], s, removed if t["side"] == side else None)], "target"
         if k == "grave":
             return [("code", self.ctx.code(grave_after[t["side"]][t["idx"]]), SIDE[t["side"]], GRAVE)], "target"
@@ -1041,6 +1042,7 @@ class Run:
         if a["kind"] == "pass" and not (q and q.get("player") == p and q["name"] in ("SELECT_CHAIN", "SELECT_EFFECTYN")):
             return "illegal in Lean, inconclusive in ygopro (no question to pass on)"
         start = len(self.duel.log)
+        claimed = len(self.claimed)
         self.position_asked = False
         try:
             self.apply(a)
@@ -1051,6 +1053,11 @@ class Run:
             return "illegal on both sides (the action names a card that is not there)"
         if any(i["refs"] for i in self.plan) and self.q and self.q["name"] in SELECTIONS:
             return "illegal on both sides (ygopro does not offer the card the Lean action names)"
+        if len(self.claimed) > claimed and any(i["what"] == "target" and i["refs"] for i in self.plan):
+            # ygopro has activated the card and never asked for the target: a trigger whose script returns true for
+            # chk==0 (Shadow Tamer) activates with no target when nothing qualifies, which the model does not do
+            # (`State.canTrigger`; see README.md). Neither side takes this target.
+            return "illegal on both sides (ygopro never offers the target; it activates the effect without one)"
         t = a.get("target")
         if isinstance(t, dict) and t.get("defense") is False and not self.position_asked and any(
                 m["name"] == "MOVE" and m["to"]["loc"] == MZONE and m["to"]["pos"] & 0xC

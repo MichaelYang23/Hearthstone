@@ -3601,4 +3601,94 @@ theorem puzzle98_faceDown :
       { monsters := [blueEyesWhiteDragon.toMonster .faceDown], hand := [advanceDraw], deck := [ookazi, hinotama] }
       { lp := 1300 } |>.step (.activate 0 none [0])).isSome = false := by decide
 
+/-! # 第三十三部分：得到控制权
+
+心变、洗脑（魔法卡）和恶魔驯服者（反转效果）以对方场上的怪兽为对象，得到它的控制权（`Effect.control`）：
+对象是 `Target.take side i z`，`z` 是放到自己怪兽区的哪里（不是连接怪兽的话是 `.main`，连接怪兽选主要怪兽区的一格）。
+得到的怪兽这回合还没有攻击过的话可以攻击，也可以解放；它的持有者还是对手，离场时送去对手的墓地。
+「直到结束阶段」在建模的回合之外。 -/
+
+/-! ## 残局 99：心变，然后解放
+
+自己场上没有怪兽，手卡是心变和恶魔召唤（6 星，2500 攻）。对手场上有一只里侧守备表示的圣精灵，2500 基本分。
+
+恶魔召唤要解放 1 只怪兽才能通常召唤。用心变得到里侧表示的圣精灵（心变不要求表侧表示），解放它上级召唤恶魔召唤，
+直接攻击：2500。圣精灵的持有者是对手，解放之后送去对手的墓地。 -/
+
+def puzzle99 (lp : Nat) : State :=
+  State.setup { hand := [changeOfHeart, summonedSkull] } { lp, monsters := [mysticalElf.toMonster .faceDown] }
+
+/-- 心变得到圣精灵，解放它上级召唤恶魔召唤，直接攻击 -/
+theorem puzzle99_line :
+    (puzzle99 2500).isLethal [.activate 0 (some (.take .opp 0 .main)), .pass, .pass, .summon 0 [0], .pass, .pass,
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle99_wins : (puzzle99 2500).Wins := by decide +kernel
+
+theorem puzzle99_lp2501 : ¬ (puzzle99 2501).Wins := by decide +kernel
+
+/-- 解放的圣精灵送去持有者（对手）的墓地，心变送去自己的墓地 -/
+theorem puzzle99_owner :
+    ((puzzle99 2500).run [.activate 0 (some (.take .opp 0 .main)), .pass, .pass, .summon 0 [0]]).map
+      (fun s => (s.opp.grave, s.me.grave)) = some ([mysticalElf], [changeOfHeart]) := by decide
+
+/-! ## 残局 100：洗脑只能拿主卡组的怪兽
+
+自己场上没有怪兽，手卡是洗脑（支付 800 基本分，以对方场上 1 只可以通常召唤的表侧表示怪兽为对象）。
+对手场上有龙骑士 盖亚（融合怪兽，2600 攻）和青眼白龙（3000 攻），400 基本分。
+
+融合怪兽不能通常召唤，洗脑只能拿青眼白龙；用它攻击龙骑士 盖亚：3000 − 2600 = 400。 -/
+
+def puzzle100 (lp : Nat) : State :=
+  State.setup { hand := [brainControl] }
+    { lp, monsters := [gaiaTheDragonChampion.toMonster, blueEyesWhiteDragon.toMonster] }
+
+/-- 洗脑得到青眼白龙，攻击龙骑士 盖亚 -/
+theorem puzzle100_line :
+    (puzzle100 400).isLethal [.activate 0 (some (.take .opp 1 .main)), .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 (some 0), .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle100_wins : (puzzle100 400).Wins := by decide +kernel
+
+theorem puzzle100_lp401 : ¬ (puzzle100 401).Wins := by decide +kernel
+
+/-- 洗脑不能以龙骑士 盖亚（融合怪兽）为对象，心变可以；洗脑支付 800 基本分 -/
+theorem puzzle100_summonable :
+    [brainControl, changeOfHeart].map (fun c => ((State.setup { hand := [c] }
+      { monsters := [gaiaTheDragonChampion.toMonster] }).step (.activate 0 (some (.take .opp 0 .main)))).isSome) =
+      [false, true] ∧
+    ((puzzle100 400).run [.activate 0 (some (.take .opp 1 .main)), .pass, .pass]).map (·.me.lp) = some 7200 := by
+  decide
+
+/-- 得到连接怪兽的控制权要选主要怪兽区的一格：对方额外怪兽区的电影之骑士 盖亚剑士不能放到 `.main`，可以放到第 2 格 -/
+theorem puzzle100_link :
+    [Zone.main, .col 2].map (fun z => ((State.setup { hand := [changeOfHeart] }
+      { monsters := [gaiaSaberTheLightningShadow.toMonster (zone := .emz true)] }).step
+        (.activate 0 (some (.take .opp 0 z)))).isSome) = [false, true] := by decide
+
+/-! ## 残局 101：恶魔驯服者
+
+自己场上有上一回合盖放的恶魔驯服者（反转：以对方场上 1 只恶魔族怪兽为对象，得到控制权；800 攻），
+对手场上有恶魔召唤（恶魔族，2500 攻），3300 基本分。
+
+反转召唤恶魔驯服者，它的效果得到恶魔召唤，对手场上没有怪兽了，两只直接攻击：800 + 2500 = 3300。 -/
+
+def puzzle101 (lp : Nat) : State :=
+  State.setup { monsters := [shadowTamer.toMonster .faceDown] } { lp, monsters := [summonedSkull.toMonster] }
+
+/-- 反转召唤恶魔驯服者，以恶魔召唤为对象得到控制权，两只直接攻击 -/
+theorem puzzle101_line :
+    (puzzle101 3300).isLethal [.changePosition 0, .trigger 0 (some (.take .opp 0 .main)), .pass, .pass,
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass,
+      .pass] = true := by decide
+
+theorem puzzle101_wins : (puzzle101 3300).Wins := by decide +kernel
+
+theorem puzzle101_lp3301 : ¬ (puzzle101 3301).Wins := by decide +kernel
+
+/-- 恶魔驯服者只能拿恶魔族怪兽：对手场上是青眼白龙（龙族）的话，它的效果没有对象 -/
+theorem puzzle101_fiendOnly :
+    (State.setup { monsters := [shadowTamer.toMonster .faceDown] } { monsters := [blueEyesWhiteDragon.toMonster] }
+      |>.run [.changePosition 0, .trigger 0 (some (.take .opp 0 .main))]) = none := by decide
+
 end YuGiOh.Puzzles

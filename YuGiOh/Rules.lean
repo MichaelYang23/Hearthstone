@@ -529,6 +529,12 @@ def graveIdx (side : Side) : List (Side × List Nat) → Nat → Option Nat
 def State.noteGrave (s : State) (side : Side) (gs : List Nat) : State :=
   { s with graveOut := s.graveOut ++ [(side, gs)] }
 
+/-- `who` 得到对方场上的怪兽 `m` 的控制权，放在自己的 `z`：从对方的怪兽区拿走（编号相同的），放到自己的怪兽区最后
+（编号不变，装备在它身上的卡还连着它） -/
+def State.takeMonster (s : State) (who : Side) (m : Monster) (z : Zone) : State :=
+  (s.modifyPlayer who.other fun p => { p with monsters := p.monsters.filter (·.id != m.id) }).modifyPlayer who
+    fun p => { p with monsters := p.monsters ++ [m.taken z] }
+
 /-- `who` 一方的效果结算。`r` 是发动时记住的对象；对象已经不在了的话，对它的处理不进行。
 （「无效发动」在 `State.resolveLink` 里处理。） -/
 def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State :=
@@ -719,6 +725,15 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
     if (s.player who).refillOk gs us && !(s.player who).refilled then
       (s.modifyPlayer who (·.refill gs us)).noteGrave who gs
     else s
+  | .control f nd, some (.take id z) =>
+    match (s.player foe).monster? id with
+    | some m =>
+      -- 结算时还要在对方场上、满足条件；放不下的话破坏
+      if f.matches who foe m && (!nd || m.spec.extra.isNone) then
+        if placeOk who (s.player who).monsters (s.player foe).monsters m.spec.isLink false z then s.takeMonster who m z
+        else s.removeMonsters foe (·.id == id)
+      else s
+    | none => s
   | _, _ => s
 
 /-! ## 结算时选卡 -/
@@ -1166,6 +1181,10 @@ def State.targetInRange (s : State) : Option Target → Bool
     | some c => c.graveZones.contains z
     | none => false
   | some (.spellTrap side i) => decide (i < (s.player side).spellTraps.length)
+  | some (.take side i z) =>
+    match (s.player side).monsters[i]? with
+    | some m => m.takeZones.contains z
+    | none => false
   | some (.deck _ _) | some (.hand _ _) | some (.gy _ _) | some (.fusion ..) | some (.refill ..) => false
 
 /-- 攻击的怪兽（对方是 `who` 的对手） -/
@@ -1273,6 +1292,15 @@ def State.refFor (s : State) (who : Side) : Effect → Option Target → Option 
     | some c =>
       -- 除外不用选格子：只用这张卡的第一个格子
       if side == who.other && f.matches c && c.graveZones.head? == some z then some (some (.grave side i c z)) else none
+    | none => none
+  | .control f nd, some (.take side i z) =>
+    match (s.player side).monsters[i]? with
+    | some m =>
+      -- 对方场上满足条件的怪兽，自己的怪兽区放得下（ygopro 的 `IsControlerCanBeChanged`）
+      if side == who.other && f.matches who side m && (!nd || m.spec.extra.isNone) &&
+          placeOk who (s.player who).monsters (s.player side).monsters m.spec.isLink false z then
+        some (some (.take m.id z))
+      else none
     | none => none
   | _, _ => none
 
@@ -1697,7 +1725,9 @@ def State.targetsOf (s : State) (side : Side) : List Target :=
   (List.range (s.player side).monsters.length).map (Target.monster side) ++
     (List.range (s.player side).grave.length).flatMap (fun i =>
       ((((s.player side).grave[i]?).map Card.graveZones).getD []).map (fun z => Target.grave side i z)) ++
-    (List.range (s.player side).spellTraps.length).map (Target.spellTrap side)
+    (List.range (s.player side).spellTraps.length).map (Target.spellTrap side) ++
+    (List.range (s.player side).monsters.length).flatMap (fun i =>
+      ((((s.player side).monsters[i]?).map Monster.takeZones).getD []).map (fun z => Target.take side i z))
 
 /-- 发动时所有可能的对象选择（包括没有对象） -/
 def State.targetChoices (s : State) : List (Option Target) :=
