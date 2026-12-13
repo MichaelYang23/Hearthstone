@@ -98,6 +98,13 @@ then target 1 card in your opponent's GY; banish that target.」是没有时点�
 束缚的永续陷阱写着「When that monster is destroyed, destroy this card.」（六芒星之咒缚）的记为 `staysOnLeave := true`：
 它的怪兽被除外、回到手卡、被解放、作为素材离场的话，它不连着怪兽留在场上；「When it leaves the field, destroy this card.」
 （暗之咒缚）照样送去墓地。
+文本和通常魔法的模板一样的通常陷阱（援军的「Target 1 face-up monster on the field; it gains 500 ATK until the end of this
+turn.」、强欲之瓶的「Draw 1 card.」、神之桎梏 格莱普尼尔）记为时点 `.free` 的陷阱卡，开头的「If you control …: 」也一样去掉、
+记为 `ifControl`（魔弹-亡命之徒）。
+「Discard 1 Level 8 monster; 」「Send 1 card from your hand to the GY; 」这样从手卡支付的代价，后面剩下的部分是没有代价的
+魔法卡的模板的话收录，代价记为 `.discard 张数 条件`（从手卡送去墓地和丢弃一样处理）：抵价购物是
+`.discard 1 { minLevel := 8, maxLevel := 8 }`（「Level 8」就是正好 8 星），命运抽卡是「命运英雄」卡，闪电旋涡、电脑网挖矿是
+任意 1 张手卡。条件表示不了的不收录（调和的宝札的「Dragon Tuner with 1000 or less ATK」）。
 开头的「If you control "Dark Magician": 」（自己场上有「黑魔术师」存在的场合才能发动）去掉之后剩下的部分符合模板的话收录，
 记为 `ifControl := some 条件`：引号后面没有「monster」的是卡名（千把刀、黑·魔·导、深红狱防术），有「monster」的是系列
 （我我我电击的「If you control a "Gagaga" monster: 」、地缚旋风、黑·魔·导·爆·裂·破），也可以是种族（难以接受的结果的

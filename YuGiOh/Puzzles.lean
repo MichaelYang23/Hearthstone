@@ -3443,4 +3443,82 @@ theorem puzzle92_targets :
     [((puzzle92 3200).step (.activateSet 0 (some (.monster .opp 0)))).isSome,
      ((puzzle92 3200).step (.activateSet 0 (some (.monster .mine 0)))).isSome] = [false, true] := by decide
 
+/-! # 第三十一部分：陷阱卡用魔法卡的效果，有条件的手卡代价
+
+文本和通常魔法一样的通常陷阱（援军、强欲之瓶）在对手的回合、战斗阶段也能发动（`Trigger.free`）。
+「丢弃 1 只 8 星怪兽」「把 1 张卡从手卡送去墓地」这样的代价是 `Cost.discard n f`：只有满足条件的手卡能丢弃
+（`Cost.ok`），发动的卡自己不算。 -/
+
+/-! ## 残局 93：先交易，再旋涡
+
+手卡是抵价购物（通常魔法：丢弃 1 只 8 星怪兽，抽 2 张）、青眼白龙（8 星）和闪电旋涡（通常魔法：丢弃 1 张手卡，
+破坏对方场上全部表侧表示的怪兽），卡组最上面是紫翠玉龙（4 星，2000 攻）和精灵剑士。对手场上有精灵剑士（1400 攻），
+2000 基本分。
+
+先用闪电旋涡丢弃青眼白龙的话，抵价购物没有 8 星怪兽可以丢弃，不能发动。先发动抵价购物（丢弃青眼白龙）抽 2 张，
+再用闪电旋涡丢弃精灵剑士，通常召唤紫翠玉龙直接攻击：2000。 -/
+
+def puzzle93 (lp : Nat) : State :=
+  State.setup { hand := [tradeIn, blueEyesWhiteDragon, lightningVortex], deck := [alexandriteDragon, celticGuardian] }
+    { lp, monsters := [celticGuardian.toMonster] }
+
+/-- 抵价购物丢弃青眼白龙，闪电旋涡丢弃精灵剑士，通常召唤紫翠玉龙直接攻击 -/
+theorem puzzle93_line :
+    (puzzle93 2000).isLethal [.activate 0 none [0], .pass, .pass, .activate 0 none [1], .pass, .pass, .summon 0 [],
+      .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle93_wins : (puzzle93 2000).Wins := by decide +kernel
+
+theorem puzzle93_lp2001 : ¬ (puzzle93 2001).Wins := by decide +kernel
+
+/-- 抵价购物只能丢弃 8 星怪兽；先用闪电旋涡丢弃了青眼白龙的话，抵价购物不能发动 -/
+theorem puzzle93_cost :
+    [((puzzle93 2000).step (.activate 0 none [1])).isSome,
+     (((puzzle93 2000).run [.activate 2 none [1], .pass, .pass]).bind (·.step (.activate 0 none [0]))).isSome] =
+      [false, false] := by decide
+
+/-! ## 残局 94：攻击宣言时发动援军
+
+自己场上有黑魔术师（2500 攻）和精灵剑士（1400 攻），盖放着援军（通常陷阱：以场上 1 只表侧表示怪兽为对象，
+攻击力上升 500 直到回合结束）。对手场上有紫翠玉龙（2000 攻），2400 基本分。
+
+黑魔术师攻击紫翠玉龙时发动援军：3000 - 2000 = 1000，精灵剑士再直接攻击 1400，2400。不发动援军是 1900。 -/
+
+def puzzle94 (lp : Nat) : State :=
+  State.setup { monsters := [darkMagician.toMonster, celticGuardian.toMonster], spellTraps := [reinforcements.toSet] }
+    { lp, monsters := [alexandriteDragon.toMonster] }
+
+/-- 黑魔术师攻击紫翠玉龙，攻击宣言时援军以黑魔术师为对象；精灵剑士直接攻击 -/
+theorem puzzle94_line :
+    (puzzle94 2400).isLethal [.toBattle, .pass, .pass, .attack 0 (some 0), .activateSet 0 (some (.monster .mine 0)),
+      .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle94_wins : (puzzle94 2400).Wins := by decide +kernel
+
+theorem puzzle94_lp2401 : ¬ (puzzle94 2401).Wins := by decide +kernel
+
+/-! ## 残局 95：在主要阶段抽卡
+
+自己场上有黑魔术师（2500 攻），盖放着强欲之瓶（通常陷阱：抽 1 张），卡组只有精灵剑士。对手场上没有怪兽，3900 基本分。
+
+在主要阶段 1 发动强欲之瓶，抽到的精灵剑士还能通常召唤：2500 + 1400 = 3900。到了战斗阶段才发动的话，
+战斗阶段不能召唤，只有 2500。 -/
+
+def puzzle95 (lp : Nat) : State :=
+  State.setup { monsters := [darkMagician.toMonster], spellTraps := [jarOfGreed.toSet], deck := [celticGuardian] } { lp }
+
+/-- 主要阶段发动强欲之瓶，通常召唤抽到的精灵剑士，两只直接攻击 -/
+theorem puzzle95_line :
+    (puzzle95 3900).isLethal [.activateSet 0 none, .pass, .pass, .summon 0 [], .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle95_wins : (puzzle95 3900).Wins := by decide +kernel
+
+theorem puzzle95_lp3901 : ¬ (puzzle95 3901).Wins := by decide +kernel
+
+/-- 进入战斗阶段之后才发动强欲之瓶的话，3900 赢不了（2500 还是能赢） -/
+theorem puzzle95_late :
+    [3900, 2500].map (fun lp => ((puzzle95 lp).run [.toBattle, .pass, .pass, .activateSet 0 none, .pass, .pass]).map
+      State.hasWin) = [some false, some true] := by decide +kernel
+
 end YuGiOh.Puzzles

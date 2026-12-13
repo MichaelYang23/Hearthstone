@@ -15,8 +15,8 @@ import YuGiOh.Basic
 * 效果是一个起动效果（`IgnAbility`）的效果怪兽：24 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……）；
 * 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：8 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
 * 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：72 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
-* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：126 张（通常、速攻、永续、装备、场地魔法）；
-* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：29 张（通常、反击、永续陷阱）。
+* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：132 张（通常、速攻、永续、装备、场地魔法）；
+* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：33 张（通常、反击、永续陷阱）。
 
 手坑、诱发效果、起动效果、诱发即时效果、魔法和陷阱要求英文效果文本**整段**符合一个模板（比如「Draw 2 cards.」）。
 每张卡的标识符由英文名转成驼峰式，`name` 字段是中文名。完整的统计见 `data/yugioh/COVERAGE.md`。
@@ -4517,6 +4517,15 @@ Pay 1000 LP, then target 1 Spell/Trap on the field; banish it. -/
 def cosmicCyclone : Card :=
   { name := "宇宙旋风", kind := .spell .quick (.removeSpellTrap true) (cost := .payLP 1000), series := ["Cyclone"] }
 
+/-- 电脑网挖矿（Cynet Mining）· 通常魔法 · 密码 57160136
+
+这个卡名的卡在1回合只能发动1张。
+①：把1张手卡送去墓地才能发动。从卡组把1只4星以下的电子界族怪兽加入手卡。
+
+Send 1 card from your hand to the GY; add 1 Level 4 or lower Cyberse monster from your Deck to your hand. You can only activate 1 "Cynet Mining" per turn. -/
+def cynetMining : Card :=
+  { name := "电脑网挖矿", kind := .spell .normal (.search { races := [.cyberse], maxLevel := 4 } false false) (cost := .discard 1), series := ["Cynet"], once := true }
+
 /-- 黑·魔·导·爆·裂·破（Dark Burning Attack）· 通常魔法 · 密码 49702428
 
 ①：自己场上有「黑魔术少女」怪兽存在的场合才能发动。对方场上的表侧表示怪兽全部破坏。
@@ -4565,6 +4574,14 @@ def darkMagicAttack : Card :=
 Pay 1000 LP; Special Summon 1 DARK Spellcaster-Type monster from your hand or Graveyard. -/
 def darkMagicVeil : Card :=
   { name := "黑魔术的帷幕", kind := .spell .normal (.summonCard .handOrGrave { attrs := [.dark], races := [.spellcaster] } none) (cost := .payLP 1000) }
+
+/-- 命运抽卡（Destiny Draw）· 通常魔法 · 密码 45809008
+
+①：从手卡丢弃1张「命运英雄」卡才能发动。自己从卡组抽2张。
+
+Discard 1 "Destiny HERO" card; draw 2 cards. -/
+def destinyDraw : Card :=
+  { name := "命运抽卡", kind := .spell .normal (.draw 2) (cost := .discard 1 { series := some "Destiny HERO", sort := .any }) }
 
 /-- 治疗之神 迪安·凯特（Dian Keto the Cure Master）· 通常魔法 · 密码 84257639
 
@@ -4882,6 +4899,14 @@ Equip only to a Warrior monster. It gains 300 ATK/DEF. -/
 def legendarySword : Card :=
   { name := "传说之剑", kind := .spell .equip (.attach { races := [.warrior] }) (auras := [.stats {} 300 0 300 0]), series := ["Type Booster"] }
 
+/-- 闪电旋涡（Lightning Vortex）· 通常魔法 · 密码 69162969
+
+①：丢弃1张手卡才能发动。对方场上的表侧表示怪兽全部破坏。
+
+Discard 1 card; destroy all face-up monsters your opponent controls. -/
+def lightningVortex : Card :=
+  { name := "闪电旋涡", kind := .spell .normal (.destroyMonsters false true {}) (cost := .discard 1), series := ["Raigeki"] }
+
 /-- 光芒冲击（Luminous Spark）· 场地魔法 · 密码 81777047
 
 全部的光属性的怪兽攻击力上升500，守备力下降400。
@@ -5116,6 +5141,15 @@ Add 1 "Resonator" monster from your Deck to your hand. -/
 def resonatorCall : Card :=
   { name := "呼唤共鸣者", kind := .spell .normal (.search { series := some "Resonator" } false false), series := ["Resonator"] }
 
+/-- 指挥共鸣者（Resonator Command）· 速攻魔法 · 密码 8559524
+
+这个卡名的卡在1回合只能发动1张。
+①：从手卡丢弃1只「共鸣者」怪兽才能发动。从卡组把1只4星以下的恶魔族怪兽加入手卡。
+
+Discard 1 "Resonator" monster; add 1 Level 4 or lower Fiend monster from your Deck to your hand. You can only activate 1 "Resonator Command" per turn. -/
+def resonatorCommand : Card :=
+  { name := "指挥共鸣者", kind := .spell .quick (.search { races := [.fiend], maxLevel := 4 } false false) (cost := .discard 1 { series := some "Resonator" }), series := ["Resonator"], once := true }
+
 /-- 沙漠风暴（Rising Air Current）· 场地魔法 · 密码 45778932
 
 全部的风属性的怪兽攻击力上升500，守备力下降400。
@@ -5215,6 +5249,15 @@ Inflict 200 points of damage to your opponent's Life Points. -/
 def sparks : Card :=
   { name := "火星", kind := .spell .normal (.damage 200 0) }
 
+/-- 疾行机人刮刮乐（Speedroid Scratch）· 通常魔法 · 密码 29114773
+
+这个卡名的卡在1回合只能发动1张。
+①：从手卡把1张「疾行机人」卡送去墓地才能发动。从卡组把1只「疾行机人」怪兽加入手卡。
+
+Send 1 "Speedroid" card from your hand to the GY; add 1 "Speedroid" monster from your Deck to your hand. You can only activate 1 "Speedroid Scratch" per turn. -/
+def speedroidScratch : Card :=
+  { name := "疾行机人刮刮乐", kind := .spell .normal (.search { series := some "Speedroid" } false false) (cost := .discard 1 { series := some "Speedroid", sort := .any }), series := ["roid", "Speedroid"], once := true }
+
 /-- 魔法再生（Spell Reproduction）· 通常魔法 · 密码 29228529
 
 将自己手卡中的2张魔法卡送去墓地。从自己墓地里选择1张魔法卡加入手卡。
@@ -5303,6 +5346,14 @@ def thousandKnives : Card :=
 Add 1 "Toon" card from your Deck to your hand. -/
 def toonTableOfContents : Card :=
   { name := "卡通目录", kind := .spell .normal (.search { series := some "Toon", sort := .any } false false), series := ["Toon"] }
+
+/-- 抵价购物（Trade-In）· 通常魔法 · 密码 38120068
+
+①：从手卡丢弃1只8星怪兽才能发动。自己抽2张。
+
+Discard 1 Level 8 monster; draw 2 cards. -/
+def tradeIn : Card :=
+  { name := "抵价购物", kind := .spell .normal (.draw 2) (cost := .discard 1 { minLevel := 8, maxLevel := 8 }) }
 
 /-- 火炎地狱（Tremendous Fire）· 通常魔法 · 密码 46918794
 
@@ -5458,6 +5509,14 @@ If an opponent's monster declares an attack: Target the attacking monster; negat
 def drainingShield : Card :=
   { name := "吸收盾", kind := .trap .normal (.attack false) (.negateAttack false .heal) }
 
+/-- 神之桎梏 格莱普尼尔（Gleipnir, the Fetters of Fenrir）· 通常陷阱 · 密码 14464864
+
+从自己卡组把1只名字带有「极星」的怪兽加入手卡。
+
+Add 1 "Nordic" monster from your Deck to your hand. -/
+def gleipnirTheFettersOfFenrir : Card :=
+  { name := "神之桎梏 格莱普尼尔", kind := .trap .normal .free (.search { series := some "Nordic" } false false) }
+
 /-- 超重力网（Gravity Bind）· 永续陷阱 · 密码 85742772
 
 场上的4星以上的怪兽不能攻击。
@@ -5465,6 +5524,14 @@ def drainingShield : Card :=
 Level 4 or higher monsters cannot attack. -/
 def gravityBind : Card :=
   { name := "超重力网", kind := .trap .continuous .free .nothing (auras := [.noAttack { minLevel := 4 }]) }
+
+/-- 强欲之瓶（Jar of Greed）· 通常陷阱 · 密码 83968380
+
+①：自己从卡组抽1张。
+
+Draw 1 card. -/
+def jarOfGreed : Card :=
+  { name := "强欲之瓶", kind := .trap .normal .free (.draw 1), series := ["Greed"] }
 
 /-- 魔法筒（Magic Cylinder）· 通常陷阱 · 密码 62279055
 
@@ -5481,6 +5548,15 @@ def magicCylinder : Card :=
 When a Spell Card is activated: Discard 1 card; negate the activation, and if you do, destroy it. -/
 def magicJammer : Card :=
   { name := "魔法干扰阵", kind := .trap .counter .spellActivated (.negateActivation false) (cost := .discard 1) }
+
+/-- 魔弹-亡命之徒（Magical Musket - Desperado）· 通常陷阱 · 密码 20745268
+
+这个卡名的卡在1回合只能发动1张。
+①：自己场上有「魔弹」怪兽存在的场合，以场上1张表侧表示卡为对象才能发动。那张卡破坏。
+
+If you control a "Magical Musket" monster: Target 1 face-up card on the field; destroy it. You can only activate 1 "Magical Musket - Desperado" per turn. -/
+def magicalMusketDesperado : Card :=
+  { name := "魔弹-亡命之徒", kind := .trap .normal .free (.destroyCard { faceDown := false }), series := ["Magical Musket"], once := true, ifControl := some { series := some "Magical Musket" } }
 
 /-- 神圣防护罩 -反射镜力-（Mirror Force）· 通常陷阱 · 密码 44095762
 
@@ -5546,6 +5622,14 @@ def redEyesSpirit : Card :=
 Special Summon 1 Level 2 or lower Warrior-Type monster from your Deck. You cannot conduct your Battle Phase the turn you activate this card. -/
 def reinforceTruth : Card :=
   { name := "休战增援", kind := .trap .normal .free (.summonCard .deck { races := [.warrior], maxLevel := 2 } none), oath := { noBattle := true } }
+
+/-- 援军（Reinforcements）· 通常陷阱 · 密码 17814387
+
+①：以场上1只表侧表示怪兽为对象才能发动。那只怪兽的攻击力直到回合结束时上升500。
+
+Target 1 face-up monster on the field; it gains 500 ATK until the end of this turn. -/
+def reinforcements : Card :=
+  { name := "援军", kind := .trap .normal .free (.pump 500) }
 
 /-- 六武众推参！（Return of the Six Samurai）· 通常陷阱 · 密码 46874015
 
@@ -6548,12 +6632,14 @@ def spells : List Card := [
   burningSpear,
   cardsForBlackFeathers,
   cosmicCyclone,
+  cynetMining,
   darkBurningAttack,
   darkCore,
   darkEnergy,
   darkHole,
   darkMagicAttack,
   darkMagicVeil,
+  destinyDraw,
   dianKetoTheCureMaster,
   dragonTreasure,
   eEmergencyCall,
@@ -6593,6 +6679,7 @@ def spells : List Card := [
   laserCannonArmor,
   lastDayOfWitch,
   legendarySword,
+  lightningVortex,
   luminousSpark,
   machineConversionFactory,
   magicalStoneExcavation,
@@ -6622,6 +6709,7 @@ def spells : List Card := [
   redMedicine,
   reinforcementOfTheArmy,
   resonatorCall,
+  resonatorCommand,
   risingAirCurrent,
   rushRecklessly,
   salamandra,
@@ -6634,6 +6722,7 @@ def spells : List Card := [
   sogen,
   soulOfThePure,
   sparks,
+  speedroidScratch,
   spellReproduction,
   spellbookOfSecrets,
   steelShell,
@@ -6645,6 +6734,7 @@ def spells : List Card := [
   theWarriorReturningAlive,
   thousandKnives,
   toonTableOfContents,
+  tradeIn,
   tremendousFire,
   tributeToTheDoomed,
   twister,
@@ -6667,9 +6757,12 @@ def traps : List Card := [
   dimensionalPrison,
   divineWrath,
   drainingShield,
+  gleipnirTheFettersOfFenrir,
   gravityBind,
+  jarOfGreed,
   magicCylinder,
   magicJammer,
+  magicalMusketDesperado,
   mirrorForce,
   negateAttack,
   oops,
@@ -6678,6 +6771,7 @@ def traps : List Card := [
   recallCard,
   redEyesSpirit,
   reinforceTruth,
+  reinforcements,
   returnOfTheSixSamurai,
   sakuretsuArmor,
   sevenToolsOfTheBandit,

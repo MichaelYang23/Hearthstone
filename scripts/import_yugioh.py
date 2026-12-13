@@ -961,6 +961,41 @@ def bounce_spell(m: re.Match) -> tuple[str, str | None]:
 SPELL_TEMPLATES += [(DESTROY_COST + BOUNCE_WHAT, bounce_spell)]
 TRAP_TEMPLATES += [(DESTROY_COST + BOUNCE_WHAT, lambda m: (".free",) + bounce_spell(m))]
 
+# "Discard 1 Level 8 monster; draw 2 cards." and "Send 1 card from your hand to the GY; add ...": a cost from the hand
+# (`Cost.discard` with a `CardFilter`; sending a card from the hand to the GY is handled like a discard) in front of an
+# effect that a spell without a cost can have (the rest of the text, matched with the templates above). Trade-In
+# ("Level 8": exactly that Level), Destiny Draw, Lightning Vortex, Cynet Mining, Resonator Command, Speedroid Scratch.
+# A cost the model has no filter for is left out (Cards of Consonance: "Dragon Tuner with 1000 or less ATK").
+HAND_COST = r"(?:Discard (\d+) (.+?)|Send (\d+) (.+?) from your hand to the (?:GY|Graveyard)); (.+)"
+COST_WHO = rf"(?:Level (\d+) (?:or (lower|higher) )?)?{SEARCH_WHO}"
+
+
+def hand_cost(n: str, what: str) -> str:
+    """The `Cost.discard` of "Discard `n` `what`" ("card", "Level 8 monster", "\"Destiny HERO\" card")."""
+    m = re.fullmatch(COST_WHO, re.sub(r"\b(card|monster)s\b", r"\1", what))
+    if not m:
+        raise Unsupported(f"hand cost {what}")
+    extra = {}
+    if m[1] and m[2]:
+        extra["minLevel" if m[2] == "higher" else "maxLevel"] = m[1]
+    elif m[1]:
+        extra = {"minLevel": m[1], "maxLevel": m[1]}
+    f = search_filter(m[3], m[4], **extra)
+    return f".discard {n}" if f == "{ sort := .any }" else f".discard {n} {f}"
+
+
+def hand_cost_spell(m: re.Match) -> tuple[str, str]:
+    """The `Effect` and the `Cost` of a text matched with HAND_COST: the rest must be the whole text of a spell
+    without a cost."""
+    rest = m[5][0].upper() + m[5][1:]
+    r = match_template([t for t in SPELL_TEMPLATES if t[0] != HAND_COST], rest)
+    if r is None or isinstance(r, dict) or (len(as_tuple(r)) > 1 and as_tuple(r)[1]):
+        raise Unsupported(f"after a hand cost: {rest}")
+    return as_tuple(r)[0], hand_cost(m[1] or m[3], m[2] or m[4])
+
+
+SPELL_TEMPLATES += [(HAND_COST, hand_cost_spell)]
+
 
 # Effect Monsters whose whole text is one trigger effect (`TrigAbility`). Optional "When ...: You can"
 # triggers can miss the timing (`canMiss`, see `Pend.misses` in YuGiOh/Rules.lean): mandatory ones and
@@ -1623,12 +1658,20 @@ def classify_trap(c: dict) -> dict | None:
     text, oath = oath_of(c.get("text", {}).get("en", ""))
     text, once = once_per_turn(c, text)
     r = match_template(templates[c["property"]], text)
+    cond = ""
+    if r is None and c["property"] == "Normal":
+        # A Normal Trap whose text is that of a Normal Spell (`SPELL_TEMPLATES`, also after an activation condition,
+        # `cond_of`) can be activated at any time it could (`Trigger.free`): Reinforcements, Jar of Greed, Gleipnir,
+        # Magical Musket - Desperado.
+        rest, cond = cond_of(text)
+        s = match_template(SPELL_TEMPLATES, rest)
+        r = (".free",) + as_tuple(s) if s is not None and not isinstance(s, dict) else None
     if r is None:
         return None
     if isinstance(r, dict):
         return dict(r, once=once, oath=oath, cond="")
     return {"trigger": r[0], "effect": r[1], "cost": r[2] if len(r) > 2 else None, "once": once, "oath": oath,
-            "cond": ""}
+            "cond": cond}
 
 
 def paren(x: str) -> str:
@@ -2001,10 +2044,11 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
          "<br>".join(code(a) for a in r.get("auras", [])), "是" if r["once"] else "",
          cond_zh(r["cond"]), oath_zh(r["oath"])) for c, r in spells])
     out += ["", "### 陷阱卡", ""]
-    out += table(("卡名", "英文名", "种类", "时点", "`Effect`", "代价", "持续效果", "1 回合 1 张", "发动的回合"), [
+    out += table(("卡名", "英文名", "种类", "时点", "`Effect`", "代价", "持续效果", "1 回合 1 张", "发动条件",
+                  "发动的回合"), [
         (zh_name(c), c["name"]["en"], TRAP_ZH[c["property"]], trigger_zh(r["trigger"]),
          code(r["effect"]), code(r.get("cost")), "<br>".join(code(a) for a in r.get("auras", [])),
-         "是" if r["once"] else "", oath_zh(r["oath"]))
+         "是" if r["once"] else "", cond_zh(r["cond"]), oath_zh(r["oath"]))
         for c, r in traps])
     out += [
         "",
