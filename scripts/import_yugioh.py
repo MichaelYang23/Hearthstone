@@ -457,8 +457,6 @@ SPELL_TEMPLATES = [
      r"to your Life Points\.", lambda m: f".damage {m[1]} {m[2]}"),
     (r"Destroy all monsters on the field\.", lambda m: ".destroyMonsters true true"),
     (r"Destroy all monsters your opponent controls\.", lambda m: ".destroyMonsters false true"),
-    (r"Target 1 face-up monster on the field; it gains (\d+) ATK until the end of this turn\.",
-     lambda m: f".pump {m[1]}"),
     (r"Target 1 face-up monster on the field; change that target to face-down Defense Position\.",
      lambda m: ".toFaceDown"),
     (r"Target 1 Defense Position monster your opponent controls; change that target to Attack "
@@ -960,6 +958,31 @@ def bounce_spell(m: re.Match) -> tuple[str, str | None]:
 
 SPELL_TEMPLATES += [(DESTROY_COST + BOUNCE_WHAT, bounce_spell)]
 TRAP_TEMPLATES += [(DESTROY_COST + BOUNCE_WHAT, lambda m: (".free",) + bounce_spell(m))]
+
+# "Target 1 face-up monster on the field; it gains 700 ATK until the end of this turn." and the like (`Effect.pump`,
+# `Pump`): Rush Recklessly, Shield Spear ("ATK/DEF": both), Inspiration ("you control"), Rising Energy ("Discard 1 card,
+# then target": the cost is paid first), Aqua Jet ("Fish, Sea Serpent, or Aqua-Type"; without "until the end of this
+# turn" the change lasts while the monster stays face-up on the field, the same within the modeled turn), Mask of
+# Weakness ("1 attacking monster; that target loses 700 ATK"). The scripts check the Type when the target is chosen and
+# only `IsRelateToEffect` and `IsFaceup` at resolution. They can also be activated in the Damage Step up to damage
+# calculation (EFFECT_FLAG_DAMAGE_STEP, `aux.dscon`); the model has no window there (see YuGiOh/Basic.lean).
+RACES_OR_RE = rf"{RACE_RE}(?:-Type)?(?:(?:, and |, or |, | and | or ){RACE_RE}(?:-Type)?)*"
+PUMP_WHAT = (rf"(?:face-up (?:({ATTR_RE}|{RACES_OR_RE}) )?monster (on the field|you control|your opponent controls)"
+             r"|(attacking) monster); (?:it|that target) (gains|loses) (\d+) ATK(/DEF)?(?: until the end of this turn)?\.")
+PUMP = r"(?:Discard (\d+) cards?, then t|T)arget 1 " + PUMP_WHAT
+
+
+def pump_spell(m: re.Match) -> tuple[str, str | None]:
+    """The `Effect` and the `Cost` of a spell or trap matched with PUMP."""
+    side = {"you control": {"side": "some .mine"}, "your opponent controls": {"side": "some .opp"}}.get(m[3], {})
+    f = lean_filter(m[2], **side)
+    fields = ([f"f := {f}"] if f != "{}" else []) + (["attacking := true"] if m[4] else []) + \
+        (["up := false"] if m[5] == "loses" else []) + [f"n := {m[6]}"] + (["dfn := true"] if m[7] else [])
+    return ".pump { " + ", ".join(fields) + " }", f".discard {m[1]}" if m[1] else None
+
+
+SPELL_TEMPLATES += [(PUMP, pump_spell)]
+TRAP_TEMPLATES += [(PUMP, lambda m: (".free",) + pump_spell(m))]
 
 # "Discard 1 Level 8 monster; draw 2 cards." and "Send 1 card from your hand to the GY; add ...": a cost from the hand
 # (`Cost.discard` with a `CardFilter`; sending a card from the hand to the GY is handled like a discard) in front of an
@@ -1474,31 +1497,144 @@ def match_template(templates: list, text: str):
     return None
 
 
-# "Gains 500 ATK for each Dragon monster your opponent controls or is in their GY." (Buster Blader):
-# `MonsterSpec.atkPer`, see `State.atkOf` in YuGiOh/Rules.lean.
-ATK_PER_RE = rf"Gains (\d+) ATK for each {MON_WHO}monster your opponent controls or is in their (?:GY|Graveyard)\."
+# "This card gains 100 ATK for each Machine-Type monster on the field." and the like (`MonsterSpec.atkPer`, `StatPer`,
+# see `State.perCount` in YuGiOh/Rules.lean): Buster Blader ("Gains 500 ATK for each Dragon monster your opponent
+# controls or is in their GY"), Machine King (both fields, itself included), Perfect Machine King ("other"), Machine King
+# Prototype ("ATK and DEF", ", except this card"), Elemental HERO Heat ("you control"), Tenshin ("face-up Level 2"),
+# Grass Phantom ("each \"Grass Phantom\" in your Graveyard", by name), Rage of the Deep Sea ("in your Graveyard"),
+# Spearfish Soldier ("each of your banished ..."). The scripts count only face-up monsters on the field
+# (`IsFaceup`), also where the text says no "face-up", except for "each monster your opponent controls" with no other
+# condition (Jurrac Protops: `GetFieldGroupCount`, face-down ones too, `StatPer.faceDown`).
+STAT_WHO = rf"((?:Level (\d+) )?(?:{ATTR_RE} )?(?:{RACES_OR_RE})?(?: ?\"[^\"]+\")?) ?"
+ATK_PER_RE = [
+    (rf"(?:This card gains|Gains) (\d+) ATK( and DEF)? for each (other )?(?:face-up )?{STAT_WHO}monster "
+     r"(on the field|you control|your opponent controls)(, except this card)?\.", "field"),
+    (rf"(?:This card gains|Gains) (\d+) ATK( and DEF)? for each ()(?:face-up )?{STAT_WHO}(?:monsters? )?in "
+     r"(your|your opponent's|each|their) (?:GY|Graveyard)()\.", "grave"),
+    (rf"(?:This card gains|Gains) (\d+) ATK( and DEF)? for each ()of your banished {STAT_WHO}monsters()()\.", "banished"),
+    (rf"(?:This card gains|Gains) (\d+) ATK( and DEF)? for each ()(?:face-up )?{STAT_WHO}monster "
+     r"(your opponent controls or is in their) (?:GY|Graveyard)()\.", "opp"),
+]
+STAT_PLACES = {
+    ("field", "on the field"): ("myField", "oppField"), ("field", "you control"): ("myField",),
+    ("field", "your opponent controls"): ("oppField",), ("grave", "your"): ("myGrave",),
+    ("grave", "your opponent's"): ("oppGrave",), ("grave", "their"): ("oppGrave",),
+    ("grave", "each"): ("myGrave", "oppGrave"), ("banished", ""): ("myBanished",),
+    ("opp", "your opponent controls or is in their"): ("oppField", "oppGrave"),
+}
+STAT_PLACE_ZH = {"myField": "自己场上", "oppField": "对方场上", "myGrave": "自己墓地", "oppGrave": "对方墓地",
+                 "myBanished": "自己除外状态"}
+KEYWORD_ZH_DYN: dict[str, str] = {}
+
+
+def stat_filter(who: str, level: str | None) -> str:
+    """The `CardFilter` of the counted cards: a quoted name that is no archetype is a card name (Grass Phantom)."""
+    who = who.strip()
+    names = re.findall(r'"([^"]+)"', who)
+    if names and names[0] not in SERIES:
+        if re.sub(r'"[^"]+"', "", who).strip() or level:
+            raise Unsupported(who)
+        return name_filter(names[0])
+    who = re.sub(r"^Level \d+ ?", "", who)
+    extra = {"minLevel": level, "maxLevel": level} if level else {}
+    return card_filter(who, **extra)
+
+
+def atk_per_of(sent: str) -> str | None:
+    """`atkPer := some { ... }` of a sentence matched with ATK_PER_RE."""
+    for pat, kind in ATK_PER_RE:
+        m = re.fullmatch(pat, sent)
+        if not m:
+            continue
+        n, dfn, other, who, level, where, except_ = m[1], m[2], m[3], m[4], m[5], m[6], m[7]
+        places = STAT_PLACES[(kind, where)]
+        f = stat_filter(who, level)
+        face_down = kind == "field" and not who.strip()
+        flags = list(places) + (["other"] if other or except_ else []) + (["dfn"] if dfn else []) + \
+            (["faceDown"] if face_down else [])
+        k = f"atkPer := some {{ f := {f}, n := {n}" + "".join(f", {x} := true" for x in flags) + " }"
+        place = "·".join(STAT_PLACE_ZH[x] for x in places)
+        if places == ("myField", "oppField"):
+            place = "场上"
+        elif places == ("oppField", "oppGrave"):
+            place = "对方场上·墓地"
+        KEYWORD_ZH_DYN[k] = (f"{place}每有 1 只 `{f}` 怪兽" + ("（里侧表示的也算）" if face_down else "")
+                             + ("（这张卡以外）" if other or except_ else "")
+                             + f"攻击力{'和守备力' if dfn else ''}上升 {n}")
+        return k
+    return None
+
+
+# "All face-up \"Genex\" monsters you control gain 400 ATK." and the like (`MonsterSpec.boosts`, `Boost`, see `State.boost`
+# in YuGiOh/Rules.lean): a continuous effect of a face-up monster on the face-up monsters (itself included) that match:
+# Commander Gottoms, Swordmaster ("Saber"), Genex Turbine, Spined Gillman ("Fish, Sea Serpent, and Aqua-Type"),
+# Hoshiningen ("All LIGHT monsters on the field gain 500 ATK, also all DARK monsters on the field lose 400 ATK").
+BOOST_CLAUSE = (rf"[Aa]ll (?:face-up )?((?:{ATTR_RE} )?(?:{RACES_OR_RE})?(?: ?\"[^\"]+\")?) ?monsters "
+                r"(on the field|you control|your opponent controls) (gain|lose) (\d+) ATK")
+
+
+def boosts_of(sent: str) -> str | None:
+    """`boosts := [...]` of a sentence made of BOOST_CLAUSE joined by ", also "."""
+    if not sent.endswith("."):
+        return None
+    clauses = sent[:-1].split(", also ")
+    bs, zh = [], []
+    for c in clauses:
+        m = re.fullmatch(BOOST_CLAUSE, c)
+        if not m:
+            return None
+        side = {"you control": {"side": "some .mine"}, "your opponent controls": {"side": "some .opp"}}.get(m[2], {})
+        f = boost_filter(m[1], **side)
+        bs.append(f"{{ f := {f}, {'atkUp' if m[3] == 'gain' else 'atkDown'} := {m[4]} }}")
+        where = {"on the field": "场上", "you control": "自己场上", "your opponent controls": "对方场上"}[m[2]]
+        zh.append(f"{where}表侧表示的 `{f}` 怪兽攻击力{'上升' if m[3] == 'gain' else '下降'} {m[4]}")
+    k = "boosts := [" + ", ".join(bs) + "]"
+    KEYWORD_ZH_DYN[k] = "，".join(zh)
+    return k
+
+
+def boost_filter(who: str, **extra: str) -> str:
+    """The `MonsterFilter` of a BOOST_CLAUSE: an Attribute, Types or an archetype (one kind of condition)."""
+    who = who.strip()
+    series = re.findall(r'"([^"]+)"', who)
+    if series:
+        if len(series) > 1 or series[0] not in SERIES or re.sub(r'"[^"]+"', "", who).strip():
+            raise Unsupported(who)
+        fields = [f"series := some {json.dumps(series[0], ensure_ascii=False)}"]
+        fields += [f"{k} := {v}" for k, v in extra.items()]
+        return "{ " + ", ".join(fields) + " }"
+    if re.findall(ATTR_RE, who) and re.findall(RACE_RE, who):
+        raise Unsupported(who)
+    return lean_filter(who or None, **extra)
 
 
 def keyword_of(sent: str) -> str | None:
-    """The `MonsterSpec` field of an ability sentence: a name in KEYWORD_SENTENCES (a `Bool` field), or
-    `atkPer := ...` for ATK_PER_RE; None for any other sentence."""
+    """The `MonsterSpec` field of an ability sentence: a name in KEYWORD_SENTENCES (a `Bool` field), `atkPer := ...`
+    for ATK_PER_RE or `boosts := ...` for BOOST_CLAUSE; None for any other sentence."""
     if sent in KEYWORD_SENTENCES:
         return KEYWORD_SENTENCES[sent]
-    m = re.fullmatch(ATK_PER_RE, sent)
-    if m:
-        try:
-            return f"atkPer := some ({strict_filter(m[2])}, {m[1]})"
-        except Unsupported:
-            return None
-    return None
+    try:
+        return atk_per_of(sent) or boosts_of(sent)
+    except Unsupported:
+        return None
+
+
+def merge_boosts(kws: list[str]) -> list[str]:
+    """Several `boosts := [...]` sentences (Little Chimera: "All FIRE monsters on the field gain 500 ATK. All WATER
+    monsters on the field lose 400 ATK.") make one field."""
+    bs = [k for k in kws if k.startswith("boosts := [")]
+    if len(bs) < 2:
+        return kws
+    k = "boosts := [" + ", ".join(b[len("boosts := ["):-1] for b in bs) + "]"
+    KEYWORD_ZH_DYN[k] = "，".join(KEYWORD_ZH_DYN[b] for b in bs)
+    return [x for x in kws if x not in bs] + [k]
 
 
 def keyword_zh(k: str) -> str:
     """The Chinese name of an ability from `keyword_of`."""
     if k.startswith("proc := "):
         return proc_zh(k)
-    m = re.fullmatch(r"atkPer := some \((.*), (\d+)\)", k)
-    return f"对方场上·墓地每有 1 只 `{m[1]}` 怪兽攻击力上升 {m[2]}" if m else KEYWORD_ZH[k]
+    return KEYWORD_ZH_DYN[k] if k in KEYWORD_ZH_DYN else KEYWORD_ZH[k]
 
 
 # "If only your opponent controls a monster, you can Special Summon this card (from your hand)." (Cyber Dragon) and the
@@ -1656,7 +1792,7 @@ def classify_monster(c: dict) -> tuple[list[str], tuple[str, str] | None, dict |
         sents = sentences(text)
         kws = [keyword_of(x) for x in sents]
         if not hard and (sents or proc) and all(kws):
-            return sorted(set(kws)) + ([proc] if proc else []), None, None, None, None
+            return merge_boosts(sorted(set(kws))) + ([proc] if proc else []), None, None, None, None
     return None
 
 
@@ -2097,7 +2233,7 @@ def render_lean(header: dict, monsters: list, extras: list, spells: list, traps:
         "只收录这一阶段的模型（`Basic.lean`）能**精确**表示的卡：",
         "",
         f"* 通常怪兽（灵摆怪兽只收录没有灵摆效果的）：{normal} 张；",
-        f"* 效果只有贯穿、直接攻击、两次攻击、按对方场上·墓地的怪兽上升攻击力、召唤规则的特殊召唤（`Proc`，电子龙、"
+        f"* 效果只有贯穿、直接攻击、两次攻击、按张数上升攻击力（`StatPer`，破坏之剑士、机械王）、给场上的怪兽加减攻击力（`Boost`，总剑司令 加特姆士、超级流星）、召唤规则的特殊召唤（`Proc`，电子龙、"
         f"诡术师）这几种能力的效果怪兽：{keyword} 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；",
         f"* 手坑（效果是从手卡丢弃发动的一个诱发即时效果）：{hand} 张；",
         f"* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：{trigs} 张（反转效果、召唤成功时、"
@@ -2219,7 +2355,7 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
          "灵摆怪兽只收录没有灵摆效果的（刻度、发动到灵摆区和灵摆召唤建模了，灵摆效果还没有）"),
         ("效果怪兽", len(keyword) + len(hand) + len(trigs) + len(igns) + len(quicks),
          kinds["Effect Monster (main deck)"],
-         "效果文本的每一句都是贯穿 / 直接攻击 / 两次攻击 / 按对方场上·墓地的怪兽上升攻击力 / 召唤规则的特殊召唤的固定写法，"
+         "效果文本的每一句都是贯穿 / 直接攻击 / 两次攻击 / 按张数上升攻击力 / 给场上的怪兽加减攻击力 / 召唤规则的特殊召唤的固定写法，"
          "或者整段符合一个手坑、诱发效果、起动效果、诱发即时效果的模板"),
         ("额外卡组的怪兽", len(extras), sum(kinds[f"{k} Monster"] for k in EXTRA),
          "不含灵摆怪兽；第一行的素材符合一个模板（融合：卡名、系列、种族、属性、攻击力 / 守备力的上限、通常怪兽；"

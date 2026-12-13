@@ -282,6 +282,9 @@ def Player.noSummon (p : Player) : Bool := p.oaths.any (·.noSummon)
 def MonsterFilter.matches (f : MonsterFilter) (who side : Side) (m : Monster) : Bool :=
   (f.faceDown || m.faceUp) && (f.races.isEmpty || f.races.contains m.spec.race) &&
     (f.attrs.isEmpty || f.attrs.contains m.spec.attr) && decide (f.minLevel ≤ m.spec.level) &&
+    (match f.series with
+     | some x => m.series.contains x
+     | none => true) &&
     match f.side with
     | some r => side == (if r == .mine then who else who.other)
     | none => true
@@ -369,33 +372,62 @@ def SetCard.mods (c : SetCard) (who side : Side) (m : Monster) : Mods :=
     c.card.kind.auras.foldl (fun (acc : Mods) a => acc.add (a.mods c who side m)) {}
   else {}
 
-/-- 双方场上所有的卡对 `side` 一方的怪兽 `m` 的修正 -/
+/-- `who` 一方场上的怪兽 `c` 的持续效果（`MonsterSpec.boosts`）对 `side` 一方的怪兽 `m` 的修正：
+`c` 和 `m` 都表侧表示时才有 -/
+def Monster.boostMods (c : Monster) (who side : Side) (m : Monster) : Mods :=
+  if c.faceUp && m.faceUp then
+    c.spec.boosts.foldl (fun (acc : Mods) b =>
+      if b.f.matches who side m then acc.add { atkUp := b.atkUp, atkDown := b.atkDown } else acc) {}
+  else {}
+
+/-- 双方的魔法与陷阱区的卡的持续效果对 `side` 一方的怪兽 `m` 的修正 -/
 def State.mods (s : State) (side : Side) (m : Monster) : Mods :=
   let f := fun (who : Side) =>
-    (s.player who).spellTraps.foldl (fun (acc : Mods) c => acc.add (c.mods who side m)) ({} : Mods)
+    (s.player who).spellTraps.foldl (fun (acc : Mods) c => acc.add (c.mods who side m)) {}
   Mods.add (f .mine) (f .opp)
 
-/-- 破坏之剑士这样「对方场上和墓地每有 1 只……怪兽，攻击力上升」的数值（`MonsterSpec.atkPer`）：
-对方场上表侧表示的、满足条件的怪兽和对方墓地里满足条件的卡的数量 × 每张上升的数值；这只怪兽里侧表示时是 0 -/
+/-- 双方场上的怪兽的持续效果（`MonsterSpec.boosts`：加特姆士、超级流星）对 `side` 一方的怪兽 `m` 的攻击力修正 -/
+def State.boost (s : State) (side : Side) (m : Monster) : Mods :=
+  let f := fun (who : Side) =>
+    (s.player who).monsters.foldl (fun (acc : Mods) c => acc.add (c.boostMods who side m)) {}
+  Mods.add (f .mine) (f .opp)
+
+/-- 「每有 1 张……，攻击力上升」的张数（`StatPer`）：`side` 一方的怪兽 `m` 的控制者看来，
+数的地方里满足条件的卡（场上的只数表侧表示的怪兽，`faceDown` 为真时也数里侧表示的；`other` 为真时不数 `m` 自己） -/
+def State.perCount (s : State) (side : Side) (m : Monster) (p : StatPer) : Nat :=
+  let field := fun (q : Player) =>
+    q.monsters.countP fun x => (x.faceUp || p.faceDown) && p.f.matches x.toCard && !(p.other && x.id == m.id)
+  let me := s.player side
+  let foe := s.player side.other
+  (if p.myField then field me else 0) + (if p.oppField then field foe else 0) +
+    (if p.myGrave then me.grave.countP p.f.matches else 0) +
+    (if p.oppGrave then foe.grave.countP p.f.matches else 0) +
+    (if p.myBanished then me.banished.countP p.f.matches else 0)
+
+/-- 破坏之剑士、机械王这样「每有 1 张……，攻击力上升」的数值（`MonsterSpec.atkPer`）：张数 × 每张上升的数值；
+这只怪兽里侧表示时是 0 -/
 def State.atkPerBonus (s : State) (side : Side) (m : Monster) : Nat :=
   match m.spec.atkPer with
-  | some (f, n) =>
-    if m.faceUp then
-      let p := s.player side.other
-      n * (p.monsters.countP (fun x => x.faceUp && f.matches x.toCard) + p.grave.countP f.matches)
-    else 0
+  | some p => if m.faceUp then p.n * s.perCount side m p else 0
   | none => 0
 
-/-- 现在的攻击力：原本攻击力，加上直到回合结束的上升（突进），按对方场上和墓地的怪兽上升的数值（破坏之剑士），
-再加上持续效果的修正（最低为 0） -/
+/-- 同样按张数上升的守备力（`StatPer.dfn`，深海之怒） -/
+def State.defPerBonus (s : State) (side : Side) (m : Monster) : Nat :=
+  match m.spec.atkPer with
+  | some p => if m.faceUp && p.dfn then p.n * s.perCount side m p else 0
+  | none => 0
+
+/-- 现在的攻击力：原本攻击力，加上直到回合结束的上升（突进），按张数上升的数值（破坏之剑士），
+魔法陷阱卡和怪兽的持续效果的上升，减去持续效果的下降和直到回合结束的下降（弱体化之假面；最低为 0） -/
 def State.atkOf (s : State) (side : Side) (m : Monster) : Nat :=
   let d := s.mods side m
-  m.spec.atk + m.atkBonus + s.atkPerBonus side m + d.atkUp - d.atkDown
+  let e := s.boost side m
+  m.spec.atk + m.atkBonus + s.atkPerBonus side m + d.atkUp + e.atkUp - (d.atkDown + e.atkDown + m.atkLoss)
 
-/-- 现在的守备力 -/
+/-- 现在的守备力（和攻击力一样算） -/
 def State.defOf (s : State) (side : Side) (m : Monster) : Nat :=
   let d := s.mods side m
-  m.spec.dfn + d.defUp - d.defDown
+  m.spec.dfn + m.defBonus + s.defPerBonus side m + d.defUp - (d.defDown + m.defLoss)
 
 /-- 有贯穿吗（自己的能力，或者装备卡给的） -/
 def State.piercingOf (s : State) (side : Side) (m : Monster) : Bool :=
@@ -564,13 +596,20 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
   | .destroyMonsters mine opp f, _ =>
     let s := if mine then s.removeMonsters who (f.matches who who) else s
     if opp then s.removeMonsters foe (f.matches who foe) else s
-  | .pump n, some (.monster id) =>
-    let f := fun (m : Monster) => if m.faceUp then { m with atkBonus := m.atkBonus + n } else m
+  | .pump p, some (.monster id) =>
+    -- 结算时对象还要表侧表示；种族这些条件不再确认（和 ygopro 的脚本一样，只看 `IsRelateToEffect`、`IsFaceup`）
+    let f := fun (m : Monster) =>
+      if m.faceUp then
+        if p.up then { m with atkBonus := m.atkBonus + p.n, defBonus := m.defBonus + if p.dfn then p.n else 0 }
+        else { m with atkLoss := m.atkLoss + p.n, defLoss := m.defLoss + if p.dfn then p.n else 0 }
+      else m
     (s.updateMonster .mine id f).updateMonster .opp id f
   | .toFaceDown, some (.monster id) =>
     -- 变成里侧表示时，之前受到的效果（比如攻击力上升）都消失了，装备卡也送去墓地
     let f := fun (m : Monster) =>
-      if m.faceUp then { m with pos := .faceDown, atkBonus := 0, onceUsed := false } else m
+      if m.faceUp then
+        { m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0, onceUsed := false }
+      else m
     let s := (s.updateFirst .mine id f).updateFirst .opp id f
     let eq := fun (c : SetCard) => c.card.kind.isEquip && c.attachedTo [id]
     (s.removeSpellTraps .mine eq).removeSpellTraps .opp eq
@@ -1225,9 +1264,12 @@ def State.refFor (s : State) (who : Side) : Effect → Option Target → Option 
     if (mine && (s.player who).monsters.any (f.matches who who)) ||
         (opp && (s.player who.other).monsters.any (f.matches who who.other))
     then some none else none
-  | .pump _, some (.monster side i) =>
+  | .pump p, some (.monster side i) =>
     match (s.player side).monsters[i]? with
-    | some m => if m.faceUp then some (some (.monster m.id)) else none
+    | some m =>
+      if m.faceUp && p.f.matches who side m && (!p.attacking || s.battle.any (·.attacker == m.id)) then
+        some (some (.monster m.id))
+      else none
     | none => none
   | .toFaceDown, some (.monster side i) =>
     match (s.player side).monsters[i]? with

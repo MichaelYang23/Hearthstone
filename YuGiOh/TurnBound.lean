@@ -288,6 +288,12 @@ theorem Monster.reserve_le (m : Monster) : m.reserve ≤ 4 := by
     ({ m with attacks := n } : Monster).reserve = m.reserve := rfl
 @[simp] theorem Monster.reserve_atkBonus (m : Monster) (n : Nat) :
     ({ m with atkBonus := n } : Monster).reserve = m.reserve := rfl
+@[simp] theorem Monster.reserve_atkLoss (m : Monster) (n : Nat) :
+    ({ m with atkLoss := n } : Monster).reserve = m.reserve := rfl
+@[simp] theorem Monster.reserve_defBonus (m : Monster) (n : Nat) :
+    ({ m with defBonus := n } : Monster).reserve = m.reserve := rfl
+@[simp] theorem Monster.reserve_defLoss (m : Monster) (n : Nat) :
+    ({ m with defLoss := n } : Monster).reserve = m.reserve := rfl
 @[simp] theorem Monster.reserve_byBattle (m : Monster) (b : Bool) :
     ({ m with byBattle := b } : Monster).reserve = m.reserve := rfl
 
@@ -299,6 +305,12 @@ theorem Monster.onceReserve_le (m : Monster) : m.onceReserve ≤ 4 := by
     ({ m with attacks := n } : Monster).onceReserve = m.onceReserve := rfl
 @[simp] theorem Monster.onceReserve_atkBonus (m : Monster) (n : Nat) :
     ({ m with atkBonus := n } : Monster).onceReserve = m.onceReserve := rfl
+@[simp] theorem Monster.onceReserve_atkLoss (m : Monster) (n : Nat) :
+    ({ m with atkLoss := n } : Monster).onceReserve = m.onceReserve := rfl
+@[simp] theorem Monster.onceReserve_defBonus (m : Monster) (n : Nat) :
+    ({ m with defBonus := n } : Monster).onceReserve = m.onceReserve := rfl
+@[simp] theorem Monster.onceReserve_defLoss (m : Monster) (n : Nat) :
+    ({ m with defLoss := n } : Monster).onceReserve = m.onceReserve := rfl
 @[simp] theorem Monster.onceReserve_byBattle (m : Monster) (b : Bool) :
     ({ m with byBattle := b } : Monster).onceReserve = m.onceReserve := rfl
 @[simp] theorem Monster.onceReserve_pos (m : Monster) (pos : Position) :
@@ -1157,7 +1169,7 @@ macro_rules
       | with_reducible refine State.core_removeSpellTraps ?_
       | with_reducible refine State.core_detach ?_
       | with_reducible refine State.core_updateMonster (fun m => by
-          with_unfolding_all first | rfl | (split <;> rfl) | (dsimp only; split <;> rfl)) ?_
+          with_unfolding_all first | rfl | (split <;> (try split) <;> rfl) | (dsimp only; split <;> (try split) <;> rfl)) ?_
       | with_reducible refine State.core_hurt ?_
       | with_reducible refine State.core_missTiming ?_
       | with_reducible refine State.core_battleDestroy ?_)))
@@ -1376,15 +1388,15 @@ theorem State.fusion_core (s : State) (who : Side) (f : CardFilter) (h : Bool) (
 
 /-- 变成里侧表示：反转效果又能诱发了，「1 回合 1 次」的起动效果又能发动了（新的卡），每一方最多 +8 -/
 theorem State.faceDown_pot (m : Monster) :
-    (if m.faceUp = true then ({ m with pos := .faceDown, atkBonus := 0, onceUsed := false } : Monster)
+    (if m.faceUp = true then ({ m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0, onceUsed := false } : Monster)
       else m).pot ≤ m.pot + 8 := by
   split
-  · have := ({ m with pos := .faceDown, atkBonus := 0, onceUsed := false } : Monster).reserve_le
-    have := ({ m with pos := .faceDown, atkBonus := 0, onceUsed := false } : Monster).onceReserve_le
-    have h : ({ m with pos := .faceDown, atkBonus := 0, onceUsed := false } : Monster).pot =
+  · have := ({ m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0, onceUsed := false } : Monster).reserve_le
+    have := ({ m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0, onceUsed := false } : Monster).onceReserve_le
+    have h : ({ m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0, onceUsed := false } : Monster).pot =
         4 + 5 * (m.spec.maxAttacks - m.attacks) + (if m.summoned || m.posChanged then 0 else 3) +
-          ({ m with pos := .faceDown, atkBonus := 0, onceUsed := false } : Monster).reserve +
-          ({ m with pos := .faceDown, atkBonus := 0, onceUsed := false } : Monster).onceReserve +
+          ({ m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0, onceUsed := false } : Monster).reserve +
+          ({ m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0, onceUsed := false } : Monster).onceReserve +
           4 * m.xyzMats.length := rfl
     rw [h]
     simp only [Monster.pot]

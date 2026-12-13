@@ -249,6 +249,8 @@ inductive Attribute where
 structure MonsterFilter where
   races : List Race := []
   attrs : List Attribute := []
+  /-- 只限这个系列的怪兽（`Monster.series`）。总剑司令 加特姆士（「剑士」怪兽） -/
+  series : Option String := none
   /-- 等级至少是多少 -/
   minLevel : Nat := 0
   /-- 现在的攻击力至少是多少（和平使者）；只用在「不能宣言攻击」里 -/
@@ -450,6 +452,18 @@ structure TokenSpec where
   noTribute : Bool := false
   deriving Repr, DecidableEq
 
+/-- 直到回合结束的攻击力·守备力变化（`Effect.pump`）：以场上 1 只满足 `f` 的表侧表示怪兽为对象
+（`f.side` 相对于发动效果的一方），`attacking` 为真时只能以正在攻击的怪兽为对象；攻击力上升（`up` 为假时下降）`n`，
+`dfn` 为真时守备力也一样变化。突进（700）、盾矛（攻击力·守备力 +400）、鼓舞（自己的怪兽 +700）、
+弱体化之假面（攻击的怪兽 −700） -/
+structure Pump where
+  f : MonsterFilter := {}
+  attacking : Bool := false
+  up : Bool := true
+  n : Nat
+  dfn : Bool := false
+  deriving Repr, DecidableEq
+
 /--
 卡的效果：一个很小的领域专用语言。和炉石那边一样，效果是**数据**，
 它的含义只由 `Rules.lean` 里的 `State.resolve` 给出。「自己」「对方」都是相对于发动效果的一方。
@@ -465,8 +479,9 @@ inductive Effect where
   黑洞、雷击；战士抹杀（场上表侧表示的战士族怪兽：`{ races := [.warrior] }`，里侧表示的怪兽不算）。
   范围内没有满足条件的怪兽时不能发动。 -/
   | destroyMonsters (mine opp : Bool) (f : MonsterFilter := { faceDown := true })
-  /-- 以场上 1 只表侧表示怪兽为对象，攻击力上升 `n` 直到回合结束。突进 -/
-  | pump (n : Nat)
+  /-- 以场上 1 只满足 `p.f` 的表侧表示怪兽为对象，攻击力（`p.dfn` 为真时还有守备力）上升或下降 `p.n`
+  直到回合结束（`Pump`）。突进、盾矛、弱体化之假面 -/
+  | pump (p : Pump)
   /-- 以场上 1 只表侧表示怪兽为对象，变成里侧守备表示。月之书 -/
   | toFaceDown
   /-- 以对方场上 1 只守备表示怪兽为对象，变成攻击表示（里侧的翻成表侧）。『守备』封禁 -/
@@ -800,6 +815,34 @@ structure Proc where
   once : Bool := false
   deriving Repr, DecidableEq
 
+/-- 「每有 1 张……，这张卡的攻击力上升 `n`」（`MonsterSpec.atkPer`，`State.atkPerBonus`）：数满足 `f` 的卡，
+场上的只数表侧表示的怪兽（`faceDown` 为真时里侧表示的也数：朱罗纪原角龙）。数哪里：自己场上（`myField`）、
+对方场上（`oppField`）、自己墓地（`myGrave`）、对方墓地（`oppGrave`）、自己除外的卡（`myBanished`）；
+`other` 为真时不算这张卡自己，`dfn` 为真时守备力也上升。
+破坏之剑士（对方场上和墓地的龙族怪兽，500）、机械王（双方场上的机械族怪兽，100）、
+元素英雄 炽热侠（自己场上的「元素英雄」怪兽，200）、深海之怒（自己墓地的鱼族·海龙族·水族怪兽，攻击力·守备力 500） -/
+structure StatPer where
+  f : CardFilter
+  n : Nat
+  myField : Bool := false
+  oppField : Bool := false
+  myGrave : Bool := false
+  oppGrave : Bool := false
+  myBanished : Bool := false
+  other : Bool := false
+  dfn : Bool := false
+  faceDown : Bool := false
+  deriving Repr, DecidableEq
+
+/-- 怪兽的持续效果：这只怪兽表侧表示在场上时，场上满足 `f` 的表侧表示怪兽攻击力上升 `atkUp`、下降 `atkDown`
+（`f.side` 相对于这只怪兽的控制者；满足条件的话也包括这只怪兽自己）。
+总剑司令 加特姆士（自己的「剑士」怪兽 +400）、超级流星（光属性 +500，暗属性 −400：两个 `Boost`） -/
+structure Boost where
+  f : MonsterFilter
+  atkUp : Nat := 0
+  atkDown : Nat := 0
+  deriving Repr, DecidableEq
+
 /-- 怪兽卡的数值和能力 -/
 structure MonsterSpec where
   /-- 等级 -/
@@ -816,9 +859,10 @@ structure MonsterSpec where
   directAttack : Bool := false
   /-- 每次战斗阶段可以攻击两次 -/
   doubleAttack : Bool := false
-  /-- 「对方场上和墓地每有 1 只……怪兽，攻击力上升 `n`」（破坏之剑士：龙族怪兽，500）：对方场上表侧表示的、
-  满足条件的怪兽和对方墓地里满足条件的卡，每有 1 张这张卡的攻击力上升 `n`（这张卡表侧表示时，`State.atkOf`） -/
-  atkPer : Option (CardFilter × Nat) := none
+  /-- 「每有 1 张……，这张卡的攻击力上升」（`StatPer`；这张卡表侧表示时，`State.atkOf`）。破坏之剑士、机械王 -/
+  atkPer : Option StatPer := none
+  /-- 怪兽的持续效果：场上满足条件的怪兽攻击力上升·下降（`Boost`，`State.boost`）。总剑司令 加特姆士、超级流星 -/
+  boosts : List Boost := []
   /-- 手坑：在手卡里、满足时点时，丢弃这张卡发动的效果（速度 2）。栗子球、速攻稻草人、D.D.乌鸦（`Trigger.free`） -/
   handTrap : Option (Trigger × Effect) := none
   /-- 诱发效果。杀人番茄、食人虫、三眼怪 -/
@@ -920,6 +964,11 @@ structure Monster where
   pos : Position := .attack
   /-- 直到回合结束的攻击力上升（突进） -/
   atkBonus : Nat := 0
+  /-- 直到回合结束的攻击力下降（弱体化之假面） -/
+  atkLoss : Nat := 0
+  /-- 直到回合结束的守备力上升、下降（盾矛） -/
+  defBonus : Nat := 0
+  defLoss : Nat := 0
   /-- 这回合已经宣言攻击的次数 -/
   attacks : Nat := 0
   /-- 这回合召唤、盖放或特殊召唤的：不能手动改变表示形式 -/

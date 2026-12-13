@@ -152,8 +152,8 @@ def position_script(ctx: Context, s: dict) -> tuple[str, int, dict[int, tuple[in
                 seq = z["col"]
             else:
                 seq = emz_seq(p, z["emz"])
-            if m["onceUsed"] or m["atkBonus"]:
-                raise Unsupported("a monster has a turn effect (used once, ATK bonus)")
+            if m["onceUsed"] or m["atkBonus"] or m["atkLoss"] or m["defBonus"] or m["defLoss"]:
+                raise Unsupported("a monster has a turn effect (used once, ATK/DEF change)")
             owner = 1 - p if m["foreign"] else p
             add(ctx.code(m["name"]), owner, p, "LOCATION_MZONE", seq, str(POS_OF[m["pos"]]), f"c{m['id']}")
             if m["summoned"] or m["posChanged"]:

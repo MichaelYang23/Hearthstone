@@ -3963,4 +3963,114 @@ theorem puzzle107_oath :
       (puzzle107b.run [.proc 2 false [], .pass, .pass, .activate 0 none [0]]).isSome,
       (puzzle107b.run [.proc 2 false [], .pass, .pass]).isSome] = [false, false, true] := by decide
 
+/-! ## 残局 108：超级流星
+
+自己场上没有怪兽，手卡是电子龙（只有对方场上有怪兽的场合，从手卡特殊召唤；光属性 2100 攻）和超级流星（光属性 2 星，
+500 攻；场上的光属性怪兽攻击力上升 500，暗属性怪兽攻击力下降 400）。对手场上有攻击表示的恶魔士兵（暗属性 1900 攻），
+2100 基本分。
+
+电子龙先特殊召唤，再通常召唤超级流星：电子龙 2600、超级流星自己也是光属性 1000，恶魔士兵只剩 1500。
+电子龙战斗破坏恶魔士兵（1100），超级流星直接攻击（1000）。超级流星先攻击的话它会被战斗破坏，电子龙也就回到 2100。 -/
+
+def puzzle108 (lp : Nat) : State :=
+  State.setup { hand := [cyberDragon, hoshiningen] } { monsters := [archfiendSoldier.toMonster], lp }
+
+/-- 电子龙，超级流星；电子龙攻击恶魔士兵，超级流星直接攻击 -/
+theorem puzzle108_line :
+    (puzzle108 2100).isLethal [.proc 0 false [], .pass, .pass, .summon 0 [], .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 (some 0), .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle108_wins : (puzzle108 2100).Wins := by decide +kernel
+
+theorem puzzle108_lp2101 : ¬ (puzzle108 2101).Wins := by decide +kernel
+
+/-- 双方场上的怪兽的攻击力：表侧表示的超级流星让光属性的电子龙和它自己上升 500、暗属性的恶魔士兵下降 400；
+里侧表示的超级流星不适用；小奇美拉让炎属性的怪兽上升 500、水属性的怪兽下降 400 -/
+theorem puzzle108_rules :
+    (let s := State.setup { monsters := [hoshiningen.toMonster, cyberDragon.toMonster] }
+        { monsters := [archfiendSoldier.toMonster] };
+      (s.me.monsters.map (s.atkOf .mine), s.opp.monsters.map (s.atkOf .opp))) = ([1000, 2600], [1500]) ∧
+    (let s := State.setup { monsters := [hoshiningen.toMonster .faceDown, cyberDragon.toMonster] }
+        { monsters := [archfiendSoldier.toMonster] };
+      (s.me.monsters.map (s.atkOf .mine), s.opp.monsters.map (s.atkOf .opp))) = ([500, 2100], [1900]) ∧
+    (let s := State.setup { monsters := [littleChimera.toMonster] } { monsters := [crazyFish.toMonster] };
+      (s.me.monsters.map (s.atkOf .mine), s.opp.monsters.map (s.atkOf .opp))) = ([1100], [1200]) := by decide
+
+/-! ## 残局 109：机械王
+
+自己场上有完美机械王（双方场上每有 1 只这张卡以外的表侧表示的机械族怪兽，攻击力上升 500；原本 2700）和
+机械王（双方场上每有 1 只表侧表示的机械族怪兽，攻击力上升 100，也数自己；原本 2200），手卡是机械王-原型
+（3 星，原本 1600；这张卡以外的机械族怪兽每有 1 只，攻击力·守备力上升 100）。对手场上有攻击表示的电子龙（机械族 2100 攻），
+6400 基本分。
+
+通常召唤机械王-原型，双方场上有 4 只机械族怪兽：完美机械王 4200、机械王 2600、机械王-原型 1900。
+完美机械王攻击电子龙（2100），电子龙不在了，机械王 2500、机械王-原型 1800 直接攻击：6400。
+机械王先攻击电子龙的话只有 500 + 3700 + 1800 = 6000。 -/
+
+def puzzle109 (lp : Nat) : State :=
+  State.setup { monsters := [perfectMachineKing.toMonster, machineKing.toMonster], hand := [machineKingPrototype] }
+    { monsters := [cyberDragon.toMonster], lp }
+
+/-- 机械王-原型，完美机械王攻击电子龙，另外两只直接攻击 -/
+theorem puzzle109_line :
+    (puzzle109 6400).isLethal [.summon 0 [], .pass, .pass, .toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass,
+      .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass, .attack 2 none, .pass, .pass, .pass, .pass] = true := by
+  decide
+
+theorem puzzle109_wins : (puzzle109 6400).Wins := by decide +kernel
+
+theorem puzzle109_lp6401 : ¬ (puzzle109 6401).Wins := by decide +kernel
+
+/-- 张数只数表侧表示的怪兽：对方的电子龙里侧表示的话不算；完美机械王、机械王-原型不数自己，机械王数自己；
+机械王-原型的守备力也上升 -/
+theorem puzzle109_rules :
+    (let s := State.setup { monsters := [perfectMachineKing.toMonster, machineKing.toMonster,
+          machineKingPrototype.toMonster] } { monsters := [cyberDragon.toMonster .faceDown] };
+      (s.me.monsters.map (s.atkOf .mine), s.me.monsters.map (s.defOf .mine))) =
+      ([3700, 2500, 1800], [1500, 2000, 1700]) ∧
+    (let s := State.setup { monsters := [perfectMachineKing.toMonster, machineKing.toMonster] } {};
+      s.me.monsters.map (s.atkOf .mine)) = [3200, 2400] := by decide
+
+/-! ## 残局 110：弱体化之假面
+
+自己场上有电子龙（2100 攻），盖放着能量提升（丢弃 1 张手卡，以场上 1 只表侧表示怪兽为对象，攻击力上升 1500），
+手卡是豌豆战士（1400 攻）。对手场上没有怪兽，盖放着弱体化之假面（以攻击的怪兽为对象，攻击力下降 700），2900 基本分。
+
+对手会对攻击的怪兽发动弱体化之假面。通常召唤豌豆战士一起攻击的话是 2100 + 1400 − 700 = 2800；
+留着豌豆战士作为能量提升的代价丢弃，电子龙是 2100 + 1500 − 700 = 2900。 -/
+
+def puzzle110 (lp : Nat) : State :=
+  State.setup { monsters := [cyberDragon.toMonster], spellTraps := [risingEnergy.toSet], hand := [beanSoldier] }
+    { spellTraps := [maskOfWeakness.toSet], lp }
+
+/-- 丢弃豌豆战士发动能量提升，电子龙直接攻击；对手发动弱体化之假面 -/
+theorem puzzle110_line :
+    (puzzle110 2900).isLethal [.activateSet 0 (some (.monster .mine 0)) [0], .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .activateSet 0 (some (.monster .mine 0)) [], .pass, .pass, .pass, .pass] = true := by
+  decide
+
+theorem puzzle110_wins : (puzzle110 2900).Wins := by decide +kernel
+
+theorem puzzle110_lp2901 : ¬ (puzzle110 2901).Wins := by decide +kernel
+
+/-- 弱体化之假面在没有攻击的怪兽时不能发动；鼓舞只能以自己的怪兽为对象；喷水引擎只能以自己的鱼族·海龙族·水族怪兽为对象；
+盾矛让守备力也上升 400；突进上升的攻击力在怪兽变成里侧表示之后就没有了（月之书） -/
+theorem puzzle110_rules :
+    ((State.setup { monsters := [cyberDragon.toMonster] } { spellTraps := [maskOfWeakness.toSet] }).run
+      [.toBattle, .pass, .activateSet 0 (some (.monster .mine 0)) []]).isSome = false ∧
+    [((State.setup { spellTraps := [inspiration.toSet] } { monsters := [cyberDragon.toMonster] }).run
+        [.activateSet 0 (some (.monster .opp 0)) []]).isSome,
+      ((State.setup { monsters := [cyberDragon.toMonster], spellTraps := [inspiration.toSet] } {}).run
+        [.activateSet 0 (some (.monster .mine 0)) []]).isSome,
+      ((State.setup { monsters := [cyberDragon.toMonster], hand := [aquaJet] } {}).run
+        [.activate 0 (some (.monster .mine 0)) []]).isSome,
+      ((State.setup { monsters := [crazyFish.toMonster], hand := [aquaJet] } {}).run
+        [.activate 0 (some (.monster .mine 0)) []]).isSome] = [false, true, false, true] ∧
+    ((State.setup { monsters := [cyberDragon.toMonster], spellTraps := [shieldSpear.toSet] } {}).run
+      [.activateSet 0 (some (.monster .mine 0)) [], .pass, .pass]).map
+      (fun s => (s.me.monsters.map (s.atkOf .mine), s.me.monsters.map (s.defOf .mine))) = some ([2500], [2000]) ∧
+    ((State.setup { monsters := [cyberDragon.toMonster], hand := [rushRecklessly, bookOfMoon] } {}).run
+      [.activate 0 (some (.monster .mine 0)) [], .pass, .pass, .activate 0 (some (.monster .mine 0)) [], .pass,
+        .pass]).map (fun s => s.me.monsters.map fun m => (m.pos, m.atkBonus)) = some [(.faceDown, 0)] := by decide
+
 end YuGiOh.Puzzles

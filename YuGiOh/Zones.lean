@@ -420,7 +420,7 @@ macro_rules
       | with_reducible refine State.ZonesOk.dropSpellTraps ?_
       | with_reducible refine State.ZonesOk.detach ?_
       | with_reducible refine State.ZonesOk.updateMonster (fun m => by
-          with_unfolding_all first | rfl | (split <;> rfl) | (dsimp only; split <;> rfl)) ?_
+          with_unfolding_all first | rfl | (split <;> (try split) <;> rfl) | (dsimp only; split <;> (try split) <;> rfl)) ?_
       | with_reducible refine State.ZonesOk.hurt ?_
       | with_reducible refine State.ZonesOk.battleDestroy ?_
       | with_reducible refine State.ZonesOk.flipTo ?_

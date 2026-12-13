@@ -20,7 +20,7 @@ python3 scripts/import_yugioh.py generate                         # 生成 YuGiO
 ```
 
 `generate` 只收录模型能**精确**表示的卡，判断标准是英文效果文本：通常怪兽（灵摆怪兽只收录没有灵摆效果的，记下刻度 `scale := some N`；发动到灵摆区和灵摆召唤建模了，灵摆效果还没有）；
-效果文本的每一句都是贯穿、直接攻击、两次攻击的固定写法的效果怪兽，以及破坏之剑士的「Gains 500 ATK for each Dragon monster your opponent controls or is in their GY.」（记为 `atkPer := some ({ races := [.dragon] }, 500)`：对方场上表侧表示的和对方墓地里满足条件的怪兽每有 1 只，攻击力上升 500），
+效果文本的每一句都是贯穿、直接攻击、两次攻击的固定写法的效果怪兽，以及按张数上升攻击力的效果怪兽（`atkPer := some { f, n, … }`，`StatPer`）：破坏之剑士的「Gains 500 ATK for each Dragon monster your opponent controls or is in their GY.」记为 `{ f := { races := [.dragon] }, n := 500, oppField := true, oppGrave := true }`（对方场上表侧表示的和对方墓地里满足条件的怪兽每有 1 只，攻击力上升 500）；数的地方还有「you control」（`myField`，元素英雄 炽热侠）、「on the field」（双方场上，机械王）、「in your GY」（`myGrave`，影之食尸鬼）、「banished」（`myBanished`，旗鱼战士），「other」「except this card」不数自己（`other`，完美机械王），「ATK and DEF」守备力也上升（`dfn`，机械王-原型、深海之怒）；场上的怪兽只数表侧表示的，朱罗纪原角龙的「for each monster your opponent controls」在 ygopro 里数的是怪兽的数量（`GetFieldGroupCount`），里侧表示的也算（`faceDown`）；「All LIGHT monsters on the field gain 500 ATK, also all DARK monsters on the field lose 400 ATK.」（超级流星）这样给场上的怪兽加减攻击力的持续效果记为 `boosts := [{ f, atkUp }, { f, atkDown }]`（`Boost`，表侧表示的这张卡给表侧表示的怪兽加减，满足条件的话也给它自己），「monsters you control」是 `side := some .mine`（刺鱼人），「"Genex" monsters」是字段（`series`，次世代涡轮机）；
 以及第一句是召唤规则的特殊召唤、其余每一句都是上面这几种能力的（黑羽-黑枪之布拉斯特还有贯穿；召唤规则记为 `proc := some { cond, cost, pos, once }`，`MonsterSpec.proc`）：
 「If only your opponent controls a monster, you can Special Summon this card (from your hand).」（电子龙）是 `.noMonsters true`，
 「If you control no monsters, …」（废品前锋）是 `.noMonsters false`，「If your opponent controls no monsters, …」是 `.oppNone`，
@@ -115,6 +115,11 @@ then target 1 card in your opponent's GY; banish that target.」是没有时点�
 文本和通常魔法的模板一样的通常陷阱（援军的「Target 1 face-up monster on the field; it gains 500 ATK until the end of this
 turn.」、强欲之瓶的「Draw 1 card.」、神之桎梏 格莱普尼尔）记为时点 `.free` 的陷阱卡，开头的「If you control …: 」也一样去掉、
 记为 `ifControl`（魔弹-亡命之徒）。
+「Target 1 face-up monster on the field; it gains 700 ATK until the end of this turn.」（突进）这样以场上 1 只表侧表示怪兽为对象
+加减攻击力的魔法陷阱卡记为 `.pump { n := 700 }`（`Pump`；模型只有一个回合，「直到回合结束时」和一直一样，怪兽变成里侧表示的话
+加减的攻击力就没有了）：「you control」是 `side := some .mine`（鼓舞），喷水引擎的「Fish, Sea Serpent, or Aqua-Type monster」
+只能选这些种族，「gains 400 ATK/DEF」守备力也上升（`dfn := true`，盾矛），「Target 1 attacking monster; that target loses 700 ATK」
+是 `attacking := true, up := false`（弱体化之假面：只能以攻击的怪兽为对象），「Discard 1 card, then target」是代价 `.discard 1`（能量提升）。
 「Discard 1 Level 8 monster; 」「Send 1 card from your hand to the GY; 」这样从手卡支付的代价，后面剩下的部分是没有代价的
 魔法卡的模板的话收录，代价记为 `.discard 张数 条件`（从手卡送去墓地和丢弃一样处理）：抵价购物是
 `.discard 1 { minLevel := 8, maxLevel := 8 }`（「Level 8」就是正好 8 星），命运抽卡是「命运英雄」卡，闪电旋涡、电脑网挖矿是
