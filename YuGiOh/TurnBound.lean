@@ -805,6 +805,10 @@ theorem State.unlift_core (t s : State) (l : Link) : (t.unlift s l).core = t.cor
   · exact State.modifyPlayer_core_eq _ _ _ (fun _ => rfl)
   · rfl
 
+theorem State.modifyPlayer_core_sub (s : State) (side : Side) (f : Player → Player) (a : Nat)
+    (h : (f (s.player side)).weight + a ≤ (s.player side).weight) : (s.modifyPlayer side f).core + a ≤ s.core := by
+  cases side <;> simp only [State.core, State.modifyPlayer, State.player, State.battleBudget] at h ⊢ <;> omega
+
 theorem State.modifyPlayer_core_le (s : State) (side : Side) (f : Player → Player)
     (h : ∀ p, (f p).weight ≤ p.weight) : (s.modifyPlayer side f).core ≤ s.core := by
   have := h s.me
@@ -2564,6 +2568,17 @@ theorem Cost.effectOf_growth (c : Cost) (ms : List Monster) (e : Effect) : (c.ef
 theorem Cost.pay_spellTraps (c : Cost) (d : List Nat) (p : Player) : (c.pay d p).spellTraps = p.spellTraps := by
   cases c <;> rfl
 
+theorem Cost.pay_monsters (c : Cost) (d : List Nat) (p : Player) : (c.pay d p).monsters = p.monsters := by
+  cases c <;> rfl
+
+/-- 起动效果的代价里丢弃手卡：至少 -26（没有丢弃的话预算不变） -/
+theorem IgnCost.handCost_weight {s : State} {i : Nat} {c : IgnCost} {ts : List Nat}
+    (h : s.ignTributesOk i c ts = true) :
+    (c.handCost.pay ts s.me).weight + 26 * min 1 c.handCost.cards ≤ s.me.weight := by
+  cases c with
+  | discard n f => exact Cost.pay_weight_discard (c := .discard n f) h
+  | _ => simp [IgnCost.handCost, Cost.cards, Cost.pay]
+
 theorem length_eraseIdx_of_lt {α : Type} {l : List α} {i : Nat} (h : i < l.length) :
     (l.eraseIdx i).length + 1 = l.length := by
   rw [List.length_eraseIdx_of_lt h]
@@ -3134,21 +3149,28 @@ theorem State.payQuick_window (s : State) (who : Side) (i : Nat) (q : QuickAbili
   · cases who <;> rfl
   · rfl
 
-/-- 发动起动效果、支付代价：用掉「1 回合 1 次」（-4），取除的超量素材每个 -4，解放的怪兽离场（每只至少 -4），
-它们诱发的效果用的是它们留着的预算 -/
+/-- 发动起动效果、支付代价：丢弃手卡（至少 -26），用掉「1 回合 1 次」（-4），取除的超量素材每个 -4，
+解放的怪兽离场（每只至少 -4），它们诱发的效果用的是它们留着的预算 -/
 theorem State.payIgn_core (s : State) (i : Nat) (g : IgnAbility) (ts : List Nat) {m : Monster}
-    (hm : s.me.monsters[i]? = some m) (hg : m.spec.ignition = some g) (hu : (g.perCopy && m.onceUsed) = false) :
+    (hm : s.me.monsters[i]? = some m) (hg : m.spec.ignition = some g) (hu : (g.perCopy && m.onceUsed) = false)
+    (hok : s.ignTributesOk i g.cost ts = true) :
     (s.payIgn i g ts).core + 4 * (pickIdxs (g.cost.tributeIdxs ts)
         (updateAt g.use (updateAt (Monster.dropMats (g.cost.detachIdxs ts)) s.me.monsters i) i)).length +
-      4 * (pickIdxs (g.cost.detachIdxs ts) m.xyzMats).length + (if g.perCopy then 4 else 0) ≤ s.core := by
-  have hd := State.detachMats_core s .mine i (g.cost.detachIdxs ts) hm
-  have hm' := State.detachMats_getElem s .mine i (g.cost.detachIdxs ts) hm
-  have hf := IgnAbility.use_pot (m.dropMats (g.cost.detachIdxs ts)) hg hu
-  have hp := State.payCost_core (s.detachMats .mine i (g.cost.detachIdxs ts)) .mine i g.use (g.cost.tributeIdxs ts)
-    hm' hf
-  rw [State.detachMats_monsters s .mine i (g.cost.detachIdxs ts) hm] at hp
-  simp only [State.player] at hp
+      4 * (pickIdxs (g.cost.detachIdxs ts) m.xyzMats).length + (if g.perCopy then 4 else 0) +
+      26 * min 1 g.cost.handCost.cards ≤ s.core := by
+  have h0 := State.modifyPlayer_core_sub s .mine (g.cost.handCost.pay ts) _ (IgnCost.handCost_weight hok)
+  have hmon : (s.modifyPlayer .mine (g.cost.handCost.pay ts)).me.monsters = s.me.monsters :=
+    Cost.pay_monsters _ _ _
   unfold State.payIgn
+  generalize s.modifyPlayer .mine (g.cost.handCost.pay ts) = s0 at h0 hmon ⊢
+  have hm0 : s0.me.monsters[i]? = some m := by rw [hmon]; exact hm
+  have hd := State.detachMats_core s0 .mine i (g.cost.detachIdxs ts) hm0
+  have hm' := State.detachMats_getElem s0 .mine i (g.cost.detachIdxs ts) hm0
+  have hf := IgnAbility.use_pot (m.dropMats (g.cost.detachIdxs ts)) hg hu
+  have hp := State.payCost_core (s0.detachMats .mine i (g.cost.detachIdxs ts)) .mine i g.use (g.cost.tributeIdxs ts)
+    hm' hf
+  rw [State.detachMats_monsters s0 .mine i (g.cost.detachIdxs ts) hm0] at hp
+  simp only [State.player, hmon] at hp
   rw [State.modifyPlayer_core_eq _ _ (·.swearOath g.oath) (fun _ => rfl)]
   omega
 
@@ -3186,8 +3208,9 @@ theorem State.ignCost_pos {s : State} {i : Nat} {c : IgnCost} {ts : List Nat} {m
         (by have := h.1.2 j List.mem_cons_self; simpa using this)
       simp only [IgnCost.detachIdxs]
       omega
+  | discard n f => simp [IgnCost.tributes, IgnCost.detaches] at hc
 
-/-- 发动起动效果：用掉「1 回合 1 次」或者至少解放 1 只怪兽（至少 -4），加入连锁（+1，
+/-- 发动起动效果：用掉「1 回合 1 次」、至少解放 1 只怪兽、至少取除 1 个超量素材或者至少丢弃 1 张手卡（至少 -4），加入连锁（+1，
 解放的怪兽诱发的效果从 `pending` 搬到这一环上），打开窗口（+2） -/
 theorem State.ignite_budget {s x : State} {i : Nat} {ts : List Nat} {t : Option Target}
     (hw : s.window = none) (h : s.ignite i ts t = some x) : x.budget < s.budget := by
@@ -3211,23 +3234,29 @@ theorem State.ignite_budget {s x : State} {i : Nat} {ts : List Nat} {t : Option 
           · rename_i r hr
             simp only [Option.some.injEq] at h
             subst h
-            have hp := State.payIgn_core s i g ts hm hg hok.1.1.1.1.1.2
+            have hp := State.payIgn_core s i g ts hm hg hok.1.1.1.1.1.2 hok.1.2
             have hpos : 4 ≤ 4 * (pickIdxs (g.cost.tributeIdxs ts)
                 (updateAt g.use (updateAt (Monster.dropMats (g.cost.detachIdxs ts)) s.me.monsters i) i)).length +
-                4 * (pickIdxs (g.cost.detachIdxs ts) m.xyzMats).length + (if g.perCopy then 4 else 0) := by
+                4 * (pickIdxs (g.cost.detachIdxs ts) m.xyzMats).length + (if g.perCopy then 4 else 0) +
+                26 * min 1 g.cost.handCost.cards := by
               have hok' := hok.1.1.1.1.1.1.2
               simp only [IgnAbility.ok, Bool.and_eq_true, Bool.or_eq_true] at hok'
               have hL : (updateAt g.use (updateAt (Monster.dropMats (g.cost.detachIdxs ts)) s.me.monsters i) i).length =
                   s.me.monsters.length := by rw [length_updateAt, length_updateAt]
-              rcases hok'.1 with (ho | hc) | hc
-              · simp [ho]
+              rcases hok'.1 with ((ho | hc) | hc) | hd
+              · simp only [ho, ↓reduceIte]
+                omega
               · have := State.ignCost_pos _ hm hL hok.1.2 (by simp [hc])
                 omega
               · have := State.ignCost_pos _ hm hL hok.1.2 (by simp [hc])
+                omega
+              · have : 1 ≤ min 1 g.cost.handCost.cards := by
+                  generalize g.cost = c at hd
+                  cases c <;> simp_all [IgnCost.discards, IgnCost.handCost, Cost.cards] <;> omega
                 omega
             have hch : (s.payIgn i g ts).chain = s.chain := by
               unfold State.payIgn
-              rw [State.modifyPlayer_chain', State.payCost_chain, State.detachMats_chain]
+              rw [State.modifyPlayer_chain', State.payCost_chain, State.detachMats_chain, State.modifyPlayer_chain']
             have hes : ∀ atk, (g.effect.eval atk).safe = true := by
               have hok' := hok.1.1.1.1.1.1.2
               simp only [IgnAbility.ok, Bool.and_eq_true] at hok'

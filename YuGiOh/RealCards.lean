@@ -13,9 +13,9 @@ import YuGiOh.Basic
 * 效果只有贯穿、直接攻击、两次攻击、按张数上升攻击力（`StatPer`，破坏之剑士、机械王）、给场上的怪兽加减攻击力（`Boost`，总剑司令 加特姆士、超级流星）、不会被战斗破坏（`BattleProof`，翻弄敌人的精灵剑士、旋翼机人；`Shield`，亚马逊女王）、这张卡进行的战斗中不受战斗伤害（重型战士）、召唤规则的特殊召唤（`Proc`，电子龙、诡术师）这几种能力的效果怪兽：73 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
 * 手坑（效果是从手卡丢弃发动的一个诱发即时效果）：3 张；
 * 效果是一个诱发效果（`TrigAbility`）的效果怪兽：77 张（反转效果、召唤成功时、被战斗破坏时、从场上送去墓地时、战斗破坏对方怪兽时）；
-* 效果是一个起动效果（`IgnAbility`）的效果怪兽：25 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……）；
+* 效果是一个起动效果（`IgnAbility`）的效果怪兽：29 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……）；
 * 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：8 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
-* 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：74 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
+* 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：76 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
 * 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：167 张（通常、速攻、永续、装备、场地、仪式魔法）；
 * 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：59 张（通常、反击、永续陷阱）。
 
@@ -2937,6 +2937,14 @@ Once per turn: You can target 1 Spell/Trap Card on the field; destroy it. -/
 def chachakaArcher : Card :=
   { name := "急匆匆弓手", kind := .monster { level := 6, atk := 1200, dfn := 1800, race := .warrior, attr := .wind, ignition := some { effect := .trig .destroySpellTrap, once := true } } }
 
+/-- 贤者 喀戎（Chiron the Mage）· 地属性 · 兽战士族 · 4 星 · 攻 1800 / 守 1000 · 效果怪兽 · 密码 16956455 · 起动效果
+
+从手卡丢弃1张魔法卡。对方场上的1张魔法·陷阱卡破坏。这个效果1回合只能使用1次。
+
+Once per turn: You can discard 1 Spell, then target 1 Spell/Trap your opponent controls; destroy that target. -/
+def chironTheMage : Card :=
+  { name := "贤者 喀戎", kind := .monster { level := 4, atk := 1800, dfn := 1000, race := .beastWarrior, attr := .earth, ignition := some { effect := .trig (.destroyCard { monsters := false, side := some .opp }), cost := .discard 1 { sort := .spell none }, once := true } } }
+
 /-- 深海清道鲎（Deep Sweeper）· 水属性 · 鱼族 · 4 星 · 攻 1600 / 守 1300 · 效果怪兽 · 密码 8649148 · 起动效果
 
 把这张卡解放才能发动。选择场上1张魔法·陷阱卡破坏。
@@ -2944,6 +2952,14 @@ def chachakaArcher : Card :=
 You can Tribute this card, then target 1 Spell/Trap Card on the field; destroy that target. -/
 def deepSweeper : Card :=
   { name := "深海清道鲎", kind := .monster { level := 4, atk := 1600, dfn := 1300, race := .fish, attr := .water, ignition := some { effect := .trig .destroySpellTrap, cost := .self } } }
+
+/-- 命运英雄 扣杀人（Destiny HERO - Dunker）· 暗属性 · 战士族 · 4 星 · 攻 1200 / 守 1700 · 效果怪兽 · 密码 93431862 · 起动效果
+
+可以从手卡把1张名字带有「命运英雄」的卡送去墓地，给与对方基本分500分伤害。
+
+You can send 1 "Destiny HERO" card from your hand to the Graveyard; inflict 500 damage to your opponent. -/
+def destinyHERODunker : Card :=
+  { name := "命运英雄 扣杀人", kind := .monster { level := 4, atk := 1200, dfn := 1700, race := .warrior, attr := .dark, ignition := some { effect := .trig (.damage 500 0), cost := .discard 1 { series := some "Destiny HERO", sort := .any } } }, series := ["Destiny HERO", "HERO"] }
 
 /-- 入魔鲸人（Evilswarm Ketos）· 暗属性 · 水族 · 4 星 · 攻 1750 / 守 1050 · 效果怪兽 · 密码 40921545 · 起动效果
 
@@ -3033,6 +3049,22 @@ def samuraiSwordBaron : Card :=
 You can Tribute 1 face-up DARK monster you control to inflict 800 damage to your opponent. -/
 def shadowpriestessOfOhm : Card :=
   { name := "圣音女祭司", kind := .monster { level := 4, atk := 1700, dfn := 1600, race := .spellcaster, attr := .dark, ignition := some { effect := .trig (.damage 800 0), cost := .tribute 1 { attrs := [.dark] } } } }
+
+/-- 疾行机人 弹珠机卡丁车（Speedroid Pachingo-Kart）· 风属性 · 机械族 · 4 星 · 攻 1800 / 守 1000 · 效果怪兽 · 密码 85034450 · 起动效果
+
+①：1回合1次，从手卡丢弃1只机械族怪兽，以场上1只怪兽为对象才能发动。那只怪兽破坏。
+
+Once per turn: You can discard 1 Machine-Type monster, then target 1 monster on the field; destroy it. -/
+def speedroidPachingoKart : Card :=
+  { name := "疾行机人 弹珠机卡丁车", kind := .monster { level := 4, atk := 1800, dfn := 1000, race := .machine, attr := .wind, ignition := some { effect := .trig (.destroyMonster { faceDown := true }), cost := .discard 1 { races := [.machine] }, once := true } }, series := ["roid", "Speedroid"] }
+
+/-- 冰结界的军师（Strategist of the Ice Barrier）· 水属性 · 魔法师族 · 4 星 · 攻 1600 / 守 1600 · 效果怪兽 · 密码 50032342 · 起动效果
+
+①：1回合1次，从手卡把1只「冰结界」怪兽送去墓地才能发动。自己抽1张。
+
+Once per turn: You can send 1 "Ice Barrier" monster from your hand to the GY; draw 1 card. -/
+def strategistOfTheIceBarrier : Card :=
+  { name := "冰结界的军师", kind := .monster { level := 4, atk := 1600, dfn := 1600, race := .spellcaster, attr := .water, ignition := some { effect := .trig (.draw 1), cost := .discard 1 { series := some "Ice Barrier" }, once := true } }, series := ["Ice Barrier"] }
 
 /-- 超传导恐兽（Super Conductor Tyranno）· 光属性 · 恐龙族 · 8 星 · 攻 3300 / 守 1400 · 效果怪兽 · 密码 85520851 · 起动效果
 
@@ -4621,6 +4653,16 @@ def kamionwizard : Card :=
 def karbonalaWarrior : Card :=
   { name := "炭烧战士", kind := .monster { level := 4, atk := 1500, dfn := 1200, race := .warrior, attr := .earth, extra := some (.fusion [{ name := some "磁力战士1号" }, { name := some "磁力战士2号" }]) } }
 
+/-- 树熊海獭树熊（Koalo-Koala）· 地属性 · 兽族 · 6 星 · 攻 2800 / 守 200 · 融合怪兽 · 效果怪兽 · 密码 7243511 · 起动效果
+
+「树熊海獭」＋「海獭树熊」
+从手卡把1只兽族怪兽送去墓地，选择对方场上存在的1只怪兽发动。选择的怪兽破坏。
+
+"Sea Koala" + "Tree Otter"
+You can send 1 Beast-Type monster from your hand to the Graveyard to target 1 monster your opponent controls; destroy it. -/
+def koaloKoala : Card :=
+  { name := "树熊海獭树熊", kind := .monster { level := 6, atk := 2800, dfn := 200, race := .beast, attr := .earth, ignition := some { effect := .trig (.destroyMonster { side := some .opp, faceDown := true }), cost := .discard 1 { races := [.beast] } }, extra := some (.fusion [{ name := some "树熊海獭" }, { name := some "海獭树熊" }]) }, series := ["Koala"] }
+
 /-- 锹甲独角仙（Kwagar Hercules）· 地属性 · 昆虫族 · 6 星 · 攻 1900 / 守 1700 · 融合怪兽 · 密码 95144193
 
 「锹甲阿尔法」＋「大力独角仙」
@@ -4870,6 +4912,16 @@ def zombieWarrior : Card :=
 This card gains 200 ATK for each LIGHT monster in your opponent's Graveyard. -/
 def allyOfJusticeLightGazer : Card :=
   { name := "正义盟军 灯眼怪", kind := .monster { level := 8, atk := 2400, dfn := 1600, race := .machine, attr := .dark, atkPer := some { f := { attrs := [.light] }, n := 200, oppGrave := true }, extra := some (.synchro {} {} true) }, series := ["Ally of Justice"] }
+
+/-- 魔轰神 瓦尔基鲁斯（Fabled Valkyrus）· 光属性 · 恶魔族 · 8 星 · 攻 2900 / 守 1700 · 同调怪兽 · 效果怪兽 · 密码 54048462 · 起动效果
+
+「魔轰神」调整＋调整以外的怪兽1只以上
+①：1回合1次，从手卡丢弃1只恶魔族怪兽才能发动。自己抽1张。
+
+1 "Fabled" Tuner + 1+ non-Tuner monsters
+Once per turn: You can discard 1 Fiend monster; draw 1 card. -/
+def fabledValkyrus : Card :=
+  { name := "魔轰神 瓦尔基鲁斯", kind := .monster { level := 8, atk := 2900, dfn := 1700, race := .fiend, attr := .light, ignition := some { effect := .trig (.draw 1), cost := .discard 1 { races := [.fiend] }, once := true }, extra := some (.synchro { series := some "Fabled" } {} true) }, series := ["Fabled"] }
 
 /-- 大地之骑士 盖亚骑士（Gaia Knight, the Force of Earth）· 地属性 · 战士族 · 6 星 · 攻 2600 / 守 800 · 同调怪兽 · 密码 97204936
 
@@ -7587,7 +7639,9 @@ def monsters : List Card := [
   cardEjector,
   catapultTurtle,
   chachakaArcher,
+  chironTheMage,
   deepSweeper,
+  destinyHERODunker,
   evilswarmKetos,
   evilswarmOlantern,
   exiledForce,
@@ -7599,6 +7653,8 @@ def monsters : List Card := [
   planetPathfinder,
   samuraiSwordBaron,
   shadowpriestessOfOhm,
+  speedroidPachingoKart,
+  strategistOfTheIceBarrier,
   superConductorTyranno,
   theCreatorIncarnate,
   threeEyedGhost,
@@ -7799,6 +7855,7 @@ def extraMonsters : List Card := [
   kaminariAttack,
   kamionwizard,
   karbonalaWarrior,
+  koaloKoala,
   kwagarHercules,
   labyrinthTank,
   manEatingBlackShark,
@@ -7830,6 +7887,7 @@ def extraMonsters : List Card := [
   warriorOfTradition,
   zombieWarrior,
   allyOfJusticeLightGazer,
+  fabledValkyrus,
   gaiaKnightTheForceOfEarth,
   naturiaLeodrake,
   scrapArchfiend,

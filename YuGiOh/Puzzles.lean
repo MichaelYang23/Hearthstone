@@ -4814,4 +4814,157 @@ theorem puzzle126_rules :
       [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass]).map
       (fun s => (s.me.monsters.length, s.opp.monsters.length, s.pending.length)) = some (0, 0, 0) := by decide
 
+/-! # 第四十一部分：丢弃手卡作为代价的起动效果
+
+起动效果的代价是丢弃手卡（`IgnCost.discard`：「从手卡丢弃 1 张魔法卡」「从手卡把 1 张……送去墓地」），
+丢弃哪几张由发动的一方选（`Action.ignite` 的第二个参数是手卡的编号）。和 ygopro 一样：
+
+* 手卡里没有满足条件的卡就不能发动；丢弃的卡送去墓地，什么都不诱发；
+* 先支付代价再选对象（`Duel.DiscardHand`、`Duel.SendtoGrave` 在 `SetCost` 里）；
+* 没有「1 回合 1 次」的（命运英雄 扣杀人、树熊海獭树熊）一回合可以发动多次，每次都要丢弃一张手卡
+  （所以一回合能发动的次数有限，见 `State.ignite_budget`）；
+* 抽卡的效果要卡组里有卡才能发动（ygopro 的 `Duel.IsPlayerCanDraw(tp,1)` 要卡组至少 1 张）。 -/
+
+/-! ## 残局 127：命运英雄 扣杀人
+
+自己场上有命运英雄 扣杀人（1200 攻。从手卡把 1 张「命运英雄」卡送去墓地：给与对方 500 伤害），不是这回合召唤的；
+手卡是 2 张命运英雄 扣杀人。对手场上有攻击表示的杂技猴（1000 攻）。
+
+通常召唤 1 张，另一张送去墓地（500）；场上的那只攻击杂技猴（200），召唤的那只直接攻击（1200）：一共 1900。
+2 张都送去墓地只有 1000 + 200。 -/
+
+def puzzle127 (hand : List Card) (lp : Nat) : State :=
+  State.setup { hand, monsters := [destinyHERODunker.toMonster] } { lp, monsters := [acrobatMonkey.toMonster] }
+
+/-- 通常召唤手卡的命运英雄 扣杀人，场上的命运英雄 扣杀人把另一张送去墓地（500）；第 0 只攻击杂技猴（200），第 1 只直接攻击（1200） -/
+theorem puzzle127_line :
+    (puzzle127 [destinyHERODunker, destinyHERODunker] 1900).isLethal [.summon 0 [], .pass, .pass,
+      .ignite 0 [0] none, .pass, .pass, .toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass,
+      .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle127_wins : (puzzle127 [destinyHERODunker, destinyHERODunker] 1900).Wins := by decide +kernel
+
+theorem puzzle127_lp1901 : ¬ (puzzle127 [destinyHERODunker, destinyHERODunker] 1901).Wins := by decide +kernel
+
+/-- 把杂技猴（不是「命运英雄」卡）送去墓地不能发动；没有「1 回合 1 次」：同一只可以连着发动两次，送去墓地的卡在墓地里 -/
+theorem puzzle127_rules :
+    (puzzle127 [destinyHERODunker, acrobatMonkey] 8000).run [.ignite 0 [1] none] = none ∧
+    ((puzzle127 [destinyHERODunker, destinyHERODunker] 8000).run [.ignite 0 [1] none, .pass, .pass,
+      .ignite 0 [0] none, .pass, .pass]).map (fun s => (s.opp.lp, s.me.hand.length, s.me.grave.map Card.name)) =
+      some (7000, 0, ["命运英雄 扣杀人", "命运英雄 扣杀人"]) := by decide
+
+/-! ## 残局 128：贤者 喀戎和神圣防护罩 -反射镜力-
+
+自己场上有贤者 喀戎（1800 攻。1 回合 1 次，从手卡丢弃 1 张魔法卡，以对方场上 1 张魔法·陷阱卡为对象：破坏），
+手卡是昼夜的大火灾（给与对方 800 伤害）和落穴。对手的魔法与陷阱区盖着神圣防护罩 -反射镜力-。
+
+丢弃昼夜的大火灾破坏反射镜力，再直接攻击：1800。发动昼夜的大火灾的话只有 800，攻击会被反射镜力挡下来。
+落穴是陷阱卡，不能丢弃。 -/
+
+def puzzle128 (lp : Nat) : State :=
+  State.setup { hand := [ookazi, trapHole], monsters := [chironTheMage.toMonster] }
+    { lp, spellTraps := [mirrorForce.toSet] }
+
+/-- 贤者 喀戎丢弃昼夜的大火灾，破坏神圣防护罩 -反射镜力-，然后直接攻击 -/
+theorem puzzle128_line :
+    (puzzle128 1800).isLethal [.ignite 0 [0] (some (.spellTrap .opp 0)), .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle128_wins : (puzzle128 1800).Wins := by decide +kernel
+
+theorem puzzle128_lp1801 : ¬ (puzzle128 1801).Wins := by decide +kernel
+
+/-- 丢弃落穴（陷阱卡）不能发动；发动之后丢弃的卡在自己的墓地，反射镜力在对手的墓地；「1 回合 1 次」：不能再发动 -/
+theorem puzzle128_rules :
+    (puzzle128 8000).run [.ignite 0 [1] (some (.spellTrap .opp 0))] = none ∧
+    ((puzzle128 8000).run [.ignite 0 [0] (some (.spellTrap .opp 0)), .pass, .pass]).map
+      (fun s => (s.me.grave.map Card.name, s.opp.grave.map Card.name,
+        (s.step (.ignite 0 [0] (some (.spellTrap .opp 0)))).isSome)) =
+      some (["昼夜的大火灾"], ["神圣防护罩 -反射镜力-"], false) := by decide
+
+/-! ## 残局 129：冰结界的军师
+
+自己场上有冰结界的军师（1600 攻。1 回合 1 次，从手卡把 1 只「冰结界」怪兽送去墓地：自己抽 1 张），
+手卡是冰结界的修验者（1500 攻）和杂技猴（1000 攻），卡组只有恶魔士兵（1900 攻）。对手场上没有卡。
+
+把冰结界的修验者送去墓地，抽到恶魔士兵，通常召唤它：1600 + 1900 = 3500。通常召唤冰结界的修验者只有 3100。 -/
+
+def puzzle129 (deck : List Card) (lp : Nat) : State :=
+  State.setup
+    { hand := [pilgrimOfTheIceBarrier, acrobatMonkey], deck, monsters := [strategistOfTheIceBarrier.toMonster] }
+    { lp }
+
+/-- 冰结界的军师把冰结界的修验者送去墓地，抽到恶魔士兵，通常召唤它；两只都直接攻击 -/
+theorem puzzle129_line :
+    (puzzle129 [archfiendSoldier] 3500).isLethal [.ignite 0 [0] none, .pass, .pass, .summon 1 [], .pass, .pass,
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass,
+      .pass] = true := by decide
+
+theorem puzzle129_wins : (puzzle129 [archfiendSoldier] 3500).Wins := by decide +kernel
+
+theorem puzzle129_lp3501 : ¬ (puzzle129 [archfiendSoldier] 3501).Wins := by decide +kernel
+
+/-- 卡组没有卡的话不能发动（抽不了卡），只有 3100 -/
+theorem puzzle129_noDeck : (puzzle129 [] 3100).Wins ∧ ¬ (puzzle129 [] 3101).Wins := by decide +kernel
+
+/-- 把杂技猴（不是「冰结界」怪兽）送去墓地不能发动；卡组没有卡的话也不能发动 -/
+theorem puzzle129_rules :
+    (puzzle129 [archfiendSoldier] 8000).run [.ignite 0 [1] none] = none ∧
+    (puzzle129 [] 8000).run [.ignite 0 [0] none] = none := by decide
+
+/-! ## 残局 130：树熊海獭树熊
+
+自己场上有树熊海獭树熊（融合怪兽，2800 攻。从手卡把 1 只兽族怪兽送去墓地，以对方场上 1 只怪兽为对象：破坏），
+手卡是杂技猴（机械族，1000 攻）和暗黑之狂犬（兽族，1900 攻）。对手场上有青眼白龙（3000 攻）。
+
+把暗黑之狂犬送去墓地破坏青眼白龙，通常召唤杂技猴：2800 + 1000 = 3800。杂技猴不是兽族，不能用来发动。 -/
+
+def puzzle130 (lp : Nat) : State :=
+  State.setup { hand := [acrobatMonkey, madDogOfDarkness], monsters := [koaloKoala.toMonster] }
+    { lp, monsters := [blueEyesWhiteDragon.toMonster] }
+
+/-- 树熊海獭树熊把暗黑之狂犬（第 1 张手卡）送去墓地，破坏青眼白龙；通常召唤杂技猴，两只都直接攻击 -/
+theorem puzzle130_line :
+    (puzzle130 3800).isLethal [.ignite 0 [1] (some (.monster .opp 0)), .pass, .pass, .summon 0 [], .pass, .pass,
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass,
+      .pass] = true := by decide
+
+theorem puzzle130_wins : (puzzle130 3800).Wins := by decide +kernel
+
+theorem puzzle130_lp3801 : ¬ (puzzle130 3801).Wins := by decide +kernel
+
+/-- 把杂技猴（机械族）送去墓地不能发动；不能以自己的怪兽为对象；发动之后暗黑之狂犬在自己的墓地，青眼白龙在对手的墓地 -/
+theorem puzzle130_rules :
+    (puzzle130 8000).run [.ignite 0 [0] (some (.monster .opp 0))] = none ∧
+    (puzzle130 8000).run [.ignite 0 [1] (some (.monster .mine 0))] = none ∧
+    ((puzzle130 8000).run [.ignite 0 [1] (some (.monster .opp 0)), .pass, .pass]).map
+      (fun s => (s.me.grave.map Card.name, s.opp.grave.map Card.name)) = some (["暗黑之狂犬"], ["青眼白龙"]) := by
+  decide
+
+/-! ## 残局 131：疾行机人 弹珠机卡丁车
+
+自己场上有疾行机人 弹珠机卡丁车（1800 攻。1 回合 1 次，从手卡丢弃 1 只机械族怪兽，以场上 1 只怪兽为对象：破坏），
+手卡和对手场上和残局 130 一样。这次要丢弃杂技猴（机械族），通常召唤暗黑之狂犬：1800 + 1900 = 3700。 -/
+
+def puzzle131 (lp : Nat) : State :=
+  State.setup { hand := [madDogOfDarkness, acrobatMonkey], monsters := [speedroidPachingoKart.toMonster] }
+    { lp, monsters := [blueEyesWhiteDragon.toMonster] }
+
+/-- 疾行机人 弹珠机卡丁车丢弃杂技猴（第 1 张手卡），破坏青眼白龙；通常召唤暗黑之狂犬，两只都直接攻击 -/
+theorem puzzle131_line :
+    (puzzle131 3700).isLethal [.ignite 0 [1] (some (.monster .opp 0)), .pass, .pass, .summon 0 [], .pass, .pass,
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass,
+      .pass] = true := by decide
+
+theorem puzzle131_wins : (puzzle131 3700).Wins := by decide +kernel
+
+theorem puzzle131_lp3701 : ¬ (puzzle131 3701).Wins := by decide +kernel
+
+/-- 丢弃暗黑之狂犬（兽族）不能发动；可以以自己的怪兽为对象（「场上 1 只怪兽」）；「1 回合 1 次」：不能再发动 -/
+theorem puzzle131_rules :
+    (puzzle131 8000).run [.ignite 0 [0] (some (.monster .opp 0))] = none ∧
+    ((puzzle131 8000).step (.ignite 0 [1] (some (.monster .mine 0)))).isSome = true ∧
+    ((puzzle131 8000).run [.ignite 0 [1] (some (.monster .opp 0)), .pass, .pass]).map
+      (fun s => (s.step (.ignite 0 [0] (some (.monster .mine 0)))).isSome) = some false := by decide
+
 end YuGiOh.Puzzles

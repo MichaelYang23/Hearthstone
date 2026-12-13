@@ -1136,6 +1136,10 @@ theorem Cost.pay_frame (c : Cost) (d : List Nat) (p : Player) :
       (c.pay d p).monsters = p.monsters := by
   cases c <;> exact ⟨rfl, rfl, rfl⟩
 
+theorem Cost.pay_le (c : Cost) (d : List Nat) (p : Player) : p.Le (c.pay d p) := by
+  obtain ⟨h1, h2, h3⟩ := Cost.pay_frame c d p
+  exact ⟨h1, fun h => h2 ▸ h, h3 ▸ List.Sublist.refl _⟩
+
 /-- 支付代价不改变被限制的卡名 -/
 theorem Cost.pay_locked (c : Cost) (d : List Nat) (p : Player) : (c.pay d p).locked = p.locked := by
   cases c <;> rfl
@@ -1274,9 +1278,12 @@ theorem State.detachMats_frame (s : State) (who : Side) (i : Nat) (ds : List Nat
     exact List.Sublist.refl _
   · exact State.Frame.refl s
 
-theorem State.payIgn_frame (s : State) (i : Nat) (g : IgnAbility) (ts : List Nat) : s.Frame (s.payIgn i g ts) :=
-  State.Frame.modifyPlayer (fun _ => ⟨rfl, fun h => h, List.Sublist.refl _⟩)
-    ((State.detachMats_frame s .mine i _).trans (State.payCost_frame _ .mine i g.use _))
+theorem State.payIgn_frame (s : State) (i : Nat) (g : IgnAbility) (ts : List Nat) :
+    s.Frame (s.payIgn i g ts) := by
+  unfold State.payIgn
+  exact State.Frame.modifyPlayer (fun _ => ⟨rfl, fun h => h, List.Sublist.refl _⟩)
+    (((State.Frame.modifyPlayer (side := .mine) (Cost.pay_le g.cost.handCost ts) (State.Frame.refl s)).trans
+      (State.detachMats_frame _ .mine i _)).trans (State.payCost_frame _ .mine i g.use _))
 
 theorem State.payQuick_frame (s : State) (who : Side) (i : Nat) (q : QuickAbility) (ds : List Nat) :
     s.Frame (s.payQuick who i q ds) :=
@@ -2992,11 +2999,14 @@ theorem State.payCost_oaths (s : State) (who : Side) (i : Nat) (use : Monster �
 /-- 发动起动效果、支付代价时记下誓约（没有誓约的话什么也不记） -/
 theorem State.payIgn_oaths (s : State) (i : Nat) (g : IgnAbility) (ts : List Nat) :
     (s.payIgn i g ts).me.oaths = s.me.oaths ++ (if g.oath.any then [g.oath] else []) := by
-  have h := State.payCost_oaths (s.detachMats .mine i (g.cost.detachIdxs ts)) .mine i g.use
+  have h0 : (s.modifyPlayer .mine (g.cost.handCost.pay ts)).me.oaths = s.me.oaths := Cost.pay_oaths _ _ _
+  unfold State.payIgn
+  generalize s.modifyPlayer .mine (g.cost.handCost.pay ts) = s0 at h0 ⊢
+  have h := State.payCost_oaths (s0.detachMats .mine i (g.cost.detachIdxs ts)) .mine i g.use
     (g.cost.tributeIdxs ts) .mine
   rw [State.detachMats_oaths] at h
   simp only [State.player] at h
-  simp only [State.payIgn, State.modifyPlayer, Player.swearOath, h]
+  simp only [State.modifyPlayer, Player.swearOath, h, h0]
   split <;> simp
 
 /-- 誓约禁止用方法 `how` 特殊召唤怪兽 `c`：誓约不能特殊召唤；只限额外卡组的话，是从额外卡组特殊召唤；
@@ -3622,9 +3632,12 @@ theorem State.ignite_marks {s x : State} {i : Nat} {ts : List Nat} {t : Option T
   obtain ⟨m, g, hm, hg, -, -, -, -, -, -, -, -, hx, -⟩ := State.ignite_cond h
   refine ⟨m, g, hm, hg, g.use (m.dropMats (g.cost.detachIdxs ts)), ?_, rfl,
     fun ho => by simp [IgnAbility.use, Monster.dropMats, ho], fun hn => by simp [IgnAbility.use, Monster.dropMats, hn]⟩
-  have := State.payCost_monsters (s.detachMats .mine i (g.cost.detachIdxs ts)) .mine i g.use (g.cost.tributeIdxs ts)
-  rw [State.detachMats_monsters s .mine i _ hm] at this
-  simp only [State.player] at this
+  have hmon : (s.modifyPlayer .mine (g.cost.handCost.pay ts)).me.monsters = s.me.monsters := Cost.pay_monsters _ _ _
+  have hm0 : (s.modifyPlayer .mine (g.cost.handCost.pay ts)).me.monsters[i]? = some m := by rw [hmon]; exact hm
+  have := State.payCost_monsters ((s.modifyPlayer .mine (g.cost.handCost.pay ts)).detachMats .mine i
+    (g.cost.detachIdxs ts)) .mine i g.use (g.cost.tributeIdxs ts)
+  rw [State.detachMats_monsters _ .mine i _ hm0] at this
+  simp only [State.player, hmon] at this
   rw [hx]
   unfold State.payIgn
   rw [show ∀ (t : State), (t.modifyPlayer .mine (·.swearOath g.oath)).me.monsters = t.me.monsters from
@@ -3833,7 +3846,7 @@ theorem State.payIgn_detach {s : State} {i : Nat} {g : IgnAbility} {ts : List Na
   rw [State.detachMats_monsters s .mine i _ hm, dropIdxs_nil] at h1
   simp only [State.player] at h1
   unfold State.payIgn
-  rw [hc]
+  rw [hc, show s.modifyPlayer .mine ((IgnCost.detach n).handCost.pay ts) = s from rfl]
   simp only [IgnCost.detachIdxs, IgnCost.tributeIdxs]
   exact ⟨h1, by rw [State.modifyPlayer_pending, State.payCost_nil_pending, State.detachMats_pending]⟩
 
@@ -3939,6 +3952,71 @@ theorem State.step_ignite_detach {s s' : State} {i : Nat} {ts : List Nat} {t : O
   refine ⟨hl, hle, ⟨g.use (m.dropMats ts), ?_, rfl, rfl⟩, l, ?_, ?_⟩
   · rw [hx, hmon]
     exact List.mem_of_getElem? (by rw [getElem?_updateAt_self, getElem?_updateAt_self, hm]; rfl)
+  · rw [hl2, (hs.idle hw).1]
+  · rw [haf, hpend, hp]
+    rfl
+
+theorem SetCard.attachedTo_nil (c : SetCard) : SetCard.attachedTo [] c = false := by
+  unfold SetCard.attachedTo
+  split <;> rfl
+
+theorem State.payCost_nil_hand (s : State) (i : Nat) (use : Monster → Monster) :
+    (s.payCost .mine i use []).me.hand = s.me.hand ∧ (s.payCost .mine i use []).me.grave = s.me.grave := by
+  simp [State.payCost, State.toGrave, State.addPending, State.detach, State.dropSpellTraps, State.modifyPlayer,
+    State.release, pickIdxs_nil, Side.other, Player.put, Player.bury, SetCard.attachedTo_nil]
+
+theorem State.detachMats_nil_hand (s : State) (i : Nat) :
+    (s.detachMats .mine i []).me.hand = s.me.hand ∧ (s.detachMats .mine i []).me.grave = s.me.grave := by
+  unfold State.detachMats
+  split <;> simp [State.modifyPlayer, Side.other, pickIdxs_nil]
+
+/-- 代价是丢弃手卡的起动效果，支付代价之后：丢弃的手卡送去墓地，什么都不诱发 -/
+theorem State.payIgn_discard {s : State} {i : Nat} {g : IgnAbility} {ts : List Nat} {n : Nat} {f : CardFilter}
+    (hc : g.cost = .discard n f) :
+    (s.payIgn i g ts).me.hand = dropIdxs ts s.me.hand ∧
+    (s.payIgn i g ts).me.grave = s.me.grave ++ pickIdxs ts s.me.hand ∧
+    (s.payIgn i g ts).pending = segoc s.pending := by
+  unfold State.payIgn
+  rw [hc]
+  simp only [IgnCost.detachIdxs, IgnCost.tributeIdxs, IgnCost.handCost]
+  have h1 := State.payCost_nil_hand ((s.modifyPlayer .mine ((Cost.discard n f).pay ts)).detachMats .mine i []) i g.use
+  have h2 := State.detachMats_nil_hand (s.modifyPlayer .mine ((Cost.discard n f).pay ts)) i
+  refine ⟨?_, ?_, by rw [State.modifyPlayer_pending, State.payCost_nil_pending, State.detachMats_pending,
+    State.modifyPlayer_pending]⟩
+  · simp only [State.modifyPlayer, Player.swearOath] at h1 h2 ⊢
+    rw [h1.1, h2.1]
+    rfl
+  · simp only [State.modifyPlayer, Player.swearOath] at h1 h2 ⊢
+    rw [h1.2, h2.2]
+    rfl
+
+/-- **丢弃手卡作为代价的起动效果的发动**（贤者 喀戎「丢弃 1 张魔法卡」、命运英雄 扣杀人「从手卡把 1 张「命运英雄」卡送去墓地」）：
+正好丢弃 `n` 张满足条件的手卡（手卡不够就不能发动；丢弃哪几张由自己选），丢弃的手卡送去墓地，什么都不诱发：
+连锁 1 上没有别的效果。没有「1 回合 1 次」的话，有手卡就可以一直发动（每次少一张手卡） -/
+theorem State.step_ignite_discard {s s' : State} {i : Nat} {ts : List Nat} {t : Option Target} {m : Monster}
+    {g : IgnAbility} {n : Nat} {f : CardFilter} (hs : s.WF) (hm : s.me.monsters[i]? = some m)
+    (hg : m.spec.ignition = some g) (hc : g.cost = .discard n f) (h : s.step (.ignite i ts t) = some s') :
+    ts.length = n ∧ n ≤ s.me.hand.length ∧ (∀ c ∈ pickIdxs ts s.me.hand, f.matches c = true) ∧
+    s'.me.hand = dropIdxs ts s.me.hand ∧ s'.me.grave = s.me.grave ++ pickIdxs ts s.me.hand ∧
+    ∃ l, s'.chain = [l] ∧ l.after = [] := by
+  obtain ⟨hp, hw, -, hc'⟩ := State.stepCore_turn (State.step_core h) rfl
+  simp only [State.turnAction] at hc'
+  obtain ⟨m1, g1, hm1, hg1, -, -, -, -, -, -, hok, -, hx, -⟩ := State.ignite_cond hc'
+  rw [hm, Option.some.injEq] at hm1
+  subst hm1
+  rw [hg, Option.some.injEq] at hg1
+  subst hg1
+  rw [hc] at hok
+  simp only [State.ignTributesOk, Cost.ok, Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at hok
+  obtain ⟨⟨⟨hinc, hlen⟩, hall⟩, hf⟩ := hok
+  have hle := (mem_combos_range hinc (List.all_eq_true.2 hall)).2
+  obtain ⟨hhand, hgrave, hpend⟩ := State.payIgn_discard (s := s) (i := i) (ts := ts) hc
+  obtain ⟨m2, g2, hm2, hg2, l, hl2, haf⟩ := State.ignite_after hc'
+  rw [hm, Option.some.injEq] at hm2
+  subst hm2
+  rw [hg, Option.some.injEq] at hg2
+  subst hg2
+  refine ⟨hlen, hlen ▸ hle, hf, by rw [hx, hhand], by rw [hx, hgrave], l, ?_, ?_⟩
   · rw [hl2, (hs.idle hw).1]
   · rw [haf, hpend, hp]
     rfl

@@ -2275,16 +2275,21 @@ def IgnCost.tributes : IgnCost → Bool
   | .none => false
   | .tribute n _ => decide (0 < n)
   | .self => true
-  | .detach _ => false
+  | .detach _ | .discard .. => false
 
 /-- 代价里有取除超量素材（至少 1 个） -/
 def IgnCost.detaches : IgnCost → Bool
   | .detach n => decide (0 < n)
   | _ => false
 
-/-- 动作里选的代价 `ts` 中解放的怪兽：代价是取除超量素材的话没有 -/
+/-- 代价里有丢弃手卡（至少 1 张） -/
+def IgnCost.discards : IgnCost → Bool
+  | .discard n _ => decide (0 < n)
+  | _ => false
+
+/-- 动作里选的代价 `ts` 中解放的怪兽：代价是取除超量素材、丢弃手卡的话没有 -/
 def IgnCost.tributeIdxs : IgnCost → List Nat → List Nat
-  | .detach _, _ => []
+  | .detach _, _ | .discard .., _ => []
   | _, ts => ts
 
 /-- 动作里选的代价 `ts` 中取除的超量素材：代价是取除超量素材的话就是 `ts`，否则没有 -/
@@ -2296,16 +2301,22 @@ def IgnCost.detachIdxs : IgnCost → List Nat → List Nat
 （同一只怪兽当然也只能发动一次），记在怪兽上（`Monster.onceUsed`） -/
 def IgnAbility.perCopy (g : IgnAbility) : Bool := g.once || g.nameOnce
 
-/-- 能发动的起动效果：代价里有解放或者取除超量素材，或者一回合只能发动一次。没有这样的代价、也不限次数的
+/-- 能发动的起动效果：代价里有解放、取除超量素材或者丢弃手卡，或者一回合只能发动一次。没有这样的代价、也不限次数的
 起动效果（一回合可以发动任意多次）这一阶段不收录，规则里也不能发动。效果结算时不能让局面「变大」
 （`IgnEffect.safe`：不能从墓地特殊召唤，见 `TurnBound.lean`） -/
-def IgnAbility.ok (g : IgnAbility) : Bool := (g.perCopy || g.cost.tributes || g.cost.detaches) && g.effect.safe
+def IgnAbility.ok (g : IgnAbility) : Bool :=
+  (g.perCopy || g.cost.tributes || g.cost.detaches || g.cost.discards) && g.effect.safe
 
 /-- 取除怪兽 `m` 的第 `ds` 个超量素材作为 `n` 个超量素材的代价合法吗：编号从小到大，都是有的素材，正好 `n` 个 -/
 def Monster.detachOk (m : Monster) (n : Nat) (ds : List Nat) : Bool :=
   strictlyIncreasing ds && ds.all (· < m.xyzMats.length) && ds.length == n
 
-/-- 发动第 `i` 只怪兽的起动效果，代价是 `c`，解放 `ts` 合法吗 -/
+/-- 起动效果的代价里丢弃手卡的部分，当作魔法陷阱卡的代价（`Cost.discard`）；没有的话是 `Cost.none` -/
+def IgnCost.handCost : IgnCost → Cost
+  | .discard n f => .discard n f
+  | _ => .none
+
+/-- 发动第 `i` 只怪兽的起动效果，代价是 `c`，解放 `ts`（或者取除第 `ts` 个超量素材、丢弃第 `ts` 张手卡）合法吗 -/
 def State.ignTributesOk (s : State) (i : Nat) (c : IgnCost) (ts : List Nat) : Bool :=
   match c with
   | .none => ts.isEmpty
@@ -2317,6 +2328,7 @@ def State.ignTributesOk (s : State) (i : Nat) (c : IgnCost) (ts : List Nat) : Bo
     match s.me.monsters[i]? with
     | some m => m.detachOk n ts
     | none => false
+  | .discard n f => (Cost.discard n f).ok s.me ts
 
 /-- 起动效果的效果；`atk` 是解放的怪兽在场上的攻击力（加起来） -/
 def IgnEffect.eval (e : IgnEffect) (atk : Nat) : TrigEffect :=
@@ -2343,13 +2355,14 @@ def State.detachMats (s : State) (who : Side) (i : Nat) (ds : List Nat) : State 
       fun p => { p with grave := p.grave ++ (mats.filter fun x => x.2).map Prod.fst }
   | none => s
 
-/-- 发动第 `i` 只怪兽的起动效果 `g`、支付代价（解放 `ts`，或者取除第 `ts` 个超量素材）之后的局面：
+/-- 发动第 `i` 只怪兽的起动效果 `g`、支付代价（解放 `ts`，或者取除第 `ts` 个超量素材，或者丢弃第 `ts` 张手卡）之后的局面：
+丢弃的手卡送去墓地（`Cost.pay`，什么都不诱发），
 用掉「1 回合 1 次」，「发动的回合不能攻击」的话用掉攻击次数，解放的怪兽送去墓地（连着它们的卡也送去墓地，活死人的呼声、六芒星之咒缚除外），
 取除的超量素材送去持有者的墓地；有誓约的话记下来（`Player.swearOath`）。
 解放的怪兽诱发的效果在 `pending` 里（`State.ignite` 再把它们放到连锁的这一环上） -/
 def State.payIgn (s : State) (i : Nat) (g : IgnAbility) (ts : List Nat) : State :=
-  ((s.detachMats .mine i (g.cost.detachIdxs ts)).payCost .mine i g.use (g.cost.tributeIdxs ts)).modifyPlayer .mine
-    (·.swearOath g.oath)
+  (((s.modifyPlayer .mine (g.cost.handCost.pay ts)).detachMats .mine i (g.cost.detachIdxs ts)).payCost .mine i g.use
+    (g.cost.tributeIdxs ts)).modifyPlayer .mine (·.swearOath g.oath)
 
 /-- 回合玩家发动自己第 `i` 只怪兽的起动效果，解放 `ts`，对象是 `t`（支付代价**之后**的场上的位置，
 所以流氓佣兵部队不能以解放的自己为对象）。

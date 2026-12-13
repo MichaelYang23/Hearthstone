@@ -756,7 +756,13 @@ class Run:
             grave_after[side] += gone
         if k in ("summon", "set") and a["tributes"]:
             self.plan.append({"what": "tributes", "refs": [self.monster_ref(side, i, s) for i in a["tributes"]]})
-        if k == "ignite" and a["tributes"]:
+        if k == "ignite" and a["tributes"] and a.get("costKind") == "discard":
+            # `IgnCost.discard`: the numbers are hand cards (`Duel.DiscardHand`, or `SendtoGrave` of the selected cards)
+            gone = [hand_after[i] for i in a["tributes"]]
+            self.plan.append({"what": "hand cost", "refs": [("code", self.ctx.code(n), p, HAND) for n in gone]})
+            hand_after = [n for i, n in enumerate(hand_after) if i not in a["tributes"]]
+            grave_after[side] += gone
+        elif k == "ignite" and a["tributes"]:
             mon = me["monsters"][a["idx"]]
             if mon["mats"]:      # the cost is detaching materials
                 self.plan.append({"what": "detach cost", "refs": [("code", self.ctx.code(mon["mats"][i]), p, OVERLAY)

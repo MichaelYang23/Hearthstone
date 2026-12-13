@@ -1137,7 +1137,9 @@ theorem State.ZonesOk.detachMats {s : State} {who : Side} {i : Nat} {ds : List N
 
 theorem State.ZonesOk.payIgn {s : State} {i : Nat} {g : IgnAbility} {ts : List Nat} (h : s.ZonesOk) :
     (s.payIgn i g ts).ZonesOk :=
-  State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) (State.ZonesOk.payCost (fun _ => rfl) h.detachMats)
+  State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) (State.ZonesOk.payCost (fun _ => rfl)
+    (State.ZonesOk.modifyPlayer (Cost.pay_monsters g.cost.handCost ts) (Cost.pay_spellTraps g.cost.handCost ts)
+      h).detachMats)
 
 /-- 发动诱发即时效果：支付代价，加入连锁 -/
 theorem State.ZonesOk.quickEffect {s x : State} {i : Nat} {t : Option Target} {ds : List Nat} (h : s.ZonesOk)

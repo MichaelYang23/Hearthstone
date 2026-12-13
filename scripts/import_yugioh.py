@@ -1432,6 +1432,20 @@ DESTROY_TARGET = r"; destroy (?:it|that target)\."
 # The cost of detaching n materials from this Xyz Monster (`IgnCost.detach`, `QuickAbility.detach`).
 DETACH = r"You can detach (1|2) (?:Xyz )?[Mm]aterials? from this card"
 DETACH_TARGET = DETACH + r"(?:, then | to )target 1 "
+# The cost of discarding hand cards (`IgnCost.discard`, the kind of card as in `hand_cost`): "You can discard 1 Spell,
+# then target" (Chiron the Mage), "You can discard 1 Fiend monster; draw 1 card" (Fabled Valkyrus). It need not be once
+# per turn (`IgnAbility.ok`): Elemental HERO Wild Wingman. Sending a card from the hand to the GY is the same cost.
+DISCARD = (r"You can (?:discard (1|2) (.+?)(?: to the (?:GY|Graveyard))?|"
+           r"send (1|2) (.+?) from your hand to the (?:GY|Graveyard))")
+
+
+def discard_cost(m: re.Match, k: int = 2) -> str:
+    """The `IgnCost.discard` of DISCARD whose first group is `m[k]` (the filter is always written out)."""
+    n, what = (m[k], m[k + 1]) if m[k] else (m[k + 2], m[k + 3])
+    c = hand_cost(n, what)
+    return c if c != f".discard {n}" else f".discard {n} {{ sort := .any }}"
+
+
 IGNITION_TEMPLATES = [
     (ONCE + TRIBUTE + r"inflict (\d+) damage to your opponent\."
      r"( This card cannot declare an attack the turn this effect is activated\.)?",
@@ -1501,6 +1515,17 @@ IGNITION_TEMPLATES = [
     (r"Once per turn, you can select 1 Defense Position monster your opponent controls\. Change it to face-up Attack "
      r"Position\.",
      lambda m: ign(".trig (.repos false true { dfn := true, down := some true })", once=True)),
+    # Discarding hand cards (`IgnCost.discard`): Chiron the Mage, Speedroid Pachingo-Kart, Elemental HERO Wild Wingman
+    # (destroy a target), Fabled Valkyrus (draw), Giant Pairfish (Special Summon from the Deck).
+    (ONCE + DISCARD + r"(?:, then | to )target 1 " + DESTROY_WHAT,
+     lambda m: ign(f".trig ({destroy_target(m[6], m[7], m[8], trigger=True, verb=m[9])})", discard_cost(m),
+                   once=bool(m[1]))),
+    (ONCE + DISCARD + r"; draw (1|2) cards?\.",
+     lambda m: ign(f".trig (.draw {m[6]})", discard_cost(m), once=bool(m[1]))),
+    (ONCE + DISCARD + r"; inflict (\d+) damage to your opponent\.",
+     lambda m: ign(f".trig (.damage {m[6]} 0)", discard_cost(m), once=bool(m[1]))),
+    (ONCE + DISCARD + rf"; Special Summon 1 {MON_WHO}monster from your Deck\.",
+     lambda m: ign(f".trig (.summonCard .deck {card_filter(m[6])} none)", discard_cost(m), once=bool(m[1]))),
     # Banishing a card from the opponent's GY (`TrigEffect.banishGrave`): Card Ejector.
     (ONCE + r"You can target 1 " + GRAVE_WHAT + r" in your opponent's (?:GY|Graveyard)" + BANISH_TARGET,
      lambda m: ign(f".trig (.banishGrave {grave_filter(m[2])})", once=bool(m[1]))),
@@ -2434,6 +2459,9 @@ def atk_def_zh(c: dict) -> str:
 def ign_cost_zh(cost: str) -> str:
     m = re.fullmatch(r"\.tribute (\d) (.*)", cost)
     d = re.fullmatch(r"\.detach (\d)", cost)
+    h = re.fullmatch(r"\.discard (\d) (.*)", cost)
+    if h:
+        return f"丢弃 {h[1]} 张手卡" + ("" if h[2] == "{ sort := .any }" else f" `{h[2]}`")
     return f"解放 {m[1]} 只 `{m[2]}`" if m else f"取除 {d[1]} 个超量素材" if d else IGN_COST_ZH[cost]
 
 

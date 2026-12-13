@@ -61,13 +61,15 @@ def tributeChoices (n : Nat) : List (List Nat) :=
   [] :: ((List.range n).map fun a => [a]) ++
     (List.range n).flatMap fun a => ((List.range n).filter (a < ·)).map fun b => [a, b]
 
-/-- 起动效果的代价可能的解放（`n` 是自己的怪兽数），或者取除的超量素材（`nm` 是这只怪兽的超量素材数） -/
-def IgnCost.choices (c : IgnCost) (i n nm : Nat) : List (List Nat) :=
+/-- 起动效果的代价可能的解放（`n` 是自己的怪兽数），取除的超量素材（`nm` 是这只怪兽的超量素材数），
+或者丢弃的手卡（`nh` 是自己的手卡数） -/
+def IgnCost.choices (c : IgnCost) (i n nm nh : Nat) : List (List Nat) :=
   match c with
   | .none => [[]]
   | .self => [[i]]
   | .tribute k _ => (tributeChoices n).filter (·.length == k)
   | .detach k => combos k (List.range nm)
+  | .discard k _ => combos k (List.range nh)
 
 /-- 取对象的效果 -/
 def TrigEffect.targeted : TrigEffect → Bool
@@ -83,7 +85,7 @@ def Effect.targeted : Effect → Bool
   | .destroyCard _ _ | .recover _ | .banishGrave _ | .bounce _ | .control _ _ | .repos .. => true
   | _ => false
 
-/-- 回合玩家所有「形式良好」的起动效果的发动：有起动效果的每只怪兽，代价的每种解放（或者取除的超量素材），
+/-- 回合玩家所有「形式良好」的起动效果的发动：有起动效果的每只怪兽，代价的每种解放（或者取除的超量素材、丢弃的手卡），
 取对象的话支付代价之后的每个对象 -/
 def State.ignitions (s : State) : List Action :=
   (List.range s.me.monsters.length).flatMap fun i =>
@@ -91,7 +93,7 @@ def State.ignitions (s : State) : List Action :=
     | some m =>
       match m.spec.ignition with
       | some g =>
-        (g.cost.choices i s.me.monsters.length m.xyzMats.length).flatMap fun ts =>
+        (g.cost.choices i s.me.monsters.length m.xyzMats.length s.me.hand.length).flatMap fun ts =>
           (if g.effect.targeted then (s.payIgn i g ts).targetChoices else [none]).map (Action.ignite i ts)
       | none => []
     | none => []
@@ -765,7 +767,7 @@ theorem Monster.mem_detachChoices {m : Monster} {n : Nat} {ds : List Nat} (h : m
 
 theorem State.mem_ignChoices {s : State} {i : Nat} {c : IgnCost} {ts : List Nat} {m : Monster}
     (hm : s.me.monsters[i]? = some m) (h : s.ignTributesOk i c ts = true) :
-    ts ∈ c.choices i s.me.monsters.length m.xyzMats.length := by
+    ts ∈ c.choices i s.me.monsters.length m.xyzMats.length s.me.hand.length := by
   cases c with
   | none =>
     simp only [State.ignTributesOk, List.isEmpty_iff] at h
@@ -780,6 +782,11 @@ theorem State.mem_ignChoices {s : State} {i : Nat} {c : IgnCost} {ts : List Nat}
   | detach k =>
     simp only [State.ignTributesOk, hm] at h
     exact Monster.mem_detachChoices h
+  | discard k f =>
+    simp only [State.ignTributesOk, Cost.ok, Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨⟨⟨hinc, hlen⟩, hall⟩, -⟩ := h
+    have := (mem_combos_range hinc hall).1
+    simpa only [IgnCost.choices, hlen] using this
 
 theorem State.ignite_mem {s x : State} {i : Nat} {ts : List Nat} {t : Option Target}
     (h : s.ignite i ts t = some x) : Action.ignite i ts t ∈ s.ignitions := by

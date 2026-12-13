@@ -78,6 +78,7 @@ ygopro-core 是 MIT 许可证。卡片脚本 [ygopro-scripts](https://github.com
    （`SELECT_UNSELECT_CARD`，procedure.lua 的 `Group.SelectSubGroup`），最后问表示形式。
    召唤规则的特殊召唤（`proc`）是那张手卡在 `SELECT_IDLECMD` 里的特殊召唤（`spsummon`，卡的脚本里的 `EFFECT_SPSUMMON_PROC`）；
    Lean 动作里代价的编号按 `"costKind"` 找卡：`"discard"` 是手卡（诡术师），`"tribute"` 是自己场上的怪兽（触腕鲨）。
+   起动效果（`ignite`）也带 `"costKind"`：`"discard"` 的话代价的编号是手卡（贤者 喀戎），别的是自己场上的怪兽或者超量素材。
 3. **比较选项**：两边对同一个问题时，比较行动的一方能做的事（按「做什么、哪张卡」比较）。
 4. **比较场面**：两边都停在开放状态（没有连锁、没有响应窗口、回合玩家可以自由行动）时，比较基本分、手卡、卡组、
    墓地、除外的卡、额外卡组（里侧表示的和表侧表示的分开比）、怪兽（表示形式、攻击力、守备力、超量素材）、魔法陷阱卡。不一样就停下来。
@@ -103,11 +104,11 @@ ygopro-core 是 MIT 许可证。卡片脚本 [ygopro-scripts](https://github.com
 改正下面第 1～5 条、第 9、10 条之后（加上「发动的回合，自己不能……」「除了……以外不能特殊召唤」、按召唤方法算的例外、灵摆召唤、
 把灵摆怪兽卡发动到灵摆区、以自己墓地满足条件的怪兽为对象特殊召唤、破坏场上的卡、除外、回到手卡、陷阱卡用魔法卡的效果、
 有条件的手卡代价、解放怪兽作为代价的魔法陷阱卡、得到控制权、衍生物、召唤规则的特殊召唤、攻击力·守备力的变化、
-不会被战斗破坏的怪兽、仪式召唤、召唤无效、改变表示形式、抽卡和丢弃、战斗破坏对方怪兽时和残局 73～126）：
-用例 673 个（打法 312 条，其余是只有局面的）。
-打法：254 条两边一致走完，1 条走完之后 ygopro 因为双方卡组抽空判平局（`puzzle124_rules#1`，下面的简化），50 条 Lean 不允许的那一步 ygopro 也不允许，2 条 Lean 不允许放弃必发效果、ygopro 自己发动了没有问
+不会被战斗破坏的怪兽、仪式召唤、召唤无效、改变表示形式、抽卡和丢弃、战斗破坏对方怪兽时、丢弃手卡作为代价的起动效果和残局 73～131）：
+用例 701 个（打法 328 条，其余是只有局面的）。
+打法：263 条两边一致走完，1 条走完之后 ygopro 因为双方卡组抽空判平局（`puzzle124_rules#1`，下面的简化），57 条 Lean 不允许的那一步 ygopro 也不允许，2 条 Lean 不允许放弃必发效果、ygopro 自己发动了没有问
 （`puzzle19_mandatory`、`puzzle32_forced`），2 条没有比较（假想的卡、战斗保护的次数已经用过），
-3 条因为第 6 条（月之书和死灵骑士）停下来。随机对局（每个用例 5 局，最多 80 步，种子 3，连同打法）：3677 局里 3538 局
+3 条因为第 6 条（月之书和死灵骑士）停下来。随机对局（每个用例 5 局，最多 80 步，种子 3，连同打法）：3833 局里 3687 局
 一致走完，7 局因为第 6 条停下来，8 局因为卡组抽空在 ygopro 里结束了（下面的简化），72 局没有比较（假想的卡、战斗保护的次数已经用过，还有残局 17：和平使者在 ygopro 里
 要先处理准备阶段，到不了开始的局面）；
 剩下的记录都是「ygopro 才有的选项」（下面的简化）
@@ -336,6 +337,23 @@ ygopro-core 是 MIT 许可证。卡片脚本 [ygopro-scripts](https://github.com
   不诱发（`puzzle126_rules`）。
 以前的 3599 局结果不变（393 条记录逐条相同）。
 
+残局 127～131 的 16 条打法里 9 条两边一致走完，7 条 Lean 不允许的那一步 ygopro 也不允许；1120 局随机对局（每个用例 40 局）
+都两边一致走完，没有新的记录：
+* 贤者 喀戎（`EFFECT_TYPE_IGNITION`、`SetCountLimit(1)`）的代价是 `Duel.DiscardHand(tp,c16956455.cfilter,1,1,REASON_COST+REASON_DISCARD)`，
+  `cfilter` 是 `c:IsType(TYPE_SPELL) and c:IsDiscardable()`：要丢弃落穴的话，ygopro 选丢弃的卡时不提供落穴（`puzzle128_rules`）；
+  对象是对方场上的魔法陷阱卡（`Duel.SelectTarget(tp,c16956455.filter,tp,0,LOCATION_ONFIELD,1,1,nil)`），
+  丢弃昼夜的大火灾破坏神圣防护罩 -反射镜力-（`puzzle128_line`）。比较程序按 Lean 动作里的 `costKind`（`discard`）
+  把 `Action.ignite` 的第二个参数当作手卡的编号，回答 ygopro 选丢弃的卡的问题。
+* 命运英雄 扣杀人没有 `SetCountLimit`，代价是 `Duel.SendtoGrave(g,REASON_COST)`（`c:IsSetCard(0xc008) and c:IsAbleToGraveAsCost()`）：
+  同一只连着发动两次（`puzzle127_rules#1`），ygopro 也不提供杂技猴（`puzzle127_rules`）。
+* 冰结界的军师的代价 `c:IsSetCard(0x2f) and c:IsType(TYPE_MONSTER) and c:IsAbleToGraveAsCost()`（ygopro 不提供杂技猴，`puzzle129_rules`），
+  抽卡的发动条件 `Duel.IsPlayerCanDraw(tp,1)`：卡组是空的话 ygopro 的 `SELECT_IDLECMD` 里没有这个效果（`puzzle129_rules#1`）。
+* 树熊海獭树熊（没有 `SetCountLimit`）只能以对方的怪兽为对象（`Duel.SelectTarget(tp,aux.TRUE,tp,0,LOCATION_MZONE,1,1,nil)`），
+  ygopro 不提供杂技猴（不是兽族）、也不提供自己的怪兽作为对象（`puzzle130_rules`、`puzzle130_rules#1`）；
+  疾行机人 弹珠机卡丁车两边的怪兽都行（`tp,LOCATION_MZONE,LOCATION_MZONE`），ygopro 不提供暗黑之狂犬（不是机械族，`puzzle131_rules`）。
+以前的 3677 局结果不变（393 条记录逐条相同）。
+
+加上残局 127～131 之前：用例 673 个、打法 312 条，254 条一致走完；随机对局 3677 局里 3538 局一致走完。
 加上残局 125、126 之前：用例 659 个、打法 304 条，246 条一致走完；随机对局 3599 局里 3460 局一致走完。
 加上残局 122～124 之前：用例 642 个、打法 295 条，238 条一致走完；随机对局 3505 局里 3374 局一致走完。
 加上残局 119～121 之前：用例 617 个、打法 286 条，229 条一致走完；随机对局 3371 局里 3240 局一致走完。

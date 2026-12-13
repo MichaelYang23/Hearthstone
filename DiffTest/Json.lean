@@ -114,8 +114,24 @@ def procCostKind (s : State) (i : Nat) : String :=
     | _ => "none"
   | none => "none"
 
+/-- 自己第 `i` 只怪兽的起动效果的代价是哪一种：`"discard"`（`tributes` 是手卡的编号）、`"detach"`（超量素材的编号）、
+`"tribute"`、`"self"`（怪兽的编号）、`"none"` -/
+def ignCostKind (s : State) (i : Nat) : String :=
+  match s.me.monsters[i]? with
+  | some m =>
+    match m.spec.ignition with
+    | some g =>
+      match g.cost with
+      | .none => "none"
+      | .tribute .. => "tribute"
+      | .self => "self"
+      | .detach _ => "detach"
+      | .discard .. => "discard"
+    | none => "none"
+  | none => "none"
+
 /-- 局面 `s` 里的合法动作：发动代价是解放怪兽（`Cost.tribute`）的卡的话加上 `"tributeCost": true`，
-这时 `discard` 里是发动的一方的怪兽的编号，不是手卡的编号；召唤规则的特殊召唤加上代价的种类 `"costKind"` -/
+这时 `discard` 里是发动的一方的怪兽的编号，不是手卡的编号；召唤规则的特殊召唤、起动效果加上代价的种类 `"costKind"` -/
 def Action.toJsonIn (s : State) (a : Action) : Json :=
   let tributes := fun (fromHand : Bool) (i : Nat) =>
     ((s.source fromHand i).map fun (c, _) => c.kind.cost.tributes).getD false
@@ -123,6 +139,7 @@ def Action.toJsonIn (s : State) (a : Action) : Json :=
   | .activate i _ _ => (Action.toJson a).setObjVal! "tributeCost" (js (tributes true i))
   | .activateSet i _ _ => (Action.toJson a).setObjVal! "tributeCost" (js (tributes false i))
   | .proc i _ _ => (Action.toJson a).setObjVal! "costKind" (js (procCostKind s i))
+  | .ignite i _ _ => (Action.toJson a).setObjVal! "costKind" (js (ignCostKind s i))
   | _ => Action.toJson a
 
 def names (l : List Card) : Json := Json.arr (l.map (fun c => js c.name)).toArray
