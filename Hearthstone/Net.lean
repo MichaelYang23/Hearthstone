@@ -334,9 +334,9 @@ def netTurn (cfg : SearchCfg) (keep : Nat) (net : Mlp) (explore : Bool) (myDeck 
         (s, g, done ++ more, ds ++ ds')
       else (s, g, done, ds)
 
-/-- 和 `look`（`know` 是 `list`）一样的补全 -/
+/-- 和 `look`（`know` 是 `list`）一样的补全（`xh-` 时只抽和记录对得上的，`determinizeH`） -/
 def listDet (ag : Agent) (myDeck oppDeck : Deck) : Det := fun g s =>
-  let (d, g) := determinize oppDeck g s
+  let (d, g) := if ag.cfg.hist then determinizeH oppDeck g s else determinize oppDeck g s
   ((d, ag.evalFor myDeck oppDeck, (ag.weightsFor oppDeck).eval), g)
 
 /-- 网络的 AI：候选计划、`lin` 和补全都按 `ag`（比如 `pfull-look`）的设置 -/
@@ -491,14 +491,21 @@ def agentOfNetWith (tw : Agent → Agent) (name : String) (sets : List (String �
 
 /-- 见上；名字前加 `xl-` 是同样的 AI，找斩杀时再用完整的判定（`xlAgent`）；
 `xr-` 再加上不管对手是哪个奥秘都能斩杀的打法（`xrAgent`）；`xs-` 只在有这样的打法时才走找斩杀的捷径（`xsAgent`）；
-`xp-` 再把赌一把的打法按成功的概率打分（`xpAgent`）；`xd-` 是 `xs-` 再加上防守（`xdAgent`） -/
+`xp-` 再把赌一把的打法按成功的概率打分（`xpAgent`）；`xd-` 是 `xs-` 再加上防守（`xdAgent`）。
+`tw` 是前面已经读到的前缀（`xh-`）要做的改动 -/
+partial def agentOfNetT (tw : Agent → Agent) (name : String) (sets : List (String × ModelSet)) (nets : List (String × Mlp)) :
+    Option Agent :=
+  if name.startsWith "xh-" then agentOfNetT (fun ag => xhAgent (tw ag)) (name.drop 3).toString sets nets
+  else if name.startsWith "xl-" then agentOfNetWith (fun ag => xlAgent (tw ag)) (name.drop 3).toString sets nets
+  else if name.startsWith "xp-" then agentOfNetWith (fun ag => xpAgent (tw ag)) (name.drop 3).toString sets nets
+  else if name.startsWith "xd-" then agentOfNetWith (fun ag => xdAgent (tw ag)) (name.drop 3).toString sets nets
+  else if name.startsWith "xr-" then agentOfNetWith (fun ag => xrAgent (tw ag)) (name.drop 3).toString sets nets
+  else if name.startsWith "xs-" then agentOfNetWith (fun ag => xsAgent (tw ag)) (name.drop 3).toString sets nets
+  else agentOfNetWith tw name sets nets
+
+/-- 见上；`xh-` 可以加在别的前缀前面（比如 `xh-xp-ei3-q-look`）：对手的奥秘跟着对局的经过更新（`xhAgent`） -/
 def agentOfNet (name : String) (sets : List (String × ModelSet)) (nets : List (String × Mlp)) : Option Agent :=
-  if name.startsWith "xl-" then agentOfNetWith xlAgent (name.drop 3).toString sets nets
-  else if name.startsWith "xp-" then agentOfNetWith xpAgent (name.drop 3).toString sets nets
-  else if name.startsWith "xd-" then agentOfNetWith xdAgent (name.drop 3).toString sets nets
-  else if name.startsWith "xr-" then agentOfNetWith xrAgent (name.drop 3).toString sets nets
-  else if name.startsWith "xs-" then agentOfNetWith xsAgent (name.drop 3).toString sets nets
-  else agentOfNetWith id name sets nets
+  agentOfNetT id name sets nets
 
 /-! ## 蒸馏的老师：`look`，同时记下每个候选计划的平均胜率 -/
 

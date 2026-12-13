@@ -2,6 +2,7 @@ import Std.Data.HashSet
 import Hearthstone.ExactLethal
 import Hearthstone.RobustLethal
 import Hearthstone.ProbLethal
+import Hearthstone.SecretBelief
 import Hearthstone.Infer
 import Hearthstone.Random
 import Hearthstone.RealCards
@@ -526,7 +527,15 @@ structure SearchCfg where
   prob : Bool := false
   /-- 防守（名字前加 `xd-`）：选出的计划打完以后一定会被对手斩杀，而别的计划不会，就换成别的（`SearchCfg.defend`） -/
   guard : Bool := false
+  /-- 对手的奥秘可能是哪几组，跟着对局的经过更新（名字前加 `xh-`，第 15 条，`SecretBelief.lean`）：
+  补全时只抽和记录对得上的（`determinizeH`），可能的世界按记录筛过（`SearchCfg.worldsOf`）。
+  记录本身由 `Agent.turn`（轮到自己时整理、回合结束时更新）和 `execChecked`（每做一个动作更新）维护 -/
+  hist : Bool := false
   deriving Repr, Inhabited
+
+/-- 对手的奥秘可能的世界：`hist` 时按局面里记着的组筛过（`Hidden.beliefWorlds`），不然是 `Hidden.secretWorldsOf` -/
+def SearchCfg.worldsOf (cfg : SearchCfg) (s : State) : List State :=
+  if cfg.hist then Hidden.beliefWorlds s else Hidden.secretWorldsOf s
 
 /-- 不管对手是哪个奥秘都能斩杀的打法：在可能的世界 `ws`（拿掉自己的牌库）里找万全之策（`Hidden.robustExact`，
 最多试 `cap` 次动作），返回它在第一个世界里走的那一串 -/
@@ -551,7 +560,7 @@ def safeLethal (cap : Nat) (ws : List State) : Option (List Action) :=
 那些局面里对手的奥秘各不相同）。 -/
 def SearchCfg.lethal (cfg : SearchCfg) (s : State) : Option (List Action) :=
   let ws := if cfg.robust && cfg.exact != 0 && s.opp.hero.hp + s.opp.hero.armor ≤ cfg.exactHp
-    then Hidden.secretWorldsOf s else [s]
+    then cfg.worldsOf s else [s]
   match findLethalAI s with
   | some l =>
     if ws.length ≤ 1 || ws.all (·.isLethal l) then some l
@@ -596,15 +605,19 @@ def secretProb (cnt : String → Nat) : List String → List Secret → Rat
     if tot == 0 then 0
     else ((cnt x.name : Nat) : Rat) / ((tot : Nat) : Rat) * secretProb cnt (names.filter (· != x.name)) rest
 
-/-- 带权重的可能的世界（都拿掉自己的牌库）：`Hidden.secretWorldsOf`，权重是对手的奥秘是这一组的可能性（见上） -/
-def secretWeights (s : State) : List Hidden.WWorld :=
-  let ws := Hidden.secretWorldsOf s.noDraw
+/-- 一组可能的世界 `ws`（从 `s` 换掉对手的奥秘得来）的权重：对手的奥秘是这一组的可能性（见上），乘上公分母变成整数 -/
+def worldWeights (s : State) (ws : List State) : List (State × Nat) :=
   let hidden := s.opp.secrets ++ (s.opp.hand ++ s.opp.deck).filterMap Hidden.cardSecret
   let cnt (n : String) : Nat := (hidden.filter (·.name == n)).length
   let names := (Hidden.possibleSecrets s).map (·.name)
   let ps := ws.map fun w => secretProb cnt names w.opp.secrets
   let den := ps.foldl (fun acc p => Nat.lcm acc p.den) 1
   ws.zip (ps.map fun p => (p * (den : Rat)).num.toNat)
+
+/-- 带权重的可能的世界（都拿掉自己的牌库）：`Hidden.secretWorldsOf`（`hist` 时按记录筛过，`Hidden.beliefWorlds`），
+权重是对手的奥秘是这一组的可能性（见上；筛过以后就是只看对得上的组，按同样的比例） -/
+def secretWeights (s : State) (hist : Bool := false) : List Hidden.WWorld :=
+  worldWeights s ((if hist then Hidden.beliefWorlds else Hidden.secretWorldsOf) s.noDraw)
 
 /-- 赌一把：打哪一串（在第一个世界，也就是补全的局面里走的），成功的概率，
 和这一串（不看结果地打）斩杀不了的世界里对手的奥秘和权重 -/
@@ -627,7 +640,7 @@ def blindGamble (ws : List Hidden.WWorld) (l : List Action) : Gamble :=
 def SearchCfg.gambleWorlds (cfg : SearchCfg) (s : State) : Option (List Hidden.WWorld) :=
   if !cfg.prob || cfg.exact == 0 || s.opp.hero.hp + s.opp.hero.armor > cfg.exactHp then none
   else
-    let ws := secretWeights s
+    let ws := secretWeights s cfg.hist
     if ws.length ≤ 1 then none else some ws
 
 /-- 斩杀成功的概率最大的打法（`Hidden.probExact`，最多试 `exact` 次动作）。试满了还不知道，就用 `xl-` 会打的那一串
@@ -782,9 +795,11 @@ def determinize (oppDeck : Deck) (g : Rng) (s : State) : State × Rng :=
        opp := { s.opp with hand := coins ++ rest.take others.length, deck := rest.drop others.length,
                            secrets := secs.map Card.toSecret } }, g)
 
-/-- 当前玩家看得到的部分：自己的牌库和对手的手牌、牌库、奥秘只看张数 -/
+/-- 当前玩家看得到的部分：自己的牌库和对手的手牌、牌库、奥秘只看张数。
+记着的奥秘（`Player.secretBelief`）不比：真实的局面每做一个动作就更新它（`xh-`），补全的局面不更新 -/
 def observe (s : State) : State × Nat × Nat × Nat × Nat :=
-  ({ me := { s.me with deck := [] }, opp := { s.opp with hand := [], deck := [], secrets := [], dormant := [] } },
+  ({ me := { s.me with deck := [], secretBelief := none },
+     opp := { s.opp with hand := [], deck := [], secrets := [], dormant := [], secretBelief := none } },
    s.me.deck.length, s.opp.hand.length, s.opp.deck.length, s.opp.secrets.length)
 
 /-! ### 不知道对手的牌表：推断对手的卡组
@@ -857,6 +872,59 @@ def determinizeFrom (cands : List (Deck × Nat)) (useEvidence : Bool) (orig : De
   (({ me := { s.me with deck := myDeck },
       opp := { s.opp with hand := coins ++ rest.take others.length, deck := rest.drop others.length,
                           secrets := secs.map Card.toSecret } }, d), g)
+
+/-! ### 对手的奥秘跟着对局的经过更新（`xh-`，第 15 条）
+
+`SecretBelief.lean` 把「对手的奥秘可能是哪几组」记在对手的 `Player.secretBelief` 里，并证明了更新不会去掉真正的奥秘。
+这里是对局里怎么用它：
+
+* 轮到自己时整理记录（`prepBelief`）：没有记就从头记（对手牌组里任何一组可能的奥秘）；
+  对手上回合又放了奥秘，就在每一组后面接上（`Hidden.extendBelief`）。
+* 每真的做一个动作（`execChecked`），回合结束时的触发器结算以后（`noteFinish`），都更新（`Hidden.noteStep`）。
+* 补全时只抽和记录对得上的（`determinizeH`），可能的世界按记录筛过（`SearchCfg.worldsOf`、`secretWeights`）。
+
+对手的奥秘只在自己的回合触发（对手自己的回合里它们不生效），所以对手的奥秘变少只会发生在自己的回合里和自己的回合结束时，
+这两处都更新了；对手的回合里只会在后面多出新放的奥秘。 -/
+
+/-- 对手牌组里的奥秘（按名字去掉重复） -/
+def secretPool (d : Deck) : List Secret := Hidden.uniqByName (d.cards.filterMap Hidden.cardSecret)
+
+/-- 轮到自己时整理记着的对手的奥秘（对手的牌组是 `oppDeck`）：对手又放了奥秘，就在每一组后面接上（`Hidden.extendBelief`）；
+没有记，或者记着的对不上了（有一组比现在的奥秘多，或者一组也不剩），就从头记（任何一组可能的奥秘） -/
+def prepBelief (oppDeck : Deck) (s : State) : State :=
+  let n := s.opp.secrets.length
+  let pool := secretPool oppDeck
+  let b := match s.opp.secretBelief with
+    | some ws => if ws.all (·.length ≤ n) then Hidden.extendBelief pool n ws else []
+    | none => []
+  Hidden.setBelief s (some (if b.isEmpty then Hidden.arrangements n pool else b))
+
+/-- 回合结束时的触发器可能让对手的奥秘触发（比如寒冰屏障挡住回合结束时的致命伤害）：按结算以后的样子更新记录，
+记在回合结束之前的局面上（`State.endTurn` 会再结算一次同样的触发器，不改记录）。没有记、或者对局已经结束时什么也不做 -/
+def noteFinish (s : State) : State :=
+  if s.opp.secretBelief.isSome && !s.gameOver then
+    Hidden.setBelief s (Hidden.noteStep (fun x => some x.finishTurn) s s.finishTurn).opp.secretBelief
+  else s
+
+/-- `xh-` 的补全：和 `determinize` 一样抽，抽到的对手的奥秘不在记着的组里就重抽，最多 64 次。
+也就是按 `determinize` 的抽法、只留和记录对得上的；没有排除过什么时，第一次就对得上，和 `determinize` 完全一样（随机数也一样用）。
+64 次都对不上时，从最后一次补全的局面的可能的世界里，按权重挑一个对得上的（手牌和牌库不变）；还没有就用最后一次抽到的。
+没有记时就是 `determinize`。 -/
+def determinizeH (oppDeck : Deck) (g : Rng) (s : State) : State × Rng :=
+  match s.opp.secretBelief with
+  | none => determinize oppDeck g s
+  | some ws =>
+    let rec go : Nat → Rng → State × Rng
+      | 0, g => determinize oppDeck g s
+      | k + 1, g =>
+        let (d, g) := determinize oppDeck g s
+        if ws.contains d.opp.secrets then (d, g)
+        else if k == 0 then
+          match pickWeighted g (worldWeights d (Hidden.beliefWorlds d)) with
+          | (some w, g) => (w, g)
+          | (none, g) => (d, g)
+        else go k g
+    go 64 g
 
 /-- 执行计划（不管有没有随机，一直执行完；不合法的动作就停下） -/
 def runPlan (ev : Eval) : List Action → Rng → State → State × Rng
@@ -1016,21 +1084,30 @@ def lookPlan (cfg : SearchCfg) (lc : LookCfg) (det : Det) (g : Rng) (s : State) 
       first := false
   return (best, d0, ev, g)
 
+/-- `xh-`：真的做了动作 `a`（从 `s` 到 `s'`）以后，更新记着的对手的奥秘（`Hidden.noteStep`）；没有记时就是 `s'` -/
+def noteAct (s : State) (a : Action) (s' : State) : State :=
+  if s.opp.secretBelief.isSome then Hidden.noteStep (fun x => x.step a) s s' else s'
+
+/-- 同上，有随机结果的动作：每一组可能的奥秘用同一串随机数 `g` 重做一遍（`sampleChance`） -/
+def noteChance (ev : Eval) (g : Rng) (a : Action) (s s' : State) : State :=
+  if s.opp.secretBelief.isSome then Hidden.noteStep (fun x => (sampleChance ev g x a).map (·.1)) s s' else s'
+
 /-- 在真实的局面里执行计划，同时在补全的局面里跟着执行；看到的不一样就停下（`true`：需要重新搜索）。
-有随机的动作执行完也停下。 -/
+有随机的动作执行完也停下。真实的局面上记着对手的奥秘时（`xh-`），每做一个动作就更新记录（`noteAct`、`noteChance`）。 -/
 def execChecked (ev : Eval) : List Action → Rng → State → State → Log → State × Rng × Log × Bool
   | [], g, s, _, done => (s, g, done.reverse, false)
   | a :: rest, g, s, d, done =>
     match s.step a with
     | some s' =>
+      let s'' := noteAct s a s'
       match d.step a with
       | some d' =>
-        if observe s' == observe d' then execChecked ev rest g s' d' ((s, a) :: done)
-        else (s', g, ((s, a) :: done).reverse, true)
-      | none => (s', g, ((s, a) :: done).reverse, true)
+        if observe s' == observe d' then execChecked ev rest g s'' d' ((s, a) :: done)
+        else (s'', g, ((s, a) :: done).reverse, true)
+      | none => (s'', g, ((s, a) :: done).reverse, true)
     | none =>
       match sampleChance ev g s a with
-      | some (s', g) => (s', g, ((s, a) :: done).reverse, true)
+      | some (s', g') => (noteChance ev g a s s', g', ((s, a) :: done).reverse, true)
       | none => (s, g, done.reverse, true)
 
 /-- 考虑对手地打完这一回合（最多重新搜索 `fuel` 次） -/
@@ -1212,7 +1289,7 @@ def Agent.turnBuiltin (ag : Agent) (myDeck oppDeck : Deck) (g : Rng) (s : State)
   | .look =>
     let det : Det := match ag.know with
       | .list => fun g s =>
-        let (d, g) := determinize oppDeck g s
+        let (d, g) := if ag.cfg.hist then determinizeH oppDeck g s else determinize oppDeck g s
         ((d, ag.evalFor myDeck oppDeck, (ag.weightsFor oppDeck).eval), g)
       | k =>
         let cands := ag.field.filter fun (d, _) => d.heroPower == oppDeck.heroPower
@@ -1221,11 +1298,14 @@ def Agent.turnBuiltin (ag : Agent) (myDeck oppDeck : Deck) (g : Rng) (s : State)
           ((d, ag.evalFor myDeck dk, (ag.weightsFor dk).eval), g)
     lookTurn ag.cfg ag.look det 20 g s
 
-/-- AI 打完自己的一回合：有别的模块定义的打法（`custom`）就用它，否则用 `Agent.turnBuiltin` -/
+/-- AI 打完自己的一回合：有别的模块定义的打法（`custom`）就用它，否则用 `Agent.turnBuiltin`。
+`xh-`（`cfg.hist`）时，先整理记着的对手的奥秘（`prepBelief`），打完再按回合结束时的触发器更新（`noteFinish`） -/
 def Agent.turn (ag : Agent) (myDeck oppDeck : Deck) (g : Rng) (s : State) : State × Rng × Log :=
-  match ag.custom with
-  | some f => f myDeck oppDeck g s
-  | none => ag.turnBuiltin myDeck oppDeck g s
+  let s := if ag.cfg.hist then prepBelief oppDeck s else s
+  let (s, g, log) := match ag.custom with
+    | some f => f myDeck oppDeck g s
+    | none => ag.turnBuiltin myDeck oppDeck g s
+  (if ag.cfg.hist then noteFinish s else s, g, log)
 
 /-- 对局结果（从先手的角度） -/
 inductive Result where
