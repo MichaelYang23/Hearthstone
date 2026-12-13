@@ -54,7 +54,8 @@ import YuGiOh.TurnBound
   不能发动（`State.ignite_oath`），发动被无效的话也去掉（`State.resolveBody_negated_oath_effect`）；
   「自己场上没有怪兽的场合才能发动」的卡场上有怪兽时不能发动（`State.cond_no_activate`、`State.activateFrom_cond`），
   「对方场上有怪兽的场合」的卡对方场上没有怪兽时不能发动（`State.cond_no_activate_opp`），
-  「自己场上有「黑魔术师」存在的场合」的卡（千把刀）自己场上没有表侧表示的那种怪兽时不能发动（`State.cond_no_activate_ctl`）；
+  「自己场上有「黑魔术师」存在的场合」的卡（千把刀）自己场上没有表侧表示的那种怪兽时不能发动（`State.cond_no_activate_ctl`），
+  「自己手卡 0 张的时候」的卡（魔力爆发）自己有手卡时不能发动（`State.cond_no_activate_hand`）；
   「1 回合只能使用 1 次」的效果发动过一次就记下来
   （`State.once_used`），这回合不能再发动（`State.once_per_turn`），即使是必发效果也可以不发动（`State.once_skip`）。
 * **结算时选卡**：连锁结算到检索、从卡组（手卡）特殊召唤的一环时，有可以选的卡的话，结算停下来，
@@ -227,6 +228,13 @@ import YuGiOh.TurnBound
   已经不在场上的怪兽不诱发（`State.destroying_gone`），两只怪兽互相破坏的话都不诱发（`State.fight_mutual`）；
   「送去墓地时」的效果在被破坏的是衍生物、灵摆怪兽时不诱发（`Monster.fires_destroysByBattle_noGrave`、
   `Monster.goesToGrave_token`、`Monster.goesToGrave_pendulum`）。
+* **给与对方战斗伤害时**（假面魔道士、天空骑士 珀耳修斯、电气眼镜王蛇、古代鲨 超巨齿鲨、恶魔烹调师、炎狱恶魔）：
+  对方受到的战斗伤害真的让基本分减少了的话，给与伤害的怪兽的效果诱发（`State.hurtBy_opp_fires`；
+  直接攻击：`State.damageCalc_direct_fires`），伤害变成 0 的话不诱发（`State.hurtBy_noDamage`、`State.hurtBy_zero`）；
+  没有这种效果的怪兽给与伤害不改变待处理的效果（`State.hurtBy_pending_none`）；已经不在场上的不诱发
+  （`State.dealing_gone`）；诱发过就记下来（`State.dealing_fires`），这回合不再诱发（`State.dealing_once`、
+  `State.dealing_twice`）；「直接攻击给与伤害时」的效果在攻击怪兽时不诱发（`Monster.fires_battleDamage_direct`）。
+  按自己墓地的张数给与伤害（炎狱恶魔、魔力爆发）数的是自己墓地里满足条件的卡（`State.tally_myGrave`）。
 * **栗子球、和睦的使者**：栗子球只能在自己要受到这次战斗的伤害时发动（`State.refFor_noBattleDamage`）；
   这次战斗不受伤害，或者对方这回合不受战斗伤害的话，伤害计算不改变对方的基本分
   （`State.damageCalc_no_damage`）；对方的怪兽这回合不会被战斗破坏的话，伤害计算之后一只也不少
@@ -571,6 +579,24 @@ theorem State.Frame.destroying {s t : State} {kill : Bool} {side : Side} {m foe 
   · exact State.Frame.addPending h
   · exact h
 
+theorem State.Frame.dealing {s t : State} {side : Side} {id : Nat} {d : Bool}
+    (h : s.Frame t) : s.Frame (t.dealing side id d) := by
+  unfold State.dealing
+  split
+  · dsimp only
+    split
+    · exact h
+    · exact State.Frame.addPending (State.Frame.updateMonster h)
+  · exact h
+
+theorem State.Frame.hurtBy {s t : State} {side : Side} {b : Attack} {n id : Nat} {d : Bool}
+    (h : s.Frame t) : s.Frame (t.hurtBy side b n id d) := by
+  unfold State.hurtBy
+  dsimp only
+  split
+  · exact State.Frame.dealing (State.Frame.hurt h)
+  · exact State.Frame.hurt h
+
 theorem State.Frame.finishLink {s t : State} {l : Link} (h : s.Frame t) : s.Frame (t.finishLink l) := by
   unfold State.finishLink
   split
@@ -610,6 +636,7 @@ macro_rules
       | with_reducible refine State.Frame.dropSpellTraps ?_
       | with_reducible refine State.Frame.detach ?_
       | with_reducible refine State.Frame.updateMonster ?_ ?_
+      | with_reducible refine State.Frame.hurtBy ?_
       | with_reducible refine State.Frame.hurt ?_
       | with_reducible refine State.Frame.battleDestroy ?_
       | with_reducible refine State.Frame.destroying ?_
@@ -3225,6 +3252,16 @@ theorem State.cond_no_activate_ctl {s : State} {fromHand : Bool} {i : Nat} {c : 
   have : s.condOk s.priority c = false := by simp [State.condOk, hc, hm]
   simp only [State.canActivate, this, Bool.and_false]
 
+/-- **发动条件**：「自己手卡 0 张的时候才能发动」的卡（魔力爆发），自己有手卡的话不能发动 -/
+theorem State.cond_no_activate_hand {s : State} {fromHand : Bool} {i : Nat} {c : Card} {t : Option Target}
+    {d : List Nat} (hc : c.ifNoHand = true) (hh : (s.player s.priority).hand ≠ []) :
+    s.canActivate fromHand i c t d = false := by
+  have : s.condOk s.priority c = false := by
+    cases h : (s.player s.priority).hand with
+    | nil => exact absurd h hh
+    | cons _ _ => simp [State.condOk, hc, h]
+  simp only [State.canActivate, this, Bool.and_false]
+
 /-- 发动条件不满足的卡（手卡或者盖放的卡）发动不了 -/
 theorem State.activateFrom_cond {s : State} {fromHand : Bool} {i : Nat} {t : Option Target}
     {d : List Nat} {c : Card} {src : Option Nat} (hs : s.source fromHand i = some (c, src))
@@ -5536,6 +5573,63 @@ theorem State.hurt_opp_me (s : State) (b : Attack) (n : Nat) : (s.hurt .opp b n)
   unfold State.hurt
   split <;> rfl
 
+/-- 给与战斗伤害的怪兽的效果诱发（`State.dealing`）只改变那一方的那只怪兽和待处理的效果 -/
+theorem State.dealing_player (s : State) (side : Side) (id : Nat) (d : Bool) :
+    (s.dealing side id d).me.lp = s.me.lp ∧ (s.dealing side id d).opp.lp = s.opp.lp ∧
+      (s.dealing side id d).player side.other = s.player side.other ∧
+      ((s.dealing side id d).player side).monsters.length = (s.player side).monsters.length := by
+  unfold State.dealing
+  split
+  · dsimp only
+    split
+    · exact ⟨rfl, rfl, rfl, rfl⟩
+    · cases side <;> simp [State.addPending, State.updateMonster, State.modifyPlayer, State.player, Side.other]
+  · exact ⟨rfl, rfl, rfl, rfl⟩
+
+theorem State.hurtBy_opp_lp' (s : State) (side : Side) (b : Attack) (n id : Nat) (d : Bool) :
+    (s.hurtBy side b n id d).opp.lp = (s.hurt side b n).opp.lp := by
+  unfold State.hurtBy
+  dsimp only
+  split
+  · exact (State.dealing_player _ _ _ _).2.1
+  · rfl
+
+theorem State.hurtBy_me_lp' (s : State) (side : Side) (b : Attack) (n id : Nat) (d : Bool) :
+    (s.hurtBy side b n id d).me.lp = (s.hurt side b n).me.lp := by
+  unfold State.hurtBy
+  dsimp only
+  split
+  · exact (State.dealing_player _ _ _ _).1
+  · rfl
+
+/-- 自己受到战斗伤害时，诱发的是对方的怪兽的效果：自己这一方不变 -/
+theorem State.hurtBy_mine_me (s : State) (b : Attack) (n id : Nat) (d : Bool) :
+    (s.hurtBy .mine b n id d).me = (s.hurt .mine b n).me := by
+  unfold State.hurtBy
+  dsimp only
+  split
+  · exact (State.dealing_player _ .opp _ _).2.2.1
+  · rfl
+
+/-- 对方受到战斗伤害时，诱发的是自己的怪兽的效果：对方这一方不变 -/
+theorem State.hurtBy_opp_opp (s : State) (b : Attack) (n id : Nat) (d : Bool) :
+    (s.hurtBy .opp b n id d).opp = (s.hurt .opp b n).opp := by
+  unfold State.hurtBy
+  dsimp only
+  split
+  · exact (State.dealing_player _ .mine _ _).2.2.1
+  · rfl
+
+theorem State.hurtBy_oppMonsters_length (s : State) (side : Side) (b : Attack) (n id : Nat) (d : Bool) :
+    (s.hurtBy side b n id d).opp.monsters.length = (s.hurt side b n).opp.monsters.length := by
+  unfold State.hurtBy
+  dsimp only
+  split
+  · cases side
+    · exact (State.dealing_player _ .opp _ _).2.2.2
+    · exact congrArg (fun p => p.monsters.length) (State.dealing_player _ .mine _ _).2.2.1
+  · rfl
+
 /-- **栗子球「自己受到战斗伤害的伤害计算时」**：这次战斗自己不会受到战斗伤害的话（攻击的是守备表示的怪兽、
 攻击力不比自己的怪兽高……），不能发动 -/
 theorem State.refFor_noBattleDamage {s : State} {who : Side} (h : s.takesBattleDamage who = false)
@@ -5564,7 +5658,7 @@ theorem State.fight_attack (s : State) (b : Attack) (a d : Monster) (hpos : d.po
     (hlt : s.atkOf .opp d < s.battleAtk b a) (hb : b.noDamage = false)
     (hn : s.opp.noBattleDamage = false) (hd : d.spec.noBattleDamage = false) :
     (s.fight b a d).opp.lp = s.opp.lp - (s.battleAtk b a - s.atkOf .opp d) := by
-  simp [State.fight, hpos, hlt, State.hurt_opp_lp, State.battleDestroy_opp, Monster.battleDamage, hb, hn, hd]
+  simp [State.fight, hpos, hlt, State.hurtBy_opp_lp', State.hurt_opp_lp, State.battleDestroy_opp, Monster.battleDamage, hb, hn, hd]
 
 /-- **攻击表示之间的战斗（被反杀）**：攻击的怪兽攻击力低的话，自己的怪兽被破坏，差值是自己受到的战斗伤害 -/
 theorem State.fight_attack_lose (s : State) (b : Attack) (a d : Monster) (hpos : d.pos = .attack)
@@ -5572,7 +5666,7 @@ theorem State.fight_attack_lose (s : State) (b : Attack) (a d : Monster) (hpos :
     (ha : a.spec.noBattleDamage = false) :
     (s.fight b a d).me.lp = s.me.lp - (s.atkOf .opp d - s.battleAtk b a) := by
   have hnot : ¬ s.atkOf .opp d < s.battleAtk b a := by omega
-  simp [State.fight, hpos, hlt, hnot, State.hurt_mine_lp, State.battleDestroy_me, Monster.battleDamage, hn, ha]
+  simp [State.fight, hpos, hlt, hnot, State.hurtBy_me_lp', State.hurt_mine_lp, State.battleDestroy_me, Monster.battleDamage, hn, ha]
 
 /-- **攻击守备表示的怪兽**：没有贯穿（自己的能力或者装备卡给的）的话，不管胜负都不给对方造成战斗伤害 -/
 theorem State.fight_defense_no_damage (s : State) (b : Attack) (a d : Monster) (hpos : d.pos ≠ .attack)
@@ -5584,7 +5678,7 @@ theorem State.fight_defense_no_damage (s : State) (b : Attack) (a d : Monster) (
     split
     · simp [State.battleDestroy_opp, State.flipTo_opp]
     · split
-      · rw [State.hurt_mine_opp, (State.flipTo_opp ..).1]
+      · rw [State.hurtBy_opp_lp', State.hurt_mine_opp, (State.flipTo_opp ..).1]
       · exact (State.flipTo_opp ..).1
 
 /-- **贯穿**：攻击力超过守备力的部分作为战斗伤害。守备力是里侧的怪兽翻开之后的数值。
@@ -5601,7 +5695,7 @@ theorem State.fight_piercing (s : State) (b : Attack) (a d : Monster) (hpos : d.
   | _ =>
     simp [State.fight, hd, hlt, hp, State.battleAtk_flipTo s .opp d.id .defense b a ha hc,
       State.defOf_flipTo s .opp d.id .defense .opp { d with pos := .defense } hd',
-      State.piercingOf_flipTo, State.hurt_opp_lp, State.battleDestroy_opp, State.flipTo_opp,
+      State.piercingOf_flipTo, State.hurtBy_opp_lp', State.hurt_opp_lp, State.battleDestroy_opp, State.flipTo_opp,
       Monster.battleDamage, hb, hn, hdn]
 
 /-- **反弹伤害**：攻击力低于对方守备力时，差值是自己受到的战斗伤害（破坏之剑士这样的怪兽同上） -/
@@ -5616,7 +5710,7 @@ theorem State.fight_rebound (s : State) (b : Attack) (a d : Monster) (hpos : d.p
   | _ =>
     simp [State.fight, hd, hlt, hnot, State.battleAtk_flipTo s .opp d.id .defense b a ha hc,
       State.defOf_flipTo s .opp d.id .defense .opp { d with pos := .defense } hd',
-      State.hurt_mine_lp, State.flipTo_opp, Monster.battleDamage, hn, han]
+      State.hurtBy_me_lp', State.hurt_mine_lp, State.flipTo_opp, Monster.battleDamage, hn, han]
 
 /-- **栗子球、和睦的使者（不受伤害）**：这次战斗不受伤害，或者对方这回合不受战斗伤害的话，
 伤害计算不改变对方的基本分 -/
@@ -5629,27 +5723,27 @@ theorem State.damageCalc_no_damage (s : State) (b : Attack)
   unfold State.damageCalc
   split
   · split
-    · rw [State.hurt_opp_lp, ite_eq_left (hc s rfl)]
+    · rw [State.hurtBy_opp_lp', State.hurt_opp_lp, ite_eq_left (hc s rfl)]
     · split
       · unfold State.fight
         split <;> dsimp only
         · split
-          · rw [State.hurt_opp_lp, State.destroying_opp, ite_eq_left (hc _ (State.battleDestroy_opp ..).2.1),
+          · rw [State.hurtBy_opp_lp', State.hurt_opp_lp, State.destroying_opp, ite_eq_left (hc _ (State.battleDestroy_opp ..).2.1),
               (State.battleDestroy_opp ..).1]
           · split
-            · rw [State.hurt_mine_opp, State.destroying_opp, (State.battleDestroy_opp ..).1]
+            · rw [State.hurtBy_opp_lp', State.hurt_mine_opp, State.destroying_opp, (State.battleDestroy_opp ..).1]
             · split
               · rfl
               · rw [State.destroying_opp, State.destroying_opp, (State.battleDestroy_opp ..).1,
                   (State.battleDestroy_opp ..).1]
         · split
           · split
-            · rw [State.hurt_opp_lp, State.destroying_opp, ite_eq_left (hc _ (by
+            · rw [State.hurtBy_opp_lp', State.hurt_opp_lp, State.destroying_opp, ite_eq_left (hc _ (by
                 rw [(State.battleDestroy_opp ..).2.1, (State.flipTo_opp ..).2.1])),
                 (State.battleDestroy_opp ..).1, (State.flipTo_opp ..).1]
             · rw [State.destroying_opp, (State.battleDestroy_opp ..).1, (State.flipTo_opp ..).1]
           · split
-            · rw [State.hurt_mine_opp, (State.flipTo_opp ..).1]
+            · rw [State.hurtBy_opp_lp', State.hurt_mine_opp, (State.flipTo_opp ..).1]
             · exact (State.flipTo_opp ..).1
       · rfl
   · rfl
@@ -5708,21 +5802,21 @@ theorem State.fight_noBattleDamage_opp (s : State) (b : Attack) (a d : Monster) 
   unfold State.fight
   split <;> dsimp only
   · split
-    · rw [h0, State.hurt_opp_lp, State.destroying_opp, (State.battleDestroy_opp ..).1]
+    · rw [h0, State.hurtBy_opp_lp', State.hurt_opp_lp, State.destroying_opp, (State.battleDestroy_opp ..).1]
       simp
     · split
-      · rw [State.hurt_mine_opp, State.destroying_opp, (State.battleDestroy_opp ..).1]
+      · rw [State.hurtBy_opp_lp', State.hurt_mine_opp, State.destroying_opp, (State.battleDestroy_opp ..).1]
       · split
         · rfl
         · rw [State.destroying_opp, State.destroying_opp, (State.battleDestroy_opp ..).1,
             (State.battleDestroy_opp ..).1]
   · split
     · split
-      · rw [h0, State.hurt_opp_lp, State.destroying_opp, (State.battleDestroy_opp ..).1, (State.flipTo_opp ..).1]
+      · rw [h0, State.hurtBy_opp_lp', State.hurt_opp_lp, State.destroying_opp, (State.battleDestroy_opp ..).1, (State.flipTo_opp ..).1]
         simp
       · rw [State.destroying_opp, (State.battleDestroy_opp ..).1, (State.flipTo_opp ..).1]
     · split
-      · rw [State.hurt_mine_opp, (State.flipTo_opp ..).1]
+      · rw [State.hurtBy_opp_lp', State.hurt_mine_opp, (State.flipTo_opp ..).1]
       · exact (State.flipTo_opp ..).1
 
 /-- **重型战士、亚马逊格斗战士（攻击时）**：攻击的怪兽有这个效果的话，被反杀、攻击守备力高的怪兽也不受战斗伤害 -/
@@ -5732,9 +5826,9 @@ theorem State.fight_noBattleDamage_me (s : State) (b : Attack) (a d : Monster) (
   unfold State.fight
   split <;> dsimp only
   · split
-    · rw [State.hurt_opp_me, State.destroying_me, (State.battleDestroy_me ..).1]
+    · rw [State.hurtBy_me_lp', State.hurt_opp_me, State.destroying_me, (State.battleDestroy_me ..).1]
     · split
-      · rw [h0, State.hurt_mine_lp, State.destroying_me, (State.battleDestroy_me ..).1]
+      · rw [h0, State.hurtBy_me_lp', State.hurt_mine_lp, State.destroying_me, (State.battleDestroy_me ..).1]
         simp
       · split
         · rfl
@@ -5742,10 +5836,10 @@ theorem State.fight_noBattleDamage_me (s : State) (b : Attack) (a d : Monster) (
             (State.battleDestroy_me ..).1]
   · split
     · split
-      · rw [State.hurt_opp_me, State.destroying_me, (State.battleDestroy_me ..).1, (State.flipTo_opp ..).2.2.2.2.1]
+      · rw [State.hurtBy_me_lp', State.hurt_opp_me, State.destroying_me, (State.battleDestroy_me ..).1, (State.flipTo_opp ..).2.2.2.2.1]
       · rw [State.destroying_me, (State.battleDestroy_me ..).1, (State.flipTo_opp ..).2.2.2.2.1]
     · split
-      · rw [h0, State.hurt_mine_lp, (State.flipTo_opp ..).2.2.2.2.1]
+      · rw [h0, State.hurtBy_me_lp', State.hurt_mine_lp, (State.flipTo_opp ..).2.2.2.2.1]
         simp
       · exact (State.flipTo_opp ..).2.2.2.2.1
 
@@ -5757,6 +5851,25 @@ theorem State.hurt_pending (s : State) (side : Side) (b : Attack) (n : Nat) :
   split
   · rfl
   · cases side <;> rfl
+
+theorem State.hurt_other (s : State) (side : Side) (b : Attack) (n : Nat) :
+    (s.hurt side b n).player side.other = s.player side.other := by
+  unfold State.hurt
+  split
+  · rfl
+  · cases side <;> rfl
+
+/-- 给与战斗伤害的怪兽没有「这张卡给与对方战斗伤害时」的效果的话，受到战斗伤害不诱发效果 -/
+theorem State.hurtBy_pending_none (s : State) (side : Side) (b : Attack) (n id : Nat) (d : Bool) (m : Monster)
+    (hm : (s.player side.other).monster? id = some m) (hw : m.fires side.other (.battleDamage d) = []) :
+    (s.hurtBy side b n id d).pending = s.pending := by
+  unfold State.hurtBy
+  dsimp only
+  split
+  · unfold State.dealing
+    rw [State.hurt_other, hm]
+    simp [hw, State.hurt_pending]
+  · exact State.hurt_pending _ _ _ _
 
 /-- 真的被战斗破坏的话（`State.battleKills`），那只怪兽不在场上了 -/
 theorem State.battleDestroy_kills (s : State) (side : Side) (id foe : Nat) (h : s.battleKills side id foe = true) :
@@ -5787,14 +5900,17 @@ theorem State.destroying_gone (s : State) (kill : Bool) (side : Side) (m foe : M
 还在场上的攻击的怪兽的「战斗破坏对方怪兽时」的效果诱发，和被破坏的怪兽诱发的效果按 SEGOC 的顺序排在一起 -/
 theorem State.fight_destroys (s : State) (b : Attack) (a d : Monster) (hpos : d.pos = .attack)
     (hlt : s.atkOf .opp d < s.battleAtk b a) (hk : s.battleKills .opp d.id (s.battleAtk b a) = true)
-    (ha : (s.me.monster? a.id).isSome = true) :
+    (ha : s.me.monster? a.id = some a) (hw : a.fires .mine (.battleDamage false) = []) :
     (s.fight b a d).pending =
       segoc ((s.battleDestroy .opp d.id (s.battleAtk b a)).pending ++
         a.fires .mine (.destroysByBattle d.goesToGrave)) := by
   have hme := State.battleDestroy_opp_meMonsters s d.id (s.battleAtk b a)
-  have ha' : (((s.battleDestroy .opp d.id (s.battleAtk b a)).player .mine).monster? a.id).isSome = true := by
+  have ha2 : ((s.battleDestroy .opp d.id (s.battleAtk b a)).player .mine).monster? a.id = some a := by
     simpa [State.player, Player.monster?, hme] using ha
-  simp only [State.fight, hpos, hlt, ↓reduceIte, State.hurt_pending, State.destroying, hk, ha', Bool.true_and]
+  have ha' : (((s.battleDestroy .opp d.id (s.battleAtk b a)).player .mine).monster? a.id).isSome = true := by
+    simp [ha2]
+  simp only [State.fight, hpos, hlt, ↓reduceIte, State.destroying, hk, ha', Bool.true_and]
+  rw [State.hurtBy_pending_none _ .opp _ _ _ _ a (by simpa [State.addPending, State.player, Side.other] using ha2) hw]
   rfl
 
 /-- **两只怪兽互相破坏**：攻击力相同、两只都真的被破坏了的话，「战斗破坏对方怪兽时」的效果都不诱发
@@ -5830,21 +5946,124 @@ theorem Monster.goesToGrave_token (m : Monster) (h : m.token = true) : m.goesToG
 theorem Monster.goesToGrave_pendulum (m : Monster) (h : m.spec.scale.isSome = true) : m.goesToGrave = false := by
   simp [Monster.goesToGrave, h]
 
+/-! ## 给与对方战斗伤害时 -/
+
+/-- 「这张卡给与对方战斗伤害时」的效果这回合已经诱发过的话，不再诱发（见 `Basic.lean` 开头的「简化」） -/
+theorem State.dealing_once (s : State) (side : Side) (id : Nat) (d : Bool) (m : Monster)
+    (hm : (s.player side).monster? id = some m) (hd : m.dealt = true) : s.dealing side id d = s := by
+  simp [State.dealing, hm, hd]
+
+/-- 给与战斗伤害的怪兽已经不在场上的话不诱发 -/
+theorem State.dealing_gone (s : State) (side : Side) (id : Nat) (d : Bool)
+    (hm : (s.player side).monster? id = none) : s.dealing side id d = s := by
+  simp [State.dealing, hm]
+
+/-- **给与对方战斗伤害时**（假面魔道士、天空骑士 珀耳修斯、电气眼镜王蛇）：还在场上、这回合还没诱发过的话，
+它的效果诱发，和同时诱发的效果按 SEGOC 的顺序排在一起；记下已经诱发过 -/
+theorem State.dealing_fires (s : State) (side : Side) (id : Nat) (d : Bool) (m : Monster)
+    (hm : (s.player side).monster? id = some m) (hd : m.dealt = false)
+    (hp : m.fires side (.battleDamage d) ≠ []) :
+    (s.dealing side id d).pending = segoc (s.pending ++ m.fires side (.battleDamage d)) ∧
+      ((s.dealing side id d).player side).monster? id = some { m with dealt := true } := by
+  have hid : m.id = id := by simpa using List.find?_some hm
+  have hne : (m.fires side (.battleDamage d)).isEmpty = false := by
+    cases h : m.fires side (.battleDamage d) with
+    | nil => exact absurd h hp
+    | cons _ _ => rfl
+  simp only [State.dealing, hm, hd, hne, Bool.or_false, Bool.false_eq_true, ↓reduceIte]
+  refine ⟨by cases side <;> rfl, ?_⟩
+  have key : ∀ l : List Monster, l.find? (·.id == id) = some m →
+      (l.map fun x => if x.id == id then ({ x with dealt := true } : Monster) else x).find? (·.id == id) =
+        some { m with dealt := true } := by
+    intro l hl
+    induction l with
+    | nil => simp at hl
+    | cons x xs ih =>
+      by_cases hx : x.id = id
+      · simp only [List.find?_cons, hx, beq_self_eq_true, List.map_cons, ↓reduceIte] at hl ⊢
+        simp at hl
+        subst hl
+        rw [hid]
+      · have hx' : (x.id == id) = false := by simpa using hx
+        simp only [List.find?_cons, hx', List.map_cons, Bool.false_eq_true, ↓reduceIte] at hl ⊢
+        exact ih hl
+  cases side <;>
+    simp only [State.addPending, State.updateMonster, State.modifyPlayer, State.player, Player.monster?] at hm ⊢ <;>
+    exact key _ hm
+
+/-- 一次战斗里诱发过之后，这回合同一只怪兽再给与战斗伤害也不诱发（只建模一个回合：「1 回合 1 次」） -/
+theorem State.dealing_twice (s : State) (side : Side) (id : Nat) (d d' : Bool) (m : Monster)
+    (hm : (s.player side).monster? id = some m) (hd : m.dealt = false)
+    (hp : m.fires side (.battleDamage d) ≠ []) :
+    (s.dealing side id d).dealing side id d' = s.dealing side id d :=
+  State.dealing_once _ _ _ _ _ (State.dealing_fires s side id d m hm hd hp).2 rfl
+
+/-- **「直接攻击给与对方战斗伤害时」**（电气眼镜王蛇）：攻击怪兽给与的战斗伤害不诱发 -/
+theorem Monster.fires_battleDamage_direct (m : Monster) (side : Side) (t : TrigAbility)
+    (ht : m.spec.trigger = some t) (hw : t.when = .battleDamage true) :
+    m.fires side (.battleDamage false) = [] := by
+  simp [Monster.fires, ht, hw, TrigWhen.firesOn]
+
+/-- **伤害变成 0 的话不诱发**（栗子球、和睦的使者）：基本分没有减少，「给与对方战斗伤害时」的效果不诱发 -/
+theorem State.hurtBy_noDamage (s : State) (b : Attack) (n id : Nat) (d : Bool) (h : b.noDamage = true) :
+    s.hurtBy .opp b n id d = s := by
+  simp [State.hurtBy, State.hurt, h]
+
+theorem State.hurtBy_zero (s : State) (side : Side) (b : Attack) (id : Nat) (d : Bool) :
+    s.hurtBy side b 0 id d = s.hurt side b 0 := by
+  unfold State.hurtBy
+  dsimp only
+  have : ((s.hurt side b 0).player side).lp = (s.player side).lp := by
+    unfold State.hurt
+    split
+    · rfl
+    · cases side <;> simp [State.modifyPlayer, State.player, Player.damage]
+  rw [this]
+  simp
+
+/-- **给与对方战斗伤害时**：对方受到的战斗伤害真的让基本分减少了的话，给与伤害的自己的怪兽的效果诱发 -/
+theorem State.hurtBy_opp_fires (s : State) (b : Attack) (n id : Nat) (d : Bool) (m : Monster)
+    (hm : s.me.monster? id = some m) (hb : b.noDamage = false) (hn : s.opp.noBattleDamage = false)
+    (hpos : 0 < n) (hlp : 0 < s.opp.lp) (hd : m.dealt = false) (hp : m.fires .mine (.battleDamage d) ≠ []) :
+    (s.hurtBy .opp b n id d).pending = segoc (s.pending ++ m.fires .mine (.battleDamage d)) := by
+  have h1 : s.hurt .opp b n = { s with opp := s.opp.damage n } := by
+    simp [State.hurt, hb, hn, State.player, State.modifyPlayer]
+  have hlt : ((({ s with opp := s.opp.damage n } : State)).player .opp).lp < (s.player .opp).lp := by
+    simp only [State.player, Player.damage]
+    omega
+  unfold State.hurtBy
+  rw [h1]
+  simp only [hlt, ↓reduceIte, Side.other]
+  exact (State.dealing_fires _ .mine id d m (by simpa [State.player] using hm) hd hp).1
+
+/-- **直接攻击给与对方战斗伤害**（电气眼镜王蛇）：直接攻击的伤害真的让对方的基本分减少了的话，攻击的怪兽的
+「（直接攻击）给与对方战斗伤害时」的效果诱发 -/
+theorem State.damageCalc_direct_fires (s : State) (b : Attack) (a : Monster)
+    (ha : s.me.monster? b.attacker = some a) (ht : b.target = none) (hb : b.noDamage = false)
+    (hn : s.opp.noBattleDamage = false) (hpos : 0 < s.battleAtk b a) (hlp : 0 < s.opp.lp)
+    (hd : a.dealt = false) (hp : a.fires .mine (.battleDamage true) ≠ []) :
+    (s.damageCalc b).pending = segoc (s.pending ++ a.fires .mine (.battleDamage true)) := by
+  have hid : a.id = b.attacker := by simpa using List.find?_some ha
+  have : s.damageCalc b = s.hurtBy .opp b (s.battleAtk b a) a.id true := by
+    simp [State.damageCalc, ha, ht]
+  rw [this]
+  exact State.hurtBy_opp_fires s b _ a.id true a (by rw [hid]; exact ha) hb hn hpos hlp hd hp
+
 /-- **和睦的使者（不被战斗破坏）**：对方的怪兽这回合不会被战斗破坏的话，伤害计算之后对方的怪兽一只也不少 -/
 theorem State.damageCalc_protected (s : State) (b : Attack) (h : s.opp.battleProtected = true) :
     (s.damageCalc b).opp.monsters.length = s.opp.monsters.length := by
   unfold State.damageCalc
   split
   · split
-    · rw [(State.hurt_opp ..).2.2.1]
+    · rw [State.hurtBy_oppMonsters_length, (State.hurt_opp ..).2.2.1]
     · split
       · unfold State.fight
         split
         · dsimp only
           split
-          · rw [State.battleDestroy_protected _ _ _ h, (State.hurt_opp ..).2.2.1, State.destroying_opp]
+          · rw [State.battleDestroy_protected _ _ _ h, State.hurtBy_oppMonsters_length, (State.hurt_opp ..).2.2.1, State.destroying_opp]
           · split
-            · rw [State.hurt_mine_opp, State.destroying_opp, State.battleDestroy_mine_oppMonsters]
+            · rw [State.hurtBy_oppMonsters_length, State.hurt_mine_opp, State.destroying_opp, State.battleDestroy_mine_oppMonsters]
             · split
               · rfl
               · rw [State.destroying_opp, State.destroying_opp, State.battleDestroy_mine_oppMonsters,
@@ -5855,10 +6074,10 @@ theorem State.damageCalc_protected (s : State) (b : Attack) (h : s.opp.battlePro
           split
           · rw [State.battleDestroy_protected _ _ _ (hu.2.2.1.trans h)]
             split
-            · rw [(State.hurt_opp ..).2.2.1, State.destroying_opp, hu.2.2.2.1]
+            · rw [State.hurtBy_oppMonsters_length, (State.hurt_opp ..).2.2.1, State.destroying_opp, hu.2.2.2.1]
             · rw [State.destroying_opp]; exact hu.2.2.2.1
           · split
-            · rw [State.hurt_mine_opp, hu.2.2.2.1]
+            · rw [State.hurtBy_oppMonsters_length, State.hurt_mine_opp, hu.2.2.2.1]
             · exact hu.2.2.2.1
       · rfl
   · rfl
@@ -7367,6 +7586,11 @@ theorem State.tally_simple (s : State) (who : Side) :
 theorem State.tally_faceUp (s : State) (who : Side) (f : Option CardFilter) (nt : Bool) :
     s.tally who { f, mine := true, faceUp := true, noTokens := nt } =
       (s.player who).monsters.countP fun x => x.faceUp && !(nt && x.token) && f.all (·.matches x.toCard) := by
+  simp [State.tally]
+
+/-- **按自己墓地的张数**（炎狱恶魔：自己墓地的炎族怪兽；魔力爆发：自己墓地的魔法卡）：数的是自己墓地里满足条件的卡 -/
+theorem State.tally_myGrave (s : State) (who : Side) (f : CardFilter) (need : Bool) :
+    s.tally who { myGrave := some f, need } = (s.player who).grave.countP f.matches := by
   simp [State.tally]
 
 /-- 按张数给与伤害、回复基本分不会让局面「变大」（`Effect.safe`）：怪兽的起动效果、诱发效果可以是这样的效果 -/

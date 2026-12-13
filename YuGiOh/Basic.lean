@@ -59,7 +59,7 @@
   攻击可以被无效；
 * **诱发效果**（`TrigAbility`）：怪兽反转时（反转召唤、攻击里侧表示的怪兽时翻开、被效果变成表侧表示）、
   通常召唤（或者反转召唤）成功时、被战斗破坏送去墓地时、从场上送去墓地时、战斗破坏对方怪兽时（这张卡还在场上的话：
-  `State.destroying`）诱发。诱发了的效果先排队
+  `State.destroying`）、给与对方战斗伤害时（基本分真的减少了的话：`State.hurtBy`）诱发。诱发了的效果先排队
   （`State.pending`，同时诱发的按「回合玩家的必发 → 对方的必发 → 回合玩家的选发 → 对方的选发」分成四类，
   同一类里的几个效果由它们的控制者决定组成连锁的顺序），一个个发动或者不发动（必发效果能发动就一定要发动），
   组成速度 1 的连锁，然后双方才能用速度 2 以上的卡连锁。
@@ -229,6 +229,9 @@
   放的位置在发动时就和对象一起选（真实游戏里结算时才选）；选的那一格结算时已经放不下的话那只怪兽破坏
   （真实游戏里只在主要怪兽区满了时才破坏）。反转效果的对象也要自己的怪兽区放得下（ygopro 里怪兽效果不看这一点，
   放不下的话结算时破坏）。
+* 「这张卡给与对方战斗伤害时」的效果每只怪兽每回合只诱发一次（`Monster.dealt`；真实游戏里每次给与战斗伤害都诱发）：
+  收录的这种怪兽都只能攻击 1 次（导入器不收录能攻击 2 次的，`MonsterSpec.doubleAttack`），所以只在它被攻击、
+  或者它攻击之后又被攻击时和真实游戏不同；变成里侧表示再翻开也不重新计算。
 * 衍生物：守备表示特殊召唤的衍生物记作这回合已经攻击过（`Monster.attacks` 用完；守备表示的怪兽本来就不能攻击，
   这回合特殊召唤的也不能自己改成攻击表示），只有对方场上的衍生物被『守备』封禁变成攻击表示、再被自己得到控制权时
   和真实游戏不同（真实游戏里它这回合还可以攻击）。不收录攻击表示特殊召唤、自己选表示形式的衍生物，
@@ -541,10 +544,11 @@ inductive Fate where
 自己场上（`mine`）和 / 或对方场上（`opp`）满足 `f` 的怪兽（`none`：全部怪兽；`faceUp` 为真时只数表侧表示的，
 `noTokens` 为真时衍生物不算），
 对方的魔法与陷阱区的卡（`oppSpellTraps`，场地魔法和灵摆区的卡也在这里），对方的手卡（`oppHand`）、墓地（`oppGrave`）、
-除外的卡（`oppBanished`）。`need` 为真时一张都没有的话不能发动（魔法陷阱卡、起动效果的
+除外的卡（`oppBanished`），自己墓地满足条件的卡（`myGrave`）。`need` 为真时一张都没有的话不能发动（魔法陷阱卡、起动效果的
 `Duel.GetFieldGroupCount(...)>0`）；反转效果没有这个条件，一张都没有的话给与 0 伤害。
 革命（对方手卡）、自业自得（对方场上的怪兽）、内置式机枪（对方的手卡和场上的卡）、太阳射线（自己场上表侧表示的光属性怪兽）、
-剑之女王（反转，对方场上的魔法·陷阱卡）、死亡兔（反转，自己场上表侧表示的通常怪兽，衍生物不算） -/
+剑之女王（反转，对方场上的魔法·陷阱卡）、死亡兔（反转，自己场上表侧表示的通常怪兽，衍生物不算）、
+炎狱恶魔（给与战斗伤害时，自己墓地的炎族怪兽）、魔力爆发（自己墓地的魔法卡） -/
 structure Tally where
   f : Option CardFilter := none
   mine : Bool := false
@@ -555,6 +559,7 @@ structure Tally where
   oppHand : Bool := false
   oppGrave : Bool := false
   oppBanished : Bool := false
+  myGrave : Option CardFilter := none
   need : Bool := true
   deriving Repr, DecidableEq
 
@@ -741,6 +746,11 @@ inductive TrigWhen where
   /-- 这张卡战斗破坏对方怪兽时（`toGrave` 为真时：战斗破坏对方怪兽送去墓地时，被破坏的是衍生物、灵摆怪兽的话不诱发）。
   这张卡还在场上才诱发，两只怪兽互相破坏的话不诱发（`State.destroying`）。死魔袋獾、长毛兽化石 -/
   | destroysByBattle (toGrave : Bool)
+  /-- 这张卡给与对方战斗伤害时（`direct` 为真时：直接攻击给与对方战斗伤害时）。攻击力（守备力）高的一方给与伤害：
+  攻击的怪兽（攻击表示的对方怪兽、贯通伤害、直接攻击），或者攻击力、守备力比攻击的怪兽高的被攻击的怪兽
+  （和 ygopro 的 `reason_card` 一样）。基本分真的减少了才诱发（栗子球让伤害变成 0 的话不诱发；`State.hurtBy`）。
+  假面魔道士、天空骑士 珀耳修斯、电气眼镜王蛇（直接攻击） -/
+  | battleDamage (direct : Bool)
   deriving Repr, DecidableEq
 
 /-- 怪兽的诱发效果、起动效果能做的事：`Effect` 的一部分。含义见 `TrigEffect.toEffect`。
@@ -770,6 +780,8 @@ inductive TrigEffect where
   /-- 按张数给与伤害或者回复基本分（`Effect.tally`）。死亡树熊（反转，对方的手卡每张 400）、
   新空间侠·天空蜂鸟（起动效果，对方的手卡每张回复 500） -/
   | tally (n : Nat) (t : Tally) (gain : Bool := false)
+  /-- 自己抽 `mine` 张，对方抽 `opp` 张（`Effect.draws`）。恶魔烹调师（对方抽 2 张） -/
+  | draws (mine opp : Nat)
   deriving Repr, DecidableEq
 
 def TrigEffect.toEffect : TrigEffect → Effect
@@ -787,6 +799,7 @@ def TrigEffect.toEffect : TrigEffect → Effect
   | .repos a b p => .repos a b p
   | .handReset n => .handReset n
   | .tally n t g => .tally n t g
+  | .draws a b => .draws a b 0
 
 /-- 结算时不会让局面「变大」的诱发效果（和 `Effect.safe` 一样）：除了可以从墓地特殊召唤的以外都是。
 不是这样的诱发效果只在通常召唤成功时诱发（`TrigAbility.ok`），起动效果不能是这样的效果（`IgnAbility.ok`） -/
@@ -1114,6 +1127,8 @@ structure Card where
   /-- 「自己场上有满足条件的怪兽的场合才能发动」（魔法陷阱卡；只在发动时看）：自己场上要有表侧表示的、卡上原本的数值
   满足条件的怪兽。千把刀（「黑魔术师」）、我我我电击（「我我我」怪兽） -/
   ifControl : Option CardFilter := none
+  /-- 「自己手卡 0 张的时候才能发动」（魔法陷阱卡；只在发动时看）。魔力爆发 -/
+  ifNoHand : Bool := false
   /-- 「那只怪兽破坏时，这张卡破坏」（连着怪兽的永续陷阱卡）：那只怪兽不是被破坏而离场（被除外、回到手卡、被解放、
   作为素材）的话，这张卡不连着怪兽留在场上（`SetCard.staysOn`）。六芒星之咒缚；暗之咒缚（「那只怪兽离场时」）不是 -/
   staysOnLeave : Bool := false
@@ -1182,6 +1197,8 @@ structure Monster where
   token : Bool := false
   /-- 不能为上级召唤而解放（替罪羊的羊衍生物） -/
   noTribute : Bool := false
+  /-- 「这张卡给与对方战斗伤害时」的效果这回合已经诱发过了（`State.dealing`；见 `Basic.lean` 开头的「简化」） -/
+  dealt : Bool := false
   deriving Repr, DecidableEq
 
 /-- 魔法与陷阱区里的一张卡：盖放的（都是上一回合以前盖放的，所以都可以发动），

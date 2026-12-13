@@ -41,6 +41,7 @@ import YuGiOh.Basic
   （`Oath.spExtra`）只管融合、同调、超量、连接召唤；「这张卡的效果以外」（`Oath.spSelf`）的卡（效果）结算时
   暂时去掉这次发动记下的誓约（`State.lift`），结算完了再记回去（`State.unlift`）；
 * 「自己场上没有怪兽（对方场上有怪兽）的场合才能发动」的卡（`Card.ifNoMonsters`、`Card.ifOppMonsters`）、
+  「自己手卡 0 张的时候才能发动」的卡（`Card.ifNoHand`）、
   「自己场上有……的场合才能发动」的卡（`Card.ifControl`）只在发动时看（`State.condOk`）；
 * 怪兽的「这个卡名的效果 1 回合只能使用 1 次」（诱发效果、起动效果、诱发即时效果）在发动时按发动的一方、卡名和
   是哪一种效果记下来（`State.used`），这回合同名的哪一只都不能再发动这个效果；
@@ -64,6 +65,8 @@ inductive TrigEvent where
   | toGrave (battle : Bool)
   /-- 战斗破坏了对方的怪兽（`toGrave`：被破坏的怪兽送去了墓地） -/
   | destroysByBattle (toGrave : Bool)
+  /-- 给与了对方战斗伤害（`direct`：直接攻击） -/
+  | battleDamage (direct : Bool)
   deriving Repr, DecidableEq
 
 /-- 从场上送去墓地 -/
@@ -79,6 +82,7 @@ def TrigWhen.firesOn : TrigWhen → TrigEvent → Bool
   | .battleDestroyed, .toGrave b => b
   | .toGrave, .toGrave _ => true
   | .destroysByBattle g, .destroysByBattle t => !g || t
+  | .battleDamage d, .battleDamage t => !d || t
   | _, _ => false
 
 /-- 收录的诱发效果：结算时会让局面「变大」的（从墓地特殊召唤，`TrigEffect.safe` 不成立）只收录
@@ -450,7 +454,10 @@ def State.tally (s : State) (side : Side) (t : Tally) : Nat :=
   let foe := s.player side.other
   (if t.mine then field me else 0) + (if t.opp then field foe else 0) +
     (if t.oppSpellTraps then foe.spellTraps.length else 0) + (if t.oppHand then foe.hand.length else 0) +
-    (if t.oppGrave then foe.grave.length else 0) + (if t.oppBanished then foe.banished.length else 0)
+    (if t.oppGrave then foe.grave.length else 0) + (if t.oppBanished then foe.banished.length else 0) +
+    (match t.myGrave with
+     | some f => me.grave.countP f.matches
+     | none => 0)
 
 /-- 破坏之剑士、机械王这样「每有 1 张……，攻击力上升」的数值（`MonsterSpec.atkPer`）：张数 × 每张上升的数值；
 这只怪兽里侧表示时是 0 -/
@@ -1200,6 +1207,22 @@ def State.hurt (s : State) (side : Side) (b : Attack) (n : Nat) : State :=
   if (side == .opp && b.noDamage) || (s.player side).noBattleDamage then s
   else s.modifyPlayer side (·.damage n)
 
+/-- `side` 一方编号为 `id` 的怪兽给与了对方战斗伤害（`direct`：直接攻击）：它的「这张卡给与对方战斗伤害时」的效果
+诱发，记下这回合已经诱发过（`Monster.dealt`；见 `Basic.lean` 开头的「简化」） -/
+def State.dealing (s : State) (side : Side) (id : Nat) (direct : Bool) : State :=
+  match (s.player side).monster? id with
+  | some m =>
+    let ps := m.fires side (.battleDamage direct)
+    if m.dealt || ps.isEmpty then s
+    else (s.updateMonster side id fun m => { m with dealt := true }).addPending ps
+  | none => s
+
+/-- `side` 一方受到对方编号为 `id` 的怪兽给与的 `n` 点战斗伤害（`direct`：直接攻击）：基本分真的减少了的话，
+那只怪兽的「这张卡给与对方战斗伤害时」的效果诱发（`State.dealing`；伤害变成了 0 的话不诱发，和 ygopro 一样） -/
+def State.hurtBy (s : State) (side : Side) (b : Attack) (n id : Nat) (direct : Bool) : State :=
+  let t := s.hurt side b n
+  if (t.player side).lp < (s.player side).lp then t.dealing side.other id direct else t
+
 /-- `who` 一方场上的怪兽 `c` 的持续效果（`MonsterSpec.shields`）让 `side` 一方的怪兽 `m` 不会被战斗破坏吗：
 `c` 表侧表示时才有（`m` 是不是表侧表示在 `MonsterFilter.matches` 里看） -/
 def Monster.shieldsFor (c : Monster) (who side : Side) (m : Monster) : Bool :=
@@ -1271,18 +1294,19 @@ def State.battleAtk (s : State) (b : Attack) (a : Monster) : Nat := s.atkOf .min
 
 /-- 自己的怪兽 `a` 和对方的怪兽 `d` 战斗：伤害计算和破坏。攻击力、守备力用的是伤害计算时的数值
 （包括场地魔法、装备卡这些持续效果）。破坏了对方怪兽、自己还在场上的怪兽的「战斗破坏对方怪兽时」的效果诱发
-（`State.destroying`）。 -/
+（`State.destroying`）。给与对方战斗伤害的怪兽（攻击力、守备力高的一方）的「这张卡给与对方战斗伤害时」的效果诱发
+（`State.hurtBy`）。 -/
 def State.fight (s : State) (b : Attack) (a d : Monster) : State :=
   match d.pos with
   | .attack =>
     let av := s.battleAtk b a
     let dv := s.atkOf .opp d
     if dv < av then
-      ((s.battleDestroy .opp d.id av).destroying (s.battleKills .opp d.id av) .mine a d).hurt .opp b
-        (d.battleDamage (av - dv))
+      ((s.battleDestroy .opp d.id av).destroying (s.battleKills .opp d.id av) .mine a d).hurtBy .opp b
+        (d.battleDamage (av - dv)) a.id false
     else if av < dv then
-      ((s.battleDestroy .mine a.id dv).destroying (s.battleKills .mine a.id dv) .opp d a).hurt .mine b
-        (a.battleDamage (dv - av))
+      ((s.battleDestroy .mine a.id dv).destroying (s.battleKills .mine a.id dv) .opp d a).hurtBy .mine b
+        (a.battleDamage (dv - av)) d.id false
     else if av == 0 then s
     else
       let s1 := s.battleDestroy .opp d.id av
@@ -1296,8 +1320,8 @@ def State.fight (s : State) (b : Attack) (a d : Monster) : State :=
     let pierce := s.piercingOf .mine a
     if dv < av then
       let s := (s.battleDestroy .opp d.id av).destroying (s.battleKills .opp d.id av) .mine a d
-      if pierce then s.hurt .opp b (d.battleDamage (av - dv)) else s
-    else if av < dv then s.hurt .mine b (a.battleDamage (dv - av))
+      if pierce then s.hurtBy .opp b (d.battleDamage (av - dv)) a.id false else s
+    else if av < dv then s.hurtBy .mine b (a.battleDamage (dv - av)) d.id false
     else s
 
 /-- 伤害计算 -/
@@ -1305,7 +1329,7 @@ def State.damageCalc (s : State) (b : Attack) : State :=
   match s.me.monster? b.attacker with
   | some a =>
     match b.target with
-    | none => s.hurt .opp b (s.battleAtk b a)
+    | none => s.hurtBy .opp b (s.battleAtk b a) a.id true
     | some t =>
       match s.opp.monster? t with
       | some d => s.fight b a d
@@ -1808,10 +1832,11 @@ def State.oathOk (s : State) (who : Side) (o : Oath) : Bool :=
     (!o.noNormal || !(s.player who).normalSummoned) && (!o.noSummon || !(s.player who).summonedUp)
 
 /-- `who` 现在满足卡 `c` 的发动条件吗：「自己场上没有怪兽的场合才能发动」（`Card.ifNoMonsters`），
-「对方场上有怪兽的场合才能发动」（`Card.ifOppMonsters`），「自己场上有……的场合才能发动」（`Card.ifControl`：
-表侧表示的、卡上原本的数值满足条件的怪兽） -/
+「对方场上有怪兽的场合才能发动」（`Card.ifOppMonsters`），「自己手卡 0 张的时候才能发动」（`Card.ifNoHand`），
+「自己场上有……的场合才能发动」（`Card.ifControl`：表侧表示的、卡上原本的数值满足条件的怪兽） -/
 def State.condOk (s : State) (who : Side) (c : Card) : Bool :=
   (!c.ifNoMonsters || (s.player who).monsters.isEmpty) && (!c.ifOppMonsters || !(s.player who.other).monsters.isEmpty) &&
+    (!c.ifNoHand || (s.player who).hand.isEmpty) &&
     match c.ifControl with
     | some f => (s.player who).monsters.any fun m => m.faceUp && f.matches m.toCard
     | none => true

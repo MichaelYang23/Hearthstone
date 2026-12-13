@@ -5203,4 +5203,201 @@ theorem puzzle138_rules :
       .activateSet 1 none, .pass, .pass, .activateSet 1 none, .pass, .pass]).map (fun s => s.me.lp) = some 10000 := by
   decide
 
+/-! # 第四十三部分：给与对方战斗伤害时
+
+「这张卡给与对方战斗伤害时」的诱发效果（`TrigWhen.battleDamage`）：假面魔道士、天空骑士 珀耳修斯（自己抽 1 张）、
+电气眼镜王蛇（直接攻击给与伤害时，从卡组把 1 只「电气」怪兽加入手卡）、古代鲨 超巨齿鲨（可以破坏对方 1 只怪兽）、
+恶魔烹调师（对方抽 2 张）、炎狱恶魔（自己墓地的炎族怪兽每只 200 伤害）。和 ygopro 一样：
+
+* 只在基本分真的减少了的时候诱发（`State.hurtBy`）：栗子球、和睦的使者挡住的话不诱发；
+* 攻击的怪兽战斗伤害（攻击表示的怪兽之间、贯穿、直接攻击）是攻击的怪兽给与的；被攻击的怪兽攻击力（守备力）更高、
+  攻击的一方受到的伤害是被攻击的怪兽给与的，对方的守备表示的假面魔道士也会诱发；
+* 脚本的条件 `ep~=tp`：受到伤害的是对方；电气眼镜王蛇还要 `Duel.GetAttackTarget()==nil`（直接攻击）；
+* 古代鲨 超巨齿鲨是选发效果（`EFFECT_TYPE_TRIGGER_O`），其余是必发效果；炎狱恶魔在结算时数墓地，一只都没有也发动。
+
+同一回合里还收录了陷阱卡魔力爆发（「自己手卡 0 张的时候才能发动」，`Card.ifNoHand`；自己墓地的魔法卡每张 200 伤害）。 -/
+
+/-! ## 残局 139：天空骑士 珀耳修斯和假面魔道士
+
+自己场上有天空骑士 珀耳修斯（1900 攻，贯穿）和假面魔道士（900 攻），卡组是昼夜的大火灾（800 伤害）和火球（500 伤害），
+手卡没有卡。对手场上有里侧守备表示的精灵剑士（1200 守）。
+
+珀耳修斯攻击精灵剑士（贯穿 700），抽到昼夜的大火灾；假面魔道士直接攻击（900），抽到火球；主要阶段 2 发动这两张：
+一共 2900。假面魔道士先攻击精灵剑士的话，自己受到 300 反弹伤害，什么都不诱发。 -/
+
+def puzzle139 (deck : List Card) (lp : Nat) : State :=
+  State.setup { deck, monsters := [airknightParshath.toMonster, maskedSorcerer.toMonster] }
+    { lp, monsters := [celticGuardian.toMonster .faceDown] }
+
+/-- 珀耳修斯攻击精灵剑士、抽 1 张，假面魔道士直接攻击、抽 1 张；主要阶段 2 发动昼夜的大火灾和火球 -/
+theorem puzzle139_line :
+    (puzzle139 [ookazi, hinotama] 2900).isLethal [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass,
+      .pass, .trigger 0 none, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass, .trigger 0 none, .pass, .pass,
+      .toMain2, .activate 0 none, .pass, .pass, .activate 0 none, .pass, .pass] = true := by decide
+
+theorem puzzle139_wins : (puzzle139 [ookazi, hinotama] 2900).Wins := by decide +kernel
+
+theorem puzzle139_lp2901 : ¬ (puzzle139 [ookazi, hinotama] 2901).Wins := by decide +kernel
+
+/-- 珀耳修斯的效果是必发效果（不能放弃），结算之后抽到昼夜的大火灾；假面魔道士攻击精灵剑士：自己受到 300 伤害，不诱发。
+攻击守备力 3000 的青眼白龙：没有战斗伤害，不诱发。对手用栗子球挡住假面魔道士的直接攻击：不诱发。
+杂技猴攻击对手守备表示的假面魔道士（1400 守）：自己受到 400 反弹伤害，诱发的是对手的假面魔道士 -/
+theorem puzzle139_rules :
+    ((puzzle139 [ookazi, hinotama] 8000).run [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass,
+      .pass]).map (fun s => (s.pending.map Pend.name, (s.step .pass).isSome, s.opp.lp)) =
+      some (["天空骑士 珀耳修斯"], false, 7300) ∧
+    ((puzzle139 [ookazi, hinotama] 8000).run [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass,
+      .pass, .trigger 0 none, .pass, .pass]).map (fun s => s.me.hand.map Card.name) = some ["昼夜的大火灾"] ∧
+    ((puzzle139 [ookazi, hinotama] 8000).run [.toBattle, .pass, .pass, .attack 1 (some 0), .pass, .pass, .pass,
+      .pass]).map (fun s => (s.me.lp, s.opp.lp, s.pending.length)) = some (7700, 8000, 0) ∧
+    ((State.setup { deck := [ookazi], monsters := [airknightParshath.toMonster] }
+      { monsters := [blueEyesWhiteDragon.toMonster .defense] }).run [.toBattle, .pass, .pass, .attack 0 (some 0), .pass,
+      .pass, .pass, .pass]).map (fun s => (s.me.lp, s.opp.lp, s.pending.length)) = some (7400, 8000, 0) ∧
+    ((State.setup { deck := [ookazi], monsters := [maskedSorcerer.toMonster] } { hand := [kuriboh] }).run
+      [.toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .activate 0 none, .pass, .pass]).map
+      (fun s => (s.opp.lp, s.pending.length, s.me.hand.length)) = some (8000, 0, 0) ∧
+    ((State.setup { monsters := [acrobatMonkey.toMonster] }
+      { deck := [ookazi], monsters := [maskedSorcerer.toMonster .defense] }).run [.toBattle, .pass, .pass,
+      .attack 0 (some 0), .pass, .pass, .pass, .pass]).map (fun s => (s.me.lp, s.pending.map Pend.name)) =
+      some (7600, ["假面魔道士"]) := by decide
+
+/-! ## 残局 140：电气眼镜王蛇和加农炮兵
+
+自己场上有电气眼镜王蛇（1000 攻，可以直接攻击）和加农炮兵（1400 攻。解放自己 1 只怪兽：给与对方 500 伤害），
+都不是这回合召唤的，这回合还没有通常召唤，手卡没有卡；卡组是豌豆战士和电气小子（「电气」怪兽）。
+对手场上有青眼白龙（3000 攻）。
+
+电气眼镜王蛇直接攻击（1000），效果把电气小子加入手卡；主要阶段 2 通常召唤电气小子，加农炮兵解放电气小子、
+电气眼镜王蛇和自己（1500）：一共 2500。卡组里没有「电气」怪兽的话只有 2000。 -/
+
+def puzzle140 (deck : List Card) (lp : Nat) : State :=
+  State.setup { deck, monsters := [wattcobra.toMonster, cannonSoldier.toMonster] }
+    { lp, monsters := [blueEyesWhiteDragon.toMonster] }
+
+/-- 电气眼镜王蛇直接攻击，效果把电气小子（卡组第 1 张）加入手卡；主要阶段 2 通常召唤电气小子，
+加农炮兵（第 1 只）解放电气小子（第 2 只）、电气眼镜王蛇（第 0 只），最后解放自己 -/
+theorem puzzle140_line :
+    (puzzle140 [beanSoldier, wattkid] 2500).isLethal [.toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass,
+      .pass, .trigger 0 none, .pass, .pass, .choose (some (.deck 1 false)), .toMain2, .summon 0 [], .pass, .pass,
+      .ignite 1 [2] none, .pass, .pass, .ignite 1 [0] none, .pass, .pass, .ignite 0 [0] none, .pass, .pass] = true := by
+  decide
+
+theorem puzzle140_wins : (puzzle140 [beanSoldier, wattkid] 2500).Wins := by decide +kernel
+
+theorem puzzle140_lp2501 : ¬ (puzzle140 [beanSoldier, wattkid] 2501).Wins := by decide +kernel
+
+/-- 卡组里没有「电气」怪兽的话只有 2000 -/
+theorem puzzle140_noWatt : (puzzle140 [beanSoldier] 2000).Wins ∧ ¬ (puzzle140 [beanSoldier] 2001).Wins := by
+  decide +kernel
+
+/-- 效果是必发效果；结算时只能选「电气」怪兽（豌豆战士不是）。攻击怪兽（栗子球，300 攻）给与的战斗伤害不诱发 -/
+theorem puzzle140_rules :
+    ((puzzle140 [beanSoldier, wattkid] 8000).run [.toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass,
+      .pass]).map (fun s => (s.pending.map Pend.name, (s.step .pass).isSome)) = some (["电气眼镜王蛇"], false) ∧
+    ((puzzle140 [beanSoldier, wattkid] 8000).run [.toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass,
+      .pass, .trigger 0 none, .pass, .pass]).map
+      (fun s => [0, 1].map fun i => (s.step (.choose (some (.deck i false)))).isSome) = some [false, true] ∧
+    ((State.setup { deck := [wattkid], monsters := [wattcobra.toMonster] } { monsters := [kuriboh.toMonster] }).run
+      [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass]).map
+      (fun s => (s.opp.lp, s.pending.length, s.opp.monsters.length)) = some (7300, 0, 0) := by decide
+
+/-! ## 残局 141：古代鲨 超巨齿鲨
+
+自己场上有古代鲨 超巨齿鲨（2900 攻）和基因狼人（2000 攻）。对手场上有攻击表示的杂技猴（1000 攻）和青眼白龙（3000 攻）。
+
+超巨齿鲨攻击杂技猴（1900），效果破坏青眼白龙；基因狼人直接攻击（2000）：一共 3900。 -/
+
+def puzzle141 (lp : Nat) : State :=
+  State.setup { monsters := [hyperAncientSharkMegalodon.toMonster, geneWarpedWarwolf.toMonster] }
+    { lp, monsters := [acrobatMonkey.toMonster, blueEyesWhiteDragon.toMonster] }
+
+/-- 超巨齿鲨攻击杂技猴，效果以青眼白龙（杂技猴离场之后是对手的第 0 只）为对象破坏；基因狼人直接攻击 -/
+theorem puzzle141_line :
+    (puzzle141 3900).isLethal [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass,
+      .trigger 0 (some (.monster .opp 0)), .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by
+  decide
+
+theorem puzzle141_wins : (puzzle141 3900).Wins := by decide +kernel
+
+theorem puzzle141_lp3901 : ¬ (puzzle141 3901).Wins := by decide +kernel
+
+/-- 选发效果（可以不发动）；不能以自己的怪兽为对象；里侧表示的怪兽也可以破坏 -/
+theorem puzzle141_rules :
+    ((puzzle141 8000).run [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass]).map
+      (fun s => (s.pending.map Pend.name, (s.step .pass).isSome, s.opp.lp)) =
+      some (["古代鲨 超巨齿鲨"], true, 6100) ∧
+    (puzzle141 8000).run [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass,
+      .trigger 0 (some (.monster .mine 0))] = none ∧
+    ((State.setup { monsters := [hyperAncientSharkMegalodon.toMonster] }
+      { monsters := [acrobatMonkey.toMonster, celticGuardian.toMonster .faceDown] }).run [.toBattle, .pass, .pass,
+      .attack 0 (some 0), .pass, .pass, .pass, .pass, .trigger 0 (some (.monster .opp 0)), .pass, .pass]).map
+      (fun s => s.opp.grave.map Card.name) = some ["杂技猴", "精灵剑士"] := by decide
+
+/-! ## 残局 142：恶魔烹调师和革命
+
+自己场上有恶魔烹调师（1800 攻。给与对方战斗伤害时，对方抽 2 张）和基因狼人（2000 攻），手卡是革命
+（对方的手卡每张 200 伤害）。对手没有手卡，卡组是栗子球和杂技猴，场上没有卡。
+
+先让基因狼人直接攻击（2000），再让恶魔烹调师直接攻击（1800），对手抽到栗子球和杂技猴；主要阶段 2 发动革命（400）：
+一共 4200。恶魔烹调师先攻击的话，对手抽到的栗子球会挡住基因狼人，革命也只数到 1 张：一共 2000。 -/
+
+def puzzle142 (oppDeck : List Card) (lp : Nat) : State :=
+  State.setup { hand := [restructerRevolution], monsters := [theBistroButcher.toMonster, geneWarpedWarwolf.toMonster] }
+    { lp, deck := oppDeck }
+
+/-- 基因狼人先直接攻击，恶魔烹调师再直接攻击（效果：对手抽 2 张）；主要阶段 2 发动革命 -/
+theorem puzzle142_line :
+    (puzzle142 [kuriboh, acrobatMonkey] 4200).isLethal [.toBattle, .pass, .pass, .attack 1 none, .pass, .pass, .pass,
+      .pass, .attack 0 none, .pass, .pass, .pass, .pass, .trigger 0 none, .pass, .pass, .toMain2, .activate 0 none,
+      .pass, .pass] = true := by decide
+
+theorem puzzle142_wins : (puzzle142 [kuriboh, acrobatMonkey] 4200).Wins := by decide +kernel
+
+theorem puzzle142_lp4201 : ¬ (puzzle142 [kuriboh, acrobatMonkey] 4201).Wins := by decide +kernel
+
+/-- 对手没有手卡的话革命不能发动。恶魔烹调师先攻击：对手抽到栗子球和杂技猴，用栗子球挡住基因狼人，
+革命只有 200（对手剩 6000）。效果是必发效果 -/
+theorem puzzle142_rules :
+    (puzzle142 [kuriboh, acrobatMonkey] 8000).run [.activate 0 none] = none ∧
+    ((puzzle142 [kuriboh, acrobatMonkey] 8000).run [.toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass,
+      .pass]).map (fun s => (s.pending.map Pend.name, (s.step .pass).isSome)) = some (["恶魔烹调师"], false) ∧
+    ((puzzle142 [kuriboh, acrobatMonkey] 8000).run [.toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass,
+      .pass, .trigger 0 none, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .activate 0 none, .pass, .pass,
+      .toMain2, .activate 0 none, .pass, .pass]).map (fun s => (s.opp.hand.map Card.name, s.opp.lp)) =
+      some (["杂技猴"], 6000) := by decide
+
+/-! ## 残局 143：炎狱恶魔和魔力爆发
+
+自己场上有炎狱恶魔（2100 攻。给与对方战斗伤害时，自己墓地的炎族怪兽每只 200 伤害），魔法与陷阱区盖着魔力爆发
+（自己手卡 0 张的时候才能发动：自己墓地的魔法卡每张 200 伤害），手卡是昼夜的大火灾。
+自己墓地有燃烧士兵、强欲之壶和炎之剑豪（都是炎族）。对手场上没有卡。
+
+先发动昼夜的大火灾（800），手卡没有了，墓地的魔法卡变成 2 张：魔力爆发 400；炎狱恶魔直接攻击（2100），效果 400：
+一共 3700。手卡还有昼夜的大火灾的时候魔力爆发不能发动。 -/
+
+def puzzle143 (hand grave : List Card) (lp : Nat) : State :=
+  State.setup { hand, grave, monsters := [flamvellFiend.toMonster], spellTraps := [magicalExplosion.toSet] } { lp }
+
+/-- 发动昼夜的大火灾，再发动魔力爆发；炎狱恶魔直接攻击，效果给与伤害 -/
+theorem puzzle143_line :
+    (puzzle143 [ookazi] [darkfireSoldier1, potOfGreed, darkfireSoldier2] 3700).isLethal [.activate 0 none, .pass,
+      .pass, .activateSet 0 none, .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass,
+      .trigger 0 none, .pass, .pass] = true := by decide
+
+theorem puzzle143_wins : (puzzle143 [ookazi] [darkfireSoldier1, potOfGreed, darkfireSoldier2] 3700).Wins := by
+  decide +kernel
+
+theorem puzzle143_lp3701 : ¬ (puzzle143 [ookazi] [darkfireSoldier1, potOfGreed, darkfireSoldier2] 3701).Wins := by
+  decide +kernel
+
+/-- 有手卡的时候、墓地没有魔法卡的时候魔力爆发不能发动；炎狱恶魔的效果是必发效果，墓地没有炎族怪兽也发动（0 伤害） -/
+theorem puzzle143_rules :
+    (puzzle143 [ookazi] [darkfireSoldier1, potOfGreed, darkfireSoldier2] 8000).run [.activateSet 0 none] = none ∧
+    (puzzle143 [] [darkfireSoldier1, darkfireSoldier2] 8000).run [.activateSet 0 none] = none ∧
+    ((puzzle143 [] [darkfireSoldier1, potOfGreed, darkfireSoldier2] 8000).run [.toBattle, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass]).map (fun s => (s.pending.map Pend.name, (s.step .pass).isSome)) =
+      some (["炎狱恶魔"], false) ∧
+    ((puzzle143 [] [potOfGreed] 8000).run [.toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass,
+      .trigger 0 none, .pass, .pass]).map (fun s => (s.opp.lp, s.chain.length)) = some (5900, 0) := by decide
+
 end YuGiOh.Puzzles

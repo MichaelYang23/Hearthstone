@@ -10,14 +10,14 @@ import YuGiOh.Basic
 
 * 通常怪兽（灵摆怪兽只收录没有灵摆效果的）：691 张；
 * 没有效果的仪式怪兽（`MonsterSpec.ritual`；效果文本只是「可以用……仪式召唤」这样的提示）：15 张；
-* 效果只有贯穿、直接攻击、两次攻击、按张数上升攻击力（`StatPer`，破坏之剑士、机械王）、给场上的怪兽加减攻击力（`Boost`，总剑司令 加特姆士、超级流星）、不会被战斗破坏（`BattleProof`，翻弄敌人的精灵剑士、旋翼机人；`Shield`，亚马逊女王）、这张卡进行的战斗中不受战斗伤害（重型战士）、召唤规则的特殊召唤（`Proc`，电子龙、诡术师）这几种能力的效果怪兽：73 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
+* 效果只有贯穿、直接攻击、两次攻击、按张数上升攻击力（`StatPer`，破坏之剑士、机械王）、给场上的怪兽加减攻击力（`Boost`，总剑司令 加特姆士、超级流星）、不会被战斗破坏（`BattleProof`，翻弄敌人的精灵剑士、旋翼机人；`Shield`，亚马逊女王）、这张卡进行的战斗中不受战斗伤害（重型战士）、召唤规则的特殊召唤（`Proc`，电子龙、诡术师）这几种能力的效果怪兽：75 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
 * 手坑（效果是从手卡丢弃发动的一个诱发即时效果）：3 张；
-* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：80 张（反转效果、召唤成功时、被战斗破坏时、从场上送去墓地时、战斗破坏对方怪兽时）；
+* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：86 张（反转效果、召唤成功时、被战斗破坏时、从场上送去墓地时、战斗破坏对方怪兽时）；
 * 效果是一个起动效果（`IgnAbility`）的效果怪兽：30 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……）；
 * 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：8 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
 * 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：76 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
 * 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：169 张（通常、速攻、永续、装备、场地、仪式魔法）；
-* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：67 张（通常、反击、永续陷阱）。
+* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：68 张（通常、反击、永续陷阱）。
 
 手坑、诱发效果、起动效果、诱发即时效果、魔法和陷阱要求英文效果文本**整段**符合一个模板（比如「Draw 2 cards.」）。
 每张卡的标识符由英文名转成驼峰式，`name` 字段是中文名。完整的统计见 `data/yugioh/COVERAGE.md`。
@@ -3276,6 +3276,14 @@ FLIP: Special Summon 1 "Evolsaur" monster from your Deck. -/
 def evoltileWestlo : Card :=
   { name := "进化虫·西洛仙蜥", kind := .monster { level := 3, atk := 700, dfn := 1900, race := .reptile, attr := .fire, trigger := some { when := .flip, effect := .summonCard .deck { series := some "Evolsaur" } none } }, series := ["Evol", "Evoltile"] }
 
+/-- 炎狱恶魔（Flamvell Fiend）· 炎属性 · 恶魔族 · 5 星 · 攻 2100 / 守 1200 · 效果怪兽 · 密码 91711547 · 诱发效果（给与对方战斗伤害时）
+
+这张卡给与对方基本分战斗伤害时，给与对方基本分自己墓地存在的炎族怪兽数量×200的数值的伤害。
+
+When this card inflicts Battle Damage to your opponent, inflict 200 damage to your opponent for each Pyro-Type monster in your Graveyard. -/
+def flamvellFiend : Card :=
+  { name := "炎狱恶魔", kind := .monster { level := 5, atk := 2100, dfn := 1200, race := .fiend, attr := .fire, trigger := some { when := (.battleDamage false), effect := .tally 200 { myGrave := some { races := [.pyro] }, need := false } } }, series := ["Flamvell"] }
+
 /-- 蜻蜓（Flying Kamakiri #1）· 风属性 · 昆虫族 · 4 星 · 攻 1400 / 守 900 · 效果怪兽 · 密码 84834865 · 诱发效果（被战斗破坏送去墓地时）
 
 这张卡被战斗破坏送去墓地时，可以从自己卡组把1只攻击力1500以下的风属性怪兽在自己场上表侧攻击表示特殊召唤。
@@ -3405,6 +3413,14 @@ FLIP: Target 1 Spell/Trap Card your opponent controls; destroy it. -/
 def hydrotortoiseTheEmpoweredWarrior : Card :=
   { name := "魔装战士 水龟", kind := .monster { level := 3, atk := 1400, dfn := 900, race := .warrior, attr := .water, trigger := some { when := .flip, effect := .destroyCard { monsters := false, side := some .opp } } }, series := ["Empower", "Empowered Warrior"] }
 
+/-- 古代鲨 超巨齿鲨（Hyper-Ancient Shark Megalodon）· 水属性 · 鱼族 · 8 星 · 攻 2900 / 守 1300 · 效果怪兽 · 密码 10532969 · 诱发效果（给与对方战斗伤害时）
+
+这张卡给与对方基本分战斗伤害时，可以选择对方场上1只怪兽破坏。
+
+When this card inflicts battle damage to your opponent: You can target 1 monster your opponent controls; destroy that target. -/
+def hyperAncientSharkMegalodon : Card :=
+  { name := "古代鲨 超巨齿鲨", kind := .monster { level := 8, atk := 2900, dfn := 1300, race := .fish, attr := .water, trigger := some { when := (.battleDamage false), effect := .destroyMonster { side := some .opp, faceDown := true }, optional := true, canMiss := true } }, series := ["Shark"] }
+
 /-- 名工 虎铁（Iron Blacksmith Kotetsu）· 炎属性 · 兽战士族 · 2 星 · 攻 500 / 守 500 · 效果怪兽 · 密码 73431236 · 诱发效果（反转）
 
 ①：这张卡反转的场合发动。从卡组把1张装备魔法卡加入手卡。
@@ -3428,6 +3444,14 @@ def manEaterBug : Card :=
 When this card is destroyed by battle and sent to the Graveyard: You can Special Summon 1 Dragon-Type monster with 1500 or less ATK from your Deck. -/
 def maskedDragon : Card :=
   { name := "假面龙", kind := .monster { level := 3, atk := 1400, dfn := 1100, race := .dragon, attr := .fire, trigger := some { when := .battleDestroyed, effect := .summonCard .deck { races := [.dragon], maxAtk := some 1500 } none, optional := true, canMiss := true } } }
+
+/-- 假面魔道士（Masked Sorcerer）· 暗属性 · 魔法师族 · 4 星 · 攻 900 / 守 1400 · 效果怪兽 · 密码 10189126 · 诱发效果（给与对方战斗伤害时）
+
+这张卡造成对方玩家基本分伤害的时候，自己抽1张卡。
+
+When this card inflicts Battle Damage to your opponent's Life Points, draw 1 card from your Deck. -/
+def maskedSorcerer : Card :=
+  { name := "假面魔道士", kind := .monster { level := 4, atk := 900, dfn := 1400, race := .spellcaster, attr := .dark, trigger := some { when := (.battleDamage false), effect := .draw 1 } } }
 
 /-- 地雷石人（Mine Golem）· 地属性 · 岩石族 · 3 星 · 攻 1000 / 守 1900 · 效果怪兽 · 密码 76321376 · 诱发效果（被战斗破坏送去墓地时）
 
@@ -3630,6 +3654,14 @@ def starSeraphScout : Card :=
 When this card is destroyed by battle and sent to the Graveyard, you can Special Summon 1 Level 4 or lower "Gladiator Beast" monster from your Deck. -/
 def testApe : Card :=
   { name := "奴隶猿", kind := .monster { level := 2, atk := 700, dfn := 300, race := .beast, attr := .earth, trigger := some { when := .battleDestroyed, effect := .summonCard .deck { series := some "Gladiator Beast", maxLevel := 4 } none, optional := true, canMiss := true } }, series := ["Test"] }
+
+/-- 恶魔烹调师（The Bistro Butcher）· 暗属性 · 恶魔族 · 4 星 · 攻 1800 / 守 1000 · 效果怪兽 · 密码 71107816 · 诱发效果（给与对方战斗伤害时）
+
+这张卡给与对方战斗伤害时，对方在卡组最上面抽2张卡。
+
+When this card inflicts Battle Damage to your opponent's Life Points, your opponent draws 2 cards from their Deck. -/
+def theBistroButcher : Card :=
+  { name := "恶魔烹调师", kind := .monster { level := 4, atk := 1800, dfn := 1000, race := .fiend, attr := .dark, trigger := some { when := (.battleDamage false), effect := .draws 0 2 } } }
 
 /-- 铁皮金鱼（Tin Goldfish）· 水属性 · 机械族 · 4 星 · 攻 800 / 守 2000 · 效果怪兽 · 密码 18063928 · 诱发效果（通常召唤成功时）
 
@@ -4354,6 +4386,23 @@ def theTricky : Card :=
 This card can attack twice during the same Battle Phase. -/
 def twinheadedBeast : Card :=
   { name := "双头猛兽", kind := .monster { level := 6, atk := 1700, dfn := 1900, race := .beast, attr := .fire, doubleAttack := true } }
+
+/-- 天空骑士 珀耳修斯（Airknight Parshath）· 光属性 · 天使族 · 5 星 · 攻 1900 / 守 1400 · 效果怪兽 · 密码 18036057 · 贯穿
+
+①：这张卡向守备表示怪兽攻击的场合，给与攻击力超过那个守备力的数值的战斗伤害。
+②：这张卡给与对方战斗伤害的场合发动。自己从卡组抽1张。
+
+If this card attacks a Defense Position monster, inflict piercing battle damage to your opponent. If this card inflicts battle damage to your opponent: Draw 1 card. -/
+def airknightParshath : Card :=
+  { name := "天空骑士 珀耳修斯", kind := .monster { level := 5, atk := 1900, dfn := 1400, race := .fairy, attr := .light, piercing := true, trigger := some { when := (.battleDamage false), effect := .draw 1 } }, series := ["Parshath"] }
+
+/-- 电气眼镜王蛇（Wattcobra）· 光属性 · 雷族 · 4 星 · 攻 1000 / 守 500 · 效果怪兽 · 密码 88205593 · 直接攻击
+
+这张卡可以直接攻击对方玩家。这张卡直接攻击给与对方基本分战斗伤害时，从自己卡组把1只名字带有「电气」的怪兽加入手卡。
+
+This card can attack your opponent directly. When this card inflicts Battle Damage to your opponent by a direct attack: Add 1 "Watt" monster from your Deck to your hand. -/
+def wattcobra : Card :=
+  { name := "电气眼镜王蛇", kind := .monster { level := 4, atk := 1000, dfn := 500, race := .thunder, attr := .light, directAttack := true, trigger := some { when := (.battleDamage true), effect := .search { series := some "Watt" } false } }, series := ["Watt"] }
 
 /-- 混沌战士（Black Luster Soldier）· 地属性 · 战士族 · 8 星 · 攻 3000 / 守 2500 · 仪式怪兽 · 密码 5405694
 
@@ -6692,6 +6741,14 @@ When a Spell Card is activated: Discard 1 card; negate the activation, and if yo
 def magicJammer : Card :=
   { name := "魔法干扰阵", kind := .trap .counter .spellActivated (.negateActivation false) (cost := .discard 1) }
 
+/-- 魔力爆发（Magical Explosion）· 通常陷阱 · 密码 32723153
+
+自己手卡0张的时候才能发动。给与对方基本分自己墓地存在的魔法卡数量×200分数值的伤害。
+
+Activate only while you have no cards in your hand. Inflict 200 damage to your opponent for each Spell Card in your Graveyard. -/
+def magicalExplosion : Card :=
+  { name := "魔力爆发", kind := .trap .normal .free (.tally 200 { myGrave := some { sort := .spell none } }), ifNoHand := true }
+
 /-- 魔弹-亡命之徒（Magical Musket - Desperado）· 通常陷阱 · 密码 20745268
 
 这个卡名的卡在1回合只能发动1张。
@@ -7793,6 +7850,7 @@ def monsters : List Card := [
   dragonManipulator,
   evoltileOdonto,
   evoltileWestlo,
+  flamvellFiend,
   flyingKamakiri1,
   fossilTusker,
   ganbaraLancer,
@@ -7809,9 +7867,11 @@ def monsters : List Card := [
   guerillaKite,
   howlingInsect,
   hydrotortoiseTheEmpoweredWarrior,
+  hyperAncientSharkMegalodon,
   ironBlacksmithKotetsu,
   manEaterBug,
   maskedDragon,
+  maskedSorcerer,
   mineGolem,
   morphingJar,
   motherGrizzly,
@@ -7837,6 +7897,7 @@ def monsters : List Card := [
   snowmanEater,
   starSeraphScout,
   testApe,
+  theBistroButcher,
   tinGoldfish,
   tricular,
   tridentWarrior,
@@ -7927,6 +7988,8 @@ def monsters : List Card := [
   theFiendMegacyber,
   theTricky,
   twinheadedBeast,
+  airknightParshath,
+  wattcobra,
   blackLusterSoldier5405694,
   chakra,
   crabTurtle,
@@ -8221,6 +8284,7 @@ def traps : List Card := [
   justDesserts,
   magicCylinder,
   magicJammer,
+  magicalExplosion,
   magicalMusketDesperado,
   majespecterTempest,
   maskOfWeakness,

@@ -89,6 +89,7 @@ def Monster.reserve (m : Monster) : Nat :=
     | .summoned false => 0
     | .battleDestroyed | .toGrave => 4
     | .destroysByBattle _ => 0
+    | .battleDamage _ => if m.dealt then 0 else 4
   | none => 0
 
 /-- 这只怪兽有一回合只能发动一次的起动效果或诱发即时效果（「1 回合 1 次」或者按卡名的） -/
@@ -371,6 +372,7 @@ theorem Monster.fires_toGrave (m : Monster) (side : Side) (b : Bool) :
     | battleDestroyed => split <;> simp
     | toGrave => simp only [TrigWhen.firesOn, Bool.and_true]; split <;> simp
     | destroysByBattle => simp [TrigWhen.firesOn]
+    | battleDamage => simp [TrigWhen.firesOn]
 
 theorem Monster.fires_toGrave_pot (m : Monster) (side : Side) (b : Bool) :
     4 * (m.fires side (.toGrave b)).length ≤ m.pot := by
@@ -407,6 +409,7 @@ theorem Monster.reserve_faceUp (m : Monster) (pos : Position) (hp : pos ≠ .fac
     | battleDestroyed => simp
     | toGrave => simp
     | destroysByBattle => simp
+    | battleDamage => simp
 
 /-- 里侧表示的怪兽被翻开：反转效果用的是留着的预算 -/
 theorem Monster.flip_reserve (m : Monster) (side : Side) (pos : Position) (hm : m.pos = .faceDown)
@@ -423,6 +426,7 @@ theorem Monster.flip_reserve (m : Monster) (side : Side) (pos : Position) (hm : 
     | battleDestroyed => simp [TrigWhen.firesOn]
     | toGrave => simp [TrigWhen.firesOn]
     | destroysByBattle => simp [TrigWhen.firesOn]
+    | battleDamage => simp [TrigWhen.firesOn]
 
 theorem Monster.pos_pot (m : Monster) (pos : Position) (hp : pos ≠ .faceDown) :
     ({ m with pos } : Monster).pot ≤ m.pot := by
@@ -1243,6 +1247,84 @@ theorem State.flipTo_core (s : State) (side : Side) (id : Nat) (pos : Position) 
     · exact Nat.le_trans (Nat.le_add_right _ 0) (key 0 (Nat.le_trans (Nat.le_of_eq (Nat.add_zero _))
         (m.pos_pot pos hp)))
 
+/-- 记下「这张卡给与对方战斗伤害时」的效果已经诱发过：留着的预算不会变多 -/
+theorem Monster.dealt_reserve_le (m : Monster) : ({ m with dealt := true } : Monster).reserve ≤ m.reserve := by
+  unfold Monster.reserve
+  dsimp only
+  cases m.spec.trigger with
+  | none => exact Nat.le_refl _
+  | some t =>
+    dsimp only
+    cases t.when with
+    | battleDamage => split <;> simp
+    | summoned fl => cases fl <;> exact Nat.le_refl _
+    | _ => exact Nat.le_refl _
+
+theorem Monster.dealt_pot_le (m : Monster) : ({ m with dealt := true } : Monster).pot ≤ m.pot := by
+  have := m.dealt_reserve_le
+  simp only [Monster.pot, Monster.onceReserve] at this ⊢
+  omega
+
+/-- 「这张卡给与对方战斗伤害时」的效果诱发：用的是它留着的预算 -/
+theorem Monster.dealt_reserve (m : Monster) (side : Side) (d : Bool) (hd : m.dealt = false) :
+    ({ m with dealt := true } : Monster).reserve + 4 * (m.fires side (.battleDamage d)).length ≤ m.reserve := by
+  unfold Monster.reserve Monster.fires
+  dsimp only
+  cases m.spec.trigger with
+  | none => simp
+  | some t =>
+    dsimp only
+    cases t.when with
+    | battleDamage =>
+      simp only [hd, Bool.false_eq_true, ↓reduceIte]
+      split <;> simp
+    | summoned fl => cases fl <;> simp [TrigWhen.firesOn]
+    | _ => simp [TrigWhen.firesOn]
+
+theorem Monster.dealt_pot (m : Monster) (side : Side) (d : Bool) (hd : m.dealt = false) :
+    ({ m with dealt := true } : Monster).pot + 4 * (m.fires side (.battleDamage d)).length ≤ m.pot := by
+  have := m.dealt_reserve side d hd
+  simp only [Monster.pot, Monster.onceReserve] at this ⊢
+  omega
+
+/-- 给与对方战斗伤害的怪兽的效果诱发（`State.dealing`）：用的是它留着的预算 -/
+theorem State.dealing_core (s : State) (side : Side) (id : Nat) (d : Bool) :
+    (s.dealing side id d).core ≤ s.core := by
+  unfold State.dealing
+  cases hm : (s.player side).monster? id with
+  | none => exact Nat.le_refl _
+  | some m =>
+    simp only
+    split
+    · exact Nat.le_refl _
+    · rename_i h
+      have hd : m.dealt = false := by simp_all
+      have hmem : m ∈ (s.player side).monsters := List.mem_of_find?_eq_some hm
+      have hid : m.id = id := by simpa using List.find?_some hm
+      let g := fun (x : Monster) => if x.id == id then ({ x with dealt := true } : Monster) else x
+      have hg : ∀ x, (g x).pot ≤ x.pot := by
+        intro x
+        simp only [g]
+        split
+        · exact x.dealt_pot_le
+        · exact Nat.le_refl _
+      have hgm : g m = { m with dealt := true } := by simp [g, hid]
+      have := potential_map_le_mem g hg hmem (k := 4 * (m.fires side (.battleDamage d)).length)
+        (by rw [hgm]; exact m.dealt_pot side d hd)
+      rw [State.addPending_core, Monster.fires_weight _ _ _ (by simp)]
+      cases side <;>
+        simp only [g, State.updateMonster, State.modifyPlayer, State.core, State.player, Player.weight,
+          State.battleBudget] at this ⊢ <;> omega
+
+/-- 受到战斗伤害（`State.hurtBy`）：基本分以外只有诱发的效果，用的是怪兽留着的预算 -/
+theorem State.hurtBy_core (s : State) (side : Side) (b : Attack) (n id : Nat) (d : Bool) :
+    (s.hurtBy side b n id d).core ≤ s.core := by
+  unfold State.hurtBy
+  simp only
+  split
+  · exact Nat.le_trans (State.dealing_core _ _ _ _) (Nat.le_of_eq (State.hurt_core _ _ _ _))
+  · exact Nat.le_of_eq (State.hurt_core _ _ _ _)
+
 /-- 改变第一只怪兽：潜力最多增加 `k` 的话，预算最多增加 `k` -/
 theorem State.updateFirst_core (s : State) (side : Side) (id : Nat) (f : Monster → Monster) (k : Nat)
     (hf : ∀ m, (f m).pot ≤ m.pot + k) : (s.updateFirst side id f).core ≤ s.core + k := by
@@ -1702,7 +1784,9 @@ theorem potential_filter_id {m : Monster} {l : List Monster} (hm : m ∈ l) :
 
 /-- 控制权转移不改变怪兽的潜力 -/
 theorem Monster.taken_pot (m : Monster) (z : Zone) : (m.taken z).pot = m.pot := by
-  simp [Monster.taken, Monster.pot, Monster.reserve, Monster.onceReserve]
+  have : (m.taken z).reserve = m.reserve := rfl
+  simp only [Monster.pot, this]
+  simp [Monster.taken, Monster.onceReserve]
 
 /-- 得到对方场上的怪兽的控制权：潜力不分是哪一方的，预算不会增加 -/
 theorem State.takeMonster_core (s : State) (who : Side) (m : Monster) (z : Zone)
@@ -2087,13 +2171,13 @@ theorem State.fight_core (s : State) (b : Attack) (a d : Monster) : (s.fight b a
   split
   · dsimp only
     split
-    · rw [State.hurt_core]
+    · refine Nat.le_trans (State.hurtBy_core _ _ _ _ _ _) ?_
       have := State.destroying_core (s.battleDestroy .opp d.id (s.battleAtk b a))
         (s.battleKills .opp d.id (s.battleAtk b a)) .mine a d
       have := State.battleDestroy_core_toNat s .opp d.id (s.battleAtk b a)
       omega
     · split
-      · rw [State.hurt_core]
+      · refine Nat.le_trans (State.hurtBy_core _ _ _ _ _ _) ?_
         have := State.destroying_core (s.battleDestroy .mine a.id (s.atkOf .opp d))
           (s.battleKills .mine a.id (s.atkOf .opp d)) .opp d a
         have := State.battleDestroy_core_toNat s .mine a.id (s.atkOf .opp d)
@@ -2117,10 +2201,10 @@ theorem State.fight_core (s : State) (b : Attack) (a d : Monster) : (s.fight b a
       have h2 := State.destroying_core (t.battleDestroy .opp d.id (t.battleAtk b a))
         (t.battleKills .opp d.id (t.battleAtk b a)) .mine a d
       split
-      · rw [State.hurt_core]; omega
+      · exact Nat.le_trans (State.hurtBy_core _ _ _ _ _ _) (by omega)
       · omega
     · split
-      · rw [State.hurt_core]; exact hf
+      · exact Nat.le_trans (State.hurtBy_core _ _ _ _ _ _) hf
       · exact hf
 
 /-! 伤害计算不改变窗口和连锁 -/
@@ -2197,11 +2281,30 @@ theorem State.wc_destroying {t s : State} {kill : Bool} {side : Side} {m foe : M
   · exact State.wc_addPending h
   · exact h
 
+theorem State.wc_dealing {t s : State} {side : Side} {id : Nat} {d : Bool} (h : t.SameWC s) :
+    (t.dealing side id d).SameWC s := by
+  unfold State.dealing
+  split
+  · dsimp only
+    split
+    · exact h
+    · exact State.wc_addPending (State.wc_updateMonster h)
+  · exact h
+
+theorem State.wc_hurtBy {t s : State} {side : Side} {b : Attack} {n id : Nat} {d : Bool} (h : t.SameWC s) :
+    (t.hurtBy side b n id d).SameWC s := by
+  unfold State.hurtBy
+  dsimp only
+  split
+  · exact State.wc_dealing (State.wc_hurt h)
+  · exact State.wc_hurt h
+
 theorem State.fight_wc (s : State) (b : Attack) (a d : Monster) : (s.fight b a d).SameWC s := by
   unfold State.fight
   split <;> dsimp only <;> (repeat' split) <;>
     repeat (first
       | exact State.SameWC.refl _
+      | refine State.wc_hurtBy ?_
       | refine State.wc_hurt ?_
       | refine State.wc_battleDestroy ?_
       | refine State.wc_destroying ?_
@@ -2214,7 +2317,7 @@ theorem State.damageCalc_window_chain (s : State) (b : Attack) :
   unfold State.damageCalc
   split
   · split
-    · exact State.wc_hurt (State.SameWC.refl _)
+    · exact State.wc_hurtBy (State.SameWC.refl _)
     · split
       · exact State.fight_wc _ _ _ _
       · exact ⟨rfl, rfl⟩
@@ -2224,7 +2327,7 @@ theorem State.damageCalc_core (s : State) (b : Attack) : (s.damageCalc b).core �
   unfold State.damageCalc
   split
   · split
-    · core_le
+    · exact State.hurtBy_core _ _ _ _ _ _
     · split
       · exact State.fight_core _ _ _ _
       · exact Nat.le_refl _

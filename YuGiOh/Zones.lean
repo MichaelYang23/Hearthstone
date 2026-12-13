@@ -391,6 +391,24 @@ theorem State.ZonesOk.hurt {s : State} {side : Side} {b : Attack} {n : Nat} (h :
   · exact h
   · exact State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h
 
+theorem State.ZonesOk.dealing {s : State} {side : Side} {id : Nat} {d : Bool} (h : s.ZonesOk) :
+    (s.dealing side id d).ZonesOk := by
+  unfold State.dealing
+  split
+  · dsimp only
+    split
+    · exact h
+    · exact State.ZonesOk.addPending (State.ZonesOk.updateMonster (fun _ => rfl) h)
+  · exact h
+
+theorem State.ZonesOk.hurtBy {s : State} {side : Side} {b : Attack} {n id : Nat} {d : Bool} (h : s.ZonesOk) :
+    (s.hurtBy side b n id d).ZonesOk := by
+  unfold State.hurtBy
+  dsimp only
+  split
+  · exact State.ZonesOk.dealing (State.ZonesOk.hurt h)
+  · exact State.ZonesOk.hurt h
+
 theorem State.ZonesOk.battleDestroy {s : State} {side : Side} {id foe : Nat} (h : s.ZonesOk) :
     (s.battleDestroy side id foe).ZonesOk := by
   unfold State.battleDestroy
@@ -439,6 +457,7 @@ macro_rules
       | with_reducible refine State.ZonesOk.detach ?_
       | with_reducible refine State.ZonesOk.updateMonster (fun m => by
           with_unfolding_all first | rfl | (split <;> (try split) <;> rfl) | (dsimp only; split <;> (try split) <;> rfl)) ?_
+      | with_reducible refine State.ZonesOk.hurtBy ?_
       | with_reducible refine State.ZonesOk.hurt ?_
       | with_reducible refine State.ZonesOk.battleDestroy ?_
       | with_reducible refine State.ZonesOk.flipTo ?_

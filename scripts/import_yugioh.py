@@ -1277,7 +1277,11 @@ TALLY_WHAT = [
 ]
 TALLY_FACE_UP = (rf'face-up (Normal|{ATTR_RE}|{RACE_RE}(?:-Type)?|"[^"]+") [Mm]onster (?:you control|on your side of '
                  r"the field)(, except Tokens)?")
-TALLY_FIELDS = ["f", "mine", "opp", "faceUp", "noTokens", "oppSpellTraps", "oppHand", "oppGrave", "oppBanished", "need"]
+# Cards in your own GY (`Tally.myGrave`): "Pyro-Type monster in your Graveyard" (Flamvell Fiend: `Card.IsRace` on the GY
+# counts only monsters), "Spell Card in your Graveyard" (Magical Explosion: `Card.IsType` with `TYPE_SPELL`).
+TALLY_MY_GRAVE = rf"(?:({RACE_RE})(?:-Type)? monster|(Spell) Card) in your (?:GY|Graveyard)"
+TALLY_FIELDS = ["f", "mine", "opp", "faceUp", "noTokens", "oppSpellTraps", "oppHand", "oppGrave", "oppBanished",
+                "myGrave", "need"]
 
 
 def tally(n: str, what: str, gain: bool = False, need: bool = True) -> str:
@@ -1287,6 +1291,9 @@ def tally(n: str, what: str, gain: bool = False, need: bool = True) -> str:
     if m:
         f = card_filter(normal="true") if m[1] == "Normal" else card_filter(m[1])
         fields = {"f": f"some {f}", "mine": "true", "faceUp": "true"} | ({"noTokens": "true"} if m[2] else {})
+    m = re.fullmatch(TALLY_MY_GRAVE, what)
+    if m:
+        fields = {"myGrave": f"some {card_filter(m[1])}" if m[1] else "some { sort := .spell none }"}
     if fields is None:
         raise Unsupported(what)
     if not need:
@@ -1305,6 +1312,15 @@ SPELL_TEMPLATES += [(TALLY_DAMAGE, lambda m: tally(m[1], m[2])), (TALLY_GAIN, la
 # optional "If ...: You can" ones cannot.
 BATTLE_DESTROYED = r"(?:When|If) this card is destroyed by battle and sent to the (?:GY|Graveyard)(?::|,) "
 DESTROYS_BY_BATTLE = r"(?:When|If) this card destroys an opponent's monster by battle( and sends it to the (?:GY|Graveyard))?: "
+BATTLE_DAMAGE = (r"(?:When|If) this card inflicts [Bb]attle [Dd]amage to your opponent(?:'s Life Points)?"
+                 r"( by a direct attack)?(?::|,) ")
+
+
+def battle_damage(m: re.Match) -> str:
+    """The `TrigWhen.battleDamage` of a text starting with BATTLE_DAMAGE."""
+    return f"(.battleDamage {'true' if m[1] else 'false'})"
+
+
 MON_WHO = rf"((?:{ATTR_RE} )?(?:{RACES_RE})?{SERIES_RE}) ?"
 CONTROL_WHO = rf"((?:{ATTR_RE} )?(?:{RACES_RE})?) ?"
 MONSTER_TRIGGER_TEMPLATES = [
@@ -1380,6 +1396,23 @@ MONSTER_TRIGGER_TEMPLATES = [
                     f".search {card_filter(m[3], maxLevel=m[2])} false", optional=True, can_miss=when_can_miss(m))),
     (DESTROYS_BY_BATTLE + r"Inflict (\d+) (?:points of )?damage to your opponent\.",
      lambda m: trig(f"(.destroysByBattle {'true' if m[1] else 'false'})", f".damage {m[2]} 0")),
+    # "When this card inflicts battle damage to your opponent (by a direct attack): ..." (`TrigWhen.battleDamage`,
+    # EVENT_BATTLE_DAMAGE with the condition `ep~=tp`; "by a direct attack" also `Duel.GetAttackTarget()==nil`). The
+    # monster that inflicts the damage is ygopro's `reason_card`: the one with the higher ATK (or DEF), so also an
+    # attacked monster whose DEF beats the attacker's ATK. Masked Sorcerer and Airknight Parshath draw, The Bistro
+    # Butcher makes the opponent draw 2, Wattcobra searches a "Watt" monster, Hyper-Ancient Shark Megalodon destroys a
+    # monster your opponent controls, Flamvell Fiend inflicts 200 for each Pyro monster in your GY (counted on
+    # resolution, 0 for none: its target is `chk==0 return true`).
+    (BATTLE_DAMAGE + r"[Dd]raw 1 card(?: from your Deck)?\.", lambda m: trig(battle_damage(m), ".draw 1")),
+    (BATTLE_DAMAGE + r"your opponent draws (\d+) cards from their Deck\.",
+     lambda m: trig(battle_damage(m), f".draws 0 {m[2]}")),
+    (BATTLE_DAMAGE + rf"Add 1 {MON_WHO}monster from your Deck to your hand\.",
+     lambda m: trig(battle_damage(m), f".search {card_filter(m[2])} false")),
+    (BATTLE_DAMAGE + r"You can target 1 monster your opponent controls; destroy that target\.",
+     lambda m: trig(battle_damage(m), ".destroyMonster { side := some .opp, faceDown := true }", optional=True,
+                    can_miss=when_can_miss(m))),
+    (BATTLE_DAMAGE + r"[Ii]nflict (\d+) damage to your opponent for each (.+)\.",
+     lambda m: trig(battle_damage(m), tally(m[2], m[3], need=False))),
     (r"If this card is sent from the field to the (?:GY|Graveyard): Add 1 monster with (\d+) or less "
      r"(ATK|DEF) from your Deck to your hand, but you cannot activate cards, or the effects of cards, "
      r"with that name for the rest of this turn\.",
@@ -1630,6 +1663,7 @@ TRIG_WHEN_ZH = {
     ".flip": "反转", "(.summoned false)": "通常召唤成功时", "(.summoned true)": "通常召唤、反转召唤成功时",
     ".battleDestroyed": "被战斗破坏送去墓地时", ".toGrave": "从场上送去墓地时",
     "(.destroysByBattle false)": "战斗破坏对方怪兽时", "(.destroysByBattle true)": "战斗破坏对方怪兽送去墓地时",
+    "(.battleDamage false)": "给与对方战斗伤害时", "(.battleDamage true)": "直接攻击给与对方战斗伤害时",
 }
 
 
@@ -2114,6 +2148,14 @@ def classify_monster(c: dict) -> tuple[list[str], tuple[str, str] | None, dict |
             if t.pop("tribute", False) and c["level"] < 5:
                 return None
             return [], None, dict(t, once=hard), None, None
+        # Keyword sentences before a battle-damage trigger: Airknight Parshath (piercing), Wattcobra (direct attack).
+        # Not with "can attack twice": the model lets the trigger fire once per turn (`Monster.dealt`).
+        sents = sentences(text)
+        for k in range(1, len(sents)):
+            kws = [keyword_of(x) for x in sents[:k]]
+            t = match_template(MONSTER_TRIGGER_TEMPLATES, " ".join(sents[k:])) if all(kws) else None
+            if t and t["when"].startswith("(.battleDamage") and "doubleAttack" not in kws and not t.get("tribute"):
+                return kws, None, dict(t, once=hard), None, None
         if "Flip" in tl:
             return None
         hand = match_template(HAND_TRAP_TEMPLATES, text)
@@ -2296,10 +2338,14 @@ def oath_zh(fields: tuple[tuple[str, str], ...]) -> str:
 # has no monster on the field (not checked again on resolution). 1st Movement Solo, Unexpected Dai.
 # "If your opponent controls a monster and you control no monsters: ..." (also `Card.ifOppMonsters`).
 # Gagaga Academy Emergency Network.
+# "Activate only while you have no cards in your hand." (`Card.ifNoHand`, `Duel.GetFieldGroupCount(tp,LOCATION_HAND,0)==0`
+# in the condition): only for Traps (a Spell activated from the hand would count itself). Magical Explosion.
 CONDS = {"noMonsters": "If you control no monsters: ",
-         "oppOnly": "If your opponent controls a monster and you control no monsters: "}
-COND_LEAN = {"": "", "noMonsters": ", ifNoMonsters := true", "oppOnly": ", ifNoMonsters := true, ifOppMonsters := true"}
-COND_ZH = {"": "", "noMonsters": "自己场上没有怪兽", "oppOnly": "只有对方场上有怪兽"}
+         "oppOnly": "If your opponent controls a monster and you control no monsters: ",
+         "noHand": "Activate only while you have no cards in your hand. "}
+COND_LEAN = {"": "", "noMonsters": ", ifNoMonsters := true", "oppOnly": ", ifNoMonsters := true, ifOppMonsters := true",
+             "noHand": ", ifNoHand := true"}
+COND_ZH = {"": "", "noMonsters": "自己场上没有怪兽", "oppOnly": "只有对方场上有怪兽", "noHand": "自己没有手卡"}
 
 
 # "If you control "Dark Magician": ..." (`Card.ifControl`): a face-up monster with that name, of that archetype
@@ -2352,6 +2398,8 @@ def classify_spell(c: dict) -> dict | None:
     text, oath = oath_of(c.get("text", {}).get("en", ""))
     text, once = once_per_turn(c, text)
     text, cond = cond_of(text) if c["property"] in ("Normal", "Quick-Play") else (text, "")
+    if cond == "noHand":
+        return None
     r = match_template(templates[c["property"]], text)
     if r is None:
         return None
@@ -2730,11 +2778,11 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
          "灵摆怪兽只收录没有灵摆效果的（刻度、发动到灵摆区和灵摆召唤建模了，灵摆效果还没有）"),
         ("仪式怪兽", len(rituals), kinds["Ritual Monster"],
          "没有效果的：效果文本只是「可以用……仪式召唤」「只能用仪式魔法卡……仪式召唤」这样的提示"),
-        ("效果怪兽", len(keyword) + len(hand) + len(trigs) + len(igns) + len(quicks),
+        ("效果怪兽", sum(1 for c, (k, h, t, g, q) in monsters if k or h or t or g or q),
          kinds["Effect Monster (main deck)"],
          "效果文本的每一句都是贯穿 / 直接攻击 / 两次攻击 / 按张数上升攻击力 / 给场上的怪兽加减攻击力 / 不会被战斗破坏 / "
          "不受战斗伤害 / 召唤规则的特殊召唤的固定写法，"
-         "或者整段符合一个手坑、诱发效果、起动效果、诱发即时效果的模板"),
+         "或者整段符合一个手坑、诱发效果、起动效果、诱发即时效果的模板（也可以是贯穿 / 直接攻击加上一个诱发效果）"),
         ("额外卡组的怪兽", len(extras), sum(kinds[f"{k} Monster"] for k in EXTRA),
          "不含灵摆怪兽；第一行的素材符合一个模板（融合：卡名、系列、种族、属性、攻击力 / 守备力的上限、通常怪兽；"
          "同调：1 只调整 + 1 只（以上）调整以外的怪兽；超量：同样等级的怪兽 n 只（以上）；连接：怪兽 n 只（以上）），"
