@@ -1256,6 +1256,48 @@ def token_spell(m: re.Match) -> str:
 
 
 SPELL_TEMPLATES += [(TOKEN_SPELL, token_spell)]
+# "Inflict 500 damage to your opponent for each monster they control." and "Gain 300 LP for each monster on the
+# field." (`Effect.tally`, `Tally`): the scripts count again in the operation (`Duel.GetFieldGroupCount(1-tp,
+# LOCATION_MZONE,0)*500`), so the count is taken on resolution. Spells and Traps need a card to count when they are
+# activated (`GetFieldGroupCount(...)>0`, `IsExistingMatchingCard` in `chk==0`): Restructer Revolution, Just Desserts,
+# Thunder Short, Secret Barrel (`0xe`: the hand and the field), Cemetary Bomb, D.D. Dynamite, Solar Ray, Gift of The
+# Mystical Elf, Elemental Recharge, Psychic Rejuvenation; so does Neo-Spacian Air Hummingbird's ignition effect. FLIP
+# effects do not (`if chk==0 then return true end`): Princess of Tsurugi, Des Koala, Creepy Coney. "Monsters they
+# control" counts face-down ones too (`GetFieldGroupCount`); "Spell and Trap Card on your opponent's side of the field"
+# is `LOCATION_SZONE` (Field Spells and cards in the Pendulum Zones too, all in `Player.spellTraps`); "face-up Normal
+# Monster you control, except Tokens" checks `TYPE_NORMAL` and not `TYPE_TOKEN` (`Tally.noTokens`).
+TALLY_WHAT = [
+    (r"card in (?:your opponent's|their) hand", {"oppHand": "true"}),
+    (r"monster (?:they control|your opponent controls)", {"opp": "true"}),
+    (r"monster on the field", {"mine": "true", "opp": "true"}),
+    (r"card in their hand and for each card they control", {"opp": "true", "oppSpellTraps": "true", "oppHand": "true"}),
+    (r"card in their (?:GY|Graveyard)", {"oppGrave": "true"}),
+    (r"of their (?:removed from play|banished) cards", {"oppBanished": "true"}),
+    (r"Spell and Trap Card on your opponent's side of the field", {"oppSpellTraps": "true"}),
+]
+TALLY_FACE_UP = (rf'face-up (Normal|{ATTR_RE}|{RACE_RE}(?:-Type)?|"[^"]+") [Mm]onster (?:you control|on your side of '
+                 r"the field)(, except Tokens)?")
+TALLY_FIELDS = ["f", "mine", "opp", "faceUp", "noTokens", "oppSpellTraps", "oppHand", "oppGrave", "oppBanished", "need"]
+
+
+def tally(n: str, what: str, gain: bool = False, need: bool = True) -> str:
+    """The `Effect.tally` (or `TrigEffect.tally`) giving `n` for each card counted as `what` says."""
+    fields = next((dict(f) for pat, f in TALLY_WHAT if re.fullmatch(pat, what)), None)
+    m = re.fullmatch(TALLY_FACE_UP, what)
+    if m:
+        f = card_filter(normal="true") if m[1] == "Normal" else card_filter(m[1])
+        fields = {"f": f"some {f}", "mine": "true", "faceUp": "true"} | ({"noTokens": "true"} if m[2] else {})
+    if fields is None:
+        raise Unsupported(what)
+    if not need:
+        fields["need"] = "false"
+    t = "{ " + ", ".join(f"{k} := {fields[k]}" for k in TALLY_FIELDS if k in fields) + " }"
+    return f".tally {n} {t}" + (" true" if gain else "")
+
+
+TALLY_DAMAGE = r"Inflict (\d+) (?:points of )?damage to your opponent(?:'s Life Points)? for each (.+)\."
+TALLY_GAIN = r"Gain (\d+) (?:LP|Life Points) for each (.+)\."
+SPELL_TEMPLATES += [(TALLY_DAMAGE, lambda m: tally(m[1], m[2])), (TALLY_GAIN, lambda m: tally(m[1], m[2], gain=True))]
 
 
 # Effect Monsters whose whole text is one trigger effect (`TrigAbility`). Optional "When ...: You can"
@@ -1285,6 +1327,10 @@ MONSTER_TRIGGER_TEMPLATES = [
      lambda m: trig(".flip", ".destroySpellTrap")),
     (r"FLIP: Inflict (\d+) (?:points of )?damage to your opponent(?:'s Life Points)?\.",
      lambda m: trig(".flip", f".damage {m[1]} 0")),
+    # "FLIP: Inflict 400 damage to your opponent for each card in their hand." (`TrigEffect.tally`, see TALLY_WHAT): the
+    # scripts have no check, so it is activated with nothing to count too (`Tally.need`). Des Koala, Princess of Tsurugi.
+    (r"FLIP: Inflict (\d+) (?:points of )?damage to your opponent(?:'s Life Points)? for each (.+)\.",
+     lambda m: trig(".flip", tally(m[1], m[2], need=False))),
     # Drawing (`TrigEffect.draw`, `TrigEffect.handReset`): Skelengel and Blizzed draw (mandatory; the scripts have no
     # check, the model needs the cards in the Deck); Morphing Jar discards both hands, then each player draws 5.
     (r"FLIP: Draw (\d+) cards?\.", lambda m: trig(".flip", f".draw {m[1]}")),
@@ -1447,6 +1493,10 @@ def discard_cost(m: re.Match, k: int = 2) -> str:
 
 
 IGNITION_TEMPLATES = [
+    # "Once per turn: You can gain 500 LP for each card in your opponent's hand." (`TrigEffect.tally`): the script needs a
+    # card in the opponent's hand (`GetFieldGroupCount(tp,0,LOCATION_HAND)>0`). Neo-Spacian Air Hummingbird.
+    (ONCE + r"You can gain (\d+) LP for each (.+)\.",
+     lambda m: ign(f".trig ({tally(m[2], m[3], gain=True)})", once=bool(m[1]))),
     (ONCE + TRIBUTE + r"inflict (\d+) damage to your opponent\."
      r"( This card cannot declare an attack the turn this effect is activated\.)?",
      lambda m: ign(f".trig (.damage {m[4]} 0)", tribute_cost(m[2], m[3]), once=bool(m[1]),

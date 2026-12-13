@@ -464,6 +464,20 @@ class Run:
                 return True
         return False
 
+    def auto_pending(self, s: dict) -> bool:
+        """A mandatory trigger pending on the Lean side that ygopro has already activated by itself (a mandatory flip
+        effect: ygopro then asks its controller whether to chain to it)."""
+        log = self.duel.log
+        auto = {log[i]["code"] for i in range(self.claim_start(), len(log))
+                if log[i]["name"] == "CHAINING" and i not in self.claimed}
+        for pd in s["pending"]:
+            try:
+                if not pd["optional"] and self.ctx.code(pd["name"]) in auto:
+                    return True
+            except Unsupported:
+                continue
+        return False
+
     def claim_start(self) -> int:
         """Where in ygopro's log the activations it made by itself for the present Lean step can start."""
         return min(self.marks[-2] if len(self.marks) >= 2 else 0, self.rest_mark)
@@ -902,11 +916,8 @@ class Run:
             return
         if k == "trigger":
             code = self.ctx.code(s["pending"][a["idx"]]["name"])
-            if qn == "SELECT_CHAIN" and mine:
-                i = next((i for i, e in enumerate(q["chains"]) if e["code"] == code), -1)
-                if i < 0:
-                    raise Desync(f"{a['repr']}: ygopro does not offer it: {describe(self.ctx, q)}")
-                self.respond(i)
+            if qn == "SELECT_CHAIN" and mine and any(e["code"] == code for e in q["chains"]):
+                self.respond(next(i for i, e in enumerate(q["chains"]) if e["code"] == code))
             elif qn == "SELECT_EFFECTYN" and mine and q["code"] == code:
                 self.respond(1)
             elif not self.claim_auto(a, s):
@@ -986,6 +997,8 @@ class Run:
                 return
             ygo, _ = ygo_option_keys(self.ctx, q)
         elif s["pending"]:
+            if self.auto_pending(s):
+                return      # ygopro has put a mandatory trigger on the chain by itself and asks about chaining to it
             if q["name"] in ("SELECT_CHAIN", "SELECT_EFFECTYN") and q["player"] == p:
                 ygo, _ = ygo_option_keys(self.ctx, q, triggers=True)
             elif q["name"] == "SELECT_CHAIN":

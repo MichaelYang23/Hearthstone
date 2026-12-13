@@ -4967,4 +4967,240 @@ theorem puzzle131_rules :
     ((puzzle131 8000).run [.ignite 0 [1] (some (.monster .opp 0)), .pass, .pass]).map
       (fun s => (s.step (.ignite 0 [0] (some (.monster .mine 0)))).isSome) = some false := by decide
 
+/-! # 第四十二部分：按张数给与伤害、回复基本分
+
+「每有 1 张……，给与对方……伤害」「……数量×300 基本分回复」（`Effect.tally`、`Tally`）。和 ygopro 一样：
+
+* 张数在**结算时**数（脚本在 `operation` 里再数一次 `Duel.GetFieldGroupCount`）：连锁上先结算的效果让张数变了的话，
+  按变了的算；
+* 魔法陷阱卡、起动效果发动时数的地方至少要有 1 张（`chk==0` 里的 `GetFieldGroupCount(...)>0`）；
+  反转效果没有这个条件（`if chk==0 then return true end`），一张都没有的话也发动，给与 0 伤害；
+* 「对方场上的怪兽」里侧表示的也算；「对方场上的魔法·陷阱卡」是 `LOCATION_SZONE`：场地魔法、灵摆区的卡也算；
+  「表侧表示的……怪兽」只数表侧表示的；死亡兔「衍生物以外的通常怪兽」不数衍生物。 -/
+
+/-! ## 残局 132：漏雷和革命
+
+自己场上有血腥魔兽人（1900 攻），手卡是漏雷（对方场上的怪兽每只 400 伤害）和革命（对方的手卡每张 200 伤害）。
+对手手卡 3 张，场上有攻击表示的杂技猴（1000 攻）和里侧守备表示的精灵剑士。
+
+先发动漏雷（里侧表示的也算：800）和革命（600），再攻击杂技猴（900）：一共 2300。
+战斗之后再发动漏雷的话，杂技猴已经被破坏，只有 400。 -/
+
+def puzzle132 (oppHand : List Card) (lp : Nat) : State :=
+  State.setup { hand := [thunderShort, restructerRevolution], monsters := [vorseRaider.toMonster] }
+    { lp, hand := oppHand, monsters := [acrobatMonkey.toMonster, celticGuardian.toMonster .faceDown] }
+
+/-- 发动漏雷、革命，然后攻击杂技猴 -/
+theorem puzzle132_line :
+    (puzzle132 [blueEyesWhiteDragon, blueEyesWhiteDragon, blueEyesWhiteDragon] 2300).isLethal [.activate 0 none,
+      .pass, .pass, .activate 0 none, .pass, .pass, .toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass,
+      .pass] = true := by decide
+
+theorem puzzle132_wins : (puzzle132 [blueEyesWhiteDragon, blueEyesWhiteDragon, blueEyesWhiteDragon] 2300).Wins := by
+  decide +kernel
+
+theorem puzzle132_lp2301 :
+    ¬ (puzzle132 [blueEyesWhiteDragon, blueEyesWhiteDragon, blueEyesWhiteDragon] 2301).Wins := by decide +kernel
+
+/-- 对手没有手卡的话革命不能发动；战斗破坏杂技猴之后，主要阶段 2 发动的漏雷只数剩下的 1 只（400） -/
+theorem puzzle132_rules :
+    (puzzle132 [] 8000).run [.activate 1 none] = none ∧
+    ((puzzle132 [] 8000).run [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass, .toMain2,
+      .activate 0 none, .pass, .pass]).map (fun s => s.opp.lp) = some 6700 := by decide
+
+/-! ## 残局 133：公墓炸弹和旋风
+
+自己的魔法与陷阱区盖着公墓炸弹（对方墓地每张 100 伤害），手卡是旋风。对手墓地有 4 张卡，魔法与陷阱区盖着落穴。
+
+旋风破坏落穴，对手墓地变成 5 张，公墓炸弹给与 500。先发动公墓炸弹、再连锁旋风也一样：旋风先结算，
+公墓炸弹结算时数到 5 张。反过来先发动旋风、再连锁公墓炸弹的话，公墓炸弹先结算，只有 400。 -/
+
+def puzzle133 (grave : List Card) (lp : Nat) : State :=
+  State.setup { hand := [mysticalSpaceTyphoon], spellTraps := [cemetaryBomb.toSet] }
+    { lp, grave, spellTraps := [trapHole.toSet] }
+
+/-- 发动公墓炸弹，连锁旋风破坏落穴 -/
+theorem puzzle133_line :
+    (puzzle133 [acrobatMonkey, celticGuardian, potOfGreed, ookazi] 500).isLethal [.activateSet 0 none, .pass,
+      .activate 0 (some (.spellTrap .opp 0)), .pass, .pass] = true := by decide
+
+theorem puzzle133_wins : (puzzle133 [acrobatMonkey, celticGuardian, potOfGreed, ookazi] 500).Wins := by decide +kernel
+
+theorem puzzle133_lp501 : ¬ (puzzle133 [acrobatMonkey, celticGuardian, potOfGreed, ookazi] 501).Wins := by
+  decide +kernel
+
+/-- 先发动旋风、再连锁公墓炸弹：公墓炸弹先结算，只数到 4 张；对手墓地没有卡的话公墓炸弹不能发动 -/
+theorem puzzle133_rules :
+    ((puzzle133 [acrobatMonkey, celticGuardian, potOfGreed, ookazi] 8000).run
+      [.activate 0 (some (.spellTrap .opp 0)), .pass, .activateSet 0 none, .pass, .pass]).map
+      (fun s => (s.opp.lp, s.opp.grave.length)) = some (7600, 5) ∧
+    (puzzle133 [] 8000).run [.activateSet 0 none] = none := by decide
+
+/-! ## 残局 134：剑之女王
+
+自己场上有里侧守备表示的剑之女王（900 攻。反转：对方场上的魔法·陷阱卡每张 500 伤害），手卡是旋风。
+对手的魔法与陷阱区盖着落穴、强欲之壶和神圣防护罩 -反射镜力-。
+
+先反转召唤剑之女王（3 张：1500；900 攻，落穴不能发动），再用旋风破坏反射镜力，然后直接攻击（900）：一共 2400。
+先用旋风的话只有 1000 + 900；不用旋风的话攻击会被反射镜力挡下来。 -/
+
+def puzzle134 (sts : List SetCard) (lp : Nat) : State :=
+  State.setup { hand := [mysticalSpaceTyphoon], monsters := [princessOfTsurugi.toMonster .faceDown] }
+    { lp, spellTraps := sts }
+
+/-- 反转召唤剑之女王，旋风破坏神圣防护罩 -反射镜力-，直接攻击 -/
+theorem puzzle134_line :
+    (puzzle134 [trapHole.toSet, potOfGreed.toSet, mirrorForce.toSet] 2400).isLethal [.changePosition 0,
+      .trigger 0 none, .pass, .pass, .activate 0 (some (.spellTrap .opp 2)), .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle134_wins : (puzzle134 [trapHole.toSet, potOfGreed.toSet, mirrorForce.toSet] 2400).Wins := by
+  decide +kernel
+
+theorem puzzle134_lp2401 : ¬ (puzzle134 [trapHole.toSet, potOfGreed.toSet, mirrorForce.toSet] 2401).Wins := by
+  decide +kernel
+
+/-- 先用旋风的话只数到 2 张；对手的魔法与陷阱区没有卡也发动（0 伤害）；表侧表示的场地魔法、灵摆区的卡也算 -/
+theorem puzzle134_rules :
+    ((puzzle134 [trapHole.toSet, potOfGreed.toSet, mirrorForce.toSet] 8000).run
+      [.activate 0 (some (.spellTrap .opp 2)), .pass, .pass, .changePosition 0, .trigger 0 none, .pass, .pass]).map
+      (fun s => s.opp.lp) = some 7000 ∧
+    ((puzzle134 [] 8000).run [.changePosition 0, .trigger 0 none, .pass, .pass]).map
+      (fun s => (s.opp.lp, s.chain.length)) = some (8000, 0) ∧
+    ((puzzle134 [yami.toFaceUp, fireOpalHead.toFaceUp] 8000).run [.changePosition 0, .trigger 0 none, .pass,
+      .pass]).map (fun s => s.opp.lp) = some 7000 := by decide
+
+/-! ## 残局 135：死亡兔
+
+自己场上有里侧守备表示的死亡兔（1000 攻。反转：衍生物以外的自己场上表侧表示的通常怪兽每只 1000 伤害），
+手卡是基因狼人（2000 攻）和动态密码（特殊召唤 1 只安全令牌衍生物，衍生物都是通常怪兽）。对手场上没有卡。
+
+先通常召唤基因狼人，再反转召唤死亡兔（1000），两只都直接攻击（3000）：一共 4000。先反转召唤的话数不到通常怪兽；
+动态密码的衍生物不算。 -/
+
+def puzzle135 (lp : Nat) : State :=
+  State.setup { hand := [geneWarpedWarwolf, oneTimePasscode], monsters := [creepyConey.toMonster .faceDown] } { lp }
+
+/-- 通常召唤基因狼人，反转召唤死亡兔，两只都直接攻击 -/
+theorem puzzle135_line :
+    (puzzle135 4000).isLethal [.summon 0 [], .pass, .pass, .changePosition 0, .trigger 0 none, .pass, .pass,
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass,
+      .pass] = true := by decide
+
+theorem puzzle135_wins : (puzzle135 4000).Wins := by decide +kernel
+
+theorem puzzle135_lp4001 : ¬ (puzzle135 4001).Wins := by decide +kernel
+
+/-- 安全令牌衍生物（通常怪兽）不算；盖放的基因狼人（里侧表示）不算；一只都没有也发动（0 伤害） -/
+theorem puzzle135_rules :
+    ((puzzle135 8000).run [.summon 0 [], .pass, .pass, .activate 0 none, .pass, .pass, .changePosition 0,
+      .trigger 0 none, .pass, .pass]).map (fun s => (s.opp.lp, s.me.monsters.length)) = some (7000, 3) ∧
+    ((puzzle135 8000).run [.set 0 [], .changePosition 0, .trigger 0 none, .pass, .pass]).map
+      (fun s => (s.opp.lp, s.chain.length)) = some (8000, 0) := by decide
+
+/-! ## 残局 136：新空间侠·天空蜂鸟和洗脑
+
+自己基本分只有 100。自己场上有新空间侠·天空蜂鸟（800 攻。1 回合 1 次：对方的手卡每张回复 500），
+魔法与陷阱区盖着圣精灵的祝福（场上的怪兽每只回复 300），手卡是洗脑（支付 800 基本分，得到对方 1 只表侧表示怪兽的控制权）。
+对手手卡 1 张，场上有青眼白龙（3000 攻）。
+
+天空蜂鸟回复 500、圣精灵的祝福回复 600，才付得起洗脑的 800；拿过青眼白龙，两只都直接攻击：3800。 -/
+
+def puzzle136 (oppHand : List Card) (lp : Nat) : State :=
+  State.setup
+    { lp := 100, hand := [brainControl], monsters := [neoSpacianAirHummingbird.toMonster],
+      spellTraps := [giftOfTheMysticalElf.toSet] }
+    { lp, hand := oppHand, monsters := [blueEyesWhiteDragon.toMonster] }
+
+/-- 天空蜂鸟和圣精灵的祝福回复基本分，洗脑拿过青眼白龙，两只都直接攻击 -/
+theorem puzzle136_line :
+    (puzzle136 [ookazi] 3800).isLethal [.ignite 0 [] none, .pass, .pass, .activateSet 0 none, .pass, .pass,
+      .activate 0 (some (.take .opp 0 .main)), .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass,
+      .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle136_wins : (puzzle136 [ookazi] 3800).Wins := by decide +kernel
+
+theorem puzzle136_lp3801 : ¬ (puzzle136 [ookazi] 3801).Wins := by decide +kernel
+
+/-- 基本分不够 800 不能发动洗脑（只用天空蜂鸟回复到 600 也不行）；天空蜂鸟 1 回合 1 次；
+对手没有手卡的话天空蜂鸟不能发动；两个效果之后自己基本分是 1200 -/
+theorem puzzle136_rules :
+    (puzzle136 [ookazi] 8000).run [.activate 0 (some (.take .opp 0 .main))] = none ∧
+    (puzzle136 [ookazi] 8000).run [.ignite 0 [] none, .pass, .pass, .activate 0 (some (.take .opp 0 .main))] = none ∧
+    (puzzle136 [ookazi] 8000).run [.ignite 0 [] none, .pass, .pass, .ignite 0 [] none] = none ∧
+    (puzzle136 [] 8000).run [.ignite 0 [] none] = none ∧
+    ((puzzle136 [ookazi] 8000).run [.ignite 0 [] none, .pass, .pass, .activateSet 0 none, .pass, .pass]).map
+      (fun s => s.me.lp) = some 1200 := by decide
+
+/-! ## 残局 137：内置式机枪、自业自得和死亡树熊
+
+自己场上有里侧守备表示的死亡树熊（反转：对方的手卡每张 400 伤害），魔法与陷阱区盖着内置式机枪
+（对方的手卡和场上的卡每张 200 伤害）和自业自得（对方场上的怪兽每只 500 伤害）。
+对手手卡 2 张，场上有青眼白龙和里侧守备表示的杂技猴，魔法与陷阱区盖着强欲之壶。
+
+三个效果都发动：800 + 1000 + 1000 = 2800（死亡树熊打不过青眼白龙，也打不穿杂技猴的守备力）。 -/
+
+def puzzle137 (oppHand : List Card) (oppMonsters : List Monster) (lp : Nat) : State :=
+  State.setup
+    { monsters := [desKoala.toMonster .faceDown], spellTraps := [secretBarrel.toSet, justDesserts.toSet] }
+    { lp, hand := oppHand, monsters := oppMonsters, spellTraps := [potOfGreed.toSet] }
+
+/-- 反转召唤死亡树熊，发动内置式机枪和自业自得 -/
+theorem puzzle137_line :
+    (puzzle137 [ookazi, hinotama] [blueEyesWhiteDragon.toMonster, acrobatMonkey.toMonster .faceDown] 2800).isLethal
+      [.changePosition 0, .trigger 0 none, .pass, .pass, .activateSet 0 none, .pass, .pass, .activateSet 0 none,
+        .pass, .pass] = true := by decide
+
+theorem puzzle137_wins :
+    (puzzle137 [ookazi, hinotama] [blueEyesWhiteDragon.toMonster, acrobatMonkey.toMonster .faceDown] 2800).Wins := by
+  decide +kernel
+
+theorem puzzle137_lp2801 :
+    ¬ (puzzle137 [ookazi, hinotama] [blueEyesWhiteDragon.toMonster, acrobatMonkey.toMonster .faceDown] 2801).Wins := by
+  decide +kernel
+
+/-- 对手没有手卡的话死亡树熊也发动（0 伤害）；对手场上没有怪兽的话自业自得不能发动，内置式机枪可以（手卡 2 张、
+强欲之壶 1 张：600） -/
+theorem puzzle137_rules :
+    ((puzzle137 [] [blueEyesWhiteDragon.toMonster] 8000).run [.changePosition 0, .trigger 0 none, .pass,
+      .pass]).map (fun s => (s.opp.lp, s.chain.length)) = some (8000, 0) ∧
+    (puzzle137 [ookazi, hinotama] [] 8000).run [.activateSet 1 none] = none ∧
+    ((puzzle137 [ookazi, hinotama] [] 8000).run [.activateSet 0 none, .pass, .pass]).map (fun s => s.opp.lp) =
+      some 7400 := by decide
+
+/-! ## 残局 138：太阳射线
+
+自己场上有元素英雄 电光侠（光属性，1600 攻），魔法与陷阱区盖着太阳射线（自己场上表侧表示的光属性怪兽每只 600 伤害），
+手卡是机界骑士 亚伯拉姆（光属性，2000 攻）。对手场上没有卡。
+
+先通常召唤亚伯拉姆，再发动太阳射线（1200），两只都直接攻击（3600）：一共 4800。
+先发动太阳射线、或者把亚伯拉姆盖放的话只数到 1 只。 -/
+
+def puzzle138 (extra : List SetCard) (banished : List Card) (lp : Nat) : State :=
+  State.setup
+    { hand := [mekkKnightAvram], monsters := [elementalHEROSparkman.toMonster], spellTraps := solarRay.toSet :: extra }
+    { lp, banished }
+
+/-- 通常召唤机界骑士 亚伯拉姆，发动太阳射线，两只都直接攻击 -/
+theorem puzzle138_line :
+    (puzzle138 [] [] 4800).isLethal [.summon 0 [], .pass, .pass, .activateSet 0 none, .pass, .pass, .toBattle, .pass,
+      .pass, .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by
+  decide
+
+theorem puzzle138_wins : (puzzle138 [] [] 4800).Wins := by decide +kernel
+
+theorem puzzle138_lp4801 : ¬ (puzzle138 [] [] 4801).Wins := by decide +kernel
+
+/-- 盖放的亚伯拉姆不算（600）；D.D.炸药：对方除外的卡每张 300（3 张：900），对方没有除外的卡的话不能发动；
+元素充能只数「元素英雄」（电光侠），念力治愈只数念动力族（亚伯拉姆），各回复 1000 -/
+theorem puzzle138_rules :
+    ((puzzle138 [] [] 8000).run [.set 0 [], .activateSet 0 none, .pass, .pass]).map
+      (fun s => s.opp.lp) = some 7400 ∧
+    ((puzzle138 [dDDynamite.toSet] [acrobatMonkey, celticGuardian, ookazi] 8000).run [.activateSet 1 none, .pass,
+      .pass]).map (fun s => s.opp.lp) = some 7100 ∧
+    (puzzle138 [dDDynamite.toSet] [] 8000).run [.activateSet 1 none] = none ∧
+    ((puzzle138 [elementalRecharge.toSet, psychicRejuvenation.toSet] [] 8000).run [.summon 0 [], .pass, .pass,
+      .activateSet 1 none, .pass, .pass, .activateSet 1 none, .pass, .pass]).map (fun s => s.me.lp) = some 10000 := by
+  decide
+
 end YuGiOh.Puzzles

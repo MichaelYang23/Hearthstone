@@ -12,12 +12,12 @@ import YuGiOh.Basic
 * 没有效果的仪式怪兽（`MonsterSpec.ritual`；效果文本只是「可以用……仪式召唤」这样的提示）：15 张；
 * 效果只有贯穿、直接攻击、两次攻击、按张数上升攻击力（`StatPer`，破坏之剑士、机械王）、给场上的怪兽加减攻击力（`Boost`，总剑司令 加特姆士、超级流星）、不会被战斗破坏（`BattleProof`，翻弄敌人的精灵剑士、旋翼机人；`Shield`，亚马逊女王）、这张卡进行的战斗中不受战斗伤害（重型战士）、召唤规则的特殊召唤（`Proc`，电子龙、诡术师）这几种能力的效果怪兽：73 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
 * 手坑（效果是从手卡丢弃发动的一个诱发即时效果）：3 张；
-* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：77 张（反转效果、召唤成功时、被战斗破坏时、从场上送去墓地时、战斗破坏对方怪兽时）；
-* 效果是一个起动效果（`IgnAbility`）的效果怪兽：29 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……）；
+* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：80 张（反转效果、召唤成功时、被战斗破坏时、从场上送去墓地时、战斗破坏对方怪兽时）；
+* 效果是一个起动效果（`IgnAbility`）的效果怪兽：30 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……）；
 * 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：8 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
 * 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：76 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
-* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：167 张（通常、速攻、永续、装备、场地、仪式魔法）；
-* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：59 张（通常、反击、永续陷阱）。
+* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：169 张（通常、速攻、永续、装备、场地、仪式魔法）；
+* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：67 张（通常、反击、永续陷阱）。
 
 手坑、诱发效果、起动效果、诱发即时效果、魔法和陷阱要求英文效果文本**整段**符合一个模板（比如「Draw 2 cards.」）。
 每张卡的标识符由英文名转成驼峰式，`name` 字段是中文名。完整的统计见 `data/yugioh/COVERAGE.md`。
@@ -3010,6 +3010,14 @@ Once per turn: You can Special Summon 1 LIGHT Fairy-Type monster from your hand.
 def mozartaTheMelodiousMaestra : Card :=
   { name := "幻奏的音姬 天才之莫扎特", kind := .monster { level := 8, atk := 2600, dfn := 2000, race := .fairy, attr := .light, ignition := some { effect := .trig (.summonCard .hand { attrs := [.light], races := [.fairy] } none), once := true, oath := { noSpecial := true, spExcept := some { attrs := [.light] } } } }, series := ["Melodious", "Melodious Maestra"] }
 
+/-- 新空间侠·天空蜂鸟（Neo-Spacian Air Hummingbird）· 风属性 · 鸟兽族 · 3 星 · 攻 800 / 守 600 · 效果怪兽 · 密码 54959865 · 起动效果
+
+①：1回合1次，自己主要阶段才能发动。自己回复对方手卡数量×500基本分。
+
+Once per turn: You can gain 500 LP for each card in your opponent's hand. -/
+def neoSpacianAirHummingbird : Card :=
+  { name := "新空间侠·天空蜂鸟", kind := .monster { level := 3, atk := 800, dfn := 600, race := .wingedBeast, attr := .wind, ignition := some { effect := .trig (.tally 500 { oppHand := true } true), once := true } }, series := ["Neo-Spacian"] }
+
 /-- 凤凰花种（Phoenixian Seed）· 炎属性 · 植物族 · 2 星 · 攻 800 / 守 0 · 效果怪兽 · 密码 96553688 · 起动效果
 
 把自己场上表侧表示存在的这张卡送去墓地发动。从自己手卡把1只「凤凰石蒜花」特殊召唤。
@@ -3187,6 +3195,14 @@ When this card is Normal Summoned: You can Special Summon 1 Level 5 "Constellar"
 def constellarVirgo : Card :=
   { name := "星圣·角宿一", kind := .monster { level := 5, atk := 2300, dfn := 1600, race := .fairy, attr := .light, trigger := some { when := (.summoned false), effect := .summonCard .hand { series := some "Constellar", minLevel := 5, maxLevel := 5 } (some .defense), optional := true, canMiss := true } }, series := ["Constellar"] }
 
+/-- 死亡兔（Creepy Coney）· 地属性 · 兽族 · 3 星 · 攻 1000 / 守 1900 · 效果怪兽 · 密码 49144107 · 诱发效果（反转）
+
+反转：衍生物以外的自己场上表侧表示存在的通常怪兽每有1只，给与对方基本分1000分伤害。
+
+FLIP: Inflict 1000 damage to your opponent for each face-up Normal Monster you control, except Tokens. -/
+def creepyConey : Card :=
+  { name := "死亡兔", kind := .monster { level := 3, atk := 1000, dfn := 1900, race := .beast, attr := .earth, trigger := some { when := .flip, effect := .tally 1000 { f := some { normal := true }, mine := true, faceUp := true, noTokens := true, need := false } } } }
+
 /-- 壁虱宝宝（Danipon）· 地属性 · 昆虫族 · 2 星 · 攻 600 / 守 600 · 效果怪兽 · 密码 48588176 · 诱发效果（被战斗破坏送去墓地时）
 
 这张卡被战斗破坏送去墓地时，可以从自己卡组把1只守备力1000以下的昆虫族怪兽加入手卡。
@@ -3202,6 +3218,14 @@ def danipon : Card :=
 When this card is Normal Summoned: You can Special Summon 1 Level 3 or lower Sea Serpent monster from your Deck. -/
 def deepSeaDiva : Card :=
   { name := "深海歌后", kind := .monster { level := 2, atk := 200, dfn := 400, race := .seaSerpent, attr := .water, tuner := true, trigger := some { when := (.summoned false), effect := .summonCard .deck { races := [.seaSerpent], maxLevel := 3 } none, optional := true, canMiss := true } }, series := ["Deep Sea"] }
+
+/-- 死亡树熊（Des Koala）· 暗属性 · 兽族 · 3 星 · 攻 1100 / 守 1800 · 效果怪兽 · 密码 69579761 · 诱发效果（反转）
+
+①：这张卡反转的场合发动。给与对方为对方手卡数量×400伤害。
+
+FLIP: Inflict 400 damage to your opponent for each card in their hand. -/
+def desKoala : Card :=
+  { name := "死亡树熊", kind := .monster { level := 3, atk := 1100, dfn := 1800, race := .beast, attr := .dark, trigger := some { when := .flip, effect := .tally 400 { oppHand := true, need := false } } }, series := ["Koala"] }
 
 /-- 死魔袋獾（Desmanian Devil）· 地属性 · 兽族 · 4 星 · 攻 1700 / 守 1400 · 效果怪兽 · 密码 42908201 · 诱发效果（战斗破坏对方怪兽时）
 
@@ -3492,6 +3516,14 @@ def photonCaesar : Card :=
 FLIP: Inflict 500 damage to your opponent. -/
 def poisonMummy : Card :=
   { name := "剧毒木乃伊", kind := .monster { level := 4, atk := 1000, dfn := 1800, race := .zombie, attr := .earth, trigger := some { when := .flip, effect := .damage 500 0 } } }
+
+/-- 剑之女王（Princess of Tsurugi）· 风属性 · 战士族 · 3 星 · 攻 900 / 守 700 · 效果怪兽 · 密码 51371017 · 诱发效果（反转）
+
+反转：对方场上每存在1张魔法·陷阱，对方受到500分的伤害。
+
+FLIP: Inflict 500 points of damage to your opponent's Life Points for each Spell and Trap Card on your opponent's side of the field. -/
+def princessOfTsurugi : Card :=
+  { name := "剑之女王", kind := .monster { level := 3, atk := 900, dfn := 700, race := .warrior, attr := .wind, trigger := some { when := .flip, effect := .tally 500 { oppSpellTraps := true, need := false } } } }
 
 /-- 金字塔龟（Pyramid Turtle）· 地属性 · 不死族 · 4 星 · 攻 1200 / 守 1400 · 效果怪兽 · 密码 77044671 · 诱发效果（被战斗破坏送去墓地时）
 
@@ -6058,6 +6090,14 @@ Discard 1 "Resonator" monster; add 1 Level 4 or lower Fiend monster from your De
 def resonatorCommand : Card :=
   { name := "指挥共鸣者", kind := .spell .quick (.search { races := [.fiend], maxLevel := 4 } false false) (cost := .discard 1 { series := some "Resonator" }), series := ["Resonator"], once := true }
 
+/-- 革命（Restructer Revolution）· 通常魔法 · 密码 99518961
+
+对方受到（对方的手卡数×200）的伤害。
+
+Inflict 200 points of damage to your opponent's Life Points for each card in your opponent's hand. -/
+def restructerRevolution : Card :=
+  { name := "革命", kind := .spell .normal (.tally 200 { oppHand := true }) }
+
 /-- 查克拉的复活（Resurrection of Chakra）· 仪式魔法 · 密码 39399168
 
 「查克拉」的降临必要。必须从场上或者手札，牺牲奉献等级合计为7个以上的卡。
@@ -6290,6 +6330,14 @@ If you control "Dark Magician": Target 1 monster your opponent controls; destroy
 def thousandKnives : Card :=
   { name := "千把刀", kind := .spell .normal (.destroyMonster { side := some .opp, faceDown := true }), ifControl := some { name := some "黑魔术师" } }
 
+/-- 漏雷（Thunder Short）· 通常魔法 · 密码 20264508
+
+对方场上存在的怪兽每有1只，给与对方基本分400分伤害。
+
+Inflict 400 damage to your opponent for each monster they control. -/
+def thunderShort : Card :=
+  { name := "漏雷", kind := .spell .normal (.tally 400 { opp := true }) }
+
 /-- 卡通目录（Toon Table of Contents）· 通常魔法 · 密码 89997728
 
 ①：从卡组把1张「卡通」卡加入手卡。
@@ -6468,6 +6516,14 @@ Activate this card by targeting 1 monster in your GY; Special Summon that target
 def callOfTheHaunted : Card :=
   { name := "活死人的呼声", kind := .trap .continuous .free (.reborn true), series := ["Call of the Haunted"] }
 
+/-- 公墓炸弹（Cemetary Bomb）· 通常陷阱 · 密码 51394546
+
+对方受到对方墓地卡数×100的伤害。
+
+Inflict 100 damage to your opponent for each card in their Graveyard. -/
+def cemetaryBomb : Card :=
+  { name := "公墓炸弹", kind := .trap .normal .free (.tally 100 { oppGrave := true }) }
+
 /-- 混沌落穴（Chaos Trap Hole）· 反击陷阱 · 密码 11593137
 
 支付2000基本分发动。光属性以及暗属性怪兽的召唤·反转召唤·特殊召唤无效并从游戏中除外。
@@ -6483,6 +6539,14 @@ def chaosTrapHole : Card :=
 Target 1 monster on the field; return that target to the hand. -/
 def compulsoryEvacuationDevice : Card :=
   { name := "强制脱出装置", kind := .trap .normal .free (.bounce { spellTraps := false }) }
+
+/-- D.D.炸药（D.D. Dynamite）· 通常陷阱 · 密码 8628798
+
+给与对方基本分对方除外的卡数×300的伤害。
+
+Inflict 300 damage to your opponent for each of their removed from play cards. -/
+def dDDynamite : Card :=
+  { name := "D.D.炸药", kind := .trap .normal .free (.tally 300 { oppBanished := true }), series := ["D.D."] }
 
 /-- 魔宫的贿赂（Dark Bribe）· 反击陷阱 · 密码 77538567
 
@@ -6532,6 +6596,14 @@ If an opponent's monster declares an attack: Target the attacking monster; negat
 def drainingShield : Card :=
   { name := "吸收盾", kind := .trap .normal (.attack false) (.negateAttack false .heal) }
 
+/-- 元素充能（Elemental Recharge）· 通常陷阱 · 密码 36586443
+
+自己场上表侧表示存在的名字带有「元素英雄」的怪兽每有1只，自己回复1000基本分。
+
+Gain 1000 Life Points for each face-up "Elemental HERO" monster you control. -/
+def elementalRecharge : Card :=
+  { name := "元素充能", kind := .trap .normal .free (.tally 1000 { f := some { series := some "Elemental HERO" }, mine := true, faceUp := true } true) }
+
 /-- 突然进化（Evo-Instant）· 通常陷阱 · 密码 24362891
 
 把自己场上1只爬虫类族怪兽解放才能发动。从卡组把1只名字带有「进化龙」的怪兽特殊召唤。
@@ -6547,6 +6619,14 @@ def evoInstant : Card :=
 Negate the Normal Summon or Flip Summon of a monster and return it to its owner's hand. -/
 def forcedBack : Card :=
   { name := "反冲", kind := .trap .counter (.summoning { special := false }) (.negateSummon {} .hand) }
+
+/-- 圣精灵的祝福（Gift of The Mystical Elf）· 通常陷阱 · 密码 98299011
+
+①：自己回复场上的怪兽数量×300基本分。
+
+Gain 300 LP for each monster on the field. -/
+def giftOfTheMysticalElf : Card :=
+  { name := "圣精灵的祝福", kind := .trap .normal .free (.tally 300 { mine := true, opp := true } true) }
 
 /-- 神之桎梏 格莱普尼尔（Gleipnir, the Fetters of Fenrir）· 通常陷阱 · 密码 14464864
 
@@ -6587,6 +6667,14 @@ def inspiration : Card :=
 Draw 1 card. -/
 def jarOfGreed : Card :=
   { name := "强欲之瓶", kind := .trap .normal .free (.draw 1), series := ["Greed"] }
+
+/-- 自业自得（Just Desserts）· 通常陷阱 · 密码 24068492
+
+①：给与对方为对方场上的怪兽数量×500伤害。
+
+Inflict 500 damage to your opponent for each monster they control. -/
+def justDesserts : Card :=
+  { name := "自业自得", kind := .trap .normal .free (.tally 500 { opp := true }) }
 
 /-- 魔法筒（Magic Cylinder）· 通常陷阱 · 密码 62279055
 
@@ -6679,6 +6767,14 @@ When a monster(s) would be Normal or Special Summoned, OR a Spell/Trap Card is a
 def pollinosis : Card :=
   { name := "花粉症", kind := .trap .counter (.summoning { flip := false, alt := .spellTrap }) (.negateSummon {} .destroy) (cost := .tribute 1 { races := [.plant], faceDown := true }) }
 
+/-- 念力治愈（Psychic Rejuvenation）· 通常陷阱 · 密码 21488686
+
+自己场上表侧表示存在的念动力族怪兽每有1只，自己回复1000基本分。
+
+Gain 1000 Life Points for each face-up Psychic-Type monster you control. -/
+def psychicRejuvenation : Card :=
+  { name := "念力治愈", kind := .trap .normal .free (.tally 1000 { f := some { races := [.psychic] }, mine := true, faceUp := true } true) }
+
 /-- 叠返（Pulling the Rug）· 反击陷阱 · 密码 34717238
 
 召唤成功时发动的效果怪兽的发动和效果无效，那只怪兽破坏。
@@ -6768,6 +6864,14 @@ When an opponent's monster declares an attack: Target the attacking monster; des
 def sakuretsuArmor : Card :=
   { name := "炸裂装甲", kind := .trap .normal (.attack false) (.removeAttacker false 0) }
 
+/-- 内置式机枪（Secret Barrel）· 通常陷阱 · 密码 27053506
+
+①：给与对方为对方的手卡·场上的卡数量×200伤害。
+
+Inflict 200 damage to your opponent for each card in their hand and for each card they control. -/
+def secretBarrel : Card :=
+  { name := "内置式机枪", kind := .trap .normal .free (.tally 200 { opp := true, oppSpellTraps := true, oppHand := true }) }
+
 /-- 盗贼的七道具（Seven Tools of the Bandit）· 反击陷阱 · 密码 3819470
 
 ①：陷阱卡发动时，支付1000基本分才能发动。那个发动无效并破坏。
@@ -6792,6 +6896,14 @@ def shadowSpell : Card :=
 Target 1 face-up monster on the field; it gains 400 ATK/DEF until the end of this turn. -/
 def shieldSpear : Card :=
   { name := "盾矛", kind := .trap .normal .free (.pump { n := 400, dfn := true }) }
+
+/-- 太阳射线（Solar Ray）· 通常陷阱 · 密码 44472639
+
+对对方造成数值与自己场上存在的光属性怪兽数量×600点等同的伤害。
+
+Inflict 600 points of damage to your opponent's Life Points for each face-up LIGHT monster on your side of the field. -/
+def solarRay : Card :=
+  { name := "太阳射线", kind := .trap .normal .free (.tally 600 { f := some { attrs := [.light] }, mine := true, faceUp := true }) }
 
 /-- 神之宣告（Solemn Judgment）· 反击陷阱 · 密码 41420027
 
@@ -7648,6 +7760,7 @@ def monsters : List Card := [
   kaibaman,
   lonefireBlossom,
   mozartaTheMelodiousMaestra,
+  neoSpacianAirHummingbird,
   phoenixianSeed,
   photonLizard,
   planetPathfinder,
@@ -7670,8 +7783,10 @@ def monsters : List Card := [
   constellarAlrescha,
   constellarSheratan,
   constellarVirgo,
+  creepyConey,
   danipon,
   deepSeaDiva,
+  desKoala,
   desmanianDevil,
   doomdogOcthros,
   draconnet,
@@ -7708,6 +7823,7 @@ def monsters : List Card := [
   phantomMagician,
   photonCaesar,
   poisonMummy,
+  princessOfTsurugi,
   pyramidTurtle,
   rGenexCrusher,
   rGenexMagma,
@@ -8028,6 +8144,7 @@ def spells : List Card := [
   reinforcementOfTheArmy,
   resonatorCall,
   resonatorCommand,
+  restructerRevolution,
   resurrectionOfChakra,
   revivalOfDokurorider,
   risingAirCurrent,
@@ -8056,6 +8173,7 @@ def spells : List Card := [
   terraforming,
   theWarriorReturningAlive,
   thousandKnives,
+  thunderShort,
   toonTableOfContents,
   tradeIn,
   tremendousFire,
@@ -8081,21 +8199,26 @@ def traps : List Card := [
   bambooScrap,
   blackHornOfHeaven,
   callOfTheHaunted,
+  cemetaryBomb,
   chaosTrapHole,
   compulsoryEvacuationDevice,
+  dDDynamite,
   darkBribe,
   darkMirrorForce,
   desertSunlight,
   dimensionalPrison,
   divineWrath,
   drainingShield,
+  elementalRecharge,
   evoInstant,
   forcedBack,
+  giftOfTheMysticalElf,
   gleipnirTheFettersOfFenrir,
   gravityBind,
   hornOfHeaven,
   inspiration,
   jarOfGreed,
+  justDesserts,
   magicCylinder,
   magicJammer,
   magicalMusketDesperado,
@@ -8107,6 +8230,7 @@ def traps : List Card := [
   noEntry,
   oops,
   pollinosis,
+  psychicRejuvenation,
   pullingTheRug,
   raigekiBreak,
   recallCard,
@@ -8118,9 +8242,11 @@ def traps : List Card := [
   risingEnergy,
   saberHole,
   sakuretsuArmor,
+  secretBarrel,
   sevenToolsOfTheBandit,
   shadowSpell,
   shieldSpear,
+  solarRay,
   solemnJudgment,
   solemnStrike,
   solemnWarning,

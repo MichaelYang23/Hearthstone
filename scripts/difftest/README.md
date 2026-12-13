@@ -95,7 +95,9 @@ ygopro-core 是 MIT 许可证。卡片脚本 [ygopro-scripts](https://github.com
   Lean 没有的时点，双方都放弃，记一条「ygopro 才有的选项」（有可以发动的卡的话）。
 * ygopro 自己发动必发效果，不问玩家；比较程序在 ygopro 的消息里找到这次发动，对上 Lean 的动作。
   Lean 里这个效果是选发、而 Lean 一侧没有发动的话，记一条「必发」并停下来。Lean 里必发的诱发即时效果（死灵骑士）
-  是没有「放弃」的那一步唯一能做的事，不算作「Lean 才有的选项」。
+  是没有「放弃」的那一步唯一能做的事，不算作「Lean 才有的选项」。必发的反转效果（剑之女王、死亡树熊）被 ygopro
+  放上连锁之后，发动的一方手里还有能连锁的卡的话，ygopro 接着问他要不要连锁（`SELECT_CHAIN`）：Lean 一侧的
+  `Action.trigger` 这时也到 ygopro 的消息里找那次发动，两边的选项等 Lean 一侧发动之后再比较。
 * 连锁结算之后 ygopro 会再问一次（`TIMING_CHAIN_END`）：对应 Lean 里同一个响应窗口重新开始。
 * 攻击对象离场之后 ygopro 问要不要重新选择攻击对象；模型里这次攻击就结束（`Basic.lean` 里写明的简化），回答「不」。
 
@@ -104,11 +106,11 @@ ygopro-core 是 MIT 许可证。卡片脚本 [ygopro-scripts](https://github.com
 改正下面第 1～5 条、第 9、10 条之后（加上「发动的回合，自己不能……」「除了……以外不能特殊召唤」、按召唤方法算的例外、灵摆召唤、
 把灵摆怪兽卡发动到灵摆区、以自己墓地满足条件的怪兽为对象特殊召唤、破坏场上的卡、除外、回到手卡、陷阱卡用魔法卡的效果、
 有条件的手卡代价、解放怪兽作为代价的魔法陷阱卡、得到控制权、衍生物、召唤规则的特殊召唤、攻击力·守备力的变化、
-不会被战斗破坏的怪兽、仪式召唤、召唤无效、改变表示形式、抽卡和丢弃、战斗破坏对方怪兽时、丢弃手卡作为代价的起动效果和残局 73～131）：
-用例 701 个（打法 328 条，其余是只有局面的）。
-打法：263 条两边一致走完，1 条走完之后 ygopro 因为双方卡组抽空判平局（`puzzle124_rules#1`，下面的简化），57 条 Lean 不允许的那一步 ygopro 也不允许，2 条 Lean 不允许放弃必发效果、ygopro 自己发动了没有问
+不会被战斗破坏的怪兽、仪式召唤、召唤无效、改变表示形式、抽卡和丢弃、战斗破坏对方怪兽时、丢弃手卡作为代价的起动效果、按张数给与伤害和回复基本分和残局 73～138）：
+用例 743 个（打法 356 条，其余是只有局面的）。
+打法：283 条两边一致走完，1 条走完之后 ygopro 因为双方卡组抽空判平局（`puzzle124_rules#1`，下面的简化），65 条 Lean 不允许的那一步 ygopro 也不允许，2 条 Lean 不允许放弃必发效果、ygopro 自己发动了没有问
 （`puzzle19_mandatory`、`puzzle32_forced`），2 条没有比较（假想的卡、战斗保护的次数已经用过），
-3 条因为第 6 条（月之书和死灵骑士）停下来。随机对局（每个用例 5 局，最多 80 步，种子 3，连同打法）：3833 局里 3687 局
+3 条因为第 6 条（月之书和死灵骑士）停下来。随机对局（每个用例 5 局，最多 80 步，种子 3，连同打法）：4071 局里 3917 局
 一致走完，7 局因为第 6 条停下来，8 局因为卡组抽空在 ygopro 里结束了（下面的简化），72 局没有比较（假想的卡、战斗保护的次数已经用过，还有残局 17：和平使者在 ygopro 里
 要先处理准备阶段，到不了开始的局面）；
 剩下的记录都是「ygopro 才有的选项」（下面的简化）
@@ -353,6 +355,33 @@ ygopro-core 是 MIT 许可证。卡片脚本 [ygopro-scripts](https://github.com
   疾行机人 弹珠机卡丁车两边的怪兽都行（`tp,LOCATION_MZONE,LOCATION_MZONE`），ygopro 不提供暗黑之狂犬（不是机械族，`puzzle131_rules`）。
 以前的 3677 局结果不变（393 条记录逐条相同）。
 
+残局 132～138 的 28 条打法里 20 条两边一致走完，8 条 Lean 不允许的那一步 ygopro 也不允许；1680 局随机对局（每个用例 40 局）
+都两边一致走完，新的记录只有 ygopro 在战斗步骤多出来的时点（timing `0x1000000`）发动太阳射线、内置式机枪、圣精灵的祝福（下面的简化）：
+* 漏雷 `chk==0` 时 `Duel.GetFieldGroupCount(tp,0,LOCATION_MZONE)~=0`，结算时数 `Duel.GetFieldGroupCount(p,LOCATION_MZONE,0)*400`，
+  里侧表示的精灵剑士也算（`puzzle132_line`）；先战斗破坏杂技猴、第二主要阶段再发动的话只给与 400（`puzzle132_rules#1`）。
+  革命 `chk==0` 时 `Duel.GetFieldGroupCount(1-tp,LOCATION_HAND,0)>0`：对手没有手卡的话 ygopro 的 `SELECT_IDLECMD` 里没有革命（`puzzle132_rules`）。
+* 公墓炸弹 `chk==0` 时 `Duel.GetFieldGroupCount(tp,0,LOCATION_GRAVE)>0`（`puzzle133_rules#1`），结算时才数
+  `Duel.GetFieldGroupCount(1-tp,LOCATION_GRAVE,0)*100`：连锁旋风破坏落穴的话旋风先结算，公墓炸弹数到 5 张（`puzzle133_line`），
+  先发动旋风、再连锁公墓炸弹的话只数到 4 张（`puzzle133_rules`）。
+* 剑之女王、死亡树熊、死亡兔是 `EFFECT_TYPE_SINGLE+EFFECT_TYPE_FLIP`，`chk==0` 时 `return true`：剑之女王数
+  `Duel.GetFieldGroupCount(p,LOCATION_SZONE,0)`，对手没有魔法陷阱卡的话照样发动、给与 0（`puzzle134_rules#1`），场地魔法暗和灵摆区的
+  火蛋白石头龙头领也算（`puzzle134_rules#2`）；死亡树熊在对手没有手卡时给与 0（`puzzle137_rules`）。死亡兔数
+  `c:IsFaceup() and bit.band(tpe,TYPE_NORMAL)~=0 and bit.band(tpe,TYPE_TOKEN)==0`：动态密码的衍生物不算（`puzzle135_rules`），
+  盖放的基因狼人也不算（`puzzle135_rules#1`）。
+* 新空间侠·天空蜂鸟是 `EFFECT_TYPE_IGNITION`、`SetCountLimit(1)`，`chk==0` 时 `Duel.GetFieldGroupCount(tp,0,LOCATION_HAND)>0`：
+  第二次、对手没有手卡的时候 ygopro 都不提供（`puzzle136_rules#2`、`puzzle136_rules#3`）。圣精灵的祝福回复
+  `Duel.GetFieldGroupCount(tp,LOCATION_MZONE,LOCATION_MZONE)*300`；基本分不到 800 时 ygopro 也不提供洗脑（`puzzle136_rules`、`puzzle136_rules#1`）。
+* 内置式机枪数 `Duel.GetFieldGroupCount(1-tp,0xe,0)`（`0xe` 是手卡、怪兽区、魔法与陷阱区），对手场上没有怪兽也能发动
+  （`puzzle137_rules#2`）；自业自得 `chk==0` 时 `Duel.IsExistingMatchingCard(aux.TRUE,tp,0,LOCATION_MZONE,1,nil)`，
+  对手场上没有怪兽的话 ygopro 不提供（`puzzle137_rules#1`）。
+* 太阳射线数 `c:IsAttribute(ATTRIBUTE_LIGHT) and c:IsFaceup()`，盖放的亚伯拉姆不算（`puzzle138_rules`）；D.D.炸药 `chk==0` 时
+  `Duel.IsExistingMatchingCard(aux.TRUE,tp,0,LOCATION_REMOVED,1,nil)`（`puzzle138_rules#1`、`puzzle138_rules#2`）；元素充能数
+  `c:IsFaceup() and c:IsSetCard(0x3008)`，念力治愈数 `c:IsFaceup() and c:IsRace(RACE_PSYCHO)`（`puzzle138_rules#3`）。
+* 剑之女王、死亡树熊的反转效果被 ygopro 放上连锁之后，自己手里还有旋风、盖着内置式机枪和自业自得，ygopro 就直接问要不要连锁；
+  比较程序原来在这里停下来（`puzzle134_line`、`puzzle137_line`），改成到 ygopro 的消息里找那次发动之后都两边一致（上面「怎么比」）。
+以前的 3833 局结果不变（393 条记录逐条相同）。
+
+加上残局 132～138 之前：用例 701 个、打法 328 条，263 条一致走完；随机对局 3833 局里 3687 局一致走完。
 加上残局 127～131 之前：用例 673 个、打法 312 条，254 条一致走完；随机对局 3677 局里 3538 局一致走完。
 加上残局 125、126 之前：用例 659 个、打法 304 条，246 条一致走完；随机对局 3599 局里 3460 局一致走完。
 加上残局 122～124 之前：用例 642 个、打法 295 条，238 条一致走完；随机对局 3505 局里 3374 局一致走完。
@@ -460,7 +489,7 @@ ygopro-core 是 MIT 许可证。卡片脚本 [ygopro-scripts](https://github.com
 ### 模型的简化（已知，不算错误）
 
 * 对手在开放状态下没有行动的机会：ygopro 在改变表示形式之后、主要阶段结束时、战斗步骤结束时、连锁结算之后都会问对手。
-* 战斗步骤、伤害步骤开始时这两个时点：ygopro 里突进、瞬间融合、替罪羊（还有援军、强欲之瓶、火灵术-「红」这样的自由连锁的通常陷阱，弱体化之假面）也能在这些时点发动，
+* 战斗步骤、伤害步骤开始时这两个时点：ygopro 里突进、瞬间融合、替罪羊（还有援军、强欲之瓶、火灵术-「红」、太阳射线、内置式机枪、圣精灵的祝福这样的自由连锁的通常陷阱，弱体化之假面）也能在这些时点发动，
   模型里只有宣言攻击时和伤害计算前。
 * 正在连锁上发动的魔法陷阱卡不在场上：ygopro 里可以用旋风把正在发动的神圣防护罩、传说之剑破坏（神圣防护罩照样结算，
   传说之剑就不装备了），模型里选不到它们。

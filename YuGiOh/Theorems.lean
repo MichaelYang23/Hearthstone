@@ -951,6 +951,9 @@ theorem State.resolve_frame (s : State) (who : Side) (e : Effect) (r : Option Re
   | draws mine opp gain =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       split <;> frame_tac
+  | tally n t gain =>
+    rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
+      split <;> frame_tac
   | _ =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       frame_tac
@@ -7311,5 +7314,64 @@ theorem State.resolve_handReset (s : State) (who : Side) (n : Option Nat) (r : O
 theorem Effect.draw_family_safe (n m mine opp gain : Nat) (k : Option Nat) :
     (Effect.drawDiscard n m).safe = true ∧ (Effect.draws mine opp gain).safe = true ∧
       (Effect.handReset k).safe = true := ⟨rfl, rfl, rfl⟩
+
+/-! ## 按张数给与伤害、回复基本分（革命、自业自得、内置式机枪、太阳射线、圣精灵的祝福、剑之女王、死亡树熊、天空蜂鸟） -/
+
+/-- **按张数给与伤害的发动条件**：`need` 为真时数的地方至少要有 1 张（ocgcore 的 `Duel.GetFieldGroupCount(...)>0`、
+`Duel.IsExistingMatchingCard`）；剑之女王、死亡树熊这样的反转效果（`need` 为假）总能发动 -/
+theorem State.refFor_tally (s : State) (who : Side) (n : Nat) (t : Tally) (g : Bool) :
+    (s.refFor who (.tally n t g) none).isSome = (!t.need || decide (0 < s.tally who t)) := by
+  simp only [State.refFor]
+  split <;> simp_all
+
+/-- 按张数给与伤害、回复基本分的效果不取对象 -/
+theorem State.refFor_tally_target (s : State) (who : Side) (n : Nat) (t : Tally) (g : Bool) (x : Target) :
+    s.refFor who (.tally n t g) (some x) = none := by
+  cases x <;> rfl
+
+/-- **按张数给与伤害的结算**：对方受到 `n` × **结算时**的张数的伤害（连锁上先结算的效果让张数变了的话按变了的算），
+别的都不变 -/
+theorem State.resolve_tally_damage (s : State) (who : Side) (n : Nat) (t : Tally) (r : Option Ref) :
+    s.resolve who (.tally n t false) r = s.modifyPlayer who.other (·.damage (n * s.tally who t)) := by
+  rcases r with _ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ <;> rfl
+
+/-- **按张数回复基本分的结算**：自己回复 `n` × 结算时的张数，别的都不变 -/
+theorem State.resolve_tally_gain (s : State) (who : Side) (n : Nat) (t : Tally) (r : Option Ref) :
+    s.resolve who (.tally n t true) r = s.modifyPlayer who (·.heal (n * s.tally who t)) := by
+  rcases r with _ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ <;> rfl
+
+/-- 结算之后：对方的基本分少 `n` × 张数（最少到 0），自己不变 -/
+theorem State.resolve_tally_lp (s : State) (who : Side) (n : Nat) (t : Tally) (r : Option Ref) :
+    ((s.resolve who (.tally n t false) r).player who.other).lp = (s.player who.other).lp - n * s.tally who t ∧
+      (s.resolve who (.tally n t false) r).player who = s.player who := by
+  rw [State.resolve_tally_damage]
+  cases who <;> exact ⟨rfl, rfl⟩
+
+/-- **数的地方**：对方的手卡（革命、死亡树熊）、对方场上的怪兽（自业自得、漏雷：里侧表示的也算）、
+对方的手卡和场上的卡（内置式机枪）、对方墓地（公墓炸弹）、对方除外的卡（D.D.炸药）、对方的魔法与陷阱区（剑之女王）、
+场上的怪兽（圣精灵的祝福） -/
+theorem State.tally_simple (s : State) (who : Side) :
+    s.tally who { oppHand := true } = (s.player who.other).hand.length ∧
+      s.tally who { opp := true } = (s.player who.other).monsters.length ∧
+      s.tally who { opp := true, oppSpellTraps := true, oppHand := true } =
+        (s.player who.other).monsters.length + (s.player who.other).spellTraps.length +
+          (s.player who.other).hand.length ∧
+      s.tally who { oppGrave := true } = (s.player who.other).grave.length ∧
+      s.tally who { oppBanished := true } = (s.player who.other).banished.length ∧
+      s.tally who { oppSpellTraps := true } = (s.player who.other).spellTraps.length ∧
+      s.tally who { mine := true, opp := true } =
+        (s.player who).monsters.length + (s.player who.other).monsters.length := by
+  simp [State.tally, List.countP_true]
+
+/-- 只数表侧表示的怪兽时（太阳射线、元素充能、死亡兔），里侧表示的怪兽不算；死亡兔的衍生物不算 -/
+theorem State.tally_faceUp (s : State) (who : Side) (f : Option CardFilter) (nt : Bool) :
+    s.tally who { f, mine := true, faceUp := true, noTokens := nt } =
+      (s.player who).monsters.countP fun x => x.faceUp && !(nt && x.token) && f.all (·.matches x.toCard) := by
+  simp [State.tally]
+
+/-- 按张数给与伤害、回复基本分不会让局面「变大」（`Effect.safe`）：怪兽的起动效果、诱发效果可以是这样的效果 -/
+theorem Effect.tally_safe (n : Nat) (t : Tally) (g : Bool) :
+    (Effect.tally n t g).safe = true ∧ (TrigEffect.tally n t g).safe = true ∧
+      (IgnEffect.trig (.tally n t g)).safe = true := ⟨rfl, rfl, rfl⟩
 
 end YuGiOh

@@ -116,6 +116,9 @@
   某种陷阱卡、魔法陷阱卡、哪种都行；星球改造：场地魔法；虹之桥梁：「宝玉」魔法陷阱卡），
   「除了……以外」的卡名（子狸 当当：除了「子狸 当当」以外的 2 星兽族怪兽）。
   天使的施舍丢弃的卡也在结算时选（`Target.discard`）：先抽卡，再从**抽卡之后**的手卡里选（抽到的卡排在原来的手卡后面）；
+* **按张数给与伤害、回复基本分**（`Effect.tally`、`TrigEffect.tally`）：结算时数对方的手卡、场上的怪兽、
+  魔法与陷阱区的卡、墓地、除外的卡，或者场上满足条件的怪兽（`Tally`），给与对方（或者自己回复）每张多少。
+  魔法陷阱卡和起动效果发动时数的地方要有卡（`Tally.need`），反转效果没有这个条件；
 * **额外卡组**（`Player.extra`）的怪兽（`MonsterSpec.extra`，召唤条件是 `ExtraKind`）不能通常召唤：
   * **融合召唤**：融合魔法（`Effect.fusion`：融合、瞬间融合）结算时从额外卡组选一只融合怪兽，
     把它写着的素材（一张对一个地满足各个条件，见 `matchMats`）从手卡和自己场上（里侧表示的也可以；
@@ -534,6 +537,27 @@ inductive Fate where
   | hand
   deriving Repr, DecidableEq
 
+/-- 「每有 1 张……」的张数数哪些地方（`Effect.tally`、`State.tally`），相对于发动效果的一方：
+自己场上（`mine`）和 / 或对方场上（`opp`）满足 `f` 的怪兽（`none`：全部怪兽；`faceUp` 为真时只数表侧表示的，
+`noTokens` 为真时衍生物不算），
+对方的魔法与陷阱区的卡（`oppSpellTraps`，场地魔法和灵摆区的卡也在这里），对方的手卡（`oppHand`）、墓地（`oppGrave`）、
+除外的卡（`oppBanished`）。`need` 为真时一张都没有的话不能发动（魔法陷阱卡、起动效果的
+`Duel.GetFieldGroupCount(...)>0`）；反转效果没有这个条件，一张都没有的话给与 0 伤害。
+革命（对方手卡）、自业自得（对方场上的怪兽）、内置式机枪（对方的手卡和场上的卡）、太阳射线（自己场上表侧表示的光属性怪兽）、
+剑之女王（反转，对方场上的魔法·陷阱卡）、死亡兔（反转，自己场上表侧表示的通常怪兽，衍生物不算） -/
+structure Tally where
+  f : Option CardFilter := none
+  mine : Bool := false
+  opp : Bool := false
+  faceUp : Bool := false
+  noTokens : Bool := false
+  oppSpellTraps : Bool := false
+  oppHand : Bool := false
+  oppGrave : Bool := false
+  oppBanished : Bool := false
+  need : Bool := true
+  deriving Repr, DecidableEq
+
 /--
 卡的效果：一个很小的领域专用语言。和炉石那边一样，效果是**数据**，
 它的含义只由 `Rules.lean` 里的 `State.resolve` 给出。「自己」「对方」都是相对于发动效果的一方。
@@ -668,6 +692,11 @@ inductive Effect where
   手札抹杀（发动时双方手卡合计至少 1 张、自己卡组至少有自己手卡的张数；这张卡已经离开手卡，不算）、
   变形壶（反转，各自抽 5 张）。卡组不够的话抽完为止（不会因为卡组没有卡而输） -/
   | handReset (n : Option Nat)
+  /-- 「每有 1 张……」：给与对方（`gain` 为真时：自己基本分回复）`n` × 张数，张数在结算时数（`Tally`，`State.tally`）。
+  革命（对方的手卡每张 200）、漏雷（对方场上的怪兽每只 400）、公墓炸弹（对方墓地的卡每张 100）、
+  圣精灵的祝福（场上的怪兽每只回复 300）、元素充能（自己场上表侧表示的「元素英雄」怪兽每只回复 1000）。
+  `t.need` 为真时数的地方一张都没有的话不能发动 -/
+  | tally (n : Nat) (t : Tally) (gain : Bool := false)
   deriving Repr, DecidableEq
 
 /-- 结算时不会让局面「变大」的效果（见 `TurnBound.lean`）：除了把怪兽变回里侧表示（月之书：反转效果又能诱发了）、
@@ -738,6 +767,9 @@ inductive TrigEffect where
   | repos (mine opp : Bool) (p : PosMap)
   /-- 双方丢弃全部手卡，然后各自抽卡（`Effect.handReset`）。变形壶（反转，各自抽 5 张） -/
   | handReset (n : Option Nat)
+  /-- 按张数给与伤害或者回复基本分（`Effect.tally`）。死亡树熊（反转，对方的手卡每张 400）、
+  新空间侠·天空蜂鸟（起动效果，对方的手卡每张回复 500） -/
+  | tally (n : Nat) (t : Tally) (gain : Bool := false)
   deriving Repr, DecidableEq
 
 def TrigEffect.toEffect : TrigEffect → Effect
@@ -754,6 +786,7 @@ def TrigEffect.toEffect : TrigEffect → Effect
   | .positions a b p => .positions a b p
   | .repos a b p => .repos a b p
   | .handReset n => .handReset n
+  | .tally n t g => .tally n t g
 
 /-- 结算时不会让局面「变大」的诱发效果（和 `Effect.safe` 一样）：除了可以从墓地特殊召唤的以外都是。
 不是这样的诱发效果只在通常召唤成功时诱发（`TrigAbility.ok`），起动效果不能是这样的效果（`IgnAbility.ok`） -/

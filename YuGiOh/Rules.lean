@@ -442,6 +442,16 @@ def State.perCount (s : State) (side : Side) (m : Monster) (p : StatPer) : Nat :
     (if p.oppGrave then foe.grave.countP p.f.matches else 0) +
     (if p.myBanished then me.banished.countP p.f.matches else 0)
 
+/-- 「每有 1 张……」给与伤害、回复基本分的张数（`Effect.tally`）：`side` 是发动效果的一方 -/
+def State.tally (s : State) (side : Side) (t : Tally) : Nat :=
+  let field := fun (q : Player) =>
+    q.monsters.countP fun x => (x.faceUp || !t.faceUp) && !(t.noTokens && x.token) && t.f.all (·.matches x.toCard)
+  let me := s.player side
+  let foe := s.player side.other
+  (if t.mine then field me else 0) + (if t.opp then field foe else 0) +
+    (if t.oppSpellTraps then foe.spellTraps.length else 0) + (if t.oppHand then foe.hand.length else 0) +
+    (if t.oppGrave then foe.grave.length else 0) + (if t.oppBanished then foe.banished.length else 0)
+
 /-- 破坏之剑士、机械王这样「每有 1 张……，攻击力上升」的数值（`MonsterSpec.atkPer`）：张数 × 每张上升的数值；
 这只怪兽里侧表示时是 0 -/
 def State.atkPerBonus (s : State) (side : Side) (m : Monster) : Nat :=
@@ -689,6 +699,8 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
   | .draw n, _ => s.modifyPlayer who (·.draw n)
   | .gainLP n, _ => s.modifyPlayer who (·.heal n)
   | .damage a b, _ => (s.modifyPlayer foe (·.damage a)).modifyPlayer who (·.damage b)
+  | .tally n t gain, _ =>
+    if gain then s.modifyPlayer who (·.heal (n * s.tally who t)) else s.modifyPlayer foe (·.damage (n * s.tally who t))
   | .destroyMonsters mine opp f, _ =>
     let s := if mine then s.removeMonsters who (f.matches who who) else s
     if opp then s.removeMonsters foe (f.matches who foe) else s
@@ -1558,6 +1570,7 @@ def State.refFor (s : State) (who : Side) : Effect → Option Target → Option 
   | .draw n, none => if n ≤ (s.player who).deck.length then some none else none
   | .gainLP _, none => some none
   | .damage _ _, none => some none
+  | .tally _ t _, none => if !t.need || 0 < s.tally who t then some none else none
   | .destroyMonsters mine opp f, none =>
     if (mine && (s.player who).monsters.any (f.matches who who)) ||
         (opp && (s.player who.other).monsters.any (f.matches who who.other))

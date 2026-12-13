@@ -1869,6 +1869,8 @@ theorem State.resolveSafe_core (s : State) (who : Side) (e : Effect) (r : Option
     | none => simp only [State.resolve]; core_le
   | draws mine opp gain =>
     cases r <;> simp only [State.resolve] <;> split <;> core_le
+  | tally n t gain =>
+    cases r <;> simp only [State.resolve] <;> split <;> core_le
   | handReset n =>
     cases r <;> simp only [State.resolve] <;>
       exact Nat.le_trans (State.modifyPlayer_core_le _ _ _ (fun p => Player.handReset_weight_le p n))
