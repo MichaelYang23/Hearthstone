@@ -89,6 +89,15 @@ destroy that target.」是 `.destroyCard { monsters := false, faceDown := false 
 记为 `.banishGrave 条件`：卡片除外士的「Once per turn: You can target 1 card in your opponent's Graveyard; banish that target.」是起动效果
 `.trig (.banishGrave { sort := .any })`、`once := true`，D.D.乌鸦的「(Quick Effect): You can discard this card to the GY,
 then target 1 card in your opponent's GY; banish that target.」是没有时点条件的手坑（`Trigger.free`，开放状态下回合玩家也能发动）。
+「Target 1 card you control; destroy it.」（误爆）这样「you control」的对象记为 `FieldFilter` 的 `side := some .mine`：
+误爆是 `.destroyCard { side := some .mine }`。
+回到手卡：「destroy it / that target」换成「return it / that target to the hand」的魔法卡、通常陷阱记为 `.bounce 条件`：
+强制脱出装置的「Target 1 monster on the field; return that target to the hand.」是 `.bounce { spellTraps := false }`
+（回到持有者的手卡，额外卡组的怪兽回到额外卡组，「送去墓地时」的效果不诱发）。能以表侧表示的魔法陷阱卡为对象的
+回到手卡会让「预算」增加，只收录有丢弃手卡的代价的（喧闹的邪恶灵、惊煌甩尾的这一句没有代价，没有收录）。
+束缚的永续陷阱写着「When that monster is destroyed, destroy this card.」（六芒星之咒缚）的记为 `staysOnLeave := true`：
+它的怪兽被除外、回到手卡、被解放、作为素材离场的话，它不连着怪兽留在场上；「When it leaves the field, destroy this card.」
+（暗之咒缚）照样送去墓地。
 开头的「If you control "Dark Magician": 」（自己场上有「黑魔术师」存在的场合才能发动）去掉之后剩下的部分符合模板的话收录，
 记为 `ifControl := some 条件`：引号后面没有「monster」的是卡名（千把刀、黑·魔·导、深红狱防术），有「monster」的是系列
 （我我我电击的「If you control a "Gagaga" monster: 」、地缚旋风、黑·魔·导·爆·裂·破），也可以是种族（难以接受的结果的

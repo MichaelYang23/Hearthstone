@@ -884,36 +884,46 @@ def destroy_all(m: re.Match) -> str:
     return f".destroyMonsters {'true' if m[3] == 'on the field' else 'false'} true {f}"
 
 
-# "target 1 [face-up |Set ]card/monster/Spell/Trap on the field / your opponent controls; destroy it". A monster of
-# either face is `destroyMonster` (as in the older templates); a face-up or Set one, a card and a Spell/Trap limited to
-# a side or a face are `destroyCard` with a `FieldFilter`, which checks the face again at resolution (a Set card
-# flipped face-up in response to Granmarg the Rock Monarch is not destroyed). "; banish it" instead of "; destroy it"
-# is always `destroyCard` with `banish` (Dark Core: "1 face-up monster on the field", the face checked again too).
-DESTROY_WHAT = (r"(face-up |Set )?(card|monster|Spell/Trap(?: Card)?) (on the field|your opponent controls)"
-                r"; (destroy|banish) (?:it|that target)\.")
+# "target 1 [face-up |Set ]card/monster/Spell/Trap on the field / your opponent controls / you control; destroy it".
+# A monster of either face on the field or the opponent's is `destroyMonster` (as in the older templates); a face-up or
+# Set one, a card and a Spell/Trap limited to a side or a face are `destroyCard` with a `FieldFilter`, which checks the
+# face again at resolution (a Set card flipped face-up in response to Granmarg the Rock Monarch is not destroyed).
+# "; banish it" instead of "; destroy it" is always `destroyCard` with `banish` (Dark Core: "1 face-up monster on the
+# field", the face checked again too). "you control" (Oops!: "1 card you control") is `side := some .mine`.
+FIELD_WHAT = r"(face-up |Set )?(card|monster|Spell/Trap(?: Card)?) (on the field|your opponent controls|you control)"
+DESTROY_WHAT = FIELD_WHAT + r"; (destroy|banish) (?:it|that target)\."
+
+
+def field_filter(m_face: str | None, m_noun: str, m_where: str) -> str:
+    """The `FieldFilter` of a target matched with FIELD_WHAT."""
+    face = (m_face or "").strip()
+    fields = []
+    if m_noun == "monster":
+        fields.append("spellTraps := false")
+    if m_noun.startswith("Spell/Trap"):
+        fields.append("monsters := false")
+    if m_where == "your opponent controls":
+        fields.append("side := some .opp")
+    if m_where == "you control":
+        fields.append("side := some .mine")
+    if face:
+        fields.append("faceDown := false" if face == "face-up" else "faceUp := false")
+    return "{ " + ", ".join(fields) + " }" if fields else "{}"
 
 
 def destroy_target(m_face: str | None, m_noun: str, m_where: str, trigger: bool = False, verb: str = "destroy") -> str:
     """The `Effect` (or with `trigger` the `TrigEffect`) of a target matched with DESTROY_WHAT (`verb` is its last
     group: "destroy" or "banish")."""
     opp = m_where == "your opponent controls"
+    mine = m_where == "you control"
     face = (m_face or "").strip()
     banish = verb == "banish"
-    if m_noun == "monster" and not face and not banish:
+    if m_noun == "monster" and not face and not banish and not mine:
         return ".destroyMonster " + lean_filter(None, **({"side": "some .opp"} if opp else {}), faceDown="true")
     spell_trap = m_noun.startswith("Spell/Trap")
-    if spell_trap and not face and not opp and not banish:
+    if spell_trap and not face and not opp and not mine and not banish:
         return ".destroySpellTrap" if trigger else ".removeSpellTrap false"
-    fields = []
-    if m_noun == "monster":
-        fields.append("spellTraps := false")
-    if spell_trap:
-        fields.append("monsters := false")
-    if opp:
-        fields.append("side := some .opp")
-    if face:
-        fields.append("faceDown := false" if face == "face-up" else "faceUp := false")
-    return (".destroyCard { " + ", ".join(fields) + " }" if fields else ".destroyCard {}") + (" true" if banish else "")
+    return ".destroyCard " + field_filter(m_face, m_noun, m_where) + (" true" if banish else "")
 
 
 # The cost is paid before the target is chosen: "Discard 1 card, then target" (Tribute to The Doomed, Raigeki Break),
@@ -929,6 +939,27 @@ def destroy_spell(m: re.Match) -> tuple[str, str | None]:
 
 SPELL_TEMPLATES += [(DESTROY_ALL, destroy_all), (DESTROY_COST + DESTROY_WHAT, destroy_spell)]
 TRAP_TEMPLATES += [(DESTROY_COST + DESTROY_WHAT, lambda m: (".free",) + destroy_spell(m))]
+
+# "target 1 ... on the field / your opponent controls / you control; return it to the hand" (`Effect.bounce`, the same
+# `FieldFilter` as `destroy_target`): Compulsory Evacuation Device ("1 monster on the field"). Returning a face-up
+# Spell/Trap to the hand grows the budget by 30 (see YuGiOh/TurnBound.lean), so a card that can target one must have a
+# discard cost (`CardKind.effect?`); Spiritualism ("1 Spell/Trap your opponent controls") and Vivid Tail ("1 card you
+# control") have none and are left out. Monster effects that return cards to the hand are not modeled (their budget
+# does not fit: Penguin Soldier, Constellar Pleiades), nor are "return all" cards (Giant Trunade, Storming Mirror Force).
+BOUNCE_WHAT = FIELD_WHAT + r"; return (?:it|that target) to the (?:owner's )?hand\."
+
+
+def bounce_spell(m: re.Match) -> tuple[str, str | None]:
+    """The `Effect` and the `Cost` of a spell or trap matched with DESTROY_COST and BOUNCE_WHAT."""
+    face_up_st = m[4] != "monster" and (m[3] or "").strip() != "Set"
+    if face_up_st and not m[1]:
+        raise Unsupported(f"bounce {m[4]} without a discard cost")
+    cost = f".discard {m[1]}" if m[1] else f".payLP {m[2]}" if m[2] else None
+    return ".bounce " + field_filter(m[3], m[4], m[5]), cost
+
+
+SPELL_TEMPLATES += [(DESTROY_COST + BOUNCE_WHAT, bounce_spell)]
+TRAP_TEMPLATES += [(DESTROY_COST + BOUNCE_WHAT, lambda m: (".free",) + bounce_spell(m))]
 
 
 # Effect Monsters whose whole text is one trigger effect (`TrigAbility`). Optional "When ...: You can"
@@ -1241,7 +1272,8 @@ CONTINUOUS_TRAP_TEMPLATES = [
     (r"Activate this card by targeting 1 monster your opponent controls; it cannot attack or change its "
      r"battle position\. When that monster is destroyed, destroy this card\.",
      lambda m: {"trigger": ".free",
-                "effect": f".attach {lean_filter(side='some .opp', faceDown='true')}", "auras": [".bind 0"]}),
+                "effect": f".attach {lean_filter(side='some .opp', faceDown='true')}", "auras": [".bind 0"],
+                "staysOnLeave": True}),
     (r"Activate this card by targeting 1 face-up monster your opponent controls; it loses (\d+) ATK, also "
      r"it cannot attack or change its battle position\. When it leaves the field, destroy this card\.",
      lambda m: {"trigger": ".free", "effect": f".attach {lean_filter(side='some .opp')}",
@@ -1868,7 +1900,7 @@ def render_lean(header: dict, monsters: list, extras: list, spells: list, traps:
                 f"def {ident} : Card :=",
                 f'  {{ name := {json.dumps(zh_name(c), ensure_ascii=False)}, kind := {render(c, r)}{series_field(c)}'
                 + (", once := true" if r["once"] else "") + oath_lean(r["oath"])
-                + cond_lean(r["cond"]) + " }",
+                + cond_lean(r["cond"]) + (", staysOnLeave := true" if r.get("staysOnLeave") else "") + " }",
                 "",
             ]
 

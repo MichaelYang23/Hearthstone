@@ -3331,4 +3331,116 @@ theorem puzzle89_no_chain :
 /-- 先进入战斗阶段的话赢不了 -/
 theorem puzzle89_battle_first : (puzzle89 2900).hasWinAfter [.toBattle] = false := by decide +kernel
 
+/-! # 第三十部分：回到手卡
+
+以场上的卡为对象回到手卡（强制脱出装置）和破坏一样选对象（`State.refFor_bounce_kind`、`State.refFor_bounce_side`）。
+回到手卡的怪兽可以再召唤（这回合还没有通常召唤的话）；额外卡组的怪兽回到额外卡组（`State.bounceMonster_extra`）。
+回到手卡不是送去墓地，「送去墓地时」的效果不诱发（`State.bounceMonster_pending`）。连着它的装备卡送去墓地，
+活死人的呼声、六芒星之咒缚只在它的怪兽被破坏时才破坏，不连着怪兽留在场上（`State.bounceMonster_staysOn`；
+怪兽被解放、作为素材离场时也一样，`State.normalSummon_staysOn`）。「以自己场上 1 张卡为对象」的误爆只能选自己的卡
+（`FieldFilter.side`）。 -/
+
+/-! ## 残局 90：把自己的怪兽弹回来
+
+自己场上有黑魔术师（2500 攻）和紫翠玉龙（4 星，2000 攻；被对手的六芒星之咒缚束缚，不能攻击），盖放着强制脱出装置
+（通常陷阱：以场上 1 只怪兽为对象，回到手卡）。对手场上有精灵剑士（1400 攻），3100 基本分。
+
+用强制脱出装置弹回精灵剑士的话，只有黑魔术师能攻击：2500。弹回自己的紫翠玉龙再通常召唤（这回合还没有通常召唤），
+它就不再被束缚了（六芒星之咒缚只在它被破坏时才破坏，不连着怪兽留在场上）：黑魔术师攻击精灵剑士（1100），
+紫翠玉龙直接攻击（2000），3100。 -/
+
+def puzzle90 (lp : Nat) : State :=
+  State.setup { monsters := [darkMagician.toMonster, { alexandriteDragon.toMonster with id := 1 }],
+                spellTraps := [compulsoryEvacuationDevice.toSet] }
+    { lp, monsters := [celticGuardian.toMonster], spellTraps := [{ faceUp spellbindingCircle with attached := some 1 }] }
+
+/-- 强制脱出装置以紫翠玉龙为对象，再通常召唤它；黑魔术师攻击精灵剑士，紫翠玉龙直接攻击 -/
+theorem puzzle90_line :
+    (puzzle90 3100).isLethal [.activateSet 0 (some (.monster .mine 1)), .pass, .pass, .summon 0 [], .pass, .pass,
+      .toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass,
+      .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle90_wins : (puzzle90 3100).Wins := by decide +kernel
+
+theorem puzzle90_lp3101 : ¬ (puzzle90 3101).Wins := by decide +kernel
+
+/-- 紫翠玉龙回到手卡，六芒星之咒缚不连着怪兽留在对手场上 -/
+theorem puzzle90_stays :
+    ((puzzle90 3100).run [.activateSet 0 (some (.monster .mine 1)), .pass, .pass]).map
+      (fun s => (s.me.hand.map Card.name, s.me.monsters.map Monster.name,
+        s.opp.spellTraps.map fun c => (c.card.name, c.attached))) =
+      some (["紫翠玉龙"], ["黑魔术师"], [("六芒星之咒缚", none)]) := by decide
+
+/-- 被束缚的紫翠玉龙不能攻击 -/
+theorem puzzle90_bound :
+    (((puzzle90 3100).run [.toBattle, .pass, .pass]).bind (·.step (.attack 1 (some 0)))).isNone = true := by decide
+
+/-- 弹回精灵剑士的话最多 2500 -/
+theorem puzzle90_bounce_opp :
+    [2500, 2501].map (fun lp => ((puzzle90 lp).run [.activateSet 0 (some (.monster .opp 0)), .pass, .pass]).map
+      State.hasWin) = [some true, some false] := by decide +kernel
+
+/-! ## 残局 91：在主要阶段逼它发动
+
+自己场上有紫翠玉龙（2000 攻）和精灵剑士（1400 攻），手卡是旋风（速攻魔法：以场上 1 张魔法·陷阱卡为对象破坏）。
+对手场上盖放着强制脱出装置，3400 基本分。
+
+直接进入战斗阶段的话，对手在攻击宣言时弹回攻击的怪兽，战斗阶段不能再召唤它。所以在主要阶段用旋风以强制脱出装置为对象：
+对手不连锁的话强制脱出装置被破坏；连锁的话，回到手卡的怪兽再通常召唤。两只直接攻击，2000 + 1400 = 3400。 -/
+
+def puzzle91 (lp : Nat) : State :=
+  State.setup { hand := [mysticalSpaceTyphoon], monsters := [alexandriteDragon.toMonster, celticGuardian.toMonster] }
+    { lp, spellTraps := [compulsoryEvacuationDevice.toSet] }
+
+/-- 旋风以强制脱出装置为对象，对手连锁弹回紫翠玉龙；再通常召唤紫翠玉龙，两只直接攻击 -/
+theorem puzzle91_line :
+    (puzzle91 3400).isLethal [.activate 0 (some (.spellTrap .opp 0)), .activateSet 0 (some (.monster .mine 0)),
+      .pass, .pass, .summon 0 [], .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle91_wins : (puzzle91 3400).Wins := by decide +kernel
+
+theorem puzzle91_lp3401 : ¬ (puzzle91 3401).Wins := by decide +kernel
+
+/-- 对手不连锁的话强制脱出装置被破坏 -/
+theorem puzzle91_no_chain :
+    ((puzzle91 3400).run [.activate 0 (some (.spellTrap .opp 0)), .pass, .pass]).map
+      (fun s => (s.opp.spellTraps.length, s.opp.grave.map Card.name)) = some (0, ["强制脱出装置"]) := by decide
+
+/-- 对手连锁的话紫翠玉龙回到手卡，这回合还可以通常召唤 -/
+theorem puzzle91_chain :
+    ((puzzle91 3400).run [.activate 0 (some (.spellTrap .opp 0)), .activateSet 0 (some (.monster .mine 0)),
+      .pass, .pass]).map (fun s => (s.me.hand.map Card.name, s.me.monsters.map Monster.name, s.me.normalSummoned)) =
+      some (["紫翠玉龙"], ["精灵剑士"], false) := by decide
+
+/-- 先进入战斗阶段的话赢不了 -/
+theorem puzzle91_battle_first : (puzzle91 3400).hasWinAfter [.toBattle] = false := by decide +kernel
+
+/-! ## 残局 92：最后破坏自己的游击风筝
+
+自己场上有黑魔术师（2500 攻）和游击风筝（1600 攻：从场上送去墓地的场合，给与对方 500 伤害），盖放着误爆
+（通常陷阱：以自己场上 1 张卡为对象破坏）。对手场上有精灵剑士（1400 攻），3200 基本分。
+
+一只攻击精灵剑士、一只直接攻击是 2700（游击风筝攻击精灵剑士的话不会被战斗破坏）。攻击之后用误爆破坏自己的游击风筝，
+它的效果给与 500 伤害：3200。先破坏游击风筝的话少了它的攻击。误爆不能以对手的卡为对象。 -/
+
+def puzzle92 (lp : Nat) : State :=
+  State.setup { monsters := [darkMagician.toMonster, guerillaKite.toMonster], spellTraps := [oops.toSet] }
+    { lp, monsters := [celticGuardian.toMonster] }
+
+/-- 游击风筝攻击精灵剑士，黑魔术师直接攻击，误爆破坏游击风筝 -/
+theorem puzzle92_line :
+    (puzzle92 3200).isLethal [.toBattle, .pass, .pass, .attack 1 (some 0), .pass, .pass, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass, .activateSet 0 (some (.monster .mine 1)), .pass, .pass,
+      .trigger 0 none, .pass, .pass] = true := by decide
+
+theorem puzzle92_wins : (puzzle92 3200).Wins := by decide +kernel
+
+theorem puzzle92_lp3201 : ¬ (puzzle92 3201).Wins := by decide +kernel
+
+/-- 误爆只能以自己的卡为对象 -/
+theorem puzzle92_targets :
+    [((puzzle92 3200).step (.activateSet 0 (some (.monster .opp 0)))).isSome,
+     ((puzzle92 3200).step (.activateSet 0 (some (.monster .mine 0)))).isSome] = [false, true] := by decide
+
 end YuGiOh.Puzzles

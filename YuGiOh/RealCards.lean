@@ -16,7 +16,7 @@ import YuGiOh.Basic
 * 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：8 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
 * 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：72 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
 * 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：126 张（通常、速攻、永续、装备、场地魔法）；
-* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：27 张（通常、反击、永续陷阱）。
+* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：29 张（通常、反击、永续陷阱）。
 
 手坑、诱发效果、起动效果、诱发即时效果、魔法和陷阱要求英文效果文本**整段**符合一个模板（比如「Draw 2 cards.」）。
 每张卡的标识符由英文名转成驼峰式，`name` 字段是中文名。完整的统计见 `data/yugioh/COVERAGE.md`。
@@ -5410,6 +5410,14 @@ Activate this card by targeting 1 monster in your GY; Special Summon that target
 def callOfTheHaunted : Card :=
   { name := "活死人的呼声", kind := .trap .continuous .free (.reborn true), series := ["Call of the Haunted"] }
 
+/-- 强制脱出装置（Compulsory Evacuation Device）· 通常陷阱 · 密码 94192409
+
+①：以场上1只怪兽为对象才能发动。那只怪兽回到手卡。
+
+Target 1 monster on the field; return that target to the hand. -/
+def compulsoryEvacuationDevice : Card :=
+  { name := "强制脱出装置", kind := .trap .normal .free (.bounce { spellTraps := false }) }
+
 /-- 魔宫的贿赂（Dark Bribe）· 反击陷阱 · 密码 77538567
 
 ①：对方把魔法·陷阱卡发动时才能发动。那个发动无效并破坏。对方抽1张。
@@ -5489,6 +5497,14 @@ def mirrorForce : Card :=
 When an opponent's monster declares an attack: Target the attacking monster; negate the attack, then end the Battle Phase. -/
 def negateAttack : Card :=
   { name := "攻击无力化", kind := .trap .counter (.attack false) (.negateAttack true .none) }
+
+/-- 误爆（Oops!）· 通常陷阱 · 密码 55573346
+
+①：以自己场上1张卡为对象才能发动。那张卡破坏。
+
+Target 1 card you control; destroy it. -/
+def oops : Card :=
+  { name := "误爆", kind := .trap .normal .free (.destroyCard { side := some .mine }) }
 
 /-- 叠返（Pulling the Rug）· 反击陷阱 · 密码 34717238
 
@@ -5570,7 +5586,7 @@ def shadowSpell : Card :=
 
 Activate this card by targeting 1 monster your opponent controls; it cannot attack or change its battle position. When that monster is destroyed, destroy this card. -/
 def spellbindingCircle : Card :=
-  { name := "六芒星之咒缚", kind := .trap .continuous .free (.attach { side := some .opp, faceDown := true }) (auras := [.bind 0]) }
+  { name := "六芒星之咒缚", kind := .trap .continuous .free (.attach { side := some .opp, faceDown := true }) (auras := [.bind 0]), staysOnLeave := true }
 
 /-- 星尘的残光（Stardust Flash）· 通常陷阱 · 密码 27196937
 
@@ -6645,6 +6661,7 @@ def spells : List Card := [
 /-- 这个文件里的全部陷阱卡 -/
 def traps : List Card := [
   callOfTheHaunted,
+  compulsoryEvacuationDevice,
   darkBribe,
   darkMirrorForce,
   dimensionalPrison,
@@ -6655,6 +6672,7 @@ def traps : List Card := [
   magicJammer,
   mirrorForce,
   negateAttack,
+  oops,
   pullingTheRug,
   raigekiBreak,
   recallCard,
