@@ -1016,6 +1016,84 @@ def pump_spell(m: re.Match) -> tuple[str, str | None]:
 SPELL_TEMPLATES += [(PUMP, pump_spell)]
 TRAP_TEMPLATES += [(PUMP, lambda m: (".free",) + pump_spell(m))]
 
+# Counter Traps that negate a Summon ("When a monster(s) would be Summoned: ... negate the Summon, and if you do,
+# destroy that monster(s)."; `Trigger.summoning`, `Effect.negateSummon`). The model opens the window at the moment of
+# the Summon (`Event.summoning`) only when the opponent has such a card Set (`State.negatable`), and only for chain
+# link 1 (ygopro's `aux.NegateSummonCondition`). "OR a Spell/Trap Card is activated" and the like are the other
+# timing of Solemn Judgment, Solemn Warning, Solemn Strike, ... (`SumWhen.alt`), handled like
+# `Effect.negateActivation false`. A condition on the activating player's field in the middle of the timing ("...,
+# while you control an "X-Saber" monster:", Saber Hole) is handled in `classify_trap`; Champion's Vigilance ("a Level
+# 7 or higher Normal Monster") is left out.
+SUM_KINDS = {"Summoned": {}, "Normal or Special Summoned": {"flip": "false"},
+             "Special Summoned": {"normal": "false", "flip": "false"}}
+SUM_ALT = {"a Spell/Trap Card is activated": ".spellTrap", "a monster effect is activated": ".monster",
+           "when a Spell/Trap Card, or monster effect, is activated that includes an effect that Special Summons "
+           "a monster(s)": ".summons"}
+SUM_COST = r"(Pay half your LP|Pay (\d+) LP|Tribute 1 (.+?)|Discard 1 (.+?))"
+NEG_TRIBUTE = rf'(?:"([^"]+)" )?(?:({ATTR_RE}) )?(?:({RACE_RE})(?:-Type)? )?monster'
+
+
+def sum_when(kinds: dict[str, str], **extra: str) -> str:
+    """A `SumWhen`: the kinds of Summon (`SUM_KINDS`) and the other fields that are not the default."""
+    fields = [f"{k} := {v}" for k, v in {**kinds, **extra}.items()]
+    return "{ " + ", ".join(fields) + " }" if fields else "{}"
+
+
+def sum_cost(m: re.Match, i: int) -> str | None:
+    """The `Cost` matched with SUM_COST starting at group `i` (None: no cost)."""
+    if not m[i]:
+        return None
+    if m[i] == "Pay half your LP":
+        return ".halfLP"
+    if m[i + 1]:
+        return f".payLP {m[i + 1]}"
+    if m[i + 2]:
+        t = re.fullmatch(NEG_TRIBUTE, m[i + 2])
+        if not t:
+            raise Unsupported(f"tribute {m[i + 2]}")
+        fields = ([f"races := [.{RACE_LEAN[t[3]]}]"] if t[3] else []) + \
+            ([f"attrs := [.{ATTR_LEAN[t[2]]}]"] if t[2] else [])
+        if t[1]:
+            if t[1] not in SERIES:
+                raise Unsupported(t[1])
+            fields.append(f"series := some {json.dumps(t[1], ensure_ascii=False)}")
+        # "Tribute 1 monster" can Tribute a face-down one (ygopro's `CheckReleaseGroup`)
+        return ".tribute 1 { " + ", ".join(fields + ["faceDown := true"]) + " }"
+    who = m[i + 3].removesuffix(" monster")
+    return f".discard 1 {strict_filter(who)}"
+
+
+def negate_summon(m: re.Match) -> tuple[str, ...]:
+    """Trigger, Effect and Cost of a Counter Trap matched with NEGATE_SUMMON."""
+    kinds = SUM_KINDS[m[2]]
+    extra = {"alt": SUM_ALT[m[3]]} if m[3] else {}
+    trig = f"(.summoning {sum_when(kinds, **extra)})"
+    cost = sum_cost(m, 4)
+    return (trig, ".negateSummon {} .destroy") + ((cost,) if cost else ())
+
+
+NEGATE_SUMMON = (r"When a monster(\(s\))? would be (Summoned|Normal or Special Summoned|Special Summoned)"
+                 r"(?:,? (?:OR|or) (" + "|".join(re.escape(a) for a in SUM_ALT) + r"))?: (?:" + SUM_COST +
+                 r"; n|N)egate the Summon(?: or activation)?, and if you do, destroy (?:that monster\(s\)|that card|it)"
+                 r"\.")
+TRAP_TEMPLATES += [
+    (NEGATE_SUMMON, negate_summon),
+    (r"When your opponent would Special Summon exactly 1 monster: Negate the Special Summon, and if you do, "
+     r"destroy it\.",
+     lambda m: (f"(.summoning {sum_when(SUM_KINDS['Special Summoned'], opp='true', single='true')})",
+                ".negateSummon {} .destroy")),
+    (r"When your opponent would (Summon|Normal or Special Summon) a monster\(s\): " + SUM_COST +
+     r"; negate the Summon, and if you do, destroy that monster\(s\)\.",
+     lambda m: (f"(.summoning {sum_when(SUM_KINDS[m[1] + 'ed'], opp='true')})", ".negateSummon {} .destroy") +
+     ((sum_cost(m, 2),) if m[2] else ())),
+    (rf"When a ({ATTR_RE}) or ({ATTR_RE}) monster\(s\) would be Summoned: " + SUM_COST +
+     r"; negate the Summon of the \1 and \2 monster\(s\), and if you do, banish it\.",
+     lambda m: ("(.summoning {})", f".negateSummon {{ attrs := [.{ATTR_LEAN[m[1]]}, .{ATTR_LEAN[m[2]]}] }} .banish") +
+     ((sum_cost(m, 3),) if m[3] else ())),
+    (r"Negate the Normal Summon or Flip Summon of a monster and return it to its owner's hand\.",
+     lambda m: (f"(.summoning {sum_when({'special': 'false'})})", ".negateSummon {} .hand")),
+]
+
 # "Discard 1 Level 8 monster; draw 2 cards." and "Send 1 card from your hand to the GY; add ...": a cost from the hand
 # (`Cost.discard` with a `CardFilter`; sending a card from the hand to the GY is handled like a discard) in front of an
 # effect that a spell without a cost can have (the rest of the text, matched with the templates above). Trade-In
@@ -1490,9 +1568,26 @@ TRIGGER_ZH = {
 }
 
 
+SUM_ALT_ZH = {"spellTrap": "，或者魔法、陷阱卡发动时", "monster": "，或者怪兽的效果发动时",
+             "summons": "，或者包含特殊召唤怪兽效果的魔法、陷阱卡、怪兽的效果发动时"}
+
+
+def summoning_zh(t: str) -> str | None:
+    """The Chinese description of a `.summoning` trigger (`SumWhen`)."""
+    m = re.fullmatch(r"\(\.summoning \{(.*)\}\)", t)
+    if not m:
+        return None
+    w = dict(f.strip().split(" := ") for f in m[1].split(",") if f.strip())
+    kinds = [zh for k, zh in (("normal", "通常召唤"), ("flip", "反转召唤"), ("special", "特殊召唤"))
+             if w.get(k, "true") == "true"]
+    who = "对方" if w.get("opp") == "true" else "自己或对方"
+    many = "只把 1 只怪兽" if w.get("single") == "true" else "把怪兽"
+    return f"{who}{many}{'、'.join(kinds)}之际{SUM_ALT_ZH.get(w.get('alt', '.none').lstrip('.'), '')}"
+
+
 def trigger_zh(t: str) -> str:
     m = re.fullmatch(r"\(\.summon (\d+)\)", t)
-    return f"对方通常召唤、反转召唤攻击力 {m[1]} 以上的怪兽时" if m else TRIGGER_ZH[t]
+    return f"对方通常召唤、反转召唤攻击力 {m[1]} 以上的怪兽时" if m else summoning_zh(t) or TRIGGER_ZH[t]
 
 ATTRIBUTE_ZH = {"DARK": "暗", "EARTH": "地", "LIGHT": "光", "WATER": "水", "WIND": "风",
                 "FIRE": "炎", "DIVINE": "神"}
@@ -2131,6 +2226,18 @@ def classify_trap(c: dict) -> dict | None:
         rest, cond = cond_of(text)
         s = match_template(SPELL_TEMPLATES, rest)
         r = (".free",) + as_tuple(s) if s is not None and not isinstance(s, dict) else None
+    if r is None and c["property"] == "Counter":
+        # "When a monster(s) would be Summoned, while you control an "X-Saber" monster: ...": the condition on the
+        # activating player's field (`Card.ifControl`, as in CONTROL_RE) in the middle of the timing. Saber Hole.
+        m = re.match(r"(When [^,:]+), while (you control [^:]+): ", text)
+        cm = re.match(CONTROL_RE, f"If {m[2]}: ") if m else None
+        if cm:
+            try:
+                cond = control_cond(cm)
+            except Unsupported:
+                cond = ""
+            r = match_template(templates["Counter"], f"{m[1]}: {text[m.end():]}") if cond else None
+            r = None if isinstance(r, dict) else r
     if r is None:
         return None
     if isinstance(r, dict):
@@ -2539,13 +2646,13 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
         "## 还没有覆盖的卡，缺的是什么",
         "",
         "这一阶段建模了回合玩家的一个回合，对手可以用陷阱卡、速攻魔法和手坑响应，双方的怪兽可以有诱发效果、"
-        "从场上发动的诱发即时效果，回合玩家的怪兽可以有起动效果；"
+        "从场上发动的诱发即时效果，回合玩家的怪兽可以有起动效果，对手可以在回合玩家召唤怪兽之际把召唤无效；"
         "留在场上的魔法陷阱卡的持续效果只建模了攻击力 / 守备力的修正、不能攻击和束缚。"
         "下面这些机制加进模型之后，可以覆盖更多的卡：",
         "",
     ]
     out += table(("缺少的机制", "涉及的卡"), [
-        ("其他通常魔法、速攻魔法、通常陷阱、反击陷阱的效果（无效召唤、回到手卡、其他代价……）",
+        ("其他通常魔法、速攻魔法、通常陷阱、反击陷阱的效果（召唤无效的其他写法、回到手卡、其他代价……）",
          f'{sum(kinds[k] for k in ("Normal Spell", "Quick-Play Spell", "Normal Trap", "Counter Trap")) - n_once} 张'),
         ("留在场上的卡的其他持续效果（永续、装备、场地魔法，永续陷阱）",
          f'{sum(kinds[k] for k in PERSISTENT_KINDS) - (len(spells) + len(traps) - n_once - n_ritual)} 张'),

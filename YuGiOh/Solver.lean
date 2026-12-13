@@ -669,6 +669,7 @@ theorem Card.mem_discards {c : Card} {p : Player} {d : List Nat} {n m : Nat}
     simp only [Cost.ok, Bool.and_eq_true, List.isEmpty_iff]
     rintro ⟨rfl, -⟩
     simp
+  | halfLP => simp [Cost.ok]
   | discard k f | banish k f =>
     simp only [Cost.ok, Bool.and_eq_true, beq_iff_eq]
     rintro ⟨⟨⟨hinc, rfl⟩, hall⟩, -⟩

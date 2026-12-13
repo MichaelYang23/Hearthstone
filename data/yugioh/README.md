@@ -57,6 +57,16 @@ It gains 300 ATK/DEF.」「All EARTH monsters on the field gain 500 ATK and lose
 也是怪兽效果的发动无效；天罚（「When a monster effect is activated: Discard 1 card; negate the activation, and if you do, destroy that monster.」）、
 魔法干扰阵（「When a Spell Card is activated: Discard 1 card; …」）的代价是丢弃 1 张手卡，记为 `cost := .discard 1`；
 叠返（「When a monster effect is activated that activates when a monster is Normal Summoned: …」）的时点是 `.summonEffect`。
+召唤无效的反击陷阱（神之宣告的「When a monster(s) would be Summoned, OR a Spell/Trap Card is activated: Pay half your LP;
+negate the Summon or activation, and if you do, destroy that card.」、升天之角笛的「When a monster(s) would be Summoned: Tribute 1 monster;
+negate the Summon, and if you do, destroy that monster(s).」）的时点是 `.summoning w`：`w` 记着能无效哪几种召唤
+（「Summoned」是通常召唤、反转召唤、特殊召唤，「Normal or Special Summoned」没有反转召唤，「Special Summoned」只有特殊召唤）、
+是不是只能无效对手的（「When your opponent would …」）、是不是只能无效 1 只的（升天之黑角笛「exactly 1 monster」）、
+另外还能无效什么的发动（「OR a Spell/Trap Card is activated」「OR a monster effect is activated」，神之警告的
+「that includes an effect that Special Summons a monster(s)」）；效果是 `.negateSummon f fate`（混沌落穴只无效光·暗属性的、
+除外，反冲回到手卡）；代价是支付基本分（「Pay half your LP」记为 `.halfLP`）、解放 1 只怪兽（「Tribute 1 Psychic-Type monster」：
+里侧表示的也可以）或者丢弃 1 张手卡。剑之落穴的「…, while you control an "X-Saber" monster:」是发动条件
+（和魔弹-亡命之徒一样记为 `ifControl`）。
 检索和特殊召唤的通常魔法、速攻魔法只收录整段是一句的（增援的「Add 1 Level 4 or lower Warrior monster from your Deck to your hand.」、
 星球改造的「Add 1 Field Spell from your Deck to your hand.」、古之规则的「Special Summon 1 Level 5 or higher Normal Monster from your hand.」、
 光子引导的「… from your hand in face-up Attack Position.」），条件是「Normal Monster」的记为 `normal := true`，

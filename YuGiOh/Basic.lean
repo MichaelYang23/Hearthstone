@@ -199,13 +199,14 @@
   「表侧表示在场上只能使用 1 次」（雷魔神-桑迦）当作「1 回合 1 次」处理（只建模一个回合，它离场或者变成里侧表示
   之后再回来是一张新的卡，两者一样）；一只怪兽最多一个诱发即时效果，和起动效果共用「1 回合 1 次」的记录。
 * 额外卡组：连接标记只用来决定连接怪兽能放在哪一格（没有「互相连接」「连接状态」的效果，也没有额外连接）。
-  死者苏生特殊召唤连接怪兽时，放在第几格在发动时就选好。额外卡组的怪兽在墓地里的话当作是正规召唤过的（可以被死者苏生特殊召唤）。
+  死者苏生特殊召唤连接怪兽时，放在第几格在发动时就选好。额外卡组的怪兽和仪式怪兽一样，正规召唤过（`Card.proper`）才能被
+  死者苏生这样的效果特殊召唤：从场上送去墓地、除外的算正规召唤过，召唤被无效的不算（见下面的仪式召唤）。
   取除超量素材只作为发动的代价（不收录「取除对方的超量素材」「取除 1 个以上」、看超量素材数量的效果）；
   也不收录代替融合素材、用墓地的怪兽作为素材的融合魔法；瞬间融合「结束阶段破坏」的部分在建模的回合之外。
   连接怪兽的守备力当作 0（它们不会守备表示，用不到）。残局不把额外卡组的怪兽放进卡组和手卡
   （通常召唤和从卡组、手卡特殊召唤的效果不检查这一点）。
 * 仪式召唤：只收录从手卡仪式召唤 1 只的仪式魔法（不收录从墓地、卡组仪式召唤，用墓地的怪兽作为素材，
-  仪式召唤多只的），仪式怪兽放在主要怪兽区（不能放在额外怪兽区）。残局开始时墓地、除外状态的仪式怪兽默认没有正规召唤过
+  仪式召唤多只的），仪式怪兽放在主要怪兽区（不能放在额外怪兽区）。残局开始时墓地、除外状态的仪式怪兽（额外卡组的怪兽也一样）默认没有正规召唤过
   （`Card.proper` 默认是 `false`），要写成 `{ c with proper := true }`；手卡、卡组里的卡不要这样写（模型里回到手卡、
   卡组的卡都会清掉这个标记）。
 * 灵摆：不收录灵摆效果。魔法与陷阱区不分哪两格是灵摆区（相当于别的魔法陷阱卡总是放在中间的三格）；
@@ -385,6 +386,29 @@ structure Oath where
 /-- 有限制（不是什么都不限制的誓约） -/
 def Oath.any (o : Oath) : Bool := o.noSpecial || o.noBattle || o.noNormal || o.noSummon
 
+/-- 召唤无效的卡另外还能无效什么的发动（`SumWhen.alt`） -/
+inductive NegAlt where
+  /-- 只能无效召唤。升天之角笛、黑角笛、混沌落穴 -/
+  | none
+  /-- 魔法·陷阱卡的发动（哪一方的都可以）。神之宣告、布朗宁力、花粉症 -/
+  | spellTrap
+  /-- 怪兽的效果的发动。神之通告 -/
+  | monster
+  /-- 包含特殊召唤怪兽效果的魔法·陷阱卡、怪兽的效果的发动（`Effect.spSummons`）。神之警告 -/
+  | summons
+  deriving Repr, DecidableEq
+
+/-- 「怪兽召唤之际」的时点（`Trigger.summoning`）：哪几种召唤（`SumKind`）可以无效，`opp` 为真时只限对方的召唤，
+`single` 为真时只限正好 1 只怪兽的召唤（黑角笛），`alt` 是另外还能无效的发动（神之宣告：魔法·陷阱卡的发动） -/
+structure SumWhen where
+  normal : Bool := true
+  flip : Bool := true
+  special : Bool := true
+  opp : Bool := false
+  single : Bool := false
+  alt : NegAlt := .none
+  deriving Repr, DecidableEq
+
 /-- 卡的效果什么时候能发动（「对方」都是相对于发动的一方） -/
 inductive Trigger where
   /-- 没有条件：伤害步骤以外，有优先权的任何时候。通常陷阱、速攻魔法 -/
@@ -409,6 +433,9 @@ inductive Trigger where
   | spellActivated
   /-- 通常召唤成功时诱发的怪兽效果发动时。叠返 -/
   | summonEffect
+  /-- 怪兽召唤之际（召唤之际的窗口 `Event.summoning`，只能作为连锁的第 1 环发动），
+  或者 `w.alt` 的卡、效果发动时（`SumWhen`）。神之宣告、升天之角笛、黑角笛、神之警告 -/
+  | summoning (w : SumWhen)
   deriving Repr, DecidableEq
 
 /-- 攻击被无效之后的附加效果 -/
@@ -477,6 +504,13 @@ structure Pump where
   dfn : Bool := false
   deriving Repr, DecidableEq
 
+/-- 召唤被无效的怪兽怎么处理（`Effect.negateSummon`） -/
+inductive Fate where
+  | destroy
+  | banish
+  | hand
+  deriving Repr, DecidableEq
+
 /--
 卡的效果：一个很小的领域专用语言。和炉石那边一样，效果是**数据**，
 它的含义只由 `Rules.lean` 里的 `State.resolve` 给出。「自己」「对方」都是相对于发动效果的一方。
@@ -528,6 +562,12 @@ inductive Effect where
   /-- 连锁上前一环的发动无效并破坏（`bribe` 为真时，发动它的一方抽 1 张，所以它的卡组要有卡才能发动）：魔法陷阱卡的话破坏那张卡，
   怪兽的效果的话破坏那只怪兽（还表侧表示在场上的话）。盗贼的七道具、魔宫的贿赂、死灵骑士、无偿交换 -/
   | negateActivation (bribe : Bool)
+  /-- 召唤之际（`Event.summoning`）：那次召唤的满足 `f` 的怪兽召唤无效，然后破坏（`fate`）。破坏的怪兽不是从场上
+  送去墓地（还没有召唤成功）：「从场上离开时」「送去墓地时」的效果不诱发，灵摆怪兽也送去墓地，不算正规召唤过
+  （`Card.proper`）；反转召唤被无效的怪兽本来就在场上，和别的效果破坏一样。时点是 `alt` 的发动时（`SumWhen.alt`）
+  的话，和 `negateActivation false` 一样：那个发动无效并破坏。
+  神之宣告、升天之角笛、升天之黑角笛（破坏），混沌落穴（光·暗属性，除外），反冲（回到手卡） -/
+  | negateSummon (f : MonsterFilter) (fate : Fate)
   /-- 发动时没有效果，只是把卡放到场上（场地魔法、永续魔法、永续陷阱） -/
   | nothing
   /-- 以满足 `f` 的 1 只怪兽为对象：结算时这张卡留在场上，作用于这只怪兽。装备魔法、六芒星之咒缚 -/
@@ -593,10 +633,11 @@ inductive Effect where
 /-- 结算时不会让局面「变大」的效果（见 `TurnBound.lean`）：除了把怪兽变回里侧表示（月之书：反转效果又能诱发了）、
 特殊召唤衍生物、
 从墓地特殊召唤（死者苏生，可以从墓地特殊召唤的 `summonCard`）、从墓地加入手卡（可以从墓地检索的 `search`、以墓地的卡为对象的 `recover`）
-和让怪兽或表侧表示的卡回到手卡（`bounce`：盖放的魔法陷阱卡回到手卡不变大）以外都是。
+和让怪兽或表侧表示的卡回到手卡（`bounce`：盖放的魔法陷阱卡回到手卡不变大；`negateSummon _ .hand`：召唤被无效的怪兽回到手卡）
+以外都是。
 怪兽的诱发即时效果、起动效果只能是这样的效果 -/
 def Effect.safe : Effect → Bool
-  | .toFaceDown | .reborn _ _ | .recover _ => false
+  | .toFaceDown | .reborn _ _ | .recover _ | .negateSummon _ .hand => false
   | .summonCard src _ _ => !src.fromGrave
   | .search _ _ g => !g
   | .bounce f => !f.monsters && !f.faceUp
@@ -611,6 +652,12 @@ def Effect.growth (e : Effect) : Nat :=
   | .recover f => if f.sort == .monster then 26 else 30
   | .bounce f => if !f.monsters && !f.faceUp then 0 else if f.spellTraps && f.faceUp then 30 else 26
   | _ => 26 * (!e.safe).toNat
+
+/-- 包含特殊召唤怪兽的效果（神之警告能无效这样的发动，`NegAlt.summons`）：死者苏生、从手卡·卡组·墓地特殊召唤、
+融合召唤、仪式召唤、特殊召唤衍生物 -/
+def Effect.spSummons : Effect → Bool
+  | .reborn .. | .summonCard .. | .fusion .. | .ritual .. | .tokens .. => true
+  | _ => false
 
 /-- 怪兽的诱发效果什么时候诱发 -/
 inductive TrigWhen where
@@ -744,6 +791,8 @@ inductive Cost where
   | none
   /-- 支付 `n` 基本分。盗贼的七道具 -/
   | payLP (n : Nat)
+  /-- 支付基本分的一半（小数舍去）。神之宣告 -/
+  | halfLP
   /-- 丢弃 `n` 张满足 `f` 的手卡（丢弃哪几张由发动的一方选，见 `Action.activate`）。天罚、魔法干扰阵（1 张）、
   魔法石采掘（2 张）、魔法再生（2 张魔法卡：「从手卡送去墓地」和丢弃一样处理，这一阶段没有「被丢弃时」的效果） -/
   | discard (n : Nat) (f : CardFilter := { sort := .any })
@@ -1128,6 +1177,34 @@ structure Attack where
   zeroAtk : Option Nat := none
   deriving Repr, DecidableEq
 
+/-- 诱发了、还没有发动的效果 -/
+structure Pend where
+  /-- 发动的一方 -/
+  who : Side
+  /-- 这个效果的怪兽的卡名 -/
+  name : String
+  effect : TrigEffect
+  /-- 选发效果 -/
+  optional : Bool
+  /-- 1 回合只能使用 1 次（见 `TrigAbility.once`） -/
+  once : Bool := false
+  /-- 「……时，可以……」，会错过时点（见 `TrigAbility.canMiss`） -/
+  canMiss : Bool := false
+  /-- 在场上发动的效果（反转效果、召唤成功时的效果）：这只怪兽的编号；离场时诱发、在墓地里发动的效果是 `none` -/
+  mon : Option Nat := none
+  /-- 通常召唤成功时诱发的效果（叠返只能无效这种效果） -/
+  onSummon : Bool := false
+  deriving Repr, DecidableEq
+
+/-- 召唤之际（`Event.summoning`）是哪一种召唤：通常召唤（上级召唤），反转召唤，规则上的特殊召唤
+（同调、超量、连接、灵摆召唤，召唤规则的特殊召唤；`sps` 是各只怪兽召唤成功时要记下的特殊召唤，`Player.specials`）。
+效果的特殊召唤（死者苏生、融合、仪式召唤）不能被无效召唤（无效的是效果的发动） -/
+inductive SumKind where
+  | normal
+  | flip
+  | special (sps : List Special)
+  deriving Repr, DecidableEq
+
 /-- 打开响应窗口的事件 -/
 inductive Event where
   /-- 开放状态下发动了一张卡 -/
@@ -1145,6 +1222,10 @@ inductive Event where
   /-- 怪兽的效果诱发了：先发动（或者不发动）这些效果，组成连锁，然后才能响应。
   `damageStep` 为真时是在伤害步骤里，不能连锁伤害步骤里不能发动的卡 -/
   | trigger (damageStep : Bool)
+  /-- 召唤之际：编号在 `ids` 里的怪兽要召唤（已经放在场上了，还没有召唤成功），对方可以无效这次召唤
+  （神之宣告、升天之角笛……，`Trigger.summoning`）。`later` 是解放的怪兽、作为素材的怪兽诱发的效果，
+  `fires` 是召唤成功时诱发的效果：召唤成功（或者被无效）之后才处理（`State.finishSummon`） -/
+  | summoning (ids : List Nat) (kind : SumKind) (later fires : List Pend)
   deriving Repr, DecidableEq
 
 /-- 连锁上记住的对象：场上的卡用编号，墓地的卡用位置和卡本身，
@@ -1180,25 +1261,6 @@ inductive Ability where
   | quick
   /-- 召唤规则的特殊召唤（`Proc.once`：「这个方法的特殊召唤 1 回合只能有 1 次」） -/
   | proc
-  deriving Repr, DecidableEq
-
-/-- 诱发了、还没有发动的效果 -/
-structure Pend where
-  /-- 发动的一方 -/
-  who : Side
-  /-- 这个效果的怪兽的卡名 -/
-  name : String
-  effect : TrigEffect
-  /-- 选发效果 -/
-  optional : Bool
-  /-- 1 回合只能使用 1 次（见 `TrigAbility.once`） -/
-  once : Bool := false
-  /-- 「……时，可以……」，会错过时点（见 `TrigAbility.canMiss`） -/
-  canMiss : Bool := false
-  /-- 在场上发动的效果（反转效果、召唤成功时的效果）：这只怪兽的编号；离场时诱发、在墓地里发动的效果是 `none` -/
-  mon : Option Nat := none
-  /-- 通常召唤成功时诱发的效果（叠返只能无效这种效果） -/
-  onSummon : Bool := false
   deriving Repr, DecidableEq
 
 /-- 连锁上的一环 -/
@@ -1478,10 +1540,11 @@ def Card.isRitual (c : Card) : Bool :=
   | .monster spec => spec.ritual
   | _ => false
 
-/-- 可以用效果特殊召唤的怪兽卡：不是「不能特殊召唤」的；仪式怪兽只有正规召唤过的（`Card.proper`）才行 -/
+/-- 可以用效果特殊召唤的怪兽卡：不是「不能特殊召唤」的；仪式怪兽和额外卡组的怪兽（融合、同调、超量、连接怪兽）
+只有正规召唤过的（`Card.proper`）才行（ygopro 的 `EFFECT_REVIVE_LIMIT`：召唤被无效的同调怪兽不能用死者苏生特殊召唤） -/
 def Card.canSpecial (c : Card) : Bool :=
   match c.kind with
-  | .monster spec => !spec.noSpecial && (!spec.ritual || c.proper)
+  | .monster spec => !spec.noSpecial && (!(spec.ritual || spec.extra.isSome) || c.proper)
   | _ => false
 
 /-- 有等级的怪兽：超量怪兽有阶级、连接怪兽有连接标记，都没有等级（`level` 是 0）。

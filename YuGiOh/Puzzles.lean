@@ -4341,4 +4341,119 @@ theorem puzzle116_rules :
       (fun s => (s.me.monsters.map Monster.name, s.me.hand.map fun c => (c.name, c.proper))) =
       some (["电子龙"], [("混沌战士", false)]) := by decide
 
+/-! # 第三十七部分：召唤无效
+
+对手盖放的反击陷阱可以在回合玩家召唤怪兽之际（召唤之际的窗口 `Event.summoning`）把召唤无效
+（时点 `Trigger.summoning`，效果 `.negateSummon f fate`）：通常召唤（上级召唤）、反转召唤和规则上的特殊召唤
+（额外卡组的怪兽、诡术师这样的召唤手续、灵摆召唤）可以；死者苏生这样用效果的特殊召唤不行。召唤之际只能发动这样的卡，
+而且只能作为连锁的第 1 环（ygopro 的 `aux.NegateSummonCondition`）。模型只在对手盖放着这样的卡的时候打开召唤之际的窗口，
+只有对手可以发动（回合玩家不会无效自己的召唤），对手放弃的话召唤成功，和以前一样。
+
+召唤被无效的怪兽没有召唤成功：
+
+* 破坏（送去墓地）、除外，或者回到手卡（反冲）；不算正规召唤过（`Card.proper`），额外卡组的怪兽和仪式怪兽不能用
+  死者苏生这样的效果复活；不算从场上离开（「从场上送去墓地时」的效果不诱发），灵摆怪兽送去墓地而不是额外卡组，
+  超量素材送去墓地；反转召唤被无效的怪兽本来就在场上，和别的效果破坏一样；
+* 通常召唤照样用掉了；「1 回合 1 次」的召唤手续还可以再用；这回合不算召唤过、特殊召唤过；
+* 召唤成功时诱发的效果不发动，作为解放、素材的怪兽诱发的效果照样发动。
+
+神之宣告、神之警告、神之通告这样的卡也可以在（某些）卡的效果发动时发动（`SumWhen.alt`），和魔宫的贿赂一样，
+那个发动无效并破坏。 -/
+
+/-! ## 残局 117：诡术师和基因狼人
+
+手卡是诡术师（风属性 5 星，2000 攻。丢弃 1 张手卡，可以从手卡特殊召唤）、基因狼人（地属性 4 星，2000 攻）和
+豌豆战士。双方场上都没有怪兽，对手盖放着 1 张反击陷阱。
+
+丢弃豌豆战士特殊召唤诡术师，再通常召唤基因狼人：4000。对手盖放的是
+
+* 反冲（通常召唤·反转召唤无效，回到手卡）：基因狼人的通常召唤被无效、回到手卡，这回合不能再通常召唤，
+  只有诡术师的 2000；先通常召唤基因狼人也一样；
+* 升天之黑角笛（对方只把 1 只怪兽特殊召唤之际）：诡术师被无效、破坏，只有基因狼人的 2000；
+* 神之通告（特殊召唤，支付 1500 基本分）：无效诡术师的话对手的基本分少 1500，3500 以下还能赢；
+* 神之宣告（支付一半基本分）：无效哪一只，剩下的 2000 都要打掉对手剩下的一半：4000，和没有陷阱一样；
+* 混沌落穴（光·暗属性）：哪一只都无效不了；升天之角笛（解放自己的 1 只怪兽）：对手场上没有怪兽，发动不了：都是 4000。 -/
+
+def puzzle117 (trap : Card) (lp : Nat) : State :=
+  State.setup { hand := [theTricky, geneWarpedWarwolf, beanSoldier] } { lp, spellTraps := [trap.toSet] }
+
+/-- 丢弃豌豆战士（诡术师离开手卡之后是第 1 张）特殊召唤诡术师，反冲无效不了特殊召唤；通常召唤基因狼人，
+对手发动反冲，基因狼人回到手卡；诡术师直接攻击 -/
+theorem puzzle117_line :
+    (puzzle117 forcedBack 2000).isLethal [.proc 0 false [1], .pass, .pass, .summon 0 [], .activateSet 0 none [],
+      .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle117_wins : (puzzle117 forcedBack 2000).Wins := by decide +kernel
+
+theorem puzzle117_lp2001 : ¬ (puzzle117 forcedBack 2001).Wins := by decide +kernel
+
+/-- 换成升天之黑角笛是 2000，神之通告是 3500 -/
+theorem puzzle117_horn_strike :
+    (puzzle117 blackHornOfHeaven 2000).Wins ∧ ¬ (puzzle117 blackHornOfHeaven 2001).Wins ∧
+    (puzzle117 solemnStrike 3500).Wins ∧ ¬ (puzzle117 solemnStrike 3501).Wins := by decide +kernel
+
+/-- 换成神之宣告、混沌落穴、升天之角笛都是 4000，和没有陷阱一样 -/
+theorem puzzle117_judgment :
+    (puzzle117 solemnJudgment 4000).Wins ∧ ¬ (puzzle117 solemnJudgment 4001).Wins ∧
+    (puzzle117 chaosTrapHole 4000).Wins ∧ ¬ (puzzle117 chaosTrapHole 4001).Wins ∧
+    (puzzle117 hornOfHeaven 4000).Wins ∧ ¬ (puzzle117 hornOfHeaven 4001).Wins := by decide +kernel
+
+/-- 召唤之际的窗口只有对手能发动，只在对手盖放着能无效这种召唤的卡时打开：通常召唤基因狼人，盖放着反冲的话对手先行动，
+盖放着升天之黑角笛的话直接召唤成功（轮到自己）。反冲无效的基因狼人回到手卡（放在最后），这回合的通常召唤已经用掉；
+升天之黑角笛无效的诡术师送去墓地（作为代价丢弃的豌豆战士已经在墓地），不算这回合特殊召唤过，还可以通常召唤 -/
+theorem puzzle117_rules :
+    [forcedBack, blackHornOfHeaven].map (fun t => ((puzzle117 t 8000).run [.summon 1 []]).map State.actor) =
+      [some .opp, some .mine] ∧
+    ((puzzle117 forcedBack 8000).run [.summon 1 [], .activateSet 0 none [], .pass, .pass]).map
+      (fun s => (s.me.monsters.length, s.me.hand.map Card.name, s.me.normalSummoned, (s.step (.summon 1 [])).isSome)) =
+      some (0, ["诡术师", "豌豆战士", "基因狼人"], true, false) ∧
+    ((puzzle117 blackHornOfHeaven 8000).run [.proc 0 false [1], .activateSet 0 none [], .pass, .pass]).map
+      (fun s => (s.me.monsters.length, s.me.grave.map Card.name, s.me.specials.length, (s.step (.summon 0 [])).isSome)) =
+      some (0, ["豌豆战士", "诡术师"], 0, true) := by decide
+
+/-! ## 残局 118：神之警告
+
+手卡是死者苏生和基因狼人（2000 攻），自己墓地有恶魔召唤（2500 攻），双方场上都没有怪兽。对手盖放着神之警告
+（支付 2000 基本分：怪兽的召唤·反转召唤·特殊召唤无效并破坏，或者包含特殊召唤怪兽效果的卡的发动无效并破坏）。
+
+没有神之警告的话死者苏生特殊召唤恶魔召唤，通常召唤基因狼人：4500。神之警告无效不了死者苏生的特殊召唤
+（效果的特殊召唤），但是可以无效死者苏生的发动：对手支付 2000，只剩基因狼人的 2000：4000。先通常召唤基因狼人的话，
+对手留着神之警告等死者苏生：还是 4000。
+换成神之通告（只能无效特殊召唤和怪兽效果的发动）什么都无效不了：4500；神之宣告：4000；反冲（无效通常召唤）：2500。 -/
+
+def puzzle118 (trap : Card) (lp : Nat) : State :=
+  State.setup { hand := [monsterReborn, geneWarpedWarwolf], grave := [summonedSkull] } { lp, spellTraps := [trap.toSet] }
+
+/-- 发动死者苏生，对手连锁神之警告（支付 2000）把它无效；通常召唤基因狼人直接攻击 -/
+theorem puzzle118_line :
+    (puzzle118 solemnWarning 4000).isLethal [.activate 0 (some (.grave .mine 0)), .activateSet 0 none [], .pass, .pass,
+      .summon 0 [], .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by
+  decide
+
+theorem puzzle118_wins : (puzzle118 solemnWarning 4000).Wins := by decide +kernel
+
+theorem puzzle118_lp4001 : ¬ (puzzle118 solemnWarning 4001).Wins := by decide +kernel
+
+/-- 换成神之通告是 4500，神之宣告是 4000，反冲是 2500 -/
+theorem puzzle118_others :
+    (puzzle118 solemnStrike 4500).Wins ∧ ¬ (puzzle118 solemnStrike 4501).Wins ∧
+    (puzzle118 solemnJudgment 4000).Wins ∧ ¬ (puzzle118 solemnJudgment 4001).Wins ∧
+    (puzzle118 forcedBack 2500).Wins ∧ ¬ (puzzle118 forcedBack 2501).Wins := by decide +kernel
+
+/-- 两只暗黑之剑超量召唤的宝石骑士·珍珠，召唤被神之通告无效（对手支付 1500）：珍珠送去墓地，没有正规召唤过，
+死者苏生不能以它为对象（只能选第 1、2 张，两只超量素材）；超量素材也送去墓地。
+对手盖放着神之宣告和和睦的使者的话，召唤之际只能发动神之宣告；对手放弃之后召唤成功，轮到自己 -/
+theorem puzzle118_rules :
+    let s := State.setup { hand := [monsterReborn], monsters := [darkBlade.toMonster, darkBlade.toMonster],
+                           extra := [gemKnightPearl] } { spellTraps := [solemnStrike.toSet] }
+    (s.run [.extraSummon 0 [0, 1] false, .activateSet 0 none [], .pass, .pass]).map
+        (fun s => (s.me.monsters.length, s.me.grave.map fun c => (c.name, c.proper), s.opp.lp,
+          [0, 1, 2].map fun i => (s.step (.activate 0 (some (.grave .mine i)))).isSome)) =
+      some (0, [("宝石骑士·珍珠", false), ("暗魔界的战士 暗黑之剑", true), ("暗魔界的战士 暗黑之剑", true)], 6500,
+        [false, true, true]) ∧
+    let t := State.setup { hand := [geneWarpedWarwolf] } { spellTraps := [solemnJudgment.toSet, waboku.toSet] }
+    [Action.activateSet 0 none [], .activateSet 1 none []].map (fun a => ((t.run [.summon 0 []]).bind (·.step a)).isSome) =
+      [true, false] ∧
+    ((t.run [.summon 0 [], .pass]).map State.actor) = some .mine := by decide
+
 end YuGiOh.Puzzles

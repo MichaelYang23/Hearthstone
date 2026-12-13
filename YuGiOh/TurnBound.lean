@@ -9,7 +9,7 @@ import YuGiOh.Solver
   （表侧表示留在场上的卡不能再发动，不计入），其中魔法陷阱卡再加 4（盖放着的卡都是）；
   还没有通常召唤时再加 26（`Player.weight`）；
 * 双方每只怪兽的「潜力」（`Monster.pot`）：它自己 4（可以被解放，作为起动效果的代价），
-  剩余的攻击次数 × 5，还能手动改变表示形式时再加 3，
+  剩余的攻击次数 × 5，还能手动改变表示形式时再加 4，每个超量素材 4，
   再加上它的诱发效果还能诱发时留着的 4（`Monster.reserve`：离场时诱发的效果；里侧表示时的反转效果），
   「1 回合 1 次」的起动效果或者诱发即时效果还能发动时留着的 4（`Monster.onceReserve`，两者共用一个记录）；
 * 阶段的剩余步数 × 3（主要阶段 1 为 2、战斗阶段为 1、主要阶段 2 为 0）；
@@ -20,7 +20,9 @@ import YuGiOh.Solver
   以墓地的魔法陷阱卡为对象加入手卡的效果（魔法石采掘）、能让表侧表示的魔法陷阱卡回到手卡的效果 30，
   其他 26；再加上作为这一环的代价离场的怪兽诱发的效果，每个 4；
 * 打开着的响应窗口（没有诱发了的效果、连锁也没有停下来等着选卡时）：还没有人放弃时 2，有一方放弃了时 1；
-  刚宣言攻击（还没到伤害计算）时再加 2。
+  刚宣言攻击（还没到伤害计算）时再加 2；
+* 召唤之际的窗口（`Event.summoning`，只有对方能发动，打开时就算对方以外的一方放弃过了：1）另外留着 2
+  （召唤成功之后打开的窗口）和召唤成功（或者被无效）之后才处理的诱发了的效果（`windowWeight`，算在 `State.core` 里）。
 
 证明了**每个合法动作都让预算严格减少**（`State.step_budget`）：
 
@@ -54,8 +56,12 @@ import YuGiOh.Solver
   （`TrigAbility.ok`），用的是通常召唤留着的 26；特殊召唤的怪兽不会再诱发它；
 * 效果诱发：怪兽留着的 4 变成诱发了的效果的 4；诱发了效果时打开的窗口不算预算；
 * 通常召唤：卡离开手卡（-26），用掉通常召唤留着的 26，新的怪兽和它通常召唤成功时诱发的效果合起来最多 +48
-  （它自己 4，2 次攻击，诱发效果 4，起动效果 4；从墓地特殊召唤的诱发效果 30），打开窗口（+2）；
-* 改变表示形式（-3），反转召唤再打开窗口（+2）；进入下一个阶段（-3），进入战斗阶段再打开窗口（+2）；
+  （它自己 4，2 次攻击，诱发效果 4，起动效果 4；从墓地特殊召唤的诱发效果 30），打开窗口（+2；
+  对方盖放着能无效这次召唤的卡时打开召唤之际的窗口，+3，诱发了的效果搬到窗口里）；
+* 改变表示形式（-4），反转召唤再打开窗口（+2，召唤之际的窗口 +3）；进入下一个阶段（-3），进入战斗阶段再打开窗口（+2）；
+* 召唤之际的窗口：对方放弃（-1）的话召唤成功，留着的 2 变成新窗口的 2，诱发了的效果搬回去；
+  召唤被无效的话是一环连锁的结算（破坏、除外是 `Effect.safe` 的；回到手卡（反冲）和强制脱出装置一样，最多 +26），
+  结算完之后留着的 2 没有了；
 * 宣言攻击：剩余攻击次数减一（-5），打开窗口（+2），刚宣言攻击（+2）；
   攻击宣言的窗口关闭、进入伤害计算的窗口时，「刚宣言攻击」的 2 变成新窗口的 2，旧窗口的 1 没有了。
 
@@ -94,7 +100,7 @@ def Monster.onceReserve (m : Monster) : Nat := if m.spec.hasOnce && !m.onceUsed 
 还能不能手动改变表示形式，还能不能诱发效果，「1 回合 1 次」的起动效果还能不能发动，
 再加上每个超量素材 4（可以被取除作为代价） -/
 def Monster.pot (m : Monster) : Nat :=
-  4 + 5 * (m.spec.maxAttacks - m.attacks) + (if m.summoned || m.posChanged then 0 else 3) + m.reserve +
+  4 + 5 * (m.spec.maxAttacks - m.attacks) + (if m.summoned || m.posChanged then 0 else 4) + m.reserve +
     m.onceReserve + 4 * m.xyzMats.length
 
 def potential (l : List Monster) : Nat := (l.map Monster.pot).sum
@@ -166,9 +172,15 @@ def State.windowBudget (s : State) : Nat :=
   | some _ => if s.pending.isEmpty && s.resolving.isNone then (if s.passes == 0 then 2 else 1) else 0
   | none => 0
 
-/-- 和连锁、窗口无关的部分 -/
+/-- 召唤之际的窗口（`Event.summoning`）里留着的预算：召唤成功（或者被无效）之后才处理的诱发效果，
+和召唤成功之后打开的响应窗口的 2。连锁结算停下来等着选卡时也留着，所以算在 `core` 里 -/
+def windowWeight : Option Event → Nat
+  | some (.summoning _ _ later fires) => 2 + pendWeight later + pendWeight fires
+  | _ => 0
+
+/-- 和连锁、窗口无关的部分（召唤之际的窗口留着的除外，`windowWeight`） -/
 def State.core (s : State) : Nat :=
-  s.me.weight + s.opp.weight + 3 * s.phase.rank + s.battleBudget + pendWeight s.pending
+  s.me.weight + s.opp.weight + 3 * s.phase.rank + s.battleBudget + pendWeight s.pending + windowWeight s.window
 
 def State.budget (s : State) : Nat := s.core + chainWeight s.chain + s.windowBudget
 
@@ -177,6 +189,15 @@ theorem State.windowBudget_le (s : State) : s.windowBudget ≤ 2 := by
   split
   · split
     · split <;> omega
+    · omega
+  · omega
+
+/-- 已经有人放弃过一次的窗口：最多 1 -/
+theorem State.windowBudget_passes (s : State) (h : s.passes ≠ 0) : s.windowBudget ≤ 1 := by
+  unfold State.windowBudget
+  split
+  · split
+    · simp [h]
     · omega
   · omega
 
@@ -393,7 +414,7 @@ theorem Monster.flip_pot (m : Monster) (side : Side) (pos : Position) (hm : m.po
 
 /-- 手动改变表示形式（反转召唤的话，诱发的效果用的是留着的预算） -/
 theorem Monster.changePos_pot (m : Monster) (h1 : m.summoned = false) (h2 : m.posChanged = false) :
-    ({ m with pos := m.pos.flip, posChanged := true } : Monster).pot + 3 +
+    ({ m with pos := m.pos.flip, posChanged := true } : Monster).pot + 4 +
       4 * (if m.pos == .faceDown then (m.fires .mine .flipSummon).length else 0) ≤ m.pot := by
   have hr : ({ m with pos := m.pos.flip, posChanged := true } : Monster).reserve +
       4 * (if m.pos == .faceDown then (m.fires .mine .flipSummon).length else 0) ≤ m.reserve := by
@@ -1460,7 +1481,7 @@ theorem State.faceDown_pot (m : Monster) :
   · have := ({ m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0, proofUsed := 0, onceUsed := false } : Monster).reserve_le
     have := ({ m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0, proofUsed := 0, onceUsed := false } : Monster).onceReserve_le
     have h : ({ m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0, proofUsed := 0, onceUsed := false } : Monster).pot =
-        4 + 5 * (m.spec.maxAttacks - m.attacks) + (if m.summoned || m.posChanged then 0 else 3) +
+        4 + 5 * (m.spec.maxAttacks - m.attacks) + (if m.summoned || m.posChanged then 0 else 4) +
           ({ m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0, proofUsed := 0, onceUsed := false } : Monster).reserve +
           ({ m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0, proofUsed := 0, onceUsed := false } : Monster).onceReserve +
           4 * m.xyzMats.length := rfl
@@ -1512,6 +1533,30 @@ theorem State.takeMonster_core (s : State) (who : Side) (m : Monster) (z : Zone)
   cases who <;>
     simp_all [State.takeMonster, State.core, State.modifyPlayer, State.player, Player.weight, potential_append,
       Side.other, State.battleBudget, potential_cons] <;> omega
+
+/-- 召唤无效：怪兽离场，送去墓地、除外的话预算不会增加；回到手卡的话（只有 1 只）最多 +26 -/
+theorem State.negateSummon_core (s : State) (who : Side) (ids : List Nat) (flip : Bool) (f : MonsterFilter)
+    (fate : Fate) : (s.negateSummon who ids flip f fate).core ≤ s.core + 26 * (fate == .hand).toNat := by
+  unfold State.negateSummon
+  cases fate with
+  | hand =>
+    dsimp only
+    split
+    · have := State.bounceMonster_core s .mine ‹Monster›
+      have h : (Fate.hand == Fate.hand) = true := rfl
+      rw [h]
+      simp only [Bool.toNat_true]
+      omega
+    · omega
+  | destroy | banish =>
+    dsimp only
+    split
+    · exact Nat.le_trans (State.removeMonsters_core _ _ _ _) (Nat.le_add_right _ _)
+    refine Nat.le_trans (State.detach_core _ _) ?_
+    refine Nat.le_trans (State.modifyPlayer_core_le _ _ _ fun p => Nat.le_of_eq (Player.bury_weight _ _)) ?_
+    refine Nat.le_trans (State.modifyPlayer_core_le _ _ _ fun p => ?_) (Nat.le_add_right _ _)
+    have := potential_filter_le p.monsters (fun m => !(ids.contains m.id && f.matches who .mine m))
+    split <;> simp only [Player.weight, Player.bury] <;> omega
 
 set_option maxHeartbeats 4000000 in
 /-- 「安全」的效果（`Effect.safe`）结算时预算不会增加 -/
@@ -1614,6 +1659,21 @@ theorem State.resolveSafe_core (s : State) (who : Side) (e : Effect) (r : Option
         · exact Nat.le_refl _
       | _ => simp only [State.resolve]; exact Nat.le_refl _
   | tokens => simp [Effect.safe] at he
+  | negateSummon f fate =>
+    cases r with
+    | none =>
+      simp only [State.resolve]
+      split
+      · rename_i ids kind _ _ _
+        have := State.negateSummon_core s who ids (kind == .flip) f fate
+        cases fate
+        · have h0 : (Fate.destroy == Fate.hand).toNat = 0 := rfl
+          omega
+        · have h0 : (Fate.banish == Fate.hand).toNat = 0 := rfl
+          omega
+        · simp [Effect.safe] at he
+      · exact Nat.le_refl _
+    | some x => simp only [State.resolve]; exact Nat.le_refl _
   | _ =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       core_le
@@ -1685,6 +1745,17 @@ theorem State.resolve_core26 (s : State) (who : Side) (e : Effect) (r : Option R
     | tokens t n opp =>
       rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
         exact Nat.le_trans (State.tokens_core s who t _ opp) (by omega)
+    | negateSummon f fate =>
+      cases r with
+      | none =>
+        simp only [State.resolve]
+        split
+        · rename_i ids kind _ _ _
+          have := State.negateSummon_core s who ids (kind == .flip) f fate
+          have : 26 * (fate == .hand).toNat ≤ 26 := by cases fate <;> decide
+          omega
+        · omega
+      | some x => simp only [State.resolve]; omega
     | _ => simp [Effect.safe] at he
   · exact Nat.le_trans (State.resolveSafe_core s who e r he) (Nat.le_add_right _ _)
 
@@ -1787,6 +1858,11 @@ theorem State.resolveBody_core (s : State) (neg : List Nat) (pos : Nat) (l : Lin
         split
         · exact Nat.le_trans (State.destroyFaceUp_core _ _) hd
         · exact hd
+      · dsimp only
+        refine Nat.le_trans (Nat.add_le_add_right (State.core_finishLink (l := l) (k := s.core) ?_) 1) (by omega)
+        split
+        · exact State.destroyFaceUp_core _ _
+        · exact Nat.le_refl _
       · dsimp only
         have h0 := State.resolve_core (s.lift l) l.who l.effect l.ref
         rw [State.lift_core] at h0
@@ -1918,11 +1994,12 @@ theorem State.open_budget {s : State} (h : s.window = none) :
   simp [State.budget, State.windowBudget, h]
 
 /-- 有诱发了的效果时，窗口不算预算 -/
-theorem State.openTriggers_budget {s : State} (h : s.hasPending = true) (dmg : Bool) :
-    (s.openTriggers dmg).budget = s.core + chainWeight s.chain := by
+theorem State.openTriggers_budget {s : State} (h : s.hasPending = true) (dmg : Bool)
+    (hw : windowWeight s.window = 0) : (s.openTriggers dmg).budget = s.core + chainWeight s.chain := by
   simp only [State.hasPending, Bool.and_eq_true, Bool.not_eq_true'] at h
-  simp only [State.budget, State.windowBudget, State.openTriggers, h.1]
-  rfl
+  have h0 : windowWeight (some (Event.trigger dmg)) = 0 := rfl
+  simp only [State.budget, State.windowBudget, State.openTriggers, h.1, State.core, h0, hw]
+  simp [State.battleBudget]
 
 theorem State.core_noBattle (s : State) : ({ s with battle := none } : State).core ≤ s.core := by
   simp only [State.core, State.battleBudget]
@@ -1941,6 +2018,7 @@ theorem State.toDamageCalc_budget (s : State) (b : Attack) (hb : s.battle = some
     (hch : s.chain = []) :
     ({ s with battle := some { b with step := .damageCalc }, window := some .damageCalc } : State).budget ≤ s.core := by
   have hwb := State.windowBudget_le ({ s with battle := some { b with step := .damageCalc }, window := some .damageCalc } : State)
+  have h0 : windowWeight (some Event.damageCalc) = 0 := rfl
   simp only [State.budget, State.core, State.battleBudget, hb, hstep, hch, chainWeight_nil] at hwb ⊢
   simp only [beq_self_eq_true, ↓reduceIte] at hwb ⊢
   have : (AttackStep.damageCalc == AttackStep.declared) = false := rfl
@@ -1953,7 +2031,7 @@ theorem State.afterChain_budget (s0 : State) (hw0 : s0.window = none) (hch0 : s0
   unfold State.afterChain
   split
   · rename_i hp
-    rw [State.openTriggers_budget hp, hch0, chainWeight_nil]
+    rw [State.openTriggers_budget hp _ (by rw [hw0]; rfl), hch0, chainWeight_nil]
     omega
   · split
     · rw [State.open_budget hw0, hch0, chainWeight_nil]
@@ -1976,10 +2054,57 @@ theorem State.afterChain_budget (s0 : State) (hw0 : s0.window = none) (hch0 : s0
           dsimp only
           split
           · rename_i hp
-            rw [State.openTriggers_budget hp, htch, chainWeight_nil]
+            rw [State.openTriggers_budget hp _ (by rw [htw]; rfl), htch, chainWeight_nil]
             omega
           · rw [State.open_budget htw, htch, chainWeight_nil]
             omega
+
+theorem State.openWindow_budget (s : State) (ev : Event) (hev : windowWeight (some ev) = 0 := by rfl) :
+    (s.openWindow ev).budget ≤ s.core + chainWeight s.chain + 2 := by
+  have := State.windowBudget_le (s.openWindow ev)
+  have hc : (s.openWindow ev).core ≤ s.core := by
+    simp only [State.core, State.openWindow, State.battleBudget, hev]
+    omega
+  have h : (s.openWindow ev).budget = (s.openWindow ev).core + chainWeight s.chain + (s.openWindow ev).windowBudget :=
+    rfl
+  omega
+
+/-- 召唤之际的窗口关上之后（`t` 是关上之后的局面）：召唤成功的话，留着的诱发效果加入 `pending`，
+打开召唤成功的响应窗口（用留着的 2）；都被无效的话，只有 `later` 加入 `pending`，之后和连锁结算完一样 -/
+theorem State.finishSummon_budget (t : State) (hw : t.window = none) (hch : t.chain = []) (ids : List Nat)
+    (kind : SumKind) (later fires : List Pend) :
+    (t.finishSummon ids kind later fires).budget ≤ t.core + (2 + pendWeight later + pendWeight fires) := by
+  have hA : ∀ s : State, s.core = t.core → s.window = none → s.chain = [] →
+      (s.addPending later).afterChain.budget ≤ t.core + (2 + pendWeight later + pendWeight fires) := by
+    intro s hc hw hch
+    have := State.afterChain_budget (s.addPending later) hw hch
+    rw [State.addPending_core] at this
+    omega
+  have hB : ∀ (s : State) (ps : List Pend) (ev : Event), s.core = t.core → s.chain = [] →
+      windowWeight (some ev) = 0 → pendWeight ps ≤ pendWeight later + pendWeight fires →
+      ((s.addPending ps).openWindow ev).budget ≤ t.core + (2 + pendWeight later + pendWeight fires) := by
+    intro s ps ev hc hch hev hps
+    have := State.openWindow_budget (s.addPending ps) ev hev
+    rw [State.addPending_core] at this
+    have h2 : (s.addPending ps).chain = [] := hch
+    rw [h2, chainWeight_nil] at this
+    omega
+  cases kind with
+  | normal =>
+    simp only [State.finishSummon]
+    split
+    · exact hA t rfl hw hch
+    · exact hB _ _ _ (State.modifyPlayer_core_eq _ _ _ (fun _ => rfl)) hch rfl (by rw [pendWeight_append]; omega)
+  | flip =>
+    simp only [State.finishSummon]
+    split
+    · exact hA t rfl hw hch
+    · exact hB _ _ _ (State.modifyPlayer_core_eq _ _ _ (fun _ => rfl)) hch rfl (by rw [pendWeight_append]; omega)
+  | special sps =>
+    simp only [State.finishSummon]
+    split
+    · exact hA _ rfl hw hch
+    · exact hB _ _ _ (State.modifyPlayer_core_eq _ _ _ (fun _ => rfl)) hch rfl (by omega)
 
 /-- 连锁停下来等着选卡：窗口不算预算 -/
 theorem State.paused_budget (s : State) (ls : List Link) (neg : List Nat) :
@@ -1990,6 +2115,14 @@ theorem State.paused_budget (s : State) (ls : List Link) (neg : List Nat) :
   rw [State.budget_def, this]
   rfl
 
+/-- 连锁结算完关上窗口：窗口的预算（召唤之际的窗口留着的）放出来 -/
+theorem State.clearChain_core (s : State) :
+    ({ s with chain := [], window := none, priority := .mine, passes := 0, resolving := none, graveOut := [] } :
+      State).core + windowWeight s.window = s.core := by
+  have h0 : windowWeight none = 0 := rfl
+  simp only [State.core, State.battleBudget, h0]
+  omega
+
 /-- 结算连锁：每一环至少让预算减少 1；中途停下来等着选卡时，窗口不算预算；
 结算完之后继续攻击或者处理诱发的效果 -/
 theorem State.resolveFrom_budget (ls : List Link) :
@@ -1997,8 +2130,15 @@ theorem State.resolveFrom_budget (ls : List Link) :
   induction ls with
   | nil =>
     intro s neg
+    have hc := State.clearChain_core s
     simp only [State.resolveFrom, chainWeight_nil]
-    exact State.afterChain_budget _ rfl rfl
+    split
+    · rename_i ids kind later fires hw
+      have h2 : windowWeight (some (Event.summoning ids kind later fires)) = 2 + pendWeight later + pendWeight fires :=
+        rfl
+      rw [hw, h2] at hc
+      exact Nat.le_trans (State.finishSummon_budget _ rfl rfl ids kind later fires) (by omega)
+    · exact Nat.le_trans (State.afterChain_budget _ rfl rfl) (by omega)
   | cons l ls ih =>
     intro s neg
     simp only [State.resolveFrom]
@@ -2081,7 +2221,8 @@ theorem State.pendStep_budget {s x : State} {p : Pend} {ps : List Pend} {a : Act
   have hs : s.budget = s.core + chainWeight s.chain := by
     simp [State.budget, State.windowBudget, hp]
     split <;> simp
-  have hcore : s.core = s.me.weight + s.opp.weight + 3 * s.phase.rank + s.battleBudget + pendWeight (p :: ps) := by
+  have hcore : s.core = s.me.weight + s.opp.weight + 3 * s.phase.rank + s.battleBudget + pendWeight (p :: ps) +
+      windowWeight s.window := by
     simp only [State.core, hp]
   have hafter : ∀ t : State, t.afterPend.budget ≤ t.core + chainWeight t.chain + 2 := by
     intro t
@@ -2142,6 +2283,7 @@ theorem Cost.pay_weight (c : Cost) (d : List Nat) (p : Player) : (c.pay d p).wei
   cases c with
   | none => exact Nat.le_refl _
   | payLP n => exact Nat.le_refl _
+  | halfLP => exact Nat.le_refl _
   | tribute n f a => exact Nat.le_refl _
   | discard n f | banish n f =>
     simp only [Cost.pay, Player.weight]
@@ -2155,6 +2297,7 @@ theorem Cost.pay_weight_discard {c : Cost} {d : List Nat} {p : Player} (h : c.ok
   cases c with
   | none => simp [Cost.cards, Cost.pay]
   | payLP n => simp [Cost.cards, Cost.pay, Player.damage, Player.weight]
+  | halfLP => simp [Cost.cards, Cost.pay, Player.damage, Player.weight]
   | tribute n f a => simp [Cost.cards, Cost.pay]
   | discard n f | banish n f =>
     simp only [Cost.ok, Bool.and_eq_true, beq_iff_eq] at h
@@ -2309,12 +2452,6 @@ theorem Card.effect?_safe {c : Card} {e : Effect} (h : c.kind.effect? = some e) 
   | spell _ _ _ _ => simp [hk] at hm
   | trap _ _ _ _ _ => simp [hk] at hm
 
-theorem State.openWindow_budget (s : State) (ev : Event) :
-    (s.openWindow ev).budget ≤ s.core + chainWeight s.chain + 2 := by
-  have := State.windowBudget_le (s.openWindow ev)
-  have h : (s.openWindow ev).budget = s.core + chainWeight s.chain + (s.openWindow ev).windowBudget := rfl
-  omega
-
 theorem State.addMonster_core_eq (s : State) (side : Side) (m : Monster) :
     (s.modifyPlayer side fun p => { p with monsters := p.monsters ++ [m] }).core = s.core + m.pot := by
   cases side <;>
@@ -2327,6 +2464,27 @@ theorem State.addSpecial_core_eq {how : SpHow} (s : State) (side : Side) (m : Mo
   cases side <;>
     simp only [State.core, State.modifyPlayer, State.battleBudget, Player.weight, potential_append] <;>
       simp [potential] <;> omega
+
+/-- 召唤之际的窗口：召唤成功时诱发的效果和召唤成功之后的窗口的 2 留在 `core` 里（已经诱发的效果 `pending` 也移过去） -/
+theorem State.beginSummon_core (s0 s : State) (ids : List Nat) (kind : SumKind) (fires : List Pend)
+    (hw : s.window = none) :
+    (s0.beginSummon s ids kind fires).core = s.core + 2 + pendWeight fires := by
+  have h0 : windowWeight none = 0 := rfl
+  have h2 : windowWeight (some (.summoning ids kind s.pending fires)) = 2 + pendWeight s.pending + pendWeight fires :=
+    rfl
+  simp only [State.beginSummon, State.core, State.modifyPlayer, Player.weight, State.battleBudget, hw, h0, h2,
+    pendWeight_nil]
+  omega
+
+/-- 召唤之际的窗口：只有对方可以发动（`passes = 1`），窗口本身最多 1 -/
+theorem State.beginSummon_budget (s0 s : State) (ids : List Nat) (kind : SumKind) (fires : List Pend)
+    (hw : s.window = none) :
+    (s0.beginSummon s ids kind fires).budget ≤ s.core + chainWeight s.chain + 3 + pendWeight fires := by
+  have hc := State.beginSummon_core s0 s ids kind fires hw
+  have hb : (s0.beginSummon s ids kind fires).windowBudget ≤ 1 := State.windowBudget_passes _ (by simp [State.beginSummon])
+  have hch : (s0.beginSummon s ids kind fires).chain = s.chain := rfl
+  rw [State.budget_def, hc, hch]
+  omega
 
 theorem State.normalSummon_budget {s x : State} {i : Nat} {ts : List Nat} {pos : Position}
     (hw : s.window = none) (h : s.normalSummon i ts pos = some x) : x.budget < s.budget := by
@@ -2374,14 +2532,19 @@ theorem State.normalSummon_budget {s x : State} {i : Nat} {ts : List Nat} {pos :
           have h3 : s3.core = s2.core + m.pot := State.addMonster_core_eq s2 .mine m
           have hch : s3.chain = s.chain := rfl
           have hw3 : s3.window = none := hw
-          show (if pos == .attack then (s3.addPending (m.fires .mine .normalSummon)).openWindow
-              (.summoned s.nextId false)
+          show (if pos == .attack then
+              (if s3.negatable .normal then s.beginSummon s3 [s.nextId] .normal (m.fires .mine .normalSummon)
+              else (s3.addPending (m.fires .mine .normalSummon)).openWindow (.summoned s.nextId false))
             else if s3.hasPending then s3.openTriggers false else s3).budget < s.core + chainWeight s.chain
           have hmp : m.pos = pos := rfl
           rw [hmp] at hm
           split
           · rename_i hpos
             simp only [hpos, ↓reduceIte] at hm
+            split
+            · have := State.beginSummon_budget s s3 [s.nextId] .normal (m.fires .mine .normalSummon) hw3
+              rw [hch] at this
+              omega
             have := State.openWindow_budget (s3.addPending (m.fires .mine .normalSummon)) (.summoned s.nextId false)
             rw [State.addPending_core] at this
             have hch' : (s3.addPending (m.fires .mine .normalSummon)).chain = s.chain := rfl
@@ -2391,7 +2554,7 @@ theorem State.normalSummon_budget {s x : State} {i : Nat} {ts : List Nat} {pos :
             simp only [hpos, Bool.false_eq_true, ↓reduceIte] at hm
             split
             · rename_i hpe
-              rw [State.openTriggers_budget hpe, hch]
+              rw [State.openTriggers_budget hpe _ (by rw [hw3]; rfl), hch]
               omega
             · rw [State.open_budget hw3, hch]
               omega
@@ -2418,17 +2581,23 @@ theorem State.changePosition_budget {s x : State} {i : Nat} (hw : s.window = non
       let s1 := s.modifyPlayer .mine fun p =>
         { p with monsters := updateAt (fun m => { m with pos := m.pos.flip, posChanged := true })
                    p.monsters i, summonedUp := p.summonedUp || m.pos == .faceDown }
-      have h1 : s1.core + 3 + 4 * (if m.pos == .faceDown then (m.fires .mine .flipSummon).length else 0) ≤
+      have h1 : s1.core + 4 + 4 * (if m.pos == .faceDown then (m.fires .mine .flipSummon).length else 0) ≤
           s.core := by
         simp only [s1, State.core, State.modifyPlayer, Player.weight, State.battleBudget]
         omega
       have hch : s1.chain = s.chain := rfl
       have hw1 : s1.window = none := hw
-      show (if m.pos == .faceDown then (s1.addPending (m.fires .mine .flipSummon)).openWindow (.summoned m.id true)
+      show (if m.pos == .faceDown then
+          (if s1.negatable .flip then s.beginSummon s1 [m.id] .flip (m.fires .mine .flipSummon)
+          else (s1.addPending (m.fires .mine .flipSummon)).openWindow (.summoned m.id true))
         else s1).budget < s.core + chainWeight s.chain
       split
       · rename_i hpos
         simp only [hpos, ↓reduceIte] at h1
+        split
+        · have := State.beginSummon_budget s s1 [m.id] .flip (m.fires .mine .flipSummon) hw1
+          rw [hch, Monster.fires_weight _ _ _ (by decide)] at this
+          omega
         have := State.openWindow_budget (s1.addPending (m.fires .mine .flipSummon)) (.summoned m.id true)
         rw [State.addPending_core, Monster.fires_weight _ _ _ (by decide)] at this
         have hch' : (s1.addPending (m.fires .mine .flipSummon)).chain = s.chain := rfl
@@ -2583,6 +2752,16 @@ theorem State.payTributes_core (s : State) (who : Side) (c : Cost) (d : List Nat
     omega
   | _ => exact Nat.le_refl _
 
+/-- 支付代价不改变窗口 -/
+theorem State.paid_window (s : State) (fromHand : Bool) (i : Nat) (c : Card) (d : List Nat) :
+    (s.paid fromHand i c d).window = s.window := by
+  unfold State.paid State.payTributes
+  cases s.priority <;> split <;> rfl
+
+/-- 连锁上加一环：窗口还是原来的窗口（召唤之际的窗口留着的预算不变），没有窗口的话是发动的窗口 -/
+theorem windowWeight_getD (w : Option Event) : windowWeight (some (w.getD .activation)) = windowWeight w := by
+  cases w <;> rfl
+
 /-- 发动一张卡：卡离开原来的位置（手坑 -26，魔法陷阱卡 -30），支付代价（丢弃手卡的话至少 -26），
 连锁多一环（+1 + `Effect.growth`：手坑的效果是安全的；魔法陷阱卡最多 +27，或者丢弃了手卡时 +31），窗口最多 +2 -/
 theorem State.pushLink_budget (s : State) (fromHand : Bool) (i : Nat) (c : Card) (e : Effect)
@@ -2605,6 +2784,9 @@ theorem State.pushLink_budget (s : State) (fromHand : Bool) (i : Nat) (c : Card)
       (s.modifyPlayer s.priority (·.payFor fromHand i c d)).payTributes s.priority c.kind.cost d := rfl
   have hcore : (s.pushLink fromHand i c e r src d).core + pendWeight (s.paid fromHand i c d).pending =
       (s.paid fromHand i c d).core := by
+    have hwin : windowWeight (some (s.window.getD .activation)) = windowWeight (s.paid fromHand i c d).window := by
+      rw [State.paid_window]
+      exact windowWeight_getD s.window
     unfold State.pushLink
     simp only [State.core, State.battleBudget, pendWeight_nil]
     omega
@@ -2700,6 +2882,17 @@ theorem State.modifyPlayer_chain' (s : State) (side : Side) (f : Player → Play
 theorem State.payCost_chain (s : State) (who : Side) (i : Nat) (use : Monster → Monster) (ts : List Nat) :
     (s.payCost who i use ts).chain = s.chain := by
   cases who <;> rfl
+
+theorem State.payQuick_window (s : State) (who : Side) (i : Nat) (q : QuickAbility) (ds : List Nat) :
+    (s.payQuick who i q ds).window = s.window := by
+  have h1 : (s.payQuick who i q ds).window = (s.detachMats who i ds).window := by
+    unfold State.payQuick
+    cases who <;> rfl
+  rw [h1]
+  unfold State.detachMats
+  split
+  · cases who <;> rfl
+  · rfl
 
 /-- 发动起动效果、支付代价：用掉「1 回合 1 次」（-4），取除的超量素材每个 -4，解放的怪兽离场（每只至少 -4），
 它们诱发的效果用的是它们留着的预算 -/
@@ -2800,6 +2993,7 @@ theorem State.ignite_budget {s x : State} {i : Nat} {ts : List Nat} {t : Option 
               simp only [IgnAbility.ok, Bool.and_eq_true] at hok'
               exact fun atk => IgnEffect.eval_safe _ _ hok'.2
             generalize s.payIgn i g ts = s3 at hp hch ⊢
+            have h0 : windowWeight (some Event.activation) = 0 := rfl
             have hf := pendWeight_filter_le s3.pending (fun p => !p.misses)
             have hwb : (if (([] : List Pend).isEmpty && s3.resolving.isNone) = true then
                 (if ((0 : Nat) == 0) = true then 2 else 1) else 0) ≤ 2 := by
@@ -2868,7 +3062,11 @@ theorem State.quickEffect_budget {s x : State} {i : Nat} {t : Option Target} {ds
               unfold State.payQuick
               omega
             have hwb0 : 0 ≤ s.windowBudget := Nat.zero_le _
-            generalize s.payQuick s.priority i q ds = s3 at hp' hch ⊢
+            have hwin : windowWeight (some (s.window.getD .activation)) =
+                windowWeight (s.payQuick s.priority i q ds).window := by
+              rw [State.payQuick_window]
+              exact windowWeight_getD s.window
+            generalize s.payQuick s.priority i q ds = s3 at hp' hch hwin ⊢
             have hfl := pendWeight_filter_le s3.pending (fun p => !p.misses)
             have hwb : (if (([] : List Pend).isEmpty && s3.resolving.isNone) = true then
                 (if ((0 : Nat) == 0) = true then 2 else 1) else 0) ≤ 2 := by
@@ -2881,24 +3079,26 @@ theorem State.quickEffect_budget {s x : State} {i : Nat} {t : Option Target} {ds
         · contradiction
       · contradiction
 
-theorem State.extraTail_budget {how : SpHow} {s s1 s2 : State} {m : Monster} {n k : Nat} {ev : Event} (hm : m.summoned = true)
+theorem State.extraTail_budget {how : SpHow} {s s0 s1 s2 : State} {m : Monster} {n k : Nat} {ev : Event}
+    {b : Bool} {ids : List Nat} {kind : SumKind} (hm : m.summoned = true)
     (h1 : s1.core + 26 + 4 * k ≤ s.core) (h2 : s2.core + 4 * m.xyzMats.length ≤ s1.core + 4 * k)
-    (hch : s2.chain = s.chain) :
-    (({ s2.modifyPlayer .mine fun p => { p with monsters := p.monsters ++ [m], specials := p.specials ++ [⟨m.toCard, how⟩] } with nextId := n } : State).openWindow
-      ev).budget < s.core + chainWeight s.chain := by
+    (hch : s2.chain = s.chain) (hw2 : s2.window = none) (hev : windowWeight (some ev) = 0 := by rfl) :
+    (if b then s0.beginSummon ({ s2.modifyPlayer .mine fun p => { p with monsters := p.monsters ++ [m], specials := p.specials ++ [⟨m.toCard, how⟩] } with nextId := n } : State) ids kind []
+      else ({ s2.modifyPlayer .mine fun p => { p with monsters := p.monsters ++ [m], specials := p.specials ++ [⟨m.toCard, how⟩] } with nextId := n } : State).openWindow ev).budget < s.core + chainWeight s.chain := by
   have h3 : (s2.modifyPlayer .mine fun p => { p with monsters := p.monsters ++ [m], specials := p.specials ++ [⟨m.toCard, how⟩] }).core ≤
       s2.core + 22 + 4 * m.xyzMats.length := by
     have := State.addSpecial_core_eq (how := how) s2 .mine m
     have := m.pot_summoned hm
     omega
-  have := State.openWindow_budget
-    ({ s2.modifyPlayer .mine fun p => { p with monsters := p.monsters ++ [m], specials := p.specials ++ [⟨m.toCard, how⟩] } with nextId := n } : State) ev
-  have hc : ({ s2.modifyPlayer .mine fun p => { p with monsters := p.monsters ++ [m], specials := p.specials ++ [⟨m.toCard, how⟩] } with nextId := n } :
-    State).chain = s.chain := hch
-  rw [hc] at this
-  have h4 : ({ s2.modifyPlayer .mine fun p => { p with monsters := p.monsters ++ [m], specials := p.specials ++ [⟨m.toCard, how⟩] } with nextId := n } :
-    State).core ≤ s2.core + 22 + 4 * m.xyzMats.length := State.core_nextId h3
-  omega
+  have h4 : ({ s2.modifyPlayer .mine fun p => { p with monsters := p.monsters ++ [m], specials := p.specials ++ [⟨m.toCard, how⟩] } with nextId := n } : State).core ≤ s2.core + 22 + 4 * m.xyzMats.length := State.core_nextId h3
+  have hc : ({ s2.modifyPlayer .mine fun p => { p with monsters := p.monsters ++ [m], specials := p.specials ++ [⟨m.toCard, how⟩] } with nextId := n } : State).chain = s.chain := hch
+  split
+  · have := State.beginSummon_budget s0 ({ s2.modifyPlayer .mine fun p => { p with monsters := p.monsters ++ [m], specials := p.specials ++ [⟨m.toCard, how⟩] } with nextId := n } : State) ids kind [] hw2
+    rw [hc, pendWeight_nil] at this
+    omega
+  · have := State.openWindow_budget ({ s2.modifyPlayer .mine fun p => { p with monsters := p.monsters ++ [m], specials := p.specials ++ [⟨m.toCard, how⟩] } with nextId := n } : State) ev hev
+    rw [hc] at this
+    omega
 
 /-- 同调、超量、连接召唤：怪兽离开额外卡组（-26），作为素材离场的怪兽每只至少 4，它们诱发的效果不超过它们留着的预算，
 召唤的怪兽最多 +22（超量怪兽再加上超量素材每个 4，就是作为素材离场的怪兽的 4），响应窗口 +2 -/
@@ -2927,7 +3127,7 @@ theorem State.extraSummon_budget {s x : State} {i : Nat} {ts : List Nat} {d : Bo
                 ((pickIdxs ts s.me.monsters).flatMap F).length) ≤ s.core := by
               simp only [s1, State.core, State.modifyPlayer, Player.weight, State.battleBudget]
               omega
-            refine State.extraTail_budget rfl h1 ?_ ?_
+            refine State.extraTail_budget rfl h1 ?_ ?_ ?_
             · have hD := State.detach_core (s1.release ((pickIdxs ts s.me.monsters).map Monster.id) true)
                 (SetCard.attachedTo ((pickIdxs ts s.me.monsters).map Monster.id))
               have hT := State.toGrave_core (s1.release ((pickIdxs ts s.me.monsters).map Monster.id) true) .mine
@@ -2937,6 +3137,7 @@ theorem State.extraSummon_budget {s x : State} {i : Nat} {ts : List Nat} {d : Bo
               simp only [s1, F] at hD hT hT' ⊢
               cases k <;> simp only [List.length_map, List.length_nil, Nat.mul_zero, Nat.add_zero] <;> omega
             · split <;> rfl
+            · split <;> exact hw
           · contradiction
         · contradiction
       · contradiction
@@ -3008,12 +3209,18 @@ theorem State.pendulum_budget {s x : State} {hs : List (Nat × Bool)} {up : Opti
           (((pickIdxs (hs.map Prod.fst) s.me.hand).zip (hs.map Prod.snd)).map fun x => (x.1, x.2, Zone.main))
           (s.nextId + ex.length)
         simp only [List.length_zip, List.length_map] at hpe hph
-        refine Nat.lt_of_le_of_lt (State.openWindow_budget _ _) ?_
-        simp only [State.core, State.modifyPlayer, Player.weight, State.battleBudget, potential_append,
-          hps, Bool.not_false, Bool.not_true, Bool.toNat_true, Bool.toNat_false] at hpe hph ⊢
         rw [List.length_map] at hpick
-        rw [hpick, Nat.min_self] at hph
-        omega
+        split
+        · refine Nat.lt_of_le_of_lt (State.beginSummon_budget _ _ _ _ _ hw) ?_
+          simp only [State.core, State.modifyPlayer, Player.weight, State.battleBudget, potential_append,
+            hps, Bool.not_false, Bool.not_true, Bool.toNat_true, Bool.toNat_false, pendWeight_nil] at hpe hph ⊢
+          rw [hpick, Nat.min_self] at hph
+          omega
+        · refine Nat.lt_of_le_of_lt (State.openWindow_budget _ _) ?_
+          simp only [State.core, State.modifyPlayer, Player.weight, State.battleBudget, potential_append,
+            hps, Bool.not_false, Bool.not_true, Bool.toNat_true, Bool.toNat_false] at hpe hph ⊢
+          rw [hpick, Nat.min_self] at hph
+          omega
       · contradiction
 
 /-- 召唤规则的特殊召唤：卡离开手卡（-26：是怪兽卡，不多算 4），代价丢弃的手卡离开手卡（预算不增加），
@@ -3048,7 +3255,7 @@ theorem State.procSummon_budget {s x : State} {i : Nat} {d : Bool} {cs : List Na
           have h1 : s1.core + 26 + 4 * 0 ≤ s.core := by
             simp only [s1, State.core, State.modifyPlayer, Player.weight, State.battleBudget]
             omega
-          refine State.extraTail_budget rfl h1 ?_ ?_
+          refine State.extraTail_budget rfl h1 ?_ ?_ ?_
           · rw [hx]
             cases hcost : p.cost with
             | none => exact Nat.le_refl _
@@ -3068,6 +3275,10 @@ theorem State.procSummon_budget {s x : State} {i : Nat} {d : Bool} {cs : List Na
             | none => rfl
             | discard => exact State.modifyPlayer_chain' _ _ _
             | tribute f => exact State.payCost_chain _ _ _ _ _
+          · cases p.cost with
+            | none => exact hw
+            | discard => exact hw
+            | tribute f => exact hw
         · contradiction
       · contradiction
     · contradiction
@@ -3101,6 +3312,7 @@ theorem State.activateScale_budget {s x : State} {i : Nat} (hw : s.window = none
       have hst := stCount_eraseIdx hc
       have hm := Card.isMonster_of_isPendulum hok.1.1.2
       rw [hm] at hst
+      have h0 : windowWeight (some Event.activation) = 0 := rfl
       simp only [State.budget, State.core, State.modifyPlayer, Player.weight, chainWeight,
         List.map_cons, List.sum_cons, Link.weight, Link.growth, Effect.growth, Effect.safe, Bool.not_true,
         Bool.toNat_false, Nat.mul_zero, pendWeight_nil, State.battleBudget] at hwb ⊢

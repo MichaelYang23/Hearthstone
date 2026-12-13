@@ -17,7 +17,7 @@ import YuGiOh.Basic
 * 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：8 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
 * 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：73 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
 * 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：159 张（通常、速攻、永续、装备、场地、仪式魔法）；
-* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：40 张（通常、反击、永续陷阱）。
+* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：53 张（通常、反击、永续陷阱）。
 
 手坑、诱发效果、起动效果、诱发即时效果、魔法和陷阱要求英文效果文本**整段**符合一个模板（比如「Draw 2 cards.」）。
 每张卡的标识符由英文名转成驼峰式，`name` 字段是中文名。完整的统计见 `data/yugioh/COVERAGE.md`。
@@ -6262,6 +6262,14 @@ Tribute 1 Plant-Type monster. Special Summon 2 "Plant Tokens" (Plant-Type/EARTH/
 def bambooScrap : Card :=
   { name := "竹头木屑", kind := .trap .normal .free (.tokens { name := "植物衍生物", level := 1, atk := 800, dfn := 500, race := .plant, attr := .earth } 2 true) (cost := .tribute 1 { races := [.plant], faceDown := true }) }
 
+/-- 升天之黑角笛（Black Horn of Heaven）· 反击陷阱 · 密码 50323155
+
+①：对方只把怪兽1只特殊召唤之际才能发动。那次特殊召唤无效，那只怪兽破坏。
+
+When your opponent would Special Summon exactly 1 monster: Negate the Special Summon, and if you do, destroy it. -/
+def blackHornOfHeaven : Card :=
+  { name := "升天之黑角笛", kind := .trap .counter (.summoning { normal := false, flip := false, opp := true, single := true }) (.negateSummon {} .destroy) }
+
 /-- 活死人的呼声（Call of the Haunted）· 永续陷阱 · 密码 97077563
 
 ①：以自己墓地1只怪兽为对象才能把这张卡发动。那只怪兽攻击表示特殊召唤。这张卡从场上离开时那只怪兽破坏。那只怪兽破坏时这张卡破坏。
@@ -6269,6 +6277,14 @@ def bambooScrap : Card :=
 Activate this card by targeting 1 monster in your GY; Special Summon that target in Attack Position. When this card leaves the field, destroy that monster. When that monster is destroyed, destroy this card. -/
 def callOfTheHaunted : Card :=
   { name := "活死人的呼声", kind := .trap .continuous .free (.reborn true), series := ["Call of the Haunted"] }
+
+/-- 混沌落穴（Chaos Trap Hole）· 反击陷阱 · 密码 11593137
+
+支付2000基本分发动。光属性以及暗属性怪兽的召唤·反转召唤·特殊召唤无效并从游戏中除外。
+
+When a LIGHT or DARK monster(s) would be Summoned: Pay 2000 LP; negate the Summon of the LIGHT and DARK monster(s), and if you do, banish it. -/
+def chaosTrapHole : Card :=
+  { name := "混沌落穴", kind := .trap .counter (.summoning {}) (.negateSummon { attrs := [.light, .dark] } .banish) (cost := .payLP 2000), series := ["Hole", "Chaos"] }
 
 /-- 强制脱出装置（Compulsory Evacuation Device）· 通常陷阱 · 密码 94192409
 
@@ -6326,6 +6342,14 @@ Tribute 1 Reptile-Type monster; Special Summon 1 "Evolsaur" monster from your De
 def evoInstant : Card :=
   { name := "突然进化", kind := .trap .normal .free (.summonCard .deck { series := some "Evolsaur" } none) (cost := .tribute 1 { races := [.reptile], faceDown := true }), series := ["Evo-", "Evol"] }
 
+/-- 反冲（Forced Back）· 反击陷阱 · 密码 43340443
+
+怪兽的召唤·反转召唤无效，那只怪兽回到持有者手卡。
+
+Negate the Normal Summon or Flip Summon of a monster and return it to its owner's hand. -/
+def forcedBack : Card :=
+  { name := "反冲", kind := .trap .counter (.summoning { special := false }) (.negateSummon {} .hand) }
+
 /-- 神之桎梏 格莱普尼尔（Gleipnir, the Fetters of Fenrir）· 通常陷阱 · 密码 14464864
 
 从自己卡组把1只名字带有「极星」的怪兽加入手卡。
@@ -6341,6 +6365,14 @@ def gleipnirTheFettersOfFenrir : Card :=
 Level 4 or higher monsters cannot attack. -/
 def gravityBind : Card :=
   { name := "超重力网", kind := .trap .continuous .free .nothing (auras := [.noAttack { minLevel := 4 }]) }
+
+/-- 升天之角笛（Horn of Heaven）· 反击陷阱 · 密码 98069388
+
+①：自己或对方把怪兽召唤·反转召唤·特殊召唤之际，把自己场上1只怪兽解放才能发动。那个无效，那些怪兽破坏。
+
+When a monster(s) would be Summoned: Tribute 1 monster; negate the Summon, and if you do, destroy that monster(s). -/
+def hornOfHeaven : Card :=
+  { name := "升天之角笛", kind := .trap .counter (.summoning {}) (.negateSummon {} .destroy) (cost := .tribute 1 { faceDown := true }) }
 
 /-- 鼓舞（Inspiration）· 通常陷阱 · 密码 25005816
 
@@ -6383,6 +6415,16 @@ If you control a "Magical Musket" monster: Target 1 face-up card on the field; d
 def magicalMusketDesperado : Card :=
   { name := "魔弹-亡命之徒", kind := .trap .normal .free (.destroyCard { faceDown := false }), series := ["Magical Musket"], once := true, ifControl := some { series := some "Magical Musket" } }
 
+/-- 威风妖怪大暴风（Majespecter Tempest）· 反击陷阱 · 密码 2572890
+
+①：可以把自己场上1只魔法师族·风属性怪兽解放把以下效果发动。
+●怪兽的效果发动时才能发动。那个发动无效并破坏。
+●自己或者对方把怪兽特殊召唤之际才能发动。那次特殊召唤无效，那些怪兽破坏。
+
+When a monster(s) would be Special Summoned, or a monster effect is activated: Tribute 1 WIND Spellcaster monster; negate the Summon or activation, and if you do, destroy that card. -/
+def majespecterTempest : Card :=
+  { name := "威风妖怪大暴风", kind := .trap .counter (.summoning { normal := false, flip := false, alt := .monster }) (.negateSummon {} .destroy) (cost := .tribute 1 { races := [.spellcaster], attrs := [.wind], faceDown := true }), series := ["Majespecter"] }
+
 /-- 弱体化之假面（Mask of Weakness）· 通常陷阱 · 密码 57882509
 
 ①：以1只攻击怪兽为对象才能发动。那只攻击怪兽的攻击力直到回合结束时下降700。
@@ -6390,6 +6432,14 @@ def magicalMusketDesperado : Card :=
 Target 1 attacking monster; that target loses 700 ATK until the end of this turn. -/
 def maskOfWeakness : Card :=
   { name := "弱体化之假面", kind := .trap .normal .free (.pump { attacking := true, up := false, n := 700 }), series := ["Mask"] }
+
+/-- 布朗宁力（Mind Over Matter）· 反击陷阱 · 密码 59718521
+
+把自己场上存在的1只念动力族怪兽解放发动。魔法·陷阱卡的发动、怪兽的召唤·特殊召唤的其中1个无效并破坏。
+
+When a monster would be Normal or Special Summoned, OR a Spell/Trap Card is activated: Tribute 1 Psychic-Type monster; negate the Summon or activation, and if you do, destroy that card. -/
+def mindOverMatter : Card :=
+  { name := "布朗宁力", kind := .trap .counter (.summoning { flip := false, alt := .spellTrap }) (.negateSummon {} .destroy) (cost := .tribute 1 { races := [.psychic], faceDown := true }) }
 
 /-- 神圣防护罩 -反射镜力-（Mirror Force）· 通常陷阱 · 密码 44095762
 
@@ -6414,6 +6464,14 @@ def negateAttack : Card :=
 Target 1 card you control; destroy it. -/
 def oops : Card :=
   { name := "误爆", kind := .trap .normal .free (.destroyCard { side := some .mine }) }
+
+/-- 花粉症（Pollinosis）· 反击陷阱 · 密码 91078716
+
+把自己场上存在的1只植物族怪兽解放发动。魔法·陷阱卡的发动、怪兽的召唤·特殊召唤的其中1个无效并破坏。
+
+When a monster(s) would be Normal or Special Summoned, OR a Spell/Trap Card is activated: Tribute 1 Plant monster; negate the Summon or activation, and if you do, destroy that card. -/
+def pollinosis : Card :=
+  { name := "花粉症", kind := .trap .counter (.summoning { flip := false, alt := .spellTrap }) (.negateSummon {} .destroy) (cost := .tribute 1 { races := [.plant], faceDown := true }) }
 
 /-- 叠返（Pulling the Rug）· 反击陷阱 · 密码 34717238
 
@@ -6480,6 +6538,14 @@ Discard 1 card, then target 1 face-up monster on the field; that target gains 15
 def risingEnergy : Card :=
   { name := "能量提升", kind := .trap .normal .free (.pump { n := 1500 }) (cost := .discard 1) }
 
+/-- 剑之落穴（Saber Hole）· 反击陷阱 · 密码 44901281
+
+①：自己场上有「X-剑士」怪兽存在，自己或对方把怪兽召唤·反转召唤·特殊召唤之际才能发动。那个无效，那些怪兽破坏。
+
+When a monster(s) would be Summoned, while you control an "X-Saber" monster: Negate the Summon, and if you do, destroy that monster(s). -/
+def saberHole : Card :=
+  { name := "剑之落穴", kind := .trap .counter (.summoning {}) (.negateSummon {} .destroy), series := ["Hole", "Saber"], ifControl := some { series := some "X-Saber" } }
+
 /-- 炸裂装甲（Sakuretsu Armor）· 通常陷阱 · 密码 56120475
 
 ①：对方怪兽的攻击宣言时，以1只攻击怪兽为对象才能发动。那只攻击怪兽破坏。
@@ -6512,6 +6578,36 @@ def shadowSpell : Card :=
 Target 1 face-up monster on the field; it gains 400 ATK/DEF until the end of this turn. -/
 def shieldSpear : Card :=
   { name := "盾矛", kind := .trap .normal .free (.pump { n := 400, dfn := true }) }
+
+/-- 神之宣告（Solemn Judgment）· 反击陷阱 · 密码 41420027
+
+①：可以把基本分支付一半把以下效果发动。
+●魔法·陷阱卡发动时才能发动。那个发动无效并破坏。
+●自己或对方把怪兽召唤·反转召唤·特殊召唤之际才能发动。那个无效，那些怪兽破坏。
+
+When a monster(s) would be Summoned, OR a Spell/Trap Card is activated: Pay half your LP; negate the Summon or activation, and if you do, destroy that card. -/
+def solemnJudgment : Card :=
+  { name := "神之宣告", kind := .trap .counter (.summoning { alt := .spellTrap }) (.negateSummon {} .destroy) (cost := .halfLP), series := ["Solemn"] }
+
+/-- 神之通告（Solemn Strike）· 反击陷阱 · 密码 40605147
+
+①：可以支付1500基本分把以下效果发动。
+●怪兽的效果发动时才能发动。那个发动无效并破坏。
+●自己或对方把怪兽特殊召唤之际才能发动。那次特殊召唤无效，那些怪兽破坏。
+
+When a monster(s) would be Special Summoned, OR a monster effect is activated: Pay 1500 LP; negate the Summon or activation, and if you do, destroy that card. -/
+def solemnStrike : Card :=
+  { name := "神之通告", kind := .trap .counter (.summoning { normal := false, flip := false, alt := .monster }) (.negateSummon {} .destroy) (cost := .payLP 1500), series := ["Solemn"] }
+
+/-- 神之警告（Solemn Warning）· 反击陷阱 · 密码 84749824
+
+①：可以支付2000基本分把以下效果发动。
+●包含把怪兽特殊召唤效果的怪兽的效果·魔法·陷阱卡发动时才能发动。那个发动无效并破坏。
+●自己或对方把怪兽召唤·反转召唤·特殊召唤之际才能发动。那个无效，那些怪兽破坏。
+
+When a monster(s) would be Summoned, OR when a Spell/Trap Card, or monster effect, is activated that includes an effect that Special Summons a monster(s): Pay 2000 LP; negate the Summon or activation, and if you do, destroy it. -/
+def solemnWarning : Card :=
+  { name := "神之警告", kind := .trap .counter (.summoning { alt := .summons }) (.negateSummon {} .destroy) (cost := .payLP 2000), series := ["Solemn"] }
 
 /-- 六芒星之咒缚（Spellbinding Circle）· 永续陷阱 · 密码 18807108
 
@@ -6561,6 +6657,14 @@ When an opponent's monster declares a direct attack: Destroy it, then inflict 30
 def trapOfThePoisonousScorpion : Card :=
   { name := "毒蝎的陷阱", kind := .trap .normal (.attack true) (.removeAttacker false 300) }
 
+/-- 光之放逐（Vanquishing Light）· 反击陷阱 · 密码 32233746
+
+把自己场上存在的1只名字带有「光道」的怪兽解放发动。怪兽的召唤·反转召唤·特殊召唤无效并破坏。
+
+When a monster(s) would be Summoned: Tribute 1 "Lightsworn" monster; negate the Summon, and if you do, destroy that monster(s). -/
+def vanquishingLight : Card :=
+  { name := "光之放逐", kind := .trap .counter (.summoning {}) (.negateSummon {} .destroy) (cost := .tribute 1 { series := some "Lightsworn", faceDown := true }) }
+
 /-- 和睦的使者（Waboku）· 通常陷阱 · 密码 12607053
 
 ①：这个回合，自己怪兽不会被战斗破坏，自己受到的战斗伤害变成0。
@@ -6568,6 +6672,14 @@ def trapOfThePoisonousScorpion : Card :=
 You take no battle damage this turn. Your monsters cannot be destroyed by battle this turn. -/
 def waboku : Card :=
   { name := "和睦的使者", kind := .trap .normal .free .waboku }
+
+/-- 电气抵消（Wattcancel）· 反击陷阱 · 密码 56993276
+
+从手卡丢弃1只名字带有「电气」的怪兽发动。对方怪兽的召唤·特殊召唤无效并破坏。
+
+When your opponent would Normal or Special Summon a monster(s): Discard 1 "Watt" monster; negate the Summon, and if you do, destroy that monster(s). -/
+def wattcancel : Card :=
+  { name := "电气抵消", kind := .trap .counter (.summoning { flip := false, opp := true }) (.negateSummon {} .destroy) (cost := .discard 1 { series := some "Watt" }), series := ["Watt"] }
 
 /-- 创星改归（World Reassembly）· 通常陷阱 · 密码 42172465
 
@@ -7706,7 +7818,9 @@ def spells : List Card := [
 /-- 这个文件里的全部陷阱卡 -/
 def traps : List Card := [
   bambooScrap,
+  blackHornOfHeaven,
   callOfTheHaunted,
+  chaosTrapHole,
   compulsoryEvacuationDevice,
   darkBribe,
   darkMirrorForce,
@@ -7714,17 +7828,22 @@ def traps : List Card := [
   divineWrath,
   drainingShield,
   evoInstant,
+  forcedBack,
   gleipnirTheFettersOfFenrir,
   gravityBind,
+  hornOfHeaven,
   inspiration,
   jarOfGreed,
   magicCylinder,
   magicJammer,
   magicalMusketDesperado,
+  majespecterTempest,
   maskOfWeakness,
+  mindOverMatter,
   mirrorForce,
   negateAttack,
   oops,
+  pollinosis,
   pullingTheRug,
   raigekiBreak,
   recallCard,
@@ -7733,17 +7852,23 @@ def traps : List Card := [
   reinforcements,
   returnOfTheSixSamurai,
   risingEnergy,
+  saberHole,
   sakuretsuArmor,
   sevenToolsOfTheBandit,
   shadowSpell,
   shieldSpear,
+  solemnJudgment,
+  solemnStrike,
+  solemnWarning,
   spellbindingCircle,
   spiritualFireArtKurenai,
   stardustFlash,
   threateningRoar,
   trapHole,
   trapOfThePoisonousScorpion,
+  vanquishingLight,
   waboku,
+  wattcancel,
   worldReassembly]
 
 end YuGiOh.RealCards

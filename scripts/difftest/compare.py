@@ -42,6 +42,7 @@ LOC_NAME = {DECK: "deck", HAND: "hand", MZONE: "mzone", SZONE: "szone", GRAVE: "
 TYPE_EQUIP = 0x40000
 TYPE_PENDULUM = 0x1000000
 TYPE_RITUAL = 0x80
+TYPE_EXTRA = ocg.TYPE_FUSION | ocg.TYPE_SYNCHRO | ocg.TYPE_XYZ | ocg.TYPE_LINK
 HINT_SELECTMSG = 3
 SELECTIONS = ("SELECT_CARD", "SELECT_TRIBUTE", "SELECT_UNSELECT_CARD", "SELECT_SUM")
 # ygopro's timing hints (TIMING_* in the scripts' constant.lua) that go with the Lean side's response windows
@@ -120,10 +121,11 @@ def position_script(ctx: Context, s: dict) -> tuple[str, int, dict[int, tuple[in
 
     def add(code: int, owner: int, player: int, loc: str, seq: int, pos: str, var: str | None = None,
             proper: bool = False) -> None:
-        # the last argument sets STATUS_PROC_COMPLETE ("properly summoned"). A Ritual Monster has it only if the Lean
-        # card does (`Card.proper`: it was on the field and went to the GY or was banished); every other card keeps
-        # the setting the comparison has always used
-        proc = proper if ctx.engine.card_type(code) & TYPE_RITUAL else True
+        # the last argument sets STATUS_PROC_COMPLETE ("properly summoned"). A Ritual Monster or an Extra Deck
+        # monster has it only if the Lean card does (`Card.proper`: it was on the field and went to the GY or was
+        # banished, and not after its Summon was negated); every other card keeps the setting the comparison has
+        # always used
+        proc = proper if ctx.engine.card_type(code) & (TYPE_RITUAL | TYPE_EXTRA) else True
         call = f"Debug.AddCard({code}, {owner}, {player}, {loc}, {seq}, {pos}, {'true' if proc else 'false'})"
         out.append(f"local {var} = {call}" if var else call)
 

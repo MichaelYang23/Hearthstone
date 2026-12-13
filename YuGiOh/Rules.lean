@@ -618,6 +618,31 @@ def State.takeMonster (s : State) (who : Side) (m : Monster) (z : Zone) : State 
   (s.modifyPlayer who.other fun p => { p with monsters := p.monsters.filter (·.id != m.id) }).modifyPlayer who
     fun p => { p with monsters := p.monsters ++ [m.taken z] }
 
+/-- 召唤无效（`Effect.negateSummon`，`who` 是发动的一方）：召唤之际的编号在 `ids` 里、满足 `f` 的回合玩家的怪兽离场，
+连着它们的卡也送去墓地。`fate` 是破坏（送去墓地）、除外，或者回到手卡（只有 1 只：反冲只能无效通常召唤、反转召唤；
+`State.bounceMonster`，额外卡组的怪兽回到额外卡组）。
+通常召唤、特殊召唤被无效的怪兽还没有召唤成功，不算从场上离开（ygopro 的 `STATUS_SUMMON_DISABLED`）：
+「从场上送去墓地时」的效果不诱发，灵摆怪兽也送去墓地（不加入额外卡组），不算正规召唤过（`Card.reset`），
+超量素材送去持有者的墓地。反转召唤被无效的怪兽（`flip` 为真）本来就在场上，和别的效果破坏、除外一样（`State.removeMonsters`） -/
+def State.negateSummon (s : State) (who : Side) (ids : List Nat) (flip : Bool) (f : MonsterFilter) (fate : Fate) :
+    State :=
+  let hit := fun m : Monster => ids.contains m.id && f.matches who .mine m
+  match fate with
+  | .hand =>
+    match s.me.monsters.find? hit with
+    | some m => s.bounceMonster .mine m
+    | none => s
+  | _ =>
+    if flip then s.removeMonsters .mine hit (fate == .banish) else
+    let ms := s.me.monsters.filter hit
+    let cs := (ms.filter (!·.token)).map fun m => m.toCard.reset
+    let mats := ms.flatMap Monster.xyzMats
+    ((s.modifyPlayer .mine fun p =>
+        let p := { p with monsters := p.monsters.filter (!hit ·) }
+        (if fate == .banish then { p with banished := p.banished ++ cs } else p.bury cs).bury
+          ((mats.filter fun x => !x.2).map Prod.fst)).modifyPlayer .opp
+      fun p => p.bury ((mats.filter fun x => x.2).map Prod.fst)).detach (SetCard.attachedTo (ms.map Monster.id))
+
 /-- `who` 一方的效果结算。`r` 是发动时记住的对象；对象已经不在了的话，对它的处理不进行。
 （「无效发动」在 `State.resolveLink` 里处理。） -/
 def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State :=
@@ -849,6 +874,10 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
   | .tokens t n opp, _ =>
     -- 结算时还要放得下、能特殊召唤；不满足的话一只都不特殊召唤
     if s.tokensOk who t n opp then s.addTokens who (if opp then foe else who) t n else s
+  | .negateSummon f fate, none =>
+    match s.window with
+    | some (.summoning ids kind _ _) => s.negateSummon who ids (kind == .flip) f fate
+    | _ => s
   | _, _ => s
 
 /-! ## 结算时选卡 -/
@@ -1060,6 +1089,12 @@ def State.resolveBody (s : State) (neg : List Nat) (pos : Nat) (l : Link) : Stat
           | some id => s.destroyFaceUp id
           | none => s
         (s.finishLink l, k :: neg)
+      | .negateSummon _ _, some (.link k _ mon) =>
+        -- 神之宣告这些卡的另一个时点（`SumWhen.alt`）：和 `negateActivation false` 一样
+        let s := match mon with
+          | some id => s.destroyFaceUp id
+          | none => s
+        (s.finishLink l, k :: neg)
       | e, r => ((((s.lift l).resolve l.who e r).unlift s l).settle s l, neg)
 
 /-- 结算连锁的第 `pos` 环 `l`：之前结算的各环诱发的「……时，可以……」的效果错过时点（这一环的结算发生在后面）；
@@ -1211,17 +1246,51 @@ def State.afterChain (s : State) : State :=
       let t := { s.damageCalc b with battle := none }
       if t.hasPending then t.openTriggers true else t
 
+/-- 召唤之际的窗口关上了（连锁结算完，`State.resolveFrom`）：`ids` 里还在场上的怪兽召唤成功，其他的被无效了。
+有召唤成功的话：通常召唤、反转召唤记下「这回合召唤过」（`Player.summonedUp`），规则上的特殊召唤记下特殊召唤
+（`Player.specials`，`sps` 是各只的记录），然后之前诱发的效果（`later`：解放的怪兽、作为素材的怪兽的）和召唤成功时
+诱发的效果（`fires`）加入 `pending`，打开召唤成功的响应窗口（第一只的编号）。都被无效的话：只有 `later` 加入 `pending`，
+之后和连锁结算完一样（`State.afterChain`）。召唤规则的特殊召唤「1 回合 1 次」被无效的话不算（`State.used` 去掉那个卡名：
+ygopro 的 `EFFECT_COUNT_CODE_OATH`）；通常召唤、灵摆召唤被无效了也算用过了 -/
+def State.finishSummon (s : State) (ids : List Nat) (kind : SumKind) (later fires : List Pend) : State :=
+  let up := ids.filter fun id => (s.me.monster? id).isSome
+  let s := match kind with
+    | .special sps =>
+      let lost := ((ids.zip sps).filter fun (x : Nat × Special) => !up.contains x.1 && x.2.how == SpHow.proc).map
+        fun (x : Nat × Special) => x.2.card.name
+      { s with used := s.used.filter fun (u : Side × String × Ability) =>
+          !(u.1 == Side.mine && u.2.2 == Ability.proc && lost.contains u.2.1) }
+    | _ => s
+  match up with
+  | [] => (s.addPending later).afterChain
+  | id :: _ =>
+    match kind with
+    | .normal =>
+      ((s.modifyPlayer .mine fun p => { p with summonedUp := true }).addPending (later ++ fires)).openWindow
+        (.summoned id false)
+    | .flip =>
+      ((s.modifyPlayer .mine fun p => { p with summonedUp := true }).addPending (later ++ fires)).openWindow
+        (.summoned id true)
+    | .special sps =>
+      ((s.modifyPlayer .mine fun p =>
+          { p with specials := p.specials ++
+              ((ids.zip sps).filter (fun (x : Nat × Special) => up.contains x.1)).map Prod.snd }).addPending
+        later).openWindow (.special id)
+
 /-- 结算到第 `pos` 环 `l` 时要停下来选卡吗：决斗还没结束，这一环没有被无效，
 效果要从卡组（手卡）选卡，而且现在有可以选的卡（没有的话照常结算：什么也不做） -/
 def State.needsChoice (s : State) (neg : List Nat) (pos : Nat) (l : Link) : Bool :=
   !s.gameOver && !decide (pos ∈ neg) && (s.lift l).canChoose l.who l.effect
 
 /-- 从最后加入的一环开始结算连锁 `ls`（`neg` 是已经被无效的各环）。结算到要选卡的一环时停下来
-（`resolving`），等那一环的控制者选卡（`State.chooseStep`）；全部结算完之后关闭窗口，然后 `afterChain` -/
+（`resolving`），等那一环的控制者选卡（`State.chooseStep`）；全部结算完之后关闭窗口，然后 `afterChain`
+（召唤之际的窗口是 `finishSummon`） -/
 def State.resolveFrom (s : State) (neg : List Nat) : List Link → State
   | [] =>
-    State.afterChain { s with chain := [], window := none, priority := .mine, passes := 0, resolving := none,
-                              graveOut := [] }
+    let t := { s with chain := [], window := none, priority := .mine, passes := 0, resolving := none, graveOut := [] }
+    match s.window with
+    | some (.summoning ids kind later fires) => t.finishSummon ids kind later fires
+    | _ => t.afterChain
   | l :: ls =>
     if s.needsChoice neg ls.length l then { s with chain := l :: ls, resolving := some neg }
     else
@@ -1280,9 +1349,25 @@ def State.topSpeed (s : State) : Nat :=
   | l :: _ => l.speed
   | [] => 0
 
+/-- 现在是召唤之际的窗口（`Event.summoning`）：只能发动「怪兽召唤之际」的卡（`Trigger.summoning`），
+「没有条件」的卡（通常陷阱、速攻魔法、D.D.乌鸦）不能发动 -/
+def State.summoning (s : State) : Bool :=
+  match s.window with
+  | some (.summoning ..) => true
+  | _ => false
+
+/-- 连锁上的一环 `l` 是 `a` 能无效的发动吗（`SumWhen.alt`）：魔法·陷阱卡的发动（发动的卡在这一环上），
+怪兽的效果的发动（没有卡），包含特殊召唤怪兽的效果的发动（`Effect.spSummons`） -/
+def NegAlt.ok (a : NegAlt) (l : Link) : Bool :=
+  match a with
+  | .none => false
+  | .spellTrap => l.card.isSome
+  | .monster => l.card.isNone
+  | .summons => l.effect.spSummons
+
 /-- `who` 现在满足 `tr` 这个时点吗 -/
 def State.triggerOk (s : State) (who : Side) : Trigger → Bool
-  | .free => s.window != some .damageCalc && s.window != some (.trigger true)
+  | .free => s.window != some .damageCalc && s.window != some (.trigger true) && !s.summoning
   | .attack direct =>
     s.window == some .attackDeclared && who == .opp &&
       match s.battle with
@@ -1325,6 +1410,15 @@ def State.triggerOk (s : State) (who : Side) : Trigger → Bool
     match s.chain with
     | l :: _ => l.card.isNone && l.onSummon
     | [] => false
+  | .summoning w =>
+    match s.window, s.chain with
+    | some (.summoning ids kind _ _), [] =>
+      (match kind with
+       | .normal => w.normal
+       | .flip => w.flip
+       | .special _ => w.special) && (!w.opp || who == .opp) && (!w.single || ids.length == 1)
+    | _, l :: _ => w.alt.ok l
+    | _, [] => false
 
 /-- `who` 现在能从手卡（`fromHand`）或者魔法与陷阱区发动这种卡吗（不考虑速度、代价和对象） -/
 def State.timingOk (s : State) (who : Side) (fromHand : Bool) : CardKind → Bool
@@ -1476,6 +1570,14 @@ def State.refFor (s : State) (who : Side) : Effect → Option Target → Option 
       else none
     | none => none
   | .tokens t n opp, none => if s.tokensOk who t n opp then some none else none
+  | .negateSummon f _, none =>
+    match s.window, s.chain with
+    -- 召唤之际：那次召唤里有满足条件的怪兽（混沌落穴：光·暗属性）
+    | some (.summoning ids _ _ _), [] =>
+      if s.me.monsters.any fun m => ids.contains m.id && f.matches who .mine m then some none else none
+    -- 另一个时点（神之宣告：魔法·陷阱卡的发动）：和 `negateActivation false` 一样
+    | _, l :: _ => some (some (.link (s.chain.length - 1) l.who l.mon))
+    | _, [] => none
   | _, _ => none
 
 /-- 能支付代价吗：`p` 是发动的卡已经离开原来的位置之后的玩家，`d` 是选的丢弃的手卡（编号从小到大）
@@ -1484,6 +1586,7 @@ def Cost.ok (c : Cost) (p : Player) (d : List Nat) : Bool :=
   match c with
   | .none => d.isEmpty
   | .payLP n => d.isEmpty && decide (n ≤ p.lp)
+  | .halfLP => d.isEmpty
   | .discard n f | .banish n f =>
     strictlyIncreasing d && d.length == n && d.all (· < p.hand.length) && (pickIdxs d p.hand).all f.matches
   | .tribute n f _ =>
@@ -1494,6 +1597,7 @@ def Cost.ok (c : Cost) (p : Player) (d : List Nat) : Bool :=
 def Cost.pay (c : Cost) (d : List Nat) (p : Player) : Player :=
   match c with
   | .payLP n => p.damage n
+  | .halfLP => p.damage (p.lp / 2)
   | .discard _ _ => { p with hand := dropIdxs d p.hand, grave := p.grave ++ pickIdxs d p.hand }
   | .banish _ _ => { p with hand := dropIdxs d p.hand, banished := p.banished ++ pickIdxs d p.hand }
   | .none | .tribute .. => p
@@ -1644,6 +1748,29 @@ def State.activateFrom (s : State) (fromHand : Bool) (i : Nat) (t : Option Targe
 
 /-! ## 通常召唤和盖放 -/
 
+/-- 时点是「怪兽召唤之际」、能无效 `kind` 这种召唤的陷阱卡（`Trigger.summoning`） -/
+def Card.negates (c : Card) (kind : SumKind) : Bool :=
+  match c.kind with
+  | .trap _ (.summoning w) .. =>
+    match kind with
+    | .normal => w.normal
+    | .flip => w.flip
+    | .special _ => w.special
+  | _ => false
+
+/-- 召唤之后要打开召唤之际的窗口吗：对方魔法与陷阱区里有盖放的、能无效这种召唤的卡（`Card.negates`；
+代价、条件这些不看，窗口打开了也可以什么都不发动）。没有的话直接召唤成功，和以前一样 -/
+def State.negatable (s : State) (kind : SumKind) : Bool :=
+  s.opp.spellTraps.any fun c => !c.faceUp && c.card.negates kind
+
+/-- 打开召唤之际的窗口（`Event.summoning`）：`s` 是怪兽已经放到场上之后的局面，`s0` 是召唤之前的。
+「这回合召唤过」「这回合的特殊召唤」还不算（召唤成功时才记下，`State.finishSummon`），先回到召唤之前的样子；
+已经诱发的效果（解放的怪兽的）等召唤成功（或者被无效）之后再处理，和召唤成功时诱发的效果 `fires` 一起记在窗口里。
+只有对方可以发动（自己无效自己的召唤没有意义，模型里不考虑）：对方先得到优先权，对方放弃的话窗口就关上 -/
+def State.beginSummon (s0 s : State) (ids : List Nat) (kind : SumKind) (fires : List Pend) : State :=
+  { s.modifyPlayer .mine (fun p => { p with specials := s0.me.specials, summonedUp := s0.me.summonedUp }) with
+    window := some (.summoning ids kind s.pending fires), pending := [], priority := .opp, passes := 1 }
+
 /-- 解放的选择合法：编号从小到大、都在怪兽区里、数量正好、解放之后主要怪兽区放得下，
 没有「不能为上级召唤而解放」的怪兽（`Monster.noTribute`） -/
 def State.tributeOk (s : State) (level : Nat) (ts : List Nat) : Bool :=
@@ -1671,8 +1798,9 @@ def State.normalSummon (s : State) (i : Nat) (ts : List Nat) (pos : Position) : 
           let m : Monster := { id := s.nextId, name := c.name, spec, series := c.series, pos, summoned := true }
           let s3 := { s2.modifyPlayer .mine fun p => { p with monsters := p.monsters ++ [m] }
             with nextId := s.nextId + 1 }
-          some (if pos == .attack then (s3.addPending (m.fires .mine .normalSummon)).openWindow
-              (.summoned s.nextId false)
+          some (if pos == .attack then
+              if s3.negatable .normal then s.beginSummon s3 [s.nextId] .normal (m.fires .mine .normalSummon)
+              else (s3.addPending (m.fires .mine .normalSummon)).openWindow (.summoned s.nextId false)
             else if s3.hasPending then s3.openTriggers false else s3)
         else none
       | _ => none
@@ -1753,7 +1881,8 @@ def State.extraSummon (s : State) (i : Nat) (ts : List Nat) (d : Bool) (z : Zone
             let s3 := { s2.modifyPlayer .mine fun p =>
                 { p with monsters := p.monsters ++ [m], specials := p.specials ++ [⟨m.toCard, k.spHow⟩] }
               with nextId := s.nextId + 1 }
-            some (s3.openWindow (.special s.nextId))
+            some (if s3.negatable (.special []) then s.beginSummon s3 [s.nextId] (.special [⟨m.toCard, k.spHow⟩]) []
+              else s3.openWindow (.special s.nextId))
           else none
         | none => none
       | _ => none
@@ -1828,7 +1957,10 @@ def State.pendulum (s : State) (hs : List (Nat × Bool)) (up : Option (Nat × Bo
                      specials := p.specials ++ exMs.map (fun m => ⟨m.toCard, .pendulum true⟩) ++
                        handMs.map (fun m => ⟨m.toCard, .pendulum false⟩) }
           with nextId := s.nextId + ex.length + hs.length }
-        some (t.openWindow (.special s.nextId))
+        some (if t.negatable (.special []) then
+            s.beginSummon t ((exMs ++ handMs).map Monster.id) (.special (exMs.map (fun m => ⟨m.toCard, .pendulum true⟩) ++
+              handMs.map (fun m => ⟨m.toCard, .pendulum false⟩))) []
+          else t.openWindow (.special s.nextId))
       else none
 
 /-! ## 召唤规则的特殊召唤 -/
@@ -1888,7 +2020,8 @@ def State.procSummon (s : State) (i : Nat) (d : Bool) (cs : List Nat) : Option S
           let s3 := { s2.modifyPlayer .mine fun q =>
               { q with monsters := q.monsters ++ [m], specials := q.specials ++ [⟨m.toCard, .proc⟩] }
             with nextId := s.nextId + 1 }
-          some (s3.openWindow (.special s.nextId))
+          some (if s3.negatable (.special []) then s.beginSummon s3 [s.nextId] (.special [⟨m.toCard, .proc⟩]) []
+            else s3.openWindow (.special s.nextId))
         else none
       | none => none
     | _ => none
@@ -1928,7 +2061,9 @@ def State.changePosition (s : State) (i : Nat) : Option State :=
       let s1 := s.modifyPlayer .mine fun p =>
         { p with monsters := updateAt (fun m => { m with pos := m.pos.flip, posChanged := true })
                    p.monsters i, summonedUp := p.summonedUp || m.pos == .faceDown }
-      some (if m.pos == .faceDown then (s1.addPending (m.fires .mine .flipSummon)).openWindow (.summoned m.id true)
+      some (if m.pos == .faceDown then
+          if s1.negatable .flip then s.beginSummon s1 [m.id] .flip (m.fires .mine .flipSummon)
+          else (s1.addPending (m.fires .mine .flipSummon)).openWindow (.summoned m.id true)
         else s1)
     else none
   | none => none

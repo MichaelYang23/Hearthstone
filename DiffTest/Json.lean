@@ -42,6 +42,11 @@ def Event.toJson : Event → Json
   | .damageCalc => "damageCalc"
   | .special _ => "special"
   | .trigger d => if d then "triggerDamageStep" else "trigger"
+  | .summoning _ kind _ _ =>
+    match kind with
+    | .normal => "summoning"
+    | .flip => "flipSummoning"
+    | .special _ => "spSummoning"
 
 def nats (l : List Nat) : Json := js l
 
