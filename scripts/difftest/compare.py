@@ -697,7 +697,12 @@ class Run:
         removed: list[int] | None = None
         if k == "activate":
             hand_after.pop(a["idx"])
-        if k in ("activate", "activateSet") and a["discard"]:
+        if k in ("activate", "activateSet") and a["discard"] and a.get("tributeCost"):
+            # `Cost.tribute`: the numbers are monsters of the activating player
+            self.plan.append({"what": "tribute cost", "refs": [self.monster_ref(side, i, s) for i in a["discard"]]})
+            removed = a["discard"]
+            grave_after[side] += [me["monsters"][i]["name"] for i in a["discard"]]
+        elif k in ("activate", "activateSet") and a["discard"]:
             gone = [hand_after[i] for i in a["discard"]]
             # discarded, or banished (`Cost.banish`: no card with that cost also targets the GY)
             self.plan.append({"what": "hand cost", "refs": [("code", self.ctx.code(n), p, HAND) for n in gone]})
@@ -1097,6 +1102,8 @@ def run_line(ctx: Context, i: int, name: str, verbose: bool) -> tuple[list[Findi
     try:
         r.compare_field()
         for j, a in enumerate(line):
+            # the same action as listed in the state, which also says what the numbers of a cost mean ("tributeCost")
+            a = next((b for b in r.s["legal"] if b["repr"] == a["repr"]), a)
             try:
                 after = ctx.lean.line(j)
             except LeanError as e:

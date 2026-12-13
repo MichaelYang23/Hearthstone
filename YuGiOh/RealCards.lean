@@ -15,8 +15,8 @@ import YuGiOh.Basic
 * 效果是一个起动效果（`IgnAbility`）的效果怪兽：24 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……）；
 * 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：8 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
 * 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：72 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
-* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：132 张（通常、速攻、永续、装备、场地魔法）；
-* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：33 张（通常、反击、永续陷阱）。
+* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：134 张（通常、速攻、永续、装备、场地魔法）；
+* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：35 张（通常、反击、永续陷阱）。
 
 手坑、诱发效果、起动效果、诱发即时效果、魔法和陷阱要求英文效果文本**整段**符合一个模板（比如「Draw 2 cards.」）。
 每张卡的标识符由英文名转成驼峰式，`name` 字段是中文名。完整的统计见 `data/yugioh/COVERAGE.md`。
@@ -4403,6 +4403,14 @@ All EARTH monsters lose 500 ATK and gain 400 DEF. -/
 def acidicDownpour : Card :=
   { name := "酸雨", kind := .spell .field .nothing (auras := [.stats { attrs := [.earth] } 0 500 400 0]) }
 
+/-- 上级抽卡（Advance Draw）· 通常魔法 · 密码 51630558
+
+把自己场上表侧表示存在的1只8星以上的怪兽解放发动。从自己卡组抽2张卡。
+
+Tribute 1 face-up Level 8 or higher monster you control; draw 2 cards. -/
+def advanceDraw : Card :=
+  { name := "上级抽卡", kind := .spell .normal (.draw 2) (cost := .tribute 1 { minLevel := 8 }) }
+
 /-- 古代的整备场（Ancient Gear Workshop）· 通常魔法 · 密码 59811955
 
 ①：以自己墓地1只「古代的机械」怪兽为对象才能发动。那只怪兽加入手卡。
@@ -5379,6 +5387,14 @@ Pay 500 LP, then target 1 face-up Spell/Trap on the field; destroy that target. 
 def twister : Card :=
   { name := "龙卷", kind := .spell .quick (.destroyCard { monsters := false, faceDown := false }) (cost := .payLP 500), series := ["Cyclone"] }
 
+/-- 超进化药（Ultra Evolution Pill）· 通常魔法 · 密码 22431243
+
+祭掉自己场上1只爬虫类族怪兽。从手卡特殊召唤1只恐龙族怪兽上场。
+
+Tribute 1 Reptile monster; Special Summon 1 Dinosaur monster from your hand. -/
+def ultraEvolutionPill : Card :=
+  { name := "超进化药", kind := .spell .normal (.summonCard .hand { races := [.dinosaur] } none) (cost := .tribute 1 { races := [.reptile], faceDown := true }), series := ["Evolution Pill"] }
+
 /-- 海（Umi）· 场地魔法 · 密码 22702055
 
 全部鱼族·海龙族·雷族·水族的怪兽攻击力·守备力上升200。机械族·炎族的怪兽攻击力·守备力下降200。
@@ -5508,6 +5524,14 @@ def divineWrath : Card :=
 If an opponent's monster declares an attack: Target the attacking monster; negate that attack, and if you do, gain LP equal to that target's ATK. -/
 def drainingShield : Card :=
   { name := "吸收盾", kind := .trap .normal (.attack false) (.negateAttack false .heal) }
+
+/-- 突然进化（Evo-Instant）· 通常陷阱 · 密码 24362891
+
+把自己场上1只爬虫类族怪兽解放才能发动。从卡组把1只名字带有「进化龙」的怪兽特殊召唤。
+
+Tribute 1 Reptile-Type monster; Special Summon 1 "Evolsaur" monster from your Deck. -/
+def evoInstant : Card :=
+  { name := "突然进化", kind := .trap .normal .free (.summonCard .deck { series := some "Evolsaur" } none) (cost := .tribute 1 { races := [.reptile], faceDown := true }), series := ["Evo-", "Evol"] }
 
 /-- 神之桎梏 格莱普尼尔（Gleipnir, the Fetters of Fenrir）· 通常陷阱 · 密码 14464864
 
@@ -5671,6 +5695,14 @@ def shadowSpell : Card :=
 Activate this card by targeting 1 monster your opponent controls; it cannot attack or change its battle position. When that monster is destroyed, destroy this card. -/
 def spellbindingCircle : Card :=
   { name := "六芒星之咒缚", kind := .trap .continuous .free (.attach { side := some .opp, faceDown := true }) (auras := [.bind 0]), staysOnLeave := true }
+
+/-- 火灵术-「红」（Spiritual Fire Art - Kurenai）· 通常陷阱 · 密码 42945701
+
+①：把自己场上1只炎属性怪兽解放才能发动。给与对方解放的怪兽的原本攻击力数值的伤害。
+
+Tribute 1 FIRE monster; inflict damage to your opponent equal to that monster's original ATK. -/
+def spiritualFireArtKurenai : Card :=
+  { name := "火灵术-「红」", kind := .trap .normal .free (.damage 0 0) (cost := .tribute 1 { attrs := [.fire], faceDown := true } true), series := ["Spiritual Art", "Spiritual Fire Art"] }
 
 /-- 星尘的残光（Stardust Flash）· 通常陷阱 · 密码 27196937
 
@@ -6618,6 +6650,7 @@ def spells : List Card := [
   c1stMovementSolo,
   acidRain,
   acidicDownpour,
+  advanceDraw,
   ancientGearWorkshop,
   ancientRules,
   backUpRider,
@@ -6738,6 +6771,7 @@ def spells : List Card := [
   tremendousFire,
   tributeToTheDoomed,
   twister,
+  ultraEvolutionPill,
   umi,
   umiiruka,
   unacceptableResult,
@@ -6757,6 +6791,7 @@ def traps : List Card := [
   dimensionalPrison,
   divineWrath,
   drainingShield,
+  evoInstant,
   gleipnirTheFettersOfFenrir,
   gravityBind,
   jarOfGreed,
@@ -6777,6 +6812,7 @@ def traps : List Card := [
   sevenToolsOfTheBandit,
   shadowSpell,
   spellbindingCircle,
+  spiritualFireArtKurenai,
   stardustFlash,
   threateningRoar,
   trapHole,

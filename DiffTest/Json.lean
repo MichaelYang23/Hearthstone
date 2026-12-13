@@ -87,6 +87,16 @@ def Action.toJson (a : Action) : Json :=
         | none => Json.null)]
   | .scale i => base "scale" [("idx", js i)]
 
+/-- 局面 `s` 里的合法动作：发动代价是解放怪兽（`Cost.tribute`）的卡的话加上 `"tributeCost": true`，
+这时 `discard` 里是发动的一方的怪兽的编号，不是手卡的编号 -/
+def Action.toJsonIn (s : State) (a : Action) : Json :=
+  let tributes := fun (fromHand : Bool) (i : Nat) =>
+    ((s.source fromHand i).map fun (c, _) => c.kind.cost.tributes).getD false
+  match a with
+  | .activate i _ _ => (Action.toJson a).setObjVal! "tributeCost" (js (tributes true i))
+  | .activateSet i _ _ => (Action.toJson a).setObjVal! "tributeCost" (js (tributes false i))
+  | _ => Action.toJson a
+
 def names (l : List Card) : Json := Json.arr (l.map (fun c => js c.name)).toArray
 
 def Monster.toJson (s : State) (side : Side) (m : Monster) : Json :=
@@ -132,6 +142,6 @@ def State.toJson (s : State) : Json :=
       | none => Json.null),
     ("wins", js s.wins), ("lost", js s.me.lost),
     ("me", Player.toJson s .mine), ("opp", Player.toJson s .opp),
-    ("legal", Json.arr ((legal s).map Action.toJson).toArray)]
+    ("legal", Json.arr ((legal s).map (Action.toJsonIn s)).toArray)]
 
 end YuGiOh.DiffTest

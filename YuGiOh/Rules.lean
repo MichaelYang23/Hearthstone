@@ -1284,14 +1284,39 @@ def Cost.ok (c : Cost) (p : Player) (d : List Nat) : Bool :=
   | .payLP n => d.isEmpty && decide (n ≤ p.lp)
   | .discard n f | .banish n f =>
     strictlyIncreasing d && d.length == n && d.all (· < p.hand.length) && (pickIdxs d p.hand).all f.matches
+  | .tribute n f _ =>
+    strictlyIncreasing d && d.length == n && d.all (· < p.monsters.length) &&
+      (pickIdxs d p.monsters).all (f.matches .mine .mine)
 
-/-- 支付代价；丢弃的手卡送去墓地，除外的手卡除外 -/
+/-- 支付代价；丢弃的手卡送去墓地，除外的手卡除外（解放怪兽要处理连着它们的卡和诱发的效果，见 `State.payTributes`） -/
 def Cost.pay (c : Cost) (d : List Nat) (p : Player) : Player :=
   match c with
   | .payLP n => p.damage n
   | .discard _ _ => { p with hand := dropIdxs d p.hand, grave := p.grave ++ pickIdxs d p.hand }
   | .banish _ _ => { p with hand := dropIdxs d p.hand, banished := p.banished ++ pickIdxs d p.hand }
-  | .none => p
+  | .none | .tribute .. => p
+
+/-- `who` 一方发动第 `i` 只怪兽的效果、支付代价之后的局面：这只怪兽变成 `use`（用掉「1 回合 1 次」这些），
+然后解放 `ts` 这几只怪兽（送去墓地，连着它们的卡也送去墓地；活死人的呼声、六芒星之咒缚留在场上，`State.release`）。它们诱发的效果在 `pending` 里 -/
+def State.payCost (s : State) (who : Side) (i : Nat) (use : Monster → Monster) (ts : List Nat) : State :=
+  let s1 := s.modifyPlayer who fun p => { p with monsters := updateAt use p.monsters i }
+  let tributes := pickIdxs ts (s1.player who).monsters
+  let s2 := s1.modifyPlayer who fun p => { p with monsters := dropIdxs ts p.monsters }
+  ((s2.release (tributes.map Monster.id) true).toGrave who tributes false).detach
+    (SetCard.attachedTo (tributes.map Monster.id))
+
+/-- 作为代价解放第 `d` 只怪兽（`Cost.tribute`）：和起动效果的代价一样（`State.payCost`，没有发动效果的怪兽）：
+解放的怪兽送去墓地，连着它们的卡也送去墓地（活死人的呼声、六芒星之咒缚留在场上），它们诱发的效果在 `pending` 里 -/
+def State.payTributes (s : State) (who : Side) (c : Cost) (d : List Nat) : State :=
+  match c with
+  | .tribute .. => s.payCost who 0 id d
+  | _ => s
+
+/-- 火灵术-「红」：效果给与的伤害是解放的怪兽 `ms` 原本的攻击力（发动时定下来，`Cost.tribute` 的 `atkDamage`） -/
+def Cost.effectOf (c : Cost) (ms : List Monster) (e : Effect) : Effect :=
+  match c, e with
+  | .tribute _ _ true, .damage _ toMe => .damage (ms.map (·.spec.atk)).sum toMe
+  | _, e => e
 
 /-- 发动的卡离开原来的位置；手坑作为代价丢弃，送去墓地 -/
 def Player.leave (p : Player) (fromHand : Bool) (i : Nat) (c : Card) : Player :=
@@ -1320,10 +1345,16 @@ def Effect.costFirst : Effect → Bool
   | .recover _ => true
   | _ => false
 
-/-- 选对象时的局面：先支付代价的效果（`Effect.costFirst`）是有优先权的一方的卡已经离开原来的位置、
-支付了代价之后的局面（作为代价丢弃的卡已经在墓地里了，编号接在原来的墓地后面）；其他效果是发动之前的局面 -/
+/-- 有优先权的一方发动卡 `c`：卡离开原来的位置、支付代价（解放怪兽的话，解放的怪兽已经送去墓地了）之后的局面 -/
+def State.paid (s : State) (fromHand : Bool) (i : Nat) (c : Card) (d : List Nat) : State :=
+  (s.modifyPlayer s.priority (·.payFor fromHand i c d)).payTributes s.priority c.kind.cost d
+
+/-- 选对象时的局面：代价是解放怪兽的卡（`Cost.tribute`），和先支付代价的效果（`Effect.costFirst`），
+是支付了代价之后的局面（`State.paid`：作为代价丢弃的卡已经在墓地里了，编号接在原来的墓地后面；
+解放的怪兽已经不在场上了，空出来的格子可以特殊召唤怪兽）；其他效果是发动之前的局面 -/
 def State.targetState (s : State) (fromHand : Bool) (i : Nat) (c : Card) (d : List Nat) : State :=
-  if (c.kind.effect?.map Effect.costFirst).getD false then s.modifyPlayer s.priority (·.payFor fromHand i c d)
+  if c.kind.cost.tributes then s.paid fromHand i c d
+  else if (c.kind.effect?.map Effect.costFirst).getD false then s.modifyPlayer s.priority (·.payFor fromHand i c d)
   else s
 
 /-- 先支付代价、再选对象的效果（`Effect.costFirst`），支付代价之前就要有可以选的对象：
@@ -1363,15 +1394,21 @@ def State.canActivate (s : State) (fromHand : Bool) (i : Nat) (c : Card) (t : Op
     (s.oathOk s.priority c.oath && s.condOk s.priority c)
 
 /-- 有优先权的一方发动卡 `c`，效果 `e`，对象 `r`：卡离开原来的位置、支付代价，加入连锁；
-没有窗口的话打开一个；优先权交给另一方。 -/
+没有窗口的话打开一个；优先权交给另一方。作为代价解放的怪兽诱发的效果等这一环结算之后再发动（放在这一环的
+`after` 里；「……时，可以……」的效果错过了时点），和起动效果一样（见 `State.ignite`）。
+（发动卡的时候没有诱发了的效果，所以 `pending` 里只有解放的怪兽诱发的效果。）
+火灵术-「红」的伤害在这里定下来（`Cost.effectOf`）。 -/
 def State.pushLink (s : State) (fromHand : Bool) (i : Nat) (c : Card) (e : Effect) (r : Option Ref)
     (src : Option Nat) (d : List Nat) : State :=
   let who := s.priority
-  let link : Link := { who, card := if c.isMonster then none else some c, effect := e,
-                       speed := c.kind.speed, isTrap := c.kind.isTrap, ref := r, src }
-  { s.modifyPlayer who (·.payFor fromHand i c d) with
+  let s1 := s.paid fromHand i c d
+  let link : Link := { who, card := if c.isMonster then none else some c,
+                       effect := c.kind.cost.effectOf (pickIdxs d (s.player who).monsters) e,
+                       speed := c.kind.speed, isTrap := c.kind.isTrap, ref := r, src,
+                       after := s1.pending.filter (fun p => !p.misses) }
+  { s1 with
     chain := link :: s.chain, window := some (s.window.getD .activation), priority := who.other,
-    passes := 0 }
+    passes := 0, pending := [] }
 
 /-- 发动卡 `c`（第 `i` 张手卡，或者魔法与陷阱区里编号为 `srcId` 的卡），对象是 `t`，丢弃 `d` -/
 def State.activateCard (s : State) (fromHand : Bool) (i : Nat) (t : Option Target) (d : List Nat) (c : Card)
@@ -1785,15 +1822,6 @@ def State.detachMats (s : State) (who : Side) (i : Nat) (ds : List Nat) : State 
                  grave := p.grave ++ (mats.filter fun x => !x.2).map Prod.fst }).modifyPlayer who.other
       fun p => { p with grave := p.grave ++ (mats.filter fun x => x.2).map Prod.fst }
   | none => s
-
-/-- `who` 一方发动第 `i` 只怪兽的效果、支付代价之后的局面：这只怪兽变成 `use`（用掉「1 回合 1 次」这些），
-然后解放 `ts` 这几只怪兽（送去墓地，连着它们的卡也送去墓地；活死人的呼声、六芒星之咒缚留在场上，`State.release`）。它们诱发的效果在 `pending` 里 -/
-def State.payCost (s : State) (who : Side) (i : Nat) (use : Monster → Monster) (ts : List Nat) : State :=
-  let s1 := s.modifyPlayer who fun p => { p with monsters := updateAt use p.monsters i }
-  let tributes := pickIdxs ts (s1.player who).monsters
-  let s2 := s1.modifyPlayer who fun p => { p with monsters := dropIdxs ts p.monsters }
-  ((s2.release (tributes.map Monster.id) true).toGrave who tributes false).detach
-    (SetCard.attachedTo (tributes.map Monster.id))
 
 /-- 发动第 `i` 只怪兽的起动效果 `g`、支付代价（解放 `ts`，或者取除第 `ts` 个超量素材）之后的局面：
 用掉「1 回合 1 次」，「发动的回合不能攻击」的话用掉攻击次数，解放的怪兽送去墓地（连着它们的卡也送去墓地，活死人的呼声、六芒星之咒缚除外），

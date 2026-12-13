@@ -30,10 +30,6 @@ structure State.ZonesOk (s : State) : Prop where
 
 /-! ## 基本的操作 -/
 
-theorem State.player_modifyPlayer (s : State) (side side' : Side) (f : Player → Player) :
-    (s.modifyPlayer side f).player side' = if side' = side then f (s.player side') else s.player side' := by
-  cases side <;> cases side' <;> rfl
-
 /-- 魔法与陷阱区只会变少、场上的怪兽（按编号）只会变多的操作保持 `ZonesOk` -/
 theorem State.ZonesOk.mono {s t : State} (h : s.ZonesOk)
     (hst : ∀ side, List.Sublist (t.player side).spellTraps (s.player side).spellTraps)
@@ -894,27 +890,6 @@ theorem Player.payFor_zones (p : Player) (fromHand : Bool) (i : Nat) (c : Card) 
   · simp only [↓reduceIte]
     split <;> exact List.Sublist.refl _
 
-theorem State.ZonesOk.activateFrom {s x : State} {fromHand : Bool} {i : Nat} {t : Option Target}
-    {d : List Nat} (h : s.ZonesOk) (hx : s.activateFrom fromHand i t d = some x) : x.ZonesOk := by
-  unfold State.activateFrom at hx
-  split at hx
-  · contradiction
-  · unfold State.activateCard at hx
-    split at hx
-    · contradiction
-    · split at hx
-      · split at hx
-        · contradiction
-        · split at hx
-          · contradiction
-          · simp only [Option.some.injEq] at hx
-            subst hx
-            unfold State.pushLink
-            dsimp only
-            exact State.ZonesOk.players (State.ZonesOk.modifyPlayer' (fun p => (Player.payFor_zones p _ _ _ _).2)
-              (fun p => (Player.payFor_zones p _ _ _ _).1) h) rfl rfl
-      · contradiction
-
 theorem State.ZonesOk.normalSummon {s x : State} {i : Nat} {ts : List Nat} {pos : Position}
     (h : s.ZonesOk) (hx : s.normalSummon i ts pos = some x) : x.ZonesOk := by
   unfold State.normalSummon at hx
@@ -978,6 +953,34 @@ theorem State.ZonesOk.payCost {s : State} {who : Side} {i : Nat} {use : Monster 
   have := State.ZonesOk.tributeRelease (who := who) (ts := ts)
     (f := fun p => { p with monsters := dropIdxs ts p.monsters }) (fun _ => rfl) (fun _ => rfl) (by cases who <;> rfl) h1
   cases who <;> exact this
+
+/-- 作为代价解放怪兽（`State.payTributes`）之后格子还是合法的 -/
+theorem State.ZonesOk.payTributes {s : State} {who : Side} {c : Cost} {d : List Nat} (h : s.ZonesOk) :
+    (s.payTributes who c d).ZonesOk := by
+  cases c with
+  | tribute n f a => exact State.ZonesOk.payCost (fun _ => rfl) h
+  | _ => exact h
+
+theorem State.ZonesOk.activateFrom {s x : State} {fromHand : Bool} {i : Nat} {t : Option Target}
+    {d : List Nat} (h : s.ZonesOk) (hx : s.activateFrom fromHand i t d = some x) : x.ZonesOk := by
+  unfold State.activateFrom at hx
+  split at hx
+  · contradiction
+  · unfold State.activateCard at hx
+    split at hx
+    · contradiction
+    · split at hx
+      · split at hx
+        · contradiction
+        · split at hx
+          · contradiction
+          · simp only [Option.some.injEq] at hx
+            subst hx
+            unfold State.pushLink
+            dsimp only
+            exact State.ZonesOk.players (State.ZonesOk.payTributes (State.ZonesOk.modifyPlayer'
+              (fun p => (Player.payFor_zones p _ _ _ _).2) (fun p => (Player.payFor_zones p _ _ _ _).1) h)) rfl rfl
+      · contradiction
 
 /-- 取除超量素材：超量怪兽还在原来的位置，素材去墓地 -/
 theorem State.ZonesOk.detachMats {s : State} {who : Side} {i : Nat} {ds : List Nat} (h : s.ZonesOk) :

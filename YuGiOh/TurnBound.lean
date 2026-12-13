@@ -1970,6 +1970,7 @@ theorem Cost.pay_weight (c : Cost) (d : List Nat) (p : Player) : (c.pay d p).wei
   cases c with
   | none => exact Nat.le_refl _
   | payLP n => exact Nat.le_refl _
+  | tribute n f a => exact Nat.le_refl _
   | discard n f | banish n f =>
     simp only [Cost.pay, Player.weight]
     have := length_dropIdxs_le d p.hand 0
@@ -1982,6 +1983,7 @@ theorem Cost.pay_weight_discard {c : Cost} {d : List Nat} {p : Player} (h : c.ok
   cases c with
   | none => simp [Cost.cards, Cost.pay]
   | payLP n => simp [Cost.cards, Cost.pay, Player.damage, Player.weight]
+  | tribute n f a => simp [Cost.cards, Cost.pay]
   | discard n f | banish n f =>
     simp only [Cost.ok, Bool.and_eq_true, beq_iff_eq] at h
     obtain ⟨⟨⟨-, hlen⟩, hall⟩, -⟩ := h
@@ -1998,6 +2000,11 @@ theorem Cost.pay_weight_discard {c : Cost} {d : List Nat} {p : Player} (h : c.ok
       have := stCount_dropIdxs_le (j :: js) p.hand 0
       simp only [Cost.pay, Player.weight]
       omega
+
+/-- 火灵术-「红」的伤害在发动时定下来：结算时预算最多增加的不变 -/
+theorem Cost.effectOf_growth (c : Cost) (ms : List Monster) (e : Effect) : (c.effectOf ms e).growth = e.growth := by
+  unfold Cost.effectOf
+  split <;> rfl
 
 theorem Cost.pay_spellTraps (c : Cost) (d : List Nat) (p : Player) : (c.pay d p).spellTraps = p.spellTraps := by
   cases c <;> rfl
@@ -2129,77 +2136,6 @@ theorem Card.effect?_safe {c : Card} {e : Effect} (h : c.kind.effect? = some e) 
       · contradiction
   | spell _ _ _ _ => simp [hk] at hm
   | trap _ _ _ _ _ => simp [hk] at hm
-
-/-- 发动一张卡：卡离开原来的位置（手坑 -26，魔法陷阱卡 -30），支付代价（丢弃手卡的话至少 -26），
-连锁多一环（+1 + `Effect.growth`：手坑的效果是安全的；魔法陷阱卡最多 +27，或者丢弃了手卡时 +31），窗口最多 +2 -/
-theorem State.pushLink_budget (s : State) (fromHand : Bool) (i : Nat) (c : Card) (e : Effect)
-    (r : Option Ref) (src : Option Nat) (d : List Nat)
-    (hi : if fromHand then (s.player s.priority).hand[i]? = some c
-      else ∃ x, (s.player s.priority).spellTraps[i]? = some x ∧ x.faceUp = false)
-    (hok : c.kind.cost.ok ((s.player s.priority).leave fromHand i c) d = true)
-    (he : c.kind.effect? = some e) :
-    (s.pushLink fromHand i c e r src d).budget < s.budget := by
-  have hp := Player.payFor_weight (s.player s.priority) fromHand i c d hi hok
-  have hg := Card.effect?_growth he
-  have hw := State.windowBudget_le (s.pushLink fromHand i c e r src d)
-  have hcore : (s.pushLink fromHand i c e r src d).core + 26 + 4 * (!c.isMonster).toNat +
-      26 * min 1 c.kind.cost.cards ≤ s.core := by
-    unfold State.pushLink
-    cases hs : s.priority <;> rw [hs] at hp <;>
-      simp only [State.core, State.modifyPlayer, State.player, State.battleBudget] at hp ⊢ <;> omega
-  have hch : chainWeight (s.pushLink fromHand i c e r src d).chain =
-      1 + e.growth + chainWeight s.chain := by
-    unfold State.pushLink
-    simp only [chainWeight, Link.weight, Link.growth, List.map_cons, List.sum_cons, pendWeight_nil]
-    omega
-  simp only [State.budget]
-  omega
-
-/-- 发动的卡：第 `i` 张手卡，或者魔法与陷阱区里盖放着的卡 -/
-theorem State.source_spec {s : State} {fromHand : Bool} {i : Nat} {c : Card} {srcId : Option Nat}
-    (h : s.source fromHand i = some (c, srcId)) :
-    if fromHand then (s.player s.priority).hand[i]? = some c
-    else ∃ x, (s.player s.priority).spellTraps[i]? = some x ∧ x.faceUp = false := by
-  unfold State.source at h
-  cases fromHand with
-  | true =>
-    simp only [↓reduceIte] at h ⊢
-    cases hc : (s.player s.priority).hand[i]? with
-    | none => simp [hc] at h
-    | some c' =>
-      simp only [hc, Option.map_some, Option.some.injEq, Prod.mk.injEq] at h
-      rw [h.1]
-  | false =>
-    simp only [Bool.false_eq_true, ↓reduceIte] at h ⊢
-    cases hc : (s.player s.priority).spellTraps[i]? with
-    | none => simp [hc] at h
-    | some c' =>
-      refine ⟨c', rfl, ?_⟩
-      cases hf : c'.faceUp
-      · rfl
-      · simp [Option.filter, hc, hf] at h
-
-theorem State.activateFrom_budget {s x : State} {fromHand : Bool} {i : Nat} {t : Option Target}
-    {d : List Nat} (h : s.activateFrom fromHand i t d = some x) : x.budget < s.budget := by
-  unfold State.activateFrom at h
-  split at h
-  · contradiction
-  · rename_i c srcId hsrc
-    have hi := State.source_spec hsrc
-    have hok := State.activateCard_cost h
-    unfold State.activateCard at h
-    split at h
-    · contradiction
-    · rename_i e he
-      split at h
-      · split at h
-        · contradiction
-        · split at h
-          · contradiction
-          · simp only [Option.some.injEq] at h
-            subst h
-            exact State.pushLink_budget _ _ _ _ _ _ _ _ hi hok he
-      · contradiction
 
 theorem State.openWindow_budget (s : State) (ev : Event) :
     (s.openWindow ev).budget ≤ s.core + chainWeight s.chain + 2 := by
@@ -2432,11 +2368,10 @@ theorem State.detachMats_core (s : State) (who : Side) (i : Nat) (ds : List Nat)
 
 /-- 发动效果、支付代价：这只怪兽变成 `use m`（潜力至少减少 `k`），解放的怪兽离场（每只至少 -4），
 它们诱发的效果用的是它们留着的预算 -/
-theorem State.payCost_core (s : State) (who : Side) (i : Nat) (use : Monster → Monster) (ts : List Nat)
-    {m : Monster} (hm : (s.player who).monsters[i]? = some m) {k : Nat} (hf : (use m).pot + k ≤ m.pot) :
+theorem State.payCost_core_of (s : State) (who : Side) (i : Nat) (use : Monster → Monster) (ts : List Nat)
+    {k : Nat} (h1 : potential (updateAt use (s.player who).monsters i) + k ≤ potential (s.player who).monsters) :
     (s.payCost who i use ts).core + 4 * (pickIdxs ts (updateAt use (s.player who).monsters i)).length + k ≤
       s.core := by
-  have h1 := potential_updateAt use hm
   let s1 := s.modifyPlayer who fun p => { p with monsters := updateAt use p.monsters i }
   have hs1 : s1.core + k ≤ s.core := by
     cases who <;> simp only [s1, State.core, State.modifyPlayer, State.player, Player.weight, State.battleBudget] at h1 ⊢ <;>
@@ -2457,6 +2392,105 @@ theorem State.payCost_core (s : State) (who : Side) (i : Nat) (use : Monster →
     cases who <;> rfl
   rw [← this]
   omega
+
+theorem State.payCost_core (s : State) (who : Side) (i : Nat) (use : Monster → Monster) (ts : List Nat)
+    {m : Monster} (hm : (s.player who).monsters[i]? = some m) {k : Nat} (hf : (use m).pot + k ≤ m.pot) :
+    (s.payCost who i use ts).core + 4 * (pickIdxs ts (updateAt use (s.player who).monsters i)).length + k ≤
+      s.core := by
+  have h1 := potential_updateAt use hm
+  exact State.payCost_core_of s who i use ts (by omega)
+
+/-- 作为代价解放怪兽（`State.payTributes`）：预算不会增加（解放的怪兽诱发的效果用的是它们留着的预算） -/
+theorem State.payTributes_core (s : State) (who : Side) (c : Cost) (d : List Nat) :
+    (s.payTributes who c d).core ≤ s.core := by
+  cases c with
+  | tribute n f a =>
+    have := State.payCost_core_of s who 0 id d (k := 0)
+      (by have := potential_updateAt_le id 0 (fun m => Nat.le_refl _) (s.player who).monsters 0; omega)
+    simp only [State.payTributes]
+    omega
+  | _ => exact Nat.le_refl _
+
+/-- 发动一张卡：卡离开原来的位置（手坑 -26，魔法陷阱卡 -30），支付代价（丢弃手卡的话至少 -26），
+连锁多一环（+1 + `Effect.growth`：手坑的效果是安全的；魔法陷阱卡最多 +27，或者丢弃了手卡时 +31），窗口最多 +2 -/
+theorem State.pushLink_budget (s : State) (fromHand : Bool) (i : Nat) (c : Card) (e : Effect)
+    (r : Option Ref) (src : Option Nat) (d : List Nat)
+    (hi : if fromHand then (s.player s.priority).hand[i]? = some c
+      else ∃ x, (s.player s.priority).spellTraps[i]? = some x ∧ x.faceUp = false)
+    (hok : c.kind.cost.ok ((s.player s.priority).leave fromHand i c) d = true)
+    (he : c.kind.effect? = some e) :
+    (s.pushLink fromHand i c e r src d).budget < s.budget := by
+  have hp := Player.payFor_weight (s.player s.priority) fromHand i c d hi hok
+  have hg := Card.effect?_growth he
+  have hw := State.windowBudget_le (s.pushLink fromHand i c e r src d)
+  have h0 : (s.modifyPlayer s.priority (·.payFor fromHand i c d)).core + 26 + 4 * (!c.isMonster).toNat +
+      26 * min 1 c.kind.cost.cards ≤ s.core := by
+    cases hs : s.priority <;> rw [hs] at hp <;>
+      simp only [State.core, State.modifyPlayer, State.player, State.battleBudget] at hp ⊢ <;> omega
+  have h1 := State.payTributes_core (s.modifyPlayer s.priority (·.payFor fromHand i c d)) s.priority c.kind.cost d
+  have hgr := Cost.effectOf_growth c.kind.cost (pickIdxs d (s.player s.priority).monsters) e
+  have hpaid : s.paid fromHand i c d =
+      (s.modifyPlayer s.priority (·.payFor fromHand i c d)).payTributes s.priority c.kind.cost d := rfl
+  have hcore : (s.pushLink fromHand i c e r src d).core + pendWeight (s.paid fromHand i c d).pending =
+      (s.paid fromHand i c d).core := by
+    unfold State.pushLink
+    simp only [State.core, State.battleBudget, pendWeight_nil]
+    omega
+  have hf := pendWeight_filter_le (s.paid fromHand i c d).pending (fun p => !p.misses)
+  have hch : chainWeight (s.pushLink fromHand i c e r src d).chain =
+      1 + (c.kind.cost.effectOf (pickIdxs d (s.player s.priority).monsters) e).growth +
+        pendWeight ((s.paid fromHand i c d).pending.filter fun p => !p.misses) + chainWeight s.chain := by
+    unfold State.pushLink
+    simp only [chainWeight, Link.weight, Link.growth, List.map_cons, List.sum_cons]
+  rw [← hpaid] at h1
+  simp only [State.budget]
+  omega
+
+/-- 发动的卡：第 `i` 张手卡，或者魔法与陷阱区里盖放着的卡 -/
+theorem State.source_spec {s : State} {fromHand : Bool} {i : Nat} {c : Card} {srcId : Option Nat}
+    (h : s.source fromHand i = some (c, srcId)) :
+    if fromHand then (s.player s.priority).hand[i]? = some c
+    else ∃ x, (s.player s.priority).spellTraps[i]? = some x ∧ x.faceUp = false := by
+  unfold State.source at h
+  cases fromHand with
+  | true =>
+    simp only [↓reduceIte] at h ⊢
+    cases hc : (s.player s.priority).hand[i]? with
+    | none => simp [hc] at h
+    | some c' =>
+      simp only [hc, Option.map_some, Option.some.injEq, Prod.mk.injEq] at h
+      rw [h.1]
+  | false =>
+    simp only [Bool.false_eq_true, ↓reduceIte] at h ⊢
+    cases hc : (s.player s.priority).spellTraps[i]? with
+    | none => simp [hc] at h
+    | some c' =>
+      refine ⟨c', rfl, ?_⟩
+      cases hf : c'.faceUp
+      · rfl
+      · simp [Option.filter, hc, hf] at h
+
+theorem State.activateFrom_budget {s x : State} {fromHand : Bool} {i : Nat} {t : Option Target}
+    {d : List Nat} (h : s.activateFrom fromHand i t d = some x) : x.budget < s.budget := by
+  unfold State.activateFrom at h
+  split at h
+  · contradiction
+  · rename_i c srcId hsrc
+    have hi := State.source_spec hsrc
+    have hok := State.activateCard_cost h
+    unfold State.activateCard at h
+    split at h
+    · contradiction
+    · rename_i e he
+      split at h
+      · split at h
+        · contradiction
+        · split at h
+          · contradiction
+          · simp only [Option.some.injEq] at h
+            subst h
+            exact State.pushLink_budget _ _ _ _ _ _ _ _ hi hok he
+      · contradiction
 
 /-- 起动效果的「1 回合 1 次」：发动时用掉留着的 4 -/
 theorem IgnAbility.use_pot {g : IgnAbility} (m : Monster) (hg : m.spec.ignition = some g)

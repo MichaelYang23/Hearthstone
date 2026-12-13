@@ -142,17 +142,18 @@ def State.quicks (s : State) : List Action :=
       | none => []
     | none => []
 
-/-- 发动卡 `c` 时作为代价丢弃（或者除外）的手卡的所有选法（`n` 是手卡的张数）：代价是丢弃（除外）`k` 张手卡的话
-每一组 `k` 张（编号从小到大），否则不选 -/
-def Card.discards (c : Card) (n : Nat) : List (List Nat) :=
+/-- 发动卡 `c` 时作为代价丢弃（或者除外）的手卡、解放的怪兽的所有选法（`n` 是手卡的张数，`m` 是自己场上的怪兽的数量）：
+代价是丢弃（除外）`k` 张手卡的话每一组 `k` 张（编号从小到大），解放 `k` 只怪兽的话每一组 `k` 只，否则不选 -/
+def Card.discards (c : Card) (n m : Nat) : List (List Nat) :=
   match c.kind.cost with
   | .discard k _ | .banish k _ => combos k (List.range n)
+  | .tribute k _ _ => combos k (List.range m)
   | _ => [[]]
 
 /-- 有优先权的一方发动第 `i` 张手卡（`fromHand`）或者魔法与陷阱区里的第 `i` 张卡 `c` 的所有选法：
 每一种丢弃的选法，和选对象时的局面（`State.targetState`）里的每个对象 -/
 def State.activationsOf (s : State) (fromHand : Bool) (i : Nat) (c : Card) : List (List Nat × Option Target) :=
-  (c.discards (s.player s.priority).hand.length).flatMap fun d =>
+  (c.discards (s.player s.priority).hand.length (s.player s.priority).monsters.length).flatMap fun d =>
     (s.targetState fromHand i c d).targetChoices.map fun t => (d, t)
 
 /-- 有优先权的一方所有「形式良好」的发动（代价是丢弃手卡的卡，每一种丢弃的选法） -/
@@ -599,8 +600,8 @@ theorem Player.leave_hand_le (p : Player) (fromHand : Bool) (i : Nat) (c : Card)
   · simp only [↓reduceIte]
     split <;> exact List.length_eraseIdx_le _ _
 
-theorem Card.mem_discards {c : Card} {p : Player} {d : List Nat} {n : Nat}
-    (h : c.kind.cost.ok p d = true) (hn : p.hand.length ≤ n) : d ∈ c.discards n := by
+theorem Card.mem_discards {c : Card} {p : Player} {d : List Nat} {n m : Nat}
+    (h : c.kind.cost.ok p d = true) (hn : p.hand.length ≤ n) (hm : p.monsters.length ≤ m) : d ∈ c.discards n m := by
   unfold Card.discards
   revert h
   cases c.kind.cost with
@@ -616,6 +617,21 @@ theorem Card.mem_discards {c : Card} {p : Player} {d : List Nat} {n : Nat}
     have := List.all_eq_true.1 hall x hx
     simp only [decide_eq_true_eq] at this ⊢
     omega
+  | tribute k f a =>
+    simp only [Cost.ok, Bool.and_eq_true, beq_iff_eq]
+    rintro ⟨⟨⟨hinc, rfl⟩, hall⟩, -⟩
+    refine (mem_combos_range hinc (List.all_eq_true.2 fun x hx => ?_)).1
+    have := List.all_eq_true.1 hall x hx
+    simp only [decide_eq_true_eq] at this ⊢
+    omega
+
+theorem Player.leave_monsters (p : Player) (fromHand : Bool) (i : Nat) (c : Card) :
+    (p.leave fromHand i c).monsters.length = p.monsters.length := by
+  unfold Player.leave
+  cases fromHand
+  · rfl
+  · simp only [↓reduceIte]
+    split <;> rfl
 
 theorem State.activateFrom_shape {s x : State} {fromHand : Bool} {i : Nat} {t : Option Target}
     {d : List Nat} (h : s.activateFrom fromHand i t d = some x) :
@@ -628,6 +644,7 @@ theorem State.activateFrom_shape {s x : State} {fromHand : Bool} {i : Nat} {t : 
   · contradiction
   · rename_i c srcId hsrc
     have hd := Card.mem_discards (State.activateCard_cost h) (Player.leave_hand_le _ _ _ _)
+      (Nat.le_of_eq (Player.leave_monsters _ _ _ _))
     have hdt : (d, t) ∈ s.activationsOf fromHand i c :=
       List.mem_flatMap.2 ⟨d, hd, List.mem_map.2 ⟨t, State.mem_targetChoices (State.activateCard_target h), rfl⟩⟩
     unfold State.source at hsrc

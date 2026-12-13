@@ -92,6 +92,10 @@ import YuGiOh.TurnBound
   `Effect.growth_recover`）。代价是丢弃 `n` 张手卡的卡发动时正好选 `n` 张（`State.activateFrom_discard`），
   都满足条件（`State.activateFrom_discard_filter`，魔法再生「2 张魔法卡」），手卡不够就不能发动
   （`State.no_discard_no_activate`），丢弃的卡送去墓地（`State.activateSet_discard`）。
+  代价是解放怪兽的卡（高等抽卡、超进化药、火灵术-「红」）发动时选的正好是自己场上满足条件的 `n` 只
+  （`State.activateFrom_tribute`），它们在发动时就离开了怪兽区（`State.activateFrom_tribute_monsters`），
+  对象和效果的条件按解放之后的局面判断（`State.targetState_tribute`：解放空出来的格子可以特殊召唤怪兽），
+  火灵术-「红」的伤害是解放的怪兽原本的攻击力（`Cost.effectOf_atkDamage`）。
   手坑（丢弃手卡里的怪兽发动的效果）只能是不会让局面「变大」的效果（`Card.effect?_safe`）。
 * **错过时点**：错过时点的只有「……时，可以……」的选发效果（`State.mem_missTiming`），必发效果不会错过时点
   （`State.mandatory_no_miss`）；解放召唤时解放的怪兽送去墓地之后才召唤，它们的「……时，可以……」错过时点，
@@ -911,26 +915,6 @@ theorem Player.payFor_le (p : Player) (fromHand : Bool) (i : Nat) (c : Card) (d 
   refine ⟨h1.trans l1, fun h => by rw [Player.swear_cannotAttack, Player.lockName_cannotAttack, h2, l2]; exact h,
     by rw [Player.swear_monsters, Player.lockName_monsters, h3, l3]; exact List.Sublist.refl _⟩
 
-theorem State.activateFrom_keeps {s x : State} {fromHand : Bool} {i : Nat} {t : Option Target}
-    {d : List Nat} (h : s.activateFrom fromHand i t d = some x) : s.Keeps x := by
-  unfold State.activateFrom at h
-  split at h
-  · contradiction
-  · unfold State.activateCard at h
-    split at h
-    · contradiction
-    · split at h
-      · split at h
-        · contradiction
-        · split at h
-          · contradiction
-          · simp only [Option.some.injEq] at h
-            subst h
-            unfold State.pushLink
-            exact (State.Frame.modifyPlayer (fun p => Player.payFor_le p _ _ _ _)
-              (State.Frame.refl s)).toKeeps.ctrl _ _ _ _ _
-      · contradiction
-
 @[simp] theorem Player.put_monsters (p : Player) (b : Bool) (cs : List Card) :
     (p.put b cs).monsters = p.monsters := by
   unfold Player.put; split <;> rfl
@@ -1032,6 +1016,36 @@ theorem State.payIgn_frame (s : State) (i : Nat) (g : IgnAbility) (ts : List Nat
 theorem State.payQuick_frame (s : State) (who : Side) (i : Nat) (q : QuickAbility) (ds : List Nat) :
     s.Frame (s.payQuick who i q ds) :=
   (State.detachMats_frame s who i ds).trans (State.payCost_frame _ who i q.use _)
+
+/-- 作为代价解放怪兽（`State.payTributes`）不改变框架 -/
+theorem State.payTributes_frame (s : State) (who : Side) (c : Cost) (d : List Nat) :
+    s.Frame (s.payTributes who c d) := by
+  cases c with
+  | tribute n f a => exact State.payCost_frame s who 0 id d (fun _ => rfl)
+  | _ => exact State.Frame.refl s
+
+theorem State.Frame.trans' {s t u : State} (h2 : t.Frame u) (h1 : s.Frame t) : s.Frame u := h1.trans h2
+
+theorem State.activateFrom_keeps {s x : State} {fromHand : Bool} {i : Nat} {t : Option Target}
+    {d : List Nat} (h : s.activateFrom fromHand i t d = some x) : s.Keeps x := by
+  unfold State.activateFrom at h
+  split at h
+  · contradiction
+  · unfold State.activateCard at h
+    split at h
+    · contradiction
+    · split at h
+      · split at h
+        · contradiction
+        · split at h
+          · contradiction
+          · simp only [Option.some.injEq] at h
+            subst h
+            unfold State.pushLink
+            exact (State.payTributes_frame _ _ _ _ |>.trans' (State.Frame.modifyPlayer
+              (fun p => Player.payFor_le p _ _ _ _) (State.Frame.refl s))).toKeeps.trans
+              ⟨rfl, Or.inl rfl, rfl, fun h => h, fun h => h, fun h => h⟩
+      · contradiction
 
 /-- 支付代价不改变用过的效果的记录 -/
 theorem State.payCost_used (s : State) (who : Side) (i : Nat) (use : Monster → Monster) (ts : List Nat) :
@@ -1838,11 +1852,11 @@ theorem CardKind.speed_one {s : State} {who : Side} {fromHand : Bool} {k : CardK
     cases q <;> simp [CardKind.speed] at hk <;> simp_all [State.timingOk, State.isOpen]
 
 theorem State.pushLink_WF {s : State} {fromHand : Bool} {i : Nat} {c : Card} {e : Effect}
-    {r : Option Ref} {src : Option Nat} {t : Option Target} {d : List Nat} (hs : s.WF) (hp : s.pending = [])
+    {r : Option Ref} {src : Option Nat} {t : Option Target} {d : List Nat} (hs : s.WF)
     (hc : s.canActivate fromHand i c t d = true) : (s.pushLink fromHand i c e r src d).WF := by
   simp only [State.canActivate, Bool.and_eq_true, decide_eq_true_eq] at hc
   obtain ⟨⟨⟨⟨⟨⟨-, -⟩, ht⟩, hsp⟩, -⟩, -⟩, -⟩ := hc
-  refine ⟨fun h => by simp [State.pushLink] at h, ?_, ?_, fun _ h => by simp [State.pushLink, hp] at h,
+  refine ⟨fun h => by simp [State.pushLink] at h, ?_, ?_, fun _ h => by simp [State.pushLink] at h,
     fun _ => by simp [State.pushLink]⟩
   rotate_left
   · intro l hl htr
@@ -1900,7 +1914,7 @@ theorem State.quickEffect_WF {s x : State} {i : Nat} {t : Option Target} {ds : L
     · exact hs.trigSpeed l' hl' htr'
 
 theorem State.activateFrom_WF {s x : State} {fromHand : Bool} {i : Nat} {t : Option Target}
-    {d : List Nat} (hs : s.WF) (hp : s.pending = []) (h : s.activateFrom fromHand i t d = some x) : x.WF := by
+    {d : List Nat} (hs : s.WF) (h : s.activateFrom fromHand i t d = some x) : x.WF := by
   unfold State.activateFrom at h
   split at h
   · contradiction
@@ -1915,7 +1929,7 @@ theorem State.activateFrom_WF {s x : State} {fromHand : Bool} {i : Nat} {t : Opt
           · contradiction
           · simp only [Option.some.injEq] at h
             subst h
-            exact State.pushLink_WF hs hp hc
+            exact State.pushLink_WF hs hc
       · contradiction
 
 @[simp] theorem State.toGrave_window (s : State) (side : Side) (ms : List Monster) (b : Bool) :
@@ -2165,8 +2179,8 @@ theorem State.step_WF {s s' : State} {a : Action} (hs : s.WF) (h : s.step a = so
     replace hc := State.stepCore_main hr hp hc
     cases a with
     | pass => exact State.pass_WF hs hc
-    | activate i t => exact State.activateFrom_WF hs hp hc
-    | activateSet i t => exact State.activateFrom_WF hs hp hc
+    | activate i t => exact State.activateFrom_WF hs hc
+    | activateSet i t => exact State.activateFrom_WF hs hc
     | quick i t ds => exact State.quickEffect_WF hs hc
     | trigger k t => simp [State.stepMain] at hc
     | choose t => simp [State.stepMain] at hc
@@ -2402,6 +2416,40 @@ theorem segoc_sorted (l : List Pend) : (segoc l).Pairwise fun a b => a.rank ≤ 
     · exact hr _ _ 1 3 h1 h3 (by decide) a ha b hb
     · exact hr _ _ 2 3 h2 h3 (by decide) a ha b hb
 
+/-- 发动卡之后的局面里双方的玩家：就是支付了代价之后的（`State.paid`） -/
+theorem State.pushLink_player (s : State) (fromHand : Bool) (i : Nat) (c : Card) (e : Effect) (r : Option Ref)
+    (src : Option Nat) (d : List Nat) (side : Side) :
+    (s.pushLink fromHand i c e r src d).player side = (s.paid fromHand i c d).player side := by
+  cases side <;> rfl
+
+theorem Player.put_locked (p : Player) (b : Bool) (cs : List Card) : (p.put b cs).locked = p.locked := by
+  unfold Player.put
+  split <;> rfl
+
+/-- 作为代价解放怪兽不改变「这回合不能发动」的卡名 -/
+theorem State.payTributes_locked (s : State) (who : Side) (c : Cost) (d : List Nat) (side : Side) :
+    ((s.payTributes who c d).player side).locked = (s.player side).locked := by
+  cases c with
+  | tribute n f a =>
+    simp only [State.payTributes, State.payCost, State.detach, State.dropSpellTraps, State.toGrave,
+      State.addPending, State.release]
+    cases who <;> cases side <;> simp [State.modifyPlayer, State.player, Side.other, Player.put_locked, Player.bury]
+  | _ => rfl
+
+theorem Player.put_oaths' (p : Player) (b : Bool) (cs : List Card) : (p.put b cs).oaths = p.oaths := by
+  unfold Player.put
+  split <;> rfl
+
+/-- 作为代价解放怪兽不改变记下的誓约 -/
+theorem State.payTributes_oaths (s : State) (who : Side) (c : Cost) (d : List Nat) (side : Side) :
+    ((s.payTributes who c d).player side).oaths = (s.player side).oaths := by
+  cases c with
+  | tribute n f a =>
+    simp only [State.payTributes, State.payCost, State.detach, State.dropSpellTraps, State.toGrave,
+      State.addPending, State.release]
+    cases who <;> cases side <;> simp [State.modifyPlayer, State.player, Side.other, Player.put_oaths', Player.bury]
+  | _ => rfl
+
 /-- **「这回合不能发动同名卡」**（检索效果的限制，比如「这个效果加入手卡的卡以及同名卡这回合不能发动」）：
 被限制的卡名的卡不能发动 -/
 theorem State.locked_no_activate {s : State} {fromHand : Bool} {i : Nat} {c : Card} {t : Option Target}
@@ -2433,8 +2481,9 @@ theorem State.activateFrom_once {s x : State} {fromHand : Bool} {i : Nat} {t : O
         · contradiction
         · simp only [Option.some.injEq] at h
           subst h
+          rw [State.pushLink_player, State.paid, State.payTributes_locked]
           cases hp : s.priority <;>
-            simp [State.pushLink, State.modifyPlayer, State.player, hp, Player.payFor, Player.lockName, ho]
+            simp [State.modifyPlayer, State.player, hp, Player.payFor, Player.lockName, ho]
     · contradiction
 
 /-- 不是「1 回合只能发动 1 张」的卡，发动时不记卡名：被限制的卡名和原来一样 -/
@@ -2452,8 +2501,9 @@ theorem State.activateFrom_not_once {s x : State} {fromHand : Bool} {i : Nat} {t
         · contradiction
         · simp only [Option.some.injEq] at h
           subst h
+          rw [State.pushLink_player, State.paid, State.payTributes_locked]
           cases hp : s.priority <;>
-            simp [State.pushLink, State.modifyPlayer, State.player, hp, Player.payFor, Player.lockName, ho,
+            simp [State.modifyPlayer, State.player, hp, Player.payFor, Player.lockName, ho,
               Cost.pay_locked, Player.leave_locked]
     · contradiction
 
@@ -2752,8 +2802,9 @@ theorem State.activateFrom_swear {s x : State} {fromHand : Bool} {i : Nat} {t : 
           subst h
           have h1 := Cost.pay_oaths c.kind.cost d ((s.player s.priority).leave fromHand i c)
           have h2 := Player.leave_oaths (s.player s.priority) fromHand i c
+          rw [State.pushLink_player, State.paid, State.payTributes_oaths]
           cases hp : s.priority <;>
-            simp only [State.pushLink, State.modifyPlayer, State.player, hp, Player.payFor, Player.swear,
+            simp only [State.modifyPlayer, State.player, hp, Player.payFor, Player.swear,
               Player.swearOath, Player.lockName] <;> rw [hp] at h1 h2 <;> simp only [State.player] at h1 h2 <;>
             split <;> simp [h1, h2]
     · contradiction
@@ -4113,7 +4164,8 @@ theorem State.targetState_recover {s : State} {fromHand : Bool} {i : Nat} {c : C
     intro p
     unfold Player.leave
     cases fromHand <;> simp [hm]
-  simp only [State.targetState, he, Option.map_some, Effect.costFirst, Option.getD_some, ↓reduceIte]
+  simp only [State.targetState, hc, Cost.tributes, Bool.false_eq_true, he, Option.map_some, Effect.costFirst,
+    Option.getD_some, ↓reduceIte]
   cases s.priority <;> simp [State.modifyPlayer, State.player, Player.payFor, Player.lockName, Cost.pay, hc, hl]
 
 /-- 不过**支付代价之前墓地里就要有可以选的卡**（官方的补充说明）：自己墓地里没有满足条件的卡的话不能发动，
@@ -4495,22 +4547,87 @@ theorem State.bounceSpellTrap_binds (s : State) (side : Side) (c : SetCard) (id 
 /-! ## 丢弃手卡的代价、叠返和魔法干扰阵 -/
 
 /-- **代价是丢弃手卡**：代价是丢弃 `n` 张手卡的卡，发动时选的正好是 `n` 张（发动的卡离开之后还有的手卡，
-编号从小到大）；代价不是丢弃手卡的卡不能选（`Cost.cards` 是 0） -/
+编号从小到大）；代价既不是丢弃手卡、也不是解放怪兽（`State.activateFrom_tribute`）的卡不能选（`Cost.cards` 是 0） -/
 theorem State.activateFrom_discard {s x : State} {fromHand : Bool} {i : Nat} {t : Option Target}
     {d : List Nat} {c : Card} {src : Option Nat} (hs : s.source fromHand i = some (c, src))
-    (h : s.activateFrom fromHand i t d = some x) :
+    (ht : c.kind.cost.tributes = false) (h : s.activateFrom fromHand i t d = some x) :
     d.length = c.kind.cost.cards ∧ strictlyIncreasing d = true ∧
       ∀ j ∈ d, j < ((s.player s.priority).leave fromHand i c).hand.length := by
   simp only [State.activateFrom, hs] at h
   have hok := State.activateCard_cost h
-  revert hok
+  revert hok ht
   cases c.kind.cost with
-  | none => simp [Cost.ok, Cost.cards]; rintro rfl; simp [strictlyIncreasing]
-  | payLP n => simp [Cost.ok, Cost.cards]; rintro rfl; simp [strictlyIncreasing]
+  | none => intro _; simp [Cost.ok, Cost.cards]; rintro rfl; simp [strictlyIncreasing]
+  | payLP n => intro _; simp [Cost.ok, Cost.cards]; rintro rfl; simp [strictlyIncreasing]
+  | tribute n f a => simp [Cost.tributes]
   | discard n f | banish n f =>
+    intro _
     simp only [Cost.ok, Bool.and_eq_true, beq_iff_eq, Cost.cards, List.all_eq_true, decide_eq_true_eq]
     rintro ⟨⟨⟨hinc, hlen⟩, hall⟩, -⟩
     exact ⟨hlen, hinc, hall⟩
+
+theorem State.player_modifyPlayer (s : State) (side side' : Side) (f : Player → Player) :
+    (s.modifyPlayer side f).player side' = if side' = side then f (s.player side') else s.player side' := by
+  cases side <;> cases side' <;> rfl
+
+theorem updateAt_id {α : Type} : ∀ (l : List α) (i : Nat), updateAt id l i = l
+  | [], _ => rfl
+  | _ :: _, 0 => rfl
+  | x :: xs, i + 1 => by simp [updateAt, updateAt_id xs i]
+
+theorem Player.leave_monsters_eq (p : Player) (fromHand : Bool) (i : Nat) (c : Card) :
+    (p.leave fromHand i c).monsters = p.monsters := by
+  unfold Player.leave
+  cases fromHand
+  · rfl
+  · simp only [↓reduceIte]
+    split <;> rfl
+
+/-- **代价是解放怪兽**（高等抽卡、超进化药）：代价是解放 `n` 只满足 `f` 的怪兽的卡，发动时选的正好是自己场上的
+`n` 只（编号从小到大），都满足 `f` -/
+theorem State.activateFrom_tribute {s x : State} {fromHand : Bool} {i : Nat} {t : Option Target}
+    {d : List Nat} {c : Card} {src : Option Nat} {n : Nat} {f : MonsterFilter} {a : Bool}
+    (hs : s.source fromHand i = some (c, src)) (hc : c.kind.cost = .tribute n f a)
+    (h : s.activateFrom fromHand i t d = some x) :
+    d.length = n ∧ strictlyIncreasing d = true ∧ (∀ j ∈ d, j < (s.player s.priority).monsters.length) ∧
+      ∀ m ∈ pickIdxs d (s.player s.priority).monsters, f.matches .mine .mine m = true := by
+  simp only [State.activateFrom, hs] at h
+  have hok := State.activateCard_cost h
+  rw [hc] at hok
+  simp only [Cost.ok, Bool.and_eq_true, beq_iff_eq, List.all_eq_true, decide_eq_true_eq,
+    Player.leave_monsters_eq] at hok
+  exact ⟨hok.1.1.2, hok.1.1.1, hok.1.2, hok.2⟩
+
+/-- **解放的怪兽在发动时离场**：代价是解放怪兽的卡发动之后，选的那几只已经不在自己的怪兽区了 -/
+theorem State.activateFrom_tribute_monsters {s x : State} {fromHand : Bool} {i : Nat} {t : Option Target}
+    {d : List Nat} {c : Card} {src : Option Nat} {n : Nat} {f : MonsterFilter} {a : Bool}
+    (hs : s.source fromHand i = some (c, src)) (hc : c.kind.cost = .tribute n f a)
+    (h : s.activateFrom fromHand i t d = some x) :
+    (x.player s.priority).monsters = dropIdxs d (s.player s.priority).monsters := by
+  simp only [State.activateFrom, hs, State.activateCard] at h
+  split at h
+  · contradiction
+  · split at h
+    · split at h
+      · contradiction
+      · split at h
+        · contradiction
+        · simp only [Option.some.injEq] at h
+          subst h
+          rw [State.pushLink_player, State.paid, hc, State.payTributes, State.payCost_monsters, updateAt_id]
+          simp [State.player_modifyPlayer, Player.payFor, hc, Cost.pay, Player.lockName, Player.swear,
+            Player.swearOath, Player.leave_monsters_eq]
+    · contradiction
+
+/-- **解放之后再看效果能不能用**（超进化药、突然进化）：代价是解放怪兽的卡，对象和效果的条件（比如有没有空的格子
+特殊召唤怪兽）按解放之后的局面判断 -/
+theorem State.targetState_tribute {s : State} {fromHand : Bool} {i : Nat} {c : Card} {d : List Nat}
+    (h : c.kind.cost.tributes = true) : s.targetState fromHand i c d = s.paid fromHand i c d := by
+  simp [State.targetState, h]
+
+/-- **火灵术-「红」**：给与的伤害是解放的怪兽原本的攻击力（发动时定下来，`State.pushLink`） -/
+theorem Cost.effectOf_atkDamage (n : Nat) (f : MonsterFilter) (ms : List Monster) (a toMe : Nat) :
+    (Cost.tribute n f true).effectOf ms (.damage a toMe) = .damage (ms.map (·.spec.atk)).sum toMe := rfl
 
 /-- **丢弃的手卡要满足条件**（魔法再生：「把 2 张魔法卡从手卡送去墓地」）：丢弃的都是满足 `f` 的卡 -/
 theorem State.activateFrom_discard_filter {s x : State} {fromHand : Bool} {i : Nat} {t : Option Target}
@@ -4532,7 +4649,10 @@ theorem State.no_discard_no_activate {s : State} {fromHand : Bool} {i : Nat} {t 
   cases h : s.activateFrom fromHand i t d with
   | none => rfl
   | some x =>
-    obtain ⟨h1, h2, h3⟩ := State.activateFrom_discard hs h
+    have ht : c.kind.cost.tributes = false := by
+      revert hh
+      cases c.kind.cost <;> simp [Cost.tributes, Cost.cards]
+    obtain ⟨h1, h2, h3⟩ := State.activateFrom_discard hs ht h
     have := (mem_combos_range h2 (List.all_eq_true.2 fun j hj => decide_eq_true (h3 j hj))).2
     omega
 
@@ -4552,8 +4672,9 @@ theorem State.activateSet_discard {s x : State} {i : Nat} {js : List Nat} {t : O
         · contradiction
         · simp only [Option.some.injEq] at h
           subst h
+          simp only [State.pushLink_player, State.paid, hc, State.payTributes]
           cases hp : s.priority <;>
-            simp [State.pushLink, State.modifyPlayer, State.player, hp, Player.payFor, Cost.pay, hc,
+            simp [State.modifyPlayer, State.player, hp, Player.payFor, Cost.pay, hc,
               Player.leave, Player.lockName]
     · contradiction
 

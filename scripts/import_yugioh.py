@@ -996,6 +996,43 @@ def hand_cost_spell(m: re.Match) -> tuple[str, str]:
 
 SPELL_TEMPLATES += [(HAND_COST, hand_cost_spell)]
 
+# "Tribute 1 Reptile monster; Special Summon 1 Dinosaur monster from your hand." (`Cost.tribute`): Tributing monsters
+# you control as the cost, in front of an effect without a target that a spell without a cost can have (drawing,
+# Special Summoning or adding from the Deck, gaining LP): Advance Draw, Ultra Evolution Pill, Evo-Instant. A face-down
+# monster can be Tributed unless the text says "face-up" (its Type and Attribute still count, as in ygopro).
+# Spiritual Fire Art - Kurenai inflicts damage equal to the Tributed monster's original ATK (`atkDamage`). An effect
+# with a target is left out: the model chooses targets after the cost is paid, and no such card is covered yet.
+TRIBUTE_COST = r"Tribute (\d+) (.+?)(?: you control)?; (.+)"
+TRIBUTE_WHO = rf"(face-up )?(?:Level (\d+) or higher )?((?:{ATTR_RE} )?(?:{RACES_RE})?) ?monsters?"
+NO_TARGET = (".draw ", ".summonCard ", ".search ", ".gainLP ")
+TRIBUTE_ATK = "Inflict damage to your opponent equal to that monster's original ATK."
+
+
+def spell_tribute(n: str, what: str, atk: bool = False) -> str:
+    """The `Cost.tribute` of "Tribute `n` `what`" ("face-up Level 8 or higher monster", "Reptile monster")."""
+    m = re.fullmatch(TRIBUTE_WHO, what)
+    if not m:
+        raise Unsupported(f"tribute {what}")
+    extra = {"minLevel": m[2]} if m[2] else {}
+    if not m[1]:
+        extra["faceDown"] = "true"
+    return f".tribute {n} {lean_filter(m[3].strip() or None, **extra)}" + (" true" if atk else "")
+
+
+def tribute_cost_spell(m: re.Match) -> tuple[str, str]:
+    """The `Effect` and the `Cost` of a text matched with TRIBUTE_COST."""
+    rest = m[3][0].upper() + m[3][1:]
+    if rest == TRIBUTE_ATK and m[1] == "1":
+        return ".damage 0 0", spell_tribute(m[1], m[2], atk=True)
+    r = match_template([t for t in SPELL_TEMPLATES if t[0] not in (HAND_COST, TRIBUTE_COST)], rest)
+    if r is None or isinstance(r, dict) or (len(as_tuple(r)) > 1 and as_tuple(r)[1]) or \
+            not as_tuple(r)[0].startswith(NO_TARGET):
+        raise Unsupported(f"after a tribute cost: {rest}")
+    return as_tuple(r)[0], spell_tribute(m[1], m[2])
+
+
+SPELL_TEMPLATES += [(TRIBUTE_COST, tribute_cost_spell)]
+
 
 # Effect Monsters whose whole text is one trigger effect (`TrigAbility`). Optional "When ...: You can"
 # triggers can miss the timing (`canMiss`, see `Pend.misses` in YuGiOh/Rules.lean): mandatory ones and

@@ -3521,4 +3521,84 @@ theorem puzzle95_late :
     [3900, 2500].map (fun lp => ((puzzle95 lp).run [.toBattle, .pass, .pass, .activateSet 0 none, .pass, .pass]).map
       State.hasWin) = [some false, some true] := by decide +kernel
 
+/-! # 第三十二部分：解放怪兽作为代价的魔法陷阱卡
+
+「解放 1 只爬虫类族怪兽；……」这样的代价是 `Cost.tribute n f`：解放哪几只由发动的一方选，写在
+`Action.activate` 的代价里（编号是自己场上的怪兽的编号）。解放的怪兽在发动时就送去墓地了，
+空出来的格子可以让效果特殊召唤怪兽（`State.targetState`）。火灵术-「红」的伤害是解放的怪兽原本的攻击力，
+发动时定下来（`Cost.effectOf`）。 -/
+
+/-! ## 残局 96：用超进化药，留着通常召唤
+
+自己场上有铠蜥蜴（爬虫类族，1500 攻），手卡是超进化药（通常魔法：解放 1 只爬虫类族怪兽，从手卡特殊召唤
+1 只恐龙族怪兽）、冰霜腕龙（恐龙族，6 星，2600 攻）和剑角龙（恐龙族，4 星，1900 攻）。对手场上没有怪兽，4500 基本分。
+
+解放铠蜥蜴上级召唤冰霜腕龙的话只有 2600；通常召唤剑角龙，和铠蜥蜴一起攻击是 3400。用超进化药解放铠蜥蜴
+特殊召唤冰霜腕龙，通常召唤还留着，再通常召唤剑角龙：2600 + 1900 = 4500。 -/
+
+def puzzle96 (lp : Nat) : State :=
+  State.setup { monsters := [armoredLizard.toMonster], hand := [ultraEvolutionPill, frostosaurus, sabersaurus] } { lp }
+
+/-- 超进化药解放铠蜥蜴，特殊召唤冰霜腕龙；通常召唤剑角龙；两只直接攻击 -/
+theorem puzzle96_line :
+    (puzzle96 4500).isLethal [.activate 0 none [0], .pass, .pass, .choose (some (.hand 0 false)), .summon 0 [], .pass, .pass,
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass,
+      .pass] = true := by decide
+
+theorem puzzle96_wins : (puzzle96 4500).Wins := by decide +kernel
+
+theorem puzzle96_lp4501 : ¬ (puzzle96 4501).Wins := by decide +kernel
+
+/-! ## 残局 97：先攻击，再解放
+
+自己场上有火炎木人18（炎属性，1850 攻），盖放着火灵术-「红」（通常陷阱：解放 1 只炎属性怪兽，
+给与对方那只怪兽原本的攻击力的伤害）。对手场上没有怪兽，3700 基本分。
+
+先用火炎木人18 直接攻击，战斗阶段里再发动火灵术-「红」解放它：1850 + 1850 = 3700。
+在主要阶段就发动的话，没有怪兽可以攻击，只有 1850。 -/
+
+def puzzle97 (lp : Nat) : State :=
+  State.setup { monsters := [blazingInpachi.toMonster], spellTraps := [spiritualFireArtKurenai.toSet] } { lp }
+
+/-- 火炎木人18 直接攻击，然后发动火灵术-「红」解放它 -/
+theorem puzzle97_line :
+    (puzzle97 3700).isLethal [.toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass,
+      .activateSet 0 none [0], .pass, .pass] = true := by decide
+
+theorem puzzle97_wins : (puzzle97 3700).Wins := by decide +kernel
+
+theorem puzzle97_lp3701 : ¬ (puzzle97 3701).Wins := by decide +kernel
+
+/-- 主要阶段就发动火灵术-「红」的话，3700 赢不了（伤害是 1850） -/
+theorem puzzle97_early :
+    [3700, 1850].map (fun lp => ((puzzle97 lp).run [.activateSet 0 none [0], .pass, .pass]).map
+      State.hasWin) = [some false, some true] := by decide +kernel
+
+/-! ## 残局 98：解放青眼白龙抽卡
+
+自己场上有表侧攻击表示的青眼白龙（8 星，3000 攻），手卡是高等抽卡（通常魔法：解放自己场上 1 只表侧表示的
+8 星以上的怪兽，抽 2 张），卡组是昼夜的大火灾（800 伤害）和火球（500 伤害）。对手场上也有青眼白龙，1300 基本分。
+
+青眼白龙攻击对手的青眼白龙，两只都被破坏，没有伤害。用高等抽卡解放青眼白龙，抽到的两张魔法卡：800 + 500 = 1300。
+里侧表示的青眼白龙不能解放（高等抽卡要表侧表示的怪兽）。 -/
+
+def puzzle98 (lp : Nat) : State :=
+  State.setup { monsters := [blueEyesWhiteDragon.toMonster], hand := [advanceDraw], deck := [ookazi, hinotama] }
+    { lp, monsters := [blueEyesWhiteDragon.toMonster] }
+
+/-- 高等抽卡解放青眼白龙，发动抽到的昼夜的大火灾和火球 -/
+theorem puzzle98_line :
+    (puzzle98 1300).isLethal [.activate 0 none [0], .pass, .pass, .activate 0 none, .pass, .pass, .activate 0 none,
+      .pass, .pass] = true := by decide
+
+theorem puzzle98_wins : (puzzle98 1300).Wins := by decide +kernel
+
+theorem puzzle98_lp1301 : ¬ (puzzle98 1301).Wins := by decide +kernel
+
+/-- 高等抽卡只能解放表侧表示的怪兽：里侧表示的青眼白龙不行 -/
+theorem puzzle98_faceDown :
+    (State.setup
+      { monsters := [blueEyesWhiteDragon.toMonster .faceDown], hand := [advanceDraw], deck := [ookazi, hinotama] }
+      { lp := 1300 } |>.step (.activate 0 none [0])).isSome = false := by decide
+
 end YuGiOh.Puzzles

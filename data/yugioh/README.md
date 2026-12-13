@@ -105,6 +105,11 @@ turn.」、强欲之瓶的「Draw 1 card.」、神之桎梏 格莱普尼尔）�
 魔法卡的模板的话收录，代价记为 `.discard 张数 条件`（从手卡送去墓地和丢弃一样处理）：抵价购物是
 `.discard 1 { minLevel := 8, maxLevel := 8 }`（「Level 8」就是正好 8 星），命运抽卡是「命运英雄」卡，闪电旋涡、电脑网挖矿是
 任意 1 张手卡。条件表示不了的不收录（调和的宝札的「Dragon Tuner with 1000 or less ATK」）。
+「Tribute 1 Reptile monster; 」这样解放自己场上的怪兽作为代价的（超进化药、突然进化，高等抽卡的「Tribute 1 face-up
+Level 8 or higher monster you control; 」），后面剩下的部分是没有对象的抽卡、特殊召唤、检索、回复基本分的话收录，
+代价记为 `.tribute 只数 条件`：没写「face-up」的话里侧表示的怪兽也可以解放（`faceDown := true`；和 ygopro 一样，
+里侧表示的怪兽也看种族、属性）。火灵术-「红」的「inflict damage to your opponent equal to that monster's original ATK」
+记为 `.tribute 1 { attrs := [.fire], faceDown := true } true`：伤害是解放的怪兽原本的攻击力。后面的效果有对象的不收录。
 开头的「If you control "Dark Magician": 」（自己场上有「黑魔术师」存在的场合才能发动）去掉之后剩下的部分符合模板的话收录，
 记为 `ifControl := some 条件`：引号后面没有「monster」的是卡名（千把刀、黑·魔·导、深红狱防术），有「monster」的是系列
 （我我我电击的「If you control a "Gagaga" monster: 」、地缚旋风、黑·魔·导·爆·裂·破），也可以是种族（难以接受的结果的

@@ -662,7 +662,17 @@ inductive Cost where
   | discard (n : Nat) (f : CardFilter := { sort := .any })
   /-- 把 `n` 张满足 `f` 的手卡除外（除外哪几张由发动的一方选，和丢弃一样）。黑羽之宝札 -/
   | banish (n : Nat) (f : CardFilter)
+  /-- 解放自己场上 `n` 只满足 `f` 的怪兽（解放哪几只由发动的一方选，和丢弃一样写在 `Action.activate` 里，
+  编号是自己场上的怪兽的编号）。解放的怪兽送去墓地，它们诱发的效果等这张卡结算之后再发动（和起动效果的代价一样，
+  见 `State.payCost`）。`atkDamage` 为真时，效果给与的伤害是解放的怪兽原本的攻击力（`Cost.effectOf`）。
+  高等抽卡（1 只表侧表示的 8 星以上的怪兽）、超进化药（1 只爬虫类族怪兽）、火灵术-「红」（1 只炎属性怪兽） -/
+  | tribute (n : Nat) (f : MonsterFilter) (atkDamage : Bool := false)
   deriving Repr, DecidableEq
+
+/-- 代价是解放怪兽 -/
+def Cost.tributes : Cost → Bool
+  | .tribute .. => true
+  | _ => false
 
 /-- 作为代价丢弃（或者除外）的手卡的张数 -/
 def Cost.cards : Cost → Nat
