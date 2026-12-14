@@ -313,6 +313,13 @@ import YuGiOh.TurnBound
   （`State.needsChoice_dump`）；选的卡离开卡组放在墓地的最后，手卡、怪兽、对方的卡都不变
   （`State.resolve_dump`、`State.resolve_dump_count`、`State.resolve_dump_other`）。不取对象，结算时预算不增加
   （`TrigEffect.dump_safe`、`State.dump_core`：卡组的卡计入预算，墓地的卡不计入）。
+* **基本分**（死亡流星、古之叶、身份转换、英豪礼物、生命转换、伤停补时、对活路的希望）：「基本分……的场合才能发动」的卡
+  在支付代价之前看双方现在的基本分，不满足的话不能发动（`State.cond_no_activate_lp`；生命转换哪一方多都可以：
+  `LPCond.holds_gap`，`LPCond.holds_opp`）。基本分「变成」某个数的效果不是伤害也不是回复，结算时按那时的基本分改变、
+  再抽卡（`State.refFor_lp`、`State.resolve_lp`）：身份转换只在自己多的时候交换（`LPFx.swap_spec`），同一方连锁两张
+  也只交换一次（`LPFx.swap_twice`）；生命转换双方都变成 3000（`LPFx.both_spec`）；英豪礼物在对方已经是 8000 时什么都
+  不做（`LPFx.reset_spec`）；伤停补时变成比对方少 1000，已经是的话不能发动（`LPFx.trail_spec`）；对活路的希望每相差
+  2000 抽 1 张，支付了代价之后再看卡组够不够（`LPFx.drawGap_spec`）。都不会让预算增加（`Effect.lp_safe`）。
 -/
 
 namespace YuGiOh
@@ -9037,5 +9044,91 @@ theorem State.activateCard_hitsSelf {s : State} {fromHand : Bool} {i : Nat} {t :
 theorem Ref.hitsSelf_cards {ids : List Nat} {j : Nat} (h : j ∈ ids) :
     Ref.hitsSelf (some (.cards ids)) (some j) = true := by
   simp [Ref.hitsSelf, h]
+
+
+/-! ## 基本分（死亡流星、古之叶、身份转换、英豪礼物、生命转换、伤停补时、对活路的希望） -/
+
+/-- **发动条件**：「基本分……的场合才能发动」的卡（`Card.ifLP`），发动的一方和对方现在的基本分不满足条件的话
+不能发动（支付代价之前的基本分：古之叶 9000 以上才能支付 2000 抽 2 张） -/
+theorem State.cond_no_activate_lp {s : State} {fromHand : Bool} {i : Nat} {c : Card} {t : Option Target}
+    {d : List Nat} {k : LPCond} (hc : c.ifLP = some k)
+    (hk : k.holds (s.player s.priority).lp (s.player s.priority.other).lp = false) :
+    s.canActivate fromHand i c t d = false := by
+  have : s.condOk s.priority c = false := by simp [State.condOk, hc, hk]
+  simp only [State.canActivate, this, Bool.and_false]
+
+/-- 「双方的基本分相差 8000 以上」（生命转换）：哪一方多都可以（ygopro：`Duel.GetLP(tp)-Duel.GetLP(1-tp)>=8000 or
+Duel.GetLP(1-tp)-Duel.GetLP(tp)>=8000`） -/
+theorem LPCond.holds_gap (n a b : Nat) : (LPCond.gap n).holds a b = true ↔ b + n ≤ a ∨ a + n ≤ b := by
+  simp only [LPCond.holds, lpGap]
+  split <;> simp only [decide_eq_true_eq] <;> exact ⟨fun h => by omega, fun h => by omega⟩
+
+/-- 「对方的基本分比 3000 多」（死亡流星：`.oppAtLeast 3001`）、「对方的基本分比自己多 1000 以上」（对活路的希望）
+的意思 -/
+theorem LPCond.holds_opp (n a b : Nat) :
+    ((LPCond.oppAtLeast (n + 1)).holds a b = true ↔ n < b) ∧ ((LPCond.behind n).holds a b = true ↔ a + n ≤ b) := by
+  refine ⟨?_, ?_⟩ <;> simp only [LPCond.holds, decide_eq_true_eq] <;> exact ⟨fun h => by omega, fun h => by omega⟩
+
+/-- **看双方基本分的效果的发动条件**（`LPFx.ok`）：身份转换要自己的基本分比对方多，英豪礼物、对活路的希望的卡组要有
+抽的张数，伤停补时要对方 4000 以上、自己还不是比对方少 1000 -/
+theorem State.refFor_lp (s : State) (who : Side) (k : LPFx) :
+    (s.refFor who (.lp k) none).isSome = k.ok (s.player who).lp (s.player who.other).lp (s.player who).deck.length := by
+  simp only [State.refFor]
+  split <;> simp_all
+
+/-- **看双方基本分的效果的结算**：发动的一方的基本分变成 `k.mine a b`、对方的变成 `k.opp a b`（`a`、`b` 是结算时的），
+然后发动的一方从卡组抽 `k.draws a b` 张；别的都不变（不是伤害也不是回复：ygopro 的 `Duel.SetLP`） -/
+theorem State.resolve_lp (s : State) (who : Side) (k : LPFx) (r : Option Ref) :
+    (s.resolve who (.lp k) r).player who =
+        { (s.player who).draw (k.draws (s.player who).lp (s.player who.other).lp) with
+          lp := k.mine (s.player who).lp (s.player who.other).lp } ∧
+      (s.resolve who (.lp k) r).player who.other =
+        { s.player who.other with lp := k.opp (s.player who).lp (s.player who.other).lp } := by
+  cases who <;> simp [State.resolve, State.modifyPlayer, State.player, Side.other, Player.draw]
+
+/-- **身份转换**：自己的基本分比对方多的话交换，不然什么都不做（结算时再看一次：ygopro 的 `if lp1>lp2`） -/
+theorem LPFx.swap_spec (a b : Nat) :
+    (b < a → LPFx.swap.mine a b = b ∧ LPFx.swap.opp a b = a) ∧
+      (a ≤ b → LPFx.swap.mine a b = a ∧ LPFx.swap.opp a b = b) ∧ LPFx.swap.draws a b = 0 := by
+  refine ⟨fun h => ?_, fun h => ?_, rfl⟩
+  · simp [LPFx.mine, LPFx.opp, h]
+  · simp [LPFx.mine, LPFx.opp, Nat.not_lt.2 h]
+
+/-- **连锁两张身份转换**（同一方的）：后结算的那张看到的是已经交换过的基本分，什么都不做，所以只交换一次 -/
+theorem LPFx.swap_twice (a b : Nat) :
+    LPFx.swap.mine (LPFx.swap.mine a b) (LPFx.swap.opp a b) = LPFx.swap.mine a b ∧
+      LPFx.swap.opp (LPFx.swap.mine a b) (LPFx.swap.opp a b) = LPFx.swap.opp a b := by
+  simp only [LPFx.mine, LPFx.opp]
+  by_cases h : b < a
+  · simp [h, Nat.lt_asymm h]
+  · simp [h]
+
+/-- **生命转换**：双方的基本分都变成 `n`，不抽卡 -/
+theorem LPFx.both_spec (n a b : Nat) :
+    (LPFx.both n).mine a b = n ∧ (LPFx.both n).opp a b = n ∧ (LPFx.both n).draws a b = 0 := ⟨rfl, rfl, rfl⟩
+
+/-- **英豪礼物**：对方的基本分已经是 `n`（8000）的话什么都不做（也不抽卡：ygopro 的
+`if Duel.GetLP(1-tp)==8000 then return end`），不然变成 `n`，然后自己抽 `d` 张 -/
+theorem LPFx.reset_spec (n d a b : Nat) :
+    (LPFx.reset n d).mine a b = a ∧ (LPFx.reset n d).opp a b = n ∧
+      (LPFx.reset n d).draws a b = if b = n then 0 else d := ⟨rfl, rfl, rfl⟩
+
+/-- **伤停补时**：对方的基本分在 `min` 以上的话，自己的基本分变成比对方少 `n`；已经是的话不能发动，
+结算两次和一次一样 -/
+theorem LPFx.trail_spec (n m a b deck : Nat) (h : m ≤ b) :
+    (LPFx.trail n m).mine a b = b - n ∧ (LPFx.trail n m).opp a b = b ∧
+      (LPFx.trail n m).ok (b - n) b deck = false ∧
+      (LPFx.trail n m).mine ((LPFx.trail n m).mine a b) b = (LPFx.trail n m).mine a b := by
+  simp [LPFx.mine, LPFx.opp, LPFx.ok, h]
+
+/-- **对活路的希望**：结算时双方的基本分每相差 `per` 抽 1 张（`math.floor(s/2000)`），基本分不变；
+发动时支付了代价之后再看卡组够不够（`Effect.costFirst`：ygopro 的 `local lp=Duel.GetLP(tp)-cost`） -/
+theorem LPFx.drawGap_spec (per a b : Nat) :
+    (LPFx.drawGap per).mine a b = a ∧ (LPFx.drawGap per).opp a b = b ∧
+      (LPFx.drawGap per).draws a b = lpGap a b / per ∧ (Effect.lp (.drawGap per)).costFirst = true :=
+  ⟨rfl, rfl, rfl, rfl⟩
+
+/-- 看双方基本分的效果不会让局面「变大」（`Effect.safe`）：只改变基本分、从卡组抽卡 -/
+theorem Effect.lp_safe (k : LPFx) : (Effect.lp k).safe = true := rfl
 
 end YuGiOh

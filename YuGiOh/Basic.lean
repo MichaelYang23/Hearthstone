@@ -609,6 +609,23 @@ structure Top where
   low : Bool := false
   deriving Repr, DecidableEq
 
+/-- 看双方基本分的效果（`Effect.lp`）：`a` 是发动的一方的基本分，`b` 是对方的，都是结算时的。
+基本分「变成」某个数（ygopro 的 `Duel.SetLP`）不是伤害也不是回复（`LPFx.mine`、`LPFx.opp`、`LPFx.draws`、`LPFx.ok`） -/
+inductive LPFx where
+  /-- `a > b` 的话交换双方的基本分（发动时也要 `a > b`）。身份转换 -/
+  | swap
+  /-- 双方的基本分变成 `n`。生命转换（3000） -/
+  | both (n : Nat)
+  /-- `b` 不是 `n` 的话变成 `n`，然后自己从卡组抽 `draw` 张（`b` 已经是 `n` 的话什么都不做）；
+  发动时卡组要有 `draw` 张。英豪礼物（8000，2） -/
+  | reset (n draw : Nat)
+  /-- `b ≥ min` 的话 `a` 变成 `b - n`；发动时要 `b ≥ min`，`a` 还不是 `b - n`。伤停补时（1000，4000） -/
+  | trail (n min : Nat)
+  /-- 双方的基本分每相差 `per`，自己从卡组抽 1 张；发动时卡组要有那么多张（支付了代价之后的基本分，
+  `Effect.costFirst`）。对活路的希望（2000） -/
+  | drawGap (per : Nat)
+  deriving Repr, DecidableEq
+
 /--
 卡的效果：一个很小的领域专用语言。和炉石那边一样，效果是**数据**，
 它的含义只由 `Rules.lean` 里的 `State.resolve` 给出。「自己」「对方」都是相对于发动效果的一方。
@@ -778,6 +795,8 @@ inductive Effect where
   没有的话什么都不做。卡组的卡计入预算、墓地的卡不计入，所以预算只会变少。
   愚蠢的埋葬（怪兽）、终末之骑士（召唤·反转召唤·特殊召唤成功时，暗属性怪兽）、沙尘之骑士（反转，地属性怪兽） -/
   | dump (f : CardFilter)
+  /-- 看双方基本分的效果（`LPFx`）：身份转换、生命转换、英豪礼物、伤停补时、对活路的希望 -/
+  | lp (k : LPFx)
   deriving Repr, DecidableEq
 
 /-- 结算时不会让局面「变大」的效果（见 `TurnBound.lean`）：除了把怪兽变回里侧表示（月之书：反转效果又能诱发了）、
@@ -1258,6 +1277,20 @@ inductive CardKind where
       (auras : List Aura := [])
   deriving Repr, DecidableEq
 
+/-- 「基本分……的场合才能发动」（`Card.ifLP`，`LPCond.holds`）：`a` 是发动的一方的基本分，`b` 是对方的 -/
+inductive LPCond where
+  /-- `a ≥ n`。古之叶（9000 以上） -/
+  | mineAtLeast (n : Nat)
+  /-- `b ≥ n`。死亡流星（「比 3000 多」：3001） -/
+  | oppAtLeast (n : Nat)
+  /-- `b ≤ n`。英豪礼物（2000 以下） -/
+  | oppAtMost (n : Nat)
+  /-- `b ≥ a + n`：对方的基本分比自己多 `n` 以上。对活路的希望（1000） -/
+  | behind (n : Nat)
+  /-- 双方的基本分相差 `n` 以上。生命转换（8000） -/
+  | gap (n : Nat)
+  deriving Repr, DecidableEq
+
 /-- 一张卡（在手卡、卡组、墓地或者除外状态） -/
 structure Card where
   name : String
@@ -1280,6 +1313,9 @@ structure Card where
   ifControl : Option CardFilter := none
   /-- 「自己手卡 0 张的时候才能发动」（魔法陷阱卡；只在发动时看）。魔力爆发 -/
   ifNoHand : Bool := false
+  /-- 「基本分……的场合才能发动」（魔法陷阱卡；只在发动时看，支付代价之前）。死亡流星、古之叶、英豪礼物、生命转换、
+  对活路的希望 -/
+  ifLP : Option LPCond := none
   /-- 「那只怪兽破坏时，这张卡破坏」（连着怪兽的永续陷阱卡）：那只怪兽不是被破坏而离场（被除外、回到手卡、被解放、
   作为素材）的话，这张卡不连着怪兽留在场上（`SetCard.staysOn`）。六芒星之咒缚；暗之咒缚（「那只怪兽离场时」）不是 -/
   staysOnLeave : Bool := false

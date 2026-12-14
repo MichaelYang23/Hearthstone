@@ -1342,6 +1342,25 @@ SPELL_TEMPLATES += [
      lambda m: (f".draw {m[2]}", f".banishTop {m[1]} {int(m[1]) + int(m[2])}")),
 ]
 
+# Life Points becoming a number (`Effect.lp`, `LPFx`; ygopro's `Duel.SetLP`, neither damage nor gaining LP). Trading
+# Places needs your LP to be higher than your opponent's (the `chk==0` of its `target`) and switches them only if it
+# still is on resolution. Loss Time needs your opponent's LP to be 4000 or more and yours not already 1000 less (its
+# `condition`), checked again on resolution. Life Equalizer and Heroic Gift come after their activation condition
+# (`LP_CONDS`): Heroic Gift does nothing if their LP is already 8000 (`if Duel.GetLP(1-tp)==8000 then return end`) and
+# needs 2 cards in the Deck (`IsPlayerCanDraw(tp,2)`). Hope for Escape draws 1 card per 2000 of difference on
+# resolution (`math.floor(s/2000)`) and needs that many cards in the Deck after paying its cost (its `target` computes
+# `Duel.GetLP(tp)-cost`). Ancient Leaf pays 2000 LP to draw 2 after its condition ("If you have 9000 or more ...").
+SPELL_TEMPLATES += [
+    (r"If your LP is higher than your opponent's, switch your LP with your opponent\.", lambda m: ".lp .swap"),
+    (r"If your opponent's LP is (\d+) or higher, your LP become (\d+) less than theirs\.",
+     lambda m: f".lp (.trail {m[2]} {m[1]})"),
+    (r"Both players' Life Points become (\d+)\.", lambda m: f".lp (.both {m[1]})"),
+    (r"Make their Life Points (\d+), and if you do, draw (\d+) cards\.", lambda m: f".lp (.reset {m[1]} {m[2]})"),
+    (r"Pay (\d+) LP; draw 1 card for every (\d+) points difference between your LP and your opponent's\.",
+     lambda m: (f".lp (.drawGap {m[2]})", f".payLP {m[1]}")),
+    (r"you can pay (\d+) Life Points to draw (\d+) cards\.", lambda m: (f".draw {m[2]}", f".payLP {m[1]}")),
+]
+
 # "Tribute 1 Reptile monster; Special Summon 1 Dinosaur monster from your hand." (`Cost.tribute`): Tributing monsters
 # you control as the cost, in front of an effect without a target that a spell without a cost can have (drawing,
 # Special Summoning or adding from the Deck, gaining LP, Special Summoning Tokens): Advance Draw, Ultra Evolution Pill,
@@ -2782,6 +2801,23 @@ COND_LEAN = {"": "", "noMonsters": ", ifNoMonsters := true", "oppOnly": ", ifNoM
 COND_ZH = {"": "", "noMonsters": "自己场上没有怪兽", "oppOnly": "只有对方场上有怪兽", "noHand": "自己没有手卡"}
 
 
+# "If your opponent's Life Points are higher than 3000: ..." (`Card.ifLP`, `LPCond`): a condition on both players' LP
+# when the card is activated, before its cost is paid (the scripts' `condition`), not checked again on resolution.
+# Meteor of Destruction (`Duel.GetLP(1-tp)>3000`), Heroic Gift (`<=2000`), Hope for Escape
+# (`Duel.GetLP(tp)<=Duel.GetLP(1-tp)-1000`), Life Equalizer (a difference of 8000 or more either way), Ancient Leaf
+# (`Duel.GetLP(tp)>=9000`).
+LP_CONDS = [
+    (r"If your opponent's Life Points are higher than (\d+): ",
+     lambda m: (f".oppAtLeast {int(m[1]) + 1}", f"对方基本分比 {m[1]} 多")),
+    (r"If your opponent's Life Points are (\d+) or less: ", lambda m: (f".oppAtMost {m[1]}", f"对方基本分在 {m[1]} 以下")),
+    (r"If your opponent's LP is at least (\d+) higher than yours: ",
+     lambda m: (f".behind {m[1]}", f"对方基本分比自己多 {m[1]} 以上")),
+    (r"Activate only when the difference between both players' Life Points is (\d+) or more\. ",
+     lambda m: (f".gap {m[1]}", f"双方基本分相差 {m[1]} 以上")),
+    (r"If you have (\d+) or more Life Points, ", lambda m: (f".mineAtLeast {m[1]}", f"自己基本分在 {m[1]} 以上")),
+]
+
+
 # "If you control "Dark Magician": ..." (`Card.ifControl`): a face-up monster with that name, of that archetype
 # ("If you control a "Gagaga" monster") or of that Type ("If you control a Spellcaster monster") must be on the
 # controller's field when the card is activated. Thousand Knives, Gagagabolt, Unacceptable Result.
@@ -2801,11 +2837,14 @@ def control_cond(m: re.Match) -> tuple[str, str, str]:
 
 
 def cond_of(text: str) -> tuple[str, str | tuple[str, str, str]]:
-    """The English text without a leading activation condition (`CONDS`, `CONTROL_RE`), and which one it had
-    ("" for none)."""
+    """The English text without a leading activation condition (`CONDS`, `LP_CONDS`, `CONTROL_RE`), and which one it
+    had ("" for none)."""
     for k, x in CONDS.items():
         if text.startswith(x):
             return text.removeprefix(x), k
+    for r, f in LP_CONDS:
+        if m := re.match(r, text):
+            return text[m.end():], ("lp", *f(m))
     m = re.match(CONTROL_RE, text)
     if m:
         try:
@@ -2816,7 +2855,9 @@ def cond_of(text: str) -> tuple[str, str | tuple[str, str, str]]:
 
 
 def cond_lean(cond: str | tuple[str, str, str]) -> str:
-    return COND_LEAN[cond] if isinstance(cond, str) else f", ifControl := some {cond[1]}"
+    if isinstance(cond, str):
+        return COND_LEAN[cond]
+    return f", ifLP := some ({cond[1]})" if cond[0] == "lp" else f", ifControl := some {cond[1]}"
 
 
 def cond_zh(cond: str | tuple[str, str, str]) -> str:

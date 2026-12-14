@@ -43,7 +43,10 @@ import YuGiOh.Basic
   暂时去掉这次发动记下的誓约（`State.lift`），结算完了再记回去（`State.unlift`）；
 * 「自己场上没有怪兽（对方场上有怪兽）的场合才能发动」的卡（`Card.ifNoMonsters`、`Card.ifOppMonsters`）、
   「自己手卡 0 张的时候才能发动」的卡（`Card.ifNoHand`）、
-  「自己场上有……的场合才能发动」的卡（`Card.ifControl`）只在发动时看（`State.condOk`）；
+  「自己场上有……的场合才能发动」的卡（`Card.ifControl`）、
+  「基本分……的场合才能发动」的卡（`Card.ifLP`，支付代价之前的基本分）只在发动时看（`State.condOk`）；
+* 基本分「变成」某个数（`Effect.lp`：身份转换、生命转换、英豪礼物、伤停补时）不是伤害也不是回复（ygopro 的 `Duel.SetLP`），
+  结算时按那时的基本分再看一次（`LPFx.mine`、`LPFx.opp`）；对活路的希望（`LPFx.drawGap`）支付了代价之后再看能抽几张；
 * 怪兽的「这个卡名的效果 1 回合只能使用 1 次」（诱发效果、起动效果、诱发即时效果）在发动时按发动的一方、卡名和
   是哪一种效果记下来（`State.used`），这回合同名的哪一只都不能再发动这个效果；
 * 诱发了的效果在有人能行动之前先处理（`pending`）；「……时，可以……」的效果诱发之后又发生了别的事，
@@ -768,6 +771,45 @@ def State.isTop (s : State) (who : Side) (t : Top) (side : Side) (m : Monster) :
 def State.topCount (s : State) (who : Side) (t : Top) : Nat :=
   (s.player .mine).monsters.countP (s.isTop who t .mine) + (s.player .opp).monsters.countP (s.isTop who t .opp)
 
+/-- 双方基本分的差 -/
+def lpGap (a b : Nat) : Nat := if a ≤ b then b - a else a - b
+
+/-- `LPFx` 结算之后发动的一方的基本分（`a` 是发动的一方的基本分，`b` 是对方的，结算时的）：
+身份转换（`a > b` 的话交换）、生命转换、伤停补时（`b ≥ min` 的话变成 `b - n`；已经是的话不变） -/
+def LPFx.mine (k : LPFx) (a b : Nat) : Nat :=
+  match k with
+  | .swap => if b < a then b else a
+  | .both n => n
+  | .trail n m => if m ≤ b then b - n else a
+  | _ => a
+
+/-- `LPFx` 结算之后对方的基本分：身份转换、生命转换、英豪礼物（变成 `n`；已经是 `n` 的话不变） -/
+def LPFx.opp (k : LPFx) (a b : Nat) : Nat :=
+  match k with
+  | .swap => if b < a then a else b
+  | .both n => n
+  | .reset n _ => n
+  | _ => b
+
+/-- `LPFx` 结算时发动的一方抽的张数：英豪礼物（对方的基本分已经是 `n` 的话不抽，ygopro：
+`if Duel.GetLP(1-tp)==8000 then return end`）、对活路的希望（每相差 `per` 抽 1 张，`math.floor(s/2000)`） -/
+def LPFx.draws (k : LPFx) (a b : Nat) : Nat :=
+  match k with
+  | .reset n d => if b = n then 0 else d
+  | .drawGap per => lpGap a b / per
+  | _ => 0
+
+/-- `LPFx` 能发动吗（`deck` 是发动的一方的卡组的张数）：身份转换要 `a > b`（ygopro 的 `target` 的 `chk==0`），
+英豪礼物、对活路的希望的卡组要有抽的张数（`Duel.IsPlayerCanDraw`），伤停补时要 `b ≥ min`、`a` 还不是 `b - n`
+（`condition`） -/
+def LPFx.ok (k : LPFx) (a b deck : Nat) : Bool :=
+  match k with
+  | .swap => b < a
+  | .both _ => true
+  | .reset _ d => d ≤ deck
+  | .trail n m => m ≤ b && a != b - n
+  | .drawGap per => lpGap a b / per ≤ deck
+
 /-- `who` 一方的 `Effect.destroyMonsters mine opp f _ grave` 破坏的怪兽数（结算之前数）：自己场上（`mine`）和
 对方场上（`opp`）满足 `f` 的怪兽；`grave` 为真时只数会送去墓地的（衍生物消失，灵摆怪兽加入额外卡组，`Player.put`） -/
 def State.destroyCount (s : State) (who : Side) (mine opp : Bool) (f : MonsterFilter) (grave : Bool) : Nat :=
@@ -782,6 +824,12 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
   match e, r with
   | .draw n, _ => s.modifyPlayer who (·.draw n)
   | .gainLP n, _ => s.modifyPlayer who (·.heal n)
+  -- 基本分直接变成某个数（`Duel.SetLP`），然后抽卡（英豪礼物、对活路的希望）
+  | .lp k, _ =>
+    let a := (s.player who).lp
+    let b := (s.player foe).lp
+    ((s.modifyPlayer who fun p => { p with lp := k.mine a b }).modifyPlayer foe fun p => { p with lp := k.opp a b })
+      |>.modifyPlayer who (·.draw (k.draws a b))
   | .damage a b, _ => (s.modifyPlayer foe (·.damage a)).modifyPlayer who (·.damage b)
   | .tally n t gain, _ =>
     if gain then s.modifyPlayer who (·.heal (n * s.tally who t)) else s.modifyPlayer foe (·.damage (n * s.tally who t))
@@ -1816,6 +1864,8 @@ def State.attackerRef (s : State) (who : Side) : Option (Option Ref) :=
 def State.refFor (s : State) (who : Side) : Effect → Option Target → Option (Option Ref)
   | .draw n, none => if n ≤ (s.player who).deck.length then some none else none
   | .gainLP _, none => some none
+  | .lp k, none =>
+    if k.ok (s.player who).lp (s.player who.other).lp (s.player who).deck.length then some none else none
   | .damage _ _, none => some none
   | .tally _ t _, none => if !t.need || 0 < s.tally who t then some none else none
   | .destroyMonsters mine opp f _ _, none =>
@@ -2066,6 +2116,8 @@ def Effect.costFirst : Effect → Bool
   -- 手札抹杀：数自己的手卡时不算这张卡（ygopro：`if e:GetHandler():IsLocation(LOCATION_HAND) then h1=h1-1`），
   -- 所以也在卡离开手卡之后再看能不能发动
   | .handReset none => true
+  -- 对活路的希望：支付了 1000 基本分之后再看抽几张（ygopro：`local lp=Duel.GetLP(tp)-cost`）
+  | .lp (.drawGap _) => true
   | _ => false
 
 /-- 有优先权的一方发动卡 `c`：卡离开原来的位置、支付代价（解放怪兽的话，解放的怪兽已经送去墓地了）之后的局面 -/
@@ -2095,12 +2147,22 @@ def State.oathOk (s : State) (who : Side) (o : Oath) : Bool :=
   !(s.player who).specials.any (fun x => o.forbids x.card x.how) && (!o.noBattle || who == .opp || s.phase == .main1) &&
     (!o.noNormal || !(s.player who).normalSummoned) && (!o.noSummon || !(s.player who).summonedUp)
 
+/-- 「基本分……的场合才能发动」（`Card.ifLP`）：`a` 是发动的一方的基本分，`b` 是对方的 -/
+def LPCond.holds : LPCond → Nat → Nat → Bool
+  | .mineAtLeast n, a, _ => n ≤ a
+  | .oppAtLeast n, _, b => n ≤ b
+  | .oppAtMost n, _, b => b ≤ n
+  | .behind n, a, b => a + n ≤ b
+  | .gap n, a, b => n ≤ lpGap a b
+
 /-- `who` 现在满足卡 `c` 的发动条件吗：「自己场上没有怪兽的场合才能发动」（`Card.ifNoMonsters`），
 「对方场上有怪兽的场合才能发动」（`Card.ifOppMonsters`），「自己手卡 0 张的时候才能发动」（`Card.ifNoHand`），
-「自己场上有……的场合才能发动」（`Card.ifControl`：表侧表示的、卡上原本的数值满足条件的怪兽） -/
+「自己场上有……的场合才能发动」（`Card.ifControl`：表侧表示的、卡上原本的数值满足条件的怪兽），
+「基本分……的场合才能发动」（`Card.ifLP`：支付代价之前的基本分） -/
 def State.condOk (s : State) (who : Side) (c : Card) : Bool :=
   (!c.ifNoMonsters || (s.player who).monsters.isEmpty) && (!c.ifOppMonsters || !(s.player who.other).monsters.isEmpty) &&
     (!c.ifNoHand || (s.player who).hand.isEmpty) &&
+    (c.ifLP.all fun k => k.holds (s.player who).lp (s.player who.other).lp) &&
     match c.ifControl with
     | some f => (s.player who).monsters.any fun m => m.faceUp && f.matches m.toCard
     | none => true

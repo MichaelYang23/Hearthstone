@@ -17,8 +17,8 @@ import YuGiOh.Basic
 * 效果是一个起动效果（`IgnAbility`）的效果怪兽：31 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……）；
 * 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：8 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
 * 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：76 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
-* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：188 张（通常、速攻、永续、装备、场地、仪式魔法）；
-* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：78 张（通常、反击、永续陷阱）。
+* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：191 张（通常、速攻、永续、装备、场地、仪式魔法）；
+* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：82 张（通常、反击、永续陷阱）。
 
 手坑、诱发效果、起动效果、诱发即时效果、魔法和陷阱要求英文效果文本**整段**符合一个模板（比如「Draw 2 cards.」）。
 每张卡的标识符由英文名转成驼峰式，`name` 字段是中文名。完整的统计见 `data/yugioh/COVERAGE.md`。
@@ -5823,6 +5823,14 @@ Target 1 "Ancient Gear" monster in your Graveyard; add that target to your hand.
 def ancientGearWorkshop : Card :=
   { name := "古代的整备场", kind := .spell .normal (.recover { series := some "Ancient Gear" }), series := ["Ancient Gear"] }
 
+/-- 古之叶（Ancient Leaf）· 通常魔法 · 密码 11830996
+
+①：自己基本分是9000以上的场合，支付2000基本分才能发动。自己从卡组抽2张。
+
+If you have 9000 or more Life Points, you can pay 2000 Life Points to draw 2 cards. -/
+def ancientLeaf : Card :=
+  { name := "古之叶", kind := .spell .normal (.draw 2) (cost := .payLP 2000), ifLP := some (.mineAtLeast 9000) }
+
 /-- 古之规则（Ancient Rules）· 通常魔法 · 密码 10667321
 
 从手卡把1只5星以上的通常怪兽特殊召唤。
@@ -6665,6 +6673,14 @@ Monsters with 1500 or more ATK cannot declare an attack. Once per turn, during y
 def messengerOfPeace : Card :=
   { name := "和平使者", kind := .spell .continuous .nothing (auras := [.noAttack { minAtk := 1500 }]) }
 
+/-- 死亡流星（Meteor of Destruction）· 通常魔法 · 密码 33767325
+
+给与对方基本分1000分伤害。对方基本分是3000以下的场合这张卡不能发动。
+
+If your opponent's Life Points are higher than 3000: Inflict 1000 damage to your opponent. -/
+def meteorOfDestruction : Card :=
+  { name := "死亡流星", kind := .spell .normal (.damage 1000 0), ifLP := some (.oppAtLeast 3001) }
+
 /-- 燃烧熔岩（Molten Destruction）· 场地魔法 · 密码 19384334
 
 全部的炎属性的怪兽攻击力上升500，守备力下降400。
@@ -7173,6 +7189,14 @@ Discard 1 Level 8 monster; draw 2 cards. -/
 def tradeIn : Card :=
   { name := "抵价购物", kind := .spell .normal (.draw 2) (cost := .discard 1 { minLevel := 8, maxLevel := 8 }) }
 
+/-- 身份转换（Trading Places）· 速攻魔法 · 密码 63875853
+
+①：自己基本分比对方多的场合，双方基本分交换。
+
+If your LP is higher than your opponent's, switch your LP with your opponent. -/
+def tradingPlaces : Card :=
+  { name := "身份转换", kind := .spell .quick (.lp .swap) }
+
 /-- 火炎地狱（Tremendous Fire）· 通常魔法 · 密码 46918794
 
 对方受到1000分的伤害，自己受到500分的伤害。
@@ -7529,6 +7553,22 @@ Target up to 2 Spells/Traps on the field; destroy them. You cannot conduct your 
 def heavyStormDuster : Card :=
   { name := "沙尘之大风暴", kind := .trap .normal .free (.destroyCards [{ monsters := false }, { monsters := false }] true), series := ["Cyclone"], oath := { noBattle := true } }
 
+/-- 英豪礼物（Heroic Gift）· 通常陷阱 · 密码 95920682
+
+对方基本分是2000以下的场合才能发动。把对方基本分变成8000并从自己卡组抽2张卡。「英豪礼物」在1回合只能发动1张。
+
+If your opponent's Life Points are 2000 or less: Make their Life Points 8000, and if you do, draw 2 cards. You can only activate 1 "Heroic Gift" per turn. -/
+def heroicGift : Card :=
+  { name := "英豪礼物", kind := .trap .normal .free (.lp (.reset 8000 2)), series := ["Heroic"], once := true, ifLP := some (.oppAtMost 2000) }
+
+/-- 对活路的希望（Hope for Escape）· 通常陷阱 · 密码 80036543
+
+①：自己基本分比对方少1000以上的场合，支付1000基本分才能发动。双方基本分差每有2000，自己从卡组抽1张。
+
+If your opponent's LP is at least 1000 higher than yours: Pay 1000 LP; draw 1 card for every 2000 points difference between your LP and your opponent's. -/
+def hopeForEscape : Card :=
+  { name := "对活路的希望", kind := .trap .normal .free (.lp (.drawGap 2000)) (cost := .payLP 1000), ifLP := some (.behind 1000) }
+
 /-- 升天之角笛（Horn of Heaven）· 反击陷阱 · 密码 98069388
 
 ①：自己或对方把怪兽召唤·反转召唤·特殊召唤之际，把自己场上1只怪兽解放才能发动。那个无效，那些怪兽破坏。
@@ -7568,6 +7608,23 @@ def jarOfGreed : Card :=
 Inflict 500 damage to your opponent for each monster they control. -/
 def justDesserts : Card :=
   { name := "自业自得", kind := .trap .normal .free (.tally 500 { opp := true }) }
+
+/-- 生命转换（Life Equalizer）· 通常陷阱 · 密码 17178486
+
+双方基本分有8000以上的相差的场合才能发动。双方基本分变成3000。
+
+Activate only when the difference between both players' Life Points is 8000 or more. Both players' Life Points become 3000. -/
+def lifeEqualizer : Card :=
+  { name := "生命转换", kind := .trap .normal .free (.lp (.both 3000)), series := ["Change"], ifLP := some (.gap 8000) }
+
+/-- 伤停补时（Loss Time）· 通常陷阱 · 密码 72453068
+
+这个卡名的卡在1回合只能发动1张。
+①：对方基本分是4000以上的场合，自己基本分变成比对方少1000的数值。
+
+If your opponent's LP is 4000 or higher, your LP become 1000 less than theirs. You can only activate 1 "Loss Time" per turn. -/
+def lossTime : Card :=
+  { name := "伤停补时", kind := .trap .normal .free (.lp (.trail 1000 4000)), once := true }
 
 /-- 魔法筒（Magic Cylinder）· 通常陷阱 · 密码 62279055
 
@@ -9028,6 +9085,7 @@ def spells : List Card := [
   acidicDownpour,
   advanceDraw,
   ancientGearWorkshop,
+  ancientLeaf,
   ancientRules,
   aquaJet,
   backUpRider,
@@ -9131,6 +9189,7 @@ def spells : List Card := [
   medallionOfTheIceBarrier,
   melffyTag,
   messengerOfPeace,
+  meteorOfDestruction,
   moltenDestruction,
   monsterReborn,
   monsterReincarnation,
@@ -9193,6 +9252,7 @@ def spells : List Card := [
   thunderShort,
   toonTableOfContents,
   tradeIn,
+  tradingPlaces,
   tremendousFire,
   tributeToTheDoomed,
   turtleOath,
@@ -9240,11 +9300,15 @@ def traps : List Card := [
   gravityBind,
   guardragonCataclysm,
   heavyStormDuster,
+  heroicGift,
+  hopeForEscape,
   hornOfHeaven,
   icarusAttack,
   inspiration,
   jarOfGreed,
   justDesserts,
+  lifeEqualizer,
+  lossTime,
   magicCylinder,
   magicJammer,
   magicalExplosion,

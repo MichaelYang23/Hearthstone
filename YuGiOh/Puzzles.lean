@@ -7563,4 +7563,235 @@ theorem puzzle191_rules :
       [.activateSet 0 (some (.cards [⟨.opp, false, 0⟩])) []]).isSome = true := by
   decide
 
+/-! ## 残局 192：死亡流星
+
+自己场上有黑魔术师（2500 攻），手卡是死亡流星（通常魔法：对方基本分比 3000 多的场合才能发动，给与对方 1000 伤害）。
+对手场上没有卡。
+
+先发动死亡流星（对方 3500，比 3000 多），再直接攻击：3500。先攻击的话对方只剩 1000，主要阶段 2 就发动不了死亡流星了。
+对方的基本分是 3000 的话反而赢不了：死亡流星发动不了，只有直接攻击的 2500（2500 以下又能赢）。 -/
+
+def puzzle192 (lp : Nat) : State :=
+  State.setup { monsters := [darkMagician.toMonster], hand := [meteorOfDestruction] } { lp }
+
+/-- 死亡流星给与 1000 伤害，黑魔术师直接攻击 -/
+theorem puzzle192_line :
+    (puzzle192 3500).isLethal [.activate 0 none, .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass,
+      .pass, .pass] = true := by decide
+
+theorem puzzle192_wins : (puzzle192 3500).Wins := by decide +kernel
+
+theorem puzzle192_lp3501 : ¬ (puzzle192 3501).Wins := by decide +kernel
+
+theorem puzzle192_lp3000 : ¬ (puzzle192 3000).Wins := by decide +kernel
+
+theorem puzzle192_lp2500 : (puzzle192 2500).Wins := by decide +kernel
+
+/-- 对方 3001 可以发动、3000 不行；先攻击的话主要阶段 2 发动不了；给与对方 1000 伤害 -/
+theorem puzzle192_rules :
+    ((puzzle192 3001).run [.activate 0 none]).isSome = true ∧
+    ((puzzle192 3000).run [.activate 0 none]).isSome = false ∧
+    ((puzzle192 3500).run [.toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass, .toMain2,
+      .activate 0 none]).isSome = false ∧
+    ((puzzle192 8000).run [.activate 0 none, .pass, .pass]).map (fun s => s.opp.lp) = some 7000 := by
+  decide
+
+/-! ## 残局 193：古之叶
+
+自己基本分 8500，手卡是红色药剂（回复 500 基本分）和古之叶（通常魔法：自己基本分 9000 以上的场合，支付 2000 基本分，
+抽 2 张），卡组是两张火球（给与对方 500 伤害）。对手场上没有卡。
+
+红色药剂回复到 9000，古之叶支付 2000 抽 2 张火球：1000。8500 的时候古之叶发动不了。 -/
+
+def puzzle193 (lp : Nat) : State :=
+  State.setup { lp := 8500, hand := [redMedicine, ancientLeaf], deck := [hinotama, hinotama] } { lp }
+
+/-- 红色药剂回复到 9000，古之叶抽 2 张火球 -/
+theorem puzzle193_line :
+    (puzzle193 1000).isLethal [.activate 0 none, .pass, .pass, .activate 0 none, .pass, .pass, .activate 0 none, .pass,
+      .pass, .activate 0 none, .pass, .pass] = true := by decide
+
+theorem puzzle193_wins : (puzzle193 1000).Wins := by decide +kernel
+
+theorem puzzle193_lp1001 : ¬ (puzzle193 1001).Wins := by decide +kernel
+
+/-- 8500 的时候古之叶发动不了；发动之后自己 7000，抽到两张火球；卡组只有 1 张的话发动不了 -/
+theorem puzzle193_rules :
+    ((puzzle193 8000).run [.activate 1 none]).isSome = false ∧
+    ((puzzle193 8000).run [.activate 0 none, .pass, .pass, .activate 0 none, .pass, .pass]).map
+      (fun s => (s.me.lp, s.me.hand.map (·.name), s.me.deck.length)) = some (7000, ["火球", "火球"], 0) ∧
+    ((State.setup { lp := 9000, hand := [ancientLeaf], deck := [hinotama] } {}).run [.activate 0 none]).isSome =
+      false := by
+  decide
+
+/-! ## 残局 194：生命转换
+
+自己基本分只有 100。自己场上有黑魔术师（2500 攻），盖着生命转换（通常陷阱：双方基本分相差 8000 以上的场合才能发动，
+双方的基本分变成 3000），手卡是火球（给与对方 500 伤害）。对手基本分 8100。
+
+生命转换让对方变成 3000，火球和直接攻击：3000。对方的基本分越多越好：8099 的话相差不到 8000，生命转换发动不了，
+赢不了；20000 的话也是变成 3000，能赢。对方 3001～8099 都赢不了。 -/
+
+def puzzle194 (lp : Nat) : State :=
+  State.setup { lp := 100, monsters := [darkMagician.toMonster], hand := [hinotama],
+                spellTraps := [lifeEqualizer.toSet] } { lp }
+
+/-- 生命转换让对方变成 3000，火球和黑魔术师直接攻击 -/
+theorem puzzle194_line :
+    (puzzle194 8100).isLethal [.activateSet 0 none, .pass, .pass, .activate 0 none, .pass, .pass, .toBattle, .pass,
+      .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle194_wins : (puzzle194 8100).Wins := by decide +kernel
+
+theorem puzzle194_lp8099 : ¬ (puzzle194 8099).Wins := by decide +kernel
+
+theorem puzzle194_lp20000 : (puzzle194 20000).Wins := by decide +kernel
+
+theorem puzzle194_lp3001 : ¬ (puzzle194 3001).Wins := by decide +kernel
+
+/-- 相差 7999 发动不了；对方 20000 也变成 3000；自己多 8000 以上也能发动（双方都变成 3000） -/
+theorem puzzle194_rules :
+    ((puzzle194 8099).run [.activateSet 0 none]).isSome = false ∧
+    ((puzzle194 20000).run [.activateSet 0 none, .pass, .pass]).map (fun s => (s.me.lp, s.opp.lp)) =
+      some (3000, 3000) ∧
+    ((State.setup { lp := 9000, spellTraps := [lifeEqualizer.toSet] } { lp := 1000 }).run
+      [.activateSet 0 none, .pass, .pass]).map (fun s => (s.me.lp, s.opp.lp)) = some (3000, 3000) := by
+  decide
+
+/-! ## 残局 195：对手的生命转换和宇宙旋风
+
+自己基本分 9999，场上有黑魔术师（2500 攻），手卡是旋风（速攻魔法：以场上 1 张魔法·陷阱卡为对象破坏）和
+宇宙旋风（速攻魔法：支付 1000 基本分，以场上 1 张魔法·陷阱卡为对象除外）。对手基本分 1000，盖着生命转换
+（双方基本分相差 8000 以上的场合才能发动，双方的基本分变成 3000）。
+
+双方相差 8999，对手随时可以发动生命转换，变成 3000 的话黑魔术师就打不死了。宇宙旋风的代价在发动时就支付了：
+自己变成 8999，相差不到 8000，对手已经不能连锁生命转换；再直接攻击：2500。用旋风的话对手连锁生命转换。
+自己基本分是 10000 的话，支付 1000 之后还相差 8000，赢不了。 -/
+
+def puzzle195 (lp : Nat) : State :=
+  State.setup { lp, monsters := [darkMagician.toMonster], hand := [mysticalSpaceTyphoon, cosmicCyclone] }
+    { lp := 1000, spellTraps := [lifeEqualizer.toSet] }
+
+/-- 宇宙旋风支付 1000 基本分（对手不能连锁生命转换），黑魔术师直接攻击 -/
+theorem puzzle195_line :
+    (puzzle195 9999).isLethal [.activate 1 (some (.spellTrap .opp 0)), .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle195_wins : (puzzle195 9999).Wins := by decide +kernel
+
+theorem puzzle195_lp10000 : ¬ (puzzle195 10000).Wins := by decide +kernel
+
+/-- 旋风的话对手连锁生命转换，双方都变成 3000；宇宙旋风支付了代价之后对手不能连锁生命转换 -/
+theorem puzzle195_rules :
+    ((puzzle195 9000).run [.activate 0 (some (.spellTrap .opp 0)), .activateSet 0 none, .pass, .pass]).map
+      (fun s => (s.me.lp, s.opp.lp)) = some (3000, 3000) ∧
+    ((puzzle195 9000).run [.activate 1 (some (.spellTrap .opp 0)), .activateSet 0 none]).isSome = false := by
+  decide
+
+/-! ## 残局 196：伤停补时和洗脑
+
+自己基本分只有 100。自己场上有黑魔术师（2500 攻），盖着伤停补时（通常陷阱：对方基本分 4000 以上的场合，
+自己的基本分变成比对方少 1000），手卡是洗脑（支付 800 基本分，得到对方 1 只表侧表示怪兽的控制权）。
+对手基本分 5500，场上有青眼白龙（3000 攻）。
+
+伤停补时让自己变成 4500，才付得起洗脑的 800；拿过青眼白龙，两只都直接攻击：5500。
+对方的基本分不到 4000 的话伤停补时发动不了，反而赢不了。 -/
+
+def puzzle196 (lp : Nat) : State :=
+  State.setup { lp := 100, monsters := [darkMagician.toMonster], hand := [brainControl],
+                spellTraps := [lossTime.toSet] }
+    { lp, monsters := [blueEyesWhiteDragon.toMonster] }
+
+/-- 伤停补时让自己变成 4500，洗脑拿过青眼白龙，两只直接攻击 -/
+theorem puzzle196_line :
+    (puzzle196 5500).isLethal [.activateSet 0 none, .pass, .pass, .activate 0 (some (.take .opp 0 .main)), .pass, .pass,
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass,
+      .pass] = true := by decide
+
+theorem puzzle196_wins : (puzzle196 5500).Wins := by decide +kernel
+
+theorem puzzle196_lp5501 : ¬ (puzzle196 5501).Wins := by decide +kernel
+
+theorem puzzle196_lp3999 : ¬ (puzzle196 3999).Wins := by decide +kernel
+
+/-- 对方不到 4000 发动不了；基本分 100 付不起洗脑；发动之后自己 4500；已经比对方少 1000 的话发动不了 -/
+theorem puzzle196_rules :
+    ((puzzle196 3999).run [.activateSet 0 none]).isSome = false ∧
+    ((puzzle196 5500).run [.activate 0 (some (.take .opp 0 .main))]).isSome = false ∧
+    ((puzzle196 5500).run [.activateSet 0 none, .pass, .pass]).map (fun s => s.me.lp) = some 4500 ∧
+    ((State.setup { lp := 4000, spellTraps := [lossTime.toSet] } { lp := 5000 }).run [.activateSet 0 none]).isSome =
+      false := by
+  decide
+
+/-! ## 残局 197：对活路的希望
+
+自己基本分 1500，场上有青眼白龙（3000 攻），盖着对活路的希望（通常陷阱：对方基本分比自己多 1000 以上的场合，
+支付 1000 基本分，双方基本分每相差 2000 抽 1 张），卡组是死亡流星（对方基本分比 3000 多的场合，1000 伤害）和
+昼夜的大火灾（800 伤害）。对手基本分 4800。
+
+支付 1000 之后相差 4300，抽 2 张；先发动死亡流星，再发动昼夜的大火灾，青眼白龙直接攻击：4800。
+抽几张看的是支付了代价之后的基本分：支付之前只相差 3300，只够抽 1 张。 -/
+
+def puzzle197 (lp : Nat) : State :=
+  State.setup { lp := 1500, monsters := [blueEyesWhiteDragon.toMonster], spellTraps := [hopeForEscape.toSet],
+                deck := [meteorOfDestruction, ookazi] } { lp }
+
+/-- 对活路的希望抽 2 张，死亡流星、昼夜的大火灾，青眼白龙直接攻击 -/
+theorem puzzle197_line :
+    (puzzle197 4800).isLethal [.activateSet 0 none, .pass, .pass, .activate 0 none, .pass, .pass, .activate 0 none,
+      .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle197_wins : (puzzle197 4800).Wins := by decide +kernel
+
+theorem puzzle197_lp4801 : ¬ (puzzle197 4801).Wins := by decide +kernel
+
+/-- 对方没有多 1000 以上的话发动不了；支付之后自己 500，抽到死亡流星和昼夜的大火灾；对方 4000 的话只抽 1 张；
+卡组只有 1 张的话发动不了（支付之前只相差 3300，只抽 1 张；支付之后相差 4300，要抽 2 张） -/
+theorem puzzle197_rules :
+    ((puzzle197 2499).run [.activateSet 0 none]).isSome = false ∧
+    ((puzzle197 4800).run [.activateSet 0 none, .pass, .pass]).map
+      (fun s => (s.me.lp, s.me.hand.map (·.name))) = some (500, ["死亡流星", "昼夜的大火灾"]) ∧
+    ((puzzle197 4000).run [.activateSet 0 none, .pass, .pass]).map (fun s => s.me.hand.map (·.name)) =
+      some ["死亡流星"] ∧
+    ((State.setup { lp := 1500, spellTraps := [hopeForEscape.toSet], deck := [ookazi] } { lp := 4800 }).run
+      [.activateSet 0 none]).isSome = false := by
+  decide
+
+/-! ## 残局 198：英豪礼物
+
+自己场上有两只青眼白龙（3000 攻）和黑魔术师（2500 攻），盖着英豪礼物（通常陷阱：对方基本分 2000 以下的场合，
+对方的基本分变成 8000，自己抽 2 张；1 回合只能发动 1 张），卡组是两张旋风。对手基本分 2000，
+盖着神圣防护罩 -反射镜力- 和魔法筒。
+
+直接攻击的话反射镜力把怪兽全破坏。英豪礼物让对方变成 8000、抽 2 张旋风，破坏反射镜力和魔法筒，三只直接攻击：8500。
+对方 2001 的话英豪礼物发动不了，赢不了。 -/
+
+def puzzle198 (lp : Nat) : State :=
+  State.setup { monsters := [blueEyesWhiteDragon.toMonster, blueEyesWhiteDragon.toMonster, darkMagician.toMonster],
+                spellTraps := [heroicGift.toSet], deck := [mysticalSpaceTyphoon, mysticalSpaceTyphoon] }
+    { lp, spellTraps := [mirrorForce.toSet, magicCylinder.toSet] }
+
+/-- 英豪礼物抽 2 张旋风，破坏反射镜力和魔法筒，三只直接攻击 -/
+theorem puzzle198_line :
+    (puzzle198 2000).isLethal [.activateSet 0 none, .pass, .pass, .activate 0 (some (.spellTrap .opp 0)), .pass, .pass,
+      .activate 0 (some (.spellTrap .opp 0)), .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass,
+      .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass, .attack 2 none, .pass, .pass, .pass,
+      .pass] = true := by decide
+
+theorem puzzle198_wins : (puzzle198 2000).Wins := by decide +kernel
+
+theorem puzzle198_lp2001 : ¬ (puzzle198 2001).Wins := by decide +kernel
+
+/-- 对方变成 8000，自己抽 2 张；同一方的身份转换连锁两张只交换一次；双方基本分一样的话身份转换发动不了；卡组只有 1 张的话英豪礼物发动不了 -/
+theorem puzzle198_rules :
+    ((puzzle198 2000).run [.activateSet 0 none, .pass, .pass]).map
+      (fun s => (s.opp.lp, s.me.hand.length)) = some (8000, 2) ∧
+    ((State.setup { lp := 5000, hand := [tradingPlaces, tradingPlaces] } { lp := 1000 }).run
+      [.activate 0 none, .pass, .activate 0 none, .pass, .pass]).map (fun s => (s.me.lp, s.opp.lp)) =
+      some (1000, 5000) ∧
+    ((State.setup { hand := [tradingPlaces] } {}).run [.activate 0 none]).isSome = false ∧
+    ((State.setup { spellTraps := [heroicGift.toSet], deck := [hinotama] } { lp := 1000 }).run
+      [.activateSet 0 none]).isSome = false := by
+  decide
+
 end YuGiOh.Puzzles
