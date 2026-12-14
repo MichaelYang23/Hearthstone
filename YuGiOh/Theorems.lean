@@ -327,6 +327,11 @@ import YuGiOh.TurnBound
   （`State.refFor_destroySummoned`），结算时只破坏其中还表侧表示、攻击力还够的，变成里侧表示了的、攻击力下降了的留在场上，
   发动的一方的怪兽不变（`State.resolve_destroySummoned`、`State.destroySummoned_keeps`）；不让预算增加
   （`Effect.destroySummoned_safe`）。
+* **「从以下效果选择 1 个发动」**（隐居者的猛毒药、闪电风暴、治安战警队对决）：动作的对象不是 `Target.alt`、
+  `Target.altAt` 的话发动第 1 个效果，`.alt k`、`.altAt k t` 是第 `k + 2` 个效果（`Card.pick_spec`）；能不能发动、
+  对象都按选的效果判断，加入连锁的也是它（`State.activateCard_pick`、`State.activateCard_alt`）；没有那个效果的话
+  不能这样发动（`State.activateCard_no_alt`，怪兽卡没有别的效果：`Card.altEffect_monster`）。闪电风暴在自己场上有
+  表侧表示的卡时不能发动（`State.cond_no_activate_faceUp`）。
 -/
 
 namespace YuGiOh
@@ -4872,8 +4877,8 @@ theorem State.targetState_recover {s : State} {fromHand : Bool} {i : Nat} {c : C
 
 /-- 不过**支付代价之前墓地里就要有可以选的卡**（官方的补充说明）：自己墓地里没有满足条件的卡的话不能发动，
 即使作为代价丢弃的卡满足条件 -/
-theorem State.recover_needs_target {s : State} {fromHand : Bool} {i : Nat} {t : Option Target} {d : List Nat}
-    {c : Card} {srcId : Option Nat} {f : CardFilter} (he : c.kind.effect? = some (.recover f))
+theorem State.recover_needs_target {s : State} {fromHand : Bool} {i : Nat} {t t' : Option Target} {d : List Nat}
+    {c : Card} {srcId : Option Nat} {f : CardFilter} (he : c.pick t = some (.recover f, t'))
     (hg : (s.player s.priority).grave.any f.matches = false) : s.activateCard fromHand i t d c srcId = none := by
   unfold State.activateCard
   simp only [he]
@@ -4895,6 +4900,20 @@ theorem Card.effect?_recover_cost {c : Card} {e : Effect} (h : c.kind.effect? = 
       omega
   simp only [hm, Bool.not_false, Bool.toNat_true] at this
   omega
+
+/-- 「从以下效果选择 1 个发动」的卡也一样：发动时选的效果（`Card.pick`）结算时预算增加得比 26 多的话，
+代价一定是丢弃手卡 -/
+theorem Card.pick_recover_cost {c : Card} {t t' : Option Target} {e : Effect} (h : c.pick t = some (e, t'))
+    (hg : 26 < e.growth) : 0 < c.kind.cost.cards := by
+  have := Card.pick_growth h
+  rcases Card.pick_cases h with ⟨he, _⟩ | ⟨k, hk, _⟩
+  · exact Card.effect?_recover_cost he hg
+  · have hm : c.isMonster = false := by
+      unfold Card.altEffect at hk
+      unfold Card.isMonster
+      split at hk <;> simp_all
+    simp only [hm, Bool.not_false, Bool.toNat_true] at this
+    omega
 
 /-- 从墓地加入手卡的效果：条件可以选魔法陷阱卡的话，`Effect.growth` 是 30 -/
 theorem Effect.growth_recover {f : CardFilter} (h : f.sort ≠ .monster) : (Effect.recover f).growth = 30 := by
@@ -9038,8 +9057,8 @@ theorem State.resolve_destroyCards_gone (s : State) (who side : Side) (fs : List
 /-- **发动的盖放的卡不能以自己为对象**：对象（以复数的卡为对象的话，其中的一张）是编号为 `j` 的这张卡自己的话
 不能发动（发动之后它就不在魔法与陷阱区了；ygopro 的 `SelectTarget` 排除 `e:GetHandler()`） -/
 theorem State.activateCard_hitsSelf {s : State} {fromHand : Bool} {i : Nat} {t : Option Target} {d : List Nat}
-    {c : Card} {j : Nat} {e : Effect} {r : Option Ref} (he : c.kind.effect? = some e)
-    (hr : (s.targetState fromHand i c d).refFor s.priority e t = some r) (hj : Ref.hitsSelf r (some j) = true) :
+    {c : Card} {j : Nat} {e : Effect} {r : Option Ref} {t' : Option Target} (he : c.pick t = some (e, t'))
+    (hr : (s.targetState fromHand i c d).refFor s.priority e t' = some r) (hj : Ref.hitsSelf r (some j) = true) :
     s.activateCard fromHand i t d c (some j) = none := by
   unfold State.activateCard
   simp only [he]
@@ -9206,5 +9225,75 @@ theorem State.destroySummoned_keeps {s : State} {who : Side} {k : Nat} {b : Bool
 /-- 破坏召唤的怪兽的效果不会让局面「变大」，也不用在发动时选对象（对象就是召唤的怪兽） -/
 theorem Effect.destroySummoned_safe (k : Nat) (b : Bool) :
     (Effect.destroySummoned k b).safe = true ∧ (Effect.destroySummoned k b).targeted = false := ⟨rfl, rfl⟩
+
+/-! ## 「从以下效果选择 1 个发动」（隐居者的猛毒药、闪电风暴、治安战警队对决） -/
+
+/-- **选哪个效果**：对象不是 `Target.alt`、`Target.altAt` 的话发动的是卡的第 1 个效果（`CardKind.effect?`），
+对象原样；`.alt k` 是第 `k + 2` 个效果（`Card.altEffect`），不取对象；`.altAt k t` 也是它，对象是 `t` -/
+theorem Card.pick_spec (c : Card) (k : Nat) (t : Target) :
+    c.pick none = c.kind.effect?.map (·, none) ∧
+    c.pick (some (.alt k)) = (c.altEffect k).map (·, none) ∧
+    c.pick (some (.altAt k t)) = (c.altEffect k).map (·, some t) := ⟨rfl, rfl, rfl⟩
+
+/-- 怪兽卡没有可以选的别的效果（手坑只有一个效果） -/
+theorem Card.altEffect_monster {c : Card} {spec : MonsterSpec} (h : c.kind = .monster spec) (k : Nat) :
+    c.altEffect k = none := by
+  simp [Card.altEffect, h]
+
+/-- **发动**：发动的是选的效果（`Card.pick`）：按那个效果和它的对象判断能不能发动（`State.canActivate`、
+`State.refFor`），加入连锁的也是那个效果（`State.pushLink`） -/
+theorem State.activateCard_pick {s x : State} {fromHand : Bool} {i : Nat} {t : Option Target} {d : List Nat}
+    {c : Card} {srcId : Option Nat} (h : s.activateCard fromHand i t d c srcId = some x) :
+    ∃ e t' r, c.pick t = some (e, t') ∧ s.canActivate fromHand i c t' d = true ∧
+      (s.targetState fromHand i c d).refFor s.priority e t' = some r ∧
+      x = s.pushLink fromHand i c e r srcId d := by
+  unfold State.activateCard at h
+  split at h
+  · contradiction
+  · rename_i e t' hp
+    split at h
+    · rename_i hc
+      split at h
+      · contradiction
+      · rename_i r hr
+        split at h
+        · contradiction
+        · exact ⟨e, t', r, hp, hc, hr, (Option.some.inj h).symm⟩
+    · contradiction
+
+/-- 以 `.alt k` 发动的话，加入连锁的是第 `k + 2` 个效果 -/
+theorem State.activateCard_alt {s x : State} {fromHand : Bool} {i : Nat} {k : Nat} {d : List Nat} {c : Card}
+    {srcId : Option Nat} (h : s.activateCard fromHand i (some (.alt k)) d c srcId = some x) :
+    ∃ e r, c.altEffect k = some e ∧ x = s.pushLink fromHand i c e r srcId d := by
+  obtain ⟨e, t', r, hp, -, -, rfl⟩ := State.activateCard_pick h
+  simp only [Card.pick, Option.map_eq_some_iff, Prod.mk.injEq] at hp
+  obtain ⟨e', he, rfl, rfl⟩ := hp
+  exact ⟨e', r, he, rfl⟩
+
+/-- 没有第 `k + 2` 个效果（`Card.altEffect` 是 `none`：卡只有 `k + 1` 个以下的效果，或者是怪兽卡）的话
+不能以 `.alt k`、`.altAt k t` 发动 -/
+theorem State.activateCard_no_alt {s : State} {fromHand : Bool} {i : Nat} {k : Nat} {d : List Nat} {c : Card}
+    {srcId : Option Nat} (h : c.altEffect k = none) (t : Target) :
+    s.activateCard fromHand i (some (.alt k)) d c srcId = none ∧
+      s.activateCard fromHand i (some (.altAt k t)) d c srcId = none := by
+  simp [State.activateCard, Card.pick, h]
+
+/-- **闪电风暴的发动条件**：「自己场上没有表侧表示的卡存在的场合才能发动」（`Card.ifNoFaceUp`）的卡，
+自己的怪兽区或者魔法与陷阱区（场地区、灵摆区也算）有表侧表示的卡的话不能发动（选哪个效果都一样） -/
+theorem State.cond_no_activate_faceUp {s : State} {fromHand : Bool} {i : Nat} {c : Card} {t : Option Target}
+    {d : List Nat} (hc : c.ifNoFaceUp = true)
+    (hf : (s.player s.priority).monsters.any (·.faceUp) = true ∨
+      (s.player s.priority).spellTraps.any (·.faceUp) = true) :
+    s.canActivate fromHand i c t d = false := by
+  have : s.condOk s.priority c = false := by
+    simp only [List.any_eq_true] at hf
+    rcases hf with ⟨m, hm, hu⟩ | ⟨x, hx, hu⟩
+    · have : (s.player s.priority).monsters.all (!·.faceUp) = false :=
+        List.all_eq_false.2 ⟨m, hm, by simp [hu]⟩
+      simp [State.condOk, hc, this]
+    · have : (s.player s.priority).spellTraps.all (!·.faceUp) = false :=
+        List.all_eq_false.2 ⟨x, hx, by simp [hu]⟩
+      simp [State.condOk, hc, this]
+  simp only [State.canActivate, this, Bool.and_false]
 
 end YuGiOh

@@ -1330,6 +1330,12 @@ structure Card where
   （`TrigWhen.discarded`）不诱发。ygopro 里这样的代价是 `REASON_COST`，没有 `REASON_DISCARD`。
   卡片反转者、电脑网挖矿、疾行机人刮刮乐、魔法再生 -/
   sendCost : Bool := false
+  /-- 「从以下效果选择 1 个发动」（魔法陷阱卡）的第 2 个起的效果（第 1 个是 `kind` 里的）：发动时选
+  （对象 `Target.alt`、`Target.altAt`，`Card.pick`），连锁上记着选的那个效果。隐居者的猛毒药、闪电风暴、治安战警队对决 -/
+  alt : List Effect := []
+  /-- 「自己场上没有表侧表示的卡存在的场合才能发动」（魔法陷阱卡；只在发动时看）：自己的怪兽区、魔法与陷阱区
+  （场地区、灵摆区也在这里）都没有表侧表示的卡。闪电风暴 -/
+  ifNoFaceUp : Bool := false
   deriving Repr, DecidableEq
 
 /-- 这回合的一次特殊召唤：特殊召唤时的样子（`Monster.toCard`）和召唤的方法 -/
@@ -1680,6 +1686,11 @@ inductive Target where
   | take (side : Side) (idx : Nat) (zone : Zone)
   /-- 场上的这几张卡（按选的顺序），以复数的卡为对象的效果（`Effect.destroyCards`） -/
   | cards (spots : List Spot)
+  /-- 「从以下效果选择 1 个发动」的卡发动第 `k + 2` 个效果（`Card.alt` 的第 `k` 个，从 0 数起），没有对象。
+  别的对象（包括没有对象）是发动第 1 个效果 -/
+  | alt (k : Nat)
+  /-- 发动第 `k + 2` 个效果（`Card.alt` 的第 `k` 个），对象是 `t` -/
+  | altAt (k : Nat) (t : Target)
   deriving Repr, DecidableEq
 
 /-- 有优先权的一方的一个动作 -/
@@ -1861,6 +1872,22 @@ def CardKind.effect? : CardKind → Option Effect
   | .monster spec => spec.handTrap.bind fun h => if h.2.safe then some h.2 else none
   | .spell _ e c _ => if e.growth ≤ 26 || 0 < c.cards then some e else none
   | .trap _ _ e c _ => if e.growth ≤ 26 || 0 < c.cards then some e else none
+
+/-- 「从以下效果选择 1 个发动」的卡的第 `k + 2` 个效果（`Card.alt` 的第 `k` 个），和第 1 个效果（`CardKind.effect?`）
+一样：怪兽卡（手坑）没有；从墓地把魔法陷阱卡加入手卡的效果要有丢弃手卡的代价 -/
+def Card.altEffect (c : Card) (k : Nat) : Option Effect :=
+  match c.kind with
+  | .monster _ => none
+  | .spell _ _ co _ | .trap _ _ _ co _ =>
+    c.alt[k]?.bind fun e => if e.growth ≤ 26 || 0 < co.cards then some e else none
+
+/-- 以 `t` 为对象发动卡 `c` 时发动的效果和它的对象：`.alt k`、`.altAt k t'` 是第 `k + 2` 个效果（`Card.altEffect`），
+没有对象、对象是 `t'`；别的是第 1 个效果（`CardKind.effect?`），对象是 `t`。
+ygopro 在发动时选（`Duel.SelectOption`，或者一张卡有几个发动的效果），对方响应时知道选的是哪个 -/
+def Card.pick (c : Card) : Option Target → Option (Effect × Option Target)
+  | some (.alt k) => (c.altEffect k).map fun e => (e, none)
+  | some (.altAt k t) => (c.altEffect k).map fun e => (e, some t)
+  | t => c.kind.effect?.map fun e => (e, t)
 
 /-- 留在场上时的持续效果 -/
 def CardKind.auras : CardKind → List Aura

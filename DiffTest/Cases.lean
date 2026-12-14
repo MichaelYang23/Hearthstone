@@ -75,10 +75,20 @@ elab "#difftest_collect_cases" : command => do
       k := k + 1
       let lineE := line.getD (mkApp (mkConst ``List.nil [0]) (mkConst ``Action))
       items := items.push (mkAppN (mkConst ``Case.mk) #[toExpr label, st, lineE, toExpr line.isSome])
-  let value ← liftTermElabM do mkListLit (mkConst ``Case) items.toList
+  -- 一千多个用例放在一个定义里的话，编译时的递归层数超过上限：每 256 个一个定义 `casesPart0`、`casesPart1`……，
+  -- `cases` 把它们连起来
+  let listTy := mkApp (mkConst ``List [0]) (mkConst ``Case)
+  let mut parts : Array Expr := #[]
+  for i in [0:(items.size + 255) / 256] do
+    let name := (`YuGiOh.DiffTest).str s!"casesPart{i}"
+    let value ← liftTermElabM do mkListLit (mkConst ``Case) (items.extract (i * 256) ((i + 1) * 256)).toList
+    liftCoreM (addAndCompile (.defnDecl
+      { name, levelParams := [], type := listTy, value, hints := .opaque, safety := .safe }))
+    parts := parts.push (mkConst name)
+  let value ← liftTermElabM do
+    return mkApp2 (mkConst ``List.flatten [0]) (mkConst ``Case) (← mkListLit listTy parts.toList)
   let decl := Declaration.defnDecl
-    { name := `YuGiOh.DiffTest.cases, levelParams := [], type := mkApp (mkConst ``List [0]) (mkConst ``Case),
-      value, hints := .opaque, safety := .safe }
+    { name := `YuGiOh.DiffTest.cases, levelParams := [], type := listTy, value, hints := .opaque, safety := .safe }
   liftCoreM (addAndCompile decl)
 
 #difftest_collect_cases
@@ -89,7 +99,8 @@ def realCardList : List Card :=
 
 /-- 导入不了、但在残局里照着数值写出来的真卡（文档注释里写着密码）：用到它们的残局用不到它们的效果，
 ygopro 里放真卡比较 -/
-def standIns : List Card := [Puzzles.kochiTheDaybreak, Puzzles.ariaTheMelodiousDiva, Puzzles.gagagaGardna]
+def standIns : List Card :=
+  [Puzzles.kochiTheDaybreak, Puzzles.ariaTheMelodiousDiva, Puzzles.gagagaGardna, Puzzles.sForceEdgeRazor]
 
 /-- 局面里不是真卡的卡的名字：残局里假想的卡（比如去掉了「1 回合 1 次」的游击风筝），ygopro 里没有它们。
 「正规召唤过」（`Card.proper`）不算：比较程序把它放到 ygopro 里 -/

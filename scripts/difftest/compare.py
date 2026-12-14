@@ -774,9 +774,30 @@ class Run:
                 self.respond(0)     # no: it attacks the monster the Lean action names
             elif n == "SELECT_YESNO" and q["desc"] == 30 and self.answer_replay():
                 pass
+            elif n == "SELECT_OPTION" and self.answer_option(q):
+                pass
             else:
                 return
         raise Desync("ygopro keeps asking")
+
+    def answer_option(self, q: dict) -> bool:
+        """ygopro's choice of an effect of a card that says "Activate 1 of these effects" (`Card.alt`; the script's
+        `Duel.SelectOption` offers only the effects that can be activated now): the one the Lean action took."""
+        intent = next((i for i in self.plan if i["what"] == "option"
+                       and any(o >> 4 == i["desc"] >> 4 for o in q["options"])), None)
+        if intent is None:
+            return False
+        if intent["desc"] not in q["options"]:
+            raise Desync(f"ygopro offers the effects {[o & 15 for o in q['options']]} of "
+                         f"{self.ctx.name(intent['desc'] >> 4)}, not effect {intent['desc'] & 15}")
+        self.plan.remove(intent)
+        self.respond(q["options"].index(intent["desc"]))
+        return True
+
+    def mode_desc(self, a: dict, s: dict) -> int | None:
+        """The description (`aux.Stringid(code, mode)`) of the effect a Lean activation of a card with several
+        effects to choose from takes (`"mode"`), or None."""
+        return self.where(a, s)[0] * 16 + a["mode"] if a.get("mode") is not None else None
 
     def answer_replay(self) -> bool:
         """ygopro's "attack again?" (a replay: the number of the opponent's monsters changed after the attack was
@@ -860,6 +881,11 @@ class Run:
         hand_after = list(me["hand"])
         grave_after = {sd: list(s[sd]["grave"]) for sd in SIDE}
         removed: list[int] | None = None
+        self.plan = [i for i in self.plan if i["what"] != "option"]
+        if a.get("mode") is not None:
+            # "Activate 1 of these effects" (`Card.alt`): ygopro asks which one (SELECT_OPTION), or offers each as
+            # its own activation (`entry` with the description)
+            self.plan.append({"what": "option", "desc": self.mode_desc(a, s), "refs": []})
         if k in ("activate", "proc"):
             hand_after.pop(a["idx"])
         if k == "proc" and a["cost"]:
@@ -975,12 +1001,17 @@ class Run:
 
     # -- one Lean action --
 
-    def entry(self, entries: list[dict], code: int, loc: int, seq: int | None = None, at: bool = False) -> int:
-        for i, e in enumerate(entries):
-            where = e["at"] if at else e
-            if e["code"] == code and where["loc"] == loc and (seq is None or where["seq"] == seq):
-                return i
-        return -1
+    def entry(self, entries: list[dict], code: int, loc: int, seq: int | None = None, at: bool = False,
+              desc: int | None = None) -> int:
+        """The first of ygopro's activations of that card; with `desc` (the effect a Lean activation of a card with
+        several effects to choose from takes, `mode_desc`) the one with that description if the card's activations
+        have descriptions of their own (S-Force Showdown: one EFFECT_TYPE_ACTIVATE per effect)."""
+        hits = [i for i, e in enumerate(entries)
+                if e["code"] == code and (e["at"] if at else e)["loc"] == loc
+                and (seq is None or (e["at"] if at else e)["seq"] == seq)]
+        if desc is not None and any(entries[i]["desc"] >> 4 == code for i in hits):
+            hits = [i for i in hits if entries[i]["desc"] == desc]
+        return hits[0] if hits else -1
 
     def where(self, a: dict, s: dict) -> tuple[int, int, int | None]:
         """The card a Lean activation uses: (code, location, sequence)."""
@@ -1082,7 +1113,7 @@ class Run:
                 i = self.entry(lst, self.ctx.code(s[s["actor"]]["hand"][a["idx"]]), HAND)
             elif k in ("activate", "activateSet", "ignite", "quick", "scale"):
                 code, loc, seq = self.where(a, s)
-                i, typ = self.entry(q["activate"], code, loc, seq), 5
+                i, typ = self.entry(q["activate"], code, loc, seq, desc=self.mode_desc(a, s)), 5
             elif k == "changePosition":
                 code, loc, seq = self.where(a, s)
                 i, typ = self.entry(q["repos"], code, MZONE, seq), 2
@@ -1102,7 +1133,7 @@ class Run:
         elif qn == "SELECT_BATTLECMD" and mine:
             if k in ("activate", "activateSet", "quick"):
                 code, loc, seq = self.where(a, s)
-                i, typ = self.entry(q["activate"], code, loc, seq), 0
+                i, typ = self.entry(q["activate"], code, loc, seq, desc=self.mode_desc(a, s)), 0
             elif k == "attack":
                 code, loc, seq = self.where(a, s)
                 i, typ = self.entry(q["attack"], code, MZONE, seq), 1
@@ -1115,7 +1146,7 @@ class Run:
             self.respond_to(a, s, typ if typ == 2 else (i << 16) | typ)
         elif qn == "SELECT_CHAIN" and mine and k in ("activate", "activateSet", "quick"):
             code, loc, seq = self.where(a, s)
-            i = self.entry(q["chains"], code, loc, seq, at=True)
+            i = self.entry(q["chains"], code, loc, seq, at=True, desc=self.mode_desc(a, s))
             if i < 0:
                 return self.no_counterpart(a, s, q)
             self.respond_to(a, s, i)
@@ -1293,6 +1324,10 @@ class Run:
             return f"illegal on both sides (the same targets as {one_line(same['repr'])}, in another order)"
         start = len(self.duel.log)
         claimed = len(self.claimed)
+        try:
+            code = self.where(a, self.s)[0] if a["kind"] in ("activate", "activateSet", "ignite", "quick") else None
+        except (IndexError, KeyError):
+            code = None
         self.position_asked = False
         self.checking_illegal, self.cost_refused, self.partial_target = True, None, False
         try:
@@ -1312,10 +1347,13 @@ class Run:
         if self.partial_target and any(i["what"] == "target" and i["refs"] for i in self.plan):
             # several targets in one selection (Twin Twisters): ygopro took the ones it offers, never the rest
             return "illegal on both sides (ygopro does not offer every card the Lean action names as a target)"
-        if len(self.claimed) > claimed and any(i["what"] == "target" and i["refs"] for i in self.plan):
+        chained = len(self.claimed) > claimed or code is not None and any(
+            m["name"] == "CHAINING" and m["code"] == code for m in self.duel.log[start:])
+        if chained and any(i["what"] == "target" and i["refs"] for i in self.plan):
             # ygopro has activated the card and never asked for the target: a trigger whose script returns true for
             # chk==0 (Shadow Tamer) activates with no target when nothing qualifies, which the model does not do
-            # (`State.canTrigger`; see README.md). Neither side takes this target.
+            # (`State.canTrigger`; see README.md); an effect chosen from several (`Card.alt`) that takes no target
+            # (Poison of the Old Man) has no target in ygopro either. Neither side takes this target.
             return "illegal on both sides (ygopro never offers the target; it activates the effect without one)"
         t = a.get("target")
         if isinstance(t, dict) and t.get("defense") is False and not self.position_asked and any(

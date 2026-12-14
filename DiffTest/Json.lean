@@ -68,6 +68,15 @@ def Target.toJson : Target → Json
       ("zone", Zone.toJson z)]
   | .cards xs => Json.mkObj [("kind", "cards"), ("spots", Json.arr (xs.map fun x =>
       Json.mkObj [("side", Side.toJson x.side), ("monster", js x.monster), ("idx", js x.idx)]).toArray)]
+  | .alt k => Json.mkObj [("kind", "alt"), ("mode", js (k + 1))]
+  | .altAt k t => Json.mkObj [("kind", "altAt"), ("mode", js (k + 1)), ("target", Target.toJson t)]
+
+/-- 「从以下效果选择 1 个发动」（`Card.alt`）：发动的是第几个效果（`Target.alt k`、`Target.altAt k t` 是 `k + 1`，
+别的是 0）和那个效果的对象 -/
+def Target.split : Option Target → Nat × Option Target
+  | some (.alt k) => (k + 1, none)
+  | some (.altAt k t) => (k + 1, some t)
+  | t => (0, t)
 
 def optTarget : Option Target → Json
   | some t => Target.toJson t
@@ -163,13 +172,18 @@ def multiTargets (s : State) (fromHand : Bool) (i : Nat) (t : Option Target) (d 
 这时 `discard` 里是发动的一方的怪兽的编号，不是手卡的编号，以场上的卡为对象的话还加上那张卡的编号 `"targetId"` 和
 卡名 `"targetName"`（`tributeTarget`）；以复数的卡为对象的话加上它们的编号 `"targetIds"` 和卡名 `"targetNames"`
 （`multiTargets`）；代价是除外墓地的卡（`Cost.banishGY`）的话
-加上 `"graveCost": true`，这时是发动的一方的墓地的编号；召唤规则的特殊召唤、起动效果加上代价的种类 `"costKind"` -/
+加上 `"graveCost": true`，这时是发动的一方的墓地的编号；召唤规则的特殊召唤、起动效果加上代价的种类 `"costKind"`；
+「从以下效果选择 1 个发动」的卡（`Card.alt`）加上发动的效果的编号 `"mode"`（第 1 个是 0），`"target"` 是那个效果的对象
+（`Target.split`） -/
 def Action.toJsonIn (s : State) (a : Action) : Json :=
   let tributes := fun (fromHand : Bool) (i : Nat) =>
     ((s.source fromHand i).map fun (c, _) => c.kind.cost.tributes).getD false
   let exiles := fun (fromHand : Bool) (i : Nat) =>
     ((s.source fromHand i).map fun (c, _) => c.kind.cost.exiles).getD false
   let withTarget := fun (j : Json) (fromHand : Bool) (i : Nat) (t : Option Target) (d : List Nat) =>
+    let (k, t) := Target.split t
+    let j := if ((s.source fromHand i).map fun (c, _) => !c.alt.isEmpty).getD false then
+      (j.setObjVal! "mode" (js k)).setObjVal! "target" (optTarget t) else j
     let j := match multiTargets s fromHand i t d with
       | some l => (j.setObjVal! "targetIds" (js (l.map (·.1)))).setObjVal! "targetNames" (js (l.map (·.2)))
       | none => j

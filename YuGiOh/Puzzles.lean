@@ -7958,4 +7958,154 @@ theorem puzzle202_rules :
       false := by
   decide
 
+
+/-! # 第五十九部分：从以下效果选择 1 个发动
+
+「从以下效果选择 1 个发动」的魔法陷阱卡（`Card.alt`）：发动时选一个效果（`Card.pick`）。动作的对象不是
+`Target.alt`、`Target.altAt` 的话发动的是第 1 个效果；`.alt k` 是第 `k + 2` 个效果（不取对象），`.altAt k t`
+也是它、对象是 `t`。能不能发动、对象合不合适都按选的效果判断，连锁上记着选的那个效果。ygopro 里是发动时的
+`Duel.SelectOption`（只列出现在能发动的效果：隐居者的猛毒药、闪电风暴），或者每个效果是一个发动（治安战警队对决：
+共用「1 回合 1 张」的次数）。 -/
+
+/-! ## 残局 203：两张隐居者的猛毒药
+
+自己场上有黑魔术师（2500 攻），手卡是隐居者的猛毒药（速攻魔法：从以下效果选择 1 个发动。●自己回复 1200 基本分。
+●给与对方 800 伤害）。对手盖着另一张隐居者的猛毒药，场上没有怪兽。
+
+选伤害的效果、再直接攻击：3300。对手可以连锁自己的那张、选回复 1200 基本分，所以对手 2100 基本分以下才赢得了；
+对手没有盖着那张的话 3300 以下都赢得了。选回复的效果的话只有 2500。 -/
+
+def puzzle203 (oppSet : List SetCard) (lp : Nat) : State :=
+  State.setup { monsters := [darkMagician.toMonster], hand := [poisonOfTheOldMan] } { lp, spellTraps := oppSet }
+
+/-- 选伤害的效果；对手连锁自己的那张、选回复 1200 基本分；再直接攻击 -/
+theorem puzzle203_line :
+    (puzzle203 [poisonOfTheOldMan.toSet] 2100).isLethal [.activate 0 (some (.alt 0)), .activateSet 0 none, .pass,
+      .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle203_wins : (puzzle203 [poisonOfTheOldMan.toSet] 2100).Wins := by decide +kernel
+
+theorem puzzle203_lp2101 : ¬ (puzzle203 [poisonOfTheOldMan.toSet] 2101).Wins := by decide +kernel
+
+theorem puzzle203_no_set : (puzzle203 [] 3300).Wins ∧ ¬ (puzzle203 [] 3301).Wins :=
+  ⟨by decide +kernel, by decide +kernel⟩
+
+/-- 选回复的效果就赢不了 -/
+theorem puzzle203_heal_first : (puzzle203 [] 3300).hasWinAfter [.activate 0 none, .pass, .pass] = false := by
+  decide +kernel
+
+/-- 两个效果：回复 1200 基本分、给与对方 800 伤害；只有两个效果，都不取对象。对手连锁时也可以选伤害 -/
+theorem puzzle203_rules :
+    ((puzzle203 [] 3300).run [.activate 0 none, .pass, .pass]).map (fun s => (s.me.lp, s.opp.lp)) =
+      some (9200, 3300) ∧
+    ((puzzle203 [] 3300).run [.activate 0 (some (.alt 1))]).isSome = false ∧
+    ((puzzle203 [] 3300).run [.activate 0 (some (.altAt 0 (.monster .mine 0)))]).isSome = false ∧
+    ((puzzle203 [poisonOfTheOldMan.toSet] 2100).run [.activate 0 (some (.alt 0)), .activateSet 0 (some (.alt 0)),
+      .pass, .pass]).map (fun s => (s.me.lp, s.opp.lp)) = some (7200, 1300) := by
+  decide
+
+/-! ## 残局 204：闪电风暴
+
+手卡是闪电风暴（通常魔法：自己场上没有表侧表示的卡存在的场合，从以下效果选择 1 个发动。●对方场上的攻击表示怪兽
+全部破坏。●对方场上的魔法·陷阱卡全部破坏；1 回合只能发动 1 张）、血腥魔兽人（1900 攻）和旋风。
+对手场上有攻击表示的青眼白龙（3000 攻），盖着神圣防护罩 -反射镜力-，1900 基本分。
+
+召唤了血腥魔兽人的话自己场上有表侧表示的怪兽，闪电风暴就发动不了了。所以先发动闪电风暴、选第 1 个效果破坏
+青眼白龙，再用旋风破坏反射镜力，召唤血腥魔兽人直接攻击：1900。选第 2 个效果的话青眼白龙还在。 -/
+
+def puzzle204 (hand : List Card) (lp : Nat) : State :=
+  State.setup { hand := lightningStorm :: vorseRaider :: hand }
+    { lp, monsters := [blueEyesWhiteDragon.toMonster], spellTraps := [mirrorForce.toSet] }
+
+/-- 闪电风暴破坏青眼白龙，旋风破坏反射镜力，召唤血腥魔兽人直接攻击 -/
+theorem puzzle204_line :
+    (puzzle204 [mysticalSpaceTyphoon] 1900).isLethal [.activate 0 none, .pass, .pass,
+      .activate 1 (some (.spellTrap .opp 0)), .pass, .pass, .summon 0 [], .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle204_wins : (puzzle204 [mysticalSpaceTyphoon] 1900).Wins := by decide +kernel
+
+theorem puzzle204_lp1901 : ¬ (puzzle204 [mysticalSpaceTyphoon] 1901).Wins := by decide +kernel
+
+/-- 没有旋风的话反射镜力挡住攻击 -/
+theorem puzzle204_no_typhoon : ¬ (puzzle204 [] 1).Wins := by decide +kernel
+
+/-- 先召唤的话闪电风暴发动不了；选第 2 个效果的话青眼白龙还在 -/
+theorem puzzle204_order :
+    (puzzle204 [mysticalSpaceTyphoon] 1900).hasWinAfter [.summon 1 [], .pass, .pass] = false ∧
+    (puzzle204 [mysticalSpaceTyphoon] 1900).hasWinAfter [.activate 0 (some (.alt 0)), .pass, .pass] = false := by
+  decide +kernel
+
+/-- 第 2 个效果只破坏魔法·陷阱卡；里侧表示的怪兽不算表侧表示的卡；守备表示的怪兽不被第 1 个效果破坏，没有攻击表示
+怪兽的话第 1 个效果发动不了；1 回合只能发动 1 张；表侧表示的场地魔法也算 -/
+theorem puzzle204_rules :
+    ((puzzle204 [mysticalSpaceTyphoon] 1900).run [.activate 0 (some (.alt 0)), .pass, .pass]).map
+      (fun s => (s.opp.monsters.length, s.opp.spellTraps.length, s.opp.grave.map (·.name))) =
+      some (1, 0, ["神圣防护罩 -反射镜力-"]) ∧
+    ((puzzle204 [mysticalSpaceTyphoon] 1900).run [.summon 1 [], .pass, .pass, .activate 0 none]).isSome = false ∧
+    ((puzzle204 [mysticalSpaceTyphoon] 1900).run [.set 1 [], .activate 0 none, .pass, .pass]).map
+      (fun s => s.opp.monsters.length) = some 0 ∧
+    ((State.setup { hand := [lightningStorm] }
+        { monsters := [blueEyesWhiteDragon.toMonster .defense], spellTraps := [mirrorForce.toSet] }).run
+      [.activate 0 none]).isSome = false ∧
+    ((State.setup { hand := [lightningStorm] }
+        { monsters := [blueEyesWhiteDragon.toMonster .defense], spellTraps := [mirrorForce.toSet] }).run
+      [.activate 0 (some (.alt 0)), .pass, .pass]).map (fun s => (s.opp.monsters.length, s.opp.spellTraps.length)) =
+      some (1, 0) ∧
+    ((State.setup { hand := [lightningStorm, lightningStorm] }
+        { monsters := [blueEyesWhiteDragon.toMonster], spellTraps := [mirrorForce.toSet] }).run
+      [.activate 0 none, .pass, .pass, .activate 0 (some (.alt 0))]).isSome = false ∧
+    ((State.setup { hand := [lightningStorm], spellTraps := [faceUp forest] }
+        { monsters := [blueEyesWhiteDragon.toMonster] }).run [.activate 0 none]).isSome = false := by
+  decide
+
+/-! ## 残局 205：治安战警队对决
+
+治安战警队 拔刃者（S-Force Edge Razor）· 效果怪兽 · 密码 91864689：暗属性 4 星电子界族，1500 攻 / 1300 守。
+它的效果（召唤·特殊召唤成功时从手卡把别的「治安战警队」怪兽攻击表示特殊召唤；自己的「治安战警队」怪兽正对面的
+对方怪兽不能作为连接 3 以上的怪兽的连接素材）导入不了，这里照着它的数值写：残局 205 里手卡没有别的「治安战警队」
+怪兽，也没有连接召唤，用不到它的效果。
+差分测试把它当作真卡（`DiffTest.standIns`）。 -/
+
+def sForceEdgeRazor : Card :=
+  { name := "治安战警队 拔刃者",
+    kind := .monster { level := 4, atk := 1500, dfn := 1300, race := .cyberse, attr := .dark },
+    series := ["S-Force"] }
+
+/-! 手卡是治安战警队对决（速攻魔法：从以下效果选择 1 个发动。●从手卡把 1 只「治安战警队」怪兽守备表示特殊召唤。
+●以自己墓地 1 只「治安战警队」怪兽为对象，那只怪兽加入手卡；1 回合只能发动 1 张）、治安战警队 拔刃者（1500 攻）
+和恶魔召唤（6 星，2500 攻）。对手场上什么都没有。
+
+通常召唤拔刃者直接攻击只有 1500。用治安战警队对决的第 1 个效果把拔刃者守备表示特殊召唤（守备表示不能攻击），
+解放它上级召唤恶魔召唤，直接攻击：2500。 -/
+
+def puzzle205 (lp : Nat) : State :=
+  State.setup { hand := [sForceShowdown, sForceEdgeRazor, summonedSkull] } { lp }
+
+/-- 第 1 个效果把拔刃者守备表示特殊召唤，解放它上级召唤恶魔召唤，直接攻击 -/
+theorem puzzle205_line :
+    (puzzle205 2500).isLethal [.activate 0 none, .pass, .pass, .choose (some (.hand 0 true)), .summon 0 [0], .pass,
+      .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle205_wins : (puzzle205 2500).Wins := by decide +kernel
+
+theorem puzzle205_lp2501 : ¬ (puzzle205 2501).Wins := by decide +kernel
+
+/-- 第 1 个效果只能守备表示特殊召唤；第 2 个效果把墓地的「治安战警队」怪兽加入手卡；手卡没有「治安战警队」怪兽的话
+第 1 个效果发动不了，墓地没有的话第 2 个效果发动不了；两个效果共用 1 回合 1 张 -/
+theorem puzzle205_rules :
+    ((puzzle205 2500).run [.activate 0 none, .pass, .pass, .choose (some (.hand 0 false))]).isSome = false ∧
+    ((puzzle205 2500).run [.activate 0 none, .pass, .pass, .choose (some (.hand 0 true))]).map
+      (fun s => s.me.monsters.map fun m => (m.name, m.pos)) = some [("治安战警队 拔刃者", .defense)] ∧
+    ((State.setup { hand := [sForceShowdown], grave := [sForceEdgeRazor] } {}).run
+      [.activate 0 (some (.altAt 0 (.grave .mine 0))), .pass, .pass]).map
+      (fun s => (s.me.hand.map (·.name), s.me.grave.map (·.name))) = some (["治安战警队 拔刃者"], ["治安战警队对决"]) ∧
+    ((State.setup { hand := [sForceShowdown], grave := [sForceEdgeRazor] } {}).run [.activate 0 none]).isSome =
+      false ∧
+    ((State.setup { hand := [sForceShowdown, sForceEdgeRazor] } {}).run
+      [.activate 0 (some (.altAt 0 (.grave .mine 0)))]).isSome = false ∧
+    ((State.setup { hand := [sForceShowdown, sForceShowdown], grave := [sForceEdgeRazor] } {}).run
+      [.activate 0 (some (.altAt 0 (.grave .mine 0))), .pass, .pass, .activate 0 none]).isSome = false := by
+  decide
+
 end YuGiOh.Puzzles

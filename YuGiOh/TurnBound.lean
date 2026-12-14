@@ -3132,6 +3132,51 @@ theorem Card.effect?_growth {c : Card} {e : Effect} (h : c.kind.effect? = some e
       omega
     · contradiction
 
+/-- 「从以下效果选择 1 个发动」的第 2 个起的效果也一样（只有魔法陷阱卡有）：最多 26，否则要丢弃手卡 -/
+theorem Card.altEffect_growth {c : Card} {k : Nat} {e : Effect} (h : c.altEffect k = some e) :
+    e.growth + 4 ≤ 26 + 4 * (!c.isMonster).toNat + 26 * min 1 c.kind.cost.cards := by
+  have hg := Effect.growth_le e
+  unfold Card.altEffect at h
+  cases hk : c.kind with
+  | monster spec => rw [hk] at h; contradiction
+  | spell t e' co a =>
+    rw [hk] at h
+    have hm : c.isMonster = false := by simp [Card.isMonster, hk]
+    simp only [hm, CardKind.cost, Bool.not_false, Bool.toNat_true]
+    cases ha : c.alt[k]? with
+    | none => simp [ha] at h
+    | some e'' =>
+      simp only [ha, Option.bind_some] at h
+      split at h
+      · rename_i hc
+        simp only [Option.some.injEq] at h
+        subst h
+        simp only [Bool.or_eq_true, decide_eq_true_eq] at hc
+        omega
+      · contradiction
+  | trap t tr e' co a =>
+    rw [hk] at h
+    have hm : c.isMonster = false := by simp [Card.isMonster, hk]
+    simp only [hm, CardKind.cost, Bool.not_false, Bool.toNat_true]
+    cases ha : c.alt[k]? with
+    | none => simp [ha] at h
+    | some e'' =>
+      simp only [ha, Option.bind_some] at h
+      split at h
+      · rename_i hc
+        simp only [Option.some.injEq] at h
+        subst h
+        simp only [Bool.or_eq_true, decide_eq_true_eq] at hc
+        omega
+      · contradiction
+
+/-- 发动时选的效果（`Card.pick`）都满足 `Card.effect?_growth` 的界 -/
+theorem Card.pick_growth {c : Card} {t t' : Option Target} {e : Effect} (h : c.pick t = some (e, t')) :
+    e.growth + 4 ≤ 26 + 4 * (!c.isMonster).toNat + 26 * min 1 c.kind.cost.cards := by
+  rcases Card.pick_cases h with ⟨he, _⟩ | ⟨k, hk, _⟩
+  · exact Card.effect?_growth he
+  · exact Card.altEffect_growth hk
+
 /-- 怪兽卡发动的效果（手坑）是「安全」的 -/
 theorem Card.effect?_safe {c : Card} {e : Effect} (h : c.kind.effect? = some e) (hm : c.isMonster = true) :
     e.safe = true := by
@@ -3464,11 +3509,10 @@ theorem State.pushLink_budget (s : State) (fromHand : Bool) (i : Nat) (c : Card)
     (hi : if fromHand then (s.player s.priority).hand[i]? = some c
       else ∃ x, (s.player s.priority).spellTraps[i]? = some x ∧ x.faceUp = false)
     (hok : c.kind.cost.ok ((s.player s.priority).leave fromHand i c) d = true)
-    (he : c.kind.effect? = some e) :
+    (hg : e.growth + 4 ≤ 26 + 4 * (!c.isMonster).toNat + 26 * min 1 c.kind.cost.cards) :
     (s.pushLink fromHand i c e r src d).budget < s.budget := by
   have hp := Player.payFor_weight (s.player s.priority) fromHand i c d hi hok
   have hp' := Player.payFor_weight_discarded (s.player s.priority) fromHand i c d hi
-  have hg := Card.effect?_growth he
   have hg30 := Effect.growth_le e
   have hw := State.windowBudget_le (s.pushLink fromHand i c e r src d)
   have h0' : (s.modifyPlayer s.priority (·.payFor fromHand i c d)).core + 26 + 4 * (!c.isMonster).toNat +
@@ -3547,7 +3591,7 @@ theorem State.activateFrom_budget {s x : State} {fromHand : Bool} {i : Nat} {t :
     unfold State.activateCard at h
     split at h
     · contradiction
-    · rename_i e he
+    · rename_i e t' he
       split at h
       · split at h
         · contradiction
@@ -3555,7 +3599,7 @@ theorem State.activateFrom_budget {s x : State} {fromHand : Bool} {i : Nat} {t :
           · contradiction
           · simp only [Option.some.injEq] at h
             subst h
-            exact State.pushLink_budget _ _ _ _ _ _ _ _ hi hok he
+            exact State.pushLink_budget _ _ _ _ _ _ _ _ hi hok (Card.pick_growth he)
       · contradiction
 
 /-- 起动效果的「1 回合 1 次」：发动时用掉留着的 4 -/

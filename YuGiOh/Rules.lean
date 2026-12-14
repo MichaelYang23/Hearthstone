@@ -1833,7 +1833,7 @@ def State.targetInRange (s : State) : Option Target → Bool
     | some m => m.takeZones.contains z
     | none => false
   | some (.deck _ _) | some (.hand _ _) | some (.gy _ _) | some (.fusion ..) | some (.ritual ..) | some (.refill ..)
-  | some (.discard _) | some (.cards _) => false
+  | some (.discard _) | some (.cards _) | some (.alt _) | some (.altAt ..) => false
 
 /-- 发动魔法·陷阱卡时对象在范围里吗：以复数的卡为对象（`Target.cards`）的话在 `State.refFor` 里看
 （`State.spotIds`），其他的是 `State.targetInRange` -/
@@ -2174,10 +2174,12 @@ def LPCond.holds : LPCond → Nat → Nat → Bool
 /-- `who` 现在满足卡 `c` 的发动条件吗：「自己场上没有怪兽的场合才能发动」（`Card.ifNoMonsters`），
 「对方场上有怪兽的场合才能发动」（`Card.ifOppMonsters`），「自己手卡 0 张的时候才能发动」（`Card.ifNoHand`），
 「自己场上有……的场合才能发动」（`Card.ifControl`：表侧表示的、卡上原本的数值满足条件的怪兽），
-「基本分……的场合才能发动」（`Card.ifLP`：支付代价之前的基本分） -/
+「基本分……的场合才能发动」（`Card.ifLP`：支付代价之前的基本分），
+「自己场上没有表侧表示的卡存在的场合才能发动」（`Card.ifNoFaceUp`） -/
 def State.condOk (s : State) (who : Side) (c : Card) : Bool :=
   (!c.ifNoMonsters || (s.player who).monsters.isEmpty) && (!c.ifOppMonsters || !(s.player who.other).monsters.isEmpty) &&
     (!c.ifNoHand || (s.player who).hand.isEmpty) &&
+    (!c.ifNoFaceUp || ((s.player who).monsters.all (!·.faceUp) && (s.player who).spellTraps.all (!·.faceUp))) &&
     (c.ifLP.all fun k => k.holds (s.player who).lp (s.player who.other).lp) &&
     match c.ifControl with
     | some f => (s.player who).monsters.any fun m => m.faceUp && f.matches m.toCard
@@ -2222,12 +2224,13 @@ def Ref.hitsSelf : Option Ref → Option Nat → Bool
   | some (.cards ids), some j => ids.contains j
   | _, _ => false
 
-/-- 发动卡 `c`（第 `i` 张手卡，或者魔法与陷阱区里编号为 `srcId` 的卡），对象是 `t`，丢弃 `d` -/
+/-- 发动卡 `c`（第 `i` 张手卡，或者魔法与陷阱区里编号为 `srcId` 的卡），对象是 `t`，丢弃 `d`。
+「从以下效果选择 1 个发动」的卡：`t` 选发动哪个效果（`Card.pick`），之后的 `t` 是那个效果的对象 -/
 def State.activateCard (s : State) (fromHand : Bool) (i : Nat) (t : Option Target) (d : List Nat) (c : Card)
     (srcId : Option Nat) : Option State :=
-  match c.kind.effect? with
+  match c.pick t with
   | none => none
-  | some e =>
+  | some (e, t) =>
     if s.canActivate fromHand i c t d then
       match (s.targetState fromHand i c d).refFor s.priority e t with
       | none => none

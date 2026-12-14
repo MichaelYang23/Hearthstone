@@ -177,14 +177,26 @@ def Card.discards (c : Card) (n m g : Nat) : List (List Nat) :=
   | .banishGY k _ _ => combos k (List.range g)
   | _ => [[]]
 
+/-- 「从以下效果选择 1 个发动」的卡发动第 `k + 2` 个效果时，那个效果没有对象（`none`）或者以 `t` 为对象（`some t`）
+的动作里的对象 -/
+def Target.inAlt (k : Nat) : Option Target → Option Target
+  | none => some (.alt k)
+  | some t => some (.altAt k t)
+
+/-- 「从以下效果选择 1 个发动」的卡 `c` 发动第 2 个起的效果的所有对象选择（`Target.inAlt`）：
+每个效果的每个对象（以复数的卡为对象的效果另外加上 `State.multiChoices`）。别的卡没有 -/
+def State.altChoices (s : State) (c : Card) : List (Option Target) :=
+  (List.range c.alt.length).flatMap fun k =>
+    (s.targetChoices ++ ((c.altEffect k).map s.multiChoices).getD []).map (Target.inAlt k)
+
 /-- 有优先权的一方发动第 `i` 张手卡（`fromHand`）或者魔法与陷阱区里的第 `i` 张卡 `c` 的所有选法：
 每一种丢弃的选法，和选对象时的局面（`State.targetState`）里的每个对象（以复数的卡为对象的效果另外加上
-`State.multiChoices`） -/
+`State.multiChoices`；「从以下效果选择 1 个发动」的卡另外加上 `State.altChoices`） -/
 def State.activationsOf (s : State) (fromHand : Bool) (i : Nat) (c : Card) : List (List Nat × Option Target) :=
   (c.discards (s.player s.priority).hand.length (s.player s.priority).monsters.length
       ((s.player s.priority).leave fromHand i c).grave.length).flatMap fun d =>
     let ts := s.targetState fromHand i c d
-    (ts.targetChoices ++ (c.kind.effect?.map ts.multiChoices).getD []).map fun t => (d, t)
+    (ts.targetChoices ++ (c.kind.effect?.map ts.multiChoices).getD [] ++ ts.altChoices c).map fun t => (d, t)
 
 /-- 有优先权的一方所有「形式良好」的发动（代价是丢弃手卡的卡，每一种丢弃的选法） -/
 def State.activations (s : State) : List Action :=
@@ -446,6 +458,8 @@ theorem State.mem_targetChoices {s : State} {t : Option Target} (h : s.targetInR
     | refill gs us => simp [State.targetInRange] at h
     | discard hs => simp [State.targetInRange] at h
     | cards xs => simp [State.targetInRange] at h
+    | alt k => simp [State.targetInRange] at h
+    | altAt k u => simp [State.targetInRange] at h
 
 theorem State.pendStep_mem {s x : State} {p : Pend} {ps : List Pend} {a : Action}
     (h : s.pendStep p ps a = some x) :
@@ -736,29 +750,74 @@ theorem State.refFor_cards_mem {s : State} {who : Side} {e : Effect} {xs : List 
     · contradiction
   · contradiction
 
+/-- 合法的对象（以复数的卡为对象的话在 `State.refFor` 里看范围）在 `State.targetChoices` 或者 `State.multiChoices` 里 -/
+theorem State.target_mem_choices {ts : State} {who : Side} {e : Effect} {t : Option Target} {r : Option Ref}
+    (hr : ts.rangeFor t = true) (hrf : ts.refFor who e t = some r) : t ∈ ts.targetChoices ++ ts.multiChoices e := by
+  cases t with
+  | some y =>
+    cases y with
+    | cards xs => exact List.mem_append_right _ (State.refFor_cards_mem hrf)
+    | _ => exact List.mem_append_left _ (State.mem_targetChoices (by simpa [State.rangeFor] using hr))
+  | none => exact List.mem_append_left _ (State.mem_targetChoices (by simpa [State.rangeFor] using hr))
+
+theorem Card.altEffect_lt {c : Card} {k : Nat} {e : Effect} (h : c.altEffect k = some e) : k < c.alt.length := by
+  unfold Card.altEffect at h
+  cases hk : c.alt[k]? with
+  | none => split at h <;> simp [hk] at h
+  | some _ => exact (List.getElem?_eq_some_iff.1 hk).1
+
+/-- 发动的效果是第 1 个（`CardKind.effect?`，对象不变），或者是第 `k + 2` 个（对象是 `Target.inAlt k`） -/
+theorem Card.pick_cases {c : Card} {t t' : Option Target} {e : Effect} (h : c.pick t = some (e, t')) :
+    (c.kind.effect? = some e ∧ t' = t) ∨ ∃ k, c.altEffect k = some e ∧ t = Target.inAlt k t' := by
+  match t, h with
+  | some (.alt k), h =>
+    simp only [Card.pick, Option.map_eq_some_iff, Prod.mk.injEq] at h
+    obtain ⟨e', he', rfl, rfl⟩ := h
+    exact Or.inr ⟨k, he', rfl⟩
+  | some (.altAt k u), h =>
+    simp only [Card.pick, Option.map_eq_some_iff, Prod.mk.injEq] at h
+    obtain ⟨e', he', rfl, rfl⟩ := h
+    exact Or.inr ⟨k, he', rfl⟩
+  | none, h =>
+    simp only [Card.pick, Option.map_eq_some_iff, Prod.mk.injEq] at h
+    obtain ⟨e', he', rfl, rfl⟩ := h
+    exact Or.inl ⟨he', rfl⟩
+  | some (.monster ..), h | some (.grave ..), h | some (.spellTrap ..), h | some (.deck ..), h
+  | some (.hand ..), h | some (.gy ..), h | some (.fusion ..), h | some (.ritual ..), h | some (.refill ..), h
+  | some (.discard ..), h | some (.take ..), h | some (.cards ..), h =>
+    simp only [Card.pick, Option.map_eq_some_iff, Prod.mk.injEq] at h
+    obtain ⟨e', he', rfl, rfl⟩ := h
+    exact Or.inl ⟨he', rfl⟩
+
+theorem State.mem_altChoices {ts : State} {c : Card} {k : Nat} {e : Effect} {t : Option Target}
+    (hk : c.altEffect k = some e) (hm : t ∈ ts.targetChoices ++ ts.multiChoices e) :
+    Target.inAlt k t ∈ ts.altChoices c := by
+  unfold State.altChoices
+  refine List.mem_flatMap.2 ⟨k, List.mem_range.2 (Card.altEffect_lt hk), List.mem_map.2 ⟨t, ?_, rfl⟩⟩
+  rw [hk]
+  exact hm
+
 theorem State.activateCard_target {s x : State} {fromHand : Bool} {i : Nat} {t : Option Target}
     {d : List Nat} {c : Card} {srcId : Option Nat} (h : s.activateCard fromHand i t d c srcId = some x) :
     t ∈ (s.targetState fromHand i c d).targetChoices ++
-      (c.kind.effect?.map (s.targetState fromHand i c d).multiChoices).getD [] := by
+      (c.kind.effect?.map (s.targetState fromHand i c d).multiChoices).getD [] ++
+      (s.targetState fromHand i c d).altChoices c := by
   unfold State.activateCard at h
   split at h
   · contradiction
-  · rename_i e he
+  · rename_i e t' hp
     split at h
     · rename_i hok
       simp only [State.canActivate, Bool.and_eq_true] at hok
       have hr := hok.1.1.1.1.1.2
-      cases hrf : (s.targetState fromHand i c d).refFor s.priority e t with
+      cases hrf : (s.targetState fromHand i c d).refFor s.priority e t' with
       | none => simp [hrf] at h
       | some r =>
-        cases t with
-        | some y =>
-          cases y with
-          | cards xs =>
-            rw [he]
-            exact List.mem_append_right _ (State.refFor_cards_mem hrf)
-          | _ => exact List.mem_append_left _ (State.mem_targetChoices (by simpa [State.rangeFor] using hr))
-        | none => exact List.mem_append_left _ (State.mem_targetChoices (by simpa [State.rangeFor] using hr))
+        have hm := State.target_mem_choices hr hrf
+        rcases Card.pick_cases hp with ⟨he, rfl⟩ | ⟨k, hk, rfl⟩
+        · rw [he]
+          exact List.mem_append_left _ hm
+        · exact List.mem_append_right _ (State.mem_altChoices hk hm)
     · contradiction
 
 /-- 发动的时候能支付代价（发动的卡离开原来的位置之后） -/

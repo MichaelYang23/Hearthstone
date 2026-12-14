@@ -17,7 +17,7 @@ import YuGiOh.Basic
 * 效果是一个起动效果（`IgnAbility`）的效果怪兽：31 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……）；
 * 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：8 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
 * 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：76 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
-* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：191 张（通常、速攻、永续、装备、场地、仪式魔法）；
+* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：194 张（通常、速攻、永续、装备、场地、仪式魔法）；
 * 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：85 张（通常、反击、永续陷阱）。
 
 手坑、诱发效果、起动效果、诱发即时效果、魔法和陷阱要求英文效果文本**整段**符合一个模板（比如「Draw 2 cards.」）。
@@ -6600,6 +6600,20 @@ Equip only to a Warrior monster. It gains 300 ATK/DEF. -/
 def legendarySword : Card :=
   { name := "传说之剑", kind := .spell .equip (.attach { races := [.warrior] }) (auras := [.stats {} 300 0 300 0]), series := ["Type Booster"] }
 
+/-- 闪电风暴（Lightning Storm）· 通常魔法 · 密码 14532163
+
+这个卡名的卡在1回合只能发动1张。
+①：自己场上没有表侧表示卡存在的场合，可以从以下效果选择1个发动。
+●对方场上的攻击表示怪兽全部破坏。
+●对方场上的魔法·陷阱卡全部破坏。
+
+If you control no face-up cards: Activate 1 of these effects;
+● Destroy all Attack Position monsters your opponent controls.
+● Destroy all Spells and Traps your opponent controls.
+You can only activate 1 "Lightning Storm" per turn. -/
+def lightningStorm : Card :=
+  { name := "闪电风暴", kind := .spell .normal (.massRemoval true false), series := ["Cyclone", "Raigeki"], once := true, ifNoFaceUp := true, alt := [.destroySpellTraps false true] }
+
 /-- 闪电旋涡（Lightning Vortex）· 通常魔法 · 密码 69162969
 
 ①：丢弃1张手卡才能发动。对方场上的表侧表示怪兽全部破坏。
@@ -6778,6 +6792,18 @@ Special Summon 1 Level 4 or lower LIGHT monster from your hand in face-up Attack
 def photonLead : Card :=
   { name := "光子引导", kind := .spell .quick (.summonCard .hand { attrs := [.light], maxLevel := 4 } (some .attack)), series := ["Photon"] }
 
+/-- 隐居者的猛毒药（Poison of the Old Man）· 速攻魔法 · 密码 8842266
+
+①：可以从以下效果选择1个发动。
+●自己回复1200基本分。
+●给与对方800伤害。
+
+Activate 1 of these effects;
+● Gain 1200 LP.
+● Inflict 800 damage to your opponent. -/
+def poisonOfTheOldMan : Card :=
+  { name := "隐居者的猛毒药", kind := .spell .quick (.gainLP 1200), alt := [.damage 800 0] }
+
 /-- 融合（Polymerization）· 通常魔法 · 密码 24094653 / 27847700
 
 ①：自己的手卡·场上的怪兽作为融合素材，把1只融合怪兽融合召唤。
@@ -6932,6 +6958,20 @@ def risingAirCurrent : Card :=
 Target 1 face-up monster on the field; it gains 700 ATK until the end of this turn. -/
 def rushRecklessly : Card :=
   { name := "突进", kind := .spell .quick (.pump { n := 700 }) }
+
+/-- 治安战警队对决（S-Force Showdown）· 速攻魔法 · 密码 69761020
+
+这个卡名的卡在1回合只能发动1张。
+①：可以从以下效果选择1个发动。
+●从手卡把1只「治安战警队」怪兽守备表示特殊召唤。
+●以自己墓地1只「治安战警队」怪兽为对象才能发动。那只怪兽加入手卡。
+
+Activate 1 of the following effects.
+● Special Summon 1 "S-Force" monster from your hand in Defense Position.
+● Target 1 "S-Force" monster in your GY; add it to your hand.
+You can only activate 1 "S-Force Showdown" per turn. -/
+def sForceShowdown : Card :=
+  { name := "治安战警队对决", kind := .spell .quick (.summonCard .hand { series := some "S-Force" } (some .defense)), series := ["S-Force"], once := true, alt := [.recover { series := some "S-Force" }] }
 
 /-- 飞龙炎（Salamandra）· 装备魔法 · 密码 32268901
 
@@ -9204,6 +9244,7 @@ def spells : List Card := [
   laserCannonArmor,
   lastDayOfWitch,
   legendarySword,
+  lightningStorm,
   lightningVortex,
   luminousSpark,
   machineConversionFactory,
@@ -9226,6 +9267,7 @@ def spells : List Card := [
   oneTimePasscode,
   ookazi,
   photonLead,
+  poisonOfTheOldMan,
   polymerization,
   potOfDesires,
   potOfGreed,
@@ -9245,6 +9287,7 @@ def spells : List Card := [
   revivalOfDokurorider,
   risingAirCurrent,
   rushRecklessly,
+  sForceShowdown,
   salamandra,
   scapegoat,
   scarletSecurity,

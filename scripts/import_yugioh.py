@@ -488,7 +488,7 @@ SPELL_TEMPLATES = [
     (r"Both players discard as many cards as possible from their hands, then each player draws the same number of "
      r"cards they discarded\.", lambda m: ".handReset none"),
     (r"Draw (\d+) cards and skip your next \d+ Draw Phases\.", lambda m: f".draw {m[1]}"),
-    (r"Increase your Life Points by (\d+) points\.", lambda m: f".gainLP {m[1]}"),
+    (r"(?:Increase your Life Points by (\d+) points|Gain (\d+) LP)\.", lambda m: f".gainLP {m[1] or m[2]}"),
     (r"Inflict (\d+) (?:points of )?damage to your opponent(?:'s Life Points)?\.",
      lambda m: f".damage {m[1]} 0"),
     (r"Decrease your opponent's Life Points by (\d+) points\.", lambda m: f".damage {m[1]} 0"),
@@ -496,6 +496,8 @@ SPELL_TEMPLATES = [
      r"to your Life Points\.", lambda m: f".damage {m[1]} {m[2]}"),
     (r"Destroy all monsters on the field\.", lambda m: ".destroyMonsters true true"),
     (r"Destroy all monsters your opponent controls\.", lambda m: ".destroyMonsters false true"),
+    # Lightning Storm (`Effect.massRemoval` as in Mirror Force: the script needs one such monster)
+    (r"Destroy all Attack Position monsters your opponent controls\.", lambda m: ".massRemoval true false"),
     (r"Target 1 face-up monster on the field; change that target to face-down Defense Position\.",
      lambda m: ".toFaceDown"),
     (r"Target 1 Defense Position monster your opponent controls; change that target to Attack "
@@ -895,8 +897,8 @@ RITUAL_TEMPLATES = [
 SPELL_TEMPLATES += [
     (rf"Add 1 {SPELL_LEVEL}{SEARCH_WHO} from your Deck to your hand{EXCEPT}\.",
      lambda m: f".search {spell_filter(m)} false false"),
-    (rf"Special Summon 1 {SPELL_LEVEL}{SPELL_WHO} from your hand( in face-up Attack Position)?\.",
-     lambda m: f".summonCard .hand {spell_filter(m)} {'(some .attack)' if m[5] else 'none'}"),
+    (rf"Special Summon 1 {SPELL_LEVEL}{SPELL_WHO} from your hand(?: in (face-up Attack|Defense) Position)?\.",
+     lambda m: f".summonCard .hand {spell_filter(m)} {summon_pos((m[5] or '').removeprefix('face-up '))}"),
     # "from your hand or Deck" (`SummonFrom.handOrDeck`): the monster is chosen at resolution from either.
     # Emergency Teleport banishes it during the End Phase, after the turn the model covers.
     (rf"Special Summon 1 {SPELL_LEVEL}{SPELL_WHO} from your hand or Deck"
@@ -2702,8 +2704,11 @@ def as_tuple(x) -> tuple:
 def once_per_turn(c: dict, text: str) -> tuple[str, bool]:
     """The English text `text` of `c` without a closing `You can only activate 1 "<this card>" per turn.`, and
     whether it had one (`Card.once`: the hard once per turn of a Spell or Trap, by its own name)."""
-    suffix = f' You can only activate 1 "{c["name"]["en"]}" per turn.'
-    return (text[:-len(suffix)], True) if text.endswith(suffix) else (text, False)
+    for sep in (" ", "\n"):
+        suffix = f'{sep}You can only activate 1 "{c["name"]["en"]}" per turn.'
+        if text.endswith(suffix):
+            return text[:-len(suffix)], True
+    return text, False
 
 
 # "You cannot Special Summon during the turn you activate this card." and the like (`Card.oath`, and
@@ -2809,14 +2814,18 @@ def oath_zh(fields: tuple[tuple[str, str], ...]) -> str:
 # has no monster on the field (not checked again on resolution). 1st Movement Solo, Unexpected Dai.
 # "If your opponent controls a monster and you control no monsters: ..." (also `Card.ifOppMonsters`).
 # Gagaga Academy Emergency Network.
+# "If you control no face-up cards: ..." (`Card.ifNoFaceUp`; the script counts the face-up cards in LOCATION_ONFIELD:
+# the Monster Zones and the Spell & Trap Zones, Field and Pendulum Zones included). Lightning Storm.
 # "Activate only while you have no cards in your hand." (`Card.ifNoHand`, `Duel.GetFieldGroupCount(tp,LOCATION_HAND,0)==0`
 # in the condition): only for Traps (a Spell activated from the hand would count itself). Magical Explosion.
 CONDS = {"noMonsters": "If you control no monsters: ",
          "oppOnly": "If your opponent controls a monster and you control no monsters: ",
-         "noHand": "Activate only while you have no cards in your hand. "}
+         "noHand": "Activate only while you have no cards in your hand. ",
+         "noFaceUp": "If you control no face-up cards: "}
 COND_LEAN = {"": "", "noMonsters": ", ifNoMonsters := true", "oppOnly": ", ifNoMonsters := true, ifOppMonsters := true",
-             "noHand": ", ifNoHand := true"}
-COND_ZH = {"": "", "noMonsters": "自己场上没有怪兽", "oppOnly": "只有对方场上有怪兽", "noHand": "自己没有手卡"}
+             "noHand": ", ifNoHand := true", "noFaceUp": ", ifNoFaceUp := true"}
+COND_ZH = {"": "", "noMonsters": "自己场上没有怪兽", "oppOnly": "只有对方场上有怪兽", "noHand": "自己没有手卡",
+           "noFaceUp": "自己场上没有表侧表示的卡"}
 
 
 # "If your opponent's Life Points are higher than 3000: ..." (`Card.ifLP`, `LPCond`): a condition on both players' LP
@@ -2882,6 +2891,32 @@ def cond_zh(cond: str | tuple[str, str, str]) -> str:
     return COND_ZH[cond] if isinstance(cond, str) else cond[2]
 
 
+# "Activate 1 of these effects; ● ... ● ..." (`Card.alt`, `Card.pick`): the player chooses one of the effects when
+# activating the card (in the scripts `Duel.SelectOption` in the target function, offering only the effects that can
+# be activated then, or one EFFECT_TYPE_ACTIVATE per effect with its description and a shared count limit). The first
+# effect is the card's `Effect`, the others go to `Card.alt`. Only ones whose every effect is a whole Spell text
+# (SPELL_TEMPLATES) without a cost, none of them paid or counted after the card left the hand (`Effect.costFirst`:
+# Card Destruction, Hope for Escape), which would need the chosen effect in `State.targetState`. Poison of the Old Man,
+# Lightning Storm, S-Force Showdown.
+MODAL_RE = r"Activate 1 of (?:these|the following) effects[.;:]?\s*(●.*)"
+
+
+def modal_of(text: str) -> list[str] | None:
+    """The `Effect`s of a text matched with MODAL_RE (None if it does not match or an effect is not supported)."""
+    m = re.fullmatch(MODAL_RE, text, re.S)
+    if not m:
+        return None
+    effects = []
+    for b in m[1].split("●")[1:]:
+        r = match_template(SPELL_TEMPLATES, b.strip())
+        if r is None or isinstance(r, dict) or any(as_tuple(r)[1:]):
+            return None
+        effects.append(as_tuple(r)[0])
+    if len(effects) < 2 or any(e.startswith((".handReset", ".lp ")) for e in effects):
+        return None
+    return effects
+
+
 def classify_spell(c: dict) -> dict | None:
     """The `Effect`, the `Cost` and the `Aura`s of a spell the model can express exactly, or None."""
     templates = {"Normal": SPELL_TEMPLATES, "Quick-Play": SPELL_TEMPLATES, "Equip": EQUIP_TEMPLATES,
@@ -2893,6 +2928,9 @@ def classify_spell(c: dict) -> dict | None:
     text, cond = cond_of(text) if c["property"] in ("Normal", "Quick-Play") else (text, "")
     if cond == "noHand":
         return None
+    if c["property"] in ("Normal", "Quick-Play") and (modal := modal_of(text)):
+        return {"effect": modal[0], "alt": modal[1:], "cost": None, "once": once, "oath": oath, "cond": cond,
+                "send": False}
     r = match_template(templates[c["property"]], text)
     if r is None:
         return None
@@ -2920,6 +2958,9 @@ def classify_trap(c: dict) -> dict | None:
         # `cond_of`) can be activated at any time it could (`Trigger.free`): Reinforcements, Jar of Greed, Gleipnir,
         # Magical Musket - Desperado.
         rest, cond = cond_of(text)
+        if modal := modal_of(rest):
+            return {"trigger": ".free", "effect": modal[0], "alt": modal[1:], "cost": None, "once": once,
+                    "oath": oath, "cond": cond, "send": False}
         s = match_template(SPELL_TEMPLATES, rest)
         r = (".free",) + as_tuple(s) if s is not None and not isinstance(s, dict) else None
     if r is None and c["property"] == "Counter":
@@ -3233,6 +3274,7 @@ def render_lean(header: dict, monsters: list, extras: list, spells: list, traps:
                 f'  {{ name := {json.dumps(zh_name(c), ensure_ascii=False)}, kind := {render(c, r)}{series_field(c)}'
                 + (", once := true" if r["once"] else "") + oath_lean(r["oath"])
                 + cond_lean(r["cond"]) + (", staysOnLeave := true" if r.get("staysOnLeave") else "")
+                + (f', alt := [{", ".join(r["alt"])}]' if r.get("alt") else "")
                 + (", sendCost := true" if r.get("send") else "") + " }",
                 "",
             ]
@@ -3246,6 +3288,11 @@ def render_lean(header: dict, monsters: list, extras: list, spells: list, traps:
     out += listing("traps", "这个文件里的全部陷阱卡", trap_ids)
     out += ["end YuGiOh.RealCards", ""]
     return "\n".join(out)
+
+
+def effects_zh(r: dict) -> str:
+    """The `Effect` of a spell or trap for COVERAGE.md, with the effects to choose from (`Card.alt`)."""
+    return "<br>".join(("或 " if i else "") + f"`{e}`" for i, e in enumerate([r["effect"]] + r.get("alt", [])))
 
 
 def render_coverage(header: dict, cards: list[dict], monsters: list, extras: list, spells: list,
@@ -3345,14 +3392,14 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
          ability_doc(c, r).removeprefix(" · ")) for c, (r, kl) in extras])
     out += ["", "### 魔法卡", ""]
     out += table(("卡名", "英文名", "种类", "`Effect`", "代价", "持续效果", "1 回合 1 张", "发动条件", "发动的回合"), [
-        (zh_name(c), c["name"]["en"], SPELL_ZH[c["property"]], code(r["effect"]), code(r.get("cost")),
+        (zh_name(c), c["name"]["en"], SPELL_ZH[c["property"]], effects_zh(r), code(r.get("cost")),
          "<br>".join(code(a) for a in r.get("auras", [])), "是" if r["once"] else "",
          cond_zh(r["cond"]), oath_zh(r["oath"])) for c, r in spells])
     out += ["", "### 陷阱卡", ""]
     out += table(("卡名", "英文名", "种类", "时点", "`Effect`", "代价", "持续效果", "1 回合 1 张", "发动条件",
                   "发动的回合"), [
         (zh_name(c), c["name"]["en"], TRAP_ZH[c["property"]], trigger_zh(r["trigger"]),
-         code(r["effect"]), code(r.get("cost")), "<br>".join(code(a) for a in r.get("auras", [])),
+         effects_zh(r), code(r.get("cost")), "<br>".join(code(a) for a in r.get("auras", [])),
          "是" if r["once"] else "", cond_zh(r["cond"]), oath_zh(r["oath"]))
         for c, r in traps])
     out += [
