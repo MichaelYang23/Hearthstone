@@ -68,6 +68,9 @@ ygopro-core 是 MIT 许可证。卡片脚本 [ygopro-scripts](https://github.com
 2. **翻译动作**：Lean 的每个动作翻译成对 ygopro 问题的回答：召唤、发动、攻击是对 `SELECT_IDLECMD`、`SELECT_BATTLECMD`、
    `SELECT_CHAIN` 的回答；解放、丢弃（或者除外）手卡的代价、除外墓地的卡的代价、对象、结算时选卡、融合素材按 Lean 动作里的编号找到 ygopro 里对应的卡来回答；
    放在哪一格、攻击还是守备表示也照 Lean 的来。
+   以复数的卡为对象的发动（`Target.cards`，场上的位置的列表）：差分测试的 Lean 程序在动作里写出每个对象的编号和卡名
+   （`"targetIds"`、`"targetNames"`），ygopro 一次问几张（双龙卷的 `SelectTarget(…,1,2,e:GetHandler())`）还是分几次问
+   （二重旋风先问自己的、再问对方的），比较程序都按卡找。
    灵摆召唤是左边灵摆区那张卡在 `SELECT_IDLECMD` 里的特殊召唤（`spsummon`，ygopro 的灵摆召唤是灵摆区的卡的召唤手续
    `EFFECT_SPSUMMON_PROC_G`）；召唤哪几只按 Lean 动作一张一张选（`SELECT_UNSELECT_CARD`）。之后 ygopro 一只一只地问
    放在哪一格、什么表示形式：问格子之前的提示写着卡名，能选额外怪兽区的那一问是额外卡组的那只。
@@ -90,6 +93,9 @@ ygopro-core 是 MIT 许可证。卡片脚本 [ygopro-scripts](https://github.com
    召唤规则的特殊召唤固定了表示形式的话（`SPSUM_PARAM`），ygopro 不问表示形式：
    Lean 动作要的是另一种表示形式的话，ygopro 也做不到。代价是解放怪兽、Lean 动作要解放的怪兽 ygopro 不给的话
    （电脑网交叉清除只能解放电子界族怪兽），比较程序不回答这一问（不拿后面的对象去回答），记为「两边都不允许」。
+   以复数的卡为对象的发动：Lean 动作的对象比 ygopro 要的少（神鸟攻击要正好 2 张）、或者里面有 ygopro 不给的卡
+   （双龙卷以怪兽为对象）的话，比较程序也不回答，记为「两边都不允许」；只是顺序和一个合法动作不同的对象
+   （模型里条件相同的对象只算从小到大的一种，`ascSame`；ygopro 的对象是一组卡，不分顺序）直接记为「两边都不允许」。
 
 模型比 ygopro 粗的地方要对齐，不然后面每一步都会错开：
 
@@ -670,6 +676,39 @@ Lean 不允许放弃必发的反转效果，ygopro 自己发动了没有问，�
   （timing `0x1000000`），火灵术-「红」在主要阶段结束时、改变表示形式之后（timing `0x4`、`0x800`），都是下面的简化。
 以前的 5939 局结果不变（405 条记录逐条相同）。
 
+残局 187～191 的 27 条打法里 9 条两边一致走完，18 条 Lean 不允许的那一步 ygopro 也不允许；1480 局随机对局（每个用例 40 局）
+都两边一致走完，新的记录只有 ygopro 在战斗步骤多出来的时点（timing `0x1000000`）发动超兽的咆哮（下面的简化）。
+比较程序改了三处（对象太少、有 ygopro 不给的对象、只是顺序不同的对象，见上面「怎么比」第 6 条）：
+* 6 个脚本的发动都在 `target` 里 `Duel.SelectTarget`，结算是 `Duel.GetChainInfo(0,CHAININFO_TARGET_CARDS)` 再
+  `Filter(Card.IsRelateToEffect,nil,e)`、`Duel.Destroy(…,REASON_EFFECT)`：结算时还在的对象才破坏，和模型一样。
+* 二重旋风是两次 `SelectTarget`：先 `SelectTarget(tp,c75652080.filter,tp,LOCATION_ONFIELD,0,1,1,e:GetHandler())`（自己的魔法·陷阱卡），
+  再 `SelectTarget(tp,c75652080.filter,tp,0,LOCATION_ONFIELD,1,1,nil)`（对方的）。第一个对象是自己的怪兽或者对方的卡的话
+  ygopro 不给，两边都不允许（`puzzle187_rules#1`、`#3`）；两个对象顺序反过来是同一组卡（`#2`）；自己场上没有别的魔法·陷阱卡的话
+  Lean 动作要的卡不存在（`#4`）。
+* 超兽的咆哮先 `SelectTarget(tp,s.desfilter,tp,LOCATION_MZONE,0,1,1,nil,tp,c)`（自己的怪兽），再
+  `SelectTarget(tp,nil,tp,0,LOCATION_ONFIELD,1,1,Group.FromCards(g1:GetFirst(),c))`（对方的卡），
+  `SetCountLimit(1,id+EFFECT_COUNT_CODE_OATH)`：两个对象都是对方的、都是自己的都不行，第一张结算之后 ygopro 的 `SELECT_IDLECMD`
+  里没有第二张（`puzzle188_rules`、`#1`、`#2`）。精灵剑士攻击之后在战斗阶段发动，两边一致（`puzzle188_line`）。
+* 神鸟攻击、崩界的守护龙的代价是 `Duel.SelectReleaseGroup(tp,costfilter,1,1,c,c,tp)`（`costfilter` 是 `IsRace(RACE_WINDBEAST)`、
+  `IsRace(RACE_DRAGON)`，还要场上有 2 张别的卡可以当对象），对象是 `SelectTarget(tp,nil,tp,LOCATION_ONFIELD,LOCATION_ONFIELD,2,2,c)`：
+  解放黑魔术师的话 ygopro 只给鹰身女郎（两只青眼白龙），两边都不允许（`puzzle189_rules`、`#2`）；只选 1 个对象的话
+  ygopro 要 2 个，比较程序以前补上一张别的卡、记成「Lean 不允许、ygopro 允许」，现在不回答（`#1`）。
+  崩界的守护龙 `SetCountLimit(1,47393199+EFFECT_COUNT_CODE_OATH)`，第一张结算之后第二张不能发动（`#4`）。
+* 双龙卷是 `Duel.DiscardHand(tp,Card.IsDiscardable,1,1,REASON_COST+REASON_DISCARD)` 再
+  `SelectTarget(tp,c43898403.filter,tp,LOCATION_ONFIELD,LOCATION_ONFIELD,1,2,e:GetHandler())`：只选 1 张也可以（`puzzle190_rules`）；
+  以自己的黑魔术师和反射镜力为对象的话 ygopro 只给反射镜力，比较程序以前只回答反射镜力、ygopro 接受了 1 张，记成
+  「Lean 不允许、ygopro 允许」，现在记为「两边都不允许」（`#2`）；两张的顺序反过来是同一组卡（`#1`）；不丢弃的话 ygopro 先问
+  丢弃哪张，比较程序不回答（`#3`）；先用了火球、没有手卡的话 ygopro 的 `SELECT_IDLECMD` 里没有它（`#4`）。
+* 沙尘之大风暴的代价是 `Duel.GetActivityCount(tp,ACTIVITY_BATTLE_PHASE)==0`，再给自己加上这回合的 `EFFECT_CANNOT_BP`
+  （`EFFECT_FLAG_OATH`），对象是 `SelectTarget(tp,Card.IsType,tp,LOCATION_ONFIELD,LOCATION_ONFIELD,1,2,e:GetHandler(),TYPE_SPELL+TYPE_TRAP)`：
+  发动之后 ygopro 的 `SELECT_IDLECMD` 里没有进入战斗阶段（`puzzle191_rules`），不能以自己为对象（`#1`），进行过战斗阶段的话
+  不能发动（`#2`）。
+* 残局 187 用超重力网而不用和平使者：和平使者的 `EVENT_PHASE+PHASE_STANDBY` 的效果在 ygopro 的准备阶段的 `SELECT_CHAIN` 里
+  是必须处理的一项（`forced`），摆局面时从抽卡阶段走到主要阶段 1 的路上回答「不发动」被拒绝。模型没有准备阶段，
+  超重力网（`EFFECT_CANNOT_ATTACK`，`IsLevelAbove(4)`）没有准备阶段的效果。
+以前的 6151 局结果不变（413 条记录逐条相同）。
+
+加上残局 187～191 之前：用例 1106 个、打法 621 条，495 条一致走完；随机对局 6151 局里 5944 局一致走完。
 加上残局 182～186 之前：用例 1069 个、打法 594 条，480 条一致走完；随机对局 5939 局里 5744 局一致走完。
 加上残局 178～181 之前：用例 1036 个、打法 569 条，470 条一致走完；随机对局 5749 局里 5569 局一致走完。
 加上残局 175～177 之前：用例 1014 个、打法 553 条，455 条一致走完；随机对局 5623 局里 5444 局一致走完。

@@ -890,6 +890,13 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
     if n != 0 && ((s.player .mine).spellTraps.any g || (s.player .opp).spellTraps.any g) then
       t.modifyPlayer who (·.draw n)
     else t
+  | .destroyCards fs _, some (.cards ids) =>
+    -- 还在场上、还是对象的条件里的那种卡、那种表示形式的对象一起破坏
+    let ok := fun (id : Nat) (mon up : Bool) => (fs.zip ids).any fun (f, j) =>
+      j == id && (if mon then f.monsters else f.spellTraps) && (if up then f.faceUp else f.faceDown)
+    let g := fun (m : Monster) => ok m.id true m.faceUp
+    let h := fun (c : SetCard) => ok c.id false c.faceUp
+    (((s.removeMonsters .mine g).removeMonsters .opp g).removeSpellTraps .mine h).removeSpellTraps .opp h
   | .bounce f, some (.monster id) =>
     -- 结算时还要是对象的条件里的表示形式；只让一张卡回到手卡（场上的卡编号各不相同）
     let g := fun (m : Monster) => m.id == id && f.monsters && (if m.faceUp then f.faceUp else f.faceDown)
@@ -1763,7 +1770,39 @@ def State.targetInRange (s : State) : Option Target → Bool
     | some m => m.takeZones.contains z
     | none => false
   | some (.deck _ _) | some (.hand _ _) | some (.gy _ _) | some (.fusion ..) | some (.ritual ..) | some (.refill ..)
-  | some (.discard _) => false
+  | some (.discard _) | some (.cards _) => false
+
+/-- 发动魔法·陷阱卡时对象在范围里吗：以复数的卡为对象（`Target.cards`）的话在 `State.refFor` 里看
+（`State.spotIds`），其他的是 `State.targetInRange` -/
+def State.rangeFor (s : State) : Option Target → Bool
+  | some (.cards _) => true
+  | t => s.targetInRange t
+
+/-- `who` 发动的效果以位置 `x` 的卡为对象，这张卡满足条件 `f` 吗：满足的话返回它的编号 -/
+def State.spotId (s : State) (who : Side) (f : FieldFilter) (x : Spot) : Option Nat :=
+  if x.monster then
+    match (s.player x.side).monsters[x.idx]? with
+    | some m => if f.monsters && f.ok who x.side m.faceUp then some m.id else none
+    | none => none
+  else
+    match (s.player x.side).spellTraps[x.idx]? with
+    | some c => if f.spellTraps && f.ok who x.side c.faceUp then some c.id else none
+    | none => none
+
+/-- 以复数的卡为对象（`Effect.destroyCards`）：第 `k` 个位置的卡要满足第 `k` 个条件，返回它们的编号；
+有一张不在范围里、不满足条件，或者位置比条件多的话 `none` -/
+def State.spotIds (s : State) (who : Side) : List FieldFilter → List Spot → Option (List Nat)
+  | _, [] => some []
+  | [], _ :: _ => none
+  | f :: fs, x :: xs =>
+    match s.spotId who f x, s.spotIds who fs xs with
+    | some i, some is => some (i :: is)
+    | _, _ => none
+
+/-- 相邻的两个条件相同的话，对象的编号从小到大（只是顺序不同的选法算一种） -/
+def ascSame : List FieldFilter → List Nat → Bool
+  | f :: g :: fs, a :: b :: is => (f != g || decide (a < b)) && ascSame (g :: fs) (b :: is)
+  | _, _ => true
 
 /-- 攻击的怪兽（对方是 `who` 的对手） -/
 def State.attackerRef (s : State) (who : Side) : Option (Option Ref) :=
@@ -1865,6 +1904,14 @@ def State.refFor (s : State) (who : Side) : Effect → Option Target → Option 
     | some c =>
       if f.spellTraps && f.ok who side c.faceUp && decide (n ≤ (s.player who).deck.length) then
         some (some (.spellTrap c.id))
+      else none
+    | none => none
+  | .destroyCards fs up, some (.cards xs) =>
+    -- 至少 1 张，各不相同；不是「最多」的话正好 `fs.length` 张
+    match s.spotIds who fs xs with
+    | some ids =>
+      if decide (0 < xs.length) && (up || xs.length == fs.length) && decide ids.Nodup && ascSame fs ids then
+        some (some (.cards ids))
       else none
     | none => none
   | .bounce f, some (.monster side i) =>
@@ -2065,7 +2112,7 @@ def State.condOk (s : State) (who : Side) (c : Card) : Bool :=
 开放状态下只有回合玩家能发动。 -/
 def State.canActivate (s : State) (fromHand : Bool) (i : Nat) (c : Card) (t : Option Target)
     (d : List Nat) : Bool :=
-  (s.window.isSome || s.priority == .mine) && (s.targetState fromHand i c d).targetInRange t &&
+  (s.window.isSome || s.priority == .mine) && (s.targetState fromHand i c d).rangeFor t &&
     s.timingOk s.priority fromHand c.kind && decide (s.topSpeed ≤ c.kind.speed) &&
     c.kind.cost.ok ((s.player s.priority).leave fromHand i c) d && !(s.player s.priority).locked.contains c.name &&
     (s.oathOk s.priority c.oath && s.condOk s.priority c)
@@ -2090,6 +2137,13 @@ def State.pushLink (s : State) (fromHand : Bool) (i : Nat) (c : Card) (e : Effec
     chain := link :: s.chain, window := some (s.window.getD .activation), priority := who.other,
     passes := 0, pending := [] }
 
+/-- 对象 `r` 里有发动的盖放的卡（编号 `srcId`）自己吗：发动之后它就不在魔法与陷阱区了，不能以自己为对象
+（以复数的卡为对象的效果也一样，`Ref.cards`） -/
+def Ref.hitsSelf : Option Ref → Option Nat → Bool
+  | some (.spellTrap id), some j => id == j
+  | some (.cards ids), some j => ids.contains j
+  | _, _ => false
+
 /-- 发动卡 `c`（第 `i` 张手卡，或者魔法与陷阱区里编号为 `srcId` 的卡），对象是 `t`，丢弃 `d` -/
 def State.activateCard (s : State) (fromHand : Bool) (i : Nat) (t : Option Target) (d : List Nat) (c : Card)
     (srcId : Option Nat) : Option State :=
@@ -2102,7 +2156,7 @@ def State.activateCard (s : State) (fromHand : Bool) (i : Nat) (t : Option Targe
       | some r =>
         -- 盖放的卡发动之后就不在魔法与陷阱区了，不能以自己为对象；先支付代价再选对象的效果，
         -- 支付代价之前就要有可以选的对象
-        if (r.isSome && r == srcId.map Ref.spellTrap) || !s.costFirstOk s.priority e then none
+        if Ref.hitsSelf r srcId || !s.costFirstOk s.priority e then none
         else some (s.pushLink fromHand i c e r srcId d)
     else none
 
@@ -2483,6 +2537,23 @@ def State.targetsOf (s : State) (side : Side) : List Target :=
 /-- 发动时所有可能的对象选择（包括没有对象） -/
 def State.targetChoices (s : State) : List (Option Target) :=
   none :: (s.targetsOf .mine ++ s.targetsOf .opp).map some
+
+/-- 从 `xs` 里取 `k` 项（可以重复）排成的所有序列 -/
+def seqs {α : Type} (xs : List α) : Nat → List (List α)
+  | 0 => [[]]
+  | k + 1 => xs.flatMap fun x => (seqs xs k).map (x :: ·)
+
+/-- 双方场上所有的卡的位置 -/
+def State.spots (s : State) : List Spot :=
+  [Side.mine, .opp].flatMap fun side =>
+    (List.range (s.player side).monsters.length).map (fun i => ⟨side, true, i⟩) ++
+      (List.range (s.player side).spellTraps.length).map (fun i => ⟨side, false, i⟩)
+
+/-- 以复数的卡为对象的效果（`Effect.destroyCards`）发动时所有可能的对象选择：场上 1 张到 `fs.length` 张卡的
+每一种排列（合不合法看 `State.refFor`）。别的效果没有 -/
+def State.multiChoices (s : State) : Effect → List (Option Target)
+  | .destroyCards fs _ => (List.range fs.length).flatMap fun k => (seqs s.spots (k + 1)).map fun xs => some (.cards xs)
+  | _ => []
 
 /-- 「1 回合只能使用 1 次」的效果 `p` 这回合已经用过了 -/
 def State.usedUp (s : State) (p : Pend) : Bool := p.once && s.used.contains (p.who, p.name, .trigger)

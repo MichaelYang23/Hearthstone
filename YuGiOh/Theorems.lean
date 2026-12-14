@@ -8915,4 +8915,127 @@ theorem State.refFor_massRemoval (s : State) (who : Side) (ap b : Bool) :
   simp only [State.refFor]
   split <;> simp_all
 
+
+/-! ## 以复数的卡为对象破坏（二重旋风、超兽的咆哮、神鸟攻击、双龙卷） -/
+
+/-- **以复数的卡为对象破坏**：不选对象不能发动 -/
+theorem State.refFor_destroyCards_none (s : State) (who : Side) (fs : List FieldFilter) (up : Bool) :
+    s.refFor who (.destroyCards fs up) none = none := by
+  simp [State.refFor]
+
+/-- 合法的对象：每一张都在场上、满足对应的条件（`State.spotIds`），至少 1 张、不超过 `fs.length` 张
+（不是「最多」的话正好 `fs.length` 张），各不相同；记住的是这些卡的编号 -/
+theorem State.refFor_destroyCards_spec {s : State} {who : Side} {fs : List FieldFilter} {up : Bool}
+    {xs : List Spot} {r : Option Ref} (h : s.refFor who (.destroyCards fs up) (some (.cards xs)) = some r) :
+    ∃ ids, s.spotIds who fs xs = some ids ∧ r = some (.cards ids) ∧ 0 < xs.length ∧ xs.length ≤ fs.length ∧
+      (up = true ∨ xs.length = fs.length) ∧ ids.Nodup ∧ ids.length = xs.length ∧ ascSame fs ids = true := by
+  simp only [State.refFor] at h
+  split at h
+  · rename_i ids hids
+    obtain ⟨hlen, hl, -⟩ := State.spotIds_spec hids
+    split at h
+    · rename_i hc
+      simp only [Option.some.injEq] at h
+      simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.or_eq_true, beq_iff_eq] at hc
+      exact ⟨ids, hids, h.symm, hc.1.1.1, hlen, hc.1.1.2, hc.1.2, hl, hc.2⟩
+    · contradiction
+  · contradiction
+
+/-- 对象满足条件里的那种卡、那一方（「自己的魔法·陷阱卡」不能选怪兽，也不能选对方的卡），表示形式也满足 -/
+theorem State.spotId_ok {s : State} {who : Side} {f : FieldFilter} {x : Spot} {i : Nat}
+    (h : s.spotId who f x = some i) :
+    (if x.monster then f.monsters else f.spellTraps) = true ∧
+      ∀ r, f.side = some r → x.side = (if r == .mine then who else who.other) := by
+  obtain ⟨side, mon, idx⟩ := x
+  unfold State.spotId at h
+  cases mon with
+  | true =>
+    simp only [↓reduceIte] at h ⊢
+    cases hm : (s.player side).monsters[idx]? with
+    | none => simp [hm] at h
+    | some m =>
+      simp only [hm] at h
+      split at h
+      · rename_i hc
+        simp only [Bool.and_eq_true, FieldFilter.ok] at hc
+        refine ⟨hc.1, fun r hr => ?_⟩
+        have := hc.2
+        simp only [hr, beq_iff_eq] at this
+        simpa using this.2
+      · contradiction
+  | false =>
+    simp only [Bool.false_eq_true, ↓reduceIte] at h ⊢
+    cases hc' : (s.player side).spellTraps[idx]? with
+    | none => simp [hc'] at h
+    | some c =>
+      simp only [hc'] at h
+      split at h
+      · rename_i hc
+        simp only [Bool.and_eq_true, FieldFilter.ok] at hc
+        refine ⟨hc.1, fun r hr => ?_⟩
+        have := hc.2
+        simp only [hr, beq_iff_eq] at this
+        simpa using this.2
+      · contradiction
+
+/-- 两个对象的条件相同（神鸟攻击的「场上 2 张卡」）时只是顺序不同的选法只有一种合法 -/
+theorem State.refFor_destroyCards_swap {s : State} {who : Side} {f : FieldFilter} {up : Bool} {x y : Spot}
+    {r : Option Ref} (h : s.refFor who (.destroyCards [f, f] up) (some (.cards [x, y])) = some r) :
+    s.refFor who (.destroyCards [f, f] up) (some (.cards [y, x])) = none := by
+  obtain ⟨ids, hids, -, -, -, -, -, -, hasc⟩ := State.refFor_destroyCards_spec h
+  simp only [State.spotIds] at hids
+  cases hx : s.spotId who f x with
+  | none => simp [hx] at hids
+  | some i =>
+    cases hy : s.spotId who f y with
+    | none => simp [hx, hy] at hids
+    | some j =>
+      simp only [hx, hy, Option.some.injEq] at hids
+      subst hids
+      simp only [ascSame, bne_self_eq_false, Bool.false_or, decide_eq_true_eq, Bool.and_true] at hasc
+      simp only [State.refFor, State.spotIds, hx, hy, ascSame, bne_self_eq_false, Bool.false_or, Bool.and_true]
+      split
+      · rename_i hc
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
+        omega
+      · rfl
+
+/-- 魔法与陷阱区的卡离场：怪兽只会变少（和活死人的呼声同生共死的怪兽被破坏） -/
+theorem State.removeSpellTraps_monsters_sub (s : State) (side side' : Side) (pred : SetCard → Bool) (b : Bool)
+    {m : Monster} (hm : m ∈ ((s.removeSpellTraps side pred b).player side').monsters) :
+    m ∈ (s.player side').monsters := by
+  unfold State.removeSpellTraps at hm
+  rw [State.removeMonsters_monsters, State.removeMonsters_monsters] at hm
+  have h0 : ((s.dropSpellTraps side pred b).player side').monsters = (s.player side').monsters := by
+    cases b <;> cases side <;> cases side' <;> simp [State.dropSpellTraps, State.modifyPlayer, State.player, Player.put]
+  split at hm <;> split at hm <;> simp_all
+
+/-- **结算**：结算时还在场上、还是对象的条件里的表示形式的对象怪兽都离场了（被破坏） -/
+theorem State.resolve_destroyCards_gone (s : State) (who side : Side) (fs : List FieldFilter) (up : Bool)
+    (ids : List Nat) {m : Monster}
+    (hm : m ∈ ((s.resolve who (.destroyCards fs up) (some (.cards ids))).player side).monsters) :
+    ((fs.zip ids).any fun (f, j) =>
+      j == m.id && f.monsters && (if m.faceUp then f.faceUp else f.faceDown)) = false := by
+  simp only [State.resolve] at hm
+  have h1 := State.removeSpellTraps_monsters_sub _ _ _ _ _ (State.removeSpellTraps_monsters_sub _ _ _ _ _ hm)
+  rw [State.removeMonsters_monsters, State.removeMonsters_monsters] at h1
+  cases side <;> simp only [reduceCtorEq, ↓reduceIte, List.mem_filter] at h1 <;> simpa using h1.2
+
+/-- **发动的盖放的卡不能以自己为对象**：对象（以复数的卡为对象的话，其中的一张）是编号为 `j` 的这张卡自己的话
+不能发动（发动之后它就不在魔法与陷阱区了；ygopro 的 `SelectTarget` 排除 `e:GetHandler()`） -/
+theorem State.activateCard_hitsSelf {s : State} {fromHand : Bool} {i : Nat} {t : Option Target} {d : List Nat}
+    {c : Card} {j : Nat} {e : Effect} {r : Option Ref} (he : c.kind.effect? = some e)
+    (hr : (s.targetState fromHand i c d).refFor s.priority e t = some r) (hj : Ref.hitsSelf r (some j) = true) :
+    s.activateCard fromHand i t d c (some j) = none := by
+  unfold State.activateCard
+  simp only [he]
+  split
+  · simp [hr, hj]
+  · rfl
+
+/-- 以复数的卡为对象的话，编号 `j` 在对象里就是以自己为对象 -/
+theorem Ref.hitsSelf_cards {ids : List Nat} {j : Nat} (h : j ∈ ids) :
+    Ref.hitsSelf (some (.cards ids)) (some j) = true := by
+  simp [Ref.hitsSelf, h]
+
 end YuGiOh

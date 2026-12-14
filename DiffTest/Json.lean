@@ -66,6 +66,8 @@ def Target.toJson : Target → Json
   | .discard hs => Json.mkObj [("kind", "discard"), ("hand", nats hs)]
   | .take side i z => Json.mkObj [("kind", "take"), ("side", Side.toJson side), ("idx", js i),
       ("zone", Zone.toJson z)]
+  | .cards xs => Json.mkObj [("kind", "cards"), ("spots", Json.arr (xs.map fun x =>
+      Json.mkObj [("side", Side.toJson x.side), ("monster", js x.monster), ("idx", js x.idx)]).toArray)]
 
 def optTarget : Option Target → Json
   | some t => Target.toJson t
@@ -145,9 +147,22 @@ def tributeTarget (s : State) (fromHand : Bool) (i : Nat) (t : Option Target) (d
     else none
   | none => none
 
+/-- 以复数的卡为对象（`Target.cards`）的话，对象是选对象时的局面（`State.targetState`，解放的代价已经付了）里的
+哪几张卡（编号和卡名，按选的顺序） -/
+def multiTargets (s : State) (fromHand : Bool) (i : Nat) (t : Option Target) (d : List Nat) :
+    Option (List (Nat × String)) :=
+  match s.source fromHand i, t with
+  | some (c, _), some (.cards xs) =>
+    let ts := s.targetState fromHand i c d
+    some (xs.filterMap fun x =>
+      if x.monster then ((ts.player x.side).monsters[x.idx]?).map fun m => (m.id, m.name)
+      else ((ts.player x.side).spellTraps[x.idx]?).map fun c => (c.id, c.card.name))
+  | _, _ => none
+
 /-- 局面 `s` 里的合法动作：发动代价是解放怪兽（`Cost.tribute`）的卡的话加上 `"tributeCost": true`，
 这时 `discard` 里是发动的一方的怪兽的编号，不是手卡的编号，以场上的卡为对象的话还加上那张卡的编号 `"targetId"` 和
-卡名 `"targetName"`（`tributeTarget`）；代价是除外墓地的卡（`Cost.banishGY`）的话
+卡名 `"targetName"`（`tributeTarget`）；以复数的卡为对象的话加上它们的编号 `"targetIds"` 和卡名 `"targetNames"`
+（`multiTargets`）；代价是除外墓地的卡（`Cost.banishGY`）的话
 加上 `"graveCost": true`，这时是发动的一方的墓地的编号；召唤规则的特殊召唤、起动效果加上代价的种类 `"costKind"` -/
 def Action.toJsonIn (s : State) (a : Action) : Json :=
   let tributes := fun (fromHand : Bool) (i : Nat) =>
@@ -155,6 +170,9 @@ def Action.toJsonIn (s : State) (a : Action) : Json :=
   let exiles := fun (fromHand : Bool) (i : Nat) =>
     ((s.source fromHand i).map fun (c, _) => c.kind.cost.exiles).getD false
   let withTarget := fun (j : Json) (fromHand : Bool) (i : Nat) (t : Option Target) (d : List Nat) =>
+    let j := match multiTargets s fromHand i t d with
+      | some l => (j.setObjVal! "targetIds" (js (l.map (·.1)))).setObjVal! "targetNames" (js (l.map (·.2)))
+      | none => j
     match tributeTarget s fromHand i t d with
     | some (id, name) => (j.setObjVal! "targetId" (js id)).setObjVal! "targetName" (js name)
     | none => j

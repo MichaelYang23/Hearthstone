@@ -17,8 +17,8 @@ import YuGiOh.Basic
 * 效果是一个起动效果（`IgnAbility`）的效果怪兽：31 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……）；
 * 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：8 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
 * 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：76 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
-* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：185 张（通常、速攻、永续、装备、场地、仪式魔法）；
-* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：75 张（通常、反击、永续陷阱）。
+* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：188 张（通常、速攻、永续、装备、场地、仪式魔法）；
+* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：78 张（通常、反击、永续陷阱）。
 
 手坑、诱发效果、起动效果、诱发即时效果、魔法和陷阱要求英文效果文本**整段**符合一个模板（比如「Draw 2 cards.」）。
 每张卡的标识符由英文名转成驼峰式，`name` 字段是中文名。完整的统计见 `data/yugioh/COVERAGE.md`。
@@ -6152,6 +6152,14 @@ Increase your Life Points by 1000 points. -/
 def dianKetoTheCureMaster : Card :=
   { name := "治疗之神 迪安·凯特", kind := .spell .normal (.gainLP 1000) }
 
+/-- 二重旋风（Double Cyclone）· 速攻魔法 · 密码 75652080
+
+①：以自己场上1张魔法·陷阱卡和对方场上1张魔法·陷阱卡为对象才能发动。那些卡破坏。
+
+Target 1 Spell/Trap you control and 1 Spell/Trap your opponent controls; destroy them. -/
+def doubleCyclone : Card :=
+  { name := "二重旋风", kind := .spell .quick (.destroyCards [{ monsters := false, side := some .mine }, { monsters := false, side := some .opp }]), series := ["Cyclone"] }
+
 /-- 龙之秘宝（Dragon Treasure）· 装备魔法 · 密码 1435851
 
 龙族才能装备。1只装备怪兽的攻击力·守备力上升300。
@@ -6272,6 +6280,15 @@ def exileOfTheWicked : Card :=
 If the equipped monster attacks a Defense Position monster, inflict piercing battle damage to your opponent. -/
 def fairyMeteorCrush : Card :=
   { name := "流星直击", kind := .spell .equip (.attach {}) (auras := [.stats {} 0 0 0 0 true]) }
+
+/-- 超兽的咆哮（Final Bringer of the End Times）· 速攻魔法 · 密码 54261514
+
+这个卡名的卡在1回合只能发动1张。
+①：以自己场上1只怪兽和对方场上1张卡为对象才能发动。那些卡破坏。
+
+Target 1 monster you control and 1 card your opponent controls; destroy them. You can only activate 1 "Final Bringer of the End Times" per turn. -/
+def finalBringerOfTheEndTimes : Card :=
+  { name := "超兽的咆哮", kind := .spell .quick (.destroyCards [{ spellTraps := false, side := some .mine }, { side := some .opp }]), once := true }
 
 /-- 火刑（Final Flame）· 通常魔法 · 密码 73134081
 
@@ -7180,6 +7197,14 @@ This card is used to Ritual Summon "Crab Turtle". You must also offer monsters w
 def turtleOath : Card :=
   { name := "龟的誓言", kind := .spell .ritual (.ritual { name := some "蟹龟" } false) }
 
+/-- 双龙卷（Twin Twisters）· 速攻魔法 · 密码 43898403
+
+①：丢弃1张手卡，以场上最多2张魔法·陷阱卡为对象才能发动。那些卡破坏。
+
+Discard 1 card, then target up to 2 Spells/Traps on the field; destroy them. -/
+def twinTwisters : Card :=
+  { name := "双龙卷", kind := .spell .quick (.destroyCards [{ monsters := false }, { monsters := false }] true) (cost := .discard 1), series := ["Cyclone"] }
+
 /-- 龙卷（Twister）· 速攻魔法 · 密码 45939841
 
 支付500基本分才能发动。选择场上表侧表示存在的1张魔法·陷阱卡破坏。
@@ -7486,6 +7511,24 @@ Level 4 or higher monsters cannot attack. -/
 def gravityBind : Card :=
   { name := "超重力网", kind := .trap .continuous .free .nothing (auras := [.noAttack { minLevel := 4 }]) }
 
+/-- 崩界的守护龙（Guardragon Cataclysm）· 通常陷阱 · 密码 47393199
+
+这个卡名的卡在1回合只能发动1张。
+①：把自己场上1只龙族怪兽解放，以场上2张卡为对象才能发动。那些卡破坏。
+
+Tribute 1 Dragon monster, then target 2 cards on the field; destroy them. You can only activate 1 "Guardragon Cataclysm" per turn. -/
+def guardragonCataclysm : Card :=
+  { name := "崩界的守护龙", kind := .trap .normal .free (.destroyCards [{}, {}]) (cost := .tribute 1 { races := [.dragon], faceDown := true }), series := ["Guardragon"], once := true }
+
+/-- 沙尘之大风暴（Heavy Storm Duster）· 通常陷阱 · 密码 23924608
+
+这张卡发动的回合，自己不能进行战斗阶段。
+①：以场上最多2张魔法·陷阱卡为对象才能发动。那些卡破坏。
+
+Target up to 2 Spells/Traps on the field; destroy them. You cannot conduct your Battle Phase the turn you activate this card. -/
+def heavyStormDuster : Card :=
+  { name := "沙尘之大风暴", kind := .trap .normal .free (.destroyCards [{ monsters := false }, { monsters := false }] true), series := ["Cyclone"], oath := { noBattle := true } }
+
 /-- 升天之角笛（Horn of Heaven）· 反击陷阱 · 密码 98069388
 
 ①：自己或对方把怪兽召唤·反转召唤·特殊召唤之际，把自己场上1只怪兽解放才能发动。那个无效，那些怪兽破坏。
@@ -7493,6 +7536,14 @@ def gravityBind : Card :=
 When a monster(s) would be Summoned: Tribute 1 monster; negate the Summon, and if you do, destroy that monster(s). -/
 def hornOfHeaven : Card :=
   { name := "升天之角笛", kind := .trap .counter (.summoning {}) (.negateSummon {} .destroy) (cost := .tribute 1 { faceDown := true }) }
+
+/-- 神鸟攻击（Icarus Attack）· 通常陷阱 · 密码 53567095
+
+①：把自己场上1只鸟兽族怪兽解放，以场上2张卡为对象才能发动。那些卡破坏。
+
+Tribute 1 Winged Beast monster, then target 2 cards on the field; destroy them. -/
+def icarusAttack : Card :=
+  { name := "神鸟攻击", kind := .trap .normal .free (.destroyCards [{}, {}]) (cost := .tribute 1 { races := [.wingedBeast], faceDown := true }) }
 
 /-- 鼓舞（Inspiration）· 通常陷阱 · 密码 25005816
 
@@ -9017,6 +9068,7 @@ def spells : List Card := [
   deepSeaAria,
   destinyDraw,
   dianKetoTheCureMaster,
+  doubleCyclone,
   dragonTreasure,
   dragonicTactics,
   eEmergencyCall,
@@ -9032,6 +9084,7 @@ def spells : List Card := [
   eternalDrought,
   exileOfTheWicked,
   fairyMeteorCrush,
+  finalBringerOfTheEndTimes,
   finalFlame,
   fissure,
   flashFusion,
@@ -9143,6 +9196,7 @@ def spells : List Card := [
   tremendousFire,
   tributeToTheDoomed,
   turtleOath,
+  twinTwisters,
   twister,
   ultraEvolutionPill,
   umi,
@@ -9184,7 +9238,10 @@ def traps : List Card := [
   giftOfTheMysticalElf,
   gleipnirTheFettersOfFenrir,
   gravityBind,
+  guardragonCataclysm,
+  heavyStormDuster,
   hornOfHeaven,
+  icarusAttack,
   inspiration,
   jarOfGreed,
   justDesserts,

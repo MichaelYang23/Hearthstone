@@ -7382,4 +7382,185 @@ theorem puzzle186_rules :
       (fun s => (s.opp.banished.map (·.name), s.opp.grave.length, s.me.grave.map (·.name))) =
       some (["千年盾"], 0, ["霞之谷的看守者", "威风妖怪龙卷"]) := by decide
 
+/-! ## 残局 187：二重旋风
+
+自己场上有黑魔术师（2500 攻）、暗黑骑士 盖亚（2300 攻）和表侧表示的超重力网（永续陷阱：场上 4 星以上的怪兽
+不能攻击），手卡是二重旋风（速攻魔法：以自己场上 1 张魔法·陷阱卡和对方场上 1 张魔法·陷阱卡为对象，那些卡破坏）。
+对手场上盖放着神圣防护罩 -反射镜力-。
+
+二重旋风破坏自己的超重力网和对手的反射镜力，两只怪兽直接攻击：4800。 -/
+
+def puzzle187 (lp : Nat) : State :=
+  State.setup
+    { monsters := [darkMagician.toMonster, gaiaTheFierceKnight.toMonster], spellTraps := [gravityBind.toFaceUp],
+      hand := [doubleCyclone] }
+    { lp, spellTraps := [mirrorForce.toSet] }
+
+/-- 二重旋风破坏超重力网和反射镜力，两只怪兽直接攻击 -/
+theorem puzzle187_line :
+    (puzzle187 4800).isLethal [.activate 0 (some (.cards [⟨.mine, false, 0⟩, ⟨.opp, false, 0⟩])) [], .pass, .pass,
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass,
+      .pass] = true := by decide
+
+theorem puzzle187_wins : (puzzle187 4800).Wins := by decide +kernel
+
+theorem puzzle187_lp4801 : ¬ (puzzle187 4801).Wins := by decide +kernel
+
+/-- 第一个对象是自己的魔法·陷阱卡、第二个是对方的：以自己的怪兽为对象、顺序反过来、只选对方的 1 张都不行；
+自己场上没有别的魔法·陷阱卡的话不能发动。结算之后两张都进了墓地 -/
+theorem puzzle187_rules :
+    ((puzzle187 8000).run [.activate 0 (some (.cards [⟨.mine, false, 0⟩, ⟨.opp, false, 0⟩])) [], .pass, .pass]).map
+      (fun s => (s.me.grave.map (·.name), s.opp.grave.map (·.name))) =
+      some (["超重力网", "二重旋风"], ["神圣防护罩 -反射镜力-"]) ∧
+    ((puzzle187 8000).run [.activate 0 (some (.cards [⟨.mine, true, 0⟩, ⟨.opp, false, 0⟩])) []]).isSome = false ∧
+    ((puzzle187 8000).run [.activate 0 (some (.cards [⟨.opp, false, 0⟩, ⟨.mine, false, 0⟩])) []]).isSome = false ∧
+    ((puzzle187 8000).run [.activate 0 (some (.cards [⟨.opp, false, 0⟩])) []]).isSome = false ∧
+    ((State.setup { monsters := [darkMagician.toMonster], hand := [doubleCyclone] }
+        { spellTraps := [mirrorForce.toSet] }).run
+      [.activate 0 (some (.cards [⟨.mine, false, 0⟩, ⟨.opp, false, 0⟩])) []]).isSome = false := by decide
+
+/-! ## 残局 188：超兽的咆哮
+
+自己场上有精灵剑士（1400 攻）和青眼白龙（3000 攻），手卡是超兽的咆哮（速攻魔法：以自己场上 1 只怪兽和对方场上
+1 张卡为对象，那些卡破坏；这个卡名的卡 1 回合只能发动 1 张）。对手场上有表侧攻击表示的食人玩偶（1200 攻）和
+守备表示的千年盾（3000 守）。
+
+精灵剑士攻击食人玩偶（200），然后在战斗阶段发动超兽的咆哮破坏精灵剑士和千年盾，青眼白龙直接攻击：3000，
+一共 3200。先发动的话青眼白龙只能攻击食人玩偶：1800。 -/
+
+def puzzle188 (lp : Nat) : State :=
+  State.setup
+    { monsters := [celticGuardian.toMonster, blueEyesWhiteDragon.toMonster], hand := [finalBringerOfTheEndTimes] }
+    { lp, monsters := [stuffedAnimal.toMonster, millenniumShield.toMonster .defense] }
+
+/-- 精灵剑士攻击食人玩偶，超兽的咆哮破坏精灵剑士和千年盾，青眼白龙直接攻击 -/
+theorem puzzle188_line :
+    (puzzle188 3200).isLethal [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass,
+      .activate 0 (some (.cards [⟨.mine, true, 0⟩, ⟨.opp, true, 0⟩])) [], .pass, .pass, .attack 0 none, .pass, .pass,
+      .pass, .pass] = true := by decide
+
+theorem puzzle188_wins : (puzzle188 3200).Wins := by decide +kernel
+
+theorem puzzle188_lp3201 : ¬ (puzzle188 3201).Wins := by decide +kernel
+
+/-- 两个对象都是对方的、都是自己的都不行；这个卡名的卡 1 回合只能发动 1 张：第一张结算之后第二张不能发动 -/
+theorem puzzle188_rules :
+    ((puzzle188 8000).run [.activate 0 (some (.cards [⟨.opp, true, 0⟩, ⟨.opp, true, 1⟩])) []]).isSome = false ∧
+    ((puzzle188 8000).run [.activate 0 (some (.cards [⟨.mine, true, 0⟩, ⟨.mine, true, 1⟩])) []]).isSome = false ∧
+    ((State.setup
+        { monsters := [celticGuardian.toMonster, blueEyesWhiteDragon.toMonster],
+          hand := [finalBringerOfTheEndTimes, finalBringerOfTheEndTimes] }
+        { monsters := [stuffedAnimal.toMonster, millenniumShield.toMonster .defense] }).run
+      [.activate 0 (some (.cards [⟨.mine, true, 0⟩, ⟨.opp, true, 0⟩])) [], .pass, .pass,
+       .activate 0 (some (.cards [⟨.mine, true, 0⟩, ⟨.opp, true, 0⟩])) []]).isSome = false := by decide
+
+/-! ## 残局 189：神鸟攻击
+
+自己场上有鹰身女郎（鸟兽族，1300 攻）和黑魔术师（2500 攻），盖放着神鸟攻击（通常陷阱：解放自己场上 1 只鸟兽族怪兽，
+以场上 2 张卡为对象，那些卡破坏）。对手场上有守备表示的千年盾（3000 守），盖放着魔法筒。
+
+神鸟攻击解放鹰身女郎，破坏千年盾和魔法筒，黑魔术师直接攻击：2500。 -/
+
+def puzzle189 (lp : Nat) : State :=
+  State.setup { monsters := [harpieLady.toMonster, darkMagician.toMonster], spellTraps := [icarusAttack.toSet] }
+    { lp, monsters := [millenniumShield.toMonster .defense], spellTraps := [magicCylinder.toSet] }
+
+/-- 神鸟攻击解放鹰身女郎，破坏千年盾和魔法筒，黑魔术师直接攻击 -/
+theorem puzzle189_line :
+    (puzzle189 2500).isLethal [.activateSet 0 (some (.cards [⟨.opp, true, 0⟩, ⟨.opp, false, 0⟩])) [0], .pass, .pass,
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle189_wins : (puzzle189 2500).Wins := by decide +kernel
+
+theorem puzzle189_lp2501 : ¬ (puzzle189 2501).Wins := by decide +kernel
+
+/-- 两张盖放的崩界的守护龙（通常陷阱：解放自己场上 1 只龙族怪兽，以场上 2 张卡为对象，那些卡破坏；
+这个卡名的卡 1 回合只能发动 1 张） -/
+def guardragonField : State :=
+  State.setup
+    { monsters := [blueEyesWhiteDragon.toMonster, blueEyesWhiteDragon.toMonster, darkMagician.toMonster],
+      spellTraps := [guardragonCataclysm.toSet, guardragonCataclysm.toSet] }
+    { monsters := [millenniumShield.toMonster .defense, stuffedAnimal.toMonster],
+      spellTraps := [magicCylinder.toSet, mirrorForce.toSet] }
+
+/-- 神鸟攻击解放的要是鸟兽族（黑魔术师不行），对象要正好 2 张。崩界的守护龙解放的要是龙族（黑魔术师不行），
+对象的编号是解放之后的；第一张结算之后，第二张不能发动 -/
+theorem puzzle189_rules :
+    ((puzzle189 8000).run [.activateSet 0 (some (.cards [⟨.opp, true, 0⟩, ⟨.opp, false, 0⟩])) [1]]).isSome = false ∧
+    ((puzzle189 8000).run [.activateSet 0 (some (.cards [⟨.opp, true, 0⟩])) [0]]).isSome = false ∧
+    (guardragonField.run [.activateSet 0 (some (.cards [⟨.opp, true, 0⟩, ⟨.opp, false, 0⟩])) [2]]).isSome = false ∧
+    (guardragonField.run [.activateSet 0 (some (.cards [⟨.opp, true, 0⟩, ⟨.opp, false, 0⟩])) [0], .pass, .pass]).map
+      (fun s => (s.me.monsters.map (·.name), s.opp.monsters.map (·.name), s.opp.spellTraps.length)) =
+      some (["青眼白龙", "黑魔术师"], ["食人玩偶"], 1) ∧
+    (guardragonField.run [.activateSet 0 (some (.cards [⟨.opp, true, 0⟩, ⟨.opp, false, 0⟩])) [0], .pass, .pass,
+      .activateSet 0 (some (.cards [⟨.opp, true, 0⟩, ⟨.opp, false, 0⟩])) [0]]).isSome = false := by decide
+
+/-! ## 残局 190：双龙卷
+
+自己场上有黑魔术师（2500 攻），手卡是双龙卷（速攻魔法：丢弃 1 张手卡，以场上最多 2 张魔法·陷阱卡为对象，
+那些卡破坏）和火球（通常魔法：给与对方 500 伤害）。对手场上盖放着神圣防护罩 -反射镜力- 和魔法筒。
+
+把火球作为代价丢弃，双龙卷破坏两张陷阱卡，黑魔术师直接攻击：2500。用火球的话只有 500。 -/
+
+def puzzle190 (lp : Nat) : State :=
+  State.setup { monsters := [darkMagician.toMonster], hand := [twinTwisters, hinotama] }
+    { lp, spellTraps := [mirrorForce.toSet, magicCylinder.toSet] }
+
+/-- 丢弃火球，双龙卷破坏反射镜力和魔法筒，黑魔术师直接攻击 -/
+theorem puzzle190_line :
+    (puzzle190 2500).isLethal [.activate 0 (some (.cards [⟨.opp, false, 0⟩, ⟨.opp, false, 1⟩])) [0], .pass, .pass,
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle190_wins : (puzzle190 2500).Wins := by decide +kernel
+
+theorem puzzle190_lp2501 : ¬ (puzzle190 2501).Wins := by decide +kernel
+
+/-- 只选 1 张也可以；两张的顺序反过来不算另一种选法；不能以怪兽为对象；要丢弃 1 张手卡
+（先用了火球就没有可以丢弃的手卡了） -/
+theorem puzzle190_rules :
+    ((puzzle190 8000).run [.activate 0 (some (.cards [⟨.opp, false, 1⟩])) [0], .pass, .pass]).map
+      (fun s => (s.me.grave.map (·.name), s.opp.grave.map (·.name))) =
+      some (["火球", "双龙卷"], ["魔法筒"]) ∧
+    ((puzzle190 8000).run [.activate 0 (some (.cards [⟨.opp, false, 1⟩, ⟨.opp, false, 0⟩])) [0]]).isSome = false ∧
+    ((puzzle190 8000).run [.activate 0 (some (.cards [⟨.mine, true, 0⟩, ⟨.opp, false, 0⟩])) [0]]).isSome = false ∧
+    ((puzzle190 8000).run [.activate 0 (some (.cards [⟨.opp, false, 0⟩, ⟨.opp, false, 1⟩])) []]).isSome = false ∧
+    ((puzzle190 8000).run [.activate 1 none [], .pass, .pass,
+      .activate 0 (some (.cards [⟨.opp, false, 0⟩, ⟨.opp, false, 1⟩])) []]).isSome = false := by
+  decide
+
+/-! ## 残局 191：沙尘之大风暴
+
+自己手卡是两张火球（给与对方 500 伤害），盖放着沙尘之大风暴（通常陷阱：以场上最多 2 张魔法·陷阱卡为对象，
+那些卡破坏；这张卡发动的回合，自己不能进行战斗阶段）。对手手卡有两张卡，盖放着两张魔法干扰阵（反击陷阱：
+丢弃 1 张手卡，魔法卡的发动无效并破坏）。
+
+沙尘之大风暴破坏两张魔法干扰阵，两张火球：1000。不发动的话两张火球都会被无效，只破坏 1 张的话只有 500。 -/
+
+def puzzle191 (lp : Nat) : State :=
+  State.setup { hand := [hinotama, hinotama], spellTraps := [heavyStormDuster.toSet] }
+    { lp, hand := [kuriboh, kuriboh], spellTraps := [magicJammer.toSet, magicJammer.toSet] }
+
+/-- 沙尘之大风暴破坏两张魔法干扰阵，再发动两张火球 -/
+theorem puzzle191_line :
+    (puzzle191 1000).isLethal [.activateSet 0 (some (.cards [⟨.opp, false, 0⟩, ⟨.opp, false, 1⟩])) [], .pass, .pass,
+      .activate 0 none [], .pass, .pass, .activate 0 none [], .pass, .pass] = true := by decide
+
+theorem puzzle191_wins : (puzzle191 1000).Wins := by decide +kernel
+
+theorem puzzle191_lp1001 : ¬ (puzzle191 1001).Wins := by decide +kernel
+
+/-- 发动之后这回合不能进入战斗阶段；盖放的卡不能以自己为对象；进行过战斗阶段的话不能发动
+（没进行过的话可以） -/
+theorem puzzle191_rules :
+    ((puzzle191 8000).run [.activateSet 0 (some (.cards [⟨.opp, false, 0⟩])) [], .pass, .pass, .toBattle]).isSome =
+      false ∧
+    ((puzzle191 8000).run [.activateSet 0 (some (.cards [⟨.mine, false, 0⟩])) []]).isSome = false ∧
+    ((State.setup { monsters := [darkMagician.toMonster], spellTraps := [heavyStormDuster.toSet] }
+        { spellTraps := [magicJammer.toSet] }).run
+      [.toBattle, .pass, .pass, .toMain2, .activateSet 0 (some (.cards [⟨.opp, false, 0⟩])) []]).isSome = false ∧
+    ((State.setup { monsters := [darkMagician.toMonster], spellTraps := [heavyStormDuster.toSet] }
+        { spellTraps := [magicJammer.toSet] }).run
+      [.activateSet 0 (some (.cards [⟨.opp, false, 0⟩])) []]).isSome = true := by
+  decide
+
 end YuGiOh.Puzzles

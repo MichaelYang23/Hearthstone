@@ -690,6 +690,14 @@ inductive Effect where
   `draw` 不是 0 的话，破坏了的话之后自己从卡组抽 `draw` 张（卡组不足 `draw` 张时不能发动）：
   鱼弹突击（解放 1 只鱼族怪兽）、粗人对刺（解放 1 只战士族怪兽），场上 1 张卡，抽 1 张 -/
   | destroyCard (f : FieldFilter) (banish : Bool := false) (draw : Nat := 0)
+  /-- 以场上的复数的卡为对象，一起破坏（`Target.cards`）：第 `k` 张对象要满足 `fs` 的第 `k` 个条件，各不相同；
+  `upTo` 为真时是「最多 `fs.length` 张」（至少 1 张），否则正好 `fs.length` 张。结算时还在场上、
+  还是对象的条件里的表示形式的对象一起破坏（ygopro：`GetChainInfo(0,CHAININFO_TARGET_CARDS)` 里
+  `IsRelateToEffect` 的卡 `Duel.Destroy`），不在了的对象不管。两个对象的条件相同时只是顺序不同的选法算一种
+  （编号小的在前，`State.refFor`）。
+  二重旋风（自己的 1 张魔法·陷阱卡和对方的 1 张魔法·陷阱卡）、超兽的咆哮（自己的 1 只怪兽和对方场上 1 张卡）、
+  神鸟攻击（解放 1 只鸟兽族怪兽，场上 2 张卡）、双龙卷（丢弃 1 张手卡，场上最多 2 张魔法·陷阱卡） -/
+  | destroyCards (fs : List FieldFilter) (upTo : Bool := false)
   /-- 从自己的 `src`（手卡、卡组、墓地里写着的几处）特殊召唤 1 只满足 `f` 的怪兽，表示形式是 `pos`
   （`none`：表侧攻击表示或表侧守备表示，自己选）。巨大老鼠、三叉戟战士、古之规则、光子引导、紧急瞬间移动、
   黑魔术的帷幕（手卡或墓地） -/
@@ -1514,6 +1522,8 @@ inductive Ref where
   | discard (hand : List Nat)
   /-- 得到编号为 `id` 的怪兽的控制权，放在 `zone`（`Effect.control`） -/
   | take (id : Nat) (zone : Zone)
+  /-- 作为对象的场上的这几张卡的编号（`Effect.destroyCards`；怪兽和魔法与陷阱区的卡的编号各不相同） -/
+  | cards (ids : List Nat)
   deriving Repr, DecidableEq
 
 /-- 怪兽的哪一种效果。「这个卡名的效果 1 回合只能使用 1 次」按发动的一方、卡名和是哪一种效果记
@@ -1591,6 +1601,14 @@ structure State where
   graveOut : List (Side × List Nat) := []
   deriving Repr, DecidableEq
 
+/-- 场上的 1 张卡的位置：`side` 一方的怪兽区（`monster` 为真时）或者魔法与陷阱区的第 `idx` 张（从 0 开始）。
+以复数的卡为对象的效果（`Target.cards`）用 -/
+structure Spot where
+  side : Side
+  monster : Bool
+  idx : Nat
+  deriving Repr, DecidableEq
+
 /-- 效果的对象（动作里用位置指定） -/
 inductive Target where
   /-- `side` 一方怪兽区的第 `idx` 只怪兽（从 0 开始） -/
@@ -1621,6 +1639,8 @@ inductive Target where
   /-- `side` 一方怪兽区的第 `idx` 只怪兽，得到控制权之后放在自己的 `zone`（连接怪兽选主要怪兽区的一格 `.col c`，
   其他怪兽是 `.main`；`Effect.control`） -/
   | take (side : Side) (idx : Nat) (zone : Zone)
+  /-- 场上的这几张卡（按选的顺序），以复数的卡为对象的效果（`Effect.destroyCards`） -/
+  | cards (spots : List Spot)
   deriving Repr, DecidableEq
 
 /-- 有优先权的一方的一个动作 -/

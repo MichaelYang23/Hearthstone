@@ -83,7 +83,7 @@ def IgnEffect.targeted : IgnEffect → Bool
 
 def Effect.targeted : Effect → Bool
   | .pump _ | .toFaceDown | .toAttack | .reborn .. | .removeSpellTrap _ | .attach _ | .destroyMonster _
-  | .destroyCard .. | .recover _ | .banishGrave _ | .bounce _ | .control _ _ | .repos .. => true
+  | .destroyCard .. | .destroyCards .. | .recover _ | .banishGrave _ | .bounce _ | .control _ _ | .repos .. => true
   | _ => false
 
 /-- 回合玩家所有「形式良好」的起动效果的发动：有起动效果的每只怪兽，代价的每种解放（或者取除的超量素材、丢弃的手卡），
@@ -178,11 +178,13 @@ def Card.discards (c : Card) (n m g : Nat) : List (List Nat) :=
   | _ => [[]]
 
 /-- 有优先权的一方发动第 `i` 张手卡（`fromHand`）或者魔法与陷阱区里的第 `i` 张卡 `c` 的所有选法：
-每一种丢弃的选法，和选对象时的局面（`State.targetState`）里的每个对象 -/
+每一种丢弃的选法，和选对象时的局面（`State.targetState`）里的每个对象（以复数的卡为对象的效果另外加上
+`State.multiChoices`） -/
 def State.activationsOf (s : State) (fromHand : Bool) (i : Nat) (c : Card) : List (List Nat × Option Target) :=
   (c.discards (s.player s.priority).hand.length (s.player s.priority).monsters.length
       ((s.player s.priority).leave fromHand i c).grave.length).flatMap fun d =>
-    (s.targetState fromHand i c d).targetChoices.map fun t => (d, t)
+    let ts := s.targetState fromHand i c d
+    (ts.targetChoices ++ (c.kind.effect?.map ts.multiChoices).getD []).map fun t => (d, t)
 
 /-- 有优先权的一方所有「形式良好」的发动（代价是丢弃手卡的卡，每一种丢弃的选法） -/
 def State.activations (s : State) : List Action :=
@@ -443,6 +445,7 @@ theorem State.mem_targetChoices {s : State} {t : Option Target} (h : s.targetInR
     | ritual i hs fs d => simp [State.targetInRange] at h
     | refill gs us => simp [State.targetInRange] at h
     | discard hs => simp [State.targetInRange] at h
+    | cards xs => simp [State.targetInRange] at h
 
 theorem State.pendStep_mem {s x : State} {p : Pend} {ps : List Pend} {a : Action}
     (h : s.pendStep p ps a = some x) :
@@ -667,16 +670,95 @@ theorem State.chooseStep_mem {s x : State} {neg : List Nat} {t : Option Target}
     · contradiction
   · contradiction
 
+theorem mem_seqs_of {α : Type} {l : List α} : ∀ {xs : List α}, (∀ x ∈ xs, x ∈ l) → xs ∈ seqs l xs.length
+  | [], _ => by simp [seqs]
+  | x :: xs, h => by
+    simp only [seqs, List.length_cons, List.mem_flatMap, List.mem_map]
+    exact ⟨x, h x List.mem_cons_self, xs, mem_seqs_of fun y hy => h y (List.mem_cons_of_mem _ hy), rfl⟩
+
+theorem State.spotId_mem {s : State} {who : Side} {f : FieldFilter} {x : Spot} {i : Nat}
+    (h : s.spotId who f x = some i) : x ∈ s.spots := by
+  obtain ⟨side, mon, idx⟩ := x
+  unfold State.spotId at h
+  cases mon with
+  | true =>
+    simp only [↓reduceIte] at h
+    cases hm : (s.player side).monsters[idx]? with
+    | none => simp [hm] at h
+    | some m =>
+      have hi := lt_length_of_getElem? hm
+      cases side <;> simp_all [State.spots]
+  | false =>
+    simp only [Bool.false_eq_true, ↓reduceIte] at h
+    cases hc : (s.player side).spellTraps[idx]? with
+    | none => simp [hc] at h
+    | some c =>
+      have hi := lt_length_of_getElem? hc
+      cases side <;> simp_all [State.spots]
+
+theorem State.spotIds_spec {s : State} {who : Side} :
+    ∀ {fs : List FieldFilter} {xs : List Spot} {ids : List Nat}, s.spotIds who fs xs = some ids →
+      xs.length ≤ fs.length ∧ ids.length = xs.length ∧ ∀ x ∈ xs, x ∈ s.spots
+  | _, [], ids, h => by simp [State.spotIds] at h; simp [← h]
+  | [], _ :: _, _, h => by simp [State.spotIds] at h
+  | f :: fs, x :: xs, ids, h => by
+    simp only [State.spotIds] at h
+    split at h
+    · rename_i i is hi his
+      simp only [Option.some.injEq] at h
+      obtain ⟨h1, h2, h3⟩ := State.spotIds_spec his
+      subst h
+      refine ⟨by simp; omega, by simp [h2], ?_⟩
+      intro y hy
+      simp only [List.mem_cons] at hy
+      rcases hy with rfl | hy
+      · exact State.spotId_mem hi
+      · exact h3 y hy
+    · contradiction
+
+/-- 以复数的卡为对象（`Target.cards`）合法的话，在 `State.multiChoices` 里 -/
+theorem State.refFor_cards_mem {s : State} {who : Side} {e : Effect} {xs : List Spot} {r : Option Ref}
+    (h : s.refFor who e (some (.cards xs)) = some r) : some (Target.cards xs) ∈ s.multiChoices e := by
+  cases e <;> simp only [State.refFor, reduceCtorEq] at h
+  rename_i fs up
+  split at h
+  · rename_i ids hids
+    obtain ⟨hlen, -, hmem⟩ := State.spotIds_spec hids
+    split at h
+    · rename_i hc
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
+      simp only [State.multiChoices, List.mem_flatMap, List.mem_range, List.mem_map, Option.some.injEq,
+        Target.cards.injEq]
+      refine ⟨xs.length - 1, by omega, xs, ?_, rfl⟩
+      have : xs.length - 1 + 1 = xs.length := by omega
+      rw [this]
+      exact mem_seqs_of hmem
+    · contradiction
+  · contradiction
+
 theorem State.activateCard_target {s x : State} {fromHand : Bool} {i : Nat} {t : Option Target}
     {d : List Nat} {c : Card} {srcId : Option Nat} (h : s.activateCard fromHand i t d c srcId = some x) :
-    (s.targetState fromHand i c d).targetInRange t = true := by
+    t ∈ (s.targetState fromHand i c d).targetChoices ++
+      (c.kind.effect?.map (s.targetState fromHand i c d).multiChoices).getD [] := by
   unfold State.activateCard at h
   split at h
   · contradiction
-  · split at h
+  · rename_i e he
+    split at h
     · rename_i hok
       simp only [State.canActivate, Bool.and_eq_true] at hok
-      exact hok.1.1.1.1.1.2
+      have hr := hok.1.1.1.1.1.2
+      cases hrf : (s.targetState fromHand i c d).refFor s.priority e t with
+      | none => simp [hrf] at h
+      | some r =>
+        cases t with
+        | some y =>
+          cases y with
+          | cards xs =>
+            rw [he]
+            exact List.mem_append_right _ (State.refFor_cards_mem hrf)
+          | _ => exact List.mem_append_left _ (State.mem_targetChoices (by simpa [State.rangeFor] using hr))
+        | none => exact List.mem_append_left _ (State.mem_targetChoices (by simpa [State.rangeFor] using hr))
     · contradiction
 
 /-- 发动的时候能支付代价（发动的卡离开原来的位置之后） -/
@@ -759,7 +841,7 @@ theorem State.activateFrom_shape {s x : State} {fromHand : Bool} {i : Nat} {t : 
     have hd := Card.mem_discards (State.activateCard_cost h) (Player.leave_hand_le _ _ _ _)
       (Nat.le_of_eq (Player.leave_monsters _ _ _ _)) (Nat.le_refl _)
     have hdt : (d, t) ∈ s.activationsOf fromHand i c :=
-      List.mem_flatMap.2 ⟨d, hd, List.mem_map.2 ⟨t, State.mem_targetChoices (State.activateCard_target h), rfl⟩⟩
+      List.mem_flatMap.2 ⟨d, hd, List.mem_map.2 ⟨t, State.activateCard_target h, rfl⟩⟩
     unfold State.source at hsrc
     cases fromHand with
     | true =>

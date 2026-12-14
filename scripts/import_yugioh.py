@@ -1091,6 +1091,32 @@ TRAP_TEMPLATES += [(DESTROY_COST + DESTROY_WHAT, lambda m: (".free",) + destroy_
                    (DESTROY_COST + DESTROY_DRAW_WHAT, lambda m: (".free",) + destroy_spell(m, draw=True)),
                    (DESTROY_BURN_GY, lambda m: (".free", destroy_burn_gy(m)))]
 
+# Several targets destroyed together (`Effect.destroyCards`, one `FieldFilter` per target in the order the scripts
+# select them; the targets still there at resolution are destroyed, as `IsRelateToEffect` in the scripts):
+# "Target 1 Spell/Trap you control and 1 Spell/Trap your opponent controls; destroy them." (Double Cyclone), "Target 1
+# monster you control and 1 card your opponent controls; destroy them." (Final Bringer of the End Times), "Tribute 1
+# Winged Beast monster, then target 2 cards on the field; destroy them." (Icarus Attack: the targets are chosen after
+# the Tribute, as for DESTROY_COST), "Discard 1 card, then target up to 2 Spells/Traps on the field; destroy them."
+# (Twin Twisters, Heavy Storm Duster: `upTo`, 1 or 2 targets).
+MULTI_NOUN = r"(cards|monsters|Spells/Traps)"
+DESTROY_MULTI = (r"(?:(?:Discard (\d+) cards?|Tribute (\d+) (.+?)), then t|T)arget (?:1 " + FIELD_WHAT + r" and 1 " +
+                 FIELD_WHAT + r"|(up to )?(2) " + MULTI_NOUN + r" on the field); destroy them\.")
+
+
+def destroy_multi(m: re.Match) -> tuple[str, str | None]:
+    """The `Effect.destroyCards` and the `Cost` of a spell or trap matched with DESTROY_MULTI."""
+    cost = f".discard {m[1]}" if m[1] else spell_tribute(m[2], m[3]) if m[2] else None
+    if m[5]:
+        fs = [field_filter(m[4], m[5], m[6]), field_filter(m[7], m[8], m[9])]
+    else:
+        noun = {"cards": "card", "monsters": "monster", "Spells/Traps": "Spell/Trap"}[m[12]]
+        fs = [field_filter(None, noun, "on the field")] * int(m[11])
+    return f".destroyCards [{', '.join(fs)}]" + (" true" if m[10] else ""), cost
+
+
+SPELL_TEMPLATES += [(DESTROY_MULTI, destroy_multi)]
+TRAP_TEMPLATES += [(DESTROY_MULTI, lambda m: (".free",) + destroy_multi(m))]
+
 # "target 1 ... on the field / your opponent controls / you control; return it to the hand" (`Effect.bounce`, the same
 # `FieldFilter` as `destroy_target`): Compulsory Evacuation Device ("1 monster on the field"). Returning a face-up
 # Spell/Trap to the hand grows the budget by 30 (see YuGiOh/TurnBound.lean), so a card that can target one must have a

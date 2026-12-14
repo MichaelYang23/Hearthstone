@@ -370,6 +370,7 @@ class Run:
         self.position_asked = False           # whether ygopro asked for a position (check_illegal)
         self.checking_illegal = False         # answering for an action the Lean side forbids (check_illegal)
         self.cost_refused: str | None = None  # why ygopro cannot take the cost that action names (check_illegal)
+        self.partial_target = False  # check_illegal answered a target question with only some of the targets
         self.chain_targets: dict[int, str] = {}   # Spell/Trap Cards the links on the Lean chain target (id -> name)
         self.on_chain: str | None = None      # one of them that was then activated on the chain itself
         self.picking = False                  # in the middle of an iterated selection
@@ -611,6 +612,14 @@ class Run:
                 self.chose_at = self.step_no
             if not intent["refs"]:
                 self.plan.remove(intent)
+            if self.checking_illegal and intent["what"] == "target" and n == "SELECT_CARD" and len(picks) < q["min"]:
+                # fewer targets than ygopro takes (Icarus Attack takes exactly 2): ygopro cannot take this choice
+                self.cost_refused = (f"ygopro wants at least {q['min']} targets from "
+                                     f"{[self.ctx.name(c['code']) for c in offered]}, the Lean action names "
+                                     f"{len(picks) + len(intent['refs'])}")
+                return False
+            if self.checking_illegal and intent["what"] == "target" and intent["refs"]:
+                self.partial_target = True
             if n in ("SELECT_CARD", "SELECT_TRIBUTE") and len(picks) < q["min"]:
                 self.note("selection", f"{intent['what']}: ygopro wants at least {q['min']} cards from "
                           f"{[self.ctx.name(c['code']) for c in offered]}, the Lean action chose "
@@ -824,6 +833,17 @@ class Run:
         if k == "refill":
             return ([("code", self.ctx.code(grave_after[side][i]), p, GRAVE) for i in t["gy"]] +
                     [("code", self.ctx.code(s[side]["extraUp"][i]), p, EXTRA) for i in t["ups"]]), "choice"
+        if k == "cards":
+            # several cards on the field (`Effect.destroyCards`); `make_plan` names them by their ids when it can
+            refs = []
+            for x in t["spots"]:
+                if x["monster"]:
+                    refs.append(self.monster_ref(x["side"], x["idx"], s))
+                else:
+                    c = s[x["side"]]["spellTraps"][x["idx"]]
+                    at = self.seq_of(c["id"])
+                    refs.append(("at",) + at if at else ("code", self.ctx.code(c["name"]), SIDE[x["side"]], SZONE))
+            return refs, "target"
         if k == "discard":
             # Graceful Charity: the numbers are of the hand after drawing (the drawn cards come last); ygopro draws
             # first and then asks which cards to discard. The resolving link says how many cards it draws.
@@ -902,6 +922,16 @@ class Run:
                 at = self.seq_of(a["targetId"])
                 zone = MZONE if t["kind"] == "monster" else SZONE
                 refs = [("at",) + at if at else ("code", self.ctx.code(a["targetName"]), SIDE[t["side"]], zone)]
+            if t["kind"] == "cards" and a.get("targetIds") is not None:
+                # the numbers are of the field when the targets are chosen (after a Tribute cost), so the Lean side
+                # names the cards (in the order they are chosen)
+                refs = []
+                for x, cid, nm in zip(t["spots"], a["targetIds"], a["targetNames"]):
+                    at = self.seq_of(cid)
+                    refs.append(("at",) + at if at else
+                                ("code", self.ctx.code(nm), SIDE[x["side"]], MZONE if x["monster"] else SZONE))
+                    if not x["monster"]:
+                        self.chain_targets[cid] = nm
             self.plan.append({"what": what, "refs": refs})
             if t["kind"] == "spellTrap":
                 c = s[t["side"]]["spellTraps"][t["idx"]]
@@ -1256,15 +1286,21 @@ class Run:
         p = SIDE[self.s["actor"]]
         if a["kind"] == "pass" and not (q and q.get("player") == p and q["name"] in ("SELECT_CHAIN", "SELECT_EFFECTYN")):
             return "illegal in Lean, inconclusive in ygopro (no question to pass on)"
+        same = next((b for b in self.s["legal"] if reordered(a, b)), None)
+        if same:
+            # the model lists each set of targets once (equal conditions in increasing order, `ascSame`); ygopro
+            # takes the targets as a set
+            return f"illegal on both sides (the same targets as {one_line(same['repr'])}, in another order)"
         start = len(self.duel.log)
         claimed = len(self.claimed)
         self.position_asked = False
-        self.checking_illegal, self.cost_refused = True, None
+        self.checking_illegal, self.cost_refused, self.partial_target = True, None, False
         try:
             self.apply(a)
             self.advance()
         except Desync as e:
-            return f"illegal on both sides ({e})"
+            # a long Lean action (several targets) prints over several lines
+            return f"illegal on both sides ({one_line(str(e))})"
         except (IndexError, KeyError):
             return "illegal on both sides (the action names a card that is not there)"
         finally:
@@ -1273,6 +1309,9 @@ class Run:
             return f"illegal on both sides ({self.cost_refused})"
         if any(i["refs"] for i in self.plan) and self.q and self.q["name"] in SELECTIONS:
             return "illegal on both sides (ygopro does not offer the card the Lean action names)"
+        if self.partial_target and any(i["what"] == "target" and i["refs"] for i in self.plan):
+            # several targets in one selection (Twin Twisters): ygopro took the ones it offers, never the rest
+            return "illegal on both sides (ygopro does not offer every card the Lean action names as a target)"
         if len(self.claimed) > claimed and any(i["what"] == "target" and i["refs"] for i in self.plan):
             # ygopro has activated the card and never asked for the target: a trigger whose script returns true for
             # chk==0 (Shadow Tamer) activates with no target when nothing qualifies, which the model does not do
@@ -1324,6 +1363,20 @@ class Run:
 
 
 # ---------------------------------------------------------------------------------------------------------------
+
+def reordered(a: dict, b: dict) -> bool:
+    """Are `a` and `b` the same activation with the same several targets (`Target.cards`) in another order?"""
+    ta, tb = a.get("target"), b.get("target")
+    if not (isinstance(ta, dict) and isinstance(tb, dict) and ta.get("kind") == tb.get("kind") == "cards"):
+        return False
+    spots = lambda t: sorted((x["side"], x["monster"], x["idx"]) for x in t["spots"])
+    keys = ("kind", "idx", "discard")
+    return ta["spots"] != tb["spots"] and spots(ta) == spots(tb) and all(a.get(k) == b.get(k) for k in keys)
+
+
+def one_line(s: str) -> str:
+    return " ".join(s.split())
+
 
 def run_line(ctx: Context, i: int, name: str, verbose: bool) -> tuple[list[Finding], str]:
     state, line = ctx.lean.load(i)
