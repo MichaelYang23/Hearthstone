@@ -760,6 +760,11 @@ inductive Effect where
   （`State.choiceRef`；ygopro：`GetMaxGroup`，`tg:GetCount()>1` 时 `tg:Select(tp,1,1,nil)`），没有候选的话什么都不做。
   比较的是结算时的攻击力（守备力，`State.atkOf`、`State.defOf`）。槌击、万能地雷 阔剑式、地碎、地割 -/
   | destroyTop (t : Top)
+  /-- 从自己卡组把满足 `f` 的 1 张卡送去墓地（不取对象）。卡组里有满足 `f` 的卡才能发动；结算时从卡组选 1 张
+  （`State.choiceRef`；ygopro：`SelectMatchingCard(tp,…,LOCATION_DECK,0,1,1,nil)`、`SendtoGrave(g,REASON_EFFECT)`），
+  没有的话什么都不做。卡组的卡计入预算、墓地的卡不计入，所以预算只会变少。
+  愚蠢的埋葬（怪兽）、终末之骑士（召唤·反转召唤·特殊召唤成功时，暗属性怪兽）、沙尘之骑士（反转，地属性怪兽） -/
+  | dump (f : CardFilter)
   deriving Repr, DecidableEq
 
 /-- 结算时不会让局面「变大」的效果（见 `TurnBound.lean`）：除了把怪兽变回里侧表示（月之书：反转效果又能诱发了）、
@@ -865,6 +870,8 @@ inductive TrigEffect where
   /-- 破坏这次战斗的攻击对象（结算时它还在、表示形式在 `pos` 里、满足 `f` 的话；`Effect.destroyFoe`）。
   一刀两断侍、刷拉拉骑士（守备表示） -/
   | destroyFoe (pos : List Position) (f : MonsterFilter)
+  /-- 从自己卡组把满足 `f` 的 1 张卡送去墓地（`Effect.dump`）。终末之骑士、沙尘之骑士 -/
+  | dump (f : CardFilter)
   deriving Repr, DecidableEq
 
 def TrigEffect.toEffect : TrigEffect → Effect
@@ -887,6 +894,7 @@ def TrigEffect.toEffect : TrigEffect → Effect
   | .reborn f d n => .reborn true f d n
   | .destroyMonsters a b f => .destroyMonsters a b f
   | .destroyFoe p f => .destroyFoe p f
+  | .dump f => .dump f
 
 /-- 结算时不会让局面「变大」的诱发效果（和 `Effect.safe` 一样）：除了可以从墓地特殊召唤的、以墓地的怪兽为对象
 加入手卡或者特殊召唤的以外都是。

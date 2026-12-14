@@ -2,7 +2,7 @@
 
 **由 `scripts/import_yugioh.py generate` 生成，请不要手动修改。**
 
-数据日期 2026-12-05。`YuGiOh/RealCards.lean` 收录了 1296 张卡，占全部 14470 张卡（同一张卡的不同密码算一张）的 9.0%。只收录模型能**精确**表示的卡：判断标准是英文效果文本，而不是人工挑选。
+数据日期 2026-12-05。`YuGiOh/RealCards.lean` 收录了 1304 张卡，占全部 14470 张卡（同一张卡的不同密码算一张）的 9.0%。只收录模型能**精确**表示的卡：判断标准是英文效果文本，而不是人工挑选。
 
 ## 收录的卡
 
@@ -10,9 +10,9 @@
 |---|---|---|---|
 | 通常怪兽 | 691 | 706 | 灵摆怪兽只收录没有灵摆效果的（刻度、发动到灵摆区和灵摆召唤建模了，灵摆效果还没有） |
 | 仪式怪兽 | 15 | 161 | 没有效果的：效果文本只是「可以用……仪式召唤」「只能用仪式魔法卡……仪式召唤」这样的提示 |
-| 效果怪兽 | 270 | 6353 | 效果文本的每一句都是贯穿 / 直接攻击 / 两次攻击 / 按张数上升攻击力 / 给场上的怪兽加减攻击力 / 不会被战斗破坏 / 不受战斗伤害 / 召唤规则的特殊召唤的固定写法，或者整段符合一个手坑、从手卡发动的起动效果、诱发效果、起动效果、诱发即时效果的模板（也可以是贯穿 / 直接攻击加上一个诱发效果） |
+| 效果怪兽 | 276 | 6353 | 效果文本的每一句都是贯穿 / 直接攻击 / 两次攻击 / 按张数上升攻击力 / 给场上的怪兽加减攻击力 / 不会被战斗破坏 / 不受战斗伤害 / 召唤规则的特殊召唤的固定写法，或者整段符合一个手坑、从手卡发动的起动效果、诱发效果、起动效果、诱发即时效果的模板（也可以是贯穿 / 直接攻击加上一个诱发效果） |
 | 额外卡组的怪兽 | 76 | 2224 | 不含灵摆怪兽；第一行的素材符合一个模板（融合：卡名、系列、种族、属性、攻击力 / 守备力的上限、通常怪兽；同调：1 只调整 + 1 只（以上）调整以外的怪兽；超量：同样等级的怪兽 n 只（以上）；连接：怪兽 n 只（以上）），其余的部分和效果怪兽的条件一样 |
-| 魔法卡 | 174 | 2921 | 通常、速攻、永续、装备、场地、仪式魔法：效果文本整段符合一个模板（仪式魔法：仪式召唤收录了的仪式怪兽，或者某个属性的任意仪式怪兽） |
+| 魔法卡 | 176 | 2921 | 通常、速攻、永续、装备、场地、仪式魔法：效果文本整段符合一个模板（仪式魔法：仪式召唤收录了的仪式怪兽，或者某个属性的任意仪式怪兽） |
 | 陷阱卡 | 70 | 2105 | 通常、反击、永续陷阱：效果文本整段符合一个模板 |
 
 ### 仪式怪兽
@@ -144,6 +144,7 @@
 |---|---|---|---|---|---|---|---|---|
 | 死之四星瓢虫 | 4-Starred Ladybug of Doom | 3 | 800 / 1200 | 反转 | `.destroyMonsters false true { minLevel := 4, maxLevel := 4 }` |  |  |  |
 | 热辣辣弓手 | Achacha Archer | 3 | 1200 / 600 | 通常召唤、反转召唤成功时 | `.damage 500 0` |  |  |  |
+| 终末之骑士 | Armageddon Knight | 4 | 1400 / 1200 | 召唤·反转召唤·特殊召唤成功时 | `.dump { attrs := [.dark] }` | 是 |  | 是 |
 | 武器召唤师 | Arsenal Summoner | 4 | 1600 / 1600 | 反转 | `.search { series := some "Guardian", sort := .any, except := ["精灵剑士", "守城的翼龙", "翼龙", "冥界的番人", "可靠的守护者"] } false` |  |  |  |
 | 子狸 当当 | Baby Raccoon Tantan | 2 | 0 / 800 | 反转 | `.summonCard .deck { races := [.beast], minLevel := 2, maxLevel := 2, except := ["子狸 当当"] } none` |  |  |  |
 | 燃烧拳击手 击后脑勺拳手 | Battlin' Boxer Rabbit Puncher | 3 | 800 / 1000 | 攻击怪兽的伤害步骤开始时，攻击对象是守备表示的怪兽 | `.destroyFoe [.defense, .faceDown] { faceDown := true }` |  |  |  |
@@ -163,6 +164,7 @@
 | 起重鹤 | Crane Crane | 3 | 300 / 900 | 通常召唤成功时 | `.reborn { minLevel := 3, maxLevel := 3 } false true` | 是 | 按卡名 | 是 |
 | 死亡兔 | Creepy Coney | 3 | 1000 / 1900 | 反转 | `.tally 1000 { f := some { normal := true }, mine := true, faceUp := true, noTokens := true, need := false }` |  |  |  |
 | 壁虱宝宝 | Danipon | 2 | 600 / 600 | 被战斗破坏送去墓地时 | `.search { races := [.insect], maxDef := some 1000 } false` | 是 |  | 是 |
+| 堕天使 乌科巴克 | Darklord Ukoback | 3 | 700 / 1000 | 通常召唤、特殊召唤成功时 | `.dump { series := some "Darklord", sort := .any }` | 是 | 按卡名 |  |
 | 破晓者 | Daybreaker | 4 | 1700 / 0 | 特殊召唤成功时 | `.summonCard .hand { name := some "破晓者" } none` | 是 |  | 是 |
 | 深海歌后 | Deep Sea Diva | 2 | 200 / 400 | 通常召唤成功时 | `.summonCard .deck { races := [.seaSerpent], maxLevel := 3 } none` | 是 |  | 是 |
 | 死亡树熊 | Des Koala | 3 | 1100 / 1800 | 反转 | `.tally 400 { oppHand := true, need := false }` |  |  |  |
@@ -171,6 +173,8 @@
 | 魔犬 八鬼犬 | Doomdog Octhros | 3 | 800 / 800 | 从场上送去墓地时 | `.search { races := [.fiend], minLevel := 8, maxLevel := 8 } false` |  | 按卡名 |  |
 | 网络小龙 | Draconnet | 3 | 1400 / 1200 | 通常召唤成功时 | `.summonCard .handOrDeck { maxLevel := 2, normal := true } (some .defense)` | 是 |  | 是 |
 | 龙骑手 | Dragon Manipulator | 3 | 700 / 800 | 反转 | `.control { races := [.dragon] }` |  |  |  |
+| 龙骑兵团-军事官 | Dragunity Tribus | 1 | 500 / 300 | 通常召唤、特殊召唤成功时 | `.dump { races := [.dragon], maxLevel := 3 }` | 是 |  | 是 |
+| 沙尘之骑士 | Dust Knight | 4 | 1400 / 1200 | 反转 | `.dump { attrs := [.earth] }` |  |  |  |
 | 电蛇 | Electric Snake | 3 | 800 / 900 | 被对方的效果从手卡丢弃去墓地时 | `.draw 2` |  |  |  |
 | 进化虫·半甲齿龟 | Evoltile Odonto | 2 | 500 / 1200 | 通常召唤成功时 | `.summonCard .hand { series := some "Evolsaur" } none` | 是 |  | 是 |
 | 进化虫·西洛仙蜥 | Evoltile Westlo | 3 | 700 / 1900 | 反转 | `.summonCard .deck { series := some "Evolsaur" } none` |  |  |  |
@@ -185,6 +189,7 @@
 | 次世代搜索员 | Genex Searcher | 4 | 1600 / 400 | 被战斗破坏送去墓地时 | `.summonCard .deck { series := some "Genex", maxAtk := some 1500 } (some .attack)` | 是 |  | 是 |
 | 巨大老鼠 | Giant Rat | 4 | 1400 / 1450 | 被战斗破坏送去墓地时 | `.summonCard .deck { attrs := [.earth], maxAtk := some 1500 } (some .attack)` | 是 |  | 是 |
 | 机关傀儡-小矮蛋 | Gimmick Puppet Humpty Dumpty | 4 | 0 / 100 | 通常召唤、特殊召唤成功时 | `.summonCard .hand { series := some "Gimmick Puppet" } none` | 是 | 按卡名 | 是 |
+| 机关傀儡-剪刀臂 | Gimmick Puppet Scissor Arms | 4 | 1200 / 600 | 通常召唤成功时 | `.dump { series := some "Gimmick Puppet" }` | 是 |  | 是 |
 | 遗式深渊鲛 | Gishki Abyss | 2 | 800 / 500 | 召唤·反转召唤·特殊召唤成功时 | `.search { series := some "Gishki", maxDef := some 1000, except := ["遗式深渊鲛"] } false` | 是 |  | 是 |
 | 遗式术师·艾莉娅儿 | Gishki Ariel | 4 | 1000 / 1800 | 反转 | `.search { series := some "Gishki" } false` | 是 |  |  |
 | 遗式兽 | Gishki Beast | 4 | 1500 / 1300 | 通常召唤成功时 | `.reborn { series := some "Gishki", maxLevel := 4 } true` | 是 |  | 是 |
@@ -249,6 +254,7 @@
 | 一刀两断侍 | Sasuke Samurai | 2 | 500 / 800 | 攻击怪兽的伤害步骤开始时，攻击对象是里侧守备表示的怪兽 | `.destroyFoe [.attack, .defense, .faceDown] { faceDown := true }` |  |  |  |
 | 星因士 左旗一 | Satellarknight Alsahm | 4 | 1400 / 1800 | 召唤·反转召唤·特殊召唤成功时 | `.damage 1000 0` | 是 | 按卡名 |  |
 | 星因士 天津四 | Satellarknight Deneb | 4 | 1500 / 1000 | 召唤·反转召唤·特殊召唤成功时 | `.search { series := some "tellarknight", except := ["星因士 天津四"] } false` | 是 | 按卡名 |  |
+| 星因士 天市右垣七 | Satellarknight Unukalhai | 4 | 1800 / 1000 | 召唤·反转召唤·特殊召唤成功时 | `.dump { series := some "tellarknight", sort := .any, except := ["星因士 天市右垣七"] }` | 是 | 按卡名 |  |
 | 星因士 织女一 | Satellarknight Vega | 4 | 1200 / 1600 | 召唤·反转召唤·特殊召唤成功时 | `.summonCard .hand { series := some "tellarknight", except := ["星因士 织女一"] } none` | 是 | 按卡名 |  |
 | 恶魔驯服者 | Shadow Tamer | 3 | 800 / 700 | 反转 | `.control { races := [.fiend] }` |  |  |  |
 | 紫炎的足轻 | Shien's Footsoldier | 2 | 700 / 300 | 被战斗破坏送去墓地时 | `.summonCard .deck { series := some "Six Samurai", maxLevel := 3 } none` | 是 |  | 是 |
@@ -493,6 +499,8 @@
 | 地割 | Fissure | 通常魔法 | `.destroyTop { low := true }` |  |  |  |  |  |
 | 瞬间融合 | Flash Fusion | 速攻魔法 | `.fusion {} false` |  |  |  |  |  |
 | 随风翼 | Follow Wind | 装备魔法 | `.attach { races := [.wingedBeast] }` |  | `.stats {} 300 0 300 0` |  |  |  |
+| 愚蠢的埋葬 | Foolish Burial | 通常魔法 | `.dump {}` |  |  |  |  |  |
+| 愚蠢的副葬 | Foolish Burial Goods | 通常魔法 | `.dump { sort := .spellTrap }` |  |  | 是 |  |  |
 | 禁忌的圣杯 | Forbidden Chalice | 速攻魔法 | `.pump { n := 400, negate := true }` |  |  |  |  |  |
 | 森 | Forest | 场地魔法 | `.nothing` |  | `.stats { races := [.insect, .beast, .plant, .beastWarrior] } 200 0 200 0` |  |  |  |
 | 要塞鲸的誓言 | Fortress Whale's Oath | 仪式魔法 | `.ritual { name := some "要塞鲸" } false` |  |  |  |  |  |
@@ -689,9 +697,9 @@
 
 | 缺少的机制 | 涉及的卡 |
 |---|---|
-| 其他通常魔法、速攻魔法、通常陷阱、反击陷阱的效果（召唤无效的其他写法、回到手卡、表示形式变更的其他写法、其他代价……） | 3033 张 |
+| 其他通常魔法、速攻魔法、通常陷阱、反击陷阱的效果（召唤无效的其他写法、回到手卡、表示形式变更的其他写法、其他代价……） | 3031 张 |
 | 留在场上的卡的其他持续效果（永续、装备、场地魔法，永续陷阱） | 1684 张 |
 | 额外卡组的怪兽的其他素材写法（「卡名不同的怪兽」「包含……的怪兽」「效果怪兽」……）、其他效果（召唤条件、取除超量素材之后的其他效果、看连接标记的效果……） | 2148 张 |
 | 有效果的仪式怪兽，其他仪式魔法（别的写法、仪式召唤收录不了的怪兽、解放墓地的怪兽……） | 211 张 |
 | 灵摆效果（灵摆区的卡的效果；没有灵摆效果的灵摆怪兽已经收录） | 388 张 |
-| 其他效果怪兽的效果（其他诱发效果、起动效果、诱发即时效果、永续效果……） | 6080 张 |
+| 其他效果怪兽的效果（其他诱发效果、起动效果、诱发即时效果、永续效果……） | 6074 张 |

@@ -6854,4 +6854,136 @@ theorem puzzle174_rules :
       .choose (some (.monster .mine 1))]).map (fun t => (t.me.monsters.map (·.name), t.battle.isSome)) =
       some (["蓝宝石龙"], false) := by decide
 
+/-! # 第五十三部分：从卡组送去墓地
+
+「从卡组把 1 只怪兽送去墓地」（`Effect.dump`、`TrigEffect.dump`）：不取对象，卡组里有满足条件的卡才能发动
+（ygopro 脚本 `target` 里的 `IsExistingMatchingCard(…,tp,LOCATION_DECK,0,1,nil)`），结算时才从卡组选
+（`SelectMatchingCard`），送去墓地（`SendtoGrave(g,REASON_EFFECT)`）。
+
+* 愚蠢的埋葬：怪兽；愚蠢的副葬：魔法·陷阱卡（这个卡名的卡 1 回合只能发动 1 张）；
+* 终末之骑士：召唤·反转召唤·特殊召唤成功时可以发动，暗属性怪兽；龙骑兵团-军事官：通常召唤·特殊召唤成功时，
+  3 星以下的龙族怪兽；机关傀儡-剪刀臂：通常召唤成功时，「机关傀儡」怪兽；
+  堕天使 乌科巴克、星因士 天市右垣七：「1 回合只能使用 1 次」；
+* 沙尘之骑士：反转时必发，地属性怪兽。 -/
+
+/-! ## 残局 175：愚蠢的埋葬
+
+手卡是愚蠢的埋葬和死者苏生，卡组是强欲之壶、黑魔术师（2500 攻）和青眼白龙（3000 攻）。对手场上没有卡。
+
+愚蠢的埋葬把青眼白龙送去墓地，死者苏生把它特殊召唤，直接攻击：3000。送黑魔术师的话只有 2500。 -/
+
+def puzzle175 (lp : Nat) : State :=
+  State.setup { hand := [foolishBurial, monsterReborn], deck := [potOfGreed, darkMagician, blueEyesWhiteDragon] }
+    { lp }
+
+/-- 愚蠢的埋葬选卡组的青眼白龙，死者苏生特殊召唤它，直接攻击 -/
+theorem puzzle175_line :
+    (puzzle175 3000).isLethal [.activate 0 none, .pass, .pass, .choose (some (.deck 2 false)),
+      .activate 0 (some (.grave .mine 0)), .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass,
+      .pass, .pass] = true := by decide
+
+theorem puzzle175_wins : (puzzle175 3000).Wins := by decide +kernel
+
+theorem puzzle175_lp3001 : ¬ (puzzle175 3001).Wins := by decide +kernel
+
+/-- 结算到愚蠢的埋葬时停下来，由自己选（不能不选），只能选卡组的怪兽：强欲之壶选不到。
+选的卡从卡组送去墓地，放在愚蠢的埋葬前面（愚蠢的埋葬结算完才送去墓地）。卡组里没有怪兽的话不能发动。
+愚蠢的副葬选魔法·陷阱卡（黑魔术师选不到），发动之后这回合不能再发动同名卡 -/
+theorem puzzle175_rules :
+    ((puzzle175 8000).run [.activate 0 none, .pass, .pass]).map
+      (fun s => (s.resolving.isSome, s.actor, (s.step (.choose none)).isSome,
+        (s.step (.choose (some (.deck 0 false)))).isSome, (s.step (.choose (some (.deck 1 false)))).isSome,
+        (s.step (.choose (some (.deck 1 true)))).isSome)) =
+      some (true, .mine, false, false, true, false) ∧
+    ((puzzle175 8000).run [.activate 0 none, .pass, .pass, .choose (some (.deck 1 false))]).map
+      (fun s => (s.me.deck.map (·.name), s.me.grave.map (·.name), s.me.hand.map (·.name))) =
+      some (["强欲之壶", "青眼白龙"], ["黑魔术师", "愚蠢的埋葬"], ["死者苏生"]) ∧
+    ((State.setup { hand := [foolishBurial], deck := [potOfGreed] } {}).step (.activate 0 none)).isSome = false ∧
+    ((State.setup { hand := [foolishBurialGoods], deck := [darkMagician, potOfGreed] } {}).run
+      [.activate 0 none, .pass, .pass]).map
+      (fun s => ((s.step (.choose (some (.deck 0 false)))).isSome, (s.step (.choose (some (.deck 1 false)))).isSome)) =
+      some (false, true) ∧
+    ((State.setup { hand := [foolishBurialGoods], deck := [darkMagician, potOfGreed] } {}).run
+      [.activate 0 none, .pass, .pass, .choose (some (.deck 1 false))]).map
+      (fun s => (s.me.grave.map (·.name), s.me.locked)) = some (["强欲之壶", "愚蠢的副葬"], ["愚蠢的副葬"]) := by
+  decide
+
+/-! ## 残局 176：终末之骑士
+
+手卡是终末之骑士（1400 攻）和死者苏生，卡组是青眼白龙（光属性）、栗子球和黑魔术师（都是暗属性）。对手场上没有卡。
+
+通常召唤终末之骑士，诱发效果把黑魔术师送去墓地，死者苏生特殊召唤它，两只怪兽直接攻击：1400 + 2500 = 3900。
+青眼白龙不是暗属性，选不到。 -/
+
+def puzzle176 (lp : Nat) : State :=
+  State.setup { hand := [armageddonKnight, monsterReborn], deck := [blueEyesWhiteDragon, kuriboh, darkMagician] }
+    { lp }
+
+/-- 通常召唤终末之骑士，发动诱发效果，选黑魔术师；死者苏生特殊召唤黑魔术师，两只直接攻击 -/
+theorem puzzle176_line :
+    (puzzle176 3900).isLethal [.summon 0 [], .trigger 0 none, .pass, .pass, .choose (some (.deck 2 false)),
+      .activate 0 (some (.grave .mine 0)), .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass,
+      .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle176_wins : (puzzle176 3900).Wins := by decide +kernel
+
+theorem puzzle176_lp3901 : ¬ (puzzle176 3901).Wins := by decide +kernel
+
+/-- 终末之骑士的效果是选发效果（可以不发动），结算时只能选暗属性怪兽（青眼白龙选不到）；卡组里没有暗属性怪兽的话
+不能发动。机关傀儡-剪刀臂只在通常召唤成功时诱发：用死者苏生特殊召唤的话没有要处理的效果。
+龙骑兵团-军事官特殊召唤成功时也诱发，只能选 3 星以下的龙族怪兽（青眼白龙 8 星，选不到；宝贝龙 3 星） -/
+theorem puzzle176_rules :
+    ((puzzle176 8000).run [.summon 0 []]).map
+      (fun s => (s.pending.length, (s.step .pass).isSome, (s.step (.trigger 0 none)).isSome)) = some (1, true, true) ∧
+    ((puzzle176 8000).run [.summon 0 [], .trigger 0 none, .pass, .pass]).map
+      (fun s => (s.resolving.isSome, (s.step (.choose (some (.deck 0 false)))).isSome,
+        (s.step (.choose (some (.deck 1 false)))).isSome)) = some (true, false, true) ∧
+    ((State.setup { hand := [armageddonKnight], deck := [blueEyesWhiteDragon] } {}).run [.summon 0 []]).map
+      (fun s => (s.step (.trigger 0 none)).isSome) = some false ∧
+    ((State.setup
+        { hand := [monsterReborn], grave := [gimmickPuppetScissorArms], deck := [gimmickPuppetHumptyDumpty] } {}).run
+      [.activate 0 (some (.grave .mine 0)), .pass, .pass]).map
+      (fun s => (s.pending.length, s.me.monsters.map (·.name))) = some (0, ["机关傀儡-剪刀臂"]) ∧
+    ((State.setup { hand := [gimmickPuppetScissorArms], deck := [gimmickPuppetHumptyDumpty] } {}).run
+      [.summon 0 []]).map (fun s => (s.step (.trigger 0 none)).isSome) = some true ∧
+    ((State.setup { hand := [monsterReborn], grave := [dragunityTribus], deck := [blueEyesWhiteDragon, babyDragon] }
+      {}).run [.activate 0 (some (.grave .mine 0)), .pass, .pass, .trigger 0 none, .pass, .pass]).map
+      (fun s => (s.resolving.isSome, (s.step (.choose (some (.deck 0 false)))).isSome,
+        (s.step (.choose (some (.deck 1 false)))).isSome)) = some (true, false, true) := by decide
+
+/-! ## 残局 177：沙尘之骑士
+
+自己场上里侧守备表示的沙尘之骑士（1400 攻），手卡是死者苏生，卡组是黑魔术师（暗属性）、岩石巨兵（地属性，1300 攻）
+和暗黑骑士 盖亚（地属性，2300 攻）。对手场上没有卡。
+
+反转召唤沙尘之骑士，反转效果（必发）把暗黑骑士 盖亚送去墓地，死者苏生特殊召唤它，两只怪兽直接攻击：
+1400 + 2300 = 3700。黑魔术师不是地属性，选不到。 -/
+
+def puzzle177 (lp : Nat) : State :=
+  State.setup
+    { monsters := [dustKnight.toMonster .faceDown], hand := [monsterReborn],
+      deck := [darkMagician, giantSoldierOfStone, gaiaTheFierceKnight] }
+    { lp }
+
+/-- 反转召唤沙尘之骑士，反转效果选暗黑骑士 盖亚；死者苏生特殊召唤它，两只直接攻击 -/
+theorem puzzle177_line :
+    (puzzle177 3700).isLethal [.changePosition 0, .trigger 0 none, .pass, .pass, .choose (some (.deck 2 false)),
+      .activate 0 (some (.grave .mine 0)), .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass,
+      .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle177_wins : (puzzle177 3700).Wins := by decide +kernel
+
+theorem puzzle177_lp3701 : ¬ (puzzle177 3701).Wins := by decide +kernel
+
+/-- 反转效果是必发效果（不能不发动），结算时必须选（不能不选），只能选地属性怪兽（黑魔术师选不到）。
+卡组里没有地属性怪兽的话模型里不发动（ygopro 的脚本不检查，照样发动、什么都不送：见 `scripts/difftest/README.md`） -/
+theorem puzzle177_rules :
+    (puzzle177 8000).run [.changePosition 0, .pass] = none ∧
+    ((puzzle177 8000).run [.changePosition 0, .trigger 0 none, .pass, .pass]).map
+      (fun s => (s.resolving.isSome, (s.step (.choose none)).isSome, (s.step (.choose (some (.deck 0 false)))).isSome,
+        (s.step (.choose (some (.deck 1 false)))).isSome)) = some (true, false, false, true) ∧
+    ((State.setup { monsters := [dustKnight.toMonster .faceDown], deck := [darkMagician] } {}).run
+      [.changePosition 0]).map (fun s => ((s.step (.trigger 0 none)).isSome, (s.step .pass).isSome)) =
+      some (false, true) := by decide
+
 end YuGiOh.Puzzles

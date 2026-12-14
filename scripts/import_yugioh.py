@@ -902,6 +902,14 @@ SPELL_TEMPLATES += [
                 f"{search_filter(m[4], m[5], **({'minLevel' if m[3] == 'higher' else 'maxLevel': m[2]} if m[2] else {}))}"
                 " none", f".payLP {m[1]}" if m[1] else None)),
 ]
+# "Send 1 monster from your Deck to the GY." (`Effect.dump`): the card is chosen at resolution. The scripts need a
+# matching card in the Deck to activate (`IsExistingMatchingCard(...,tp,LOCATION_DECK,0,1,nil)`), choose it with
+# `SelectMatchingCard` when the effect resolves and send it with `SendtoGrave(g,REASON_EFFECT)`. Foolish Burial,
+# Foolish Burial Goods (a Spell/Trap; "You can only activate 1 ... per turn" is `Card.once`).
+SPELL_TEMPLATES += [
+    (rf"Send 1 {SPELL_LEVEL}{SEARCH_WHO} from your Deck to the (?:GY|Graveyard){EXCEPT}\.",
+     lambda m: f".dump {spell_filter(m)}"),
+]
 # "from your Deck or GY" (`Effect.search` with `fromGrave`, Emblem of Dragon Destroyer): the named monster in the
 # GY can be picked too. Only monster cards can be added from the GY (see `Effect.search` in YuGiOh/Basic.lean),
 # which a card name of a monster ensures.
@@ -1232,7 +1240,7 @@ SPELL_TEMPLATES += [(HAND_COST, hand_cost_spell)]
 # with a target is left out: the model chooses targets after the cost is paid, and no such card is covered yet.
 TRIBUTE_COST = r"Tribute (\d+) (.+?)(?: you control)?[;.] (.+)"
 TRIBUTE_WHO = rf"(face-up )?(?:Level (\d+) or higher )?((?:{ATTR_RE} )?(?:{RACES_RE})?) ?monsters?"
-NO_TARGET = (".draw ", ".summonCard ", ".search ", ".gainLP ", ".tokens ")
+NO_TARGET = (".draw ", ".summonCard ", ".search ", ".dump ", ".gainLP ", ".tokens ")
 TRIBUTE_ATK = "Inflict damage to your opponent equal to that monster's original ATK."
 
 
@@ -1495,6 +1503,14 @@ MONSTER_TRIGGER_TEMPLATES = [
      lambda m: trig(".flip", ".search " + search_filter(m[3], m[4], **({'maxLevel': m[2]} if m[2] else {}),
                                                         **excepts(m)) + " false",
                     optional=m[1] == "You can add")),
+    # "FLIP: Send 1 EARTH monster from your Deck to the Graveyard." (`TrigEffect.dump`, chosen at resolution): Dust
+    # Knight (mandatory). Its script has no check (`if chk==0 then return true end`): with no EARTH monster in the Deck
+    # ygopro still activates it and sends nothing; the model does not activate it then (scripts/difftest/README.md).
+    (rf"FLIP: (You can send|Send) 1 (?:Level (\d+) or lower )?{SEARCH_WHO} from your Deck to the (?:GY|Graveyard)"
+     rf"{EXCEPT}\.",
+     lambda m: trig(".flip", ".dump " + search_filter(m[3], m[4], **({'maxLevel': m[2]} if m[2] else {}),
+                                                      **excepts(m)),
+                    optional=m[1] == "You can send")),
     (BATTLE_DESTROYED + rf"[Yy]ou can Special Summon 1 {MON_WHO}monster with (\d+) or less (ATK|DEF) "
      r"from your Deck(?:,? in (?:face-up )?(Attack|Defense) Position)?\.",
      lambda m: trig(".battleDestroyed",
@@ -1601,6 +1617,13 @@ MONSTER_TRIGGER_TEMPLATES = [
     (rf"When this card is Normal Summoned(?::|,) [Yy]ou can add 1 (?:Level (\d+) )?{SEARCH_WHO} from your "
      rf"Deck to your hand{EXCEPT}\.",
      lambda m: trig("(.summoned false)", f".search {search_filter(m[2], m[3], **level_is(m[1]), **excepts(m))} false",
+                    optional=True, can_miss=True)),
+    # "When this card is Normal Summoned: You can send 1 "Gimmick Puppet" monster from your Deck to the Graveyard."
+    # (`TrigEffect.dump`; EVENT_SUMMON_SUCCESS, a matching card in the Deck needed to activate, chosen at resolution).
+    (rf"When this card is Normal Summoned(?::|,) [Yy]ou can send 1 (?:Level (\d+) (or lower )?)?{SEARCH_WHO} from "
+     rf"your Deck to the (?:GY|Graveyard){EXCEPT}\.",
+     lambda m: trig("(.summoned false)",
+                    ".dump " + search_filter(m[3], m[4], **level_upto(m[1], m[2]), **excepts(m)),
                     optional=True, can_miss=True)),
     (rf"When this card is Normal Summoned: You can Special Summon 1 Level (\d+) or lower {MON_WHO}monster "
      rf"from your Deck{EXCEPT}\.",
@@ -1716,6 +1739,13 @@ MONSTER_TRIGGER_TEMPLATES += [
          m[5], m[6], **(stat_limit(m[7], m[8]) if m[7] else {}),
          **(({"maxLevel": m[3]} if m[4] else level_is(m[3])) if m[3] else {}), **excepts(m)) + " false",
          optional=True, can_miss=when_can_miss(m))),
+    # Sending a card from the Deck to the GY (`TrigEffect.dump`): Armageddon Knight ("Summoned": Normal, Flip or Special
+    # Summoned, a DARK monster), Dragunity Tribus (a Level 3 or lower Dragon monster), Darklord Ukoback, Satellarknight
+    # Unukalhai; the scripts need a matching card in the Deck to activate and choose it at resolution.
+    (SUMMONED + rf"[Yy]ou can send 1 (?:Level (\d+) (or lower )?)?{SEARCH_WHO} from your Deck to the "
+     rf"(?:GY|Graveyard){EXCEPT}\.",
+     lambda m: trig(summoned(m), ".dump " + search_filter(m[5], m[6], **level_upto(m[3], m[4]), **excepts(m)),
+                    optional=True, can_miss=when_can_miss(m))),
     (SUMMONED + r'[Yy]ou can Special Summon 1 "([^"]+)" from your hand\.',
      lambda m: trig(summoned(m), f".summonCard .hand {name_filter(m[3])} none", optional=True,
                     can_miss=when_can_miss(m))),

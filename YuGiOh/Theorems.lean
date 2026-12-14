@@ -308,6 +308,11 @@ import YuGiOh.TurnBound
   （`State.canChoose_destroyTop`、`State.needsChoice_destroyTop`），只能选最高的其中 1 只（`State.choiceRef_destroyTop`），
   破坏选的那只（`State.resolve_destroyTop_chosen`）；只有 1 只的话直接破坏它，别的怪兽留在场上
   （`State.resolve_destroyTop`、`State.resolve_destroyTop_count`）。
+* **从卡组送去墓地**（愚蠢的埋葬、终末之骑士）：选的方式和从卡组检索一样（`State.choiceRef_dump`），
+  自己卡组里有满足条件的卡才能发动（`State.canChoose_dump`、`State.refFor_dump`），结算时卡组里还有的话停下来选
+  （`State.needsChoice_dump`）；选的卡离开卡组放在墓地的最后，手卡、怪兽、对方的卡都不变
+  （`State.resolve_dump`、`State.resolve_dump_count`、`State.resolve_dump_other`）。不取对象，结算时预算不增加
+  （`TrigEffect.dump_safe`、`State.dump_core`：卡组的卡计入预算，墓地的卡不计入）。
 -/
 
 namespace YuGiOh
@@ -897,6 +902,14 @@ theorem State.resolve_frame (s : State) (who : Side) (e : Effect) (r : Option Re
         · exact State.Frame.noteGrave (State.Frame.search (fun p => ⟨rfl, rfl, rfl⟩))
         · frame_tac
       · frame_tac
+  | dump f =>
+    rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨_ | _, c, d⟩ | ⟨fi, hs, fs, fdef, fz⟩ |
+      ⟨ri, rhs, rfs, rd⟩ |
+        ⟨gi, gc, gd⟩ <;>
+      simp only [State.resolve] <;> try frame_tac
+    split
+    · exact State.Frame.search (fun p => ⟨rfl, rfl, rfl⟩)
+    · frame_tac
   | recover f =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       try frame_tac
@@ -8537,5 +8550,100 @@ theorem State.resolve_destroyTop_chosen (s : State) (who : Side) (t : Top) (id :
 /-- 破坏最高的怪兽的效果结算时不会让局面「变大」，不取对象（发动时不选，相同的话结算时才选） -/
 theorem Effect.destroyTop_safe (t : Top) :
     (Effect.destroyTop t).safe = true ∧ (Effect.destroyTop t).targeted = false := ⟨rfl, rfl⟩
+
+/-! ## 从卡组送去墓地（愚蠢的埋葬、终末之骑士） -/
+
+/-- **送去墓地的卡和从卡组检索一样选**：只能选自己卡组里满足条件的卡（`.deck i false`，选的是那张卡本身），
+手卡、墓地、额外卡组的卡都选不到 -/
+theorem State.choiceRef_dump (s : State) (who : Side) (f : CardFilter) (lock : Bool) (t : Option Target) :
+    s.choiceRef who (.dump f) t = s.choiceRef who (.search f lock false) t := by
+  rcases t with _ | t
+  · rfl
+  · cases t <;> try rfl
+    all_goals (rename_i i d; cases d <;> rfl)
+
+/-- **能不能发动**：自己卡组里有满足条件的卡才有可以选的卡（ygopro：`IsExistingMatchingCard(…,tp,LOCATION_DECK,0,1,nil)`） -/
+theorem State.canChoose_dump (s : State) (who : Side) (f : CardFilter) :
+    s.canChoose who (.dump f) = (s.player who).deck.any f.matches := by
+  unfold State.canChoose State.choiceTargets
+  rw [List.any_append, show s.effectTargets who (.dump f) = [] from rfl, List.any_nil, Bool.or_false]
+  apply Bool.eq_iff_iff.2
+  rw [List.any_eq_true, List.any_eq_true]
+  constructor
+  · rintro ⟨x, -, hs⟩
+    cases x with
+    | deck i d =>
+      cases d with
+      | true => simp [State.choiceRef] at hs
+      | false =>
+        simp only [State.choiceRef] at hs
+        cases hc : (s.player who).deck[i]? with
+        | none => simp [hc] at hs
+        | some c =>
+          simp only [hc] at hs
+          refine ⟨c, List.mem_of_getElem? hc, ?_⟩
+          split at hs
+          · assumption
+          · simp at hs
+    | _ => simp [State.choiceRef] at hs
+  · rintro ⟨c, hc, hm⟩
+    obtain ⟨i, hi⟩ := List.mem_iff_getElem?.1 hc
+    refine ⟨.deck i false, ?_, ?_⟩
+    · simp [State.baseTargets, lt_length_of_getElem? hi]
+    · simp [State.choiceRef, hi, hm]
+
+/-- 发动（不取对象）：可以选的卡有的话才能发动 -/
+theorem State.refFor_dump (s : State) (who : Side) (f : CardFilter) :
+    s.refFor who (.dump f) none = if (s.player who).deck.any f.matches then some none else none := by
+  simp only [State.refFor, State.canChoose_dump]
+
+/-- 「这张卡的效果」的例外只动誓约，卡组不变 -/
+theorem State.lift_deck (s : State) (l : Link) (w : Side) : ((s.lift l).player w).deck = (s.player w).deck := by
+  unfold State.lift
+  split
+  · cases l.who <;> cases w <;> rfl
+  · rfl
+
+/-- **连锁结算停下来**：结算到送去墓地的一环时，决斗还没结束、这一环没有被无效、卡组里还有满足条件的卡的话
+停下来等发动的一方选；没有的话照常结算（什么都不做） -/
+theorem State.needsChoice_dump (s : State) (neg : List Nat) (pos : Nat) (l : Link) (f : CardFilter)
+    (he : l.effect = .dump f) :
+    s.needsChoice neg pos l = (!s.gameOver && !decide (pos ∈ neg) && (s.player l.who).deck.any f.matches) := by
+  simp only [State.needsChoice, he, State.canChoose_dump, State.lift_deck]
+
+/-- **结算**：选的卡离开卡组，放在自己墓地的最后；手卡、场上的怪兽不变 -/
+theorem State.resolve_dump (s : State) (who : Side) (f : CardFilter) (c : Card) (d : Bool)
+    (hc : (s.player who).deck.contains c = true) :
+    let p := (s.resolve who (.dump f) (some (.card true c d))).player who
+    p.deck = (s.player who).deck.erase c ∧ p.grave = (s.player who).grave ++ [c] ∧
+      p.hand = (s.player who).hand ∧ p.monsters = (s.player who).monsters := by
+  simp only [State.resolve, hc, ↓reduceIte]
+  cases who <;> simp [State.modifyPlayer, State.player]
+
+/-- 卡组少 1 张，墓地多 1 张 -/
+theorem State.resolve_dump_count (s : State) (who : Side) (f : CardFilter) (c : Card) (d : Bool)
+    (hc : (s.player who).deck.contains c = true) :
+    let p := (s.resolve who (.dump f) (some (.card true c d))).player who
+    p.deck.length + 1 = (s.player who).deck.length ∧ p.grave.length = (s.player who).grave.length + 1 := by
+  obtain ⟨h1, h2, -, -⟩ := State.resolve_dump s who f c d hc
+  refine ⟨?_, ?_⟩
+  · rw [h1]; exact length_erase_of_contains hc
+  · rw [h2]; simp
+
+/-- **对方的卡不受影响** -/
+theorem State.resolve_dump_other (s : State) (who : Side) (f : CardFilter) (r : Option Ref) :
+    (s.resolve who (.dump f) r).player who.other = s.player who.other := by
+  rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨_ | _, c, d⟩ | ⟨fi, hs, fs, fdef, fz⟩ |
+      ⟨ri, rhs, rfs, rd⟩ |
+      ⟨gi, gc, gd⟩ <;>
+    simp only [State.resolve]
+  split
+  · cases who <;> rfl
+  · rfl
+
+/-- 诱发效果、魔法卡都一样：不取对象，「安全」（结算时预算不增加，`State.dump_core`） -/
+theorem TrigEffect.dump_safe (f : CardFilter) :
+    (TrigEffect.dump f).safe = true ∧ (TrigEffect.dump f).toEffect = .dump f ∧
+      (Effect.dump f).safe = true ∧ (Effect.dump f).targeted = false := ⟨rfl, rfl, rfl, rfl⟩
 
 end YuGiOh

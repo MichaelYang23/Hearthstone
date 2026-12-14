@@ -624,6 +624,14 @@ theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option 
         · exact State.ZonesOk.noteGrave (State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h)
         · zones_tac
       · zones_tac
+  | dump f =>
+    rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨_ | _, c, d⟩ | ⟨fi, hs, fs, fdef, fz⟩ |
+      ⟨ri, rhs, rfs, rd⟩ |
+        ⟨gi, gc, gd⟩ <;>
+      simp only [State.resolve] <;> try zones_tac
+    split
+    · exact State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h
+    · zones_tac
   | recover f =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       try zones_tac

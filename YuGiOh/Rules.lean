@@ -921,6 +921,10 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
         { p with deck := p.deck.erase c, hand := p.hand ++ [c],
                  locked := if lock then p.locked ++ [c.name] else p.locked }
     else s
+  | .dump _, some (.card true c _) =>
+    if (s.player who).deck.contains c then
+      s.modifyPlayer who fun p => { p with deck := p.deck.erase c, grave := p.grave ++ [c] }
+    else s
   | .search _ lock g, some (.gy i c _) =>
     match (s.player who).grave[i]? with
     | some c' =>
@@ -1074,7 +1078,7 @@ def State.pickGrave (s : State) (who : Side) (f : CardFilter) (pos : Option Posi
     else none
   | none => none
 
-/-- 结算时选卡：`who` 的效果 `e`（检索、从卡组、手卡或墓地特殊召唤）选 `t` 合法吗；合法的话返回选的卡。
+/-- 结算时选卡：`who` 的效果 `e`（检索、送去墓地、从卡组、手卡或墓地特殊召唤）选 `t` 合法吗；合法的话返回选的卡。
 特殊召唤的效果写着的每一处都可以选：卡组的卡（`.deck`）、手卡的卡（`.hand`）、自己墓地的卡（`.gy`）；
 「从卡组或墓地」检索的效果还可以选自己墓地的怪兽卡（`.gy i false`）。
 破坏「攻击力最高的 1 只」（`Effect.destroyTop`）的话，最高的有 2 只以上时选其中 1 只场上的怪兽（`.monster`） -/
@@ -1084,6 +1088,10 @@ def State.choiceRef (s : State) (who : Side) : Effect → Option Target → Opti
     if src.fromHand then s.pickMonster who false f pos i d else none
   | .summonCard src f pos, some (.gy i d) => if src.fromGrave then s.pickGrave who f pos i d else none
   | .search f _ _, some (.deck i false) =>
+    match (s.player who).deck[i]? with
+    | some c => if f.matches c then some (.card true c false) else none
+    | none => none
+  | .dump f, some (.deck i false) =>
     match (s.player who).deck[i]? with
     | some c => if f.matches c then some (.card true c false) else none
     | none => none
@@ -1160,7 +1168,7 @@ def State.effectTargets (s : State) (who : Side) : Effect → List Target
 def State.choiceTargets (s : State) (who : Side) (e : Effect) : List Target :=
   s.baseTargets who ++ s.effectTargets who e
 
-/-- `who` 的效果 `e` 现在有可以选的卡吗（检索、从卡组、手卡或墓地特殊召唤、融合召唤、仪式召唤、
+/-- `who` 的效果 `e` 现在有可以选的卡吗（检索、从卡组送去墓地、从卡组、手卡或墓地特殊召唤、融合召唤、仪式召唤、
 金满之壶、天使的施舍、最高的有几只相同的 `Effect.destroyTop` 以外：没有） -/
 def State.canChoose (s : State) (who : Side) (e : Effect) : Bool :=
   (s.choiceTargets who e).any fun t => (s.choiceRef who e (some t)).isSome
@@ -1843,6 +1851,7 @@ def State.refFor (s : State) (who : Side) : Effect → Option Target → Option 
     | none => none
   | .summonCard src f pos, none => if s.canChoose who (.summonCard src f pos) then some none else none
   | .search f lock g, none => if s.canChoose who (.search f lock g) then some none else none
+  | .dump f, none => if s.canChoose who (.dump f) then some none else none
   | .zeroAttacker, none => s.attackerRef who
   | .destroyFoe _ _, none =>
     match s.foe who with

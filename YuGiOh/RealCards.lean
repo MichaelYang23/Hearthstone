@@ -13,11 +13,11 @@ import YuGiOh.Basic
 * 效果只有贯穿、直接攻击、两次攻击、按张数上升攻击力（`StatPer`，破坏之剑士、机械王）、给场上的怪兽加减攻击力（`Boost`，总剑司令 加特姆士、超级流星）、不会被战斗破坏（`BattleProof`，翻弄敌人的精灵剑士、旋翼机人；`Shield`，亚马逊女王）、这张卡进行的战斗中不受战斗伤害（重型战士）、召唤规则的特殊召唤（`Proc`，电子龙、诡术师）这几种能力的效果怪兽：76 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
 * 手坑（效果是从手卡丢弃发动的一个诱发即时效果）：3 张；
 * 效果是一个从手卡发动的起动效果（把这张卡从手卡丢弃或者送去墓地，在自己的主要阶段发动；`Trigger.main`）的效果怪兽：9 张（守墓的司令官、电虫……）；
-* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：146 张（反转效果、召唤成功时、被战斗破坏时、从场上送去墓地时、战斗破坏对方怪兽时、被丢弃去墓地时、伤害步骤开始时）；
+* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：152 张（反转效果、召唤成功时、被战斗破坏时、从场上送去墓地时、战斗破坏对方怪兽时、被丢弃去墓地时、伤害步骤开始时）；
 * 效果是一个起动效果（`IgnAbility`）的效果怪兽：31 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……）；
 * 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：8 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
 * 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：76 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
-* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：174 张（通常、速攻、永续、装备、场地、仪式魔法）；
+* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：176 张（通常、速攻、永续、装备、场地、仪式魔法）；
 * 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：70 张（通常、反击、永续陷阱）。
 
 手坑、诱发效果、起动效果、诱发即时效果、魔法和陷阱要求英文效果文本**整段**符合一个模板（比如「Draw 2 cards.」）。
@@ -3125,6 +3125,14 @@ When this card is Normal or Flip Summoned: Inflict 500 damage to your opponent. 
 def achachaArcher : Card :=
   { name := "热辣辣弓手", kind := .monster { level := 3, atk := 1200, dfn := 600, race := .warrior, attr := .fire, trigger := some { when := (.summoned true), effect := .damage 500 0 } } }
 
+/-- 终末之骑士（Armageddon Knight）· 暗属性 · 战士族 · 4 星 · 攻 1400 / 守 1200 · 效果怪兽 · 密码 28985331 · 诱发效果（召唤·反转召唤·特殊召唤成功时）
+
+①：这张卡召唤·反转召唤·特殊召唤成功时才能发动。从卡组把1只暗属性怪兽送去墓地。
+
+When this card is Summoned: You can send 1 DARK monster from your Deck to the GY. -/
+def armageddonKnight : Card :=
+  { name := "终末之骑士", kind := .monster { level := 4, atk := 1400, dfn := 1200, race := .warrior, attr := .dark, trigger := some { when := (.spSummoned true true), effect := .dump { attrs := [.dark] }, optional := true, canMiss := true } }, series := ["Attribute Knight"] }
+
 /-- 武器召唤师（Arsenal Summoner）· 风属性 · 魔法师族 · 4 星 · 攻 1600 / 守 1600 · 效果怪兽 · 密码 85489096 · 诱发效果（反转）
 
 ①：这张卡反转的场合发动。从卡组把1张「守护者」卡加入手卡。
@@ -3278,6 +3286,15 @@ When this card is destroyed by battle and sent to the GY: You can add 1 Insect m
 def danipon : Card :=
   { name := "壁虱宝宝", kind := .monster { level := 2, atk := 600, dfn := 600, race := .insect, attr := .earth, trigger := some { when := .battleDestroyed, effect := .search { races := [.insect], maxDef := some 1000 } false, optional := true, canMiss := true } } }
 
+/-- 堕天使 乌科巴克（Darklord Ukoback）· 暗属性 · 天使族 · 3 星 · 攻 700 / 守 1000 · 效果怪兽 · 密码 92807548 · 诱发效果（通常召唤、特殊召唤成功时）
+
+「堕天使 乌科巴克」的效果1回合只能使用1次。
+①：这张卡召唤·特殊召唤成功的场合才能发动。从卡组把1张「堕天使」卡送去墓地。
+
+If this card is Normal or Special Summoned: You can send 1 "Darklord" card from your Deck to the GY. You can only use this effect of "Darklord Ukoback" once per turn. -/
+def darklordUkoback : Card :=
+  { name := "堕天使 乌科巴克", kind := .monster { level := 3, atk := 700, dfn := 1000, race := .fairy, attr := .dark, trigger := some { when := (.spSummoned true false), effect := .dump { series := some "Darklord", sort := .any }, optional := true, once := true } }, series := ["Darklord"] }
+
 /-- 破晓者（Daybreaker）· 光属性 · 战士族 · 4 星 · 攻 1700 / 守 0 · 效果怪兽 · 密码 29116732 · 诱发效果（特殊召唤成功时）
 
 这张卡特殊召唤成功时，可以从手卡把1只「破晓者」特殊召唤。
@@ -3342,6 +3359,22 @@ def draconnet : Card :=
 FLIP: Take control of 1 face-up Dragon-Type monster on your opponent's side of the field until the end of the End Phase. -/
 def dragonManipulator : Card :=
   { name := "龙骑手", kind := .monster { level := 3, atk := 700, dfn := 800, race := .warrior, attr := .earth, trigger := some { when := .flip, effect := .control { races := [.dragon] } } } }
+
+/-- 龙骑兵团-军事官（Dragunity Tribus）· 风属性 · 鸟兽族 · 1 星 · 攻 500 / 守 300 · 效果怪兽 · 密码 81962318 · 诱发效果（通常召唤、特殊召唤成功时）
+
+这张卡召唤·特殊召唤成功时，可以从自己卡组把1只3星以下的龙族怪兽送去墓地。
+
+When this card is Normal or Special Summoned: You can send 1 Level 3 or lower Dragon monster from your Deck to the GY. -/
+def dragunityTribus : Card :=
+  { name := "龙骑兵团-军事官", kind := .monster { level := 1, atk := 500, dfn := 300, race := .wingedBeast, attr := .wind, trigger := some { when := (.spSummoned true false), effect := .dump { races := [.dragon], maxLevel := 3 }, optional := true, canMiss := true } }, series := ["Dragunity"] }
+
+/-- 沙尘之骑士（Dust Knight）· 地属性 · 战士族 · 4 星 · 攻 1400 / 守 1200 · 效果怪兽 · 密码 35195612 · 诱发效果（反转）
+
+反转：从卡组把1只地属性怪兽送去墓地。
+
+FLIP: Send 1 EARTH monster from your Deck to the Graveyard. -/
+def dustKnight : Card :=
+  { name := "沙尘之骑士", kind := .monster { level := 4, atk := 1400, dfn := 1200, race := .warrior, attr := .earth, trigger := some { when := .flip, effect := .dump { attrs := [.earth] } } }, series := ["Attribute Knight"] }
 
 /-- 电蛇（Electric Snake）· 光属性 · 雷族 · 3 星 · 攻 800 / 守 900 · 效果怪兽 · 密码 11324436 · 诱发效果（被对方的效果从手卡丢弃去墓地时）
 
@@ -3455,6 +3488,14 @@ def giantRat : Card :=
 When this card is Normal or Special Summoned: You can Special Summon 1 "Gimmick Puppet" monster from your hand. You can only use this effect of "Gimmick Puppet Humpty Dumpty" once per turn. -/
 def gimmickPuppetHumptyDumpty : Card :=
   { name := "机关傀儡-小矮蛋", kind := .monster { level := 4, atk := 0, dfn := 100, race := .machine, attr := .dark, trigger := some { when := (.spSummoned true false), effect := .summonCard .hand { series := some "Gimmick Puppet" } none, optional := true, once := true, canMiss := true } }, series := ["Gimmick Puppet", "Puppet"] }
+
+/-- 机关傀儡-剪刀臂（Gimmick Puppet Scissor Arms）· 暗属性 · 机械族 · 4 星 · 攻 1200 / 守 600 · 效果怪兽 · 密码 29216967 · 诱发效果（通常召唤成功时）
+
+①：这张卡召唤时才能发动。从卡组把1只「机关傀儡」怪兽送去墓地。
+
+When this card is Normal Summoned: You can send 1 "Gimmick Puppet" monster from your Deck to the Graveyard. -/
+def gimmickPuppetScissorArms : Card :=
+  { name := "机关傀儡-剪刀臂", kind := .monster { level := 4, atk := 1200, dfn := 600, race := .machine, attr := .dark, trigger := some { when := (.summoned false), effect := .dump { series := some "Gimmick Puppet" }, optional := true, canMiss := true } }, series := ["Gimmick Puppet", "Puppet"] }
 
 /-- 遗式深渊鲛（Gishki Abyss）· 水属性 · 鱼族 · 2 星 · 攻 800 / 守 500 · 效果怪兽 · 密码 67111213 · 诱发效果（召唤·反转召唤·特殊召唤成功时）
 
@@ -3973,6 +4014,15 @@ def satellarknightAlsahm : Card :=
 If this card is Summoned: You can add 1 "tellarknight" monster from your Deck to your hand, except "Satellarknight Deneb". You can only use this effect of "Satellarknight Deneb" once per turn. -/
 def satellarknightDeneb : Card :=
   { name := "星因士 天津四", kind := .monster { level := 4, atk := 1500, dfn := 1000, race := .warrior, attr := .light, trigger := some { when := (.spSummoned true true), effect := .search { series := some "tellarknight", except := ["星因士 天津四"] } false, optional := true, once := true } }, series := ["tellarknight"] }
+
+/-- 星因士 天市右垣七（Satellarknight Unukalhai）· 光属性 · 战士族 · 4 星 · 攻 1800 / 守 1000 · 效果怪兽 · 密码 1050186 · 诱发效果（召唤·反转召唤·特殊召唤成功时）
+
+「星因士 天市右垣七」的效果1回合只能使用1次。
+①：这张卡召唤·反转召唤·特殊召唤成功的场合才能发动。从卡组把「星因士 天市右垣七」以外的1张「星骑士」卡送去墓地。
+
+If this card is Summoned: You can send 1 "tellarknight" card from your Deck to the Graveyard, except "Satellarknight Unukalhai". You can only use this effect of "Satellarknight Unukalhai" once per turn. -/
+def satellarknightUnukalhai : Card :=
+  { name := "星因士 天市右垣七", kind := .monster { level := 4, atk := 1800, dfn := 1000, race := .warrior, attr := .light, trigger := some { when := (.spSummoned true true), effect := .dump { series := some "tellarknight", sort := .any, except := ["星因士 天市右垣七"] }, optional := true, once := true } }, series := ["tellarknight"] }
 
 /-- 星因士 织女一（Satellarknight Vega）· 光属性 · 战士族 · 4 星 · 攻 1200 / 守 1600 · 效果怪兽 · 密码 38667773 · 诱发效果（召唤·反转召唤·特殊召唤成功时）
 
@@ -6222,6 +6272,23 @@ A Winged Beast-Type monster equipped with this card increases its ATK and DEF by
 def followWind : Card :=
   { name := "随风翼", kind := .spell .equip (.attach { races := [.wingedBeast] }) (auras := [.stats {} 300 0 300 0]), series := ["Type Booster"] }
 
+/-- 愚蠢的埋葬（Foolish Burial）· 通常魔法 · 密码 81439173
+
+①：从卡组把1只怪兽送去墓地。
+
+Send 1 monster from your Deck to the GY. -/
+def foolishBurial : Card :=
+  { name := "愚蠢的埋葬", kind := .spell .normal (.dump {}), series := ["Foolish"] }
+
+/-- 愚蠢的副葬（Foolish Burial Goods）· 通常魔法 · 密码 35726888
+
+这个卡名的卡在1回合只能发动1张。
+①：从卡组把1张魔法·陷阱卡送去墓地。
+
+Send 1 Spell/Trap from your Deck to the GY. You can only activate 1 "Foolish Burial Goods" per turn. -/
+def foolishBurialGoods : Card :=
+  { name := "愚蠢的副葬", kind := .spell .normal (.dump { sort := .spellTrap }), series := ["Foolish"], once := true }
+
 /-- 禁忌的圣杯（Forbidden Chalice）· 速攻魔法 · 密码 25789292
 
 ①：以场上1只表侧表示怪兽为对象才能发动。那只怪兽直到回合结束时攻击力上升400，效果无效化。
@@ -8459,6 +8526,7 @@ def monsters : List Card := [
   threeEyedGhost,
   c4StarredLadybugOfDoom,
   achachaArcher,
+  armageddonKnight,
   arsenalSummoner,
   babyRaccoonTantan,
   battlinBoxerRabbitPuncher,
@@ -8478,6 +8546,7 @@ def monsters : List Card := [
   craneCrane,
   creepyConey,
   danipon,
+  darklordUkoback,
   daybreaker,
   deepSeaDiva,
   desKoala,
@@ -8486,6 +8555,8 @@ def monsters : List Card := [
   doomdogOcthros,
   draconnet,
   dragonManipulator,
+  dragunityTribus,
+  dustKnight,
   electricSnake,
   evoltileOdonto,
   evoltileWestlo,
@@ -8500,6 +8571,7 @@ def monsters : List Card := [
   genexSearcher,
   giantRat,
   gimmickPuppetHumptyDumpty,
+  gimmickPuppetScissorArms,
   gishkiAbyss,
   gishkiAriel,
   gishkiBeast,
@@ -8564,6 +8636,7 @@ def monsters : List Card := [
   sasukeSamurai,
   satellarknightAlsahm,
   satellarknightDeneb,
+  satellarknightUnukalhai,
   satellarknightVega,
   shadowTamer,
   shiensFootsoldier,
@@ -8845,6 +8918,8 @@ def spells : List Card := [
   fissure,
   flashFusion,
   followWind,
+  foolishBurial,
+  foolishBurialGoods,
   forbiddenChalice,
   forest,
   fortressWhalesOath,

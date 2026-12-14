@@ -1722,6 +1722,22 @@ theorem State.search_core (s : State) (who : Side) (f : CardFilter) (lock g : Bo
       · exact Nat.le_add_right _ _
     · exact Nat.le_add_right _ _
 
+/-- 从卡组送去墓地：卡离开卡组（-26，魔法陷阱卡再 -4），墓地的卡不计入预算，预算只会变少 -/
+theorem State.dump_core (s : State) (who : Side) (f : CardFilter) (r : Option Ref) :
+    (s.resolve who (.dump f) r).core ≤ s.core := by
+  rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨_ | _, c, d⟩ | ⟨fi, hs, fs, fdef, fz⟩ |
+      ⟨ri, rhs, rfs, rd⟩ |
+      ⟨gi, gc, gd⟩ <;>
+    simp only [State.resolve] <;> try exact Nat.le_refl _
+  split
+  · rename_i hc
+    have he := length_erase_of_contains hc
+    have hs := stCount_erase hc
+    cases who <;>
+      simp only [State.core, State.modifyPlayer, State.player, Player.weight, State.battleBudget] at he hs ⊢ <;>
+      omega
+  · exact Nat.le_refl _
+
 /-- 种类是怪兽卡的条件只有怪兽卡满足 -/
 theorem CardFilter.isMonster_of_matches {f : CardFilter} {c : Card} (hs : f.sort = .monster)
     (h : f.matches c = true) : c.isMonster = true := by
@@ -2046,6 +2062,7 @@ theorem State.resolveSafe_core (s : State) (who : Side) (e : Effect) (r : Option
     have := State.search_core s who f lock g r
     simp only [Effect.safe, Bool.not_eq_eq_eq_not, Bool.not_true] at he
     simpa [he] using this
+  | dump f => exact State.dump_core s who f r
   | fusion f h => exact State.fusion_core _ _ _ _ _
   | ritual f e => exact State.ritual_core _ _ _ _ _
   | refill =>
