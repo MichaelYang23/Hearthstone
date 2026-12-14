@@ -66,7 +66,7 @@ ygopro-core 是 MIT 许可证。卡片脚本 [ygopro-scripts](https://github.com
    墓地、除外状态的仪式怪兽和额外卡组的怪兽按 Lean 的 `Card.proper` 决定是不是正规召唤过（`Debug.AddCard` 的最后一个参数，
    `STATUS_PROC_COMPLETE`），别的卡照旧都算正规召唤过。
 2. **翻译动作**：Lean 的每个动作翻译成对 ygopro 问题的回答：召唤、发动、攻击是对 `SELECT_IDLECMD`、`SELECT_BATTLECMD`、
-   `SELECT_CHAIN` 的回答；解放、丢弃（或者除外）手卡的代价、对象、结算时选卡、融合素材按 Lean 动作里的编号找到 ygopro 里对应的卡来回答；
+   `SELECT_CHAIN` 的回答；解放、丢弃（或者除外）手卡的代价、除外墓地的卡的代价、对象、结算时选卡、融合素材按 Lean 动作里的编号找到 ygopro 里对应的卡来回答；
    放在哪一格、攻击还是守备表示也照 Lean 的来。
    灵摆召唤是左边灵摆区那张卡在 `SELECT_IDLECMD` 里的特殊召唤（`spsummon`，ygopro 的灵摆召唤是灵摆区的卡的召唤手续
    `EFFECT_SPSUMMON_PROC_G`）；召唤哪几只按 Lean 动作一张一张选（`SELECT_UNSELECT_CARD`）。之后 ygopro 一只一只地问
@@ -85,8 +85,8 @@ ygopro-core 是 MIT 许可证。卡片脚本 [ygopro-scripts](https://github.com
 5. **比较结果**：Lean 说回合玩家赢了（或者输了）的时候，ygopro 的对局也要正好结束、胜者一样。
    只是在中途检查局面的打法（`(s.run line).map ...`）停在伤害之前的话，Lean 一侧继续放弃优先权走到底再比。
 6. **不合法的动作**：残局里证明「这样做不行」的打法，Lean 不允许那一步；比较程序看 ygopro 是否也不允许。
-   不合法的动作不在合法动作的列表里，Lean 一侧在回答「不合法」时照现在的局面写出这个动作（代价的编号是手卡还是怪兽：
-   `"tributeCost"`、`"costKind"`）。召唤规则的特殊召唤固定了表示形式的话（`SPSUM_PARAM`），ygopro 不问表示形式：
+   不合法的动作不在合法动作的列表里，Lean 一侧在回答「不合法」时照现在的局面写出这个动作（代价的编号是手卡、怪兽还是墓地的卡：
+   `"tributeCost"`、`"costKind"`、`"graveCost"`）。召唤规则的特殊召唤固定了表示形式的话（`SPSUM_PARAM`），ygopro 不问表示形式：
    Lean 动作要的是另一种表示形式的话，ygopro 也做不到。
 
 模型比 ygopro 粗的地方要对齐，不然后面每一步都会错开：
@@ -114,11 +114,11 @@ ygopro-core 是 MIT 许可证。卡片脚本 [ygopro-scripts](https://github.com
 把灵摆怪兽卡发动到灵摆区、以自己墓地满足条件的怪兽为对象特殊召唤、破坏场上的卡、除外、回到手卡、陷阱卡用魔法卡的效果、
 有条件的手卡代价、解放怪兽作为代价的魔法陷阱卡、得到控制权、衍生物、召唤规则的特殊召唤、攻击力·守备力的变化、
 不会被战斗破坏的怪兽、仪式召唤、召唤无效、改变表示形式、抽卡和丢弃、战斗破坏对方怪兽时、丢弃手卡作为代价的起动效果、按张数给与伤害和回复基本分、给与对方战斗伤害时、召唤·特殊召唤成功时、
-以自己墓地的怪兽为对象的诱发效果和守备表示特殊召唤、效果无效、「被丢弃时」的效果、诱发效果的全部破坏、诱发效果的发动条件、伤害步骤开始时的诱发效果、从手卡发动的起动效果、破坏攻击力最高（最低）的 1 只怪兽、从卡组送去墓地和残局 73～177）：
-用例 1036 个（打法 569 条，其余是只有局面的）。
-打法：470 条两边一致走完，1 条走完之后 ygopro 因为双方卡组抽空判平局（`puzzle124_rules#1`，下面的简化），89 条 Lean 不允许的那一步 ygopro 也不允许，4 条 Lean 不允许放弃必发效果、ygopro 自己发动了没有问
+以自己墓地的怪兽为对象的诱发效果和守备表示特殊召唤、效果无效、「被丢弃时」的效果、诱发效果的全部破坏、诱发效果的发动条件、伤害步骤开始时的诱发效果、从手卡发动的起动效果、破坏攻击力最高（最低）的 1 只怪兽、从卡组送去墓地、除外卡组和墓地的卡的代价和残局 73～181）：
+用例 1069 个（打法 594 条，其余是只有局面的）。
+打法：480 条两边一致走完，1 条走完之后 ygopro 因为双方卡组抽空判平局（`puzzle124_rules#1`，下面的简化），104 条 Lean 不允许的那一步 ygopro 也不允许，4 条 Lean 不允许放弃必发效果、ygopro 自己发动了没有问
 （`puzzle19_mandatory`、`puzzle32_forced`、`puzzle147_rules#1`、`puzzle177_rules`），2 条没有比较（假想的卡、战斗保护的次数已经用过），
-3 条因为第 6 条（月之书和死灵骑士）停下来。随机对局（每个用例 5 局，最多 80 步，种子 3，连同打法）：5749 局里 5569 局
+3 条因为第 6 条（月之书和死灵骑士）停下来。随机对局（每个用例 5 局，最多 80 步，种子 3，连同打法）：5939 局里 5744 局
 一致走完，7 局因为第 6 条停下来，8 局因为卡组抽空在 ygopro 里结束了（下面的简化），72 局没有比较（假想的卡、战斗保护的次数已经用过，还有残局 17：和平使者在 ygopro 里
 要先处理准备阶段，到不了开始的局面）；
 剩下的记录都是「ygopro 才有的选项」（下面的简化）、
@@ -615,6 +615,30 @@ Lean 不允许放弃必发的反转效果，ygopro 自己发动了没有问，�
   `SELECT_IDLECMD`，所以比较程序看不出差别：打法和 40 局随机对局都记为两边一致。
 以前的 5623 局结果不变（405 条记录逐条相同）。
 
+残局 178～181 的 25 条打法里 10 条两边一致走完，15 条 Lean 不允许的那一步 ygopro 也不允许；1320 局随机对局（每个用例 40 局）
+都两边一致走完，没有新的记录。
+* 强欲而贪欲之壶的代价是 `Duel.GetDecktopGroup(tp,10)` 的 `FilterCount(Card.IsAbleToRemoveAsCost,nil,POS_FACEDOWN)==10`
+  和 `Duel.GetFieldGroupCount(tp,LOCATION_DECK,0)>=12`，再 `Duel.Remove(g,POS_FACEDOWN,REASON_COST)`：不用选，ygopro 不问，
+  之后的场面（除外的 10 张、剩下的 2 张卡组）两边一致（`puzzle178_line`、`puzzle178_rules`）。先用了强欲之壶（卡组剩 10 张）、
+  卡组只有 11 张的时候 ygopro 的 `SELECT_IDLECMD` 里没有它；用了它之后卡组空了，强欲之壶也不在里面（`puzzle178_rules#2`～`#4`）。
+* 我我我抽卡、偷偷靠近的黑暗、深海咏叹调、终结之始的代价是 `Duel.SelectMatchingCard(tp,cfilter,tp,LOCATION_GRAVE,0,n,n,nil)`
+  再 `Duel.Remove(g,POS_FACEUP,REASON_COST)`：ygopro 在发动时问发动的一方 `SELECT_CARD`（墓地里满足条件的卡，正好 `n` 张）。
+  差分测试的 Lean 程序在合法动作里标出代价是除外墓地的卡的发动（`"graveCost": true`），这时代价里的编号是墓地的卡的编号，
+  比较程序按编号找到墓地的卡来回答。Lean 不允许的选法：选了 ygopro 不给的卡（我我我抽卡选了黑魔术师，`IsSetCard(0x54)`；
+  偷偷靠近的黑暗选了光属性的青眼白龙；深海咏叹调选了暗属性的栗子球）或者张数不对（我我我抽卡只选 2 只）时，
+  比较程序不回答这一问，记为「两边都不允许」（`puzzle179_rules`、`#1`、`#3`，`puzzle180_rules#2`）。
+  墓地里满足条件的卡不够（我我我书记只有 2 只）、终结之始的 `condition`（`IsExistingMatchingCard(Card.IsAttribute,…,7,nil,ATTRIBUTE_DARK)`）
+  不满足（6 只暗属性加 1 只地属性）、卡组不到 3 张（`IsPlayerCanDraw(tp,3)`）时 ygopro 的 `SELECT_IDLECMD` 里没有它们
+  （`puzzle179_rules#2`、`puzzle180_rules#4`、`#5`）。
+* 结算时的检索：偷偷靠近的黑暗只给 `c:IsLevel(4) and c:IsAttribute(ATTRIBUTE_DARK)` 的恶魔士兵（7 星的黑魔术师不在选项里，
+  `puzzle180_rules#1`），深海咏叹调只给 `c:IsLevelBelow(4) and c:IsRace(RACE_SEASERPENT)` 的暗黑之海龙兵（5 星的海龙神不在选项里，
+  `puzzle179_rules#5`）。
+* 龙棋战术的代价是 `Duel.GetReleaseGroup(tp):Filter(rfilter,nil,tp)` 里选 2 只（`c:IsRace(RACE_DRAGON) and (c:IsControler(tp) or c:IsFaceup())`：
+  自己的里侧表示的宝贝龙也行，`puzzle181_line`），结算时只给 `c:IsRace(RACE_DRAGON) and c:IsLevel(8)` 的青眼白龙
+  （`puzzle181_rules#1`）；岩石巨兵不是龙族、卡组里只有 7 星的真红眼黑龙时 ygopro 的 `SELECT_IDLECMD` 里没有它（`puzzle181_rules#2`、`#3`）。
+以前的 5749 局结果不变（405 条记录逐条相同）。
+
+加上残局 178～181 之前：用例 1036 个、打法 569 条，470 条一致走完；随机对局 5749 局里 5569 局一致走完。
 加上残局 175～177 之前：用例 1014 个、打法 553 条，455 条一致走完；随机对局 5623 局里 5444 局一致走完。
 加上残局 172～174 之前：用例 995 个、打法 540 条，442 条一致走完；随机对局 5515 局里 5336 局一致走完。
 加上残局 170～171 之前：用例 985 个、打法 534 条，436 条一致走完；随机对局 5459 局里 5280 局一致走完。

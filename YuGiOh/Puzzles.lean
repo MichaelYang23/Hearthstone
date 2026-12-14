@@ -6986,4 +6986,198 @@ theorem puzzle177_rules :
       [.changePosition 0]).map (fun s => ((s.step (.trigger 0 none)).isSome, (s.step .pass).isSome)) =
       some (false, true) := by decide
 
+/-! # 第五十四部分：除外卡组最上面的卡、除外墓地的卡的代价
+
+两种新的代价（`Cost`）：
+
+* 「把自己卡组上面 10 张卡里侧表示除外」（`Cost.banishTop`，强欲而贪欲之壶）：不用选，自己卡组至少有 12 张卡
+  才能发动（ygopro 脚本的代价：`GetFieldGroupCount(tp,LOCATION_DECK,0)>=12`，抽 2 张的卡也要留下）；
+* 「把自己墓地 3 只「我我我」怪兽除外」（`Cost.banishGY`，我我我抽卡、偷偷靠近的黑暗、深海咏叹调、终结之始）：
+  发动时选墓地的哪几张（`Action.activate` 的第三个参数，这时是墓地的编号；ygopro 是 `SelectMatchingCard` 之后
+  `Remove(g,POS_FACEUP,REASON_COST)`）。终结之始还要自己墓地有 7 只以上暗属性怪兽（`need`）。
+  这些都是通常魔法（只能作为连锁 1 发动），连锁上没有以墓地的卡为对象的环，墓地的卡离开不用换算对象的位置。
+
+另外，检索、特殊召唤的模板现在也认「4 星的……怪兽」（正好那个等级）：偷偷靠近的黑暗、龙棋战术
+（解放 2 只龙族怪兽，从卡组特殊召唤 1 只 8 星的龙族怪兽）。 -/
+
+/-! ## 残局 178：强欲而贪欲之壶
+
+手卡是强欲而贪欲之壶和强欲之壶，卡组 12 张：最上面是岩石巨兵（1300 攻）、宝贝龙（1200 攻），然后 8 张岩石巨兵，
+最下面两张是暗黑之海龙兵（1800 攻）和宝贝龙。对手场上没有卡。
+
+两张壶只能用一张：先用强欲之壶的话卡组只剩 10 张，强欲而贪欲之壶发动不了；先用强欲而贪欲之壶的话卡组空了，
+强欲之壶发动不了。强欲而贪欲之壶除外上面 10 张，抽到暗黑之海龙兵：1800。强欲之壶只能抽到岩石巨兵：1300。 -/
+
+def puzzle178 (lp : Nat) : State :=
+  State.setup
+    { hand := [potOfDesires, potOfGreed],
+      deck := [giantSoldierOfStone, babyDragon, giantSoldierOfStone, giantSoldierOfStone, giantSoldierOfStone,
+        giantSoldierOfStone, giantSoldierOfStone, giantSoldierOfStone, giantSoldierOfStone, giantSoldierOfStone,
+        seaSerpentWarriorOfDarkness, babyDragon] }
+    { lp }
+
+/-- 强欲而贪欲之壶除外卡组上面 10 张、抽 2 张，召唤暗黑之海龙兵直接攻击 -/
+theorem puzzle178_line :
+    (puzzle178 1800).isLethal [.activate 0 none, .pass, .pass, .summon 1 [], .pass, .pass, .toBattle, .pass,
+      .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle178_wins : (puzzle178 1800).Wins := by decide +kernel
+
+theorem puzzle178_lp1801 : ¬ (puzzle178 1801).Wins := by decide +kernel
+
+/-- 发动强欲而贪欲之壶时（代价）卡组最上面的 10 张卡就除外了，剩下的 2 张结算时抽；「1 回合只能发动 1 张」。
+先用强欲之壶的话卡组只剩 10 张，不能发动（要 12 张）；卡组 11 张的时候也不能发动；
+用了强欲而贪欲之壶之后卡组空了，强欲之壶也不能发动 -/
+theorem puzzle178_rules :
+    ((puzzle178 8000).step (.activate 0 none)).map
+      (fun s => (s.me.deck.map (·.name), s.me.banished.length, s.chain.length)) =
+      some (["暗黑之海龙兵", "宝贝龙"], 10, 1) ∧
+    ((puzzle178 8000).run [.activate 0 none, .pass, .pass]).map
+      (fun s => (s.me.hand.map (·.name), s.me.deck.length, s.me.locked, (s.step (.activate 0 none)).isSome)) =
+      some (["强欲之壶", "暗黑之海龙兵", "宝贝龙"], 0, ["强欲而贪欲之壶"], false) ∧
+    ((puzzle178 8000).run [.activate 1 none, .pass, .pass]).map
+      (fun s => (s.me.deck.length, (s.step (.activate 0 none)).isSome)) = some (10, false) ∧
+    ((puzzle178 8000).run [.activate 1 none, .pass, .pass, .activate 0 none]).isSome = false ∧
+    ((puzzle178 8000).run [.activate 0 none, .pass, .pass, .activate 0 none]).isSome = false ∧
+    ((State.setup { hand := [potOfDesires], deck := List.replicate 11 babyDragon } {}).run
+      [.activate 0 none]).isSome = false := by decide
+
+/-! ## 残局 179：我我我抽卡
+
+手卡是我我我抽卡和死者苏生，墓地是我我我书记、黑魔术师（2500 攻）、我我我书记、我我我书记，
+卡组是暗黑之海龙兵（1800 攻）和宝贝龙。对手场上没有卡。
+
+我我我抽卡除外墓地的 3 只我我我书记（黑魔术师不是「我我我」怪兽，不能除外），抽 2 张；
+死者苏生特殊召唤黑魔术师（现在是墓地的第 1 张），召唤暗黑之海龙兵，两只直接攻击：2500 + 1800 = 4300。 -/
+
+def puzzle179 (lp : Nat) : State :=
+  State.setup
+    { hand := [gagagadraw, monsterReborn], grave := [gagagaClerk, darkMagician, gagagaClerk, gagagaClerk],
+      deck := [seaSerpentWarriorOfDarkness, babyDragon] }
+    { lp }
+
+/-- 我我我抽卡除外墓地第 1、3、4 张（3 只我我我书记）；死者苏生特殊召唤黑魔术师，召唤暗黑之海龙兵，两只直接攻击 -/
+theorem puzzle179_line :
+    (puzzle179 4300).isLethal [.activate 0 none [0, 2, 3], .pass, .pass, .activate 0 (some (.grave .mine 0)), .pass,
+      .pass, .summon 0 [], .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass,
+      .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle179_wins : (puzzle179 4300).Wins := by decide +kernel
+
+theorem puzzle179_lp4301 : ¬ (puzzle179 4301).Wins := by decide +kernel
+
+/-- 除外的正好是 3 只「我我我」怪兽（选了黑魔术师、只选 2 只都不行），发动时就从墓地除外了；
+墓地里「我我我」怪兽不到 3 只的话不能发动。深海咏叹调：除外 1 只水属性怪兽（栗子球是暗属性），
+结算时只能选 4 星以下的海龙族怪兽（海龙神 5 星），「1 回合只能发动 1 张」 -/
+theorem puzzle179_rules :
+    ((puzzle179 8000).run [.activate 0 none [0, 1, 2]]).isSome = false ∧
+    ((puzzle179 8000).run [.activate 0 none [0, 2]]).isSome = false ∧
+    ((puzzle179 8000).step (.activate 0 none [0, 2, 3])).map
+      (fun s => (s.me.grave.map (·.name), s.me.banished.map (·.name))) =
+      some (["黑魔术师"], ["我我我书记", "我我我书记", "我我我书记"]) ∧
+    ((State.setup
+        { hand := [gagagadraw], grave := [gagagaClerk, darkMagician, gagagaClerk],
+          deck := [babyDragon, babyDragon] } {}).run [.activate 0 none [0, 2]]).isSome = false ∧
+    ((State.setup
+        { hand := [deepSeaAria, deepSeaAria], grave := [seaSerpentWarriorOfDarkness, kuriboh],
+          deck := [kairyuShin, seaSerpentWarriorOfDarkness] } {}).run [.activate 0 none [1]]).isSome = false ∧
+    ((State.setup
+        { hand := [deepSeaAria, deepSeaAria], grave := [seaSerpentWarriorOfDarkness, kuriboh],
+          deck := [kairyuShin, seaSerpentWarriorOfDarkness] } {}).run [.activate 0 none [0], .pass, .pass]).map
+      (fun s => ((s.step (.choose (some (.deck 0 false)))).isSome, (s.step (.choose (some (.deck 1 false)))).isSome,
+        s.me.locked)) = some (false, true, ["深海咏叹调"]) ∧
+    ((State.setup
+        { hand := [deepSeaAria, deepSeaAria], grave := [seaSerpentWarriorOfDarkness, kuriboh],
+          deck := [kairyuShin, seaSerpentWarriorOfDarkness] } {}).run
+      [.activate 0 none [0], .pass, .pass, .choose (some (.deck 0 false))]).isSome = false := by decide
+
+/-! ## 残局 180：偷偷靠近的黑暗
+
+手卡是偷偷靠近的黑暗和死者苏生，墓地是栗子球、黑魔术师（2500 攻）、栗子球（都是暗属性），
+卡组是黑魔术师（7 星）和恶魔士兵（4 星暗属性，1900 攻）。对手场上没有卡。
+
+偷偷靠近的黑暗除外 2 只栗子球（留下黑魔术师），检索恶魔士兵；死者苏生特殊召唤黑魔术师，召唤恶魔士兵，
+两只直接攻击：2500 + 1900 = 4400。除外了黑魔术师的话死者苏生只能特殊召唤栗子球（300 攻）。 -/
+
+def puzzle180 (lp : Nat) : State :=
+  State.setup
+    { hand := [creepingDarkness, monsterReborn], grave := [kuriboh, darkMagician, kuriboh],
+      deck := [darkMagician, archfiendSoldier] }
+    { lp }
+
+/-- 偷偷靠近的黑暗除外墓地第 1、3 张（2 只栗子球），选卡组的恶魔士兵；死者苏生特殊召唤黑魔术师，
+召唤恶魔士兵，两只直接攻击 -/
+theorem puzzle180_line :
+    (puzzle180 4400).isLethal [.activate 0 none [0, 2], .pass, .pass, .choose (some (.deck 1 false)),
+      .activate 0 (some (.grave .mine 0)), .pass, .pass, .summon 0 [], .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle180_wins : (puzzle180 4400).Wins := by decide +kernel
+
+theorem puzzle180_lp4401 : ¬ (puzzle180 4401).Wins := by decide +kernel
+
+/-- 除外的是 2 只暗属性怪兽（青眼白龙是光属性），结算时只能选 4 星的暗属性怪兽（黑魔术师 7 星）。
+终结之始：自己墓地有 7 只以上暗属性怪兽才能发动（只有 6 只的话，即使能除外 5 只也不行），除外 5 只，抽 3 张；
+卡组不到 3 张的话不能发动 -/
+theorem puzzle180_rules :
+    ((puzzle180 8000).run [.activate 0 none [0, 2], .pass, .pass]).map
+      (fun s => (s.me.grave.map (·.name), s.me.banished.map (·.name), (s.step (.choose (some (.deck 0 false)))).isSome,
+        (s.step (.choose (some (.deck 1 false)))).isSome)) =
+      some (["黑魔术师"], ["栗子球", "栗子球"], false, true) ∧
+    ((puzzle180 8000).run [.activate 0 none [0, 2], .pass, .pass, .choose (some (.deck 0 false))]).isSome = false ∧
+    ((State.setup
+        { hand := [creepingDarkness], grave := [kuriboh, blueEyesWhiteDragon, darkMagician],
+          deck := [archfiendSoldier] } {}).run [.activate 0 none [0, 1]]).isSome = false ∧
+    ((State.setup
+        { hand := [theBeginningOfTheEnd],
+          grave := [kuriboh, darkMagician, kuriboh, kuriboh, kuriboh, kuriboh, archfiendSoldier],
+          deck := [babyDragon, babyDragon, babyDragon] } {}).run [.activate 0 none [0, 2, 3, 4, 5], .pass, .pass]).map
+      (fun s => (s.me.grave.map (·.name), s.me.hand.length)) = some (["黑魔术师", "恶魔士兵", "终结之始"], 3) ∧
+    ((State.setup
+        { hand := [theBeginningOfTheEnd],
+          grave := [kuriboh, darkMagician, kuriboh, kuriboh, kuriboh, kuriboh, giantSoldierOfStone],
+          deck := [babyDragon, babyDragon, babyDragon] } {}).run [.activate 0 none [0, 2, 3, 4, 5]]).isSome = false ∧
+    ((State.setup
+        { hand := [theBeginningOfTheEnd],
+          grave := [kuriboh, darkMagician, kuriboh, kuriboh, kuriboh, kuriboh, archfiendSoldier],
+          deck := [babyDragon, babyDragon] } {}).run [.activate 0 none [0, 2, 3, 4, 5]]).isSome = false := by decide
+
+/-! ## 残局 181：龙棋战术
+
+自己场上表侧攻击表示的宝贝龙（1200 攻）和里侧守备表示的宝贝龙，手卡是龙棋战术，卡组是真红眼黑龙（7 星）和
+青眼白龙（8 星，3000 攻）。对手场上没有卡。
+
+两只宝贝龙攻击（里侧的要先反转召唤）只有 2400。龙棋战术解放两只宝贝龙（里侧的也可以），从卡组特殊召唤青眼白龙，
+直接攻击：3000。真红眼黑龙不是 8 星，选不到。 -/
+
+def puzzle181 (lp : Nat) : State :=
+  State.setup
+    { monsters := [babyDragon.toMonster, babyDragon.toMonster .faceDown], hand := [dragonicTactics],
+      deck := [redEyesBlackDragon, blueEyesWhiteDragon] }
+    { lp }
+
+/-- 龙棋战术解放两只宝贝龙，选卡组的青眼白龙特殊召唤，直接攻击 -/
+theorem puzzle181_line :
+    (puzzle181 3000).isLethal [.activate 0 none [0, 1], .pass, .pass, .choose (some (.deck 1 false)), .toBattle, .pass,
+      .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle181_wins : (puzzle181 3000).Wins := by decide +kernel
+
+theorem puzzle181_lp3001 : ¬ (puzzle181 3001).Wins := by decide +kernel
+
+/-- 解放的两只送去墓地，结算时只能选 8 星的龙族怪兽（真红眼黑龙 7 星）；解放的要都是龙族（岩石巨兵是岩石族），
+卡组里没有 8 星的龙族怪兽的话不能发动 -/
+theorem puzzle181_rules :
+    ((puzzle181 8000).run [.activate 0 none [0, 1], .pass, .pass]).map
+      (fun s => (s.me.monsters.map (·.name), s.me.grave.map (·.name), (s.step (.choose (some (.deck 0 false)))).isSome,
+        (s.step (.choose (some (.deck 1 false)))).isSome)) =
+      some ([], ["宝贝龙", "宝贝龙"], false, true) ∧
+    ((puzzle181 8000).run [.activate 0 none [0, 1], .pass, .pass, .choose (some (.deck 0 false))]).isSome = false ∧
+    ((State.setup
+        { monsters := [babyDragon.toMonster, giantSoldierOfStone.toMonster], hand := [dragonicTactics],
+          deck := [blueEyesWhiteDragon] } {}).run [.activate 0 none [0, 1]]).isSome = false ∧
+    ((State.setup
+        { monsters := [babyDragon.toMonster, babyDragon.toMonster], hand := [dragonicTactics],
+          deck := [redEyesBlackDragon] } {}).run [.activate 0 none [0, 1]]).isSome = false := by decide
+
 end YuGiOh.Puzzles

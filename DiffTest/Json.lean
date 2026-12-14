@@ -131,13 +131,18 @@ def ignCostKind (s : State) (i : Nat) : String :=
   | none => "none"
 
 /-- 局面 `s` 里的合法动作：发动代价是解放怪兽（`Cost.tribute`）的卡的话加上 `"tributeCost": true`，
-这时 `discard` 里是发动的一方的怪兽的编号，不是手卡的编号；召唤规则的特殊召唤、起动效果加上代价的种类 `"costKind"` -/
+这时 `discard` 里是发动的一方的怪兽的编号，不是手卡的编号；代价是除外墓地的卡（`Cost.banishGY`）的话
+加上 `"graveCost": true`，这时是发动的一方的墓地的编号；召唤规则的特殊召唤、起动效果加上代价的种类 `"costKind"` -/
 def Action.toJsonIn (s : State) (a : Action) : Json :=
   let tributes := fun (fromHand : Bool) (i : Nat) =>
     ((s.source fromHand i).map fun (c, _) => c.kind.cost.tributes).getD false
+  let exiles := fun (fromHand : Bool) (i : Nat) =>
+    ((s.source fromHand i).map fun (c, _) => c.kind.cost.exiles).getD false
   match a with
-  | .activate i _ _ => (Action.toJson a).setObjVal! "tributeCost" (js (tributes true i))
-  | .activateSet i _ _ => (Action.toJson a).setObjVal! "tributeCost" (js (tributes false i))
+  | .activate i _ _ =>
+    ((Action.toJson a).setObjVal! "tributeCost" (js (tributes true i))).setObjVal! "graveCost" (js (exiles true i))
+  | .activateSet i _ _ =>
+    ((Action.toJson a).setObjVal! "tributeCost" (js (tributes false i))).setObjVal! "graveCost" (js (exiles false i))
   | .proc i _ _ => (Action.toJson a).setObjVal! "costKind" (js (procCostKind s i))
   | .ignite i _ _ => (Action.toJson a).setObjVal! "costKind" (js (ignCostKind s i))
   | _ => Action.toJson a

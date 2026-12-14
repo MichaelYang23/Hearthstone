@@ -788,7 +788,7 @@ NEGATED_SRC = {".hand": "{ fromHand := true, negate := true }", ".deck": "{ from
 
 # Normal and Quick-Play Spells that add a card from the Deck to the hand or Special Summon a monster from
 # the hand (the card is chosen at resolution, see `State.choiceRef` in YuGiOh/Rules.lean).
-SPELL_LEVEL = r"(?:Level (\d+) or (lower|higher) )?"
+SPELL_LEVEL = r"(?:Level (\d+) (?:or (lower|higher) )?)?"
 SERIES_RE = r'(?: ?"[^"]+")?'  # an archetype in quotes: "Elemental HERO" monster
 SPELL_WHO = rf"((?:{ATTR_RE} )?(?:{RACES_RE})?{SERIES_RE}) ?(monster|Normal Monster)"
 # What a search can pick (`CardSort`): any "card", a "Spell/Trap", a "(Field/Equip/...) Spell", a
@@ -841,8 +841,10 @@ def search_filter(who: str, noun: str, **extra: str) -> str:
 def spell_filter(m: re.Match) -> str:
     """The `CardFilter` of a search or summon spell matched with SPELL_LEVEL and SEARCH_WHO or SPELL_WHO."""
     extra = {}
-    if m[1]:
+    if m[1] and m[2]:
         extra["minLevel" if m[2] == "higher" else "maxLevel"] = m[1]
+    elif m[1]:
+        extra = {"minLevel": m[1], "maxLevel": m[1]}
     return search_filter(m[3], m[4], **extra, **excepts(m))
 
 
@@ -928,8 +930,10 @@ RECOVER_COST = r"(?:(?:Discard (\d+) cards?|Send (\d+) Spells? from your hand to
 def recover_spell(m: re.Match) -> tuple[str, str | None]:
     """The `Effect` and the `Cost` of a spell matched with RECOVER_COST, SPELL_LEVEL and SEARCH_WHO."""
     extra = {}
-    if m[3]:
+    if m[3] and m[4]:
         extra["minLevel" if m[4] == "higher" else "maxLevel"] = m[3]
+    elif m[3]:
+        extra = {"minLevel": m[3], "maxLevel": m[3]}
     effect = f".recover {search_filter(m[5], m[6], **extra)}"
     if m[1]:
         return effect, f".discard {m[1]}"
@@ -1205,17 +1209,23 @@ def send_cost(text: str, cost: str | None) -> bool:
     return bool(cost) and cost.startswith(".discard") and re.search(SEND_COST, text) is not None
 
 
-def hand_cost(n: str, what: str) -> str:
-    """The `Cost.discard` of "Discard `n` `what`" ("card", "Level 8 monster", "\"Destiny HERO\" card")."""
+def cost_filter(what: str) -> str:
+    """The `CardFilter` of the cards of a cost "`n` `what`" ("card", "Level 8 monster", "\"Destiny HERO\" card",
+    "DARK monsters")."""
     m = re.fullmatch(COST_WHO, re.sub(r"\b(card|monster)s\b", r"\1", what))
     if not m:
-        raise Unsupported(f"hand cost {what}")
+        raise Unsupported(f"cost {what}")
     extra = {}
     if m[1] and m[2]:
         extra["minLevel" if m[2] == "higher" else "maxLevel"] = m[1]
     elif m[1]:
         extra = {"minLevel": m[1], "maxLevel": m[1]}
-    f = search_filter(m[3], m[4], **extra)
+    return search_filter(m[3], m[4], **extra)
+
+
+def hand_cost(n: str, what: str) -> str:
+    """The `Cost.discard` of "Discard `n` `what`" ("card", "Level 8 monster", "\"Destiny HERO\" card")."""
+    f = cost_filter(what)
     return f".discard {n}" if f == "{ sort := .any }" else f".discard {n} {f}"
 
 
@@ -1226,10 +1236,49 @@ def hand_cost_spell(m: re.Match) -> tuple[str, str]:
     r = match_template([t for t in SPELL_TEMPLATES if t[0] != HAND_COST], rest)
     if r is None or isinstance(r, dict) or (len(as_tuple(r)) > 1 and as_tuple(r)[1]):
         raise Unsupported(f"after a hand cost: {rest}")
+    if as_tuple(r)[0].startswith(".summonCard .hand"):
+        # One for One: the script looks for the monster to Special Summon among the cards other than the one sent as
+        # the cost (`IsExistingMatchingCard(c2295440.filter,...,1,c,e,tp)`); the model checks before paying the cost
+        raise Unsupported(f"a hand cost before a Special Summon from the hand: {rest}")
     return as_tuple(r)[0], hand_cost(m[1] or m[3], m[2] or m[4])
 
 
 SPELL_TEMPLATES += [(HAND_COST, hand_cost_spell)]
+
+# "Banish 3 "Gagaga" monsters from your GY; draw 2 cards." (`Cost.banishGY`): banishing cards you choose from your own
+# GY as the cost (the scripts: `SelectMatchingCard` from LOCATION_GRAVE, then `Remove(g,POS_FACEUP,REASON_COST)`), in
+# front of an effect that a spell without a cost can have (the rest of the text). Gagagadraw, Creeping Darkness, Deep
+# Sea Aria, Reptilianne Spawn. "If you have 7 or more DARK monsters in your GY: Banish 5 DARK monsters from your GY"
+# (a condition on the same kind of cards, `need`): The Beginning of the End. Only Normal Spells (`classify_spell`):
+# they are always Chain Link 1, so no link on the chain targets a card in the GY whose position the cost would change.
+GY_COST = (r"(?:If you have (\d+) or more (.+?) in your (?:GY|Graveyard): )?"
+           r"Banish (\d+) (.+?) from your (?:GY|Graveyard); (.+)")
+
+
+def gy_cost_spell(m: re.Match) -> tuple[str, str]:
+    """The `Effect` and the `Cost` of a text matched with GY_COST: the rest must be the whole text of a spell without
+    a cost."""
+    rest = m[5][0].upper() + m[5][1:]
+    r = match_template([t for t in SPELL_TEMPLATES if t[0] not in (HAND_COST, GY_COST)], rest)
+    if r is None or isinstance(r, dict) or (len(as_tuple(r)) > 1 and as_tuple(r)[1]):
+        raise Unsupported(f"after a GY cost: {rest}")
+    f = cost_filter(m[4])
+    need = ""
+    if m[1]:
+        if cost_filter(m[2]) != f or int(m[1]) < int(m[3]):
+            raise Unsupported(f"GY condition {m[1]} {m[2]}")
+        need = f" {m[1]}"
+    return as_tuple(r)[0], f".banishGY {m[3]} {f}{need}"
+
+
+SPELL_TEMPLATES += [(GY_COST, gy_cost_spell)]
+
+# "Banish 10 cards from the top of your Deck, face-down; draw 2 cards." (`Cost.banishTop`; the Deck must have the
+# cards to banish and to draw, as in the script: `GetFieldGroupCount(tp,LOCATION_DECK,0)>=12`): Pot of Desires.
+SPELL_TEMPLATES += [
+    (r"Banish (\d+) cards from the top of your Deck, face-down; draw (\d+) cards\.",
+     lambda m: (f".draw {m[2]}", f".banishTop {m[1]} {int(m[1]) + int(m[2])}")),
+]
 
 # "Tribute 1 Reptile monster; Special Summon 1 Dinosaur monster from your hand." (`Cost.tribute`): Tributing monsters
 # you control as the cost, in front of an effect without a target that a spell without a cost can have (drawing,
@@ -2725,6 +2774,8 @@ def classify_spell(c: dict) -> dict | None:
         return dict(r, once=once, oath=oath, cond=cond)
     t = as_tuple(r)
     cost = t[1] if len(t) > 1 else None
+    if cost and cost.startswith(".banishGY") and c["property"] != "Normal":
+        return None     # GY_COST: only Normal Spells (always Chain Link 1)
     return {"effect": t[0], "cost": cost, "once": once, "oath": oath, "cond": cond, "send": send_cost(text, cost)}
 
 
@@ -2762,6 +2813,8 @@ def classify_trap(c: dict) -> dict | None:
     if isinstance(r, dict):
         return dict(r, once=once, oath=oath, cond="")
     cost = r[2] if len(r) > 2 else None
+    if cost and cost.startswith(".banishGY"):
+        return None     # GY_COST: only Normal Spells (always Chain Link 1)
     return {"trigger": r[0], "effect": r[1], "cost": cost, "once": once, "oath": oath, "cond": cond,
             "send": send_cost(text, cost)}
 

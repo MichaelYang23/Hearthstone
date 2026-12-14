@@ -1025,11 +1025,26 @@ inductive Cost where
   见 `State.payCost`）。`atkDamage` 为真时，效果给与的伤害是解放的怪兽原本的攻击力（`Cost.effectOf`）。
   高等抽卡（1 只表侧表示的 8 星以上的怪兽）、超进化药（1 只爬虫类族怪兽）、火灵术-「红」（1 只炎属性怪兽） -/
   | tribute (n : Nat) (f : MonsterFilter) (atkDamage : Bool := false)
+  /-- 把自己卡组最上面的 `n` 张卡里侧表示除外（不用选）；自己卡组至少有 `need` 张卡才能支付。
+  强欲而贪欲之壶（10 张，卡组至少 12 张：ygopro 的代价是 `GetFieldGroupCount(tp,LOCATION_DECK,0)>=12`） -/
+  | banishTop (n need : Nat)
+  /-- 把自己墓地 `n` 张满足 `f` 的卡除外（除外哪几张由发动的一方选，和丢弃一样写在 `Action.activate` 里，
+  编号是自己墓地的卡的编号）；自己墓地里满足 `f` 的卡至少有 `need` 张才能支付（终结之始：「自己墓地有暗属性怪兽
+  7 只以上的场合」，除外 5 只）。我我我抽卡（3 只「我我我」怪兽）、偷偷靠近的黑暗（2 只暗属性怪兽）、
+  深海咏叹调（1 只水属性怪兽）。
+  这些都是咒文速度 1 的卡（只能作为连锁 1 发动），所以发动时连锁上没有以墓地的卡为对象的环，
+  墓地的卡离开不用换算对象的位置（`State.graveOut` 只记结算中离开墓地的卡） -/
+  | banishGY (n : Nat) (f : CardFilter) (need : Nat := n)
   deriving Repr, DecidableEq
 
 /-- 代价是解放怪兽 -/
 def Cost.tributes : Cost → Bool
   | .tribute .. => true
+  | _ => false
+
+/-- 代价是除外自己墓地的卡（选的编号是墓地的编号） -/
+def Cost.exiles : Cost → Bool
+  | .banishGY .. => true
   | _ => false
 
 /-- 作为代价丢弃（或者除外）的手卡的张数 -/

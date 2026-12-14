@@ -26,7 +26,8 @@ import YuGiOh.Basic
   然后接着结算；
 * 发动无效的一环（`Effect.negateActivation`）结算时记下被无效的那一环，结算到它时不处理效果（`State.skipLink`）；
   被无效的是在场上发动的怪兽效果的话，那只怪兽还表侧表示在场上就破坏（`State.destroyFaceUp`）；
-* 发动卡时，卡先离开原来的位置（`Player.leave`），然后支付代价（`Cost.pay`：支付基本分，或者丢弃选好的那几张手卡）；
+* 发动卡时，卡先离开原来的位置（`Player.leave`），然后支付代价（`Cost.pay`：支付基本分，或者丢弃选好的那几张手卡，
+  除外卡组最上面的卡（强欲而贪欲之壶），除外选好的那几张墓地的卡（我我我抽卡））；
   「丢弃……，然后以墓地的……为对象」（`Effect.recover`，魔法石采掘）支付代价之后再选对象，可以选作为代价丢弃的卡，
   不过支付代价之前墓地里就要有可以选的卡（`State.costFirstOk`）；
   「这个卡名的卡 1 回合只能发动 1 张」的卡记下卡名（`Player.lockName`），这回合不能再发动同名卡；
@@ -1908,7 +1909,8 @@ def State.refFor (s : State) (who : Side) : Effect → Option Target → Option 
   | _, _ => none
 
 /-- 能支付代价吗：`p` 是发动的卡已经离开原来的位置之后的玩家，`d` 是选的丢弃的手卡（编号从小到大）
-（代价是丢弃手卡的时候正好选 `n` 张满足条件的，不是的时候不能选） -/
+（代价是丢弃手卡的时候正好选 `n` 张满足条件的，不是的时候不能选；解放怪兽的时候是自己场上的怪兽，
+除外墓地的卡的时候是自己墓地的卡）。除外卡组最上面的卡的话，卡组要有 `need` 张 -/
 def Cost.ok (c : Cost) (p : Player) (d : List Nat) : Bool :=
   match c with
   | .none => d.isEmpty
@@ -1919,14 +1921,21 @@ def Cost.ok (c : Cost) (p : Player) (d : List Nat) : Bool :=
   | .tribute n f _ =>
     strictlyIncreasing d && d.length == n && d.all (· < p.monsters.length) &&
       (pickIdxs d p.monsters).all (f.matches .mine .mine)
+  | .banishTop _ need => d.isEmpty && decide (need ≤ p.deck.length)
+  | .banishGY n f need =>
+    strictlyIncreasing d && d.length == n && d.all (· < p.grave.length) && (pickIdxs d p.grave).all f.matches &&
+      decide (need ≤ p.grave.countP f.matches)
 
-/-- 支付代价；丢弃的手卡送去墓地，除外的手卡除外（解放怪兽要处理连着它们的卡和诱发的效果，见 `State.payTributes`） -/
+/-- 支付代价；丢弃的手卡送去墓地，除外的手卡除外，卡组最上面的卡、选的墓地的卡除外
+（解放怪兽要处理连着它们的卡和诱发的效果，见 `State.payTributes`） -/
 def Cost.pay (c : Cost) (d : List Nat) (p : Player) : Player :=
   match c with
   | .payLP n => p.damage n
   | .halfLP => p.damage (p.lp / 2)
   | .discard _ _ => { p with hand := dropIdxs d p.hand, grave := p.grave ++ pickIdxs d p.hand }
   | .banish _ _ => { p with hand := dropIdxs d p.hand, banished := p.banished ++ pickIdxs d p.hand }
+  | .banishTop n _ => { p with deck := p.deck.drop n, banished := p.banished ++ p.deck.take n }
+  | .banishGY _ _ _ => { p with grave := dropIdxs d p.grave, banished := p.banished ++ pickIdxs d p.grave }
   | .none | .tribute .. => p
 
 /-- 支付代价 `c` 时丢弃的手卡（`Cost.discard`；除外的不算） -/

@@ -5232,22 +5232,25 @@ theorem State.bounceSpellTrap_binds (s : State) (side : Side) (c : SetCard) (id 
 /-! ## 丢弃手卡的代价、叠返和魔法干扰阵 -/
 
 /-- **代价是丢弃手卡**：代价是丢弃 `n` 张手卡的卡，发动时选的正好是 `n` 张（发动的卡离开之后还有的手卡，
-编号从小到大）；代价既不是丢弃手卡、也不是解放怪兽（`State.activateFrom_tribute`）的卡不能选（`Cost.cards` 是 0） -/
+编号从小到大）；代价既不是丢弃手卡、也不是解放怪兽（`State.activateFrom_tribute`）、除外墓地的卡
+（`State.activateFrom_banishGY`）的卡不能选（`Cost.cards` 是 0） -/
 theorem State.activateFrom_discard {s x : State} {fromHand : Bool} {i : Nat} {t : Option Target}
     {d : List Nat} {c : Card} {src : Option Nat} (hs : s.source fromHand i = some (c, src))
-    (ht : c.kind.cost.tributes = false) (h : s.activateFrom fromHand i t d = some x) :
+    (ht : c.kind.cost.tributes = false) (hg : c.kind.cost.exiles = false) (h : s.activateFrom fromHand i t d = some x) :
     d.length = c.kind.cost.cards ∧ strictlyIncreasing d = true ∧
       ∀ j ∈ d, j < ((s.player s.priority).leave fromHand i c).hand.length := by
   simp only [State.activateFrom, hs] at h
   have hok := State.activateCard_cost h
-  revert hok ht
+  revert hok ht hg
   cases c.kind.cost with
-  | none => intro _; simp [Cost.ok, Cost.cards]; rintro rfl; simp [strictlyIncreasing]
-  | payLP n => intro _; simp [Cost.ok, Cost.cards]; rintro rfl; simp [strictlyIncreasing]
-  | halfLP => intro _; simp [Cost.ok, Cost.cards]; rintro rfl; simp [strictlyIncreasing]
+  | none => intro _ _; simp [Cost.ok, Cost.cards]; rintro rfl; simp [strictlyIncreasing]
+  | payLP n => intro _ _; simp [Cost.ok, Cost.cards]; rintro rfl; simp [strictlyIncreasing]
+  | halfLP => intro _ _; simp [Cost.ok, Cost.cards]; rintro rfl; simp [strictlyIncreasing]
+  | banishTop n need => intro _ _; simp [Cost.ok, Cost.cards]; rintro rfl; simp [strictlyIncreasing]
   | tribute n f a => simp [Cost.tributes]
+  | banishGY n f need => simp [Cost.exiles]
   | discard n f | banish n f =>
-    intro _
+    intro _ _
     simp only [Cost.ok, Bool.and_eq_true, beq_iff_eq, Cost.cards, List.all_eq_true, decide_eq_true_eq]
     rintro ⟨⟨⟨hinc, hlen⟩, hall⟩, -⟩
     exact ⟨hlen, hinc, hall⟩
@@ -5333,7 +5336,10 @@ theorem State.no_discard_no_activate {s : State} {fromHand : Bool} {i : Nat} {t 
     have ht : c.kind.cost.tributes = false := by
       revert hh
       cases c.kind.cost <;> simp [Cost.tributes, Cost.cards]
-    obtain ⟨h1, h2, h3⟩ := State.activateFrom_discard hs ht h
+    have hg : c.kind.cost.exiles = false := by
+      revert hh
+      cases c.kind.cost <;> simp [Cost.exiles, Cost.cards]
+    obtain ⟨h1, h2, h3⟩ := State.activateFrom_discard hs ht hg h
     have := (mem_combos_range h2 (List.all_eq_true.2 fun j hj => decide_eq_true (h3 j hj))).2
     omega
 
@@ -5358,6 +5364,120 @@ theorem State.activateSet_discard {s x : State} {i : Nat} {js : List Nat} {t : O
             simp [State.modifyPlayer, State.player, hp, Player.payFor, Cost.pay, hc,
               Player.leave, Player.lockName]
     · contradiction
+
+/-! ## 除外卡组最上面的卡、除外墓地的卡的代价 -/
+
+/-- 发动的卡离开原来的位置不改变卡组 -/
+theorem Player.leave_deck (p : Player) (fromHand : Bool) (i : Nat) (c : Card) :
+    (p.leave fromHand i c).deck = p.deck := by
+  unfold Player.leave
+  cases fromHand
+  · rfl
+  · simp only [↓reduceIte]
+    split <;> rfl
+
+/-- 发动的卡离开原来的位置不改变除外的卡 -/
+theorem Player.leave_banished (p : Player) (fromHand : Bool) (i : Nat) (c : Card) :
+    (p.leave fromHand i c).banished = p.banished := by
+  unfold Player.leave
+  cases fromHand
+  · rfl
+  · simp only [↓reduceIte]
+    split <;> rfl
+
+/-- 发动的魔法陷阱卡离开原来的位置不改变墓地（手坑作为代价丢弃才送去墓地） -/
+theorem Player.leave_grave_spell (p : Player) (fromHand : Bool) (i : Nat) {c : Card} (hc : c.isMonster = false) :
+    (p.leave fromHand i c).grave = p.grave := by
+  unfold Player.leave
+  cases fromHand
+  · rfl
+  · simp [hc]
+
+/-- 代价不是解放怪兽的卡发动之后，发动的一方就是卡离开原来的位置、支付了代价之后的（`Player.payFor`） -/
+theorem State.activateFrom_payFor {s x : State} {fromHand : Bool} {i : Nat} {t : Option Target}
+    {d : List Nat} {c : Card} {src : Option Nat} (hs : s.source fromHand i = some (c, src))
+    (ht : c.kind.cost.tributes = false) (h : s.activateFrom fromHand i t d = some x) :
+    x.player s.priority = (s.player s.priority).payFor fromHand i c d := by
+  have hp : ∀ s' : State, s'.payTributes s.priority c.kind.cost d = s' := by
+    intro s'
+    revert ht
+    cases c.kind.cost <;> simp [State.payTributes, Cost.tributes]
+  simp only [State.activateFrom, hs, State.activateCard] at h
+  split at h
+  · contradiction
+  · split at h
+    · split at h
+      · contradiction
+      · split at h
+        · contradiction
+        · simp only [Option.some.injEq] at h
+          subst h
+          rw [State.pushLink_player, State.paid, hp, State.player_modifyPlayer]
+          simp
+    · contradiction
+
+/-- **除外卡组最上面的卡的代价**（强欲而贪欲之壶）：发动时自己卡组至少有 `need` 张卡（不用选卡）；
+发动之后，卡组最上面的 `n` 张卡已经除外了 -/
+theorem State.activateFrom_banishTop {s x : State} {fromHand : Bool} {i : Nat} {t : Option Target}
+    {d : List Nat} {c : Card} {src : Option Nat} {n need : Nat}
+    (hs : s.source fromHand i = some (c, src)) (hc : c.kind.cost = .banishTop n need)
+    (h : s.activateFrom fromHand i t d = some x) :
+    d = [] ∧ need ≤ (s.player s.priority).deck.length ∧
+      (x.player s.priority).deck = (s.player s.priority).deck.drop n ∧
+      (x.player s.priority).banished = (s.player s.priority).banished ++ (s.player s.priority).deck.take n := by
+  have hx := State.activateFrom_payFor hs (by simp [hc, Cost.tributes]) h
+  simp only [State.activateFrom, hs] at h
+  have hok := State.activateCard_cost h
+  rw [hc] at hok
+  simp only [Cost.ok, Bool.and_eq_true, List.isEmpty_iff, decide_eq_true_eq, Player.leave_deck] at hok
+  rw [hx]
+  simp [Player.payFor, hc, Cost.pay, Player.leave_deck, Player.leave_banished, hok.1, hok.2, Player.lockName,
+    Player.swear, Player.swearOath]
+
+/-- 自己卡组不到 `need` 张的话不能发动（强欲而贪欲之壶：卡组不到 12 张） -/
+theorem State.no_banishTop_no_activate {s : State} {fromHand : Bool} {i : Nat} {t : Option Target}
+    {d : List Nat} {c : Card} {src : Option Nat} {n need : Nat}
+    (hs : s.source fromHand i = some (c, src)) (hc : c.kind.cost = .banishTop n need)
+    (hd : (s.player s.priority).deck.length < need) : s.activateFrom fromHand i t d = none := by
+  cases h : s.activateFrom fromHand i t d with
+  | none => rfl
+  | some x =>
+    have := (State.activateFrom_banishTop hs hc h).2.1
+    omega
+
+/-- **除外墓地的卡的代价**（我我我抽卡、终结之始）：发动时选的正好是自己墓地的 `n` 张卡（发动的卡离开原来的位置之后，
+编号从小到大），都满足 `f`，墓地里满足 `f` 的卡至少有 `need` 张；发动之后，那几张卡从墓地除外了 -/
+theorem State.activateFrom_banishGY {s x : State} {fromHand : Bool} {i : Nat} {t : Option Target}
+    {d : List Nat} {c : Card} {src : Option Nat} {n need : Nat} {f : CardFilter}
+    (hs : s.source fromHand i = some (c, src)) (hc : c.kind.cost = .banishGY n f need)
+    (h : s.activateFrom fromHand i t d = some x) :
+    d.length = n ∧ strictlyIncreasing d = true ∧
+      (∀ j ∈ d, j < ((s.player s.priority).leave fromHand i c).grave.length) ∧
+      (∀ y ∈ pickIdxs d ((s.player s.priority).leave fromHand i c).grave, f.matches y = true) ∧
+      need ≤ ((s.player s.priority).leave fromHand i c).grave.countP f.matches ∧
+      (x.player s.priority).grave = dropIdxs d ((s.player s.priority).leave fromHand i c).grave ∧
+      (x.player s.priority).banished =
+        (s.player s.priority).banished ++ pickIdxs d ((s.player s.priority).leave fromHand i c).grave := by
+  have hx := State.activateFrom_payFor hs (by simp [hc, Cost.tributes]) h
+  simp only [State.activateFrom, hs] at h
+  have hok := State.activateCard_cost h
+  rw [hc] at hok
+  simp only [Cost.ok, Bool.and_eq_true, beq_iff_eq, List.all_eq_true, decide_eq_true_eq] at hok
+  obtain ⟨⟨⟨⟨hinc, hlen⟩, hall⟩, hf⟩, hneed⟩ := hok
+  refine ⟨hlen, hinc, hall, hf, hneed, ?_, ?_⟩ <;> rw [hx] <;>
+    simp [Player.payFor, hc, Cost.pay, Player.leave_banished, Player.lockName, Player.swear, Player.swearOath]
+
+/-- 自己墓地里满足 `f` 的卡不到 `need` 张的话不能发动（终结之始：暗属性怪兽不到 7 只；我我我抽卡：「我我我」怪兽不到 3 只） -/
+theorem State.no_banishGY_no_activate {s : State} {fromHand : Bool} {i : Nat} {t : Option Target}
+    {d : List Nat} {c : Card} {src : Option Nat} {n need : Nat} {f : CardFilter}
+    (hs : s.source fromHand i = some (c, src)) (hc : c.kind.cost = .banishGY n f need)
+    (hg : ((s.player s.priority).leave fromHand i c).grave.countP f.matches < need) :
+    s.activateFrom fromHand i t d = none := by
+  cases h : s.activateFrom fromHand i t d with
+  | none => rfl
+  | some x =>
+    have := (State.activateFrom_banishGY hs hc h).2.2.2.2.1
+    omega
 
 /-- **「魔法卡发动时」**（魔法干扰阵）：连锁上最后一环是魔法卡的发动，哪一方发动的都可以 -/
 theorem State.triggerOk_spellActivated (s : State) (who : Side) :

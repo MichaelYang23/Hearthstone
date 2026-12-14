@@ -368,6 +368,8 @@ class Run:
         self.want_def = False                 # whether it is summoned in Defense Position
         self.pend_places: list[dict] = []     # the monsters of a Pendulum Summon still to be placed
         self.position_asked = False           # whether ygopro asked for a position (check_illegal)
+        self.checking_illegal = False         # answering for an action the Lean side forbids (check_illegal)
+        self.cost_refused: str | None = None  # why ygopro cannot take the GY cost that action names (check_illegal)
         self.picking = False                  # in the middle of an iterated selection
         self.chose_at = -1                    # the step in which a card the Lean side chose was selected in ygopro
         self.taken_mark = 0                   # ygopro's log up to here holds no link it resolved by itself
@@ -582,6 +584,14 @@ class Run:
                         break
             if not picks:
                 continue
+            if self.checking_illegal and intent["what"] == "GY cost" and (
+                    len(picks) < len(intent["refs"]) or not q["min"] <= len(intent["refs"]) <= q["max"]):
+                # the Lean action banishes cards ygopro does not offer, or a number of cards ygopro does not take:
+                # leave the question unanswered (ygopro cannot pay this cost either)
+                want = str(q["min"]) if q["min"] == q["max"] else f"{q['min']} to {q['max']}"
+                self.cost_refused = (f"ygopro wants {want} cards from {[self.ctx.name(c['code']) for c in offered]}, "
+                                     f"the Lean action names {[self.ctx.name(r[1]) for r in intent['refs']]}")
+                return False
             if n == "SELECT_UNSELECT_CARD":
                 picks, used = picks[:1], used[:1]
             elif n != "SELECT_SUM" and len(picks) > q["max"]:
@@ -819,6 +829,11 @@ class Run:
             self.plan.append({"what": "tribute cost", "refs": [self.monster_ref(side, i, s) for i in a["discard"]]})
             removed = a["discard"]
             grave_after[side] += [me["monsters"][i]["name"] for i in a["discard"]]
+        elif k in ("activate", "activateSet") and a["discard"] and a.get("graveCost"):
+            # `Cost.banishGY`: the numbers are cards in the activating player's GY, banished as the cost
+            gone = [grave_after[side][i] for i in a["discard"]]
+            self.plan.append({"what": "GY cost", "refs": [("code", self.ctx.code(n), p, GRAVE) for n in gone]})
+            grave_after[side] = [n for i, n in enumerate(grave_after[side]) if i not in a["discard"]]
         elif k in ("activate", "activateSet") and a["discard"]:
             gone = [hand_after[i] for i in a["discard"]]
             # discarded, or banished (`Cost.banish`: no card with that cost also targets the GY)
@@ -1187,6 +1202,7 @@ class Run:
         start = len(self.duel.log)
         claimed = len(self.claimed)
         self.position_asked = False
+        self.checking_illegal, self.cost_refused = True, None
         try:
             self.apply(a)
             self.advance()
@@ -1194,6 +1210,10 @@ class Run:
             return f"illegal on both sides ({e})"
         except (IndexError, KeyError):
             return "illegal on both sides (the action names a card that is not there)"
+        finally:
+            self.checking_illegal = False
+        if self.cost_refused and self.q and self.q["name"] in SELECTIONS:
+            return f"illegal on both sides ({self.cost_refused})"
         if any(i["refs"] for i in self.plan) and self.q and self.q["name"] in SELECTIONS:
             return "illegal on both sides (ygopro does not offer the card the Lean action names)"
         if len(self.claimed) > claimed and any(i["what"] == "target" and i["refs"] for i in self.plan):

@@ -17,7 +17,7 @@ import YuGiOh.Basic
 * 效果是一个起动效果（`IgnAbility`）的效果怪兽：31 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……）；
 * 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：8 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
 * 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：76 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
-* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：176 张（通常、速攻、永续、装备、场地、仪式魔法）；
+* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：182 张（通常、速攻、永续、装备、场地、仪式魔法）；
 * 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：70 张（通常、反击、永续陷阱）。
 
 手坑、诱发效果、起动效果、诱发即时效果、魔法和陷阱要求英文效果文本**整段**符合一个模板（比如「Draw 2 cards.」）。
@@ -6036,6 +6036,14 @@ Pay 1000 LP, then target 1 Spell/Trap on the field; banish it. -/
 def cosmicCyclone : Card :=
   { name := "宇宙旋风", kind := .spell .quick (.removeSpellTrap true) (cost := .payLP 1000), series := ["Cyclone"] }
 
+/-- 偷偷靠近的黑暗（Creeping Darkness）· 通常魔法 · 密码 78811937
+
+把自己墓地2只暗属性怪兽从游戏中除外发动。从卡组把1只暗属性·4星怪兽加入手卡。
+
+Banish 2 DARK monsters from your GY; add 1 Level 4 DARK monster from your Deck to your hand. -/
+def creepingDarkness : Card :=
+  { name := "偷偷靠近的黑暗", kind := .spell .normal (.search { attrs := [.dark], minLevel := 4, maxLevel := 4 } false false) (cost := .banishGY 2 { attrs := [.dark] }) }
+
 /-- 假面魔兽的仪式（Curse of the Masked Beast）· 仪式魔法 · 密码 94377247
 
 「假面魔兽 鬼面修道士」的降临必需。
@@ -6111,6 +6119,15 @@ Discard 2 cards from your hand. Select 1 face-up monster and change it to face-d
 def darknessApproaches : Card :=
   { name := "暗之拜访", kind := .spell .normal .toFaceDown (cost := .discard 2) }
 
+/-- 深海咏叹调（Deep Sea Aria）· 通常魔法 · 密码 72060415
+
+这个卡名的卡在1回合只能发动1张。
+①：从自己墓地把1只水属性怪兽除外才能发动。从卡组把1只4星以下的海龙族怪兽加入手卡。
+
+Banish 1 WATER monster from your GY; add 1 Level 4 or lower Sea Serpent monster from your Deck to your hand. You can only activate 1 "Deep Sea Aria" per turn. -/
+def deepSeaAria : Card :=
+  { name := "深海咏叹调", kind := .spell .normal (.search { races := [.seaSerpent], maxLevel := 4 } false false) (cost := .banishGY 1 { attrs := [.water] }), series := ["Deep Sea"], once := true }
+
 /-- 命运抽卡（Destiny Draw）· 通常魔法 · 密码 45809008
 
 ①：从手卡丢弃1张「命运英雄」卡才能发动。自己从卡组抽2张。
@@ -6134,6 +6151,14 @@ def dianKetoTheCureMaster : Card :=
 A Dragon-Type monster equipped with this card increases its ATK and DEF by 300 points. -/
 def dragonTreasure : Card :=
   { name := "龙之秘宝", kind := .spell .equip (.attach { races := [.dragon] }) (auras := [.stats {} 300 0 300 0]), series := ["Type Booster"] }
+
+/-- 龙棋战术（Dragonic Tactics）· 通常魔法 · 密码 72549351
+
+把自己场上存在的2只龙族怪兽解放发动。从自己卡组把1只8星的龙族怪兽特殊召唤。
+
+Tribute 2 Dragon monsters; Special Summon 1 Level 8 Dragon monster from your Deck. -/
+def dragonicTactics : Card :=
+  { name := "龙棋战术", kind := .spell .normal (.summonCard .deck { races := [.dragon], minLevel := 8, maxLevel := 8 } none) (cost := .tribute 2 { races := [.dragon], faceDown := true }) }
 
 /-- E-紧急呼唤（E - Emergency Call）· 通常魔法 · 密码 213326
 
@@ -6345,6 +6370,14 @@ def gagagaAcademyEmergencyNetwork : Card :=
 If you control a "Gagaga" monster: Target 1 card on the field; destroy that target. -/
 def gagagabolt : Card :=
   { name := "我我我电击", kind := .spell .normal (.destroyCard {}), series := ["Gagaga"], ifControl := some { series := some "Gagaga" } }
+
+/-- 我我我抽卡（Gagagadraw）· 通常魔法 · 密码 21831848
+
+把自己墓地3只名字带有「我我我」的怪兽从游戏中除外才能发动。从卡组抽2张卡。
+
+Banish 3 "Gagaga" monsters from your Graveyard; draw 2 cards. -/
+def gagagadraw : Card :=
+  { name := "我我我抽卡", kind := .spell .normal (.draw 2) (cost := .banishGY 3 { series := some "Gagaga" }), series := ["Gagaga"] }
 
 /-- 大地力量（Gaia Power）· 场地魔法 · 密码 56594520
 
@@ -6704,6 +6737,15 @@ Fusion Summon 1 Fusion Monster from your Extra Deck, using monsters from your ha
 def polymerization : Card :=
   { name := "融合", kind := .spell .normal (.fusion {} true), series := ["Polymerization"] }
 
+/-- 强欲而贪欲之壶（Pot of Desires）· 通常魔法 · 密码 35261759
+
+这个卡名的卡在1回合只能发动1张。
+①：从自己卡组上面把10张卡里侧除外才能发动。自己抽2张。
+
+Banish 10 cards from the top of your Deck, face-down; draw 2 cards. You can only activate 1 "Pot of Desires" per turn. -/
+def potOfDesires : Card :=
+  { name := "强欲而贪欲之壶", kind := .spell .normal (.draw 2) (cost := .banishTop 10 12), series := ["Greed"], once := true }
+
 /-- 强欲之壶（Pot of Greed）· 通常魔法 · 密码 55144522
 
 ①：自己抽2张。
@@ -7041,6 +7083,14 @@ def swordOfDarkDestruction : Card :=
 Add 1 Field Spell from your Deck to your hand. -/
 def terraforming : Card :=
   { name := "星球改造", kind := .spell .normal (.search { sort := .spell (some .field) } false false) }
+
+/-- 终结之始（The Beginning of the End）· 通常魔法 · 密码 73680966
+
+①：自己墓地有暗属性怪兽7只以上存在的场合，把那之内的5只除外才能发动。自己从卡组抽3张。
+
+If you have 7 or more DARK monsters in your GY: Banish 5 DARK monsters from your GY; draw 3 cards. -/
+def theBeginningOfTheEnd : Card :=
+  { name := "终结之始", kind := .spell .normal (.draw 3) (cost := .banishGY 5 { attrs := [.dark] } 7) }
 
 /-- 战士生还（The Warrior Returning Alive）· 通常魔法 · 密码 95281259
 
@@ -8889,6 +8939,7 @@ def spells : List Card := [
   commencementDance,
   contractWithTheAbyss,
   cosmicCyclone,
+  creepingDarkness,
   curseOfTheMaskedBeast,
   cynetMining,
   darkBurningAttack,
@@ -8898,9 +8949,11 @@ def spells : List Card := [
   darkMagicAttack,
   darkMagicVeil,
   darknessApproaches,
+  deepSeaAria,
   destinyDraw,
   dianKetoTheCureMaster,
   dragonTreasure,
+  dragonicTactics,
   eEmergencyCall,
   earthChant,
   earthboundWhirlwind,
@@ -8927,6 +8980,7 @@ def spells : List Card := [
   fullmetalfoesFusion,
   gagagaAcademyEmergencyNetwork,
   gagagabolt,
+  gagagadraw,
   gaiaPower,
   garmaSwordOath,
   gladiatorProvingGround,
@@ -8971,6 +9025,7 @@ def spells : List Card := [
   ookazi,
   photonLead,
   polymerization,
+  potOfDesires,
   potOfGreed,
   potOfRiches,
   powerOfKaishin,
@@ -9012,6 +9067,7 @@ def spells : List Card := [
   swingOfMemories,
   swordOfDarkDestruction,
   terraforming,
+  theBeginningOfTheEnd,
   theWarriorReturningAlive,
   thousandKnives,
   thunderShort,

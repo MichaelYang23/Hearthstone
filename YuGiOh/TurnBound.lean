@@ -2945,6 +2945,12 @@ theorem Cost.pay_weight (c : Cost) (d : List Nat) (p : Player) : (c.pay d p).wei
     have := length_dropIdxs_le d p.hand 0
     have := stCount_dropIdxs_le d p.hand 0
     omega
+  | banishTop n need =>
+    -- 卡组最上面的卡除外：卡组变少，预算减少
+    simp only [Cost.pay, Player.weight, List.length_drop]
+    have := stCount_take_drop p.deck n
+    omega
+  | banishGY n f need => exact Nat.le_refl _
 
 /-- 丢弃手卡的代价：至少 -26 -/
 theorem Cost.pay_weight_discard {c : Cost} {d : List Nat} {p : Player} (h : c.ok p d = true) :
@@ -2954,6 +2960,8 @@ theorem Cost.pay_weight_discard {c : Cost} {d : List Nat} {p : Player} (h : c.ok
   | payLP n => simp [Cost.cards, Cost.pay, Player.damage, Player.weight]
   | halfLP => simp [Cost.cards, Cost.pay, Player.damage, Player.weight]
   | tribute n f a => simp [Cost.cards, Cost.pay]
+  | banishTop n need => simpa [Cost.cards] using Cost.pay_weight (.banishTop n need) d p
+  | banishGY n f need => simp [Cost.cards, Cost.pay, Player.weight]
   | discard n f | banish n f =>
     simp only [Cost.ok, Bool.and_eq_true, beq_iff_eq] at h
     obtain ⟨⟨⟨-, hlen⟩, hall⟩, -⟩ := h
