@@ -6732,4 +6732,126 @@ theorem garbageOgre_once :
         (s.step (.activate 0 none)).isSome)) =
       some (["垃圾食人魔"], 2, ["平庸鬼", "天罚"], ["垃圾食人魔"], true, false) := by decide
 
+/-! # 第五十二部分：破坏攻击力最高（最低）的 1 只怪兽
+
+「攻击力最高的 1 只怪兽破坏（相同的话自己选）」（`Effect.destroyTop`，`Top`）：不取对象，满足条件的怪兽至少有 1 只
+才能发动（ygopro 脚本 `target` 里的 `IsExistingMatchingCard`），结算时才看谁最高（`GetMaxGroup`、`GetMinGroup`），
+最高的有几只相同时发动的一方从中选 1 只（`if tg:GetCount()>1 then ... tg:Select(tp,1,1,nil)`）。
+
+* 槌击：双方场上的表侧攻击表示怪兽（`IsPosition(POS_FACEUP_ATTACK)`），攻击力最高；
+* 万能地雷 阔剑式：对方怪兽的攻击宣言时，对方场上的表侧攻击表示怪兽（`IsFaceup() and IsAttackPos()`），攻击力最高；
+* 地碎：对方场上的表侧表示怪兽，守备力最高（`IsDefenseAbove(0)`：连接怪兽没有守备力，不算）；
+* 地割：对方场上的表侧表示怪兽，攻击力最低。 -/
+
+/-! ## 残局 172：槌击
+
+自己场上是攻击表示的蓝宝石龙（1900 攻），手卡是槌击。对手场上是攻击表示的双生精灵（1900 攻）。
+
+槌击破坏双方场上攻击力最高的 1 只：两只都是 1900，相同的话自己选。选对手的双生精灵，蓝宝石龙直接攻击：1900。 -/
+
+def puzzle172 (lp : Nat) : State :=
+  State.setup { monsters := [lusterDragon.toMonster], hand := [hammerShot] }
+    { lp, monsters := [geminiElf.toMonster] }
+
+/-- 发动槌击，最高的有 2 只：选对手的双生精灵；蓝宝石龙直接攻击 -/
+theorem puzzle172_line :
+    (puzzle172 1900).isLethal [.activate 0 none, .pass, .pass, .choose (some (.monster .opp 0)), .toBattle, .pass,
+      .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle172_wins : (puzzle172 1900).Wins := by decide +kernel
+
+theorem puzzle172_lp1901 : ¬ (puzzle172 1901).Wins := by decide +kernel
+
+/-- 结算到槌击时停下来，由自己选（不能不选），两只都可以选；选自己的蓝宝石龙的话破坏的是它。
+最高的只有 1 只（紫翠玉龙 2000）的话不停下来，直接破坏它；守备表示、里侧表示的怪兽不算，没有攻击表示的怪兽时不能发动 -/
+theorem puzzle172_rules :
+    ((puzzle172 8000).run [.activate 0 none, .pass, .pass]).map
+      (fun s => (s.resolving.isSome, s.actor, (s.step (.choose none)).isSome,
+        (s.step (.choose (some (.monster .mine 0)))).isSome, (s.step (.choose (some (.monster .opp 0)))).isSome)) =
+      some (true, .mine, false, true, true) ∧
+    ((puzzle172 8000).run [.activate 0 none, .pass, .pass, .choose (some (.monster .mine 0))]).map
+      (fun s => (s.me.monsters.map (·.name), s.opp.monsters.map (·.name), s.me.grave.map (·.name))) =
+      some ([], ["双生精灵"], ["蓝宝石龙", "槌击"]) ∧
+    ((State.setup { monsters := [lusterDragon.toMonster], hand := [hammerShot] }
+      { monsters := [alexandriteDragon.toMonster, kozaky.toMonster] }).run [.activate 0 none, .pass, .pass]).map
+      (fun s => (s.resolving.isSome, s.me.monsters.map (·.name), s.opp.monsters.map (·.name))) =
+      some (false, ["蓝宝石龙"], ["平庸鬼"]) ∧
+    ((State.setup { monsters := [lusterDragon.toMonster .defense], hand := [hammerShot] }
+      { monsters := [summonedSkull.toMonster .faceDown, geminiElf.toMonster .defense] }).step
+      (.activate 0 none)).isSome = false := by decide
+
+/-! ## 残局 173：地碎和地割
+
+自己场上是攻击表示的血腥魔兽人（1900 攻），手卡是地割（对方场上攻击力最低的 1 只）和地碎（守备力最高的 1 只）。
+对手场上是表侧守备表示的迷宫壁（0 / 3000）和连接怪兽 LAN喙嘴龙（1200 攻）。
+
+迷宫壁攻击力最低、守备力也最高。先发动地碎破坏迷宫壁，地割再破坏 LAN喙嘴龙，血腥魔兽人直接攻击：1900。
+先发动地割的话破坏的是迷宫壁，地碎就不能发动了（连接怪兽没有守备力），只能攻击 LAN喙嘴龙（700）。 -/
+
+def puzzle173 (lp : Nat) : State :=
+  State.setup { monsters := [vorseRaider.toMonster], hand := [fissure, smashingGround] }
+    { lp, monsters := [labyrinthWall.toMonster .defense, lANphorhynchus.toMonster (zone := .emz false)] }
+
+/-- 先发动地碎破坏迷宫壁，再发动地割破坏 LAN喙嘴龙；血腥魔兽人直接攻击 -/
+theorem puzzle173_line :
+    (puzzle173 1900).isLethal [.activate 1 none, .pass, .pass, .activate 0 none, .pass, .pass, .toBattle, .pass,
+      .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle173_wins : (puzzle173 1900).Wins := by decide +kernel
+
+theorem puzzle173_lp1901 : ¬ (puzzle173 1901).Wins := by decide +kernel
+
+/-- 先发动地割的话，攻击力最低的是守备表示的迷宫壁（0），之后对手场上只剩连接怪兽，没有守备力，地碎不能发动。
+先发动地碎也是破坏迷宫壁（守备力最高）。地割不看里侧表示的怪兽：对手场上是里侧表示的平庸鬼和双生精灵的话破坏双生精灵 -/
+theorem puzzle173_rules :
+    ((puzzle173 8000).run [.activate 0 none, .pass, .pass]).map
+      (fun s => (s.opp.monsters.map (·.name), (s.step (.activate 0 none)).isSome)) =
+      some (["LAN喙嘴龙"], false) ∧
+    ((puzzle173 8000).run [.activate 1 none, .pass, .pass]).map (fun s => s.opp.monsters.map (·.name)) =
+      some ["LAN喙嘴龙"] ∧
+    ((State.setup { hand := [fissure] } { monsters := [kozaky.toMonster .faceDown, geminiElf.toMonster] }).run
+      [.activate 0 none, .pass, .pass]).map (fun s => s.opp.monsters.map (·.name)) = some ["平庸鬼"] := by decide
+
+/-! ## 残局 174：万能地雷 阔剑式
+
+自己场上是攻击表示的恶魔召唤（2500 攻）和双生精灵（1900 攻），手卡是旋风。对手盖放着万能地雷 阔剑式
+（对方怪兽的攻击宣言时，对方场上攻击力最高的 1 只攻击表示怪兽破坏）。
+
+直接攻击的话，第一次攻击宣言时对手就会破坏恶魔召唤，最多 1900 伤害。先用旋风破坏万能地雷 阔剑式，
+两只怪兽直接攻击：4400。 -/
+
+def puzzle174 (lp : Nat) : State :=
+  State.setup { monsters := [summonedSkull.toMonster, geminiElf.toMonster], hand := [mysticalSpaceTyphoon] }
+    { lp, spellTraps := [widespreadRuin.toSet] }
+
+/-- 先用旋风破坏盖放的万能地雷 阔剑式，恶魔召唤和双生精灵直接攻击 -/
+theorem puzzle174_line :
+    (puzzle174 4400).isLethal [.activate 0 (some (.spellTrap .opp 0)), .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle174_wins : (puzzle174 4400).Wins := by decide +kernel
+
+theorem puzzle174_lp4401 : ¬ (puzzle174 4401).Wins := by decide +kernel
+
+/-- 自己场上是攻击力相同的蓝宝石龙和双生精灵（都是 1900），对手盖放着万能地雷 阔剑式 -/
+def widespreadRuinTie : State :=
+  State.setup { monsters := [lusterDragon.toMonster, geminiElf.toMonster] } { spellTraps := [widespreadRuin.toSet] }
+
+/-- 不先破坏万能地雷 阔剑式的话：恶魔召唤攻击时对手发动，攻击力最高的恶魔召唤被破坏，这次攻击结束。
+攻击力相同的 2 只时，结算时由对手（发动的一方）选，只能选自己场上的怪兽：选没有攻击的蓝宝石龙的话攻击继续，
+选攻击的双生精灵的话这次攻击结束 -/
+theorem puzzle174_rules :
+    ((puzzle174 8000).run [.toBattle, .pass, .pass, .attack 0 none, .pass, .activateSet 0 none, .pass, .pass]).map
+      (fun s => (s.me.monsters.map (·.name), s.battle.isSome, s.opp.lp, s.opp.grave.map (·.name))) =
+      some (["双生精灵"], false, 8000, ["万能地雷 阔剑式"]) ∧
+    (widespreadRuinTie.run [.toBattle, .pass, .pass, .attack 1 none, .pass, .activateSet 0 none, .pass, .pass]).map
+      (fun s => (s.resolving.isSome, s.actor, (s.step (.choose (some (.monster .opp 0)))).isSome)) =
+      some (true, .opp, false) ∧
+    (widespreadRuinTie.run [.toBattle, .pass, .pass, .attack 1 none, .pass, .activateSet 0 none, .pass, .pass,
+      .choose (some (.monster .mine 0))]).map (fun t => (t.me.monsters.map (·.name), t.battle.isSome)) =
+      some (["双生精灵"], true) ∧
+    (widespreadRuinTie.run [.toBattle, .pass, .pass, .attack 1 none, .pass, .activateSet 0 none, .pass, .pass,
+      .choose (some (.monster .mine 1))]).map (fun t => (t.me.monsters.map (·.name), t.battle.isSome)) =
+      some (["蓝宝石龙"], false) := by decide
+
 end YuGiOh.Puzzles

@@ -2,7 +2,7 @@
 
 **由 `scripts/import_yugioh.py generate` 生成，请不要手动修改。**
 
-数据日期 2026-12-05。`YuGiOh/RealCards.lean` 收录了 1292 张卡，占全部 14470 张卡（同一张卡的不同密码算一张）的 8.9%。只收录模型能**精确**表示的卡：判断标准是英文效果文本，而不是人工挑选。
+数据日期 2026-12-05。`YuGiOh/RealCards.lean` 收录了 1296 张卡，占全部 14470 张卡（同一张卡的不同密码算一张）的 9.0%。只收录模型能**精确**表示的卡：判断标准是英文效果文本，而不是人工挑选。
 
 ## 收录的卡
 
@@ -12,8 +12,8 @@
 | 仪式怪兽 | 15 | 161 | 没有效果的：效果文本只是「可以用……仪式召唤」「只能用仪式魔法卡……仪式召唤」这样的提示 |
 | 效果怪兽 | 270 | 6353 | 效果文本的每一句都是贯穿 / 直接攻击 / 两次攻击 / 按张数上升攻击力 / 给场上的怪兽加减攻击力 / 不会被战斗破坏 / 不受战斗伤害 / 召唤规则的特殊召唤的固定写法，或者整段符合一个手坑、从手卡发动的起动效果、诱发效果、起动效果、诱发即时效果的模板（也可以是贯穿 / 直接攻击加上一个诱发效果） |
 | 额外卡组的怪兽 | 76 | 2224 | 不含灵摆怪兽；第一行的素材符合一个模板（融合：卡名、系列、种族、属性、攻击力 / 守备力的上限、通常怪兽；同调：1 只调整 + 1 只（以上）调整以外的怪兽；超量：同样等级的怪兽 n 只（以上）；连接：怪兽 n 只（以上）），其余的部分和效果怪兽的条件一样 |
-| 魔法卡 | 171 | 2921 | 通常、速攻、永续、装备、场地、仪式魔法：效果文本整段符合一个模板（仪式魔法：仪式召唤收录了的仪式怪兽，或者某个属性的任意仪式怪兽） |
-| 陷阱卡 | 69 | 2105 | 通常、反击、永续陷阱：效果文本整段符合一个模板 |
+| 魔法卡 | 174 | 2921 | 通常、速攻、永续、装备、场地、仪式魔法：效果文本整段符合一个模板（仪式魔法：仪式召唤收录了的仪式怪兽，或者某个属性的任意仪式怪兽） |
+| 陷阱卡 | 70 | 2105 | 通常、反击、永续陷阱：效果文本整段符合一个模板 |
 
 ### 仪式怪兽
 
@@ -490,6 +490,7 @@
 | 恶魔祓除 | Exile of the Wicked | 通常魔法 | `.destroyMonsters true true { races := [.fiend] }` |  |  |  |  |  |
 | 流星直击 | Fairy Meteor Crush | 装备魔法 | `.attach {}` |  | `.stats {} 0 0 0 0 true` |  |  |  |
 | 火刑 | Final Flame | 通常魔法 | `.damage 600 0` |  |  |  |  |  |
+| 地割 | Fissure | 通常魔法 | `.destroyTop { low := true }` |  |  |  |  |  |
 | 瞬间融合 | Flash Fusion | 速攻魔法 | `.fusion {} false` |  |  |  |  |  |
 | 随风翼 | Follow Wind | 装备魔法 | `.attach { races := [.wingedBeast] }` |  | `.stats {} 300 0 300 0` |  |  |  |
 | 禁忌的圣杯 | Forbidden Chalice | 速攻魔法 | `.pump { n := 400, negate := true }` |  |  |  |  |  |
@@ -506,6 +507,7 @@
 | 天使的施舍 | Graceful Charity | 通常魔法 | `.drawDiscard 3 2` |  |  |  |  |  |
 | 突风之扇 | Gust Fan | 装备魔法 | `.attach { attrs := [.wind] }` |  | `.stats {} 400 0 0 200` |  |  |  |
 | 汉堡的食谱 | Hamburger Recipe | 仪式魔法 | `.ritual { name := some "饥饿的汉堡" } false` |  |  |  |  |  |
+| 槌击 | Hammer Shot | 通常魔法 | `.destroyTop { mine := true, atkPos := true }` |  |  |  |  |  |
 | 鹰身女妖的羽毛扫 | Harpie's Feather Duster | 通常魔法 | `.destroySpellTraps false true` |  |  |  |  |  |
 | 大风暴 | Heavy Storm | 通常魔法 | `.destroySpellTraps true true` |  |  |  |  |  |
 | 苏生纹章 | Heraldry Reborn | 通常魔法 | `.reborn true { series := some "Heraldic Beast" }` |  |  |  |  |  |
@@ -567,6 +569,7 @@
 | 光之城 | Shine Palace | 装备魔法 | `.attach { attrs := [.light] }` |  | `.stats {} 700 0 0 0` |  |  |  |
 | 银之弓矢 | Silver Bow and Arrow | 装备魔法 | `.attach { races := [.fairy] }` |  | `.stats {} 300 0 300 0` |  |  |  |
 | 银龙的轰咆 | Silver's Cry | 速攻魔法 | `.reborn true { races := [.dragon], normal := true }` |  |  | 是 |  |  |
+| 地碎 | Smashing Ground | 通常魔法 | `.destroyTop { dfn := true }` |  |  |  |  |  |
 | 草原 | Sogen | 场地魔法 | `.nothing` |  | `.stats { races := [.warrior, .beastWarrior] } 200 0 200 0` |  |  |  |
 | 天使的鲜血 | Soul of the Pure | 通常魔法 | `.gainLP 800` |  |  |  |  |  |
 | 火星 | Sparks | 通常魔法 | `.damage 200 0` |  |  |  |  |  |
@@ -675,6 +678,7 @@
 | 光之放逐 | Vanquishing Light | 反击陷阱 | 自己或对方把怪兽通常召唤、反转召唤、特殊召唤之际 | `.negateSummon {} .destroy` | `.tribute 1 { series := some "Lightsworn", faceDown := true }` |  |  |  |  |
 | 和睦的使者 | Waboku | 通常陷阱 | 没有条件 | `.waboku` |  |  |  |  |  |
 | 电气抵消 | Wattcancel | 反击陷阱 | 对方把怪兽通常召唤、特殊召唤之际 | `.negateSummon {} .destroy` | `.discard 1 { series := some "Watt" }` |  |  |  |  |
+| 万能地雷 阔剑式 | Widespread Ruin | 通常陷阱 | 对方怪兽宣言攻击时 | `.destroyTop { atkPos := true }` |  |  |  |  |  |
 | 伊塔库亚的暴风 | Windstorm of Etaqua | 通常陷阱 | 没有条件 | `.positions false true { atk := true, dfn := true }` |  |  |  |  |  |
 | 创星改归 | World Reassembly | 通常陷阱 | 没有条件 | `.summonCard .handOrDeck { series := some "World Legacy" } none` |  |  | 是 |  |  |
 | 重力解除 | Zero Gravity | 通常陷阱 | 没有条件 | `.positions true true { atk := true, dfn := true }` |  |  |  |  |  |
@@ -685,7 +689,7 @@
 
 | 缺少的机制 | 涉及的卡 |
 |---|---|
-| 其他通常魔法、速攻魔法、通常陷阱、反击陷阱的效果（召唤无效的其他写法、回到手卡、表示形式变更的其他写法、其他代价……） | 3037 张 |
+| 其他通常魔法、速攻魔法、通常陷阱、反击陷阱的效果（召唤无效的其他写法、回到手卡、表示形式变更的其他写法、其他代价……） | 3033 张 |
 | 留在场上的卡的其他持续效果（永续、装备、场地魔法，永续陷阱） | 1684 张 |
 | 额外卡组的怪兽的其他素材写法（「卡名不同的怪兽」「包含……的怪兽」「效果怪兽」……）、其他效果（召唤条件、取除超量素材之后的其他效果、看连接标记的效果……） | 2148 张 |
 | 有效果的仪式怪兽，其他仪式魔法（别的写法、仪式召唤收录不了的怪兽、解放墓地的怪兽……） | 211 张 |

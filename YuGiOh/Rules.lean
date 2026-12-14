@@ -746,6 +746,27 @@ def State.negateSummon (s : State) (who : Side) (ids : List Nat) (flip : Bool) (
           ((mats.filter fun x => !x.2).map Prod.fst)).modifyPlayer .opp
       fun p => p.bury ((mats.filter fun x => x.2).map Prod.fst)).detach (SetCard.attachedTo (ms.map Monster.id))
 
+/-- `who` 发动的 `Effect.destroyTop t` 的候选：`side` 一方的怪兽 `m` 在 `t` 说的一方场上、表侧表示
+（`atkPos` 为真时攻击表示），比较守备力的话不是连接怪兽 -/
+def Top.ok (t : Top) (who side : Side) (m : Monster) : Bool :=
+  (if side == who then t.mine else t.opp) && m.faceUp && (!t.atkPos || m.pos == .attack) &&
+    (!t.dfn || !m.spec.isLink)
+
+/-- `Effect.destroyTop t` 比较的数值：`side` 一方的怪兽 `m` 现在的攻击力（`t.dfn` 为真时守备力） -/
+def State.topStat (s : State) (t : Top) (side : Side) (m : Monster) : Nat :=
+  if t.dfn then s.defOf side m else s.atkOf side m
+
+/-- `side` 一方的怪兽 `m` 是 `who` 的 `Effect.destroyTop t` 要破坏的「最高（最低）的」怪兽之一吗：
+它是候选，而且双方场上没有比它更高（`t.low` 为真时：更低）的候选（ygopro 的 `GetMaxGroup`、`GetMinGroup`） -/
+def State.isTop (s : State) (who : Side) (t : Top) (side : Side) (m : Monster) : Bool :=
+  t.ok who side m && [Side.mine, .opp].all fun w => (s.player w).monsters.all fun x =>
+    !t.ok who w x || if t.low then decide (s.topStat t side m ≤ s.topStat t w x)
+      else decide (s.topStat t w x ≤ s.topStat t side m)
+
+/-- 「最高（最低）的」怪兽有几只（2 只以上的话结算时要选） -/
+def State.topCount (s : State) (who : Side) (t : Top) : Nat :=
+  (s.player .mine).monsters.countP (s.isTop who t .mine) + (s.player .opp).monsters.countP (s.isTop who t .opp)
+
 /-- `who` 一方的效果结算。`r` 是发动时记住的对象；对象已经不在了的话，对它的处理不进行。
 （「无效发动」在 `State.resolveLink` 里处理。） -/
 def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State :=
@@ -832,6 +853,12 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
   | .destroyFoe pos f, some (.monster id) =>
     -- 结算时还在对方场上（ygopro 的 `IsRelateToBattle`）、表示形式和条件还满足的话破坏
     s.removeMonsters foe fun m => m.id == id && pos.contains m.pos && f.matches who foe m
+  | .destroyTop _, some (.monster id) =>
+    -- 几只相同时结算时选好的那只（`State.choiceRef`）
+    (s.removeMonsters .mine (·.id == id)).removeMonsters .opp (·.id == id)
+  | .destroyTop t, none =>
+    -- 最高的只有 1 只：破坏它（没有候选的话什么都不做）
+    (s.removeMonsters .mine (s.isTop who t .mine)).removeMonsters .opp (s.isTop who t .opp)
   | .noAttacks, _ => s.modifyPlayer foe fun p => { p with cannotAttack := true }
   | .waboku, _ => s.modifyPlayer who fun p => { p with noBattleDamage := true, battleProtected := true }
   | .noBattleDamage, _ =>
@@ -1049,7 +1076,8 @@ def State.pickGrave (s : State) (who : Side) (f : CardFilter) (pos : Option Posi
 
 /-- 结算时选卡：`who` 的效果 `e`（检索、从卡组、手卡或墓地特殊召唤）选 `t` 合法吗；合法的话返回选的卡。
 特殊召唤的效果写着的每一处都可以选：卡组的卡（`.deck`）、手卡的卡（`.hand`）、自己墓地的卡（`.gy`）；
-「从卡组或墓地」检索的效果还可以选自己墓地的怪兽卡（`.gy i false`） -/
+「从卡组或墓地」检索的效果还可以选自己墓地的怪兽卡（`.gy i false`）。
+破坏「攻击力最高的 1 只」（`Effect.destroyTop`）的话，最高的有 2 只以上时选其中 1 只场上的怪兽（`.monster`） -/
 def State.choiceRef (s : State) (who : Side) : Effect → Option Target → Option Ref
   | .summonCard src f pos, some (.deck i d) => if src.fromDeck then s.pickMonster who true f pos i d else none
   | .summonCard src f pos, some (.hand i d) =>
@@ -1071,6 +1099,10 @@ def State.choiceRef (s : State) (who : Side) : Effect → Option Target → Opti
     if s.ritualOk who f e i hs fs then some (.ritual i hs fs d) else none
   | .refill, some (.refill gs us) => if (s.player who).refillOk gs us then some (.refill gs us) else none
   | .drawDiscard n m, some (.discard hs) => if (s.player who).discardOk n m hs then some (.discard hs) else none
+  | .destroyTop t, some (.monster side i) =>
+    match (s.player side).monsters[i]? with
+    | some m => if decide (2 ≤ s.topCount who t) && s.isTop who t side m then some (.monster m.id) else none
+    | none => none
   | _, _ => none
 
 /-- 融合召唤可能的选法：额外卡组的每一张卡，和素材数一样多的手卡和场上的怪兽（编号从小到大），攻击表示或守备表示，
@@ -1110,22 +1142,26 @@ def State.baseTargets (s : State) (who : Side) : List Target :=
     (List.range (s.player who).grave.length).flatMap (fun i => [.gy i false, .gy i true]) ++
     s.fusionTargets who ++ s.ritualTargets who ++ s.refillTargets who
 
-/-- 天使的施舍（`Effect.drawDiscard n m`）可能的选法：抽卡之后的手卡里 `m` 张（手卡不够的话全部）的每一种组合
-（编号从小到大）；卡组不足 `n` 张时没有（不丢弃）。别的效果没有 -/
-def State.discardTargets (s : State) (who : Side) : Effect → List Target
+/-- 要看效果才能列出的选法：天使的施舍（`Effect.drawDiscard n m`）是抽卡之后的手卡里 `m` 张（手卡不够的话全部）的
+每一种组合（编号从小到大；卡组不足 `n` 张时没有，不丢弃）；破坏「攻击力最高的 1 只」（`Effect.destroyTop`）是
+双方场上的每一只怪兽。别的效果没有 -/
+def State.effectTargets (s : State) (who : Side) : Effect → List Target
   | .drawDiscard n m =>
     let p := s.player who
     if n ≤ p.deck.length then
       (combos (min m (p.hand.length + n)) (List.range (p.hand.length + n))).map .discard
     else []
+  | .destroyTop _ =>
+    (List.range (s.player .mine).monsters.length).map (.monster .mine) ++
+      (List.range (s.player .opp).monsters.length).map (.monster .opp)
   | _ => []
 
-/-- 结算时 `who` 的效果 `e` 可能选的卡：`State.baseTargets`，以及天使的施舍丢弃的选法（只有 `e` 是它的时候） -/
+/-- 结算时 `who` 的效果 `e` 可能选的卡：`State.baseTargets`，以及要看效果的选法（`State.effectTargets`） -/
 def State.choiceTargets (s : State) (who : Side) (e : Effect) : List Target :=
-  s.baseTargets who ++ s.discardTargets who e
+  s.baseTargets who ++ s.effectTargets who e
 
 /-- `who` 的效果 `e` 现在有可以选的卡吗（检索、从卡组、手卡或墓地特殊召唤、融合召唤、仪式召唤、
-金满之壶、天使的施舍以外的效果：没有） -/
+金满之壶、天使的施舍、最高的有几只相同的 `Effect.destroyTop` 以外：没有） -/
 def State.canChoose (s : State) (who : Side) (e : Effect) : Bool :=
   (s.choiceTargets who e).any fun t => (s.choiceRef who e (some t)).isSome
 
@@ -1812,6 +1848,9 @@ def State.refFor (s : State) (who : Side) : Effect → Option Target → Option 
     match s.foe who with
     | some d => some (some (.monster d.id))
     | none => none
+  | .destroyTop t, none =>
+    -- 候选至少有 1 只（ygopro：`IsExistingMatchingCard`）
+    if [Side.mine, .opp].any fun w => (s.player w).monsters.any (t.ok who w) then some none else none
   | .fusion f h, none => if s.canChoose who (.fusion f h) then some none else none
   | .ritual f e, none => if s.canChoose who (.ritual f e) then some none else none
   | .recover f, some (.grave side i z) =>

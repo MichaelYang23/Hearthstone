@@ -451,9 +451,28 @@ KEYWORD_SENTENCES = {
 KEYWORD_ZH = {"piercing": "贯穿", "directAttack": "直接攻击", "doubleAttack": "两次攻击",
               "noBattleDamage": "这张卡进行的战斗中自己不受战斗伤害", "noSpecial": "不能特殊召唤"}
 
+# "Destroy the 1 Attack Position monster on the field with the highest ATK (your choice, if tied)." and the like
+# (`Effect.destroyTop`, `Top`): the scripts take the matching monsters at resolution, `GetMaxGroup` (`GetMinGroup`) of
+# their ATK or DEF, and let the activator `Select` 1 only if several are tied (`if tg:GetCount()>1`); the target
+# function needs a matching monster (`IsExistingMatchingCard`). Hammer Shot (`IsPosition(POS_FACEUP_ATTACK)` on both
+# fields), Widespread Ruin (`IsFaceup() and IsAttackPos()` on the opponent's field), Smashing Ground (`IsFaceup() and
+# IsDefenseAbove(0)`: a Link Monster has no DEF), Fissure (`IsFaceup()`, the lowest ATK).
+TOP_DESTROY = (r"Destroy the 1 (Attack Position|face-up) monster (on the field|your opponent controls) "
+               r"(?:that has |with )the (highest|lowest) (ATK|DEF) \(your choice, if tied\)\.")
+
+
+def top_effect(m: re.Match) -> str:
+    """The `Effect.destroyTop` of a text matched with TOP_DESTROY."""
+    fields = ([("mine", "true")] if m[2] == "on the field" else []) + \
+        ([("atkPos", "true")] if m[1] == "Attack Position" else []) + \
+        ([("dfn", "true")] if m[4] == "DEF" else []) + ([("low", "true")] if m[3] == "lowest" else [])
+    return ".destroyTop {" + (" " + ", ".join(f"{k} := {v}" for k, v in fields) + " }" if fields else "}")
+
+
 # Normal and Quick-Play Spells qualify only if their whole English text matches one of these
 # templates; the second item gives the `Effect` (see YuGiOh/Basic.lean).
 SPELL_TEMPLATES = [
+    (TOP_DESTROY, top_effect),
     (r"Draw (\d+) cards?\.", lambda m: f".draw {m[1]}"),
     # Drawing and discarding. Graceful Charity (`Effect.drawDiscard`): the script needs `IsPlayerCanDraw(tp,3)` and
     # discards only if it drew all 3 (`if Duel.Draw(p,d,REASON_EFFECT)==3`); the cards to discard are chosen from the
@@ -521,6 +540,7 @@ SPELL_TEMPLATES = [
 # the `Cost`. As for spells, the whole English text must match.
 ATTACK = r"(?:When|If) an opponent's monster declares an attack: "
 TRAP_TEMPLATES = [
+    (ATTACK + TOP_DESTROY, lambda m: ("(.attack false)", top_effect(m))),
     (ATTACK + r"Destroy all your opponent's Attack Position monsters\.",
      lambda m: ("(.attack false)", ".massRemoval true false")),
     (ATTACK + r"Banish all Defense Position monsters your opponent controls\.",

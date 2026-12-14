@@ -302,6 +302,12 @@ import YuGiOh.TurnBound
   （`State.canActivate_main`）。那一环是怪兽的效果的发动，对手可以用「怪兽的效果发动时」的卡连锁
   （`State.pushLink_monster`）。「这个卡名的效果 1 回合只能使用 1 次」被无效也算用过
   （`State.resolveBody_negated_monster_locked`；魔法陷阱卡的「1 回合只能发动 1 张」被无效不算）。
+* **破坏攻击力最高（最低）的 1 只怪兽**（槌击、万能地雷 阔剑式、地碎、地割）：不取对象，候选至少有 1 只才能发动
+  （`State.refFor_destroyTop`）；有候选就一定有最高的（`State.topCount_pos`），最高的不比任何候选低
+  （`State.isTop_le`、`State.isTop_of_le`）。结算时最高的有 2 只以上才停下来让发动的一方选
+  （`State.canChoose_destroyTop`、`State.needsChoice_destroyTop`），只能选最高的其中 1 只（`State.choiceRef_destroyTop`），
+  破坏选的那只（`State.resolve_destroyTop_chosen`）；只有 1 只的话直接破坏它，别的怪兽留在场上
+  （`State.resolve_destroyTop`、`State.resolve_destroyTop_count`）。
 -/
 
 namespace YuGiOh
@@ -4557,7 +4563,7 @@ theorem State.canChoose_handOrDeck (s : State) (who : Side) (f : CardFilter) (po
     s.canChoose who (.summonCard .handOrDeck f pos) =
       (s.canChoose who (.summonCard .hand f pos) || s.canChoose who (.summonCard .deck f pos)) := by
   unfold State.canChoose
-  simp only [State.choiceRef_handOrDeck, Option.isSome_or, State.choiceTargets, State.discardTargets,
+  simp only [State.choiceRef_handOrDeck, Option.isSome_or, State.choiceTargets, State.effectTargets,
     List.append_nil]
   induction s.baseTargets who with
   | nil => rfl
@@ -8352,5 +8358,184 @@ theorem State.resolveBody_negated_monster_locked {s : State} {neg : List Nat} {p
   unfold State.resolveBody State.skipLink
   simp only [hn, decide_true, Bool.or_true, ↓reduceIte, hc]
   cases l.who <;> rfl
+
+/-! ## 破坏攻击力最高（最低）的 1 只怪兽（槌击、万能地雷 阔剑式、地碎、地割） -/
+
+/-- **发动条件**：不取对象，候选（`Top.ok`）至少有 1 只才能发动（ygopro 的 `IsExistingMatchingCard`） -/
+theorem State.refFor_destroyTop (s : State) (who : Side) (t : Top) :
+    s.refFor who (.destroyTop t) none =
+      if [Side.mine, .opp].any fun w => (s.player w).monsters.any (t.ok who w) then some none else none := by
+  simp only [State.refFor]
+
+/-- **「最高的」的意思**：最高（`t.low` 为真时：最低）的怪兽不比双方场上的任何候选低（高） -/
+theorem State.isTop_le {s : State} {who : Side} {t : Top} {side w : Side} {m x : Monster}
+    (hm : s.isTop who t side m = true) (hx : x ∈ (s.player w).monsters) (hok : t.ok who w x = true) :
+    if t.low then s.topStat t side m ≤ s.topStat t w x else s.topStat t w x ≤ s.topStat t side m := by
+  unfold State.isTop at hm
+  simp only [Bool.and_eq_true, List.all_cons, List.all_nil, Bool.and_true, List.all_eq_true] at hm
+  obtain ⟨-, h1, h2⟩ := hm
+  cases w
+  · have h := h1 x hx
+    simp only [hok, Bool.not_true, Bool.false_or] at h
+    split <;> simp_all
+  · have h := h2 x hx
+    simp only [hok, Bool.not_true, Bool.false_or] at h
+    split <;> simp_all
+
+/-- 每一个结算时没有比它更高（低）的候选的候选都是「最高的」之一（相同的都算） -/
+theorem State.isTop_of_le {s : State} {who : Side} {t : Top} {side : Side} {m : Monster}
+    (hok : t.ok who side m = true)
+    (hle : ∀ w, ∀ x ∈ (s.player w).monsters, t.ok who w x = true →
+      if t.low then s.topStat t side m ≤ s.topStat t w x else s.topStat t w x ≤ s.topStat t side m) :
+    s.isTop who t side m = true := by
+  unfold State.isTop
+  simp only [hok, Bool.true_and, List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true, List.all_eq_true]
+  refine ⟨fun x hx => ?_, fun x hx => ?_⟩ <;>
+  · cases hx' : t.ok who _ x
+    · simp
+    · have := hle _ x hx hx'
+      split at this <;> simp_all
+
+theorem exists_extreme {α : Type} (f : α → Nat) (low : Bool) :
+    ∀ l : List α, l ≠ [] → ∃ a ∈ l, ∀ b ∈ l, if low then f a ≤ f b else f b ≤ f a
+  | [], h => absurd rfl h
+  | [a], _ => ⟨a, by simp, by intro b hb; simp at hb; subst hb; split <;> exact Nat.le_refl _⟩
+  | a :: b :: l, _ => by
+    obtain ⟨c, hc, hmax⟩ := exists_extreme f low (b :: l) (by simp)
+    by_cases hac : (if low then f a ≤ f c else f c ≤ f a)
+    · refine ⟨a, by simp, fun x hx => ?_⟩
+      rcases List.mem_cons.1 hx with rfl | hx
+      · split <;> exact Nat.le_refl _
+      · have := hmax x hx
+        split at hac <;> split at this <;> simp_all <;> omega
+    · refine ⟨c, List.mem_cons_of_mem _ hc, fun x hx => ?_⟩
+      rcases List.mem_cons.1 hx with rfl | hx
+      · split at hac <;> simp_all <;> omega
+      · exact hmax x hx
+
+/-- **一定有最高的**：有候选的话，最高（最低）的怪兽至少有 1 只；所以发动之后候选还在的话，结算时一定破坏 1 只 -/
+theorem State.topCount_pos (s : State) (who : Side) (t : Top)
+    (h : ∃ w, ∃ m ∈ (s.player w).monsters, t.ok who w m = true) : 0 < s.topCount who t := by
+  let l := [Side.mine, .opp].flatMap fun w => ((s.player w).monsters.filter (t.ok who w)).map (w, ·)
+  have hmem : ∀ w x, (w, x) ∈ l ↔ x ∈ (s.player w).monsters ∧ t.ok who w x = true := by
+    intro w x
+    cases w <;> simp [l]
+  obtain ⟨w0, m0, hm0, hok0⟩ := h
+  have hne : l ≠ [] := by
+    intro he
+    have := (hmem w0 m0).2 ⟨hm0, hok0⟩
+    rw [he] at this
+    simp at this
+  obtain ⟨⟨w, m⟩, hwm, hmax⟩ := exists_extreme (fun p : Side × Monster => s.topStat t p.1 p.2) t.low l hne
+  obtain ⟨hm, hok⟩ := (hmem w m).1 hwm
+  have htop : s.isTop who t w m = true :=
+    State.isTop_of_le hok fun w' x hx hx' => hmax (w', x) ((hmem w' x).2 ⟨hx, hx'⟩)
+  have hc : 0 < (s.player w).monsters.countP (s.isTop who t w) := List.countP_pos_iff.2 ⟨m, hm, htop⟩
+  unfold State.topCount
+  cases w <;> omega
+
+/-- **结算时选卡**：最高（最低）的有 2 只以上时，选的是双方场上其中 1 只（第 `i` 只），记住它；
+不是最高的、或者最高的只有 1 只的话不能选 -/
+theorem State.choiceRef_destroyTop (s : State) (who : Side) (t : Top) (side : Side) (i : Nat) (m : Monster)
+    (hm : (s.player side).monsters[i]? = some m) :
+    s.choiceRef who (.destroyTop t) (some (.monster side i)) =
+      if 2 ≤ s.topCount who t ∧ s.isTop who t side m = true then some (.monster m.id) else none := by
+  simp [State.choiceRef, hm]
+
+/-- **相同的有几只时才要选**：结算到这一环时停下来选，正好是最高（最低）的怪兽有 2 只以上的时候；
+只有 1 只（或者没有）的话照常结算，不用选（ygopro：`tg:GetCount()>1` 时才 `Select`） -/
+theorem State.canChoose_destroyTop (s : State) (who : Side) (t : Top) :
+    s.canChoose who (.destroyTop t) = decide (2 ≤ s.topCount who t) := by
+  unfold State.canChoose State.choiceTargets
+  have hbase : (s.baseTargets who).any (fun x => (s.choiceRef who (.destroyTop t) (some x)).isSome) = false := by
+    rw [List.any_eq_false]
+    intro x hx
+    cases x with
+    | monster side i =>
+      exfalso
+      simp [State.baseTargets, State.fusionTargets, State.ritualTargets, State.refillTargets] at hx
+    | _ => simp [State.choiceRef]
+  rw [List.any_append, hbase, Bool.false_or]
+  by_cases h2 : 2 ≤ s.topCount who t
+  · simp only [h2, decide_true]
+    have hpos : 0 < (s.player .mine).monsters.countP (s.isTop who t .mine) ∨
+        0 < (s.player .opp).monsters.countP (s.isTop who t .opp) := by
+      unfold State.topCount at h2
+      omega
+    rw [List.any_eq_true]
+    rcases hpos with hp | hp
+    · obtain ⟨m, hm, hmt⟩ := List.countP_pos_iff.1 hp
+      obtain ⟨i, hi⟩ := List.mem_iff_getElem?.1 hm
+      refine ⟨.monster .mine i, ?_, ?_⟩
+      · simp [State.effectTargets, lt_length_of_getElem? hi]
+      · simp [State.choiceRef, hi, h2, hmt]
+    · obtain ⟨m, hm, hmt⟩ := List.countP_pos_iff.1 hp
+      obtain ⟨i, hi⟩ := List.mem_iff_getElem?.1 hm
+      refine ⟨.monster .opp i, ?_, ?_⟩
+      · simp [State.effectTargets, lt_length_of_getElem? hi]
+      · simp [State.choiceRef, hi, h2, hmt]
+  · simp only [h2, decide_false]
+    rw [List.any_eq_false]
+    intro x _
+    cases x with
+    | monster side i =>
+      simp only [State.choiceRef]
+      split
+      · simp [show ¬ 2 ≤ s.topCount who t from h2]
+      · simp
+    | _ => simp [State.choiceRef]
+
+/-- 「这张卡的效果」的例外只动誓约，最高的怪兽有几只不变 -/
+theorem State.lift_topCount (s : State) (l : Link) (who : Side) (t : Top) :
+    (s.lift l).topCount who t = s.topCount who t := by
+  unfold State.lift
+  split
+  · cases l.who <;> rfl
+  · rfl
+
+/-- **连锁结算停下来**：结算到破坏最高的怪兽的一环时，决斗还没结束、这一环没有被无效、最高的有 2 只以上的话
+停下来等发动的一方选（`State.resolveFrom`），否则照常结算 -/
+theorem State.needsChoice_destroyTop (s : State) (neg : List Nat) (pos : Nat) (l : Link) (t : Top)
+    (he : l.effect = .destroyTop t) :
+    s.needsChoice neg pos l = (!s.gameOver && !decide (pos ∈ neg) && decide (2 ≤ s.topCount l.who t)) := by
+  simp only [State.needsChoice, he, State.canChoose_destroyTop, State.lift_topCount]
+
+/-- **结算（不用选的时候）**：最高（最低）的怪兽破坏（只有 1 只；没有候选的话什么都不破坏），别的怪兽留在场上 -/
+theorem State.resolve_destroyTop (s : State) (who : Side) (t : Top) (w : Side) :
+    ((s.resolve who (.destroyTop t) none).player w).monsters =
+      (s.player w).monsters.filter fun m => !s.isTop who t w m := by
+  simp only [State.resolve]
+  rw [State.removeMonsters_monsters, State.removeMonsters_monsters]
+  cases w <;> simp
+
+/-- 所以不用选的时候，双方场上的怪兽正好少了 `State.topCount` 只（最高的只有 1 只的话就是 1 只） -/
+theorem State.resolve_destroyTop_count (s : State) (who : Side) (t : Top) :
+    let r := s.resolve who (.destroyTop t) none
+    (r.player .mine).monsters.length + (r.player .opp).monsters.length + s.topCount who t =
+      (s.player .mine).monsters.length + (s.player .opp).monsters.length := by
+  intro r
+  simp only [r, State.resolve_destroyTop, State.topCount]
+  have h : ∀ (p : Monster → Bool) (l : List Monster), (l.filter fun a => !p a).length + l.countP p = l.length := by
+    intro p l
+    induction l with
+    | nil => rfl
+    | cons a l ih =>
+      simp only [List.filter_cons, List.countP_cons, List.length_cons]
+      cases p a <;> simp <;> omega
+  have h1 := h (s.isTop who t .mine) (s.player .mine).monsters
+  have h2 := h (s.isTop who t .opp) (s.player .opp).monsters
+  omega
+
+/-- **结算（选了的时候）**：破坏选的那只（编号 `id`），别的怪兽留在场上 -/
+theorem State.resolve_destroyTop_chosen (s : State) (who : Side) (t : Top) (id : Nat) (w : Side) :
+    ((s.resolve who (.destroyTop t) (some (.monster id))).player w).monsters =
+      (s.player w).monsters.filter fun m => !(m.id == id) := by
+  simp only [State.resolve]
+  rw [State.removeMonsters_monsters, State.removeMonsters_monsters]
+  cases w <;> simp
+
+/-- 破坏最高的怪兽的效果结算时不会让局面「变大」，不取对象（发动时不选，相同的话结算时才选） -/
+theorem Effect.destroyTop_safe (t : Top) :
+    (Effect.destroyTop t).safe = true ∧ (Effect.destroyTop t).targeted = false := ⟨rfl, rfl⟩
 
 end YuGiOh

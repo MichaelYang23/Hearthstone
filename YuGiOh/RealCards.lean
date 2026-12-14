@@ -17,8 +17,8 @@ import YuGiOh.Basic
 * 效果是一个起动效果（`IgnAbility`）的效果怪兽：31 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……）；
 * 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：8 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
 * 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：76 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
-* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：171 张（通常、速攻、永续、装备、场地、仪式魔法）；
-* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：69 张（通常、反击、永续陷阱）。
+* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：174 张（通常、速攻、永续、装备、场地、仪式魔法）；
+* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：70 张（通常、反击、永续陷阱）。
 
 手坑、诱发效果、起动效果、诱发即时效果、魔法和陷阱要求英文效果文本**整段**符合一个模板（比如「Draw 2 cards.」）。
 每张卡的标识符由英文名转成驼峰式，`name` 字段是中文名。完整的统计见 `data/yugioh/COVERAGE.md`。
@@ -6198,6 +6198,14 @@ Inflict 600 points of damage to your opponent's Life Points. -/
 def finalFlame : Card :=
   { name := "火刑", kind := .spell .normal (.damage 600 0) }
 
+/-- 地割（Fissure）· 通常魔法 · 密码 66788016
+
+①：对方场上1只攻击力最低的怪兽破坏。
+
+Destroy the 1 face-up monster your opponent controls that has the lowest ATK (your choice, if tied). -/
+def fissure : Card :=
+  { name := "地割", kind := .spell .normal (.destroyTop { low := true }) }
+
 /-- 瞬间融合（Flash Fusion）· 速攻魔法 · 密码 17236839
 
 ①：从自己场上把融合怪兽卡决定的融合素材怪兽送去墓地，把那1只融合怪兽从额外卡组融合召唤。这个效果融合召唤的怪兽在结束阶段破坏。
@@ -6328,6 +6336,14 @@ def gustFan : Card :=
 This card is used to Ritual Summon "Hungry Burger". You must also Tribute monsters from your hand or field whose total Levels equal 6 or more. -/
 def hamburgerRecipe : Card :=
   { name := "汉堡的食谱", kind := .spell .ritual (.ritual { name := some "饥饿的汉堡" } false), series := ["Recipe"] }
+
+/-- 槌击（Hammer Shot）· 通常魔法 · 密码 26412047
+
+①：场上的攻击表示怪兽之内攻击力最高的1只怪兽破坏。
+
+Destroy the 1 Attack Position monster on the field with the highest ATK (your choice, if tied). -/
+def hammerShot : Card :=
+  { name := "槌击", kind := .spell .normal (.destroyTop { mine := true, atkPos := true }) }
 
 /-- 鹰身女妖的羽毛扫（Harpie's Feather Duster）· 通常魔法 · 密码 18144506
 
@@ -6826,6 +6842,14 @@ def silverBowAndArrow : Card :=
 Target 1 Dragon Normal Monster in your GY; Special Summon that target. You can only activate 1 "Silver's Cry" per turn. -/
 def silversCry : Card :=
   { name := "银龙的轰咆", kind := .spell .quick (.reborn true { races := [.dragon], normal := true }), once := true }
+
+/-- 地碎（Smashing Ground）· 通常魔法 · 密码 97169186
+
+①：对方场上1只守备力最高的怪兽破坏。
+
+Destroy the 1 face-up monster your opponent controls with the highest DEF (your choice, if tied). -/
+def smashingGround : Card :=
+  { name := "地碎", kind := .spell .normal (.destroyTop { dfn := true }) }
 
 /-- 草原（Sogen）· 场地魔法 · 密码 86318356
 
@@ -7667,6 +7691,14 @@ def waboku : Card :=
 When your opponent would Normal or Special Summon a monster(s): Discard 1 "Watt" monster; negate the Summon, and if you do, destroy that monster(s). -/
 def wattcancel : Card :=
   { name := "电气抵消", kind := .trap .counter (.summoning { flip := false, opp := true }) (.negateSummon {} .destroy) (cost := .discard 1 { series := some "Watt" }), series := ["Watt"] }
+
+/-- 万能地雷 阔剑式（Widespread Ruin）· 通常陷阱 · 密码 77754944
+
+①：对方怪兽的攻击宣言时才能发动。对方场上的表侧攻击表示怪兽之内攻击力最高的1只怪兽破坏。
+
+When an opponent's monster declares an attack: Destroy the 1 Attack Position monster your opponent controls with the highest ATK (your choice, if tied). -/
+def widespreadRuin : Card :=
+  { name := "万能地雷 阔剑式", kind := .trap .normal (.attack false) (.destroyTop { atkPos := true }) }
 
 /-- 伊塔库亚的暴风（Windstorm of Etaqua）· 通常陷阱 · 密码 59744639
 
@@ -8810,6 +8842,7 @@ def spells : List Card := [
   exileOfTheWicked,
   fairyMeteorCrush,
   finalFlame,
+  fissure,
   flashFusion,
   followWind,
   forbiddenChalice,
@@ -8826,6 +8859,7 @@ def spells : List Card := [
   gracefulCharity,
   gustFan,
   hamburgerRecipe,
+  hammerShot,
   harpiesFeatherDuster,
   heavyStorm,
   heraldryReborn,
@@ -8887,6 +8921,7 @@ def spells : List Card := [
   shinePalace,
   silverBowAndArrow,
   silversCry,
+  smashingGround,
   sogen,
   soulOfThePure,
   sparks,
@@ -8993,6 +9028,7 @@ def traps : List Card := [
   vanquishingLight,
   waboku,
   wattcancel,
+  widespreadRuin,
   windstormOfEtaqua,
   worldReassembly,
   zeroGravity]

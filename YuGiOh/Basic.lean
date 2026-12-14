@@ -596,6 +596,19 @@ structure Tally where
   need : Bool := true
   deriving Repr, DecidableEq
 
+/-- 「破坏攻击力（守备力）最高（最低）的 1 只怪兽（相同的话自己选）」的候选（`Effect.destroyTop`）：
+自己场上（`mine`）和 / 或对方场上（`opp`）的表侧表示怪兽，`atkPos` 为真时只限攻击表示；比较守备力（`dfn`）的话
+连接怪兽不算（没有守备力，ygopro 的 `IsDefenseAbove(0)`）；`low` 为真时是最低的。
+槌击（双方场上攻击表示，攻击力最高）、万能地雷 阔剑式（对方场上攻击表示，攻击力最高）、
+地碎（对方场上，守备力最高）、地割（对方场上，攻击力最低） -/
+structure Top where
+  mine : Bool := false
+  opp : Bool := true
+  atkPos : Bool := false
+  dfn : Bool := false
+  low : Bool := false
+  deriving Repr, DecidableEq
+
 /--
 卡的效果：一个很小的领域专用语言。和炉石那边一样，效果是**数据**，
 它的含义只由 `Rules.lean` 里的 `State.resolve` 给出。「自己」「对方」都是相对于发动效果的一方。
@@ -742,6 +755,11 @@ inductive Effect where
   一刀两断侍（只看还在不在：ygopro 的 `IsRelateToBattle`）、忍者头领 佐助、刷拉拉骑士（守备表示）、
   纳米破坏者（表侧表示的 3 星以下） -/
   | destroyFoe (pos : List Position) (f : MonsterFilter)
+  /-- 破坏 `t` 的候选（`Top`）里攻击力（守备力）最高（最低）的 1 只怪兽（不取对象；`State.isTop`）。
+  候选至少有 1 只才能发动；结算时最高的只有 1 只的话直接破坏，有几只相同的话停下来，发动的一方从中选 1 只
+  （`State.choiceRef`；ygopro：`GetMaxGroup`，`tg:GetCount()>1` 时 `tg:Select(tp,1,1,nil)`），没有候选的话什么都不做。
+  比较的是结算时的攻击力（守备力，`State.atkOf`、`State.defOf`）。槌击、万能地雷 阔剑式、地碎、地割 -/
+  | destroyTop (t : Top)
   deriving Repr, DecidableEq
 
 /-- 结算时不会让局面「变大」的效果（见 `TurnBound.lean`）：除了把怪兽变回里侧表示（月之书：反转效果又能诱发了）、

@@ -530,12 +530,12 @@ theorem State.mem_refillTargets {s : State} {who : Side} {gs us : List Nat}
   rw [show 3 - gs.length = us.length by omega]
   exact hu1
 
-theorem State.mem_discardTargets {s : State} {who : Side} {n m : Nat} {hs : List Nat}
-    (hok : (s.player who).discardOk n m hs = true) : Target.discard hs ∈ s.discardTargets who (.drawDiscard n m) := by
+theorem State.mem_effectTargets {s : State} {who : Side} {n m : Nat} {hs : List Nat}
+    (hok : (s.player who).discardOk n m hs = true) : Target.discard hs ∈ s.effectTargets who (.drawDiscard n m) := by
   simp only [Player.discardOk, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hok
   obtain ⟨⟨⟨hd, hinc⟩, hall⟩, hlen⟩ := hok
   obtain ⟨h1, -⟩ := mem_combos_range hinc hall
-  simp only [State.discardTargets, hd, ↓reduceIte, List.mem_map]
+  simp only [State.effectTargets, hd, ↓reduceIte, List.mem_map]
   exact ⟨hs, hlen ▸ h1, rfl⟩
 
 theorem State.mem_choiceTargets {s : State} {who : Side} {e : Effect} {t : Option Target} {r : Ref}
@@ -608,7 +608,14 @@ theorem State.mem_choiceTargets {s : State} {who : Side} {e : Effect} {t : Optio
   · rename_i n m hs
     split at h
     · rename_i hok
-      exact ⟨_, rfl, List.mem_append_right _ (State.mem_discardTargets hok)⟩
+      exact ⟨_, rfl, List.mem_append_right _ (State.mem_effectTargets hok)⟩
+    · contradiction
+  · rename_i t side i
+    split at h
+    · rename_i m hm
+      have hi := lt_length_of_getElem? hm
+      refine ⟨_, rfl, List.mem_append_right _ ?_⟩
+      cases side <;> simp [State.effectTargets, hi]
     · contradiction
   · contradiction
 
