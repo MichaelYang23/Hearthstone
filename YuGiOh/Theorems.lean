@@ -296,6 +296,12 @@ import YuGiOh.TurnBound
   （`State.resolve_destroyFoe_mine`）；之后攻击对象不在了的话这次攻击结束，不进行伤害计算、不翻开攻击对象
   （`State.afterChain_started`、`State.afterChain_started_gone`）。预算：诱发的效果用的是那只怪兽留着的 4
   （`Monster.dealt_pot_start`、`State.battleStart_budget`）。
+* **从手卡发动的起动效果**（守墓的司令官、电虫、傀儡植物、傀儡虫、嗜杀恐龙、垃圾食人魔）：把这张卡从手卡丢弃
+  （或者送去墓地）发动，只能是自己在自己的主要阶段、开放状态下（`State.triggerOk_main`、`State.timingOk_main`），
+  速度 1（`CardKind.speed_main`；手坑是 2：`CardKind.speed_handTrap`），所以只能作为连锁的第 1 环
+  （`State.canActivate_main`）。那一环是怪兽的效果的发动，对手可以用「怪兽的效果发动时」的卡连锁
+  （`State.pushLink_monster`）。「这个卡名的效果 1 回合只能使用 1 次」被无效也算用过
+  （`State.resolveBody_negated_monster_locked`；魔法陷阱卡的「1 回合只能发动 1 张」被无效不算）。
 -/
 
 namespace YuGiOh
@@ -2365,11 +2371,14 @@ theorem State.pass_WF {s x : State} (hs : s.WF) (h : s.pass = some x) : x.WF := 
       subst h
       exact State.resolveFrom_WF hs (List.suffix_refl _) (by simp [hw])
 
-/-- 速度 1 的卡（通常魔法）只能在开放状态下发动 -/
+/-- 速度 1 的卡（通常魔法、从手卡发动的起动效果）只能在开放状态下发动 -/
 theorem CardKind.speed_one {s : State} {who : Side} {fromHand : Bool} {k : CardKind}
     (hk : k.speed < 2) (ht : s.timingOk who fromHand k = true) : s.window = none := by
   cases k with
-  | monster _ => simp [CardKind.speed] at hk
+  | monster spec =>
+    rcases h : spec.handTrap with _ | ⟨tr, e⟩
+    · simp [CardKind.speed, h] at hk
+    · cases tr <;> simp_all [CardKind.speed, State.timingOk, State.triggerOk, State.isOpen]
   | trap c _ _ _ _ => cases c <;> simp [CardKind.speed] at hk
   | spell q _ _ _ =>
     cases q <;> simp [CardKind.speed] at hk <;> simp_all [State.timingOk, State.isOpen]
@@ -8280,5 +8289,68 @@ theorem State.resolve_destroyFoe_mine (s : State) (who : Side) (pos : List Posit
 theorem TrigEffect.destroyFoe_safe (pos : List Position) (f : MonsterFilter) :
     (TrigEffect.destroyFoe pos f).safe = true ∧ (TrigEffect.destroyFoe pos f).toEffect = .destroyFoe pos f ∧
       (Effect.destroyFoe pos f).safe = true ∧ (Effect.destroyFoe pos f).targeted = false := ⟨rfl, rfl, rfl, rfl⟩
+
+/-! ## 从手卡发动的起动效果（守墓的司令官、电虫、傀儡植物、傀儡虫、嗜杀恐龙、垃圾食人魔） -/
+
+/-- **自己的主要阶段、开放状态**（`Trigger.main`）：只有回合玩家，没有响应窗口（所以也没有连锁） -/
+theorem State.triggerOk_main (s : State) (who : Side) :
+    s.triggerOk who .main = true ↔ who = .mine ∧ s.window = none ∧ s.isMain = true := by
+  simp [State.triggerOk, State.isOpen, Option.isNone_iff_eq_none, and_assoc]
+
+/-- **从手卡发动的起动效果的时点**：只能从手卡发动，只能是自己在自己的主要阶段、开放状态下发动
+（战斗阶段、对方的回合、连锁里都不行） -/
+theorem State.timingOk_main (s : State) (who : Side) (fromHand : Bool) {spec : MonsterSpec} {e : Effect}
+    (h : spec.handTrap = some (.main, e)) :
+    s.timingOk who fromHand (.monster spec) = true ↔
+      fromHand = true ∧ who = .mine ∧ s.window = none ∧ s.isMain = true := by
+  simp [State.timingOk, h, State.triggerOk, State.isOpen, Option.isNone_iff_eq_none, and_assoc]
+
+/-- **速度 1**：从手卡发动的起动效果的速度是 1，不能连锁别的卡和效果 -/
+theorem CardKind.speed_main {spec : MonsterSpec} {e : Effect} (h : spec.handTrap = some (.main, e)) :
+    (CardKind.monster spec).speed = 1 := by
+  simp [CardKind.speed, h]
+
+/-- 手坑（时点不是 `Trigger.main` 的）的速度是 2 -/
+theorem CardKind.speed_handTrap {spec : MonsterSpec} {tr : Trigger} {e : Effect} (h : spec.handTrap = some (tr, e))
+    (ht : tr ≠ .main) : (CardKind.monster spec).speed = 2 := by
+  cases tr <;> simp_all [CardKind.speed]
+
+/-- **只能作为连锁的第 1 环**：局面良好的话，能发动从手卡发动的起动效果时没有连锁、没有要处理的诱发效果，
+是回合玩家在自己的主要阶段从手卡发动 -/
+theorem State.canActivate_main {s : State} {fromHand : Bool} {i : Nat} {c : Card} {t : Option Target}
+    {d : List Nat} {spec : MonsterSpec} {e : Effect} (hs : s.WF) (hk : c.kind = .monster spec)
+    (h : spec.handTrap = some (.main, e)) (hc : s.canActivate fromHand i c t d = true) :
+    fromHand = true ∧ s.window = none ∧ s.chain = [] ∧ s.priority = .mine ∧ s.hasPending = false ∧
+      s.isMain = true := by
+  simp only [State.canActivate, Bool.and_eq_true, decide_eq_true_eq] at hc
+  obtain ⟨⟨⟨⟨⟨⟨-, -⟩, ht⟩, -⟩, -⟩, -⟩, -⟩ := hc
+  rw [hk, State.timingOk_main _ _ _ h] at ht
+  obtain ⟨h1, -, h3, h4⟩ := ht
+  obtain ⟨h5, h6, h7⟩ := hs.idle h3
+  exact ⟨h1, h3, h5, h6, h7, h4⟩
+
+/-- **是怪兽的效果的发动**：从手卡发动的怪兽效果那一环没有发动的卡，速度和卡一样，不是陷阱卡的发动；
+之后对手可以用「怪兽的效果发动时」的卡连锁（天罚），「魔法卡发动时」「陷阱卡发动时」的卡不行 -/
+theorem State.pushLink_monster (s : State) (fromHand : Bool) (i : Nat) (c : Card) (e : Effect) (r : Option Ref)
+    (src : Option Nat) (d : List Nat) {spec : MonsterSpec} (hk : c.kind = .monster spec) :
+    (s.pushLink fromHand i c e r src d).chain.head?.map (fun l => (l.card, l.speed, l.isTrap)) =
+        some (none, c.kind.speed, false) ∧
+      (s.pushLink fromHand i c e r src d).triggerOk s.priority.other (.monsterEffect true) = true ∧
+      (s.pushLink fromHand i c e r src d).triggerOk s.priority.other .spellActivated = false ∧
+      (s.pushLink fromHand i c e r src d).triggerOk s.priority.other .trapActivated = false := by
+  have hm : c.isMonster = true := by simp [Card.isMonster, hk]
+  have ht : c.kind.isTrap = false := by simp [hk, CardKind.isTrap]
+  simp [State.pushLink, State.triggerOk, hm, ht]
+  cases s.priority <;> simp [Side.other]
+
+/-- **「这个卡名的效果 1 回合只能使用 1 次」被无效也算用过**：怪兽的效果那一环（没有发动的卡）被无效、
+离开连锁时，发动时记下的卡名不去掉，这回合不能再用（垃圾食人魔；ygopro 的 `SetCountLimit`）。
+「这个卡名的卡 1 回合只能发动 1 张」的魔法陷阱卡的发动被无效的话不算：`State.resolveBody_negated_once` -/
+theorem State.resolveBody_negated_monster_locked {s : State} {neg : List Nat} {pos : Nat} {l : Link}
+    (hn : pos ∈ neg) (hc : l.card = none) :
+    ((s.resolveBody neg pos l).1.player l.who).locked = (s.player l.who).locked := by
+  unfold State.resolveBody State.skipLink
+  simp only [hn, decide_true, Bool.or_true, ↓reduceIte, hc]
+  cases l.who <;> rfl
 
 end YuGiOh

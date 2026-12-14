@@ -1580,7 +1580,11 @@ def State.pass (s : State) : Option State :=
 
 /-- 卡的咒文速度：通常魔法（以及永续、装备、场地魔法）1，速攻魔法、通常陷阱、永续陷阱、手坑 2，反击陷阱 3 -/
 def CardKind.speed : CardKind → Nat
-  | .monster _ => 2
+  | .monster spec =>
+    -- 从手卡发动的起动效果的速度是 1，手坑是 2
+    match spec.handTrap with
+    | some (.main, _) => 1
+    | _ => 2
   | .spell t .. => if t == .quick then 2 else 1
   | .trap t .. => if t == .counter then 3 else 2
 
@@ -1669,15 +1673,16 @@ def State.triggerOk (s : State) (who : Side) : Trigger → Bool
        | .special _ => w.special) && (!w.opp || who == .opp) && (!w.single || ids.length == 1)
     | _, l :: _ => w.alt.ok l
     | _, [] => false
+  | .main => who == .mine && s.isOpen && s.isMain
 
 /-- `who` 现在能从手卡（`fromHand`）或者魔法与陷阱区发动这种卡吗（不考虑速度、代价和对象） -/
 def State.timingOk (s : State) (who : Side) (fromHand : Bool) : CardKind → Bool
   | .monster spec =>
     -- 手坑：时点是「没有条件」的（D.D.乌鸦）和速攻魔法一样，开放状态下回合玩家也能发动（`State.canActivate`）；
-    -- 其他的手坑只在它的时点的窗口里
+    -- 从手卡发动的起动效果（`Trigger.main`）和通常魔法一样只在开放状态下；其他的手坑只在它的时点的窗口里
     fromHand &&
       match spec.handTrap with
-      | some (tr, _) => (s.window.isSome || tr == .free) && s.triggerOk who tr
+      | some (tr, _) => (s.window.isSome || tr == .free || tr == .main) && s.triggerOk who tr
       | none => false
   | .spell t .. =>
     if t == .quick then (!fromHand || who == .mine) && s.triggerOk who .free

@@ -491,6 +491,9 @@ inductive Trigger where
   /-- 怪兽召唤之际（召唤之际的窗口 `Event.summoning`，只能作为连锁的第 1 环发动），
   或者 `w.alt` 的卡、效果发动时（`SumWhen`）。神之宣告、升天之角笛、黑角笛、神之警告 -/
   | summoning (w : SumWhen)
+  /-- 自己的主要阶段、开放状态（没有连锁、没有响应窗口），只能作为连锁的第 1 环：从手卡发动的起动效果
+  （速度 1，`MonsterSpec.handTrap`）。守墓的司令官、电虫、傀儡植物 -/
+  | main
   deriving Repr, DecidableEq
 
 /-- 攻击被无效之后的附加效果 -/
@@ -1148,7 +1151,9 @@ structure MonsterSpec where
   /-- 「这张卡进行的战斗中自己不受战斗伤害」：这只怪兽进行战斗的伤害计算时，它的控制者受到的战斗伤害是 0
   （`Monster.battleDamage`）。重型战士、亚马逊格斗战士 -/
   noBattleDamage : Bool := false
-  /-- 手坑：在手卡里、满足时点时，丢弃这张卡发动的效果（速度 2）。栗子球、速攻稻草人、D.D.乌鸦（`Trigger.free`） -/
+  /-- 手坑：在手卡里、满足时点时，丢弃这张卡发动的效果（速度 2）。栗子球、速攻稻草人、D.D.乌鸦（`Trigger.free`）。
+  时点是 `Trigger.main` 的是从手卡发动的起动效果（速度 1）：自己的主要阶段、开放状态下，把这张卡丢弃
+  （或者从手卡送去墓地）发动。守墓的司令官、电虫 -/
   handTrap : Option (Trigger × Effect) := none
   /-- 诱发效果。杀人番茄、食人虫、三眼怪 -/
   trigger : Option TrigAbility := none

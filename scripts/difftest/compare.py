@@ -370,6 +370,7 @@ class Run:
         self.position_asked = False           # whether ygopro asked for a position (check_illegal)
         self.picking = False                  # in the middle of an iterated selection
         self.chose_at = -1                    # the step in which a card the Lean side chose was selected in ygopro
+        self.taken_mark = 0                   # ygopro's log up to here holds no link it resolved by itself
         self.q: dict | None = None
         self.log_pos = 0
         self.ygo_chain = 0                    # the length of ygopro's chain
@@ -677,6 +678,37 @@ class Run:
         return link["chooses"] and SIDE[link["who"]] == q["player"] and \
             (link["card"] is None or self.ctx.code(link["card"]) == code)
 
+    def first_match_taken(self, a: dict, s: dict) -> bool:
+        """The Lean side chooses a card from the Deck in the resolution of its top link, and ygopro has resolved that
+        link without asking anything: the script added the first card that qualifies to the hand
+        (`Duel.GetFirstMatchingCard`: Gravekeeper's Commandant, Destroyersaurus and the other searches for one card
+        name, whose cards to choose from all have that name). The Lean choice must be a card of the name ygopro
+        took."""
+        intent = next((i for i in self.plan if i["what"] == "choice"), None)
+        chain = s["chain"]
+        if intent is None or not chain or not chain[0]["chooses"] or len(intent["refs"]) != 1 or \
+                intent["refs"][0][3] != DECK:
+            return False
+        n, log = len(chain), self.duel.log          # the top link is ygopro's n-th (counted from 1)
+        start = next((j for j in range(len(log) - 1, self.taken_mark - 1, -1)
+                      if log[j]["name"] == "CHAIN_SOLVING" and log[j]["player"] == n), None)
+        if start is None:
+            return False
+        end = next((j for j in range(start + 1, len(log)) if log[j]["name"] == "CHAIN_SOLVED"), None)
+        if end is None or log[end]["player"] != n:
+            return False
+        taken = [m["code"] for m in log[start:end] if m["name"] == "MOVE" and m["frm"]["loc"] == DECK and
+                 m["to"]["loc"] == HAND and m["to"]["con"] == intent["refs"][0][2]]
+        if not taken:
+            return False
+        if taken != [intent["refs"][0][1]]:
+            raise Desync(f"ygopro takes {[self.ctx.name(c) for c in taken]} by itself, the Lean side chooses "
+                         f"{a['repr']}")
+        self.plan.remove(intent)
+        self.chose_at = self.step_no
+        self.taken_mark = end + 1
+        return True
+
     def answer_position(self, q: dict) -> None:
         self.position_asked = True
         allowed = q["positions"]
@@ -942,6 +974,8 @@ class Run:
                 self.plan.remove(intent)
                 self.chose_at = self.step_no
                 self.answer_position(q)
+                return
+            if qn not in SELECTIONS and self.first_match_taken(a, s):
                 return
             if qn not in SELECTIONS:
                 raise Desync(f"the Lean side chooses a card, ygopro asks {describe(self.ctx, q)}")

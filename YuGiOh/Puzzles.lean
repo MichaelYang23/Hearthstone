@@ -6626,4 +6626,110 @@ theorem puzzle169_rules :
     ((puzzle169 8000).run [.toBattle, .pass, .pass, .attack 0 (some 1), .pass, .pass, .pass, .pass]).map
       (fun s => (s.pending.length, s.opp.monsters.map (·.name), s.opp.lp)) = some (0, ["迷宫壁"], 7600) := by decide
 
+/-! # 第五十一部分：从手卡发动的起动效果
+
+「把这张卡从手卡丢弃才能发动」「把这张卡从手卡送去墓地才能发动」的起动效果（ygopro 脚本的 `EFFECT_TYPE_IGNITION`、
+`SetRange(LOCATION_HAND)`，`Trigger.main`）：只能在自己的主要阶段、开放状态下发动，速度 1，不能连锁别的卡和效果
+（`State.timingOk_main`、`State.canActivate_main`）。代价是这张卡自己（`Duel.SendtoGrave(c,REASON_COST+REASON_DISCARD)`；
+垃圾食人魔是 `REASON_COST`，不是丢弃）。
+
+* 守墓的司令官、亚特兰蒂斯的战士、嗜杀恐龙、赫卡忒利斯、爆裂兽、垃圾食人魔：从卡组把 1 张指定卡名的卡加入手卡
+  （`Duel.GetFirstMatchingCard`，`Effect.search`；卡组里没有的话不能发动）；
+* 电虫、傀儡植物、傀儡虫：以对方场上 1 只表侧表示的指定种族的怪兽为对象（`c:IsFaceup() and c:IsRace(...)`），
+  得到它的控制权直到结束阶段（`Duel.GetControl(tc,tp,PHASE_END,1)`，`Effect.control`；结算时再检查表侧表示和种族）。
+
+垃圾食人魔的「这个卡名的效果 1 回合只能使用 1 次」（`SetCountLimit(1,18698739)`，`Card.once`）：发动时记下卡名，
+被无效也算用过（`State.resolveBody_negated_monster_locked`）。 -/
+
+/-! ## 残局 170：侏罗纪世界
+
+自己场上是剑角龙（恐龙族，1900 攻）和巨噬者X（恐龙族，2000 攻），手卡是嗜杀恐龙（恐龙族，4 星，1800 攻），
+卡组里有侏罗纪世界（场地魔法：恐龙族怪兽的攻击力、守备力上升 300）。对手场上是攻击表示的电子龙（2100 攻）。
+
+通常召唤嗜杀恐龙的话谁也打不过电子龙。把嗜杀恐龙丢弃，从卡组把侏罗纪世界加入手卡并发动：剑角龙 2200、
+巨噬者X 2300。巨噬者X 攻击电子龙（200），剑角龙直接攻击（2200）：2400。 -/
+
+def puzzle170 (lp : Nat) : State :=
+  State.setup { monsters := [sabersaurus.toMonster, megalosmasherX.toMonster], hand := [destroyersaurus],
+                deck := [jurassicWorld] }
+    { lp, monsters := [cyberDragon.toMonster] }
+
+/-- 丢弃嗜杀恐龙，检索侏罗纪世界并发动；巨噬者X 攻击电子龙，剑角龙直接攻击 -/
+theorem puzzle170_line :
+    (puzzle170 2400).isLethal [.activate 0 none, .pass, .pass, .choose (some (.deck 0 false)), .activate 0 none, .pass,
+      .pass, .toBattle, .pass, .pass, .attack 1 (some 0), .pass, .pass, .pass, .pass, .attack 0 none, .pass, .pass,
+      .pass, .pass] = true := by decide
+
+theorem puzzle170_wins : (puzzle170 2400).Wins := by decide +kernel
+
+theorem puzzle170_lp2401 : ¬ (puzzle170 2401).Wins := by decide +kernel
+
+/-- 结算之后侏罗纪世界在手卡，嗜杀恐龙在墓地（这个效果没有 1 回合 1 次的限制）。不能连锁：发动之后对手放弃连锁，
+自己不能再发动第 2 张嗜杀恐龙；战斗阶段不能发动；卡组里没有侏罗纪世界的话不能发动 -/
+theorem puzzle170_rules :
+    ((puzzle170 8000).run [.activate 0 none, .pass, .pass, .choose (some (.deck 0 false))]).map
+      (fun s => (s.me.hand.map (·.name), s.me.grave.map (·.name), s.me.deck.length, s.me.locked)) =
+      some (["侏罗纪世界"], ["嗜杀恐龙"], 0, []) ∧
+    ((State.setup { hand := [destroyersaurus, destroyersaurus], deck := [jurassicWorld, jurassicWorld] } {}).run
+      [.activate 0 none, .pass]).map (fun s => (s.priority, s.window, (s.step (.activate 0 none)).isSome)) =
+      some (.mine, some .activation, false) ∧
+    ((puzzle170 8000).run [.toBattle, .pass, .pass]).map (fun s => (s.step (.activate 0 none)).isSome) = some false ∧
+    ((State.setup { hand := [destroyersaurus] } {}).step (.activate 0 none)).isSome = false := by decide
+
+/-! ## 残局 171：电虫和傀儡虫
+
+自己场上没有怪兽，手卡是电虫（以对方场上 1 只表侧表示的机械族·龙族怪兽为对象）和傀儡虫（恶魔族·不死族，
+3 星，1000 攻）。对手场上是攻击表示的电子龙（机械族，2100 攻）和里侧守备表示的平庸鬼（恶魔族，守备 400）。
+
+傀儡虫不能拿里侧表示的平庸鬼。用电虫得到电子龙，通常召唤傀儡虫攻击平庸鬼把它破坏，电子龙直接攻击：2100。
+只用电子龙的话它要先去打平庸鬼，没有伤害。 -/
+
+def puzzle171 (lp : Nat) : State :=
+  State.setup { hand := [electricVirus, marionetteMite] }
+    { lp, monsters := [cyberDragon.toMonster, kozaky.toMonster .faceDown] }
+
+/-- 电虫得到电子龙；通常召唤傀儡虫攻击平庸鬼，电子龙直接攻击 -/
+theorem puzzle171_line :
+    (puzzle171 2100).isLethal [.activate 0 (some (.take .opp 0 .main)), .pass, .pass, .summon 0 [], .pass, .pass,
+      .toBattle, .pass, .pass, .attack 1 (some 0), .pass, .pass, .pass, .pass, .attack 0 none, .pass, .pass, .pass,
+      .pass] = true := by decide
+
+theorem puzzle171_wins : (puzzle171 2100).Wins := by decide +kernel
+
+theorem puzzle171_lp2101 : ¬ (puzzle171 2101).Wins := by decide +kernel
+
+/-- 电虫结算之后电子龙在自己场上，电虫在墓地。傀儡虫不能以里侧表示的平庸鬼为对象（表侧表示的可以），
+电虫不能以平庸鬼（恶魔族）为对象；傀儡植物只能拿战士族·魔法师族（巨斧袭击者可以，电子龙不行） -/
+theorem puzzle171_rules :
+    ((puzzle171 8000).run [.activate 0 (some (.take .opp 0 .main)), .pass, .pass]).map
+      (fun s => (s.me.monsters.map (·.name), s.opp.monsters.map (·.name), s.me.grave.map (·.name))) =
+      some (["电子龙"], ["平庸鬼"], ["电虫"]) ∧
+    ((puzzle171 8000).step (.activate 1 (some (.take .opp 1 .main)))).isSome = false ∧
+    ((State.setup { hand := [marionetteMite] } { monsters := [kozaky.toMonster] }).step
+      (.activate 0 (some (.take .opp 0 .main)))).isSome = true ∧
+    ((State.setup { hand := [electricVirus] } { monsters := [kozaky.toMonster] }).step
+      (.activate 0 (some (.take .opp 0 .main)))).isSome = false ∧
+    [cyberDragon, axeRaider].map (fun c => ((State.setup { hand := [puppetPlant] } { monsters := [c.toMonster] }).step
+      (.activate 0 (some (.take .opp 0 .main)))).isSome) = [false, true] := by decide
+
+/-- 只有卡名和数值的垃圾王（密码 44682448；5 星暗属性恶魔族，0 / 2400），只是垃圾食人魔检索的对象。
+它的效果（支付 2000 基本分从手卡特殊召唤）模型没有收录，所以差分测试把它当作假想的卡，不比较用到它的定理 -/
+def garbageLordStub : Card :=
+  { name := "垃圾王", kind := .monster { level := 5, atk := 0, dfn := 2400, race := .fiend, attr := .dark } }
+
+/-- **垃圾食人魔：这个卡名的效果 1 回合只能使用 1 次，被无效也算用过**。卡组里放 2 张 `garbageLordStub`。
+发动一次之后第 2 张垃圾食人魔不能发动；对手用天罚（丢弃 1 张手卡）把发动无效的话也一样
+（魔法陷阱卡的「1 回合只能发动 1 张」被无效就不算：`puzzle50_negated`） -/
+theorem garbageOgre_once :
+    ((State.setup { hand := [garbageOgre, garbageOgre], deck := [garbageLordStub, garbageLordStub] } {}).run
+      [.activate 0 none, .pass, .pass, .choose (some (.deck 0 false))]).map
+      (fun s => (s.me.hand.map (·.name), s.me.locked, (s.step (.activate 0 none)).isSome)) =
+      some (["垃圾食人魔", "垃圾王"], ["垃圾食人魔"], false) ∧
+    ((State.setup { hand := [garbageOgre, garbageOgre], deck := [garbageLordStub, garbageLordStub] }
+      { hand := [kozaky], spellTraps := [divineWrath.toSet] }).run
+      [.activate 0 none, .activateSet 0 none [0], .pass, .pass]).map
+      (fun s => (s.me.hand.map (·.name), s.me.deck.length, s.opp.grave.map (·.name), s.me.locked, s.window.isNone,
+        (s.step (.activate 0 none)).isSome)) =
+      some (["垃圾食人魔"], 2, ["平庸鬼", "天罚"], ["垃圾食人魔"], true, false) := by decide
+
 end YuGiOh.Puzzles

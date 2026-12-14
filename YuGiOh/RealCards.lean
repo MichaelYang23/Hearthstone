@@ -12,6 +12,7 @@ import YuGiOh.Basic
 * 没有效果的仪式怪兽（`MonsterSpec.ritual`；效果文本只是「可以用……仪式召唤」这样的提示）：15 张；
 * 效果只有贯穿、直接攻击、两次攻击、按张数上升攻击力（`StatPer`，破坏之剑士、机械王）、给场上的怪兽加减攻击力（`Boost`，总剑司令 加特姆士、超级流星）、不会被战斗破坏（`BattleProof`，翻弄敌人的精灵剑士、旋翼机人；`Shield`，亚马逊女王）、这张卡进行的战斗中不受战斗伤害（重型战士）、召唤规则的特殊召唤（`Proc`，电子龙、诡术师）这几种能力的效果怪兽：76 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
 * 手坑（效果是从手卡丢弃发动的一个诱发即时效果）：3 张；
+* 效果是一个从手卡发动的起动效果（把这张卡从手卡丢弃或者送去墓地，在自己的主要阶段发动；`Trigger.main`）的效果怪兽：9 张（守墓的司令官、电虫……）；
 * 效果是一个诱发效果（`TrigAbility`）的效果怪兽：146 张（反转效果、召唤成功时、被战斗破坏时、从场上送去墓地时、战斗破坏对方怪兽时、被丢弃去墓地时、伤害步骤开始时）；
 * 效果是一个起动效果（`IgnAbility`）的效果怪兽：31 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……）；
 * 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：8 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
@@ -4266,6 +4267,14 @@ At the start of the Damage Step, if this card attacks a face-up Defense Position
 def zubabaKnight : Card :=
   { name := "刷拉拉骑士", kind := .monster { level := 3, atk := 1600, dfn := 900, race := .warrior, attr := .earth, trigger := some { when := .battleStart, effect := .destroyFoe [.defense, .faceDown] { faceDown := true }, cond := (.foe [.defense] {}) } }, series := ["Zubaba"] }
 
+/-- 爆裂兽（Assault Beast）· 地属性 · 兽战士族 · 4 星 · 攻 1900 / 守 1200 · 效果怪兽 · 密码 3431737 · 从手卡发动的起动效果
+
+①：把这张卡从手卡丢弃去墓地才能发动。从卡组把1张「爆裂模式」加入手卡。
+
+You can discard this card to the GY; add 1 "Assault Mode Activate" from your Deck to your hand. -/
+def assaultBeast : Card :=
+  { name := "爆裂兽", kind := .monster { level := 4, atk := 1900, dfn := 1200, race := .beastWarrior, attr := .earth, handTrap := some (.main, (.search { name := some "爆裂模式", sort := .trap none } false false)) } }
+
 /-- D.D.乌鸦（D.D. Crow）· 暗属性 · 鸟兽族 · 1 星 · 攻 100 / 守 100 · 效果怪兽 · 密码 24508238 · 手坑
 
 ①：自己·对方回合，把这张卡从手卡丢弃去墓地，以对方墓地1张卡为对象才能发动。那张卡除外。
@@ -4273,6 +4282,46 @@ def zubabaKnight : Card :=
 (Quick Effect): You can discard this card to the GY, then target 1 card in your opponent's GY; banish that target. -/
 def dDCrow : Card :=
   { name := "D.D.乌鸦", kind := .monster { level := 1, atk := 100, dfn := 100, race := .wingedBeast, attr := .dark, handTrap := some (.free, (.banishGrave { sort := .any })) }, series := ["D.D."] }
+
+/-- 嗜杀恐龙（Destroyersaurus）· 地属性 · 恐龙族 · 4 星 · 攻 1800 / 守 1100 · 效果怪兽 · 密码 80186010 · 从手卡发动的起动效果
+
+把这张卡从手卡丢弃去墓地。从卡组把1张「侏罗纪世界」加入手卡。
+
+You can discard this card to the GY; add 1 "Jurassic World" from your Deck to your hand. -/
+def destroyersaurus : Card :=
+  { name := "嗜杀恐龙", kind := .monster { level := 4, atk := 1800, dfn := 1100, race := .dinosaur, attr := .earth, handTrap := some (.main, (.search { name := some "侏罗纪世界", sort := .spell none } false false)) }, series := ["Field Searcher"] }
+
+/-- 电虫（Electric Virus）· 光属性 · 雷族 · 3 星 · 攻 1000 / 守 1000 · 效果怪兽 · 密码 24725825 · 从手卡发动的起动效果
+
+①：把这张卡从手卡丢弃去墓地，以对方场上1只龙族·机械族怪兽为对象才能发动。那只龙族·机械族怪兽的控制权直到结束阶段得到。
+
+You can discard this card to the GY, then target 1 Machine or Dragon monster your opponent controls; take control of that target until the End Phase. -/
+def electricVirus : Card :=
+  { name := "电虫", kind := .monster { level := 3, atk := 1000, dfn := 1000, race := .thunder, attr := .light, handTrap := some (.main, (.control { races := [.machine, .dragon] })) }, series := ["Worm"] }
+
+/-- 垃圾食人魔（Garbage Ogre）· 暗属性 · 恶魔族 · 3 星 · 攻 800 / 守 1300 · 效果怪兽 · 密码 18698739 · 从手卡发动的起动效果（1 回合 1 次）
+
+自己的主要阶段时，把这张卡从手卡送去墓地才能发动。从卡组把1只「垃圾王」加入手卡。「垃圾食人魔」的效果1回合只能使用1次。
+
+You can send this card from your hand to the Graveyard; add 1 "Garbage Lord" from your Deck to your hand. You can only use the effect of "Garbage Ogre" once per turn. -/
+def garbageOgre : Card :=
+  { name := "垃圾食人魔", kind := .monster { level := 3, atk := 800, dfn := 1300, race := .fiend, attr := .dark, handTrap := some (.main, (.search { name := some "垃圾王" } false false)) }, series := ["Garbage"], once := true }
+
+/-- 守墓的司令官（Gravekeeper's Commandant）· 地属性 · 魔法师族 · 4 星 · 攻 1600 / 守 1500 · 效果怪兽 · 密码 17393207 · 从手卡发动的起动效果
+
+把这张卡从手卡丢弃去墓地才能发动。从卡组把1张「王家长眠之谷」加入手卡。
+
+You can discard this card to the GY; add 1 "Necrovalley" from your Deck to your hand. -/
+def gravekeepersCommandant : Card :=
+  { name := "守墓的司令官", kind := .monster { level := 4, atk := 1600, dfn := 1500, race := .spellcaster, attr := .earth, handTrap := some (.main, (.search { name := some "王家长眠之谷", sort := .spell none } false false)) }, series := ["Gravekeeper's", "Field Searcher"] }
+
+/-- 赫卡忒利斯（Hecatrice）· 光属性 · 天使族 · 4 星 · 攻 1500 / 守 1100 · 效果怪兽 · 密码 74968065 · 从手卡发动的起动效果
+
+①：自己主要阶段把这张卡从手卡丢弃去墓地才能发动。从卡组把1张「神之居城-瓦尔哈拉」加入手卡。
+
+You can discard this card to the GY; add 1 "Valhalla, Hall of the Fallen" from your Deck to your hand. -/
+def hecatrice : Card :=
+  { name := "赫卡忒利斯", kind := .monster { level := 4, atk := 1500, dfn := 1100, race := .fairy, attr := .light, handTrap := some (.main, (.search { name := some "神之居城-瓦尔哈拉", sort := .spell none } false false)) } }
 
 /-- 栗子球（Kuriboh）· 暗属性 · 恶魔族 · 1 星 · 攻 300 / 守 200 · 效果怪兽 · 密码 40640057 · 手坑
 
@@ -4282,6 +4331,22 @@ During damage calculation, if your opponent's monster attacks (Quick Effect): Yo
 def kuriboh : Card :=
   { name := "栗子球", kind := .monster { level := 1, atk := 300, dfn := 200, race := .fiend, attr := .dark, handTrap := some (.damageCalc, .noBattleDamage) }, series := ["Kuriboh"] }
 
+/-- 傀儡虫（Marionette Mite）· 暗属性 · 昆虫族 · 3 星 · 攻 1000 / 守 1000 · 效果怪兽 · 密码 87514539 · 从手卡发动的起动效果
+
+①：把这张卡从手卡丢弃去墓地，以对方场上1只恶魔族·不死族怪兽为对象才能发动。那只恶魔族·不死族怪兽的控制权直到结束阶段得到。
+
+You can discard this card to the GY, then target 1 Fiend or Zombie monster your opponent controls; take control of that target until the End Phase. -/
+def marionetteMite : Card :=
+  { name := "傀儡虫", kind := .monster { level := 3, atk := 1000, dfn := 1000, race := .insect, attr := .dark, handTrap := some (.main, (.control { races := [.fiend, .zombie] })) } }
+
+/-- 傀儡植物（Puppet Plant）· 地属性 · 植物族 · 3 星 · 攻 1000 / 守 1000 · 效果怪兽 · 密码 51119924 · 从手卡发动的起动效果
+
+把这张卡从手卡丢弃去墓地。直到这个回合的结束阶段时，得到对方场上表侧表示存在的1只战士族或者魔法师族怪兽的控制权。
+
+You can discard this card to the GY, then target 1 Warrior or Spellcaster monster your opponent controls; take control of that target until the End Phase. -/
+def puppetPlant : Card :=
+  { name := "傀儡植物", kind := .monster { level := 3, atk := 1000, dfn := 1000, race := .plant, attr := .earth, handTrap := some (.main, (.control { races := [.warrior, .spellcaster] })) }, series := ["Puppet"] }
+
 /-- 速攻稻草人（Swift Scarecrow）· 地属性 · 机械族 · 1 星 · 攻 0 / 守 0 · 效果怪兽 · 密码 18964575 · 手坑
 
 ①：对方回合的直接攻击宣言时，把这张卡从手卡丢弃才能发动。那次攻击无效。那之后，战斗阶段结束。
@@ -4289,6 +4354,14 @@ def kuriboh : Card :=
 When an opponent's monster declares a direct attack (Quick Effect): You can discard this card; negate the attack, then end the Battle Phase. -/
 def swiftScarecrow : Card :=
   { name := "速攻稻草人", kind := .monster { level := 1, atk := 0, dfn := 0, race := .machine, attr := .earth, handTrap := some ((.attack true), (.negateAttack true .none)) } }
+
+/-- 亚特兰蒂斯的战士（Warrior of Atlantis）· 水属性 · 水族 · 4 星 · 攻 1900 / 守 1200 · 效果怪兽 · 密码 43797906 · 从手卡发动的起动效果
+
+①：把这张卡从手卡丢弃去墓地才能发动。从卡组把1张「传说之都 亚特兰蒂斯」加入手卡。
+
+You can discard this card to the GY; add 1 "A Legendary Ocean" from your Deck to your hand. -/
+def warriorOfAtlantis : Card :=
+  { name := "亚特兰蒂斯的战士", kind := .monster { level := 4, atk := 1900, dfn := 1200, race := .aqua, attr := .water, handTrap := some (.main, (.search { name := some "传说之都 亚特兰蒂斯", sort := .spell none } false false)) }, series := ["Field Searcher"] }
 
 /-- 亚马逊格斗战士（Amazoness Fighter）· 地属性 · 战士族 · 4 星 · 攻 1500 / 守 1300 · 效果怪兽 · 密码 55821894 · 这张卡进行的战斗中自己不受战斗伤害
 
@@ -8495,9 +8568,18 @@ def monsters : List Card := [
   yellowGadget,
   zaborgTheThunderMonarch,
   zubabaKnight,
+  assaultBeast,
   dDCrow,
+  destroyersaurus,
+  electricVirus,
+  garbageOgre,
+  gravekeepersCommandant,
+  hecatrice,
   kuriboh,
+  marionetteMite,
+  puppetPlant,
   swiftScarecrow,
+  warriorOfAtlantis,
   amazonessFighter,
   amazonessPaladin,
   amazonessQueen,

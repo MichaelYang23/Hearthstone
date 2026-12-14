@@ -621,6 +621,7 @@ class Unsupported(Exception):
 
 SERIES: set[str] = set()  # every archetype in the data, filled in by `generate`
 ZH_BY_EN: dict[str, str] = {}  # filled in by `generate`, for "Special Summon 1 "Blue-Eyes White Dragon""
+SORT_BY_EN: dict[str, str] = {}  # filled in by `generate`: the card type ("Monster", "Spell", "Trap") of each name
 
 
 def card_filter(who: str = "", **extra: str) -> str:
@@ -657,10 +658,12 @@ def strict_filter(who: str, **extra: str) -> str:
 
 
 def name_filter(en: str) -> str:
-    """The `CardFilter` of the card named `en` (by its Chinese name); an unknown name raises `Unsupported`."""
+    """The `CardFilter` of the card named `en` (by its Chinese name; a Spell or Trap also by its sort, since the
+    default `CardFilter.sort` is a monster); an unknown name raises `Unsupported`."""
     if en not in ZH_BY_EN:
         raise Unsupported(en)
-    return f"{{ name := some {json.dumps(ZH_BY_EN[en], ensure_ascii=False)} }}"
+    sort = {"Spell": ", sort := .spell none", "Trap": ", sort := .trap none"}.get(SORT_BY_EN.get(en), "")
+    return f"{{ name := some {json.dumps(ZH_BY_EN[en], ensure_ascii=False)}{sort} }}"
 
 
 def fusion_slots(line: str) -> list[str]:
@@ -1255,6 +1258,24 @@ def control_spell(m: re.Match) -> tuple[str, str | None]:
 
 
 SPELL_TEMPLATES += [(CONTROL_SPELL, control_spell)]
+
+# Effect Monsters whose whole text is one ignition effect activated from the hand (`Trigger.main` in
+# `MonsterSpec.handTrap`, Spell Speed 1: your Main Phase, open state): "You can discard this card to add 1 "Necrovalley"
+# from your Deck to your hand." (Gravekeeper's Commandant), "You can send this card from your hand to the GY to add ..."
+# (Garbage Ogre), "You can discard this card to the GY, then target 1 Machine or Dragon monster your opponent controls;
+# take control of that target until the End Phase." (Electric Virus). The ygopro scripts (EFFECT_TYPE_IGNITION,
+# `SetRange(LOCATION_HAND)`) send this card from the hand to the GY as the cost (REASON_COST+REASON_DISCARD, or
+# REASON_COST for Garbage Ogre), add the first matching card of the Deck (`Effect.search` with a card name), or take
+# control of a face-up monster of those Types (checked again on resolution) until the End Phase, beyond the modeled
+# turn.
+HAND_IGNITION_COST = r"You can (?:discard this card|send this card from your hand)(?: to the (?:GY|Graveyard))?"
+HAND_IGNITION_TEMPLATES = [
+    (HAND_IGNITION_COST + r'(?:; | to )add 1 "([^"]+)" from your Deck to your hand\.',
+     lambda m: (".main", f".search {name_filter(m[1])} false false")),
+    (HAND_IGNITION_COST + rf", then target 1 ((?:{ATTR_RE} )?{RACES_RE}) monster your opponent controls; take control "
+     r"of that target until the End Phase\.",
+     lambda m: (".main", ".control " + lean_filter(m[1]))),
+]
 
 # "Special Summon 4 "Sheep Tokens" (Beast/EARTH/Level 1/ATK 0/DEF 0) in Defense Position." (`Effect.tokens`):
 # Scapegoat, Stray Lambs, One-Time Passcode; "to your opponent's side of the field" (Bamboo Scrap). "They cannot be
@@ -1982,6 +2003,7 @@ TRIGGER_ZH = {
     ".oppTrap": "对方发动陷阱卡时", ".oppSpell": "对方发动魔法卡时",
     "(.monsterEffect false)": "怪兽的效果发动时", "(.monsterEffect true)": "对方发动怪兽的效果时",
     ".spellActivated": "魔法卡发动时", ".summonEffect": "通常召唤时发动的怪兽效果发动时",
+    ".main": "自己的主要阶段（从手卡发动的起动效果）",
 }
 
 
@@ -2397,7 +2419,12 @@ def classify_monster(c: dict) -> tuple[list[str], tuple[str, str] | None, dict |
             return None
         hand = match_template(HAND_TRAP_TEMPLATES, text)
         if hand:
-            return ([], hand, None, None, None) if not hard else None
+            return ([], (*hand, False), None, None, None) if not hard else None
+        # An ignition effect from the hand: "You can only use this effect of ... once per turn." is `Card.once` (the
+        # card name is locked when the effect is activated, also if it is negated).
+        hand = match_template(HAND_IGNITION_TEMPLATES, text)
+        if hand:
+            return [], (*hand, hard), None, None, None
         # "You cannot Special Summon ... the turn you activate this effect" (`IgnAbility.oath`): only with an
         # ignition effect (the only effect left in the text).
         rest, oath = oath_of(text, "effect")
@@ -2449,7 +2476,8 @@ def classify_extra(c: dict) -> tuple[tuple, str] | None:
 
 
 def hard_once(c: dict) -> tuple[str, bool]:
-    """The English text without a closing `You can only use this effect of "<this card>" once per turn.`, and
+    """The English text without a closing `You can only use this effect of "<this card>" once per turn.` (or the
+    older wording `You can only use the effect of "<this card>" once per turn.`), and
     whether it had one: the effect is once per turn by card name (`TrigAbility.once`, `IgnAbility.nameOnce`,
     `QuickAbility.nameOnce`). A leading `(This card is always treated as an "Archfiend" card.)` is dropped when the
     archetype is among the card's archetypes (`Card.series` already has it)."""
@@ -2457,8 +2485,11 @@ def hard_once(c: dict) -> tuple[str, bool]:
     t = re.match(r'\(This card is always treated as an? "([^"]+)" card\.\)\s+', text)
     if t and t[1] in c.get("archetypes", []):
         text = text[t.end():]
-    suffix = f' You can only use this effect of "{c["name"]["en"]}" once per turn.'
-    return (text[:-len(suffix)], True) if text.endswith(suffix) else (text, False)
+    for suffix in (f' You can only use this effect of "{c["name"]["en"]}" once per turn.',
+                   f' You can only use the effect of "{c["name"]["en"]}" once per turn.'):
+        if text.endswith(suffix):
+            return text[:-len(suffix)], True
+    return text, False
 
 
 def as_tuple(x) -> tuple:
@@ -2860,7 +2891,7 @@ def ability_doc(c: dict, r: tuple) -> str:
         return " · " + "、".join(keyword_zh(k) for k in kws) + \
             (" · 诱发效果（" + trig_when_zh(tr) + "）" if tr else "")
     if ht:
-        return " · 手坑"
+        return " · 手坑" if ht[0] != ".main" else " · 从手卡发动的起动效果" + ("（1 回合 1 次）" if ht[2] else "")
     if tr:
         return " · 诱发效果（" + trig_when_zh(tr) + "）"
     if ig:
@@ -2875,7 +2906,8 @@ def render_lean(header: dict, monsters: list, extras: list, spells: list, traps:
                  if not k and not h and not t and not g and not q and "Ritual" not in c["typeLine"])
     rituals = sum(1 for c, _ in monsters if "Ritual" in c["typeLine"])
     keyword = sum(1 for _, (k, h, t, g, q) in monsters if k)
-    hand = sum(1 for _, (k, h, t, g, q) in monsters if h)
+    hand = sum(1 for _, (k, h, t, g, q) in monsters if h and h[0] != ".main")
+    hand_igns = sum(1 for _, (k, h, t, g, q) in monsters if h and h[0] == ".main")
     trigs = sum(1 for _, (k, h, t, g, q) in monsters if t)
     igns = sum(1 for _, (k, h, t, g, q) in monsters if g)
     quicks = sum(1 for _, (k, h, t, g, q) in monsters if q)
@@ -2898,6 +2930,8 @@ def render_lean(header: dict, monsters: list, extras: list, spells: list, traps:
         f"（重型战士）、召唤规则的特殊召唤（`Proc`，电子龙、"
         f"诡术师）这几种能力的效果怪兽：{keyword} 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；",
         f"* 手坑（效果是从手卡丢弃发动的一个诱发即时效果）：{hand} 张；",
+        f"* 效果是一个从手卡发动的起动效果（把这张卡从手卡丢弃或者送去墓地，在自己的主要阶段发动；`Trigger.main`）"
+        f"的效果怪兽：{hand_igns} 张（守墓的司令官、电虫……）；",
         f"* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：{trigs} 张（反转效果、召唤成功时、"
         "被战斗破坏时、从场上送去墓地时、战斗破坏对方怪兽时、被丢弃去墓地时、伤害步骤开始时）；",
         f"* 效果是一个起动效果（`IgnAbility`）的效果怪兽：{igns} 张（解放怪兽给与伤害、解放自己破坏卡、"
@@ -2934,7 +2968,7 @@ def render_lean(header: dict, monsters: list, extras: list, spells: list, traps:
             f'  {{ name := {json.dumps(zh_name(c), ensure_ascii=False)}, '
             f'kind := .monster {{ level := {c["level"]}, atk := {c["atk"]}, dfn := {c["def"]}, '
             f'race := .{RACE_LEAN[c["typeLine"][0]]}, attr := .{ATTR_LEAN[c["attribute"]]}{flags} }}'
-            f'{series_field(c)} }}',
+            f'{series_field(c)}{", once := true" if r[1] and r[1][2] else ""} }}',
             "",
         ]
     extra_ids = []
@@ -2992,7 +3026,8 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
               if not k and not h and not t and not g and not q and "Ritual" not in c["typeLine"]]
     rituals = [c for c, _ in monsters if "Ritual" in c["typeLine"]]
     keyword = [(c, k) for c, (k, h, t, g, q) in monsters if k]
-    hand = [(c, h) for c, (k, h, t, g, q) in monsters if h]
+    hand = [(c, h) for c, (k, h, t, g, q) in monsters if h and h[0] != ".main"]
+    hand_igns = [(c, h) for c, (k, h, t, g, q) in monsters if h and h[0] == ".main"]
     trigs = [(c, t) for c, (k, h, t, g, q) in monsters if t]
     igns = [(c, g) for c, (k, h, t, g, q) in monsters if g]
     quicks = [(c, q) for c, (k, h, t, g, q) in monsters if q]
@@ -3025,7 +3060,7 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
          kinds["Effect Monster (main deck)"],
          "效果文本的每一句都是贯穿 / 直接攻击 / 两次攻击 / 按张数上升攻击力 / 给场上的怪兽加减攻击力 / 不会被战斗破坏 / "
          "不受战斗伤害 / 召唤规则的特殊召唤的固定写法，"
-         "或者整段符合一个手坑、诱发效果、起动效果、诱发即时效果的模板（也可以是贯穿 / 直接攻击加上一个诱发效果）"),
+         "或者整段符合一个手坑、从手卡发动的起动效果、诱发效果、起动效果、诱发即时效果的模板（也可以是贯穿 / 直接攻击加上一个诱发效果）"),
         ("额外卡组的怪兽", len(extras), sum(kinds[f"{k} Monster"] for k in EXTRA),
          "不含灵摆怪兽；第一行的素材符合一个模板（融合：卡名、系列、种族、属性、攻击力 / 守备力的上限、通常怪兽；"
          "同调：1 只调整 + 1 只（以上）调整以外的怪兽；超量：同样等级的怪兽 n 只（以上）；连接：怪兽 n 只（以上）），"
@@ -3047,6 +3082,10 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
     out += table(("卡名", "英文名", "等级", "攻 / 守", "时点", "`Effect`"), [
         (zh_name(c), c["name"]["en"], c["level"], f'{c["atk"]} / {c["def"]}', trigger_zh(h[0]),
          f"`{h[1]}`") for c, h in hand])
+    out += ["", "### 从手卡发动的起动效果的怪兽", ""]
+    out += table(("卡名", "英文名", "等级", "攻 / 守", "`Effect`", "1 回合 1 次"), [
+        (zh_name(c), c["name"]["en"], c["level"], f'{c["atk"]} / {c["def"]}', f"`{h[1]}`", "按卡名" if h[2] else "")
+        for c, h in hand_igns])
     out += ["", "### 诱发效果怪兽", ""]
     out += table(("卡名", "英文名", "等级", "攻 / 守", "时点", "`TrigEffect`", "选发", "1 回合 1 次", "会错过时点"), [
         (zh_name(c), c["name"]["en"], c["level"], f'{c["atk"]} / {c["def"]}', trig_when_zh(t),
@@ -3110,7 +3149,7 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
         ("灵摆效果（灵摆区的卡的效果；没有灵摆效果的灵摆怪兽已经收录）",
          f'{sum(1 for c in cards if "Pendulum" in c.get("typeLine", [])) - sum(1 for c, _ in monsters if "Pendulum" in c["typeLine"])} 张'),
         ("其他效果怪兽的效果（其他诱发效果、起动效果、诱发即时效果、永续效果……）",
-         f'{kinds["Effect Monster (main deck)"] - len(keyword) - len(hand) - len(trigs) - len(igns) - len(quicks)} 张'),
+         f'{kinds["Effect Monster (main deck)"] - len(keyword) - len(hand) - len(hand_igns) - len(trigs) - len(igns) - len(quicks)} 张'),
     ])
     return "\n".join(out) + "\n"
 
@@ -3130,6 +3169,7 @@ def cmd_generate(args) -> None:
         by_id[k] = c
         cards.append(c)
     ZH_BY_EN.update((c["name"]["en"], zh_name(c)) for c in cards)
+    SORT_BY_EN.update((c["name"]["en"], c["cardType"]) for c in cards)
     SERIES.update(a for c in cards for a in c.get("archetypes") or [])
     TOKENS.update((t["name"]["en"], t) for t in data.get("tokens", []))
     # The Chinese name of a Token: the one 「...衍生物」 in the Chinese text of each card that Summons only that Token.
