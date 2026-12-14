@@ -191,7 +191,7 @@ def State.toJson (s : State) : Json :=
     ("battle", match s.battle with
       | some b => Json.mkObj [("attacker", js b.attacker),
           ("target", match b.target with | some t => js t | none => Json.null),
-          ("step", match b.step with | .declared => "declared" | .damageCalc => "damageCalc")]
+          ("step", match b.step with | .declared => "declared" | .started => "started" | .damageCalc => "damageCalc")]
       | none => Json.null),
     ("wins", js s.wins), ("lost", js s.me.lost),
     ("me", Player.toJson s .mine), ("opp", Player.toJson s .opp),

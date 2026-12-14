@@ -2,7 +2,7 @@
 
 **由 `scripts/import_yugioh.py generate` 生成，请不要手动修改。**
 
-数据日期 2026-12-05。`YuGiOh/RealCards.lean` 收录了 1278 张卡，占全部 14470 张卡（同一张卡的不同密码算一张）的 8.8%。只收录模型能**精确**表示的卡：判断标准是英文效果文本，而不是人工挑选。
+数据日期 2026-12-05。`YuGiOh/RealCards.lean` 收录了 1283 张卡，占全部 14470 张卡（同一张卡的不同密码算一张）的 8.9%。只收录模型能**精确**表示的卡：判断标准是英文效果文本，而不是人工挑选。
 
 ## 收录的卡
 
@@ -10,7 +10,7 @@
 |---|---|---|---|
 | 通常怪兽 | 691 | 706 | 灵摆怪兽只收录没有灵摆效果的（刻度、发动到灵摆区和灵摆召唤建模了，灵摆效果还没有） |
 | 仪式怪兽 | 15 | 161 | 没有效果的：效果文本只是「可以用……仪式召唤」「只能用仪式魔法卡……仪式召唤」这样的提示 |
-| 效果怪兽 | 256 | 6353 | 效果文本的每一句都是贯穿 / 直接攻击 / 两次攻击 / 按张数上升攻击力 / 给场上的怪兽加减攻击力 / 不会被战斗破坏 / 不受战斗伤害 / 召唤规则的特殊召唤的固定写法，或者整段符合一个手坑、诱发效果、起动效果、诱发即时效果的模板（也可以是贯穿 / 直接攻击加上一个诱发效果） |
+| 效果怪兽 | 261 | 6353 | 效果文本的每一句都是贯穿 / 直接攻击 / 两次攻击 / 按张数上升攻击力 / 给场上的怪兽加减攻击力 / 不会被战斗破坏 / 不受战斗伤害 / 召唤规则的特殊召唤的固定写法，或者整段符合一个手坑、诱发效果、起动效果、诱发即时效果的模板（也可以是贯穿 / 直接攻击加上一个诱发效果） |
 | 额外卡组的怪兽 | 76 | 2224 | 不含灵摆怪兽；第一行的素材符合一个模板（融合：卡名、系列、种族、属性、攻击力 / 守备力的上限、通常怪兽；同调：1 只调整 + 1 只（以上）调整以外的怪兽；超量：同样等级的怪兽 n 只（以上）；连接：怪兽 n 只（以上）），其余的部分和效果怪兽的条件一样 |
 | 魔法卡 | 171 | 2921 | 通常、速攻、永续、装备、场地、仪式魔法：效果文本整段符合一个模板（仪式魔法：仪式召唤收录了的仪式怪兽，或者某个属性的任意仪式怪兽） |
 | 陷阱卡 | 69 | 2105 | 通常、反击、永续陷阱：效果文本整段符合一个模板 |
@@ -132,6 +132,7 @@
 | 热辣辣弓手 | Achacha Archer | 3 | 1200 / 600 | 通常召唤、反转召唤成功时 | `.damage 500 0` |  |  |  |
 | 武器召唤师 | Arsenal Summoner | 4 | 1600 / 1600 | 反转 | `.search { series := some "Guardian", sort := .any, except := ["精灵剑士", "守城的翼龙", "翼龙", "冥界的番人", "可靠的守护者"] } false` |  |  |  |
 | 子狸 当当 | Baby Raccoon Tantan | 2 | 0 / 800 | 反转 | `.summonCard .deck { races := [.beast], minLevel := 2, maxLevel := 2, except := ["子狸 当当"] } none` |  |  |  |
+| 燃烧拳击手 击后脑勺拳手 | Battlin' Boxer Rabbit Puncher | 3 | 800 / 1000 | 攻击怪兽的伤害步骤开始时，攻击对象是守备表示的怪兽 | `.destroyFoe [.defense, .faceDown] { faceDown := true }` |  |  |  |
 | 二轮车人 | Bicular | 2 | 200 / 200 | 被战斗破坏送去墓地时 | `.summonCard .handOrDeck { name := some "单轮车人" } none` | 是 |  | 是 |
 | 黑色炸弹球 | Black Salvo | 3 | 100 / 1100 | 通常召唤成功时 | `.reborn { attrs := [.dark], races := [.machine], minLevel := 4, maxLevel := 4 } true true` | 是 |  | 是 |
 | 黑羽-苍炎之修罗 | Blackwing - Shura the Blue Flame | 4 | 1800 / 1200 | 战斗破坏对方怪兽送去墓地时 | `.summonCard { fromDeck := true, negate := true } { series := some "Blackwing", maxAtk := some 1500 } none` | 是 |  | 是 |
@@ -208,9 +209,11 @@
 | 母灰熊 | Mother Grizzly | 4 | 1400 / 1000 | 被战斗破坏送去墓地时 | `.summonCard .deck { attrs := [.water], maxAtk := some 1500 } (some .attack)` | 是 |  | 是 |
 | 怒气冲冲的队长 | Motivating Captain | 1 | 400 / 1200 | 通常召唤成功时 | `.reborn { maxLevel := 4 } true true` | 是 |  | 是 |
 | 杀人番茄 | Mystic Tomato | 4 | 1400 / 1100 | 被战斗破坏送去墓地时 | `.summonCard .deck { attrs := [.dark], maxAtk := some 1500 } (some .attack)` | 是 |  | 是 |
+| 纳米破坏者 | Nanobreaker | 4 | 1600 / 1800 | 攻击怪兽的伤害步骤开始时，攻击对象是表侧表示的 3 星以下的怪兽 | `.destroyFoe [.attack, .defense] { minLevel := 1, maxLevel := 3 }` |  |  |  |
 | 自然南瓜 | Naturia Pumpkin | 4 | 1400 / 800 | 通常召唤成功时，对方场上有怪兽 | `.summonCard .hand { series := some "Naturia" } none` | 是 |  | 是 |
 | 阴间领路人 | Newdoria | 4 | 1200 / 800 | 被战斗破坏送去墓地时 | `.destroyMonster { faceDown := true }` |  |  |  |
 | 迅捷河狸 | Nimble Beaver | 2 | 400 / 100 | 通常召唤成功时 | `.summonCard .deckOrGrave { series := some "Nimble", maxLevel := 3 } none` | 是 |  | 是 |
+| 忍者头领 佐助 | Ninja Grandmaster Sasuke | 4 | 1800 / 1000 | 攻击怪兽的伤害步骤开始时，攻击对象是表侧守备表示的怪兽 | `.destroyFoe [.defense, .faceDown] { faceDown := true }` |  |  |  |
 | 执着的老魔术师 | Old Vindictive Magician | 2 | 450 / 600 | 反转 | `.destroyMonster { side := some .opp, faceDown := true }` |  |  |  |
 | 娱乐伙伴 助手驴 | Performapal Friendonkey | 3 | 1600 / 600 | 通常召唤成功时 | `.summonCard .handOrGrave { series := some "Performapal", maxLevel := 4 } none` | 是 |  | 是 |
 | 幻影魔术士 | Phantom Magician | 3 | 600 / 700 | 被战斗破坏送去墓地时 | `.summonCard .deck { series := some "HERO", maxAtk := some 1000 } (some .defense)` | 是 |  | 是 |
@@ -229,6 +232,7 @@
 | 石像怪道化师 | Ryu-Kishin Clown | 2 | 800 / 500 | 召唤·反转召唤·特殊召唤成功时 | `.repos true true { atk := true, dfn := true }` |  |  |  |
 | 圣鸟 仙鹤 | Sacred Crane | 4 | 1600 / 400 | 特殊召唤成功时 | `.draw 1` |  |  |  |
 | 三眼怪 | Sangan | 3 | 1000 / 600 | 从场上送去墓地时 | `.search { maxAtk := some 1500 } true` |  | 按卡名 |  |
+| 一刀两断侍 | Sasuke Samurai | 2 | 500 / 800 | 攻击怪兽的伤害步骤开始时，攻击对象是里侧守备表示的怪兽 | `.destroyFoe [.attack, .defense, .faceDown] { faceDown := true }` |  |  |  |
 | 星因士 左旗一 | Satellarknight Alsahm | 4 | 1400 / 1800 | 召唤·反转召唤·特殊召唤成功时 | `.damage 1000 0` | 是 | 按卡名 |  |
 | 星因士 天津四 | Satellarknight Deneb | 4 | 1500 / 1000 | 召唤·反转召唤·特殊召唤成功时 | `.search { series := some "tellarknight", except := ["星因士 天津四"] } false` | 是 | 按卡名 |  |
 | 星因士 织女一 | Satellarknight Vega | 4 | 1200 / 1600 | 召唤·反转召唤·特殊召唤成功时 | `.summonCard .hand { series := some "tellarknight", except := ["星因士 织女一"] } none` | 是 | 按卡名 |  |
@@ -266,6 +270,7 @@
 | XX-剑士 埃默斯布莱德 | XX-Saber Emmersblade | 3 | 1300 / 800 | 被战斗破坏送去墓地时 | `.summonCard .deck { series := some "X-Saber", maxLevel := 4 } none` | 是 |  | 是 |
 | 黄色零件 | Yellow Gadget | 4 | 1200 / 1200 | 通常召唤、特殊召唤成功时 | `.search { name := some "绿色零件" } false` | 是 |  | 是 |
 | 雷帝 扎博尔格 | Zaborg the Thunder Monarch | 5 | 2400 / 1000 | 通常召唤成功时 | `.destroyMonster { faceDown := true }` |  |  |  |
+| 刷拉拉骑士 | Zubaba Knight | 3 | 1600 / 900 | 攻击怪兽的伤害步骤开始时，攻击对象是表侧守备表示的怪兽 | `.destroyFoe [.defense, .faceDown] { faceDown := true }` |  |  |  |
 | 天空骑士 珀耳修斯 | Airknight Parshath | 5 | 1900 / 1400 | 给与对方战斗伤害时 | `.draw 1` |  |  |  |
 | 黑羽-极北之布利扎德 | Blackwing - Blizzard the Far North | 2 | 1300 / 0 | 通常召唤成功时 | `.reborn { series := some "Blackwing", maxLevel := 4 } true` | 是 |  | 是 |
 | 电气眼镜王蛇 | Wattcobra | 4 | 1000 / 500 | 直接攻击给与对方战斗伤害时 | `.search { series := some "Watt" } false` |  |  |  |
@@ -671,4 +676,4 @@
 | 额外卡组的怪兽的其他素材写法（「卡名不同的怪兽」「包含……的怪兽」「效果怪兽」……）、其他效果（召唤条件、取除超量素材之后的其他效果、看连接标记的效果……） | 2148 张 |
 | 有效果的仪式怪兽，其他仪式魔法（别的写法、仪式召唤收录不了的怪兽、解放墓地的怪兽……） | 211 张 |
 | 灵摆效果（灵摆区的卡的效果；没有灵摆效果的灵摆怪兽已经收录） | 388 张 |
-| 其他效果怪兽的效果（其他诱发效果、起动效果、诱发即时效果、永续效果……） | 6094 张 |
+| 其他效果怪兽的效果（其他诱发效果、起动效果、诱发即时效果、永续效果……） | 6089 张 |

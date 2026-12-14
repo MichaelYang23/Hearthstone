@@ -76,6 +76,10 @@ import YuGiOh.Solver
   结算完之后留着的 2 没有了；
 * 宣言攻击：剩余攻击次数减一（-5），打开窗口（+2），刚宣言攻击（+2）；
   攻击宣言的窗口关闭、进入伤害计算的窗口时，「刚宣言攻击」的 2 变成新窗口的 2，旧窗口的 1 没有了。
+  攻击的怪兽「伤害步骤开始时」的效果诱发的话（`State.battleStart`），先进入「伤害步骤开始时」这一步，「刚宣言攻击」的 2
+  留着，诱发了的效果的 4 是那只怪兽留着的 4（每回合只诱发一次，`Monster.dealt`；`State.battleStart_budget`）。
+  被攻击时也诱发的效果（正义盟军 核灭虫）不收录：被攻击的次数只受攻击的一方的攻击次数限制，每次攻击的 5
+  已经分给了两个窗口，没有留给它的份。
 
 于是双方任何合法的动作序列长度都不超过 `budget s`，博弈树的深度也不超过 `budget s`。
 把搜索深度取成 `budget s`，求解器就**判定**了「回合玩家能不能赢」（`State.hasWin_iff`）。
@@ -87,7 +91,8 @@ namespace YuGiOh
 
 /-- 有诱发效果的怪兽在场上时留着的预算：效果诱发时变成诱发了的效果的 4。
 离场时诱发的效果一直留着；反转效果（以及「通常召唤或反转召唤成功时」「召唤成功时」的效果）只在里侧表示时留着；「特殊召唤成功时」的效果
-特殊召唤（表侧表示）时诱发，不用留着（`Monster.spSummon_pot`）。 -/
+特殊召唤（表侧表示）时诱发，不用留着（`Monster.spSummon_pot`）。「给与对方战斗伤害时」「伤害步骤开始时」的效果
+这回合还没有诱发过的话留着（`Monster.dealt`）。 -/
 def Monster.reserve (m : Monster) : Nat :=
   match m.spec.trigger with
   | some t =>
@@ -96,7 +101,7 @@ def Monster.reserve (m : Monster) : Nat :=
     | .summoned false | .spSummoned _ false => 0
     | .battleDestroyed | .toGrave => 4
     | .destroysByBattle _ => 0
-    | .battleDamage _ => if m.dealt then 0 else 4
+    | .battleDamage _ | .battleStart => if m.dealt then 0 else 4
     | .discarded _ _ => 0
   | none => 0
 
@@ -178,7 +183,7 @@ def chainWeight (ls : List Link) : Nat := (ls.map Link.weight).sum
 
 def State.battleBudget (s : State) : Nat :=
   match s.battle with
-  | some b => if b.step == .declared then 2 else 0
+  | some b => if b.step == .damageCalc then 0 else 2
   | none => 0
 
 /-- 打开着的响应窗口；有诱发了的效果时不算（处理完它们之后窗口才重新开始），
@@ -383,6 +388,7 @@ theorem Monster.fires_toGrave (m : Monster) (side : Side) (b : Bool) :
     | battleDamage => simp [TrigWhen.firesOn]
     | spSummoned n fl => cases fl <;> simp [TrigWhen.firesOn]
     | discarded => simp [TrigWhen.firesOn]
+    | battleStart => simp [TrigWhen.firesOn]
 
 theorem Monster.fires_toGrave_pot (m : Monster) (side : Side) (b : Bool) :
     4 * (m.fires side (.toGrave b)).length ≤ m.pot := by
@@ -427,6 +433,7 @@ theorem Monster.reserve_faceUp (m : Monster) (pos : Position) (hp : pos ≠ .fac
         simp only [this, Bool.false_eq_true, ↓reduceIte]
         omega
     | discarded => simp
+    | battleStart => simp
 
 /-- 里侧表示的怪兽被翻开：反转效果用的是留着的预算 -/
 theorem Monster.flip_reserve (m : Monster) (side : Side) (pos : Position) (hm : m.pos = .faceDown)
@@ -446,6 +453,7 @@ theorem Monster.flip_reserve (m : Monster) (side : Side) (pos : Position) (hm : 
     | battleDamage => simp [TrigWhen.firesOn]
     | spSummoned n fl => cases fl <;> simp [TrigWhen.firesOn, hm, hpf]
     | discarded => simp [TrigWhen.firesOn]
+    | battleStart => simp [TrigWhen.firesOn]
 
 theorem Monster.pos_pot (m : Monster) (pos : Position) (hp : pos ≠ .faceDown) :
     ({ m with pos } : Monster).pot ≤ m.pot := by
@@ -1332,6 +1340,7 @@ theorem Monster.dealt_reserve_le (m : Monster) : ({ m with dealt := true } : Mon
     dsimp only
     cases t.when with
     | battleDamage => split <;> simp
+    | battleStart => split <;> simp
     | summoned fl => cases fl <;> exact Nat.le_refl _
     | spSummoned n fl => cases fl <;> exact Nat.le_refl _
     | _ => exact Nat.le_refl _
@@ -1354,6 +1363,7 @@ theorem Monster.dealt_reserve (m : Monster) (side : Side) (d : Bool) (hd : m.dea
     | battleDamage =>
       simp only [hd, Bool.false_eq_true, ↓reduceIte]
       split <;> simp
+    | battleStart => simp [TrigWhen.firesOn]
     | summoned fl => cases fl <;> simp [TrigWhen.firesOn]
     | spSummoned n fl => cases fl <;> simp [TrigWhen.firesOn]
     | _ => simp [TrigWhen.firesOn]
@@ -1361,6 +1371,30 @@ theorem Monster.dealt_reserve (m : Monster) (side : Side) (d : Bool) (hd : m.dea
 theorem Monster.dealt_pot (m : Monster) (side : Side) (d : Bool) (hd : m.dealt = false) :
     ({ m with dealt := true } : Monster).pot + 4 * (m.fires side (.battleDamage d)).length ≤ m.pot := by
   have := m.dealt_reserve side d hd
+  simp only [Monster.pot, Monster.onceReserve] at this ⊢
+  omega
+
+/-- 「伤害步骤开始时」的效果诱发：用的也是它留着的预算 -/
+theorem Monster.dealt_reserve_start (m : Monster) (side : Side) (hd : m.dealt = false) :
+    ({ m with dealt := true } : Monster).reserve + 4 * (m.fires side .battleStart).length ≤ m.reserve := by
+  unfold Monster.reserve Monster.fires
+  dsimp only
+  cases m.spec.trigger with
+  | none => simp
+  | some t =>
+    dsimp only
+    cases t.when with
+    | battleStart =>
+      simp only [hd, Bool.false_eq_true, ↓reduceIte]
+      split <;> simp
+    | battleDamage => simp [TrigWhen.firesOn]
+    | summoned fl => cases fl <;> simp [TrigWhen.firesOn]
+    | spSummoned n fl => cases fl <;> simp [TrigWhen.firesOn]
+    | _ => simp [TrigWhen.firesOn]
+
+theorem Monster.dealt_pot_start (m : Monster) (side : Side) (hd : m.dealt = false) :
+    ({ m with dealt := true } : Monster).pot + 4 * (m.fires side .battleStart).length ≤ m.pot := by
+  have := m.dealt_reserve_start side hd
   simp only [Monster.pot, Monster.onceReserve] at this ⊢
   omega
 
@@ -2549,16 +2583,81 @@ theorem State.noBattle_budget (s : State) (hw : s.window = none) (hch : s.chain 
     simp [State.budget, State.windowBudget, hw, hch, chainWeight]
   omega
 
-theorem State.toDamageCalc_budget (s : State) (b : Attack) (hb : s.battle = some b) (hstep : b.step = .declared)
-    (hch : s.chain = []) :
-    ({ s with battle := some { b with step := .damageCalc }, window := some .damageCalc } : State).budget ≤ s.core := by
-  have hwb := State.windowBudget_le ({ s with battle := some { b with step := .damageCalc }, window := some .damageCalc } : State)
+theorem State.toDamageCalc_budget (s : State) (b : Attack) (hb : s.battle = some b) (hstep : b.step ≠ .damageCalc)
+    (hch : s.chain = []) : (s.toDamageCalc b).budget ≤ s.core := by
+  have hwb := State.windowBudget_le (s.toDamageCalc b)
   have h0 : windowWeight (some Event.damageCalc) = 0 := rfl
-  simp only [State.budget, State.core, State.battleBudget, hb, hstep, hch, chainWeight_nil] at hwb ⊢
-  simp only [beq_self_eq_true, ↓reduceIte] at hwb ⊢
-  have : (AttackStep.damageCalc == AttackStep.declared) = false := rfl
-  simp only [this, Bool.false_eq_true, ↓reduceIte]
+  have hs : (b.step == .damageCalc) = false := by cases h : b.step <;> simp_all
+  simp only [State.toDamageCalc, State.budget, State.core, State.battleBudget, hb, hs, hch, chainWeight_nil]
+    at hwb ⊢
+  simp only [beq_self_eq_true, ↓reduceIte, Bool.false_eq_true] at hwb ⊢
   omega
+
+/-- 有诱发了的效果时窗口不算预算（决斗结束了也一样） -/
+theorem State.openTriggers_budget_of (s : State) (h : s.pending.isEmpty = false) (dmg : Bool)
+    (hw : windowWeight s.window = 0) : (s.openTriggers dmg).budget = s.core + chainWeight s.chain := by
+  have h0 : windowWeight (some (Event.trigger dmg)) = 0 := rfl
+  simp only [State.budget, State.windowBudget, State.openTriggers, h, State.core, h0, hw]
+  simp [State.battleBudget]
+
+/-- 伤害步骤开始时（`State.battleStart`）：攻击的怪兽「伤害步骤开始时」的效果诱发的话，用的是它留着的预算
+（`Monster.dealt_pot_start`），诱发了效果时打开的窗口不算预算；「刚宣言攻击」的 2 留到伤害计算前的窗口。
+没有诱发的话和以前一样进入伤害计算前的窗口 -/
+theorem State.battleStart_budget (s : State) (b : Attack) (hb : s.battle = some b) (hstep : b.step = .declared)
+    (hw : s.window = none) (hch : s.chain = []) : (s.battleStart b).budget ≤ s.core := by
+  have hne : b.step ≠ .damageCalc := by rw [hstep]; decide
+  unfold State.battleStart
+  cases hm : s.me.monster? b.attacker with
+  | none => exact s.toDamageCalc_budget b hb hne hch
+  | some a =>
+    simp only
+    split
+    · exact s.toDamageCalc_budget b hb hne hch
+    · rename_i h
+      simp only [Bool.or_eq_true, not_or, Bool.not_eq_true] at h
+      obtain ⟨hd, hps⟩ := h
+      generalize hq : (a.fires .mine .battleStart).filter (fun p => s.trigCond p.who p.cond) = ps at hps ⊢
+      have hsafe : ∀ p ∈ ps, p.effect.safe = true := by
+        intro p hp
+        rw [← hq] at hp
+        exact a.fires_safe .mine .battleStart (by decide) p (List.mem_filter.1 hp).1
+      have hlen : ps.length ≤ (a.fires .mine .battleStart).length := by
+        rw [← hq]; exact List.length_filter_le _ _
+      generalize ht : ({ (s.updateMonster .mine a.id fun m => { m with dealt := true }) with
+          battle := some { b with step := .started } } : State) = t
+      have htp : (t.addPending ps).pending.isEmpty = false := by
+        have hl : (segoc (t.pending ++ ps)).length ≠ 0 := by
+          rw [segoc_length, List.length_append]
+          cases ps with
+          | nil => simp at hps
+          | cons _ _ => simp
+        simp only [State.addPending]
+        cases h : segoc (t.pending ++ ps) with
+        | nil => rw [h] at hl; simp at hl
+        | cons _ _ => rfl
+      have htw : windowWeight (t.addPending ps).window = 0 := by
+        subst ht; simp [State.addPending, State.updateMonster, State.modifyPlayer, hw, windowWeight]
+      rw [State.openTriggers_budget_of _ htp true htw, State.addPending_core, pendWeight_safe hsafe]
+      have htc : (t.addPending ps).chain = [] := by
+        subst ht; simp only [State.addPending, State.updateMonster, State.modifyPlayer]; exact hch
+      rw [htc, chainWeight_nil]
+      have hmem : a ∈ s.me.monsters := List.mem_of_find?_eq_some hm
+      have hid : a.id = b.attacker := by simpa using List.find?_some hm
+      let g := fun (x : Monster) => if x.id == a.id then ({ x with dealt := true } : Monster) else x
+      have hg : ∀ x, (g x).pot ≤ x.pot := by
+        intro x
+        simp only [g]
+        split
+        · exact x.dealt_pot_le
+        · exact Nat.le_refl _
+      have hgm : g a = { a with dealt := true } := by simp [g]
+      have := potential_map_le_mem g hg hmem (k := 4 * (a.fires .mine .battleStart).length)
+        (by rw [hgm]; exact a.dealt_pot_start .mine hd)
+      subst ht
+      simp only [g, State.updateMonster, State.modifyPlayer, State.core, Player.weight,
+        State.battleBudget, hb, hstep, hw] at this ⊢
+      simp only [beq_iff_eq, reduceCtorEq, ↓reduceIte] at this ⊢
+      omega
 
 /-- 连锁结算完、窗口关上之后：继续攻击或者处理诱发的效果，预算不会增加 -/
 theorem State.afterChain_budget (s0 : State) (hw0 : s0.window = none) (hch0 : s0.chain = []) :
@@ -2577,7 +2676,11 @@ theorem State.afterChain_budget (s0 : State) (hw0 : s0.window = none) (hch0 : s0
       · split
         · rename_i hstep
           split
-          · exact State.toDamageCalc_budget s0 b hb hstep hch0
+          · exact State.battleStart_budget s0 b hb hstep hw0 hch0
+          · exact State.noBattle_budget s0 hw0 hch0
+        · rename_i hstep
+          split
+          · exact State.toDamageCalc_budget s0 b hb (by rw [hstep]; decide) hch0
           · exact State.noBattle_budget s0 hw0 hch0
         · rename_i hstep
           generalize ht : ({ s0.damageCalc b with battle := none } : State) = t

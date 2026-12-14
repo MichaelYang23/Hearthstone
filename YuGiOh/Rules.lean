@@ -86,6 +86,8 @@ inductive TrigEvent where
   | battleDamage (direct : Bool)
   /-- 特殊召唤成功 -/
   | specialSummon
+  /-- 攻击怪兽，伤害步骤开始时（攻击的怪兽） -/
+  | battleStart
   deriving Repr, DecidableEq
 
 /-- 从场上送去墓地 -/
@@ -105,6 +107,7 @@ def TrigWhen.firesOn : TrigWhen → TrigEvent → Bool
   | .spSummoned _ _, .specialSummon => true
   | .spSummoned n _, .normalSummon => n
   | .spSummoned _ fl, .flipSummon => fl
+  | .battleStart, .battleStart => true
   | _, _ => false
 
 /-- 收录的诱发效果：结算时会让局面「变大」的（从墓地特殊召唤，`TrigEffect.safe` 不成立）只收录
@@ -826,6 +829,9 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
       else s
     | none => s
   | .destroySummoned, some (.monster id) => s.removeMonsters foe (·.id == id)
+  | .destroyFoe pos f, some (.monster id) =>
+    -- 结算时还在对方场上（ygopro 的 `IsRelateToBattle`）、表示形式和条件还满足的话破坏
+    s.removeMonsters foe fun m => m.id == id && pos.contains m.pos && f.matches who foe m
   | .noAttacks, _ => s.modifyPlayer foe fun p => { p with cannotAttack := true }
   | .waboku, _ => s.modifyPlayer who fun p => { p with noBattleDamage := true, battleProtected := true }
   | .noBattleDamage, _ =>
@@ -1426,12 +1432,56 @@ def State.hasPending (s : State) : Bool := !s.pending.isEmpty && !s.gameOver
 def State.openTriggers (s : State) (dmg : Bool) : State :=
   { s with window := some (.trigger dmg), priority := .mine, passes := 0 }
 
+/-- 同调怪兽 -/
+def Monster.isSynchro (m : Monster) : Bool :=
+  match m.spec.extra with
+  | some (.synchro ..) => true
+  | _ => false
+
+/-- 这次战斗的攻击对象（`who` 一方的对方场上的怪兽） -/
+def State.foe (s : State) (who : Side) : Option Monster :=
+  match s.battle with
+  | some b =>
+    match b.target with
+    | some t => (s.player who.other).monster? t
+    | none => none
+  | none => none
+
+/-- `who` 一方的诱发效果的发动条件 `c` 现在成立吗 -/
+def State.trigCond (s : State) (who : Side) : TrigCond → Bool
+  | .free => true
+  | .alone => (s.player who).monsters.length == 1
+  | .oppHas => !(s.player who.other).monsters.isEmpty
+  | .control f => (s.player who).monsters.any fun m => m.faceUp && f.matches m.toCard
+  | .synchro => (s.me.monsters ++ s.opp.monsters).any fun m => m.faceUp && m.isSynchro
+  | .foe pos f =>
+    match s.foe who with
+    | some d => pos.contains d.pos && f.matches who who.other d
+    | none => false
+
+/-- 进入伤害计算前的窗口 -/
+def State.toDamageCalc (s : State) (b : Attack) : State :=
+  { s with battle := some { b with step := .damageCalc }, window := some .damageCalc }
+
+/-- 攻击宣言的窗口关上了，进入伤害步骤：攻击的怪兽「伤害步骤开始时」的效果（`TrigWhen.battleStart`）诱发的话
+（发动条件现在成立：ygopro 里条件不成立就不诱发），记下这回合诱发过（`Monster.dealt`），先处理它（伤害步骤里的连锁）；
+没有诱发的话直接进入伤害计算前的窗口 -/
+def State.battleStart (s : State) (b : Attack) : State :=
+  match s.me.monster? b.attacker with
+  | some a =>
+    let ps := (a.fires .mine .battleStart).filter fun p => s.trigCond p.who p.cond
+    if a.dealt || ps.isEmpty then s.toDamageCalc b
+    else
+      ({ (s.updateMonster .mine a.id fun m => { m with dealt := true }) with
+          battle := some { b with step := .started } }.addPending ps).openTriggers true
+  | none => s.toDamageCalc b
+
 /-- 连锁结算完了：结算中有效果诱发的话，先处理它们（新的连锁）；没有的话，继续进行中的攻击，
 伤害计算之后有效果诱发的话再处理它们 -/
 def State.afterChain (s : State) : State :=
   if s.hasPending then
     s.openTriggers (match s.battle with
-      | some b => b.step == .damageCalc
+      | some b => b.step != .declared
       | none => false)
   else
   match s.battle with
@@ -1440,9 +1490,8 @@ def State.afterChain (s : State) : State :=
     -- 决斗已经结束的话，攻击也不再继续
     if s.gameOver then { s with battle := none } else
     match b.step with
-    | .declared =>
-      if s.attackValid b then { s with battle := some { b with step := .damageCalc }, window := some .damageCalc }
-      else { s with battle := none }
+    | .declared => if s.attackValid b then s.battleStart b else { s with battle := none }
+    | .started => if s.attackValid b then s.toDamageCalc b else { s with battle := none }
     | .damageCalc =>
       let t := { s.damageCalc b with battle := none }
       if t.hasPending then t.openTriggers true else t
@@ -1754,6 +1803,10 @@ def State.refFor (s : State) (who : Side) : Effect → Option Target → Option 
   | .summonCard src f pos, none => if s.canChoose who (.summonCard src f pos) then some none else none
   | .search f lock g, none => if s.canChoose who (.search f lock g) then some none else none
   | .zeroAttacker, none => s.attackerRef who
+  | .destroyFoe _ _, none =>
+    match s.foe who with
+    | some d => some (some (.monster d.id))
+    | none => none
   | .fusion f h, none => if s.canChoose who (.fusion f h) then some none else none
   | .ritual f e, none => if s.canChoose who (.ritual f e) then some none else none
   | .recover f, some (.grave side i z) =>
@@ -2346,20 +2399,6 @@ def State.targetChoices (s : State) : List (Option Target) :=
 
 /-- 「1 回合只能使用 1 次」的效果 `p` 这回合已经用过了 -/
 def State.usedUp (s : State) (p : Pend) : Bool := p.once && s.used.contains (p.who, p.name, .trigger)
-
-/-- 同调怪兽 -/
-def Monster.isSynchro (m : Monster) : Bool :=
-  match m.spec.extra with
-  | some (.synchro ..) => true
-  | _ => false
-
-/-- `who` 一方的诱发效果的发动条件 `c` 现在成立吗 -/
-def State.trigCond (s : State) (who : Side) : TrigCond → Bool
-  | .free => true
-  | .alone => (s.player who).monsters.length == 1
-  | .oppHas => !(s.player who.other).monsters.isEmpty
-  | .control f => (s.player who).monsters.any fun m => m.faceUp && f.matches m.toCard
-  | .synchro => (s.me.monsters ++ s.opp.monsters).any fun m => m.faceUp && m.isSynchro
 
 /-- 诱发的效果 `p` 以 `t` 为对象发动合法吗（这回合能不能发动这个卡名、这个效果用过没有，发动条件，对象）；
 合法的话返回要记住的对象 -/

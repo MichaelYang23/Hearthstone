@@ -46,7 +46,7 @@ ygopro-core 是 MIT 许可证。卡片脚本 [ygopro-scripts](https://github.com
 | 文件 | 内容 |
 |---|---|
 | `DiffTest/Cases.lean` | 编译时用元程序遍历 `YuGiOh.Puzzles` 里名字以 `puzzle` 开头的定理，把其中出现的每个 `State.run s as`、`State.isLethal s as`、`State.Wins s`、`State.hasWin s`（`s`、`as` 不含变量）收集成一个用例：初始局面和打法。新加的残局不用另外登记。`fakeCards` 找出局面里不在 `RealCards.lean` 里的假想卡（比如去掉了「1 回合 1 次」的游击风筝），这样的用例不比较；`standIns` 是导入不了、在残局里照着数值写出来的真卡（黑羽-东云之东风、幻奏的音女 阿莉娅、我我我守卫者，残局里用不到它们的效果），当作真卡比较 |
-| `DiffTest/Json.lean` | 局面、动作转成 JSON；局面里带上所有合法动作（`candidates` 里 `step` 成功的那些），连锁的每一环带上现在结算到它的话要不要停下来选卡（`"chooses"`，`State.needsChoice` 里的 `canChoose`） |
+| `DiffTest/Json.lean` | 局面、动作转成 JSON；局面里带上所有合法动作（`candidates` 里 `step` 成功的那些），连锁的每一环带上现在结算到它的话要不要停下来选卡（`"chooses"`，`State.needsChoice` 里的 `canChoose`），攻击的步骤多了伤害步骤开始时（`"started"`） |
 | `DiffTest/Main.lean` | `ygodiff`：一行一个 JSON 命令（`cases`、`load`、`step`、`line`、`back`） |
 | `scripts/difftest/setup.sh` | 下载、编译 ygopro-core 和 Lua，下载脚本和卡片数据库 |
 | `scripts/difftest/ocg.py` | 用 `ctypes` 调用 `libocgcore.so`：建立对局、读引擎发出的消息、回答引擎的问题、查询场上的卡 |
@@ -112,11 +112,11 @@ ygopro-core 是 MIT 许可证。卡片脚本 [ygopro-scripts](https://github.com
 把灵摆怪兽卡发动到灵摆区、以自己墓地满足条件的怪兽为对象特殊召唤、破坏场上的卡、除外、回到手卡、陷阱卡用魔法卡的效果、
 有条件的手卡代价、解放怪兽作为代价的魔法陷阱卡、得到控制权、衍生物、召唤规则的特殊召唤、攻击力·守备力的变化、
 不会被战斗破坏的怪兽、仪式召唤、召唤无效、改变表示形式、抽卡和丢弃、战斗破坏对方怪兽时、丢弃手卡作为代价的起动效果、按张数给与伤害和回复基本分、给与对方战斗伤害时、召唤·特殊召唤成功时、
-以自己墓地的怪兽为对象的诱发效果和守备表示特殊召唤、效果无效、「被丢弃时」的效果、诱发效果的全部破坏、诱发效果的发动条件和残局 73～166）：
-用例 965 个（打法 520 条，其余是只有局面的）。
-打法：422 条两边一致走完，1 条走完之后 ygopro 因为双方卡组抽空判平局（`puzzle124_rules#1`，下面的简化），89 条 Lean 不允许的那一步 ygopro 也不允许，3 条 Lean 不允许放弃必发效果、ygopro 自己发动了没有问
+以自己墓地的怪兽为对象的诱发效果和守备表示特殊召唤、效果无效、「被丢弃时」的效果、诱发效果的全部破坏、诱发效果的发动条件、伤害步骤开始时的诱发效果和残局 73～169）：
+用例 985 个（打法 534 条，其余是只有局面的）。
+打法：436 条两边一致走完，1 条走完之后 ygopro 因为双方卡组抽空判平局（`puzzle124_rules#1`，下面的简化），89 条 Lean 不允许的那一步 ygopro 也不允许，3 条 Lean 不允许放弃必发效果、ygopro 自己发动了没有问
 （`puzzle19_mandatory`、`puzzle32_forced`、`puzzle147_rules#1`），2 条没有比较（假想的卡、战斗保护的次数已经用过），
-3 条因为第 6 条（月之书和死灵骑士）停下来。随机对局（每个用例 5 局，最多 80 步，种子 3，连同打法）：5345 局里 5166 局
+3 条因为第 6 条（月之书和死灵骑士）停下来。随机对局（每个用例 5 局，最多 80 步，种子 3，连同打法）：5459 局里 5280 局
 一致走完，7 局因为第 6 条停下来，8 局因为卡组抽空在 ygopro 里结束了（下面的简化），72 局没有比较（假想的卡、战斗保护的次数已经用过，还有残局 17：和平使者在 ygopro 里
 要先处理准备阶段，到不了开始的局面）；
 剩下的记录都是「ygopro 才有的选项」（下面的简化）、
@@ -538,6 +538,27 @@ ygopro 自己发动了没有问（`puzzle147_rules#1`）；1160 局随机对局�
   （`puzzle166_rules#2`、`#3`）。
 以前的 5169 局结果不变（403 条记录逐条相同）。
 
+残局 167～169 的 14 条打法都两边一致走完；800 局随机对局（每个用例 40 局）也都两边一致走完，没有新的记录。
+* 5 张都是 `EFFECT_TYPE_SINGLE+EFFECT_TYPE_TRIGGER_F`、`EVENT_BATTLE_START`。双方都没有能响应的卡时 ygopro 不问玩家，
+  攻击宣言、伤害步骤开始时的发动和结算都由它自己走完；比较程序在 ygopro 的消息里找到这次发动，对上 Lean 的 `Action.trigger`
+  （上面「怎么比」：ygopro 自己发动必发效果）。之后 ygopro 的 `SELECT_BATTLECMD` 里攻击过的怪兽不能再攻击，
+  别的怪兽还能攻击，和模型一样（`puzzle167_line`、`puzzle168_line`、`puzzle169_line`）。
+* 一刀两断侍的条件是 `e:GetHandler()==Duel.GetAttacker() and d and d:IsFacedown() and d:IsDefensePos()`，结算时只看
+  `d:IsRelateToBattle()`：里侧守备表示的食人虫不翻开就被破坏，反转效果不发动，基因狼人还能攻击（`puzzle167_line`、
+  `puzzle167_rules#1`）；被效果破坏的杀人番茄不诱发（`puzzle167_rules#3`），表侧守备表示的食人虫不诱发（`puzzle167_rules#2`）。
+* 忍者头领 佐助的 `target` 是 `d:IsFaceup() and d:IsDefensePos() and d:IsRelateToBattle()`，刷拉拉骑士的是
+  `d:IsPosition(POS_FACEUP_DEFENSE)`，结算时都是 `d:IsRelateToBattle() and d:IsDefensePos()`：刷拉拉骑士、忍者头领 佐助都破坏
+  表侧守备表示的千年盾、没有伤害（`puzzle168_line`、`puzzle168_rules#2`）；刷拉拉骑士攻击里侧守备表示的迷宫壁不诱发、进入伤害计算
+  （`puzzle168_rules`），忍者头领 佐助攻击攻击表示的平庸鬼不诱发（`puzzle168_rules#1`）。
+* 燃烧拳击手 击后脑勺拳手的 `target` 是 `d:IsDefensePos() and d:IsRelateToBattle()`，里侧守备表示的迷宫壁也破坏
+  （`puzzle169_line`），攻击攻击表示的平庸鬼不诱发、正常战斗（`puzzle169_rules#3`）。纳米破坏者的 `target` 和结算都是
+  `d:IsFaceup() and d:IsLevelBelow(3)`：攻击表示的 1 星平庸鬼也破坏、没有伤害（`puzzle169_rules`），里侧表示的迷宫壁、
+  表侧表示的 4 星圣精灵不诱发（`puzzle169_rules#1`、`#2`）。
+* 5 张的效果都只在「这张卡攻击」时诱发（`Duel.GetAttacker()==e:GetHandler()`），这 3 道残局里自己只攻击一次，
+  碰不到模型「每回合只诱发一次」的简化。
+以前的 5345 局结果不变（403 条记录逐条相同）。
+
+加上残局 167～169 之前：用例 965 个、打法 520 条，422 条一致走完；随机对局 5345 局里 5166 局一致走完。
 加上残局 162～166 之前：用例 934 个、打法 499 条，401 条一致走完；随机对局 5169 局里 4990 局一致走完。
 加上残局 158～161 之前：用例 909 个、打法 482 条，384 条一致走完；随机对局 5027 局里 4848 局一致走完。
 加上残局 155～157 之前：用例 879 个、打法 458 条，360 条一致走完；随机对局 4853 局里 4674 局一致走完。

@@ -245,6 +245,9 @@
 * 「这张卡给与对方战斗伤害时」的效果每只怪兽每回合只诱发一次（`Monster.dealt`；真实游戏里每次给与战斗伤害都诱发）：
   收录的这种怪兽都只能攻击 1 次（导入器不收录能攻击 2 次的，`MonsterSpec.doubleAttack`），所以只在它被攻击、
   或者它攻击之后又被攻击时和真实游戏不同；变成里侧表示再翻开也不重新计算。
+* 「伤害步骤开始时」的效果（`TrigWhen.battleStart`）也是每只怪兽每回合只诱发一次（`Monster.dealt`）：只收录这张卡攻击时
+  诱发的，导入器不收录能攻击 2 次的怪兽，所以和真实游戏一样。这张卡被攻击时也诱发的（正义盟军 核灭虫、吸血鬼杀手）不收录：
+  被攻击的次数只受对方攻击次数的限制，回合的预算里没有留给它们的份（见 `TurnBound.lean`）。
 * 效果无效直到那只怪兽离场：变成里侧表示也不恢复（ygopro 里效果无效带 `RESET_TURN_SET`，变成里侧表示时就恢复了，
   再翻开的话反转效果照样处理；模型里还是效果无效，反转效果发动了也不处理）。禁忌的圣杯「直到回合结束」在建模的回合之内就是一直。
 * 衍生物：守备表示特殊召唤的衍生物记作这回合已经攻击过（`Monster.attacks` 用完；守备表示的怪兽本来就不能攻击，
@@ -731,6 +734,11 @@ inductive Effect where
   圣精灵的祝福（场上的怪兽每只回复 300）、元素充能（自己场上表侧表示的「元素英雄」怪兽每只回复 1000）。
   `t.need` 为真时数的地方一张都没有的话不能发动 -/
   | tally (n : Nat) (t : Tally) (gain : Bool := false)
+  /-- 破坏这次战斗攻击的怪兽的攻击对象（不取对象；发动时记住它，结算时它还在对方场上、表示形式在 `pos` 里、
+  满足 `f` 的话破坏）。只做怪兽「伤害步骤开始时」的诱发效果（`TrigEffect.destroyFoe`）。
+  一刀两断侍（只看还在不在：ygopro 的 `IsRelateToBattle`）、忍者头领 佐助、刷拉拉骑士（守备表示）、
+  纳米破坏者（表侧表示的 3 星以下） -/
+  | destroyFoe (pos : List Position) (f : MonsterFilter)
   deriving Repr, DecidableEq
 
 /-- 结算时不会让局面「变大」的效果（见 `TurnBound.lean`）：除了把怪兽变回里侧表示（月之书：反转效果又能诱发了）、
@@ -789,6 +797,10 @@ inductive TrigWhen where
   只有被对方的效果丢弃的时候）。在墓地里发动，由持有者发动（`Card.discardFires`）。
   魔轰神兽 凯希（被丢弃）、暗黑界的刺客 卡其、暗黑界的策士 格林（被效果丢弃）、电蛇（被对方的效果丢弃） -/
   | discarded (byEffect byOpp : Bool)
+  /-- 这张卡攻击怪兽，伤害步骤开始时（攻击对象被翻开、伤害计算之前；ygopro 的 `EVENT_BATTLE_START`，
+  攻击的怪兽是这张卡）。每只怪兽每回合只诱发一次（`Monster.dealt`；见开头的「简化」）。
+  一刀两断侍、忍者头领 佐助、刷拉拉骑士、燃烧拳击手 击后脑勺拳手、纳米破坏者 -/
+  | battleStart
   deriving Repr, DecidableEq
 
 /-- 怪兽的诱发效果、起动效果能做的事：`Effect` 的一部分。含义见 `TrigEffect.toEffect`。
@@ -829,6 +841,9 @@ inductive TrigEffect where
   狂怒大地（被战斗破坏送去墓地时，双方场上里侧表示的怪兽和地属性以外的怪兽）、电磁蚊（反转，双方场上表侧表示的机械族怪兽）、
   死之四星瓢虫（反转，对方场上表侧表示的 4 星怪兽） -/
   | destroyMonsters (mine opp : Bool) (f : MonsterFilter)
+  /-- 破坏这次战斗的攻击对象（结算时它还在、表示形式在 `pos` 里、满足 `f` 的话；`Effect.destroyFoe`）。
+  一刀两断侍、刷拉拉骑士（守备表示） -/
+  | destroyFoe (pos : List Position) (f : MonsterFilter)
   deriving Repr, DecidableEq
 
 def TrigEffect.toEffect : TrigEffect → Effect
@@ -850,6 +865,7 @@ def TrigEffect.toEffect : TrigEffect → Effect
   | .recover f => .recover { f with sort := .monster }
   | .reborn f d n => .reborn true f d n
   | .destroyMonsters a b f => .destroyMonsters a b f
+  | .destroyFoe p f => .destroyFoe p f
 
 /-- 结算时不会让局面「变大」的诱发效果（和 `Effect.safe` 一样）：除了可以从墓地特殊召唤的、以墓地的怪兽为对象
 加入手卡或者特殊召唤的以外都是。
@@ -872,6 +888,9 @@ inductive TrigCond where
   | control (f : CardFilter)
   /-- 双方场上有表侧表示的同调怪兽。锁链共鸣者 -/
   | synchro
+  /-- 这次战斗的攻击对象（这张卡的对方的怪兽）表示形式在 `pos` 里、满足 `f`。一刀两断侍（里侧守备表示）、
+  忍者头领 佐助（表侧守备表示）、燃烧拳击手 击后脑勺拳手（守备表示）、纳米破坏者（表侧表示的 3 星以下） -/
+  | foe (pos : List Position) (f : MonsterFilter)
   deriving Repr, DecidableEq
 
 /-- 怪兽的诱发效果 -/
@@ -1274,7 +1293,8 @@ structure Monster where
   token : Bool := false
   /-- 不能为上级召唤而解放（替罪羊的羊衍生物） -/
   noTribute : Bool := false
-  /-- 「这张卡给与对方战斗伤害时」的效果这回合已经诱发过了（`State.dealing`；见 `Basic.lean` 开头的「简化」） -/
+  /-- 「这张卡给与对方战斗伤害时」（`State.dealing`）或者「伤害步骤开始时」（`State.battleStart`）的效果
+  这回合已经诱发过了（见 `Basic.lean` 开头的「简化」） -/
   dealt : Bool := false
   /-- 效果无效（`Monster.negate`）的怪兽原本的样子：这时 `spec` 是去掉了持续效果的（`MonsterSpec.strip`），
   离场时变回原本的卡（`Monster.toCard`）。`none` 是效果没有被无效 -/
@@ -1345,6 +1365,9 @@ inductive Phase where
 inductive AttackStep where
   /-- 刚宣言攻击（战斗步骤），响应攻击宣言的窗口 -/
   | declared
+  /-- 伤害步骤开始时：攻击的怪兽「伤害步骤开始时」的效果诱发了，正在处理（`State.battleStart`）。
+  没有诱发的话不经过这一步 -/
+  | started
   /-- 伤害计算前，响应伤害计算的窗口 -/
   | damageCalc
   deriving Repr, DecidableEq

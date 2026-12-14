@@ -12,7 +12,7 @@ import YuGiOh.Basic
 * 没有效果的仪式怪兽（`MonsterSpec.ritual`；效果文本只是「可以用……仪式召唤」这样的提示）：15 张；
 * 效果只有贯穿、直接攻击、两次攻击、按张数上升攻击力（`StatPer`，破坏之剑士、机械王）、给场上的怪兽加减攻击力（`Boost`，总剑司令 加特姆士、超级流星）、不会被战斗破坏（`BattleProof`，翻弄敌人的精灵剑士、旋翼机人；`Shield`，亚马逊女王）、这张卡进行的战斗中不受战斗伤害（重型战士）、召唤规则的特殊召唤（`Proc`，电子龙、诡术师）这几种能力的效果怪兽：76 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
 * 手坑（效果是从手卡丢弃发动的一个诱发即时效果）：3 张；
-* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：141 张（反转效果、召唤成功时、被战斗破坏时、从场上送去墓地时、战斗破坏对方怪兽时、被丢弃去墓地时）；
+* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：146 张（反转效果、召唤成功时、被战斗破坏时、从场上送去墓地时、战斗破坏对方怪兽时、被丢弃去墓地时、伤害步骤开始时）；
 * 效果是一个起动效果（`IgnAbility`）的效果怪兽：31 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……）；
 * 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：8 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
 * 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：76 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
@@ -3140,6 +3140,14 @@ FLIP: Special Summon 1 Level 2 Beast-Type monster from your Deck, except "Baby R
 def babyRaccoonTantan : Card :=
   { name := "子狸 当当", kind := .monster { level := 2, atk := 0, dfn := 800, race := .beast, attr := .earth, trigger := some { when := .flip, effect := .summonCard .deck { races := [.beast], minLevel := 2, maxLevel := 2, except := ["子狸 当当"] } none } } }
 
+/-- 燃烧拳击手 击后脑勺拳手（Battlin' Boxer Rabbit Puncher）· 炎属性 · 战士族 · 3 星 · 攻 800 / 守 1000 · 效果怪兽 · 密码 61679541 · 诱发效果（攻击怪兽的伤害步骤开始时，攻击对象是守备表示的怪兽）
+
+这张卡向守备表示怪兽攻击的场合，不进行伤害计算把那只怪兽破坏。
+
+At the start of the Damage Step, if this card attacks a Defense Position monster: Destroy that monster. -/
+def battlinBoxerRabbitPuncher : Card :=
+  { name := "燃烧拳击手 击后脑勺拳手", kind := .monster { level := 3, atk := 800, dfn := 1000, race := .warrior, attr := .fire, trigger := some { when := .battleStart, effect := .destroyFoe [.defense, .faceDown] { faceDown := true }, cond := (.foe [.defense, .faceDown] { faceDown := true }) } }, series := ["Battlin' Boxer"] }
+
 /-- 二轮车人（Bicular）· 地属性 · 机械族 · 2 星 · 攻 200 / 守 200 · 效果怪兽 · 密码 83392426 · 诱发效果（被战斗破坏送去墓地时）
 
 这张卡被战斗破坏送去墓地时，可以从自己的手卡或者卡组把1只「单轮车人」在自己场上特殊召唤。
@@ -3754,6 +3762,14 @@ When this card is destroyed by battle and sent to the GY: You can Special Summon
 def mysticTomato : Card :=
   { name := "杀人番茄", kind := .monster { level := 4, atk := 1400, dfn := 1100, race := .plant, attr := .dark, trigger := some { when := .battleDestroyed, effect := .summonCard .deck { attrs := [.dark], maxAtk := some 1500 } (some .attack), optional := true, canMiss := true } }, series := ["Attribute Summoner"] }
 
+/-- 纳米破坏者（Nanobreaker）· 地属性 · 机械族 · 4 星 · 攻 1600 / 守 1800 · 效果怪兽 · 密码 70948327 · 诱发效果（攻击怪兽的伤害步骤开始时，攻击对象是表侧表示的 3 星以下的怪兽）
+
+这张卡攻击3星以下的表侧表示怪兽的场合，不进行伤害计算把那只怪兽直接破坏。
+
+If this card attacks a face-up Level 3 or lower monster, destroy the monster immediately with this card's effect without applying damage calculation. -/
+def nanobreaker : Card :=
+  { name := "纳米破坏者", kind := .monster { level := 4, atk := 1600, dfn := 1800, race := .machine, attr := .earth, trigger := some { when := .battleStart, effect := .destroyFoe [.attack, .defense] { minLevel := 1, maxLevel := 3 }, cond := (.foe [.attack, .defense] { minLevel := 1, maxLevel := 3 }) } } }
+
 /-- 自然南瓜（Naturia Pumpkin）· 地属性 · 植物族 · 4 星 · 攻 1400 / 守 800 · 效果怪兽 · 密码 96653775 · 诱发效果（通常召唤成功时，对方场上有怪兽）
 
 对方场上有怪兽存在的场合这张卡召唤成功时，可以从手卡把1只名字带有「自然」的怪兽特殊召唤。
@@ -3777,6 +3793,14 @@ def newdoria : Card :=
 When this card is Normal Summoned: You can Special Summon 1 Level 3 or lower "Nimble" monster from your Deck or GY. -/
 def nimbleBeaver : Card :=
   { name := "迅捷河狸", kind := .monster { level := 2, atk := 400, dfn := 100, race := .beast, attr := .water, trigger := some { when := (.summoned false), effect := .summonCard .deckOrGrave { series := some "Nimble", maxLevel := 3 } none, optional := true, canMiss := true } }, series := ["Nimble"] }
+
+/-- 忍者头领 佐助（Ninja Grandmaster Sasuke）· 光属性 · 战士族 · 4 星 · 攻 1800 / 守 1000 · 效果怪兽 · 密码 4041838 · 诱发效果（攻击怪兽的伤害步骤开始时，攻击对象是表侧守备表示的怪兽）
+
+这张卡攻击表侧守备表示的怪兽的场合，不进入伤害计算，那只怪兽直接破坏。
+
+At the start of the Damage Step, if this card attacks a face-up Defense Position monster: Destroy that monster. -/
+def ninjaGrandmasterSasuke : Card :=
+  { name := "忍者头领 佐助", kind := .monster { level := 4, atk := 1800, dfn := 1000, race := .warrior, attr := .light, trigger := some { when := .battleStart, effect := .destroyFoe [.defense, .faceDown] { faceDown := true }, cond := (.foe [.defense] {}) } }, series := ["Ninja"] }
 
 /-- 执着的老魔术师（Old Vindictive Magician）· 暗属性 · 魔法师族 · 2 星 · 攻 450 / 守 600 · 效果怪兽 · 密码 45141844 · 诱发效果（反转）
 
@@ -3922,6 +3946,14 @@ def sacredCrane : Card :=
 If this card is sent from the field to the GY: Add 1 monster with 1500 or less ATK from your Deck to your hand, but you cannot activate cards, or the effects of cards, with that name for the rest of this turn. You can only use this effect of "Sangan" once per turn. -/
 def sangan : Card :=
   { name := "三眼怪", kind := .monster { level := 3, atk := 1000, dfn := 600, race := .fiend, attr := .dark, trigger := some { when := .toGrave, effect := .search { maxAtk := some 1500 } true, once := true } } }
+
+/-- 一刀两断侍（Sasuke Samurai）· 风属性 · 战士族 · 2 星 · 攻 500 / 守 800 · 效果怪兽 · 密码 16222645 · 诱发效果（攻击怪兽的伤害步骤开始时，攻击对象是里侧守备表示的怪兽）
+
+这张卡攻击里侧守备表示的怪兽的场合，不进行伤害计算，里侧守备表示的怪兽以本来的里侧守备形式直接破坏。
+
+At the start of the Damage Step, if this card attacks a face-down Defense Position monster: Destroy that face-down monster. -/
+def sasukeSamurai : Card :=
+  { name := "一刀两断侍", kind := .monster { level := 2, atk := 500, dfn := 800, race := .warrior, attr := .wind, trigger := some { when := .battleStart, effect := .destroyFoe [.attack, .defense, .faceDown] { faceDown := true }, cond := (.foe [.faceDown] { faceDown := true }) } }, series := ["Sasuke Samurai"] }
 
 /-- 星因士 左旗一（Satellarknight Alsahm）· 光属性 · 战士族 · 4 星 · 攻 1400 / 守 1800 · 效果怪兽 · 密码 65056481 · 诱发效果（召唤·反转召唤·特殊召唤成功时）
 
@@ -4225,6 +4257,14 @@ def yellowGadget : Card :=
 If this card is Tribute Summoned: Target 1 monster on the field; destroy that target. -/
 def zaborgTheThunderMonarch : Card :=
   { name := "雷帝 扎博尔格", kind := .monster { level := 5, atk := 2400, dfn := 1000, race := .thunder, attr := .light, trigger := some { when := (.summoned false), effect := .destroyMonster { faceDown := true } } }, series := ["Monarch"] }
+
+/-- 刷拉拉骑士（Zubaba Knight）· 地属性 · 战士族 · 3 星 · 攻 1600 / 守 900 · 效果怪兽 · 密码 97896503 · 诱发效果（攻击怪兽的伤害步骤开始时，攻击对象是表侧守备表示的怪兽）
+
+①：这张卡向表侧守备表示怪兽攻击的伤害步骤开始时发动。那只怪兽破坏。
+
+At the start of the Damage Step, if this card attacks a face-up Defense Position monster: Destroy that monster. -/
+def zubabaKnight : Card :=
+  { name := "刷拉拉骑士", kind := .monster { level := 3, atk := 1600, dfn := 900, race := .warrior, attr := .earth, trigger := some { when := .battleStart, effect := .destroyFoe [.defense, .faceDown] { faceDown := true }, cond := (.foe [.defense] {}) } }, series := ["Zubaba"] }
 
 /-- D.D.乌鸦（D.D. Crow）· 暗属性 · 鸟兽族 · 1 星 · 攻 100 / 守 100 · 效果怪兽 · 密码 24508238 · 手坑
 
@@ -8316,6 +8356,7 @@ def monsters : List Card := [
   achachaArcher,
   arsenalSummoner,
   babyRaccoonTantan,
+  battlinBoxerRabbitPuncher,
   bicular,
   blackSalvo,
   blackwingShuraTheBlueFlame,
@@ -8392,9 +8433,11 @@ def monsters : List Card := [
   motherGrizzly,
   motivatingCaptain,
   mysticTomato,
+  nanobreaker,
   naturiaPumpkin,
   newdoria,
   nimbleBeaver,
+  ninjaGrandmasterSasuke,
   oldVindictiveMagician,
   performapalFriendonkey,
   phantomMagician,
@@ -8413,6 +8456,7 @@ def monsters : List Card := [
   ryuKishinClown,
   sacredCrane,
   sangan,
+  sasukeSamurai,
   satellarknightAlsahm,
   satellarknightDeneb,
   satellarknightVega,
@@ -8450,6 +8494,7 @@ def monsters : List Card := [
   xXSaberEmmersblade,
   yellowGadget,
   zaborgTheThunderMonarch,
+  zubabaKnight,
   dDCrow,
   kuriboh,
   swiftScarecrow,

@@ -957,6 +957,19 @@ theorem State.ZonesOk.of_damageCalc {u t : State} {b : Attack} (h : u.ZonesOk)
     (hme : t.me = (u.damageCalc b).me) (hopp : t.opp = (u.damageCalc b).opp) : t.ZonesOk :=
   State.ZonesOk.players (State.ZonesOk.damageCalc b h) hme hopp
 
+/-- 伤害步骤开始时：只记下攻击的怪兽诱发过效果，场上的卡不变 -/
+theorem State.ZonesOk.battleStart {s : State} (b : Attack) (h : s.ZonesOk) : (s.battleStart b).ZonesOk := by
+  unfold State.battleStart State.toDamageCalc
+  split
+  · dsimp only
+    split
+    · exact State.ZonesOk.players h rfl rfl
+    · rename_i a _ _
+      have h1 := State.ZonesOk.updateMonster (side := .mine) (id := a.id) (f := fun m => { m with dealt := true })
+        (fun _ => rfl) h
+      exact State.ZonesOk.players h1 rfl rfl
+  · exact State.ZonesOk.players h rfl rfl
+
 theorem State.ZonesOk.afterChain {s : State} (h : s.ZonesOk) : s.afterChain.ZonesOk := by
   unfold State.afterChain
   split
@@ -966,6 +979,9 @@ theorem State.ZonesOk.afterChain {s : State} (h : s.ZonesOk) : s.afterChain.Zone
     · split
       · exact State.ZonesOk.players h rfl rfl
       · split
+        · split
+          · exact State.ZonesOk.battleStart _ h
+          · exact State.ZonesOk.players h rfl rfl
         · split
           · exact State.ZonesOk.players h rfl rfl
           · exact State.ZonesOk.players h rfl rfl

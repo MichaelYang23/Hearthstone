@@ -6502,4 +6502,128 @@ theorem puzzle166_rules :
        .choose (some (.deck 0 true))]).map (fun s => s.opp.monsters.map fun m => (m.name, m.pos)) =
       some [("平庸鬼", .defense)] := by decide
 
+/-! # 第五十部分：伤害步骤开始时
+
+「伤害步骤开始时，这张卡攻击……的场合」的诱发效果（ygopro 脚本的 `EVENT_BATTLE_START`，`TrigWhen.battleStart`）：
+攻击宣言的连锁处理完、攻击还有效的时候，攻击怪兽的这种效果诱发（`State.battleStart`），先处理这个连锁
+（`AttackStep.started`），之后攻击还有效才进入伤害计算。发动条件看攻击对象（`TrigCond.foe`），效果破坏攻击对象
+（`Effect.destroyFoe`，处理时再检查一次）。和 ygopro 的脚本一样，这些效果都是必发的（`EFFECT_TYPE_TRIGGER_F`）：
+
+* 一刀两断侍：攻击里侧守备表示的怪兽（`d:IsFacedown() and d:IsDefensePos()`），处理时那只怪兽还在战斗中
+  （`d:IsRelateToBattle()`）就破坏，不翻开；
+* 忍者头领 佐助、刷拉拉骑士：攻击表侧守备表示的怪兽（`d:IsFaceup() and d:IsDefensePos()`、
+  `d:IsPosition(POS_FACEUP_DEFENSE)`），处理时还是守备表示（`d:IsDefensePos()`）就破坏；
+* 燃烧拳击手 击后脑勺拳手：攻击守备表示的怪兽（`d:IsDefensePos()`，里侧的也算）；
+* 纳米破坏者：攻击表侧表示的 3 星以下的怪兽（`d:IsFaceup() and d:IsLevelBelow(3)`，攻击表示的也算）。
+
+攻击对象被破坏之后不进行伤害计算，攻击怪兽也不能再攻击。 -/
+
+/-! ## 残局 167：一刀两断侍
+
+自己场上是一刀两断侍（500 攻）、基因狼人（2000 攻）；对方场上是里侧守备表示的食人虫（反转时破坏场上 1 只怪兽）。
+
+一刀两断侍攻击里侧守备表示的食人虫，伤害步骤开始时把它破坏，食人虫没有翻开，反转效果不发动；基因狼人直接攻击：2000。
+让基因狼人去攻击的话食人虫会翻开，反转效果破坏自己的怪兽。 -/
+
+def puzzle167 (lp : Nat) : State :=
+  State.setup { monsters := [sasukeSamurai.toMonster, geneWarpedWarwolf.toMonster] }
+    { lp, monsters := [manEaterBug.toMonster .faceDown] }
+
+/-- 一刀两断侍攻击食人虫，发动效果把它破坏；基因狼人直接攻击 -/
+theorem puzzle167_line :
+    (puzzle167 2000).isLethal [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .trigger 0 none, .pass,
+      .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle167_wins : (puzzle167 2000).Wins := by decide +kernel
+
+theorem puzzle167_lp2001 : ¬ (puzzle167 2001).Wins := by decide +kernel
+
+/-- 效果必须发动（不能不发动），食人虫还是里侧表示；破坏之后战斗结束。攻击表侧守备表示的怪兽不诱发，直接进入伤害计算；
+效果破坏的杀人番茄不是被战斗破坏，自己的效果不诱发 -/
+theorem puzzle167_rules :
+    ((puzzle167 8000).run [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass]).map
+      (fun s => (s.pending.map fun p => (p.who, p.name), (s.step .pass).isSome, s.opp.monsters.map (·.pos))) =
+      some ([(.mine, "一刀两断侍")], false, [.faceDown]) ∧
+    ((puzzle167 8000).run [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .trigger 0 none, .pass,
+      .pass]).map (fun s => (s.opp.monsters.length, s.opp.grave.map (·.name), s.pending.length, s.battle.isSome)) =
+      some (0, ["食人虫"], 0, false) ∧
+    ((State.setup { monsters := [sasukeSamurai.toMonster] } { monsters := [manEaterBug.toMonster .defense] }).run
+      [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass]).map (fun s => (s.pending.length, s.window)) =
+      some (0, some .damageCalc) ∧
+    ((State.setup { monsters := [sasukeSamurai.toMonster] }
+      { monsters := [mysticTomato.toMonster .faceDown], deck := [mysticTomato] }).run
+      [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .trigger 0 none, .pass, .pass]).map
+      (fun s => (s.pending.length, s.opp.grave.map (·.name), s.battle.isSome)) = some (0, ["杀人番茄"], false) := by
+  decide
+
+/-! ## 残局 168：守备表示的分工
+
+自己场上是刷拉拉骑士（1600 攻）、忍者头领 佐助（1800 攻）、一刀两断侍（500 攻）；对方场上是表侧守备表示的千年盾
+（守备 3000）、里侧守备表示的迷宫壁（守备 3000）。
+
+刷拉拉骑士和忍者头领 佐助只能破坏表侧守备表示的怪兽，一刀两断侍只能破坏里侧守备表示的怪兽。一刀两断侍攻击迷宫壁，
+刷拉拉骑士攻击千年盾，忍者头领 佐助直接攻击：1800。让忍者头领 佐助去攻击千年盾的话只有 1600。 -/
+
+def puzzle168 (lp : Nat) : State :=
+  State.setup { monsters := [zubabaKnight.toMonster, ninjaGrandmasterSasuke.toMonster, sasukeSamurai.toMonster] }
+    { lp, monsters := [millenniumShield.toMonster .defense, labyrinthWall.toMonster .faceDown] }
+
+/-- 一刀两断侍（第 3 只）攻击迷宫壁，刷拉拉骑士攻击千年盾，各自发动效果；忍者头领 佐助直接攻击 -/
+theorem puzzle168_line :
+    (puzzle168 1800).isLethal [.toBattle, .pass, .pass, .attack 2 (some 1), .pass, .pass, .trigger 0 none, .pass,
+      .pass, .attack 0 (some 0), .pass, .pass, .trigger 0 none, .pass, .pass, .attack 1 none, .pass, .pass, .pass,
+      .pass] = true := by decide
+
+theorem puzzle168_wins : (puzzle168 1800).Wins := by decide +kernel
+
+theorem puzzle168_lp1801 : ¬ (puzzle168 1801).Wins := by decide +kernel
+
+/-- 刷拉拉骑士攻击里侧守备表示的迷宫壁不诱发；忍者头领 佐助攻击攻击表示的平庸鬼不诱发；
+忍者头领 佐助破坏千年盾没有伤害，战斗结束 -/
+theorem puzzle168_rules :
+    ((puzzle168 8000).run [.toBattle, .pass, .pass, .attack 0 (some 1), .pass, .pass]).map
+      (fun s => (s.pending.length, s.window)) = some (0, some .damageCalc) ∧
+    ((State.setup { monsters := [ninjaGrandmasterSasuke.toMonster] } { monsters := [kozaky.toMonster] }).run
+      [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass]).map (fun s => (s.pending.length, s.window)) =
+      some (0, some .damageCalc) ∧
+    ((puzzle168 8000).run [.toBattle, .pass, .pass, .attack 1 (some 0), .pass, .pass, .trigger 0 none, .pass,
+      .pass]).map (fun s => (s.opp.monsters.map (·.name), s.opp.lp, s.battle.isSome)) =
+      some (["迷宫壁"], 8000, false) := by decide
+
+/-! ## 残局 169：纳米破坏者
+
+自己场上是燃烧拳击手 击后脑勺拳手（800 攻）、纳米破坏者（1600 攻）、基因狼人（2000 攻）；
+对方场上是里侧守备表示的迷宫壁（守备 3000）、攻击表示的平庸鬼（1 星，400 攻）。
+
+击后脑勺拳手攻击迷宫壁把它破坏，基因狼人攻击平庸鬼（1600），纳米破坏者直接攻击（1600）：3200。
+纳米破坏者攻击平庸鬼的话效果会把它破坏，没有伤害，只有 2000。 -/
+
+def puzzle169 (lp : Nat) : State :=
+  State.setup
+    { monsters := [battlinBoxerRabbitPuncher.toMonster, nanobreaker.toMonster, geneWarpedWarwolf.toMonster] }
+    { lp, monsters := [labyrinthWall.toMonster .faceDown, kozaky.toMonster] }
+
+/-- 击后脑勺拳手攻击迷宫壁，发动效果；基因狼人攻击平庸鬼，纳米破坏者直接攻击 -/
+theorem puzzle169_line :
+    (puzzle169 3200).isLethal [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .trigger 0 none, .pass,
+      .pass, .attack 2 (some 0), .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by
+  decide
+
+theorem puzzle169_wins : (puzzle169 3200).Wins := by decide +kernel
+
+theorem puzzle169_lp3201 : ¬ (puzzle169 3201).Wins := by decide +kernel
+
+/-- 纳米破坏者攻击平庸鬼：效果破坏它，没有伤害；攻击里侧表示的迷宫壁、表侧表示的 4 星怪兽（圣精灵）不诱发。
+击后脑勺拳手攻击攻击表示的平庸鬼不诱发，正常战斗 -/
+theorem puzzle169_rules :
+    ((puzzle169 8000).run [.toBattle, .pass, .pass, .attack 1 (some 1), .pass, .pass, .trigger 0 none, .pass,
+      .pass]).map (fun s => (s.opp.monsters.map (·.name), s.opp.lp, s.battle.isSome)) = some (["迷宫壁"], 8000, false) ∧
+    ((puzzle169 8000).run [.toBattle, .pass, .pass, .attack 1 (some 0), .pass, .pass]).map
+      (fun s => (s.pending.length, s.window)) = some (0, some .damageCalc) ∧
+    ((State.setup { monsters := [nanobreaker.toMonster] } { monsters := [mysticalElf.toMonster] }).run
+      [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass]).map (fun s => (s.pending.length, s.window)) =
+      some (0, some .damageCalc) ∧
+    ((puzzle169 8000).run [.toBattle, .pass, .pass, .attack 0 (some 1), .pass, .pass, .pass, .pass]).map
+      (fun s => (s.pending.length, s.opp.monsters.map (·.name), s.opp.lp)) = some (0, ["迷宫壁"], 7600) := by decide
+
 end YuGiOh.Puzzles

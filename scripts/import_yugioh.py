@@ -1368,6 +1368,15 @@ def trig_cond(m: re.Match) -> str:
 
 
 CONTROL_WHO = rf"((?:{ATTR_RE} )?(?:{RACES_RE})?) ?"
+# The `TrigEffect.destroyFoe` and the `TrigCond.foe` of "if this card attacks a ... Defense Position monster: Destroy
+# that monster.": the face-down one (Sasuke Samurai) is destroyed if it is still there, the others if it is still in
+# Defense Position.
+FOE_DEFENSE = {
+    "face-down ": (".destroyFoe [.attack, .defense, .faceDown] { faceDown := true }",
+                   "(.foe [.faceDown] { faceDown := true })"),
+    "face-up ": (".destroyFoe [.defense, .faceDown] { faceDown := true }", "(.foe [.defense] {})"),
+    "": (".destroyFoe [.defense, .faceDown] { faceDown := true }", "(.foe [.defense, .faceDown] { faceDown := true })"),
+}
 MONSTER_TRIGGER_TEMPLATES = [
     # "FLIP: Target 1 Fiend monster your opponent controls; take control of that target until the End Phase." and the
     # older "FLIP: Take control of 1 face-up Dragon-Type monster on your opponent's side of the field until the end of
@@ -1398,6 +1407,22 @@ MONSTER_TRIGGER_TEMPLATES = [
     (r"FLIP: Both players discard as many cards as possible from their hands, then each player draws (\d+) cards\.",
      lambda m: trig(".flip", f".handReset (some {m[1]})")),
     (BATTLE_DESTROYED + r"[Dd]raw (\d+) cards?\.", lambda m: trig(".battleDestroyed", f".draw {m[1]}")),
+    # "At the start of the Damage Step, if this card attacks a (face-up / face-down) Defense Position monster: Destroy
+    # that monster." (`TrigWhen.battleStart`, EFFECT_TYPE_SINGLE+EFFECT_TYPE_TRIGGER_F on EVENT_BATTLE_START with
+    # `Duel.GetAttacker()==e:GetHandler()`; the condition on the attack target is a `TrigCond.foe`, the check on
+    # resolution the `TrigEffect.destroyFoe`). Sasuke Samurai: `d:IsFacedown() and d:IsDefensePos()`, destroyed if
+    # `d:IsRelateToBattle()`; Ninja Grandmaster Sasuke and Zubaba Knight: a face-up Defense Position target, Battlin'
+    # Boxer Rabbit Puncher: a Defense Position one, all three destroyed if `d:IsRelateToBattle() and d:IsDefensePos()`.
+    # Nanobreaker: a face-up Level 3 or lower target (`d:IsFaceup() and d:IsLevelBelow(3)` on activation and on
+    # resolution; Xyz and Link Monsters have no Level). All mandatory. The ones that also trigger when this card is
+    # attacked ("if this card battles": Ally of Justice Core Destroyer, Vampire Hunter) are left out (see
+    # YuGiOh/TurnBound.lean).
+    (r"At the start of the Damage Step, if this card attacks a (face-up |face-down )?Defense Position monster: "
+     r"Destroy that (?:face-down )?monster\.", lambda m: trig(".battleStart", FOE_DEFENSE[m[1] or ""][0], cond=FOE_DEFENSE[m[1] or ""][1])),
+    (r"If this card attacks a face-up Level (\d+) or lower monster, destroy the monster immediately with this "
+     r"card's effect without applying damage calculation\.",
+     lambda m: trig(".battleStart", f".destroyFoe [.attack, .defense] {{ minLevel := 1, maxLevel := {m[1]} }}",
+                    cond=f"(.foe [.attack, .defense] {{ minLevel := 1, maxLevel := {m[1]} }})")),
     # Destroying all monsters that match (`TrigEffect.destroyMonsters`, see DESTROY_ALL): the Raging Earth family destroys
     # the face-down monsters and the face-up ones of the other Attributes on both sides (`c:IsFacedown() or
     # c:GetAttribute()~=ATTRIBUTE_EARTH`, `MonsterFilter.notAttrs`); Magnetic Mosquito the face-up Machine monsters on the
@@ -1854,15 +1879,22 @@ TRIG_WHEN_ZH = {
     "(.spSummoned true true)": "召唤·反转召唤·特殊召唤成功时",
     "(.discarded false false)": "被丢弃去墓地时", "(.discarded true false)": "被效果丢弃去墓地时",
     "(.discarded true true)": "被对方的效果从手卡丢弃去墓地时",
+    ".battleStart": "攻击怪兽的伤害步骤开始时",
 }
+# The `TrigCond.foe` of a battle-start trigger, in Chinese
+FOE_ZH = {"(.foe [.faceDown] { faceDown := true })": "攻击对象是里侧守备表示的怪兽",
+          "(.foe [.defense] {})": "攻击对象是表侧守备表示的怪兽",
+          "(.foe [.defense, .faceDown] { faceDown := true })": "攻击对象是守备表示的怪兽"}
 
 
 def trig_when_zh(t: dict) -> str:
     """When the trigger fires, and its activation condition (`TrigCond`), in Chinese."""
     cond = t.get("cond", ".free")
     name = re.search(r'name := some "([^"]+)"', cond)
+    level = re.fullmatch(r"\(\.foe \[\.attack, \.defense\] \{ minLevel := 1, maxLevel := (\d+) \}\)", cond)
     extra = {".free": "", ".alone": "自己场上没有别的怪兽", ".oppHas": "对方场上有怪兽",
-             ".synchro": "场上有表侧表示的同调怪兽"}.get(cond, f"自己场上有表侧表示的「{name[1]}」" if name else cond)
+             ".synchro": "场上有表侧表示的同调怪兽", **FOE_ZH}.get(
+        cond, f"自己场上有表侧表示的「{name[1]}」" if name else f"攻击对象是表侧表示的 {level[1]} 星以下的怪兽" if level else cond)
     return TRIG_WHEN_ZH[t["when"]] + ("，" + extra if extra else "")
 
 
@@ -2867,7 +2899,7 @@ def render_lean(header: dict, monsters: list, extras: list, spells: list, traps:
         f"诡术师）这几种能力的效果怪兽：{keyword} 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；",
         f"* 手坑（效果是从手卡丢弃发动的一个诱发即时效果）：{hand} 张；",
         f"* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：{trigs} 张（反转效果、召唤成功时、"
-        "被战斗破坏时、从场上送去墓地时、战斗破坏对方怪兽时、被丢弃去墓地时）；",
+        "被战斗破坏时、从场上送去墓地时、战斗破坏对方怪兽时、被丢弃去墓地时、伤害步骤开始时）；",
         f"* 效果是一个起动效果（`IgnAbility`）的效果怪兽：{igns} 张（解放怪兽给与伤害、解放自己破坏卡、"
         "从手卡特殊召唤指定的怪兽……）；",
         f"* 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：{quicks} 张（零点守卫士、陷阱处理班 A组、"
