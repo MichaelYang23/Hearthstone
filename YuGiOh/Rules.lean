@@ -368,6 +368,7 @@ def Player.noSummon (p : Player) : Bool := p.oaths.any (·.noSummon)
 def MonsterFilter.matches (f : MonsterFilter) (who side : Side) (m : Monster) : Bool :=
   (f.faceDown || m.faceUp) && (f.races.isEmpty || f.races.contains m.spec.race) &&
     (f.attrs.isEmpty || f.attrs.contains m.spec.attr) && decide (f.minLevel ≤ m.spec.level) &&
+    decide (m.spec.level ≤ f.maxLevel) && (!m.faceUp || !f.notAttrs.contains m.spec.attr) &&
     (match f.series with
      | some x => m.series.contains x
      | none => true) &&

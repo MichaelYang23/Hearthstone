@@ -6134,4 +6134,170 @@ theorem puzzle157_rules :
       [.changePosition 0, .trigger 0 none, .pass, .pass, .trigger 0 none, .pass, .pass]).map
       (fun s => (s.me.lp, s.opp.lp)) = some (7000, 8000) := by decide +kernel
 
+/-! # 第四十八部分：诱发效果的「全部破坏」
+
+诱发效果把满足条件的怪兽全部破坏（`TrigEffect.destroyMonsters mine opp f`，和魔法卡的全部破坏一样是 `Effect.destroyMonsters`）。
+和 ygopro 一样：
+
+* 狂怒大地、寂静深渊、地狱日珥、死亡旋风、暗冥之魂、光明之灵：被战斗破坏送去墓地时，双方场上里侧表示的怪兽和
+  这张卡的属性以外的怪兽全部破坏（`c:IsFacedown() or c:GetAttribute()~=ATTRIBUTE_EARTH`：里侧表示的怪兽不看属性，
+  `MonsterFilter.notAttrs`）；自己的怪兽也会被破坏，同归于尽的时候也诱发；
+* 电磁蚊（反转）：双方场上表侧表示的机械族怪兽全部破坏（`c:IsFaceup() and c:IsRace(RACE_MACHINE)`），里侧表示的不破坏；
+* 死之四星瓢虫（反转）：对方场上表侧表示的 4 星怪兽全部破坏（`c:IsFaceup() and c:IsLevel(4)`，`tp,0,LOCATION_MZONE`）；
+  超量怪兽没有等级，不破坏；自己的 4 星怪兽也不破坏；
+* 都是必发效果。ygopro 什么都破坏不了的时候也发动（`if chk==0 then return true end`），模型不发动（`State.refFor`，
+  和抽卡的诱发效果卡组里没有卡的时候一样）；这里的残局里诱发的时候总有要破坏的怪兽。 -/
+
+/-! ## 残局 158：狂怒大地自爆
+
+自己场上是狂怒大地（地属性，2000 攻）、紫翠玉龙（光属性，2000 攻）、基因狼人（地属性，2000 攻）。
+对方场上是青眼白龙（3000 攻）、攻击表示的圣精灵（光属性，800 攻）和里侧守备表示的岩石巨兵（地属性，守备 2000）。
+
+紫翠玉龙先攻击圣精灵（1200），再让狂怒大地攻击青眼白龙被战斗破坏：青眼白龙、里侧表示的岩石巨兵（里侧表示的不看属性）和
+自己的紫翠玉龙都被破坏，基因狼人直接攻击（2000）：3200。先让狂怒大地自爆的话紫翠玉龙来不及攻击，只有 2000；
+基因狼人攻击圣精灵的话只有 1200。 -/
+
+def puzzle158 (lp : Nat) : State :=
+  State.setup
+    { monsters := [ragingEarth.toMonster, alexandriteDragon.toMonster, geneWarpedWarwolf.toMonster] }
+    { lp, monsters := [blueEyesWhiteDragon.toMonster, mysticalElf.toMonster, giantSoldierOfStone.toMonster .faceDown] }
+
+/-- 紫翠玉龙（第 1 只）攻击圣精灵，狂怒大地攻击青眼白龙，狂怒大地的效果发动，剩下的基因狼人直接攻击 -/
+theorem puzzle158_line :
+    (puzzle158 3200).isLethal [.toBattle, .pass, .pass, .attack 1 (some 1), .pass, .pass, .pass, .pass,
+      .attack 0 (some 0), .pass, .pass, .pass, .pass, .trigger 0 none, .pass, .pass, .attack 0 none, .pass, .pass,
+      .pass, .pass] = true := by decide
+
+theorem puzzle158_wins : (puzzle158 3200).Wins := by decide +kernel
+
+theorem puzzle158_lp3201 : ¬ (puzzle158 3201).Wins := by decide +kernel
+
+/-- 狂怒大地的效果必须发动（不能放弃）；结算之后自己场上只剩基因狼人，对方场上没有怪兽。自己里侧表示的紫翠玉龙也被破坏，
+对方表侧表示的岩石巨兵（地属性）不破坏，里侧表示的圣精灵被破坏 -/
+theorem puzzle158_rules :
+    ((puzzle158 8000).run [.toBattle, .pass, .pass, .attack 1 (some 1), .pass, .pass, .pass, .pass,
+      .attack 0 (some 0), .pass, .pass, .pass, .pass]).map
+      (fun s => (s.pending.map fun p => (p.who, p.name), (s.step .pass).isSome)) =
+      some ([(.mine, "狂怒大地")], false) ∧
+    ((puzzle158 8000).run [.toBattle, .pass, .pass, .attack 1 (some 1), .pass, .pass, .pass, .pass,
+      .attack 0 (some 0), .pass, .pass, .pass, .pass, .trigger 0 none, .pass, .pass]).map
+      (fun s => (s.me.monsters.length, s.opp.monsters.length, s.me.grave.map Card.name, s.opp.grave.map Card.name)) =
+      some (1, 0, ["狂怒大地", "紫翠玉龙"], ["圣精灵", "青眼白龙", "岩石巨兵"]) ∧
+    ((State.setup { monsters := [ragingEarth.toMonster, alexandriteDragon.toMonster .faceDown] }
+      { monsters := [blueEyesWhiteDragon.toMonster, giantSoldierOfStone.toMonster, mysticalElf.toMonster .faceDown] }).run
+      [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass, .trigger 0 none, .pass, .pass]).map
+      (fun s => (s.me.monsters.length, s.opp.monsters.length, s.me.grave.map Card.name, s.opp.grave.map Card.name)) =
+      some (0, 1, ["狂怒大地", "紫翠玉龙"], ["青眼白龙", "圣精灵"]) := by decide
+
+/-! ## 残局 159：对方的寂静深渊
+
+自己场上是青眼白龙（光属性，3000 攻）、基因狼人（地属性，2000 攻）、海龙神（水属性，1800 攻）。
+对方场上是寂静深渊（水属性，2000 攻。被战斗破坏送去墓地时，双方场上里侧表示的怪兽和水属性以外的怪兽全部破坏）。
+
+谁战斗破坏寂静深渊，自己场上水属性以外的怪兽都会被破坏。青眼白龙攻击寂静深渊（1000），青眼白龙和基因狼人被破坏，
+海龙神直接攻击（1800）：2800。基因狼人和寂静深渊同归于尽也诱发，只剩海龙神的 1800。 -/
+
+def puzzle159 (lp : Nat) : State :=
+  State.setup { monsters := [blueEyesWhiteDragon.toMonster, geneWarpedWarwolf.toMonster, kairyuShin.toMonster] }
+    { lp, monsters := [silentAbyss.toMonster] }
+
+/-- 青眼白龙攻击寂静深渊；对方发动寂静深渊的效果；剩下的海龙神直接攻击 -/
+theorem puzzle159_line :
+    (puzzle159 2800).isLethal [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass,
+      .trigger 0 none, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle159_wins : (puzzle159 2800).Wins := by decide +kernel
+
+theorem puzzle159_lp2801 : ¬ (puzzle159 2801).Wins := by decide +kernel
+
+/-- 寂静深渊的效果必须发动；结算之后自己场上只剩海龙神。基因狼人和寂静深渊同归于尽也诱发。
+自己里侧表示的海龙神（水属性）也被破坏，表侧表示的大白鲨（水属性）不破坏 -/
+theorem puzzle159_rules :
+    ((puzzle159 8000).run [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass]).map
+      (fun s => (s.pending.map fun p => (p.who, p.name), (s.step .pass).isSome)) =
+      some ([(.opp, "寂静深渊")], false) ∧
+    ((puzzle159 8000).run [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass, .trigger 0 none,
+      .pass, .pass]).map
+      (fun s => (s.me.monsters.length, s.opp.monsters.length, s.me.grave.map Card.name, s.opp.grave.map Card.name)) =
+      some (1, 0, ["青眼白龙", "基因狼人"], ["寂静深渊"]) ∧
+    ((puzzle159 8000).run [.toBattle, .pass, .pass, .attack 1 (some 0), .pass, .pass, .pass, .pass]).map
+      (fun s => (s.pending.map fun p => (p.who, p.name), s.me.grave.map Card.name, s.opp.grave.map Card.name)) =
+      some ([(.opp, "寂静深渊")], ["基因狼人"], ["寂静深渊"]) ∧
+    ((State.setup { monsters := [blueEyesWhiteDragon.toMonster, kairyuShin.toMonster .faceDown, greatWhite.toMonster] }
+      { monsters := [silentAbyss.toMonster] }).run [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass,
+      .pass, .trigger 0 none, .pass, .pass]).map (fun s => (s.me.monsters.length, s.me.grave.map Card.name)) =
+      some (1, ["青眼白龙", "海龙神"]) := by decide
+
+/-! ## 残局 160：死之四星瓢虫
+
+自己场上是里侧守备表示的死之四星瓢虫（800 攻。反转：对方场上表侧表示的 4 星怪兽全部破坏）和基因狼人（4 星，2000 攻）。
+对方场上是恶魔士兵（4 星，1900 攻）、暗黑之狂犬（4 星，1900 攻）、杂技猴（3 星，1000 攻）。
+
+反转召唤死之四星瓢虫，破坏恶魔士兵和暗黑之狂犬（自己的基因狼人不破坏）；基因狼人攻击杂技猴（1000），
+死之四星瓢虫直接攻击（800）：1800。不反转召唤的话只有基因狼人攻击杂技猴的 1000。 -/
+
+def puzzle160 (lp : Nat) : State :=
+  State.setup { monsters := [c4StarredLadybugOfDoom.toMonster .faceDown, geneWarpedWarwolf.toMonster] }
+    { lp, monsters := [archfiendSoldier.toMonster, madDogOfDarkness.toMonster, acrobatMonkey.toMonster] }
+
+/-- 反转召唤死之四星瓢虫，发动效果；基因狼人（第 1 只）攻击杂技猴，死之四星瓢虫直接攻击 -/
+theorem puzzle160_line :
+    (puzzle160 1800).isLethal [.changePosition 0, .trigger 0 none, .pass, .pass, .toBattle, .pass, .pass,
+      .attack 1 (some 0), .pass, .pass, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle160_wins : (puzzle160 1800).Wins := by decide +kernel
+
+theorem puzzle160_lp1801 : ¬ (puzzle160 1801).Wins := by decide +kernel
+
+/-- 死之四星瓢虫的效果必须发动；结算之后自己的基因狼人（4 星）还在，对方只剩杂技猴（3 星）。
+对方里侧表示的圣精灵（4 星）、宝石骑士·珍珠（超量怪兽，4 阶）、岩石巨兵（3 星）不破坏，表侧表示的圣精灵被破坏 -/
+theorem puzzle160_rules :
+    ((puzzle160 8000).run [.changePosition 0]).map
+      (fun s => (s.pending.map fun p => (p.who, p.name), (s.step .pass).isSome)) =
+      some ([(.mine, "死之四星瓢虫")], false) ∧
+    ((puzzle160 8000).run [.changePosition 0, .trigger 0 none, .pass, .pass]).map
+      (fun s => (s.me.monsters.length, s.opp.monsters.length, s.opp.grave.map Card.name)) =
+      some (2, 1, ["恶魔士兵", "暗黑之狂犬"]) ∧
+    ((State.setup { monsters := [c4StarredLadybugOfDoom.toMonster .faceDown] }
+      { monsters := [mysticalElf.toMonster .faceDown, gemKnightPearl.toMonster, mysticalElf.toMonster,
+          giantSoldierOfStone.toMonster] }).run [.changePosition 0, .trigger 0 none, .pass, .pass]).map
+      (fun s => (s.opp.monsters.length, s.opp.grave.map Card.name)) = some (3, ["圣精灵"]) := by decide
+
+/-! ## 残局 161：对方里侧表示的电磁蚊
+
+自己场上是机械猎手（机械族，1850 攻）、基因狼人（兽战士族，2000 攻）。对方场上是里侧守备表示的电磁蚊
+（守备 1000。反转：双方场上表侧表示的机械族怪兽全部破坏）和电子龙（机械族，2100 攻）。
+
+用机械猎手攻击电磁蚊：电磁蚊反转，电子龙和机械猎手都被破坏，基因狼人直接攻击：2000。
+基因狼人攻击电磁蚊的话，机械猎手被破坏了，没有怪兽能再攻击。 -/
+
+def puzzle161 (lp : Nat) : State :=
+  State.setup { monsters := [mechanicalchaser.toMonster, geneWarpedWarwolf.toMonster] }
+    { lp, monsters := [magneticMosquito.toMonster .faceDown, cyberDragon.toMonster] }
+
+/-- 机械猎手攻击电磁蚊；对方发动电磁蚊的效果；基因狼人直接攻击 -/
+theorem puzzle161_line :
+    (puzzle161 2000).isLethal [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass,
+      .trigger 0 none, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle161_wins : (puzzle161 2000).Wins := by decide +kernel
+
+theorem puzzle161_lp2001 : ¬ (puzzle161 2001).Wins := by decide +kernel
+
+/-- 被战斗破坏的电磁蚊的反转效果也要发动；结算之后双方的机械族怪兽都被破坏。
+自己反转召唤电磁蚊：自己的 X-首领加农和对方的电子龙被破坏，对方里侧表示的杂技猴（机械族）不破坏 -/
+theorem puzzle161_rules :
+    ((puzzle161 8000).run [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass]).map
+      (fun s => (s.pending.map fun p => (p.who, p.name), (s.step .pass).isSome)) =
+      some ([(.opp, "电磁蚊")], false) ∧
+    ((puzzle161 8000).run [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass, .trigger 0 none,
+      .pass, .pass]).map
+      (fun s => (s.me.monsters.length, s.opp.monsters.length, s.me.grave.map Card.name, s.opp.grave.map Card.name)) =
+      some (1, 0, ["机械猎手"], ["电磁蚊", "电子龙"]) ∧
+    ((State.setup { monsters := [magneticMosquito.toMonster .faceDown, xHeadCannon.toMonster] }
+      { monsters := [cyberDragon.toMonster, acrobatMonkey.toMonster .faceDown] }).run
+      [.changePosition 0, .trigger 0 none, .pass, .pass]).map
+      (fun s => (s.me.monsters.length, s.opp.monsters.length, s.me.grave.map Card.name, s.opp.grave.map Card.name)) =
+      some (1, 1, ["X-首领加农"], ["电子龙"]) := by decide
+
 end YuGiOh.Puzzles

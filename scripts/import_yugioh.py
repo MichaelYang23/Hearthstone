@@ -1383,6 +1383,19 @@ MONSTER_TRIGGER_TEMPLATES = [
     (r"FLIP: Both players discard as many cards as possible from their hands, then each player draws (\d+) cards\.",
      lambda m: trig(".flip", f".handReset (some {m[1]})")),
     (BATTLE_DESTROYED + r"[Dd]raw (\d+) cards?\.", lambda m: trig(".battleDestroyed", f".draw {m[1]}")),
+    # Destroying all monsters that match (`TrigEffect.destroyMonsters`, see DESTROY_ALL): the Raging Earth family destroys
+    # the face-down monsters and the face-up ones of the other Attributes on both sides (`c:IsFacedown() or
+    # c:GetAttribute()~=ATTRIBUTE_EARTH`, `MonsterFilter.notAttrs`); Magnetic Mosquito the face-up Machine monsters on the
+    # field (`c:IsFaceup() and c:IsRace(RACE_MACHINE)`), 4-Starred Ladybug of Doom the face-up Level 4 monsters the
+    # opponent controls (`c:IsFaceup() and c:IsLevel(4)`). All mandatory; the scripts activate them with nothing to
+    # destroy too (`if chk==0 then return true end`), the model does not (`State.refFor`).
+    (BATTLE_DESTROYED + rf"destroy all face-down and non-({ATTR_RE}) monsters\.",
+     lambda m: trig(".battleDestroyed",
+                    f".destroyMonsters true true {{ faceDown := true, notAttrs := [.{ATTR_LEAN[m[1]]}] }}")),
+    (rf"FLIP: Destroy all ({RACES_RE}) monsters on the field\.",
+     lambda m: trig(".flip", ".destroyMonsters true true " + lean_filter(m[1]))),
+    (r"FLIP: Destroy all Level (\d+) monsters your opponent controls\.",
+     lambda m: trig(".flip", ".destroyMonsters false true " + lean_filter(**level_is(m[1])))),
     # Changing battle positions (`TrigEffect.positions`, `TrigEffect.repos`; see SPELL_TEMPLATES): Gravitic Orb swaps
     # the opponent's face-up monsters (`ChangePosition(sg, POS_FACEUP_DEFENSE, 0, POS_FACEUP_ATTACK, 0)`); Worm Barses
     # (mandatory) changes a Defense Position monster, face-up or face-down, to face-up Attack Position.

@@ -251,6 +251,9 @@
   这回合特殊召唤的也不能自己改成攻击表示），只有对方场上的衍生物被『守备』封禁变成攻击表示、再被自己得到控制权时
   和真实游戏不同（真实游戏里它这回合还可以攻击）。不收录攻击表示特殊召唤、自己选表示形式的衍生物，
   也不收录离场时给与伤害、不能攻击这类带额外限制的衍生物。「1 次只能特殊召唤 1 只」（青眼精灵龙）不建模。
+* 必发的诱发效果现在什么都做不了（没有可以选的对象、什么都破坏不了、卡组不够抽、检索不到卡）的话不发动
+  （`State.canTrigger`）；ygopro 里脚本的 `target` 在 `chk==0` 时直接返回真的效果（恶魔驯服者、电气眼镜王蛇、
+  暗黑界的刺客 卡其、狂怒大地……）照样发动，结算时什么都不做，对手也有对它连锁的机会。
 -/
 
 namespace YuGiOh
@@ -289,6 +292,11 @@ structure MonsterFilter where
   series : Option String := none
   /-- 等级至少是多少 -/
   minLevel : Nat := 0
+  /-- 等级最多是多少。死之四星瓢虫的「4 星怪兽」是 `minLevel := 4, maxLevel := 4`（超量怪兽、连接怪兽的等级是 0，选不到） -/
+  maxLevel : Nat := 12
+  /-- 表侧表示的这些属性的怪兽不算；里侧表示的怪兽不看属性。狂怒大地的「里侧表示的怪兽和地属性以外的怪兽」是
+  `{ faceDown := true, notAttrs := [.earth] }`（ygopro：`c:IsFacedown() or c:GetAttribute()~=ATTRIBUTE_EARTH`） -/
+  notAttrs : List Attribute := []
   /-- 现在的攻击力至少是多少（和平使者）；只用在「不能宣言攻击」里 -/
   minAtk : Nat := 0
   /-- 只限一方的怪兽：`some .mine` 是这张卡的控制者自己，`some .opp` 是对方 -/
@@ -817,6 +825,10 @@ inductive TrigEffect where
   /-- 以自己墓地 1 只满足 `f` 的怪兽为对象，特殊召唤（`Effect.reborn`；`dfn` 为真时表侧守备表示，
   `neg` 为真时效果无效）。食恶餐刀鬼、天轮之葬送士、遗式兽（守备表示）、废品同调士（守备表示，效果无效） -/
   | reborn (f : CardFilter) (dfn : Bool) (neg : Bool := false)
+  /-- 破坏自己场上（`mine`）和 / 或对方场上（`opp`）满足 `f` 的全部怪兽（`Effect.destroyMonsters`）。
+  狂怒大地（被战斗破坏送去墓地时，双方场上里侧表示的怪兽和地属性以外的怪兽）、电磁蚊（反转，双方场上表侧表示的机械族怪兽）、
+  死之四星瓢虫（反转，对方场上表侧表示的 4 星怪兽） -/
+  | destroyMonsters (mine opp : Bool) (f : MonsterFilter)
   deriving Repr, DecidableEq
 
 def TrigEffect.toEffect : TrigEffect → Effect
@@ -837,6 +849,7 @@ def TrigEffect.toEffect : TrigEffect → Effect
   | .draws a b => .draws a b 0
   | .recover f => .recover { f with sort := .monster }
   | .reborn f d n => .reborn true f d n
+  | .destroyMonsters a b f => .destroyMonsters a b f
 
 /-- 结算时不会让局面「变大」的诱发效果（和 `Effect.safe` 一样）：除了可以从墓地特殊召唤的、以墓地的怪兽为对象
 加入手卡或者特殊召唤的以外都是。

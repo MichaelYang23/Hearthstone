@@ -12,7 +12,7 @@ import YuGiOh.Basic
 * 没有效果的仪式怪兽（`MonsterSpec.ritual`；效果文本只是「可以用……仪式召唤」这样的提示）：15 张；
 * 效果只有贯穿、直接攻击、两次攻击、按张数上升攻击力（`StatPer`，破坏之剑士、机械王）、给场上的怪兽加减攻击力（`Boost`，总剑司令 加特姆士、超级流星）、不会被战斗破坏（`BattleProof`，翻弄敌人的精灵剑士、旋翼机人；`Shield`，亚马逊女王）、这张卡进行的战斗中不受战斗伤害（重型战士）、召唤规则的特殊召唤（`Proc`，电子龙、诡术师）这几种能力的效果怪兽：76 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
 * 手坑（效果是从手卡丢弃发动的一个诱发即时效果）：3 张；
-* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：123 张（反转效果、召唤成功时、被战斗破坏时、从场上送去墓地时、战斗破坏对方怪兽时、被丢弃去墓地时）；
+* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：131 张（反转效果、召唤成功时、被战斗破坏时、从场上送去墓地时、战斗破坏对方怪兽时、被丢弃去墓地时）；
 * 效果是一个起动效果（`IgnAbility`）的效果怪兽：31 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……）；
 * 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：8 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
 * 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：76 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
@@ -3108,6 +3108,14 @@ You can send this card from the field to the GY; add 1 Level 10 DARK monster fro
 def threeEyedGhost : Card :=
   { name := "三眼死灵", kind := .monster { level := 3, atk := 900, dfn := 800, race := .fiend, attr := .dark, ignition := some { effect := .trig (.search { attrs := [.dark], minLevel := 10, maxLevel := 10 } false), cost := .self, nameOnce := true } } }
 
+/-- 死之四星瓢虫（4-Starred Ladybug of Doom）· 风属性 · 昆虫族 · 3 星 · 攻 800 / 守 1200 · 效果怪兽 · 密码 83994646 · 诱发效果（反转）
+
+反转：对方场上表侧表示存在的4星怪兽全部破坏。
+
+FLIP: Destroy all Level 4 monsters your opponent controls. -/
+def c4StarredLadybugOfDoom : Card :=
+  { name := "死之四星瓢虫", kind := .monster { level := 3, atk := 800, dfn := 1200, race := .insect, attr := .wind, trigger := some { when := .flip, effect := .destroyMonsters false true { minLevel := 4, maxLevel := 4 } } } }
+
 /-- 热辣辣弓手（Achacha Archer）· 炎属性 · 战士族 · 3 星 · 攻 1200 / 守 600 · 效果怪兽 · 密码 98865920 · 诱发效果（通常召唤、反转召唤成功时）
 
 这张卡召唤·反转召唤成功时，给与对方基本分500分伤害。
@@ -3285,6 +3293,14 @@ When this card destroys an opponent's monster by battle: You can add 1 Level 4 o
 def desmanianDevil : Card :=
   { name := "死魔袋獾", kind := .monster { level := 4, atk := 1700, dfn := 1400, race := .beast, attr := .earth, trigger := some { when := (.destroysByBattle false), effect := .search { races := [.beast], maxLevel := 4 } false, optional := true, canMiss := true } } }
 
+/-- 死亡旋风（Destruction Cyclone）· 风属性 · 爬虫类族 · 7 星 · 攻 2000 / 守 1500 · 效果怪兽 · 密码 59235795 · 诱发效果（被战斗破坏送去墓地时）
+
+这张卡被战斗破坏送去墓地时，场上表侧表示存在的风属性怪兽以外的怪兽全部破坏。
+
+When this card is destroyed by battle and sent to the Graveyard, destroy all face-down and non-WIND monsters. -/
+def destructionCyclone : Card :=
+  { name := "死亡旋风", kind := .monster { level := 7, atk := 2000, dfn := 1500, race := .reptile, attr := .wind, trigger := some { when := .battleDestroyed, effect := .destroyMonsters true true { faceDown := true, notAttrs := [.wind] } } }, series := ["Attribute Reptile"] }
+
 /-- 魔犬 八鬼犬（Doomdog Octhros）· 暗属性 · 恶魔族 · 3 星 · 攻 800 / 守 800 · 效果怪兽 · 密码 58616392 · 诱发效果（从场上送去墓地时）
 
 这个卡名的效果1回合只能使用1次。
@@ -3333,6 +3349,14 @@ def evoltileOdonto : Card :=
 FLIP: Special Summon 1 "Evolsaur" monster from your Deck. -/
 def evoltileWestlo : Card :=
   { name := "进化虫·西洛仙蜥", kind := .monster { level := 3, atk := 700, dfn := 1900, race := .reptile, attr := .fire, trigger := some { when := .flip, effect := .summonCard .deck { series := some "Evolsaur" } none } }, series := ["Evol", "Evoltile"] }
+
+/-- 地狱日珥（Firestorm Prominence）· 炎属性 · 爬虫类族 · 7 星 · 攻 2000 / 守 1500 · 效果怪兽 · 密码 13846680 · 诱发效果（被战斗破坏送去墓地时）
+
+这张卡被战斗破坏送去墓地时，场上表侧表示存在的炎属性怪兽以外的怪兽全部破坏。
+
+When this card is destroyed by battle and sent to the Graveyard, destroy all face-down and non-FIRE monsters. -/
+def firestormProminence : Card :=
+  { name := "地狱日珥", kind := .monster { level := 7, atk := 2000, dfn := 1500, race := .reptile, attr := .fire, trigger := some { when := .battleDestroyed, effect := .destroyMonsters true true { faceDown := true, notAttrs := [.fire] } } }, series := ["Attribute Reptile"] }
 
 /-- 炎狱恶魔（Flamvell Fiend）· 炎属性 · 恶魔族 · 5 星 · 攻 2100 / 守 1200 · 效果怪兽 · 密码 91711547 · 诱发效果（给与对方战斗伤害时）
 
@@ -3594,6 +3618,14 @@ When this card is Normal Summoned, you can select 1 Level 1 Beast-Type monster i
 def lockCat : Card :=
   { name := "锁猫", kind := .monster { level := 3, atk := 1200, dfn := 1000, race := .beast, attr := .earth, trigger := some { when := (.summoned false), effect := .reborn { races := [.beast], minLevel := 1, maxLevel := 1 } true true, optional := true, canMiss := true } } }
 
+/-- 电磁蚊（Magnetic Mosquito）· 光属性 · 昆虫族 · 3 星 · 攻 300 / 守 1000 · 效果怪兽 · 密码 50074522 · 诱发效果（反转）
+
+反转：场上表侧表示存在的机械族怪兽全部破坏。
+
+FLIP: Destroy all Machine monsters on the field. -/
+def magneticMosquito : Card :=
+  { name := "电磁蚊", kind := .monster { level := 3, atk := 300, dfn := 1000, race := .insect, attr := .light, trigger := some { when := .flip, effect := .destroyMonsters true true { races := [.machine] } } } }
+
 /-- 食恶餐刀鬼（Malicevorous Knife）· 暗属性 · 恶魔族 · 2 星 · 攻 600 / 守 100 · 效果怪兽 · 密码 98780137 · 诱发效果（通常召唤成功时）
 
 这张卡召唤成功时，可以从自己墓地选择「食恶餐刀鬼」以外的1只名字带有「食恶」的怪兽特殊召唤。
@@ -3778,6 +3810,14 @@ When this card is Normal Summoned, you can add 1 Level 1 "Genex" monster from yo
 def rGenexTurbo : Card :=
   { name := "真次世代涡轮人", kind := .monster { level := 4, atk := 1500, dfn := 1300, race := .machine, attr := .wind, trigger := some { when := (.summoned false), effect := .search { series := some "Genex", minLevel := 1, maxLevel := 1 } false, optional := true, canMiss := true } }, series := ["Genex", "R-Genex"] }
 
+/-- 光明之灵（Radiant Spirit）· 光属性 · 爬虫类族 · 7 星 · 攻 2000 / 守 1500 · 效果怪兽 · 密码 12624008 · 诱发效果（被战斗破坏送去墓地时）
+
+这张卡被战斗破坏送去墓地时，场上表侧表示存在的光属性怪兽以外的怪兽全部破坏。
+
+When this card is destroyed by battle and sent to the Graveyard, destroy all face-down and non-LIGHT monsters. -/
+def radiantSpirit : Card :=
+  { name := "光明之灵", kind := .monster { level := 7, atk := 2000, dfn := 1500, race := .reptile, attr := .light, trigger := some { when := .battleDestroyed, effect := .destroyMonsters true true { faceDown := true, notAttrs := [.light] } } }, series := ["Attribute Reptile"] }
+
 /-- 幻惑之大花草（Rafflesia Seduction）· 地属性 · 植物族 · 2 星 · 攻 300 / 守 900 · 效果怪兽 · 密码 31440542 · 诱发效果（反转）
 
 反转：直到回合结束前，得到对方场上的1只表侧表示的怪兽的控制权。
@@ -3785,6 +3825,14 @@ def rGenexTurbo : Card :=
 FLIP: Take control of 1 face-up monster on your opponent's side of the field until the end of this turn. -/
 def rafflesiaSeduction : Card :=
   { name := "幻惑之大花草", kind := .monster { level := 2, atk := 300, dfn := 900, race := .plant, attr := .earth, trigger := some { when := .flip, effect := .control {} } } }
+
+/-- 狂怒大地（Raging Earth）· 地属性 · 爬虫类族 · 7 星 · 攻 2000 / 守 1500 · 效果怪兽 · 密码 50957346 · 诱发效果（被战斗破坏送去墓地时）
+
+这张卡被战斗破坏送去墓地时，场上表侧表示存在的地属性怪兽以外的怪兽全部破坏。
+
+When this card is destroyed by battle and sent to the Graveyard, destroy all face-down and non-EARTH monsters. -/
+def ragingEarth : Card :=
+  { name := "狂怒大地", kind := .monster { level := 7, atk := 2000, dfn := 1500, race := .reptile, attr := .earth, trigger := some { when := .battleDestroyed, effect := .destroyMonsters true true { faceDown := true, notAttrs := [.earth] } } }, series := ["Attribute Reptile"] }
 
 /-- 红色零件（Red Gadget）· 地属性 · 机械族 · 4 星 · 攻 1300 / 守 1500 · 效果怪兽 · 密码 86445415 · 诱发效果（通常召唤、特殊召唤成功时）
 
@@ -3870,6 +3918,14 @@ def shiensFootsoldier : Card :=
 When this card is destroyed by battle and sent to the GY: You can Special Summon 1 LIGHT monster with 1500 or less ATK from your Deck in Attack Position. -/
 def shiningAngel : Card :=
   { name := "光辉天使", kind := .monster { level := 4, atk := 1400, dfn := 800, race := .fairy, attr := .light, trigger := some { when := .battleDestroyed, effect := .summonCard .deck { attrs := [.light], maxAtk := some 1500 } (some .attack), optional := true, canMiss := true } }, series := ["Attribute Summoner"] }
+
+/-- 寂静深渊（Silent Abyss）· 水属性 · 爬虫类族 · 7 星 · 攻 2000 / 守 1500 · 效果怪兽 · 密码 86442081 · 诱发效果（被战斗破坏送去墓地时）
+
+这张卡被战斗破坏送去墓地时，场上表侧表示存在的水属性怪兽以外的怪兽全部破坏。
+
+When this card is destroyed by battle and sent to the Graveyard, destroy all face-down and non-WATER monsters. -/
+def silentAbyss : Card :=
+  { name := "寂静深渊", kind := .monster { level := 7, atk := 2000, dfn := 1500, race := .reptile, attr := .water, trigger := some { when := .battleDestroyed, effect := .destroyMonsters true true { faceDown := true, notAttrs := [.water] } } }, series := ["Abyss-", "Attribute Reptile"] }
 
 /-- 骸骨天使（Skelengel）· 光属性 · 天使族 · 2 星 · 攻 900 / 守 400 · 效果怪兽 · 密码 60694662 · 诱发效果（反转）
 
@@ -3991,6 +4047,14 @@ def uFOTurtle : Card :=
 When this card is destroyed by battle and sent to the GY: You can Special Summon 1 Machine monster with 1500 or less ATK from your Deck in face-up Attack Position. -/
 def uFOroid : Card :=
   { name := "飞碟机人", kind := .monster { level := 6, atk := 1200, dfn := 1200, race := .machine, attr := .light, trigger := some { when := .battleDestroyed, effect := .summonCard .deck { races := [.machine], maxAtk := some 1500 } (some .attack), optional := true, canMiss := true } }, series := ["roid"] }
+
+/-- 暗冥之魂（Umbral Soul）· 暗属性 · 爬虫类族 · 7 星 · 攻 2000 / 守 1500 · 效果怪兽 · 密码 86229493 · 诱发效果（被战斗破坏送去墓地时）
+
+这张卡被战斗破坏送去墓地时，场上表侧表示存在的暗属性怪兽以外的怪兽全部破坏。
+
+When this card is destroyed by battle and sent to the Graveyard, destroy all face-down and non-DARK monsters. -/
+def umbralSoul : Card :=
+  { name := "暗冥之魂", kind := .monster { level := 7, atk := 2000, dfn := 1500, race := .reptile, attr := .dark, trigger := some { when := .battleDestroyed, effect := .destroyMonsters true true { faceDown := true, notAttrs := [.dark] } } }, series := ["Attribute Reptile", "Darkness"] }
 
 /-- 破面龙（Unmasked Dragon）· 炎属性 · 幻龙族 · 3 星 · 攻 1400 / 守 1100 · 效果怪兽 · 密码 24218047 · 诱发效果（被战斗破坏送去墓地时）
 
@@ -8168,6 +8232,7 @@ def monsters : List Card := [
   superConductorTyranno,
   theCreatorIncarnate,
   threeEyedGhost,
+  c4StarredLadybugOfDoom,
   achachaArcher,
   arsenalSummoner,
   babyRaccoonTantan,
@@ -8190,12 +8255,14 @@ def monsters : List Card := [
   deepSeaDiva,
   desKoala,
   desmanianDevil,
+  destructionCyclone,
   doomdogOcthros,
   draconnet,
   dragonManipulator,
   electricSnake,
   evoltileOdonto,
   evoltileWestlo,
+  firestormProminence,
   flamvellFiend,
   flyingKamakiri1,
   fossilTusker,
@@ -8228,6 +8295,7 @@ def monsters : List Card := [
   kahkkiGuerillaOfDarkWorld,
   ladyDebug,
   lockCat,
+  magneticMosquito,
   malicevorousKnife,
   manEaterBug,
   maskedDragon,
@@ -8251,7 +8319,9 @@ def monsters : List Card := [
   rGenexCrusher,
   rGenexMagma,
   rGenexTurbo,
+  radiantSpirit,
   rafflesiaSeduction,
+  ragingEarth,
   redGadget,
   ryuKishinClown,
   sacredCrane,
@@ -8262,6 +8332,7 @@ def monsters : List Card := [
   shadowTamer,
   shiensFootsoldier,
   shiningAngel,
+  silentAbyss,
   skelengel,
   snifferDragon,
   snowmanEater,
@@ -8277,6 +8348,7 @@ def monsters : List Card := [
   tridentWarrior,
   uFOTurtle,
   uFOroid,
+  umbralSoul,
   unmaskedDragon,
   warriorLadyOfTheWasteland,
   widgetKid,

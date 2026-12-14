@@ -278,6 +278,10 @@ import YuGiOh.TurnBound
   结算时加入待处理的队列；作为发动的代价丢弃的（`State.pushLink_after`、起动效果：`State.ignite_after`、
   `State.step_ignite_discard`）和解放的怪兽诱发的效果一起放在连锁的这一环上；「从手卡送去墓地」的代价什么都不诱发
   （`State.pushLink_after_send`）。
+* **诱发效果的全部破坏**（狂怒大地、电磁蚊、死之四星瓢虫）：`TrigEffect.destroyMonsters` 结算之后范围内一方场上没有满足条件的
+  怪兽（`State.resolve_trig_destroyMonsters`），别的怪兽留在原来的位置（`State.resolve_trig_destroyMonsters_keep`），
+  不会让局面「变大」（`TrigEffect.destroyMonsters_safe`）；「里侧表示的怪兽和某种属性以外的怪兽」
+  （`MonsterFilter.matches_notAttrs`、`MonsterFilter.matches_faceDown_notAttrs`）、「N 星怪兽」（`MonsterFilter.matches_level`）。
 -/
 
 namespace YuGiOh
@@ -7986,5 +7990,54 @@ theorem State.pushLink_after_send (s : State) (fromHand : Bool) (i : Nat) (c : C
     ∃ l, (s.pushLink fromHand i c e r src d).chain = l :: s.chain ∧
       l.after = (s.paid fromHand i c d).pending.filter fun p => !p.misses :=
   ⟨_, rfl, by simp [h]⟩
+
+/-! ## 诱发效果的「全部破坏」 -/
+
+/-- **「某种属性以外的怪兽」**：`notAttrs` 里的属性的表侧表示怪兽不满足条件（狂怒大地不破坏表侧表示的地属性怪兽） -/
+theorem MonsterFilter.matches_notAttrs {f : MonsterFilter} {who side : Side} {m : Monster}
+    (hu : m.faceUp = true) (ha : m.spec.attr ∈ f.notAttrs) : f.matches who side m = false := by
+  simp [MonsterFilter.matches, hu, ha]
+
+/-- **「里侧表示的怪兽」不看属性**：狂怒大地这样的条件（`faceDown := true`、`notAttrs`）选得到所有里侧表示的怪兽，
+里侧表示的地属性怪兽也一样（ygopro：`c:IsFacedown() or c:GetAttribute()~=ATTRIBUTE_EARTH`） -/
+theorem MonsterFilter.matches_faceDown_notAttrs (who side : Side) (as : List Attribute) {m : Monster}
+    (hd : m.faceUp = false) (hl : m.spec.level ≤ 12) :
+    ({ faceDown := true, notAttrs := as } : MonsterFilter).matches who side m = true := by
+  simp [MonsterFilter.matches, hd, hl]
+
+/-- **「N 星怪兽」**：`minLevel`、`maxLevel` 都是 `n` 的条件只选得到等级正好是 `n` 的怪兽
+（死之四星瓢虫；超量怪兽、连接怪兽的等级是 0，选不到） -/
+theorem MonsterFilter.matches_level {f : MonsterFilter} {who side : Side} {m : Monster} {n : Nat}
+    (h1 : f.minLevel = n) (h2 : f.maxLevel = n) (h : f.matches who side m = true) : m.spec.level = n := by
+  simp only [MonsterFilter.matches, Bool.and_eq_true, decide_eq_true_eq] at h
+  omega
+
+/-- 诱发效果的全部破坏结算时不会让局面「变大」（`TrigEffect.safe`：可以是任何时候诱发的诱发效果，也可以是起动效果），
+效果和魔法卡的全部破坏一样（`Effect.destroyMonsters`） -/
+theorem TrigEffect.destroyMonsters_safe (mine opp : Bool) (f : MonsterFilter) :
+    (TrigEffect.destroyMonsters mine opp f).safe = true ∧
+      (TrigEffect.destroyMonsters mine opp f).toEffect = .destroyMonsters mine opp f := ⟨rfl, rfl⟩
+
+/-- **全部破坏的结算**：发动的一方 `who` 的诱发效果 `TrigEffect.destroyMonsters mine opp f` 结算之后，
+范围内的一方场上没有满足 `f` 的怪兽了 -/
+theorem State.resolve_trig_destroyMonsters (s : State) (who side : Side) (mine opp : Bool) (f : MonsterFilter)
+    (r : Option Ref) (hs : (side = who ∧ mine = true) ∨ (side = who.other ∧ opp = true)) :
+    ((s.resolve who (TrigEffect.destroyMonsters mine opp f).toEffect r).player side).monsters.all
+      (fun m => !f.matches who side m) = true := by
+  simp only [TrigEffect.toEffect, State.resolve]
+  cases side <;> cases who <;> cases mine <;> cases opp <;>
+    simp_all [State.removeMonsters_monsters, Side.other, List.all_filter]
+
+/-- **全部破坏只破坏范围内满足条件的怪兽**：结算之后每一方场上的怪兽正好是原来的怪兽去掉范围内满足 `f` 的那些，
+顺序不变（别的怪兽留在原来的位置） -/
+theorem State.resolve_trig_destroyMonsters_keep (s : State) (who side : Side) (mine opp : Bool) (f : MonsterFilter)
+    (r : Option Ref) :
+    ((s.resolve who (TrigEffect.destroyMonsters mine opp f).toEffect r).player side).monsters =
+      (s.player side).monsters.filter fun m =>
+        !((side = who ∧ mine = true ∨ side = who.other ∧ opp = true) && f.matches who side m) := by
+  simp only [TrigEffect.toEffect, State.resolve]
+  cases mine <;> cases opp <;> cases side <;> cases who <;>
+    simp [State.removeMonsters_monsters, Side.other] <;>
+    exact (List.filter_eq_self.2 (by simp)).symm
 
 end YuGiOh
