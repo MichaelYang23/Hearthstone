@@ -130,19 +130,41 @@ def ignCostKind (s : State) (i : Nat) : String :=
     | none => "none"
   | none => "none"
 
+/-- 代价是解放怪兽的卡（`Cost.tribute`）以场上的卡为对象的话，对象的编号是解放之后的局面里的（`State.targetState`：
+发动的卡、解放的怪兽、连着它的装备卡都已经离场），这里给出那张卡（编号和卡名） -/
+def tributeTarget (s : State) (fromHand : Bool) (i : Nat) (t : Option Target) (d : List Nat) :
+    Option (Nat × String) :=
+  match s.source fromHand i with
+  | some (c, _) =>
+    if c.kind.cost.tributes then
+      let ts := s.targetState fromHand i c d
+      match t with
+      | some (.monster side j) => ((ts.player side).monsters[j]?).map fun m => (m.id, m.name)
+      | some (.spellTrap side j) => ((ts.player side).spellTraps[j]?).map fun x => (x.id, x.card.name)
+      | _ => none
+    else none
+  | none => none
+
 /-- 局面 `s` 里的合法动作：发动代价是解放怪兽（`Cost.tribute`）的卡的话加上 `"tributeCost": true`，
-这时 `discard` 里是发动的一方的怪兽的编号，不是手卡的编号；代价是除外墓地的卡（`Cost.banishGY`）的话
+这时 `discard` 里是发动的一方的怪兽的编号，不是手卡的编号，以场上的卡为对象的话还加上那张卡的编号 `"targetId"` 和
+卡名 `"targetName"`（`tributeTarget`）；代价是除外墓地的卡（`Cost.banishGY`）的话
 加上 `"graveCost": true`，这时是发动的一方的墓地的编号；召唤规则的特殊召唤、起动效果加上代价的种类 `"costKind"` -/
 def Action.toJsonIn (s : State) (a : Action) : Json :=
   let tributes := fun (fromHand : Bool) (i : Nat) =>
     ((s.source fromHand i).map fun (c, _) => c.kind.cost.tributes).getD false
   let exiles := fun (fromHand : Bool) (i : Nat) =>
     ((s.source fromHand i).map fun (c, _) => c.kind.cost.exiles).getD false
+  let withTarget := fun (j : Json) (fromHand : Bool) (i : Nat) (t : Option Target) (d : List Nat) =>
+    match tributeTarget s fromHand i t d with
+    | some (id, name) => (j.setObjVal! "targetId" (js id)).setObjVal! "targetName" (js name)
+    | none => j
   match a with
-  | .activate i _ _ =>
-    ((Action.toJson a).setObjVal! "tributeCost" (js (tributes true i))).setObjVal! "graveCost" (js (exiles true i))
-  | .activateSet i _ _ =>
-    ((Action.toJson a).setObjVal! "tributeCost" (js (tributes false i))).setObjVal! "graveCost" (js (exiles false i))
+  | .activate i t d =>
+    withTarget (((Action.toJson a).setObjVal! "tributeCost" (js (tributes true i))).setObjVal! "graveCost"
+      (js (exiles true i))) true i t d
+  | .activateSet i t d =>
+    withTarget (((Action.toJson a).setObjVal! "tributeCost" (js (tributes false i))).setObjVal! "graveCost"
+      (js (exiles false i))) false i t d
   | .proc i _ _ => (Action.toJson a).setObjVal! "costKind" (js (procCostKind s i))
   | .ignite i _ _ => (Action.toJson a).setObjVal! "costKind" (js (ignCostKind s i))
   | _ => Action.toJson a

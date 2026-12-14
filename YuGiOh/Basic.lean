@@ -622,8 +622,11 @@ inductive Effect where
   | damage (toOpp toMe : Nat)
   /-- 破坏自己场上（`mine`）和 / 或对方场上（`opp`）满足 `f` 的全部怪兽（默认是全部怪兽，里侧表示的也算）。
   黑洞、雷击；战士抹杀（场上表侧表示的战士族怪兽：`{ races := [.warrior] }`，里侧表示的怪兽不算）。
-  范围内没有满足条件的怪兽时不能发动。 -/
-  | destroyMonsters (mine opp : Bool) (f : MonsterFilter := { faceDown := true })
+  范围内没有满足条件的怪兽时不能发动。`burn` 不是 0 的话，之后给与对方 `burn` × 破坏的怪兽数的伤害
+  （`grave` 为真时只数送去墓地的：衍生物消失、灵摆怪兽加入额外卡组，不算）。
+  雷轰（自己场上的全部怪兽，每只 300）、冰晶（场上表侧表示的水属性怪兽，送去墓地的每只 500） -/
+  | destroyMonsters (mine opp : Bool) (f : MonsterFilter := { faceDown := true }) (burn : Nat := 0)
+      (grave : Bool := false)
   /-- 以场上 1 只满足 `p.f` 的表侧表示怪兽为对象，攻击力（`p.dfn` 为真时还有守备力）上升或下降 `p.n`
   直到回合结束（`Pump`）。突进、盾矛、弱体化之假面 -/
   | pump (p : Pump)
@@ -651,7 +654,7 @@ inductive Effect where
   /-- 以场上 1 张魔法陷阱卡为对象，破坏（`banish` 为真时除外）。旋风 -/
   | removeSpellTrap (banish : Bool)
   /-- 对方场上攻击表示（`attackPos`）或守备表示（否则）的怪兽全部破坏（`banish` 为真时除外）。
-  神圣防护罩 -反射镜力- -/
+  对方场上没有这样的怪兽时不能发动。神圣防护罩 -反射镜力- -/
   | massRemoval (attackPos banish : Bool)
   /-- 以攻击的怪兽为对象，破坏（`banish` 为真时除外），之后给与对方 `burn` 伤害。炸裂装甲、次元幽闭 -/
   | removeAttacker (banish : Bool) (burn : Nat)
@@ -683,8 +686,10 @@ inductive Effect where
   | destroyMonster (f : MonsterFilter)
   /-- 以场上满足 `f` 的 1 张卡（怪兽或者魔法与陷阱区的卡）为对象，破坏（`banish` 为真时除外）。雷破（场上 1 张卡）、
   龙卷（场上 1 张表侧表示的魔法·陷阱卡）、地帝 格兰玛格（场上 1 张盖放的卡）、黑核（除外场上 1 只表侧表示怪兽）。
-  结算时对象变成了不满足 `f` 的表示形式（比如盖放的卡被翻开）的话不破坏（不除外） -/
-  | destroyCard (f : FieldFilter) (banish : Bool := false)
+  结算时对象变成了不满足 `f` 的表示形式（比如盖放的卡被翻开）的话不破坏（不除外）。
+  `draw` 不是 0 的话，破坏了的话之后自己从卡组抽 `draw` 张（卡组不足 `draw` 张时不能发动）：
+  鱼弹突击（解放 1 只鱼族怪兽）、粗人对刺（解放 1 只战士族怪兽），场上 1 张卡，抽 1 张 -/
+  | destroyCard (f : FieldFilter) (banish : Bool := false) (draw : Nat := 0)
   /-- 从自己的 `src`（手卡、卡组、墓地里写着的几处）特殊召唤 1 只满足 `f` 的怪兽，表示形式是 `pos`
   （`none`：表侧攻击表示或表侧守备表示，自己选）。巨大老鼠、三叉戟战士、古之规则、光子引导、紧急瞬间移动、
   黑魔术的帷幕（手卡或墓地） -/

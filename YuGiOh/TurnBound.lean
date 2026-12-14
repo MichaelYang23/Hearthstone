@@ -2093,12 +2093,16 @@ theorem State.resolveSafe_core (s : State) (who : Side) (e : Effect) (r : Option
         · core_le
       · core_le
     · core_le
-  | destroyMonsters a b f =>
-    cases a <;> cases b <;> simp only [State.resolve, ↓reduceIte, Bool.false_eq_true] <;> core_le
+  | destroyMonsters a b f burn g =>
+    cases a <;> cases b <;> simp only [State.resolve, ↓reduceIte, Bool.false_eq_true] <;> split <;> core_le
   | destroySpellTraps a b =>
     cases a <;> cases b <;> simp only [State.resolve, ↓reduceIte, Bool.false_eq_true] <;> core_le
   | positions a b p =>
     cases a <;> cases b <;> simp only [State.resolve, ↓reduceIte, Bool.false_eq_true] <;> core_le
+  | destroyCard f b n =>
+    -- 破坏了的话抽卡：卡从卡组到手卡，预算不变
+    rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
+      (try split) <;> core_le
   | negateAttack endBattle reward =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       try core_le

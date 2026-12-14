@@ -369,7 +369,9 @@ class Run:
         self.pend_places: list[dict] = []     # the monsters of a Pendulum Summon still to be placed
         self.position_asked = False           # whether ygopro asked for a position (check_illegal)
         self.checking_illegal = False         # answering for an action the Lean side forbids (check_illegal)
-        self.cost_refused: str | None = None  # why ygopro cannot take the GY cost that action names (check_illegal)
+        self.cost_refused: str | None = None  # why ygopro cannot take the cost that action names (check_illegal)
+        self.chain_targets: dict[int, str] = {}   # Spell/Trap Cards the links on the Lean chain target (id -> name)
+        self.on_chain: str | None = None      # one of them that was then activated on the chain itself
         self.picking = False                  # in the middle of an iterated selection
         self.chose_at = -1                    # the step in which a card the Lean side chose was selected in ygopro
         self.taken_mark = 0                   # ygopro's log up to here holds no link it resolved by itself
@@ -573,6 +575,14 @@ class Run:
     def answer_from_plan(self, q: dict) -> bool:
         n = q["name"]
         offered = q["cards"]
+        if self.checking_illegal and self.plan and self.plan[0]["what"] == "tribute cost":
+            # the cost comes first: a monster to Tribute that ygopro does not offer (Cynet Crosswipe tributes only a
+            # Cyberse monster) must not be answered from a later intent, such as the target
+            refs = self.plan[0]["refs"]
+            if not all(any(self.matches(ref, c) for c in offered) for ref in refs):
+                self.cost_refused = (f"ygopro offers {[self.ctx.name(c['code']) for c in offered]} to Tribute, "
+                                     f"not the monster the Lean action names")
+                return False
         for intent in self.plan:
             picks: list[int] = []
             used: list[int] = []
@@ -753,9 +763,29 @@ class Run:
                 self.respond(1)
             elif n == "SELECT_YESNO" and q["desc"] == 31 and any(i["what"] == "attack target" for i in self.plan):
                 self.respond(0)     # no: it attacks the monster the Lean action names
+            elif n == "SELECT_YESNO" and q["desc"] == 30 and self.answer_replay():
+                pass
             else:
                 return
         raise Desync("ygopro keeps asking")
+
+    def answer_replay(self) -> bool:
+        """ygopro's "attack again?" (a replay: the number of the opponent's monsters changed after the attack was
+        declared). When the Lean side has resolved the chain and its attack goes on against a monster still on the
+        field (another monster left or came), the model attacks that monster again: one of ygopro's choices (yes, then
+        the same target). Otherwise (the target left the field) the caller answers no."""
+        s = self.s
+        b = s.get("battle")
+        if not b or b["target"] is None or s["chain"]:
+            return False
+        stay = [i for i, m in enumerate(s["opp"]["monsters"]) if m["id"] == b["target"]]
+        if not stay:
+            return False
+        self.note("replay", "ygopro offers a replay (the number of the opponent's monsters changed); the model "
+                  "attacks the same monster")
+        self.plan.append({"what": "attack target", "refs": [self.monster_ref("opp", stay[0], s)]})
+        self.respond(1)
+        return True
 
     # -- the plan of one Lean action --
 
@@ -866,7 +896,17 @@ class Run:
         t = a.get("target")
         if isinstance(t, dict):
             refs, what = self.target_refs(t, s, side, hand_after, grave_after, removed)
+            if a.get("targetId") is not None and t["kind"] in ("monster", "spellTrap"):
+                # `Cost.tribute`: the number is of the field after the cost (the activated card, the tributed
+                # monsters and their Equip Cards are gone), so the Lean side names the card
+                at = self.seq_of(a["targetId"])
+                zone = MZONE if t["kind"] == "monster" else SZONE
+                refs = [("at",) + at if at else ("code", self.ctx.code(a["targetName"]), SIDE[t["side"]], zone)]
             self.plan.append({"what": what, "refs": refs})
+            if t["kind"] == "spellTrap":
+                c = s[t["side"]]["spellTraps"][t["idx"]]
+                tid = a["targetId"] if a.get("targetId") is not None else c["id"]
+                self.chain_targets[tid] = a.get("targetName") or c["name"]
             if t["kind"] == "fusion":
                 mats = [("code", self.ctx.code(hand_after[i]), p, HAND) for i in t["hand"]]
                 mats += [self.monster_ref(side, i, s) for i in t["field"]]
@@ -1115,6 +1155,13 @@ class Run:
                     continue
                 if key == "deck" and sorted(a) == sorted(b):
                     self.note("deck order", f"{side}: Lean {a}, ygopro {b}")
+                elif self.on_chain:
+                    # a link targets a set Spell/Trap Card that is then activated on the chain: the model takes it off
+                    # the field at once (the target is gone), ygopro keeps it there until the chain is over and the
+                    # earlier link destroys it (Expendable Dai then draws; see README.md, a known simplification)
+                    self.note("on the chain", f"{self.on_chain} is targeted and then activated on the chain, "
+                              f"which the model takes off the field: {side} {key}: Lean {a}, ygopro {b}")
+                    raise Desync(f"the field differs ({side} {key}): the target was activated on the chain")
                 else:
                     self.note("field", f"{side} {key}: Lean {a}, ygopro {b}")
                     raise Desync(f"the field differs ({side} {key})")
@@ -1125,6 +1172,10 @@ class Run:
         q = self.q
         while q is not None and (q["name"] in ("SELECT_CHAIN", "SELECT_EFFECTYN") or
                                  (q["name"] == "SELECT_YESNO" and q["desc"] == 30)):
+            if q["name"] == "SELECT_YESNO" and self.answer_replay():
+                self.advance()
+                q = self.q
+                continue
             if q["name"] == "SELECT_YESNO":
                 # the attack target left the field: "attack again?" (a replay); in the model that attack is over
                 self.note("replay", "ygopro offers a replay (the attack target left the field); the model ends "
@@ -1166,6 +1217,12 @@ class Run:
             print(f"  [{self.step_no}] {self.s['actor']}: {a['repr']}   (ygopro: {describe(self.ctx, self.q)})")
         self.skip_unmodeled()
         self.compare_options()
+        if not self.s["chain"]:
+            self.chain_targets, self.on_chain = {}, None
+        if a["kind"] == "activateSet":
+            c = self.s[self.s["actor"]]["spellTraps"][a["idx"]]
+            if c["id"] in self.chain_targets:
+                self.on_chain = c["name"]
         if after["chain"] and not self.s["chain"]:
             self.chain_window = self.s["window"]     # the window the chain is built in
         self.apply(a)
@@ -1296,7 +1353,7 @@ def run_line(ctx: Context, i: int, name: str, verbose: bool) -> tuple[list[Findi
             r.finish()
     except Desync as e:
         status = f"stopped at step {r.step_no}: {e}"
-        if not any(f.kind in ("field", "result") for f in r.findings):
+        if not any(f.kind in ("field", "result", "on the chain") for f in r.findings):
             r.note("desync", str(e))
     finally:
         r.close()
@@ -1323,7 +1380,7 @@ def run_random(ctx: Context, i: int, name: str, rng: random.Random, steps: int,
         r.finish()
     except Desync as e:
         status = f"stopped at step {r.step_no}: {e}"
-        if not any(f.kind in ("field", "result") for f in r.findings):
+        if not any(f.kind in ("field", "result", "on the chain") for f in r.findings):
             r.note("desync", str(e))
     finally:
         r.close()
@@ -1353,7 +1410,7 @@ def run_actions(ctx: Context, i: int, name: str, actions: list[str], verbose: bo
             r.finish()
     except Desync as e:
         status = f"stopped at step {r.step_no}: {e}"
-        if not any(f.kind in ("field", "result") for f in r.findings):
+        if not any(f.kind in ("field", "result", "on the chain") for f in r.findings):
             r.note("desync", str(e))
     finally:
         r.close()

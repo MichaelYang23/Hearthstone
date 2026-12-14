@@ -865,8 +865,8 @@ set_option maxHeartbeats 1000000 in
 theorem State.resolve_frame (s : State) (who : Side) (e : Effect) (r : Option Ref) :
     s.Frame (s.resolve who e r) := by
   cases e with
-  | destroyMonsters a b f =>
-    cases a <;> cases b <;> simp only [State.resolve, ↓reduceIte, Bool.false_eq_true] <;> frame_tac
+  | destroyMonsters a b f burn g =>
+    cases a <;> cases b <;> simp only [State.resolve, ↓reduceIte, Bool.false_eq_true] <;> split <;> frame_tac
   | destroySpellTraps a b =>
     cases a <;> cases b <;> simp only [State.resolve, ↓reduceIte, Bool.false_eq_true] <;> frame_tac
   | positions a b p =>
@@ -1048,6 +1048,9 @@ theorem State.resolve_frame (s : State) (who : Side) (e : Effect) (r : Option Re
   | tally n t gain =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       split <;> frame_tac
+  | destroyCard f b n =>
+    rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
+      (try split) <;> frame_tac
   | _ =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       frame_tac
@@ -4887,9 +4890,11 @@ theorem Effect.growth_recover {f : CardFilter} (h : f.sort ≠ .monster) : (Effe
 
 /-- **除外不诱发「送去墓地时」的效果**：以场上的怪兽为对象除外（黑核）的效果结算之后，诱发了的效果还是原来那些
 （三眼怪、黑森林的魔女被除外的话不能检索，游击风筝被除外的话不给与伤害） -/
-theorem State.resolve_destroyCard_banish_pending (s : State) (who : Side) (f : FieldFilter) (id : Nat) (p : Pend) :
-    p ∈ (s.resolve who (.destroyCard f true) (some (.monster id))).pending ↔ p ∈ s.pending := by
-  simp only [State.resolve, State.removeMonsters, State.release, State.dropMonsters, State.toGrave, State.addPending,
+theorem State.resolve_destroyCard_banish_pending (s : State) (who : Side) (f : FieldFilter) (n id : Nat) (p : Pend) :
+    p ∈ (s.resolve who (.destroyCard f true n) (some (.monster id))).pending ↔ p ∈ s.pending := by
+  simp only [State.resolve]
+  split <;>
+  simp only [State.removeMonsters, State.release, State.dropMonsters, State.toGrave, State.addPending,
     State.detach, State.dropSpellTraps, State.modifyPlayer_pending, mem_segoc, List.mem_append, ↓reduceIte,
     List.not_mem_nil, or_false]
 
@@ -8765,5 +8770,149 @@ theorem State.resolve_dump_other (s : State) (who : Side) (f : CardFilter) (r : 
 theorem TrigEffect.dump_safe (f : CardFilter) :
     (TrigEffect.dump f).safe = true ∧ (TrigEffect.dump f).toEffect = .dump f ∧
       (Effect.dump f).safe = true ∧ (Effect.dump f).targeted = false := ⟨rfl, rfl, rfl, rfl⟩
+
+/-! ## 破坏了的话抽卡、按破坏的怪兽数给与伤害（鱼弹突击、粗人对刺、雷轰、冰晶） -/
+
+/-- 怪兽离场不动卡组 -/
+theorem State.removeMonsters_deck (s : State) (side side' : Side) (pred : Monster → Bool) (b : Bool) :
+    ((s.removeMonsters side pred b).player side').deck = (s.player side').deck := by
+  unfold State.removeMonsters State.release
+  cases b <;> cases side <;> cases side' <;>
+    simp [State.detach, State.dropSpellTraps, State.dropMonsters, State.toGrave, State.addPending,
+      State.modifyPlayer, State.player, Player.put, Player.bury, Side.other]
+
+/-- 怪兽离场不动基本分 -/
+theorem State.removeMonsters_lp (s : State) (side side' : Side) (pred : Monster → Bool) (b : Bool) :
+    ((s.removeMonsters side pred b).player side').lp = (s.player side').lp := by
+  unfold State.removeMonsters State.release
+  cases b <;> cases side <;> cases side' <;>
+    simp [State.detach, State.dropSpellTraps, State.dropMonsters, State.toGrave, State.addPending,
+      State.modifyPlayer, State.player, Player.put, Player.bury, Side.other]
+
+/-- 魔法与陷阱区的卡离场不动手卡 -/
+theorem State.removeSpellTraps_hand (s : State) (side side' : Side) (pred : SetCard → Bool) (b : Bool) :
+    ((s.removeSpellTraps side pred b).player side').hand = (s.player side').hand := by
+  unfold State.removeSpellTraps
+  rw [State.removeMonsters_hand, State.removeMonsters_hand]
+  cases b <;> cases side <;> cases side' <;> simp [State.dropSpellTraps, State.modifyPlayer, State.player, Player.put]
+
+/-- 魔法与陷阱区的卡离场不动卡组 -/
+theorem State.removeSpellTraps_deck (s : State) (side side' : Side) (pred : SetCard → Bool) (b : Bool) :
+    ((s.removeSpellTraps side pred b).player side').deck = (s.player side').deck := by
+  unfold State.removeSpellTraps
+  rw [State.removeMonsters_deck, State.removeMonsters_deck]
+  cases b <;> cases side <;> cases side' <;> simp [State.dropSpellTraps, State.modifyPlayer, State.player, Player.put]
+
+/-- **破坏了的话抽卡**（鱼弹突击、粗人对刺）：对象的怪兽结算时还在场上、还是条件里的表示形式的话，
+破坏之后自己从卡组抽 `n` 张（手卡后面多了卡组最上面的 `n` 张） -/
+theorem State.resolve_destroyCard_draw (s : State) (who side : Side) (f : FieldFilter) (b : Bool) (n : Nat)
+    (m : Monster) (hm : m ∈ (s.player side).monsters) (hf : (if m.faceUp then f.faceUp else f.faceDown) = true) :
+    ((s.resolve who (.destroyCard f b n) (some (.monster m.id))).player who).hand =
+      (s.player who).hand ++ (s.player who).deck.take n := by
+  simp only [State.resolve]
+  split
+  · simp only [State.player_modifyPlayer, ↓reduceIte, Player.draw, State.removeMonsters_hand,
+      State.removeMonsters_deck]
+  · rename_i hc
+    have hn : n = 0 := by
+      refine Classical.byContradiction fun hn => hc ?_
+      have hm' : (m.id == m.id) = true ∧ (if m.faceUp = true then f.faceUp else f.faceDown) = true := ⟨by simp, hf⟩
+      simp only [Bool.and_eq_true, bne_iff_ne, ne_eq, hn, not_false_eq_true, true_and, Bool.or_eq_true,
+        List.any_eq_true]
+      cases side
+      · exact Or.inl ⟨m, hm, hm'⟩
+      · exact Or.inr ⟨m, hm, hm'⟩
+    subst hn
+    simp only [State.removeMonsters_hand, List.take_zero, List.append_nil]
+
+
+/-- 魔法与陷阱区的卡也一样：对象结算时还在、还是条件里的表示形式的话，破坏之后抽 `n` 张 -/
+theorem State.resolve_destroyCard_draw_spellTrap (s : State) (who side : Side) (f : FieldFilter) (b : Bool) (n : Nat)
+    (c : SetCard) (hc : c ∈ (s.player side).spellTraps) (hf : (if c.faceUp then f.faceUp else f.faceDown) = true) :
+    ((s.resolve who (.destroyCard f b n) (some (.spellTrap c.id))).player who).hand =
+      (s.player who).hand ++ (s.player who).deck.take n := by
+  simp only [State.resolve]
+  split
+  · simp only [State.player_modifyPlayer, ↓reduceIte, Player.draw, State.removeSpellTraps_hand,
+      State.removeSpellTraps_deck]
+  · rename_i h
+    have hn : n = 0 := by
+      refine Classical.byContradiction fun hn => h ?_
+      have hc' : (c.id == c.id) = true ∧ (if c.faceUp = true then f.faceUp else f.faceDown) = true := ⟨by simp, hf⟩
+      simp only [Bool.and_eq_true, bne_iff_ne, ne_eq, hn, not_false_eq_true, true_and, Bool.or_eq_true,
+        List.any_eq_true]
+      cases side
+      · exact Or.inl ⟨c, hc, hc'⟩
+      · exact Or.inr ⟨c, hc, hc'⟩
+    subst hn
+    simp only [State.removeSpellTraps_hand, List.take_zero, List.append_nil]
+
+/-- **不在了的话不抽**：对象的怪兽结算时已经不在场上的话，什么都不破坏，也不抽卡 -/
+theorem State.resolve_destroyCard_gone (s : State) (who : Side) (f : FieldFilter) (b : Bool) (n id : Nat)
+    (h : ∀ side, ∀ m ∈ (s.player side).monsters, m.id ≠ id) :
+    ((s.resolve who (.destroyCard f b n) (some (.monster id))).player who).hand = (s.player who).hand ∧
+      ((s.resolve who (.destroyCard f b n) (some (.monster id))).player who).deck = (s.player who).deck := by
+  simp only [State.resolve]
+  split
+  · rename_i hc
+    exfalso
+    simp only [Bool.and_eq_true, Bool.or_eq_true, List.any_eq_true, beq_iff_eq] at hc
+    obtain ⟨_, ⟨m, hm, hm', _⟩ | ⟨m, hm, hm', _⟩⟩ := hc
+    · exact h _ m hm hm'
+    · exact h _ m hm hm'
+  · exact ⟨by rw [State.removeMonsters_hand, State.removeMonsters_hand],
+      by rw [State.removeMonsters_deck, State.removeMonsters_deck]⟩
+
+/-- **卡组不够的话不能发动**：卡组不足 `n` 张时不能发动「破坏了的话抽 `n` 张」的效果
+（ygopro 的 `IsPlayerCanDraw(tp,1)`） -/
+theorem State.refFor_destroyCard_deck (s : State) (who side : Side) (f : FieldFilter) (b : Bool) (n i : Nat)
+    (hd : (s.player who).deck.length < n) :
+    s.refFor who (.destroyCard f b n) (some (.monster side i)) = none ∧
+      s.refFor who (.destroyCard f b n) (some (.spellTrap side i)) = none := by
+  have : decide (n ≤ (s.player who).deck.length) = false := decide_eq_false (Nat.not_le.mpr hd)
+  constructor <;> simp only [State.refFor] <;> split <;> simp [this]
+
+/-- **按破坏的怪兽数给与伤害**（雷轰、冰晶）：对方基本分减少 `burn` × 破坏的怪兽数（`State.destroyCount`），
+自己的基本分不变；`burn` 是 0 的话（黑洞这些）基本分都不变 -/
+theorem State.resolve_destroyMonsters_lp (s : State) (who : Side) (mine opp : Bool) (f : MonsterFilter) (burn : Nat)
+    (g : Bool) (r : Option Ref) :
+    ((s.resolve who (.destroyMonsters mine opp f burn g) r).player who.other).lp =
+        (s.player who.other).lp - burn * s.destroyCount who mine opp f g ∧
+      ((s.resolve who (.destroyMonsters mine opp f burn g) r).player who).lp = (s.player who).lp := by
+  have hk : ∀ t : State, (t.player who).lp = (s.player who).lp → (t.player who.other).lp = (s.player who.other).lp →
+      ((if burn == 0 then t else
+          t.modifyPlayer who.other fun x => x.damage (burn * s.destroyCount who mine opp f g)).player who.other).lp =
+        (s.player who.other).lp - burn * s.destroyCount who mine opp f g ∧
+      ((if burn == 0 then t else
+          t.modifyPlayer who.other fun x => x.damage (burn * s.destroyCount who mine opp f g)).player who).lp =
+        (s.player who).lp := by
+    intro t h1 h2
+    split
+    · rename_i hb
+      simp only [beq_iff_eq] at hb
+      subst hb
+      simp [h1, h2]
+    · cases who <;> simp [State.modifyPlayer, State.player, Side.other, Player.damage] at h1 h2 ⊢ <;> simp [h1, h2]
+  simp only [State.resolve]
+  apply hk <;> cases mine <;> cases opp <;> simp [State.removeMonsters_lp]
+
+/-- 只数送去墓地的（冰晶）不会比数全部破坏的（雷轰）多：衍生物、灵摆怪兽不算 -/
+theorem State.destroyCount_grave_le (s : State) (who : Side) (mine opp : Bool) (f : MonsterFilter) :
+    s.destroyCount who mine opp f true ≤ s.destroyCount who mine opp f false := by
+  simp only [State.destroyCount, Bool.not_true, Bool.false_or, Bool.not_false, Bool.true_or, Bool.and_true]
+  have h := fun (side : Side) => List.countP_mono_left (l := (s.player side).monsters)
+    (p := fun m => f.matches who side m && (!m.token && !m.toCard.isPendulum)) (q := fun m => f.matches who side m)
+    (fun m _ hm => by simp only [Bool.and_eq_true] at hm; exact hm.1)
+  have h1 := h who
+  have h2 := h who.other
+  cases mine <;> cases opp <;> simp only [↓reduceIte, Bool.false_eq_true] <;> omega
+
+/-- **神圣防护罩 -反射镜力-** 要对方场上有攻击表示的怪兽才能发动（邪恶防护罩 -暗黑之力- 要守备表示的）：攻击的怪兽
+作为粗人对刺的代价被解放了、别的怪兽是守备表示的话不能发动 -/
+theorem State.refFor_massRemoval (s : State) (who : Side) (ap b : Bool) :
+    (s.refFor who (.massRemoval ap b) none).isSome =
+      (s.player who.other).monsters.any (fun m => (m.pos == .attack) == ap) := by
+  simp only [State.refFor]
+  split <;> simp_all
 
 end YuGiOh

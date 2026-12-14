@@ -17,8 +17,8 @@ import YuGiOh.Basic
 * 效果是一个起动效果（`IgnAbility`）的效果怪兽：31 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……）；
 * 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：8 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
 * 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：76 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
-* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：182 张（通常、速攻、永续、装备、场地、仪式魔法）；
-* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：70 张（通常、反击、永续陷阱）。
+* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：185 张（通常、速攻、永续、装备、场地、仪式魔法）；
+* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：75 张（通常、反击、永续陷阱）。
 
 手坑、诱发效果、起动效果、诱发即时效果、魔法和陷阱要求英文效果文本**整段**符合一个模板（比如「Draw 2 cards.」）。
 每张卡的标识符由英文名转成驼峰式，`name` 字段是中文名。完整的统计见 `data/yugioh/COVERAGE.md`。
@@ -6053,6 +6053,14 @@ This card is used to Ritual Summon "The Masked Beast". You must also Tribute mon
 def curseOfTheMaskedBeast : Card :=
   { name := "假面魔兽的仪式", kind := .spell .ritual (.ritual { name := some "假面魔兽 鬼面修道士" } false), series := ["Mask"] }
 
+/-- 电脑网交叉清除（Cynet Crosswipe）· 速攻魔法 · 密码 77449773
+
+①：把自己场上1只电子界族怪兽解放，以场上1张卡为对象才能发动。那张卡破坏。
+
+Tribute 1 Cyberse monster, then target 1 card on the field; destroy it. -/
+def cynetCrosswipe : Card :=
+  { name := "电脑网交叉清除", kind := .spell .quick (.destroyCard {}) (cost := .tribute 1 { races := [.cyberse], faceDown := true }), series := ["Cynet"] }
+
 /-- 电脑网挖矿（Cynet Mining）· 通常魔法 · 密码 57160136
 
 这个卡名的卡在1回合只能发动1张。
@@ -6607,6 +6615,14 @@ Special Summon 1 Level 2 or lower Machine monster from your hand. -/
 def magnetCircleLV2 : Card :=
   { name := "磁力召唤圆 LV2", kind := .spell .normal (.summonCard .hand { races := [.machine], maxLevel := 2 } none), series := ["Magnet", "LV"] }
 
+/-- 威风妖怪旋风（Majespecter Cyclone）· 速攻魔法 · 密码 49366157
+
+①：把自己场上1只魔法师族·风属性怪兽解放，以对方场上1只怪兽为对象才能发动。那只怪兽破坏。
+
+Tribute 1 WIND Spellcaster monster, then target 1 monster your opponent controls; destroy it. -/
+def majespecterCyclone : Card :=
+  { name := "威风妖怪旋风", kind := .spell .quick (.destroyMonster { side := some .opp, faceDown := true }) (cost := .tribute 1 { attrs := [.wind], races := [.spellcaster], faceDown := true }), series := ["Majespecter"] }
+
 /-- 冰结界的纹章（Medallion of the Ice Barrier）· 通常魔法 · 密码 84206435
 
 ①：从卡组把1只「冰结界」怪兽加入手卡。
@@ -7108,6 +7124,14 @@ If you control "Dark Magician": Target 1 monster your opponent controls; destroy
 def thousandKnives : Card :=
   { name := "千把刀", kind := .spell .normal (.destroyMonster { side := some .opp, faceDown := true }), ifControl := some { name := some "黑魔术师" } }
 
+/-- 雷轰（Thunder Crash）· 通常魔法 · 密码 69196160
+
+破坏自己场上存在的所有怪兽。对对方造成被破坏的怪兽数量×300点的伤害。
+
+Destroy all monsters you control, and if you do, inflict 300 damage to your opponent for each monster destroyed. -/
+def thunderCrash : Card :=
+  { name := "雷轰", kind := .spell .normal (.destroyMonsters true false { faceDown := true } 300) }
+
 /-- 漏雷（Thunder Short）· 通常魔法 · 密码 20264508
 
 对方场上存在的怪兽每有1只，给与对方基本分400分伤害。
@@ -7278,6 +7302,14 @@ Target 1 monster in your GY; Special Summon it in Defense Position. -/
 def backToTheFront : Card :=
   { name := "战线复归", kind := .trap .normal .free (.reborn true {} true) }
 
+/-- 弩弓部队（Ballista Squad）· 通常陷阱 · 密码 80584548
+
+①：把自己场上1只怪兽解放，以对方场上1张卡为对象才能发动。那张卡破坏。
+
+Tribute 1 monster, then target 1 card your opponent controls; destroy it. -/
+def ballistaSquad : Card :=
+  { name := "弩弓部队", kind := .trap .normal .free (.destroyCard { side := some .opp }) (cost := .tribute 1 { faceDown := true }) }
+
 /-- 竹头木屑（Bamboo Scrap）· 通常陷阱 · 密码 28062325
 
 把自己场上存在的1只植物族怪兽解放发动。在对方场上把2只「植物衍生物」（植物族·地·1星·攻800/守500）守备表示特殊召唤。
@@ -7358,6 +7390,14 @@ All monsters on your side of the field are changed to face-up Defense Position. 
 def desertSunlight : Card :=
   { name := "沙漠之光", kind := .trap .normal .free (.positions true false { atk := true, down := some false }) }
 
+/-- 冰晶（Diamond Dust）· 通常陷阱 · 密码 98643358
+
+场上的水属性怪兽全部破坏。那之后，给与对方基本分这个效果破坏送去墓地的水属性怪兽数量×500的数值的伤害。
+
+Destroy as many WATER monsters on the field as possible, then inflict 500 damage to your opponent for each WATER monster destroyed and sent to the Graveyard by this effect. -/
+def diamondDust : Card :=
+  { name := "冰晶", kind := .trap .normal .free (.destroyMonsters true true { attrs := [.water] } 500 true) }
+
 /-- 次元幽闭（Dimensional Prison）· 通常陷阱 · 密码 70342110
 
 对方怪兽的攻击宣言时，选择1只攻击怪兽才能发动。选择的攻击怪兽从游戏中除外。
@@ -7397,6 +7437,22 @@ def elementalRecharge : Card :=
 Tribute 1 Reptile-Type monster; Special Summon 1 "Evolsaur" monster from your Deck. -/
 def evoInstant : Card :=
   { name := "突然进化", kind := .trap .normal .free (.summonCard .deck { series := some "Evolsaur" } none) (cost := .tribute 1 { races := [.reptile], faceDown := true }), series := ["Evo-", "Evol"] }
+
+/-- 粗人对刺（Expendable Dai）· 通常陷阱 · 密码 84125619
+
+①：把自己场上1只战士族怪兽解放，以场上1张卡为对象才能发动。那张卡破坏，自己从卡组抽1张。
+
+Tribute 1 Warrior monster, then target 1 card on the field; destroy it, and if you do, draw 1 card. -/
+def expendableDai : Card :=
+  { name := "粗人对刺", kind := .trap .normal .free (.destroyCard {} false 1) (cost := .tribute 1 { races := [.warrior], faceDown := true }) }
+
+/-- 鱼弹突击（Fish Depth Charge）· 通常陷阱 · 密码 58873391
+
+把自己场上存在的1只鱼族怪兽解放发动。场上1张卡破坏，从自己卡组抽1张卡。
+
+Tribute 1 Fish monster, then target 1 card on the field; destroy that target, and if you do, draw 1 card. -/
+def fishDepthCharge : Card :=
+  { name := "鱼弹突击", kind := .trap .normal .free (.destroyCard {} false 1) (cost := .tribute 1 { races := [.fish], faceDown := true }) }
 
 /-- 反冲（Forced Back）· 反击陷阱 · 密码 43340443
 
@@ -7504,6 +7560,14 @@ def magicalMusketDesperado : Card :=
 When a monster(s) would be Special Summoned, or a monster effect is activated: Tribute 1 WIND Spellcaster monster; negate the Summon or activation, and if you do, destroy that card. -/
 def majespecterTempest : Card :=
   { name := "威风妖怪大暴风", kind := .trap .counter (.summoning { normal := false, flip := false, alt := .monster }) (.negateSummon {} .destroy) (cost := .tribute 1 { races := [.spellcaster], attrs := [.wind], faceDown := true }), series := ["Majespecter"] }
+
+/-- 威风妖怪龙卷（Majespecter Tornado）· 通常陷阱 · 密码 36183881
+
+①：把自己场上1只魔法师族·风属性怪兽解放，以对方场上1只怪兽为对象才能发动。那只怪兽除外。
+
+Tribute 1 WIND Spellcaster monster, then target 1 monster your opponent controls; banish it. -/
+def majespecterTornado : Card :=
+  { name := "威风妖怪龙卷", kind := .trap .normal .free (.destroyCard { spellTraps := false, side := some .opp } true) (cost := .tribute 1 { attrs := [.wind], races := [.spellcaster], faceDown := true }), series := ["Majespecter"] }
 
 /-- 弱体化之假面（Mask of Weakness）· 通常陷阱 · 密码 57882509
 
@@ -8941,6 +9005,7 @@ def spells : List Card := [
   cosmicCyclone,
   creepingDarkness,
   curseOfTheMaskedBeast,
+  cynetCrosswipe,
   cynetMining,
   darkBurningAttack,
   darkCore,
@@ -9009,6 +9074,7 @@ def spells : List Card := [
   machineConversionFactory,
   magicalStoneExcavation,
   magnetCircleLV2,
+  majespecterCyclone,
   medallionOfTheIceBarrier,
   melffyTag,
   messengerOfPeace,
@@ -9070,6 +9136,7 @@ def spells : List Card := [
   theBeginningOfTheEnd,
   theWarriorReturningAlive,
   thousandKnives,
+  thunderCrash,
   thunderShort,
   toonTableOfContents,
   tradeIn,
@@ -9094,6 +9161,7 @@ def spells : List Card := [
 /-- 这个文件里的全部陷阱卡 -/
 def traps : List Card := [
   backToTheFront,
+  ballistaSquad,
   bambooScrap,
   blackHornOfHeaven,
   callOfTheHaunted,
@@ -9104,11 +9172,14 @@ def traps : List Card := [
   darkBribe,
   darkMirrorForce,
   desertSunlight,
+  diamondDust,
   dimensionalPrison,
   divineWrath,
   drainingShield,
   elementalRecharge,
   evoInstant,
+  expendableDai,
+  fishDepthCharge,
   forcedBack,
   giftOfTheMysticalElf,
   gleipnirTheFettersOfFenrir,
@@ -9122,6 +9193,7 @@ def traps : List Card := [
   magicalExplosion,
   magicalMusketDesperado,
   majespecterTempest,
+  majespecterTornado,
   maskOfWeakness,
   mindOverMatter,
   mirrorForce,

@@ -768,6 +768,13 @@ def State.isTop (s : State) (who : Side) (t : Top) (side : Side) (m : Monster) :
 def State.topCount (s : State) (who : Side) (t : Top) : Nat :=
   (s.player .mine).monsters.countP (s.isTop who t .mine) + (s.player .opp).monsters.countP (s.isTop who t .opp)
 
+/-- `who` 一方的 `Effect.destroyMonsters mine opp f _ grave` 破坏的怪兽数（结算之前数）：自己场上（`mine`）和
+对方场上（`opp`）满足 `f` 的怪兽；`grave` 为真时只数会送去墓地的（衍生物消失，灵摆怪兽加入额外卡组，`Player.put`） -/
+def State.destroyCount (s : State) (who : Side) (mine opp : Bool) (f : MonsterFilter) (grave : Bool) : Nat :=
+  let hit := fun (side : Side) =>
+    (s.player side).monsters.countP fun m => f.matches who side m && (!grave || (!m.token && !m.toCard.isPendulum))
+  (if mine then hit who else 0) + (if opp then hit who.other else 0)
+
 /-- `who` 一方的效果结算。`r` 是发动时记住的对象；对象已经不在了的话，对它的处理不进行。
 （「无效发动」在 `State.resolveLink` 里处理。） -/
 def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State :=
@@ -778,9 +785,11 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
   | .damage a b, _ => (s.modifyPlayer foe (·.damage a)).modifyPlayer who (·.damage b)
   | .tally n t gain, _ =>
     if gain then s.modifyPlayer who (·.heal (n * s.tally who t)) else s.modifyPlayer foe (·.damage (n * s.tally who t))
-  | .destroyMonsters mine opp f, _ =>
-    let s := if mine then s.removeMonsters who (f.matches who who) else s
-    if opp then s.removeMonsters foe (f.matches who foe) else s
+  | .destroyMonsters mine opp f burn grave, _ =>
+    let t := if mine then s.removeMonsters who (f.matches who who) else s
+    let t := if opp then t.removeMonsters foe (f.matches who foe) else t
+    -- 之后按破坏的怪兽数给与伤害（ygopro：`Duel.Destroy` 的返回值；冰晶数送去墓地的，`GetOperatedGroup`）
+    if burn == 0 then t else t.modifyPlayer foe (·.damage (burn * s.destroyCount who mine opp f grave))
   | .pump p, some (.monster id) =>
     -- 结算时对象还要表侧表示；种族这些条件不再确认（和 ygopro 的脚本一样，只看 `IsRelateToEffect`、`IsFaceup`）
     -- 禁忌的圣杯：效果也无效（`Pump.negate`）
@@ -868,13 +877,19 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
     | none => s
   | .destroyMonster _, some (.monster id) =>
     (s.removeMonsters .mine (·.id == id)).removeMonsters .opp (·.id == id)
-  | .destroyCard f b, some (.monster id) =>
-    -- 结算时还要是对象的条件里的表示形式（盖放的卡被翻开了的话不破坏）
+  | .destroyCard f b n, some (.monster id) =>
+    -- 结算时还要是对象的条件里的表示形式（盖放的卡被翻开了的话不破坏）；破坏了的话抽 `n` 张
     let g := fun (m : Monster) => m.id == id && (if m.faceUp then f.faceUp else f.faceDown)
-    (s.removeMonsters .mine g b).removeMonsters .opp g b
-  | .destroyCard f b, some (.spellTrap id) =>
+    let t := (s.removeMonsters .mine g b).removeMonsters .opp g b
+    if n != 0 && ((s.player .mine).monsters.any g || (s.player .opp).monsters.any g) then
+      t.modifyPlayer who (·.draw n)
+    else t
+  | .destroyCard f b n, some (.spellTrap id) =>
     let g := fun (c : SetCard) => c.id == id && (if c.faceUp then f.faceUp else f.faceDown)
-    (s.removeSpellTraps .mine g b).removeSpellTraps .opp g b
+    let t := (s.removeSpellTraps .mine g b).removeSpellTraps .opp g b
+    if n != 0 && ((s.player .mine).spellTraps.any g || (s.player .opp).spellTraps.any g) then
+      t.modifyPlayer who (·.draw n)
+    else t
   | .bounce f, some (.monster id) =>
     -- 结算时还要是对象的条件里的表示形式；只让一张卡回到手卡（场上的卡编号各不相同）
     let g := fun (m : Monster) => m.id == id && f.monsters && (if m.faceUp then f.faceUp else f.faceDown)
@@ -1764,7 +1779,7 @@ def State.refFor (s : State) (who : Side) : Effect → Option Target → Option 
   | .gainLP _, none => some none
   | .damage _ _, none => some none
   | .tally _ t _, none => if !t.need || 0 < s.tally who t then some none else none
-  | .destroyMonsters mine opp f, none =>
+  | .destroyMonsters mine opp f _ _, none =>
     if (mine && (s.player who).monsters.any (f.matches who who)) ||
         (opp && (s.player who.other).monsters.any (f.matches who who.other))
     then some none else none
@@ -1808,7 +1823,10 @@ def State.refFor (s : State) (who : Side) : Effect → Option Target → Option 
     match (s.player side).spellTraps[i]? with
     | some c => some (some (.spellTrap c.id))
     | none => none
-  | .massRemoval _ _, none => some none
+  -- 对方场上没有攻击表示（守备表示）的怪兽的话不能发动（脚本的 `target` 在 `chk==0` 时要求有一只）：
+  -- 攻击的怪兽作为代价被解放了的时候
+  | .massRemoval attackPos _, none =>
+    if (s.player who.other).monsters.any (fun m => (m.pos == .attack) == attackPos) then some none else none
   | .removeAttacker _ _, none => s.attackerRef who
   | .negateAttack _ _, none => s.attackerRef who
   | .destroySummoned, none =>
@@ -1834,13 +1852,20 @@ def State.refFor (s : State) (who : Side) : Effect → Option Target → Option 
     match (s.player side).monsters[i]? with
     | some m => if f.matches who side m then some (some (.monster m.id)) else none
     | none => none
-  | .destroyCard f _, some (.monster side i) =>
+  | .destroyCard f _ n, some (.monster side i) =>
+    -- 破坏了的话抽 `n` 张：卡组要有 `n` 张（ygopro 的 `IsPlayerCanDraw(tp,n)`）
     match (s.player side).monsters[i]? with
-    | some m => if f.monsters && f.ok who side m.faceUp then some (some (.monster m.id)) else none
+    | some m =>
+      if f.monsters && f.ok who side m.faceUp && decide (n ≤ (s.player who).deck.length) then
+        some (some (.monster m.id))
+      else none
     | none => none
-  | .destroyCard f _, some (.spellTrap side i) =>
+  | .destroyCard f _ n, some (.spellTrap side i) =>
     match (s.player side).spellTraps[i]? with
-    | some c => if f.spellTraps && f.ok who side c.faceUp then some (some (.spellTrap c.id)) else none
+    | some c =>
+      if f.spellTraps && f.ok who side c.faceUp && decide (n ≤ (s.player who).deck.length) then
+        some (some (.spellTrap c.id))
+      else none
     | none => none
   | .bounce f, some (.monster side i) =>
     match (s.player side).monsters[i]? with

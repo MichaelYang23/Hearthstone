@@ -83,7 +83,7 @@ def IgnEffect.targeted : IgnEffect → Bool
 
 def Effect.targeted : Effect → Bool
   | .pump _ | .toFaceDown | .toAttack | .reborn .. | .removeSpellTrap _ | .attach _ | .destroyMonster _
-  | .destroyCard _ _ | .recover _ | .banishGrave _ | .bounce _ | .control _ _ | .repos .. => true
+  | .destroyCard .. | .recover _ | .banishGrave _ | .bounce _ | .control _ _ | .repos .. => true
   | _ => false
 
 /-- 回合玩家所有「形式良好」的起动效果的发动：有起动效果的每只怪兽，代价的每种解放（或者取除的超量素材、丢弃的手卡），

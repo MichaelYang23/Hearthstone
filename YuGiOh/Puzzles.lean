@@ -7180,4 +7180,206 @@ theorem puzzle181_rules :
         { monsters := [babyDragon.toMonster, babyDragon.toMonster], hand := [dragonicTactics],
           deck := [redEyesBlackDragon] } {}).run [.activate 0 none [0, 1]]).isSome = false := by decide
 
+/-! # 第五十五部分：破坏了的话抽卡、按破坏的怪兽数给与伤害，代价是解放怪兽的破坏
+
+* 「那张卡破坏，破坏了的话抽 1 张」（`Effect.destroyCard` 的第三个参数，鱼弹突击、粗人对刺）：自己卡组没有卡的话
+  不能发动（ygopro 脚本的 `IsPlayerCanDraw(tp,1)`）；对象在结算前已经离场的话什么都不做，也不抽卡。
+* 「破坏，给与对方破坏的怪兽数量 × 300 的伤害」（`Effect.destroyMonsters` 的 `burn`，雷轰）：里侧表示的怪兽、
+  衍生物也算；「送去墓地的水属性怪兽数量 × 500」（`grave`，冰晶）不算衍生物和灵摆怪兽（它们不去墓地）。
+  冰晶只破坏表侧表示的水属性怪兽（ygopro 脚本的 `IsFaceup() and IsAttribute(ATTRIBUTE_WATER)`），自己的也破坏。
+* 代价是解放怪兽、以场上的卡为对象的魔法陷阱卡（弩弓部队、电脑网交叉清除、威风妖怪旋风、威风妖怪龙卷，还有上面两张）：
+  先解放再选对象，对象的编号是解放之后的局面里的（发动的卡、解放的怪兽、装备在它上面的卡都不能选；
+  ygopro 脚本的 `desfilter` 也排除它们）。威风妖怪旋风、龙卷要解放「风属性的魔法师族」怪兽，两个条件都要满足。 -/
+
+/-! ## 残局 182：雷轰
+
+自己场上有巨斧袭击者（1700 攻），手卡是替罪羊（速攻魔法：4 只衍生物）和雷轰（通常魔法：破坏自己场上的所有怪兽，
+每只给与对方 300 伤害）。对手场上没有卡。
+
+巨斧袭击者直接攻击：1700。主要阶段 2 发动替罪羊，再发动雷轰破坏自己场上的 5 只怪兽：5 × 300 = 1500，一共 3200。
+在主要阶段 1 就用雷轰的话巨斧袭击者没法攻击了，只有 1500。 -/
+
+def puzzle182 (lp : Nat) : State :=
+  State.setup { monsters := [axeRaider.toMonster], hand := [scapegoat, thunderCrash] } { lp }
+
+/-- 巨斧袭击者直接攻击，主要阶段 2 发动替罪羊和雷轰 -/
+theorem puzzle182_line :
+    (puzzle182 3200).isLethal [.toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass, .toMain2,
+      .activate 0 none, .pass, .pass, .activate 0 none, .pass, .pass] = true := by decide
+
+theorem puzzle182_wins : (puzzle182 3200).Wins := by decide +kernel
+
+theorem puzzle182_lp3201 : ¬ (puzzle182 3201).Wins := by decide +kernel
+
+/-- 衍生物也算被破坏的怪兽（不进墓地）；里侧表示的怪兽也破坏、也算。雷轰要自己场上有怪兽才能发动
+（只有对手场上有怪兽不行），是通常魔法，战斗阶段不能发动 -/
+theorem puzzle182_rules :
+    ((puzzle182 8000).run [.activate 0 none, .pass, .pass, .activate 0 none, .pass, .pass]).map
+      (fun s => (s.opp.lp, s.me.monsters.length, s.me.grave.map (·.name))) =
+      some (6500, 0, ["替罪羊", "巨斧袭击者", "雷轰"]) ∧
+    ((State.setup { monsters := [kuriboh.toMonster .faceDown, axeRaider.toMonster], hand := [thunderCrash] } {}).run
+      [.activate 0 none, .pass, .pass]).map (fun s => (s.opp.lp, s.me.grave.map (·.name))) =
+      some (7400, ["栗子球", "巨斧袭击者", "雷轰"]) ∧
+    ((State.setup { hand := [thunderCrash] } { monsters := [axeRaider.toMonster] }).run
+      [.activate 0 none]).isSome = false ∧
+    ((puzzle182 8000).run [.toBattle, .pass, .pass, .activate 1 none]).isSome = false := by decide
+
+/-! ## 残局 183：冰晶
+
+自己场上有大白鲨（水属性，1600 攻）和巨斧袭击者（地属性，1700 攻），盖放着冰晶（通常陷阱：破坏场上所有表侧表示的
+水属性怪兽，每只送去墓地的给与对方 500 伤害）。对手场上有表侧攻击表示的要塞鲸（水属性，2350 攻）和
+海原的女战士（水属性，1300 攻）。
+
+冰晶连自己的大白鲨一起破坏：3 × 500 = 1500；巨斧袭击者直接攻击：1700，一共 3200。
+先用大白鲨攻击海原的女战士（300）再发动冰晶的话只破坏 2 只（1000），一共 3000。 -/
+
+def puzzle183 (lp : Nat) : State :=
+  State.setup { monsters := [greatWhite.toMonster, axeRaider.toMonster], spellTraps := [diamondDust.toSet] }
+    { lp, monsters := [fortressWhale.toMonster, amazonOfTheSeas.toMonster] }
+
+/-- 发动冰晶破坏 3 只水属性怪兽，巨斧袭击者直接攻击 -/
+theorem puzzle183_line :
+    (puzzle183 3200).isLethal [.activateSet 0 none, .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass,
+      .pass, .pass, .pass] = true := by decide
+
+theorem puzzle183_wins : (puzzle183 3200).Wins := by decide +kernel
+
+theorem puzzle183_lp3201 : ¬ (puzzle183 3201).Wins := by decide +kernel
+
+/-- 双方的水属性怪兽都破坏；里侧表示的水属性怪兽不破坏，场上没有表侧表示的水属性怪兽的话不能发动 -/
+theorem puzzle183_rules :
+    ((puzzle183 8000).run [.activateSet 0 none, .pass, .pass]).map
+      (fun s => (s.opp.lp, s.me.monsters.map (·.name), s.opp.grave.map (·.name))) =
+      some (6500, ["巨斧袭击者"], ["要塞鲸", "海原的女战士"]) ∧
+    ((State.setup { monsters := [axeRaider.toMonster], spellTraps := [diamondDust.toSet] }
+        { monsters := [amazonOfTheSeas.toMonster .faceDown, fortressWhale.toMonster] }).run
+      [.activateSet 0 none, .pass, .pass]).map (fun s => (s.opp.lp, s.opp.monsters.map (·.name))) =
+      some (7500, ["海原的女战士"]) ∧
+    ((State.setup { monsters := [axeRaider.toMonster], spellTraps := [diamondDust.toSet] }
+        { monsters := [amazonOfTheSeas.toMonster .faceDown] }).run [.activateSet 0 none]).isSome = false := by decide
+
+/-! ## 残局 184：粗人对刺
+
+自己场上有精灵剑士（战士族，1400 攻）和青眼白龙（龙族，3000 攻），盖放着粗人对刺（通常陷阱：解放 1 只战士族怪兽，
+以场上 1 张卡为对象，那张卡破坏，破坏了的话抽 1 张），卡组是火球（500 伤害）。对手场上盖放着神圣防护罩 -反射镜力-。
+
+攻击的话对手发动反射镜力，两只都破坏。粗人对刺解放精灵剑士（青眼白龙不是战士族）破坏反射镜力，抽到火球：
+青眼白龙直接攻击 3000，火球 500，一共 3500。 -/
+
+def puzzle184 (lp : Nat) : State :=
+  State.setup
+    { monsters := [celticGuardian.toMonster, blueEyesWhiteDragon.toMonster], spellTraps := [expendableDai.toSet],
+      deck := [hinotama] }
+    { lp, spellTraps := [mirrorForce.toSet] }
+
+/-- 粗人对刺解放精灵剑士、破坏反射镜力，发动抽到的火球，青眼白龙直接攻击 -/
+theorem puzzle184_line :
+    (puzzle184 3500).isLethal [.activateSet 0 (some (.spellTrap .opp 0)) [0], .pass, .pass, .activate 0 none, .pass,
+      .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle184_wins : (puzzle184 3500).Wins := by decide +kernel
+
+theorem puzzle184_lp3501 : ¬ (puzzle184 3501).Wins := by decide +kernel
+
+/-- 解放的要是战士族；卡组没有卡的话不能发动。对象的编号是解放之后的局面里的：解放精灵剑士之后自己场上的第 0 只是
+青眼白龙。对象在结算前离场的话不抽卡：对手连锁发动火灵术-「红」解放了作为对象的火炎木人18。
+鱼弹突击（解放 1 只鱼族怪兽）一样：解放大白鲨、以自己的魔法陷阱区的第 0 张为对象，那是反射镜力（鱼弹突击自己已经不算）。
+精灵剑士攻击、粗人对刺把它解放的话，青眼白龙变成了守备表示时对手不能发动反射镜力（没有攻击表示的怪兽可以破坏），
+青眼白龙是攻击表示的话可以 -/
+theorem puzzle184_rules :
+    ((puzzle184 8000).run [.activateSet 0 (some (.spellTrap .opp 0)) [1]]).isSome = false ∧
+    ((State.setup { monsters := [celticGuardian.toMonster], spellTraps := [expendableDai.toSet] }
+        { spellTraps := [mirrorForce.toSet] }).run [.activateSet 0 (some (.spellTrap .opp 0)) [0]]).isSome = false ∧
+    ((puzzle184 8000).run [.activateSet 0 (some (.monster .mine 0)) [0], .pass, .pass]).map
+      (fun s => (s.me.hand.map (·.name), s.me.monsters.length, s.me.grave.map (·.name))) =
+      some (["火球"], 0, ["精灵剑士", "青眼白龙", "粗人对刺"]) ∧
+    ((State.setup { monsters := [celticGuardian.toMonster], spellTraps := [expendableDai.toSet], deck := [hinotama] }
+        { monsters := [blazingInpachi.toMonster], spellTraps := [spiritualFireArtKurenai.toSet] }).run
+      [.activateSet 0 (some (.monster .opp 0)) [0], .activateSet 0 none [0], .pass, .pass]).map
+      (fun s => (s.me.hand.length, s.me.deck.length, s.me.lp)) = some (0, 1, 6150) ∧
+    ((State.setup
+        { monsters := [greatWhite.toMonster], spellTraps := [fishDepthCharge.toSet, mirrorForce.toSet],
+          deck := [hinotama] } {}).run [.activateSet 0 (some (.spellTrap .mine 0)) [0], .pass, .pass]).map
+      (fun s => (s.me.hand.map (·.name), s.me.spellTraps.length, s.me.grave.map (·.name))) =
+      some (["火球"], 0, ["大白鲨", "神圣防护罩 -反射镜力-", "鱼弹突击"]) ∧
+    ((puzzle184 8000).run [.changePosition 1, .toBattle, .pass, .pass, .attack 0 none,
+      .activateSet 0 (some (.monster .mine 0)) [0], .activateSet 0 none]).isSome = false ∧
+    ((puzzle184 8000).run [.toBattle, .pass, .pass, .attack 0 none, .activateSet 0 (some (.monster .mine 0)) [0],
+      .activateSet 0 none]).isSome = true := by decide
+
+/-! ## 残局 185：弩弓部队
+
+自己场上有里侧守备表示的栗子球和黑魔术师（2500 攻），盖放着弩弓部队（通常陷阱：解放 1 只怪兽，以对方场上 1 张卡为对象，
+那张卡破坏）。对手场上盖放着魔法筒。
+
+黑魔术师攻击的话对手发动魔法筒。弩弓部队解放里侧表示的栗子球（里侧的也可以），破坏魔法筒，黑魔术师直接攻击：2500。
+把栗子球反转召唤、两只都攻击的话对手用魔法筒挡住黑魔术师，只有 300。 -/
+
+def puzzle185 (lp : Nat) : State :=
+  State.setup
+    { monsters := [kuriboh.toMonster .faceDown, darkMagician.toMonster], spellTraps := [ballistaSquad.toSet] }
+    { lp, spellTraps := [magicCylinder.toSet] }
+
+/-- 弩弓部队解放里侧表示的栗子球、破坏魔法筒，黑魔术师直接攻击 -/
+theorem puzzle185_line :
+    (puzzle185 2500).isLethal [.activateSet 0 (some (.spellTrap .opp 0)) [0], .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle185_wins : (puzzle185 2500).Wins := by decide +kernel
+
+theorem puzzle185_lp2501 : ¬ (puzzle185 2501).Wins := by decide +kernel
+
+/-- 弩弓部队只能以对方场上的卡为对象。电脑网交叉清除（速攻魔法）：解放的要是电子界族（黑魔术师不行），
+解放骑狮机兽之后自己场上的第 0 只是黑魔术师 -/
+theorem puzzle185_rules :
+    ((puzzle185 8000).run [.activateSet 0 (some (.monster .mine 0)) [1]]).isSome = false ∧
+    ((State.setup { monsters := [leotron.toMonster, darkMagician.toMonster], hand := [cynetCrosswipe] } {}).run
+      [.activate 0 (some (.monster .mine 0)) [1]]).isSome = false ∧
+    ((State.setup { monsters := [leotron.toMonster, darkMagician.toMonster], hand := [cynetCrosswipe] } {}).run
+      [.activate 0 (some (.monster .mine 0)) [0], .pass, .pass]).map
+      (fun s => (s.me.monsters.length, s.me.grave.map (·.name))) =
+      some (0, ["骑狮机兽", "黑魔术师", "电脑网交叉清除"]) := by decide
+
+/-! ## 残局 186：威风妖怪旋风
+
+自己场上有霞之谷的看守者（风属性魔法师族，1500 攻）和暗黑骑士 盖亚（2300 攻），手卡是威风妖怪旋风（速攻魔法：
+解放 1 只风属性魔法师族怪兽，以对方场上 1 只怪兽为对象，那只怪兽破坏）。对手场上有表侧攻击表示的食人玩偶（1200 攻）
+和守备表示的千年盾（3000 守）。
+
+霞之谷的看守者攻击食人玩偶（300），然后在战斗阶段发动威风妖怪旋风解放它、破坏千年盾，盖亚直接攻击：2300，一共 2600。
+先发动威风妖怪旋风的话，盖亚只能攻击食人玩偶：1100。 -/
+
+def puzzle186 (lp : Nat) : State :=
+  State.setup { monsters := [mistValleyWatcher.toMonster, gaiaTheFierceKnight.toMonster], hand := [majespecterCyclone] }
+    { lp, monsters := [stuffedAnimal.toMonster, millenniumShield.toMonster .defense] }
+
+/-- 霞之谷的看守者攻击食人玩偶，再发动威风妖怪旋风解放它、破坏千年盾，盖亚直接攻击 -/
+theorem puzzle186_line :
+    (puzzle186 2600).isLethal [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass,
+      .activate 0 (some (.monster .opp 0)) [0], .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by
+  decide
+
+theorem puzzle186_wins : (puzzle186 2600).Wins := by decide +kernel
+
+theorem puzzle186_lp2601 : ¬ (puzzle186 2601).Wins := by decide +kernel
+
+/-- 解放的要是风属性的魔法师族：飞鱼（风属性鱼族）、黑魔术师（暗属性魔法师族）都不行；
+对象只能是对方场上的怪兽（自己的怪兽、对方的魔法陷阱卡都不行）。威风妖怪龙卷（通常陷阱）把对象除外，不进墓地 -/
+theorem puzzle186_rules :
+    ((State.setup { monsters := [flyingFish.toMonster, darkMagician.toMonster], hand := [majespecterCyclone] }
+        { monsters := [axeRaider.toMonster] }).run [.activate 0 (some (.monster .opp 0)) [0]]).isSome = false ∧
+    ((State.setup { monsters := [flyingFish.toMonster, darkMagician.toMonster], hand := [majespecterCyclone] }
+        { monsters := [axeRaider.toMonster] }).run [.activate 0 (some (.monster .opp 0)) [1]]).isSome = false ∧
+    ((State.setup { monsters := [mistValleyWatcher.toMonster, darkMagician.toMonster], hand := [majespecterCyclone] }
+        { monsters := [axeRaider.toMonster], spellTraps := [mirrorForce.toSet] }).run
+      [.activate 0 (some (.monster .mine 0)) [0]]).isSome = false ∧
+    ((State.setup { monsters := [mistValleyWatcher.toMonster, darkMagician.toMonster], hand := [majespecterCyclone] }
+        { monsters := [axeRaider.toMonster], spellTraps := [mirrorForce.toSet] }).run
+      [.activate 0 (some (.spellTrap .opp 0)) [0]]).isSome = false ∧
+    ((State.setup { monsters := [mistValleyWatcher.toMonster], spellTraps := [majespecterTornado.toSet] }
+        { monsters := [millenniumShield.toMonster .defense] }).run
+      [.activateSet 0 (some (.monster .opp 0)) [0], .pass, .pass]).map
+      (fun s => (s.opp.banished.map (·.name), s.opp.grave.length, s.me.grave.map (·.name))) =
+      some (["千年盾"], 0, ["霞之谷的看守者", "威风妖怪龙卷"]) := by decide
+
 end YuGiOh.Puzzles

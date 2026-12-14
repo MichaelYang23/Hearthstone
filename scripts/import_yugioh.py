@@ -991,15 +991,33 @@ SPELL_TEMPLATES += [(REBORN, reborn_effect)]
 TRAP_TEMPLATES += [(REBORN, lambda m: (".free", reborn_effect(m)))]
 # Destroying cards on the field. "Destroy all [face-up] Warrior monsters on the field." (`Effect.destroyMonsters` with a
 # `MonsterFilter`): a Type or an Attribute is only known for face-up monsters, so face-down ones are not destroyed and
-# do not count (Warrior Elimination, Breath of Light, Acid Rain).
+# do not count (Warrior Elimination, Breath of Light, Acid Rain). "..., and if you do, inflict 300 damage to your
+# opponent for each monster destroyed." is the damage per destroyed monster (`burn`, Thunder Crash: "Destroy all
+# monsters you control", the face-down ones too, as `aux.TRUE` in its script).
 DESTROY_ALL = (rf"Destroy all (face-up )?((?:{ATTR_RE} )?(?:{RACES_RE})?) ?monsters (on the field|your opponent "
-               r"controls)\.")
+               r"controls|you control)(?:, and if you do, inflict (\d+) damage to your opponent for each monster "
+               r"destroyed)?\.")
 
 
 def destroy_all(m: re.Match) -> str:
     """The `Effect.destroyMonsters` of a spell matched with DESTROY_ALL."""
-    f = lean_filter(m[2].strip() or None)
-    return f".destroyMonsters {'true' if m[3] == 'on the field' else 'false'} true {f}"
+    who = m[2].strip() or None
+    f = lean_filter(who, **({} if who or m[1] else {"faceDown": "true"}))
+    sides = {"on the field": "true true", "your opponent controls": "false true", "you control": "true false"}[m[3]]
+    return f".destroyMonsters {sides} {f}" + (f" {m[4]}" if m[4] else "")
+
+
+# "Destroy as many WATER monsters on the field as possible, then inflict 500 damage to your opponent for each WATER
+# monster destroyed and sent to the Graveyard by this effect." (Diamond Dust): face-up ones (its script's filter), and
+# only those that went to the GY count (`grave`: not Tokens, not Pendulum Monsters; `GetOperatedGroup` filtered by
+# `IsLocation(LOCATION_GRAVE)`).
+DESTROY_BURN_GY = (rf"Destroy as many ({ATTR_RE}) monsters on the field as possible, then inflict (\d+) damage to "
+                   r"your opponent for each \1 monster destroyed and sent to the Graveyard by this effect\.")
+
+
+def destroy_burn_gy(m: re.Match) -> str:
+    """The `Effect.destroyMonsters` of a text matched with DESTROY_BURN_GY."""
+    return f".destroyMonsters true true {lean_filter(m[1])} {m[2]} true"
 
 
 # "target 1 [face-up |Set ]card/monster/Spell/Trap on the field / your opponent controls / you control; destroy it".
@@ -1010,6 +1028,8 @@ def destroy_all(m: re.Match) -> str:
 # field", the face checked again too). "you control" (Oops!: "1 card you control") is `side := some .mine`.
 FIELD_WHAT = r"(face-up |Set )?(card|monster|Spell/Trap(?: Card)?) (on the field|your opponent controls|you control)"
 DESTROY_WHAT = FIELD_WHAT + r"; (destroy|banish) (?:it|that target)\."
+# "...; destroy it, and if you do, draw 1 card." (`Effect.destroyCard` with `draw`): Fish Depth Charge, Expendable Dai.
+DESTROY_DRAW_WHAT = FIELD_WHAT + r"; destroy (?:it|that target), and if you do, draw (\d+) cards?\."
 
 
 def field_filter(m_face: str | None, m_noun: str, m_where: str) -> str:
@@ -1029,13 +1049,17 @@ def field_filter(m_face: str | None, m_noun: str, m_where: str) -> str:
     return "{ " + ", ".join(fields) + " }" if fields else "{}"
 
 
-def destroy_target(m_face: str | None, m_noun: str, m_where: str, trigger: bool = False, verb: str = "destroy") -> str:
+def destroy_target(m_face: str | None, m_noun: str, m_where: str, trigger: bool = False, verb: str = "destroy",
+                   draw: str | None = None) -> str:
     """The `Effect` (or with `trigger` the `TrigEffect`) of a target matched with DESTROY_WHAT (`verb` is its last
-    group: "destroy" or "banish")."""
+    group: "destroy" or "banish"), or with DESTROY_DRAW_WHAT (`draw` cards drawn if it is destroyed, only `destroyCard`
+    has it)."""
     opp = m_where == "your opponent controls"
     mine = m_where == "you control"
     face = (m_face or "").strip()
     banish = verb == "banish"
+    if draw:
+        return f".destroyCard {field_filter(m_face, m_noun, m_where)} false {draw}"
     if m_noun == "monster" and not face and not banish and not mine:
         return ".destroyMonster " + lean_filter(None, **({"side": "some .opp"} if opp else {}), faceDown="true")
     spell_trap = m_noun.startswith("Spell/Trap")
@@ -1045,18 +1069,27 @@ def destroy_target(m_face: str | None, m_noun: str, m_where: str, trigger: bool 
 
 
 # The cost is paid before the target is chosen: "Discard 1 card, then target" (Tribute to The Doomed, Raigeki Break),
-# "Pay 500 LP, then target" (Twister).
-DESTROY_COST = r"(?:(?:Discard (\d+) cards?|Pay (\d+) LP), then t|T)arget 1 "
+# "Pay 500 LP, then target" (Twister). "Tribute 1 Fish monster, then target" (Fish Depth Charge, Expendable Dai:
+# `Cost.tribute`, the target chosen after the Tribute, as their scripts' `desfilter` keeps a target that is not the
+# Tributed monster or a card equipped to it, and never the activated card itself).
+DESTROY_COST = r"(?:(?:Discard (\d+) cards?|Pay (\d+) LP|Tribute (\d+) (.+?)), then t|T)arget 1 "
 
 
-def destroy_spell(m: re.Match) -> tuple[str, str | None]:
-    """The `Effect` and the `Cost` of a spell or trap matched with DESTROY_COST and DESTROY_WHAT."""
-    cost = f".discard {m[1]}" if m[1] else f".payLP {m[2]}" if m[2] else None
-    return destroy_target(m[3], m[4], m[5], verb=m[6]), cost
+def destroy_spell(m: re.Match, draw: bool = False) -> tuple[str, str | None]:
+    """The `Effect` and the `Cost` of a spell or trap matched with DESTROY_COST and DESTROY_WHAT (DESTROY_DRAW_WHAT
+    with `draw`)."""
+    cost = f".discard {m[1]}" if m[1] else f".payLP {m[2]}" if m[2] else spell_tribute(m[3], m[4]) if m[3] else None
+    if draw:
+        return destroy_target(m[5], m[6], m[7], draw=m[8]), cost
+    return destroy_target(m[5], m[6], m[7], verb=m[8]), cost
 
 
-SPELL_TEMPLATES += [(DESTROY_ALL, destroy_all), (DESTROY_COST + DESTROY_WHAT, destroy_spell)]
-TRAP_TEMPLATES += [(DESTROY_COST + DESTROY_WHAT, lambda m: (".free",) + destroy_spell(m))]
+SPELL_TEMPLATES += [(DESTROY_ALL, destroy_all), (DESTROY_BURN_GY, destroy_burn_gy),
+                    (DESTROY_COST + DESTROY_WHAT, destroy_spell),
+                    (DESTROY_COST + DESTROY_DRAW_WHAT, lambda m: destroy_spell(m, draw=True))]
+TRAP_TEMPLATES += [(DESTROY_COST + DESTROY_WHAT, lambda m: (".free",) + destroy_spell(m)),
+                   (DESTROY_COST + DESTROY_DRAW_WHAT, lambda m: (".free",) + destroy_spell(m, draw=True)),
+                   (DESTROY_BURN_GY, lambda m: (".free", destroy_burn_gy(m)))]
 
 # "target 1 ... on the field / your opponent controls / you control; return it to the hand" (`Effect.bounce`, the same
 # `FieldFilter` as `destroy_target`): Compulsory Evacuation Device ("1 monster on the field"). Returning a face-up
@@ -1068,12 +1101,15 @@ BOUNCE_WHAT = FIELD_WHAT + r"; return (?:it|that target) to the (?:owner's )?han
 
 
 def bounce_spell(m: re.Match) -> tuple[str, str | None]:
-    """The `Effect` and the `Cost` of a spell or trap matched with DESTROY_COST and BOUNCE_WHAT."""
-    face_up_st = m[4] != "monster" and (m[3] or "").strip() != "Set"
+    """The `Effect` and the `Cost` of a spell or trap matched with DESTROY_COST and BOUNCE_WHAT (no card with a
+    Tribute cost is covered)."""
+    if m[3]:
+        raise Unsupported("bounce with a Tribute cost")
+    face_up_st = m[6] != "monster" and (m[5] or "").strip() != "Set"
     if face_up_st and not m[1]:
-        raise Unsupported(f"bounce {m[4]} without a discard cost")
+        raise Unsupported(f"bounce {m[6]} without a discard cost")
     cost = f".discard {m[1]}" if m[1] else f".payLP {m[2]}" if m[2] else None
-    return ".bounce " + field_filter(m[3], m[4], m[5]), cost
+    return ".bounce " + field_filter(m[5], m[6], m[7]), cost
 
 
 SPELL_TEMPLATES += [(DESTROY_COST + BOUNCE_WHAT, bounce_spell)]
@@ -1294,14 +1330,19 @@ TRIBUTE_ATK = "Inflict damage to your opponent equal to that monster's original 
 
 
 def spell_tribute(n: str, what: str, atk: bool = False) -> str:
-    """The `Cost.tribute` of "Tribute `n` `what`" ("face-up Level 8 or higher monster", "Reptile monster")."""
+    """The `Cost.tribute` of "Tribute `n` `what`" ("face-up Level 8 or higher monster", "Reptile monster",
+    "WIND Spellcaster monster": both the Attribute and the Type, Majespecter Cyclone)."""
     m = re.fullmatch(TRIBUTE_WHO, what)
     if not m:
         raise Unsupported(f"tribute {what}")
-    extra = {"minLevel": m[2]} if m[2] else {}
+    who = m[3].strip() or None
+    extra = {"races": "[" + ", ".join("." + RACE_LEAN[r] for r in re.findall(RACE_RE, who)) + "]"} \
+        if who and re.search(ATTR_RE, who) and re.search(RACE_RE, who) else {}
+    if m[2]:
+        extra["minLevel"] = m[2]
     if not m[1]:
         extra["faceDown"] = "true"
-    return f".tribute {n} {lean_filter(m[3].strip() or None, **extra)}" + (" true" if atk else "")
+    return f".tribute {n} {lean_filter(who, **extra)}" + (" true" if atk else "")
 
 
 def tribute_cost_spell(m: re.Match) -> tuple[str, str]:
