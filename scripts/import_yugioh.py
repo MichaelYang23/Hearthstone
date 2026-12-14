@@ -754,6 +754,14 @@ def summon_pos(m_pos: str | None) -> str:
     return {"Attack": "(some .attack)", "Defense": "(some .defense)"}.get(m_pos or "", "none")
 
 
+# ", but negate its effects" / ", but its effects are negated" / ", but it has its effects negated" after a Special
+# Summon: the monster's effects are negated while it stays face-up on the field (`Monster.negate`; the scripts register
+# EFFECT_DISABLE and EFFECT_DISABLE_EFFECT with RESET_EVENT+RESETS_STANDARD on the summoned monster).
+NEGATED = r"(?P<neg>, but (?:negate its effects|its effects are negated|it has its effects negated))"
+NEGATED_SRC = {".hand": "{ fromHand := true, negate := true }", ".deck": "{ fromDeck := true, negate := true }",
+               ".handOrDeck": "{ fromHand := true, fromDeck := true, negate := true }"}
+
+
 # Normal and Quick-Play Spells that add a card from the Deck to the hand or Special Summon a monster from
 # the hand (the card is chosen at resolution, see `State.choiceRef` in YuGiOh/Rules.lean).
 SPELL_LEVEL = r"(?:Level (\d+) or (lower|higher) )?"
@@ -1059,6 +1067,13 @@ def pump_spell(m: re.Match) -> tuple[str, str | None]:
 
 SPELL_TEMPLATES += [(PUMP, pump_spell)]
 TRAP_TEMPLATES += [(PUMP, lambda m: (".free",) + pump_spell(m))]
+# "Target 1 face-up monster on the field; until the end of this turn, that target gains 400 ATK, but its effects are
+# negated." (`Pump.negate`: `Monster.negate` while it stays face-up on the field): Forbidden Chalice. The script also
+# negates the target's effects already on the chain (`Duel.NegateRelatedChain`; in the model a chain link of a monster
+# whose effects are negated does nothing, `State.monNegated`).
+PUMP_NEGATE = (r"Target 1 face-up monster on the field; until the end of this turn, that target gains (\d+) ATK, but its "
+               r"effects are negated\.")
+SPELL_TEMPLATES += [(PUMP_NEGATE, lambda m: f".pump {{ n := {m[1]}, negate := true }}")]
 
 # Counter Traps that negate a Summon ("When a monster(s) would be Summoned: ... negate the Summon, and if you do,
 # destroy that monster(s)."; `Trigger.summoning`, `Effect.negateSummon`). The model opens the window at the moment of
@@ -1400,6 +1415,12 @@ MONSTER_TRIGGER_TEMPLATES = [
                     f".search {card_filter(m[3], maxLevel=m[2])} false", optional=True, can_miss=when_can_miss(m))),
     (DESTROYS_BY_BATTLE + r"Inflict (\d+) (?:points of )?damage to your opponent\.",
      lambda m: trig(f"(.destroysByBattle {'true' if m[1] else 'false'})", f".damage {m[2]} 0")),
+    # Blackwing - Shura the Blue Flame: from the Deck with the effects negated (`SummonFrom.negate`).
+    (DESTROYS_BY_BATTLE + rf"You can Special Summon 1 {MON_WHO}monster with (\d+) or less (ATK|DEF) from your Deck"
+     rf"{NEGATED}\.",
+     lambda m: trig(f"(.destroysByBattle {'true' if m[1] else 'false'})",
+                    f".summonCard {NEGATED_SRC['.deck']} {card_filter(m[2], **stat_limit(m[3], m[4]))} none",
+                    optional=True, can_miss=when_can_miss(m))),
     # "When this card inflicts battle damage to your opponent (by a direct attack): ..." (`TrigWhen.battleDamage`,
     # EVENT_BATTLE_DAMAGE with the condition `ep~=tp`; "by a direct attack" also `Duel.GetAttackTarget()==nil`). The
     # monster that inflicts the damage is ygopro's `reason_card`: the one with the higher ATK (or DEF), so also an
@@ -1478,8 +1499,10 @@ MONSTER_TRIGGER_TEMPLATES = [
     # Targeting a monster in your own GY (`TrigEffect.recover`, `TrigEffect.reborn`; EFFECT_FLAG_CARD_TARGET, the target
     # is chosen on activation): add it to the hand (Svartalf of the Nordic Alfar) or Special Summon it, "in (face-up)
     # Defense Position" (`dfn`: Gishki Beast, Blackwing - Blizzard the Far North) or in either position (POS_FACEUP:
-    # Malicevorous Knife, Guiding Light, Speedroid Double Yoyo). Only "When this card is Normal Summoned"
-    # (`TrigAbility.ok`: the Normal Summon of the turn pays for the GY card). Revivals that negate the effects, fix the
+    # Malicevorous Knife, Guiding Light, Speedroid Double Yoyo), also with the effects negated (`neg`, `Monster.negate`:
+    # Junk Synchron, Black Salvo, Motivating Captain, Crane Crane, Synchron Explorer, and Lock Cat's older wording "you
+    # can select ... and Special Summon it in face-up Defense Position. Its effects are negated."). Only "When this card
+    # is Normal Summoned" (`TrigAbility.ok`: the Normal Summon of the turn pays for the GY card). Revivals that fix the
     # Attack Position or destroy the monster later are left out (the sentence goes on).
     (rf"When this card is Normal Summoned: You can target 1 (?:Level (\d+)( or lower)? )?{MON_WHO}monster in your "
      rf"(?:GY|Graveyard){EXCEPT}; add (?:it|that target) to your hand\.",
@@ -1487,10 +1510,15 @@ MONSTER_TRIGGER_TEMPLATES = [
                     optional=True, can_miss=True)),
     (rf"When this card is Normal Summoned: You can target 1 (?:Level (\d+)( or lower)? )?{MON_WHO}monster in your "
      rf"(?:GY|Graveyard){EXCEPT}; Special Summon (?:it|that target|that monster)"
-     r"(?P<dfn> in (?:face-up )?Defense Position)?\.",
+     rf"(?P<dfn> in (?:face-up )?Defense Position)?{NEGATED}?\.",
      lambda m: trig("(.summoned false)",
                     f".reborn {card_filter(m[3], **level_upto(m[1], m[2]), **excepts(m))} "
-                    f"{'true' if m['dfn'] else 'false'}", optional=True, can_miss=True)),
+                    f"{'true' if m['dfn'] else 'false'}{' true' if m['neg'] else ''}", optional=True, can_miss=True)),
+    (rf"When this card is Normal Summoned, you can select 1 (?:Level (\d+)( or lower)? )?{MON_WHO}monster in your "
+     r"(?:GY|Graveyard) and Special Summon it(?P<dfn> in (?:face-up )?Defense Position)?\. Its effects are negated\.",
+     lambda m: trig("(.summoned false)",
+                    f".reborn {card_filter(m[3], **level_upto(m[1], m[2]))} {'true' if m['dfn'] else 'false'} true",
+                    optional=True, can_miss=True)),
     # Destroying a target: FLIP (Hydrotortoise), "If this card is flipped face-up" (Snowman Eater; the model does not
     # tell it from a FLIP effect), destroyed by battle (Newdoria, Grave Squirmer), and "If this card is Tribute
     # Summoned" (Zaborg the Thunder Monarch, Granmarg the Rock Monarch): a Normal Summon of a Level 5 or higher
@@ -1673,6 +1701,12 @@ IGNITION_TEMPLATES = [
      lambda m: ign(f".trig (.damage {m[6]} 0)", discard_cost(m), once=bool(m[1]))),
     (ONCE + DISCARD + rf"; Special Summon 1 {MON_WHO}monster from your Deck\.",
      lambda m: ign(f".trig (.summonCard .deck {card_filter(m[6])} none)", discard_cost(m), once=bool(m[1]))),
+    # With the effects negated (`SummonFrom.negate`): Dragonic Warrior ("from your hand or Deck").
+    (ONCE + DISCARD + rf"; Special Summon 1 (?:Level (\d+) or lower )?{MON_WHO}monster from your (hand or Deck|Deck)"
+     rf"{EXCEPT}{NEGATED}\.",
+     lambda m: ign(f".trig (.summonCard {NEGATED_SRC['.handOrDeck' if m[8] == 'hand or Deck' else '.deck']} "
+                   f"{card_filter(m[7], **({'maxLevel': m[6]} if m[6] else {}), **excepts(m))} none)",
+                   discard_cost(m), once=bool(m[1]))),
     # Banishing a card from the opponent's GY (`TrigEffect.banishGrave`): Card Ejector.
     (ONCE + r"You can target 1 " + GRAVE_WHAT + r" in your opponent's (?:GY|Graveyard)" + BANISH_TARGET,
      lambda m: ign(f".trig (.banishGrave {grave_filter(m[2])})", once=bool(m[1]))),

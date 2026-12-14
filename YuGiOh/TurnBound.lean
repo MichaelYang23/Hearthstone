@@ -531,6 +531,25 @@ theorem Monster.spSummon_pot (m : Monster) (side : Side) (h : m.summoned = true)
 theorem Position.ite_ne_faceDown (d : Bool) : (if d = true then Position.defense else Position.attack) ≠ .faceDown := by
   cases d <;> simp
 
+/-- 效果无效的怪兽：攻击次数最多 1，发动的效果都留着（诱发效果、「1 回合 1 次」留着的预算一样），
+潜力不变多 -/
+theorem Monster.negate_pot_le (m : Monster) : m.negate.pot ≤ m.pot := by
+  have h1 : m.negate.reserve = m.reserve := rfl
+  have h2 : m.negate.onceReserve = m.onceReserve := rfl
+  have h3 : 1 ≤ m.spec.maxAttacks := by
+    unfold MonsterSpec.maxAttacks
+    split <;> omega
+  have h4 : m.spec.strip.maxAttacks = 1 := rfl
+  show 4 + 5 * (m.spec.strip.maxAttacks - m.attacks) + (if m.summoned || m.posChanged then 0 else 4) +
+    m.negate.reserve + m.negate.onceReserve + 4 * m.xyzMats.length ≤ m.pot
+  unfold Monster.pot
+  omega
+
+theorem Monster.negateIf_pot_le (b : Bool) (m : Monster) : (m.negateIf b).pot ≤ m.pot := by
+  cases b
+  · exact Nat.le_refl _
+  · exact m.negate_pot_le
+
 /-! ## 潜力 -/
 
 theorem potential_cons (m : Monster) (l : List Monster) :
@@ -1188,6 +1207,16 @@ theorem State.updateMonster_core (s : State) (side : Side) (id : Nat) (f : Monst
   · exact hf m
   · rfl
 
+theorem State.updateMonster_core_le (s : State) (side : Side) (id : Nat) (f : Monster → Monster)
+    (hf : ∀ m, (f m).pot ≤ m.pot) : (s.updateMonster side id f).core ≤ s.core := by
+  unfold State.updateMonster
+  apply State.modifyPlayer_core_le
+  intro p
+  have := potential_map_le (fun m => if m.id == id then f m else m)
+    (fun m => by split; exact hf m; exact Nat.le_refl _) p.monsters
+  simp only [Player.weight]
+  omega
+
 theorem State.hurt_core (s : State) (side : Side) (b : Attack) (n : Nat) :
     (s.hurt side b n).core = s.core := by
   unfold State.hurt
@@ -1451,6 +1480,11 @@ theorem State.core_updateMonster {s : State} {side : Side} {id : Nat} {f : Monst
   rw [State.updateMonster_core _ _ _ _ hf]
   exact h
 
+theorem State.core_updateMonster_le {s : State} {side : Side} {id : Nat} {f : Monster → Monster}
+    {k : Nat} (hf : ∀ m, (f m).pot ≤ m.pot) (h : s.core ≤ k) :
+    (s.updateMonster side id f).core ≤ k :=
+  Nat.le_trans (State.updateMonster_core_le _ _ _ _ hf) h
+
 theorem State.core_hurt {s : State} {side : Side} {b : Attack} {n k : Nat} (h : s.core ≤ k) :
     (s.hurt side b n).core ≤ k := by
   rw [State.hurt_core]
@@ -1468,6 +1502,18 @@ theorem State.missTiming_core (s : State) : s.missTiming.core ≤ s.core := by
 
 theorem State.core_missTiming {s : State} {k : Nat} (h : s.core ≤ k) : s.missTiming.core ≤ k :=
   Nat.le_trans (State.missTiming_core s) h
+
+/-- 攻击力、守备力上升或下降，效果无效（禁忌的圣杯）：潜力不变多 -/
+theorem State.pump_pot_le (p : Pump) (m : Monster) :
+    (if m.faceUp then
+      Monster.negateIf p.negate <|
+        if p.up then { m with atkBonus := m.atkBonus + p.n, defBonus := m.defBonus + if p.dfn then p.n else 0 }
+        else { m with atkLoss := m.atkLoss + p.n, defLoss := m.defLoss + if p.dfn then p.n else 0 }
+    else m).pot ≤ m.pot := by
+  split
+  · refine Nat.le_trans (Monster.negateIf_pot_le _ _) (Nat.le_of_eq ?_)
+    split <;> rfl
+  · exact Nat.le_refl _
 
 /-- 把 `(f (g s)).core ≤ s.core + k` 这样的目标一层层拆开 -/
 syntax "core_le" : tactic
@@ -1488,6 +1534,7 @@ macro_rules
       | with_reducible refine State.core_detach ?_
       | with_reducible refine State.core_updateMonster (fun m => by
           with_unfolding_all first | rfl | (split <;> (try split) <;> rfl) | (dsimp only; split <;> (try split) <;> rfl)) ?_
+      | with_reducible refine State.core_updateMonster_le (fun m => State.pump_pot_le _ m) ?_
       | with_reducible refine State.core_hurt ?_
       | with_reducible refine State.core_missTiming ?_
       | with_reducible refine State.core_battleDestroy ?_)))
@@ -1575,17 +1622,19 @@ theorem State.summonCard_core (s : State) (who : Side) (fd : SummonFrom) (f : Ca
         have hg : (s.modifyPlayer who fun p => { p with grave := p.grave.eraseIdx gi }).core = s.core := by
           cases who <;> rfl
         exact State.core_spSummon (how := .effect) (s := s.modifyPlayer who fun p => { p with grave := p.grave.eraseIdx gi })
-          rfl (Position.ite_ne_faceDown gd) rfl (by rw [State.noteGrave_core, State.core_nextId_eq]; cases who <;> rfl)
+          (by simp) (by rw [Monster.negateIf_pos]; exact Position.ite_ne_faceDown gd) (by simp)
+          (by rw [State.noteGrave_core, State.core_nextId_eq]; cases who <;> rfl)
           (Nat.le_of_eq hg)
       · exact Nat.le_add_right _ _
     · exact Nat.le_add_right _ _
   refine Nat.le_trans ?_ (Nat.le_add_right _ _)
   split
   · rename_i spec hk
-    have hm := Monster.spSummon_pot
+    have hm := Monster.spSummon_pot (Monster.negateIf fd.negate
       ({ id := s.nextId, name := c.name, spec := spec, series := c.series,
-         pos := (if d then .defense else .attack), summoned := true } : Monster) who rfl (Position.ite_ne_faceDown d)
-    simp only [List.length_nil, Nat.mul_zero, Nat.add_zero] at hm
+         pos := (if d then .defense else .attack), summoned := true } : Monster)) who (by simp)
+      (by rw [Monster.negateIf_pos]; exact Position.ite_ne_faceDown d)
+    simp only [Monster.negateIf_xyzMats, List.length_nil, Nat.mul_zero, Nat.add_zero] at hm
     have hs1 := stCount_erase_le (s.player who).deck c
     have hs2 := stCount_erase_le (s.player who).hand c
     cases fromDeck <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> split <;> (try exact Nat.le_refl _) <;>
@@ -2079,8 +2128,8 @@ theorem State.resolve_core26 (s : State) (who : Side) (e : Effect) (r : Option R
       split
       · split
         · split
-          · refine Nat.le_trans (State.core_spSummon (how := .effect) (k := s.core) rfl
-              (Position.ite_ne_faceDown dfn) rfl
+          · refine Nat.le_trans (State.core_spSummon (how := .effect) (k := s.core) (by simp)
+              (by rw [Monster.negateIf_pos]; exact Position.ite_ne_faceDown dfn) (by simp)
               (by rw [State.noteGrave_core, State.core_nextId_eq]) ?_) (by omega)
             core_le
           · core_le

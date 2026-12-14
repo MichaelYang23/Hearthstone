@@ -107,11 +107,11 @@ ygopro-core 是 MIT 许可证。卡片脚本 [ygopro-scripts](https://github.com
 把灵摆怪兽卡发动到灵摆区、以自己墓地满足条件的怪兽为对象特殊召唤、破坏场上的卡、除外、回到手卡、陷阱卡用魔法卡的效果、
 有条件的手卡代价、解放怪兽作为代价的魔法陷阱卡、得到控制权、衍生物、召唤规则的特殊召唤、攻击力·守备力的变化、
 不会被战斗破坏的怪兽、仪式召唤、召唤无效、改变表示形式、抽卡和丢弃、战斗破坏对方怪兽时、丢弃手卡作为代价的起动效果、按张数给与伤害和回复基本分、给与对方战斗伤害时、召唤·特殊召唤成功时、
-以自己墓地的怪兽为对象的诱发效果和守备表示特殊召唤和残局 73～151）：
-用例 839 个（打法 424 条，其余是只有局面的）。
-打法：336 条两边一致走完，1 条走完之后 ygopro 因为双方卡组抽空判平局（`puzzle124_rules#1`，下面的简化），79 条 Lean 不允许的那一步 ygopro 也不允许，3 条 Lean 不允许放弃必发效果、ygopro 自己发动了没有问
+以自己墓地的怪兽为对象的诱发效果和守备表示特殊召唤、效果无效和残局 73～154）：
+用例 879 个（打法 458 条，其余是只有局面的）。
+打法：360 条两边一致走完，1 条走完之后 ygopro 因为双方卡组抽空判平局（`puzzle124_rules#1`，下面的简化），89 条 Lean 不允许的那一步 ygopro 也不允许，3 条 Lean 不允许放弃必发效果、ygopro 自己发动了没有问
 （`puzzle19_mandatory`、`puzzle32_forced`、`puzzle147_rules#1`），2 条没有比较（假想的卡、战斗保护的次数已经用过），
-3 条因为第 6 条（月之书和死灵骑士）停下来。随机对局（每个用例 5 局，最多 80 步，种子 3，连同打法）：4619 局里 4450 局
+3 条因为第 6 条（月之书和死灵骑士）停下来。随机对局（每个用例 5 局，最多 80 步，种子 3，连同打法）：4853 局里 4674 局
 一致走完，7 局因为第 6 条停下来，8 局因为卡组抽空在 ygopro 里结束了（下面的简化），72 局没有比较（假想的卡、战斗保护的次数已经用过，还有残局 17：和平使者在 ygopro 里
 要先处理准备阶段，到不了开始的局面）；
 剩下的记录都是「ygopro 才有的选项」（下面的简化）、
@@ -437,6 +437,39 @@ ygopro 自己发动了没有问（`puzzle147_rules#1`）；1160 局随机对局�
   （`puzzle150_rules`）；守备表示特殊召唤的左旗一照样诱发（`puzzle150_rules#1`）。
 以前的 4441 局结果不变（399 条记录逐条相同）。
 
+残局 152～154 的 34 条打法里 24 条两边一致走完，10 条 Lean 不允许的那一步 ygopro 也不允许；1600 局随机对局（每个用例 40 局）
+都两边一致走完，新的记录只有 ygopro 在战斗步骤、伤害步骤开始时多出来的时点（timing `0x1000000`、`0x0`、`0x2000`）发动禁忌的圣杯
+（下面的简化）。第一版模型在这里有两处和 ygopro 不一样，都是这次的差分测试发现的，提交之前已经改正：
+效果无效的怪兽原来连起动效果、诱发效果都去掉了，ygopro 里照样能发动（`effect::is_activateable` 只对持续效果查
+`STATUS_DISABLED`），比较程序记下了「ygopro 才有的选项」（发动效果无效的加农炮兵）；改成能发动、处理时什么都不做之后，
+效果无效的加农炮兵解放自己发动的效果模型里又给与了 500 伤害（处理时它已经不在场上，查不到效果无效），ygopro 不给
+（`add_chain` 在支付代价之前给这一环 `EFFECT_DISABLE_CHAIN`，送去墓地时不重置），所以加了 `Link.negated`：
+* 黑色炸弹球、废品同调士、怒气冲冲的队长、起重鹤、锁猫的效果都是 `EFFECT_TYPE_SINGLE+EFFECT_TYPE_TRIGGER_O`、`EVENT_SUMMON_SUCCESS`，
+  结算 `Duel.SpecialSummonStep` 之后给那只怪兽 `EFFECT_DISABLE` 和 `EFFECT_DISABLE_EFFECT`（`e2:SetValue(RESET_TURN_SET)`），
+  `SetReset(RESET_EVENT+RESETS_STANDARD)`；同调士探索者用的是 `Duel.SpecialSummon(tc,0,tp,tp,false,false,POS_FACEUP)`。
+  黑色炸弹球的对象是 `c:IsLevel(4) and c:IsRace(RACE_MACHINE) and c:IsAttribute(ATTRIBUTE_DARK)`、`POS_FACEUP_DEFENSE`：
+  鸟兽族的布拉斯特 ygopro 也不让选（`puzzle152_rules#4`），守备表示的加农炮兵不能改变表示形式（`puzzle152_rules#3`）；
+  废品同调士是 `c:IsLevelBelow(2)`（`puzzle152_rules#9`），同调士探索者是 `c:IsSetCard(0x1017)`，起重鹤是 `c:IsLevel(3)`，
+  锁猫是 `c:IsLevel(1) and c:IsRace(RACE_BEAST)`（`puzzle154_reborn#1`、`#3`、`#5`）。
+* 加农炮兵是 `EFFECT_TYPE_IGNITION`，代价 `Duel.SelectReleaseGroup(tp,nil,1,1,nil)`、`Duel.Release(sg,REASON_COST)`：
+  效果无效的加农炮兵解放黑色炸弹球或者自己发动效果，ygopro 都不给与伤害（`puzzle152_rules#1`、`#2`，
+  `puzzle154_reborn#6`、`#7`）；死者苏生特殊召唤的加农炮兵给与 500（`puzzle152_rules#10`）。
+* 虹蜥是 `EFFECT_TYPE_SINGLE+EFFECT_TYPE_TRIGGER_F`，登记了 `EVENT_SUMMON_SUCCESS`、`EVENT_SPSUMMON_SUCCESS`、`EVENT_FLIP_SUMMON_SUCCESS`，
+  `e1:SetCountLimit(1,70744296)`：废品同调士效果无效特殊召唤的虹蜥 ygopro 照样自己发动，处理时不抽卡（`puzzle152_rules#6`、`#7`）；
+  死者苏生特殊召唤的话 `Duel.Draw(p,d,REASON_EFFECT)` 抽 1 张（`puzzle152_rules#8`）。
+* 禁忌的圣杯：`Duel.NegateRelatedChain(tc,RESET_TURN_SET)`，`EFFECT_UPDATE_ATTACK` 400、`EFFECT_DISABLE`、`EFFECT_DISABLE_EFFECT`，
+  `SetReset(RESET_EVENT+RESETS_STANDARD+RESET_PHASE+PHASE_END)`：冰结界的修验者（`EFFECT_INDESTRUCTABLE_BATTLE`，
+  `c:IsAttackAbove(1900)`）不用禁忌的圣杯的话不会被绿宝石龙战斗破坏（`puzzle153_rules`），效果无效、攻击力 1900 以后
+  被紫翠玉龙战斗破坏（`puzzle153_rules#1`、`puzzle153_line`）；连锁在加农炮兵的效果上的话
+  加农炮兵的效果也无效（`puzzle153_rules#2`）。
+* 缔结契约的龙之战士是 `EFFECT_TYPE_IGNITION`、`e1:SetCountLimit(1,id)`，代价 `Duel.DiscardHand(tp,s.costfilter,1,1,REASON_COST+REASON_DISCARD)`，
+  对象 `not c:IsCode(id) and c:IsLevelBelow(4) and c:IsRace(RACE_DRAGON)`、`LOCATION_HAND+LOCATION_DECK`：卡组的龙之战士 ygopro 也不让选
+  （`puzzle154_rules#1`），第二次发动、卡组里只有龙之战士的时候都不提供（`puzzle154_rules#2`、`#3`）。
+* 黑羽-苍炎之修罗是 `EFFECT_TYPE_SINGLE+EFFECT_TYPE_TRIGGER_O`、`EVENT_BATTLE_DESTROYING`，对象 `c:IsAttackBelow(1500) and c:IsSetCard(0x33)`：
+  卡组里只有攻击力 1700 的布拉斯特和不能特殊召唤的布利扎德的话 ygopro 不问要不要发动（`puzzle154_reborn#9`）。
+以前的 4619 局结果不变（400 条记录逐条相同）。
+
+加上残局 152～154 之前：用例 839 个、打法 424 条，336 条一致走完；随机对局 4619 局里 4450 局一致走完。
 加上残局 148～151 之前：用例 808 个、打法 401 条，320 条一致走完；随机对局 4441 局里 4279 局一致走完。
 加上残局 144～147 之前：用例 779 个、打法 380 条，303 条一致走完；随机对局 4275 局里 4117 局一致走完。
 加上残局 139～143 之前：用例 743 个、打法 356 条，283 条一致走完；随机对局 4071 局里 3917 局一致走完。
@@ -548,7 +581,7 @@ ygopro 自己发动了没有问（`puzzle147_rules#1`）；1160 局随机对局�
 ### 模型的简化（已知，不算错误）
 
 * 对手在开放状态下没有行动的机会：ygopro 在改变表示形式之后、主要阶段结束时、战斗步骤结束时、连锁结算之后都会问对手。
-* 战斗步骤、伤害步骤开始时这两个时点：ygopro 里突进、瞬间融合、替罪羊、光子引导（还有援军、强欲之瓶、火灵术-「红」、太阳射线、内置式机枪、圣精灵的祝福、魔力爆发、战线复归这样的自由连锁的通常陷阱，弱体化之假面）也能在这些时点发动，
+* 战斗步骤、伤害步骤开始时这两个时点：ygopro 里突进、瞬间融合、替罪羊、光子引导（还有援军、强欲之瓶、火灵术-「红」、太阳射线、内置式机枪、圣精灵的祝福、魔力爆发、战线复归这样的自由连锁的通常陷阱，弱体化之假面、禁忌的圣杯）也能在这些时点发动，
   模型里只有宣言攻击时和伤害计算前。
 * 正在连锁上发动的魔法陷阱卡不在场上：ygopro 里可以用旋风把正在发动的神圣防护罩、传说之剑破坏（神圣防护罩照样结算，
   传说之剑就不装备了），模型里选不到它们。

@@ -167,6 +167,15 @@
   （`Player.maySpecial`）才能发动，结算时也一样，不满足的话一只都不特殊召唤。
   「不能把怪兽召唤·反转召唤·特殊召唤（可以盖放）」（`Oath.noSummon`，替罪羊、迷途的羔羊）：这回合已经通常召唤
   （表侧表示）或反转召唤过的话不能发动（`Player.summonedUp`），发动之后不能通常召唤、反转召唤，盖放可以；
+* **效果无效**（`Monster.negate`）：「特殊召唤，但效果无效」（废品同调士、黑色炸弹球：`Effect.reborn` 的 `neg`；
+  缔结契约的龙之战士、黑羽-苍炎之修罗：`SummonFrom.negate`），禁忌的圣杯（`Pump.negate`：攻击力上升 400，效果无效）。
+  效果无效的怪兽没有持续效果（贯穿、直接攻击、不会被战斗破坏……，`MonsterSpec.strip`），等级、攻击力这些不是效果的不变；
+  起动效果、诱发即时效果、诱发效果照样能发动（「特殊召唤成功时」的必发效果也照样发动），代价照付，
+  但是不处理效果（ygopro 的 `effect::is_activateable` 不看 `STATUS_DISABLED`）：发动时已经效果无效的话，
+  解放自己作为代价、结算时不在场上了也不处理（`Link.negated`，ygopro 在支付代价之前给这一环 `EFFECT_DISABLE_CHAIN`）；
+  发动之后才效果无效的话，结算时那只怪兽还在场上就不处理（`Link.mon`，`solve_chain` 里 `STATUS_DISABLED`
+  而且和这一环还有关系）：对着怪兽效果的发动连锁禁忌的圣杯，那个效果也不处理；离场之后变回原本的卡，
+  所以「被战斗破坏送去墓地时」「从场上送去墓地时」的效果照样处理；
 * 先攻玩家的第一个回合不能进行战斗阶段；
 * 一方的基本分（LP）变成 0 就输了，即使是在连锁结算的途中。
 
@@ -235,6 +244,8 @@
 * 「这张卡给与对方战斗伤害时」的效果每只怪兽每回合只诱发一次（`Monster.dealt`；真实游戏里每次给与战斗伤害都诱发）：
   收录的这种怪兽都只能攻击 1 次（导入器不收录能攻击 2 次的，`MonsterSpec.doubleAttack`），所以只在它被攻击、
   或者它攻击之后又被攻击时和真实游戏不同；变成里侧表示再翻开也不重新计算。
+* 效果无效直到那只怪兽离场：变成里侧表示也不恢复（ygopro 里效果无效带 `RESET_TURN_SET`，变成里侧表示时就恢复了，
+  再翻开的话反转效果照样处理；模型里还是效果无效，反转效果发动了也不处理）。禁忌的圣杯「直到回合结束」在建模的回合之内就是一直。
 * 衍生物：守备表示特殊召唤的衍生物记作这回合已经攻击过（`Monster.attacks` 用完；守备表示的怪兽本来就不能攻击，
   这回合特殊召唤的也不能自己改成攻击表示），只有对方场上的衍生物被『守备』封禁变成攻击表示、再被自己得到控制权时
   和真实游戏不同（真实游戏里它这回合还可以攻击）。不收录攻击表示特殊召唤、自己选表示形式的衍生物，
@@ -487,6 +498,8 @@ structure SummonFrom where
   fromDeck : Bool := false
   /-- 可以从墓地（结算时会让局面「变大」，见 `Effect.safe`） -/
   fromGrave : Bool := false
+  /-- 特殊召唤的怪兽效果无效（`Monster.negate`）。缔结契约的龙之战士、黑羽-苍炎之修罗 -/
+  negate : Bool := false
   deriving Repr, DecidableEq
 
 /-- 从手卡。古之规则、光子引导 -/
@@ -534,6 +547,8 @@ structure Pump where
   up : Bool := true
   n : Nat
   dfn : Bool := false
+  /-- 那只怪兽的效果也无效（`Monster.negate`）。禁忌的圣杯 -/
+  negate : Bool := false
   deriving Repr, DecidableEq
 
 /-- 召唤被无效的怪兽怎么处理（`Effect.negateSummon`） -/
@@ -598,10 +613,10 @@ inductive Effect where
   /-- 以双方墓地（`own` 为真时只限自己墓地）1 只满足 `f` 的怪兽为对象，在自己场上特殊召唤（攻击表示；
   `dfn` 为真时表侧守备表示，连接怪兽不能这样特殊召唤，选不到）。
   死者苏生；苏生纹章（「纹章兽」怪兽）、银龙的轰咆（龙族通常怪兽）只以自己墓地满足条件的怪兽为对象；
-  战线复归、浮上守备表示特殊召唤。
+  战线复归、浮上守备表示特殊召唤。`neg` 为真时特殊召唤的怪兽效果无效（`Monster.negate`）。
   留在场上的卡（活死人的呼声、过早的埋葬）之后和这只怪兽连在一起。
   这回合不能特殊召唤的话不能发动，发动之后才不能特殊召唤的话（连锁上后面的卡的誓约）结算时不特殊召唤 -/
-  | reborn (own : Bool) (f : CardFilter := {}) (dfn : Bool := false)
+  | reborn (own : Bool) (f : CardFilter := {}) (dfn : Bool := false) (neg : Bool := false)
   /-- 破坏自己（`mine`）和 / 或对方（`opp`）的魔法与陷阱区的全部卡。大风暴、鹰身女妖的羽毛扫。
   范围内没有卡时不能发动。 -/
   | destroySpellTraps (mine opp : Bool)
@@ -794,9 +809,9 @@ inductive TrigEffect where
   | draws (mine opp : Nat)
   /-- 以自己墓地 1 只满足 `f` 的怪兽为对象，加入手卡（`Effect.recover`，只能选怪兽卡）。极星灵 暗精灵 -/
   | recover (f : CardFilter)
-  /-- 以自己墓地 1 只满足 `f` 的怪兽为对象，特殊召唤（`Effect.reborn`；`dfn` 为真时表侧守备表示）。
-  食恶餐刀鬼、天轮之葬送士、遗式兽（守备表示） -/
-  | reborn (f : CardFilter) (dfn : Bool)
+  /-- 以自己墓地 1 只满足 `f` 的怪兽为对象，特殊召唤（`Effect.reborn`；`dfn` 为真时表侧守备表示，
+  `neg` 为真时效果无效）。食恶餐刀鬼、天轮之葬送士、遗式兽（守备表示）、废品同调士（守备表示，效果无效） -/
+  | reborn (f : CardFilter) (dfn : Bool) (neg : Bool := false)
   deriving Repr, DecidableEq
 
 def TrigEffect.toEffect : TrigEffect → Effect
@@ -816,14 +831,14 @@ def TrigEffect.toEffect : TrigEffect → Effect
   | .tally n t g => .tally n t g
   | .draws a b => .draws a b 0
   | .recover f => .recover { f with sort := .monster }
-  | .reborn f d => .reborn true f d
+  | .reborn f d n => .reborn true f d n
 
 /-- 结算时不会让局面「变大」的诱发效果（和 `Effect.safe` 一样）：除了可以从墓地特殊召唤的、以墓地的怪兽为对象
 加入手卡或者特殊召唤的以外都是。
 不是这样的诱发效果只在通常召唤成功时诱发（`TrigAbility.ok`），起动效果不能是这样的效果（`IgnAbility.ok`） -/
 def TrigEffect.safe : TrigEffect → Bool
   | .summonCard src _ _ => !src.fromGrave
-  | .recover _ | .reborn _ _ => false
+  | .recover _ | .reborn _ _ _ => false
   | _ => true
 
 /-- 怪兽的诱发效果 -/
@@ -1218,6 +1233,9 @@ structure Monster where
   noTribute : Bool := false
   /-- 「这张卡给与对方战斗伤害时」的效果这回合已经诱发过了（`State.dealing`；见 `Basic.lean` 开头的「简化」） -/
   dealt : Bool := false
+  /-- 效果无效（`Monster.negate`）的怪兽原本的样子：这时 `spec` 是去掉了持续效果的（`MonsterSpec.strip`），
+  离场时变回原本的卡（`Monster.toCard`）。`none` 是效果没有被无效 -/
+  base : Option MonsterSpec := none
   deriving Repr, DecidableEq
 
 /-- 魔法与陷阱区里的一张卡：盖放的（都是上一回合以前盖放的，所以都可以发动），
@@ -1417,6 +1435,9 @@ structure Link where
   onSummon : Bool := false
   /-- 怪兽效果发动时记下的誓约（`IgnAbility.oath`）：这一环的发动被无效的话去掉它（魔法陷阱卡的誓约在 `card` 上） -/
   oath : Oath := {}
+  /-- 发动时那只怪兽（`mon`）的效果已经无效（`Monster.negate`）：这一环不处理效果，那只怪兽之后离场了也一样
+  （ygopro 的 `add_chain` 在支付代价之前给这一环 `EFFECT_DISABLE_CHAIN`，离场时不重置） -/
+  negated : Bool := false
   deriving Repr, DecidableEq
 
 /-- 一个局面 -/
@@ -1577,8 +1598,40 @@ def Monster.dfn (m : Monster) : Nat := m.spec.dfn
 
 def Monster.faceUp (m : Monster) : Bool := m.pos != .faceDown
 
-/-- 离场时变成的卡 -/
-def Monster.toCard (m : Monster) : Card := { name := m.name, kind := .monster m.spec, series := m.series, proper := true }
+/-- 原本的样子：效果被无效的怪兽是无效之前的（`Monster.base`） -/
+def Monster.orig (m : Monster) : MonsterSpec := m.base.getD m.spec
+
+/-- 离场时变成的卡：效果被无效的怪兽变回原本的卡 -/
+def Monster.toCard (m : Monster) : Card := { name := m.name, kind := .monster m.orig, series := m.series, proper := true }
+
+/-- 去掉持续效果的样子（效果被无效的怪兽在场上时）：等级、攻击力、守备力、种族、属性、卡的种类（通常怪兽、调整、
+额外卡组的怪兽、灵摆刻度）这些不是效果的留着；贯穿、直接攻击、攻击两次、攻击力上升的效果、怪兽的持续效果、
+不会被战斗破坏都没有了。发动的效果（起动效果、诱发即时效果、诱发效果）留着：ygopro 里效果无效的怪兽照样能发动
+（`effect::is_activateable` 不看 `STATUS_DISABLED`），只是不处理效果（`Link.negated`、`State.monNegated`）；
+「这张卡不能特殊召唤」、仪式怪兽、召唤规则的特殊召唤、手坑这些只在场上以外用的也留着 -/
+def MonsterSpec.strip (m : MonsterSpec) : MonsterSpec :=
+  { m with piercing := false, directAttack := false, doubleAttack := false, atkPer := none, boosts := [],
+           battleProof := none, shields := [], noBattleDamage := false }
+
+/-- 这只怪兽的效果无效（禁忌的圣杯、废品同调士）：去掉持续效果（`MonsterSpec.strip`），记下原本的样子（`Monster.base`），
+发动的效果结算时不处理（`State.monNegated`）。
+直到它离场；变成里侧表示也不恢复（见 `Basic.lean` 开头的「简化」） -/
+def Monster.negate (m : Monster) : Monster := { m with spec := m.spec.strip, base := some m.orig }
+
+/-- `b` 为真时效果无效 -/
+def Monster.negateIf (b : Bool) (m : Monster) : Monster := if b then m.negate else m
+
+@[simp] theorem Monster.negateIf_pos (b : Bool) (m : Monster) : (m.negateIf b).pos = m.pos := by cases b <;> rfl
+@[simp] theorem Monster.negateIf_summoned (b : Bool) (m : Monster) : (m.negateIf b).summoned = m.summoned := by
+  cases b <;> rfl
+@[simp] theorem Monster.negateIf_xyzMats (b : Bool) (m : Monster) : (m.negateIf b).xyzMats = m.xyzMats := by
+  cases b <;> rfl
+@[simp] theorem Monster.negateIf_id (b : Bool) (m : Monster) : (m.negateIf b).id = m.id := by cases b <;> rfl
+@[simp] theorem Monster.negateIf_zone (b : Bool) (m : Monster) : (m.negateIf b).zone = m.zone := by cases b <;> rfl
+@[simp] theorem Monster.negateIf_name (b : Bool) (m : Monster) : (m.negateIf b).name = m.name := by cases b <;> rfl
+@[simp] theorem Monster.negateIf_foreign (b : Bool) (m : Monster) : (m.negateIf b).foreign = m.foreign := by
+  cases b <;> rfl
+@[simp] theorem Monster.negateIf_false (m : Monster) : m.negateIf false = m := rfl
 
 /-- 加入手卡（卡组）的卡：不再算正规召唤过（`Card.proper`） -/
 def Card.reset (c : Card) : Card := { c with proper := false }

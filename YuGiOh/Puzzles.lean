@@ -5737,4 +5737,202 @@ theorem puzzle151_rules :
     (State.setup { hand := [guidingLight], grave := [keyMace, battleWarrior] } {}).run [.summon 0 [],
       .trigger 0 (some (.grave .mine 1))] = none := by decide
 
+/-! # 第四十六部分：效果无效
+
+「特殊召唤，但是效果无效化」（`TrigEffect.reborn f dfn true`、`SummonFrom.negate`）和「以场上 1 只表侧表示怪兽为对象，
+攻击力上升 400，效果无效」（`Effect.pump { negate := true }`）。和 ygopro 一样（`EFFECT_DISABLE`、`EFFECT_DISABLE_EFFECT`）：
+
+* 效果无效的怪兽没有持续效果：贯穿、直接攻击、不会被战斗破坏这些都没有了；等级、攻击力和守备力不变；
+* 起动效果、诱发效果照样能发动，代价照付，但是什么都不做：解放自己作为代价、处理时已经不在场上了也一样
+  （ygopro 在支付代价之前给这一环 `EFFECT_DISABLE_CHAIN`）；
+* 「效果无效化」的特殊召唤（特殊召唤的同时效果无效）：特殊召唤成功时的诱发效果照样诱发（必发效果照样发动），处理时什么都不做；
+* 已经在连锁上的效果，发动的怪兽在处理时效果无效了的话，这个效果也无效（禁忌的圣杯的 `Duel.NegateRelatedChain`）；
+* 怪兽离开场上（送去墓地、回到手卡）以后，效果无效就没有了：再特殊召唤的话效果是有的。
+
+收录的卡：废品同调士、黑色炸弹球、锁猫、怒气冲冲的队长、起重鹤、同调士探索者（以墓地的怪兽为对象）；黑羽-苍炎之修罗
+（从卡组）；缔结契约的龙之战士（从手卡或卡组）；禁忌的圣杯（速攻魔法）。 -/
+
+/-! ## 残局 152：黑色炸弹球和废铁死亡恶魔
+
+手卡是黑色炸弹球（3 星暗属性机械族调整，100 攻。召唤成功时，可以以自己墓地 1 只 4 星暗属性机械族怪兽为对象，
+效果无效守备表示特殊召唤），墓地里有加农炮兵（4 星暗属性机械族，1400 攻。解放 1 只怪兽，给与对方 500 伤害）和
+黑羽-黑枪之布拉斯特（4 星暗属性鸟兽族），额外卡组是废铁死亡恶魔（7 星同调，2700 攻。调整＋调整以外的怪兽 1 只以上）。
+双方场上都没有卡。
+
+通常召唤黑色炸弹球，效果特殊召唤加农炮兵；两只同调召唤废铁死亡恶魔，直接攻击：2700。
+加农炮兵的效果无效：可以解放怪兽发动效果，但是不给与伤害（解放自己也一样）；守备表示，也不能攻击。 -/
+
+def puzzle152 (lp : Nat) : State :=
+  State.setup { hand := [blackSalvo], grave := [cannonSoldier, blackwingBoraTheSpear], extra := [scrapArchfiend] }
+    { lp }
+
+/-- 通常召唤黑色炸弹球，效果以墓地的第 0 张（加农炮兵）为对象；同调召唤废铁死亡恶魔，直接攻击 -/
+theorem puzzle152_line :
+    (puzzle152 2700).isLethal [.summon 0 [], .trigger 0 (some (.grave .mine 0)), .pass, .pass,
+      .extraSummon 0 [0, 1] false, .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass,
+      .pass] = true := by decide
+
+theorem puzzle152_wins : (puzzle152 2700).Wins := by decide +kernel
+
+theorem puzzle152_lp2701 : ¬ (puzzle152 2701).Wins := by decide +kernel
+
+/-- 加农炮兵守备表示特殊召唤，效果无效：解放黑色炸弹球或者自己发动效果都不给与伤害；
+不能改变表示形式；黑色炸弹球选不了鸟兽族的布拉斯特；同调素材送去墓地的加农炮兵是原来的卡。
+废品同调士效果无效守备表示特殊召唤的虹蜥（特殊召唤成功时抽 1 张，必发）照样诱发、发动，但是不抽卡，
+死者苏生的话抽 1 张；废品同调士选不了 4 星的加农炮兵；死者苏生特殊召唤的加农炮兵发动效果给与 500 伤害 -/
+theorem puzzle152_rules :
+    ((puzzle152 8000).run [.summon 0 [], .trigger 0 (some (.grave .mine 0)), .pass, .pass]).map
+      (fun s => (s.me.monsters.map fun m => (m.name, m.pos, m.base.isSome), s.pending.map Pend.name)) =
+      some ([("黑色炸弹球", .attack, false), ("加农炮兵", .defense, true)], []) ∧
+    ((puzzle152 8000).run [.summon 0 [], .trigger 0 (some (.grave .mine 0)), .pass, .pass, .ignite 1 [0] none, .pass,
+      .pass]).map (fun s => (s.opp.lp, s.me.monsters.map Monster.name)) = some (8000, ["加农炮兵"]) ∧
+    ((puzzle152 8000).run [.summon 0 [], .trigger 0 (some (.grave .mine 0)), .pass, .pass, .ignite 1 [1] none, .pass,
+      .pass]).map (fun s => (s.opp.lp, s.me.monsters.map Monster.name)) = some (8000, ["黑色炸弹球"]) ∧
+    (puzzle152 8000).run [.summon 0 [], .trigger 0 (some (.grave .mine 0)), .pass, .pass, .changePosition 1] =
+      none ∧
+    (puzzle152 8000).run [.summon 0 [], .trigger 0 (some (.grave .mine 1))] = none ∧
+    ((puzzle152 8000).run [.summon 0 [], .trigger 0 (some (.grave .mine 0)), .pass, .pass,
+      .extraSummon 0 [0, 1] false, .pass, .pass]).map (fun s => s.me.grave.map fun c => (c.name,
+        c.kind == cannonSoldier.kind)) =
+      some [("黑羽-黑枪之布拉斯特", false), ("黑色炸弹球", false), ("加农炮兵", true)] ∧
+    ((State.setup { hand := [junkSynchron], grave := [ipiria, cannonSoldier], deck := [blackwingBoraTheSpear] }
+      {}).run [.summon 0 [], .trigger 0 (some (.grave .mine 0)), .pass, .pass]).map
+      (fun s => (s.me.monsters.map fun m => (m.name, m.pos), s.pending.map Pend.name)) =
+      some ([("废品同调士", .attack), ("虹蜥", .defense)], ["虹蜥"]) ∧
+    ((State.setup { hand := [junkSynchron], grave := [ipiria, cannonSoldier], deck := [blackwingBoraTheSpear] }
+      {}).run [.summon 0 [], .trigger 0 (some (.grave .mine 0)), .pass, .pass, .trigger 0 none, .pass, .pass]).map
+      (fun s => (s.me.hand.length, s.me.deck.length)) = some (0, 1) ∧
+    ((State.setup { hand := [monsterReborn], grave := [ipiria], deck := [blackwingBoraTheSpear] } {}).run
+      [.activate 0 (some (.grave .mine 0)), .pass, .pass, .trigger 0 none, .pass, .pass]).map
+      (fun s => s.me.hand.map Card.name) = some ["黑羽-黑枪之布拉斯特"] ∧
+    (State.setup { hand := [junkSynchron], grave := [ipiria, cannonSoldier] } {}).run [.summon 0 [],
+      .trigger 0 (some (.grave .mine 1))] = none ∧
+    ((State.setup { hand := [monsterReborn], grave := [cannonSoldier], monsters := [ipiria.toMonster] } {}).run
+      [.activate 0 (some (.grave .mine 0)), .pass, .pass, .ignite 1 [0] none, .pass, .pass]).map
+      (fun s => s.opp.lp) = some 7500 := by decide
+
+/-! ## 残局 153：禁忌的圣杯和冰结界的修验者
+
+手卡是禁忌的圣杯（速攻魔法：以场上 1 只表侧表示怪兽为对象，直到回合结束时攻击力上升 400，效果无效），自己场上是
+绿宝石龙（2400 攻）和紫翠玉龙（2000 攻），对方场上是冰结界的修验者（1500 攻。不会被攻击力 1900 以上的怪兽战斗破坏）。
+
+禁忌的圣杯以修验者为对象：修验者攻击力 1900，效果无效；紫翠玉龙攻击修验者（100），绿宝石龙直接攻击（2400）：2500。
+不用禁忌的圣杯的话修验者不会被战斗破坏：只有 900＋500＝1400。 -/
+
+def puzzle153 (lp : Nat) : State :=
+  State.setup { hand := [forbiddenChalice], monsters := [lusterDragon2.toMonster, alexandriteDragon.toMonster] }
+    { lp, monsters := [pilgrimOfTheIceBarrier.toMonster] }
+
+/-- 禁忌的圣杯以对方的第 0 只怪兽（修验者）为对象；紫翠玉龙攻击修验者，绿宝石龙直接攻击 -/
+theorem puzzle153_line :
+    (puzzle153 2500).isLethal [.activate 0 (some (.monster .opp 0)), .pass, .pass, .toBattle, .pass, .pass,
+      .attack 1 (some 0), .pass, .pass, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by
+  decide
+
+theorem puzzle153_wins : (puzzle153 2500).Wins := by decide +kernel
+
+theorem puzzle153_lp2501 : ¬ (puzzle153 2501).Wins := by decide +kernel
+
+/-- 不用禁忌的圣杯的话修验者不会被战斗破坏；禁忌的圣杯处理后修验者攻击力 1900，效果无效，不会被战斗破坏的效果没有了；
+加农炮兵的效果发动以后连锁禁忌的圣杯：加农炮兵的效果无效，不给与伤害 -/
+theorem puzzle153_rules :
+    ((puzzle153 8000).run [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass]).map
+      (fun s => (s.opp.monsters.map Monster.name, s.opp.lp)) = some (["冰结界的修验者"], 7100) ∧
+    ((puzzle153 8000).run [.activate 0 (some (.monster .opp 0)), .pass, .pass]).map
+      (fun s => s.opp.monsters.map fun m => (m.atk, m.base.isSome, m.spec.battleProof.isSome)) =
+      some [(1900, true, false)] ∧
+    ((State.setup { hand := [forbiddenChalice], monsters := [cannonSoldier.toMonster, alexandriteDragon.toMonster] }
+      {}).run [.ignite 0 [1] none, .pass, .activate 0 (some (.monster .mine 0)), .pass, .pass]).map
+      (fun s => (s.opp.lp, s.me.monsters.map fun m => (m.base.isSome, m.atk))) = some (8000, [(true, 1800)]) ∧
+    ((State.setup { hand := [forbiddenChalice], monsters := [cannonSoldier.toMonster, alexandriteDragon.toMonster] }
+      {}).run [.ignite 0 [1] none, .pass, .pass]).map (fun s => s.opp.lp) = some 7500 := by decide
+
+/-! ## 残局 154：缔结契约的龙之战士和长枪鳞虫
+
+手卡是战线复归，卡组里有长枪鳞虫（4 星龙族，1800 攻。贯穿），自己场上是缔结契约的龙之战士（4 星龙族，1500 攻。
+1 回合 1 次，丢弃 1 张手卡，从手卡·卡组把「缔结契约的龙之战士」以外的 1 只 4 星以下的龙族怪兽效果无效特殊召唤）和
+另一只长枪鳞虫，对方场上是两只守备表示的格斗战士 阿提米特（守备 1000）。
+
+龙之战士丢弃战线复归，从卡组特殊召唤长枪鳞虫（效果无效，没有贯穿）；有贯穿的长枪鳞虫攻击阿提米特（800），
+龙之战士攻击另一只阿提米特，效果无效的长枪鳞虫直接攻击（1800）：2600。
+两只长枪鳞虫都有贯穿的话可以 800＋800＋1500＝3100：效果无效的长枪鳞虫攻击守备表示的阿提米特不贯穿。 -/
+
+def puzzle154 (lp : Nat) : State :=
+  State.setup
+    { hand := [backToTheFront], deck := [lancerLindwurm],
+      monsters := [dragonicWarrior.toMonster, lancerLindwurm.toMonster] }
+    { lp, monsters := [battleWarrior.toMonster .defense, battleWarrior.toMonster .defense] }
+
+/-- 龙之战士丢弃手卡的第 0 张（战线复归），特殊召唤卡组的第 0 张（长枪鳞虫，攻击表示）；
+有贯穿的长枪鳞虫和龙之战士攻击阿提米特，效果无效的长枪鳞虫直接攻击 -/
+theorem puzzle154_line :
+    (puzzle154 2600).isLethal [.ignite 0 [0] none, .pass, .pass, .choose (some (.deck 0 false)), .toBattle, .pass,
+      .pass, .attack 1 (some 0), .pass, .pass, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass,
+      .attack 2 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle154_wins : (puzzle154 2600).Wins := by decide +kernel
+
+theorem puzzle154_lp2601 : ¬ (puzzle154 2601).Wins := by decide +kernel
+
+/-- 卡组特殊召唤的长枪鳞虫效果无效，没有贯穿；龙之战士的效果 1 回合只能使用 1 次，选不了「缔结契约的龙之战士」，
+卡组里只有「缔结契约的龙之战士」的话不能发动；可以守备表示特殊召唤，也可以从手卡特殊召唤 -/
+theorem puzzle154_rules :
+    ((puzzle154 8000).run [.ignite 0 [0] none, .pass, .pass, .choose (some (.deck 0 false))]).map
+      (fun s => (s.me.monsters.map fun m => (m.base.isSome, m.spec.piercing), s.me.grave.map Card.name)) =
+      some ([(false, false), (false, true), (true, false)], ["战线复归"]) ∧
+    (State.setup
+      { hand := [lancerLindwurm, backToTheFront], deck := [dragonicWarrior, lancerLindwurm],
+        monsters := [dragonicWarrior.toMonster] } {}).run
+      [.ignite 0 [0] none, .pass, .pass, .choose (some (.deck 0 false))] = none ∧
+    (State.setup
+      { hand := [lancerLindwurm, backToTheFront], deck := [dragonicWarrior, lancerLindwurm],
+        monsters := [dragonicWarrior.toMonster] } {}).run
+      [.ignite 0 [0] none, .pass, .pass, .choose (some (.deck 1 false)), .ignite 0 [0] none] = none ∧
+    (State.setup { hand := [backToTheFront], deck := [dragonicWarrior], monsters := [dragonicWarrior.toMonster] }
+      {}).run [.ignite 0 [0] none] = none ∧
+    ((State.setup { hand := [backToTheFront], deck := [lancerLindwurm], monsters := [dragonicWarrior.toMonster] }
+      {}).run [.ignite 0 [0] none, .pass, .pass, .choose (some (.deck 0 true))]).map
+      (fun s => s.me.monsters.map fun m => (m.pos, m.base.isSome)) = some [(.attack, false), (.defense, true)] ∧
+    ((State.setup { hand := [backToTheFront, lancerLindwurm], monsters := [dragonicWarrior.toMonster] }
+      {}).run [.ignite 0 [0] none, .pass, .pass, .choose (some (.hand 0 false))]).map
+      (fun s => (s.me.monsters.map fun m => m.base.isSome, s.me.hand.length)) = some ([false, true], 0) := by decide
+
+/-- 同调士探索者效果无效特殊召唤墓地的「同调士」怪兽，选不了加农炮兵；起重鹤效果无效特殊召唤墓地的 3 星怪兽；
+锁猫效果无效守备表示特殊召唤墓地的 1 星兽族怪兽，选不了 3 星的阿提米特；怒气冲冲的队长效果无效守备表示特殊召唤的
+加农炮兵发动效果不给与伤害（解放队长、解放自己都一样）；黑羽-苍炎之修罗诱发了，但是卡组里只有不能特殊召唤的布利扎德和攻击力 1700 的布拉斯特，不能发动 -/
+theorem puzzle154_reborn :
+    ((State.setup { hand := [synchronExplorer], grave := [junkSynchron, cannonSoldier] } {}).run [.summon 0 [],
+      .trigger 0 (some (.grave .mine 0)), .pass, .pass]).map
+      (fun s => s.me.monsters.map fun m => (m.name, m.pos, m.base.isSome)) =
+      some [("同调士探索者", .attack, false), ("废品同调士", .attack, true)] ∧
+    (State.setup { hand := [synchronExplorer], grave := [junkSynchron, cannonSoldier] } {}).run [.summon 0 [],
+      .trigger 0 (some (.grave .mine 1))] = none ∧
+    ((State.setup { hand := [craneCrane], grave := [kaibaman, cannonSoldier] } {}).run [.summon 0 [],
+      .trigger 0 (some (.grave .mine 0)), .pass, .pass]).map
+      (fun s => s.me.monsters.map fun m => (m.name, m.pos, m.base.isSome)) =
+      some [("起重鹤", .attack, false), ("正义的同伴 海马侠", .attack, true)] ∧
+    (State.setup { hand := [craneCrane], grave := [kaibaman, cannonSoldier] } {}).run [.summon 0 [],
+      .trigger 0 (some (.grave .mine 1))] = none ∧
+    ((State.setup { hand := [lockCat], grave := [bunilla, battleWarrior] } {}).run [.summon 0 [],
+      .trigger 0 (some (.grave .mine 0)), .pass, .pass]).map
+      (fun s => s.me.monsters.map fun m => (m.name, m.pos, m.base.isSome)) =
+      some [("锁猫", .attack, false), ("小白兔", .defense, true)] ∧
+    (State.setup { hand := [lockCat], grave := [bunilla, battleWarrior] } {}).run [.summon 0 [],
+      .trigger 0 (some (.grave .mine 1))] = none ∧
+    ((State.setup { hand := [motivatingCaptain], grave := [cannonSoldier] } {}).run [.summon 0 [],
+      .trigger 0 (some (.grave .mine 0)), .pass, .pass, .ignite 1 [0] none, .pass, .pass]).map (fun s => s.opp.lp) =
+      some 8000 ∧
+    ((State.setup { hand := [motivatingCaptain], grave := [cannonSoldier] } {}).run [.summon 0 [],
+      .trigger 0 (some (.grave .mine 0)), .pass, .pass, .ignite 1 [1] none, .pass, .pass]).map (fun s => s.opp.lp) =
+      some 8000 ∧
+    ((State.setup { monsters := [blackwingShuraTheBlueFlame.toMonster],
+                    deck := [blackwingBlizzardTheFarNorth, blackwingBoraTheSpear] }
+      { monsters := [battleWarrior.toMonster] }).run [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass,
+      .pass, .pass]).map (fun s => (s.pending.map Pend.name, s.opp.monsters.length)) =
+      some (["黑羽-苍炎之修罗"], 0) ∧
+    (State.setup { monsters := [blackwingShuraTheBlueFlame.toMonster],
+                   deck := [blackwingBlizzardTheFarNorth, blackwingBoraTheSpear] }
+      { monsters := [battleWarrior.toMonster] }).run [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass,
+      .pass, .pass, .trigger 0 none] = none := by decide
+
 end YuGiOh.Puzzles

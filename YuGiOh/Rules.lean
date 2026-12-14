@@ -55,6 +55,10 @@ import YuGiOh.Basic
   连接怪兽不能守备表示，选不到（`State.refFor`）；「这张卡召唤成功时，以自己墓地的怪兽为对象」加入手卡或者
   特殊召唤的诱发效果（`TrigEffect.recover`、`TrigEffect.reborn`）发动时选对象（`.trigger i (some (.grave .mine j))`），
   和魔法陷阱卡的 `Effect.recover`、`Effect.reborn` 一样结算。
+* 效果无效（`Monster.negate`）：「特殊召唤，但效果无效」（苏生的 `neg`、`SummonFrom.negate`）放到场上的怪兽
+  一开始就是效果无效的（「特殊召唤成功时」的效果照样诱发）；禁忌的圣杯（`Pump.negate`）结算时那只怪兽表侧表示的话
+  攻击力上升、效果无效。效果无效的怪兽照样能发动效果，但是不处理（发动时记下 `Link.negated`）；连锁上怪兽在场上
+  发动的效果（`Link.mon`）结算时，那只怪兽还在场上、效果已经无效的话也不处理效果（`State.monNegated`）。
 -/
 
 namespace YuGiOh
@@ -726,10 +730,12 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
     if opp then s.removeMonsters foe (f.matches who foe) else s
   | .pump p, some (.monster id) =>
     -- 结算时对象还要表侧表示；种族这些条件不再确认（和 ygopro 的脚本一样，只看 `IsRelateToEffect`、`IsFaceup`）
+    -- 禁忌的圣杯：效果也无效（`Pump.negate`）
     let f := fun (m : Monster) =>
       if m.faceUp then
-        if p.up then { m with atkBonus := m.atkBonus + p.n, defBonus := m.defBonus + if p.dfn then p.n else 0 }
-        else { m with atkLoss := m.atkLoss + p.n, defLoss := m.defLoss + if p.dfn then p.n else 0 }
+        Monster.negateIf p.negate <|
+          if p.up then { m with atkBonus := m.atkBonus + p.n, defBonus := m.defBonus + if p.dfn then p.n else 0 }
+          else { m with atkLoss := m.atkLoss + p.n, defLoss := m.defLoss + if p.dfn then p.n else 0 }
       else m
     (s.updateMonster .mine id f).updateMonster .opp id f
   | .toFaceDown, some (.monster id) =>
@@ -747,7 +753,7 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
     let s := if mine then s.reposAll p who else s
     if opp then s.reposAll p foe else s
   | .repos _ _ p, some (.monster id) => (s.reposAt p .mine id).reposAt p .opp id
-  | .reborn _ _ dfn, some (.grave side i c z) =>
+  | .reborn _ _ dfn neg, some (.grave side i c z) =>
     -- 发动之后先结算的环让墓地的卡离开了的话，对象的位置变了（`graveIdx`）
     match graveIdx side s.graveOut i with
     | some i =>
@@ -755,8 +761,10 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
       | some c', .monster spec =>
         if c' == c && placeOk who (s.player who).monsters (s.player who.other).monsters c.isLink false z &&
             (s.player who).maySpecial c .effect then
-          let m : Monster := { id := s.nextId, name := c.name, spec, series := c.series, summoned := true,
-                               foreign := side != who, zone := z, pos := if dfn then .defense else .attack }
+          -- 效果无效的话「特殊召唤成功时」的效果也不诱发（`Monster.negate` 去掉了它）
+          let m : Monster := Monster.negateIf neg
+            { id := s.nextId, name := c.name, spec, series := c.series, summoned := true,
+              foreign := side != who, zone := z, pos := if dfn then .defense else .attack }
           (({ (s.modifyPlayer side fun p => { p with grave := p.grave.eraseIdx i }).modifyPlayer who
               fun p => { p with monsters := p.monsters ++ [m], specials := p.specials ++ [⟨m.toCard, .effect⟩] }
             with nextId := s.nextId + 1 } : State).noteGrave side [i]).addPending (m.fires who .specialSummon)
@@ -818,14 +826,14 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
     | some c, _ => s.bounceSpellTrap .mine c
     | none, some c => s.bounceSpellTrap .opp c
     | none, none => s
-  | .summonCard _ _ _, some (.card fromDeck c d) =>
+  | .summonCard src _ _, some (.card fromDeck c d) =>
     let p := s.player who
     match c.kind with
     | .monster spec =>
       if (if fromDeck then p.deck else p.hand).contains c && decide (mainCount p.monsters < maxMonsters) then
-        let m : Monster := { id := s.nextId, name := c.name, spec, series := c.series,
-                             pos := if d then .defense else .attack,
-                             summoned := true }
+        let m : Monster := Monster.negateIf src.negate
+          { id := s.nextId, name := c.name, spec, series := c.series, pos := if d then .defense else .attack,
+            summoned := true }
         ({ s.modifyPlayer who (fun p =>
             if fromDeck then
               { p with deck := p.deck.erase c, monsters := p.monsters ++ [m], specials := p.specials ++ [⟨m.toCard, .effect⟩] }
@@ -838,9 +846,9 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
     match p.grave[i]?, c.kind with
     | some c', .monster spec =>
       if src.fromGrave && c' == c && decide (mainCount p.monsters < maxMonsters) then
-        let m : Monster := { id := s.nextId, name := c.name, spec, series := c.series,
-                             pos := if d then .defense else .attack,
-                             summoned := true }
+        let m : Monster := Monster.negateIf src.negate
+          { id := s.nextId, name := c.name, spec, series := c.series, pos := if d then .defense else .attack,
+            summoned := true }
         (({ s.modifyPlayer who (fun p =>
             { p with grave := p.grave.eraseIdx i, monsters := p.monsters ++ [m], specials := p.specials ++ [⟨m.toCard, .effect⟩] })
           with nextId := s.nextId + 1 } : State).noteGrave who [i]).addPending (m.fires who .specialSummon)
@@ -1172,10 +1180,24 @@ def State.unlift (t s : State) (l : Link) : State :=
     t.modifyPlayer l.who fun p => { p with oaths := p.oaths ++ [l.ownOath] }
   else t
 
+/-- 编号是 `mon` 的怪兽在场上，而且效果已经无效（`Monster.negate`） -/
+def State.negatedMon (s : State) : Option Nat → Bool
+  | some id => (s.me.monsters ++ s.opp.monsters).any fun m => m.id == id && m.base.isSome
+  | none => false
+
+/-- 在场上发动的怪兽效果（`Link.mon`）不处理：发动时效果已经无效（`Link.negated`，ygopro 的 `add_chain`
+在支付代价之前给这一环 `EFFECT_DISABLE_CHAIN`，那只怪兽离场了也还在），或者那只怪兽还在场上、效果已经无效
+（ygopro 的 `solve_chain`：发动效果的卡 `STATUS_DISABLED`，和这一环还有关系） -/
+def State.monNegated (s : State) (l : Link) : Bool :=
+  match l.mon with
+  | some id => l.negated || (s.me.monsters ++ s.opp.monsters).any fun m => m.id == id && m.base.isSome
+  | none => false
+
 /-- 连锁的第 `pos` 环 `l` 的效果处理。`neg` 是已经被无效的各环。返回处理后的局面和被无效的各环。
-决斗已经结束（有一方基本分为 0）或者这一环的发动被无效的话，不处理效果（`State.skipLink`）。 -/
+决斗已经结束（有一方基本分为 0）或者这一环的发动被无效的话，不处理效果（`State.skipLink`）；
+发动效果的怪兽还在场上、效果已经无效的话也不处理（`State.monNegated`，发动没有被无效）。 -/
 def State.resolveBody (s : State) (neg : List Nat) (pos : Nat) (l : Link) : State × List Nat :=
-  if s.gameOver || pos ∈ neg then (s.skipLink (decide (pos ∈ neg)) l, neg)
+  if s.gameOver || pos ∈ neg || s.monNegated l then (s.skipLink (decide (pos ∈ neg)) l, neg)
   else
     match l.trig with
     | some e => (((s.lift l).resolve l.who e.toEffect l.ref).unlift s l, neg)
@@ -1635,7 +1657,7 @@ def State.refFor (s : State) (who : Side) : Effect → Option Target → Option 
     match (s.player side).monsters[i]? with
     | some m => if (if side == who then mine else opp) && p.moves m then some (some (.monster m.id)) else none
     | none => none
-  | .reborn own f dfn, some (.grave side i z) =>
+  | .reborn own f dfn _, some (.grave side i z) =>
     match (s.player side).grave[i]? with
     | some c =>
       -- 连接怪兽不能守备表示特殊召唤
@@ -2313,7 +2335,7 @@ def State.pendStep (s : State) (p : Pend) (ps : List Pend) : Action → Option S
         | some r =>
           let link : Link := { who := q.who, card := none, effect := q.effect.toEffect, speed := 1,
                                isTrap := false, ref := r, trig := some q.effect, mon := q.mon,
-                               onSummon := q.onSummon }
+                               onSummon := q.onSummon, negated := s.negatedMon q.mon }
           some ({ s with pending := (p :: ps).eraseIdx k, chain := link :: s.chain,
                          used := if q.once then (q.who, q.name, .trigger) :: s.used else s.used } : State).afterPend
         | none => none
@@ -2444,7 +2466,7 @@ def State.ignite (s : State) (i : Nat) (ts : List Nat) (t : Option Target) : Opt
           | some r =>
             let link : Link := { who := .mine, card := none, effect := e.toEffect, speed := 1, isTrap := false,
                                  ref := r, trig := some e, after := s3.pending.filter fun p => !p.misses,
-                                 mon := some m.id, oath := g.oath }
+                                 mon := some m.id, oath := g.oath, negated := m.base.isSome }
             some { s3 with pending := [], chain := link :: s3.chain, window := some .activation,
                            priority := .opp, passes := 0,
                            used := if g.nameOnce then (.mine, m.name, .ignition) :: s3.used else s3.used }
@@ -2505,7 +2527,8 @@ def State.quickEffect (s : State) (i : Nat) (t : Option Target) (ds : List Nat) 
           match s3.refFor who q.effect t with
           | some r =>
             let link : Link := { who, card := none, effect := q.effect, speed := 2, isTrap := false, ref := r,
-                                 after := s3.pending.filter fun p => !p.misses, mon := some m.id }
+                                 after := s3.pending.filter fun p => !p.misses, mon := some m.id,
+                                 negated := m.base.isSome }
             some { s3 with pending := [], chain := link :: s3.chain, window := some (s.window.getD .activation),
                            priority := who.other, passes := 0,
                            used := if q.nameOnce then (who, m.name, .quick) :: s3.used else s3.used }
