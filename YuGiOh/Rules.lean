@@ -126,7 +126,7 @@ def Monster.fires (m : Monster) (side : Side) (ev : TrigEvent) : List Pend :=
         | .toGrave _ => none
         | _ => some m.id
       [{ who, name := m.name, effect := t.effect, optional := t.optional, once := t.once, canMiss := t.canMiss,
-         mon, onSummon := ev == .normalSummon }]
+         mon, onSummon := ev == .normalSummon, cond := t.cond }]
     else []
   | none => []
 
@@ -2347,10 +2347,24 @@ def State.targetChoices (s : State) : List (Option Target) :=
 /-- 「1 回合只能使用 1 次」的效果 `p` 这回合已经用过了 -/
 def State.usedUp (s : State) (p : Pend) : Bool := p.once && s.used.contains (p.who, p.name, .trigger)
 
-/-- 诱发的效果 `p` 以 `t` 为对象发动合法吗（这回合能不能发动这个卡名、这个效果用过没有，对象）；
+/-- 同调怪兽 -/
+def Monster.isSynchro (m : Monster) : Bool :=
+  match m.spec.extra with
+  | some (.synchro ..) => true
+  | _ => false
+
+/-- `who` 一方的诱发效果的发动条件 `c` 现在成立吗 -/
+def State.trigCond (s : State) (who : Side) : TrigCond → Bool
+  | .free => true
+  | .alone => (s.player who).monsters.length == 1
+  | .oppHas => !(s.player who.other).monsters.isEmpty
+  | .control f => (s.player who).monsters.any fun m => m.faceUp && f.matches m.toCard
+  | .synchro => (s.me.monsters ++ s.opp.monsters).any fun m => m.faceUp && m.isSynchro
+
+/-- 诱发的效果 `p` 以 `t` 为对象发动合法吗（这回合能不能发动这个卡名、这个效果用过没有，发动条件，对象）；
 合法的话返回要记住的对象 -/
 def State.trigRef (s : State) (p : Pend) (t : Option Target) : Option (Option Ref) :=
-  if !(s.player p.who).locked.contains p.name && !s.usedUp p && s.targetInRange t then
+  if !(s.player p.who).locked.contains p.name && !s.usedUp p && s.trigCond p.who p.cond && s.targetInRange t then
     s.refFor p.who p.effect.toEffect t
   else none
 

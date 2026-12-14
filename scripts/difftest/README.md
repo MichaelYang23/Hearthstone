@@ -46,7 +46,7 @@ ygopro-core 是 MIT 许可证。卡片脚本 [ygopro-scripts](https://github.com
 | 文件 | 内容 |
 |---|---|
 | `DiffTest/Cases.lean` | 编译时用元程序遍历 `YuGiOh.Puzzles` 里名字以 `puzzle` 开头的定理，把其中出现的每个 `State.run s as`、`State.isLethal s as`、`State.Wins s`、`State.hasWin s`（`s`、`as` 不含变量）收集成一个用例：初始局面和打法。新加的残局不用另外登记。`fakeCards` 找出局面里不在 `RealCards.lean` 里的假想卡（比如去掉了「1 回合 1 次」的游击风筝），这样的用例不比较；`standIns` 是导入不了、在残局里照着数值写出来的真卡（黑羽-东云之东风、幻奏的音女 阿莉娅、我我我守卫者，残局里用不到它们的效果），当作真卡比较 |
-| `DiffTest/Json.lean` | 局面、动作转成 JSON；局面里带上所有合法动作（`candidates` 里 `step` 成功的那些） |
+| `DiffTest/Json.lean` | 局面、动作转成 JSON；局面里带上所有合法动作（`candidates` 里 `step` 成功的那些），连锁的每一环带上现在结算到它的话要不要停下来选卡（`"chooses"`，`State.needsChoice` 里的 `canChoose`） |
 | `DiffTest/Main.lean` | `ygodiff`：一行一个 JSON 命令（`cases`、`load`、`step`、`line`、`back`） |
 | `scripts/difftest/setup.sh` | 下载、编译 ygopro-core 和 Lua，下载脚本和卡片数据库 |
 | `scripts/difftest/ocg.py` | 用 `ctypes` 调用 `libocgcore.so`：建立对局、读引擎发出的消息、回答引擎的问题、查询场上的卡 |
@@ -100,6 +100,11 @@ ygopro-core 是 MIT 许可证。卡片脚本 [ygopro-scripts](https://github.com
   `Action.trigger` 这时也到 ygopro 的消息里找那次发动，两边的选项等 Lean 一侧发动之后再比较。
 * 连锁结算之后 ygopro 会再问一次（`TIMING_CHAIN_END`）：对应 Lean 里同一个响应窗口重新开始。
 * 攻击对象离场之后 ygopro 问要不要重新选择攻击对象；模型里这次攻击就结束（`Basic.lean` 里写明的简化），回答「不」。
+* ygopro 的脚本用 `Duel.GetFirstMatchingCard` 的话，ygopro 自己取第一张符合条件的卡，不问选哪一张（氢素龙：能选的都是同名卡）；
+  模型里结算时照常由玩家选卡（`Action.choose`）。ygopro 结算到这一环、问特殊召唤的表示形式时，Lean 这边的这一环要选卡
+  （`"chooses"`）、这一步又还没有选过卡的话，比较程序先不回答，等 Lean 一侧选了卡，核对卡名一样，再按 Lean 选的表示形式回答。
+  ygopro 里对方没有能连锁的卡时，连锁在 Lean 一侧双方放弃之前就结算了，所以要看 ygopro 正在结算的是哪一环（`CHAIN_SOLVING`），
+  不能只看 Lean 一侧是不是停在选卡。
 
 ## 结果
 
@@ -107,11 +112,11 @@ ygopro-core 是 MIT 许可证。卡片脚本 [ygopro-scripts](https://github.com
 把灵摆怪兽卡发动到灵摆区、以自己墓地满足条件的怪兽为对象特殊召唤、破坏场上的卡、除外、回到手卡、陷阱卡用魔法卡的效果、
 有条件的手卡代价、解放怪兽作为代价的魔法陷阱卡、得到控制权、衍生物、召唤规则的特殊召唤、攻击力·守备力的变化、
 不会被战斗破坏的怪兽、仪式召唤、召唤无效、改变表示形式、抽卡和丢弃、战斗破坏对方怪兽时、丢弃手卡作为代价的起动效果、按张数给与伤害和回复基本分、给与对方战斗伤害时、召唤·特殊召唤成功时、
-以自己墓地的怪兽为对象的诱发效果和守备表示特殊召唤、效果无效、「被丢弃时」的效果、诱发效果的全部破坏和残局 73～161）：
-用例 934 个（打法 499 条，其余是只有局面的）。
-打法：401 条两边一致走完，1 条走完之后 ygopro 因为双方卡组抽空判平局（`puzzle124_rules#1`，下面的简化），89 条 Lean 不允许的那一步 ygopro 也不允许，3 条 Lean 不允许放弃必发效果、ygopro 自己发动了没有问
+以自己墓地的怪兽为对象的诱发效果和守备表示特殊召唤、效果无效、「被丢弃时」的效果、诱发效果的全部破坏、诱发效果的发动条件和残局 73～166）：
+用例 965 个（打法 520 条，其余是只有局面的）。
+打法：422 条两边一致走完，1 条走完之后 ygopro 因为双方卡组抽空判平局（`puzzle124_rules#1`，下面的简化），89 条 Lean 不允许的那一步 ygopro 也不允许，3 条 Lean 不允许放弃必发效果、ygopro 自己发动了没有问
 （`puzzle19_mandatory`、`puzzle32_forced`、`puzzle147_rules#1`），2 条没有比较（假想的卡、战斗保护的次数已经用过），
-3 条因为第 6 条（月之书和死灵骑士）停下来。随机对局（每个用例 5 局，最多 80 步，种子 3，连同打法）：5169 局里 4990 局
+3 条因为第 6 条（月之书和死灵骑士）停下来。随机对局（每个用例 5 局，最多 80 步，种子 3，连同打法）：5345 局里 5166 局
 一致走完，7 局因为第 6 条停下来，8 局因为卡组抽空在 ygopro 里结束了（下面的简化），72 局没有比较（假想的卡、战斗保护的次数已经用过，还有残局 17：和平使者在 ygopro 里
 要先处理准备阶段，到不了开始的局面）；
 剩下的记录都是「ygopro 才有的选项」（下面的简化）、
@@ -510,6 +515,30 @@ ygopro 自己发动了没有问（`puzzle147_rules#1`）；1160 局随机对局�
   这四道残局和它们的随机对局里，诱发的时候场上总有要破坏的怪兽，所以碰不到这一条。
 以前的 5027 局结果不变（403 条记录逐条相同）。
 
+残局 162～166 的 21 条打法都两边一致走完；1240 局随机对局（每个用例 40 局）也都两边一致走完，没有新的记录。
+第一次跑的时候残局 165 有 27 局停在氢素龙结算时选卡的那一步（ygopro 不问选哪一只，见下面），比较程序改了之后都一致。
+* 国王骑士、自然南瓜、锁链共鸣者都是 `EFFECT_TYPE_SINGLE+EFFECT_TYPE_TRIGGER_O`、`EVENT_SUMMON_SUCCESS`，用 `SetCondition`
+  检查发动条件。国王骑士是 `Duel.IsExistingMatchingCard(c64788463.cfilter,tp,LOCATION_ONFIELD,0,1,nil)`，`cfilter` 是
+  `c:IsFaceup() and c:IsCode(25652259)`：王后骑士还是里侧表示的时候不能发动，反转召唤之后能发动（`puzzle162_line`、
+  `puzzle162_rules`、`#1`、`#2`）。自然南瓜是 `Duel.GetFieldGroupCount(tp,0,LOCATION_MZONE)~=0`：对方里侧表示的岩石巨兵也算，
+  先发动雷击的话不能发动（`puzzle163_line`、`puzzle163_rules`、`#1`）。锁链共鸣者是
+  `Duel.IsExistingMatchingCard(c13764881.cfilter,tp,LOCATION_MZONE,LOCATION_MZONE,1,nil)`，`cfilter` 是
+  `c:IsFaceup() and c:IsType(TYPE_SYNCHRO)`：对方表侧守备表示的盖亚骑士算、里侧表示的不算，自己的同调怪兽也算
+  （`puzzle164_line`、`puzzle164_rules`、`#1`、`#2`）。
+* 氢素龙是 `EVENT_BATTLE_DESTROYING`、`aux.bdogcon`，特殊召唤的氢素龙在战斗阶段还能攻击（`puzzle165_line`），破坏守备表示的
+  平庸鬼也诱发（`puzzle165_rules`）。它结算时用 `Duel.GetFirstMatchingCard(c22587018.filter,tp,LOCATION_DECK,0,nil,e,tp)`
+  自己取卡组里第一只氢素龙，不问选哪一只，`Duel.SpecialSummon(tc,0,tp,tp,false,false,POS_FACEUP)` 再问表示形式；模型里由玩家选
+  卡组里的哪一只（都是同名卡，结果一样）。比较程序等 Lean 这边选了卡再回答表示形式（上面「怎么比」的最后一条）。炎狱地狱犬的过滤条件是 `c:IsDefenseBelow(200) and c:IsAttribute(ATTRIBUTE_FIRE) and not
+  c:IsCode(23297235)`、薰风鹫是 `c:IsDefenseBelow(1500) and c:IsRace(RACE_PSYCHO) and c:IsAttribute(ATTRIBUTE_WIND)`
+  （`puzzle165_rules#1`、`#2`）；魔装战士 地虎是 `c:IsLevelBelow(4) and c:IsType(TYPE_NORMAL)`，
+  `Duel.SpecialSummon(g,0,tp,tp,false,false,POS_FACEUP_DEFENSE)`（`puzzle163_rules#2`）。
+* 军队龙是 `EFFECT_TYPE_SINGLE+EFFECT_TYPE_TRIGGER_F`、`EVENT_BATTLE_DESTROYED`，`target` 检查卡组里有没有军队龙：对方必须
+  特殊召唤下一只，`POS_FACEUP` 由对方选表示形式（`puzzle166_line`、`puzzle166_rules`），卡组里没有的话不发动（`puzzle166_rules#1`）。地狱治安警察的
+  `target` 是 `if chk==0 then return true end`（下面的简化「没有对象的诱发效果」），这里只测了卡组里有平庸鬼的情况
+  （`puzzle166_rules#2`、`#3`）。
+以前的 5169 局结果不变（403 条记录逐条相同）。
+
+加上残局 162～166 之前：用例 934 个、打法 499 条，401 条一致走完；随机对局 5169 局里 4990 局一致走完。
 加上残局 158～161 之前：用例 909 个、打法 482 条，384 条一致走完；随机对局 5027 局里 4848 局一致走完。
 加上残局 155～157 之前：用例 879 个、打法 458 条，360 条一致走完；随机对局 4853 局里 4674 局一致走完。
 加上残局 152～154 之前：用例 839 个、打法 424 条，336 条一致走完；随机对局 4619 局里 4450 局一致走完。
@@ -645,6 +674,7 @@ ygopro 自己发动了没有问（`puzzle147_rules#1`）；1160 局随机对局�
   暗黑界的刺客 卡其、暗黑界的策士 格林、魔轰神兽 凯希被丢弃时场上没有可以选的卡也一样（同样 `if chk==0 then return true end`）：
   残局 155 的随机对局里反射镜力已经发动过的话，天使的施舍丢弃的格林在 ygopro 里照样发动，比较程序记下「ygopro 才有的选项」。
   狂怒大地一族、电磁蚊、死之四星瓢虫什么都破坏不了的时候也一样（同样 `if chk==0 then return true end`），模型里不发动。
+  地狱治安警察被战斗破坏、卡组里没有 1 星恶魔族怪兽的时候也一样（同样 `if chk==0 then return true end`），模型里不发动。
   比较程序把 Lean 里不合法、ygopro 里发动了却没有问对象的动作记为「两边都不允许这个对象」（`puzzle101_fiendOnly`）。
 * 得到控制权放到哪一格：模型在发动时和对象一起选（`Target.take`），ygopro 在结算时问；比较程序按 Lean 动作里的那一格回答。
 * 卡组没有卡的时候抽卡：模型里不会因此输掉决斗（`Basic.lean`）。必发的抽卡效果（冰结界的番人 冰凤，给与对方战斗伤害时的

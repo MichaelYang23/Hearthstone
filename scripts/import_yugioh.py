@@ -726,8 +726,9 @@ def extra_kind(c: dict, line: str) -> str:
             f'{strict_filter(m["who"], **extra)}')
 
 
-def trig(when: str, effect: str, optional: bool = False, once: bool = False, can_miss: bool = False) -> dict:
-    return {"when": when, "effect": effect, "optional": optional, "once": once, "canMiss": can_miss}
+def trig(when: str, effect: str, optional: bool = False, once: bool = False, can_miss: bool = False,
+         cond: str = ".free") -> dict:
+    return {"when": when, "effect": effect, "optional": optional, "once": once, "canMiss": can_miss, "cond": cond}
 
 
 def when_can_miss(m: re.Match) -> bool:
@@ -1352,6 +1353,20 @@ def battle_damage(m: re.Match) -> str:
 
 
 MON_WHO = rf"((?:{ATTR_RE} )?(?:{RACES_RE})?{SERIES_RE}) ?"
+# The activation condition of a Normal Summon trigger (`TrigCond`): group 1 is the condition, group 2 the card name in
+# 'you control "Queen's Knight"'.
+TRIG_COND = (r'When this card is Normal Summoned while (you control "([^"]+)"|you control no other monsters|'
+             r"your opponent controls a monster|a Synchro Monster is on the field): ")
+
+
+def trig_cond(m: re.Match) -> str:
+    """The `TrigCond` of a text starting with TRIG_COND."""
+    if m[2]:
+        return f"(.control {name_filter(m[2])})"
+    return {"you control no other monsters": ".alone", "your opponent controls a monster": ".oppHas",
+            "a Synchro Monster is on the field": ".synchro"}[m[1]]
+
+
 CONTROL_WHO = rf"((?:{ATTR_RE} )?(?:{RACES_RE})?) ?"
 MONSTER_TRIGGER_TEMPLATES = [
     # "FLIP: Target 1 Fiend monster your opponent controls; take control of that target until the End Phase." and the
@@ -1422,6 +1437,12 @@ MONSTER_TRIGGER_TEMPLATES = [
     (BATTLE_DESTROYED + rf"[Yy]ou can Special Summon 1 Level (\d+) or lower {MON_WHO}monster from your Deck\.",
      lambda m: trig(".battleDestroyed", f".summonCard .deck {card_filter(m[2], maxLevel=m[1])} none",
                     optional=True, can_miss=when_can_miss(m))),
+    # Mandatory: Troop Dragon (another "Troop Dragon"), Stygian Security (a Level 1 Fiend; its target is `chk==0 return
+    # true`, so ygopro also activates it with no such monster in the Deck, see the simplifications in YuGiOh/Basic.lean).
+    (BATTLE_DESTROYED + r'Special Summon 1 "([^"]+)" from your Deck\.',
+     lambda m: trig(".battleDestroyed", f".summonCard .deck {name_filter(m[1])} none")),
+    (BATTLE_DESTROYED + rf"Special Summon 1 Level (\d+) {MON_WHO}monster from your Deck\.",
+     lambda m: trig(".battleDestroyed", f".summonCard .deck {card_filter(m[2], **level_is(m[1]))} none")),
     (BATTLE_DESTROYED + rf"[Yy]ou can add 1 {MON_WHO}monster with (\d+) or less (ATK|DEF) from your Deck "
      r"to your hand\.",
      lambda m: trig(".battleDestroyed", f".search {card_filter(m[1], **stat_limit(m[2], m[3]))} false",
@@ -1445,6 +1466,16 @@ MONSTER_TRIGGER_TEMPLATES = [
      lambda m: trig(f"(.destroysByBattle {'true' if m[1] else 'false'})",
                     f".summonCard {NEGATED_SRC['.deck']} {card_filter(m[2], **stat_limit(m[3], m[4]))} none",
                     optional=True, can_miss=when_can_miss(m))),
+    # Flamvell Firedog (a FIRE monster with 200 or less DEF, except "Flamvell Firedog"), Gusto Codor (a WIND Psychic
+    # monster with 1500 or less DEF), Hydrogeddon (another "Hydrogeddon").
+    (DESTROYS_BY_BATTLE + rf"You can Special Summon 1 {MON_WHO}monster with (\d+) or less (ATK|DEF) from your Deck"
+     rf"{EXCEPT}\.",
+     lambda m: trig(f"(.destroysByBattle {'true' if m[1] else 'false'})",
+                    f".summonCard .deck {card_filter(m[2], **stat_limit(m[3], m[4]), **excepts(m))} none",
+                    optional=True, can_miss=when_can_miss(m))),
+    (DESTROYS_BY_BATTLE + r'You can Special Summon 1 "([^"]+)" from your Deck\.',
+     lambda m: trig(f"(.destroysByBattle {'true' if m[1] else 'false'})",
+                    f".summonCard .deck {name_filter(m[2])} none", optional=True, can_miss=when_can_miss(m))),
     # "When this card inflicts battle damage to your opponent (by a direct attack): ..." (`TrigWhen.battleDamage`,
     # EVENT_BATTLE_DAMAGE with the condition `ep~=tp`; "by a direct attack" also `Duel.GetAttackTarget()==nil`). The
     # monster that inflicts the damage is ygopro's `reason_card`: the one with the higher ATK (or DEF), so also an
@@ -1484,6 +1515,23 @@ MONSTER_TRIGGER_TEMPLATES = [
      lambda m: trig("(.summoned false)",
                     f".summonCard .hand {card_filter(m[2], **level_is(m[1]))} {summon_pos(m[3])}",
                     optional=True, can_miss=True)),
+    # Terratiger, the Empowered Warrior: a Level 4 or lower Normal Monster in Defense Position.
+    (r"When this card is Normal Summoned: You can Special Summon 1 Level (\d+) or lower Normal Monster from your "
+     r"hand in (Defense) Position\.",
+     lambda m: trig("(.summoned false)",
+                    f".summonCard .hand {card_filter(maxLevel=m[1], normal='true')} {summon_pos(m[2])}",
+                    optional=True, can_miss=True)),
+    # "When this card is Normal Summoned while ...: You can Special Summon ..." (`TrigAbility.cond`, the scripts'
+    # `SetCondition`, checked when the effect is activated): King's Knight (you control a face-up "Queen's Knight"),
+    # Machina Soldier (no other monster in your Monster Zone: `GetFieldGroupCount(tp,LOCATION_MZONE,0)==1`), Naturia
+    # Pumpkin (your opponent controls a monster, face-down too), Chain Resonator (a face-up Synchro Monster on either
+    # field). Galaxy Worm is left out: it needs an "Effect Monster", and Galaxy Serpent is a Normal "Galaxy" monster.
+    (TRIG_COND + r'You can Special Summon 1 "([^"]+)" from your (hand|Deck)\.',
+     lambda m: trig("(.summoned false)", f".summonCard .{m[4].lower()} {name_filter(m[3])} none", optional=True,
+                    can_miss=True, cond=trig_cond(m))),
+    (TRIG_COND + rf"You can Special Summon 1 {MON_WHO}monster from your (hand|Deck){EXCEPT}\.",
+     lambda m: trig("(.summoned false)", f".summonCard .{m[4].lower()} {card_filter(m[3], **excepts(m))} none",
+                    optional=True, can_miss=True, cond=trig_cond(m))),
     (rf"When this card is Normal Summoned(?::|,) [Yy]ou can add 1 (?:Level (\d+) )?{SEARCH_WHO} from your "
      rf"Deck to your hand{EXCEPT}\.",
      lambda m: trig("(.summoned false)", f".search {search_filter(m[2], m[3], **level_is(m[1]), **excepts(m))} false",
@@ -1807,6 +1855,15 @@ TRIG_WHEN_ZH = {
     "(.discarded false false)": "被丢弃去墓地时", "(.discarded true false)": "被效果丢弃去墓地时",
     "(.discarded true true)": "被对方的效果从手卡丢弃去墓地时",
 }
+
+
+def trig_when_zh(t: dict) -> str:
+    """When the trigger fires, and its activation condition (`TrigCond`), in Chinese."""
+    cond = t.get("cond", ".free")
+    name = re.search(r'name := some "([^"]+)"', cond)
+    extra = {".free": "", ".alone": "自己场上没有别的怪兽", ".oppHas": "对方场上有怪兽",
+             ".synchro": "场上有表侧表示的同调怪兽"}.get(cond, f"自己场上有表侧表示的「{name[1]}」" if name else cond)
+    return TRIG_WHEN_ZH[t["when"]] + ("，" + extra if extra else "")
 
 
 def stats(au=0, ad=0, du=0, dd=0, f: str = "{}", pierce: bool = False) -> str:
@@ -2668,7 +2725,8 @@ def lean_trig(t: dict) -> str:
     """The `TrigAbility` as a Lean structure instance."""
     return (f'{{ when := {t["when"]}, effect := {t["effect"]}'
             + (", optional := true" if t["optional"] else "") + (", once := true" if t["once"] else "")
-            + (", canMiss := true" if t["canMiss"] else "") + " }")
+            + (", canMiss := true" if t["canMiss"] else "")
+            + (f', cond := {t["cond"]}' if t.get("cond", ".free") != ".free" else "") + " }")
 
 
 def lean_ign(g: dict) -> str:
@@ -2768,11 +2826,11 @@ def ability_doc(c: dict, r: tuple) -> str:
     kws, ht, tr, ig, qk = r
     if kws:
         return " · " + "、".join(keyword_zh(k) for k in kws) + \
-            (" · 诱发效果（" + TRIG_WHEN_ZH[tr["when"]] + "）" if tr else "")
+            (" · 诱发效果（" + trig_when_zh(tr) + "）" if tr else "")
     if ht:
         return " · 手坑"
     if tr:
-        return " · 诱发效果（" + TRIG_WHEN_ZH[tr["when"]] + "）"
+        return " · 诱发效果（" + trig_when_zh(tr) + "）"
     if ig:
         return " · 起动效果"
     if qk:
@@ -2959,7 +3017,7 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
          f"`{h[1]}`") for c, h in hand])
     out += ["", "### 诱发效果怪兽", ""]
     out += table(("卡名", "英文名", "等级", "攻 / 守", "时点", "`TrigEffect`", "选发", "1 回合 1 次", "会错过时点"), [
-        (zh_name(c), c["name"]["en"], c["level"], f'{c["atk"]} / {c["def"]}', TRIG_WHEN_ZH[t["when"]],
+        (zh_name(c), c["name"]["en"], c["level"], f'{c["atk"]} / {c["def"]}', trig_when_zh(t),
          f'`{t["effect"]}`', "是" if t["optional"] else "", "按卡名" if t["once"] else "",
          "是" if t["canMiss"] else "")
         for c, t in trigs])

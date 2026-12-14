@@ -369,6 +369,7 @@ class Run:
         self.pend_places: list[dict] = []     # the monsters of a Pendulum Summon still to be placed
         self.position_asked = False           # whether ygopro asked for a position (check_illegal)
         self.picking = False                  # in the middle of an iterated selection
+        self.chose_at = -1                    # the step in which a card the Lean side chose was selected in ygopro
         self.q: dict | None = None
         self.log_pos = 0
         self.ygo_chain = 0                    # the length of ygopro's chain
@@ -585,6 +586,8 @@ class Run:
             elif n != "SELECT_SUM" and len(picks) > q["max"]:
                 picks, used = picks[:q["max"]], used[:q["max"]]
             intent["refs"] = [ref for r, ref in enumerate(intent["refs"]) if r not in used]
+            if intent["what"] == "choice":
+                self.chose_at = self.step_no
             if not intent["refs"]:
                 self.plan.remove(intent)
             if n in ("SELECT_CARD", "SELECT_TRIBUTE") and len(picks) < q["min"]:
@@ -654,6 +657,26 @@ class Run:
         b = free[0]
         self.respond([1 - p if b >= 16 else p, MZONE if b % 16 < 8 else SZONE, b % 8])
 
+    def first_match(self, q: dict) -> bool:
+        """ygopro asks for the position of a monster it is summoning in the resolution of a link for which the Lean
+        side chooses the card at resolution, but nobody has chosen a card in ygopro: ygopro took the first card
+        that qualifies by itself (`Duel.GetFirstMatchingCard`: Hydrogeddon, whose cards to choose from all have the
+        same name). The position waits for the Lean side's choice."""
+        if self.chose_at == self.step_no:
+            return False
+        last = next((m for m in reversed(self.duel.log)
+                     if m["name"] in ("CHAIN_SOLVING", "CHAIN_SOLVED", "CHAIN_END")), None)
+        if last is None or last["name"] != "CHAIN_SOLVING":
+            return False
+        n, chain = last["player"], self.s["chain"]      # ygopro is resolving its n-th link (counted from 1)
+        if not 1 <= n <= len(chain):
+            return False
+        link = chain[len(chain) - n]                    # the Lean chain lists the last link first
+        code = next((m["code"] for m in reversed(self.duel.log) if m["name"] == "CHAINING" and m["chain"] == n), None)
+        # (a trigger's link does not name its card)
+        return link["chooses"] and SIDE[link["who"]] == q["player"] and \
+            (link["card"] is None or self.ctx.code(link["card"]) == code)
+
     def answer_position(self, q: dict) -> None:
         self.position_asked = True
         allowed = q["positions"]
@@ -678,6 +701,8 @@ class Run:
                 pass
             elif n in ("SELECT_PLACE", "SELECT_DISFIELD"):
                 self.answer_place(q)
+            elif n == "SELECT_POSITION" and self.first_match(q):
+                return      # the position waits for the card the Lean side chooses
             elif n == "SELECT_POSITION":
                 self.answer_position(q)
             elif n == "SELECT_YESNO" and q["desc"] == 31 and any(i["what"] == "direct" for i in self.plan):
@@ -909,6 +934,15 @@ class Run:
         mine = q.get("player") == p
         self.make_plan(a, s)
         if k == "choose":
+            if qn == "SELECT_POSITION" and mine and self.first_match(q):
+                intent = next((i for i in self.plan if i["what"] == "choice"), None)
+                if intent is None or intent["refs"][0][1] != q["code"]:
+                    raise Desync(f"ygopro takes {self.ctx.name(q['code'])} by itself, the Lean side chooses "
+                                 f"{a['repr']}")
+                self.plan.remove(intent)
+                self.chose_at = self.step_no
+                self.answer_position(q)
+                return
             if qn not in SELECTIONS:
                 raise Desync(f"the Lean side chooses a card, ygopro asks {describe(self.ctx, q)}")
             if not self.answer_from_plan(q):
@@ -1010,7 +1044,7 @@ class Run:
         else:
             if q["name"] == "SELECT_CHAIN" and q["player"] == p and self.compatible(s, q):
                 ygo, _ = ygo_option_keys(self.ctx, q)
-            elif q["name"] == "SELECT_CHAIN" or q["name"] in SELECTIONS:
+            elif q["name"] == "SELECT_CHAIN" or q["name"] in SELECTIONS or q["name"] == "SELECT_POSITION":
                 return      # ygopro asks the other player first, at another timing, or is resolving already
             else:
                 ygo = set()

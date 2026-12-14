@@ -282,6 +282,11 @@ import YuGiOh.TurnBound
   怪兽（`State.resolve_trig_destroyMonsters`），别的怪兽留在原来的位置（`State.resolve_trig_destroyMonsters_keep`），
   不会让局面「变大」（`TrigEffect.destroyMonsters_safe`）；「里侧表示的怪兽和某种属性以外的怪兽」
   （`MonsterFilter.matches_notAttrs`、`MonsterFilter.matches_faceDown_notAttrs`）、「N 星怪兽」（`MonsterFilter.matches_level`）。
+* **诱发效果的发动条件**（国王骑士、机甲士兵、自然南瓜、锁链共鸣者）：诱发的效果带着怪兽的发动条件（`Monster.fires_cond`），
+  在发动的时候检查：条件不成立的话以任何对象发动都不合法（`State.trigRef_cond`、`State.canTrigger_cond`、`State.trigger_cond`），
+  必发效果也可以不发动（`State.cond_skip`）；没有条件的效果照旧（`State.trigRef_free`）。「自己场上没有别的怪兽」
+  （`State.trigCond_alone`）、「对方场上有怪兽」（`State.trigCond_oppHas`）、「自己场上有……存在」（`State.trigCond_control`）、
+  「场上有同调怪兽存在」（`State.trigCond_synchro`）。
 -/
 
 namespace YuGiOh
@@ -7660,7 +7665,7 @@ theorem Monster.fires_specialSummon (m : Monster) (side : Side) (t : TrigAbility
     (ht : m.spec.trigger = some t) (hw : t.when = .spSummoned n fl) (hs : t.effect.safe = true) :
     m.fires side .specialSummon =
       [{ who := side, name := m.name, effect := t.effect, optional := t.optional,
-         once := t.once, canMiss := t.canMiss, mon := some m.id, onSummon := false }] := by
+         once := t.once, canMiss := t.canMiss, mon := some m.id, onSummon := false, cond := t.cond }] := by
   simp [Monster.fires, ht, hw, TrigWhen.firesOn, TrigAbility.ok, hs, TrigEvent.isToGrave]
 
 /-- **特殊召唤不会无限地诱发会让局面「变大」的效果**：特殊召唤成功时诱发的效果都是 `TrigEffect.safe` 的
@@ -8039,5 +8044,85 @@ theorem State.resolve_trig_destroyMonsters_keep (s : State) (who side : Side) (m
   cases mine <;> cases opp <;> cases side <;> cases who <;>
     simp [State.removeMonsters_monsters, Side.other] <;>
     exact (List.filter_eq_self.2 (by simp)).symm
+
+/-! ## 诱发效果的发动条件 -/
+
+/-- **发动条件不成立的话不能发动**：诱发的效果 `p` 的发动条件（`TrigCond`）现在不成立的话，以任何对象发动都不合法 -/
+theorem State.trigRef_cond {s : State} {p : Pend} (hc : s.trigCond p.who p.cond = false) (t : Option Target) :
+    s.trigRef p t = none := by
+  simp [State.trigRef, hc]
+
+/-- 发动条件不成立的诱发效果现在不能发动（`State.canTrigger`） -/
+theorem State.canTrigger_cond {s : State} {p : Pend} (hc : s.trigCond p.who p.cond = false) :
+    s.canTrigger p = false := by
+  simp [State.canTrigger, State.trigRef_cond hc]
+
+/-- **发动条件在发动的时候检查**：待处理的诱发效果里，发动条件现在不成立的那个不能发动（加入连锁） -/
+theorem State.trigger_cond {s : State} {p q : Pend} {ps : List Pend} {k : Nat} (hr : s.resolving = none)
+    (hp : s.pending = p :: ps) (hq : (p :: ps)[k]? = some q) (hc : s.trigCond q.who q.cond = false)
+    (t : Option Target) : s.step (.trigger k t) = none := by
+  unfold State.step
+  split
+  · rfl
+  · rw [State.stepCore_cons hr hp]
+    simp [State.pendStep, hq, State.trigRef_cond hc]
+
+/-- 发动条件不成立的效果，即使是必发效果，也可以不发动 -/
+theorem State.cond_skip {s : State} {p : Pend} {ps : List Pend} (hr : s.resolving = none)
+    (hp : s.pending = p :: ps) (hc : s.trigCond p.who p.cond = false) :
+    s.step .pass = some ({ s with pending := ps } : State).afterPend ∨ s.gameOver = true := by
+  unfold State.step
+  split
+  · exact Or.inr ‹_›
+  · rw [State.stepCore_cons hr hp]
+    exact Or.inl (by simp [State.pendStep, State.canTrigger_cond hc])
+
+/-- 没有发动条件的诱发效果（`TrigCond.free`）照旧：发动合不合法和以前一样 -/
+theorem State.trigRef_free {s : State} {p : Pend} (hc : p.cond = .free) (t : Option Target) :
+    s.trigRef p t =
+      if !(s.player p.who).locked.contains p.name && !s.usedUp p && s.targetInRange t then
+        s.refFor p.who p.effect.toEffect t
+      else none := by
+  simp [State.trigRef, hc, State.trigCond]
+
+/-- **诱发的效果带着这只怪兽的发动条件**（国王骑士、机甲士兵、自然南瓜、锁链共鸣者） -/
+theorem Monster.fires_cond {m : Monster} {side : Side} {ev : TrigEvent} {t : TrigAbility}
+    (ht : m.spec.trigger = some t) : ∀ p ∈ m.fires side ev, p.cond = t.cond := by
+  intro p hp
+  simp only [Monster.fires, ht] at hp
+  split at hp
+  · simp at hp
+    rw [hp]
+  · simp at hp
+
+/-- **「自己场上没有别的怪兽」**（机甲士兵）：自己场上的怪兽（包括里侧表示的）只有 1 只 -/
+theorem State.trigCond_alone (s : State) (who : Side) :
+    s.trigCond who .alone = true ↔ (s.player who).monsters.length = 1 := by
+  simp [State.trigCond]
+
+/-- **「对方场上有怪兽」**（自然南瓜）：对方场上有怪兽（包括里侧表示的） -/
+theorem State.trigCond_oppHas (s : State) (who : Side) :
+    s.trigCond who .oppHas = true ↔ (s.player who.other).monsters ≠ [] := by
+  simp [State.trigCond]
+
+/-- **「自己场上有……存在」**（国王骑士的「王后骑士」）：自己场上有满足条件的表侧表示怪兽 -/
+theorem State.trigCond_control (s : State) (who : Side) (f : CardFilter) :
+    s.trigCond who (.control f) = true ↔ ∃ m ∈ (s.player who).monsters, m.faceUp = true ∧ f.matches m.toCard = true := by
+  simp [State.trigCond]
+
+/-- **「场上有同调怪兽存在」**（锁链共鸣者）：双方场上有表侧表示的同调怪兽，和哪一方发动无关 -/
+theorem State.trigCond_synchro (s : State) (who : Side) :
+    s.trigCond who .synchro = true ↔
+      ∃ side : Side, ∃ m ∈ (s.player side).monsters, m.faceUp = true ∧ m.isSynchro = true := by
+  constructor
+  · intro h
+    simp only [State.trigCond, List.any_append, Bool.or_eq_true, List.any_eq_true, Bool.and_eq_true] at h
+    rcases h with ⟨m, hm, h⟩ | ⟨m, hm, h⟩
+    · exact ⟨.mine, m, hm, h⟩
+    · exact ⟨.opp, m, hm, h⟩
+  · rintro ⟨side, m, hm, h⟩
+    cases side <;> simp only [State.trigCond, List.any_append, Bool.or_eq_true, List.any_eq_true, Bool.and_eq_true]
+    · exact Or.inl ⟨m, hm, h⟩
+    · exact Or.inr ⟨m, hm, h⟩
 
 end YuGiOh

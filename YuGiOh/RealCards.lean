@@ -12,7 +12,7 @@ import YuGiOh.Basic
 * 没有效果的仪式怪兽（`MonsterSpec.ritual`；效果文本只是「可以用……仪式召唤」这样的提示）：15 张；
 * 效果只有贯穿、直接攻击、两次攻击、按张数上升攻击力（`StatPer`，破坏之剑士、机械王）、给场上的怪兽加减攻击力（`Boost`，总剑司令 加特姆士、超级流星）、不会被战斗破坏（`BattleProof`，翻弄敌人的精灵剑士、旋翼机人；`Shield`，亚马逊女王）、这张卡进行的战斗中不受战斗伤害（重型战士）、召唤规则的特殊召唤（`Proc`，电子龙、诡术师）这几种能力的效果怪兽：76 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
 * 手坑（效果是从手卡丢弃发动的一个诱发即时效果）：3 张；
-* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：131 张（反转效果、召唤成功时、被战斗破坏时、从场上送去墓地时、战斗破坏对方怪兽时、被丢弃去墓地时）；
+* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：141 张（反转效果、召唤成功时、被战斗破坏时、从场上送去墓地时、战斗破坏对方怪兽时、被丢弃去墓地时）；
 * 效果是一个起动效果（`IgnAbility`）的效果怪兽：31 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……）；
 * 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：8 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
 * 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：76 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
@@ -3188,6 +3188,14 @@ When this card is Normal Summoned: You can add 1 Level 4 LIGHT Thunder-Type mons
 def brohunder : Card :=
   { name := "雷电哥哥", kind := .monster { level := 4, atk := 900, dfn := 400, race := .thunder, attr := .light, trigger := some { when := (.summoned false), effect := .search { attrs := [.light], races := [.thunder], minLevel := 4, maxLevel := 4, except := ["雷电哥哥"] } false, optional := true, canMiss := true } }, series := ["hunder"] }
 
+/-- 锁链共鸣者（Chain Resonator）· 光属性 · 恶魔族 · 1 星 · 攻 100 / 守 100 · 调整 · 效果怪兽 · 密码 13764881 · 诱发效果（通常召唤成功时，场上有表侧表示的同调怪兽）
+
+①：场上有同调怪兽存在，这张卡召唤成功时才能发动。从卡组把「锁链共鸣者」以外的1只「共鸣者」怪兽特殊召唤。
+
+When this card is Normal Summoned while a Synchro Monster is on the field: You can Special Summon 1 "Resonator" monster from your Deck, except "Chain Resonator". -/
+def chainResonator : Card :=
+  { name := "锁链共鸣者", kind := .monster { level := 1, atk := 100, dfn := 100, race := .fiend, attr := .light, tuner := true, trigger := some { when := (.summoned false), effect := .summonCard .deck { series := some "Resonator", except := ["锁链共鸣者"] } none, optional := true, canMiss := true, cond := .synchro } }, series := ["Resonator"] }
+
 /-- 星圣·毕宿五（Constellar Aldebaran）· 光属性 · 兽战士族 · 3 星 · 攻 1300 / 守 800 · 效果怪兽 · 密码 15871676 · 诱发效果（通常召唤成功时）
 
 这张卡召唤成功时，可以从手卡把1只名字带有「星圣」的3星怪兽特殊召唤。
@@ -3365,6 +3373,14 @@ def firestormProminence : Card :=
 When this card inflicts Battle Damage to your opponent, inflict 200 damage to your opponent for each Pyro-Type monster in your Graveyard. -/
 def flamvellFiend : Card :=
   { name := "炎狱恶魔", kind := .monster { level := 5, atk := 2100, dfn := 1200, race := .fiend, attr := .fire, trigger := some { when := (.battleDamage false), effect := .tally 200 { myGrave := some { races := [.pyro] }, need := false } } }, series := ["Flamvell"] }
+
+/-- 炎狱地狱犬（Flamvell Firedog）· 炎属性 · 兽族 · 4 星 · 攻 1900 / 守 200 · 效果怪兽 · 密码 23297235 · 诱发效果（战斗破坏对方怪兽送去墓地时）
+
+①：这张卡战斗破坏对方怪兽送去墓地时才能发动。从卡组把「炎狱地狱犬」以外的1只守备力200以下的炎属性怪兽特殊召唤。
+
+When this card destroys an opponent's monster by battle and sends it to the GY: You can Special Summon 1 FIRE monster with 200 or less DEF from your Deck, except "Flamvell Firedog". -/
+def flamvellFiredog : Card :=
+  { name := "炎狱地狱犬", kind := .monster { level := 4, atk := 1900, dfn := 200, race := .beast, attr := .fire, trigger := some { when := (.destroysByBattle true), effect := .summonCard .deck { attrs := [.fire], maxDef := some 200, except := ["炎狱地狱犬"] } none, optional := true, canMiss := true } }, series := ["Flamvell"] }
 
 /-- 蜻蜓（Flying Kamakiri #1）· 风属性 · 昆虫族 · 4 星 · 攻 1400 / 守 900 · 效果怪兽 · 密码 84834865 · 诱发效果（被战斗破坏送去墓地时）
 
@@ -3544,6 +3560,14 @@ When this card is Normal Summoned: You can target 1 Level 1 LIGHT monster in you
 def guidingLight : Card :=
   { name := "天轮之葬送士", kind := .monster { level := 1, atk := 0, dfn := 0, race := .fairy, attr := .light, trigger := some { when := (.summoned false), effect := .reborn { attrs := [.light], minLevel := 1, maxLevel := 1 } false, optional := true, canMiss := true } } }
 
+/-- 薰风鹫（Gusto Codor）· 风属性 · 鸟兽族 · 3 星 · 攻 1000 / 守 400 · 效果怪兽 · 密码 9897998 · 诱发效果（战斗破坏对方怪兽送去墓地时）
+
+这张卡战斗破坏对方怪兽送去墓地时，可以从自己卡组把1只守备力1500以下的念动力族·风属性怪兽特殊召唤。
+
+When this card destroys an opponent's monster by battle and sends it to the Graveyard: You can Special Summon 1 WIND Psychic-Type monster with 1500 or less DEF from your Deck. -/
+def gustoCodor : Card :=
+  { name := "薰风鹫", kind := .monster { level := 3, atk := 1000, dfn := 400, race := .wingedBeast, attr := .wind, trigger := some { when := (.destroysByBattle true), effect := .summonCard .deck { attrs := [.wind], races := [.psychic], maxDef := some 1500 } none, optional := true, canMiss := true } }, series := ["Gusto"] }
+
 /-- 共鸣虫（Howling Insect）· 地属性 · 昆虫族 · 3 星 · 攻 1200 / 守 1300 · 效果怪兽 · 密码 93107608 · 诱发效果（被战斗破坏送去墓地时）
 
 这张卡被战斗破坏送去墓地时，可以从卡组选择1只攻击力1500以下的昆虫族怪兽特殊召唤到自己场上。之后卡组洗切。
@@ -3551,6 +3575,14 @@ def guidingLight : Card :=
 When this card is destroyed by battle and sent to the GY: You can Special Summon 1 Insect monster with 1500 or less ATK from your Deck. -/
 def howlingInsect : Card :=
   { name := "共鸣虫", kind := .monster { level := 3, atk := 1200, dfn := 1300, race := .insect, attr := .earth, trigger := some { when := .battleDestroyed, effect := .summonCard .deck { races := [.insect], maxAtk := some 1500 } none, optional := true, canMiss := true } } }
+
+/-- 氢素龙（Hydrogeddon）· 水属性 · 恐龙族 · 4 星 · 攻 1600 / 守 1000 · 效果怪兽 · 密码 22587018 · 诱发效果（战斗破坏对方怪兽送去墓地时）
+
+①：这张卡战斗破坏对方怪兽送去墓地时才能发动。从卡组把1只「氢素龙」特殊召唤。
+
+When this card destroys an opponent's monster by battle and sends it to the GY: You can Special Summon 1 "Hydrogeddon" from your Deck. -/
+def hydrogeddon : Card :=
+  { name := "氢素龙", kind := .monster { level := 4, atk := 1600, dfn := 1000, race := .dinosaur, attr := .water, trigger := some { when := (.destroysByBattle true), effect := .summonCard .deck { name := some "氢素龙" } none, optional := true, canMiss := true } } }
 
 /-- 魔装战士 水龟（Hydrotortoise, the Empowered Warrior）· 水属性 · 战士族 · 3 星 · 攻 1400 / 守 900 · 效果怪兽 · 密码 82176812 · 诱发效果（反转）
 
@@ -3601,6 +3633,14 @@ If this card is discarded to the GY by card effect: Target 1 monster on the fiel
 def kahkkiGuerillaOfDarkWorld : Card :=
   { name := "暗黑界的刺客 卡其", kind := .monster { level := 2, atk := 300, dfn := 500, race := .fiend, attr := .dark, trigger := some { when := (.discarded true false), effect := .destroyMonster { faceDown := true } } }, series := ["Dark World"] }
 
+/-- 国王骑士（King's Knight）· 光属性 · 战士族 · 4 星 · 攻 1600 / 守 1400 · 效果怪兽 · 密码 64788463 · 诱发效果（通常召唤成功时，自己场上有表侧表示的「王后骑士」）
+
+①：自己场上有「王后骑士」存在，这张卡召唤成功时才能发动。从卡组把1只「卫兵骑士」特殊召唤。
+
+When this card is Normal Summoned while you control "Queen's Knight": You can Special Summon 1 "Jack's Knight" from your Deck. -/
+def kingsKnight : Card :=
+  { name := "国王骑士", kind := .monster { level := 4, atk := 1600, dfn := 1400, race := .warrior, attr := .light, trigger := some { when := (.summoned false), effect := .summonCard .deck { name := some "卫兵骑士" } none, optional := true, canMiss := true, cond := (.control { name := some "王后骑士" }) } }, series := ["Three Musketeers of Face Cards"] }
+
 /-- 调试瓢虫女郎（Lady Debug）· 光属性 · 电子界族 · 4 星 · 攻 1700 / 守 1400 · 效果怪兽 · 密码 16188701 · 诱发效果（通常召唤、特殊召唤成功时）
 
 这个卡名的效果1回合只能使用1次。
@@ -3617,6 +3657,14 @@ def ladyDebug : Card :=
 When this card is Normal Summoned, you can select 1 Level 1 Beast-Type monster in your Graveyard and Special Summon it in face-up Defense Position. Its effects are negated. -/
 def lockCat : Card :=
   { name := "锁猫", kind := .monster { level := 3, atk := 1200, dfn := 1000, race := .beast, attr := .earth, trigger := some { when := (.summoned false), effect := .reborn { races := [.beast], minLevel := 1, maxLevel := 1 } true true, optional := true, canMiss := true } } }
+
+/-- 机甲士兵（Machina Soldier）· 地属性 · 机械族 · 4 星 · 攻 1600 / 守 1500 · 效果怪兽 · 密码 60999392 · 诱发效果（通常召唤成功时，自己场上没有别的怪兽）
+
+①：自己场上没有其他怪兽存在，这张卡召唤成功时才能发动。从手卡把「机甲士兵」以外的1只「机甲」怪兽特殊召唤。
+
+When this card is Normal Summoned while you control no other monsters: You can Special Summon 1 "Machina" monster from your hand, except "Machina Soldier". -/
+def machinaSoldier : Card :=
+  { name := "机甲士兵", kind := .monster { level := 4, atk := 1600, dfn := 1500, race := .machine, attr := .earth, trigger := some { when := (.summoned false), effect := .summonCard .hand { series := some "Machina", except := ["机甲士兵"] } none, optional := true, canMiss := true, cond := .alone } }, series := ["Machina"] }
 
 /-- 电磁蚊（Magnetic Mosquito）· 光属性 · 昆虫族 · 3 星 · 攻 300 / 守 1000 · 效果怪兽 · 密码 50074522 · 诱发效果（反转）
 
@@ -3705,6 +3753,14 @@ def motivatingCaptain : Card :=
 When this card is destroyed by battle and sent to the GY: You can Special Summon 1 DARK monster with 1500 or less ATK from your Deck in Attack Position. -/
 def mysticTomato : Card :=
   { name := "杀人番茄", kind := .monster { level := 4, atk := 1400, dfn := 1100, race := .plant, attr := .dark, trigger := some { when := .battleDestroyed, effect := .summonCard .deck { attrs := [.dark], maxAtk := some 1500 } (some .attack), optional := true, canMiss := true } }, series := ["Attribute Summoner"] }
+
+/-- 自然南瓜（Naturia Pumpkin）· 地属性 · 植物族 · 4 星 · 攻 1400 / 守 800 · 效果怪兽 · 密码 96653775 · 诱发效果（通常召唤成功时，对方场上有怪兽）
+
+对方场上有怪兽存在的场合这张卡召唤成功时，可以从手卡把1只名字带有「自然」的怪兽特殊召唤。
+
+When this card is Normal Summoned while your opponent controls a monster: You can Special Summon 1 "Naturia" monster from your hand. -/
+def naturiaPumpkin : Card :=
+  { name := "自然南瓜", kind := .monster { level := 4, atk := 1400, dfn := 800, race := .plant, attr := .earth, trigger := some { when := (.summoned false), effect := .summonCard .hand { series := some "Naturia" } none, optional := true, canMiss := true, cond := .oppHas } }, series := ["Naturia"] }
 
 /-- 阴间领路人（Newdoria）· 暗属性 · 恶魔族 · 4 星 · 攻 1200 / 守 800 · 效果怪兽 · 密码 4335645 · 诱发效果（被战斗破坏送去墓地时）
 
@@ -3968,6 +4024,14 @@ When this card is Normal Summoned: You can Special Summon 1 "Star Seraph" monste
 def starSeraphScout : Card :=
   { name := "光天使 天翼", kind := .monster { level := 4, atk := 1200, dfn := 1800, race := .fairy, attr := .light, trigger := some { when := (.summoned false), effect := .summonCard .hand { series := some "Star Seraph" } none, optional := true, canMiss := true } }, series := ["Star Seraph"] }
 
+/-- 地狱治安警察（Stygian Security）· 暗属性 · 恶魔族 · 1 星 · 攻 100 / 守 600 · 调整 · 效果怪兽 · 密码 50732780 · 诱发效果（被战斗破坏送去墓地时）
+
+①：这张卡被战斗破坏送去墓地的场合发动。从卡组把1只恶魔族·1星怪兽特殊召唤。
+
+If this card is destroyed by battle and sent to the Graveyard: Special Summon 1 Level 1 Fiend-Type monster from your Deck. -/
+def stygianSecurity : Card :=
+  { name := "地狱治安警察", kind := .monster { level := 1, atk := 100, dfn := 600, race := .fiend, attr := .dark, tuner := true, trigger := some { when := .battleDestroyed, effect := .summonCard .deck { races := [.fiend], minLevel := 1, maxLevel := 1 } none } }, series := ["Stygian"] }
+
 /-- 极星灵 暗精灵（Svartalf of the Nordic Alfar）· 暗属性 · 魔法师族 · 5 星 · 攻 1400 / 守 1600 · 调整 · 效果怪兽 · 密码 77060848 · 诱发效果（通常召唤成功时）
 
 这张卡召唤成功时，可以选择自己墓地存在的1只名字带有「极星」的怪兽加入手卡。
@@ -3983,6 +4047,14 @@ def svartalfOfTheNordicAlfar : Card :=
 When this card is Normal Summoned: You can target 1 "Synchron" monster in your GY; Special Summon that target, but negate its effects. -/
 def synchronExplorer : Card :=
   { name := "同调士探索者", kind := .monster { level := 2, atk := 0, dfn := 700, race := .machine, attr := .earth, trigger := some { when := (.summoned false), effect := .reborn { series := some "Synchron" } false true, optional := true, canMiss := true } }, series := ["Synchro", "Synchron"] }
+
+/-- 魔装战士 地虎（Terratiger, the Empowered Warrior）· 地属性 · 战士族 · 4 星 · 攻 1800 / 守 1200 · 效果怪兽 · 密码 56681873 · 诱发效果（通常召唤成功时）
+
+①：这张卡召唤成功时才能发动。从手卡把1只4星以下的通常怪兽守备表示特殊召唤。
+
+When this card is Normal Summoned: You can Special Summon 1 Level 4 or lower Normal Monster from your hand in Defense Position. -/
+def terratigerTheEmpoweredWarrior : Card :=
+  { name := "魔装战士 地虎", kind := .monster { level := 4, atk := 1800, dfn := 1200, race := .warrior, attr := .earth, trigger := some { when := (.summoned false), effect := .summonCard .hand { maxLevel := 4, normal := true } (some .defense), optional := true, canMiss := true } }, series := ["Empower", "Empowered Warrior"] }
 
 /-- 奴隶猿（Test Ape）· 地属性 · 兽族 · 2 星 · 攻 700 / 守 300 · 效果怪兽 · 密码 3030892 · 诱发效果（被战斗破坏送去墓地时）
 
@@ -4031,6 +4103,14 @@ def tricular : Card :=
 When this card is Normal Summoned: You can Special Summon 1 Level 3 monster from your hand. -/
 def tridentWarrior : Card :=
   { name := "三叉戟战士", kind := .monster { level := 4, atk := 1800, dfn := 1200, race := .warrior, attr := .light, trigger := some { when := (.summoned false), effect := .summonCard .hand { minLevel := 3, maxLevel := 3 } none, optional := true, canMiss := true } }, series := ["Warrior"] }
+
+/-- 军队龙（Troop Dragon）· 风属性 · 龙族 · 2 星 · 攻 700 / 守 800 · 效果怪兽 · 密码 55013285 · 诱发效果（被战斗破坏送去墓地时）
+
+这张卡被战斗破坏送去墓地的场合，从卡组选1张「军队龙」在自己的场上特殊召唤。之后卡组洗切。
+
+If this card is destroyed by battle and sent to the GY: Special Summon 1 "Troop Dragon" from your Deck. -/
+def troopDragon : Card :=
+  { name := "军队龙", kind := .monster { level := 2, atk := 700, dfn := 800, race := .dragon, attr := .wind, trigger := some { when := .battleDestroyed, effect := .summonCard .deck { name := some "军队龙" } none } } }
 
 /-- 飞碟龟（UFO Turtle）· 炎属性 · 机械族 · 4 星 · 攻 1400 / 守 1200 · 效果怪兽 · 密码 60806437 · 诱发效果（被战斗破坏送去墓地时）
 
@@ -8242,6 +8322,7 @@ def monsters : List Card := [
   blizzedDefenderOfTheIceBarrier,
   botanicalGirl,
   brohunder,
+  chainResonator,
   constellarAldebaran,
   constellarAlgiedi,
   constellarAlrescha,
@@ -8264,6 +8345,7 @@ def monsters : List Card := [
   evoltileWestlo,
   firestormProminence,
   flamvellFiend,
+  flamvellFiredog,
   flyingKamakiri1,
   fossilTusker,
   ganbaraLancer,
@@ -8286,15 +8368,19 @@ def monsters : List Card := [
   grenTacticianOfDarkWorld,
   guerillaKite,
   guidingLight,
+  gustoCodor,
   howlingInsect,
+  hydrogeddon,
   hydrotortoiseTheEmpoweredWarrior,
   hyperAncientSharkMegalodon,
   ipiria,
   ironBlacksmithKotetsu,
   junkSynchron,
   kahkkiGuerillaOfDarkWorld,
+  kingsKnight,
   ladyDebug,
   lockCat,
+  machinaSoldier,
   magneticMosquito,
   malicevorousKnife,
   manEaterBug,
@@ -8306,6 +8392,7 @@ def monsters : List Card := [
   motherGrizzly,
   motivatingCaptain,
   mysticTomato,
+  naturiaPumpkin,
   newdoria,
   nimbleBeaver,
   oldVindictiveMagician,
@@ -8338,14 +8425,17 @@ def monsters : List Card := [
   snowmanEater,
   speedroidDoubleYoyo,
   starSeraphScout,
+  stygianSecurity,
   svartalfOfTheNordicAlfar,
   synchronExplorer,
+  terratigerTheEmpoweredWarrior,
   testApe,
   theBistroButcher,
   theFabledCatsith,
   tinGoldfish,
   tricular,
   tridentWarrior,
+  troopDragon,
   uFOTurtle,
   uFOroid,
   umbralSoul,

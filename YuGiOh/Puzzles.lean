@@ -6300,4 +6300,206 @@ theorem puzzle161_rules :
       (fun s => (s.me.monsters.length, s.opp.monsters.length, s.me.grave.map Card.name, s.opp.grave.map Card.name)) =
       some (1, 1, ["X-首领加农"], ["电子龙"]) := by decide
 
+/-! # 第四十九部分：诱发效果的发动条件
+
+「……的场合，这张卡召唤成功时」的诱发效果有发动条件（`TrigAbility.cond`，ygopro 脚本的 `SetCondition`），
+在发动的时候检查（`State.trigCond`、`State.trigRef`）。和 ygopro 一样：
+
+* 国王骑士：自己场上有表侧表示的「王后骑士」（`c:IsFaceup() and c:IsCode(25652259)`，`TrigCond.control`），
+  从卡组特殊召唤「卫兵骑士」；里侧表示的王后骑士不算；
+* 自然南瓜：对方场上有怪兽（`GetFieldGroupCount(tp,0,LOCATION_MZONE)~=0`，里侧表示的也算，`TrigCond.oppHas`），
+  从手卡特殊召唤「自然」怪兽；
+* 锁链共鸣者：场上有表侧表示的同调怪兽（`tp,LOCATION_MZONE,LOCATION_MZONE`，对方的也算，`TrigCond.synchro`），
+  从卡组特殊召唤「锁链共鸣者」以外的「共鸣者」怪兽；
+* 机甲士兵：自己场上没有别的怪兽（`GetFieldGroupCount(tp,LOCATION_MZONE,0)==1`，`TrigCond.alone`），
+  从手卡特殊召唤「机甲士兵」以外的「机甲」怪兽（收录的卡里没有别的「机甲」怪兽，这里的残局不用）。
+
+这一部分还用到几种新收录的特殊召唤的诱发效果：氢素龙（战斗破坏对方怪兽送去墓地时，从卡组特殊召唤「氢素龙」）、
+炎狱地狱犬、薰风鹫（同样的时点，从卡组特殊召唤守备力在某个数值以下的怪兽）、军队龙（被战斗破坏送去墓地时，必发，
+从卡组特殊召唤「军队龙」）、地狱治安警察（同样必发，从卡组特殊召唤 1 星恶魔族怪兽）、魔装战士 地虎（通常召唤成功时，
+从手卡守备表示特殊召唤 4 星以下的通常怪兽）。 -/
+
+/-! ## 残局 162：国王骑士
+
+自己场上是里侧守备表示的王后骑士（1500 攻），手卡是国王骑士（1600 攻），卡组里是卫兵骑士（1900 攻）；
+对方场上什么都没有。
+
+先反转召唤王后骑士，再通常召唤国王骑士，用它的效果从卡组特殊召唤卫兵骑士，三只一起直接攻击：
+1500 + 1600 + 1900 = 5000。先通常召唤国王骑士的话王后骑士还是里侧表示，效果不能发动，只有 3100。 -/
+
+def puzzle162 (lp : Nat) : State :=
+  State.setup { monsters := [queensKnight.toMonster .faceDown], hand := [kingsKnight], deck := [jacksKnight] } { lp }
+
+/-- 反转召唤王后骑士，通常召唤国王骑士，发动效果特殊召唤卫兵骑士，三只直接攻击 -/
+theorem puzzle162_line :
+    (puzzle162 5000).isLethal [.changePosition 0, .pass, .pass, .summon 0 [], .trigger 0 none, .pass, .pass,
+      .choose (some (.deck 0 false)), .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass,
+      .attack 1 none, .pass, .pass, .pass, .pass, .attack 2 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle162_wins : (puzzle162 5000).Wins := by decide +kernel
+
+theorem puzzle162_lp5001 : ¬ (puzzle162 5001).Wins := by decide +kernel
+
+/-- 王后骑士还是里侧表示的时候国王骑士的效果不能发动（只能不发动）；反转召唤之后能发动，结算之后自己场上是
+三只表侧表示的骑士。一开始就是表侧表示的王后骑士也可以 -/
+theorem puzzle162_rules :
+    ((puzzle162 8000).run [.summon 0 []]).map
+      (fun s => (s.pending.map fun p => (p.who, p.name), (s.step (.trigger 0 none)).isSome, (s.step .pass).isSome)) =
+      some ([(.mine, "国王骑士")], false, true) ∧
+    ((puzzle162 8000).run [.changePosition 0, .pass, .pass, .summon 0 [], .trigger 0 none, .pass, .pass,
+      .choose (some (.deck 0 false))]).map (fun s => (s.me.monsters.map fun m => (m.name, m.faceUp), s.me.deck.length)) =
+      some ([("王后骑士", true), ("国王骑士", true), ("卫兵骑士", true)], 0) ∧
+    ((State.setup { monsters := [queensKnight.toMonster], hand := [kingsKnight], deck := [jacksKnight] } {}).run
+      [.summon 0 []]).map (fun s => (s.step (.trigger 0 none)).isSome) = some true := by decide
+
+/-! ## 残局 163：自然南瓜和雷击
+
+手卡是自然南瓜（1400 攻）、自然蜻蜓（1200 攻）、雷击；对方场上是里侧守备表示的岩石巨兵（守备 2000）。
+
+先通常召唤自然南瓜（对方场上有怪兽，里侧表示的也算），用它的效果从手卡特殊召唤自然蜻蜓，再发动雷击破坏岩石巨兵，
+两只直接攻击：1400 + 1200 = 2600。先发动雷击的话对方场上没有怪兽了，自然南瓜的效果不能发动，只有 1400。 -/
+
+def puzzle163 (lp : Nat) : State :=
+  State.setup { hand := [naturiaPumpkin, naturiaDragonfly, raigeki] }
+    { lp, monsters := [giantSoldierOfStone.toMonster .faceDown] }
+
+/-- 通常召唤自然南瓜，发动效果特殊召唤自然蜻蜓，发动雷击，两只直接攻击 -/
+theorem puzzle163_line :
+    (puzzle163 2600).isLethal [.summon 0 [], .trigger 0 none, .pass, .pass, .choose (some (.hand 0 false)),
+      .activate 0 none, .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass,
+      .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle163_wins : (puzzle163 2600).Wins := by decide +kernel
+
+theorem puzzle163_lp2601 : ¬ (puzzle163 2601).Wins := by decide +kernel
+
+/-- 先发动雷击的话自然南瓜的效果不能发动；后发动的话结算之后自己场上是自然南瓜和自然蜻蜓。
+魔装战士 地虎的效果守备表示特殊召唤 4 星以下的通常怪兽（火炎木人18）：不能攻击表示，也不能选 5 星的彼者 -/
+theorem puzzle163_rules :
+    ((puzzle163 8000).run [.activate 2 none, .pass, .pass, .summon 0 []]).map
+      (fun s => (s.pending.map fun p => (p.who, p.name), (s.step (.trigger 0 none)).isSome, s.opp.monsters.length)) =
+      some ([(.mine, "自然南瓜")], false, 0) ∧
+    ((puzzle163 8000).run [.summon 0 [], .trigger 0 none, .pass, .pass, .choose (some (.hand 0 false))]).map
+      (fun s => s.me.monsters.map (·.name)) = some ["自然南瓜", "自然蜻蜓"] ∧
+    ((State.setup { hand := [terratigerTheEmpoweredWarrior, blazingInpachi, aitsu] } {}).run
+      [.summon 0 [], .trigger 0 none, .pass, .pass]).map
+      (fun s => ((s.step (.choose (some (.hand 0 true)))).map fun t => t.me.monsters.map fun m => (m.name, m.pos),
+                 (s.step (.choose (some (.hand 0 false)))).isSome, (s.step (.choose (some (.hand 1 true)))).isSome)) =
+      some (some [("魔装战士 地虎", .attack), ("火炎木人18", .defense)], false, false) := by decide
+
+/-! ## 残局 164：对方的同调怪兽
+
+自己场上是基因狼人（2000 攻），手卡是锁链共鸣者（100 攻），卡组里是暗黑共鸣者（1300 攻）；
+对方场上是表侧守备表示的大地之骑士 盖亚骑士（同调怪兽，守备 800）。
+
+对方的同调怪兽也满足锁链共鸣者的条件：通常召唤锁链共鸣者，从卡组特殊召唤暗黑共鸣者。暗黑共鸣者攻击盖亚骑士把它破坏，
+基因狼人和锁链共鸣者直接攻击：2000 + 100 = 2100。让基因狼人去破坏盖亚骑士的话只有 1300 + 100 = 1400。 -/
+
+def puzzle164 (lp : Nat) : State :=
+  State.setup { monsters := [geneWarpedWarwolf.toMonster], hand := [chainResonator], deck := [darkResonator] }
+    { lp, monsters := [gaiaKnightTheForceOfEarth.toMonster .defense] }
+
+/-- 通常召唤锁链共鸣者，发动效果特殊召唤暗黑共鸣者；暗黑共鸣者（第 3 只）攻击盖亚骑士，另外两只直接攻击 -/
+theorem puzzle164_line :
+    (puzzle164 2100).isLethal [.summon 0 [], .trigger 0 none, .pass, .pass, .choose (some (.deck 0 false)),
+      .toBattle, .pass, .pass, .attack 2 (some 0), .pass, .pass, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle164_wins : (puzzle164 2100).Wins := by decide +kernel
+
+theorem puzzle164_lp2101 : ¬ (puzzle164 2101).Wins := by decide +kernel
+
+/-- 里侧表示的同调怪兽不算；自己场上的同调怪兽也可以；场上没有同调怪兽的话不能发动 -/
+theorem puzzle164_rules :
+    ((State.setup { hand := [chainResonator], deck := [darkResonator] }
+      { monsters := [gaiaKnightTheForceOfEarth.toMonster .faceDown] }).run [.summon 0 []]).map
+      (fun s => (s.pending.map fun p => (p.who, p.name), (s.step (.trigger 0 none)).isSome)) =
+      some ([(.mine, "锁链共鸣者")], false) ∧
+    ((State.setup
+        { monsters := [gaiaKnightTheForceOfEarth.toMonster], hand := [chainResonator], deck := [darkResonator] } {}).run
+      [.summon 0 [], .trigger 0 none, .pass, .pass, .choose (some (.deck 0 false))]).map
+      (fun s => s.me.monsters.map (·.name)) = some ["大地之骑士 盖亚骑士", "锁链共鸣者", "暗黑共鸣者"] ∧
+    ((State.setup { monsters := [geneWarpedWarwolf.toMonster], hand := [chainResonator], deck := [darkResonator] } {}).run
+      [.summon 0 []]).map (fun s => (s.step (.trigger 0 none)).isSome) = some false := by decide
+
+/-! ## 残局 165：氢素龙接力
+
+自己场上是氢素龙（1600 攻），卡组里还有 2 只氢素龙；对方场上是圣精灵（800 攻）、杂技猴（1000 攻）。
+
+氢素龙战斗破坏对方的怪兽送去墓地时，可以从卡组特殊召唤 1 只氢素龙；战斗阶段特殊召唤的氢素龙这回合还可以攻击。
+第 1 只攻击圣精灵（800），第 2 只攻击杂技猴（600），第 3 只直接攻击（1600）：3000。 -/
+
+def puzzle165 (lp : Nat) : State :=
+  State.setup { monsters := [hydrogeddon.toMonster], deck := [hydrogeddon, hydrogeddon] }
+    { lp, monsters := [mysticalElf.toMonster, acrobatMonkey.toMonster] }
+
+/-- 每只氢素龙战斗破坏对方的怪兽之后发动效果，特殊召唤的下一只接着攻击 -/
+theorem puzzle165_line :
+    (puzzle165 3000).isLethal [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass,
+      .trigger 0 none, .pass, .pass, .choose (some (.deck 0 false)),
+      .attack 1 (some 0), .pass, .pass, .pass, .pass, .trigger 0 none, .pass, .pass, .choose (some (.deck 0 false)),
+      .attack 2 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle165_wins : (puzzle165 3000).Wins := by decide +kernel
+
+theorem puzzle165_lp3001 : ¬ (puzzle165 3001).Wins := by decide +kernel
+
+/-- 破坏守备表示的怪兽也诱发（没有伤害）。炎狱地狱犬不能特殊召唤另一只炎狱地狱犬，可以特殊召唤火炎木人18
+（炎属性，守备 0）；薰风鹫特殊召唤退电之刺卫（风属性念动力族，守备 1000） -/
+theorem puzzle165_rules :
+    ((State.setup { monsters := [hydrogeddon.toMonster], deck := [hydrogeddon] }
+      { monsters := [kozaky.toMonster .defense] }).run
+      [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass]).map
+      (fun s => (s.pending.map fun p => (p.who, p.name), s.opp.lp)) = some ([(.mine, "氢素龙")], 8000) ∧
+    ((State.setup { monsters := [flamvellFiredog.toMonster], deck := [flamvellFiredog, blazingInpachi] }
+      { monsters := [mysticalElf.toMonster] }).run [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass,
+      .pass, .trigger 0 none, .pass, .pass]).map
+      (fun s => ((s.step (.choose (some (.deck 0 false)))).isSome,
+                 (s.step (.choose (some (.deck 1 false)))).map fun t => t.me.monsters.map (·.name))) =
+      some (false, some ["炎狱地狱犬", "火炎木人18"]) ∧
+    ((State.setup { monsters := [gustoCodor.toMonster], deck := [stingerTheElectricExpeller] }
+      { monsters := [mysticalElf.toMonster] }).run [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass,
+      .pass, .trigger 0 none, .pass, .pass, .choose (some (.deck 0 false))]).map
+      (fun s => s.me.monsters.map (·.name)) = some ["薰风鹫", "退电之刺卫"] := by decide
+
+/-! ## 残局 166：对方的军队龙
+
+自己场上是青眼白龙（3000 攻）、基因狼人（2000 攻）；对方场上是军队龙（700 攻），卡组里还有 2 只军队龙。
+
+军队龙被战斗破坏送去墓地时必须从卡组特殊召唤 1 只军队龙，表示形式由对方选：对方会选守备表示（守备 800），
+之后的攻击都没有伤害。所以要用青眼白龙去打攻击表示的第 1 只军队龙：3000 − 700 = 2300；基因狼人先打的话只有 1300。 -/
+
+def puzzle166 (lp : Nat) : State :=
+  State.setup { monsters := [blueEyesWhiteDragon.toMonster, geneWarpedWarwolf.toMonster] }
+    { lp, monsters := [troopDragon.toMonster], deck := [troopDragon, troopDragon] }
+
+/-- 青眼白龙攻击军队龙 -/
+theorem puzzle166_line :
+    (puzzle166 2300).isLethal [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass] = true := by
+  decide
+
+theorem puzzle166_wins : (puzzle166 2300).Wins := by decide +kernel
+
+theorem puzzle166_lp2301 : ¬ (puzzle166 2301).Wins := by decide +kernel
+
+/-- 军队龙的效果必须发动（不能不发动）；卡组里没有军队龙的话不能发动（只能不发动）。地狱治安警察同样必须发动，
+从卡组特殊召唤平庸鬼（1 星恶魔族），表示形式由对方选 -/
+theorem puzzle166_rules :
+    ((puzzle166 8000).run [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass]).map
+      (fun s => (s.pending.map fun p => (p.who, p.name), (s.step .pass).isSome)) = some ([(.opp, "军队龙")], false) ∧
+    ((State.setup { monsters := [blueEyesWhiteDragon.toMonster] } { monsters := [troopDragon.toMonster] }).run
+      [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass]).map
+      (fun s => (s.pending.map fun p => (p.who, p.name), (s.step (.trigger 0 none)).isSome, (s.step .pass).isSome)) =
+      some ([(.opp, "军队龙")], false, true) ∧
+    ((State.setup { monsters := [blueEyesWhiteDragon.toMonster] }
+      { monsters := [stygianSecurity.toMonster], deck := [kozaky] }).run
+      [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass]).map
+      (fun s => (s.pending.map fun p => (p.who, p.name), (s.step .pass).isSome)) =
+      some ([(.opp, "地狱治安警察")], false) ∧
+    ((State.setup { monsters := [blueEyesWhiteDragon.toMonster] }
+      { monsters := [stygianSecurity.toMonster], deck := [kozaky] }).run
+      [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass, .trigger 0 none, .pass, .pass,
+       .choose (some (.deck 0 true))]).map (fun s => s.opp.monsters.map fun m => (m.name, m.pos)) =
+      some [("平庸鬼", .defense)] := by decide
+
 end YuGiOh.Puzzles

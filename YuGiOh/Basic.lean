@@ -253,7 +253,7 @@
   也不收录离场时给与伤害、不能攻击这类带额外限制的衍生物。「1 次只能特殊召唤 1 只」（青眼精灵龙）不建模。
 * 必发的诱发效果现在什么都做不了（没有可以选的对象、什么都破坏不了、卡组不够抽、检索不到卡）的话不发动
   （`State.canTrigger`）；ygopro 里脚本的 `target` 在 `chk==0` 时直接返回真的效果（恶魔驯服者、电气眼镜王蛇、
-  暗黑界的刺客 卡其、狂怒大地……）照样发动，结算时什么都不做，对手也有对它连锁的机会。
+  暗黑界的刺客 卡其、狂怒大地、地狱治安警察……）照样发动，结算时什么都不做，对手也有对它连锁的机会。
 -/
 
 namespace YuGiOh
@@ -859,10 +859,27 @@ def TrigEffect.safe : TrigEffect → Bool
   | .recover _ | .reborn _ _ _ => false
   | _ => true
 
+/-- 诱发效果的发动条件（ygopro 脚本的 `SetCondition`）：发动的时候成立才能发动（`State.trigCond`）。
+自己、对方场上怪兽的只数都包括里侧表示的（ygopro 的 `GetFieldGroupCount`）；「有……怪兽」只看表侧表示的 -/
+inductive TrigCond where
+  /-- 没有条件 -/
+  | free
+  /-- 自己场上没有别的怪兽（自己场上的怪兽只有这张卡 1 只）。机甲士兵 -/
+  | alone
+  /-- 对方场上有怪兽。自然南瓜 -/
+  | oppHas
+  /-- 自己场上有满足 `f` 的表侧表示怪兽（看卡上原本的数值，`Monster.toCard`）。国王骑士（「王后骑士」） -/
+  | control (f : CardFilter)
+  /-- 双方场上有表侧表示的同调怪兽。锁链共鸣者 -/
+  | synchro
+  deriving Repr, DecidableEq
+
 /-- 怪兽的诱发效果 -/
 structure TrigAbility where
   when : TrigWhen
   effect : TrigEffect
+  /-- 发动条件。「自己场上有「王后骑士」存在的场合，这张卡召唤成功时，可以……」（国王骑士） -/
+  cond : TrigCond := .free
   /-- 「可以」发动（选发效果）；否则是必发效果，能发动就一定要发动 -/
   optional : Bool := false
   /-- 「这个卡名的效果 1 回合只能使用 1 次」：发动过一次之后，这回合同名卡的这个效果不能再发动 -/
@@ -1362,6 +1379,8 @@ structure Pend where
   mon : Option Nat := none
   /-- 通常召唤成功时诱发的效果（叠返只能无效这种效果） -/
   onSummon : Bool := false
+  /-- 发动条件（`TrigAbility.cond`） -/
+  cond : TrigCond := .free
   deriving Repr, DecidableEq
 
 /-- 召唤之际（`Event.summoning`）是哪一种召唤：通常召唤（上级召唤），反转召唤，规则上的特殊召唤

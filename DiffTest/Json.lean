@@ -167,11 +167,14 @@ def Player.toJson (s : State) (side : Side) : Json :=
     ("pendSummoned", js p.pendSummoned), ("refilled", js p.refilled), ("summonedUp", js p.summonedUp),
     ("oaths", js p.oaths.length)]
 
-def Link.toJson (l : Link) : Json :=
+def Link.toJson (s : State) (l : Link) : Json :=
   Json.mkObj [("who", Side.toJson l.who), ("card", match l.card with | some c => js c.name | none => Json.null),
     ("speed", js l.speed), ("trig", js l.trig.isSome),
     -- 天使的施舍结算时先抽几张（丢弃的卡的编号是抽卡之后的手卡）
-    ("draw", js (match l.effect with | .drawDiscard n _ => n | _ => 0))]
+    ("draw", js (match l.effect with | .drawDiscard n _ => n | _ => 0)),
+    -- 现在结算到这一环的话要停下来选卡吗（`State.needsChoice`）：ygopro 用 `Duel.GetFirstMatchingCard`
+    -- 自己取第一张的时候，比较程序要等 Lean 这边选了卡再回答表示形式
+    ("chooses", js ((s.lift l).canChoose l.who l.effect))]
 
 def Pend.toJson (p : Pend) : Json :=
   Json.mkObj [("who", Side.toJson p.who), ("name", js p.name), ("optional", js p.optional)]
@@ -183,7 +186,7 @@ def State.toJson (s : State) : Json :=
   Json.mkObj [("phase", Phase.toJson s.phase), ("firstTurn", js s.firstTurn), ("actor", Side.toJson s.actor),
     ("priority", Side.toJson s.priority),
     ("window", match s.window with | some e => Event.toJson e | none => Json.null), ("passes", js s.passes),
-    ("chain", Json.arr (s.chain.map Link.toJson).toArray),
+    ("chain", Json.arr (s.chain.map (Link.toJson s)).toArray),
     ("pending", Json.arr (s.pending.map Pend.toJson).toArray), ("resolving", js s.resolving.isSome),
     ("battle", match s.battle with
       | some b => Json.mkObj [("attacker", js b.attacker),
