@@ -13,8 +13,8 @@ import YuGiOh.Basic
 * 效果只有贯穿、直接攻击、两次攻击、按张数上升攻击力（`StatPer`，破坏之剑士、机械王）、给场上的怪兽加减攻击力（`Boost`，总剑司令 加特姆士、超级流星）、不会被战斗破坏（`BattleProof`，翻弄敌人的精灵剑士、旋翼机人；`Shield`，亚马逊女王）、这张卡进行的战斗中不受战斗伤害（重型战士）、召唤规则的特殊召唤（`Proc`，电子龙、诡术师）这几种能力的效果怪兽：76 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
 * 手坑（效果是从手卡丢弃发动的一个诱发即时效果）：3 张；
 * 效果是一个从手卡发动的起动效果（把这张卡从手卡丢弃或者送去墓地，在自己的主要阶段发动；`Trigger.main`）的效果怪兽：9 张（守墓的司令官、电虫……）；
-* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：152 张（反转效果、召唤成功时、被战斗破坏时、从场上送去墓地时、战斗破坏对方怪兽时、被丢弃去墓地时、伤害步骤开始时）；
-* 效果是一个起动效果（`IgnAbility`）的效果怪兽：31 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……）；
+* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：157 张（反转效果、召唤成功时、反转召唤成功时、被战斗破坏时、从场上送去墓地时、战斗破坏对方怪兽时、被丢弃去墓地时、伤害步骤开始时）；
+* 效果是一个起动效果（`IgnAbility`）的效果怪兽：37 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……；「1 回合 1 次：可以把这张卡变成里侧守备表示」的还可以再有一个反转召唤成功时的诱发效果，两边都算）；
 * 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：8 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
 * 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：76 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
 * 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：194 张（通常、速攻、永续、装备、场地、仪式魔法）；
@@ -3011,6 +3011,14 @@ Once per turn: You can Tribute 1 face-up Plant monster; Special Summon 1 Plant m
 def lonefireBlossom : Card :=
   { name := "孤火花", kind := .monster { level := 3, atk := 500, dfn := 1400, race := .plant, attr := .fire, ignition := some { effect := .trig (.summonCard .deck { races := [.plant] } none), cost := .tribute 1 { races := [.plant] }, once := true } } }
 
+/-- 石像迎击炮（Moai Interceptor Cannons）· 地属性 · 岩石族 · 4 星 · 攻 1100 / 守 2000 · 效果怪兽 · 密码 45159319 · 起动效果
+
+这张卡1个回合1次可以变成里侧守备表示。
+
+Once per turn, you can flip this card into face-down Defense Position. -/
+def moaiInterceptorCannons : Card :=
+  { name := "石像迎击炮", kind := .monster { level := 4, atk := 1100, dfn := 2000, race := .rock, attr := .earth, ignition := some { effect := .trig .turnSet, once := true } } }
+
 /-- 幻奏的音姬 天才之莫扎特（Mozarta the Melodious Maestra）· 光属性 · 天使族 · 8 星 · 攻 2600 / 守 2000 · 效果怪兽 · 密码 3395226 · 起动效果
 
 这张卡的效果发动的回合，自己不能把光属性以外的怪兽特殊召唤。
@@ -4316,6 +4324,48 @@ def zaborgTheThunderMonarch : Card :=
 At the start of the Damage Step, if this card attacks a face-up Defense Position monster: Destroy that monster. -/
 def zubabaKnight : Card :=
   { name := "刷拉拉骑士", kind := .monster { level := 3, atk := 1600, dfn := 900, race := .warrior, attr := .earth, trigger := some { when := .battleStart, effect := .destroyFoe [.defense, .faceDown] { faceDown := true }, cond := (.foe [.defense] {}) } }, series := ["Zubaba"] }
+
+/-- 死亡骆驼（Des Lacooda）· 地属性 · 不死族 · 3 星 · 攻 500 / 守 600 · 效果怪兽 · 密码 2326738 · 诱发效果（反转召唤成功时） · 起动效果
+
+①：自己主要阶段才能发动。这张卡变成里侧守备表示（1回合只有1次）。
+②：这张卡反转召唤成功的场合发动。自己从卡组抽1张。
+
+Once per turn: You can change this card to face-down Defense Position. If this card is Flip Summoned: Draw 1 card. -/
+def desLacooda : Card :=
+  { name := "死亡骆驼", kind := .monster { level := 3, atk := 500, dfn := 600, race := .zombie, attr := .earth, trigger := some { when := .flipSummoned, effect := .draw 1 }, ignition := some { effect := .trig .turnSet, once := true } } }
+
+/-- 美杜莎蠕虫（Medusa Worm）· 地属性 · 岩石族 · 2 星 · 攻 500 / 守 600 · 效果怪兽 · 密码 2694423 · 诱发效果（反转召唤成功时） · 起动效果
+
+这张卡1个回合1次可以变成里侧守备表示。这张卡反转召唤成功时，对方场上1只怪兽破坏。
+
+Once per turn: You can flip this card to face-down Defense Position. If this card is Flip Summoned: Target 1 monster your opponent controls; destroy that target. -/
+def medusaWorm : Card :=
+  { name := "美杜莎蠕虫", kind := .monster { level := 2, atk := 500, dfn := 600, race := .rock, attr := .earth, trigger := some { when := .flipSummoned, effect := .destroyMonster { side := some .opp, faceDown := true } }, ignition := some { effect := .trig .turnSet, once := true } }, series := ["Worm"] }
+
+/-- 隐形鸟（Stealth Bird）· 暗属性 · 鸟兽族 · 3 星 · 攻 700 / 守 1700 · 效果怪兽 · 密码 3510565 · 诱发效果（反转召唤成功时） · 起动效果
+
+①：自己主要阶段才能发动。这张卡变成里侧守备表示（1回合只有1次）。
+②：这张卡反转召唤成功的场合发动。给与对方1000伤害。
+
+Once per turn: You can change this card to face-down Defense Position. When this card is Flip Summoned: Inflict 1000 damage to your opponent. -/
+def stealthBird : Card :=
+  { name := "隐形鸟", kind := .monster { level := 3, atk := 700, dfn := 1700, race := .wingedBeast, attr := .dark, trigger := some { when := .flipSummoned, effect := .damage 1000 0 }, ignition := some { effect := .trig .turnSet, once := true } } }
+
+/-- 蝗虫的军势（Swarm of Locusts）· 暗属性 · 昆虫族 · 3 星 · 攻 1000 / 守 500 · 效果怪兽 · 密码 41872150 · 诱发效果（反转召唤成功时） · 起动效果
+
+这张卡1个回合可以有1次变回里侧守备表示。这张卡反转召唤成功时，破坏对方场上1张魔法·陷阱卡。
+
+Once per turn: You can change this card to face-down Defense Position. If this card is Flip Summoned: Target 1 Spell/Trap your opponent controls; destroy that target. -/
+def swarmOfLocusts : Card :=
+  { name := "蝗虫的军势", kind := .monster { level := 3, atk := 1000, dfn := 500, race := .insect, attr := .dark, trigger := some { when := .flipSummoned, effect := .destroyCard { monsters := false, side := some .opp } }, ignition := some { effect := .trig .turnSet, once := true } }, series := ["Swarm of"] }
+
+/-- 圣甲虫群（Swarm of Scarabs）· 暗属性 · 昆虫族 · 3 星 · 攻 500 / 守 1000 · 效果怪兽 · 密码 15383415 · 诱发效果（反转召唤成功时） · 起动效果
+
+这张卡1个回合可以有1次变回里侧守备表示。这张卡反转召唤成功时，破坏对方场上1只怪兽。
+
+Once per turn: You can change this card to face-down Defense Position. If this card is Flip Summoned: Target 1 monster your opponent controls; destroy that target. -/
+def swarmOfScarabs : Card :=
+  { name := "圣甲虫群", kind := .monster { level := 3, atk := 500, dfn := 1000, race := .insect, attr := .dark, trigger := some { when := .flipSummoned, effect := .destroyMonster { side := some .opp, faceDown := true } }, ignition := some { effect := .trig .turnSet, once := true } }, series := ["Swarm of"] }
 
 /-- 爆裂兽（Assault Beast）· 地属性 · 兽战士族 · 4 星 · 攻 1900 / 守 1200 · 效果怪兽 · 密码 3431737 · 从手卡发动的起动效果
 
@@ -8798,6 +8848,7 @@ def monsters : List Card := [
   exiledForce,
   kaibaman,
   lonefireBlossom,
+  moaiInterceptorCannons,
   mozartaTheMelodiousMaestra,
   neoSpacianAirHummingbird,
   phoenixianSeed,
@@ -8959,6 +9010,11 @@ def monsters : List Card := [
   yellowGadget,
   zaborgTheThunderMonarch,
   zubabaKnight,
+  desLacooda,
+  medusaWorm,
+  stealthBird,
+  swarmOfLocusts,
+  swarmOfScarabs,
   assaultBeast,
   dDCrow,
   destroyersaurus,

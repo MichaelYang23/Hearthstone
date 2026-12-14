@@ -4,8 +4,8 @@ import YuGiOh.Puzzles
 /-!
 # 差分测试：从残局定理里收集局面和打法
 
-`Puzzles.lean` 的定理里出现的每一个 `State.run s as`、`State.isLethal s as`（`s` 和 `as` 都是不含变量的项），
-以及 `State.Wins s`、`State.hasWin s`，都收集成一个测试用例：初始局面 `s` 和打法 `as`（只有局面的话打法是空的）。
+`Puzzles.lean`、`PuzzlesHeavy.lean` 的定理（命名空间 `YuGiOh.Puzzles`）里出现的每一个 `State.run s as`、
+`State.isLethal s as`（`s` 和 `as` 都是不含变量的项），以及 `State.Wins s`、`State.hasWin s`，都收集成一个测试用例：初始局面 `s` 和打法 `as`（只有局面的话打法是空的）。
 收集是在编译这个文件的时候由元程序完成的，所以新加的残局不用另外登记。
 -/
 

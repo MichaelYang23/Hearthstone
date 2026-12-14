@@ -471,7 +471,8 @@ macro_rules
       | with_reducible refine State.ZonesOk.destroying ?_
       | with_reducible refine State.ZonesOk.missTiming ?_
       | with_reducible refine State.ZonesOk.updateFirst (fun m => by
-          with_unfolding_all first | rfl | (split <;> rfl) | (dsimp only; split <;> rfl)) ?_
+          with_unfolding_all first
+            | rfl | (split <;> rfl) | (dsimp only; split <;> rfl) | (unfold Monster.turnSet; split <;> rfl)) ?_
       | with_reducible refine State.ZonesOk.finishLink ?_)))
 
 /-! ## 效果结算 -/

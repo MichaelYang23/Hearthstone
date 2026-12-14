@@ -58,7 +58,7 @@
   按伤害计算时的攻击力和攻击力（或守备力）计算战斗伤害、破坏怪兽（`State.atkOf`：原本的数值加上持续效果的修正，破坏之剑士再加上对方场上表侧表示的和对方墓地里的龙族怪兽每只 500）；
   攻击可以被无效；
 * **诱发效果**（`TrigAbility`）：怪兽反转时（反转召唤、攻击里侧表示的怪兽时翻开、被效果变成表侧表示）、
-  通常召唤（或者反转召唤）成功时、特殊召唤成功时（规则上的特殊召唤召唤成功时，效果的特殊召唤结算时；
+  通常召唤（或者反转召唤）成功时、反转召唤成功时（`TrigWhen.flipSummoned`）、特殊召唤成功时（规则上的特殊召唤召唤成功时，效果的特殊召唤结算时；
   「通常召唤或者特殊召唤成功时」「召唤成功时」也收录：`TrigWhen.spSummoned`）、被战斗破坏送去墓地时、
   从场上送去墓地时、战斗破坏对方怪兽时（这张卡还在场上的话：
   `State.destroying`）、给与对方战斗伤害时（基本分真的减少了的话：`State.hurtBy`）、
@@ -72,7 +72,9 @@
 * **起动效果**（`IgnAbility`）：回合玩家在自己的主要阶段、开放状态（没有连锁、没有要处理的诱发效果）下，
   发动自己场上表侧表示的怪兽的起动效果，咒文速度 1，是连锁 1。代价（解放怪兽、解放这张卡、取除超量素材、丢弃手卡）在发动时支付，
   对象在支付代价之后选（流氓佣兵部队不能以解放的自己为对象）。「1 回合 1 次」记在这只怪兽上：
-  它离场或者变成里侧表示之后再回来，是一张新的卡，又可以发动（`Monster.onceUsed`）。
+  它离场或者变成里侧表示之后再回来，是一张新的卡，又可以发动（`Monster.onceUsed`）；
+  「1 回合 1 次：可以把这张卡变成里侧守备表示」（`TrigEffect.turnSet`，死亡骆驼、圣甲虫群）例外：变成里侧表示之后
+  这回合也不能再发动（`MonsterSpec.keepsOnce`）。
   「这个卡名的效果 1 回合只能使用 1 次」（`IgnAbility.nameOnce`，光子蜥蜴）按卡名记（`State.used`）：
   同名的另一只怪兽、离场之后再回来的这只怪兽，这回合都不能再发动这个效果。
   「发动的回合不能攻击」：攻击过就不能发动，发动之后这回合不能攻击；
@@ -651,6 +653,11 @@ inductive Effect where
   | pump (p : Pump)
   /-- 以场上 1 只表侧表示怪兽为对象，变成里侧守备表示。月之书 -/
   | toFaceDown
+  /-- 把发动这个效果的怪兽自己变成里侧守备表示（起动效果 `TrigEffect.turnSet`）。这一环记着那只怪兽
+  （`IgnEffect.selfRef`；不是以它为对象）：结算时它还表侧表示在场上的话变成里侧守备表示，和月之书一样之前受到的效果
+  （攻击力上升这些）消失、装备卡送去墓地，但是「1 回合 1 次」不重置（`MonsterSpec.keepsOnce`）。
+  反转时会诱发效果的怪兽不收录（`MonsterSpec.canTurnSet`）。死亡骆驼、圣甲虫群、石像迎击炮 -/
+  | turnSet
   /-- 以对方场上 1 只守备表示怪兽为对象，变成攻击表示（里侧的翻成表侧）。『守备』封禁 -/
   | toAttack
   /-- 自己场上（`mine`）和 / 或对方场上（`opp`）的怪兽全部按 `p` 改变表示形式（`PosMap`，没有对象）；
@@ -837,6 +844,9 @@ inductive TrigWhen where
   | flip
   /-- 这张卡通常召唤成功时（`flip` 为真时：通常召唤或者反转召唤成功时） -/
   | summoned (flip : Bool)
+  /-- 这张卡反转召唤成功时：只有反转召唤（被攻击翻开、被效果变成表侧表示都不诱发；ygopro 的
+  `EVENT_FLIP_SUMMON_SUCCESS`）。死亡骆驼、圣甲虫群、隐形鸟 -/
+  | flipSummoned
   /-- 这张卡被战斗破坏送去墓地时。巨大老鼠、杀人番茄 -/
   | battleDestroyed
   /-- 这张卡从场上送去墓地时（被破坏、被解放都算，除外不算）。三眼怪、黑森林的魔女 -/
@@ -907,6 +917,9 @@ inductive TrigEffect where
   | destroyFoe (pos : List Position) (f : MonsterFilter)
   /-- 从自己卡组把满足 `f` 的 1 张卡送去墓地（`Effect.dump`）。终末之骑士、沙尘之骑士 -/
   | dump (f : CardFilter)
+  /-- 把这张卡变成里侧守备表示（`Effect.turnSet`）：「1 回合 1 次」的起动效果（`IgnAbility.once`，
+  发动它的怪兽记在这一环上：`IgnEffect.selfRef`）。死亡骆驼、圣甲虫群、石像迎击炮 -/
+  | turnSet
   deriving Repr, DecidableEq
 
 def TrigEffect.toEffect : TrigEffect → Effect
@@ -930,6 +943,7 @@ def TrigEffect.toEffect : TrigEffect → Effect
   | .destroyMonsters a b f => .destroyMonsters a b f
   | .destroyFoe p f => .destroyFoe p f
   | .dump f => .dump f
+  | .turnSet => .turnSet
 
 /-- 结算时不会让局面「变大」的诱发效果（和 `Effect.safe` 一样）：除了可以从墓地特殊召唤的、以墓地的怪兽为对象
 加入手卡或者特殊召唤的以外都是。
@@ -1006,7 +1020,7 @@ structure IgnAbility where
   effect : IgnEffect
   cost : IgnCost := .none
   /-- 「1 回合 1 次」：这只怪兽表侧表示在场上的期间，这回合只能发动一次
-  （离场、变成里侧表示之后再回来，就是一张新的卡，又可以发动了） -/
+  （离场、变成里侧表示之后再回来，就是一张新的卡，又可以发动了；把自己变成里侧表示的效果例外：`MonsterSpec.keepsOnce`） -/
   once : Bool := false
   /-- 「这个卡名的效果 1 回合只能使用 1 次」：发动过一次之后，这回合同名卡的这个效果都不能再发动了
   （同名的另一只怪兽、离场之后再回来的这只怪兽都不行；见 `State.used`）。光子蜥蜴 -/

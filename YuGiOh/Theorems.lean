@@ -332,6 +332,12 @@ import YuGiOh.TurnBound
   对象都按选的效果判断，加入连锁的也是它（`State.activateCard_pick`、`State.activateCard_alt`）；没有那个效果的话
   不能这样发动（`State.activateCard_no_alt`，怪兽卡没有别的效果：`Card.altEffect_monster`）。闪电风暴在自己场上有
   表侧表示的卡时不能发动（`State.cond_no_activate_faceUp`）。
+* **「1 回合 1 次：可以把这张卡变成里侧守备表示」**（死亡骆驼、圣甲虫群、蝗虫的军势、隐形鸟、美杜莎蠕虫、石像迎击炮）：
+  起动效果这一环记着发动的怪兽自己（`State.ignite_turnSet_ref`），结算时它还表侧表示的话变成里侧守备表示，攻击力、
+  守备力的变化消失，「1 回合 1 次」不重置，召唤过、改变过表示形式、攻击过这些不变（`Monster.turnSet_spec`），所以这回合
+  没有召唤、没有改变过表示形式、没有攻击的话之后还能反转召唤（`State.changePosition_turnSet`）。反转时会诱发效果的怪兽
+  不能发动（`State.ignite_turnSet_onFlip`）。「反转召唤成功时」的效果只在反转召唤成功时诱发
+  （`TrigWhen.flipSummoned_firesOn`、`Monster.fires_flipSummoned`），被攻击翻开、被效果变成表侧表示都不诱发。
 -/
 
 namespace YuGiOh
@@ -431,7 +437,8 @@ theorem map_zone_map_if {f : Monster → Monster} (hf : ∀ m, (f m).zone = m.zo
 syntax "zone_tac" : tactic
 macro_rules
   | `(tactic| zone_tac) => `(tactic|
-      (intro m; (try dsimp only); repeat (first | rfl | split | simp only [Monster.negateIf_zone])))
+      (intro m; (try dsimp only); (try unfold Monster.turnSet);
+        repeat (first | rfl | split | simp only [Monster.negateIf_zone])))
 
 theorem sublist_zone_updateAt {f : Monster → Monster} (l : List Monster) (i : Nat)
     (hf : ∀ m, (f m).zone = m.zone := by zone_tac) :
@@ -3690,7 +3697,7 @@ theorem State.ignite_cond {s x : State} {i : Nat} {ts : List Nat} {t : Option Ta
         · split at h
           · simp only [Option.some.injEq] at h
             subst h
-            exact ⟨m, g, hm, hg, h3, h4, fun ho => by simpa [ho] using h5, fun ho => by simpa [ho] using hn,
+            exact ⟨m, g, hm, hg, h3.1, h4, fun ho => by simpa [ho] using h5, fun ho => by simpa [ho] using hn,
               fun hn => by simpa [hn] using h6, by simpa using h7, h8, h9, rfl, by
                 simp only [State.payIgn, State.modifyPlayer, State.payCost_used, State.detachMats_used]⟩
           · contradiction
@@ -9295,5 +9302,74 @@ theorem State.cond_no_activate_faceUp {s : State} {fromHand : Bool} {i : Nat} {c
         List.all_eq_false.2 ⟨x, hx, by simp [hu]⟩
       simp [State.condOk, hc, this]
   simp only [State.canActivate, this, Bool.and_false]
+
+/-! ## 把这张卡变成里侧守备表示（死亡骆驼、圣甲虫群、蝗虫的军势、隐形鸟、美杜莎蠕虫、石像迎击炮） -/
+
+/-- **「反转召唤成功时」**（`TrigWhen.flipSummoned`）：只在反转召唤成功时诱发；被攻击翻开、被效果变成表侧表示
+（`TrigEvent.flip`）不诱发，通常召唤、特殊召唤成功时也不诱发（ygopro：`EVENT_FLIP_SUMMON_SUCCESS`） -/
+theorem TrigWhen.flipSummoned_firesOn (ev : TrigEvent) :
+    TrigWhen.flipSummoned.firesOn ev = true ↔ ev = .flipSummon := by
+  cases ev <;> simp [TrigWhen.firesOn]
+
+/-- 「反转召唤成功时」的效果在反转召唤成功时诱发，由控制者在场上发动（记住这只怪兽）；被翻开、通常召唤、
+特殊召唤的时候不诱发 -/
+theorem Monster.fires_flipSummoned (m : Monster) (side : Side) (t : TrigAbility) (ht : m.spec.trigger = some t)
+    (hw : t.when = .flipSummoned) (hs : t.effect.safe = true) :
+    m.fires side .flipSummon =
+      [{ who := side, name := m.name, effect := t.effect, optional := t.optional,
+         once := t.once, canMiss := t.canMiss, mon := some m.id, onSummon := false, cond := t.cond }] ∧
+      m.fires side .flip = [] ∧ m.fires side .normalSummon = [] ∧ m.fires side .specialSummon = [] := by
+  refine ⟨?_, ?_, ?_, ?_⟩ <;> simp [Monster.fires, ht, hw, TrigWhen.firesOn, TrigAbility.ok, hs, TrigEvent.isToGrave]
+
+/-- **反转时会诱发效果的怪兽不能发动「把这张卡变成里侧守备表示」**（`MonsterSpec.canTurnSet`）：反转效果、
+「通常召唤·反转召唤成功时」的效果的怪兽（这一阶段不收录这样的卡：雀姐妹、齿轮齿轮铠甲人） -/
+theorem State.ignite_turnSet_onFlip {s : State} {i : Nat} {ts : List Nat} {tg : Option Target} {m : Monster}
+    {g : IgnAbility} {t : TrigAbility} (hm : s.me.monsters[i]? = some m) (hg : m.spec.ignition = some g)
+    (he : g.effect = .trig .turnSet) (ht : m.spec.trigger = some t) (hw : t.when.onFlip = true) :
+    s.ignite i ts tg = none := by
+  have hc : m.spec.canTurnSet = false := by simp [MonsterSpec.canTurnSet, ht, hw]
+  simp [State.ignite, hm, hg, he, hc]
+
+/-- **「把这张卡变成里侧守备表示」记着的是发动的怪兽自己**（不是对象，`IgnEffect.selfRef`）：
+加入连锁的这一环的效果是 `Effect.turnSet`，结算时它还表侧表示在场上的话变成里侧守备表示（`Monster.turnSet`） -/
+theorem State.ignite_turnSet_ref {s x : State} {i : Nat} {ts : List Nat} {tg : Option Target} {m : Monster}
+    {g : IgnAbility} (hm : s.me.monsters[i]? = some m) (hg : m.spec.ignition = some g)
+    (he : g.effect = .trig .turnSet) (h : s.ignite i ts tg = some x) :
+    ∃ l rest, x.chain = l :: rest ∧ l.effect = .turnSet ∧ l.ref = some (.monster m.id) ∧ l.mon = some m.id := by
+  unfold State.ignite at h
+  rw [hm] at h
+  simp only [hg] at h
+  split at h
+  · split at h
+    · split at h
+      · simp only [Option.some.injEq] at h
+        subst h
+        exact ⟨_, _, rfl, by simp [he, IgnEffect.eval, TrigEffect.toEffect], by simp [IgnEffect.selfRef, he], rfl⟩
+      · contradiction
+    · contradiction
+  · contradiction
+
+/-- **结算之后的这只怪兽**（`Monster.turnSet`）：表侧表示、能用这个效果的话变成里侧守备表示，攻击力、守备力的变化
+消失；「1 回合 1 次」用过了的还是用过了（ygopro 的脚本的重置条件里没有 `RESET_TURN_SET`；别的「1 回合 1 次」变成
+里侧表示时重置），召唤过、改变过表示形式、攻击过这些也不变 -/
+theorem Monster.turnSet_spec (m : Monster) (hf : m.faceUp = true) (hc : m.spec.canTurnSet = true) :
+    m.turnSet.pos = .faceDown ∧ m.turnSet.atkBonus = 0 ∧ m.turnSet.atkLoss = 0 ∧ m.turnSet.onceUsed = m.onceUsed ∧
+      m.turnSet.id = m.id ∧ m.turnSet.spec = m.spec ∧ m.turnSet.summoned = m.summoned ∧
+      m.turnSet.posChanged = m.posChanged ∧ m.turnSet.attacks = m.attacks := by
+  simp [Monster.turnSet, hf, hc]
+
+/-- 结算时已经是里侧表示了（被月之书变成里侧表示）的话不变 -/
+theorem Monster.turnSet_faceDown (m : Monster) (hf : m.faceUp = false) : m.turnSet = m := by
+  simp [Monster.turnSet, hf]
+
+/-- **变成里侧表示之后还能反转召唤**：这回合没有召唤、没有改变过表示形式、没有攻击的怪兽用这个效果变成里侧守备表示
+之后，主要阶段还能反转召唤（ygopro：效果改变表示形式不设 `STATUS_CANNOT_CHANGE_FORM`）；反转召唤之后
+「1 回合 1 次」还是用过了（`Monster.turnSet_spec`），这回合不能再发动 -/
+theorem State.changePosition_turnSet {s : State} {i : Nat} {m : Monster} (hm : s.me.monsters[i]? = some m.turnSet)
+    (hf : m.faceUp = true) (hc : m.spec.canTurnSet = true) (hmain : s.isMain = true) (hs : m.summoned = false)
+    (hp : m.posChanged = false) (ha : m.attacks = 0) (hl : s.positionLocked m.turnSet = false)
+    (hk : m.spec.isLink = false) (hn : s.me.noSummon = false) : (s.changePosition i).isSome = true := by
+  obtain ⟨hpos, -, -, -, -, hsp, hs', hp', ha'⟩ := Monster.turnSet_spec m hf hc
+  simp [State.changePosition, hm, hmain, hs', hp', ha', hs, hp, ha, hl, hsp, hk, hpos, hn]
 
 end YuGiOh

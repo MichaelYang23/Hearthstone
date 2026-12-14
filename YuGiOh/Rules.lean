@@ -68,6 +68,13 @@ import YuGiOh.Basic
   效果丢弃（天使的施舍、手札抹杀、变形壶：结算时加进 `pending`）。「从手卡送去墓地」的代价不是丢弃
   （`Card.sendCost`、`IgnAbility.send`）；「被效果丢弃」不算代价，「被对方的效果丢弃」只算对方的效果丢弃的
   （手札抹杀、变形壶丢弃的对方的手卡）。
+* 「1 回合 1 次：可以把这张卡变成里侧守备表示」（`TrigEffect.turnSet`、`Effect.turnSet`）：起动效果，这一环记着
+  发动的怪兽（`IgnEffect.selfRef`），结算时它还表侧表示在场上的话变成里侧守备表示；「1 回合 1 次」变成里侧表示也
+  不重置（`MonsterSpec.keepsOnce`，月之书也一样），所以反转召唤之后这回合不能再发动。效果变成里侧表示的怪兽
+  这回合没有召唤、没有改变过表示形式、没有攻击过的话还能反转召唤（`State.changePosition`；ygopro 的
+  `STATUS_CANNOT_CHANGE_FORM` 只在召唤、手动改变表示形式、攻击时记下）。「这张卡反转召唤成功时」的效果
+  （`TrigWhen.flipSummoned`）只在反转召唤时诱发。反转时会诱发效果的怪兽不能用这个起动效果（`MonsterSpec.canTurnSet`，
+  见 `TurnBound.lean`）。
 -/
 
 namespace YuGiOh
@@ -104,6 +111,7 @@ def TrigWhen.firesOn : TrigWhen → TrigEvent → Bool
   | .flip, .flipSummon => true
   | .summoned _, .normalSummon => true
   | .summoned fl, .flipSummon => fl
+  | .flipSummoned, .flipSummon => true
   | .battleDestroyed, .toGrave b => b
   | .toGrave, .toGrave _ => true
   | .destroysByBattle g, .destroysByBattle t => !g || t
@@ -113,6 +121,41 @@ def TrigWhen.firesOn : TrigWhen → TrigEvent → Bool
   | .spSummoned _ fl, .flipSummon => fl
   | .battleStart, .battleStart => true
   | _, _ => false
+
+/-- 反转（从里侧表示变成表侧表示）时会诱发的效果：反转效果、「通常召唤·反转召唤成功时」「召唤成功时」的效果。
+「反转召唤成功时」的效果（`flipSummoned`）不算：只有反转召唤（手动改变表示形式）才诱发 -/
+def TrigWhen.onFlip : TrigWhen → Bool
+  | .flip | .summoned true | .spSummoned _ true => true
+  | _ => false
+
+/-- 这只怪兽能用「把这张卡变成里侧守备表示」的起动效果（`TrigEffect.turnSet`）：没有反转时会诱发的效果
+（`TrigWhen.onFlip`）。有的话（雀姐妹、齿轮齿轮铠甲人）这一阶段不收录：变成里侧表示之后反转效果又能诱发，
+发动这个起动效果用掉的「1 回合 1 次」抵不过（见 `TurnBound.lean`） -/
+def MonsterSpec.canTurnSet (m : MonsterSpec) : Bool :=
+  match m.trigger with
+  | some t => !t.when.onFlip
+  | none => true
+
+/-- 这只怪兽的「1 回合 1 次」变成里侧表示也不重置：起动效果是「把这张卡变成里侧守备表示」的（ygopro 的脚本用
+`RegisterFlagEffect` 记下，重置条件去掉了 `RESET_TURN_SET`）。别的「1 回合 1 次」（ygopro 的 `SetCountLimit`）
+变成里侧表示时重置（`card::reset_effect_count`） -/
+def MonsterSpec.keepsOnce (m : MonsterSpec) : Bool :=
+  match m.ignition with
+  | some g => g.effect == .trig .turnSet
+  | none => false
+
+/-- 起动效果这一环记着的：「把这张卡变成里侧守备表示」（`TrigEffect.turnSet`）记着发动的怪兽自己（编号 `id`，
+不是对象），别的是发动时选的对象 `r` -/
+def IgnEffect.selfRef (e : IgnEffect) (id : Nat) (r : Option Ref) : Option Ref :=
+  if e == .trig .turnSet then some (.monster id) else r
+
+/-- 「把这张卡变成里侧守备表示」（`Effect.turnSet`）结算之后的这只怪兽：还表侧表示、能用这个效果的话变成里侧守备表示，
+之前受到的效果（攻击力上升这些）消失；和月之书一样，只是「1 回合 1 次」不重置。召唤过、改变过表示形式、攻击过这些
+都不变，所以这回合没有召唤、没有改变过表示形式、没有攻击的话还能反转召唤 -/
+def Monster.turnSet (m : Monster) : Monster :=
+  if m.faceUp && m.spec.canTurnSet then
+    { m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0, proofUsed := 0 }
+  else m
 
 /-- 收录的诱发效果：结算时会让局面「变大」的（从墓地特殊召唤，`TrigEffect.safe` 不成立）只收录
 「这张卡通常召唤成功时」诱发的（迅捷河狸）。一回合只能通常召唤一次，所以这样的效果一回合最多诱发一次
@@ -853,9 +896,15 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
     let f := fun (m : Monster) =>
       if m.faceUp then
         { m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0, proofUsed := 0,
-                 onceUsed := false }
+                 onceUsed := m.onceUsed && m.spec.keepsOnce }
       else m
     let s := (s.updateFirst .mine id f).updateFirst .opp id f
+    let eq := fun (c : SetCard) => c.card.kind.isEquip && c.attachedTo [id]
+    (s.removeSpellTraps .mine eq).removeSpellTraps .opp eq
+  | .turnSet, some (.monster id) =>
+    -- 发动这个效果的怪兽自己（`IgnEffect.selfRef`）：还表侧表示在场上的话变成里侧守备表示
+    -- （ygopro：`IsRelateToEffect`、`IsFaceup`）；和月之书一样，只是「1 回合 1 次」不重置
+    let s := (s.updateFirst .mine id Monster.turnSet).updateFirst .opp id Monster.turnSet
     let eq := fun (c : SetCard) => c.card.kind.isEquip && c.attachedTo [id]
     (s.removeSpellTraps .mine eq).removeSpellTraps .opp eq
   | .toAttack, some (.monster id) => s.flipTo foe id .attack
@@ -1882,6 +1931,7 @@ def State.refFor (s : State) (who : Side) : Effect → Option Target → Option 
   | .lp k, none =>
     if k.ok (s.player who).lp (s.player who.other).lp (s.player who).deck.length then some none else none
   | .damage _ _, none => some none
+  | .turnSet, none => some none
   | .tally _ t _, none => if !t.need || 0 < s.tally who t then some none else none
   | .destroyMonsters mine opp f _ _, none =>
     if (mine && (s.player who).monsters.any (f.matches who who)) ||
@@ -2780,7 +2830,8 @@ def State.payIgn (s : State) (i : Nat) (g : IgnAbility) (ts : List Nat) : State 
 /-- 回合玩家发动自己第 `i` 只怪兽的起动效果，解放 `ts`，对象是 `t`（支付代价**之后**的场上的位置，
 所以流氓佣兵部队不能以解放的自己为对象）。
 
-只能在自己的主要阶段、开放状态（没有连锁）发动，速度 1；怪兽要表侧表示；「1 回合 1 次」的这回合还没发动过；
+只能在自己的主要阶段、开放状态（没有连锁）发动，速度 1；怪兽要表侧表示（「把这张卡变成里侧守备表示」的还要
+`MonsterSpec.canTurnSet`）；「1 回合 1 次」的这回合还没发动过；
 「这个卡名的效果 1 回合只能使用 1 次」的这回合同名卡还没发动过这个效果（发动之后记下来，`State.used`）；
 「发动的回合不能攻击」的这回合还没有宣言过攻击；有誓约的这回合还没有做过誓约禁止的事（`State.oathOk`）；
 这回合不能发动这个卡名的效果（三眼怪）时不能发动。
@@ -2793,7 +2844,8 @@ def State.ignite (s : State) (i : Nat) (ts : List Nat) (t : Option Target) : Opt
   | some m =>
     match m.spec.ignition with
     | some g =>
-      if s.isMain && s.isOpen && m.faceUp && g.ok && !(g.perCopy && m.onceUsed) &&
+      if s.isMain && s.isOpen && (m.faceUp && (g.effect != .trig .turnSet || m.spec.canTurnSet)) && g.ok &&
+          !(g.perCopy && m.onceUsed) &&
           !(g.nameOnce && s.used.contains (.mine, m.name, .ignition)) &&
           !(g.noAttack && m.attacks != 0) && !s.me.locked.contains m.name && s.ignTributesOk i g.cost ts &&
           s.oathOk .mine g.oath then
@@ -2804,7 +2856,8 @@ def State.ignite (s : State) (i : Nat) (ts : List Nat) (t : Option Target) : Opt
           match s3.refFor .mine e.toEffect t with
           | some r =>
             let link : Link := { who := .mine, card := none, effect := e.toEffect, speed := 1, isTrap := false,
-                                 ref := r, trig := some e, after := (s3.pending ++ fires).filter fun p => !p.misses,
+                                 ref := g.effect.selfRef m.id r, trig := some e,
+                                 after := (s3.pending ++ fires).filter fun p => !p.misses,
                                  mon := some m.id, oath := g.oath, negated := m.base.isSome }
             some { s3 with pending := [], chain := link :: s3.chain, window := some .activation,
                            priority := .opp, passes := 0,

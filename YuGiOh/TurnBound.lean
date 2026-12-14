@@ -92,13 +92,16 @@ namespace YuGiOh
 /-- 有诱发效果的怪兽在场上时留着的预算：效果诱发时变成诱发了的效果的 4。
 离场时诱发的效果一直留着；反转效果（以及「通常召唤或反转召唤成功时」「召唤成功时」的效果）只在里侧表示时留着；「特殊召唤成功时」的效果
 特殊召唤（表侧表示）时诱发，不用留着（`Monster.spSummon_pot`）。「给与对方战斗伤害时」「伤害步骤开始时」的效果
-这回合还没有诱发过的话留着（`Monster.dealt`）。 -/
+这回合还没有诱发过的话留着（`Monster.dealt`）。「反转召唤成功时」的效果只有反转召唤才诱发：这回合还能手动改变
+表示形式（没有召唤、没有改变过表示形式）的话留着，不管表侧还是里侧表示，所以把自己变成里侧表示的起动效果
+（`Effect.turnSet`）结算时不会让它变多（反转时会诱发的效果的怪兽不能用这个起动效果：`MonsterSpec.canTurnSet`）。 -/
 def Monster.reserve (m : Monster) : Nat :=
   match m.spec.trigger with
   | some t =>
     match t.when with
     | .flip | .summoned true | .spSummoned _ true => if m.pos == .faceDown then 4 else 0
     | .summoned false | .spSummoned _ false => 0
+    | .flipSummoned => if m.summoned || m.posChanged then 0 else 4
     | .battleDestroyed | .toGrave => 4
     | .destroysByBattle _ => 0
     | .battleDamage _ | .battleStart => if m.dealt then 0 else 4
@@ -389,6 +392,7 @@ theorem Monster.fires_toGrave (m : Monster) (side : Side) (b : Bool) :
     | spSummoned n fl => cases fl <;> simp [TrigWhen.firesOn]
     | discarded => simp [TrigWhen.firesOn]
     | battleStart => simp [TrigWhen.firesOn]
+    | flipSummoned => simp [TrigWhen.firesOn]
 
 theorem Monster.fires_toGrave_pot (m : Monster) (side : Side) (b : Bool) :
     4 * (m.fires side (.toGrave b)).length ≤ m.pot := by
@@ -434,6 +438,7 @@ theorem Monster.reserve_faceUp (m : Monster) (pos : Position) (hp : pos ≠ .fac
         omega
     | discarded => simp
     | battleStart => simp
+    | flipSummoned => simp
 
 /-- 里侧表示的怪兽被翻开：反转效果用的是留着的预算 -/
 theorem Monster.flip_reserve (m : Monster) (side : Side) (pos : Position) (hm : m.pos = .faceDown)
@@ -454,6 +459,7 @@ theorem Monster.flip_reserve (m : Monster) (side : Side) (pos : Position) (hm : 
     | spSummoned n fl => cases fl <;> simp [TrigWhen.firesOn, hm, hpf]
     | discarded => simp [TrigWhen.firesOn]
     | battleStart => simp [TrigWhen.firesOn]
+    | flipSummoned => simp [TrigWhen.firesOn]
 
 theorem Monster.pos_pot (m : Monster) (pos : Position) (hp : pos ≠ .faceDown) :
     ({ m with pos } : Monster).pot ≤ m.pot := by
@@ -1964,20 +1970,64 @@ theorem State.ritual_core (s : State) (who : Side) (f : CardFilter) (e : Bool) (
 
 /-- 变成里侧表示：反转效果又能诱发了，「1 回合 1 次」的起动效果又能发动了（新的卡），每一方最多 +8 -/
 theorem State.faceDown_pot (m : Monster) :
-    (if m.faceUp = true then ({ m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0, proofUsed := 0, onceUsed := false } : Monster)
+    (if m.faceUp = true then
+      ({ m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0, proofUsed := 0,
+                onceUsed := m.onceUsed && m.spec.keepsOnce } : Monster)
       else m).pot ≤ m.pot + 8 := by
   split
-  · have := ({ m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0, proofUsed := 0, onceUsed := false } : Monster).reserve_le
-    have := ({ m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0, proofUsed := 0, onceUsed := false } : Monster).onceReserve_le
-    have h : ({ m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0, proofUsed := 0, onceUsed := false } : Monster).pot =
-        4 + 5 * (m.spec.maxAttacks - m.attacks) + (if m.summoned || m.posChanged then 0 else 4) +
-          ({ m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0, proofUsed := 0, onceUsed := false } : Monster).reserve +
-          ({ m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0, proofUsed := 0, onceUsed := false } : Monster).onceReserve +
-          4 * m.xyzMats.length := rfl
+  · generalize hm' : ({ m with
+        pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0, proofUsed := 0,
+        onceUsed := m.onceUsed && m.spec.keepsOnce } : Monster) = m'
+    have := m'.reserve_le
+    have := m'.onceReserve_le
+    have h : m'.pot = 4 + 5 * (m.spec.maxAttacks - m.attacks) + (if m.summoned || m.posChanged then 0 else 4) +
+        m'.reserve + m'.onceReserve + 4 * m.xyzMats.length := by
+      subst hm'
+      rfl
     rw [h]
     simp only [Monster.pot]
     omega
   · omega
+
+/-- 把自己变成里侧表示（`Effect.turnSet`）：反转时会诱发的效果没有（`MonsterSpec.canTurnSet`），「反转召唤成功时」的效果
+留着的预算不看表示形式，「1 回合 1 次」不重置，潜力不变 -/
+theorem State.turnSet_pot (m : Monster) : m.turnSet.pot ≤ m.pot + 0 := by
+  unfold Monster.turnSet
+  split
+  · rename_i h
+    simp only [Bool.and_eq_true] at h
+    have hr : ({ m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0, proofUsed := 0 } :
+        Monster).reserve = m.reserve := by
+      have hc := h.2
+      unfold MonsterSpec.canTurnSet at hc
+      unfold Monster.reserve
+      dsimp only
+      cases ht : m.spec.trigger with
+      | none => rfl
+      | some t =>
+        rw [ht] at hc
+        dsimp only at hc ⊢
+        cases hw : t.when with
+        | summoned fl => cases fl <;> simp_all [TrigWhen.onFlip]
+        | spSummoned n fl => cases fl <;> simp_all [TrigWhen.onFlip]
+        | _ => simp_all [TrigWhen.onFlip]
+    have h : ({ m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0, proofUsed := 0 } :
+        Monster).pot = 4 + 5 * (m.spec.maxAttacks - m.attacks) + (if m.summoned || m.posChanged then 0 else 4) +
+          ({ m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0, proofUsed := 0 } :
+            Monster).reserve + m.onceReserve + 4 * m.xyzMats.length := rfl
+    rw [h, hr]
+    simp only [Monster.pot]
+    omega
+  · omega
+
+theorem State.turnSet_core (s : State) (id : Nat) (f : Monster → Monster) (hf : ∀ m, (f m).pot ≤ m.pot + 0)
+    (eq : SetCard → Bool) :
+    ((((s.updateFirst .mine id f).updateFirst .opp id f).removeSpellTraps .mine eq).removeSpellTraps .opp eq).core ≤
+      s.core := by
+  have h1 := State.updateFirst_core s .mine id f 0 hf
+  have h2 := State.updateFirst_core (s.updateFirst .mine id f) .opp id f 0 hf
+  refine State.core_removeSpellTraps (State.core_removeSpellTraps ?_)
+  omega
 
 theorem State.toFaceDown_core (s : State) (id : Nat) (f : Monster → Monster) (hf : ∀ m, (f m).pot ≤ m.pot + 8)
     (eq : SetCard → Bool) :
@@ -2080,6 +2130,10 @@ theorem State.resolveSafe_core (s : State) (who : Side) (e : Effect) (r : Option
       | _ => simp only [State.resolve]; exact Nat.le_refl _
     | none => simp only [State.resolve]; exact Nat.le_refl _
   | toFaceDown => simp [Effect.safe] at he
+  | turnSet =>
+    rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve]
+    case some.monster => exact State.turnSet_core s id _ State.turnSet_pot _
+    all_goals core_le
   | reborn _ _ _ => simp [Effect.safe] at he
   | recover f => simp [Effect.safe] at he
   | banishGrave f =>

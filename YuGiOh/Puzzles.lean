@@ -1,5 +1,6 @@
 import YuGiOh.Zones
 import YuGiOh.RealCards
+import YuGiOh.PuzzlesHeavy
 
 /-!
 # 游戏王：用真实卡牌出的残局
@@ -1170,39 +1171,8 @@ theorem puzzle41_filters :
 
 /-! ## 残局 42：E-紧急呼唤和古之规则
 
-自己场上有精灵剑士（1400 攻）和元素英雄 羽翼侠（1000 攻），手卡是 E-紧急呼唤（从卡组把 1 只「元素英雄」怪兽加入手卡）
-和古之规则；卡组里有青眼白龙、元素英雄 金刃侠（7 星，2600 攻，贯穿，效果怪兽）、元素英雄 新宇侠（7 星，2500 攻，通常怪兽）
-和元素英雄 电光侠（4 星，1600 攻）。对手场上有里侧守备表示的睡狮子（守备力 1700）。
-
-对手场上有怪兽，就得先打倒睡狮子才能直接攻击，电光侠的 1600 打不过它。E-紧急呼唤拿新宇侠，古之规则特殊召唤它
-（金刃侠是效果怪兽，古之规则叫不出来；青眼白龙不是元素英雄，E-紧急呼唤拿不了），新宇侠打倒睡狮子，
-精灵剑士和羽翼侠直接攻击：2400 正好。没有古之规则的话，只能拿金刃侠、解放精灵剑士和羽翼侠上级召唤，贯穿只有 900。 -/
-
-/-- 卡组：青眼白龙、元素英雄 金刃侠、元素英雄 新宇侠、元素英雄 电光侠 -/
-def heroDeck : List Card := [blueEyesWhiteDragon, elementalHEROBladedge, elementalHERONeos, elementalHEROSparkman]
-
-def puzzle42 (hand : List Card) (lp : Nat) : State :=
-  State.setup { hand, deck := heroDeck, monsters := [celticGuardian.toMonster, elementalHEROAvian.toMonster] }
-    { lp, monsters := [sleepingLion.toMonster .faceDown] }
-
-/-- E-紧急呼唤拿卡组的第 2 张（新宇侠），古之规则特殊召唤它；新宇侠攻击睡狮子，另外两只直接攻击 -/
-theorem puzzle42_line :
-    (puzzle42 [eEmergencyCall, ancientRules] 2400).isLethal [.activate 0 none, .pass, .pass,
-      .choose (some (.deck 2 false)), .activate 0 none, .pass, .pass, .choose (some (.hand 0 false)),
-      .toBattle, .pass, .pass, .attack 2 (some 0), .pass, .pass, .pass, .pass,
-      .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
-
-theorem puzzle42_wins : (puzzle42 [eEmergencyCall, ancientRules] 2400).Wins := by decide +kernel
-
-theorem puzzle42_lp2401 : ¬ (puzzle42 [eEmergencyCall, ancientRules] 2401).Wins := by decide +kernel
-
-theorem puzzle42_bladedge : (puzzle42 [eEmergencyCall] 900).Wins ∧ ¬ (puzzle42 [eEmergencyCall] 901).Wins :=
-  ⟨by decide +kernel, by decide +kernel⟩
-
-/-- E-紧急呼唤拿不了青眼白龙（不是元素英雄） -/
-theorem puzzle42_not_hero :
-    ((puzzle42 [eEmergencyCall, ancientRules] 2400).run
-      [.activate 0 none, .pass, .pass, .choose (some (.deck 0 false))]).isNone := by decide
+在 `PuzzlesHeavy.lean` 里：「2401 赢不了」那一条（`puzzle42_lp2401`）内核搜索时一道就要约 11 GB 内存，
+单独放一个文件先编译，不和这里的残局同时证明。 -/
 
 /-! ## 残局 43：守墓的侦察者
 
@@ -8106,6 +8076,120 @@ theorem puzzle205_rules :
       [.activate 0 (some (.altAt 0 (.grave .mine 0)))]).isSome = false ∧
     ((State.setup { hand := [sForceShowdown, sForceShowdown], grave := [sForceEdgeRazor] } {}).run
       [.activate 0 (some (.altAt 0 (.grave .mine 0))), .pass, .pass, .activate 0 none]).isSome = false := by
+  decide
+
+
+/-! # 第六十部分：把这张卡变成里侧守备表示
+
+「1 回合 1 次：可以把这张卡变成里侧守备表示」的起动效果（`TrigEffect.turnSet`）：这一环记着发动的怪兽自己，结算时
+它还表侧表示的话变成里侧守备表示。效果改变表示形式不算改变表示形式（ygopro 不设 `STATUS_CANNOT_CHANGE_FORM`），
+所以这回合没有召唤、没有改变过表示形式、没有攻击的话，之后还能反转召唤，「反转召唤成功时」的效果
+（`TrigWhen.flipSummoned`）诱发。「1 回合 1 次」变成里侧表示也不重置（`MonsterSpec.keepsOnce`），反转召唤之后
+这回合不能再发动。 -/
+
+/-! ## 残局 206：隐形鸟
+
+自己场上有上一回合召唤的隐形鸟（3 星，700 攻 / 1700 守。①：自己主要阶段才能发动。这张卡变成里侧守备表示
+（1 回合只有 1 次）。②：这张卡反转召唤成功的场合发动。给与对方 1000 伤害）。对手场上什么都没有。
+
+直接攻击只有 700。先把隐形鸟变成里侧守备表示，再反转召唤：给与对方 1000 伤害，再直接攻击：1700。
+对手盖着月之书的话，可以在攻击宣言时把隐形鸟变成里侧表示，只剩 1000；在发动①的时候连锁月之书也没用：
+隐形鸟变成了里侧表示，①什么都不做，还是能反转召唤。 -/
+
+def puzzle206 (oppSet : List SetCard) (lp : Nat) : State :=
+  State.setup { monsters := [stealthBird.toMonster] } { lp, spellTraps := oppSet }
+
+/-- 变成里侧守备表示，反转召唤（②的效果给与 1000 伤害），直接攻击 -/
+theorem puzzle206_line :
+    (puzzle206 [] 1700).isLethal [.ignite 0 [] none, .pass, .pass, .changePosition 0, .trigger 0 none, .pass, .pass,
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle206_wins : (puzzle206 [] 1700).Wins := by decide +kernel
+
+theorem puzzle206_lp1701 : ¬ (puzzle206 [] 1701).Wins := by decide +kernel
+
+/-- 对手盖着月之书的话只能赢到 1000 -/
+theorem puzzle206_moon : (puzzle206 [bookOfMoon.toSet] 1000).Wins ∧ ¬ (puzzle206 [bookOfMoon.toSet] 1001).Wins :=
+  ⟨by decide +kernel, by decide +kernel⟩
+
+/-- ①结算之后隐形鸟是里侧守备表示，「1 回合 1 次」用过了；反转召唤之后不能再发动①；在①的时候连锁月之书的话
+①什么都不做，「1 回合 1 次」还是用过了，还能反转召唤、②给与 1000 伤害；这回合召唤的隐形鸟变成里侧表示之后不能反转
+召唤；被攻击翻开的隐形鸟的②不诱发 -/
+theorem puzzle206_rules :
+    ((puzzle206 [] 1700).run [.ignite 0 [] none, .pass, .pass]).map
+      (fun s => s.me.monsters.map fun m => (m.pos, m.onceUsed)) = some [(.faceDown, true)] ∧
+    ((puzzle206 [] 1700).run [.ignite 0 [] none, .pass, .pass, .changePosition 0, .trigger 0 none, .pass, .pass,
+      .ignite 0 [] none]).isSome = false ∧
+    ((puzzle206 [bookOfMoon.toSet] 8000).run [.ignite 0 [] none, .activateSet 0 (some (.monster .mine 0)), .pass,
+      .pass, .changePosition 0, .trigger 0 none, .pass, .pass]).map
+      (fun s => (s.me.monsters.map fun m => (m.pos, m.onceUsed), s.opp.lp)) = some ([(.attack, true)], 7000) ∧
+    ((puzzle206 [bookOfMoon.toSet] 8000).run [.ignite 0 [] none, .activateSet 0 (some (.monster .mine 0)), .pass,
+      .pass, .ignite 0 [] none]).isSome = false ∧
+    ((State.setup { hand := [stealthBird] } {}).run [.summon 0 [], .pass, .pass, .ignite 0 [] none, .pass, .pass,
+      .changePosition 0]).isSome = false ∧
+    ((State.setup { monsters := [vorseRaider.toMonster] } { monsters := [stealthBird.toMonster .faceDown] }).run
+      [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass]).map
+      (fun s => (s.opp.lp, s.pending.length, s.opp.grave.map (·.name))) = some (8000, 0, ["隐形鸟"]) := by
+  decide
+
+/-! ## 残局 207：圣甲虫群
+
+自己场上有上一回合召唤的圣甲虫群（3 星，500 攻 / 1000 守。1 回合 1 次可以变回里侧守备表示。这张卡反转召唤成功时，
+破坏对方场上 1 只怪兽），手卡是血腥魔兽人（1900 攻）。对手场上有青眼白龙（3000 攻）。
+
+圣甲虫群变成里侧守备表示再反转召唤，破坏青眼白龙；召唤血腥魔兽人，两只直接攻击：2400。 -/
+
+def puzzle207 (lp : Nat) : State :=
+  State.setup { monsters := [swarmOfScarabs.toMonster], hand := [vorseRaider] }
+    { lp, monsters := [blueEyesWhiteDragon.toMonster] }
+
+/-- 变成里侧守备表示，反转召唤破坏青眼白龙，召唤血腥魔兽人，两只直接攻击 -/
+theorem puzzle207_line :
+    (puzzle207 2400).isLethal [.ignite 0 [] none, .pass, .pass, .changePosition 0,
+      .trigger 0 (some (.monster .opp 0)), .pass, .pass, .summon 0 [], .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle207_wins : (puzzle207 2400).Wins := by decide +kernel
+
+theorem puzzle207_lp2401 : ¬ (puzzle207 2401).Wins := by decide +kernel
+
+/-! ## 残局 208：蝗虫的军势
+
+自己场上有上一回合召唤的蝗虫的军势（3 星，1000 攻 / 500 守。1 回合 1 次可以变回里侧守备表示。这张卡反转召唤成功时，
+破坏对方场上 1 张魔法·陷阱卡）和血腥魔兽人（1900 攻）。对手盖着神圣防护罩 -反射镜力-。
+
+直接进入战斗阶段的话，反射镜力把两只都破坏。蝗虫的军势变成里侧守备表示再反转召唤，破坏反射镜力，两只直接攻击：2900。 -/
+
+def puzzle208 (lp : Nat) : State :=
+  State.setup { monsters := [swarmOfLocusts.toMonster, vorseRaider.toMonster] }
+    { lp, spellTraps := [mirrorForce.toSet] }
+
+/-- 变成里侧守备表示，反转召唤破坏反射镜力，两只直接攻击 -/
+theorem puzzle208_line :
+    (puzzle208 2900).isLethal [.ignite 0 [] none, .pass, .pass, .changePosition 0,
+      .trigger 0 (some (.spellTrap .opp 0)), .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass,
+      .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle208_wins : (puzzle208 2900).Wins := by decide +kernel
+
+theorem puzzle208_lp2901 : ¬ (puzzle208 2901).Wins := by decide +kernel
+
+/-- 直接进入战斗阶段就赢不了 -/
+theorem puzzle208_battle_first : (puzzle208 1).hasWinAfter [.toBattle, .pass, .pass] = false := by decide +kernel
+
+/-- 死亡骆驼反转召唤成功时抽 1 张；石像迎击炮只有变成里侧守备表示的效果，反转召唤之后不能再发动；
+里侧表示的怪兽不能发动 -/
+theorem puzzle208_rules :
+    ((State.setup { monsters := [desLacooda.toMonster], deck := [ookazi, ookazi] } {}).run
+      [.ignite 0 [] none, .pass, .pass, .changePosition 0, .trigger 0 none, .pass, .pass]).map
+      (fun s => (s.me.hand.map (·.name), s.me.deck.length)) = some (["昼夜的大火灾"], 1) ∧
+    ((State.setup { monsters := [moaiInterceptorCannons.toMonster] } {}).run
+      [.ignite 0 [] none, .pass, .pass, .changePosition 0]).map
+      (fun s => (s.me.monsters.map fun m => (m.pos, m.onceUsed), s.pending.length)) = some ([(.attack, true)], 0) ∧
+    ((State.setup { monsters := [moaiInterceptorCannons.toMonster] } {}).run
+      [.ignite 0 [] none, .pass, .pass, .changePosition 0, .pass, .pass, .ignite 0 [] none]).isSome = false ∧
+    ((State.setup { monsters := [moaiInterceptorCannons.toMonster .faceDown] } {}).run [.ignite 0 [] none]).isSome =
+      false := by
   decide
 
 end YuGiOh.Puzzles

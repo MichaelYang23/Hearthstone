@@ -1910,6 +1910,28 @@ MONSTER_TRIGGER_TEMPLATES += [
     (SUMMONED + r"Target 1 face-up monster on the field; change its battle position\.",
      lambda m: trig(summoned(m), ".repos true true { atk := true, dfn := true }")),
 ]
+# "If this card is Flip Summoned: ..." (`TrigWhen.flipSummoned`): EFFECT_TYPE_SINGLE+EFFECT_TYPE_TRIGGER_F on
+# EVENT_FLIP_SUMMON_SUCCESS, mandatory and only on a Flip Summon (not when the card is flipped by an attack or an
+# effect). Des Lacooda (draw), Stealth Bird (1000 damage), Swarm of Scarabs and Medusa Worm (a monster your opponent
+# controls), Swarm of Locusts (a Spell/Trap your opponent controls); all of them with the self-set ignition effect
+# (SELF_SET). The scripts activate the destroying ones with no target too (`chk==0` returns true); the model needs one.
+FLIP_SUMMONED = r"(?:When|If) this card is Flip Summoned(?::|,) "
+MONSTER_TRIGGER_TEMPLATES += [
+    (FLIP_SUMMONED + r"Draw (\d+) cards?\.", lambda m: trig(".flipSummoned", f".draw {m[1]}")),
+    (FLIP_SUMMONED + r"Inflict (\d+) damage to your opponent\.", lambda m: trig(".flipSummoned", f".damage {m[1]} 0")),
+    (FLIP_SUMMONED + r"Target 1 monster your opponent controls; destroy (?:it|that target)\.",
+     lambda m: trig(".flipSummoned", ".destroyMonster { side := some .opp, faceDown := true }")),
+    (FLIP_SUMMONED + r"Target 1 (Spell/Trap)(?: Card)? (your opponent controls); destroy (?:it|that target)\.",
+     lambda m: trig(".flipSummoned", destroy_target(None, m[1], m[2], trigger=True))),
+]
+# "Once per turn: You can change this card to face-down Defense Position." (`TrigEffect.turnSet`): the scripts'
+# EFFECT_TYPE_IGNITION whose target registers a flag that turning face-down does not clear
+# (`RESETS_STANDARD-RESET_TURN_SET`, `MonsterSpec.keepsOnce`), resolved if the card is still face-up. Alone (Moai
+# Interceptor Cannons) or before one trigger that does not fire on a flip (`MonsterSpec.canTurnSet`; Mahjong Munia
+# Maidens, Geargiarmor and Ghostrick Jiangshi are left out, see YuGiOh/TurnBound.lean).
+SELF_SET = (r"Once per turn(?::|,) (?:during your Main Phase(?::|,) )?[Yy]ou can (?:change|flip) this card (?:to|into) "
+            r"face-down Defense Position\.")
+ON_FLIP = (".flip", "(.summoned true)", "(.spSummoned true true)")
 # Effect Monsters whose whole text is one ignition effect (`IgnAbility`). An ignition effect with no
 # cost must be "Once per turn" (soft: per monster) or "You can only use this effect of ... once per turn"
 # (hard, per card name: `nameOnce`, see `hard_once`). At most 2 monsters can be Tributed.
@@ -2101,7 +2123,7 @@ TRIG_WHEN_ZH = {
     "(.spSummoned true true)": "召唤·反转召唤·特殊召唤成功时",
     "(.discarded false false)": "被丢弃去墓地时", "(.discarded true false)": "被效果丢弃去墓地时",
     "(.discarded true true)": "被对方的效果从手卡丢弃去墓地时",
-    ".battleStart": "攻击怪兽的伤害步骤开始时",
+    ".battleStart": "攻击怪兽的伤害步骤开始时", ".flipSummoned": "反转召唤成功时",
 }
 # The `TrigCond.foe` of a battle-start trigger, in Chinese
 FOE_ZH = {"(.foe [.faceDown] { faceDown := true })": "攻击对象是里侧守备表示的怪兽",
@@ -2606,6 +2628,14 @@ def classify_monster(c: dict) -> tuple[list[str], tuple[str, str] | None, dict |
             if t.pop("tribute", False) and c["level"] < 5:
                 return None
             return [], None, dict(t, once=hard), None, None
+        # The self-set ignition effect, alone or before a trigger (SELF_SET).
+        ss = re.match(SELF_SET + r"\s*", text)
+        if ss and not hard:
+            rest = text[ss.end():]
+            t = match_template(MONSTER_TRIGGER_TEMPLATES, rest) if rest else None
+            if rest and (not t or t.get("tribute") or t["when"] in ON_FLIP):
+                return None
+            return [], None, t, ign(".trig .turnSet", once=True), None
         # Keyword sentences before a battle-damage trigger: Airknight Parshath (piercing), Wattcobra (direct attack).
         # Not with "can attack twice": the model lets the trigger fire once per turn (`Monster.dealt`).
         sents = sentences(text)
@@ -3163,7 +3193,7 @@ def ability_doc(c: dict, r: tuple) -> str:
     if ht:
         return " · 手坑" if ht[0] != ".main" else " · 从手卡发动的起动效果" + ("（1 回合 1 次）" if ht[2] else "")
     if tr:
-        return " · 诱发效果（" + trig_when_zh(tr) + "）"
+        return " · 诱发效果（" + trig_when_zh(tr) + "）" + (" · 起动效果" if ig else "")
     if ig:
         return " · 起动效果"
     if qk:
@@ -3202,10 +3232,11 @@ def render_lean(header: dict, monsters: list, extras: list, spells: list, traps:
         f"* 手坑（效果是从手卡丢弃发动的一个诱发即时效果）：{hand} 张；",
         f"* 效果是一个从手卡发动的起动效果（把这张卡从手卡丢弃或者送去墓地，在自己的主要阶段发动；`Trigger.main`）"
         f"的效果怪兽：{hand_igns} 张（守墓的司令官、电虫……）；",
-        f"* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：{trigs} 张（反转效果、召唤成功时、"
+        f"* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：{trigs} 张（反转效果、召唤成功时、反转召唤成功时、"
         "被战斗破坏时、从场上送去墓地时、战斗破坏对方怪兽时、被丢弃去墓地时、伤害步骤开始时）；",
         f"* 效果是一个起动效果（`IgnAbility`）的效果怪兽：{igns} 张（解放怪兽给与伤害、解放自己破坏卡、"
-        "从手卡特殊召唤指定的怪兽……）；",
+        "从手卡特殊召唤指定的怪兽……；「1 回合 1 次：可以把这张卡变成里侧守备表示」的还可以再有一个反转召唤成功时的"
+        "诱发效果，两边都算）；",
         f"* 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：{quicks} 张（零点守卫士、陷阱处理班 A组、"
         "魔力吸收球体、雷魔神-桑迦、死灵骑士……）；",
         f"* 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：{len(extras)} 张，要求英文效果文本的第一行"

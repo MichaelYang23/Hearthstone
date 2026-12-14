@@ -5,4 +5,5 @@ import YuGiOh.TurnBound
 import YuGiOh.Theorems
 import YuGiOh.Zones
 import YuGiOh.RealCards
+import YuGiOh.PuzzlesHeavy
 import YuGiOh.Puzzles
