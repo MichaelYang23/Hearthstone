@@ -470,8 +470,10 @@ inductive Trigger where
   | free
   /-- 对方怪兽宣言攻击时（`direct`：只限直接攻击）。神圣防护罩、速攻稻草人 -/
   | attack (direct : Bool)
-  /-- 对方通常召唤、反转召唤攻击力 `minAtk` 以上的怪兽时。落穴 -/
-  | summon (minAtk : Nat)
+  /-- 对方通常召唤、反转召唤（`special` 为真时还有规则上的特殊召唤：同调、超量、连接、灵摆召唤，召唤规则的特殊召唤）
+  怪兽成功时（`anyone` 为真时哪一方召唤的都可以）。`minAtk` 不是 0 的话，召唤的怪兽里要有一只还表侧表示在场上、
+  攻击力 `minAtk` 以上。落穴、奈落的落穴、激流葬、伏兵 -/
+  | summon (minAtk : Nat) (special : Bool := false) (anyone : Bool := false)
   /-- 对方怪兽攻击的伤害计算时。栗子球 -/
   | damageCalc
   /-- 陷阱卡发动时。盗贼的七道具 -/
@@ -678,8 +680,9 @@ inductive Effect where
   /-- 以攻击的怪兽为对象，攻击无效（`endBattle` 为真时之后结束战斗阶段），再按 `reward` 附加效果。
   攻击无力化、速攻稻草人、魔法筒 -/
   | negateAttack (endBattle : Bool) (reward : Reward)
-  /-- 以召唤的那只怪兽为对象，破坏。落穴 -/
-  | destroySummoned
+  /-- 以召唤的怪兽（灵摆召唤的话是召唤的全部怪兽）为对象，其中结算时还表侧表示在场上、攻击力 `minAtk` 以上的破坏
+  （`banish` 为真时破坏之后除外）。发动时其中要有一只满足条件。落穴、奈落的落穴 -/
+  | destroySummoned (minAtk : Nat := 0) (banish : Bool := false)
   /-- 这回合对方不能宣言攻击。威吓之咆哮 -/
   | noAttacks
   /-- 这回合自己不受战斗伤害，自己的怪兽不会被战斗破坏。和睦的使者 -/

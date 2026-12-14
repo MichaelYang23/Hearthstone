@@ -320,6 +320,13 @@ import YuGiOh.TurnBound
   也只交换一次（`LPFx.swap_twice`）；生命转换双方都变成 3000（`LPFx.both_spec`）；英豪礼物在对方已经是 8000 时什么都
   不做（`LPFx.reset_spec`）；伤停补时变成比对方少 1000，已经是的话不能发动（`LPFx.trail_spec`）；对活路的希望每相差
   2000 抽 1 张，支付了代价之后再看卡组够不够（`LPFx.drawGap_spec`）。都不会让预算增加（`Effect.lp_safe`）。
+* **召唤成功时发动的陷阱**（落穴、奈落的落穴、激流葬、伏兵）：只在召唤成功的响应窗口里，只有对方（激流葬哪一方都可以），
+  攻击力有要求的话召唤的怪兽里要有还表侧表示在场上、攻击力够的（`State.triggerOk_summon`、`State.triggerOk_summon_any`）。
+  通常召唤、反转召唤的窗口里看的是那 1 只（`State.summonedNow_summoned`）；规则上的特殊召唤的窗口里是这次召唤的全部怪兽，
+  落穴、伏兵不能响应（`State.summonedNow_special`、`State.triggerOk_summon_special`）。奈落的落穴以召唤的怪兽全部为对象
+  （`State.refFor_destroySummoned`），结算时只破坏其中还表侧表示、攻击力还够的，变成里侧表示了的、攻击力下降了的留在场上，
+  发动的一方的怪兽不变（`State.resolve_destroySummoned`、`State.destroySummoned_keeps`）；不让预算增加
+  （`Effect.destroySummoned_safe`）。
 -/
 
 namespace YuGiOh
@@ -9130,5 +9137,74 @@ theorem LPFx.drawGap_spec (per a b : Nat) :
 
 /-- 看双方基本分的效果不会让局面「变大」（`Effect.safe`）：只改变基本分、从卡组抽卡 -/
 theorem Effect.lp_safe (k : LPFx) : (Effect.lp k).safe = true := rfl
+
+/-! ## 召唤成功时发动的陷阱（落穴、奈落的落穴、激流葬、伏兵） -/
+
+/-- **召唤成功时的时点**（`Trigger.summon`）：召唤成功的响应窗口里（`special` 为假时只限通常召唤、反转召唤），
+只有对方（`anyone` 为真时哪一方都可以）能发动；`minAtk` 不是 0 的话，召唤的怪兽里要有还表侧表示在场上、
+攻击力 `minAtk` 以上的（落穴、奈落的落穴的 `target` 在 `chk==0` 时的检查） -/
+theorem State.triggerOk_summon (s : State) (who : Side) (k : Nat) (sp any : Bool) :
+    s.triggerOk who (.summon k sp any) = true ↔
+      (any = true ∨ who = .opp) ∧ ∃ ms, s.summonedNow sp = some ms ∧ (k = 0 ∨ s.summonedAtk ms k = true) := by
+  simp only [State.triggerOk]
+  cases h : s.summonedNow sp <;> simp
+
+/-- 通常召唤、反转召唤成功的窗口里，召唤的怪兽是那个编号的 1 只（还在场上的话） -/
+theorem State.summonedNow_summoned {s : State} {id : Nat} {flip : Bool} (h : s.window = some (.summoned id flip))
+    (sp : Bool) : s.summonedNow sp = some (s.me.monsters.filter (·.id == id)) := by
+  simp [State.summonedNow, h]
+
+/-- 规则上的特殊召唤（同调、超量、连接、灵摆召唤，召唤规则的特殊召唤）成功的窗口里：`special` 为假的时点
+（落穴、伏兵）看不到召唤的怪兽，为真的（奈落的落穴、激流葬）看到的是这次召唤的全部怪兽（编号从窗口记的第一只起） -/
+theorem State.summonedNow_special {s : State} {id : Nat} (h : s.window = some (.special id)) :
+    s.summonedNow false = none ∧ s.summonedNow true = some (s.me.monsters.filter (id ≤ ·.id)) := by
+  simp [State.summonedNow, h]
+
+/-- 落穴、伏兵不能响应规则上的特殊召唤 -/
+theorem State.triggerOk_summon_special {s : State} {id : Nat} (h : s.window = some (.special id)) (who : Side)
+    (k : Nat) (any : Bool) : s.triggerOk who (.summon k false any) = false := by
+  simp [State.triggerOk, State.summonedNow, h]
+
+/-- **激流葬**：任何召唤成功的窗口里，哪一方都能发动（召唤的怪兽已经不在场上也可以；场上要有怪兽是另一个条件，
+见 `State.refFor` 的 `.destroyMonsters`） -/
+theorem State.triggerOk_summon_any (s : State) (who : Side) (h : (s.summonedNow true).isSome = true) :
+    s.triggerOk who (.summon 0 true true) = true := by
+  rw [State.triggerOk_summon]
+  obtain ⟨ms, hm⟩ := Option.isSome_iff_exists.1 h
+  exact ⟨.inl rfl, ms, hm, .inl rfl⟩
+
+/-- **奈落的落穴、落穴的对象**：召唤的怪兽全部（ygopro 的 `Duel.SetTargetCard(eg)`），其中要有表侧表示、
+攻击力 `k` 以上的才能发动 -/
+theorem State.refFor_destroySummoned (s : State) (who : Side) (k : Nat) (b : Bool) :
+    s.refFor who (.destroySummoned k b) none =
+      match s.summonedNow true with
+      | some ms => if s.summonedAtk ms k then some (some (.cards (ms.map (·.id)))) else none
+      | none => none := by
+  cases h : s.summonedNow true <;> simp [State.refFor, h]
+
+/-- **奈落的落穴、落穴的结算**：对方场上的怪兽里，作为对象、结算时还表侧表示而且攻击力 `k` 以上的破坏
+（`b`：然后除外），别的都留在场上；发动的一方的怪兽不变 -/
+theorem State.resolve_destroySummoned (s : State) (who : Side) (k : Nat) (b : Bool) (ids : List Nat) :
+    ((s.resolve who (.destroySummoned k b) (some (.cards ids))).player who.other).monsters =
+        (s.player who.other).monsters.filter
+          (fun m => !(ids.contains m.id && m.faceUp && decide (k ≤ s.atkOf who.other m))) ∧
+      ((s.resolve who (.destroySummoned k b) (some (.cards ids))).player who).monsters = (s.player who).monsters := by
+  simp only [State.resolve, State.removeMonsters_monsters]
+  cases who <;> simp [Side.other]
+
+/-- 结算时再看一次（ygopro 落穴的结算是 `tc:IsFaceup() and tc:IsRelateToEffect(e) and tc:GetAttack()>=1000`）：
+连锁月之书变成里侧表示了的、攻击力不到 `k` 了的怪兽不会被破坏 -/
+theorem State.destroySummoned_keeps {s : State} {who : Side} {k : Nat} {b : Bool} {ids : List Nat} {m : Monster}
+    (hm : m ∈ (s.player who.other).monsters) (h : m.faceUp = false ∨ s.atkOf who.other m < k) :
+    m ∈ ((s.resolve who (.destroySummoned k b) (some (.cards ids))).player who.other).monsters := by
+  rw [(State.resolve_destroySummoned s who k b ids).1, List.mem_filter]
+  refine ⟨hm, ?_⟩
+  rcases h with h | h
+  · simp [h]
+  · simp [Nat.not_le.2 h]
+
+/-- 破坏召唤的怪兽的效果不会让局面「变大」，也不用在发动时选对象（对象就是召唤的怪兽） -/
+theorem Effect.destroySummoned_safe (k : Nat) (b : Bool) :
+    (Effect.destroySummoned k b).safe = true ∧ (Effect.destroySummoned k b).targeted = false := ⟨rfl, rfl⟩
 
 end YuGiOh

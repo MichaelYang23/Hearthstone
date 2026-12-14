@@ -2,7 +2,7 @@
 
 **由 `scripts/import_yugioh.py generate` 生成，请不要手动修改。**
 
-数据日期 2026-12-05。`YuGiOh/RealCards.lean` 收录了 1331 张卡，占全部 14470 张卡（同一张卡的不同密码算一张）的 9.2%。只收录模型能**精确**表示的卡：判断标准是英文效果文本，而不是人工挑选。
+数据日期 2026-12-05。`YuGiOh/RealCards.lean` 收录了 1334 张卡，占全部 14470 张卡（同一张卡的不同密码算一张）的 9.2%。只收录模型能**精确**表示的卡：判断标准是英文效果文本，而不是人工挑选。
 
 ## 收录的卡
 
@@ -13,7 +13,7 @@
 | 效果怪兽 | 276 | 6353 | 效果文本的每一句都是贯穿 / 直接攻击 / 两次攻击 / 按张数上升攻击力 / 给场上的怪兽加减攻击力 / 不会被战斗破坏 / 不受战斗伤害 / 召唤规则的特殊召唤的固定写法，或者整段符合一个手坑、从手卡发动的起动效果、诱发效果、起动效果、诱发即时效果的模板（也可以是贯穿 / 直接攻击加上一个诱发效果） |
 | 额外卡组的怪兽 | 76 | 2224 | 不含灵摆怪兽；第一行的素材符合一个模板（融合：卡名、系列、种族、属性、攻击力 / 守备力的上限、通常怪兽；同调：1 只调整 + 1 只（以上）调整以外的怪兽；超量：同样等级的怪兽 n 只（以上）；连接：怪兽 n 只（以上）），其余的部分和效果怪兽的条件一样 |
 | 魔法卡 | 191 | 2921 | 通常、速攻、永续、装备、场地、仪式魔法：效果文本整段符合一个模板（仪式魔法：仪式召唤收录了的仪式怪兽，或者某个属性的任意仪式怪兽） |
-| 陷阱卡 | 82 | 2105 | 通常、反击、永续陷阱：效果文本整段符合一个模板 |
+| 陷阱卡 | 85 | 2105 | 通常、反击、永续陷阱：效果文本整段符合一个模板 |
 
 ### 仪式怪兽
 
@@ -639,6 +639,7 @@
 | 弩弓部队 | Ballista Squad | 通常陷阱 | 没有条件 | `.destroyCard { side := some .opp }` | `.tribute 1 { faceDown := true }` |  |  |  |  |
 | 竹头木屑 | Bamboo Scrap | 通常陷阱 | 没有条件 | `.tokens { name := "植物衍生物", level := 1, atk := 800, dfn := 500, race := .plant, attr := .earth } 2 true` | `.tribute 1 { races := [.plant], faceDown := true }` |  |  |  |  |
 | 升天之黑角笛 | Black Horn of Heaven | 反击陷阱 | 对方只把 1 只怪兽特殊召唤之际 | `.negateSummon {} .destroy` |  |  |  |  |  |
+| 奈落的落穴 | Bottomless Trap Hole | 通常陷阱 | 对方召唤、反转召唤、特殊召唤攻击力 1500 以上的怪兽时 | `.destroySummoned 1500 true` |  |  |  |  |  |
 | 活死人的呼声 | Call of the Haunted | 永续陷阱 | 没有条件 | `.reborn true` |  |  |  |  |  |
 | 公墓炸弹 | Cemetary Bomb | 通常陷阱 | 没有条件 | `.tally 100 { oppGrave := true }` |  |  |  |  |  |
 | 混沌落穴 | Chaos Trap Hole | 反击陷阱 | 自己或对方把怪兽通常召唤、反转召唤、特殊召唤之际 | `.negateSummon { attrs := [.light, .dark] } .banish` | `.payLP 2000` |  |  |  |  |
@@ -662,6 +663,7 @@
 | 崩界的守护龙 | Guardragon Cataclysm | 通常陷阱 | 没有条件 | `.destroyCards [{}, {}]` | `.tribute 1 { races := [.dragon], faceDown := true }` |  | 是 |  |  |
 | 沙尘之大风暴 | Heavy Storm Duster | 通常陷阱 | 没有条件 | `.destroyCards [{ monsters := false }, { monsters := false }] true` |  |  |  |  | 不能进行战斗阶段 |
 | 英豪礼物 | Heroic Gift | 通常陷阱 | 没有条件 | `.lp (.reset 8000 2)` |  |  | 是 | 对方基本分在 2000 以下 |  |
+| 伏兵 | Hidden Soldiers | 通常陷阱 | 对方通常召唤、反转召唤怪兽时 | `.summonCard .hand { attrs := [.dark], maxLevel := 4 } none` |  |  |  |  |  |
 | 对活路的希望 | Hope for Escape | 通常陷阱 | 没有条件 | `.lp (.drawGap 2000)` | `.payLP 1000` |  |  | 对方基本分比自己多 1000 以上 |  |
 | 升天之角笛 | Horn of Heaven | 反击陷阱 | 自己或对方把怪兽通常召唤、反转召唤、特殊召唤之际 | `.negateSummon {} .destroy` | `.tribute 1 { faceDown := true }` |  |  |  |  |
 | 神鸟攻击 | Icarus Attack | 通常陷阱 | 没有条件 | `.destroyCards [{}, {}]` | `.tribute 1 { races := [.wingedBeast], faceDown := true }` |  |  |  |  |
@@ -708,7 +710,8 @@
 | 星尘的残光 | Stardust Flash | 通常陷阱 | 没有条件 | `.reborn true { series := some "Stardust" }` |  |  |  |  |  |
 | 强欲的赠物 | The Gift of Greed | 通常陷阱 | 没有条件 | `.draws 0 2 0` |  |  |  |  |  |
 | 威吓之咆哮 | Threatening Roar | 通常陷阱 | 没有条件 | `.noAttacks` |  |  |  |  |  |
-| 落穴 | Trap Hole | 通常陷阱 | 对方通常召唤、反转召唤攻击力 1000 以上的怪兽时 | `.destroySummoned` |  |  |  |  |  |
+| 激流葬 | Torrential Tribute | 通常陷阱 | 自己或对方召唤、反转召唤、特殊召唤怪兽时 | `.destroyMonsters true true` |  |  |  |  |  |
+| 落穴 | Trap Hole | 通常陷阱 | 对方通常召唤、反转召唤攻击力 1000 以上的怪兽时 | `.destroySummoned 1000` |  |  |  |  |  |
 | 毒蝎的陷阱 | Trap of the Poisonous Scorpion | 通常陷阱 | 对方怪兽宣言直接攻击时 | `.removeAttacker false 300` |  |  |  |  |  |
 | 光之放逐 | Vanquishing Light | 反击陷阱 | 自己或对方把怪兽通常召唤、反转召唤、特殊召唤之际 | `.negateSummon {} .destroy` | `.tribute 1 { series := some "Lightsworn", faceDown := true }` |  |  |  |  |
 | 和睦的使者 | Waboku | 通常陷阱 | 没有条件 | `.waboku` |  |  |  |  |  |
@@ -724,7 +727,7 @@
 
 | 缺少的机制 | 涉及的卡 |
 |---|---|
-| 其他通常魔法、速攻魔法、通常陷阱、反击陷阱的效果（召唤无效的其他写法、回到手卡、表示形式变更的其他写法、其他代价……） | 3004 张 |
+| 其他通常魔法、速攻魔法、通常陷阱、反击陷阱的效果（召唤无效的其他写法、回到手卡、表示形式变更的其他写法、其他代价……） | 3001 张 |
 | 留在场上的卡的其他持续效果（永续、装备、场地魔法，永续陷阱） | 1684 张 |
 | 额外卡组的怪兽的其他素材写法（「卡名不同的怪兽」「包含……的怪兽」「效果怪兽」……）、其他效果（召唤条件、取除超量素材之后的其他效果、看连接标记的效果……） | 2148 张 |
 | 有效果的仪式怪兽，其他仪式魔法（别的写法、仪式召唤收录不了的怪兽、解放墓地的怪兽……） | 211 张 |

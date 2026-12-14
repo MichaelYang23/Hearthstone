@@ -18,7 +18,7 @@ import YuGiOh.Basic
 * 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：8 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
 * 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：76 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
 * 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：191 张（通常、速攻、永续、装备、场地、仪式魔法）；
-* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：82 张（通常、反击、永续陷阱）。
+* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：85 张（通常、反击、永续陷阱）。
 
 手坑、诱发效果、起动效果、诱发即时效果、魔法和陷阱要求英文效果文本**整段**符合一个模板（比如「Draw 2 cards.」）。
 每张卡的标识符由英文名转成驼峰式，`name` 字段是中文名。完整的统计见 `data/yugioh/COVERAGE.md`。
@@ -7375,6 +7375,14 @@ When your opponent would Special Summon exactly 1 monster: Negate the Special Su
 def blackHornOfHeaven : Card :=
   { name := "升天之黑角笛", kind := .trap .counter (.summoning { normal := false, flip := false, opp := true, single := true }) (.negateSummon {} .destroy) }
 
+/-- 奈落的落穴（Bottomless Trap Hole）· 通常陷阱 · 密码 29401950
+
+①：对方把攻击力1500以上的怪兽召唤·反转召唤·特殊召唤时才能发动。那些攻击力1500以上的怪兽破坏并除外。
+
+When your opponent Summons a monster(s) with 1500 or more ATK: Destroy that monster(s) with 1500 or more ATK, and if you do, banish it. -/
+def bottomlessTrapHole : Card :=
+  { name := "奈落的落穴", kind := .trap .normal (.summon 1500 true) (.destroySummoned 1500 true), series := ["Trap Hole"] }
+
 /-- 活死人的呼声（Call of the Haunted）· 永续陷阱 · 密码 97077563
 
 ①：以自己墓地1只怪兽为对象才能把这张卡发动。那只怪兽攻击表示特殊召唤。这张卡从场上离开时那只怪兽破坏。那只怪兽破坏时这张卡破坏。
@@ -7560,6 +7568,14 @@ def heavyStormDuster : Card :=
 If your opponent's Life Points are 2000 or less: Make their Life Points 8000, and if you do, draw 2 cards. You can only activate 1 "Heroic Gift" per turn. -/
 def heroicGift : Card :=
   { name := "英豪礼物", kind := .trap .normal .free (.lp (.reset 8000 2)), series := ["Heroic"], once := true, ifLP := some (.oppAtMost 2000) }
+
+/-- 伏兵（Hidden Soldiers）· 通常陷阱 · 密码 2047519
+
+对方把怪兽召唤·反转召唤时才能发动。从手卡把1只4星以下的暗属性怪兽特殊召唤。
+
+When your opponent Normal or Flip Summons a monster: Special Summon 1 Level 4 or lower DARK monster from your hand. -/
+def hiddenSoldiers : Card :=
+  { name := "伏兵", kind := .trap .normal (.summon 0) (.summonCard .hand { attrs := [.dark], maxLevel := 4 } none) }
 
 /-- 对活路的希望（Hope for Escape）· 通常陷阱 · 密码 80036543
 
@@ -7941,13 +7957,21 @@ Your opponent cannot declare an attack this turn. -/
 def threateningRoar : Card :=
   { name := "威吓之咆哮", kind := .trap .normal .free .noAttacks }
 
+/-- 激流葬（Torrential Tribute）· 通常陷阱 · 密码 53582587
+
+①：怪兽召唤·反转召唤·特殊召唤时才能发动。场上的怪兽全部破坏。
+
+When a monster(s) is Summoned: Destroy all monsters on the field. -/
+def torrentialTribute : Card :=
+  { name := "激流葬", kind := .trap .normal (.summon 0 true true) (.destroyMonsters true true) }
+
 /-- 落穴（Trap Hole）· 通常陷阱 · 密码 4206964
 
 ①：对方对攻击力1000以上的怪兽的召唤·反转召唤成功时，以那1只怪兽为对象才能发动。那只攻击力1000以上的怪兽破坏。
 
 When your opponent Normal or Flip Summons a monster with 1000 or more ATK: Target that monster; destroy that target. -/
 def trapHole : Card :=
-  { name := "落穴", kind := .trap .normal (.summon 1000) .destroySummoned, series := ["Trap Hole"] }
+  { name := "落穴", kind := .trap .normal (.summon 1000) (.destroySummoned 1000), series := ["Trap Hole"] }
 
 /-- 毒蝎的陷阱（Trap of the Poisonous Scorpion）· 通常陷阱 · 密码 212652
 
@@ -9278,6 +9302,7 @@ def traps : List Card := [
   ballistaSquad,
   bambooScrap,
   blackHornOfHeaven,
+  bottomlessTrapHole,
   callOfTheHaunted,
   cemetaryBomb,
   chaosTrapHole,
@@ -9301,6 +9326,7 @@ def traps : List Card := [
   guardragonCataclysm,
   heavyStormDuster,
   heroicGift,
+  hiddenSoldiers,
   hopeForEscape,
   hornOfHeaven,
   icarusAttack,
@@ -9347,6 +9373,7 @@ def traps : List Card := [
   stardustFlash,
   theGiftOfGreed,
   threateningRoar,
+  torrentialTribute,
   trapHole,
   trapOfThePoisonousScorpion,
   vanquishingLight,

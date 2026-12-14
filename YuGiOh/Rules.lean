@@ -907,7 +907,10 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
         | .heal => s.modifyPlayer who (·.heal atk)
       else s
     | none => s
-  | .destroySummoned, some (.monster id) => s.removeMonsters foe (·.id == id)
+  | .destroySummoned k banish, some (.cards ids) =>
+    -- 落穴、奈落的落穴结算时再看一次：还表侧表示、攻击力还够（落穴的结算是
+    -- `tc:IsFaceup() and tc:IsRelateToEffect(e) and tc:GetAttack()>=1000`）
+    s.removeMonsters foe (fun m => ids.contains m.id && m.faceUp && decide (k ≤ s.atkOf foe m)) banish
   | .destroyFoe pos f, some (.monster id) =>
     -- 结算时还在对方场上（ygopro 的 `IsRelateToBattle`）、表示形式和条件还满足的话破坏
     s.removeMonsters foe fun m => m.id == id && pos.contains m.pos && f.matches who foe m
@@ -1734,6 +1737,19 @@ def NegAlt.ok (a : NegAlt) (l : Link) : Bool :=
   | .monster => l.card.isNone
   | .summons => l.effect.spSummons
 
+/-- 召唤成功的响应窗口里（`special` 为真时也算规则上的特殊召唤的窗口），刚召唤成功、还在场上的怪兽；
+不是这样的窗口的话是 `none`。召唤的总是回合玩家（`State.me`）。规则上的特殊召唤的窗口记着第一只的编号，
+灵摆召唤的其他几只的编号接着它；窗口里只组连锁、还没有结算，没有别的怪兽出场 -/
+def State.summonedNow (s : State) (special : Bool) : Option (List Monster) :=
+  match s.window with
+  | some (.summoned id _) => some (s.me.monsters.filter (·.id == id))
+  | some (.special id) => if special then some (s.me.monsters.filter (id ≤ ·.id)) else none
+  | _ => none
+
+/-- 召唤的怪兽里有表侧表示、攻击力 `minAtk` 以上的吗（`State.summonedNow`） -/
+def State.summonedAtk (s : State) (ms : List Monster) (minAtk : Nat) : Bool :=
+  ms.any fun m => m.faceUp && decide (minAtk ≤ s.atkOf .mine m)
+
 /-- `who` 现在满足 `tr` 这个时点吗 -/
 def State.triggerOk (s : State) (who : Side) : Trigger → Bool
   | .free => s.window != some .damageCalc && s.window != some (.trigger true) && !s.summoning
@@ -1742,14 +1758,13 @@ def State.triggerOk (s : State) (who : Side) : Trigger → Bool
       match s.battle with
       | some b => !direct || b.target.isNone
       | none => false
-  | .summon minAtk =>
-    who == .opp &&
-      match s.window with
-      | some (.summoned id _) =>
-        match s.me.monster? id with
-        | some m => m.faceUp && decide (minAtk ≤ s.atkOf .mine m)
-        | none => false
-      | _ => false
+  | .summon minAtk special anyone =>
+    -- ygopro：落穴、奈落的落穴的 `target` 在 `chk==0` 时要求召唤的怪兽表侧表示、攻击力够；
+    -- 激流葬、伏兵只要有召唤成功这件事（激流葬要场上有怪兽，伏兵要手卡有能特殊召唤的怪兽：`State.refFor`）
+    (anyone || who == .opp) &&
+      match s.summonedNow special with
+      | some ms => minAtk == 0 || s.summonedAtk ms minAtk
+      | none => false
   | .damageCalc => s.window == some .damageCalc && who == .opp
   | .trapActivated =>
     match s.chain with
@@ -1918,10 +1933,11 @@ def State.refFor (s : State) (who : Side) : Effect → Option Target → Option 
     if (s.player who.other).monsters.any (fun m => (m.pos == .attack) == attackPos) then some none else none
   | .removeAttacker _ _, none => s.attackerRef who
   | .negateAttack _ _, none => s.attackerRef who
-  | .destroySummoned, none =>
-    match s.window with
-    | some (.summoned id _) => some (some (.monster id))
-    | _ => none
+  -- 奈落的落穴：`Duel.SetTargetCard(eg)`，召唤的怪兽全部作为对象
+  | .destroySummoned k _, none =>
+    match s.summonedNow true with
+    | some ms => if s.summonedAtk ms k then some (some (.cards (ms.map (·.id)))) else none
+    | none => none
   | .noAttacks, none => some none
   | .waboku, none => some none
   | .noBattleDamage, none => if s.takesBattleDamage who then some none else none

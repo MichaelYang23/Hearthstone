@@ -557,8 +557,16 @@ TRAP_TEMPLATES = [
      r"that target's ATK\.", lambda m: ("(.attack false)", ".negateAttack false .heal")),
     (r"When an opponent's monster declares a direct attack: Destroy it, then inflict (\d+) damage to "
      r"your opponent\.", lambda m: ("(.attack true)", f".removeAttacker false {m[1]}")),
+    # Trap Hole checks again at resolution that the monster is face-up with enough ATK (`Effect.destroySummoned`)
     (r"When your opponent Normal or Flip Summons a monster with (\d+) or more ATK: Target that "
-     r"monster; destroy that target\.", lambda m: (f"(.summon {m[1]})", ".destroySummoned")),
+     r"monster; destroy that target\.", lambda m: (f"(.summon {m[1]})", f".destroySummoned {m[1]}")),
+    # Bottomless Trap Hole also answers Synchro, Xyz, Link, Pendulum Summons and summon procedures, and targets all the
+    # Summoned monsters (`Duel.SetTargetCard(eg)`); it destroys those still face-up with enough ATK, then banishes them
+    (r"When your opponent Summons a monster\(s\) with (\d+) or more ATK: Destroy that monster\(s\) with \1 or "
+     r"more ATK, and if you do, banish it\.", lambda m: (f"(.summon {m[1]} true)", f".destroySummoned {m[1]} true")),
+    # Torrential Tribute: either player's Summons, destroys every monster on the field
+    (r"When a monster\(s\) is Summoned: Destroy all monsters on the field\.",
+     lambda m: ("(.summon 0 true true)", ".destroyMonsters true true")),
     (r"Your opponent cannot declare an attack this turn\.", lambda m: (".free", ".noAttacks")),
     (r"You take no battle damage this turn\. Your monsters cannot be destroyed by battle this turn\.",
      lambda m: (".free", ".waboku")),
@@ -953,6 +961,12 @@ TRAP_TEMPLATES += [
     (rf"Special Summon 1 {SPELL_LEVEL}{SPELL_WHO} from your hand or Deck, but destroy it during the End Phase "
      r"of the next turn\.",
      lambda m: (".free", f".summonCard .handOrDeck {spell_filter(m)} none")),
+]
+# Hidden Soldiers: when the opponent Normal or Flip Summons, Special Summon from your own hand (no face-up check on
+# the Summoned monster: `ep~=tp` is the whole condition; the target needs a zone and a monster in the hand)
+TRAP_TEMPLATES += [
+    (rf"When your opponent Normal or Flip Summons a monster: Special Summon 1 {SPELL_LEVEL}{SPELL_WHO} from your "
+     r"hand\.", lambda m: ("(.summon 0)", f".summonCard .hand {spell_filter(m)} none")),
 ]
 # "from your Deck" (`SummonFrom.deck`): Reinforce Truth, which cannot be activated after the Battle Phase was entered
 # (`Card.oath`, see `oath_of`).
@@ -2210,8 +2224,12 @@ def summoning_zh(t: str) -> str | None:
 
 
 def trigger_zh(t: str) -> str:
-    m = re.fullmatch(r"\(\.summon (\d+)\)", t)
-    return f"对方通常召唤、反转召唤攻击力 {m[1]} 以上的怪兽时" if m else summoning_zh(t) or TRIGGER_ZH[t]
+    m = re.fullmatch(r"\(\.summon (\d+)(?: (true|false))?(?: (true))?\)", t)
+    if not m:
+        return summoning_zh(t) or TRIGGER_ZH[t]
+    who = "自己或对方" if m[3] else "对方"
+    kinds = "召唤、反转召唤、特殊召唤" if m[2] == "true" else "通常召唤、反转召唤"
+    return f"{who}{kinds}{f'攻击力 {m[1]} 以上的' if m[1] != '0' else ''}怪兽时"
 
 ATTRIBUTE_ZH = {"DARK": "暗", "EARTH": "地", "LIGHT": "光", "WATER": "水", "WIND": "风",
                 "FIRE": "炎", "DIVINE": "神"}

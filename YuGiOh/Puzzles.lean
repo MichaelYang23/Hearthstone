@@ -7794,4 +7794,168 @@ theorem puzzle198_rules :
       [.activateSet 0 none]).isSome = false := by
   decide
 
+/-! ## 残局 199：伏兵和雷击
+
+手卡是血腥魔兽人（1900 攻）和雷击（对方场上的怪兽全部破坏）。对手场上有青眼白龙（3000 攻），盖着伏兵（通常陷阱：
+对方通常召唤、反转召唤怪兽时，从手卡把 1 只 4 星以下的暗属性怪兽特殊召唤），手卡是碎块人（暗属性 4 星，
+850 攻 / 1800 守），1900 基本分。
+
+先发动雷击的话，之后召唤血腥魔兽人时对手用伏兵叫出守备表示的碎块人挡住攻击。要先召唤：伏兵只能在召唤成功时发动，
+对手这时不发动就没有机会了；发动的话，之后的雷击把青眼白龙和碎块人一起破坏，血腥魔兽人直接攻击：1900。 -/
+
+def puzzle199 (oppSet : List SetCard) (lp : Nat) : State :=
+  State.setup { hand := [vorseRaider, raigeki] }
+    { lp, monsters := [blueEyesWhiteDragon.toMonster], hand := [blocker], spellTraps := oppSet }
+
+/-- 召唤血腥魔兽人，对手发动伏兵、守备表示特殊召唤碎块人；雷击破坏两只，直接攻击 -/
+theorem puzzle199_line :
+    (puzzle199 [hiddenSoldiers.toSet] 1900).isLethal [.summon 0 [], .pass, .activateSet 0 none, .pass, .pass,
+      .choose (some (.hand 0 true)), .activate 0 none, .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass,
+      .pass, .pass, .pass] = true := by decide
+
+theorem puzzle199_wins : (puzzle199 [hiddenSoldiers.toSet] 1900).Wins := by decide +kernel
+
+theorem puzzle199_lp1901 : ¬ (puzzle199 [hiddenSoldiers.toSet] 1901).Wins := by decide +kernel
+
+/-- 先发动雷击的话赢不了（对手没有伏兵的话可以） -/
+theorem puzzle199_raigeki_first :
+    (puzzle199 [hiddenSoldiers.toSet] 1900).hasWinAfter [.activate 1 none, .pass, .pass] = false ∧
+    (puzzle199 [] 1900).hasWinAfter [.activate 1 none, .pass, .pass] = true := by decide +kernel
+
+/-- 伏兵结算时对手选碎块人和表示形式；手卡没有能特殊召唤的怪兽的话伏兵不能发动；召唤之前（开放状态）也不能发动 -/
+theorem puzzle199_rules :
+    ((puzzle199 [hiddenSoldiers.toSet] 1900).run [.summon 0 [], .pass, .activateSet 0 none, .pass, .pass,
+      .choose (some (.hand 0 true))]).map (fun s => s.opp.monsters.map fun m => (m.name, m.pos)) =
+      some [("青眼白龙", .attack), ("碎块人", .defense)] ∧
+    ((State.setup { hand := [vorseRaider] } { spellTraps := [hiddenSoldiers.toSet] }).run
+      [.summon 0 [], .pass, .activateSet 0 none]).isSome = false ∧
+    ((puzzle199 [hiddenSoldiers.toSet] 1900).run [.toBattle, .pass, .activateSet 0 none]).isSome = false := by
+  decide
+
+/-! ## 残局 200：自己的激流葬
+
+自己盖着激流葬（通常陷阱：怪兽召唤·反转召唤·特殊召唤时，场上的怪兽全部破坏），手卡是血腥魔兽人（1900 攻）和
+死者苏生。对手场上有青眼白龙（3000 攻）和黑魔术师（2500 攻），3000 基本分。
+
+激流葬哪一方召唤都能发动：召唤血腥魔兽人，自己马上发动激流葬，双方的怪兽全部破坏；再用死者苏生把对手墓地的
+青眼白龙特殊召唤，直接攻击：3000。没有怪兽召唤的时候激流葬不能发动，墓地里没有怪兽的时候死者苏生也不能发动。 -/
+
+def puzzle200 (mineSet : List SetCard) (lp : Nat) : State :=
+  State.setup { hand := [vorseRaider, monsterReborn], spellTraps := mineSet }
+    { lp, monsters := [blueEyesWhiteDragon.toMonster, darkMagician.toMonster] }
+
+/-- 召唤血腥魔兽人，发动激流葬；死者苏生特殊召唤对手墓地的青眼白龙，直接攻击 -/
+theorem puzzle200_line :
+    (puzzle200 [torrentialTribute.toSet] 3000).isLethal [.summon 0 [], .activateSet 0 none, .pass, .pass,
+      .activate 0 (some (.grave .opp 0)), .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass,
+      .pass] = true := by decide
+
+theorem puzzle200_wins : (puzzle200 [torrentialTribute.toSet] 3000).Wins := by decide +kernel
+
+theorem puzzle200_lp3001 : ¬ (puzzle200 [torrentialTribute.toSet] 3001).Wins := by decide +kernel
+
+theorem puzzle200_no_trap : ¬ (puzzle200 [] 1).Wins := by decide +kernel
+
+/-- 召唤之前不能发动；激流葬结算之后双方的怪兽都进了墓地；对手的激流葬也能响应自己的召唤 -/
+theorem puzzle200_rules :
+    ((puzzle200 [torrentialTribute.toSet] 3000).run [.activateSet 0 none]).isSome = false ∧
+    ((puzzle200 [torrentialTribute.toSet] 3000).run [.summon 0 [], .activateSet 0 none, .pass, .pass]).map
+      (fun s => (s.me.monsters.length, s.opp.monsters.length, s.me.grave.map (·.name), s.opp.grave.map (·.name))) =
+      some (0, 0, ["血腥魔兽人", "激流葬"], ["青眼白龙", "黑魔术师"]) ∧
+    ((State.setup { hand := [vorseRaider] } { spellTraps := [torrentialTribute.toSet] }).run
+      [.summon 0 [], .pass, .activateSet 0 none, .pass, .pass]).map (fun s => s.me.monsters.length) = some 0 := by
+  decide
+
+/-! ## 残局 201：奈落的落穴和灵摆召唤
+
+自己的灵摆区是火蛋白石头龙头领（刻度 0）和迦楼加鲁之尸炼魔（刻度 9），手卡是 2 只血腥魔兽人（1900 攻）。
+对手盖着奈落的落穴（通常陷阱：对方把攻击力 1500 以上的怪兽召唤·反转召唤·特殊召唤时，那些攻击力 1500 以上的怪兽
+破坏并除外），1900 基本分，场上没有怪兽。
+
+2 只一起灵摆召唤的话，奈落的落穴把 2 只一起除外。分开召唤：先通常召唤 1 只，再灵摆召唤另 1 只，奈落的落穴用在
+哪一次都只能除外 1 只，剩下的那只直接攻击：1900。一起灵摆召唤的攻击力不到 1500 的怪兽留在场上；落穴不能响应
+灵摆召唤。 -/
+
+def puzzle201 (oppSet : List SetCard) (lp : Nat) : State :=
+  State.setup { hand := [vorseRaider, vorseRaider],
+                spellTraps := [fireOpalHead.toFaceUp, gallugalludTheEndlessEnigma.toFaceUp] }
+    { lp, spellTraps := oppSet }
+
+/-- 通常召唤血腥魔兽人（对手不发动），灵摆召唤另 1 只，对手用奈落的落穴除外它；通常召唤的那只直接攻击 -/
+theorem puzzle201_line :
+    (puzzle201 [bottomlessTrapHole.toSet] 1900).isLethal [.summon 0 [], .pass, .pass, .pendulum [(0, false)] none,
+      .pass, .activateSet 0 none, .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass,
+      .pass] = true := by decide
+
+theorem puzzle201_wins : (puzzle201 [bottomlessTrapHole.toSet] 1900).Wins := by decide +kernel
+
+theorem puzzle201_lp1901 : ¬ (puzzle201 [bottomlessTrapHole.toSet] 1901).Wins := by decide +kernel
+
+/-- 2 只一起灵摆召唤的话一点伤害也造成不了 -/
+theorem puzzle201_all_at_once :
+    (puzzle201 [bottomlessTrapHole.toSet] 1).hasWinAfter [.pendulum [(0, false), (1, false)] none] = false := by
+  decide +kernel
+
+/-- 奈落的落穴把一起灵摆召唤的 2 只都除外；攻击力不到 1500 的岩石巨兵（1300 攻）留在场上；落穴不能响应灵摆召唤 -/
+theorem puzzle201_rules :
+    ((puzzle201 [bottomlessTrapHole.toSet] 1900).run [.pendulum [(0, false), (1, false)] none, .pass,
+      .activateSet 0 none, .pass, .pass]).map (fun s => (s.me.monsters.length, s.me.banished.map (·.name))) =
+      some (0, ["血腥魔兽人", "血腥魔兽人"]) ∧
+    ((State.setup { hand := [vorseRaider, giantSoldierOfStone],
+                    spellTraps := [fireOpalHead.toFaceUp, gallugalludTheEndlessEnigma.toFaceUp] }
+        { spellTraps := [bottomlessTrapHole.toSet] }).run
+      [.pendulum [(0, false), (1, false)] none, .pass, .activateSet 0 none, .pass, .pass]).map
+      (fun s => (s.me.monsters.map (·.name), s.me.banished.map (·.name))) = some (["岩石巨兵"], ["血腥魔兽人"]) ∧
+    ((puzzle201 [trapHole.toSet] 1900).run [.pendulum [(0, false)] none, .pass, .activateSet 0 none]).isSome =
+      false := by
+  decide
+
+/-- 结算时再看一次：对奈落的落穴、落穴连锁发动月之书，自己的怪兽变成里侧表示，就不被破坏（陷阱卡送去墓地） -/
+theorem puzzle201_moon :
+    ((State.setup { hand := [vorseRaider, bookOfMoon],
+                    spellTraps := [fireOpalHead.toFaceUp, gallugalludTheEndlessEnigma.toFaceUp] }
+        { spellTraps := [bottomlessTrapHole.toSet] }).run
+      [.pendulum [(0, false)] none, .pass, .activateSet 0 none, .activate 0 (some (.monster .mine 0)), .pass,
+        .pass]).map
+      (fun s => (s.me.monsters.map (fun m => (m.name, m.pos)), s.me.banished.length, s.opp.grave.map (·.name))) =
+      some ([("血腥魔兽人", .faceDown)], 0, ["奈落的落穴"]) ∧
+    ((State.setup { hand := [vorseRaider, bookOfMoon] } { spellTraps := [trapHole.toSet] }).run
+      [.summon 0 [], .pass, .activateSet 0 none, .activate 0 (some (.monster .mine 0)), .pass, .pass]).map
+      (fun s => (s.me.monsters.map (fun m => (m.name, m.pos)), s.opp.grave.map (·.name))) =
+      some ([("血腥魔兽人", .faceDown)], ["落穴"]) := by
+  decide
+
+/-! ## 残局 202：对手的激流葬和旋风
+
+自己场上有黑魔术师（2500 攻），手卡是血腥魔兽人（1900 攻）和旋风（魔法与陷阱区的 1 张卡破坏）。
+对手盖着激流葬，4400 基本分，场上没有怪兽。
+
+召唤血腥魔兽人的话，对手发动激流葬，黑魔术师也一起被破坏。先用旋风破坏激流葬（激流葬只能在召唤成功时发动，
+不能连锁旋风），再召唤血腥魔兽人，两只直接攻击：4400。没有旋风的话只有黑魔术师的 2500。 -/
+
+def puzzle202 (hand : List Card) (lp : Nat) : State :=
+  State.setup { monsters := [darkMagician.toMonster], hand := vorseRaider :: hand }
+    { lp, spellTraps := [torrentialTribute.toSet] }
+
+/-- 旋风破坏激流葬，召唤血腥魔兽人，两只直接攻击 -/
+theorem puzzle202_line :
+    (puzzle202 [mysticalSpaceTyphoon] 4400).isLethal [.activate 1 (some (.spellTrap .opp 0)), .pass, .pass,
+      .summon 0 [], .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass,
+      .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle202_wins : (puzzle202 [mysticalSpaceTyphoon] 4400).Wins := by decide +kernel
+
+theorem puzzle202_lp4401 : ¬ (puzzle202 [mysticalSpaceTyphoon] 4401).Wins := by decide +kernel
+
+theorem puzzle202_no_typhoon : (puzzle202 [] 2500).Wins ∧ ¬ (puzzle202 [] 2501).Wins :=
+  ⟨by decide +kernel, by decide +kernel⟩
+
+/-- 召唤的话激流葬把双方的怪兽全部破坏；激流葬不能连锁旋风 -/
+theorem puzzle202_rules :
+    ((puzzle202 [mysticalSpaceTyphoon] 4400).run [.summon 0 [], .pass, .activateSet 0 none, .pass, .pass]).map
+      (fun s => (s.me.monsters.length, s.me.grave.map (·.name))) = some (0, ["黑魔术师", "血腥魔兽人"]) ∧
+    ((puzzle202 [mysticalSpaceTyphoon] 4400).run [.activate 1 (some (.spellTrap .opp 0)), .activateSet 0 none]).isSome =
+      false := by
+  decide
+
 end YuGiOh.Puzzles
