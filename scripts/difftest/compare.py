@@ -620,12 +620,24 @@ class Run:
                 return False
             if self.checking_illegal and intent["what"] == "target" and intent["refs"]:
                 self.partial_target = True
-            if n in ("SELECT_CARD", "SELECT_TRIBUTE") and len(picks) < q["min"]:
+            # SELECT_TRIBUTE counts each card as its release_param (2 for a monster that can be treated as
+            # 2 Tributes, EFFECT_DOUBLE_TRIBUTE): `field::select_tribute` takes at most `max` cards whose release
+            # params sum to at least `min`
+            def weight(ps: list[int]) -> int:
+                return sum(offered[i].get("release", 1) for i in ps) if n == "SELECT_TRIBUTE" else len(ps)
+            if self.checking_illegal and n == "SELECT_TRIBUTE" and weight(picks) < q["min"]:
+                # too few tributes (Kaiser Sea Horse alone for a DARK monster): `field::select_tribute` answers
+                # MSG_RETRY, so ygopro cannot take these tributes either; leave the question unanswered
+                self.cost_refused = (f"ygopro wants tributes worth at least {q['min']} from "
+                                     f"{[self.ctx.name(c['code']) for c in offered]}, the Lean action chose "
+                                     f"{[self.ctx.name(offered[i]['code']) for i in picks]}")
+                return False
+            if n in ("SELECT_CARD", "SELECT_TRIBUTE") and weight(picks) < q["min"]:
                 self.note("selection", f"{intent['what']}: ygopro wants at least {q['min']} cards from "
                           f"{[self.ctx.name(c['code']) for c in offered]}, the Lean action chose "
                           f"{[self.ctx.name(offered[i]['code']) for i in picks]}")
                 for i in range(len(offered)):
-                    if len(picks) >= q["min"]:
+                    if weight(picks) >= q["min"]:
                         break
                     if i not in picks:
                         picks.append(i)

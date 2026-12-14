@@ -21,7 +21,10 @@
 
 规则（见 `Rules.lean`）：
 
-* 通常召唤和盖放（每回合一次；5～6 星要解放 1 只，7 星以上要解放 2 只）；
+* 通常召唤和盖放（每回合一次；5～6 星要解放 1 只，7 星以上要解放 2 只）。「上级召唤……怪兽的场合，这张卡可以作为
+  2 只的数量解放」（`MonsterSpec.doubleTribute`，帝王海马、双价体、圣构体）：要召唤、盖放的怪兽满足条件的话，这只怪兽算作
+  2 只（`Monster.tributeWeight`），一只就能上级召唤 7 星以上的怪兽，也可以和别的怪兽一起解放（和 ygopro 的
+  `field::select_tribute` 一样：解放的只数不超过要解放的数量，算作的数量合计不少于它）；效果无效的话只算 1 只；
 * 召唤规则的特殊召唤（`MonsterSpec.proc`，电子龙、诡术师）：自己的主要阶段、开放状态下，满足条件（`ProcCond`）、
   支付代价（`ProcCost`，丢弃手卡或者解放怪兽）就能把手卡的这张卡特殊召唤，不入连锁，不占通常召唤的次数；
   之后有一次响应窗口。「不能特殊召唤」的誓约也管它（`SpHow.proc`）；
@@ -1269,6 +1272,9 @@ structure MonsterSpec where
   /-- 召唤规则的特殊召唤（`Action.proc`）：满足条件的话，自己的主要阶段可以把手卡的这张卡特殊召唤，
   不使用连锁，每回合不限次数（`Proc.once` 除外）。电子龙、诡术师、废品前锋 -/
   proc : Option Proc := none
+  /-- 「上级召唤满足 `f` 的怪兽的场合，这张卡可以作为 2 只的数量解放」（`Monster.tributeWeight`，持续效果，
+  效果无效的话没有）。帝王海马（光属性）、双价体（暗属性）、圣构体（光属性通常怪兽）、蔷薇之魔女（植物族） -/
+  doubleTribute : Option CardFilter := none
   deriving Repr, DecidableEq
 
 /-- 留在场上的卡（永续、装备、场地魔法，永续陷阱）的持续效果。
@@ -1809,12 +1815,12 @@ def Monster.toCard (m : Monster) : Card := { name := m.name, kind := .monster m.
 
 /-- 去掉持续效果的样子（效果被无效的怪兽在场上时）：等级、攻击力、守备力、种族、属性、卡的种类（通常怪兽、调整、
 额外卡组的怪兽、灵摆刻度）这些不是效果的留着；贯穿、直接攻击、攻击两次、攻击力上升的效果、怪兽的持续效果、
-不会被战斗破坏都没有了。发动的效果（起动效果、诱发即时效果、诱发效果）留着：ygopro 里效果无效的怪兽照样能发动
+不会被战斗破坏、可以作为 2 只的数量解放都没有了。发动的效果（起动效果、诱发即时效果、诱发效果）留着：ygopro 里效果无效的怪兽照样能发动
 （`effect::is_activateable` 不看 `STATUS_DISABLED`），只是不处理效果（`Link.negated`、`State.monNegated`）；
 「这张卡不能特殊召唤」、仪式怪兽、召唤规则的特殊召唤、手坑这些只在场上以外用的也留着 -/
 def MonsterSpec.strip (m : MonsterSpec) : MonsterSpec :=
   { m with piercing := false, directAttack := false, doubleAttack := false, atkPer := none, boosts := [],
-           battleProof := none, shields := [], noBattleDamage := false }
+           battleProof := none, shields := [], noBattleDamage := false, doubleTribute := none }
 
 /-- 这只怪兽的效果无效（禁忌的圣杯、废品同调士）：去掉持续效果（`MonsterSpec.strip`），记下原本的样子（`Monster.base`），
 发动的效果结算时不处理（`State.monNegated`）。

@@ -4407,4 +4407,24 @@ theorem State.no_win_after {s : State} {pre : List Action} (h : s.hasWinAfter pr
   rw [ht] at h
   exact State.no_win h
 
+/-- 回合玩家先动、还没赢的局面：第一步的候选动作里，`as` 里的每一个单独检查，剩下的放在一起检查，
+每一步之后都赢不了的话，这个局面就赢不了。
+
+一次 `decide +kernel` 检查整个局面的话，内核把搜过的局面都缓存着，一直到检查完；
+分成几次 `decide +kernel`，每次检查完缓存就扔掉了，峰值内存只是最大的那一份 -/
+theorem State.no_win_split {s : State} (as : List Action) (hw : s.wins = false) (hm : s.actor = .mine)
+    (hrest : (s.candidates.filter (· ∉ as)).all (fun a => !s.hasWinAfter [a]) = true)
+    (h : ∀ a ∈ as, s.hasWinAfter [a] = false) : ¬ s.Wins := by
+  intro hW
+  cases hW with
+  | win h' => rw [hw] at h'; contradiction
+  | @mine _ s' a _ hs hw' =>
+    have hn : s.hasWinAfter [a] = false := by
+      by_cases ha : a ∈ as
+      · exact h a ha
+      · have := List.all_eq_true.mp hrest a (List.mem_filter.mpr ⟨State.mem_candidates hs, by simpa using ha⟩)
+        simpa using this
+    exact State.no_win_after hn s' (by simp [State.run, hs]) hw'
+  | opp hp _ _ _ => rw [hm] at hp; contradiction
+
 end YuGiOh

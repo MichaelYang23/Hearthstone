@@ -10,7 +10,7 @@ import YuGiOh.Basic
 
 * 通常怪兽（灵摆怪兽只收录没有灵摆效果的）：691 张；
 * 没有效果的仪式怪兽（`MonsterSpec.ritual`；效果文本只是「可以用……仪式召唤」这样的提示）：15 张；
-* 效果只有贯穿、直接攻击、两次攻击、按张数上升攻击力（`StatPer`，破坏之剑士、机械王）、给场上的怪兽加减攻击力（`Boost`，总剑司令 加特姆士、超级流星）、不会被战斗破坏（`BattleProof`，翻弄敌人的精灵剑士、旋翼机人；`Shield`，亚马逊女王）、这张卡进行的战斗中不受战斗伤害（重型战士）、召唤规则的特殊召唤（`Proc`，电子龙、诡术师）这几种能力的效果怪兽：76 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
+* 效果只有贯穿、直接攻击、两次攻击、按张数上升攻击力（`StatPer`，破坏之剑士、机械王）、给场上的怪兽加减攻击力（`Boost`，总剑司令 加特姆士、超级流星）、不会被战斗破坏（`BattleProof`，翻弄敌人的精灵剑士、旋翼机人；`Shield`，亚马逊女王）、这张卡进行的战斗中不受战斗伤害（重型战士）、召唤规则的特殊召唤（`Proc`，电子龙、诡术师）这几种能力的效果怪兽：90 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
 * 手坑（效果是从手卡丢弃发动的一个诱发即时效果）：3 张；
 * 效果是一个从手卡发动的起动效果（把这张卡从手卡丢弃或者送去墓地，在自己的主要阶段发动；`Trigger.main`）的效果怪兽：9 张（守墓的司令官、电虫……）；
 * 效果是一个诱发效果（`TrigAbility`）的效果怪兽：157 张（反转效果、召唤成功时、反转召唤成功时、被战斗破坏时、从场上送去墓地时、战斗破坏对方怪兽时、被丢弃去墓地时、伤害步骤开始时）；
@@ -4554,6 +4554,14 @@ If you control a DARK monster, you can Special Summon this card (from your hand)
 def caligoClawCrow : Card :=
   { name := "乌爪鸦", kind := .monster { level := 2, atk := 900, dfn := 600, race := .wingedBeast, attr := .dark, proc := some { cond := .control { attrs := [.dark] } 1 false, once := true } } }
 
+/-- 先史遗产 玛雅机器（Chronomaly Mayan Machine）· 地属性 · 机械族 · 3 星 · 攻 1500 / 守 700 · 效果怪兽 · 密码 25163248 · 上级召唤 `{ races := [.machine] }` 怪兽的场合，这张卡可以作为 2 只的数量解放
+
+机械族怪兽上级召唤的场合，这张卡可以作为2只的数量解放。
+
+This card can be treated as 2 Tributes for the Tribute Summon of a Machine-Type monster. -/
+def chronomalyMayanMachine : Card :=
+  { name := "先史遗产 玛雅机器", kind := .monster { level := 3, atk := 1500, dfn := 700, race := .machine, attr := .earth, doubleTribute := some { races := [.machine] } }, series := ["Chronomaly"] }
+
 /-- 先史遗产 摩艾石像（Chronomaly Moai）· 地属性 · 岩石族 · 5 星 · 攻 1800 / 守 1600 · 效果怪兽 · 密码 87430304 · 召唤规则的特殊召唤（自己场上有表侧表示的 `{ series := some "Chronomaly" }` 怪兽，只能表侧守备表示）
 
 自己场上有名字带有「先史遗产」的怪兽存在的场合，这张卡可以从手卡表侧守备表示特殊召唤。
@@ -4586,6 +4594,14 @@ If this card attacks a Defense Position monster, inflict piercing battle damage.
 def darkDriceratops : Card :=
   { name := "暗黑三角怪鸟龙", kind := .monster { level := 6, atk := 2400, dfn := 1500, race := .dinosaur, attr := .earth, piercing := true } }
 
+/-- 暗构体（Dark Effigy）· 暗属性 · 恶魔族 · 4 星 · 攻 1500 / 守 0 · 效果怪兽 · 密码 81755371 · 上级召唤 `{ attrs := [.dark], normal := true }` 怪兽的场合，这张卡可以作为 2 只的数量解放
+
+暗属性的通常怪兽祭品召唤的场合，这1只怪兽可以作为2只的数量的祭品。
+
+If you Tribute Summon a DARK Normal Monster, you can treat this 1 monster as 2 Tributes. -/
+def darkEffigy : Card :=
+  { name := "暗构体", kind := .monster { level := 4, atk := 1500, dfn := 0, race := .fiend, attr := .dark, doubleTribute := some { attrs := [.dark], normal := true } }, series := ["Effigy"] }
+
 /-- 暗黑共鸣者（Dark Resonator）· 暗属性 · 恶魔族 · 3 星 · 攻 1300 / 守 300 · 调整 · 效果怪兽 · 密码 97021916 · 每回合 1 次不会被战斗破坏
 
 ①：这张卡1回合只有1次不会被战斗破坏。
@@ -4594,6 +4610,14 @@ The first time this card would be destroyed by battle each turn, it is not destr
 def darkResonator : Card :=
   { name := "暗黑共鸣者", kind := .monster { level := 3, atk := 1300, dfn := 300, race := .fiend, attr := .dark, battleProof := some { times := some 1 }, tuner := true }, series := ["Resonator"] }
 
+/-- 双价体（Double Coston）· 暗属性 · 不死族 · 4 星 · 攻 1700 / 守 1650 · 效果怪兽 · 密码 44436472 · 上级召唤 `{ attrs := [.dark] }` 怪兽的场合，这张卡可以作为 2 只的数量解放
+
+①：暗属性怪兽上级召唤的场合，这张卡可以作为2只的数量解放。
+
+This card can be treated as 2 Tributes for the Tribute Summon of a DARK monster. -/
+def doubleCoston : Card :=
+  { name := "双价体", kind := .monster { level := 4, atk := 1700, dfn := 1650, race := .zombie, attr := .dark, doubleTribute := some { attrs := [.dark] } } }
+
 /-- 机甲忍者 地（Earth Armor Ninja）· 地属性 · 战士族 · 5 星 · 攻 1600 / 守 1200 · 效果怪兽 · 密码 22812068 · 召唤规则的特殊召唤（只有对方场上有怪兽）
 
 对方场上有怪兽存在，自己场上没有怪兽存在的场合，这张卡可以从手卡特殊召唤。
@@ -4601,6 +4625,14 @@ def darkResonator : Card :=
 If your opponent controls a monster and you control no monsters, you can Special Summon this card (from your hand). -/
 def earthArmorNinja : Card :=
   { name := "机甲忍者 地", kind := .monster { level := 5, atk := 1600, dfn := 1200, race := .warrior, attr := .earth, proc := some { cond := .noMonsters true } }, series := ["Armor Ninja", "Ninja"] }
+
+/-- 地构体（Earth Effigy）· 地属性 · 岩石族 · 4 星 · 攻 100 / 守 2000 · 效果怪兽 · 密码 53461122 · 上级召唤 `{ attrs := [.earth], normal := true }` 怪兽的场合，这张卡可以作为 2 只的数量解放
+
+地属性的通常怪兽祭品召唤的场合，这1只怪兽可以作为2只的数量的祭品。
+
+This card can be treated as 2 Tributes for the Tribute Summon of an EARTH Normal Monster. -/
+def earthEffigy : Card :=
+  { name := "地构体", kind := .monster { level := 4, atk := 100, dfn := 2000, race := .rock, attr := .earth, doubleTribute := some { attrs := [.earth], normal := true } }, series := ["Effigy"] }
 
 /-- 六武众的隐退者（Elder of the Six Samurai）· 地属性 · 战士族 · 3 星 · 攻 400 / 守 0 · 效果怪兽 · 密码 61737116 · 召唤规则的特殊召唤（只有对方场上有怪兽）
 
@@ -4633,6 +4665,14 @@ def elementalHEROHeat : Card :=
 If your opponent controls more monsters than you do, you can Special Summon this card (from your hand). -/
 def evilswarmMandragora : Card :=
   { name := "入魔曼德拉草", kind := .monster { level := 4, atk := 1550, dfn := 1450, race := .plant, attr := .dark, proc := some { cond := .oppMore 1 } }, series := ["lswarm"] }
+
+/-- 火焰支配者（Flame Ruler）· 炎属性 · 炎族 · 4 星 · 攻 1500 / 守 1600 · 效果怪兽 · 密码 41089128 · 上级召唤 `{ attrs := [.fire] }` 怪兽的场合，这张卡可以作为 2 只的数量解放
+
+祭品召唤炎属性怪兽的场合，这只怪兽1只作为2只份的祭品使用。
+
+This card can be treated as 2 Tributes for the Tribute Summon of a FIRE monster. -/
+def flameRuler : Card :=
+  { name := "火焰支配者", kind := .monster { level := 4, atk := 1500, dfn := 1600, race := .pyro, attr := .fire, doubleTribute := some { attrs := [.fire] } } }
 
 /-- 重型战士（Fortress Warrior）· 地属性 · 战士族 · 2 星 · 攻 600 / 守 1200 · 效果怪兽 · 密码 66288028 · 每回合 1 次不会被战斗破坏、这张卡进行的战斗中自己不受战斗伤害
 
@@ -4754,6 +4794,14 @@ Gains 100 ATK for each monster your opponent controls. -/
 def jurracProtops : Card :=
   { name := "朱罗纪原角龙", kind := .monster { level := 4, atk := 1700, dfn := 1200, race := .dinosaur, attr := .fire, atkPer := some { f := {}, n := 100, oppField := true, faceDown := true } }, series := ["Jurrac"] }
 
+/-- 帝王海马（Kaiser Sea Horse）· 光属性 · 海龙族 · 4 星 · 攻 1700 / 守 1650 · 效果怪兽 · 密码 17444133 · 上级召唤 `{ attrs := [.light] }` 怪兽的场合，这张卡可以作为 2 只的数量解放
+
+①：光属性怪兽上级召唤的场合，这张卡可以作为2只的数量解放。
+
+This card can be treated as 2 Tributes for the Tribute Summon of a LIGHT monster. -/
+def kaiserSeaHorse : Card :=
+  { name := "帝王海马", kind := .monster { level := 4, atk := 1700, dfn := 1650, race := .seaSerpent, attr := .light, doubleTribute := some { attrs := [.light] } } }
+
 /-- 枪兵龙人（Lancer Dragonute）· 暗属性 · 龙族 · 4 星 · 攻 1500 / 守 1800 · 效果怪兽 · 密码 11125718 · 贯穿
 
 ①：这张卡向守备表示怪兽攻击的场合，给与攻击力超过那个守备力的数值的战斗伤害。
@@ -4777,6 +4825,14 @@ def lancerLindwurm : Card :=
 This monster may attack your opponent's Life Points directly. -/
 def leghul : Card :=
   { name := "百足虫", kind := .monster { level := 1, atk := 300, dfn := 350, race := .insect, attr := .earth, directAttack := true } }
+
+/-- 圣构体（Light Effigy）· 光属性 · 天使族 · 4 星 · 攻 1500 / 守 0 · 效果怪兽 · 密码 54766667 · 上级召唤 `{ attrs := [.light], normal := true }` 怪兽的场合，这张卡可以作为 2 只的数量解放
+
+光属性的通常怪兽祭品召唤的场合，这1只怪兽可以作为2只的数量的祭品。
+
+If you Tribute Summon a LIGHT Normal Monster, you can treat this 1 monster as 2 Tributes. -/
+def lightEffigy : Card :=
+  { name := "圣构体", kind := .monster { level := 4, atk := 1500, dfn := 0, race := .fairy, attr := .light, doubleTribute := some { attrs := [.light], normal := true } }, series := ["Effigy"] }
 
 /-- 小奇美拉（Little Chimera）· 炎属性 · 兽族 · 2 星 · 攻 600 / 守 550 · 效果怪兽 · 密码 68658728 · 场上表侧表示的 `{ attrs := [.fire] }` 怪兽攻击力上升 500，场上表侧表示的 `{ attrs := [.water] }` 怪兽攻击力下降 400
 
@@ -4890,6 +4946,15 @@ This card gains 500 ATK for each other Machine-Type monster on the field. -/
 def perfectMachineKing : Card :=
   { name := "完美机械王", kind := .monster { level := 8, atk := 2700, dfn := 1500, race := .machine, attr := .earth, atkPer := some { f := { races := [.machine] }, n := 500, myField := true, oppField := true, other := true } }, series := ["Machine King"] }
 
+/-- 娱乐伙伴 时事秀舞者（Performapal Revue Dancer）· 光属性 · 魔法师族 · 3 星 · 攻 800 / 守 1000 · 效果怪兽 · 密码 36527535 · 上级召唤 `{ series := some "Performapal" }` 怪兽的场合，这张卡可以作为 2 只的数量解放、召唤规则的特殊召唤（只有对方场上有怪兽）
+
+①：对方场上有怪兽存在，自己场上没有怪兽存在的场合，这张卡可以从手卡特殊召唤。
+②：「娱乐伙伴」怪兽上级召唤的场合，这张卡可以作为2只的数量解放。
+
+If your opponent controls a monster and you control no monsters, you can Special Summon this card (from your hand). This card can be treated as 2 Tributes for the Tribute Summon of a "Performapal" monster. -/
+def performapalRevueDancer : Card :=
+  { name := "娱乐伙伴 时事秀舞者", kind := .monster { level := 3, atk := 800, dfn := 1000, race := .spellcaster, attr := .light, doubleTribute := some { series := some "Performapal" }, proc := some { cond := .noMonsters true } }, series := ["Performapal"] }
+
 /-- 幻兽 野角驼鹿（Phantom Beast Wild-Horn）· 地属性 · 兽战士族 · 4 星 · 攻 1700 / 守 0 · 效果怪兽 · 密码 7576264 · 贯穿
 
 这张卡攻击守备表示怪兽时，若攻击力超过那个守备力，给与对方基本分那个数值的战斗伤害。
@@ -4937,6 +5002,14 @@ def rainbowFlower : Card :=
 While you have no cards in your hand and this card is in Attack Position, it cannot be destroyed by battle. -/
 def rebornZombie : Card :=
   { name := "再生僵尸", kind := .monster { level := 4, atk := 1000, dfn := 1600, race := .zombie, attr := .dark, battleProof := some { pos := some .attack, noHand := true } } }
+
+/-- 蔷薇之魔女（Rose Witch）· 地属性 · 植物族 · 4 星 · 攻 1600 / 守 1000 · 效果怪兽 · 密码 23087070 · 上级召唤 `{ races := [.plant] }` 怪兽的场合，这张卡可以作为 2 只的数量解放
+
+植物族怪兽上级召唤的场合，这张卡可以作为2只的数量解放。
+
+This card can be treated as 2 Tributes for the Tribute Summon of a Plant monster. -/
+def roseWitch : Card :=
+  { name := "蔷薇之魔女", kind := .monster { level := 4, atk := 1600, dfn := 1000, race := .plant, attr := .earth, doubleTribute := some { races := [.plant] } }, series := ["Rose"] }
 
 /-- 剑角甲虫（Saber Beetle）· 地属性 · 昆虫族 · 6 星 · 攻 2400 / 守 600 · 效果怪兽 · 密码 49645921 · 贯穿
 
@@ -5010,6 +5083,14 @@ All Fish, Sea Serpent, and Aqua-Type monsters you control gain 400 ATK. -/
 def spinedGillman : Card :=
   { name := "刺鱼人", kind := .monster { level := 3, atk := 1300, dfn := 0, race := .seaSerpent, attr := .water, boosts := [{ f := { races := [.fish, .seaSerpent, .aqua], side := some .mine }, atkUp := 400 }] } }
 
+/-- 侵入魔鬼万能态（Steelswarm Genome）· 暗属性 · 恶魔族 · 2 星 · 攻 1000 / 守 0 · 效果怪兽 · 密码 62729173 · 上级召唤 `{ series := some "Steelswarm" }` 怪兽的场合，这张卡可以作为 2 只的数量解放
+
+名字带有「侵入魔鬼」的怪兽上级召唤的场合，这张卡可以作为2只的数量解放。
+
+This card can be treated as 2 Tributes for the Tribute Summon of a "Steelswarm" monster. -/
+def steelswarmGenome : Card :=
+  { name := "侵入魔鬼万能态", kind := .monster { level := 2, atk := 1000, dfn := 0, race := .fiend, attr := .dark, doubleTribute := some { series := some "Steelswarm" } }, series := ["Steelswarm", "lswarm"] }
+
 /-- 未知青蛙（Submarine Frog）· 水属性 · 水族 · 2 星 · 攻 1200 / 守 600 · 效果怪兽 · 密码 63948258 · 贯穿
 
 这张卡向守备表示怪兽攻击时，若攻击力超过那个守备力，给与对方基本分那个数值的战斗伤害。
@@ -5042,6 +5123,14 @@ You can Special Summon this card (from your hand) by discarding 1 card. -/
 def theTricky : Card :=
   { name := "诡术师", kind := .monster { level := 5, atk := 2000, dfn := 1200, race := .spellcaster, attr := .wind, proc := some { cost := .discard } } }
 
+/-- 特洛伊木马（The Trojan Horse）· 地属性 · 兽族 · 4 星 · 攻 1600 / 守 1200 · 效果怪兽 · 密码 38479725 · 上级召唤 `{ attrs := [.earth] }` 怪兽的场合，这张卡可以作为 2 只的数量解放
+
+作为地属性怪兽祭品召唤的场合，这只怪兽1只可以作为2只份的祭品使用。
+
+This card can be treated as 2 Tributes for the Tribute Summon of an EARTH monster. -/
+def theTrojanHorse : Card :=
+  { name := "特洛伊木马", kind := .monster { level := 4, atk := 1600, dfn := 1200, race := .beast, attr := .earth, doubleTribute := some { attrs := [.earth] } } }
+
 /-- 双头猛兽（Twinheaded Beast）· 炎属性 · 兽族 · 6 星 · 攻 1700 / 守 1900 · 效果怪兽 · 密码 82035781 · 两次攻击
 
 ①：这张卡在同1次的战斗阶段中可以作2次攻击。
@@ -5049,6 +5138,30 @@ def theTricky : Card :=
 This card can attack twice during the same Battle Phase. -/
 def twinheadedBeast : Card :=
   { name := "双头猛兽", kind := .monster { level := 6, atk := 1700, dfn := 1900, race := .beast, attr := .fire, doubleAttack := true } }
+
+/-- 髭须鮟鱇（Unshaven Angler）· 水属性 · 鱼族 · 4 星 · 攻 1500 / 守 1600 · 效果怪兽 · 密码 92084010 · 上级召唤 `{ attrs := [.water] }` 怪兽的场合，这张卡可以作为 2 只的数量解放
+
+作为水属性怪兽祭品召唤的场合，这只怪兽1只可以作为2只份的祭品使用。
+
+This card can be treated as 2 Tributes for the Tribute Summon of a WATER monster. -/
+def unshavenAngler : Card :=
+  { name := "髭须鮟鱇", kind := .monster { level := 4, atk := 1500, dfn := 1600, race := .fish, attr := .water, doubleTribute := some { attrs := [.water] } } }
+
+/-- 暴风小僧（Whirlwind Prodigy）· 风属性 · 天使族 · 4 星 · 攻 1500 / 守 1600 · 效果怪兽 · 密码 15090429 · 上级召唤 `{ attrs := [.wind] }` 怪兽的场合，这张卡可以作为 2 只的数量解放
+
+祭品召唤风属性怪兽的场合，这只怪兽1只作为2只份的祭品使用。
+
+This card can be treated as 2 Tributes for the Tribute Summon of a WIND monster. -/
+def whirlwindProdigy : Card :=
+  { name := "暴风小僧", kind := .monster { level := 4, atk := 1500, dfn := 1600, race := .fairy, attr := .wind, doubleTribute := some { attrs := [.wind] } } }
+
+/-- 风构体（Wind Effigy）· 风属性 · 鸟兽族 · 4 星 · 攻 1800 / 守 200 · 效果怪兽 · 密码 99865167 · 上级召唤 `{ attrs := [.wind], normal := true }` 怪兽的场合，这张卡可以作为 2 只的数量解放
+
+风属性的通常怪兽祭品召唤的场合，这1只怪兽可以作为2只的数量的祭品。
+
+This card can be treated as 2 Tributes for the Tribute Summon of a WIND Normal Monster. -/
+def windEffigy : Card :=
+  { name := "风构体", kind := .monster { level := 4, atk := 1800, dfn := 200, race := .wingedBeast, attr := .wind, doubleTribute := some { attrs := [.wind], normal := true } }, series := ["Effigy"] }
 
 /-- 天空骑士 珀耳修斯（Airknight Parshath）· 光属性 · 天使族 · 5 星 · 攻 1900 / 守 1400 · 效果怪兽 · 密码 18036057 · 贯穿 · 诱发效果（给与对方战斗伤害时）
 
@@ -9038,16 +9151,21 @@ def monsters : List Card := [
   bujingiWolf,
   busterBlader,
   caligoClawCrow,
+  chronomalyMayanMachine,
   chronomalyMoai,
   commanderGottomsSwordmaster,
   cyberDragon,
   darkDriceratops,
+  darkEffigy,
   darkResonator,
+  doubleCoston,
   earthArmorNinja,
+  earthEffigy,
   elderOfTheSixSamurai,
   elementalHEROBladedge,
   elementalHEROHeat,
   evilswarmMandragora,
+  flameRuler,
   fortressWarrior,
   gagagaClerk,
   genexTurbine,
@@ -9063,9 +9181,11 @@ def monsters : List Card := [
   junkForward,
   junkServant,
   jurracProtops,
+  kaiserSeaHorse,
   lancerDragonute,
   lancerLindwurm,
   leghul,
+  lightEffigy,
   littleChimera,
   machineKing,
   machineKingPrototype,
@@ -9080,12 +9200,14 @@ def monsters : List Card := [
   obnoxiousCelticGuard,
   ooguchi,
   perfectMachineKing,
+  performapalRevueDancer,
   phantomBeastWildHorn,
   pilgrimOfTheIceBarrier,
   queensDouble,
   rageOfTheDeepSea,
   rainbowFlower,
   rebornZombie,
+  roseWitch,
   saberBeetle,
   schwarzschildLimitDragon,
   servantOfCatabolism,
@@ -9095,11 +9217,16 @@ def monsters : List Card := [
   sonicChick,
   spearfishSoldier,
   spinedGillman,
+  steelswarmGenome,
   submarineFrog,
   tenshin,
   theFiendMegacyber,
   theTricky,
+  theTrojanHorse,
   twinheadedBeast,
+  unshavenAngler,
+  whirlwindProdigy,
+  windEffigy,
   airknightParshath,
   blackwingBlizzardTheFarNorth,
   wattcobra,

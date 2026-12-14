@@ -2330,10 +2330,26 @@ def State.beginSummon (s0 s : State) (ids : List Nat) (kind : SumKind) (fires : 
   { s.modifyPlayer .mine (fun p => { p with specials := s0.me.specials, summonedUp := s0.me.summonedUp }) with
     window := some (.summoning ids kind s.pending fires), pending := [], priority := .opp, passes := 1 }
 
-/-- 解放的选择合法：编号从小到大、都在怪兽区里、数量正好、解放之后主要怪兽区放得下，
-没有「不能为上级召唤而解放」的怪兽（`Monster.noTribute`） -/
-def State.tributeOk (s : State) (level : Nat) (ts : List Nat) : Bool :=
-  strictlyIncreasing ts && ts.all (· < s.me.monsters.length) && ts.length == tributesFor level &&
+/-- 上级召唤（盖放）卡 `c` 时这只怪兽算作几只解放：「上级召唤……怪兽的场合，这张卡可以作为 2 只的数量解放」
+（`MonsterSpec.doubleTribute`），`c` 满足条件的话是 2，别的是 1。ygopro 的 `field::get_summon_release_list` 里
+`is_affected_by_effect(EFFECT_DOUBLE_TRIBUTE, target)` 的话 `release_param = 2`；脚本的条件
+`(ec:IsFaceup() or c:GetControler()==ec:GetControler())` 对自己的怪兽总是成立，里侧表示的也算 -/
+def Monster.tributeWeight (m : Monster) (c : Card) : Nat :=
+  match m.spec.doubleTribute with
+  | some f => if f.matches c then 2 else 1
+  | none => 1
+
+/-- 解放的怪兽合计算作几只 -/
+def tributeTotal (c : Card) (ms : List Monster) : Nat :=
+  (ms.map (·.tributeWeight c)).sum
+
+/-- 上级召唤（盖放）卡 `c`（`level` 星）时解放的选择合法：编号从小到大、都在怪兽区里，解放的只数不超过要解放的数量
+（`tributesFor`），算作的数量合计（`tributeTotal`）不少于它（ygopro 的 `field::select_tribute`：只数不超过 `max`，
+`release_param` 的合计不少于 `min`），解放之后主要怪兽区放得下，
+没有「不能为上级召唤而解放」的怪兽（`Monster.noTribute`）。没有算作 2 只的怪兽时就是「数量正好」 -/
+def State.tributeOk (s : State) (c : Card) (level : Nat) (ts : List Nat) : Bool :=
+  strictlyIncreasing ts && ts.all (· < s.me.monsters.length) && decide (ts.length ≤ tributesFor level) &&
+    decide (tributesFor level ≤ tributeTotal c (pickIdxs ts s.me.monsters)) &&
     decide (mainCount (dropIdxs ts s.me.monsters) < maxMonsters) && (pickIdxs ts s.me.monsters).all (!·.noTribute)
 
 /-- 通常召唤（`pos = .attack`）或盖放（`pos = .faceDown`）第 `i` 张手卡，解放 `ts`。
@@ -2346,7 +2362,7 @@ def State.normalSummon (s : State) (i : Nat) (ts : List Nat) (pos : Position) : 
     | some c =>
       match c.kind with
       | .monster spec =>
-        if !spec.ritual && s.tributeOk spec.level ts then
+        if !spec.ritual && s.tributeOk c spec.level ts then
           let tributes := pickIdxs ts s.me.monsters
           let s1 := s.modifyPlayer .mine fun p =>
             { p with hand := p.hand.eraseIdx i, monsters := dropIdxs ts p.monsters,

@@ -2451,14 +2451,38 @@ def battle_of(sent: str) -> str | None:
     return None
 
 
+# "This card can be treated as 2 Tributes for the Tribute Summon of a LIGHT monster." (Kaiser Sea Horse) and "If you
+# Tribute Summon a LIGHT Normal Monster, you can treat this 1 monster as 2 Tributes." (Light Effigy):
+# `MonsterSpec.doubleTribute`, see `Monster.tributeWeight` in YuGiOh/Rules.lean. The scripts register
+# EFFECT_DOUBLE_TRIBUTE with a value function on the monster to be Summoned (`c:IsAttribute(ATTRIBUTE_LIGHT)`,
+# `c:IsType(TYPE_NORMAL)`, `c:IsRace(RACE_PLANT)`, `c:IsSetCard(0x100a)`) and
+# `(ec:IsFaceup() or c:GetControler()==ec:GetControler())`, which always holds for your own monsters.
+DOUBLE_TRIBUTE_RE = (r"This card can be treated as 2 Tributes for the Tribute Summon of an? (?P<who>.+?) ?"
+                     r"(?P<noun>monster|Normal Monster)\.",
+                     r"If you Tribute Summon an? (?P<who>.+?) ?(?P<noun>monster|Normal Monster), "
+                     r"you can treat this 1 monster as 2 Tributes\.")
+
+
+def double_tribute_of(sent: str) -> str | None:
+    """`doubleTribute := some <filter>` of a sentence matched with DOUBLE_TRIBUTE_RE."""
+    for pat in DOUBLE_TRIBUTE_RE:
+        m = re.fullmatch(pat, sent)
+        if m:
+            f = strict_filter(m["who"], **({"normal": "true"} if m["noun"] == "Normal Monster" else {}))
+            k = f"doubleTribute := some {f}"
+            KEYWORD_ZH_DYN[k] = f"上级召唤 `{f}` 怪兽的场合，这张卡可以作为 2 只的数量解放"
+            return k
+    return None
+
+
 def keyword_of(sent: str) -> str | None:
     """The `MonsterSpec` field of an ability sentence: a name in KEYWORD_SENTENCES (a `Bool` field), `atkPer := ...`
-    for ATK_PER_RE, `boosts := ...` for BOOST_CLAUSE, `battleProof := ...` or `shields := ...` (`battle_of`); None for
-    any other sentence."""
+    for ATK_PER_RE, `boosts := ...` for BOOST_CLAUSE, `battleProof := ...` or `shields := ...` (`battle_of`),
+    `doubleTribute := ...` (`double_tribute_of`); None for any other sentence."""
     if sent in KEYWORD_SENTENCES:
         return KEYWORD_SENTENCES[sent]
     try:
-        return atk_per_of(sent) or boosts_of(sent) or battle_of(sent)
+        return atk_per_of(sent) or boosts_of(sent) or battle_of(sent) or double_tribute_of(sent)
     except Unsupported:
         return None
 
@@ -3366,7 +3390,7 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
         ("效果怪兽", sum(1 for c, (k, h, t, g, q) in monsters if k or h or t or g or q),
          kinds["Effect Monster (main deck)"],
          "效果文本的每一句都是贯穿 / 直接攻击 / 两次攻击 / 按张数上升攻击力 / 给场上的怪兽加减攻击力 / 不会被战斗破坏 / "
-         "不受战斗伤害 / 召唤规则的特殊召唤的固定写法，"
+         "不受战斗伤害 / 召唤规则的特殊召唤 / 可以作为 2 只的数量解放的固定写法，"
          "或者整段符合一个手坑、从手卡发动的起动效果、诱发效果、起动效果、诱发即时效果的模板（也可以是贯穿 / 直接攻击加上一个诱发效果）"),
         ("额外卡组的怪兽", len(extras), sum(kinds[f"{k} Monster"] for k in EXTRA),
          "不含灵摆怪兽；第一行的素材符合一个模板（融合：卡名、系列、种族、属性、攻击力 / 守备力的上限、通常怪兽；"

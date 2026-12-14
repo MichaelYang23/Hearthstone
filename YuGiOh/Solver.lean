@@ -394,11 +394,10 @@ theorem State.normalSummon_shape {s x : State} {i : Nat} {ts : List Nat} {pos : 
         simp only [hk] at h
         split at h
         · rename_i hok
-          simp only [State.tributeOk, Bool.and_eq_true, beq_iff_eq] at hok
+          simp only [State.tributeOk, Bool.and_eq_true, decide_eq_true_eq] at hok
           obtain ⟨-, hok⟩ := hok
-          refine ⟨lt_length_of_getElem? hc, mem_tributeChoices hok.1.1.1.1 hok.1.1.1.2 ?_⟩
-          rw [hok.1.1.2]
-          exact tributesFor_le _
+          refine ⟨lt_length_of_getElem? hc, mem_tributeChoices hok.1.1.1.1.1 hok.1.1.1.1.2 ?_⟩
+          exact Nat.le_trans hok.1.1.1.2 (tributesFor_le _)
         · contradiction
   · contradiction
 

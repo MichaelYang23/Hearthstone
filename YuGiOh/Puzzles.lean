@@ -1171,8 +1171,8 @@ theorem puzzle41_filters :
 
 /-! ## 残局 42：E-紧急呼唤和古之规则
 
-在 `PuzzlesHeavy.lean` 里：「2401 赢不了」那一条（`puzzle42_lp2401`）内核搜索时一道就要约 11 GB 内存，
-单独放一个文件先编译，不和这里的残局同时证明。 -/
+在 `PuzzlesHeavy.lean` 里：「2401 赢不了」那一条（`puzzle42_lp2401`）一次检查整个局面的话内核要约 11 GB 内存，
+单独放一个文件先编译，不和这里的残局同时证明（现在按第一步分开检查，`State.no_win_split`，峰值约 5.4 GB）。 -/
 
 /-! ## 残局 43：守墓的侦察者
 
@@ -1340,7 +1340,17 @@ theorem puzzle47_line :
 
 theorem puzzle47_wins : (puzzle47 fieldDeck 2500).Wins := by decide +kernel
 
-theorem puzzle47_lp2501 : ¬ (puzzle47 fieldDeck 2501).Wins := by decide +kernel
+set_option maxHeartbeats 2000000 in
+/-- 按第一步分开检查（`State.no_win_split`），每次内核检查的内存少很多 -/
+theorem puzzle47_lp2501 : ¬ (puzzle47 fieldDeck 2501).Wins := by
+  refine State.no_win_split
+    [.changePosition 0, .changePosition 1, .changePosition 2, .toBattle, .ignite 0 [0] none] ?_ ?_ ?_ ?_
+  · decide +kernel
+  · decide +kernel
+  · decide +kernel
+  · intro a ha
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at ha
+    rcases ha with rfl | rfl | rfl | rfl | rfl <;> decide +kernel
 
 set_option maxHeartbeats 400000 in
 /-- 没有光芒冲击的话，酸雨最好：2000；只有大地力量的话一点伤害也给不了 -/
@@ -1730,7 +1740,16 @@ theorem puzzle56_line :
 
 theorem puzzle56_wins : (puzzle56 1900).Wins := by decide +kernel
 
-theorem puzzle56_lp1901 : ¬ (puzzle56 1901).Wins := by decide +kernel
+set_option maxHeartbeats 2000000 in
+/-- 按第一步分开检查（`State.no_win_split`），每次内核检查的内存少很多 -/
+theorem puzzle56_lp1901 : ¬ (puzzle56 1901).Wins := by
+  refine State.no_win_split [.summon 0 [], .set 0 [], .changePosition 0, .changePosition 1, .toBattle] ?_ ?_ ?_ ?_
+  · decide +kernel
+  · decide +kernel
+  · decide +kernel
+  · intro a ha
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at ha
+    rcases ha with rfl | rfl | rfl | rfl | rfl <;> decide +kernel
 
 /-- 超量素材放在宝石骑士·珍珠下面，不送去墓地；珍珠被黑洞破坏的话，两个超量素材也送去墓地 -/
 theorem xyz_overlay :
@@ -1916,7 +1935,16 @@ theorem puzzle60_line :
 
 theorem puzzle60_wins : (puzzle60 [] 2400).Wins := by decide +kernel
 
-theorem puzzle60_lp2401 : ¬ (puzzle60 [] 2401).Wins := by decide +kernel
+set_option maxHeartbeats 2000000 in
+/-- 按第一步分开检查（`State.no_win_split`），每次内核检查的内存少很多 -/
+theorem puzzle60_lp2401 : ¬ (puzzle60 [] 2401).Wins := by
+  refine State.no_win_split [.changePosition 0, .changePosition 1, .toBattle] ?_ ?_ ?_ ?_
+  · decide +kernel
+  · decide +kernel
+  · decide +kernel
+  · intro a ha
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at ha
+    rcases ha with rfl | rfl | rfl <;> decide +kernel
 
 /-- 取除的超量素材（恶魔召唤）送去自己的墓地，手甲射手留在场上，少了一个素材；两个都取除之后，
 素材没有了，不能再发动 -/
@@ -1953,7 +1981,16 @@ theorem puzzle61_line :
 
 theorem puzzle61_wins : (puzzle61 4900).Wins := by decide +kernel
 
-theorem puzzle61_lp4901 : ¬ (puzzle61 4901).Wins := by decide +kernel
+set_option maxHeartbeats 2000000 in
+/-- 按第一步分开检查（`State.no_win_split`），每次内核检查的内存少很多 -/
+theorem puzzle61_lp4901 : ¬ (puzzle61 4901).Wins := by
+  refine State.no_win_split [.changePosition 0, .changePosition 1, .toBattle] ?_ ?_ ?_ ?_
+  · decide +kernel
+  · decide +kernel
+  · decide +kernel
+  · intro a ha
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at ha
+    rcases ha with rfl | rfl | rfl <;> decide +kernel
 
 /-- 取除第 1 个素材（机械巨兵）的话，就赢不了了 -/
 theorem puzzle61_wrong_material :
@@ -8190,6 +8227,106 @@ theorem puzzle208_rules :
       [.ignite 0 [] none, .pass, .pass, .changePosition 0, .pass, .pass, .ignite 0 [] none]).isSome = false ∧
     ((State.setup { monsters := [moaiInterceptorCannons.toMonster .faceDown] } {}).run [.ignite 0 [] none]).isSome =
       false := by
+  decide
+
+
+/-! # 第六十一部分：可以作为 2 只的数量解放
+
+「上级召唤满足某种条件的怪兽的场合，这张卡可以作为 2 只的数量解放」（`MonsterSpec.doubleTribute`）：上级召唤、
+上级盖放的解放只数不超过要解放的数量，算作的数量合计不少于它（`State.tributeOk`）。效果无效的话只算 1 只，
+里侧表示也算 2 只（ygopro 的 `field::get_summon_release_list`：`EFFECT_DOUBLE_TRIBUTE` 是单体效果，不看表示形式，
+`STATUS_DISABLED` 的话不适用）。 -/
+
+/-! ## 残局 209：帝王海马
+
+自己场上有帝王海马（4 星，1700 攻。光属性怪兽上级召唤的场合，这张卡可以作为 2 只的数量解放）和血腥魔兽人
+（1900 攻），手卡是青眼白龙（光属性，8 星，3000 攻）。对手场上什么都没有。
+
+不召唤直接攻击是 3600；解放两只召唤青眼白龙只有 3000。只解放帝王海马召唤青眼白龙，和血腥魔兽人一起直接攻击：4900。 -/
+
+def puzzle209 (lp : Nat) : State :=
+  State.setup { monsters := [kaiserSeaHorse.toMonster, vorseRaider.toMonster], hand := [blueEyesWhiteDragon] } { lp }
+
+/-- 只解放帝王海马召唤青眼白龙，两只直接攻击 -/
+theorem puzzle209_line :
+    (puzzle209 4900).isLethal [.summon 0 [0], .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass,
+      .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle209_wins : (puzzle209 4900).Wins := by decide +kernel
+
+theorem puzzle209_lp4901 : ¬ (puzzle209 4901).Wins := by decide +kernel
+
+/-- 帝王海马和别的怪兽一起解放也可以（2 只）；里侧表示的帝王海马也算 2 只，上级盖放也一样；暗属性的黑魔术师不行；
+禁忌的圣杯让帝王海马的效果无效之后只算 1 只，要再解放 1 只 -/
+theorem puzzle209_rules :
+    ((puzzle209 8000).run [.summon 0 [0, 1]]).map (fun s => (s.me.monsters.map (·.name), s.me.grave.length)) =
+      some (["青眼白龙"], 2) ∧
+    ((State.setup { monsters := [kaiserSeaHorse.toMonster .faceDown], hand := [blueEyesWhiteDragon] } {}).run
+      [.summon 0 [0]]).isSome = true ∧
+    ((State.setup { monsters := [kaiserSeaHorse.toMonster], hand := [blueEyesWhiteDragon] } {}).run
+      [.set 0 [0]]).map (fun s => s.me.monsters.map fun m => (m.name, m.pos)) = some [("青眼白龙", .faceDown)] ∧
+    ((State.setup { monsters := [kaiserSeaHorse.toMonster], hand := [darkMagician] } {}).run
+      [.summon 0 [0]]).isSome = false ∧
+    ((State.setup { monsters := [kaiserSeaHorse.toMonster, vorseRaider.toMonster],
+                    hand := [forbiddenChalice, blueEyesWhiteDragon] } {}).run
+      [.activate 0 (some (.monster .mine 0)), .pass, .pass, .summon 0 [0]]).isSome = false ∧
+    ((State.setup { monsters := [kaiserSeaHorse.toMonster, vorseRaider.toMonster],
+                    hand := [forbiddenChalice, blueEyesWhiteDragon] } {}).run
+      [.activate 0 (some (.monster .mine 0)), .pass, .pass, .summon 0 [0, 1]]).isSome = true := by
+  decide
+
+/-! ## 残局 210：双价体和帝王海马
+
+自己场上有双价体（4 星，1700 攻。暗属性怪兽上级召唤的场合，这张卡可以作为 2 只的数量解放）和帝王海马（1700 攻），
+手卡是黑魔术师（暗属性，7 星，2500 攻）和青眼白龙（光属性，8 星，3000 攻）。对手场上什么都没有。
+
+解放双价体召唤黑魔术师是 4200；解放帝王海马召唤青眼白龙，和双价体一起直接攻击：4700。 -/
+
+def puzzle210 (lp : Nat) : State :=
+  State.setup { monsters := [doubleCoston.toMonster, kaiserSeaHorse.toMonster],
+                hand := [darkMagician, blueEyesWhiteDragon] } { lp }
+
+/-- 解放帝王海马召唤青眼白龙，两只直接攻击 -/
+theorem puzzle210_line :
+    (puzzle210 4700).isLethal [.summon 1 [1], .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass,
+      .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle210_wins : (puzzle210 4700).Wins := by decide +kernel
+
+theorem puzzle210_lp4701 : ¬ (puzzle210 4701).Wins := by decide +kernel
+
+/-- 双价体可以单独解放召唤黑魔术师，不能单独解放召唤青眼白龙；帝王海马反过来 -/
+theorem puzzle210_rules :
+    ((puzzle210 8000).run [.summon 0 [0]]).isSome = true ∧ ((puzzle210 8000).run [.summon 1 [0]]).isSome = false ∧
+    ((puzzle210 8000).run [.summon 0 [1]]).isSome = false := by
+  decide
+
+/-! ## 残局 211：圣构体
+
+自己场上有圣构体（4 星，1500 攻。光属性的通常怪兽上级召唤的场合，这张卡可以作为 2 只的数量解放）和血腥魔兽人
+（1900 攻），手卡是雷魔神-桑迦（光属性的效果怪兽，7 星，2600 攻）和青眼白龙（光属性的通常怪兽，3000 攻）。
+对手场上什么都没有。
+
+桑迦不是通常怪兽，要解放两只，只有 2600；解放圣构体召唤青眼白龙，和血腥魔兽人一起直接攻击：4900。 -/
+
+def puzzle211 (lp : Nat) : State :=
+  State.setup { monsters := [lightEffigy.toMonster, vorseRaider.toMonster],
+                hand := [sangaOfTheThunder, blueEyesWhiteDragon] } { lp }
+
+/-- 解放圣构体召唤青眼白龙，两只直接攻击 -/
+theorem puzzle211_line :
+    (puzzle211 4900).isLethal [.summon 1 [0], .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass,
+      .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle211_wins : (puzzle211 4900).Wins := by decide +kernel
+
+theorem puzzle211_lp4901 : ¬ (puzzle211 4901).Wins := by decide +kernel
+
+/-- 圣构体不能单独解放召唤桑迦，和血腥魔兽人一起可以；暗构体可以单独解放召唤黑魔术师 -/
+theorem puzzle211_rules :
+    ((puzzle211 8000).run [.summon 0 [0]]).isSome = false ∧ ((puzzle211 8000).run [.summon 0 [0, 1]]).isSome = true ∧
+    ((State.setup { monsters := [darkEffigy.toMonster], hand := [darkMagician] } {}).run
+      [.summon 0 [0]]).isSome = true := by
   decide
 
 end YuGiOh.Puzzles

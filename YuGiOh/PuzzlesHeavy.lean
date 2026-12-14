@@ -5,7 +5,8 @@ import YuGiOh.RealCards
 # 游戏王：内存用得最多的残局
 
 和 `Puzzles.lean` 一样的残局（同一个命名空间 `YuGiOh.Puzzles`，差分测试照样收集），只是单独放在这个文件里：
-一个文件里的定理是同时证明的，内存叠在一起。这里的残局一道就要很多内存（残局 42 的「2401 赢不了」约 11 GB），
+一个文件里的定理是同时证明的，内存叠在一起。这里的残局一道就要很多内存（残局 42 的「2401 赢不了」一次检查整个局面的话
+约 11 GB；现在按第一步分开检查，`State.no_win_split`，编译这个文件的峰值约 5.4 GB），
 `Puzzles.lean` 导入这个文件，所以先编译这里，再编译别的残局，峰值不会叠加。
 -/
 
@@ -39,7 +40,16 @@ theorem puzzle42_line :
 
 theorem puzzle42_wins : (puzzle42 [eEmergencyCall, ancientRules] 2400).Wins := by decide +kernel
 
-theorem puzzle42_lp2401 : ¬ (puzzle42 [eEmergencyCall, ancientRules] 2401).Wins := by decide +kernel
+set_option maxHeartbeats 2000000 in
+/-- 按第一步分开检查（`State.no_win_split`），每次内核检查的内存少很多 -/
+theorem puzzle42_lp2401 : ¬ (puzzle42 [eEmergencyCall, ancientRules] 2401).Wins := by
+  refine State.no_win_split [.activate 0 none [], .changePosition 0, .changePosition 1, .toBattle] ?_ ?_ ?_ ?_
+  · decide +kernel
+  · decide +kernel
+  · decide +kernel
+  · intro a ha
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at ha
+    rcases ha with rfl | rfl | rfl | rfl <;> decide +kernel
 
 theorem puzzle42_bladedge : (puzzle42 [eEmergencyCall] 900).Wins ∧ ¬ (puzzle42 [eEmergencyCall] 901).Wins :=
   ⟨by decide +kernel, by decide +kernel⟩
