@@ -4819,7 +4819,7 @@ theorem puzzle126_rules :
 起动效果的代价是丢弃手卡（`IgnCost.discard`：「从手卡丢弃 1 张魔法卡」「从手卡把 1 张……送去墓地」），
 丢弃哪几张由发动的一方选（`Action.ignite` 的第二个参数是手卡的编号）。和 ygopro 一样：
 
-* 手卡里没有满足条件的卡就不能发动；丢弃的卡送去墓地，什么都不诱发；
+* 手卡里没有满足条件的卡就不能发动；丢弃的卡送去墓地（这里的卡都没有「被丢弃时」的效果，见第四十七部分）；
 * 先支付代价再选对象（`Duel.DiscardHand`、`Duel.SendtoGrave` 在 `SetCost` 里）；
 * 没有「1 回合 1 次」的（命运英雄 扣杀人、树熊海獭树熊）一回合可以发动多次，每次都要丢弃一张手卡
   （所以一回合能发动的次数有限，见 `State.ignite_budget`）；
@@ -5934,5 +5934,204 @@ theorem puzzle154_reborn :
                    deck := [blackwingBlizzardTheFarNorth, blackwingBoraTheSpear] }
       { monsters := [battleWarrior.toMonster] }).run [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass,
       .pass, .pass, .trigger 0 none] = none := by decide
+
+/-! # 第四十七部分：「被丢弃时」的效果
+
+「这张卡被丢弃去墓地时」的诱发效果（`TrigWhen.discarded byEffect byOpp`）。和 ygopro 一样：
+
+* 暗黑界的刺客 卡其（以场上 1 只怪兽为对象破坏）、暗黑界的策士 格林（以场上 1 张魔法·陷阱卡为对象破坏）：
+  被**效果**丢弃才诱发（脚本的条件 `bit.band(r,0x4040)==0x4040`，`REASON_EFFECT＋REASON_DISCARD`）：
+  天使的施舍、手札抹杀、变形壶；作为代价丢弃（闪电旋涡、缔结契约的龙之战士……）、诡术师的召唤规则丢弃都不诱发；
+* 魔轰神兽 凯希（以场上 1 张表侧表示的卡为对象破坏）：只要是丢弃（`bit.band(r,REASON_DISCARD)~=0`）就诱发，
+  作为代价丢弃、诡术师的召唤规则丢弃（`REASON_SPSUMMON＋REASON_DISCARD`）也诱发；
+* 电蛇（抽 2 张）、伊比（给与对方 1000 伤害）：被**对方**的卡的效果从手卡丢弃才诱发（`rp==1-tp`）：
+  对方的变形壶、自己的手札抹杀丢弃对方的电蛇和伊比；
+* 「把手卡送去墓地」的代价不是丢弃（脚本只给 `REASON_COST`）：卡片反转者、电脑网挖矿、疾行机人刮刮乐、魔法再生
+  （`Card.sendCost`）、命运英雄 扣杀人、冰结界的军师、树熊海獭树熊（`IgnAbility.send`）送去墓地的卡不诱发；
+* 都是必发效果，能发动就一定要发动。效果丢弃的卡在效果处理完以后诱发，和同时诱发的别的效果按 SEGOC 的顺序组成连锁
+  （回合玩家的先）；作为代价丢弃的卡在发动时诱发，这一环的连锁处理完以后才发动。 -/
+
+/-! ## 残局 155：天使的施舍和暗黑界
+
+手卡是天使的施舍，卡组从上往下是暗黑界的刺客 卡其、暗黑界的策士 格林、豌豆战士（1400 攻），自己场上是
+紫翠玉龙（2000 攻）。对方场上是守备表示的神秘精灵（守备 2000）和盖放的神圣防护罩 -反射镜力-
+（对方怪兽宣言攻击时，对方场上攻击表示的怪兽全部破坏）。
+
+天使的施舍抽 3 张，丢弃卡其和格林：卡其破坏神秘精灵，格林破坏反射镜力。通常召唤豌豆战士，两只直接攻击：3400。
+丢弃豌豆战士的话少了一只攻击的怪兽（卡其、格林只有 300 攻）；只丢弃卡其或者格林的话，不是反射镜力把攻击的怪兽全部破坏，
+就是紫翠玉龙打不破神秘精灵。 -/
+
+def puzzle155 (lp : Nat) : State :=
+  State.setup
+    { hand := [gracefulCharity], deck := [kahkkiGuerillaOfDarkWorld, grenTacticianOfDarkWorld, beanSoldier],
+      monsters := [alexandriteDragon.toMonster] }
+    { lp, monsters := [mysticalElf.toMonster .defense], spellTraps := [mirrorForce.toSet] }
+
+/-- 天使的施舍丢弃第 0 张（卡其）和第 1 张（格林）：卡其以神秘精灵为对象，格林以反射镜力为对象；
+通常召唤豌豆战士，两只直接攻击 -/
+theorem puzzle155_line :
+    (puzzle155 3400).isLethal [.activate 0 none, .pass, .pass, .choose (some (.discard [0, 1])),
+      .trigger 0 (some (.monster .opp 0)), .trigger 0 (some (.spellTrap .opp 0)), .pass, .pass, .summon 0 [], .pass,
+      .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass,
+      .pass] = true := by decide
+
+theorem puzzle155_wins : (puzzle155 3400).Wins := by decide +kernel
+
+theorem puzzle155_lp3401 : ¬ (puzzle155 3401).Wins := by decide +kernel
+
+/-- 卡其、格林必须发动（不能放弃）：卡其只能以怪兽为对象（自己的也行），格林只能以魔法·陷阱卡为对象；
+只丢弃卡其的话只有卡其诱发；以自己的紫翠玉龙为对象的话破坏它。作为代价丢弃（闪电旋涡）的卡其不诱发；
+自己的天使的施舍丢弃的电蛇、伊比不诱发（要被对方的效果丢弃）。
+手札抹杀：自己的卡其诱发，自己的电蛇不诱发，对方的电蛇和伊比诱发（自己的先组成连锁）：
+对方抽 1＋2 张，自己受到 1000 伤害 -/
+theorem puzzle155_rules :
+    ((puzzle155 8000).run [.activate 0 none, .pass, .pass, .choose (some (.discard [0, 1]))]).map
+      (fun s => (s.pending.map Pend.name, (s.step .pass).isSome,
+        [some (Target.monster .mine 0), some (.monster .opp 0), some (.spellTrap .opp 0), none].map fun t =>
+          ((s.step (.trigger 0 t)).isSome, (s.step (.trigger 1 t)).isSome))) =
+      some (["暗黑界的刺客 卡其", "暗黑界的策士 格林"], false,
+        [(true, false), (true, false), (false, true), (false, false)]) ∧
+    ((puzzle155 8000).run [.activate 0 none, .pass, .pass, .choose (some (.discard [0, 2]))]).map
+      (fun s => (s.pending.map Pend.name, s.me.hand.map Card.name)) =
+      some (["暗黑界的刺客 卡其"], ["暗黑界的策士 格林"]) ∧
+    ((puzzle155 8000).run [.activate 0 none, .pass, .pass, .choose (some (.discard [0, 2])),
+      .trigger 0 (some (.monster .mine 0)), .pass, .pass]).map (fun s => (s.me.monsters.length, s.me.grave.map Card.name)) =
+      some (0, ["暗黑界的刺客 卡其", "豌豆战士", "天使的施舍", "紫翠玉龙"]) ∧
+    ((State.setup { hand := [lightningVortex, kahkkiGuerillaOfDarkWorld, grenTacticianOfDarkWorld] }
+      { monsters := [alexandriteDragon.toMonster] }).run [.activate 0 none [0], .pass, .pass]).map
+      (fun s => (s.pending.map Pend.name, s.me.grave.map Card.name, s.opp.monsters.length)) =
+      some ([], ["暗黑界的刺客 卡其", "闪电旋涡"], 0) ∧
+    ((State.setup { hand := [gracefulCharity, electricSnake, minar], deck := [beanSoldier, beanSoldier, beanSoldier] }
+      {}).run [.activate 0 none, .pass, .pass, .choose (some (.discard [0, 1]))]).map
+      (fun s => (s.pending.map Pend.name, s.opp.lp)) = some ([], 8000) ∧
+    ((State.setup
+      { hand := [cardDestruction, kahkkiGuerillaOfDarkWorld, electricSnake], deck := [beanSoldier, beanSoldier, beanSoldier] }
+      { hand := [electricSnake, minar], deck := [beanSoldier, beanSoldier, beanSoldier, beanSoldier],
+        monsters := [alexandriteDragon.toMonster] }).run [.activate 0 none, .pass, .pass]).map
+      (fun s => s.pending.map fun p => (p.who, p.name)) =
+      some [(.mine, "暗黑界的刺客 卡其"), (.opp, "电蛇"), (.opp, "伊比")] ∧
+    ((State.setup
+      { hand := [cardDestruction, kahkkiGuerillaOfDarkWorld, electricSnake], deck := [beanSoldier, beanSoldier, beanSoldier] }
+      { hand := [electricSnake, minar], deck := [beanSoldier, beanSoldier, beanSoldier, beanSoldier],
+        monsters := [alexandriteDragon.toMonster] }).run [.activate 0 none, .pass, .pass,
+      .trigger 0 (some (.monster .opp 0)), .trigger 0 none, .trigger 0 none, .pass, .pass]).map
+      (fun s => (s.me.lp, s.opp.hand.length, s.opp.monsters.length, s.chain.length)) = some (7000, 4, 0, 0) := by
+  decide
+
+/-! ## 残局 156：诡术师和魔轰神兽 凯希
+
+手卡是诡术师（5 星，2000 攻。丢弃 1 张手卡，从手卡特殊召唤）、魔轰神兽 凯希（800 攻）、暗黑界的刺客 卡其（300 攻），
+自己场上没有卡。对方场上是表侧表示的和平使者（攻击力 1500 以上的怪兽不能攻击）。
+
+诡术师丢弃凯希特殊召唤：凯希诱发，破坏和平使者。通常召唤卡其，两只直接攻击：2300。
+丢弃卡其的话卡其不诱发（不是被效果丢弃），诡术师不能攻击，只有通常召唤的凯希 800。 -/
+
+def puzzle156 (lp : Nat) : State :=
+  State.setup { hand := [theTricky, theFabledCatsith, kahkkiGuerillaOfDarkWorld] }
+    { lp, spellTraps := [messengerOfPeace.toFaceUp] }
+
+/-- 诡术师丢弃第 0 张（除去诡术师以后的手卡：凯希），凯希以和平使者为对象；通常召唤卡其，两只直接攻击 -/
+theorem puzzle156_line :
+    (puzzle156 2300).isLethal [.proc 0 false [0], .trigger 0 (some (.spellTrap .opp 0)), .pass, .pass, .summon 0 [],
+      .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass,
+      .pass, .pass] = true := by decide
+
+theorem puzzle156_wins : (puzzle156 2300).Wins := by decide +kernel
+
+theorem puzzle156_lp2301 : ¬ (puzzle156 2301).Wins := by decide +kernel
+
+/-- 诡术师丢弃卡其的话不诱发；凯希只能以表侧表示的卡为对象（盖放的反射镜力、里侧表示的神秘精灵不行，
+自己的诡术师可以）。作为代价丢弃也诱发：闪电旋涡、缔结契约的龙之战士的连锁处理完以后发动；
+「把手卡送去墓地」的卡片反转者、树熊海獭树熊不诱发 -/
+theorem puzzle156_rules :
+    ((puzzle156 8000).run [.proc 0 false [1]]).map (fun s => s.pending.map Pend.name) = some [] ∧
+    ((State.setup { hand := [theTricky, theFabledCatsith] }
+      { spellTraps := [mirrorForce.toSet, messengerOfPeace.toFaceUp], monsters := [mysticalElf.toMonster .faceDown] }).run
+      [.proc 0 false [0]]).map (fun s =>
+        [some (Target.spellTrap .opp 0), some (.spellTrap .opp 1), some (.monster .opp 0), some (.monster .mine 0),
+          none].map fun t => (s.step (.trigger 0 t)).isSome) = some [false, true, false, true, false] ∧
+    ((State.setup { hand := [lightningVortex, theFabledCatsith] }
+      { spellTraps := [messengerOfPeace.toFaceUp], monsters := [alexandriteDragon.toMonster] }).run
+      [.activate 0 none [0]]).map (fun s => (s.pending.map Pend.name, s.chain.length)) = some ([], 1) ∧
+    ((State.setup { hand := [lightningVortex, theFabledCatsith] }
+      { spellTraps := [messengerOfPeace.toFaceUp], monsters := [alexandriteDragon.toMonster] }).run
+      [.activate 0 none [0], .pass, .pass, .trigger 0 (some (.spellTrap .opp 0)), .pass, .pass]).map
+      (fun s => (s.opp.spellTraps.length, s.opp.monsters.length, s.me.grave.map Card.name)) =
+      some (0, 0, ["魔轰神兽 凯希", "闪电旋涡"]) ∧
+    ((State.setup { hand := [theFabledCatsith], deck := [lancerLindwurm], monsters := [dragonicWarrior.toMonster] }
+      { spellTraps := [messengerOfPeace.toFaceUp] }).run
+      [.ignite 0 [0] none, .pass, .pass, .choose (some (.deck 0 false))]).map (fun s => s.pending.map Pend.name) =
+      some ["魔轰神兽 凯希"] ∧
+    ((State.setup { hand := [cardRotator, theFabledCatsith] }
+      { spellTraps := [messengerOfPeace.toFaceUp], monsters := [alexandriteDragon.toMonster] }).run
+      [.activate 0 none [0], .pass, .pass]).map (fun s => (s.pending.map Pend.name, s.me.grave.map Card.name)) =
+      some ([], ["魔轰神兽 凯希", "卡片反转者"]) ∧
+    ((State.setup { hand := [theFabledCatsith], monsters := [koaloKoala.toMonster] }
+      { spellTraps := [messengerOfPeace.toFaceUp], monsters := [alexandriteDragon.toMonster] }).run
+      [.ignite 0 [0] (some (.monster .opp 0)), .pass, .pass]).map (fun s => (s.pending.map Pend.name, s.opp.monsters.length)) =
+      some ([], 0) := by decide
+
+/-! ## 残局 157：对方的变形壶和伊比
+
+手卡是伊比（3 星，850 攻。被对方的卡的效果从手卡丢弃时，给与对方 1000 伤害）和豌豆战士（4 星，1400 攻），
+自己场上是基因狼人（2000 攻），卡组是 5 张蟹龟（仪式怪兽，不能通常召唤）。对方场上是里侧守备表示的变形壶
+（守备 600。反转：双方丢弃全部手卡，各抽 5 张），卡组是 5 张蟹龟。
+
+通常召唤豌豆战士，攻击变形壶：变形壶反转，伊比被对方的效果丢弃，给与对方 1000 伤害；基因狼人直接攻击：3000。
+通常召唤伊比的话只有基因狼人的 2000；基因狼人攻击变形壶的话只有 1000＋1400。 -/
+
+def puzzle157 (lp : Nat) : State :=
+  State.setup
+    { hand := [minar, beanSoldier], monsters := [geneWarpedWarwolf.toMonster],
+      deck := [crabTurtle, crabTurtle, crabTurtle, crabTurtle, crabTurtle] }
+    { lp, monsters := [morphingJar.toMonster .faceDown], deck := [crabTurtle, crabTurtle, crabTurtle, crabTurtle, crabTurtle] }
+
+/-- 通常召唤第 1 张（豌豆战士），攻击变形壶；对方发动变形壶的效果，自己发动伊比的效果；基因狼人直接攻击 -/
+theorem puzzle157_line :
+    (puzzle157 3000).isLethal [.summon 1 [], .pass, .pass, .toBattle, .pass, .pass, .attack 1 (some 0), .pass, .pass,
+      .pass, .pass, .trigger 0 none, .pass, .pass, .trigger 0 none, .pass, .pass, .attack 0 none, .pass, .pass, .pass,
+      .pass] = true := by decide +kernel
+
+theorem puzzle157_wins : (puzzle157 3000).Wins := by decide +kernel
+
+theorem puzzle157_lp3001 : ¬ (puzzle157 3001).Wins := by decide +kernel
+
+/-- 变形壶的效果必须发动；丢弃的豌豆战士没有效果，伊比诱发。电蛇（被对方的卡的效果从手卡丢弃时抽 2 张）也被丢弃的话
+两个都诱发：给与对方 1000 伤害，抽 5＋2 张。自己的手札抹杀、自己反转召唤的变形壶丢弃的伊比和电蛇不诱发，
+对方手卡里的伊比诱发，给与自己 1000 伤害 -/
+theorem puzzle157_rules :
+    ((puzzle157 8000).run [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass]).map
+      (fun s => (s.pending.map fun p => (p.who, p.name), (s.step .pass).isSome)) =
+      some ([(.opp, "变形壶")], false) ∧
+    ((puzzle157 8000).run [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass, .trigger 0 none,
+      .pass, .pass]).map (fun s => s.pending.map fun p => (p.who, p.name)) = some [(.mine, "伊比")] ∧
+    ((State.setup
+      { hand := [minar, electricSnake], monsters := [geneWarpedWarwolf.toMonster],
+        deck := [crabTurtle, crabTurtle, crabTurtle, crabTurtle, crabTurtle, ookazi, hinotama] }
+      { monsters := [morphingJar.toMonster .faceDown], deck := [crabTurtle, crabTurtle, crabTurtle, crabTurtle, crabTurtle] }).run
+      [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass, .trigger 0 none, .pass, .pass]).map
+      (fun s => s.pending.map fun p => (p.who, p.name)) = some [(.mine, "伊比"), (.mine, "电蛇")] ∧
+    ((State.setup
+      { hand := [minar, electricSnake], monsters := [geneWarpedWarwolf.toMonster],
+        deck := [crabTurtle, crabTurtle, crabTurtle, crabTurtle, crabTurtle, ookazi, hinotama] }
+      { monsters := [morphingJar.toMonster .faceDown], deck := [crabTurtle, crabTurtle, crabTurtle, crabTurtle, crabTurtle] }).run
+      [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass, .trigger 0 none, .pass, .pass,
+        .trigger 0 none, .trigger 0 none, .pass, .pass]).map
+      (fun s => (s.opp.lp, s.me.hand.map Card.name |>.drop 5)) = some (7000, ["昼夜的大火灾", "火球"]) ∧
+    ((State.setup { hand := [cardDestruction, minar, electricSnake], deck := [beanSoldier, beanSoldier] }
+      { hand := [minar], deck := [beanSoldier] }).run [.activate 0 none, .pass, .pass]).map
+      (fun s => s.pending.map fun p => (p.who, p.name)) = some [(.opp, "伊比")] ∧
+    ((State.setup
+      { hand := [minar, electricSnake], deck := [beanSoldier, beanSoldier, beanSoldier, beanSoldier, beanSoldier],
+        monsters := [morphingJar.toMonster .faceDown] }
+      { hand := [minar], deck := [beanSoldier, beanSoldier, beanSoldier, beanSoldier, beanSoldier] }).run
+      [.changePosition 0, .trigger 0 none, .pass, .pass]).map
+      (fun s => s.pending.map fun p => (p.who, p.name)) = some [(.opp, "伊比")] ∧
+    ((State.setup
+      { hand := [minar, electricSnake], deck := [beanSoldier, beanSoldier, beanSoldier, beanSoldier, beanSoldier],
+        monsters := [morphingJar.toMonster .faceDown] }
+      { hand := [minar], deck := [beanSoldier, beanSoldier, beanSoldier, beanSoldier, beanSoldier] }).run
+      [.changePosition 0, .trigger 0 none, .pass, .pass, .trigger 0 none, .pass, .pass]).map
+      (fun s => (s.me.lp, s.opp.lp)) = some (7000, 8000) := by decide +kernel
 
 end YuGiOh.Puzzles

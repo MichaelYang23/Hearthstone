@@ -2,7 +2,7 @@
 
 **由 `scripts/import_yugioh.py generate` 生成，请不要手动修改。**
 
-数据日期 2026-12-05。`YuGiOh/RealCards.lean` 收录了 1255 张卡，占全部 14470 张卡（同一张卡的不同密码算一张）的 8.7%。只收录模型能**精确**表示的卡：判断标准是英文效果文本，而不是人工挑选。
+数据日期 2026-12-05。`YuGiOh/RealCards.lean` 收录了 1260 张卡，占全部 14470 张卡（同一张卡的不同密码算一张）的 8.7%。只收录模型能**精确**表示的卡：判断标准是英文效果文本，而不是人工挑选。
 
 ## 收录的卡
 
@@ -10,7 +10,7 @@
 |---|---|---|---|
 | 通常怪兽 | 691 | 706 | 灵摆怪兽只收录没有灵摆效果的（刻度、发动到灵摆区和灵摆召唤建模了，灵摆效果还没有） |
 | 仪式怪兽 | 15 | 161 | 没有效果的：效果文本只是「可以用……仪式召唤」「只能用仪式魔法卡……仪式召唤」这样的提示 |
-| 效果怪兽 | 233 | 6353 | 效果文本的每一句都是贯穿 / 直接攻击 / 两次攻击 / 按张数上升攻击力 / 给场上的怪兽加减攻击力 / 不会被战斗破坏 / 不受战斗伤害 / 召唤规则的特殊召唤的固定写法，或者整段符合一个手坑、诱发效果、起动效果、诱发即时效果的模板（也可以是贯穿 / 直接攻击加上一个诱发效果） |
+| 效果怪兽 | 238 | 6353 | 效果文本的每一句都是贯穿 / 直接攻击 / 两次攻击 / 按张数上升攻击力 / 给场上的怪兽加减攻击力 / 不会被战斗破坏 / 不受战斗伤害 / 召唤规则的特殊召唤的固定写法，或者整段符合一个手坑、诱发效果、起动效果、诱发即时效果的模板（也可以是贯穿 / 直接攻击加上一个诱发效果） |
 | 额外卡组的怪兽 | 76 | 2224 | 不含灵摆怪兽；第一行的素材符合一个模板（融合：卡名、系列、种族、属性、攻击力 / 守备力的上限、通常怪兽；同调：1 只调整 + 1 只（以上）调整以外的怪兽；超量：同样等级的怪兽 n 只（以上）；连接：怪兽 n 只（以上）），其余的部分和效果怪兽的条件一样 |
 | 魔法卡 | 171 | 2921 | 通常、速攻、永续、装备、场地、仪式魔法：效果文本整段符合一个模板（仪式魔法：仪式召唤收录了的仪式怪兽，或者某个属性的任意仪式怪兽） |
 | 陷阱卡 | 69 | 2105 | 通常、反击、永续陷阱：效果文本整段符合一个模板 |
@@ -153,6 +153,7 @@
 | 魔犬 八鬼犬 | Doomdog Octhros | 3 | 800 / 800 | 从场上送去墓地时 | `.search { races := [.fiend], minLevel := 8, maxLevel := 8 } false` |  | 按卡名 |  |
 | 网络小龙 | Draconnet | 3 | 1400 / 1200 | 通常召唤成功时 | `.summonCard .handOrDeck { maxLevel := 2, normal := true } (some .defense)` | 是 |  | 是 |
 | 龙骑手 | Dragon Manipulator | 3 | 700 / 800 | 反转 | `.control { races := [.dragon] }` |  |  |  |
+| 电蛇 | Electric Snake | 3 | 800 / 900 | 被对方的效果从手卡丢弃去墓地时 | `.draw 2` |  |  |  |
 | 进化虫·半甲齿龟 | Evoltile Odonto | 2 | 500 / 1200 | 通常召唤成功时 | `.summonCard .hand { series := some "Evolsaur" } none` | 是 |  | 是 |
 | 进化虫·西洛仙蜥 | Evoltile Westlo | 3 | 700 / 1900 | 反转 | `.summonCard .deck { series := some "Evolsaur" } none` |  |  |  |
 | 炎狱恶魔 | Flamvell Fiend | 5 | 2100 / 1200 | 给与对方战斗伤害时 | `.tally 200 { myGrave := some { races := [.pyro] }, need := false }` |  |  |  |
@@ -175,6 +176,7 @@
 | 重力球 | Gravitic Orb | 3 | 1100 / 700 | 反转 | `.positions false true { atk := true, dfn := true }` |  |  |  |
 | 绿色零件 | Green Gadget | 4 | 1400 / 600 | 通常召唤、特殊召唤成功时 | `.search { name := some "红色零件" } false` | 是 |  | 是 |
 | 玄武召唤士 | Green Turtle Summoner | 3 | 400 / 1500 | 反转 | `.destroyMonster { side := some .opp, faceDown := true }` |  |  |  |
+| 暗黑界的策士 格林 | Gren, Tactician of Dark World | 2 | 300 / 500 | 被效果丢弃去墓地时 | `.destroySpellTrap` |  |  |  |
 | 游击风筝 | Guerilla Kite | 4 | 1600 / 200 | 从场上送去墓地时 | `.damage 500 0` |  | 按卡名 |  |
 | 天轮之葬送士 | Guiding Light | 1 | 0 / 0 | 通常召唤成功时 | `.reborn { attrs := [.light], minLevel := 1, maxLevel := 1 } false` | 是 |  | 是 |
 | 共鸣虫 | Howling Insect | 3 | 1200 / 1300 | 被战斗破坏送去墓地时 | `.summonCard .deck { races := [.insect], maxAtk := some 1500 } none` | 是 |  | 是 |
@@ -183,12 +185,14 @@
 | 虹蜥 | Ipiria | 2 | 500 / 500 | 召唤·反转召唤·特殊召唤成功时 | `.draw 1` |  | 按卡名 |  |
 | 名工 虎铁 | Iron Blacksmith Kotetsu | 2 | 500 / 500 | 反转 | `.search { sort := .spell (some .equip) } false` |  |  |  |
 | 废品同调士 | Junk Synchron | 3 | 1300 / 500 | 通常召唤成功时 | `.reborn { maxLevel := 2 } true true` | 是 |  | 是 |
+| 暗黑界的刺客 卡其 | Kahkki, Guerilla of Dark World | 2 | 300 / 500 | 被效果丢弃去墓地时 | `.destroyMonster { faceDown := true }` |  |  |  |
 | 调试瓢虫女郎 | Lady Debug | 4 | 1700 / 1400 | 通常召唤、特殊召唤成功时 | `.search { races := [.cyberse], maxLevel := 3 } false` | 是 | 按卡名 |  |
 | 锁猫 | Lock Cat | 3 | 1200 / 1000 | 通常召唤成功时 | `.reborn { races := [.beast], minLevel := 1, maxLevel := 1 } true true` | 是 |  | 是 |
 | 食恶餐刀鬼 | Malicevorous Knife | 2 | 600 / 100 | 通常召唤成功时 | `.reborn { series := some "Malicevorous", except := ["食恶餐刀鬼"] } false` | 是 |  | 是 |
 | 食人虫 | Man-Eater Bug | 2 | 450 / 600 | 反转 | `.destroyMonster { faceDown := true }` |  |  |  |
 | 假面龙 | Masked Dragon | 3 | 1400 / 1100 | 被战斗破坏送去墓地时 | `.summonCard .deck { races := [.dragon], maxAtk := some 1500 } none` | 是 |  | 是 |
 | 假面魔道士 | Masked Sorcerer | 4 | 900 / 1400 | 给与对方战斗伤害时 | `.draw 1` |  |  |  |
+| 伊比 | Minar | 3 | 850 / 750 | 被对方的效果从手卡丢弃去墓地时 | `.damage 1000 0` |  |  |  |
 | 地雷石人 | Mine Golem | 3 | 1000 / 1900 | 被战斗破坏送去墓地时 | `.damage 500 0` |  |  |  |
 | 变形壶 | Morphing Jar | 2 | 700 / 600 | 反转 | `.handReset (some 5)` |  |  |  |
 | 母灰熊 | Mother Grizzly | 4 | 1400 / 1000 | 被战斗破坏送去墓地时 | `.summonCard .deck { attrs := [.water], maxAtk := some 1500 } (some .attack)` | 是 |  | 是 |
@@ -227,6 +231,7 @@
 | 同调士探索者 | Synchron Explorer | 2 | 0 / 700 | 通常召唤成功时 | `.reborn { series := some "Synchron" } false true` | 是 |  | 是 |
 | 奴隶猿 | Test Ape | 2 | 700 / 300 | 被战斗破坏送去墓地时 | `.summonCard .deck { series := some "Gladiator Beast", maxLevel := 4 } none` | 是 |  | 是 |
 | 恶魔烹调师 | The Bistro Butcher | 4 | 1800 / 1000 | 给与对方战斗伤害时 | `.draws 0 2` |  |  |  |
+| 魔轰神兽 凯希 | The Fabled Catsith | 1 | 800 / 600 | 被丢弃去墓地时 | `.destroyCard { faceDown := false }` |  |  |  |
 | 铁皮金鱼 | Tin Goldfish | 4 | 800 / 2000 | 通常召唤成功时 | `.summonCard .hand { minLevel := 4, maxLevel := 4 } none` | 是 |  | 是 |
 | 三轮车人 | Tricular | 3 | 300 / 300 | 被战斗破坏送去墓地时 | `.summonCard .handOrDeck { name := some "二轮车人" } none` | 是 |  | 是 |
 | 三叉戟战士 | Trident Warrior | 4 | 1800 / 1200 | 通常召唤成功时 | `.summonCard .hand { minLevel := 3, maxLevel := 3 } none` | 是 |  | 是 |
@@ -648,4 +653,4 @@
 | 额外卡组的怪兽的其他素材写法（「卡名不同的怪兽」「包含……的怪兽」「效果怪兽」……）、其他效果（召唤条件、取除超量素材之后的其他效果、看连接标记的效果……） | 2148 张 |
 | 有效果的仪式怪兽，其他仪式魔法（别的写法、仪式召唤收录不了的怪兽、解放墓地的怪兽……） | 211 张 |
 | 灵摆效果（灵摆区的卡的效果；没有灵摆效果的灵摆怪兽已经收录） | 388 张 |
-| 其他效果怪兽的效果（其他诱发效果、起动效果、诱发即时效果、永续效果……） | 6117 张 |
+| 其他效果怪兽的效果（其他诱发效果、起动效果、诱发即时效果、永续效果……） | 6112 张 |

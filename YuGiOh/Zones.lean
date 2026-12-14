@@ -1238,7 +1238,8 @@ theorem State.ZonesOk.procSummon {s x : State} {i : Nat} {d : Bool} {cs : List N
           refine State.ZonesOk.endSummon' (State.ZonesOk.players (State.ZonesOk.addSpecial (side := .mine) ?_) rfl rfl)
           cases p.cost with
           | none => exact h1
-          | discard => exact State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h1
+          | discard => exact State.ZonesOk.missTiming (State.ZonesOk.addPending
+              (State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h1))
           | tribute f => exact State.ZonesOk.missTiming (State.ZonesOk.payCost (fun _ => rfl) h1)
         · contradiction
       · contradiction

@@ -54,7 +54,11 @@ import YuGiOh.Solver
   怪兽的诱发效果、起动效果、诱发即时效果让怪兽回到手卡（企鹅士兵、星圣·昴星团）也一样，预算放不下，不收录；
   错过时点的效果只会让预算减少。检索（从卡组加入手卡）不改变预算：魔法陷阱卡多算的 4 跟着卡走。
   抽卡也不改变预算（卡组和手卡的卡算得一样），丢弃手卡（天使的施舍、手札抹杀、变形壶）让预算减少
-  （`Player.drawDiscard_weight_le`、`Player.handReset_weight_le`）。
+  （`Player.drawDiscard_weight_le`、`Player.handReset_weight_le`）。丢弃的卡「被丢弃时」诱发的效果
+  （`TrigWhen.discarded`）只收录「安全」的（`TrigAbility.ok`），每张最多诱发 1 个（+4，`discardFires_weight`），
+  丢弃的卡每张 -26（`Player.drawDiscard_weight`、`Player.handReset_weight`、`Cost.pay_weight_discarded`）；
+  作为发动的代价丢弃的话，丢弃了 `k ≥ 1` 张时减少的至少 `26 + 26 * k`，比连锁的一环最多增加的 `1 + 30 + 4 * k`
+  加上窗口的 2 多（`State.pushLink_budget`、`State.ignite_budget`）。
   诱发效果、起动效果的一环（-1）从卡组、手卡特殊召唤怪兽时不增加预算：卡离开卡组或手卡（-26），怪兽最多 +22
   （包括它「特殊召唤成功时」诱发的效果：这样的效果只收录 `TrigEffect.safe` 的（`TrigAbility.ok`），诱发了的效果的 4
   就是它表侧表示时不再留着的 4，`Monster.spSummon_pot`）；
@@ -93,6 +97,7 @@ def Monster.reserve (m : Monster) : Nat :=
     | .battleDestroyed | .toGrave => 4
     | .destroysByBattle _ => 0
     | .battleDamage _ => if m.dealt then 0 else 4
+    | .discarded _ _ => 0
   | none => 0
 
 /-- 这只怪兽有一回合只能发动一次的起动效果或诱发即时效果（「1 回合 1 次」或者按卡名的） -/
@@ -377,6 +382,7 @@ theorem Monster.fires_toGrave (m : Monster) (side : Side) (b : Bool) :
     | destroysByBattle => simp [TrigWhen.firesOn]
     | battleDamage => simp [TrigWhen.firesOn]
     | spSummoned n fl => cases fl <;> simp [TrigWhen.firesOn]
+    | discarded => simp [TrigWhen.firesOn]
 
 theorem Monster.fires_toGrave_pot (m : Monster) (side : Side) (b : Bool) :
     4 * (m.fires side (.toGrave b)).length ≤ m.pot := by
@@ -420,6 +426,7 @@ theorem Monster.reserve_faceUp (m : Monster) (pos : Position) (hp : pos ≠ .fac
       · have : (pos == .faceDown) = false := by cases pos <;> simp_all
         simp only [this, Bool.false_eq_true, ↓reduceIte]
         omega
+    | discarded => simp
 
 /-- 里侧表示的怪兽被翻开：反转效果用的是留着的预算 -/
 theorem Monster.flip_reserve (m : Monster) (side : Side) (pos : Position) (hm : m.pos = .faceDown)
@@ -438,6 +445,7 @@ theorem Monster.flip_reserve (m : Monster) (side : Side) (pos : Position) (hm : 
     | destroysByBattle => simp [TrigWhen.firesOn]
     | battleDamage => simp [TrigWhen.firesOn]
     | spSummoned n fl => cases fl <;> simp [TrigWhen.firesOn, hm, hpf]
+    | discarded => simp [TrigWhen.firesOn]
 
 theorem Monster.pos_pot (m : Monster) (pos : Position) (hp : pos ≠ .faceDown) :
     ({ m with pos } : Monster).pot ≤ m.pot := by
@@ -1744,6 +1752,62 @@ theorem stCount_dropIdxs_le (idxs : List Nat) : ∀ (l : List Card) (b : Nat),
     simp only [dropIdxs]
     split <;> simp only [stCount_cons] <;> omega
 
+theorem length_pickIdxs_add_dropIdxs {α : Type} (idxs : List Nat) : ∀ (l : List α) (base : Nat),
+    (pickIdxs idxs l base).length + (dropIdxs idxs l base).length = l.length
+  | [], _ => rfl
+  | _ :: xs, b => by
+    have := length_pickIdxs_add_dropIdxs idxs xs (b + 1)
+    simp only [pickIdxs, dropIdxs]
+    split <;> simp <;> omega
+
+/-- 天使的施舍的结算：抽卡不改变预算，丢弃的卡每张 -26 -/
+theorem Player.drawDiscard_weight (p : Player) (n : Nat) (hs : List Nat) :
+    (p.drawDiscard n hs).weight + 26 * (pickIdxs hs (p.draw n).hand).length ≤ p.weight := by
+  have h1 := Player.draw_weight p n
+  have h2 := length_pickIdxs_add_dropIdxs hs (p.draw n).hand 0
+  have h3 := stCount_dropIdxs_le hs (p.draw n).hand 0
+  simp only [Player.drawDiscard, Player.weight] at h1 ⊢
+  omega
+
+/-- 手札抹杀、变形壶的结算：手卡每张 -26，再抽卡（预算不变） -/
+theorem Player.handReset_weight (p : Player) (n : Option Nat) :
+    (p.handReset n).weight + 26 * p.hand.length ≤ p.weight := by
+  unfold Player.handReset
+  rw [Player.draw_weight]
+  simp only [Player.weight, List.length_nil]
+  have : stCount ([] : List Card) = 0 := rfl
+  omega
+
+/-- 丢弃的手卡诱发的效果：每张最多 1 个，都是「安全」的（`TrigAbility.ok`），每个 4 -/
+theorem Card.discardFires_weight (who : Side) (e o : Bool) (c : Card) : pendWeight (c.discardFires who e o) ≤ 4 := by
+  unfold Card.discardFires
+  split
+  · rename_i spec _
+    cases ht : spec.trigger with
+    | none => simp
+    | some t =>
+      cases hw : t.when with
+      | discarded a b =>
+        by_cases hc : (t.ok && (!a || e) && (!b || o)) = true
+        · have hs : t.effect.safe = true := by
+            simp only [TrigAbility.ok, hw, Bool.and_eq_true, Bool.or_eq_true] at hc
+            rcases hc with ⟨⟨h | h, -⟩, -⟩
+            · exact h
+            · simp at h
+          simp [hw, hc, pendWeight, Pend.weight, hs]
+        · simp [hw, hc]
+      | _ => simp [hw]
+  · simp
+
+theorem discardFires_weight (who : Side) (e o : Bool) (cs : List Card) :
+    pendWeight (discardFires who e o cs) ≤ 4 * cs.length := by
+  induction cs with
+  | nil => simp [discardFires]
+  | cons c cs ih =>
+    have := c.discardFires_weight who e o
+    simp only [discardFires, List.flatMap_cons, pendWeight_append, List.length_cons] at ih ⊢
+    omega
+
 /-- 天使的施舍的结算：抽卡不改变预算，丢弃让预算变小 -/
 theorem Player.drawDiscard_weight_le (p : Player) (n : Nat) (hs : List Nat) :
     (p.drawDiscard n hs).weight ≤ p.weight := by
@@ -2060,7 +2124,11 @@ theorem State.resolveSafe_core (s : State) (who : Side) (e : Effect) (r : Option
       | discard hs =>
         simp only [State.resolve]
         split
-        · exact State.modifyPlayer_core_le _ _ _ (fun p => Player.drawDiscard_weight_le p n hs)
+        · rw [State.addPending_core]
+          have h1 := State.modifyPlayer_core_sub s who (fun p => p.drawDiscard n hs) _
+            ((s.player who).drawDiscard_weight n hs)
+          have h2 := discardFires_weight who true false (pickIdxs hs ((s.player who).draw n).hand)
+          omega
         · core_le
       | _ => simp only [State.resolve]; core_le
     | none => simp only [State.resolve]; core_le
@@ -2069,9 +2137,13 @@ theorem State.resolveSafe_core (s : State) (who : Side) (e : Effect) (r : Option
   | tally n t gain =>
     cases r <;> simp only [State.resolve] <;> split <;> core_le
   | handReset n =>
-    cases r <;> simp only [State.resolve] <;>
-      exact Nat.le_trans (State.modifyPlayer_core_le _ _ _ (fun p => Player.handReset_weight_le p n))
-        (State.modifyPlayer_core_le _ _ _ (fun p => Player.handReset_weight_le p n))
+    cases r <;> simp only [State.resolve] <;> rw [State.addPending_core, pendWeight_append] <;>
+    · have h1 := (s.player who).handReset_weight n
+      have h2 := (s.player who.other).handReset_weight n
+      have h3 := discardFires_weight who true false (s.player who).hand
+      have h4 := discardFires_weight who.other true true (s.player who.other).hand
+      cases who <;> simp only [State.core, State.modifyPlayer, State.player, Side.other, State.battleBudget] at h1 h2 h3 h4 ⊢ <;>
+        omega
   | _ =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       core_le
@@ -2779,6 +2851,17 @@ theorem Cost.pay_weight_discard {c : Cost} {d : List Nat} {p : Player} (h : c.ok
       simp only [Cost.pay, Player.weight]
       omega
 
+/-- 丢弃手卡的代价：丢弃的卡每张 -26 -/
+theorem Cost.pay_weight_discarded (c : Cost) (d : List Nat) (p : Player) :
+    (c.pay d p).weight + 26 * (c.discarded d p).length ≤ p.weight := by
+  cases c with
+  | discard n f =>
+    simp only [Cost.pay, Cost.discarded, Player.weight]
+    have := length_pickIdxs_add_dropIdxs d p.hand 0
+    have := stCount_dropIdxs_le d p.hand 0
+    omega
+  | _ => simpa [Cost.discarded] using Cost.pay_weight _ d p
+
 /-- 火灵术-「红」的伤害在发动时定下来：结算时预算最多增加的不变 -/
 theorem Cost.effectOf_growth (c : Cost) (ms : List Monster) (e : Effect) : (c.effectOf ms e).growth = e.growth := by
   unfold Cost.effectOf
@@ -2856,6 +2939,18 @@ theorem Player.payFor_weight (p : Player) (fromHand : Bool) (i : Nat) (c : Card)
       p.weight := by
   have h1 := Player.leave_weight p fromHand i c hi
   have h2 := Cost.pay_weight_discard hok
+  unfold Player.payFor
+  rw [Player.swear_weight, Player.lockName_weight]
+  omega
+
+/-- 发动的卡离开原来的位置（手坑 -26，魔法陷阱卡 -30），再支付代价（丢弃的手卡每张 -26） -/
+theorem Player.payFor_weight_discarded (p : Player) (fromHand : Bool) (i : Nat) (c : Card) (d : List Nat)
+    (hi : if fromHand then p.hand[i]? = some c
+      else ∃ x, p.spellTraps[i]? = some x ∧ x.faceUp = false) :
+    (p.payFor fromHand i c d).weight + 26 + 4 * (!c.isMonster).toNat +
+      26 * (c.kind.cost.discarded d (p.leave fromHand i c)).length ≤ p.weight := by
+  have h1 := Player.leave_weight p fromHand i c hi
+  have h2 := Cost.pay_weight_discarded c.kind.cost d (p.leave fromHand i c)
   unfold Player.payFor
   rw [Player.swear_weight, Player.lockName_weight]
   omega
@@ -3127,14 +3222,6 @@ theorem Monster.fires_toGrave_base (m : Monster) (side : Side) (b : Bool) :
   unfold Monster.pot
   omega
 
-theorem length_pickIdxs_add_dropIdxs {α : Type} (idxs : List Nat) : ∀ (l : List α) (base : Nat),
-    (pickIdxs idxs l base).length + (dropIdxs idxs l base).length = l.length
-  | [], _ => rfl
-  | _ :: xs, b => by
-    have := length_pickIdxs_add_dropIdxs idxs xs (b + 1)
-    simp only [pickIdxs, dropIdxs]
-    split <;> simp <;> omega
-
 theorem getElem?_updateAt_self {α : Type} (f : α → α) : ∀ (l : List α) (i : Nat), (updateAt f l i)[i]? = l[i]?.map f
   | [], _ => rfl
   | _ :: _, 0 => rfl
@@ -3237,7 +3324,9 @@ theorem windowWeight_getD (w : Option Event) : windowWeight (some (w.getD .activ
   cases w <;> rfl
 
 /-- 发动一张卡：卡离开原来的位置（手坑 -26，魔法陷阱卡 -30），支付代价（丢弃手卡的话至少 -26），
-连锁多一环（+1 + `Effect.growth`：手坑的效果是安全的；魔法陷阱卡最多 +27，或者丢弃了手卡时 +31），窗口最多 +2 -/
+连锁多一环（+1 + `Effect.growth`：手坑的效果是安全的；魔法陷阱卡最多 +27，或者丢弃了手卡时 +31），窗口最多 +2。
+丢弃的手卡诱发的效果每个 +4，丢弃的卡每张 -26：丢弃了 `k ≥ 1` 张的话，减少的至少 `26 + 26 * k`，
+增加的最多 `1 + 30 + 4 * k + 2` -/
 theorem State.pushLink_budget (s : State) (fromHand : Bool) (i : Nat) (c : Card) (e : Effect)
     (r : Option Ref) (src : Option Nat) (d : List Nat)
     (hi : if fromHand then (s.player s.priority).hand[i]? = some c
@@ -3246,8 +3335,20 @@ theorem State.pushLink_budget (s : State) (fromHand : Bool) (i : Nat) (c : Card)
     (he : c.kind.effect? = some e) :
     (s.pushLink fromHand i c e r src d).budget < s.budget := by
   have hp := Player.payFor_weight (s.player s.priority) fromHand i c d hi hok
+  have hp' := Player.payFor_weight_discarded (s.player s.priority) fromHand i c d hi
   have hg := Card.effect?_growth he
+  have hg30 := Effect.growth_le e
   have hw := State.windowBudget_le (s.pushLink fromHand i c e r src d)
+  have h0' : (s.modifyPlayer s.priority (·.payFor fromHand i c d)).core + 26 + 4 * (!c.isMonster).toNat +
+      26 * (c.kind.cost.discarded d ((s.player s.priority).leave fromHand i c)).length ≤ s.core := by
+    cases hs : s.priority <;> rw [hs] at hp' <;>
+      simp only [State.core, State.modifyPlayer, State.player, State.battleBudget] at hp' ⊢ <;> omega
+  have hfw : pendWeight (if c.sendCost then [] else discardFires s.priority false false
+      (c.kind.cost.discarded d ((s.player s.priority).leave fromHand i c))) ≤
+      4 * (c.kind.cost.discarded d ((s.player s.priority).leave fromHand i c)).length := by
+    split
+    · simp
+    · exact discardFires_weight _ _ _ _
   have h0 : (s.modifyPlayer s.priority (·.payFor fromHand i c d)).core + 26 + 4 * (!c.isMonster).toNat +
       26 * min 1 c.kind.cost.cards ≤ s.core := by
     cases hs : s.priority <;> rw [hs] at hp <;>
@@ -3264,10 +3365,15 @@ theorem State.pushLink_budget (s : State) (fromHand : Bool) (i : Nat) (c : Card)
     unfold State.pushLink
     simp only [State.core, State.battleBudget, pendWeight_nil]
     omega
-  have hf := pendWeight_filter_le (s.paid fromHand i c d).pending (fun p => !p.misses)
+  have hf := pendWeight_filter_le ((s.paid fromHand i c d).pending ++ (if c.sendCost then [] else
+    discardFires s.priority false false (c.kind.cost.discarded d ((s.player s.priority).leave fromHand i c))))
+    (fun p => !p.misses)
+  rw [pendWeight_append] at hf
   have hch : chainWeight (s.pushLink fromHand i c e r src d).chain =
       1 + (c.kind.cost.effectOf (pickIdxs d (s.player s.priority).monsters) e).growth +
-        pendWeight ((s.paid fromHand i c d).pending.filter fun p => !p.misses) + chainWeight s.chain := by
+        pendWeight (((s.paid fromHand i c d).pending ++ (if c.sendCost then [] else
+          discardFires s.priority false false (c.kind.cost.discarded d ((s.player s.priority).leave fromHand i c)))).filter
+          fun p => !p.misses) + chainWeight s.chain := by
     unfold State.pushLink
     simp only [chainWeight, Link.weight, Link.growth, List.map_cons, List.sum_cons]
   rw [← hpaid] at h1
@@ -3393,6 +3499,25 @@ theorem State.payIgn_core (s : State) (i : Nat) (g : IgnAbility) (ts : List Nat)
   rw [State.modifyPlayer_core_eq _ _ (·.swearOath g.oath) (fun _ => rfl)]
   omega
 
+/-- 发动起动效果、支付代价：丢弃的手卡每张 -26，别的部分不会增加 -/
+theorem State.payIgn_core_discarded (s : State) (i : Nat) (g : IgnAbility) (ts : List Nat) {m : Monster}
+    (hm : s.me.monsters[i]? = some m) (hg : m.spec.ignition = some g) (hu : (g.perCopy && m.onceUsed) = false) :
+    (s.payIgn i g ts).core + 26 * (g.cost.handCost.discarded ts s.me).length ≤ s.core := by
+  have h0 := State.modifyPlayer_core_sub s .mine (g.cost.handCost.pay ts) _
+    (Cost.pay_weight_discarded g.cost.handCost ts s.me)
+  have hmon : (s.modifyPlayer .mine (g.cost.handCost.pay ts)).me.monsters = s.me.monsters :=
+    Cost.pay_monsters _ _ _
+  unfold State.payIgn
+  generalize s.modifyPlayer .mine (g.cost.handCost.pay ts) = s0 at h0 hmon ⊢
+  have hm0 : s0.me.monsters[i]? = some m := by rw [hmon]; exact hm
+  have hd := State.detachMats_core s0 .mine i (g.cost.detachIdxs ts) hm0
+  have hm' := State.detachMats_getElem s0 .mine i (g.cost.detachIdxs ts) hm0
+  have hf := IgnAbility.use_pot (m.dropMats (g.cost.detachIdxs ts)) hg hu
+  have hp := State.payCost_core (s0.detachMats .mine i (g.cost.detachIdxs ts)) .mine i g.use (g.cost.tributeIdxs ts)
+    hm' hf
+  rw [State.modifyPlayer_core_eq _ _ (·.swearOath g.oath) (fun _ => rfl)]
+  omega
+
 /-- 起动效果的代价里有解放或者取除超量素材的话，至少解放 1 只（`L` 是支付代价时的怪兽区），或者至少取除 1 个 -/
 theorem State.ignCost_pos {s : State} {i : Nat} {c : IgnCost} {ts : List Nat} {m : Monster} (L : List Monster)
     (hm : s.me.monsters[i]? = some m) (hL : L.length = s.me.monsters.length)
@@ -3430,7 +3555,7 @@ theorem State.ignCost_pos {s : State} {i : Nat} {c : IgnCost} {ts : List Nat} {m
   | discard n f => simp [IgnCost.tributes, IgnCost.detaches] at hc
 
 /-- 发动起动效果：用掉「1 回合 1 次」、至少解放 1 只怪兽、至少取除 1 个超量素材或者至少丢弃 1 张手卡（至少 -4），加入连锁（+1，
-解放的怪兽诱发的效果从 `pending` 搬到这一环上），打开窗口（+2） -/
+解放的怪兽诱发的效果从 `pending` 搬到这一环上；丢弃的手卡诱发的效果每个 +4，丢弃的卡每张 -26），打开窗口（+2） -/
 theorem State.ignite_budget {s x : State} {i : Nat} {ts : List Nat} {t : Option Target}
     (hw : s.window = none) (h : s.ignite i ts t = some x) : x.budget < s.budget := by
   rw [State.open_budget hw]
@@ -3454,6 +3579,12 @@ theorem State.ignite_budget {s x : State} {i : Nat} {ts : List Nat} {t : Option 
             simp only [Option.some.injEq] at h
             subst h
             have hp := State.payIgn_core s i g ts hm hg hok.1.1.1.1.1.2 hok.1.2
+            have hp2 := State.payIgn_core_discarded s i g ts hm hg hok.1.1.1.1.1.2
+            have hfw : pendWeight (if g.send then [] else discardFires .mine false false
+                (g.cost.handCost.discarded ts s.me)) ≤ 4 * (g.cost.handCost.discarded ts s.me).length := by
+              split
+              · simp
+              · exact discardFires_weight _ _ _ _
             have hpos : 4 ≤ 4 * (pickIdxs (g.cost.tributeIdxs ts)
                 (updateAt g.use (updateAt (Monster.dropMats (g.cost.detachIdxs ts)) s.me.monsters i) i)).length +
                 4 * (pickIdxs (g.cost.detachIdxs ts) m.xyzMats).length + (if g.perCopy then 4 else 0) +
@@ -3480,15 +3611,17 @@ theorem State.ignite_budget {s x : State} {i : Nat} {ts : List Nat} {t : Option 
               have hok' := hok.1.1.1.1.1.1.2
               simp only [IgnAbility.ok, Bool.and_eq_true] at hok'
               exact fun atk => IgnEffect.eval_safe _ _ hok'.2
-            generalize s.payIgn i g ts = s3 at hp hch ⊢
+            generalize s.payIgn i g ts = s3 at hp hp2 hch ⊢
             have h0 : windowWeight (some Event.activation) = 0 := rfl
-            have hf := pendWeight_filter_le s3.pending (fun p => !p.misses)
+            have hf := pendWeight_filter_le (s3.pending ++ (if g.send then [] else discardFires .mine false false
+                (g.cost.handCost.discarded ts s.me))) (fun p => !p.misses)
+            rw [pendWeight_append] at hf
             have hwb : (if (([] : List Pend).isEmpty && s3.resolving.isNone) = true then
                 (if ((0 : Nat) == 0) = true then 2 else 1) else 0) ≤ 2 := by
               split <;> simp
             simp only [State.budget, State.windowBudget, State.core, State.battleBudget, chainWeight, List.map_cons,
               List.sum_cons, Link.weight, Link.growth, hes, Bool.not_true, Bool.toNat_false, Nat.mul_zero,
-              Nat.add_zero, pendWeight_nil, hch] at hp ⊢
+              Nat.add_zero, pendWeight_nil, hch] at hp hp2 ⊢
             omega
           · contradiction
         · contradiction
@@ -3724,7 +3857,7 @@ theorem State.pendulum_budget {s x : State} {hs : List (Nat × Bool)} {up : Opti
           omega
       · contradiction
 
-/-- 召唤规则的特殊召唤：卡离开手卡（-26：是怪兽卡，不多算 4），代价丢弃的手卡离开手卡（预算不增加），
+/-- 召唤规则的特殊召唤：卡离开手卡（-26：是怪兽卡，不多算 4），代价丢弃的手卡离开手卡（每张 -26，诱发的效果每个 +4），
 解放的怪兽离场（诱发的效果用的是它留着的预算），召唤的怪兽最多 +22，响应窗口 +2 -/
 theorem State.procSummon_budget {s x : State} {i : Nat} {d : Bool} {cs : List Nat}
     (hw : s.window = none) (h : s.procSummon i d cs = some x) : x.budget < s.budget := by
@@ -3763,8 +3896,11 @@ theorem State.procSummon_budget {s x : State} {i : Nat} {d : Bool} {cs : List Na
             | discard =>
               have hsum := length_pickIdxs_add_dropIdxs cs (s.me.hand.eraseIdx i) 0
               have hd := stCount_dropIdxs_le cs (s.me.hand.eraseIdx i) 0
-              simp only [s1, State.core, State.modifyPlayer, Player.weight, State.battleBudget,
-                List.length_nil, Nat.mul_zero, Nat.add_zero] at hd ⊢
+              have hfw := discardFires_weight .mine false false (pickIdxs cs (s.me.hand.eraseIdx i))
+              simp only [List.length_nil, Nat.mul_zero, Nat.add_zero]
+              refine State.core_missTiming ?_
+              rw [State.addPending_core]
+              simp only [s1, State.core, State.modifyPlayer, Player.weight, State.battleBudget] at hd hfw ⊢
               omega
             | tribute f =>
               have := State.payCost_core_of s1 .mine 0 id cs (k := 0)

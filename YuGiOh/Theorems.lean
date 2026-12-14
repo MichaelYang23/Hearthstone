@@ -271,6 +271,13 @@ import YuGiOh.TurnBound
   连锁上记下来（`State.ignite_negated`），这一环什么都不做，离场了也一样（`State.resolveBody_linkNegated`）；
   发动之后效果才被无效的话，结算时它还在场上就什么都不做（`State.resolveBody_monNegated`）。效果无效的怪兽潜力不变多（`Monster.negate_pot_le`），
   一回合还是会结束。
+* **「被丢弃时」的效果**（魔轰神兽 凯希、暗黑界的刺客 卡其、暗黑界的策士 格林、电蛇）：什么时候诱发
+  （`Card.discardFires_spec`；作为代价丢弃的只诱发「被丢弃时」都诱发的，被自己的效果丢弃的不诱发「被对方的效果丢弃时」的：
+  `Card.discardFires_when`），由持有者在墓地里发动，结算时不会让局面「变大」（`discardFires_mem`）。天使的施舍
+  （`State.resolve_drawDiscard_pending`）、手札抹杀和变形壶（`State.resolve_handReset_pending`，对方的卡是被对方的效果丢弃的）
+  结算时加入待处理的队列；作为发动的代价丢弃的（`State.pushLink_after`、起动效果：`State.ignite_after`、
+  `State.step_ignite_discard`）和解放的怪兽诱发的效果一起放在连锁的这一环上；「从手卡送去墓地」的代价什么都不诱发
+  （`State.pushLink_after_send`）。
 -/
 
 namespace YuGiOh
@@ -1572,7 +1579,8 @@ theorem State.procSummon_post {s x : State} {i : Nat} {d : Bool} {cs : List Nat}
           refine ⟨hmain, _, _, _, _, ?_, ?_, rfl⟩
           · cases p.cost with
             | none => exact h1
-            | discard => exact State.Frame.modifyPlayer (fun q => ⟨rfl, id, List.Sublist.refl _⟩) h1
+            | discard => exact State.Frame.missTiming (State.Frame.addPending
+                (State.Frame.modifyPlayer (fun q => ⟨rfl, id, List.Sublist.refl _⟩) h1))
             | tribute f => exact State.Frame.missTiming (h1.trans (State.payCost_frame _ .mine 0 id cs (fun _ => rfl)))
           · rw [Card.pendMonster_zone]
             refine ⟨[], false, ?_⟩
@@ -3909,11 +3917,12 @@ theorem State.payIgn_detach {s : State} {i : Nat} {g : IgnAbility} {ts : List Na
   simp only [IgnCost.detachIdxs, IgnCost.tributeIdxs]
   exact ⟨h1, by rw [State.modifyPlayer_pending, State.payCost_nil_pending, State.detachMats_pending]⟩
 
-/-- 起动效果的一环上放的是支付代价时诱发的效果 -/
+/-- 起动效果的一环上放的是支付代价时诱发的效果（解放的怪兽的，丢弃的手卡的） -/
 theorem State.ignite_after {s x : State} {i : Nat} {ts : List Nat} {t : Option Target}
     (h : s.ignite i ts t = some x) :
     ∃ m g, s.me.monsters[i]? = some m ∧ m.spec.ignition = some g ∧ ∃ l, x.chain = l :: s.chain ∧
-      l.after = (s.payIgn i g ts).pending.filter fun p => !p.misses := by
+      l.after = ((s.payIgn i g ts).pending ++ if g.send then [] else
+        discardFires .mine false false (g.cost.handCost.discarded ts s.me)).filter fun p => !p.misses := by
   unfold State.ignite at h
   split at h
   · rename_i m hm
@@ -4012,8 +4021,8 @@ theorem State.step_ignite_detach {s s' : State} {i : Nat} {ts : List Nat} {t : O
   · rw [hx, hmon]
     exact List.mem_of_getElem? (by rw [getElem?_updateAt_self, getElem?_updateAt_self, hm]; rfl)
   · rw [hl2, (hs.idle hw).1]
-  · rw [haf, hpend, hp]
-    rfl
+  · rw [haf, hpend, hp, hc]
+    cases g.send <;> rfl
 
 theorem SetCard.attachedTo_nil (c : SetCard) : SetCard.attachedTo [] c = false := by
   unfold SetCard.attachedTo
@@ -4029,7 +4038,8 @@ theorem State.detachMats_nil_hand (s : State) (i : Nat) :
   unfold State.detachMats
   split <;> simp [State.modifyPlayer, Side.other, pickIdxs_nil]
 
-/-- 代价是丢弃手卡的起动效果，支付代价之后：丢弃的手卡送去墓地，什么都不诱发 -/
+/-- 代价是丢弃手卡的起动效果，支付代价之后：丢弃的手卡送去墓地（「被丢弃时」诱发的效果不在 `pending` 里，
+直接放在连锁的这一环上，见 `State.ignite_after`） -/
 theorem State.payIgn_discard {s : State} {i : Nat} {g : IgnAbility} {ts : List Nat} {n : Nat} {f : CardFilter}
     (hc : g.cost = .discard n f) :
     (s.payIgn i g ts).me.hand = dropIdxs ts s.me.hand ∧
@@ -4050,14 +4060,17 @@ theorem State.payIgn_discard {s : State} {i : Nat} {g : IgnAbility} {ts : List N
     rfl
 
 /-- **丢弃手卡作为代价的起动效果的发动**（贤者 喀戎「丢弃 1 张魔法卡」、命运英雄 扣杀人「从手卡把 1 张「命运英雄」卡送去墓地」）：
-正好丢弃 `n` 张满足条件的手卡（手卡不够就不能发动；丢弃哪几张由自己选），丢弃的手卡送去墓地，什么都不诱发：
-连锁 1 上没有别的效果。没有「1 回合 1 次」的话，有手卡就可以一直发动（每次少一张手卡） -/
+正好丢弃 `n` 张满足条件的手卡（手卡不够就不能发动；丢弃哪几张由自己选），丢弃的手卡送去墓地：
+连锁 1 上放的只有丢弃的卡「被丢弃时」诱发的、不会错过时点的效果（`Card.discardFires`；「从手卡送去墓地」的代价
+（`IgnAbility.send`）什么都不诱发），连锁结算之后发动。没有「1 回合 1 次」的话，有手卡就可以一直发动（每次少一张手卡） -/
 theorem State.step_ignite_discard {s s' : State} {i : Nat} {ts : List Nat} {t : Option Target} {m : Monster}
     {g : IgnAbility} {n : Nat} {f : CardFilter} (hs : s.WF) (hm : s.me.monsters[i]? = some m)
     (hg : m.spec.ignition = some g) (hc : g.cost = .discard n f) (h : s.step (.ignite i ts t) = some s') :
     ts.length = n ∧ n ≤ s.me.hand.length ∧ (∀ c ∈ pickIdxs ts s.me.hand, f.matches c = true) ∧
     s'.me.hand = dropIdxs ts s.me.hand ∧ s'.me.grave = s.me.grave ++ pickIdxs ts s.me.hand ∧
-    ∃ l, s'.chain = [l] ∧ l.after = [] := by
+    ∃ l, s'.chain = [l] ∧
+      l.after = (if g.send then [] else discardFires .mine false false (pickIdxs ts s.me.hand)).filter
+        fun p => !p.misses := by
   obtain ⟨hp, hw, -, hc'⟩ := State.stepCore_turn (State.step_core h) rfl
   simp only [State.turnAction] at hc'
   obtain ⟨m1, g1, hm1, hg1, -, -, -, -, -, -, hok, -, hx, -⟩ := State.ignite_cond hc'
@@ -4077,7 +4090,7 @@ theorem State.step_ignite_discard {s s' : State} {i : Nat} {ts : List Nat} {t : 
   subst hg2
   refine ⟨hlen, hlen ▸ hle, hf, by rw [hx, hhand], by rw [hx, hgrave], l, ?_, ?_⟩
   · rw [hl2, (hs.idle hw).1]
-  · rw [haf, hpend, hp]
+  · rw [haf, hpend, hp, hc]
     rfl
 
 /-- **取除超量素材作为代价的诱发即时效果**（龙卷龙、风纪宫司 祝词「把这张卡 1 个超量素材取除才能发动」）：
@@ -7550,7 +7563,7 @@ theorem State.resolve_handReset (s : State) (who : Side) (n : Option Nat) (r : O
       ((s.resolve who (.handReset n) r).player side).grave = (s.player side).grave ++ (s.player side).hand ∧
       ((s.resolve who (.handReset n) r).player side).monsters = (s.player side).monsters := by
   cases who <;> cases side <;> rcases r with _ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ <;>
-    simp [State.resolve, State.modifyPlayer, State.player, Side.other, Player.handReset, Player.draw]
+    simp [State.resolve, State.modifyPlayer, State.player, Side.other, Player.handReset, Player.draw, State.addPending]
 
 /-- 抽卡、丢弃不会让预算增加（`Effect.safe`）：抽卡时手卡和卡组的预算一样，丢弃的卡进墓地之后不算预算 -/
 theorem Effect.draw_family_safe (n m mine opp gain : Nat) (k : Option Nat) :
@@ -7868,5 +7881,110 @@ theorem State.resolve_pump_negate (s : State) (who side : Side) (p : Pump) (id :
     simp only [State.resolve, State.updateMonster, State.modifyPlayer, State.player, List.mem_map] at hm <;>
     obtain ⟨a, -, rfl⟩ := hm <;> by_cases h1 : a.id = id <;> by_cases h2 : a.faceUp = true <;>
     simp_all [Monster.negateIf, Monster.negate]
+
+/-! ## 「被丢弃时」的效果 -/
+
+/-- **「被丢弃时」的效果什么时候诱发**（`TrigWhen.discarded e o`）：被丢弃的手卡是这样的怪兽卡的话，`e` 为真的
+（「被效果丢弃时」：暗黑界的刺客 卡其、暗黑界的策士 格林）作为代价丢弃时不诱发，`o` 为真的（「被对方的效果丢弃时」：
+电蛇）被自己的效果丢弃时不诱发，`e`、`o` 都是假的（魔轰神兽 凯希）怎么丢弃都诱发。诱发的效果由持有者发动 -/
+theorem Card.discardFires_spec {c : Card} {spec : MonsterSpec} {t : TrigAbility} {e o : Bool} (who : Side)
+    (byEffect byOpp : Bool) (hk : c.kind = .monster spec) (ht : spec.trigger = some t) (hw : t.when = .discarded e o)
+    (hs : t.effect.safe = true) :
+    c.discardFires who byEffect byOpp =
+      if (!e || byEffect) && (!o || byOpp) then
+        [{ who, name := c.name, effect := t.effect, optional := t.optional, once := t.once, canMiss := t.canMiss }]
+      else [] := by
+  unfold Card.discardFires
+  rw [hk]
+  simp only [ht, hw, TrigAbility.ok, hs, Bool.true_or, Bool.true_and]
+
+/-- 丢弃的卡诱发的效果都是它自己的「被丢弃时」的效果，丢弃的方法满足它的条件（作为代价丢弃的只有「被丢弃时」都诱发的，
+被自己的效果丢弃的没有「被对方的效果丢弃时」的） -/
+theorem Card.discardFires_when {c : Card} {who : Side} {byEffect byOpp : Bool} {p : Pend}
+    (h : p ∈ c.discardFires who byEffect byOpp) :
+    ∃ spec t e o, c.kind = .monster spec ∧ spec.trigger = some t ∧ t.when = .discarded e o ∧
+      (e = true → byEffect = true) ∧ (o = true → byOpp = true) := by
+  unfold Card.discardFires at h
+  split at h
+  · rename_i spec hk
+    cases ht : spec.trigger with
+    | none => simp [ht] at h
+    | some t =>
+      cases hw : t.when with
+      | discarded a b =>
+        simp only [ht, hw] at h
+        split at h
+        · rename_i hc
+          simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at hc
+          refine ⟨spec, t, a, b, hk, ht, hw, fun ha => ?_, fun hb => ?_⟩
+          · rcases hc.1.2 with h' | h' <;> simp_all
+          · rcases hc.2 with h' | h' <;> simp_all
+        · simp at h
+      | _ => simp [ht, hw] at h
+  · simp at h
+
+/-- 丢弃的卡诱发的效果：由丢弃的卡的持有者在墓地里发动（不记着场上的怪兽），结算时不会让局面「变大」 -/
+theorem Card.discardFires_mem {c : Card} {who : Side} {e o : Bool} {p : Pend} (h : p ∈ c.discardFires who e o) :
+    p.who = who ∧ p.name = c.name ∧ p.mon = none ∧ p.effect.safe = true := by
+  unfold Card.discardFires at h
+  split at h
+  · rename_i spec _
+    cases ht : spec.trigger with
+    | none => simp [ht] at h
+    | some t =>
+      cases hw : t.when with
+      | discarded a b =>
+        simp only [ht, hw] at h
+        split at h
+        · rename_i hc
+          simp only [List.mem_singleton] at h
+          subst h
+          have hs : t.effect.safe = true := by
+            simp only [TrigAbility.ok, hw, Bool.and_eq_true, Bool.or_eq_true] at hc
+            rcases hc with ⟨⟨h | h, -⟩, -⟩
+            · exact h
+            · simp at h
+          exact ⟨rfl, rfl, rfl, hs⟩
+        · simp at h
+      | _ => simp [ht, hw] at h
+  · simp at h
+
+theorem discardFires_mem {cs : List Card} {who : Side} {e o : Bool} {p : Pend} (h : p ∈ discardFires who e o cs) :
+    ∃ c ∈ cs, p.who = who ∧ p.name = c.name ∧ p.mon = none ∧ p.effect.safe = true := by
+  unfold discardFires at h
+  obtain ⟨c, hc, hp⟩ := List.mem_flatMap.1 h
+  exact ⟨c, hc, Card.discardFires_mem hp⟩
+
+/-- **天使的施舍的结算**：丢弃的卡（被自己的效果丢弃）的「被丢弃时」的效果加入待处理的队列 -/
+theorem State.resolve_drawDiscard_pending (s : State) (who : Side) (n m : Nat) (hs : List Nat)
+    (h : (s.player who).discardOk n m hs = true) :
+    (s.resolve who (.drawDiscard n m) (some (.discard hs))).pending =
+      segoc (s.pending ++ discardFires who true false (pickIdxs hs ((s.player who).draw n).hand)) := by
+  simp only [State.resolve, h, ↓reduceIte, State.addPending, State.modifyPlayer_pending]
+
+/-- **手札抹杀、变形壶的结算**：双方丢弃的卡的「被丢弃时」的效果加入待处理的队列；对方的卡是被对方的效果丢弃的
+（电蛇的效果诱发） -/
+theorem State.resolve_handReset_pending (s : State) (who : Side) (n : Option Nat) (r : Option Ref) :
+    (s.resolve who (.handReset n) r).pending =
+      segoc (s.pending ++ (discardFires who true false (s.player who).hand ++
+        discardFires who.other true true (s.player who.other).hand)) := by
+  cases r <;> simp only [State.resolve, State.addPending, State.modifyPlayer_pending]
+
+/-- **作为发动的代价丢弃**：丢弃的卡的「被丢弃时」的效果（作为代价丢弃的：`byEffect` 为假）和解放的怪兽诱发的效果
+一起放在连锁的这一环上（不会错过时点的），这一环结算之后发动 -/
+theorem State.pushLink_after (s : State) (fromHand : Bool) (i : Nat) (c : Card) (e : Effect) (r : Option Ref)
+    (src : Option Nat) (d : List Nat) :
+    ∃ l, (s.pushLink fromHand i c e r src d).chain = l :: s.chain ∧
+      l.after = ((s.paid fromHand i c d).pending ++ if c.sendCost then [] else
+        discardFires s.priority false false (c.kind.cost.discarded d ((s.player s.priority).leave fromHand i c))).filter
+        fun p => !p.misses :=
+  ⟨_, rfl, rfl⟩
+
+/-- **「从手卡送去墓地」的代价**（魔法再生、电脑网挖矿）不是丢弃：送去墓地的卡什么都不诱发 -/
+theorem State.pushLink_after_send (s : State) (fromHand : Bool) (i : Nat) (c : Card) (e : Effect) (r : Option Ref)
+    (src : Option Nat) (d : List Nat) (h : c.sendCost = true) :
+    ∃ l, (s.pushLink fromHand i c e r src d).chain = l :: s.chain ∧
+      l.after = (s.paid fromHand i c d).pending.filter fun p => !p.misses :=
+  ⟨_, rfl, by simp [h]⟩
 
 end YuGiOh

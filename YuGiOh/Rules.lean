@@ -59,6 +59,11 @@ import YuGiOh.Basic
   一开始就是效果无效的（「特殊召唤成功时」的效果照样诱发）；禁忌的圣杯（`Pump.negate`）结算时那只怪兽表侧表示的话
   攻击力上升、效果无效。效果无效的怪兽照样能发动效果，但是不处理（发动时记下 `Link.negated`）；连锁上怪兽在场上
   发动的效果（`Link.mon`）结算时，那只怪兽还在场上、效果已经无效的话也不处理效果（`State.monNegated`）。
+* 「这张卡被丢弃去墓地时」（`TrigWhen.discarded`、`Card.discardFires`）：作为发动的代价丢弃（`State.pushLink`、
+  `State.ignite`：和解放的怪兽一样等这一环结算之后发动），召唤规则的特殊召唤的代价丢弃（诡术师，`State.procSummon`），
+  效果丢弃（天使的施舍、手札抹杀、变形壶：结算时加进 `pending`）。「从手卡送去墓地」的代价不是丢弃
+  （`Card.sendCost`、`IgnAbility.send`）；「被效果丢弃」不算代价，「被对方的效果丢弃」只算对方的效果丢弃的
+  （手札抹杀、变形壶丢弃的对方的手卡）。
 -/
 
 namespace YuGiOh
@@ -124,6 +129,28 @@ def Monster.fires (m : Monster) (side : Side) (ev : TrigEvent) : List Pend :=
          mon, onSummon := ev == .normalSummon }]
     else []
   | none => []
+
+/-- `who` 一方的手卡 `c` 被丢弃去墓地时诱发的效果（`TrigWhen.discarded`）：`byEffect` 为真表示被效果丢弃
+（不是作为代价丢弃），`byOpp` 为真表示被对方的效果丢弃（ygopro：`bit.band(r,0x4040)==0x4040`、`rp==1-tp`）。
+在墓地里发动（`Pend.mon` 是 `none`），由持有者发动。和别的诱发效果一样只收录 `TrigAbility.ok` 的（结算时不会让局面
+「变大」的） -/
+def Card.discardFires (who : Side) (byEffect byOpp : Bool) (c : Card) : List Pend :=
+  match c.kind with
+  | .monster spec =>
+    match spec.trigger with
+    | some t =>
+      match t.when with
+      | .discarded e o =>
+        if t.ok && (!e || byEffect) && (!o || byOpp) then
+          [{ who, name := c.name, effect := t.effect, optional := t.optional, once := t.once, canMiss := t.canMiss }]
+        else []
+      | _ => []
+    | none => []
+  | _ => []
+
+/-- `who` 一方丢弃去墓地的手卡 `cs` 诱发的效果（`Card.discardFires`） -/
+def discardFires (who : Side) (byEffect byOpp : Bool) (cs : List Card) : List Pend :=
+  cs.flatMap (Card.discardFires who byEffect byOpp)
 
 /-- 同时诱发的效果组成连锁的顺序：回合玩家的必发效果、对手的必发效果、回合玩家的选发效果、对手的选发效果。
 同一类里的顺序由控制者在发动时决定（见 `Action.trigger`），这里先按诱发的顺序排着。 -/
@@ -957,14 +984,21 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
     -- 结算时还要放得下、能特殊召唤；不满足的话一只都不特殊召唤
     if s.tokensOk who t n opp then s.addTokens who (if opp then foe else who) t n else s
   | .drawDiscard n m, some (.discard hs) =>
-    if (s.player who).discardOk n m hs then s.modifyPlayer who (·.drawDiscard n hs) else s.modifyPlayer who (·.draw n)
+    -- 丢弃的卡的「被丢弃时」的效果诱发（被自己的效果丢弃）
+    if (s.player who).discardOk n m hs then
+      (s.modifyPlayer who (·.drawDiscard n hs)).addPending
+        (discardFires who true false (pickIdxs hs ((s.player who).draw n).hand))
+    else s.modifyPlayer who (·.draw n)
   -- 没有选（卡组不足 `n` 张：抽完为止，不丢弃）
   | .drawDiscard n _, _ => s.modifyPlayer who (·.draw n)
   | .draws mine opp gain, _ =>
     let t := (s.modifyPlayer who (·.draw mine)).modifyPlayer foe (·.draw opp)
     -- 自己抽到了卡的话对方回复（ygopro：`if Duel.Draw(p,d,REASON_EFFECT)>0 then ... Recover`）
     if mine != 0 && (s.player who).deck.length != 0 then t.modifyPlayer foe (·.heal gain) else t
-  | .handReset n, _ => (s.modifyPlayer who (·.handReset n)).modifyPlayer foe (·.handReset n)
+  | .handReset n, _ =>
+    -- 双方丢弃的卡的「被丢弃时」的效果诱发（对方的卡是被对方的效果丢弃的）
+    ((s.modifyPlayer who (·.handReset n)).modifyPlayer foe (·.handReset n)).addPending
+      (discardFires who true false (s.player who).hand ++ discardFires foe true true (s.player foe).hand)
   | .negateSummon f fate, none =>
     match s.window with
     | some (.summoning ids kind _ _) => s.negateSummon who ids (kind == .flip) f fate
@@ -1788,6 +1822,12 @@ def Cost.pay (c : Cost) (d : List Nat) (p : Player) : Player :=
   | .banish _ _ => { p with hand := dropIdxs d p.hand, banished := p.banished ++ pickIdxs d p.hand }
   | .none | .tribute .. => p
 
+/-- 支付代价 `c` 时丢弃的手卡（`Cost.discard`；除外的不算） -/
+def Cost.discarded (c : Cost) (d : List Nat) (p : Player) : List Card :=
+  match c with
+  | .discard _ _ => pickIdxs d p.hand
+  | _ => []
+
 /-- `who` 一方发动第 `i` 只怪兽的效果、支付代价之后的局面：这只怪兽变成 `use`（用掉「1 回合 1 次」这些），
 然后解放 `ts` 这几只怪兽（送去墓地，连着它们的卡也送去墓地；活死人的呼声、六芒星之咒缚留在场上，`State.release`）。它们诱发的效果在 `pending` 里 -/
 def State.payCost (s : State) (who : Side) (i : Nat) (use : Monster → Monster) (ts : List Nat) : State :=
@@ -1890,7 +1930,8 @@ def State.canActivate (s : State) (fromHand : Bool) (i : Nat) (c : Card) (t : Op
     (s.oathOk s.priority c.oath && s.condOk s.priority c)
 
 /-- 有优先权的一方发动卡 `c`，效果 `e`，对象 `r`：卡离开原来的位置、支付代价，加入连锁；
-没有窗口的话打开一个；优先权交给另一方。作为代价解放的怪兽诱发的效果等这一环结算之后再发动（放在这一环的
+没有窗口的话打开一个；优先权交给另一方。作为代价解放的怪兽、作为代价丢弃的手卡（`Card.discardFires`；
+「从手卡送去墓地」的代价不算，`Card.sendCost`）诱发的效果等这一环结算之后再发动（放在这一环的
 `after` 里；「……时，可以……」的效果错过了时点），和起动效果一样（见 `State.ignite`）。
 （发动卡的时候没有诱发了的效果，所以 `pending` 里只有解放的怪兽诱发的效果。）
 火灵术-「红」的伤害在这里定下来（`Cost.effectOf`）。 -/
@@ -1898,10 +1939,12 @@ def State.pushLink (s : State) (fromHand : Bool) (i : Nat) (c : Card) (e : Effec
     (src : Option Nat) (d : List Nat) : State :=
   let who := s.priority
   let s1 := s.paid fromHand i c d
+  let fires := if c.sendCost then [] else
+    discardFires who false false (c.kind.cost.discarded d ((s.player who).leave fromHand i c))
   let link : Link := { who, card := if c.isMonster then none else some c,
                        effect := c.kind.cost.effectOf (pickIdxs d (s.player who).monsters) e,
                        speed := c.kind.speed, isTrap := c.kind.isTrap, ref := r, src,
-                       after := s1.pending.filter (fun p => !p.misses) }
+                       after := (s1.pending ++ fires).filter (fun p => !p.misses) }
   { s1 with
     chain := link :: s.chain, window := some (s.window.getD .activation), priority := who.other,
     passes := 0, pending := [] }
@@ -2189,7 +2232,7 @@ def State.procCostOk (s : State) (n : Nat) : ProcCost → List Nat → Bool
 
 只能在自己的主要阶段、开放状态下进行（规则上的特殊召唤，不使用连锁，不能被连锁），条件（`State.procCond`）要成立；
 每回合不限次数，`Proc.once` 的话这个卡名的这种特殊召唤 1 回合 1 次（`State.used`）；这回合不能特殊召唤这张卡的话
-（`Player.maySpecial`，方法是 `.proc`）不能。作为代价丢弃的手卡送去墓地；解放的怪兽送去墓地（连着它的卡也送去墓地，
+（`Player.maySpecial`，方法是 `.proc`）不能。作为代价丢弃的手卡送去墓地（「被丢弃时」的效果诱发）；解放的怪兽送去墓地（连着它的卡也送去墓地，
 它的效果诱发；之后才召唤，所以「……时，可以……」的效果错过时点）。召唤成功之后打开响应窗口（`Event.special`）。 -/
 def State.procSummon (s : State) (i : Nat) (d : Bool) (cs : List Nat) : Option State :=
   match s.me.hand[i]? with
@@ -2204,8 +2247,9 @@ def State.procSummon (s : State) (i : Nat) (d : Bool) (cs : List Nat) : Option S
                       used := if p.once then (.mine, c.name, .proc) :: s.used else s.used }
           let s2 := match p.cost with
             | .none => s1
-            | .discard => s1.modifyPlayer .mine fun q =>
-                { q with hand := dropIdxs cs q.hand, grave := q.grave ++ pickIdxs cs q.hand }
+            | .discard => ((s1.modifyPlayer .mine fun q =>
+                { q with hand := dropIdxs cs q.hand, grave := q.grave ++ pickIdxs cs q.hand }).addPending
+                (discardFires .mine false false (pickIdxs cs s1.me.hand))).missTiming
             | .tribute _ => (s1.payCost .mine 0 id cs).missTiming
           let m := c.pendMonster d .main s.nextId
           let s3 := { s2.modifyPlayer .mine fun q =>
@@ -2432,7 +2476,7 @@ def State.detachMats (s : State) (who : Side) (i : Nat) (ds : List Nat) : State 
   | none => s
 
 /-- 发动第 `i` 只怪兽的起动效果 `g`、支付代价（解放 `ts`，或者取除第 `ts` 个超量素材，或者丢弃第 `ts` 张手卡）之后的局面：
-丢弃的手卡送去墓地（`Cost.pay`，什么都不诱发），
+丢弃的手卡送去墓地（`Cost.pay`；它们「被丢弃时」的效果由 `State.ignite` 放到连锁的这一环上），
 用掉「1 回合 1 次」，「发动的回合不能攻击」的话用掉攻击次数，解放的怪兽送去墓地（连着它们的卡也送去墓地，活死人的呼声、六芒星之咒缚除外），
 取除的超量素材送去持有者的墓地；有誓约的话记下来（`Player.swearOath`）。
 解放的怪兽诱发的效果在 `pending` 里（`State.ignite` 再把它们放到连锁的这一环上） -/
@@ -2447,7 +2491,8 @@ def State.payIgn (s : State) (i : Nat) (g : IgnAbility) (ts : List Nat) : State 
 「这个卡名的效果 1 回合只能使用 1 次」的这回合同名卡还没发动过这个效果（发动之后记下来，`State.used`）；
 「发动的回合不能攻击」的这回合还没有宣言过攻击；有誓约的这回合还没有做过誓约禁止的事（`State.oathOk`）；
 这回合不能发动这个卡名的效果（三眼怪）时不能发动。
-发动之后打开响应窗口，对手先得到优先权。作为代价解放的怪兽诱发的效果等这一环结算之后再发动
+发动之后打开响应窗口，对手先得到优先权。作为代价解放的怪兽、作为代价丢弃的手卡（「从手卡送去墓地」的不算，
+`IgnAbility.send`）诱发的效果等这一环结算之后再发动
 （放在这一环的 `after` 里），其中「……时，可以……」的效果错过了时点（解放之后还要结算效果）。
 （这时没有诱发了的效果，所以 `pending` 里只有解放的怪兽诱发的效果。） -/
 def State.ignite (s : State) (i : Nat) (ts : List Nat) (t : Option Target) : Option State :=
@@ -2461,11 +2506,12 @@ def State.ignite (s : State) (i : Nat) (ts : List Nat) (t : Option Target) : Opt
           s.oathOk .mine g.oath then
         let e := g.effect.eval ((pickIdxs (g.cost.tributeIdxs ts) s.me.monsters).map (s.atkOf .mine)).sum
         let s3 := s.payIgn i g ts
+        let fires := if g.send then [] else discardFires .mine false false (g.cost.handCost.discarded ts s.me)
         if s3.targetInRange t then
           match s3.refFor .mine e.toEffect t with
           | some r =>
             let link : Link := { who := .mine, card := none, effect := e.toEffect, speed := 1, isTrap := false,
-                                 ref := r, trig := some e, after := s3.pending.filter fun p => !p.misses,
+                                 ref := r, trig := some e, after := (s3.pending ++ fires).filter fun p => !p.misses,
                                  mon := some m.id, oath := g.oath, negated := m.base.isSome }
             some { s3 with pending := [], chain := link :: s3.chain, window := some .activation,
                            priority := .opp, passes := 0,

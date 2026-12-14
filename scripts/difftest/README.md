@@ -107,11 +107,11 @@ ygopro-core 是 MIT 许可证。卡片脚本 [ygopro-scripts](https://github.com
 把灵摆怪兽卡发动到灵摆区、以自己墓地满足条件的怪兽为对象特殊召唤、破坏场上的卡、除外、回到手卡、陷阱卡用魔法卡的效果、
 有条件的手卡代价、解放怪兽作为代价的魔法陷阱卡、得到控制权、衍生物、召唤规则的特殊召唤、攻击力·守备力的变化、
 不会被战斗破坏的怪兽、仪式召唤、召唤无效、改变表示形式、抽卡和丢弃、战斗破坏对方怪兽时、丢弃手卡作为代价的起动效果、按张数给与伤害和回复基本分、给与对方战斗伤害时、召唤·特殊召唤成功时、
-以自己墓地的怪兽为对象的诱发效果和守备表示特殊召唤、效果无效和残局 73～154）：
-用例 879 个（打法 458 条，其余是只有局面的）。
-打法：360 条两边一致走完，1 条走完之后 ygopro 因为双方卡组抽空判平局（`puzzle124_rules#1`，下面的简化），89 条 Lean 不允许的那一步 ygopro 也不允许，3 条 Lean 不允许放弃必发效果、ygopro 自己发动了没有问
+以自己墓地的怪兽为对象的诱发效果和守备表示特殊召唤、效果无效、「被丢弃时」的效果和残局 73～157）：
+用例 909 个（打法 482 条，其余是只有局面的）。
+打法：384 条两边一致走完，1 条走完之后 ygopro 因为双方卡组抽空判平局（`puzzle124_rules#1`，下面的简化），89 条 Lean 不允许的那一步 ygopro 也不允许，3 条 Lean 不允许放弃必发效果、ygopro 自己发动了没有问
 （`puzzle19_mandatory`、`puzzle32_forced`、`puzzle147_rules#1`），2 条没有比较（假想的卡、战斗保护的次数已经用过），
-3 条因为第 6 条（月之书和死灵骑士）停下来。随机对局（每个用例 5 局，最多 80 步，种子 3，连同打法）：4853 局里 4674 局
+3 条因为第 6 条（月之书和死灵骑士）停下来。随机对局（每个用例 5 局，最多 80 步，种子 3，连同打法）：5027 局里 4848 局
 一致走完，7 局因为第 6 条停下来，8 局因为卡组抽空在 ygopro 里结束了（下面的简化），72 局没有比较（假想的卡、战斗保护的次数已经用过，还有残局 17：和平使者在 ygopro 里
 要先处理准备阶段，到不了开始的局面）；
 剩下的记录都是「ygopro 才有的选项」（下面的简化）、
@@ -469,6 +469,30 @@ ygopro 自己发动了没有问（`puzzle147_rules#1`）；1160 局随机对局�
   卡组里只有攻击力 1700 的布拉斯特和不能特殊召唤的布利扎德的话 ygopro 不问要不要发动（`puzzle154_reborn#9`）。
 以前的 4619 局结果不变（400 条记录逐条相同）。
 
+残局 155～157 的 24 条打法都两边一致走完；1200 局随机对局（每个用例 40 局）也都两边一致走完，新的记录只有 8 条「ygopro 才有的选项」：残局 155 里反射镜力已经发动过、场上没有魔法陷阱卡的时候，天使的施舍丢弃的格林在 ygopro 里照样发动（下面的简化「没有对象的诱发效果」）。
+第一版残局在这里有一处和 ygopro 不一样，是这次的差分测试发现的，提交之前已经改正：`puzzle157_rules` 里自己反转召唤变形壶的两项，
+双方卡组只有 2 张和 1 张，ygopro 的 `Duel.Draw(tp,5,REASON_EFFECT)` 抽不够 5 张，双方都输、判平局（模型里卡组没有卡不会输，
+下面的简化）；双方卡组改成 5 张。
+* 暗黑界的刺客 卡其、暗黑界的策士 格林是 `EFFECT_TYPE_SINGLE+EFFECT_TYPE_TRIGGER_F`、`EVENT_TO_GRAVE`，条件
+  `e:GetHandler():IsPreviousLocation(LOCATION_HAND) and bit.band(r,0x4040)==0x4040`（`REASON_DISCARD`、`REASON_EFFECT` 都要有）：
+  天使的施舍 `Duel.DiscardHand(p,nil,2,2,REASON_EFFECT+REASON_DISCARD)` 丢弃的卡其、格林诱发（`puzzle155_rules`、`#1`、`puzzle155_line`），
+  闪电旋涡的代价 `Duel.DiscardHand(tp,Card.IsDiscardable,1,1,REASON_COST+REASON_DISCARD)` 丢弃的卡其不诱发（`puzzle155_rules#3`）。
+  卡其的对象是 `Duel.SelectTarget(tp,aux.TRUE,tp,LOCATION_MZONE,LOCATION_MZONE,1,1,nil)`，自己的怪兽也能选（`puzzle155_rules#2`）；
+  格林的对象是 `c:IsType(TYPE_SPELL+TYPE_TRAP)`。
+* 魔轰神兽 凯希的条件只要 `bit.band(r,REASON_DISCARD)~=0`：诡术师的召唤规则 `Duel.SendtoGrave(g,REASON_SPSUMMON+REASON_DISCARD)`
+  （`puzzle156_line`、`puzzle156_rules#1`）、闪电旋涡和缔结契约的龙之战士的代价丢弃的凯希都诱发（`puzzle156_rules#2`、`#3`、`#4`），
+  诡术师丢弃的卡其不诱发（`puzzle156_rules`）；对象是 `c:IsFaceup()`（`puzzle156_rules#1`）。作为代价丢弃的卡在这一环的连锁处理完以后
+  才发动（`puzzle156_rules#2`、`#3`）。卡片反转者的代价 `Duel.DiscardHand(tp,c72767833.costfilter,1,1,REASON_COST)`、
+  树熊海獭树熊的代价 `Duel.SendtoGrave(cg,REASON_COST)` 没有 `REASON_DISCARD`，凯希不诱发（`puzzle156_rules#5`、`#6`）。
+* 电蛇、伊比的条件还要 `rp==1-tp`：对方的变形壶（`EFFECT_TYPE_SINGLE+EFFECT_TYPE_FLIP`，`Duel.SendtoGrave(g,REASON_DISCARD+REASON_EFFECT)`）
+  丢弃的伊比、电蛇诱发（`puzzle157_line`、`puzzle157_rules#1`～`#3`），自己的手札抹杀（`Duel.SendtoGrave(g,REASON_EFFECT+REASON_DISCARD)`）、
+  自己的变形壶、自己的天使的施舍丢弃的不诱发，对方手卡里的伊比诱发（`puzzle157_rules#4`～`#6`、`puzzle155_rules#4`～`#6`）；
+  电蛇 `Duel.Draw(p,d,REASON_EFFECT)` 抽 2 张，伊比 `Duel.Damage(1-tp,1000,REASON_EFFECT)`（`puzzle157_rules#3`、`#6`）。
+* 变形壶、手札抹杀丢弃的卡在效果处理完以后诱发，回合玩家的先组成连锁（`puzzle155_rules#5`、`#6`）；变形壶自己的反转效果是必发效果，
+  不能放弃（`puzzle157_rules`）。
+以前的 4853 局结果不变（403 条记录逐条相同）。
+
+加上残局 155～157 之前：用例 879 个、打法 458 条，360 条一致走完；随机对局 4853 局里 4674 局一致走完。
 加上残局 152～154 之前：用例 839 个、打法 424 条，336 条一致走完；随机对局 4619 局里 4450 局一致走完。
 加上残局 148～151 之前：用例 808 个、打法 401 条，320 条一致走完；随机对局 4441 局里 4279 局一致走完。
 加上残局 144～147 之前：用例 779 个、打法 380 条，303 条一致走完；随机对局 4275 局里 4117 局一致走完。
@@ -599,6 +623,8 @@ ygopro 自己发动了没有问（`puzzle147_rules#1`）；1160 局随机对局�
 * 没有对象的诱发效果：恶魔驯服者的反转效果在 ygopro 里没有可以选的恶魔族怪兽时照样发动、不取对象，结算时什么都不做
   （脚本的 `target` 在 `chk==0` 时直接返回真）；模型里这时不发动（`State.canTrigger`），对手也就没有对它连锁的机会。
   电气眼镜王蛇直接攻击给与伤害时，卡组里没有「电气」怪兽的话 ygopro 也照样发动（同样 `if chk==0 then return true end`），模型里不发动。
+  暗黑界的刺客 卡其、暗黑界的策士 格林、魔轰神兽 凯希被丢弃时场上没有可以选的卡也一样（同样 `if chk==0 then return true end`）：
+  残局 155 的随机对局里反射镜力已经发动过的话，天使的施舍丢弃的格林在 ygopro 里照样发动，比较程序记下「ygopro 才有的选项」。
   比较程序把 Lean 里不合法、ygopro 里发动了却没有问对象的动作记为「两边都不允许这个对象」（`puzzle101_fiendOnly`）。
 * 得到控制权放到哪一格：模型在发动时和对象一起选（`Target.take`），ygopro 在结算时问；比较程序按 Lean 动作里的那一格回答。
 * 卡组没有卡的时候抽卡：模型里不会因此输掉决斗（`Basic.lean`）。必发的抽卡效果（冰结界的番人 冰凤，给与对方战斗伤害时的

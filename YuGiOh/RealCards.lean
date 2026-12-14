@@ -12,7 +12,7 @@ import YuGiOh.Basic
 * 没有效果的仪式怪兽（`MonsterSpec.ritual`；效果文本只是「可以用……仪式召唤」这样的提示）：15 张；
 * 效果只有贯穿、直接攻击、两次攻击、按张数上升攻击力（`StatPer`，破坏之剑士、机械王）、给场上的怪兽加减攻击力（`Boost`，总剑司令 加特姆士、超级流星）、不会被战斗破坏（`BattleProof`，翻弄敌人的精灵剑士、旋翼机人；`Shield`，亚马逊女王）、这张卡进行的战斗中不受战斗伤害（重型战士）、召唤规则的特殊召唤（`Proc`，电子龙、诡术师）这几种能力的效果怪兽：76 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
 * 手坑（效果是从手卡丢弃发动的一个诱发即时效果）：3 张；
-* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：118 张（反转效果、召唤成功时、被战斗破坏时、从场上送去墓地时、战斗破坏对方怪兽时）；
+* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：123 张（反转效果、召唤成功时、被战斗破坏时、从场上送去墓地时、战斗破坏对方怪兽时、被丢弃去墓地时）；
 * 效果是一个起动效果（`IgnAbility`）的效果怪兽：31 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……）；
 * 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：8 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
 * 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：76 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
@@ -2959,7 +2959,7 @@ def deepSweeper : Card :=
 
 You can send 1 "Destiny HERO" card from your hand to the Graveyard; inflict 500 damage to your opponent. -/
 def destinyHERODunker : Card :=
-  { name := "命运英雄 扣杀人", kind := .monster { level := 4, atk := 1200, dfn := 1700, race := .warrior, attr := .dark, ignition := some { effect := .trig (.damage 500 0), cost := .discard 1 { series := some "Destiny HERO", sort := .any } } }, series := ["Destiny HERO", "HERO"] }
+  { name := "命运英雄 扣杀人", kind := .monster { level := 4, atk := 1200, dfn := 1700, race := .warrior, attr := .dark, ignition := some { effect := .trig (.damage 500 0), cost := .discard 1 { series := some "Destiny HERO", sort := .any }, send := true } }, series := ["Destiny HERO", "HERO"] }
 
 /-- 缔结契约的龙之战士（Dragonic Warrior）· 炎属性 · 龙族 · 4 星 · 攻 1500 / 守 1000 · 效果怪兽 · 密码 3837261 · 起动效果
 
@@ -3081,7 +3081,7 @@ def speedroidPachingoKart : Card :=
 
 Once per turn: You can send 1 "Ice Barrier" monster from your hand to the GY; draw 1 card. -/
 def strategistOfTheIceBarrier : Card :=
-  { name := "冰结界的军师", kind := .monster { level := 4, atk := 1600, dfn := 1600, race := .spellcaster, attr := .water, ignition := some { effect := .trig (.draw 1), cost := .discard 1 { series := some "Ice Barrier" }, once := true } }, series := ["Ice Barrier"] }
+  { name := "冰结界的军师", kind := .monster { level := 4, atk := 1600, dfn := 1600, race := .spellcaster, attr := .water, ignition := some { effect := .trig (.draw 1), cost := .discard 1 { series := some "Ice Barrier" }, once := true, send := true } }, series := ["Ice Barrier"] }
 
 /-- 超传导恐兽（Super Conductor Tyranno）· 光属性 · 恐龙族 · 8 星 · 攻 3300 / 守 1400 · 效果怪兽 · 密码 85520851 · 起动效果
 
@@ -3310,6 +3310,14 @@ FLIP: Take control of 1 face-up Dragon-Type monster on your opponent's side of t
 def dragonManipulator : Card :=
   { name := "龙骑手", kind := .monster { level := 3, atk := 700, dfn := 800, race := .warrior, attr := .earth, trigger := some { when := .flip, effect := .control { races := [.dragon] } } } }
 
+/-- 电蛇（Electric Snake）· 光属性 · 雷族 · 3 星 · 攻 800 / 守 900 · 效果怪兽 · 密码 11324436 · 诱发效果（被对方的效果从手卡丢弃去墓地时）
+
+这张卡被对方的卡的效果从手卡丢弃去墓地时，从自己卡组抽2张卡。
+
+When this card is discarded from your hand to the Graveyard by an effect of a card controlled by your opponent, draw 2 cards from your Deck. -/
+def electricSnake : Card :=
+  { name := "电蛇", kind := .monster { level := 3, atk := 800, dfn := 900, race := .thunder, attr := .light, trigger := some { when := (.discarded true true), effect := .draw 2 } } }
+
 /-- 进化虫·半甲齿龟（Evoltile Odonto）· 炎属性 · 爬虫类族 · 2 星 · 攻 500 / 守 1200 · 效果怪兽 · 密码 28877602 · 诱发效果（通常召唤成功时）
 
 这张卡召唤成功时，可以从手卡把1只名字带有「进化龙」的怪兽特殊召唤。
@@ -3487,6 +3495,14 @@ FLIP: Target 1 monster your opponent controls; destroy it. -/
 def greenTurtleSummoner : Card :=
   { name := "玄武召唤士", kind := .monster { level := 3, atk := 400, dfn := 1500, race := .spellcaster, attr := .water, trigger := some { when := .flip, effect := .destroyMonster { side := some .opp, faceDown := true } } }, series := ["Summoner"] }
 
+/-- 暗黑界的策士 格林（Gren, Tactician of Dark World）· 暗属性 · 恶魔族 · 2 星 · 攻 300 / 守 500 · 效果怪兽 · 密码 51232472 · 诱发效果（被效果丢弃去墓地时）
+
+①：这张卡被效果从手卡丢弃去墓地的场合，以场上1张魔法·陷阱卡为对象发动。那张卡破坏。
+
+If this card is discarded to the GY by card effect: Target 1 Spell/Trap on the field; destroy it. -/
+def grenTacticianOfDarkWorld : Card :=
+  { name := "暗黑界的策士 格林", kind := .monster { level := 2, atk := 300, dfn := 500, race := .fiend, attr := .dark, trigger := some { when := (.discarded true false), effect := .destroySpellTrap } }, series := ["Dark World"] }
+
 /-- 游击风筝（Guerilla Kite）· 炎属性 · 恶魔族 · 4 星 · 攻 1600 / 守 200 · 调整 · 效果怪兽 · 密码 54629413 · 诱发效果（从场上送去墓地时）
 
 「游击风筝」的效果1回合只能使用1次。
@@ -3553,6 +3569,14 @@ When this card is Normal Summoned: You can target 1 Level 2 or lower monster in 
 def junkSynchron : Card :=
   { name := "废品同调士", kind := .monster { level := 3, atk := 1300, dfn := 500, race := .warrior, attr := .dark, tuner := true, trigger := some { when := (.summoned false), effect := .reborn { maxLevel := 2 } true true, optional := true, canMiss := true } }, series := ["Junk", "Synchro", "Synchron"] }
 
+/-- 暗黑界的刺客 卡其（Kahkki, Guerilla of Dark World）· 暗属性 · 恶魔族 · 2 星 · 攻 300 / 守 500 · 效果怪兽 · 密码 25847467 · 诱发效果（被效果丢弃去墓地时）
+
+①：这张卡被效果从手卡丢弃去墓地的场合，以场上1只怪兽为对象发动。那只怪兽破坏。
+
+If this card is discarded to the GY by card effect: Target 1 monster on the field; destroy it. -/
+def kahkkiGuerillaOfDarkWorld : Card :=
+  { name := "暗黑界的刺客 卡其", kind := .monster { level := 2, atk := 300, dfn := 500, race := .fiend, attr := .dark, trigger := some { when := (.discarded true false), effect := .destroyMonster { faceDown := true } } }, series := ["Dark World"] }
+
 /-- 调试瓢虫女郎（Lady Debug）· 光属性 · 电子界族 · 4 星 · 攻 1700 / 守 1400 · 效果怪兽 · 密码 16188701 · 诱发效果（通常召唤、特殊召唤成功时）
 
 这个卡名的效果1回合只能使用1次。
@@ -3601,6 +3625,14 @@ def maskedDragon : Card :=
 When this card inflicts Battle Damage to your opponent's Life Points, draw 1 card from your Deck. -/
 def maskedSorcerer : Card :=
   { name := "假面魔道士", kind := .monster { level := 4, atk := 900, dfn := 1400, race := .spellcaster, attr := .dark, trigger := some { when := (.battleDamage false), effect := .draw 1 } } }
+
+/-- 伊比（Minar）· 地属性 · 昆虫族 · 3 星 · 攻 850 / 守 750 · 效果怪兽 · 密码 32539892 · 诱发效果（被对方的效果从手卡丢弃去墓地时）
+
+这张卡被对方的卡的效果从手卡丢弃去墓地时，给与对方基本分1000分伤害。
+
+When this card is discarded directly from your hand to the Graveyard by an effect of a card controlled by your opponent, inflict 1000 points of damage to your opponent's Life Points. -/
+def minar : Card :=
+  { name := "伊比", kind := .monster { level := 3, atk := 850, dfn := 750, race := .insect, attr := .earth, trigger := some { when := (.discarded true true), effect := .damage 1000 0 } } }
 
 /-- 地雷石人（Mine Golem）· 地属性 · 岩石族 · 3 星 · 攻 1000 / 守 1900 · 效果怪兽 · 密码 76321376 · 诱发效果（被战斗破坏送去墓地时）
 
@@ -3911,6 +3943,14 @@ def testApe : Card :=
 When this card inflicts Battle Damage to your opponent's Life Points, your opponent draws 2 cards from their Deck. -/
 def theBistroButcher : Card :=
   { name := "恶魔烹调师", kind := .monster { level := 4, atk := 1800, dfn := 1000, race := .fiend, attr := .dark, trigger := some { when := (.battleDamage false), effect := .draws 0 2 } } }
+
+/-- 魔轰神兽 凯希（The Fabled Catsith）· 光属性 · 兽族 · 1 星 · 攻 800 / 守 600 · 调整 · 效果怪兽 · 密码 56399890 · 诱发效果（被丢弃去墓地时）
+
+①：这张卡从手卡丢弃去墓地的场合，以场上1张表侧表示卡为对象发动。那张表侧表示卡破坏。
+
+If this card is discarded to the GY: Target 1 face-up card on the field; destroy that target. -/
+def theFabledCatsith : Card :=
+  { name := "魔轰神兽 凯希", kind := .monster { level := 1, atk := 800, dfn := 600, race := .beast, attr := .light, tuner := true, trigger := some { when := (.discarded false false), effect := .destroyCard { faceDown := false } } }, series := ["Fabled"] }
 
 /-- 铁皮金鱼（Tin Goldfish）· 水属性 · 机械族 · 4 星 · 攻 800 / 守 2000 · 效果怪兽 · 密码 18063928 · 诱发效果（通常召唤成功时）
 
@@ -5017,7 +5057,7 @@ def karbonalaWarrior : Card :=
 "Sea Koala" + "Tree Otter"
 You can send 1 Beast-Type monster from your hand to the Graveyard to target 1 monster your opponent controls; destroy it. -/
 def koaloKoala : Card :=
-  { name := "树熊海獭树熊", kind := .monster { level := 6, atk := 2800, dfn := 200, race := .beast, attr := .earth, ignition := some { effect := .trig (.destroyMonster { side := some .opp, faceDown := true }), cost := .discard 1 { races := [.beast] } }, extra := some (.fusion [{ name := some "树熊海獭" }, { name := some "海獭树熊" }]) }, series := ["Koala"] }
+  { name := "树熊海獭树熊", kind := .monster { level := 6, atk := 2800, dfn := 200, race := .beast, attr := .earth, ignition := some { effect := .trig (.destroyMonster { side := some .opp, faceDown := true }), cost := .discard 1 { races := [.beast] }, send := true }, extra := some (.fusion [{ name := some "树熊海獭" }, { name := some "海獭树熊" }]) }, series := ["Koala"] }
 
 /-- 锹甲独角仙（Kwagar Hercules）· 地属性 · 昆虫族 · 6 星 · 攻 1900 / 守 1700 · 融合怪兽 · 密码 95144193
 
@@ -5646,7 +5686,7 @@ def cardDestruction : Card :=
 
 Send 1 card from your hand to the Graveyard. Change the battle positions of all monsters your opponent controls. (Face-down Defense Position monsters are flipped to face-up Attack Position.) -/
 def cardRotator : Card :=
-  { name := "卡片反转者", kind := .spell .normal (.positions false true { atk := true, dfn := true, down := some true }) (cost := .discard 1) }
+  { name := "卡片反转者", kind := .spell .normal (.positions false true { atk := true, dfn := true, down := some true }) (cost := .discard 1), sendCost := true }
 
 /-- 黑羽之宝札（Cards for Black Feathers）· 通常魔法 · 密码 4168871
 
@@ -5705,7 +5745,7 @@ def curseOfTheMaskedBeast : Card :=
 
 Send 1 card from your hand to the GY; add 1 Level 4 or lower Cyberse monster from your Deck to your hand. You can only activate 1 "Cynet Mining" per turn. -/
 def cynetMining : Card :=
-  { name := "电脑网挖矿", kind := .spell .normal (.search { races := [.cyberse], maxLevel := 4 } false false) (cost := .discard 1), series := ["Cynet"], once := true }
+  { name := "电脑网挖矿", kind := .spell .normal (.search { races := [.cyberse], maxLevel := 4 } false false) (cost := .discard 1), series := ["Cynet"], once := true, sendCost := true }
 
 /-- 黑·魔·导·爆·裂·破（Dark Burning Attack）· 通常魔法 · 密码 49702428
 
@@ -6561,7 +6601,7 @@ def sparks : Card :=
 
 Send 1 "Speedroid" card from your hand to the GY; add 1 "Speedroid" monster from your Deck to your hand. You can only activate 1 "Speedroid Scratch" per turn. -/
 def speedroidScratch : Card :=
-  { name := "疾行机人刮刮乐", kind := .spell .normal (.search { series := some "Speedroid" } false false) (cost := .discard 1 { series := some "Speedroid", sort := .any }), series := ["roid", "Speedroid"], once := true }
+  { name := "疾行机人刮刮乐", kind := .spell .normal (.search { series := some "Speedroid" } false false) (cost := .discard 1 { series := some "Speedroid", sort := .any }), series := ["roid", "Speedroid"], once := true, sendCost := true }
 
 /-- 魔法再生（Spell Reproduction）· 通常魔法 · 密码 29228529
 
@@ -6569,7 +6609,7 @@ def speedroidScratch : Card :=
 
 Send 2 Spells from your hand to the GY, then target 1 Spell in your GY; add it to your hand. -/
 def spellReproduction : Card :=
-  { name := "魔法再生", kind := .spell .normal (.recover { sort := .spell none }) (cost := .discard 2 { sort := .spell none }) }
+  { name := "魔法再生", kind := .spell .normal (.recover { sort := .spell none }) (cost := .discard 2 { sort := .spell none }), sendCost := true }
 
 /-- 奥义之魔导书（Spellbook of Secrets）· 通常魔法 · 密码 89739383
 
@@ -8153,6 +8193,7 @@ def monsters : List Card := [
   doomdogOcthros,
   draconnet,
   dragonManipulator,
+  electricSnake,
   evoltileOdonto,
   evoltileWestlo,
   flamvellFiend,
@@ -8175,6 +8216,7 @@ def monsters : List Card := [
   graviticOrb,
   greenGadget,
   greenTurtleSummoner,
+  grenTacticianOfDarkWorld,
   guerillaKite,
   guidingLight,
   howlingInsect,
@@ -8183,12 +8225,14 @@ def monsters : List Card := [
   ipiria,
   ironBlacksmithKotetsu,
   junkSynchron,
+  kahkkiGuerillaOfDarkWorld,
   ladyDebug,
   lockCat,
   malicevorousKnife,
   manEaterBug,
   maskedDragon,
   maskedSorcerer,
+  minar,
   mineGolem,
   morphingJar,
   motherGrizzly,
@@ -8227,6 +8271,7 @@ def monsters : List Card := [
   synchronExplorer,
   testApe,
   theBistroButcher,
+  theFabledCatsith,
   tinGoldfish,
   tricular,
   tridentWarrior,

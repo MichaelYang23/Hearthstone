@@ -61,7 +61,8 @@
   通常召唤（或者反转召唤）成功时、特殊召唤成功时（规则上的特殊召唤召唤成功时，效果的特殊召唤结算时；
   「通常召唤或者特殊召唤成功时」「召唤成功时」也收录：`TrigWhen.spSummoned`）、被战斗破坏送去墓地时、
   从场上送去墓地时、战斗破坏对方怪兽时（这张卡还在场上的话：
-  `State.destroying`）、给与对方战斗伤害时（基本分真的减少了的话：`State.hurtBy`）诱发。诱发了的效果先排队
+  `State.destroying`）、给与对方战斗伤害时（基本分真的减少了的话：`State.hurtBy`）、
+  从手卡被丢弃去墓地时（`TrigWhen.discarded`：作为代价丢弃、被效果丢弃、被对方的效果丢弃）诱发。诱发了的效果先排队
   （`State.pending`，同时诱发的按「回合玩家的必发 → 对方的必发 → 回合玩家的选发 → 对方的选发」分成四类，
   同一类里的几个效果由它们的控制者决定组成连锁的顺序），一个个发动或者不发动（必发效果能发动就一定要发动），
   组成速度 1 的连锁，然后双方才能用速度 2 以上的卡连锁。
@@ -776,6 +777,10 @@ inductive TrigWhen where
   （死者苏生、融合、仪式召唤，怪兽效果的特殊召唤）结算时诱发。圣鸟 仙鹤（特殊召唤）、绿色零件（通常召唤或特殊召唤）、
   守墓的咒术师（召唤：通常召唤、反转召唤、特殊召唤） -/
   | spSummoned (normal flip : Bool)
+  /-- 这张卡从手卡被丢弃去墓地时（`byEffect` 为真时：只有被效果丢弃的时候，作为代价丢弃不算；`byOpp` 为真时：
+  只有被对方的效果丢弃的时候）。在墓地里发动，由持有者发动（`Card.discardFires`）。
+  魔轰神兽 凯希（被丢弃）、暗黑界的刺客 卡其、暗黑界的策士 格林（被效果丢弃）、电蛇（被对方的效果丢弃） -/
+  | discarded (byEffect byOpp : Bool)
   deriving Repr, DecidableEq
 
 /-- 怪兽的诱发效果、起动效果能做的事：`Effect` 的一部分。含义见 `TrigEffect.toEffect`。
@@ -864,8 +869,9 @@ inductive IgnCost where
   | self
   /-- 取除这张卡的 `n` 个超量素材（取除哪几个由发动的一方选，见 `Action.ignite`）。手甲射手、超重型炮塔列车 古斯塔夫最大炮 -/
   | detach (n : Nat)
-  /-- 丢弃 `n` 张满足 `f` 的手卡（丢弃哪几张由发动的一方选，见 `Action.ignite`；送去墓地，什么都不诱发）。
-  贤者 喀戎（1 张魔法卡）、命运英雄 扣杀人（1 张「命运英雄」卡）、冰结界的军师（1 张「冰结界」怪兽） -/
+  /-- 丢弃 `n` 张满足 `f` 的手卡（丢弃哪几张由发动的一方选，见 `Action.ignite`；送去墓地，丢弃的卡的「被丢弃时」的效果诱发，
+  「从手卡送去墓地」的代价（`IgnAbility.send`）不诱发）。
+  贤者 喀戎（1 张魔法卡）、命运英雄 扣杀人（送去墓地 1 张「命运英雄」卡）、冰结界的军师（送去墓地 1 张「冰结界」怪兽） -/
   | discard (n : Nat) (f : CardFilter)
   deriving Repr, DecidableEq
 
@@ -897,6 +903,9 @@ structure IgnAbility where
   /-- 「这个效果发动的回合，自己不能……」：和魔法陷阱卡的 `Card.oath` 一样，支付代价时记下来。
   幻奏的音姬 天才之莫扎特 -/
   oath : Oath := {}
+  /-- 代价 `IgnCost.discard` 是「从手卡送去墓地」，不是「丢弃」：送去墓地的卡的「被丢弃时」的效果不诱发
+  （和 `Card.sendCost` 一样）。命运英雄 扣杀人、冰结界的军师、树熊海獭树熊 -/
+  send : Bool := false
   deriving Repr, DecidableEq
 
 /-- 怪兽的诱发即时效果：满足时点 `trigger` 时，有优先权的一方（哪一方的回合都可以）从自己场上表侧表示的怪兽发动，
@@ -929,7 +938,7 @@ inductive Cost where
   /-- 支付基本分的一半（小数舍去）。神之宣告 -/
   | halfLP
   /-- 丢弃 `n` 张满足 `f` 的手卡（丢弃哪几张由发动的一方选，见 `Action.activate`）。天罚、魔法干扰阵（1 张）、
-  魔法石采掘（2 张）、魔法再生（2 张魔法卡：「从手卡送去墓地」和丢弃一样处理，这一阶段没有「被丢弃时」的效果） -/
+  魔法石采掘（2 张）、魔法再生（从手卡送去墓地 2 张魔法卡：除了「被丢弃时」的效果不诱发（`Card.sendCost`）以外和丢弃一样） -/
   | discard (n : Nat) (f : CardFilter := { sort := .any })
   /-- 把 `n` 张满足 `f` 的手卡除外（除外哪几张由发动的一方选，和丢弃一样）。黑羽之宝札 -/
   | banish (n : Nat) (f : CardFilter)
@@ -1170,6 +1179,10 @@ structure Card where
   仪式怪兽（`MonsterSpec.ritual`）只有这样的才能用效果特殊召唤（`Card.canSpecial`；和 ygopro 的 `STATUS_PROC_COMPLETE`
   一样：送去墓地、除外还记着，回到手卡、卡组就没有了） -/
   proper : Bool := false
+  /-- 代价是「从手卡送去墓地」，不是「丢弃」（魔法陷阱卡的 `Cost.discard`）：送去墓地的卡的「被丢弃时」的效果
+  （`TrigWhen.discarded`）不诱发。ygopro 里这样的代价是 `REASON_COST`，没有 `REASON_DISCARD`。
+  卡片反转者、电脑网挖矿、疾行机人刮刮乐、魔法再生 -/
+  sendCost : Bool := false
   deriving Repr, DecidableEq
 
 /-- 这回合的一次特殊召唤：特殊召唤时的样子（`Monster.toCard`）和召唤的方法 -/

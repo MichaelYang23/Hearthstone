@@ -1161,6 +1161,17 @@ TRAP_TEMPLATES += [
 HAND_COST = r"(?:Discard (\d+) (.+?)|Send (\d+) (.+?) from your hand to the (?:GY|Graveyard)); (.+)"
 COST_WHO = rf"(?:Level (\d+) (?:or (lower|higher) )?)?{SEARCH_WHO}"
 
+# A hand cost that sends cards from the hand to the GY instead of discarding them (`Card.sendCost`,
+# `IgnAbility.send`): the scripts send them with REASON_COST alone, without REASON_DISCARD, so their "If this card is
+# discarded" effects do not trigger. Card Rotator, Cynet Mining, Speedroid Scratch, Spell Reproduction, Destiny HERO -
+# Dunker, Strategist of the Ice Barrier, Koalo-Koala.
+SEND_COST = r"\b[Ss]end \d+ .+? from your hand to the (?:GY|Graveyard)\b"
+
+
+def send_cost(text: str, cost: str | None) -> bool:
+    """Whether the hand cost `cost` of a card with text `text` sends the cards instead of discarding them."""
+    return bool(cost) and cost.startswith(".discard") and re.search(SEND_COST, text) is not None
+
 
 def hand_cost(n: str, what: str) -> str:
     """The `Cost.discard` of "Discard `n` `what`" ("card", "Level 8 monster", "\"Destiny HERO\" card")."""
@@ -1530,6 +1541,22 @@ MONSTER_TRIGGER_TEMPLATES = [
     (r"If this card is Tribute Summoned: Target 1 " + DESTROY_WHAT,
      lambda m: dict(trig("(.summoned false)", destroy_target(m[1], m[2], m[3], trigger=True, verb=m[4])),
                     tribute=True)),
+    # "If this card is discarded to the GY (by card effect): Target 1 ...; destroy it." (`TrigWhen.discarded`): the
+    # scripts are mandatory triggers on EVENT_TO_GRAVE whose condition is `bit.band(r,0x4040)==0x4040` (discarded by
+    # an effect: REASON_EFFECT+REASON_DISCARD; Kahkki, Guerilla of Dark World; Gren, Tactician of Dark World) or
+    # `bit.band(r,REASON_DISCARD)~=0` (any discard, also as a cost or for The Tricky's procedure; The Fabled Catsith).
+    (r"If this card is discarded to the (?:GY|Graveyard)( by card effect)?: Target 1 " + DESTROY_WHAT,
+     lambda m: trig(f"(.discarded {'true' if m[1] else 'false'} false)",
+                    destroy_target(m[2], m[3], m[4], trigger=True, verb=m[5]))),
+    # "When this card is discarded (directly) from your hand to the Graveyard by an effect of a card controlled by your
+    # opponent, draw 2 cards from your Deck / inflict 1000 points of damage to your opponent's Life Points." (Electric
+    # Snake, Minar): mandatory, with `bit.band(r,0x4040)==0x4040 and rp==1-tp` (`TrigWhen.discarded true true`).
+    (r"When this card is discarded (?:directly )?from your hand to the (?:GY|Graveyard) by an effect of a card "
+     r"controlled by your opponent, draw (\d+) cards from your Deck\.",
+     lambda m: trig("(.discarded true true)", f".draw {m[1]}")),
+    (r"When this card is discarded (?:directly )?from your hand to the (?:GY|Graveyard) by an effect of a card "
+     r"controlled by your opponent, inflict (\d+) points of damage to your opponent's Life Points\.",
+     lambda m: trig("(.discarded true true)", f".damage {m[1]} 0")),
 ]
 # "If this card is Special Summoned" / "Normal or Special Summoned" / "Summoned" (`TrigWhen.spSummoned`: the scripts
 # register the effect for EVENT_SPSUMMON_SUCCESS, also EVENT_SUMMON_SUCCESS, also EVENT_FLIP_SUMMON_SUCCESS). Only
@@ -1764,6 +1791,8 @@ TRIG_WHEN_ZH = {
     "(.battleDamage false)": "给与对方战斗伤害时", "(.battleDamage true)": "直接攻击给与对方战斗伤害时",
     "(.spSummoned false false)": "特殊召唤成功时", "(.spSummoned true false)": "通常召唤、特殊召唤成功时",
     "(.spSummoned true true)": "召唤·反转召唤·特殊召唤成功时",
+    "(.discarded false false)": "被丢弃去墓地时", "(.discarded true false)": "被效果丢弃去墓地时",
+    "(.discarded true true)": "被对方的效果从手卡丢弃去墓地时",
 }
 
 
@@ -2272,7 +2301,7 @@ def classify_monster(c: dict) -> tuple[list[str], tuple[str, str] | None, dict |
         rest, oath = oath_of(text, "effect")
         g = match_template(IGNITION_TEMPLATES, rest)
         if g:
-            g = dict(g, nameOnce=hard, oath=oath)
+            g = dict(g, nameOnce=hard, oath=oath, send=send_cost(rest, g["cost"]))
             # `IgnAbility.ok`: without a Tribute cost it must be once per turn.
             return ([], None, None, g, None) if g["once"] or hard or g["cost"] != ".none" else None
         q = match_template(QUICK_TEMPLATES, text)
@@ -2512,7 +2541,8 @@ def classify_spell(c: dict) -> dict | None:
     if isinstance(r, dict):
         return dict(r, once=once, oath=oath, cond=cond)
     t = as_tuple(r)
-    return {"effect": t[0], "cost": t[1] if len(t) > 1 else None, "once": once, "oath": oath, "cond": cond}
+    cost = t[1] if len(t) > 1 else None
+    return {"effect": t[0], "cost": cost, "once": once, "oath": oath, "cond": cond, "send": send_cost(text, cost)}
 
 
 def classify_trap(c: dict) -> dict | None:
@@ -2548,8 +2578,9 @@ def classify_trap(c: dict) -> dict | None:
         return None
     if isinstance(r, dict):
         return dict(r, once=once, oath=oath, cond="")
-    return {"trigger": r[0], "effect": r[1], "cost": r[2] if len(r) > 2 else None, "once": once, "oath": oath,
-            "cond": cond}
+    cost = r[2] if len(r) > 2 else None
+    return {"trigger": r[0], "effect": r[1], "cost": cost, "once": once, "oath": oath, "cond": cond,
+            "send": send_cost(text, cost)}
 
 
 def paren(x: str) -> str:
@@ -2630,7 +2661,8 @@ def lean_trig(t: dict) -> str:
 def lean_ign(g: dict) -> str:
     """The `IgnAbility` as a Lean structure instance."""
     return (f'{{ effect := {g["effect"]}' + (f', cost := {g["cost"]}' if g["cost"] != ".none" else "")
-            + "".join(f", {k} := true" for k in ("once", "nameOnce", "noAttack") if g[k]) + oath_lean(g["oath"])
+            + "".join(f", {k} := true" for k in ("once", "nameOnce", "noAttack", "send") if g.get(k))
+            + oath_lean(g["oath"])
             + " }")
 
 
@@ -2764,7 +2796,7 @@ def render_lean(header: dict, monsters: list, extras: list, spells: list, traps:
         f"诡术师）这几种能力的效果怪兽：{keyword} 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；",
         f"* 手坑（效果是从手卡丢弃发动的一个诱发即时效果）：{hand} 张；",
         f"* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：{trigs} 张（反转效果、召唤成功时、"
-        "被战斗破坏时、从场上送去墓地时、战斗破坏对方怪兽时）；",
+        "被战斗破坏时、从场上送去墓地时、战斗破坏对方怪兽时、被丢弃去墓地时）；",
         f"* 效果是一个起动效果（`IgnAbility`）的效果怪兽：{igns} 张（解放怪兽给与伤害、解放自己破坏卡、"
         "从手卡特殊召唤指定的怪兽……）；",
         f"* 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：{quicks} 张（零点守卫士、陷阱处理班 A组、"
@@ -2834,7 +2866,8 @@ def render_lean(header: dict, monsters: list, extras: list, spells: list, traps:
                 f"def {ident} : Card :=",
                 f'  {{ name := {json.dumps(zh_name(c), ensure_ascii=False)}, kind := {render(c, r)}{series_field(c)}'
                 + (", once := true" if r["once"] else "") + oath_lean(r["oath"])
-                + cond_lean(r["cond"]) + (", staysOnLeave := true" if r.get("staysOnLeave") else "") + " }",
+                + cond_lean(r["cond"]) + (", staysOnLeave := true" if r.get("staysOnLeave") else "")
+                + (", sendCost := true" if r.get("send") else "") + " }",
                 "",
             ]
 
