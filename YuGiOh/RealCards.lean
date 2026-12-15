@@ -10,7 +10,7 @@ import YuGiOh.Basic
 
 * 通常怪兽（灵摆怪兽只收录没有灵摆效果的）：691 张；
 * 没有效果的仪式怪兽（`MonsterSpec.ritual`；效果文本只是「可以用……仪式召唤」这样的提示）：15 张；
-* 效果只有贯穿、直接攻击、两次攻击、按张数上升或下降攻击力（`StatPer`，破坏之剑士、机械王、姆卡姆卡、秒杀之暗杀者）、给场上的怪兽加减攻击力（`Boost`，总剑司令 加特姆士、超级流星）、不会被战斗破坏（`BattleProof`，翻弄敌人的精灵剑士、旋翼机人；`Shield`，亚马逊女王）、这张卡进行的战斗中不受战斗伤害（重型战士）、召唤规则的特殊召唤（`Proc`，电子龙、诡术师）、可以作为 2 只的数量解放（帝王海马）、可以不用解放作召唤（电子鲨）这几种能力的效果怪兽：135 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
+* 效果只有贯穿、直接攻击、两次攻击、按张数上升或下降攻击力（`StatPer`，破坏之剑士、机械王、姆卡姆卡、秒杀之暗杀者）、给场上的怪兽加减攻击力（`Boost`，总剑司令 加特姆士、超级流星）、不会被战斗破坏（`BattleProof`，翻弄敌人的精灵剑士、旋翼机人；`Shield`，亚马逊女王）、这张卡进行的战斗中不受战斗伤害（重型战士）、召唤规则的特殊召唤（`Proc`，电子龙、诡术师）、可以作为 2 只的数量解放（帝王海马）、可以不用解放作召唤（电子鲨）这几种能力的效果怪兽：144 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
 * 手坑（效果是从手卡丢弃发动的一个诱发即时效果）：3 张；
 * 效果是一个从手卡发动的起动效果（把这张卡从手卡丢弃或者送去墓地，在自己的主要阶段发动；`Trigger.main`）的效果怪兽：9 张（守墓的司令官、电虫……）；
 * 效果是一个诱发效果（`TrigAbility`）的效果怪兽：176 张（反转效果、召唤成功时、反转召唤成功时、被战斗破坏时、从场上送去墓地时、战斗破坏对方怪兽时、被丢弃去墓地时、伤害步骤开始时）；
@@ -4671,6 +4671,14 @@ If you control an "Ancient Gear", you can Special Summon this card (from your ha
 def ancientGear : Card :=
   { name := "古代的齿车", kind := .monster { level := 2, atk := 100, dfn := 800, race := .machine, attr := .earth, proc := some { cond := .control { name := some "古代的齿车" } 1 false, pos := some .attack } }, series := ["Ancient Gear"] }
 
+/-- 巨斧龙人（Axe Dragonute）· 暗属性 · 龙族 · 4 星 · 攻 2000 / 守 1200 · 效果怪兽 · 密码 84914462 · 攻击的场合伤害步骤结束时变成守备表示
+
+①：这张卡攻击的场合，伤害步骤结束时变成守备表示。
+
+If this card attacks, it is changed to Defense Position at the end of the Damage Step. -/
+def axeDragonute : Card :=
+  { name := "巨斧龙人", kind := .monster { level := 4, atk := 2000, dfn := 1200, race := .dragon, attr := .dark, defAfterAttack := true } }
+
 /-- 备份秘书（Backup Secretary）· 光属性 · 电子界族 · 3 星 · 攻 1200 / 守 800 · 效果怪兽 · 密码 63528891 · 召唤规则的特殊召唤（自己场上有表侧表示的 `{ races := [.cyberse] }` 怪兽，1 回合 1 次）
 
 这个卡名的①的方法的特殊召唤1回合只能有1次。
@@ -4826,6 +4834,14 @@ All Warrior-Type monsters you control gain 400 ATK. -/
 def comradeSwordsmanOfLandstar : Card :=
   { name := "共同战斗的地星剑士", kind := .monster { level := 3, atk := 500, dfn := 1200, race := .warrior, attr := .earth, boosts := [{ f := { races := [.warrior], side := some .mine }, atkUp := 400 }], tuner := true } }
 
+/-- 偷偷靠近的恶魔蝠鲼（Creeping Doom Manta）· 水属性 · 鱼族 · 3 星 · 攻 1300 / 守 1200 · 效果怪兽 · 密码 52571838 · 召唤成功时陷阱卡不能发动
+
+这张卡召唤成功时，陷阱卡不能发动。
+
+When this card is Normal Summoned successfully, no Trap Cards can be activated. -/
+def creepingDoomManta : Card :=
+  { name := "偷偷靠近的恶魔蝠鲼", kind := .monster { level := 3, atk := 1300, dfn := 1200, race := .fish, attr := .water, sumNoTraps := true } }
+
 /-- 电子龙（Cyber Dragon）· 光属性 · 机械族 · 5 星 · 攻 2100 / 守 1600 · 效果怪兽 · 密码 70095154 · 召唤规则的特殊召唤（只有对方场上有怪兽）
 
 ①：只有对方场上才有怪兽存在的场合，这张卡可以从手卡特殊召唤。
@@ -4889,6 +4905,14 @@ def doubleCoston : Card :=
 Gains 300 ATK for each Continuous Spell in your Spell & Trap Zone. -/
 def dwellerInTheDepths : Card :=
   { name := "龙脉栖息者", kind := .monster { level := 3, atk := 1500, dfn := 700, race := .dragon, attr := .earth, atkPer := some { f := { sort := .spell (some .continuous) }, n := 300, mySpellTraps := true } } }
+
+/-- 鹰眼（Eagle Eye）· 风属性 · 鸟兽族 · 3 星 · 攻 1300 / 守 1200 · 效果怪兽 · 密码 53693416 · 召唤成功时陷阱卡不能发动
+
+这张卡召唤成功时，陷阱卡不能发动。
+
+When this card is Normal Summoned successfully, no Trap Cards can be activated. -/
+def eagleEye : Card :=
+  { name := "鹰眼", kind := .monster { level := 3, atk := 1300, dfn := 1200, race := .wingedBeast, attr := .wind, sumNoTraps := true } }
 
 /-- 机甲忍者 地（Earth Armor Ninja）· 地属性 · 战士族 · 5 星 · 攻 1600 / 守 1200 · 效果怪兽 · 密码 22812068 · 召唤规则的特殊召唤（只有对方场上有怪兽）
 
@@ -5002,6 +5026,22 @@ All face-up "Genex" monsters you control gain 400 ATK. -/
 def genexTurbine : Card :=
   { name := "次世代涡轮机", kind := .monster { level := 4, atk := 1400, dfn := 1300, race := .machine, attr := .earth, boosts := [{ f := { series := some "Genex", side := some .mine }, atkUp := 400 }] }, series := ["Genex"] }
 
+/-- 哥布林突击部队（Goblin Attack Force）· 地属性 · 战士族 · 4 星 · 攻 2300 / 守 0 · 效果怪兽 · 密码 78658564 · 攻击的场合战斗阶段结束时变成守备表示
+
+①：这张卡攻击的场合，战斗阶段结束时变成守备表示，直到下次的自己回合的结束时不能把表示形式变更。
+
+If this card attacks, it is changed to Defense Position at the end of the Battle Phase, and its battle position cannot be changed until the End Phase of your next turn. -/
+def goblinAttackForce : Card :=
+  { name := "哥布林突击部队", kind := .monster { level := 4, atk := 2300, dfn := 0, race := .warrior, attr := .earth, defAtBattleEnd := true }, series := ["Goblin"] }
+
+/-- 哥布林精英部队（Goblin Elite Attack Force）· 地属性 · 恶魔族 · 4 星 · 攻 2200 / 守 1500 · 效果怪兽 · 密码 85306040 · 攻击的场合战斗阶段结束时变成守备表示
+
+①：这张卡攻击的场合，战斗阶段结束时变成守备表示，直到下次的自己回合的结束时不能把表示形式变更。
+
+If this card attacks, it is changed to Defense Position at the end of the Battle Phase, and its battle position cannot be changed until the end of your next turn. -/
+def goblinEliteAttackForce : Card :=
+  { name := "哥布林精英部队", kind := .monster { level := 4, atk := 2200, dfn := 1500, race := .fiend, attr := .earth, defAtBattleEnd := true }, series := ["Goblin"] }
+
 /-- 隆隆隆石人（Gogogo Golem）· 地属性 · 岩石族 · 4 星 · 攻 1800 / 守 1500 · 效果怪兽 · 密码 62476815 · 这张卡守备表示时每回合 1 次不会被战斗破坏
 
 ①：守备表示的这张卡1回合只有1次不会被战斗破坏。
@@ -5073,6 +5113,14 @@ def heraldicBeastEale : Card :=
 All LIGHT monsters on the field gain 500 ATK, also all DARK monsters on the field lose 400 ATK. -/
 def hoshiningen : Card :=
   { name := "超级流星", kind := .monster { level := 2, atk := 500, dfn := 700, race := .fairy, attr := .light, boosts := [{ f := { attrs := [.light] }, atkUp := 500 }, { f := { attrs := [.dark] }, atkDown := 400 }] }, series := ["Attribute Booster"] }
+
+/-- 侵略之炎（Invasion of Flames）· 炎属性 · 炎族 · 3 星 · 攻 1300 / 守 1200 · 效果怪兽 · 密码 26082229 · 召唤成功时陷阱卡不能发动
+
+这张卡召唤成功时，陷阱卡不能发动。
+
+When this card is Normal Summoned successfully, no Trap Cards can be activated. -/
+def invasionOfFlames : Card :=
+  { name := "侵略之炎", kind := .monster { level := 3, atk := 1300, dfn := 1200, race := .pyro, attr := .fire, sumNoTraps := true }, series := ["Infestation"] }
 
 /-- 人造人-念力震慑者（Jinzo）· 暗属性 · 机械族 · 6 星 · 攻 2400 / 守 1500 · 效果怪兽 · 密码 77585513 · 陷阱卡不能发动，场上的陷阱卡的效果无效
 
@@ -5388,6 +5436,14 @@ If this card attacks an opponent's monster, this card gains 300 ATK during the D
 def phoenixBeastGairuda : Card :=
   { name := "凤王兽 铠楼罗", kind := .monster { level := 6, atk := 2500, dfn := 1200, race := .wingedBeast, attr := .wind, inBattle := [{ when := .attacksMonster, atkUp := 300 }] }, series := ["Sparrow Family"] }
 
+/-- 光子粉碎者（Photon Crusher）· 光属性 · 战士族 · 4 星 · 攻 2000 / 守 0 · 效果怪兽 · 密码 1362589 · 攻击的场合伤害步骤结束时变成守备表示
+
+①：这张卡攻击的场合，伤害步骤结束时变成守备表示。
+
+If this card attacks, it is changed to Defense Position at the end of the Damage Step. -/
+def photonCrusher : Card :=
+  { name := "光子粉碎者", kind := .monster { level := 4, atk := 2000, dfn := 0, race := .warrior, attr := .light, defAfterAttack := true }, series := ["Photon"] }
+
 /-- 冰结界的修验者（Pilgrim of the Ice Barrier）· 水属性 · 战士族 · 4 星 · 攻 1500 / 守 1000 · 效果怪兽 · 密码 20700531 · 和攻击力 1900 以上的怪兽战斗时不会被战斗破坏
 
 ①：这张卡不会被和攻击力1900以上的怪兽的战斗破坏。
@@ -5516,6 +5572,15 @@ Cannot be destroyed by battle with a monster that has 1900 or more ATK. -/
 def sonicChick : Card :=
   { name := "小走鹃", kind := .monster { level := 1, atk := 300, dfn := 300, race := .wingedBeast, attr := .earth, battleProof := some { minAtk := some 1900 } } }
 
+/-- 长枪龙（Spear Dragon）· 风属性 · 龙族 · 4 星 · 攻 1900 / 守 0 · 效果怪兽 · 密码 31553716 · 攻击的场合伤害步骤结束时变成守备表示、贯穿
+
+①：这张卡向守备表示怪兽攻击的场合，给与攻击力超过那个守备力的数值的战斗伤害。
+②：这张卡攻击的场合，伤害步骤结束时变成守备表示。
+
+If this card attacks a Defense Position monster, inflict piercing battle damage. If this card attacks, it is changed to Defense Position at the end of the Damage Step. -/
+def spearDragon : Card :=
+  { name := "长枪龙", kind := .monster { level := 4, atk := 1900, dfn := 0, race := .dragon, attr := .wind, defAfterAttack := true, piercing := true } }
+
 /-- 旗鱼战士（Spearfish Soldier）· 风属性 · 海龙族 · 4 星 · 攻 1700 / 守 1100 · 效果怪兽 · 密码 84569017 · 自己除外状态每有 1 只 `{ races := [.fish, .seaSerpent, .aqua] }` 怪兽攻击力上升 100
 
 这张卡的攻击力上升从游戏中除外的自己的鱼族·海龙族·水族怪兽数量×100的数值。
@@ -5579,6 +5644,14 @@ def swampBattleguard : Card :=
 If this is the only card in your hand, you can Normal Summon this card without Tributing. -/
 def swiftGaiaTheFierceKnight : Card :=
   { name := "疾风之暗黑骑士 盖亚", kind := .monster { level := 7, atk := 2300, dfn := 2100, race := .warrior, attr := .dark, freeSummon := some .handOnly }, series := ["Gaia The Fierce Knight"] }
+
+/-- 华丽的潜入工作员（Tactical Espionage Expert）· 地属性 · 战士族 · 3 星 · 攻 1300 / 守 1200 · 效果怪兽 · 密码 89698120 · 召唤成功时陷阱卡不能发动
+
+这张卡召唤成功时，陷阱卡不能发动。
+
+When this card is Normal Summoned successfully, no Trap Cards can be activated. -/
+def tacticalEspionageExpert : Card :=
+  { name := "华丽的潜入工作员", kind := .monster { level := 3, atk := 1300, dfn := 1200, race := .warrior, attr := .earth, sumNoTraps := true } }
 
 /-- 转身天使（Tenshin）· 光属性 · 天使族 · 2 星 · 攻 800 / 守 100 · 效果怪兽 · 密码 59563768 · 自己场上每有 1 只 `{ minLevel := 2, maxLevel := 2 }` 怪兽攻击力上升 400
 
@@ -9813,6 +9886,7 @@ def monsters : List Card := [
   amazonessPaladin,
   amazonessQueen,
   ancientGear,
+  axeDragonute,
   backupSecretary,
   barrierStatueOfTheAbyss,
   barrierStatueOfTheDrought,
@@ -9832,6 +9906,7 @@ def monsters : List Card := [
   chronomalyMoai,
   commanderGottomsSwordmaster,
   comradeSwordsmanOfLandstar,
+  creepingDoomManta,
   cyberDragon,
   cyberShark,
   darkDriceratops,
@@ -9840,6 +9915,7 @@ def monsters : List Card := [
   dashWarrior,
   doubleCoston,
   dwellerInTheDepths,
+  eagleEye,
   earthArmorNinja,
   earthEffigy,
   elderOfTheSixSamurai,
@@ -9854,6 +9930,8 @@ def monsters : List Card := [
   gagagaClerk,
   genexFurnace,
   genexTurbine,
+  goblinAttackForce,
+  goblinEliteAttackForce,
   gogogoGolem,
   goldenHomunculus,
   grassPhantom,
@@ -9863,6 +9941,7 @@ def monsters : List Card := [
   hayabusaKnight,
   heraldicBeastEale,
   hoshiningen,
+  invasionOfFlames,
   jinzo,
   jinzo7,
   junkForward,
@@ -9902,6 +9981,7 @@ def monsters : List Card := [
   performapalRevueDancer,
   phantomBeastWildHorn,
   phoenixBeastGairuda,
+  photonCrusher,
   pilgrimOfTheIceBarrier,
   pitchBlackWarwolf,
   powerInvader,
@@ -9918,6 +9998,7 @@ def monsters : List Card := [
   sharkraken,
   shieldWing,
   sonicChick,
+  spearDragon,
   spearfishSoldier,
   spinedGillman,
   starBoy,
@@ -9926,6 +10007,7 @@ def monsters : List Card := [
   submarineFrog,
   swampBattleguard,
   swiftGaiaTheFierceKnight,
+  tacticalEspionageExpert,
   tenshin,
   testudoEratNumen,
   theFiendMegacyber,

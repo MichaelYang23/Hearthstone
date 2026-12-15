@@ -455,10 +455,28 @@ KEYWORD_SENTENCES = {
     # `MonsterSpec.foeNoTrapsInBattle` (`State.trapLock`): `EFFECT_CANNOT_ACTIVATE` for the opponent on the activation
     # of Trap Cards from `PHASE_BATTLE_START` to `PHASE_BATTLE`. Pitch-Black Warwolf, Mirage Dragon.
     "Your opponent cannot activate Trap Cards during the Battle Phase.": "foeNoTrapsInBattle",
+    # `MonsterSpec.sumNoTraps` (`State.noTrapChain`, `State.trapLock`): on `EVENT_SUMMON_SUCCESS` (Normal Summons only)
+    # `Duel.SetChainLimitTillChainEnd` forbids the activation of Trap Cards by both players until the chain ends.
+    # Eagle Eye, Tactical Espionage Expert, Invasion of Flames, Creeping Doom Manta.
+    "When this card is Normal Summoned successfully, no Trap Cards can be activated.": "sumNoTraps",
+    # `MonsterSpec.defAfterAttack` (`State.endDamageStep`): `EVENT_DAMAGE_STEP_END` while this card is the attacker
+    # and still relates to the battle; it becomes face-up Defense Position if it is in Attack Position.
+    # Spear Dragon, Axe Dragonute, Photon Crusher.
+    "If this card attacks, it is changed to Defense Position at the end of the Damage Step.": "defAfterAttack",
+    # `MonsterSpec.defAtBattleEnd` (`State.endBattlePhase`): `EVENT_PHASE+PHASE_BATTLE` if `GetAttackedCount()>0`
+    # (counted on entering the Damage Step, `Monster.battled`). The `EFFECT_CANNOT_CHANGE_POSITION` that follows changes
+    # nothing in this turn: a monster that attacked cannot change its position by hand anyway.
+    # Goblin Attack Force, Goblin Elite Attack Force.
+    "If this card attacks, it is changed to Defense Position at the end of the Battle Phase, and its battle position "
+    "cannot be changed until the End Phase of your next turn.": "defAtBattleEnd",
+    "If this card attacks, it is changed to Defense Position at the end of the Battle Phase, and its battle position "
+    "cannot be changed until the end of your next turn.": "defAtBattleEnd",
 }
 KEYWORD_ZH = {"piercing": "贯穿", "directAttack": "直接攻击", "doubleAttack": "两次攻击",
               "noBattleDamage": "这张卡进行的战斗中自己不受战斗伤害", "noSpecial": "不能特殊召唤",
-              "noTraps": "陷阱卡不能发动，场上的陷阱卡的效果无效", "foeNoTrapsInBattle": "战斗阶段中对方不能发动陷阱卡"}
+              "noTraps": "陷阱卡不能发动，场上的陷阱卡的效果无效", "foeNoTrapsInBattle": "战斗阶段中对方不能发动陷阱卡",
+              "sumNoTraps": "召唤成功时陷阱卡不能发动", "defAfterAttack": "攻击的场合伤害步骤结束时变成守备表示",
+              "defAtBattleEnd": "攻击的场合战斗阶段结束时变成守备表示"}
 
 # "Destroy the 1 Attack Position monster on the field with the highest ATK (your choice, if tied)." and the like
 # (`Effect.destroyTop`, `Top`): the scripts take the matching monsters at resolution, `GetMaxGroup` (`GetMinGroup`) of
@@ -3762,7 +3780,8 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
          "效果文本的每一句都是贯穿 / 直接攻击 / 两次攻击 / 按张数上升或下降攻击力 / 给场上的怪兽加减攻击力 / "
           "不会被战斗破坏 / "
          "不受战斗伤害 / 召唤规则的特殊召唤 / 可以作为 2 只的数量解放 / 可以不用解放作召唤 / "
-         "只在伤害步骤内的攻击力变化 / 封锁陷阱卡 / 封锁特殊召唤的固定写法（封锁特殊召唤的前面可以是「这张卡不能特殊召唤」），"
+         "只在伤害步骤内的攻击力变化 / 封锁陷阱卡 / 封锁特殊召唤 / 召唤成功时陷阱卡不能发动 / 攻击之后变成守备表示的固定写法"
+         "（封锁特殊召唤的前面可以是「这张卡不能特殊召唤」），"
          "或者整段符合一个手坑、从手卡发动的起动效果、诱发效果、起动效果、诱发即时效果的模板（也可以是贯穿 / 直接攻击加上一个诱发效果）"),
         ("额外卡组的怪兽", len(extras), sum(kinds[f"{k} Monster"] for k in EXTRA),
          "不含灵摆怪兽；第一行的素材符合一个模板（融合：卡名、系列、种族、属性、攻击力 / 守备力的上限、通常怪兽；"

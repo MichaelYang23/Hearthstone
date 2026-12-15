@@ -376,6 +376,16 @@ import YuGiOh.TurnBound
   怪兽没有封锁：`MonsterSpec.strip_spLock`）。结界像只让那个属性的怪兽特殊召唤（`Oath.forbids_attrs`），D.D.阻隔虫禁止光属性
   （`Oath.forbids_notAttrs`），两只龟按攻击力（`Oath.forbids_minAtk`、`Oath.forbids_maxAtk`）。誓约禁止的话场上没有封锁也不行
   （`State.maySpecial_of_player`）。
+* **召唤成功时陷阱卡不能发动**（鹰眼、华丽的潜入工作员、侵略之炎、偷偷靠近的恶魔蝠鲼）：这种怪兽通常召唤成功的话记下
+  `State.noTrapChain`（`State.summonSuccess_lock`；别的怪兽不记：`State.summonSuccess_noLock`），直到这次连锁结束双方都不能
+  发动陷阱卡（`State.trapLock_noTrapChain`、`State.canActivate_trapLock`）；召唤成功的窗口照常打开
+  （`State.summonSuccess_window`）。
+* **攻击之后变成守备表示**（长枪龙、巨斧龙人、光子粉碎者；哥布林突击部队、哥布林精英部队）：伤害步骤结束时
+  （`State.endDamageStep`：伤害计算之后，或者攻击对象在伤害步骤开始时不在了）攻击的怪兽记下这回合进入过伤害步骤，
+  长枪龙这样的变成表侧守备表示（`State.endDamageStep_monster`、`State.afterChain_started`）；战斗阶段结束时
+  （`State.endBattlePhase`：`.toMain2` 或者攻击无力化）哥布林突击部队这样的变成表侧守备表示
+  （`State.endBattlePhase_monsters`、`State.turnAction_toMain2`）。效果被无效的怪兽没有这些效果
+  （`MonsterSpec.strip_sumNoTraps`）。
 -/
 
 namespace YuGiOh
@@ -797,12 +807,33 @@ theorem State.Frame.noteGrave {s t : State} {side : Side} {gs : List Nat} (h : s
     s.Frame (t.noteGrave side gs) :=
   h.trans ⟨⟨rfl, Or.inl rfl, rfl, id, id, id⟩, rfl, rfl, rfl, rfl, rfl⟩
 
+/-- 改变怪兽的函数不改变位置的话，怪兽区的位置不变 -/
+theorem map_zone_map {f : Monster → Monster} (l : List Monster) (hf : ∀ m, (f m).zone = m.zone := by zone_tac) :
+    (l.map f).map Monster.zone = l.map Monster.zone := by
+  induction l with
+  | nil => rfl
+  | cons x xs ih => simp only [List.map_cons, ih, hf]
+
+/-- 战斗阶段结束（`State.endBattlePhase`）：哥布林突击部队变成守备表示，进入主要阶段 2 -/
+theorem State.Frame.endBattlePhase {s t : State} (h : s.Frame t) : s.Frame t.endBattlePhase := by
+  have h1 := State.Frame.modifyPlayer (side := .mine) (f := fun p => { p with monsters := p.monsters.map fun m =>
+      if m.spec.defAtBattleEnd && m.battled && m.pos == .attack then ({ m with pos := .defense } : Monster) else m })
+    (fun _ => ⟨rfl, fun h => h, by rw [map_zone_map _ (by zone_tac)]; exact List.Sublist.refl _⟩) h
+  exact h1.trans ⟨⟨rfl, Or.inr rfl, rfl, id, id, id⟩, rfl, rfl, rfl, rfl, rfl⟩
+
+/-- 伤害步骤结束（`State.endDamageStep`）：攻击的怪兽记下进入过伤害步骤、长枪龙变成守备表示，框架不变 -/
+theorem State.Frame.endDamageStep {s t : State} {b : Attack} (h : s.Frame t) : s.Frame (t.endDamageStep b) :=
+  (State.Frame.updateMonster (side := .mine) (id := b.attacker) (f := fun m =>
+      { m with battled := true, pos := if m.spec.defAfterAttack && m.pos == .attack then .defense else m.pos })
+      h).trans ⟨⟨rfl, Or.inl rfl, rfl, id, id, id⟩, rfl, rfl, rfl, rfl, rfl⟩
+
 theorem State.Frame.endAttack {s t : State} {endBattle : Bool} (h : s.Frame t) :
-    s.Frame { t with battle := none, phase := if endBattle then .main2 else t.phase } := by
-  refine h.trans ⟨⟨rfl, ?_, rfl, fun h => h, fun h => h, fun h => h⟩, rfl, rfl, rfl, rfl, rfl⟩
+    s.Frame (if endBattle then ({ t with battle := none } : State).endBattlePhase else { t with battle := none }) := by
+  have h1 : s.Frame ({ t with battle := none } : State) :=
+    h.trans ⟨⟨rfl, Or.inl rfl, rfl, id, id, id⟩, rfl, rfl, rfl, rfl, rfl⟩
   cases endBattle
-  · exact Or.inl rfl
-  · exact Or.inr rfl
+  · exact h1
+  · exact State.Frame.endBattlePhase h1
 
 /-- 素材离场之后召唤一只怪兽：放得下的话，框架不变 -/
 theorem State.Frame.addMonster {s t : State} {who : Side} {m : Monster} {n : Nat} {os : List Monster}
@@ -1251,13 +1282,13 @@ theorem State.afterChain_keeps (s : State) : s.Keeps s.afterChain := by
           · exact State.Keeps.of_eq rfl rfl rfl rfl
         · split
           · exact State.Keeps.of_eq rfl rfl rfl rfl
-          · exact State.Keeps.of_eq rfl rfl rfl rfl
+          · exact (State.Frame.endDamageStep (State.Frame.refl s)).toKeeps
         · rename_i b _ _ _ _
-          have h := (State.damageCalc_frame s b).toKeeps
+          have h := (State.Frame.endDamageStep (b := b) (State.damageCalc_frame s b)).toKeeps
           dsimp only
           split
           · exact h.trans (State.Keeps.of_eq rfl rfl rfl rfl)
-          · exact h.trans (State.Keeps.of_eq rfl rfl rfl rfl)
+          · exact h
 
 /-- 只改了怪兽以外的东西（召唤成功的标记、特殊召唤的记录……）：保持 -/
 theorem State.Keeps.of_monsters {s t : State} (h1 : t.firstTurn = s.firstTurn) (h2 : t.phase = s.phase)
@@ -1302,11 +1333,11 @@ theorem State.resolveFrom_keeps (ls : List Link) :
     split
     · exact State.Keeps.trans
         (t := { s with chain := [], window := none, priority := .mine, passes := 0, resolving := none, graveOut := [],
-                       leaving := [] })
+                       leaving := [], noTrapChain := false })
         (State.Keeps.of_eq rfl rfl rfl rfl) (State.finishSummon_keeps _ _ _ _ _)
     · exact State.Keeps.trans
         (t := { s with chain := [], window := none, priority := .mine, passes := 0, resolving := none, graveOut := [],
-                       leaving := [] })
+                       leaving := [], noTrapChain := false })
         (State.Keeps.of_eq rfl rfl rfl rfl) (State.afterChain_keeps _)
   | cons l ls ih =>
     intro s neg
@@ -1485,8 +1516,9 @@ theorem State.normalSummon_facts {s x : State} {i : Nat} {ts : List Nat} {pos : 
           simp only [Option.some.injEq] at h
           subst h
           split <;> (try split) <;> refine ⟨rfl, rfl, hmain.1.1.2, rfl, rfl, fun hf => ?_, rfl⟩ <;>
-            simp only [State.openWindow, State.openTriggers, State.addPending, State.missTiming, State.toGrave, State.detach,
-              State.dropSpellTraps, State.releaseWith, State.modifyPlayer, Side.other, Player.put_monsters] <;>
+            simp only [State.summonSuccess, State.openWindow, State.openTriggers, State.addPending, State.missTiming,
+              State.toGrave, State.detach, State.dropSpellTraps, State.releaseWith, State.modifyPlayer, Side.other,
+              Player.put_monsters] <;>
             exact fits_append_main rfl hl.2.2.1 (fits_of_sublist (List.Sublist.map _ (dropIdxs_sublist _ _ _)) hf)
         · contradiction
   · contradiction
@@ -2112,8 +2144,7 @@ theorem State.step_facts {s s' : State} {a : Action} (h : s.step a = some s') : 
     split at hc
     · simp only [Option.some.injEq] at hc
       subst hc
-      exact ⟨rfl, Or.inr (Or.inl rfl), fun _ => rfl, fun h => by simp [Action.isNormalSummon] at h,
-        fun h => h, fun h => by simp [Action.isAttack] at h, fun h => h, fun h => h⟩
+      exact (State.Frame.endBattlePhase (State.Frame.refl s)).toKeeps.facts rfl rfl
     · contradiction
   | extraSummon i ts d =>
     obtain ⟨-, -, -, hc⟩ := State.stepCore_turn hc rfl
@@ -2337,7 +2368,8 @@ theorem State.summon_tributes {s s' : State} {i : Nat} {ts : List Nat} {c : Card
       rw [hg.1, h1] at hd
       split <;> (try split) <;>
       · simp only [State.graveAndZones, State.openWindow, State.openTriggers, State.addPending, State.missTiming,
-          State.beginSummon, State.modifyPlayer, List.length_append, List.length_cons, List.length_nil, hd.2] at hd ⊢
+          State.beginSummon, State.summonSuccess, State.modifyPlayer, List.length_append, List.length_cons,
+          List.length_nil, hd.2] at hd ⊢
         refine ⟨by omega, htot, by omega, by omega⟩
     · contradiction
   · contradiction
@@ -2458,7 +2490,7 @@ theorem State.finishSummon_ctl (s : State) (hch : s.chain = []) (hpr : s.priorit
     simp only [State.finishSummon]
     split
     · exact hA s hch hpr hr
-    · exact ⟨hr, hch, rfl, fun h => by simp [State.openWindow] at h⟩
+    · exact ⟨hr, hch, rfl, fun h => by simp [State.summonSuccess, State.openWindow] at h⟩
   | flip =>
     simp only [State.finishSummon]
     split
@@ -2487,7 +2519,7 @@ theorem State.resolveFrom_ctl (ls : List Link) : ∀ (s : State) (neg : List Nat
     · exact State.finishSummon_ctl _ rfl rfl rfl _ _ _ _
     · obtain ⟨h1, h2, h3⟩ := State.afterChain_ctl
         { s with chain := [], window := none, priority := .mine, passes := 0, resolving := none, graveOut := [],
-                 leaving := [] } rfl rfl
+                 leaving := [], noTrapChain := false } rfl rfl
       exact ⟨State.afterChain_resolving _, h1, h2, h3⟩
   | cons l ls ih =>
     intro s neg
@@ -2658,8 +2690,8 @@ theorem State.turnAction_ctl {s x : State} {a : Action} (hp : s.pending = []) (h
             · split
               · simp [State.beginSummon, State.detach, State.dropSpellTraps, State.releaseWith,
                   State.missTiming]
-              · simp [State.openWindow, State.addPending, State.detach, State.dropSpellTraps, State.releaseWith,
-                  State.missTiming]
+              · simp [State.summonSuccess, State.openWindow, State.addPending, State.detach, State.dropSpellTraps,
+                  State.releaseWith, State.missTiming]
             · split
               · simp [State.openTriggers, State.detach, State.dropSpellTraps, State.releaseWith, State.missTiming]
               · rename_i hq
@@ -2709,7 +2741,7 @@ theorem State.turnAction_ctl {s x : State} {a : Action} (hp : s.pending = []) (h
     split at h
     · simp only [Option.some.injEq] at h
       subst h
-      exact ⟨rfl, fun _ => ⟨rfl, by simp [State.hasPending, hp]⟩⟩
+      exact ⟨rfl, fun _ => ⟨rfl, by simp [State.hasPending, State.endBattlePhase, State.modifyPlayer, hp]⟩⟩
     · contradiction
   | pass | activate _ _ | activateSet _ _ | quick _ _ _ | trigger _ _ | choose _ => simp [State.turnAction] at h
 
@@ -2743,8 +2775,8 @@ theorem State.turnAction_resolving {s x : State} {a : Action} (h : s.turnAction 
             · split
               · simp [State.beginSummon, State.detach, State.dropSpellTraps, State.releaseWith,
                   State.missTiming]
-              · simp [State.openWindow, State.addPending, State.detach, State.dropSpellTraps, State.releaseWith,
-                  State.missTiming]
+              · simp [State.summonSuccess, State.openWindow, State.addPending, State.detach, State.dropSpellTraps,
+                  State.releaseWith, State.missTiming]
             · split <;>
                 simp [State.openTriggers, State.detach, State.dropSpellTraps, State.releaseWith, State.missTiming]
           · contradiction
@@ -3778,8 +3810,8 @@ theorem State.normalSummon_misses {s x : State} {i : Nat} {ts : List Nat} {pos :
           · rename_i hpos
             split at hpx
             · simp [State.beginSummon] at hpx
-            simp only [State.openWindow, State.addPending, mem_segoc, List.mem_append, State.modifyPlayer_pending]
-              at hpx
+            simp only [State.summonSuccess, State.openWindow, State.addPending, mem_segoc, List.mem_append,
+              State.modifyPlayer_pending] at hpx
             rcases hpx with hpx | hpx
             · rw [hno p hpx] at hm; contradiction
             · exact ⟨by simpa using hpos, c, rfl, Monster.fires_name hpx⟩
@@ -7510,9 +7542,9 @@ theorem State.normalSummon_summonedUp {s x : State} {i : Nat} {ts : List Nat} {p
           revert hn
           split <;> (try split) <;> intro hn <;> first
             | (simp [State.beginSummon, State.summoning] at hn; done)
-            | simp [State.openWindow, State.openTriggers, State.addPending, State.missTiming, State.toGrave,
-                State.detach, State.dropSpellTraps, State.releaseWith, State.modifyPlayer, Side.other, Player.put,
-                Player.bury]
+            | simp [State.summonSuccess, State.openWindow, State.openTriggers, State.addPending, State.missTiming,
+                State.toGrave, State.detach, State.dropSpellTraps, State.releaseWith, State.modifyPlayer, Side.other,
+                Player.put, Player.bury]
         · contradiction
       · contradiction
     · contradiction
@@ -8728,10 +8760,10 @@ theorem State.battleStart_dealt {s : State} {b : Attack} {a : Monster} (hm : s.m
   State.battleStart_quiet hm (Or.inl hd)
 
 /-- **处理完「伤害步骤开始时」的连锁之后**：攻击还有效的话进入伤害计算前的窗口，否则（比如攻击对象被破坏了）
-这次攻击结束，不进行伤害计算 -/
+不进行伤害计算，伤害步骤结束（`State.endDamageStep`：长枪龙照样变成守备表示） -/
 theorem State.afterChain_started {s : State} {b : Attack} (hp : s.hasPending = false) (hb : s.battle = some b)
     (hs : b.step = .started) (hg : s.gameOver = false) :
-    s.afterChain = if s.attackValid b then s.toDamageCalc b else { s with battle := none } := by
+    s.afterChain = if s.attackValid b then s.toDamageCalc b else s.endDamageStep b := by
   unfold State.afterChain
   simp [hp, hb, hs, hg]
 
@@ -8739,7 +8771,7 @@ theorem State.afterChain_started {s : State} {b : Attack} (hp : s.hasPending = f
 （一刀两断侍破坏里侧守备表示的怪兽：它的反转效果不诱发） -/
 theorem State.afterChain_started_gone {s : State} {b : Attack} {t : Nat} (hp : s.hasPending = false)
     (hb : s.battle = some b) (hs : b.step = .started) (hg : s.gameOver = false) (ht : b.target = some t)
-    (hgone : s.opp.monster? t = none) : s.afterChain = { s with battle := none } := by
+    (hgone : s.opp.monster? t = none) : s.afterChain = s.endDamageStep b := by
   rw [State.afterChain_started hp hb hs hg]
   have : s.attackValid b = false := by
     unfold State.attackValid
@@ -9937,10 +9969,11 @@ theorem State.trapLock_warwolf {s : State} {who : Side} {m : Monster} (hp : s.ph
   simp only [Bool.or_eq_true, Bool.and_eq_true, List.any_eq_true]
   exact Or.inr ⟨rfl, m, hm, by simp [hu, hw, hs]⟩
 
-/-- 不是战斗阶段、场上没有人造人-念力震慑者的话，可以发动陷阱卡（漆黑的战士 狼人只在战斗阶段封锁） -/
-theorem State.trapLock_not_battle {s : State} {who : Side} (hp : s.phase ≠ .battle) (hj : s.jinzoOn = false) :
-    s.trapLock who = false := by
-  simp [State.trapLock, hj, hp]
+/-- 不是战斗阶段、场上没有人造人-念力震慑者、不在鹰眼召唤成功的连锁里的话，可以发动陷阱卡（漆黑的战士 狼人只在
+战斗阶段封锁） -/
+theorem State.trapLock_not_battle {s : State} {who : Side} (hp : s.phase ≠ .battle) (hj : s.jinzoOn = false)
+    (hc : s.noTrapChain = false) : s.trapLock who = false := by
+  simp [State.trapLock, hj, hp, hc]
 
 /-- **封锁陷阱卡**：`State.trapLock` 的话，有优先权的一方不能发动陷阱卡（盖放的陷阱卡、从手卡发动的都不行） -/
 theorem State.canActivate_trapLock {s : State} {fromHand : Bool} {i : Nat} {c : Card} {t : Option Target}
@@ -10156,5 +10189,75 @@ theorem Oath.forbids_maxAtk {n : Nat} {c : Card} {spec : MonsterSpec} (hk : c.ki
     ({ noSpecial := true, spExcept := some { maxAtk := some n } } : Oath).forbids c how = decide (n < spec.atk) := by
   simp [Oath.forbids, CardFilter.matches, CardFilter.monsterOk, hk, hl]
   by_cases h : spec.atk ≤ n <;> simp [h] <;> omega
+
+
+/-! ## 召唤成功时陷阱卡不能发动（鹰眼）、攻击之后变成守备表示（长枪龙、哥布林突击部队） -/
+
+/-- 鹰眼通常召唤成功之后这次连锁还没结束（`State.noTrapChain`）的话，双方都不能发动陷阱卡
+（`State.canActivate_trapLock`） -/
+theorem State.trapLock_noTrapChain {s : State} (who : Side) (h : s.noTrapChain = true) : s.trapLock who = true := by
+  simp [State.trapLock, h]
+
+/-- 通常召唤成功的怪兽有「这张卡召唤成功时，陷阱卡不能发动」（`MonsterSpec.sumNoTraps`）的话，召唤成功的窗口
+打开时记下 `noTrapChain` -/
+theorem State.summonSuccess_lock {s : State} {id : Nat} {m : Monster} (hm : s.me.monster? id = some m)
+    (hk : m.spec.sumNoTraps = true) : (s.summonSuccess id).noTrapChain = true := by
+  simp [State.summonSuccess, hm, hk]
+
+/-- 没有这个效果的怪兽通常召唤成功时不记 -/
+theorem State.summonSuccess_noLock {s : State} {id : Nat}
+    (h : ∀ m, s.me.monster? id = some m → m.spec.sumNoTraps = false) : (s.summonSuccess id).noTrapChain = false := by
+  cases hm : s.me.monster? id with
+  | none => simp [State.summonSuccess, hm]
+  | some m => simp [State.summonSuccess, hm, h m hm]
+
+/-- 召唤成功的窗口照常打开，回合玩家先得到优先权 -/
+theorem State.summonSuccess_window (s : State) (id : Nat) :
+    (s.summonSuccess id).window = some (.summoned id false) ∧ (s.summonSuccess id).priority = .mine ∧
+      (s.summonSuccess id).chain = s.chain := ⟨rfl, rfl, rfl⟩
+
+/-- 效果被无效的怪兽没有这几个效果（`MonsterSpec.strip`） -/
+theorem MonsterSpec.strip_sumNoTraps (m : MonsterSpec) :
+    m.strip.sumNoTraps = false ∧ m.strip.defAfterAttack = false ∧ m.strip.defAtBattleEnd = false := ⟨rfl, rfl, rfl⟩
+
+/-- **伤害步骤结束时变成守备表示**：攻击的怪兽 `m` 还在场上的话，伤害步骤结束时（`State.endDamageStep`）记下它
+这回合进入过伤害步骤（`Monster.battled`）；它有「这张卡攻击的场合，伤害步骤结束时变成守备表示」
+（`MonsterSpec.defAfterAttack`）而且是表侧攻击表示的话变成表侧守备表示，否则表示形式不变 -/
+theorem State.endDamageStep_monster {s : State} {b : Attack} {m : Monster} (hm : s.me.monster? b.attacker = some m) :
+    (s.endDamageStep b).me.monster? b.attacker = some { m with
+      battled := true, pos := if m.spec.defAfterAttack && m.pos == .attack then .defense else m.pos } := by
+  simp only [State.endDamageStep, State.updateMonster, State.modifyPlayer, Player.monster?] at hm ⊢
+  have hid : m.id = b.attacker := by
+    have := List.find?_some hm
+    simpa using this
+  rw [List.find?_map]
+  have hp : ((fun x : Monster => x.id == b.attacker) ∘ fun x : Monster => if x.id == b.attacker then
+      { x with battled := true, pos := if x.spec.defAfterAttack && x.pos == .attack then .defense else x.pos }
+      else x) = fun x => x.id == b.attacker := by
+    funext x
+    by_cases h : x.id = b.attacker <;> simp [h]
+  rw [hp, hm]
+  simp [hid]
+
+/-- 伤害步骤结束时攻击结束（`battle := none`），基本分不变 -/
+theorem State.endDamageStep_battle (s : State) (b : Attack) :
+    (s.endDamageStep b).battle = none ∧ (s.endDamageStep b).me.lp = s.me.lp ∧ (s.endDamageStep b).opp.lp = s.opp.lp ∧
+      (s.endDamageStep b).opp = s.opp := ⟨rfl, rfl, rfl, rfl⟩
+
+/-- **战斗阶段结束时变成守备表示**：进入主要阶段 2 时（`State.endBattlePhase`），这回合进入过伤害步骤的
+（`Monster.battled`）有「这张卡攻击的场合，战斗阶段结束时变成守备表示」（`MonsterSpec.defAtBattleEnd`）的
+表侧攻击表示的怪兽变成表侧守备表示，其他的怪兽不变 -/
+theorem State.endBattlePhase_monsters (s : State) :
+    s.endBattlePhase.me.monsters = s.me.monsters.map fun m =>
+      if m.spec.defAtBattleEnd && m.battled && m.pos == .attack then { m with pos := .defense } else m := rfl
+
+theorem State.endBattlePhase_phase (s : State) :
+    s.endBattlePhase.phase = .main2 ∧ s.endBattlePhase.opp = s.opp ∧ s.endBattlePhase.me.lp = s.me.lp :=
+  ⟨rfl, rfl, rfl⟩
+
+/-- 战斗阶段里 `.toMain2`：战斗阶段结束（`State.endBattlePhase`） -/
+theorem State.turnAction_toMain2 {s : State} (h : s.phase = .battle) :
+    s.turnAction .toMain2 = some s.endBattlePhase := by
+  simp [State.turnAction, h]
 
 end YuGiOh

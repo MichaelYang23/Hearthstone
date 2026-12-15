@@ -424,6 +424,31 @@ theorem State.ZonesOk.players {s t : State} (h : s.ZonesOk) (hme : t.me = s.me) 
     t.ZonesOk :=
   h.same fun side => by cases side <;> simp [State.player, hme, hopp]
 
+/-- 伤害步骤结束（`State.endDamageStep`）：攻击的怪兽只是改变表示形式，编号不变 -/
+theorem State.ZonesOk.endDamageStep {s : State} {b : Attack} (h : s.ZonesOk) : (s.endDamageStep b).ZonesOk :=
+  State.ZonesOk.players (t := s.endDamageStep b) (State.ZonesOk.updateMonster (side := .mine) (id := b.attacker)
+    (f := fun m =>
+      { m with battled := true, pos := if m.spec.defAfterAttack && m.pos == .attack then .defense else m.pos })
+    (fun _ => rfl) h) rfl rfl
+
+/-- 战斗阶段结束（`State.endBattlePhase`）：怪兽只是变成守备表示，编号不变 -/
+theorem State.ZonesOk.endBattlePhase {s : State} (h : s.ZonesOk) : s.endBattlePhase.ZonesOk := by
+  refine h.mono (fun side' => ?_) (fun i ⟨side', m, hm, hid⟩ => ?_)
+  · cases side' <;> exact List.Sublist.refl _
+  · cases side'
+    · refine ⟨.mine, if m.spec.defAtBattleEnd && m.battled && m.pos == .attack then { m with pos := .defense } else m,
+        List.mem_map_of_mem hm, ?_⟩
+      split <;> exact hid
+    · exact ⟨.opp, m, hm, hid⟩
+
+/-- 攻击无力化：这次攻击结束，战斗阶段也结束的话 `State.endBattlePhase` -/
+theorem State.ZonesOk.endAttack {s : State} {endBattle : Bool} (h : s.ZonesOk) :
+    (if endBattle then ({ s with battle := none } : State).endBattlePhase else { s with battle := none }).ZonesOk := by
+  have h1 : ({ s with battle := none } : State).ZonesOk := State.ZonesOk.players h rfl rfl
+  cases endBattle
+  · exact h1
+  · exact h1.endBattlePhase
+
 theorem State.ZonesOk.finishLink {s : State} {l : Link} (h : s.ZonesOk) : (s.finishLink l).ZonesOk := by
   unfold State.finishLink
   split
@@ -678,7 +703,7 @@ theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option 
       try zones_tac
     split
     · split
-      · cases reward <;> simp only <;> zones_tac <;> exact State.ZonesOk.players h rfl rfl
+      · cases reward <;> simp only <;> zones_tac <;> exact State.ZonesOk.endAttack h
       · zones_tac
     · zones_tac
   | noBattleDamage =>
@@ -1017,15 +1042,18 @@ theorem State.ZonesOk.afterChain {s : State} (h : s.ZonesOk) : s.afterChain.Zone
           · exact State.ZonesOk.players h rfl rfl
         · split
           · exact State.ZonesOk.players h rfl rfl
-          · exact State.ZonesOk.players h rfl rfl
+          · exact State.ZonesOk.endDamageStep h
         · rename_i b _ _ _ _
-          have h1 := State.ZonesOk.damageCalc b h
+          have h1 := (State.ZonesOk.damageCalc b h).endDamageStep (b := b)
           dsimp only
           split
           · exact State.ZonesOk.players h1 rfl rfl
-          · exact State.ZonesOk.players h1 rfl rfl
+          · exact h1
 
 theorem State.ZonesOk.openWindow {s : State} {ev : Event} (h : s.ZonesOk) : (s.openWindow ev).ZonesOk :=
+  h.players rfl rfl
+
+theorem State.ZonesOk.summonSuccess {s : State} {id : Nat} (h : s.ZonesOk) : (s.summonSuccess id).ZonesOk :=
   h.players rfl rfl
 
 /-- 召唤之际的窗口关闭：召唤成功的话打开「召唤成功时」的窗口，全部被无效的话 `afterChain`。场上的卡不变 -/
@@ -1036,6 +1064,8 @@ theorem State.ZonesOk.finishSummon {s : State} {ids : List Nat} {kind : SumKind}
     first
     | exact State.ZonesOk.afterChain (State.ZonesOk.addPending (h.players rfl rfl))
     | (apply State.ZonesOk.openWindow; apply State.ZonesOk.addPending
+       apply State.ZonesOk.modifyPlayer (by intro; rfl) (by intro; rfl); exact h.players rfl rfl)
+    | (apply State.ZonesOk.summonSuccess; apply State.ZonesOk.addPending
        apply State.ZonesOk.modifyPlayer (by intro; rfl) (by intro; rfl); exact h.players rfl rfl)
 
 /-- 召唤的最后：可以被无效的话打开召唤之际的窗口（`State.beginSummon`：场上的卡和 `t` 一样） -/
@@ -1132,7 +1162,7 @@ theorem State.ZonesOk.normalSummon {s x : State} {i : Nat} {ts : List Nat} {pos 
               [{ id := s.nextId, name := c.name, spec, series := c.series, pos, summoned := true }] } with nextId := s.nextId + 1 })
             (State.ZonesOk.addMonster (State.ZonesOk.missTiming h2)) rfl rfl
           split
-          · exact State.ZonesOk.endSummon h3 (State.ZonesOk.openWindow (State.ZonesOk.addPending h3))
+          · exact State.ZonesOk.endSummon h3 (State.ZonesOk.summonSuccess (State.ZonesOk.addPending h3))
           · split
             · exact State.ZonesOk.players h3 rfl rfl
             · exact h3
@@ -1345,7 +1375,7 @@ theorem State.ZonesOk.turnAction {s x : State} {a : Action} (h : s.ZonesOk) (hx 
     split at hx
     · simp only [Option.some.injEq] at hx
       subst hx
-      exact State.ZonesOk.players h rfl rfl
+      exact h.endBattlePhase
     · contradiction
   | activate i t => simp [State.turnAction] at hx
   | activateSet i t => simp [State.turnAction] at hx

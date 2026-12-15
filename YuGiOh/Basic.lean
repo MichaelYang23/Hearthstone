@@ -1352,6 +1352,17 @@ structure MonsterSpec where
   spLock : Option Oath := none
   /-- `spLock` 只限制这张卡的控制者的对方（「对方不能特殊召唤怪兽」）。虚无之统括者 -/
   spLockFoe : Bool := false
+  /-- 「这张卡召唤成功时，陷阱卡不能发动」：这张卡通常召唤成功的话，直到这次召唤成功的连锁结束（没有连锁的话双方都
+  放弃了优先权为止），双方都不能发动陷阱卡（`State.noTrapChain`、`State.trapLock`；ygopro 的
+  `Duel.SetChainLimitTillChainEnd`）。鹰眼、华丽的潜入工作员、侵略之炎、偷偷靠近的恶魔蝠鲼 -/
+  sumNoTraps : Bool := false
+  /-- 「这张卡攻击的场合，伤害步骤结束时变成守备表示」：这张卡攻击、进入了伤害步骤的话，伤害步骤结束时还在场上、
+  表侧攻击表示的话变成表侧守备表示（`State.endDamageStep`）。长枪龙、巨斧龙人、光子粉碎者 -/
+  defAfterAttack : Bool := false
+  /-- 「这张卡攻击的场合，战斗阶段结束时变成守备表示」：这回合这张卡攻击、进入过伤害步骤的话（`Monster.battled`），
+  战斗阶段结束时表侧攻击表示的话变成表侧守备表示（`State.endBattlePhase`）。「直到下次的自己回合的结束时不能把
+  表示形式变更」：攻击过的怪兽这回合本来就不能手动改变表示形式。哥布林突击部队、哥布林精英部队 -/
+  defAtBattleEnd : Bool := false
   deriving Repr, DecidableEq
 
 /-- 留在场上的卡（永续、装备、场地魔法，永续陷阱）的持续效果。
@@ -1503,6 +1514,9 @@ structure Monster where
   /-- 「这张卡给与对方战斗伤害时」（`State.dealing`）或者「伤害步骤开始时」（`State.battleStart`）的效果
   这回合已经诱发过了（见 `Basic.lean` 开头的「简化」） -/
   dealt : Bool := false
+  /-- 这回合这只怪兽攻击、进入过伤害步骤（ygopro 的 `GetAttackedCount`：攻击被无效、攻击对象不在了这些没有进入伤害
+  步骤的不算）。伤害步骤结束时记下（`State.endDamageStep`），战斗阶段结束时用（`MonsterSpec.defAtBattleEnd`） -/
+  battled : Bool := false
   /-- 效果无效（`Monster.negate`）的怪兽原本的样子：这时 `spec` 是去掉了持续效果的（`MonsterSpec.strip`），
   离场时变回原本的卡（`Monster.toCard`）。`none` 是效果没有被无效 -/
   base : Option MonsterSpec := none
@@ -1751,6 +1765,10 @@ structure State where
   结算完才离场（`core.leave_confirmed`），结算后面的环时还在场上，数场上的卡时也要数（`State.chainCards`）。
   连锁结算完清空 -/
   leaving : List (Side × Card) := []
+  /-- 直到这次连锁结束，双方都不能发动陷阱卡（`State.trapLock`）：通常召唤成功的怪兽有「这张卡召唤成功时，陷阱卡
+  不能发动」（`MonsterSpec.sumNoTraps`，`State.summonSuccess`）。连锁结算完（没有连锁的话双方都放弃了优先权）时
+  去掉（`State.resolveFrom`） -/
+  noTrapChain : Bool := false
   deriving Repr, DecidableEq
 
 /-- 场上的 1 张卡的位置：`side` 一方的怪兽区（`monster` 为真时）或者魔法与陷阱区的第 `idx` 张（从 0 开始）。
@@ -1903,13 +1921,15 @@ def Monster.toCard (m : Monster) : Card := { name := m.name, kind := .monster m.
 /-- 去掉持续效果的样子（效果被无效的怪兽在场上时）：等级、攻击力、守备力、种族、属性、卡的种类（通常怪兽、调整、
 额外卡组的怪兽、灵摆刻度）这些不是效果的留着；贯穿、直接攻击、攻击两次、攻击力上升的效果、怪兽的持续效果、
 不会被战斗破坏、可以作为 2 只的数量解放、「只在伤害步骤内」的攻击力变化、封锁陷阱卡的效果（人造人-念力震慑者、
-漆黑的战士 狼人）都没有了。发动的效果（起动效果、诱发即时效果、诱发效果）留着：ygopro 里效果无效的怪兽照样能发动
+漆黑的战士 狼人、鹰眼）、攻击之后变成守备表示的效果（长枪龙、哥布林突击部队）都没有了。
+发动的效果（起动效果、诱发即时效果、诱发效果）留着：ygopro 里效果无效的怪兽照样能发动
 （`effect::is_activateable` 不看 `STATUS_DISABLED`），只是不处理效果（`Link.negated`、`State.monNegated`）；
 「这张卡不能特殊召唤」、仪式怪兽、召唤规则的特殊召唤、可以不用解放作召唤、手坑这些只在场上以外用的也留着 -/
 def MonsterSpec.strip (m : MonsterSpec) : MonsterSpec :=
   { m with piercing := false, directAttack := false, doubleAttack := false, atkPer := none, boosts := [],
            battleProof := none, shields := [], noBattleDamage := false, doubleTribute := none,
-           inBattle := [], noTraps := false, foeNoTrapsInBattle := false, spLock := none, spLockFoe := false }
+           inBattle := [], noTraps := false, foeNoTrapsInBattle := false, spLock := none, spLockFoe := false,
+           sumNoTraps := false, defAfterAttack := false, defAtBattleEnd := false }
 
 /-- 这只怪兽的效果无效（禁忌的圣杯、废品同调士）：去掉持续效果（`MonsterSpec.strip`），记下原本的样子（`Monster.base`），
 发动的效果结算时不处理（`State.monNegated`）。

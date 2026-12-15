@@ -1612,6 +1612,17 @@ theorem State.core_endAttack {s : State} {ph : Phase} {k : Nat} (hph : ph.rank �
     omega
   omega
 
+/-- 战斗阶段结束（`State.endBattlePhase`）：怪兽只是变成表侧守备表示（势能不会变多），阶段变成主要阶段 2 -/
+theorem State.endBattlePhase_core (s : State) : s.endBattlePhase.core + 3 * s.phase.rank ≤ s.core := by
+  have h := potential_map_le (fun m => if m.spec.defAtBattleEnd && m.battled && m.pos == .attack then
+      ({ m with pos := .defense } : Monster) else m)
+    (fun m => by
+      split
+      · exact m.pos_pot .defense (by decide)
+      · exact Nat.le_refl _) s.me.monsters
+  simp only [State.endBattlePhase, State.modifyPlayer, State.core, Player.weight, State.battleBudget, Phase.rank] at h ⊢
+  omega
+
 theorem State.core_nextId {s : State} {n k : Nat} (h : s.core ≤ k) :
     ({ s with nextId := n } : State).core ≤ k := h
 
@@ -2169,11 +2180,16 @@ theorem State.resolveSafe_core (s : State) (who : Side) (e : Effect) (r : Option
       try core_le
     split
     · split
-      · have hph : (if endBattle = true then Phase.main2 else s.phase).rank ≤ s.phase.rank := by
+      · have hnb : ({ s with battle := none } : State).core ≤ s.core := by
+          simp only [State.core, State.battleBudget]
+          split <;> omega
+        have hle : (if endBattle = true then ({ s with battle := none } : State).endBattlePhase
+            else { s with battle := none }).core ≤ s.core := by
           split
-          · exact Nat.zero_le _
-          · exact Nat.le_refl _
-        cases reward <;> simp only <;> core_le <;> exact State.core_endAttack hph (Nat.le_refl _)
+          · have := State.endBattlePhase_core ({ s with battle := none } : State)
+            omega
+          · exact hnb
+        cases reward <;> simp only <;> core_le <;> exact hle
       · core_le
     · core_le
   | noBattleDamage =>
@@ -2681,6 +2697,30 @@ theorem State.noBattle_budget (s : State) (hw : s.window = none) (hch : s.chain 
     simp [State.budget, State.windowBudget, hw, hch, chainWeight]
   omega
 
+/-- 伤害步骤结束时攻击的怪兽变成守备表示、记下进入过伤害步骤（`State.endDamageStep`）：势能不会变多 -/
+theorem Monster.pot_endDamage (m : Monster) :
+    ({ m with
+        battled := true, pos := if m.spec.defAfterAttack && m.pos == .attack then .defense else m.pos } : Monster).pot ≤
+      m.pot := by
+  split
+  · exact m.pos_pot .defense (by decide)
+  · exact Nat.le_refl _
+
+theorem State.endDamageStep_core (s : State) (b : Attack) : (s.endDamageStep b).core ≤ s.core := by
+  unfold State.endDamageStep
+  exact Nat.le_trans (State.core_noBattle _) (State.updateMonster_core_le _ _ _ _ Monster.pot_endDamage)
+
+theorem State.endDamageStep_wc (s : State) (b : Attack) :
+    (s.endDamageStep b).window = s.window ∧ (s.endDamageStep b).chain = s.chain ∧
+      (s.endDamageStep b).pending = s.pending := ⟨rfl, rfl, rfl⟩
+
+theorem State.endDamageStep_budget (s : State) (b : Attack) (hw : s.window = none) (hch : s.chain = []) :
+    (s.endDamageStep b).budget ≤ s.core := by
+  have h1 := State.endDamageStep_core s b
+  obtain ⟨h2, h3, -⟩ := State.endDamageStep_wc s b
+  simp only [State.budget, State.windowBudget, h2, h3, hw, hch, chainWeight_nil]
+  omega
+
 theorem State.toDamageCalc_budget (s : State) (b : Attack) (hb : s.battle = some b) (hstep : b.step ≠ .damageCalc)
     (hch : s.chain = []) : (s.toDamageCalc b).budget ≤ s.core := by
   have hwb := State.windowBudget_le (s.toDamageCalc b)
@@ -2779,14 +2819,15 @@ theorem State.afterChain_budget (s0 : State) (hw0 : s0.window = none) (hch0 : s0
         · rename_i hstep
           split
           · exact State.toDamageCalc_budget s0 b hb (by rw [hstep]; decide) hch0
-          · exact State.noBattle_budget s0 hw0 hch0
+          · exact State.endDamageStep_budget s0 b hw0 hch0
         · rename_i hstep
-          generalize ht : ({ s0.damageCalc b with battle := none } : State) = t
+          generalize ht : (s0.damageCalc b).endDamageStep b = t
           have hc := State.damageCalc_core s0 b
           have hf := State.damageCalc_window_chain s0 b
-          have htc : t.core ≤ (s0.damageCalc b).core := by subst ht; exact State.core_noBattle _
-          have htw : t.window = none := by subst ht; rw [← hw0]; exact hf.1
-          have htch : t.chain = [] := by subst ht; rw [← hch0]; exact hf.2
+          have he := State.endDamageStep_wc (s0.damageCalc b) b
+          have htc : t.core ≤ (s0.damageCalc b).core := by subst ht; exact State.endDamageStep_core _ _
+          have htw : t.window = none := by subst ht; rw [← hw0, he.1]; exact hf.1
+          have htch : t.chain = [] := by subst ht; rw [← hch0, he.2.1]; exact hf.2
           dsimp only
           split
           · rename_i hp
@@ -2804,6 +2845,10 @@ theorem State.openWindow_budget (s : State) (ev : Event) (hev : windowWeight (so
   have h : (s.openWindow ev).budget = (s.openWindow ev).core + chainWeight s.chain + (s.openWindow ev).windowBudget :=
     rfl
   omega
+
+/-- 通常召唤成功（`State.summonSuccess`）：和打开召唤成功的响应窗口一样，鹰眼的「陷阱卡不能发动」不影响预算 -/
+theorem State.summonSuccess_budget (s : State) (id : Nat) :
+    (s.summonSuccess id).budget = (s.openWindow (.summoned id false)).budget := rfl
 
 /-- 召唤之际的窗口关上之后（`t` 是关上之后的局面）：召唤成功的话，留着的诱发效果加入 `pending`，
 打开召唤成功的响应窗口（用留着的 2）；都被无效的话，只有 `later` 加入 `pending`，之后和连锁结算完一样 -/
@@ -2830,7 +2875,8 @@ theorem State.finishSummon_budget (t : State) (hw : t.window = none) (hch : t.ch
     simp only [State.finishSummon]
     split
     · exact hA t rfl hw hch
-    · exact hB _ _ _ (State.modifyPlayer_core_eq _ _ _ (fun _ => rfl)) hch rfl (by rw [pendWeight_append]; omega)
+    · rw [State.summonSuccess_budget]
+      exact hB _ _ _ (State.modifyPlayer_core_eq _ _ _ (fun _ => rfl)) hch rfl (by rw [pendWeight_append]; omega)
   | flip =>
     simp only [State.finishSummon]
     split
@@ -2854,7 +2900,7 @@ theorem State.paused_budget (s : State) (ls : List Link) (neg : List Nat) :
 /-- 连锁结算完关上窗口：窗口的预算（召唤之际的窗口留着的）放出来 -/
 theorem State.clearChain_core (s : State) :
     ({ s with chain := [], window := none, priority := .mine, passes := 0, resolving := none, graveOut := [],
-              leaving := [] } :
+              leaving := [], noTrapChain := false } :
       State).core + windowWeight s.window = s.core := by
   have h0 : windowWeight none = 0 := rfl
   simp only [State.core, State.battleBudget, h0]
@@ -3360,7 +3406,7 @@ theorem State.normalSummon_budget {s x : State} {i : Nat} {ts : List Nat} {pos :
           have hw3 : s3.window = none := hw
           show (if pos == .attack then
               (if s3.negatable .normal then s.beginSummon s3 [s.nextId] .normal (m.fires .mine .normalSummon)
-              else (s3.addPending (m.fires .mine .normalSummon)).openWindow (.summoned s.nextId false))
+              else (s3.addPending (m.fires .mine .normalSummon)).summonSuccess s.nextId)
             else if s3.hasPending then s3.openTriggers false else s3).budget < s.core + chainWeight s.chain
           have hmp : m.pos = pos := rfl
           rw [hmp] at hm
@@ -3371,6 +3417,7 @@ theorem State.normalSummon_budget {s x : State} {i : Nat} {ts : List Nat} {pos :
             · have := State.beginSummon_budget s s3 [s.nextId] .normal (m.fires .mine .normalSummon) hw3
               rw [hch] at this
               omega
+            rw [State.summonSuccess_budget]
             have := State.openWindow_budget (s3.addPending (m.fires .mine .normalSummon)) (.summoned s.nextId false)
             rw [State.addPending_core] at this
             have hch' : (s3.addPending (m.fires .mine .normalSummon)).chain = s.chain := rfl
@@ -4245,7 +4292,11 @@ theorem State.turnAction_budget {s x : State} {a : Action} (hw : s.window = none
       simp only [beq_iff_eq] at hp
       simp only [Option.some.injEq] at h
       subst h
-      simp only [State.budget, State.windowBudget, hw, State.core, State.battleBudget, hp, Phase.rank]
+      have h1 := State.endBattlePhase_core s
+      have hw' : s.endBattlePhase.window = none := hw
+      have hc' : s.endBattlePhase.chain = s.chain := rfl
+      rw [hp] at h1
+      simp only [State.budget, State.windowBudget, hw', hw, hc', Phase.rank] at h1 ⊢
       omega
     · contradiction
   | activate i t d => simp [State.turnAction] at h

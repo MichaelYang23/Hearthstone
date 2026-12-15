@@ -9240,8 +9240,8 @@ theorem puzzle233_rules :
     ((puzzle233 8000).run [.activate 0 (some (.grave .opp 0)), .activateSet 0 (some (.grave .opp 1))]).isSome =
       false ∧
     ((puzzle233 8000).run [.toBattle, .pass, .activateSet 0 (some (.grave .opp 1))]).isSome = false ∧
-    ((puzzle233 8000).run [.toBattle, .pass, .pass, .attack 0 none, .activateSet 0 (some (.grave .opp 1))]).isSome =
-      false ∧
+    ((puzzle233 8000).run [.toBattle, .pass, .pass, .attack 0 none, .pass,
+      .activateSet 0 (some (.grave .opp 1))]).isSome = false ∧
     ((State.setup { hand := [monsterReborn], monsters := [summonedSkull.toMonster] }
       { grave := [blueEyesWhiteDragon, darkMagician], spellTraps := [callOfTheHaunted.toSet] }).run
       [.activate 0 (some (.grave .opp 0)), .activateSet 0 (some (.grave .opp 1)), .pass, .pass]).map
@@ -9249,6 +9249,97 @@ theorem puzzle233_rules :
       some (["恶魔召唤", "青眼白龙"], ["黑魔术师"]) ∧
     ((State.setup { hand := [monsterReborn], grave := [blueEyesWhiteDragon] }
       { monsters := [vanitysRuler.toMonster] }).run [.activate 0 (some (.grave .mine 0))]).isSome = false := by
+  decide
+
+/-! # 第六十九部分：召唤成功时陷阱卡不能发动、攻击之后变成守备表示
+
+鹰眼、偷偷靠近的恶魔蝠鲼、华丽的潜入工作员、侵略之炎：这张卡召唤成功时，陷阱卡不能发动（`MonsterSpec.sumNoTraps`，
+那时的连锁结束之前 `State.noTrapChain` 封锁双方的陷阱卡，和 ygopro 的连锁限制一样）。速攻魔法和怪兽效果照样可以。
+长枪龙、巨斧龙人、光子粉碎者：这张卡攻击的伤害步骤结束时变成守备表示（`defAfterAttack`）。
+哥布林突击部队、哥布林精英部队：这张卡攻击的场合，战斗阶段结束时变成守备表示（`defAtBattleEnd`，
+`Monster.battled` 记着这个回合进行过战斗）。 -/
+
+/-! ## 残局 234：鹰眼
+
+自己手里有鹰眼（攻 1300）和精灵剑士，对方场上盖着落穴。对手 1300 点生命值。 -/
+
+def puzzle234 (lp : Nat) : State :=
+  State.setup { hand := [eagleEye, celticGuardian] } { lp, spellTraps := [trapHole.toSet] }
+
+/-- 召唤鹰眼，对手不能发动落穴，直接攻击 1300 -/
+theorem puzzle234_line :
+    (puzzle234 1300).isLethal [.summon 0 [], .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle234_wins : (puzzle234 1300).Wins := by decide +kernel
+
+theorem puzzle234_lp1301 : ¬ (puzzle234 1301).Wins := by decide +kernel
+
+/-- 鹰眼召唤成功时落穴不能发动，精灵剑士的话落穴把它破坏。对手在鹰眼召唤成功时可以发动旋风，
+自己却不能连锁魔法干扰阵（也是陷阱卡）；召唤精灵剑士的话可以。连锁结束之后对手的炸裂装甲照样能用 -/
+theorem puzzle234_rules :
+    ((puzzle234 8000).run [.summon 0 [], .pass, .activateSet 0 none]).isSome = false ∧
+    ((puzzle234 8000).run [.summon 1 [], .pass, .activateSet 0 none, .pass, .pass]).map (·.me.monsters.length) =
+      some 0 ∧
+    ((State.setup { hand := [eagleEye, celticGuardian], spellTraps := [magicJammer.toSet] }
+      { spellTraps := [mysticalSpaceTyphoon.toSet] }).run
+      [.summon 0 [], .pass, .activateSet 0 (some (.spellTrap .mine 0))]).isSome = true ∧
+    ((State.setup { hand := [eagleEye, celticGuardian], spellTraps := [magicJammer.toSet] }
+      { spellTraps := [mysticalSpaceTyphoon.toSet] }).run
+      [.summon 0 [], .pass, .activateSet 0 (some (.spellTrap .mine 0)), .activateSet 0 none [0]]).isSome = false ∧
+    ((State.setup { hand := [eagleEye, celticGuardian], spellTraps := [magicJammer.toSet] }
+      { spellTraps := [mysticalSpaceTyphoon.toSet] }).run
+      [.summon 1 [], .pass, .activateSet 0 (some (.spellTrap .mine 0)), .activateSet 0 none [0], .pass, .pass]).map
+      (fun s => (s.me.spellTraps.length, s.opp.grave.map (·.name))) = some (0, ["旋风"]) ∧
+    ((State.setup { hand := [eagleEye] } { spellTraps := [sakuretsuArmor.toSet] }).run
+      [.summon 0 [], .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .activateSet 0 none,
+        .pass, .pass]).map (·.me.monsters.length) = some 0 := by
+  decide
+
+/-! ## 残局 235：长枪龙、哥布林突击部队
+
+自己场上有长枪龙（攻 1900，贯穿）和哥布林突击部队（攻 2300），对方场上守备表示的精灵剑士（守 1200）。
+对手 3000 点生命值。 -/
+
+def puzzle235 (lp : Nat) : State :=
+  State.setup { monsters := [spearDragon.toMonster, goblinAttackForce.toMonster] }
+    { lp, monsters := [celticGuardian.toMonster .defense] }
+
+/-- 长枪龙攻击精灵剑士贯穿 700，哥布林突击部队直接攻击 2300 -/
+theorem puzzle235_line :
+    (puzzle235 3000).isLethal [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass,
+      .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle235_wins : (puzzle235 3000).Wins := by decide +kernel
+
+theorem puzzle235_lp3001 : ¬ (puzzle235 3001).Wins := by decide +kernel
+
+/-- 长枪龙攻击之后马上变成守备表示（直接攻击也是），不能再攻击；哥布林突击部队攻击之后还是攻击表示，
+战斗阶段结束时才变成守备表示，没攻击的话不变。攻击无力化把战斗阶段结束的时候，攻击被无效的怪兽不变，
+已经战斗过的哥布林突击部队变成守备表示 -/
+theorem puzzle235_rules :
+    ((puzzle235 3000).run [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass]).map
+      (fun s => (s.me.monsters.map (·.pos), s.opp.lp)) = some ([.defense, .attack], 2300) ∧
+    ((State.setup { monsters := [spearDragon.toMonster, goblinAttackForce.toMonster] } {}).run
+      [.toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass]).map
+      (fun s => (s.me.monsters.map (·.pos), s.opp.lp)) = some ([.defense, .attack], 6100) ∧
+    ((State.setup { monsters := [spearDragon.toMonster, goblinAttackForce.toMonster] } {}).run
+      [.toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass, .attack 0 none]).isSome = false ∧
+    ((puzzle235 8000).run [.toBattle, .pass, .pass, .attack 1 (some 0), .pass, .pass, .pass, .pass]).map
+      (fun s => s.me.monsters.map (·.pos)) = some [.attack, .attack] ∧
+    ((puzzle235 8000).run [.toBattle, .pass, .pass, .attack 1 (some 0), .pass, .pass, .pass, .pass,
+      .toMain2]).map (fun s => s.me.monsters.map (·.pos)) = some [.attack, .defense] ∧
+    ((puzzle235 8000).run [.toBattle, .pass, .pass, .toMain2]).map (fun s => s.me.monsters.map (·.pos)) =
+      some [.attack, .attack] ∧
+    ((State.setup { monsters := [spearDragon.toMonster, goblinAttackForce.toMonster] }
+      { monsters := [celticGuardian.toMonster .defense], spellTraps := [negateAttack.toSet] }).run
+      [.toBattle, .pass, .pass, .attack 1 (some 0), .pass, .activateSet 0 none, .pass, .pass]).map
+      (fun s => (s.me.monsters.map (·.pos), s.phase)) = some ([.attack, .attack], .main2) ∧
+    ((State.setup { monsters := [spearDragon.toMonster, goblinAttackForce.toMonster] }
+      { monsters := [celticGuardian.toMonster .defense], spellTraps := [negateAttack.toSet] }).run
+      [.toBattle, .pass, .pass, .attack 1 (some 0), .pass, .pass, .pass, .pass, .attack 0 none, .pass,
+        .activateSet 0 none, .pass, .pass]).map
+      (fun s => (s.me.monsters.map (·.pos), s.phase)) = some ([.attack, .defense], .main2) := by
   decide
 
 end YuGiOh.Puzzles

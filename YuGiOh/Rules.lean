@@ -244,10 +244,11 @@ def State.trapsOff (s : State) (self : Option Nat) : Bool :=
   s.jinzoOn || [Side.mine, .opp].any fun who => (s.player who).spellTraps.any fun c =>
     c.faceUp && some c.id != self && c.card.kind.auras.contains .negateTraps
 
-/-- `who` 一方现在不能发动陷阱卡吗：场上有表侧表示的人造人-念力震慑者（`State.jinzoOn`），或者战斗阶段里
-对方场上有表侧表示的漆黑的战士 狼人（`MonsterSpec.foeNoTrapsInBattle`；召唤之际的不算） -/
+/-- `who` 一方现在不能发动陷阱卡吗：鹰眼通常召唤成功之后这次连锁还没结束（`State.noTrapChain`），
+场上有表侧表示的人造人-念力震慑者（`State.jinzoOn`），或者战斗阶段里对方场上有表侧表示的漆黑的战士 狼人
+（`MonsterSpec.foeNoTrapsInBattle`；召唤之际的不算） -/
 def State.trapLock (s : State) (who : Side) : Bool :=
-  s.jinzoOn || (s.phase == .battle && (s.player who.other).monsters.any fun m =>
+  s.noTrapChain || s.jinzoOn || (s.phase == .battle && (s.player who.other).monsters.any fun m =>
     m.faceUp && m.spec.foeNoTrapsInBattle && !s.summoningIds.contains m.id)
 
 /-- 魔法与陷阱区的卡 `c` 是效果被无效的陷阱卡（`State.trapsOff`）：持续效果不适用，连着的怪兽离场时它不破坏，
@@ -386,6 +387,13 @@ def State.bounceSpellTrap (s : State) (side : Side) (c : SetCard) : State :=
 /-- 改变 `side` 一方编号为 `id` 的怪兽 -/
 def State.updateMonster (s : State) (side : Side) (id : Nat) (f : Monster → Monster) : State :=
   s.modifyPlayer side fun p => { p with monsters := p.monsters.map fun m => if m.id == id then f m else m }
+
+/-- 战斗阶段结束（进入主要阶段 2）：这回合攻击、进入过伤害步骤的（`Monster.battled`），有「这张卡攻击的场合，
+战斗阶段结束时变成守备表示」（`MonsterSpec.defAtBattleEnd`）的表侧攻击表示的怪兽变成表侧守备表示 -/
+def State.endBattlePhase (s : State) : State :=
+  { s.modifyPlayer .mine (fun p => { p with monsters := p.monsters.map fun m =>
+      if m.spec.defAtBattleEnd && m.battled && m.pos == .attack then { m with pos := .defense } else m }) with
+    phase := .main2 }
 
 /-- 改变 `side` 一方编号为 `id` 的第一只怪兽（场上的怪兽编号各不相同，所以就是那只怪兽） -/
 def State.updateFirst (s : State) (side : Side) (id : Nat) (f : Monster → Monster) : State :=
@@ -1072,7 +1080,7 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
     | some b =>
       if b.attacker == id then
         let atk := (((s.player foe).monster? id).map (s.atkOf foe)).getD 0
-        let s := { s with battle := none, phase := if endBattle then .main2 else s.phase }
+        let s := if endBattle then { s with battle := none }.endBattlePhase else { s with battle := none }
         match reward with
         | .none => s
         | .damage => s.modifyPlayer foe (·.damage atk)
@@ -1740,6 +1748,20 @@ def State.hasPending (s : State) : Bool := !s.pending.isEmpty && !s.gameOver
 def State.openTriggers (s : State) (dmg : Bool) : State :=
   { s with window := some (.trigger dmg), priority := .mine, passes := 0 }
 
+/-- 通常召唤成功：打开召唤成功的响应窗口（`Event.summoned id false`）。召唤的怪兽有「这张卡召唤成功时，
+陷阱卡不能发动」（`MonsterSpec.sumNoTraps`）的话，直到这次连锁结束双方都不能发动陷阱卡（`State.noTrapChain`） -/
+def State.summonSuccess (s : State) (id : Nat) : State :=
+  { s.openWindow (.summoned id false) with noTrapChain := (s.me.monster? id).any (·.spec.sumNoTraps) }
+
+/-- 伤害步骤结束（这次攻击结束）：攻击的怪兽还在场上的话，记下它这回合进入过伤害步骤（`Monster.battled`），
+它有「这张卡攻击的场合，伤害步骤结束时变成守备表示」（`MonsterSpec.defAfterAttack`）而且是表侧攻击表示的话
+变成表侧守备表示（ygopro 的 `EVENT_DAMAGE_STEP_END`：在伤害步骤结束时诱发的效果发动之前；攻击对象在伤害步骤里
+不在了也一样） -/
+def State.endDamageStep (s : State) (b : Attack) : State :=
+  { s.updateMonster .mine b.attacker (fun m =>
+      { m with battled := true, pos := if m.spec.defAfterAttack && m.pos == .attack then .defense else m.pos })
+    with battle := none }
+
 /-- 同调怪兽 -/
 def Monster.isSynchro (m : Monster) : Bool :=
   match m.spec.extra with
@@ -1799,9 +1821,9 @@ def State.afterChain (s : State) : State :=
     if s.gameOver then { s with battle := none } else
     match b.step with
     | .declared => if s.attackValid b then s.battleStart b else { s with battle := none }
-    | .started => if s.attackValid b then s.toDamageCalc b else { s with battle := none }
+    | .started => if s.attackValid b then s.toDamageCalc b else s.endDamageStep b
     | .damageCalc =>
-      let t := { s.damageCalc b with battle := none }
+      let t := (s.damageCalc b).endDamageStep b
       if t.hasPending then t.openTriggers true else t
 
 /-- 召唤之际的窗口关上了（连锁结算完，`State.resolveFrom`）：`ids` 里还在场上的怪兽召唤成功，其他的被无效了。
@@ -1824,8 +1846,7 @@ def State.finishSummon (s : State) (ids : List Nat) (kind : SumKind) (later fire
   | id :: _ =>
     match kind with
     | .normal =>
-      ((s.modifyPlayer .mine fun p => { p with summonedUp := true }).addPending (later ++ fires)).openWindow
-        (.summoned id false)
+      ((s.modifyPlayer .mine fun p => { p with summonedUp := true }).addPending (later ++ fires)).summonSuccess id
     | .flip =>
       ((s.modifyPlayer .mine fun p => { p with summonedUp := true }).addPending (later ++ fires)).openWindow
         (.summoned id true)
@@ -1847,7 +1868,7 @@ def State.needsChoice (s : State) (neg : List Nat) (pos : Nat) (l : Link) : Bool
 def State.resolveFrom (s : State) (neg : List Nat) : List Link → State
   | [] =>
     let t := { s with chain := [], window := none, priority := .mine, passes := 0, resolving := none, graveOut := [],
-                      leaving := [] }
+                      leaving := [], noTrapChain := false }
     match s.window with
     | some (.summoning ids kind later fires) => t.finishSummon ids kind later fires
     | _ => t.afterChain
@@ -2541,7 +2562,7 @@ def State.normalSummon (s : State) (i : Nat) (ts : List Nat) (pos : Position) : 
             with nextId := s.nextId + 1 }
           some (if pos == .attack then
               if s3.negatable .normal then s.beginSummon s3 [s.nextId] .normal (m.fires .mine .normalSummon)
-              else (s3.addPending (m.fires .mine .normalSummon)).openWindow (.summoned s.nextId false)
+              else (s3.addPending (m.fires .mine .normalSummon)).summonSuccess s.nextId
             else if s3.hasPending then s3.openTriggers false else s3)
         else none
       | _ => none
@@ -3140,7 +3161,7 @@ def State.turnAction (s : State) : Action → Option State
   | .toBattle =>
     if s.phase == .main1 && !s.firstTurn && !s.me.noBattle then some ({ s with phase := .battle }.openWindow .battleStart)
     else none
-  | .toMain2 => if s.phase == .battle then some { s with phase := .main2 } else none
+  | .toMain2 => if s.phase == .battle then some s.endBattlePhase else none
   | .attack i t => s.attack i t
   | .ignite i ts t => s.ignite i ts t
   | .extraSummon i ts d z => s.extraSummon i ts d z
