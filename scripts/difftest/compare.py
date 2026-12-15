@@ -369,6 +369,8 @@ class Run:
         self.duel = ocg.Duel(ctx.engine, script)
         self.duel.start(flags)
         self.plan: list[dict] = []           # cards the Lean action chose, for ygopro's later questions
+        # the monsters the attacking monster of the Lean action could attack (refs, names), for ygopro's SELECT_CARD
+        self.attack_choices: list[tuple[tuple, str]] | None = None
         self.no_tributes = False             # the Lean action is a Normal Summon or Set without Tributes
         self.want_zone: object = "main"       # where the next summoned monster goes
         self.want_def = False                 # whether it is summoned in Defense Position
@@ -583,6 +585,16 @@ class Run:
     def answer_from_plan(self, q: dict) -> bool:
         n = q["name"]
         offered = q["cards"]
+        if n == "SELECT_CARD" and self.attack_choices is not None and any(
+                i["what"] == "attack target" for i in self.plan):
+            # ygopro's attack targets (`field::get_attack_target`, which leaves out the monsters that cannot be
+            # selected as an attack target) against the monsters this monster may attack on the Lean side
+            lean_only = [nm for ref, nm in self.attack_choices if not any(self.matches(ref, c) for c in offered)]
+            ygo_only = [self.ctx.name(c["code"]) for c in offered
+                        if not any(self.matches(ref, c) for ref, _ in self.attack_choices)]
+            if lean_only or ygo_only:
+                self.note("attack targets", f"Lean only: {lean_only}, ygopro only: {ygo_only}")
+            self.attack_choices = None
         if self.checking_illegal and n == "SELECT_TRIBUTE" and self.no_tributes and q["min"] > 0:
             # a Normal Summon without Tributing whose condition does not hold (`MonsterSpec.freeSummon`), or a Set
             # without Tributing: ygopro offers the Tribute Summon (Set) and asks for Tributes the Lean action does not
@@ -931,6 +943,7 @@ class Run:
         grave_after = {sd: list(s[sd]["grave"]) for sd in SIDE}
         removed: list[int] | None = None
         self.plan = [i for i in self.plan if i["what"] != "option"]
+        self.attack_choices = None
         self.want_defs = []
         if a.get("mode") is not None:
             # "Activate 1 of these effects" (`Card.alt`): ygopro asks which one (SELECT_OPTION), or offers each as
@@ -1032,11 +1045,14 @@ class Run:
             z = t.get("zone")
             self.want_zone = z if z is not None else "main"
         if k == "attack":
+            foe = "opp" if side == "mine" else "mine"
             if a["target"] is None:
                 self.plan.append({"what": "direct", "refs": []})
             else:
-                self.plan.append({"what": "attack target",
-                                  "refs": [self.monster_ref("opp" if side == "mine" else "mine", a["target"], s)]})
+                self.plan.append({"what": "attack target", "refs": [self.monster_ref(foe, a["target"], s)]})
+            self.attack_choices = [(self.monster_ref(foe, b["target"], s), s[foe]["monsters"][b["target"]]["name"])
+                                   for b in s["legal"]
+                                   if b["kind"] == "attack" and b["idx"] == a["idx"] and b["target"] is not None]
         if k == "extraSummon":
             self.plan.append({"what": "materials", "refs": [self.monster_ref(side, i, s) for i in a["mats"]]})
             self.want_def = a["defense"]

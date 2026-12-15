@@ -10855,4 +10855,76 @@ theorem State.attack_combo_once (s : State) (i : Nat) (t : Option Nat) (a : Mons
     simp at hlt
     omega
 
+/-! ## 不能选择为攻击对象 -/
+
+/-- **不能选择为攻击对象的怪兽不能被攻击**：对方场上的怪兽 `d` 被那一方场上的怪兽的「对方不能选择……作为攻击对象」
+（`MonsterSpec.screen`，`State.screened`）保护着的话，以它为攻击对象的宣言不合法 -/
+theorem State.attack_screened (s : State) (i j : Nat) (d : Monster) (hd : s.opp.monsters[j]? = some d)
+    (h : s.screened .opp d = true) : s.attack i (some j) = none := by
+  unfold State.attack
+  split
+  · split
+    · split
+      · simp [hd, h]
+      · rfl
+    · rfl
+  · rfl
+
+/-- **被保护的怪兽也算场上的怪兽**：对方场上的怪兽都不能被选择为攻击对象、攻击的怪兽又不能直接攻击的话，
+它不能宣言攻击（ygopro 的 `field::get_attack_target`：这些怪兽还是算在 `mcount` 里） -/
+theorem State.attack_all_screened (s : State) (i : Nat) (t : Option Nat) (a : Monster)
+    (ha : s.me.monsters[i]? = some a) (hne : s.opp.monsters ≠ []) (hd : a.spec.directAttack = false)
+    (hall : ∀ d ∈ s.opp.monsters, s.screened .opp d = true) : s.attack i t = none := by
+  cases t with
+  | none =>
+    have he : s.opp.monsters.isEmpty = false := by
+      cases h : s.opp.monsters with
+      | nil => exact absurd h hne
+      | cons _ _ => rfl
+    simp [State.attack, ha, he, hd]
+  | some j =>
+    cases hj : s.opp.monsters[j]? with
+    | none => simp [State.attack, hj, ha]
+    | some d => exact State.attack_screened s i j d hj (hall d (List.mem_of_getElem? hj))
+
+/-- 「对方不能选择这张卡以外的满足 `f` 的怪兽作为攻击对象」（`Screen.others`）：表侧表示的 `c` 保护同一方场上满足 `f`
+的其他怪兽 -/
+theorem State.screened_of_others (s : State) (side : Side) (c m : Monster) (f : MonsterFilter)
+    (hc : c ∈ (s.player side).monsters) (hu : c.faceUp = true) (hs : c.spec.screen = some (.others f))
+    (hne : c.id ≠ m.id) (hf : f.matches side side m = true) : s.screened side m = true := by
+  simp only [State.screened, List.any_eq_true]
+  exact ⟨c, hc, by simp [Monster.screens, hu, hs, hne, hf]⟩
+
+/-- `Screen.others` 不保护它自己 -/
+theorem Monster.screens_others_self (c : Monster) (who : Side) (ms : List Monster) (f : MonsterFilter)
+    (hs : c.spec.screen = some (.others f)) : c.screens who ms c = false := by
+  simp [Monster.screens, hs]
+
+/-- 「自己场上有这张卡以外的满足 `f` 的怪兽存在的场合，对方不能选择这张卡作为攻击对象」（`Screen.self`）：
+那一方场上有满足 `f` 的其他怪兽 `x` 的话，表侧表示的 `c` 不能被选择为攻击对象 -/
+theorem State.screened_of_self (s : State) (side : Side) (c x : Monster) (f : MonsterFilter)
+    (hc : c ∈ (s.player side).monsters) (hx : x ∈ (s.player side).monsters) (hu : c.faceUp = true)
+    (hs : c.spec.screen = some (.self f)) (hne : x.id ≠ c.id) (hf : f.matches side side x = true) :
+    s.screened side c = true := by
+  simp only [State.screened, List.any_eq_true]
+  refine ⟨c, hc, ?_⟩
+  simp only [Monster.screens, hu, hs, Bool.true_and, beq_self_eq_true, List.any_eq_true, Bool.and_eq_true,
+    bne_iff_ne, ne_eq]
+  exact ⟨x, hx, hne, hf⟩
+
+/-- `Screen.self` 只保护它自己 -/
+theorem Monster.screens_self_other (c m : Monster) (who : Side) (ms : List Monster) (f : MonsterFilter)
+    (hs : c.spec.screen = some (.self f)) (hne : c.id ≠ m.id) : c.screens who ms m = false := by
+  simp [Monster.screens, hs, hne]
+
+/-- 里侧表示的怪兽的「不能选择为攻击对象」不适用 -/
+theorem Monster.screens_faceDown (c m : Monster) (who : Side) (ms : List Monster) (h : c.faceUp = false) :
+    c.screens who ms m = false := by
+  simp [Monster.screens, h]
+
+/-- **效果无效的怪兽不保护怪兽**：`Monster.negate` 去掉了 `screen`（禁忌的圣杯） -/
+theorem Monster.screens_negate (c m : Monster) (who : Side) (ms : List Monster) :
+    c.negate.screens who ms m = false := by
+  simp [Monster.screens, Monster.negate, MonsterSpec.strip]
+
 end YuGiOh

@@ -10,13 +10,13 @@ import YuGiOh.Basic
 
 * 通常怪兽（灵摆怪兽只收录没有灵摆效果的）：691 张；
 * 没有效果的仪式怪兽（`MonsterSpec.ritual`；效果文本只是「可以用……仪式召唤」这样的提示）：15 张；
-* 效果只有贯穿、直接攻击、两次攻击（连击战士：主要阶段 1 有 2 环以上的连锁时）、按张数上升或下降攻击力（`StatPer`，破坏之剑士、机械王、姆卡姆卡、秒杀之暗杀者）、给场上的怪兽加减攻击力（`Boost`，总剑司令 加特姆士、超级流星）、不会被战斗破坏（`BattleProof`，翻弄敌人的精灵剑士、旋翼机人；`Shield`，亚马逊女王）、这张卡进行的战斗中不受战斗伤害（重型战士）、召唤规则的特殊召唤（`Proc`，电子龙、诡术师、熔岩焚烧者）、可以作为 2 只的数量解放（帝王海马）、可以不用解放作召唤（电子鲨）这几种能力的效果怪兽：149 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
+* 效果只有贯穿、直接攻击、两次攻击（连击战士：主要阶段 1 有 2 环以上的连锁时）、按张数上升或下降攻击力（`StatPer`，破坏之剑士、机械王、姆卡姆卡、秒杀之暗杀者）、给场上的怪兽加减攻击力（`Boost`，总剑司令 加特姆士、超级流星）、不会被战斗破坏（`BattleProof`，翻弄敌人的精灵剑士、旋翼机人；`Shield`，亚马逊女王）、这张卡进行的战斗中不受战斗伤害（重型战士）、召唤规则的特殊召唤（`Proc`，电子龙、诡术师、熔岩焚烧者）、可以作为 2 只的数量解放（帝王海马）、可以不用解放作召唤（电子鲨）这几种能力的效果怪兽：156 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
 * 手坑（效果是从手卡丢弃发动的一个诱发即时效果）：3 张；
 * 效果是一个从手卡发动的起动效果（把这张卡从手卡丢弃或者送去墓地，在自己的主要阶段发动；`Trigger.main`）的效果怪兽：9 张（守墓的司令官、电虫……）；
-* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：200 张（反转效果、召唤成功时、反转召唤成功时、被战斗破坏时、从场上送去墓地时、战斗破坏对方怪兽时、被丢弃去墓地时、伤害步骤开始时）；
+* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：203 张（反转效果、召唤成功时、反转召唤成功时、被战斗破坏时、从场上送去墓地时、战斗破坏对方怪兽时、被丢弃去墓地时、伤害步骤开始时）；
 * 效果是一个起动效果（`IgnAbility`）的效果怪兽：37 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……；「1 回合 1 次：可以把这张卡变成里侧守备表示」的还可以再有一个反转召唤成功时的诱发效果，两边都算）；
 * 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：8 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
-* 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：93 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
+* 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：94 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
 * 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：195 张（通常、速攻、永续、装备、场地、仪式魔法）；
 * 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：87 张（通常、反击、永续陷阱）。
 
@@ -5018,6 +5018,15 @@ If a Chain (of 2 or more Links) occurred in your Main Phase 1, this card can att
 def comboMaster : Card :=
   { name := "连击大师", kind := .monster { level := 5, atk := 2200, dfn := 1500, race := .warrior, attr := .wind, combo := true } }
 
+/-- 指挥骑士（Command Knight）· 炎属性 · 战士族 · 4 星 · 攻 1200 / 守 1900 · 效果怪兽 · 密码 10375182 · 自己场上表侧表示的 `{ races := [.warrior], side := some .mine }` 怪兽攻击力上升 400、自己场上有这张卡以外的怪兽存在的场合，对方不能选择这张卡作为攻击对象
+
+①：只要这张卡在怪兽区域存在，自己场上的战士族怪兽的攻击力上升400。
+②：只要自己场上有其他怪兽存在，对方怪兽不能选择这张卡作为攻击对象。
+
+All Warrior monsters you control gain 400 ATK. If you control another monster, monsters your opponent controls cannot target this card for attacks. -/
+def commandKnight : Card :=
+  { name := "指挥骑士", kind := .monster { level := 4, atk := 1200, dfn := 1900, race := .warrior, attr := .fire, boosts := [{ f := { races := [.warrior], side := some .mine }, atkUp := 400 }], screen := some (.self { faceDown := true }) } }
+
 /-- 总剑司令 加特姆士（Commander Gottoms, Swordmaster）· 地属性 · 兽战士族 · 6 星 · 攻 2100 / 守 1600 · 效果怪兽 · 密码 53388413 · 自己场上表侧表示的 `{ series := some "Saber", side := some .mine }` 怪兽攻击力上升 400
 
 只要这张卡在场上表侧表示存在，自己场上表侧表示存在的名字带有「剑士」的怪兽的攻击力上升400。
@@ -5258,6 +5267,14 @@ Gains 300 ATK/DEF for each of your banished cards. -/
 def goldenHomunculus : Card :=
   { name := "黄金人工生命体", kind := .monster { level := 6, atk := 1500, dfn := 1500, race := .warrior, attr := .light, atkPer := some { f := { sort := .any }, n := 300, myBanished := true, dfn := true } } }
 
+/-- 石龙（Golem Dragon）· 地属性 · 龙族 · 4 星 · 攻 200 / 守 2000 · 效果怪兽 · 密码 9666558 · 对方不能选择这张卡以外的表侧表示的 `{ races := [.dragon] }` 怪兽作为攻击对象
+
+只要这张卡在场上表侧表示存在，对方不能选择表侧表示存在的其他的龙族怪兽作为攻击对象。
+
+Your opponent cannot target face-up Dragon-Type monsters for attacks, except this one. -/
+def golemDragon : Card :=
+  { name := "石龙", kind := .monster { level := 4, atk := 200, dfn := 2000, race := .dragon, attr := .earth, screen := some (.others { races := [.dragon] }) } }
+
 /-- 幻灵草（Grass Phantom）· 水属性 · 植物族 · 3 星 · 攻 1000 / 守 1000 · 效果怪兽 · 密码 41249545 · 自己墓地每有 1 只 `{ name := some "幻灵草" }` 怪兽攻击力上升 500
 
 这张卡的攻击力上升自己墓地存在的「幻灵草」的数量×500的数值。
@@ -5474,6 +5491,14 @@ If this card attacks a Defense Position monster, inflict piercing battle damage.
 def madSwordBeast : Card :=
   { name := "猛进的剑角兽", kind := .monster { level := 4, atk := 1400, dfn := 1200, race := .dinosaur, attr := .earth, piercing := true } }
 
+/-- 魔术女武神（Magician's Valkyria）· 光属性 · 魔法师族 · 4 星 · 攻 1600 / 守 1800 · 效果怪兽 · 密码 80304126 · 对方不能选择这张卡以外的表侧表示的 `{ races := [.spellcaster] }` 怪兽作为攻击对象
+
+①：只要这张卡在怪兽区域存在，对方怪兽不能选择其他的魔法师族怪兽作为攻击对象。
+
+Monsters your opponent controls cannot target face-up Spellcaster monsters for attacks, except this one. -/
+def magiciansValkyria : Card :=
+  { name := "魔术女武神", kind := .monster { level := 4, atk := 1600, dfn := 1800, race := .spellcaster, attr := .light, screen := some (.others { races := [.spellcaster] }) } }
+
 /-- 光神机-樱火（Majestic Mech - Ohka）· 光属性 · 天使族 · 6 星 · 攻 2400 / 守 1400 · 效果怪兽 · 密码 69303178 · 这张卡可以不用解放作召唤
 
 这张卡可以不用祭品作召唤。这个方法召唤的场合，这张卡在结束阶段时送去墓地。
@@ -5481,6 +5506,14 @@ def madSwordBeast : Card :=
 You can Normal Summon this card without Tributing. If you do, during the End Phase: Send it to the Graveyard. -/
 def majesticMechOhka : Card :=
   { name := "光神机-樱火", kind := .monster { level := 6, atk := 2400, dfn := 1400, race := .fairy, attr := .light, freeSummon := some .free }, series := ["Majestic Mech"] }
+
+/-- 水精鳞-深渊肺鱼兵（Mermail Abysslung）· 水属性 · 鱼族 · 4 星 · 攻 1200 / 守 1800 · 效果怪兽 · 密码 95466842 · 自己场上表侧表示的 `{ attrs := [.water], side := some .mine }` 怪兽攻击力上升 300、对方不能选择这张卡以外的表侧表示的 `{ attrs := [.water] }` 怪兽作为攻击对象
+
+只要这张卡在场上表侧表示存在，对方不能选择其他的水属性怪兽作为攻击对象。此外，只要这张卡在场上表侧表示存在，自己场上的水属性怪兽的攻击力上升300。
+
+Your opponent cannot target face-up WATER monsters for attacks, except this one. All WATER monsters you control gain 300 ATK. -/
+def mermailAbysslung : Card :=
+  { name := "水精鳞-深渊肺鱼兵", kind := .monster { level := 4, atk := 1200, dfn := 1800, race := .fish, attr := .water, boosts := [{ f := { attrs := [.water], side := some .mine }, atkUp := 300 }], screen := some (.others { attrs := [.water] }) }, series := ["Abyss-", "Mermail"] }
 
 /-- 金毛犼（Milus Radiant）· 地属性 · 兽族 · 1 星 · 攻 300 / 守 250 · 效果怪兽 · 密码 7489323 · 场上表侧表示的 `{ attrs := [.earth] }` 怪兽攻击力上升 500，场上表侧表示的 `{ attrs := [.wind] }` 怪兽攻击力下降 400
 
@@ -5984,6 +6017,34 @@ def airknightParshath : Card :=
 Cannot be Special Summoned. When this card is Normal Summoned: You can target 1 Level 4 or lower "Blackwing" monster in your GY; Special Summon that target in Defense Position. -/
 def blackwingBlizzardTheFarNorth : Card :=
   { name := "黑羽-极北之布利扎德", kind := .monster { level := 2, atk := 1300, dfn := 0, race := .wingedBeast, attr := .dark, noSpecial := true, tuner := true, trigger := some { when := (.summoned false), effect := .reborn { series := some "Blackwing", maxLevel := 4 } true, optional := true, canMiss := true } }, series := ["Blackwing"] }
+
+/-- 积木蜘蛛（Block Spider）· 地属性 · 昆虫族 · 1 星 · 攻 0 / 守 100 · 效果怪兽 · 密码 79636594 · 对方不能选择这张卡以外的表侧表示的 `{ races := [.insect] }` 怪兽作为攻击对象 · 诱发效果（特殊召唤成功时）
+
+「积木蜘蛛」的②的效果1回合只能使用1次。
+①：只要这张卡在怪兽区域存在，对方不能把其他的昆虫族怪兽作为攻击对象。
+②：这张卡特殊召唤成功的场合才能发动。从卡组把1只「积木蜘蛛」特殊召唤。
+
+Your opponent cannot target Insect-Type monsters for attacks, except this one. If this card is Special Summoned: You can Special Summon 1 "Block Spider" from your Deck. You can only use this effect of "Block Spider" once per turn. -/
+def blockSpider : Card :=
+  { name := "积木蜘蛛", kind := .monster { level := 1, atk := 0, dfn := 100, race := .insect, attr := .earth, screen := some (.others { races := [.insect] }), trigger := some { when := (.spSummoned false false), effect := .summonCard .deck { name := some "积木蜘蛛" } none, optional := true, once := true } } }
+
+/-- 冲锋陷阵的队长（Marauding Captain）· 地属性 · 战士族 · 3 星 · 攻 1200 / 守 400 · 效果怪兽 · 密码 2460565 · 对方不能选择这张卡以外的表侧表示的 `{ races := [.warrior] }` 怪兽作为攻击对象 · 诱发效果（通常召唤成功时）
+
+①：这张卡召唤成功时才能发动。从手卡把1只4星以下的怪兽特殊召唤。
+②：只要这张卡在怪兽区域存在，对方不能选择其他的战士族怪兽作为攻击对象。
+
+Monsters your opponent controls cannot target Warrior monsters for attacks, except this one. When this card is Normal Summoned: You can Special Summon 1 Level 4 or lower monster from your hand. -/
+def maraudingCaptain : Card :=
+  { name := "冲锋陷阵的队长", kind := .monster { level := 3, atk := 1200, dfn := 400, race := .warrior, attr := .earth, screen := some (.others { races := [.warrior] }), trigger := some { when := (.summoned false), effect := .summonCard .hand { maxLevel := 4 } none, optional := true, canMiss := true } }, series := ["Captain"] }
+
+/-- 夜蔷薇之骑士（Twilight Rose Knight）· 暗属性 · 战士族 · 3 星 · 攻 1000 / 守 1000 · 调整 · 效果怪兽 · 密码 2986553 · 对方不能选择这张卡以外的表侧表示的 `{ races := [.plant] }` 怪兽作为攻击对象 · 诱发效果（通常召唤成功时）
+
+①：这张卡召唤成功时才能发动。从手卡把1只4星以下的植物族怪兽特殊召唤。
+②：只要这张卡在怪兽区域存在，对方不能选择植物族怪兽作为攻击对象。
+
+Monsters your opponent controls cannot target Plant monsters for attacks. When this card is Normal Summoned: You can Special Summon 1 Level 4 or lower Plant monster from your hand. -/
+def twilightRoseKnight : Card :=
+  { name := "夜蔷薇之骑士", kind := .monster { level := 3, atk := 1000, dfn := 1000, race := .warrior, attr := .dark, screen := some (.others { races := [.plant] }), tuner := true, trigger := some { when := (.summoned false), effect := .summonCard .hand { races := [.plant], maxLevel := 4 } none, optional := true, canMiss := true } }, series := ["Rose"] }
 
 /-- 电气眼镜王蛇（Wattcobra）· 光属性 · 雷族 · 4 星 · 攻 1000 / 守 500 · 效果怪兽 · 密码 88205593 · 直接攻击 · 诱发效果（直接攻击给与对方战斗伤害时）
 
@@ -6793,6 +6854,16 @@ def mightyWarrior : Card :=
 1 EARTH Tuner + 1+ non-Tuner EARTH monsters -/
 def naturiaLeodrake : Card :=
   { name := "自然狮面草", kind := .monster { level := 9, atk := 3000, dfn := 1800, race := .beast, attr := .earth, extra := some (.synchro { attrs := [.earth] } { attrs := [.earth] } true) }, series := ["Naturia"] }
+
+/-- 伤痕战士（Scarred Warrior）· 地属性 · 战士族 · 5 星 · 攻 2100 / 守 1000 · 同调怪兽 · 效果怪兽 · 密码 45298492 · 每回合 1 次不会被战斗破坏、对方不能选择这张卡以外的表侧表示的 `{ races := [.warrior] }` 怪兽作为攻击对象
+
+调整＋调整以外的怪兽1只以上
+只要这张卡在场上表侧表示存在，对方不能选择表侧表示存在的其他的战士族怪兽作为攻击对象。此外，这张卡1回合只有1次不会被战斗破坏。
+
+1 Tuner + 1 or more non-Tuner monsters
+Your opponent cannot target face-up Warrior-Type monsters for attacks, except this one. Once per turn, if this card would be destroyed by battle, it is not destroyed. -/
+def scarredWarrior : Card :=
+  { name := "伤痕战士", kind := .monster { level := 5, atk := 2100, dfn := 1000, race := .warrior, attr := .earth, battleProof := some { times := some 1 }, screen := some (.others { races := [.warrior] }), extra := some (.synchro {} {} true) }, series := ["Warrior"] }
 
 /-- 废铁死亡恶魔（Scrap Archfiend）· 地属性 · 恶魔族 · 7 星 · 攻 2700 / 守 1800 · 同调怪兽 · 密码 45815891
 
@@ -10222,6 +10293,7 @@ def monsters : List Card := [
   chronomalyMoai,
   comboFighter,
   comboMaster,
+  commandKnight,
   commanderGottomsSwordmaster,
   comradeSwordsmanOfLandstar,
   creepingDoomManta,
@@ -10252,6 +10324,7 @@ def monsters : List Card := [
   goblinEliteAttackForce,
   gogogoGolem,
   goldenHomunculus,
+  golemDragon,
   grassPhantom,
   gravekeepersSpearSoldier,
   gyroid,
@@ -10279,7 +10352,9 @@ def monsters : List Card := [
   machineKing,
   machineKingPrototype,
   madSwordBeast,
+  magiciansValkyria,
   majesticMechOhka,
+  mermailAbysslung,
   milusRadiant,
   mimimic,
   mirageDragon,
@@ -10342,6 +10417,9 @@ def monsters : List Card := [
   witchsApprentice,
   airknightParshath,
   blackwingBlizzardTheFarNorth,
+  blockSpider,
+  maraudingCaptain,
+  twilightRoseKnight,
   wattcobra,
   xXSaberGarsem,
   blackLusterSoldier5405694,
@@ -10440,6 +10518,7 @@ def extraMonsters : List Card := [
   gaiaKnightTheForceOfEarth,
   mightyWarrior,
   naturiaLeodrake,
+  scarredWarrior,
   scrapArchfiend,
   vortexTheWhirlwind,
   adreusKeeperOfArmageddon,

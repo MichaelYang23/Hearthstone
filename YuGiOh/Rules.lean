@@ -753,6 +753,19 @@ def State.attackBlocked (s : State) (side : Side) (m : Monster) : Bool :=
       | .bind _ => c.attached == some m.id
       | .stats .. | .negateTraps => false
 
+/-- `who` 一方场上的怪兽 `c` 的「对方不能选择……作为攻击对象」（`Screen`）让同一方场上的怪兽 `m` 不能被选择吗
+（`ms` 是 `who` 一方场上的怪兽）：`c` 要表侧表示 -/
+def Monster.screens (c : Monster) (who : Side) (ms : List Monster) (m : Monster) : Bool :=
+  c.faceUp && match c.spec.screen with
+    | some (.others f) => c.id != m.id && f.matches who who m
+    | some (.self f) => c.id == m.id && ms.any fun x => x.id != c.id && f.matches who who x
+    | none => false
+
+/-- `side` 一方场上的怪兽 `m` 不能被选择为攻击对象吗（那一方场上的怪兽的 `MonsterSpec.screen`） -/
+def State.screened (s : State) (side : Side) (m : Monster) : Bool :=
+  let ms := (s.player side).monsters
+  ms.any fun c => c.screens side ms m
+
 /-- 怪兽 `m` 被束缚、不能改变表示形式吗（六芒星之咒缚、暗之咒缚） -/
 def State.positionLocked (s : State) (m : Monster) : Bool :=
   [Side.mine, .opp].any fun who => (s.player who).spellTraps.any fun c =>
@@ -2991,7 +3004,8 @@ def State.changePosition (s : State) (i : Nat) : Option State :=
 
 /-- 自己第 `i` 只怪兽攻击对方第 `t` 只怪兽（`none` 是直接攻击）。
 只能在战斗阶段；攻击的怪兽必须是表侧攻击表示，这回合的攻击次数还没用完；不能被「不能宣言攻击」的效果限制。
-对方场上有怪兽时，只有能直接攻击的怪兽才能直接攻击。宣言之后打开响应窗口，伤害计算在之后进行。 -/
+对方场上有怪兽时，只有能直接攻击的怪兽才能直接攻击；「不能选择为攻击对象」的怪兽（`State.screened`）不能被攻击，
+但也算对方场上的怪兽。宣言之后打开响应窗口，伤害计算在之后进行。 -/
 def State.attack (s : State) (i : Nat) (t : Option Nat) : Option State :=
   if s.phase == .battle && !s.me.cannotAttack then
     match s.me.monsters[i]? with
@@ -3000,7 +3014,7 @@ def State.attack (s : State) (i : Nat) (t : Option Nat) : Option State :=
         let target : Option (Option Nat) :=
           match t with
           | none => if s.opp.monsters.isEmpty || a.spec.directAttack then some none else none
-          | some j => s.opp.monsters[j]?.map fun d => some d.id
+          | some j => s.opp.monsters[j]?.bind fun d => if s.screened .opp d then none else some (some d.id)
         match target with
         | some tgt =>
           let s1 := s.modifyPlayer .mine fun p =>

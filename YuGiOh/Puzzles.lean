@@ -10050,4 +10050,103 @@ theorem puzzle249_rules :
       some [("熔岩风神翼龙", .attack)] := by
   decide
 
+/-! ## 残局 250：魔术女武神
+
+自己场上有双生精灵（攻 1900）和精灵剑士（攻 1400）。对手场上是攻击表示的魔术女武神（攻 1600）和圣精灵（攻 800）。
+
+魔术女武神在场上时，对手的其他表侧表示的魔法师族怪兽（圣精灵）不能被选择为攻击对象。双生精灵攻击圣精灵（1100）
+不行，只能先打倒魔术女武神：双生精灵攻击它（300），精灵剑士再攻击圣精灵（600），900。 -/
+
+def puzzle250 (lp : Nat) : State :=
+  State.setup { monsters := [geminiElf.toMonster, celticGuardian.toMonster] }
+    { lp, monsters := [magiciansValkyria.toMonster, mysticalElf.toMonster] }
+
+/-- 双生精灵攻击魔术女武神，精灵剑士攻击圣精灵 -/
+theorem puzzle250_line :
+    (puzzle250 900).isLethal [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass,
+      .attack 1 (some 0), .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle250_wins : (puzzle250 900).Wins := by decide +kernel
+
+theorem puzzle250_lp901 : ¬ (puzzle250 901).Wins := by decide +kernel
+
+/-- 圣精灵不能被选择为攻击对象，也不能直接攻击。禁忌的圣杯让魔术女武神的效果无效的话可以攻击圣精灵。
+石龙只保护表侧表示的龙族怪兽：里侧表示的青眼白龙可以被攻击，它自己也可以 -/
+theorem puzzle250_rules :
+    ((puzzle250 8000).run [.toBattle, .pass, .pass]).map
+      (fun s => ((s.step (.attack 0 (some 1))).isSome, (s.step (.attack 0 none)).isSome)) = some (false, false) ∧
+    ((State.setup { monsters := [geminiElf.toMonster], hand := [forbiddenChalice] }
+      { monsters := [magiciansValkyria.toMonster, mysticalElf.toMonster] }).run
+      [.toBattle, .pass, .pass, .activate 0 (some (.monster .opp 0)), .pass, .pass]).map
+      (fun s => (s.step (.attack 0 (some 1))).isSome) = some true ∧
+    ((State.setup { monsters := [geminiElf.toMonster] }
+      { monsters := [golemDragon.toMonster .defense, blueEyesWhiteDragon.toMonster .faceDown,
+                     blueEyesWhiteDragon.toMonster] }).run [.toBattle, .pass, .pass]).map
+      (fun s => ((s.step (.attack 0 (some 0))).isSome, (s.step (.attack 0 (some 1))).isSome,
+        (s.step (.attack 0 (some 2))).isSome)) = some (true, true, false) := by
+  decide
+
+/-! ## 残局 251：指挥骑士
+
+自己场上有黑魔术师（攻 2500）和双生精灵（攻 1900）。对手场上是攻击表示的指挥骑士和精灵剑士：指挥骑士让战士族怪兽的
+攻击力上升 400，两只都是战士族，各是 1600 和 1800。
+
+对手场上有别的怪兽时，指挥骑士不能被选择为攻击对象。黑魔术师先攻击精灵剑士（700），之后只剩指挥骑士，
+双生精灵攻击它（300），1000。（能先攻击指挥骑士的话，精灵剑士就只剩 1400，可以打出 900 + 500。） -/
+
+def puzzle251 (lp : Nat) : State :=
+  State.setup { monsters := [darkMagician.toMonster, geminiElf.toMonster] }
+    { lp, monsters := [commandKnight.toMonster, celticGuardian.toMonster] }
+
+/-- 黑魔术师攻击精灵剑士，双生精灵攻击指挥骑士 -/
+theorem puzzle251_line :
+    (puzzle251 1000).isLethal [.toBattle, .pass, .pass, .attack 0 (some 1), .pass, .pass, .pass, .pass,
+      .attack 1 (some 0), .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle251_wins : (puzzle251 1000).Wins := by decide +kernel
+
+theorem puzzle251_lp1001 : ¬ (puzzle251 1001).Wins := by decide +kernel
+
+/-- 指挥骑士不能被选择为攻击对象；精灵剑士被破坏之后可以。里侧表示的怪兽也算「其他怪兽」；只有指挥骑士的话可以攻击它 -/
+theorem puzzle251_rules :
+    ((puzzle251 8000).run [.toBattle, .pass, .pass]).map
+      (fun s => ((s.step (.attack 0 (some 0))).isSome, (s.step (.attack 0 (some 1))).isSome)) = some (false, true) ∧
+    ((puzzle251 8000).run [.toBattle, .pass, .pass, .attack 0 (some 1), .pass, .pass, .pass, .pass]).map
+      (fun s => (s.opp.monsters.map (·.name), s.opp.lp, (s.step (.attack 1 (some 0))).isSome)) =
+      some (["指挥骑士"], 7300, true) ∧
+    ((State.setup { monsters := [geminiElf.toMonster] }
+      { monsters := [commandKnight.toMonster, mysticalElf.toMonster .faceDown] }).run [.toBattle, .pass, .pass]).map
+      (fun s => ((s.step (.attack 0 (some 0))).isSome, (s.step (.attack 0 (some 1))).isSome)) = some (false, true) ∧
+    ((State.setup { monsters := [geminiElf.toMonster] } { monsters := [commandKnight.toMonster] }).run
+      [.toBattle, .pass, .pass]).map (fun s => (s.step (.attack 0 (some 0))).isSome) = some true := by
+  decide
+
+/-! ## 残局 252：两只冲锋陷阵的队长
+
+自己场上有双生精灵（攻 1900）和精灵剑士（攻 1400），手卡是地割。对手场上是 2 只攻击表示的冲锋陷阵的队长（攻 1200）。
+
+每只队长都保护另一只（战士族），两只都不能被选择为攻击对象；它们还在场上，也不能直接攻击。地割破坏 1 只
+（攻击力一样，自己选），双生精灵攻击剩下的那只（700），精灵剑士直接攻击（1400），2100。 -/
+
+def puzzle252 (lp : Nat) : State :=
+  State.setup { monsters := [geminiElf.toMonster, celticGuardian.toMonster], hand := [fissure] }
+    { lp, monsters := [maraudingCaptain.toMonster, maraudingCaptain.toMonster] }
+
+/-- 地割破坏 1 只队长；双生精灵攻击另一只，精灵剑士直接攻击 -/
+theorem puzzle252_line :
+    (puzzle252 2100).isLethal [.activate 0 none, .pass, .pass, .choose (some (.monster .opp 0)), .toBattle, .pass,
+      .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by
+  decide
+
+theorem puzzle252_wins : (puzzle252 2100).Wins := by decide +kernel
+
+theorem puzzle252_lp2101 : ¬ (puzzle252 2101).Wins := by decide +kernel
+
+/-- 两只队长都在的话，哪只怪兽都不能攻击 -/
+theorem puzzle252_rules :
+    ((puzzle252 8000).run [.toBattle, .pass, .pass]).map
+      (fun s => ((s.step (.attack 0 (some 0))).isSome, (s.step (.attack 0 (some 1))).isSome,
+        (s.step (.attack 0 none)).isSome, (s.step (.attack 1 none)).isSome)) = some (false, false, false, false) := by
+  decide
+
 end YuGiOh.Puzzles

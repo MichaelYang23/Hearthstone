@@ -2736,6 +2736,8 @@ BATTLE_PROOF_RE = [
      r"it is not destroyed\.", lambda m: {"times": "some 1", **({"pos": f"some .{m[1].lower()}"} if m[1] else {})}),
     (r"(Once|Twice) per turn, this (?:(Attack|Defense) Position )?card cannot be destroyed by battle\.",
      lambda m: {"times": f"some {1 if m[1] == 'Once' else 2}", **({"pos": f"some .{m[2].lower()}"} if m[2] else {})}),
+    (r"Once per turn, if this card would be destroyed by battle, it is not destroyed\.",
+     lambda m: {"times": "some 1"}),
     (r"This (Attack|Defense) Position card cannot be destroyed by battle\.",
      lambda m: {"pos": f"some .{m[1].lower()}"}),
     (r"While you have no cards in your hand and this card is in Attack Position, it cannot be destroyed by battle\.",
@@ -2770,6 +2772,63 @@ def battle_of(sent: str) -> str | None:
         KEYWORD_ZH_DYN[k] = f"自己场上{'这张卡以外的' if m[1] else ''}表侧表示的 `{f}` 怪兽不会被战斗破坏"
         return k
     return None
+
+
+# "Your opponent cannot target face-up Dragon-Type monsters for attacks, except this one." (Golem Dragon) and "If you
+# control another monster, monsters your opponent controls cannot target this card for attacks." (Command Knight):
+# `MonsterSpec.screen` (`Screen`, see `State.screened` in YuGiOh/Rules.lean). The scripts register
+# EFFECT_CANNOT_SELECT_BATTLE_TARGET on the opponent's monsters with a value `c~=e:GetHandler() and c:IsFaceup() and
+# c:IsRace(...)` (`Screen.others`; a plain "monsters" is `c~=e:GetHandler()`, face-down ones too), or
+# EFFECT_CANNOT_BE_BATTLE_TARGET on this card with a condition on your other monsters (`Screen.self`: a face-up
+# Zombie-Type monster for Soul-Absorbing Bone Tower, any monster for Command Knight: `GetFieldGroupCount`).
+# Without "except this one" (Twilight Rose Knight: "cannot target Plant monsters") it is the same only for a card that
+# is not such a monster itself (SCREEN_NO_EXCEPT, checked in `classify_monster`).
+SCREEN_WHO = rf"(?P<who>(?:{ATTR_RE} )?(?:{RACES_OR_RE})?(?: ?\"[^\"]+\")?) ?"
+SCREEN_FOE = r"(?:Your opponent|Monsters your opponent controls|Your opponent's monsters)"
+SCREEN_OTHERS_RE = (rf"{SCREEN_FOE} cannot target (?:face-up )?{SCREEN_WHO}monsters for attacks"
+                    r"(?P<except>, except this one)?\.")
+SCREEN_SELF_RE = (rf"(?:If|While) you control another {SCREEN_WHO}monster, "
+                  r"(?:monsters your opponent controls|your opponent's monsters|your opponent) "
+                  r"cannot target this card for attacks\.")
+SCREEN_NO_EXCEPT: dict[str, str] = {}  # `screen := ...` without "except this one" -> the "who" of the sentence
+
+
+def screen_of(sent: str) -> str | None:
+    """`screen := some (.others f)` of a sentence matched with SCREEN_OTHERS_RE, `screen := some (.self f)` of
+    SCREEN_SELF_RE."""
+    m = re.fullmatch(SCREEN_OTHERS_RE, sent)
+    if m:
+        who = m["who"].strip()
+        f = boost_filter(who) if who else "{ faceDown := true }"
+        if not who and not m["except"]:
+            raise Unsupported(sent)
+        k = f"screen := some (.others {f})"
+        KEYWORD_ZH_DYN[k] = f"对方不能选择这张卡以外的{f'表侧表示的 `{f}` ' if who else ''}怪兽作为攻击对象"
+        if not m["except"]:
+            SCREEN_NO_EXCEPT[k] = who
+        return k
+    m = re.fullmatch(SCREEN_SELF_RE, sent)
+    if m:
+        who = m["who"].strip()
+        f = boost_filter(who) if who else "{ faceDown := true }"
+        k = f"screen := some (.self {f})"
+        KEYWORD_ZH_DYN[k] = (f"自己场上有这张卡以外的{f'表侧表示的 `{f}` ' if who else ''}怪兽存在的场合，"
+                             "对方不能选择这张卡作为攻击对象")
+        return k
+    return None
+
+
+def screen_ok(c: dict, kws: list[str]) -> bool:
+    """False when a `screen := ...` without "except this one" (SCREEN_NO_EXCEPT) names monsters like this card itself
+    (`Screen.others` leaves this card out) or an archetype."""
+    for k in kws:
+        who = SCREEN_NO_EXCEPT.get(k)
+        if who is None:
+            continue
+        if '"' in who or c.get("attribute") in re.findall(ATTR_RE, who) or \
+                (c.get("typeLine") or [""])[0] in re.findall(RACE_RE, who):
+            return False
+    return True
 
 
 # "This card can be treated as 2 Tributes for the Tribute Summon of a LIGHT monster." (Kaiser Sea Horse) and "If you
@@ -2891,7 +2950,7 @@ def keyword_of(sent: str) -> str | None:
         return KEYWORD_SENTENCES[sent]
     try:
         return atk_per_of(sent) or boosts_of(sent) or battle_of(sent) or double_tribute_of(sent) or \
-            in_battle_of(sent) or sp_lock_of(sent)
+            in_battle_of(sent) or sp_lock_of(sent) or screen_of(sent)
     except Unsupported:
         return None
 
@@ -3152,8 +3211,11 @@ def classify_monster(c: dict) -> tuple[list[str], tuple[str, str] | None, dict |
         for k in range(1, len(sents)):
             kws = [keyword_of(x) for x in sents[:k]]
             t = match_template(MONSTER_TRIGGER_TEMPLATES, " ".join(sents[k:])) if all(kws) else None
-            if t and t["when"].startswith(("(.battleDamage", "(.destroyed", "(.destroysByBattle")) \
-                    and "doubleAttack" not in kws and "combo" not in kws and not t.get("tribute"):
+            # "cannot target ... for attacks" (`MonsterSpec.screen`) before any trigger: Marauding Captain,
+            # Block Spider.
+            screens = all(x and x.startswith("screen := ") for x in kws)
+            if t and (screens or t["when"].startswith(("(.battleDamage", "(.destroyed", "(.destroysByBattle"))) \
+                    and "doubleAttack" not in kws and "combo" not in kws and not t.get("tribute") and screen_ok(c, kws):
                 return kws, None, dict(t, once=hard), None, None
         # "Cannot be Special Summoned." before a trigger (`MonsterSpec.noSpecial`, EFFECT_SPSUMMON_CONDITION with
         # aux.FALSE): Blackwing - Blizzard the Far North.
@@ -3190,7 +3252,7 @@ def classify_monster(c: dict) -> tuple[list[str], tuple[str, str] | None, dict |
         nosp = not proc and len(sents) > 1 and sents[0] == "Cannot be Special Summoned."
         sents = sents[1:] if nosp else sents
         kws = [keyword_of(x) for x in sents]
-        if not hard and (sents or proc) and all(kws):
+        if not hard and (sents or proc) and all(kws) and screen_ok(c, kws):
             kws = (["noSpecial"] if nosp else []) + merge_boosts(sorted(set(kws)))
             # One field each (two `battleProof` sentences would not make one `MonsterSpec`).
             names = [k.split(" := ")[0] for k in kws]
@@ -3928,9 +3990,10 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
          "效果文本的每一句都是贯穿 / 直接攻击 / 两次攻击 / 按张数上升或下降攻击力 / 给场上的怪兽加减攻击力 / "
           "不会被战斗破坏 / "
          "不受战斗伤害 / 召唤规则的特殊召唤 / 可以作为 2 只的数量解放 / 可以不用解放作召唤 / "
-         "只在伤害步骤内的攻击力变化 / 封锁陷阱卡 / 封锁特殊召唤 / 召唤成功时陷阱卡不能发动 / 攻击之后变成守备表示 / 连击的固定写法"
-         "（封锁特殊召唤的前面可以是「这张卡不能特殊召唤」），"
-         "或者整段符合一个手坑、从手卡发动的起动效果、诱发效果、起动效果、诱发即时效果的模板（也可以是贯穿 / 直接攻击加上一个诱发效果）"),
+         "只在伤害步骤内的攻击力变化 / 封锁陷阱卡 / 封锁特殊召唤 / 召唤成功时陷阱卡不能发动 / 攻击之后变成守备表示 / 连击 / "
+         "不能选择为攻击对象的固定写法（封锁特殊召唤的前面可以是「这张卡不能特殊召唤」），"
+         "或者整段符合一个手坑、从手卡发动的起动效果、诱发效果、起动效果、诱发即时效果的模板"
+         "（也可以是贯穿 / 直接攻击 / 不能选择为攻击对象加上一个诱发效果）"),
         ("额外卡组的怪兽", len(extras), sum(kinds[f"{k} Monster"] for k in EXTRA),
          "不含灵摆怪兽；第一行的素材符合一个模板（融合：卡名、系列、种族、属性、攻击力 / 守备力的上限、通常怪兽；"
          "同调：1 只调整 + 1 只（以上）调整以外的怪兽；超量：同样等级的怪兽 n 只（以上）；连接：怪兽 n 只（以上）），"

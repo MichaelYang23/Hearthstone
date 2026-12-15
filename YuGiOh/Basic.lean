@@ -1330,6 +1330,21 @@ structure Shield where
   other : Bool := false
   deriving Repr, DecidableEq
 
+/-- 「对方不能选择……作为攻击对象」（`MonsterSpec.screen`，`State.screened`）：这只怪兽表侧表示在场上时，它的控制者的
+对方宣言攻击时不能选择这些怪兽作为攻击对象（`f` 的一方不看，都是这只怪兽的控制者自己场上的怪兽）。它们还是算场上的怪兽：
+对方场上有怪兽的话，不能直接攻击的怪兽还是不能直接攻击，所有怪兽都不能被选择的话就不能攻击。
+只在宣言攻击时看：之后条件变了，攻击照样继续（ygopro 的 `EFFECT_CANNOT_SELECT_BATTLE_TARGET`、
+`EFFECT_CANNOT_BE_BATTLE_TARGET` 只在 `field::get_attack_target` 选攻击对象时看，`confirm_attack_target` 不看） -/
+inductive Screen where
+  /-- 「对方不能选择这张卡以外的满足 `f` 的怪兽作为攻击对象」。石龙（表侧表示的龙族）、魔术女武神（魔法师族）、
+  冲锋陷阵的队长、伤痕战士（战士族）、水精鳞-深渊肺鱼兵（水属性）、积木蜘蛛（昆虫族）、夜蔷薇之骑士（植物族；它自己是
+  战士族，有没有「这张卡以外的」一样）。只写「怪兽」的是 `{ faceDown := true }`（里侧表示的也算） -/
+  | others (f : MonsterFilter)
+  /-- 「自己场上有这张卡以外的满足 `f` 的怪兽存在的场合，对方不能选择这张卡作为攻击对象」。指挥骑士
+  （`{ faceDown := true }`：任何怪兽，里侧表示的也算，ygopro `Duel.GetFieldGroupCount`） -/
+  | self (f : MonsterFilter)
+  deriving Repr, DecidableEq
+
 /-- 「只在伤害步骤内」攻击力变化的场合（`BattleMod.when`，见 `State.battleMod`）。ygopro 的脚本都是这张卡自己的
 `EFFECT_UPDATE_ATTACK`，条件是 `ph==PHASE_DAMAGE or ph==PHASE_DAMAGE_CAL` 再加上下面的条件 -/
 inductive BattleWhen where
@@ -1451,6 +1466,8 @@ structure MonsterSpec where
   战斗阶段结束时表侧攻击表示的话变成表侧守备表示（`State.endBattlePhase`）。「直到下次的自己回合的结束时不能把
   表示形式变更」：攻击过的怪兽这回合本来就不能手动改变表示形式。哥布林突击部队、哥布林精英部队 -/
   defAtBattleEnd : Bool := false
+  /-- 「对方不能选择……作为攻击对象」（`Screen`，`State.screened`）。石龙、魔术女武神、冲锋陷阵的队长、指挥骑士 -/
+  screen : Option Screen := none
   deriving Repr, DecidableEq
 
 /-- 留在场上的卡（永续、装备、场地魔法，永续陷阱）的持续效果。
@@ -2032,7 +2049,7 @@ def MonsterSpec.strip (m : MonsterSpec) : MonsterSpec :=
   { m with piercing := false, directAttack := false, doubleAttack := false, combo := false, atkPer := none,
            boosts := [], battleProof := none, shields := [], noBattleDamage := false, doubleTribute := none,
            inBattle := [], noTraps := false, foeNoTrapsInBattle := false, spLock := none, spLockFoe := false,
-           sumNoTraps := false, defAfterAttack := false, defAtBattleEnd := false }
+           sumNoTraps := false, defAfterAttack := false, defAtBattleEnd := false, screen := none }
 
 /-- 这只怪兽的效果无效（禁忌的圣杯、废品同调士）：去掉持续效果（`MonsterSpec.strip`），记下原本的样子（`Monster.base`），
 发动的效果结算时不处理（`State.monNegated`）。
