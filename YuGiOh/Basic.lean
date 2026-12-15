@@ -61,6 +61,8 @@
   也留在场上，不连着怪兽；过早的埋葬送去墓地。发动新的场地魔法时，自己原来的场地魔法送去墓地；
 * 战斗：攻击表示的怪兽攻击对方怪兽或直接攻击，攻击里侧守备表示的怪兽时先把它翻开，
   按伤害计算时的攻击力和攻击力（或守备力）计算战斗伤害、破坏怪兽（`State.atkOf`：原本的数值加上持续效果的修正，破坏之剑士再加上对方场上表侧表示的和对方墓地里的龙族怪兽每只 500）；
+  「只在伤害步骤内」的攻击力变化（`MonsterSpec.inBattle`，`BattleMod`：冲刺战士「这张卡攻击的场合」、
+  蒸汽机人「被对方怪兽攻击的场合」、正义盟军 风哮怪「和光属性怪兽战斗的场合」）只在伤害步骤里算进去（`State.battleMod`）；
   攻击可以被无效；
 * **诱发效果**（`TrigAbility`）：怪兽反转时（反转召唤、攻击里侧表示的怪兽时翻开、被效果变成表侧表示）、
   通常召唤（或者反转召唤）成功时、反转召唤成功时（`TrigWhen.flipSummoned`）、特殊召唤成功时（规则上的特殊召唤召唤成功时，效果的特殊召唤结算时；
@@ -211,6 +213,10 @@
 * 光神机-樱火「结束阶段送去墓地」、迷雾恶魔「结束阶段破坏，控制者受到 1000 伤害」（不用解放召唤的场合）的部分
   也在建模的回合之外，不处理。
 * 攻击对象在连锁结算之后不在场上了，这次攻击就结束（真实游戏里会「重新选择攻击对象」）。
+* 伤害计算之后（真实游戏里还在伤害步骤里）这次战斗就结束了（`State.battle` 是 `none`），「只在伤害步骤内」的攻击力变化
+  （`MonsterSpec.inBattle`）不再算进去：伤害计算之后处理的效果都不看怪兽现在的攻击力。被攻击的里侧守备表示的怪兽
+  在伤害计算时才翻开（ygopro 在伤害计算前的时点之前就翻开），所以「和表侧表示的光属性怪兽战斗的场合」在伤害计算前的
+  时点还不算；这个时点能发动的效果也都不看攻击的怪兽的攻击力（栗子球的发动条件按翻开之后的伤害计算算）。
 * 伤害步骤里只能发动「伤害计算时」的效果和反击陷阱（真实游戏里还可以发动改变攻击力、守备力的效果）。
 * 连锁结算途中特殊召唤的怪兽不开启响应窗口（这一阶段没有响应特殊召唤的卡）。
 * 「死者苏生」特殊召唤的怪兽总是攻击表示。
@@ -1225,6 +1231,35 @@ structure Shield where
   other : Bool := false
   deriving Repr, DecidableEq
 
+/-- 「只在伤害步骤内」攻击力变化的场合（`BattleMod.when`，见 `State.battleMod`）。ygopro 的脚本都是这张卡自己的
+`EFFECT_UPDATE_ATTACK`，条件是 `ph==PHASE_DAMAGE or ph==PHASE_DAMAGE_CAL` 再加上下面的条件 -/
+inductive BattleWhen where
+  /-- 这张卡攻击的场合，直接攻击也算（`Duel.GetAttacker()==e:GetHandler()`）。冲刺战士 -/
+  | attacks
+  /-- 这张卡攻击对方怪兽的场合（再加上 `Duel.GetAttackTarget()~=nil`）。凤王兽 铠楼罗、蒸汽机人、暗黑迅猛龙 -/
+  | attacksMonster
+  /-- 这张卡直接攻击的场合（`Duel.GetAttackTarget()==nil`）。电子化明星 -/
+  | direct
+  /-- 这张卡被对方怪兽攻击的场合（`e:GetHandler()==Duel.GetAttackTarget()`）。蒸汽机人、暗黑迅猛龙（攻击力下降） -/
+  | attacked
+  /-- 这张卡和这些属性的表侧表示怪兽战斗的场合（攻击和被攻击都算；`bc:IsFaceup() and bc:IsAttribute(...)`）。
+  月之女战士、太阳之战士、正义盟军 雷剑兵 -/
+  | battlesAttr (attrs : List Attribute)
+  /-- 这张卡和通常怪兽以外的怪兽战斗的场合（`not bc:IsType(TYPE_NORMAL)`，里侧表示的也看；衍生物是通常怪兽）。人狮兽 -/
+  | battlesNonNormal
+  /-- 这张卡和额外怪兽区的怪兽战斗的场合（`bc:GetSequence()>=5`）。复王龙EX -/
+  | battlesEmz
+  deriving Repr, DecidableEq
+
+/-- 怪兽自己的「只在伤害步骤内」的攻击力变化（`MonsterSpec.inBattle`）：`when` 的场合攻击力上升 `atkUp`、
+下降 `atkDown`，守备力上升 `defUp`（复王龙EX「攻击力·守备力上升 800」） -/
+structure BattleMod where
+  when : BattleWhen
+  atkUp : Nat := 0
+  atkDown : Nat := 0
+  defUp : Nat := 0
+  deriving Repr, DecidableEq
+
 /-- 怪兽卡的数值和能力 -/
 structure MonsterSpec where
   /-- 等级 -/
@@ -1287,6 +1322,8 @@ structure MonsterSpec where
   不解放就能通常召唤这张卡（只是召唤，不能盖放）。电子鲨（自己场上有表侧表示的水属性怪兽）、
   强力侵略者（对方场上有 2 只以上怪兽）、光神机-樱火（没有条件；「结束阶段送去墓地」在建模的回合之外） -/
   freeSummon : Option ProcCond := none
+  /-- 「只在伤害步骤内」的攻击力变化（`BattleMod`，`State.battleMod`）。冲刺战士、蒸汽机人（两个）、正义盟军 风哮怪 -/
+  inBattle : List BattleMod := []
   deriving Repr, DecidableEq
 
 /-- 留在场上的卡（永续、装备、场地魔法，永续陷阱）的持续效果。
@@ -1827,12 +1864,13 @@ def Monster.toCard (m : Monster) : Card := { name := m.name, kind := .monster m.
 
 /-- 去掉持续效果的样子（效果被无效的怪兽在场上时）：等级、攻击力、守备力、种族、属性、卡的种类（通常怪兽、调整、
 额外卡组的怪兽、灵摆刻度）这些不是效果的留着；贯穿、直接攻击、攻击两次、攻击力上升的效果、怪兽的持续效果、
-不会被战斗破坏、可以作为 2 只的数量解放都没有了。发动的效果（起动效果、诱发即时效果、诱发效果）留着：ygopro 里效果无效的怪兽照样能发动
+不会被战斗破坏、可以作为 2 只的数量解放、「只在伤害步骤内」的攻击力变化都没有了。发动的效果（起动效果、诱发即时效果、诱发效果）留着：ygopro 里效果无效的怪兽照样能发动
 （`effect::is_activateable` 不看 `STATUS_DISABLED`），只是不处理效果（`Link.negated`、`State.monNegated`）；
 「这张卡不能特殊召唤」、仪式怪兽、召唤规则的特殊召唤、可以不用解放作召唤、手坑这些只在场上以外用的也留着 -/
 def MonsterSpec.strip (m : MonsterSpec) : MonsterSpec :=
   { m with piercing := false, directAttack := false, doubleAttack := false, atkPer := none, boosts := [],
-           battleProof := none, shields := [], noBattleDamage := false, doubleTribute := none }
+           battleProof := none, shields := [], noBattleDamage := false, doubleTribute := none,
+           inBattle := [] }
 
 /-- 这只怪兽的效果无效（禁忌的圣杯、废品同调士）：去掉持续效果（`MonsterSpec.strip`），记下原本的样子（`Monster.base`），
 发动的效果结算时不处理（`State.monNegated`）。

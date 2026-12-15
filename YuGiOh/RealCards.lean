@@ -10,7 +10,7 @@ import YuGiOh.Basic
 
 * 通常怪兽（灵摆怪兽只收录没有灵摆效果的）：691 张；
 * 没有效果的仪式怪兽（`MonsterSpec.ritual`；效果文本只是「可以用……仪式召唤」这样的提示）：15 张；
-* 效果只有贯穿、直接攻击、两次攻击、按张数上升攻击力（`StatPer`，破坏之剑士、机械王）、给场上的怪兽加减攻击力（`Boost`，总剑司令 加特姆士、超级流星）、不会被战斗破坏（`BattleProof`，翻弄敌人的精灵剑士、旋翼机人；`Shield`，亚马逊女王）、这张卡进行的战斗中不受战斗伤害（重型战士）、召唤规则的特殊召唤（`Proc`，电子龙、诡术师）、可以作为 2 只的数量解放（帝王海马）、可以不用解放作召唤（电子鲨）这几种能力的效果怪兽：97 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
+* 效果只有贯穿、直接攻击、两次攻击、按张数上升攻击力（`StatPer`，破坏之剑士、机械王）、给场上的怪兽加减攻击力（`Boost`，总剑司令 加特姆士、超级流星）、不会被战斗破坏（`BattleProof`，翻弄敌人的精灵剑士、旋翼机人；`Shield`，亚马逊女王）、这张卡进行的战斗中不受战斗伤害（重型战士）、召唤规则的特殊召唤（`Proc`，电子龙、诡术师）、可以作为 2 只的数量解放（帝王海马）、可以不用解放作召唤（电子鲨）这几种能力的效果怪兽：108 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
 * 手坑（效果是从手卡丢弃发动的一个诱发即时效果）：3 张；
 * 效果是一个从手卡发动的起动效果（把这张卡从手卡丢弃或者送去墓地，在自己的主要阶段发动；`Trigger.main`）的效果怪兽：9 张（守墓的司令官、电虫……）；
 * 效果是一个诱发效果（`TrigAbility`）的效果怪兽：157 张（反转效果、召唤成功时、反转召唤成功时、被战斗破坏时、从场上送去墓地时、战斗破坏对方怪兽时、被丢弃去墓地时、伤害步骤开始时）；
@@ -4463,6 +4463,22 @@ You can discard this card to the GY; add 1 "A Legendary Ocean" from your Deck to
 def warriorOfAtlantis : Card :=
   { name := "亚特兰蒂斯的战士", kind := .monster { level := 4, atk := 1900, dfn := 1200, race := .aqua, attr := .water, handTrap := some (.main, (.search { name := some "传说之都 亚特兰蒂斯", sort := .spell none } false false)) }, series := ["Field Searcher"] }
 
+/-- 正义盟军 雷剑兵（Ally of Justice Garadholg）· 暗属性 · 机械族 · 4 星 · 攻 1600 / 守 400 · 效果怪兽 · 密码 25771826 · 这张卡和光属性的表侧表示怪兽战斗的场合，伤害步骤内攻击力上升 200
+
+这张卡和光属性怪兽进行战斗的场合，伤害步骤内这张卡的攻击力上升200。
+
+If this card battles a LIGHT monster, it gains 200 ATK during the Damage Step only. -/
+def allyOfJusticeGaradholg : Card :=
+  { name := "正义盟军 雷剑兵", kind := .monster { level := 4, atk := 1600, dfn := 400, race := .machine, attr := .dark, inBattle := [{ when := (.battlesAttr [.light]), atkUp := 200 }] }, series := ["Ally of Justice"] }
+
+/-- 正义盟军 风哮怪（Ally of Justice Rudra）· 暗属性 · 机械族 · 5 星 · 攻 1900 / 守 1200 · 效果怪兽 · 密码 52265835 · 这张卡和光属性的表侧表示怪兽战斗的场合，伤害步骤内攻击力上升 700
+
+这张卡和光属性怪兽进行战斗的场合，伤害步骤内这张卡的攻击力上升700。
+
+If this card battles a LIGHT monster, it gains 700 ATK during the Damage Step only. -/
+def allyOfJusticeRudra : Card :=
+  { name := "正义盟军 风哮怪", kind := .monster { level := 5, atk := 1900, dfn := 1200, race := .machine, attr := .dark, inBattle := [{ when := (.battlesAttr [.light]), atkUp := 700 }] }, series := ["Ally of Justice"] }
+
 /-- 亚马逊格斗战士（Amazoness Fighter）· 地属性 · 战士族 · 4 星 · 攻 1500 / 守 1300 · 效果怪兽 · 密码 55821894 · 这张卡进行的战斗中自己不受战斗伤害
 
 这张卡进行战斗时，这张卡的控制者所受的战斗伤害为零。
@@ -4519,6 +4535,14 @@ def beelzeFrog : Card :=
 If this card attacks a Defense Position monster, inflict piercing battle damage to your opponent. -/
 def bitelon : Card :=
   { name := "咬噬龙", kind := .monster { level := 6, atk := 2400, dfn := 1000, race := .reptile, attr := .water, piercing := true } }
+
+/-- 暗黑迅猛龙（Black Veloci）· 地属性 · 恐龙族 · 4 星 · 攻 1800 / 守 300 · 效果怪兽 · 密码 52319752 · 这张卡被对方怪兽攻击的场合，伤害步骤内攻击力下降 400；这张卡攻击对方怪兽的场合，伤害步骤内攻击力上升 400
+
+这张卡向对方怪兽攻击的场合，伤害步骤内攻击力上升400。这张卡被对方怪兽攻击的场合，伤害步骤内攻击力下降400。
+
+If this card attacks an opponent's monster, this card gains 400 ATK during the Damage Step only. If this card is attacked by an opponent's monster, this card loses 400 ATK during the Damage Step only. -/
+def blackVeloci : Card :=
+  { name := "暗黑迅猛龙", kind := .monster { level := 4, atk := 1800, dfn := 300, race := .dinosaur, attr := .earth, inBattle := [{ when := .attacked, atkDown := 400 }, { when := .attacksMonster, atkUp := 400 }] }, series := ["Black"] }
 
 /-- 黑羽-黑枪之布拉斯特（Blackwing - Bora the Spear）· 暗属性 · 鸟兽族 · 4 星 · 攻 1700 / 守 800 · 效果怪兽 · 密码 49003716 · 贯穿、召唤规则的特殊召唤（自己场上有表侧表示的 `{ series := some "Blackwing", except := ["黑羽-黑枪之布拉斯特"] }` 怪兽）
 
@@ -4618,6 +4642,14 @@ The first time this card would be destroyed by battle each turn, it is not destr
 def darkResonator : Card :=
   { name := "暗黑共鸣者", kind := .monster { level := 3, atk := 1300, dfn := 300, race := .fiend, attr := .dark, battleProof := some { times := some 1 }, tuner := true }, series := ["Resonator"] }
 
+/-- 冲刺战士（Dash Warrior）· 风属性 · 战士族 · 3 星 · 攻 600 / 守 1200 · 效果怪兽 · 密码 34257001 · 这张卡攻击的场合，伤害步骤内攻击力上升 1200
+
+这张卡攻击的场合，伤害步骤内这张卡的攻击力上升1200。
+
+If this card attacks, it gains 1200 ATK during the Damage Step only. -/
+def dashWarrior : Card :=
+  { name := "冲刺战士", kind := .monster { level := 3, atk := 600, dfn := 1200, race := .warrior, attr := .wind, inBattle := [{ when := .attacks, atkUp := 1200 }] }, series := ["Warrior"] }
+
 /-- 双价体（Double Coston）· 暗属性 · 不死族 · 4 星 · 攻 1700 / 守 1650 · 效果怪兽 · 密码 44436472 · 上级召唤 `{ attrs := [.dark] }` 怪兽的场合，这张卡可以作为 2 只的数量解放
 
 ①：暗属性怪兽上级召唤的场合，这张卡可以作为2只的数量解放。
@@ -4665,6 +4697,14 @@ def elementalHEROBladedge : Card :=
 This card gains 200 ATK for each "Elemental HERO" monster you control. -/
 def elementalHEROHeat : Card :=
   { name := "元素英雄 炽热侠", kind := .monster { level := 4, atk := 1600, dfn := 1200, race := .pyro, attr := .fire, atkPer := some { f := { series := some "Elemental HERO" }, n := 200, myField := true } }, series := ["Elemental HERO", "HERO"] }
+
+/-- 电子化明星（Etoile Cyber）· 地属性 · 战士族 · 4 星 · 攻 1200 / 守 1600 · 效果怪兽 · 密码 11460577 · 这张卡直接攻击的场合，伤害步骤内攻击力上升 500
+
+①：这张卡直接攻击的伤害步骤内，攻击力上升500。
+
+If this card attacks directly, it gains 500 ATK during the Damage Step only. -/
+def etoileCyber : Card :=
+  { name := "电子化明星", kind := .monster { level := 4, atk := 1200, dfn := 1600, race := .warrior, attr := .earth, inBattle := [{ when := .direct, atkUp := 500 }] }, series := ["Cyber", "Cyber Girl"] }
 
 /-- 入魔曼德拉草（Evilswarm Mandragora）· 暗属性 · 植物族 · 4 星 · 攻 1550 / 守 1450 · 效果怪兽 · 密码 8814959 · 召唤规则的特殊召唤（对方场上的怪兽比自己多）
 
@@ -4842,6 +4882,14 @@ This monster may attack your opponent's Life Points directly. -/
 def leghul : Card :=
   { name := "百足虫", kind := .monster { level := 1, atk := 300, dfn := 350, race := .insect, attr := .earth, directAttack := true } }
 
+/-- 人狮兽（Leotaur）· 地属性 · 兽战士族 · 4 星 · 攻 1500 / 守 1600 · 效果怪兽 · 密码 98225108 · 这张卡和通常怪兽以外的怪兽战斗的场合，伤害步骤内攻击力上升 500
+
+①：这张卡和通常怪兽以外的怪兽进行战斗的伤害步骤内，这张卡的攻击力上升500。
+
+If this card battles a non-Normal Monster, this card gains 500 ATK during the Damage Step only. -/
+def leotaur : Card :=
+  { name := "人狮兽", kind := .monster { level := 4, atk := 1500, dfn := 1600, race := .beastWarrior, attr := .earth, inBattle := [{ when := .battlesNonNormal, atkUp := 500 }] } }
+
 /-- 圣构体（Light Effigy）· 光属性 · 天使族 · 4 星 · 攻 1500 / 守 0 · 效果怪兽 · 密码 54766667 · 上级召唤 `{ attrs := [.light], normal := true }` 怪兽的场合，这张卡可以作为 2 只的数量解放
 
 光属性的通常怪兽祭品召唤的场合，这1只怪兽可以作为2只的数量的祭品。
@@ -4857,6 +4905,14 @@ def lightEffigy : Card :=
 All FIRE monsters on the field gain 500 ATK. All WATER monsters on the field lose 400 ATK. -/
 def littleChimera : Card :=
   { name := "小奇美拉", kind := .monster { level := 2, atk := 600, dfn := 550, race := .beast, attr := .fire, boosts := [{ f := { attrs := [.fire] }, atkUp := 500 }, { f := { attrs := [.water] }, atkDown := 400 }] }, series := ["Attribute Booster", "Recolored counterpart"] }
+
+/-- 太阳之战士（Luminous Soldier）· 光属性 · 战士族 · 5 星 · 攻 2100 / 守 1400 · 效果怪兽 · 密码 57482479 · 这张卡和暗属性的表侧表示怪兽战斗的场合，伤害步骤内攻击力上升 500
+
+和暗属性的怪兽战斗的场合，伤害计算阶段这张卡的攻击力上升500。
+
+If this card battles a DARK monster, increase the ATK of this card by 500 points during the Damage Step only. -/
+def luminousSoldier : Card :=
+  { name := "太阳之战士", kind := .monster { level := 5, atk := 2100, dfn := 1400, race := .warrior, attr := .light, inBattle := [{ when := (.battlesAttr [.dark]), atkUp := 500 }] } }
 
 /-- 机械王（Machine King）· 地属性 · 机械族 · 6 星 · 攻 2200 / 守 2000 · 效果怪兽 · 密码 46700124 · 场上每有 1 只 `{ races := [.machine] }` 怪兽攻击力上升 100
 
@@ -4979,6 +5035,14 @@ If you control a Level 8 monster, you can Normal Summon this card without Tribut
 def parsecTheInterstellarDragon : Card :=
   { name := "星间龙 秒差龙", kind := .monster { level := 8, atk := 800, dfn := 800, race := .dragon, attr := .light, freeSummon := some (.control { minLevel := 8, maxLevel := 8 } 1 false) } }
 
+/-- 月之女战士（Penumbral Soldier Lady）· 暗属性 · 战士族 · 6 星 · 攻 2100 / 守 1400 · 效果怪兽 · 密码 64751286 · 这张卡和光属性的表侧表示怪兽战斗的场合，伤害步骤内攻击力上升 1000
+
+与光属性怪兽战斗的场合，在伤害步骤内这张卡攻击力上升1000。
+
+If this card battles a LIGHT monster, this card gains 1000 ATK during the Damage Step only. -/
+def penumbralSoldierLady : Card :=
+  { name := "月之女战士", kind := .monster { level := 6, atk := 2100, dfn := 1400, race := .warrior, attr := .dark, inBattle := [{ when := (.battlesAttr [.light]), atkUp := 1000 }] } }
+
 /-- 完美机械王（Perfect Machine King）· 地属性 · 机械族 · 8 星 · 攻 2700 / 守 1500 · 效果怪兽 · 密码 18891691 · 场上每有 1 只 `{ races := [.machine] }` 怪兽（这张卡以外）攻击力上升 500
 
 场上存在的这张卡以外的机械族怪兽每有1只，这张卡的攻击力上升500。
@@ -5003,6 +5067,14 @@ def performapalRevueDancer : Card :=
 If this card attacks a Defense Position monster, inflict piercing battle damage. -/
 def phantomBeastWildHorn : Card :=
   { name := "幻兽 野角驼鹿", kind := .monster { level := 4, atk := 1700, dfn := 0, race := .beastWarrior, attr := .earth, piercing := true }, series := ["Phantom Beast"] }
+
+/-- 凤王兽 铠楼罗（Phoenix Beast Gairuda）· 风属性 · 鸟兽族 · 6 星 · 攻 2500 / 守 1200 · 效果怪兽 · 密码 43791861 · 这张卡攻击对方怪兽的场合，伤害步骤内攻击力上升 300
+
+这张卡向对方怪兽攻击的场合，伤害步骤内攻击力上升300。
+
+If this card attacks an opponent's monster, this card gains 300 ATK during the Damage Step only. -/
+def phoenixBeastGairuda : Card :=
+  { name := "凤王兽 铠楼罗", kind := .monster { level := 6, atk := 2500, dfn := 1200, race := .wingedBeast, attr := .wind, inBattle := [{ when := .attacksMonster, atkUp := 300 }] }, series := ["Sparrow Family"] }
 
 /-- 冰结界的修验者（Pilgrim of the Ice Barrier）· 水属性 · 战士族 · 4 星 · 攻 1500 / 守 1000 · 效果怪兽 · 密码 20700531 · 和攻击力 1900 以上的怪兽战斗时不会被战斗破坏
 
@@ -5043,6 +5115,14 @@ def rageOfTheDeepSea : Card :=
 This monster may attack your opponent's Life Points directly. -/
 def rainbowFlower : Card :=
   { name := "彩虹花", kind := .monster { level := 2, atk := 400, dfn := 500, race := .plant, attr := .earth, directAttack := true } }
+
+/-- 复王龙EX（Re: EX）· 光属性 · 恐龙族 · 4 星 · 攻 1900 / 守 1200 · 效果怪兽 · 密码 18000338 · 这张卡和额外怪兽区的怪兽战斗的场合，伤害步骤内攻击力·守备力上升 800
+
+①：这张卡和额外怪兽区域的怪兽进行战斗的场合，只在伤害步骤内这张卡的攻击力·守备力上升800。
+
+If this card battles a monster in the Extra Monster Zone, it gains 800 ATK and DEF during the Damage Step only. -/
+def reEX : Card :=
+  { name := "复王龙EX", kind := .monster { level := 4, atk := 1900, dfn := 1200, race := .dinosaur, attr := .light, inBattle := [{ when := .battlesEmz, atkUp := 800, defUp := 800 }] } }
 
 /-- 再生僵尸（Reborn Zombie）· 暗属性 · 不死族 · 4 星 · 攻 1000 / 守 1600 · 效果怪兽 · 密码 23421244 · 自己没有手卡、这张卡攻击表示时不会被战斗破坏
 
@@ -5131,6 +5211,14 @@ def spearfishSoldier : Card :=
 All Fish, Sea Serpent, and Aqua-Type monsters you control gain 400 ATK. -/
 def spinedGillman : Card :=
   { name := "刺鱼人", kind := .monster { level := 3, atk := 1300, dfn := 0, race := .seaSerpent, attr := .water, boosts := [{ f := { races := [.fish, .seaSerpent, .aqua], side := some .mine }, atkUp := 400 }] } }
+
+/-- 蒸汽机人（Steamroid）· 地属性 · 机械族 · 4 星 · 攻 1800 / 守 1800 · 效果怪兽 · 密码 44729197 · 这张卡被对方怪兽攻击的场合，伤害步骤内攻击力下降 500；这张卡攻击对方怪兽的场合，伤害步骤内攻击力上升 500
+
+①：这张卡向对方怪兽攻击的伤害步骤内，攻击力上升500。这张卡被对方怪兽攻击的伤害步骤内，攻击力下降500。
+
+If this card attacks an opponent's monster, this card gains 500 ATK during the Damage Step only. If this card is attacked by an opponent's monster, this card loses 500 ATK during the Damage Step only. -/
+def steamroid : Card :=
+  { name := "蒸汽机人", kind := .monster { level := 4, atk := 1800, dfn := 1800, race := .machine, attr := .earth, inBattle := [{ when := .attacked, atkDown := 500 }, { when := .attacksMonster, atkUp := 500 }] }, series := ["roid"] }
 
 /-- 侵入魔鬼万能态（Steelswarm Genome）· 暗属性 · 恶魔族 · 2 星 · 攻 1000 / 守 0 · 效果怪兽 · 密码 62729173 · 上级召唤 `{ series := some "Steelswarm" }` 怪兽的场合，这张卡可以作为 2 只的数量解放
 
@@ -9197,6 +9285,8 @@ def monsters : List Card := [
   puppetPlant,
   swiftScarecrow,
   warriorOfAtlantis,
+  allyOfJusticeGaradholg,
+  allyOfJusticeRudra,
   amazonessFighter,
   amazonessPaladin,
   amazonessQueen,
@@ -9204,6 +9294,7 @@ def monsters : List Card := [
   backupSecretary,
   beelzeFrog,
   bitelon,
+  blackVeloci,
   blackwingBoraTheSpear,
   bujingiWolf,
   busterBlader,
@@ -9216,12 +9307,14 @@ def monsters : List Card := [
   darkDriceratops,
   darkEffigy,
   darkResonator,
+  dashWarrior,
   doubleCoston,
   earthArmorNinja,
   earthEffigy,
   elderOfTheSixSamurai,
   elementalHEROBladedge,
   elementalHEROHeat,
+  etoileCyber,
   evilswarmMandragora,
   flameRuler,
   fortressWarrior,
@@ -9244,8 +9337,10 @@ def monsters : List Card := [
   lancerDragonute,
   lancerLindwurm,
   leghul,
+  leotaur,
   lightEffigy,
   littleChimera,
+  luminousSoldier,
   machineKing,
   machineKingPrototype,
   madSwordBeast,
@@ -9261,14 +9356,17 @@ def monsters : List Card := [
   obnoxiousCelticGuard,
   ooguchi,
   parsecTheInterstellarDragon,
+  penumbralSoldierLady,
   perfectMachineKing,
   performapalRevueDancer,
   phantomBeastWildHorn,
+  phoenixBeastGairuda,
   pilgrimOfTheIceBarrier,
   powerInvader,
   queensDouble,
   rageOfTheDeepSea,
   rainbowFlower,
+  reEX,
   rebornZombie,
   roseWitch,
   saberBeetle,
@@ -9280,6 +9378,7 @@ def monsters : List Card := [
   sonicChick,
   spearfishSoldier,
   spinedGillman,
+  steamroid,
   steelswarmGenome,
   submarineFrog,
   swiftGaiaTheFierceKnight,

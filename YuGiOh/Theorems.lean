@@ -203,7 +203,7 @@ import YuGiOh.TurnBound
   成金哥布林的对手只在自己抽到卡时回复基本分（`State.resolve_draws`）；手札抹杀、变形壶让双方的手卡全部送去墓地，
   再抽那么多张（`State.resolve_handReset`）。这些效果都不会让预算增加（`Effect.draw_family_safe`）。
 * **战斗伤害**（攻击力、守备力是伤害计算时的数值 `State.atkOf`、`State.defOf`，包括装备卡、场地魔法的修正，
-  按张数上升的攻击力和怪兽的持续效果（见下一条）；
+  按张数上升的攻击力、怪兽的持续效果和只在伤害步骤内的变化（见下一条）；
   攻击的怪兽的攻击力是 `State.battleAtk`，通常就是 `State.atkOf`：`State.battleAtk_eq`）：
   攻击表示之间，攻击力高的一方破坏对方并造成差值的伤害（`State.fight_attack`），低的话自己的怪兽被破坏、
   自己受到差值的伤害（`State.fight_attack_lose`）；
@@ -214,7 +214,12 @@ import YuGiOh.TurnBound
   按张数上升的数值（`State.atkOf_atkPer`：破坏之剑士数对方场上表侧表示的和墓地里的卡 `State.perCount_opp`；
   完美机械王、机械王-原型不数自己 `State.perCount_other`；朱罗纪原角龙也数里侧表示的 `State.perCount_faceDown`；
   深海之怒、机械王-原型的守备力也上升 `State.defPerBonus_eq`），魔法陷阱卡和怪兽的持续效果的上升，
-  再减去下降的数值（弱体化之假面、超级流星；最低为 0）。怪兽的持续效果（总剑司令 加特姆士、超级流星）只在这只怪兽
+  再减去下降的数值（弱体化之假面、超级流星；最低为 0）。「只在伤害步骤内」的变化（`State.battleMod`）只算进行中的
+  战斗里的两只怪兽：宣言攻击时、没有战斗时、不在这次战斗里的怪兽都没有（`State.battleMod_declared`、
+  `State.battleMod_noBattle`、`State.battleMod_bystander`）；冲刺战士攻击时上升（`State.battleMod_attacks`），
+  电子化明星只在直接攻击时（`State.battleMod_direct`），蒸汽机人被攻击时下降（`State.battleMod_attacked`），
+  月之女战士、正义盟军 风哮怪看战斗的对方怪兽是不是表侧表示的那些属性（`State.battleMod_attr`、
+  `State.battleMod_attr_attacked`）。怪兽的持续效果（总剑司令 加特姆士、超级流星）只在这只怪兽
   表侧表示时适用（`Monster.boostMods_faceDown`）；改变、翻开一只没有这种效果的怪兽不改变它们
   （`State.boost_updateMonster_nil`、`State.boost_flipTo`）。弱体化之假面只能在战斗中以攻击的怪兽为对象
   （`State.refFor_pump_noBattle`）；结算时对象已经变成里侧表示的话不变化（`State.resolve_pump_faceDown`）。
@@ -4273,13 +4278,24 @@ theorem State.resolve_zeroAttacker (s : State) (who : Side) (b : Attack) (a : Mo
       { s with battle := some { b with zeroAtk := some (s.atkOf .mine a) } } := by
   simp [State.resolve, hb, ha]
 
+/-- 记下桑迦的效果结算时的攻击力不改变「只在伤害步骤内」的变化（它只看攻击的怪兽、攻击对象和这是哪一步） -/
+theorem State.battleMod_zeroAtk (s : State) (b : Attack) (z : Option Nat) (hb : s.battle = some b) (side : Side)
+    (m : Monster) :
+    ({ s with battle := some { b with zeroAtk := z } } : State).battleMod side m = s.battleMod side m := by
+  simp only [State.battleMod, hb]
+
+theorem State.atkOf_zeroAtk (s : State) (b : Attack) (z : Option Nat) (hb : s.battle = some b) (side : Side)
+    (m : Monster) : ({ s with battle := some { b with zeroAtk := z } } : State).atkOf side m = s.atkOf side m := by
+  simp only [State.atkOf, State.battleMod_zeroAtk s b z hb]
+  rfl
+
 /-- 结算之后，这次伤害计算时攻击的怪兽的攻击力是 0 -/
 theorem State.battleAtk_zero (s : State) (who : Side) (b : Attack) (a : Monster) (hb : s.battle = some b)
     (ha : s.me.monster? b.attacker = some a) :
     (s.resolve who .zeroAttacker (some (.monster b.attacker))).battleAtk
       { b with zeroAtk := some (s.atkOf .mine a) } a = 0 := by
   rw [State.resolve_zeroAttacker s who b a hb ha]
-  exact Nat.sub_self _
+  simp [State.battleAtk, State.atkOf_zeroAtk s b _ hb]
 
 /-- 之后再有攻击力的修正的话照样加减：伤害计算时的攻击力是那时的攻击力减去桑迦的效果结算时的攻击力
 （真实的规则：先变成 0，之后的修正加在 0 上面） -/
@@ -5738,7 +5754,8 @@ theorem State.defPerBonus_none (s : State) (side : Side) (m : Monster) (hm : m.s
 theorem State.atkOf_atkPer (s : State) (side : Side) (m : Monster) {p : StatPer}
     (h : m.spec.atkPer = some p) (hf : m.faceUp = true) :
     s.atkOf side m = m.spec.atk + m.atkBonus + p.n * s.perCount side m p + (s.mods side m).atkUp +
-      (s.boost side m).atkUp - ((s.mods side m).atkDown + (s.boost side m).atkDown + m.atkLoss) := by
+      (s.boost side m).atkUp + (s.battleMod side m).atkUp -
+        ((s.mods side m).atkDown + (s.boost side m).atkDown + (s.battleMod side m).atkDown + m.atkLoss) := by
   simp only [State.atkOf, State.atkPerBonus, h, hf, ↓reduceIte]
 
 /-- **破坏之剑士**：数对方场上表侧表示的和对方墓地里的满足条件的卡 -/
@@ -5760,19 +5777,25 @@ theorem State.defPerBonus_eq (s : State) (side : Side) (m : Monster) {p : StatPe
     s.defPerBonus side m = s.atkPerBonus side m := by
   simp [State.defPerBonus, State.atkPerBonus, h, hf, hd]
 
-/-- 改变一只怪兽：攻击力不变（破坏之剑士这样按场上的怪兽上升攻击力的怪兽，
+/-- 没有「只在伤害步骤内」的攻击力变化的怪兽（`MonsterSpec.inBattle = []`），这个修正是 0 -/
+theorem State.battleMod_nil (s : State) (side : Side) (m : Monster) (h : m.spec.inBattle = []) :
+    s.battleMod side m = {} := by
+  unfold State.battleMod
+  split <;> simp [h]
+
+/-- 改变一只怪兽：攻击力不变（破坏之剑士这样按场上的怪兽上升攻击力的怪兽，冲刺战士这样「只在伤害步骤内」变化的怪兽，
 和改变的是加特姆士、超级流星这样给别的怪兽加减攻击力的怪兽的情况除外） -/
 theorem State.atkOf_updateMonster (s : State) (side : Side) (id : Nat) (f : Monster → Monster)
-    (who : Side) (m : Monster) (hm : m.spec.atkPer = none)
+    (who : Side) (m : Monster) (hm : m.spec.atkPer = none) (hi : m.spec.inBattle = [])
     (hb : ∀ c ∈ (s.player side).monsters, c.id = id → c.spec.boosts = [] ∧ (f c).spec.boosts = []) :
     (s.updateMonster side id f).atkOf who m = s.atkOf who m := by
   simp only [State.atkOf, State.mods_updateMonster, State.boost_updateMonster_nil _ _ _ _ _ _ hb,
-    State.atkPerBonus_none _ _ _ hm]
+    State.atkPerBonus_none _ _ _ hm, State.battleMod_nil _ _ _ hi]
 
 theorem State.defOf_updateMonster (s : State) (side : Side) (id : Nat) (f : Monster → Monster)
-    (who : Side) (m : Monster) (hm : m.spec.atkPer = none) :
+    (who : Side) (m : Monster) (hm : m.spec.atkPer = none) (hi : m.spec.inBattle = []) :
     (s.updateMonster side id f).defOf who m = s.defOf who m := by
-  simp only [State.defOf, State.mods_updateMonster, State.defPerBonus_none _ _ _ hm]
+  simp only [State.defOf, State.mods_updateMonster, State.defPerBonus_none _ _ _ hm, State.battleMod_nil _ _ _ hi]
 
 theorem State.piercingOf_updateMonster (s : State) (side : Side) (id : Nat) (f : Monster → Monster)
     (who : Side) (m : Monster) : (s.updateMonster side id f).piercingOf who m = s.piercingOf who m := by
@@ -5819,20 +5842,23 @@ theorem State.boost_flipTo (s : State) (side : Side) (id : Nat) (pos : Position)
     (fun _ => h)
 
 /-- 翻开怪兽：攻击力不变（破坏之剑士这样按场上的怪兽上升攻击力的怪兽除外：翻开的是龙族怪兽的话，它的攻击力上升；
-翻开的是超级流星的话，光属性的怪兽的攻击力上升） -/
+翻开的是超级流星的话，光属性的怪兽的攻击力上升；月之女战士这样和光属性的怪兽战斗时上升的怪兽也除外） -/
 theorem State.atkOf_flipTo (s : State) (side : Side) (id : Nat) (pos : Position) (who : Side) (m : Monster)
-    (hm : m.spec.atkPer = none) (hb : ∀ c ∈ (s.player side).monsters, c.id = id → c.spec.boosts = []) :
+    (hm : m.spec.atkPer = none) (hi : m.spec.inBattle = [])
+    (hb : ∀ c ∈ (s.player side).monsters, c.id = id → c.spec.boosts = []) :
     (s.flipTo side id pos).atkOf who m = s.atkOf who m := by
-  simp only [State.atkOf, State.mods_flipTo, State.boost_flipTo _ _ _ _ _ _ hb, State.atkPerBonus_none _ _ _ hm]
+  simp only [State.atkOf, State.mods_flipTo, State.boost_flipTo _ _ _ _ _ _ hb, State.atkPerBonus_none _ _ _ hm,
+    State.battleMod_nil _ _ _ hi]
 
 theorem State.defOf_flipTo (s : State) (side : Side) (id : Nat) (pos : Position) (who : Side) (m : Monster)
-    (hm : m.spec.atkPer = none) : (s.flipTo side id pos).defOf who m = s.defOf who m := by
-  simp only [State.defOf, State.mods_flipTo, State.defPerBonus_none _ _ _ hm]
+    (hm : m.spec.atkPer = none) (hi : m.spec.inBattle = []) : (s.flipTo side id pos).defOf who m = s.defOf who m := by
+  simp only [State.defOf, State.mods_flipTo, State.defPerBonus_none _ _ _ hm, State.battleMod_nil _ _ _ hi]
 
 theorem State.battleAtk_flipTo (s : State) (side : Side) (id : Nat) (pos : Position) (b : Attack) (a : Monster)
-    (ha : a.spec.atkPer = none) (hb : ∀ c ∈ (s.player side).monsters, c.id = id → c.spec.boosts = []) :
+    (ha : a.spec.atkPer = none) (hi : a.spec.inBattle = [])
+    (hb : ∀ c ∈ (s.player side).monsters, c.id = id → c.spec.boosts = []) :
     (s.flipTo side id pos).battleAtk b a = s.battleAtk b a := by
-  simp only [State.battleAtk, State.atkOf_flipTo _ _ _ _ _ _ ha hb]
+  simp only [State.battleAtk, State.atkOf_flipTo _ _ _ _ _ _ ha hi hb]
 
 theorem State.piercingOf_flipTo (s : State) (side : Side) (id : Nat) (pos : Position) (who : Side)
     (m : Monster) : (s.flipTo side id pos).piercingOf who m = s.piercingOf who m := by
@@ -6006,18 +6032,19 @@ theorem State.fight_defense_no_damage (s : State) (b : Attack) (a d : Monster) (
 
 /-- **贯穿**：攻击力超过守备力的部分作为战斗伤害。守备力是里侧的怪兽翻开之后的数值。
 （攻击的怪兽是破坏之剑士这样按场上的怪兽上升攻击力的怪兽的话，翻开的怪兽也算进去，所以这里不算它；
-被攻击的怪兽是机械王-原型这样的怪兽，或者是超级流星这样翻开之后改变别的怪兽的攻击力的怪兽的话，也不算） -/
+被攻击的怪兽是机械王-原型这样的怪兽，或者是超级流星这样翻开之后改变别的怪兽的攻击力的怪兽的话，也不算；
+有「只在伤害步骤内」的变化的怪兽也不算） -/
 theorem State.fight_piercing (s : State) (b : Attack) (a d : Monster) (hpos : d.pos ≠ .attack)
     (hp : s.piercingOf .mine a = true) (hlt : s.defOf .opp { d with pos := .defense } < s.battleAtk b a)
     (hb : b.noDamage = false) (hn : s.opp.noBattleDamage = false) (ha : a.spec.atkPer = none)
     (hd' : d.spec.atkPer = none) (hc : ∀ c ∈ s.opp.monsters, c.id = d.id → c.spec.boosts = [])
-    (hdn : d.spec.noBattleDamage = false) :
+    (hdn : d.spec.noBattleDamage = false) (hai : a.spec.inBattle = []) (hdi : d.spec.inBattle = []) :
     (s.fight b a d).opp.lp = s.opp.lp - (s.battleAtk b a - s.defOf .opp { d with pos := .defense }) := by
   cases hd : d.pos with
   | attack => exact absurd hd hpos
   | _ =>
-    simp [State.fight, hd, hlt, hp, State.battleAtk_flipTo s .opp d.id .defense b a ha hc,
-      State.defOf_flipTo s .opp d.id .defense .opp { d with pos := .defense } hd',
+    simp [State.fight, hd, hlt, hp, State.battleAtk_flipTo s .opp d.id .defense b a ha hai hc,
+      State.defOf_flipTo s .opp d.id .defense .opp { d with pos := .defense } hd' hdi,
       State.piercingOf_flipTo, State.hurtBy_opp_lp', State.hurt_opp_lp, State.battleDestroy_opp, State.flipTo_opp,
       Monster.battleDamage, hb, hn, hdn]
 
@@ -6025,14 +6052,15 @@ theorem State.fight_piercing (s : State) (b : Attack) (a d : Monster) (hpos : d.
 theorem State.fight_rebound (s : State) (b : Attack) (a d : Monster) (hpos : d.pos ≠ .attack)
     (hlt : s.battleAtk b a < s.defOf .opp { d with pos := .defense }) (hn : s.me.noBattleDamage = false)
     (ha : a.spec.atkPer = none) (hd' : d.spec.atkPer = none)
-    (hc : ∀ c ∈ s.opp.monsters, c.id = d.id → c.spec.boosts = []) (han : a.spec.noBattleDamage = false) :
+    (hc : ∀ c ∈ s.opp.monsters, c.id = d.id → c.spec.boosts = []) (han : a.spec.noBattleDamage = false)
+    (hai : a.spec.inBattle = []) (hdi : d.spec.inBattle = []) :
     (s.fight b a d).me.lp = s.me.lp - (s.defOf .opp { d with pos := .defense } - s.battleAtk b a) := by
   have hnot : ¬ s.defOf .opp { d with pos := .defense } < s.battleAtk b a := by omega
   cases hd : d.pos with
   | attack => exact absurd hd hpos
   | _ =>
-    simp [State.fight, hd, hlt, hnot, State.battleAtk_flipTo s .opp d.id .defense b a ha hc,
-      State.defOf_flipTo s .opp d.id .defense .opp { d with pos := .defense } hd',
+    simp [State.fight, hd, hlt, hnot, State.battleAtk_flipTo s .opp d.id .defense b a ha hai hc,
+      State.defOf_flipTo s .opp d.id .defense .opp { d with pos := .defense } hd' hdi,
       State.hurtBy_me_lp', State.hurt_mine_lp, State.flipTo_opp, Monster.battleDamage, hn, han]
 
 /-- **栗子球、和睦的使者（不受伤害）**：这次战斗不受伤害，或者对方这回合不受战斗伤害的话，
@@ -9602,5 +9630,64 @@ theorem State.procCond_handOnly (s : State) : s.procCond .handOnly = true ↔ s.
 theorem State.procCond_oppAtLeast (s : State) (n : Nat) :
     s.procCond (.oppAtLeast n) = true ↔ n ≤ s.opp.monsters.length := by
   simp [State.procCond]
+
+
+/-! ## 只在伤害步骤内的攻击力变化（冲刺战士、电子化明星、蒸汽机人、月之女战士、正义盟军 风哮怪、人狮兽、复王龙EX） -/
+
+/-- 没有进行中的攻击时没有这种变化 -/
+theorem State.battleMod_noBattle (s : State) (side : Side) (m : Monster) (h : s.battle = none) :
+    s.battleMod side m = {} := by
+  simp [State.battleMod, h]
+
+/-- **宣言攻击时还没有变化**：伤害步骤之前（攻击宣言的窗口）不算，所以魔法筒给与的伤害是冲刺战士原本的攻击力 -/
+theorem State.battleMod_declared (s : State) (side : Side) (m : Monster) (b : Attack) (hb : s.battle = some b)
+    (hd : b.step = .declared) : s.battleMod side m = {} := by
+  simp [State.battleMod, hb, hd]
+
+/-- 不在这次战斗里的怪兽没有变化：自己的怪兽不是攻击的怪兽，对方的怪兽不是攻击对象 -/
+theorem State.battleMod_bystander (s : State) (side : Side) (m : Monster) (b : Attack) (hb : s.battle = some b)
+    (ha : side = .mine → b.attacker ≠ m.id) (ht : side = .opp → b.target ≠ some m.id) : s.battleMod side m = {} := by
+  cases side
+  · simp [State.battleMod, hb, ha rfl]
+  · simp [State.battleMod, hb, ht rfl]
+
+/-- **冲刺战士**：伤害步骤里，攻击的这张卡的攻击力上升（攻击怪兽、直接攻击都一样） -/
+theorem State.battleMod_attacks (s : State) (b : Attack) (a : Monster) (n : Nat) (hb : s.battle = some b)
+    (hs : b.step ≠ .declared) (ha : b.attacker = a.id) (hf : a.faceUp = true)
+    (hi : a.spec.inBattle = [{ when := .attacks, atkUp := n }]) : s.battleMod .mine a = { atkUp := n } := by
+  simp [State.battleMod, hb, hs, ha, hf, hi, BattleWhen.holds, Mods.add]
+
+/-- **电子化明星**：只在直接攻击时上升 -/
+theorem State.battleMod_direct (s : State) (b : Attack) (a : Monster) (n : Nat) (hb : s.battle = some b)
+    (hs : b.step ≠ .declared) (ha : b.attacker = a.id) (hf : a.faceUp = true)
+    (hi : a.spec.inBattle = [{ when := .direct, atkUp := n }]) :
+    (s.battleMod .mine a).atkUp = if b.target = none then n else 0 := by
+  cases ht : b.target <;> simp [State.battleMod, hb, hs, ha, hf, hi, ht, BattleWhen.holds, Mods.add]
+
+/-- **蒸汽机人、暗黑迅猛龙**：攻击对方怪兽时上升，被攻击时下降（对方的这张卡被攻击：只有下降） -/
+theorem State.battleMod_attacked (s : State) (b : Attack) (d : Monster) (n k : Nat) (hb : s.battle = some b)
+    (hs : b.step ≠ .declared) (ht : b.target = some d.id) (hf : d.faceUp = true)
+    (hi : d.spec.inBattle = [{ when := .attacked, atkDown := n }, { when := .attacksMonster, atkUp := k }]) :
+    s.battleMod .opp d = { atkDown := n } := by
+  simp [State.battleMod, hb, hs, ht, hf, hi, BattleWhen.holds, Mods.add]
+
+/-- **月之女战士、太阳之战士、正义盟军 雷剑兵**：攻击的这张卡和表侧表示的这些属性的怪兽战斗时上升
+（里侧守备表示的攻击对象在伤害计算时翻开之后才算） -/
+theorem State.battleMod_attr (s : State) (b : Attack) (a d : Monster) (n : Nat) (attrs : List Attribute)
+    (hb : s.battle = some b) (hs : b.step ≠ .declared) (ha : b.attacker = a.id) (hf : a.faceUp = true)
+    (ht : b.target = some d.id) (hd : s.opp.monster? d.id = some d)
+    (hi : a.spec.inBattle = [{ when := .battlesAttr attrs, atkUp := n }]) :
+    (s.battleMod .mine a).atkUp = if d.faceUp && attrs.contains d.spec.attr then n else 0 := by
+  simp [State.battleMod, hb, hs, ha, hf, ht, hd, hi, BattleWhen.holds, Mods.add]
+  split <;> rfl
+
+/-- **正义盟军 风哮怪**（对方的）：被这些属性的怪兽攻击时上升 -/
+theorem State.battleMod_attr_attacked (s : State) (b : Attack) (a d : Monster) (n : Nat) (attrs : List Attribute)
+    (hb : s.battle = some b) (hs : b.step ≠ .declared) (ha : s.me.monster? b.attacker = some a)
+    (ht : b.target = some d.id) (hf : d.faceUp = true)
+    (hi : d.spec.inBattle = [{ when := .battlesAttr attrs, atkUp := n }]) :
+    (s.battleMod .opp d).atkUp = if a.faceUp && attrs.contains a.spec.attr then n else 0 := by
+  simp [State.battleMod, hb, hs, ha, hf, ht, hi, BattleWhen.holds, Mods.add]
+  split <;> rfl
 
 end YuGiOh

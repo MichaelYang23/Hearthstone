@@ -8429,4 +8429,140 @@ theorem puzzle214_rules :
     ((puzzle214 8000).run [.activate 1 none, .pass, .pass, .summon 0 [0]]).isSome = true := by
   decide
 
+/-! # 第六十三部分：只在伤害步骤内的攻击力变化
+
+「……的场合，这张卡的攻击力只在伤害步骤内上升（下降）n」（`MonsterSpec.inBattle`）：只在攻击宣言之后的伤害步骤里、
+只对进行战斗的两只怪兽算进去（`State.battleMod`）。攻击宣言时发动的陷阱卡（魔法筒）看到的还是原本的攻击力。
+条件看这次战斗：是不是这张卡攻击、是不是直接攻击，战斗的对方怪兽的属性、是不是通常怪兽、在不在额外怪兽区。
+里侧守备表示的攻击对象先翻开，翻开之后才看它的属性。 -/
+
+/-! ## 残局 215：冲刺战士和魔法筒
+
+自己 1000 基本分，场上有冲刺战士（600 攻。这张卡攻击的场合，伤害步骤内攻击力上升 1200）和电子化明星（1200 攻。
+这张卡直接攻击的场合，伤害步骤内攻击力上升 500）。对手场上没有怪兽，盖放着魔法筒（对方怪兽的攻击宣言时，
+那次攻击无效，给与对方那只怪兽的攻击力数值的伤害）。
+
+魔法筒在攻击宣言时发动，那时冲刺战士的攻击力还是 600；电子化明星的攻击被弹回的话是 1200，自己就输了。
+所以先用冲刺战士攻击：对手不发动魔法筒的话，直接攻击 1800；发动的话自己剩 400，电子化明星再直接攻击 1700。
+对手 1700 基本分正好。自己只有 600 基本分的话，冲刺战士被弹回的 600 伤害也受不起。 -/
+
+def puzzle215 (me opp : Nat) : State :=
+  State.setup { lp := me, monsters := [dashWarrior.toMonster, etoileCyber.toMonster] }
+    { lp := opp, spellTraps := [magicCylinder.toSet] }
+
+/-- 冲刺战士直接攻击，对手用魔法筒弹回（600 伤害），电子化明星直接攻击 -/
+theorem puzzle215_line :
+    (puzzle215 1000 1700).isLethal [.toBattle, .pass, .pass, .attack 0 none, .pass, .activateSet 0 none, .pass,
+      .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle215_wins : (puzzle215 1000 1700).Wins := by decide +kernel
+
+theorem puzzle215_lp1701 : ¬ (puzzle215 1000 1701).Wins := by decide +kernel
+
+/-- 自己的基本分要比冲刺战士原本的攻击力多 -/
+theorem puzzle215_my_lp : (puzzle215 601 1700).Wins ∧ ¬ (puzzle215 600 1).Wins :=
+  ⟨by decide +kernel, by decide +kernel⟩
+
+/-- 魔法筒给与的伤害是攻击宣言时的攻击力：冲刺战士 600，电子化明星 1200；直接攻击的伤害是 1800、1700；
+攻击怪兽时电子化明星不上升，冲刺战士上升（古代魔导士 1000 攻：200、800） -/
+theorem puzzle215_rules :
+    ((puzzle215 1000 8000).run [.toBattle, .pass, .pass, .attack 0 none, .pass, .activateSet 0 none, .pass,
+      .pass]).map (·.me.lp) = some 400 ∧
+    ((puzzle215 1000 8000).run [.toBattle, .pass, .pass, .attack 1 none, .pass, .activateSet 0 none, .pass,
+      .pass]).map (·.me.lp) = some 0 ∧
+    ((puzzle215 1000 8000).run [.toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass]).map
+      (·.opp.lp) = some 6200 ∧
+    ((puzzle215 1000 8000).run [.toBattle, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass]).map
+      (·.opp.lp) = some 6300 ∧
+    ((State.setup { monsters := [etoileCyber.toMonster] } { monsters := [ancientSorcerer.toMonster] }).run
+      [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass]).map (·.opp.lp) = some 7800 ∧
+    ((State.setup { monsters := [dashWarrior.toMonster] } { monsters := [ancientSorcerer.toMonster] }).run
+      [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass]).map (·.opp.lp) = some 7200 := by
+  decide
+
+/-! ## 残局 216：蒸汽机人和正义盟军 风哮怪
+
+自己场上有紫翠玉龙（光属性，2000 攻）和血腥魔兽人（暗属性，1900 攻），手卡是突进（速攻魔法，攻击力上升 700）。
+对手场上有蒸汽机人（1800 攻。这张卡攻击对方怪兽的场合，伤害步骤内攻击力上升 500；被对方怪兽攻击的场合，
+伤害步骤内攻击力下降 500）和正义盟军 风哮怪（1900 攻。和光属性的表侧表示怪兽战斗的场合，伤害步骤内攻击力上升 700）。
+
+蒸汽机人被攻击时只有 1300；风哮怪被紫翠玉龙攻击时有 2600，被血腥魔兽人攻击时还是 1900。
+突进加在血腥魔兽人上攻击风哮怪（2600 - 1900 = 700），紫翠玉龙攻击蒸汽机人（2000 - 1300 = 700）：1400。
+突进加在紫翠玉龙上攻击风哮怪只有 100。 -/
+
+def puzzle216 (lp : Nat) : State :=
+  State.setup { monsters := [alexandriteDragon.toMonster, vorseRaider.toMonster], hand := [rushRecklessly] }
+    { lp, monsters := [steamroid.toMonster, allyOfJusticeRudra.toMonster] }
+
+/-- 突进加在血腥魔兽人上攻击风哮怪，紫翠玉龙攻击蒸汽机人 -/
+theorem puzzle216_line :
+    (puzzle216 1400).isLethal [.activate 0 (some (.monster .mine 1)), .pass, .pass, .toBattle, .pass, .pass,
+      .attack 1 (some 1), .pass, .pass, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass] = true := by
+  decide
+
+theorem puzzle216_wins : (puzzle216 1400).Wins := by decide +kernel
+
+theorem puzzle216_lp1401 : ¬ (puzzle216 1401).Wins := by decide +kernel
+
+/-- 突进加在紫翠玉龙上攻击风哮怪：2700 - 2600 = 100；不加的话紫翠玉龙被破坏，自己受到 600；
+血腥魔兽人攻击风哮怪是同归于尽；血腥魔兽人攻击蒸汽机人：1900 - 1300 = 600 -/
+theorem puzzle216_rules :
+    ((puzzle216 8000).run [.activate 0 (some (.monster .mine 0)), .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 (some 1), .pass, .pass, .pass, .pass]).map (·.opp.lp) = some 7900 ∧
+    ((puzzle216 8000).run [.toBattle, .pass, .pass, .attack 0 (some 1), .pass, .pass, .pass, .pass]).map
+      (fun s => (s.me.lp, s.me.monsters.length)) = some (7400, 1) ∧
+    ((puzzle216 8000).run [.toBattle, .pass, .pass, .attack 1 (some 1), .pass, .pass, .pass, .pass]).map
+      (fun s => (s.me.monsters.length, s.opp.monsters.length)) = some (1, 1) ∧
+    ((puzzle216 8000).run [.toBattle, .pass, .pass, .attack 1 (some 0), .pass, .pass, .pass, .pass]).map
+      (·.opp.lp) = some 7400 := by
+  decide
+
+/-! ## 残局 217：人狮兽和复王龙EX
+
+自己场上有人狮兽（1500 攻。和通常怪兽以外的怪兽战斗的场合，伤害步骤内攻击力上升 500）和复王龙EX（1900 攻。
+和额外怪兽区的怪兽战斗的场合，伤害步骤内攻击力·守备力上升 800）。对手场上有额外怪兽区的流量幽灵（连接 3，1800 攻）
+和暗黑迅猛龙（1800 攻。被对方怪兽攻击的场合，伤害步骤内攻击力下降 400）。
+
+复王龙EX 攻击流量幽灵（2700 - 1800 = 900），人狮兽攻击暗黑迅猛龙（2000 - 1400 = 600）：1500。
+反过来只有 500 + 200 = 700；流量幽灵在主要怪兽区的话复王龙EX 不上升，也只有 700。 -/
+
+def puzzle217 (z : Zone) (lp : Nat) : State :=
+  State.setup { monsters := [leotaur.toMonster, reEX.toMonster] }
+    { lp, monsters := [trafficGhost.toMonster (zone := z), blackVeloci.toMonster] }
+
+/-- 复王龙EX 攻击流量幽灵，人狮兽攻击暗黑迅猛龙 -/
+theorem puzzle217_line :
+    (puzzle217 (.emz false) 1500).isLethal [.toBattle, .pass, .pass, .attack 1 (some 0), .pass, .pass, .pass, .pass,
+      .attack 0 (some 0), .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle217_wins : (puzzle217 (.emz false) 1500).Wins := by decide +kernel
+
+theorem puzzle217_lp1501 : ¬ (puzzle217 (.emz false) 1501).Wins := by decide +kernel
+
+/-- 流量幽灵在主要怪兽区（第 2 格）的话只有 700 -/
+theorem puzzle217_main : (puzzle217 (.col 2) 700).Wins ∧ ¬ (puzzle217 (.col 2) 701).Wins :=
+  ⟨by decide +kernel, by decide +kernel⟩
+
+/-- 人狮兽攻击流量幽灵（连接怪兽不是通常怪兽）：200；复王龙EX 攻击暗黑迅猛龙：500，攻击主要怪兽区的流量幽灵：100；
+人狮兽攻击翼龙战士（通常怪兽，1500 攻）是同归于尽；月之女战士（2100 攻，和光属性的表侧表示怪兽战斗的场合上升 1000）
+攻击里侧守备表示的青眼白龙（守备力 2500）：翻开之后是光属性，3100 破坏它；太阳之战士（2100 攻，和暗属性的怪兽战斗的
+场合上升 500）攻击血腥魔兽人：700 -/
+theorem puzzle217_rules :
+    ((puzzle217 (.emz false) 8000).run [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass,
+      .pass]).map (·.opp.lp) = some 7800 ∧
+    ((puzzle217 (.emz false) 8000).run [.toBattle, .pass, .pass, .attack 1 (some 1), .pass, .pass, .pass,
+      .pass]).map (·.opp.lp) = some 7500 ∧
+    ((puzzle217 (.col 2) 8000).run [.toBattle, .pass, .pass, .attack 1 (some 0), .pass, .pass, .pass,
+      .pass]).map (·.opp.lp) = some 7900 ∧
+    ((State.setup { monsters := [leotaur.toMonster] } { monsters := [alligatorsSword.toMonster] }).run
+      [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass]).map
+      (fun s => (s.me.monsters.length, s.opp.monsters.length)) = some (0, 0) ∧
+    ((State.setup { monsters := [penumbralSoldierLady.toMonster] }
+        { monsters := [blueEyesWhiteDragon.toMonster .faceDown] }).run
+      [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass]).map
+      (fun s => (s.me.lp, s.opp.monsters.length)) = some (8000, 0) ∧
+    ((State.setup { monsters := [luminousSoldier.toMonster] } { monsters := [vorseRaider.toMonster] }).run
+      [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass]).map (·.opp.lp) = some 7300 := by
+  decide
+
 end YuGiOh.Puzzles

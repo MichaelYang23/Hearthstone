@@ -2475,27 +2475,84 @@ def double_tribute_of(sent: str) -> str | None:
     return None
 
 
+# "If this card attacks, it gains 1200 ATK during the Damage Step only." and the like: this card's own
+# `MonsterSpec.inBattle` (`BattleMod`, see `State.battleMod` in YuGiOh/Rules.lean). The scripts register
+# EFFECT_UPDATE_ATTACK on the card itself with the condition `ph==PHASE_DAMAGE or ph==PHASE_DAMAGE_CAL` and
+# `Duel.GetAttacker()==e:GetHandler()` (Dash Warrior), plus `Duel.GetAttackTarget()~=nil` (Phoenix Beast Gairuda) or
+# `Duel.GetAttackTarget()==nil` (Etoile Cyber); "is attacked" is `e:GetHandler()==Duel.GetAttackTarget()` (Steamroid,
+# Black Veloci); "battles a LIGHT monster" is `bc:IsFaceup() and bc:IsAttribute(ATTRIBUTE_LIGHT)` for the battle
+# target `bc` (Penumbral Soldier Lady, Luminous Soldier; Ally of Justice Garadholg checks the attacker's Attribute
+# when it is attacked, and the attacker is face-up); Leotaur `not bc:IsType(TYPE_NORMAL)`; Re: EX
+# `bc:GetSequence()>=5` (also EFFECT_UPDATE_DEFENSE).
+IN_BATTLE_WHEN = [
+    (r"attacks", lambda m: ".attacks"),
+    (r"attacks an opponent's monster", lambda m: ".attacksMonster"),
+    (r"attacks directly", lambda m: ".direct"),
+    (r"is attacked by an opponent's monster", lambda m: ".attacked"),
+    (rf"battles an? (?P<attr>{ATTR_RE}) monster", lambda m: f"(.battlesAttr [.{ATTR_LEAN[m['attr']]}])"),
+    (r"battles a non-Normal Monster", lambda m: ".battlesNonNormal"),
+    (r"battles a monster in the Extra Monster Zone", lambda m: ".battlesEmz"),
+]
+IN_BATTLE_RE = (r"If this card (?P<when>.+?), (?:it|this card) (?P<dir>gains|loses) (?P<n>\d+) "
+                r"(?P<stat>ATK|ATK and DEF) during the Damage Step only\.",
+                rf"If this card (?P<when>battles an? {ATTR_RE} monster), increase the ATK of this card by (?P<n>\d+) "
+                r"points during the Damage Step only\.")
+IN_BATTLE_ZH = {".attacks": "这张卡攻击的场合", ".attacksMonster": "这张卡攻击对方怪兽的场合",
+                ".direct": "这张卡直接攻击的场合", ".attacked": "这张卡被对方怪兽攻击的场合",
+                ".battlesNonNormal": "这张卡和通常怪兽以外的怪兽战斗的场合",
+                ".battlesEmz": "这张卡和额外怪兽区的怪兽战斗的场合"}
+
+
+def in_battle_of(sent: str) -> str | None:
+    """`inBattle := [...]` of a sentence matched with IN_BATTLE_RE."""
+    for pat in IN_BATTLE_RE:
+        m = re.fullmatch(pat, sent)
+        if not m:
+            continue
+        w = next((f(mw) for p, f in IN_BATTLE_WHEN for mw in [re.fullmatch(p, m["when"])] if mw), None)
+        if w is None:
+            return None
+        down = m.groupdict().get("dir") == "loses"
+        dfn = m.groupdict().get("stat") == "ATK and DEF"
+        if down and dfn:
+            return None
+        n = m["n"]
+        fields = [f"when := {w}", f"{'atkDown' if down else 'atkUp'} := {n}"] + ([f"defUp := {n}"] if dfn else [])
+        k = "inBattle := [{ " + ", ".join(fields) + " }]"
+        where = IN_BATTLE_ZH.get(w) or \
+            f"这张卡和{ATTRIBUTE_ZH[re.search(ATTR_RE, m['when'])[0]]}属性的表侧表示怪兽战斗的场合"
+        KEYWORD_ZH_DYN[k] = (f"{where}，伤害步骤内{'攻击力·守备力' if dfn else '攻击力'}"
+                             f"{'下降' if down else '上升'} {n}")
+        return k
+    return None
+
+
 def keyword_of(sent: str) -> str | None:
     """The `MonsterSpec` field of an ability sentence: a name in KEYWORD_SENTENCES (a `Bool` field), `atkPer := ...`
     for ATK_PER_RE, `boosts := ...` for BOOST_CLAUSE, `battleProof := ...` or `shields := ...` (`battle_of`),
-    `doubleTribute := ...` (`double_tribute_of`); None for any other sentence."""
+    `doubleTribute := ...` (`double_tribute_of`), `inBattle := ...` (`in_battle_of`); None for any other sentence."""
     if sent in KEYWORD_SENTENCES:
         return KEYWORD_SENTENCES[sent]
     try:
-        return atk_per_of(sent) or boosts_of(sent) or battle_of(sent) or double_tribute_of(sent)
+        return atk_per_of(sent) or boosts_of(sent) or battle_of(sent) or double_tribute_of(sent) or \
+            in_battle_of(sent)
     except Unsupported:
         return None
 
 
 def merge_boosts(kws: list[str]) -> list[str]:
     """Several `boosts := [...]` sentences (Little Chimera: "All FIRE monsters on the field gain 500 ATK. All WATER
-    monsters on the field lose 400 ATK.") make one field."""
-    bs = [k for k in kws if k.startswith("boosts := [")]
-    if len(bs) < 2:
-        return kws
-    k = "boosts := [" + ", ".join(b[len("boosts := ["):-1] for b in bs) + "]"
-    KEYWORD_ZH_DYN[k] = "，".join(KEYWORD_ZH_DYN[b] for b in bs)
-    return [x for x in kws if x not in bs] + [k]
+    monsters on the field lose 400 ATK.") make one field; so do several `inBattle := [...]` sentences (Steamroid: "If
+    this card attacks an opponent's monster, this card gains 500 ATK during the Damage Step only. If this card is
+    attacked by an opponent's monster, this card loses 500 ATK during the Damage Step only.")."""
+    for field in ("boosts", "inBattle"):
+        bs = [k for k in kws if k.startswith(f"{field} := [")]
+        if len(bs) < 2:
+            continue
+        k = f"{field} := [" + ", ".join(b[len(f"{field} := ["):-1] for b in bs) + "]"
+        KEYWORD_ZH_DYN[k] = ("；" if field == "inBattle" else "，").join(KEYWORD_ZH_DYN[b] for b in bs)
+        kws = [x for x in kws if x not in bs] + [k]
+    return kws
 
 
 def keyword_zh(k: str) -> str:
@@ -3455,7 +3512,8 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
         ("效果怪兽", sum(1 for c, (k, h, t, g, q) in monsters if k or h or t or g or q),
          kinds["Effect Monster (main deck)"],
          "效果文本的每一句都是贯穿 / 直接攻击 / 两次攻击 / 按张数上升攻击力 / 给场上的怪兽加减攻击力 / 不会被战斗破坏 / "
-         "不受战斗伤害 / 召唤规则的特殊召唤 / 可以作为 2 只的数量解放 / 可以不用解放作召唤的固定写法，"
+         "不受战斗伤害 / 召唤规则的特殊召唤 / 可以作为 2 只的数量解放 / 可以不用解放作召唤 / "
+         "只在伤害步骤内的攻击力变化的固定写法，"
          "或者整段符合一个手坑、从手卡发动的起动效果、诱发效果、起动效果、诱发即时效果的模板（也可以是贯穿 / 直接攻击加上一个诱发效果）"),
         ("额外卡组的怪兽", len(extras), sum(kinds[f"{k} Monster"] for k in EXTRA),
          "不含灵摆怪兽；第一行的素材符合一个模板（融合：卡名、系列、种族、属性、攻击力 / 守备力的上限、通常怪兽；"

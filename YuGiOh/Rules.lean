@@ -567,17 +567,50 @@ def State.defPerBonus (s : State) (side : Side) (m : Monster) : Nat :=
   | some p => if m.faceUp && p.dfn then p.n * s.perCount side m p else 0
   | none => 0
 
+/-- 这次战斗里这只怪兽是攻击的怪兽（`atk` 为真）或者攻击对象（`atk` 为假），`direct` 为真时是直接攻击，
+另一只战斗的怪兽是 `other`：`w` 的场合成立吗 -/
+def BattleWhen.holds (w : BattleWhen) (atk direct : Bool) (other : Option Monster) : Bool :=
+  match w with
+  | .attacks => atk
+  | .attacksMonster => atk && !direct
+  | .direct => atk && direct
+  | .attacked => !atk
+  | .battlesAttr attrs => other.any fun o => o.faceUp && attrs.contains o.spec.attr
+  | .battlesNonNormal => other.any fun o => !o.spec.normal
+  | .battlesEmz => other.any fun o => o.zone.isEmz
+
+/-- 「只在伤害步骤内」的攻击力变化（`MonsterSpec.inBattle`）：进行中的攻击到了伤害步骤（`AttackStep.started`、
+`AttackStep.damageCalc`：ygopro 的 `PHASE_DAMAGE`、`PHASE_DAMAGE_CAL`），`side` 一方的表侧表示的怪兽 `m` 是攻击的怪兽
+（自己的）或者攻击对象（对方的）的话，场合（`BattleWhen.holds`）成立的变化加起来；另一只战斗的怪兽是攻击对象
+（直接攻击的话没有）或者攻击的怪兽 -/
+def State.battleMod (s : State) (side : Side) (m : Monster) : Mods :=
+  match s.battle with
+  | none => {}
+  | some b =>
+    let atk := side == .mine && b.attacker == m.id
+    let tgt := side == .opp && b.target == some m.id
+    if b.step == .declared || !(atk || tgt) || !m.faceUp then {} else
+    let other := if atk then b.target.bind s.opp.monster? else s.me.monster? b.attacker
+    m.spec.inBattle.foldl (fun (acc : Mods) x =>
+      if x.when.holds atk b.target.isNone other then
+        acc.add { atkUp := x.atkUp, atkDown := x.atkDown, defUp := x.defUp }
+      else acc) {}
+
 /-- 现在的攻击力：原本攻击力，加上直到回合结束的上升（突进），按张数上升的数值（破坏之剑士），
-魔法陷阱卡和怪兽的持续效果的上升，减去持续效果的下降和直到回合结束的下降（弱体化之假面；最低为 0） -/
+魔法陷阱卡和怪兽的持续效果的上升，「只在伤害步骤内」的上升（冲刺战士），减去持续效果的下降、「只在伤害步骤内」的下降
+和直到回合结束的下降（弱体化之假面；最低为 0） -/
 def State.atkOf (s : State) (side : Side) (m : Monster) : Nat :=
   let d := s.mods side m
   let e := s.boost side m
-  m.spec.atk + m.atkBonus + s.atkPerBonus side m + d.atkUp + e.atkUp - (d.atkDown + e.atkDown + m.atkLoss)
+  let g := s.battleMod side m
+  m.spec.atk + m.atkBonus + s.atkPerBonus side m + d.atkUp + e.atkUp + g.atkUp -
+    (d.atkDown + e.atkDown + g.atkDown + m.atkLoss)
 
 /-- 现在的守备力（和攻击力一样算） -/
 def State.defOf (s : State) (side : Side) (m : Monster) : Nat :=
   let d := s.mods side m
-  m.spec.dfn + m.defBonus + s.defPerBonus side m + d.defUp - (d.defDown + m.defLoss)
+  let g := s.battleMod side m
+  m.spec.dfn + m.defBonus + s.defPerBonus side m + d.defUp + g.defUp - (d.defDown + m.defLoss)
 
 /-- 有贯穿吗（自己的能力，或者装备卡给的） -/
 def State.piercingOf (s : State) (side : Side) (m : Monster) : Bool :=
