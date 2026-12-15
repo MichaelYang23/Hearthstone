@@ -16,7 +16,7 @@ import YuGiOh.Basic
 * 效果是一个诱发效果（`TrigAbility`）的效果怪兽：157 张（反转效果、召唤成功时、反转召唤成功时、被战斗破坏时、从场上送去墓地时、战斗破坏对方怪兽时、被丢弃去墓地时、伤害步骤开始时）；
 * 效果是一个起动效果（`IgnAbility`）的效果怪兽：37 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……；「1 回合 1 次：可以把这张卡变成里侧守备表示」的还可以再有一个反转召唤成功时的诱发效果，两边都算）；
 * 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：8 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
-* 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：76 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
+* 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：88 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
 * 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：194 张（通常、速攻、永续、装备、场地、仪式魔法）；
 * 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：85 张（通常、反击、永续陷阱）。
 
@@ -5616,6 +5616,38 @@ def charubinTheFireKnight : Card :=
 def crimsonSunbird : Card :=
   { name := "红阳鸟", kind := .monster { level := 6, atk := 2300, dfn := 1800, race := .wingedBeast, attr := .fire, extra := some (.fusion [{ name := some "圣鸟" }, { name := some "天空猎手" }]) } }
 
+/-- 电子终结龙（Cyber End Dragon）· 光属性 · 机械族 · 10 星 · 攻 4000 / 守 2800 · 融合怪兽 · 效果怪兽 · 密码 1546123 · 贯穿
+
+「电子龙」＋「电子龙」＋「电子龙」
+这张卡的融合召唤不用上记的卡不能进行。
+①：这张卡向守备表示怪兽攻击的场合，给与对方为攻击力超过那个守备力的数值的战斗伤害。
+
+"Cyber Dragon" + "Cyber Dragon" + "Cyber Dragon"
+A Fusion Summon of this card can only be done with the above Fusion Materials. If this card attacks a Defense Position monster, inflict piercing battle damage. -/
+def cyberEndDragon : Card :=
+  { name := "电子终结龙", kind := .monster { level := 10, atk := 4000, dfn := 2800, race := .machine, attr := .light, piercing := true, extra := some (.fusion [{ name := some "电子龙" }, { name := some "电子龙" }, { name := some "电子龙" }]) }, series := ["Cyber"] }
+
+/-- 电子双生龙（Cyber Twin Dragon）· 光属性 · 机械族 · 8 星 · 攻 2800 / 守 2100 · 融合怪兽 · 效果怪兽 · 密码 74157028 · 两次攻击
+
+「电子龙」＋「电子龙」
+这张卡的融合召唤不用上记的卡不能进行。
+①：这张卡在同1次的战斗阶段中可以作2次攻击。
+
+"Cyber Dragon" + "Cyber Dragon"
+A Fusion Summon of this card can only be done with the above Fusion Materials. This card can make a second attack during each Battle Phase. -/
+def cyberTwinDragon : Card :=
+  { name := "电子双生龙", kind := .monster { level := 8, atk := 2800, dfn := 2100, race := .machine, attr := .light, doubleAttack := true, extra := some (.fusion [{ name := some "电子龙" }, { name := some "电子龙" }]) }, series := ["Cyber"] }
+
+/-- 三死青蛙（D.3.S. Frog）· 水属性 · 水族 · 8 星 · 攻 2500 / 守 2000 · 融合怪兽 · 效果怪兽 · 密码 9910360 · 自己墓地每有 1 只 `{ name := some "黄泉青蛙" }` 怪兽攻击力上升 500
+
+「死亡青蛙」＋「死亡青蛙」＋「死亡青蛙」
+这只怪兽融合召唤只能使用上述的卡进行。这张卡的攻击力上升自己墓地存在的「黄泉青蛙」的数量×500的数值。
+
+"Des Frog" + "Des Frog" + "Des Frog"
+A Fusion Summon of this card can only be conducted with the above Fusion Material Monsters. This card gains 500 ATK for each "Treeborn Frog" in your Graveyard. -/
+def d3SFrog : Card :=
+  { name := "三死青蛙", kind := .monster { level := 8, atk := 2500, dfn := 2000, race := .aqua, attr := .water, atkPer := some { f := { name := some "黄泉青蛙" }, n := 500, myGrave := true }, extra := some (.fusion [{ name := some "死亡青蛙" }, { name := some "死亡青蛙" }, { name := some "死亡青蛙" }]) }, series := ["Frog"] }
+
 /-- 暗黑火炎龙（Darkfire Dragon）· 暗属性 · 龙族 · 4 星 · 攻 1500 / 守 1250 · 融合怪兽 · 密码 17881964
 
 「火炎草」＋「小龙」
@@ -5632,6 +5664,17 @@ def darkfireDragon : Card :=
 def deepseaShark : Card :=
   { name := "深海的潜鲛", kind := .monster { level := 5, atk := 1900, dfn := 1600, race := .fish, attr := .water, extra := some (.fusion [{ name := some "神鱼" }, { name := some "舌鱼" }]) } }
 
+/-- 究极龙骑士（Dragon Master Knight）· 光属性 · 龙族 · 12 星 · 攻 5000 / 守 5000 · 融合怪兽 · 效果怪兽 · 密码 62873545 · 只能融合召唤、自己场上每有 1 只 `{ races := [.dragon] }` 怪兽（这张卡以外）攻击力上升 500
+
+「混沌战士」＋「青眼究极龙」
+这张卡不用融合召唤不能特殊召唤。
+①：这张卡的攻击力上升自己场上的其他的龙族怪兽数量×500。
+
+"Black Luster Soldier" + "Blue-Eyes Ultimate Dragon"
+Must be Fusion Summoned. This card gains 500 ATK for each Dragon monster you control, except this card. -/
+def dragonMasterKnight : Card :=
+  { name := "究极龙骑士", kind := .monster { level := 12, atk := 5000, dfn := 5000, race := .dragon, attr := .light, noSpecial := true, atkPer := some { f := { races := [.dragon] }, n := 500, myField := true, other := true }, extra := some (.fusion [{ name := some "混沌战士" }, { name := some "青眼究极龙" }]) } }
+
 /-- 魔装骑士 德拉格尼斯（Dragoness the Wicked Knight）· 风属性 · 战士族 · 3 星 · 攻 1200 / 守 900 · 融合怪兽 · 密码 70681994
 
 「铠甲剑尾战士」＋「独眼盾龙」
@@ -5639,6 +5682,77 @@ def deepseaShark : Card :=
 "Armaill" + "One-Eyed Shield Dragon" -/
 def dragonessTheWickedKnight : Card :=
   { name := "魔装骑士 德拉格尼斯", kind := .monster { level := 3, atk := 1200, dfn := 900, race := .warrior, attr := .wind, extra := some (.fusion [{ name := some "铠甲剑尾战士" }, { name := some "独眼盾龙" }]) } }
+
+/-- 元素英雄 幽冥女郎（Elemental HERO Escuridao）· 暗属性 · 战士族 · 8 星 · 攻 2500 / 守 2000 · 融合怪兽 · 效果怪兽 · 密码 33574806 · 只能融合召唤、自己墓地每有 1 只 `{ series := some "Elemental HERO" }` 怪兽攻击力上升 100
+
+名字带有「元素英雄」的怪兽＋暗属性怪兽
+这张卡不用融合召唤不能特殊召唤。这张卡的攻击力上升自己墓地存在的名字带有「元素英雄」的怪兽数量×100的数值。
+
+1 "Elemental HERO" monster + 1 DARK monster
+Must be Fusion Summoned. Gains 100 ATK for each "Elemental HERO" monster in your GY. -/
+def elementalHEROEscuridao : Card :=
+  { name := "元素英雄 幽冥女郎", kind := .monster { level := 8, atk := 2500, dfn := 2000, race := .warrior, attr := .dark, noSpecial := true, atkPer := some { f := { series := some "Elemental HERO" }, n := 100, myGrave := true }, extra := some (.fusion [{ series := some "Elemental HERO" }, { attrs := [.dark] }]) }, series := ["Elemental HERO", "HERO"] }
+
+/-- 元素英雄 爆裂火焰侠（Elemental HERO Inferno）· 炎属性 · 炎族 · 8 星 · 攻 2300 / 守 1600 · 融合怪兽 · 效果怪兽 · 密码 68745629 · 只能融合召唤、这张卡和水属性的表侧表示怪兽战斗的场合，伤害步骤内攻击力上升 1000
+
+「元素英雄 炽热侠」＋「元素英雄 火焰女郎」
+这只怪兽不能作融合召唤以外的特殊召唤。和水属性怪兽战斗的场合，伤害步骤内这只怪兽的攻击力上升1000。
+
+"Elemental HERO Heat" + "Elemental HERO Lady Heat"
+Must be Fusion Summoned and cannot be Special Summoned by other ways. If this card battles a WATER monster, this card gains 1000 ATK during the Damage Step only. -/
+def elementalHEROInferno : Card :=
+  { name := "元素英雄 爆裂火焰侠", kind := .monster { level := 8, atk := 2300, dfn := 1600, race := .pyro, attr := .fire, noSpecial := true, inBattle := [{ when := (.battlesAttr [.water]), atkUp := 1000 }], extra := some (.fusion [{ name := some "元素英雄 炽热侠" }, { name := some "元素英雄 火焰女郎" }]) }, series := ["Elemental HERO", "HERO"] }
+
+/-- 元素英雄 泥球侠（Elemental HERO Mudballman）· 地属性 · 战士族 · 6 星 · 攻 1900 / 守 3000 · 融合怪兽 · 效果怪兽 · 密码 52031567 · 只能融合召唤
+
+「元素英雄 水泡侠」＋「元素英雄 黏土侠」
+这只怪兽不能作融合召唤以外的特殊召唤。
+
+"Elemental HERO Bubbleman" + "Elemental HERO Clayman"
+Must be Fusion Summoned and cannot be Special Summoned by other ways. -/
+def elementalHEROMudballman : Card :=
+  { name := "元素英雄 泥球侠", kind := .monster { level := 6, atk := 1900, dfn := 3000, race := .warrior, attr := .earth, noSpecial := true, extra := some (.fusion [{ name := some "元素英雄 水泡侠" }, { name := some "元素英雄 黏土侠" }]) }, series := ["Elemental HERO", "HERO"] }
+
+/-- 元素英雄 新星主（Elemental HERO Nova Master）· 炎属性 · 战士族 · 8 星 · 攻 2600 / 守 2100 · 融合怪兽 · 效果怪兽 · 密码 1945387 · 只能融合召唤 · 诱发效果（战斗破坏对方怪兽时）
+
+「元素英雄」怪兽＋炎属性怪兽
+这张卡不用融合召唤不能特殊召唤。
+①：这张卡战斗破坏对方怪兽的场合发动。自己从卡组抽1张。
+
+1 "Elemental HERO" monster + 1 FIRE monster
+Must be Fusion Summoned. If this card destroys an opponent's monster by battle: Draw 1 card. -/
+def elementalHERONovaMaster : Card :=
+  { name := "元素英雄 新星主", kind := .monster { level := 8, atk := 2600, dfn := 2100, race := .warrior, attr := .fire, noSpecial := true, trigger := some { when := (.destroysByBattle false), effect := .draw 1 }, extra := some (.fusion [{ series := some "Elemental HERO" }, { attrs := [.fire] }]) }, series := ["Elemental HERO", "HERO"] }
+
+/-- 元素英雄 凤凰人（Elemental HERO Phoenix Enforcer）· 炎属性 · 战士族 · 6 星 · 攻 2100 / 守 1200 · 融合怪兽 · 效果怪兽 · 密码 41436536 · 只能融合召唤、不会被战斗破坏
+
+「元素英雄 羽翼侠」＋「元素英雄 爆热女郎」
+这只怪兽不能作融合召唤以外的特殊召唤。这张卡不会被战斗破坏。
+
+"Elemental HERO Avian" + "Elemental HERO Burstinatrix"
+Must be Fusion Summoned and cannot be Special Summoned by other ways. This card cannot be destroyed by battle. -/
+def elementalHEROPhoenixEnforcer : Card :=
+  { name := "元素英雄 凤凰人", kind := .monster { level := 6, atk := 2100, dfn := 1200, race := .warrior, attr := .fire, noSpecial := true, battleProof := some {}, extra := some (.fusion [{ name := some "元素英雄 羽翼侠" }, { name := some "元素英雄 爆热女郎" }]) }, series := ["Elemental HERO", "HERO"] }
+
+/-- 元素英雄 闪光凤凰人（Elemental HERO Shining Phoenix Enforcer）· 炎属性 · 战士族 · 8 星 · 攻 2500 / 守 2100 · 融合怪兽 · 效果怪兽 · 密码 88820235 · 只能融合召唤、自己墓地的 `{ series := some "Elemental HERO", sort := .any }` 卡每有 1 张攻击力上升 300、不会被战斗破坏
+
+「元素英雄 凤凰人」＋「元素英雄 电光侠」
+这只怪兽不能作融合召唤以外的特殊召唤。自己墓地每有1张名字带有「元素英雄」的卡，这张卡的攻击力上升300。这张卡不会被战斗破坏。
+
+"Elemental HERO Phoenix Enforcer" + "Elemental HERO Sparkman"
+Must be Fusion Summoned and cannot be Special Summoned by other ways. This card gains 300 ATK for each "Elemental HERO" card in your Graveyard. This card cannot be destroyed by battle. -/
+def elementalHEROShiningPhoenixEnforcer : Card :=
+  { name := "元素英雄 闪光凤凰人", kind := .monster { level := 8, atk := 2500, dfn := 2100, race := .warrior, attr := .fire, noSpecial := true, atkPer := some { f := { series := some "Elemental HERO", sort := .any }, n := 300, myGrave := true }, battleProof := some {}, extra := some (.fusion [{ name := some "元素英雄 凤凰人" }, { name := some "元素英雄 电光侠" }]) }, series := ["Elemental HERO", "HERO"] }
+
+/-- 元素英雄 荒野翼侠（Elemental HERO Wild Wingman）· 地属性 · 战士族 · 8 星 · 攻 1900 / 守 2300 · 融合怪兽 · 效果怪兽 · 密码 55615891 · 只能融合召唤 · 起动效果
+
+「元素英雄 荒野侠」＋「元素英雄 羽翼侠」
+这只怪兽不能作融合召唤以外的特殊召唤。可以丢弃1张手卡，把场上的1张魔法·陷阱卡破坏。
+
+"Elemental HERO Wildheart" + "Elemental HERO Avian"
+Must be Fusion Summoned. You can discard 1 card, then target 1 Spell/Trap on the field; destroy that target. -/
+def elementalHEROWildWingman : Card :=
+  { name := "元素英雄 荒野翼侠", kind := .monster { level := 8, atk := 1900, dfn := 2300, race := .warrior, attr := .earth, noSpecial := true, ignition := some { effect := .trig (.destroySpellTrap), cost := .discard 1 { sort := .any } }, extra := some (.fusion [{ name := some "元素英雄 荒野侠" }, { name := some "元素英雄 羽翼侠" }]) }, series := ["Elemental HERO", "HERO", "Wingman"] }
 
 /-- 下达裁决的女帝（Empress Judge）· 地属性 · 战士族 · 6 星 · 攻 2100 / 守 1700 · 融合怪兽 · 密码 15237615
 
@@ -5969,6 +6083,16 @@ def stJoan : Card :=
 "Gyroid" + "Steamroid" -/
 def steamGyroid : Card :=
   { name := "蒸汽旋翼机人", kind := .monster { level := 6, atk := 2200, dfn := 1600, race := .machine, attr := .earth, extra := some (.fusion [{ name := some "旋翼机人" }, { name := some "蒸汽机人" }]) }, series := ["roid"] }
+
+/-- 超级交通机人-巨大钻头（Super Vehicroid Jumbo Drill）· 地属性 · 机械族 · 8 星 · 攻 3000 / 守 2000 · 融合怪兽 · 效果怪兽 · 密码 36256625 · 贯穿
+
+「蒸汽机人」＋「钻头机人」＋「潜艇机人」
+这只怪兽的融合召唤只能用上记的卡进行。这张卡攻击守备表示怪兽时，若攻击力超过那个守备力，给与对方基本分那个数值的战斗伤害。
+
+"Steamroid" + "Drillroid" + "Submarineroid"
+A Fusion Summon of this card can only be done with the above Fusion Materials. If this card attacks a Defense Position monster, inflict piercing battle damage. -/
+def superVehicroidJumboDrill : Card :=
+  { name := "超级交通机人-巨大钻头", kind := .monster { level := 8, atk := 3000, dfn := 2000, race := .machine, attr := .earth, piercing := true, extra := some (.fusion [{ name := some "蒸汽机人" }, { name := some "钻头机人" }, { name := some "潜艇机人" }]) }, series := ["roid", "Vehicroid"] }
 
 /-- 千年龙（Thousand Dragon）· 风属性 · 龙族 · 7 星 · 攻 2400 / 守 2000 · 融合怪兽 · 密码 41462083
 
@@ -9527,9 +9651,20 @@ def extraMonsters : List Card := [
   bracchioRaidus,
   charubinTheFireKnight,
   crimsonSunbird,
+  cyberEndDragon,
+  cyberTwinDragon,
+  d3SFrog,
   darkfireDragon,
   deepseaShark,
+  dragonMasterKnight,
   dragonessTheWickedKnight,
+  elementalHEROEscuridao,
+  elementalHEROInferno,
+  elementalHEROMudballman,
+  elementalHERONovaMaster,
+  elementalHEROPhoenixEnforcer,
+  elementalHEROShiningPhoenixEnforcer,
+  elementalHEROWildWingman,
   empressJudge,
   flameGhost,
   flameSwordsman,
@@ -9571,6 +9706,7 @@ def extraMonsters : List Card := [
   soulHunter,
   stJoan,
   steamGyroid,
+  superVehicroidJumboDrill,
   thousandDragon,
   twinHeadedThunderDragon,
   vermillionSparrow,

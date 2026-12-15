@@ -190,6 +190,7 @@ import YuGiOh.TurnBound
   记录撤回（`State.finishSummon_refund`），自己的局面不变、只处理解放的怪兽诱发的效果（`State.finishSummon_negated`）；
   留下的话记作召唤过，召唤成功时诱发的效果排上去，打开召唤成功的窗口（`State.finishSummon_normal`）。
   额外卡组的怪兽和仪式怪兽一样，没有正规召唤过的话不能用效果特殊召唤（`Card.canSpecial_extra`）。
+  「必须融合召唤」的怪兽正规召唤过也不行（`Card.canSpecial_noSpecial`、`State.refFor_reborn_mustSummon`）。
 * **改变表示形式**（伊塔库亚的暴风、重力解除、地震、进入禁止！No Entry！！、卡片反转者、沙漠之光、『攻击』封禁、
   太阳之书；`PosMap`）：全部改变的效果要范围内有会改变表示形式的怪兽才能发动（`State.refFor_positions`），
   以 1 只为对象的效果的对象在范围内、会改变表示形式（`State.refFor_repos`）。连接怪兽不能改变表示形式
@@ -7757,6 +7758,20 @@ theorem State.negateSummon_normalSummoned (s : State) (who : Side) (ids : List N
 theorem Card.canSpecial_extra {c : Card} {spec : MonsterSpec} (hk : c.kind = .monster spec)
     (he : spec.extra.isSome = true) (hp : c.proper = false) : c.canSpecial = false := by
   simp [Card.canSpecial, hk, he, hp]
+
+/-- **「必须融合召唤」的怪兽正规召唤过也不能用效果特殊召唤**（`MonsterSpec.noSpecial`：ygopro 的 `aux.fuslimit`、
+`aux.synlimit`、`aux.xyzlimit`、`aux.linklimit`）：和只要正规召唤过就行的别的额外卡组的怪兽（`Card.canSpecial_extra`）
+不同，`Card.proper` 为真也不行。融合、同调、超量、连接召唤不看 `noSpecial`（`State.fusionOk` 这些） -/
+theorem Card.canSpecial_noSpecial {c : Card} {spec : MonsterSpec} (hk : c.kind = .monster spec)
+    (hn : spec.noSpecial = true) : c.canSpecial = false := by
+  simp [Card.canSpecial, hk, hn]
+
+/-- 所以死者苏生这类卡选不到墓地里「必须融合召唤」的怪兽（究极龙骑士、元素英雄 凤凰人），正规召唤过的也不行 -/
+theorem State.refFor_reborn_mustSummon (s : State) (who : Side) (own : Bool) (f : CardFilter) (dfn neg : Bool)
+    (side : Side) (i : Nat) {c : Card} {spec : MonsterSpec} (hc : (s.player side).grave[i]? = some c)
+    (hk : c.kind = .monster spec) (hn : spec.noSpecial = true) :
+    s.refFor who (.reborn own f dfn neg) (some (.grave side i)) = none :=
+  State.refFor_reborn_noSpecial s who own f dfn neg side i hc (Card.canSpecial_noSpecial hk hn)
 
 /-- **召唤规则的特殊召唤被无效的话，「1 回合 1 次」不算用过**（ygopro 的 `EFFECT_COUNT_CODE_OATH`）：
 召唤之际被无效、不在场上的怪兽，它的卡名的记录去掉了 -/

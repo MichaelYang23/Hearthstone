@@ -1693,6 +1693,9 @@ MONSTER_TRIGGER_TEMPLATES = [
                     f".search {card_filter(m[3], maxLevel=m[2])} false", optional=True, can_miss=when_can_miss(m))),
     (DESTROYS_BY_BATTLE + r"Inflict (\d+) (?:points of )?damage to your opponent\.",
      lambda m: trig(f"(.destroysByBattle {'true' if m[1] else 'false'})", f".damage {m[2]} 0")),
+    # Elemental HERO Nova Master draws (the condition `aux.bdocon`).
+    (DESTROYS_BY_BATTLE + r"Draw (\d+) cards?\.",
+     lambda m: trig(f"(.destroysByBattle {'true' if m[1] else 'false'})", f".draw {m[2]}")),
     # Blackwing - Shura the Blue Flame: from the Deck with the effects negated (`SummonFrom.negate`).
     (DESTROYS_BY_BATTLE + rf"You can Special Summon 1 {MON_WHO}monster with (\d+) or less (ATK|DEF) from your Deck"
      rf"{NEGATED}\.",
@@ -2350,6 +2353,9 @@ ATK_PER_MORE = [
      "对方的魔法与陷阱区的卡（里侧表示的也算）"),
     (GAINS + r"Continuous Spell in your Spell & Trap Zone()\.", ("mySpellTraps",),
      "{ sort := .spell (some .continuous) }", "自己的魔法与陷阱区的表侧表示的永续魔法"),
+    # The cards of an archetype in your GY, Spells and Traps too (Elemental HERO Shining Phoenix Enforcer:
+    # `Card.IsSetCard` in LOCATION_GRAVE).
+    (GAINS + r'"([^"]+)" card in your (?:GY|Graveyard)\.', ("myGrave",), "series", ""),
 ]
 STAT_PLACE_NAME = {"on the field": ("myField", "oppField"), "you control": ("myField",),
                    "your opponent controls": ("oppField",)}
@@ -2361,7 +2367,13 @@ def atk_per_more(sent: str) -> str | None:
         m = re.fullmatch(pat, sent)
         if not m:
             continue
-        if f is None:
+        if f == "series":
+            n, dfn, name = m[1], m[2], m[3]
+            if name not in SERIES:
+                return None
+            f = f"{{ series := some {json.dumps(name, ensure_ascii=False)}, sort := .any }}"
+            what = f"自己墓地的 `{f}` 卡"
+        elif f is None:
             n, dfn, name, where = m[1], m[2], m[3], m[4]
             if name in SERIES:
                 return None
@@ -2902,16 +2914,56 @@ def classify_extra(c: dict) -> tuple[tuple, str] | None:
         kind_lean = extra_kind(c, first.strip())
     except Unsupported:
         return None
+    rest, only = summon_only(k, rest.strip())
     if "Effect" not in tl:
-        return (([], None, None, None, None), kind_lean) if not rest.strip() else None
-    fake = dict(c, text=dict(c["text"], en=rest.strip()), level=c.get("level") or 1, typeLine=[tl[0]]
+        return (([], None, None, None, None), kind_lean) if not rest and not only else None
+    if not rest:
+        return ((["noSpecial"] if only else [], None, None, None, None), kind_lean)
+    fake = dict(c, text=dict(c["text"], en=rest), level=c.get("level") or 1, typeLine=[tl[0]]
                 + (["Tuner"] if "Tuner" in tl else []) + ["Effect"])
     fake["def"] = c.get("def") if c.get("def") is not None else 0
     r = classify_monster(fake)
     # A summon procedure from the hand (or a Normal Summon without Tributing) is no ability of an Extra Deck monster.
-    if r is not None and any(k.startswith(("proc := ", "freeSummon := ")) for k in r[0]):
+    if r is None or any(x.startswith(("proc := ", "freeSummon := ")) for x in r[0]):
         return None
-    return (r, kind_lean) if r is not None else None
+    if only:
+        if "noSpecial" in r[0] or (r[4] and r[4]["noSpecial"]):
+            return None
+        r = (["noSpecial"] + r[0], *r[1:])
+    return r, kind_lean
+
+
+# "Must be Fusion Summoned." (EFFECT_SPSUMMON_CONDITION with aux.fuslimit; aux.synlimit, aux.xyzlimit and
+# aux.linklimit for the Synchro, Xyz and Link Monsters; Ally of Justice Field Marshal's has no value at all): the
+# monster can only be Special Summoned by the Summon of its kind, from the Extra Deck, which the model's Fusion,
+# Synchro, Xyz and Link Summons do not check; no effect can Special Summon it, not even after it was properly Summoned
+# (`MonsterSpec.noSpecial`, `Card.canSpecial`). "and cannot be Special Summoned by other ways" says the same.
+SUMMON_ONLY = r"Must be {} Summoned(?: with the above (?:Fusion )?[Mm]aterials)?(?:,? and cannot be Special Summoned " \
+    r"by other ways)?\."
+# What every Extra Deck monster of the model already does: "A Fusion Summon of this card can only be done with the
+# above Fusion Materials." (no Fusion Substitute Monster, which the model does not have) and "This monster can only be
+# Special Summoned by Fusion Summon (from the Extra Deck)." (only while in the Extra Deck: once properly Summoned it can
+# be Special Summoned by effects, `Card.proper`).
+SUMMON_SAME = (r"A Fusion Summon of this (?:card|monster) can only be (?:done|conducted) with the above "
+               r"(?:Fusion Materials|Fusion Material Monsters|materials)\.",
+               r"This monster can only be Special Summoned by Fusion Summon \(from the Extra Deck\)\.")
+
+
+def summon_only(kind: str, text: str) -> tuple[str, bool]:
+    """The text of an Extra Deck monster of the kind `kind` (after its materials) without a leading sentence that
+    only restricts how it is Special Summoned (`SUMMON_ONLY`, `SUMMON_SAME`), and whether it can be Special Summoned
+    only by the Summon of its kind (`MonsterSpec.noSpecial`). A leading `(This card is always treated as an
+    "Archfiend" card.)` stays in front."""
+    t = re.match(r'\(This card is always treated as an? "[^"]+" card\.\)\s+', text)
+    head, body = (t[0], text[t.end():]) if t else ("", text)
+    m = re.match(SUMMON_ONLY.format(kind) + r"\s*", body)
+    if m:
+        return (head + body[m.end():]).strip(), True
+    for p in SUMMON_SAME if kind == "Fusion" else ():
+        m = re.match(p + r"\s*", body)
+        if m:
+            return (head + body[m.end():]).strip(), False
+    return text, False
 
 
 def hard_once(c: dict) -> tuple[str, bool]:
@@ -3392,8 +3444,11 @@ def ability_flags(c: dict, r: tuple) -> str:
 def ability_doc(c: dict, r: tuple) -> str:
     kws, ht, tr, ig, qk = r
     if kws:
-        return " · " + "、".join(keyword_zh(k) for k in kws) + \
-            (" · 诱发效果（" + trig_when_zh(tr) + "）" if tr else "")
+        # An Extra Deck monster that can only be Special Summoned by the Summon of its kind (`summon_only`).
+        e = next((x for x in EXTRA if x in c["typeLine"]), None)
+        return " · " + "、".join(f"只能{EXTRA_ZH[e][:2]}召唤" if k == "noSpecial" and e else keyword_zh(k)
+                                for k in kws) + \
+            (" · 诱发效果（" + trig_when_zh(tr) + "）" if tr else ability_doc(c, ([], ht, None, ig, qk)))
     if ht:
         return " · 手坑" if ht[0] != ".main" else " · 从手卡发动的起动效果" + ("（1 回合 1 次）" if ht[2] else "")
     if tr:
@@ -3578,6 +3633,7 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
         ("额外卡组的怪兽", len(extras), sum(kinds[f"{k} Monster"] for k in EXTRA),
          "不含灵摆怪兽；第一行的素材符合一个模板（融合：卡名、系列、种族、属性、攻击力 / 守备力的上限、通常怪兽；"
          "同调：1 只调整 + 1 只（以上）调整以外的怪兽；超量：同样等级的怪兽 n 只（以上）；连接：怪兽 n 只（以上）），"
+         "开头可以是「必须融合（同调、超量、连接）召唤」「这张卡的融合召唤不用上记的卡不能进行」这样的召唤条件，"
          "其余的部分和效果怪兽的条件一样"),
         ("魔法卡", len(spells), sum(kinds[f"{k} Spell"] for k in SPELL_ZH),
          "通常、速攻、永续、装备、场地、仪式魔法：效果文本整段符合一个模板（仪式魔法：仪式召唤收录了的仪式怪兽，"
@@ -3656,7 +3712,7 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
         ("留在场上的卡的其他持续效果（永续、装备、场地魔法，永续陷阱）",
          f'{sum(kinds[k] for k in PERSISTENT_KINDS) - (len(spells) + len(traps) - n_once - n_ritual)} 张'),
         ("额外卡组的怪兽的其他素材写法（「卡名不同的怪兽」「包含……的怪兽」「效果怪兽」……）、其他效果"
-         "（召唤条件、取除超量素材之后的其他效果、看连接标记的效果……）",
+         "（其他召唤条件、取除超量素材之后的其他效果、看连接标记的效果……）",
          f'{sum(kinds[f"{k} Monster"] for k in EXTRA) - len(extras)} 张'),
         ("有效果的仪式怪兽，其他仪式魔法（别的写法、仪式召唤收录不了的怪兽、解放墓地的怪兽……）",
          f'{kinds["Ritual Monster"] + kinds["Ritual Spell"] - len(rituals) - n_ritual} 张'),

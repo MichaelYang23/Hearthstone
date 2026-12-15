@@ -2,7 +2,7 @@
 
 **由 `scripts/import_yugioh.py generate` 生成，请不要手动修改。**
 
-数据日期 2026-12-05。`YuGiOh/RealCards.lean` 收录了 1387 张卡，占全部 14470 张卡（同一张卡的不同密码算一张）的 9.6%。只收录模型能**精确**表示的卡：判断标准是英文效果文本，而不是人工挑选。
+数据日期 2026-12-05。`YuGiOh/RealCards.lean` 收录了 1399 张卡，占全部 14470 张卡（同一张卡的不同密码算一张）的 9.7%。只收录模型能**精确**表示的卡：判断标准是英文效果文本，而不是人工挑选。
 
 ## 收录的卡
 
@@ -11,7 +11,7 @@
 | 通常怪兽 | 691 | 706 | 灵摆怪兽只收录没有灵摆效果的（刻度、发动到灵摆区和灵摆召唤建模了，灵摆效果还没有） |
 | 仪式怪兽 | 15 | 161 | 没有效果的：效果文本只是「可以用……仪式召唤」「只能用仪式魔法卡……仪式召唤」这样的提示 |
 | 效果怪兽 | 326 | 6353 | 效果文本的每一句都是贯穿 / 直接攻击 / 两次攻击 / 按张数上升或下降攻击力 / 给场上的怪兽加减攻击力 / 不会被战斗破坏 / 不受战斗伤害 / 召唤规则的特殊召唤 / 可以作为 2 只的数量解放 / 可以不用解放作召唤 / 只在伤害步骤内的攻击力变化的固定写法，或者整段符合一个手坑、从手卡发动的起动效果、诱发效果、起动效果、诱发即时效果的模板（也可以是贯穿 / 直接攻击加上一个诱发效果） |
-| 额外卡组的怪兽 | 76 | 2224 | 不含灵摆怪兽；第一行的素材符合一个模板（融合：卡名、系列、种族、属性、攻击力 / 守备力的上限、通常怪兽；同调：1 只调整 + 1 只（以上）调整以外的怪兽；超量：同样等级的怪兽 n 只（以上）；连接：怪兽 n 只（以上）），其余的部分和效果怪兽的条件一样 |
+| 额外卡组的怪兽 | 88 | 2224 | 不含灵摆怪兽；第一行的素材符合一个模板（融合：卡名、系列、种族、属性、攻击力 / 守备力的上限、通常怪兽；同调：1 只调整 + 1 只（以上）调整以外的怪兽；超量：同样等级的怪兽 n 只（以上）；连接：怪兽 n 只（以上）），开头可以是「必须融合（同调、超量、连接）召唤」「这张卡的融合召唤不用上记的卡不能进行」这样的召唤条件，其余的部分和效果怪兽的条件一样 |
 | 魔法卡 | 194 | 2921 | 通常、速攻、永续、装备、场地、仪式魔法：效果文本整段符合一个模板（仪式魔法：仪式召唤收录了的仪式怪兽，或者某个属性的任意仪式怪兽） |
 | 陷阱卡 | 85 | 2105 | 通常、反击、永续陷阱：效果文本整段符合一个模板 |
 
@@ -385,6 +385,7 @@
 | 隐形鸟 | Stealth Bird | 3 | 700 / 1700 |  | `.trig .turnSet` | 是 |  |
 | 蝗虫的军势 | Swarm of Locusts | 3 | 1000 / 500 |  | `.trig .turnSet` | 是 |  |
 | 圣甲虫群 | Swarm of Scarabs | 3 | 500 / 1000 |  | `.trig .turnSet` | 是 |  |
+| 元素英雄 荒野翼侠 | Elemental HERO Wild Wingman | 8 | 1900 / 2300 | 丢弃 1 张手卡 | `.trig (.destroySpellTrap)` |  |  |
 | 树熊海獭树熊 | Koalo-Koala | 6 | 2800 / 200 | 丢弃 1 张手卡 `{ races := [.beast] }` | `.trig (.destroyMonster { side := some .opp, faceDown := true })` |  |  |
 | 魔轰神 瓦尔基鲁斯 | Fabled Valkyrus | 8 | 2900 / 1700 | 丢弃 1 张手卡 `{ races := [.fiend] }` | `.trig (.draw 1)` | 是 |  |
 | 终焉守护者 阿德琉斯 | Adreus, Keeper of Armageddon | 5 阶 | 2600 / 1700 | 取除 1 个超量素材 | `.trig (.destroyCard { side := some .opp, faceDown := false })` | 是 |  |
@@ -421,9 +422,20 @@
 | 腕龙 | Bracchio-raidus | 融合怪兽 | 6 星 | 2200 / 2000 | `.fusion [{ name := some "双头恐龙王" }, { name := some "贪尸龙" }]` |  |
 | 炎之骑士 基拉 | Charubin the Fire Knight | 融合怪兽 | 3 星 | 1100 / 800 | `.fusion [{ name := some "怪兽蛋" }, { name := some "史汀" }]` |  |
 | 红阳鸟 | Crimson Sunbird | 融合怪兽 | 6 星 | 2300 / 1800 | `.fusion [{ name := some "圣鸟" }, { name := some "天空猎手" }]` |  |
+| 电子终结龙 | Cyber End Dragon | 融合怪兽 | 10 星 | 4000 / 2800 | `.fusion [{ name := some "电子龙" }, { name := some "电子龙" }, { name := some "电子龙" }]` | 贯穿 |
+| 电子双生龙 | Cyber Twin Dragon | 融合怪兽 | 8 星 | 2800 / 2100 | `.fusion [{ name := some "电子龙" }, { name := some "电子龙" }]` | 两次攻击 |
+| 三死青蛙 | D.3.S. Frog | 融合怪兽 | 8 星 | 2500 / 2000 | `.fusion [{ name := some "死亡青蛙" }, { name := some "死亡青蛙" }, { name := some "死亡青蛙" }]` | 自己墓地每有 1 只 `{ name := some "黄泉青蛙" }` 怪兽攻击力上升 500 |
 | 暗黑火炎龙 | Darkfire Dragon | 融合怪兽 | 4 星 | 1500 / 1250 | `.fusion [{ name := some "火炎草" }, { name := some "小龙" }]` |  |
 | 深海的潜鲛 | Deepsea Shark | 融合怪兽 | 5 星 | 1900 / 1600 | `.fusion [{ name := some "神鱼" }, { name := some "舌鱼" }]` |  |
+| 究极龙骑士 | Dragon Master Knight | 融合怪兽 | 12 星 | 5000 / 5000 | `.fusion [{ name := some "混沌战士" }, { name := some "青眼究极龙" }]` | 只能融合召唤、自己场上每有 1 只 `{ races := [.dragon] }` 怪兽（这张卡以外）攻击力上升 500 |
 | 魔装骑士 德拉格尼斯 | Dragoness the Wicked Knight | 融合怪兽 | 3 星 | 1200 / 900 | `.fusion [{ name := some "铠甲剑尾战士" }, { name := some "独眼盾龙" }]` |  |
+| 元素英雄 幽冥女郎 | Elemental HERO Escuridao | 融合怪兽 | 8 星 | 2500 / 2000 | `.fusion [{ series := some "Elemental HERO" }, { attrs := [.dark] }]` | 只能融合召唤、自己墓地每有 1 只 `{ series := some "Elemental HERO" }` 怪兽攻击力上升 100 |
+| 元素英雄 爆裂火焰侠 | Elemental HERO Inferno | 融合怪兽 | 8 星 | 2300 / 1600 | `.fusion [{ name := some "元素英雄 炽热侠" }, { name := some "元素英雄 火焰女郎" }]` | 只能融合召唤、这张卡和水属性的表侧表示怪兽战斗的场合，伤害步骤内攻击力上升 1000 |
+| 元素英雄 泥球侠 | Elemental HERO Mudballman | 融合怪兽 | 6 星 | 1900 / 3000 | `.fusion [{ name := some "元素英雄 水泡侠" }, { name := some "元素英雄 黏土侠" }]` | 只能融合召唤 |
+| 元素英雄 新星主 | Elemental HERO Nova Master | 融合怪兽 | 8 星 | 2600 / 2100 | `.fusion [{ series := some "Elemental HERO" }, { attrs := [.fire] }]` | 只能融合召唤 · 诱发效果（战斗破坏对方怪兽时） |
+| 元素英雄 凤凰人 | Elemental HERO Phoenix Enforcer | 融合怪兽 | 6 星 | 2100 / 1200 | `.fusion [{ name := some "元素英雄 羽翼侠" }, { name := some "元素英雄 爆热女郎" }]` | 只能融合召唤、不会被战斗破坏 |
+| 元素英雄 闪光凤凰人 | Elemental HERO Shining Phoenix Enforcer | 融合怪兽 | 8 星 | 2500 / 2100 | `.fusion [{ name := some "元素英雄 凤凰人" }, { name := some "元素英雄 电光侠" }]` | 只能融合召唤、自己墓地的 `{ series := some "Elemental HERO", sort := .any }` 卡每有 1 张攻击力上升 300、不会被战斗破坏 |
+| 元素英雄 荒野翼侠 | Elemental HERO Wild Wingman | 融合怪兽 | 8 星 | 1900 / 2300 | `.fusion [{ name := some "元素英雄 荒野侠" }, { name := some "元素英雄 羽翼侠" }]` | 只能融合召唤 · 起动效果 |
 | 下达裁决的女帝 | Empress Judge | 融合怪兽 | 6 星 | 2100 / 1700 | `.fusion [{ name := some "女王的影武者" }, { name := some "响女" }]` |  |
 | 火焰幽灵 | Flame Ghost | 融合怪兽 | 3 星 | 1000 / 800 | `.fusion [{ name := some "白骨" }, { name := some "岩浆人" }]` |  |
 | 炎之剑士 | Flame Swordsman | 融合怪兽 | 5 星 | 1800 / 1600 | `.fusion [{ name := some "火焰操纵者" }, { name := some "传说的剑豪 正树" }]` |  |
@@ -465,6 +477,7 @@
 | 狩魂魔人 | Soul Hunter | 融合怪兽 | 6 星 | 2200 / 1800 | `.fusion [{ name := some "神灯魔人" }, { name := some "来自异次元的侵略者" }]` |  |
 | 圣女 贞德 | St. Joan | 融合怪兽 | 7 星 | 2800 / 2000 | `.fusion [{ name := some "大慈大悲的修女" }, { name := some "堕天使 玛丽" }]` |  |
 | 蒸汽旋翼机人 | Steam Gyroid | 融合怪兽 | 6 星 | 2200 / 1600 | `.fusion [{ name := some "旋翼机人" }, { name := some "蒸汽机人" }]` |  |
+| 超级交通机人-巨大钻头 | Super Vehicroid Jumbo Drill | 融合怪兽 | 8 星 | 3000 / 2000 | `.fusion [{ name := some "蒸汽机人" }, { name := some "钻头机人" }, { name := some "潜艇机人" }]` | 贯穿 |
 | 千年龙 | Thousand Dragon | 融合怪兽 | 7 星 | 2400 / 2000 | `.fusion [{ name := some "时间魔术师" }, { name := some "宝贝龙" }]` |  |
 | 双头雷龙 | Twin-Headed Thunder Dragon | 融合怪兽 | 7 星 | 2800 / 2100 | `.fusion [{ name := some "雷龙" }, { name := some "雷龙" }]` |  |
 | 朱雀 | Vermillion Sparrow | 融合怪兽 | 5 星 | 1900 / 1500 | `.fusion [{ name := some "赤剑之莱蒙多斯" }, { name := some "炎之魔神" }]` |  |
@@ -787,7 +800,7 @@
 |---|---|
 | 其他通常魔法、速攻魔法、通常陷阱、反击陷阱的效果（召唤无效的其他写法、回到手卡、表示形式变更的其他写法、其他代价……） | 2998 张 |
 | 留在场上的卡的其他持续效果（永续、装备、场地魔法，永续陷阱） | 1684 张 |
-| 额外卡组的怪兽的其他素材写法（「卡名不同的怪兽」「包含……的怪兽」「效果怪兽」……）、其他效果（召唤条件、取除超量素材之后的其他效果、看连接标记的效果……） | 2148 张 |
+| 额外卡组的怪兽的其他素材写法（「卡名不同的怪兽」「包含……的怪兽」「效果怪兽」……）、其他效果（其他召唤条件、取除超量素材之后的其他效果、看连接标记的效果……） | 2136 张 |
 | 有效果的仪式怪兽，其他仪式魔法（别的写法、仪式召唤收录不了的怪兽、解放墓地的怪兽……） | 211 张 |
 | 灵摆效果（灵摆区的卡的效果；没有灵摆效果的灵摆怪兽已经收录） | 388 张 |
 | 其他效果怪兽的效果（其他诱发效果、起动效果、诱发即时效果、永续效果……） | 6019 张 |

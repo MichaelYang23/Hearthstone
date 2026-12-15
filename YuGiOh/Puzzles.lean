@@ -8760,4 +8760,127 @@ theorem puzzle221_rules :
       some (["突进"], [(4500, 4800), (1800, 1000)]) := by
   decide
 
+/-! # 第六十五部分：必须融合召唤的怪兽
+
+「这张卡不用融合召唤不能特殊召唤」（「必须融合召唤」，ygopro 的 `aux.fuslimit`；同调、超量、连接怪兽是
+`aux.synlimit`、`aux.xyzlimit`、`aux.linklimit`）的怪兽只能用自己那种召唤从额外卡组特殊召唤：融合召唤照样可以，
+可是正规召唤过、送去墓地之后也不能被死者苏生这类效果特殊召唤（`MonsterSpec.noSpecial`，`Card.canSpecial_noSpecial`）。
+别的额外卡组的怪兽只要正规召唤过就行（`Card.proper`）。「这张卡的融合召唤不用上记的卡不能进行」不用改什么：
+模型里没有融合代替怪兽。另外，元素英雄 新星主战斗破坏对方怪兽时抽 1 张；元素英雄 闪光凤凰人数的是自己墓地的
+「元素英雄」卡（魔法、陷阱卡也算，`CardFilter.sort` 是 `.any`）。 -/
+
+/-! ## 残局 222：究极龙骑士和死者苏生
+
+自己场上有青眼究极龙（4500 攻），手卡是死者苏生。自己墓地有正规召唤过的究极龙骑士（5000 攻。必须融合召唤；
+自己场上的其他龙族怪兽每有 1 只，攻击力上升 500）、没有正规召唤过的电子双生龙（2800 攻，可以攻击 2 次）和
+青眼白龙（3000 攻）。对手场上没有卡。
+
+究极龙骑士正规召唤过也不能被死者苏生（不然 4500 + 5500 = 10000）；电子双生龙没有正规召唤过，也不行
+（不然 4500 + 2800 × 2 = 10100）。只能苏生青眼白龙：4500 + 3000 = 7500。 -/
+
+def puzzle222 (lp : Nat) : State :=
+  State.setup { monsters := [blueEyesUltimateDragon.toMonster], hand := [monsterReborn],
+                grave := [{ dragonMasterKnight with proper := true }, cyberTwinDragon, blueEyesWhiteDragon] } { lp }
+
+/-- 死者苏生墓地的第 2 张（青眼白龙），两只都直接攻击 -/
+theorem puzzle222_line :
+    (puzzle222 7500).isLethal [.activate 0 (some (.grave .mine 2 .main)), .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle222_wins : (puzzle222 7500).Wins := by decide +kernel
+
+theorem puzzle222_lp7501 : ¬ (puzzle222 7501).Wins := by decide +kernel
+
+/-- 死者苏生选不了究极龙骑士和没有正规召唤过的电子双生龙；正规召唤过的电子双生龙可以，攻击 2 次：10100。
+场上有青眼究极龙、宝贝龙和混沌战士的话，究极龙骑士是 5000 + 500 × 2 = 6000。用融合把手卡的元素英雄 羽翼侠和
+元素英雄 爆热女郎融合召唤元素英雄 凤凰人（必须融合召唤）可以 -/
+theorem puzzle222_rules :
+    (puzzle222 8000).run [.activate 0 (some (.grave .mine 0 .main))] = none ∧
+    (puzzle222 8000).run [.activate 0 (some (.grave .mine 1 .main))] = none ∧
+    ((State.setup { monsters := [blueEyesUltimateDragon.toMonster], hand := [monsterReborn],
+                    grave := [{ cyberTwinDragon with proper := true }] } {}).run
+      [.activate 0 (some (.grave .mine 0 .main)), .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass,
+        .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass,
+        .pass]).map (·.opp.lp) = some 0 ∧
+    (let s := State.setup { monsters := [dragonMasterKnight.toMonster, blueEyesUltimateDragon.toMonster,
+                                         babyDragon.toMonster, blackLusterSoldier5405694.toMonster] } {}
+     s.me.monsters.map (s.atkOf .mine)) = [6000, 4500, 1200, 3000] ∧
+    ((State.setup { hand := [polymerization, elementalHEROAvian, elementalHEROBurstinatrix],
+                    extra := [elementalHEROPhoenixEnforcer] } {}).run
+      [.activate 0 none, .pass, .pass, .choose (some (.fusion 0 [0, 1] [] false))]).map
+      (·.me.monsters.map Monster.name) = some ["元素英雄 凤凰人"] := by
+  decide
+
+/-! ## 残局 223：元素英雄 荒野翼侠
+
+自己场上有元素英雄 荒野翼侠（1900 攻。丢弃 1 张手卡，以场上 1 张魔法·陷阱卡为对象：破坏；没有次数限制），
+手卡是突进（速攻魔法，攻击力上升 700）和宝贝龙。对手场上有表侧表示的和平使者（攻击力 1500 以上的怪兽不能攻击宣言），
+盖放着魔法筒。
+
+荒野翼侠的效果用两次，把两张手卡都丢弃，破坏和平使者和魔法筒，直接攻击：1900。留着突进的话只能破坏一张：
+留着和平使者不能攻击，留着魔法筒的话攻击被弹回。 -/
+
+def puzzle223 (lp : Nat) : State :=
+  State.setup { monsters := [elementalHEROWildWingman.toMonster], hand := [rushRecklessly, babyDragon] }
+    { lp, spellTraps := [messengerOfPeace.toFaceUp, magicCylinder.toSet] }
+
+/-- 丢弃宝贝龙（第 1 张手卡）破坏和平使者，丢弃突进破坏魔法筒（这时是对手的第 0 张魔法·陷阱卡），直接攻击 -/
+theorem puzzle223_line :
+    (puzzle223 1900).isLethal [.ignite 0 [1] (some (.spellTrap .opp 0)), .pass, .pass,
+      .ignite 0 [0] (some (.spellTrap .opp 0)), .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass,
+      .pass, .pass] = true := by decide
+
+theorem puzzle223_wins : (puzzle223 1900).Wins := by decide +kernel
+
+theorem puzzle223_lp1901 : ¬ (puzzle223 1901).Wins := by decide +kernel
+
+/-- 和平使者在场上不能攻击；只破坏和平使者、把突进加在荒野翼侠上攻击的话，魔法筒给与自己 2600；
+没有手卡的话，对手场上有和平使者也不能发动效果 -/
+theorem puzzle223_rules :
+    ((puzzle223 8000).run [.toBattle, .pass, .pass, .attack 0 none]).isSome = false ∧
+    ((puzzle223 8000).run [.ignite 0 [1] (some (.spellTrap .opp 0)), .pass, .pass, .toBattle, .pass, .pass,
+      .activate 0 (some (.monster .mine 0)), .pass, .pass, .attack 0 none, .pass, .activateSet 0 none, .pass,
+      .pass]).map (fun s => (s.me.lp, s.opp.lp)) = some (5400, 8000) ∧
+    (State.setup { monsters := [elementalHEROWildWingman.toMonster] }
+      { spellTraps := [messengerOfPeace.toFaceUp] }).run [.ignite 0 [] (some (.spellTrap .opp 0))] = none := by
+  decide
+
+/-! ## 残局 224：元素英雄 新星主和元素英雄 闪光凤凰人
+
+自己场上有元素英雄 新星主（2600 攻。战斗破坏对方怪兽时抽 1 张）和元素英雄 闪光凤凰人（2500 攻。自己墓地的
+「元素英雄」卡每有 1 张，攻击力上升 300），墓地是元素英雄 羽翼侠、元素英雄 爆热女郎和融合，卡组是突进。
+对手场上有宝贝龙（1200 攻）。
+
+闪光凤凰人是 2500 + 300 × 2 = 3100（融合不是「元素英雄」卡）。新星主攻击宝贝龙（1400），抽到突进，
+加在闪光凤凰人上直接攻击（3800）：一共 5200。闪光凤凰人先攻击宝贝龙的话新星主没有怪兽可以破坏，只有 1900 + 2600 = 4500。 -/
+
+def puzzle224 (lp : Nat) : State :=
+  State.setup { monsters := [elementalHERONovaMaster.toMonster, elementalHEROShiningPhoenixEnforcer.toMonster],
+                grave := [elementalHEROAvian, elementalHEROBurstinatrix, polymerization], deck := [rushRecklessly] }
+    { lp, monsters := [babyDragon.toMonster] }
+
+/-- 新星主攻击宝贝龙，发动新星主的诱发效果抽突进，突进加在闪光凤凰人上，闪光凤凰人直接攻击 -/
+theorem puzzle224_line :
+    (puzzle224 5200).isLethal [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass,
+      .trigger 0 none, .pass, .pass, .activate 0 (some (.monster .mine 1)), .pass, .pass, .attack 1 none, .pass,
+      .pass, .pass, .pass] = true := by decide
+
+theorem puzzle224_wins : (puzzle224 5200).Wins := by decide +kernel
+
+theorem puzzle224_lp5201 : ¬ (puzzle224 5201).Wins := by decide +kernel
+
+/-- 一开始闪光凤凰人 3100；闪光凤凰人先攻击：4500。对手场上是青眼白龙（3000 攻）的话，新星主攻击它被战斗破坏，
+送去墓地的新星主也是「元素英雄」卡：闪光凤凰人 3400 -/
+theorem puzzle224_rules :
+    (puzzle224 8000).me.monsters.map ((puzzle224 8000).atkOf .mine) = [2600, 3100] ∧
+    ((puzzle224 8000).run [.toBattle, .pass, .pass, .attack 1 (some 0), .pass, .pass, .pass, .pass, .attack 0 none,
+      .pass, .pass, .pass, .pass]).map (·.opp.lp) = some 3500 ∧
+    ((State.setup
+        { monsters := [elementalHERONovaMaster.toMonster, elementalHEROShiningPhoenixEnforcer.toMonster],
+          grave := [elementalHEROAvian, elementalHEROBurstinatrix, polymerization], deck := [rushRecklessly] }
+        { monsters := [blueEyesWhiteDragon.toMonster] }).run
+      [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass]).map
+      (fun s => (s.me.lp, s.me.monsters.map (s.atkOf .mine))) = some (7600, [3400]) := by
+  decide
+
 end YuGiOh.Puzzles
