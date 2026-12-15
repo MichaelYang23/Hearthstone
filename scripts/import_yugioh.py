@@ -2333,8 +2333,56 @@ def stat_filter(who: str, level: str | None) -> str:
     return card_filter(who, **extra)
 
 
+# More things to count (`StatPer`): a card name without "monster" (Swamp Battleguard, Harpie's Pet Dragon: ygopro
+# counts the face-up cards with that code), the cards in your hand (Muka Muka; Flash Assailant loses ATK/DEF,
+# `down`), your banished cards (Golden Homunculus), the cards in your opponent's Spell & Trap Zone (Neo-Spacian Flare
+# Scarab: `Card.IsType(TYPE_SPELL+TYPE_TRAP)` on their field, face-down cards and the Pendulum Zones included) and the
+# face-up Continuous Spells in yours (Dweller in the Depths: `GetType()==TYPE_SPELL+TYPE_CONTINUOUS`). Each pattern
+# gives the places and fields, the `CardFilter` (None: the quoted name) and the Chinese description of what is counted.
+GAINS = r"(?:This card gains|Gains) (\d+) ATK(/DEF| and DEF)? for each "
+ATK_PER_MORE = [
+    (GAINS + r'"([^"]+)" (on the field|you control|your opponent controls)\.', None, None, ""),
+    (GAINS + r"card in your hand()\.", ("myHand",), "{ sort := .any }", "自己的手卡"),
+    (r"Decrease the ATK( and DEF) of this card by (\d+) points for each card in your hand()\.", ("myHand", "down"),
+     "{ sort := .any }", "自己的手卡"),
+    (GAINS + r"of your banished cards()\.", ("myBanished",), "{ sort := .any }", "自己除外状态的卡"),
+    (GAINS + r"Spell/Trap your opponent controls()\.", ("oppSpellTraps", "faceDown"), "{ sort := .any }",
+     "对方的魔法与陷阱区的卡（里侧表示的也算）"),
+    (GAINS + r"Continuous Spell in your Spell & Trap Zone()\.", ("mySpellTraps",),
+     "{ sort := .spell (some .continuous) }", "自己的魔法与陷阱区的表侧表示的永续魔法"),
+]
+STAT_PLACE_NAME = {"on the field": ("myField", "oppField"), "you control": ("myField",),
+                   "your opponent controls": ("oppField",)}
+
+
+def atk_per_more(sent: str) -> str | None:
+    """`atkPer := some { ... }` of a sentence matched with ATK_PER_MORE."""
+    for pat, places, f, what in ATK_PER_MORE:
+        m = re.fullmatch(pat, sent)
+        if not m:
+            continue
+        if f is None:
+            n, dfn, name, where = m[1], m[2], m[3], m[4]
+            if name in SERIES:
+                return None
+            f, places = name_filter(name), STAT_PLACE_NAME[where]
+            what = "·".join(STAT_PLACE_ZH[x] for x in places) if len(places) == 1 else "场上"
+            what += f"的表侧表示的 `{f}` 怪兽"
+        elif places[-1] == "down":
+            dfn, n = m[1], m[2]
+        else:
+            n, dfn = m[1], m[2]
+        flags = list(places) + (["dfn"] if dfn else [])
+        k = f"atkPer := some {{ f := {f}, n := {n}" + "".join(f", {x} := true" for x in flags) + " }"
+        unit = "只" if what.endswith("怪兽") else "张"
+        KEYWORD_ZH_DYN[k] = (f"{what}每有 1 {unit}攻击力{'和守备力' if dfn else ''}"
+                             f"{'下降' if 'down' in places else '上升'} {n}")
+        return k
+    return None
+
+
 def atk_per_of(sent: str) -> str | None:
-    """`atkPer := some { ... }` of a sentence matched with ATK_PER_RE."""
+    """`atkPer := some { ... }` of a sentence matched with ATK_PER_RE (or ATK_PER_MORE)."""
     for pat, kind in ATK_PER_RE:
         m = re.fullmatch(pat, sent)
         if not m:
@@ -2355,7 +2403,7 @@ def atk_per_of(sent: str) -> str | None:
                              + ("（这张卡以外）" if other or except_ else "")
                              + f"攻击力{'和守备力' if dfn else ''}上升 {n}")
         return k
-    return None
+    return atk_per_more(sent)
 
 
 # "All face-up \"Genex\" monsters you control gain 400 ATK." and the like (`MonsterSpec.boosts`, `Boost`, see `State.boost`
@@ -2366,8 +2414,18 @@ BOOST_CLAUSE = (rf"[Aa]ll (?:face-up )?((?:{ATTR_RE} )?(?:{RACES_OR_RE})?(?: ?\"
                 r"(on the field|you control|your opponent controls) (gain|lose) (\d+) ATK")
 
 
+# The older wording of Hoshiningen's effect (Star Boy, Milus Radiant, Bladefly, Witch's Apprentice): the same
+# ygopro script (EFFECT_TYPE_FIELD, EFFECT_UPDATE_ATTACK on both Monster Zones, +500 and -400 by Attribute).
+OLD_BOOST = (rf"As long as this card remains face-up on the field, increase the ATK of all ({ATTR_RE}) monsters "
+             rf"by (\d+) points and decrease the ATK of all ({ATTR_RE}) monsters by (\d+) points\.")
+
+
 def boosts_of(sent: str) -> str | None:
-    """`boosts := [...]` of a sentence made of BOOST_CLAUSE joined by ", also "."""
+    """`boosts := [...]` of a sentence made of BOOST_CLAUSE joined by ", also " (or OLD_BOOST)."""
+    m = re.fullmatch(OLD_BOOST, sent)
+    if m:
+        sent = (f"All {m[1]} monsters on the field gain {m[2]} ATK, "
+                f"also all {m[3]} monsters on the field lose {m[4]} ATK.")
     if not sent.endswith("."):
         return None
     clauses = sent[:-1].split(", also ")
@@ -3371,7 +3429,8 @@ def render_lean(header: dict, monsters: list, extras: list, spells: list, traps:
         "",
         f"* 通常怪兽（灵摆怪兽只收录没有灵摆效果的）：{normal} 张；",
         f"* 没有效果的仪式怪兽（`MonsterSpec.ritual`；效果文本只是「可以用……仪式召唤」这样的提示）：{rituals} 张；",
-        f"* 效果只有贯穿、直接攻击、两次攻击、按张数上升攻击力（`StatPer`，破坏之剑士、机械王）、给场上的怪兽加减攻击力（`Boost`，总剑司令 加特姆士、超级流星）、"
+        f"* 效果只有贯穿、直接攻击、两次攻击、按张数上升或下降攻击力（`StatPer`，破坏之剑士、机械王、姆卡姆卡、"
+         f"秒杀之暗杀者）、给场上的怪兽加减攻击力（`Boost`，总剑司令 加特姆士、超级流星）、"
         f"不会被战斗破坏（`BattleProof`，翻弄敌人的精灵剑士、旋翼机人；`Shield`，亚马逊女王）、这张卡进行的战斗中不受战斗伤害"
         f"（重型战士）、召唤规则的特殊召唤（`Proc`，电子龙、诡术师）、可以作为 2 只的数量解放（帝王海马）、"
         f"可以不用解放作召唤（电子鲨）这几种能力的效果怪兽：{keyword} 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；",
@@ -3511,7 +3570,8 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
          "没有效果的：效果文本只是「可以用……仪式召唤」「只能用仪式魔法卡……仪式召唤」这样的提示"),
         ("效果怪兽", sum(1 for c, (k, h, t, g, q) in monsters if k or h or t or g or q),
          kinds["Effect Monster (main deck)"],
-         "效果文本的每一句都是贯穿 / 直接攻击 / 两次攻击 / 按张数上升攻击力 / 给场上的怪兽加减攻击力 / 不会被战斗破坏 / "
+         "效果文本的每一句都是贯穿 / 直接攻击 / 两次攻击 / 按张数上升或下降攻击力 / 给场上的怪兽加减攻击力 / "
+          "不会被战斗破坏 / "
          "不受战斗伤害 / 召唤规则的特殊召唤 / 可以作为 2 只的数量解放 / 可以不用解放作召唤 / "
          "只在伤害步骤内的攻击力变化的固定写法，"
          "或者整段符合一个手坑、从手卡发动的起动效果、诱发效果、起动效果、诱发即时效果的模板（也可以是贯穿 / 直接攻击加上一个诱发效果）"),

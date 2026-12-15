@@ -2830,7 +2830,8 @@ theorem State.paused_budget (s : State) (ls : List Link) (neg : List Nat) :
 
 /-- 连锁结算完关上窗口：窗口的预算（召唤之际的窗口留着的）放出来 -/
 theorem State.clearChain_core (s : State) :
-    ({ s with chain := [], window := none, priority := .mine, passes := 0, resolving := none, graveOut := [] } :
+    ({ s with chain := [], window := none, priority := .mine, passes := 0, resolving := none, graveOut := [],
+              leaving := [] } :
       State).core + windowWeight s.window = s.core := by
   have h0 : windowWeight none = 0 := rfl
   simp only [State.core, State.battleBudget, h0]
@@ -2857,8 +2858,10 @@ theorem State.resolveFrom_budget (ls : List Link) :
     simp only [State.resolveFrom]
     split
     · exact Nat.le_of_eq (State.paused_budget s _ neg)
-    · have h1 := State.resolveLink_core s neg ls.length l
-      have h2 := ih (s.resolveLink neg ls.length l).1 (s.resolveLink neg ls.length l).2
+    · have h1 := State.resolveLink_core { s with chain := l :: ls } neg ls.length l
+      have h2 := ih ({ s with chain := l :: ls }.resolveLink neg ls.length l).1
+        ({ s with chain := l :: ls }.resolveLink neg ls.length l).2
+      have h0 : ({ s with chain := l :: ls } : State).core = s.core := rfl
       simp only [chainWeight, List.map_cons, List.sum_cons] at h2 ⊢
       omega
 

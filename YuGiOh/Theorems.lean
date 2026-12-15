@@ -213,8 +213,11 @@ import YuGiOh.TurnBound
 * **攻击力·守备力的变化**（`State.atkOf`、`State.defOf`）：原本的数值，加上直到回合结束的上升（突进、盾矛），
   按张数上升的数值（`State.atkOf_atkPer`：破坏之剑士数对方场上表侧表示的和墓地里的卡 `State.perCount_opp`；
   完美机械王、机械王-原型不数自己 `State.perCount_other`；朱罗纪原角龙也数里侧表示的 `State.perCount_faceDown`；
-  深海之怒、机械王-原型的守备力也上升 `State.defPerBonus_eq`），魔法陷阱卡和怪兽的持续效果的上升，
-  再减去下降的数值（弱体化之假面、超级流星；最低为 0）。「只在伤害步骤内」的变化（`State.battleMod`）只算进行中的
+  深海之怒、机械王-原型的守备力也上升 `State.defPerBonus_eq`；姆卡姆卡数自己的手卡 `State.perCount_hand`；
+  新空间侠·火焰甲虫数对方的魔法与陷阱区的卡，盖放的和连锁上的也数 `State.perCount_oppSpellTraps`；
+  龙脉栖息者数自己的魔法与陷阱区的表侧表示的卡 `State.perCount_mySpellTraps`），魔法陷阱卡和怪兽的持续效果的上升，
+  再减去下降的数值（弱体化之假面、超级流星；秒杀之暗杀者按手卡的张数下降 `State.atkOf_atkPer_down`、
+  `State.defPerLoss_eq`；最低为 0，全部加起来之后才取 0）。「只在伤害步骤内」的变化（`State.battleMod`）只算进行中的
   战斗里的两只怪兽：宣言攻击时、没有战斗时、不在这次战斗里的怪兽都没有（`State.battleMod_declared`、
   `State.battleMod_noBattle`、`State.battleMod_bystander`）；冲刺战士攻击时上升（`State.battleMod_attacks`），
   电子化明星只在直接攻击时（`State.battleMod_direct`），蒸汽机人被攻击时下降（`State.battleMod_attacked`），
@@ -697,16 +700,30 @@ theorem State.Frame.hurtBy {s t : State} {side : Side} {b : Attack} {n id : Nat}
   · exact State.Frame.dealing (State.Frame.hurt h)
   · exact State.Frame.hurt h
 
+theorem State.Frame.setLeaving {s t : State} {xs : List (Side × Card)} (h : s.Frame t) :
+    s.Frame { t with leaving := xs } :=
+  h.trans ⟨⟨rfl, Or.inl rfl, rfl, id, id, id⟩, rfl, rfl, rfl, rfl, rfl⟩
+
 theorem State.Frame.finishLink {s t : State} {l : Link} (h : s.Frame t) : s.Frame (t.finishLink l) := by
   unfold State.finishLink
   split
-  · exact State.Frame.modifyPlayer (fun _ => ⟨rfl, fun h => h, List.Sublist.refl _⟩) h
+  · rename_i c _
+    exact State.Frame.setLeaving
+      (State.Frame.modifyPlayer (side := l.who) (f := fun p => { p with grave := p.grave ++ [c] })
+        (fun _ => ⟨rfl, fun h => h, List.Sublist.refl _⟩) h)
   · exact h
 
 theorem State.Frame.skipLink {s t : State} {negated : Bool} {l : Link} (h : s.Frame t) :
     s.Frame (t.skipLink negated l) := by
   unfold State.skipLink
-  split <;> exact State.Frame.modifyPlayer (fun _ => ⟨rfl, fun h => h, List.Sublist.refl _⟩) h
+  split
+  · rename_i c _
+    exact State.Frame.setLeaving
+      (State.Frame.modifyPlayer (side := l.who) (f := fun p =>
+        { p with grave := p.grave ++ [c], locked := if negated && c.once then p.locked.erase c.name else p.locked,
+                 oaths := if negated then p.oaths.erase c.oath else p.oaths })
+        (fun _ => ⟨rfl, fun h => h, List.Sublist.refl _⟩) h)
+  · exact State.Frame.modifyPlayer (fun _ => ⟨rfl, fun h => h, List.Sublist.refl _⟩) h
 
 theorem State.Frame.setBattle {s t : State} {b : Option Attack} (h : s.Frame t) :
     s.Frame { t with battle := b } :=
@@ -1238,7 +1255,8 @@ theorem State.finishSummon_keeps (s : State) (ids : List Nat) (kind : SumKind) (
 theorem State.resolveFrom_cons (s : State) (neg : List Nat) (l : Link) (ls : List Link) :
     s.resolveFrom neg (l :: ls) =
       if s.needsChoice neg ls.length l then { s with chain := l :: ls, resolving := some neg }
-      else (s.resolveLink neg ls.length l).1.resolveFrom (s.resolveLink neg ls.length l).2 ls := rfl
+      else ({ s with chain := l :: ls }.resolveLink neg ls.length l).1.resolveFrom
+        ({ s with chain := l :: ls }.resolveLink neg ls.length l).2 ls := rfl
 
 theorem State.resolveFrom_keeps (ls : List Link) :
     ∀ (s : State) (neg : List Nat), s.Keeps (s.resolveFrom neg ls) := by
@@ -1248,17 +1266,20 @@ theorem State.resolveFrom_keeps (ls : List Link) :
     simp only [State.resolveFrom]
     split
     · exact State.Keeps.trans
-        (t := { s with chain := [], window := none, priority := .mine, passes := 0, resolving := none, graveOut := [] })
+        (t := { s with chain := [], window := none, priority := .mine, passes := 0, resolving := none, graveOut := [],
+                       leaving := [] })
         (State.Keeps.of_eq rfl rfl rfl rfl) (State.finishSummon_keeps _ _ _ _ _)
     · exact State.Keeps.trans
-        (t := { s with chain := [], window := none, priority := .mine, passes := 0, resolving := none, graveOut := [] })
+        (t := { s with chain := [], window := none, priority := .mine, passes := 0, resolving := none, graveOut := [],
+                       leaving := [] })
         (State.Keeps.of_eq rfl rfl rfl rfl) (State.afterChain_keeps _)
   | cons l ls ih =>
     intro s neg
     rw [State.resolveFrom_cons]
     split
     · exact State.Keeps.of_eq rfl rfl rfl rfl
-    · exact (State.resolveLink_frame s neg ls.length l).toKeeps.trans (ih _ _)
+    · exact State.Keeps.trans (s := s) (t := { s with chain := l :: ls }) (State.Keeps.of_eq rfl rfl rfl rfl)
+        ((State.resolveLink_frame { s with chain := l :: ls } neg ls.length l).toKeeps.trans (ih _ _))
 
 theorem State.closeWindow_keeps (s : State) : s.Keeps s.closeWindow := State.resolveFrom_keeps _ _ _
 
@@ -2430,15 +2451,17 @@ theorem State.resolveFrom_ctl (ls : List Link) : ∀ (s : State) (neg : List Nat
     split
     · exact State.finishSummon_ctl _ rfl rfl rfl _ _ _ _
     · obtain ⟨h1, h2, h3⟩ := State.afterChain_ctl
-        { s with chain := [], window := none, priority := .mine, passes := 0, resolving := none, graveOut := [] } rfl rfl
+        { s with chain := [], window := none, priority := .mine, passes := 0, resolving := none, graveOut := [],
+                 leaving := [] } rfl rfl
       exact ⟨State.afterChain_resolving _, h1, h2, h3⟩
   | cons l ls ih =>
     intro s neg
     rw [State.resolveFrom_cons]
     split
     · exact Or.inr ⟨rfl, rfl, List.suffix_refl _⟩
-    · have hf := State.resolveLink_frame s neg ls.length l
-      rcases ih (s.resolveLink neg ls.length l).1 (s.resolveLink neg ls.length l).2 with h | h
+    · have hf := State.resolveLink_frame { s with chain := l :: ls } neg ls.length l
+      rcases ih ({ s with chain := l :: ls }.resolveLink neg ls.length l).1
+        ({ s with chain := l :: ls }.resolveLink neg ls.length l).2 with h | h
       · exact Or.inl h
       · exact Or.inr ⟨h.1, h.2.1.trans hf.window, h.2.2.trans (List.suffix_cons _ _)⟩
 
@@ -5749,14 +5772,30 @@ theorem State.defPerBonus_none (s : State) (side : Side) (m : Monster) (hm : m.s
     s.defPerBonus side m = 0 := by
   simp [State.defPerBonus, hm]
 
+theorem State.atkPerLoss_none (s : State) (side : Side) (m : Monster) (hm : m.spec.atkPer = none) :
+    s.atkPerLoss side m = 0 := by
+  simp [State.atkPerLoss, hm]
+
+theorem State.defPerLoss_none (s : State) (side : Side) (m : Monster) (hm : m.spec.atkPer = none) :
+    s.defPerLoss side m = 0 := by
+  simp [State.defPerLoss, hm]
+
 /-- **破坏之剑士、机械王**：表侧表示的这只怪兽的攻击力是原本的攻击力加上「数的地方里满足条件的卡的数量 × `n`」
 （`State.perCount`），再加上别的修正 -/
 theorem State.atkOf_atkPer (s : State) (side : Side) (m : Monster) {p : StatPer}
-    (h : m.spec.atkPer = some p) (hf : m.faceUp = true) :
+    (h : m.spec.atkPer = some p) (hf : m.faceUp = true) (hd : p.down = false) :
     s.atkOf side m = m.spec.atk + m.atkBonus + p.n * s.perCount side m p + (s.mods side m).atkUp +
       (s.boost side m).atkUp + (s.battleMod side m).atkUp -
         ((s.mods side m).atkDown + (s.boost side m).atkDown + (s.battleMod side m).atkDown + m.atkLoss) := by
-  simp only [State.atkOf, State.atkPerBonus, h, hf, ↓reduceIte]
+  simp [State.atkOf, State.atkPerBonus, State.atkPerLoss, h, hf, hd]
+
+/-- **秒杀之暗杀者**：按张数下降的（`StatPer.down`）从攻击力里减去「张数 × `n`」，不加 -/
+theorem State.atkOf_atkPer_down (s : State) (side : Side) (m : Monster) {p : StatPer}
+    (h : m.spec.atkPer = some p) (hf : m.faceUp = true) (hd : p.down = true) :
+    s.atkOf side m = m.spec.atk + m.atkBonus + (s.mods side m).atkUp + (s.boost side m).atkUp +
+      (s.battleMod side m).atkUp - ((s.mods side m).atkDown + (s.boost side m).atkDown +
+        (s.battleMod side m).atkDown + m.atkLoss + p.n * s.perCount side m p) := by
+  simp [State.atkOf, State.atkPerBonus, State.atkPerLoss, h, hf, hd]
 
 /-- **破坏之剑士**：数对方场上表侧表示的和对方墓地里的满足条件的卡 -/
 theorem State.perCount_opp (s : State) (side : Side) (m : Monster) (f : CardFilter) (n : Nat) :
@@ -5777,6 +5816,60 @@ theorem State.defPerBonus_eq (s : State) (side : Side) (m : Monster) {p : StatPe
     s.defPerBonus side m = s.atkPerBonus side m := by
   simp [State.defPerBonus, State.atkPerBonus, h, hf, hd]
 
+/-- **秒杀之暗杀者**：守备力也按同样的张数下降 -/
+theorem State.defPerLoss_eq (s : State) (side : Side) (m : Monster) {p : StatPer}
+    (h : m.spec.atkPer = some p) (hd : p.dfn = true) :
+    s.defPerLoss side m = s.atkPerLoss side m := by
+  simp [State.defPerLoss, State.atkPerLoss, h, hd]
+
+/-- 什么条件都没有的 `{ sort := .any }`：等级 12 以下的怪兽卡和所有魔法陷阱卡都满足（卡片数据里的等级都在 12 以下） -/
+theorem CardFilter.any_matches (c : Card) (h : ∀ spec, c.kind = .monster spec → spec.level ≤ 12) :
+    ({ sort := .any } : CardFilter).matches c = true := by
+  unfold CardFilter.matches
+  cases hk : c.kind with
+  | monster spec => simp [CardFilter.monsterOk, h spec hk]
+  | spell _ _ _ _ => simp
+  | trap _ _ _ _ _ => simp
+
+/-- **姆卡姆卡、秒杀之暗杀者**：数自己的手卡（`f` 是 `{ sort := .any }`：每张都算） -/
+theorem State.perCount_hand (s : State) (side : Side) (m : Monster) (n : Nat) (dfn down : Bool)
+    (h : ∀ c ∈ (s.player side).hand, ∀ spec, c.kind = .monster spec → spec.level ≤ 12) :
+    s.perCount side m { f := { sort := .any }, n, myHand := true, dfn, down } = (s.player side).hand.length := by
+  simp only [State.perCount, ite_true, ite_false, Bool.false_eq_true, Nat.zero_add]
+  exact List.countP_eq_length.mpr fun c hc => CardFilter.any_matches c (h c hc)
+
+/-- **新空间侠·火焰甲虫**：数对方的魔法与陷阱区的卡，里侧表示的也数（`faceDown`）；
+连锁上对方发动的卡也数（`State.chainCards`：ygopro 里它们在场上） -/
+theorem State.perCount_oppSpellTraps (s : State) (side : Side) (m : Monster) (n : Nat)
+    (h : ∀ c ∈ (s.player side.other).spellTraps, ∀ spec, c.card.kind = .monster spec → spec.level ≤ 12)
+    (hc : ∀ c ∈ s.chainCards side.other, ∀ spec, c.kind = .monster spec → spec.level ≤ 12) :
+    s.perCount side m { f := { sort := .any }, n, oppSpellTraps := true, faceDown := true } =
+      (s.player side.other).spellTraps.length + (s.chainCards side.other).length := by
+  simp only [State.perCount, ite_true, ite_false, Bool.false_eq_true, Nat.zero_add, Bool.or_true, Bool.true_and]
+  rw [List.countP_eq_length.mpr fun c hc' => CardFilter.any_matches c.card (h c hc'),
+    List.countP_eq_length.mpr fun c hc' => CardFilter.any_matches c (hc c hc')]
+
+/-- 连锁上的卡：发动的魔法陷阱卡在 `chain` 上，结算完送去墓地的还记在 `leaving` 里，
+整个连锁结算完才清空（没有连锁时是空的） -/
+theorem State.chainCards_nil (s : State) (side : Side) (h : s.chain = []) (hl : s.leaving = []) :
+    s.chainCards side = [] := by
+  simp [State.chainCards, h, hl]
+
+/-- 一环结算完、发动的卡送去墓地之后，这张卡还算在连锁上的卡里（ygopro 里整个连锁结算完才离场） -/
+theorem State.chainCards_finishLink (s : State) (l : Link) (c : Card) (h : l.card = some c) (side : Side) :
+    (s.finishLink l).chainCards side = s.chainCards side ++ (if l.who == side then [c] else []) := by
+  unfold State.finishLink State.chainCards
+  rw [h]
+  cases l.who <;> cases side <;> simp [State.modifyPlayer]
+
+/-- **龙脉栖息者**：数自己的魔法与陷阱区的表侧表示的卡（`faceDown` 为假：盖放的不算）和连锁上自己发动的卡
+（发动中的永续魔法已经表侧表示放在场上了） -/
+theorem State.perCount_mySpellTraps (s : State) (side : Side) (m : Monster) (f : CardFilter) (n : Nat) :
+    s.perCount side m { f, n, mySpellTraps := true } =
+      (s.player side).spellTraps.countP (fun c => c.faceUp && f.matches c.card) +
+        (s.chainCards side).countP f.matches := by
+  simp [State.perCount]
+
 /-- 没有「只在伤害步骤内」的攻击力变化的怪兽（`MonsterSpec.inBattle = []`），这个修正是 0 -/
 theorem State.battleMod_nil (s : State) (side : Side) (m : Monster) (h : m.spec.inBattle = []) :
     s.battleMod side m = {} := by
@@ -5790,12 +5883,13 @@ theorem State.atkOf_updateMonster (s : State) (side : Side) (id : Nat) (f : Mons
     (hb : ∀ c ∈ (s.player side).monsters, c.id = id → c.spec.boosts = [] ∧ (f c).spec.boosts = []) :
     (s.updateMonster side id f).atkOf who m = s.atkOf who m := by
   simp only [State.atkOf, State.mods_updateMonster, State.boost_updateMonster_nil _ _ _ _ _ _ hb,
-    State.atkPerBonus_none _ _ _ hm, State.battleMod_nil _ _ _ hi]
+    State.atkPerBonus_none _ _ _ hm, State.atkPerLoss_none _ _ _ hm, State.battleMod_nil _ _ _ hi]
 
 theorem State.defOf_updateMonster (s : State) (side : Side) (id : Nat) (f : Monster → Monster)
     (who : Side) (m : Monster) (hm : m.spec.atkPer = none) (hi : m.spec.inBattle = []) :
     (s.updateMonster side id f).defOf who m = s.defOf who m := by
-  simp only [State.defOf, State.mods_updateMonster, State.defPerBonus_none _ _ _ hm, State.battleMod_nil _ _ _ hi]
+  simp only [State.defOf, State.mods_updateMonster, State.defPerBonus_none _ _ _ hm, State.defPerLoss_none _ _ _ hm,
+    State.battleMod_nil _ _ _ hi]
 
 theorem State.piercingOf_updateMonster (s : State) (side : Side) (id : Nat) (f : Monster → Monster)
     (who : Side) (m : Monster) : (s.updateMonster side id f).piercingOf who m = s.piercingOf who m := by
@@ -5848,11 +5942,12 @@ theorem State.atkOf_flipTo (s : State) (side : Side) (id : Nat) (pos : Position)
     (hb : ∀ c ∈ (s.player side).monsters, c.id = id → c.spec.boosts = []) :
     (s.flipTo side id pos).atkOf who m = s.atkOf who m := by
   simp only [State.atkOf, State.mods_flipTo, State.boost_flipTo _ _ _ _ _ _ hb, State.atkPerBonus_none _ _ _ hm,
-    State.battleMod_nil _ _ _ hi]
+    State.atkPerLoss_none _ _ _ hm, State.battleMod_nil _ _ _ hi]
 
 theorem State.defOf_flipTo (s : State) (side : Side) (id : Nat) (pos : Position) (who : Side) (m : Monster)
     (hm : m.spec.atkPer = none) (hi : m.spec.inBattle = []) : (s.flipTo side id pos).defOf who m = s.defOf who m := by
-  simp only [State.defOf, State.mods_flipTo, State.defPerBonus_none _ _ _ hm, State.battleMod_nil _ _ _ hi]
+  simp only [State.defOf, State.mods_flipTo, State.defPerBonus_none _ _ _ hm, State.defPerLoss_none _ _ _ hm,
+    State.battleMod_nil _ _ _ hi]
 
 theorem State.battleAtk_flipTo (s : State) (side : Side) (id : Nat) (pos : Position) (b : Attack) (a : Monster)
     (ha : a.spec.atkPer = none) (hi : a.spec.inBattle = [])
@@ -7925,16 +8020,17 @@ theorem State.resolve_tally_lp (s : State) (who : Side) (n : Nat) (t : Tally) (r
 
 /-- **数的地方**：对方的手卡（革命、死亡树熊）、对方场上的怪兽（自业自得、漏雷：里侧表示的也算）、
 对方的手卡和场上的卡（内置式机枪）、对方墓地（公墓炸弹）、对方除外的卡（D.D.炸药）、对方的魔法与陷阱区（剑之女王）、
-场上的怪兽（圣精灵的祝福） -/
+场上的怪兽（圣精灵的祝福）。对方的魔法与陷阱区也要数连锁上对方发动的卡（`State.chainCards`） -/
 theorem State.tally_simple (s : State) (who : Side) :
     s.tally who { oppHand := true } = (s.player who.other).hand.length ∧
       s.tally who { opp := true } = (s.player who.other).monsters.length ∧
       s.tally who { opp := true, oppSpellTraps := true, oppHand := true } =
-        (s.player who.other).monsters.length + (s.player who.other).spellTraps.length +
-          (s.player who.other).hand.length ∧
+        (s.player who.other).monsters.length + ((s.player who.other).spellTraps.length +
+          (s.chainCards who.other).length) + (s.player who.other).hand.length ∧
       s.tally who { oppGrave := true } = (s.player who.other).grave.length ∧
       s.tally who { oppBanished := true } = (s.player who.other).banished.length ∧
-      s.tally who { oppSpellTraps := true } = (s.player who.other).spellTraps.length ∧
+      s.tally who { oppSpellTraps := true } =
+        (s.player who.other).spellTraps.length + (s.chainCards who.other).length ∧
       s.tally who { mine := true, opp := true } =
         (s.player who).monsters.length + (s.player who.other).monsters.length := by
   simp [State.tally, List.countP_true]

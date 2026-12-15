@@ -8565,4 +8565,199 @@ theorem puzzle217_rules :
       [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass]).map (·.opp.lp) = some 7300 := by
   decide
 
+/-! # 第六十四部分：按手卡、魔法与陷阱区、除外的卡的张数变化的攻击力
+
+「每有 1 张……，攻击力上升（下降）n」（`MonsterSpec.atkPer`）现在还能数自己的手卡（姆卡姆卡、秒杀之暗杀者）、
+自己除外的卡（黄金人工生命体，里侧除外的也算）、自己和对方的魔法与陷阱区的卡（龙脉栖息者、新空间侠·火焰甲虫）；
+按张数下降的（`StatPer.down`）和别的修正加在一起之后才取 0（ygopro 的 `card::get_atk_def`）。
+连锁上发动的魔法陷阱卡在 ygopro 里还在场上，也要数（`State.chainCards`）：魔法筒结算时自己也算。
+另外，旧写法的「全部风属性的怪兽攻击力上升 500，地属性的怪兽攻击力下降 400」（刃蝇、金毛犼、海星小子、见习魔女）
+也认作给场上的怪兽加减攻击力（`Boost`）。 -/
+
+/-! ## 残局 218：秒杀之暗杀者和姆卡姆卡
+
+自己场上有秒杀之暗杀者（2000 攻。自己的手卡每有 1 张，攻击力·守备力下降 400）和姆卡姆卡（600 攻。
+自己的手卡每有 1 张，攻击力·守备力上升 300），手卡是 1 张突进（速攻魔法，攻击力上升 700）。对手场上没有卡。
+
+手卡有 1 张的时候秒杀之暗杀者是 1600，姆卡姆卡是 900。先用姆卡姆卡直接攻击（900），然后把突进加在秒杀之暗杀者上：
+手卡没有了，2000 + 700 = 2700。一共 3600。先用突进的话姆卡姆卡只有 600：3300；先用秒杀之暗杀者攻击、
+突进加在姆卡姆卡上：1600 + 1300 = 2900；不用突进只有 2500。 -/
+
+def puzzle218 (lp : Nat) : State :=
+  State.setup { monsters := [flashAssailant.toMonster, mukaMuka.toMonster], hand := [rushRecklessly] } { lp }
+
+/-- 姆卡姆卡直接攻击，突进加在秒杀之暗杀者上，秒杀之暗杀者直接攻击 -/
+theorem puzzle218_line :
+    (puzzle218 3600).isLethal [.toBattle, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass,
+      .activate 0 (some (.monster .mine 0)), .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by
+  decide
+
+theorem puzzle218_wins : (puzzle218 3600).Wins := by decide +kernel
+
+theorem puzzle218_lp3601 : ¬ (puzzle218 3601).Wins := by decide +kernel
+
+/-- 开始时秒杀之暗杀者 1600 / 1600，姆卡姆卡 900 / 600；在主要阶段把突进加在姆卡姆卡上：手卡没有了，
+秒杀之暗杀者 2000 / 2000，姆卡姆卡 1300 / 300。先用突进再攻击：3300；先用秒杀之暗杀者攻击、突进加在姆卡姆卡上：2900；
+不用突进：2500。手卡 7 张时秒杀之暗杀者的攻击力是 0（不是负数），
+发动 1 张突进之后是 2000 + 700 - 2400 = 300（ygopro 也是全部加起来之后才取 0），手卡 6 张时是 700。
+手卡有 2 张突进时对手连锁突进发动内置式机枪（对方每有 1 张手卡和场上的卡，200 伤害）：手卡 1 张、怪兽 2 只，
+还有连锁上的突进（ygopro 里它已经在场上了）：800。再连锁第 2 张突进的话，它先结算、送去墓地，
+可是 ygopro 里整个连锁结算完才离场，机枪结算时还要数它（`State.leaving`）：手卡 0 张，还是 800 -/
+theorem puzzle218_rules :
+    (puzzle218 8000).me.monsters.map (fun m => ((puzzle218 8000).atkOf .mine m, (puzzle218 8000).defOf .mine m)) =
+      [(1600, 1600), (900, 600)] ∧
+    ((puzzle218 8000).run [.activate 0 (some (.monster .mine 1)), .pass, .pass]).map
+      (fun s => s.me.monsters.map fun m => (s.atkOf .mine m, s.defOf .mine m)) = some [(2000, 2000), (1300, 300)] ∧
+    ((puzzle218 8000).run [.activate 0 (some (.monster .mine 0)), .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass]).map (·.opp.lp) =
+      some 4700 ∧
+    ((puzzle218 8000).run [.toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass,
+      .activate 0 (some (.monster .mine 1)), .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass]).map
+      (·.opp.lp) = some 5100 ∧
+    ((puzzle218 8000).run [.toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass,
+      .attack 1 none, .pass, .pass, .pass, .pass]).map (·.opp.lp) = some 5500 ∧
+    ((State.setup { monsters := [flashAssailant.toMonster], hand := List.replicate 7 rushRecklessly } {}).run
+      [.toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass]).map (·.opp.lp) = some 8000 ∧
+    ((State.setup { monsters := [flashAssailant.toMonster], hand := List.replicate 7 rushRecklessly } {}).run
+      [.activate 0 (some (.monster .mine 0)), .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass,
+        .pass, .pass]).map (·.opp.lp) = some 7700 ∧
+    ((State.setup { monsters := [flashAssailant.toMonster], hand := List.replicate 6 rushRecklessly } {}).run
+      [.activate 0 (some (.monster .mine 0)), .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass,
+        .pass, .pass]).map (·.opp.lp) = some 7300 ∧
+    ((State.setup
+        { monsters := [flashAssailant.toMonster, mukaMuka.toMonster], hand := [rushRecklessly, rushRecklessly] }
+        { spellTraps := [secretBarrel.toSet] }).run
+      [.activate 0 (some (.monster .mine 0)), .activateSet 0 none, .pass, .pass]).map (·.me.lp) = some 7200 ∧
+    ((State.setup
+        { monsters := [flashAssailant.toMonster, mukaMuka.toMonster], hand := [rushRecklessly, rushRecklessly] }
+        { spellTraps := [secretBarrel.toSet] }).run
+      [.activate 0 (some (.monster .mine 0)), .activateSet 0 none, .activate 0 (some (.monster .mine 0)), .pass,
+        .pass]).map (·.me.lp) = some 7200 := by
+  decide
+
+/-! ## 残局 219：见习魔女
+
+自己场上有血腥魔兽人（暗属性，1900 攻）和紫翠玉龙（光属性，2000 攻）。对手场上有见习魔女（暗属性，550 攻。
+场上的暗属性怪兽攻击力上升 500，光属性怪兽攻击力下降 400）。
+
+见习魔女也给自己这边的血腥魔兽人加攻击力：2400 攻击见习魔女（1050），1350；见习魔女被破坏之后
+紫翠玉龙回到 2000，直接攻击：一共 3350。先用紫翠玉龙（1600）攻击的话只有 550 + 1900 = 2450。 -/
+
+def puzzle219 (lp : Nat) : State :=
+  State.setup { monsters := [vorseRaider.toMonster, alexandriteDragon.toMonster] }
+    { lp, monsters := [witchsApprentice.toMonster] }
+
+/-- 血腥魔兽人攻击见习魔女，紫翠玉龙直接攻击 -/
+theorem puzzle219_line :
+    (puzzle219 3350).isLethal [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass,
+      .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle219_wins : (puzzle219 3350).Wins := by decide +kernel
+
+theorem puzzle219_lp3351 : ¬ (puzzle219 3351).Wins := by decide +kernel
+
+/-- 紫翠玉龙先攻击：5550；见习魔女是守备表示（守备力 500）的话 2000；金毛犼（地属性上升 500，风属性下降 400）
+和刃蝇（风属性上升 500，地属性下降 400）一起在场上：400 + 700；海星小子（水属性上升 500，炎属性下降 400）
+和新空间侠·火焰甲虫（炎属性，500 攻）：1050 + 100 -/
+theorem puzzle219_rules :
+    ((puzzle219 8000).run [.toBattle, .pass, .pass, .attack 1 (some 0), .pass, .pass, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass]).map (·.opp.lp) = some 5550 ∧
+    ((State.setup { monsters := [vorseRaider.toMonster, alexandriteDragon.toMonster] }
+        { monsters := [witchsApprentice.toMonster .defense] }).run
+      [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass,
+        .pass]).map (·.opp.lp) = some 6000 ∧
+    ((State.setup { monsters := [milusRadiant.toMonster, bladefly.toMonster] } {}).run
+      [.toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass,
+        .pass]).map (·.opp.lp) = some 6900 ∧
+    ((State.setup { monsters := [starBoy.toMonster, neoSpacianFlareScarab.toMonster] } {}).run
+      [.toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass,
+        .pass]).map (·.opp.lp) = some 6850 := by
+  decide
+
+/-! ## 残局 220：新空间侠·火焰甲虫和和平使者
+
+自己场上有新空间侠·火焰甲虫（500 攻。对方场上的魔法·陷阱卡每有 1 张，攻击力上升 400），手卡是旋风。
+对手场上有表侧表示的和平使者（攻击力 1500 以上的怪兽不能攻击宣言），盖放着魔法筒和黑洞（这回合发动不了）。
+
+盖放的卡也算：火焰甲虫现在是 1700，不能攻击。用旋风破坏和平使者的话是 1300，攻击被魔法筒弹回；
+破坏魔法筒的话也是 1300，可以攻击：1300。 -/
+
+def puzzle220 (lp : Nat) : State :=
+  State.setup { monsters := [neoSpacianFlareScarab.toMonster], hand := [mysticalSpaceTyphoon] }
+    { lp, spellTraps := [messengerOfPeace.toFaceUp, magicCylinder.toSet, darkHole.toSet] }
+
+/-- 旋风破坏魔法筒，火焰甲虫直接攻击 -/
+theorem puzzle220_line :
+    (puzzle220 1300).isLethal [.activate 0 (some (.spellTrap .opp 1)), .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle220_wins : (puzzle220 1300).Wins := by decide +kernel
+
+theorem puzzle220_lp1301 : ¬ (puzzle220 1301).Wins := by decide +kernel
+
+/-- 不用旋风不能攻击；旋风破坏和平使者的话，魔法筒给与自己 1300（魔法筒结算时还在场上，火焰甲虫也数它）；
+破坏黑洞的话也被弹回。野蛮人1号（1550 攻）和野蛮人2号（1800 攻）互相加 500：2050 + 2300；
+野蛮人1号里侧表示的话野蛮人2号是 1800。龙脉栖息者（1500 攻）数自己的魔法与陷阱区的表侧表示的永续魔法：
+盖放的混沌护盾不算；表侧表示的混沌护盾和和平使者都算，1500 + 600 = 2100（和平使者让它不能攻击） -/
+theorem puzzle220_rules :
+    ((puzzle220 8000).run [.toBattle, .pass, .pass, .attack 0 none]).isSome = false ∧
+    ((puzzle220 8000).run [.activate 0 (some (.spellTrap .opp 0)), .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .activateSet 0 none, .pass, .pass]).map (fun s => (s.me.lp, s.opp.lp)) =
+      some (6700, 8000) ∧
+    ((puzzle220 8000).run [.activate 0 (some (.spellTrap .opp 2)), .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .activateSet 1 none, .pass, .pass]).map (fun s => (s.me.lp, s.opp.lp)) =
+      some (6700, 8000) ∧
+    ((State.setup { monsters := [lavaBattleguard.toMonster, swampBattleguard.toMonster] } {}).run
+      [.toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass,
+        .pass]).map (·.opp.lp) = some 3650 ∧
+    ((State.setup { monsters := [lavaBattleguard.toMonster .faceDown, swampBattleguard.toMonster] } {}).run
+      [.toBattle, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass]).map (·.opp.lp) = some 6200 ∧
+    ((State.setup { monsters := [dwellerInTheDepths.toMonster], spellTraps := [yellowLusterShield.toSet] } {}).run
+      [.toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass]).map (·.opp.lp) = some 6500 ∧
+    ((State.setup { monsters := [dwellerInTheDepths.toMonster],
+                    spellTraps := [yellowLusterShield.toFaceUp, messengerOfPeace.toFaceUp] } {}).run
+      [.toBattle, .pass, .pass, .attack 0 none]).isSome = false := by
+  decide
+
+/-! ## 残局 221：黄金人工生命体和强欲而贪欲之壶
+
+自己场上有黄金人工生命体（1500 攻。自己除外的卡每有 1 张，攻击力·守备力上升 300）。手卡是强欲而贪欲之壶，
+卡组 12 张：上面 10 张宝贝龙，然后是混沌护盾（永续魔法）和突进。对手场上没有卡。
+
+强欲而贪欲之壶里侧除外卡组上面 10 张（里侧除外的也算）：黄金人工生命体 4500。抽到混沌护盾和突进，
+突进再加 700：一共 5200。不用强欲而贪欲之壶只有 1500。 -/
+
+def puzzle221 (lp : Nat) : State :=
+  State.setup
+    { monsters := [goldenHomunculus.toMonster], hand := [potOfDesires],
+      deck := List.replicate 10 babyDragon ++ [yellowLusterShield, rushRecklessly] }
+    { lp }
+
+/-- 强欲而贪欲之壶，突进（手卡的第 2 张）加在黄金人工生命体上，直接攻击 -/
+theorem puzzle221_line :
+    (puzzle221 5200).isLethal [.activate 0 none, .pass, .pass, .toBattle, .pass, .pass,
+      .activate 1 (some (.monster .mine 0)), .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by
+  decide
+
+theorem puzzle221_wins : (puzzle221 5200).Wins := by decide +kernel
+
+theorem puzzle221_lp5201 : ¬ (puzzle221 5201).Wins := by decide +kernel
+
+/-- 强欲而贪欲之壶之后：除外 10 张，手卡是混沌护盾和突进，黄金人工生命体 4500 / 4500；不用它直接攻击：1500。
+场上还有龙脉栖息者（1500 攻。自己的魔法与陷阱区的表侧表示的永续魔法每有 1 张，攻击力上升 300）的话，
+发动混沌护盾（守备力上升 300）之后黄金人工生命体 4500 / 4800，龙脉栖息者 1800 / 1000 -/
+theorem puzzle221_rules :
+    ((puzzle221 8000).run [.activate 0 none, .pass, .pass]).map
+      (fun s => (s.me.banished.length, s.me.hand.map (·.name), s.me.monsters.map fun m => (s.atkOf .mine m,
+        s.defOf .mine m))) = some (10, ["混沌护盾", "突进"], [(4500, 4500)]) ∧
+    ((puzzle221 8000).run [.toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass]).map (·.opp.lp) =
+      some 6500 ∧
+    ((State.setup
+        { monsters := [goldenHomunculus.toMonster, dwellerInTheDepths.toMonster], hand := [potOfDesires],
+          deck := List.replicate 10 babyDragon ++ [yellowLusterShield, rushRecklessly] } {}).run
+      [.activate 0 none, .pass, .pass, .activate 0 none, .pass, .pass]).map
+      (fun s => (s.me.hand.map (·.name), s.me.monsters.map fun m => (s.atkOf .mine m, s.defOf .mine m))) =
+      some (["突进"], [(4500, 4800), (1800, 1000)]) := by
+  decide
+
 end YuGiOh.Puzzles

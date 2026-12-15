@@ -10,7 +10,7 @@ import YuGiOh.Basic
 
 * 通常怪兽（灵摆怪兽只收录没有灵摆效果的）：691 张；
 * 没有效果的仪式怪兽（`MonsterSpec.ritual`；效果文本只是「可以用……仪式召唤」这样的提示）：15 张；
-* 效果只有贯穿、直接攻击、两次攻击、按张数上升攻击力（`StatPer`，破坏之剑士、机械王）、给场上的怪兽加减攻击力（`Boost`，总剑司令 加特姆士、超级流星）、不会被战斗破坏（`BattleProof`，翻弄敌人的精灵剑士、旋翼机人；`Shield`，亚马逊女王）、这张卡进行的战斗中不受战斗伤害（重型战士）、召唤规则的特殊召唤（`Proc`，电子龙、诡术师）、可以作为 2 只的数量解放（帝王海马）、可以不用解放作召唤（电子鲨）这几种能力的效果怪兽：108 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
+* 效果只有贯穿、直接攻击、两次攻击、按张数上升或下降攻击力（`StatPer`，破坏之剑士、机械王、姆卡姆卡、秒杀之暗杀者）、给场上的怪兽加减攻击力（`Boost`，总剑司令 加特姆士、超级流星）、不会被战斗破坏（`BattleProof`，翻弄敌人的精灵剑士、旋翼机人；`Shield`，亚马逊女王）、这张卡进行的战斗中不受战斗伤害（重型战士）、召唤规则的特殊召唤（`Proc`，电子龙、诡术师）、可以作为 2 只的数量解放（帝王海马）、可以不用解放作召唤（电子鲨）这几种能力的效果怪兽：120 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
 * 手坑（效果是从手卡丢弃发动的一个诱发即时效果）：3 张；
 * 效果是一个从手卡发动的起动效果（把这张卡从手卡丢弃或者送去墓地，在自己的主要阶段发动；`Trigger.main`）的效果怪兽：9 张（守墓的司令官、电虫……）；
 * 效果是一个诱发效果（`TrigAbility`）的效果怪兽：157 张（反转效果、召唤成功时、反转召唤成功时、被战斗破坏时、从场上送去墓地时、战斗破坏对方怪兽时、被丢弃去墓地时、伤害步骤开始时）；
@@ -4553,6 +4553,14 @@ If you control a "Blackwing" monster other than "Blackwing - Bora the Spear", yo
 def blackwingBoraTheSpear : Card :=
   { name := "黑羽-黑枪之布拉斯特", kind := .monster { level := 4, atk := 1700, dfn := 800, race := .wingedBeast, attr := .dark, piercing := true, proc := some { cond := .control { series := some "Blackwing", except := ["黑羽-黑枪之布拉斯特"] } 1 false } }, series := ["Blackwing"] }
 
+/-- 刃蝇（Bladefly）· 风属性 · 昆虫族 · 2 星 · 攻 600 / 守 700 · 效果怪兽 · 密码 28470714 · 场上表侧表示的 `{ attrs := [.wind] }` 怪兽攻击力上升 500，场上表侧表示的 `{ attrs := [.earth] }` 怪兽攻击力下降 400
+
+只要这张卡在场上表侧表示存在，全部风属性的怪兽攻击力上升500。地属性的怪兽攻击力下降400。
+
+As long as this card remains face-up on the field, increase the ATK of all WIND monsters by 500 points and decrease the ATK of all EARTH monsters by 400 points. -/
+def bladefly : Card :=
+  { name := "刃蝇", kind := .monster { level := 2, atk := 600, dfn := 700, race := .insect, attr := .wind, boosts := [{ f := { attrs := [.wind] }, atkUp := 500 }, { f := { attrs := [.earth] }, atkDown := 400 }] }, series := ["Attribute Booster", "Recolored counterpart"] }
+
 /-- 武神器-足（Bujingi Wolf）· 光属性 · 兽族 · 4 星 · 攻 1100 / 守 2000 · 效果怪兽 · 密码 32202803 · 自己场上这张卡以外的表侧表示的 `{ races := [.beast, .beastWarrior, .wingedBeast], side := some .mine }` 怪兽不会被战斗破坏
 
 只要这张卡在场上表侧表示存在，这张卡以外的自己场上的兽族·兽战士族·鸟兽族怪兽不会被战斗破坏。
@@ -4658,6 +4666,14 @@ This card can be treated as 2 Tributes for the Tribute Summon of a DARK monster.
 def doubleCoston : Card :=
   { name := "双价体", kind := .monster { level := 4, atk := 1700, dfn := 1650, race := .zombie, attr := .dark, doubleTribute := some { attrs := [.dark] } } }
 
+/-- 龙脉栖息者（Dweller in the Depths）· 地属性 · 龙族 · 3 星 · 攻 1500 / 守 700 · 效果怪兽 · 密码 46508640 · 自己的魔法与陷阱区的表侧表示的永续魔法每有 1 张攻击力上升 300
+
+①：这张卡的攻击力上升自己的魔法与陷阱区域的永续魔法卡数量×300。
+
+Gains 300 ATK for each Continuous Spell in your Spell & Trap Zone. -/
+def dwellerInTheDepths : Card :=
+  { name := "龙脉栖息者", kind := .monster { level := 3, atk := 1500, dfn := 700, race := .dragon, attr := .earth, atkPer := some { f := { sort := .spell (some .continuous) }, n := 300, mySpellTraps := true } } }
+
 /-- 机甲忍者 地（Earth Armor Ninja）· 地属性 · 战士族 · 5 星 · 攻 1600 / 守 1200 · 效果怪兽 · 密码 22812068 · 召唤规则的特殊召唤（只有对方场上有怪兽）
 
 对方场上有怪兽存在，自己场上没有怪兽存在的场合，这张卡可以从手卡特殊召唤。
@@ -4698,6 +4714,14 @@ This card gains 200 ATK for each "Elemental HERO" monster you control. -/
 def elementalHEROHeat : Card :=
   { name := "元素英雄 炽热侠", kind := .monster { level := 4, atk := 1600, dfn := 1200, race := .pyro, attr := .fire, atkPer := some { f := { series := some "Elemental HERO" }, n := 200, myField := true } }, series := ["Elemental HERO", "HERO"] }
 
+/-- 激昂的姆卡姆卡（Enraged Muka Muka）· 地属性 · 岩石族 · 5 星 · 攻 1200 / 守 600 · 效果怪兽 · 密码 91862578 · 自己的手卡每有 1 张攻击力和守备力上升 400
+
+自己每有1张手卡，这张卡攻击力·守备力各上升400。
+
+Gains 400 ATK/DEF for each card in your hand. -/
+def enragedMukaMuka : Card :=
+  { name := "激昂的姆卡姆卡", kind := .monster { level := 5, atk := 1200, dfn := 600, race := .rock, attr := .earth, atkPer := some { f := { sort := .any }, n := 400, myHand := true, dfn := true } } }
+
 /-- 电子化明星（Etoile Cyber）· 地属性 · 战士族 · 4 星 · 攻 1200 / 守 1600 · 效果怪兽 · 密码 11460577 · 这张卡直接攻击的场合，伤害步骤内攻击力上升 500
 
 ①：这张卡直接攻击的伤害步骤内，攻击力上升500。
@@ -4721,6 +4745,14 @@ def evilswarmMandragora : Card :=
 This card can be treated as 2 Tributes for the Tribute Summon of a FIRE monster. -/
 def flameRuler : Card :=
   { name := "火焰支配者", kind := .monster { level := 4, atk := 1500, dfn := 1600, race := .pyro, attr := .fire, doubleTribute := some { attrs := [.fire] } } }
+
+/-- 秒杀之暗杀者（Flash Assailant）· 暗属性 · 恶魔族 · 4 星 · 攻 2000 / 守 2000 · 效果怪兽 · 密码 96890582 · 自己的手卡每有 1 张攻击力和守备力下降 400
+
+这张卡的攻击力·守备力下降自己手卡数量×400的数值。
+
+Decrease the ATK and DEF of this card by 400 points for each card in your hand. -/
+def flashAssailant : Card :=
+  { name := "秒杀之暗杀者", kind := .monster { level := 4, atk := 2000, dfn := 2000, race := .fiend, attr := .dark, atkPer := some { f := { sort := .any }, n := 400, myHand := true, down := true, dfn := true } } }
 
 /-- 重型战士（Fortress Warrior）· 地属性 · 战士族 · 2 星 · 攻 600 / 守 1200 · 效果怪兽 · 密码 66288028 · 每回合 1 次不会被战斗破坏、这张卡进行的战斗中自己不受战斗伤害
 
@@ -4761,6 +4793,14 @@ def genexTurbine : Card :=
 Once per turn, this Defense Position card cannot be destroyed by battle. -/
 def gogogoGolem : Card :=
   { name := "隆隆隆石人", kind := .monster { level := 4, atk := 1800, dfn := 1500, race := .rock, attr := .earth, battleProof := some { times := some 1, pos := some .defense } }, series := ["Gogogo"] }
+
+/-- 黄金人工生命体（Golden Homunculus）· 光属性 · 战士族 · 6 星 · 攻 1500 / 守 1500 · 效果怪兽 · 密码 27408609 · 自己除外状态的卡每有 1 张攻击力和守备力上升 300
+
+这张卡的攻击力·守备力上升从游戏中除外的自己的卡数量×300的数值。
+
+Gains 300 ATK/DEF for each of your banished cards. -/
+def goldenHomunculus : Card :=
+  { name := "黄金人工生命体", kind := .monster { level := 6, atk := 1500, dfn := 1500, race := .warrior, attr := .light, atkPer := some { f := { sort := .any }, n := 300, myBanished := true, dfn := true } } }
 
 /-- 幻灵草（Grass Phantom）· 水属性 · 植物族 · 3 星 · 攻 1000 / 守 1000 · 效果怪兽 · 密码 41249545 · 自己墓地每有 1 只 `{ name := some "幻灵草" }` 怪兽攻击力上升 500
 
@@ -4874,6 +4914,14 @@ If this card attacks a Defense Position monster, inflict piercing battle damage 
 def lancerLindwurm : Card :=
   { name := "长枪鳞虫", kind := .monster { level := 4, atk := 1800, dfn := 1200, race := .dragon, attr := .wind, piercing := true } }
 
+/-- 野蛮人1号（Lava Battleguard）· 地属性 · 战士族 · 5 星 · 攻 1550 / 守 1800 · 效果怪兽 · 密码 20394040 · 自己场上的表侧表示的 `{ name := some "野蛮人2号" }` 怪兽每有 1 只攻击力上升 500
+
+①：自己场上的「野蛮人2号」每有1只，这张卡的攻击力上升500。
+
+Gains 500 ATK for each "Swamp Battleguard" you control. -/
+def lavaBattleguard : Card :=
+  { name := "野蛮人1号", kind := .monster { level := 5, atk := 1550, dfn := 1800, race := .warrior, attr := .earth, atkPer := some { f := { name := some "野蛮人2号" }, n := 500, myField := true } }, series := ["Battleguard", "Recolored counterpart"] }
+
 /-- 百足虫（Leghul）· 地属性 · 昆虫族 · 1 星 · 攻 300 / 守 350 · 效果怪兽 · 密码 12472242 · 直接攻击
 
 这张卡可以直接攻击对方玩家。
@@ -4946,6 +4994,14 @@ You can Normal Summon this card without Tributing. If you do, during the End Pha
 def majesticMechOhka : Card :=
   { name := "光神机-樱火", kind := .monster { level := 6, atk := 2400, dfn := 1400, race := .fairy, attr := .light, freeSummon := some .free }, series := ["Majestic Mech"] }
 
+/-- 金毛犼（Milus Radiant）· 地属性 · 兽族 · 1 星 · 攻 300 / 守 250 · 效果怪兽 · 密码 7489323 · 场上表侧表示的 `{ attrs := [.earth] }` 怪兽攻击力上升 500，场上表侧表示的 `{ attrs := [.wind] }` 怪兽攻击力下降 400
+
+只要这张卡在场上表侧表示存在，全部地属性的怪兽攻击力上升500。风属性的怪兽攻击力下降400。
+
+As long as this card remains face-up on the field, increase the ATK of all EARTH monsters by 500 points and decrease the ATK of all WIND monsters by 400 points. -/
+def milusRadiant : Card :=
+  { name := "金毛犼", kind := .monster { level := 1, atk := 300, dfn := 250, race := .beast, attr := .earth, boosts := [{ f := { attrs := [.earth] }, atkUp := 500 }, { f := { attrs := [.wind] }, atkDown := 400 }] }, series := ["Attribute Booster"] }
+
 /-- 似耳怪（Mimimic）· 地属性 · 机械族 · 3 星 · 攻 300 / 守 300 · 效果怪兽 · 密码 45651298 · 召唤规则的特殊召唤（对方场上有怪兽、自己场上有表侧表示的 `{ minLevel := 3, maxLevel := 3 }` 怪兽，1 回合 1 次）
 
 对方场上有怪兽存在，自己场上有3星的怪兽存在的场合，这张卡可以从手卡特殊召唤。这个方法的「似耳怪」的特殊召唤1回合只能有1次。
@@ -4971,6 +5027,14 @@ Gains 200 ATK for each Fairy monster in your GY. -/
 def mudora : Card :=
   { name := "姆多拉", kind := .monster { level := 4, atk := 1500, dfn := 1800, race := .fairy, attr := .earth, atkPer := some { f := { races := [.fairy] }, n := 200, myGrave := true } } }
 
+/-- 姆卡姆卡（Muka Muka）· 地属性 · 岩石族 · 2 星 · 攻 600 / 守 300 · 效果怪兽 · 密码 46657337 · 自己的手卡每有 1 张攻击力和守备力上升 300
+
+只要这张卡表侧表示在场上存在，控制者手上每有1张卡，这张卡的攻击力·守备力上升300。
+
+Gains 300 ATK/DEF for each card in your hand. -/
+def mukaMuka : Card :=
+  { name := "姆卡姆卡", kind := .monster { level := 2, atk := 600, dfn := 300, race := .rock, attr := .earth, atkPer := some { f := { sort := .any }, n := 300, myHand := true, dfn := true } } }
+
 /-- 魔法灯（Mystic Lamp）· 暗属性 · 魔法师族 · 1 星 · 攻 400 / 守 300 · 效果怪兽 · 密码 98049915 · 直接攻击
 
 这张卡可以直接攻击对方玩家。
@@ -4994,6 +5058,14 @@ def mythicWaterDragon : Card :=
 Cannot be destroyed by battle with a monster that has 2000 or more ATK. Gains 200 ATK for each "Naturia" monster in your GY. -/
 def naturiaDragonfly : Card :=
   { name := "自然蜻蜓", kind := .monster { level := 4, atk := 1200, dfn := 400, race := .insect, attr := .earth, atkPer := some { f := { series := some "Naturia" }, n := 200, myGrave := true }, battleProof := some { minAtk := some 2000 } }, series := ["Naturia"] }
+
+/-- 新空间侠·火焰甲虫（Neo-Spacian Flare Scarab）· 炎属性 · 昆虫族 · 3 星 · 攻 500 / 守 500 · 效果怪兽 · 密码 89621922 · 对方的魔法与陷阱区的卡（里侧表示的也算）每有 1 张攻击力上升 400
+
+①：这张卡的攻击力上升对方场上的魔法·陷阱卡数量×400。
+
+Gains 400 ATK for each Spell/Trap your opponent controls. -/
+def neoSpacianFlareScarab : Card :=
+  { name := "新空间侠·火焰甲虫", kind := .monster { level := 3, atk := 500, dfn := 500, race := .insect, attr := .fire, atkPer := some { f := { sort := .any }, n := 400, oppSpellTraps := true, faceDown := true } }, series := ["Neo-Spacian"] }
 
 /-- 梦魇马（Nightmare Horse）· 暗属性 · 不死族 · 2 星 · 攻 500 / 守 400 · 效果怪兽 · 密码 59290628 · 直接攻击
 
@@ -5212,6 +5284,14 @@ All Fish, Sea Serpent, and Aqua-Type monsters you control gain 400 ATK. -/
 def spinedGillman : Card :=
   { name := "刺鱼人", kind := .monster { level := 3, atk := 1300, dfn := 0, race := .seaSerpent, attr := .water, boosts := [{ f := { races := [.fish, .seaSerpent, .aqua], side := some .mine }, atkUp := 400 }] } }
 
+/-- 海星小子（Star Boy）· 水属性 · 水族 · 2 星 · 攻 550 / 守 500 · 效果怪兽 · 密码 8201910 · 场上表侧表示的 `{ attrs := [.water] }` 怪兽攻击力上升 500，场上表侧表示的 `{ attrs := [.fire] }` 怪兽攻击力下降 400
+
+只要这张卡在场上表侧表示存在，全部水属性的怪兽攻击力上升500。炎属性的怪兽攻击力下降400。
+
+As long as this card remains face-up on the field, increase the ATK of all WATER monsters by 500 points and decrease the ATK of all FIRE monsters by 400 points. -/
+def starBoy : Card :=
+  { name := "海星小子", kind := .monster { level := 2, atk := 550, dfn := 500, race := .aqua, attr := .water, boosts := [{ f := { attrs := [.water] }, atkUp := 500 }, { f := { attrs := [.fire] }, atkDown := 400 }] }, series := ["Attribute Booster"] }
+
 /-- 蒸汽机人（Steamroid）· 地属性 · 机械族 · 4 星 · 攻 1800 / 守 1800 · 效果怪兽 · 密码 44729197 · 这张卡被对方怪兽攻击的场合，伤害步骤内攻击力下降 500；这张卡攻击对方怪兽的场合，伤害步骤内攻击力上升 500
 
 ①：这张卡向对方怪兽攻击的伤害步骤内，攻击力上升500。这张卡被对方怪兽攻击的伤害步骤内，攻击力下降500。
@@ -5235,6 +5315,14 @@ def steelswarmGenome : Card :=
 During battle between this attacking card and a Defense Position monster whose DEF is lower than the ATK of this card, inflict the difference as Battle Damage to your opponent. -/
 def submarineFrog : Card :=
   { name := "未知青蛙", kind := .monster { level := 2, atk := 1200, dfn := 600, race := .aqua, attr := .water, piercing := true }, series := ["Frog"] }
+
+/-- 野蛮人2号（Swamp Battleguard）· 地属性 · 战士族 · 5 星 · 攻 1800 / 守 1500 · 效果怪兽 · 密码 40453765 · 自己场上的表侧表示的 `{ name := some "野蛮人1号" }` 怪兽每有 1 只攻击力上升 500
+
+①：自己场上的「野蛮人1号」每有1只，这张卡的攻击力上升500。
+
+Gains 500 ATK for each "Lava Battleguard" you control. -/
+def swampBattleguard : Card :=
+  { name := "野蛮人2号", kind := .monster { level := 5, atk := 1800, dfn := 1500, race := .warrior, attr := .earth, atkPer := some { f := { name := some "野蛮人1号" }, n := 500, myField := true } }, series := ["Battleguard"] }
 
 /-- 疾风之暗黑骑士 盖亚（Swift Gaia the Fierce Knight）· 暗属性 · 战士族 · 7 星 · 攻 2300 / 守 2100 · 效果怪兽 · 密码 16589042 · 这张卡是自己唯一的手卡的场合，这张卡可以不用解放作召唤
 
@@ -5307,6 +5395,14 @@ def whirlwindProdigy : Card :=
 This card can be treated as 2 Tributes for the Tribute Summon of a WIND Normal Monster. -/
 def windEffigy : Card :=
   { name := "风构体", kind := .monster { level := 4, atk := 1800, dfn := 200, race := .wingedBeast, attr := .wind, doubleTribute := some { attrs := [.wind], normal := true } }, series := ["Effigy"] }
+
+/-- 见习魔女（Witch's Apprentice）· 暗属性 · 魔法师族 · 2 星 · 攻 550 / 守 500 · 效果怪兽 · 密码 80741828 · 场上表侧表示的 `{ attrs := [.dark] }` 怪兽攻击力上升 500，场上表侧表示的 `{ attrs := [.light] }` 怪兽攻击力下降 400
+
+①：场上的暗属性怪兽的攻击力上升500，光属性怪兽的攻击力下降400。
+
+As long as this card remains face-up on the field, increase the ATK of all DARK monsters by 500 points and decrease the ATK of all LIGHT monsters by 400 points. -/
+def witchsApprentice : Card :=
+  { name := "见习魔女", kind := .monster { level := 2, atk := 550, dfn := 500, race := .spellcaster, attr := .dark, boosts := [{ f := { attrs := [.dark] }, atkUp := 500 }, { f := { attrs := [.light] }, atkDown := 400 }] }, series := ["Attribute Booster", "Recolored counterpart"] }
 
 /-- 天空骑士 珀耳修斯（Airknight Parshath）· 光属性 · 天使族 · 5 星 · 攻 1900 / 守 1400 · 效果怪兽 · 密码 18036057 · 贯穿 · 诱发效果（给与对方战斗伤害时）
 
@@ -9296,6 +9392,7 @@ def monsters : List Card := [
   bitelon,
   blackVeloci,
   blackwingBoraTheSpear,
+  bladefly,
   bujingiWolf,
   busterBlader,
   caligoClawCrow,
@@ -9309,19 +9406,23 @@ def monsters : List Card := [
   darkResonator,
   dashWarrior,
   doubleCoston,
+  dwellerInTheDepths,
   earthArmorNinja,
   earthEffigy,
   elderOfTheSixSamurai,
   elementalHEROBladedge,
   elementalHEROHeat,
+  enragedMukaMuka,
   etoileCyber,
   evilswarmMandragora,
   flameRuler,
+  flashAssailant,
   fortressWarrior,
   gagagaClerk,
   genexFurnace,
   genexTurbine,
   gogogoGolem,
+  goldenHomunculus,
   grassPhantom,
   gravekeepersSpearSoldier,
   gyroid,
@@ -9336,6 +9437,7 @@ def monsters : List Card := [
   kaiserSeaHorse,
   lancerDragonute,
   lancerLindwurm,
+  lavaBattleguard,
   leghul,
   leotaur,
   lightEffigy,
@@ -9345,12 +9447,15 @@ def monsters : List Card := [
   machineKingPrototype,
   madSwordBeast,
   majesticMechOhka,
+  milusRadiant,
   mimimic,
   mistArchfiend,
   mudora,
+  mukaMuka,
   mysticLamp,
   mythicWaterDragon,
   naturiaDragonfly,
+  neoSpacianFlareScarab,
   nightmareHorse,
   nobleKnightGawayn,
   obnoxiousCelticGuard,
@@ -9378,9 +9483,11 @@ def monsters : List Card := [
   sonicChick,
   spearfishSoldier,
   spinedGillman,
+  starBoy,
   steamroid,
   steelswarmGenome,
   submarineFrog,
+  swampBattleguard,
   swiftGaiaTheFierceKnight,
   tenshin,
   theFiendMegacyber,
@@ -9390,6 +9497,7 @@ def monsters : List Card := [
   unshavenAngler,
   whirlwindProdigy,
   windEffigy,
+  witchsApprentice,
   airknightParshath,
   blackwingBlizzardTheFarNorth,
   wattcobra,

@@ -419,21 +419,29 @@ theorem State.ZonesOk.battleDestroy {s : State} {side : Side} {id foe : Nat} (h 
     · exact State.ZonesOk.updateMonster (fun _ => rfl) h
     · exact State.ZonesOk.removeMonsters (State.ZonesOk.updateMonster (fun _ => rfl) h)
 
+/-- 只改动双方玩家以外的部分（阶段、战斗、连锁、编号……） -/
+theorem State.ZonesOk.players {s t : State} (h : s.ZonesOk) (hme : t.me = s.me) (hopp : t.opp = s.opp) :
+    t.ZonesOk :=
+  h.same fun side => by cases side <;> simp [State.player, hme, hopp]
+
 theorem State.ZonesOk.finishLink {s : State} {l : Link} (h : s.ZonesOk) : (s.finishLink l).ZonesOk := by
   unfold State.finishLink
   split
-  · exact State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h
+  · rename_i c _
+    exact (State.ZonesOk.modifyPlayer (side := l.who) (f := fun p => { p with grave := p.grave ++ [c] })
+      (fun _ => rfl) (fun _ => rfl) h).players rfl rfl
   · exact h
 
 theorem State.ZonesOk.skipLink {s : State} {negated : Bool} {l : Link} (h : s.ZonesOk) :
     (s.skipLink negated l).ZonesOk := by
   unfold State.skipLink
-  split <;> exact State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h
-
-/-- 只改动双方玩家以外的部分（阶段、战斗、连锁、编号……） -/
-theorem State.ZonesOk.players {s t : State} (h : s.ZonesOk) (hme : t.me = s.me) (hopp : t.opp = s.opp) :
-    t.ZonesOk :=
-  h.same fun side => by cases side <;> simp [State.player, hme, hopp]
+  split
+  · rename_i c _
+    exact (State.ZonesOk.modifyPlayer (side := l.who) (f := fun p =>
+        { p with grave := p.grave ++ [c], locked := if negated && c.once then p.locked.erase c.name else p.locked,
+                 oaths := if negated then p.oaths.erase c.oath else p.oaths })
+      (fun _ => rfl) (fun _ => rfl) h).players rfl rfl
+  · exact State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h
 
 /-- 记下离开墓地的卡（`State.noteGrave`）不改变场上的卡 -/
 theorem State.ZonesOk.noteGrave {s : State} {side : Side} {gs : List Nat} (h : s.ZonesOk) :
@@ -1043,7 +1051,7 @@ theorem State.ZonesOk.resolveFrom (ls : List Link) :
     rw [State.resolveFrom_cons]
     split
     · exact State.ZonesOk.players h rfl rfl
-    · exact ih _ (State.ZonesOk.resolveLink neg ls.length l h)
+    · exact ih _ (State.ZonesOk.resolveLink neg ls.length l (State.ZonesOk.players h rfl rfl))
 
 theorem State.ZonesOk.closeWindow {s : State} (h : s.ZonesOk) : s.closeWindow.ZonesOk :=
   State.ZonesOk.resolveFrom s.chain [] h

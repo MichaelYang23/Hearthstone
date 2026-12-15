@@ -529,17 +529,32 @@ def State.boost (s : State) (side : Side) (m : Monster) : Mods :=
     (s.player who).monsters.foldl (fun (acc : Mods) c => acc.add (c.boostMods who side m)) {}
   Mods.add (f .mine) (f .opp)
 
+/-- 连锁上 `side` 一方发动的卡（魔法陷阱卡、发动到灵摆区的灵摆怪兽卡；手坑和怪兽的效果是 `none`，不算）。
+ygopro 里这些卡从发动到整个连锁结算完一直在场上（魔法与陷阱区、灵摆区），所以数场上的魔法陷阱卡时也要数它们
+（新空间侠·火焰甲虫、龙脉栖息者、内置式机枪）。结算连锁时 `chain` 是还没有结算完的各环：
+正在结算的一环和它下面的各环（`State.resolveFrom`），魔法筒结算时自己也还在场上；
+已经结算完、送去了墓地的卡记在 `leaving` 里，也要数（内置式机枪结算时，先结算的突进还在场上） -/
+def State.chainCards (s : State) (side : Side) : List Card :=
+  s.chain.filterMap (fun l => if l.who == side then l.card else none) ++
+    s.leaving.filterMap fun (w, c) => if w == side then some c else none
+
 /-- 「每有 1 张……，攻击力上升」的张数（`StatPer`）：`side` 一方的怪兽 `m` 的控制者看来，
-数的地方里满足条件的卡（场上的只数表侧表示的怪兽，`faceDown` 为真时也数里侧表示的；`other` 为真时不数 `m` 自己） -/
+数的地方里满足条件的卡（场上的只数表侧表示的怪兽和魔法与陷阱区的表侧表示的卡，`faceDown` 为真时也数里侧表示的；
+`other` 为真时不数 `m` 自己）。魔法与陷阱区还要数连锁上那一方发动的卡（`State.chainCards`，都是表侧表示） -/
 def State.perCount (s : State) (side : Side) (m : Monster) (p : StatPer) : Nat :=
   let field := fun (q : Player) =>
     q.monsters.countP fun x => (x.faceUp || p.faceDown) && p.f.matches x.toCard && !(p.other && x.id == m.id)
+  let zone := fun (w : Side) =>
+    (s.player w).spellTraps.countP (fun c => (c.faceUp || p.faceDown) && p.f.matches c.card) +
+      (s.chainCards w).countP p.f.matches
   let me := s.player side
   let foe := s.player side.other
   (if p.myField then field me else 0) + (if p.oppField then field foe else 0) +
     (if p.myGrave then me.grave.countP p.f.matches else 0) +
     (if p.oppGrave then foe.grave.countP p.f.matches else 0) +
-    (if p.myBanished then me.banished.countP p.f.matches else 0)
+    (if p.myBanished then me.banished.countP p.f.matches else 0) +
+    (if p.myHand then me.hand.countP p.f.matches else 0) +
+    (if p.mySpellTraps then zone side else 0) + (if p.oppSpellTraps then zone side.other else 0)
 
 /-- 「每有 1 张……」给与伤害、回复基本分的张数（`Effect.tally`）：`side` 是发动效果的一方 -/
 def State.tally (s : State) (side : Side) (t : Tally) : Nat :=
@@ -548,23 +563,36 @@ def State.tally (s : State) (side : Side) (t : Tally) : Nat :=
   let me := s.player side
   let foe := s.player side.other
   (if t.mine then field me else 0) + (if t.opp then field foe else 0) +
-    (if t.oppSpellTraps then foe.spellTraps.length else 0) + (if t.oppHand then foe.hand.length else 0) +
+    (if t.oppSpellTraps then foe.spellTraps.length + (s.chainCards side.other).length else 0) +
+    (if t.oppHand then foe.hand.length else 0) +
     (if t.oppGrave then foe.grave.length else 0) + (if t.oppBanished then foe.banished.length else 0) +
     (match t.myGrave with
      | some f => me.grave.countP f.matches
      | none => 0)
 
 /-- 破坏之剑士、机械王这样「每有 1 张……，攻击力上升」的数值（`MonsterSpec.atkPer`）：张数 × 每张上升的数值；
-这只怪兽里侧表示时是 0 -/
+这只怪兽里侧表示时是 0，下降的（`StatPer.down`）也是 0（见 `State.atkPerLoss`） -/
 def State.atkPerBonus (s : State) (side : Side) (m : Monster) : Nat :=
   match m.spec.atkPer with
-  | some p => if m.faceUp then p.n * s.perCount side m p else 0
+  | some p => if m.faceUp && !p.down then p.n * s.perCount side m p else 0
   | none => 0
 
 /-- 同样按张数上升的守备力（`StatPer.dfn`，深海之怒） -/
 def State.defPerBonus (s : State) (side : Side) (m : Monster) : Nat :=
   match m.spec.atkPer with
-  | some p => if m.faceUp && p.dfn then p.n * s.perCount side m p else 0
+  | some p => if m.faceUp && p.dfn && !p.down then p.n * s.perCount side m p else 0
+  | none => 0
+
+/-- 「每有 1 张……，攻击力下降」的数值（`StatPer.down`，秒杀之暗杀者：自己的手卡每有 1 张，攻击力·守备力下降 400） -/
+def State.atkPerLoss (s : State) (side : Side) (m : Monster) : Nat :=
+  match m.spec.atkPer with
+  | some p => if m.faceUp && p.down then p.n * s.perCount side m p else 0
+  | none => 0
+
+/-- 同样按张数下降的守备力 -/
+def State.defPerLoss (s : State) (side : Side) (m : Monster) : Nat :=
+  match m.spec.atkPer with
+  | some p => if m.faceUp && p.dfn && p.down then p.n * s.perCount side m p else 0
   | none => 0
 
 /-- 这次战斗里这只怪兽是攻击的怪兽（`atk` 为真）或者攻击对象（`atk` 为假），`direct` 为真时是直接攻击，
@@ -597,20 +625,20 @@ def State.battleMod (s : State) (side : Side) (m : Monster) : Mods :=
       else acc) {}
 
 /-- 现在的攻击力：原本攻击力，加上直到回合结束的上升（突进），按张数上升的数值（破坏之剑士），
-魔法陷阱卡和怪兽的持续效果的上升，「只在伤害步骤内」的上升（冲刺战士），减去持续效果的下降、「只在伤害步骤内」的下降
-和直到回合结束的下降（弱体化之假面；最低为 0） -/
+魔法陷阱卡和怪兽的持续效果的上升，「只在伤害步骤内」的上升（冲刺战士），减去持续效果的下降、「只在伤害步骤内」的下降、
+直到回合结束的下降（弱体化之假面）和按张数下降的数值（秒杀之暗杀者；最低为 0：ygopro 也是全部加起来之后才取 0） -/
 def State.atkOf (s : State) (side : Side) (m : Monster) : Nat :=
   let d := s.mods side m
   let e := s.boost side m
   let g := s.battleMod side m
   m.spec.atk + m.atkBonus + s.atkPerBonus side m + d.atkUp + e.atkUp + g.atkUp -
-    (d.atkDown + e.atkDown + g.atkDown + m.atkLoss)
+    (d.atkDown + e.atkDown + g.atkDown + m.atkLoss + s.atkPerLoss side m)
 
 /-- 现在的守备力（和攻击力一样算） -/
 def State.defOf (s : State) (side : Side) (m : Monster) : Nat :=
   let d := s.mods side m
   let g := s.battleMod side m
-  m.spec.dfn + m.defBonus + s.defPerBonus side m + d.defUp + g.defUp - (d.defDown + m.defLoss)
+  m.spec.dfn + m.defBonus + s.defPerBonus side m + d.defUp + g.defUp - (d.defDown + m.defLoss + s.defPerLoss side m)
 
 /-- 有贯穿吗（自己的能力，或者装备卡给的） -/
 def State.piercingOf (s : State) (side : Side) (m : Monster) : Bool :=
@@ -1331,10 +1359,11 @@ def State.canChoose (s : State) (who : Side) (e : Effect) : Bool :=
 
 /-! ## 连锁的结算 -/
 
-/-- 一环结算完：发动的卡送去墓地 -/
+/-- 一环结算完：发动的卡送去墓地，记在 `leaving` 里（ygopro 里连锁结算完才离场） -/
 def State.finishLink (s : State) (l : Link) : State :=
   match l.card with
-  | some c => s.modifyPlayer l.who fun p => { p with grave := p.grave ++ [c] }
+  | some c =>
+    { s.modifyPlayer l.who (fun p => { p with grave := p.grave ++ [c] }) with leaving := s.leaving ++ [(l.who, c)] }
   | none => s
 
 /-- 不处理效果就离开连锁的一环（决斗已经结束，或者发动被无效：`negated`）：发动的卡送去墓地。
@@ -1348,9 +1377,10 @@ ygopro 里发动被无效的卡也不放到额外卡组，`STATUS_ACTIVATE_DISAB
 def State.skipLink (s : State) (negated : Bool) (l : Link) : State :=
   match l.card with
   | some c =>
-    s.modifyPlayer l.who fun p =>
-      { p with grave := p.grave ++ [c], locked := if negated && c.once then p.locked.erase c.name else p.locked,
-               oaths := if negated then p.oaths.erase c.oath else p.oaths }
+    { s.modifyPlayer l.who (fun p =>
+        { p with grave := p.grave ++ [c], locked := if negated && c.once then p.locked.erase c.name else p.locked,
+                 oaths := if negated then p.oaths.erase c.oath else p.oaths }) with
+      leaving := s.leaving ++ [(l.who, c)] }
   | none => s.modifyPlayer l.who fun p => { p with oaths := if negated then p.oaths.erase l.oath else p.oaths }
 
 /-- 编号为 `id` 的怪兽在场上（哪一方的都可以） -/
@@ -1734,17 +1764,19 @@ def State.needsChoice (s : State) (neg : List Nat) (pos : Nat) (l : Link) : Bool
 
 /-- 从最后加入的一环开始结算连锁 `ls`（`neg` 是已经被无效的各环）。结算到要选卡的一环时停下来
 （`resolving`），等那一环的控制者选卡（`State.chooseStep`）；全部结算完之后关闭窗口，然后 `afterChain`
-（召唤之际的窗口是 `finishSummon`） -/
+（召唤之际的窗口是 `finishSummon`）。结算每一环时 `chain` 是这一环和它下面还没有结算的各环，
+已经结算完、送去墓地的卡在 `leaving` 里（ygopro 里这些卡都还在场上：`State.chainCards`）；全部结算完时清空 -/
 def State.resolveFrom (s : State) (neg : List Nat) : List Link → State
   | [] =>
-    let t := { s with chain := [], window := none, priority := .mine, passes := 0, resolving := none, graveOut := [] }
+    let t := { s with chain := [], window := none, priority := .mine, passes := 0, resolving := none, graveOut := [],
+                      leaving := [] }
     match s.window with
     | some (.summoning ids kind later fires) => t.finishSummon ids kind later fires
     | _ => t.afterChain
   | l :: ls =>
     if s.needsChoice neg ls.length l then { s with chain := l :: ls, resolving := some neg }
     else
-      let r := s.resolveLink neg ls.length l
+      let r := { s with chain := l :: ls }.resolveLink neg ls.length l
       r.1.resolveFrom r.2 ls
 
 /-- 双方都放弃了：结算连锁（中途可能停下来选卡），关闭窗口，然后 `afterChain` -/

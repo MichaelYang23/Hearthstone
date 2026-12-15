@@ -204,6 +204,8 @@
   场上盖放的卡都是上一回合以前盖放的，所以都可以发动。
 * 发动的魔法陷阱卡离开手卡或魔法与陷阱区，放在连锁上，结算之后送去墓地（留在场上的卡结算之后再表侧表示
   放回场上，编号不变）；所以还在连锁上的卡不能被当作对象，比如不能对着发动中的永续陷阱连锁旋风。
+  ygopro 里送去墓地的卡要等整个连锁结算完才离场，数场上的卡时还要数它们（`State.leaving`）；
+  数墓地的卡时它们已经在墓地了。
 * 连着怪兽的卡：怪兽离场、变成里侧表示（装备卡），连着它的卡都送去墓地；活死人的呼声、六芒星之咒缚只在怪兽被破坏时
   才一起破坏，怪兽被除外、回到手卡、被解放、作为素材离场的话不连着怪兽留在场上（`State.release`）。
   活死人的呼声、过早的埋葬以任何方式离场，它们特殊召唤的怪兽都被破坏（真实游戏里过早的埋葬只在被破坏时才这样）。
@@ -593,7 +595,8 @@ inductive Fate where
 /-- 「每有 1 张……」的张数数哪些地方（`Effect.tally`、`State.tally`），相对于发动效果的一方：
 自己场上（`mine`）和 / 或对方场上（`opp`）满足 `f` 的怪兽（`none`：全部怪兽；`faceUp` 为真时只数表侧表示的，
 `noTokens` 为真时衍生物不算），
-对方的魔法与陷阱区的卡（`oppSpellTraps`，场地魔法和灵摆区的卡也在这里），对方的手卡（`oppHand`）、墓地（`oppGrave`）、
+对方的魔法与陷阱区的卡（`oppSpellTraps`，场地魔法和灵摆区的卡也在这里，连锁上对方发动的卡也算：
+`State.chainCards`），对方的手卡（`oppHand`）、墓地（`oppGrave`）、
 除外的卡（`oppBanished`），自己墓地满足条件的卡（`myGrave`）。`need` 为真时一张都没有的话不能发动（魔法陷阱卡、起动效果的
 `Duel.GetFieldGroupCount(...)>0`）；反转效果没有这个条件，一张都没有的话给与 0 伤害。
 革命（对方手卡）、自业自得（对方场上的怪兽）、内置式机枪（对方的手卡和场上的卡）、太阳射线（自己场上表侧表示的光属性怪兽）、
@@ -1185,11 +1188,14 @@ structure Proc where
   deriving Repr, DecidableEq
 
 /-- 「每有 1 张……，这张卡的攻击力上升 `n`」（`MonsterSpec.atkPer`，`State.atkPerBonus`）：数满足 `f` 的卡，
-场上的只数表侧表示的怪兽（`faceDown` 为真时里侧表示的也数：朱罗纪原角龙）。数哪里：自己场上（`myField`）、
-对方场上（`oppField`）、自己墓地（`myGrave`）、对方墓地（`oppGrave`）、自己除外的卡（`myBanished`）；
-`other` 为真时不算这张卡自己，`dfn` 为真时守备力也上升。
+场上的只数表侧表示的怪兽和魔法与陷阱区的表侧表示的卡（`faceDown` 为真时里侧表示的也数：朱罗纪原角龙、新空间侠·火焰甲虫）。
+数哪里：自己场上（`myField`）、对方场上（`oppField`）的怪兽，自己墓地（`myGrave`）、对方墓地（`oppGrave`）、
+自己除外的卡（`myBanished`），自己的手卡（`myHand`），自己（`mySpellTraps`）、对方（`oppSpellTraps`）的魔法与陷阱区的卡
+（场地魔法、灵摆区的卡也在这里：ygopro 的灵摆区的卡是 `TYPE_PENDULUM + TYPE_SPELL`；连锁上发动的卡也在场上，
+`State.chainCards`）；`other` 为真时不算这张卡自己，`dfn` 为真时守备力也上升，`down` 为真时是下降（秒杀之暗杀者）。
 破坏之剑士（对方场上和墓地的龙族怪兽，500）、机械王（双方场上的机械族怪兽，100）、
-元素英雄 炽热侠（自己场上的「元素英雄」怪兽，200）、深海之怒（自己墓地的鱼族·海龙族·水族怪兽，攻击力·守备力 500） -/
+元素英雄 炽热侠（自己场上的「元素英雄」怪兽，200）、深海之怒（自己墓地的鱼族·海龙族·水族怪兽，攻击力·守备力 500）、
+姆卡姆卡（自己的手卡，攻击力·守备力 300）、龙脉栖息者（自己的魔法与陷阱区的表侧表示的永续魔法，300） -/
 structure StatPer where
   f : CardFilter
   n : Nat
@@ -1198,9 +1204,13 @@ structure StatPer where
   myGrave : Bool := false
   oppGrave : Bool := false
   myBanished : Bool := false
+  myHand : Bool := false
+  mySpellTraps : Bool := false
+  oppSpellTraps : Bool := false
   other : Bool := false
   dfn : Bool := false
   faceDown : Bool := false
+  down : Bool := false
   deriving Repr, DecidableEq
 
 /-- 怪兽的持续效果：这只怪兽表侧表示在场上时，场上满足 `f` 的表侧表示怪兽攻击力上升 `atkUp`、下降 `atkDown`
@@ -1713,6 +1723,10 @@ structure State where
   连锁上以墓地的卡为对象的一环记的是位置；先结算的环让前面的卡离开墓地的话，位置要往前挪，
   对象自己离开了的话就不处理（`graveIdx`）。连锁结算完清空 -/
   graveOut : List (Side × List Nat) := []
+  /-- 这次连锁里已经结算完、送去了墓地的卡（发动的一方、卡），按结算的顺序。ygopro 里它们要等整个连锁
+  结算完才离场（`core.leave_confirmed`），结算后面的环时还在场上，数场上的卡时也要数（`State.chainCards`）。
+  连锁结算完清空 -/
+  leaving : List (Side × Card) := []
   deriving Repr, DecidableEq
 
 /-- 场上的 1 张卡的位置：`side` 一方的怪兽区（`monster` 为真时）或者魔法与陷阱区的第 `idx` 张（从 0 开始）。
