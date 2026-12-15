@@ -801,9 +801,9 @@ NEGATED_SRC = {".hand": "{ fromHand := true, negate := true }", ".deck": "{ from
 SPELL_LEVEL = r"(?:Level (\d+) (?:or (lower|higher) )?)?"
 SERIES_RE = r'(?: ?"[^"]+")?'  # an archetype in quotes: "Elemental HERO" monster
 SPELL_WHO = rf"((?:{ATTR_RE} )?(?:{RACES_RE})?{SERIES_RE}) ?(monster|Normal Monster)"
-# What a search can pick (`CardSort`): any "card", a "Spell/Trap", a "(Field/Equip/...) Spell", a
+# What a search can pick (`CardSort`): any "card", a "Spell/Trap", a "(Field/Equip/Ritual/...) Spell", a
 # "(Normal/Continuous/Counter) Trap", a "monster" or a "Normal Monster"; "Card" may follow ("Equip Spell Card").
-NOUN_RE = (r"(card|Spell/Trap(?: Card)?|(?:(?:Normal|Quick-Play|Continuous|Equip|Field) )?Spell(?: Card)?"
+NOUN_RE = (r"(card|Spell/Trap(?: Card)?|(?:(?:Normal|Quick-Play|Continuous|Equip|Field|Ritual) )?Spell(?: Card)?"
            r"|(?:(?:Normal|Continuous|Counter) )?Trap(?: Card)?|monster|Normal Monster)")
 SEARCH_WHO = rf"((?:{ATTR_RE} )?(?:{RACES_RE})?{SERIES_RE}) ?{NOUN_RE}"
 SPELL_TYPE_LEAN = {"Normal": "normal", "Quick-Play": "quick", "Continuous": "continuous", "Equip": "equip",
@@ -1927,6 +1927,87 @@ MONSTER_TRIGGER_TEMPLATES += [
     (FLIP_SUMMONED + r"Target 1 (Spell/Trap)(?: Card)? (your opponent controls); destroy (?:it|that target)\.",
      lambda m: trig(".flipSummoned", destroy_target(None, m[1], m[2], trigger=True))),
 ]
+# Any timing of TRIG_WHEN with any effect of TRIG_DOES, for the combinations no template above has (these come last,
+# so the templates above win): a search, a Special Summon from the hand and/or the Deck, a send from the Deck to the
+# GY, a draw, damage or an LP gain, all `TrigEffect.safe`. "You can ..." is optional, and a "When ...: You can" one
+# can miss the timing (`when_can_miss`); FLIP effects cannot. The old wording ends the timing with a comma ("When
+# this card is destroyed by battle and sent to the Graveyard, you can add ..."). Berfomet, Sonic Bird ("Ritual
+# Spell", `c:GetType()==0x82`) and Poki Draco search on a Normal (or Flip) Summon; Birdface, Key Mouse and Rai-Mei
+# (optional), Scarr, Scout of Dark World and Violet Witch (mandatory, no check: `chk==0` returns true, the model needs
+# a card to add) when destroyed by battle; Gem-Turtle (optional) and Machina Defender (mandatory, no check) are FLIP;
+# Blue Dragon Summoner searches when sent from the field to the GY (EFFECT_FLAG_DELAY). Moonlit Papillon and Naturia
+# Cliff (in Attack Position, POS_FACEUP_ATTACK) Special Summon from the Deck when sent from the field to the GY,
+# Vampiric Orchis from the hand on a Normal Summon, Chaos-End Master from the Deck when it destroys a monster by
+# battle (EFFECT_TYPE_FIELD on EVENT_BATTLE_DESTROYED with `tc:GetReasonCard()==e:GetHandler()`, range
+# LOCATION_MZONE: it must still be on the field, as `State.destroying` has it). The comma after "destroys an
+# opponent's monster by battle" only before "you can": Masked Chopper ("..., inflict 2000 damage") has no
+# `aux.bdocon` and also inflicts it when it is destroyed in the same battle, which the model does not have.
+TRIG_WHEN = [
+    (r"FLIP: ", lambda m: ".flip"),
+    (r"(?P<wi>When|If) this card is Normal Summoned(?::|,) ", lambda m: "(.summoned false)"),
+    (r"(?P<wi>When|If) this card is Normal or Flip Summoned(?::|,) ", lambda m: "(.summoned true)"),
+    (r"(?P<wi>When|If) this card is (?P<sk>Normal or Special |Special |)Summoned(?::|,) ",
+     lambda m: {"Normal or Special ": "(.spSummoned true false)", "Special ": "(.spSummoned false false)",
+                "": "(.spSummoned true true)"}[m["sk"]]),
+    (r"(?P<wi>When|If) this card is Flip Summoned(?::|,) ", lambda m: ".flipSummoned"),
+    (r"(?P<wi>When|If) this card is destroyed by battle and sent to the (?:GY|Graveyard)(?::|,) ",
+     lambda m: ".battleDestroyed"),
+    (r"(?P<wi>When|If) this card is sent from the field to the (?:GY|Graveyard)(?::|,) ", lambda m: ".toGrave"),
+    (r"(?P<wi>When|If) this card destroys an opponent's monster by battle(?P<tg> and sends it to the "
+     r"(?:GY|Graveyard))?(?:: |, (?=you can))",
+     lambda m: f"(.destroysByBattle {'true' if m['tg'] else 'false'})"),
+    (r"(?P<wi>When|If) this card inflicts [Bb]attle [Dd]amage to your opponent(?:'s Life Points)?"
+     r"(?P<dir> by a direct attack)?(?::|,) ",
+     lambda m: f"(.battleDamage {'true' if m['dir'] else 'false'})"),
+]
+TRIG_WHO = rf"(?P<who>(?:{ATTR_RE} )?(?:{RACES_RE})?{SERIES_RE}) ?"
+TRIG_LEVEL = r"(?:Level (?P<lv>\d+) (?P<lo>or lower |or higher )?)?"
+TRIG_STAT = r"(?: with (?P<sv>\d+) or less (?P<st>ATK|DEF))?"
+TRIG_POS = r"(?:,? in (?:face-up )?(?P<pos>Attack|Defense) Position)?"
+TRIG_SRC = {"hand": ".hand", "Deck": ".deck", "hand or Deck": ".handOrDeck"}
+
+
+def trig_extra(m: re.Match) -> dict:
+    """The Level, ATK/DEF and "except" fields of a TRIG_DOES match."""
+    lv, lo = m["lv"], m["lo"]
+    extra = ({"maxLevel": lv} if lo == "or lower " else {"minLevel": lv} if lo else level_is(lv)) if lv else {}
+    if m["sv"]:
+        extra |= stat_limit(m["sv"], m["st"])
+    return extra | excepts(m)
+
+
+TRIG_DOES = [
+    (rf"(?P<opt>[Yy]ou can add|Add|add) 1 {TRIG_LEVEL}{TRIG_WHO}(?P<noun>{NOUN_RE}){TRIG_STAT} from your Deck to "
+     rf"your hand{EXCEPT}\.",
+     lambda m: f".search {search_filter(m['who'], m['noun'], **trig_extra(m))} false"),
+    (r'(?P<opt>[Yy]ou can add|Add|add) 1 "(?P<nm>[^"]+)" from your Deck to your hand\.',
+     lambda m: f".search {name_filter(m['nm'])} false"),
+    (rf"(?P<opt>[Yy]ou can Special Summon|Special Summon) 1 {TRIG_LEVEL}{TRIG_WHO}monster{TRIG_STAT} from your "
+     rf"(?P<src>hand or Deck|hand|Deck){TRIG_POS}{EXCEPT}\.",
+     lambda m: f".summonCard {TRIG_SRC[m['src']]} {card_filter(m['who'], **trig_extra(m))} {summon_pos(m['pos'])}"),
+    (rf'(?P<opt>[Yy]ou can Special Summon|Special Summon) 1 "(?P<nm>[^"]+)" from your '
+     rf"(?P<src>hand or Deck|hand|Deck){TRIG_POS}\.",
+     lambda m: f".summonCard {TRIG_SRC[m['src']]} {name_filter(m['nm'])} {summon_pos(m['pos'])}"),
+    (rf"(?P<opt>[Yy]ou can send|Send|send) 1 {TRIG_LEVEL}{TRIG_WHO}(?P<noun>{NOUN_RE}) from your Deck to the "
+     rf"(?:GY|Graveyard){EXCEPT}\.",
+     lambda m: f".dump {search_filter(m['who'], m['noun'], **trig_extra(m))}"),
+    (r"(?P<opt>[Yy]ou can draw|Draw|draw) (?P<n>\d+) cards?\.", lambda m: f".draw {m['n']}"),
+    (r"(?P<opt>[Yy]ou can inflict|Inflict|inflict) (?P<n>\d+) (?:points of )?damage to your opponent"
+     r"(?:'s Life Points)?\.", lambda m: f".damage {m['n']} 0"),
+    (r"(?P<opt>[Yy]ou can gain|Gain|gain) (?P<n>\d+) (?:LP|Life Points)\.", lambda m: f".gainLP {m['n']}"),
+]
+
+
+def trig_any(when, does):
+    """The template of the timing `when` (TRIG_WHEN) with the effect `does` (TRIG_DOES)."""
+    def make(m: re.Match) -> dict:
+        optional = m["opt"].lower().startswith("you can")
+        can_miss = optional and m.groupdict().get("wi") == "When"
+        return trig(when[1](m), does[1](m), optional=optional, can_miss=can_miss)
+    return when[0] + does[0], make
+
+
+MONSTER_TRIGGER_TEMPLATES += [trig_any(w, d) for w in TRIG_WHEN for d in TRIG_DOES]
 # "Once per turn: You can change this card to face-down Defense Position." (`TrigEffect.turnSet`): the scripts'
 # EFFECT_TYPE_IGNITION whose target registers a flag that turning face-down does not clear
 # (`RESETS_STANDARD-RESET_TURN_SET`, `MonsterSpec.keepsOnce`), resolved if the card is still face-up. Alone (Moai

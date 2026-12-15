@@ -8883,4 +8883,121 @@ theorem puzzle224_rules :
       (fun s => (s.me.lp, s.me.monsters.map (s.atkOf .mine))) = some (7600, [3400]) := by
   decide
 
+/-! # 第六十六部分：各种时机的检索、特殊召唤
+
+只有一个诱发效果的怪兽，时机（反转、召唤成功时、被战斗破坏送去墓地时、从场上送去墓地时、战斗破坏对方怪兽时……）
+和效果（从卡组检索、从手卡·卡组特殊召唤、从卡组送去墓地、抽卡、伤害、回复）任意搭配都能导入了（导入脚本的
+`TRIG_WHEN` 和 `TRIG_DOES`），模型不用改。音速鸟检索仪式魔法（`.spell (some .ritual)`）；巴风特召唤·反转召唤时
+检索幻兽王 加泽尔；混沌终结王战斗破坏对方怪兽送去墓地时从卡组特殊召唤 5 星以上、攻击力 1600 以下的怪兽；
+自然壁、月光蝶从场上送去墓地时从卡组特殊召唤；钥匙鼠、雷-鸣、暗黑界的斥候 斯卡被战斗破坏送去墓地时检索。
+「……时，可以」的选发效果会错过时点：被解放上级召唤的自然壁不能发动，「……的场合才能发动」的青龙召唤士可以。 -/
+
+/-! ## 残局 225：音速鸟和混沌的仪式
+
+自己手卡是音速鸟（1400 攻。召唤·反转召唤时：从卡组把 1 张仪式魔法加入手卡）、混沌战士（仪式怪兽，8 星，3000 攻）和
+幻兽王 加泽尔（4 星，1500 攻），卡组是混沌-黑魔术的仪式和混沌的仪式。对手场上没有卡。
+
+召唤音速鸟，检索混沌的仪式，解放场上的音速鸟和手卡的加泽尔（4 + 4 = 8 星）仪式召唤混沌战士，直接攻击：3000。
+只召唤加泽尔的话 1500。 -/
+
+def puzzle225 (lp : Nat) : State :=
+  State.setup { hand := [sonicBird, blackLusterSoldier5405694, gazelleTheKingOfMythicalBeasts],
+                deck := [blackMagicRitual, blackLusterRitual] } { lp }
+
+/-- 召唤音速鸟，检索卡组的第 1 张（混沌的仪式），发动它：手卡的第 0 张（混沌战士）仪式召唤，解放手卡的第 1 张
+（加泽尔）和场上的第 0 只（音速鸟） -/
+theorem puzzle225_line :
+    (puzzle225 3000).isLethal [.summon 0 [], .trigger 0 none, .pass, .pass, .choose (some (.deck 1 false)),
+      .activate 2 none, .pass, .pass, .choose (some (.ritual 0 [1] [0] false)), .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle225_wins : (puzzle225 3000).Wins := by decide +kernel
+
+theorem puzzle225_lp3001 : ¬ (puzzle225 3001).Wins := by decide +kernel
+
+/-- 检索之后手卡是混沌战士、加泽尔和混沌的仪式；卡组里只有融合（通常魔法）的话音速鸟的效果不能发动；
+上一回合盖放的巴风特反转召唤的话，它的效果把幻兽王 加泽尔加入手卡 -/
+theorem puzzle225_rules :
+    ((puzzle225 8000).run [.summon 0 [], .trigger 0 none, .pass, .pass, .choose (some (.deck 1 false))]).map
+      (·.me.hand.map (·.name)) = some ["混沌战士", "幻兽王 加泽尔", "混沌的仪式"] ∧
+    ((State.setup { hand := [sonicBird], deck := [polymerization] } {}).run [.summon 0 [], .trigger 0 none]).isSome =
+      false ∧
+    ((State.setup { monsters := [berfomet.toMonster .faceDown], deck := [gazelleTheKingOfMythicalBeasts] } {}).run
+      [.changePosition 0, .trigger 0 none, .pass, .pass, .choose (some (.deck 0 false))]).map
+      (·.me.hand.map (·.name)) = some ["幻兽王 加泽尔"] := by
+  decide
+
+/-! ## 残局 226：混沌终结王
+
+自己场上有混沌终结王（1500 攻。战斗破坏对方怪兽送去墓地时：可以从卡组把 1 只 5 星以上、攻击力 1600 以下的怪兽
+特殊召唤），手卡是 2 张恶魔召唤（6 星，2500 攻），卡组是巴风特（5 星，1400 攻）、激昂的姆卡姆卡（5 星，1200 攻。
+自己手卡每有 1 张，攻击力上升 400）和恶魔召唤。对手场上有宝贝龙（1200 攻）。
+
+混沌终结王攻击宝贝龙（300），特殊召唤姆卡姆卡（1200 + 400 × 2 = 2000），直接攻击：一共 2300。恶魔召唤攻击力太高，
+不能特殊召唤；解放混沌终结王上级召唤恶魔召唤的话，只能攻击宝贝龙：1300。 -/
+
+def puzzle226 (lp : Nat) : State :=
+  State.setup { monsters := [chaosEndMaster.toMonster], hand := [summonedSkull, summonedSkull],
+                deck := [berfomet, enragedMukaMuka, summonedSkull] } { lp, monsters := [babyDragon.toMonster] }
+
+/-- 混沌终结王攻击宝贝龙，发动它的效果特殊召唤卡组的第 1 张（姆卡姆卡），姆卡姆卡直接攻击 -/
+theorem puzzle226_line :
+    (puzzle226 2300).isLethal [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass,
+      .trigger 0 none, .pass, .pass, .choose (some (.deck 1 false)), .attack 1 none, .pass, .pass, .pass,
+      .pass] = true := by decide
+
+theorem puzzle226_wins : (puzzle226 2300).Wins := by decide +kernel
+
+theorem puzzle226_lp2301 : ¬ (puzzle226 2301).Wins := by decide +kernel
+
+/-- 特殊召唤的巴风特不诱发（它的效果只在召唤·反转召唤时）；恶魔召唤选不了；钥匙鼠攻击宝贝龙被战斗破坏，
+它的效果诱发 -/
+theorem puzzle226_rules :
+    ((puzzle226 8000).run [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass,
+      .trigger 0 none, .pass, .pass, .choose (some (.deck 0 false))]).map
+      (fun s => (s.pending.length, s.me.monsters.map Monster.name)) = some (0, ["混沌终结王", "巴风特"]) ∧
+    ((puzzle226 8000).run [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass,
+      .trigger 0 none, .pass, .pass, .choose (some (.deck 2 false))]).isSome = false ∧
+    ((State.setup { monsters := [keyMouse.toMonster] } { monsters := [babyDragon.toMonster] }).run
+      [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass]).map (·.pending.map (·.name)) =
+      some ["钥匙鼠"] := by
+  decide
+
+/-! ## 残局 227：自然壁
+
+自己场上有自然壁（1500 攻。从场上送去墓地时：可以从卡组把 1 只 4 星以下的「自然」怪兽攻击表示特殊召唤）和
+自然南瓜（1400 攻），手卡是恶魔召唤（6 星，2500 攻），卡组是自然蜻蜓（1200 攻。自己墓地的「自然」怪兽每有 1 只，
+攻击力上升 200）。对手场上有幻兽王 加泽尔（1500 攻）。
+
+解放自然南瓜上级召唤恶魔召唤，自然壁攻击加泽尔同归于尽，特殊召唤自然蜻蜓（1200 + 200 × 2 = 1600），
+恶魔召唤和自然蜻蜓直接攻击：4100。解放自然壁的话它的效果错过时点（「……时，可以」），恶魔召唤攻击加泽尔、
+自然南瓜直接攻击：只有 2400。 -/
+
+def puzzle227 (lp : Nat) : State :=
+  State.setup { monsters := [naturiaCliff.toMonster, naturiaPumpkin.toMonster], hand := [summonedSkull],
+                deck := [naturiaDragonfly] } { lp, monsters := [gazelleTheKingOfMythicalBeasts.toMonster] }
+
+/-- 解放第 1 只（自然南瓜）上级召唤，自然壁攻击加泽尔，发动自然壁的效果特殊召唤自然蜻蜓，恶魔召唤和自然蜻蜓直接攻击 -/
+theorem puzzle227_line :
+    (puzzle227 4100).isLethal [.summon 0 [1], .pass, .pass, .toBattle, .pass, .pass, .attack 0 (some 0), .pass,
+      .pass, .pass, .pass, .trigger 0 none, .pass, .pass, .choose (some (.deck 0 false)), .attack 0 none, .pass,
+      .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle227_wins : (puzzle227 4100).Wins := by decide +kernel
+
+theorem puzzle227_lp4101 : ¬ (puzzle227 4101).Wins := by decide +kernel
+
+/-- 自然蜻蜓攻击表示，1600 攻；解放自然壁上级召唤的话它的效果错过时点；解放青龙召唤士（「……的场合才能发动」）的话
+它的效果照样发动 -/
+theorem puzzle227_rules :
+    ((puzzle227 8000).run [.summon 0 [1], .pass, .pass, .toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass,
+      .pass, .pass, .trigger 0 none, .pass, .pass, .choose (some (.deck 0 false))]).map
+      (fun s => s.me.monsters.map fun m => (m.name, s.atkOf .mine m, m.pos)) =
+      some [("恶魔召唤", 2500, .attack), ("自然蜻蜓", 1600, .attack)] ∧
+    ((puzzle227 8000).run [.summon 0 [0]]).map (·.pending.length) = some 0 ∧
+    ((State.setup { monsters := [blueDragonSummoner.toMonster], hand := [summonedSkull],
+                    deck := [blueEyesWhiteDragon] } {}).run [.summon 0 [0]]).map (·.pending.map (·.name)) =
+      some ["青龙召唤士"] := by
+  decide
+
 end YuGiOh.Puzzles
