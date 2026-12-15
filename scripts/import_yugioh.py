@@ -2001,6 +2001,17 @@ TRIG_WHEN = [
     (r"(?P<wi>When|If) this card is destroyed by battle and sent to the (?:GY|Graveyard)(?::|,) ",
      lambda m: ".battleDestroyed"),
     (r"(?P<wi>When|If) this card is sent from the field to the (?:GY|Graveyard)(?::|,) ", lambda m: ".toGrave"),
+    # "If this card on the field is destroyed (by card effect) and sent to the GY:" (`TrigWhen.destroyed`): the scripts
+    # check `IsReason(REASON_DESTROY)` (with REASON_EFFECT, `bit.band(r,0x41)==0x41`) and
+    # `IsPreviousLocation(LOCATION_ONFIELD)` on EVENT_TO_GRAVE (Mystic Potato, Mermail Abysslinde, XX-Saber Garsem,
+    # Darksea Float). Not without "and sent to the GY": T.G. Power Gladiator's is EVENT_LEAVE_FIELD, which also
+    # activates when it is destroyed and banished (Bottomless Trap Hole), a banish to the model. Not without "on the
+    # field": Babycerasaurus, Necro Fleur and Gusto Squirro only check the reason, so they also activate when their
+    # Summon is negated and they are destroyed (a negated Summon is not on the field: `previous.location = 0`), which
+    # the model does not have.
+    (r"(?P<wi>When|If) this card on the field is destroyed(?P<by> by (?:a )?card effect|)"
+     r" and sent to the (?:GY|Graveyard)(?::|,) ",
+     lambda m: f"(.destroyed {'true' if m['by'] else 'false'})"),
     (r"(?P<wi>When|If) this card destroys an opponent's monster by battle(?P<tg> and sends it to the "
      r"(?:GY|Graveyard))?(?:: |, (?=you can))",
      lambda m: f"(.destroysByBattle {'true' if m['tg'] else 'false'})"),
@@ -2040,6 +2051,9 @@ TRIG_DOES = [
      rf"(?:GY|Graveyard){EXCEPT}\.",
      lambda m: f".dump {search_filter(m['who'], m['noun'], **trig_extra(m))}"),
     (r"(?P<opt>[Yy]ou can draw|Draw|draw) (?P<n>\d+) cards?\.", lambda m: f".draw {m['n']}"),
+    # "the owner of this card draws 1 card." (Darksea Float, EFFECT_FLAG_PLAYER_TARGET with `tp`): a trigger in the GY
+    # is activated by the owner (`Monster.fires`), so this is `.draw`; only after leaving the field.
+    (r"(?P<opt>the owner of this card draws) (?P<n>\d+) cards?\.", lambda m: f".draw {m['n']}"),
     # "Send the top 5 cards of your opponent's Deck to the GY." (`TrigEffect.mill`, `Duel.DiscardDeck` with no check:
     # the scripts' `chk==0` returns true): Needle Worm (FLIP), Blood Sucker and Goblin Zombie ("their Deck")
     (r"(?P<opt>[Yy]ou can send|Send|send) the top (?P<n>\d+ cards|card) of (?P<deck>your opponent's|their|your) Deck "
@@ -2286,6 +2300,7 @@ QUICK_TEMPLATES = [
 TRIG_WHEN_ZH = {
     ".flip": "反转", "(.summoned false)": "通常召唤成功时", "(.summoned true)": "通常召唤、反转召唤成功时",
     ".battleDestroyed": "被战斗破坏送去墓地时", ".toGrave": "从场上送去墓地时",
+    "(.destroyed true)": "被卡的效果破坏送去墓地时", "(.destroyed false)": "被破坏送去墓地时",
     "(.destroysByBattle false)": "战斗破坏对方怪兽时", "(.destroysByBattle true)": "战斗破坏对方怪兽送去墓地时",
     "(.battleDamage false)": "给与对方战斗伤害时", "(.battleDamage true)": "直接攻击给与对方战斗伤害时",
     "(.spSummoned false false)": "特殊召唤成功时", "(.spSummoned true false)": "通常召唤、特殊召唤成功时",
@@ -3058,12 +3073,14 @@ def classify_monster(c: dict) -> tuple[list[str], tuple[str, str] | None, dict |
                 return None
             return [], None, t, ign(".trig .turnSet", once=True), None
         # Keyword sentences before a battle-damage trigger: Airknight Parshath (piercing), Wattcobra (direct attack).
-        # Not with "can attack twice": the model lets the trigger fire once per turn (`Monster.dealt`).
+        # Not with "can attack twice": the model lets the trigger fire once per turn (`Monster.dealt`). Also before a
+        # trigger when destroyed on the field: T.G. Power Gladiator (piercing), XX-Saber Garsem (ATK per "X-Saber").
         sents = sentences(text)
         for k in range(1, len(sents)):
             kws = [keyword_of(x) for x in sents[:k]]
             t = match_template(MONSTER_TRIGGER_TEMPLATES, " ".join(sents[k:])) if all(kws) else None
-            if t and t["when"].startswith("(.battleDamage") and "doubleAttack" not in kws and not t.get("tribute"):
+            if t and t["when"].startswith(("(.battleDamage", "(.destroyed")) and "doubleAttack" not in kws \
+                    and not t.get("tribute"):
                 return kws, None, dict(t, once=hard), None, None
         # "Cannot be Special Summoned." before a trigger (`MonsterSpec.noSpecial`, EFFECT_SPSUMMON_CONDITION with
         # aux.FALSE): Blackwing - Blizzard the Far North.
@@ -3930,7 +3947,9 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
         ("灵摆效果（灵摆区的卡的效果；没有灵摆效果的灵摆怪兽已经收录）",
          f'{sum(1 for c in cards if "Pendulum" in c.get("typeLine", [])) - sum(1 for c, _ in monsters if "Pendulum" in c["typeLine"])} 张'),
         ("其他效果怪兽的效果（其他诱发效果、起动效果、诱发即时效果、永续效果……）",
-         f'{kinds["Effect Monster (main deck)"] - len(keyword) - len(hand) - len(hand_igns) - len(trigs) - len(igns) - len(quicks)} 张'),
+         # A monster with two abilities (a keyword and a trigger effect, an ignition and a Flip Summon trigger) is in
+         # two of the tables above but is one card.
+         f'{kinds["Effect Monster (main deck)"] - sum(1 for _, ab in monsters if any(ab))} 张'),
     ])
     return "\n".join(out) + "\n"
 

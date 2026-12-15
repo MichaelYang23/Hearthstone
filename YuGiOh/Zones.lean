@@ -87,8 +87,8 @@ theorem State.ZonesOk.destroying {s : State} {kill : Bool} {side : Side} {m foe 
 theorem State.ZonesOk.missTiming {s : State} (h : s.ZonesOk) : s.missTiming.ZonesOk :=
   h.same fun side => by cases side <;> exact ⟨rfl, rfl⟩
 
-theorem State.ZonesOk.toGrave {s : State} {side : Side} {ms : List Monster} {b : Bool} (h : s.ZonesOk) :
-    (s.toGrave side ms b).ZonesOk :=
+theorem State.ZonesOk.toGrave {s : State} {side : Side} {ms : List Monster} {b d : Bool} (h : s.ZonesOk) :
+    (s.toGrave side ms b d).ZonesOk :=
   State.ZonesOk.addPending
     (State.ZonesOk.modifyPlayer (fun _ => (Player.bury_monsters _ _).trans (Player.put_monsters _ _ _))
       (fun _ => (Player.bury_spellTraps _ _).trans (Player.put_spellTraps _ _ _))
@@ -544,7 +544,7 @@ theorem mem_pick_or_drop {α : Type} (ts : List Nat) {x : α} :
 theorem State.ZonesOk.tribute {s : State} {who : Side} {ts : List Nat} {f : Player → Player}
     (hfm : ∀ p, (f p).monsters = dropIdxs ts p.monsters) (hfs : ∀ p, (f p).spellTraps = p.spellTraps)
     (h : s.ZonesOk) :
-    (((s.modifyPlayer who f).toGrave who (pickIdxs ts (s.player who).monsters) false).detach
+    (((s.modifyPlayer who f).toGrave who (pickIdxs ts (s.player who).monsters) false false).detach
       (SetCard.attachedTo ((pickIdxs ts (s.player who).monsters).map Monster.id))).ZonesOk := by
   generalize hids : (pickIdxs ts (s.player who).monsters).map Monster.id = ids
   constructor
@@ -572,7 +572,7 @@ theorem State.ZonesOk.tribute {s : State} {who : Side} {ts : List Nat} {f : Play
         simpa [State.detach, State.dropSpellTraps, State.toGrave, State.addPending, State.modifyPlayer,
           State.player, Side.other] using hm
   · intro side
-    have : List.Sublist (((((s.modifyPlayer who f).toGrave who (pickIdxs ts (s.player who).monsters) false).detach
+    have : List.Sublist (((((s.modifyPlayer who f).toGrave who (pickIdxs ts (s.player who).monsters) false false).detach
         (SetCard.attachedTo ids))).player side).spellTraps (s.player side).spellTraps := by
       cases who <;> cases side <;>
         simp [State.detach, State.dropSpellTraps, State.toGrave, State.addPending, State.modifyPlayer,
@@ -615,7 +615,7 @@ theorem State.ZonesOk.tributeRelease {s : State} {who : Side} {ts : List Nat} {f
       (s.releaseWith ((pickIdxs ts (s.player who).monsters).map Monster.id) true off).modifyPlayer who f)
     (h : s.ZonesOk) :
     ((((s.modifyPlayer who f).releaseWith ((pickIdxs ts (s.player who).monsters).map Monster.id) true off).toGrave
-      who (pickIdxs ts (s.player who).monsters) false).detach
+      who (pickIdxs ts (s.player who).monsters) false false).detach
       (SetCard.attachedTo ((pickIdxs ts (s.player who).monsters).map Monster.id))).ZonesOk := by
   have := State.ZonesOk.tribute (s := s.releaseWith ((pickIdxs ts (s.player who).monsters).map Monster.id) true off)
     (who := who) (ts := ts) hfm hfs h.releaseWith
@@ -788,7 +788,7 @@ theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option 
         · split
           · split
             · exact h.takeMonster
-            · exact h.removeMonsters
+            · exact State.ZonesOk.removeMonsters (State.ZonesOk.updateMonster (fun _ => rfl) h)
           · exact h
         · exact h
       | _ => simp only [State.resolve]; exact h
@@ -1183,7 +1183,7 @@ theorem State.ZonesOk.normalSummon {s x : State} {i : Nat} {ts : List Nat} {pos 
             { p with hand := p.hand.eraseIdx i, monsters := dropIdxs ts p.monsters, normalSummoned := true,
                      summonedUp := p.summonedUp || pos != .faceDown }
           let ids := (pickIdxs ts s.me.monsters).map Monster.id
-          let s2 := ((s1.releaseWith ids true s.auraOff).toGrave .mine (pickIdxs ts s.me.monsters) false).detach
+          let s2 := ((s1.releaseWith ids true s.auraOff).toGrave .mine (pickIdxs ts s.me.monsters) false false).detach
             (SetCard.attachedTo ids)
           have h2 : s2.ZonesOk :=
             State.ZonesOk.tributeRelease (who := .mine) (off := s.auraOff) (fun _ => rfl) (fun _ => rfl) rfl h

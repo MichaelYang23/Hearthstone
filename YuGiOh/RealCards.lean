@@ -10,10 +10,10 @@ import YuGiOh.Basic
 
 * 通常怪兽（灵摆怪兽只收录没有灵摆效果的）：691 张；
 * 没有效果的仪式怪兽（`MonsterSpec.ritual`；效果文本只是「可以用……仪式召唤」这样的提示）：15 张；
-* 效果只有贯穿、直接攻击、两次攻击、按张数上升或下降攻击力（`StatPer`，破坏之剑士、机械王、姆卡姆卡、秒杀之暗杀者）、给场上的怪兽加减攻击力（`Boost`，总剑司令 加特姆士、超级流星）、不会被战斗破坏（`BattleProof`，翻弄敌人的精灵剑士、旋翼机人；`Shield`，亚马逊女王）、这张卡进行的战斗中不受战斗伤害（重型战士）、召唤规则的特殊召唤（`Proc`，电子龙、诡术师）、可以作为 2 只的数量解放（帝王海马）、可以不用解放作召唤（电子鲨）这几种能力的效果怪兽：144 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
+* 效果只有贯穿、直接攻击、两次攻击、按张数上升或下降攻击力（`StatPer`，破坏之剑士、机械王、姆卡姆卡、秒杀之暗杀者）、给场上的怪兽加减攻击力（`Boost`，总剑司令 加特姆士、超级流星）、不会被战斗破坏（`BattleProof`，翻弄敌人的精灵剑士、旋翼机人；`Shield`，亚马逊女王）、这张卡进行的战斗中不受战斗伤害（重型战士）、召唤规则的特殊召唤（`Proc`，电子龙、诡术师）、可以作为 2 只的数量解放（帝王海马）、可以不用解放作召唤（电子鲨）这几种能力的效果怪兽：145 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
 * 手坑（效果是从手卡丢弃发动的一个诱发即时效果）：3 张；
 * 效果是一个从手卡发动的起动效果（把这张卡从手卡丢弃或者送去墓地，在自己的主要阶段发动；`Trigger.main`）的效果怪兽：9 张（守墓的司令官、电虫……）；
-* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：185 张（反转效果、召唤成功时、反转召唤成功时、被战斗破坏时、从场上送去墓地时、战斗破坏对方怪兽时、被丢弃去墓地时、伤害步骤开始时）；
+* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：189 张（反转效果、召唤成功时、反转召唤成功时、被战斗破坏时、从场上送去墓地时、战斗破坏对方怪兽时、被丢弃去墓地时、伤害步骤开始时）；
 * 效果是一个起动效果（`IgnAbility`）的效果怪兽：37 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……；「1 回合 1 次：可以把这张卡变成里侧守备表示」的还可以再有一个反转召唤成功时的诱发效果，两边都算）；
 * 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：8 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
 * 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：88 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
@@ -3359,6 +3359,14 @@ If this card is Normal or Special Summoned: You can send 1 "Darklord" card from 
 def darklordUkoback : Card :=
   { name := "堕天使 乌科巴克", kind := .monster { level := 3, atk := 700, dfn := 1000, race := .fairy, attr := .dark, trigger := some { when := (.spSummoned true false), effect := .dump { series := some "Darklord", sort := .any }, optional := true, once := true } }, series := ["Darklord"] }
 
+/-- 暗海救生圈（Darksea Float）· 暗属性 · 机械族 · 1 星 · 攻 0 / 守 300 · 效果怪兽 · 密码 70054514 · 诱发效果（被卡的效果破坏送去墓地时）
+
+场上存在的这张卡被卡的效果破坏送去墓地时，从自己卡组抽1张卡。
+
+When this card on the field is destroyed by a card effect and sent to the Graveyard, the owner of this card draws 1 card. -/
+def darkseaFloat : Card :=
+  { name := "暗海救生圈", kind := .monster { level := 1, atk := 0, dfn := 300, race := .machine, attr := .dark, trigger := some { when := (.destroyed true), effect := .draw 1 } } }
+
 /-- 破晓者（Daybreaker）· 光属性 · 战士族 · 4 星 · 攻 1700 / 守 0 · 效果怪兽 · 密码 29116732 · 诱发效果（特殊召唤成功时）
 
 这张卡特殊召唤成功时，可以从手卡把1只「破晓者」特殊召唤。
@@ -3892,6 +3900,14 @@ When this card inflicts Battle Damage to your opponent's Life Points, draw 1 car
 def maskedSorcerer : Card :=
   { name := "假面魔道士", kind := .monster { level := 4, atk := 900, dfn := 1400, race := .spellcaster, attr := .dark, trigger := some { when := (.battleDamage false), effect := .draw 1 } } }
 
+/-- 水精鳞-深渊琳德（Mermail Abysslinde）· 水属性 · 水族 · 3 星 · 攻 1500 / 守 1200 · 效果怪兽 · 密码 23899727 · 诱发效果（被破坏送去墓地时）
+
+场上的这张卡被破坏送去墓地的场合，可以从卡组把「水精鳞-深渊琳德」以外的1只名字带有「水精鳞」的怪兽特殊召唤。「水精鳞-深渊琳德」的效果1回合只能使用1次。
+
+If this card on the field is destroyed and sent to the GY: You can Special Summon 1 "Mermail" monster from your Deck, except "Mermail Abysslinde". You can only use this effect of "Mermail Abysslinde" once per turn. -/
+def mermailAbysslinde : Card :=
+  { name := "水精鳞-深渊琳德", kind := .monster { level := 3, atk := 1500, dfn := 1200, race := .aqua, attr := .water, trigger := some { when := (.destroyed false), effect := .summonCard .deck { series := some "Mermail", except := ["水精鳞-深渊琳德"] } none, optional := true, once := true } }, series := ["Abyss-", "Mermail"] }
+
 /-- 伊比（Minar）· 地属性 · 昆虫族 · 3 星 · 攻 850 / 守 750 · 效果怪兽 · 密码 32539892 · 诱发效果（被对方的效果从手卡丢弃去墓地时）
 
 这张卡被对方的卡的效果从手卡丢弃去墓地时，给与对方基本分1000分伤害。
@@ -3939,6 +3955,14 @@ def motherGrizzly : Card :=
 When this card is Normal Summoned: You can target 1 Level 4 or lower monster in your GY; Special Summon it in Defense Position, but it has its effects negated. -/
 def motivatingCaptain : Card :=
   { name := "怒气冲冲的队长", kind := .monster { level := 1, atk := 400, dfn := 1200, race := .warrior, attr := .earth, trigger := some { when := (.summoned false), effect := .reborn { maxLevel := 4 } true true, optional := true, canMiss := true } }, series := ["Captain"] }
+
+/-- 杀人马铃薯（Mystic Potato）· 暗属性 · 植物族 · 4 星 · 攻 1400 / 守 1100 · 效果怪兽 · 密码 97534104 · 诱发效果（被卡的效果破坏送去墓地时）
+
+①：场上的这张卡被效果破坏送去墓地的场合才能发动。除「杀人马铃薯」外的1只攻击力1500以下的暗属性怪兽从卡组攻击表示特殊召唤。
+
+If this card on the field is destroyed by card effect and sent to the GY: You can Special Summon 1 DARK monster with 1500 or less ATK from your Deck in Attack Position, except "Mystic Potato". -/
+def mysticPotato : Card :=
+  { name := "杀人马铃薯", kind := .monster { level := 4, atk := 1400, dfn := 1100, race := .plant, attr := .dark, trigger := some { when := (.destroyed true), effect := .summonCard .deck { attrs := [.dark], maxAtk := some 1500, except := ["杀人马铃薯"] } (some .attack), optional := true } } }
 
 /-- 杀人番茄（Mystic Tomato）· 暗属性 · 植物族 · 4 星 · 攻 1400 / 守 1100 · 效果怪兽 · 密码 83011277 · 诱发效果（被战斗破坏送去墓地时）
 
@@ -5848,6 +5872,14 @@ def blackwingBlizzardTheFarNorth : Card :=
 This card can attack your opponent directly. When this card inflicts Battle Damage to your opponent by a direct attack: Add 1 "Watt" monster from your Deck to your hand. -/
 def wattcobra : Card :=
   { name := "电气眼镜王蛇", kind := .monster { level := 4, atk := 1000, dfn := 500, race := .thunder, attr := .light, directAttack := true, trigger := some { when := (.battleDamage true), effect := .search { series := some "Watt" } false } }, series := ["Watt"] }
+
+/-- XX-剑士 加尔塞姆（XX-Saber Garsem）· 地属性 · 兽族 · 4 星 · 攻 1400 / 守 400 · 效果怪兽 · 密码 77330185 · 自己场上每有 1 只 `{ series := some "X-Saber" }` 怪兽攻击力上升 200 · 诱发效果（被卡的效果破坏送去墓地时）
+
+场上存在的这张卡被卡的效果破坏送去墓地时，从自己卡组把1只名字带有「X-剑士」的怪兽加入手卡。这张卡的攻击力上升自己场上表侧表示存在的名字带有「X-剑士」的怪兽数量×200的数值。
+
+Gains 200 ATK for each "X-Saber" monster you control. If this card on the field is destroyed by card effect and sent to the GY: Add 1 "X-Saber" monster from your Deck to your hand. -/
+def xXSaberGarsem : Card :=
+  { name := "XX-剑士 加尔塞姆", kind := .monster { level := 4, atk := 1400, dfn := 400, race := .beast, attr := .earth, atkPer := some { f := { series := some "X-Saber" }, n := 200, myField := true }, trigger := some { when := (.destroyed true), effect := .search { series := some "X-Saber" } false } }, series := ["Saber", "X-Saber", "XX-Saber"] }
 
 /-- 混沌战士（Black Luster Soldier）· 地属性 · 战士族 · 8 星 · 攻 3000 / 守 2500 · 仪式怪兽 · 密码 5405694
 
@@ -9812,6 +9844,7 @@ def monsters : List Card := [
   dBoyz,
   danipon,
   darklordUkoback,
+  darkseaFloat,
   daybreaker,
   deepSeaDiva,
   desKoala,
@@ -9878,12 +9911,14 @@ def monsters : List Card := [
   manEaterBug,
   maskedDragon,
   maskedSorcerer,
+  mermailAbysslinde,
   minar,
   mineGolem,
   moonlitPapillon,
   morphingJar,
   motherGrizzly,
   motivatingCaptain,
+  mysticPotato,
   mysticTomato,
   nanobreaker,
   naturiaCliff,
@@ -10120,6 +10155,7 @@ def monsters : List Card := [
   airknightParshath,
   blackwingBlizzardTheFarNorth,
   wattcobra,
+  xXSaberGarsem,
   blackLusterSoldier5405694,
   chakra,
   crabTurtle,

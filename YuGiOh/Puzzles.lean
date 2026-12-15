@@ -9572,4 +9572,117 @@ theorem puzzle240_rules :
       (fun s => (s.me.monsters.map (·.pos), s.me.deck.length)) = some ([.attack, .attack, .defense], 0) := by
   decide
 
+
+/-! # 第七十二部分：场上的这张卡被破坏送去墓地时
+
+「场上的这张卡被破坏送去墓地时」（`TrigWhen.destroyed`）：从场上送去墓地的时候记着原因（`Gone`：被战斗破坏、
+被卡的效果破坏、被规则破坏、被解放或者作为素材）。水精鳞-深渊琳德被战斗破坏、被卡的效果破坏都诱发；杀人马铃薯、
+暗海救生圈、XX-剑士 加尔塞姆只在被卡的效果破坏时诱发（ygopro：`bit.band(r,0x41)==0x41`）。作为解放送去墓地都不诱发。
+效果在墓地里由持有者发动：被夺取控制权的暗海救生圈被破坏，抽卡的是持有者。 -/
+
+/-! ## 残局 241：杀人马铃薯和杀人番茄
+
+自己场上有杀人马铃薯和杀人番茄（都是攻 1400），手卡是黑洞，卡组是人造人7号（攻 500，可以直接攻击）和
+恶魔龙（攻 1500，暗属性）。对手场上有青眼白龙（攻 3000）。对手 1500 点生命值。 -/
+
+def puzzle241 (lp : Nat) (deck : List Card := [jinzo7, koumoriDragon]) : State :=
+  State.setup { monsters := [mysticPotato.toMonster, mysticTomato.toMonster], hand := [darkHole], deck }
+    { lp, monsters := [blueEyesWhiteDragon.toMonster] }
+
+/-- 黑洞破坏双方的怪兽：杀人马铃薯被卡的效果破坏，效果把恶魔龙攻击表示特殊召唤，直接攻击 1500。
+杀人番茄只在被战斗破坏时诱发，这里不诱发；让杀人番茄去撞青眼白龙的话只换来人造人7号的 500 -/
+theorem puzzle241_line :
+    (puzzle241 1500).isLethal [.activate 0 none, .pass, .pass, .trigger 0 none, .pass, .pass,
+      .choose (some (.deck 1 false)), .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by
+  decide
+
+theorem puzzle241_wins : (puzzle241 1500).Wins := by decide +kernel
+
+theorem puzzle241_lp1501 : ¬ (puzzle241 1501).Wins := by decide +kernel
+
+/-- 黑洞之后等着发动的只有杀人马铃薯的效果。杀人马铃薯被战斗破坏不诱发（杀人番茄诱发）；作为上级召唤的解放
+送去墓地也不诱发。只能攻击表示特殊召唤，不能选卡组里的杀人马铃薯；卡组里没有能特殊召唤的怪兽的话不能发动，
+可以不发动 -/
+theorem puzzle241_rules :
+    ((puzzle241 8000).run [.activate 0 none, .pass, .pass]).map (fun s => s.pending.map (·.name)) =
+      some ["杀人马铃薯"] ∧
+    ((puzzle241 8000).run [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass]).map
+      (fun s => (s.pending.map (·.name), s.me.grave.map (·.name))) = some ([], ["杀人马铃薯"]) ∧
+    ((puzzle241 8000).run [.toBattle, .pass, .pass, .attack 1 (some 0), .pass, .pass, .pass, .pass]).map
+      (fun s => s.pending.map (·.name)) = some ["杀人番茄"] ∧
+    ((State.setup { monsters := [mysticPotato.toMonster], hand := [gatekeeper], deck := [koumoriDragon] } {}).run
+      [.summon 0 [0]]).map (fun s => (s.pending.length, s.me.grave.map (·.name))) = some (0, ["杀人马铃薯"]) ∧
+    ((puzzle241 8000).run [.activate 0 none, .pass, .pass, .trigger 0 none, .pass, .pass,
+      .choose (some (.deck 1 true))]).isSome = false ∧
+    ((puzzle241 8000 [mysticPotato, koumoriDragon]).run [.activate 0 none, .pass, .pass, .trigger 0 none, .pass, .pass,
+      .choose (some (.deck 0 false))]).isSome = false ∧
+    ((puzzle241 8000 [mysticPotato, blueEyesWhiteDragon]).run
+      [.activate 0 none, .pass, .pass, .trigger 0 none]).isSome = false ∧
+    ((puzzle241 8000 [mysticPotato, blueEyesWhiteDragon]).run [.activate 0 none, .pass, .pass, .pass]).map
+      (fun s => (s.pending.length, s.me.deck.length)) = some (0, 2) := by
+  decide
+
+/-! ## 残局 242：XX-剑士 加尔塞姆和暗海救生圈
+
+自己场上有 XX-剑士 加尔塞姆（攻 1400，自己场上每有 1 只「X-剑士」怪兽上升 200）和守备表示的暗海救生圈，手卡是黑洞，
+卡组从上往下是 X-剑士 安娜佩瑞拉（攻 1800）、死者苏生。对手场上有青眼白龙（攻 3000）。对手 4800 点生命值。 -/
+
+def puzzle242 (lp : Nat) : State :=
+  State.setup
+    { monsters := [xXSaberGarsem.toMonster, darkseaFloat.toMonster .defense], hand := [darkHole],
+      deck := [xSaberAnuPiranha, monsterReborn] }
+    { lp, monsters := [blueEyesWhiteDragon.toMonster] }
+
+/-- 黑洞破坏双方的怪兽。加尔塞姆（检索「X-剑士」怪兽）和暗海救生圈（抽 1 张）的效果都是必发效果，连锁的顺序由自己排：
+暗海救生圈是连锁 1、加尔塞姆是连锁 2，先结算的加尔塞姆检索安娜佩瑞拉，暗海救生圈再抽到死者苏生。召唤安娜佩瑞拉，
+死者苏生把对手墓地的青眼白龙特殊召唤，1800 + 3000 -/
+theorem puzzle242_line :
+    (puzzle242 4800).isLethal [.activate 0 none, .pass, .pass, .trigger 1 none, .trigger 0 none, .pass, .pass,
+      .choose (some (.deck 0 false)), .summon 0 [], .pass, .pass, .activate 0 (some (.grave .opp 0)), .pass, .pass,
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass,
+      .pass] = true := by decide
+
+theorem puzzle242_wins : (puzzle242 4800).Wins := by decide +kernel
+
+theorem puzzle242_lp4801 : ¬ (puzzle242 4801).Wins := by decide +kernel
+
+/-- 顺序反过来的话暗海救生圈先结算，抽到安娜佩瑞拉，加尔塞姆结算时卡组里没有「X-剑士」怪兽，什么也不做。
+加尔塞姆被战斗破坏不诱发 -/
+theorem puzzle242_rules :
+    ((puzzle242 8000).run [.activate 0 none, .pass, .pass]).map (fun s => s.pending.map (·.name)) =
+      some ["XX-剑士 加尔塞姆", "暗海救生圈"] ∧
+    ((puzzle242 8000).run [.activate 0 none, .pass, .pass, .trigger 0 none, .trigger 0 none, .pass, .pass]).map
+      (fun s => (s.me.hand.map (·.name), s.me.deck.map (·.name), s.window.isNone)) =
+      some (["X-剑士 安娜佩瑞拉"], ["死者苏生"], true) ∧
+    ((puzzle242 8000).run [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass]).map
+      (fun s => (s.pending.length, s.me.grave.map (·.name))) = some (0, ["XX-剑士 加尔塞姆"]) := by
+  decide
+
+/-- 暗海救生圈的效果由持有者发动，抽卡的是持有者：对手的暗海救生圈被黑洞破坏，对手抽卡；被心变夺取了控制权的
+暗海救生圈被破坏，也是对手（持有者）在墓地里发动、抽卡。被战斗破坏不诱发 -/
+theorem puzzle242_owner :
+    ((State.setup { hand := [darkHole] } { monsters := [darkseaFloat.toMonster], deck := [kuriboh] }).run
+      [.activate 0 none, .pass, .pass, .trigger 0 none, .pass, .pass]).map
+      (fun s => (s.opp.hand.map (·.name), s.me.hand.length, s.window.isNone)) = some (["栗子球"], 0, true) ∧
+    ((State.setup { hand := [changeOfHeart, darkHole] } { monsters := [darkseaFloat.toMonster], deck := [kuriboh] }).run
+      [.activate 0 (some (.take .opp 0 .main)), .pass, .pass, .activate 0 none, .pass, .pass]).map
+      (fun s => (s.pending.map (·.who), s.actor)) = some ([.opp], .opp) ∧
+    ((State.setup { hand := [changeOfHeart, darkHole] } { monsters := [darkseaFloat.toMonster], deck := [kuriboh] }).run
+      [.activate 0 (some (.take .opp 0 .main)), .pass, .pass, .activate 0 none, .pass, .pass, .trigger 0 none, .pass,
+        .pass]).map (fun s => (s.opp.hand.map (·.name), s.opp.grave.map (·.name))) = some (["栗子球"], ["暗海救生圈"]) ∧
+    ((State.setup { monsters := [koumoriDragon.toMonster] }
+      { monsters := [darkseaFloat.toMonster .defense], deck := [kuriboh] }).run
+      [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass]).map
+      (fun s => (s.pending.length, s.opp.grave.map (·.name), s.opp.hand.length)) = some (0, ["暗海救生圈"], 0) := by
+  decide
+
+/-- 水精鳞-深渊琳德被战斗破坏也诱发（被破坏就行），但是卡组里没有「水精鳞-深渊琳德」以外的「水精鳞」怪兽，
+不能发动 -/
+theorem puzzle242_abysslinde :
+    ((State.setup { monsters := [mermailAbysslinde.toMonster], deck := [mermailAbysslinde] }
+      { monsters := [blueEyesWhiteDragon.toMonster] }).run
+      [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass]).map
+      (fun s => (s.pending.map (·.name), (s.step (.trigger 0 none)).isSome)) = some (["水精鳞-深渊琳德"], false) := by
+  decide
+
 end YuGiOh.Puzzles

@@ -1436,6 +1436,11 @@ class Run:
                 m["name"] == "MOVE" and m["to"]["loc"] == MZONE and m["to"]["pos"] & 0xC
                 for m in self.duel.log[start:]):
             return "illegal on both sides (ygopro summons it in Defense Position without asking)"
+        if isinstance(t, dict) and t.get("defense") is True and not self.position_asked and any(
+                m["name"] == "MOVE" and m["to"]["loc"] == MZONE and not m["to"]["pos"] & 0xC
+                for m in self.duel.log[start:]):
+            # the other way round: Mystic Potato summons from the Deck with `POS_FACEUP_ATTACK` and asks no position
+            return "illegal on both sides (ygopro summons it in Attack Position without asking)"
         if a["kind"] == "proc" and not self.position_asked:
             # a summon procedure with a fixed position (`SPSUM_PARAM`: Chronomaly Moai only in Defense Position,
             # Ancient Gear only in Attack Position) asks for no position: the Lean action in the other position

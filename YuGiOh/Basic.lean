@@ -67,7 +67,7 @@
 * **诱发效果**（`TrigAbility`）：怪兽反转时（反转召唤、攻击里侧表示的怪兽时翻开、被效果变成表侧表示）、
   通常召唤（或者反转召唤）成功时、反转召唤成功时（`TrigWhen.flipSummoned`）、特殊召唤成功时（规则上的特殊召唤召唤成功时，效果的特殊召唤结算时；
   「通常召唤或者特殊召唤成功时」「召唤成功时」也收录：`TrigWhen.spSummoned`）、被战斗破坏送去墓地时、
-  从场上送去墓地时、战斗破坏对方怪兽时（这张卡还在场上的话：
+  从场上送去墓地时、场上的这张卡被破坏（被卡的效果破坏）送去墓地时（`TrigWhen.destroyed`）、战斗破坏对方怪兽时（这张卡还在场上的话：
   `State.destroying`）、给与对方战斗伤害时（基本分真的减少了的话：`State.hurtBy`）、
   从手卡被丢弃去墓地时（`TrigWhen.discarded`：作为代价丢弃、被效果丢弃、被对方的效果丢弃）诱发。诱发了的效果先排队
   （`State.pending`，同时诱发的按「回合玩家的必发 → 对方的必发 → 回合玩家的选发 → 对方的选发」分成四类，
@@ -903,6 +903,12 @@ inductive TrigWhen where
   | battleDestroyed
   /-- 这张卡从场上送去墓地时（被破坏、被解放都算，除外不算）。三眼怪、黑森林的魔女 -/
   | toGrave
+  /-- 场上的这张卡被破坏送去墓地时（被战斗破坏、被卡的效果破坏、得到控制权放不下被规则破坏都算，被解放、作为素材不算；
+  `effect` 为真时：只有被卡的效果破坏的时候）。ygopro 的脚本看 `IsReason(REASON_DESTROY)`（`effect` 为真时
+  `REASON_DESTROY+REASON_EFFECT`）和 `IsPreviousLocation(LOCATION_ONFIELD)`（`TrigEvent.toGrave`、`Gone`）。
+  水精鳞-深渊琳德（被破坏）、杀人马铃薯、暗海救生圈、XX-剑士 加尔塞姆（被卡的效果破坏）。科技属 强力角斗士的「场上的这张卡被破坏的场合」
+  看的是离场（`EVENT_LEAVE_FIELD`），被破坏并除外（奈落的落穴）也诱发，模型里那是除外，不收录 -/
+  | destroyed (effect : Bool)
   /-- 这张卡战斗破坏对方怪兽时（`toGrave` 为真时：战斗破坏对方怪兽送去墓地时，被破坏的是衍生物、灵摆怪兽的话不诱发）。
   这张卡还在场上才诱发，两只怪兽互相破坏的话不诱发（`State.destroying`）。死魔袋獾、长毛兽化石 -/
   | destroysByBattle (toGrave : Bool)
@@ -1542,6 +1548,8 @@ structure Monster where
   foreign : Bool := false
   /-- 正在被战斗破坏：送去墓地时，「被战斗破坏送去墓地时」的效果诱发 -/
   byBattle : Bool := false
+  /-- 正在被规则破坏（得到控制权的怪兽放不下：ygopro 的 `REASON_RULE`）：送去墓地时「被卡的效果破坏」的效果不诱发 -/
+  byRule : Bool := false
   /-- 「1 回合 1 次」（或者「这个卡名的效果 1 回合只能使用 1 次」）的起动效果或诱发即时效果这回合已经发动过了
   （一只怪兽的这两种效果共用这个记号） -/
   onceUsed : Bool := false
