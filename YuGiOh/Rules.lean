@@ -1720,15 +1720,29 @@ def State.resolveLink (s : State) (neg : List Nat) (pos : Nat) (l : Link) : Stat
 
 /-! ## 战斗 -/
 
-/-- 攻击还能继续吗：攻击的怪兽还在、还是攻击表示，攻击对象还在；直接攻击的话，对方场上还是没有怪兽，
-或者这只怪兽能直接攻击 -/
+/-- 自己的怪兽 `a` 的「……的场合，这张卡可以直接攻击」的条件 `c` 现在满足吗（`DirectCond`） -/
+def State.directCond (s : State) (a : Monster) : DirectCond → Bool
+  | .foeDefense only => (!only || s.opp.spellTraps.isEmpty) && s.opp.monsters.all fun m => m.pos != .attack
+  | .foeStrong n => s.opp.spellTraps.isEmpty && s.opp.monsters.all fun m => m.faceUp && decide (n ≤ s.atkOf .opp m)
+  | .foeHigher => s.opp.monsters.all fun m => m.faceUp && decide (s.atkOf .mine a < s.atkOf .opp m)
+  | .ownLevel n => s.me.monsters.all fun m => !m.faceUp || (m.spec.hasLevel && decide (m.spec.level ≤ n))
+  | .noHand => s.me.hand.isEmpty
+  | .ownSet => s.me.spellTraps.any fun c => !c.faceUp && !c.card.kind.isField
+
+/-- 自己的怪兽 `a` 能直接攻击吗：对方场上没有怪兽；或者 `a` 可以直接攻击（`MonsterSpec.directAttack`）；
+或者 `a` 的「……的场合，这张卡可以直接攻击」的条件现在满足（`MonsterSpec.directIf`） -/
+def State.canDirect (s : State) (a : Monster) : Bool :=
+  s.opp.monsters.isEmpty || a.spec.directAttack || a.spec.directIf.any (s.directCond a)
+
+/-- 攻击还能继续吗：攻击的怪兽还在、还是攻击表示，攻击对象还在；直接攻击的话，还能直接攻击（`State.canDirect`：
+对方场上还是没有怪兽，或者这只怪兽能直接攻击，或者直接攻击的条件还满足） -/
 def State.attackValid (s : State) (b : Attack) : Bool :=
   match s.me.monster? b.attacker with
   | some a =>
     a.pos == .attack &&
       match b.target with
       | some t => (s.opp.monster? t).isSome
-      | none => s.opp.monsters.isEmpty || a.spec.directAttack
+      | none => s.canDirect a
   | none => false
 
 /-- `side` 一方受到 `n` 点战斗伤害（栗子球、和睦的使者可以让它变成 0） -/
@@ -3004,7 +3018,7 @@ def State.changePosition (s : State) (i : Nat) : Option State :=
 
 /-- 自己第 `i` 只怪兽攻击对方第 `t` 只怪兽（`none` 是直接攻击）。
 只能在战斗阶段；攻击的怪兽必须是表侧攻击表示，这回合的攻击次数还没用完；不能被「不能宣言攻击」的效果限制。
-对方场上有怪兽时，只有能直接攻击的怪兽才能直接攻击；「不能选择为攻击对象」的怪兽（`State.screened`）不能被攻击，
+对方场上有怪兽时，只有能直接攻击的怪兽（`State.canDirect`）才能直接攻击；「不能选择为攻击对象」的怪兽（`State.screened`）不能被攻击，
 但也算对方场上的怪兽。宣言之后打开响应窗口，伤害计算在之后进行。 -/
 def State.attack (s : State) (i : Nat) (t : Option Nat) : Option State :=
   if s.phase == .battle && !s.me.cannotAttack then
@@ -3013,7 +3027,7 @@ def State.attack (s : State) (i : Nat) (t : Option Nat) : Option State :=
       if a.pos == .attack && a.attacks < a.maxAttacks && !s.attackBlocked .mine a then
         let target : Option (Option Nat) :=
           match t with
-          | none => if s.opp.monsters.isEmpty || a.spec.directAttack then some none else none
+          | none => if s.canDirect a then some none else none
           | some j => s.opp.monsters[j]?.bind fun d => if s.screened .opp d then none else some (some d.id)
         match target with
         | some tgt =>

@@ -10149,4 +10149,127 @@ theorem puzzle252_rules :
         (s.step (.attack 0 none)).isSome, (s.step (.attack 1 none)).isSome)) = some (false, false, false, false) := by
   decide
 
+/-! ## 残局 253：钢钻龙和电子化芭蕾裙
+
+自己场上有钢钻龙（攻 1600）和电子化芭蕾裙（攻 1000），手卡是地割。对手场上是攻击表示的青眼白龙（攻 3000）和
+精灵剑士（攻 1400）。
+
+钢钻龙：对方的魔法与陷阱区没有卡、对方的怪兽全是攻击力 1600 以上的表侧表示怪兽的话，可以直接攻击。
+电子化芭蕾裙：对方的怪兽全是攻击力比它高的表侧表示怪兽的话，可以直接攻击。精灵剑士只有 1400，钢钻龙不能直接攻击
+（攻击精灵剑士只有 200，加上电子化芭蕾裙的 1000 是 1200）。地割破坏攻击力最低的精灵剑士，两只都直接攻击，2600。 -/
+
+def puzzle253 (lp : Nat) : State :=
+  State.setup { monsters := [drillago.toMonster, cyberTutu.toMonster], hand := [fissure] }
+    { lp, monsters := [blueEyesWhiteDragon.toMonster, celticGuardian.toMonster] }
+
+/-- 地割破坏精灵剑士；钢钻龙和电子化芭蕾裙都直接攻击 -/
+theorem puzzle253_line :
+    (puzzle253 2600).isLethal [.activate 0 none, .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass,
+      .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle253_wins : (puzzle253 2600).Wins := by decide +kernel
+
+theorem puzzle253_lp2601 : ¬ (puzzle253 2601).Wins := by decide +kernel
+
+/-- 精灵剑士在的时候只有电子化芭蕾裙能直接攻击。对方盖放着卡的话钢钻龙不能直接攻击；对方有里侧表示的怪兽的话
+两只都不能；对方怪兽的攻击力和电子化芭蕾裙一样（不比它高）的话也不能 -/
+theorem puzzle253_rules :
+    ((puzzle253 8000).run [.toBattle, .pass, .pass]).map
+      (fun s => ((s.step (.attack 0 none)).isSome, (s.step (.attack 1 none)).isSome)) = some (false, true) ∧
+    ((State.setup { monsters := [drillago.toMonster, cyberTutu.toMonster] }
+      { monsters := [blueEyesWhiteDragon.toMonster], spellTraps := [darkHole.toSet] }).run
+      [.toBattle, .pass, .pass]).map
+      (fun s => ((s.step (.attack 0 none)).isSome, (s.step (.attack 1 none)).isSome)) = some (false, true) ∧
+    ((State.setup { monsters := [drillago.toMonster, cyberTutu.toMonster] }
+      { monsters := [blueEyesWhiteDragon.toMonster, kozaky.toMonster .faceDown] }).run [.toBattle, .pass, .pass]).map
+      (fun s => ((s.step (.attack 0 none)).isSome, (s.step (.attack 1 none)).isSome)) = some (false, false) ∧
+    ((State.setup { monsters := [cyberTutu.toMonster] } { monsters := [cyberTutu.toMonster] }).run
+      [.toBattle, .pass, .pass]).map (fun s => (s.step (.attack 0 none)).isSome) = some false := by
+  decide
+
+/-! ## 残局 254：暗之住人 暗影杀手和火箭弹跳手
+
+自己场上有暗之住人 暗影杀手（攻 1400）和火箭弹跳手（攻 1000），手卡是『攻击』封禁和旋风。对手场上是攻击表示的
+青眼白龙（攻 3000）和守备表示的千年盾（守 3000），魔法与陷阱区盖放着黑洞。
+
+暗影杀手：对方场上没有攻击表示的怪兽的话，可以直接攻击。火箭弹跳手：对方场上只有守备表示的怪兽
+（魔法与陷阱区也没有卡）的话，可以直接攻击。『攻击』封禁把青眼白龙变成守备表示，旋风破坏盖放的黑洞，
+两只都直接攻击，2400。只用『攻击』封禁的话只有暗影杀手能直接攻击（1400）。 -/
+
+def puzzle254 (lp : Nat) : State :=
+  State.setup { monsters := [shadowslayer.toMonster, rocketJumper.toMonster],
+                hand := [blockAttack, mysticalSpaceTyphoon] }
+    { lp, monsters := [blueEyesWhiteDragon.toMonster, millenniumShield.toMonster .defense],
+      spellTraps := [darkHole.toSet] }
+
+/-- 『攻击』封禁把青眼白龙变成守备表示，旋风破坏黑洞；两只都直接攻击 -/
+theorem puzzle254_line :
+    (puzzle254 2400).isLethal [.activate 0 (some (.monster .opp 0)), .pass, .pass,
+      .activate 0 (some (.spellTrap .opp 0)), .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass,
+      .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle254_wins : (puzzle254 2400).Wins := by decide +kernel
+
+theorem puzzle254_lp2401 : ¬ (puzzle254 2401).Wins := by decide +kernel
+
+/-- 青眼白龙攻击表示的时候两只都不能直接攻击；变成守备表示之后，对方还盖放着黑洞，只有暗影杀手能。
+里侧表示的怪兽也是守备表示 -/
+theorem puzzle254_rules :
+    ((puzzle254 8000).run [.toBattle, .pass, .pass]).map
+      (fun s => ((s.step (.attack 0 none)).isSome, (s.step (.attack 1 none)).isSome)) = some (false, false) ∧
+    ((puzzle254 8000).run [.activate 0 (some (.monster .opp 0)), .pass, .pass, .toBattle, .pass, .pass]).map
+      (fun s => ((s.step (.attack 0 none)).isSome, (s.step (.attack 1 none)).isSome)) = some (true, false) ∧
+    ((State.setup { monsters := [shadowslayer.toMonster, rocketJumper.toMonster] }
+      { monsters := [kozaky.toMonster .faceDown] }).run [.toBattle, .pass, .pass]).map
+      (fun s => ((s.step (.attack 0 none)).isSome, (s.step (.attack 1 none)).isSome)) = some (true, true) := by
+  decide
+
+/-! ## 残局 255：元素英雄 水手侠和冰结界的水影
+
+自己场上有元素英雄 水手侠（攻 1400）和冰结界的水影（攻 1200），魔法与陷阱区盖放着月之书。对手场上是攻击表示的
+青眼白龙（攻 3000）。
+
+水手侠：自己的魔法与陷阱区有盖放的卡的话，可以直接攻击。冰结界的水影：自己场上表侧表示的怪兽全是 2 星以下的话，
+可以直接攻击；5 星的水手侠表侧表示在场上的时候不行。水手侠先直接攻击（1400），之后发动月之书把水手侠变成
+里侧守备表示，冰结界的水影再直接攻击（1200），2600。先发动月之书的话，水手侠不能直接攻击（变成里侧表示的话也不能攻击）。 -/
+
+def puzzle255 (lp : Nat) : State :=
+  State.setup { monsters := [elementalHEROMariner.toMonster, dewdarkOfTheIceBarrier.toMonster],
+                spellTraps := [bookOfMoon.toSet] }
+    { lp, monsters := [blueEyesWhiteDragon.toMonster] }
+
+/-- 水手侠直接攻击；月之书把水手侠变成里侧守备表示，冰结界的水影直接攻击 -/
+theorem puzzle255_line :
+    (puzzle255 2600).isLethal [.toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass,
+      .activateSet 0 (some (.monster .mine 0)), .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by
+  decide
+
+theorem puzzle255_wins : (puzzle255 2600).Wins := by decide +kernel
+
+theorem puzzle255_lp2601 : ¬ (puzzle255 2601).Wins := by decide +kernel
+
+/-- 开始只有水手侠能直接攻击；月之书先用在水手侠身上的话只有冰结界的水影能，用在青眼白龙身上的话两只都不能。
+场地魔法卡盖放着不算。永火弓手：没有手卡的话可以直接攻击；6 星，表侧表示在场上的话冰结界的水影不能直接攻击 -/
+theorem puzzle255_rules :
+    ((puzzle255 8000).run [.toBattle, .pass, .pass]).map
+      (fun s => ((s.step (.attack 0 none)).isSome, (s.step (.attack 1 none)).isSome)) = some (true, false) ∧
+    ((puzzle255 8000).run [.activateSet 0 (some (.monster .mine 0)), .pass, .pass, .toBattle, .pass, .pass]).map
+      (fun s => ((s.step (.attack 0 none)).isSome, (s.step (.attack 1 none)).isSome)) = some (false, true) ∧
+    ((puzzle255 8000).run [.activateSet 0 (some (.monster .opp 0)), .pass, .pass, .toBattle, .pass, .pass]).map
+      (fun s => ((s.step (.attack 0 none)).isSome, (s.step (.attack 1 none)).isSome)) = some (false, false) ∧
+    ((State.setup { monsters := [elementalHEROMariner.toMonster], spellTraps := [forest.toSet] }
+      { monsters := [blueEyesWhiteDragon.toMonster] }).run [.toBattle, .pass, .pass]).map
+      (fun s => (s.step (.attack 0 none)).isSome) = some false ∧
+    ((State.setup { monsters := [infernityArcher.toMonster, dewdarkOfTheIceBarrier.toMonster], hand := [fissure] }
+      { monsters := [blueEyesWhiteDragon.toMonster] }).run [.toBattle, .pass, .pass]).map
+      (fun s => ((s.step (.attack 0 none)).isSome, (s.step (.attack 1 none)).isSome)) = some (false, false) ∧
+    ((State.setup { monsters := [infernityArcher.toMonster, dewdarkOfTheIceBarrier.toMonster] }
+      { monsters := [blueEyesWhiteDragon.toMonster] }).run [.toBattle, .pass, .pass]).map
+      (fun s => ((s.step (.attack 0 none)).isSome, (s.step (.attack 1 none)).isSome)) = some (true, false) ∧
+    ((State.setup
+      { monsters := [dewdarkOfTheIceBarrier.toMonster, kozaky.toMonster, infernityArcher.toMonster .faceDown] }
+      { monsters := [blueEyesWhiteDragon.toMonster] }).run [.toBattle, .pass, .pass]).map
+      (fun s => (s.step (.attack 0 none)).isSome) = some true := by
+  decide
+
 end YuGiOh.Puzzles

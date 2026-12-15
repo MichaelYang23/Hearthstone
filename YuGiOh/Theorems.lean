@@ -210,7 +210,9 @@ import YuGiOh.TurnBound
   自己受到差值的伤害（`State.fight_attack_lose`）；
   攻击守备表示的怪兽，没有贯穿（自己的能力或者装备卡给的）就不给对方造成战斗伤害（`State.fight_defense_no_damage`），
   有贯穿时造成攻击力超过守备力的数值（`State.fight_piercing`），攻击力低于守备力时自己受到差值的伤害
-  （`State.fight_rebound`；这两条说的是攻击力不看对方场上的怪兽的怪兽：里侧的怪兽先翻开，破坏之剑士会把它算进去）；对方场上有怪兽时，只有能直接攻击的怪兽才能直接攻击（`State.direct_attack_cond`）。
+  （`State.fight_rebound`；这两条说的是攻击力不看对方场上的怪兽的怪兽：里侧的怪兽先翻开，破坏之剑士会把它算进去）；
+  对方场上有怪兽时，只有能直接攻击的怪兽（「……的场合，这张卡可以直接攻击」的条件满足的也算）才能直接攻击
+  （`State.direct_attack_cond`）。
 * **攻击力·守备力的变化**（`State.atkOf`、`State.defOf`）：原本的数值，加上直到回合结束的上升（突进、盾矛），
   按张数上升的数值（`State.atkOf_atkPer`：破坏之剑士数对方场上表侧表示的和墓地里的卡 `State.perCount_opp`；
   完美机械王、机械王-原型不数自己 `State.perCount_other`；朱罗纪原角龙也数里侧表示的 `State.perCount_faceDown`；
@@ -6789,9 +6791,10 @@ theorem State.damageCalc_protected (s : State) (b : Attack) (h : s.opp.battlePro
       · rfl
   · rfl
 
-/-- **直接攻击**：对方场上有怪兽时，只有能直接攻击的怪兽才能直接攻击 -/
+/-- **直接攻击**：对方场上有怪兽时，只有能直接攻击的怪兽（`State.canDirect`：可以直接攻击，或者「……的场合，
+这张卡可以直接攻击」的条件满足）才能直接攻击 -/
 theorem State.direct_attack_cond {s s' : State} {i : Nat} (h : s.step (.attack i none) = some s') :
-    ∃ a, s.me.monsters[i]? = some a ∧ (s.opp.monsters = [] ∨ a.spec.directAttack = true) := by
+    ∃ a, s.me.monsters[i]? = some a ∧ s.canDirect a = true := by
   obtain ⟨-, -, -, hc⟩ := State.stepCore_turn (State.step_core h) rfl
   simp only [State.turnAction, State.attack] at hc
   split at hc
@@ -6806,7 +6809,6 @@ theorem State.direct_attack_cond {s s' : State} {i : Nat} (h : s.step (.attack i
           refine ⟨a, rfl, ?_⟩
           split at hx
           · rename_i hy
-            simp only [Bool.or_eq_true, List.isEmpty_iff] at hy
             exact hy
           · contradiction
         · contradiction
@@ -10870,18 +10872,14 @@ theorem State.attack_screened (s : State) (i j : Nat) (d : Monster) (hd : s.opp.
     · rfl
   · rfl
 
-/-- **被保护的怪兽也算场上的怪兽**：对方场上的怪兽都不能被选择为攻击对象、攻击的怪兽又不能直接攻击的话，
-它不能宣言攻击（ygopro 的 `field::get_attack_target`：这些怪兽还是算在 `mcount` 里） -/
+/-- **被保护的怪兽也算场上的怪兽**：对方场上的怪兽都不能被选择为攻击对象、攻击的怪兽又不能直接攻击的话
+（`State.canDirect`：对方场上有怪兽时就看这只怪兽的效果），它不能宣言攻击（ygopro 的 `field::get_attack_target`：
+这些怪兽还是算在 `mcount` 里） -/
 theorem State.attack_all_screened (s : State) (i : Nat) (t : Option Nat) (a : Monster)
-    (ha : s.me.monsters[i]? = some a) (hne : s.opp.monsters ≠ []) (hd : a.spec.directAttack = false)
+    (ha : s.me.monsters[i]? = some a) (hd : s.canDirect a = false)
     (hall : ∀ d ∈ s.opp.monsters, s.screened .opp d = true) : s.attack i t = none := by
   cases t with
-  | none =>
-    have he : s.opp.monsters.isEmpty = false := by
-      cases h : s.opp.monsters with
-      | nil => exact absurd h hne
-      | cons _ _ => rfl
-    simp [State.attack, ha, he, hd]
+  | none => simp [State.attack, ha, hd]
   | some j =>
     cases hj : s.opp.monsters[j]? with
     | none => simp [State.attack, hj, ha]
@@ -10926,5 +10924,99 @@ theorem Monster.screens_faceDown (c m : Monster) (who : Side) (ms : List Monster
 theorem Monster.screens_negate (c m : Monster) (who : Side) (ms : List Monster) :
     c.negate.screens who ms m = false := by
   simp [Monster.screens, Monster.negate, MonsterSpec.strip]
+
+/-! ## 有条件的直接攻击 -/
+
+/-- 对方场上没有怪兽的话，哪只怪兽都能直接攻击 -/
+theorem State.canDirect_of_empty (s : State) (a : Monster) (h : s.opp.monsters = []) : s.canDirect a = true := by
+  simp [State.canDirect, h]
+
+/-- **「……的场合，这张卡可以直接攻击」**：条件满足的话能直接攻击，对方场上有怪兽也可以 -/
+theorem State.canDirect_of_cond (s : State) (a : Monster) (c : DirectCond) (hc : a.spec.directIf = some c)
+    (h : s.directCond a c = true) : s.canDirect a = true := by
+  simp [State.canDirect, hc, h]
+
+/-- 对方场上有怪兽、`a` 又没有「这张卡可以直接攻击」的话，能不能直接攻击只看条件 -/
+theorem State.canDirect_eq_cond (s : State) (a : Monster) (hne : s.opp.monsters ≠ [])
+    (hd : a.spec.directAttack = false) : s.canDirect a = a.spec.directIf.any (s.directCond a) := by
+  cases h : s.opp.monsters with
+  | nil => exact absurd h hne
+  | cons _ _ => simp [State.canDirect, h, hd]
+
+/-- **效果无效的怪兽**：对方场上有怪兽的话不能直接攻击（`Monster.negate` 去掉了 `directAttack` 和 `directIf`） -/
+theorem State.canDirect_negate (s : State) (a : Monster) (hne : s.opp.monsters ≠ []) :
+    s.canDirect a.negate = false := by
+  cases h : s.opp.monsters with
+  | nil => exact absurd h hne
+  | cons _ _ => simp [State.canDirect, h, Monster.negate, MonsterSpec.strip]
+
+/-- **宣言攻击**：不能直接攻击的怪兽不能宣言直接攻击 -/
+theorem State.attack_direct_none (s : State) (i : Nat) (a : Monster) (ha : s.me.monsters[i]? = some a)
+    (hd : s.canDirect a = false) : s.attack i none = none := by
+  simp [State.attack, ha, hd]
+
+/-- **攻击中止**：直接攻击的话，战斗步骤结束时还要能直接攻击（对方场上出现了怪兽、条件不满足了的话这次攻击结束；
+ygopro 的 `confirm_attack_target` 也重新算 `direct_attackable`） -/
+theorem State.attackValid_direct (s : State) (b : Attack) (a : Monster) (ha : s.me.monster? b.attacker = some a)
+    (ht : b.target = none) : s.attackValid b = (a.pos == .attack && s.canDirect a) := by
+  simp [State.attackValid, ha, ht]
+
+/-- 暗影杀手：对方场上的怪兽都是守备表示（里侧守备表示也算）就满足 -/
+theorem State.directCond_foeDefense (s : State) (a : Monster) :
+    s.directCond a (.foeDefense false) = s.opp.monsters.all fun m => m.pos != .attack := by
+  simp [State.directCond]
+
+/-- 火箭弹跳手、暗黑恐兽（「对方场上只有守备表示的怪兽」）、钢钻龙：对方的魔法与陷阱区有卡的话不满足 -/
+theorem State.directCond_spellTraps (s : State) (a : Monster) (n : Nat) (h : s.opp.spellTraps ≠ []) :
+    s.directCond a (.foeDefense true) = false ∧ s.directCond a (.foeStrong n) = false := by
+  cases hs : s.opp.spellTraps with
+  | nil => exact absurd hs h
+  | cons _ _ => simp [State.directCond, hs]
+
+/-- 钢钻龙、电子化芭蕾裙：对方场上有里侧表示的怪兽的话不满足 -/
+theorem State.directCond_faceDown (s : State) (a m : Monster) (n : Nat) (hm : m ∈ s.opp.monsters)
+    (hd : m.faceUp = false) : s.directCond a (.foeStrong n) = false ∧ s.directCond a .foeHigher = false := by
+  constructor
+  · cases h : s.directCond a (.foeStrong n) with
+    | false => rfl
+    | true =>
+      simp only [State.directCond, Bool.and_eq_true, List.all_eq_true] at h
+      simpa [hd] using h.2 m hm
+  · cases h : s.directCond a .foeHigher with
+    | false => rfl
+    | true =>
+      simp only [State.directCond, List.all_eq_true] at h
+      simpa [hd] using h m hm
+
+/-- 电子化芭蕾裙：对方场上有攻击力不比这张卡高的怪兽的话不满足 -/
+theorem State.directCond_foeHigher (s : State) (a m : Monster) (hm : m ∈ s.opp.monsters)
+    (hle : s.atkOf .opp m ≤ s.atkOf .mine a) : s.directCond a .foeHigher = false := by
+  cases h : s.directCond a .foeHigher with
+  | false => rfl
+  | true =>
+    simp only [State.directCond, List.all_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h
+    exact absurd (h m hm).2 (Nat.not_lt.mpr hle)
+
+/-- 冰结界的水影：自己场上有表侧表示的超量怪兽、连接怪兽（没有等级）或者 `n` 星以上的怪兽的话不满足 -/
+theorem State.directCond_ownLevel (s : State) (a m : Monster) (n : Nat) (hm : m ∈ s.me.monsters)
+    (hu : m.faceUp = true) (hl : m.spec.hasLevel = false ∨ n < m.spec.level) :
+    s.directCond a (.ownLevel n) = false := by
+  cases h : s.directCond a (.ownLevel n) with
+  | false => rfl
+  | true =>
+    simp only [State.directCond, List.all_eq_true] at h
+    have := h m hm
+    rcases hl with hl | hl
+    · simp [hu, hl] at this
+    · simp only [hu, Bool.not_true, Bool.false_or, Bool.and_eq_true, decide_eq_true_eq] at this
+      exact absurd this.2 (Nat.not_le.mpr hl)
+
+/-- 永火弓手：自己没有手卡就满足 -/
+theorem State.directCond_noHand (s : State) (a : Monster) : s.directCond a .noHand = s.me.hand.isEmpty := rfl
+
+/-- 元素英雄 水手侠：自己的魔法与陷阱区有盖放的、不是场地魔法的卡才满足 -/
+theorem State.directCond_ownSet (s : State) (a : Monster) :
+    s.directCond a .ownSet = true ↔ ∃ c ∈ s.me.spellTraps, c.faceUp = false ∧ c.card.kind.isField = false := by
+  simp [State.directCond]
 
 end YuGiOh

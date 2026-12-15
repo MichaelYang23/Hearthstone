@@ -2818,6 +2818,43 @@ def screen_of(sent: str) -> str | None:
     return None
 
 
+# "If you have no cards in your hand, this card can attack your opponent directly." (Infernity Archer) and the like:
+# `MonsterSpec.directIf` (`DirectCond`, see `State.canDirect` in YuGiOh/Rules.lean). The scripts register
+# EFFECT_DIRECT_ATTACK on this card with the condition as `SetCondition`: Drillago `GetFieldGroupCount(tp,0,
+# LOCATION_SZONE)==0` and no face-down monster or one with less than 1600 ATK; Shadowslayer no Attack Position monster;
+# Rocket Jumper both (Black Tyranno says the same, "If the only cards your opponent controls are Defense Position
+# monsters", but its script does not look at the Spell & Trap Zone: left out until a ruling decides);
+# Cyber Tutu no face-down monster or one with ATK <= this card's; Dewdark of the Ice Barrier no face-up monster of
+# yours with Level 0 or more than 2; Infernity Archer `GetFieldGroupCount(tp,LOCATION_HAND,0)==0`; Elemental HERO
+# Mariner a face-down card in your Spell & Trap Zone with `GetSequence()~=5` (not the Field Zone).
+DIRECT_TAIL = r", this card can attack (?:your opponent |your opponent's Life Points )?directly\."
+DIRECT_IF: list[tuple[str, str, str]] = [
+    (r"If the only cards your opponent controls are face-up monsters with (?P<n>\d+) or more ATK", ".foeStrong {n}",
+     "对方场上只有攻击力 {n} 以上的表侧表示的怪兽的场合"),
+    (r"If the only cards on your opponent's side of the field are Defense Position monsters",
+     ".foeDefense true", "对方场上只有守备表示的怪兽的场合"),
+    (r"If all monsters your opponent controls are in Defense Position", ".foeDefense false",
+     "对方场上的怪兽都是守备表示的场合"),
+    (r"If the ATK of each monster your opponent controls is higher than this card's", ".foeHigher",
+     "对方场上的怪兽的攻击力都比这张卡高的场合"),
+    (r"If the only face-up monsters you control are Level (?P<n>\d+) or lower", ".ownLevel {n}",
+     "自己场上的表侧表示的怪兽只有 {n} 星以下的怪兽的场合"),
+    (r"If you have no cards in your hand", ".noHand", "自己手卡是 0 张的场合"),
+    (r"While you have any Set card\(s\) in your Spell & Trap Zone", ".ownSet", "自己的魔法与陷阱区有盖放的卡存在的场合"),
+]
+
+
+def direct_of(sent: str) -> str | None:
+    """`directIf := some c` of a sentence "<condition>, this card can attack (your opponent) directly." (DIRECT_IF)."""
+    for cond, lean, zh in DIRECT_IF:
+        m = re.fullmatch(cond + DIRECT_TAIL, sent)
+        if m:
+            k = f"directIf := some ({lean.format(**m.groupdict())})"
+            KEYWORD_ZH_DYN[k] = zh.format(**m.groupdict()) + "，这张卡可以直接攻击"
+            return k
+    return None
+
+
 def screen_ok(c: dict, kws: list[str]) -> bool:
     """False when a `screen := ...` without "except this one" (SCREEN_NO_EXCEPT) names monsters like this card itself
     (`Screen.others` leaves this card out) or an archetype."""
@@ -2950,7 +2987,7 @@ def keyword_of(sent: str) -> str | None:
         return KEYWORD_SENTENCES[sent]
     try:
         return atk_per_of(sent) or boosts_of(sent) or battle_of(sent) or double_tribute_of(sent) or \
-            in_battle_of(sent) or sp_lock_of(sent) or screen_of(sent)
+            in_battle_of(sent) or sp_lock_of(sent) or screen_of(sent) or direct_of(sent)
     except Unsupported:
         return None
 
@@ -3991,7 +4028,7 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
           "不会被战斗破坏 / "
          "不受战斗伤害 / 召唤规则的特殊召唤 / 可以作为 2 只的数量解放 / 可以不用解放作召唤 / "
          "只在伤害步骤内的攻击力变化 / 封锁陷阱卡 / 封锁特殊召唤 / 召唤成功时陷阱卡不能发动 / 攻击之后变成守备表示 / 连击 / "
-         "不能选择为攻击对象的固定写法（封锁特殊召唤的前面可以是「这张卡不能特殊召唤」），"
+         "不能选择为攻击对象 / 有条件的直接攻击的固定写法（封锁特殊召唤的前面可以是「这张卡不能特殊召唤」），"
          "或者整段符合一个手坑、从手卡发动的起动效果、诱发效果、起动效果、诱发即时效果的模板"
          "（也可以是贯穿 / 直接攻击 / 不能选择为攻击对象加上一个诱发效果）"),
         ("额外卡组的怪兽", len(extras), sum(kinds[f"{k} Monster"] for k in EXTRA),

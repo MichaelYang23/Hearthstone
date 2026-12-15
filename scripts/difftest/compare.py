@@ -371,6 +371,7 @@ class Run:
         self.plan: list[dict] = []           # cards the Lean action chose, for ygopro's later questions
         # the monsters the attacking monster of the Lean action could attack (refs, names), for ygopro's SELECT_CARD
         self.attack_choices: list[tuple[tuple, str]] | None = None
+        self.direct_choice: bool | None = None   # whether that monster may attack directly on the Lean side
         self.no_tributes = False             # the Lean action is a Normal Summon or Set without Tributes
         self.want_zone: object = "main"       # where the next summoned monster goes
         self.want_def = False                 # whether it is summoned in Defense Position
@@ -595,6 +596,10 @@ class Run:
             if lean_only or ygo_only:
                 self.note("attack targets", f"Lean only: {lean_only}, ygopro only: {ygo_only}")
             self.attack_choices = None
+            if self.direct_choice:
+                # ygopro asks for the target without asking "attack directly?" first (desc 31)
+                self.note("direct attack", "the model lets this monster attack directly, ygopro does not")
+            self.direct_choice = None
         if self.checking_illegal and n == "SELECT_TRIBUTE" and self.no_tributes and q["min"] > 0:
             # a Normal Summon without Tributing whose condition does not hold (`MonsterSpec.freeSummon`), or a Set
             # without Tributing: ygopro offers the Tribute Summon (Set) and asks for Tributes the Lean action does not
@@ -815,8 +820,12 @@ class Run:
             elif n == "SELECT_YESNO" and q["desc"] == 31 and any(i["what"] == "direct" for i in self.plan):
                 # "attack directly?" (the attacker may attack directly although the opponent has monsters)
                 self.plan = [i for i in self.plan if i["what"] != "direct"]
+                self.direct_choice = None
                 self.respond(1)
             elif n == "SELECT_YESNO" and q["desc"] == 31 and any(i["what"] == "attack target" for i in self.plan):
+                if self.direct_choice is False:
+                    self.note("direct attack", "ygopro lets this monster attack directly, the model does not")
+                self.direct_choice = None
                 self.respond(0)     # no: it attacks the monster the Lean action names
             elif n == "SELECT_YESNO" and q["desc"] == 30 and self.answer_replay():
                 pass
@@ -944,6 +953,7 @@ class Run:
         removed: list[int] | None = None
         self.plan = [i for i in self.plan if i["what"] != "option"]
         self.attack_choices = None
+        self.direct_choice = None
         self.want_defs = []
         if a.get("mode") is not None:
             # "Activate 1 of these effects" (`Card.alt`): ygopro asks which one (SELECT_OPTION), or offers each as
@@ -1053,6 +1063,10 @@ class Run:
             self.attack_choices = [(self.monster_ref(foe, b["target"], s), s[foe]["monsters"][b["target"]]["name"])
                                    for b in s["legal"]
                                    if b["kind"] == "attack" and b["idx"] == a["idx"] and b["target"] is not None]
+            # checked against ygopro's "attack directly?" (`field::get_attack_target`: no monsters, or
+            # EFFECT_DIRECT_ATTACK) when the Lean action attacks a monster
+            self.direct_choice = any(b["kind"] == "attack" and b["idx"] == a["idx"] and b["target"] is None
+                                     for b in s["legal"])
         if k == "extraSummon":
             self.plan.append({"what": "materials", "refs": [self.monster_ref(side, i, s) for i in a["mats"]]})
             self.want_def = a["defense"]

@@ -1345,6 +1345,26 @@ inductive Screen where
   | self (f : MonsterFilter)
   deriving Repr, DecidableEq
 
+/-- 「……的场合，这张卡可以直接攻击」的条件（`MonsterSpec.directIf`，`State.directCond`）。ygopro 的脚本都是这张卡自己的
+`EFFECT_DIRECT_ATTACK`，`SetCondition` 是下面的条件；宣言攻击时看，战斗步骤里条件不满足了的话攻击中止
+（`State.attackValid`；ygopro 的 `confirm_attack_target` 重新算 `direct_attackable`，不满足的话重新选择攻击对象） -/
+inductive DirectCond where
+  /-- 对方场上的怪兽都是守备表示（里侧守备表示也算）。暗影杀手（`not IsExistingMatchingCard(Card.IsAttackPos,…)`）。
+  `only` 的话对方的魔法与陷阱区也要没有卡（「对方场上只有守备表示的怪兽」）：火箭弹跳手
+  （`GetFieldGroupCount(tp,0,LOCATION_SZONE)==0`）。暗黑恐兽的文本一样，ygopro 的脚本却不看魔法与陷阱区，没有收录 -/
+  | foeDefense (only : Bool)
+  /-- 对方场上只有表侧表示、攻击力 `n` 以上的怪兽，魔法与陷阱区没有卡（场地区域、灵摆区也算）。钢钻龙 -/
+  | foeStrong (n : Nat)
+  /-- 对方场上的怪兽都是表侧表示、攻击力比这张卡高。电子化芭蕾裙 -/
+  | foeHigher
+  /-- 自己场上表侧表示的怪兽都是 `n` 星以下（没有等级的超量怪兽、连接怪兽不算；里侧表示的怪兽不看）。冰结界的水影 -/
+  | ownLevel (n : Nat)
+  /-- 自己没有手卡。永火弓手 -/
+  | noHand
+  /-- 自己的魔法与陷阱区有盖放的卡（场地区域的不算，ygopro `c:GetSequence()~=5`）。元素英雄 水手侠 -/
+  | ownSet
+  deriving Repr, DecidableEq
+
 /-- 「只在伤害步骤内」攻击力变化的场合（`BattleMod.when`，见 `State.battleMod`）。ygopro 的脚本都是这张卡自己的
 `EFFECT_UPDATE_ATTACK`，条件是 `ph==PHASE_DAMAGE or ph==PHASE_DAMAGE_CAL` 再加上下面的条件 -/
 inductive BattleWhen where
@@ -1468,6 +1488,9 @@ structure MonsterSpec where
   defAtBattleEnd : Bool := false
   /-- 「对方不能选择……作为攻击对象」（`Screen`，`State.screened`）。石龙、魔术女武神、冲锋陷阵的队长、指挥骑士 -/
   screen : Option Screen := none
+  /-- 「……的场合，这张卡可以直接攻击」（`DirectCond`，`State.canDirect`）。钢钻龙、暗影杀手、火箭弹跳手、
+  电子化芭蕾裙、冰结界的水影、永火弓手、元素英雄 水手侠 -/
+  directIf : Option DirectCond := none
   deriving Repr, DecidableEq
 
 /-- 留在场上的卡（永续、装备、场地魔法，永续陷阱）的持续效果。
@@ -2049,7 +2072,8 @@ def MonsterSpec.strip (m : MonsterSpec) : MonsterSpec :=
   { m with piercing := false, directAttack := false, doubleAttack := false, combo := false, atkPer := none,
            boosts := [], battleProof := none, shields := [], noBattleDamage := false, doubleTribute := none,
            inBattle := [], noTraps := false, foeNoTrapsInBattle := false, spLock := none, spLockFoe := false,
-           sumNoTraps := false, defAfterAttack := false, defAtBattleEnd := false, screen := none }
+           sumNoTraps := false, defAfterAttack := false, defAtBattleEnd := false, screen := none,
+           directIf := none }
 
 /-- 这只怪兽的效果无效（禁忌的圣杯、废品同调士）：去掉持续效果（`MonsterSpec.strip`），记下原本的样子（`Monster.base`），
 发动的效果结算时不处理（`State.monNegated`）。
