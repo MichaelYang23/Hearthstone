@@ -2130,6 +2130,93 @@ theorem State.negateSummon_core (s : State) (who : Side) (ids : List Nat) (flip 
     have := potential_filter_le p.monsters (fun m => !(ids.contains m.id && f.matches who .mine m))
     split <;> simp only [Player.weight, Player.bury] <;> omega
 
+/-- 任意数量特殊召唤的一只怪兽：表侧表示的话「特殊召唤成功时」的效果诱发，里侧守备表示的不诱发；最多 22 -/
+theorem Monster.swarm_pot (m : Monster) (who : Side) (hs : m.summoned = true) (hx : m.xyzMats = []) :
+    m.pot + pendWeight (if m.faceUp then m.fires who .specialSummon else []) ≤ 22 := by
+  by_cases hf : m.faceUp = true
+  · have := m.spSummon_pot who hs (by simpa [Monster.faceUp] using hf)
+    simp only [hx, List.length_nil, Nat.mul_zero, Nat.add_zero] at this
+    simpa [hf] using this
+  · have := m.pot_summoned hs
+    simp only [hx, List.length_nil, Nat.mul_zero, Nat.add_zero] at this
+    simpa [hf] using this
+
+theorem swarmMonsters_length (w : Swarm) (id : Nat) (cds : List (Card × Bool)) :
+    (swarmMonsters w id cds).length ≤ cds.length := by
+  induction cds generalizing id with
+  | nil => simp [swarmMonsters]
+  | cons x rest ih =>
+    obtain ⟨c, d⟩ := x
+    simp only [swarmMonsters]
+    split
+    · have := ih (id + 1)
+      simp only [List.length_cons]
+      omega
+    · have := ih id
+      simp only [List.length_cons]
+      omega
+
+/-- 任意数量特殊召唤上场的怪兽：每只最多 22（`Monster.swarm_pot`） -/
+theorem swarmMonsters_weight (w : Swarm) (who : Side) (id : Nat) (cds : List (Card × Bool)) :
+    potential (swarmMonsters w id cds) +
+      pendWeight ((swarmMonsters w id cds).flatMap fun m => if m.faceUp then m.fires who .specialSummon else []) ≤
+      22 * (swarmMonsters w id cds).length := by
+  induction cds generalizing id with
+  | nil => simp [swarmMonsters, potential]
+  | cons x rest ih =>
+    obtain ⟨c, d⟩ := x
+    simp only [swarmMonsters]
+    split
+    · rename_i spec _
+      have h := ih (id + 1)
+      have hm := Monster.swarm_pot
+        ({ id, name := c.name, spec, series := c.series, pos := w.posOf d, summoned := true } : Monster) who rfl rfl
+      simp only [List.flatMap_cons, pendWeight_append, potential_cons, List.length_cons]
+      omega
+    · exact ih id
+
+/-- 任意数量特殊召唤（`State.swarmIn`）：选的卡离开卡组（手卡），每张 -26，上场的怪兽每只最多 +22
+（`swarmMonsters_weight`），预算不会增加 -/
+theorem State.swarmIn_core (s : State) (who : Side) (w : Swarm) (ps : List (Nat × Bool)) :
+    (s.swarmIn who w ps).core ≤ s.core := by
+  unfold State.swarmIn
+  simp only
+  rw [State.addPending_core, State.core_nextId_eq]
+  have hw := swarmMonsters_weight w who s.nextId
+    ((pickIdxs (ps.map Prod.fst) (w.src (s.player who))).zip (ps.map Prod.snd))
+  have hl := swarmMonsters_length w s.nextId
+    ((pickIdxs (ps.map Prod.fst) (w.src (s.player who))).zip (ps.map Prod.snd))
+  have hz := List.length_zip (l₁ := pickIdxs (ps.map Prod.fst) (w.src (s.player who))) (l₂ := ps.map Prod.snd)
+  have hpd := length_pickIdxs_add_dropIdxs (ps.map Prod.fst) (w.src (s.player who)) 0
+  have hst := stCount_dropIdxs_le (ps.map Prod.fst) (w.src (s.player who)) 0
+  generalize swarmMonsters w s.nextId _ = ms at hw hl ⊢
+  generalize pendWeight _ = pw at hw ⊢
+  generalize (pickIdxs (ps.map Prod.fst) (w.src (s.player who))).length = k at hz hpd
+  unfold Swarm.src at hpd hst
+  cases hf : w.fromHand <;> cases who <;>
+    simp only [hf, Bool.false_eq_true, ↓reduceIte, State.core, State.modifyPlayer, State.player, Player.weight,
+      potential_append, State.battleBudget] at hpd hst ⊢ <;>
+    omega
+
+/-- 任意数量特殊召唤（`Effect.swarm`）：给与伤害、回复基本分不影响预算，特殊召唤不会让预算增加 -/
+theorem State.swarm_core (s : State) (who : Side) (w : Swarm) (r : Option Ref) :
+    (s.resolve who (.swarm w) r).core ≤ s.core := by
+  have hlp : ((s.modifyPlayer who.other fun x => x.damage w.burn).modifyPlayer who fun x => x.heal w.heal).core =
+      s.core := by
+    rw [State.modifyPlayer_core_eq _ _ (fun x => x.heal w.heal) (fun p => rfl),
+      State.modifyPlayer_core_eq _ _ (fun x => x.damage w.burn) (fun p => rfl)]
+  cases r with
+  | none => simp only [State.resolve]; exact Nat.le_of_eq hlp
+  | some x =>
+    cases x with
+    | many ps =>
+      simp only [State.resolve]
+      split
+      · rw [State.modifyPlayer_core_eq _ _ (fun x => x.damage (w.hurt * ps.length)) (fun p => rfl)]
+        exact Nat.le_trans (State.swarmIn_core _ _ _ _) (Nat.le_of_eq hlp)
+      · exact Nat.le_of_eq hlp
+    | _ => simp only [State.resolve]; exact Nat.le_of_eq hlp
+
 set_option maxHeartbeats 4000000 in
 /-- 「安全」的效果（`Effect.safe`）结算时预算不会增加 -/
 theorem State.resolveSafe_core (s : State) (who : Side) (e : Effect) (r : Option Ref) (he : e.safe = true) :
@@ -2145,6 +2232,7 @@ theorem State.resolveSafe_core (s : State) (who : Side) (e : Effect) (r : Option
     simpa [he] using this
   | dump f => exact State.dump_core s who f r
   | mill mine opp need => exact State.mill_core s who mine opp need r
+  | swarm w => exact State.swarm_core s who w r
   | fusion f h => exact State.fusion_core _ _ _ _ _
   | ritual f e => exact State.ritual_core _ _ _ _ _
   | refill =>

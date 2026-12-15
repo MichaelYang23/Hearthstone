@@ -470,6 +470,7 @@ theorem State.mem_targetChoices {s : State} {t : Option Target} (h : s.targetInR
     | cards xs => simp [State.targetInRange] at h
     | alt k => simp [State.targetInRange] at h
     | altAt k u => simp [State.targetInRange] at h
+    | many ps => simp [State.targetInRange] at h
 
 theorem State.pendStep_mem {s x : State} {p : Pend} {ps : List Pend} {a : Action}
     (h : s.pendStep p ps a = some x) :
@@ -568,6 +569,75 @@ theorem State.mem_effectTargets {s : State} {who : Side} {n m : Nat} {hs : List 
   simp only [State.effectTargets, hd, ↓reduceIte, List.mem_map]
   exact ⟨hs, hlen ▸ h1, rfl⟩
 
+/-- `combos k xs` 里的都是 `xs` 的子列 -/
+theorem combos_sublist {k : Nat} {xs t : List Nat} (h : t ∈ combos k xs) : t.Sublist xs := by
+  induction xs generalizing k t with
+  | nil =>
+    cases k with
+    | zero =>
+      simp only [combos, List.mem_singleton] at h
+      subst h
+      exact List.Sublist.slnil
+    | succ k => simp [combos] at h
+  | cons x xs ih =>
+    cases k with
+    | zero =>
+      simp only [combos, List.mem_singleton] at h
+      subst h
+      exact List.nil_sublist _
+    | succ k =>
+      simp only [combos, List.mem_append, List.mem_map] at h
+      rcases h with ⟨u, hu, rfl⟩ | h
+      · exact (ih hu).cons_cons x
+      · exact (ih h).cons x
+
+/-- `xs` 的子列 `t` 在 `combos t.length xs` 里 -/
+theorem mem_combos_of_sublist {t xs : List Nat} (h : t.Sublist xs) : t ∈ combos t.length xs := by
+  induction h with
+  | slnil => simp [combos]
+  | cons x _ ih =>
+    rename_i l₁ l₂ _
+    cases l₁ with
+    | nil => simp [combos]
+    | cons y ys =>
+      simp only [combos, List.length_cons, List.mem_append] at ih ⊢
+      exact Or.inr ih
+  | cons_cons x _ ih =>
+    simp only [combos, List.length_cons, List.mem_append, List.mem_map]
+    exact Or.inl ⟨_, ih, rfl⟩
+
+theorem mem_bools : ∀ (ds : List Bool), ds ∈ bools ds.length
+  | [] => by simp [bools]
+  | d :: ds => by
+    simp only [bools, List.length_cons, List.mem_flatMap]
+    exact ⟨ds, mem_bools ds, by cases d <;> simp⟩
+
+/-- 任意数量特殊召唤合法的选法都在 `State.effectTargets` 里 -/
+theorem State.mem_swarmTargets {s : State} {who : Side} {w : Swarm} {ps : List (Nat × Bool)}
+    (hok : s.swarmOk who w ps = true) : Target.many ps ∈ s.effectTargets who (.swarm w) := by
+  simp only [State.swarmOk, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at hok
+  obtain ⟨⟨hinc, hall⟩, -⟩ := hok
+  have hP : ∀ i ∈ ps.map Prod.fst, w.cand (w.src (s.player who)) i = true ∧ i < (w.src (s.player who)).length := by
+    intro i hi
+    obtain ⟨⟨j, d⟩, hx, rfl⟩ := List.mem_map.1 hi
+    have hp := hall (j, d) hx
+    unfold State.swarmPick at hp
+    unfold Swarm.cand
+    cases hc : (w.src (s.player who))[j]? with
+    | none => simp [hc] at hp
+    | some c =>
+      simp only [hc, Bool.and_eq_true] at hp ⊢
+      exact ⟨⟨hp.1.1.1, hp.1.1.2⟩, lt_length_of_getElem? hc⟩
+  obtain ⟨h1, -⟩ := mem_combos_range hinc (List.all_eq_true.2 fun i hi => by simpa using (hP i hi).2)
+  have hsub : (ps.map Prod.fst).Sublist
+      ((List.range (w.src (s.player who)).length).filter (w.cand (w.src (s.player who)))) := by
+    have := (combos_sublist h1).filter (w.cand (w.src (s.player who)))
+    rwa [List.filter_eq_self.2 fun i hi => (hP i hi).1] at this
+  simp only [State.effectTargets, List.mem_flatMap, List.mem_range, List.mem_map]
+  refine ⟨(ps.map Prod.fst).length, by have := hsub.length_le; omega, ps.map Prod.fst, mem_combos_of_sublist hsub,
+    ps.map Prod.snd, by simpa using mem_bools (ps.map Prod.snd), ?_⟩
+  rw [← List.unzip_fst, ← List.unzip_snd, List.zip_unzip]
+
 theorem State.mem_choiceTargets {s : State} {who : Side} {e : Effect} {t : Option Target} {r : Ref}
     (h : s.choiceRef who e t = some r) : ∃ x, t = some x ∧ x ∈ s.choiceTargets who e := by
   unfold State.choiceRef at h
@@ -646,6 +716,12 @@ theorem State.mem_choiceTargets {s : State} {who : Side} {e : Effect} {t : Optio
     split at h
     · rename_i hok
       exact ⟨_, rfl, List.mem_append_right _ (State.mem_effectTargets hok)⟩
+    · contradiction
+  · rename_i w ps
+    split at h
+    · rename_i hok
+      simp only [Bool.and_eq_true] at hok
+      exact ⟨_, rfl, List.mem_append_right _ (State.mem_swarmTargets hok.1)⟩
     · contradiction
   · rename_i t side i
     split at h
@@ -794,7 +870,7 @@ theorem Card.pick_cases {c : Card} {t t' : Option Target} {e : Effect} (h : c.pi
     exact Or.inl ⟨he', rfl⟩
   | some (.monster ..), h | some (.grave ..), h | some (.spellTrap ..), h | some (.deck ..), h
   | some (.hand ..), h | some (.gy ..), h | some (.fusion ..), h | some (.ritual ..), h | some (.refill ..), h
-  | some (.discard ..), h | some (.take ..), h | some (.cards ..), h =>
+  | some (.discard ..), h | some (.take ..), h | some (.cards ..), h | some (.many ..), h =>
     simp only [Card.pick, Option.map_eq_some_iff, Prod.mk.injEq] at h
     obtain ⟨e', he', rfl, rfl⟩ := h
     exact Or.inl ⟨he', rfl⟩

@@ -995,6 +995,73 @@ def State.destroyCount (s : State) (who : Side) (mine opp : Bool) (f : MonsterFi
     (s.player side).monsters.countP fun m => f.matches who side m && (!grave || (!m.token && !m.toCard.isPendulum))
   (if mine then hit who else 0) + (if opp then hit who.other else 0)
 
+/-! ## 任意数量特殊召唤 -/
+
+/-- 任意数量特殊召唤（`Effect.swarm`）从哪里选：卡组，或者手卡 -/
+def Swarm.src (w : Swarm) (p : Player) : List Card := if w.fromHand then p.hand else p.deck
+
+/-- 这种表示形式可以吗（`d`：守备表示）：里侧守备表示的话是守备表示，其他和 `Position.allows` 一样 -/
+def Swarm.allows (w : Swarm) (d : Bool) : Bool :=
+  match w.pos with
+  | some .attack => !d
+  | some .defense | some .faceDown => d
+  | none => true
+
+/-- 特殊召唤的怪兽的表示形式（`d`：守备表示） -/
+def Swarm.posOf (w : Swarm) (d : Bool) : Position :=
+  if w.pos == some .faceDown then .faceDown else if d then .defense else .attack
+
+/-- 卡组（手卡）`cs` 的第 `i` 张是满足条件、能特殊召唤（`Card.canSpecial`）的怪兽卡吗：结算时列出选法用
+（`State.effectTargets`；不看表示形式和特殊召唤的封锁，所以拿掉誓约（`State.lift`）也不变） -/
+def Swarm.cand (w : Swarm) (cs : List Card) (i : Nat) : Bool :=
+  match cs[i]? with
+  | some c => w.f.matches c && c.canSpecial
+  | none => false
+
+/-- `who` 一方的任意数量特殊召唤 `w` 可以选卡组（手卡）的第 `x.1` 张卡、表示形式 `x.2`（守备表示）吗：
+满足条件、能特殊召唤的怪兽（`Card.canSpecial`、`State.maySpecial`），表示形式可以（`Swarm.allows`） -/
+def State.swarmPick (s : State) (who : Side) (w : Swarm) (x : Nat × Bool) : Bool :=
+  match (w.src (s.player who))[x.1]? with
+  | some c => w.f.matches c && c.canSpecial && w.allows x.2 && s.maySpecial who c .effect
+  | none => false
+
+/-- 选 `ps` 合法吗：编号从小到大，每一张都可以选（`State.swarmPick`），只数不超过怪兽区的空位
+（ygopro：`Duel.SelectMatchingCard(…,1,ft,…)`，`ft` 是 `Duel.GetLocationCount`） -/
+def State.swarmOk (s : State) (who : Side) (w : Swarm) (ps : List (Nat × Bool)) : Bool :=
+  strictlyIncreasing (ps.map Prod.fst) && ps.all (s.swarmPick who w) &&
+    decide (mainCount (s.player who).monsters + ps.length ≤ maxMonsters)
+
+/-- 现在能特殊召唤至少 1 只吗：怪兽区有空位，卡组（手卡）里有可以选的卡（ygopro 的 `chk==0`：
+`Duel.GetLocationCount(tp,LOCATION_MZONE)>0 and Duel.IsExistingMatchingCard(…)`） -/
+def State.swarmAny (s : State) (who : Side) (w : Swarm) : Bool :=
+  decide (mainCount (s.player who).monsters < maxMonsters) &&
+    (List.range (w.src (s.player who)).length).any fun i => s.swarmPick who w (i, false) || s.swarmPick who w (i, true)
+
+/-- 选的卡变成的怪兽（编号从 `id` 开始，依次加 1；不是怪兽卡的跳过） -/
+def swarmMonsters (w : Swarm) : Nat → List (Card × Bool) → List Monster
+  | _, [] => []
+  | id, (c, d) :: rest =>
+    match c.kind with
+    | .monster spec =>
+      { id, name := c.name, spec, series := c.series, pos := w.posOf d, summoned := true } ::
+        swarmMonsters w (id + 1) rest
+    | _ => swarmMonsters w id rest
+
+/-- 特殊召唤选好的卡 `ps`（`Target.many`）：这几张离开卡组（手卡），按编号的顺序上场，记下特殊召唤；
+表侧表示的怪兽「特殊召唤成功时」的效果诱发（里侧守备表示的不诱发） -/
+def State.swarmIn (s : State) (who : Side) (w : Swarm) (ps : List (Nat × Bool)) : State :=
+  let is := ps.map Prod.fst
+  let ms := swarmMonsters w s.nextId ((pickIdxs is (w.src (s.player who))).zip (ps.map Prod.snd))
+  ({ s.modifyPlayer who (fun p =>
+      if w.fromHand then
+        { p with hand := dropIdxs is p.hand, monsters := p.monsters ++ ms,
+                 specials := p.specials ++ ms.map fun m => ⟨m.toCard, .effect⟩ }
+      else
+        { p with deck := dropIdxs is p.deck, monsters := p.monsters ++ ms,
+                 specials := p.specials ++ ms.map fun m => ⟨m.toCard, .effect⟩ })
+    with nextId := s.nextId + ms.length } : State).addPending
+    (ms.flatMap fun m => if m.faceUp then m.fires who .specialSummon else [])
+
 /-- `who` 一方的效果结算。`r` 是发动时记住的对象；对象已经不在了的话，对它的处理不进行。
 （「无效发动」在 `State.resolveLink` 里处理。） -/
 def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State :=
@@ -1185,6 +1252,12 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
     else s
   -- 墓地的卡加在后面，连锁上以墓地的卡为对象的环的位置不变
   | .mill mine opp _, _ => (s.modifyPlayer who (·.mill mine)).modifyPlayer foe (·.mill opp)
+  -- 任意数量特殊召唤：先给与对方伤害、回复基本分（巨型病毒、迅捷鼯鼠），然后特殊召唤选好的卡（结算时还要合法，
+  -- `State.swarmOk`；没有选的话不特殊召唤），之后自己受到特殊召唤的只数 × `hurt` 的伤害（D少年组）
+  | .swarm w, some (.many ps) =>
+    let t := (s.modifyPlayer foe (·.damage w.burn)).modifyPlayer who (·.heal w.heal)
+    if t.swarmOk who w ps then (t.swarmIn who w ps).modifyPlayer who (·.damage (w.hurt * ps.length)) else t
+  | .swarm w, _ => (s.modifyPlayer foe (·.damage w.burn)).modifyPlayer who (·.heal w.heal)
   | .search _ lock g, some (.gy i c _) =>
     match (s.player who).grave[i]? with
     | some c' =>
@@ -1367,6 +1440,9 @@ def State.choiceRef (s : State) (who : Side) : Effect → Option Target → Opti
     if s.ritualOk who f e i hs fs then some (.ritual i hs fs d) else none
   | .refill, some (.refill gs us) => if (s.player who).refillOk gs us then some (.refill gs us) else none
   | .drawDiscard n m, some (.discard hs) => if (s.player who).discardOk n m hs then some (.discard hs) else none
+  | .swarm w, some (.many ps) =>
+    -- 至少 1 张；「可以」特殊召唤的话也可以不选（能选的时候才会停下来问）
+    if s.swarmOk who w ps && (!ps.isEmpty || (w.opt && s.swarmAny who w)) then some (.many ps) else none
   | .destroyTop t, some (.monster side i) =>
     match (s.player side).monsters[i]? with
     | some m => if decide (2 ≤ s.topCount who t) && s.isTop who t side m then some (.monster m.id) else none
@@ -1410,9 +1486,15 @@ def State.baseTargets (s : State) (who : Side) : List Target :=
     (List.range (s.player who).grave.length).flatMap (fun i => [.gy i false, .gy i true]) ++
     s.fusionTargets who ++ s.ritualTargets who ++ s.refillTargets who
 
+/-- 长度是 `k` 的所有 `Bool` 列表 -/
+def bools : Nat → List (List Bool)
+  | 0 => [[]]
+  | k + 1 => (bools k).flatMap fun ds => [false :: ds, true :: ds]
+
 /-- 要看效果才能列出的选法：天使的施舍（`Effect.drawDiscard n m`）是抽卡之后的手卡里 `m` 张（手卡不够的话全部）的
 每一种组合（编号从小到大；卡组不足 `n` 张时没有，不丢弃）；破坏「攻击力最高的 1 只」（`Effect.destroyTop`）是
-双方场上的每一只怪兽。别的效果没有 -/
+双方场上的每一只怪兽；任意数量特殊召唤（`Effect.swarm`）是满足条件的卡（`Swarm.cand`）的编号的每一种组合
+（编号从小到大，包括空的），每一张攻击表示或守备表示。别的效果没有 -/
 def State.effectTargets (s : State) (who : Side) : Effect → List Target
   | .drawDiscard n m =>
     let p := s.player who
@@ -1422,6 +1504,10 @@ def State.effectTargets (s : State) (who : Side) : Effect → List Target
   | .destroyTop _ =>
     (List.range (s.player .mine).monsters.length).map (.monster .mine) ++
       (List.range (s.player .opp).monsters.length).map (.monster .opp)
+  | .swarm w =>
+    let cs := (List.range (w.src (s.player who)).length).filter (w.cand (w.src (s.player who)))
+    (List.range (cs.length + 1)).flatMap fun k =>
+      (combos k cs).flatMap fun is => (bools k).map fun ds => .many (is.zip ds)
   | _ => []
 
 /-- 结算时 `who` 的效果 `e` 可能选的卡：`State.baseTargets`，以及要看效果的选法（`State.effectTargets`） -/
@@ -1429,7 +1515,7 @@ def State.choiceTargets (s : State) (who : Side) (e : Effect) : List Target :=
   s.baseTargets who ++ s.effectTargets who e
 
 /-- `who` 的效果 `e` 现在有可以选的卡吗（检索、从卡组送去墓地、从卡组、手卡或墓地特殊召唤、融合召唤、仪式召唤、
-金满之壶、天使的施舍、最高的有几只相同的 `Effect.destroyTop` 以外：没有） -/
+金满之壶、天使的施舍、最高的有几只相同的 `Effect.destroyTop`、任意数量特殊召唤以外：没有） -/
 def State.canChoose (s : State) (who : Side) (e : Effect) : Bool :=
   (s.choiceTargets who e).any fun t => (s.choiceRef who e (some t)).isSome
 
@@ -2048,7 +2134,7 @@ def State.targetInRange (s : State) : Option Target → Bool
     | some m => m.takeZones.contains z
     | none => false
   | some (.deck _ _) | some (.hand _ _) | some (.gy _ _) | some (.fusion ..) | some (.ritual ..) | some (.refill ..)
-  | some (.discard _) | some (.cards _) | some (.alt _) | some (.altAt ..) => false
+  | some (.discard _) | some (.cards _) | some (.alt _) | some (.altAt ..) | some (.many _) => false
 
 /-- 发动魔法·陷阱卡时对象在范围里吗：以复数的卡为对象（`Target.cards`）的话在 `State.refFor` 里看
 （`State.spotIds`），其他的是 `State.targetInRange` -/
@@ -2211,6 +2297,8 @@ def State.refFor (s : State) (who : Side) : Effect → Option Target → Option 
     if !need || (decide (mine ≤ (s.player who).deck.length) && decide (opp ≤ (s.player who.other).deck.length)) then
       some none
     else none
+  -- 任意数量特殊召唤：至少能特殊召唤 1 只（ygopro 的 `chk==0`）；「可以」特殊召唤的（必发效果）总能发动
+  | .swarm w, none => if w.opt || s.swarmAny who w then some none else none
   | .zeroAttacker, none => s.attackerRef who
   | .destroyFoe _ _, none =>
     match s.foe who with

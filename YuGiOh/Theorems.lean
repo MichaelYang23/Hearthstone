@@ -392,6 +392,14 @@ import YuGiOh.TurnBound
   `State.refFor_mill_short`），诱发效果卡组不够也能发动（`State.refFor_mill_free`）。作为代价（光之援军）卡组要有那么多张
   （`State.activateFrom_mill`、`State.no_mill_no_activate`），检索的发动条件按支付代价之前的局面判断
   （`State.targetState_mill`）。不取对象，预算只会变少（`TrigEffect.mill_safe`、`State.mill_core`）。
+* **任意数量特殊召唤同名卡**（鬣狗、突击枪犬、英雄小子、D少年组、巨型病毒、迅捷鼯鼠从卡组，首领龟从手卡）：怪兽区有空位、
+  卡组（手卡）里有那种卡才能发动（`State.refFor_swarm`；巨型病毒、迅捷鼯鼠是强制发动，总能发动）。结算时选几张：
+  编号从小到大，都能特殊召唤，只数不超过主要怪兽区的空位（`State.swarmOk_room`），至少选 1 张；巨型病毒、迅捷鼯鼠
+  先给与伤害、回复基本分，然后可以一张都不选（`State.choiceRef_swarm`、`State.choiceRef_swarm_nil`）。选了几张就
+  特殊召唤几只（`State.swarmOk_count`），放在怪兽区最后，离开卡组（手卡）（`State.resolve_swarm`、`State.swarmIn_player`、
+  `State.swarmIn_other_src`），迅捷鼯鼠是里侧守备表示，别的是表侧表示（`swarmMonsters_spec`）；D少年组之后受到
+  只数 × 1000 的伤害。预算不会增加（`TrigEffect.swarm_safe`、`State.swarm_core`），场上的位置都合规
+  （`State.Frame.swarmIn`、`State.ZonesOk.swarmIn`）。
 -/
 
 namespace YuGiOh
@@ -938,6 +946,52 @@ theorem State.Frame.summonCard {s : State} {who : Side} {g : Player → Player} 
     rw [(hg _).1]
     exact fits_append_main hz hlt hf
 
+/-- 任意数量特殊召唤上场的怪兽都在主要怪兽区 -/
+theorem swarmMonsters_zone (w : Swarm) (id : Nat) (cds : List (Card × Bool)) :
+    mainCount (swarmMonsters w id cds) = (swarmMonsters w id cds).length ∧ emzCount (swarmMonsters w id cds) = 0 := by
+  induction cds generalizing id with
+  | nil => simp [swarmMonsters, mainCount, emzCount]
+  | cons x rest ih =>
+    obtain ⟨c, d⟩ := x
+    simp only [swarmMonsters]
+    split
+    · obtain ⟨h1, h2⟩ := ih (id + 1)
+      simp only [mainCount, emzCount] at h1 h2 ⊢
+      refine ⟨?_, ?_⟩
+      · rw [List.map_cons, List.countP_cons, h1, List.length_cons]; rfl
+      · rw [List.map_cons, List.countP_cons, h2]; rfl
+    · exact ih id
+
+/-- 任意数量特殊召唤的结算条件：特殊召唤的只数不超过主要怪兽区的空位 -/
+theorem State.swarmOk_room {s : State} {who : Side} {w : Swarm} {ps : List (Nat × Bool)}
+    (h : s.swarmOk who w ps = true) : mainCount (s.player who).monsters + ps.length ≤ maxMonsters := by
+  simp only [State.swarmOk, Bool.and_eq_true] at h
+  exact of_decide_eq_true h.2
+
+/-- 任意数量特殊召唤（选法合法的话）：框架不变 -/
+theorem State.Frame.swarmIn {s : State} {who : Side} {w : Swarm} {ps : List (Nat × Bool)}
+    (hok : s.swarmOk who w ps = true) : s.Frame (s.swarmIn who w ps) := by
+  have hroom := State.swarmOk_room hok
+  unfold State.swarmIn
+  dsimp only
+  have hl := swarmMonsters_length w s.nextId
+    ((pickIdxs (ps.map Prod.fst) (w.src (s.player who))).zip (ps.map Prod.snd))
+  have hz := swarmMonsters_zone w s.nextId
+    ((pickIdxs (ps.map Prod.fst) (w.src (s.player who))).zip (ps.map Prod.snd))
+  have hzl := List.length_zip (l₁ := pickIdxs (ps.map Prod.fst) (w.src (s.player who))) (l₂ := ps.map Prod.snd)
+  generalize swarmMonsters w s.nextId _ = ms at hl hz ⊢
+  rw [hzl, List.length_map] at hl
+  have hfit : ∀ ns : List Monster, mainCount ns + ps.length ≤ maxMonsters →
+      mainCount ns ≤ maxMonsters ∧ emzCount ns ≤ 1 →
+      mainCount (ns ++ ms) ≤ maxMonsters ∧ emzCount (ns ++ ms) ≤ 1 := by
+    intro ns h1 h2
+    rw [mainCount_append', emzCount_append', hz.1, hz.2]
+    omega
+  refine State.Frame.addPending ?_
+  cases who <;> cases hf : w.fromHand <;>
+    exact ⟨⟨rfl, Or.inl rfl, rfl, id, fun h => by first | exact hfit _ hroom h | exact h,
+      fun h => by first | exact hfit _ hroom h | exact h⟩, rfl, rfl, rfl, rfl, rfl⟩
+
 /-- 检索：卡从卡组（或者墓地）加入手卡（可能加上「这回合不能发动同名卡」的限制） -/
 theorem State.Frame.search {s : State} {who : Side} {f : Player → Player}
     (hf : ∀ p, (f p).monsters = p.monsters ∧ (f p).normalSummoned = p.normalSummoned ∧
@@ -1172,6 +1226,18 @@ theorem State.resolve_frame (s : State) (who : Side) (e : Effect) (r : Option Re
   | destroyCard f b n =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       (try split) <;> frame_tac
+  | swarm w =>
+    have h0 :
+        s.Frame ((s.modifyPlayer who.other fun x => x.damage w.burn).modifyPlayer who fun x => x.heal w.heal) := by
+      frame_tac
+    rcases r with _ | ⟨x⟩
+    · exact h0
+    cases x <;> simp only [State.resolve] <;> try exact h0
+    split
+    · rename_i hok
+      exact State.Frame.modifyPlayer (fun _ => ⟨rfl, fun h => h, List.Sublist.refl _⟩)
+        (h0.trans (State.Frame.swarmIn hok))
+    · exact h0
   | _ =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       frame_tac
@@ -10354,5 +10420,150 @@ theorem State.targetState_mill {s : State} {fromHand : Bool} {i : Nat} {c : Card
     {f : CardFilter} {lock g : Bool} (hc : c.kind.cost = .mill n) (he : c.kind.effect? = some (.search f lock g)) :
     s.targetState fromHand i c d = s := by
   simp [State.targetState, hc, Cost.tributes, he, Effect.costFirst]
+
+/-! ## 任意数量特殊召唤（鬣狗、突击枪犬、英雄小子、首领龟、D少年组、巨型病毒、迅捷鼯鼠） -/
+
+/-- **发动条件**：可以不特殊召唤的（巨型病毒、迅捷鼯鼠：强制发动，ygopro 的 `chk==0` 直接返回真）总能发动；
+别的要怪兽区有空位、卡组（手卡）里有能特殊召唤的那种卡（`State.swarmAny`） -/
+theorem State.refFor_swarm (s : State) (who : Side) (w : Swarm) :
+    s.refFor who (.swarm w) none = if w.opt || s.swarmAny who w then some none else none := rfl
+
+/-- **结算时选卡**：选的编号从小到大、每张都能特殊召唤、只数不超过空位（`State.swarmOk`）；至少要选 1 张，
+只有可以不特殊召唤的（`Swarm.opt`）在现在能特殊召唤的时候（ygopro 这时问「是否特殊召唤」）可以一张都不选 -/
+theorem State.choiceRef_swarm (s : State) (who : Side) (w : Swarm) (ps : List (Nat × Bool)) :
+    (s.choiceRef who (.swarm w) (some (.many ps))).isSome = true ↔
+      s.swarmOk who w ps = true ∧ (ps ≠ [] ∨ (w.opt = true ∧ s.swarmAny who w = true)) := by
+  simp only [State.choiceRef]
+  cases ps <;> split <;> rename_i h <;> simp_all
+
+/-- 不能不特殊召唤的（鬣狗这样「可以……特殊召唤」的诱发效果：发动了就要选）不能一张都不选 -/
+theorem State.choiceRef_swarm_nil (s : State) (who : Side) (w : Swarm) (h : w.opt = false) :
+    s.choiceRef who (.swarm w) (some (.many [])) = none := by
+  simp [State.choiceRef, h]
+
+/-- 选出的卡：在 `idxs` 里的编号的那几张 -/
+theorem mem_pickIdxs {α : Type} {idxs : List Nat} {x : α} : ∀ {l : List α} {b : Nat},
+    x ∈ pickIdxs idxs l b → ∃ j ∈ idxs, b ≤ j ∧ l[j - b]? = some x
+  | [], _, h => by simp [pickIdxs] at h
+  | y :: ys, b, h => by
+    simp only [pickIdxs] at h
+    split at h
+    · rename_i hb
+      rcases List.mem_cons.1 h with rfl | h
+      · exact ⟨b, hb, Nat.le_refl _, by simp⟩
+      · obtain ⟨j, hj, hle, hget⟩ := mem_pickIdxs h
+        refine ⟨j, hj, by omega, ?_⟩
+        have : j - b = (j - (b + 1)) + 1 := by omega
+        rw [this]; simpa using hget
+    · obtain ⟨j, hj, hle, hget⟩ := mem_pickIdxs h
+      refine ⟨j, hj, by omega, ?_⟩
+      have : j - b = (j - (b + 1)) + 1 := by omega
+      rw [this]; simpa using hget
+
+/-- 能特殊召唤的卡都是怪兽卡，所以一张变成一只 -/
+theorem swarmMonsters_length_eq (w : Swarm) (id : Nat) (cds : List (Card × Bool))
+    (h : ∀ x ∈ cds, x.1.canSpecial = true) : (swarmMonsters w id cds).length = cds.length := by
+  induction cds generalizing id with
+  | nil => rfl
+  | cons x rest ih =>
+    obtain ⟨c, d⟩ := x
+    have hc := h (c, d) (by simp)
+    have hr : ∀ x ∈ rest, x.1.canSpecial = true := fun x hx => h x (by simp [hx])
+    simp only [swarmMonsters]
+    split
+    · simp only [List.length_cons, ih (id + 1) hr]
+    · rename_i hk
+      cases hck : c.kind with
+      | monster spec => exact absurd hck (hk spec)
+      | _ => simp [Card.canSpecial, hck] at hc
+
+/-- **选了几张就特殊召唤几只**：合法的选法（`State.swarmOk`）选的都是能特殊召唤的怪兽卡，按选的顺序上场
+（D少年组受到的伤害是 1000 × 这个只数） -/
+theorem State.swarmOk_count {s : State} {who : Side} {w : Swarm} {ps : List (Nat × Bool)}
+    (h : s.swarmOk who w ps = true) :
+    (swarmMonsters w s.nextId ((pickIdxs (ps.map Prod.fst) (w.src (s.player who))).zip (ps.map Prod.snd))).length =
+      ps.length := by
+  simp only [State.swarmOk, Bool.and_eq_true, List.all_eq_true] at h
+  obtain ⟨⟨hinc, hall⟩, -⟩ := h
+  have hpick : ∀ x ∈ ps, ∃ c, (w.src (s.player who))[x.1]? = some c ∧ c.canSpecial = true := by
+    intro x hx
+    have := hall x hx
+    simp only [State.swarmPick] at this
+    split at this
+    · rename_i c hc
+      simp only [Bool.and_eq_true] at this
+      exact ⟨c, hc, this.1.1.2⟩
+    · contradiction
+  have hlen : (pickIdxs (ps.map Prod.fst) (w.src (s.player who))).length = ps.length := by
+    rw [length_pickIdxs _ _ 0 hinc, List.length_map]
+    intro t ht
+    obtain ⟨x, hx, rfl⟩ := List.mem_map.1 ht
+    obtain ⟨c, hc, -⟩ := hpick x hx
+    have := (List.getElem?_eq_some_iff.1 hc).1
+    omega
+  rw [swarmMonsters_length_eq, List.length_zip, hlen, List.length_map, Nat.min_self]
+  intro x hx
+  have hc := (List.of_mem_zip hx).1
+  obtain ⟨j, hj, -, hget⟩ := mem_pickIdxs hc
+  obtain ⟨y, hy, rfl⟩ := List.mem_map.1 hj
+  obtain ⟨c, hc', hs⟩ := hpick y hy
+  simp only [Nat.sub_zero] at hget
+  rw [hc'] at hget
+  cases hget
+  exact hs
+
+/-- **结算**：先给与对方伤害、回复自己的基本分（巨型病毒、迅捷鼯鼠），然后选法还合法的话特殊召唤
+（`State.swarmIn`），自己受到特殊召唤的只数 × `hurt` 的伤害（D少年组）；没有选（`none`）的话只有前面那部分 -/
+theorem State.resolve_swarm (s : State) (who : Side) (w : Swarm) (ps : List (Nat × Bool)) :
+    s.resolve who (.swarm w) (some (.many ps)) =
+      let t := (s.modifyPlayer who.other (·.damage w.burn)).modifyPlayer who (·.heal w.heal)
+      if t.swarmOk who w ps then (t.swarmIn who w ps).modifyPlayer who (·.damage (w.hurt * ps.length)) else t := rfl
+
+theorem State.resolve_swarm_none (s : State) (who : Side) (w : Swarm) :
+    s.resolve who (.swarm w) none =
+      (s.modifyPlayer who.other (·.damage w.burn)).modifyPlayer who (·.heal w.heal) := rfl
+
+/-- **特殊召唤之后**：选的卡离开卡组（手卡），变成的怪兽按顺序放在怪兽区最后，编号接着 `nextId`；
+对方不变，基本分不变 -/
+theorem State.swarmIn_player (s : State) (who : Side) (w : Swarm) (ps : List (Nat × Bool)) :
+    ((s.swarmIn who w ps).player who).monsters = (s.player who).monsters ++
+        swarmMonsters w s.nextId ((pickIdxs (ps.map Prod.fst) (w.src (s.player who))).zip (ps.map Prod.snd)) ∧
+      w.src ((s.swarmIn who w ps).player who) = dropIdxs (ps.map Prod.fst) (w.src (s.player who)) ∧
+      ((s.swarmIn who w ps).player who).lp = (s.player who).lp ∧
+      (s.swarmIn who w ps).player who.other = s.player who.other := by
+  unfold State.swarmIn Swarm.src
+  cases w.fromHand <;> cases who <;> simp [State.modifyPlayer, State.player, State.addPending, Side.other]
+
+/-- 从卡组特殊召唤的手卡不变，从手卡特殊召唤的卡组不变 -/
+theorem State.swarmIn_other_src (s : State) (who : Side) (w : Swarm) (ps : List (Nat × Bool)) :
+    (w.fromHand = false → ((s.swarmIn who w ps).player who).hand = (s.player who).hand) ∧
+      (w.fromHand = true → ((s.swarmIn who w ps).player who).deck = (s.player who).deck) := by
+  unfold State.swarmIn
+  constructor <;> intro h <;> cases who <;> simp [h, State.modifyPlayer, State.player, State.addPending]
+
+/-- 特殊召唤的怪兽：这回合召唤过（不能再通常召唤那样的不算），在主要怪兽区；`pos := some .faceDown`（迅捷鼯鼠）的是
+里侧守备表示，别的是表侧表示（所以「特殊召唤成功时」的效果诱发，见 `State.swarmIn`） -/
+theorem swarmMonsters_spec (w : Swarm) (id : Nat) (cds : List (Card × Bool)) :
+    ∀ m ∈ swarmMonsters w id cds, m.summoned = true ∧ m.zone = .main ∧
+      (w.pos = some .faceDown → m.pos = .faceDown) ∧ (w.pos ≠ some .faceDown → m.faceUp = true) := by
+  induction cds generalizing id with
+  | nil => simp [swarmMonsters]
+  | cons x rest ih =>
+    obtain ⟨c, d⟩ := x
+    intro m hm
+    simp only [swarmMonsters] at hm
+    split at hm
+    · rcases List.mem_cons.1 hm with rfl | hm
+      · refine ⟨rfl, rfl, fun h => by simp [Swarm.posOf, h], fun h => ?_⟩
+        have : (w.pos == some .faceDown) = false := by simpa using h
+        simp only [Monster.faceUp, Swarm.posOf, this]
+        cases d <;> decide
+      · exact ih (id + 1) m hm
+    · exact ih id m hm
+
+/-- 「可以……特殊召唤」的诱发效果也是「安全」的效果，特殊召唤怪兽 -/
+theorem TrigEffect.swarm_safe (w : Swarm) :
+    (TrigEffect.swarm w).safe = true ∧ (TrigEffect.swarm w).toEffect = .swarm w ∧ (Effect.swarm w).safe = true ∧
+      (Effect.swarm w).spSummons = true := ⟨rfl, rfl, rfl, rfl⟩
 
 end YuGiOh

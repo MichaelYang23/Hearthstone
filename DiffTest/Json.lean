@@ -70,6 +70,8 @@ def Target.toJson : Target → Json
       Json.mkObj [("side", Side.toJson x.side), ("monster", js x.monster), ("idx", js x.idx)]).toArray)]
   | .alt k => Json.mkObj [("kind", "alt"), ("mode", js (k + 1))]
   | .altAt k t => Json.mkObj [("kind", "altAt"), ("mode", js (k + 1)), ("target", Target.toJson t)]
+  | .many ps => Json.mkObj [("kind", "many"), ("picks", Json.arr (ps.map fun (i, d) =>
+      Json.mkObj [("idx", js i), ("defense", js d)]).toArray)]
 
 /-- 「从以下效果选择 1 个发动」（`Card.alt`）：发动的是第几个效果（`Target.alt k`、`Target.altAt k t` 是 `k + 1`，
 别的是 0）和那个效果的对象 -/
@@ -231,6 +233,8 @@ def Link.toJson (s : State) (l : Link) : Json :=
     ("speed", js l.speed), ("trig", js l.trig.isSome),
     -- 天使的施舍结算时先抽几张（丢弃的卡的编号是抽卡之后的手卡）
     ("draw", js (match l.effect with | .drawDiscard n _ => n | _ => 0)),
+    -- 任意数量特殊召唤（`Effect.swarm`）从手卡还是卡组选（`Target.many` 的编号是那里的第几张）
+    ("swarm", match l.effect with | .swarm w => js (if w.fromHand then "hand" else "deck") | _ => Json.null),
     -- 现在结算到这一环的话要停下来选卡吗（`State.needsChoice`）：ygopro 用 `Duel.GetFirstMatchingCard`
     -- 自己取第一张的时候，比较程序要等 Lean 这边选了卡再回答表示形式
     ("chooses", js ((s.lift l).canChoose l.who l.effect))]

@@ -587,6 +587,24 @@ theorem State.ZonesOk.addTokens {s : State} {who side : Side} {t : TokenSpec} {n
       unfold State.addTokens
       cases side <;> cases who <;> cases sd <;> simp_all [State.player, State.modifyPlayer], hid⟩)
 
+/-- 任意数量特殊召唤：魔法与陷阱区不变，场上的怪兽只多不少 -/
+theorem State.ZonesOk.swarmIn {s : State} {who : Side} {w : Swarm} {ps : List (Nat × Bool)} (h : s.ZonesOk) :
+    (s.swarmIn who w ps).ZonesOk := by
+  unfold State.swarmIn
+  dsimp only
+  refine State.ZonesOk.addPending ?_
+  generalize swarmMonsters w s.nextId _ = ms
+  refine State.ZonesOk.players (s := s.modifyPlayer who _) ?_ rfl rfl
+  refine h.mono (fun side' => ?_) (fun id ⟨side', m', hm, hid⟩ => ⟨side', m', ?_, hid⟩)
+  · rw [State.player_modifyPlayer]
+    split
+    · split <;> exact List.Sublist.refl _
+    · exact List.Sublist.refl _
+  · rw [State.player_modifyPlayer]
+    split
+    · split <;> exact List.mem_append_left _ hm
+    · exact hm
+
 /-- 解放、作为素材离场：连着它们的活死人的呼声、六芒星之咒缚先不再连着怪兽（`State.releaseWith`，`off` 是
 解放之前的局面的 `State.auraOff`），然后同 `State.ZonesOk.tribute`。`he`：`f` 不碰魔法与陷阱区，和
 `State.releaseWith` 可以交换（具体的 `f` 用 `rfl` 证明） -/
@@ -804,6 +822,18 @@ theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option 
   | destroyCard f b n =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       (try split) <;> zones_tac
+  | swarm w =>
+    have h0 : ((s.modifyPlayer who.other fun x => x.damage w.burn).modifyPlayer who fun x => x.heal w.heal).ZonesOk :=
+      State.ZonesOk.modifyPlayer (f := fun x => x.heal w.heal) (fun _ => rfl) (fun _ => rfl)
+        (State.ZonesOk.modifyPlayer (f := fun x => x.damage w.burn) (fun _ => rfl) (fun _ => rfl) h)
+    rcases r with _ | ⟨x⟩
+    · exact h0
+    cases x <;> simp only [State.resolve] <;> try exact h0
+    split
+    · rename_i ps _
+      exact State.ZonesOk.modifyPlayer (f := fun x => x.damage (w.hurt * ps.length)) (fun _ => rfl) (fun _ => rfl)
+        h0.swarmIn
+    · exact h0
   | _ =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       zones_tac

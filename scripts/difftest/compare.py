@@ -367,6 +367,7 @@ class Run:
         self.no_tributes = False             # the Lean action is a Normal Summon or Set without Tributes
         self.want_zone: object = "main"       # where the next summoned monster goes
         self.want_def = False                 # whether it is summoned in Defense Position
+        self.want_defs: list[bool] = []       # the positions of the copies a swarm summons, in order
         self.pend_places: list[dict] = []     # the monsters of a Pendulum Summon still to be placed
         self.position_asked = False           # whether ygopro asked for a position (check_illegal)
         self.checking_illegal = False         # answering for an action the Lean side forbids (check_illegal)
@@ -611,6 +612,12 @@ class Run:
                 self.cost_refused = (f"ygopro wants {want} cards from {[self.ctx.name(c['code']) for c in offered]}, "
                                      f"the Lean action names {[self.ctx.name(r[1]) for r in intent['refs']]}")
                 return False
+            if self.checking_illegal and intent.get("many") and n == "SELECT_CARD" and len(picks) > q["max"]:
+                # more copies than ygopro takes (Hyena: `Duel.SelectMatchingCard(...,1,ft,...)`, at most as many as
+                # free Main Monster Zones): leave the question unanswered (ygopro cannot summon them all either)
+                names = [self.ctx.name(c["code"]) for c in offered]
+                self.cost_refused = f"ygopro takes at most {q['max']} of {names}, the Lean action names {len(picks)}"
+                return False
             if n == "SELECT_UNSELECT_CARD":
                 picks, used = picks[:1], used[:1]
             elif n != "SELECT_SUM" and len(picks) > q["max"]:
@@ -760,6 +767,8 @@ class Run:
 
     def answer_position(self, q: dict) -> None:
         self.position_asked = True
+        if self.want_defs:
+            self.want_def = self.want_defs.pop(0)
         allowed = q["positions"]
         want = ocg.POS_FACEUP_DEFENSE if self.want_def else ocg.POS_FACEUP_ATTACK
         if not allowed & want:
@@ -894,6 +903,12 @@ class Run:
                     at = self.seq_of(c["id"])
                     refs.append(("at",) + at if at else ("code", self.ctx.code(c["name"]), SIDE[x["side"]], SZONE))
             return refs, "target"
+        if k == "many":
+            # any number of copies from the Deck or the hand (`Effect.swarm`, Hyena): the numbers are of the cards there
+            # when the resolving link chooses, which says where it takes them from
+            where = s["chain"][0].get("swarm") if s["chain"] else None
+            src, loc = (s[side]["hand"], HAND) if where == "hand" else (s[side]["deck"], DECK)
+            return [("code", self.ctx.code(src[x["idx"]]), p, loc) for x in t["picks"]], "choice"
         if k == "discard":
             # Graceful Charity: the numbers are of the hand after drawing (the drawn cards come last); ygopro draws
             # first and then asks which cards to discard. The resolving link says how many cards it draws.
@@ -911,6 +926,7 @@ class Run:
         grave_after = {sd: list(s[sd]["grave"]) for sd in SIDE}
         removed: list[int] | None = None
         self.plan = [i for i in self.plan if i["what"] != "option"]
+        self.want_defs = []
         if a.get("mode") is not None:
             # "Activate 1 of these effects" (`Card.alt`): ygopro asks which one (SELECT_OPTION), or offers each as
             # its own activation (`entry` with the description)
@@ -988,7 +1004,11 @@ class Run:
                                 ("code", self.ctx.code(nm), SIDE[x["side"]], MZONE if x["monster"] else SZONE))
                     if not x["monster"]:
                         self.chain_targets[cid] = nm
-            self.plan.append({"what": what, "refs": refs})
+            if refs or t["kind"] != "many":
+                self.plan.append({"what": what, "refs": refs, "many": t["kind"] == "many"})
+            if t["kind"] == "many":
+                # ygopro asks the position of each copy it summons face-up in either position (POS_FACEUP)
+                self.want_defs = [x["defense"] for x in t["picks"]]
             if t["kind"] == "spellTrap":
                 c = s[t["side"]]["spellTraps"][t["idx"]]
                 tid = a["targetId"] if a.get("targetId") is not None else c["id"]
@@ -1116,6 +1136,15 @@ class Run:
         mine = q.get("player") == p
         self.make_plan(a, s)
         if k == "choose":
+            t = a.get("target")
+            where = s["chain"][0].get("swarm") if s["chain"] else None
+            if isinstance(t, dict) and t["kind"] == "many" and qn == "SELECT_YESNO" and mine and where and \
+                    q["desc"] >> 4 in {self.ctx.code(n) for n in s[s["actor"]][where]}:
+                # "then you can Special Summon any number of ..." (Giant Germ, Nimble Momonga: `Swarm.opt`): the
+                # script asks whether to summon (`Duel.SelectYesNo`, the string of the card itself) before selecting
+                # the copies; a monster's trigger has no card on the chain, so the copies left there say which
+                self.respond(1 if t["picks"] else 0)
+                return
             if qn == "SELECT_POSITION" and mine and self.first_match(q):
                 intent = next((i for i in self.plan if i["what"] == "choice"), None)
                 if intent is None or intent["refs"][0][1] != q["code"]:
@@ -1134,10 +1163,15 @@ class Run:
             return
         if k == "trigger":
             code = self.ctx.code(s["pending"][a["idx"]]["name"])
+            start = len(self.duel.log)
             if qn == "SELECT_CHAIN" and mine and any(e["code"] == code for e in q["chains"]):
                 self.respond(next(i for i, e in enumerate(q["chains"]) if e["code"] == code))
+                self.to_claim = (code, start)
             elif qn == "SELECT_EFFECTYN" and mine and q["code"] == code:
+                # the activation this answer makes is this action's: a later copy of the same monster (Hero Kid
+                # summoned by Hero Kid) must not take it for one ygopro made by itself
                 self.respond(1)
+                self.to_claim = (code, start)
             elif not self.claim_auto(a, s):
                 raise Desync(f"{a['repr']}: ygopro does not offer it: {describe(self.ctx, q)}")
             return
@@ -1390,6 +1424,14 @@ class Run:
             # (Poison of the Old Man) has no target in ygopro either. Neither side takes this target.
             return "illegal on both sides (ygopro never offers the target; it activates the effect without one)"
         t = a.get("target")
+        if isinstance(t, dict) and t.get("kind") == "many" and not self.position_asked:
+            # copies summoned in a fixed position (Giant Germ in Attack Position, Nimble Momonga face-down): ygopro
+            # asks no position, so a Lean action that wants the other one has no counterpart
+            fixed = {bool(m["to"]["pos"] & 0xC) for m in self.duel.log[start:]
+                     if m["name"] == "MOVE" and m["to"]["loc"] == MZONE}
+            if len(fixed) == 1 and any(x["defense"] not in fixed for x in t["picks"]):
+                return (f"illegal on both sides (ygopro summons them in "
+                        f"{'Defense' if fixed.pop() else 'Attack'} Position without asking)")
         if isinstance(t, dict) and t.get("defense") is False and not self.position_asked and any(
                 m["name"] == "MOVE" and m["to"]["loc"] == MZONE and m["to"]["pos"] & 0xC
                 for m in self.duel.log[start:]):
@@ -1439,6 +1481,10 @@ class Run:
 def reordered(a: dict, b: dict) -> bool:
     """Are `a` and `b` the same activation with the same several targets (`Target.cards`) in another order?"""
     ta, tb = a.get("target"), b.get("target")
+    if isinstance(ta, dict) and isinstance(tb, dict) and ta.get("kind") == tb.get("kind") == "many":
+        # copies summoned from the Deck or the hand (`Target.many`): the model takes the numbers in increasing order
+        picks = lambda t: sorted((x["idx"], x["defense"]) for x in t["picks"])
+        return a["kind"] == b["kind"] and ta["picks"] != tb["picks"] and picks(ta) == picks(tb)
     if not (isinstance(ta, dict) and isinstance(tb, dict) and ta.get("kind") == tb.get("kind") == "cards"):
         return False
     spots = lambda t: sorted((x["side"], x["monster"], x["idx"]) for x in t["spots"])

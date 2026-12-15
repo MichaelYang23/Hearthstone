@@ -13,7 +13,7 @@ import YuGiOh.Basic
 * 效果只有贯穿、直接攻击、两次攻击、按张数上升或下降攻击力（`StatPer`，破坏之剑士、机械王、姆卡姆卡、秒杀之暗杀者）、给场上的怪兽加减攻击力（`Boost`，总剑司令 加特姆士、超级流星）、不会被战斗破坏（`BattleProof`，翻弄敌人的精灵剑士、旋翼机人；`Shield`，亚马逊女王）、这张卡进行的战斗中不受战斗伤害（重型战士）、召唤规则的特殊召唤（`Proc`，电子龙、诡术师）、可以作为 2 只的数量解放（帝王海马）、可以不用解放作召唤（电子鲨）这几种能力的效果怪兽：144 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
 * 手坑（效果是从手卡丢弃发动的一个诱发即时效果）：3 张；
 * 效果是一个从手卡发动的起动效果（把这张卡从手卡丢弃或者送去墓地，在自己的主要阶段发动；`Trigger.main`）的效果怪兽：9 张（守墓的司令官、电虫……）；
-* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：178 张（反转效果、召唤成功时、反转召唤成功时、被战斗破坏时、从场上送去墓地时、战斗破坏对方怪兽时、被丢弃去墓地时、伤害步骤开始时）；
+* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：185 张（反转效果、召唤成功时、反转召唤成功时、被战斗破坏时、从场上送去墓地时、战斗破坏对方怪兽时、被丢弃去墓地时、伤害步骤开始时）；
 * 效果是一个起动效果（`IgnAbility`）的效果怪兽：37 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……；「1 回合 1 次：可以把这张卡变成里侧守备表示」的还可以再有一个反转召唤成功时的诱发效果，两边都算）；
 * 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：8 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
 * 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：88 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
@@ -3149,6 +3149,14 @@ FLIP: Add 1 "Guardian" card from your Deck to your hand, except "Celtic Guardian
 def arsenalSummoner : Card :=
   { name := "武器召唤师", kind := .monster { level := 4, atk := 1600, dfn := 1600, race := .spellcaster, attr := .wind, trigger := some { when := .flip, effect := .search { series := some "Guardian", sort := .any, except := ["精灵剑士", "守城的翼龙", "翼龙", "冥界的番人", "可靠的守护者"] } false } } }
 
+/-- 突击枪犬（Assault Dog）· 地属性 · 兽族 · 4 星 · 攻 1200 / 守 800 · 效果怪兽 · 密码 72714226 · 诱发效果（被战斗破坏送去墓地时）
+
+①：这张卡被战斗破坏送去墓地时才能发动。从卡组把「突击枪犬」任意数量特殊召唤。
+
+When this card is destroyed by battle and sent to the GY: You can Special Summon any number of "Assault Dog" from your Deck. -/
+def assaultDog : Card :=
+  { name := "突击枪犬", kind := .monster { level := 4, atk := 1200, dfn := 800, race := .beast, attr := .earth, trigger := some { when := .battleDestroyed, effect := .swarm { f := { name := some "突击枪犬" } }, optional := true, canMiss := true } } }
+
 /-- 子狸 当当（Baby Raccoon Tantan）· 地属性 · 兽族 · 2 星 · 攻 0 / 守 800 · 效果怪兽 · 密码 28118128 · 诱发效果（反转）
 
 反转：从卡组把「子狸 当当」以外的1只兽族·2星怪兽特殊召唤。
@@ -3326,6 +3334,14 @@ FLIP: Inflict 1000 damage to your opponent for each face-up Normal Monster you c
 def creepyConey : Card :=
   { name := "死亡兔", kind := .monster { level := 3, atk := 1000, dfn := 1900, race := .beast, attr := .earth, trigger := some { when := .flip, effect := .tally 1000 { f := some { normal := true }, mine := true, faceUp := true, noTokens := true, need := false } } } }
 
+/-- D少年组（D-Boyz）· 暗属性 · 恶魔族 · 1 星 · 攻 100 / 守 1000 · 效果怪兽 · 密码 79279397 · 诱发效果（反转）
+
+反转：可以从卡组把「D少年组」任意数量表侧攻击表示特殊召唤。那之后，自己受到这个效果特殊召唤的怪兽数量×1000的数值的伤害。
+
+FLIP: You can Special Summon any number of "D-Boyz" from your Deck in Attack Position, then you take 1000 damage for each monster Special Summoned by this effect. -/
+def dBoyz : Card :=
+  { name := "D少年组", kind := .monster { level := 1, atk := 100, dfn := 1000, race := .fiend, attr := .dark, trigger := some { when := .flip, effect := .swarm { f := { name := some "D少年组" }, pos := some .attack, hurt := 1000 }, optional := true } } }
+
 /-- 壁虱宝宝（Danipon）· 地属性 · 昆虫族 · 2 星 · 攻 600 / 守 600 · 效果怪兽 · 密码 48588176 · 诱发效果（被战斗破坏送去墓地时）
 
 这张卡被战斗破坏送去墓地时，可以从自己卡组把1只守备力1000以下的昆虫族怪兽加入手卡。
@@ -3382,6 +3398,14 @@ def desmanianDevil : Card :=
 When this card is destroyed by battle and sent to the Graveyard, destroy all face-down and non-WIND monsters. -/
 def destructionCyclone : Card :=
   { name := "死亡旋风", kind := .monster { level := 7, atk := 2000, dfn := 1500, race := .reptile, attr := .wind, trigger := some { when := .battleDestroyed, effect := .destroyMonsters true true { faceDown := true, notAttrs := [.wind] } } }, series := ["Attribute Reptile"] }
+
+/-- 首领龟（Don Turtle）· 水属性 · 爬虫类族 · 3 星 · 攻 1100 / 守 1200 · 效果怪兽 · 密码 3493978 · 诱发效果（通常召唤、反转召唤成功时）
+
+这张卡召唤·反转召唤成功时，可以从自己的手卡特殊召唤任意数量的「首领龟」上场。
+
+When this card is Normal Summoned or Flip Summoned, you can Special Summon any number of "Don Turtle"(s) from your hand. -/
+def donTurtle : Card :=
+  { name := "首领龟", kind := .monster { level := 3, atk := 1100, dfn := 1200, race := .reptile, attr := .water, trigger := some { when := (.summoned true), effect := .swarm { f := { name := some "首领龟" }, fromHand := true }, optional := true, canMiss := true } } }
 
 /-- 魔犬 八鬼犬（Doomdog Octhros）· 暗属性 · 恶魔族 · 3 星 · 攻 800 / 守 800 · 效果怪兽 · 密码 58616392 · 诱发效果（从场上送去墓地时）
 
@@ -3535,6 +3559,14 @@ def genexBlastfan : Card :=
 When this card is destroyed by battle and sent to the Graveyard, you can Special Summon 1 "Genex" monster with 1500 or less ATK from your Deck in face-up Attack Position. -/
 def genexSearcher : Card :=
   { name := "次世代搜索员", kind := .monster { level := 4, atk := 1600, dfn := 400, race := .machine, attr := .earth, trigger := some { when := .battleDestroyed, effect := .summonCard .deck { series := some "Genex", maxAtk := some 1500 } (some .attack), optional := true, canMiss := true } }, series := ["Genex"] }
+
+/-- 巨型病毒（Giant Germ）· 暗属性 · 恶魔族 · 2 星 · 攻 1000 / 守 100 · 效果怪兽 · 密码 95178994 · 诱发效果（被战斗破坏送去墓地时）
+
+①：这张卡被战斗破坏送去墓地的场合发动。给与对方500伤害。那之后，可以从卡组把「巨型病毒」任意数量攻击表示特殊召唤。
+
+When this card is destroyed by battle and sent to the Graveyard: Inflict 500 damage to your opponent, then you can Special Summon any number of "Giant Germs" from your Deck in face-up Attack Position. -/
+def giantGerm : Card :=
+  { name := "巨型病毒", kind := .monster { level := 2, atk := 1000, dfn := 100, race := .fiend, attr := .dark, trigger := some { when := .battleDestroyed, effect := .swarm { f := { name := some "巨型病毒" }, pos := some .attack, opt := true, burn := 500 } } } }
 
 /-- 巨大老鼠（Giant Rat）· 地属性 · 兽族 · 4 星 · 攻 1400 / 守 1450 · 效果怪兽 · 密码 97017120 · 诱发效果（被战斗破坏送去墓地时）
 
@@ -3690,6 +3722,14 @@ When this card is sent from the field to the Graveyard: You can Special Summon 1
 def gustoGulldo : Card :=
   { name := "薰风鹏", kind := .monster { level := 3, atk := 500, dfn := 500, race := .wingedBeast, attr := .wind, tuner := true, trigger := some { when := .toGrave, effect := .summonCard .deck { series := some "Gusto", maxLevel := 2 } none, optional := true, canMiss := true } }, series := ["Gusto"] }
 
+/-- 英雄小子（Hero Kid）· 地属性 · 战士族 · 2 星 · 攻 300 / 守 600 · 效果怪兽 · 密码 32679370 · 诱发效果（特殊召唤成功时）
+
+这张卡特殊召唤成功时，可以从卡组特殊召唤任意数量的「英雄小子」。
+
+When this card is Special Summoned: You can Special Summon any number of "Hero Kid"(s) from your Deck. -/
+def heroKid : Card :=
+  { name := "英雄小子", kind := .monster { level := 2, atk := 300, dfn := 600, race := .warrior, attr := .earth, trigger := some { when := (.spSummoned false false), effect := .swarm { f := { name := some "英雄小子" } }, optional := true, canMiss := true } } }
+
 /-- 共鸣虫（Howling Insect）· 地属性 · 昆虫族 · 3 星 · 攻 1200 / 守 1300 · 效果怪兽 · 密码 93107608 · 诱发效果（被战斗破坏送去墓地时）
 
 这张卡被战斗破坏送去墓地时，可以从卡组选择1只攻击力1500以下的昆虫族怪兽特殊召唤到自己场上。之后卡组洗切。
@@ -3713,6 +3753,14 @@ def hydrogeddon : Card :=
 FLIP: Target 1 Spell/Trap Card your opponent controls; destroy it. -/
 def hydrotortoiseTheEmpoweredWarrior : Card :=
   { name := "魔装战士 水龟", kind := .monster { level := 3, atk := 1400, dfn := 900, race := .warrior, attr := .water, trigger := some { when := .flip, effect := .destroyCard { monsters := false, side := some .opp } } }, series := ["Empower", "Empowered Warrior"] }
+
+/-- 鬣狗（Hyena）· 地属性 · 兽族 · 3 星 · 攻 1000 / 守 300 · 效果怪兽 · 密码 22873798 · 诱发效果（被战斗破坏送去墓地时）
+
+这张卡因战斗送去墓地时，可以把卡组的「鬣狗」特殊召唤到场上。之后卡组洗切。
+
+When this card is destroyed by battle and sent to the Graveyard: You can Special Summon any number of "Hyenas" from your Deck. -/
+def hyena : Card :=
+  { name := "鬣狗", kind := .monster { level := 3, atk := 1000, dfn := 300, race := .beast, attr := .earth, trigger := some { when := .battleDestroyed, effect := .swarm { f := { name := some "鬣狗" } }, optional := true, canMiss := true } } }
 
 /-- 古代鲨 超巨齿鲨（Hyper-Ancient Shark Megalodon）· 水属性 · 鱼族 · 8 星 · 攻 2900 / 守 1300 · 效果怪兽 · 密码 10532969 · 诱发效果（给与对方战斗伤害时）
 
@@ -3947,6 +3995,14 @@ def newdoria : Card :=
 When this card is Normal Summoned: You can Special Summon 1 Level 3 or lower "Nimble" monster from your Deck or GY. -/
 def nimbleBeaver : Card :=
   { name := "迅捷河狸", kind := .monster { level := 2, atk := 400, dfn := 100, race := .beast, attr := .water, trigger := some { when := (.summoned false), effect := .summonCard .deckOrGrave { series := some "Nimble", maxLevel := 3 } none, optional := true, canMiss := true } }, series := ["Nimble"] }
+
+/-- 迅捷鼯鼠（Nimble Momonga）· 地属性 · 兽族 · 2 星 · 攻 1000 / 守 100 · 效果怪兽 · 密码 22567609 · 诱发效果（被战斗破坏送去墓地时）
+
+这张卡被战斗破坏送去墓地时，自己回复1000基本分。并且可以再从卡组把「迅捷鼯鼠」任意数量里侧守备表示特殊召唤。
+
+If this card is destroyed by battle and sent to the GY: Gain 1000 LP, then you can Special Summon any number of "Nimble Momonga" from your Deck in face-down Defense Position. -/
+def nimbleMomonga : Card :=
+  { name := "迅捷鼯鼠", kind := .monster { level := 2, atk := 1000, dfn := 100, race := .beast, attr := .earth, trigger := some { when := .battleDestroyed, effect := .swarm { f := { name := some "迅捷鼯鼠" }, pos := some .faceDown, opt := true, heal := 1000 } } }, series := ["Nimble"] }
 
 /-- 忍者头领 佐助（Ninja Grandmaster Sasuke）· 光属性 · 战士族 · 4 星 · 攻 1800 / 守 1000 · 效果怪兽 · 密码 4041838 · 诱发效果（攻击怪兽的伤害步骤开始时，攻击对象是表侧守备表示的怪兽）
 
@@ -9730,6 +9786,7 @@ def monsters : List Card := [
   achachaArcher,
   armageddonKnight,
   arsenalSummoner,
+  assaultDog,
   babyRaccoonTantan,
   battlinBoxerRabbitPuncher,
   berfomet,
@@ -9752,6 +9809,7 @@ def monsters : List Card := [
   constellarZubeneschamali,
   craneCrane,
   creepyConey,
+  dBoyz,
   danipon,
   darklordUkoback,
   daybreaker,
@@ -9759,6 +9817,7 @@ def monsters : List Card := [
   desKoala,
   desmanianDevil,
   destructionCyclone,
+  donTurtle,
   doomdogOcthros,
   draconnet,
   dragonManipulator,
@@ -9778,6 +9837,7 @@ def monsters : List Card := [
   gemTurtle,
   genexBlastfan,
   genexSearcher,
+  giantGerm,
   giantRat,
   gimmickPuppetHumptyDumpty,
   gimmickPuppetScissorArms,
@@ -9797,9 +9857,11 @@ def monsters : List Card := [
   guidingLight,
   gustoCodor,
   gustoGulldo,
+  heroKid,
   howlingInsect,
   hydrogeddon,
   hydrotortoiseTheEmpoweredWarrior,
+  hyena,
   hyperAncientSharkMegalodon,
   ipiria,
   ironBlacksmithKotetsu,
@@ -9829,6 +9891,7 @@ def monsters : List Card := [
   needleWorm,
   newdoria,
   nimbleBeaver,
+  nimbleMomonga,
   ninjaGrandmasterSasuke,
   oldVindictiveMagician,
   performapalFriendonkey,

@@ -9458,4 +9458,118 @@ theorem puzzle237_rules :
       some (8000, 6, ["精灵剑士"], true) := by
   decide
 
+/-! # 第七十一部分：任意数量特殊召唤
+
+鬣狗、突击枪犬（被战斗破坏送去墓地时）、英雄小子（特殊召唤成功时）、D少年组（反转）从卡组，首领龟（通常召唤、反转召唤
+成功时）从手卡，把同名卡任意数量特殊召唤（`Effect.swarm`）：怪兽区有空位、卡组（手卡）里有同名卡才能发动，结算时选
+1 张到空位数那么多张（ygopro：`Duel.SelectMatchingCard(…,1,ft,…)`），选的卡可以是表侧攻击表示或者表侧守备表示
+（D少年组只能攻击表示，之后自己受到特殊召唤的只数 × 1000 的伤害）。巨型病毒、迅捷鼯鼠是必发效果：先给与对方 500 伤害、
+回复自己 1000 基本分，然后可以选（也可以不选）同名卡攻击表示、里侧守备表示特殊召唤。 -/
+
+/-! ## 残局 238：首领龟
+
+自己手里有 3 张首领龟（攻 1100），场上没有卡。对手 3300 点生命值。 -/
+
+def puzzle238 (lp : Nat) (hand : List Card := [donTurtle, donTurtle, donTurtle]) : State :=
+  State.setup { hand } { lp }
+
+/-- 召唤首领龟，诱发效果把手里的另外 2 张特殊召唤，3 只直接攻击，1100 × 3 -/
+theorem puzzle238_line :
+    (puzzle238 3300).isLethal [.summon 0 [], .trigger 0 none, .pass, .pass,
+      .choose (some (.many [(0, false), (1, false)])), .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass,
+      .attack 2 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle238_wins : (puzzle238 3300).Wins := by decide +kernel
+
+theorem puzzle238_lp3301 : ¬ (puzzle238 3301).Wins := by decide +kernel
+
+/-- 首领龟只从手卡特殊召唤：手里没有同名卡的话不能发动（卡组里有也不行）；盖放之后反转召唤也诱发。
+特殊召唤的首领龟不诱发（只在通常召唤、反转召唤成功时） -/
+theorem puzzle238_rules :
+    ((State.setup { hand := [donTurtle], deck := [donTurtle] } {}).run [.summon 0 [], .trigger 0 none]).isSome =
+      false ∧
+    ((State.setup { hand := [donTurtle], monsters := [donTurtle.toMonster .faceDown] } {}).run
+      [.changePosition 0, .trigger 0 none, .pass, .pass, .choose (some (.many [(0, true)]))]).map
+      (fun s => (s.me.hand.length, s.me.monsters.map (·.pos), s.pending.length)) =
+      some (0, [.attack, .defense], 0) := by
+  decide
+
+/-! ## 残局 239：鬣狗
+
+自己场上有鬣狗（攻 1000），卡组里还有 2 张鬣狗。对手场上有魔天老（攻 1000）。对手 2000 点生命值。 -/
+
+def puzzle239 (lp : Nat) (mons : List Monster := [hyena.toMonster]) (deck : List Card := [hyena, hyena]) : State :=
+  State.setup { monsters := mons, deck } { lp, monsters := [ancientBrain.toMonster] }
+
+/-- 第一只怪兽攻击对手的第一只怪兽，被战斗破坏的怪兽的诱发效果发动，结算到选卡 -/
+def tradeLine : List Action :=
+  [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass, .trigger 0 none, .pass, .pass]
+
+/-- 鬣狗和魔天老同归于尽，鬣狗的效果把卡组的 2 张鬣狗特殊召唤，2 只直接攻击，1000 × 2 -/
+theorem puzzle239_line :
+    (puzzle239 2000).isLethal (tradeLine ++ [.choose (some (.many [(0, false), (1, false)])),
+      .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass]) = true := by decide
+
+theorem puzzle239_wins : (puzzle239 2000).Wins := by decide +kernel
+
+theorem puzzle239_lp2001 : ¬ (puzzle239 2001).Wins := by decide +kernel
+
+/-- 鬣狗至少选 1 张，编号要从小到大；可以守备表示；只数不能超过空位：自己场上还有 3 只平庸鬼的话
+最多 2 只 -/
+theorem puzzle239_rules :
+    ((puzzle239 8000).run (tradeLine ++ [.choose (some (.many []))])).isSome = false ∧
+    ((puzzle239 8000).run (tradeLine ++ [.choose (some (.many [(1, false), (0, false)]))])).isSome = false ∧
+    ((puzzle239 8000).run (tradeLine ++ [.choose (some (.many [(0, true), (1, false)]))])).map
+      (fun s => (s.me.monsters.map (·.pos), s.me.deck.length)) = some ([.defense, .attack], 0) ∧
+    ((puzzle239 8000 [hyena.toMonster, kozaky.toMonster, kozaky.toMonster, kozaky.toMonster] [hyena, hyena, hyena]).run
+      (tradeLine ++ [.choose (some (.many [(0, false), (1, false), (2, false)]))])).isSome = false ∧
+    ((puzzle239 8000 [hyena.toMonster, kozaky.toMonster, kozaky.toMonster, kozaky.toMonster] [hyena, hyena, hyena]).run
+      (tradeLine ++ [.choose (some (.many [(0, false), (2, false)]))])).map
+      (fun s => (s.me.monsters.length, s.me.deck.length)) = some (5, 1) := by
+  decide
+
+/-! ## 残局 240：巨型病毒
+
+自己场上有巨型病毒（攻 1000），卡组里还有 2 张巨型病毒。对手场上有魔天老（攻 1000）。对手 2500 点生命值。 -/
+
+def puzzle240 (lp : Nat) (deck : List Card := [giantGerm, giantGerm]) : State :=
+  State.setup { monsters := [giantGerm.toMonster], deck } { lp, monsters := [ancientBrain.toMonster] }
+
+/-- 巨型病毒和魔天老同归于尽，巨型病毒的效果给与对手 500 伤害，把卡组的 2 张巨型病毒攻击表示特殊召唤，
+2 只直接攻击，500 + 1000 × 2 -/
+theorem puzzle240_line :
+    (puzzle240 2500).isLethal (tradeLine ++ [.choose (some (.many [(0, false), (1, false)])),
+      .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass]) = true := by decide
+
+theorem puzzle240_wins : (puzzle240 2500).Wins := by decide +kernel
+
+theorem puzzle240_lp2501 : ¬ (puzzle240 2501).Wins := by decide +kernel
+
+/-- 巨型病毒可以不特殊召唤（500 伤害照样给），不能守备表示。迅捷鼯鼠回复 1000 基本分，
+特殊召唤的是里侧守备表示（不能攻击表示）。D少年组反转，卡组的 2 张攻击表示特殊召唤，自己受到 2000 伤害。
+英雄小子被死者苏生特殊召唤，把卡组的 2 张特殊召唤；这 2 只的效果也诱发，但是卡组里没有了，不能发动 -/
+theorem puzzle240_rules :
+    ((puzzle240 8000).run (tradeLine ++ [.choose (some (.many []))])).map
+      (fun s => (s.opp.lp, s.me.monsters.length, s.me.deck.length)) = some (7500, 0, 2) ∧
+    ((puzzle240 8000).run (tradeLine ++ [.choose (some (.many [(0, true)]))])).isSome = false ∧
+    ((State.setup { monsters := [nimbleMomonga.toMonster], deck := [nimbleMomonga, nimbleMomonga] }
+      { monsters := [ancientBrain.toMonster] }).run (tradeLine ++ [.choose (some (.many [(0, true)]))])).map
+      (fun s => (s.me.lp, s.me.monsters.map (·.pos), s.me.deck.length)) = some (9000, [.faceDown], 1) ∧
+    ((State.setup { monsters := [nimbleMomonga.toMonster], deck := [nimbleMomonga, nimbleMomonga] }
+      { monsters := [ancientBrain.toMonster] }).run (tradeLine ++ [.choose (some (.many [(0, false)]))])).isSome =
+      false ∧
+    ((State.setup { monsters := [dBoyz.toMonster .faceDown], deck := [dBoyz, dBoyz, kozaky] } {}).run
+      [.changePosition 0, .trigger 0 none, .pass, .pass, .choose (some (.many [(0, false), (1, false)]))]).map
+      (fun s => (s.me.lp, s.me.monsters.map (·.pos), s.me.deck.map (·.name))) =
+      some (6000, [.attack, .attack, .attack], ["平庸鬼"]) ∧
+    ((State.setup { hand := [monsterReborn], grave := [heroKid], deck := [heroKid, heroKid] } {}).run
+      [.activate 0 (some (.grave .mine 0)), .pass, .pass, .trigger 0 none, .pass, .pass,
+        .choose (some (.many [(0, false), (1, true)])), .trigger 0 none]).isSome = false ∧
+    ((State.setup { hand := [monsterReborn], grave := [heroKid], deck := [heroKid, heroKid] } {}).run
+      [.activate 0 (some (.grave .mine 0)), .pass, .pass, .trigger 0 none, .pass, .pass,
+        .choose (some (.many [(0, false), (1, true)]))]).map
+      (fun s => (s.me.monsters.map (·.pos), s.me.deck.length)) = some ([.attack, .attack, .defense], 0) := by
+  decide
+
 end YuGiOh.Puzzles

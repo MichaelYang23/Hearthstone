@@ -1993,7 +1993,7 @@ MONSTER_TRIGGER_TEMPLATES += [
 TRIG_WHEN = [
     (r"FLIP: ", lambda m: ".flip"),
     (r"(?P<wi>When|If) this card is Normal Summoned(?::|,) ", lambda m: "(.summoned false)"),
-    (r"(?P<wi>When|If) this card is Normal or Flip Summoned(?::|,) ", lambda m: "(.summoned true)"),
+    (r"(?P<wi>When|If) this card is Normal (?:Summoned )?or Flip Summoned(?::|,) ", lambda m: "(.summoned true)"),
     (r"(?P<wi>When|If) this card is (?P<sk>Normal or Special |Special |)Summoned(?::|,) ",
      lambda m: {"Normal or Special ": "(.spSummoned true false)", "Special ": "(.spSummoned false false)",
                 "": "(.spSummoned true true)"}[m["sk"]]),
@@ -2049,7 +2049,38 @@ TRIG_DOES = [
     (r"(?P<opt>[Yy]ou can inflict|Inflict|inflict) (?P<n>\d+) (?:points of )?damage to your opponent"
      r"(?:'s Life Points)?\.", lambda m: f".damage {m['n']} 0"),
     (r"(?P<opt>[Yy]ou can gain|Gain|gain) (?P<n>\d+) (?:LP|Life Points)\.", lambda m: f".gainLP {m['n']}"),
+    # "You can Special Summon any number of "Hyenas" from your Deck." (`TrigEffect.swarm`): the scripts select 1 to `ft`
+    # (the free Main Monster Zones) copies and check a free zone and a copy before activating. Hyena and Assault Dog
+    # (destroyed by battle), Hero Kid (Special Summoned), Don Turtle (from the hand on a Normal or Flip Summon), D-Boyz
+    # (FLIP, POS_FACEUP_ATTACK, then 1000 damage to yourself for each one Special Summoned).
+    (r'(?P<opt>[Yy]ou can Special Summon) any number of "(?P<nm>[^"]+)"(?:\(s\))? from your (?P<src>Deck|hand)'
+     r"(?: in (?P<pos>Attack) Position)?(?:, then you take (?P<hurt>\d+) damage for each monster Special Summoned by "
+     r"this effect)?\.",
+     lambda m: swarm(m["nm"], m["src"], m["pos"], hurt=m["hurt"])),
+    # Mandatory, no check (`chk==0` returns true): inflict damage (Giant Germ) or gain LP (Nimble Momonga), then if
+    # there is a free zone and a copy in the Deck, `Duel.SelectYesNo` and select 1 to `ft` (`Swarm.opt`).
+    (r'(?P<opt>Inflict (?P<burn>\d+) damage to your opponent|Gain (?P<heal>\d+) LP), then you can Special Summon any '
+     r'number of "(?P<nm>[^"]+)" from your (?P<src>Deck) in (?P<pos>face-up Attack|face-down Defense) Position\.',
+     lambda m: swarm(m["nm"], m["src"], m["pos"], opt=True, burn=m["burn"], heal=m["heal"])),
 ]
+
+
+def swarm(nm: str, src: str, pos: str | None, opt: bool = False, burn: str | None = None, heal: str | None = None,
+          hurt: str | None = None) -> str:
+    """`TrigEffect.swarm`: Special Summon any number of the card named `nm` ("Hyenas" and "Giant Germs" in the old
+    wording are plurals) from the hand or the Deck, in the Position `pos`."""
+    if nm not in ZH_BY_EN and nm.endswith("s") and nm[:-1] in ZH_BY_EN:
+        nm = nm[:-1]
+    fields = [f"f := {name_filter(nm)}"]
+    if src == "hand":
+        fields.append("fromHand := true")
+    position = {"Attack": ".attack", "face-up Attack": ".attack", "face-down Defense": ".faceDown"}.get(pos or "")
+    if position:
+        fields.append(f"pos := some {position}")
+    if opt:
+        fields.append("opt := true")
+    fields += [f"{k} := {v}" for k, v in (("burn", burn), ("heal", heal), ("hurt", hurt)) if v]
+    return f".swarm {{ {', '.join(fields)} }}"
 
 
 def trig_any(when, does):

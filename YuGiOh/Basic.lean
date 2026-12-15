@@ -551,6 +551,28 @@ def SummonFrom.deckOrGrave : SummonFrom := { fromDeck := true, fromGrave := true
 /-- 从手卡或墓地。黑魔术的帷幕、加把劲枪兵、娱乐伙伴 助手驴 -/
 def SummonFrom.handOrGrave : SummonFrom := { fromHand := true, fromGrave := true }
 
+/-- 「特殊召唤任意数量的……」（`Effect.swarm`）：从自己卡组或手卡特殊召唤任意数量满足条件的怪兽（导入的卡都是同名卡），
+最多是怪兽区放得下的只数。结算时一次选好特殊召唤哪几张、各自的表示形式（`Target.many`） -/
+structure Swarm where
+  /-- 从手卡（否则从卡组）。首领龟 -/
+  fromHand : Bool := false
+  /-- 可以特殊召唤的怪兽（`CardFilter.name`：同名卡） -/
+  f : CardFilter
+  /-- 表示形式：`none` 是表侧攻击表示或表侧守备表示（每一只各自选），`some .attack` 只能表侧攻击表示
+  （D少年组、巨型病毒），`some .faceDown` 是里侧守备表示（迅捷鼯鼠） -/
+  pos : Option Position := none
+  /-- 「可以」特殊召唤：结算时可以一只也不特殊召唤，卡组（手卡）里没有、怪兽区没有空位也能发动（巨型病毒、
+  迅捷鼯鼠：必发效果，先给与伤害、回复基本分，然后可以特殊召唤）；否则至少特殊召唤 1 只，
+  卡组（手卡）里要有、怪兽区要有空位才能发动 -/
+  opt : Bool := false
+  /-- 先给与对方的伤害。巨型病毒（500） -/
+  burn : Nat := 0
+  /-- 先回复的基本分。迅捷鼯鼠（1000） -/
+  heal : Nat := 0
+  /-- 特殊召唤之后，自己受到特殊召唤的只数 × `hurt` 的伤害。D少年组（1000） -/
+  hurt : Nat := 0
+  deriving Repr, DecidableEq
+
 /-- 以场上 1 张卡为对象的效果（`Effect.destroyCard`）能选哪些卡：怪兽（`monsters`）、魔法与陷阱区的卡
 （`spellTraps`，包括灵摆区的卡），只限一方（`side`：`some .mine` 是发动效果的一方，`some .opp` 是对方），
 表侧表示的（`faceUp`）、里侧表示的（`faceDown`）。「场上 1 张卡」是默认值，「对方场上 1 张魔法·陷阱卡」是
@@ -832,6 +854,11 @@ inductive Effect where
   卡组的卡计入预算、墓地的卡不计入，所以预算只会变少。针虫的巢窟（自己 5 张，要有 5 张）、
   针虫（反转，对方 5 张）、吸血者、哥布林僵尸（给与对方战斗伤害时，对方 1 张） -/
   | mill (mine opp : Nat) (need : Bool := false)
+  /-- 从自己卡组（手卡）特殊召唤任意数量的同名卡（`Swarm`）：结算时一次选好几张和各自的表示形式（`Target.many`），
+  最多是怪兽区放得下的只数；之前先给与对方 `w.burn` 伤害、回复 `w.heal` 基本分，之后自己受到特殊召唤的只数 ×
+  `w.hurt` 的伤害。卡离开卡组（手卡）、怪兽上场，预算只会变少。鬣狗、突击枪犬（被战斗破坏）、英雄小子（特殊召唤）、
+  首领龟（召唤·反转召唤，手卡）、D少年组（反转）、巨型病毒、迅捷鼯鼠（被战斗破坏，必发） -/
+  | swarm (w : Swarm)
   deriving Repr, DecidableEq
 
 /-- 结算时不会让局面「变大」的效果（见 `TurnBound.lean`）：除了把怪兽变回里侧表示（月之书：反转效果又能诱发了）、
@@ -857,10 +884,10 @@ def Effect.growth (e : Effect) : Nat :=
   | .bounce f => if !f.monsters && !f.faceUp then 0 else if f.spellTraps && f.faceUp then 30 else 26
   | _ => 26 * (!e.safe).toNat
 
-/-- 包含特殊召唤怪兽的效果（神之警告能无效这样的发动，`NegAlt.summons`）：死者苏生、从手卡·卡组·墓地特殊召唤、
-融合召唤、仪式召唤、特殊召唤衍生物 -/
+/-- 包含特殊召唤怪兽的效果（神之警告能无效这样的发动，`NegAlt.summons`）：死者苏生、从手卡·卡组·墓地特殊召唤
+（包括任意数量的 `swarm`）、融合召唤、仪式召唤、特殊召唤衍生物 -/
 def Effect.spSummons : Effect → Bool
-  | .reborn .. | .summonCard .. | .fusion .. | .ritual .. | .tokens .. => true
+  | .reborn .. | .summonCard .. | .fusion .. | .ritual .. | .tokens .. | .swarm _ => true
   | _ => false
 
 /-- 怪兽的诱发效果什么时候诱发 -/
@@ -948,6 +975,8 @@ inductive TrigEffect where
   /-- 把自己卡组最上面 `mine` 张、对方卡组最上面 `opp` 张卡送去墓地（`Effect.mill`，卡组不够也能发动）。
   针虫（反转，对方 5 张）、吸血者（给与对方战斗伤害时，对方 1 张） -/
   | mill (mine opp : Nat)
+  /-- 从自己卡组（手卡）特殊召唤任意数量的同名卡（`Effect.swarm`）。鬣狗、英雄小子、首领龟、D少年组、巨型病毒 -/
+  | swarm (w : Swarm)
   deriving Repr, DecidableEq
 
 def TrigEffect.toEffect : TrigEffect → Effect
@@ -973,6 +1002,7 @@ def TrigEffect.toEffect : TrigEffect → Effect
   | .dump f => .dump f
   | .turnSet => .turnSet
   | .mill a b => .mill a b
+  | .swarm w => .swarm w
 
 /-- 结算时不会让局面「变大」的诱发效果（和 `Effect.safe` 一样）：除了可以从墓地特殊召唤的、以墓地的怪兽为对象
 加入手卡或者特殊召唤的以外都是。
@@ -1699,6 +1729,9 @@ inductive Ref where
   | take (id : Nat) (zone : Zone)
   /-- 作为对象的场上的这几张卡的编号（`Effect.destroyCards`；怪兽和魔法与陷阱区的卡的编号各不相同） -/
   | cards (ids : List Nat)
+  /-- 任意数量特殊召唤（`Effect.swarm`）：自己卡组（手卡）的这几张（编号和是否守备表示，`Target.many`）。
+  结算时才选，选好之后马上处理 -/
+  | many (picks : List (Nat × Bool))
   deriving Repr, DecidableEq
 
 /-- 怪兽的哪一种效果。「这个卡名的效果 1 回合只能使用 1 次」按发动的一方、卡名和是哪一种效果记
@@ -1829,6 +1862,9 @@ inductive Target where
   | alt (k : Nat)
   /-- 发动第 `k + 2` 个效果（`Card.alt` 的第 `k` 个），对象是 `t` -/
   | altAt (k : Nat) (t : Target)
+  /-- 任意数量特殊召唤（`Effect.swarm`）的卡：自己卡组（手卡）的这几张，每张是编号和是否守备表示（编号从小到大；
+  里侧守备表示的话都是 `true`）；可以一张也不选的话可以是空的。只在结算时选卡用 -/
+  | many (picks : List (Nat × Bool))
   deriving Repr, DecidableEq
 
 /-- 有优先权的一方的一个动作 -/
