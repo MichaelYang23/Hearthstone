@@ -369,6 +369,13 @@ import YuGiOh.TurnBound
   怪兽离场的话它留在场上（`State.removeMonsters_auraOff`；解放、作为素材的话看离场之前的局面：`State.release_eq`、
   `State.releaseWith_off`），被无效的活死人的呼声离场时怪兽不被破坏（`State.bounceSpellTrap_auraOff`）。翻开人造人-念力震慑者会改变陷阱卡给的修正，所以「翻开不改变攻击力」这些定理
   要求翻开的不是它（`State.mods_flipTo`、`State.mods_updateMonster`）。
+* **封锁特殊召唤**（结界像、虚无魔人、虚无之统括者、曾被称为神的龟、后被称为龟的神、正义盟军 D.D.阻隔虫）：所有的特殊召唤都看
+  `State.maySpecial`，发动过的卡的誓约之外再看场上的封锁（`State.maySpecial_iff`、`State.maySpecial_player`）。封锁来自
+  双方场上表侧表示、不在召唤之际的怪兽，虚无之统括者只封锁对方（`State.mem_spLocks`）；封锁禁止的特殊召唤哪一种都不行
+  （`State.maySpecial_lock`），没有封锁的话和以前一样（`State.maySpecial_noLocks`、`State.spLocks_eq_nil`；效果被无效的
+  怪兽没有封锁：`MonsterSpec.strip_spLock`）。结界像只让那个属性的怪兽特殊召唤（`Oath.forbids_attrs`），D.D.阻隔虫禁止光属性
+  （`Oath.forbids_notAttrs`），两只龟按攻击力（`Oath.forbids_minAtk`、`Oath.forbids_maxAtk`）。誓约禁止的话场上没有封锁也不行
+  （`State.maySpecial_of_player`）。
 -/
 
 namespace YuGiOh
@@ -3319,6 +3326,11 @@ theorem Player.maySpecial_none {p : Player} {o : Oath} (ho : o ∈ p.oaths) (hn 
     rw [Oath.forbids_of_none hn he hh hx c how] at this
     contradiction
 
+/-- 发动过的卡的誓约禁止的话，`State.maySpecial` 也不行（场上的怪兽的封锁只会再多禁止一些） -/
+theorem State.maySpecial_of_player {s : State} {who : Side} {c : Card} {how : SpHow}
+    (h : (s.player who).maySpecial c how = false) : s.maySpecial who c how = false := by
+  simp [State.maySpecial, h]
+
 /-- 誓约的条件：这回合的特殊召唤里没有誓约禁止的（不能特殊召唤的话；有例外的话，都是例外就可以）、
 还没有进入过战斗阶段（不能进行战斗阶段的话；对手在回合玩家的回合里没有战斗阶段）、
 还没有通常召唤或盖放过（不能通常召唤·盖放的话）、还没有通常召唤（表侧表示）或反转召唤过（不能召唤·反转召唤的话） -/
@@ -3540,7 +3552,8 @@ theorem State.extraSummon_maySpecial {s : State} {i : Nat} {ts : List Nat} {d : 
     split
     · split
       · rename_i k _
-        simp only [h k.spHow (ExtraKind.spHow_fromExtra k), Bool.and_false, Bool.false_eq_true, ↓reduceIte]
+        simp only [State.maySpecial_of_player (who := .mine) (h k.spHow (ExtraKind.spHow_fromExtra k)),
+          Bool.and_false, Bool.false_eq_true, ↓reduceIte]
       · rfl
     · rfl
   · rfl
@@ -3553,7 +3566,7 @@ theorem State.pickMonster_oath (s : State) (who : Side) (fromDeck : Bool) (f : C
   unfold State.pickMonster
   simp only at hc ⊢
   rw [hc]
-  simp [hs]
+  simp [State.maySpecial_of_player hs]
 
 /-- 从墓地特殊召唤的效果也选不到 -/
 theorem State.pickGrave_oath (s : State) (who : Side) (f : CardFilter) (pos : Option Position) (i : Nat)
@@ -3562,7 +3575,7 @@ theorem State.pickGrave_oath (s : State) (who : Side) (f : CardFilter) (pos : Op
   unfold State.pickGrave
   simp only at hc ⊢
   rw [hc]
-  simp [hs]
+  simp [State.maySpecial_of_player hs]
 
 /-- **不能特殊召唤**：什么都不能特殊召唤的话（没有例外的「不能特殊召唤」，`Player.maySpecial_none`），
 从卡组、手卡、墓地特殊召唤的效果、融合召唤和仪式召唤，结算时选不到卡（所以发动时也不能发动：`State.refFor` 要有
@@ -3571,6 +3584,7 @@ theorem State.choiceRef_noSpecial {s : State} {who : Side} {src : SummonFrom} {f
     {pos : Option Position} {h e : Bool} {t : Option Target} (hn : ∀ c how, (s.player who).maySpecial c how = false) :
     s.choiceRef who (.summonCard src f pos) t = none ∧ s.choiceRef who (.fusion f h) t = none ∧
       s.choiceRef who (.ritual f e) t = none := by
+  replace hn : ∀ c how, s.maySpecial who c how = false := fun c how => State.maySpecial_of_player (hn c how)
   refine ⟨?_, ?_, ?_⟩
   · rcases t with _ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨i, dd⟩ | ⟨i, dd⟩ | ⟨i, dd⟩ | ⟨_⟩ <;> simp only [State.choiceRef] <;>
       (try split) <;> (try rfl) <;>
@@ -3603,6 +3617,7 @@ theorem State.reborn_oath {s : State} {who : Side} {own : Bool} {f : CardFilter}
     (hn : (s.player who).maySpecial c .effect = false) :
     s.refFor who (.reborn own f dfn neg) (some (.grave side i z)) = none ∧
       s.resolve who (.reborn own f dfn neg) (some (.grave side i c z)) = s := by
+  replace hn := State.maySpecial_of_player hn
   constructor
   · simp [State.refFor, hc, hn]
   · simp only [State.resolve]
@@ -6976,7 +6991,7 @@ theorem State.pendulum_spec {s x : State} {hs : List (Nat × Bool)} {up : Option
     s.isMain = true ∧ s.me.pendSummoned = false ∧ x.me.pendSummoned = true ∧
       (∃ lo hi, s.me.pendRange = some (lo, hi) ∧
         ∀ c ∈ pickIdxs (hs.map Prod.fst) s.me.hand, ∃ spec, c.kind = .monster spec ∧ spec.extra = none ∧
-          lo < spec.level ∧ spec.level < hi ∧ s.me.maySpecial c (.pendulum false) = true) ∧
+          lo < spec.level ∧ spec.level < hi ∧ s.maySpecial .mine c (.pendulum false) = true) ∧
       (hs ≠ [] ∨ up.isSome = true) ∧ (x.window = some (.special s.nextId) ∨ x.summoning = true) := by
   unfold State.pendulum at h
   split at h
@@ -7011,7 +7026,7 @@ theorem State.pendulum_spec {s x : State} {hs : List (Nat × Bool)} {up : Option
 theorem State.pendulum_extra {s x : State} {hs : List (Nat × Bool)} {j : Nat} {d : Bool} {z : Zone}
     (h : s.pendulum hs (some (j, d, z)) = some x) :
     ∃ c lo hi, s.me.extraUp[j]? = some c ∧ c.isPendulum = true ∧ s.me.pendRange = some (lo, hi) ∧
-      c.pendOk lo hi = true ∧ s.me.maySpecial c (.pendulum true) = true ∧
+      c.pendOk lo hi = true ∧ s.maySpecial .mine c (.pendulum true) = true ∧
       placeOk .mine s.me.monsters s.opp.monsters true true z = true := by
   unfold State.pendulum at h
   split at h
@@ -7357,11 +7372,12 @@ theorem State.takeMonster_spellTraps (s : State) (who side : Side) (m : Monster)
 /-! ## 衍生物 -/
 
 /-- **衍生物的发动条件**（替罪羊、迷途的羔羊、动态密码、竹头木屑）：特殊召唤到的那一方（`opp` 为真时是对方）的主要怪兽区
-放得下 `n` 只，这回合能特殊召唤这种衍生物（`Player.maySpecial`：比如替罪羊发动之后，别的卡的效果不能特殊召唤） -/
+放得下 `n` 只，这回合能特殊召唤这种衍生物（`State.maySpecial`：比如替罪羊发动之后，别的卡的效果不能特殊召唤；
+场上有虚无魔人的话也不能） -/
 theorem State.refFor_tokens (s : State) (who : Side) (t : TokenSpec) (n : Nat) (opp : Bool) :
     (s.refFor who (.tokens t n opp) none).isSome = true ↔
       mainCount (s.player (if opp then who.other else who)).monsters + n ≤ maxMonsters ∧
-        (s.player who).maySpecial t.card .effect = true := by
+        s.maySpecial who t.card .effect = true := by
   simp only [State.refFor]
   split <;> rename_i h <;> simp only [State.tokensOk, Bool.and_eq_true, decide_eq_true_eq] at h <;> simp [h]
 
@@ -7513,7 +7529,7 @@ theorem Effect.tokens_growth (t : TokenSpec) (n : Nat) (opp : Bool) : (Effect.to
 theorem State.procSummon_cond {s x : State} {i : Nat} {d : Bool} {cs : List Nat} (h : s.procSummon i d cs = some x) :
     ∃ c spec p, s.me.hand[i]? = some c ∧ c.kind = .monster spec ∧ spec.proc = some p ∧ s.isMain = true ∧
       s.procCond p.cond = true ∧ p.posOk d = true ∧ s.procCostOk (s.me.hand.length - 1) p.cost cs = true ∧
-      s.me.maySpecial c .proc = true ∧ (p.once = true → (Side.mine, c.name, Ability.proc) ∉ s.used) ∧
+      s.maySpecial .mine c .proc = true ∧ (p.once = true → (Side.mine, c.name, Ability.proc) ∉ s.used) ∧
       (x.window = some (.special s.nextId) ∨ ∃ k later fires, x.window = some (.summoning [s.nextId] k later fires)) ∧
       x.chain = s.chain := by
   have hpost := State.procSummon_post h
@@ -7681,7 +7697,7 @@ theorem State.ritualOk_spec {s : State} {who : Side} {f : CardFilter} {e : Bool}
         (·.ritualLevel.isSome) = true ∧
       ritualSum e spec.level ((pickIdxs hs (s.player who).hand ++
         (pickIdxs fs (s.player who).monsters).map Monster.toCard).filterMap Card.ritualLevel) = true ∧
-      (s.player who).maySpecial c .ritual = true := by
+      s.maySpecial who c .ritual = true := by
   unfold State.ritualOk at hok
   dsimp only at hok
   split at hok
@@ -8214,7 +8230,7 @@ theorem State.resolve_reborn_pending (s : State) (who side : Side) (own : Bool) 
     (c : Card) (z : Zone) {spec : MonsterSpec} (hj : graveIdx side s.graveOut i = some j)
     (hc : (s.player side).grave[j]? = some c) (hk : c.kind = .monster spec)
     (hok : (placeOk who (s.player who).monsters (s.player who.other).monsters c.isLink false z &&
-      (s.player who).maySpecial c .effect) = true) :
+      s.maySpecial who c .effect) = true) :
     (s.resolve who (.reborn own f) (some (.grave side i c z))).pending =
       segoc (s.pending ++
         ({ id := s.nextId, name := c.name, spec, series := c.series, summoned := true,
@@ -8265,7 +8281,7 @@ theorem State.resolve_reborn_defense (s : State) (who side : Side) (own : Bool) 
     (c : Card) (z : Zone) {spec : MonsterSpec} (hj : graveIdx side s.graveOut i = some j)
     (hc : (s.player side).grave[j]? = some c) (hk : c.kind = .monster spec)
     (hok : (placeOk who (s.player who).monsters (s.player who.other).monsters c.isLink false z &&
-      (s.player who).maySpecial c .effect) = true) :
+      s.maySpecial who c .effect) = true) :
     ((s.resolve who (.reborn own f true) (some (.grave side i c z))).player who).monsters =
       (s.player who).monsters ++
         [{ id := s.nextId, name := c.name, spec, series := c.series, summoned := true,
@@ -8322,7 +8338,7 @@ theorem State.resolve_reborn_negate (s : State) (who side : Side) (own : Bool) (
     (i j : Nat) (c : Card) (z : Zone) {spec : MonsterSpec} (hj : graveIdx side s.graveOut i = some j)
     (hc : (s.player side).grave[j]? = some c) (hk : c.kind = .monster spec)
     (hok : (placeOk who (s.player who).monsters (s.player who.other).monsters c.isLink false z &&
-      (s.player who).maySpecial c .effect) = true) :
+      s.maySpecial who c .effect) = true) :
     ((s.resolve who (.reborn own f dfn true) (some (.grave side i c z))).player who).monsters =
       (s.player who).monsters ++
         [Monster.negate
@@ -10044,5 +10060,101 @@ theorem State.releaseWith_off (s : State) (ids : List Nat) (b : Bool) (off : Set
   rw [← h]
   unfold State.releaseWith
   cases side <;> exact List.mem_map_of_mem (f := fun c => c.release ids b (off c)) hc
+
+/-! ## 封锁特殊召唤（结界像、虚无魔人、虚无之统括者、曾被称为神的龟、正义盟军 D.D.阻隔虫） -/
+
+/-- `State.maySpecial` 可以的话，发动过的卡的誓约也不禁止（`Player.maySpecial`） -/
+theorem State.maySpecial_player {s : State} {who : Side} {c : Card} {how : SpHow}
+    (h : s.maySpecial who c how = true) : (s.player who).maySpecial c how = true := by
+  simp only [State.maySpecial, Bool.and_eq_true] at h
+  exact h.1
+
+/-- 能特殊召唤：发动过的卡的誓约不禁止，场上的怪兽的封锁（`State.spLocks`）也都不禁止 -/
+theorem State.maySpecial_iff {s : State} {who : Side} {c : Card} {how : SpHow} :
+    s.maySpecial who c how = true ↔
+      (s.player who).maySpecial c how = true ∧ ∀ o ∈ s.spLocks who, o.forbids c how = false := by
+  simp [State.maySpecial]
+
+/-- 对 `who` 的封锁：某一方（`w`）场上表侧表示、不在召唤之际的怪兽的 `spLock`；「对方不能特殊召唤」的
+（`spLockFoe`，虚无之统括者）只在 `who` 的对方场上才算 -/
+theorem State.mem_spLocks {s : State} {who : Side} {o : Oath} :
+    o ∈ s.spLocks who ↔ ∃ w, ∃ m ∈ (s.player w).monsters, m.faceUp = true ∧ s.summoningIds.contains m.id = false ∧
+      (m.spec.spLockFoe = false ∨ w ≠ who) ∧ m.spec.spLock = some o := by
+  simp only [State.spLocks, List.mem_flatMap, List.mem_filterMap]
+  constructor
+  · rintro ⟨w, -, m, hm, h⟩
+    refine ⟨w, m, hm, ?_⟩
+    split at h
+    · rename_i hc
+      simp only [Bool.and_eq_true, Bool.not_eq_true', Bool.or_eq_true, bne_iff_ne, ne_eq] at hc
+      exact ⟨hc.1.1, hc.1.2, hc.2, h⟩
+    · contradiction
+  · rintro ⟨w, m, hm, hf, hs, hw, hl⟩
+    refine ⟨w, by cases w <;> simp, m, hm, ?_⟩
+    have hc : (m.faceUp && !s.summoningIds.contains m.id && (!m.spec.spLockFoe || w != who)) = true := by
+      simp only [Bool.and_eq_true, Bool.not_eq_true', Bool.or_eq_true, bne_iff_ne, ne_eq]
+      exact ⟨⟨hf, hs⟩, hw⟩
+    simp only [hc, ↓reduceIte]
+    exact hl
+
+/-- **场上的封锁**：场上有表侧表示、不在召唤之际的封锁怪兽，它禁止的特殊召唤哪一种都不行（效果、融合、仪式、同调、
+超量、连接、灵摆、召唤规则：都看 `State.maySpecial`）。虚无魔人禁止所有的（`Oath.forbids_of_none`） -/
+theorem State.maySpecial_lock {s : State} {who w : Side} {m : Monster} {o : Oath} {c : Card} {how : SpHow}
+    (hm : m ∈ (s.player w).monsters) (hf : m.faceUp = true) (hs : s.summoningIds.contains m.id = false)
+    (hw : m.spec.spLockFoe = false ∨ w ≠ who) (hl : m.spec.spLock = some o) (ho : o.forbids c how = true) :
+    s.maySpecial who c how = false := by
+  rw [Bool.eq_false_iff]
+  intro h
+  have := (State.maySpecial_iff.1 h).2 o (State.mem_spLocks.2 ⟨w, m, hm, hf, hs, hw, hl⟩)
+  rw [ho] at this
+  contradiction
+
+/-- 没有封锁的话和以前一样，只看发动过的卡的誓约 -/
+theorem State.maySpecial_noLocks {s : State} {who : Side} (h : s.spLocks who = []) (c : Card) (how : SpHow) :
+    s.maySpecial who c how = (s.player who).maySpecial c how := by
+  simp [State.maySpecial, h]
+
+/-- **没有封锁**：场上表侧表示、不在召唤之际、对 `who` 起作用的怪兽都没有 `spLock` 的话没有封锁。里侧表示的、
+召唤的响应窗口里的、效果被无效的（`MonsterSpec.strip_spLock`）、自己场上的虚无之统括者都不封锁 -/
+theorem State.spLocks_eq_nil {s : State} {who : Side}
+    (h : ∀ w, ∀ m ∈ (s.player w).monsters, m.faceUp = true → s.summoningIds.contains m.id = false →
+      (m.spec.spLockFoe = false ∨ w ≠ who) → m.spec.spLock = none) : s.spLocks who = [] := by
+  rw [List.eq_nil_iff_forall_not_mem]
+  intro o ho
+  obtain ⟨w, m, hm, hf, hs, hw, hl⟩ := State.mem_spLocks.1 ho
+  rw [h w m hm hf hs hw] at hl
+  contradiction
+
+/-- 效果被无效的怪兽没有封锁 -/
+theorem MonsterSpec.strip_spLock (spec : MonsterSpec) : spec.strip.spLock = none := rfl
+
+/-- **结界像**（「双方不是暗属性怪兽不能特殊召唤」）：等级 12 以下的怪兽是那个属性的话不被禁止，别的属性的被禁止，
+哪种召唤方法都一样 -/
+theorem Oath.forbids_attrs {a : Attribute} {c : Card} {spec : MonsterSpec} (hk : c.kind = .monster spec)
+    (hl : spec.level ≤ 12) (how : SpHow) :
+    ({ noSpecial := true, spExcept := some { attrs := [a] } } : Oath).forbids c how = (spec.attr != a) := by
+  simp [Oath.forbids, CardFilter.matches, CardFilter.monsterOk, hk, hl]
+  cases spec.attr <;> cases a <;> decide
+
+/-- **正义盟军 D.D.阻隔虫**（「双方不能把光属性怪兽特殊召唤」）：只禁止那个属性的怪兽 -/
+theorem Oath.forbids_notAttrs {a : Attribute} {c : Card} {spec : MonsterSpec} (hk : c.kind = .monster spec)
+    (hl : spec.level ≤ 12) (how : SpHow) :
+    ({ noSpecial := true, spExcept := some { notAttrs := [a] } } : Oath).forbids c how = (spec.attr == a) := by
+  simp [Oath.forbids, CardFilter.matches, CardFilter.monsterOk, hk, hl]
+  cases spec.attr <;> cases a <;> decide
+
+/-- **后被称为龟的神**（「攻击力 1800 以下的怪兽不能特殊召唤」，`minAtk := some 1801`）：禁止攻击力比 `n` 低的 -/
+theorem Oath.forbids_minAtk {n : Nat} {c : Card} {spec : MonsterSpec} (hk : c.kind = .monster spec)
+    (hl : spec.level ≤ 12) (how : SpHow) :
+    ({ noSpecial := true, spExcept := some { minAtk := some n } } : Oath).forbids c how = decide (spec.atk < n) := by
+  simp [Oath.forbids, CardFilter.matches, CardFilter.monsterOk, hk, hl]
+  by_cases h : n ≤ spec.atk <;> simp [h] <;> omega
+
+/-- **曾被称为神的龟**（「攻击力 1800 以上的怪兽不能特殊召唤」，`maxAtk := some 1799`）：禁止攻击力比 `n` 高的 -/
+theorem Oath.forbids_maxAtk {n : Nat} {c : Card} {spec : MonsterSpec} (hk : c.kind = .monster spec)
+    (hl : spec.level ≤ 12) (how : SpHow) :
+    ({ noSpecial := true, spExcept := some { maxAtk := some n } } : Oath).forbids c how = decide (n < spec.atk) := by
+  simp [Oath.forbids, CardFilter.matches, CardFilter.monsterOk, hk, hl]
+  by_cases h : spec.atk ≤ n <;> simp [h] <;> omega
 
 end YuGiOh

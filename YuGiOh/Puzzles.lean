@@ -9118,4 +9118,137 @@ theorem puzzle230_rules :
       .activateSet 0 none]).isSome = true := by
   decide
 
+/-! # 第六十八部分：封锁特殊召唤
+
+结界像（双方不是那个属性的怪兽不能特殊召唤）、虚无魔人（双方不能特殊召唤）、虚无之统括者（对方不能特殊召唤）、
+曾被称为神的龟和后被称为龟的神（按攻击力）、正义盟军 D.D.阻隔虫（光属性怪兽不能）。场上有表侧表示的它们的话，
+被禁止的特殊召唤哪一种都不行（`State.maySpecial`）：死者苏生、活死人的呼声不能以那样的怪兽为对象，同调、超量、连接、
+融合、仪式、灵摆召唤和召唤规则的特殊召唤也不行。普通的召唤不受影响，把封锁的怪兽解放掉、破坏掉就解除了。 -/
+
+/-! ## 残局 231：深渊之结界像
+
+自己的手卡是死者苏生和地割（对方场上攻击力最低的 1 只表侧表示怪兽破坏），墓地有青眼白龙（光属性，3000 攻）和
+恶魔召唤（暗属性，2500 攻）。对手场上有深渊之结界像（1000 攻。双方不是暗属性怪兽不能特殊召唤）。
+
+先用地割破坏深渊之结界像，再用死者苏生特殊召唤青眼白龙直接攻击：3000。深渊之结界像在场上的时候只能特殊召唤恶魔召唤，
+攻击深渊之结界像只有 1500，之后再破坏它也只有 2500 的直接攻击。 -/
+
+def puzzle231 (lp : Nat) : State :=
+  State.setup { hand := [monsterReborn, fissure], grave := [blueEyesWhiteDragon, summonedSkull] }
+    { lp, monsters := [barrierStatueOfTheAbyss.toMonster] }
+
+/-- 地割破坏深渊之结界像，死者苏生特殊召唤墓地的第 1 张（青眼白龙），直接攻击 -/
+theorem puzzle231_line :
+    (puzzle231 3000).isLethal [.activate 1 none, .pass, .pass, .activate 0 (some (.grave .mine 0)), .pass, .pass,
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle231_wins : (puzzle231 3000).Wins := by decide +kernel
+
+theorem puzzle231_lp3001 : ¬ (puzzle231 3001).Wins := by decide +kernel
+
+/-- 封锁的规则检查用的局面：对手场上是守备表示的封锁怪兽，自己的手卡是死者苏生，墓地有青眼白龙（光属性，3000 攻）、
+精灵剑士（地属性，1400 攻）和恶魔召唤（暗属性，2500 攻） -/
+def lockTest (lock : Card) : State :=
+  State.setup { hand := [monsterReborn], grave := [blueEyesWhiteDragon, celticGuardian, summonedSkull] }
+    { monsters := [lock.toMonster .defense] }
+
+/-- 深渊之结界像在场上的时候死者苏生不能以青眼白龙为对象，恶魔召唤可以；里侧表示的话不封锁。曾被称为神的龟禁止攻击力
+1800 以上的（青眼白龙、恶魔召唤不行，精灵剑士可以），后被称为龟的神禁止 1800 以下的，正义盟军 D.D.阻隔虫禁止光属性的 -/
+theorem puzzle231_rules :
+    ((puzzle231 8000).run [.activate 0 (some (.grave .mine 0))]).isSome = false ∧
+    ((puzzle231 8000).run [.activate 0 (some (.grave .mine 1)), .pass, .pass]).map (·.me.monsters.map (·.name)) =
+      some ["恶魔召唤"] ∧
+    ((State.setup { hand := [monsterReborn], grave := [blueEyesWhiteDragon] }
+      { monsters := [barrierStatueOfTheAbyss.toMonster .faceDown] }).run
+      [.activate 0 (some (.grave .mine 0)), .pass, .pass]).map (·.me.monsters.map (·.name)) = some ["青眼白龙"] ∧
+    ((lockTest testudoEratNumen).run [.activate 0 (some (.grave .mine 0))]).isSome = false ∧
+    ((lockTest testudoEratNumen).run [.activate 0 (some (.grave .mine 1)), .pass, .pass]).isSome = true ∧
+    ((lockTest testudoEratNumen).run [.activate 0 (some (.grave .mine 2))]).isSome = false ∧
+    ((lockTest numenEratTestudo).run [.activate 0 (some (.grave .mine 0)), .pass, .pass]).isSome = true ∧
+    ((lockTest numenEratTestudo).run [.activate 0 (some (.grave .mine 1))]).isSome = false ∧
+    ((lockTest allyOfJusticeQuarantine).run [.activate 0 (some (.grave .mine 0))]).isSome = false ∧
+    ((lockTest allyOfJusticeQuarantine).run [.activate 0 (some (.grave .mine 2)), .pass, .pass]).isSome = true := by
+  decide
+
+/-- 深渊之结界像自己作为超量素材也不能超量召唤地属性的宝石骑士·珍珠：能不能特殊召唤看的是素材离场之前的局面。
+暗属性的精怪王可以 -/
+theorem puzzle231_xyz :
+    ((State.setup { monsters := [barrierStatueOfTheAbyss.toMonster, celticGuardian.toMonster],
+                    extra := [gemKnightPearl, kingOfTheFeralImps] } {}).run [.extraSummon 0 [0, 1] false]).isSome =
+      false ∧
+    ((State.setup { monsters := [barrierStatueOfTheAbyss.toMonster, celticGuardian.toMonster],
+                    extra := [gemKnightPearl, kingOfTheFeralImps] } {}).run
+      [.extraSummon 1 [0, 1] false, .pass, .pass]).map (·.me.monsters.map (·.name)) = some ["精怪王"] := by
+  decide
+
+/-! ## 残局 232：虚无魔人
+
+自己场上有虚无魔人（6 星，2400 攻。这张卡不能特殊召唤，双方不能特殊召唤），手卡是死者苏生和恶魔召唤（6 星，2500 攻），
+墓地有青眼白龙（3000 攻）。
+
+封锁的是自己：虚无魔人在场上的时候死者苏生不能发动。解放虚无魔人上级召唤恶魔召唤（通常召唤不受影响），再用死者苏生
+特殊召唤青眼白龙，两只直接攻击：5500。虚无魔人进了墓地也不能用死者苏生特殊召唤它（这张卡不能特殊召唤）。
+不解放的话只有虚无魔人的 2400。 -/
+
+def puzzle232 (lp : Nat) : State :=
+  State.setup { hand := [monsterReborn, summonedSkull], monsters := [vanitysFiend.toMonster],
+                grave := [blueEyesWhiteDragon] } { lp }
+
+/-- 解放虚无魔人上级召唤恶魔召唤，死者苏生特殊召唤青眼白龙，两只直接攻击 -/
+theorem puzzle232_line :
+    (puzzle232 5500).isLethal [.summon 1 [0], .pass, .pass, .activate 0 (some (.grave .mine 0)), .pass, .pass,
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass,
+      .pass] = true := by decide
+
+theorem puzzle232_wins : (puzzle232 5500).Wins := by decide +kernel
+
+theorem puzzle232_lp5501 : ¬ (puzzle232 5501).Wins := by decide +kernel
+
+/-- 虚无魔人在场上的时候死者苏生不能发动；解放之后它在墓地的最后，死者苏生也不能以它为对象 -/
+theorem puzzle232_rules :
+    ((puzzle232 8000).run [.activate 0 (some (.grave .mine 0))]).isSome = false ∧
+    ((puzzle232 8000).run [.summon 1 [0], .pass, .pass]).map (·.me.grave.map (·.name)) =
+      some ["青眼白龙", "虚无魔人"] ∧
+    ((puzzle232 8000).run [.summon 1 [0], .pass, .pass, .activate 0 (some (.grave .mine 1))]).isSome = false := by
+  decide
+
+/-! ## 残局 233：虚无之统括者
+
+自己场上有虚无之统括者（8 星，2500 攻。对方不能特殊召唤），手卡是死者苏生。对手的墓地有青眼白龙（3000 攻）和
+黑魔术师（2500 攻），盖放着活死人的呼声。
+
+虚无之统括者只封锁对方：自己用死者苏生特殊召唤对手墓地的青眼白龙，对手不能用活死人的呼声特殊召唤黑魔术师挡路，
+两只直接攻击：5500。场上是同样 2500 攻的恶魔召唤的话，对手可以连锁活死人的呼声，或者在攻击宣言时发动。
+对方场上的虚无之统括者封锁自己：死者苏生不能发动。 -/
+
+def puzzle233 (lp : Nat) : State :=
+  State.setup { hand := [monsterReborn], monsters := [vanitysRuler.toMonster] }
+    { lp, grave := [blueEyesWhiteDragon, darkMagician], spellTraps := [callOfTheHaunted.toSet] }
+
+/-- 死者苏生特殊召唤对手墓地的第 1 张（青眼白龙），虚无之统括者和青眼白龙直接攻击 -/
+theorem puzzle233_line :
+    (puzzle233 5500).isLethal [.activate 0 (some (.grave .opp 0)), .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle233_wins : (puzzle233 5500).Wins := by decide +kernel
+
+theorem puzzle233_lp5501 : ¬ (puzzle233 5501).Wins := by decide +kernel
+
+/-- 对手不能连锁活死人的呼声，进入战斗阶段、攻击宣言时也不能；场上是恶魔召唤的话可以连锁，黑魔术师先特殊召唤到
+对手场上。对方场上的虚无之统括者封锁自己的死者苏生 -/
+theorem puzzle233_rules :
+    ((puzzle233 8000).run [.activate 0 (some (.grave .opp 0)), .activateSet 0 (some (.grave .opp 1))]).isSome =
+      false ∧
+    ((puzzle233 8000).run [.toBattle, .pass, .activateSet 0 (some (.grave .opp 1))]).isSome = false ∧
+    ((puzzle233 8000).run [.toBattle, .pass, .pass, .attack 0 none, .activateSet 0 (some (.grave .opp 1))]).isSome =
+      false ∧
+    ((State.setup { hand := [monsterReborn], monsters := [summonedSkull.toMonster] }
+      { grave := [blueEyesWhiteDragon, darkMagician], spellTraps := [callOfTheHaunted.toSet] }).run
+      [.activate 0 (some (.grave .opp 0)), .activateSet 0 (some (.grave .opp 1)), .pass, .pass]).map
+      (fun s => (s.me.monsters.map (·.name), s.opp.monsters.map (·.name))) =
+      some (["恶魔召唤", "青眼白龙"], ["黑魔术师"]) ∧
+    ((State.setup { hand := [monsterReborn], grave := [blueEyesWhiteDragon] }
+      { monsters := [vanitysRuler.toMonster] }).run [.activate 0 (some (.grave .mine 0))]).isSome = false := by
+  decide
+
 end YuGiOh.Puzzles

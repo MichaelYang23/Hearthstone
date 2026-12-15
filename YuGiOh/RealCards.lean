@@ -10,7 +10,7 @@ import YuGiOh.Basic
 
 * 通常怪兽（灵摆怪兽只收录没有灵摆效果的）：691 张；
 * 没有效果的仪式怪兽（`MonsterSpec.ritual`；效果文本只是「可以用……仪式召唤」这样的提示）：15 张；
-* 效果只有贯穿、直接攻击、两次攻击、按张数上升或下降攻击力（`StatPer`，破坏之剑士、机械王、姆卡姆卡、秒杀之暗杀者）、给场上的怪兽加减攻击力（`Boost`，总剑司令 加特姆士、超级流星）、不会被战斗破坏（`BattleProof`，翻弄敌人的精灵剑士、旋翼机人；`Shield`，亚马逊女王）、这张卡进行的战斗中不受战斗伤害（重型战士）、召唤规则的特殊召唤（`Proc`，电子龙、诡术师）、可以作为 2 只的数量解放（帝王海马）、可以不用解放作召唤（电子鲨）这几种能力的效果怪兽：124 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
+* 效果只有贯穿、直接攻击、两次攻击、按张数上升或下降攻击力（`StatPer`，破坏之剑士、机械王、姆卡姆卡、秒杀之暗杀者）、给场上的怪兽加减攻击力（`Boost`，总剑司令 加特姆士、超级流星）、不会被战斗破坏（`BattleProof`，翻弄敌人的精灵剑士、旋翼机人；`Shield`，亚马逊女王）、这张卡进行的战斗中不受战斗伤害（重型战士）、召唤规则的特殊召唤（`Proc`，电子龙、诡术师）、可以作为 2 只的数量解放（帝王海马）、可以不用解放作召唤（电子鲨）这几种能力的效果怪兽：135 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
 * 手坑（效果是从手卡丢弃发动的一个诱发即时效果）：3 张；
 * 效果是一个从手卡发动的起动效果（把这张卡从手卡丢弃或者送去墓地，在自己的主要阶段发动；`Trigger.main`）的效果怪兽：9 张（守墓的司令官、电虫……）；
 * 效果是一个诱发效果（`TrigAbility`）的效果怪兽：176 张（反转效果、召唤成功时、反转召唤成功时、被战斗破坏时、从场上送去墓地时、战斗破坏对方怪兽时、被丢弃去墓地时、伤害步骤开始时）；
@@ -4623,6 +4623,14 @@ If this card battles a LIGHT monster, it gains 200 ATK during the Damage Step on
 def allyOfJusticeGaradholg : Card :=
   { name := "正义盟军 雷剑兵", kind := .monster { level := 4, atk := 1600, dfn := 400, race := .machine, attr := .dark, inBattle := [{ when := (.battlesAttr [.light]), atkUp := 200 }] }, series := ["Ally of Justice"] }
 
+/-- 正义盟军 D.D.阻隔虫（Ally of Justice Quarantine）· 暗属性 · 机械族 · 4 星 · 攻 1700 / 守 1200 · 效果怪兽 · 密码 72845813 · 双方不能把光属性怪兽特殊召唤
+
+只要这张卡在场上表侧表示存在，双方不能把光属性怪兽特殊召唤。
+
+Neither player can Special Summon LIGHT monsters. -/
+def allyOfJusticeQuarantine : Card :=
+  { name := "正义盟军 D.D.阻隔虫", kind := .monster { level := 4, atk := 1700, dfn := 1200, race := .machine, attr := .dark, spLock := some { noSpecial := true, spExcept := some { notAttrs := [.light] } } }, series := ["Ally of Justice", "D.D."] }
+
 /-- 正义盟军 风哮怪（Ally of Justice Rudra）· 暗属性 · 机械族 · 5 星 · 攻 1900 / 守 1200 · 效果怪兽 · 密码 52265835 · 这张卡和光属性的表侧表示怪兽战斗的场合，伤害步骤内攻击力上升 700
 
 这张卡和光属性怪兽进行战斗的场合，伤害步骤内这张卡的攻击力上升700。
@@ -4671,6 +4679,54 @@ def ancientGear : Card :=
 If you control a Cyberse monster, you can Special Summon this card (from your hand). You can only Special Summon "Backup Secretary" once per turn this way. -/
 def backupSecretary : Card :=
   { name := "备份秘书", kind := .monster { level := 3, atk := 1200, dfn := 800, race := .cyberse, attr := .light, proc := some { cond := .control { races := [.cyberse] } 1 false, once := true } }, series := ["Backup"] }
+
+/-- 深渊之结界像（Barrier Statue of the Abyss）· 暗属性 · 恶魔族 · 4 星 · 攻 1000 / 守 1000 · 效果怪兽 · 密码 84478195 · 双方不能把暗属性以外的怪兽特殊召唤
+
+①：只要这张卡在怪兽区域存在，双方不是暗属性怪兽不能特殊召唤。
+
+Neither player can Special Summon monsters, except DARK monsters. -/
+def barrierStatueOfTheAbyss : Card :=
+  { name := "深渊之结界像", kind := .monster { level := 4, atk := 1000, dfn := 1000, race := .fiend, attr := .dark, spLock := some { noSpecial := true, spExcept := some { attrs := [.dark] } } }, series := ["Barrier Statue"] }
+
+/-- 干旱之结界像（Barrier Statue of the Drought）· 地属性 · 岩石族 · 4 星 · 攻 1000 / 守 1000 · 效果怪兽 · 密码 19740112 · 双方不能把地属性以外的怪兽特殊召唤
+
+①：只要这张卡在怪兽区域存在，双方不是地属性怪兽不能特殊召唤。
+
+Neither player can Special Summon monsters, except EARTH monsters. -/
+def barrierStatueOfTheDrought : Card :=
+  { name := "干旱之结界像", kind := .monster { level := 4, atk := 1000, dfn := 1000, race := .rock, attr := .earth, spLock := some { noSpecial := true, spExcept := some { attrs := [.earth] } } }, series := ["Barrier Statue"] }
+
+/-- 闪光之结界像（Barrier Statue of the Heavens）· 光属性 · 天使族 · 4 星 · 攻 1000 / 守 1000 · 效果怪兽 · 密码 46145256 · 双方不能把光属性以外的怪兽特殊召唤
+
+①：只要这张卡在怪兽区域存在，双方不是光属性怪兽不能特殊召唤。
+
+Neither player can Special Summon monsters, except LIGHT monsters. -/
+def barrierStatueOfTheHeavens : Card :=
+  { name := "闪光之结界像", kind := .monster { level := 4, atk := 1000, dfn := 1000, race := .fairy, attr := .light, spLock := some { noSpecial := true, spExcept := some { attrs := [.light] } } }, series := ["Barrier Statue"] }
+
+/-- 业火之结界像（Barrier Statue of the Inferno）· 炎属性 · 炎族 · 4 星 · 攻 1000 / 守 1000 · 效果怪兽 · 密码 47961808 · 双方不能把炎属性以外的怪兽特殊召唤
+
+①：只要这张卡在怪兽区域存在，双方不是炎属性怪兽不能特殊召唤。
+
+Neither player can Special Summon monsters, except FIRE monsters. -/
+def barrierStatueOfTheInferno : Card :=
+  { name := "业火之结界像", kind := .monster { level := 4, atk := 1000, dfn := 1000, race := .pyro, attr := .fire, spLock := some { noSpecial := true, spExcept := some { attrs := [.fire] } } }, series := ["Barrier Statue"] }
+
+/-- 烈风之结界像（Barrier Statue of the Stormwinds）· 风属性 · 鸟兽族 · 4 星 · 攻 1000 / 守 1000 · 效果怪兽 · 密码 73356503 · 双方不能把风属性以外的怪兽特殊召唤
+
+①：只要这张卡在怪兽区域存在，双方不是风属性怪兽不能特殊召唤。
+
+Neither player can Special Summon monsters, except WIND monsters. -/
+def barrierStatueOfTheStormwinds : Card :=
+  { name := "烈风之结界像", kind := .monster { level := 4, atk := 1000, dfn := 1000, race := .wingedBeast, attr := .wind, spLock := some { noSpecial := true, spExcept := some { attrs := [.wind] } } }, series := ["Barrier Statue"] }
+
+/-- 豪雨之结界像（Barrier Statue of the Torrent）· 水属性 · 水族 · 4 星 · 攻 1000 / 守 1000 · 效果怪兽 · 密码 10963799 · 双方不能把水属性以外的怪兽特殊召唤
+
+只要这张卡在场上表侧表示存在，双方不能把水属性以外的怪兽特殊召唤。
+
+Neither player can Special Summon monsters, except WATER monsters. -/
+def barrierStatueOfTheTorrent : Card :=
+  { name := "豪雨之结界像", kind := .monster { level := 4, atk := 1000, dfn := 1000, race := .aqua, attr := .water, spLock := some { noSpecial := true, spExcept := some { attrs := [.water] } } }, series := ["Barrier Statue"] }
 
 /-- 恶魔青蛙（Beelze Frog）· 水属性 · 水族 · 3 星 · 攻 1200 / 守 800 · 效果怪兽 · 密码 49522489 · 自己墓地每有 1 只 `{ name := some "恶魂邪苦止" }` 怪兽攻击力上升 300
 
@@ -5259,6 +5315,14 @@ If you control a LIGHT Normal Monster, you can Special Summon this card (from yo
 def nobleKnightGawayn : Card :=
   { name := "圣骑士 高文", kind := .monster { level := 4, atk := 1900, dfn := 500, race := .warrior, attr := .light, proc := some { cond := .control { attrs := [.light], normal := true } 1 false, pos := some .defense } }, series := ["Noble Knight"] }
 
+/-- 后被称为龟的神（Numen erat Testudo）· 水属性 · 水族 · 5 星 · 攻 1800 / 守 0 · 效果怪兽 · 密码 83061014 · 双方不能把攻击力 1800 以下的怪兽特殊召唤
+
+只要这张卡在场上表侧表示存在，双方不能把攻击力1800以下的怪兽特殊召唤。
+
+Neither player can Special Summon monsters with 1800 or less ATK. -/
+def numenEratTestudo : Card :=
+  { name := "后被称为龟的神", kind := .monster { level := 5, atk := 1800, dfn := 0, race := .aqua, attr := .water, spLock := some { noSpecial := true, spExcept := some { minAtk := some 1801 } } } }
+
 /-- 翻弄敌人的精灵剑士（Obnoxious Celtic Guard）· 地属性 · 战士族 · 4 星 · 攻 1400 / 守 1200 · 效果怪兽 · 密码 52077741 · 和攻击力 1900 以上的怪兽战斗时不会被战斗破坏
 
 ①：这张卡不会被和攻击力1900以上的怪兽的战斗破坏。
@@ -5524,6 +5588,14 @@ This card gains 400 ATK for each face-up Level 2 monster you control. -/
 def tenshin : Card :=
   { name := "转身天使", kind := .monster { level := 2, atk := 800, dfn := 100, race := .fairy, attr := .light, atkPer := some { f := { minLevel := 2, maxLevel := 2 }, n := 400, myField := true } } }
 
+/-- 曾被称为神的龟（Testudo erat Numen）· 水属性 · 水族 · 1 星 · 攻 0 / 守 1800 · 效果怪兽 · 密码 74952447 · 双方不能把攻击力 1800 以上的怪兽特殊召唤
+
+只要这张卡在场上表侧表示存在，双方不能把攻击力1800以上的怪兽特殊召唤。
+
+Neither player can Special Summon monsters with 1800 or more ATK. -/
+def testudoEratNumen : Card :=
+  { name := "曾被称为神的龟", kind := .monster { level := 1, atk := 0, dfn := 1800, race := .aqua, attr := .water, spLock := some { noSpecial := true, spExcept := some { maxAtk := some 1799 } } } }
+
 /-- 魔导电子巨人（The Fiend Megacyber）· 暗属性 · 战士族 · 6 星 · 攻 2200 / 守 1200 · 效果怪兽 · 密码 66362965 · 召唤规则的特殊召唤（对方场上的怪兽比自己多 2 只以上）
 
 ①：自己场上的怪兽数量比对方场上的怪兽少2只以上的场合，这张卡可以从手卡特殊召唤。
@@ -5563,6 +5635,24 @@ def twinheadedBeast : Card :=
 This card can be treated as 2 Tributes for the Tribute Summon of a WATER monster. -/
 def unshavenAngler : Card :=
   { name := "髭须鮟鱇", kind := .monster { level := 4, atk := 1500, dfn := 1600, race := .fish, attr := .water, doubleTribute := some { attrs := [.water] } } }
+
+/-- 虚无魔人（Vanity's Fiend）· 暗属性 · 恶魔族 · 6 星 · 攻 2400 / 守 1200 · 效果怪兽 · 密码 47084486 · 不能特殊召唤、双方不能特殊召唤怪兽
+
+这张卡不能特殊召唤。
+①：只要这张卡在怪兽区域存在，双方不能把怪兽特殊召唤。
+
+Cannot be Special Summoned. Neither player can Special Summon monsters. -/
+def vanitysFiend : Card :=
+  { name := "虚无魔人", kind := .monster { level := 6, atk := 2400, dfn := 1200, race := .fiend, attr := .dark, noSpecial := true, spLock := some { noSpecial := true } }, series := ["Vanity's"] }
+
+/-- 虚无之统括者（Vanity's Ruler）· 光属性 · 天使族 · 8 星 · 攻 2500 / 守 1600 · 效果怪兽 · 密码 72634965 · 不能特殊召唤、对方不能特殊召唤怪兽
+
+这张卡不能特殊召唤。
+①：只要这张卡在怪兽区域存在，对方不能把怪兽特殊召唤。
+
+Cannot be Special Summoned. Your opponent cannot Special Summon monsters. -/
+def vanitysRuler : Card :=
+  { name := "虚无之统括者", kind := .monster { level := 8, atk := 2500, dfn := 1600, race := .fairy, attr := .light, noSpecial := true, spLock := some { noSpecial := true }, spLockFoe := true }, series := ["Vanity's"] }
 
 /-- 暴风小僧（Whirlwind Prodigy）· 风属性 · 天使族 · 4 星 · 攻 1500 / 守 1600 · 效果怪兽 · 密码 15090429 · 上级召唤 `{ attrs := [.wind] }` 怪兽的场合，这张卡可以作为 2 只的数量解放
 
@@ -9717,12 +9807,19 @@ def monsters : List Card := [
   swiftScarecrow,
   warriorOfAtlantis,
   allyOfJusticeGaradholg,
+  allyOfJusticeQuarantine,
   allyOfJusticeRudra,
   amazonessFighter,
   amazonessPaladin,
   amazonessQueen,
   ancientGear,
   backupSecretary,
+  barrierStatueOfTheAbyss,
+  barrierStatueOfTheDrought,
+  barrierStatueOfTheHeavens,
+  barrierStatueOfTheInferno,
+  barrierStatueOfTheStormwinds,
+  barrierStatueOfTheTorrent,
   beelzeFrog,
   bitelon,
   blackVeloci,
@@ -9796,6 +9893,7 @@ def monsters : List Card := [
   neoSpacianFlareScarab,
   nightmareHorse,
   nobleKnightGawayn,
+  numenEratTestudo,
   obnoxiousCelticGuard,
   ooguchi,
   parsecTheInterstellarDragon,
@@ -9829,11 +9927,14 @@ def monsters : List Card := [
   swampBattleguard,
   swiftGaiaTheFierceKnight,
   tenshin,
+  testudoEratNumen,
   theFiendMegacyber,
   theTricky,
   theTrojanHorse,
   twinheadedBeast,
   unshavenAngler,
+  vanitysFiend,
+  vanitysRuler,
   whirlwindProdigy,
   windEffigy,
   witchsApprentice,

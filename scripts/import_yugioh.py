@@ -2691,6 +2691,41 @@ def in_battle_of(sent: str) -> str | None:
     return None
 
 
+# "Neither player can Special Summon monsters, except DARK monsters." and the like: `MonsterSpec.spLock`, an `Oath`
+# (see `State.spLocks`, `State.maySpecial` in YuGiOh/Rules.lean). The scripts register a field
+# EFFECT_CANNOT_SPECIAL_SUMMON in the Monster Zone with EFFECT_FLAG_PLAYER_TARGET and target range (1,1), or (0,1)
+# for "Your opponent cannot ..." (Vanity's Ruler); the target function is `c:GetAttribute()~=ATTRIBUTE_DARK`
+# (Barrier Statues), `Card.IsAttribute` (Ally of Justice Quarantine), `c:IsAttackAbove(1800)` (Testudo erat Numen),
+# `c:IsAttackBelow(1800)` (Numen erat Testudo), none at all (Vanity's Fiend).
+SP_LOCK_RE = [
+    (r"(?P<who>Neither player can|Your opponent cannot) Special Summon monsters\.", lambda m: ("", "")),
+    (rf"(?P<who>Neither player) can Special Summon monsters, except (?P<a>{ATTR_RE}) monsters\.",
+     lambda m: (f"attrs := [.{ATTR_LEAN[m['a']]}]", f"{ATTRIBUTE_ZH[m['a']]}属性以外的")),
+    (rf"(?P<who>Neither player) can Special Summon (?P<a>{ATTR_RE})(?: or (?P<b>{ATTR_RE}))? monsters\.",
+     lambda m: ("notAttrs := [" + ", ".join(f".{ATTR_LEAN[x]}" for x in (m["a"], m["b"]) if x) + "]",
+                "或".join(f"{ATTRIBUTE_ZH[x]}属性" for x in (m["a"], m["b"]) if x))),
+    (r"(?P<who>Neither player) can Special Summon monsters with (?P<n>\d+) or more ATK\.",
+     lambda m: (f"maxAtk := some {int(m['n']) - 1}", f"攻击力 {m['n']} 以上的")),
+    (r"(?P<who>Neither player) can Special Summon monsters with (?P<n>\d+) or less ATK\.",
+     lambda m: (f"minAtk := some {int(m['n']) + 1}", f"攻击力 {m['n']} 以下的")),
+]
+
+
+def sp_lock_of(sent: str) -> str | None:
+    """`spLock := some { noSpecial := true, ... }` (and `spLockFoe := true`) of a sentence matched with SP_LOCK_RE."""
+    for pat, f in SP_LOCK_RE:
+        m = re.fullmatch(pat, sent)
+        if not m:
+            continue
+        exc, zh = f(m)
+        foe = m["who"] == "Your opponent cannot"
+        k = "spLock := some { noSpecial := true" + (f", spExcept := some {{ {exc} }}" if exc else "") + " }" + \
+            (", spLockFoe := true" if foe else "")
+        KEYWORD_ZH_DYN[k] = ("对方" if foe else "双方") + (f"不能把{zh}怪兽特殊召唤" if zh else "不能特殊召唤怪兽")
+        return k
+    return None
+
+
 def keyword_of(sent: str) -> str | None:
     """The `MonsterSpec` field of an ability sentence: a name in KEYWORD_SENTENCES (a `Bool` field), `atkPer := ...`
     for ATK_PER_RE, `boosts := ...` for BOOST_CLAUSE, `battleProof := ...` or `shields := ...` (`battle_of`),
@@ -2699,7 +2734,7 @@ def keyword_of(sent: str) -> str | None:
         return KEYWORD_SENTENCES[sent]
     try:
         return atk_per_of(sent) or boosts_of(sent) or battle_of(sent) or double_tribute_of(sent) or \
-            in_battle_of(sent)
+            in_battle_of(sent) or sp_lock_of(sent)
     except Unsupported:
         return None
 
@@ -2984,9 +3019,13 @@ def classify_monster(c: dict) -> tuple[list[str], tuple[str, str] | None, dict |
         # A summon procedure (`MonsterSpec.proc`), alone or with keyword abilities (Blackwing - Bora the Spear).
         proc, text = proc_of(c, text)
         sents = sentences(text)
+        # "Cannot be Special Summoned." before keyword sentences (`MonsterSpec.noSpecial`): Vanity's Fiend and Vanity's
+        # Ruler, whose other sentence is a lock (`MonsterSpec.spLock`).
+        nosp = not proc and len(sents) > 1 and sents[0] == "Cannot be Special Summoned."
+        sents = sents[1:] if nosp else sents
         kws = [keyword_of(x) for x in sents]
         if not hard and (sents or proc) and all(kws):
-            kws = merge_boosts(sorted(set(kws)))
+            kws = (["noSpecial"] if nosp else []) + merge_boosts(sorted(set(kws)))
             # One field each (two `battleProof` sentences would not make one `MonsterSpec`).
             names = [k.split(" := ")[0] for k in kws]
             if len(names) != len(set(names)):
@@ -3723,7 +3762,7 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
          "效果文本的每一句都是贯穿 / 直接攻击 / 两次攻击 / 按张数上升或下降攻击力 / 给场上的怪兽加减攻击力 / "
           "不会被战斗破坏 / "
          "不受战斗伤害 / 召唤规则的特殊召唤 / 可以作为 2 只的数量解放 / 可以不用解放作召唤 / "
-         "只在伤害步骤内的攻击力变化的固定写法，"
+         "只在伤害步骤内的攻击力变化 / 封锁陷阱卡 / 封锁特殊召唤的固定写法（封锁特殊召唤的前面可以是「这张卡不能特殊召唤」），"
          "或者整段符合一个手坑、从手卡发动的起动效果、诱发效果、起动效果、诱发即时效果的模板（也可以是贯穿 / 直接攻击加上一个诱发效果）"),
         ("额外卡组的怪兽", len(extras), sum(kinds[f"{k} Monster"] for k in EXTRA),
          "不含灵摆怪兽；第一行的素材符合一个模板（融合：卡名、系列、种族、属性、攻击力 / 守备力的上限、通常怪兽；"

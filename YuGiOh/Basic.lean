@@ -174,7 +174,7 @@
   竹头木屑在对方场上），表侧守备表示，是通常怪兽。离场时（送去墓地、除外、回到手卡）消失，不进墓地；
   不能成为超量素材（同调、连接、融合的素材，代价的解放都可以），不能变成里侧表示（月之书选不到）。
   「这衍生物不能为上级召唤而解放」（`Monster.noTribute`）只限通常召唤的解放。怪兽区放得下、这回合能特殊召唤
-  （`Player.maySpecial`）才能发动，结算时也一样，不满足的话一只都不特殊召唤。
+  （`State.maySpecial`）才能发动，结算时也一样，不满足的话一只都不特殊召唤。
   「不能把怪兽召唤·反转召唤·特殊召唤（可以盖放）」（`Oath.noSummon`，替罪羊、迷途的羔羊）：这回合已经通常召唤
   （表侧表示）或反转召唤过的话不能发动（`Player.summonedUp`），发动之后不能通常召唤、反转召唤，盖放可以；
 * **效果无效**（`Monster.negate`）：「特殊召唤，但效果无效」（废品同调士、黑色炸弹球：`Effect.reborn` 的 `neg`；
@@ -391,6 +391,10 @@ structure CardFilter where
   maxAtk : Option Nat := none
   /-- 守备力最多是多少 -/
   maxDef : Option Nat := none
+  /-- 攻击力至少是多少（后被称为龟的神「攻击力 1800 以下的怪兽不能特殊召唤」的例外是 `minAtk := some 1801`） -/
+  minAtk : Option Nat := none
+  /-- 不是这些属性（正义盟军 D.D.阻隔虫「光属性怪兽不能特殊召唤」的例外是 `notAttrs := [.light]`） -/
+  notAttrs : List Attribute := []
   /-- 卡名是这个（「同名卡」） -/
   name : Option String := none
   /-- 只限通常怪兽（`MonsterSpec.normal`）。古之规则、召唤师的技艺 -/
@@ -787,7 +791,7 @@ inductive Effect where
   | control (f : MonsterFilter) (summonable : Bool := false)
   /-- 在自己场上（`opp` 为真时在对方场上）把 `n` 只衍生物 `t` 表侧守备表示特殊召唤（特殊召唤的是发动的一方）。
   替罪羊（4 只羊衍生物）、迷途的羔羊（2 只）、动态密码（1 只）、竹头木屑（在对方场上 2 只）。
-  那一方的主要怪兽区要放得下 `n` 只、这回合要能特殊召唤这种衍生物（`Player.maySpecial`）才能发动；
+  那一方的主要怪兽区要放得下 `n` 只、要能特殊召唤这种衍生物（`State.maySpecial`）才能发动；
   结算时再看一次，不满足的话一只都不特殊召唤。衍生物离场时消失（`State.toGrave`、`State.toHand`），
   不能成为超量素材，不能变成里侧表示。会让局面「变大」（`Effect.safe`） -/
   | tokens (t : TokenSpec) (n : Nat) (opp : Bool := false)
@@ -1341,6 +1345,13 @@ structure MonsterSpec where
   /-- 「战斗阶段中对方不能发动陷阱卡」：这张卡表侧表示在场上的话，战斗阶段里它的控制者的对方不能发动陷阱卡
   （`State.trapLock`）。漆黑的战士 狼人、幻影之龙 -/
   foeNoTrapsInBattle : Bool := false
+  /-- 「双方不能特殊召唤（……以外的）怪兽」：这张卡表侧表示在场上的话（召唤之际的还不算），双方都不能特殊召唤
+  这个誓约禁止的怪兽（`Oath.forbids`，`State.spLocks`、`State.maySpecial`）。虚无魔人（`{ noSpecial := true }`）、
+  深渊之结界像（`spExcept := some { attrs := [.dark] }`）、曾被称为神的龟（攻击力 1800 以上的不能：
+  `spExcept := some { maxAtk := some 1799 }`） -/
+  spLock : Option Oath := none
+  /-- `spLock` 只限制这张卡的控制者的对方（「对方不能特殊召唤怪兽」）。虚无之统括者 -/
+  spLockFoe : Bool := false
   deriving Repr, DecidableEq
 
 /-- 留在场上的卡（永续、装备、场地魔法，永续陷阱）的持续效果。
@@ -1898,7 +1909,7 @@ def Monster.toCard (m : Monster) : Card := { name := m.name, kind := .monster m.
 def MonsterSpec.strip (m : MonsterSpec) : MonsterSpec :=
   { m with piercing := false, directAttack := false, doubleAttack := false, atkPer := none, boosts := [],
            battleProof := none, shields := [], noBattleDamage := false, doubleTribute := none,
-           inBattle := [], noTraps := false, foeNoTrapsInBattle := false }
+           inBattle := [], noTraps := false, foeNoTrapsInBattle := false, spLock := none, spLockFoe := false }
 
 /-- 这只怪兽的效果无效（禁忌的圣杯、废品同调士）：去掉持续效果（`MonsterSpec.strip`），记下原本的样子（`Monster.base`），
 发动的效果结算时不处理（`State.monNegated`）。
@@ -1927,7 +1938,7 @@ def Card.reset (c : Card) : Card := { c with proper := false }
 def TokenSpec.spec (t : TokenSpec) : MonsterSpec :=
   { level := t.level, atk := t.atk, dfn := t.dfn, race := t.race, attr := t.attr, normal := true }
 
-/-- 衍生物当作卡（特殊召唤的记录 `Player.specials`、`Player.maySpecial` 用） -/
+/-- 衍生物当作卡（特殊召唤的记录 `Player.specials`、`State.maySpecial` 用） -/
 def TokenSpec.card (t : TokenSpec) : Card := { name := t.name, kind := .monster t.spec }
 
 /-- 特殊召唤的一只衍生物：表侧守备表示，编号 `id`；`foreign` 为真时持有者是控制者的对手（竹头木屑）。
