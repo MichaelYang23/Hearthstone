@@ -597,6 +597,15 @@ theorem Monster.negate_pot_le (m : Monster) : m.negate.pot ≤ m.pot := by
   unfold Monster.pot
   omega
 
+/-- 这回合真的能攻击的次数不超过 `MonsterSpec.maxAttacks`（「连击」怪兽算 2 次） -/
+theorem Monster.maxAttacks_le (m : Monster) : m.maxAttacks ≤ m.spec.maxAttacks := by
+  unfold Monster.maxAttacks MonsterSpec.maxAttacks
+  split
+  · rename_i h
+    simp only [Bool.and_eq_true] at h
+    simp [h.1]
+  · omega
+
 theorem Monster.negateIf_pot_le (b : Bool) (m : Monster) : (m.negateIf b).pot ≤ m.pot := by
   cases b
   · exact Nat.le_refl _
@@ -902,6 +911,30 @@ theorem stCount_erase {l : List Card} {c : Card} (hc : l.contains c = true) :
 theorem State.modifyPlayer_core_eq (s : State) (side : Side) (f : Player → Player)
     (h : ∀ p, (f p).weight = p.weight) : (s.modifyPlayer side f).core = s.core := by
   cases side <;> simp [State.core, State.modifyPlayer, State.battleBudget, h]
+
+/-- 记下「连击」怪兽（`State.markCombo`）不改变预算：潜力不看 `Monster.comboed` -/
+theorem State.markCombo_core (s : State) : s.markCombo.core = s.core := by
+  unfold State.markCombo
+  split
+  · refine State.modifyPlayer_core_eq _ _ _ (fun p => ?_)
+    simp only [Player.weight]
+    rw [potential_map_eq]
+    intro m
+    repeat' split
+    all_goals rfl
+  · rfl
+
+theorem State.markCombo_eq (s : State) : ∃ ms, s.markCombo = { s with me := { s.me with monsters := ms } } := by
+  unfold State.markCombo
+  split
+  · exact ⟨_, rfl⟩
+  · exact ⟨s.me.monsters, rfl⟩
+
+theorem State.markCombo_chain (s : State) : s.markCombo.chain = s.chain := by
+  unfold State.markCombo
+  split
+  · rfl
+  · rfl
 
 /-- 「这张卡的效果」的例外只动誓约，预算不变 -/
 theorem State.lift_core (s : State) (l : Link) : (s.lift l).core = s.core := by
@@ -2044,12 +2077,12 @@ theorem State.ritual_core (s : State) (who : Side) (f : CardFilter) (e : Bool) (
 theorem State.faceDown_pot (m : Monster) :
     (if m.faceUp = true then
       ({ m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0, proofUsed := 0,
-                onceUsed := m.onceUsed && m.spec.keepsOnce } : Monster)
+                onceUsed := m.onceUsed && m.spec.keepsOnce, comboed := false } : Monster)
       else m).pot ≤ m.pot + 8 := by
   split
   · generalize hm' : ({ m with
         pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0, proofUsed := 0,
-        onceUsed := m.onceUsed && m.spec.keepsOnce } : Monster) = m'
+        onceUsed := m.onceUsed && m.spec.keepsOnce, comboed := false } : Monster) = m'
     have := m'.reserve_le
     have := m'.onceReserve_le
     have h : m'.pot = 4 + 5 * (m.spec.maxAttacks - m.attacks) + (if m.summoned || m.posChanged then 0 else 4) +
@@ -2068,8 +2101,8 @@ theorem State.turnSet_pot (m : Monster) : m.turnSet.pot ≤ m.pot + 0 := by
   split
   · rename_i h
     simp only [Bool.and_eq_true] at h
-    have hr : ({ m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0, proofUsed := 0 } :
-        Monster).reserve = m.reserve := by
+    have hr : ({ m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0,
+                        proofUsed := 0, comboed := false } : Monster).reserve = m.reserve := by
       have hc := h.2
       unfold MonsterSpec.canTurnSet at hc
       unfold Monster.reserve
@@ -2083,10 +2116,12 @@ theorem State.turnSet_pot (m : Monster) : m.turnSet.pot ≤ m.pot + 0 := by
         | summoned fl => cases fl <;> simp_all [TrigWhen.onFlip]
         | spSummoned n fl => cases fl <;> simp_all [TrigWhen.onFlip]
         | _ => simp_all [TrigWhen.onFlip]
-    have h : ({ m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0, proofUsed := 0 } :
-        Monster).pot = 4 + 5 * (m.spec.maxAttacks - m.attacks) + (if m.summoned || m.posChanged then 0 else 4) +
-          ({ m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0, proofUsed := 0 } :
-            Monster).reserve + m.onceReserve + 4 * m.xyzMats.length := rfl
+    have h : ({ m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0,
+                       proofUsed := 0, comboed := false } : Monster).pot =
+        4 + 5 * (m.spec.maxAttacks - m.attacks) + (if m.summoned || m.posChanged then 0 else 4) +
+          ({ m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0,
+                    proofUsed := 0, comboed := false } : Monster).reserve + m.onceReserve +
+          4 * m.xyzMats.length := rfl
     rw [h, hr]
     simp only [Monster.pot]
     omega
@@ -3089,8 +3124,10 @@ theorem State.resolveFrom_budget (ls : List Link) :
 
 /-- 关闭窗口：结算连锁，之后继续攻击或者处理诱发的效果 -/
 theorem State.closeWindow_budget (s : State) :
-    s.closeWindow.budget ≤ s.core + chainWeight s.chain :=
-  State.resolveFrom_budget s.chain s []
+    s.closeWindow.budget ≤ s.core + chainWeight s.chain := by
+  have := State.resolveFrom_budget s.chain s.markCombo []
+  rw [State.markCombo_core] at this
+  exact this
 
 /-- 选卡：选好的一环结算（至少 -1），然后接着结算连锁 -/
 theorem State.chooseStep_budget {s x : State} {neg neg' : List Nat} {t : Option Target}
@@ -3648,6 +3685,7 @@ theorem State.attack_budget {s x : State} {i : Nat} {t : Option Nat} (hw : s.win
       split at h
       · rename_i hok
         simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hok
+        have hma := Monster.maxAttacks_le a
         let s1 := s.modifyPlayer .mine fun p =>
           { p with monsters := updateAt (fun m => { m with attacks := m.attacks + 1 }) p.monsters i }
         have h1 : s1.core + 5 ≤ s.core := by

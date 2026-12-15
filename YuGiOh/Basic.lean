@@ -278,6 +278,9 @@
 * 「战斗破坏对方怪兽时，给与（回复）那只怪兽的数值」（`TrigEffect.foe`）在诱发时就按被破坏的怪兽算好。
   元素英雄 火焰翼侠、闪光火焰翼侠、异色眼龙的脚本以墓地的那只怪兽为对象，结算时重新算，对象离开了墓地就什么也不做；
   对手连锁把那只怪兽从墓地移走（特殊召唤、除外）的话 ygopro 不给与伤害，模型照样给与。
+* 「对方怪兽的攻击让这张卡被战斗破坏时」（`TrigCond.attacked`）只看这张卡的持有者是不是对方（模型里只有回合玩家攻击）。
+  ygopro 看的是诱发时攻击的怪兽现在的控制者：自己得到控制权的对方的怪兽攻击、同时被战斗破坏的话，它已经回到对方的墓地，
+  条件不成立（得到控制权的魔装战士 火鸟自己攻击、被破坏也是这样），模型里成立。
 -/
 
 namespace YuGiOh
@@ -1061,6 +1064,9 @@ inductive TrigCond where
   /-- 这次战斗的攻击对象（这张卡的对方的怪兽）表示形式在 `pos` 里、满足 `f`。一刀两断侍（里侧守备表示）、
   忍者头领 佐助（表侧守备表示）、燃烧拳击手 击后脑勺拳手（守备表示）、纳米破坏者（表侧表示的 3 星以下） -/
   | foe (pos : List Position) (f : MonsterFilter)
+  /-- 对方的怪兽攻击、这张卡被战斗破坏（ygopro 的 `Duel.GetAttacker():IsControler(1-tp)`）：模型里只有回合玩家攻击，
+  所以就是发动的一方（这张卡的持有者）不是回合玩家。魔装战士 火鸟、朱雀召唤士 -/
+  | attacked
   deriving Repr, DecidableEq
 
 /-- 怪兽的诱发效果 -/
@@ -1247,6 +1253,9 @@ inductive ProcCond where
   | oppAtLeast (n : Nat)
   /-- 这张卡是自己唯一的手卡。疾风之暗黑骑士 盖亚（可以不用解放作召唤） -/
   | handOnly
+  /-- 自己墓地有至少 `n` 种卡名不同的满足 `f` 的卡（ygopro 的 `GetClassCount(Card.GetCode)`）。
+  熔岩焚烧者、熔岩风神翼龙（3 种「熔岩」怪兽） -/
+  | grave (f : CardFilter) (n : Nat)
   deriving Repr, DecidableEq
 
 /-- 召唤规则的特殊召唤的代价（不是发动，不能被连锁） -/
@@ -1366,6 +1375,9 @@ structure MonsterSpec where
   directAttack : Bool := false
   /-- 每次战斗阶段可以攻击两次 -/
   doubleAttack : Bool := false
+  /-- 「自己的主要阶段 1 有 2 环以上的连锁发生过的场合，这回合的战斗阶段这张卡可以攻击 2 次」：这张卡表侧表示在
+  自己场上时 2 环以上的连锁开始结算的话记下（`Monster.comboed`，`State.markCombo`）。连击战士、连击大师 -/
+  combo : Bool := false
   /-- 「每有 1 张……，这张卡的攻击力上升」（`StatPer`；这张卡表侧表示时，`State.atkOf`）。破坏之剑士、机械王 -/
   atkPer : Option StatPer := none
   /-- 怪兽的持续效果：场上满足条件的怪兽攻击力上升·下降（`Boost`，`State.boost`）。总剑司令 加特姆士、超级流星 -/
@@ -1595,6 +1607,9 @@ structure Monster where
   /-- 这回合这只怪兽攻击、进入过伤害步骤（ygopro 的 `GetAttackedCount`：攻击被无效、攻击对象不在了这些没有进入伤害
   步骤的不算）。伤害步骤结束时记下（`State.endDamageStep`），战斗阶段结束时用（`MonsterSpec.defAtBattleEnd`） -/
   battled : Bool := false
+  /-- 这回合自己的主要阶段 1 里这只怪兽表侧表示在场上时，有 2 环以上的连锁发生过（`MonsterSpec.combo`，
+  `State.markCombo`；ygopro 的 `RegisterFlagEffect`，离场、变成里侧表示时消失） -/
+  comboed : Bool := false
   /-- 效果无效（`Monster.negate`）的怪兽原本的样子：这时 `spec` 是去掉了持续效果的（`MonsterSpec.strip`），
   离场时变回原本的卡（`Monster.toCard`）。`none` 是效果没有被无效 -/
   base : Option MonsterSpec := none
@@ -1987,7 +2002,11 @@ def strictlyIncreasing : List Nat → Bool
 def tributesFor (level : Nat) : Nat :=
   if level ≤ 4 then 0 else if level ≤ 6 then 1 else 2
 
-def MonsterSpec.maxAttacks (m : MonsterSpec) : Nat := if m.doubleAttack then 2 else 1
+/-- 每次战斗阶段最多能攻击几次。「连击」怪兽（`MonsterSpec.combo`）算 2 次：真的能攻击几次看 `Monster.maxAttacks` -/
+def MonsterSpec.maxAttacks (m : MonsterSpec) : Nat := if m.doubleAttack || m.combo then 2 else 1
+
+/-- 这只怪兽这回合能攻击几次：「连击」怪兽（`MonsterSpec.combo`）没有记下 2 环以上的连锁（`Monster.comboed`）的话只有 1 次 -/
+def Monster.maxAttacks (m : Monster) : Nat := if m.spec.combo && !m.comboed then 1 else m.spec.maxAttacks
 
 /-- 现在的攻击力 -/
 def Monster.atk (m : Monster) : Nat := m.spec.atk + m.atkBonus
@@ -2003,15 +2022,15 @@ def Monster.orig (m : Monster) : MonsterSpec := m.base.getD m.spec
 def Monster.toCard (m : Monster) : Card := { name := m.name, kind := .monster m.orig, series := m.series, proper := true }
 
 /-- 去掉持续效果的样子（效果被无效的怪兽在场上时）：等级、攻击力、守备力、种族、属性、卡的种类（通常怪兽、调整、
-额外卡组的怪兽、灵摆刻度）这些不是效果的留着；贯穿、直接攻击、攻击两次、攻击力上升的效果、怪兽的持续效果、
+额外卡组的怪兽、灵摆刻度）这些不是效果的留着；贯穿、直接攻击、攻击两次（连击）、攻击力上升的效果、怪兽的持续效果、
 不会被战斗破坏、可以作为 2 只的数量解放、「只在伤害步骤内」的攻击力变化、封锁陷阱卡的效果（人造人-念力震慑者、
 漆黑的战士 狼人、鹰眼）、攻击之后变成守备表示的效果（长枪龙、哥布林突击部队）都没有了。
 发动的效果（起动效果、诱发即时效果、诱发效果）留着：ygopro 里效果无效的怪兽照样能发动
 （`effect::is_activateable` 不看 `STATUS_DISABLED`），只是不处理效果（`Link.negated`、`State.monNegated`）；
 「这张卡不能特殊召唤」、仪式怪兽、召唤规则的特殊召唤、可以不用解放作召唤、手坑这些只在场上以外用的也留着 -/
 def MonsterSpec.strip (m : MonsterSpec) : MonsterSpec :=
-  { m with piercing := false, directAttack := false, doubleAttack := false, atkPer := none, boosts := [],
-           battleProof := none, shields := [], noBattleDamage := false, doubleTribute := none,
+  { m with piercing := false, directAttack := false, doubleAttack := false, combo := false, atkPer := none,
+           boosts := [], battleProof := none, shields := [], noBattleDamage := false, doubleTribute := none,
            inBattle := [], noTraps := false, foeNoTrapsInBattle := false, spLock := none, spLockFoe := false,
            sumNoTraps := false, defAfterAttack := false, defAtBattleEnd := false }
 

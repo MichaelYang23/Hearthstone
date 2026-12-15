@@ -10,10 +10,10 @@ import YuGiOh.Basic
 
 * 通常怪兽（灵摆怪兽只收录没有灵摆效果的）：691 张；
 * 没有效果的仪式怪兽（`MonsterSpec.ritual`；效果文本只是「可以用……仪式召唤」这样的提示）：15 张；
-* 效果只有贯穿、直接攻击、两次攻击、按张数上升或下降攻击力（`StatPer`，破坏之剑士、机械王、姆卡姆卡、秒杀之暗杀者）、给场上的怪兽加减攻击力（`Boost`，总剑司令 加特姆士、超级流星）、不会被战斗破坏（`BattleProof`，翻弄敌人的精灵剑士、旋翼机人；`Shield`，亚马逊女王）、这张卡进行的战斗中不受战斗伤害（重型战士）、召唤规则的特殊召唤（`Proc`，电子龙、诡术师）、可以作为 2 只的数量解放（帝王海马）、可以不用解放作召唤（电子鲨）这几种能力的效果怪兽：145 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
+* 效果只有贯穿、直接攻击、两次攻击（连击战士：主要阶段 1 有 2 环以上的连锁时）、按张数上升或下降攻击力（`StatPer`，破坏之剑士、机械王、姆卡姆卡、秒杀之暗杀者）、给场上的怪兽加减攻击力（`Boost`，总剑司令 加特姆士、超级流星）、不会被战斗破坏（`BattleProof`，翻弄敌人的精灵剑士、旋翼机人；`Shield`，亚马逊女王）、这张卡进行的战斗中不受战斗伤害（重型战士）、召唤规则的特殊召唤（`Proc`，电子龙、诡术师、熔岩焚烧者）、可以作为 2 只的数量解放（帝王海马）、可以不用解放作召唤（电子鲨）这几种能力的效果怪兽：149 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
 * 手坑（效果是从手卡丢弃发动的一个诱发即时效果）：3 张；
 * 效果是一个从手卡发动的起动效果（把这张卡从手卡丢弃或者送去墓地，在自己的主要阶段发动；`Trigger.main`）的效果怪兽：9 张（守墓的司令官、电虫……）；
-* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：198 张（反转效果、召唤成功时、反转召唤成功时、被战斗破坏时、从场上送去墓地时、战斗破坏对方怪兽时、被丢弃去墓地时、伤害步骤开始时）；
+* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：200 张（反转效果、召唤成功时、反转召唤成功时、被战斗破坏时、从场上送去墓地时、战斗破坏对方怪兽时、被丢弃去墓地时、伤害步骤开始时）；
 * 效果是一个起动效果（`IgnAbility`）的效果怪兽：37 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……；「1 回合 1 次：可以把这张卡变成里侧守备表示」的还可以再有一个反转召唤成功时的诱发效果，两边都算）；
 * 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：8 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
 * 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：93 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
@@ -3141,6 +3141,14 @@ When this card is Summoned: You can send 1 DARK monster from your Deck to the GY
 def armageddonKnight : Card :=
   { name := "终末之骑士", kind := .monster { level := 4, atk := 1400, dfn := 1200, race := .warrior, attr := .dark, trigger := some { when := (.spSummoned true true), effect := .dump { attrs := [.dark] }, optional := true, canMiss := true } }, series := ["Attribute Knight"] }
 
+/-- 魔装战士 火鸟（Arnis, the Empowered Warrior）· 炎属性 · 战士族 · 4 星 · 攻 1700 / 守 1200 · 效果怪兽 · 密码 29687169 · 诱发效果（被对方攻击的怪兽战斗破坏送去墓地时）
+
+①：这张卡被对方怪兽的攻击破坏送去墓地时才能发动。从卡组把1只攻击力1500以下的魔法师族怪兽攻击表示特殊召唤。
+
+When this card you control is destroyed by battle with an opponent's attacking monster and sent to your Graveyard: You can Special Summon 1 Spellcaster-Type monster with 1500 or less ATK from your Deck in Attack Position. -/
+def arnisTheEmpoweredWarrior : Card :=
+  { name := "魔装战士 火鸟", kind := .monster { level := 4, atk := 1700, dfn := 1200, race := .warrior, attr := .fire, trigger := some { when := .battleDestroyed, effect := .summonCard .deck { races := [.spellcaster], maxAtk := some 1500 } (some .attack), optional := true, canMiss := true, cond := .attacked } }, series := ["Empower", "Empowered Warrior"] }
+
 /-- 武器召唤师（Arsenal Summoner）· 风属性 · 魔法师族 · 4 星 · 攻 1600 / 守 1600 · 效果怪兽 · 密码 85489096 · 诱发效果（反转）
 
 ①：这张卡反转的场合发动。从卡组把1张「守护者」卡加入手卡。
@@ -4244,6 +4252,14 @@ When this card is Normal or Special Summoned: You can add 1 "Yellow Gadget" from
 def redGadget : Card :=
   { name := "红色零件", kind := .monster { level := 4, atk := 1300, dfn := 1500, race := .machine, attr := .earth, trigger := some { when := (.spSummoned true false), effect := .search { name := some "黄色零件" } false, optional := true, canMiss := true } }, series := ["Gadget"] }
 
+/-- 朱雀召唤士（Red Sparrow Summoner）· 炎属性 · 魔法师族 · 4 星 · 攻 1600 / 守 1300 · 效果怪兽 · 密码 81354330 · 诱发效果（被对方攻击的怪兽战斗破坏送去墓地时）
+
+①：这张卡被对方怪兽的攻击破坏送去墓地时才能发动。从卡组把1只攻击力1500以下的战士族怪兽攻击表示特殊召唤。
+
+When this card you control is destroyed by battle with an opponent's attacking monster and sent to your Graveyard: You can Special Summon 1 Warrior-Type monster with 1500 or less ATK from your Deck in Attack Position. -/
+def redSparrowSummoner : Card :=
+  { name := "朱雀召唤士", kind := .monster { level := 4, atk := 1600, dfn := 1300, race := .spellcaster, attr := .fire, trigger := some { when := .battleDestroyed, effect := .summonCard .deck { races := [.warrior], maxAtk := some 1500 } (some .attack), optional := true, canMiss := true, cond := .attacked } }, series := ["Summoner"] }
+
 /-- 复仇的女战士 罗丝（Rose, Warrior of Revenge）· 炎属性 · 战士族 · 4 星 · 攻 1600 / 守 600 · 调整 · 效果怪兽 · 密码 1557341 · 诱发效果（给与对方战斗伤害时）
 
 ①：这张卡给与对方战斗伤害的场合发动。给与对方300伤害。
@@ -4986,6 +5002,22 @@ If you control a face-up "Chronomaly" monster, you can Special Summon this card 
 def chronomalyMoai : Card :=
   { name := "先史遗产 摩艾石像", kind := .monster { level := 5, atk := 1800, dfn := 1600, race := .rock, attr := .earth, proc := some { cond := .control { series := some "Chronomaly" } 1 false, pos := some .defense } }, series := ["Chronomaly"] }
 
+/-- 连击战士（Combo Fighter）· 风属性 · 战士族 · 4 星 · 攻 1600 / 守 800 · 效果怪兽 · 密码 8806072 · 自己的主要阶段 1 有 2 环以上的连锁发生过的场合，这回合可以攻击 2 次
+
+这张卡在场上表侧表示存在时自己回合的主要阶段一有连锁发生的场合，只在这个回合这张卡可以在同1次战斗阶段作2次攻击。
+
+If a Chain (of 2 or more Links) occurred in your Main Phase 1, this card can attack twice during the Battle Phase this turn. -/
+def comboFighter : Card :=
+  { name := "连击战士", kind := .monster { level := 4, atk := 1600, dfn := 800, race := .warrior, attr := .wind, combo := true } }
+
+/-- 连击大师（Combo Master）· 风属性 · 战士族 · 5 星 · 攻 2200 / 守 1500 · 效果怪兽 · 密码 44800181 · 自己的主要阶段 1 有 2 环以上的连锁发生过的场合，这回合可以攻击 2 次
+
+这张卡在场上表侧表示存在时自己回合的主要阶段一有连锁发生的场合，只在这个回合这张卡可以在同1次战斗阶段作2次攻击。
+
+If a Chain (of 2 or more Links) occurred in your Main Phase 1, this card can attack twice during the Battle Phase this turn. -/
+def comboMaster : Card :=
+  { name := "连击大师", kind := .monster { level := 5, atk := 2200, dfn := 1500, race := .warrior, attr := .wind, combo := true } }
+
 /-- 总剑司令 加特姆士（Commander Gottoms, Swordmaster）· 地属性 · 兽战士族 · 6 星 · 攻 2100 / 守 1600 · 效果怪兽 · 密码 53388413 · 自己场上表侧表示的 `{ series := some "Saber", side := some .mine }` 怪兽攻击力上升 400
 
 只要这张卡在场上表侧表示存在，自己场上表侧表示存在的名字带有「剑士」的怪兽的攻击力上升400。
@@ -5361,6 +5393,22 @@ def lancerLindwurm : Card :=
 Gains 500 ATK for each "Swamp Battleguard" you control. -/
 def lavaBattleguard : Card :=
   { name := "野蛮人1号", kind := .monster { level := 5, atk := 1550, dfn := 1800, race := .warrior, attr := .earth, atkPer := some { f := { name := some "野蛮人2号" }, n := 500, myField := true } }, series := ["Battleguard", "Recolored counterpart"] }
+
+/-- 熔岩焚烧者（Laval Burner）· 炎属性 · 炎族 · 5 星 · 攻 2100 / 守 1000 · 效果怪兽 · 密码 88958576 · 召唤规则的特殊召唤（自己墓地有 3 种以上卡名不同的 `{ series := some "Laval" }` 怪兽）
+
+自己墓地有名字带有「熔岩」的怪兽3种类以上存在的场合，这张卡可以从手卡特殊召唤。
+
+If you have 3 or more "Laval" monsters with different names in your Graveyard, you can Special Summon this card (from your hand). -/
+def lavalBurner : Card :=
+  { name := "熔岩焚烧者", kind := .monster { level := 5, atk := 2100, dfn := 1000, race := .pyro, attr := .fire, proc := some { cond := .grave { series := some "Laval" } 3 } }, series := ["Laval"] }
+
+/-- 熔岩风神翼龙（Laval Coatl）· 炎属性 · 炎族 · 2 星 · 攻 1300 / 守 700 · 调整 · 效果怪兽 · 密码 45439263 · 召唤规则的特殊召唤（自己墓地有 3 种以上卡名不同的 `{ series := some "Laval" }` 怪兽）
+
+自己墓地有名字带有「熔岩」的怪兽3种类以上存在的场合，这张卡可以从手卡特殊召唤。
+
+If you have 3 or more "Laval" monsters with different names in your Graveyard, you can Special Summon this card (from your hand). -/
+def lavalCoatl : Card :=
+  { name := "熔岩风神翼龙", kind := .monster { level := 2, atk := 1300, dfn := 700, race := .pyro, attr := .fire, proc := some { cond := .grave { series := some "Laval" } 3 }, tuner := true }, series := ["Laval"] }
 
 /-- 百足虫（Leghul）· 地属性 · 昆虫族 · 1 星 · 攻 300 / 守 350 · 效果怪兽 · 密码 12472242 · 直接攻击
 
@@ -9942,6 +9990,7 @@ def monsters : List Card := [
   c4StarredLadybugOfDoom,
   achachaArcher,
   armageddonKnight,
+  arnisTheEmpoweredWarrior,
   arsenalSummoner,
   assaultDog,
   babyRaccoonTantan,
@@ -10079,6 +10128,7 @@ def monsters : List Card := [
   ragingEarth,
   raiMei,
   redGadget,
+  redSparrowSummoner,
   roseWarriorOfRevenge,
   royalKnight,
   ryuKishinClown,
@@ -10170,6 +10220,8 @@ def monsters : List Card := [
   caligoClawCrow,
   chronomalyMayanMachine,
   chronomalyMoai,
+  comboFighter,
+  comboMaster,
   commanderGottomsSwordmaster,
   comradeSwordsmanOfLandstar,
   creepingDoomManta,
@@ -10217,6 +10269,8 @@ def monsters : List Card := [
   lancerDragonute,
   lancerLindwurm,
   lavaBattleguard,
+  lavalBurner,
+  lavalCoatl,
   leghul,
   leotaur,
   lightEffigy,

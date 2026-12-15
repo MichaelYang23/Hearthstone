@@ -417,6 +417,13 @@ import YuGiOh.TurnBound
   `Monster.fires_negated_nil`），排进待处理的队列（`State.negateSummon_pending`、`State.negateSummon_fires`）；
   除外、回到手卡的不诱发（`State.negateSummon_pending_of_ne`）。在墓地里发动，不记着怪兽（`Monster.fires_mon`、
   `Monster.fires_field_mon` 也不算它）。
+* **被对方怪兽的攻击破坏时**（魔装战士 火鸟、朱雀召唤士）：条件是发动的一方不是回合玩家（`State.trigCond_attacked`）。
+  **墓地里卡名不同的怪兽**（熔岩焚烧者、熔岩风神翼龙）：同名的卡只算 1 种（`State.procCond_grave`）。
+* **连击**（连击战士、连击大师）：自己的主要阶段 1 里 2 环以上的连锁开始结算时，自己场上表侧表示的「连击」怪兽记下
+  （`State.markCombo_eq_map`；别的时候什么也不记：`State.markCombo_of_not`），这回合可以攻击 2 次，没有记下的话
+  只能攻击 1 次（`Monster.maxAttacks_combo`、`State.attack_lt`、`State.attack_combo_once`；别的怪兽不变：
+  `Monster.maxAttacks_not_combo`）。效果无效的话只能攻击 1 次（`Monster.negate_maxAttacks`），变成里侧表示的话
+  记下的连锁消失（`Monster.turnSet_comboed`）。
 -/
 
 namespace YuGiOh
@@ -453,6 +460,14 @@ theorem fits_of_sublist {ms ns : List Monster} (h : (ns.map Monster.zone).Sublis
 theorem Player.Fits.mono {p q : Player} (h : (q.monsters.map Monster.zone).Sublist (p.monsters.map Monster.zone))
     (hp : p.Fits) : q.Fits :=
   fits_of_sublist h hp
+
+/-- 不改变格子的修改（`List.map`）保持 `Player.Fits` -/
+theorem Player.Fits.map {p q : Player} (g : Monster → Monster) (hg : ∀ m, (g m).zone = m.zone)
+    (hq : q.monsters = p.monsters.map g) (h : p.Fits) : q.Fits := by
+  refine Player.Fits.mono ?_ h
+  rw [hq]
+  simp only [List.map_map, Function.comp_def, hg]
+  exact List.Sublist.refl _
 
 theorem mainCount_append (ms : List Monster) (m : Monster) :
     mainCount (ms ++ [m]) = mainCount ms + (if m.zone.isEmz then 0 else 1) := by
@@ -1436,7 +1451,15 @@ theorem State.resolveFrom_keeps (ls : List Link) :
     · exact State.Keeps.trans (s := s) (t := { s with chain := l :: ls }) (State.Keeps.of_eq rfl rfl rfl rfl)
         ((State.resolveLink_frame { s with chain := l :: ls } neg ls.length l).toKeeps.trans (ih _ _))
 
-theorem State.closeWindow_keeps (s : State) : s.Keeps s.closeWindow := State.resolveFrom_keeps _ _ _
+/-- 记下「连击」怪兽（`State.markCombo`）只动自己的怪兽的记号：格子不变 -/
+theorem State.markCombo_keeps (s : State) : s.Keeps s.markCombo := by
+  unfold State.markCombo
+  split
+  · exact ⟨rfl, Or.inl rfl, rfl, id, fun h => Player.Fits.map _ (fun m => by (repeat' split) <;> rfl) rfl h, id⟩
+  · exact State.Keeps.of_eq rfl rfl rfl rfl
+
+theorem State.closeWindow_keeps (s : State) : s.Keeps s.closeWindow :=
+  (State.markCombo_keeps s).trans (State.resolveFrom_keeps _ _ _)
 
 theorem State.chooseStep_keeps {s x : State} {neg : List Nat} {t : Option Target}
     (h : s.chooseStep neg t = some x) : s.Keeps x := by
@@ -2645,7 +2668,12 @@ theorem State.pass_WF {s x : State} (hs : s.WF) (h : s.pass = some x) : x.WF := 
       exact ⟨fun h' => by simp [hw] at h', hs.chain, hs.trigSpeed, hs.pend, fun _ => by simp [hw]⟩
     · simp only [Option.some.injEq] at h
       subst h
-      exact State.resolveFrom_WF hs (List.suffix_refl _) (by simp [hw])
+      obtain ⟨ms, hp⟩ := s.markCombo_eq
+      show (s.markCombo.resolveFrom [] s.chain).WF
+      rw [hp]
+      exact State.resolveFrom_WF (s := { s with me := { s.me with monsters := ms } })
+        ⟨hs.idle, hs.chain, hs.trigSpeed, hs.pend, hs.paused⟩
+        (List.suffix_refl _) (by simp [hw])
 
 /-- 速度 1 的卡（通常魔法、从手卡发动的起动效果）只能在开放状态下发动 -/
 theorem CardKind.speed_one {s : State} {who : Side} {fromHand : Bool} {k : CardKind}
@@ -10740,5 +10768,91 @@ theorem State.fight_destroys_foe (s : State) (b : Attack) (a d : Monster) (hpos 
     (hp : p ∈ a.fires .mine (.destroysByBattle d.goesToGrave)) : p.withFoe d ∈ (s.fight b a d).pending := by
   rw [State.fight_destroys s b a d hpos hlt hk ha hw, mem_segoc]
   exact List.mem_append_right _ (List.mem_map_of_mem hp)
+
+/-! ## 被对方的攻击破坏时、墓地里卡名不同的怪兽、连击 -/
+
+/-- **「对方怪兽的攻击让这张卡被战斗破坏时」**（魔装战士 火鸟、朱雀召唤士）：模型里只有回合玩家（自己）攻击，
+所以条件就是发动的一方是对方（这张卡的持有者不是回合玩家）；自己的怪兽攻击、被反击破坏的话不成立 -/
+theorem State.trigCond_attacked (s : State) (who : Side) : s.trigCond who .attacked = true ↔ who = .opp := by
+  cases who <;> simp [State.trigCond]
+
+/-- **「自己墓地有 `n` 种以上卡名不同的……」**（熔岩焚烧者、熔岩风神翼龙）：数的是自己墓地里满足条件的卡的卡名有几种，
+同名的卡只算 1 种 -/
+theorem State.procCond_grave (s : State) (f : CardFilter) (n : Nat) :
+    s.procCond (.grave f n) = true ↔ n ≤ ((s.me.grave.filter f.matches).map (·.name)).eraseDups.length := by
+  simp [State.procCond]
+
+/-- **「连击」怪兽这回合能攻击几次**（连击战士、连击大师）：记下了 2 环以上的连锁的话 2 次，没有的话 1 次 -/
+theorem Monster.maxAttacks_combo (m : Monster) (hc : m.spec.combo = true) :
+    m.maxAttacks = if m.comboed then 2 else 1 := by
+  cases h : m.comboed <;> simp [Monster.maxAttacks, MonsterSpec.maxAttacks, hc, h]
+
+/-- 不是「连击」怪兽的话和以前一样：攻击两次的怪兽 2 次，别的 1 次 -/
+theorem Monster.maxAttacks_not_combo (m : Monster) (hc : m.spec.combo = false) :
+    m.maxAttacks = m.spec.maxAttacks := by
+  simp [Monster.maxAttacks, hc]
+
+/-- **效果无效的话只能攻击 1 次**：「连击」怪兽记下了连锁也一样（ygopro 里 `EFFECT_EXTRA_ATTACK` 被无效） -/
+theorem Monster.negate_maxAttacks (m : Monster) : m.negate.maxAttacks = 1 := by
+  simp [Monster.negate, Monster.maxAttacks, MonsterSpec.maxAttacks, MonsterSpec.strip]
+
+/-- 变成里侧表示的话记下的连锁消失（ygopro 的 `RESET_TURN_SET`） -/
+theorem Monster.turnSet_comboed (m : Monster) (hf : m.faceUp = true) (hc : m.spec.canTurnSet = true) :
+    m.turnSet.comboed = false := by
+  simp [Monster.turnSet, hf, hc]
+
+/-- 不是自己的主要阶段 1，或者连锁不到 2 环的话什么也不记 -/
+theorem State.markCombo_of_not (s : State) (h : s.phase ≠ .main1 ∨ s.chain.length < 2) : s.markCombo = s := by
+  unfold State.markCombo
+  rcases h with h | h
+  · simp [h]
+  · simp [show ¬ 2 ≤ s.chain.length by omega]
+
+/-- **2 环以上的连锁开始结算时记下「连击」怪兽**：自己的主要阶段 1、不在召唤之际的窗口里的话，自己场上表侧表示的
+「连击」怪兽都记下，别的怪兽、对方的场上不变 -/
+theorem State.markCombo_eq_map (s : State) (hp : s.phase = .main1) (hc : 2 ≤ s.chain.length)
+    (hw : ∀ ids k l f, s.window ≠ some (.summoning ids k l f)) :
+    s.markCombo.me.monsters = s.me.monsters.map (fun m =>
+      if m.spec.combo && m.faceUp then { m with comboed := true } else m) ∧ s.markCombo.opp = s.opp := by
+  unfold State.markCombo
+  simp only [hp, hc, beq_self_eq_true, decide_true, Bool.and_self, ↓reduceIte]
+  refine ⟨?_, rfl⟩
+  show List.map _ s.me.monsters = _
+  apply List.map_congr_left
+  intro m _
+  rcases hwin : s.window with _ | e
+  · by_cases h : (m.spec.combo && m.faceUp) = true <;> simp [h]
+  · cases e
+    case summoning ids k l f => exact absurd hwin (hw ids k l f)
+    all_goals by_cases h : (m.spec.combo && m.faceUp) = true <;> simp [h]
+
+/-- 宣言攻击的怪兽这回合的攻击次数还没用完（`Monster.maxAttacks`） -/
+theorem State.attack_lt {s x : State} {i : Nat} {t : Option Nat} (h : s.attack i t = some x) :
+    ∃ a, s.me.monsters[i]? = some a ∧ a.attacks < a.maxAttacks := by
+  unfold State.attack at h
+  split at h
+  · split at h
+    · rename_i a ha
+      split at h
+      · rename_i hok
+        simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq, Bool.not_eq_true'] at hok
+        exact ⟨a, ha, hok.1.2⟩
+      · contradiction
+    · contradiction
+  · contradiction
+
+/-- **没有记下 2 环以上的连锁的「连击」怪兽只能攻击 1 次** -/
+theorem State.attack_combo_once (s : State) (i : Nat) (t : Option Nat) (a : Monster)
+    (ha : s.me.monsters[i]? = some a) (hc : a.spec.combo = true) (hm : a.comboed = false) (h1 : 1 ≤ a.attacks) :
+    s.attack i t = none := by
+  cases h : s.attack i t with
+  | none => rfl
+  | some x =>
+    obtain ⟨b, hb, hlt⟩ := State.attack_lt h
+    rw [ha] at hb
+    cases hb
+    rw [Monster.maxAttacks_combo a hc, hm] at hlt
+    simp at hlt
+    omega
 
 end YuGiOh

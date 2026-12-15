@@ -181,7 +181,8 @@ def IgnEffect.selfRef (e : IgnEffect) (id : Nat) (r : Option Ref) : Option Ref :
 都不变，所以这回合没有召唤、没有改变过表示形式、没有攻击的话还能反转召唤 -/
 def Monster.turnSet (m : Monster) : Monster :=
   if m.faceUp && m.spec.canTurnSet then
-    { m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0, proofUsed := 0 }
+    { m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0, proofUsed := 0,
+             comboed := false }
   else m
 
 /-- 收录的诱发效果：结算时会让局面「变大」的（从墓地特殊召唤，`TrigEffect.safe` 不成立）只收录
@@ -1129,7 +1130,7 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
     let f := fun (m : Monster) =>
       if m.faceUp then
         { m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0, proofUsed := 0,
-                 onceUsed := m.onceUsed && m.spec.keepsOnce }
+                 onceUsed := m.onceUsed && m.spec.keepsOnce, comboed := false }
       else m
     let s := (s.updateFirst .mine id f).updateFirst .opp id f
     let eq := fun (c : SetCard) => c.card.kind.isEquip && c.attachedTo [id]
@@ -1926,6 +1927,7 @@ def State.trigCond (s : State) (who : Side) : TrigCond → Bool
     match s.foe who with
     | some d => pos.contains d.pos && f.matches who who.other d
     | none => false
+  | .attacked => who == .opp
 
 /-- 进入伤害计算前的窗口 -/
 def State.toDamageCalc (s : State) (b : Attack) : State :=
@@ -2016,8 +2018,22 @@ def State.resolveFrom (s : State) (neg : List Nat) : List Link → State
       let r := { s with chain := l :: ls }.resolveLink neg ls.length l
       r.1.resolveFrom r.2 ls
 
-/-- 双方都放弃了：结算连锁（中途可能停下来选卡），关闭窗口，然后 `afterChain` -/
-def State.closeWindow (s : State) : State := s.resolveFrom [] s.chain
+/-- 2 环以上的连锁开始结算：自己的主要阶段 1 的话，自己场上表侧表示的「连击」怪兽（`MonsterSpec.combo`）
+记下（`Monster.comboed`），这回合可以攻击 2 次。ygopro 里是第 2 环以后的每一环加入连锁时记下（`EVENT_CHAINING`）；
+连锁加入的过程中场上表侧表示的怪兽不会多出来，作为代价离场的怪兽也不会再攻击，所以开始结算时记下也一样。
+召唤之际的窗口里正在召唤的怪兽（`Event.summoning`）还没有召唤成功，效果还没有适用，不记 -/
+def State.markCombo (s : State) : State :=
+  if s.phase == .main1 && 2 ≤ s.chain.length then
+    let skip : List Nat := match s.window with
+      | some (.summoning ids ..) => ids
+      | _ => []
+    s.modifyPlayer .mine fun p => { p with monsters := p.monsters.map fun m =>
+      if m.spec.combo && m.faceUp && !skip.contains m.id then { m with comboed := true } else m }
+  else s
+
+/-- 双方都放弃了：结算连锁（中途可能停下来选卡），关闭窗口，然后 `afterChain`。
+2 环以上的连锁的话先记下「连击」怪兽（`State.markCombo`） -/
+def State.closeWindow (s : State) : State := s.markCombo.resolveFrom [] s.chain
 
 /-- 结算到要选卡的一环 `l` 时选 `t`：返回带着选好的卡的一环。有可以选的卡的话必须选一张合法的卡；
 没有的话（连锁不会停在这样的一环上）只能不选（`t = none`），照常结算 -/
@@ -2669,6 +2685,7 @@ def State.procCond (s : State) : ProcCond → Bool
   | .oppAtk n => s.opp.monsters.any fun m => m.faceUp && decide (n ≤ s.atkOf .opp m)
   | .oppAtLeast n => decide (n ≤ s.opp.monsters.length)
   | .handOnly => s.me.hand.length == 1
+  | .grave f n => decide (n ≤ ((s.me.grave.filter f.matches).map (·.name)).eraseDups.length)
 
 /-- 「……的场合，这张卡可以不用解放作召唤」（`MonsterSpec.freeSummon`）现在可以吗：条件（`State.procCond`）成立，
 主要怪兽区有空位。ygopro 的 `EFFECT_SUMMON_PROC` 的条件是 `minc==0 and c:IsLevelAbove(5) and
@@ -2979,7 +2996,7 @@ def State.attack (s : State) (i : Nat) (t : Option Nat) : Option State :=
   if s.phase == .battle && !s.me.cannotAttack then
     match s.me.monsters[i]? with
     | some a =>
-      if a.pos == .attack && a.attacks < a.spec.maxAttacks && !s.attackBlocked .mine a then
+      if a.pos == .attack && a.attacks < a.maxAttacks && !s.attackBlocked .mine a then
         let target : Option (Option Nat) :=
           match t with
           | none => if s.opp.monsters.isEmpty || a.spec.directAttack then some none else none

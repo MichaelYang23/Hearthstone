@@ -1126,8 +1126,20 @@ theorem State.ZonesOk.resolveFrom (ls : List Link) :
     · exact State.ZonesOk.players h rfl rfl
     · exact ih _ (State.ZonesOk.resolveLink neg ls.length l (State.ZonesOk.players h rfl rfl))
 
+/-- 记下「连击」怪兽（`State.markCombo`）：怪兽的编号不变 -/
+theorem State.ZonesOk.markCombo {s : State} (h : s.ZonesOk) : s.markCombo.ZonesOk := by
+  unfold State.markCombo
+  split
+  · refine h.mono (fun side' => ?_) (fun i ⟨side', m, hm, hid⟩ => ?_)
+    · cases side' <;> exact List.Sublist.refl _
+    · cases side'
+      · refine ⟨.mine, _, List.mem_map_of_mem hm, ?_⟩
+        (repeat' split) <;> exact hid
+      · exact ⟨.opp, m, hm, hid⟩
+  · exact h
+
 theorem State.ZonesOk.closeWindow {s : State} (h : s.ZonesOk) : s.closeWindow.ZonesOk :=
-  State.ZonesOk.resolveFrom s.chain [] h
+  State.ZonesOk.resolveFrom s.chain [] h.markCombo
 
 theorem State.ZonesOk.chooseStep {s x : State} {neg : List Nat} {t : Option Target} (h : s.ZonesOk)
     (hx : s.chooseStep neg t = some x) : x.ZonesOk := by

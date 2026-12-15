@@ -9900,4 +9900,154 @@ theorem puzzle246_rules :
       (fun s => (s.me.lp, s.opp.lp)) = some (8200, 8000) := by
   decide
 
+/-! # 第七十五部分：被对方的攻击破坏时、墓地里卡名不同的「熔岩」怪兽、连击
+
+魔装战士 火鸟、朱雀召唤士只在被对方怪兽的攻击破坏时诱发（`TrigCond.attacked`）：模型里只有回合玩家攻击，所以是对手的
+这两张卡被自己的怪兽攻击破坏时，对手从卡组特殊召唤 1 只攻击力 1500 以下的魔法师族（战士族）怪兽挡在前面；自己的被反击破坏、
+被卡的效果破坏都不诱发。熔岩焚烧者、熔岩风神翼龙在自己墓地有 3 种以上卡名不同的「熔岩」怪兽时能从手卡特殊召唤
+（`ProcCond.grave`）。连击战士、连击大师在自己的主要阶段 1 有 2 环以上的连锁发生过的话这回合可以攻击 2 次
+（`MonsterSpec.combo`，连锁开始结算时记下：`State.markCombo`）。 -/
+
+/-! ## 残局 247：魔装战士 火鸟
+
+自己场上有黑魔术师（攻 2500）和双生精灵（攻 1900），手卡是地割。对手场上有魔装战士 火鸟（攻 1700）和双生精灵（攻 1900），
+卡组里有圣精灵（魔法师族，攻 800）。对手 2500 点生命值。
+
+战斗破坏火鸟的话对手叫出圣精灵挡住直接攻击：黑魔术师破坏火鸟 800，双生精灵破坏圣精灵 1100，一共 1900。用地割破坏
+攻击力最低的火鸟（被卡的效果破坏不诱发），黑魔术师破坏双生精灵 600，双生精灵直接攻击 1900，正好 2500。 -/
+
+def puzzle247 (lp : Nat) : State :=
+  State.setup { monsters := [darkMagician.toMonster, geminiElf.toMonster], hand := [fissure] }
+    { lp, monsters := [arnisTheEmpoweredWarrior.toMonster, geminiElf.toMonster], deck := [mysticalElf] }
+
+/-- 地割破坏火鸟，黑魔术师攻击双生精灵，双生精灵直接攻击 -/
+theorem puzzle247_line :
+    (puzzle247 2500).isLethal [.activate 0 none, .pass, .pass, .toBattle, .pass, .pass, .attack 0 (some 0), .pass,
+      .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle247_wins : (puzzle247 2500).Wins := by decide +kernel
+
+theorem puzzle247_lp2501 : ¬ (puzzle247 2501).Wins := by decide +kernel
+
+/-- 黑魔术师战斗破坏火鸟：对手从卡组攻击表示特殊召唤圣精灵。地割破坏的火鸟什么也不诱发。自己的火鸟攻击双生精灵、
+被反击破坏：诱发了也不能发动（条件不成立），只能放弃。对手的朱雀召唤士特殊召唤的是战士族（精灵剑士），不能选圣精灵 -/
+theorem puzzle247_rules :
+    ((puzzle247 8000).run [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass,
+      .trigger 0 none, .pass, .pass, .choose (some (.deck 0 false))]).map
+      (fun s => (s.opp.monsters.map (fun m => (m.name, m.pos)), s.opp.lp)) =
+      some ([("双生精灵", .attack), ("圣精灵", .attack)], 7200) ∧
+    ((puzzle247 8000).run [.activate 0 none, .pass, .pass]).map
+      (fun s => (s.pending.length, s.opp.grave.map (·.name))) =
+      some (0, ["魔装战士 火鸟"]) ∧
+    ((State.setup { monsters := [arnisTheEmpoweredWarrior.toMonster] } { monsters := [geminiElf.toMonster] }).run
+      [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass]).map
+      (fun s => ((s.step (.trigger 0 none)).isSome, (s.step .pass).isSome)) = some (false, true) ∧
+    ((State.setup { monsters := [darkMagician.toMonster] }
+      { monsters := [redSparrowSummoner.toMonster], deck := [mysticalElf, celticGuardian] }).run
+      [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass, .trigger 0 none, .pass, .pass]).map
+      (fun s => ((s.step (.choose (some (.deck 0 false)))).isSome,
+        (s.step (.choose (some (.deck 1 false)))).map (fun t => t.opp.monsters.map (fun m => (m.name, m.pos))))) =
+      some (false, some [("精灵剑士", .attack)]) := by
+  decide
+
+/-! ## 残局 248：连击战士
+
+自己场上有连击战士（攻 1600），手卡是突进和旋风。对手场上盖着落穴。对手 4600 点生命值。
+
+突进让连击战士变成 2300，只攻击 1 次不够。在主要阶段 1 发动突进，再连锁旋风破坏落穴：2 环的连锁，连击战士这回合
+可以攻击 2 次，4600。 -/
+
+def puzzle248 (lp : Nat) : State :=
+  State.setup { monsters := [comboFighter.toMonster], hand := [rushRecklessly, mysticalSpaceTyphoon] }
+    { lp, spellTraps := [trapHole.toSet] }
+
+/-- 突进以连击战士为对象发动，连锁旋风；进入战斗阶段，直接攻击 2 次 -/
+theorem puzzle248_line :
+    (puzzle248 4600).isLethal [.activate 0 (some (.monster .mine 0)), .pass, .activate 0 (some (.spellTrap .opp 0)),
+      .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass, .attack 0 none, .pass, .pass,
+      .pass, .pass] = true := by decide
+
+theorem puzzle248_wins : (puzzle248 4600).Wins := by decide +kernel
+
+theorem puzzle248_lp4601 : ¬ (puzzle248 4601).Wins := by decide +kernel
+
+/-- 不连锁的话只能攻击 1 次；在战斗阶段连锁也不行。连击大师连锁突进和禁忌的圣杯：记下了，但效果无效，只能攻击 1 次。
+对手连锁（旋风破坏自己盖着的落穴）也算 2 环的连锁 -/
+theorem puzzle248_rules :
+    ((puzzle248 8000).run [.activate 0 (some (.monster .mine 0)), .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass]).map (fun s => ((s.step (.attack 0 none)).isSome, s.opp.lp)) =
+      some (false, 5700) ∧
+    ((puzzle248 8000).run [.toBattle, .pass, .pass, .activate 0 (some (.monster .mine 0)), .pass,
+      .activate 0 (some (.spellTrap .opp 0)), .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass]).map
+      (fun s => ((s.step (.attack 0 none)).isSome, s.opp.lp)) = some (false, 5700) ∧
+    ((State.setup { monsters := [comboMaster.toMonster], hand := [rushRecklessly, forbiddenChalice] } {}).run
+      [.activate 0 (some (.monster .mine 0)), .pass, .activate 0 (some (.monster .mine 0)), .pass, .pass, .toBattle,
+       .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass]).map
+      (fun s => ((s.step (.attack 0 none)).isSome, s.opp.lp, s.me.monsters.map (·.comboed))) =
+      some (false, 4700, [true]) ∧
+    ((State.setup { monsters := [comboFighter.toMonster], hand := [rushRecklessly], spellTraps := [trapHole.toSet] }
+      { spellTraps := [mysticalSpaceTyphoon.toSet] }).run
+      [.activate 0 (some (.monster .mine 0)), .activateSet 0 (some (.spellTrap .mine 0)), .pass, .pass, .toBattle,
+       .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass]).map
+      (·.opp.lp) = some 3400 := by
+  decide
+
+/-! ## 残局 249：熔岩焚烧者
+
+手卡是熔岩焚烧者（5 星，攻 2100）、熔岩风神翼龙（2 星，攻 1300）和愚蠢的埋葬，墓地有熔岩人岩浆炮兵和熔岩炎树海的妖女，
+卡组里有熔岩炎树海的妖女和熔岩风神翼龙。对手场上什么也没有，3400 点生命值。
+
+墓地只有 2 种「熔岩」怪兽。愚蠢的埋葬送去墓地的是同名的妖女的话还是 2 种；送去风神翼龙才有 3 种，焚烧者和手卡的
+风神翼龙都能特殊召唤，2100 + 1300 = 3400。不然只能把风神翼龙解放、上级召唤焚烧者，2100。 -/
+
+/-- 熔岩人岩浆炮兵（Laval Magma Cannoneer）· 效果怪兽 · 密码 46404281
+
+1 回合最多 2 次：把手卡 1 只炎属性怪兽送去墓地，给与对方 500 伤害。
+
+导入不了（模型没有这种起动效果），这里照着它的数值写：残局 249 里它一直在墓地，用不到它的效果。
+差分测试把它当作真卡（`DiffTest.standIns`）。 -/
+def lavalMagmaCannoneer : Card :=
+  { name := "熔岩人岩浆炮兵", kind := .monster { level := 4, atk := 1700, dfn := 200, race := .pyro, attr := .fire },
+    series := ["Laval"] }
+
+/-- 熔岩炎树海的妖女（Laval Forest Sprite）· 调整·效果怪兽 · 密码 15169262
+
+这张卡从场上送去墓地时，自己场上表侧表示的「熔岩」怪兽的攻击力直到结束阶段上升自己墓地的「熔岩」怪兽数量 × 200。
+
+导入不了（模型没有这种效果），这里照着它的数值写：残局 249 里它在墓地和卡组，被愚蠢的埋葬从卡组送去墓地也不是
+从场上，用不到它的效果。差分测试把它当作真卡（`DiffTest.standIns`）。 -/
+def lavalForestSprite : Card :=
+  { name := "熔岩炎树海的妖女",
+    kind := .monster { level := 2, atk := 300, dfn := 200, race := .pyro, attr := .fire, tuner := true },
+    series := ["Laval"] }
+
+def puzzle249 (lp : Nat) : State :=
+  State.setup { hand := [lavalBurner, lavalCoatl, foolishBurial], grave := [lavalMagmaCannoneer, lavalForestSprite],
+                deck := [lavalForestSprite, lavalCoatl] }
+    { lp }
+
+/-- 愚蠢的埋葬送去风神翼龙；特殊召唤焚烧者和风神翼龙，直接攻击 -/
+theorem puzzle249_line :
+    (puzzle249 3400).isLethal [.activate 2 none, .pass, .pass, .choose (some (.deck 1 false)), .proc 0 false [], .pass,
+      .pass, .proc 0 false [], .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass,
+      .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle249_wins : (puzzle249 3400).Wins := by decide +kernel
+
+theorem puzzle249_lp3401 : ¬ (puzzle249 3401).Wins := by decide +kernel
+
+/-- 送去同名的妖女的话还是 2 种，不能特殊召唤。墓地的黑魔术师不是「熔岩」怪兽；2 只风神翼龙只算 1 种；
+墓地的熔岩焚烧者也算 -/
+theorem puzzle249_rules :
+    ((puzzle249 8000).run [.activate 2 none, .pass, .pass, .choose (some (.deck 0 false))]).map
+      (fun s => (s.step (.proc 0 false [])).isSome) = some false ∧
+    ((State.setup { hand := [lavalBurner], grave := [lavalCoatl, lavalForestSprite, darkMagician] } {}).run
+      [.proc 0 false []]).isSome = false ∧
+    ((State.setup { hand := [lavalBurner], grave := [lavalCoatl, lavalCoatl, lavalForestSprite] } {}).run
+      [.proc 0 false []]).isSome = false ∧
+    ((State.setup { hand := [lavalCoatl], grave := [lavalBurner, lavalCoatl, lavalForestSprite] } {}).run
+      [.proc 0 false []]).map (fun s => s.me.monsters.map (fun m => (m.name, m.pos))) =
+      some [("熔岩风神翼龙", .attack)] := by
+  decide
+
 end YuGiOh.Puzzles

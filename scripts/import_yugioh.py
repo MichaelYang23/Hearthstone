@@ -442,6 +442,12 @@ KEYWORD_SENTENCES = {
     "This card can make a second attack during each Battle Phase.": "doubleAttack",
     "This card can attack twice during each Battle Phase.": "doubleAttack",
     "This card can attack twice during the same Battle Phase.": "doubleAttack",
+    # `MonsterSpec.combo` (`State.markCombo`, `Monster.maxAttacks`): a Continuous EVENT_CHAINING effect in the Monster
+    # Zone (EFFECT_FLAG_CANNOT_DISABLE) registers a flag if `Duel.GetCurrentChain()>1` in the turn player's Main
+    # Phase 1; while it has the flag, EFFECT_EXTRA_ATTACK gives 1 more attack (negated with the monster's effects).
+    # The flag has RESETS_STANDARD (it is lost when the monster turns face-down). Combo Fighter, Combo Master.
+    "If a Chain (of 2 or more Links) occurred in your Main Phase 1, this card can attack twice during the Battle "
+    "Phase this turn.": "combo",
     # `MonsterSpec.noBattleDamage` (`Monster.battleDamage`): the controller of this card takes no battle damage from
     # the battles it is in (ygopro `EFFECT_AVOID_BATTLE_DAMAGE` with value 1). Amazoness Fighter, Fortress Warrior.
     "You take no battle damage from attacks involving this card.": "noBattleDamage",
@@ -476,7 +482,8 @@ KEYWORD_ZH = {"piercing": "贯穿", "directAttack": "直接攻击", "doubleAttac
               "noBattleDamage": "这张卡进行的战斗中自己不受战斗伤害", "noSpecial": "不能特殊召唤",
               "noTraps": "陷阱卡不能发动，场上的陷阱卡的效果无效", "foeNoTrapsInBattle": "战斗阶段中对方不能发动陷阱卡",
               "sumNoTraps": "召唤成功时陷阱卡不能发动", "defAfterAttack": "攻击的场合伤害步骤结束时变成守备表示",
-              "defAtBattleEnd": "攻击的场合战斗阶段结束时变成守备表示"}
+              "defAtBattleEnd": "攻击的场合战斗阶段结束时变成守备表示",
+              "combo": "自己的主要阶段 1 有 2 环以上的连锁发生过的场合，这回合可以攻击 2 次"}
 
 # "Destroy the 1 Attack Position monster on the field with the highest ATK (your choice, if tied)." and the like
 # (`Effect.destroyTop`, `Top`): the scripts take the matching monsters at resolution, `GetMaxGroup` (`GetMinGroup`) of
@@ -2045,6 +2052,12 @@ TRIG_WHEN = [
     (r"(?P<wi>When|If) this card is Flip Summoned(?::|,) ", lambda m: ".flipSummoned"),
     (r"(?P<wi>When|If) this card is destroyed by battle and sent to the (?:GY|Graveyard)(?::|,) ",
      lambda m: ".battleDestroyed"),
+    # "When this card you control is destroyed by battle with an opponent's attacking monster and sent to your
+    # Graveyard:" (Arnis, the Empowered Warrior, Red Sparrow Summoner): EVENT_BATTLE_DESTROYED in the GY with
+    # `Duel.GetAttacker():IsControler(1-tp)`, a timing with an activation condition (`TrigCond.attacked`; see the
+    # simplification about it in YuGiOh/Basic.lean).
+    (r"(?P<wi>When|If) this card you control is destroyed by battle with an opponent's attacking monster and sent "
+     r"to your (?:GY|Graveyard)(?::|,) ", lambda m: (".battleDestroyed", ".attacked")),
     (r"(?P<wi>When|If) this card is sent from the field to the (?:GY|Graveyard)(?::|,) ", lambda m: ".toGrave"),
     # "If this card on the field is destroyed (by card effect) and sent to the GY:" (`TrigWhen.destroyed _ true`): the
     # scripts check `IsReason(REASON_DESTROY)` (with REASON_EFFECT, `bit.band(r,0x41)==0x41`) and
@@ -2145,11 +2158,14 @@ def swarm(nm: str, src: str, pos: str | None, opt: bool = False, burn: str | Non
 
 
 def trig_any(when, does):
-    """The template of the timing `when` (TRIG_WHEN) with the effect `does` (TRIG_DOES)."""
+    """The template of the timing `when` (TRIG_WHEN, a `TrigWhen` or a `TrigWhen` and a `TrigCond`) with the effect
+    `does` (TRIG_DOES)."""
     def make(m: re.Match) -> dict:
         optional = m["opt"].lower().startswith("you can")
         can_miss = optional and m.groupdict().get("wi") == "When"
-        return trig(when[1](m), does[1](m), optional=optional, can_miss=can_miss)
+        w = when[1](m)
+        w, cond = w if isinstance(w, tuple) else (w, ".free")
+        return trig(w, does[1](m), optional=optional, can_miss=can_miss, cond=cond)
     return when[0] + does[0], make
 
 
@@ -2366,6 +2382,8 @@ FOE_ZH = {"(.foe [.faceDown] { faceDown := true })": "攻击对象是里侧守�
 def trig_when_zh(t: dict) -> str:
     """When the trigger fires, and its activation condition (`TrigCond`), in Chinese."""
     cond = t.get("cond", ".free")
+    if t["when"] == ".battleDestroyed" and cond == ".attacked":
+        return "被对方攻击的怪兽战斗破坏送去墓地时"
     name = re.search(r'name := some "([^"]+)"', cond)
     level = re.fullmatch(r"\(\.foe \[\.attack, \.defense\] \{ minLevel := 1, maxLevel := (\d+) \}\)", cond)
     extra = {".free": "", ".alone": "自己场上没有别的怪兽", ".oppHas": "对方场上有怪兽",
@@ -2907,9 +2925,11 @@ def keyword_zh(k: str) -> str:
 # (`ProcCond.control`). "in (face-up) Attack/Defense Position" fixes the position (EFFECT_FLAG_SPSUM_PARAM); otherwise
 # it is face-up Attack or Defense. "by discarding 1 card" (The Tricky) and "by Tributing 1 WATER monster" (Sharkraken)
 # are the costs (`ProcCost`); the Tribute is one of your own monsters, face-down ones too. A closing "You can only
-# Special Summon "<this card>" once per turn this way." is `Proc.once` (EFFECT_COUNT_CODE_OATH). Procedures with other
-# conditions (a Synchro or Xyz Monster on the field, cards in the GY, Spells/Traps), other costs or a drawback ("but its
-# original ATK/DEF become halved") are left out.
+# Special Summon "<this card>" once per turn this way." is `Proc.once` (EFFECT_COUNT_CODE_OATH). "If you have 3 or more
+# "Laval" monsters with different names in your Graveyard" (Laval Burner, Laval Coatl) counts the names
+# (`GetClassCount(Card.GetCode)`, `ProcCond.grave`). Procedures with other conditions (a Synchro or Xyz Monster on the
+# field, other cards in the GY, Spells/Traps), other costs or a drawback ("but its original ATK/DEF become halved") are
+# left out.
 PROC_TAIL = (r"you can Special Summon this card \(from your hand\)"
              r"(?: in (?:face-up )?(?P<pos>Attack|Defense) Position)?\.")
 PROC_CONTROL = (rf'(?:an?|(?P<n>\d+) or more) (?:face-up )?(?:Level (?P<lv>\d+) )?(?P<who>(?:{ATTR_RE} )?(?:{RACES_RE})?{SERIES_RE}) ?'
@@ -2945,6 +2965,8 @@ PROC_TEMPLATES = [
     (rf"If your opponent controls a monster and you control {PROC_CONTROL}, " + PROC_TAIL,
      lambda m: proc_control(m, True)),
     (r'If you control an? "(?P<name>[^"]+)", ' + PROC_TAIL, lambda m: f'.control {name_filter(m["name"])} 1 false'),
+    (r'If you have (?P<k>\d+) or more (?P<who>"[^"]+") monsters with different names in your (?:Graveyard|GY), '
+     + PROC_TAIL, lambda m: f'.grave {strict_filter(m["who"])} {m["k"]}'),
     (r"You can Special Summon this card \(from your hand\) by discarding 1 card\.", lambda m: ("", ".discard")),
     (rf"You can Special Summon this card \(from your hand\) by Tributing 1 {MON_WHO}monster\.",
      lambda m: ("", f".tribute {strict_filter(m[1])}")),
@@ -3039,6 +3061,7 @@ PROC_COND_ZH = [
     (r"\.oppMore 1", lambda m: "对方场上的怪兽比自己多"),
     (r"\.oppMore (\d+)", lambda m: f"对方场上的怪兽比自己多 {m[1]} 只以上"),
     (r"\.oppAtk (\d+)", lambda m: f"对方场上有攻击力 {m[1]} 以上的怪兽"),
+    (r"\.grave (\{.*\}) (\d+)", lambda m: f"自己墓地有 {m[2]} 种以上卡名不同的 `{m[1]}` 怪兽"),
     (r"\.control (\{.*\}) (\d+) (true|false)",
      lambda m: ("对方场上有怪兽、" if m[3] == "true" else "") + f"自己场上有表侧表示的 `{m[1]}` 怪兽" +
      (f" {m[2]} 只以上" if m[2] != "1" else "")),
@@ -3130,7 +3153,7 @@ def classify_monster(c: dict) -> tuple[list[str], tuple[str, str] | None, dict |
             kws = [keyword_of(x) for x in sents[:k]]
             t = match_template(MONSTER_TRIGGER_TEMPLATES, " ".join(sents[k:])) if all(kws) else None
             if t and t["when"].startswith(("(.battleDamage", "(.destroyed", "(.destroysByBattle")) \
-                    and "doubleAttack" not in kws and not t.get("tribute"):
+                    and "doubleAttack" not in kws and "combo" not in kws and not t.get("tribute"):
                 return kws, None, dict(t, once=hard), None, None
         # "Cannot be Special Summoned." before a trigger (`MonsterSpec.noSpecial`, EFFECT_SPSUMMON_CONDITION with
         # aux.FALSE): Blackwing - Blizzard the Far North.
@@ -3760,10 +3783,10 @@ def render_lean(header: dict, monsters: list, extras: list, spells: list, traps:
         "",
         f"* 通常怪兽（灵摆怪兽只收录没有灵摆效果的）：{normal} 张；",
         f"* 没有效果的仪式怪兽（`MonsterSpec.ritual`；效果文本只是「可以用……仪式召唤」这样的提示）：{rituals} 张；",
-        f"* 效果只有贯穿、直接攻击、两次攻击、按张数上升或下降攻击力（`StatPer`，破坏之剑士、机械王、姆卡姆卡、"
+        f"* 效果只有贯穿、直接攻击、两次攻击（连击战士：主要阶段 1 有 2 环以上的连锁时）、按张数上升或下降攻击力（`StatPer`，破坏之剑士、机械王、姆卡姆卡、"
          f"秒杀之暗杀者）、给场上的怪兽加减攻击力（`Boost`，总剑司令 加特姆士、超级流星）、"
         f"不会被战斗破坏（`BattleProof`，翻弄敌人的精灵剑士、旋翼机人；`Shield`，亚马逊女王）、这张卡进行的战斗中不受战斗伤害"
-        f"（重型战士）、召唤规则的特殊召唤（`Proc`，电子龙、诡术师）、可以作为 2 只的数量解放（帝王海马）、"
+        f"（重型战士）、召唤规则的特殊召唤（`Proc`，电子龙、诡术师、熔岩焚烧者）、可以作为 2 只的数量解放（帝王海马）、"
         f"可以不用解放作召唤（电子鲨）这几种能力的效果怪兽：{keyword} 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；",
         f"* 手坑（效果是从手卡丢弃发动的一个诱发即时效果）：{hand} 张；",
         f"* 效果是一个从手卡发动的起动效果（把这张卡从手卡丢弃或者送去墓地，在自己的主要阶段发动；`Trigger.main`）"
@@ -3905,7 +3928,7 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
          "效果文本的每一句都是贯穿 / 直接攻击 / 两次攻击 / 按张数上升或下降攻击力 / 给场上的怪兽加减攻击力 / "
           "不会被战斗破坏 / "
          "不受战斗伤害 / 召唤规则的特殊召唤 / 可以作为 2 只的数量解放 / 可以不用解放作召唤 / "
-         "只在伤害步骤内的攻击力变化 / 封锁陷阱卡 / 封锁特殊召唤 / 召唤成功时陷阱卡不能发动 / 攻击之后变成守备表示的固定写法"
+         "只在伤害步骤内的攻击力变化 / 封锁陷阱卡 / 封锁特殊召唤 / 召唤成功时陷阱卡不能发动 / 攻击之后变成守备表示 / 连击的固定写法"
          "（封锁特殊召唤的前面可以是「这张卡不能特殊召唤」），"
          "或者整段符合一个手坑、从手卡发动的起动效果、诱发效果、起动效果、诱发即时效果的模板（也可以是贯穿 / 直接攻击加上一个诱发效果）"),
         ("额外卡组的怪兽", len(extras), sum(kinds[f"{k} Monster"] for k in EXTRA),
