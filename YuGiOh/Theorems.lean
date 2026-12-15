@@ -185,8 +185,8 @@ import YuGiOh.TurnBound
   （`State.triggerOk_free_summoning`），而且连锁上没有别的卡（`State.triggerOk_summoning`），效果不取对象
   （`State.refFor_negateSummon`）。召唤被无效的怪兽离开场上（`State.negateSummon_gone`），送去墓地或者除外的
   不算正规召唤过（`State.negateSummon_grave`、`State.negateSummon_banished`），反冲让它回到手卡
-  （`State.negateSummon_hand`），通常召唤照样用掉（`State.negateSummon_normalSummoned`），诱发了的效果不变
-  （`State.negateSummon_pending`）。召唤之际的窗口结束时：一只都没有留下的话，「1 回合 1 次」的召唤规则的特殊召唤的
+  （`State.negateSummon_hand`），通常召唤照样用掉（`State.negateSummon_normalSummoned`），「从场上送去墓地时」的效果
+  不诱发，只有被破坏的怪兽的不看位置的「被破坏送去墓地时」诱发（`State.negateSummon_pending`）。召唤之际的窗口结束时：一只都没有留下的话，「1 回合 1 次」的召唤规则的特殊召唤的
   记录撤回（`State.finishSummon_refund`），自己的局面不变、只处理解放的怪兽诱发的效果（`State.finishSummon_negated`）；
   留下的话记作召唤过，召唤成功时诱发的效果排上去，打开召唤成功的窗口（`State.finishSummon_normal`）。
   额外卡组的怪兽和仪式怪兽一样，没有正规召唤过的话不能用效果特殊召唤（`Card.canSpecial_extra`）。
@@ -407,6 +407,12 @@ import YuGiOh.TurnBound
   由持有者在墓地里发动（`Monster.fires_destroyed`）。卡的效果破坏场上的怪兽时，它们诱发的效果都排进队列
   （`State.dropMonsters_fires`）；得到控制权的怪兽放不下被规则破坏（`State.resolve_control_full`、`Monster.gone_byRule`），
   「被卡的效果破坏」的效果不诱发。
+* **这张卡被破坏送去墓地时（不限场上）**（小角龙、死之花、薰风松鼠、重装机甲 装甲车龙）：通常召唤、特殊召唤
+  被神之宣告、升天之角笛无效并破坏的怪兽不是从场上送去墓地，「场上的这张卡」的效果不诱发，不看位置的诱发
+  （`TrigWhen.destroyed_firesOn_negated`、`TrigWhen.firesOn_negated`、`Monster.fires_negated_eq`、
+  `Monster.fires_negated_nil`），排进待处理的队列（`State.negateSummon_pending`、`State.negateSummon_fires`）；
+  除外、回到手卡的不诱发（`State.negateSummon_pending_of_ne`）。在墓地里发动，不记着怪兽（`Monster.fires_mon`、
+  `Monster.fires_field_mon` 也不算它）。
 -/
 
 namespace YuGiOh
@@ -664,8 +670,8 @@ theorem State.Frame.negateSummon {s t : State} {who : Side} {ids : List Nat} {fl
   · dsimp only
     split
     · exact State.Frame.removeMonsters h
-    refine State.Frame.detach (State.Frame.modifyPlayer (fun p => Player.Le.bury _ (Player.Le.refl p))
-      (State.Frame.modifyPlayer (fun p => ?_) h))
+    refine State.Frame.addPending (State.Frame.detach (State.Frame.modifyPlayer
+      (fun p => Player.Le.bury _ (Player.Le.refl p)) (State.Frame.modifyPlayer (fun p => ?_) h)))
     refine Player.Le.bury _ ?_
     split
     · exact ⟨rfl, fun h => h, List.Sublist.map _ List.filter_sublist⟩
@@ -4497,7 +4503,7 @@ theorem State.triggerOk_monsterEffect (s : State) (who : Side) (opp : Bool) :
 
 /-- 在场上发动的诱发效果（反转效果、召唤成功时的效果）记住这只怪兽 -/
 theorem Monster.fires_field_mon {m : Monster} {side : Side} {ev : TrigEvent} {p : Pend}
-    (hev : ∀ b, ev ≠ .toGrave b) (hp : p ∈ m.fires side ev) : p.mon = some m.id := by
+    (hev : ∀ b, ev ≠ .toGrave b) (hn : ev ≠ .negated) (hp : p ∈ m.fires side ev) : p.mon = some m.id := by
   unfold Monster.fires at hp
   split at hp
   · split at hp
@@ -4505,6 +4511,7 @@ theorem Monster.fires_field_mon {m : Monster} {side : Side} {ev : TrigEvent} {p 
       subst hp
       cases ev with
       | toGrave b => exact absurd rfl (hev b)
+      | negated => exact absurd rfl hn
       | _ => rfl
     · simp at hp
   · simp at hp
@@ -7933,25 +7940,35 @@ theorem State.negateSummon_gone {s : State} {who : Side} {ids : List Nat} {flip 
       revert h2
       cases (ids.contains m.id && f.matches who .mine m) <;> simp
     · cases hb : (fate == Fate.banish) <;>
-        simp only [hb, State.detach, State.dropSpellTraps, State.modifyPlayer, Player.bury, Player.put,
-          ↓reduceIte, Bool.false_eq_true, List.mem_filter] at hm <;>
+        simp only [hb, State.addPending, State.detach, State.dropSpellTraps, State.modifyPlayer, Player.bury,
+          Player.put, ↓reduceIte, Bool.false_eq_true, List.mem_filter] at hm <;>
       have h2 := hm.2 <;>
       revert h2 <;>
       cases (ids.contains m.id && f.matches who .mine m) <;> simp
 
 /-- **通常召唤、特殊召唤被无效的怪兽不是从场上离开**：「从场上送去墓地时」的效果不诱发（ygopro 的
-`STATUS_SUMMON_DISABLED`：`previous.location` 是 0） -/
-theorem State.negateSummon_pending (s : State) (who : Side) (ids : List Nat) (f : MonsterFilter) (fate : Fate) :
-    (s.negateSummon who ids false f fate).pending = s.pending := by
-  unfold State.negateSummon
-  split
-  · dsimp only
-    split
-    · simp [State.bounceMonster, State.detach, State.dropSpellTraps, State.toHand, State.release,
-        State.modifyPlayer]
-      split <;> rfl
-    · rfl
-  · simp [State.detach, State.dropSpellTraps, State.modifyPlayer]
+`STATUS_SUMMON_DISABLED`：`previous.location` 是 0）。被破坏的话，召唤之际被无效的怪兽按 `TrigEvent.negated`
+诱发（只有不看位置的「这张卡被破坏送去墓地时」：`TrigWhen.destroyed_firesOn_negated`）；除外、回到手卡的什么都
+不诱发 -/
+theorem State.negateSummon_pending (s : State) (who : Side) (ids : List Nat) (f : MonsterFilter) (fate : Fate)
+    (p : Pend) : p ∈ (s.negateSummon who ids false f fate).pending ↔
+      p ∈ s.pending ∨ fate = .destroy ∧ ∃ m ∈ s.me.monsters, (ids.contains m.id && f.matches who .mine m) = true ∧
+        p ∈ m.fires .mine .negated := by
+  cases fate with
+  | hand =>
+    have h : (s.negateSummon who ids false f .hand).pending = s.pending := by
+      unfold State.negateSummon
+      dsimp only
+      split
+      · simp [State.bounceMonster, State.detach, State.dropSpellTraps, State.toHand, State.release,
+          State.modifyPlayer]
+        split <;> rfl
+      · rfl
+    simp [h]
+  | destroy => simp [State.negateSummon, State.addPending, State.detach, State.dropSpellTraps, State.modifyPlayer,
+      mem_segoc, and_assoc]
+  | banish => simp [State.negateSummon, State.addPending, State.detach, State.dropSpellTraps, State.modifyPlayer,
+      mem_segoc]
 
 /-- **召唤被无效的怪兽送去墓地**（神之宣告、升天之角笛）：不算正规召唤过（`Card.reset`：额外卡组、仪式的怪兽
 不能用死者苏生这些特殊召唤），灵摆怪兽也送去墓地（ygopro 的 `field.cpp`：`STATUS_SUMMON_DISABLED` 的不加入额外卡组） -/
@@ -7959,8 +7976,8 @@ theorem State.negateSummon_grave {s : State} {who : Side} {ids : List Nat} {f : 
     (hm : m ∈ s.me.monsters) (hit : (ids.contains m.id && f.matches who .mine m) = true) (ht : m.token = false) :
     m.toCard.reset ∈ (s.negateSummon who ids false f .destroy).me.grave := by
   have hb : (Fate.destroy == Fate.banish) = false := rfl
-  simp only [State.negateSummon, State.detach, State.dropSpellTraps, State.modifyPlayer, Player.put, Player.bury,
-    hb, Bool.false_eq_true, ↓reduceIte, List.mem_append, List.mem_map, List.mem_filter]
+  simp only [State.negateSummon, State.addPending, State.detach, State.dropSpellTraps, State.modifyPlayer,
+    Player.put, Player.bury, hb, Bool.false_eq_true, ↓reduceIte, List.mem_append, List.mem_map, List.mem_filter]
   exact Or.inl (Or.inl (Or.inr ⟨m, ⟨⟨hm, hit⟩, by simp [ht]⟩, rfl⟩))
 
 /-- 召唤被无效的怪兽除外（混沌落穴）：不算正规召唤过 -/
@@ -7968,8 +7985,8 @@ theorem State.negateSummon_banished {s : State} {who : Side} {ids : List Nat} {f
     (hm : m ∈ s.me.monsters) (hit : (ids.contains m.id && f.matches who .mine m) = true) (ht : m.token = false) :
     m.toCard.reset ∈ (s.negateSummon who ids false f .banish).me.banished := by
   have hb : (Fate.banish == Fate.banish) = true := rfl
-  simp only [State.negateSummon, State.detach, State.dropSpellTraps, State.modifyPlayer, Player.put, Player.bury,
-    hb, Bool.false_eq_true, ↓reduceIte, List.mem_append, List.mem_map, List.mem_filter]
+  simp only [State.negateSummon, State.addPending, State.detach, State.dropSpellTraps, State.modifyPlayer,
+    Player.put, Player.bury, hb, Bool.false_eq_true, ↓reduceIte, List.mem_append, List.mem_map, List.mem_filter]
   exact Or.inr ⟨m, ⟨⟨hm, hit⟩, by simp [ht]⟩, rfl⟩
 
 /-- **召唤被无效也算通常召唤过**：这回合不能再通常召唤（`State.normalSummon` 看 `Player.normalSummoned`） -/
@@ -8435,8 +8452,8 @@ theorem Monster.negate_fires (m : Monster) (side : Side) (ev : TrigEvent) : m.ne
 
 /-- **在场上诱发的效果记住那只怪兽**（`Pend.mon`）：发动之后连锁上的这一环也记着（`Link.mon`），
 结算时那只怪兽还在场上、效果无效的话不处理（`State.resolveBody_monNegated`） -/
-theorem Monster.fires_mon (m : Monster) (side : Side) (ev : TrigEvent) (hev : ev.isToGrave = false) :
-    ∀ p ∈ m.fires side ev, p.mon = some m.id := by
+theorem Monster.fires_mon (m : Monster) (side : Side) (ev : TrigEvent) (hev : ev.isToGrave = false)
+    (hn : ev ≠ .negated) : ∀ p ∈ m.fires side ev, p.mon = some m.id := by
   intro p hp
   unfold Monster.fires at hp
   split at hp
@@ -10579,12 +10596,12 @@ theorem TrigEffect.swarm_safe (w : Swarm) :
 /-- **什么时候诱发**（`TrigWhen.destroyed`）：从场上送去墓地时看原因（`Gone`）。「被破坏」（`e` 为假：水精鳞-深渊琳德）
 被战斗破坏、被卡的效果破坏、被规则破坏都诱发，被解放、作为素材送去墓地不诱发；「被卡的效果破坏」
 （`e` 为真：杀人马铃薯、暗海救生圈、XX-剑士 加尔塞姆）只在被卡的效果破坏时诱发 -/
-theorem TrigWhen.destroyed_firesOn (e : Bool) (g : Gone) :
-    (TrigWhen.destroyed e).firesOn (.toGrave g) = (if e then g == .effect else g != .released) := rfl
+theorem TrigWhen.destroyed_firesOn (e f : Bool) (g : Gone) :
+    (TrigWhen.destroyed e f).firesOn (.toGrave g) = (if e then g == .effect else g != .released) := rfl
 
-/-- 不是从场上送去墓地的时候（召唤、反转、战斗破坏对方怪兽、给与伤害……）不诱发 -/
-theorem TrigWhen.destroyed_firesOn_other (e : Bool) (ev : TrigEvent) (hev : ev.isToGrave = false) :
-    (TrigWhen.destroyed e).firesOn ev = false := by
+/-- 不是从场上送去墓地、不是召唤被无效的时候（召唤、反转、战斗破坏对方怪兽、给与伤害……）不诱发 -/
+theorem TrigWhen.destroyed_firesOn_other (e f : Bool) (ev : TrigEvent) (hev : ev.isToGrave = false)
+    (hn : ev ≠ .negated) : (TrigWhen.destroyed e f).firesOn ev = false := by
   cases ev <;> simp_all [TrigEvent.isToGrave, TrigWhen.firesOn]
 
 /-- **离场的原因**（`Monster.gone`）：解放、作为素材送去墓地（`destroyed` 为假）不是被破坏；被破坏的话，记着
@@ -10603,8 +10620,8 @@ theorem Monster.gone_byRule (m : Monster) :
 
 /-- **诱发的话**：原因对得上（`TrigWhen.destroyed_firesOn`）、收录的诱发效果（`TrigAbility.ok`）、不是灵摆怪兽
 （灵摆怪兽离场时加入额外卡组）的话诱发，由持有者在墓地里发动（不记着场上的怪兽），不算通常召唤成功时诱发的 -/
-theorem Monster.fires_destroyed (m : Monster) (side : Side) (t : TrigAbility) (e : Bool) (g : Gone)
-    (ht : m.spec.trigger = some t) (hw : t.when = .destroyed e) (hok : t.ok = true) (hs : m.spec.scale = none)
+theorem Monster.fires_destroyed (m : Monster) (side : Side) (t : TrigAbility) (e f : Bool) (g : Gone)
+    (ht : m.spec.trigger = some t) (hw : t.when = .destroyed e f) (hok : t.ok = true) (hs : m.spec.scale = none)
     (hg : (if e then g == .effect else g != .released) = true) :
     m.fires side (.toGrave g) =
       [{ who := if m.foreign then side.other else side, name := m.name, effect := t.effect, optional := t.optional,
@@ -10612,8 +10629,8 @@ theorem Monster.fires_destroyed (m : Monster) (side : Side) (t : TrigAbility) (e
   simp [Monster.fires, ht, hw, hok, hs, TrigWhen.firesOn, hg, TrigEvent.isToGrave]
 
 /-- **原因对不上的话不诱发**：被解放、作为素材送去墓地；「被卡的效果破坏」的效果被战斗破坏、被规则破坏 -/
-theorem Monster.fires_destroyed_no (m : Monster) (side : Side) (t : TrigAbility) (e : Bool) (g : Gone)
-    (ht : m.spec.trigger = some t) (hw : t.when = .destroyed e)
+theorem Monster.fires_destroyed_no (m : Monster) (side : Side) (t : TrigAbility) (e f : Bool) (g : Gone)
+    (ht : m.spec.trigger = some t) (hw : t.when = .destroyed e f)
     (hg : (if e then g == .effect else g != .released) = false) : m.fires side (.toGrave g) = [] := by
   simp [Monster.fires, ht, hw, TrigWhen.firesOn, hg]
 
@@ -10627,5 +10644,54 @@ theorem State.dropMonsters_fires (s : State) (side : Side) (pred : Monster → B
   right
   refine ⟨m, ⟨?_, hpred⟩, hp⟩
   cases side <;> simpa [State.modifyPlayer, State.player] using hm
+
+/-! ## 这张卡被破坏送去墓地时（不限场上）：召唤被无效 -/
+
+/-- **召唤被无效、被破坏送去墓地**（`TrigEvent.negated`）：不看位置的「这张卡被破坏送去墓地时」（`f` 为假：小角龙、
+死之花、薰风松鼠、重装机甲 装甲车龙）诱发，「场上的这张卡」（`f` 为真：杀人马铃薯、水精鳞-深渊琳德）不诱发。
+召唤无效的都是卡的效果，「被卡的效果破坏」（`e` 为真）也诱发 -/
+theorem TrigWhen.destroyed_firesOn_negated (e f : Bool) : (TrigWhen.destroyed e f).firesOn .negated = !f := rfl
+
+/-- **召唤被无效时只有不看位置的「被破坏送去墓地时」诱发**：「从场上送去墓地时」「被战斗破坏送去墓地时」
+「召唤成功时」……都不诱发 -/
+theorem TrigWhen.firesOn_negated (w : TrigWhen) : w.firesOn .negated = true ↔ ∃ e, w = .destroyed e false := by
+  cases w <;> simp [TrigWhen.firesOn]
+
+/-- **召唤被无效时诱发的效果**：时点是不看位置的「被破坏送去墓地时」、收录的诱发效果（`TrigAbility.ok`）的话诱发，
+由持有者在墓地里发动（不记着怪兽），不算通常召唤成功时诱发的。和从场上送去墓地时不同，灵摆怪兽也诱发（召唤被无效的
+灵摆怪兽送去墓地，不加入额外卡组） -/
+theorem Monster.fires_negated_eq (m : Monster) (side : Side) (t : TrigAbility) (e : Bool)
+    (ht : m.spec.trigger = some t) (hw : t.when = .destroyed e false) (hok : t.ok = true) :
+    m.fires side .negated =
+      [{ who := if m.foreign then side.other else side, name := m.name, effect := t.effect, optional := t.optional,
+         once := t.once, canMiss := t.canMiss, mon := none, onSummon := false, cond := t.cond }] := by
+  simp [Monster.fires, ht, hw, hok, TrigWhen.firesOn, TrigEvent.isToGrave]
+
+/-- **别的怪兽召唤被无效时什么都不诱发**：没有诱发效果，或者诱发的时点不是不看位置的「被破坏送去墓地时」 -/
+theorem Monster.fires_negated_nil (m : Monster) (side : Side)
+    (h : ∀ t, m.spec.trigger = some t → ∀ e, t.when ≠ .destroyed e false) : m.fires side .negated = [] := by
+  unfold Monster.fires
+  split
+  · rename_i t ht
+    have hf : t.when.firesOn .negated = false := by
+      cases hw : t.when.firesOn .negated
+      · rfl
+      · obtain ⟨e, he⟩ := (TrigWhen.firesOn_negated _).1 hw
+        exact absurd he (h t ht e)
+    simp [hf]
+  · rfl
+
+/-- **召唤被无效、被破坏的怪兽的「这张卡被破坏送去墓地时」**：神之宣告、升天之角笛无效的通常召唤、特殊召唤的怪兽
+（不是反转召唤）诱发的效果排进待处理的队列 -/
+theorem State.negateSummon_fires {s : State} {who : Side} {ids : List Nat} {f : MonsterFilter} {m : Monster}
+    {p : Pend} (hm : m ∈ s.me.monsters) (hit : (ids.contains m.id && f.matches who .mine m) = true)
+    (hp : p ∈ m.fires .mine .negated) : p ∈ (s.negateSummon who ids false f .destroy).pending :=
+  (State.negateSummon_pending s who ids f .destroy p).2 (Or.inr ⟨rfl, m, hm, hit, hp⟩)
+
+/-- **除外、回到手卡的话什么都不诱发**：混沌落穴除外的、反冲弹回手卡的怪兽没有被破坏 -/
+theorem State.negateSummon_pending_of_ne (s : State) (who : Side) (ids : List Nat) (f : MonsterFilter) (fate : Fate)
+    (hf : fate ≠ .destroy) (p : Pend) : p ∈ (s.negateSummon who ids false f fate).pending ↔ p ∈ s.pending := by
+  rw [State.negateSummon_pending]
+  simp [hf]
 
 end YuGiOh

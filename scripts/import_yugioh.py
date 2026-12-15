@@ -1890,6 +1890,13 @@ MONSTER_TRIGGER_TEMPLATES = [
      lambda m: trig(".flip", destroy_target(m[1], m[2], m[3], trigger=True, verb=m[4]))),
     (BATTLE_DESTROYED + r"Target 1 " + DESTROY_WHAT,
      lambda m: trig(".battleDestroyed", destroy_target(m[1], m[2], m[3], trigger=True, verb=m[4]))),
+    # "If this card is destroyed and sent to the GY: You can target 1 card on the field; destroy it." (Panzer Dragon:
+    # TRIGGER_O with DELAY and CARD_TARGET, `IsReason(REASON_DESTROY)` on EVENT_TO_GRAVE, any card on either field;
+    # `TrigWhen.destroyed`, see TRIG_WHEN)
+    (r"If this card (on the field )?is destroyed( by card effect)? and sent to the (?:GY|Graveyard): You can target 1 "
+     + DESTROY_WHAT,
+     lambda m: trig(f"(.destroyed {'true' if m[2] else 'false'} {'true' if m[1] else 'false'})",
+                    destroy_target(m[3], m[4], m[5], trigger=True, verb=m[6]), optional=True)),
     (r"If this card is Tribute Summoned: Target 1 " + DESTROY_WHAT,
      lambda m: dict(trig("(.summoned false)", destroy_target(m[1], m[2], m[3], trigger=True, verb=m[4])),
                     tribute=True)),
@@ -2001,17 +2008,19 @@ TRIG_WHEN = [
     (r"(?P<wi>When|If) this card is destroyed by battle and sent to the (?:GY|Graveyard)(?::|,) ",
      lambda m: ".battleDestroyed"),
     (r"(?P<wi>When|If) this card is sent from the field to the (?:GY|Graveyard)(?::|,) ", lambda m: ".toGrave"),
-    # "If this card on the field is destroyed (by card effect) and sent to the GY:" (`TrigWhen.destroyed`): the scripts
-    # check `IsReason(REASON_DESTROY)` (with REASON_EFFECT, `bit.band(r,0x41)==0x41`) and
+    # "If this card on the field is destroyed (by card effect) and sent to the GY:" (`TrigWhen.destroyed _ true`): the
+    # scripts check `IsReason(REASON_DESTROY)` (with REASON_EFFECT, `bit.band(r,0x41)==0x41`) and
     # `IsPreviousLocation(LOCATION_ONFIELD)` on EVENT_TO_GRAVE (Mystic Potato, Mermail Abysslinde, XX-Saber Garsem,
-    # Darksea Float). Not without "and sent to the GY": T.G. Power Gladiator's is EVENT_LEAVE_FIELD, which also
-    # activates when it is destroyed and banished (Bottomless Trap Hole), a banish to the model. Not without "on the
-    # field": Babycerasaurus, Necro Fleur and Gusto Squirro only check the reason, so they also activate when their
-    # Summon is negated and they are destroyed (a negated Summon is not on the field: `previous.location = 0`), which
-    # the model does not have.
-    (r"(?P<wi>When|If) this card on the field is destroyed(?P<by> by (?:a )?card effect|)"
+    # Darksea Float). Without "on the field" (`TrigWhen.destroyed _ false`) they only check the reason (Babycerasaurus,
+    # Necro Fleur, Gusto Squirro, Panzer Dragon), so they also activate when their Summon is negated and they are
+    # destroyed (a negated Summon is not on the field: `previous.location = 0`; `TrigEvent.negated`). Not without
+    # "and sent to the GY": T.G. Power Gladiator's is EVENT_LEAVE_FIELD and "If this card is destroyed:" is
+    # EVENT_DESTROYED, which also activate when it is destroyed and banished (Bottomless Trap Hole), a banish to the
+    # model. Not "by battle or card effect" (Apprentice Piper, Jigabyte: `IsReason(REASON_BATTLE+REASON_EFFECT)`, not
+    # by the rules).
+    (r"(?P<wi>When|If) this card (?P<on>on the field )?is destroyed(?P<by> by (?:a )?card effect|)"
      r" and sent to the (?:GY|Graveyard)(?::|,) ",
-     lambda m: f"(.destroyed {'true' if m['by'] else 'false'})"),
+     lambda m: f"(.destroyed {'true' if m['by'] else 'false'} {'true' if m['on'] else 'false'})"),
     (r"(?P<wi>When|If) this card destroys an opponent's monster by battle(?P<tg> and sends it to the "
      r"(?:GY|Graveyard))?(?:: |, (?=you can))",
      lambda m: f"(.destroysByBattle {'true' if m['tg'] else 'false'})"),
@@ -2300,7 +2309,8 @@ QUICK_TEMPLATES = [
 TRIG_WHEN_ZH = {
     ".flip": "反转", "(.summoned false)": "通常召唤成功时", "(.summoned true)": "通常召唤、反转召唤成功时",
     ".battleDestroyed": "被战斗破坏送去墓地时", ".toGrave": "从场上送去墓地时",
-    "(.destroyed true)": "被卡的效果破坏送去墓地时", "(.destroyed false)": "被破坏送去墓地时",
+    "(.destroyed true true)": "场上被卡的效果破坏送去墓地时", "(.destroyed false true)": "场上被破坏送去墓地时",
+    "(.destroyed true false)": "被卡的效果破坏送去墓地时", "(.destroyed false false)": "被破坏送去墓地时",
     "(.destroysByBattle false)": "战斗破坏对方怪兽时", "(.destroysByBattle true)": "战斗破坏对方怪兽送去墓地时",
     "(.battleDamage false)": "给与对方战斗伤害时", "(.battleDamage true)": "直接攻击给与对方战斗伤害时",
     "(.spSummoned false false)": "特殊召唤成功时", "(.spSummoned true false)": "通常召唤、特殊召唤成功时",

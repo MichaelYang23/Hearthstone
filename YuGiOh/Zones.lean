@@ -635,8 +635,8 @@ theorem State.ZonesOk.negateSummon {s : State} {who : Side} {ids : List Nat} {fl
   · dsimp only
     split
     · exact h.removeMonsters
-    refine h.detachGone (side := .mine) (pred := fun m => ids.contains m.id && f.matches who .mine m)
-      (fun side' => ?_) (fun side' => ?_) rfl
+    refine State.ZonesOk.addPending (h.detachGone (side := .mine)
+      (pred := fun m => ids.contains m.id && f.matches who .mine m) (fun side' => ?_) (fun side' => ?_) rfl)
     · cases side' <;> simp only [State.player, State.modifyPlayer, Player.bury] <;> split <;> rfl
     · cases side' <;> simp only [State.player, State.modifyPlayer, Player.bury] <;> split <;>
         first | rfl | contradiction | (split <;> rfl)

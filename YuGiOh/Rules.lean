@@ -77,8 +77,9 @@ import YuGiOh.Basic
   见 `TurnBound.lean`）。
 * 怪兽从场上送去墓地时记着原因（`Gone`、`Monster.gone`）：被战斗破坏（`Monster.byBattle`）、被卡的效果破坏
   （`State.removeMonsters`）、得到控制权的怪兽放不下被规则破坏（`Monster.byRule`，ygopro 的 `REASON_RULE`）、
-  不是被破坏（解放、作为素材）。「场上的这张卡被破坏送去墓地时」（`TrigWhen.destroyed`）的效果看这个原因；
-  召唤被无效的怪兽不算从场上送去墓地（`State.negateSummon`），不诱发。
+  不是被破坏（解放、作为素材）。「（场上的）这张卡被破坏送去墓地时」（`TrigWhen.destroyed`）的效果看这个原因。
+  召唤被无效、被破坏的怪兽不算从场上送去墓地（`State.negateSummon`）：「场上的这张卡」的效果、「从场上送去墓地时」的
+  效果都不诱发，不看位置的「这张卡被破坏送去墓地时」的效果诱发（`TrigEvent.negated`；被卡的效果破坏）。
 * 「双方不能特殊召唤（……以外的）怪兽」（`MonsterSpec.spLock`，结界像、虚无魔人、曾被称为神的龟）、「对方不能特殊召唤
   怪兽」（`MonsterSpec.spLockFoe`，虚无之统括者）：这张卡表侧表示在场上的话，按誓约（`Oath.forbids`）禁止特殊召唤
   （`State.spLocks`）。所有的特殊召唤都看 `State.maySpecial`（发动过的卡的誓约和场上的封锁）：效果的特殊召唤
@@ -112,6 +113,9 @@ inductive TrigEvent where
   | normalSummon
   /-- 从场上送去墓地（`g`：原因） -/
   | toGrave (g : Gone)
+  /-- 通常召唤、特殊召唤被无效，被破坏送去墓地（不是从场上：ygopro 的 `STATUS_SUMMON_DISABLED`，
+  `previous.location` 是 0；被卡的效果破坏） -/
+  | negated
   /-- 战斗破坏了对方的怪兽（`toGrave`：被破坏的怪兽送去了墓地） -/
   | destroysByBattle (toGrave : Bool)
   /-- 给与了对方战斗伤害（`direct`：直接攻击） -/
@@ -135,7 +139,8 @@ def TrigWhen.firesOn : TrigWhen → TrigEvent → Bool
   | .flipSummoned, .flipSummon => true
   | .battleDestroyed, .toGrave g => g == .battle
   | .toGrave, .toGrave _ => true
-  | .destroyed e, .toGrave g => if e then g == .effect else g != .released
+  | .destroyed e _, .toGrave g => if e then g == .effect else g != .released
+  | .destroyed _ f, .negated => !f
   | .destroysByBattle g, .destroysByBattle t => !g || t
   | .battleDamage d, .battleDamage t => !d || t
   | .spSummoned _ _, .specialSummon => true
@@ -191,11 +196,11 @@ def Monster.fires (m : Monster) (side : Side) (ev : TrigEvent) : List Pend :=
   | some t =>
     if t.ok && t.when.firesOn ev && !(ev.isToGrave && m.spec.scale.isSome) then
       let who := match ev with
-        | .toGrave _ => if m.foreign then side.other else side
+        | .toGrave _ | .negated => if m.foreign then side.other else side
         | _ => side
       -- 在场上发动的效果记住这只怪兽（「那只怪兽破坏」）
       let mon := match ev with
-        | .toGrave _ => none
+        | .toGrave _ | .negated => none
         | _ => some m.id
       [{ who, name := m.name, effect := t.effect, optional := t.optional, once := t.once, canMiss := t.canMiss,
          mon, onSummon := ev == .normalSummon, cond := t.cond }]
@@ -931,7 +936,8 @@ def State.takeMonster (s : State) (who : Side) (m : Monster) (z : Zone) : State 
 `State.bounceMonster`，额外卡组的怪兽回到额外卡组）。
 通常召唤、特殊召唤被无效的怪兽还没有召唤成功，不算从场上离开（ygopro 的 `STATUS_SUMMON_DISABLED`）：
 「从场上送去墓地时」的效果不诱发，灵摆怪兽也送去墓地（不加入额外卡组），不算正规召唤过（`Card.reset`），
-超量素材送去持有者的墓地。反转召唤被无效的怪兽（`flip` 为真）本来就在场上，和别的效果破坏、除外一样（`State.removeMonsters`） -/
+超量素材送去持有者的墓地。被破坏的话（不是除外），不看位置的「这张卡被破坏送去墓地时」的效果诱发（`TrigEvent.negated`）。
+反转召唤被无效的怪兽（`flip` 为真）本来就在场上，和别的效果破坏、除外一样（`State.removeMonsters`） -/
 def State.negateSummon (s : State) (who : Side) (ids : List Nat) (flip : Bool) (f : MonsterFilter) (fate : Fate) :
     State :=
   let hit := fun m : Monster => ids.contains m.id && f.matches who .mine m
@@ -945,11 +951,13 @@ def State.negateSummon (s : State) (who : Side) (ids : List Nat) (flip : Bool) (
     let ms := s.me.monsters.filter hit
     let cs := (ms.filter (!·.token)).map fun m => m.toCard.reset
     let mats := ms.flatMap Monster.xyzMats
-    ((s.modifyPlayer .mine fun p =>
+    (((s.modifyPlayer .mine fun p =>
         let p := { p with monsters := p.monsters.filter (!hit ·) }
         (if fate == .banish then { p with banished := p.banished ++ cs } else p.bury cs).bury
           ((mats.filter fun x => !x.2).map Prod.fst)).modifyPlayer .opp
-      fun p => p.bury ((mats.filter fun x => x.2).map Prod.fst)).detach (SetCard.attachedTo (ms.map Monster.id))
+      fun p => p.bury ((mats.filter fun x => x.2).map Prod.fst)).detach
+        (SetCard.attachedTo (ms.map Monster.id))).addPending
+      (if fate == .banish then [] else ms.flatMap fun m => m.fires .mine .negated)
 
 /-- `who` 发动的 `Effect.destroyTop t` 的候选：`side` 一方的怪兽 `m` 在 `t` 说的一方场上、表侧表示
 （`atkPos` 为真时攻击表示），比较守备力的话不是连接怪兽 -/

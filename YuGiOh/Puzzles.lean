@@ -9685,4 +9685,115 @@ theorem puzzle242_abysslinde :
       (fun s => (s.pending.map (·.name), (s.step (.trigger 0 none)).isSome)) = some (["水精鳞-深渊琳德"], false) := by
   decide
 
+/-! # 第七十三部分：这张卡被破坏送去墓地时（不限场上）
+
+「这张卡被破坏送去墓地时」不写「场上的」的话（`TrigWhen.destroyed _ false`），ygopro 的脚本只看原因
+（`bit.band(r,0x41)==0x41`、`IsReason(REASON_DESTROY)`），不看 `IsPreviousLocation(LOCATION_ONFIELD)`。
+通常召唤、特殊召唤被神之宣告、升天之角笛无效并破坏的怪兽还没有召唤成功，不是从场上送去墓地（`STATUS_SUMMON_DISABLED`）：
+「场上的这张卡」的效果（杀人马铃薯）不诱发，不看位置的诱发（`TrigEvent.negated`）。小角龙（被卡的效果破坏：
+从卡组特殊召唤 1 只 4 星以下的恐龙族怪兽，必发）、死之花、薰风松鼠；重装机甲 装甲车龙（被破坏：以场上 1 张卡为对象
+破坏，选发）。 -/
+
+/-! ## 残局 243：小角龙
+
+手卡是小角龙（2 星恐龙族，攻 500）和黑洞，卡组是巨噬者X（4 星恐龙族，攻 2000）。对手场上有青眼白龙（攻 3000），
+盖放着升天之角笛（解放自己的 1 只怪兽：怪兽的召唤无效并破坏）。对手 2000 点生命值。
+
+先发动黑洞的话对手场上没有怪兽，升天之角笛发动不了，但是小角龙直接攻击只有 500。先召唤小角龙：对手不无效的话
+发动黑洞，小角龙被卡的效果破坏，从卡组特殊召唤巨噬者X 直接攻击；对手解放青眼白龙无效小角龙的召唤的话，小角龙也是被
+卡的效果破坏送去墓地（不是从场上），同样特殊召唤巨噬者X：都是 2000。 -/
+
+def puzzle243 (lp : Nat) (deck : List Card := [megalosmasherX]) : State :=
+  State.setup { hand := [babycerasaurus, darkHole], deck }
+    { lp, monsters := [blueEyesWhiteDragon.toMonster], spellTraps := [hornOfHeaven.toSet] }
+
+/-- 通常召唤小角龙，对手解放青眼白龙发动升天之角笛：小角龙的召唤被无效、被破坏送去墓地，效果诱发，
+特殊召唤巨噬者X（攻击表示）直接攻击 -/
+theorem puzzle243_line :
+    (puzzle243 2000).isLethal [.summon 0 [], .activateSet 0 none [0], .pass, .pass, .trigger 0 none, .pass, .pass,
+      .choose (some (.deck 0 false)), .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by
+  decide
+
+/-- 对手不无效的话：召唤成功，双方都不响应，发动黑洞 -/
+theorem puzzle243_line2 :
+    (puzzle243 2000).isLethal [.summon 0 [], .pass, .pass, .pass, .activate 0 none, .pass, .pass, .trigger 0 none,
+      .pass, .pass, .choose (some (.deck 0 false)), .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass,
+      .pass] = true := by decide
+
+theorem puzzle243_wins : (puzzle243 2000).Wins := by decide +kernel
+
+theorem puzzle243_lp2001 : ¬ (puzzle243 2001).Wins := by decide +kernel
+
+/-- 召唤被无效：等着发动的是小角龙的效果，小角龙在墓地，对手的墓地是解放的青眼白龙和升天之角笛。
+「场上的这张卡」的杀人马铃薯召唤被无效不诱发。小角龙被黑洞破坏也诱发，被战斗破坏不诱发。
+先发动黑洞的话对手没有能解放的怪兽，发动不了升天之角笛。表侧守备表示也可以特殊召唤，4 星以上的不能选；
+必发效果能发动的话不能不发动 -/
+theorem puzzle243_rules :
+    ((puzzle243 8000).run [.summon 0 [], .activateSet 0 none [0], .pass, .pass]).map
+      (fun s => (s.pending.map (·.name), s.me.grave.map (·.name), s.opp.grave.map (·.name))) =
+      some (["小角龙"], ["小角龙"], ["青眼白龙", "升天之角笛"]) ∧
+    ((State.setup { hand := [mysticPotato] }
+      { monsters := [blueEyesWhiteDragon.toMonster], spellTraps := [hornOfHeaven.toSet] }).run
+      [.summon 0 [], .activateSet 0 none [0], .pass, .pass]).map
+      (fun s => (s.pending.length, s.me.grave.map (·.name))) = some (0, ["杀人马铃薯"]) ∧
+    ((puzzle243 8000).run [.summon 0 [], .pass, .pass, .pass, .activate 0 none, .pass, .pass]).map
+      (fun s => s.pending.map (·.name)) = some ["小角龙"] ∧
+    ((puzzle243 8000).run [.summon 0 [], .pass, .pass, .pass, .toBattle, .pass, .pass, .attack 0 (some 0), .pass,
+      .pass, .pass, .pass]).map (fun s => (s.pending.length, s.me.grave.map (·.name))) = some (0, ["小角龙"]) ∧
+    ((puzzle243 8000).run [.activate 1 none, .pass, .pass, .summon 0 [], .activateSet 0 none [0]]).isSome = false ∧
+    ((puzzle243 8000).run [.summon 0 [], .activateSet 0 none [0], .pass, .pass, .trigger 0 none, .pass, .pass,
+      .choose (some (.deck 0 true))]).map (fun s => (s.me.monsters.map (·.name), s.me.deck.length)) =
+      some (["巨噬者X"], 0) ∧
+    ((puzzle243 8000 [megalosmasherX, blueEyesWhiteDragon]).run [.summon 0 [], .activateSet 0 none [0], .pass, .pass,
+      .trigger 0 none, .pass, .pass, .choose (some (.deck 1 false))]).isSome = false ∧
+    ((puzzle243 8000).run [.summon 0 [], .activateSet 0 none [0], .pass, .pass, .pass]).isSome = false := by
+  decide
+
+/-- 卡组里没有 4 星以下的恐龙族怪兽的话不能发动，这时可以不发动 -/
+theorem puzzle243_noTarget :
+    ((puzzle243 8000 [blueEyesWhiteDragon]).run [.summon 0 [], .activateSet 0 none [0], .pass, .pass]).map
+      (fun s => (s.pending.map (·.name), (s.step (.trigger 0 none)).isSome, (s.step .pass).isSome)) =
+      some (["小角龙"], false, true) := by decide
+
+/-! ## 残局 244：重装机甲 装甲车龙
+
+自己场上有基因狼人（攻 2000），手卡是融合、碎块人（机械族，攻 850）和宝贝龙（龙族，攻 1200），额外卡组是
+重装机甲 装甲车龙（「机械族怪兽＋龙族怪兽」，攻 1000）。对手场上有青眼白龙（攻 3000）。对手 2000 点生命值。
+
+谁都打不过青眼白龙。融合召唤装甲车龙，让它去攻击青眼白龙被战斗破坏（自己受到 2000 伤害）：「被破坏」就诱发，
+以青眼白龙为对象破坏，基因狼人直接攻击。 -/
+
+def puzzle244 (lp : Nat) : State :=
+  State.setup { monsters := [geneWarpedWarwolf.toMonster], hand := [polymerization, blocker, babyDragon],
+                extra := [panzerDragon] } { lp, monsters := [blueEyesWhiteDragon.toMonster] }
+
+/-- 融合（素材是碎块人和宝贝龙），装甲车龙攻击青眼白龙被破坏，效果以青眼白龙为对象破坏，基因狼人直接攻击 -/
+theorem puzzle244_line :
+    (puzzle244 2000).isLethal [.activate 0 none, .pass, .pass, .choose (some (.fusion 0 [0, 1] [] false)), .toBattle,
+      .pass, .pass, .attack 1 (some 0), .pass, .pass, .pass, .pass, .trigger 0 (some (.monster .opp 0)), .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle244_wins : (puzzle244 2000).Wins := by decide +kernel
+
+theorem puzzle244_lp2001 : ¬ (puzzle244 2001).Wins := by decide +kernel
+
+/-- 装甲车龙被战斗破坏诱发（自己受到 2000 伤害）；是选发效果，可以不发动；要以场上 1 张卡为对象，自己的卡也可以。
+和别的怪兽一起被黑洞破坏的话场上没有卡，不能发动 -/
+theorem puzzle244_rules :
+    ((puzzle244 8000).run [.activate 0 none, .pass, .pass, .choose (some (.fusion 0 [0, 1] [] false)), .toBattle,
+      .pass, .pass, .attack 1 (some 0), .pass, .pass, .pass, .pass]).map (fun s => (s.pending.map (·.name), s.me.lp)) =
+      some (["重装机甲 装甲车龙"], 6000) ∧
+    ((puzzle244 8000).run [.activate 0 none, .pass, .pass, .choose (some (.fusion 0 [0, 1] [] false)), .toBattle,
+      .pass, .pass, .attack 1 (some 0), .pass, .pass, .pass, .pass, .pass]).map
+      (fun s => (s.pending.length, s.opp.monsters.length)) = some (0, 1) ∧
+    ((puzzle244 8000).run [.activate 0 none, .pass, .pass, .choose (some (.fusion 0 [0, 1] [] false)), .toBattle,
+      .pass, .pass, .attack 1 (some 0), .pass, .pass, .pass, .pass, .trigger 0 none]).isSome = false ∧
+    ((puzzle244 8000).run [.activate 0 none, .pass, .pass, .choose (some (.fusion 0 [0, 1] [] false)), .toBattle,
+      .pass, .pass, .attack 1 (some 0), .pass, .pass, .pass, .pass, .trigger 0 (some (.monster .mine 0)), .pass,
+      .pass]).map (fun s => (s.me.monsters.length, s.opp.monsters.length)) = some (0, 1) ∧
+    ((State.setup { monsters := [panzerDragon.toMonster, blocker.toMonster], hand := [darkHole] } {}).run
+      [.activate 0 none, .pass, .pass]).map (fun s => (s.pending.map (·.name), (s.step (.trigger 0 none)).isSome)) =
+      some (["重装机甲 装甲车龙"], false) := by
+  decide
+
 end YuGiOh.Puzzles

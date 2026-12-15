@@ -102,7 +102,7 @@ def Monster.reserve (m : Monster) : Nat :=
     | .flip | .summoned true | .spSummoned _ true => if m.pos == .faceDown then 4 else 0
     | .summoned false | .spSummoned _ false => 0
     | .flipSummoned => if m.summoned || m.posChanged then 0 else 4
-    | .battleDestroyed | .toGrave | .destroyed _ => 4
+    | .battleDestroyed | .toGrave | .destroyed _ _ => 4
     | .destroysByBattle _ => 0
     | .battleDamage _ | .battleStart => if m.dealt then 0 else 4
     | .discarded _ _ => 0
@@ -405,6 +405,33 @@ theorem Monster.fires_toGrave_pot (m : Monster) (side : Side) (g : Gone) :
 theorem Monster.fires_toGrave_pot_base (m : Monster) (side : Side) (g : Gone) :
     4 + 4 * (m.fires side (.toGrave g)).length ≤ m.pot := by
   have := m.fires_toGrave side g
+  unfold Monster.pot
+  omega
+
+/-- 召唤被无效、被破坏时诱发的效果（「这张卡被破坏送去墓地时」）也用留着的预算 -/
+theorem Monster.fires_negated (m : Monster) (side : Side) :
+    4 * (m.fires side .negated).length ≤ m.reserve := by
+  unfold Monster.fires Monster.reserve
+  cases ht : m.spec.trigger with
+  | none => simp
+  | some t =>
+    simp only
+    cases hw : t.when with
+    | summoned fl => cases fl <;> simp [TrigWhen.firesOn]
+    | flip => simp [TrigWhen.firesOn]
+    | battleDestroyed => simp [TrigWhen.firesOn]
+    | toGrave => simp [TrigWhen.firesOn]
+    | destroyed => split <;> simp
+    | destroysByBattle => simp [TrigWhen.firesOn]
+    | battleDamage => simp [TrigWhen.firesOn]
+    | spSummoned n fl => cases fl <;> simp [TrigWhen.firesOn]
+    | discarded => simp [TrigWhen.firesOn]
+    | battleStart => simp [TrigWhen.firesOn]
+    | flipSummoned => simp [TrigWhen.firesOn]
+
+theorem Monster.fires_negated_pot (m : Monster) (side : Side) :
+    4 * (m.fires side .negated).length ≤ m.pot := by
+  have := m.fires_negated side
   unfold Monster.pot
   omega
 
@@ -2127,11 +2154,21 @@ theorem State.negateSummon_core (s : State) (who : Side) (ids : List Nat) (flip 
     dsimp only
     split
     · exact Nat.le_trans (State.removeMonsters_core _ _ _ _) (Nat.le_add_right _ _)
-    refine Nat.le_trans (State.detach_core _ _) ?_
-    refine Nat.le_trans (State.modifyPlayer_core_le _ _ _ fun p => Nat.le_of_eq (Player.bury_weight _ _)) ?_
-    refine Nat.le_trans (State.modifyPlayer_core_le _ _ _ fun p => ?_) (Nat.le_add_right _ _)
-    have := potential_filter_le p.monsters (fun m => !(ids.contains m.id && f.matches who .mine m))
-    split <;> simp only [Player.weight, Player.bury] <;> omega
+    rw [State.addPending_core]
+    have hF := potential_filter_fires s.me.monsters (fun m => ids.contains m.id && f.matches who .mine m)
+      (fun m => m.fires .mine .negated) (fun m => m.fires_negated_pot .mine)
+    have hs : ∀ l : List Monster, pendWeight (l.flatMap fun m => m.fires .mine .negated) =
+        4 * (l.flatMap fun m => m.fires .mine .negated).length := fun l => pendWeight_safe fun p hp => by
+      obtain ⟨m, -, hm⟩ := List.mem_flatMap.1 hp
+      exact m.fires_safe .mine _ (by simp) p hm
+    refine Nat.le_trans (Nat.add_le_add_right (State.detach_core _ _) _) ?_
+    rw [State.modifyPlayer_core_eq _ _ _ fun p => Player.bury_weight _ _]
+    have h1 : (Fate.destroy == Fate.banish) = false := rfl
+    have h2 : (Fate.banish == Fate.banish) = true := rfl
+    have h0 : pendWeight [] = 0 := rfl
+    simp only [State.core, State.modifyPlayer, Player.weight, Player.bury, State.battleBudget, hs, h0, h1, h2,
+      Bool.false_eq_true, ↓reduceIte] at hF ⊢
+    omega
 
 /-- 任意数量特殊召唤的一只怪兽：表侧表示的话「特殊召唤成功时」的效果诱发，里侧守备表示的不诱发；最多 22 -/
 theorem Monster.swarm_pot (m : Monster) (who : Side) (hs : m.summoned = true) (hx : m.xyzMats = []) :

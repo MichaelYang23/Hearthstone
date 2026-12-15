@@ -1449,6 +1449,12 @@ class Run:
             if moved and bool(moved[-1]["to"]["pos"] & 0xC) != a["defense"]:
                 return (f"illegal on both sides (ygopro summons it in "
                         f"{'Defense' if moved[-1]['to']['pos'] & 0xC else 'Attack'} Position without asking)")
+        if t is None and self.q and self.q["name"] in SELECTIONS and self.q.get("player") == p and any(
+                b["kind"] == a["kind"] and b.get("idx") == a.get("idx") and b.get("target") is not None
+                for b in self.s["legal"]):
+            # the model names the target in the activation (`Action.trigger i (some t)`); ygopro activates first
+            # and asks for the target after it (Panzer Dragon): an activation with no target has no counterpart
+            return "illegal on both sides (the effect takes a target: ygopro asks for it after activating)"
         self.note("lean-only rule", f"Lean forbids {a['repr']}; ygopro allows it")
         return "illegal in Lean only"
 
