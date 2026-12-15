@@ -877,7 +877,7 @@ theorem Card.mem_discards {c : Card} {p : Player} {d : List Nat} {n m g : Nat}
     have := List.all_eq_true.1 hall x hx
     simp only [decide_eq_true_eq] at this ⊢
     omega
-  | banishTop k need =>
+  | banishTop k need | mill k =>
     simp only [Cost.ok, Bool.and_eq_true, List.isEmpty_iff]
     rintro ⟨rfl, -⟩
     simp

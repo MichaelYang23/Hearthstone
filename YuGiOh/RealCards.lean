@@ -13,12 +13,12 @@ import YuGiOh.Basic
 * 效果只有贯穿、直接攻击、两次攻击、按张数上升或下降攻击力（`StatPer`，破坏之剑士、机械王、姆卡姆卡、秒杀之暗杀者）、给场上的怪兽加减攻击力（`Boost`，总剑司令 加特姆士、超级流星）、不会被战斗破坏（`BattleProof`，翻弄敌人的精灵剑士、旋翼机人；`Shield`，亚马逊女王）、这张卡进行的战斗中不受战斗伤害（重型战士）、召唤规则的特殊召唤（`Proc`，电子龙、诡术师）、可以作为 2 只的数量解放（帝王海马）、可以不用解放作召唤（电子鲨）这几种能力的效果怪兽：144 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
 * 手坑（效果是从手卡丢弃发动的一个诱发即时效果）：3 张；
 * 效果是一个从手卡发动的起动效果（把这张卡从手卡丢弃或者送去墓地，在自己的主要阶段发动；`Trigger.main`）的效果怪兽：9 张（守墓的司令官、电虫……）；
-* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：176 张（反转效果、召唤成功时、反转召唤成功时、被战斗破坏时、从场上送去墓地时、战斗破坏对方怪兽时、被丢弃去墓地时、伤害步骤开始时）；
+* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：178 张（反转效果、召唤成功时、反转召唤成功时、被战斗破坏时、从场上送去墓地时、战斗破坏对方怪兽时、被丢弃去墓地时、伤害步骤开始时）；
 * 效果是一个起动效果（`IgnAbility`）的效果怪兽：37 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……；「1 回合 1 次：可以把这张卡变成里侧守备表示」的还可以再有一个反转召唤成功时的诱发效果，两边都算）；
 * 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：8 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
 * 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：88 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
-* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：194 张（通常、速攻、永续、装备、场地、仪式魔法）；
-* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：86 张（通常、反击、永续陷阱）。
+* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：195 张（通常、速攻、永续、装备、场地、仪式魔法）；
+* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：87 张（通常、反击、永续陷阱）。
 
 手坑、诱发效果、起动效果、诱发即时效果、魔法和陷阱要求英文效果文本**整段**符合一个模板（比如「Draw 2 cards.」）。
 每张卡的标识符由英文名转成驼峰式，`name` 字段是中文名。完整的统计见 `data/yugioh/COVERAGE.md`。
@@ -3213,6 +3213,14 @@ If this card is destroyed by battle and sent to the GY: Draw 1 card. -/
 def blizzedDefenderOfTheIceBarrier : Card :=
   { name := "冰结界的番人 冰凤", kind := .monster { level := 1, atk := 300, dfn := 500, race := .aqua, attr := .water, trigger := some { when := .battleDestroyed, effect := .draw 1 } }, series := ["Ice Barrier"] }
 
+/-- 吸血者（Blood Sucker）· 暗属性 · 不死族 · 4 星 · 攻 1300 / 守 1500 · 效果怪兽 · 密码 97783659 · 诱发效果（给与对方战斗伤害时）
+
+这张卡给与对方基本分战斗伤害时，从对方卡组上面把1张卡送去墓地。
+
+If this card inflicts battle damage to your opponent: Send the top card of their Deck to the GY. -/
+def bloodSucker : Card :=
+  { name := "吸血者", kind := .monster { level := 4, atk := 1300, dfn := 1500, race := .zombie, attr := .dark, trigger := some { when := (.battleDamage false), effect := .mill 0 1 } } }
+
 /-- 青龙召唤士（Blue Dragon Summoner）· 风属性 · 魔法师族 · 4 星 · 攻 1500 / 守 600 · 效果怪兽 · 密码 55969226 · 诱发效果（从场上送去墓地时）
 
 ①：这张卡从场上送去墓地的场合才能发动。从卡组把1只龙族·战士族·魔法师族的通常怪兽加入手卡。
@@ -3915,6 +3923,14 @@ def naturiaCliff : Card :=
 When this card is Normal Summoned while your opponent controls a monster: You can Special Summon 1 "Naturia" monster from your hand. -/
 def naturiaPumpkin : Card :=
   { name := "自然南瓜", kind := .monster { level := 4, atk := 1400, dfn := 800, race := .plant, attr := .earth, trigger := some { when := (.summoned false), effect := .summonCard .hand { series := some "Naturia" } none, optional := true, canMiss := true, cond := .oppHas } }, series := ["Naturia"] }
+
+/-- 针虫（Needle Worm）· 地属性 · 昆虫族 · 2 星 · 攻 750 / 守 600 · 效果怪兽 · 密码 81843628 · 诱发效果（反转）
+
+反转：对方卡组最上面的5张卡送去墓地。
+
+FLIP: Send the top 5 cards of your opponent's Deck to the GY. -/
+def needleWorm : Card :=
+  { name := "针虫", kind := .monster { level := 2, atk := 750, dfn := 600, race := .insect, attr := .earth, trigger := some { when := .flip, effect := .mill 0 5 } }, series := ["Recolored counterpart", "Worm"] }
 
 /-- 阴间领路人（Newdoria）· 暗属性 · 恶魔族 · 4 星 · 攻 1200 / 守 800 · 效果怪兽 · 密码 4335645 · 诱发效果（被战斗破坏送去墓地时）
 
@@ -6894,6 +6910,14 @@ Target 1 monster your opponent controls; take control of it until the End Phase.
 def changeOfHeart : Card :=
   { name := "心变", kind := .spell .normal (.control { faceDown := true }) }
 
+/-- 光之援军（Charge of the Light Brigade）· 通常魔法 · 密码 94886282
+
+①：从自己卡组上面把3张卡送去墓地才能发动。从卡组把1只4星以下的「光道」怪兽加入手卡。
+
+Send the top 3 cards of your Deck to the GY; add 1 Level 4 or lower "Lightsworn" monster from your Deck to your hand. -/
+def chargeOfTheLightBrigade : Card :=
+  { name := "光之援军", kind := .spell .normal (.search { series := some "Lightsworn", maxLevel := 4 } false false) (cost := .mill 3) }
+
 /-- 诱发之舞（Commencement Dance）· 仪式魔法 · 密码 43417563
 
 「舞蹈战士」的降临必需。若不从场地和手卡把等级直到6以上的卡作为祭品，则「舞蹈战士」不能降临。
@@ -8632,6 +8656,14 @@ When an opponent's monster declares an attack: Destroy all your opponent's Attac
 def mirrorForce : Card :=
   { name := "神圣防护罩 -反射镜力-", kind := .trap .normal (.attack false) (.massRemoval true false), series := ["Mirror Trap"] }
 
+/-- 针虫的巢窟（Needlebug Nest）· 通常陷阱 · 密码 84968490
+
+①：从自己卡组上面把5张卡送去墓地。
+
+Send the top 5 cards of your Deck to the GY. -/
+def needlebugNest : Card :=
+  { name := "针虫的巢窟", kind := .trap .normal .free (.mill 5 0 true) }
+
 /-- 攻击无力化（Negate Attack）· 反击陷阱 · 密码 14315573
 
 ①：对方怪兽的攻击宣言时，以那1只攻击怪兽为对象才能发动。那次攻击无效。那之后，战斗阶段结束。
@@ -9706,6 +9738,7 @@ def monsters : List Card := [
   blackSalvo,
   blackwingShuraTheBlueFlame,
   blizzedDefenderOfTheIceBarrier,
+  bloodSucker,
   blueDragonSummoner,
   botanicalGirl,
   brohunder,
@@ -9793,6 +9826,7 @@ def monsters : List Card := [
   nanobreaker,
   naturiaCliff,
   naturiaPumpkin,
+  needleWorm,
   newdoria,
   nimbleBeaver,
   ninjaGrandmasterSasuke,
@@ -10161,6 +10195,7 @@ def spells : List Card := [
   cardRotator,
   cardsForBlackFeathers,
   changeOfHeart,
+  chargeOfTheLightBrigade,
   commencementDance,
   contractWithTheAbyss,
   cosmicCyclone,
@@ -10375,6 +10410,7 @@ def traps : List Card := [
   maskOfWeakness,
   mindOverMatter,
   mirrorForce,
+  needlebugNest,
   negateAttack,
   noEntry,
   oops,

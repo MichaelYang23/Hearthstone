@@ -908,6 +908,12 @@ theorem Player.draw_weight (p : Player) (n : Nat) : (p.draw n).weight = p.weight
     stCount_append]
   omega
 
+/-- 卡组最上面的卡送去墓地：卡组变少，墓地的卡不计入预算，预算只会变少 -/
+theorem Player.mill_weight (p : Player) (n : Nat) : (p.mill n).weight ≤ p.weight := by
+  have := stCount_take_drop p.deck n
+  simp only [Player.mill, Player.weight, List.length_drop]
+  omega
+
 /-- 金满之壶的结算：卡组多了 3 张怪兽卡（+78），用掉留着的 78 -/
 theorem Player.refill_weight {p : Player} {gs us : List Nat} (hok : p.refillOk gs us = true)
     (hr : p.refilled = false) : (p.refill gs us).weight = p.weight := by
@@ -1762,6 +1768,13 @@ theorem State.dump_core (s : State) (who : Side) (f : CardFilter) (r : Option Re
       omega
   · exact Nat.le_refl _
 
+/-- 从卡组最上面送去墓地（`Effect.mill`）：双方的卡组变少，墓地的卡不计入预算，预算只会变少 -/
+theorem State.mill_core (s : State) (who : Side) (mine opp : Nat) (need : Bool) (r : Option Ref) :
+    (s.resolve who (.mill mine opp need) r).core ≤ s.core := by
+  simp only [State.resolve]
+  exact Nat.le_trans (State.modifyPlayer_core_le _ _ _ fun p => Player.mill_weight p _)
+    (State.modifyPlayer_core_le _ _ _ fun p => Player.mill_weight p _)
+
 /-- 种类是怪兽卡的条件只有怪兽卡满足 -/
 theorem CardFilter.isMonster_of_matches {f : CardFilter} {c : Card} (hs : f.sort = .monster)
     (h : f.matches c = true) : c.isMonster = true := by
@@ -2131,6 +2144,7 @@ theorem State.resolveSafe_core (s : State) (who : Side) (e : Effect) (r : Option
     simp only [Effect.safe, Bool.not_eq_eq_eq_not, Bool.not_true] at he
     simpa [he] using this
   | dump f => exact State.dump_core s who f r
+  | mill mine opp need => exact State.mill_core s who mine opp need r
   | fusion f h => exact State.fusion_core _ _ _ _ _
   | ritual f e => exact State.ritual_core _ _ _ _ _
   | refill =>
@@ -3080,6 +3094,7 @@ theorem Cost.pay_weight (c : Cost) (d : List Nat) (p : Player) : (c.pay d p).wei
     simp only [Cost.pay, Player.weight, List.length_drop]
     have := stCount_take_drop p.deck n
     omega
+  | mill n => exact Player.mill_weight p n
   | banishGY n f need => exact Nat.le_refl _
 
 /-- 丢弃手卡的代价：至少 -26 -/
@@ -3091,6 +3106,7 @@ theorem Cost.pay_weight_discard {c : Cost} {d : List Nat} {p : Player} (h : c.ok
   | halfLP => simp [Cost.cards, Cost.pay, Player.damage, Player.weight]
   | tribute n f a => simp [Cost.cards, Cost.pay]
   | banishTop n need => simpa [Cost.cards] using Cost.pay_weight (.banishTop n need) d p
+  | mill n => simpa [Cost.cards] using Cost.pay_weight (.mill n) d p
   | banishGY n f need => simp [Cost.cards, Cost.pay, Player.weight]
   | discard n f | banish n f =>
     simp only [Cost.ok, Bool.and_eq_true, beq_iff_eq] at h

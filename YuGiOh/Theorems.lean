@@ -386,6 +386,12 @@ import YuGiOh.TurnBound
   （`State.endBattlePhase`：`.toMain2` 或者攻击无力化）哥布林突击部队这样的变成表侧守备表示
   （`State.endBattlePhase_monsters`、`State.turnAction_toMain2`）。效果被无效的怪兽没有这些效果
   （`MonsterSpec.strip_sumNoTraps`）。
+* **从卡组最上面送去墓地**（针虫的巢窟、针虫、吸血者；光之援军的代价）：不用选，卡组最上面的几张按顺序接在墓地的最后
+  （`Player.mill_spec`、`Player.mill_count`），卡组不够的话送到没有为止（`Player.mill_all`）；结算时发动的一方和对方的
+  卡组各送几张（`State.resolve_mill`）。针虫的巢窟要卡组有那么多张才能发动（`State.refFor_mill`、
+  `State.refFor_mill_short`），诱发效果卡组不够也能发动（`State.refFor_mill_free`）。作为代价（光之援军）卡组要有那么多张
+  （`State.activateFrom_mill`、`State.no_mill_no_activate`），检索的发动条件按支付代价之前的局面判断
+  （`State.targetState_mill`）。不取对象，预算只会变少（`TrigEffect.mill_safe`、`State.mill_core`）。
 -/
 
 namespace YuGiOh
@@ -5455,6 +5461,7 @@ theorem State.activateFrom_discard {s x : State} {fromHand : Bool} {i : Nat} {t 
   | payLP n => intro _ _; simp [Cost.ok, Cost.cards]; rintro rfl; simp [strictlyIncreasing]
   | halfLP => intro _ _; simp [Cost.ok, Cost.cards]; rintro rfl; simp [strictlyIncreasing]
   | banishTop n need => intro _ _; simp [Cost.ok, Cost.cards]; rintro rfl; simp [strictlyIncreasing]
+  | mill n => intro _ _; simp [Cost.ok, Cost.cards]; rintro rfl; simp [strictlyIncreasing]
   | tribute n f a => simp [Cost.tributes]
   | banishGY n f need => simp [Cost.exiles]
   | discard n f | banish n f =>
@@ -10259,5 +10266,93 @@ theorem State.endBattlePhase_phase (s : State) :
 theorem State.turnAction_toMain2 {s : State} (h : s.phase = .battle) :
     s.turnAction .toMain2 = some s.endBattlePhase := by
   simp [State.turnAction, h]
+
+/-! ## 从卡组最上面送去墓地（针虫的巢窟、针虫、吸血者、光之援军） -/
+
+/-- 把卡组最上面 `n` 张送去墓地（`Player.mill`）：卡组去掉最上面的 `n` 张，那几张按顺序放在墓地的最后；
+手卡、场上的卡、基本分不变 -/
+theorem Player.mill_spec (p : Player) (n : Nat) :
+    (p.mill n).deck = p.deck.drop n ∧ (p.mill n).grave = p.grave ++ p.deck.take n ∧
+      (p.mill n).hand = p.hand ∧ (p.mill n).monsters = p.monsters ∧ (p.mill n).spellTraps = p.spellTraps ∧
+      (p.mill n).lp = p.lp := ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+/-- 卡组不够的话送到没有为止：卡组空了，全部在墓地里 -/
+theorem Player.mill_all (p : Player) {n : Nat} (h : p.deck.length ≤ n) :
+    (p.mill n).deck = [] ∧ (p.mill n).grave = p.grave ++ p.deck := by
+  simp [Player.mill, List.drop_eq_nil_of_le h, List.take_of_length_le h]
+
+/-- 卡组和墓地合起来的张数不变：送去墓地的正好是卡组少了的那几张 -/
+theorem Player.mill_count (p : Player) (n : Nat) :
+    (p.mill n).deck.length + (p.mill n).grave.length = p.deck.length + p.grave.length := by
+  simp only [Player.mill, List.length_drop, List.length_append, List.length_take]
+  omega
+
+/-- **结算**：发动的一方的卡组最上面 `mine` 张、对方卡组最上面 `opp` 张送去墓地（`Player.mill`），对象不看；
+连锁、战斗这些都不变 -/
+theorem State.resolve_mill (s : State) (who : Side) (mine opp : Nat) (need : Bool) (r : Option Ref) :
+    (s.resolve who (.mill mine opp need) r).player who = (s.player who).mill mine ∧
+      (s.resolve who (.mill mine opp need) r).player who.other = (s.player who.other).mill opp ∧
+      (s.resolve who (.mill mine opp need) r).chain = s.chain ∧
+      (s.resolve who (.mill mine opp need) r).battle = s.battle := by
+  cases who <;> simp [State.resolve, State.modifyPlayer, State.player, Side.other]
+
+/-- **发动条件**：`need` 为真时（针虫的巢窟）双方卡组都要有那么多张 -/
+theorem State.refFor_mill (s : State) (who : Side) (mine opp : Nat) (need : Bool) :
+    s.refFor who (.mill mine opp need) none =
+      if !need || (decide (mine ≤ (s.player who).deck.length) && decide (opp ≤ (s.player who.other).deck.length))
+      then some none else none := rfl
+
+/-- 诱发效果（针虫、吸血者：ygopro 的 `chk==0` 直接返回真）卡组不够也能发动 -/
+theorem State.refFor_mill_free (s : State) (who : Side) (mine opp : Nat) :
+    s.refFor who (.mill mine opp false) none = some none := rfl
+
+/-- 针虫的巢窟：自己卡组不到 `mine` 张的话不能发动（ygopro 的 `IsPlayerCanDiscardDeck(tp,5)`） -/
+theorem State.refFor_mill_short {s : State} {who : Side} {mine : Nat} (opp : Nat)
+    (h : (s.player who).deck.length < mine) : s.refFor who (.mill mine opp true) none = none := by
+  have : ¬ mine ≤ (s.player who).deck.length := by omega
+  simp [State.refFor, this]
+
+/-- 不取对象，诱发效果和魔法陷阱的效果一样（卡组不够也能发动），结算时预算不增加（`State.mill_core`） -/
+theorem TrigEffect.mill_safe (mine opp : Nat) (need : Bool) :
+    (TrigEffect.mill mine opp).safe = true ∧ (TrigEffect.mill mine opp).toEffect = .mill mine opp false ∧
+      (Effect.mill mine opp need).safe = true ∧ (Effect.mill mine opp need).targeted = false :=
+  ⟨rfl, rfl, rfl, rfl⟩
+
+/-- **送去墓地的代价**（光之援军）：发动时自己卡组至少有 `n` 张卡（不用选卡）；发动之后，卡组最上面的 `n` 张已经
+送去墓地，接在墓地的最后 -/
+theorem State.activateFrom_mill {s x : State} {fromHand : Bool} {i : Nat} {t : Option Target}
+    {d : List Nat} {c : Card} {src : Option Nat} {n : Nat}
+    (hs : s.source fromHand i = some (c, src)) (hc : c.kind.cost = .mill n) (hm : c.isMonster = false)
+    (h : s.activateFrom fromHand i t d = some x) :
+    d = [] ∧ n ≤ (s.player s.priority).deck.length ∧
+      (x.player s.priority).deck = (s.player s.priority).deck.drop n ∧
+      (x.player s.priority).grave = (s.player s.priority).grave ++ (s.player s.priority).deck.take n := by
+  have hx := State.activateFrom_payFor hs (by simp [hc, Cost.tributes]) h
+  simp only [State.activateFrom, hs] at h
+  have hok := State.activateCard_cost h
+  rw [hc] at hok
+  simp only [Cost.ok, Bool.and_eq_true, List.isEmpty_iff, decide_eq_true_eq, Player.leave_deck] at hok
+  rw [hx]
+  simp [Player.payFor, hc, Cost.pay, Player.mill, Player.leave_deck, Player.leave_grave_spell _ _ _ hm, hok.1, hok.2,
+    Player.lockName, Player.swear, Player.swearOath]
+
+/-- 自己卡组不到 `n` 张的话不能发动 -/
+theorem State.no_mill_no_activate {s : State} {fromHand : Bool} {i : Nat} {t : Option Target}
+    {d : List Nat} {c : Card} {src : Option Nat} {n : Nat}
+    (hs : s.source fromHand i = some (c, src)) (hc : c.kind.cost = .mill n) (hm : c.isMonster = false)
+    (hd : (s.player s.priority).deck.length < n) : s.activateFrom fromHand i t d = none := by
+  cases h : s.activateFrom fromHand i t d with
+  | none => rfl
+  | some x =>
+    have := (State.activateFrom_mill hs hc hm h).2.1
+    omega
+
+/-- 光之援军：检索的发动条件（卡组里有可以加入手卡的卡）按**支付代价之前**的局面判断（`State.targetState` 就是
+原来的局面，和 ygopro 一样先检查 `chk==0` 再支付代价），所以作为代价送去墓地的卡也算；结算时它已经不在卡组里的话
+什么都不加入手卡 -/
+theorem State.targetState_mill {s : State} {fromHand : Bool} {i : Nat} {c : Card} {d : List Nat} {n : Nat}
+    {f : CardFilter} {lock g : Bool} (hc : c.kind.cost = .mill n) (he : c.kind.effect? = some (.search f lock g)) :
+    s.targetState fromHand i c d = s := by
+  simp [State.targetState, hc, Cost.tributes, he, Effect.costFirst]
 
 end YuGiOh

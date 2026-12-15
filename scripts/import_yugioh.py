@@ -1384,6 +1384,27 @@ SPELL_TEMPLATES += [
     (r"Banish (\d+) cards from the top of your Deck, face-down; draw (\d+) cards\.",
      lambda m: (f".draw {m[2]}", f".banishTop {m[1]} {int(m[1]) + int(m[2])}")),
 ]
+# "Send the top 5 cards of your Deck to the GY." (`Effect.mill` with `need`): Needlebug Nest, whose script needs the
+# cards (`IsPlayerCanDiscardDeck(tp,5)`) and sends them with `Duel.DiscardDeck` (as many as there are on resolution).
+SPELL_TEMPLATES += [
+    (r"Send the top (\d+) cards of your Deck to the (?:GY|Graveyard)\.", lambda m: f".mill {m[1]} 0 true"),
+]
+# "Send the top 3 cards of your Deck to the GY; add 1 ..." (`Cost.mill`): Charge of the Light Brigade. The cost needs
+# the cards (`IsPlayerCanDiscardDeckAsCost(tp,3)`) and is paid after both `chk==0` checks, so the card to add must be
+# in the Deck before the cost is paid and may be sent to the GY by it (then nothing is added). Only an effect with no
+# target after it: the model checks the targets before the cost (Battlin' Boxing Spirits targets a card that the
+# cost may have sent to the GY), and Hidden Armory adds an Equip Spell from the GY, which the model does not do.
+MILL_COST = r"Send the top (\d+ cards|card) of your Deck to the (?:GY|Graveyard); (.+)"
+
+
+def mill_cost_spell(m: re.Match) -> tuple[str, str]:
+    """The `Effect` and the `Cost` of a text matched with MILL_COST."""
+    rest = m[2][0].upper() + m[2][1:]
+    r = match_template([t for t in SPELL_TEMPLATES if t[0] not in (HAND_COST, TRIBUTE_COST, MILL_COST)], rest)
+    if r is None or isinstance(r, dict) or (len(as_tuple(r)) > 1 and as_tuple(r)[1]) or \
+            not as_tuple(r)[0].startswith(NO_TARGET):
+        raise Unsupported(f"after a Deck cost: {rest}")
+    return as_tuple(r)[0], f".mill {1 if m[1] == 'card' else m[1].split()[0]}"
 
 # Life Points becoming a number (`Effect.lp`, `LPFx`; ygopro's `Duel.SetLP`, neither damage nor gaining LP). Trading
 # Places needs your LP to be higher than your opponent's (the `chk==0` of its `target`) and switches them only if it
@@ -1445,7 +1466,7 @@ def tribute_cost_spell(m: re.Match) -> tuple[str, str]:
     return as_tuple(r)[0], spell_tribute(m[1], m[2])
 
 
-SPELL_TEMPLATES += [(TRIBUTE_COST, tribute_cost_spell)]
+SPELL_TEMPLATES += [(TRIBUTE_COST, tribute_cost_spell), (MILL_COST, mill_cost_spell)]
 
 # "Target 1 monster your opponent controls; take control of it until the End Phase." (`Effect.control`): Change of
 # Heart; Brain Control ("Pay 800 LP, then target 1 face-up monster your opponent controls that can be Normal
@@ -2019,6 +2040,12 @@ TRIG_DOES = [
      rf"(?:GY|Graveyard){EXCEPT}\.",
      lambda m: f".dump {search_filter(m['who'], m['noun'], **trig_extra(m))}"),
     (r"(?P<opt>[Yy]ou can draw|Draw|draw) (?P<n>\d+) cards?\.", lambda m: f".draw {m['n']}"),
+    # "Send the top 5 cards of your opponent's Deck to the GY." (`TrigEffect.mill`, `Duel.DiscardDeck` with no check:
+    # the scripts' `chk==0` returns true): Needle Worm (FLIP), Blood Sucker and Goblin Zombie ("their Deck")
+    (r"(?P<opt>[Yy]ou can send|Send|send) the top (?P<n>\d+ cards|card) of (?P<deck>your opponent's|their|your) Deck "
+     r"to the (?:GY|Graveyard)\.",
+     lambda m: (lambda n: f".mill {n} 0" if m["deck"] == "your" else f".mill 0 {n}")(
+         1 if m["n"] == "card" else m["n"].split()[0])),
     (r"(?P<opt>[Yy]ou can inflict|Inflict|inflict) (?P<n>\d+) (?:points of )?damage to your opponent"
      r"(?:'s Life Points)?\.", lambda m: f".damage {m['n']} 0"),
     (r"(?P<opt>[Yy]ou can gain|Gain|gain) (?P<n>\d+) (?:LP|Life Points)\.", lambda m: f".gainLP {m['n']}"),

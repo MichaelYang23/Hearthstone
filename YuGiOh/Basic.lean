@@ -827,6 +827,11 @@ inductive Effect where
   | dump (f : CardFilter)
   /-- 看双方基本分的效果（`LPFx`）：身份转换、生命转换、英豪礼物、伤停补时、对活路的希望 -/
   | lp (k : LPFx)
+  /-- 把自己卡组最上面 `mine` 张、对方卡组最上面 `opp` 张卡送去墓地（不用选，不取对象；卡组不够的话送到没有为止，
+  ygopro 的 `Duel.DiscardDeck`）。`need` 为真时卡组要有那么多张才能发动（ygopro 的 `IsPlayerCanDiscardDeck`）。
+  卡组的卡计入预算、墓地的卡不计入，所以预算只会变少。针虫的巢窟（自己 5 张，要有 5 张）、
+  针虫（反转，对方 5 张）、吸血者、哥布林僵尸（给与对方战斗伤害时，对方 1 张） -/
+  | mill (mine opp : Nat) (need : Bool := false)
   deriving Repr, DecidableEq
 
 /-- 结算时不会让局面「变大」的效果（见 `TurnBound.lean`）：除了把怪兽变回里侧表示（月之书：反转效果又能诱发了）、
@@ -940,6 +945,9 @@ inductive TrigEffect where
   /-- 把这张卡变成里侧守备表示（`Effect.turnSet`）：「1 回合 1 次」的起动效果（`IgnAbility.once`，
   发动它的怪兽记在这一环上：`IgnEffect.selfRef`）。死亡骆驼、圣甲虫群、石像迎击炮 -/
   | turnSet
+  /-- 把自己卡组最上面 `mine` 张、对方卡组最上面 `opp` 张卡送去墓地（`Effect.mill`，卡组不够也能发动）。
+  针虫（反转，对方 5 张）、吸血者（给与对方战斗伤害时，对方 1 张） -/
+  | mill (mine opp : Nat)
   deriving Repr, DecidableEq
 
 def TrigEffect.toEffect : TrigEffect → Effect
@@ -964,6 +972,7 @@ def TrigEffect.toEffect : TrigEffect → Effect
   | .destroyFoe p f => .destroyFoe p f
   | .dump f => .dump f
   | .turnSet => .turnSet
+  | .mill a b => .mill a b
 
 /-- 结算时不会让局面「变大」的诱发效果（和 `Effect.safe` 一样）：除了可以从墓地特殊召唤的、以墓地的怪兽为对象
 加入手卡或者特殊召唤的以外都是。
@@ -1104,6 +1113,10 @@ inductive Cost where
   这些都是咒文速度 1 的卡（只能作为连锁 1 发动），所以发动时连锁上没有以墓地的卡为对象的环，
   墓地的卡离开不用换算对象的位置（`State.graveOut` 只记结算中离开墓地的卡） -/
   | banishGY (n : Nat) (f : CardFilter) (need : Nat := n)
+  /-- 把自己卡组最上面的 `n` 张卡送去墓地（不用选）；自己卡组至少有 `n` 张卡才能支付
+  （ygopro 的 `IsPlayerCanDiscardDeckAsCost`）。光之援军（3 张）。和 `banishTop` 一样，代价之前就要满足效果的发动条件
+  （检索的卡在支付代价之前就要在卡组里：ygopro 先检查 `chk==0`，再支付代价） -/
+  | mill (n : Nat)
   deriving Repr, DecidableEq
 
 /-- 代价是解放怪兽 -/

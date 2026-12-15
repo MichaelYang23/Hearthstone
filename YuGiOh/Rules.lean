@@ -436,6 +436,10 @@ def Player.heal (p : Player) (n : Nat) : Player := { p with lp := p.lp + n }
 def Player.draw (p : Player) (n : Nat) : Player :=
   { p with hand := p.hand ++ p.deck.take n, deck := p.deck.drop n }
 
+/-- 把卡组最上面 `n` 张送去墓地（卡组不够就送到没有为止；ygopro 的 `Duel.DiscardDeck`：从最上面一张一张送去） -/
+def Player.mill (p : Player) (n : Nat) : Player :=
+  { p with deck := p.deck.drop n, grave := p.grave ++ p.deck.take n }
+
 /-- 天使的施舍的结算：抽 `n` 张，然后丢弃第 `hs` 张手卡（编号是抽卡之后的手卡：抽到的卡排在原来的手卡后面） -/
 def Player.drawDiscard (p : Player) (n : Nat) (hs : List Nat) : Player :=
   let q := p.draw n
@@ -1179,6 +1183,8 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
     if (s.player who).deck.contains c then
       s.modifyPlayer who fun p => { p with deck := p.deck.erase c, grave := p.grave ++ [c] }
     else s
+  -- 墓地的卡加在后面，连锁上以墓地的卡为对象的环的位置不变
+  | .mill mine opp _, _ => (s.modifyPlayer who (·.mill mine)).modifyPlayer foe (·.mill opp)
   | .search _ lock g, some (.gy i c _) =>
     match (s.player who).grave[i]? with
     | some c' =>
@@ -2201,6 +2207,10 @@ def State.refFor (s : State) (who : Side) : Effect → Option Target → Option 
   | .summonCard src f pos, none => if s.canChoose who (.summonCard src f pos) then some none else none
   | .search f lock g, none => if s.canChoose who (.search f lock g) then some none else none
   | .dump f, none => if s.canChoose who (.dump f) then some none else none
+  | .mill mine opp need, none =>
+    if !need || (decide (mine ≤ (s.player who).deck.length) && decide (opp ≤ (s.player who.other).deck.length)) then
+      some none
+    else none
   | .zeroAttacker, none => s.attackerRef who
   | .destroyFoe _ _, none =>
     match s.foe who with
@@ -2258,7 +2268,7 @@ def State.refFor (s : State) (who : Side) : Effect → Option Target → Option 
 
 /-- 能支付代价吗：`p` 是发动的卡已经离开原来的位置之后的玩家，`d` 是选的丢弃的手卡（编号从小到大）
 （代价是丢弃手卡的时候正好选 `n` 张满足条件的，不是的时候不能选；解放怪兽的时候是自己场上的怪兽，
-除外墓地的卡的时候是自己墓地的卡）。除外卡组最上面的卡的话，卡组要有 `need` 张 -/
+除外墓地的卡的时候是自己墓地的卡）。除外卡组最上面的卡的话，卡组要有 `need` 张；卡组最上面的卡送去墓地的话，卡组要有 `n` 张 -/
 def Cost.ok (c : Cost) (p : Player) (d : List Nat) : Bool :=
   match c with
   | .none => d.isEmpty
@@ -2270,11 +2280,12 @@ def Cost.ok (c : Cost) (p : Player) (d : List Nat) : Bool :=
     strictlyIncreasing d && d.length == n && d.all (· < p.monsters.length) &&
       (pickIdxs d p.monsters).all (f.matches .mine .mine)
   | .banishTop _ need => d.isEmpty && decide (need ≤ p.deck.length)
+  | .mill n => d.isEmpty && decide (n ≤ p.deck.length)
   | .banishGY n f need =>
     strictlyIncreasing d && d.length == n && d.all (· < p.grave.length) && (pickIdxs d p.grave).all f.matches &&
       decide (need ≤ p.grave.countP f.matches)
 
-/-- 支付代价；丢弃的手卡送去墓地，除外的手卡除外，卡组最上面的卡、选的墓地的卡除外
+/-- 支付代价；丢弃的手卡送去墓地，除外的手卡除外，卡组最上面的卡、选的墓地的卡除外（`Cost.mill`：卡组最上面的卡送去墓地）
 （解放怪兽要处理连着它们的卡和诱发的效果，见 `State.payTributes`） -/
 def Cost.pay (c : Cost) (d : List Nat) (p : Player) : Player :=
   match c with
@@ -2283,6 +2294,7 @@ def Cost.pay (c : Cost) (d : List Nat) (p : Player) : Player :=
   | .discard _ _ => { p with hand := dropIdxs d p.hand, grave := p.grave ++ pickIdxs d p.hand }
   | .banish _ _ => { p with hand := dropIdxs d p.hand, banished := p.banished ++ pickIdxs d p.hand }
   | .banishTop n _ => { p with deck := p.deck.drop n, banished := p.banished ++ p.deck.take n }
+  | .mill n => p.mill n
   | .banishGY _ _ _ => { p with grave := dropIdxs d p.grave, banished := p.banished ++ pickIdxs d p.grave }
   | .none | .tribute .. => p
 

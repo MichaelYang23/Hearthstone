@@ -9342,4 +9342,120 @@ theorem puzzle235_rules :
       (fun s => (s.me.monsters.map (·.pos), s.phase)) = some ([.attack, .defense], .main2) := by
   decide
 
+/-! # 第七十部分：从卡组最上面送去墓地
+
+针虫的巢窟（通常陷阱）：自己卡组最上面 5 张送去墓地，卡组不到 5 张不能发动（脚本的 `IsPlayerCanDiscardDeck`）。
+针虫（反转）、吸血者（给与对方战斗伤害时）：对方卡组最上面 5 张、1 张送去墓地，是必发效果，
+卡组不够的话有多少送多少，空的也照样发动。这三张都是 `Effect.mill`（`TrigEffect.mill`）。
+光之援军：代价是自己卡组最上面 3 张送去墓地（`Cost.mill`，卡组不到 3 张不能发动），
+从卡组把 1 只 4 星以下的「光道」怪兽加入手卡；卡组里有没有「光道」怪兽是付代价之前看的。 -/
+
+/-! ## 残局 236：针虫的巢窟
+
+自己场上盖着针虫的巢窟，手里有死者苏生和精灵剑士（攻 1400），卡组从上往下是精灵剑士、落穴、青眼白龙、旋风、
+巨斧袭击者，墓地是空的。对手 4400 点生命值。 -/
+
+/-- 针虫的巢窟用的卡组：青眼白龙在第 3 张 -/
+def nestDeck : List Card := [celticGuardian, trapHole, blueEyesWhiteDragon, mysticalSpaceTyphoon, axeRaider]
+
+def puzzle236 (lp : Nat) (deck : List Card := nestDeck) : State :=
+  State.setup { hand := [monsterReborn, celticGuardian], spellTraps := [needlebugNest.toSet], deck } { lp }
+
+/-- 发动针虫的巢窟把青眼白龙送去墓地，死者苏生把它特殊召唤，再召唤精灵剑士，3000 + 1400 -/
+theorem puzzle236_line :
+    (puzzle236 4400).isLethal [.activateSet 0 none, .pass, .pass, .activate 0 (some (.grave .mine 2)), .pass, .pass,
+      .summon 0 [], .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass,
+      .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle236_wins : (puzzle236 4400).Wins := by decide +kernel
+
+theorem puzzle236_lp4401 : ¬ (puzzle236 4401).Wins := by decide +kernel
+
+/-- 卡组只有 4 张的话针虫的巢窟不能发动；有 6 张的话只送最上面 5 张，第 6 张的青眼白龙留在卡组。
+对手在自己的召唤成功时发动针虫的巢窟，送去墓地的是对手自己的卡组 -/
+theorem puzzle236_rules :
+    ((puzzle236 4400 (nestDeck.take 4)).run [.activateSet 0 none]).isSome = false ∧
+    ((puzzle236 4400 [celticGuardian, trapHole, axeRaider, mysticalSpaceTyphoon, kozaky, blueEyesWhiteDragon]).run
+      [.activateSet 0 none, .pass, .pass]).map (fun s => (s.me.deck.map (·.name), s.me.grave.map (·.name))) =
+      some (["青眼白龙"], ["精灵剑士", "落穴", "巨斧袭击者", "旋风", "平庸鬼", "针虫的巢窟"]) ∧
+    ((State.setup { hand := [celticGuardian], deck := nestDeck }
+      { deck := nestDeck ++ [kozaky], spellTraps := [needlebugNest.toSet] }).run
+      [.summon 0 [], .pass, .activateSet 0 none, .pass, .pass]).map
+      (fun s => (s.me.deck.length, s.opp.deck.map (·.name), s.opp.grave.length)) = some (5, ["平庸鬼"], 6) := by
+  decide
+
+/-- 光之援军：卡组不到 3 张，或者卡组里没有 4 星以下的「光道」怪兽，都不能发动 -/
+theorem puzzle236_charge :
+    ((State.setup { hand := [chargeOfTheLightBrigade], deck := [celticGuardian, trapHole] } {}).run
+      [.activate 0 none]).isSome = false ∧
+    ((State.setup { hand := [chargeOfTheLightBrigade], deck := [celticGuardian, trapHole, axeRaider, kozaky] } {}).run
+      [.activate 0 none]).isSome = false := by decide
+
+/-- 只有卡名和数值的光道战士 加洛斯（密码 59019082；4 星光属性战士族，1850 / 1300），只是光之援军检索的对象。
+它的效果（自己的「光道」怪兽的效果把卡从卡组送去墓地时再送 2 张、按送去的「光道」怪兽抽卡）模型没有收录，
+所以差分测试把它当作假想的卡 -/
+def garothStub : Card :=
+  { name := "光道战士 加洛斯", kind := .monster { level := 4, atk := 1850, dfn := 1300, race := .warrior, attr := .light },
+    series := ["Lightsworn"] }
+
+/-- **光之援军：先把卡组最上面 3 张送去墓地，再检索**。加洛斯在第 4 张的话加入手卡；
+在最上面 3 张里的话照样可以发动（付代价之前卡组里有），结算时卡组里没有了，什么也不加入 -/
+theorem chargeOfTheLightBrigade_search :
+    ((State.setup { hand := [chargeOfTheLightBrigade], deck := [celticGuardian, trapHole, axeRaider, garothStub] }
+      {}).run [.activate 0 none, .pass, .pass, .choose (some (.deck 0 false))]).map
+      (fun s => (s.me.hand.map (·.name), s.me.deck.length, s.me.grave.map (·.name))) =
+      some (["光道战士 加洛斯"], 0, ["精灵剑士", "落穴", "巨斧袭击者", "光之援军"]) ∧
+    ((State.setup { hand := [chargeOfTheLightBrigade], deck := [celticGuardian, garothStub, axeRaider, kozaky] }
+      {}).run [.activate 0 none, .pass, .pass]).map
+      (fun s => (s.me.hand.length, s.me.deck.map (·.name), s.me.grave.length, s.window.isNone)) =
+      some (0, ["平庸鬼"], 4, true) := by decide
+
+/-! ## 残局 237：针虫
+
+自己场上里侧守备表示的针虫（攻 750），手里有死者苏生。对手卡组从上往下是精灵剑士、落穴、青眼白龙、旋风、
+巨斧袭击者、平庸鬼，墓地是空的。对手 3750 点生命值。 -/
+
+/-- 针虫送去墓地的对手卡组：青眼白龙在第 3 张 -/
+def wormDeck : List Card := nestDeck ++ [kozaky]
+
+def puzzle237 (lp : Nat) (deck : List Card := wormDeck) : State :=
+  State.setup { hand := [monsterReborn], monsters := [needleWorm.toMonster .faceDown] } { lp, deck }
+
+/-- 反转召唤针虫，对手卡组最上面 5 张送去墓地；死者苏生特殊召唤对手墓地的青眼白龙，750 + 3000 -/
+theorem puzzle237_line :
+    (puzzle237 3750).isLethal [.changePosition 0, .trigger 0 none, .pass, .pass,
+      .activate 0 (some (.grave .opp 2)), .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle237_wins : (puzzle237 3750).Wins := by decide +kernel
+
+theorem puzzle237_lp3751 : ¬ (puzzle237 3751).Wins := by decide +kernel
+
+/-- 针虫的效果不能不发动；对手卡组只有 2 张就送 2 张，空的也照样发动。对手的针虫被攻击翻开的话，
+被送去墓地的是攻击的这一边的卡组。吸血者直接攻击之后对手卡组最上面 1 张送去墓地（对手卡组空的也发动），
+攻击守备表示的怪兽没有给与伤害就不发动 -/
+theorem puzzle237_rules :
+    ((puzzle237 3750).run [.changePosition 0, .pass]).isSome = false ∧
+    ((puzzle237 8000 [kozaky, blueEyesWhiteDragon]).run [.changePosition 0, .trigger 0 none, .pass, .pass]).map
+      (fun s => (s.opp.deck.length, s.opp.grave.map (·.name))) = some (0, ["平庸鬼", "青眼白龙"]) ∧
+    ((puzzle237 8000 []).run [.changePosition 0, .trigger 0 none, .pass, .pass]).map
+      (fun s => (s.opp.grave.length, s.me.monsters.map (·.pos))) = some (0, [.attack]) ∧
+    ((State.setup { monsters := [blueEyesWhiteDragon.toMonster], deck := nestDeck }
+      { deck := wormDeck, monsters := [needleWorm.toMonster .faceDown] }).run
+      [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass, .trigger 0 none, .pass, .pass]).map
+      (fun s => (s.me.deck.length, s.me.grave.length, s.opp.deck.length, s.opp.grave.map (·.name))) =
+      some (0, 5, 6, ["针虫"]) ∧
+    ((State.setup { monsters := [bloodSucker.toMonster] } { deck := wormDeck }).run
+      [.toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass, .trigger 0 none, .pass, .pass]).map
+      (fun s => (s.opp.lp, s.opp.deck.length, s.opp.grave.map (·.name))) = some (6700, 5, ["精灵剑士"]) ∧
+    ((State.setup { monsters := [bloodSucker.toMonster] } {}).run
+      [.toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass, .trigger 0 none, .pass, .pass]).map
+      (fun s => (s.opp.lp, s.opp.grave.length)) = some (6700, 0) ∧
+    ((State.setup { monsters := [bloodSucker.toMonster] }
+      { deck := wormDeck, monsters := [celticGuardian.toMonster .defense] }).run
+      [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass]).map
+      (fun s => (s.opp.lp, s.opp.deck.length, s.opp.grave.map (·.name), s.window.isNone)) =
+      some (8000, 6, ["精灵剑士"], true) := by
+  decide
+
 end YuGiOh.Puzzles
