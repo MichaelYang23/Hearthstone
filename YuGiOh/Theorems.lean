@@ -239,6 +239,10 @@ import YuGiOh.TurnBound
   已经不在场上的怪兽不诱发（`State.destroying_gone`），两只怪兽互相破坏的话都不诱发（`State.fight_mutual`）；
   「送去墓地时」的效果在被破坏的是衍生物、灵摆怪兽时不诱发（`Monster.fires_destroysByBattle_noGrave`、
   `Monster.goesToGrave_token`、`Monster.goesToGrave_pendulum`）。
+  「给与（回复）被破坏的怪兽的攻击力（守备力、等级 × n）」的效果在诱发时按被破坏的怪兽算好（`State.fight_destroys_foe`、
+  `TrigEffect.withFoe_damage`、`TrigEffect.withFoe_gain`；别的效果不变：`TrigEffect.withFoe_other`、`Pend.withFoe_eq`），
+  用的是卡上写的数值（`FoeStat.of_temp`），一半的话小数舍去（`FoeStat.of_half`），超量、连接怪兽按等级算是 0
+  （`FoeStat.of_level_zero`）。
 * **给与对方战斗伤害时**（假面魔道士、天空骑士 珀耳修斯、电气眼镜王蛇、古代鲨 超巨齿鲨、恶魔烹调师、炎狱恶魔）：
   对方受到的战斗伤害真的让基本分减少了的话，给与伤害的怪兽的效果诱发（`State.hurtBy_opp_fires`；
   直接攻击：`State.damageCalc_direct_fires`），伤害变成 0 的话不诱发（`State.hurtBy_noDamage`、`State.hurtBy_zero`）；
@@ -6571,13 +6575,14 @@ theorem State.destroying_gone (s : State) (kill : Bool) (side : Side) (m foe : M
   simp [State.destroying, h]
 
 /-- **战斗破坏对方怪兽时**（死魔袋獾、长毛兽化石）：攻击表示之间，攻击的怪兽攻击力高、对方的怪兽真的被破坏了的话，
-还在场上的攻击的怪兽的「战斗破坏对方怪兽时」的效果诱发，和被破坏的怪兽诱发的效果按 SEGOC 的顺序排在一起 -/
+还在场上的攻击的怪兽的「战斗破坏对方怪兽时」的效果诱发，和被破坏的怪兽诱发的效果按 SEGOC 的顺序排在一起。
+「给与被破坏的怪兽的攻击力的伤害」这样的效果按被破坏的怪兽 `d` 算好（`Pend.withFoe`） -/
 theorem State.fight_destroys (s : State) (b : Attack) (a d : Monster) (hpos : d.pos = .attack)
     (hlt : s.atkOf .opp d < s.battleAtk b a) (hk : s.battleKills .opp d.id (s.battleAtk b a) = true)
     (ha : s.me.monster? a.id = some a) (hw : a.fires .mine (.battleDamage false) = []) :
     (s.fight b a d).pending =
       segoc ((s.battleDestroy .opp d.id (s.battleAtk b a)).pending ++
-        a.fires .mine (.destroysByBattle d.goesToGrave)) := by
+        (a.fires .mine (.destroysByBattle d.goesToGrave)).map (Pend.withFoe d)) := by
   have hme := State.battleDestroy_opp_meMonsters s d.id (s.battleAtk b a)
   have ha2 : ((s.battleDestroy .opp d.id (s.battleAtk b a)).player .mine).monster? a.id = some a := by
     simpa [State.player, Player.monster?, hme] using ha
@@ -10693,5 +10698,47 @@ theorem State.negateSummon_pending_of_ne (s : State) (who : Side) (ids : List Na
     (hf : fate ≠ .destroy) (p : Pend) : p ∈ (s.negateSummon who ids false f fate).pending ↔ p ∈ s.pending := by
   rw [State.negateSummon_pending]
   simp [hf]
+
+/-! ## 战斗破坏对方怪兽时：按被破坏的怪兽的数值给与伤害、回复基本分 -/
+
+/-- **给与被破坏的怪兽的数值的伤害**（元素英雄 火焰翼侠、炎狱龙人、强劲战士、KA-2 死亡钳）：诱发时按被破坏的怪兽算好，
+变成给与对方这个数值的伤害 -/
+theorem TrigEffect.withFoe_damage (foe : Monster) (st : FoeStat) :
+    (TrigEffect.foe st false).withFoe foe = .damage (st.of foe) 0 := rfl
+
+/-- **回复被破坏的怪兽的数值的基本分**（守护天使 贞德、王家骑士、元素英雄 蒸汽医治者） -/
+theorem TrigEffect.withFoe_gain (foe : Monster) (st : FoeStat) :
+    (TrigEffect.foe st true).withFoe foe = .gainLP (st.of foe) := rfl
+
+/-- 别的效果不按被破坏的怪兽改变（死魔袋獾的检索、长毛兽化石的 500 伤害） -/
+theorem TrigEffect.withFoe_other (foe : Monster) (e : TrigEffect) (h : ∀ st g, e ≠ .foe st g) :
+    e.withFoe foe = e := by
+  cases e <;> first | rfl | exact absurd rfl (h _ _)
+
+/-- 按被破坏的怪兽算好的效果只改变效果：发动的一方、卡名、是不是选发效果……都不变 -/
+theorem Pend.withFoe_eq (foe : Monster) (p : Pend) :
+    p.withFoe foe = { p with effect := p.effect.withFoe foe } := rfl
+
+/-- **用的是卡上写的数值**：被破坏的怪兽已经不在场上，突进、弱体化之假面这样到回合结束的攻击力、守备力的变化，
+表示形式都不算（ygopro 的 `GetBaseAttack`；墓地里的卡的 `GetAttack`、`GetDefense`、`GetLevel` 也是这样） -/
+theorem FoeStat.of_temp (st : FoeStat) (m : Monster) (a b c d : Nat) (p : Position) :
+    st.of { m with atkBonus := a, atkLoss := b, defBonus := c, defLoss := d, pos := p } = st.of m := by
+  cases st <;> rfl
+
+/-- 原本攻击力的一半：小数舍去（ygopro 的 `math.floor(atk/2)`） -/
+theorem FoeStat.of_half (m : Monster) : (FoeStat.atk true).of m = m.spec.atk / 2 := rfl
+
+/-- **按等级算的伤害**（炎狱龙人、KA-2 死亡钳）：超量、连接怪兽没有等级（`level` 是 0），伤害是 0 -/
+theorem FoeStat.of_level_zero (n : Nat) (m : Monster) (h : m.spec.level = 0) : (FoeStat.level n).of m = 0 := by
+  simp [FoeStat.of, h]
+
+/-- **战斗破坏对方怪兽时诱发的效果**：攻击的怪兽 `a` 战斗破坏了攻击表示的 `d`、自己还在场上的话（见 `State.fight_destroys`），
+它的「给与被破坏的怪兽的攻击力的伤害」的效果按 `d` 算好排进待处理的队列 -/
+theorem State.fight_destroys_foe (s : State) (b : Attack) (a d : Monster) (hpos : d.pos = .attack)
+    (hlt : s.atkOf .opp d < s.battleAtk b a) (hk : s.battleKills .opp d.id (s.battleAtk b a) = true)
+    (ha : s.me.monster? a.id = some a) (hw : a.fires .mine (.battleDamage false) = []) {p : Pend}
+    (hp : p ∈ a.fires .mine (.destroysByBattle d.goesToGrave)) : p.withFoe d ∈ (s.fight b a d).pending := by
+  rw [State.fight_destroys s b a d hpos hlt hk ha hw, mem_segoc]
+  exact List.mem_append_right _ (List.mem_map_of_mem hp)
 
 end YuGiOh

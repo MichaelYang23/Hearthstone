@@ -275,6 +275,9 @@
 * 必发的诱发效果现在什么都做不了（没有可以选的对象、什么都破坏不了、卡组不够抽、检索不到卡）的话不发动
   （`State.canTrigger`）；ygopro 里脚本的 `target` 在 `chk==0` 时直接返回真的效果（恶魔驯服者、电气眼镜王蛇、
   暗黑界的刺客 卡其、狂怒大地、地狱治安警察……）照样发动，结算时什么都不做，对手也有对它连锁的机会。
+* 「战斗破坏对方怪兽时，给与（回复）那只怪兽的数值」（`TrigEffect.foe`）在诱发时就按被破坏的怪兽算好。
+  元素英雄 火焰翼侠、闪光火焰翼侠、异色眼龙的脚本以墓地的那只怪兽为对象，结算时重新算，对象离开了墓地就什么也不做；
+  对手连锁把那只怪兽从墓地移走（特殊召唤、除外）的话 ygopro 不给与伤害，模型照样给与。
 -/
 
 namespace YuGiOh
@@ -914,7 +917,10 @@ inductive TrigWhen where
   看的是离场（`EVENT_LEAVE_FIELD`），被破坏并除外（奈落的落穴）也诱发，模型里那是除外，不收录 -/
   | destroyed (effect field : Bool)
   /-- 这张卡战斗破坏对方怪兽时（`toGrave` 为真时：战斗破坏对方怪兽送去墓地时，被破坏的是衍生物、灵摆怪兽的话不诱发）。
-  这张卡还在场上才诱发，两只怪兽互相破坏的话不诱发（`State.destroying`）。死魔袋獾、长毛兽化石 -/
+  这张卡还在场上才诱发，两只怪兽互相破坏的话不诱发（`State.destroying`）。死魔袋獾、长毛兽化石；
+  按被破坏的怪兽的数值给与伤害、回复基本分的（`TrigEffect.foe`）元素英雄 火焰翼侠、守护天使 贞德、
+  强劲战士（不要求送去墓地）。炎狱龙人的脚本是怪兽被战斗破坏的场合（`EVENT_BATTLE_DESTROYED`）看破坏它的卡是不是
+  这张卡（`GetReasonCard`），这张卡要在场上，和这里一样 -/
   | destroysByBattle (toGrave : Bool)
   /-- 这张卡给与对方战斗伤害时（`direct` 为真时：直接攻击给与对方战斗伤害时）。攻击力（守备力）高的一方给与伤害：
   攻击的怪兽（攻击表示的对方怪兽、贯通伤害、直接攻击），或者攻击力、守备力比攻击的怪兽高的被攻击的怪兽
@@ -934,6 +940,15 @@ inductive TrigWhen where
   攻击的怪兽是这张卡）。每只怪兽每回合只诱发一次（`Monster.dealt`；见开头的「简化」）。
   一刀两断侍、忍者头领 佐助、刷拉拉骑士、燃烧拳击手 击后脑勺拳手、纳米破坏者 -/
   | battleStart
+  deriving Repr, DecidableEq
+
+/-- 战斗破坏的怪兽的哪个数值（`TrigEffect.foe`）：原本攻击力（`half` 为真时一半，小数舍去）、原本守备力、
+等级 × `n`（超量、连接怪兽的等级是 0）。被破坏的怪兽已经不在场上，ygopro 的 `GetAttack`、`GetDefense`、
+`GetLevel` 也就是卡上写的数值（`FoeStat.of`） -/
+inductive FoeStat where
+  | atk (half : Bool)
+  | dfn
+  | level (n : Nat)
   deriving Repr, DecidableEq
 
 /-- 怪兽的诱发效果、起动效果能做的事：`Effect` 的一部分。含义见 `TrigEffect.toEffect`。
@@ -987,6 +1002,13 @@ inductive TrigEffect where
   | mill (mine opp : Nat)
   /-- 从自己卡组（手卡）特殊召唤任意数量的同名卡（`Effect.swarm`）。鬣狗、英雄小子、首领龟、D少年组、巨型病毒 -/
   | swarm (w : Swarm)
+  /-- 给与对方战斗破坏的怪兽的数值（`FoeStat`）的伤害（`gain` 为真时：自己回复这个数值的基本分）。只和
+  「战斗破坏对方怪兽时」（`TrigWhen.destroysByBattle`）一起用：诱发时就按被破坏的怪兽算好，变成 `damage`、`gainLP`
+  （`Pend.withFoe`；ygopro 的 `SetTargetParam`）。守护天使 贞德、王家骑士、元素英雄 火焰翼侠、炎狱龙人（等级 × 200）、
+  强劲战士（一半）、KA-2 死亡钳（等级 × 500）。没有按被破坏的怪兽算好的（不会出现）什么也不做。
+  元素英雄 火焰翼侠、闪光火焰翼侠、异色眼龙的脚本以被破坏的怪兽为对象，结算时按它重新算（它已经离开墓地的话
+  什么也不做）；模型在诱发时算好（见 `Basic.lean` 开头的「简化」） -/
+  | foe (st : FoeStat) (gain : Bool)
   deriving Repr, DecidableEq
 
 def TrigEffect.toEffect : TrigEffect → Effect
@@ -1013,6 +1035,7 @@ def TrigEffect.toEffect : TrigEffect → Effect
   | .turnSet => .turnSet
   | .mill a b => .mill a b
   | .swarm w => .swarm w
+  | .foe _ _ => .damage 0 0
 
 /-- 结算时不会让局面「变大」的诱发效果（和 `Effect.safe` 一样）：除了可以从墓地特殊召唤的、以墓地的怪兽为对象
 加入手卡或者特殊召唤的以外都是。

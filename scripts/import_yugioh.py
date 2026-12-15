@@ -1590,7 +1590,27 @@ SPELL_TEMPLATES += [(TALLY_DAMAGE, lambda m: tally(m[1], m[2])), (TALLY_GAIN, la
 # triggers can miss the timing (`canMiss`, see `Pend.misses` in YuGiOh/Rules.lean): mandatory ones and
 # optional "If ...: You can" ones cannot.
 BATTLE_DESTROYED = r"(?:When|If) this card is destroyed by battle and sent to the (?:GY|Graveyard)(?::|,) "
-DESTROYS_BY_BATTLE = r"(?:When|If) this card destroys an opponent's monster by battle( and sends it to the (?:GY|Graveyard))?: "
+# "a monster" and "an opponent's monster" are the same event (EVENT_BATTLE_DESTROYING: only the opponent's monsters
+# battle this card)
+DESTROYS_BY_BATTLE = (r"(?:When|If) this card destroys (?:a|an opponent's) monster by battle"
+                      r"( and sends it to the (?:GY|Graveyard))?: ")
+# A stat of the monster this card destroyed by battle (`FoeStat`): its ATK (half of it), DEF, or Level x n. It has left
+# the field, so `GetAttack`, `GetBaseAttack`, `GetDefense` and `GetLevel` are all the printed values.
+FOE_STAT = (r"(?:(?P<half>half )?(?:the (?:original )?ATK of (?:the destroyed monster|that monster)"
+            r"|(?:the destroyed monster's|that monster's) (?:original )?ATK)"
+            r"|(?P<dfn>the (?:original )?DEF of (?:the destroyed monster|that monster)"
+            r"|(?:the destroyed monster's|that monster's) (?:original )?DEF)"
+            r"|the (?:original )?Level of (?:the destroyed monster|that monster)(?: in the (?:GY|Graveyard))?"
+            r" x (?P<x>\d+)(?: points)?)(?: in the (?:GY|Graveyard))?")
+
+
+def foe_stat(m: re.Match) -> str:
+    """The `FoeStat` of a FOE_STAT match."""
+    if m["x"]:
+        return f"(.level {m['x']})"
+    if m["dfn"]:
+        return ".dfn"
+    return f"(.atk {'true' if m['half'] else 'false'})"
 BATTLE_DAMAGE = (r"(?:When|If) this card inflicts [Bb]attle [Dd]amage to your opponent(?:'s Life Points)?"
                  r"( by a direct attack)?(?::|,) ")
 
@@ -1741,6 +1761,24 @@ MONSTER_TRIGGER_TEMPLATES = [
                     f".search {card_filter(m[3], maxLevel=m[2])} false", optional=True, can_miss=when_can_miss(m))),
     (DESTROYS_BY_BATTLE + r"Inflict (\d+) (?:points of )?damage to your opponent\.",
      lambda m: trig(f"(.destroysByBattle {'true' if m[1] else 'false'})", f".damage {m[2]} 0")),
+    # Damage or LP equal to a stat of the destroyed monster (`TrigEffect.foe`, worked out when the effect is
+    # triggered: `Pend.withFoe`): all mandatory, EVENT_BATTLE_DESTROYING with `c:IsRelateToBattle()` and (with "sends
+    # it to the GY") `bc:IsLocation(LOCATION_GRAVE)`; the amount is set with `SetTargetParam` (Guardian Angel Joan and
+    # Elemental HERO Steam Healer `GetBaseAttack`, Royal Knight `GetDefense`, Mighty Warrior `GetAttack()/2`, KA-2 Des
+    # Scissors and Needle Burrower `GetLevel()*500`). Flamvell Grunika is a field trigger on EVENT_BATTLE_DESTROYED
+    # whose `GetReasonCard` is this card, in the Monster Zone. Elemental HERO Flame Wingman, Shining Flare Wingman and
+    # Odd-Eyes Dragon target the destroyed monster and work the amount out again on resolution (nothing if it has left
+    # the GY by then; a known simplification).
+    (DESTROYS_BY_BATTLE + r"Inflict damage to your opponent equal to " + FOE_STAT + r"\.",
+     lambda m: trig(f"(.destroysByBattle {'true' if m[1] else 'false'})", f".foe {foe_stat(m)} false")),
+    (DESTROYS_BY_BATTLE + r"Gain LP equal to " + FOE_STAT + r"\.",
+     lambda m: trig(f"(.destroysByBattle {'true' if m[1] else 'false'})", f".foe {foe_stat(m)} true")),
+    (r"When this card destroys a monster by battle and sends it to the Graveyard, gain Life Points equal to "
+     + FOE_STAT + r"\.",
+     lambda m: trig("(.destroysByBattle true)", f".foe {foe_stat(m)} true")),
+    (r"When this card destroys a monster and sends it to the Graveyard as a result of battle, inflict damage to your "
+     r"opponent's Life Points equal to " + FOE_STAT + r"\.",
+     lambda m: trig("(.destroysByBattle true)", f".foe {foe_stat(m)} false")),
     # Elemental HERO Nova Master draws (the condition `aux.bdocon`).
     (DESTROYS_BY_BATTLE + r"Draw (\d+) cards?\.",
      lambda m: trig(f"(.destroysByBattle {'true' if m[1] else 'false'})", f".draw {m[2]}")),
@@ -2021,7 +2059,7 @@ TRIG_WHEN = [
     (r"(?P<wi>When|If) this card (?P<on>on the field )?is destroyed(?P<by> by (?:a )?card effect|)"
      r" and sent to the (?:GY|Graveyard)(?::|,) ",
      lambda m: f"(.destroyed {'true' if m['by'] else 'false'} {'true' if m['on'] else 'false'})"),
-    (r"(?P<wi>When|If) this card destroys an opponent's monster by battle(?P<tg> and sends it to the "
+    (r"(?P<wi>When|If) this card destroys (?:a|an opponent's) monster by battle(?P<tg> and sends it to the "
      r"(?:GY|Graveyard))?(?:: |, (?=you can))",
      lambda m: f"(.destroysByBattle {'true' if m['tg'] else 'false'})"),
     (r"(?P<wi>When|If) this card inflicts [Bb]attle [Dd]amage to your opponent(?:'s Life Points)?"
@@ -3085,12 +3123,14 @@ def classify_monster(c: dict) -> tuple[list[str], tuple[str, str] | None, dict |
         # Keyword sentences before a battle-damage trigger: Airknight Parshath (piercing), Wattcobra (direct attack).
         # Not with "can attack twice": the model lets the trigger fire once per turn (`Monster.dealt`). Also before a
         # trigger when destroyed on the field: T.G. Power Gladiator (piercing), XX-Saber Garsem (ATK per "X-Saber").
+        # And before a trigger when it destroys a monster by battle: Elemental HERO Shining Flare Wingman (ATK per
+        # "Elemental HERO" card in the GY).
         sents = sentences(text)
         for k in range(1, len(sents)):
             kws = [keyword_of(x) for x in sents[:k]]
             t = match_template(MONSTER_TRIGGER_TEMPLATES, " ".join(sents[k:])) if all(kws) else None
-            if t and t["when"].startswith(("(.battleDamage", "(.destroyed")) and "doubleAttack" not in kws \
-                    and not t.get("tribute"):
+            if t and t["when"].startswith(("(.battleDamage", "(.destroyed", "(.destroysByBattle")) \
+                    and "doubleAttack" not in kws and not t.get("tribute"):
                 return kws, None, dict(t, once=hard), None, None
         # "Cannot be Special Summoned." before a trigger (`MonsterSpec.noSpecial`, EFFECT_SPSUMMON_CONDITION with
         # aux.FALSE): Blackwing - Blizzard the Far North.

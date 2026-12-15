@@ -1794,13 +1794,28 @@ def State.battleKills (s : State) (side : Side) (id foe : Nat) : Bool :=
 /-- 被战斗破坏的怪兽会送去墓地吗：衍生物消失，灵摆怪兽表侧表示加入额外卡组 -/
 def Monster.goesToGrave (m : Monster) : Bool := !m.token && m.spec.scale.isNone
 
+/-- 战斗破坏的怪兽 `m` 的数值（`FoeStat`）：卡上写的攻击力（的一半）、守备力、等级 × `n` -/
+def FoeStat.of : FoeStat → Monster → Nat
+  | .atk half, m => if half then m.spec.atk / 2 else m.spec.atk
+  | .dfn, m => m.spec.dfn
+  | .level n, m => m.spec.level * n
+
+/-- 按战斗破坏的怪兽 `foe` 算好的效果：「给与（回复）被破坏的怪兽的数值」（`TrigEffect.foe`）变成给与伤害
+（回复基本分），别的效果不变 -/
+def TrigEffect.withFoe (foe : Monster) : TrigEffect → TrigEffect
+  | .foe st gain => if gain then .gainLP (st.of foe) else .damage (st.of foe) 0
+  | e => e
+
+def Pend.withFoe (foe : Monster) (p : Pend) : Pend := { p with effect := p.effect.withFoe foe }
+
 /-- 战斗破坏之后：`side` 一方的怪兽 `m` 战斗破坏了对方的怪兽 `foe`（`kill`：`foe` 真的被破坏了），
 `m` 还在场上的话，它的「这张卡战斗破坏对方怪兽时」的效果诱发（`foe` 送去了墓地的话，
 「战斗破坏对方怪兽送去墓地时」的效果也诱发）。两只怪兽互相破坏的话都不在场上了，都不诱发
-（ygopro 照样产生 `EVENT_BATTLE_DESTROYING` 事件，脚本的条件 `aux.bdocon`、`aux.bdogcon` 要 `c:IsRelateToBattle()`） -/
+（ygopro 照样产生 `EVENT_BATTLE_DESTROYING` 事件，脚本的条件 `aux.bdocon`、`aux.bdogcon` 要 `c:IsRelateToBattle()`）。
+「给与被破坏的怪兽的攻击力的伤害」这样的效果在诱发时就按 `foe` 算好（`Pend.withFoe`） -/
 def State.destroying (s : State) (kill : Bool) (side : Side) (m foe : Monster) : State :=
   if kill && ((s.player side).monster? m.id).isSome then
-    s.addPending (m.fires side (.destroysByBattle foe.goesToGrave))
+    s.addPending ((m.fires side (.destroysByBattle foe.goesToGrave)).map (Pend.withFoe foe))
   else s
 
 /-- 伤害计算时攻击的怪兽 `a` 的攻击力。雷魔神-桑迦的效果让它变成 0：减去效果结算时的攻击力，

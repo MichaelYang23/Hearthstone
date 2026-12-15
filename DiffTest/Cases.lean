@@ -103,11 +103,12 @@ def standIns : List Card :=
   [Puzzles.kochiTheDaybreak, Puzzles.ariaTheMelodiousDiva, Puzzles.gagagaGardna, Puzzles.sForceEdgeRazor]
 
 /-- 局面里不是真卡的卡的名字：残局里假想的卡（比如去掉了「1 回合 1 次」的游击风筝），ygopro 里没有它们。
-「正规召唤过」（`Card.proper`）不算：比较程序把它放到 ygopro 里 -/
+「正规召唤过」（`Card.proper`）不算：比较程序把它放到 ygopro 里。场上的衍生物（`Monster.token`）也不算：
+比较程序按名字在 ygopro 的卡片数据库里找它，找不到的话不比较 -/
 def fakeCards (s : State) : List String :=
   let real := realCardList ++ standIns
   let fake (c : Card) := !real.contains c.reset
-  let fakeMonster (m : Monster) := !real.any fun c => c.name == m.name && c.kind == .monster m.spec
+  let fakeMonster (m : Monster) := !m.token && !real.any fun c => c.name == m.name && c.kind == .monster m.spec
   let side (p : Player) :=
     ((p.hand ++ p.deck ++ p.grave ++ p.banished ++ p.extra ++ p.extraUp ++ p.spellTraps.map (·.card)).filter fake).map
       (·.name) ++

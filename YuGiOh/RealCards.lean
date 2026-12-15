@@ -13,10 +13,10 @@ import YuGiOh.Basic
 * 效果只有贯穿、直接攻击、两次攻击、按张数上升或下降攻击力（`StatPer`，破坏之剑士、机械王、姆卡姆卡、秒杀之暗杀者）、给场上的怪兽加减攻击力（`Boost`，总剑司令 加特姆士、超级流星）、不会被战斗破坏（`BattleProof`，翻弄敌人的精灵剑士、旋翼机人；`Shield`，亚马逊女王）、这张卡进行的战斗中不受战斗伤害（重型战士）、召唤规则的特殊召唤（`Proc`，电子龙、诡术师）、可以作为 2 只的数量解放（帝王海马）、可以不用解放作召唤（电子鲨）这几种能力的效果怪兽：145 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
 * 手坑（效果是从手卡丢弃发动的一个诱发即时效果）：3 张；
 * 效果是一个从手卡发动的起动效果（把这张卡从手卡丢弃或者送去墓地，在自己的主要阶段发动；`Trigger.main`）的效果怪兽：9 张（守墓的司令官、电虫……）；
-* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：192 张（反转效果、召唤成功时、反转召唤成功时、被战斗破坏时、从场上送去墓地时、战斗破坏对方怪兽时、被丢弃去墓地时、伤害步骤开始时）；
+* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：198 张（反转效果、召唤成功时、反转召唤成功时、被战斗破坏时、从场上送去墓地时、战斗破坏对方怪兽时、被丢弃去墓地时、伤害步骤开始时）；
 * 效果是一个起动效果（`IgnAbility`）的效果怪兽：37 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……；「1 回合 1 次：可以把这张卡变成里侧守备表示」的还可以再有一个反转召唤成功时的诱发效果，两边都算）；
 * 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：8 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
-* 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：89 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
+* 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：93 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
 * 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：195 张（通常、速攻、永续、装备、场地、仪式魔法）；
 * 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：87 张（通常、反击、永续陷阱）。
 
@@ -3520,6 +3520,14 @@ When this card destroys an opponent's monster by battle and sends it to the GY: 
 def flamvellFiredog : Card :=
   { name := "炎狱地狱犬", kind := .monster { level := 4, atk := 1900, dfn := 200, race := .beast, attr := .fire, trigger := some { when := (.destroysByBattle true), effect := .summonCard .deck { attrs := [.fire], maxDef := some 200, except := ["炎狱地狱犬"] } none, optional := true, canMiss := true } }, series := ["Flamvell"] }
 
+/-- 炎狱龙人（Flamvell Grunika）· 炎属性 · 龙族 · 4 星 · 攻 1700 / 守 200 · 效果怪兽 · 密码 77372241 · 诱发效果（战斗破坏对方怪兽送去墓地时）
+
+这张卡战斗破坏怪兽送去墓地时，给与对方基本分破坏怪兽的等级×200的数值的伤害。
+
+If this card destroys a monster by battle and sends it to the GY: Inflict damage to your opponent equal to the original Level of the destroyed monster x 200. -/
+def flamvellGrunika : Card :=
+  { name := "炎狱龙人", kind := .monster { level := 4, atk := 1700, dfn := 200, race := .dragon, attr := .fire, trigger := some { when := (.destroysByBattle true), effect := .foe (.level 200) false } }, series := ["Flamvell"] }
+
 /-- 蜻蜓（Flying Kamakiri #1）· 风属性 · 昆虫族 · 4 星 · 攻 1400 / 守 900 · 效果怪兽 · 密码 84834865 · 诱发效果（被战斗破坏送去墓地时）
 
 这张卡被战斗破坏送去墓地时，可以从自己卡组把1只攻击力1500以下的风属性怪兽在自己场上表侧攻击表示特殊召唤。
@@ -3705,6 +3713,14 @@ If this card is discarded to the GY by card effect: Target 1 Spell/Trap on the f
 def grenTacticianOfDarkWorld : Card :=
   { name := "暗黑界的策士 格林", kind := .monster { level := 2, atk := 300, dfn := 500, race := .fiend, attr := .dark, trigger := some { when := (.discarded true false), effect := .destroySpellTrap } }, series := ["Dark World"] }
 
+/-- 守护天使 贞德（Guardian Angel Joan）· 光属性 · 天使族 · 7 星 · 攻 2800 / 守 2000 · 效果怪兽 · 密码 68007326 · 诱发效果（战斗破坏对方怪兽送去墓地时）
+
+①：这张卡战斗破坏怪兽送去墓地的场合发动。自己基本分回复那只怪兽的原本攻击力的数值。
+
+When this card destroys a monster by battle and sends it to the GY: Gain LP equal to that monster's original ATK in the GY. -/
+def guardianAngelJoan : Card :=
+  { name := "守护天使 贞德", kind := .monster { level := 7, atk := 2800, dfn := 2000, race := .fairy, attr := .light, trigger := some { when := (.destroysByBattle true), effect := .foe (.atk false) true } }, series := ["Guardian"] }
+
 /-- 游击风筝（Guerilla Kite）· 炎属性 · 恶魔族 · 4 星 · 攻 1600 / 守 200 · 调整 · 效果怪兽 · 密码 54629413 · 诱发效果（从场上送去墓地时）
 
 「游击风筝」的效果1回合只能使用1次。
@@ -3818,6 +3834,14 @@ def ironBlacksmithKotetsu : Card :=
 When this card is Normal Summoned: You can target 1 Level 2 or lower monster in your GY; Special Summon that target in Defense Position, but negate its effects. -/
 def junkSynchron : Card :=
   { name := "废品同调士", kind := .monster { level := 3, atk := 1300, dfn := 500, race := .warrior, attr := .dark, tuner := true, trigger := some { when := (.summoned false), effect := .reborn { maxLevel := 2 } true true, optional := true, canMiss := true } }, series := ["Junk", "Synchro", "Synchron"] }
+
+/-- KA-2 死亡钳（KA-2 Des Scissors）· 暗属性 · 机械族 · 4 星 · 攻 1000 / 守 1000 · 效果怪兽 · 密码 52768103 · 诱发效果（战斗破坏对方怪兽送去墓地时）
+
+这张卡战斗破坏怪兽并将其送去墓地时，对对方基本分造成数值等同于被破坏怪兽等级×500点的伤害。
+
+When this card destroys a monster and sends it to the Graveyard as a result of battle, inflict damage to your opponent's Life Points equal to the Level of the destroyed monster x 500 points. -/
+def kA2DesScissors : Card :=
+  { name := "KA-2 死亡钳", kind := .monster { level := 4, atk := 1000, dfn := 1000, race := .machine, attr := .dark, trigger := some { when := (.destroysByBattle true), effect := .foe (.level 500) false } } }
 
 /-- 暗黑界的刺客 卡其（Kahkki, Guerilla of Dark World）· 暗属性 · 恶魔族 · 2 星 · 攻 300 / 守 500 · 效果怪兽 · 密码 25847467 · 诱发效果（被效果丢弃去墓地时）
 
@@ -4020,6 +4044,14 @@ If this card is destroyed by card effect and sent to the GY: You can Special Sum
 def necroFleur : Card :=
   { name := "死之花", kind := .monster { level := 1, atk := 0, dfn := 0, race := .plant, attr := .dark, trigger := some { when := (.destroyed true false), effect := .summonCard .deck { name := some "时花之魔女" } none, optional := true } }, series := ["Fleur"] }
 
+/-- 钢针螯（Needle Burrower）· 暗属性 · 机械族 · 5 星 · 攻 1700 / 守 1700 · 效果怪兽 · 密码 98162242 · 诱发效果（战斗破坏对方怪兽送去墓地时）
+
+这张卡战斗破坏怪兽并将其送去墓地时，对对方基本分造成数值等同于被破坏怪兽等级×500点的伤害。
+
+When this card destroys a monster and sends it to the Graveyard as a result of battle, inflict damage to your opponent's Life Points equal to the Level of the destroyed monster x 500 points. -/
+def needleBurrower : Card :=
+  { name := "钢针螯", kind := .monster { level := 5, atk := 1700, dfn := 1700, race := .machine, attr := .dark, trigger := some { when := (.destroysByBattle true), effect := .foe (.level 500) false } } }
+
 /-- 针虫（Needle Worm）· 地属性 · 昆虫族 · 2 星 · 攻 750 / 守 600 · 效果怪兽 · 密码 81843628 · 诱发效果（反转）
 
 反转：对方卡组最上面的5张卡送去墓地。
@@ -4059,6 +4091,14 @@ def nimbleMomonga : Card :=
 At the start of the Damage Step, if this card attacks a face-up Defense Position monster: Destroy that monster. -/
 def ninjaGrandmasterSasuke : Card :=
   { name := "忍者头领 佐助", kind := .monster { level := 4, atk := 1800, dfn := 1000, race := .warrior, attr := .light, trigger := some { when := .battleStart, effect := .destroyFoe [.defense, .faceDown] { faceDown := true }, cond := (.foe [.defense] {}) } }, series := ["Ninja"] }
+
+/-- 异色眼龙（Odd-Eyes Dragon）· 暗属性 · 龙族 · 7 星 · 攻 2500 / 守 2000 · 效果怪兽 · 密码 53025096 · 诱发效果（战斗破坏对方怪兽送去墓地时）
+
+①：这张卡战斗破坏对方怪兽送去墓地的场合发动。给与对方那只怪兽的原本攻击力一半数值的伤害。
+
+If this card destroys an opponent's monster by battle and sends it to the Graveyard: Inflict damage to your opponent equal to half the original ATK of that monster in the Graveyard. -/
+def oddEyesDragon : Card :=
+  { name := "异色眼龙", kind := .monster { level := 7, atk := 2500, dfn := 2000, race := .dragon, attr := .dark, trigger := some { when := (.destroysByBattle true), effect := .foe (.atk true) false } }, series := ["-Eyes Dragon", "Odd-Eyes"] }
 
 /-- 执着的老魔术师（Old Vindictive Magician）· 暗属性 · 魔法师族 · 2 星 · 攻 450 / 守 600 · 效果怪兽 · 密码 45141844 · 诱发效果（反转）
 
@@ -4211,6 +4251,14 @@ def redGadget : Card :=
 When this card inflicts battle damage to your opponent: Inflict 300 damage to your opponent. -/
 def roseWarriorOfRevenge : Card :=
   { name := "复仇的女战士 罗丝", kind := .monster { level := 4, atk := 1600, dfn := 600, race := .warrior, attr := .fire, tuner := true, trigger := some { when := (.battleDamage false), effect := .damage 300 0 } }, series := ["Rose"] }
+
+/-- 王家骑士（Royal Knight）· 光属性 · 天使族 · 3 星 · 攻 1300 / 守 800 · 效果怪兽 · 密码 68280530 · 诱发效果（战斗破坏对方怪兽送去墓地时）
+
+这张卡战斗破坏怪兽送去墓地时，自己基本分回复破坏怪兽的守备力的数值。
+
+When this card destroys a monster by battle and sends it to the Graveyard, gain Life Points equal to the DEF of the destroyed monster. -/
+def royalKnight : Card :=
+  { name := "王家骑士", kind := .monster { level := 3, atk := 1300, dfn := 800, race := .fairy, attr := .light, trigger := some { when := (.destroysByBattle true), effect := .foe .dfn true } } }
 
 /-- 石像怪道化师（Ryu-Kishin Clown）· 暗属性 · 恶魔族 · 2 星 · 攻 800 / 守 500 · 效果怪兽 · 密码 42647539 · 诱发效果（召唤·反转召唤·特殊召唤成功时）
 
@@ -6168,6 +6216,17 @@ Must be Fusion Summoned. Gains 100 ATK for each "Elemental HERO" monster in your
 def elementalHEROEscuridao : Card :=
   { name := "元素英雄 幽冥女郎", kind := .monster { level := 8, atk := 2500, dfn := 2000, race := .warrior, attr := .dark, noSpecial := true, atkPer := some { f := { series := some "Elemental HERO" }, n := 100, myGrave := true }, extra := some (.fusion [{ series := some "Elemental HERO" }, { attrs := [.dark] }]) }, series := ["Elemental HERO", "HERO"] }
 
+/-- 元素英雄 火焰翼侠（Elemental HERO Flame Wingman）· 风属性 · 战士族 · 6 星 · 攻 2100 / 守 1200 · 融合怪兽 · 效果怪兽 · 密码 35809262 · 只能融合召唤 · 诱发效果（战斗破坏对方怪兽送去墓地时）
+
+「元素英雄 羽翼侠」＋「元素英雄 爆热女郎」
+这张卡不用融合召唤不能特殊召唤。
+①：这张卡战斗破坏怪兽送去墓地的场合发动。给与对方那只怪兽的原本攻击力数值的伤害。
+
+"Elemental HERO Avian" + "Elemental HERO Burstinatrix"
+Must be Fusion Summoned. When this card destroys a monster by battle and sends it to the GY: Inflict damage to your opponent equal to the ATK of the destroyed monster in the GY. -/
+def elementalHEROFlameWingman : Card :=
+  { name := "元素英雄 火焰翼侠", kind := .monster { level := 6, atk := 2100, dfn := 1200, race := .warrior, attr := .wind, noSpecial := true, trigger := some { when := (.destroysByBattle true), effect := .foe (.atk false) false }, extra := some (.fusion [{ name := some "元素英雄 羽翼侠" }, { name := some "元素英雄 爆热女郎" }]) }, series := ["Elemental HERO", "HERO", "Wingman"] }
+
 /-- 元素英雄 爆裂火焰侠（Elemental HERO Inferno）· 炎属性 · 炎族 · 8 星 · 攻 2300 / 守 1600 · 融合怪兽 · 效果怪兽 · 密码 68745629 · 只能融合召唤、这张卡和水属性的表侧表示怪兽战斗的场合，伤害步骤内攻击力上升 1000
 
 「元素英雄 炽热侠」＋「元素英雄 火焰女郎」
@@ -6209,6 +6268,18 @@ Must be Fusion Summoned and cannot be Special Summoned by other ways. This card 
 def elementalHEROPhoenixEnforcer : Card :=
   { name := "元素英雄 凤凰人", kind := .monster { level := 6, atk := 2100, dfn := 1200, race := .warrior, attr := .fire, noSpecial := true, battleProof := some {}, extra := some (.fusion [{ name := some "元素英雄 羽翼侠" }, { name := some "元素英雄 爆热女郎" }]) }, series := ["Elemental HERO", "HERO"] }
 
+/-- 元素英雄 闪光火焰翼侠（Elemental HERO Shining Flare Wingman）· 光属性 · 战士族 · 8 星 · 攻 2500 / 守 2100 · 融合怪兽 · 效果怪兽 · 密码 25366484 · 只能融合召唤、自己墓地的 `{ series := some "Elemental HERO", sort := .any }` 卡每有 1 张攻击力上升 300 · 诱发效果（战斗破坏对方怪兽送去墓地时）
+
+「元素英雄 火焰翼侠」＋「元素英雄 电光侠」
+这张卡不用融合召唤不能特殊召唤。
+①：这张卡的攻击力上升自己墓地的「元素英雄」卡数量×300。
+②：这张卡战斗破坏怪兽送去墓地的场合发动。给与对方那只怪兽的原本攻击力数值的伤害。
+
+"Elemental HERO Flame Wingman" + "Elemental HERO Sparkman"
+Must be Fusion Summoned. Gains 300 ATK for each "Elemental HERO" card in your GY. If this card destroys a monster by battle and sends it to the GY: Inflict damage to your opponent equal to that monster's original ATK in the GY. -/
+def elementalHEROShiningFlareWingman : Card :=
+  { name := "元素英雄 闪光火焰翼侠", kind := .monster { level := 8, atk := 2500, dfn := 2100, race := .warrior, attr := .light, noSpecial := true, atkPer := some { f := { series := some "Elemental HERO", sort := .any }, n := 300, myGrave := true }, trigger := some { when := (.destroysByBattle true), effect := .foe (.atk false) false }, extra := some (.fusion [{ name := some "元素英雄 火焰翼侠" }, { name := some "元素英雄 电光侠" }]) }, series := ["Elemental HERO", "HERO", "Wingman"] }
+
 /-- 元素英雄 闪光凤凰人（Elemental HERO Shining Phoenix Enforcer）· 炎属性 · 战士族 · 8 星 · 攻 2500 / 守 2100 · 融合怪兽 · 效果怪兽 · 密码 88820235 · 只能融合召唤、自己墓地的 `{ series := some "Elemental HERO", sort := .any }` 卡每有 1 张攻击力上升 300、不会被战斗破坏
 
 「元素英雄 凤凰人」＋「元素英雄 电光侠」
@@ -6218,6 +6289,16 @@ def elementalHEROPhoenixEnforcer : Card :=
 Must be Fusion Summoned and cannot be Special Summoned by other ways. This card gains 300 ATK for each "Elemental HERO" card in your Graveyard. This card cannot be destroyed by battle. -/
 def elementalHEROShiningPhoenixEnforcer : Card :=
   { name := "元素英雄 闪光凤凰人", kind := .monster { level := 8, atk := 2500, dfn := 2100, race := .warrior, attr := .fire, noSpecial := true, atkPer := some { f := { series := some "Elemental HERO", sort := .any }, n := 300, myGrave := true }, battleProof := some {}, extra := some (.fusion [{ name := some "元素英雄 凤凰人" }, { name := some "元素英雄 电光侠" }]) }, series := ["Elemental HERO", "HERO"] }
+
+/-- 元素英雄 蒸汽医治者（Elemental HERO Steam Healer）· 水属性 · 战士族 · 5 星 · 攻 1800 / 守 1000 · 融合怪兽 · 效果怪兽 · 密码 81197327 · 只能融合召唤 · 诱发效果（战斗破坏对方怪兽送去墓地时）
+
+「元素英雄 爆热女郎」＋「元素英雄 水泡侠」
+这张卡不用融合召唤不能特殊召唤。这张卡战斗破坏怪兽送去墓地时，自己基本分回复破坏的怪兽的原本攻击力的数值。
+
+"Elemental HERO Burstinatrix" + "Elemental HERO Bubbleman"
+Must be Fusion Summoned. If this card destroys a monster by battle and sends it to the GY: Gain LP equal to that monster's original ATK in the GY. -/
+def elementalHEROSteamHealer : Card :=
+  { name := "元素英雄 蒸汽医治者", kind := .monster { level := 5, atk := 1800, dfn := 1000, race := .warrior, attr := .water, noSpecial := true, trigger := some { when := (.destroysByBattle true), effect := .foe (.atk false) true }, extra := some (.fusion [{ name := some "元素英雄 爆热女郎" }, { name := some "元素英雄 水泡侠" }]) }, series := ["Elemental HERO", "HERO"] }
 
 /-- 元素英雄 荒野翼侠（Elemental HERO Wild Wingman）· 地属性 · 战士族 · 8 星 · 攻 1900 / 守 2300 · 融合怪兽 · 效果怪兽 · 密码 55615891 · 只能融合召唤 · 起动效果
 
@@ -6646,6 +6727,16 @@ def fabledValkyrus : Card :=
 1 Tuner + 1 or more non-Tuner monsters -/
 def gaiaKnightTheForceOfEarth : Card :=
   { name := "大地之骑士 盖亚骑士", kind := .monster { level := 6, atk := 2600, dfn := 800, race := .warrior, attr := .earth, extra := some (.synchro {} {} true) }, series := ["Gaia Knight"] }
+
+/-- 强劲战士（Mighty Warrior）· 地属性 · 战士族 · 6 星 · 攻 2200 / 守 2000 · 同调怪兽 · 效果怪兽 · 密码 53981499 · 诱发效果（战斗破坏对方怪兽时）
+
+调整＋调整以外的怪兽1只以上
+这张卡战斗破坏对方怪兽的场合，给与对方基本分破坏的怪兽的攻击力一半数值的伤害。
+
+1 Tuner + 1 or more non-Tuner monsters
+If this card destroys an opponent's monster by battle: Inflict damage to your opponent equal to half the destroyed monster's original ATK. -/
+def mightyWarrior : Card :=
+  { name := "强劲战士", kind := .monster { level := 6, atk := 2200, dfn := 2000, race := .warrior, attr := .earth, trigger := some { when := (.destroysByBattle false), effect := .foe (.atk true) false }, extra := some (.synchro {} {} true) }, series := ["Warrior"] }
 
 /-- 自然狮面草（Naturia Leodrake）· 地属性 · 兽族 · 9 星 · 攻 3000 / 守 1800 · 同调怪兽 · 密码 16527176
 
@@ -9898,6 +9989,7 @@ def monsters : List Card := [
   firestormProminence,
   flamvellFiend,
   flamvellFiredog,
+  flamvellGrunika,
   flyingKamakiri1,
   fossilTusker,
   ganbaraLancer,
@@ -9921,6 +10013,7 @@ def monsters : List Card := [
   greenGadget,
   greenTurtleSummoner,
   grenTacticianOfDarkWorld,
+  guardianAngelJoan,
   guerillaKite,
   guidingLight,
   gustoCodor,
@@ -9935,6 +10028,7 @@ def monsters : List Card := [
   ipiria,
   ironBlacksmithKotetsu,
   junkSynchron,
+  kA2DesScissors,
   kahkkiGuerillaOfDarkWorld,
   keyMouse,
   kingsKnight,
@@ -9960,11 +10054,13 @@ def monsters : List Card := [
   naturiaCliff,
   naturiaPumpkin,
   necroFleur,
+  needleBurrower,
   needleWorm,
   newdoria,
   nimbleBeaver,
   nimbleMomonga,
   ninjaGrandmasterSasuke,
+  oddEyesDragon,
   oldVindictiveMagician,
   performapalFriendonkey,
   phantomMagician,
@@ -9984,6 +10080,7 @@ def monsters : List Card := [
   raiMei,
   redGadget,
   roseWarriorOfRevenge,
+  royalKnight,
   ryuKishinClown,
   sacredCrane,
   sangan,
@@ -10227,11 +10324,14 @@ def extraMonsters : List Card := [
   dragonMasterKnight,
   dragonessTheWickedKnight,
   elementalHEROEscuridao,
+  elementalHEROFlameWingman,
   elementalHEROInferno,
   elementalHEROMudballman,
   elementalHERONovaMaster,
   elementalHEROPhoenixEnforcer,
+  elementalHEROShiningFlareWingman,
   elementalHEROShiningPhoenixEnforcer,
+  elementalHEROSteamHealer,
   elementalHEROWildWingman,
   empressJudge,
   flameGhost,
@@ -10284,6 +10384,7 @@ def extraMonsters : List Card := [
   allyOfJusticeLightGazer,
   fabledValkyrus,
   gaiaKnightTheForceOfEarth,
+  mightyWarrior,
   naturiaLeodrake,
   scrapArchfiend,
   vortexTheWhirlwind,

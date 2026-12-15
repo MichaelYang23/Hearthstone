@@ -1327,6 +1327,16 @@ theorem State.battleDestroy_core_kill {s : State} {side : Side} {id foe : Nat}
           exact List.mem_map.2 ⟨m, hmem, by simp [hid]⟩
       omega
 
+/-- 按战斗破坏的怪兽算好的效果（`Pend.withFoe`）还是「安全」的 -/
+theorem Pend.withFoe_safe (foe : Monster) (ps : List Pend) (h : ∀ p ∈ ps, p.effect.safe = true) :
+    ∀ p ∈ ps.map (Pend.withFoe foe), p.effect.safe = true := by
+  intro p hp
+  obtain ⟨q, hq, rfl⟩ := List.mem_map.1 hp
+  have := h q hq
+  simp only [Pend.withFoe]
+  revert this
+  cases q.effect <;> first | (intro h; exact h) | (rename_i st g; cases g <;> intro _ <;> rfl)
+
 /-- 「战斗破坏对方怪兽时」的效果诱发：最多 4，用的是被破坏的怪兽留下的 4 -/
 theorem State.destroying_core (s : State) (kill : Bool) (side : Side) (m foe : Monster) :
     (s.destroying kill side m foe).core ≤ s.core + 4 * kill.toNat := by
@@ -1334,7 +1344,8 @@ theorem State.destroying_core (s : State) (kill : Bool) (side : Side) (m foe : M
   split
   · rename_i h
     simp only [Bool.and_eq_true] at h
-    rw [State.addPending_core, m.fires_weight side _ (by simp)]
+    rw [State.addPending_core, pendWeight_safe (Pend.withFoe_safe foe _ (m.fires_safe side _ (by simp))),
+      List.length_map]
     have := m.fires_length side (.destroysByBattle foe.goesToGrave)
     simp only [h.1, Bool.toNat_true]
     omega

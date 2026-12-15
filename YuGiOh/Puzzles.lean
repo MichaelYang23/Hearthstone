@@ -9796,4 +9796,108 @@ theorem puzzle244_rules :
       some (["重装机甲 装甲车龙"], false) := by
   decide
 
+/-! # 第七十四部分：战斗破坏对方怪兽时，按被破坏的怪兽的数值给与伤害、回复基本分
+
+「这张卡战斗破坏怪兽送去墓地时」的伤害、回复的数值来自被破坏的怪兽（`TrigEffect.foe`，诱发时由 `Pend.withFoe`
+算出来）：元素英雄 火焰翼侠、闪光火焰翼侠（原本攻击力的伤害）、异色眼龙、强劲战士（原本攻击力一半的伤害）、
+KA-2 死亡钳、钢针螯（等级 × 500）、炎狱龙人（等级 × 200）、守护天使 贞德、元素英雄 蒸汽医治者（回复原本攻击力）、
+王家骑士（回复守备力）。被破坏的怪兽已经在墓地，ygopro 的 `GetAttack`、`GetLevel` 就是卡上写的数值：超量怪兽的等级是 0，
+场上的攻击力变化不算。自己的怪兽也被战斗破坏的话不诱发（`IsRelateToBattle`）；破坏的是衍生物的话没有送去墓地，
+只有强劲战士（「战斗破坏对方怪兽的场合」）诱发。 -/
+
+/-- 竹头木屑的植物衍生物（攻 800 / 守 500），守备表示摆在对手场上（不是这回合特殊召唤的） -/
+def plantToken : Monster :=
+  let t : TokenSpec := { name := "植物衍生物", level := 1, atk := 800, dfn := 500, race := .plant, attr := .earth }
+  { t.monster 0 false with attacks := 0, summoned := false }
+
+/-! ## 残局 245：元素英雄 火焰翼侠
+
+手卡是融合、元素英雄 羽翼侠（攻 1000）和元素英雄 爆热女郎（攻 1200），额外卡组是元素英雄 火焰翼侠（攻 2100）。
+对手场上有守备表示的包烤蒸骑-汉堡排（攻 2500 / 守 200）和魔法剑士 特兰斯（攻 2600 / 守 200）。对手 2600 点生命值。
+
+对手场上有怪兽，不能直接攻击；攻击守备表示的怪兽也没有战斗伤害。融合召唤火焰翼侠，战斗破坏特兰斯送去墓地：
+给与对手特兰斯的原本攻击力 2600 的伤害。破坏汉堡排只有 2500。 -/
+
+def puzzle245 (lp : Nat) : State :=
+  State.setup { hand := [polymerization, elementalHEROAvian, elementalHEROBurstinatrix],
+                extra := [elementalHEROFlameWingman] }
+    { lp, monsters := [steamKnightHamburk.toMonster .defense, tranceTheMagicSwordsman.toMonster .defense] }
+
+/-- 融合（素材是羽翼侠和爆热女郎），火焰翼侠攻击特兰斯，效果给与 2600 伤害 -/
+theorem puzzle245_line :
+    (puzzle245 2600).isLethal [.activate 0 none, .pass, .pass, .choose (some (.fusion 0 [0, 1] [] false)), .toBattle,
+      .pass, .pass, .attack 0 (some 1), .pass, .pass, .pass, .pass, .trigger 0 none, .pass, .pass] = true := by decide
+
+theorem puzzle245_wins : (puzzle245 2600).Wins := by decide +kernel
+
+theorem puzzle245_lp2601 : ¬ (puzzle245 2601).Wins := by decide +kernel
+
+/-- 破坏汉堡排的话是 2500 伤害（必发效果，不能不发动）。破坏衍生物（没有送去墓地）不诱发，强劲战士诱发，
+给与衍生物的原本攻击力一半的伤害。异色眼龙给与特兰斯的原本攻击力一半 1300 的伤害；闪光火焰翼侠（自己墓地有 2 张
+「元素英雄」卡，攻击力 3100）战斗破坏青眼白龙：战斗伤害 100，效果伤害 3000 -/
+theorem puzzle245_rules :
+    ((puzzle245 8000).run [.activate 0 none, .pass, .pass, .choose (some (.fusion 0 [0, 1] [] false)), .toBattle,
+      .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass]).map
+      (fun s => (s.pending.map (·.effect), (s.step .pass).isSome)) = some ([.damage 2500 0], false) ∧
+    ((puzzle245 8000).run [.activate 0 none, .pass, .pass, .choose (some (.fusion 0 [0, 1] [] false)), .toBattle,
+      .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass, .trigger 0 none, .pass, .pass]).map
+      (fun s => (s.opp.lp, s.opp.grave.map (·.name))) = some (5500, ["包烤蒸骑-汉堡排"]) ∧
+    ((State.setup { monsters := [elementalHEROFlameWingman.toMonster] }
+      { monsters := [plantToken] }).run [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass]).map
+      (fun s => (s.pending.length, s.opp.monsters.length)) = some (0, 0) ∧
+    ((State.setup { monsters := [mightyWarrior.toMonster] }
+      { monsters := [plantToken] }).run [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass]).map
+      (fun s => s.pending.map (·.effect)) = some [.damage 400 0] ∧
+    ((State.setup { monsters := [oddEyesDragon.toMonster] }
+      { monsters := [tranceTheMagicSwordsman.toMonster .defense] }).run
+      [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass, .trigger 0 none, .pass, .pass]).map
+      (·.opp.lp) = some 6700 ∧
+    ((State.setup { monsters := [elementalHEROShiningFlareWingman.toMonster],
+                    grave := [elementalHEROAvian, elementalHEROBurstinatrix] }
+      { monsters := [blueEyesWhiteDragon.toMonster] }).run [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass,
+      .pass, .pass, .trigger 0 none, .pass, .pass]).map (·.opp.lp) = some 4900 := by
+  decide
+
+/-! ## 残局 246：KA-2 死亡钳和炎狱龙人
+
+自己场上有 KA-2 死亡钳（攻 1000，破坏的怪兽的等级 × 500）和炎狱龙人（攻 1700，等级 × 200）。对手场上有守备表示的
+包烤蒸骑-汉堡排（8 星，守 200）和元素英雄 爆热女郎（3 星，守 800）。对手 4600 点生命值。
+
+两只都要用来破坏怪兽，没有直接攻击。KA-2 死亡钳破坏 8 星的汉堡排（4000），炎狱龙人破坏 3 星的爆热女郎（600）；
+反过来只有 1500 + 1600。 -/
+
+def puzzle246 (lp : Nat) : State :=
+  State.setup { monsters := [kA2DesScissors.toMonster, flamvellGrunika.toMonster] }
+    { lp, monsters := [steamKnightHamburk.toMonster .defense, elementalHEROBurstinatrix.toMonster .defense] }
+
+theorem puzzle246_line :
+    (puzzle246 4600).isLethal [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass, .trigger 0 none,
+      .pass, .pass, .attack 1 (some 0), .pass, .pass, .pass, .pass, .trigger 0 none, .pass, .pass] = true := by decide
+
+theorem puzzle246_wins : (puzzle246 4600).Wins := by decide +kernel
+
+theorem puzzle246_lp4601 : ¬ (puzzle246 4601).Wins := by decide +kernel
+
+/-- 反过来是 3100 伤害。炎狱龙人和对手的炎狱龙人同归于尽：两只都被破坏，不诱发。炎狱龙人破坏超量怪兽（等级 0）：
+诱发，伤害 0。守护天使 贞德攻击汉堡排：战斗伤害 300，回复汉堡排的原本攻击力 2500；王家骑士破坏守备表示的汉堡排，
+回复守备力 200 -/
+theorem puzzle246_rules :
+    ((puzzle246 8000).run [.toBattle, .pass, .pass, .attack 0 (some 1), .pass, .pass, .pass, .pass, .trigger 0 none,
+      .pass, .pass, .attack 1 (some 0), .pass, .pass, .pass, .pass, .trigger 0 none, .pass, .pass]).map
+      (·.opp.lp) = some 4900 ∧
+    ((State.setup { monsters := [flamvellGrunika.toMonster] } { monsters := [flamvellGrunika.toMonster] }).run
+      [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass]).map
+      (fun s => (s.pending.length, s.me.grave.map (·.name), s.opp.grave.map (·.name))) =
+      some (0, ["炎狱龙人"], ["炎狱龙人"]) ∧
+    ((State.setup { monsters := [flamvellGrunika.toMonster] } { monsters := [constellarHyades.toMonster .defense] }).run
+      [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass]).map
+      (fun s => s.pending.map (·.effect)) = some [.damage 0 0] ∧
+    ((State.setup { monsters := [guardianAngelJoan.toMonster] } { monsters := [steamKnightHamburk.toMonster] }).run
+      [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass, .trigger 0 none, .pass, .pass]).map
+      (fun s => (s.me.lp, s.opp.lp)) = some (10500, 7700) ∧
+    ((State.setup { monsters := [royalKnight.toMonster] } { monsters := [steamKnightHamburk.toMonster .defense] }).run
+      [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass, .trigger 0 none, .pass, .pass]).map
+      (fun s => (s.me.lp, s.opp.lp)) = some (8200, 8000) := by
+  decide
+
 end YuGiOh.Puzzles

@@ -83,17 +83,22 @@ class Context:
         self.codes = card_codes(set(self.engine.names))
         self.names = {code: name for name, code in self.codes.items()}
         # Tokens are not cards of RealCards.lean: their names (`TokenSpec.name`) are those of the card database,
-        # also for the passcodes that are aliases (Scapegoat's four Sheep Tokens have four)
-        for (code,) in self.engine.db.execute("select id from datas where type & ?", (ocg.TYPE_TOKEN,)):
+        # also for the passcodes that are aliases (Scapegoat's four Sheep Tokens have four). A position that starts
+        # with a Token on the field (`TokenSpec.monster`) places the first passcode of that name
+        self.token_codes: dict[str, int] = {}
+        for (code,) in self.engine.db.execute("select id from datas where type & ? order by id", (ocg.TYPE_TOKEN,)):
             self.names.setdefault(code, self.engine.names.get(code, "?"))
+            self.token_codes.setdefault(self.engine.names.get(code, "?"), code)
 
     def name(self, code: int) -> str:
         return self.names.get(code) or f"{self.engine.names.get(code, '?')}#{code}"
 
     def code(self, name: str) -> int:
-        if name not in self.codes:
-            raise Unsupported(f"no passcode for {name}")
-        return self.codes[name]
+        if name in self.codes:
+            return self.codes[name]
+        if name in self.token_codes:
+            return self.token_codes[name]
+        raise Unsupported(f"no passcode for {name}")
 
 
 # ---------------------------------------------------------------------------------------------------------------
