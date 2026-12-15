@@ -447,9 +447,18 @@ KEYWORD_SENTENCES = {
     "You take no battle damage from attacks involving this card.": "noBattleDamage",
     "You take no battle damage from battles involving this card.": "noBattleDamage",
     "You take no Battle Damage from battles involving this card.": "noBattleDamage",
+    # `MonsterSpec.noTraps` (`State.trapLock`, `State.trapsOff`): Jinzo's two sentences are one ability in its script
+    # (`EFFECT_CANNOT_TRIGGER` and `EFFECT_DISABLE` on Traps in the Spell & Trap Zones, `NegateEffect` of the resolving
+    # Trap Cards); no monster in the data has only one of them.
+    "Trap Cards, and their effects on the field, cannot be activated.": "noTraps",
+    "Negate all Trap effects on the field.": "noTraps",
+    # `MonsterSpec.foeNoTrapsInBattle` (`State.trapLock`): `EFFECT_CANNOT_ACTIVATE` for the opponent on the activation
+    # of Trap Cards from `PHASE_BATTLE_START` to `PHASE_BATTLE`. Pitch-Black Warwolf, Mirage Dragon.
+    "Your opponent cannot activate Trap Cards during the Battle Phase.": "foeNoTrapsInBattle",
 }
 KEYWORD_ZH = {"piercing": "贯穿", "directAttack": "直接攻击", "doubleAttack": "两次攻击",
-              "noBattleDamage": "这张卡进行的战斗中自己不受战斗伤害", "noSpecial": "不能特殊召唤"}
+              "noBattleDamage": "这张卡进行的战斗中自己不受战斗伤害", "noSpecial": "不能特殊召唤",
+              "noTraps": "陷阱卡不能发动，场上的陷阱卡的效果无效", "foeNoTrapsInBattle": "战斗阶段中对方不能发动陷阱卡"}
 
 # "Destroy the 1 Attack Position monster on the field with the highest ATK (your choice, if tied)." and the like
 # (`Effect.destroyTop`, `Top`): the scripts take the matching monsters at resolution, `GetMaxGroup` (`GetMinGroup`) of
@@ -2290,7 +2299,11 @@ CONTINUOUS_TRAP_TEMPLATES = [
     (r"Activate this card by targeting 1 face-up monster your opponent controls; it loses (\d+) ATK, also "
      r"it cannot attack or change its battle position\. When it leaves the field, destroy this card\.",
      lambda m: {"trigger": ".free", "effect": f".attach {lean_filter(side='some .opp')}",
-                "auras": [f".bind {m[1]}"]}),
+                "auras": [f".bind {m[1]}"], "keepsTarget": True}),
+    # Royal Decree: `EFFECT_DISABLE` on the other face-up Traps in the Spell & Trap Zones, and `NegateEffect` at
+    # `EVENT_CHAIN_SOLVING` of the other Trap Cards activated there (`Aura.negateTraps`, `State.trapsOff`).
+    (r"Negate all other Trap effects on the field\.",
+     lambda m: {"trigger": ".free", "effect": ".nothing", "auras": [".negateTraps"]}),
     (r"Activate this card by targeting 1 monster in your GY; Special Summon that target in Attack "
      r"Position\. When this card leaves the field, destroy that monster\. When that monster is "
      r"destroyed, destroy this card\.",
@@ -3646,6 +3659,7 @@ def render_lean(header: dict, monsters: list, extras: list, spells: list, traps:
                 f'  {{ name := {json.dumps(zh_name(c), ensure_ascii=False)}, kind := {render(c, r)}{series_field(c)}'
                 + (", once := true" if r["once"] else "") + oath_lean(r["oath"])
                 + cond_lean(r["cond"]) + (", staysOnLeave := true" if r.get("staysOnLeave") else "")
+                + (", keepsTarget := true" if r.get("keepsTarget") else "")
                 + (f', alt := [{", ".join(r["alt"])}]' if r.get("alt") else "")
                 + (", sendCost := true" if r.get("send") else "") + " }",
                 "",
@@ -3817,6 +3831,10 @@ def cmd_generate(args) -> None:
                 by_id[k]["passwords"].append(c["password"])
             continue
         c = dict(c, passwords=[c["password"]] if "password" in c else [])
+        # Some Tuners are listed as [Type, "Tuner"] without "Effect" although their texts are effects (ygopro's card
+        # database has `TYPE_EFFECT` for every one of them): they are Tuner Effect Monsters.
+        if c["cardType"] == "Monster" and c.get("typeLine", [])[1:] == ["Tuner"]:
+            c["typeLine"] = c["typeLine"] + ["Effect"]
         by_id[k] = c
         cards.append(c)
     ZH_BY_EN.update((c["name"]["en"], zh_name(c)) for c in cards)

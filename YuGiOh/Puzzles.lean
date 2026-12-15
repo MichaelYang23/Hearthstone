@@ -9000,4 +9000,122 @@ theorem puzzle227_rules :
       some ["青龙召唤士"] := by
   decide
 
+/-! # 第六十七部分：封锁陷阱卡
+
+人造人-念力震慑者（场上有表侧表示的它的话双方都不能发动陷阱卡，场上的陷阱卡的效果无效）、王宫的通告（场上的其他
+陷阱卡的效果无效）、漆黑的战士 狼人和幻影之龙（战斗阶段中对方不能发动陷阱卡）。陷阱卡的效果被无效的话：
+超重力网、六芒星之咒缚这样的持续效果不适用，发动了的陷阱卡结算时什么也不做（`State.trapNegated`）。
+人造人-念力震慑者召唤成功之后才封锁陷阱卡，所以召唤的时候还能用神之宣告无效，落穴不能发动。 -/
+
+/-! ## 残局 228：人造人-念力震慑者
+
+自己场上有紫翠玉龙（4 星，2000 攻）和宝贝龙（3 星，1200 攻），手卡是人造人-念力震慑者（6 星，2400 攻）。对手场上有
+表侧表示的超重力网（4 星以上的怪兽不能攻击）和盖放的神圣防护罩 -反射镜力-。
+
+解放宝贝龙上级召唤人造人-念力震慑者：超重力网的效果无效，神圣防护罩 -反射镜力-不能发动，紫翠玉龙和
+人造人-念力震慑者直接攻击：4400。不召唤的话只有宝贝龙能攻击，还会被神圣防护罩 -反射镜力-破坏；解放紫翠玉龙的话
+只有 3600。 -/
+
+def puzzle228 (lp : Nat) : State :=
+  State.setup { hand := [jinzo], monsters := [alexandriteDragon.toMonster, babyDragon.toMonster] }
+    { lp, spellTraps := [gravityBind.toFaceUp, mirrorForce.toSet] }
+
+/-- 解放第 1 只（宝贝龙）上级召唤人造人-念力震慑者，紫翠玉龙和人造人-念力震慑者直接攻击 -/
+theorem puzzle228_line :
+    (puzzle228 4400).isLethal [.summon 0 [1], .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass,
+      .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle228_wins : (puzzle228 4400).Wins := by decide +kernel
+
+theorem puzzle228_lp4401 : ¬ (puzzle228 4401).Wins := by decide +kernel
+
+/-- 不召唤的话紫翠玉龙不能攻击，宝贝龙攻击的话神圣防护罩 -反射镜力-把两只都破坏；召唤人造人-念力震慑者之后
+神圣防护罩 -反射镜力-不能发动；落穴不能对人造人-念力震慑者的召唤发动（恶魔召唤的话可以），神之宣告可以 -/
+theorem puzzle228_rules :
+    ((puzzle228 8000).run [.toBattle, .pass, .pass, .attack 0 none]).isSome = false ∧
+    ((puzzle228 8000).run [.toBattle, .pass, .pass, .attack 1 none, .pass, .activateSet 1 none, .pass, .pass]).map
+      (·.me.monsters.length) = some 0 ∧
+    ((puzzle228 8000).run [.summon 0 [1], .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass,
+      .activateSet 1 none]).isSome = false ∧
+    ((State.setup { hand := [jinzo], monsters := [babyDragon.toMonster] } { spellTraps := [trapHole.toSet] }).run
+      [.summon 0 [0], .pass, .activateSet 0 none]).isSome = false ∧
+    ((State.setup { hand := [summonedSkull], monsters := [babyDragon.toMonster] }
+      { spellTraps := [trapHole.toSet] }).run [.summon 0 [0], .pass, .activateSet 0 none]).isSome = true ∧
+    ((State.setup { hand := [jinzo], monsters := [babyDragon.toMonster] } { spellTraps := [solemnJudgment.toSet] }).run
+      [.summon 0 [0], .activateSet 0 none, .pass, .pass]).map (fun s => (s.me.monsters.length, s.opp.lp)) =
+      some (0, 4000) := by
+  decide
+
+/-! ## 残局 229：王宫的通告
+
+自己场上有紫翠玉龙（2000 攻）、精灵剑士（4 星，1400 攻）和盖放的王宫的通告（场上的其他陷阱卡的效果无效）。
+对手场上同样是表侧表示的超重力网和盖放的神圣防护罩 -反射镜力-。
+
+发动王宫的通告：超重力网的效果无效，两只怪兽都能攻击；对手照样可以发动神圣防护罩 -反射镜力-，但是效果无效，
+它送去墓地、怪兽不被破坏：3400。不发动的话一只也不能攻击。 -/
+
+def puzzle229 (lp : Nat) : State :=
+  State.setup { monsters := [alexandriteDragon.toMonster, celticGuardian.toMonster],
+                spellTraps := [royalDecree.toSet] } { lp, spellTraps := [gravityBind.toFaceUp, mirrorForce.toSet] }
+
+/-- 发动王宫的通告，紫翠玉龙和精灵剑士直接攻击 -/
+theorem puzzle229_line :
+    (puzzle229 3400).isLethal [.activateSet 0 none, .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass,
+      .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle229_wins : (puzzle229 3400).Wins := by decide +kernel
+
+theorem puzzle229_lp3401 : ¬ (puzzle229 3401).Wins := by decide +kernel
+
+/-- 不发动王宫的通告的话两只都不能攻击；发动之后神圣防护罩 -反射镜力-还能发动，结算时效果无效：
+怪兽还在，它送去墓地 -/
+theorem puzzle229_rules :
+    ((puzzle229 8000).run [.toBattle, .pass, .pass, .attack 0 none]).isSome = false ∧
+    ((puzzle229 8000).run [.toBattle, .pass, .pass, .attack 1 none]).isSome = false ∧
+    ((puzzle229 8000).run [.activateSet 0 none, .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass,
+      .activateSet 1 none, .pass, .pass]).map (fun s => (s.me.monsters.length, s.opp.grave.map (·.name))) =
+      some (2, ["神圣防护罩 -反射镜力-"]) := by
+  decide
+
+/-! ## 残局 230：漆黑的战士 狼人
+
+自己场上有精灵剑士（1400 攻），手卡是紫翠玉龙（2000 攻）和漆黑的战士 狼人（4 星，1600 攻。战斗阶段中对方不能发动
+陷阱卡）。对手场上盖放着神圣防护罩 -反射镜力-和攻击无力化（对方怪兽的攻击宣言时：无效那次攻击，结束战斗阶段）。
+
+召唤漆黑的战士 狼人，两只怪兽直接攻击：3000，对手的陷阱卡一张也不能发动。召唤攻击力更高的紫翠玉龙的话，第一次攻击
+就被攻击无力化或者神圣防护罩 -反射镜力-挡住，一点伤害也打不出来。模型没有「主要阶段 1 结束时」这个时点
+（`scripts/difftest/README.md` 的简化）：ygopro 里对手可以在进入战斗阶段之前发动和睦的使者这样的陷阱卡，那时漆黑的战士
+狼人还不封锁，所以这里对手的陷阱卡都是攻击宣言时才能发动的。 -/
+
+def puzzle230 (lp : Nat) : State :=
+  State.setup { hand := [alexandriteDragon, pitchBlackWarwolf], monsters := [celticGuardian.toMonster] }
+    { lp, spellTraps := [mirrorForce.toSet, negateAttack.toSet] }
+
+/-- 召唤手卡的第 1 张（漆黑的战士 狼人），精灵剑士和漆黑的战士 狼人直接攻击 -/
+theorem puzzle230_line :
+    (puzzle230 3000).isLethal [.summon 1 [], .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass,
+      .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle230_wins : (puzzle230 3000).Wins := by decide +kernel
+
+theorem puzzle230_lp3001 : ¬ (puzzle230 3001).Wins := by decide +kernel
+
+/-- 召唤紫翠玉龙的话对手可以发动攻击无力化，神圣防护罩 -反射镜力-把两只都破坏；召唤漆黑的战士 狼人的话两张都不能发动；
+幻影之龙也一样；主要阶段 2 召唤的话落穴又能发动了 -/
+theorem puzzle230_rules :
+    ((puzzle230 8000).run [.summon 0 [], .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass,
+      .activateSet 1 none]).isSome = true ∧
+    ((puzzle230 8000).run [.summon 0 [], .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass,
+      .activateSet 0 none, .pass, .pass]).map (·.me.monsters.length) = some 0 ∧
+    ((puzzle230 8000).run [.summon 1 [], .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass,
+      .activateSet 0 none]).isSome = false ∧
+    ((puzzle230 8000).run [.summon 1 [], .pass, .pass, .toBattle, .pass, .pass, .attack 1 none, .pass,
+      .activateSet 1 none]).isSome = false ∧
+    ((State.setup { monsters := [mirageDragon.toMonster] } { spellTraps := [negateAttack.toSet] }).run
+      [.toBattle, .pass, .pass, .attack 0 none, .pass, .activateSet 0 none]).isSome = false ∧
+    ((State.setup { hand := [alexandriteDragon], monsters := [pitchBlackWarwolf.toMonster] }
+      { spellTraps := [trapHole.toSet] }).run [.toBattle, .pass, .pass, .toMain2, .summon 0 [], .pass,
+      .activateSet 0 none]).isSome = true := by
+  decide
+
 end YuGiOh.Puzzles

@@ -10,15 +10,15 @@ import YuGiOh.Basic
 
 * 通常怪兽（灵摆怪兽只收录没有灵摆效果的）：691 张；
 * 没有效果的仪式怪兽（`MonsterSpec.ritual`；效果文本只是「可以用……仪式召唤」这样的提示）：15 张；
-* 效果只有贯穿、直接攻击、两次攻击、按张数上升或下降攻击力（`StatPer`，破坏之剑士、机械王、姆卡姆卡、秒杀之暗杀者）、给场上的怪兽加减攻击力（`Boost`，总剑司令 加特姆士、超级流星）、不会被战斗破坏（`BattleProof`，翻弄敌人的精灵剑士、旋翼机人；`Shield`，亚马逊女王）、这张卡进行的战斗中不受战斗伤害（重型战士）、召唤规则的特殊召唤（`Proc`，电子龙、诡术师）、可以作为 2 只的数量解放（帝王海马）、可以不用解放作召唤（电子鲨）这几种能力的效果怪兽：120 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
+* 效果只有贯穿、直接攻击、两次攻击、按张数上升或下降攻击力（`StatPer`，破坏之剑士、机械王、姆卡姆卡、秒杀之暗杀者）、给场上的怪兽加减攻击力（`Boost`，总剑司令 加特姆士、超级流星）、不会被战斗破坏（`BattleProof`，翻弄敌人的精灵剑士、旋翼机人；`Shield`，亚马逊女王）、这张卡进行的战斗中不受战斗伤害（重型战士）、召唤规则的特殊召唤（`Proc`，电子龙、诡术师）、可以作为 2 只的数量解放（帝王海马）、可以不用解放作召唤（电子鲨）这几种能力的效果怪兽：124 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
 * 手坑（效果是从手卡丢弃发动的一个诱发即时效果）：3 张；
 * 效果是一个从手卡发动的起动效果（把这张卡从手卡丢弃或者送去墓地，在自己的主要阶段发动；`Trigger.main`）的效果怪兽：9 张（守墓的司令官、电虫……）；
-* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：172 张（反转效果、召唤成功时、反转召唤成功时、被战斗破坏时、从场上送去墓地时、战斗破坏对方怪兽时、被丢弃去墓地时、伤害步骤开始时）；
+* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：176 张（反转效果、召唤成功时、反转召唤成功时、被战斗破坏时、从场上送去墓地时、战斗破坏对方怪兽时、被丢弃去墓地时、伤害步骤开始时）；
 * 效果是一个起动效果（`IgnAbility`）的效果怪兽：37 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……；「1 回合 1 次：可以把这张卡变成里侧守备表示」的还可以再有一个反转召唤成功时的诱发效果，两边都算）；
 * 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：8 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
 * 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：88 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
 * 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：194 张（通常、速攻、永续、装备、场地、仪式魔法）；
-* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：85 张（通常、反击、永续陷阱）。
+* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：86 张（通常、反击、永续陷阱）。
 
 手坑、诱发效果、起动效果、诱发即时效果、魔法和陷阱要求英文效果文本**整段**符合一个模板（比如「Draw 2 cards.」）。
 每张卡的标识符由英文名转成驼峰式，`name` 字段是中文名。完整的统计见 `data/yugioh/COVERAGE.md`。
@@ -3408,6 +3408,14 @@ When this card is Normal or Special Summoned: You can send 1 Level 3 or lower Dr
 def dragunityTribus : Card :=
   { name := "龙骑兵团-军事官", kind := .monster { level := 1, atk := 500, dfn := 300, race := .wingedBeast, attr := .wind, trigger := some { when := (.spSummoned true false), effect := .dump { races := [.dragon], maxLevel := 3 }, optional := true, canMiss := true } }, series := ["Dragunity"] }
 
+/-- 惧龙（Dread Dragon）· 炎属性 · 龙族 · 2 星 · 攻 1100 / 守 400 · 调整 · 效果怪兽 · 密码 51925772 · 诱发效果（被战斗破坏送去墓地时）
+
+①：这张卡被战斗破坏送去墓地时才能发动。从卡组把1只3星以下的龙族怪兽加入手卡。
+
+When this card is destroyed by battle and sent to the Graveyard, you can add 1 Level 3 or lower Dragon-Type monster from your Deck to your hand. -/
+def dreadDragon : Card :=
+  { name := "惧龙", kind := .monster { level := 2, atk := 1100, dfn := 400, race := .dragon, attr := .fire, tuner := true, trigger := some { when := .battleDestroyed, effect := .search { races := [.dragon], maxLevel := 3 } false, optional := true, canMiss := true } } }
+
 /-- 沙尘之骑士（Dust Knight）· 地属性 · 战士族 · 4 星 · 攻 1400 / 守 1200 · 效果怪兽 · 密码 35195612 · 诱发效果（反转）
 
 反转：从卡组把1只地属性怪兽送去墓地。
@@ -3665,6 +3673,14 @@ def guidingLight : Card :=
 When this card destroys an opponent's monster by battle and sends it to the Graveyard: You can Special Summon 1 WIND Psychic-Type monster with 1500 or less DEF from your Deck. -/
 def gustoCodor : Card :=
   { name := "薰风鹫", kind := .monster { level := 3, atk := 1000, dfn := 400, race := .wingedBeast, attr := .wind, trigger := some { when := (.destroysByBattle true), effect := .summonCard .deck { attrs := [.wind], races := [.psychic], maxDef := some 1500 } none, optional := true, canMiss := true } }, series := ["Gusto"] }
+
+/-- 薰风鹏（Gusto Gulldo）· 风属性 · 鸟兽族 · 3 星 · 攻 500 / 守 500 · 调整 · 效果怪兽 · 密码 65277087 · 诱发效果（从场上送去墓地时）
+
+这张卡从场上送去墓地时，可以从自己卡组把1只2星以下的名字带有「薰风」的怪兽特殊召唤。
+
+When this card is sent from the field to the Graveyard: You can Special Summon 1 Level 2 or lower "Gusto" monster from your Deck. -/
+def gustoGulldo : Card :=
+  { name := "薰风鹏", kind := .monster { level := 3, atk := 500, dfn := 500, race := .wingedBeast, attr := .wind, tuner := true, trigger := some { when := .toGrave, effect := .summonCard .deck { series := some "Gusto", maxLevel := 2 } none, optional := true, canMiss := true } }, series := ["Gusto"] }
 
 /-- 共鸣虫（Howling Insect）· 地属性 · 昆虫族 · 3 星 · 攻 1200 / 守 1300 · 效果怪兽 · 密码 93107608 · 诱发效果（被战斗破坏送去墓地时）
 
@@ -4012,6 +4028,14 @@ When this card is Normal Summoned, you can add 1 Level 2 "R-Genex" monster from 
 def rGenexMagma : Card :=
   { name := "真次世代锅炉人", kind := .monster { level := 3, atk := 1000, dfn := 200, race := .pyro, attr := .fire, trigger := some { when := (.summoned false), effect := .search { series := some "R-Genex", minLevel := 2, maxLevel := 2 } false, optional := true, canMiss := true } }, series := ["Genex", "R-Genex"] }
 
+/-- 真次世代协调员（R-Genex Overseer）· 暗属性 · 魔法师族 · 2 星 · 攻 200 / 守 100 · 调整 · 效果怪兽 · 密码 32744558 · 诱发效果（通常召唤、特殊召唤成功时）
+
+①：这张卡召唤·特殊召唤时才能发动。从手卡把1只3星以下的「次世代」怪兽特殊召唤。
+
+When this card is Normal or Special Summoned, you can Special Summon 1 Level 3 or lower "Genex" monster from your hand. -/
+def rGenexOverseer : Card :=
+  { name := "真次世代协调员", kind := .monster { level := 2, atk := 200, dfn := 100, race := .spellcaster, attr := .dark, tuner := true, trigger := some { when := (.spSummoned true false), effect := .summonCard .hand { series := some "Genex", maxLevel := 3 } none, optional := true, canMiss := true } }, series := ["Genex", "R-Genex"] }
+
 /-- 真次世代涡轮人（R-Genex Turbo）· 风属性 · 机械族 · 4 星 · 攻 1500 / 守 1300 · 效果怪兽 · 密码 6256844 · 诱发效果（通常召唤成功时）
 
 ①：这张卡召唤时才能发动。从卡组把1只1星「次世代」怪兽加入手卡。
@@ -4059,6 +4083,14 @@ def raiMei : Card :=
 When this card is Normal or Special Summoned: You can add 1 "Yellow Gadget" from your Deck to your hand. -/
 def redGadget : Card :=
   { name := "红色零件", kind := .monster { level := 4, atk := 1300, dfn := 1500, race := .machine, attr := .earth, trigger := some { when := (.spSummoned true false), effect := .search { name := some "黄色零件" } false, optional := true, canMiss := true } }, series := ["Gadget"] }
+
+/-- 复仇的女战士 罗丝（Rose, Warrior of Revenge）· 炎属性 · 战士族 · 4 星 · 攻 1600 / 守 600 · 调整 · 效果怪兽 · 密码 1557341 · 诱发效果（给与对方战斗伤害时）
+
+①：这张卡给与对方战斗伤害的场合发动。给与对方300伤害。
+
+When this card inflicts battle damage to your opponent: Inflict 300 damage to your opponent. -/
+def roseWarriorOfRevenge : Card :=
+  { name := "复仇的女战士 罗丝", kind := .monster { level := 4, atk := 1600, dfn := 600, race := .warrior, attr := .fire, tuner := true, trigger := some { when := (.battleDamage false), effect := .damage 300 0 } }, series := ["Rose"] }
 
 /-- 石像怪道化师（Ryu-Kishin Clown）· 暗属性 · 恶魔族 · 2 星 · 攻 800 / 守 500 · 效果怪兽 · 密码 42647539 · 诱发效果（召唤·反转召唤·特殊召唤成功时）
 
@@ -4730,6 +4762,14 @@ All face-up "Saber" monsters you control gain 400 ATK. -/
 def commanderGottomsSwordmaster : Card :=
   { name := "总剑司令 加特姆士", kind := .monster { level := 6, atk := 2100, dfn := 1600, race := .beastWarrior, attr := .earth, boosts := [{ f := { series := some "Saber", side := some .mine }, atkUp := 400 }] }, series := ["Gottoms"] }
 
+/-- 共同战斗的地星剑士（Comrade Swordsman of Landstar）· 地属性 · 战士族 · 3 星 · 攻 500 / 守 1200 · 调整 · 效果怪兽 · 密码 83602069 · 自己场上表侧表示的 `{ races := [.warrior], side := some .mine }` 怪兽攻击力上升 400
+
+只要这张卡在场上表侧表示存在，自己场上表侧表示存在的战士族怪兽的攻击力上升400。
+
+All Warrior-Type monsters you control gain 400 ATK. -/
+def comradeSwordsmanOfLandstar : Card :=
+  { name := "共同战斗的地星剑士", kind := .monster { level := 3, atk := 500, dfn := 1200, race := .warrior, attr := .earth, boosts := [{ f := { races := [.warrior], side := some .mine }, atkUp := 400 }], tuner := true } }
+
 /-- 电子龙（Cyber Dragon）· 光属性 · 机械族 · 5 星 · 攻 2100 / 守 1600 · 效果怪兽 · 密码 70095154 · 召唤规则的特殊召唤（只有对方场上有怪兽）
 
 ①：只有对方场上才有怪兽存在的场合，这张卡可以从手卡特殊召唤。
@@ -4978,6 +5018,14 @@ All LIGHT monsters on the field gain 500 ATK, also all DARK monsters on the fiel
 def hoshiningen : Card :=
   { name := "超级流星", kind := .monster { level := 2, atk := 500, dfn := 700, race := .fairy, attr := .light, boosts := [{ f := { attrs := [.light] }, atkUp := 500 }, { f := { attrs := [.dark] }, atkDown := 400 }] }, series := ["Attribute Booster"] }
 
+/-- 人造人-念力震慑者（Jinzo）· 暗属性 · 机械族 · 6 星 · 攻 2400 / 守 1500 · 效果怪兽 · 密码 77585513 · 陷阱卡不能发动，场上的陷阱卡的效果无效
+
+①：只要这张卡在怪兽区域存在，双方不能把陷阱卡的效果在场上发动，场上的陷阱卡的效果无效化。
+
+Trap Cards, and their effects on the field, cannot be activated. Negate all Trap effects on the field. -/
+def jinzo : Card :=
+  { name := "人造人-念力震慑者", kind := .monster { level := 6, atk := 2400, dfn := 1500, race := .machine, attr := .dark, noTraps := true }, series := ["Jinzo"] }
+
 /-- 人造人7号（Jinzo #7）· 暗属性 · 机械族 · 2 星 · 攻 500 / 守 400 · 效果怪兽 · 密码 32809211 · 直接攻击
 
 这张卡可以直接攻击对方玩家。
@@ -5130,6 +5178,14 @@ If your opponent controls a monster and you control a Level 3 monster, you can S
 def mimimic : Card :=
   { name := "似耳怪", kind := .monster { level := 3, atk := 300, dfn := 300, race := .machine, attr := .earth, proc := some { cond := .control { minLevel := 3, maxLevel := 3 } 1 true, once := true } } }
 
+/-- 幻影之龙（Mirage Dragon）· 光属性 · 龙族 · 4 星 · 攻 1600 / 守 600 · 效果怪兽 · 密码 15960641 · 战斗阶段中对方不能发动陷阱卡
+
+①：只要这张卡在怪兽区域存在，对方在战斗阶段不能把陷阱卡发动。
+
+Your opponent cannot activate Trap Cards during the Battle Phase. -/
+def mirageDragon : Card :=
+  { name := "幻影之龙", kind := .monster { level := 4, atk := 1600, dfn := 600, race := .dragon, attr := .light, foeNoTrapsInBattle := true } }
+
 /-- 迷雾恶魔（Mist Archfiend）· 暗属性 · 恶魔族 · 5 星 · 攻 2400 / 守 0 · 效果怪兽 · 密码 28601770 · 这张卡可以不用解放作召唤
 
 ①：这张卡可以不用解放作召唤。
@@ -5275,6 +5331,14 @@ def phoenixBeastGairuda : Card :=
 Cannot be destroyed by battle with a monster that has 1900 or more ATK. -/
 def pilgrimOfTheIceBarrier : Card :=
   { name := "冰结界的修验者", kind := .monster { level := 4, atk := 1500, dfn := 1000, race := .warrior, attr := .water, battleProof := some { minAtk := some 1900 } }, series := ["Ice Barrier"] }
+
+/-- 漆黑的战士 狼人（Pitch-Black Warwolf）· 暗属性 · 兽战士族 · 4 星 · 攻 1600 / 守 600 · 效果怪兽 · 密码 88975532 · 战斗阶段中对方不能发动陷阱卡
+
+①：只要这张卡在怪兽区域存在，对方在战斗阶段不能把陷阱卡发动。
+
+Your opponent cannot activate Trap Cards during the Battle Phase. -/
+def pitchBlackWarwolf : Card :=
+  { name := "漆黑的战士 狼人", kind := .monster { level := 4, atk := 1600, dfn := 600, race := .beastWarrior, attr := .dark, foeNoTrapsInBattle := true } }
 
 /-- 强力侵略者（Power Invader）· 暗属性 · 恶魔族 · 5 星 · 攻 2200 / 守 0 · 效果怪兽 · 密码 18842395 · 对方场上有 2 只以上怪兽的场合，这张卡可以不用解放作召唤
 
@@ -8518,6 +8582,14 @@ Discard 1 card, then target 1 face-up monster on the field; that target gains 15
 def risingEnergy : Card :=
   { name := "能量提升", kind := .trap .normal .free (.pump { n := 1500 }) (cost := .discard 1) }
 
+/-- 王宫的通告（Royal Decree）· 永续陷阱 · 密码 51452091
+
+①：只要这张卡在魔法与陷阱区域存在，场上的其他的陷阱卡的效果无效化。
+
+Negate all other Trap effects on the field. -/
+def royalDecree : Card :=
+  { name := "王宫的通告", kind := .trap .continuous .free .nothing (auras := [.negateTraps]), series := ["Royal"] }
+
 /-- 剑之落穴（Saber Hole）· 反击陷阱 · 密码 44901281
 
 ①：自己场上有「X-剑士」怪兽存在，自己或对方把怪兽召唤·反转召唤·特殊召唤之际才能发动。那个无效，那些怪兽破坏。
@@ -8557,7 +8629,7 @@ def sevenToolsOfTheBandit : Card :=
 
 Activate this card by targeting 1 face-up monster your opponent controls; it loses 700 ATK, also it cannot attack or change its battle position. When it leaves the field, destroy this card. -/
 def shadowSpell : Card :=
-  { name := "暗之咒缚", kind := .trap .continuous .free (.attach { side := some .opp }) (auras := [.bind 700]) }
+  { name := "暗之咒缚", kind := .trap .continuous .free (.attach { side := some .opp }) (auras := [.bind 700]), keepsTarget := true }
 
 /-- 盾矛（Shield Spear）· 通常陷阱 · 密码 3244563
 
@@ -9495,6 +9567,7 @@ def monsters : List Card := [
   draconnet,
   dragonManipulator,
   dragunityTribus,
+  dreadDragon,
   dustKnight,
   electricSnake,
   evoltileOdonto,
@@ -9527,6 +9600,7 @@ def monsters : List Card := [
   guerillaKite,
   guidingLight,
   gustoCodor,
+  gustoGulldo,
   howlingInsect,
   hydrogeddon,
   hydrotortoiseTheEmpoweredWarrior,
@@ -9570,12 +9644,14 @@ def monsters : List Card := [
   pyramidTurtle,
   rGenexCrusher,
   rGenexMagma,
+  rGenexOverseer,
   rGenexTurbo,
   radiantSpirit,
   rafflesiaSeduction,
   ragingEarth,
   raiMei,
   redGadget,
+  roseWarriorOfRevenge,
   ryuKishinClown,
   sacredCrane,
   sangan,
@@ -9658,6 +9734,7 @@ def monsters : List Card := [
   chronomalyMayanMachine,
   chronomalyMoai,
   commanderGottomsSwordmaster,
+  comradeSwordsmanOfLandstar,
   cyberDragon,
   cyberShark,
   darkDriceratops,
@@ -9689,6 +9766,7 @@ def monsters : List Card := [
   hayabusaKnight,
   heraldicBeastEale,
   hoshiningen,
+  jinzo,
   jinzo7,
   junkForward,
   junkServant,
@@ -9708,6 +9786,7 @@ def monsters : List Card := [
   majesticMechOhka,
   milusRadiant,
   mimimic,
+  mirageDragon,
   mistArchfiend,
   mudora,
   mukaMuka,
@@ -9726,6 +9805,7 @@ def monsters : List Card := [
   phantomBeastWildHorn,
   phoenixBeastGairuda,
   pilgrimOfTheIceBarrier,
+  pitchBlackWarwolf,
   powerInvader,
   queensDouble,
   rageOfTheDeepSea,
@@ -10126,6 +10206,7 @@ def traps : List Card := [
   reinforcements,
   returnOfTheSixSamurai,
   risingEnergy,
+  royalDecree,
   saberHole,
   sakuretsuArmor,
   secretBarrel,

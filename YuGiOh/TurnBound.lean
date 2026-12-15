@@ -988,25 +988,28 @@ theorem State.detach_core (s : State) (pred : SetCard → Bool) : (s.detach pred
   Nat.le_trans (State.dropSpellTraps_core _ _ _ _) (State.dropSpellTraps_core _ _ _ _)
 
 /-- 活死人的呼声不再连着怪兽：盖放的卡的数量不变，预算不变 -/
-theorem State.release_core (s : State) (ids : List Nat) (b : Bool) : (s.release ids b).core = s.core := by
-  unfold State.release
-  split
-  · have hf : ∀ (q : List SetCard) (f : SetCard → SetCard), (∀ c, (f c).faceUp = c.faceUp) →
-        faceDowns (q.map f) = faceDowns q := by
-      intro q f hf
-      induction q with
-      | nil => rfl
-      | cons c q ih => simp only [faceDowns, List.map_cons, List.countP_cons, hf] at ih ⊢; rw [ih]
-    have hw : ∀ p : Player, ({ p with spellTraps := p.spellTraps.map (SetCard.release ids) } : Player).weight =
+theorem State.releaseWith_core (s : State) (ids : List Nat) (b : Bool) (off : SetCard → Bool) :
+    (s.releaseWith ids b off).core = s.core := by
+  unfold State.releaseWith
+  have hf : ∀ (q : List SetCard) (f : SetCard → SetCard), (∀ c, (f c).faceUp = c.faceUp) →
+      faceDowns (q.map f) = faceDowns q := by
+    intro q f hf
+    induction q with
+    | nil => rfl
+    | cons c q ih => simp only [faceDowns, List.map_cons, List.countP_cons, hf] at ih ⊢; rw [ih]
+  have hw : ∀ p : Player,
+      ({ p with spellTraps := p.spellTraps.map fun c => c.release ids b (off c) } : Player).weight =
         p.weight := by
-      intro p
-      simp only [Player.weight]
-      rw [hf]
-      intro c
-      unfold SetCard.release
-      split <;> rfl
-    rw [State.modifyPlayer_core_eq _ _ _ hw, State.modifyPlayer_core_eq _ _ _ hw]
-  · rfl
+    intro p
+    simp only [Player.weight]
+    rw [hf]
+    intro c
+    unfold SetCard.release
+    split <;> rfl
+  rw [State.modifyPlayer_core_eq _ _ _ hw, State.modifyPlayer_core_eq _ _ _ hw]
+
+theorem State.release_core (s : State) (ids : List Nat) (b : Bool) : (s.release ids b).core = s.core :=
+  State.releaseWith_core s ids b s.auraOff
 
 theorem State.removeMonsters_core (s : State) (side : Side) (pred : Monster → Bool) (b : Bool) :
     (s.removeMonsters side pred b).core ≤ s.core :=
@@ -1029,10 +1032,14 @@ theorem State.dropMonsters_core_lt (s : State) (side : Side) (pred : Monster →
       fun m => m.fires side (.toGrave m.byBattle)) = ps at hb ⊢
   cases side <;> simp only [State.core, State.modifyPlayer, State.player, Player.weight, State.battleBudget] at h hb ⊢ <;> omega
 
+theorem State.releaseWith_monsters (s : State) (ids : List Nat) (b : Bool) (off : SetCard → Bool) (side : Side) :
+    ((s.releaseWith ids b off).player side).monsters = (s.player side).monsters := by
+  unfold State.releaseWith
+  cases side <;> rfl
+
 theorem State.release_monsters (s : State) (ids : List Nat) (b : Bool) (side : Side) :
-    ((s.release ids b).player side).monsters = (s.player side).monsters := by
-  unfold State.release
-  split <;> cases side <;> rfl
+    ((s.release ids b).player side).monsters = (s.player side).monsters :=
+  State.releaseWith_monsters s ids b s.auraOff side
 
 theorem State.removeMonsters_core_lt (s : State) (side : Side) (pred : Monster → Bool) (b : Bool) :
     (s.removeMonsters side pred b).core + 4 * ((s.player side).monsters.filter pred).length ≤ s.core := by
@@ -1920,11 +1927,11 @@ theorem State.fusion_core (s : State) (who : Side) (f : CardFilter) (h : Bool) (
             simp only [s1, State.core, State.modifyPlayer, State.player, Player.weight, State.battleBudget]
               at hi hi' hd hsd hp ⊢ <;> omega
         let mats := pickIdxs fs (s.player who).monsters
-        let s2 := (((s1.release (mats.map Monster.id) true).toGrave who mats false).detach
+        let s2 := (((s1.releaseWith (mats.map Monster.id) true s.auraOff).toGrave who mats false).detach
           (SetCard.attachedTo (mats.map Monster.id))).missTiming
         have h2 : s2.core ≤ s1.core + 4 * ((pickIdxs fs (s.player who).monsters).flatMap F).length := by
-          have := State.toGrave_core (s1.release (mats.map Monster.id) true) who mats false
-          simp only [Bool.false_eq_true, ↓reduceIte, State.release_core] at this
+          have := State.toGrave_core (s1.releaseWith (mats.map Monster.id) true s.auraOff) who mats false
+          simp only [Bool.false_eq_true, ↓reduceIte, State.releaseWith_core] at this
           exact State.core_missTiming (State.core_detach (Nat.le_of_eq this))
         exact State.summonTail_core rfl rfl (Position.ite_ne_faceDown d) h1 h2
       · exact Nat.le_refl _
@@ -1957,11 +1964,11 @@ theorem State.ritual_core (s : State) (who : Side) (f : CardFilter) (e : Bool) (
             simp only [s1, State.core, State.modifyPlayer, State.player, Player.weight, State.battleBudget]
               at hi' hd hsd hp ⊢ <;> omega
         let mats := pickIdxs fs (s.player who).monsters
-        let s2 := (((s1.release (mats.map Monster.id) true).toGrave who mats false).detach
+        let s2 := (((s1.releaseWith (mats.map Monster.id) true s.auraOff).toGrave who mats false).detach
           (SetCard.attachedTo (mats.map Monster.id))).missTiming
         have h2 : s2.core ≤ s1.core + 4 * ((pickIdxs fs (s.player who).monsters).flatMap F).length := by
-          have := State.toGrave_core (s1.release (mats.map Monster.id) true) who mats false
-          simp only [Bool.false_eq_true, ↓reduceIte, State.release_core] at this
+          have := State.toGrave_core (s1.releaseWith (mats.map Monster.id) true s.auraOff) who mats false
+          simp only [Bool.false_eq_true, ↓reduceIte, State.releaseWith_core] at this
           exact State.core_missTiming (State.core_detach (Nat.le_of_eq this))
         exact State.summonTail_core rfl rfl (Position.ite_ne_faceDown d) h1 h2
       · exact Nat.le_refl _
@@ -2393,6 +2400,15 @@ theorem State.core_settle {t s : State} {l : Link} {k : Nat} (h : t.core ≤ k) 
     · exact State.core_finishLink h
   · exact h
 
+theorem State.core_settleOff {s : State} {l : Link} {k : Nat} (h : s.core ≤ k) :
+    (s.settleOff l).core ≤ k := by
+  unfold State.settleOff
+  split
+  · split
+    · exact State.core_place h
+    · exact State.core_finishLink h
+  · exact h
+
 theorem TrigEffect.toEffect_safe (te : TrigEffect) : te.toEffect.safe = te.safe := by
   cases te <;> rfl
 
@@ -2413,6 +2429,10 @@ theorem State.resolveBody_core (s : State) (neg : List Nat) (pos : Nat) (l : Lin
   unfold State.resolveBody
   split
   · have := State.core_skipLink (negated := decide (pos ∈ neg)) (l := l) (Nat.le_refl s.core)
+    dsimp only
+    omega
+  split
+  · have := State.core_settleOff (l := l) (Nat.le_refl s.core)
     dsimp only
     omega
   · split
@@ -2528,9 +2548,12 @@ theorem State.wc_dropSpellTraps {t s : State} {side : Side} {pred : SetCard → 
 theorem State.wc_release {t s : State} {ids : List Nat} {b : Bool} (h : t.SameWC s) :
     (t.release ids b).SameWC s := by
   unfold State.release
-  split
-  · exact State.wc_modifyPlayer (State.wc_modifyPlayer h)
-  · exact h
+  exact State.wc_modifyPlayer (State.wc_modifyPlayer h)
+
+theorem State.wc_releaseWith {t s : State} {ids : List Nat} {b : Bool} {off : SetCard → Bool} (h : t.SameWC s) :
+    (t.releaseWith ids b off).SameWC s := by
+  unfold State.releaseWith
+  exact State.wc_modifyPlayer (State.wc_modifyPlayer h)
 
 theorem State.wc_removeMonsters {t s : State} {side : Side} {pred : Monster → Bool} {b : Bool}
     (h : t.SameWC s) : (t.removeMonsters side pred b).SameWC s :=
@@ -3319,13 +3342,13 @@ theorem State.normalSummon_budget {s x : State} {i : Nat} {ts : List Nat} {pos :
             simp only [s1, State.core, State.modifyPlayer, Player.weight, State.battleBudget, hns,
               Bool.not_true, Bool.not_false, Bool.toNat_true, Bool.toNat_false]
             omega
-          let s2 := (((s1.release ((pickIdxs ts s.me.monsters).map Monster.id) true).toGrave .mine
+          let s2 := (((s1.releaseWith ((pickIdxs ts s.me.monsters).map Monster.id) true s.auraOff).toGrave .mine
             (pickIdxs ts s.me.monsters) false).detach
             (SetCard.attachedTo ((pickIdxs ts s.me.monsters).map Monster.id))).missTiming
           have h2 : s2.core ≤ s1.core + 4 * ((pickIdxs ts s.me.monsters).flatMap F).length := by
-            have := State.toGrave_core (s1.release ((pickIdxs ts s.me.monsters).map Monster.id) true) .mine
-              (pickIdxs ts s.me.monsters) false
-            simp only [Bool.false_eq_true, ↓reduceIte, State.release_core] at this
+            have := State.toGrave_core (s1.releaseWith ((pickIdxs ts s.me.monsters).map Monster.id) true s.auraOff)
+              .mine (pickIdxs ts s.me.monsters) false
+            simp only [Bool.false_eq_true, ↓reduceIte, State.releaseWith_core] at this
             exact State.core_missTiming (State.core_detach (Nat.le_of_eq this))
           let m : Monster := { id := s.nextId, name := c.name, spec, series := c.series, pos, summoned := true }
           have hm := Monster.summon_pot m .mine rfl
@@ -3520,9 +3543,9 @@ theorem State.payCost_core_of (s : State) (who : Side) (i : Nat) (use : Monster 
     cases who <;> simp only [s2, State.core, State.modifyPlayer, State.player, Player.weight, State.battleBudget] at h2 ⊢ <;>
       omega
   have hs3 : (s.payCost who i use ts).core ≤ s2.core + 4 * ((pickIdxs ts (s1.player who).monsters).flatMap F).length := by
-    have := State.toGrave_core (s2.release ((pickIdxs ts (s1.player who).monsters).map Monster.id) true) who
-      (pickIdxs ts (s1.player who).monsters) false
-    simp only [Bool.false_eq_true, ↓reduceIte, State.release_core] at this
+    have := State.toGrave_core (s2.releaseWith ((pickIdxs ts (s1.player who).monsters).map Monster.id) true s.auraOff)
+      who (pickIdxs ts (s1.player who).monsters) false
+    simp only [Bool.false_eq_true, ↓reduceIte, State.releaseWith_core] at this
     exact State.core_detach (Nat.le_of_eq this)
   have : (s1.player who).monsters = updateAt use (s.player who).monsters i := by
     cases who <;> rfl
@@ -3985,11 +4008,11 @@ theorem State.extraSummon_budget {s x : State} {i : Nat} {ts : List Nat} {d : Bo
               simp only [s1, State.core, State.modifyPlayer, Player.weight, State.battleBudget]
               omega
             refine State.extraTail_budget rfl (Position.ite_ne_faceDown d) h1 ?_ ?_ ?_
-            · have hD := State.detach_core (s1.release ((pickIdxs ts s.me.monsters).map Monster.id) true)
+            · have hD := State.detach_core (s1.releaseWith ((pickIdxs ts s.me.monsters).map Monster.id) true s.auraOff)
                 (SetCard.attachedTo ((pickIdxs ts s.me.monsters).map Monster.id))
-              have hT := State.toGrave_core (s1.release ((pickIdxs ts s.me.monsters).map Monster.id) true) .mine
-                (pickIdxs ts s.me.monsters) false
-              simp only [Bool.false_eq_true, ↓reduceIte, State.release_core] at hT hD
+              have hT := State.toGrave_core (s1.releaseWith ((pickIdxs ts s.me.monsters).map Monster.id) true s.auraOff)
+                .mine (pickIdxs ts s.me.monsters) false
+              simp only [Bool.false_eq_true, ↓reduceIte, State.releaseWith_core] at hT hD
               have hT' := State.core_missTiming (State.core_detach (pred := SetCard.attachedTo ((pickIdxs ts s.me.monsters).map Monster.id)) (Nat.le_of_eq hT))
               simp only [s1, F] at hD hT hT' ⊢
               cases k <;> simp only [List.length_map, List.length_nil, Nat.mul_zero, Nat.add_zero] <;> omega

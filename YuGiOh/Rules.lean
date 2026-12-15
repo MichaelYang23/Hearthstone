@@ -218,6 +218,37 @@ def Pend.misses (p : Pend) : Bool := p.optional && p.canMiss
 还要结算下一环，「破坏，然后给与伤害」……），诱发了的「……时，可以……」的效果都不能发动了 -/
 def State.missTiming (s : State) : State := { s with pending := s.pending.filter fun p => !p.misses }
 
+/-! ## 封锁陷阱卡 -/
+
+/-- 召唤之际的怪兽（已经放在场上了，还没有召唤成功，`Event.summoning`）：它们的持续效果还不适用 -/
+def State.summoningIds (s : State) : List Nat :=
+  match s.window with
+  | some (.summoning ids ..) => ids
+  | _ => []
+
+/-- 场上有表侧表示的人造人-念力震慑者（`MonsterSpec.noTraps`；召唤之际的不算） -/
+def State.jinzoOn (s : State) : Bool :=
+  [Side.mine, .opp].any fun who => (s.player who).monsters.any fun m =>
+    m.faceUp && m.spec.noTraps && !s.summoningIds.contains m.id
+
+/-- 场上的陷阱卡的效果无效吗：场上有表侧表示的人造人-念力震慑者（`MonsterSpec.noTraps`），或者有编号不是 `self` 的
+表侧表示的王宫的通告（`Aura.negateTraps`）。`self` 是这张陷阱卡在魔法与陷阱区的编号（连锁上结算的陷阱卡是 `none`）。
+王宫的通告自己被无效了也照样算：那时别的陷阱卡反正也被无效了（人造人-念力震慑者，或者另一张王宫的通告：
+ygopro 里两张王宫的通告总有一张的效果适用） -/
+def State.trapsOff (s : State) (self : Option Nat) : Bool :=
+  s.jinzoOn || [Side.mine, .opp].any fun who => (s.player who).spellTraps.any fun c =>
+    c.faceUp && some c.id != self && c.card.kind.auras.contains .negateTraps
+
+/-- `who` 一方现在不能发动陷阱卡吗：场上有表侧表示的人造人-念力震慑者（`State.jinzoOn`），或者战斗阶段里
+对方场上有表侧表示的漆黑的战士 狼人（`MonsterSpec.foeNoTrapsInBattle`；召唤之际的不算） -/
+def State.trapLock (s : State) (who : Side) : Bool :=
+  s.jinzoOn || (s.phase == .battle && (s.player who.other).monsters.any fun m =>
+    m.faceUp && m.spec.foeNoTrapsInBattle && !s.summoningIds.contains m.id)
+
+/-- 魔法与陷阱区的卡 `c` 是效果被无效的陷阱卡（`State.trapsOff`）：持续效果不适用，连着的怪兽离场时它不破坏，
+它离场时连着的怪兽也不破坏（`State.release`、`State.removeSpellTraps`） -/
+def State.auraOff (s : State) (c : SetCard) : Bool := c.card.kind.isTrap && s.trapsOff (some c.id)
+
 /-! ## 离场 -/
 
 /-- 场上的卡离场：送去墓地，或者（`banish` 为真时）除外。灵摆怪兽卡不送去墓地，表侧表示加入额外卡组
@@ -279,17 +310,24 @@ def State.detach (s : State) (pred : SetCard → Bool) : State :=
 过早的埋葬是装备魔法、暗之咒缚写着「那只怪兽离场时」，照样送去墓地 -/
 def SetCard.staysOn (c : SetCard) : Bool := c.card.staysOnLeave || (c.binds && !c.card.kind.isEquip)
 
-/-- 连着编号在 `ids` 里的怪兽的活死人的呼声、六芒星之咒缚不再连着怪兽 -/
-def SetCard.release (ids : List Nat) (c : SetCard) : SetCard :=
-  if c.attachedTo ids && c.staysOn then { c with attached := none } else c
+/-- 连着编号在 `ids` 里的怪兽的卡 `c` 不再连着怪兽，留在场上：`stays` 为真时（怪兽不是被破坏而离场，
+`c` 是活死人的呼声、六芒星之咒缚），或者 `c` 是效果被无效的陷阱卡（`off`） -/
+def SetCard.release (ids : List Nat) (stays off : Bool) (c : SetCard) : SetCard :=
+  if c.attachedTo ids && ((stays && c.staysOn) || off) then { c with attached := none } else c
 
-/-- 编号在 `ids` 里的怪兽不是被破坏而离场（`banish` 为真：除外、回到手卡、被解放、作为素材）：双方魔法与陷阱区里
-连着它们的活死人的呼声、六芒星之咒缚（`SetCard.staysOn`）不再连着怪兽，留在场上。`banish` 为假（破坏）的话什么都不做 -/
+/-- 编号在 `ids` 里的怪兽离场：双方魔法与陷阱区里连着它们的卡不再连着怪兽、留在场上的（`SetCard.release`）：
+怪兽不是被破坏而离场（`banish` 为真：除外、回到手卡、被解放、作为素材）的话，活死人的呼声、六芒星之咒缚
+（`SetCard.staysOn`）；效果被无效的陷阱卡（`State.auraOff`：ygopro 里「那只怪兽离场时，这张卡破坏」是
+永续效果，效果无效的卡不处理；看的是离场之前，人造人-念力震慑者自己离场时也还无效）。其他的之后送去墓地 -/
 def State.release (s : State) (ids : List Nat) (banish : Bool) : State :=
-  if banish then
-    let f := fun (p : Player) => { p with spellTraps := p.spellTraps.map (SetCard.release ids) }
-    (s.modifyPlayer .mine f).modifyPlayer .opp f
-  else s
+  let f := fun (p : Player) => { p with spellTraps := p.spellTraps.map fun c => c.release ids banish (s.auraOff c) }
+  (s.modifyPlayer .mine f).modifyPlayer .opp f
+
+/-- 同 `State.release`，效果是不是被无效按 `off` 判断：解放、作为素材的怪兽已经从怪兽区拿走了的时候，
+用拿走之前的局面的 `State.auraOff`（`State.release_eq`） -/
+def State.releaseWith (s : State) (ids : List Nat) (banish : Bool) (off : SetCard → Bool) : State :=
+  let f := fun (p : Player) => { p with spellTraps := p.spellTraps.map fun c => c.release ids banish (off c) }
+  (s.modifyPlayer .mine f).modifyPlayer .opp f
 
 /-- `side` 一方满足 `pred` 的怪兽全部离场；连着它们的卡（装备卡、六芒星之咒缚、活死人的呼声）也送去墓地。
 例外：怪兽被除外的话，活死人的呼声、六芒星之咒缚留在场上（`State.release`） -/
@@ -299,10 +337,12 @@ def State.removeMonsters (s : State) (side : Side) (pred : Monster → Bool) (ba
   ((s.release ids banish).dropMonsters side pred banish).detach (SetCard.attachedTo ids)
 
 /-- `side` 一方魔法与陷阱区里满足 `pred` 的卡全部离场；
-和怪兽同生共死的卡（活死人的呼声、过早的埋葬）离场时，那只怪兽被破坏 -/
+和怪兽同生共死的卡（活死人的呼声、过早的埋葬）离场时，那只怪兽被破坏（效果被无效的活死人的呼声不破坏，
+`State.auraOff`：ygopro 在离场之前记下它是不是无效） -/
 def State.removeSpellTraps (s : State) (side : Side) (pred : SetCard → Bool) (banish : Bool := false) :
     State :=
-  let bound := ((s.player side).spellTraps.filter fun c => pred c && c.binds).filterMap SetCard.attached
+  let bound := ((s.player side).spellTraps.filter fun c => pred c && c.binds && !s.auraOff c).filterMap
+    SetCard.attached
   let s := s.dropSpellTraps side pred banish
   (s.removeMonsters .mine fun m => bound.contains m.id).removeMonsters .opp fun m => bound.contains m.id
 
@@ -331,10 +371,10 @@ def State.bounceMonster (s : State) (side : Side) (m : Monster) : State :=
     side [m]).detach (SetCard.attachedTo [m.id])
 
 /-- `side` 一方魔法与陷阱区的卡 `c` 回到手卡（只拿走一张；灵摆区的灵摆怪兽卡也加入手卡）；
-和怪兽同生共死的卡（活死人的呼声、过早的埋葬）离场时，那只怪兽被破坏 -/
+和怪兽同生共死的卡（活死人的呼声、过早的埋葬）离场时，那只怪兽被破坏（效果被无效的活死人的呼声不破坏） -/
 def State.bounceSpellTrap (s : State) (side : Side) (c : SetCard) : State :=
   let t := s.modifyPlayer side fun p => { p with spellTraps := p.spellTraps.erase c }.takeBack [c.card]
-  match (if c.binds then c.attached else none) with
+  match (if c.binds && !s.auraOff c then c.attached else none) with
   | some id => (t.removeMonsters .mine (·.id == id)).removeMonsters .opp (·.id == id)
   | none => t
 
@@ -501,7 +541,7 @@ def Aura.mods (a : Aura) (c : SetCard) (who side : Side) (m : Monster) : Mods :=
       | none => f.matches who side m
     if hit then ⟨au, ad, du, dd, pi⟩ else {}
   | .bind ad => if c.attached == some m.id then { atkDown := ad } else {}
-  | .noAttack _ => {}
+  | .noAttack _ | .negateTraps => {}
 
 /-- `who` 一方场上的卡 `c` 对 `side` 一方的怪兽 `m` 的修正（只作用于表侧表示的怪兽） -/
 def SetCard.mods (c : SetCard) (who side : Side) (m : Monster) : Mods :=
@@ -517,10 +557,10 @@ def Monster.boostMods (c : Monster) (who side : Side) (m : Monster) : Mods :=
       if b.f.matches who side m then acc.add { atkUp := b.atkUp, atkDown := b.atkDown } else acc) {}
   else {}
 
-/-- 双方的魔法与陷阱区的卡的持续效果对 `side` 一方的怪兽 `m` 的修正 -/
+/-- 双方的魔法与陷阱区的卡的持续效果对 `side` 一方的怪兽 `m` 的修正（效果被无效的陷阱卡的不算，`State.auraOff`） -/
 def State.mods (s : State) (side : Side) (m : Monster) : Mods :=
   let f := fun (who : Side) =>
-    (s.player who).spellTraps.foldl (fun (acc : Mods) c => acc.add (c.mods who side m)) {}
+    (s.player who).spellTraps.foldl (fun (acc : Mods) c => if s.auraOff c then acc else acc.add (c.mods who side m)) {}
   Mods.add (f .mine) (f .opp)
 
 /-- 双方场上的怪兽的持续效果（`MonsterSpec.boosts`：加特姆士、超级流星）对 `side` 一方的怪兽 `m` 的攻击力修正 -/
@@ -647,15 +687,15 @@ def State.piercingOf (s : State) (side : Side) (m : Monster) : Bool :=
 /-- `side` 一方的怪兽 `m` 被持续效果禁止宣言攻击吗（超重力网、和平使者、六芒星之咒缚……） -/
 def State.attackBlocked (s : State) (side : Side) (m : Monster) : Bool :=
   [Side.mine, .opp].any fun who => (s.player who).spellTraps.any fun c =>
-    c.faceUp && c.card.kind.auras.any fun
+    c.faceUp && !s.auraOff c && c.card.kind.auras.any fun
       | .noAttack f => f.matches who side m && decide (f.minAtk ≤ s.atkOf side m)
       | .bind _ => c.attached == some m.id
-      | .stats .. => false
+      | .stats .. | .negateTraps => false
 
 /-- 怪兽 `m` 被束缚、不能改变表示形式吗（六芒星之咒缚、暗之咒缚） -/
 def State.positionLocked (s : State) (m : Monster) : Bool :=
   [Side.mine, .opp].any fun who => (s.player who).spellTraps.any fun c =>
-    c.faceUp && c.attached == some m.id && c.card.kind.auras.any fun
+    c.faceUp && !s.auraOff c && c.attached == some m.id && c.card.kind.auras.any fun
       | .bind _ => true
       | _ => false
 
@@ -1159,7 +1199,7 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
           let s1 := s.modifyPlayer who fun p =>
             { p with hand := dropIdxs hs p.hand, grave := p.grave ++ pickIdxs hs p.hand,
                      monsters := dropIdxs fs p.monsters, extra := p.extra.eraseIdx i }
-          let s2 := (((s1.release (mats.map Monster.id) true).toGrave who mats false).detach
+          let s2 := (((s1.releaseWith (mats.map Monster.id) true s.auraOff).toGrave who mats false).detach
             (SetCard.attachedTo (mats.map Monster.id))).missTiming
           let m : Monster := { id := s.nextId, name := c.name, spec, series := c.series,
                                pos := if d then .defense else .attack, summoned := true, zone := z }
@@ -1180,7 +1220,7 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
           let s1 := s.modifyPlayer who fun p =>
             { p with hand := dropIdxs (i :: hs) p.hand, grave := p.grave ++ pickIdxs hs p.hand,
                      monsters := dropIdxs fs p.monsters }
-          let s2 := (((s1.release (mats.map Monster.id) true).toGrave who mats false).detach
+          let s2 := (((s1.releaseWith (mats.map Monster.id) true s.auraOff).toGrave who mats false).detach
             (SetCard.attachedTo (mats.map Monster.id))).missTiming
           let m : Monster := { id := s.nextId, name := c.name, spec, series := c.series,
                                pos := if d then .defense else .attack, summoned := true }
@@ -1464,11 +1504,27 @@ def State.monNegated (s : State) (l : Link) : Bool :=
   | some id => l.negated || (s.me.monsters ++ s.opp.monsters).any fun m => m.id == id && m.base.isSome
   | none => false
 
+/-- 结算时效果被无效的陷阱卡（`State.trapsOff`）：不处理效果，发动没有被无效（这回合发动过的卡名、誓约照样算）。
+永续陷阱卡不连着怪兽留在场上（活死人的呼声不特殊召唤；ygopro 里没有「连着对象」的话也不送去墓地），
+其他的送去墓地 -/
+def State.settleOff (s : State) (l : Link) : State :=
+  match l.card with
+  | some c => if c.kind.persistent then s.place l.who c l.src none else s.finishLink l
+  | none => s
+
+/-- 这一环是陷阱卡的发动，结算时效果被无效（`State.trapsOff`；ygopro 的 `EVENT_CHAIN_SOLVING` 时 `NegateEffect`）。
+`Card.keepsTarget` 的卡（暗之咒缚）的效果照样处理（只是连着对象，`EFFECT_FLAG_CONTINUOUS_TARGET`），
+它的持续效果之后才被无效（`State.auraOff`） -/
+def State.trapNegated (s : State) (l : Link) : Bool :=
+  l.isTrap && s.trapsOff none && !(l.card.any (·.keepsTarget))
+
 /-- 连锁的第 `pos` 环 `l` 的效果处理。`neg` 是已经被无效的各环。返回处理后的局面和被无效的各环。
 决斗已经结束（有一方基本分为 0）或者这一环的发动被无效的话，不处理效果（`State.skipLink`）；
-发动效果的怪兽还在场上、效果已经无效的话也不处理（`State.monNegated`，发动没有被无效）。 -/
+发动效果的怪兽还在场上、效果已经无效的话也不处理（`State.monNegated`，发动没有被无效）；
+陷阱卡的效果被人造人-念力震慑者、王宫的通告无效的话也不处理（`State.trapNegated`、`State.settleOff`）。 -/
 def State.resolveBody (s : State) (neg : List Nat) (pos : Nat) (l : Link) : State × List Nat :=
   if s.gameOver || pos ∈ neg || s.monNegated l then (s.skipLink (decide (pos ∈ neg)) l, neg)
+  else if s.trapNegated l then (s.settleOff l, neg)
   else
     match l.trig with
     | some e => (((s.lift l).resolve l.who e.toEffect l.ref).unlift s l, neg)
@@ -1757,10 +1813,10 @@ def State.finishSummon (s : State) (ids : List Nat) (kind : SumKind) (later fire
               ((ids.zip sps).filter (fun (x : Nat × Special) => up.contains x.1)).map Prod.snd }).addPending
         (later ++ fires)).openWindow (.special id)
 
-/-- 结算到第 `pos` 环 `l` 时要停下来选卡吗：决斗还没结束，这一环没有被无效，
-效果要从卡组（手卡）选卡，而且现在有可以选的卡（没有的话照常结算：什么也不做） -/
+/-- 结算到第 `pos` 环 `l` 时要停下来选卡吗：决斗还没结束，这一环没有被无效（陷阱卡的效果也没有被无效，
+`State.trapNegated`），效果要从卡组（手卡）选卡，而且现在有可以选的卡（没有的话照常结算：什么也不做） -/
 def State.needsChoice (s : State) (neg : List Nat) (pos : Nat) (l : Link) : Bool :=
-  !s.gameOver && !decide (pos ∈ neg) && (s.lift l).canChoose l.who l.effect
+  !s.gameOver && !decide (pos ∈ neg) && !s.trapNegated l && (s.lift l).canChoose l.who l.effect
 
 /-- 从最后加入的一环开始结算连锁 `ls`（`neg` 是已经被无效的各环）。结算到要选卡的一环时停下来
 （`resolving`），等那一环的控制者选卡（`State.chooseStep`）；全部结算完之后关闭窗口，然后 `afterChain`
@@ -1824,10 +1880,6 @@ def CardKind.cost : CardKind → Cost
   | .monster _ => .none
   | .spell _ _ c _ => c
   | .trap _ _ _ c _ => c
-
-def CardKind.isTrap : CardKind → Bool
-  | .trap .. => true
-  | _ => false
 
 /-- 连锁上最后一环的速度（没有连锁时是 0） -/
 def State.topSpeed (s : State) : Nat :=
@@ -1931,7 +1983,7 @@ def State.timingOk (s : State) (who : Side) (fromHand : Bool) : CardKind → Boo
   | .spell t .. =>
     if t == .quick then (!fromHand || who == .mine) && s.triggerOk who .free
     else who == .mine && s.isOpen && s.isMain
-  | .trap _ tr .. => !fromHand && s.triggerOk who tr
+  | .trap _ tr .. => !fromHand && s.triggerOk who tr && !s.trapLock who
 
 /-- 动作里的对象在范围里 -/
 def State.targetInRange (s : State) : Option Target → Bool
@@ -2203,7 +2255,7 @@ def State.payCost (s : State) (who : Side) (i : Nat) (use : Monster → Monster)
   let s1 := s.modifyPlayer who fun p => { p with monsters := updateAt use p.monsters i }
   let tributes := pickIdxs ts (s1.player who).monsters
   let s2 := s1.modifyPlayer who fun p => { p with monsters := dropIdxs ts p.monsters }
-  ((s2.release (tributes.map Monster.id) true).toGrave who tributes false).detach
+  ((s2.releaseWith (tributes.map Monster.id) true s.auraOff).toGrave who tributes false).detach
     (SetCard.attachedTo (tributes.map Monster.id))
 
 /-- 作为代价解放第 `d` 只怪兽（`Cost.tribute`）：和起动效果的代价一样（`State.payCost`，没有发动效果的怪兽）：
@@ -2460,7 +2512,7 @@ def State.normalSummon (s : State) (i : Nat) (ts : List Nat) (pos : Position) : 
             { p with hand := p.hand.eraseIdx i, monsters := dropIdxs ts p.monsters,
                      normalSummoned := true, summonedUp := p.summonedUp || pos != .faceDown }
           -- 解放的怪兽送去墓地之后才召唤：它们「……时，可以……」的效果错过时点
-          let s2 := (((s1.release (tributes.map Monster.id) true).toGrave .mine tributes false).detach
+          let s2 := (((s1.releaseWith (tributes.map Monster.id) true s.auraOff).toGrave .mine tributes false).detach
             (SetCard.attachedTo (tributes.map Monster.id))).missTiming
           let m : Monster := { id := s.nextId, name := c.name, spec, series := c.series, pos, summoned := true }
           let s3 := { s2.modifyPlayer .mine fun p => { p with monsters := p.monsters ++ [m] }
@@ -2537,8 +2589,9 @@ def State.extraSummon (s : State) (i : Nat) (ts : List Nat) (d : Bool) (z : Zone
             let s1 := s.modifyPlayer .mine fun p =>
               { p with extra := p.extra.eraseIdx i, monsters := dropIdxs ts p.monsters }
             let s2 := match k with
-              | .xyz .. => (s1.release (mats.map Monster.id) true).detach (SetCard.attachedTo (mats.map Monster.id))
-              | _ => (((s1.release (mats.map Monster.id) true).toGrave .mine mats false).detach
+              | .xyz .. =>
+                (s1.releaseWith (mats.map Monster.id) true s.auraOff).detach (SetCard.attachedTo (mats.map Monster.id))
+              | _ => (((s1.releaseWith (mats.map Monster.id) true s.auraOff).toGrave .mine mats false).detach
                 (SetCard.attachedTo (mats.map Monster.id))).missTiming
             let m : Monster := { id := s.nextId, name := c.name, spec, series := c.series,
                                  pos := if d then .defense else .attack, summoned := true, zone := z,

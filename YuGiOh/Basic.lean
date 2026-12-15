@@ -1334,6 +1334,13 @@ structure MonsterSpec where
   freeSummon : Option ProcCond := none
   /-- 「只在伤害步骤内」的攻击力变化（`BattleMod`，`State.battleMod`）。冲刺战士、蒸汽机人（两个）、正义盟军 风哮怪 -/
   inBattle : List BattleMod := []
+  /-- 「陷阱卡以及场上的陷阱卡的效果不能发动。场上的陷阱卡的效果无效化」：这张卡表侧表示在场上的话（召唤之际的
+  还不算），双方都不能发动陷阱卡（`State.trapLock`），场上表侧表示的陷阱卡的持续效果、结算的陷阱卡的效果无效
+  （`State.trapsOff`）。人造人-念力震慑者 -/
+  noTraps : Bool := false
+  /-- 「战斗阶段中对方不能发动陷阱卡」：这张卡表侧表示在场上的话，战斗阶段里它的控制者的对方不能发动陷阱卡
+  （`State.trapLock`）。漆黑的战士 狼人、幻影之龙 -/
+  foeNoTrapsInBattle : Bool := false
   deriving Repr, DecidableEq
 
 /-- 留在场上的卡（永续、装备、场地魔法，永续陷阱）的持续效果。
@@ -1346,6 +1353,8 @@ inductive Aura where
   | noAttack (f : MonsterFilter)
   /-- 不能攻击，也不能改变表示形式；攻击力下降 `atkDown`。六芒星之咒缚、暗之咒缚 -/
   | bind (atkDown : Nat)
+  /-- 「场上的其他的陷阱卡的效果无效化」（`State.trapsOff`）。王宫的通告 -/
+  | negateTraps
   deriving Repr, DecidableEq
 
 /-- 卡的种类 -/
@@ -1415,6 +1424,10 @@ structure Card where
   /-- 「自己场上没有表侧表示的卡存在的场合才能发动」（魔法陷阱卡；只在发动时看）：自己的怪兽区、魔法与陷阱区
   （场地区、灵摆区也在这里）都没有表侧表示的卡。闪电风暴 -/
   ifNoFaceUp : Bool := false
+  /-- 取对象的永续陷阱卡（`Effect.attach`）：结算时效果被无效（`State.trapsOff`）也连着对象（ygopro 的
+  `EFFECT_FLAG_CONTINUOUS_TARGET`：这样的效果被无效也处理「连着对象」那一步；只是连着的怪兽不受影响，
+  直到效果不再无效）。暗之咒缚；六芒星之咒缚不是：被无效的话不连着怪兽留在场上 -/
+  keepsTarget : Bool := false
   deriving Repr, DecidableEq
 
 /-- 这回合的一次特殊召唤：特殊召唤时的样子（`Monster.toCard`）和召唤的方法 -/
@@ -1878,13 +1891,14 @@ def Monster.toCard (m : Monster) : Card := { name := m.name, kind := .monster m.
 
 /-- 去掉持续效果的样子（效果被无效的怪兽在场上时）：等级、攻击力、守备力、种族、属性、卡的种类（通常怪兽、调整、
 额外卡组的怪兽、灵摆刻度）这些不是效果的留着；贯穿、直接攻击、攻击两次、攻击力上升的效果、怪兽的持续效果、
-不会被战斗破坏、可以作为 2 只的数量解放、「只在伤害步骤内」的攻击力变化都没有了。发动的效果（起动效果、诱发即时效果、诱发效果）留着：ygopro 里效果无效的怪兽照样能发动
+不会被战斗破坏、可以作为 2 只的数量解放、「只在伤害步骤内」的攻击力变化、封锁陷阱卡的效果（人造人-念力震慑者、
+漆黑的战士 狼人）都没有了。发动的效果（起动效果、诱发即时效果、诱发效果）留着：ygopro 里效果无效的怪兽照样能发动
 （`effect::is_activateable` 不看 `STATUS_DISABLED`），只是不处理效果（`Link.negated`、`State.monNegated`）；
 「这张卡不能特殊召唤」、仪式怪兽、召唤规则的特殊召唤、可以不用解放作召唤、手坑这些只在场上以外用的也留着 -/
 def MonsterSpec.strip (m : MonsterSpec) : MonsterSpec :=
   { m with piercing := false, directAttack := false, doubleAttack := false, atkPer := none, boosts := [],
            battleProof := none, shields := [], noBattleDamage := false, doubleTribute := none,
-           inBattle := [] }
+           inBattle := [], noTraps := false, foeNoTrapsInBattle := false }
 
 /-- 这只怪兽的效果无效（禁忌的圣杯、废品同调士）：去掉持续效果（`MonsterSpec.strip`），记下原本的样子（`Monster.base`），
 发动的效果结算时不处理（`State.monNegated`）。
@@ -1978,6 +1992,10 @@ def CardKind.auras : CardKind → List Aura
   | .spell _ _ _ a => a
   | .trap _ _ _ _ a => a
   | .monster _ => []
+
+def CardKind.isTrap : CardKind → Bool
+  | .trap .. => true
+  | _ => false
 
 def Card.isMonster (c : Card) : Bool :=
   match c.kind with

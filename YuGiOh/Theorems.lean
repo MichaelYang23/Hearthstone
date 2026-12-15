@@ -358,6 +358,17 @@ import YuGiOh.TurnBound
   这个效果、条件成立（`State.summon_free`）；反过来条件成立、这回合还能通常召唤的话就能不解放召唤
   （`State.normalSummon_free_isSome`）；不能不解放地盖放（`State.set_not_free`）。「唯一的手卡」数这张卡自己
   （`State.procCond_handOnly`），「对方场上有 2 只以上怪兽」里侧表示的也算（`State.procCond_oppAtLeast`）。
+* **封锁陷阱卡**（人造人-念力震慑者、王宫的通告、漆黑的战士 狼人、幻影之龙）：场上有表侧表示的人造人-念力震慑者
+  （召唤的响应窗口里的不算：`State.jinzoOn_of`）的话双方都不能发动陷阱卡；战斗阶段中对方场上有表侧表示的漆黑的战士 狼人
+  的话自己不能发动（`State.trapLock_jinzo`、`State.trapLock_warwolf`、`State.trapLock_not_battle`、
+  `State.canActivate_trapLock`）。人造人-念力震慑者让场上的陷阱卡的效果全部无效，王宫的通告让其他的陷阱卡的效果无效
+  （`State.auraOff_jinzo`、`State.auraOff_decree`；魔法卡不受影响：`State.auraOff_spell`）：持续效果不适用
+  （超重力网、六芒星之咒缚：`State.attackBlocked_jinzo`、`State.positionLocked_jinzo`），陷阱卡的一环结算时效果不处理，
+  永续陷阱留在场上（`State.resolveBody_trapNegated`、`State.settleOff_persistent`、`State.settleOff_once`、
+  `State.needsChoice_trapNegated`；暗之咒缚照样连着对象：`State.trapNegated_keepsTarget`）。效果被无效的陷阱卡连着的
+  怪兽离场的话它留在场上（`State.removeMonsters_auraOff`；解放、作为素材的话看离场之前的局面：`State.release_eq`、
+  `State.releaseWith_off`），被无效的活死人的呼声离场时怪兽不被破坏（`State.bounceSpellTrap_auraOff`）。翻开人造人-念力震慑者会改变陷阱卡给的修正，所以「翻开不改变攻击力」这些定理
+  要求翻开的不是它（`State.mods_flipTo`、`State.mods_updateMonster`）。
 -/
 
 namespace YuGiOh
@@ -568,13 +579,19 @@ theorem State.Frame.detach {s t : State} {pred : SetCard → Bool} (h : s.Frame 
     s.Frame (t.detach pred) :=
   State.Frame.dropSpellTraps (State.Frame.dropSpellTraps h)
 
+/-- 解放、破坏时按当时的局面判断无效：`State.release` 就是用自己的 `State.auraOff` 的 `State.releaseWith` -/
+theorem State.release_eq (s : State) (ids : List Nat) (b : Bool) : s.release ids b = s.releaseWith ids b s.auraOff :=
+  rfl
+
+theorem State.Frame.releaseWith {s t : State} {ids : List Nat} {b : Bool} {off : SetCard → Bool} (h : s.Frame t) :
+    s.Frame (t.releaseWith ids b off) := by
+  unfold State.releaseWith
+  exact State.Frame.modifyPlayer (fun _ => ⟨rfl, fun h => h, List.Sublist.refl _⟩)
+    (State.Frame.modifyPlayer (fun _ => ⟨rfl, fun h => h, List.Sublist.refl _⟩) h)
+
 theorem State.Frame.release {s t : State} {ids : List Nat} {b : Bool} (h : s.Frame t) :
-    s.Frame (t.release ids b) := by
-  unfold State.release
-  split
-  · exact State.Frame.modifyPlayer (fun _ => ⟨rfl, fun h => h, List.Sublist.refl _⟩)
-      (State.Frame.modifyPlayer (fun _ => ⟨rfl, fun h => h, List.Sublist.refl _⟩) h)
-  · exact h
+    s.Frame (t.release ids b) :=
+  State.Frame.releaseWith (off := t.auraOff) h
 
 theorem State.Frame.removeMonsters {s t : State} {side : Side} {pred : Monster → Bool} {b : Bool}
     (h : s.Frame t) : s.Frame (t.removeMonsters side pred b) :=
@@ -1037,7 +1054,7 @@ theorem State.resolve_frame (s : State) (who : Side) (e : Effect) (r : Option Re
       · split
         · have hr := State.fusionOk_room hok
           refine State.Frame.addPending <| State.Frame.addSpecial (os := (s.player who.other).monsters) (link := false) (extra := true)
-            (State.Frame.missTiming (State.Frame.detach (State.Frame.toGrave (State.Frame.release
+            (State.Frame.missTiming (State.Frame.detach (State.Frame.toGrave (State.Frame.releaseWith
             (State.Frame.modifyPlayer (fun p => ⟨rfl, id, List.Sublist.map _ (dropIdxs_sublist _ _ _)⟩) (State.Frame.refl s)))))) ?_
           cases who <;> exact hr
         · frame_tac
@@ -1053,7 +1070,7 @@ theorem State.resolve_frame (s : State) (who : Side) (e : Effect) (r : Option Re
       · split
         · have hr := State.ritualOk_room hok
           refine State.Frame.addPending <| State.Frame.addSpecial (os := (s.player who.other).monsters) (link := false) (extra := false)
-            (State.Frame.missTiming (State.Frame.detach (State.Frame.toGrave (State.Frame.release
+            (State.Frame.missTiming (State.Frame.detach (State.Frame.toGrave (State.Frame.releaseWith
             (State.Frame.modifyPlayer (fun p => ⟨rfl, id, List.Sublist.map _ (dropIdxs_sublist _ _ _)⟩) (State.Frame.refl s)))))) ?_
           cases who <;> exact hr
         · frame_tac
@@ -1138,11 +1155,21 @@ theorem State.Frame.settle {s t u : State} {l : Link} (h : s.Frame t) : s.Frame 
     · exact State.Frame.finishLink h
   · exact h
 
+theorem State.Frame.settleOff {s t : State} {l : Link} (h : s.Frame t) : s.Frame (t.settleOff l) := by
+  unfold State.settleOff
+  split
+  · split
+    · exact State.Frame.place h
+    · exact State.Frame.finishLink h
+  · exact h
+
 theorem State.resolveBody_frame (s : State) (neg : List Nat) (pos : Nat) (l : Link) :
     s.Frame (s.resolveBody neg pos l).1 := by
   unfold State.resolveBody
   split
   · exact State.Frame.skipLink (State.Frame.refl _)
+  split
+  · exact State.Frame.settleOff (State.Frame.refl _)
   · split
     · exact ((State.Frame.lift s l).trans (State.resolve_frame _ _ _ _)).trans (State.Frame.unlift _ _ _)
     · split
@@ -1452,7 +1479,7 @@ theorem State.normalSummon_facts {s x : State} {i : Nat} {ts : List Nat} {pos : 
           subst h
           split <;> (try split) <;> refine ⟨rfl, rfl, hmain.1.1.2, rfl, rfl, fun hf => ?_, rfl⟩ <;>
             simp only [State.openWindow, State.openTriggers, State.addPending, State.missTiming, State.toGrave, State.detach,
-              State.dropSpellTraps, State.release, ↓reduceIte, State.modifyPlayer, Side.other, Player.put_monsters] <;>
+              State.dropSpellTraps, State.releaseWith, State.modifyPlayer, Side.other, Player.put_monsters] <;>
             exact fits_append_main rfl hl.2.2.1 (fits_of_sublist (List.Sublist.map _ (dropIdxs_sublist _ _ _)) hf)
         · contradiction
   · contradiction
@@ -1461,7 +1488,7 @@ theorem State.normalSummon_facts {s x : State} {i : Nat} {ts : List Nat} {pos : 
 theorem State.payCost_frame (s : State) (who : Side) (i : Nat) (use : Monster → Monster) (ts : List Nat)
     (hu : ∀ m, (use m).zone = m.zone := by zone_tac) : s.Frame (s.payCost who i use ts) := by
   unfold State.payCost
-  refine State.Frame.detach (State.Frame.toGrave (State.Frame.release (State.Frame.modifyPlayer
+  refine State.Frame.detach (State.Frame.toGrave (State.Frame.releaseWith (State.Frame.modifyPlayer
     (fun p => ⟨rfl, fun h => h, ?_⟩) (State.Frame.modifyPlayer (fun p => ⟨rfl, fun h => h, ?_⟩) (State.Frame.refl s)))))
   · exact List.Sublist.map _ (dropIdxs_sublist _ _ _)
   · show (List.map Monster.zone (updateAt use p.monsters i)).Sublist _
@@ -1627,8 +1654,8 @@ theorem State.extraSummon_post {s x : State} {i : Nat} {ts : List Nat} {d : Bool
             subst h
             refine ⟨hmain, _, _, _, _, ?_, ?_, rfl⟩
             · split
-              · exact State.Frame.detach (State.Frame.release h1)
-              · exact State.Frame.missTiming (State.Frame.detach (State.Frame.toGrave (State.Frame.release h1)))
+              · exact State.Frame.detach (State.Frame.releaseWith h1)
+              · exact State.Frame.missTiming (State.Frame.detach (State.Frame.toGrave (State.Frame.releaseWith h1)))
             · split <;> exact ⟨_, _, hroom⟩
           · contradiction
         · contradiction
@@ -1739,7 +1766,7 @@ theorem State.procSummon_post {s x : State} {i : Nat} {d : Bool} {cs : List Nat}
             | tribute f =>
               have := hroom.2 f hpc
               simpa [State.player, State.payCost, State.detach, State.dropSpellTraps, State.toGrave, State.addPending,
-                State.release, State.modifyPlayer, Side.other, State.missTiming, updateAt_id] using this
+                State.releaseWith, State.modifyPlayer, Side.other, State.missTiming, updateAt_id] using this
         · contradiction
       · contradiction
     · contradiction
@@ -2290,14 +2317,14 @@ theorem State.summon_tributes {s s' : State} {i : Nat} {ts : List Nat} {c : Card
           { p with hand := p.hand.eraseIdx i, monsters := dropIdxs ts p.monsters,
                    normalSummoned := true, summonedUp := p.summonedUp || pos != .faceDown }
       have htk := length_filter_add_not (fun m : Monster => m.token) (pickIdxs ts s.me.monsters)
-      let s1' := s1.release ((pickIdxs ts s.me.monsters).map Monster.id) true
+      let s1' := s1.releaseWith ((pickIdxs ts s.me.monsters).map Monster.id) true s.auraOff
       have hg := State.toGrave_mine_graves s1' (pickIdxs ts s.me.monsters)
       have hd := State.detach_graves (s1'.toGrave .mine (pickIdxs ts s.me.monsters) false)
         (SetCard.attachedTo ((pickIdxs ts s.me.monsters).map Monster.id))
       generalize (s1'.toGrave .mine (pickIdxs ts s.me.monsters) false).detach
         (SetCard.attachedTo ((pickIdxs ts s.me.monsters).map Monster.id)) = s2 at hd
       have h1 : s1'.graveAndZones = s.graveAndZones := by
-        simp [s1', s1, State.graveAndZones, State.release, State.modifyPlayer]
+        simp [s1', s1, State.graveAndZones, State.releaseWith, State.modifyPlayer]
       have h1m : s1'.me.monsters = dropIdxs ts s.me.monsters := rfl
       rw [hg.2, h1m] at hd
       rw [hg.1, h1] at hd
@@ -2622,15 +2649,16 @@ theorem State.turnAction_ctl {s x : State} {a : Action} (hp : s.pending = []) (h
             subst h
             split
             · split
-              · simp [State.beginSummon, State.detach, State.dropSpellTraps, State.release,
+              · simp [State.beginSummon, State.detach, State.dropSpellTraps, State.releaseWith,
                   State.missTiming]
-              · simp [State.openWindow, State.addPending, State.detach, State.dropSpellTraps, State.release,
+              · simp [State.openWindow, State.addPending, State.detach, State.dropSpellTraps, State.releaseWith,
                   State.missTiming]
             · split
-              · simp [State.openTriggers, State.detach, State.dropSpellTraps, State.release, State.missTiming]
+              · simp [State.openTriggers, State.detach, State.dropSpellTraps, State.releaseWith, State.missTiming]
               · rename_i hq
-                refine ⟨by simp [State.detach, State.dropSpellTraps, State.release, State.missTiming], fun _ => ⟨?_, by simpa using hq⟩⟩
-                simp [State.detach, State.dropSpellTraps, State.release, State.missTiming]
+                refine ⟨by simp [State.detach, State.dropSpellTraps, State.releaseWith, State.missTiming],
+                  fun _ => ⟨?_, by simpa using hq⟩⟩
+                simp [State.detach, State.dropSpellTraps, State.releaseWith, State.missTiming]
           · contradiction
         · contradiction
       · contradiction
@@ -2706,11 +2734,12 @@ theorem State.turnAction_resolving {s x : State} {a : Action} (h : s.turnAction 
             subst h
             split
             · split
-              · simp [State.beginSummon, State.detach, State.dropSpellTraps, State.release,
+              · simp [State.beginSummon, State.detach, State.dropSpellTraps, State.releaseWith,
                   State.missTiming]
-              · simp [State.openWindow, State.addPending, State.detach, State.dropSpellTraps, State.release,
+              · simp [State.openWindow, State.addPending, State.detach, State.dropSpellTraps, State.releaseWith,
                   State.missTiming]
-            · split <;> simp [State.openTriggers, State.detach, State.dropSpellTraps, State.release, State.missTiming]
+            · split <;>
+                simp [State.openTriggers, State.detach, State.dropSpellTraps, State.releaseWith, State.missTiming]
           · contradiction
         · contradiction
       · contradiction
@@ -3110,7 +3139,7 @@ theorem State.payTributes_locked (s : State) (who : Side) (c : Cost) (d : List N
   cases c with
   | tribute n f a =>
     simp only [State.payTributes, State.payCost, State.detach, State.dropSpellTraps, State.toGrave,
-      State.addPending, State.release]
+      State.addPending, State.releaseWith]
     cases who <;> cases side <;> simp [State.modifyPlayer, State.player, Side.other, Player.put_locked, Player.bury]
   | _ => rfl
 
@@ -3124,7 +3153,7 @@ theorem State.payTributes_oaths (s : State) (who : Side) (c : Cost) (d : List Na
   cases c with
   | tribute n f a =>
     simp only [State.payTributes, State.payCost, State.detach, State.dropSpellTraps, State.toGrave,
-      State.addPending, State.release]
+      State.addPending, State.releaseWith]
     cases who <;> cases side <;> simp [State.modifyPlayer, State.player, Side.other, Player.put_oaths', Player.bury]
   | _ => rfl
 
@@ -3230,7 +3259,7 @@ theorem State.payCost_oaths (s : State) (who : Side) (i : Nat) (use : Monster �
   unfold State.payCost
   dsimp only
   rw [State.detach_oaths, State.toGrave_oaths]
-  cases who <;> cases side <;> simp [State.modifyPlayer, State.player, State.release]
+  cases who <;> cases side <;> simp [State.modifyPlayer, State.player, State.releaseWith]
 
 /-- 发动起动效果、支付代价时记下誓约（没有誓约的话什么也不记） -/
 theorem State.payIgn_oaths (s : State) (i : Nat) (g : IgnAbility) (ts : List Nat) :
@@ -3725,7 +3754,8 @@ theorem State.normalSummon_misses {s x : State} {i : Nat} {ts : List Nat} {pos :
           subst h
           generalize hX : ((((s.modifyPlayer .mine fun p =>
             { p with hand := p.hand.eraseIdx i, monsters := dropIdxs ts p.monsters,
-                     normalSummoned := true, summonedUp := p.summonedUp || pos != .faceDown }).release ((pickIdxs ts s.me.monsters).map Monster.id) true).toGrave
+                     normalSummoned := true, summonedUp := p.summonedUp || pos != .faceDown }).releaseWith
+                  ((pickIdxs ts s.me.monsters).map Monster.id) true s.auraOff).toGrave
                 .mine (pickIdxs ts s.me.monsters) false).detach
               (SetCard.attachedTo ((pickIdxs ts s.me.monsters).map Monster.id))) = X at hpx
           have hno : ∀ q ∈ X.missTiming.pending, q.misses = false := fun q hq => (State.mem_missTiming.1 hq).2
@@ -3866,8 +3896,8 @@ theorem mem_dropIdxs_of_getElem? {α : Type} (idxs : List Nat) : ∀ (l : List �
 theorem State.payCost_monsters (s : State) (who : Side) (i : Nat) (use : Monster → Monster) (ts : List Nat) :
     ((s.payCost who i use ts).player who).monsters = dropIdxs ts (updateAt use (s.player who).monsters i) := by
   cases who <;>
-    simp [State.player, State.payCost, State.detach, State.dropSpellTraps, State.toGrave, State.addPending, State.release,
-      State.modifyPlayer, Side.other]
+    simp [State.player, State.payCost, State.detach, State.dropSpellTraps, State.toGrave, State.addPending,
+      State.releaseWith, State.modifyPlayer, Side.other]
 
 /-- 发动之后，这只怪兽（没有作为代价被解放的话）还在场上，记下了「这回合用过了」；
 「发动的回合不能攻击」的用完了这回合的攻击次数 -/
@@ -4082,7 +4112,7 @@ theorem State.payCost_nil_pending (s : State) (who : Side) (i : Nat) (use : Mons
     (s.payCost who i use []).pending = segoc s.pending := by
   cases who <;>
     simp [State.payCost, State.toGrave, State.addPending, State.detach, State.dropSpellTraps, State.modifyPlayer,
-      State.release, pickIdxs_nil, Side.other] <;> split <;> rfl
+      State.releaseWith, pickIdxs_nil, Side.other] <;> split <;> rfl
 
 /-- 代价是取除超量素材的起动效果，支付代价之后：这只怪兽还在原来的位置，少了取除的素材；没有诱发的效果 -/
 theorem State.payIgn_detach {s : State} {i : Nat} {g : IgnAbility} {ts : List Nat} {m : Monster} {n : Nat}
@@ -4211,7 +4241,7 @@ theorem SetCard.attachedTo_nil (c : SetCard) : SetCard.attachedTo [] c = false :
 theorem State.payCost_nil_hand (s : State) (i : Nat) (use : Monster → Monster) :
     (s.payCost .mine i use []).me.hand = s.me.hand ∧ (s.payCost .mine i use []).me.grave = s.me.grave := by
   simp [State.payCost, State.toGrave, State.addPending, State.detach, State.dropSpellTraps, State.modifyPlayer,
-    State.release, pickIdxs_nil, Side.other, Player.put, Player.bury, SetCard.attachedTo_nil]
+    State.releaseWith, pickIdxs_nil, Side.other, Player.put, Player.bury, SetCard.attachedTo_nil]
 
 theorem State.detachMats_nil_hand (s : State) (i : Nat) :
     (s.detachMats .mine i []).me.hand = s.me.hand ∧ (s.detachMats .mine i []).me.grave = s.me.grave := by
@@ -4439,12 +4469,13 @@ theorem State.finishLink_monsters (s : State) (l : Link) (side : Side) :
 被无效的是怪兽的效果的话，结算之后场上没有发动效果的那只怪兽了（还表侧表示在场上的话被破坏） -/
 theorem State.resolveBody_negate {s : State} {neg : List Nat} {pos : Nat} {l : Link} {bribe : Bool} {k : Nat}
     {victim : Side} {mon : Option Nat} (hg : s.gameOver = false) (hn : pos ∉ neg) (hm : s.monNegated l = false)
+    (hx : s.trapNegated l = false)
     (ht : l.trig = none) (he : l.effect = .negateActivation bribe) (hr : l.ref = some (.link k victim mon)) :
     (s.resolveBody neg pos l).2 = k :: neg ∧
       ∀ id, mon = some id → ∀ side, ∀ m ∈ ((s.resolveBody neg pos l).1.player side).monsters,
         m.id = id → m.faceUp = false := by
   unfold State.resolveBody
-  simp only [hg, hn, hm, ht, he, hr, Bool.or_false, decide_false, Bool.false_eq_true, ↓reduceIte]
+  simp only [hg, hn, hm, hx, ht, he, hr, Bool.or_false, decide_false, Bool.false_eq_true, ↓reduceIte]
   refine ⟨trivial, fun id hid side m hm hmid => ?_⟩
   subst hid
   simp only [State.finishLink_monsters, State.destroyFaceUp_monsters, List.mem_filter] at hm
@@ -5118,18 +5149,18 @@ theorem State.removeMonsters_banish_staysOn (s : State) (side side' : Side) (pre
     (hc : c ∈ (s.player side').spellTraps) (hs : c.staysOn = true) :
     ∃ c' ∈ ((s.removeMonsters side pred true).player side').spellTraps, c'.id = c.id ∧ c'.card = c.card := by
   generalize hids : ((s.player side).monsters.filter pred).map Monster.id = ids
-  refine ⟨SetCard.release ids c, ?_, by unfold SetCard.release; split <;> rfl,
+  refine ⟨SetCard.release ids true (s.auraOff c) c, ?_, by unfold SetCard.release; split <;> rfl,
     by unfold SetCard.release; split <;> rfl⟩
-  have hkeep : SetCard.attachedTo ids (SetCard.release ids c) = false := by
+  have hkeep : SetCard.attachedTo ids (SetCard.release ids true (s.auraOff c) c) = false := by
     unfold SetCard.release
     split
     · rfl
     · rename_i hn
-      simp only [hs, Bool.and_true, Bool.not_eq_true] at hn
+      simp only [hs, Bool.true_or, Bool.and_true, Bool.not_eq_true] at hn
       exact hn
-  have hmem : SetCard.release ids c ∈ ((s.release ids true).player side').spellTraps := by
+  have hmem : SetCard.release ids true (s.auraOff c) c ∈ ((s.release ids true).player side').spellTraps := by
     unfold State.release
-    cases side' <;> exact List.mem_map_of_mem hc
+    cases side' <;> exact List.mem_map_of_mem (f := fun c => c.release ids true (s.auraOff c)) hc
   unfold State.removeMonsters
   rw [hids]
   cases side <;> cases side' <;>
@@ -5139,21 +5170,21 @@ theorem State.removeMonsters_banish_staysOn (s : State) (side side' : Side) (pre
 /-- 怪兽不是被破坏而离场、送去墓地（解放、作为素材）：连着它们的活死人的呼声、六芒星之咒缚（`SetCard.staysOn`）
 还在魔法与陷阱区里（编号和卡不变，不再连着怪兽） -/
 theorem State.releaseToGrave_staysOn (s : State) (who side' : Side) (ids : List Nat) (ms : List Monster)
-    (c : SetCard) (hc : c ∈ (s.player side').spellTraps) (hs : c.staysOn = true) :
-    ∃ c' ∈ ((((s.release ids true).toGrave who ms false).detach (SetCard.attachedTo ids)).player side').spellTraps,
-      c'.id = c.id ∧ c'.card = c.card := by
-  refine ⟨SetCard.release ids c, ?_, by unfold SetCard.release; split <;> rfl,
+    (off : SetCard → Bool) (c : SetCard) (hc : c ∈ (s.player side').spellTraps) (hs : c.staysOn = true) :
+    ∃ c' ∈ ((((s.releaseWith ids true off).toGrave who ms false).detach (SetCard.attachedTo ids)).player
+      side').spellTraps, c'.id = c.id ∧ c'.card = c.card := by
+  refine ⟨SetCard.release ids true (off c) c, ?_, by unfold SetCard.release; split <;> rfl,
     by unfold SetCard.release; split <;> rfl⟩
-  have hkeep : SetCard.attachedTo ids (SetCard.release ids c) = false := by
+  have hkeep : SetCard.attachedTo ids (SetCard.release ids true (off c) c) = false := by
     unfold SetCard.release
     split
     · rfl
     · rename_i hn
-      simp only [hs, Bool.and_true, Bool.not_eq_true] at hn
+      simp only [hs, Bool.true_or, Bool.and_true, Bool.not_eq_true] at hn
       exact hn
-  have hmem : SetCard.release ids c ∈ ((s.release ids true).player side').spellTraps := by
-    unfold State.release
-    cases side' <;> exact List.mem_map_of_mem hc
+  have hmem : SetCard.release ids true (off c) c ∈ ((s.releaseWith ids true off).player side').spellTraps := by
+    unfold State.releaseWith
+    cases side' <;> exact List.mem_map_of_mem (f := fun c => c.release ids true (off c)) hc
   cases who <;> cases side' <;>
     simp_all [State.detach, State.dropSpellTraps, State.toGrave, State.addPending,
       State.modifyPlayer, State.player, Player.put, Player.bury, Side.other]
@@ -5173,7 +5204,7 @@ theorem State.normalSummon_staysOn {s t : State} {i : Nat} {ts : List Nat} {pos 
           obtain ⟨c', hc', h1, h2⟩ := State.releaseToGrave_staysOn
             (s.modifyPlayer .mine fun p =>
               { p with hand := p.hand.eraseIdx i, monsters := dropIdxs ts p.monsters, normalSummoned := true })
-            .mine side' ((pickIdxs ts s.me.monsters).map Monster.id) (pickIdxs ts s.me.monsters) c
+            .mine side' ((pickIdxs ts s.me.monsters).map Monster.id) (pickIdxs ts s.me.monsters) s.auraOff c
             (by cases side' <;> exact hc) hs
           refine ⟨c', ?_, h1, h2⟩
           split <;> (try split) <;> cases side' <;> exact hc'
@@ -5187,7 +5218,7 @@ theorem State.payCost_staysOn (s : State) (who side' : Side) (i : Nat) (use : Mo
     (c : SetCard) (hc : c ∈ (s.player side').spellTraps) (hs : c.staysOn = true) :
     ∃ c' ∈ ((s.payCost who i use ts).player side').spellTraps, c'.id = c.id ∧ c'.card = c.card := by
   unfold State.payCost
-  exact State.releaseToGrave_staysOn _ who side' _ _ c (by cases who <;> cases side' <;> exact hc) hs
+  exact State.releaseToGrave_staysOn _ who side' _ _ _ c (by cases who <;> cases side' <;> exact hc) hs
 
 /-! ## 回到手卡（强制脱出装置） -/
 
@@ -5290,11 +5321,11 @@ theorem State.bounceMonster_pending (s : State) (side : Side) (m : Monster) :
   unfold State.bounceMonster State.release
   cases side <;> simp [State.detach, State.dropSpellTraps, State.toHand, State.modifyPlayer, Side.other]
 
-/-- 连着回到手卡的怪兽的装备卡、暗之咒缚、过早的埋葬送去墓地 -/
+/-- 连着回到手卡的怪兽的卡不再是原来的样子：装备卡、暗之咒缚、过早的埋葬送去墓地；活死人的呼声、六芒星之咒缚、
+效果被无效的陷阱卡留在场上但不再连着怪兽（`State.bounceMonster_staysOn`） -/
 theorem State.bounceMonster_detach (s : State) (side side' : Side) (m : Monster) (c : SetCard)
-    (ha : c.attached = some m.id) (hs : c.staysOn = false) :
+    (ha : c.attached = some m.id) :
     c ∉ ((s.bounceMonster side m).player side').spellTraps := by
-  have hrel : SetCard.release [m.id] c = c := by simp [SetCard.release, hs]
   have hat : SetCard.attachedTo [m.id] c = true := by simp [SetCard.attachedTo, ha]
   unfold State.bounceMonster
   cases side <;> cases side' <;>
@@ -5306,18 +5337,18 @@ theorem State.bounceMonster_detach (s : State) (side side' : Side) (m : Monster)
 theorem State.bounceMonster_staysOn (s : State) (side side' : Side) (m : Monster) (c : SetCard)
     (hc : c ∈ (s.player side').spellTraps) (hs : c.staysOn = true) :
     ∃ c' ∈ ((s.bounceMonster side m).player side').spellTraps, c'.id = c.id ∧ c'.card = c.card := by
-  refine ⟨SetCard.release [m.id] c, ?_, by unfold SetCard.release; split <;> rfl,
+  refine ⟨SetCard.release [m.id] true (s.auraOff c) c, ?_, by unfold SetCard.release; split <;> rfl,
     by unfold SetCard.release; split <;> rfl⟩
-  have hkeep : SetCard.attachedTo [m.id] (SetCard.release [m.id] c) = false := by
+  have hkeep : SetCard.attachedTo [m.id] (SetCard.release [m.id] true (s.auraOff c) c) = false := by
     unfold SetCard.release
     split
     · rfl
     · rename_i hn
-      simp only [hs, Bool.and_true, Bool.not_eq_true] at hn
+      simp only [hs, Bool.true_or, Bool.and_true, Bool.not_eq_true] at hn
       exact hn
-  have hmem : SetCard.release [m.id] c ∈ ((s.release [m.id] true).player side').spellTraps := by
+  have hmem : SetCard.release [m.id] true (s.auraOff c) c ∈ ((s.release [m.id] true).player side').spellTraps := by
     unfold State.release
-    cases side' <;> exact List.mem_map_of_mem hc
+    cases side' <;> exact List.mem_map_of_mem (f := fun c => c.release [m.id] true (s.auraOff c)) hc
   unfold State.bounceMonster
   cases side <;> cases side' <;>
     simp_all [State.detach, State.dropSpellTraps, State.toHand, State.modifyPlayer, State.player,
@@ -5348,13 +5379,14 @@ theorem State.removeMonsters_monsters (s : State) (side side' : Side) (pred : Mo
     simp [State.detach, State.dropSpellTraps, State.dropMonsters, State.toGrave, State.addPending,
       State.modifyPlayer, State.player, Player.put, Player.bury, Side.other]
 
-/-- 活死人的呼声回到手卡（离场）的话，它特殊召唤的怪兽被破坏 -/
+/-- 活死人的呼声回到手卡（离场）的话，它特殊召唤的怪兽被破坏（被人造人-念力震慑者、王宫的通告无效的话不破坏：
+`State.auraOff`） -/
 theorem State.bounceSpellTrap_binds (s : State) (side : Side) (c : SetCard) (id : Nat) (hb : c.binds = true)
-    (ha : c.attached = some id) :
+    (ha : c.attached = some id) (ho : s.auraOff c = false) :
     ∀ side', ∀ m ∈ ((s.bounceSpellTrap side c).player side').monsters, m.id ≠ id := by
   intro side' m hm
   unfold State.bounceSpellTrap at hm
-  simp only [hb, ha, ↓reduceIte] at hm
+  simp only [hb, ha, ho, Bool.not_false, Bool.and_self, ↓reduceIte] at hm
   rw [State.removeMonsters_monsters, State.removeMonsters_monsters] at hm
   cases side' <;> simp at hm <;> simpa using hm.2
 
@@ -5712,10 +5744,53 @@ theorem State.updateMonster_opp (s : State) (side : Side) (id : Nat) (f : Monste
       (s.updateMonster side id f).me.noBattleDamage = s.me.noBattleDamage := by
   cases side <;> simp [State.updateMonster, State.modifyPlayer]
 
-/-- 魔法陷阱卡的持续效果的修正只看魔法与陷阱区，改动怪兽不影响 -/
+private theorem any_map_update {l : List Monster} {id : Nat} {f : Monster → Monster} {P : Monster → Bool}
+    (h : ∀ c ∈ l, c.id = id → P c = false ∧ P (f c) = false) :
+    (l.map fun m => if m.id == id then f m else m).any P = l.any P := by
+  induction l with
+  | nil => rfl
+  | cons a l ih =>
+    simp only [List.map_cons, List.any_cons]
+    rw [ih (fun c hc => h c (by simp [hc]))]
+    by_cases ha : a.id = id
+    · have := h a (by simp) ha
+      simp [ha, this.1, this.2]
+    · simp [ha]
+
+/-- 改变的怪兽改变前后都不是人造人-念力震慑者的话，场上有没有人造人-念力震慑者不变 -/
+theorem State.jinzoOn_updateMonster (s : State) (side : Side) (id : Nat) (f : Monster → Monster)
+    (hn : ∀ c ∈ (s.player side).monsters, c.id = id → c.spec.noTraps = false ∧ (f c).spec.noTraps = false) :
+    (s.updateMonster side id f).jinzoOn = s.jinzoOn := by
+  have hw : (s.updateMonster side id f).summoningIds = s.summoningIds := by cases side <;> rfl
+  have hm := any_map_update (l := (s.player side).monsters) (id := id) (f := f)
+    (P := fun m => m.faceUp && m.spec.noTraps && !s.summoningIds.contains m.id)
+    fun c hc hid => by simp [(hn c hc hid).1, (hn c hc hid).2]
+  unfold State.jinzoOn
+  rw [hw]
+  cases side <;>
+    simp only [State.updateMonster, State.modifyPlayer, State.player, List.any_cons, List.any_nil,
+      Bool.or_false] at hm ⊢ <;> rw [hm]
+
+/-- 双方魔法与陷阱区一样、场上有没有人造人-念力震慑者一样的话，哪些卡的效果被无效也一样 -/
+theorem State.auraOff_congr {s t : State} (h1 : ∀ w, (t.player w).spellTraps = (s.player w).spellTraps)
+    (h2 : t.jinzoOn = s.jinzoOn) : t.auraOff = s.auraOff := by
+  funext c
+  simp only [State.auraOff, State.trapsOff, h1, h2]
+
+theorem State.mods_congr {s t : State} (h1 : ∀ w, (t.player w).spellTraps = (s.player w).spellTraps)
+    (h2 : t.jinzoOn = s.jinzoOn) (side : Side) (m : Monster) : t.mods side m = s.mods side m := by
+  simp only [State.mods, State.auraOff_congr h1 h2, h1]
+
+theorem State.mods_addPending (s : State) (ps : List Pend) (who : Side) (m : Monster) :
+    (s.addPending ps).mods who m = s.mods who m :=
+  State.mods_congr (fun w => by cases w <;> rfl) rfl who m
+
+/-- 魔法陷阱卡的持续效果的修正只看魔法与陷阱区（和场上有没有表侧表示的人造人-念力震慑者：它让陷阱卡的效果无效），
+改动的怪兽改动前后都不是人造人-念力震慑者的话不影响 -/
 theorem State.mods_updateMonster (s : State) (side : Side) (id : Nat) (f : Monster → Monster)
-    (who : Side) (m : Monster) : (s.updateMonster side id f).mods who m = s.mods who m := by
-  cases side <;> rfl
+    (hn : ∀ c ∈ (s.player side).monsters, c.id = id → c.spec.noTraps = false ∧ (f c).spec.noTraps = false)
+    (who : Side) (m : Monster) : (s.updateMonster side id f).mods who m = s.mods who m :=
+  State.mods_congr (fun w => by cases side <;> cases w <;> rfl) (State.jinzoOn_updateMonster s side id f hn) who m
 
 /-- 里侧表示的怪兽的持续效果（加特姆士、超级流星）不适用 -/
 theorem Monster.boostMods_faceDown (c : Monster) (who side : Side) (m : Monster) (h : c.faceUp = false) :
@@ -5881,20 +5956,24 @@ theorem State.battleMod_nil (s : State) (side : Side) (m : Monster) (h : m.spec.
 和改变的是加特姆士、超级流星这样给别的怪兽加减攻击力的怪兽的情况除外） -/
 theorem State.atkOf_updateMonster (s : State) (side : Side) (id : Nat) (f : Monster → Monster)
     (who : Side) (m : Monster) (hm : m.spec.atkPer = none) (hi : m.spec.inBattle = [])
-    (hb : ∀ c ∈ (s.player side).monsters, c.id = id → c.spec.boosts = [] ∧ (f c).spec.boosts = []) :
+    (hb : ∀ c ∈ (s.player side).monsters, c.id = id → c.spec.boosts = [] ∧ (f c).spec.boosts = [])
+    (hn : ∀ c ∈ (s.player side).monsters, c.id = id → c.spec.noTraps = false ∧ (f c).spec.noTraps = false) :
     (s.updateMonster side id f).atkOf who m = s.atkOf who m := by
-  simp only [State.atkOf, State.mods_updateMonster, State.boost_updateMonster_nil _ _ _ _ _ _ hb,
+  simp only [State.atkOf, State.mods_updateMonster _ _ _ _ hn, State.boost_updateMonster_nil _ _ _ _ _ _ hb,
     State.atkPerBonus_none _ _ _ hm, State.atkPerLoss_none _ _ _ hm, State.battleMod_nil _ _ _ hi]
 
 theorem State.defOf_updateMonster (s : State) (side : Side) (id : Nat) (f : Monster → Monster)
-    (who : Side) (m : Monster) (hm : m.spec.atkPer = none) (hi : m.spec.inBattle = []) :
+    (who : Side) (m : Monster) (hm : m.spec.atkPer = none) (hi : m.spec.inBattle = [])
+    (hn : ∀ c ∈ (s.player side).monsters, c.id = id → c.spec.noTraps = false ∧ (f c).spec.noTraps = false) :
     (s.updateMonster side id f).defOf who m = s.defOf who m := by
-  simp only [State.defOf, State.mods_updateMonster, State.defPerBonus_none _ _ _ hm, State.defPerLoss_none _ _ _ hm,
-    State.battleMod_nil _ _ _ hi]
+  simp only [State.defOf, State.mods_updateMonster _ _ _ _ hn, State.defPerBonus_none _ _ _ hm,
+    State.defPerLoss_none _ _ _ hm, State.battleMod_nil _ _ _ hi]
 
 theorem State.piercingOf_updateMonster (s : State) (side : Side) (id : Nat) (f : Monster → Monster)
-    (who : Side) (m : Monster) : (s.updateMonster side id f).piercingOf who m = s.piercingOf who m := by
-  simp only [State.piercingOf, State.mods_updateMonster]
+    (who : Side) (m : Monster)
+    (hn : ∀ c ∈ (s.player side).monsters, c.id = id → c.spec.noTraps = false ∧ (f c).spec.noTraps = false) :
+    (s.updateMonster side id f).piercingOf who m = s.piercingOf who m := by
+  simp only [State.piercingOf, State.mods_updateMonster _ _ _ _ hn]
 
 /-- 翻开怪兽：要么什么都没变（没有这只怪兽），要么改变它的表示形式，可能再加上诱发的反转效果 -/
 theorem State.flipTo_induct (P : State → Prop) (s : State) (side : Side) (id : Nat) (pos : Position) (h0 : P s)
@@ -5922,10 +6001,14 @@ theorem State.flipTo_opp (s : State) (side : Side) (id : Nat) (pos : Position) :
       t.me.lp = s.me.lp ∧ t.me.noBattleDamage = s.me.noBattleDamage) s side id pos
     ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ h (fun _ => h)
 
-theorem State.mods_flipTo (s : State) (side : Side) (id : Nat) (pos : Position) (who : Side) (m : Monster) :
-    (s.flipTo side id pos).mods who m = s.mods who m :=
-  State.flipTo_induct (fun t => t.mods who m = s.mods who m) s side id pos rfl
-    (State.mods_updateMonster ..) (fun _ => State.mods_updateMonster ..)
+/-- 翻开的不是人造人-念力震慑者的话，魔法陷阱卡的持续效果的修正不变 -/
+theorem State.mods_flipTo (s : State) (side : Side) (id : Nat) (pos : Position) (who : Side) (m : Monster)
+    (hn : ∀ c ∈ (s.player side).monsters, c.id = id → c.spec.noTraps = false) :
+    (s.flipTo side id pos).mods who m = s.mods who m := by
+  have h := State.mods_updateMonster s side id (fun m => { m with pos })
+    (fun c hc hid => ⟨hn c hc hid, hn c hc hid⟩) who m
+  exact State.flipTo_induct (fun t => t.mods who m = s.mods who m) s side id pos rfl h
+    (fun ps => (State.mods_addPending _ ps who m).trans h)
 
 /-- 翻开怪兽：翻开的不是加特姆士、超级流星这样有持续效果的怪兽的话，所有怪兽给别的怪兽的修正不变 -/
 theorem State.boost_flipTo (s : State) (side : Side) (id : Nat) (pos : Position) (who : Side) (m : Monster)
@@ -5937,28 +6020,33 @@ theorem State.boost_flipTo (s : State) (side : Side) (id : Nat) (pos : Position)
     (fun _ => h)
 
 /-- 翻开怪兽：攻击力不变（破坏之剑士这样按场上的怪兽上升攻击力的怪兽除外：翻开的是龙族怪兽的话，它的攻击力上升；
-翻开的是超级流星的话，光属性的怪兽的攻击力上升；月之女战士这样和光属性的怪兽战斗时上升的怪兽也除外） -/
+翻开的是超级流星的话，光属性的怪兽的攻击力上升；翻开的是人造人-念力震慑者的话，陷阱卡给的修正没有了；
+月之女战士这样和光属性的怪兽战斗时上升的怪兽也除外） -/
 theorem State.atkOf_flipTo (s : State) (side : Side) (id : Nat) (pos : Position) (who : Side) (m : Monster)
     (hm : m.spec.atkPer = none) (hi : m.spec.inBattle = [])
-    (hb : ∀ c ∈ (s.player side).monsters, c.id = id → c.spec.boosts = []) :
+    (hb : ∀ c ∈ (s.player side).monsters, c.id = id → c.spec.boosts = [] ∧ c.spec.noTraps = false) :
     (s.flipTo side id pos).atkOf who m = s.atkOf who m := by
-  simp only [State.atkOf, State.mods_flipTo, State.boost_flipTo _ _ _ _ _ _ hb, State.atkPerBonus_none _ _ _ hm,
+  simp only [State.atkOf, State.mods_flipTo _ _ _ _ _ _ fun c hc hid => (hb c hc hid).2,
+    State.boost_flipTo _ _ _ _ _ _ fun c hc hid => (hb c hc hid).1, State.atkPerBonus_none _ _ _ hm,
     State.atkPerLoss_none _ _ _ hm, State.battleMod_nil _ _ _ hi]
 
 theorem State.defOf_flipTo (s : State) (side : Side) (id : Nat) (pos : Position) (who : Side) (m : Monster)
-    (hm : m.spec.atkPer = none) (hi : m.spec.inBattle = []) : (s.flipTo side id pos).defOf who m = s.defOf who m := by
-  simp only [State.defOf, State.mods_flipTo, State.defPerBonus_none _ _ _ hm, State.defPerLoss_none _ _ _ hm,
-    State.battleMod_nil _ _ _ hi]
+    (hm : m.spec.atkPer = none) (hi : m.spec.inBattle = [])
+    (hn : ∀ c ∈ (s.player side).monsters, c.id = id → c.spec.noTraps = false) :
+    (s.flipTo side id pos).defOf who m = s.defOf who m := by
+  simp only [State.defOf, State.mods_flipTo _ _ _ _ _ _ hn, State.defPerBonus_none _ _ _ hm,
+    State.defPerLoss_none _ _ _ hm, State.battleMod_nil _ _ _ hi]
 
 theorem State.battleAtk_flipTo (s : State) (side : Side) (id : Nat) (pos : Position) (b : Attack) (a : Monster)
     (ha : a.spec.atkPer = none) (hi : a.spec.inBattle = [])
-    (hb : ∀ c ∈ (s.player side).monsters, c.id = id → c.spec.boosts = []) :
+    (hb : ∀ c ∈ (s.player side).monsters, c.id = id → c.spec.boosts = [] ∧ c.spec.noTraps = false) :
     (s.flipTo side id pos).battleAtk b a = s.battleAtk b a := by
   simp only [State.battleAtk, State.atkOf_flipTo _ _ _ _ _ _ ha hi hb]
 
 theorem State.piercingOf_flipTo (s : State) (side : Side) (id : Nat) (pos : Position) (who : Side)
-    (m : Monster) : (s.flipTo side id pos).piercingOf who m = s.piercingOf who m := by
-  simp only [State.piercingOf, State.mods_flipTo]
+    (m : Monster) (hn : ∀ c ∈ (s.player side).monsters, c.id = id → c.spec.noTraps = false) :
+    (s.flipTo side id pos).piercingOf who m = s.piercingOf who m := by
+  simp only [State.piercingOf, State.mods_flipTo _ _ _ _ _ _ hn]
 
 /-- **朱罗纪原角龙**：`faceDown` 为真时场上里侧表示的怪兽也数 -/
 theorem State.perCount_faceDown (s : State) (side : Side) (m : Monster) (f : CardFilter) (n : Nat) :
@@ -6113,13 +6201,15 @@ theorem State.fight_attack_lose (s : State) (b : Attack) (a d : Monster) (hpos :
   have hnot : ¬ s.atkOf .opp d < s.battleAtk b a := by omega
   simp [State.fight, hpos, hlt, hnot, State.hurtBy_me_lp', State.hurt_mine_lp, State.battleDestroy_me, Monster.battleDamage, hn, ha]
 
-/-- **攻击守备表示的怪兽**：没有贯穿（自己的能力或者装备卡给的）的话，不管胜负都不给对方造成战斗伤害 -/
+/-- **攻击守备表示的怪兽**：没有贯穿（自己的能力或者装备卡给的）的话，不管胜负都不给对方造成战斗伤害
+（这里要求被攻击的怪兽不是人造人-念力震慑者：翻开它会改变陷阱卡给的修正） -/
 theorem State.fight_defense_no_damage (s : State) (b : Attack) (a d : Monster) (hpos : d.pos ≠ .attack)
-    (hp : s.piercingOf .mine a = false) : (s.fight b a d).opp.lp = s.opp.lp := by
+    (hp : s.piercingOf .mine a = false) (hj : ∀ c ∈ s.opp.monsters, c.id = d.id → c.spec.noTraps = false) :
+    (s.fight b a d).opp.lp = s.opp.lp := by
   cases hd : d.pos with
   | attack => exact absurd hd hpos
   | _ =>
-    simp only [State.fight, hd, State.piercingOf_flipTo, hp]
+    simp only [State.fight, hd, State.piercingOf_flipTo s .opp d.id _ _ _ hj, hp]
     split
     · simp [State.battleDestroy_opp, State.flipTo_opp]
     · split
@@ -6128,27 +6218,30 @@ theorem State.fight_defense_no_damage (s : State) (b : Attack) (a d : Monster) (
 
 /-- **贯穿**：攻击力超过守备力的部分作为战斗伤害。守备力是里侧的怪兽翻开之后的数值。
 （攻击的怪兽是破坏之剑士这样按场上的怪兽上升攻击力的怪兽的话，翻开的怪兽也算进去，所以这里不算它；
-被攻击的怪兽是机械王-原型这样的怪兽，或者是超级流星这样翻开之后改变别的怪兽的攻击力的怪兽的话，也不算；
+被攻击的怪兽是机械王-原型这样的怪兽，或者是超级流星这样翻开之后改变别的怪兽的攻击力的怪兽、
+人造人-念力震慑者这样翻开之后让陷阱卡的效果无效的怪兽的话，也不算；
 有「只在伤害步骤内」的变化的怪兽也不算） -/
 theorem State.fight_piercing (s : State) (b : Attack) (a d : Monster) (hpos : d.pos ≠ .attack)
     (hp : s.piercingOf .mine a = true) (hlt : s.defOf .opp { d with pos := .defense } < s.battleAtk b a)
     (hb : b.noDamage = false) (hn : s.opp.noBattleDamage = false) (ha : a.spec.atkPer = none)
-    (hd' : d.spec.atkPer = none) (hc : ∀ c ∈ s.opp.monsters, c.id = d.id → c.spec.boosts = [])
+    (hd' : d.spec.atkPer = none)
+    (hc : ∀ c ∈ s.opp.monsters, c.id = d.id → c.spec.boosts = [] ∧ c.spec.noTraps = false)
     (hdn : d.spec.noBattleDamage = false) (hai : a.spec.inBattle = []) (hdi : d.spec.inBattle = []) :
     (s.fight b a d).opp.lp = s.opp.lp - (s.battleAtk b a - s.defOf .opp { d with pos := .defense }) := by
   cases hd : d.pos with
   | attack => exact absurd hd hpos
   | _ =>
     simp [State.fight, hd, hlt, hp, State.battleAtk_flipTo s .opp d.id .defense b a ha hai hc,
-      State.defOf_flipTo s .opp d.id .defense .opp { d with pos := .defense } hd' hdi,
-      State.piercingOf_flipTo, State.hurtBy_opp_lp', State.hurt_opp_lp, State.battleDestroy_opp, State.flipTo_opp,
-      Monster.battleDamage, hb, hn, hdn]
+      State.defOf_flipTo s .opp d.id .defense .opp { d with pos := .defense } hd' hdi fun c h1 h2 => (hc c h1 h2).2,
+      State.piercingOf_flipTo s .opp d.id _ _ _ fun c h1 h2 => (hc c h1 h2).2, State.hurtBy_opp_lp',
+      State.hurt_opp_lp, State.battleDestroy_opp, State.flipTo_opp, Monster.battleDamage, hb, hn, hdn]
 
 /-- **反弹伤害**：攻击力低于对方守备力时，差值是自己受到的战斗伤害（破坏之剑士这样的怪兽同上） -/
 theorem State.fight_rebound (s : State) (b : Attack) (a d : Monster) (hpos : d.pos ≠ .attack)
     (hlt : s.battleAtk b a < s.defOf .opp { d with pos := .defense }) (hn : s.me.noBattleDamage = false)
     (ha : a.spec.atkPer = none) (hd' : d.spec.atkPer = none)
-    (hc : ∀ c ∈ s.opp.monsters, c.id = d.id → c.spec.boosts = []) (han : a.spec.noBattleDamage = false)
+    (hc : ∀ c ∈ s.opp.monsters, c.id = d.id → c.spec.boosts = [] ∧ c.spec.noTraps = false)
+    (han : a.spec.noBattleDamage = false)
     (hai : a.spec.inBattle = []) (hdi : d.spec.inBattle = []) :
     (s.fight b a d).me.lp = s.me.lp - (s.defOf .opp { d with pos := .defense } - s.battleAtk b a) := by
   have hnot : ¬ s.defOf .opp { d with pos := .defense } < s.battleAtk b a := by omega
@@ -6156,7 +6249,7 @@ theorem State.fight_rebound (s : State) (b : Attack) (a d : Monster) (hpos : d.p
   | attack => exact absurd hd hpos
   | _ =>
     simp [State.fight, hd, hlt, hnot, State.battleAtk_flipTo s .opp d.id .defense b a ha hai hc,
-      State.defOf_flipTo s .opp d.id .defense .opp { d with pos := .defense } hd' hdi,
+      State.defOf_flipTo s .opp d.id .defense .opp { d with pos := .defense } hd' hdi fun c h1 h2 => (hc c h1 h2).2,
       State.hurtBy_me_lp', State.hurt_mine_lp, State.flipTo_opp, Monster.battleDamage, hn, han]
 
 /-- **栗子球、和睦的使者（不受伤害）**：这次战斗不受伤害，或者对方这回合不受战斗伤害的话，
@@ -7134,18 +7227,19 @@ theorem State.step_scale {s x : State} {i : Nat} (h : s.step (.scale i) = some x
 不送去墓地，也不加入额外卡组 -/
 theorem State.resolveBody_scale {s : State} {neg : List Nat} {pos : Nat} {l : Link} {c : Card}
     (hw : l.who = .mine) (hc : l.card = some c) (hp : c.isPendulum = true) (he : l.effect = .nothing)
-    (hr : l.ref = none) (ht : l.trig = none) (hm : l.mon = none) (hg : s.gameOver = false) (hn : pos ∉ neg) :
+    (hr : l.ref = none) (ht : l.trig = none) (hm : l.mon = none) (hg : s.gameOver = false) (hn : pos ∉ neg)
+    (hi : l.isTrap = false) :
     (s.resolveBody neg pos l).1.me.pzone = s.me.pzone ++ [c] ∧
       (s.resolveBody neg pos l).1.me.grave = s.me.grave ∧
       (s.resolveBody neg pos l).1.me.extraUp = s.me.extraUp := by
   obtain ⟨who, card, effect, speed, isTrap, ref, src, trig, after, mon, onSummon, oath, negated⟩ := l
-  simp only at hw hc he hr ht hm
-  subst hw hc he hr ht hm
+  simp only at hw hc he hr ht hm hi
+  subst hw hc he hr ht hm hi
   have hk : c.kind.isField = false := by
     unfold Card.isPendulum at hp; unfold CardKind.isField; split at hp <;> simp_all
   simp only [State.resolveBody, hg, hn, decide_false, Bool.or_self, Bool.false_eq_true, ↓reduceIte, State.monNegated,
     State.resolve, State.settle, State.attachTo, hp, Bool.or_true, State.place, hk, State.lift, State.unlift,
-    Link.ownOath]
+    Link.ownOath, State.trapNegated, Bool.false_and]
   by_cases hsp : c.oath.spSelf = true ∧ c.oath ∈ s.me.oaths <;>
     simp [hsp, State.modifyPlayer, State.player, Player.pzone, hp]
 
@@ -7401,7 +7495,7 @@ theorem State.normalSummon_summonedUp {s x : State} {i : Nat} {ts : List Nat} {p
           split <;> (try split) <;> intro hn <;> first
             | (simp [State.beginSummon, State.summoning] at hn; done)
             | simp [State.openWindow, State.openTriggers, State.addPending, State.missTiming, State.toGrave,
-                State.detach, State.dropSpellTraps, State.release, State.modifyPlayer, Side.other, Player.put,
+                State.detach, State.dropSpellTraps, State.releaseWith, State.modifyPlayer, Side.other, Player.put,
                 Player.bury]
         · contradiction
       · contradiction
@@ -7507,7 +7601,7 @@ theorem State.procSummon_once {s x : State} {i : Nat} {d : Bool} {cs : List Nat}
     subst h
     rw [State.endSummon_used]
     cases hpc : p.cost <;> simp [State.payCost, State.detach, State.dropSpellTraps,
-      State.toGrave, State.addPending, State.release, State.modifyPlayer, State.missTiming, Side.other]
+      State.toGrave, State.addPending, State.releaseWith, State.modifyPlayer, State.missTiming, Side.other]
   · contradiction
 
 theorem State.procSummon_once_used {s : State} {i : Nat} {d : Bool} {cs : List Nat} {c : Card} {spec : MonsterSpec}
@@ -7631,7 +7725,7 @@ theorem State.resolve_ritual {s : State} {who : Side} {f : CardFilter} {e : Bool
   simp only [State.resolve, hok, ↓reduceIte, hc, hk]
   cases who <;>
     simp [State.modifyPlayer, State.player, State.missTiming, State.detach, State.dropSpellTraps, State.toGrave,
-      State.addPending, State.release, Player.put, Player.bury, Side.other, Monster.toCard, Monster.orig]
+      State.addPending, State.releaseWith, Player.put, Player.bury, Side.other, Monster.toCard, Monster.orig]
 
 /-! ## 召唤无效（神之宣告、升天之角笛、反冲、混沌落穴） -/
 
@@ -8860,11 +8954,13 @@ theorem State.lift_topCount (s : State) (l : Link) (who : Side) (t : Top) :
   · cases l.who <;> rfl
   · rfl
 
-/-- **连锁结算停下来**：结算到破坏最高的怪兽的一环时，决斗还没结束、这一环没有被无效、最高的有 2 只以上的话
+/-- **连锁结算停下来**：结算到破坏最高的怪兽的一环时，决斗还没结束、这一环没有被无效（也没有被人造人-念力震慑者、
+王宫的通告无效：`State.trapNegated`）、最高的有 2 只以上的话
 停下来等发动的一方选（`State.resolveFrom`），否则照常结算 -/
 theorem State.needsChoice_destroyTop (s : State) (neg : List Nat) (pos : Nat) (l : Link) (t : Top)
     (he : l.effect = .destroyTop t) :
-    s.needsChoice neg pos l = (!s.gameOver && !decide (pos ∈ neg) && decide (2 ≤ s.topCount l.who t)) := by
+    s.needsChoice neg pos l =
+      (!s.gameOver && !decide (pos ∈ neg) && !s.trapNegated l && decide (2 ≤ s.topCount l.who t)) := by
   simp only [State.needsChoice, he, State.canChoose_destroyTop, State.lift_topCount]
 
 /-- **结算（不用选的时候）**：最高（最低）的怪兽破坏（只有 1 只；没有候选的话什么都不破坏），别的怪兽留在场上 -/
@@ -8958,11 +9054,13 @@ theorem State.lift_deck (s : State) (l : Link) (w : Side) : ((s.lift l).player w
   · cases l.who <;> cases w <;> rfl
   · rfl
 
-/-- **连锁结算停下来**：结算到送去墓地的一环时，决斗还没结束、这一环没有被无效、卡组里还有满足条件的卡的话
+/-- **连锁结算停下来**：结算到送去墓地的一环时，决斗还没结束、这一环没有被无效（`State.trapNegated` 也算）、
+卡组里还有满足条件的卡的话
 停下来等发动的一方选；没有的话照常结算（什么都不做） -/
 theorem State.needsChoice_dump (s : State) (neg : List Nat) (pos : Nat) (l : Link) (f : CardFilter)
     (he : l.effect = .dump f) :
-    s.needsChoice neg pos l = (!s.gameOver && !decide (pos ∈ neg) && (s.player l.who).deck.any f.matches) := by
+    s.needsChoice neg pos l =
+      (!s.gameOver && !decide (pos ∈ neg) && !s.trapNegated l && (s.player l.who).deck.any f.matches) := by
   simp only [State.needsChoice, he, State.canChoose_dump, State.lift_deck]
 
 /-- **结算**：选的卡离开卡组，放在自己墓地的最后；手卡、场上的怪兽不变 -/
@@ -9800,5 +9898,151 @@ theorem State.battleMod_attr_attacked (s : State) (b : Attack) (a d : Monster) (
     (s.battleMod .opp d).atkUp = if a.faceUp && attrs.contains a.spec.attr then n else 0 := by
   simp [State.battleMod, hb, hs, ha, hf, ht, hi, BattleWhen.holds, Mods.add]
   split <;> rfl
+
+/-! ## 封锁陷阱卡：人造人-念力震慑者、王宫的通告、漆黑的战士 狼人 -/
+
+/-- **人造人-念力震慑者**：双方场上有表侧表示的人造人-念力震慑者（召唤的响应窗口里的除外：召唤还没有成功）的话 -/
+theorem State.jinzoOn_of {s : State} {w : Side} {m : Monster} (hm : m ∈ (s.player w).monsters) (hu : m.faceUp = true)
+    (hn : m.spec.noTraps = true) (hs : m.id ∉ s.summoningIds) : s.jinzoOn = true := by
+  unfold State.jinzoOn
+  rw [List.any_eq_true]
+  exact ⟨w, by cases w <;> simp, List.any_eq_true.2 ⟨m, hm, by simp [hu, hn, hs]⟩⟩
+
+/-- 场上有表侧表示的人造人-念力震慑者的话，双方都不能发动陷阱卡（`State.canActivate_trapLock`） -/
+theorem State.trapLock_jinzo {s : State} (who : Side) (h : s.jinzoOn = true) : s.trapLock who = true := by
+  simp [State.trapLock, h]
+
+/-- **漆黑的战士 狼人、幻影之龙**：战斗阶段中，对方场上有表侧表示的这种怪兽的话，自己不能发动陷阱卡 -/
+theorem State.trapLock_warwolf {s : State} {who : Side} {m : Monster} (hp : s.phase = .battle)
+    (hm : m ∈ (s.player who.other).monsters) (hu : m.faceUp = true) (hw : m.spec.foeNoTrapsInBattle = true)
+    (hs : m.id ∉ s.summoningIds) : s.trapLock who = true := by
+  unfold State.trapLock
+  rw [hp]
+  simp only [Bool.or_eq_true, Bool.and_eq_true, List.any_eq_true]
+  exact Or.inr ⟨rfl, m, hm, by simp [hu, hw, hs]⟩
+
+/-- 不是战斗阶段、场上没有人造人-念力震慑者的话，可以发动陷阱卡（漆黑的战士 狼人只在战斗阶段封锁） -/
+theorem State.trapLock_not_battle {s : State} {who : Side} (hp : s.phase ≠ .battle) (hj : s.jinzoOn = false) :
+    s.trapLock who = false := by
+  simp [State.trapLock, hj, hp]
+
+/-- **封锁陷阱卡**：`State.trapLock` 的话，有优先权的一方不能发动陷阱卡（盖放的陷阱卡、从手卡发动的都不行） -/
+theorem State.canActivate_trapLock {s : State} {fromHand : Bool} {i : Nat} {c : Card} {t : Option Target}
+    {d : List Nat} (hk : c.kind.isTrap = true) (hl : s.trapLock s.priority = true) :
+    s.canActivate fromHand i c t d = false := by
+  have ht : s.timingOk s.priority fromHand c.kind = false := by
+    cases h : c.kind with
+    | trap => simp [State.timingOk, hl]
+    | _ => simp [h, CardKind.isTrap] at hk
+  simp [State.canActivate, ht]
+
+/-- **人造人-念力震慑者**：场上的陷阱卡的效果全部无效（持续效果不适用：`State.mods`、`State.attackBlocked`、
+`State.positionLocked`；离场时也按无效处理：`State.release`、`State.removeSpellTraps`） -/
+theorem State.auraOff_jinzo {s : State} {c : SetCard} (hj : s.jinzoOn = true) (ht : c.card.kind.isTrap = true) :
+    s.auraOff c = true := by
+  simp [State.auraOff, State.trapsOff, hj, ht]
+
+/-- 魔法卡的效果不会被这样无效 -/
+theorem State.auraOff_spell {s : State} {c : SetCard} (ht : c.card.kind.isTrap = false) : s.auraOff c = false := by
+  simp [State.auraOff, ht]
+
+/-- **王宫的通告**：场上有表侧表示的王宫的通告的话，其他的陷阱卡的效果无效（它自己的不无效） -/
+theorem State.auraOff_decree {s : State} {w : Side} {c d : SetCard} (hd : d ∈ (s.player w).spellTraps)
+    (hu : d.faceUp = true) (hn : Aura.negateTraps ∈ d.card.kind.auras) (hne : d.id ≠ c.id)
+    (ht : c.card.kind.isTrap = true) : s.auraOff c = true := by
+  simp only [State.auraOff, State.trapsOff, ht, Bool.true_and, Bool.or_eq_true, List.any_eq_true]
+  refine Or.inr ⟨w, by cases w <;> simp, d, hd, ?_⟩
+  simp [hu, hn, hne]
+
+/-- **结算时被无效**：陷阱卡的一环结算时，场上有人造人-念力震慑者、王宫的通告的话效果不处理
+（发动没有被无效：永续陷阱留在场上，`State.settleOff`）；暗之咒缚这样的卡（`Card.keepsTarget`）除外 -/
+theorem State.resolveBody_trapNegated (s : State) (neg : List Nat) (pos : Nat) (l : Link) (hg : s.gameOver = false)
+    (hn : pos ∉ neg) (hm : s.monNegated l = false) (hx : s.trapNegated l = true) :
+    s.resolveBody neg pos l = (s.settleOff l, neg) := by
+  simp [State.resolveBody, hg, hn, hm, hx]
+
+/-- 被无效的永续陷阱（活死人的呼声）留在场上（不连着怪兽），别的陷阱卡和平常一样送去墓地 -/
+theorem State.settleOff_persistent (s : State) (l : Link) (c : Card) (hc : l.card = some c)
+    (hp : c.kind.persistent = true) : s.settleOff l = s.place l.who c l.src none := by
+  simp [State.settleOff, hc, hp]
+
+theorem State.settleOff_once (s : State) (l : Link) (c : Card) (hc : l.card = some c)
+    (hp : c.kind.persistent = false) : s.settleOff l = s.finishLink l := by
+  simp [State.settleOff, hc, hp]
+
+/-- 暗之咒缚的效果不会这样被无效：它照样连着对象（ygopro 的 `EFFECT_FLAG_CONTINUOUS_TARGET`），之后持续效果被无效 -/
+theorem State.trapNegated_keepsTarget (s : State) (l : Link) (c : Card) (hc : l.card = some c)
+    (hk : c.keepsTarget = true) : s.trapNegated l = false := by
+  simp [State.trapNegated, hc, hk]
+
+/-- 被这样无效的一环不停下来选卡 -/
+theorem State.needsChoice_trapNegated (s : State) (neg : List Nat) (pos : Nat) (l : Link)
+    (hx : s.trapNegated l = true) : s.needsChoice neg pos l = false := by
+  simp [State.needsChoice, hx]
+
+/-- **超重力网被无效**：场上有人造人-念力震慑者、表侧表示的魔法陷阱卡都是陷阱卡的话，没有怪兽被禁止攻击 -/
+theorem State.attackBlocked_jinzo (s : State) (side : Side) (m : Monster) (hj : s.jinzoOn = true)
+    (ht : ∀ w, ∀ c ∈ (s.player w).spellTraps, c.faceUp = true → c.card.kind.isTrap = true) :
+    s.attackBlocked side m = false := by
+  unfold State.attackBlocked
+  rw [Bool.eq_false_iff]
+  intro h
+  simp only [List.any_eq_true, Bool.and_eq_true, Bool.not_eq_true'] at h
+  obtain ⟨w, -, c, hc, ⟨hf, ho⟩, -⟩ := h
+  rw [State.auraOff_jinzo hj (ht w c hc hf)] at ho
+  exact absurd ho (by decide)
+
+/-- **六芒星之咒缚被无效**：场上有人造人-念力震慑者的话，陷阱卡束缚的怪兽可以改变表示形式 -/
+theorem State.positionLocked_jinzo (s : State) (m : Monster) (hj : s.jinzoOn = true)
+    (ht : ∀ w, ∀ c ∈ (s.player w).spellTraps, c.faceUp = true → c.card.kind.isTrap = true) :
+    s.positionLocked m = false := by
+  unfold State.positionLocked
+  rw [Bool.eq_false_iff]
+  intro h
+  simp only [List.any_eq_true, Bool.and_eq_true, Bool.not_eq_true'] at h
+  obtain ⟨w, -, c, hc, ⟨⟨hf, ho⟩, -⟩, -⟩ := h
+  rw [State.auraOff_jinzo hj (ht w c hc hf)] at ho
+  exact absurd ho (by decide)
+
+/-- **被无效的陷阱卡不随怪兽离场**：效果被无效的陷阱卡（王宫的通告下的暗之咒缚，人造人-念力震慑者下的活死人的呼声）
+连着的怪兽离场（被破坏、被除外）的话，那张卡留在场上（编号和卡不变，不再连着怪兽）。ygopro 在怪兽离场时看它是不是无效 -/
+theorem State.removeMonsters_auraOff (s : State) (side side' : Side) (pred : Monster → Bool) (b : Bool)
+    (c : SetCard) (hc : c ∈ (s.player side').spellTraps) (ho : s.auraOff c = true) :
+    ∃ c' ∈ ((s.removeMonsters side pred b).player side').spellTraps, c'.id = c.id ∧ c'.card = c.card := by
+  generalize hids : ((s.player side).monsters.filter pred).map Monster.id = ids
+  refine ⟨SetCard.release ids b (s.auraOff c) c, ?_, by unfold SetCard.release; split <;> rfl,
+    by unfold SetCard.release; split <;> rfl⟩
+  have hkeep : SetCard.attachedTo ids (SetCard.release ids b (s.auraOff c) c) = false := by
+    unfold SetCard.release
+    split
+    · rfl
+    · rename_i hn
+      simp only [ho, Bool.or_true, Bool.and_true, Bool.not_eq_true] at hn
+      exact hn
+  have hmem : SetCard.release ids b (s.auraOff c) c ∈ ((s.release ids b).player side').spellTraps := by
+    unfold State.release
+    cases side' <;> exact List.mem_map_of_mem (f := fun c => c.release ids b (s.auraOff c)) hc
+  unfold State.removeMonsters
+  rw [hids]
+  cases b <;> cases side <;> cases side' <;>
+    simp_all [State.detach, State.dropSpellTraps, State.dropMonsters, State.toGrave, State.addPending,
+      State.modifyPlayer, State.player, Player.put, Player.bury, Side.other]
+
+/-- **被无效的活死人的呼声离场**：效果被无效的话，它特殊召唤的怪兽不被破坏（双方的怪兽都不变） -/
+theorem State.bounceSpellTrap_auraOff (s : State) (side w : Side) (c : SetCard) (ho : s.auraOff c = true) :
+    ((s.bounceSpellTrap side c).player w).monsters = (s.player w).monsters := by
+  unfold State.bounceSpellTrap
+  simp only [ho, Bool.not_true, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
+  cases side <;> cases w <;> rfl
+
+/-- **解放、作为素材的怪兽连着被无效的陷阱卡**：判断无效用的是离场之前的局面（`off`），效果被无效的话
+不送去墓地，留在场上、不再连着怪兽（人造人-念力震慑者自己被解放的时候也一样） -/
+theorem State.releaseWith_off (s : State) (ids : List Nat) (b : Bool) (off : SetCard → Bool) (side : Side)
+    (c : SetCard) (hc : c ∈ (s.player side).spellTraps) (ha : c.attachedTo ids = true) (ho : off c = true) :
+    { c with attached := none } ∈ ((s.releaseWith ids b off).player side).spellTraps := by
+  have h : c.release ids b (off c) = { c with attached := none } := by simp [SetCard.release, ha, ho]
+  rw [← h]
+  unfold State.releaseWith
+  cases side <;> exact List.mem_map_of_mem (f := fun c => c.release ids b (off c)) hc
 
 end YuGiOh
