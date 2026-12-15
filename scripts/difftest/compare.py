@@ -364,6 +364,7 @@ class Run:
         self.duel = ocg.Duel(ctx.engine, script)
         self.duel.start(flags)
         self.plan: list[dict] = []           # cards the Lean action chose, for ygopro's later questions
+        self.no_tributes = False             # the Lean action is a Normal Summon or Set without Tributes
         self.want_zone: object = "main"       # where the next summoned monster goes
         self.want_def = False                 # whether it is summoned in Defense Position
         self.pend_places: list[dict] = []     # the monsters of a Pendulum Summon still to be placed
@@ -576,6 +577,13 @@ class Run:
     def answer_from_plan(self, q: dict) -> bool:
         n = q["name"]
         offered = q["cards"]
+        if self.checking_illegal and n == "SELECT_TRIBUTE" and self.no_tributes and q["min"] > 0:
+            # a Normal Summon without Tributing whose condition does not hold (`MonsterSpec.freeSummon`), or a Set
+            # without Tributing: ygopro offers the Tribute Summon (Set) and asks for Tributes the Lean action does not
+            # give; leave the question unanswered (ygopro cannot summon it without Tributes either)
+            self.cost_refused = (f"ygopro wants tributes worth at least {q['min']} from "
+                                 f"{[self.ctx.name(c['code']) for c in offered]}, the Lean action chose none")
+            return False
         if self.checking_illegal and self.plan and self.plan[0]["what"] == "tribute cost":
             # the cost comes first: a monster to Tribute that ygopro does not offer (Cynet Crosswipe tributes only a
             # Cyberse monster) must not be answered from a later intent, such as the target
@@ -794,8 +802,17 @@ class Run:
 
     def answer_option(self, q: dict) -> bool:
         """ygopro's choice of an effect of a card that says "Activate 1 of these effects" (`Card.alt`; the script's
-        `Duel.SelectOption` offers only the effects that can be activated now): the one the Lean action took."""
-        intent = next((i for i in self.plan if i["what"] == "option"
+        `Duel.SelectOption` offers only the effects that can be activated now): the one the Lean action took.
+        Also the choice between the Tribute Summon (option 1) and a summon procedure (its description
+        `aux.Stringid(code, 0)`) that `field::summon` asks when both are possible: "you can Normal Summon this card
+        without Tributing" (`MonsterSpec.freeSummon`) when the Lean action takes no Tributes."""
+        summon = next((i for i in self.plan if i["what"] == "option" and "free" in i), None)
+        procs = [o for o in q["options"] if summon and o >> 4 == summon["code"]]
+        if summon is not None and 1 in q["options"] and procs:
+            self.plan.remove(summon)
+            self.respond(q["options"].index(procs[0] if summon["free"] else 1))
+            return True
+        intent = next((i for i in self.plan if i["what"] == "option" and "desc" in i
                        and any(o >> 4 == i["desc"] >> 4 for o in q["options"])), None)
         if intent is None:
             return False
@@ -928,6 +945,7 @@ class Run:
             self.plan.append({"what": "hand cost", "refs": [("code", self.ctx.code(n), p, HAND) for n in gone]})
             hand_after = [n for i, n in enumerate(hand_after) if i not in a["discard"]]
             grave_after[side] += gone
+        self.no_tributes = k in ("summon", "set") and not a["tributes"]
         if k in ("summon", "set") and a["tributes"]:
             self.plan.append({"what": "tributes", "refs": [self.monster_ref(side, i, s) for i in a["tributes"]]})
         if k == "ignite" and a["tributes"] and a.get("costKind") == "discard":
@@ -1000,6 +1018,10 @@ class Run:
             self.want_zone = a["zone"]
         if k in ("summon", "set"):
             self.want_zone, self.want_def = "main", False
+        if k == "summon":
+            # ygopro asks whether to Tribute Summon or to use the summon procedure when both are possible
+            self.plan.append({"what": "option", "free": not a["tributes"], "refs": [],
+                              "code": self.ctx.code(me["hand"][a["idx"]])})
         if k == "pendulum":
             hand = [(self.ctx.code(me["hand"][h["idx"]]), h["defense"]) for h in a["hand"]]
             up = a["up"]

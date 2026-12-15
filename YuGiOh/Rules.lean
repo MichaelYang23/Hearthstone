@@ -2352,7 +2352,34 @@ def State.tributeOk (s : State) (c : Card) (level : Nat) (ts : List Nat) : Bool 
     decide (tributesFor level ≤ tributeTotal c (pickIdxs ts s.me.monsters)) &&
     decide (mainCount (dropIdxs ts s.me.monsters) < maxMonsters) && (pickIdxs ts s.me.monsters).all (!·.noTribute)
 
-/-- 通常召唤（`pos = .attack`）或盖放（`pos = .faceDown`）第 `i` 张手卡，解放 `ts`。
+/-- 召唤规则的特殊召唤的条件（`ProcCond`）现在成立吗（自己是回合玩家） -/
+def State.procCond (s : State) : ProcCond → Bool
+  | .free => true
+  | .noMonsters oppHas => s.me.monsters.isEmpty && (!oppHas || !s.opp.monsters.isEmpty)
+  | .control f n oppHas =>
+    decide (n ≤ s.me.monsters.countP fun m => m.faceUp && f.matches m.toCard) && (!oppHas || !s.opp.monsters.isEmpty)
+  | .oppMore n => decide (s.me.monsters.length + n ≤ s.opp.monsters.length)
+  | .oppNone => s.opp.monsters.isEmpty
+  | .oppAtk n => s.opp.monsters.any fun m => m.faceUp && decide (n ≤ s.atkOf .opp m)
+  | .oppAtLeast n => decide (n ≤ s.opp.monsters.length)
+  | .handOnly => s.me.hand.length == 1
+
+/-- 「……的场合，这张卡可以不用解放作召唤」（`MonsterSpec.freeSummon`）现在可以吗：条件（`State.procCond`）成立，
+主要怪兽区有空位。ygopro 的 `EFFECT_SUMMON_PROC` 的条件是 `minc==0 and c:IsLevelAbove(5) and
+Duel.GetLocationCount(c:GetControler(),LOCATION_MZONE)>0` 再加上卡上写的条件（`State.procCond` 在这张卡还在手卡里时算，
+「唯一的手卡」数它自己） -/
+def State.freeSummonOk (s : State) (spec : MonsterSpec) : Bool :=
+  match spec.freeSummon with
+  | some k => s.procCond k && decide (mainCount s.me.monsters < maxMonsters)
+  | none => false
+
+/-- 通常召唤（`pos = .attack`）、盖放（`pos = .faceDown`）卡 `c`（怪兽 `spec`）时解放 `ts` 合法吗：上级召唤、上级盖放的解放
+（`State.tributeOk`），或者通常召唤（不是盖放）「可以不用解放作召唤」的怪兽、不解放（`State.freeSummonOk`）。
+ygopro 的 `field::summon` 两种都可以的话让玩家选（`SELECT_OPTION`）；`EFFECT_SUMMON_PROC` 只管召唤，盖放是 `EFFECT_SET_PROC` -/
+def State.summonOk (s : State) (c : Card) (spec : MonsterSpec) (pos : Position) (ts : List Nat) : Bool :=
+  s.tributeOk c spec.level ts || (pos == .attack && ts.isEmpty && s.freeSummonOk spec)
+
+/-- 通常召唤（`pos = .attack`）或盖放（`pos = .faceDown`）第 `i` 张手卡，解放 `ts`（`State.summonOk`）。
 这回合不能通常召唤、盖放的话（`Player.noNormal`）不能；不能召唤的话（`Player.noSummon`）只能盖放。
 仪式怪兽（`MonsterSpec.ritual`）不能通常召唤、盖放。通常召唤成功之后打开响应窗口（「通常召唤成功时」的效果，落穴）；盖放不是召唤，不打开
 （解放的怪兽有效果诱发的话，打开窗口处理它们）。 -/
@@ -2362,7 +2389,7 @@ def State.normalSummon (s : State) (i : Nat) (ts : List Nat) (pos : Position) : 
     | some c =>
       match c.kind with
       | .monster spec =>
-        if !spec.ritual && s.tributeOk c spec.level ts then
+        if !spec.ritual && s.summonOk c spec pos ts then
           let tributes := pickIdxs ts s.me.monsters
           let s1 := s.modifyPlayer .mine fun p =>
             { p with hand := p.hand.eraseIdx i, monsters := dropIdxs ts p.monsters,
@@ -2540,16 +2567,6 @@ def State.pendulum (s : State) (hs : List (Nat × Bool)) (up : Option (Nat × Bo
       else none
 
 /-! ## 召唤规则的特殊召唤 -/
-
-/-- 召唤规则的特殊召唤的条件（`ProcCond`）现在成立吗（自己是回合玩家） -/
-def State.procCond (s : State) : ProcCond → Bool
-  | .free => true
-  | .noMonsters oppHas => s.me.monsters.isEmpty && (!oppHas || !s.opp.monsters.isEmpty)
-  | .control f n oppHas =>
-    decide (n ≤ s.me.monsters.countP fun m => m.faceUp && f.matches m.toCard) && (!oppHas || !s.opp.monsters.isEmpty)
-  | .oppMore n => decide (s.me.monsters.length + n ≤ s.opp.monsters.length)
-  | .oppNone => s.opp.monsters.isEmpty
-  | .oppAtk n => s.opp.monsters.any fun m => m.faceUp && decide (n ≤ s.atkOf .opp m)
 
 /-- 表示形式（`d` 为真时表侧守备表示）符合 `Proc.pos` 的限制吗 -/
 def Proc.posOk (p : Proc) (d : Bool) : Bool :=

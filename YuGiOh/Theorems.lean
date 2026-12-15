@@ -10,8 +10,8 @@ import YuGiOh.TurnBound
 * **通常召唤每回合最多一次**（`State.run_normalSummons_le_one`）：任何合法的动作序列里，
   通常召唤和盖放加起来最多一次；这回合已经通常召唤过的话，一次也没有（`State.run_no_normalSummon`）。
 * **解放的数量**（`State.summon_tributes`）：通常召唤或盖放一只 `L` 星怪兽，解放的怪兽不超过 `tributesFor L` 只，
-  算作的数量合计不少于它（「可以作为 2 只的数量解放」的怪兽算作 2 只；没有这样的怪兽时正好是 `tributesFor L` 只：
-  `State.summon_tributes_exact`），它们进了墓地（装备在它们身上的卡也从魔法与陷阱区进了墓地，
+  算作的数量合计不少于它（「可以作为 2 只的数量解放」的怪兽算作 2 只；没有这样的怪兽、不是不用解放的召唤时正好是
+  `tributesFor L` 只：`State.summon_tributes_exact`），或者不解放、「可以不用解放作召唤」的条件成立；解放的怪兽进了墓地（装备在它们身上的卡也从魔法与陷阱区进了墓地，
   所以「墓地 + 魔法与陷阱区」的卡数正好多了解放的数目；解放的衍生物消失，不算）；之后自己场上的怪兽数是
   原来的数目减去解放的数目再加 1。
 * **先攻的第一个回合不能战斗**（`State.firstTurn_no_attack`）：任何合法的动作序列里都没有攻击。
@@ -345,6 +345,10 @@ import YuGiOh.TurnBound
   7 星以上的怪兽（`State.tributeOk_double`）；解放的只数比 `tributesFor L` 少的话，里面一定有这样的怪兽、要召唤的卡
   满足它的条件（`State.summon_fewer_double`）；没有算作 2 只的怪兽的话正好解放 `tributesFor L` 只
   （`State.summon_tributes_exact`）。
+* **「可以不用解放作召唤」**（电子鲨、强力侵略者、疾风之暗黑骑士 盖亚）：5 星以上的怪兽不解放就通常召唤了的话，它有
+  这个效果、条件成立（`State.summon_free`）；反过来条件成立、这回合还能通常召唤的话就能不解放召唤
+  （`State.normalSummon_free_isSome`）；不能不解放地盖放（`State.set_not_free`）。「唯一的手卡」数这张卡自己
+  （`State.procCond_handOnly`），「对方场上有 2 只以上怪兽」里侧表示的也算（`State.procCond_oppAtLeast`）。
 -/
 
 namespace YuGiOh
@@ -1371,6 +1375,30 @@ theorem State.tributeOk_lengths {s : State} {c : Card} {level : Nat} {ts : List 
   have hs := length_pickIdxs_add_dropIdxs ts s.me.monsters 0
   exact ⟨hp, by omega, hroom, hlen, htot⟩
 
+/-- 通常召唤、盖放的解放合法（`State.summonOk`）时：正好解放 `ts.length` 只怪兽，剩下 `怪兽数 - ts.length` 只，
+只数不超过 `tributesFor L`；算作的数量合计不少于它，或者是不用解放的通常召唤（`State.freeSummonOk`） -/
+theorem State.summonOk_lengths {s : State} {c : Card} {spec : MonsterSpec} {pos : Position} {ts : List Nat}
+    (h : s.summonOk c spec pos ts = true) :
+    (pickIdxs ts s.me.monsters).length = ts.length ∧
+      (dropIdxs ts s.me.monsters).length + ts.length = s.me.monsters.length ∧
+      mainCount (dropIdxs ts s.me.monsters) < maxMonsters ∧ ts.length ≤ tributesFor spec.level ∧
+      (tributesFor spec.level ≤ tributeTotal c (pickIdxs ts s.me.monsters) ∨
+        (pos = .attack ∧ ts = [] ∧ s.freeSummonOk spec = true)) := by
+  simp only [State.summonOk, Bool.or_eq_true] at h
+  rcases h with h | h
+  · obtain ⟨h1, h2, h3, h4, h5⟩ := State.tributeOk_lengths h
+    exact ⟨h1, h2, h3, h4, Or.inl h5⟩
+  · simp only [Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff] at h
+    obtain ⟨⟨hp, rfl⟩, hf⟩ := h
+    have hroom : mainCount s.me.monsters < maxMonsters := by
+      unfold State.freeSummonOk at hf
+      split at hf
+      · simp only [Bool.and_eq_true, decide_eq_true_eq] at hf
+        exact hf.2
+      · contradiction
+    refine ⟨by rw [pickIdxs_nil]; rfl, by rw [dropIdxs_nil]; rfl, by rw [dropIdxs_nil]; exact hroom, Nat.zero_le _,
+      Or.inr ⟨hp, rfl, hf⟩⟩
+
 /-- 通常召唤和盖放的结果 -/
 theorem State.normalSummon_facts {s x : State} {i : Nat} {ts : List Nat} {pos : Position}
     (h : s.normalSummon i ts pos = some x) :
@@ -1392,7 +1420,7 @@ theorem State.normalSummon_facts {s x : State} {i : Nat} {ts : List Nat} {pos : 
         simp only [hk] at h
         split at h
         · rename_i hok
-          have hl := State.tributeOk_lengths (Bool.and_eq_true_iff.1 hok).2
+          have hl := State.summonOk_lengths (Bool.and_eq_true_iff.1 hok).2
           simp only [Option.some.injEq] at h
           subst h
           split <;> (try split) <;> refine ⟨rfl, rfl, hmain.1.1.2, rfl, rfl, fun hf => ?_, rfl⟩ <;>
@@ -2195,7 +2223,8 @@ theorem State.detach_graves (s : State) (pred : SetCard → Bool) :
   exact ⟨h2.1.trans h1.1, h2.2.trans h1.2⟩
 
 /-- **解放的数量**：通常召唤或盖放一只 `L` 星怪兽，解放的只数不超过 `tributesFor L`，算作的数量合计
-（`tributeTotal`：「可以作为 2 只的数量解放」的怪兽、要召唤的卡满足条件时算作 2 只）不少于它
+（`tributeTotal`：「可以作为 2 只的数量解放」的怪兽、要召唤的卡满足条件时算作 2 只）不少于它，
+或者是不解放、「可以不用解放作召唤」的条件成立（`State.freeSummonOk`）
 （没有算作 2 只的怪兽时正好是 `tributesFor L` 只：`State.summon_tributes_exact`）。解放的怪兽进了墓地
 （装备在它们身上的卡也从魔法与陷阱区送去墓地，所以「墓地 + 魔法与陷阱区」的卡数正好多了解放的数目，
 再加上被解放的超量怪兽下面的超量素材；解放的衍生物消失，不算）；之后自己场上的怪兽数是原来的数目减去解放的数目再加 1 -/
@@ -2204,14 +2233,14 @@ theorem State.summon_tributes {s s' : State} {i : Nat} {ts : List Nat} {c : Card
     (h : s.step (.summon i ts) = some s' ∨ s.step (.set i ts) = some s')
     (hc : s.me.hand[i]? = some c) (hk : c.kind = .monster spec) :
     (pickIdxs ts s.me.monsters).length ≤ tributesFor spec.level ∧
-      tributesFor spec.level ≤ tributeTotal c (pickIdxs ts s.me.monsters) ∧
+      (tributesFor spec.level ≤ tributeTotal c (pickIdxs ts s.me.monsters) ∨ ts = [] ∧ s.freeSummonOk spec = true) ∧
       s'.me.monsters.length + (pickIdxs ts s.me.monsters).length = s.me.monsters.length + 1 ∧
       s'.graveAndZones + ((pickIdxs ts s.me.monsters).filter (·.token)).length =
         s.graveAndZones + (pickIdxs ts s.me.monsters).length +
           ((pickIdxs ts s.me.monsters).flatMap Monster.xyzMats).length := by
   suffices key : ∀ pos, s.normalSummon i ts pos = some s' →
       (pickIdxs ts s.me.monsters).length ≤ tributesFor spec.level ∧
-      tributesFor spec.level ≤ tributeTotal c (pickIdxs ts s.me.monsters) ∧
+      (tributesFor spec.level ≤ tributeTotal c (pickIdxs ts s.me.monsters) ∨ ts = [] ∧ s.freeSummonOk spec = true) ∧
       s'.me.monsters.length + (pickIdxs ts s.me.monsters).length = s.me.monsters.length + 1 ∧
       s'.graveAndZones + ((pickIdxs ts s.me.monsters).filter (·.token)).length =
         s.graveAndZones + (pickIdxs ts s.me.monsters).length +
@@ -2226,7 +2255,8 @@ theorem State.summon_tributes {s s' : State} {i : Nat} {ts : List Nat} {c : Card
     simp only [hk] at h
     split at h
     · rename_i hok
-      obtain ⟨hp, hd, -, hle, htot⟩ := State.tributeOk_lengths (Bool.and_eq_true_iff.1 hok).2
+      obtain ⟨hp, hd, -, hle, htot⟩ := State.summonOk_lengths (Bool.and_eq_true_iff.1 hok).2
+      replace htot := htot.imp_right fun h => h.2
       simp only [Option.some.injEq] at h
       subst h
       let s1 := s.modifyPlayer .mine fun p =>
@@ -7197,8 +7227,14 @@ theorem State.summon_noTribute {s s' : State} {i : Nat} {ts : List Nat}
       · split at h
         · split at h
           · rename_i hok
-            simp only [State.tributeOk, Bool.and_eq_true, List.all_eq_true, Bool.not_eq_true'] at hok
-            exact hok.2.2
+            have hok := (Bool.and_eq_true_iff.1 hok).2
+            simp only [State.summonOk, Bool.or_eq_true] at hok
+            rcases hok with hok | hok
+            · simp only [State.tributeOk, Bool.and_eq_true, List.all_eq_true, Bool.not_eq_true'] at hok
+              exact hok.2
+            · simp only [Bool.and_eq_true, List.isEmpty_iff] at hok
+              rw [hok.1.2, pickIdxs_nil]
+              exact fun m hm => absurd hm List.not_mem_nil
           · contradiction
         · contradiction
       · contradiction
@@ -9430,21 +9466,24 @@ theorem tributeTotal_ones {c : Card} {ms : List Monster} (h : ∀ m ∈ ms, m.tr
     omega
 
 /-- **没有算作 2 只的怪兽的话，解放的数量正好**：通常召唤或盖放一只 `L` 星怪兽，解放的怪兽都算作 1 只
-（比如都没有「可以作为 2 只的数量解放」）的话，正好解放 `tributesFor L` 只 -/
+（比如都没有「可以作为 2 只的数量解放」）、不是不用解放的召唤（`State.freeSummonOk` 不成立）的话，
+正好解放 `tributesFor L` 只 -/
 theorem State.summon_tributes_exact {s s' : State} {i : Nat} {ts : List Nat} {c : Card} {spec : MonsterSpec}
     (h : s.step (.summon i ts) = some s' ∨ s.step (.set i ts) = some s')
     (hc : s.me.hand[i]? = some c) (hk : c.kind = .monster spec)
-    (hw : ∀ m ∈ pickIdxs ts s.me.monsters, m.tributeWeight c = 1) :
+    (hw : ∀ m ∈ pickIdxs ts s.me.monsters, m.tributeWeight c = 1) (hfree : s.freeSummonOk spec = false) :
     (pickIdxs ts s.me.monsters).length = tributesFor spec.level := by
-  obtain ⟨h1, h2, -⟩ := State.summon_tributes h hc hk
-  rw [tributeTotal_ones hw] at h2
-  omega
+  obtain ⟨h1, h2 | h2, -⟩ := State.summon_tributes h hc hk
+  · rw [tributeTotal_ones hw] at h2
+    omega
+  · rw [h2.2] at hfree
+    contradiction
 
-/-- **少解放的话，里面有算作 2 只的怪兽**：解放的只数比 `tributesFor L` 少（一只就上级召唤了 7 星以上的怪兽）的话，
-解放的怪兽里有「可以作为 2 只的数量解放」、要召唤的卡满足它的条件的怪兽 -/
+/-- **少解放的话，里面有算作 2 只的怪兽**：解放了怪兽（不是不用解放的召唤），只数比 `tributesFor L` 少
+（一只就上级召唤了 7 星以上的怪兽）的话，解放的怪兽里有「可以作为 2 只的数量解放」、要召唤的卡满足它的条件的怪兽 -/
 theorem State.summon_fewer_double {s s' : State} {i : Nat} {ts : List Nat} {c : Card} {spec : MonsterSpec}
     (h : s.step (.summon i ts) = some s' ∨ s.step (.set i ts) = some s')
-    (hc : s.me.hand[i]? = some c) (hk : c.kind = .monster spec)
+    (hc : s.me.hand[i]? = some c) (hk : c.kind = .monster spec) (hne : ts ≠ [])
     (hlt : (pickIdxs ts s.me.monsters).length < tributesFor spec.level) :
     ∃ m ∈ pickIdxs ts s.me.monsters, ∃ f, m.spec.doubleTribute = some f ∧ f.matches c = true := by
   by_cases hx : ∃ m ∈ pickIdxs ts s.me.monsters, m.tributeWeight c = 2
@@ -9455,8 +9494,10 @@ theorem State.summon_fewer_double {s s' : State} {i : Nat} {ts : List Nat} {c : 
       have := m.tributeWeight_bounds c
       have : m.tributeWeight c ≠ 2 := fun h2 => hx ⟨m, hm, h2⟩
       omega
-    have := State.summon_tributes_exact h hc hk hw
-    omega
+    obtain ⟨-, h2 | h2, -⟩ := State.summon_tributes h hc hk
+    · rw [tributeTotal_ones hw] at h2
+      omega
+    · exact absurd h2.1 hne
 
 /-- 只选一个编号 `b + j`（`l[j]? = some x`）的话选出 `[x]` -/
 theorem pickIdxs_singleton {α : Type} : ∀ (l : List α) (b j : Nat) (x : α), l[j]? = some x →
@@ -9493,5 +9534,73 @@ theorem State.tributeOk_double {s : State} {c : Card} {level j : Nat} {m : Monst
   have h2 := tributesFor_le level
   simp [State.tributeOk, hp, strictlyIncreasing, hj, tributeTotal, Monster.tributeWeight, hd, hf, hn, hroom, h1,
     h2]
+
+/-! ## 可以不用解放作召唤 -/
+
+/-- 通常召唤、盖放成功的话，解放的选择合法（`State.summonOk`） -/
+theorem State.normalSummon_summonOk {s s' : State} {i : Nat} {ts : List Nat} {pos : Position} {c : Card}
+    {spec : MonsterSpec} (h : s.normalSummon i ts pos = some s') (hc : s.me.hand[i]? = some c)
+    (hk : c.kind = .monster spec) : s.summonOk c spec pos ts = true := by
+  unfold State.normalSummon at h
+  split at h
+  · rw [hc] at h
+    simp only [hk] at h
+    split at h
+    · rename_i hok
+      exact (Bool.and_eq_true_iff.1 hok).2
+    · contradiction
+  · contradiction
+
+/-- 5 星以上的怪兽不解放的话，上级召唤的解放不合法 -/
+theorem State.tributeOk_nil {s : State} {c : Card} {level : Nat} (hl : 5 ≤ level) : s.tributeOk c level [] = false := by
+  have h1 : 1 ≤ tributesFor level := by
+    unfold tributesFor
+    split <;> (try split) <;> omega
+  simp [State.tributeOk, pickIdxs_nil, tributeTotal, Nat.not_le.2 h1]
+
+/-- **不用解放的召唤**：5 星以上的怪兽不解放就通常召唤了的话，它有「可以不用解放作召唤」，条件成立、
+主要怪兽区有空位（`State.freeSummonOk`） -/
+theorem State.summon_free {s s' : State} {i : Nat} {c : Card} {spec : MonsterSpec}
+    (h : s.step (.summon i []) = some s') (hc : s.me.hand[i]? = some c) (hk : c.kind = .monster spec)
+    (hl : 5 ≤ spec.level) : ∃ k, spec.freeSummon = some k ∧ s.procCond k = true ∧ s.freeSummonOk spec = true := by
+  obtain ⟨-, -, -, hs⟩ := State.stepCore_turn (State.step_core h) rfl
+  have hok := State.normalSummon_summonOk hs hc hk
+  simp only [State.summonOk, State.tributeOk_nil hl, Bool.false_or, Bool.and_eq_true] at hok
+  have hf := hok.2
+  unfold State.freeSummonOk at hf
+  split at hf
+  · rename_i k hk'
+    simp only [Bool.and_eq_true] at hf
+    refine ⟨k, hk', hf.1, ?_⟩
+    simp [State.freeSummonOk, hk', hf.1, hf.2]
+  · contradiction
+
+/-- **不能不解放地盖放**：「可以不用解放作召唤」只是召唤，5 星以上的怪兽盖放一定要解放 -/
+theorem State.set_not_free {s s' : State} {i : Nat} {c : Card} {spec : MonsterSpec}
+    (hc : s.me.hand[i]? = some c) (hk : c.kind = .monster spec) (hl : 5 ≤ spec.level) :
+    s.step (.set i []) ≠ some s' := by
+  intro h
+  obtain ⟨-, -, -, hs⟩ := State.stepCore_turn (State.step_core h) rfl
+  have hok := State.normalSummon_summonOk hs hc hk
+  simp [State.summonOk, State.tributeOk_nil hl] at hok
+
+/-- **条件成立就能不解放召唤**：自己的主要阶段、这回合还能通常召唤（没有通常召唤过，没有「不能通常召唤」「不能召唤」），
+手卡的这张怪兽不是仪式怪兽、「可以不用解放作召唤」的条件成立的话，不解放就能通常召唤（解放的选择不用看） -/
+theorem State.normalSummon_free_isSome {s : State} {i : Nat} {c : Card} {spec : MonsterSpec}
+    (hm : s.isMain = true) (hn : s.me.normalSummoned = false) (hnn : s.me.noNormal = false)
+    (hs : s.me.noSummon = false) (hc : s.me.hand[i]? = some c) (hk : c.kind = .monster spec)
+    (hr : spec.ritual = false) (hf : s.freeSummonOk spec = true) : (s.normalSummon i [] .attack).isSome = true := by
+  unfold State.normalSummon
+  simp only [hm, hn, hnn, hs, hc, hk, hr, State.summonOk, hf]
+  simp
+
+/-- 「唯一的手卡」（疾风之暗黑骑士 盖亚）：这张卡还在手卡里时数，就是手卡只有 1 张 -/
+theorem State.procCond_handOnly (s : State) : s.procCond .handOnly = true ↔ s.me.hand.length = 1 := by
+  simp [State.procCond]
+
+/-- 「对方场上有 `n` 只以上怪兽」（强力侵略者）：里侧表示的也算 -/
+theorem State.procCond_oppAtLeast (s : State) (n : Nat) :
+    s.procCond (.oppAtLeast n) = true ↔ n ≤ s.opp.monsters.length := by
+  simp [State.procCond]
 
 end YuGiOh

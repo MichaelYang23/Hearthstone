@@ -378,6 +378,19 @@ theorem tributesFor_le (lv : Nat) : tributesFor lv ≤ 2 := by
   · omega
   · split <;> omega
 
+/-- 通常召唤、盖放的解放合法（`State.summonOk`：上级召唤的解放，或者不用解放）时，编号从小到大、都在怪兽区里，
+只数不超过 `tributesFor` -/
+theorem State.summonOk_basic {s : State} {c : Card} {spec : MonsterSpec} {pos : Position} {ts : List Nat}
+    (h : s.summonOk c spec pos ts = true) :
+    strictlyIncreasing ts = true ∧ ts.all (· < s.me.monsters.length) = true ∧ ts.length ≤ tributesFor spec.level := by
+  simp only [State.summonOk, Bool.or_eq_true] at h
+  rcases h with h | h
+  · simp only [State.tributeOk, Bool.and_eq_true, decide_eq_true_eq] at h
+    exact ⟨h.1.1.1.1.1, h.1.1.1.1.2, h.1.1.1.2⟩
+  · simp only [Bool.and_eq_true, List.isEmpty_iff] at h
+    obtain ⟨⟨-, rfl⟩, -⟩ := h
+    exact ⟨rfl, rfl, Nat.zero_le _⟩
+
 theorem State.normalSummon_shape {s x : State} {i : Nat} {ts : List Nat} {pos : Position}
     (h : s.normalSummon i ts pos = some x) :
     i < s.me.hand.length ∧ ts ∈ tributeChoices s.me.monsters.length := by
@@ -394,10 +407,8 @@ theorem State.normalSummon_shape {s x : State} {i : Nat} {ts : List Nat} {pos : 
         simp only [hk] at h
         split at h
         · rename_i hok
-          simp only [State.tributeOk, Bool.and_eq_true, decide_eq_true_eq] at hok
-          obtain ⟨-, hok⟩ := hok
-          refine ⟨lt_length_of_getElem? hc, mem_tributeChoices hok.1.1.1.1.1 hok.1.1.1.1.2 ?_⟩
-          exact Nat.le_trans hok.1.1.1.2 (tributesFor_le _)
+          obtain ⟨h1, h2, h3⟩ := State.summonOk_basic (Bool.and_eq_true_iff.1 hok).2
+          exact ⟨lt_length_of_getElem? hc, mem_tributeChoices h1 h2 (Nat.le_trans h3 (tributesFor_le _))⟩
         · contradiction
   · contradiction
 

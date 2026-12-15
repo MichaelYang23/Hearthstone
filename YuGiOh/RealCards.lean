@@ -10,7 +10,7 @@ import YuGiOh.Basic
 
 * 通常怪兽（灵摆怪兽只收录没有灵摆效果的）：691 张；
 * 没有效果的仪式怪兽（`MonsterSpec.ritual`；效果文本只是「可以用……仪式召唤」这样的提示）：15 张；
-* 效果只有贯穿、直接攻击、两次攻击、按张数上升攻击力（`StatPer`，破坏之剑士、机械王）、给场上的怪兽加减攻击力（`Boost`，总剑司令 加特姆士、超级流星）、不会被战斗破坏（`BattleProof`，翻弄敌人的精灵剑士、旋翼机人；`Shield`，亚马逊女王）、这张卡进行的战斗中不受战斗伤害（重型战士）、召唤规则的特殊召唤（`Proc`，电子龙、诡术师）这几种能力的效果怪兽：90 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
+* 效果只有贯穿、直接攻击、两次攻击、按张数上升攻击力（`StatPer`，破坏之剑士、机械王）、给场上的怪兽加减攻击力（`Boost`，总剑司令 加特姆士、超级流星）、不会被战斗破坏（`BattleProof`，翻弄敌人的精灵剑士、旋翼机人；`Shield`，亚马逊女王）、这张卡进行的战斗中不受战斗伤害（重型战士）、召唤规则的特殊召唤（`Proc`，电子龙、诡术师）、可以作为 2 只的数量解放（帝王海马）、可以不用解放作召唤（电子鲨）这几种能力的效果怪兽：97 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
 * 手坑（效果是从手卡丢弃发动的一个诱发即时效果）：3 张；
 * 效果是一个从手卡发动的起动效果（把这张卡从手卡丢弃或者送去墓地，在自己的主要阶段发动；`Trigger.main`）的效果怪兽：9 张（守墓的司令官、电虫……）；
 * 效果是一个诱发效果（`TrigAbility`）的效果怪兽：157 张（反转效果、召唤成功时、反转召唤成功时、被战斗破坏时、从场上送去墓地时、战斗破坏对方怪兽时、被丢弃去墓地时、伤害步骤开始时）；
@@ -4586,6 +4586,14 @@ If only your opponent controls a monster, you can Special Summon this card (from
 def cyberDragon : Card :=
   { name := "电子龙", kind := .monster { level := 5, atk := 2100, dfn := 1600, race := .machine, attr := .light, proc := some { cond := .noMonsters true } }, series := ["Cyber", "Cyber Dragon"] }
 
+/-- 电子鲨（Cyber Shark）· 水属性 · 鱼族 · 5 星 · 攻 2100 / 守 2000 · 效果怪兽 · 密码 32393580 · 自己场上有表侧表示的 `{ attrs := [.water] }` 怪兽的场合，这张卡可以不用解放作召唤
+
+自己场上有水属性怪兽表侧表示存在的场合，这张卡可以不用解放作召唤。
+
+If you control a WATER monster, you can Normal Summon this card without Tributing. -/
+def cyberShark : Card :=
+  { name := "电子鲨", kind := .monster { level := 5, atk := 2100, dfn := 2000, race := .fish, attr := .water, freeSummon := some (.control { attrs := [.water] } 1 false) }, series := ["Cyber", "Shark"] }
+
 /-- 暗黑三角怪鸟龙（Dark Driceratops）· 地属性 · 恐龙族 · 6 星 · 攻 2400 / 守 1500 · 效果怪兽 · 密码 65287621 · 贯穿
 
 这张卡攻击守备表示的怪兽时，攻击力超出部分对对方造成战斗伤害。
@@ -4689,6 +4697,14 @@ def fortressWarrior : Card :=
 If you control a "Gagaga" monster other than "Gagaga Clerk", you can Special Summon this card (from your hand). -/
 def gagagaClerk : Card :=
   { name := "我我我书记", kind := .monster { level := 2, atk := 400, dfn := 800, race := .warrior, attr := .earth, proc := some { cond := .control { series := some "Gagaga", except := ["我我我书记"] } 1 false } }, series := ["Gagaga"] }
+
+/-- 次世代热炉人（Genex Furnace）· 炎属性 · 炎族 · 5 星 · 攻 2000 / 守 1300 · 效果怪兽 · 密码 53944920 · 自己场上有表侧表示的 `{ name := some "次世代控制员" }` 怪兽的场合，这张卡可以不用解放作召唤
+
+①：自己场上有「次世代控制员」存在的场合，这张卡可以不用解放作召唤。
+
+If you control a face-up "Genex Controller", you can Normal Summon this card without Tributing. -/
+def genexFurnace : Card :=
+  { name := "次世代热炉人", kind := .monster { level := 5, atk := 2000, dfn := 1300, race := .pyro, attr := .fire, freeSummon := some (.control { name := some "次世代控制员" } 1 false) }, series := ["Genex"] }
 
 /-- 次世代涡轮机（Genex Turbine）· 地属性 · 机械族 · 4 星 · 攻 1400 / 守 1300 · 效果怪兽 · 密码 52222372 · 自己场上表侧表示的 `{ series := some "Genex", side := some .mine }` 怪兽攻击力上升 400
 
@@ -4866,6 +4882,14 @@ If this card attacks a Defense Position monster, inflict piercing battle damage.
 def madSwordBeast : Card :=
   { name := "猛进的剑角兽", kind := .monster { level := 4, atk := 1400, dfn := 1200, race := .dinosaur, attr := .earth, piercing := true } }
 
+/-- 光神机-樱火（Majestic Mech - Ohka）· 光属性 · 天使族 · 6 星 · 攻 2400 / 守 1400 · 效果怪兽 · 密码 69303178 · 这张卡可以不用解放作召唤
+
+这张卡可以不用祭品作召唤。这个方法召唤的场合，这张卡在结束阶段时送去墓地。
+
+You can Normal Summon this card without Tributing. If you do, during the End Phase: Send it to the Graveyard. -/
+def majesticMechOhka : Card :=
+  { name := "光神机-樱火", kind := .monster { level := 6, atk := 2400, dfn := 1400, race := .fairy, attr := .light, freeSummon := some .free }, series := ["Majestic Mech"] }
+
 /-- 似耳怪（Mimimic）· 地属性 · 机械族 · 3 星 · 攻 300 / 守 300 · 效果怪兽 · 密码 45651298 · 召唤规则的特殊召唤（对方场上有怪兽、自己场上有表侧表示的 `{ minLevel := 3, maxLevel := 3 }` 怪兽，1 回合 1 次）
 
 对方场上有怪兽存在，自己场上有3星的怪兽存在的场合，这张卡可以从手卡特殊召唤。这个方法的「似耳怪」的特殊召唤1回合只能有1次。
@@ -4873,6 +4897,15 @@ def madSwordBeast : Card :=
 If your opponent controls a monster and you control a Level 3 monster, you can Special Summon this card (from your hand). You can only Special Summon "Mimimic" once per turn this way. -/
 def mimimic : Card :=
   { name := "似耳怪", kind := .monster { level := 3, atk := 300, dfn := 300, race := .machine, attr := .earth, proc := some { cond := .control { minLevel := 3, maxLevel := 3 } 1 true, once := true } } }
+
+/-- 迷雾恶魔（Mist Archfiend）· 暗属性 · 恶魔族 · 5 星 · 攻 2400 / 守 0 · 效果怪兽 · 密码 28601770 · 这张卡可以不用解放作召唤
+
+①：这张卡可以不用解放作召唤。
+②：这张卡的①的方法召唤的场合，结束阶段发动。这张卡破坏，自己受到1000伤害。
+
+You can Normal Summon this card without Tributing. Once per turn, during the End Phase, if this card was Summoned this way: Destroy this card, and if you do, take 1000 damage. -/
+def mistArchfiend : Card :=
+  { name := "迷雾恶魔", kind := .monster { level := 5, atk := 2400, dfn := 0, race := .fiend, attr := .dark, freeSummon := some .free }, series := ["Archfiend"] }
 
 /-- 姆多拉（Mudora）· 地属性 · 天使族 · 4 星 · 攻 1500 / 守 1800 · 效果怪兽 · 密码 82108372 · 自己墓地每有 1 只 `{ races := [.fairy] }` 怪兽攻击力上升 200
 
@@ -4938,6 +4971,14 @@ This monster may attack your opponent's Life Points directly. -/
 def ooguchi : Card :=
   { name := "巨口", kind := .monster { level := 1, atk := 300, dfn := 250, race := .aqua, attr := .water, directAttack := true } }
 
+/-- 星间龙 秒差龙（Parsec, the Interstellar Dragon）· 光属性 · 龙族 · 8 星 · 攻 800 / 守 800 · 效果怪兽 · 密码 32872833 · 自己场上有表侧表示的 `{ minLevel := 8, maxLevel := 8 }` 怪兽的场合，这张卡可以不用解放作召唤
+
+自己场上有8星的怪兽存在的场合，这张卡可以不用解放作召唤。
+
+If you control a Level 8 monster, you can Normal Summon this card without Tributing. -/
+def parsecTheInterstellarDragon : Card :=
+  { name := "星间龙 秒差龙", kind := .monster { level := 8, atk := 800, dfn := 800, race := .dragon, attr := .light, freeSummon := some (.control { minLevel := 8, maxLevel := 8 } 1 false) } }
+
 /-- 完美机械王（Perfect Machine King）· 地属性 · 机械族 · 8 星 · 攻 2700 / 守 1500 · 效果怪兽 · 密码 18891691 · 场上每有 1 只 `{ races := [.machine] }` 怪兽（这张卡以外）攻击力上升 500
 
 场上存在的这张卡以外的机械族怪兽每有1只，这张卡的攻击力上升500。
@@ -4970,6 +5011,14 @@ def phantomBeastWildHorn : Card :=
 Cannot be destroyed by battle with a monster that has 1900 or more ATK. -/
 def pilgrimOfTheIceBarrier : Card :=
   { name := "冰结界的修验者", kind := .monster { level := 4, atk := 1500, dfn := 1000, race := .warrior, attr := .water, battleProof := some { minAtk := some 1900 } }, series := ["Ice Barrier"] }
+
+/-- 强力侵略者（Power Invader）· 暗属性 · 恶魔族 · 5 星 · 攻 2200 / 守 0 · 效果怪兽 · 密码 18842395 · 对方场上有 2 只以上怪兽的场合，这张卡可以不用解放作召唤
+
+对方场上有怪兽2只以上存在的场合，这张卡可以不用解放作召唤。
+
+If your opponent controls 2 or more monsters, you can Normal Summon this card without Tributing. -/
+def powerInvader : Card :=
+  { name := "强力侵略者", kind := .monster { level := 5, atk := 2200, dfn := 0, race := .fiend, attr := .dark, freeSummon := some (.oppAtLeast 2) } }
 
 /-- 女王的影武者（Queen's Double）· 地属性 · 战士族 · 1 星 · 攻 350 / 守 300 · 效果怪兽 · 密码 5901497 · 直接攻击
 
@@ -5098,6 +5147,14 @@ def steelswarmGenome : Card :=
 During battle between this attacking card and a Defense Position monster whose DEF is lower than the ATK of this card, inflict the difference as Battle Damage to your opponent. -/
 def submarineFrog : Card :=
   { name := "未知青蛙", kind := .monster { level := 2, atk := 1200, dfn := 600, race := .aqua, attr := .water, piercing := true }, series := ["Frog"] }
+
+/-- 疾风之暗黑骑士 盖亚（Swift Gaia the Fierce Knight）· 暗属性 · 战士族 · 7 星 · 攻 2300 / 守 2100 · 效果怪兽 · 密码 16589042 · 这张卡是自己唯一的手卡的场合，这张卡可以不用解放作召唤
+
+①：手卡只有这1张卡的场合，这张卡可以不用解放作召唤。
+
+If this is the only card in your hand, you can Normal Summon this card without Tributing. -/
+def swiftGaiaTheFierceKnight : Card :=
+  { name := "疾风之暗黑骑士 盖亚", kind := .monster { level := 7, atk := 2300, dfn := 2100, race := .warrior, attr := .dark, freeSummon := some .handOnly }, series := ["Gaia The Fierce Knight"] }
 
 /-- 转身天使（Tenshin）· 光属性 · 天使族 · 2 星 · 攻 800 / 守 100 · 效果怪兽 · 密码 59563768 · 自己场上每有 1 只 `{ minLevel := 2, maxLevel := 2 }` 怪兽攻击力上升 400
 
@@ -9155,6 +9212,7 @@ def monsters : List Card := [
   chronomalyMoai,
   commanderGottomsSwordmaster,
   cyberDragon,
+  cyberShark,
   darkDriceratops,
   darkEffigy,
   darkResonator,
@@ -9168,6 +9226,7 @@ def monsters : List Card := [
   flameRuler,
   fortressWarrior,
   gagagaClerk,
+  genexFurnace,
   genexTurbine,
   gogogoGolem,
   grassPhantom,
@@ -9190,7 +9249,9 @@ def monsters : List Card := [
   machineKing,
   machineKingPrototype,
   madSwordBeast,
+  majesticMechOhka,
   mimimic,
+  mistArchfiend,
   mudora,
   mysticLamp,
   mythicWaterDragon,
@@ -9199,10 +9260,12 @@ def monsters : List Card := [
   nobleKnightGawayn,
   obnoxiousCelticGuard,
   ooguchi,
+  parsecTheInterstellarDragon,
   perfectMachineKing,
   performapalRevueDancer,
   phantomBeastWildHorn,
   pilgrimOfTheIceBarrier,
+  powerInvader,
   queensDouble,
   rageOfTheDeepSea,
   rainbowFlower,
@@ -9219,6 +9282,7 @@ def monsters : List Card := [
   spinedGillman,
   steelswarmGenome,
   submarineFrog,
+  swiftGaiaTheFierceKnight,
   tenshin,
   theFiendMegacyber,
   theTricky,

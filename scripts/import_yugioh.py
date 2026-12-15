@@ -2584,7 +2584,60 @@ def proc_of(c: dict, text: str) -> tuple[str | None, str]:
     return "proc := some { " + ", ".join(fields) + " }", " ".join(rest)
 
 
+# "If you control a WATER monster, you can Normal Summon this card without Tributing." (Cyber Shark) and the like
+# (`MonsterSpec.freeSummon`, see `State.freeSummonOk` in YuGiOh/Rules.lean): EFFECT_SUMMON_PROC with the condition
+# `minc==0 and c:IsLevelAbove(5) and Duel.GetLocationCount(c:GetControler(),LOCATION_MZONE)>0` and the condition. It
+# is a Normal Summon only: without EFFECT_SET_PROC the card cannot be Set without Tributing. The conditions are those
+# of PROC_TEMPLATES, a face-up "<name>" (Genex Furnace: `c:IsFaceup() and c:IsCode(...)`), "your opponent controls 2
+# or more monsters" (`ProcCond.oppAtLeast`, face-down ones count: `GetFieldGroupCount`) and "this is the only card in
+# your hand" (`ProcCond.handOnly`, `Duel.GetFieldGroupCount(c:GetControler(),LOCATION_HAND,0)==1`, this card still in
+# the hand). Without a condition, a closing End Phase sentence (Majestic Mech - Ohka: send it to the GY; Mist
+# Archfiend: destroy it and take 1000 damage) is outside the modelled turn. Drawbacks ("but its original ATK becomes
+# 1900", "its Level becomes 4"), "Normal Summon/Set" and other effects that mention "Tribute Summon" or "Summoned this
+# way" are left out.
+FREE_TAIL = r"you can Normal Summon this card without Tributing\."
+FREE_TEMPLATES = [(pat.removesuffix(PROC_TAIL) + FREE_TAIL, f)
+                  for pat, f in PROC_TEMPLATES if pat.endswith(PROC_TAIL)] + [
+    (r'If you control an? face-up "(?P<name>[^"]+)", ' + FREE_TAIL,
+     lambda m: f'.control {name_filter(m["name"])} 1 false'),
+    (r"If your opponent controls (?P<k>\d+) or more monsters, " + FREE_TAIL, lambda m: f'.oppAtLeast {m["k"]}'),
+    (r"If this is the only card in your hand, " + FREE_TAIL, lambda m: ".handOnly"),
+    (r"You can Normal Summon this card without Tributing\.", lambda m: ".free"),
+]
+FREE_END_PHASE = (r"If you do, during the End Phase: Send it to the (?:Graveyard|GY)\.",
+                  r"Once per turn, during the End Phase, if this card was Summoned this way: "
+                  r"Destroy this card, and if you do, take \d+ damage\.")
+
+
+def free_summon_of(text: str) -> tuple[str | None, str]:
+    """`freeSummon := some <ProcCond>` of the first sentence of `text` if it is in FREE_TEMPLATES (with an End Phase
+    sentence of FREE_END_PHASE after it when there is no condition), and the rest of the text; or None and `text`."""
+    sents = sentences(text)
+    if not sents:
+        return None, text
+    for pat, result in FREE_TEMPLATES:
+        m = re.fullmatch(pat, sents[0])
+        if m:
+            try:
+                cond = result(m)
+            except Unsupported:
+                return None, text
+            break
+    else:
+        return None, text
+    rest = sents[1:]
+    if cond == ".free" and rest and any(re.fullmatch(p, rest[0]) for p in FREE_END_PHASE):
+        rest = rest[1:]
+    k = f"freeSummon := some ({cond})" if " " in cond else f"freeSummon := some {cond}"
+    zh = next(f(x) for pat, f in PROC_COND_ZH for x in [re.fullmatch(pat, cond)] if x)
+    KEYWORD_ZH_DYN[k] = (f"{zh}的场合，" if zh else "") + "这张卡可以不用解放作召唤"
+    return k, " ".join(rest)
+
+
 PROC_COND_ZH = [
+    (r"\.free", lambda m: ""),
+    (r"\.oppAtLeast (\d+)", lambda m: f"对方场上有 {m[1]} 只以上怪兽"),
+    (r"\.handOnly", lambda m: "这张卡是自己唯一的手卡"),
     (r"\.noMonsters true", lambda m: "只有对方场上有怪兽"),
     (r"\.noMonsters false", lambda m: "自己场上没有怪兽"),
     (r"\.oppNone", lambda m: "对方场上没有怪兽"),
@@ -2644,6 +2697,18 @@ def classify_monster(c: dict) -> tuple[list[str], tuple[str, str] | None, dict |
             return [], None, None, None, None
         return None
     if tl[1:] in (["Effect"], ["Tuner", "Effect"], ["Flip", "Effect"], ["Flip", "Tuner", "Effect"]):
+        # "... you can Normal Summon this card without Tributing." (`MonsterSpec.freeSummon`) before the other
+        # effects, which are classified as if it were not there: only for a monster that needs a Tribute
+        free, rest = free_summon_of(c.get("text", {}).get("en", ""))
+        if free:
+            if c["level"] < 5 or re.search(r"Tribute Summon|this way|without Tributing", rest):
+                return None
+            if not rest:
+                return [free], None, None, None, None
+            r = classify_monster(dict(c, text=dict(c["text"], en=rest)))
+            if r is None or any(k.startswith(("proc := ", "freeSummon := ")) for k in r[0]):
+                return None
+            return [free] + r[0], *r[1:]
         text, hard = hard_once(c)
         t = match_template(MONSTER_TRIGGER_TEMPLATES, text)
         if t:
@@ -2728,8 +2793,8 @@ def classify_extra(c: dict) -> tuple[tuple, str] | None:
                 + (["Tuner"] if "Tuner" in tl else []) + ["Effect"])
     fake["def"] = c.get("def") if c.get("def") is not None else 0
     r = classify_monster(fake)
-    # A summon procedure from the hand is no ability of an Extra Deck monster.
-    if r is not None and any(k.startswith("proc := ") for k in r[0]):
+    # A summon procedure from the hand (or a Normal Summon without Tributing) is no ability of an Extra Deck monster.
+    if r is not None and any(k.startswith(("proc := ", "freeSummon := ")) for k in r[0]):
         return None
     return (r, kind_lean) if r is not None else None
 
@@ -3251,8 +3316,8 @@ def render_lean(header: dict, monsters: list, extras: list, spells: list, traps:
         f"* 没有效果的仪式怪兽（`MonsterSpec.ritual`；效果文本只是「可以用……仪式召唤」这样的提示）：{rituals} 张；",
         f"* 效果只有贯穿、直接攻击、两次攻击、按张数上升攻击力（`StatPer`，破坏之剑士、机械王）、给场上的怪兽加减攻击力（`Boost`，总剑司令 加特姆士、超级流星）、"
         f"不会被战斗破坏（`BattleProof`，翻弄敌人的精灵剑士、旋翼机人；`Shield`，亚马逊女王）、这张卡进行的战斗中不受战斗伤害"
-        f"（重型战士）、召唤规则的特殊召唤（`Proc`，电子龙、"
-        f"诡术师）这几种能力的效果怪兽：{keyword} 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；",
+        f"（重型战士）、召唤规则的特殊召唤（`Proc`，电子龙、诡术师）、可以作为 2 只的数量解放（帝王海马）、"
+        f"可以不用解放作召唤（电子鲨）这几种能力的效果怪兽：{keyword} 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；",
         f"* 手坑（效果是从手卡丢弃发动的一个诱发即时效果）：{hand} 张；",
         f"* 效果是一个从手卡发动的起动效果（把这张卡从手卡丢弃或者送去墓地，在自己的主要阶段发动；`Trigger.main`）"
         f"的效果怪兽：{hand_igns} 张（守墓的司令官、电虫……）；",
@@ -3390,7 +3455,7 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
         ("效果怪兽", sum(1 for c, (k, h, t, g, q) in monsters if k or h or t or g or q),
          kinds["Effect Monster (main deck)"],
          "效果文本的每一句都是贯穿 / 直接攻击 / 两次攻击 / 按张数上升攻击力 / 给场上的怪兽加减攻击力 / 不会被战斗破坏 / "
-         "不受战斗伤害 / 召唤规则的特殊召唤 / 可以作为 2 只的数量解放的固定写法，"
+         "不受战斗伤害 / 召唤规则的特殊召唤 / 可以作为 2 只的数量解放 / 可以不用解放作召唤的固定写法，"
          "或者整段符合一个手坑、从手卡发动的起动效果、诱发效果、起动效果、诱发即时效果的模板（也可以是贯穿 / 直接攻击加上一个诱发效果）"),
         ("额外卡组的怪兽", len(extras), sum(kinds[f"{k} Monster"] for k in EXTRA),
          "不含灵摆怪兽；第一行的素材符合一个模板（融合：卡名、系列、种族、属性、攻击力 / 守备力的上限、通常怪兽；"

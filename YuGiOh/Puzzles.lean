@@ -8329,4 +8329,104 @@ theorem puzzle211_rules :
       [.summon 0 [0]]).isSome = true := by
   decide
 
+/-! # 第六十二部分：可以不用解放作召唤
+
+「……的场合，这张卡可以不用解放作召唤」（`MonsterSpec.freeSummon`）：条件成立、主要怪兽区有空位的话，5 星以上的
+这张卡也可以不解放通常召唤（`State.freeSummonOk`）。只是召唤，不能盖放（ygopro 的 `EFFECT_SUMMON_PROC`，没有
+`EFFECT_SET_PROC`）；条件不成立的话照常解放。 -/
+
+/-! ## 残局 212：电子鲨
+
+自己场上有里侧守备表示的彩虹鱼（水属性，4 星，1800 攻），手卡是电子鲨（5 星，2100 攻。自己场上有水属性怪兽表侧表示
+存在的场合，这张卡可以不用解放作召唤）。对手场上什么都没有。
+
+里侧表示的彩虹鱼不算；解放彩虹鱼召唤电子鲨只有 2100。先反转召唤彩虹鱼，再不解放召唤电子鲨，两只直接攻击：3900。 -/
+
+def puzzle212 (lp : Nat) : State :=
+  State.setup { monsters := [c7ColoredFish.toMonster .faceDown], hand := [cyberShark] } { lp }
+
+/-- 反转召唤彩虹鱼，不解放召唤电子鲨，两只直接攻击 -/
+theorem puzzle212_line :
+    (puzzle212 3900).isLethal [.changePosition 0, .pass, .pass, .summon 0 [], .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle212_wins : (puzzle212 3900).Wins := by decide +kernel
+
+theorem puzzle212_lp3901 : ¬ (puzzle212 3901).Wins := by decide +kernel
+
+/-- 彩虹鱼里侧表示时不能不解放召唤，解放它可以；不能不解放盖放；次世代热炉人（场上有表侧表示的次世代控制员）、
+星间龙 秒差龙（场上有表侧表示的 8 星怪兽）、光神机-樱火（没有条件）一样；强力侵略者看对方场上的怪兽，里侧表示的也算 -/
+theorem puzzle212_rules :
+    ((puzzle212 8000).run [.summon 0 []]).isSome = false ∧
+    ((puzzle212 8000).run [.summon 0 [0]]).map (fun s => s.me.monsters.map (·.name)) = some ["电子鲨"] ∧
+    ((puzzle212 8000).run [.changePosition 0, .pass, .pass, .set 0 []]).isSome = false ∧
+    ((State.setup { monsters := [genexController.toMonster], hand := [genexFurnace] } {}).run
+      [.summon 0 []]).isSome = true ∧
+    ((State.setup { monsters := [genexController.toMonster .faceDown], hand := [genexFurnace] } {}).run
+      [.summon 0 []]).isSome = false ∧
+    ((State.setup { monsters := [blueEyesWhiteDragon.toMonster], hand := [parsecTheInterstellarDragon] } {}).run
+      [.summon 0 []]).isSome = true ∧
+    ((State.setup { hand := [majesticMechOhka] } {}).run [.summon 0 []]).isSome = true ∧
+    ((State.setup { hand := [mistArchfiend] } {}).run [.set 0 []]).isSome = false ∧
+    ((State.setup { hand := [powerInvader] }
+        { monsters := [ancientSorcerer.toMonster .faceDown, alligatorsSword.toMonster .faceDown] }).run
+      [.summon 0 []]).isSome = true := by
+  decide
+
+/-! ## 残局 213：疾风之暗黑骑士 盖亚
+
+自己场上有血腥魔兽人（1900 攻），手卡是突进（速攻魔法，攻击力上升 700）和疾风之暗黑骑士 盖亚（7 星，2300 攻。
+这张卡是自己手卡只有 1 张的场合，这张卡可以不用解放作召唤）。对手场上什么都没有。
+
+手卡有 2 张，盖亚不能不解放召唤；解放血腥魔兽人召唤盖亚再用突进只有 3000。先用突进让手卡只剩盖亚，不解放召唤盖亚，
+两只直接攻击：4900。 -/
+
+def puzzle213 (lp : Nat) : State :=
+  State.setup { monsters := [vorseRaider.toMonster], hand := [rushRecklessly, swiftGaiaTheFierceKnight] } { lp }
+
+/-- 突进加在血腥魔兽人上，不解放召唤盖亚，两只直接攻击 -/
+theorem puzzle213_line :
+    (puzzle213 4900).isLethal [.activate 0 (some (.monster .mine 0)), .pass, .pass, .summon 0 [], .pass, .pass,
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass,
+      .pass] = true := by decide
+
+theorem puzzle213_wins : (puzzle213 4900).Wins := by decide +kernel
+
+theorem puzzle213_lp4901 : ¬ (puzzle213 4901).Wins := by decide +kernel
+
+/-- 手卡有 2 张时不能不解放召唤盖亚（7 星要解放 2 只，只解放 1 只也不行）；用了突进之后可以 -/
+theorem puzzle213_rules :
+    ((puzzle213 8000).run [.summon 1 []]).isSome = false ∧ ((puzzle213 8000).run [.summon 1 [0]]).isSome = false ∧
+    ((puzzle213 8000).run [.activate 0 (some (.monster .mine 0)), .pass, .pass, .summon 0 []]).map
+      (fun s => s.me.monsters.map (·.name)) = some ["血腥魔兽人", "疾风之暗黑骑士 盖亚"] := by
+  decide
+
+/-! ## 残局 214：强力侵略者
+
+自己场上有血腥魔兽人（1900 攻），手卡是强力侵略者（5 星，2200 攻。对方场上有怪兽 2 只以上存在的场合，这张卡可以
+不用解放作召唤）和地割（破坏对方场上攻击力最低的 1 只表侧表示怪兽）。对手场上有古代魔导士（1000 攻）和
+翼龙战士（1500 攻）。
+
+先用地割的话对方只剩 1 只，强力侵略者要解放才能召唤。先不解放召唤强力侵略者，再用地割破坏古代魔导士，
+强力侵略者攻击翼龙战士（700），血腥魔兽人直接攻击：2600。 -/
+
+def puzzle214 (lp : Nat) : State :=
+  State.setup { monsters := [vorseRaider.toMonster], hand := [powerInvader, fissure] }
+    { lp, monsters := [ancientSorcerer.toMonster, alligatorsSword.toMonster] }
+
+/-- 不解放召唤强力侵略者，地割破坏古代魔导士，强力侵略者攻击翼龙战士，血腥魔兽人直接攻击 -/
+theorem puzzle214_line :
+    (puzzle214 2600).isLethal [.summon 0 [], .pass, .pass, .activate 0 none, .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 (some 0), .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle214_wins : (puzzle214 2600).Wins := by decide +kernel
+
+theorem puzzle214_lp2601 : ¬ (puzzle214 2601).Wins := by decide +kernel
+
+/-- 地割之后对方只有 1 只，不能不解放召唤强力侵略者，解放血腥魔兽人可以 -/
+theorem puzzle214_rules :
+    ((puzzle214 8000).run [.activate 1 none, .pass, .pass, .summon 0 []]).isSome = false ∧
+    ((puzzle214 8000).run [.activate 1 none, .pass, .pass, .summon 0 [0]]).isSome = true := by
+  decide
+
 end YuGiOh.Puzzles
