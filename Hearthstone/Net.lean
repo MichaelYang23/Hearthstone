@@ -257,6 +257,11 @@ def sampleSoftmax (g : Rng) (zs : Array Float) : Nat × Rng := Id.run do
     if u < acc then return (i, g)
   return (es.size - 1, g)
 
+/-- 计划按分从高到低排（分一样时按原来的顺序） -/
+def byScore (plans : Array Plan) (scores : Array Float) : List (List Action) :=
+  ((List.range plans.size).mergeSort fun i j => scores[i]! > scores[j]! || (scores[i]! == scores[j]! && i ≤ j)).map
+    fun i => plans[i]!.1
+
 /-- 用网络选一个计划：返回计划、搜索用的补全世界、它的局面评估和决策点（找到斩杀或只有一个计划时没有决策点） -/
 def netPlan (cfg : SearchCfg) (keep : Nat) (net : Mlp) (explore : Bool) (myDeck oppDeck : String)
     (det : Det) (g : Rng) (s : State) : List Action × State × Eval × Rng × Option Decision := Id.run do
@@ -264,11 +269,50 @@ def netPlan (cfg : SearchCfg) (keep : Nat) (net : Mlp) (explore : Bool) (myDeck 
   match cfg.lethal d0 with
   | some l => return (l, d0, ev, g, none)
   | none =>
+  -- `xp-`：带权重的可能的世界和斩杀成功的概率最大的打法（见 `Sim.Gamble`）
+  let gws := cfg.gambleWorlds d0
+  let gam := gws.bind fun ws => cfg.gamble ws d0
   let (plans, g) := searchPlans ev cfg keep g d0
   if plans.size ≤ 1 then return ((plans[0]?.map (·.1)).getD [], d0, ev, g, none)
   let xs := candFeatures net.enc ev myDeck oppDeck (afterStates ev plans d0)
   let scores := xs.map net.forward
+  -- `xp-`（只在按分最高的选时）：赌一把的打法按 `p + (1 − p) × 赌输以后的胜率` 打分，别的计划的胜率是 `sigmoid(网络的分)`
+  if !explore then
+    if let some ws := gws then
+      let r : Rng := ⟨stateKey d0 ^^^ 0x5DEECE66D⟩
+      let gval (gm : Gamble) : Float :=
+        let tot := (gm.fails.map (·.2)).sum
+        let failP : Float :=
+          if tot == 0 then 0
+          else (gm.fails.map fun (sx, c) =>
+              let a := (runPlan ev gm.line r { d0 with opp := { d0.opp with secrets := sx } }).1
+              c.toFloat * sigmoid (net.forward (netFeatures net.enc myDeck oppDeck (logit (ev.cur a)) a))).sum / tot.toFloat
+        let p := gm.p.num.toFloat / gm.p.den.toFloat
+        p + (1 - p) * failP
+      let kills := plans.map fun (p, _) => killsFirst ws p
+      if gam.isSome || kills.any id then
+        -- 不赌的计划里分最高的
+        let mut best : Option (List Action) := none
+        let mut bestV : Float := 0
+        for i in [0:plans.size] do
+          if !kills[i]! && (best.isNone || scores[i]! > bestV) then
+            best := plans[i]!.1
+            bestV := scores[i]!
+        let mut pick : List Action := best.getD []
+        let mut pickV : Float := if best.isSome then sigmoid bestV else -1
+        for i in [0:plans.size] do
+          if kills[i]! then
+            let v := gval (blindGamble ws plans[i]!.1)
+            if v > pickV then
+              pick := plans[i]!.1
+              pickV := v
+        if let some gm := gam then
+          if gval gm > pickV then pick := gm.line
+        return (cfg.defend ev d0 pick (byScore plans scores), d0, ev, g, none)
   let (pick, g) := if explore then sampleSoftmax g (scores.map (· * net.scale)) else (argmax scores, g)
+  -- `xd-`（只在按分最高的选时）：一定会被斩杀的话换成分最高的不会的
+  if !explore && cfg.guard then
+    return (cfg.defend ev d0 ((plans[pick]?.map (·.1)).getD []) (byScore plans scores), d0, ev, g, none)
   let dec : Decision := { state := stateFeatures net.enc ev myDeck oppDeck d0, cands := xs, chosen := pick }
   return ((plans[pick]?.map (·.1)).getD [], d0, ev, g, some dec)
 
@@ -356,6 +400,9 @@ def netLookPlan (cfg : SearchCfg) (lc : LookCfg) (k : Nat) (net : Mlp) (vnet : O
   match cfg.lethal d0 with
   | some l => return (l, d0, ev, g)
   | none =>
+  -- `xp-`：带权重的可能的世界和斩杀成功的概率最大的打法（见 `Sim.Gamble`）
+  let gws := cfg.gambleWorlds d0
+  let gam := gws.bind fun ws => cfg.gamble ws d0
   let (plans, g) := searchPlans ev cfg lc.plans g d0
   if plans.size ≤ 1 then return ((plans[0]?.map (·.1)).getD [], d0, ev, g)
   -- 全部留下时不用网络打分
@@ -370,17 +417,37 @@ def netLookPlan (cfg : SearchCfg) (lc : LookCfg) (k : Nat) (net : Mlp) (vnet : O
     worlds := worlds.push (d, wev, oev, ⟨r⟩)
     g := g''
   let mut best : List Action := []
-  let mut bestV : Int := 0
+  let mut bestV : Rat := 0
   let mut first := true
+  let mut scored : Array (List Action × Rat) := #[]
   for i in keep do
     let plan := (plans[i]?.map (·.1)).getD []
-    let v := (worlds.map fun (d, wev, oev, r) =>
-      replyValue (rolloutEval vnet myDeck oppDeck wev) oev plan r d).foldl (· + ·) 0
+    -- `xp-`：在补全的局面里能斩杀的计划当成赌一把（`Sim.gambleValue`）
+    let v : Rat := match gws with
+      | some ws =>
+        if killsFirst ws plan then
+          (worlds.map fun (d, wev, oev, r) =>
+            gambleValue (rolloutEval vnet myDeck oppDeck wev) oev (blindGamble ws plan) r d).foldl (· + ·) 0
+        else ((worlds.map fun (d, wev, oev, r) =>
+          replyValue (rolloutEval vnet myDeck oppDeck wev) oev plan r d).foldl (· + ·) 0 : Int)
+      | none => ((worlds.map fun (d, wev, oev, r) =>
+          replyValue (rolloutEval vnet myDeck oppDeck wev) oev plan r d).foldl (· + ·) 0 : Int)
+    if cfg.guard then scored := scored.push (plan, v)
     if first || v > bestV then
       best := plan
       bestV := v
       first := false
-  return (best, d0, ev, g)
+  -- `xp-`：「试这条斩杀」（概率最大的打法）也在同一批世界里打分，比所有计划都高才打它
+  let mut pick := best
+  if let some gm := gam then
+    let v := (worlds.map fun (d, wev, oev, r) =>
+      gambleValue (rolloutEval vnet myDeck oppDeck wev) oev gm r d).foldl (· + ·) 0
+    if v > bestV then pick := gm.line
+  if !cfg.guard then return (pick, d0, ev, g)
+  -- `xd-`：一定会被斩杀的话换成分最高的不会的：先看推演过的（按推演的分），再看别的（按搜索的顺序）
+  let alts := (scored.toList.mergeSort (fun x y => x.2 ≥ y.2)).map (·.1) ++
+    ((List.range plans.size).filter (fun i => !keep.contains i)).map fun i => plans[i]!.1
+  return (cfg.defend ev d0 pick alts, d0, ev, g)
 
 /-- 网络和推演结合地打完这一回合（最多重新想 `fuel` 次；和 `lookTurn` 一样） -/
 def netLookTurn (cfg : SearchCfg) (lc : LookCfg) (k : Nat) (net : Mlp) (vnet : Option Mlp) (myDeck oppDeck : String)
@@ -423,9 +490,12 @@ def agentOfNetWith (tw : Agent → Agent) (name : String) (sets : List (String �
   | none => (agentOf name sets).map tw
 
 /-- 见上；名字前加 `xl-` 是同样的 AI，找斩杀时再用完整的判定（`xlAgent`）；
-`xr-` 再加上不管对手是哪个奥秘都能斩杀的打法（`xrAgent`）；`xs-` 只在有这样的打法时才走找斩杀的捷径（`xsAgent`） -/
+`xr-` 再加上不管对手是哪个奥秘都能斩杀的打法（`xrAgent`）；`xs-` 只在有这样的打法时才走找斩杀的捷径（`xsAgent`）；
+`xp-` 再把赌一把的打法按成功的概率打分（`xpAgent`）；`xd-` 是 `xs-` 再加上防守（`xdAgent`） -/
 def agentOfNet (name : String) (sets : List (String × ModelSet)) (nets : List (String × Mlp)) : Option Agent :=
   if name.startsWith "xl-" then agentOfNetWith xlAgent (name.drop 3).toString sets nets
+  else if name.startsWith "xp-" then agentOfNetWith xpAgent (name.drop 3).toString sets nets
+  else if name.startsWith "xd-" then agentOfNetWith xdAgent (name.drop 3).toString sets nets
   else if name.startsWith "xr-" then agentOfNetWith xrAgent (name.drop 3).toString sets nets
   else if name.startsWith "xs-" then agentOfNetWith xsAgent (name.drop 3).toString sets nets
   else agentOfNetWith id name sets nets
