@@ -263,13 +263,16 @@
   放不下的话结算时破坏）。
 * 「这张卡给与对方战斗伤害时」的效果每只怪兽每回合只诱发一次（`Monster.dealt`；真实游戏里每次给与战斗伤害都诱发）：
   收录的这种怪兽都只能攻击 1 次（导入器不收录能攻击 2 次的，`MonsterSpec.doubleAttack`），所以只在它被攻击、
-  或者它攻击之后又被攻击时和真实游戏不同；变成里侧表示再翻开也不重新计算。
+  或者它攻击之后又被攻击时和真实游戏不同；变成里侧表示再翻开也不重新计算。被别的卡给了攻击 2 次（奇异三叶草、
+  灰翼龙这些：`Monster.twice`、`State.maxAttacks`）的话，第 2 次攻击给与战斗伤害时也不诱发（真实游戏里诱发）。
 * 「伤害步骤开始时」的效果（`TrigWhen.battleStart`）也是每只怪兽每回合只诱发一次（`Monster.dealt`）：只收录这张卡攻击时
-  诱发的，导入器不收录能攻击 2 次的怪兽，所以和真实游戏一样。这张卡被攻击时也诱发的（正义盟军 核灭虫、吸血鬼杀手）不收录：
+  诱发的，导入器不收录能攻击 2 次的怪兽，所以和真实游戏一样（被别的卡给了攻击 2 次的话第 2 次攻击不诱发，
+  和上面一样）。这张卡被攻击时也诱发的（正义盟军 核灭虫、吸血鬼杀手）不收录：
   被攻击的次数只受对方攻击次数的限制，回合的预算里没有留给它们的份（见 `TurnBound.lean`）。
 * 效果无效直到那只怪兽离场：变成里侧表示也不恢复（ygopro 里效果无效带 `RESET_TURN_SET`，变成里侧表示时就恢复了，
   再翻开的话反转效果照样处理；模型里还是效果无效，反转效果发动了也不处理）。禁忌的圣杯「直到回合结束」在建模的回合之内就是一直。
-* 衍生物：守备表示特殊召唤的衍生物记作这回合已经攻击过（`Monster.attacks` 用完；守备表示的怪兽本来就不能攻击，
+* 衍生物：守备表示特殊召唤的衍生物记作这回合已经攻击过（`Monster.attacks` 记作 2，被给了攻击 2 次也用完了；
+  守备表示的怪兽本来就不能攻击，
   这回合特殊召唤的也不能自己改成攻击表示），只有对方场上的衍生物被『守备』封禁变成攻击表示、再被自己得到控制权时
   和真实游戏不同（真实游戏里它这回合还可以攻击）。不收录攻击表示特殊召唤、自己选表示形式的衍生物，
   也不收录离场时给与伤害、不能攻击这类带额外限制的衍生物。「1 次只能特殊召唤 1 只」（青眼精灵龙）不建模。
@@ -624,6 +627,12 @@ structure Pump where
   dfn : Bool := false
   /-- 那只怪兽的效果也无效（`Monster.negate`）。禁忌的圣杯 -/
   negate : Bool := false
+  /-- 那只怪兽这回合可以攻击 2 次（`Monster.twice`）：只能以还不能攻击 2 次的怪兽（`State.maxAttacks` 是 1）为对象，
+  只能在还能进入战斗阶段的时候发动（`State.canEnterBP`；ygopro 的 `Duel.IsAbleToEnterBP`）；
+  对象在结算时变成里侧表示（还在场上）也记下。奇异三叶草 -/
+  twice : Bool := false
+  /-- 「这张卡发动的回合，自己场上存在的其他怪兽不能攻击宣言」：结算时记下对象（`Player.attackOnly`）。奇异三叶草 -/
+  solo : Bool := false
   deriving Repr, DecidableEq
 
 /-- 召唤被无效的怪兽怎么处理（`Effect.negateSummon`） -/
@@ -715,6 +724,9 @@ inductive Effect where
   （攻击力上升这些）消失、装备卡送去墓地，但是「1 回合 1 次」不重置（`MonsterSpec.keepsOnce`）。
   反转时会诱发效果的怪兽不收录（`MonsterSpec.canTurnSet`）。死亡骆驼、圣甲虫群、石像迎击炮 -/
   | turnSet
+  /-- 发动这个效果的怪兽自己这回合可以攻击 2 次（`Monster.twice`；起动效果 `TrigEffect.twice`）。和 `turnSet` 一样
+  这一环记着那只怪兽（`IgnEffect.selfRef`）：结算时它还表侧表示在场上的话才可以。灰翼龙 -/
+  | twice
   /-- 以对方场上 1 只守备表示怪兽为对象，变成攻击表示（里侧的翻成表侧）。『守备』封禁 -/
   | toAttack
   /-- 自己场上（`mine`）和 / 或对方场上（`opp`）的怪兽全部按 `p` 改变表示形式（`PosMap`，没有对象）；
@@ -1021,6 +1033,9 @@ inductive TrigEffect where
   元素英雄 火焰翼侠、闪光火焰翼侠、异色眼龙的脚本以被破坏的怪兽为对象，结算时按它重新算（它已经离开墓地的话
   什么也不做）；模型在诱发时算好（见 `Basic.lean` 开头的「简化」） -/
   | foe (st : FoeStat) (gain : Bool)
+  /-- 这张卡这回合可以攻击 2 次（`Effect.twice`）：起动效果，发动它的怪兽记在这一环上（`IgnEffect.selfRef`）。
+  灰翼龙（丢弃 1 张手卡） -/
+  | twice
   deriving Repr, DecidableEq
 
 def TrigEffect.toEffect : TrigEffect → Effect
@@ -1048,6 +1063,7 @@ def TrigEffect.toEffect : TrigEffect → Effect
   | .mill a b => .mill a b
   | .swarm w => .swarm w
   | .foe _ _ => .damage 0 0
+  | .twice => .twice
 
 /-- 结算时不会让局面「变大」的诱发效果（和 `Effect.safe` 一样）：除了可以从墓地特殊召唤的、以墓地的怪兽为对象
 加入手卡或者特殊召唤的以外都是。
@@ -1522,6 +1538,10 @@ structure MonsterSpec where
   不能宣言攻击（`State.attackBlocked`）。巨角猛犸（对方这回合召唤、盖放、反转召唤、特殊召唤的怪兽：
   `{ side := some .opp, fresh := true }`） -/
   lockAttack : Option MonsterFilter := none
+  /-- 「只要场上有……存在，这张卡在同 1 次的战斗阶段中可以作 2 次攻击」：双方的魔法与陷阱区（场地区域）里有
+  表侧表示的这个卡名的卡的话，这回合可以攻击 2 次（`State.maxAttacks`；ygopro 的 `Duel.IsEnvironment`）。
+  人鱼骑士（「海」） -/
+  twiceWith : Option String := none
   deriving Repr, DecidableEq
 
 /-- 留在场上的卡（永续、装备、场地魔法，永续陷阱）的持续效果。
@@ -1543,6 +1563,8 @@ inductive Aura where
   /-- 装备的怪兽的攻击力（`p.dfn` 为真时守备力也）上升（`p.down` 为真时下降）：这张卡的控制者看来的张数 × `p.n`
   （`State.auraPer`）。团结之力（自己场上的表侧表示怪兽，800）、魔导师之力（自己场上的魔法·陷阱卡，500） -/
   | per (p : StatPer)
+  /-- 装备的怪兽在同 1 次的战斗阶段中可以攻击 2 次（`State.maxAttacks`）。闪光之双剑-雷震 -/
+  | twice
   deriving Repr, DecidableEq
 
 /-- 卡的种类 -/
@@ -1692,6 +1714,10 @@ structure Monster where
   /-- 这回合自己的主要阶段 1 里这只怪兽表侧表示在场上时，有 2 环以上的连锁发生过（`MonsterSpec.combo`，
   `State.markCombo`；ygopro 的 `RegisterFlagEffect`，离场、变成里侧表示时消失） -/
   comboed : Bool := false
+  /-- 这回合可以攻击 2 次：效果给的（奇异三叶草 `Pump.twice`，灰翼龙 `Effect.twice`；ygopro 的 `EFFECT_EXTRA_ATTACK`
+  带 `RESETS_STANDARD`）。离场、变成里侧表示时消失；这只怪兽的效果被无效也不消失（效果是别的卡给的，
+  或者不会被无效：灰翼龙的是 `EFFECT_FLAG_CANNOT_DISABLE`） -/
+  twice : Bool := false
   /-- 效果无效（`Monster.negate`）的怪兽原本的样子：这时 `spec` 是去掉了持续效果的（`MonsterSpec.strip`），
   离场时变回原本的卡（`Monster.toCard`）。`none` 是效果没有被无效 -/
   base : Option MonsterSpec := none
@@ -1739,6 +1765,10 @@ structure Player where
   specials : List Special := []
   /-- 这回合不能宣言攻击（威吓之咆哮） -/
   cannotAttack : Bool := false
+  /-- 这回合只有这些编号的怪兽可以宣言攻击（`State.attackBlocked`）：奇异三叶草「自己场上存在的其他怪兽不能攻击宣言」
+  （`Pump.solo`）记下的对象。发动了 2 张、对象不同的话哪只都不能攻击。ygopro 的誓约记着对象的 `GetFieldID`：
+  对象离场再回来就是另一只怪兽了，和模型的编号一样 -/
+  attackOnly : List Nat := []
   /-- 这回合不受战斗伤害（和睦的使者） -/
   noBattleDamage : Bool := false
   /-- 这回合怪兽不会被战斗破坏（和睦的使者） -/
@@ -2124,7 +2154,7 @@ def MonsterSpec.strip (m : MonsterSpec) : MonsterSpec :=
            boosts := [], battleProof := none, shields := [], noBattleDamage := false, doubleTribute := none,
            inBattle := [], noTraps := false, foeNoTrapsInBattle := false, spLock := none, spLockFoe := false,
            sumNoTraps := false, defAfterAttack := false, defAtBattleEnd := false, screen := none,
-           directIf := none, noSTOnAttack := false, lateAttack := false, lockAttack := none }
+           directIf := none, noSTOnAttack := false, lateAttack := false, lockAttack := none, twiceWith := none }
 
 /-- 这只怪兽的效果无效（禁忌的圣杯、废品同调士）：去掉持续效果（`MonsterSpec.strip`），记下原本的样子（`Monster.base`），
 发动的效果结算时不处理（`State.monNegated`）。
@@ -2159,7 +2189,7 @@ def TokenSpec.card (t : TokenSpec) : Card := { name := t.name, kind := .monster 
 /-- 特殊召唤的一只衍生物：表侧守备表示，编号 `id`；`foreign` 为真时持有者是控制者的对手（竹头木屑）。
 守备表示的衍生物这回合不能攻击，记作攻击次数用完了（见 `Basic.lean` 开头的「简化」） -/
 def TokenSpec.monster (t : TokenSpec) (id : Nat) (foreign : Bool) : Monster :=
-  { id, name := t.name, spec := t.spec, pos := .defense, attacks := t.spec.maxAttacks, summoned := true, foreign,
+  { id, name := t.name, spec := t.spec, pos := .defense, attacks := 2, summoned := true, foreign,
     token := true, noTribute := t.noTribute }
 
 /-- 从卡摆出一只怪兽（摆残局用；不是这回合召唤的）。编号由 `State.setup` 统一分配。 -/

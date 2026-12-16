@@ -120,11 +120,12 @@ def MonsterSpec.hasOnce (m : MonsterSpec) : Bool :=
 /-- 「1 回合 1 次」的起动效果或诱发即时效果这回合还能发动时留着的预算：发动时用掉 -/
 def Monster.onceReserve (m : Monster) : Nat := if m.spec.hasOnce && !m.onceUsed then 4 else 0
 
-/-- 一只怪兽这回合还能带来的动作：它自己（可以被解放作为起动效果的代价）4，剩余的攻击次数，
+/-- 一只怪兽这回合还能带来的动作：它自己（可以被解放作为起动效果的代价）4，剩余的攻击次数（每回合最多 2 次，
+`State.maxAttacks_le`：被效果给了攻击 2 次也不会更多，所以按 2 次算，给的时候不用增加），
 还能不能手动改变表示形式，还能不能诱发效果，「1 回合 1 次」的起动效果还能不能发动，
 再加上每个超量素材 4（可以被取除作为代价） -/
 def Monster.pot (m : Monster) : Nat :=
-  4 + 5 * (m.spec.maxAttacks - m.attacks) + (if m.summoned || m.posChanged then 0 else 4) + m.reserve +
+  4 + 5 * (2 - m.attacks) + (if m.summoned || m.posChanged then 0 else 4) + m.reserve +
     m.onceReserve + 4 * m.xyzMats.length
 
 def potential (l : List Monster) : Nat := (l.map Monster.pot).sum
@@ -516,11 +517,11 @@ theorem Monster.changePos_pot (m : Monster) (h1 : m.summoned = false) (h2 : m.po
       cases hp : m.pos <;> cases hw : t.when <;>
         simp [TrigWhen.firesOn, Position.flip] <;> (repeat' split) <;> simp_all
   have hs : (m.flipped.summoned || m.flipped.posChanged) = true := by simp [Monster.flipped]
-  have ha : m.flipped.spec = m.spec ∧ m.flipped.attacks = m.attacks ∧ m.flipped.onceReserve = m.onceReserve ∧
-      m.flipped.xyzMats = m.xyzMats := ⟨rfl, rfl, rfl, rfl⟩
+  have ha : m.flipped.attacks = m.attacks ∧ m.flipped.onceReserve = m.onceReserve ∧
+      m.flipped.xyzMats = m.xyzMats := ⟨rfl, rfl, rfl⟩
   generalize m.flipped = m' at hr hs ha ⊢
   unfold Monster.pot
-  simp only [hs, h1, h2, ha.1, ha.2.1, ha.2.2.1, ha.2.2.2, Bool.or_self, Bool.false_eq_true, ↓reduceIte]
+  simp only [hs, h1, h2, ha.1, ha.2.1, ha.2.2, Bool.or_self, Bool.false_eq_true, ↓reduceIte]
   omega
 
 /-- 这回合上场的怪兽不能改变表示形式：它自己 4，最多 2 次攻击，再加上诱发效果、起动效果留着的 4 + 4，
@@ -528,9 +529,7 @@ theorem Monster.changePos_pot (m : Monster) (h1 : m.summoned = false) (h2 : m.po
 theorem Monster.pot_summoned (m : Monster) (h : m.summoned = true) : m.pot ≤ 22 + 4 * m.xyzMats.length := by
   have := m.reserve_le
   have := m.onceReserve_le
-  have : 5 * (m.spec.maxAttacks - m.attacks) ≤ 10 := by
-    unfold MonsterSpec.maxAttacks
-    split <;> omega
+  have : 5 * (2 - m.attacks) ≤ 10 := by omega
   simp only [Monster.pot, h, Bool.true_or, ↓reduceIte]
   omega
 
@@ -547,9 +546,7 @@ theorem Monster.summon_pot (m : Monster) (side : Side) (h : m.summoned = true) :
       simp only
       have := Pend.weight_le
       split <;> rename_i hw <;> simp only [hw, TrigWhen.firesOn, Bool.and_false] <;> (repeat' split) <;> simp_all
-  have : 5 * (m.spec.maxAttacks - m.attacks) ≤ 10 := by
-    unfold MonsterSpec.maxAttacks
-    split <;> omega
+  have : 5 * (2 - m.attacks) ≤ 10 := by omega
   have := m.onceReserve_le
   simp only [Monster.pot, h, Bool.true_or, ↓reduceIte]
   omega
@@ -569,9 +566,7 @@ theorem Monster.spSummon_pot (m : Monster) (side : Side) (h : m.summoned = true)
       simp only
       cases hw : t.when <;> simp [TrigWhen.firesOn, hpf] <;> (repeat' split) <;> simp_all
   rw [m.fires_weight side .specialSummon (by decide)]
-  have : 5 * (m.spec.maxAttacks - m.attacks) ≤ 10 := by
-    unfold MonsterSpec.maxAttacks
-    split <;> omega
+  have : 5 * (2 - m.attacks) ≤ 10 := by omega
   have := m.onceReserve_le
   simp only [Monster.pot, h, Bool.true_or, ↓reduceIte]
   omega
@@ -584,11 +579,7 @@ theorem Position.ite_ne_faceDown (d : Bool) : (if d = true then Position.defense
 theorem Monster.negate_pot_le (m : Monster) : m.negate.pot ≤ m.pot := by
   have h1 : m.negate.reserve = m.reserve := rfl
   have h2 : m.negate.onceReserve = m.onceReserve := rfl
-  have h3 : 1 ≤ m.spec.maxAttacks := by
-    unfold MonsterSpec.maxAttacks
-    split <;> omega
-  have h4 : m.spec.strip.maxAttacks = 1 := rfl
-  show 4 + 5 * (m.spec.strip.maxAttacks - m.attacks) + (if m.summoned || m.posChanged then 0 else 4) +
+  show 4 + 5 * (2 - m.attacks) + (if m.summoned || m.posChanged then 0 else 4) +
     m.negate.reserve + m.negate.onceReserve + 4 * m.xyzMats.length ≤ m.pot
   unfold Monster.pot
   omega
@@ -601,6 +592,15 @@ theorem Monster.maxAttacks_le (m : Monster) : m.maxAttacks ≤ m.spec.maxAttacks
     simp only [Bool.and_eq_true] at h
     simp [h.1]
   · omega
+
+/-- 这回合真的能攻击的次数最多 2 次：「可以攻击 2 次」不叠加（`State.maxAttacks`） -/
+theorem State.maxAttacks_le (s : State) (m : Monster) : s.maxAttacks m ≤ 2 := by
+  have := Monster.maxAttacks_le m
+  unfold State.maxAttacks
+  unfold MonsterSpec.maxAttacks at this
+  split
+  · exact Nat.le_refl _
+  · split at this <;> omega
 
 theorem Monster.negateIf_pot_le (b : Bool) (m : Monster) : (m.negateIf b).pot ≤ m.pot := by
   cases b
@@ -1638,13 +1638,17 @@ theorem State.core_missTiming {s : State} {k : Nat} (h : s.core ≤ k) : s.missT
 theorem State.pump_pot_le (p : Pump) (m : Monster) :
     (if m.faceUp then
       Monster.negateIf p.negate <|
-        if p.up then { m with atkBonus := m.atkBonus + p.n, defBonus := m.defBonus + if p.dfn then p.n else 0 }
-        else { m with atkLoss := m.atkLoss + p.n, defLoss := m.defLoss + if p.dfn then p.n else 0 }
-    else m).pot ≤ m.pot := by
+        if p.up then
+          { m with atkBonus := m.atkBonus + p.n, defBonus := m.defBonus + (if p.dfn then p.n else 0),
+                   twice := m.twice || p.twice }
+        else
+          { m with atkLoss := m.atkLoss + p.n, defLoss := m.defLoss + (if p.dfn then p.n else 0),
+                   twice := m.twice || p.twice }
+    else if p.twice then { m with twice := true } else m).pot ≤ m.pot := by
   split
   · refine Nat.le_trans (Monster.negateIf_pot_le _ _) (Nat.le_of_eq ?_)
     split <;> rfl
-  · exact Nat.le_refl _
+  · split <;> exact Nat.le_refl _
 
 /-- 把 `(f (g s)).core ≤ s.core + k` 这样的目标一层层拆开 -/
 syntax "core_le" : tactic
@@ -2073,15 +2077,15 @@ theorem State.ritual_core (s : State) (who : Side) (f : CardFilter) (e : Bool) (
 theorem State.faceDown_pot (m : Monster) :
     (if m.faceUp = true then
       ({ m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0, proofUsed := 0,
-                onceUsed := m.onceUsed && m.spec.keepsOnce, comboed := false } : Monster)
+                onceUsed := m.onceUsed && m.spec.keepsOnce, comboed := false, twice := false } : Monster)
       else m).pot ≤ m.pot + 8 := by
   split
   · generalize hm' : ({ m with
         pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0, proofUsed := 0,
-        onceUsed := m.onceUsed && m.spec.keepsOnce, comboed := false } : Monster) = m'
+        onceUsed := m.onceUsed && m.spec.keepsOnce, comboed := false, twice := false } : Monster) = m'
     have := m'.reserve_le
     have := m'.onceReserve_le
-    have h : m'.pot = 4 + 5 * (m.spec.maxAttacks - m.attacks) + (if m.summoned || m.posChanged then 0 else 4) +
+    have h : m'.pot = 4 + 5 * (2 - m.attacks) + (if m.summoned || m.posChanged then 0 else 4) +
         m'.reserve + m'.onceReserve + 4 * m.xyzMats.length := by
       subst hm'
       rfl
@@ -2098,7 +2102,7 @@ theorem State.turnSet_pot (m : Monster) : m.turnSet.pot ≤ m.pot + 0 := by
   · rename_i h
     simp only [Bool.and_eq_true] at h
     have hr : ({ m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0,
-                        proofUsed := 0, comboed := false } : Monster).reserve = m.reserve := by
+                        proofUsed := 0, comboed := false, twice := false } : Monster).reserve = m.reserve := by
       have hc := h.2
       unfold MonsterSpec.canTurnSet at hc
       unfold Monster.reserve
@@ -2113,10 +2117,10 @@ theorem State.turnSet_pot (m : Monster) : m.turnSet.pot ≤ m.pot + 0 := by
         | spSummoned n fl => cases fl <;> simp_all [TrigWhen.onFlip]
         | _ => simp_all [TrigWhen.onFlip]
     have h : ({ m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0,
-                       proofUsed := 0, comboed := false } : Monster).pot =
-        4 + 5 * (m.spec.maxAttacks - m.attacks) + (if m.summoned || m.posChanged then 0 else 4) +
+                       proofUsed := 0, comboed := false, twice := false } : Monster).pot =
+        4 + 5 * (2 - m.attacks) + (if m.summoned || m.posChanged then 0 else 4) +
           ({ m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0,
-                    proofUsed := 0, comboed := false } : Monster).reserve + m.onceReserve +
+                    proofUsed := 0, comboed := false, twice := false } : Monster).reserve + m.onceReserve +
           4 * m.xyzMats.length := rfl
     rw [h, hr]
     simp only [Monster.pot]
@@ -3682,7 +3686,7 @@ theorem State.attack_budget {s x : State} {i : Nat} {t : Option Nat} (hw : s.win
       split at h
       · rename_i hok
         simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hok
-        have hma := Monster.maxAttacks_le a
+        have hma := State.maxAttacks_le s a
         let s1 := s.modifyPlayer .mine fun p =>
           { p with monsters := updateAt (fun m => { m with attacks := m.attacks + 1 }) p.monsters i }
         have h1 : s1.core + 5 ≤ s.core := by
@@ -3752,9 +3756,8 @@ theorem State.detachMats_core (s : State) (who : Side) (i : Nat) (ds : List Nat)
     have ho : (m.dropMats ds).onceReserve = m.onceReserve := rfl
     have hx : (m.dropMats ds).xyzMats = dropIdxs ds m.xyzMats := rfl
     have ha : (m.dropMats ds).attacks = m.attacks := rfl
-    have hsp : (m.dropMats ds).spec = m.spec := rfl
     have hs : ((m.dropMats ds).summoned || (m.dropMats ds).posChanged) = (m.summoned || m.posChanged) := rfl
-    simp only [Monster.pot, hr, ho, hx, ha, hsp, hs]
+    simp only [Monster.pot, hr, ho, hx, ha, hs]
     omega
   unfold State.detachMats
   rw [hm]
@@ -3926,7 +3929,7 @@ theorem IgnAbility.use_pot {g : IgnAbility} (m : Monster) (hg : m.spec.ignition 
   have hi : (g.use m).onceReserve + (if g.perCopy then 4 else 0) ≤ m.onceReserve := by
     simp only [Monster.onceReserve, MonsterSpec.hasOnce, IgnAbility.use, hg]
     cases ho : g.perCopy <;> cases hu' : m.onceUsed <;> simp_all
-  have ha : 5 * ((g.use m).spec.maxAttacks - (g.use m).attacks) ≤ 5 * (m.spec.maxAttacks - m.attacks) := by
+  have ha : 5 * (2 - (g.use m).attacks) ≤ 5 * (2 - m.attacks) := by
     simp only [IgnAbility.use]
     split <;> omega
   have hs : ((g.use m).summoned || (g.use m).posChanged) = (m.summoned || m.posChanged) := rfl
@@ -3943,9 +3946,8 @@ theorem QuickAbility.use_pot {q : QuickAbility} (m : Monster) (hq : m.spec.quick
   have hr : (q.use m).reserve = m.reserve := rfl
   have hs : ((q.use m).summoned || (q.use m).posChanged) = (m.summoned || m.posChanged) := rfl
   have ha : (q.use m).attacks = m.attacks := rfl
-  have hsp : (q.use m).spec = m.spec := rfl
   have hx : (q.use m).xyzMats = m.xyzMats := rfl
-  simp only [Monster.pot, hs, ha, hsp, hx]
+  simp only [Monster.pot, hs, ha, hx]
   omega
 
 theorem State.modifyPlayer_chain' (s : State) (side : Side) (f : Player → Player) :

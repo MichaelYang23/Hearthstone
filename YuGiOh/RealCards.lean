@@ -10,14 +10,14 @@ import YuGiOh.Basic
 
 * 通常怪兽（灵摆怪兽只收录没有灵摆效果的）：691 张；
 * 没有效果的仪式怪兽（`MonsterSpec.ritual`；效果文本只是「可以用……仪式召唤」这样的提示）：15 张；
-* 效果只有贯穿、直接攻击、两次攻击（连击战士：主要阶段 1 有 2 环以上的连锁时）、按张数上升或下降攻击力（`StatPer`，破坏之剑士、机械王、姆卡姆卡、秒杀之暗杀者）、给场上的怪兽加减攻击力（`Boost`，总剑司令 加特姆士、超级流星）、不会被战斗破坏（`BattleProof`，翻弄敌人的精灵剑士、旋翼机人；`Shield`，亚马逊女王）、这张卡进行的战斗中不受战斗伤害（重型战士）、召唤规则的特殊召唤（`Proc`，电子龙、诡术师、熔岩焚烧者）、可以作为 2 只的数量解放（帝王海马）、可以不用解放作召唤（电子鲨）这几种能力的效果怪兽：176 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
+* 效果只有贯穿、直接攻击、两次攻击（连击战士：主要阶段 1 有 2 环以上的连锁时；人鱼骑士：「海」在场时）、按张数上升或下降攻击力（`StatPer`，破坏之剑士、机械王、姆卡姆卡、秒杀之暗杀者）、给场上的怪兽加减攻击力（`Boost`，总剑司令 加特姆士、超级流星）、不会被战斗破坏（`BattleProof`，翻弄敌人的精灵剑士、旋翼机人；`Shield`，亚马逊女王）、这张卡进行的战斗中不受战斗伤害（重型战士）、召唤规则的特殊召唤（`Proc`，电子龙、诡术师、熔岩焚烧者）、可以作为 2 只的数量解放（帝王海马）、可以不用解放作召唤（电子鲨）这几种能力的效果怪兽：178 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
 * 手坑（效果是从手卡丢弃发动的一个诱发即时效果）：3 张；
 * 效果是一个从手卡发动的起动效果（把这张卡从手卡丢弃或者送去墓地，在自己的主要阶段发动；`Trigger.main`）的效果怪兽：9 张（守墓的司令官、电虫……）；
 * 效果是一个诱发效果（`TrigAbility`）的效果怪兽：207 张（反转效果、召唤成功时、反转召唤成功时、被战斗破坏时、从场上送去墓地时、战斗破坏对方怪兽时、被丢弃去墓地时、伤害步骤开始时）；
-* 效果是一个起动效果（`IgnAbility`）的效果怪兽：41 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……；「1 回合 1 次：可以把这张卡变成里侧守备表示」的还可以再有一个反转召唤成功时的诱发效果，两边都算）；
+* 效果是一个起动效果（`IgnAbility`）的效果怪兽：42 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……；「1 回合 1 次：可以把这张卡变成里侧守备表示」的还可以再有一个反转召唤成功时的诱发效果，两边都算）；
 * 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：8 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
 * 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：95 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
-* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：206 张（通常、速攻、永续、装备、场地、仪式魔法）；
+* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：208 张（通常、速攻、永续、装备、场地、仪式魔法）；
 * 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：87 张（通常、反击、永续陷阱）。
 
 手坑、诱发效果、起动效果、诱发即时效果、魔法和陷阱要求英文效果文本**整段**符合一个模板（比如「Draw 2 cards.」）。
@@ -2995,6 +2995,14 @@ You can Tribute this card, then target 1 monster on the field; destroy that targ
 def exiledForce : Card :=
   { name := "流氓佣兵部队", kind := .monster { level := 4, atk := 1000, dfn := 1000, race := .warrior, attr := .earth, ignition := some { effect := .trig (.destroyMonster { faceDown := true }), cost := .self } }, series := ["Force"] }
 
+/-- 灰翼龙（Gray Wing）· 风属性 · 龙族 · 3 星 · 攻 1300 / 守 700 · 效果怪兽 · 密码 29618570 · 起动效果
+
+在主要阶段一丢弃1张手卡。这张卡在那个回合的战斗阶段中可以2次攻击。
+
+Discard 1 card from your hand during your Main Phase 1. This monster can attack twice during the Battle Phase of this turn. -/
+def grayWing : Card :=
+  { name := "灰翼龙", kind := .monster { level := 3, atk := 1300, dfn := 700, race := .dragon, attr := .wind, ignition := some { effect := .trig .twice, cost := .discard 1 { sort := .any } } } }
+
 /-- 正义的同伴 海马侠（Kaibaman）· 光属性 · 战士族 · 3 星 · 攻 200 / 守 700 · 效果怪兽 · 密码 34627841 · 起动效果
 
 把这张卡解放才能发动。从手卡把1只「青眼白龙」特殊召唤。
@@ -5125,6 +5133,14 @@ The first time this card would be destroyed by battle each turn, it is not destr
 def darkResonator : Card :=
   { name := "暗黑共鸣者", kind := .monster { level := 3, atk := 1300, dfn := 300, race := .fiend, attr := .dark, battleProof := some { times := some 1 }, tuner := true }, series := ["Resonator"] }
 
+/-- 暗冥破坏神（Darkness Destroyer）· 暗属性 · 恶魔族 · 7 星 · 攻 2300 / 守 1800 · 效果怪兽 · 密码 93709215 · 不能特殊召唤、两次攻击、贯穿
+
+这张卡不能特殊召唤。这张卡攻击守备表示怪兽时，若攻击力超过那个守备力，给与对方基本分那个数值的战斗伤害。这张卡在同1次的战斗阶段中可以作2次攻击。
+
+Cannot be Special Summoned. This card can attack twice during each Battle Phase. If this card attacks a Defense Position monster, inflict piercing Battle Damage to your opponent. -/
+def darknessDestroyer : Card :=
+  { name := "暗冥破坏神", kind := .monster { level := 7, atk := 2300, dfn := 1800, race := .fiend, attr := .dark, noSpecial := true, doubleAttack := true, piercing := true }, series := ["Darkness"] }
+
 /-- 冲刺战士（Dash Warrior）· 风属性 · 战士族 · 3 星 · 攻 600 / 守 1200 · 效果怪兽 · 密码 34257001 · 这张卡攻击的场合，伤害步骤内攻击力上升 1200
 
 这张卡攻击的场合，伤害步骤内这张卡的攻击力上升1200。
@@ -5572,6 +5588,14 @@ def magiciansValkyria : Card :=
 You can Normal Summon this card without Tributing. If you do, during the End Phase: Send it to the Graveyard. -/
 def majesticMechOhka : Card :=
   { name := "光神机-樱火", kind := .monster { level := 6, atk := 2400, dfn := 1400, race := .fairy, attr := .light, freeSummon := some .free }, series := ["Majestic Mech"] }
+
+/-- 人鱼骑士（Mermaid Knight）· 水属性 · 水族 · 4 星 · 攻 1500 / 守 700 · 效果怪兽 · 密码 24435369 · 只要「海」在场上表侧表示存在，这张卡在同 1 次的战斗阶段中可以作 2 次攻击
+
+①：只要场上有「海」存在，这张卡在同1次的战斗阶段中可以作2次攻击。
+
+While "Umi" is face-up on the field, this card can attack twice during the same Battle Phase. -/
+def mermaidKnight : Card :=
+  { name := "人鱼骑士", kind := .monster { level := 4, atk := 1500, dfn := 700, race := .aqua, attr := .water, twiceWith := some "海" } }
 
 /-- 水精鳞-深渊肺鱼兵（Mermail Abysslung）· 水属性 · 鱼族 · 4 星 · 攻 1200 / 守 1800 · 效果怪兽 · 密码 95466842 · 自己场上表侧表示的 `{ attrs := [.water], side := some .mine }` 怪兽攻击力上升 300、对方不能选择这张卡以外的表侧表示的 `{ attrs := [.water] }` 怪兽作为攻击对象
 
@@ -8736,6 +8760,14 @@ This card is used to Ritual Summon "Crab Turtle". You must also offer monsters w
 def turtleOath : Card :=
   { name := "龟的誓言", kind := .spell .ritual (.ritual { name := some "蟹龟" } false) }
 
+/-- 闪光之双剑-雷震（Twin Swords of Flashing Light - Tryce）· 装备魔法 · 密码 21900719
+
+从手卡送去墓地1张卡，这张卡才能进行装备。装备这张卡的怪兽攻击力下降500点。装备这张卡的怪兽在同1个战斗阶段中可以进行2次攻击。
+
+Send 1 card from your hand to the Graveyard; equip this card to a monster. It loses 500 ATK, but it can make a second attack during each Battle Phase. -/
+def twinSwordsOfFlashingLightTryce : Card :=
+  { name := "闪光之双剑-雷震", kind := .spell .equip (.attach {}) (cost := .discard 1) (auras := [.stats {} 0 500 0 0, .twice]), sendCost := true }
+
 /-- 双龙卷（Twin Twisters）· 速攻魔法 · 密码 43898403
 
 ①：丢弃1张手卡，以场上最多2张魔法·陷阱卡为对象才能发动。那些卡破坏。
@@ -8856,6 +8888,14 @@ def warriorElimination : Card :=
 All Dinosaur, Zombie, and Rock monsters on the field gain 200 ATK/DEF. -/
 def wasteland : Card :=
   { name := "荒野", kind := .spell .field .nothing (auras := [.stats { races := [.dinosaur, .zombie, .rock] } 200 0 200 0]), series := ["Type Booster"] }
+
+/-- 奇异三叶草（Wonder Clover）· 通常魔法 · 密码 38568567
+
+选择自己场上表侧表示存在的1只怪兽，从手卡把1只4星的植物族怪兽送去墓地发动。选择怪兽在同1次的战斗阶段中可以作2次攻击。这张卡发动的回合，自己场上存在的其他怪兽不能攻击宣言。
+
+Select 1 face-up monster you control and send 1 Level 4 Plant-Type monster from your hand to the Graveyard. During this turn, the selected monster can attack twice, but other monsters you control cannot declare an attack. -/
+def wonderClover : Card :=
+  { name := "奇异三叶草", kind := .spell .normal (.pump { f := { side := some .mine }, n := 0, twice := true, solo := true }) (cost := .discard 1 { races := [.plant], minLevel := 4, maxLevel := 4 }), sendCost := true }
 
 /-- 暗（Yami）· 场地魔法 · 密码 59197169
 
@@ -10312,6 +10352,7 @@ def monsters : List Card := [
   evilswarmKetos,
   evilswarmOlantern,
   exiledForce,
+  grayWing,
   kaibaman,
   lonefireBlossom,
   moaiInterceptorCannons,
@@ -10575,6 +10616,7 @@ def monsters : List Card := [
   darkDriceratops,
   darkEffigy,
   darkResonator,
+  darknessDestroyer,
   dashWarrior,
   dewdarkOfTheIceBarrier,
   doubleCoston,
@@ -10631,6 +10673,7 @@ def monsters : List Card := [
   madSwordBeast,
   magiciansValkyria,
   majesticMechOhka,
+  mermaidKnight,
   mermailAbysslung,
   milusRadiant,
   mimimic,
@@ -11015,6 +11058,7 @@ def spells : List Card := [
   tremendousFire,
   tributeToTheDoomed,
   turtleOath,
+  twinSwordsOfFlashingLightTryce,
   twinTwisters,
   twister,
   ultraEvolutionPill,
@@ -11030,6 +11074,7 @@ def spells : List Card := [
   warLionRitual,
   warriorElimination,
   wasteland,
+  wonderClover,
   yami,
   yellowLusterShield,
   zeraRitual]

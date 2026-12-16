@@ -431,6 +431,8 @@ KEYWORD_SENTENCES = {
     "If this card attacks a Defense Position monster, inflict piercing battle damage to your opponent.":
         "piercing",
     "If this card attacks a Defense Position monster, inflict piercing battle damage.": "piercing",
+    # Darkness Destroyer (EFFECT_PIERCE; also "Cannot be Special Summoned." and "can attack twice").
+    "If this card attacks a Defense Position monster, inflict piercing Battle Damage to your opponent.": "piercing",
     "During battle between this attacking card and a Defense Position monster whose DEF is lower "
     "than the ATK of this card, inflict the difference as Battle Damage to your opponent.": "piercing",
     "This card can attack directly.": "directAttack",
@@ -1240,6 +1242,18 @@ TRAP_TEMPLATES += [(PUMP, lambda m: (".free",) + pump_spell(m))]
 PUMP_NEGATE = (r"Target 1 face-up monster on the field; until the end of this turn, that target gains (\d+) ATK, but its "
                r"effects are negated\.")
 SPELL_TEMPLATES += [(PUMP_NEGATE, lambda m: f".pump {{ n := {m[1]}, negate := true }}")]
+# Wonder Clover (`Pump.twice`, `Pump.solo`): `Duel.IsAbleToEnterBP()`, a cost that sends a Level 4 Plant from the hand
+# (REASON_COST alone: `Card.sendCost`), a target that is a face-up monster you control without EFFECT_EXTRA_ATTACK
+# (`State.maxAttacks` below 2), and an operation that only needs `IsRelateToEffect` (also a face-down target gets the
+# attack). The target function registers an oath (EFFECT_CANNOT_ATTACK for your other monsters, `Player.attackOnly`)
+# that a negated activation takes back; the model records it at resolution, also when the target is gone (then no
+# monster of yours can attack, like the oath's `GetFieldID` check).
+TWICE_SOLO = (rf"Select 1 face-up monster you control and send 1 Level (\d+) ({RACE_RE})(?:-Type)? monster from "
+              r"your hand to the Graveyard\. During this turn, the selected monster can attack twice, but other "
+              r"monsters you control cannot declare an attack\.")
+SPELL_TEMPLATES += [(TWICE_SOLO, lambda m: (
+    ".pump { f := { side := some .mine }, n := 0, twice := true, solo := true }",
+    hand_cost("1", f"Level {m[1]} {m[2]} monster")))]
 
 # Counter Traps that negate a Summon ("When a monster(s) would be Summoned: ... negate the Summon, and if you do,
 # destroy that monster(s)."; `Trigger.summoning`, `Effect.negateSummon`). The model opens the window at the moment of
@@ -2340,6 +2354,13 @@ IGNITION_TEMPLATES = [
      lambda m: ign(f".trig (.summonCard {NEGATED_SRC['.handOrDeck' if m[8] == 'hand or Deck' else '.deck']} "
                    f"{card_filter(m[7], **({'maxLevel': m[6]} if m[6] else {}), **excepts(m))} none)",
                    discard_cost(m), once=bool(m[1]))),
+    # Gray Wing (`TrigEffect.twice`, `Monster.twice`): `Duel.IsAbleToEnterBP()` (`State.canEnterBP`), a discard cost
+    # (REASON_COST+REASON_DISCARD), the target function needs `GetEffectCount(EFFECT_EXTRA_ATTACK)==0`
+    # (`State.maxAttacks` below 2, `State.selfOk`), and the operation needs the card face-up. Its EFFECT_EXTRA_ATTACK
+    # is EFFECT_FLAG_CANNOT_DISABLE (not lost when the monster's effects are negated) with RESETS_STANDARD (lost when
+    # it turns face-down). No "Once per turn": the target check stops a second activation.
+    (r"Discard 1 card from your hand during your Main Phase 1\. This monster can attack twice during the Battle "
+     r"Phase of this turn\.", lambda m: ign(".trig .twice", ".discard 1 { sort := .any }")),
     # Banishing a card from the opponent's GY (`TrigEffect.banishGrave`): Card Ejector.
     (ONCE + r"You can target 1 " + GRAVE_WHAT + r" in your opponent's (?:GY|Graveyard)" + BANISH_TARGET,
      lambda m: ign(f".trig (.banishGrave {grave_filter(m[2])})", once=bool(m[1]))),
@@ -2494,6 +2515,12 @@ EQUIP_TEMPLATES = [
     # `LOCATION_ONFIELD`: Set cards too, and the Pendulum Zones, whose cards are Spells there): `Aura.per`.
     (r"The equipped monster gains (\d+) ATK/DEF for each face-up monster you control\.",
      lambda m: equip_auras("{}", f".per {{ f := {{}}, n := {m[1]}, myField := true, dfn := true }}")),
+    # Twin Swords of Flashing Light - Tryce: an equip to a face-up monster on either field (`Card.IsFaceup` on both
+    # Monster Zones), EFFECT_UPDATE_ATTACK -500 and EFFECT_EXTRA_ATTACK of EFFECT_TYPE_EQUIP (`Aura.twice`,
+    # `State.auraTwice`); the cost sends a card from the hand with REASON_COST alone (`Card.sendCost`).
+    (r"Send 1 card from your hand to the Graveyard; equip this card to a monster\. It loses (\d+) ATK, but it can "
+     r"make a second attack during each Battle Phase\.",
+     lambda m: dict(equip_auras("{}", stats(ad=int(m[1])), ".twice"), cost=".discard 1", send=True)),
     (r"The equipped monster gains (\d+) ATK/DEF for each Spell/Trap you control\.",
      lambda m: equip_auras("{}", f".per {{ f := {{ sort := .any }}, n := {m[1]}, mySpellTraps := true, dfn := true, "
                                  "faceDown := true }")),
@@ -2934,6 +2961,25 @@ def direct_of(sent: str) -> str | None:
     return None
 
 
+# 'While "Umi" is face-up on the field, this card can attack twice during the same Battle Phase.' (Mermaid Knight;
+# `MonsterSpec.twiceWith`, `State.environment`): EFFECT_EXTRA_ATTACK with the condition `Duel.IsEnvironment(code)`, a
+# face-up card with that code in either player's Field Zone or Spell & Trap Zone (also with its effects negated). The
+# name must be a Spell in the data; a card that is "always treated as" it (A Legendary Ocean) is not in the model.
+TWICE_WITH = (r'While "([^"]+)" is face-up on the field, this card can attack twice during (?:the same|each) '
+              r'Battle Phase\.')
+
+
+def twice_with_of(sent: str) -> str | None:
+    """`twiceWith := some n` of a sentence matched with TWICE_WITH."""
+    m = re.fullmatch(TWICE_WITH, sent)
+    if not m or SORT_BY_EN.get(m[1]) != "Spell":
+        return None
+    zh = ZH_BY_EN[m[1]]
+    k = f"twiceWith := some {json.dumps(zh, ensure_ascii=False)}"
+    KEYWORD_ZH_DYN[k] = f"只要「{zh}」在场上表侧表示存在，这张卡在同 1 次的战斗阶段中可以作 2 次攻击"
+    return k
+
+
 def screen_ok(c: dict, kws: list[str]) -> bool:
     """False when a `screen := ...` without "except this one" (SCREEN_NO_EXCEPT) names monsters like this card itself
     (`Screen.others` leaves this card out) or an archetype."""
@@ -3066,7 +3112,7 @@ def keyword_of(sent: str) -> str | None:
         return KEYWORD_SENTENCES[sent]
     try:
         return atk_per_of(sent) or boosts_of(sent) or battle_of(sent) or double_tribute_of(sent) or \
-            in_battle_of(sent) or sp_lock_of(sent) or screen_of(sent) or direct_of(sent)
+            in_battle_of(sent) or sp_lock_of(sent) or screen_of(sent) or direct_of(sent) or twice_with_of(sent)
     except Unsupported:
         return None
 
@@ -3400,7 +3446,8 @@ def classify_monster(c: dict) -> tuple[list[str], tuple[str, str] | None, dict |
             # Block Spider.
             screens = all(x and x.startswith("screen := ") for x in kws)
             if t and (screens or t["when"].startswith(("(.battleDamage", "(.destroyed", "(.destroysByBattle"))) \
-                    and "doubleAttack" not in kws and "combo" not in kws and not t.get("tribute") and screen_ok(c, kws):
+                    and not any(x in ("doubleAttack", "combo") or x.startswith("twiceWith") for x in kws) \
+                    and not t.get("tribute") and screen_ok(c, kws):
                 return kws, None, dict(t, once=hard), None, None
         # "Cannot be Special Summoned." before a trigger (`MonsterSpec.noSpecial`, EFFECT_SPSUMMON_CONDITION with
         # aux.FALSE): Blackwing - Blizzard the Far North.
@@ -4033,7 +4080,7 @@ def render_lean(header: dict, monsters: list, extras: list, spells: list, traps:
         "",
         f"* 通常怪兽（灵摆怪兽只收录没有灵摆效果的）：{normal} 张；",
         f"* 没有效果的仪式怪兽（`MonsterSpec.ritual`；效果文本只是「可以用……仪式召唤」这样的提示）：{rituals} 张；",
-        f"* 效果只有贯穿、直接攻击、两次攻击（连击战士：主要阶段 1 有 2 环以上的连锁时）、按张数上升或下降攻击力（`StatPer`，破坏之剑士、机械王、姆卡姆卡、"
+        f"* 效果只有贯穿、直接攻击、两次攻击（连击战士：主要阶段 1 有 2 环以上的连锁时；人鱼骑士：「海」在场时）、按张数上升或下降攻击力（`StatPer`，破坏之剑士、机械王、姆卡姆卡、"
          f"秒杀之暗杀者）、给场上的怪兽加减攻击力（`Boost`，总剑司令 加特姆士、超级流星）、"
         f"不会被战斗破坏（`BattleProof`，翻弄敌人的精灵剑士、旋翼机人；`Shield`，亚马逊女王）、这张卡进行的战斗中不受战斗伤害"
         f"（重型战士）、召唤规则的特殊召唤（`Proc`，电子龙、诡术师、熔岩焚烧者）、可以作为 2 只的数量解放（帝王海马）、"

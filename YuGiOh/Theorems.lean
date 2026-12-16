@@ -431,6 +431,15 @@ import YuGiOh.TurnBound
   只能攻击 1 次（`Monster.maxAttacks_combo`、`State.attack_lt`、`State.attack_combo_once`；别的怪兽不变：
   `Monster.maxAttacks_not_combo`）。效果无效的话只能攻击 1 次（`Monster.negate_maxAttacks`），变成里侧表示的话
   记下的连锁消失（`Monster.turnSet_comboed`）。
+* **攻击 2 次**（`State.maxAttacks`）：效果给的（奇异三叶草、灰翼龙：`State.maxAttacks_twice`）、
+  装备卡的（闪光之双剑-雷震：`State.maxAttacks_aura`）、「只要场上有『海』存在」的（人鱼骑士：
+  `State.maxAttacks_environment`）都是 2 次，都没有的话和以前一样（`State.maxAttacks_of`），有几个也不叠加
+  （`State.maxAttacks_le`）。魔法卡只能以还不能攻击 2 次的怪兽为对象（`State.refFor_pump_twice_already`）、
+  只能在还能进入战斗阶段时发动（`State.refFor_pump_twice_noBP`），结算时对象还在场上的话记下
+  （`State.resolve_pump_twice`，变成里侧表示的也是）；奇异三叶草记下对象（`State.resolve_pump_solo`），
+  之后别的怪兽不能宣言攻击（`State.attackBlocked_only`）。灰翼龙的起动效果记着自己（`State.ignite_twice_ref`），已经能攻击 2 次、
+  不能进入战斗阶段的话不能发动（`State.ignite_twice_none`），结算时还表侧表示的话记下（`State.resolve_twice`）。
+  变成里侧表示的话消失（`Monster.turnSet_twice`），效果被无效也不消失（`Monster.negate_twice`）。
 -/
 
 namespace YuGiOh
@@ -4090,7 +4099,7 @@ theorem State.ignite_marks {s x : State} {i : Nat} {ts : List Nat} {t : Option T
     (h : s.ignite i ts t = some x) (hi : i ∉ ts) :
     ∃ m g, s.me.monsters[i]? = some m ∧ m.spec.ignition = some g ∧
       ∃ m' ∈ x.me.monsters, m'.id = m.id ∧ (g.perCopy = true → m'.onceUsed = true) ∧
-        (g.noAttack = true → m'.attacks = m'.spec.maxAttacks) := by
+        (g.noAttack = true → m'.attacks = 2) := by
   obtain ⟨m, g, hm, hg, -, -, -, -, -, -, -, -, hx, -⟩ := State.ignite_cond h
   refine ⟨m, g, hm, hg, g.use (m.dropMats (g.cost.detachIdxs ts)), ?_, rfl,
     fun ho => by simp [IgnAbility.use, Monster.dropMats, ho], fun hn => by simp [IgnAbility.use, Monster.dropMats, hn]⟩
@@ -6313,21 +6322,28 @@ private theorem map_update_faceDown (l : List Monster) (id : Nat) (g : Monster �
     · simp [h, hg a (hl a (List.mem_cons_self ..) h)]
     · simp [h]
 
-/-- **结算时对象还要表侧表示**（突进、弱体化之假面……）：对象的怪兽已经变成里侧表示的话，攻击力·守备力不变化 -/
-theorem State.resolve_pump_faceDown (s : State) (who : Side) (p : Pump) (id : Nat)
-    (h : ∀ m ∈ s.me.monsters ++ s.opp.monsters, m.id = id → m.faceUp = false) :
+/-- **结算时对象还要表侧表示**（突进、弱体化之假面……）：对象的怪兽已经变成里侧表示的话，攻击力·守备力不变化
+（奇异三叶草的脚本只看 `IsRelateToEffect`，里侧表示的对象也可以攻击 2 次，见 `State.resolve_pump_twice`；
+「其他怪兽不能攻击宣言」（`Pump.solo`）照样记下，见 `State.resolve_pump_solo`） -/
+theorem State.resolve_pump_faceDown (s : State) (who : Side) (p : Pump) (id : Nat) (hs : p.solo = false)
+    (ht : p.twice = false) (h : ∀ m ∈ s.me.monsters ++ s.opp.monsters, m.id = id → m.faceUp = false) :
     s.resolve who (.pump p) (some (.monster id)) = s := by
   have hg : ∀ m : Monster, m.faceUp = false →
       (if m.faceUp then
         Monster.negateIf p.negate <|
-          if p.up then { m with atkBonus := m.atkBonus + p.n, defBonus := m.defBonus + if p.dfn then p.n else 0 }
-          else { m with atkLoss := m.atkLoss + p.n, defLoss := m.defLoss + if p.dfn then p.n else 0 }
-      else m) = m := by
-    intro m hm; simp [hm]
+          if p.up then
+            { m with atkBonus := m.atkBonus + p.n, defBonus := m.defBonus + (if p.dfn then p.n else 0),
+                     twice := m.twice || p.twice }
+          else
+            { m with atkLoss := m.atkLoss + p.n, defLoss := m.defLoss + (if p.dfn then p.n else 0),
+                     twice := m.twice || p.twice }
+      else if p.twice then { m with twice := true } else m) = m := by
+    intro m hm; simp [hm, ht]
   have h1 := map_update_faceDown s.me.monsters id _ (fun m hm => h m (List.mem_append_left _ hm)) hg
   have h2 := map_update_faceDown s.opp.monsters id _ (fun m hm => h m (List.mem_append_right _ hm)) hg
-  simp only [State.resolve, State.updateMonster, State.modifyPlayer]
-  rw [h1, h2]
+  cases who <;>
+    simp only [State.resolve, State.updateMonster, State.modifyPlayer, hs, Bool.false_eq_true, ↓reduceIte] <;>
+    rw [h1, h2]
 
 theorem State.hurt_opp (s : State) (side : Side) (b : Attack) (n : Nat) :
     (s.hurt side b n).opp.noBattleDamage = s.opp.noBattleDamage ∧
@@ -8743,10 +8759,10 @@ theorem State.resolve_pump_negate (s : State) (who side : Side) (p : Pump) (id :
     ∀ m ∈ ((s.resolve who (.pump p) (some (.monster id))).player side).monsters, m.id = id → m.faceUp = true →
       m.base.isSome = true := by
   intro m hm hid hf
-  cases side <;>
+  cases who <;> cases side <;>
     simp only [State.resolve, State.updateMonster, State.modifyPlayer, State.player, List.mem_map] at hm <;>
     obtain ⟨a, -, rfl⟩ := hm <;> by_cases h1 : a.id = id <;> by_cases h2 : a.faceUp = true <;>
-    simp_all [Monster.negateIf, Monster.negate]
+    cases ht : p.twice <;> simp_all [Monster.negateIf, Monster.negate, Monster.faceUp]
 
 /-! ## 「被丢弃时」的效果 -/
 
@@ -9955,7 +9971,7 @@ theorem State.ignite_turnSet_onFlip {s : State} {i : Nat} {ts : List Nat} {tg : 
     (he : g.effect = .trig .turnSet) (ht : m.spec.trigger = some t) (hw : t.when.onFlip = true) :
     s.ignite i ts tg = none := by
   have hc : m.spec.canTurnSet = false := by simp [MonsterSpec.canTurnSet, ht, hw]
-  simp [State.ignite, hm, hg, he, hc]
+  simp [State.ignite, hm, hg, he, hc, State.selfOk]
 
 /-- **「把这张卡变成里侧守备表示」记着的是发动的怪兽自己**（不是对象，`IgnEffect.selfRef`）：
 加入连锁的这一环的效果是 `Effect.turnSet`，结算时它还表侧表示在场上的话变成里侧守备表示（`Monster.turnSet`） -/
@@ -10337,10 +10353,11 @@ theorem State.auraBlocked_jinzo (s : State) (side : Side) (m : Monster) (hj : s.
   exact absurd ho (by decide)
 
 /-- 所以那时一只怪兽能不能宣言攻击只看怪兽的限制：过迟的兽人（`MonsterSpec.lateAttack`）、巨角猛犸
-（`State.monsterBlocked`） -/
+（`State.monsterBlocked`），和发动过的奇异三叶草（`Player.attackOnly`） -/
 theorem State.attackBlocked_jinzo (s : State) (side : Side) (m : Monster) (hj : s.jinzoOn = true)
     (ht : ∀ w, ∀ c ∈ (s.player w).spellTraps, c.faceUp = true → c.card.kind.isTrap = true) :
-    s.attackBlocked side m = ((m.spec.lateAttack && m.normalUp) || s.monsterBlocked side m) := by
+    s.attackBlocked side m =
+      ((m.spec.lateAttack && m.normalUp) || s.monsterBlocked side m || (s.player side).attackOnly.any (· != m.id)) := by
   simp [State.attackBlocked, State.auraBlocked_jinzo s side m hj ht]
 
 /-- **六芒星之咒缚被无效**：场上有人造人-念力震慑者的话，陷阱卡束缚的怪兽可以改变表示形式 -/
@@ -10997,9 +11014,9 @@ theorem State.markCombo_eq_map (s : State) (hp : s.phase = .main1) (hc : 2 ≤ s
     case summoning ids k l f => exact absurd hwin (hw ids k l f)
     all_goals by_cases h : (m.spec.combo && m.faceUp) = true <;> simp [h]
 
-/-- 宣言攻击的怪兽这回合的攻击次数还没用完（`Monster.maxAttacks`） -/
+/-- 宣言攻击的怪兽这回合的攻击次数还没用完（`State.maxAttacks`：被给了攻击 2 次的话 2 次） -/
 theorem State.attack_lt {s x : State} {i : Nat} {t : Option Nat} (h : s.attack i t = some x) :
-    ∃ a, s.me.monsters[i]? = some a ∧ a.attacks < a.maxAttacks := by
+    ∃ a, s.me.monsters[i]? = some a ∧ a.attacks < s.maxAttacks a := by
   unfold State.attack at h
   split at h
   · split at h
@@ -11012,9 +11029,10 @@ theorem State.attack_lt {s x : State} {i : Nat} {t : Option Nat} (h : s.attack i
     · contradiction
   · contradiction
 
-/-- **没有记下 2 环以上的连锁的「连击」怪兽只能攻击 1 次** -/
+/-- **没有记下 2 环以上的连锁的「连击」怪兽只能攻击 1 次**（别的卡没有给它攻击 2 次的话：`State.maxAttacks_of`） -/
 theorem State.attack_combo_once (s : State) (i : Nat) (t : Option Nat) (a : Monster)
-    (ha : s.me.monsters[i]? = some a) (hc : a.spec.combo = true) (hm : a.comboed = false) (h1 : 1 ≤ a.attacks) :
+    (ha : s.me.monsters[i]? = some a) (hc : a.spec.combo = true) (hm : a.comboed = false) (h1 : 1 ≤ a.attacks)
+    (ht : (a.twice || s.auraTwice a || a.spec.twiceWith.any s.environment) = false) :
     s.attack i t = none := by
   cases h : s.attack i t with
   | none => rfl
@@ -11022,7 +11040,7 @@ theorem State.attack_combo_once (s : State) (i : Nat) (t : Option Nat) (a : Mons
     obtain ⟨b, hb, hlt⟩ := State.attack_lt h
     rw [ha] at hb
     cases hb
-    rw [Monster.maxAttacks_combo a hc, hm] at hlt
+    simp only [State.maxAttacks, ht, Bool.false_eq_true, ↓reduceIte, Monster.maxAttacks_combo a hc, hm] at hlt
     simp at hlt
     omega
 
@@ -11256,7 +11274,8 @@ theorem State.attackBlocked_late (s : State) (side : Side) (m : Monster) (hl : m
 /-- 盖放、特殊召唤的（没有通常召唤），或者效果被无效了的话，只看别的卡的限制 -/
 theorem State.attackBlocked_not_late (s : State) (side : Side) (m : Monster)
     (h : m.spec.lateAttack = false ∨ m.normalUp = false) :
-    s.attackBlocked side m = (s.auraBlocked side m || s.monsterBlocked side m) := by
+    s.attackBlocked side m =
+      (s.auraBlocked side m || s.monsterBlocked side m || (s.player side).attackOnly.any (· != m.id)) := by
   rcases h with h | h <;> simp [State.attackBlocked, h]
 
 /-- 效果被无效的怪兽没有 `lateAttack`（`MonsterSpec.strip`） -/
@@ -11302,6 +11321,7 @@ theorem State.auraBlocked_not_fresh (s : State) (side : Side) (m : Monster) (hm 
   | direct => simp at h
   | battleProof => simp at h
   | per => simp at h
+  | twice => simp at h
 
 /-- **反转召唤**算「这回合召唤的」；手动从守备表示变成攻击表示的不算 -/
 theorem Monster.flipped_fresh (m : Monster) (h : m.pos = .faceDown) : m.flipped.fresh = true := by
@@ -11343,6 +11363,7 @@ theorem State.auraBlocked_other (s : State) (side : Side) (m : Monster)
   | direct => simp at h
   | battleProof => simp at h
   | per => simp at h
+  | twice => simp at h
 
 /-- 「不能攻击」的装备卡装备着的怪兽不能宣言攻击（`State.attackBlocked`） -/
 theorem State.attackBlocked_attached (s : State) (side who : Side) (m : Monster) (c : SetCard) (f : MonsterFilter)
@@ -11428,5 +11449,119 @@ theorem MonsterFilter.matches_notRaces {f : MonsterFilter} {who side : Side} {m 
 theorem MonsterFilter.matches_names {f : MonsterFilter} {who side : Side} {m : Monster}
     (hn : f.names ≠ []) (h : m.name ∉ f.names) : f.matches who side m = false := by
   simp [MonsterFilter.matches, hn, h]
+
+
+/-! ## 攻击 2 次 -/
+
+/-- **效果给的「可以攻击 2 次」**（奇异三叶草、灰翼龙：`Monster.twice`）：这回合能攻击 2 次 -/
+theorem State.maxAttacks_twice (s : State) (m : Monster) (h : m.twice = true) : s.maxAttacks m = 2 := by
+  simp [State.maxAttacks, h]
+
+/-- **闪光之双剑-雷震**：装备着「可以攻击 2 次」的表侧表示的装备卡（装备卡在哪一方都一样；效果被无效的陷阱卡的不算）
+的话能攻击 2 次 -/
+theorem State.maxAttacks_aura (s : State) (who : Side) (m : Monster) (c : SetCard)
+    (hc : c ∈ (s.player who).spellTraps) (hu : c.faceUp = true) (ho : s.auraOff c = false)
+    (ha : c.attached = some m.id) (hf : Aura.twice ∈ c.card.kind.auras) : s.maxAttacks m = 2 := by
+  have : s.auraTwice m = true := by
+    simp only [State.auraTwice, List.any_eq_true]
+    refine ⟨who, by cases who <;> simp, c, hc, ?_⟩
+    simp [hu, ho, ha, hf]
+  simp [State.maxAttacks, this]
+
+/-- **人鱼骑士**：双方的魔法与陷阱区（场地区域）里有表侧表示的「海」的话能攻击 2 次（ygopro 的 `Duel.IsEnvironment`：
+「海」的效果被无效也算） -/
+theorem State.maxAttacks_environment (s : State) (who : Side) (m : Monster) (n : String) (c : SetCard)
+    (hw : m.spec.twiceWith = some n) (hc : c ∈ (s.player who).spellTraps) (hu : c.faceUp = true)
+    (hn : c.card.name = n) : s.maxAttacks m = 2 := by
+  have : s.environment n = true := by
+    simp only [State.environment, List.any_eq_true]
+    exact ⟨who, by cases who <;> simp, c, hc, by simp [hu, hn]⟩
+  simp [State.maxAttacks, hw, this]
+
+/-- 都没有的话和以前一样（`Monster.maxAttacks`：攻击两次的怪兽、记下了连锁的「连击」怪兽 2 次，别的 1 次）。
+有几个也只是 2 次，不叠加（`State.maxAttacks_le`） -/
+theorem State.maxAttacks_of (s : State) (m : Monster)
+    (h : (m.twice || s.auraTwice m || m.spec.twiceWith.any s.environment) = false) :
+    s.maxAttacks m = m.maxAttacks := by
+  simp only [State.maxAttacks, h, Bool.false_eq_true, ↓reduceIte]
+
+/-- **只能以还不能攻击 2 次的怪兽为对象**（ygopro：`not c:IsHasEffect(EFFECT_EXTRA_ATTACK)`） -/
+theorem State.refFor_pump_twice_already (s : State) (who side : Side) (p : Pump) (i : Nat) (m : Monster)
+    (ht : p.twice = true) (hm : (s.player side).monsters[i]? = some m) (h2 : s.maxAttacks m = 2) :
+    s.refFor who (.pump p) (some (.monster side i)) = none := by
+  simp [State.refFor, hm, ht, h2]
+
+/-- **只能在还能进入战斗阶段时发动**（ygopro 的 `Duel.IsAbleToEnterBP`）：主要阶段 2、先攻的第 1 回合、
+发动过「不能进行战斗阶段」的卡的回合不能发动 -/
+theorem State.refFor_pump_twice_noBP (s : State) (who : Side) (p : Pump) (t : Option Target)
+    (ht : p.twice = true) (hb : s.canEnterBP = false) : s.refFor who (.pump p) t = none := by
+  rcases t with _ | ⟨side, i⟩ | _ | _ | _ | _ | _ | _ <;> simp only [State.refFor]
+  split <;> simp [ht, hb]
+
+/-- **结算**：对象还在场上的话这回合可以攻击 2 次（`Monster.twice`；奇异三叶草的脚本只看 `IsRelateToEffect`，
+变成里侧表示的对象也是） -/
+theorem State.resolve_pump_twice (s : State) (who side : Side) (p : Pump) (id : Nat) (ht : p.twice = true) :
+    ∀ m ∈ ((s.resolve who (.pump p) (some (.monster id))).player side).monsters, m.id = id → m.twice = true := by
+  intro m hm hid
+  cases who <;> cases side <;>
+    simp only [State.resolve, State.updateMonster, State.modifyPlayer, State.player, List.mem_map] at hm <;>
+    obtain ⟨a, -, rfl⟩ := hm <;> by_cases h1 : a.id = id <;> by_cases h2 : a.faceUp = true <;>
+    cases hu : p.up <;> cases hn : p.negate <;> simp_all [Monster.negateIf, Monster.negate]
+
+/-- **奇异三叶草**：结算之后发动的一方记下对象（对象在结算时不在了也记下：ygopro 的誓约在发动时登记，
+发动被无效的话才去掉） -/
+theorem State.resolve_pump_solo (s : State) (who : Side) (p : Pump) (id : Nat) (hs : p.solo = true) :
+    id ∈ ((s.resolve who (.pump p) (some (.monster id))).player who).attackOnly := by
+  cases who <;> simp [State.resolve, State.updateMonster, State.modifyPlayer, State.player, hs]
+
+/-- 记下的对象以外的怪兽这回合不能宣言攻击（`State.attackBlocked`） -/
+theorem State.attackBlocked_only (s : State) (side : Side) (m : Monster) (id : Nat)
+    (h : id ∈ (s.player side).attackOnly) (hne : m.id ≠ id) : s.attackBlocked side m = true := by
+  simp only [State.attackBlocked, Bool.or_eq_true, List.any_eq_true, bne_iff_ne]
+  exact Or.inr ⟨id, h, fun e => hne e.symm⟩
+
+/-- **灰翼龙**：「这张卡可以攻击 2 次」的起动效果记着的是发动的怪兽自己（`IgnEffect.selfRef`，不是对象），
+加入连锁的这一环的效果是 `Effect.twice` -/
+theorem State.ignite_twice_ref {s x : State} {i : Nat} {ts : List Nat} {tg : Option Target} {m : Monster}
+    {g : IgnAbility} (hm : s.me.monsters[i]? = some m) (hg : m.spec.ignition = some g)
+    (he : g.effect = .trig .twice) (h : s.ignite i ts tg = some x) :
+    ∃ l rest, x.chain = l :: rest ∧ l.effect = .twice ∧ l.ref = some (.monster m.id) ∧ l.mon = some m.id := by
+  unfold State.ignite at h
+  rw [hm] at h
+  simp only [hg] at h
+  split at h
+  · split at h
+    · split at h
+      · simp only [Option.some.injEq] at h
+        subst h
+        exact ⟨_, _, rfl, by simp [he, IgnEffect.eval, TrigEffect.toEffect], by simp [IgnEffect.selfRef, he], rfl⟩
+      · contradiction
+    · contradiction
+  · contradiction
+
+/-- 已经能攻击 2 次的话不能发动（ygopro：`GetEffectCount(EFFECT_EXTRA_ATTACK)==0`），不能进入战斗阶段的话
+也不能发动（`Duel.IsAbleToEnterBP`） -/
+theorem State.ignite_twice_none {s : State} {i : Nat} {ts : List Nat} {tg : Option Target} {m : Monster}
+    {g : IgnAbility} (hm : s.me.monsters[i]? = some m) (hg : m.spec.ignition = some g)
+    (he : g.effect = .trig .twice) (h : s.canEnterBP = false ∨ s.maxAttacks m = 2) :
+    s.ignite i ts tg = none := by
+  rcases h with h | h <;> simp [State.ignite, hm, hg, he, State.selfOk, h]
+
+/-- 结算时它还表侧表示在场上的话这回合可以攻击 2 次 -/
+theorem State.resolve_twice (s : State) (who side : Side) (id : Nat) :
+    ∀ m ∈ ((s.resolve who .twice (some (.monster id))).player side).monsters, m.id = id → m.faceUp = true →
+      m.twice = true := by
+  intro m hm hid hf
+  cases side <;>
+    simp only [State.resolve, State.updateMonster, State.modifyPlayer, State.player, List.mem_map] at hm <;>
+    obtain ⟨a, -, rfl⟩ := hm <;> by_cases h1 : a.id = id <;> by_cases h2 : a.faceUp = true <;> simp_all
+
+/-- 变成里侧表示的话消失（ygopro 的 `RESETS_STANDARD` 里有 `RESET_TURN_SET`） -/
+theorem Monster.turnSet_twice (m : Monster) (hf : m.faceUp = true) (hc : m.spec.canTurnSet = true) :
+    m.turnSet.twice = false := by
+  simp [Monster.turnSet, hf, hc]
+
+/-- 这只怪兽的效果被无效也不消失（效果是别的卡给的；灰翼龙的是 `EFFECT_FLAG_CANNOT_DISABLE`） -/
+theorem Monster.negate_twice (m : Monster) : m.negate.twice = m.twice := rfl
 
 end YuGiOh

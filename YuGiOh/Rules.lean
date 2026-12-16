@@ -85,6 +85,11 @@ import YuGiOh.Basic
   （`State.spLocks`）。所有的特殊召唤都看 `State.maySpecial`（发动过的卡的誓约和场上的封锁）：效果的特殊召唤
   （选卡、选对象、发动和结算时）、衍生物、融合·仪式召唤、同调·超量·连接召唤、灵摆召唤、召唤规则的特殊召唤，
   都看当时的场面（素材、解放的怪兽离场之前）。
+* 「在同 1 次的战斗阶段中可以作 2 次攻击」（`State.maxAttacks`）：魔法卡给的（奇异三叶草，
+  `Pump.twice`）、起动效果给自己的（灰翼龙，`Effect.twice`）记在怪兽上（`Monster.twice`，变成里侧表示时消失），
+  装备卡的（闪光之双剑-雷震，`Aura.twice`）、「只要场上有『海』存在」的（人鱼骑士，`MonsterSpec.twiceWith`）
+  看现在的场面。都不叠加：最多 2 次。给的效果只能在还能进入战斗阶段时（`State.canEnterBP`）、以还不能攻击 2 次的
+  怪兽为对象发动。奇异三叶草的「其他怪兽不能攻击宣言」记在发动的一方（`Player.attackOnly`）。
 -/
 
 namespace YuGiOh
@@ -171,10 +176,10 @@ def MonsterSpec.keepsOnce (m : MonsterSpec) : Bool :=
   | some g => g.effect == .trig .turnSet
   | none => false
 
-/-- 起动效果这一环记着的：「把这张卡变成里侧守备表示」（`TrigEffect.turnSet`）记着发动的怪兽自己（编号 `id`，
-不是对象），别的是发动时选的对象 `r` -/
+/-- 起动效果这一环记着的：「把这张卡变成里侧守备表示」（`TrigEffect.turnSet`）、「这张卡可以攻击 2 次」
+（`TrigEffect.twice`）记着发动的怪兽自己（编号 `id`，不是对象），别的是发动时选的对象 `r` -/
 def IgnEffect.selfRef (e : IgnEffect) (id : Nat) (r : Option Ref) : Option Ref :=
-  if e == .trig .turnSet then some (.monster id) else r
+  if e == .trig .turnSet || e == .trig .twice then some (.monster id) else r
 
 /-- 「把这张卡变成里侧守备表示」（`Effect.turnSet`）结算之后的这只怪兽：还表侧表示、能用这个效果的话变成里侧守备表示，
 之前受到的效果（攻击力上升这些）消失；和月之书一样，只是「1 回合 1 次」不重置。召唤过、改变过表示形式、攻击过这些
@@ -182,7 +187,7 @@ def IgnEffect.selfRef (e : IgnEffect) (id : Nat) (r : Option Ref) : Option Ref :
 def Monster.turnSet (m : Monster) : Monster :=
   if m.faceUp && m.spec.canTurnSet then
     { m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0, proofUsed := 0,
-             comboed := false }
+             comboed := false, twice := false }
   else m
 
 /-- 收录的诱发效果：结算时会让局面「变大」的（从墓地特殊召唤，`TrigEffect.safe` 不成立）只收录
@@ -616,7 +621,7 @@ def Aura.mods (a : Aura) (c : SetCard) (who side : Side) (m : Monster) : Mods :=
       | none => f.matches who side m
     if hit then ⟨au, ad, du, dd, pi⟩ else {}
   | .bind ad => if c.attached == some m.id then { atkDown := ad } else {}
-  | .noAttack _ | .negateTraps | .direct | .battleProof | .per _ => {}
+  | .noAttack _ | .negateTraps | .direct | .battleProof | .per _ | .twice => {}
 
 /-- `who` 一方场上的卡 `c` 对 `side` 一方的怪兽 `m` 的修正（只作用于表侧表示的怪兽） -/
 def SetCard.mods (c : SetCard) (who side : Side) (m : Monster) : Mods :=
@@ -792,7 +797,7 @@ def State.auraBlocked (s : State) (side : Side) (m : Monster) : Bool :=
         | some id => id == m.id
         | none => f.matches who side m && decide (f.minAtk ≤ s.atkOf side m) && (!f.fresh || m.fresh)
       | .bind _ => c.attached == some m.id
-      | .stats .. | .negateTraps | .direct | .battleProof | .per _ => false
+      | .stats .. | .negateTraps | .direct | .battleProof | .per _ | .twice => false
 
 /-- `side` 一方的怪兽 `m` 被场上表侧表示的怪兽的「……的怪兽不能攻击」（`MonsterSpec.lockAttack`）禁止宣言攻击吗
 （巨角猛犸） -/
@@ -801,9 +806,33 @@ def State.monsterBlocked (s : State) (side : Side) (m : Monster) : Bool :=
     c.faceUp && c.spec.lockAttack.any fun f => f.matches who side m && (!f.fresh || m.fresh)
 
 /-- `side` 一方的怪兽 `m` 不能宣言攻击吗：通常召唤的回合的过迟的兽人（`MonsterSpec.lateAttack`），
-魔法与陷阱区的卡的持续效果（`State.auraBlocked`），怪兽的持续效果（`State.monsterBlocked`） -/
+魔法与陷阱区的卡的持续效果（`State.auraBlocked`），怪兽的持续效果（`State.monsterBlocked`），
+奇异三叶草「其他怪兽不能攻击宣言」（`Player.attackOnly` 里有别的编号） -/
 def State.attackBlocked (s : State) (side : Side) (m : Monster) : Bool :=
-  (m.spec.lateAttack && m.normalUp) || s.auraBlocked side m || s.monsterBlocked side m
+  (m.spec.lateAttack && m.normalUp) || s.auraBlocked side m || s.monsterBlocked side m ||
+    (s.player side).attackOnly.any (· != m.id)
+
+/-- 怪兽 `m` 装备着「可以攻击 2 次」的卡吗（`Aura.twice`；效果被无效的陷阱卡的不算，`State.auraOff`）。
+闪光之双剑-雷震 -/
+def State.auraTwice (s : State) (m : Monster) : Bool :=
+  [Side.mine, .opp].any fun who => (s.player who).spellTraps.any fun c =>
+    c.faceUp && c.attached == some m.id && !s.auraOff c && c.card.kind.auras.contains .twice
+
+/-- 双方的魔法与陷阱区（场地区域）里有表侧表示的卡名是 `n` 的卡吗（ygopro 的 `Duel.IsEnvironment`：
+场地区域和魔法与陷阱区，双方的都算；那张卡的效果被无效也算） -/
+def State.environment (s : State) (n : String) : Bool :=
+  [Side.mine, .opp].any fun who => (s.player who).spellTraps.any fun c => c.faceUp && c.card.name == n
+
+/-- 怪兽 `m` 这回合能攻击几次：效果给的「可以攻击 2 次」（`Monster.twice`），装备卡的（`State.auraTwice`），
+「只要场上有……存在」（`MonsterSpec.twiceWith`，`State.environment`）有一个的话 2 次，否则 `Monster.maxAttacks`。
+不会叠加（ygopro 的 `EFFECT_EXTRA_ATTACK` 取最大的那一个），所以最多 2 次（`State.maxAttacks_le`） -/
+def State.maxAttacks (s : State) (m : Monster) : Nat :=
+  if m.twice || s.auraTwice m || m.spec.twiceWith.any s.environment then 2 else m.maxAttacks
+
+/-- 回合玩家现在还能进入战斗阶段吗（ygopro 的 `Duel.IsAbleToEnterBP`：战斗阶段之前，不是先攻的第 1 回合，
+不受「不能进行战斗阶段」的限制）：主要阶段 1，不是第 1 回合（`State.firstTurn`），没有「不能进行战斗阶段」的誓约
+（`Player.noBattle`）。和进入战斗阶段的条件（`Action.battle`）一样 -/
+def State.canEnterBP (s : State) : Bool := s.phase == .main1 && !s.firstTurn && !s.me.noBattle
 
 /-- `who` 一方场上的怪兽 `c` 的「对方不能选择……作为攻击对象」（`Screen`）让同一方场上的怪兽 `m` 不能被选择吗
 （`ms` 是 `who` 一方场上的怪兽）：`c` 要表侧表示 -/
@@ -1182,24 +1211,37 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
     if burn == 0 then t else t.modifyPlayer foe (·.damage (burn * s.destroyCount who mine opp f grave))
   | .pump p, some (.monster id) =>
     -- 结算时对象还要表侧表示；种族这些条件不再确认（和 ygopro 的脚本一样，只看 `IsRelateToEffect`、`IsFaceup`）
-    -- 禁忌的圣杯：效果也无效（`Pump.negate`）
+    -- 禁忌的圣杯：效果也无效（`Pump.negate`）；奇异三叶草：这回合可以攻击 2 次（`Pump.twice`）。
+    -- 奇异三叶草的脚本只看 `IsRelateToEffect`：对象变成里侧表示（还在场上）也可以攻击 2 次
     let f := fun (m : Monster) =>
       if m.faceUp then
         Monster.negateIf p.negate <|
-          if p.up then { m with atkBonus := m.atkBonus + p.n, defBonus := m.defBonus + if p.dfn then p.n else 0 }
-          else { m with atkLoss := m.atkLoss + p.n, defLoss := m.defLoss + if p.dfn then p.n else 0 }
-      else m
-    (s.updateMonster .mine id f).updateMonster .opp id f
+          if p.up then
+            { m with atkBonus := m.atkBonus + p.n, defBonus := m.defBonus + (if p.dfn then p.n else 0),
+                     twice := m.twice || p.twice }
+          else
+            { m with atkLoss := m.atkLoss + p.n, defLoss := m.defLoss + (if p.dfn then p.n else 0),
+                     twice := m.twice || p.twice }
+      else if p.twice then { m with twice := true } else m
+    -- 奇异三叶草「其他怪兽不能攻击宣言」（`Pump.solo`）：ygopro 在发动时登记誓约（发动被无效的话去掉），
+    -- 对象在结算时不在了也还是不能攻击。这里在结算时记下对象的编号，对象不在了也记下
+    ((s.updateMonster .mine id f).updateMonster .opp id f).modifyPlayer who fun q =>
+      { q with attackOnly := if p.solo then q.attackOnly ++ [id] else q.attackOnly }
   | .toFaceDown, some (.monster id) =>
     -- 变成里侧表示时，之前受到的效果（比如攻击力上升）都消失了，装备卡也送去墓地
     let f := fun (m : Monster) =>
       if m.faceUp then
         { m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0, proofUsed := 0,
-                 onceUsed := m.onceUsed && m.spec.keepsOnce, comboed := false }
+                 onceUsed := m.onceUsed && m.spec.keepsOnce, comboed := false, twice := false }
       else m
     let s := (s.updateFirst .mine id f).updateFirst .opp id f
     let eq := fun (c : SetCard) => c.card.kind.isEquip && c.attachedTo [id]
     (s.removeSpellTraps .mine eq).removeSpellTraps .opp eq
+  | .twice, some (.monster id) =>
+    -- 发动这个效果的怪兽自己（`IgnEffect.selfRef`）：还表侧表示在场上的话这回合可以攻击 2 次
+    -- （ygopro：`IsRelateToEffect`、`IsFaceup`；之后变成里侧表示的话消失）
+    let f := fun (m : Monster) => if m.faceUp then { m with twice := true } else m
+    (s.updateMonster .mine id f).updateMonster .opp id f
   | .turnSet, some (.monster id) =>
     -- 发动这个效果的怪兽自己（`IgnEffect.selfRef`）：还表侧表示在场上的话变成里侧守备表示
     -- （ygopro：`IsRelateToEffect`、`IsFaceup`）；和月之书一样，只是「1 回合 1 次」不重置
@@ -2339,6 +2381,7 @@ def State.refFor (s : State) (who : Side) : Effect → Option Target → Option 
     if k.ok (s.player who).lp (s.player who.other).lp (s.player who).deck.length then some none else none
   | .damage _ _, none => some none
   | .turnSet, none => some none
+  | .twice, none => some none
   | .tally _ t _, none => if !t.need || 0 < s.tally who t then some none else none
   | .destroyMonsters mine opp f _ _, none =>
     if (mine && (s.player who).monsters.any (f.matches who who)) ||
@@ -2347,7 +2390,8 @@ def State.refFor (s : State) (who : Side) : Effect → Option Target → Option 
   | .pump p, some (.monster side i) =>
     match (s.player side).monsters[i]? with
     | some m =>
-      if m.faceUp && p.f.matches who side m && (!p.attacking || s.battle.any (·.attacker == m.id)) then
+      if m.faceUp && p.f.matches who side m && (!p.attacking || s.battle.any (·.attacker == m.id)) &&
+          (!p.twice || (s.canEnterBP && decide (s.maxAttacks m < 2))) then
         some (some (.monster m.id))
       else none
     | none => none
@@ -3103,7 +3147,7 @@ def State.attack (s : State) (i : Nat) (t : Option Nat) : Option State :=
   if s.phase == .battle && !s.me.cannotAttack then
     match s.me.monsters[i]? with
     | some a =>
-      if a.pos == .attack && a.attacks < a.maxAttacks && !s.attackBlocked .mine a then
+      if a.pos == .attack && a.attacks < s.maxAttacks a && !s.attackBlocked .mine a then
         let target : Option (Option Nat) :=
           match t with
           | none => if s.canDirect a then some none else none
@@ -3266,7 +3310,7 @@ def IgnEffect.eval (e : IgnEffect) (atk : Nat) : TrigEffect :=
 
 /-- 发动起动效果 `g` 的怪兽：用掉「1 回合 1 次」；「发动的回合不能攻击」的话用掉攻击次数 -/
 def IgnAbility.use (g : IgnAbility) (m : Monster) : Monster :=
-  { m with onceUsed := m.onceUsed || g.perCopy, attacks := if g.noAttack then m.spec.maxAttacks else m.attacks }
+  { m with onceUsed := m.onceUsed || g.perCopy, attacks := if g.noAttack then 2 else m.attacks }
 
 /-- 取除第 `ds` 个超量素材之后的怪兽 -/
 def Monster.dropMats (ds : List Nat) (m : Monster) : Monster := { m with xyzMats := dropIdxs ds m.xyzMats }
@@ -3292,6 +3336,14 @@ def State.payIgn (s : State) (i : Nat) (g : IgnAbility) (ts : List Nat) : State 
   (((s.modifyPlayer .mine (g.cost.handCost.pay ts)).detachMats .mine i (g.cost.detachIdxs ts)).payCost .mine i g.use
     (g.cost.tributeIdxs ts)).modifyPlayer .mine (·.swearOath g.oath)
 
+/-- 起动效果 `e` 对发动它的怪兽 `m` 自己的条件：「把这张卡变成里侧守备表示」的要 `MonsterSpec.canTurnSet`；
+「这张卡可以攻击 2 次」的要还能进入战斗阶段（`State.canEnterBP`），这只怪兽还不能攻击 2 次（`State.maxAttacks` 是 1；
+ygopro 的灰翼龙：`GetEffectCount(EFFECT_EXTRA_ATTACK)==0`） -/
+def State.selfOk (s : State) (m : Monster) : IgnEffect → Bool
+  | .trig .turnSet => m.spec.canTurnSet
+  | .trig .twice => s.canEnterBP && decide (s.maxAttacks m < 2)
+  | _ => true
+
 /-- 回合玩家发动自己第 `i` 只怪兽的起动效果，解放 `ts`，对象是 `t`（支付代价**之后**的场上的位置，
 所以流氓佣兵部队不能以解放的自己为对象）。
 
@@ -3309,7 +3361,7 @@ def State.ignite (s : State) (i : Nat) (ts : List Nat) (t : Option Target) : Opt
   | some m =>
     match m.spec.ignition with
     | some g =>
-      if s.isMain && s.isOpen && (m.faceUp && (g.effect != .trig .turnSet || m.spec.canTurnSet)) && g.ok &&
+      if s.isMain && s.isOpen && (m.faceUp && s.selfOk m g.effect) && g.ok &&
           !(g.perCopy && m.onceUsed) &&
           !(g.nameOnce && s.used.contains (.mine, m.name, .ignition)) &&
           !(g.noAttack && m.attacks != 0) && !s.me.locked.contains m.name && s.ignTributesOk i g.cost ts &&

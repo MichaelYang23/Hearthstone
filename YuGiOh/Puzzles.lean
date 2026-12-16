@@ -10688,4 +10688,148 @@ theorem puzzle264_rules :
       [true, false] := by
   decide
 
+/-! ## 残局 265：奇异三叶草
+
+自己场上有青眼白龙（攻 3000）和精灵剑士（攻 1400），手卡是奇异三叶草和豌豆战士（4 星植物族）。对手场上没有怪兽，
+基本分 6000。
+
+奇异三叶草：选择自己场上 1 只表侧表示的怪兽，从手卡把 1 只 4 星植物族怪兽送去墓地发动，选择的怪兽这回合可以攻击
+2 次，自己场上别的怪兽不能攻击宣言（ygopro 在选择对象时登记这个限制）。把豌豆战士送去墓地，青眼白龙直接攻击两次，
+一共 6000。不发动的话青眼白龙和精灵剑士各攻击一次，再通常召唤豌豆战士也只有 3000 + 1400 + 1400 = 5800。 -/
+
+def puzzle265 (lp : Nat) : State :=
+  State.setup { monsters := [blueEyesWhiteDragon.toMonster, celticGuardian.toMonster],
+                hand := [wonderClover, beanSoldier] }
+    { lp }
+
+/-- 奇异三叶草送去豌豆战士，青眼白龙直接攻击两次 -/
+theorem puzzle265_line :
+    (puzzle265 6000).isLethal [.activate 0 (some (.monster .mine 0)) [0], .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle265_wins : (puzzle265 6000).Wins := by decide +kernel
+
+theorem puzzle265_lp6001 : ¬ (puzzle265 6001).Wins := by decide +kernel
+
+/-- 奇异三叶草之后只有选择的怪兽能攻击（精灵剑士不能攻击宣言），选择的怪兽攻击两次之后不能再攻击；手卡没有 4 星
+植物族不能发动，不能选择已经可以攻击 2 次的怪兽（隼骑士），先攻第一回合不能进入战斗阶段也不能发动 -/
+theorem puzzle265_rules :
+    ((puzzle265 8000).run [.activate 0 (some (.monster .mine 0)) [0], .pass, .pass, .toBattle, .pass, .pass]).map
+      (fun s => [(s.step (.attack 0 none)).isSome, (s.step (.attack 1 none)).isSome]) = some [true, false] ∧
+    ((puzzle265 8000).run [.activate 0 (some (.monster .mine 0)) [0], .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass]).map
+      (fun s => (s.step (.attack 0 none)).isSome) = some false ∧
+    [((State.setup { monsters := [blueEyesWhiteDragon.toMonster], hand := [wonderClover, kozaky] } {}).run
+        [.activate 0 (some (.monster .mine 0)) [0]]).isSome,
+      ((State.setup { monsters := [hayabusaKnight.toMonster, celticGuardian.toMonster],
+                      hand := [wonderClover, beanSoldier] } {}).run [.activate 0 (some (.monster .mine 0)) [0]]).isSome,
+      ((State.setup { monsters := [hayabusaKnight.toMonster, celticGuardian.toMonster],
+                      hand := [wonderClover, beanSoldier] } {}).run [.activate 0 (some (.monster .mine 1)) [0]]).isSome,
+      ((State.setup { monsters := [blueEyesWhiteDragon.toMonster], hand := [wonderClover, beanSoldier] } {}
+        true).run [.activate 0 (some (.monster .mine 0)) [0]]).isSome] = [false, false, true, false] := by
+  decide
+
+/-! ## 残局 266：人鱼骑士和闪光之双剑-雷震
+
+自己场上有人鱼骑士（攻 1500，水族；「海」在场上表侧表示存在时可以攻击 2 次），手卡是海、闪光之双剑-雷震和平庸鬼。
+对手场上有双生精灵（攻 1900），基本分 2000。
+
+发动海，人鱼骑士 1700，可以攻击 2 次。闪光之双剑-雷震（从手卡把 1 张卡送去墓地才能装备，装备怪兽攻击力下降 500，
+可以攻击 2 次）送去平庸鬼，装备给对手的双生精灵：1400。人鱼骑士战斗破坏双生精灵（300），再直接攻击（1700），一共
+2000。雷震装备给人鱼骑士的话只有 1200，打不过双生精灵；不发动海的话人鱼骑士只能攻击 1 次。 -/
+
+def puzzle266 (lp : Nat) : State :=
+  State.setup { monsters := [mermaidKnight.toMonster], hand := [umi, twinSwordsOfFlashingLightTryce, kozaky] }
+    { lp, monsters := [geminiElf.toMonster] }
+
+/-- 发动海，雷震装备给双生精灵，人鱼骑士战斗破坏双生精灵再直接攻击 -/
+theorem puzzle266_line :
+    (puzzle266 2000).isLethal [.activate 0 none, .pass, .pass, .activate 0 (some (.monster .opp 0)) [0], .pass, .pass,
+      .toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass, .attack 0 none, .pass, .pass, .pass,
+      .pass] = true := by decide
+
+theorem puzzle266_wins : (puzzle266 2000).Wins := by decide +kernel
+
+theorem puzzle266_lp2001 : ¬ (puzzle266 2001).Wins := by decide +kernel
+
+/-- 没有海的话人鱼骑士只能攻击 1 次，自己或对手的海都可以；海和雷震不叠加（还是 2 次）；雷震装备给哪一边的怪兽
+都让它攻击力下降 500；手卡没有别的卡付不了代价 -/
+theorem puzzle266_rules :
+    [((State.setup { monsters := [mermaidKnight.toMonster] } {}).run
+        [.toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass]).map
+        (fun s => (s.step (.attack 0 none)).isSome),
+      ((State.setup { monsters := [mermaidKnight.toMonster], spellTraps := [faceUp umi] } {}).run
+        [.toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass]).map
+        (fun s => (s.step (.attack 0 none)).isSome),
+      ((State.setup { monsters := [mermaidKnight.toMonster] } { spellTraps := [faceUp umi] }).run
+        [.toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass]).map
+        (fun s => (s.step (.attack 0 none)).isSome),
+      ((State.setup { monsters := [mermaidKnight.toMonster],
+                      spellTraps := [faceUp umi, { faceUp twinSwordsOfFlashingLightTryce with attached := some 0 }] }
+          {}).run [.toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass, .attack 0 none, .pass, .pass,
+            .pass, .pass]).map (fun s => (s.step (.attack 0 none)).isSome)] =
+      [some false, some true, some true, some false] ∧
+    ((puzzle266 8000).run [.activate 1 (some (.monster .mine 0)) [1], .pass, .pass]).map
+      (fun s => s.me.monsters.map (s.atkOf .mine)) = some [1000] ∧
+    ((puzzle266 8000).run [.activate 1 (some (.monster .opp 0)) [1], .pass, .pass]).map
+      (fun s => s.opp.monsters.map (s.atkOf .opp)) = some [1400] ∧
+    ((State.setup { monsters := [mermaidKnight.toMonster], hand := [twinSwordsOfFlashingLightTryce] } {}).run
+      [.activate 0 (some (.monster .mine 0))]).isSome = false := by
+  decide
+
+/-! ## 残局 267：灰翼龙和暗冥破坏神
+
+自己场上有灰翼龙（攻 1300；主要阶段 1 丢弃 1 张手卡，这回合可以攻击 2 次）和暗冥破坏神（攻 2300，可以攻击 2 次，
+贯穿伤害），手卡是闪光之双剑-雷震和豌豆战士（攻 1400）。对手场上有守备表示的鸟嘴蛇（守 900）和平庸鬼（守 400），
+基本分 7300。
+
+通常召唤豌豆战士，灰翼龙丢弃雷震。暗冥破坏神攻击鸟嘴蛇（贯穿 1400）、再攻击平庸鬼（贯穿 1900），灰翼龙直接攻击两次
+（2600），豌豆战士直接攻击（1400），一共 7300。雷震装备给灰翼龙的话（送去豌豆战士）灰翼龙只有 800，也不能再发动
+自己的效果（已经可以攻击 2 次）；装备给暗冥破坏神也不叠加。 -/
+
+def puzzle267 (lp : Nat) : State :=
+  State.setup { monsters := [grayWing.toMonster, darknessDestroyer.toMonster],
+                hand := [twinSwordsOfFlashingLightTryce, beanSoldier] }
+    { lp, monsters := [beakedSnake.toMonster .defense, kozaky.toMonster .defense] }
+
+/-- 召唤豌豆战士，灰翼龙丢弃雷震；暗冥破坏神贯穿两次，灰翼龙直接攻击两次，豌豆战士直接攻击 -/
+theorem puzzle267_line :
+    (puzzle267 7300).isLethal [.summon 1 [], .pass, .pass, .ignite 0 [0] none, .pass, .pass, .toBattle, .pass, .pass,
+      .attack 1 (some 0), .pass, .pass, .pass, .pass, .attack 1 (some 0), .pass, .pass, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass,
+      .attack 2 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle267_wins : (puzzle267 7300).Wins := by decide +kernel
+
+set_option maxHeartbeats 2000000 in
+/-- 按第一步分开检查（`State.no_win_split`）：一次检查整个局面的话内核要约 13.5 GB，分开之后约 3.9 GB -/
+theorem puzzle267_lp7301 : ¬ (puzzle267 7301).Wins := by
+  refine State.no_win_split [.summon 1 [], .set 1 [], .ignite 0 [0] none, .ignite 0 [1] none,
+    .activate 0 (some (.monster .mine 0)) [0], .activate 0 (some (.monster .mine 1)) [0],
+    .activate 0 (some (.monster .opp 0)) [0], .activate 0 (some (.monster .opp 1)) [0], .toBattle] ?_ ?_ ?_ ?_
+  · decide +kernel
+  · decide +kernel
+  · decide +kernel
+  · intro a ha
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at ha
+    rcases ha with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide +kernel
+
+/-- 灰翼龙的效果一回合只能发动一次；手卡没有卡、先攻第一回合（不能进入战斗阶段）、已经装备雷震（已经可以攻击
+2 次）都不能发动；发动之后灰翼龙攻击过一次还可以再攻击 -/
+theorem puzzle267_rules :
+    ((puzzle267 8000).run [.ignite 0 [0] none, .pass, .pass]).map
+      (fun s => (s.step (.ignite 0 [0] none)).isSome) = some false ∧
+    [((State.setup { monsters := [grayWing.toMonster] } {}).run [.ignite 0 [] none]).isSome,
+      ((State.setup { monsters := [grayWing.toMonster], hand := [beanSoldier] } {} true).run
+        [.ignite 0 [0] none]).isSome,
+      ((State.setup { monsters := [grayWing.toMonster],
+                      spellTraps := [{ faceUp twinSwordsOfFlashingLightTryce with attached := some 0 }],
+                      hand := [beanSoldier] } {}).run [.ignite 0 [0] none]).isSome,
+      ((State.setup { monsters := [grayWing.toMonster], hand := [beanSoldier] } {}).run
+        [.ignite 0 [0] none]).isSome] = [false, false, false, true] ∧
+    ((puzzle267 8000).run [.ignite 0 [0] none, .pass, .pass, .toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass,
+      .pass, .pass]).map (fun s => ((s.step (.attack 0 (some 0))).isSome, (s.step (.attack 1 (some 0))).isSome)) =
+      some (true, true) := by
+  decide
+
 end YuGiOh.Puzzles
