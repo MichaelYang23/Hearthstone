@@ -28,8 +28,47 @@ deriving instance Hashable for Hearthstone.Event, Hearthstone.Reaction, Hearthst
   Hearthstone.MinionSpec, Hearthstone.Weapon, Hearthstone.WeaponSpec,
   Hearthstone.HeroPower, Hearthstone.RandomEffect, Hearthstone.SecretTrigger, Hearthstone.SecretAction,
   Hearthstone.Secret, Hearthstone.CardKind, Hearthstone.DiscoverSource,
-  Hearthstone.CardFilter, Hearthstone.Discover, Hearthstone.Card, Hearthstone.Minion, Hearthstone.Hero,
-  Hearthstone.Player, Hearthstone.State
+  Hearthstone.CardFilter, Hearthstone.Discover, Hearthstone.Card, Hearthstone.Minion, Hearthstone.Hero
+
+namespace Hearthstone
+
+/-- 算 `Player` 的哈希用：第 15 条以前的 `Player` 的各项（没有 `secretBelief`），顺序一样。
+派生出来的哈希只看构造子的编号和各项的哈希，所以 `Player` 的哈希和以前完全一样
+（`stateKey` 用它当随机数的种子，以前的对局才能逐字节重现）；`secretBelief` 不算进去。 -/
+structure PlayerHashKey where
+  hero : Hero
+  mana : Nat
+  bonus : Nat
+  maxMana : Nat
+  hand : List Card
+  deck : List Card
+  board : List Minion
+  fatigue : Nat
+  weapon : Option Weapon
+  heroAttacks : Nat
+  heroPower : Option HeroPower
+  heroPowerUsed : Bool
+  cardsPlayed : Nat
+  secrets : List Secret
+  dormant : List Secret
+  overload : Nat
+  locked : Nat
+  pool : List Card
+  deriving Hashable
+
+/-- `Player` 去掉 `secretBelief` -/
+def Player.hashKey (p : Player) : PlayerHashKey :=
+  { hero := p.hero, mana := p.mana, bonus := p.bonus, maxMana := p.maxMana,
+    hand := p.hand, deck := p.deck, board := p.board, fatigue := p.fatigue, weapon := p.weapon,
+    heroAttacks := p.heroAttacks, heroPower := p.heroPower, heroPowerUsed := p.heroPowerUsed,
+    cardsPlayed := p.cardsPlayed, secrets := p.secrets, dormant := p.dormant, overload := p.overload,
+    locked := p.locked, pool := p.pool }
+
+instance : Hashable Player := ⟨fun p => hash p.hashKey⟩
+
+end Hearthstone
+
+deriving instance Hashable for Hearthstone.State
 
 namespace Hearthstone
 

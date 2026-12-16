@@ -8,6 +8,7 @@ import Hearthstone.TurnBound
 import Hearthstone.ExactLethal
 import Hearthstone.RobustLethal
 import Hearthstone.ProbLethal
+import Hearthstone.SecretBelief
 import Hearthstone.Random
 import Hearthstone.Deck
 import Hearthstone.DeckExamples

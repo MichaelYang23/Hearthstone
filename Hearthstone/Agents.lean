@@ -29,6 +29,10 @@ def xpAgent (ag : Agent) : Agent :=
 def xdAgent (ag : Agent) : Agent :=
   { ag with cfg := { ag.cfg with exact := 100000, exactHp := 30, robust := true, strict := true, guard := true } }
 
+/-- 名字前加 `xh-`（第 15 条）：对手的奥秘可能是哪几组跟着对局的经过更新（`SearchCfg.hist`，`SecretBelief.lean`）：
+补全时只抽和记录对得上的，可能的世界按记录筛过。可以加在别的前缀前面（比如 `xh-xp-q-look`） -/
+def xhAgent (ag : Agent) : Agent := { ag with cfg := { ag.cfg with hist := true } }
+
 /-- 两种时刻的系数都改一下 -/
 def ValueModel.mapCoef (f : Array Int → Array Int) (m : ValueModel) : ValueModel :=
   { atEnd := f m.atEnd, atStart := f m.atStart }
@@ -114,7 +118,8 @@ def modelsArg (args : List String) : IO (List (String × ModelSet) × List Strin
 `dla` 是文献里的基线：2020 年比赛冠军的动态深度前瞻（`Sim.lean` 的 `dlaTurn`），
 `wdla` 是同样的搜索换成这个项目的局面评估（前面可以加 `pfull-` 等）；
 `xl-` 是同样的 AI，找斩杀时再用完整的判定（`xlAgent`）；`xr-` 再加上不管对手是哪个奥秘都能斩杀的打法（`xrAgent`）；`xs-` 只在有这样的打法时才走找斩杀的捷径（`xsAgent`）；
-`xp-` 再把赌一把的打法按成功的概率打分（`xpAgent`）；`xd-` 是 `xs-` 再加上防守（`xdAgent`） -/
+`xp-` 再把赌一把的打法按成功的概率打分（`xpAgent`）；`xd-` 是 `xs-` 再加上防守（`xdAgent`）；
+`xh-` 让对手的奥秘可能是哪几组跟着对局的经过更新（`xhAgent`） -/
 partial def agentOf (name : String) (sets : List (String × ModelSet) := []) : Option Agent :=
   match sets.find? (fun (k, _) => name.startsWith (k ++ "-")) with
   | some (k, ms) =>
@@ -126,6 +131,7 @@ partial def agentOf (name : String) (sets : List (String × ModelSet) := []) : O
   else if name.startsWith "xs-" then (agentOf (name.drop 3).toString sets).map xsAgent
   else if name.startsWith "xp-" then (agentOf (name.drop 3).toString sets).map xpAgent
   else if name.startsWith "xd-" then (agentOf (name.drop 3).toString sets).map xdAgent
+  else if name.startsWith "xh-" then (agentOf (name.drop 3).toString sets).map xhAgent
   else if name.startsWith "v" && (name.splitOn "-").length > 1 &&
       (tweakModel ((name.splitOn "-")[0]!.drop 1).toString).isSome then
     let f := (tweakModel ((name.splitOn "-")[0]!.drop 1).toString).get!

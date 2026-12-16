@@ -672,6 +672,10 @@ structure Player where
   locked : Nat := 0
   /-- 发现的卡池（`DiscoverSource.pool`） -/
   pool : List Card := []
+  /-- 对手对这一方的奥秘知道多少（第 15 条，`SecretBelief.lean`）：`some ws` 时，这一方生效中的奥秘（按顺序）
+  只可能是 `ws` 里的某一组；`none` 是没有记。规则不读也不改它，只有对手的 AI（名字前加 `xh-`）按看到的经过更新它。
+  它不算进局面的哈希（`ExactLethal.lean`），所以不记的时候和以前完全一样。 -/
+  secretBelief : Option (List (List Secret)) := none
   deriving Repr, DecidableEq
 
 /-- 局面。`me` 是当前行动的玩家。 -/

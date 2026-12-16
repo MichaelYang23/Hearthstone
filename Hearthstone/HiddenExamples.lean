@@ -1,6 +1,7 @@
 import Hearthstone.Hidden
 import Hearthstone.RobustLethal
 import Hearthstone.ProbLethal
+import Hearthstone.SecretBelief
 import Hearthstone.RealCards
 
 /-!
@@ -139,6 +140,28 @@ theorem secret_iceBlock_hopeless :
 
 #guard (probExact 100000 (([secretWorld iceBlock] ++ secretWorlds).zip [5, 3, 1])).1 ==
   some (4, [.play 0 (some (.hero .enemy)), .play 0 none, .attack 1 (.hero .enemy)])
+
+/-! ### 记着对手的奥秘可能是哪几组（`SecretBelief.lean`）在例一上
+
+我方记着对手的奥秘是「法术反制」或「蒸发」。用奥术射击打脸以后（`noteStep`）：
+
+* 真正的是蒸发：没被反制，法术反制那一组换进去会被反制、结果不一样，去掉，只剩蒸发；
+* 真正的是法术反制：被反制了，蒸发那一组换进去不会被反制，去掉；法术反制那一组触发以后什么也不剩。
+
+也是运行检查；更新不会去掉真正的奥秘在 `SecretBelief.lean` 里证明了（`noteStep_tracks`）。 -/
+
+/-- 真正的奥秘是 `sec`，我方记着「法术反制或蒸发」 -/
+def believed (sec : Card) : State :=
+  setBelief (secretWorld sec) (some [[secretOf counterspell], [secretOf vaporize]])
+
+/-- 奥术射击打脸以后记着的组 -/
+def afterShot (sec : Card) : Option (Option (List (List Secret))) :=
+  let a : Action := .play 0 (some (.hero .enemy))
+  ((believed sec).step a).map fun s' => (noteStep (fun x => x.step a) (believed sec) s').opp.secretBelief
+
+#guard afterShot vaporize == some (some [[secretOf vaporize]])
+
+#guard afterShot counterspell == some (some [[]])
 
 /-! ## 例二：不管对手手里是什么，都杀不死我
 
