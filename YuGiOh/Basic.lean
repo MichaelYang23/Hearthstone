@@ -535,6 +535,18 @@ inductive Trigger where
   /-- 自己的主要阶段、开放状态（没有连锁、没有响应窗口），只能作为连锁的第 1 环：从手卡发动的起动效果
   （速度 1，`MonsterSpec.handTrap`）。守墓的司令官、电虫、傀儡植物 -/
   | main
+  /-- 自己场上的满足 `f` 的怪兽被战斗破坏时（`grave` 为真时还要送去了墓地：衍生物、灵摆怪兽不算），
+  伤害步骤里战斗破坏之后的窗口（`Event.battleDestroyed`）。英雄标记、子机猎手、黑翼复仇、小道里的牲祭 -/
+  | battleDestroyed (f : CardFilter) (grave : Bool)
+  deriving Repr, DecidableEq
+
+/-- 战斗破坏的怪兽的哪个数值（`TrigEffect.foe`、`Effect.lost`）：原本攻击力（`half` 为真时一半，小数舍去）、原本守备力、
+等级 × `n`（超量、连接怪兽的等级是 0）。被破坏的怪兽已经不在场上，ygopro 的 `GetAttack`、`GetDefense`、
+`GetLevel` 也就是卡上写的数值（`FoeStat.of`） -/
+inductive FoeStat where
+  | atk (half : Bool)
+  | dfn
+  | level (n : Nat)
   deriving Repr, DecidableEq
 
 /-- 效果从哪里特殊召唤怪兽（`Effect.summonCard`）：自己的手卡、卡组、墓地里写着的几处，结算时选从哪一处拿 -/
@@ -899,6 +911,10 @@ inductive Effect where
   （ygopro 给那时的每只怪兽一个效果），变成里侧表示的话和别的攻击力变化一样消失。对方场上没有这样的怪兽时
   不能发动。分断之壁（攻击表示的怪兽，对方场上的怪兽每只 800） -/
   | weaken (n : Nat) (atkPos : Bool) (per : Option Tally := none)
+  /-- 自己回复（`gain` 为假时：给与对方）被战斗破坏送去墓地的自己的怪兽的数值（`FoeStat`，卡上写的数值）。
+  只在战斗破坏之后的窗口里（`Trigger.battleDestroyed`）发动，结算时看那个窗口记着的怪兽（`State.lostValue`）。
+  子机猎手（原本攻击力，回复） -/
+  | lost (st : FoeStat) (gain : Bool)
   deriving Repr, DecidableEq
 
 /-- 结算时不会让局面「变大」的效果（见 `TurnBound.lean`）：除了把怪兽变回里侧表示（月之书：反转效果又能诱发了）、
@@ -976,15 +992,6 @@ inductive TrigWhen where
   攻击的怪兽是这张卡）。每只怪兽每回合只诱发一次（`Monster.dealt`；见开头的「简化」）。
   一刀两断侍、忍者头领 佐助、刷拉拉骑士、燃烧拳击手 击后脑勺拳手、纳米破坏者 -/
   | battleStart
-  deriving Repr, DecidableEq
-
-/-- 战斗破坏的怪兽的哪个数值（`TrigEffect.foe`）：原本攻击力（`half` 为真时一半，小数舍去）、原本守备力、
-等级 × `n`（超量、连接怪兽的等级是 0）。被破坏的怪兽已经不在场上，ygopro 的 `GetAttack`、`GetDefense`、
-`GetLevel` 也就是卡上写的数值（`FoeStat.of`） -/
-inductive FoeStat where
-  | atk (half : Bool)
-  | dfn
-  | level (n : Nat)
   deriving Repr, DecidableEq
 
 /-- 怪兽的诱发效果、起动效果能做的事：`Effect` 的一部分。含义见 `TrigEffect.toEffect`。
@@ -1853,6 +1860,14 @@ inductive SumKind where
   | special (sps : List Special)
   deriving Repr, DecidableEq
 
+/-- 伤害步骤里被战斗破坏的一只怪兽：被破坏时控制它的一方（`side`）、卡上写的样子（`Monster.toCard`）、
+有没有送去墓地（`grave`：衍生物消失、灵摆怪兽加入额外卡组的话没有） -/
+structure Lost where
+  side : Side
+  card : Card
+  grave : Bool
+  deriving Repr, DecidableEq
+
 /-- 打开响应窗口的事件 -/
 inductive Event where
   /-- 开放状态下发动了一张卡 -/
@@ -1874,6 +1889,9 @@ inductive Event where
   （神之宣告、升天之角笛……，`Trigger.summoning`）。`later` 是解放的怪兽、作为素材的怪兽诱发的效果，
   `fires` 是召唤成功时诱发的效果：召唤成功（或者被无效）之后才处理（`State.finishSummon`） -/
   | summoning (ids : List Nat) (kind : SumKind) (later fires : List Pend)
+  /-- 伤害步骤里战斗破坏之后：`lost` 是这次战斗被破坏的怪兽。有能响应的陷阱卡时才打开（`State.lostReady`），
+  和 ygopro 一样回合玩家先；不能连锁伤害步骤里不能发动的卡 -/
+  | battleDestroyed (lost : List Lost)
   deriving Repr, DecidableEq
 
 /-- 连锁上记住的对象：场上的卡用编号，墓地的卡用位置和卡本身，

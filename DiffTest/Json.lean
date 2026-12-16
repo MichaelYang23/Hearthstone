@@ -42,6 +42,7 @@ def Event.toJson : Event → Json
   | .damageCalc => "damageCalc"
   | .special _ => "special"
   | .trigger d => if d then "triggerDamageStep" else "trigger"
+  | .battleDestroyed _ => "battleDestroyed"
   | .summoning _ kind _ _ =>
     match kind with
     | .normal => "summoning"

@@ -2480,6 +2480,8 @@ theorem State.resolveSafe_core (s : State) (who : Side) (e : Effect) (r : Option
     cases r <;> simp only [State.resolve] <;> split <;> core_le
   | tally n t gain =>
     cases r <;> simp only [State.resolve] <;> split <;> core_le
+  | lost st gain =>
+    cases r <;> simp only [State.resolve] <;> split <;> core_le
   | handReset n =>
     cases r <;> simp only [State.resolve] <;> rw [State.addPending_core, pendWeight_append] <;>
     · have h1 := (s.player who).handReset_weight n
@@ -3009,6 +3011,168 @@ theorem State.battleStart_budget (s : State) (b : Attack) (hb : s.battle = some 
       simp only [beq_iff_eq, reduceCtorEq, ↓reduceIte] at this ⊢
       omega
 
+/-! ### 战斗破坏之后的窗口（`Event.battleDestroyed`）
+
+被战斗破坏的怪兽离场至少让预算减少 4（`State.battleDestroy_core_kill`），平时给「战斗破坏对方怪兽时」的效果用
+（`State.destroying_core`）。伤害计算之后没有诱发了的效果的话，这 4 还留着，够打开战斗破坏之后的窗口（2）。 -/
+
+theorem State.modifyPlayer_pending' (s : State) (side : Side) (f : Player → Player) :
+    (s.modifyPlayer side f).pending = s.pending := by
+  cases side <;> rfl
+
+theorem State.addPending_nil {s : State} {ps : List Pend} (h : (s.addPending ps).pending = []) :
+    s.pending = [] ∧ ps = [] := by
+  have hl := congrArg List.length h
+  simp only [State.addPending, segoc_length, List.length_append, List.length_nil] at hl
+  exact ⟨List.eq_nil_of_length_eq_zero (by omega), List.eq_nil_of_length_eq_zero (by omega)⟩
+
+theorem State.hurtBy_nil {s : State} {side : Side} {b : Attack} {n id : Nat} {d : Bool}
+    (h : (s.hurtBy side b n id d).pending = []) : s.pending = [] := by
+  have hh : (s.hurt side b n).pending = s.pending := by
+    unfold State.hurt
+    split
+    · rfl
+    · exact State.modifyPlayer_pending' _ _ _
+  unfold State.hurtBy at h
+  dsimp only at h
+  rw [← hh]
+  split at h
+  · unfold State.dealing at h
+    split at h
+    · dsimp only at h
+      split at h
+      · exact h
+      · have := (State.addPending_nil h).1
+        unfold State.updateMonster at this
+        rwa [State.modifyPlayer_pending'] at this
+    · exact h
+  · exact h
+
+/-- 「战斗破坏对方怪兽时」的效果没有诱发的话（之后没有诱发了的效果），预算不变 -/
+theorem State.destroying_nil {s : State} {kill : Bool} {side : Side} {m foe : Monster}
+    (h : (s.destroying kill side m foe).pending = []) :
+    (s.destroying kill side m foe).core ≤ s.core ∧ s.pending = [] := by
+  unfold State.destroying at h ⊢
+  split
+  · rename_i hk
+    rw [ite_eq_left hk] at h
+    obtain ⟨h1, h2⟩ := State.addPending_nil h
+    rw [State.addPending_core, h2, pendWeight_nil]
+    exact ⟨Nat.le_refl _, h1⟩
+  · rename_i hk
+    rw [ite_eq_right hk] at h
+    exact ⟨Nat.le_refl _, h⟩
+
+theorem Lost.when_length (k : Bool) (side : Side) (m : Monster) : (Lost.when k side m).length = k.toNat := by
+  cases k <;> rfl
+
+/-- 伤害计算之后没有诱发了的效果的话，被战斗破坏的怪兽（`State.fightLost`）每只让预算至少减少 4 -/
+theorem State.fight_lost (s : State) (b : Attack) (a d : Monster) (h : (s.fight b a d).pending = []) :
+    (s.fight b a d).core + 4 * (s.fightLost b a d).length ≤ s.core := by
+  unfold State.fight at h ⊢
+  unfold State.fightLost
+  cases hp : d.pos with
+  | attack =>
+    simp only [hp] at h ⊢
+    by_cases h1 : s.atkOf .opp d < s.battleAtk b a
+    · simp only [h1, ↓reduceIte] at h ⊢
+      have hd := State.destroying_nil (State.hurtBy_nil h)
+      have := State.battleDestroy_core_toNat s .opp d.id (s.battleAtk b a)
+      have := State.hurtBy_core (State.destroying (s.battleDestroy .opp d.id (s.battleAtk b a))
+        (s.battleKills .opp d.id (s.battleAtk b a)) .mine a d) .opp b
+        (d.battleDamage (s.battleAtk b a - s.atkOf .opp d)) a.id false
+      rw [Lost.when_length]
+      omega
+    · simp only [h1, ↓reduceIte] at h ⊢
+      by_cases h2 : s.battleAtk b a < s.atkOf .opp d
+      · simp only [h2, ↓reduceIte] at h ⊢
+        have hd := State.destroying_nil (State.hurtBy_nil h)
+        have := State.battleDestroy_core_toNat s .mine a.id (s.atkOf .opp d)
+        have := State.hurtBy_core (State.destroying (s.battleDestroy .mine a.id (s.atkOf .opp d))
+          (s.battleKills .mine a.id (s.atkOf .opp d)) .opp d a) .mine b
+          (a.battleDamage (s.atkOf .opp d - s.battleAtk b a)) d.id false
+        rw [Lost.when_length]
+        omega
+      · simp only [h2, ↓reduceIte] at h ⊢
+        split
+        · simp
+        · rename_i h3
+          rw [ite_eq_right h3] at h
+          have hd2 := State.destroying_nil h
+          have hd1 := State.destroying_nil hd2.2
+          have := State.battleDestroy_core_toNat s .opp d.id (s.battleAtk b a)
+          have := State.battleDestroy_core_toNat (s.battleDestroy .opp d.id (s.battleAtk b a)) .mine a.id
+            (s.atkOf .opp d)
+          rw [List.length_append, Lost.when_length, Lost.when_length]
+          omega
+  | defense | faceDown =>
+    simp only [hp] at h ⊢
+    have hf := State.flipTo_core s .opp d.id .defense (by decide)
+    generalize s.flipTo .opp d.id .defense = t at h hf ⊢
+    split
+    · rename_i h1
+      rw [ite_eq_left h1] at h
+      have := State.battleDestroy_core_toNat t .opp d.id (t.battleAtk b a)
+      rw [Lost.when_length]
+      split at h
+      · have hd := State.destroying_nil (State.hurtBy_nil h)
+        have := State.hurtBy_core (State.destroying (t.battleDestroy .opp d.id (t.battleAtk b a))
+          (t.battleKills .opp d.id (t.battleAtk b a)) .mine a d) .opp b
+          (d.battleDamage (t.battleAtk b a - t.defOf .opp { d with pos := .defense })) a.id false
+        rw [ite_eq_left (by assumption)]
+        omega
+      · have hd := State.destroying_nil h
+        rw [ite_eq_right (by assumption)]
+        omega
+    · rename_i h1
+      simp only [List.length_nil, Nat.mul_zero, Nat.add_zero]
+      split
+      · exact Nat.le_trans (State.hurtBy_core _ _ _ _ _ _) hf
+      · exact hf
+
+/-- 伤害计算之后没有诱发了的效果的话，被战斗破坏的怪兽（`State.battleLost`）每只让预算至少减少 4 -/
+theorem State.damageCalc_lost (s : State) (b : Attack) (h : (s.damageCalc b).pending = []) :
+    (s.damageCalc b).core + 4 * (s.battleLost b).length ≤ s.core := by
+  unfold State.damageCalc at h ⊢
+  unfold State.battleLost
+  cases ha : s.me.monster? b.attacker with
+  | none => simp
+  | some a =>
+    simp only [ha] at h ⊢
+    cases ht : b.target with
+    | none =>
+      simp only [List.length_nil, Nat.mul_zero, Nat.add_zero]
+      exact State.hurtBy_core _ _ _ _ _ _
+    | some t =>
+      simp only [ht] at h ⊢
+      cases hd : s.opp.monster? t with
+      | none => simp
+      | some d =>
+        simp only [hd] at h ⊢
+        exact State.fight_lost s b a d h
+
+theorem State.openWindow_budget (s : State) (ev : Event) (hev : windowWeight (some ev) = 0 := by rfl) :
+    (s.openWindow ev).budget ≤ s.core + chainWeight s.chain + 2 := by
+  have := State.windowBudget_le (s.openWindow ev)
+  have hc : (s.openWindow ev).core ≤ s.core := by
+    simp only [State.core, State.openWindow, State.battleBudget, hev]
+    omega
+  have h : (s.openWindow ev).budget = (s.openWindow ev).core + chainWeight s.chain + (s.openWindow ev).windowBudget :=
+    rfl
+  omega
+
+/-- 有诱发了的效果时打开的窗口不算预算（处理完它们之后窗口才重新开始） -/
+theorem State.openWindow_pending (s : State) (ev : Event) (h : s.pending ≠ [])
+    (hev : windowWeight (some ev) = 0 := by rfl) : (s.openWindow ev).budget ≤ s.core + chainWeight s.chain := by
+  have hc : (s.openWindow ev).core ≤ s.core := by
+    simp only [State.core, State.openWindow, State.battleBudget, hev]
+    omega
+  have hw : (s.openWindow ev).windowBudget = 0 := by
+    simp [State.windowBudget, State.openWindow, h]
+  have h' : (s.openWindow ev).budget = (s.openWindow ev).core + chainWeight s.chain + (s.openWindow ev).windowBudget :=
+    rfl
+  omega
+
 /-- 连锁结算完、窗口关上之后：继续攻击或者处理诱发的效果，预算不会增加 -/
 theorem State.afterChain_budget (s0 : State) (hw0 : s0.window = none) (hch0 : s0.chain = []) :
     s0.afterChain.budget ≤ s0.core := by
@@ -3042,21 +3206,27 @@ theorem State.afterChain_budget (s0 : State) (hw0 : s0.window = none) (hch0 : s0
           have htch : t.chain = [] := by subst ht; rw [← hch0, he.2.1]; exact hf.2
           dsimp only
           split
-          · rename_i hp
-            rw [State.openTriggers_budget hp _ (by rw [htw]; rfl), htch, chainWeight_nil]
-            omega
-          · rw [State.open_budget htw, htch, chainWeight_nil]
-            omega
-
-theorem State.openWindow_budget (s : State) (ev : Event) (hev : windowWeight (some ev) = 0 := by rfl) :
-    (s.openWindow ev).budget ≤ s.core + chainWeight s.chain + 2 := by
-  have := State.windowBudget_le (s.openWindow ev)
-  have hc : (s.openWindow ev).core ≤ s.core := by
-    simp only [State.core, State.openWindow, State.battleBudget, hev]
-    omega
-  have h : (s.openWindow ev).budget = (s.openWindow ev).core + chainWeight s.chain + (s.openWindow ev).windowBudget :=
-    rfl
-  omega
+          · -- 战斗破坏之后的窗口：没有诱发了的效果的话用被破坏的怪兽留下的 4
+            rename_i hl
+            have hp : (s0.damageCalc b).pending = t.pending := by rw [← ht, he.2.2]
+            by_cases hpe : t.pending = []
+            · have hlen : 0 < (s0.battleLost b).length := by
+                cases hx : s0.battleLost b with
+                | nil => simp [hx] at hl
+                | cons => simp
+              have := State.damageCalc_lost s0 b (hp.trans hpe)
+              have := State.openWindow_budget t (.battleDestroyed (s0.battleLost b))
+              rw [htch, chainWeight_nil] at this
+              omega
+            · have := State.openWindow_pending t (.battleDestroyed (s0.battleLost b)) hpe
+              rw [htch, chainWeight_nil] at this
+              omega
+          · split
+            · rename_i hp
+              rw [State.openTriggers_budget hp _ (by rw [htw]; rfl), htch, chainWeight_nil]
+              omega
+            · rw [State.open_budget htw, htch, chainWeight_nil]
+              omega
 
 /-- 通常召唤成功（`State.summonSuccess`）：和打开召唤成功的响应窗口一样，鹰眼的「陷阱卡不能发动」不影响预算 -/
 theorem State.summonSuccess_budget (s : State) (id : Nat) :

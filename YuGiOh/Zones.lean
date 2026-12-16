@@ -843,6 +843,9 @@ theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option 
   | destroyCard f b n =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       (try split) <;> zones_tac
+  | lost st gain =>
+    rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
+      split <;> zones_tac
   | swarm w =>
     have h0 : ((s.modifyPlayer who.other fun x => x.damage w.burn).modifyPlayer who fun x => x.heal w.heal).ZonesOk :=
       State.ZonesOk.modifyPlayer (f := fun x => x.heal w.heal) (fun _ => rfl) (fun _ => rfl)
@@ -1099,7 +1102,9 @@ theorem State.ZonesOk.afterChain {s : State} (h : s.ZonesOk) : s.afterChain.Zone
           dsimp only
           split
           · exact State.ZonesOk.players h1 rfl rfl
-          · exact h1
+          · split
+            · exact State.ZonesOk.players h1 rfl rfl
+            · exact h1
 
 theorem State.ZonesOk.openWindow {s : State} {ev : Event} (h : s.ZonesOk) : (s.openWindow ev).ZonesOk :=
   h.players rfl rfl

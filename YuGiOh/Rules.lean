@@ -694,6 +694,30 @@ def State.tally (s : State) (side : Side) (t : Tally) : Nat :=
      | some f => me.grave.countP f.matches
      | none => 0)
 
+/-- 战斗破坏之后的窗口（`Event.battleDestroyed`）里的话，这次战斗被破坏的怪兽 -/
+def State.lostNow (s : State) : Option (List Lost) :=
+  match s.window with
+  | some (.battleDestroyed lost) => some lost
+  | _ => none
+
+/-- 卡上写的数值（`FoeStat`；不是怪兽卡的话是 0） -/
+def FoeStat.ofCard (st : FoeStat) (c : Card) : Nat :=
+  match st, c.kind with
+  | .atk half, .monster spec => if half then spec.atk / 2 else spec.atk
+  | .dfn, .monster spec => spec.dfn
+  | .level n, .monster spec => spec.level * n
+  | _, _ => 0
+
+/-- 战斗破坏之后的窗口里，被破坏送去墓地的 `who` 一方的怪兽的数值（`Effect.lost`；一次战斗里一方最多被破坏 1 只，
+ygopro 子机猎手的 `eg:Filter(...):GetFirst()`）。不在这样的窗口里、没有这样的怪兽的话是 0 -/
+def State.lostValue (s : State) (who : Side) (st : FoeStat) : Nat :=
+  match s.lostNow with
+  | some lost =>
+    match lost.find? (fun l => l.side == who && l.grave) with
+    | some l => st.ofCard l.card
+    | none => 0
+  | none => 0
+
 /-- 破坏之剑士、机械王这样「每有 1 张……，攻击力上升」的数值（`MonsterSpec.atkPer`）：张数 × 每张上升的数值；
 这只怪兽里侧表示时是 0，下降的（`StatPer.down`）也是 0（见 `State.atkPerLoss`） -/
 def State.atkPerBonus (s : State) (side : Side) (m : Monster) : Nat :=
@@ -1208,6 +1232,10 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
   | .damage a b, _ => (s.modifyPlayer foe (·.damage a)).modifyPlayer who (·.damage b)
   | .tally n t gain, _ =>
     if gain then s.modifyPlayer who (·.heal (n * s.tally who t)) else s.modifyPlayer foe (·.damage (n * s.tally who t))
+  -- 子机猎手：战斗破坏之后的窗口记着的、被破坏送去墓地的自己的怪兽的数值（`State.lostValue`）
+  | .lost st gain, _ =>
+    if gain then s.modifyPlayer who (·.heal (s.lostValue who st))
+    else s.modifyPlayer foe (·.damage (s.lostValue who st))
   | .destroyMonsters mine opp f burn grave, _ =>
     let t := if mine then s.removeMonsters who (f.matches who who) else s
     let t := if opp then t.removeMonsters foe (f.matches who foe) else t
@@ -2020,6 +2048,55 @@ def State.damageCalc (s : State) (b : Attack) : State :=
       | none => s
   | none => s
 
+/-- `side` 一方的怪兽 `m` 被战斗破坏了的话（`kill`）记下它（`Lost`） -/
+def Lost.when (kill : Bool) (side : Side) (m : Monster) : List Lost :=
+  if kill then [{ side, card := m.toCard, grave := m.goesToGrave }] else []
+
+/-- 自己的怪兽 `a` 和对方的怪兽 `d` 战斗（`State.fight`）会被战斗破坏的怪兽：和 `State.fight` 一样的情况、
+一样的判断（`State.battleKills`；两只互相破坏时第二只按第一只离场之后的局面看） -/
+def State.fightLost (s : State) (b : Attack) (a d : Monster) : List Lost :=
+  match d.pos with
+  | .attack =>
+    let av := s.battleAtk b a
+    let dv := s.atkOf .opp d
+    if dv < av then Lost.when (s.battleKills .opp d.id av) .opp d
+    else if av < dv then Lost.when (s.battleKills .mine a.id dv) .mine a
+    else if av == 0 then []
+    else
+      Lost.when (s.battleKills .opp d.id av) .opp d ++
+        Lost.when ((s.battleDestroy .opp d.id av).battleKills .mine a.id dv) .mine a
+  | _ =>
+    let s := s.flipTo .opp d.id .defense
+    let av := s.battleAtk b a
+    let dv := s.defOf .opp { d with pos := .defense }
+    if dv < av then Lost.when (s.battleKills .opp d.id av) .opp d else []
+
+/-- 伤害计算（`State.damageCalc`）会被战斗破坏的怪兽 -/
+def State.battleLost (s : State) (b : Attack) : List Lost :=
+  match s.me.monster? b.attacker with
+  | some a =>
+    match b.target with
+    | none => []
+    | some t =>
+      match s.opp.monster? t with
+      | some d => s.fightLost b a d
+      | none => []
+  | none => []
+
+/-- 战斗破坏之后要不要打开窗口（`Event.battleDestroyed`）：有一方盖放着时点是「自己场上的怪兽被战斗破坏时」的陷阱卡
+（`Trigger.battleDestroyed`），这次有对得上的怪兽（`lost`），那一方现在能发动陷阱卡（`State.trapLock`、`State.stLock`）。
+效果的条件（卡组里有没有能特殊召唤的怪兽这些）不看：打开的窗口里回合玩家先得到优先权，都放弃的话关上
+（ygopro 那时谁都不能发动的话不问，差分测试的比较程序放弃这样的空的问题） -/
+def State.lostReady (s : State) (lost : List Lost) : Bool :=
+  [Side.mine, .opp].any fun who =>
+    !s.trapLock who && !s.stLock who &&
+      (s.player who).spellTraps.any fun c =>
+        !c.faceUp &&
+          match c.card.kind with
+          | .trap _ (.battleDestroyed f grave) .. =>
+            lost.any fun l => l.side == who && (!grave || l.grave) && f.matches l.card
+          | _ => false
+
 /-- 进行中的这次战斗，`who` 一方会受到战斗伤害吗：按现在的数值进行伤害计算的话，基本分会减少
 （栗子球「自己受到战斗伤害的伤害计算时」的发动条件；已经不受战斗伤害的话就不会） -/
 def State.takesBattleDamage (s : State) (who : Side) : Bool :=
@@ -2100,7 +2177,8 @@ def State.battleStart (s : State) (b : Attack) : State :=
   | none => s.toDamageCalc b
 
 /-- 连锁结算完了：结算中有效果诱发的话，先处理它们（新的连锁）；没有的话，继续进行中的攻击，
-伤害计算之后有效果诱发的话再处理它们 -/
+伤害计算之后有效果诱发的话再处理它们。伤害计算有怪兽被战斗破坏、有能响应的陷阱卡（`State.lostReady`）的话，
+打开战斗破坏之后的窗口（`Event.battleDestroyed`），诱发了的效果也在这个窗口里先处理 -/
 def State.afterChain (s : State) : State :=
   if s.hasPending then
     s.openTriggers (match s.battle with
@@ -2117,7 +2195,11 @@ def State.afterChain (s : State) : State :=
     | .started => if s.attackValid b then s.toDamageCalc b else s.endDamageStep b
     | .damageCalc =>
       let t := (s.damageCalc b).endDamageStep b
-      if t.hasPending then t.openTriggers true else t
+      let lost := s.battleLost b
+      -- 有怪兽被战斗破坏、有能响应的陷阱卡的话打开战斗破坏之后的窗口（诱发了的效果也在这个窗口里先处理）
+      if !lost.isEmpty && !t.gameOver && t.lostReady lost then
+        t.openWindow (.battleDestroyed lost)
+      else if t.hasPending then t.openTriggers true else t
 
 /-- 召唤之际的窗口关上了（连锁结算完，`State.resolveFrom`）：`ids` 里还在场上的怪兽召唤成功，其他的被无效了。
 有召唤成功的话：通常召唤、反转召唤记下「这回合召唤过」（`Player.summonedUp`），规则上的特殊召唤记下特殊召唤
@@ -2268,7 +2350,7 @@ def State.summonedAtk (s : State) (ms : List Monster) (minAtk : Nat) : Bool :=
 
 /-- `who` 现在满足 `tr` 这个时点吗 -/
 def State.triggerOk (s : State) (who : Side) : Trigger → Bool
-  | .free => s.window != some .damageCalc && s.window != some (.trigger true) && !s.summoning
+  | .free => s.window != some .damageCalc && s.window != some (.trigger true) && s.lostNow.isNone && !s.summoning
   | .attack direct =>
     s.window == some .attackDeclared && who == .opp &&
       match s.battle with
@@ -2320,6 +2402,10 @@ def State.triggerOk (s : State) (who : Side) : Trigger → Bool
     | _, l :: _ => w.alt.ok l
     | _, [] => false
   | .main => who == .mine && s.isOpen && s.isMain
+  | .battleDestroyed f grave =>
+    match s.lostNow with
+    | some lost => lost.any fun l => l.side == who && (!grave || l.grave) && f.matches l.card
+    | none => false
 
 /-- `who` 现在能从手卡（`fromHand`）或者魔法与陷阱区发动这种卡吗（不考虑速度、代价和对象） -/
 def State.timingOk (s : State) (who : Side) (fromHand : Bool) : CardKind → Bool
@@ -2401,6 +2487,7 @@ def State.refFor (s : State) (who : Side) : Effect → Option Target → Option 
   | .turnSet, none => some none
   | .twice, none => some none
   | .tally _ t _, none => if !t.need || 0 < s.tally who t then some none else none
+  | .lost _ _, none => some none
   | .destroyMonsters mine opp f _ _, none =>
     if (mine && (s.player who).monsters.any (f.matches who who)) ||
         (opp && (s.player who.other).monsters.any (f.matches who who.other))

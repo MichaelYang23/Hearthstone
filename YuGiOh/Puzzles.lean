@@ -11004,4 +11004,108 @@ theorem puzzle272_rules :
         [.activateSet 0 none]).isSome] = [false, true] := by
   decide
 
+/-! ## 残局 273：英雄标记
+
+自己场上有攻击表示的精灵剑士（攻 1400），盖放着英雄标记（自己场上的怪兽被战斗破坏送去墓地时才能发动：从手卡·卡组
+把 1 只 4 星以下的「元素英雄」怪兽特殊召唤），卡组是元素英雄 羽翼侠（攻 1000）和元素英雄 电光侠（攻 1600）。
+对手场上有攻击表示的精灵剑士，基本分 1600。
+
+精灵剑士和对手的精灵剑士同归于尽，伤害计算之后（战斗破坏之后的窗口）发动英雄标记，从卡组特殊召唤电光侠，
+还没有攻击过，直接攻击 1600。 -/
+
+def puzzle273 (lp : Nat) : State :=
+  State.setup { monsters := [celticGuardian.toMonster], spellTraps := [heroSignal.toSet],
+                deck := [elementalHEROAvian, elementalHEROSparkman] }
+    { lp, monsters := [celticGuardian.toMonster] }
+
+theorem puzzle273_line :
+    (puzzle273 1600).isLethal [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass,
+      .activateSet 0 none, .pass, .pass, .choose (some (.deck 1 false)), .attack 0 none, .pass, .pass, .pass, .pass] =
+      true := by
+  decide
+
+theorem puzzle273_wins : (puzzle273 1600).Wins := by decide +kernel
+
+theorem puzzle273_lp1601 : ¬ (puzzle273 1601).Wins := by decide +kernel
+
+/-- 从卡组选电光侠；没有盖放这样的陷阱卡的话不打开窗口。子机猎手回复原本攻击力：元素英雄 炽热侠场上是 1800，
+被青眼白龙战斗破坏，自己受到 1200 伤害、回复 1600；被破坏的是对方的怪兽的话不能发动 -/
+theorem puzzle273_rules :
+    ((puzzle273 8000).run [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass,
+      .activateSet 0 none, .pass, .pass, .choose (some (.deck 1 false))]).map
+      (fun s => (s.me.monsters.map (·.name), s.me.deck.map Card.name, s.me.grave.map Card.name)) =
+      some (["元素英雄 电光侠"], ["元素英雄 羽翼侠"], ["精灵剑士", "英雄标记"]) ∧
+    ((State.setup { monsters := [celticGuardian.toMonster] } { monsters := [celticGuardian.toMonster] }).run
+      [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass]).map
+      (fun s => (s.window.isNone, s.battle.isNone)) = some (true, true) ∧
+    [((State.setup { monsters := [elementalHEROHeat.toMonster], spellTraps := [optionHunter.toSet] }
+        { monsters := [blueEyesWhiteDragon.toMonster] }).run [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass,
+        .pass, .pass, .activateSet 0 none, .pass, .pass]).map (·.me.lp),
+      ((State.setup { monsters := [blueEyesWhiteDragon.toMonster], spellTraps := [optionHunter.toSet] }
+        { monsters := [celticGuardian.toMonster] }).run [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass,
+        .pass, .pass]).map (fun s => if s.window.isNone then s.me.lp else 0)] = [some 8400, some 8000] := by
+  decide
+
+/-! ## 残局 274：黑翼雷电
+
+自己场上有黑羽-黑枪之布拉斯特（攻 1700）和黑魔术师（攻 2500），盖放着黑翼雷电（自己场上的「黑羽」怪兽被战斗破坏
+送去墓地时才能发动：对方场上的卡每有 1 张，给与对方 400 伤害）。对手场上有攻击表示的青眼白龙（攻 3000）和精灵剑士
+（攻 1400），盖放着雷击，基本分 2300。
+
+先让布拉斯特攻击青眼白龙被破坏，对方场上还有 3 张卡，1200 伤害；然后黑魔术师攻击精灵剑士，1100。
+先攻击精灵剑士的话只剩 2 张，800；黑魔术师（不是「黑羽」）被破坏的话不能发动。 -/
+
+def puzzle274 (lp : Nat) : State :=
+  State.setup { monsters := [blackwingBoraTheSpear.toMonster, darkMagician.toMonster],
+                spellTraps := [blackThunder.toSet] }
+    { lp, monsters := [blueEyesWhiteDragon.toMonster, celticGuardian.toMonster], spellTraps := [raigeki.toSet] }
+
+theorem puzzle274_line :
+    (puzzle274 2300).isLethal [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass,
+      .activateSet 0 none, .pass, .pass, .attack 0 (some 1), .pass, .pass, .pass, .pass] = true := by
+  decide
+
+theorem puzzle274_wins : (puzzle274 2300).Wins := by decide +kernel
+
+theorem puzzle274_lp2301 : ¬ (puzzle274 2301).Wins := by decide +kernel
+
+/-- 结算时数对方场上的卡：先破坏精灵剑士的话只给与 800；黑魔术师被破坏不能发动 -/
+theorem puzzle274_rules :
+    ((puzzle274 8000).run [.toBattle, .pass, .pass, .attack 1 (some 1), .pass, .pass, .pass, .pass,
+      .attack 0 (some 0), .pass, .pass, .pass, .pass, .activateSet 0 none, .pass, .pass]).map
+      (fun s => (s.opp.lp, s.me.lp)) = some (6100, 6700) ∧
+    ((puzzle274 8000).run [.toBattle, .pass, .pass, .attack 1 (some 0), .pass, .pass, .pass, .pass]).map
+      (fun s => (s.window.isNone, s.me.monsters.map (·.name))) = some (true, ["黑羽-黑枪之布拉斯特"]) := by
+  decide
+
+/-! ## 残局 275：对手的英雄标记
+
+自己场上有黑魔术师（攻 2500）和精灵剑士（攻 1400），手卡是雷击。对手场上有攻击表示的元素英雄 羽翼侠（攻 1000），
+盖放着英雄标记，卡组是元素英雄 黏土侠（守 2000），基本分 3900。
+
+战斗破坏羽翼侠的话对手发动英雄标记，守备表示特殊召唤黏土侠挡住另一只。雷击破坏的不是战斗破坏，对手不能发动，
+两只直接攻击，2500 + 1400 = 3900。 -/
+
+def puzzle275 (lp : Nat) : State :=
+  State.setup { monsters := [darkMagician.toMonster, celticGuardian.toMonster], hand := [raigeki] }
+    { lp, monsters := [elementalHEROAvian.toMonster], spellTraps := [heroSignal.toSet],
+      deck := [elementalHEROClayman] }
+
+theorem puzzle275_line :
+    (puzzle275 3900).isLethal [.activate 0 none, .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass,
+      .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by
+  decide
+
+theorem puzzle275_wins : (puzzle275 3900).Wins := by decide +kernel
+
+theorem puzzle275_lp3901 : ¬ (puzzle275 3901).Wins := by decide +kernel
+
+/-- 黑魔术师战斗破坏羽翼侠：回合玩家先（不能发动），然后对手发动英雄标记，守备表示特殊召唤黏土侠 -/
+theorem puzzle275_rules :
+    ((puzzle275 8000).run [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass, .pass,
+      .activateSet 0 none, .pass, .pass, .choose (some (.deck 0 true))]).map
+      (fun s => (s.opp.lp, s.opp.monsters.map (fun m => (m.name, m.pos)), s.opp.grave.map Card.name)) =
+      some (6500, [("元素英雄 黏土侠", .defense)], ["元素英雄 羽翼侠", "英雄标记"]) := by
+  decide
+
 end YuGiOh.Puzzles

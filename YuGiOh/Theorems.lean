@@ -440,6 +440,10 @@ import YuGiOh.TurnBound
   之后别的怪兽不能宣言攻击（`State.attackBlocked_only`）。灰翼龙的起动效果记着自己（`State.ignite_twice_ref`），已经能攻击 2 次、
   不能进入战斗阶段的话不能发动（`State.ignite_twice_none`），结算时还表侧表示的话记下（`State.resolve_twice`）。
   变成里侧表示的话消失（`Monster.turnSet_twice`），效果被无效也不消失（`Monster.negate_twice`）。
+* **自己场上的怪兽被战斗破坏时**（英雄标记、命运标记、子机猎手、黑翼雷电、小道里的牲祭）：只在伤害计算之后的
+  战斗破坏之后的窗口里，被破坏的怪兽里有自己的、满足条件的（`State.triggerOk_battleDestroyed`）；这个窗口里不能
+  发动「没有条件」的卡（`State.triggerOk_free_lost`）。衍生物不算送去了墓地（`Lost.when_token`）。子机猎手回复
+  窗口记着的怪兽的原本攻击力（`State.resolve_lost`、`State.lostValue_none`）。
 -/
 
 namespace YuGiOh
@@ -1290,6 +1294,9 @@ theorem State.resolve_frame (s : State) (who : Side) (e : Effect) (r : Option Re
   | destroyCard f b n =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       (try split) <;> frame_tac
+  | lost st gain =>
+    rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
+      split <;> frame_tac
   | swarm w =>
     have h0 :
         s.Frame ((s.modifyPlayer who.other fun x => x.damage w.burn).modifyPlayer who fun x => x.heal w.heal) := by
@@ -1424,7 +1431,9 @@ theorem State.afterChain_keeps (s : State) : s.Keeps s.afterChain := by
           dsimp only
           split
           · exact h.trans (State.Keeps.of_eq rfl rfl rfl rfl)
-          · exact h
+          · split
+            · exact h.trans (State.Keeps.of_eq rfl rfl rfl rfl)
+            · exact h
 
 /-- 只改了怪兽以外的东西（召唤成功的标记、特殊召唤的记录……）：保持 -/
 theorem State.Keeps.of_monsters {s t : State} (h1 : t.firstTurn = s.firstTurn) (h2 : t.phase = s.phase)
@@ -2605,9 +2614,11 @@ theorem State.afterChain_ctl (s : State) (hch : s.chain = []) (hpr : s.priority 
         · have hf := State.damageCalc_frame s b
           dsimp only
           split
-          · exact ⟨hf.chain.trans hch, rfl, fun h => by simp [State.openTriggers] at h⟩
-          · rename_i hq
-            exact ⟨hf.chain.trans hch, hf.priority.trans hpr, fun _ => by simpa using hq⟩
+          · exact ⟨hf.chain.trans hch, rfl, fun h => by simp [State.openWindow] at h⟩
+          · split
+            · exact ⟨hf.chain.trans hch, rfl, fun h => by simp [State.openTriggers] at h⟩
+            · rename_i hq
+              exact ⟨hf.chain.trans hch, hf.priority.trans hpr, fun _ => by simpa using hq⟩
 
 theorem State.afterChain_resolving (s : State) : s.afterChain.resolving = s.resolving := by
   unfold State.afterChain
@@ -2625,9 +2636,7 @@ theorem State.afterChain_resolving (s : State) : s.afterChain.resolving = s.reso
         · split <;> rfl
         · have hf := State.damageCalc_frame s b
           dsimp only
-          split
-          · exact hf.resolving
-          · exact hf.resolving
+          split <;> (try split) <;> exact hf.resolving
 
 /-- 召唤之际的窗口关上之后：没有连锁，回合玩家有优先权；关上了窗口的话，没有要处理的诱发效果 -/
 theorem State.finishSummon_ctl (s : State) (hch : s.chain = []) (hpr : s.priority = .mine)
@@ -11671,5 +11680,51 @@ theorem State.resolve_negateAttack_tally (s : State) (who : Side) (n : Nat) (t :
 theorem Effect.safe_round82 (ap b : Bool) (n k : Nat) (burn : Bool) (per : Option Tally) (t : Tally) (e : Bool) :
     (Effect.massRemoval ap b n burn).safe = true ∧ (Effect.weaken k ap per).safe = true ∧
       (Effect.negateAttack e (.tally k t)).safe = true := ⟨rfl, rfl, rfl⟩
+
+/-! ### 战斗破坏之后的窗口
+
+伤害计算之后有怪兽被战斗破坏、有一方盖放着能响应的陷阱卡的话打开这个窗口（`State.afterChain`、`State.lostReady`；
+ygopro 的 `EVENT_BATTLE_DESTROYED`）。被破坏的怪兽离场留下的预算够打开它（`State.damageCalc_lost`）。 -/
+
+/-- **自己场上的怪兽被战斗破坏时**（英雄标记、命运标记、子机猎手、黑翼雷电、小道里的牲祭）：只在战斗破坏之后的
+窗口里，这次被战斗破坏的怪兽里有自己的、满足 `f` 的（`grave` 为真时还要送去了墓地：ygopro 的
+`IsLocation(LOCATION_GRAVE)`） -/
+theorem State.triggerOk_battleDestroyed (s : State) (who : Side) (f : CardFilter) (grave : Bool) :
+    s.triggerOk who (.battleDestroyed f grave) = true ↔
+      ∃ lost, s.window = some (.battleDestroyed lost) ∧
+        ∃ l ∈ lost, l.side = who ∧ (grave = true → l.grave = true) ∧ f.matches l.card = true := by
+  have key : ∀ l : Lost, ((!grave || l.grave) = true) ↔ (grave = true → l.grave = true) := by
+    intro l; cases grave <;> cases l.grave <;> simp
+  cases hw : s.window with
+  | none => simp [State.triggerOk, State.lostNow, hw]
+  | some e =>
+    cases e <;> simp only [State.triggerOk, State.lostNow, hw, reduceCtorEq, false_and, exists_false,
+      Bool.false_eq_true, Option.some.injEq, Event.battleDestroyed.injEq, exists_eq_left', List.any_eq_true,
+      Bool.and_eq_true, beq_iff_eq, key, and_assoc]
+
+/-- 战斗破坏之后的窗口里，「没有条件」的时点（速攻魔法、大部分陷阱卡）不满足：伤害步骤里不能发动 -/
+theorem State.triggerOk_free_lost {s : State} {lost : List Lost} (h : s.window = some (.battleDestroyed lost))
+    (who : Side) : s.triggerOk who .free = false := by
+  simp [State.triggerOk, State.lostNow, h]
+
+/-- 衍生物被战斗破坏不算送去了墓地：英雄标记、子机猎手、黑翼雷电不能发动，小道里的牲祭（不看墓地）可以 -/
+theorem Lost.when_token (k : Bool) (side : Side) (m : Monster) (h : m.token = true) :
+    ∀ l ∈ Lost.when k side m, l.grave = false := by
+  intro l hl
+  cases k <;> simp_all [Lost.when, Monster.goesToGrave]
+
+/-- **子机猎手的结算**：回复战斗破坏之后的窗口记着的、自己被战斗破坏送去墓地的怪兽卡上的数值（原本攻击力：
+ygopro 的 `GetBaseAttack`，发动时就定下了，结算时窗口还记着同一只） -/
+theorem State.resolve_lost (s : State) (who : Side) (st : FoeStat) (r : Option Ref) :
+    s.resolve who (.lost st true) r = s.modifyPlayer who (·.heal (s.lostValue who st)) := by
+  rcases r with _ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ <;> rfl
+
+/-- 不在战斗破坏之后的窗口里的话，没有可以看的怪兽，数值是 0 -/
+theorem State.lostValue_none {s : State} (h : s.lostNow = none) (who : Side) (st : FoeStat) :
+    s.lostValue who st = 0 := by
+  simp [State.lostValue, h]
+
+/-- 新的效果结算时不会让局面「变大」 -/
+theorem Effect.safe_round83 (st : FoeStat) (g : Bool) : (Effect.lost st g).safe = true := rfl
 
 end YuGiOh

@@ -18,7 +18,7 @@ import YuGiOh.Basic
 * 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：8 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
 * 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：95 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
 * 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：208 张（通常、速攻、永续、装备、场地、仪式魔法）；
-* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：92 张（通常、反击、永续陷阱）。
+* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：97 张（通常、反击、永续陷阱）。
 
 手坑、诱发效果、起动效果、诱发即时效果、魔法和陷阱要求英文效果文本**整段**符合一个模板（比如「Draw 2 cards.」）。
 每张卡的标识符由英文名转成驼峰式，`name` 字段是中文名。完整的统计见 `data/yugioh/COVERAGE.md`。
@@ -8955,6 +8955,14 @@ When your opponent would Special Summon exactly 1 monster: Negate the Special Su
 def blackHornOfHeaven : Card :=
   { name := "升天之黑角笛", kind := .trap .counter (.summoning { normal := false, flip := false, opp := true, single := true }) (.negateSummon {} .destroy) }
 
+/-- 黑翼雷电（Black Thunder）· 通常陷阱 · 密码 52833089
+
+自己场上存在的名字带有「黑羽」的怪兽被战斗破坏送去墓地时才能发动。对方场上存在的卡每有1张，给与对方基本分400分伤害。
+
+Activate only when a "Blackwing" monster you control is destroyed by battle and sent to the Graveyard. Inflict 400 damage to your opponent for each card your opponent controls. -/
+def blackThunder : Card :=
+  { name := "黑翼雷电", kind := .trap .normal (.battleDestroyed { series := some "Blackwing" } true) (.tally 400 { opp := true, oppSpellTraps := true }) }
+
 /-- 业炎防护罩 -火焰之力-（Blazing Mirror Force）· 通常陷阱 · 密码 75249652
 
 ①：对方怪兽的攻击宣言时才能发动。对方场上的攻击表示怪兽全部破坏，自己受到这个效果破坏的怪兽的原本攻击力合计数值一半的伤害。那之后，给与对方为和自己受到的伤害相同数值的伤害。
@@ -8970,6 +8978,14 @@ def blazingMirrorForce : Card :=
 When your opponent Summons a monster(s) with 1500 or more ATK: Destroy that monster(s) with 1500 or more ATK, and if you do, banish it. -/
 def bottomlessTrapHole : Card :=
   { name := "奈落的落穴", kind := .trap .normal (.summon 1500 true) (.destroySummoned 1500 true), series := ["Trap Hole"] }
+
+/-- 小道里的牲祭（Byroad Sacrifice）· 通常陷阱 · 密码 36935434
+
+自己场上的怪兽被战斗破坏的场合才能发动。从手卡特殊召唤1只「电子食人魔」。
+
+Activate only if a monster on your side of the field is destroyed by battle. Special Summon 1 "Cyber Ogre" from your hand. -/
+def byroadSacrifice : Card :=
+  { name := "小道里的牲祭", kind := .trap .normal (.battleDestroyed {} false) (.summonCard .hand { name := some "电子食人魔" } none), series := ["Relinquished"] }
 
 /-- 活死人的呼声（Call of the Haunted）· 永续陷阱 · 密码 97077563
 
@@ -9034,6 +9050,14 @@ def darkMirrorForce : Card :=
 All monsters on your side of the field are changed to face-up Defense Position. -/
 def desertSunlight : Card :=
   { name := "沙漠之光", kind := .trap .normal .free (.positions true false { atk := true, down := some false }) }
+
+/-- 命运标记（Destiny Signal）· 通常陷阱 · 密码 35464895
+
+自己场上的怪兽被战斗破坏送去墓地时才能发动。从自己的手卡·卡组特殊召唤1只名字带有「命运英雄」的4星以下的怪兽。
+
+When a monster you control is destroyed by battle and sent to the GY: Special Summon 1 Level 4 or lower "Destiny HERO" monster from your hand or Deck. -/
+def destinySignal : Card :=
+  { name := "命运标记", kind := .trap .normal (.battleDestroyed {} true) (.summonCard .handOrDeck { series := some "Destiny HERO", maxLevel := 4 } none) }
 
 /-- 冰晶（Diamond Dust）· 通常陷阱 · 密码 98643358
 
@@ -9148,6 +9172,14 @@ def guardragonCataclysm : Card :=
 Target up to 2 Spells/Traps on the field; destroy them. You cannot conduct your Battle Phase the turn you activate this card. -/
 def heavyStormDuster : Card :=
   { name := "沙尘之大风暴", kind := .trap .normal .free (.destroyCards [{ monsters := false }, { monsters := false }] true), series := ["Cyclone"], oath := { noBattle := true } }
+
+/-- 英雄标记（Hero Signal）· 通常陷阱 · 密码 22020907
+
+①：自己场上的怪兽被战斗破坏送去墓地时才能发动。从手卡·卡组把1只4星以下的「元素英雄」怪兽特殊召唤。
+
+When a monster you control is destroyed by battle and sent to the GY: Special Summon 1 Level 4 or lower "Elemental HERO" monster from your hand or Deck. -/
+def heroSignal : Card :=
+  { name := "英雄标记", kind := .trap .normal (.battleDestroyed {} true) (.summonCard .handOrDeck { series := some "Elemental HERO", maxLevel := 4 } none) }
 
 /-- 英豪礼物（Heroic Gift）· 通常陷阱 · 密码 95920682
 
@@ -9344,6 +9376,14 @@ def noEntry : Card :=
 Target 1 card you control; destroy it. -/
 def oops : Card :=
   { name := "误爆", kind := .trap .normal .free (.destroyCard { side := some .mine }) }
+
+/-- 子机猎手（Option Hunter）· 通常陷阱 · 密码 33248692
+
+自己场上的怪兽被战斗破坏送去墓地时发动。自己回复破坏怪兽的原本攻击力的数值的基本分。
+
+Activate only when a monster you control is destroyed by battle and sent to the Graveyard. Gain Life Points equal to the original ATK of the destroyed monster. -/
+def optionHunter : Card :=
+  { name := "子机猎手", kind := .trap .normal (.battleDestroyed {} true) (.lost (.atk false) true) }
 
 /-- 花粉症（Pollinosis）· 反击陷阱 · 密码 91078716
 
@@ -11125,8 +11165,10 @@ def traps : List Card := [
   ballistaSquad,
   bambooScrap,
   blackHornOfHeaven,
+  blackThunder,
   blazingMirrorForce,
   bottomlessTrapHole,
+  byroadSacrifice,
   callOfTheHaunted,
   cemetaryBomb,
   chaosTrapHole,
@@ -11135,6 +11177,7 @@ def traps : List Card := [
   darkBribe,
   darkMirrorForce,
   desertSunlight,
+  destinySignal,
   diamondDust,
   dimensionalPrison,
   divineWrath,
@@ -11149,6 +11192,7 @@ def traps : List Card := [
   gravityBind,
   guardragonCataclysm,
   heavyStormDuster,
+  heroSignal,
   heroicGift,
   hiddenSoldiers,
   hopeForEscape,
@@ -11173,6 +11217,7 @@ def traps : List Card := [
   negateAttack,
   noEntry,
   oops,
+  optionHunter,
   pollinosis,
   poseidonWave,
   psychicRejuvenation,

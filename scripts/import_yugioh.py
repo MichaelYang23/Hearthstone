@@ -1611,6 +1611,7 @@ TALLY_WHAT = [
     (r"card in their (?:GY|Graveyard)", {"oppGrave": "true"}),
     (r"of their (?:removed from play|banished) cards", {"oppBanished": "true"}),
     (r"Spell and Trap Card on your opponent's side of the field", {"oppSpellTraps": "true"}),
+    (r"card (?:your opponent|they) controls?", {"opp": "true", "oppSpellTraps": "true"}),
 ]
 TALLY_FACE_UP = (rf'face-up (Normal|{ATTR_RE}|{RACE_RE}(?:-Type)?|"[^"]+") [Mm]onster (?:you control|on your side of '
                  r"the field)(, except Tokens)?")
@@ -1642,6 +1643,39 @@ def tally(n: str, what: str, gain: bool = False, need: bool = True) -> str:
 TALLY_DAMAGE = r"Inflict (\d+) (?:points of )?damage to your opponent(?:'s Life Points)? for each (.+)\."
 TALLY_GAIN = r"Gain (\d+) (?:LP|Life Points) for each (.+)\."
 SPELL_TEMPLATES += [(TALLY_DAMAGE, lambda m: tally(m[1], m[2])), (TALLY_GAIN, lambda m: tally(m[1], m[2], gain=True))]
+
+# Traps activated after a monster the activating player controlled was destroyed by battle (`Trigger.battleDestroyed`,
+# ygopro `EVENT_BATTLE_DESTROYED`, in the Damage Step after the damage calculation; see `State.lostReady`). "and sent
+# to the GY" is the scripts' `IsLocation(LOCATION_GRAVE)` (Tokens and Pendulum Monsters do not count); Byroad Sacrifice
+# checks only `IsPreviousControler(tp)`. Hero Signal, Destiny Signal and Byroad Sacrifice need a free Main Monster Zone
+# and a monster to Summon when activated (`Effect.summonCard`, chosen on resolution, in either position: `POS_FACEUP`);
+# Option Hunter gains the destroyed monster's original ATK (`GetBaseAttack`, fixed when activated: `Effect.lost`); Black
+# Thunder counts the cards the opponent controls on resolution and needs one when activated (`LOCATION_ONFIELD`).
+# Black Wing Revenge is left out: its Tokens are Summoned in either position (`POS_FACEUP`, see TOKEN_SPELL).
+BATTLE_LOST = (rf"(?:When|Activate only when) an? ({WHO_RE})monster you control is destroyed by battle and sent to the "
+               r"(?:GY|Graveyard)(?::|\.) (.*)")
+BATTLE_LOST_ANY = r"Activate only if a monster on your side of the field is destroyed by battle\. (.*)"
+BATTLE_LOST_EFFECTS = [
+    (rf"Special Summon 1 {SPELL_LEVEL}{SPELL_WHO} from your hand or Deck\.",
+     lambda m: f".summonCard .handOrDeck {spell_filter(m)} none"),
+    (r'Special Summon 1 "([^"]+)" from your hand\.', lambda m: f".summonCard .hand {name_filter(m[1])} none"),
+    (r"Gain Life Points equal to the original ATK of the destroyed monster\.", lambda m: ".lost (.atk false) true"),
+    (TALLY_DAMAGE, lambda m: tally(m[1], m[2])),
+]
+
+
+def battle_lost(f: str, grave: bool, rest: str) -> tuple[str, str]:
+    """The `Trigger.battleDestroyed` and the `Effect` of a trap matched with BATTLE_LOST or BATTLE_LOST_ANY."""
+    effect = match_template(BATTLE_LOST_EFFECTS, rest)
+    if effect is None:
+        raise Unsupported(rest)
+    return f"(.battleDestroyed {f} {'true' if grave else 'false'})", effect
+
+
+TRAP_TEMPLATES += [
+    (BATTLE_LOST, lambda m: battle_lost(strict_filter(m[1]), True, m[2])),
+    (BATTLE_LOST_ANY, lambda m: battle_lost("{}", False, m[1])),
+]
 
 
 # Effect Monsters whose whole text is one trigger effect (`TrigAbility`). Optional "When ...: You can"
@@ -2627,6 +2661,10 @@ def summoning_zh(t: str) -> str | None:
 
 
 def trigger_zh(t: str) -> str:
+    m = re.fullmatch(r"\(\.battleDestroyed (\{.*\}) (true|false)\)", t)
+    if m:
+        who = "" if m[1] == "{}" else f" `{m[1]}` "
+        return f"自己场上的{who}怪兽被战斗破坏{'送去墓地' if m[2] == 'true' else ''}时"
     m = re.fullmatch(r"\(\.summon (\d+)(?: (true|false))?(?: (true))?\)", t)
     if not m:
         return summoning_zh(t) or TRIGGER_ZH[t]
