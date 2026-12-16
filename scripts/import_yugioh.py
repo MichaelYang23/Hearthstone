@@ -1677,6 +1677,24 @@ TRAP_TEMPLATES += [
     (BATTLE_LOST_ANY, lambda m: battle_lost("{}", False, m[1])),
 ]
 
+# Traps activated during damage calculation (`Event.damageCalc`, ygopro `EVENT_PRE_DAMAGE_CALCULATE`). Nutrient Z
+# (`Trigger.hurt`): `Duel.GetBattleDamage(tp)>=2000` in either player's turn (`State.hurtAtLeast`), then gains the LP
+# before the damage. Defense Draw (`Effect.shieldDraw`): the opponent's turn and `Duel.GetBattleDamage(tp)>0` (as
+# Kuriboh, `State.takesBattleDamage`), `Duel.IsPlayerCanDraw(tp,1)`; it registers EFFECT_AVOID_BATTLE_DAMAGE, then
+# draws. Half Counter (`Pump.attacked`, `Pump.half`): targets the attack target you control while the attacker is on
+# the field, and adds `math.ceil` of half the attacker's `GetBaseAttack()` on resolution until the end of the turn
+# (`State.pumpBy`). Prideful Roar (an LP cost equal to an ATK difference) and Spirit Force (a Warrior Tuner from the GY)
+# are left out.
+TRAP_TEMPLATES += [
+    (r"During damage calculation, when you are about to take (\d+) or more battle damage: Gain (\d+) LP first\.",
+     lambda m: (f"(.hurt {m[1]})", f".gainLP {m[2]}")),
+    (r"During your opponent's turn, at damage calculation: Make the battle damage you take from this battle 0, and "
+     r"if you do, draw (\d+) cards?\.", lambda m: (".damageCalc", f".shieldDraw {m[1]}")),
+    (r"During damage calculation, if a monster you control is being attacked: Target that monster you control; that "
+     r"target gains ATK equal to half the original ATK of the attacking monster, until the end of this turn\.",
+     lambda m: (".damageCalc", ".pump { f := { side := some .mine }, n := 0, attacked := true, half := true }")),
+]
+
 
 # Effect Monsters whose whole text is one trigger effect (`TrigAbility`). Optional "When ...: You can"
 # triggers can miss the timing (`canMiss`, see `Pend.misses` in YuGiOh/Rules.lean): mandatory ones and
@@ -2661,6 +2679,9 @@ def summoning_zh(t: str) -> str | None:
 
 
 def trigger_zh(t: str) -> str:
+    m = re.fullmatch(r"\(\.hurt (\d+)\)", t)
+    if m:
+        return f"自己要受到 {m[1]} 以上的战斗伤害的伤害计算时"
     m = re.fullmatch(r"\(\.battleDestroyed (\{.*\}) (true|false)\)", t)
     if m:
         who = "" if m[1] == "{}" else f" `{m[1]}` "

@@ -18,7 +18,7 @@ import YuGiOh.Basic
 * 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：8 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
 * 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：95 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
 * 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：208 张（通常、速攻、永续、装备、场地、仪式魔法）；
-* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：97 张（通常、反击、永续陷阱）。
+* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：100 张（通常、反击、永续陷阱）。
 
 手坑、诱发效果、起动效果、诱发即时效果、魔法和陷阱要求英文效果文本**整段**符合一个模板（比如「Draw 2 cards.」）。
 每张卡的标识符由英文名转成驼峰式，`name` 字段是中文名。完整的统计见 `data/yugioh/COVERAGE.md`。
@@ -9043,6 +9043,14 @@ When an opponent's monster declares an attack: Banish all Defense Position monst
 def darkMirrorForce : Card :=
   { name := "邪恶防护罩 -暗黑之力-", kind := .trap .normal (.attack false) (.massRemoval false true), series := ["Mirror Trap"] }
 
+/-- 护卫防壁（Defense Draw）· 通常陷阱 · 密码 24268052
+
+对方回合的战斗伤害计算时才能发动。那次战斗发生的对自己的战斗伤害变成0，从自己卡组抽1张卡。
+
+During your opponent's turn, at damage calculation: Make the battle damage you take from this battle 0, and if you do, draw 1 card. -/
+def defenseDraw : Card :=
+  { name := "护卫防壁", kind := .trap .normal .damageCalc (.shieldDraw 1) }
+
 /-- 沙漠之光（Desert Sunlight）· 通常陷阱 · 密码 93747864
 
 自己场上的所有怪兽全部变成表侧守备表示。
@@ -9163,6 +9171,14 @@ def gravityBind : Card :=
 Tribute 1 Dragon monster, then target 2 cards on the field; destroy them. You can only activate 1 "Guardragon Cataclysm" per turn. -/
 def guardragonCataclysm : Card :=
   { name := "崩界的守护龙", kind := .trap .normal .free (.destroyCards [{}, {}]) (cost := .tribute 1 { races := [.dragon], faceDown := true }), series := ["Guardragon"], once := true }
+
+/-- 半反击（Half Counter）· 通常陷阱 · 密码 6799227
+
+自己场上存在的怪兽被攻击的场合，那次伤害计算时才能发动。成为攻击对象的1只自己怪兽的攻击力直到结束阶段时上升攻击怪兽的原本攻击力一半的数值。
+
+During damage calculation, if a monster you control is being attacked: Target that monster you control; that target gains ATK equal to half the original ATK of the attacking monster, until the end of this turn. -/
+def halfCounter : Card :=
+  { name := "半反击", kind := .trap .normal .damageCalc (.pump { f := { side := some .mine }, n := 0, attacked := true, half := true }), series := ["Counter"] }
 
 /-- 沙尘之大风暴（Heavy Storm Duster）· 通常陷阱 · 密码 23924608
 
@@ -9368,6 +9384,14 @@ def negateAttack : Card :=
 Change all Attack Position monsters to Defense Position. -/
 def noEntry : Card :=
   { name := "进入禁止！No Entry！！", kind := .trap .normal .free (.positions true true { atk := true }) }
+
+/-- 体力增强剂 超级Z（Nutrient Z）· 通常陷阱 · 密码 29389368
+
+①：自己要受到2000以上的战斗伤害的场合，那次伤害计算时才能发动。自己回复4000基本分。
+
+During damage calculation, when you are about to take 2000 or more battle damage: Gain 4000 LP first. -/
+def nutrientZ : Card :=
+  { name := "体力增强剂 超级Z", kind := .trap .normal (.hurt 2000) (.gainLP 4000) }
 
 /-- 误爆（Oops!）· 通常陷阱 · 密码 55573346
 
@@ -11176,6 +11200,7 @@ def traps : List Card := [
   dDDynamite,
   darkBribe,
   darkMirrorForce,
+  defenseDraw,
   desertSunlight,
   destinySignal,
   diamondDust,
@@ -11191,6 +11216,7 @@ def traps : List Card := [
   gleipnirTheFettersOfFenrir,
   gravityBind,
   guardragonCataclysm,
+  halfCounter,
   heavyStormDuster,
   heroSignal,
   heroicGift,
@@ -11216,6 +11242,7 @@ def traps : List Card := [
   needlebugNest,
   negateAttack,
   noEntry,
+  nutrientZ,
   oops,
   optionHunter,
   pollinosis,

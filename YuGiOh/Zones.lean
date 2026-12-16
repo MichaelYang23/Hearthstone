@@ -750,6 +750,12 @@ theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option 
     split
     · exact State.ZonesOk.players h rfl rfl
     · zones_tac
+  | shieldDraw n =>
+    simp only [State.resolve]
+    refine State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) ?_
+    split
+    · exact State.ZonesOk.players h rfl rfl
+    · zones_tac
   | zeroAttacker =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       try zones_tac

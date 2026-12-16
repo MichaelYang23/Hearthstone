@@ -1216,6 +1216,21 @@ def State.swarmIn (s : State) (who : Side) (w : Swarm) (ps : List (Nat × Bool))
     with nextId := s.nextId + ms.length } : State).addPending
     (ms.flatMap fun m => if m.faceUp then m.fires who .specialSummon else [])
 
+/-- 攻击怪兽（`who` 的对方的怪兽）的原本攻击力的一半，小数进位（半反击；ygopro：
+`math.ceil(Duel.GetAttacker():GetBaseAttack()/2)`）。没有进行中的战斗、攻击怪兽已经不在场上的话是 0 -/
+def State.halfAttack (s : State) (who : Side) : Nat :=
+  match s.battle with
+  | some b =>
+    match (s.player who.other).monster? b.attacker with
+    | some m => (m.spec.atk + 1) / 2
+    | none => 0
+  | none => 0
+
+/-- 攻击力·守备力变化的数值（`Effect.pump`，结算时算）：`n`，`half` 为真时再加上攻击怪兽的原本攻击力的一半
+（`State.halfAttack`）。半反击 -/
+def State.pumpBy (s : State) (who : Side) (p : Pump) : Nat :=
+  p.n + if p.half then s.halfAttack who else 0
+
 /-- `who` 一方的效果结算。`r` 是发动时记住的对象；对象已经不在了的话，对它的处理不进行。
 （「无效发动」在 `State.resolveLink` 里处理。） -/
 def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State :=
@@ -1245,14 +1260,16 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
     -- 结算时对象还要表侧表示；种族这些条件不再确认（和 ygopro 的脚本一样，只看 `IsRelateToEffect`、`IsFaceup`）
     -- 禁忌的圣杯：效果也无效（`Pump.negate`）；奇异三叶草：这回合可以攻击 2 次（`Pump.twice`）。
     -- 奇异三叶草的脚本只看 `IsRelateToEffect`：对象变成里侧表示（还在场上）也可以攻击 2 次
+    -- 半反击（`Pump.half`）：上升的数值在结算时算（`State.pumpBy`）
+    let k := s.pumpBy who p
     let f := fun (m : Monster) =>
       if m.faceUp then
         Monster.negateIf p.negate <|
           if p.up then
-            { m with atkBonus := m.atkBonus + p.n, defBonus := m.defBonus + (if p.dfn then p.n else 0),
+            { m with atkBonus := m.atkBonus + k, defBonus := m.defBonus + (if p.dfn then k else 0),
                      twice := m.twice || p.twice }
           else
-            { m with atkLoss := m.atkLoss + p.n, defLoss := m.defLoss + (if p.dfn then p.n else 0),
+            { m with atkLoss := m.atkLoss + k, defLoss := m.defLoss + (if p.dfn then k else 0),
                      twice := m.twice || p.twice }
       else if p.twice then { m with twice := true } else m
     -- 奇异三叶草「其他怪兽不能攻击宣言」（`Pump.solo`）：ygopro 在发动时登记誓约（发动被无效的话去掉），
@@ -1357,6 +1374,11 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
     match s.battle with
     | some b => { s with battle := some { b with noDamage := true } }
     | none => s
+  | .shieldDraw n, _ =>
+    -- 护卫防壁：ygopro 先登记「不受战斗伤害」再抽卡
+    (match s.battle with
+     | some b => { s with battle := some { b with noDamage := true } }
+     | none => s).modifyPlayer who (·.draw n)
   | .destroyMonster _, some (.monster id) =>
     (s.removeMonsters .mine (·.id == id)).removeMonsters .opp (·.id == id)
   | .destroyCard f b n, some (.monster id) =>
@@ -2104,6 +2126,15 @@ def State.takesBattleDamage (s : State) (who : Side) : Bool :=
   | some b => decide (((s.damageCalc b).player who).lp < (s.player who).lp)
   | none => false
 
+/-- 这次伤害计算 `who` 要受到 `n` 以上的战斗伤害吗（`Trigger.hurt`；ygopro：`Duel.GetBattleDamage(tp)>=n`）：
+先给 `who` 加上 `n` 基本分再算，基本分不够扣也看得出伤害够不够 `n`。体力增强剂 超级Z -/
+def State.hurtAtLeast (s : State) (who : Side) (n : Nat) : Bool :=
+  match s.battle with
+  | some b =>
+    let t := s.modifyPlayer who fun p => { p with lp := p.lp + n }
+    decide (n ≤ (t.player who).lp - ((t.damageCalc b).player who).lp)
+  | none => false
+
 /-! ## 响应窗口 -/
 
 /-- 打开一个响应窗口，回合玩家先得到优先权 -/
@@ -2406,6 +2437,7 @@ def State.triggerOk (s : State) (who : Side) : Trigger → Bool
     match s.lostNow with
     | some lost => lost.any fun l => l.side == who && (!grave || l.grave) && f.matches l.card
     | none => false
+  | .hurt n => s.window == some .damageCalc && s.hurtAtLeast who n
 
 /-- `who` 现在能从手卡（`fromHand`）或者魔法与陷阱区发动这种卡吗（不考虑速度、代价和对象） -/
 def State.timingOk (s : State) (who : Side) (fromHand : Bool) : CardKind → Bool
@@ -2496,6 +2528,8 @@ def State.refFor (s : State) (who : Side) : Effect → Option Target → Option 
     match (s.player side).monsters[i]? with
     | some m =>
       if m.faceUp && p.f.matches who side m && (!p.attacking || s.battle.any (·.attacker == m.id)) &&
+          (!p.attacked || (side == who && s.battle.any fun b =>
+            b.target == some m.id && ((s.player who.other).monster? b.attacker).isSome)) &&
           (!p.twice || (s.canEnterBP && decide (s.maxAttacks m < 2))) then
         some (some (.monster m.id))
       else none
@@ -2554,6 +2588,8 @@ def State.refFor (s : State) (who : Side) : Effect → Option Target → Option 
   | .noAttacks, none => some none
   | .waboku, none => some none
   | .noBattleDamage, none => if s.takesBattleDamage who then some none else none
+  | .shieldDraw n, none =>
+    if s.takesBattleDamage who && decide (n ≤ (s.player who).deck.length) then some none else none
   | .negateActivation bribe, none =>
     match s.chain with
     | l :: _ =>

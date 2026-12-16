@@ -1654,14 +1654,14 @@ theorem State.core_missTiming {s : State} {k : Nat} (h : s.core ≤ k) : s.missT
   Nat.le_trans (State.missTiming_core s) h
 
 /-- 攻击力、守备力上升或下降，效果无效（禁忌的圣杯）：潜力不变多 -/
-theorem State.pump_pot_le (p : Pump) (m : Monster) :
+theorem State.pump_pot_le (p : Pump) (k : Nat) (m : Monster) :
     (if m.faceUp then
       Monster.negateIf p.negate <|
         if p.up then
-          { m with atkBonus := m.atkBonus + p.n, defBonus := m.defBonus + (if p.dfn then p.n else 0),
+          { m with atkBonus := m.atkBonus + k, defBonus := m.defBonus + (if p.dfn then k else 0),
                    twice := m.twice || p.twice }
         else
-          { m with atkLoss := m.atkLoss + p.n, defLoss := m.defLoss + (if p.dfn then p.n else 0),
+          { m with atkLoss := m.atkLoss + k, defLoss := m.defLoss + (if p.dfn then k else 0),
                    twice := m.twice || p.twice }
     else if p.twice then { m with twice := true } else m).pot ≤ m.pot := by
   split
@@ -1688,7 +1688,7 @@ macro_rules
       | with_reducible refine State.core_detach ?_
       | with_reducible refine State.core_updateMonster (fun m => by
           with_unfolding_all first | rfl | (split <;> (try split) <;> rfl) | (dsimp only; split <;> (try split) <;> rfl)) ?_
-      | with_reducible refine State.core_updateMonster_le (fun m => State.pump_pot_le _ m) ?_
+      | with_reducible refine State.core_updateMonster_le (fun m => State.pump_pot_le _ _ m) ?_
       | with_reducible refine State.core_updateMonsters (fun m => by with_unfolding_all rfl) ?_
       | with_reducible refine State.core_hurt ?_
       | with_reducible refine State.core_missTiming ?_
@@ -2406,6 +2406,14 @@ theorem State.resolveSafe_core (s : State) (who : Side) (e : Effect) (r : Option
     · core_le
   | noBattleDamage =>
     simp only [State.resolve]
+    split
+    · rename_i b hb
+      simp only [State.core, State.battleBudget, hb]
+      omega
+    · core_le
+  | shieldDraw n =>
+    simp only [State.resolve]
+    refine State.core_modifyPlayer (fun p => Player.draw_weight p _) ?_
     split
     · rename_i b hb
       simp only [State.core, State.battleBudget, hb]

@@ -11108,4 +11108,124 @@ theorem puzzle275_rules :
       some (6500, [("元素英雄 黏土侠", .defense)], ["元素英雄 羽翼侠", "英雄标记"]) := by
   decide
 
+/-! ## 残局 276：体力增强剂 超级Z
+
+自己场上有黑魔术师（攻 2500）、精灵剑士（攻 1400）和元素英雄 电光侠（攻 1600）。对手场上有攻击表示的精灵剑士，
+盖放着体力增强剂 超级Z（自己要受到 2000 以上的战斗伤害的伤害计算时才能发动：自己回复 4000 基本分），基本分 4100。
+
+黑魔术师直接攻击的话对手先回复 4000。让黑魔术师攻击对手的精灵剑士（1100），另外两只直接攻击（1400 + 1600），
+每次的伤害都不到 2000，一共 4100。 -/
+
+def puzzle276 (lp : Nat) : State :=
+  State.setup { monsters := [darkMagician.toMonster, celticGuardian.toMonster, elementalHEROSparkman.toMonster] }
+    { lp, monsters := [celticGuardian.toMonster], spellTraps := [nutrientZ.toSet] }
+
+theorem puzzle276_line :
+    (puzzle276 4100).isLethal [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass,
+      .attack 1 none, .pass, .pass, .pass, .pass, .attack 2 none, .pass, .pass, .pass, .pass] = true := by
+  decide
+
+theorem puzzle276_wins : (puzzle276 4100).Wins := by decide +kernel
+
+theorem puzzle276_lp4101 : ¬ (puzzle276 4101).Wins := by decide +kernel
+
+/-- 黑魔术师直接攻击：对手先回复 4000，8000 + 4000 − 2500 = 9500；1400 的直接攻击不能发动。哪一方的回合都可以：
+自己的羽翼侠（攻 1000）攻击青眼白龙要受到 2000 伤害，自己发动，8000 + 4000 − 2000 = 10000；
+基本分只有 1000 也能发动（先回复，1000 + 4000 − 2000 = 3000） -/
+theorem puzzle276_rules :
+    ((State.setup { monsters := [darkMagician.toMonster] } { spellTraps := [nutrientZ.toSet] }).run
+      [.toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .activateSet 0 none, .pass, .pass]).map
+      (fun s => (s.opp.lp, s.opp.grave.map Card.name)) = some (9500, ["体力增强剂 超级Z"]) ∧
+    ((State.setup { monsters := [celticGuardian.toMonster] } { spellTraps := [nutrientZ.toSet] }).run
+      [.toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass]).map
+      (fun s => (s.step (.activateSet 0 none)).isSome) = some false ∧
+    [((State.setup { lp := 1000, monsters := [elementalHEROAvian.toMonster], spellTraps := [nutrientZ.toSet] }
+        { monsters := [blueEyesWhiteDragon.toMonster] }).run
+        [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .activateSet 0 none, .pass, .pass]).map (·.me.lp),
+      ((State.setup { monsters := [elementalHEROAvian.toMonster], spellTraps := [nutrientZ.toSet] }
+        { monsters := [blueEyesWhiteDragon.toMonster] }).run
+        [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .activateSet 0 none, .pass, .pass]).map (·.me.lp)] =
+      [some 3000, some 10000] := by
+  decide
+
+/-! ## 残局 277：护卫防壁
+
+自己场上有青眼白龙（攻 3000）和黑魔术师（攻 2500），盖放着强欲的赠物（对方从卡组抽 2 张卡）。对手场上没有怪兽，
+盖放着护卫防壁（对方回合的战斗伤害计算时才能发动：那次战斗自己受到的战斗伤害变成 0，从卡组抽 1 张），
+卡组是精灵剑士和元素英雄 黏土侠，基本分 5500。
+
+直接攻击的话对手用护卫防壁挡住青眼白龙的 3000。先发动强欲的赠物让对手把卡组抽光，护卫防壁不能抽卡也就不能发动，
+3000 + 2500 = 5500。 -/
+
+def puzzle277 (lp : Nat) : State :=
+  State.setup { monsters := [blueEyesWhiteDragon.toMonster, darkMagician.toMonster],
+                spellTraps := [theGiftOfGreed.toSet] }
+    { lp, spellTraps := [defenseDraw.toSet], deck := [celticGuardian, elementalHEROClayman] }
+
+theorem puzzle277_line :
+    (puzzle277 5500).isLethal [.activateSet 0 none, .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass,
+      .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by
+  decide
+
+theorem puzzle277_wins : (puzzle277 5500).Wins := by decide +kernel
+
+theorem puzzle277_lp5501 : ¬ (puzzle277 5501).Wins := by decide +kernel
+
+/-- 对手发动护卫防壁：不受伤害，抽 1 张；卡组抽光了的话不能发动；自己的回合自己不能发动；攻击守备表示的怪兽、
+对手不受伤害的话也不能发动 -/
+theorem puzzle277_rules :
+    ((puzzle277 8000).run [.toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .activateSet 0 none, .pass,
+      .pass]).map (fun s => (s.opp.lp, s.opp.hand.map Card.name, s.opp.deck.map Card.name, s.opp.grave.map Card.name)) =
+      some (8000, ["精灵剑士"], ["元素英雄 黏土侠"], ["护卫防壁"]) ∧
+    ((puzzle277 8000).run [.activateSet 0 none, .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass,
+      .pass]).map (fun s => ((s.step (.activateSet 0 none)).isSome, s.opp.hand.length)) = some (false, 2) ∧
+    ((State.setup
+        { monsters := [elementalHEROAvian.toMonster], spellTraps := [defenseDraw.toSet], deck := [celticGuardian] }
+        { monsters := [blueEyesWhiteDragon.toMonster] }).run
+      [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass]).map
+      (fun s => (s.step (.activateSet 0 none)).isSome) = some false ∧
+    ((State.setup { monsters := [darkMagician.toMonster] }
+        { monsters := [elementalHEROClayman.toMonster .defense], spellTraps := [defenseDraw.toSet],
+          deck := [celticGuardian] }).run
+      [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass]).map
+      (fun s => (s.step (.activateSet 0 none)).isSome) = some false := by
+  decide
+
+/-! ## 残局 278：半反击
+
+自己场上有青眼白龙（攻 3000）和黑魔术师（攻 2500）。对手场上有攻击表示的精灵剑士（攻 1400），盖放着半反击
+（自己场上的怪兽被攻击的伤害计算时，以那只怪兽为对象才能发动：攻击力直到回合结束时上升攻击怪兽的原本攻击力一半的
+数值），基本分 2600。
+
+黑魔术师攻击的话精灵剑士变成 1400 + 1250 = 2650，黑魔术师反而被破坏。青眼白龙攻击的话只到 1400 + 1500 = 2900，
+精灵剑士被破坏（100），黑魔术师直接攻击 2500。 -/
+
+def puzzle278 (lp : Nat) : State :=
+  State.setup { monsters := [blueEyesWhiteDragon.toMonster, darkMagician.toMonster] }
+    { lp, monsters := [celticGuardian.toMonster], spellTraps := [halfCounter.toSet] }
+
+theorem puzzle278_line :
+    (puzzle278 2600).isLethal [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass,
+      .activateSet 0 (some (.monster .opp 0)), .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by
+  decide
+
+theorem puzzle278_wins : (puzzle278 2600).Wins := by decide +kernel
+
+theorem puzzle278_lp2601 : ¬ (puzzle278 2601).Wins := by decide +kernel
+
+/-- 黑魔术师攻击：精灵剑士变成 2650，黑魔术师被破坏，自己受到 150，精灵剑士的攻击力到回合结束都是 2650。
+只能以被攻击的那只为对象（攻击的是电光侠的话不能以精灵剑士、自己的怪兽为对象） -/
+theorem puzzle278_rules :
+    ((puzzle278 8000).run [.toBattle, .pass, .pass, .attack 1 (some 0), .pass, .pass, .pass,
+      .activateSet 0 (some (.monster .opp 0)), .pass, .pass]).map
+      (fun s => (s.me.lp, s.me.monsters.map (·.name), s.opp.monsters.map fun m => (m.name, s.atkOf .opp m))) =
+      some (7850, ["青眼白龙"], [("精灵剑士", 2650)]) ∧
+    ((State.setup { monsters := [darkMagician.toMonster] }
+        { monsters := [celticGuardian.toMonster, elementalHEROSparkman.toMonster],
+          spellTraps := [halfCounter.toSet] }).run
+      [.toBattle, .pass, .pass, .attack 0 (some 1), .pass, .pass, .pass]).map
+      (fun s => [0, 1].map (fun i => (s.step (.activateSet 0 (some (.monster .opp i)))).isSome) ++
+        [(s.step (.activateSet 0 (some (.monster .mine 0)))).isSome]) = some [false, true, false] := by
+  decide
+
 end YuGiOh.Puzzles

@@ -444,6 +444,13 @@ import YuGiOh.TurnBound
   战斗破坏之后的窗口里，被破坏的怪兽里有自己的、满足条件的（`State.triggerOk_battleDestroyed`）；这个窗口里不能
   发动「没有条件」的卡（`State.triggerOk_free_lost`）。衍生物不算送去了墓地（`Lost.when_token`）。子机猎手回复
   窗口记着的怪兽的原本攻击力（`State.resolve_lost`、`State.lostValue_none`）。
+* **伤害计算时的陷阱**（护卫防壁、体力增强剂 超级Z、半反击）：体力增强剂 超级Z 只在伤害计算时的窗口里、自己要受到
+  `n` 以上的战斗伤害时（`State.triggerOk_hurt`，没有进行中的战斗的话不行：`State.hurtAtLeast_noBattle`；
+  先加上 `n` 基本分再算，基本分不够扣也一样：`State.hurtAtLeast_of`）。护卫防壁和栗子球一样，自己要受到这次战斗的
+  伤害时才能发动（`State.refFor_shieldDraw`），卡组不够抽也不行（`State.refFor_shieldDraw_deck`），结算时这次战斗
+  不受伤害、之后抽卡（`State.resolve_shieldDraw`）。半反击只能以被攻击的自己的怪兽为对象
+  （`State.refFor_pump_attacked_side`、`State.refFor_pump_attacked`），上升的数值是攻击怪兽的原本攻击力的一半、
+  小数进位（`State.pumpBy_half`；没有 `half` 的话就是 `n`：`State.pumpBy_of`）。
 -/
 
 namespace YuGiOh
@@ -1196,6 +1203,12 @@ theorem State.resolve_frame (s : State) (who : Side) (e : Effect) (r : Option Re
     · frame_tac
   | noBattleDamage =>
     simp only [State.resolve]
+    split
+    · exact State.Frame.setBattle (State.Frame.refl _)
+    · frame_tac
+  | shieldDraw n =>
+    simp only [State.resolve]
+    frame_tac
     split
     · exact State.Frame.setBattle (State.Frame.refl _)
     · frame_tac
@@ -6357,11 +6370,11 @@ theorem State.resolve_pump_faceDown (s : State) (who : Side) (p : Pump) (id : Na
       (if m.faceUp then
         Monster.negateIf p.negate <|
           if p.up then
-            { m with atkBonus := m.atkBonus + p.n, defBonus := m.defBonus + (if p.dfn then p.n else 0),
-                     twice := m.twice || p.twice }
+            { m with atkBonus := m.atkBonus + s.pumpBy who p,
+                     defBonus := m.defBonus + (if p.dfn then s.pumpBy who p else 0), twice := m.twice || p.twice }
           else
-            { m with atkLoss := m.atkLoss + p.n, defLoss := m.defLoss + (if p.dfn then p.n else 0),
-                     twice := m.twice || p.twice }
+            { m with atkLoss := m.atkLoss + s.pumpBy who p,
+                     defLoss := m.defLoss + (if p.dfn then s.pumpBy who p else 0), twice := m.twice || p.twice }
       else if p.twice then { m with twice := true } else m) = m := by
     intro m hm; simp [hm, ht]
   have h1 := map_update_faceDown s.me.monsters id _ (fun m hm => h m (List.mem_append_left _ hm)) hg
@@ -11288,10 +11301,18 @@ theorem State.stLock_trap (s : State) (who : Side) (fromHand : Bool) (k : CardKi
     (h : s.stLock who = true) : s.timingOk who fromHand k = false := by
   cases k <;> simp_all [CardKind.isTrap, State.timingOk]
 
-/-- 怪兽的效果（手坑）不受限制：`State.lastAttacker` 是什么都一样 -/
+/-- 怪兽的效果（手坑）不受限制：`State.lastAttacker` 是什么都一样（时点要看这次伤害计算的伤害（`Trigger.hurt`）的
+手坑没有；那要算一遍伤害计算，这里不展开） -/
 theorem State.timingOk_monster_lastAttacker (s : State) (who : Side) (fromHand : Bool) (spec : MonsterSpec)
-    (x : Option Nat) : { s with lastAttacker := x }.timingOk who fromHand (.monster spec) =
-      s.timingOk who fromHand (.monster spec) := rfl
+    (x : Option Nat) (h : ∀ n e, spec.handTrap ≠ some (.hurt n, e)) :
+    { s with lastAttacker := x }.timingOk who fromHand (.monster spec) =
+      s.timingOk who fromHand (.monster spec) := by
+  simp only [State.timingOk]
+  cases hs : spec.handTrap with
+  | none => rfl
+  | some p =>
+    obtain ⟨tr, e⟩ := p
+    cases tr <;> first | rfl | exact absurd hs (h _ _)
 
 /-- 战斗阶段以外（还没有宣言过攻击、战斗阶段结束了）没有这个限制 -/
 theorem State.stLock_none (s : State) (who : Side) (h : s.lastAttacker = none) : s.stLock who = false := by
@@ -11726,5 +11747,79 @@ theorem State.lostValue_none {s : State} (h : s.lostNow = none) (who : Side) (st
 
 /-- 新的效果结算时不会让局面「变大」 -/
 theorem Effect.safe_round83 (st : FoeStat) (g : Bool) : (Effect.lost st g).safe = true := rfl
+
+/-! ### 伤害计算时的陷阱（护卫防壁、体力增强剂 超级Z、半反击）
+
+都在伤害计算时的窗口（`Event.damageCalc`；ygopro 的 `EVENT_PRE_DAMAGE_CALCULATE`）里发动。 -/
+
+/-- **体力增强剂 超级Z「受到 2000 以上的战斗伤害的伤害计算时」**：只在伤害计算时的窗口里，自己要受到 `n` 以上的
+战斗伤害（哪一方的回合都可以） -/
+theorem State.triggerOk_hurt (s : State) (who : Side) (n : Nat) :
+    s.triggerOk who (.hurt n) = true ↔ s.window = some .damageCalc ∧ s.hurtAtLeast who n = true := by
+  simp [State.triggerOk]
+
+/-- 没有进行中的战斗的话不能发动 -/
+theorem State.hurtAtLeast_noBattle {s : State} (h : s.battle = none) (who : Side) (n : Nat) :
+    s.hurtAtLeast who n = false := by
+  simp [State.hurtAtLeast, h]
+
+/-- 伤害够不够 `n`：先给自己加上 `n` 基本分再算这次伤害计算，基本分少了多少（基本分不够扣的话，
+直接算出来的只是剩下的基本分） -/
+theorem State.hurtAtLeast_of {s : State} {b : Attack} (h : s.battle = some b) (who : Side) (n : Nat) :
+    s.hurtAtLeast who n = true ↔
+      n ≤ (s.player who).lp + n -
+        (((s.modifyPlayer who fun p => { p with lp := p.lp + n }).damageCalc b).player who).lp := by
+  simp [State.hurtAtLeast, h, State.player_modifyPlayer]
+
+/-- **护卫防壁**：和栗子球一样（`State.refFor_noBattleDamage`），自己不会受到这次战斗的伤害的话不能发动 -/
+theorem State.refFor_shieldDraw {s : State} {who : Side} (h : s.takesBattleDamage who = false) (n : Nat)
+    (t : Option Target) : s.refFor who (.shieldDraw n) t = none := by
+  cases t <;> simp [State.refFor, h]
+
+/-- 卡组不够抽的话不能发动（ygopro：`Duel.IsPlayerCanDraw(tp,1)`） -/
+theorem State.refFor_shieldDraw_deck {s : State} {who : Side} {n : Nat} (h : (s.player who).deck.length < n)
+    (t : Option Target) : s.refFor who (.shieldDraw n) t = none := by
+  have : ¬ n ≤ (s.player who).deck.length := by omega
+  cases t <;> simp [State.refFor, this]
+
+/-- **护卫防壁的结算**：这次战斗被攻击的一方不受战斗伤害（`Attack.noDamage`，`State.damageCalc_no_damage`），
+之后自己抽 `n` 张 -/
+theorem State.resolve_shieldDraw (s : State) (who : Side) (n : Nat) {b : Attack} (hb : s.battle = some b)
+    (r : Option Ref) :
+    s.resolve who (.shieldDraw n) r =
+      ({ s with battle := some { b with noDamage := true } } : State).modifyPlayer who (·.draw n) := by
+  rcases r with _ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ <;> simp only [State.resolve, hb]
+
+/-- **半反击「以被攻击的自己的怪兽为对象」**：对方的怪兽不能作为对象 -/
+theorem State.refFor_pump_attacked_side (s : State) (who side : Side) (p : Pump) (i : Nat)
+    (ha : p.attacked = true) (hs : side ≠ who) : s.refFor who (.pump p) (some (.monster side i)) = none := by
+  simp only [State.refFor]
+  split
+  · simp [ha, hs]
+  · rfl
+
+/-- 不是这次被攻击的怪兽（包括没有进行中的战斗、直接攻击）不能作为对象 -/
+theorem State.refFor_pump_attacked (s : State) (who side : Side) (p : Pump) (i : Nat) (m : Monster)
+    (hm : (s.player side).monsters[i]? = some m) (ha : p.attacked = true)
+    (h : ∀ b, s.battle = some b → b.target ≠ some m.id) :
+    s.refFor who (.pump p) (some (.monster side i)) = none := by
+  simp only [State.refFor, hm]
+  cases hb : s.battle with
+  | none => simp [ha]
+  | some b => simp [ha, h b hb]
+
+/-- **半反击的结算**：上升的数值是 `n` 加上攻击怪兽的原本攻击力的一半（小数进位：ygopro 的 `math.ceil(atk/2)`） -/
+theorem State.pumpBy_half (s : State) (who : Side) (p : Pump) {b : Attack} {a : Monster} (hb : s.battle = some b)
+    (ha : (s.player who.other).monster? b.attacker = some a) (hh : p.half = true) :
+    s.pumpBy who p = p.n + (a.spec.atk + 1) / 2 := by
+  simp [State.pumpBy, State.halfAttack, hb, ha, hh]
+
+/-- 其他的攻击力·守备力变化：数值就是 `n` -/
+theorem State.pumpBy_of (s : State) (who : Side) (p : Pump) (h : p.half = false) : s.pumpBy who p = p.n := by
+  simp [State.pumpBy, h]
+
+/-- 新的效果结算时不会让局面「变大」 -/
+theorem Effect.safe_round84 (n : Nat) (p : Pump) :
+    (Effect.shieldDraw n).safe = true ∧ (Effect.pump p).safe = true := ⟨rfl, rfl⟩
 
 end YuGiOh

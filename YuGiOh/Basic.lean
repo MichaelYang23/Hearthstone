@@ -536,8 +536,11 @@ inductive Trigger where
   （速度 1，`MonsterSpec.handTrap`）。守墓的司令官、电虫、傀儡植物 -/
   | main
   /-- 自己场上的满足 `f` 的怪兽被战斗破坏时（`grave` 为真时还要送去了墓地：衍生物、灵摆怪兽不算），
-  伤害步骤里战斗破坏之后的窗口（`Event.battleDestroyed`）。英雄标记、子机猎手、黑翼复仇、小道里的牲祭 -/
+  伤害步骤里战斗破坏之后的窗口（`Event.battleDestroyed`）。英雄标记、子机猎手、黑翼雷电、小道里的牲祭 -/
   | battleDestroyed (f : CardFilter) (grave : Bool)
+  /-- 伤害计算时（`Event.damageCalc`），自己要受到 `n` 以上的战斗伤害（哪一方的回合都可以；`State.hurtAtLeast`）。
+  体力增强剂 超级Z（ygopro：`Duel.GetBattleDamage(tp)>=2000`） -/
+  | hurt (n : Nat)
   deriving Repr, DecidableEq
 
 /-- 战斗破坏的怪兽的哪个数值（`TrigEffect.foe`、`Effect.lost`）：原本攻击力（`half` 为真时一半，小数舍去）、原本守备力、
@@ -636,6 +639,11 @@ structure Pump where
   twice : Bool := false
   /-- 「这张卡发动的回合，自己场上存在的其他怪兽不能攻击宣言」：结算时记下对象（`Player.attackOnly`）。奇异三叶草 -/
   solo : Bool := false
+  /-- 只能以被攻击的自己的怪兽为对象（攻击怪兽要在场上；ygopro：`Duel.GetAttackTarget()`、
+  `Duel.GetAttacker():IsOnField()`）。半反击 -/
+  attacked : Bool := false
+  /-- 结算时再加上攻击怪兽的原本攻击力的一半（小数进位，ygopro：`math.ceil(atk/2)`；`State.pumpBy`）。半反击 -/
+  half : Bool := false
   deriving Repr, DecidableEq
 
 /-- 召唤被无效的怪兽怎么处理（`Effect.negateSummon`） -/
@@ -784,6 +792,9 @@ inductive Effect where
   | waboku
   /-- 这次战斗自己不受战斗伤害。栗子球：自己要受到这次战斗的伤害时才能发动（`State.takesBattleDamage`） -/
   | noBattleDamage
+  /-- 这次战斗自己不受战斗伤害，之后自己抽 `n` 张。自己要受到这次战斗的伤害、卡组有 `n` 张以上时才能发动
+  （ygopro：`Duel.GetBattleDamage(tp)>0`、`Duel.IsPlayerCanDraw(tp,1)`）。护卫防壁 -/
+  | shieldDraw (n : Nat)
   /-- 连锁上前一环的发动无效并破坏（`bribe` 为真时，发动它的一方抽 1 张，所以它的卡组要有卡才能发动）：魔法陷阱卡的话破坏那张卡，
   怪兽的效果的话破坏那只怪兽（还表侧表示在场上的话）。盗贼的七道具、魔宫的贿赂、死灵骑士、无偿交换 -/
   | negateActivation (bribe : Bool)
