@@ -427,6 +427,10 @@ def State.bounceSpellTrap (s : State) (side : Side) (c : SetCard) : State :=
 def State.updateMonster (s : State) (side : Side) (id : Nat) (f : Monster → Monster) : State :=
   s.modifyPlayer side fun p => { p with monsters := p.monsters.map fun m => if m.id == id then f m else m }
 
+/-- `side` 一方满足 `pred` 的怪兽全部按 `f` 改变（`updateMonster` 的多只版本；分断之壁，`Effect.weaken`） -/
+def State.updateMonsters (s : State) (side : Side) (pred : Monster → Bool) (f : Monster → Monster) : State :=
+  s.modifyPlayer side fun p => { p with monsters := p.monsters.map fun m => if pred m then f m else m }
+
 /-- 战斗阶段结束（进入主要阶段 2）：这回合攻击、进入过伤害步骤的（`Monster.battled`），有「这张卡攻击的场合，
 战斗阶段结束时变成守备表示」（`MonsterSpec.defAtBattleEnd`）的表侧攻击表示的怪兽变成表侧守备表示；
 最后宣言攻击的怪兽（`State.lastAttacker`）清空 -/
@@ -1276,8 +1280,16 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
     if opp then s.removeSpellTraps foe (fun _ => true) else s
   | .removeSpellTrap banish, some (.spellTrap id) =>
     (s.removeSpellTraps .mine (·.id == id) banish).removeSpellTraps .opp (·.id == id) banish
-  | .massRemoval attackPos banish, _ =>
-    s.removeMonsters foe (fun m => (m.pos == .attack) == attackPos) banish
+  | .massRemoval attackPos banish _ burn, _ =>
+    let hit := fun (m : Monster) => (m.pos == .attack) == attackPos
+    -- 业炎防护罩 -火焰之力-：破坏的怪兽的原本攻击力合计的一半。0 的话 ygopro 的 `Duel.Damage` 什么都不做
+    -- （不是「破坏，然后给与伤害」），不为 0 的话破坏不是最后发生的事
+    let dam := (((s.player foe).monsters.filter hit).map (·.spec.atk)).sum / 2
+    let s := s.removeMonsters foe hit banish
+    if burn && dam != 0 then
+      let s := s.missTiming.modifyPlayer who (·.damage dam)
+      if (s.player who).lp != 0 then s.modifyPlayer foe (·.damage dam) else s
+    else s
   | .removeAttacker banish burn, some (.monster id) =>
     match (s.player foe).monster? id with
     | some _ =>
@@ -1295,6 +1307,7 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
         | .none => s
         | .damage => s.modifyPlayer foe (·.damage atk)
         | .heal => s.modifyPlayer who (·.heal atk)
+        | .tally n t => s.modifyPlayer foe (·.damage (n * s.tally who t))
       else s
     | none => s
   | .destroySummoned k banish, some (.cards ids) =>
@@ -1397,6 +1410,11 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
     let t := (s.modifyPlayer foe (·.damage w.burn)).modifyPlayer who (·.heal w.heal)
     if t.swarmOk who w ps then (t.swarmIn who w ps).modifyPlayer who (·.damage (w.hurt * ps.length)) else t
   | .swarm w, _ => (s.modifyPlayer foe (·.damage w.burn)).modifyPlayer who (·.heal w.heal)
+  -- 分断之壁：数在攻击力下降之前（`Duel.GetFieldGroupCount`），结算时在场上的怪兽
+  | .weaken n atkPos per, _ =>
+    let k := n * (per.map (s.tally who)).getD 1
+    s.updateMonsters foe (fun m => m.faceUp && (!atkPos || m.pos == .attack))
+      fun m => { m with atkLoss := m.atkLoss + k }
   | .search _ lock g, some (.gy i c _) =>
     match (s.player who).grave[i]? with
     | some c' =>
@@ -2430,8 +2448,15 @@ def State.refFor (s : State) (who : Side) : Effect → Option Target → Option 
     | none => none
   -- 对方场上没有攻击表示（守备表示）的怪兽的话不能发动（脚本的 `target` 在 `chk==0` 时要求有一只）：
   -- 攻击的怪兽作为代价被解放了的时候
-  | .massRemoval attackPos _, none =>
-    if (s.player who.other).monsters.any (fun m => (m.pos == .attack) == attackPos) then some none else none
+  -- 闪光防护罩 -光明之力-：发动条件是这样的怪兽有 `min` 只以上（只有发动时看）
+  | .massRemoval attackPos _ min _, none =>
+    if decide (max min 1 ≤ (s.player who.other).monsters.countP (fun m => (m.pos == .attack) == attackPos)) then
+      some none
+    else none
+  -- 分断之壁：对方场上要有表侧攻击表示的怪兽（ygopro 的 `target` 在 `chk==0` 时）
+  | .weaken _ atkPos _, none =>
+    if (s.player who.other).monsters.any (fun m => m.faceUp && (!atkPos || m.pos == .attack)) then some none
+    else none
   | .removeAttacker _ _, none => s.attackerRef who
   | .negateAttack _ _, none => s.attackerRef who
   -- 奈落的落穴：`Duel.SetTargetCard(eg)`，召唤的怪兽全部作为对象
@@ -2733,6 +2758,14 @@ def Ref.hitsSelf : Option Ref → Option Nat → Bool
   | some (.cards ids), some j => ids.contains j
   | _, _ => false
 
+/-- 破坏魔法与陷阱区的全部卡的效果（`Effect.destroySpellTraps`：大风暴、邪神之大灾害）由盖放的卡（编号 `j`）发动的话，
+发动之后它就不在魔法与陷阱区了，范围里只有它自己的话不能发动（ygopro：`Duel.IsExistingMatchingCard(...,1,c)`
+不算这张卡）。从手卡发动的话它本来就不在场上（`State.refFor` 已经看过了） -/
+def State.onlySelf (s : State) (who : Side) : Effect → Option Nat → Bool
+  | .destroySpellTraps mine opp, some j =>
+    !(mine && (s.player who).spellTraps.any (·.id != j)) && !(opp && !(s.player who.other).spellTraps.isEmpty)
+  | _, _ => false
+
 /-- 发动卡 `c`（第 `i` 张手卡，或者魔法与陷阱区里编号为 `srcId` 的卡），对象是 `t`，丢弃 `d`。
 「从以下效果选择 1 个发动」的卡：`t` 选发动哪个效果（`Card.pick`），之后的 `t` 是那个效果的对象 -/
 def State.activateCard (s : State) (fromHand : Bool) (i : Nat) (t : Option Target) (d : List Nat) (c : Card)
@@ -2744,9 +2777,9 @@ def State.activateCard (s : State) (fromHand : Bool) (i : Nat) (t : Option Targe
       match (s.targetState fromHand i c d).refFor s.priority e t with
       | none => none
       | some r =>
-        -- 盖放的卡发动之后就不在魔法与陷阱区了，不能以自己为对象；先支付代价再选对象的效果，
-        -- 支付代价之前就要有可以选的对象
-        if Ref.hitsSelf r srcId || !s.costFirstOk s.priority e then none
+        -- 盖放的卡发动之后就不在魔法与陷阱区了，不能以自己为对象，也不算在范围里（`State.onlySelf`）；
+        -- 先支付代价再选对象的效果，支付代价之前就要有可以选的对象
+        if Ref.hitsSelf r srcId || s.onlySelf s.priority e srcId || !s.costFirstOk s.priority e then none
         else some (s.pushLink fromHand i c e r srcId d)
     else none
 

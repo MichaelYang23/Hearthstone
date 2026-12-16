@@ -543,6 +543,14 @@ theorem map_zone_map_if {f : Monster → Monster} (hf : ∀ m, (f m).zone = m.zo
     simp only [List.map_cons, ih, List.cons.injEq, and_true]
     split <;> simp [hf]
 
+theorem map_zone_map_pred {f : Monster → Monster} (hf : ∀ m, (f m).zone = m.zone) (pred : Monster → Bool)
+    (l : List Monster) : (l.map fun m => if pred m then f m else m).map Monster.zone = l.map Monster.zone := by
+  induction l with
+  | nil => rfl
+  | cons x xs ih =>
+    simp only [List.map_cons, ih, List.cons.injEq, and_true]
+    split <;> simp [hf]
+
 /-- 改变怪兽的函数不改变位置（`{ m with … }` 这样的） -/
 syntax "zone_tac" : tactic
 macro_rules
@@ -728,6 +736,10 @@ theorem State.Frame.updateMonster {s t : State} {side : Side} {id : Nat} {f : Mo
     (h : s.Frame t) (hf : ∀ m, (f m).zone = m.zone := by zone_tac) : s.Frame (t.updateMonster side id f) :=
   State.Frame.modifyPlayer (fun _ => ⟨rfl, fun h => h, by rw [map_zone_map_if hf]; exact List.Sublist.refl _⟩) h
 
+theorem State.Frame.updateMonsters {s t : State} {side : Side} {pred : Monster → Bool} {f : Monster → Monster}
+    (h : s.Frame t) (hf : ∀ m, (f m).zone = m.zone := by zone_tac) : s.Frame (t.updateMonsters side pred f) :=
+  State.Frame.modifyPlayer (fun _ => ⟨rfl, fun h => h, by rw [map_zone_map_pred hf]; exact List.Sublist.refl _⟩) h
+
 theorem State.Frame.updateFirst {s t : State} {side : Side} {id : Nat} {f : Monster → Monster}
     (h : s.Frame t) (hf : ∀ m, (f m).zone = m.zone := by zone_tac) : s.Frame (t.updateFirst side id f) := by
   unfold State.updateFirst
@@ -850,6 +862,7 @@ macro_rules
       | with_reducible refine State.Frame.dropSpellTraps ?_
       | with_reducible refine State.Frame.detach ?_
       | with_reducible refine State.Frame.updateMonster ?_ ?_
+      | with_reducible refine State.Frame.updateMonsters ?_ ?_
       | with_reducible refine State.Frame.hurtBy ?_
       | with_reducible refine State.Frame.hurt ?_
       | with_reducible refine State.Frame.battleDestroy ?_
@@ -1094,6 +1107,9 @@ theorem State.resolve_frame (s : State) (who : Side) (e : Effect) (r : Option Re
     cases a <;> cases b <;> simp only [State.resolve, ↓reduceIte, Bool.false_eq_true] <;> frame_tac
   | positions a b p =>
     cases a <;> cases b <;> simp only [State.resolve, ↓reduceIte, Bool.false_eq_true] <;> frame_tac
+  | massRemoval a b n burn =>
+    rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
+      split <;> (try split) <;> frame_tac
   | summonCard fd f pos =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fromDeck, c, d⟩ | ⟨fi, hs, fs, fdef, fz⟩ |
       ⟨ri, rhs, rfs, rd⟩ |
@@ -9590,13 +9606,23 @@ theorem State.destroyCount_grave_le (s : State) (who : Side) (mine opp : Bool) (
   have h2 := h who.other
   cases mine <;> cases opp <;> simp only [↓reduceIte, Bool.false_eq_true] <;> omega
 
-/-- **神圣防护罩 -反射镜力-** 要对方场上有攻击表示的怪兽才能发动（邪恶防护罩 -暗黑之力- 要守备表示的）：攻击的怪兽
-作为粗人对刺的代价被解放了、别的怪兽是守备表示的话不能发动 -/
-theorem State.refFor_massRemoval (s : State) (who : Side) (ap b : Bool) :
-    (s.refFor who (.massRemoval ap b) none).isSome =
-      (s.player who.other).monsters.any (fun m => (m.pos == .attack) == ap) := by
+/-- **闪光防护罩 -光明之力-**：对方场上（攻击宣言的一方）攻击表示的怪兽要有 `n` 只以上才能发动（`n` 是 0 的话和
+1 一样，至少要有 1 只可以破坏） -/
+theorem State.refFor_massRemoval_min (s : State) (who : Side) (ap b burn : Bool) (n : Nat) :
+    (s.refFor who (.massRemoval ap b n burn) none).isSome =
+      decide (max n 1 ≤ (s.player who.other).monsters.countP (fun m => (m.pos == .attack) == ap)) := by
   simp only [State.refFor]
   split <;> simp_all
+
+/-- **神圣防护罩 -反射镜力-** 要对方场上有攻击表示的怪兽才能发动（邪恶防护罩 -暗黑之力- 要守备表示的）：攻击的怪兽
+作为粗人对刺的代价被解放了、别的怪兽是守备表示的话不能发动 -/
+theorem State.refFor_massRemoval (s : State) (who : Side) (ap b burn : Bool) :
+    (s.refFor who (.massRemoval ap b 1 burn) none).isSome =
+      (s.player who.other).monsters.any (fun m => (m.pos == .attack) == ap) := by
+  rw [State.refFor_massRemoval_min]
+  apply Bool.eq_iff_iff.2
+  simp only [decide_eq_true_eq, List.any_eq_true, Nat.max_self]
+  exact List.countP_pos_iff
 
 
 /-! ## 以复数的卡为对象破坏（二重旋风、超兽的咆哮、神鸟攻击、双龙卷） -/
@@ -9720,6 +9746,27 @@ theorem State.activateCard_hitsSelf {s : State} {fromHand : Bool} {i : Nat} {t :
 theorem Ref.hitsSelf_cards {ids : List Nat} {j : Nat} (h : j ∈ ids) :
     Ref.hitsSelf (some (.cards ids)) (some j) = true := by
   simp [Ref.hitsSelf, h]
+
+/-- **大风暴、邪神之大灾害不算自己**：盖放的卡（编号 `j`）发动「破坏魔法与陷阱区的全部卡」的效果，范围里除了它自己
+没有卡的话不能发动（ygopro：`Duel.IsExistingMatchingCard(...,1,c)`） -/
+theorem State.activateCard_onlySelf {s : State} {fromHand : Bool} {i : Nat} {t : Option Target} {d : List Nat}
+    {c : Card} {j : Nat} {e : Effect} {t' : Option Target} (he : c.pick t = some (e, t'))
+    (ho : s.onlySelf s.priority e (some j) = true) :
+    s.activateCard fromHand i t d c (some j) = none := by
+  unfold State.activateCard
+  simp only [he]
+  split
+  · split <;> simp [ho]
+  · rfl
+
+/-- 双方的魔法与陷阱区的话：除了编号 `j` 的卡自己，双方的魔法与陷阱区都没有卡 -/
+theorem State.onlySelf_both (s : State) (who : Side) (j : Nat) :
+    s.onlySelf who (.destroySpellTraps true true) (some j) =
+      ((s.player who).spellTraps.all (·.id == j) && (s.player who.other).spellTraps.isEmpty) := by
+  simp only [State.onlySelf, Bool.true_and, Bool.not_not]
+  congr 1
+  rw [← Bool.not_not ((s.player who).spellTraps.all _), List.not_all_eq_any_not]
+  rfl
 
 
 /-! ## 基本分（死亡流星、古之叶、身份转换、英豪礼物、生命转换、伤停补时、对活路的希望） -/
@@ -11563,5 +11610,66 @@ theorem Monster.turnSet_twice (m : Monster) (hf : m.faceUp = true) (hc : m.spec.
 
 /-- 这只怪兽的效果被无效也不消失（效果是别的卡给的；灰翼龙的是 `EFFECT_FLAG_CANNOT_DISABLE`） -/
 theorem Monster.negate_twice (m : Monster) : m.negate.twice = m.twice := rfl
+
+/-! ## 攻击宣言时的陷阱：闪光防护罩、业炎防护罩、分断之壁、波塞冬之浪 -/
+
+/-- **业炎防护罩 -火焰之力-**：破坏对方的攻击表示怪兽，自己受到它们原本攻击力合计一半的伤害，然后自己 LP 还剩的话
+对方也受到同样的伤害（ygopro：`Duel.GetLP(tp)>0 and dam>0`；合计是 0 的话双方都不受伤害） -/
+theorem State.resolve_blazing_lp (s : State) (who : Side) (b : Bool) (n : Nat) (r : Option Ref) :
+    let dam := (((s.player who.other).monsters.filter (·.pos == .attack)).map (·.spec.atk)).sum / 2
+    ((s.resolve who (.massRemoval true b n true) r).player who).lp = (s.player who).lp - dam ∧
+      ((s.resolve who (.massRemoval true b n true) r).player who.other).lp =
+        (s.player who.other).lp - if dam < (s.player who).lp then dam else 0 := by
+  intro dam
+  have hf : (fun (m : Monster) => (m.pos == .attack) == true) = (·.pos == .attack) := by
+    funext m; simp
+  have key : s.resolve who (.massRemoval true b n true) r =
+      if dam != 0 then
+        let u := (s.removeMonsters who.other (·.pos == .attack) b).missTiming.modifyPlayer who (·.damage dam)
+        if (u.player who).lp != 0 then u.modifyPlayer who.other (·.damage dam) else u
+      else s.removeMonsters who.other (·.pos == .attack) b := by
+    rcases r with _ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ <;>
+      simp only [State.resolve, Bool.true_and, hf] <;> rfl
+  have hm := fun side => State.removeMonsters_lp s who.other side (·.pos == .attack) b
+  have hne : who.other ≠ who := by cases who <;> decide
+  have hne' : who ≠ who.other := fun h => hne h.symm
+  have hmt : ∀ (t : State) side, t.missTiming.player side = t.player side := fun t side => by cases side <;> rfl
+  rw [key]
+  by_cases hd : dam = 0
+  · simp only [hd, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte, hm, Nat.sub_zero, ite_self, and_self]
+  · have hd' : (dam != 0) = true := by simpa using hd
+    simp only [hd', ↓reduceIte, State.player_modifyPlayer, hmt]
+    by_cases hl : dam < (s.player who).lp
+    · have : ((s.player who).lp - dam != 0) = true := by simp; omega
+      simp [this, hl, Player.damage, hm, hmt, State.player_modifyPlayer, hne, hne']
+    · have : ((s.player who).lp - dam != 0) = false := by simp; omega
+      simp [this, hl, Player.damage, hm, hmt, State.player_modifyPlayer, hne]
+
+/-- **分断之壁**要对方场上（攻击宣言的一方）有表侧表示（`ap` 为真时：攻击表示）的怪兽才能发动 -/
+theorem State.refFor_weaken (s : State) (who : Side) (n : Nat) (ap : Bool) (per : Option Tally) :
+    (s.refFor who (.weaken n ap per) none).isSome =
+      (s.player who.other).monsters.any (fun m => m.faceUp && (!ap || m.pos == .attack)) := by
+  simp only [State.refFor]
+  cases (s.player who.other).monsters.any (fun m => m.faceUp && (!ap || m.pos == .attack)) <;> rfl
+
+/-- **分断之壁的结算**：结算时对方场上的表侧表示（攻击表示）怪兽攻击力下降 `n` × 结算时的张数，别的都不变 -/
+theorem State.resolve_weaken (s : State) (who : Side) (n : Nat) (ap : Bool) (per : Option Tally) (r : Option Ref) :
+    s.resolve who (.weaken n ap per) r =
+      s.updateMonsters who.other (fun m => m.faceUp && (!ap || m.pos == .attack))
+        fun m => { m with atkLoss := m.atkLoss + n * (per.map (s.tally who)).getD 1 } := by
+  rcases r with _ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ <;> rfl
+
+/-- **波塞冬之浪的结算**：还是那只怪兽在攻击的话攻击无效，对方受到 `n` × 结算时的张数的伤害 -/
+theorem State.resolve_negateAttack_tally (s : State) (who : Side) (n : Nat) (t : Tally) (b : Attack)
+    (hb : s.battle = some b) :
+    s.resolve who (.negateAttack false (.tally n t)) (some (.monster b.attacker)) =
+      ({ s with battle := none } : State).modifyPlayer who.other (·.damage (n * s.tally who t)) := by
+  simp only [State.resolve, hb, beq_self_eq_true, ↓reduceIte, Bool.false_eq_true]
+  rfl
+
+/-- 新的效果结算时都不会让局面「变大」 -/
+theorem Effect.safe_round82 (ap b : Bool) (n k : Nat) (burn : Bool) (per : Option Tally) (t : Tally) (e : Bool) :
+    (Effect.massRemoval ap b n burn).safe = true ∧ (Effect.weaken k ap per).safe = true ∧
+      (Effect.negateAttack e (.tally k t)).safe = true := ⟨rfl, rfl, rfl⟩
 
 end YuGiOh

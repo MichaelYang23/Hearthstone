@@ -537,15 +537,6 @@ inductive Trigger where
   | main
   deriving Repr, DecidableEq
 
-/-- 攻击被无效之后的附加效果 -/
-inductive Reward where
-  | none
-  /-- 给与对方那只怪兽攻击力数值的伤害。魔法筒 -/
-  | damage
-  /-- 回复那只怪兽攻击力数值的基本分。吸收盾 -/
-  | heal
-  deriving Repr, DecidableEq
-
 /-- 效果从哪里特殊召唤怪兽（`Effect.summonCard`）：自己的手卡、卡组、墓地里写着的几处，结算时选从哪一处拿 -/
 structure SummonFrom where
   /-- 可以从手卡 -/
@@ -666,6 +657,18 @@ structure Tally where
   need : Bool := true
   deriving Repr, DecidableEq
 
+/-- 攻击被无效之后的附加效果 -/
+inductive Reward where
+  | none
+  /-- 给与对方那只怪兽攻击力数值的伤害。魔法筒 -/
+  | damage
+  /-- 回复那只怪兽攻击力数值的基本分。吸收盾 -/
+  | heal
+  /-- 给与对方 `n` × 张数的伤害（`Tally`，相对于发动的一方，结算时数：`State.tally`；`need` 不看，
+  0 张的话不给与伤害）。波塞冬之浪（自己场上表侧表示的鱼族·海龙族·水族怪兽每只 800） -/
+  | tally (n : Nat) (t : Tally)
+  deriving Repr, DecidableEq
+
 /-- 「破坏攻击力（守备力）最高（最低）的 1 只怪兽（相同的话自己选）」的候选（`Effect.destroyTop`）：
 自己场上（`mine`）和 / 或对方场上（`opp`）的表侧表示怪兽，`atkPos` 为真时只限攻击表示；比较守备力（`dfn`）的话
 连接怪兽不算（没有守备力，ygopro 的 `IsDefenseAbove(0)`）；`low` 为真时是最低的。
@@ -749,8 +752,12 @@ inductive Effect where
   /-- 以场上 1 张魔法陷阱卡为对象，破坏（`banish` 为真时除外）。旋风 -/
   | removeSpellTrap (banish : Bool)
   /-- 对方场上攻击表示（`attackPos`）或守备表示（否则）的怪兽全部破坏（`banish` 为真时除外）。
-  对方场上没有这样的怪兽时不能发动。神圣防护罩 -反射镜力- -/
-  | massRemoval (attackPos banish : Bool)
+  对方场上没有这样的怪兽时不能发动；发动条件是对方场上有 `min` 只以上这样的怪兽（闪光防护罩 -光明之力-：
+  对方场上攻击表示怪兽有 3 只以上存在的场合）。`burn` 为真时，之后自己受到破坏的怪兽的原本攻击力合计一半
+  （小数舍去）的伤害，那之后自己基本分还有剩的话给与对方相同数值的伤害（业炎防护罩 -火焰之力-；ygopro：
+  `Duel.GetOperatedGroup()` 的 `GetTextAttack()`，`Duel.GetLP(tp)>0 and dam>0` 才给与对方伤害）。
+  神圣防护罩 -反射镜力-、邪恶防护罩 -暗黑之力-（除外守备表示的） -/
+  | massRemoval (attackPos banish : Bool) (min : Nat := 1) (burn : Bool := false)
   /-- 以攻击的怪兽为对象，破坏（`banish` 为真时除外），之后给与对方 `burn` 伤害。炸裂装甲、次元幽闭 -/
   | removeAttacker (banish : Bool) (burn : Nat)
   /-- 以攻击的怪兽为对象，攻击无效（`endBattle` 为真时之后结束战斗阶段），再按 `reward` 附加效果。
@@ -887,6 +894,11 @@ inductive Effect where
   `w.hurt` 的伤害。卡离开卡组（手卡）、怪兽上场，预算只会变少。鬣狗、突击枪犬（被战斗破坏）、英雄小子（特殊召唤）、
   首领龟（召唤·反转召唤，手卡）、D少年组（反转）、巨型病毒、迅捷鼯鼠（被战斗破坏，必发） -/
   | swarm (w : Swarm)
+  /-- 对方场上的表侧表示怪兽（`atkPos` 为真时只限攻击表示）全部攻击力下降 `n`（`per` 是 `some t` 的话下降
+  `n` × 张数，`Tally` 相对于发动的一方，结算时数：`State.tally`；`need` 不看）。只对结算时在场上的怪兽有效
+  （ygopro 给那时的每只怪兽一个效果），变成里侧表示的话和别的攻击力变化一样消失。对方场上没有这样的怪兽时
+  不能发动。分断之壁（攻击表示的怪兽，对方场上的怪兽每只 800） -/
+  | weaken (n : Nat) (atkPos : Bool) (per : Option Tally := none)
   deriving Repr, DecidableEq
 
 /-- 结算时不会让局面「变大」的效果（见 `TurnBound.lean`）：除了把怪兽变回里侧表示（月之书：反转效果又能诱发了）、

@@ -10832,4 +10832,176 @@ theorem puzzle267_rules :
       some (true, true) := by
   decide
 
+/-! ## 残局 268：闪光防护罩 -光明之力-
+
+自己场上有攻击表示的青眼白龙（攻 3000）、黑魔术师（攻 2500）和精灵剑士（攻 1400）。对手场上没有怪兽，盖放着
+闪光防护罩 -光明之力-（对方怪兽的攻击宣言时，对方场上的攻击表示怪兽是 3 只以上的场合才能发动：对方场上的攻击表示
+怪兽全部破坏），基本分 5500。
+
+三只一起攻击的话第一次攻击宣言时就全部被破坏。把精灵剑士变成守备表示，攻击表示的只剩 2 只，对手不能发动，
+青眼白龙和黑魔术师直接攻击，3000 + 2500 = 5500。 -/
+
+def puzzle268 (lp : Nat) : State :=
+  State.setup { monsters := [blueEyesWhiteDragon.toMonster, darkMagician.toMonster, celticGuardian.toMonster] }
+    { lp, spellTraps := [radiantMirrorForce.toSet] }
+
+theorem puzzle268_line :
+    (puzzle268 5500).isLethal [.changePosition 2, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass,
+      .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle268_wins : (puzzle268 5500).Wins := by decide +kernel
+
+theorem puzzle268_lp5501 : ¬ (puzzle268 5501).Wins := by decide +kernel
+
+/-- 攻击表示的怪兽有 3 只的话可以发动，全部破坏；精灵剑士变成守备表示之后只有 2 只，不能发动 -/
+theorem puzzle268_rules :
+    ((puzzle268 8000).run [.toBattle, .pass, .pass, .attack 0 none, .pass, .activateSet 0 none, .pass, .pass]).map
+      (fun s => (s.me.monsters.length, s.me.grave.map Card.name)) = some (0, ["青眼白龙", "黑魔术师", "精灵剑士"]) ∧
+    ((puzzle268 8000).run [.changePosition 2, .toBattle, .pass, .pass, .attack 0 none, .pass]).map
+      (fun s => (s.step (.activateSet 0 none)).isSome) = some false := by
+  decide
+
+/-! ## 残局 269：业炎防护罩 -火焰之力-
+
+自己基本分 2000，场上有攻击表示的青眼白龙（攻 3000）和黑魔术师（攻 2500），手卡是精灵剑士（攻 1400）。对手场上没有
+怪兽，盖放着业炎防护罩 -火焰之力-（对方怪兽的攻击宣言时才能发动：对方场上的攻击表示怪兽全部破坏，自己受到破坏的
+怪兽的原本攻击力合计一半的伤害，然后自己基本分还剩的话对方也受到同样的伤害），基本分 3450。
+
+发动的一方先受到伤害。召唤精灵剑士，三只一起攻击：对手发动的话自己先受到 (3000 + 2500 + 1400) / 2 = 3450 伤害输掉；
+不发动的话青眼白龙和黑魔术师的直接攻击就够了。不召唤的话合计一半只有 2750，对手发动之后还剩 700，自己受到 2750
+伤害输掉；把怪兽变成守备表示、减少攻击表示怪兽的话对手也会发动。 -/
+
+def puzzle269 (lp : Nat) : State :=
+  State.setup { lp := 2000, monsters := [blueEyesWhiteDragon.toMonster, darkMagician.toMonster],
+                hand := [celticGuardian] }
+    { lp, spellTraps := [blazingMirrorForce.toSet] }
+
+theorem puzzle269_line :
+    (puzzle269 3450).isLethal [.summon 0 [], .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass,
+      .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle269_wins : (puzzle269 3450).Wins := by decide +kernel
+
+theorem puzzle269_lp3451 : ¬ (puzzle269 3451).Wins := by decide +kernel
+
+/-- 对手基本分 3450 的话发动之后对手先输，自己不受伤害；3451 的话对手还剩 1，自己受到 3450 伤害输掉。
+守备表示的怪兽不破坏，也不算进伤害 -/
+theorem puzzle269_rules :
+    [((puzzle269 3450).run [.summon 0 [], .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass,
+      .activateSet 0 none, .pass, .pass]).map (fun s => (s.me.lp, s.opp.lp, s.me.monsters.length)),
+      ((puzzle269 3451).run [.summon 0 [], .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass,
+        .activateSet 0 none, .pass, .pass]).map (fun s => (s.me.lp, s.opp.lp, s.me.monsters.length))] =
+      [some (2000, 0, 0), some (0, 1, 0)] ∧
+    ((puzzle269 8000).run [.changePosition 1, .toBattle, .pass, .pass, .attack 0 none, .pass, .activateSet 0 none,
+      .pass, .pass]).map (fun s => (s.me.lp, s.opp.lp, s.me.monsters.map (·.name))) =
+      some (500, 6500, ["黑魔术师"]) := by
+  decide
+
+/-! ## 残局 270：分断之壁
+
+自己场上有攻击表示的青眼白龙（攻 3000）、黑魔术师（攻 2500）和精灵剑士（攻 1400），手卡是青眼白龙。对手场上没有
+怪兽，盖放着分断之壁（对方怪兽的攻击宣言时才能发动：对方场上的攻击表示怪兽的攻击力下降对方场上的怪兽数量 × 800），
+基本分 2800。
+
+三只怪兽的话每只下降 2400，只剩 600 + 100 + 0 = 700；把精灵剑士变成守备表示也还是数 3 只。解放黑魔术师和精灵剑士
+上级召唤青眼白龙，只剩 2 只，每只下降 1600，1400 + 1400 = 2800。 -/
+
+def puzzle270 (lp : Nat) : State :=
+  State.setup { monsters := [blueEyesWhiteDragon.toMonster, darkMagician.toMonster, celticGuardian.toMonster],
+                hand := [blueEyesWhiteDragon] }
+    { lp, spellTraps := [wallOfDisruption.toSet] }
+
+theorem puzzle270_line :
+    (puzzle270 2800).isLethal [.summon 0 [1, 2], .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass,
+      .activateSet 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle270_wins : (puzzle270 2800).Wins := by decide +kernel
+
+theorem puzzle270_lp2801 : ¬ (puzzle270 2801).Wins := by decide +kernel
+
+/-- 结算时数怪兽（守备表示的也数），只有攻击表示的怪兽攻击力下降 -/
+theorem puzzle270_rules :
+    [((puzzle270 8000).run [.toBattle, .pass, .pass, .attack 0 none, .pass, .activateSet 0 none, .pass, .pass]).map
+      (fun s => s.me.monsters.map (s.atkOf .mine)),
+      ((puzzle270 8000).run [.changePosition 2, .toBattle, .pass, .pass, .attack 0 none, .pass, .activateSet 0 none,
+        .pass, .pass]).map (fun s => s.me.monsters.map (s.atkOf .mine)),
+      ((puzzle270 8000).run [.summon 0 [1, 2], .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass,
+        .activateSet 0 none, .pass, .pass]).map (fun s => s.me.monsters.map (s.atkOf .mine))] =
+      [some [600, 100, 0], some [600, 100, 1400], some [1400, 1400]] := by
+  decide
+
+/-! ## 残局 271：波塞冬之浪
+
+自己基本分 1600，场上有青眼白龙（攻 3000）和黑魔术师（攻 2500），手卡是雷击。对手场上有守备表示的 3万年的白龟和
+岩石龟（都是水族），盖放着波塞冬之浪（对方怪兽的攻击宣言时，以那只攻击怪兽为对象才能发动：那次攻击无效，
+然后给与对方自己场上表侧表示的鱼族·海龙族·水族怪兽数量 × 800 伤害），基本分 2500。
+
+直接攻击的话攻击无效，自己受到 1600 伤害输掉。先发动雷击破坏两只水族怪兽，对手的波塞冬之浪只能无效一次攻击，
+不给与伤害；对手无效青眼白龙的攻击，黑魔术师直接攻击 2500。 -/
+
+def puzzle271 (lp : Nat) : State :=
+  State.setup { lp := 1600, monsters := [blueEyesWhiteDragon.toMonster, darkMagician.toMonster], hand := [raigeki] }
+    { lp, monsters := [c30000YearWhiteTurtle.toMonster .defense, boulderTortoise.toMonster .defense],
+      spellTraps := [poseidonWave.toSet] }
+
+theorem puzzle271_line :
+    (puzzle271 2500).isLethal [.activate 0 none, .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass,
+      .activateSet 0 none, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle271_wins : (puzzle271 2500).Wins := by decide +kernel
+
+theorem puzzle271_lp2501 : ¬ (puzzle271 2501).Wins := by decide +kernel
+
+/-- 结算时数对手场上表侧表示的水族：2 只的话自己受到 1600 伤害输掉，雷击之后 0 只的话不受伤害；
+里侧表示的不算 -/
+theorem puzzle271_rules :
+    [((puzzle271 8000).run [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .activateSet 0 none, .pass, .pass]).map
+      (·.me.lp),
+      ((puzzle271 8000).run [.activate 0 none, .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass,
+        .activateSet 0 none, .pass, .pass]).map (·.me.lp),
+      ((State.setup { monsters := [blueEyesWhiteDragon.toMonster] }
+        { monsters := [c30000YearWhiteTurtle.toMonster .faceDown, boulderTortoise.toMonster .defense],
+          spellTraps := [poseidonWave.toSet] }).run [.toBattle, .pass, .pass, .attack 0 (some 0), .pass,
+          .activateSet 0 none, .pass, .pass]).map (·.me.lp)] = [some 0, some 1600, some 7200] := by
+  decide
+
+/-! ## 残局 272：邪神之大灾害
+
+自己场上有黑魔术师（攻 2500），手卡是过早的埋葬（支付 800 基本分，以自己墓地 1 只怪兽为对象，攻击表示特殊召唤并
+装备；这张卡被破坏的话那只怪兽破坏）和恶魔召唤（6 星，攻 2500），墓地有青眼白龙。对手场上没有怪兽，盖放着
+邪神之大灾害（对方怪兽的攻击宣言时才能发动：场上的魔法·陷阱卡全部破坏），基本分 5000。
+
+用过早的埋葬特殊召唤青眼白龙去攻击的话，攻击宣言时对手发动邪神之大灾害，过早的埋葬被破坏，青眼白龙也被破坏，
+只剩黑魔术师的 2500。特殊召唤青眼白龙之后把它解放，上级召唤恶魔召唤（过早的埋葬也送去墓地），场上只有邪神之大灾害
+自己，对手不能发动，恶魔召唤和黑魔术师直接攻击，2500 + 2500 = 5000。 -/
+
+def puzzle272 (lp : Nat) : State :=
+  State.setup { monsters := [darkMagician.toMonster], hand := [prematureBurial, summonedSkull],
+                grave := [blueEyesWhiteDragon] }
+    { lp, spellTraps := [malevolentCatastrophe.toSet] }
+
+theorem puzzle272_line :
+    (puzzle272 5000).isLethal [.activate 0 (some (.grave .mine 0 .main)), .pass, .pass, .summon 0 [1], .pass, .pass,
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] =
+      true := by
+  decide
+
+theorem puzzle272_wins : (puzzle272 5000).Wins := by decide +kernel
+
+theorem puzzle272_lp5001 : ¬ (puzzle272 5001).Wins := by decide +kernel
+
+/-- 过早的埋葬被破坏，青眼白龙也被破坏；场上只有邪神之大灾害自己的话不能发动（大风暴也一样） -/
+theorem puzzle272_rules :
+    ((puzzle272 8000).run [.activate 0 (some (.grave .mine 0 .main)), .pass, .pass, .toBattle, .pass, .pass,
+      .attack 1 none, .pass, .activateSet 0 none, .pass, .pass]).map
+      (fun s => (s.me.monsters.map (·.name), s.me.grave.map Card.name, s.opp.grave.map Card.name)) =
+      some (["黑魔术师"], ["过早的埋葬", "青眼白龙"], ["邪神之大灾害"]) ∧
+    ((puzzle272 8000).run [.activate 0 (some (.grave .mine 0 .main)), .pass, .pass, .summon 0 [1], .pass, .pass,
+      .toBattle, .pass, .pass, .attack 0 none, .pass]).map (fun s => (s.step (.activateSet 0 none)).isSome) =
+      some false ∧
+    [((State.setup { spellTraps := [heavyStorm.toSet] } {}).run [.activateSet 0 none]).isSome,
+      ((State.setup { spellTraps := [heavyStorm.toSet] } { spellTraps := [mirrorForce.toSet] }).run
+        [.activateSet 0 none]).isSome] = [false, true] := by
+  decide
+
 end YuGiOh.Puzzles

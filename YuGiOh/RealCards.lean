@@ -18,7 +18,7 @@ import YuGiOh.Basic
 * 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：8 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
 * 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：95 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
 * 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：208 张（通常、速攻、永续、装备、场地、仪式魔法）；
-* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：87 张（通常、反击、永续陷阱）。
+* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：92 张（通常、反击、永续陷阱）。
 
 手坑、诱发效果、起动效果、诱发即时效果、魔法和陷阱要求英文效果文本**整段**符合一个模板（比如「Draw 2 cards.」）。
 每张卡的标识符由英文名转成驼峰式，`name` 字段是中文名。完整的统计见 `data/yugioh/COVERAGE.md`。
@@ -8955,6 +8955,14 @@ When your opponent would Special Summon exactly 1 monster: Negate the Special Su
 def blackHornOfHeaven : Card :=
   { name := "升天之黑角笛", kind := .trap .counter (.summoning { normal := false, flip := false, opp := true, single := true }) (.negateSummon {} .destroy) }
 
+/-- 业炎防护罩 -火焰之力-（Blazing Mirror Force）· 通常陷阱 · 密码 75249652
+
+①：对方怪兽的攻击宣言时才能发动。对方场上的攻击表示怪兽全部破坏，自己受到这个效果破坏的怪兽的原本攻击力合计数值一半的伤害。那之后，给与对方为和自己受到的伤害相同数值的伤害。
+
+When an opponent's monster declares an attack: Destroy as many Attack Position monsters your opponent controls as possible, and if you do, take damage equal to half the combined original ATK of those destroyed monsters, then inflict damage to your opponent equal to the damage you took. -/
+def blazingMirrorForce : Card :=
+  { name := "业炎防护罩 -火焰之力-", kind := .trap .normal (.attack false) (.massRemoval true false 1 true), series := ["Mirror Trap"] }
+
 /-- 奈落的落穴（Bottomless Trap Hole）· 通常陷阱 · 密码 29401950
 
 ①：对方把攻击力1500以上的怪兽召唤·反转召唤·特殊召唤时才能发动。那些攻击力1500以上的怪兽破坏并除外。
@@ -9273,6 +9281,14 @@ Tribute 1 WIND Spellcaster monster, then target 1 monster your opponent controls
 def majespecterTornado : Card :=
   { name := "威风妖怪龙卷", kind := .trap .normal .free (.destroyCard { spellTraps := false, side := some .opp } true) (cost := .tribute 1 { attrs := [.wind], races := [.spellcaster], faceDown := true }), series := ["Majespecter"] }
 
+/-- 邪神之大灾害（Malevolent Catastrophe）· 通常陷阱 · 密码 1224927
+
+①：对方怪兽的攻击宣言时才能发动。场上的魔法·陷阱卡全部破坏。
+
+When an opponent's monster declares an attack: Destroy all Spells and Traps on the field. -/
+def malevolentCatastrophe : Card :=
+  { name := "邪神之大灾害", kind := .trap .normal (.attack false) (.destroySpellTraps true true), series := ["Cyclone"] }
+
 /-- 弱体化之假面（Mask of Weakness）· 通常陷阱 · 密码 57882509
 
 ①：以1只攻击怪兽为对象才能发动。那只攻击怪兽的攻击力直到回合结束时下降700。
@@ -9337,6 +9353,14 @@ When a monster(s) would be Normal or Special Summoned, OR a Spell/Trap Card is a
 def pollinosis : Card :=
   { name := "花粉症", kind := .trap .counter (.summoning { flip := false, alt := .spellTrap }) (.negateSummon {} .destroy) (cost := .tribute 1 { races := [.plant], faceDown := true }) }
 
+/-- 波塞冬之浪（Poseidon Wave）· 通常陷阱 · 密码 25642998
+
+对方怪兽的攻击宣言时才能发动。把1只对方怪兽的攻击无效。自己场上有鱼族·海龙族·水族怪兽表侧表示存在的场合，给与对方基本分那个数量×800的数值的伤害。
+
+When an opponent's monster declares an attack: Target the attacking monster; negate the attack, and if you do, inflict 800 damage to your opponent for each Fish, Sea Serpent, or Aqua-Type monster you control. -/
+def poseidonWave : Card :=
+  { name := "波塞冬之浪", kind := .trap .normal (.attack false) (.negateAttack false (.tally 800 { f := some { races := [.fish, .seaSerpent, .aqua] }, mine := true, faceUp := true, need := false })) }
+
 /-- 念力治愈（Psychic Rejuvenation）· 通常陷阱 · 密码 21488686
 
 自己场上表侧表示存在的念动力族怪兽每有1只，自己回复1000基本分。
@@ -9352,6 +9376,14 @@ def psychicRejuvenation : Card :=
 When a monster effect is activated that activates when a monster is Normal Summoned: Negate the activation, and if you do, destroy that monster. -/
 def pullingTheRug : Card :=
   { name := "叠返", kind := .trap .counter .summonEffect (.negateActivation false) }
+
+/-- 闪光防护罩 -光明之力-（Radiant Mirror Force）· 通常陷阱 · 密码 21481146
+
+对方场上攻击表示怪兽有3只以上存在的场合，对方的攻击宣言时才能发动。对方场上的攻击表示怪兽全部破坏。
+
+When an opponent's monster declares an attack while they control 3 or more Attack Position monsters: Destroy all Attack Position monsters your opponent controls. -/
+def radiantMirrorForce : Card :=
+  { name := "闪光防护罩 -光明之力-", kind := .trap .normal (.attack false) (.massRemoval true false 3), series := ["Mirror Trap"] }
 
 /-- 雷破（Raigeki Break）· 通常陷阱 · 密码 4178474
 
@@ -9592,6 +9624,14 @@ def vanquishingLight : Card :=
 You take no battle damage this turn. Your monsters cannot be destroyed by battle this turn. -/
 def waboku : Card :=
   { name := "和睦的使者", kind := .trap .normal .free .waboku }
+
+/-- 分断之壁（Wall of Disruption）· 通常陷阱 · 密码 58169731
+
+①：对方怪兽的攻击宣言时才能发动。对方场上的全部攻击表示怪兽的攻击力下降对方场上的怪兽数量×800。
+
+When an opponent's monster declares an attack: All Attack Position monsters your opponent currently controls lose 800 ATK for each monster they control. -/
+def wallOfDisruption : Card :=
+  { name := "分断之壁", kind := .trap .normal (.attack false) (.weaken 800 true (some { opp := true, need := false })) }
 
 /-- 电气抵消（Wattcancel）· 反击陷阱 · 密码 56993276
 
@@ -11085,6 +11125,7 @@ def traps : List Card := [
   ballistaSquad,
   bambooScrap,
   blackHornOfHeaven,
+  blazingMirrorForce,
   bottomlessTrapHole,
   callOfTheHaunted,
   cemetaryBomb,
@@ -11124,6 +11165,7 @@ def traps : List Card := [
   magicalMusketDesperado,
   majespecterTempest,
   majespecterTornado,
+  malevolentCatastrophe,
   maskOfWeakness,
   mindOverMatter,
   mirrorForce,
@@ -11132,8 +11174,10 @@ def traps : List Card := [
   noEntry,
   oops,
   pollinosis,
+  poseidonWave,
   psychicRejuvenation,
   pullingTheRug,
+  radiantMirrorForce,
   raigekiBreak,
   recallCard,
   recklessGreed,
@@ -11163,6 +11207,7 @@ def traps : List Card := [
   trapOfThePoisonousScorpion,
   vanquishingLight,
   waboku,
+  wallOfDisruption,
   wattcancel,
   widespreadRuin,
   windstormOfEtaqua,

@@ -1301,6 +1301,19 @@ theorem State.updateMonster_core (s : State) (side : Side) (id : Nat) (f : Monst
   · exact hf m
   · rfl
 
+/-- 改动好几只怪兽（`State.updateMonsters`，攻击力下降这些）：势能不变的话预算不变 -/
+theorem State.updateMonsters_core (s : State) (side : Side) (pred : Monster → Bool) (f : Monster → Monster)
+    (hf : ∀ m, (f m).pot = m.pot) : (s.updateMonsters side pred f).core = s.core := by
+  unfold State.updateMonsters
+  apply State.modifyPlayer_core_eq
+  intro p
+  simp only [Player.weight]
+  rw [potential_map_eq]
+  intro m
+  split
+  · exact hf m
+  · rfl
+
 theorem State.updateMonster_core_le (s : State) (side : Side) (id : Nat) (f : Monster → Monster)
     (hf : ∀ m, (f m).pot ≤ m.pot) : (s.updateMonster side id f).core ≤ s.core := by
   unfold State.updateMonster
@@ -1611,6 +1624,12 @@ theorem State.core_updateMonster {s : State} {side : Side} {id : Nat} {f : Monst
   rw [State.updateMonster_core _ _ _ _ hf]
   exact h
 
+theorem State.core_updateMonsters {s : State} {side : Side} {pred : Monster → Bool} {f : Monster → Monster}
+    {k : Nat} (hf : ∀ m, (f m).pot = m.pot) (h : s.core ≤ k) :
+    (s.updateMonsters side pred f).core ≤ k := by
+  rw [State.updateMonsters_core _ _ _ _ hf]
+  exact h
+
 theorem State.core_updateMonster_le {s : State} {side : Side} {id : Nat} {f : Monster → Monster}
     {k : Nat} (hf : ∀ m, (f m).pot ≤ m.pot) (h : s.core ≤ k) :
     (s.updateMonster side id f).core ≤ k :=
@@ -1670,6 +1689,7 @@ macro_rules
       | with_reducible refine State.core_updateMonster (fun m => by
           with_unfolding_all first | rfl | (split <;> (try split) <;> rfl) | (dsimp only; split <;> (try split) <;> rfl)) ?_
       | with_reducible refine State.core_updateMonster_le (fun m => State.pump_pot_le _ m) ?_
+      | with_reducible refine State.core_updateMonsters (fun m => by with_unfolding_all rfl) ?_
       | with_reducible refine State.core_hurt ?_
       | with_reducible refine State.core_missTiming ?_
       | with_reducible refine State.core_battleDestroy ?_)))
@@ -2359,6 +2379,10 @@ theorem State.resolveSafe_core (s : State) (who : Side) (e : Effect) (r : Option
     cases a <;> cases b <;> simp only [State.resolve, ↓reduceIte, Bool.false_eq_true] <;> core_le
   | positions a b p =>
     cases a <;> cases b <;> simp only [State.resolve, ↓reduceIte, Bool.false_eq_true] <;> core_le
+  | massRemoval a b n burn =>
+    -- 业炎防护罩 -火焰之力-：破坏之后给与伤害，基本分不算预算
+    rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
+      split <;> (try split) <;> core_le
   | destroyCard f b n =>
     -- 破坏了的话抽卡：卡从卡组到手卡，预算不变
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>

@@ -235,8 +235,9 @@ def lean_view(s: dict) -> dict:
         out[side] = dict(
             lp=pl["lp"], hand=sorted(pl["hand"]), deck=list(pl["deck"]), grave=sorted(pl["grave"]),
             banished=sorted(pl["banished"]), extra=sorted(pl["extra"]), extraUp=sorted(pl.get("extraUp", [])),
-            monsters=sorted(monster_key(m["name"], m["pos"], m["atk"], m["def"], len(m["mats"]))
-                            for m in pl["monsters"]),
+            # the same order as `ygo_view` (`repr`: face-down monsters have `None` for ATK and DEF)
+            monsters=sorted((monster_key(m["name"], m["pos"], m["atk"], m["def"], len(m["mats"]))
+                             for m in pl["monsters"]), key=repr),
             spellTraps=sorted((c["name"], c["faceUp"]) for c in pl["spellTraps"]))
     return out
 

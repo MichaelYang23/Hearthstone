@@ -112,6 +112,23 @@ theorem State.ZonesOk.updateMonster {s : State} {side : Side} {id : Nat} {f : Mo
       rw [State.player_modifyPlayer, ite_eq_right hs]
       exact hm
 
+/-- 改动好几只怪兽（不改变编号） -/
+theorem State.ZonesOk.updateMonsters {s : State} {side : Side} {pred : Monster → Bool} {f : Monster → Monster}
+    (hf : ∀ m, (f m).id = m.id) (h : s.ZonesOk) : (s.updateMonsters side pred f).ZonesOk := by
+  unfold State.updateMonsters
+  refine h.mono (fun side' => ?_) (fun i ⟨side', m, hm, hid⟩ => ?_)
+  · cases side <;> cases side' <;> exact List.Sublist.refl _
+  · by_cases hs : side' = side
+    · refine ⟨side', if pred m then f m else m, ?_, ?_⟩
+      · rw [State.player_modifyPlayer, ite_eq_left hs]
+        exact List.mem_map_of_mem hm
+      · split
+        · rw [hf]; exact hid
+        · exact hid
+    · refine ⟨side', m, ?_, hid⟩
+      rw [State.player_modifyPlayer, ite_eq_right hs]
+      exact hm
+
 /-- 改动第 `i` 只怪兽（不改变编号） -/
 theorem mem_updateAt {f : Monster → Monster} (hf : ∀ m, (f m).id = m.id) :
     ∀ {l : List Monster} {i : Nat} {m : Monster}, m ∈ l → ∃ m' ∈ updateAt f l i, m'.id = m.id
@@ -494,6 +511,7 @@ macro_rules
             | (split <;> (try split) <;> rfl)
             | (dsimp only; split <;> (try split) <;> rfl)
             | (split <;> (try simp only [Monster.negateIf_id]) <;> (try split) <;> rfl)) ?_
+      | with_reducible refine State.ZonesOk.updateMonsters (fun m => by with_unfolding_all first | rfl) ?_
       | with_reducible refine State.ZonesOk.hurtBy ?_
       | with_reducible refine State.ZonesOk.hurt ?_
       | with_reducible refine State.ZonesOk.battleDestroy ?_
@@ -651,6 +669,9 @@ theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option 
     cases a <;> cases b <;> simp only [State.resolve, ↓reduceIte, Bool.false_eq_true] <;> zones_tac
   | positions a b p =>
     cases a <;> cases b <;> simp only [State.resolve, ↓reduceIte, Bool.false_eq_true] <;> zones_tac
+  | massRemoval a b n burn =>
+    rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
+      split <;> (try split) <;> zones_tac
   | summonCard fd f pos =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fromDeck, c, d⟩ | ⟨fi, hs, fs, fdef, fz⟩ |
       ⟨ri, rhs, rfs, rd⟩ |

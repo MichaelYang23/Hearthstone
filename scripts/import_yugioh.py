@@ -601,6 +601,25 @@ TRAP_TEMPLATES = [
      lambda m: ("(.attack false)", ".massRemoval true false")),
     (ATTACK + r"Banish all Defense Position monsters your opponent controls\.",
      lambda m: ("(.attack false)", ".massRemoval false true")),
+    # Malevolent Catastrophe: as Heavy Storm (the script's `aux.ExceptThisCard`: the activated card left the field)
+    (ATTACK + r"Destroy all Spells and Traps on the field\.",
+     lambda m: ("(.attack false)", ".destroySpellTraps true true")),
+    # Radiant Mirror Force: the condition counts face-up Attack Position monsters (`Effect.massRemoval`'s `min`)
+    (r"When an opponent's monster declares an attack while they control (\d+) or more Attack Position monsters: "
+     r"Destroy all Attack Position monsters your opponent controls\.",
+     lambda m: ("(.attack false)", f".massRemoval true false {m[1]}")),
+    # Blazing Mirror Force: half the destroyed monsters' original ATK to yourself, then as much to the opponent
+    (ATTACK + r"Destroy as many Attack Position monsters your opponent controls as possible, and if you do, take "
+     r"damage equal to half the combined original ATK of those destroyed monsters, then inflict damage to your "
+     r"opponent equal to the damage you took\.", lambda m: ("(.attack false)", ".massRemoval true false 1 true")),
+    # Wall of Disruption (`Effect.weaken`): counts every monster the opponent controls, face-down ones included
+    (ATTACK + r"All Attack Position monsters your opponent currently controls lose (\d+) ATK for each monster they "
+     r"control\.", lambda m: ("(.attack false)", f".weaken {m[1]} true (some {{ opp := true, need := false }})")),
+    # Poseidon Wave (`Reward.tally`): the script counts face-up monsters only
+    (ATTACK + r"Target the attacking monster; negate the attack, and if you do, inflict (\d+) damage to your "
+     r"opponent for each Fish, Sea Serpent, or Aqua-Type monster you control\.",
+     lambda m: ("(.attack false)", f".negateAttack false (.tally {m[1]} {{ f := some {{ races := [.fish, .seaSerpent, "
+                ".aqua] }, mine := true, faceUp := true, need := false })")),
     (ATTACK + r"Target (?:the|that) attacking monster; destroy that target\.",
      lambda m: ("(.attack false)", ".removeAttacker false 0")),
     (ATTACK + r"Target (?:the|that) attacking monster; banish that target\.",
