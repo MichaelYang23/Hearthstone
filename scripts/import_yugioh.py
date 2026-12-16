@@ -661,6 +661,43 @@ TRAP_TEMPLATES = [
      lambda m: (".summonEffect", ".negateActivation false")),
 ]
 
+# Counter Traps that negate other activations and destroy the card (`Effect.negateActivation false`), with a timing
+# the older triggers above do not have (`Trigger.chaining`, `Chaining`): which activations (ygopro's
+# `re:IsHasType(EFFECT_TYPE_ACTIVATE)` with the activated card's type: `Link.card`, Pendulum Scales included; or
+# `re:IsActiveType(TYPE_MONSTER)`), whose (`rp==1-tp`) and when (`ph>PHASE_MAIN1 and ph<PHASE_MAIN2`; Trap Jammer
+# `ph>=PHASE_BATTLE_START and ph<=PHASE_DAMAGE`, not during damage calculation). "..., while you control ...:" is
+# `Card.ifControl` (`classify_trap`). The timing text with its separator, the `Trigger` and its Chinese.
+CHAINING = [
+    (r"When your opponent activates a Trap Card during the Battle Phase: ",
+     "(.chaining { opp := true, card := some { sort := .trap none }, battle := true, notCalc := true })",
+     "战斗阶段（伤害计算时除外）对方发动陷阱卡时"),
+    (r"Activate only when your opponent activates a Continuous Spell Card\. ",
+     "(.chaining { opp := true, card := some { sort := .spell (some .continuous) } })", "对方发动永续魔法卡时"),
+    (r"Activate only when your opponent activates a Continuous Trap Card\. ",
+     "(.chaining { opp := true, card := some { sort := .trap (some .continuous) } })", "对方发动永续陷阱卡时"),
+    (r"When a Spell/Trap Card is activated: ", "(.chaining { card := some { sort := .any } })", "魔法、陷阱卡发动时"),
+    (r"Activate only during the Battle Phase, when the effect of an opponent's Effect Monster is activated\. ",
+     "(.chaining { opp := true, monster := true, battle := true })", "战斗阶段对方发动怪兽的效果时"),
+    (r"During the Battle Phase, when a Spell/Trap Card, or monster effect, is activated: ",
+     "(.chaining { card := some { sort := .any }, monster := true, battle := true })",
+     "战斗阶段魔法、陷阱卡、怪兽的效果发动时"),
+    (r"When a monster effect is activated: ", "(.monsterEffect false)", None),
+    (r"When your opponent activates a Spell/Trap Card: ", ".oppSpellTrap", None),
+]
+CHAINING_ZH = {t: zh for _, t, zh in CHAINING if zh}
+NEG_DESTROY = (r"Negate the activation(?: and the effect of the card)?,? and (?:if you do, )?destroy "
+               r"(?:it|that card)\.")
+TRAP_TEMPLATES += [(w + NEG_DESTROY, lambda m, t=t: (t, ".negateActivation false")) for w, t, _ in CHAINING]
+# Armor Break, Counter Counter: no timing written, only what they negate.
+TRAP_TEMPLATES += [
+    (r"Negate the activation of an Equip Spell Card and destroy it\.",
+     lambda m: ("(.chaining { card := some { sort := .spell (some .equip) } })", ".negateActivation false")),
+    (r"Negate the activation of a Counter Trap Card, and destroy it\.",
+     lambda m: ("(.chaining { card := some { sort := .trap (some .counter) } })", ".negateActivation false")),
+]
+CHAINING_ZH["(.chaining { card := some { sort := .spell (some .equip) } })"] = "装备魔法卡发动时"
+CHAINING_ZH["(.chaining { card := some { sort := .trap (some .counter) } })"] = "反击陷阱卡发动时"
+
 # "target 1 card / monster / Spell / Trap in your opponent's GY; banish it" (`Effect.banishGrave`): the kind of card.
 GRAVE_WHAT = r"(card|monster|Spell/Trap(?: Card)?|Spell(?: Card)?|Trap(?: Card)?)"
 BANISH_TARGET = r"; banish (?:it|that target)\."
@@ -2713,6 +2750,8 @@ def summoning_zh(t: str) -> str | None:
 
 
 def trigger_zh(t: str) -> str:
+    if t in CHAINING_ZH:
+        return CHAINING_ZH[t]
     m = re.fullmatch(r"\(\.hurt (\d+)\)", t)
     if m:
         return f"自己要受到 {m[1]} 以上的战斗伤害的伤害计算时"
@@ -3849,7 +3888,7 @@ def control_cond(m: re.Match) -> tuple[str, str, str]:
         return "ctl", name_filter(m["name"]), f"自己场上有「{ZH_BY_EN[m['name']]}」"
     who = m["who"].strip()
     f = card_filter(who)
-    races = [RACE_ZH.get(r, r) for r in re.findall(RACE_RE, who)]
+    races = [RACE_ZH.get(r, r) for r in re.findall(RACE_RE, re.sub(r'"[^"]+"', "", who))]
     series = re.findall(r'"([^"]+)"', who)
     return "ctl", f, "自己场上有" + "".join(f"「{x}」" for x in series) + "".join(races) + "怪兽"
 
@@ -3958,9 +3997,10 @@ def classify_trap(c: dict) -> dict | None:
         r = (".free",) + as_tuple(s) if s is not None and not isinstance(s, dict) else None
     if r is None and c["property"] == "Counter":
         # "When a monster(s) would be Summoned, while you control an "X-Saber" monster: ...": the condition on the
-        # activating player's field (`Card.ifControl`, as in CONTROL_RE) in the middle of the timing. Saber Hole.
-        m = re.match(r"(When [^,:]+), while (you control [^:]+): ", text)
-        cm = re.match(CONTROL_RE, f"If {m[2]}: ") if m else None
+        # activating player's field (`Card.ifControl`, as in CONTROL_RE; "a face-up" is what it checks anyway) in the
+        # middle of the timing. Saber Hole, Feather Wind, Gladiator Beast War Chariot, Jolt Counter.
+        m = re.match(r"((?:During the Battle Phase, w|W)hen [^:]+?),? while (you control [^:]+): ", text)
+        cm = re.match(CONTROL_RE, f"If {m[2].replace(' a face-up ', ' a ')}: ") if m else None
         if cm:
             try:
                 cond = control_cond(cm)

@@ -2,7 +2,7 @@
 
 **由 `scripts/import_yugioh.py generate` 生成，请不要手动修改。**
 
-数据日期 2026-12-05。`YuGiOh/RealCards.lean` 收录了 1541 张卡，占全部 14470 张卡（同一张卡的不同密码算一张）的 10.6%。只收录模型能**精确**表示的卡：判断标准是英文效果文本，而不是人工挑选。
+数据日期 2026-12-05。`YuGiOh/RealCards.lean` 收录了 1552 张卡，占全部 14470 张卡（同一张卡的不同密码算一张）的 10.7%。只收录模型能**精确**表示的卡：判断标准是英文效果文本，而不是人工挑选。
 
 ## 收录的卡
 
@@ -13,7 +13,7 @@
 | 效果怪兽 | 427 | 6353 | 效果文本的每一句都是贯穿 / 直接攻击 / 两次攻击 / 按张数上升或下降攻击力 / 给场上的怪兽加减攻击力 / 不会被战斗破坏 / 不受战斗伤害 / 召唤规则的特殊召唤 / 可以作为 2 只的数量解放 / 可以不用解放作召唤 / 只在伤害步骤内的攻击力变化 / 封锁陷阱卡 / 封锁特殊召唤 / 召唤成功时陷阱卡不能发动 / 攻击之后变成守备表示 / 连击 / 不能选择为攻击对象 / 有条件的直接攻击 / 攻击时对方魔法·陷阱卡不能发动 / 召唤的回合不能攻击的固定写法（封锁特殊召唤的前面可以是「这张卡不能特殊召唤」），或者整段符合一个手坑、从手卡发动的起动效果、诱发效果、起动效果、诱发即时效果的模板（也可以是贯穿 / 直接攻击 / 不能选择为攻击对象加上一个诱发效果）；开头是从墓地除外卡作为代价的召唤规则（前面可以是「这张卡不能通常召唤」）的，其余的部分照样判断 |
 | 额外卡组的怪兽 | 95 | 2224 | 不含灵摆怪兽；第一行的素材符合一个模板（融合：卡名、系列、种族、属性、攻击力 / 守备力的上限、通常怪兽；同调：1 只调整 + 1 只（以上）调整以外的怪兽；超量：同样等级的怪兽 n 只（以上）；连接：怪兽 n 只（以上）），开头可以是「必须融合（同调、超量、连接）召唤」「这张卡的融合召唤不用上记的卡不能进行」这样的召唤条件，其余的部分和效果怪兽的条件一样 |
 | 魔法卡 | 213 | 2921 | 通常、速攻、永续、装备、场地、仪式魔法：效果文本整段符合一个模板（仪式魔法：仪式召唤收录了的仪式怪兽，或者某个属性的任意仪式怪兽） |
-| 陷阱卡 | 100 | 2105 | 通常、反击、永续陷阱：效果文本整段符合一个模板 |
+| 陷阱卡 | 111 | 2105 | 通常、反击、永续陷阱：效果文本整段符合一个模板 |
 
 ### 仪式怪兽
 
@@ -845,6 +845,7 @@
 
 | 卡名 | 英文名 | 种类 | 时点 | `Effect` | 代价 | 持续效果 | 1 回合 1 张 | 发动条件 | 发动的回合 |
 |---|---|---|---|---|---|---|---|---|---|
+| 铠甲破坏 | Armor Break | 反击陷阱 | 装备魔法卡发动时 | `.negateActivation false` |  |  |  |  |  |
 | 战线复归 | Back to the Front | 通常陷阱 | 没有条件 | `.reborn true {} true` |  |  |  |  |  |
 | 弩弓部队 | Ballista Squad | 通常陷阱 | 没有条件 | `.destroyCard { side := some .opp }` | `.tribute 1 { faceDown := true }` |  |  |  |  |
 | 竹头木屑 | Bamboo Scrap | 通常陷阱 | 没有条件 | `.tokens { name := "植物衍生物", level := 1, atk := 800, dfn := 500, race := .plant, attr := .earth } 2 true` | `.tribute 1 { races := [.plant], faceDown := true }` |  |  |  |  |
@@ -856,7 +857,9 @@
 | 活死人的呼声 | Call of the Haunted | 永续陷阱 | 没有条件 | `.reborn true` |  |  |  |  |  |
 | 公墓炸弹 | Cemetary Bomb | 通常陷阱 | 没有条件 | `.tally 100 { oppGrave := true }` |  |  |  |  |  |
 | 混沌落穴 | Chaos Trap Hole | 反击陷阱 | 自己或对方把怪兽通常召唤、反转召唤、特殊召唤之际 | `.negateSummon { attrs := [.light, .dark] } .banish` | `.payLP 2000` |  |  |  |  |
+| 威风堂堂 | Chivalry | 反击陷阱 | 战斗阶段对方发动怪兽的效果时 | `.negateActivation false` |  |  |  |  |  |
 | 强制脱出装置 | Compulsory Evacuation Device | 通常陷阱 | 没有条件 | `.bounce { spellTraps := false }` |  |  |  |  |  |
+| 反击反击 | Counter Counter | 反击陷阱 | 反击陷阱卡发动时 | `.negateActivation false` |  |  |  |  |  |
 | D.D.炸药 | D.D. Dynamite | 通常陷阱 | 没有条件 | `.tally 300 { oppBanished := true }` |  |  |  |  |  |
 | 魔宫的贿赂 | Dark Bribe | 反击陷阱 | 对方发动魔法、陷阱卡时 | `.negateActivation true` |  |  |  |  |  |
 | 邪恶防护罩 -暗黑之力- | Dark Mirror Force | 通常陷阱 | 对方怪兽宣言攻击时 | `.massRemoval false true` |  |  |  |  |  |
@@ -867,12 +870,15 @@
 | 次元幽闭 | Dimensional Prison | 通常陷阱 | 对方怪兽宣言攻击时 | `.removeAttacker true 0` |  |  |  |  |  |
 | 天罚 | Divine Wrath | 反击陷阱 | 怪兽的效果发动时 | `.negateActivation false` | `.discard 1` |  |  |  |  |
 | 吸收盾 | Draining Shield | 通常陷阱 | 对方怪兽宣言攻击时 | `.negateAttack false .heal` |  |  |  |  |  |
+| 地缚波 | Earthbound Wave | 反击陷阱 | 对方发动魔法、陷阱卡时 | `.negateActivation false` |  |  |  | 自己场上有「Earthbound Immortal」怪兽 |  |
 | 元素充能 | Elemental Recharge | 通常陷阱 | 没有条件 | `.tally 1000 { f := some { series := some "Elemental HERO" }, mine := true, faceUp := true } true` |  |  |  |  |  |
 | 突然进化 | Evo-Instant | 通常陷阱 | 没有条件 | `.summonCard .deck { series := some "Evolsaur" } none` | `.tribute 1 { races := [.reptile], faceDown := true }` |  |  |  |  |
 | 粗人对刺 | Expendable Dai | 通常陷阱 | 没有条件 | `.destroyCard {} false 1` | `.tribute 1 { races := [.warrior], faceDown := true }` |  |  |  |  |
+| 羽翼之风 | Feather Wind | 反击陷阱 | 魔法、陷阱卡发动时 | `.negateActivation false` |  |  |  | 自己场上有「元素英雄 羽翼侠」 |  |
 | 鱼弹突击 | Fish Depth Charge | 通常陷阱 | 没有条件 | `.destroyCard {} false 1` | `.tribute 1 { races := [.fish], faceDown := true }` |  |  |  |  |
 | 反冲 | Forced Back | 反击陷阱 | 自己或对方把怪兽通常召唤、反转召唤之际 | `.negateSummon {} .hand` |  |  |  |  |  |
 | 圣精灵的祝福 | Gift of The Mystical Elf | 通常陷阱 | 没有条件 | `.tally 300 { mine := true, opp := true } true` |  |  |  |  |  |
+| 剑斗兽的战车 | Gladiator Beast War Chariot | 反击陷阱 | 怪兽的效果发动时 | `.negateActivation false` |  |  |  | 自己场上有「Gladiator Beast」怪兽 |  |
 | 神之桎梏 格莱普尼尔 | Gleipnir, the Fetters of Fenrir | 通常陷阱 | 没有条件 | `.search { series := some "Nordic" } false false` |  |  |  |  |  |
 | 超重力网 | Gravity Bind | 永续陷阱 | 没有条件 | `.nothing` |  | `.noAttack { minLevel := 4 }` |  |  |  |
 | 崩界的守护龙 | Guardragon Cataclysm | 通常陷阱 | 没有条件 | `.destroyCards [{}, {}]` | `.tribute 1 { races := [.dragon], faceDown := true }` |  | 是 |  |  |
@@ -886,6 +892,7 @@
 | 神鸟攻击 | Icarus Attack | 通常陷阱 | 没有条件 | `.destroyCards [{}, {}]` | `.tribute 1 { races := [.wingedBeast], faceDown := true }` |  |  |  |  |
 | 鼓舞 | Inspiration | 通常陷阱 | 没有条件 | `.pump { f := { side := some .mine }, n := 700 }` |  |  |  |  |  |
 | 强欲之瓶 | Jar of Greed | 通常陷阱 | 没有条件 | `.draw 1` |  |  |  |  |  |
+| 猛力反击 | Jolt Counter | 反击陷阱 | 战斗阶段魔法、陷阱卡、怪兽的效果发动时 | `.negateActivation false` |  |  |  | 自己场上有「Battlin' Boxer」怪兽 |  |
 | 自业自得 | Just Desserts | 通常陷阱 | 没有条件 | `.tally 500 { opp := true }` |  |  |  |  |  |
 | 生命转换 | Life Equalizer | 通常陷阱 | 没有条件 | `.lp (.both 3000)` |  |  |  | 双方基本分相差 8000 以上 |  |
 | 伤停补时 | Loss Time | 通常陷阱 | 没有条件 | `.lp (.trail 1000 4000)` |  |  | 是 |  |  |
@@ -893,6 +900,7 @@
 | 魔法干扰阵 | Magic Jammer | 反击陷阱 | 魔法卡发动时 | `.negateActivation false` | `.discard 1` |  |  |  |  |
 | 魔力爆发 | Magical Explosion | 通常陷阱 | 没有条件 | `.tally 200 { myGrave := some { sort := .spell none } }` |  |  |  | 自己没有手卡 |  |
 | 魔弹-亡命之徒 | Magical Musket - Desperado | 通常陷阱 | 没有条件 | `.destroyCard { faceDown := false }` |  |  | 是 | 自己场上有「Magical Musket」怪兽 |  |
+| 魔弹-死者连发 | Magical Musket - Last Stand | 反击陷阱 | 对方发动魔法、陷阱卡时 | `.negateActivation false` |  |  | 是 | 自己场上有「Magical Musket」怪兽 |  |
 | 威风妖怪大暴风 | Majespecter Tempest | 反击陷阱 | 自己或对方把怪兽特殊召唤之际，或者怪兽的效果发动时 | `.negateSummon {} .destroy` | `.tribute 1 { races := [.spellcaster], attrs := [.wind], faceDown := true }` |  |  |  |  |
 | 威风妖怪龙卷 | Majespecter Tornado | 通常陷阱 | 没有条件 | `.destroyCard { spellTraps := false, side := some .opp } true` | `.tribute 1 { attrs := [.wind], races := [.spellcaster], faceDown := true }` |  |  |  |  |
 | 邪神之大灾害 | Malevolent Catastrophe | 通常陷阱 | 对方怪兽宣言攻击时 | `.destroySpellTraps true true` |  |  |  |  |  |
@@ -919,6 +927,7 @@
 | 六武众推参！ | Return of the Six Samurai | 通常陷阱 | 没有条件 | `.reborn true { series := some "Six Samurai" }` |  |  |  |  |  |
 | 能量提升 | Rising Energy | 通常陷阱 | 没有条件 | `.pump { n := 1500 }` | `.discard 1` |  |  |  |  |
 | 王宫的通告 | Royal Decree | 永续陷阱 | 没有条件 | `.nothing` |  | `.negateTraps` |  |  |  |
+| 王宫的陷落 | Royal Surrender | 反击陷阱 | 对方发动永续陷阱卡时 | `.negateActivation false` |  |  |  |  |  |
 | 剑之落穴 | Saber Hole | 反击陷阱 | 自己或对方把怪兽通常召唤、反转召唤、特殊召唤之际 | `.negateSummon {} .destroy` |  |  |  | 自己场上有「X-Saber」怪兽 |  |
 | 炸裂装甲 | Sakuretsu Armor | 通常陷阱 | 对方怪兽宣言攻击时 | `.removeAttacker false 0` |  |  |  |  |  |
 | 内置式机枪 | Secret Barrel | 通常陷阱 | 没有条件 | `.tally 200 { opp := true, oppSpellTraps := true, oppHand := true }` |  |  |  |  |  |
@@ -929,6 +938,7 @@
 | 神之宣告 | Solemn Judgment | 反击陷阱 | 自己或对方把怪兽通常召唤、反转召唤、特殊召唤之际，或者魔法、陷阱卡发动时 | `.negateSummon {} .destroy` | `.halfLP` |  |  |  |  |
 | 神之通告 | Solemn Strike | 反击陷阱 | 自己或对方把怪兽特殊召唤之际，或者怪兽的效果发动时 | `.negateSummon {} .destroy` | `.payLP 1500` |  |  |  |  |
 | 神之警告 | Solemn Warning | 反击陷阱 | 自己或对方把怪兽通常召唤、反转召唤、特殊召唤之际，或者包含特殊召唤怪兽效果的魔法、陷阱卡、怪兽的效果发动时 | `.negateSummon {} .destroy` | `.payLP 2000` |  |  |  |  |
+| 魔力终了宣告 | Spell-Stopping Statute | 反击陷阱 | 对方发动永续魔法卡时 | `.negateActivation false` |  |  |  |  |  |
 | 六芒星之咒缚 | Spellbinding Circle | 永续陷阱 | 没有条件 | `.attach { side := some .opp, faceDown := true }` |  | `.bind 0` |  |  |  |
 | 火灵术-「红」 | Spiritual Fire Art - Kurenai | 通常陷阱 | 没有条件 | `.damage 0 0` | `.tribute 1 { attrs := [.fire], faceDown := true } true` |  |  |  |  |
 | 星尘的残光 | Stardust Flash | 通常陷阱 | 没有条件 | `.reborn true { series := some "Stardust" }` |  |  |  |  |  |
@@ -936,6 +946,7 @@
 | 威吓之咆哮 | Threatening Roar | 通常陷阱 | 没有条件 | `.noAttacks` |  |  |  |  |  |
 | 激流葬 | Torrential Tribute | 通常陷阱 | 自己或对方召唤、反转召唤、特殊召唤怪兽时 | `.destroyMonsters true true` |  |  |  |  |  |
 | 落穴 | Trap Hole | 通常陷阱 | 对方通常召唤、反转召唤攻击力 1000 以上的怪兽时 | `.destroySummoned 1000` |  |  |  |  |  |
+| 陷阱干扰阵 | Trap Jammer | 反击陷阱 | 战斗阶段（伤害计算时除外）对方发动陷阱卡时 | `.negateActivation false` |  |  |  |  |  |
 | 毒蝎的陷阱 | Trap of the Poisonous Scorpion | 通常陷阱 | 对方怪兽宣言直接攻击时 | `.removeAttacker false 300` |  |  |  |  |  |
 | 光之放逐 | Vanquishing Light | 反击陷阱 | 自己或对方把怪兽通常召唤、反转召唤、特殊召唤之际 | `.negateSummon {} .destroy` | `.tribute 1 { series := some "Lightsworn", faceDown := true }` |  |  |  |  |
 | 和睦的使者 | Waboku | 通常陷阱 | 没有条件 | `.waboku` |  |  |  |  |  |
@@ -952,7 +963,7 @@
 
 | 缺少的机制 | 涉及的卡 |
 |---|---|
-| 其他通常魔法、速攻魔法、通常陷阱、反击陷阱的效果（召唤无效的其他写法、回到手卡、表示形式变更的其他写法、其他代价……） | 2982 张 |
+| 其他通常魔法、速攻魔法、通常陷阱、反击陷阱的效果（召唤无效的其他写法、回到手卡、表示形式变更的其他写法、其他代价……） | 2971 张 |
 | 留在场上的卡的其他持续效果（永续、装备、场地魔法，永续陷阱） | 1666 张 |
 | 额外卡组的怪兽的其他素材写法（「卡名不同的怪兽」「包含……的怪兽」「效果怪兽」……）、其他效果（其他召唤条件、取除超量素材之后的其他效果、看连接标记的效果……） | 2129 张 |
 | 有效果的仪式怪兽，其他仪式魔法（别的写法、仪式召唤收录不了的怪兽、解放墓地的怪兽……） | 211 张 |

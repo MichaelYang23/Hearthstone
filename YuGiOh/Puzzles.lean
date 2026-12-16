@@ -11392,4 +11392,163 @@ theorem puzzle282_rules :
       (fun s => s.me.monsters.map (s.atkOf .mine)) = some [1900, 1500] := by
   decide
 
+/-! ## 残局 283：陷阱干扰阵
+
+自己场上有青眼白龙（攻 3000），盖放着援军（通常陷阱：1 只怪兽的攻击力直到回合结束时上升 500）。
+对手场上有攻击表示的黑魔术师（攻 2500），盖放着陷阱干扰阵（反击陷阱：战斗阶段中，对方发动陷阱卡时，那个发动无效并破坏），
+基本分 1000。
+
+在战斗阶段发动援军会被陷阱干扰阵无效，青眼白龙攻击黑魔术师只有 500。主要阶段 1 发动援军，陷阱干扰阵不能响应，
+青眼白龙 3500 攻击黑魔术师：1000。 -/
+
+def puzzle283 (lp : Nat) : State :=
+  State.setup { monsters := [blueEyesWhiteDragon.toMonster], spellTraps := [reinforcements.toSet] }
+    { lp, monsters := [darkMagician.toMonster], spellTraps := [trapJammer.toSet] }
+
+theorem puzzle283_line :
+    (puzzle283 1000).isLethal [.activateSet 0 (some (.monster .mine 0)), .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 (some 0), .pass, .pass, .pass, .pass] = true := by
+  decide
+
+theorem puzzle283_wins : (puzzle283 1000).Wins := by decide +kernel
+
+theorem puzzle283_lp1001 : ¬ (puzzle283 1001).Wins := by decide +kernel
+
+/-- 战斗阶段发动援军：对手用陷阱干扰阵无效，青眼白龙还是 3000，两张卡都去了墓地；主要阶段 1 陷阱干扰阵不能发动；
+战斗阶段发动的速攻魔法（突进）它也不能响应。王宫的陷落只无效对方的永续陷阱（活死人的呼声，不能无效援军），
+魔力终了宣告只无效对方的永续魔法（和平使者，不能无效昼夜的大火灾） -/
+theorem puzzle283_rules :
+    ((puzzle283 8000).run [.toBattle, .pass, .pass, .activateSet 0 (some (.monster .mine 0)), .activateSet 0 none,
+      .pass, .pass]).map (fun s => (s.me.monsters.map (s.atkOf .mine), s.me.grave.map (·.name),
+        s.opp.grave.map (·.name))) = some ([3000], ["援军"], ["陷阱干扰阵"]) ∧
+    ((puzzle283 8000).run [.activateSet 0 (some (.monster .mine 0)), .activateSet 0 none]).isSome = false ∧
+    ((State.setup { monsters := [blueEyesWhiteDragon.toMonster], hand := [rushRecklessly] }
+        { spellTraps := [trapJammer.toSet] }).run [.toBattle, .pass, .pass, .activate 0 (some (.monster .mine 0)),
+          .activateSet 0 none]).isSome = false ∧
+    ((State.setup { grave := [darkMagician], spellTraps := [callOfTheHaunted.toSet] }
+        { spellTraps := [royalSurrender.toSet] }).run [.activateSet 0 (some (.grave .mine 0)), .activateSet 0 none,
+          .pass, .pass]).map (fun s => (s.me.monsters.length, s.me.grave.map (·.name))) =
+      some (0, ["黑魔术师", "活死人的呼声"]) ∧
+    ((State.setup { monsters := [blueEyesWhiteDragon.toMonster], spellTraps := [reinforcements.toSet] }
+        { spellTraps := [royalSurrender.toSet] }).run [.activateSet 0 (some (.monster .mine 0)),
+          .activateSet 0 none]).isSome = false ∧
+    ((State.setup { hand := [messengerOfPeace, ookazi] } { spellTraps := [spellStoppingStatute.toSet] }).run
+      [.activate 0 none, .activateSet 0 none, .pass, .pass]).map
+      (fun s => (s.me.spellTraps.length, s.me.grave.map (·.name))) = some (0, ["和平使者"]) ∧
+    ((State.setup { hand := [messengerOfPeace, ookazi] } { spellTraps := [spellStoppingStatute.toSet] }).run
+      [.activate 1 none, .activateSet 0 none]).isSome = false := by
+  decide
+
+/-! ## 残局 284：羽翼之风对反击反击
+
+自己手卡是昼夜的大火灾（给与对方 800 伤害），盖放着反击反击（反击陷阱：反击陷阱卡的发动无效并破坏）。
+对手场上有表侧表示的元素英雄 羽翼侠，盖放着羽翼之风（反击陷阱：自己场上有表侧表示的「元素英雄 羽翼侠」时，
+魔法·陷阱卡的发动无效并破坏），基本分 800。
+
+发动昼夜的大火灾，对手连锁羽翼之风，自己再连锁反击反击：羽翼之风被无效，昼夜的大火灾给与 800。 -/
+
+def puzzle284 (lp : Nat) : State :=
+  State.setup { hand := [ookazi], spellTraps := [counterCounter.toSet] }
+    { lp, monsters := [elementalHEROAvian.toMonster], spellTraps := [featherWind.toSet] }
+
+theorem puzzle284_line :
+    (puzzle284 800).isLethal [.activate 0 none, .activateSet 0 none, .activateSet 0 none, .pass, .pass] = true := by
+  decide
+
+theorem puzzle284_wins : (puzzle284 800).Wins := by decide +kernel
+
+theorem puzzle284_lp801 : ¬ (puzzle284 801).Wins := by decide +kernel
+
+/-- 羽翼侠里侧表示的话羽翼之风不能发动；不连锁反击反击的话昼夜的大火灾被无效；反击反击不能响应昼夜的大火灾
+（不是反击陷阱）。铠甲破坏无效装备魔法（传说之剑，精灵剑士还是 1400），不能无效通常魔法 -/
+theorem puzzle284_rules :
+    ((State.setup { hand := [ookazi] }
+        { monsters := [elementalHEROAvian.toMonster .faceDown], spellTraps := [featherWind.toSet] }).run
+      [.activate 0 none, .activateSet 0 none]).isSome = false ∧
+    ((puzzle284 8000).run [.activate 0 none, .activateSet 0 none, .pass, .pass]).map
+      (fun s => (s.opp.lp, s.me.grave.map (·.name), s.opp.grave.map (·.name))) =
+      some (8000, ["昼夜的大火灾"], ["羽翼之风"]) ∧
+    ((puzzle284 8000).run [.activate 0 none, .pass, .activateSet 0 none]).isSome = false ∧
+    ((State.setup { monsters := [celticGuardian.toMonster], hand := [legendarySword, ookazi] }
+        { spellTraps := [armorBreak.toSet] }).run [.activate 0 (some (.monster .mine 0)), .activateSet 0 none, .pass,
+          .pass]).map (fun s => (s.me.monsters.map (s.atkOf .mine), s.me.grave.map (·.name))) =
+      some ([1400], ["传说之剑"]) ∧
+    ((State.setup { monsters := [celticGuardian.toMonster], hand := [legendarySword, ookazi] }
+        { spellTraps := [armorBreak.toSet] }).run [.activate 1 none, .activateSet 0 none]).isSome = false := by
+  decide
+
+/-! ## 残局 285：威风堂堂对栗子球
+
+自己场上有青眼白龙（攻 3000），盖放着威风堂堂（反击陷阱：战斗阶段中，对方发动怪兽的效果时，那个发动无效并破坏）。
+对手场上没有怪兽，手卡有栗子球，基本分 3000。
+
+青眼白龙直接攻击，伤害计算时对手丢弃栗子球，自己连锁威风堂堂：栗子球的效果无效，3000。
+反击陷阱在伤害计算时也能发动（陷阱干扰阵除外）。 -/
+
+def puzzle285 (lp : Nat) : State :=
+  State.setup { monsters := [blueEyesWhiteDragon.toMonster], spellTraps := [chivalry.toSet] } { lp, hand := [kuriboh] }
+
+theorem puzzle285_line :
+    (puzzle285 3000).isLethal [.toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .activate 0 none,
+      .activateSet 0 none, .pass, .pass] = true := by
+  decide
+
+theorem puzzle285_wins : (puzzle285 3000).Wins := by decide +kernel
+
+theorem puzzle285_lp3001 : ¬ (puzzle285 3001).Wins := by decide +kernel
+
+/-- 不连锁威风堂堂的话栗子球挡下伤害；剑斗兽的战车（反击陷阱：自己场上有「剑斗兽」怪兽时，怪兽的效果的发动无效并破坏）
+也能无效栗子球（剑斗兽 独眼斗直接攻击 1900），自己场上没有「剑斗兽」怪兽的话不能发动 -/
+theorem puzzle285_rules :
+    ((puzzle285 8000).run [.toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .activate 0 none,
+      .pass, .pass]).map (fun s => s.opp.lp) = some 8000 ∧
+    ((State.setup { monsters := [gladiatorBeastAndal.toMonster], spellTraps := [gladiatorBeastWarChariot.toSet] }
+        { hand := [kuriboh] }).run [.toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .activate 0 none,
+          .activateSet 0 none, .pass, .pass]).map (fun s => s.opp.lp) = some 6100 ∧
+    ((State.setup { monsters := [blueEyesWhiteDragon.toMonster], spellTraps := [gladiatorBeastWarChariot.toSet] }
+        { hand := [kuriboh] }).run [.toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .activate 0 none,
+          .activateSet 0 none]).isSome = false := by
+  decide
+
+/-! ## 残局 286：猛力反击
+
+自己场上有青眼白龙（攻 3000）和燃烧拳击手 击后脑勺拳手（攻 800），盖放着猛力反击（反击陷阱：战斗阶段中，
+自己场上有「燃烧拳击手」怪兽时，魔法·陷阱卡或者怪兽的效果发动时，那个发动无效并破坏）。
+对手场上有攻击表示的黑魔术师（攻 2500），盖放着魔法筒，基本分 1300。
+
+青眼白龙攻击黑魔术师，对手发动魔法筒，自己连锁猛力反击：500，击后脑勺拳手直接攻击 800。
+击后脑勺拳手先攻击黑魔术师的话它被破坏，之后魔法筒就没有办法无效了。 -/
+
+def puzzle286 (lp : Nat) : State :=
+  State.setup { monsters := [blueEyesWhiteDragon.toMonster, battlinBoxerRabbitPuncher.toMonster],
+                spellTraps := [joltCounter.toSet] }
+    { lp, monsters := [darkMagician.toMonster], spellTraps := [magicCylinder.toSet] }
+
+theorem puzzle286_line :
+    (puzzle286 1300).isLethal [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .activateSet 0 none,
+      .activateSet 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by
+  decide
+
+theorem puzzle286_wins : (puzzle286 1300).Wins := by decide +kernel
+
+theorem puzzle286_lp1301 : ¬ (puzzle286 1301).Wins := by decide +kernel
+
+/-- 击后脑勺拳手先攻击黑魔术师被破坏（自己受到 1700）之后，青眼白龙攻击时对手发动魔法筒，猛力反击不能发动，
+自己再受到 3000。主要阶段 1 猛力反击不能发动；战斗阶段中自己发动的卡也会被它无效（突进） -/
+theorem puzzle286_rules :
+    ((puzzle286 8000).run [.toBattle, .pass, .pass, .attack 1 (some 0), .pass, .pass, .pass, .pass,
+      .attack 0 (some 0), .pass, .activateSet 0 none, .activateSet 0 none]).isSome = false ∧
+    ((puzzle286 8000).run [.toBattle, .pass, .pass, .attack 1 (some 0), .pass, .pass, .pass, .pass,
+      .attack 0 (some 0), .pass, .activateSet 0 none, .pass, .pass]).map
+      (fun s => (s.me.lp, s.me.monsters.length, s.opp.lp)) = some (3300, 1, 8000) ∧
+    ((State.setup { monsters := [blueEyesWhiteDragon.toMonster, battlinBoxerRabbitPuncher.toMonster],
+                    hand := [rushRecklessly], spellTraps := [joltCounter.toSet] } {}).run
+      [.activate 0 (some (.monster .mine 0)), .pass, .activateSet 0 none]).isSome = false ∧
+    ((State.setup { monsters := [blueEyesWhiteDragon.toMonster, battlinBoxerRabbitPuncher.toMonster],
+                    hand := [rushRecklessly], spellTraps := [joltCounter.toSet] } {}).run
+      [.toBattle, .pass, .pass, .activate 0 (some (.monster .mine 0)), .pass, .activateSet 0 none, .pass,
+        .pass]).map (fun s => (s.me.monsters.map (s.atkOf .mine), s.me.grave.map (·.name))) =
+      some ([3000, 800], ["猛力反击", "突进"]) := by
+  decide
+
 end YuGiOh.Puzzles

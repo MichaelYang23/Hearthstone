@@ -103,8 +103,10 @@
   「怪兽的效果发动时」（`Trigger.monsterEffect`）就是连锁上最后一环是怪兽的效果；
   「魔法卡发动时」（`Trigger.spellActivated`，魔法干扰阵）是魔法卡的发动，哪一方的都可以；
   「通常召唤时发动的怪兽效果发动时」（`Trigger.summonEffect`，叠返）是通常召唤成功时诱发的怪兽效果
-  （`Link.onSummon`：反转召唤成功时诱发的效果不算）。让对方抽 1 张的（魔宫的贿赂、无偿交换）对方卡组没有卡的话
-  不能发动；
+  （`Link.onSummon`：反转召唤成功时诱发的效果不算）。别的「……发动时」（`Trigger.chaining`）写着只限对方的发动、
+  只响应哪种卡的发动（装备魔法、永续魔法、永续陷阱、反击陷阱……）、也响应怪兽的效果、只在战斗阶段（陷阱干扰阵伤害计算时
+  不行）；「自己场上有……的场合」（羽翼之风、剑斗兽的战车、魔弹-死者连发、猛力反击）是 `Card.ifControl`。
+  让对方抽 1 张的（魔宫的贿赂、无偿交换）对方卡组没有卡的话不能发动；
 * 「不能特殊召唤」的怪兽（`MonsterSpec.noSpecial`，死灵骑士）不能被效果从墓地、卡组、手卡特殊召唤；
 * **以墓地的卡为对象加入手卡**（`Effect.recover`：魔法石采掘、魔法再生、死者转生、战士生还）：发动时以自己墓地里
   满足条件的 1 张卡为对象，结算时它还在墓地里的话加入手卡。「丢弃……，然后以……为对象」**先支付代价再选对象**，
@@ -503,6 +505,22 @@ structure SumWhen where
   alt : NegAlt := .none
   deriving Repr, DecidableEq
 
+/-- 「……发动时」的时点（`Trigger.chaining`）：连锁上最后一环是什么样的发动。卡的发动（魔法·陷阱卡、发动到灵摆区的
+灵摆怪兽卡：`Link.card` 是这张卡）要满足 `card`，怪兽的效果的发动（`Link.card` 是 `none`）要 `monster` 为真。
+陷阱干扰阵、铠甲破坏、魔力终了宣告、王宫的陷落、反击反击、羽翼之风、威风堂堂、猛力反击 -/
+structure Chaining where
+  /-- 只限对方的发动 -/
+  opp : Bool := false
+  /-- 能响应的卡的发动：发动的卡满足的条件（`none`：不响应卡的发动） -/
+  card : Option CardFilter := none
+  /-- 也响应怪兽的效果的发动 -/
+  monster : Bool := false
+  /-- 只在战斗阶段（ygopro：`ph>PHASE_MAIN1 and ph<PHASE_MAIN2`） -/
+  battle : Bool := false
+  /-- 伤害计算时不能发动（陷阱干扰阵：`ph>=PHASE_BATTLE_START and ph<=PHASE_DAMAGE`） -/
+  notCalc : Bool := false
+  deriving Repr, DecidableEq
+
 /-- 卡的效果什么时候能发动（「对方」都是相对于发动的一方） -/
 inductive Trigger where
   /-- 没有条件：伤害步骤以外，有优先权的任何时候。通常陷阱、速攻魔法 -/
@@ -541,6 +559,8 @@ inductive Trigger where
   /-- 伤害计算时（`Event.damageCalc`），自己要受到 `n` 以上的战斗伤害（哪一方的回合都可以；`State.hurtAtLeast`）。
   体力增强剂 超级Z（ygopro：`Duel.GetBattleDamage(tp)>=2000`） -/
   | hurt (n : Nat)
+  /-- 连锁上最后一环是 `k` 这样的发动时（`Chaining`）。陷阱干扰阵、铠甲破坏、魔力终了宣告、反击反击、威风堂堂 -/
+  | chaining (k : Chaining)
   deriving Repr, DecidableEq
 
 /-- 战斗破坏的怪兽的哪个数值（`TrigEffect.foe`、`Effect.lost`）：原本攻击力（`half` 为真时一半，小数舍去）、原本守备力、

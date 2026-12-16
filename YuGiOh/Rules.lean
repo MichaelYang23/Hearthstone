@@ -2484,6 +2484,14 @@ def State.triggerOk (s : State) (who : Side) : Trigger → Bool
     | some lost => lost.any fun l => l.side == who && (!grave || l.grave) && f.matches l.card
     | none => false
   | .hurt n => s.window == some .damageCalc && s.hurtAtLeast who n
+  | .chaining k =>
+    (!k.battle || s.phase == .battle) && (!k.notCalc || s.window != some .damageCalc) &&
+      match s.chain with
+      | l :: _ => (!k.opp || l.who != who) &&
+        match l.card with
+        | some c => k.card.any (·.matches c)
+        | none => k.monster
+      | [] => false
 
 /-- `who` 现在能从手卡（`fromHand`）或者魔法与陷阱区发动这种卡吗（不考虑速度、代价和对象） -/
 def State.timingOk (s : State) (who : Side) (fromHand : Bool) : CardKind → Bool

@@ -131,6 +131,11 @@ import YuGiOh.TurnBound
   已经变成里侧表示的是另一张卡了，不会被破坏（`State.destroyFaceUp_faceDown`）。
   死灵骑士的效果是必发的：有优先权的一方能发动它的话，只能发动它（`State.must_quick`）。
   魔宫的贿赂、无偿交换让对方抽 1 张，对方卡组没有卡的话不能发动（`State.refFor_bribe_empty`）。
+  别的「……发动时」（`Trigger.chaining`）：没有连锁时不满足（`State.triggerOk_chaining_nil`），连锁上最后一环是
+  卡的发动时看那张卡满足不满足条件（`State.triggerOk_chaining_card`；铠甲破坏不响应装备魔法以外的魔法卡
+  `State.triggerOk_chaining_spell`），是怪兽的效果时看响应不响应怪兽的效果（`State.triggerOk_chaining_monster`）；
+  威风堂堂、猛力反击只在战斗阶段（`State.triggerOk_chaining_battle`），陷阱干扰阵伤害计算时不能发动
+  （`State.triggerOk_chaining_calc`）。
   「不能特殊召唤」的怪兽不能被效果从墓地、卡组、手卡特殊召唤（`State.refFor_reborn_noSpecial`、
   `State.pickMonster_noSpecial`）。苏生纹章、银龙的轰咆这类卡只能以自己墓地里满足条件的怪兽为对象
   （`State.refFor_reborn_filter`、`State.refFor_reborn_own`）。
@@ -5908,6 +5913,49 @@ theorem State.triggerOk_summonEffect (s : State) (who : Side) :
   cases h : s.chain with
   | nil => simp
   | cons l ls => simp [Option.isNone_iff_eq_none]
+
+/-- 「……发动时」（`Trigger.chaining`）：没有连锁（没有发动）的话不满足 -/
+theorem State.triggerOk_chaining_nil {s : State} {who : Side} {k : Chaining} (h : s.chain = []) :
+    s.triggerOk who (.chaining k) = false := by
+  simp [State.triggerOk, h]
+
+/-- **「……发动时」**（`Trigger.chaining`）：连锁上最后一环是卡 `c` 的发动（魔法·陷阱卡、发动到灵摆区的灵摆怪兽卡）时，
+`c` 要满足 `k.card`；只限对方的话这一环是对方发动的，只在战斗阶段的话现在是战斗阶段，伤害计算时不能发动的话现在不是 -/
+theorem State.triggerOk_chaining_card {s : State} {who : Side} {k : Chaining} {l : Link} {ls : List Link}
+    {c : Card} (h : s.chain = l :: ls) (hc : l.card = some c) :
+    s.triggerOk who (.chaining k) = true ↔
+      (k.battle = true → s.phase = .battle) ∧ (k.notCalc = true → s.window ≠ some .damageCalc) ∧
+        (k.opp = true → l.who ≠ who) ∧ ∃ f, k.card = some f ∧ f.matches c = true := by
+  rcases k with ⟨opp, card, monster, battle, notCalc⟩
+  cases opp <;> cases battle <;> cases notCalc <;> cases card <;> simp [State.triggerOk, h, hc, and_assoc]
+
+/-- **「……发动时」**：连锁上最后一环是怪兽的效果的发动时，`k.monster` 要为真（其他条件和卡的发动一样） -/
+theorem State.triggerOk_chaining_monster {s : State} {who : Side} {k : Chaining} {l : Link} {ls : List Link}
+    (h : s.chain = l :: ls) (hc : l.card = none) :
+    s.triggerOk who (.chaining k) = true ↔
+      (k.battle = true → s.phase = .battle) ∧ (k.notCalc = true → s.window ≠ some .damageCalc) ∧
+        (k.opp = true → l.who ≠ who) ∧ k.monster = true := by
+  rcases k with ⟨opp, card, monster, battle, notCalc⟩
+  cases opp <;> cases battle <;> cases notCalc <;> simp [State.triggerOk, h, hc, and_assoc]
+
+/-- 只在战斗阶段的（威风堂堂、猛力反击、陷阱干扰阵）在主要阶段不能发动 -/
+theorem State.triggerOk_chaining_battle {s : State} {who : Side} {k : Chaining} (hk : k.battle = true)
+    (hp : s.phase ≠ .battle) : s.triggerOk who (.chaining k) = false := by
+  simp [State.triggerOk, hk, hp]
+
+/-- 陷阱干扰阵（`Chaining.notCalc`）伤害计算时不能发动（反击陷阱本来在伤害计算时也能发动） -/
+theorem State.triggerOk_chaining_calc {s : State} {who : Side} {k : Chaining} (hk : k.notCalc = true)
+    (hw : s.window = some .damageCalc) : s.triggerOk who (.chaining k) = false := by
+  simp [State.triggerOk, hk, hw]
+
+/-- 只响应某种魔法卡的发动的（铠甲破坏：装备魔法；魔力终了宣告：永续魔法）不响应别的种类的魔法卡的发动 -/
+theorem State.triggerOk_chaining_spell {s : State} {who : Side} {k : Chaining} {t t' : SpellType} {l : Link}
+    {ls : List Link} {c : Card} {e : Effect} {cost : Cost} {a : List Aura}
+    (hk : k.card = some { sort := .spell (some t) }) (h : s.chain = l :: ls) (hl : l.card = some c)
+    (hc : c.kind = .spell t' e cost a) (ht : t' ≠ t) : s.triggerOk who (.chaining k) = false := by
+  have := State.triggerOk_chaining_card (who := who) (k := k) h hl
+  simp only [hk, Option.some.injEq, exists_eq_left', CardFilter.matches, hc] at this
+  simpa [Ne.symm ht] using this
 
 /-- 只有通常召唤成功时诱发的效果记为 `onSummon`（反转召唤、反转、离场时诱发的都不是） -/
 theorem Monster.fires_onSummon {m : Monster} {side : Side} {ev : TrigEvent} {p : Pend}
