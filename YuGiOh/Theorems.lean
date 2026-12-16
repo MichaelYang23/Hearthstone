@@ -230,7 +230,12 @@ import YuGiOh.TurnBound
   `State.battleMod_noBattle`、`State.battleMod_bystander`）；冲刺战士攻击时上升（`State.battleMod_attacks`），
   电子化明星只在直接攻击时（`State.battleMod_direct`），蒸汽机人被攻击时下降（`State.battleMod_attacked`），
   月之女战士、正义盟军 风哮怪看战斗的对方怪兽是不是表侧表示的那些属性（`State.battleMod_attr`、
-  `State.battleMod_attr_attacked`）。怪兽的持续效果（总剑司令 加特姆士、超级流星）只在这只怪兽
+  `State.battleMod_attr_attacked`）。场地魔法、永续魔法的「只在伤害计算时」的变化（`State.clashMods`）只在伤害计算
+  （`AttackStep.damageCalc`）攻击怪兽的战斗里：没有战斗、还没到伤害计算、直接攻击、不在这次战斗里的怪兽都没有
+  （`State.clashMods_noBattle`、`State.clashMods_notCalc`、`State.clashMods_direct`、`State.clashMods_bystander`）；
+  摩天楼要攻击力比对方低（`Clash.mods_not_weaker`，比的是不算这种变化的攻击力 `State.atkNoClash`），
+  紫炎的霞城只降攻击的怪兽（`Clash.mods_role`），异界空间-A地带要另一只是自己的「外星」怪兽（`Clash.mods_foe`）。
+  怪兽的持续效果（总剑司令 加特姆士、超级流星）只在这只怪兽
   表侧表示时适用（`Monster.boostMods_faceDown`）；改变、翻开一只没有这种效果的怪兽不改变它们
   （`State.boost_updateMonster_nil`、`State.boost_flipTo`）。弱体化之假面只能在战斗中以攻击的怪兽为对象
   （`State.refFor_pump_noBattle`）；结算时对象已经变成里侧表示的话不变化（`State.resolve_pump_faceDown`）。
@@ -4570,10 +4575,22 @@ theorem State.battleMod_zeroAtk (s : State) (b : Attack) (z : Option Nat) (hb : 
     ({ s with battle := some { b with zeroAtk := z } } : State).battleMod side m = s.battleMod side m := by
   simp only [State.battleMod, hb]
 
+theorem State.atkWith_zeroAtk (s : State) (b : Attack) (z : Option Nat) (hb : s.battle = some b) (side : Side)
+    (m : Monster) (c : Mods) :
+    ({ s with battle := some { b with zeroAtk := z } } : State).atkWith side m c = s.atkWith side m c := by
+  simp only [State.atkWith, State.battleMod_zeroAtk s b z hb]
+  rfl
+
+/-- 记下桑迦的效果结算时的攻击力也不改变「只在伤害计算时」的变化 -/
+theorem State.clashMods_zeroAtk (s : State) (b : Attack) (z : Option Nat) (hb : s.battle = some b) (side : Side)
+    (m : Monster) :
+    ({ s with battle := some { b with zeroAtk := z } } : State).clashMods side m = s.clashMods side m := by
+  simp only [State.clashMods, State.atkNoClash, State.atkWith_zeroAtk s b z hb, hb]
+  rfl
+
 theorem State.atkOf_zeroAtk (s : State) (b : Attack) (z : Option Nat) (hb : s.battle = some b) (side : Side)
     (m : Monster) : ({ s with battle := some { b with zeroAtk := z } } : State).atkOf side m = s.atkOf side m := by
-  simp only [State.atkOf, State.battleMod_zeroAtk s b z hb]
-  rfl
+  simp only [State.atkOf, State.clashMods_zeroAtk s b z hb, State.atkWith_zeroAtk s b z hb]
 
 /-- 结算之后，这次伤害计算时攻击的怪兽的攻击力是 0 -/
 theorem State.battleAtk_zero (s : State) (who : Side) (b : Attack) (a : Monster) (hb : s.battle = some b)
@@ -6040,9 +6057,10 @@ theorem List.foldl_stable {α β : Type} (g : β → α → β) (b : β) (l : Li
     rw [List.foldl_cons, h a (List.mem_cons_self ..)]
     exact ih fun x hx => h x (List.mem_cons_of_mem _ hx)
 
-/-- 双方的魔法与陷阱区都没有「每有 1 张……，装备的怪兽的攻击力上升」的装备卡（`Aura.per`：团结之力、魔导师之力） -/
+/-- 双方的魔法与陷阱区都没有「每有 1 张……，装备的怪兽的攻击力上升」的装备卡（`Aura.per`：团结之力、魔导师之力），
+也没有「只在伤害计算时」的攻击力·守备力变化（`Aura.clash`：摩天楼、紫炎的霞城） -/
 def State.noPer (s : State) : Prop :=
-  ∀ w, ∀ c ∈ (s.player w).spellTraps, ∀ a ∈ c.card.kind.auras, ∀ p, a ≠ .per p
+  ∀ w, ∀ c ∈ (s.player w).spellTraps, ∀ a ∈ c.card.kind.auras, (∀ p, a ≠ .per p) ∧ ∀ k, a ≠ .clash k
 
 theorem State.noPer_congr {s t : State} (h1 : ∀ w, (t.player w).spellTraps = (s.player w).spellTraps)
     (h : s.noPer) : t.noPer := fun w c hc => h w c (h1 w ▸ hc)
@@ -6060,11 +6078,39 @@ theorem State.auraPer_nil (s : State) (m : Monster) (hq : s.noPer) : s.auraPer m
     · apply List.foldl_stable
       intro a ha
       have : a.perMods s w m = {} := by
-        cases a <;> first | rfl | exact absurd rfl (hq w c hc _ ha _)
+        cases a <;> first | rfl | exact absurd rfl ((hq w c hc _ ha).1 _)
       rw [this, Mods.add_empty]
     · rfl
   simp only [State.auraPer, hw]
   rfl
+
+theorem State.clashFold_nil (s : State) (hq : s.noPer) (w side : Side) (m o : Monster) (atk weaker : Bool) :
+    (s.player w).spellTraps.foldl (fun (acc : Mods) c =>
+      if c.faceUp && !s.auraOff c then
+        c.card.kind.auras.foldl (fun (acc : Mods) a => acc.add (a.clashMods w side m o atk weaker)) acc
+      else acc) {} = {} := by
+  apply List.foldl_stable
+  intro c hc
+  split
+  · apply List.foldl_stable
+    intro a ha
+    have : a.clashMods w side m o atk weaker = {} := by
+      cases a <;> first | rfl | exact absurd rfl ((hq w c hc _ ha).2 _)
+    rw [this, Mods.add_empty]
+  · rfl
+
+/-- 没有 `Aura.clash` 的话，「只在伤害计算时」的修正（`State.clashMods`）是 0 -/
+theorem State.clashMods_nil (s : State) (side : Side) (m : Monster) (hq : s.noPer) : s.clashMods side m = {} := by
+  unfold State.clashMods
+  split
+  · rfl
+  · dsimp only
+    split
+    · rfl
+    · split
+      · rfl
+      · simp only [State.clashFold_nil s hq]
+        rfl
 
 /-- 里侧表示的怪兽的持续效果（加特姆士、超级流星）不适用 -/
 theorem Monster.boostMods_faceDown (c : Monster) (who side : Side) (m : Monster) (h : c.faceUp = false) :
@@ -6135,18 +6181,19 @@ theorem State.defPerLoss_none (s : State) (side : Side) (m : Monster) (hm : m.sp
 theorem State.atkOf_atkPer (s : State) (side : Side) (m : Monster) {p : StatPer}
     (h : m.spec.atkPer = some p) (hf : m.faceUp = true) (hd : p.down = false) :
     s.atkOf side m = m.spec.atk + m.atkBonus + p.n * s.perCount side m p + (s.mods side m).atkUp +
-      (s.boost side m).atkUp + (s.battleMod side m).atkUp + (s.auraPer m).atkUp -
+      (s.boost side m).atkUp + (s.battleMod side m).atkUp + (s.auraPer m).atkUp + (s.clashMods side m).atkUp -
         ((s.mods side m).atkDown + (s.boost side m).atkDown + (s.battleMod side m).atkDown + m.atkLoss +
-          (s.auraPer m).atkDown) := by
-  simp [State.atkOf, State.atkPerBonus, State.atkPerLoss, h, hf, hd]
+          (s.auraPer m).atkDown + (s.clashMods side m).atkDown) := by
+  simp [State.atkOf, State.atkWith, State.atkPerBonus, State.atkPerLoss, h, hf, hd]
 
 /-- **秒杀之暗杀者**：按张数下降的（`StatPer.down`）从攻击力里减去「张数 × `n`」，不加 -/
 theorem State.atkOf_atkPer_down (s : State) (side : Side) (m : Monster) {p : StatPer}
     (h : m.spec.atkPer = some p) (hf : m.faceUp = true) (hd : p.down = true) :
     s.atkOf side m = m.spec.atk + m.atkBonus + (s.mods side m).atkUp + (s.boost side m).atkUp +
-      (s.battleMod side m).atkUp + (s.auraPer m).atkUp - ((s.mods side m).atkDown + (s.boost side m).atkDown +
-        (s.battleMod side m).atkDown + m.atkLoss + p.n * s.perCount side m p + (s.auraPer m).atkDown) := by
-  simp [State.atkOf, State.atkPerBonus, State.atkPerLoss, h, hf, hd]
+      (s.battleMod side m).atkUp + (s.auraPer m).atkUp + (s.clashMods side m).atkUp -
+        ((s.mods side m).atkDown + (s.boost side m).atkDown + (s.battleMod side m).atkDown + m.atkLoss +
+          p.n * s.perCount side m p + (s.auraPer m).atkDown + (s.clashMods side m).atkDown) := by
+  simp [State.atkOf, State.atkWith, State.atkPerBonus, State.atkPerLoss, h, hf, hd]
 
 /-- **破坏之剑士**：数对方场上表侧表示的和对方墓地里的满足条件的卡 -/
 theorem State.perCount_opp (s : State) (side : Side) (m : Monster) (f : CardFilter) (n : Nat) :
@@ -6235,9 +6282,10 @@ theorem State.atkOf_updateMonster (s : State) (side : Side) (id : Nat) (f : Mons
     (hn : ∀ c ∈ (s.player side).monsters, c.id = id → c.spec.noTraps = false ∧ (f c).spec.noTraps = false)
     (hq : s.noPer) : (s.updateMonster side id f).atkOf who m = s.atkOf who m := by
   have hq' : (s.updateMonster side id f).noPer := State.noPer_congr (fun w => by cases side <;> cases w <;> rfl) hq
-  simp only [State.atkOf, State.mods_updateMonster _ _ _ _ hn, State.boost_updateMonster_nil _ _ _ _ _ _ hb,
-    State.atkPerBonus_none _ _ _ hm, State.atkPerLoss_none _ _ _ hm, State.battleMod_nil _ _ _ hi,
-    State.auraPer_nil _ _ hq, State.auraPer_nil _ _ hq']
+  simp only [State.atkOf, State.atkWith, State.mods_updateMonster _ _ _ _ hn,
+    State.boost_updateMonster_nil _ _ _ _ _ _ hb, State.atkPerBonus_none _ _ _ hm, State.atkPerLoss_none _ _ _ hm,
+    State.battleMod_nil _ _ _ hi, State.auraPer_nil _ _ hq, State.auraPer_nil _ _ hq', State.clashMods_nil _ _ _ hq,
+    State.clashMods_nil _ _ _ hq']
 
 theorem State.defOf_updateMonster (s : State) (side : Side) (id : Nat) (f : Monster → Monster)
     (who : Side) (m : Monster) (hm : m.spec.atkPer = none) (hi : m.spec.inBattle = [])
@@ -6245,7 +6293,8 @@ theorem State.defOf_updateMonster (s : State) (side : Side) (id : Nat) (f : Mons
     (hq : s.noPer) : (s.updateMonster side id f).defOf who m = s.defOf who m := by
   have hq' : (s.updateMonster side id f).noPer := State.noPer_congr (fun w => by cases side <;> cases w <;> rfl) hq
   simp only [State.defOf, State.mods_updateMonster _ _ _ _ hn, State.defPerBonus_none _ _ _ hm,
-    State.defPerLoss_none _ _ _ hm, State.battleMod_nil _ _ _ hi, State.auraPer_nil _ _ hq, State.auraPer_nil _ _ hq']
+    State.defPerLoss_none _ _ _ hm, State.battleMod_nil _ _ _ hi, State.auraPer_nil _ _ hq, State.auraPer_nil _ _ hq',
+    State.clashMods_nil _ _ _ hq, State.clashMods_nil _ _ _ hq']
 
 theorem State.piercingOf_updateMonster (s : State) (side : Side) (id : Nat) (f : Monster → Monster)
     (who : Side) (m : Monster)
@@ -6312,10 +6361,11 @@ theorem State.atkOf_flipTo (s : State) (side : Side) (id : Nat) (pos : Position)
     (hm : m.spec.atkPer = none) (hi : m.spec.inBattle = [])
     (hb : ∀ c ∈ (s.player side).monsters, c.id = id → c.spec.boosts = [] ∧ c.spec.noTraps = false)
     (hq : s.noPer) : (s.flipTo side id pos).atkOf who m = s.atkOf who m := by
-  simp only [State.atkOf, State.mods_flipTo _ _ _ _ _ _ fun c hc hid => (hb c hc hid).2,
+  simp only [State.atkOf, State.atkWith, State.mods_flipTo _ _ _ _ _ _ fun c hc hid => (hb c hc hid).2,
     State.boost_flipTo _ _ _ _ _ _ fun c hc hid => (hb c hc hid).1, State.atkPerBonus_none _ _ _ hm,
     State.atkPerLoss_none _ _ _ hm, State.battleMod_nil _ _ _ hi, State.auraPer_nil _ _ hq,
-    State.auraPer_nil _ _ (State.noPer_flipTo s side id pos hq)]
+    State.auraPer_nil _ _ (State.noPer_flipTo s side id pos hq), State.clashMods_nil _ _ _ hq,
+    State.clashMods_nil _ _ _ (State.noPer_flipTo s side id pos hq)]
 
 theorem State.defOf_flipTo (s : State) (side : Side) (id : Nat) (pos : Position) (who : Side) (m : Monster)
     (hm : m.spec.atkPer = none) (hi : m.spec.inBattle = [])
@@ -6323,7 +6373,8 @@ theorem State.defOf_flipTo (s : State) (side : Side) (id : Nat) (pos : Position)
     (hq : s.noPer) : (s.flipTo side id pos).defOf who m = s.defOf who m := by
   simp only [State.defOf, State.mods_flipTo _ _ _ _ _ _ hn, State.defPerBonus_none _ _ _ hm,
     State.defPerLoss_none _ _ _ hm, State.battleMod_nil _ _ _ hi, State.auraPer_nil _ _ hq,
-    State.auraPer_nil _ _ (State.noPer_flipTo s side id pos hq)]
+    State.auraPer_nil _ _ (State.noPer_flipTo s side id pos hq), State.clashMods_nil _ _ _ hq,
+    State.clashMods_nil _ _ _ (State.noPer_flipTo s side id pos hq)]
 
 theorem State.battleAtk_flipTo (s : State) (side : Side) (id : Nat) (pos : Position) (b : Attack) (a : Monster)
     (ha : a.spec.atkPer = none) (hi : a.spec.inBattle = [])
@@ -9340,12 +9391,65 @@ theorem State.canChoose_destroyTop (s : State) (who : Side) (t : Top) :
       · simp
     | _ => simp [State.choiceRef]
 
+/-- 只改变一方的誓约（`State.lift`） -/
+abbrev State.setOaths (s : State) (w : Side) (g : List Oath → List Oath) : State :=
+  s.modifyPlayer w fun p => { p with oaths := g p.oaths }
+
+/-! 誓约不影响攻击力·守备力：一项一项地证（整个攻击力一起展开的话内核比较不过来） -/
+
+theorem State.mods_setOaths (s : State) (w : Side) (g : List Oath → List Oath) (side : Side) (m : Monster) :
+    (s.setOaths w g).mods side m = s.mods side m := by cases w <;> rfl
+
+theorem State.boost_setOaths (s : State) (w : Side) (g : List Oath → List Oath) (side : Side) (m : Monster) :
+    (s.setOaths w g).boost side m = s.boost side m := by cases w <;> rfl
+
+theorem State.battleMod_setOaths (s : State) (w : Side) (g : List Oath → List Oath) (side : Side) (m : Monster) :
+    (s.setOaths w g).battleMod side m = s.battleMod side m := by cases w <;> rfl
+
+theorem State.auraPer_setOaths (s : State) (w : Side) (g : List Oath → List Oath) (m : Monster) :
+    (s.setOaths w g).auraPer m = s.auraPer m := by cases w <;> rfl
+
+theorem State.perCount_setOaths (s : State) (w : Side) (g : List Oath → List Oath) (side : Side) (m : Monster)
+    (p : StatPer) : (s.setOaths w g).perCount side m p = s.perCount side m p := by
+  cases w <;> cases side <;> rfl
+
+theorem State.atkWith_setOaths (s : State) (w : Side) (g : List Oath → List Oath) (side : Side) (m : Monster)
+    (c : Mods) : (s.setOaths w g).atkWith side m c = s.atkWith side m c := by
+  simp only [State.atkWith, State.mods_setOaths, State.boost_setOaths, State.battleMod_setOaths,
+    State.auraPer_setOaths, State.atkPerBonus, State.atkPerLoss, State.perCount_setOaths]
+
+theorem State.clashMods_setOaths (s : State) (w : Side) (g : List Oath → List Oath) (side : Side) (m : Monster) :
+    (s.setOaths w g).clashMods side m = s.clashMods side m := by
+  simp only [State.clashMods, State.atkNoClash, State.atkWith_setOaths]
+  cases w <;> rfl
+
+theorem State.atkOf_setOaths (s : State) (w : Side) (g : List Oath → List Oath) (side : Side) (m : Monster) :
+    (s.setOaths w g).atkOf side m = s.atkOf side m := by
+  simp only [State.atkOf, State.clashMods_setOaths, State.atkWith_setOaths]
+
+theorem State.defOf_setOaths (s : State) (w : Side) (g : List Oath → List Oath) (side : Side) (m : Monster) :
+    (s.setOaths w g).defOf side m = s.defOf side m := by
+  simp only [State.defOf, State.clashMods_setOaths, State.mods_setOaths, State.battleMod_setOaths,
+    State.auraPer_setOaths, State.defPerBonus, State.defPerLoss, State.perCount_setOaths]
+
+theorem State.isTop_setOaths (s : State) (w : Side) (g : List Oath → List Oath) (who : Side) (t : Top)
+    (side : Side) (m : Monster) : (s.setOaths w g).isTop who t side m = s.isTop who t side m := by
+  simp only [State.isTop, State.topStat, State.atkOf_setOaths, State.defOf_setOaths]
+  cases w <;> rfl
+
+theorem State.topCount_setOaths (s : State) (w : Side) (g : List Oath → List Oath) (who : Side) (t : Top) :
+    (s.setOaths w g).topCount who t = s.topCount who t := by
+  have h : ∀ side, (s.setOaths w g).isTop who t side = s.isTop who t side :=
+    fun side => funext (State.isTop_setOaths s w g who t side)
+  simp only [State.topCount, h]
+  cases w <;> rfl
+
 /-- 「这张卡的效果」的例外只动誓约，最高的怪兽有几只不变 -/
 theorem State.lift_topCount (s : State) (l : Link) (who : Side) (t : Top) :
     (s.lift l).topCount who t = s.topCount who t := by
   unfold State.lift
   split
-  · cases l.who <;> rfl
+  · exact State.topCount_setOaths s l.who (·.erase l.ownOath) who t
   · rfl
 
 /-- **连锁结算停下来**：结算到破坏最高的怪兽的一环时，决斗还没结束、这一环没有被无效（也没有被人造人-念力震慑者、
@@ -10326,6 +10430,60 @@ theorem State.battleMod_attr_attacked (s : State) (b : Attack) (a d : Monster) (
   simp [State.battleMod, hb, hs, ha, hf, ht, hi, BattleWhen.holds, Mods.add]
   split <;> rfl
 
+/-! ## 只在伤害计算时的攻击力·守备力变化（摩天楼、暗黑都市、亚马逊的斗志、紫炎的霞城、异界空间-A地带） -/
+
+/-- 没有战斗的时候没有「只在伤害计算时」的变化 -/
+theorem State.clashMods_noBattle (s : State) (side : Side) (m : Monster) (h : s.battle = none) :
+    s.clashMods side m = {} := by
+  simp [State.clashMods, h]
+
+/-- 宣言攻击时、伤害步骤开始时（还没到伤害计算）也没有 -/
+theorem State.clashMods_notCalc (s : State) (b : Attack) (side : Side) (m : Monster) (hb : s.battle = some b)
+    (h : b.step ≠ .damageCalc) : s.clashMods side m = {} := by
+  simp [State.clashMods, hb, h]
+
+/-- 直接攻击也没有（「攻击怪兽的场合」：没有攻击对象） -/
+theorem State.clashMods_direct (s : State) (b : Attack) (side : Side) (m : Monster) (hb : s.battle = some b)
+    (h : b.target = none) : s.clashMods side m = {} := by
+  cases side <;> simp +contextual [State.clashMods, hb, h]
+
+/-- 不在这次战斗里的怪兽、里侧表示的怪兽也没有 -/
+theorem State.clashMods_bystander (s : State) (b : Attack) (side : Side) (m : Monster) (hb : s.battle = some b)
+    (h1 : side = .mine → b.attacker ≠ m.id) (h2 : side = .opp → b.target ≠ some m.id) : s.clashMods side m = {} := by
+  cases side <;> simp_all [State.clashMods]
+
+theorem State.clashMods_faceDown (s : State) (side : Side) (m : Monster) (h : m.faceUp = false) :
+    s.clashMods side m = {} := by
+  unfold State.clashMods
+  split <;> simp [h]
+
+/-- 没有这种变化的话，攻击力就是不算它的攻击力（`State.atkNoClash`） -/
+theorem State.atkOf_noClash (s : State) (side : Side) (m : Monster) (h : s.clashMods side m = {}) :
+    s.atkOf side m = s.atkNoClash side m := by
+  simp [State.atkOf, State.atkNoClash, h]
+
+/-- 条件都满足的话，上升、下降 `Clash` 里的数值 -/
+theorem Clash.mods_hit (k : Clash) (who side : Side) (m o : Monster) (atk weaker : Bool)
+    (hf : k.f.matches who side m = true) (hr : k.role.all (· == atk) = true)
+    (ho : k.foe.all (·.matches who side.other o) = true) (hw : (!k.weaker || weaker) = true) :
+    k.mods who side m o atk weaker = { atkUp := k.atkUp, atkDown := k.atkDown, defDown := k.defDown } := by
+  simp [Clash.mods, hf, hr, ho, hw]
+
+/-- **摩天楼、暗黑都市、亚马逊的斗志**：「攻击力比对方高的怪兽」（`Clash.weaker`）：
+不比另一只低的话没有变化 -/
+theorem Clash.mods_not_weaker (k : Clash) (who side : Side) (m o : Monster) (atk : Bool) (hk : k.weaker = true) :
+    k.mods who side m o atk false = {} := by
+  simp [Clash.mods, hk]
+
+/-- **紫炎的霞城**：只限攻击的怪兽的（`Clash.role`），攻击对象没有变化 -/
+theorem Clash.mods_role (k : Clash) (who side : Side) (m o : Monster) (atk weaker r : Bool) (hk : k.role = some r)
+    (h : r ≠ atk) : k.mods who side m o atk weaker = {} := by
+  cases r <;> cases atk <;> simp_all [Clash.mods]
+
+/-- **异界空间-A地带**：另一只战斗的怪兽不满足条件（`Clash.foe`）的话没有变化 -/
+theorem Clash.mods_foe (k : Clash) (who side : Side) (m o : Monster) (atk weaker : Bool) (g : MonsterFilter)
+    (hk : k.foe = some g) (h : g.matches who side.other o = false) : k.mods who side m o atk weaker = {} := by
+  simp [Clash.mods, hk, h]
 /-! ## 封锁陷阱卡：人造人-念力震慑者、王宫的通告、漆黑的战士 狼人 -/
 
 /-- **人造人-念力震慑者**：双方场上有表侧表示的人造人-念力震慑者（召唤的响应窗口里的除外：召唤还没有成功）的话 -/
@@ -11399,6 +11557,7 @@ theorem State.auraBlocked_not_fresh (s : State) (side : Side) (m : Monster) (hm 
   | battleProof => simp at h
   | per => simp at h
   | twice => simp at h
+  | clash => simp at h
 
 /-- **反转召唤**算「这回合召唤的」；手动从守备表示变成攻击表示的不算 -/
 theorem Monster.flipped_fresh (m : Monster) (h : m.pos = .faceDown) : m.flipped.fresh = true := by
@@ -11441,6 +11600,7 @@ theorem State.auraBlocked_other (s : State) (side : Side) (m : Monster)
   | battleProof => simp at h
   | per => simp at h
   | twice => simp at h
+  | clash => simp at h
 
 /-- 「不能攻击」的装备卡装备着的怪兽不能宣言攻击（`State.attackBlocked`） -/
 theorem State.attackBlocked_attached (s : State) (side who : Side) (m : Monster) (c : SetCard) (f : MonsterFilter)

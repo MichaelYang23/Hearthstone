@@ -625,7 +625,7 @@ def Aura.mods (a : Aura) (c : SetCard) (who side : Side) (m : Monster) : Mods :=
       | none => f.matches who side m
     if hit then ⟨au, ad, du, dd, pi⟩ else {}
   | .bind ad => if c.attached == some m.id then { atkDown := ad } else {}
-  | .noAttack _ | .negateTraps | .direct | .battleProof | .per _ | .twice => {}
+  | .noAttack _ | .negateTraps | .direct | .battleProof | .per _ | .twice | .clash _ => {}
 
 /-- `who` 一方场上的卡 `c` 对 `side` 一方的怪兽 `m` 的修正（只作用于表侧表示的怪兽） -/
 def SetCard.mods (c : SetCard) (who side : Side) (m : Monster) : Mods :=
@@ -791,25 +791,71 @@ def State.auraPer (s : State) (m : Monster) : Mods :=
       else acc) {}
   Mods.add (f .mine) (f .opp)
 
-/-- 现在的攻击力：原本攻击力，加上直到回合结束的上升（突进），按张数上升的数值（破坏之剑士），
-魔法陷阱卡和怪兽的持续效果的上升，「只在伤害步骤内」的上升（冲刺战士），装备卡按张数的上升（团结之力，`State.auraPer`），
-减去持续效果的下降、「只在伤害步骤内」的下降、直到回合结束的下降（弱体化之假面）和按张数下降的数值
-（秒杀之暗杀者；最低为 0：ygopro 也是全部加起来之后才取 0） -/
-def State.atkOf (s : State) (side : Side) (m : Monster) : Nat :=
+/-- 「只在伤害计算时」的变化（`Aura.clash`）以外的修正 `c` 都算上的攻击力：原本攻击力，加上直到回合结束的上升（突进），
+按张数上升的数值（破坏之剑士），魔法陷阱卡和怪兽的持续效果的上升，「只在伤害步骤内」的上升（冲刺战士），
+装备卡按张数的上升（团结之力，`State.auraPer`），减去持续效果的下降、「只在伤害步骤内」的下降、
+直到回合结束的下降（弱体化之假面）和按张数下降的数值（秒杀之暗杀者；最低为 0：ygopro 也是全部加起来之后才取 0），
+再加减 `c` -/
+def State.atkWith (s : State) (side : Side) (m : Monster) (c : Mods) : Nat :=
   let d := s.mods side m
   let e := s.boost side m
   let g := s.battleMod side m
   let q := s.auraPer m
-  m.spec.atk + m.atkBonus + s.atkPerBonus side m + d.atkUp + e.atkUp + g.atkUp + q.atkUp -
-    (d.atkDown + e.atkDown + g.atkDown + m.atkLoss + s.atkPerLoss side m + q.atkDown)
+  m.spec.atk + m.atkBonus + s.atkPerBonus side m + d.atkUp + e.atkUp + g.atkUp + q.atkUp + c.atkUp -
+    (d.atkDown + e.atkDown + g.atkDown + m.atkLoss + s.atkPerLoss side m + q.atkDown + c.atkDown)
 
-/-- 现在的守备力（和攻击力一样算） -/
+/-- 不算「只在伤害计算时」的变化的攻击力：摩天楼这样「攻击力比对方高的话」的条件比的是这个数值
+（ygopro 的 `c:GetAttack()` 在计算这只怪兽自己的攻击力的途中只算到排在前面的变化，这里两只都不算这种变化） -/
+def State.atkNoClash (s : State) (side : Side) (m : Monster) : Nat := s.atkWith side m {}
+
+/-- `who` 一方场上的卡的「只在伤害计算时」的变化 `k`（`Aura.clash`）对战斗的 `side` 一方的怪兽 `m` 的修正：
+`atk` 为真时 `m` 是攻击的怪兽，另一只战斗的怪兽是 `o`，`weaker` 是 `m` 的攻击力比 `o` 低 -/
+def Clash.mods (k : Clash) (who side : Side) (m o : Monster) (atk weaker : Bool) : Mods :=
+  if k.f.matches who side m && k.role.all (· == atk) && k.foe.all (·.matches who side.other o) &&
+      (!k.weaker || weaker) then
+    { atkUp := k.atkUp, atkDown := k.atkDown, defDown := k.defDown }
+  else {}
+
+/-- 一个持续效果的「只在伤害计算时」的修正（`Aura.clash` 以外的是 0） -/
+def Aura.clashMods (a : Aura) (who side : Side) (m o : Monster) (atk weaker : Bool) : Mods :=
+  match a with
+  | .clash k => k.mods who side m o atk weaker
+  | _ => {}
+
+/-- 场地魔法、永续魔法的「只在伤害计算时」的攻击力·守备力变化（`Aura.clash`：摩天楼、紫炎的霞城、异界空间-A地带）
+对 `side` 一方的怪兽 `m` 的修正：进行中的攻击到了伤害计算（`AttackStep.damageCalc`：ygopro 的 `PHASE_DAMAGE_CAL`，
+伤害计算前的窗口里也算），攻击的是怪兽（直接攻击没有），表侧表示的 `m` 是攻击的怪兽（自己的）或者攻击对象（对方的）；
+另一只战斗的怪兽是 `o`。双方的魔法与陷阱区的表侧表示的卡（效果被无效的陷阱卡的不算，`State.auraOff`）的这种变化
+加起来；比攻击力的时候两只都不算这种变化（`State.atkNoClash`） -/
+def State.clashMods (s : State) (side : Side) (m : Monster) : Mods :=
+  match s.battle with
+  | none => {}
+  | some b =>
+    let atk := side == .mine && b.attacker == m.id
+    let tgt := side == .opp && b.target == some m.id
+    if b.step != .damageCalc || !(atk || tgt) || !m.faceUp then {} else
+    match (if atk then b.target.bind s.opp.monster? else s.me.monster? b.attacker) with
+    | none => {}
+    | some o =>
+      let weaker := decide (s.atkNoClash side m < s.atkNoClash side.other o)
+      let f := fun (who : Side) =>
+        (s.player who).spellTraps.foldl (fun (acc : Mods) c =>
+          if c.faceUp && !s.auraOff c then
+            c.card.kind.auras.foldl (fun (acc : Mods) a => acc.add (a.clashMods who side m o atk weaker)) acc
+          else acc) {}
+      Mods.add (f .mine) (f .opp)
+
+/-- 现在的攻击力（`State.atkWith`）：再加上「只在伤害计算时」的变化（摩天楼，`State.clashMods`） -/
+def State.atkOf (s : State) (side : Side) (m : Monster) : Nat := s.atkWith side m (s.clashMods side m)
+
+/-- 现在的守备力（和攻击力一样算；「只在伤害计算时」的变化只有下降：异界空间-A地带） -/
 def State.defOf (s : State) (side : Side) (m : Monster) : Nat :=
   let d := s.mods side m
   let g := s.battleMod side m
   let q := s.auraPer m
+  let c := s.clashMods side m
   m.spec.dfn + m.defBonus + s.defPerBonus side m + d.defUp + g.defUp + q.defUp -
-    (d.defDown + m.defLoss + s.defPerLoss side m + q.defDown)
+    (d.defDown + m.defLoss + s.defPerLoss side m + q.defDown + c.defDown)
 
 /-- 有贯穿吗（自己的能力，或者装备卡给的） -/
 def State.piercingOf (s : State) (side : Side) (m : Monster) : Bool :=
@@ -825,7 +871,7 @@ def State.auraBlocked (s : State) (side : Side) (m : Monster) : Bool :=
         | some id => id == m.id
         | none => f.matches who side m && decide (f.minAtk ≤ s.atkOf side m) && (!f.fresh || m.fresh)
       | .bind _ => c.attached == some m.id
-      | .stats .. | .negateTraps | .direct | .battleProof | .per _ | .twice => false
+      | .stats .. | .negateTraps | .direct | .battleProof | .per _ | .twice | .clash _ => false
 
 /-- `side` 一方的怪兽 `m` 被场上表侧表示的怪兽的「……的怪兽不能攻击」（`MonsterSpec.lockAttack`）禁止宣言攻击吗
 （巨角猛犸） -/

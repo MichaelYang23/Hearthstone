@@ -17,7 +17,7 @@ import YuGiOh.Basic
 * 效果是一个起动效果（`IgnAbility`）的效果怪兽：42 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……；「1 回合 1 次：可以把这张卡变成里侧守备表示」的还可以再有一个反转召唤成功时的诱发效果，两边都算）；
 * 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：8 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
 * 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：95 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
-* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：208 张（通常、速攻、永续、装备、场地、仪式魔法）；
+* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：213 张（通常、速攻、永续、装备、场地、仪式魔法）；
 * 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：100 张（通常、反击、永续陷阱）。
 
 手坑、诱发效果、起动效果、诱发即时效果、魔法和陷阱要求英文效果文本**整段**符合一个模板（比如「Draw 2 cards.」）。
@@ -7240,6 +7240,14 @@ Tribute 1 face-up Level 8 or higher monster you control; draw 2 cards. -/
 def advanceDraw : Card :=
   { name := "上级抽卡", kind := .spell .normal (.draw 2) (cost := .tribute 1 { minLevel := 8 }) }
 
+/-- 亚马逊的斗志（Amazoness Fighting Spirit）· 永续魔法 · 密码 36100154
+
+名字带有「亚马逊」的怪兽向持有比那个攻击力高的攻击力的怪兽攻击的场合，只在伤害计算时攻击怪兽的攻击力上升1000。
+
+If your "Amazoness" monster attacks a monster with higher ATK, the attacking monster gains 1000 ATK during damage calculation only. -/
+def amazonessFightingSpirit : Card :=
+  { name := "亚马逊的斗志", kind := .spell .continuous .nothing (auras := [.clash { f := { series := some "Amazoness", side := some .mine }, role := some true, weaker := true, atkUp := 1000 }]), series := ["Amazoness"] }
+
 /-- 古代的整备场（Ancient Gear Workshop）· 通常魔法 · 密码 59811955
 
 ①：以自己墓地1只「古代的机械」怪兽为对象才能发动。那只怪兽加入手卡。
@@ -7527,6 +7535,14 @@ def cynetMining : Card :=
 If you control a "Dark Magician Girl" monster: Destroy all face-up monsters your opponent controls. -/
 def darkBurningAttack : Card :=
   { name := "黑·魔·导·爆·裂·破", kind := .spell .normal (.destroyMonsters false true {}), series := ["Signature move"], ifControl := some { series := some "Dark Magician Girl" } }
+
+/-- 暗黑都市（Dark City）· 场地魔法 · 密码 53527835
+
+①：「命运英雄」怪兽向持有比那个攻击力高的攻击力的怪兽攻击的场合，攻击怪兽的攻击力只在伤害计算时上升1000。
+
+If a "Destiny HERO" monster attacks a monster with a higher ATK, the attacking monster gains 1000 ATK during damage calculation only. -/
+def darkCity : Card :=
+  { name := "暗黑都市", kind := .spell .field .nothing (auras := [.clash { f := { series := some "Destiny HERO" }, role := some true, weaker := true, atkUp := 1000 }]) }
 
 /-- 黑核（Dark Core）· 通常魔法 · 密码 70231910
 
@@ -8258,6 +8274,14 @@ You can only equip this card to a Level 1 monster. A monster equipped with this 
 def optiCamouflageArmor : Card :=
   { name := "光学迷彩铠甲", kind := .spell .equip (.attach { minLevel := 1, maxLevel := 1 }) (auras := [.direct]) }
 
+/-- 异界空间-A地带（Otherworld - The "A" Zone）· 场地魔法 · 密码 60946968
+
+对方怪兽和自己场上存在的名字带有「外星」的怪兽战斗的场合，对方怪兽的攻击力·守备力只在伤害计算时下降300。
+
+If your opponent's monster battles an "Alien" monster you control, the opponent's monster loses 300 ATK and DEF during damage calculation only. -/
+def otherworldTheAZone : Card :=
+  { name := "异界空间-A地带", kind := .spell .field .nothing (auras := [.clash { f := { side := some .opp }, foe := some { series := some "Alien", side := some .mine, faceDown := true }, atkDown := 300, defDown := 300 }]) }
+
 /-- 麻药（Paralyzing Potion）· 装备魔法 · 密码 50152549
 
 机械族以外的怪兽装备可能。装备怪兽不能攻击宣言。
@@ -8498,6 +8522,14 @@ Special Summon 1 Level 2 or lower Plant-Type monster from your hand. -/
 def seedOfDeception : Card :=
   { name := "假种子", kind := .spell .quick (.summonCard .hand { races := [.plant], maxLevel := 2 } none) }
 
+/-- 紫炎的霞城（Shien's Castle of Mist）· 场地魔法 · 密码 11102908
+
+名字带有「六武众」的怪兽被攻击时，攻击怪兽的攻击力下降500。
+
+When a "Six Samurai" monster is attacked, the attacking monster loses 500 ATK during damage calculation only. -/
+def shiensCastleOfMist : Card :=
+  { name := "紫炎的霞城", kind := .spell .field .nothing (auras := [.clash { role := some true, foe := some { series := some "Six Samurai", faceDown := true }, atkDown := 500 }]), series := ["Shien"] }
+
 /-- 紫炎的狼烟（Shien's Smoke Signal）· 通常魔法 · 密码 54031490
 
 ①：从卡组把1只3星以下的「六武众」怪兽加入手卡。
@@ -8539,6 +8571,14 @@ def silverBowAndArrow : Card :=
 Target 1 Dragon Normal Monster in your GY; Special Summon that target. You can only activate 1 "Silver's Cry" per turn. -/
 def silversCry : Card :=
   { name := "银龙的轰咆", kind := .spell .quick (.reborn true { races := [.dragon], normal := true }), once := true }
+
+/-- 摩天楼（Skyscraper）· 场地魔法 · 密码 63035430
+
+①：「元素英雄」怪兽的攻击力只在向持有比自身的攻击力高的攻击力的怪兽攻击的伤害计算时上升1000。
+
+If an "Elemental HERO" monster attacks a monster that has a higher ATK, the attacking monster gains 1000 ATK during damage calculation only. -/
+def skyscraper : Card :=
+  { name := "摩天楼", kind := .spell .field .nothing (auras := [.clash { f := { series := some "Elemental HERO" }, role := some true, weaker := true, atkUp := 1000 }]), series := ["Skyscraper"] }
 
 /-- 地碎（Smashing Ground）· 通常魔法 · 密码 97169186
 
@@ -10978,6 +11018,7 @@ def spells : List Card := [
   acidRain,
   acidicDownpour,
   advanceDraw,
+  amazonessFightingSpirit,
   ancientGearWorkshop,
   ancientLeaf,
   ancientRules,
@@ -11013,6 +11054,7 @@ def spells : List Card := [
   cynetCrosswipe,
   cynetMining,
   darkBurningAttack,
+  darkCity,
   darkCore,
   darkEnergy,
   darkHole,
@@ -11102,6 +11144,7 @@ def spells : List Card := [
   oneTimePasscode,
   ookazi,
   optiCamouflageArmor,
+  otherworldTheAZone,
   paralyzingPotion,
   photonLead,
   poisonOfTheOldMan,
@@ -11130,11 +11173,13 @@ def spells : List Card := [
   scapegoat,
   scarletSecurity,
   seedOfDeception,
+  shiensCastleOfMist,
   shiensSmokeSignal,
   shinePalace,
   shootingStarBowCeal,
   silverBowAndArrow,
   silversCry,
+  skyscraper,
   smashingGround,
   sogen,
   soulOfThePure,

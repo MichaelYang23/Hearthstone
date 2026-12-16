@@ -1574,6 +1574,26 @@ structure MonsterSpec where
   twiceWith : Option String := none
   deriving Repr, DecidableEq
 
+/-- 场地魔法、永续魔法的「只在伤害计算时」的攻击力·守备力变化（`Aura.clash`，`State.clashMods`）：伤害步骤里
+（`AttackStep.damageCalc`）攻击对方怪兽的这次战斗（直接攻击没有），战斗的一只表侧表示的怪兽满足 `f`、`role`，
+另一只满足 `foe`（`MonsterFilter.side` 都从这张卡的控制者看），`weaker` 为真时还要攻击力比另一只低的话，
+它的攻击力上升 `atkUp`、下降 `atkDown`，守备力下降 `defDown`。
+ygopro 是 `PHASE_DAMAGE_CAL` 的 `EFFECT_UPDATE_ATTACK`；比攻击力的时候两只都不算这种变化（`State.atkNoClash`）。
+摩天楼（「元素英雄」攻击攻击力更高的怪兽，1000）、暗黑都市（「命运英雄」）、亚马逊的斗志（自己的「亚马逊」）、
+紫炎的霞城（攻击「六武众」的怪兽下降 500）、异界空间-A地带（和自己的「外星」怪兽战斗的对方怪兽下降 300） -/
+structure Clash where
+  f : MonsterFilter := {}
+  /-- `some true`：要是攻击的怪兽；`some false`：要是攻击对象；`none`：哪一只都可以 -/
+  role : Option Bool := none
+  /-- 战斗的另一只怪兽要满足的条件（`none`：没有条件） -/
+  foe : Option MonsterFilter := none
+  /-- 要比战斗的另一只怪兽的攻击力低 -/
+  weaker : Bool := false
+  atkUp : Nat := 0
+  atkDown : Nat := 0
+  defDown : Nat := 0
+  deriving Repr, DecidableEq
+
 /-- 留在场上的卡（永续、装备、场地魔法，永续陷阱）的持续效果。
 装备卡和取对象的永续陷阱只作用于它连着的那只怪兽（条件 `f` 不用），其他的作用于满足 `f` 的所有表侧表示怪兽。 -/
 inductive Aura where
@@ -1595,6 +1615,8 @@ inductive Aura where
   | per (p : StatPer)
   /-- 装备的怪兽在同 1 次的战斗阶段中可以攻击 2 次（`State.maxAttacks`）。闪光之双剑-雷震 -/
   | twice
+  /-- 「只在伤害计算时」的攻击力·守备力变化（`Clash`，`State.clashMods`）。摩天楼、紫炎的霞城、异界空间-A地带 -/
+  | clash (c : Clash)
   deriving Repr, DecidableEq
 
 /-- 卡的种类 -/

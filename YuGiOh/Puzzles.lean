@@ -11228,4 +11228,168 @@ theorem puzzle278_rules :
         [(s.step (.activateSet 0 (some (.monster .mine 0)))).isSome]) = some [false, true, false] := by
   decide
 
+/-! ## 残局 279：摩天楼
+
+自己场上有元素英雄 电光侠（攻 1600）、元素英雄 羽翼侠（攻 1000）和元素英雄 爆热女郎（攻 1200），手卡是摩天楼
+（场地魔法：「元素英雄」怪兽攻击攻击力比它高的怪兽的话，只在伤害计算时攻击力上升 1000：`Aura.clash`，
+`State.clashMods`）。对手场上有攻击表示的黑魔术师（攻 2500）和精灵剑士（攻 1400），基本分 1900。
+
+要比攻击对象的攻击力低才上升：电光侠攻击精灵剑士的话不上升（1600 > 1400）。发动摩天楼，电光侠攻击黑魔术师
+（2600，100），爆热女郎攻击精灵剑士（2200，800），羽翼侠直接攻击（1000），一共 1900。 -/
+
+def puzzle279 (lp : Nat) : State :=
+  State.setup { monsters := [elementalHEROSparkman.toMonster, elementalHEROAvian.toMonster,
+                  elementalHEROBurstinatrix.toMonster], hand := [skyscraper] }
+    { lp, monsters := [darkMagician.toMonster, celticGuardian.toMonster] }
+
+theorem puzzle279_line :
+    (puzzle279 1900).isLethal [.activate 0 none, .pass, .pass, .toBattle, .pass, .pass, .attack 0 (some 0), .pass,
+      .pass, .pass, .pass, .attack 2 (some 0), .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass,
+      .pass] = true := by
+  decide
+
+theorem puzzle279_wins : (puzzle279 1900).Wins := by decide +kernel
+
+theorem puzzle279_lp1901 : ¬ (puzzle279 1901).Wins := by decide +kernel
+
+/-- 宣言攻击时电光侠还是 1600，伤害计算前的窗口里（`AttackStep.damageCalc`）是 2600，结算完回到 1600；
+攻击精灵剑士的话不上升；羽翼侠攻击黑魔术师是 2000，还是被破坏，自己受到 500。
+暗黑都市也一样：命运英雄 扣杀人（攻 1200）攻击精灵剑士时是 2200 -/
+theorem puzzle279_rules :
+    ((puzzle279 8000).run [.activate 0 none, .pass, .pass, .toBattle, .pass, .pass, .attack 0 (some 0)]).map
+      (fun s => s.me.monsters.map (s.atkOf .mine)) = some [1600, 1000, 1200] ∧
+    ((puzzle279 8000).run [.activate 0 none, .pass, .pass, .toBattle, .pass, .pass, .attack 0 (some 0), .pass,
+      .pass]).map (fun s => (s.me.monsters.map (s.atkOf .mine), s.opp.monsters.map (s.atkOf .opp))) =
+      some ([2600, 1000, 1200], [2500, 1400]) ∧
+    ((puzzle279 8000).run [.activate 0 none, .pass, .pass, .toBattle, .pass, .pass, .attack 0 (some 0), .pass,
+      .pass, .pass, .pass]).map
+      (fun s => (s.opp.lp, s.me.monsters.map (s.atkOf .mine), s.opp.monsters.map (·.name))) =
+      some (7900, [1600, 1000, 1200], ["精灵剑士"]) ∧
+    ((puzzle279 8000).run [.activate 0 none, .pass, .pass, .toBattle, .pass, .pass, .attack 0 (some 1), .pass,
+      .pass]).map (fun s => s.me.monsters.map (s.atkOf .mine)) = some [1600, 1000, 1200] ∧
+    ((puzzle279 8000).run [.activate 0 none, .pass, .pass, .toBattle, .pass, .pass, .attack 1 (some 0), .pass,
+      .pass, .pass, .pass]).map (fun s => (s.me.lp, s.me.monsters.map (·.name))) =
+      some (7500, ["元素英雄 电光侠", "元素英雄 爆热女郎"]) ∧
+    ((State.setup { monsters := [destinyHERODunker.toMonster], spellTraps := [faceUp darkCity] }
+        { monsters := [celticGuardian.toMonster] }).run [.toBattle, .pass, .pass, .attack 0 (some 0), .pass,
+          .pass]).map (fun s => s.me.monsters.map (s.atkOf .mine)) = some [2200] := by
+  decide
+
+/-! ## 残局 280：紫炎的霞城
+
+自己场上有青眼白龙（攻 3000）、黑魔术师（攻 2500）和精灵剑士（攻 1400）。对手场上有表侧守备表示的六武众的侍从
+（守 2000）和攻击表示的六武众的隐退者（攻 400），场地魔法紫炎的霞城（「六武众」怪兽被攻击的话，攻击的怪兽只在伤害计算时
+攻击力下降 500），基本分 3000。
+
+黑魔术师攻击六武众的侍从只有 2000，破坏不了；要用青眼白龙（2500）去破坏它，黑魔术师攻击六武众的隐退者（2000，1600），
+精灵剑士直接攻击（1400），一共 3000。 -/
+
+def puzzle280 (lp : Nat) : State :=
+  State.setup { monsters := [blueEyesWhiteDragon.toMonster, darkMagician.toMonster, celticGuardian.toMonster] }
+    { lp, monsters := [chamberlainOfTheSixSamurai.toMonster .defense, elderOfTheSixSamurai.toMonster],
+      spellTraps := [faceUp shiensCastleOfMist] }
+
+theorem puzzle280_line :
+    (puzzle280 3000).isLethal [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass,
+      .attack 1 (some 0), .pass, .pass, .pass, .pass, .attack 2 none, .pass, .pass, .pass, .pass] = true := by
+  decide
+
+theorem puzzle280_wins : (puzzle280 3000).Wins := by decide +kernel
+
+theorem puzzle280_lp3001 : ¬ (puzzle280 3001).Wins := by decide +kernel
+
+/-- 青眼白龙攻击六武众的侍从：伤害计算时 2500，被攻击的侍从的守备力不变；黑魔术师攻击它是 2000 对 2000，
+谁都不被破坏；青眼白龙攻击六武众的隐退者给与 2100。攻击的是里侧守备表示的「六武众」怪兽也下降
+（ygopro 在伤害计算之前已经把它翻开了，模型在伤害计算里才翻开） -/
+theorem puzzle280_rules :
+    ((puzzle280 8000).run [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass]).map
+      (fun s => (s.me.monsters.map (s.atkOf .mine), s.opp.monsters.map (s.defOf .opp))) =
+      some ([2500, 2500, 1400], [2000, 0]) ∧
+    ((puzzle280 8000).run [.toBattle, .pass, .pass, .attack 1 (some 0), .pass, .pass, .pass, .pass]).map
+      (fun s => (s.me.lp, s.opp.monsters.map (·.name))) = some (8000, ["六武众的侍从", "六武众的隐退者"]) ∧
+    ((puzzle280 8000).run [.toBattle, .pass, .pass, .attack 0 (some 1), .pass, .pass, .pass, .pass]).map
+      (fun s => s.opp.lp) = some 5900 ∧
+    ((State.setup { monsters := [blueEyesWhiteDragon.toMonster] }
+        { monsters := [chamberlainOfTheSixSamurai.toMonster .faceDown], spellTraps := [faceUp shiensCastleOfMist] }).run
+      [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass]).map
+      (fun s => s.me.monsters.map (s.atkOf .mine)) = some [2500] := by
+  decide
+
+/-! ## 残局 281：异界空间-A地带
+
+自己场上有外星人士兵（攻 1900）和精灵剑士（攻 1400），手卡是异界空间-A地带（场地魔法：对方怪兽和自己的「外星」怪兽战斗的话，
+那只对方怪兽只在伤害计算时攻击力·守备力下降 300）。对手场上有表侧守备表示的元素英雄 黏土侠（守 2000），基本分 1400。
+
+外星人士兵攻击黏土侠只有 1900，自己反而受到 100。发动异界空间-A地带，黏土侠的守备力变成 1700，被破坏，
+精灵剑士直接攻击 1400。 -/
+
+def puzzle281 (lp : Nat) : State :=
+  State.setup { monsters := [alienShocktrooper.toMonster, celticGuardian.toMonster], hand := [otherworldTheAZone] }
+    { lp, monsters := [elementalHEROClayman.toMonster .defense] }
+
+theorem puzzle281_line :
+    (puzzle281 1400).isLethal [.activate 0 none, .pass, .pass, .toBattle, .pass, .pass, .attack 0 (some 0), .pass,
+      .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by
+  decide
+
+theorem puzzle281_wins : (puzzle281 1400).Wins := by decide +kernel
+
+theorem puzzle281_lp1401 : ¬ (puzzle281 1401).Wins := by decide +kernel
+
+/-- 外星人士兵攻击黏土侠：伤害计算时黏土侠是攻 500、守 1700；精灵剑士攻击的话不变（守 2000）。
+攻击力也下降：攻击基因狼人（攻 2000）时它是 1700；对手的异界空间-A地带不帮自己的外星人士兵，
+攻击基因狼人的话外星人士兵被破坏，自己受到 100 -/
+theorem puzzle281_rules :
+    ((puzzle281 8000).run [.activate 0 none, .pass, .pass, .toBattle, .pass, .pass, .attack 0 (some 0), .pass,
+      .pass]).map (fun s => (s.me.monsters.map (s.atkOf .mine), s.opp.monsters.map fun m => (s.atkOf .opp m,
+        s.defOf .opp m))) = some ([1900, 1400], [(500, 1700)]) ∧
+    ((puzzle281 8000).run [.activate 0 none, .pass, .pass, .toBattle, .pass, .pass, .attack 1 (some 0), .pass,
+      .pass]).map (fun s => s.opp.monsters.map (s.defOf .opp)) = some [2000] ∧
+    ((State.setup { monsters := [alienShocktrooper.toMonster], spellTraps := [faceUp otherworldTheAZone] }
+        { monsters := [geneWarpedWarwolf.toMonster] }).run [.toBattle, .pass, .pass, .attack 0 (some 0), .pass,
+          .pass]).map (fun s => s.opp.monsters.map (s.atkOf .opp)) = some [1700] ∧
+    ((State.setup { monsters := [alienShocktrooper.toMonster] }
+        { monsters := [geneWarpedWarwolf.toMonster], spellTraps := [faceUp otherworldTheAZone] }).run
+      [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass]).map
+      (fun s => (s.me.lp, s.me.monsters.length)) = some (7900, 0) := by
+  decide
+
+/-! ## 残局 282：亚马逊的斗志
+
+自己场上有亚马逊圣战士（攻 1700，自己场上每有 1 只「亚马逊」怪兽上升 100：1900）和亚马逊格斗战士（攻 1500），
+手卡是亚马逊的斗志（永续魔法：自己的「亚马逊」怪兽攻击攻击力比它高的怪兽的话，只在伤害计算时攻击力上升 1000）。
+对手场上有攻击表示的黑魔术师（攻 2500），基本分 1900。
+
+发动亚马逊的斗志，亚马逊圣战士攻击黑魔术师（2900，400），亚马逊格斗战士直接攻击（1500），一共 1900。
+亚马逊格斗战士先攻击的话 2500 对 2500 同归于尽，亚马逊圣战士只剩 1800。 -/
+
+def puzzle282 (lp : Nat) : State :=
+  State.setup { monsters := [amazonessPaladin.toMonster, amazonessFighter.toMonster],
+                hand := [amazonessFightingSpirit] }
+    { lp, monsters := [darkMagician.toMonster] }
+
+theorem puzzle282_line :
+    (puzzle282 1900).isLethal [.activate 0 none, .pass, .pass, .toBattle, .pass, .pass, .attack 0 (some 0), .pass,
+      .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by
+  decide
+
+theorem puzzle282_wins : (puzzle282 1900).Wins := by decide +kernel
+
+theorem puzzle282_lp1901 : ¬ (puzzle282 1901).Wins := by decide +kernel
+
+/-- 亚马逊圣战士攻击黑魔术师：伤害计算时 2900；亚马逊格斗战士先攻击的话同归于尽，亚马逊圣战士只剩 1800；
+对手的亚马逊的斗志不帮自己的「亚马逊」怪兽（还是 1900） -/
+theorem puzzle282_rules :
+    ((puzzle282 8000).run [.activate 0 none, .pass, .pass, .toBattle, .pass, .pass, .attack 0 (some 0), .pass,
+      .pass]).map (fun s => s.me.monsters.map (s.atkOf .mine)) = some [2900, 1500] ∧
+    ((puzzle282 8000).run [.activate 0 none, .pass, .pass, .toBattle, .pass, .pass, .attack 1 (some 0), .pass,
+      .pass, .pass, .pass]).map
+      (fun s => (s.me.monsters.map fun m => (m.name, s.atkOf .mine m), s.opp.monsters.length)) =
+      some ([("亚马逊圣战士", 1800)], 0) ∧
+    ((State.setup { monsters := [amazonessPaladin.toMonster, amazonessFighter.toMonster] }
+        { monsters := [darkMagician.toMonster], spellTraps := [faceUp amazonessFightingSpirit] }).run
+      [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass]).map
+      (fun s => s.me.monsters.map (s.atkOf .mine)) = some [1900, 1500] := by
+  decide
+
 end YuGiOh.Puzzles

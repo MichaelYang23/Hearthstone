@@ -2540,6 +2540,19 @@ def field(*mods: tuple) -> dict:
     return {"effect": ".nothing", "auras": [stats(*m[1:], f=lean_filter(m[0])) for m in mods]}
 
 
+def clash(f: str = "{}", attacker: bool = False, foe: str | None = None, weaker: bool = False, au: int = 0,
+          ad: int = 0, dd: int = 0) -> dict:
+    """A Field or Continuous Spell whose ATK/DEF change applies during damage calculation only (`Aura.clash`): to the
+    battling monster that matches `f` (the attacker only when `attacker`), when the other one matches `foe` and, with
+    `weaker`, has a higher ATK."""
+    fields = [f"f := {f}"] if f != "{}" else []
+    fields += ["role := some true"] if attacker else []
+    fields += [f"foe := some {foe}"] if foe else []
+    fields += ["weaker := true"] if weaker else []
+    fields += [f"{k} := {v}" for k, v in (("atkUp", au), ("atkDown", ad), ("defDown", dd)) if v]
+    return {"effect": ".nothing", "auras": [".clash { " + ", ".join(fields) + " }"]}
+
+
 # Equip, Field and Continuous Spells and Continuous Traps (cards that stay on the field): the
 # `Effect` on activation, the `Cost`, and the `Aura`s while the card is face-up on the field.
 EQUIP_TEMPLATES = [
@@ -2605,6 +2618,23 @@ FIELD_TEMPLATES = [
      r"points\.", lambda m: field((m[1], int(m[2]), 0, 0, int(m[3])))),
     (rf"All ({ATTR_RE}) monsters lose (\d+) ATK and gain (\d+) DEF\.",
      lambda m: field((m[1], 0, int(m[2]), int(m[3]), 0))),
+    # Skyscraper, Dark City: EFFECT_UPDATE_ATTACK with the condition `Duel.GetCurrentPhase()==PHASE_DAMAGE_CAL and
+    # Duel.GetAttackTarget()`, on the attacker of the archetype, 1000 if `c:GetAttack()<d:GetAttack()` (`Aura.clash`,
+    # `State.clashMods`).
+    (r'If an? ("[^"]+") monster attacks a monster (?:that has|with) a higher ATK, the attacking monster gains (\d+) '
+     r'ATK during damage calculation only\.',
+     lambda m: clash(boost_filter(m[1]), attacker=True, weaker=True, au=int(m[2]))),
+    # Shien's Castle of Mist: the attacker loses 500 when the attack target `d:IsSetCard(0x103d)` (face-up by then in
+    # ygopro, so the `foe` filter takes a face-down one too: the model flips it inside the damage calculation).
+    (r'When an? ("[^"]+") monster is attacked, the attacking monster loses (\d+) ATK during damage calculation '
+     r'only\.', lambda m: clash(attacker=True, foe=boost_filter(m[1], faceDown="true"), ad=int(m[2]))),
+    # Otherworld - The "A" Zone: target range `(0,LOCATION_MZONE)` (the opponent's battling monster), when the other
+    # battling monster is an "Alien" one this card's controller controls; EFFECT_UPDATE_ATTACK and
+    # EFFECT_UPDATE_DEFENSE.
+    (r'If your opponent\'s monster battles an? ("[^"]+") monster you control, the opponent\'s monster loses (\d+) ATK '
+     r'and DEF during damage calculation only\.',
+     lambda m: clash(lean_filter(side="some .opp"), foe=boost_filter(m[1], side="some .mine", faceDown="true"),
+                     ad=int(m[2]), dd=int(m[2]))),
 ]
 CONTINUOUS_SPELL_TEMPLATES = [
     (r"Increase the DEF of all monsters on your side of the field by (\d+) points\.",
@@ -2620,6 +2650,10 @@ CONTINUOUS_SPELL_TEMPLATES = [
     # `STATUS_FLIP_SUMMON_TURN` or `STATUS_SPSUMMON_TURN` (`MonsterFilter.fresh`, `Monster.fresh`).
     (r"Monsters cannot attack the turn they are Summoned\.",
      lambda m: {"effect": ".nothing", "auras": [f".noAttack {lean_filter(fresh='true')}"]}),
+    # Amazoness Fighting Spirit: like Skyscraper, also `Duel.GetAttacker():IsControler(e:GetHandlerPlayer())`.
+    (r'If your ("[^"]+") monster attacks a monster with higher ATK, the attacking monster gains (\d+) ATK during '
+     r'damage calculation only\.',
+     lambda m: clash(boost_filter(m[1], side="some .mine"), attacker=True, weaker=True, au=int(m[2]))),
 ]
 CONTINUOUS_TRAP_TEMPLATES = [
     (r"Level (\d+) or higher monsters cannot attack\.",
