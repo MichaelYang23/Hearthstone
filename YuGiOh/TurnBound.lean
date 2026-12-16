@@ -144,11 +144,13 @@ def stCount (l : List Card) : Nat := l.countP fun c => !c.isMonster
 /-- 手卡、卡组、盖放着的卡、额外卡组的卡每张 26，其中魔法陷阱卡（盖放着的卡都是）再加 4，怪兽的潜力，
 再加上还没有通常召唤时留着的 26（通常召唤成功时诱发的、从墓地特殊召唤的效果（迅捷河狸）用的是它）。
 魔法陷阱卡多算 4，是因为从墓地把怪兽卡加入手卡的效果（龙破坏之证）结算时预算会增加 26：
-发动这张卡减少的 30 要比这一环的 27 加上打开的窗口的 2 多 -/
+发动这张卡减少的 30 要比这一环的 27 加上打开的窗口的 2 多。
+还能发动墓地的效果的次数（`Player.graveLeft`）每次 34：发动时用掉，比连锁的一环最多增加的 `1 + 30`
+加上窗口的 2 多（`State.activateGrave_budget`） -/
 def Player.weight (p : Player) : Nat :=
   26 * (p.hand.length + p.deck.length + faceDowns p.spellTraps + p.extra.length) +
     4 * (stCount p.hand + stCount p.deck + faceDowns p.spellTraps) + potential p.monsters +
-    26 * (!p.normalSummoned).toNat + 26 * (!p.pendSummoned).toNat + 78 * (!p.refilled).toNat
+    26 * (!p.normalSummoned).toNat + 26 * (!p.pendSummoned).toNat + 78 * (!p.refilled).toNat + 34 * p.graveLeft
 
 /-- 诱发了、还没有发动的效果：4；结算时会让局面「变大」的（从墓地特殊召唤：`TrigEffect.safe` 不成立）30 -/
 def Pend.weight (p : Pend) : Nat := 4 + 26 * (!p.effect.safe).toNat
@@ -4659,6 +4661,93 @@ theorem State.activateScale_budget {s x : State} {i : Nat} (hw : s.window = none
       omega
     · contradiction
 
+/-! ## 墓地发动的效果 -/
+
+/-- 墓地的卡离开之后连锁上各环的对象的位置变了，预算不变 -/
+theorem Link.weight_leaveGrave (side : Side) (j : Nat) (l : Link) : (l.leaveGrave side j).weight = l.weight := rfl
+
+theorem chainWeight_leaveGrave (side : Side) (j : Nat) (ls : List Link) :
+    chainWeight (ls.map (Link.leaveGrave side j)) = chainWeight ls := by
+  induction ls with
+  | nil => rfl
+  | cons l ls ih =>
+    simp only [chainWeight, List.map_cons, List.sum_cons, List.map_map] at ih ⊢
+    rw [← ih]
+    rfl
+
+/-- 墓地的效果的代价：这张卡除外（墓地、除外的卡不计入预算），还能发动的次数减一（-34） -/
+theorem Player.fromGrave_weight (p : Player) (i : Nat) (c : Card) (h : 0 < p.graveLeft) :
+    (p.fromGrave i c).weight + 34 = p.weight := by
+  simp only [Player.fromGrave, Player.weight]
+  omega
+
+theorem State.gravePaid_window (s : State) (i : Nat) (c : Card) (g : GraveFx) (d : List Nat) :
+    (s.gravePaid i c g d).window = s.window := by
+  unfold State.gravePaid
+  cases s.priority <;> rfl
+
+/-- 墓地的效果的代价：这张卡除外（-34，`Player.fromGrave_weight`），另外的代价丢弃的手卡每张 -26 -/
+theorem State.gravePaid_core (s : State) (i : Nat) (c : Card) (g : GraveFx) (d : List Nat)
+    (h : 0 < (s.player s.priority).graveLeft) :
+    (s.gravePaid i c g d).core + 34 + 26 * (g.cost.discarded d ((s.player s.priority).fromGrave i c)).length ≤
+      s.core := by
+  have h1 := Cost.pay_weight_discarded g.cost d ((s.player s.priority).fromGrave i c)
+  have h2 := Player.fromGrave_weight (s.player s.priority) i c h
+  unfold State.gravePaid
+  cases hs : s.priority <;> rw [hs] at h1 h2 <;>
+    simp only [State.core, State.modifyPlayer, State.player, State.battleBudget] at h1 h2 ⊢ <;> omega
+
+/-- **发动墓地的效果**：用掉还能发动的次数（-34），另外的代价丢弃的手卡每张 -26（它们诱发的效果每个 +4），
+连锁多一环（最多 +1 + 30），窗口最多 +2 -/
+theorem State.activateGrave_budget {s x : State} {i : Nat} {t : Option Target} {d : List Nat}
+    (h : s.activateGrave i t d = some x) : x.budget < s.budget := by
+  unfold State.activateGrave at h
+  cases hc : (s.player s.priority).grave[i]? with
+  | none => simp [hc] at h
+  | some c =>
+    simp only [hc] at h
+    cases hg : c.graveAbility with
+    | none => simp [hg] at h
+    | some g =>
+      simp only [hg] at h
+      split at h
+      · rename_i hok
+        simp only [State.graveOk, Bool.and_eq_true, decide_eq_true_eq] at hok
+        have hcore := State.gravePaid_core s i c g d hok.1.1.2
+        cases hr : (s.gravePaid i c g d).refFor s.priority g.effect t with
+        | none => simp [hr] at h
+        | some r =>
+          simp only [hr] at h
+          split at h
+          · simp only [Option.some.injEq] at h
+            subst h
+            have hf := pendWeight_filter_le (discardFires s.priority false false
+              (g.cost.discarded d ((s.player s.priority).fromGrave i c))) (fun p => !p.misses)
+            have hfw := discardFires_weight s.priority false false
+              (g.cost.discarded d ((s.player s.priority).fromGrave i c))
+            have hg30 := Effect.growth_le g.effect
+            have hwin : windowWeight (some (s.window.getD .activation)) =
+                windowWeight (s.gravePaid i c g d).window := by
+              rw [State.gravePaid_window]
+              exact windowWeight_getD s.window
+            have hcl := chainWeight_leaveGrave s.priority i s.chain
+            have hw := State.windowBudget_le
+              ({ s.gravePaid i c g d with
+                  chain := { who := s.priority, card := none, effect := g.effect, speed := g.speed, isTrap := false,
+                             ref := r, spellFx := !c.isMonster,
+                             after := (discardFires s.priority false false
+                               (g.cost.discarded d ((s.player s.priority).fromGrave i c))).filter
+                                 fun p => !p.misses } ::
+                    s.chain.map (Link.leaveGrave s.priority i),
+                  window := some (s.window.getD .activation), priority := s.priority.other, passes := 0,
+                  pending := [],
+                  used := if g.once then s.used ++ [(s.priority, c.name, .grave)] else s.used } : State)
+            simp only [State.budget, State.core, State.battleBudget, chainWeight, List.map_cons, List.sum_cons,
+              Link.weight, Link.growth, pendWeight_nil] at hw hcore hcl ⊢
+            omega
+          · contradiction
+      · contradiction
+
 theorem State.turnAction_budget {s x : State} {a : Action} (hw : s.window = none)
     (h : s.turnAction a = some x) : x.budget < s.budget := by
   cases a with
@@ -4704,6 +4793,7 @@ theorem State.turnAction_budget {s x : State} {a : Action} (hw : s.window = none
   | trigger k t => simp [State.turnAction] at h
   | choose t => simp [State.turnAction] at h
   | quick i t => simp [State.turnAction] at h
+  | activateGrave i t d => simp [State.turnAction] at h
   | ignite i ts t => exact State.ignite_budget hw h
   | extraSummon i ts d z => exact State.extraSummon_budget hw h
 
@@ -4728,6 +4818,7 @@ theorem State.step_budget {s s' : State} {a : Action} (h : s.step a = some s') :
     | activate i t => exact State.activateFrom_budget hc
     | activateSet i t => exact State.activateFrom_budget hc
     | quick i t ds => exact State.quickEffect_budget hc
+    | activateGrave i t d => exact State.activateGrave_budget hc
     | trigger k t => simp [State.stepMain] at hc
     | choose t => simp [State.stepMain] at hc
     | _ =>

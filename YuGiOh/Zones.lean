@@ -1352,6 +1352,30 @@ theorem State.ZonesOk.quickEffect {s x : State} {i : Nat} {t : Option Target} {d
         · contradiction
       · contradiction
 
+/-- 发动墓地的效果：墓地的卡除外、支付代价（丢弃手卡之类），场上不变 -/
+theorem State.ZonesOk.activateGrave {s x : State} {i : Nat} {t : Option Target} {d : List Nat} (h : s.ZonesOk)
+    (hx : s.activateGrave i t d = some x) : x.ZonesOk := by
+  unfold State.activateGrave at hx
+  dsimp only at hx
+  split at hx
+  · contradiction
+  · rename_i c _
+    split at hx
+    · contradiction
+    · rename_i g _
+      have h1 : (s.gravePaid i c g d).ZonesOk :=
+        State.ZonesOk.modifyPlayer (fun p => Cost.pay_monsters g.cost d (p.fromGrave i c))
+          (fun p => Cost.pay_spellTraps g.cost d (p.fromGrave i c)) h
+      split at hx
+      · split at hx
+        · contradiction
+        · split at hx
+          · simp only [Option.some.injEq] at hx
+            subst hx
+            exact State.ZonesOk.players h1 rfl rfl
+          · contradiction
+      · contradiction
+
 /-- 灵摆召唤：怪兽只会变多，魔法与陷阱区不变 -/
 theorem State.ZonesOk.pendulum {s x : State} {hs : List (Nat × Bool)} {up : Option (Nat × Bool × Zone)}
     (h : s.ZonesOk) (hx : s.pendulum hs up = some x) : x.ZonesOk := by
@@ -1459,6 +1483,7 @@ theorem State.ZonesOk.turnAction {s x : State} {a : Action} (h : s.ZonesOk) (hx 
   | trigger k t => simp [State.turnAction] at hx
   | choose t => simp [State.turnAction] at hx
   | quick i t ds => simp [State.turnAction] at hx
+  | activateGrave i t d => simp [State.turnAction] at hx
   | ignite i ts t =>
     simp only [State.turnAction] at hx
     unfold State.ignite at hx
@@ -1526,6 +1551,7 @@ theorem State.ZonesOk.step {s s' : State} {a : Action} (h : s.ZonesOk) (hs : s.s
     | activate i t => exact State.ZonesOk.activateFrom h hc
     | activateSet i t => exact State.ZonesOk.activateFrom h hc
     | quick i t ds => exact State.ZonesOk.quickEffect h hc
+    | activateGrave i t d => exact State.ZonesOk.activateGrave h hc
     | trigger k t => simp [State.stepMain] at hc
     | choose t => simp [State.stepMain] at hc
     | _ =>

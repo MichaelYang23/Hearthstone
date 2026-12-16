@@ -3293,6 +3293,8 @@ def keyword_zh(k: str) -> str:
     """The Chinese name of an ability from `keyword_of`."""
     if k.startswith("proc := "):
         return proc_zh(k)
+    if k.startswith("graveFx := "):
+        return "墓地发动的效果"
     return KEYWORD_ZH_DYN[k] if k in KEYWORD_ZH_DYN else KEYWORD_ZH[k]
 
 
@@ -3527,6 +3529,68 @@ RITUAL_REMINDER = (r'(?:You can Ritual Summon this card with "[^"]+"\.|This (?:c
                    r'\d+ or more as a Tribute from the field or your hand\.)?)')
 
 
+# "During your Main Phase, except the turn this card was sent to the GY: You can banish this card from your GY, then
+# target 1 face-up Spell/Trap on the field; destroy it." (Galaxy Cyclone) and the like at the end of a card's text: an
+# effect activated in the GY by banishing the card itself as its cost (`GraveFx`, `Action.activateGrave`; ygopro's
+# `aux.bfgcost`, or a cost that banishes it and then discards: Luna Light Perfume). Without a timing it is an ignition
+# effect (EFFECT_TYPE_IGNITION in LOCATION_GRAVE: Mezuki, The Phantom Knights of Silent Boots), and so is "During your
+# Main Phase"; "During your turn" (Skill Successor) and "During either player's turn" are quick effects
+# (EFFECT_TYPE_QUICK_O, `Trigger.free`; `GraveFx.myTurn` for the turn player's). "except the turn this card was sent to
+# the GY" is `aux.exccon` (`GraveFx.notFresh`: only a card that was in the GY when the turn began, `Card.old`), and a
+# closing "You can only use this effect of "<this card>" once per turn." is `GraveFx.once` (SetCountLimit(1, code) on
+# this effect alone). The rest after "then" (or after ";") must be a Normal Spell's text (`SPELL_TEMPLATES`) whose
+# effect does not use the card itself (GRAVE_EFFECTS: it has been banished, `Link.card` is `none`), with no cost but
+# discarding cards (`Cost.graveOk`). The rest of the card's text is classified as if the sentence were not there; a
+# card that also has "You can only activate 1 "<this card>" per turn." (`Card.once`) is left out, since its name lock
+# (`Player.locked`) would also stop the GY effect, which ygopro counts apart (EFFECT_COUNT_CODE_OATH).
+GRAVE_RE = (r"(?:^|(?<=\. ))(?:(?P<when>During your Main Phase|During your turn|During either player's turn)"
+            r"(?P<fresh>, except the turn this card was sent to the (?:GY|Graveyard))?: )?"
+            r"You can banish this card from your (?:GY|Graveyard)(?P<sep>, then |; )(?P<body>.+?)"
+            r'(?: You can only use this effect of "(?P<once>[^"]+)" once per turn\.)?')
+GRAVE_WHEN = {None: (".main", False), "During your Main Phase": (".main", False), "During your turn": (".free", True),
+              "During either player's turn": (".free", False)}
+GRAVE_EFFECTS = (".destroyCard ", ".recover ", ".search ", ".dump ", ".reborn ", ".pump ")
+
+
+def grave_of(c: dict, text: str) -> tuple[str, dict | None]:
+    """The text `text` of `c` without a closing GY effect (GRAVE_RE), and the `GraveFx` (as a dict) if it had one."""
+    m = re.search(GRAVE_RE + "$", text)
+    if not m or (m["once"] and m["once"] != c["name"]["en"]):
+        return text, None
+    body = m["body"][0].upper() + m["body"][1:]
+    r = match_template(SPELL_TEMPLATES, body)
+    if r is None or isinstance(r, dict):
+        return text, None
+    t = as_tuple(r)
+    cost = t[1] if len(t) > 1 else None
+    if not t[0].startswith(GRAVE_EFFECTS) or (cost and not cost.startswith(".discard")) or send_cost(body, cost) \
+            or (cost and m["sep"] != ", then "):
+        return text, None
+    trigger, my_turn = GRAVE_WHEN[m["when"]]
+    return text[:m.start()].strip(), {"trigger": trigger, "effect": t[0], "cost": cost, "notFresh": bool(m["fresh"]),
+                                      "once": bool(m["once"]), "myTurn": my_turn}
+
+
+def grave_row(c: dict) -> dict | None:
+    """The GY effect (GRAVE_RE) of a card the model covers, if it has one."""
+    return grave_of(c, c.get("text", {}).get("en", ""))[1]
+
+
+def lean_grave(g: dict) -> str:
+    """The `GraveFx` as a Lean structure instance."""
+    return ("{ " + (f'trigger := {g["trigger"]}, ' if g["trigger"] != ".main" else "") + f'effect := {g["effect"]}'
+            + (f', cost := {g["cost"]}' if g["cost"] else "")
+            + "".join(f", {k} := true" for k in ("notFresh", "once", "myTurn") if g[k]) + " }")
+
+
+def grave_zh(g: dict) -> str:
+    """When the GY effect `g` can be activated, for COVERAGE.md."""
+    when = "自己的主要阶段（起动效果）" if g["trigger"] == ".main" else \
+        "自己的回合（诱发即时效果）" if g["myTurn"] else "双方的回合（诱发即时效果）"
+    return "、".join(x for x in (when, "这张卡送去墓地的回合不能发动" if g["notFresh"] else "",
+                                 "1 回合 1 次" if g["once"] else "") if x)
+
+
 def classify_monster(c: dict) -> tuple[list[str], tuple[str, str] | None, dict | None, dict | None,
                                       dict | None] | None:
     """The abilities, the hand-trap effect, the trigger effect, the ignition effect and the quick effect of a
@@ -3552,6 +3616,14 @@ def classify_monster(c: dict) -> tuple[list[str], tuple[str, str] | None, dict |
             return [], None, None, None, None
         return None
     if tl[1:] in (["Effect"], ["Tuner", "Effect"], ["Flip", "Effect"], ["Flip", "Tuner", "Effect"]):
+        # A GY effect at the end (GRAVE_RE, `MonsterSpec.graveFx`): the other effects are classified without it. Not
+        # with a hand ignition effect that locks the card's name (`Card.once`, see GRAVE_RE).
+        rest, gfx = grave_of(c, c.get("text", {}).get("en", ""))
+        if gfx:
+            r = classify_monster(dict(c, text=dict(c["text"], en=rest))) if rest else ([], None, None, None, None)
+            if r is None or (r[1] and r[1][2]):
+                return None
+            return r[0] + ["graveFx := some " + lean_grave(gfx)], *r[1:]
         # A summon procedure that banishes cards from the GY (`banish_proc_of`) before the other effects
         bp, rest = banish_proc_of(c, c.get("text", {}).get("en", ""))
         if bp:
@@ -4011,6 +4083,11 @@ def classify_spell(c: dict) -> dict | None:
                  "Field": FIELD_TEMPLATES, "Continuous": CONTINUOUS_SPELL_TEMPLATES, "Ritual": RITUAL_TEMPLATES}
     if c["cardType"] != "Spell" or c.get("property") not in templates:
         return None
+    # A GY effect at the end (GRAVE_RE, `Card.graveFx`): the rest is classified without it.
+    rest, gfx = grave_of(c, c.get("text", {}).get("en", ""))
+    if gfx:
+        r = classify_spell(dict(c, text=dict(c["text"], en=rest))) if rest else None
+        return dict(r, grave=gfx) if r is not None and not r["once"] else None
     text, oath = oath_of(c.get("text", {}).get("en", ""))
     text, once = once_per_turn(c, text)
     # Violet Crystal: "(This card is not treated as a "Crystal" card.)" only says what it is not.
@@ -4039,6 +4116,10 @@ def classify_trap(c: dict) -> dict | None:
                  "Continuous": CONTINUOUS_TRAP_TEMPLATES}
     if c["cardType"] != "Trap" or c.get("property") not in templates:
         return None
+    rest, gfx = grave_of(c, c.get("text", {}).get("en", ""))
+    if gfx:
+        r = classify_trap(dict(c, text=dict(c["text"], en=rest))) if rest else None
+        return dict(r, grave=gfx) if r is not None and not r["once"] else None
     text, oath = oath_of(c.get("text", {}).get("en", ""))
     text, once = once_per_turn(c, text)
     r = match_template(templates[c["property"]], text)
@@ -4271,7 +4352,8 @@ def render_lean(header: dict, monsters: list, extras: list, spells: list, traps:
     normal = sum(1 for c, (k, h, t, g, q) in monsters
                  if not k and not h and not t and not g and not q and "Ritual" not in c["typeLine"])
     rituals = sum(1 for c, _ in monsters if "Ritual" in c["typeLine"])
-    keyword = sum(1 for _, (k, h, t, g, q) in monsters if k)
+    keyword = sum(1 for _, (k, h, t, g, q) in monsters if any(not x.startswith("graveFx := ") for x in k))
+    graves = sum(1 for c, _ in monsters + [(c, r) for c, (r, _) in extras] + spells + traps if grave_row(c))
     hand = sum(1 for _, (k, h, t, g, q) in monsters if h and h[0] != ".main")
     hand_igns = sum(1 for _, (k, h, t, g, q) in monsters if h and h[0] == ".main")
     trigs = sum(1 for _, (k, h, t, g, q) in monsters if t)
@@ -4310,7 +4392,8 @@ def render_lean(header: dict, monsters: list, extras: list, spells: list, traps:
         "（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；",
         f"* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：{len(spells)} 张"
         "（通常、速攻、永续、装备、场地、仪式魔法）；",
-        f"* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：{len(traps)} 张（通常、反击、永续陷阱）。",
+        f"* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：{len(traps)} 张（通常、反击、永续陷阱）；",
+        f"* 上面的卡里，最后还有一个把墓地的这张卡除外发动的效果（`GraveFx`）的：{graves} 张（银河旋风、马头鬼……）。",
         "",
         "手坑、诱发效果、起动效果、诱发即时效果、魔法和陷阱要求英文效果文本**整段**符合一个模板（比如「Draw 2 cards.」）。",
         "每张卡的标识符由英文名转成驼峰式，`name` 字段是中文名。完整的统计见 `data/yugioh/COVERAGE.md`。",
@@ -4374,7 +4457,8 @@ def render_lean(header: dict, monsters: list, extras: list, spells: list, traps:
                 + cond_lean(r["cond"]) + (", staysOnLeave := true" if r.get("staysOnLeave") else "")
                 + (", keepsTarget := true" if r.get("keepsTarget") else "")
                 + (f', alt := [{", ".join(r["alt"])}]' if r.get("alt") else "")
-                + (", sendCost := true" if r.get("send") else "") + " }",
+                + (", sendCost := true" if r.get("send") else "")
+                + (f', graveFx := some {lean_grave(r["grave"])}' if r.get("grave") else "") + " }",
                 "",
             ]
 
@@ -4400,7 +4484,7 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
     normal = [c for c, (k, h, t, g, q) in monsters
               if not k and not h and not t and not g and not q and "Ritual" not in c["typeLine"]]
     rituals = [c for c, _ in monsters if "Ritual" in c["typeLine"]]
-    keyword = [(c, k) for c, (k, h, t, g, q) in monsters if k]
+    keyword = [(c, k) for c, (k, h, t, g, q) in monsters if any(not x.startswith("graveFx := ") for x in k)]
     hand = [(c, h) for c, (k, h, t, g, q) in monsters if h and h[0] != ".main"]
     hand_igns = [(c, h) for c, (k, h, t, g, q) in monsters if h and h[0] == ".main"]
     trigs = [(c, t) for c, (k, h, t, g, q) in monsters if t]
@@ -4441,7 +4525,8 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
          "（封锁特殊召唤的前面可以是「这张卡不能特殊召唤」），"
          "或者整段符合一个手坑、从手卡发动的起动效果、诱发效果、起动效果、诱发即时效果的模板"
          "（也可以是贯穿 / 直接攻击 / 不能选择为攻击对象加上一个诱发效果）；开头是从墓地除外卡作为代价的召唤规则"
-         "（前面可以是「这张卡不能通常召唤」）的，其余的部分照样判断"),
+         "（前面可以是「这张卡不能通常召唤」）的，其余的部分照样判断；最后一句是把墓地的这张卡除外发动的效果"
+         "（`GraveFx`）的，前面的部分照样判断（可以什么也没有）"),
         ("额外卡组的怪兽", len(extras), sum(kinds[f"{k} Monster"] for k in EXTRA),
          "不含灵摆怪兽；第一行的素材符合一个模板（融合：卡名、系列、种族、属性、攻击力 / 守备力的上限、通常怪兽；"
          "同调：1 只调整 + 1 只（以上）调整以外的怪兽；超量：同样等级的怪兽 n 只（以上）；连接：怪兽 n 只（以上）），"
@@ -4449,9 +4534,9 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
          "其余的部分和效果怪兽的条件一样"),
         ("魔法卡", len(spells), sum(kinds[f"{k} Spell"] for k in SPELL_ZH),
          "通常、速攻、永续、装备、场地、仪式魔法：效果文本整段符合一个模板（仪式魔法：仪式召唤收录了的仪式怪兽，"
-         "或者某个属性的任意仪式怪兽）"),
+         "或者某个属性的任意仪式怪兽；最后可以再有一个把墓地的这张卡除外发动的效果）"),
         ("陷阱卡", len(traps), sum(kinds[f"{k} Trap"] for k in TRAP_ZH),
-         "通常、反击、永续陷阱：效果文本整段符合一个模板"),
+         "通常、反击、永续陷阱：效果文本整段符合一个模板（最后可以再有一个把墓地的这张卡除外发动的效果）"),
     ])
     out += ["", "### 仪式怪兽", ""]
     out += table(("卡名", "英文名", "等级", "攻 / 守"), [
@@ -4509,6 +4594,11 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
          effects_zh(r), code(r.get("cost")), "<br>".join(code(a) for a in r.get("auras", [])),
          "是" if r["once"] else "", cond_zh(r["cond"]), oath_zh(r["oath"]))
         for c, r in traps])
+    out += ["", "### 墓地发动的效果", ""]
+    out += table(("卡名", "英文名", "种类", "时点和条件", "`Effect`", "另外的代价"), [
+        (zh_name(c), c["name"]["en"], kind_zh, grave_zh(g), f'`{g["effect"]}`', code(g["cost"]))
+        for kind_zh, items in (("怪兽", monsters + [(c, r) for c, (r, _) in extras]), ("魔法", spells), ("陷阱", traps))
+        for c, _ in items if (g := grave_row(c))])
     out += [
         "",
         "## 还没有覆盖的卡，缺的是什么",

@@ -11715,4 +11715,155 @@ theorem puzzle291_rules :
       [.activate 0 none]).isSome = false := by
   decide
 
+/-! ## 残局 292：银河旋风
+
+自己场上有黑魔术师（攻 2500），手卡是银河旋风（通常魔法：以场上盖放的 1 张魔法·陷阱卡为对象破坏；
+在墓地的场合，送去墓地的回合以外，把这张卡除外，以场上表侧表示的 1 张魔法·陷阱卡为对象破坏，每回合 1 次），
+墓地里还有一张银河旋风。对手场上有表侧表示的和平使者（攻击力 1500 以上的怪兽不能攻击宣言）和盖放的魔法筒，
+基本分 2500。
+
+先把墓地里那张银河旋风除外，破坏和平使者；再从手卡发动另一张，破坏魔法筒，黑魔术师直接攻击：2500。
+手卡的那张这回合送去墓地，墓地的效果这回合用不了。 -/
+
+def puzzle292 (lp : Nat) : State :=
+  State.setup { monsters := [darkMagician.toMonster], hand := [galaxyCyclone], grave := [galaxyCyclone] }
+    { lp, spellTraps := [faceUp messengerOfPeace, magicCylinder.toSet] }
+
+theorem puzzle292_line :
+    (puzzle292 2500).isLethal [.activateGrave 0 (some (.spellTrap .opp 0)), .pass, .pass,
+      .activate 0 (some (.spellTrap .opp 0)), .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass,
+      .pass, .pass] = true := by
+  decide
+
+theorem puzzle292_wins : (puzzle292 2500).Wins := by decide +kernel
+
+theorem puzzle292_lp2501 : ¬ (puzzle292 2501).Wins := by decide +kernel
+
+/-- 这回合送去墓地的银河旋风不能从墓地发动，一开始就在墓地的那张可以；墓地的效果不能以盖放的卡为对象；
+每回合只能用 1 次 -/
+theorem puzzle292_rules :
+    ((puzzle292 8000).run [.activate 0 (some (.spellTrap .opp 1)), .pass, .pass,
+      .activateGrave 1 (some (.spellTrap .opp 0))]).isSome = false ∧
+    ((puzzle292 8000).run [.activate 0 (some (.spellTrap .opp 1)), .pass, .pass,
+      .activateGrave 0 (some (.spellTrap .opp 0))]).isSome = true ∧
+    ((puzzle292 8000).run [.activateGrave 0 (some (.spellTrap .opp 1))]).isSome = false ∧
+    ((State.setup { grave := [galaxyCyclone, galaxyCyclone] }
+        { spellTraps := [faceUp messengerOfPeace, faceUp messengerOfPeace] }).run
+      [.activateGrave 0 (some (.spellTrap .opp 0)), .pass, .pass, .activateGrave 0 (some (.spellTrap .opp 0))]).isSome =
+      false := by
+  decide
+
+/-! ## 残局 293：马头鬼
+
+自己场上有马头鬼（4 星，攻 1700，不死族：自己主要阶段把墓地的这张卡除外，以自己墓地 1 只不死族怪兽为对象
+特殊召唤），手卡是恶魔召唤（6 星，攻 2500），墓地里有僵尸男孩（不死族，攻 2000）。对手场上什么也没有，
+基本分 4500。
+
+解放马头鬼上级召唤恶魔召唤，马头鬼刚送去墓地就能除外（它没有「送去墓地的回合以外」的条件），
+特殊召唤僵尸男孩：2500 + 2000。 -/
+
+def puzzle293 (lp : Nat) : State :=
+  State.setup { monsters := [mezuki.toMonster], hand := [summonedSkull], grave := [zombino] } { lp }
+
+theorem puzzle293_line :
+    (puzzle293 4500).isLethal [.summon 0 [0], .pass, .pass, .activateGrave 1 (some (.grave .mine 0)), .pass, .pass,
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass,
+      .pass] = true := by
+  decide
+
+theorem puzzle293_wins : (puzzle293 4500).Wins := by decide +kernel
+
+theorem puzzle293_lp4501 : ¬ (puzzle293 4501).Wins := by decide +kernel
+
+/-- 马头鬼只能特殊召唤不死族（黑魔术师不行），不能以除外的它自己为对象；墓地的效果只能在主要阶段发动 -/
+theorem puzzle293_rules :
+    ((State.setup { grave := [mezuki, darkMagician, zombino] } {}).run
+      [.activateGrave 0 (some (.grave .mine 0))]).isSome = false ∧
+    ((State.setup { grave := [mezuki, darkMagician, zombino] } {}).run
+      [.activateGrave 0 (some (.grave .mine 1))]).isSome = true ∧
+    ((State.setup { grave := [mezuki] } {}).run [.activateGrave 0 (some (.grave .mine 0))]).isSome = false ∧
+    ((State.setup { monsters := [darkMagician.toMonster], grave := [mezuki, zombino] } {}).run
+      [.toBattle, .pass, .pass, .activateGrave 0 (some (.grave .mine 0))]).isSome = false := by
+  decide
+
+/-! ## 残局 294：疾行再生
+
+自己手卡是疾行机人 弹珠机卡丁车（4 星，攻 1800），墓地里有疾行再生（通常魔法；在墓地的场合，送去墓地的回合以外，
+把这张卡除外，以自己墓地 1 只「疾行机人」怪兽为对象加入手卡）和疾行机人 竹马高跷（4 星，攻 1100：
+通常召唤成功时可以从手卡特殊召唤 1 只 4 星以下的「疾行机人」；在墓地的场合，送去墓地的回合以外，
+把这张卡除外，从卡组把 1 只风属性怪兽送去墓地），卡组是幻之狮鹫。对手场上什么也没有，基本分 2900。
+
+把疾行再生除外，竹马高跷加入手卡；召唤竹马高跷，特殊召唤弹珠机卡丁车：1100 + 1800。 -/
+
+def puzzle294 (lp : Nat) : State :=
+  State.setup { hand := [speedroidPachingoKart], grave := [speedRecovery, speedroidHorseStilts],
+                deck := [phantomGryphon] } { lp }
+
+theorem puzzle294_line :
+    (puzzle294 2900).isLethal [.activateGrave 0 (some (.grave .mine 0)), .pass, .pass, .summon 1 [], .trigger 0 none,
+      .pass, .pass, .choose (some (.hand 0 false)), .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass,
+      .attack 1 none, .pass, .pass, .pass, .pass] = true := by
+  decide
+
+theorem puzzle294_wins : (puzzle294 2900).Wins := by decide +kernel
+
+theorem puzzle294_lp2901 : ¬ (puzzle294 2901).Wins := by decide +kernel
+
+/-- 竹马高跷的墓地效果把幻之狮鹫送去墓地，每回合 1 次；疾行再生不能以幻之狮鹫为对象；
+这回合发动过的疾行再生不能从墓地发动 -/
+theorem puzzle294_rules :
+    ((puzzle294 8000).run [.activateGrave 1 none, .pass, .pass, .choose (some (.deck 0 false))]).map
+      (fun s => (s.me.grave.map (·.name), s.me.banished.map (·.name))) =
+      some (["疾行再生", "幻之狮鹫"], ["疾行机人 竹马高跷"]) ∧
+    ((State.setup { grave := [speedroidHorseStilts, speedroidHorseStilts], deck := [phantomGryphon, phantomGryphon] }
+        {}).run [.activateGrave 0 none, .pass, .pass, .choose (some (.deck 0 false)), .activateGrave 0 none]).isSome =
+      false ∧
+    ((puzzle294 8000).run [.activateGrave 1 none, .pass, .pass, .choose (some (.deck 0 false)),
+      .activateGrave 0 (some (.grave .mine 0))]).isSome = false ∧
+    ((State.setup { hand := [speedRecovery], grave := [speedroidHorseStilts, speedroidPachingoKart] } {}).run
+      [.activate 0 (some (.grave .mine 0)), .pass, .pass, .activateGrave 1 (some (.grave .mine 0))]).isSome =
+      false := by
+  decide
+
+/-! ## 残局 295：技能继承
+
+自己场上有黑魔术师（攻 2500），墓地里有技能继承（通常陷阱；在墓地的场合，送去墓地的回合以外，
+自己回合把这张卡除外，以自己场上 1 只怪兽为对象，攻击力上升 800）。对手场上什么也没有，墓地里也有技能继承、
+银河旋风和马头鬼，基本分 3300。
+
+黑魔术师直接攻击之后，在伤害步骤之前把墓地的技能继承除外：2500 + 800。墓地的效果算是二速，
+战斗阶段也能用；对手墓地里的那三张在自己回合都用不了。 -/
+
+def puzzle295 (lp : Nat) : State :=
+  State.setup { monsters := [darkMagician.toMonster], grave := [skillSuccessor] }
+    { lp, grave := [skillSuccessor, galaxyCyclone, mezuki] }
+
+theorem puzzle295_line :
+    (puzzle295 3300).isLethal [.toBattle, .pass, .pass, .attack 0 none, .activateGrave 0 (some (.monster .mine 0)),
+      .pass, .pass, .pass, .pass] = true := by
+  decide
+
+theorem puzzle295_wins : (puzzle295 3300).Wins := by decide +kernel
+
+theorem puzzle295_lp3301 : ¬ (puzzle295 3301).Wins := by decide +kernel
+
+/-- 技能继承除外之后才连锁上去；不能以对手的怪兽为对象；对手回合以外对手不能用它；
+墓地里的月华香和无声靴没有能加入手卡的卡，发动不了 -/
+theorem puzzle295_rules :
+    ((puzzle295 8000).run [.activateGrave 0 (some (.monster .mine 0))]).map
+      (fun s => (s.chain.length, s.me.banished.map (·.name))) = some (1, ["技能继承"]) ∧
+    ((State.setup { monsters := [darkMagician.toMonster], grave := [skillSuccessor] }
+        { monsters := [blueEyesWhiteDragon.toMonster] }).run
+      [.activateGrave 0 (some (.monster .opp 0))]).isSome = false ∧
+    ((State.setup { monsters := [darkMagician.toMonster] }
+        { monsters := [blueEyesWhiteDragon.toMonster], grave := [skillSuccessor] }).run
+      [.toBattle, .pass, .activateGrave 0 (some (.monster .opp 0))]).isSome = false ∧
+    ((State.setup { monsters := [darkMagician.toMonster] }
+        { monsters := [blueEyesWhiteDragon.toMonster], grave := [skillSuccessor] }).run
+      [.toBattle, .pass, .pass]).isSome = true ∧
+    ((State.setup { hand := [ookazi], grave := [lunaLightPerfume] } {}).run
+      [.activateGrave 0 none [0]]).isSome = false ∧
+    ((State.setup { grave := [thePhantomKnightsOfSilentBoots] } {}).run [.activateGrave 0 none]).isSome = false := by
+  decide
+
 end YuGiOh.Puzzles

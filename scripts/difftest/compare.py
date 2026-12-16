@@ -55,7 +55,7 @@ WINDOW_TIMINGS = {"battleStart": 0x8, "attackDeclared": 0x1000, "damageCalc": 0x
 BATTLE_ORDER = {0x4: 0, 0x8: 0.5, 0x1000: 1, 0x1000000: 2, 0x2000: 4, 0x4000: 5, 0x8000000: 6}
 WINDOW_ORDER = {"battleStart": 0.5, "attackDeclared": 1, "damageCalc": 5}
 TIMING_CHAIN_END = 0x8000
-ACTIVATIONS = ("activate", "activateSet", "quick", "ignite", "trigger", "scale")
+ACTIVATIONS = ("activate", "activateSet", "quick", "ignite", "trigger", "scale", "activateGrave")
 
 
 class Desync(Exception):
@@ -150,6 +150,10 @@ def position_script(ctx: Context, s: dict) -> tuple[str, int, dict[int, tuple[in
         if pl.get("specialSummoned") or pl.get("oaths") or pl.get("pendSummoned") or pl.get("refilled"):
             raise Unsupported("a player has already Special Summoned (or Pendulum Summoned, or activated Pot of "
                               "Riches) or is under an activation-turn restriction")
+        if not all(pl.get("graveOld", [])):
+            # a card with a GY effect that was sent to the GY this turn (`Card.old` is false): ygopro gives every
+            # card the duel starts with turn id 0, so `aux.exccon` would let its GY effect be activated
+            raise Unsupported("a card with a GY effect was sent to the GY this turn")
         out.append(f"Debug.SetPlayerInfo({p}, {pl['lp']}, 0, 0)")
         for n in pl["hand"]:
             add(ctx.code(n), p, p, "LOCATION_HAND", 0, "POS_FACEDOWN")
@@ -285,6 +289,8 @@ def lean_option_keys(s: dict) -> set[tuple]:
             keys.add(("activate", me["spellTraps"][a["idx"]]["name"], "szone"))
         elif k in ("ignite", "quick"):
             keys.add(("activate", me["monsters"][a["idx"]]["name"], "mzone"))
+        elif k == "activateGrave":      # an effect activated in the GY (`Action.activateGrave`)
+            keys.add(("activate", me["grave"][a["idx"]], "grave"))
         elif k == "changePosition":
             keys.add(("repos", me["monsters"][a["idx"]]["name"]))
         elif k == "attack":
@@ -963,6 +969,15 @@ class Run:
             self.plan.append({"what": "option", "desc": self.mode_desc(a, s), "refs": []})
         if k in ("activate", "proc"):
             hand_after.pop(a["idx"])
+        if k == "activateGrave":
+            # the card banishes itself (`aux.bfgcost`, no question); then the other cost: discarding hand cards
+            # (Luna Light Perfume). The targets are chosen after both (`State.gravePaid`).
+            grave_after[side].pop(a["idx"])
+            if a["cost"]:
+                gone = [hand_after[i] for i in a["cost"]]
+                self.plan.append({"what": "hand cost", "refs": [("code", self.ctx.code(n), p, HAND) for n in gone]})
+                hand_after = [n for i, n in enumerate(hand_after) if i not in a["cost"]]
+                grave_after[side] += gone
         if k == "proc" and a["cost"]:
             if a["costKind"] == "tribute":      # `ProcCost.tribute`: one of the player's monsters (Sharkraken)
                 self.plan.append({"what": "tribute cost", "refs": [self.monster_ref(side, i, s) for i in a["cost"]]})
@@ -1118,6 +1133,15 @@ class Run:
             c = me["spellTraps"][a["idx"]]
             at = self.seq_of(c["id"])
             return self.ctx.code(c["name"]), SZONE, at[2] if at else None
+        if k == "activateGrave":
+            # the k-th copy of that card in the Lean GY is the k-th in ygopro's (both put a card that arrives on
+            # top): a copy sent there this turn and one that was there when the turn began are not interchangeable
+            # (`aux.exccon`, `Card.old`)
+            name = me["grave"][a["idx"]]
+            code = self.ctx.code(name)
+            nth = me["grave"][:a["idx"]].count(name)
+            seqs = sorted(c.seq for c in self.duel.query(SIDE[s["actor"]], GRAVE) if c.code == code)
+            return code, GRAVE, seqs[nth] if nth < len(seqs) else None
         m = me["monsters"][a["idx"]]
         at = self.seq_of(m["id"])
         # the passcode of the card in that place: Tokens of one name can have several (Scapegoat's Sheep Tokens)
@@ -1220,7 +1244,7 @@ class Run:
             if k in ("summon", "set"):
                 lst, typ = (q["summon"], 0) if k == "summon" else (q["mset"], 3)
                 i = self.entry(lst, self.ctx.code(s[s["actor"]]["hand"][a["idx"]]), HAND)
-            elif k in ("activate", "activateSet", "ignite", "quick", "scale"):
+            elif k in ("activate", "activateSet", "ignite", "quick", "scale", "activateGrave"):
                 code, loc, seq = self.where(a, s)
                 i, typ = self.entry(q["activate"], code, loc, seq, desc=self.mode_desc(a, s)), 5
             elif k == "changePosition":
@@ -1240,7 +1264,7 @@ class Run:
                 return self.no_counterpart(a, s, q)
             self.respond_to(a, s, typ if typ in (6, 7) else (i << 16) | typ)
         elif qn == "SELECT_BATTLECMD" and mine:
-            if k in ("activate", "activateSet", "quick"):
+            if k in ("activate", "activateSet", "quick", "activateGrave"):
                 code, loc, seq = self.where(a, s)
                 i, typ = self.entry(q["activate"], code, loc, seq, desc=self.mode_desc(a, s)), 0
             elif k == "attack":
@@ -1253,7 +1277,7 @@ class Run:
             if i < 0:
                 return self.no_counterpart(a, s, q)
             self.respond_to(a, s, typ if typ == 2 else (i << 16) | typ)
-        elif qn == "SELECT_CHAIN" and mine and k in ("activate", "activateSet", "quick"):
+        elif qn == "SELECT_CHAIN" and mine and k in ("activate", "activateSet", "quick", "activateGrave"):
             code, loc, seq = self.where(a, s)
             i = self.entry(q["chains"], code, loc, seq, at=True, desc=self.mode_desc(a, s))
             if i < 0:
@@ -1434,7 +1458,8 @@ class Run:
         start = len(self.duel.log)
         claimed = len(self.claimed)
         try:
-            code = self.where(a, self.s)[0] if a["kind"] in ("activate", "activateSet", "ignite", "quick") else None
+            code = self.where(a, self.s)[0] if a["kind"] in ("activate", "activateSet", "ignite", "quick",
+                                                             "activateGrave") else None
         except (IndexError, KeyError):
             code = None
         self.position_asked = False

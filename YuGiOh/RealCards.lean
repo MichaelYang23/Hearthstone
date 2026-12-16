@@ -10,15 +10,16 @@ import YuGiOh.Basic
 
 * 通常怪兽（灵摆怪兽只收录没有灵摆效果的）：691 张；
 * 没有效果的仪式怪兽（`MonsterSpec.ritual`；效果文本只是「可以用……仪式召唤」这样的提示）：15 张；
-* 效果只有贯穿、直接攻击、两次攻击（连击战士：主要阶段 1 有 2 环以上的连锁时；人鱼骑士：「海」在场时）、按张数上升或下降攻击力（`StatPer`，破坏之剑士、机械王、姆卡姆卡、秒杀之暗杀者）、给场上的怪兽加减攻击力（`Boost`，总剑司令 加特姆士、超级流星）、不会被战斗破坏（`BattleProof`，翻弄敌人的精灵剑士、旋翼机人；`Shield`，亚马逊女王）、这张卡进行的战斗中不受战斗伤害（重型战士）、召唤规则的特殊召唤（`Proc`，电子龙、诡术师、熔岩焚烧者）、可以作为 2 只的数量解放（帝王海马）、可以不用解放作召唤（电子鲨）这几种能力的效果怪兽：178 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
+* 效果只有贯穿、直接攻击、两次攻击（连击战士：主要阶段 1 有 2 环以上的连锁时；人鱼骑士：「海」在场时）、按张数上升或下降攻击力（`StatPer`，破坏之剑士、机械王、姆卡姆卡、秒杀之暗杀者）、给场上的怪兽加减攻击力（`Boost`，总剑司令 加特姆士、超级流星）、不会被战斗破坏（`BattleProof`，翻弄敌人的精灵剑士、旋翼机人；`Shield`，亚马逊女王）、这张卡进行的战斗中不受战斗伤害（重型战士）、召唤规则的特殊召唤（`Proc`，电子龙、诡术师、熔岩焚烧者）、可以作为 2 只的数量解放（帝王海马）、可以不用解放作召唤（电子鲨）这几种能力的效果怪兽：179 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
 * 手坑（效果是从手卡丢弃发动的一个诱发即时效果）：3 张；
 * 效果是一个从手卡发动的起动效果（把这张卡从手卡丢弃或者送去墓地，在自己的主要阶段发动；`Trigger.main`）的效果怪兽：9 张（守墓的司令官、电虫……）；
-* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：207 张（反转效果、召唤成功时、反转召唤成功时、被战斗破坏时、从场上送去墓地时、战斗破坏对方怪兽时、被丢弃去墓地时、伤害步骤开始时）；
+* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：208 张（反转效果、召唤成功时、反转召唤成功时、被战斗破坏时、从场上送去墓地时、战斗破坏对方怪兽时、被丢弃去墓地时、伤害步骤开始时）；
 * 效果是一个起动效果（`IgnAbility`）的效果怪兽：42 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……；「1 回合 1 次：可以把这张卡变成里侧守备表示」的还可以再有一个反转召唤成功时的诱发效果，两边都算）；
 * 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：8 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
 * 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：95 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
-* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：217 张（通常、速攻、永续、装备、场地、仪式魔法）；
-* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：121 张（通常、反击、永续陷阱）。
+* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：220 张（通常、速攻、永续、装备、场地、仪式魔法）；
+* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：122 张（通常、反击、永续陷阱）；
+* 上面的卡里，最后还有一个把墓地的这张卡除外发动的效果（`GraveFx`）的：7 张（银河旋风、马头鬼……）。
 
 手坑、诱发效果、起动效果、诱发即时效果、魔法和陷阱要求英文效果文本**整段**符合一个模板（比如「Draw 2 cards.」）。
 每张卡的标识符由英文名转成驼峰式，`name` 字段是中文名。完整的统计见 `data/yugioh/COVERAGE.md`。
@@ -5605,6 +5606,14 @@ Your opponent cannot target face-up WATER monsters for attacks, except this one.
 def mermailAbysslung : Card :=
   { name := "水精鳞-深渊肺鱼兵", kind := .monster { level := 4, atk := 1200, dfn := 1800, race := .fish, attr := .water, boosts := [{ f := { attrs := [.water], side := some .mine }, atkUp := 300 }], screen := some (.others { attrs := [.water] }) }, series := ["Abyss-", "Mermail"] }
 
+/-- 马头鬼（Mezuki）· 地属性 · 不死族 · 4 星 · 攻 1700 / 守 800 · 效果怪兽 · 密码 92826944 · 墓地发动的效果
+
+①：把墓地的这张卡除外，以自己墓地1只不死族怪兽为对象才能发动。那只不死族怪兽特殊召唤。
+
+You can banish this card from your GY, then target 1 Zombie monster in your GY; Special Summon that target. -/
+def mezuki : Card :=
+  { name := "马头鬼", kind := .monster { level := 4, atk := 1700, dfn := 800, race := .zombie, attr := .earth, graveFx := some { effect := .reborn true { races := [.zombie] } } }, series := ["Yokai"] }
+
 /-- 金毛犼（Milus Radiant）· 地属性 · 兽族 · 1 星 · 攻 300 / 守 250 · 效果怪兽 · 密码 7489323 · 场上表侧表示的 `{ attrs := [.earth] }` 怪兽攻击力上升 500，场上表侧表示的 `{ attrs := [.wind] }` 怪兽攻击力下降 400
 
 只要这张卡在场上表侧表示存在，全部地属性的怪兽攻击力上升500。风属性的怪兽攻击力下降400。
@@ -6050,6 +6059,16 @@ If your opponent controls at least 2 more monsters than you do, you can Special 
 def theFiendMegacyber : Card :=
   { name := "魔导电子巨人", kind := .monster { level := 6, atk := 2200, dfn := 1200, race := .warrior, attr := .dark, proc := some { cond := .oppMore 2 } }, series := ["Prophecy", "Cyber"] }
 
+/-- 幻影骑士团 无声靴（The Phantom Knights of Silent Boots）· 暗属性 · 战士族 · 3 星 · 攻 200 / 守 1200 · 效果怪兽 · 密码 36426778 · 召唤规则的特殊召唤（自己场上有表侧表示的 `{ series := some "The Phantom Knights" }` 怪兽，1 回合 1 次）、墓地发动的效果
+
+这个卡名的①的方法的特殊召唤1回合只能有1次，②的效果1回合只能使用1次。
+①：自己场上有「幻影骑士团」怪兽存在的场合，这张卡可以从手卡特殊召唤。
+②：把墓地的这张卡除外才能发动。从卡组把1张「幻影」魔法·陷阱卡加入手卡。
+
+If you control a "The Phantom Knights" monster, you can Special Summon this card (from your hand). You can only Special Summon "The Phantom Knights of Silent Boots" once per turn this way. You can banish this card from your GY; add 1 "Phantom Knights" Spell/Trap from your Deck to your hand. You can only use this effect of "The Phantom Knights of Silent Boots" once per turn. -/
+def thePhantomKnightsOfSilentBoots : Card :=
+  { name := "幻影骑士团 无声靴", kind := .monster { level := 3, atk := 200, dfn := 1200, race := .warrior, attr := .dark, proc := some { cond := .control { series := some "The Phantom Knights" } 1 false, once := true }, graveFx := some { effect := .search { series := some "Phantom Knights", sort := .spellTrap } false false, once := true } }, series := ["Phantom Knights", "The Phantom Knights"] }
+
 /-- 诡术师（The Tricky）· 风属性 · 魔法师族 · 5 星 · 攻 2000 / 守 1200 · 效果怪兽 · 密码 14778250 · 召唤规则的特殊召唤（丢弃 1 张手卡）
 
 ①：这张卡可以丢弃1张手卡，从手卡特殊召唤。
@@ -6219,6 +6238,16 @@ def inferno : Card :=
 Monsters your opponent controls cannot target Warrior monsters for attacks, except this one. When this card is Normal Summoned: You can Special Summon 1 Level 4 or lower monster from your hand. -/
 def maraudingCaptain : Card :=
   { name := "冲锋陷阵的队长", kind := .monster { level := 3, atk := 1200, dfn := 400, race := .warrior, attr := .earth, screen := some (.others { races := [.warrior] }), trigger := some { when := (.summoned false), effect := .summonCard .hand { maxLevel := 4 } none, optional := true, canMiss := true } }, series := ["Captain"] }
+
+/-- 疾行机人 竹马高跷（Speedroid Horse Stilts）· 风属性 · 机械族 · 4 星 · 攻 1100 / 守 1100 · 效果怪兽 · 密码 17328157 · 墓地发动的效果 · 诱发效果（通常召唤成功时）
+
+这个卡名的②的效果1回合只能使用1次。
+①：这张卡召唤成功时才能发动。从手卡把1只4星以下的「疾行机人」怪兽特殊召唤。
+②：把墓地的这张卡除外才能发动。从卡组把1只风属性怪兽送去墓地。这个效果在这张卡送去墓地的回合不能发动。
+
+When this card is Normal Summoned: You can Special Summon 1 Level 4 or lower "Speedroid" monster from your hand. During your Main Phase, except the turn this card was sent to the GY: You can banish this card from your GY; send 1 WIND monster from your Deck to the GY. You can only use this effect of "Speedroid Horse Stilts" once per turn. -/
+def speedroidHorseStilts : Card :=
+  { name := "疾行机人 竹马高跷", kind := .monster { level := 4, atk := 1100, dfn := 1100, race := .machine, attr := .wind, graveFx := some { effect := .dump { attrs := [.wind] }, notFresh := true, once := true }, trigger := some { when := (.summoned false), effect := .summonCard .hand { series := some "Speedroid", maxLevel := 4 } none, optional := true, canMiss := true } }, series := ["roid", "Speedroid"] }
 
 /-- 夜蔷薇之骑士（Twilight Rose Knight）· 暗属性 · 战士族 · 3 星 · 攻 1000 / 守 1000 · 调整 · 效果怪兽 · 密码 2986553 · 对方不能选择这张卡以外的表侧表示的 `{ races := [.plant] }` 怪兽作为攻击对象 · 诱发效果（通常召唤成功时）
 
@@ -7886,6 +7915,16 @@ Increase the ATK of all EARTH monsters by 500 points and decrease their DEF by 4
 def gaiaPower : Card :=
   { name := "大地力量", kind := .spell .field .nothing (auras := [.stats { attrs := [.earth] } 500 0 0 400]), series := ["Attribute Booster"] }
 
+/-- 银河旋风（Galaxy Cyclone）· 通常魔法 · 密码 5133471
+
+这个卡名的②的效果1回合只能使用1次。
+①：以场上1张里侧表示的魔法·陷阱卡为对象才能发动。那张卡破坏。
+②：把这个回合没有送去墓地的这张卡从墓地除外，以场上1张表侧表示的魔法·陷阱卡为对象才能发动。那张卡破坏。
+
+Target 1 Set Spell/Trap on the field; destroy it. During your Main Phase, except the turn this card was sent to the GY: You can banish this card from your GY, then target 1 face-up Spell/Trap on the field; destroy it. You can only use this effect of "Galaxy Cyclone" once per turn. -/
+def galaxyCyclone : Card :=
+  { name := "银河旋风", kind := .spell .normal (.destroyCard { monsters := false, faceUp := false }), series := ["Cyclone", "Galaxy"], graveFx := some { effect := .destroyCard { monsters := false, faceDown := false }, notFresh := true, once := true } }
+
 /-- 伽玛剑的誓言（Garma Sword Oath）· 仪式魔法 · 密码 78577570
 
 「伽玛剑」的降临必需。
@@ -8111,6 +8150,15 @@ def lightningVortex : Card :=
 Increase the ATK of all LIGHT monsters by 500 points and decrease their DEF by 400 points. -/
 def luminousSpark : Card :=
   { name := "光芒冲击", kind := .spell .field .nothing (auras := [.stats { attrs := [.light] } 500 0 0 400]), series := ["Attribute Booster"] }
+
+/-- 月华香（Luna Light Perfume）· 通常魔法 · 密码 48444114
+
+①：以自己墓地1只「月光」怪兽为对象才能发动。那只怪兽特殊召唤。
+②：把墓地的这张卡除外，丢弃1张手卡才能发动。从卡组把1只「月光」怪兽加入手卡。
+
+Target 1 "Lunalight" monster in your GY; Special Summon it. You can banish this card from your GY, then discard 1 card; add 1 "Lunalight" monster from your Deck to your hand. -/
+def lunaLightPerfume : Card :=
+  { name := "月华香", kind := .spell .normal (.reborn true { series := some "Lunalight" }), graveFx := some { effect := .search { series := some "Lunalight" } false false, cost := .discard 1 } }
 
 /-- 机械改造工厂（Machine Conversion Factory）· 装备魔法 · 密码 25769732
 
@@ -8635,6 +8683,15 @@ def soulOfThePure : Card :=
 Inflict 200 points of damage to your opponent's Life Points. -/
 def sparks : Card :=
   { name := "火星", kind := .spell .normal (.damage 200 0) }
+
+/-- 疾行再生（Speed Recovery）· 通常魔法 · 密码 88204302
+
+①：以自己墓地1只「疾行机人」怪兽为对象才能发动。那只怪兽特殊召唤。
+②：把墓地的这张卡除外，以自己墓地1只「疾行机人」怪兽为对象才能发动。那只怪兽加入手卡。这个效果在这张卡送去墓地的回合不能发动。
+
+Target 1 "Speedroid" monster in your GY; Special Summon it. During your Main Phase, except the turn this card was sent to the GY: You can banish this card from your GY, then target 1 "Speedroid" monster in your GY; add it to your hand. -/
+def speedRecovery : Card :=
+  { name := "疾行再生", kind := .spell .normal (.reborn true { series := some "Speedroid" }), graveFx := some { effect := .recover { series := some "Speedroid" }, notFresh := true } }
 
 /-- 疾行机人刮刮乐（Speedroid Scratch）· 通常魔法 · 密码 29114773
 
@@ -9787,6 +9844,14 @@ def shieldSpear : Card :=
 If a "Stardust" monster is on the field: Target 1 card on the field; destroy that target. -/
 def shootingStar : Card :=
   { name := "流星", kind := .trap .normal .free (.destroyCard {}), ifControl := [{ filter := { series := some "Stardust" }, both := true }] }
+
+/-- 技能继承（Skill Successor）· 通常陷阱 · 密码 73729209
+
+选择自己场上表侧表示存在的1只怪兽发动。直到这个回合的结束阶段时，选择怪兽的攻击力上升400。此外，可以把墓地存在的这张卡从游戏中除外，自己场上表侧表示存在的1只怪兽的攻击力直到这个回合的结束阶段时上升800。这个效果在这张卡送去墓地的回合不能发动，自己回合才能发动。
+
+Target 1 face-up monster you control; it gains 400 ATK until the end of this turn. During your turn, except the turn this card was sent to the GY: You can banish this card from your GY, then target 1 face-up monster you control; that target gains 800 ATK until the end of this turn. -/
+def skillSuccessor : Card :=
+  { name := "技能继承", kind := .trap .normal .free (.pump { f := { side := some .mine }, n := 400 }), graveFx := some { trigger := .free, effect := .pump { f := { side := some .mine }, n := 800 }, notFresh := true, myTurn := true } }
 
 /-- 太阳射线（Solar Ray）· 通常陷阱 · 密码 44472639
 
@@ -11021,6 +11086,7 @@ def monsters : List Card := [
   majesticMechOhka,
   mermaidKnight,
   mermailAbysslung,
+  mezuki,
   milusRadiant,
   mimimic,
   mirageDragon,
@@ -11076,6 +11142,7 @@ def monsters : List Card := [
   tenshin,
   testudoEratNumen,
   theFiendMegacyber,
+  thePhantomKnightsOfSilentBoots,
   theTricky,
   theTrojanHorse,
   twinheadedBeast,
@@ -11096,6 +11163,7 @@ def monsters : List Card := [
   doomDozer,
   inferno,
   maraudingCaptain,
+  speedroidHorseStilts,
   twilightRoseKnight,
   wattcobra,
   whiteDragonWyverburster,
@@ -11299,6 +11367,7 @@ def spells : List Card := [
   gagagabolt,
   gagagadraw,
   gaiaPower,
+  galaxyCyclone,
   garmaSwordOath,
   generationForce,
   gladiatorProvingGround,
@@ -11326,6 +11395,7 @@ def spells : List Card := [
   lightningStorm,
   lightningVortex,
   luminousSpark,
+  lunaLightPerfume,
   machineConversionFactory,
   magePower,
   magicalStoneExcavation,
@@ -11389,6 +11459,7 @@ def spells : List Card := [
   sogen,
   soulOfThePure,
   sparks,
+  speedRecovery,
   speedroidScratch,
   spellReproduction,
   spellbookOfSecrets,
@@ -11534,6 +11605,7 @@ def traps : List Card := [
   shadowSpell,
   shieldSpear,
   shootingStar,
+  skillSuccessor,
   solarRay,
   solemnJudgment,
   solemnStrike,

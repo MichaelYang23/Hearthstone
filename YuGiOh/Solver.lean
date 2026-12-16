@@ -199,7 +199,30 @@ def State.activationsOf (s : State) (fromHand : Bool) (i : Nat) (c : Card) : Lis
     let ts := s.targetState fromHand i c d
     (ts.targetChoices ++ (c.kind.effect?.map ts.multiChoices).getD [] ++ ts.altChoices c).map fun t => (d, t)
 
-/-- 有优先权的一方所有「形式良好」的发动（代价是丢弃手卡的卡，每一种丢弃的选法） -/
+/-- 墓地的效果另外的代价的所有选法（`n` 是手卡的张数）：丢弃（除外）`k` 张手卡的话每一组 `k` 张（编号从小到大），
+否则不选 -/
+def Cost.graveChoices (c : Cost) (n : Nat) : List (List Nat) :=
+  match c with
+  | .discard k _ | .banish k _ => combos k (List.range n)
+  | _ => [[]]
+
+/-- 有优先权的一方所有「形式良好」的墓地的效果的发动：墓地里有墓地的效果的每一张卡，代价的每一种选法，
+这张卡除外、支付代价之后的局面（`State.gravePaid`）里的每个对象（以复数的卡为对象的效果另外加上 `State.multiChoices`） -/
+def State.graveActs (s : State) : List Action :=
+  let p := s.player s.priority
+  (List.range p.grave.length).flatMap fun i =>
+    match p.grave[i]? with
+    | some c =>
+      match c.graveAbility with
+      | some g =>
+        (g.cost.graveChoices p.hand.length).flatMap fun d =>
+          ((s.gravePaid i c g d).targetChoices ++ (s.gravePaid i c g d).multiChoices g.effect).map fun t =>
+            Action.activateGrave i t d
+      | none => []
+    | none => []
+
+/-- 有优先权的一方所有「形式良好」的发动（代价是丢弃手卡的卡，每一种丢弃的选法）：手卡、魔法与陷阱区的卡，
+怪兽的诱发即时效果，墓地的效果 -/
 def State.activations (s : State) : List Action :=
   let p := s.player s.priority
   ((List.range p.hand.length).flatMap fun i =>
@@ -207,7 +230,7 @@ def State.activations (s : State) : List Action :=
     ((List.range p.spellTraps.length).flatMap fun i =>
       ((p.spellTraps[i]?.map fun c => s.activationsOf false i c.card).getD []).map fun dt =>
         Action.activateSet i dt.2 dt.1) ++
-    s.quicks
+    s.quicks ++ s.graveActs
 
 /-- 连锁上最后一环的效果（连锁结算停下来时，就是等着选卡的那一环；没有连锁时随便取一个） -/
 def State.headEffect (s : State) : Effect :=
@@ -1171,6 +1194,57 @@ theorem State.procSummon_mem {s x : State} {i : Nat} {d : Bool} {cs : List Nat}
       · contradiction
     · contradiction
 
+theorem Cost.mem_graveChoices {c : Cost} {p : Player} {d : List Nat} {n : Nat} (hg : c.graveOk = true)
+    (h : c.ok p d = true) (hn : p.hand.length ≤ n) : d ∈ c.graveChoices n := by
+  unfold Cost.graveChoices
+  cases c with
+  | discard k f | banish k f =>
+    simp only [Cost.ok, Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨⟨⟨hinc, rfl⟩, hall⟩, -⟩ := h
+    refine (mem_combos_range hinc (List.all_eq_true.2 fun x hx => ?_)).1
+    have := List.all_eq_true.1 hall x hx
+    simp only [decide_eq_true_eq] at this ⊢
+    omega
+  | tribute k f a => simp [Cost.graveOk] at hg
+  | banishGY k f need => simp [Cost.graveOk] at hg
+  | none => simp_all [Cost.ok]
+  | payLP k =>
+    simp only [Cost.ok, Bool.and_eq_true, List.isEmpty_iff] at h
+    simp [h.1]
+  | halfLP => simp_all [Cost.ok]
+  | banishTop k need | mill k =>
+    simp only [Cost.ok, Bool.and_eq_true, List.isEmpty_iff] at h
+    simp [h.1]
+
+/-- 墓地的效果的发动都在 `State.graveActs` 里 -/
+theorem State.activateGrave_mem {s x : State} {i : Nat} {t : Option Target} {d : List Nat}
+    (h : s.activateGrave i t d = some x) : Action.activateGrave i t d ∈ s.graveActs := by
+  unfold State.activateGrave at h
+  cases hc : (s.player s.priority).grave[i]? with
+  | none => simp [hc] at h
+  | some c =>
+    simp only [hc] at h
+    cases hg : c.graveAbility with
+    | none => simp [hg] at h
+    | some g =>
+      simp only [hg] at h
+      split at h
+      · rename_i hok
+        simp only [State.graveOk, Bool.and_eq_true] at hok
+        cases hr : (s.gravePaid i c g d).refFor s.priority g.effect t with
+        | none => simp [hr] at h
+        | some r =>
+          simp only [hr] at h
+          split at h
+          · rename_i hrange
+            unfold State.graveActs
+            refine List.mem_flatMap.2 ⟨i, List.mem_range.2 (lt_length_of_getElem? hc), ?_⟩
+            simp only [hc, hg]
+            refine List.mem_flatMap.2 ⟨d, Cost.mem_graveChoices (p := (s.player s.priority).fromGrave i c)
+              hok.1.2 hok.2 (Nat.le_refl _), List.mem_map.2 ⟨t, State.target_mem_choices hrange hr, rfl⟩⟩
+          · contradiction
+      · contradiction
+
 theorem State.turnAction_mem {s x : State} {a : Action} (h : s.turnAction a = some x) :
     a ∈ s.turnCandidates := by
   unfold State.turnCandidates
@@ -1232,6 +1306,7 @@ theorem State.turnAction_mem {s x : State} {a : Action} (h : s.turnAction a = so
   | trigger k t => simp [State.turnAction] at h
   | choose t => simp [State.turnAction] at h
   | quick i t ds => simp [State.turnAction] at h
+  | activateGrave i t d => simp [State.turnAction] at h
   | ignite i ts t => exact absurd ⟨i, ts, t, rfl⟩ hig
   | extraSummon i ts d z => exact absurd ⟨i, ts, d, z, rfl⟩ hex
   | pendulum hs up => exact absurd ⟨hs, up, rfl⟩ hpe
@@ -1300,15 +1375,20 @@ theorem State.mem_candidates {s s' : State} {a : Action} (h : s.step a = some s'
     have hi := State.activateFrom_shape (show s.activateFrom true i t d = some s' from hc)
     simp only [↓reduceIte] at hi
     exact List.mem_cons_of_mem _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
-      (List.mem_flatMap.2 ⟨i, List.mem_range.2 hi.1, List.mem_map.2 ⟨(d, t), hi.2, rfl⟩⟩))))
+      (List.mem_append_left _
+        (List.mem_flatMap.2 ⟨i, List.mem_range.2 hi.1, List.mem_map.2 ⟨(d, t), hi.2, rfl⟩⟩)))))
   | activateSet i t d =>
     have hi := State.activateFrom_shape (show s.activateFrom false i t d = some s' from hc)
     simp only [Bool.false_eq_true, ↓reduceIte] at hi
-    exact List.mem_cons_of_mem _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _
-      (List.mem_flatMap.2 ⟨i, List.mem_range.2 hi.1, List.mem_map.2 ⟨(d, t), hi.2, rfl⟩⟩))))
+    exact List.mem_cons_of_mem _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+      (List.mem_append_right _
+        (List.mem_flatMap.2 ⟨i, List.mem_range.2 hi.1, List.mem_map.2 ⟨(d, t), hi.2, rfl⟩⟩)))))
   | quick i t ds =>
+    exact List.mem_cons_of_mem _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _
+      (State.quickEffect_mem (show s.quickEffect i t ds = some s' from hc)))))
+  | activateGrave i t d =>
     exact List.mem_cons_of_mem _ (List.mem_append_left _ (List.mem_append_right _
-      (State.quickEffect_mem (show s.quickEffect i t ds = some s' from hc))))
+      (State.activateGrave_mem (show s.activateGrave i t d = some s' from hc))))
   | trigger k t => simp [State.stepMain] at hc
   | choose t => simp [State.stepMain] at hc
   | _ =>

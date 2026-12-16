@@ -1477,6 +1477,24 @@ structure BattleMod where
   defUp : Nat := 0
   deriving Repr, DecidableEq
 
+/-- 墓地发动的效果：「把墓地的这张卡除外才能发动」（`Action.activateGrave`，`State.activateGrave`）。
+时点 `trigger` 是 `Trigger.main` 的是起动效果：自己的主要阶段、开放状态下发动，咒文速度 1（马头鬼、银河旋风、月华香）；
+`Trigger.free` 的是诱发即时效果：咒文速度 2，和速攻魔法一样的时点（技能继承）。
+`cost` 是把这张卡除外以外的代价（月华香：丢弃 1 张手卡；只能是不碰墓地、不解放怪兽的代价，`Cost.graveOk`）。
+`notFresh`：「这张卡送去墓地的回合不能发动」（只有这回合开始时就在墓地里的卡能发动，`Card.old`；ygopro 的 `aux.exccon`）；
+`once`：「这个卡名的这个效果 1 回合只能使用 1 次」（按发动的一方和卡名记，`State.used`）；
+`myTurn`：「自己回合」才能发动（技能继承）。
+发动的是效果，不是卡的发动：魔法陷阱卡的墓地的效果不能被「魔法·陷阱卡的发动」的反击陷阱无效，也不算陷阱卡的发动
+（`Link.spellFx`）；怪兽卡的是怪兽的效果 -/
+structure GraveFx where
+  trigger : Trigger := .main
+  effect : Effect
+  cost : Cost := .none
+  notFresh : Bool := false
+  once : Bool := false
+  myTurn : Bool := false
+  deriving Repr, DecidableEq
+
 /-- 怪兽卡的数值和能力 -/
 structure MonsterSpec where
   /-- 等级 -/
@@ -1511,6 +1529,8 @@ structure MonsterSpec where
   时点是 `Trigger.main` 的是从手卡发动的起动效果（速度 1）：自己的主要阶段、开放状态下，把这张卡丢弃
   （或者从手卡送去墓地）发动。守墓的司令官、电虫 -/
   handTrap : Option (Trigger × Effect) := none
+  /-- 墓地发动的效果（`GraveFx`）：把墓地的这张卡除外发动。马头鬼、幻影骑士团 无声靴、疾行机人 竹马高跷 -/
+  graveFx : Option GraveFx := none
   /-- 诱发效果。杀人番茄、食人虫、三眼怪 -/
   trigger : Option TrigAbility := none
   /-- 起动效果。加农炮兵、弹射龟、流氓佣兵部队 -/
@@ -1731,6 +1751,13 @@ structure Card where
   `EFFECT_FLAG_CONTINUOUS_TARGET`：这样的效果被无效也处理「连着对象」那一步；只是连着的怪兽不受影响，
   直到效果不再无效）。暗之咒缚；六芒星之咒缚不是：被无效的话不连着怪兽留在场上 -/
   keepsTarget : Bool := false
+  /-- 魔法陷阱卡的墓地发动的效果（`GraveFx`；怪兽卡的在 `MonsterSpec.graveFx`，见 `Card.graveAbility`）。
+  银河旋风、疾行再生、月华香、技能继承 -/
+  graveFx : Option GraveFx := none
+  /-- 这回合开始时就在墓地里的卡（`State.setup` 记下，离开墓地加入手卡、回到卡组时去掉，`Card.reset`）：
+  「这张卡送去墓地的回合」以外（`GraveFx.notFresh`）。这回合送去墓地的卡都是新的卡（离场的怪兽变成的卡、
+  发动的卡、丢弃的卡都没有这个记号） -/
+  old : Bool := false
   deriving Repr, DecidableEq
 
 /-- 这回合的一次特殊召唤：特殊召唤时的样子（`Monster.toCard`）和召唤的方法 -/
@@ -1871,6 +1898,10 @@ structure Player where
   /-- 这回合发动过的卡的誓约（`Card.oath`）：其中有一个禁止的事，这回合就不能做。
   一次发动记一个，发动被无效的话去掉那一个 -/
   oaths : List Oath := []
+  /-- 还能发动几次墓地的效果（`GraveFx`）：摆残局时（`State.setup`）是这一方的卡里有墓地的效果的张数，
+  每发动一次减一。发动时这张卡除外，除外的卡不会回来，所以真的对局里用不完；
+  它只是让「一回合内的动作数有上界」（`State.budget`）好证明 -/
+  graveLeft : Nat := 0
   deriving Repr, DecidableEq
 
 /-- 回合中的阶段。抽卡阶段和准备阶段这一阶段没有可做的选择，从主要阶段 1 开始。 -/
@@ -2008,6 +2039,8 @@ inductive Ability where
   | quick
   /-- 召唤规则的特殊召唤（`Proc.once`：「这个方法的特殊召唤 1 回合只能有 1 次」） -/
   | proc
+  /-- 墓地发动的效果（`GraveFx.once`） -/
+  | grave
   deriving Repr, DecidableEq
 
 /-- 连锁上的一环 -/
@@ -2041,6 +2074,9 @@ structure Link where
   /-- 发动时那只怪兽（`mon`）的效果已经无效（`Monster.negate`）：这一环不处理效果，那只怪兽之后离场了也一样
   （ygopro 的 `add_chain` 在支付代价之前给这一环 `EFFECT_DISABLE_CHAIN`，离场时不重置） -/
   negated : Bool := false
+  /-- 魔法陷阱卡在墓地发动的效果（`GraveFx`）：`card` 是 `none`（卡已经除外了），但不是怪兽的效果
+  （`NegAlt.monster`、`Trigger.monsterEffect`、`Trigger.chaining` 不算它）；也不是卡的发动 -/
+  spellFx : Bool := false
   deriving Repr, DecidableEq
 
 /-- 一个局面 -/
@@ -2183,6 +2219,9 @@ inductive Action where
   `cost` 是代价：丢弃的手卡（这张卡离开手卡**之后**的编号）、解放的怪兽或者除外的自己墓地的卡的编号（从小到大），
   没有代价时是 `[]` -/
   | proc (idx : Nat) (defense : Bool) (cost : List Nat)
+  /-- 发动自己墓地的第 `idx` 张卡的墓地的效果（`GraveFx`）：把这张卡除外，`cost` 是另外的代价丢弃的手卡（编号从小到大），
+  对象是 `target`（这张卡除外、支付代价**之后**的位置） -/
+  | activateGrave (idx : Nat) (target : Option Target) (cost : List Nat := [])
   deriving Repr, DecidableEq
 
 /-! ## 小工具 -/
@@ -2280,8 +2319,21 @@ def Monster.negateIf (b : Bool) (m : Monster) : Monster := if b then m.negate el
   cases b <;> rfl
 @[simp] theorem Monster.negateIf_false (m : Monster) : m.negateIf false = m := rfl
 
-/-- 加入手卡（卡组）的卡：不再算正规召唤过（`Card.proper`） -/
-def Card.reset (c : Card) : Card := { c with proper := false }
+/-- 加入手卡（卡组）的卡：不再算正规召唤过（`Card.proper`），也不再是这回合开始时就在墓地里的卡（`Card.old`） -/
+def Card.reset (c : Card) : Card := { c with proper := false, old := false }
+
+/-- 卡的墓地发动的效果：怪兽卡的在 `MonsterSpec.graveFx`（离场的怪兽变成的卡也有，`Monster.toCard`），
+魔法陷阱卡的在 `Card.graveFx` -/
+def Card.graveAbility (c : Card) : Option GraveFx :=
+  match c.kind with
+  | .monster spec => spec.graveFx
+  | _ => c.graveFx
+
+/-- 一名玩家的卡里有墓地的效果的张数（手卡、卡组、墓地、额外卡组、场上的卡和超量素材） -/
+def Player.graveCards (p : Player) : Nat :=
+  let n := fun (l : List Card) => l.countP (·.graveAbility.isSome)
+  n p.hand + n p.deck + n p.grave + n p.extra + n p.extraUp + n (p.monsters.map Monster.toCard) +
+    n (p.spellTraps.map SetCard.card) + n (p.monsters.flatMap fun m => m.xyzMats.map Prod.fst)
 
 /-- 衍生物的样子：通常怪兽 -/
 def TokenSpec.spec (t : TokenSpec) : MonsterSpec :=
@@ -2510,7 +2562,10 @@ def State.actor (s : State) : Side :=
     | [] => s.priority
 
 /-- 给场上的卡分配编号（摆残局用）：双方的怪兽和魔法与陷阱区的卡按顺序编号 0, 1, 2, ...
-已经装备着怪兽的卡写 `attached := some id`，`id` 是那只怪兽在这里给的编号（各只怪兽的编号要不同）。 -/
+已经装备着怪兽的卡写 `attached := some id`，`id` 是那只怪兽在这里给的编号（各只怪兽的编号要不同）。
+双方墓地里的卡都是这回合开始时就在墓地里的（`Card.old`）；双方还能发动墓地的效果的次数（`Player.graveLeft`）
+是双方的卡里有墓地的效果的张数（`Player.graveCards`：对方的卡也可能被自己控制，离场时回到持有者的墓地，
+这样数就不用分谁持有）。 -/
 def State.setup (me opp : Player) (firstTurn : Bool := false) : State :=
   let n1 := me.monsters.length
   let n2 := n1 + me.spellTraps.length
@@ -2525,8 +2580,12 @@ def State.setup (me opp : Player) (firstTurn : Bool := false) : State :=
     | none => (opp.monsters.findIdx? (·.id == id)).map (n2 + ·)
   let numberS := fun (base : Nat) (l : List SetCard) =>
     (l.zipIdx base).map fun (c, i) => { c with id := i, attached := c.attached.bind newId }
-  { me := { me with monsters := numberM 0 me.monsters, spellTraps := numberS n1 me.spellTraps }
-    opp := { opp with monsters := numberM n2 opp.monsters, spellTraps := numberS n3 opp.spellTraps }
+  let g := me.graveCards + opp.graveCards
+  let old := fun (l : List Card) => l.map fun c => { c with old := true }
+  { me := { me with monsters := numberM 0 me.monsters, spellTraps := numberS n1 me.spellTraps, grave := old me.grave,
+                    graveLeft := g }
+    opp := { opp with monsters := numberM n2 opp.monsters, spellTraps := numberS n3 opp.spellTraps,
+                      grave := old opp.grave, graveLeft := g }
     firstTurn, nextId := n4 }
 
 end YuGiOh

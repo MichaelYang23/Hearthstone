@@ -461,6 +461,14 @@ import YuGiOh.TurnBound
   不受伤害、之后抽卡（`State.resolve_shieldDraw`）。半反击只能以被攻击的自己的怪兽为对象
   （`State.refFor_pump_attacked_side`、`State.refFor_pump_attacked`），上升的数值是攻击怪兽的原本攻击力的一半、
   小数进位（`State.pumpBy_half`；没有 `half` 的话就是 `n`：`State.pumpBy_of`）。
+* **墓地发动的效果**（银河旋风、疾行再生、月华香、技能继承、马头鬼、幻影骑士团 无声靴）：把墓地的这张卡除外发动
+  （`State.activateGrave_facts`）。「这张卡送去墓地的回合不能发动」的只能是一开始就在墓地的卡（`Card.old`），
+  「1 回合 1 次」的这回合没用过、用了之后记下，自己的回合才能发动的只能在自己的回合，主要阶段发动的（咒文速度 1）
+  只能在自己的主要阶段、开放状态下发动（所以只能是连锁 1：`State.activateGrave_spec`）。发动的卡已经除外了，
+  连锁上的这一环没有发动的卡；魔法·陷阱卡的效果不是「怪兽的效果」，不能用「怪兽的效果发动时」的卡无效
+  （`State.activateGrave_monsterEffect`、`State.triggerOk_monsterEffect`）。连锁上记着的墓地的卡的位置跟着变
+  （`Link.leaveGrave`），连锁的咒文速度还是合法的（`State.activateGrave_WF`）。每发动一次用掉一次「还能发动的次数」
+  （`Player.graveLeft`），所以回合还是有限的（`State.activateGrave_budget`）。
 -/
 
 namespace YuGiOh
@@ -1841,6 +1849,68 @@ theorem State.quickEffect_spec {s x : State} {i : Nat} {t : Option Target} {ds :
     · contradiction
   · contradiction
 
+/-! ## 墓地发动的效果 -/
+
+/-- 墓地的效果的代价：这张卡除外，另外的代价是丢弃手卡之类，都不动怪兽区 -/
+theorem Player.fromGrave_le (p : Player) (i : Nat) (c : Card) (g : GraveFx) (d : List Nat) :
+    p.Le (g.cost.pay d (p.fromGrave i c)) :=
+  Cost.pay_le g.cost d (p.fromGrave i c) |> fun h => ⟨h.normalSummoned, h.cannotAttack, h.monsters⟩
+
+theorem State.gravePaid_frame (s : State) (i : Nat) (c : Card) (g : GraveFx) (d : List Nat) :
+    s.Frame (s.gravePaid i c g d) :=
+  State.Frame.modifyPlayer (fun p => Player.fromGrave_le p i c g d) (State.Frame.refl s)
+
+/-- **发动墓地的效果**（`Action.activateGrave`）：有响应窗口时，或者自己在开放状态下才能发动；
+之后对方得到优先权，窗口开着，没有待处理的诱发效果；连锁上加了一环发动的卡不在场上（`card` 是 `none`）、
+不是诱发效果的一环，它下面的各环记着的墓地的卡的位置跟着变（`Link.leaveGrave`）。
+速度 1 的（主要阶段发动的）只能在开放状态下发动，所以只能是连锁 1 -/
+theorem State.activateGrave_spec {s x : State} {i : Nat} {t : Option Target} {d : List Nat}
+    (h : s.activateGrave i t d = some x) :
+    s.Keeps x ∧ (s.window.isSome = true ∨ s.priority = .mine) ∧ x.pending = [] ∧
+      x.window = some (s.window.getD .activation) ∧ x.priority = s.priority.other ∧ x.passes = 0 ∧
+      x.resolving = s.resolving ∧
+      ∃ l, x.chain = l :: s.chain.map (Link.leaveGrave s.priority i) ∧ s.topSpeed ≤ l.speed ∧
+        (l.speed = 1 → s.window = none) ∧ 1 ≤ l.speed ∧ l.trig = none ∧ l.who = s.priority ∧ l.card = none ∧
+        ∀ p ∈ l.after, p.misses = false := by
+  unfold State.activateGrave at h
+  dsimp only at h
+  split at h
+  · contradiction
+  · rename_i c _
+    split at h
+    · contradiction
+    · rename_i g _
+      split at h
+      · rename_i hok
+        simp only [State.graveOk, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq] at hok
+        split at h
+        · contradiction
+        · split at h
+          · simp only [Option.some.injEq] at h
+            subst h
+            have hf := State.gravePaid_frame s i c g d
+            refine ⟨hf.toKeeps.trans (State.Keeps.of_eq rfl rfl rfl rfl), hok.1.1.1.1.1.1.1.1.1.1, rfl, rfl, rfl,
+              rfl, hf.resolving, _, rfl, hok.1.1.1.1.1.1.1.2, fun h1 => ?_, ?_, rfl, rfl, rfl,
+              fun p hp => by simpa using (List.mem_filter.1 hp).2⟩
+            · have htr : g.trigger = .main := by
+                simp only [GraveFx.speed] at h1
+                split at h1
+                · rename_i h2
+                  simpa using h2
+                · contradiction
+              have h3 := hok.1.1.1.1.1.1.1.1.2
+              rw [htr] at h3
+              simp only [State.triggerOk, Bool.and_eq_true, State.isOpen, Option.isNone_iff_eq_none] at h3
+              exact h3.1.2
+            · simp only [GraveFx.speed]
+              split <;> omega
+          · contradiction
+      · contradiction
+
+theorem State.activateGrave_keeps {s x : State} {i : Nat} {t : Option Target} {d : List Nat}
+    (h : s.activateGrave i t d = some x) : s.Keeps x :=
+  (State.activateGrave_spec h).1
+
 /-- **同调、超量、连接召唤之后的局面**：只能在主要阶段；素材离场（框架不变）之后放得下（`placeOk`），
 把召唤的怪兽放进去，打开响应窗口 -/
 theorem State.extraSummon_post {s x : State} {i : Nat} {ts : List Nat} {d : Bool} {z : Zone}
@@ -2251,7 +2321,8 @@ theorem State.pendStep_keeps {s x : State} {p : Pend} {ps : List Pend} {a : Acti
 
 /-- 回合玩家在开放状态下的动作（召唤、盖放、改变表示形式、攻击、进入别的阶段） -/
 def Action.isTurn : Action → Bool
-  | .pass | .activate _ _ _ | .activateSet _ _ _ | .quick _ _ _ | .trigger _ _ | .choose _ => false
+  | .pass | .activate _ _ _ | .activateSet _ _ _ | .quick _ _ _ | .activateGrave _ _ _ | .trigger _ _ | .choose _ =>
+    false
   | _ => true
 
 /-- 回合玩家的动作只能在开放状态下、没有待处理的诱发效果时进行 -/
@@ -2297,6 +2368,7 @@ theorem State.step_facts {s s' : State} {a : Action} (h : s.step a = some s') : 
   | activate i t => replace hc := hm; exact (State.activateFrom_keeps hc).facts rfl rfl
   | activateSet i t => replace hc := hm; exact (State.activateFrom_keeps hc).facts rfl rfl
   | quick i t ds => replace hc := hm; exact (State.quickEffect_spec hc).1.facts rfl rfl
+  | activateGrave i t d => replace hc := hm; exact (State.activateGrave_keeps hc).facts rfl rfl
   | trigger k t => replace hc := hm; simp [State.stepMain] at hc
   | choose t => replace hc := hm; simp [State.stepMain] at hc
   | ignite i ts t =>
@@ -2827,6 +2899,43 @@ theorem State.quickEffect_WF {s x : State} {i : Nat} {t : Option Target} {ds : L
     · simp [htr] at htr'
     · exact hs.trigSpeed l' hl' htr'
 
+/-- 墓地的卡的位置跟着变，不改变各环的速度和是不是诱发效果，所以连锁还是合法的 -/
+theorem ChainOk.leaveGrave {ls : List Link} (side : Side) (j : Nat) (h : ChainOk ls) :
+    ChainOk (ls.map (Link.leaveGrave side j)) :=
+  List.pairwise_map.2 (h.imp fun h => h)
+
+theorem State.activateGrave_WF {s x : State} {i : Nat} {t : Option Target} {d : List Nat} (hs : s.WF)
+    (h : s.activateGrave i t d = some x) : x.WF := by
+  obtain ⟨-, -, hp, hw, -, -, -, l, hch, hsp, h1, hge, htr, -, -, -⟩ := State.activateGrave_spec h
+  refine ⟨fun h' => by simp [hw] at h', ?_, ?_, fun _ h' => absurd hp h', fun _ => by simp [hw]⟩
+  · rw [hch]
+    refine List.Pairwise.cons ?_ (ChainOk.leaveGrave _ _ hs.chain)
+    intro l' hl'
+    obtain ⟨l'', hl'', rfl⟩ := List.mem_map.1 hl'
+    cases hc : s.chain with
+    | nil => rw [hc] at hl''; contradiction
+    | cons hd tl =>
+      have hok := hs.chain
+      rw [hc] at hl'' hok
+      have htop : s.topSpeed = hd.speed := by simp [State.topSpeed, hc]
+      by_cases h2 : l.speed = 1
+      · have := (hs.idle (h1 h2)).1
+        rw [hc] at this
+        contradiction
+      · refine ⟨?_, Or.inl (by omega)⟩
+        show l''.speed ≤ l.speed
+        simp only [List.mem_cons] at hl''
+        rcases hl'' with rfl | hl''
+        · omega
+        · have := ((List.pairwise_cons.mp hok).1 l'' hl'').1
+          omega
+  · intro l' hl' htr'
+    rw [hch, List.mem_cons] at hl'
+    rcases hl' with rfl | hl'
+    · simp [htr] at htr'
+    · obtain ⟨l'', hl'', rfl⟩ := List.mem_map.1 hl'
+      exact hs.trigSpeed l'' hl'' htr'
+
 theorem State.activateFrom_WF {s x : State} {fromHand : Bool} {i : Nat} {t : Option Target}
     {d : List Nat} (hs : s.WF) (h : s.activateFrom fromHand i t d = some x) : x.WF := by
   unfold State.activateFrom at h
@@ -2938,7 +3047,8 @@ theorem State.turnAction_ctl {s x : State} {a : Action} (hp : s.pending = []) (h
       subst h
       exact ⟨rfl, fun _ => ⟨rfl, by simp [State.hasPending, State.endBattlePhase, State.modifyPlayer, hp]⟩⟩
     · contradiction
-  | pass | activate _ _ | activateSet _ _ | quick _ _ _ | trigger _ _ | choose _ => simp [State.turnAction] at h
+  | pass | activate _ _ | activateSet _ _ | quick _ _ _ | activateGrave _ _ _ | trigger _ _ | choose _ =>
+    simp [State.turnAction] at h
 
 @[simp] theorem State.toGrave_resolving (s : State) (side : Side) (ms : List Monster) (b d : Bool) :
     (s.toGrave side ms b d).resolving = s.resolving := by simp [State.toGrave, State.addPending]
@@ -3018,7 +3128,8 @@ theorem State.turnAction_resolving {s x : State} {a : Action} (h : s.turnAction 
       subst h
       rfl
     · contradiction
-  | pass | activate _ _ | activateSet _ _ | quick _ _ _ | trigger _ _ | choose _ => simp [State.turnAction] at h
+  | pass | activate _ _ | activateSet _ _ | quick _ _ _ | activateGrave _ _ _ | trigger _ _ | choose _ =>
+    simp [State.turnAction] at h
 
 theorem State.WF.afterPend {t : State} (h : t.WF) : t.afterPend.WF := by
   unfold State.afterPend
@@ -3122,6 +3233,7 @@ theorem State.step_WF {s s' : State} {a : Action} (hs : s.WF) (h : s.step a = so
     | activate i t => exact State.activateFrom_WF hs hc
     | activateSet i t => exact State.activateFrom_WF hs hc
     | quick i t ds => exact State.quickEffect_WF hs hc
+    | activateGrave i t d => exact State.activateGrave_WF hs hc
     | trigger k t => simp [State.stepMain] at hc
     | choose t => simp [State.stepMain] at hc
     | ignite i ts t =>
@@ -4658,15 +4770,15 @@ theorem State.battleAtk_some (s : State) (b : Attack) (a : Monster) (z : Nat) (h
 
 /-! ## 怪兽效果的发动无效 -/
 
-/-- **「怪兽的效果发动时」**：连锁上最后一环是怪兽的效果（没有发动的卡：手坑、诱发效果、起动效果、诱发即时效果）；
-`opp` 为真时只限对方发动的 -/
+/-- **「怪兽的效果发动时」**：连锁上最后一环是怪兽的效果（没有发动的卡：手坑、诱发效果、起动效果、诱发即时效果；
+不是在墓地发动的魔法·陷阱卡的效果 `Link.spellFx`）；`opp` 为真时只限对方发动的 -/
 theorem State.triggerOk_monsterEffect (s : State) (who : Side) (opp : Bool) :
     s.triggerOk who (.monsterEffect opp) = true ↔
-      ∃ l ls, s.chain = l :: ls ∧ l.card = none ∧ (opp = true → l.who ≠ who) := by
+      ∃ l ls, s.chain = l :: ls ∧ l.card = none ∧ l.spellFx = false ∧ (opp = true → l.who ≠ who) := by
   unfold State.triggerOk
   cases h : s.chain with
   | nil => simp
-  | cons l ls => cases opp <;> simp [Option.isNone_iff_eq_none]
+  | cons l ls => cases opp <;> simp [Option.isNone_iff_eq_none, and_assoc]
 
 /-- 在场上发动的诱发效果（反转效果、召唤成功时的效果）记住这只怪兽 -/
 theorem Monster.fires_field_mon {m : Monster} {side : Side} {ev : TrigEvent} {p : Pend}
@@ -5976,12 +6088,12 @@ theorem State.triggerOk_chaining_card {s : State} {who : Side} {k : Chaining} {l
 
 /-- **「……发动时」**：连锁上最后一环是怪兽的效果的发动时，`k.monster` 要为真（其他条件和卡的发动一样） -/
 theorem State.triggerOk_chaining_monster {s : State} {who : Side} {k : Chaining} {l : Link} {ls : List Link}
-    (h : s.chain = l :: ls) (hc : l.card = none) :
+    (h : s.chain = l :: ls) (hc : l.card = none) (hf : l.spellFx = false) :
     s.triggerOk who (.chaining k) = true ↔
       (k.battle = true → s.phase = .battle) ∧ (k.notCalc = true → s.window ≠ some .damageCalc) ∧
         (k.opp = true → l.who ≠ who) ∧ k.monster = true := by
   rcases k with ⟨opp, card, monster, battle, notCalc⟩
-  cases opp <;> cases battle <;> cases notCalc <;> simp [State.triggerOk, h, hc, and_assoc]
+  cases opp <;> cases battle <;> cases notCalc <;> simp [State.triggerOk, h, hc, hf, and_assoc]
 
 /-- 只在战斗阶段的（威风堂堂、猛力反击、陷阱干扰阵）在主要阶段不能发动 -/
 theorem State.triggerOk_chaining_battle {s : State} {who : Side} {k : Chaining} (hk : k.battle = true)
@@ -12074,5 +12186,86 @@ theorem State.pumpBy_of (s : State) (who : Side) (p : Pump) (h : p.half = false)
 /-- 新的效果结算时不会让局面「变大」 -/
 theorem Effect.safe_round84 (n : Nat) (p : Pump) :
     (Effect.shieldDraw n).safe = true ∧ (Effect.pump p).safe = true := ⟨rfl, rfl⟩
+
+/-! ## 墓地发动的效果的规则 -/
+
+/-- 支付代价不改变还能发动墓地的效果的次数 -/
+theorem Cost.pay_graveLeft (c : Cost) (d : List Nat) (p : Player) : (c.pay d p).graveLeft = p.graveLeft := by
+  cases c <;> rfl
+
+/-- 支付代价不会让除外的卡回来 -/
+theorem Cost.pay_banished (c : Cost) (d : List Nat) (p : Player) : ∀ x ∈ p.banished, x ∈ (c.pay d p).banished := by
+  intro x hx
+  cases c <;> simp [Cost.pay, Player.damage, Player.mill, hx]
+
+/-- **发动墓地的效果**：墓地的第 `i` 张卡 `c` 有墓地的效果 `g`；「这张卡送去墓地的回合不能发动」的话 `c` 是一开始就在墓地的卡，
+只在自己的回合的话现在是自己的回合，「1 回合 1 次」的话这回合还没用过（用了之后记下），这张卡名没有被限制，
+主要阶段发动的只能在自己的主要阶段、开放状态下发动；用掉一次还能发动的次数，`c` 除外了；
+连锁上加了一环：没有发动的卡，是发动的一方的，魔法·陷阱卡的效果记成 `spellFx` -/
+theorem State.activateGrave_facts {s x : State} {i : Nat} {t : Option Target} {d : List Nat}
+    (h : s.activateGrave i t d = some x) :
+    ∃ c g, (s.player s.priority).grave[i]? = some c ∧ c.graveAbility = some g ∧
+      (g.notFresh = true → c.old = true) ∧ (g.myTurn = true → s.priority = .mine) ∧
+      (g.once = true → (s.priority, c.name, Ability.grave) ∉ s.used ∧ (s.priority, c.name, Ability.grave) ∈ x.used) ∧
+      c.name ∉ (s.player s.priority).locked ∧
+      (g.trigger = .main → s.priority = .mine ∧ s.isOpen = true ∧ s.isMain = true) ∧
+      0 < (s.player s.priority).graveLeft ∧ (x.player s.priority).graveLeft = (s.player s.priority).graveLeft - 1 ∧
+      c ∈ (x.player s.priority).banished ∧
+      ∃ l ls, x.chain = l :: ls ∧ l.card = none ∧ l.who = s.priority ∧ l.spellFx = !c.isMonster ∧
+        l.effect = g.effect := by
+  unfold State.activateGrave at h
+  dsimp only at h
+  split at h
+  · contradiction
+  · rename_i c hc
+    split at h
+    · contradiction
+    · rename_i g hg
+      split at h
+      · rename_i hok
+        simp only [State.graveOk, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq,
+          Bool.not_eq_eq_eq_not, Bool.not_true] at hok
+        obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, h3⟩, -⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, -⟩, -⟩ := hok
+        split at h
+        · contradiction
+        · split at h
+          · simp only [Option.some.injEq] at h
+            subst h
+            refine ⟨c, g, hc, hg, ?_, ?_, ?_, ?_, ?_, h9, ?_, ?_, _, _, rfl, rfl, rfl, rfl, rfl⟩
+            · exact fun hn => h6.resolve_left (by simp [hn])
+            · exact fun hn => h5.resolve_left (by simp [hn])
+            · intro ho
+              simp only [ho, Bool.true_and, List.contains_eq_any_beq, List.any_eq_false, beq_iff_eq] at h7
+              exact ⟨fun hm => h7 _ hm rfl, by simp [ho]⟩
+            · simpa using h8
+            · intro hm
+              rw [hm] at h3
+              simpa [State.triggerOk, and_assoc] using h3
+            · change ((s.gravePaid i c g d).player s.priority).graveLeft = _
+              simp only [State.gravePaid, State.player_modifyPlayer, ↓reduceIte, Cost.pay_graveLeft]
+              rfl
+            · change c ∈ ((s.gravePaid i c g d).player s.priority).banished
+              simp only [State.gravePaid, State.player_modifyPlayer, ↓reduceIte]
+              exact Cost.pay_banished _ _ _ _ (by simp [Player.fromGrave])
+          · contradiction
+      · contradiction
+
+/-- **墓地发动的魔法·陷阱卡的效果不是怪兽的效果**：发动墓地的效果之后，「怪兽的效果发动时」的卡能发动，
+当且仅当除外的那张卡是怪兽（`opp` 的话是对方发动的） -/
+theorem State.activateGrave_monsterEffect {s x : State} {i : Nat} {t : Option Target} {d : List Nat}
+    (h : s.activateGrave i t d = some x) (w : Side) (opp : Bool) :
+    x.triggerOk w (.monsterEffect opp) = true ↔
+      (∃ c, (s.player s.priority).grave[i]? = some c ∧ c.isMonster = true) ∧ (opp = true → s.priority ≠ w) := by
+  obtain ⟨c, g, hc, -, -, -, -, -, -, -, -, -, l, ls, hch, hcard, hwho, hsf, -⟩ := State.activateGrave_facts h
+  rw [State.triggerOk_monsterEffect]
+  constructor
+  · rintro ⟨l', ls', hch', -, hsf', hw⟩
+    rw [hch] at hch'
+    obtain ⟨rfl, rfl⟩ := List.cons.inj hch'
+    refine ⟨⟨c, hc, by simpa using hsf.symm.trans hsf'⟩, fun ho => hwho ▸ hw ho⟩
+  · rintro ⟨⟨c', hc', hm⟩, hw⟩
+    rw [hc] at hc'
+    obtain rfl := Option.some.inj hc'
+    exact ⟨l, ls, hch, hcard, by simp [hsf, hm], fun ho => hwho ▸ hw ho⟩
 
 end YuGiOh

@@ -2404,12 +2404,12 @@ def State.summoning (s : State) : Bool :=
   | _ => false
 
 /-- 连锁上的一环 `l` 是 `a` 能无效的发动吗（`SumWhen.alt`）：魔法·陷阱卡的发动（发动的卡在这一环上），
-怪兽的效果的发动（没有卡），包含特殊召唤怪兽的效果的发动（`Effect.spSummons`） -/
+怪兽的效果的发动（没有卡；魔法陷阱卡在墓地发动的效果不算，`Link.spellFx`），包含特殊召唤怪兽的效果的发动（`Effect.spSummons`） -/
 def NegAlt.ok (a : NegAlt) (l : Link) : Bool :=
   match a with
   | .none => false
   | .spellTrap => l.card.isSome
-  | .monster => l.card.isNone
+  | .monster => l.card.isNone && !l.spellFx
   | .summons => l.effect.spSummons
 
 /-- 召唤成功的响应窗口里（`special` 为真时也算规则上的特殊召唤的窗口），刚召唤成功、还在场上的怪兽；
@@ -2459,7 +2459,7 @@ def State.triggerOk (s : State) (who : Side) : Trigger → Bool
     | [] => false
   | .monsterEffect opp =>
     match s.chain with
-    | l :: _ => l.card.isNone && (!opp || l.who != who)
+    | l :: _ => l.card.isNone && !l.spellFx && (!opp || l.who != who)
     | [] => false
   | .spellActivated =>
     match s.chain with
@@ -2490,7 +2490,7 @@ def State.triggerOk (s : State) (who : Side) : Trigger → Bool
       | l :: _ => (!k.opp || l.who != who) &&
         match l.card with
         | some c => k.card.any (·.matches c)
-        | none => k.monster
+        | none => k.monster && !l.spellFx
       | [] => false
 
 /-- `who` 现在能从手卡（`fromHand`）或者魔法与陷阱区发动这种卡吗（不考虑速度、代价和对象） -/
@@ -2984,6 +2984,78 @@ def State.activateFrom (s : State) (fromHand : Bool) (i : Nat) (t : Option Targe
   match s.source fromHand i with
   | none => none
   | some (c, srcId) => s.activateCard fromHand i t d c srcId
+
+/-! ## 墓地发动的效果 -/
+
+/-- 墓地的效果另外的代价能是什么（`GraveFx.cost`）：不碰墓地（墓地的卡的位置不变）、不解放怪兽的代价 -/
+def Cost.graveOk : Cost → Bool
+  | .tribute .. | .banishGY .. => false
+  | _ => true
+
+/-- 墓地的效果的咒文速度：起动效果（`Trigger.main`）1，诱发即时效果 2 -/
+def GraveFx.speed (g : GraveFx) : Nat := if g.trigger == .main then 1 else 2
+
+/-- `side` 一方墓地的第 `j` 张卡离开之后，连锁上记着的墓地的卡的位置（`Ref.grave`）：后面的卡往前挪一格；
+对象就是离开的这张卡的话，这一环没有对象了（`none`：结算时不处理，ygopro 的 `IsRelateToEffect`）。
+连锁结算之前墓地的卡离开只有这一种（墓地的效果的代价），所以不用记在 `State.graveOut` 里 -/
+def Ref.leaveGrave (side : Side) (j : Nat) : Ref → Option Ref
+  | .grave w i c z => if w == side then (shiftIdx [j] i).map fun i => .grave w i c z else some (.grave w i c z)
+  | r => some r
+
+/-- 连锁上的一环记着的墓地的卡的位置跟着变（`Ref.leaveGrave`） -/
+def Link.leaveGrave (side : Side) (j : Nat) (l : Link) : Link :=
+  { l with ref := l.ref.bind (Ref.leaveGrave side j) }
+
+/-- 墓地的第 `i` 张卡 `c` 作为墓地的效果的代价除外；还能发动墓地的效果的次数减一（`Player.graveLeft`） -/
+def Player.fromGrave (p : Player) (i : Nat) (c : Card) : Player :=
+  { p with grave := p.grave.eraseIdx i, banished := p.banished ++ [c], graveLeft := p.graveLeft - 1 }
+
+/-- 有优先权的一方发动墓地的第 `i` 张卡 `c` 的效果 `g`：这张卡除外、支付另外的代价（`d`：丢弃的手卡……）之后的局面。
+对象在这个局面里选（ygopro 先支付代价再选对象：马头鬼不能以除外的自己为对象） -/
+def State.gravePaid (s : State) (i : Nat) (c : Card) (g : GraveFx) (d : List Nat) : State :=
+  s.modifyPlayer s.priority fun p => g.cost.pay d (p.fromGrave i c)
+
+/-- 有优先权的一方现在能发动墓地的第 `i` 张卡 `c` 的效果 `g`、支付代价 `d` 吗（对象另外看）：
+时点（起动效果在自己的主要阶段、开放状态下；诱发即时效果和速攻魔法一样，`State.triggerOk`；开放状态下只有回合玩家），
+咒文速度，「自己回合」（`GraveFx.myTurn`），「送去墓地的回合不能发动」（`GraveFx.notFresh`：这回合开始时就在墓地里，
+`Card.old`），「1 回合 1 次」（`State.used`），这回合不能发动这个卡名的效果（`Player.locked`），代价（`Cost.graveOk`、
+`Cost.ok`：这张卡除外之后），还能发动的次数（`Player.graveLeft`） -/
+def State.graveOk (s : State) (i : Nat) (c : Card) (g : GraveFx) (d : List Nat) : Bool :=
+  let who := s.priority
+  let p := s.player who
+  (s.window.isSome || who == .mine) && (s.window.isSome || g.trigger == .free || g.trigger == .main) &&
+    s.triggerOk who g.trigger && decide (s.topSpeed ≤ g.speed) && (!g.myTurn || who == .mine) &&
+    (!g.notFresh || c.old) && !(g.once && s.used.contains (who, c.name, .grave)) && !p.locked.contains c.name &&
+    decide (0 < p.graveLeft) && g.cost.graveOk && g.cost.ok (p.fromGrave i c) d
+
+/-- **发动墓地的效果**（`Action.activateGrave`）：有优先权的一方把墓地的第 `i` 张卡 `c` 除外、支付另外的代价 `d`，
+发动它的墓地的效果 `g`（`Card.graveAbility`），对象是 `t`（支付代价之后的局面里的位置，`State.gravePaid`）。
+连锁上加一环：发动的卡已经除外了（`card` 是 `none`），魔法陷阱卡的效果记成 `Link.spellFx`；
+连锁上已经记着的墓地的卡的位置跟着变（`Link.leaveGrave`）。没有窗口的话打开一个，优先权交给另一方。
+作为代价丢弃的手卡诱发的效果等这一环结算之后再发动（`Link.after`，和发动卡一样）。
+「1 回合 1 次」的效果记在 `State.used` 里 -/
+def State.activateGrave (s : State) (i : Nat) (t : Option Target) (d : List Nat) : Option State :=
+  let who := s.priority
+  match (s.player who).grave[i]? with
+  | none => none
+  | some c =>
+    match c.graveAbility with
+    | none => none
+    | some g =>
+      if s.graveOk i c g d then
+        let s1 := s.gravePaid i c g d
+        match s1.refFor who g.effect t with
+        | none => none
+        | some r =>
+          if s1.rangeFor t then
+            let fires := discardFires who false false (g.cost.discarded d ((s.player who).fromGrave i c))
+            let link : Link := { who, card := none, effect := g.effect, speed := g.speed, isTrap := false, ref := r,
+                                 spellFx := !c.isMonster, after := fires.filter fun p => !p.misses }
+            some { s1 with chain := link :: s.chain.map (Link.leaveGrave who i),
+                           window := some (s.window.getD .activation), priority := who.other, passes := 0,
+                           pending := [], used := if g.once then s.used ++ [(who, c.name, .grave)] else s.used }
+          else none
+      else none
 
 /-! ## 通常召唤和盖放 -/
 
@@ -3713,6 +3785,7 @@ def State.stepMain (s : State) : Action → Option State
   | .activate i t d => s.activateFrom true i t d
   | .activateSet i t d => s.activateFrom false i t d
   | .quick i t ds => s.quickEffect i t ds
+  | .activateGrave i t d => s.activateGrave i t d
   | .trigger _ _ => none
   | .choose _ => none
   | a => if s.isOpen && s.priority == .mine then s.turnAction a else none

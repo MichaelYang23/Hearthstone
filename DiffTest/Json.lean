@@ -102,6 +102,7 @@ def Action.toJson (a : Action) : Json :=
   | .choose t => base "choose" [("target", optTarget t)]
   | .ignite i ts t => base "ignite" [("idx", js i), ("tributes", nats ts), ("target", optTarget t)]
   | .quick i t ms => base "quick" [("idx", js i), ("target", optTarget t), ("mats", nats ms)]
+  | .activateGrave i t d => base "activateGrave" [("idx", js i), ("target", optTarget t), ("cost", nats d)]
   | .extraSummon i ms d z => base "extraSummon" [("idx", js i), ("mats", nats ms), ("defense", js d),
       ("zone", Zone.toJson z)]
   | .pendulum hs up => base "pendulum" [("hand", Json.arr (hs.map fun (i, d) =>
@@ -225,6 +226,8 @@ def Player.toJson (s : State) (side : Side) : Json :=
   Json.mkObj [("lp", js p.lp), ("hand", names p.hand), ("deck", names p.deck), ("grave", names p.grave),
     ("banished", names p.banished), ("extra", names p.extra), ("extraUp", names p.extraUp),
     ("graveProper", js (p.grave.map Card.proper)), ("banishedProper", js (p.banished.map Card.proper)),
+    -- 墓地里有墓地发动的效果的卡是不是回合开始时就在墓地里的（`Card.old`，ygopro 的 `aux.exccon`）
+    ("graveOld", js (p.grave.map fun c => c.old || c.graveAbility.isNone)),
     ("monsters", Json.arr (p.monsters.map (Monster.toJson s side)).toArray),
     ("spellTraps", Json.arr (p.spellTraps.map SetCard.toJson).toArray),
     ("normalSummoned", js p.normalSummoned), ("specialSummoned", js p.specialSummoned),
