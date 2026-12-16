@@ -42,6 +42,7 @@ LOC_NAME = {DECK: "deck", HAND: "hand", MZONE: "mzone", SZONE: "szone", GRAVE: "
 TYPE_EQUIP = 0x40000
 TYPE_PENDULUM = 0x1000000
 TYPE_RITUAL = 0x80
+TYPE_SPSUMMON = 0x2000000     # "Cannot be Normal Summoned/Set" (Inferno, Chaos Sorcerer)
 TYPE_EXTRA = ocg.TYPE_FUSION | ocg.TYPE_SYNCHRO | ocg.TYPE_XYZ | ocg.TYPE_LINK
 HINT_SELECTMSG = 3
 SELECTIONS = ("SELECT_CARD", "SELECT_TRIBUTE", "SELECT_UNSELECT_CARD", "SELECT_SUM")
@@ -126,11 +127,11 @@ def position_script(ctx: Context, s: dict) -> tuple[str, int, dict[int, tuple[in
 
     def add(code: int, owner: int, player: int, loc: str, seq: int, pos: str, var: str | None = None,
             proper: bool = False) -> None:
-        # the last argument sets STATUS_PROC_COMPLETE ("properly summoned"). A Ritual Monster or an Extra Deck
-        # monster has it only if the Lean card does (`Card.proper`: it was on the field and went to the GY or was
-        # banished, and not after its Summon was negated); every other card keeps the setting the comparison has
-        # always used
-        proc = proper if ctx.engine.card_type(code) & (TYPE_RITUAL | TYPE_EXTRA) else True
+        # the last argument sets STATUS_PROC_COMPLETE ("properly summoned"). A Ritual Monster, an Extra Deck monster
+        # or a monster that cannot be Normal Summoned (TYPE_SPSUMMON: Inferno, `MonsterSpec.nomi`) has it only if the
+        # Lean card does (`Card.proper`: it was on the field and went to the GY or was banished, and not after its
+        # Summon was negated); every other card keeps the setting the comparison has always used
+        proc = proper if ctx.engine.card_type(code) & (TYPE_RITUAL | TYPE_EXTRA | TYPE_SPSUMMON) else True
         call = f"Debug.AddCard({code}, {owner}, {player}, {loc}, {seq}, {pos}, {'true' if proc else 'false'})"
         out.append(f"local {var} = {call}" if var else call)
 
@@ -966,6 +967,10 @@ class Run:
                 self.plan.append({"what": "tribute cost", "refs": [self.monster_ref(side, i, s) for i in a["cost"]]})
                 grave_after[side] += [me["monsters"][i]["name"] for i in a["cost"]
                                       if not me["monsters"][i].get("token")]
+            elif a["costKind"] == "banish":     # `ProcCost.banish`: cards in the player's GY (Inferno, Doom Dozer)
+                gone = [grave_after[side][i] for i in a["cost"]]
+                self.plan.append({"what": "GY cost", "refs": [("code", self.ctx.code(n), p, GRAVE) for n in gone]})
+                grave_after[side] = [n for i, n in enumerate(grave_after[side]) if i not in a["cost"]]
             else:                               # `ProcCost.discard`: a card in the hand (The Tricky)
                 gone = [hand_after[i] for i in a["cost"]]
                 self.plan.append({"what": "hand cost", "refs": [("code", self.ctx.code(n), p, HAND) for n in gone]})

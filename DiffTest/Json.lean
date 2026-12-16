@@ -111,7 +111,8 @@ def Action.toJson (a : Action) : Json :=
   | .scale i => base "scale" [("idx", js i)]
   | .proc i d cs => base "proc" [("idx", js i), ("defense", js d), ("cost", nats cs)]
 
-/-- 召唤规则的特殊召唤第 `i` 张手卡的代价是哪一种：`"discard"`（`cost` 是手卡的编号）、`"tribute"`（怪兽的编号）、`"none"` -/
+/-- 召唤规则的特殊召唤第 `i` 张手卡的代价是哪一种：`"discard"`（`cost` 是手卡的编号）、`"tribute"`（怪兽的编号）、
+`"banish"`（墓地的卡的编号）、`"none"` -/
 def procCostKind (s : State) (i : Nat) : String :=
   match s.me.hand[i]? with
   | some c =>
@@ -123,6 +124,7 @@ def procCostKind (s : State) (i : Nat) : String :=
         | .none => "none"
         | .discard => "discard"
         | .tribute _ => "tribute"
+        | .banish _ => "banish"
       | none => "none"
     | _ => "none"
   | none => "none"

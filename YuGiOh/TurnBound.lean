@@ -4351,7 +4351,7 @@ theorem State.pendulum_budget {s x : State} {hs : List (Nat × Bool)} {up : Opti
       · contradiction
 
 /-- 召唤规则的特殊召唤：卡离开手卡（-26：是怪兽卡，不多算 4），代价丢弃的手卡离开手卡（每张 -26，诱发的效果每个 +4），
-解放的怪兽离场（诱发的效果用的是它留着的预算），召唤的怪兽最多 +22，响应窗口 +2 -/
+解放的怪兽离场（诱发的效果用的是它留着的预算），除外的墓地的卡不算预算，召唤的怪兽最多 +22，响应窗口 +2 -/
 theorem State.procSummon_budget {s x : State} {i : Nat} {d : Bool} {cs : List Nat}
     (hw : s.window = none) (h : s.procSummon i d cs = some x) : x.budget < s.budget := by
   rw [State.open_budget hw]
@@ -4401,14 +4401,19 @@ theorem State.procSummon_budget {s x : State} {i : Nat} {d : Bool} {cs : List Na
               have := State.core_missTiming (s := s1.payCost .mine 0 id cs) (k := s1.core) (by omega)
               simp only [List.length_nil, Nat.mul_zero, Nat.add_zero]
               exact this
+            | banish fs =>
+              simp only [List.length_nil, Nat.mul_zero, Nat.add_zero]
+              simp only [s1, State.core, State.modifyPlayer, Player.weight, State.battleBudget] <;> omega
           · cases p.cost with
             | none => rfl
             | discard => exact State.modifyPlayer_chain' _ _ _
             | tribute f => exact State.payCost_chain _ _ _ _ _
+            | banish fs => exact State.modifyPlayer_chain' _ _ _
           · cases p.cost with
             | none => exact hw
             | discard => exact hw
             | tribute f => exact hw
+            | banish fs => exact hw
         · contradiction
       · contradiction
     · contradiction

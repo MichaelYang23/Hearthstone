@@ -10,11 +10,11 @@ import YuGiOh.Basic
 
 * 通常怪兽（灵摆怪兽只收录没有灵摆效果的）：691 张；
 * 没有效果的仪式怪兽（`MonsterSpec.ritual`；效果文本只是「可以用……仪式召唤」这样的提示）：15 张；
-* 效果只有贯穿、直接攻击、两次攻击（连击战士：主要阶段 1 有 2 环以上的连锁时）、按张数上升或下降攻击力（`StatPer`，破坏之剑士、机械王、姆卡姆卡、秒杀之暗杀者）、给场上的怪兽加减攻击力（`Boost`，总剑司令 加特姆士、超级流星）、不会被战斗破坏（`BattleProof`，翻弄敌人的精灵剑士、旋翼机人；`Shield`，亚马逊女王）、这张卡进行的战斗中不受战斗伤害（重型战士）、召唤规则的特殊召唤（`Proc`，电子龙、诡术师、熔岩焚烧者）、可以作为 2 只的数量解放（帝王海马）、可以不用解放作召唤（电子鲨）这几种能力的效果怪兽：166 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
+* 效果只有贯穿、直接攻击、两次攻击（连击战士：主要阶段 1 有 2 环以上的连锁时）、按张数上升或下降攻击力（`StatPer`，破坏之剑士、机械王、姆卡姆卡、秒杀之暗杀者）、给场上的怪兽加减攻击力（`Boost`，总剑司令 加特姆士、超级流星）、不会被战斗破坏（`BattleProof`，翻弄敌人的精灵剑士、旋翼机人；`Shield`，亚马逊女王）、这张卡进行的战斗中不受战斗伤害（重型战士）、召唤规则的特殊召唤（`Proc`，电子龙、诡术师、熔岩焚烧者）、可以作为 2 只的数量解放（帝王海马）、可以不用解放作召唤（电子鲨）这几种能力的效果怪兽：176 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
 * 手坑（效果是从手卡丢弃发动的一个诱发即时效果）：3 张；
 * 效果是一个从手卡发动的起动效果（把这张卡从手卡丢弃或者送去墓地，在自己的主要阶段发动；`Trigger.main`）的效果怪兽：9 张（守墓的司令官、电虫……）；
-* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：203 张（反转效果、召唤成功时、反转召唤成功时、被战斗破坏时、从场上送去墓地时、战斗破坏对方怪兽时、被丢弃去墓地时、伤害步骤开始时）；
-* 效果是一个起动效果（`IgnAbility`）的效果怪兽：37 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……；「1 回合 1 次：可以把这张卡变成里侧守备表示」的还可以再有一个反转召唤成功时的诱发效果，两边都算）；
+* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：207 张（反转效果、召唤成功时、反转召唤成功时、被战斗破坏时、从场上送去墓地时、战斗破坏对方怪兽时、被丢弃去墓地时、伤害步骤开始时）；
+* 效果是一个起动效果（`IgnAbility`）的效果怪兽：41 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……；「1 回合 1 次：可以把这张卡变成里侧守备表示」的还可以再有一个反转召唤成功时的诱发效果，两边都算）；
 * 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：8 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
 * 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：95 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
 * 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：196 张（通常、速攻、永续、装备、场地、仪式魔法）；
@@ -5285,6 +5285,14 @@ All face-up "Genex" monsters you control gain 400 ATK. -/
 def genexTurbine : Card :=
   { name := "次世代涡轮机", kind := .monster { level := 4, atk := 1400, dfn := 1300, race := .machine, attr := .earth, boosts := [{ f := { series := some "Genex", side := some .mine }, atkUp := 400 }] }, series := ["Genex"] }
 
+/-- 灵魂护送船（Ghost Ship）· 光属性 · 恶魔族 · 5 星 · 攻 1900 / 守 1000 · 效果怪兽 · 密码 33347467 · 不能通常召唤、召唤规则的特殊召唤（从自己墓地除外 `[{ attrs := [.light] }]`）
+
+这张卡不能通常召唤。把自己墓地存在的1只光属性怪兽从游戏中除外的场合可以特殊召唤。
+
+Cannot be Normal Summoned or Set. Must first be Special Summoned (from your hand) by banishing 1 LIGHT monster from your Graveyard. -/
+def ghostShip : Card :=
+  { name := "灵魂护送船", kind := .monster { level := 5, atk := 1900, dfn := 1000, race := .fiend, attr := .light, nomi := true, proc := some { cost := .banish [{ attrs := [.light] }] } } }
+
 /-- 哥布林突击部队（Goblin Attack Force）· 地属性 · 战士族 · 4 星 · 攻 2300 / 守 0 · 效果怪兽 · 密码 78658564 · 攻击的场合战斗阶段结束时变成守备表示
 
 ①：这张卡攻击的场合，战斗阶段结束时变成守备表示，直到下次的自己回合的结束时不能把表示形式变更。
@@ -5912,6 +5920,16 @@ This card gains 100 ATK for each of your banished Fish, Sea Serpent, and Aqua-Ty
 def spearfishSoldier : Card :=
   { name := "旗鱼战士", kind := .monster { level := 4, atk := 1700, dfn := 1100, race := .seaSerpent, attr := .wind, atkPer := some { f := { races := [.fish, .seaSerpent, .aqua] }, n := 100, myBanished := true } }, series := ["Void Sea"] }
 
+/-- 魔法攻击士（Spell Striker）· 地属性 · 战士族 · 3 星 · 攻 600 / 守 200 · 效果怪兽 · 密码 93187568 · 召唤规则的特殊召唤（从自己墓地除外 `[{ sort := .spell none }]`）、直接攻击、这张卡进行的战斗中自己不受战斗伤害
+
+①：这张卡可以把自己墓地1张魔法卡除外，从手卡特殊召唤。
+②：这张卡可以直接攻击。
+③：这张卡的战斗发生的对自己的战斗伤害变成0。
+
+You can Special Summon this card (from your hand) by banishing 1 Spell Card from your Graveyard. This card can attack directly. You take no battle damage from attacks involving this card. -/
+def spellStriker : Card :=
+  { name := "魔法攻击士", kind := .monster { level := 3, atk := 600, dfn := 200, race := .warrior, attr := .earth, proc := some { cost := .banish [{ sort := .spell none }] }, directAttack := true, noBattleDamage := true } }
+
 /-- 刺鱼人（Spined Gillman）· 水属性 · 海龙族 · 3 星 · 攻 1300 / 守 0 · 效果怪兽 · 密码 42463414 · 自己场上表侧表示的 `{ races := [.fish, .seaSerpent, .aqua], side := some .mine }` 怪兽攻击力上升 400
 
 ①：只要这张卡在怪兽区域存在，自己场上的鱼族·海龙族·水族怪兽的攻击力上升400。
@@ -6082,6 +6100,39 @@ As long as this card remains face-up on the field, increase the ATK of all DARK 
 def witchsApprentice : Card :=
   { name := "见习魔女", kind := .monster { level := 2, atk := 550, dfn := 500, race := .spellcaster, attr := .dark, boosts := [{ f := { attrs := [.dark] }, atkUp := 500 }, { f := { attrs := [.light] }, atkDown := 400 }] }, series := ["Attribute Booster", "Recolored counterpart"] }
 
+/-- 混沌巫师（Chaos Sorcerer）· 暗属性 · 魔法师族 · 6 星 · 攻 2300 / 守 2000 · 效果怪兽 · 密码 9596126 · 不能通常召唤、召唤规则的特殊召唤（从自己墓地除外 `[{ attrs := [.light] }, { attrs := [.dark] }]`） · 起动效果
+
+这张卡不能通常召唤。从自己墓地把光·暗属性怪兽各1只除外的场合可以特殊召唤。
+①：1回合1次，以场上1只表侧表示怪兽为对象才能发动（这个效果发动的回合，这张卡不能攻击）。那只表侧表示怪兽除外。
+
+Cannot be Normal Summoned/Set. Must first be Special Summoned (from your hand) by banishing 1 LIGHT and 1 DARK monster from your GY. Once per turn: You can target 1 face-up monster on the field; banish that target. This card cannot attack the turn you activate this effect. -/
+def chaosSorcerer : Card :=
+  { name := "混沌巫师", kind := .monster { level := 6, atk := 2300, dfn := 2000, race := .spellcaster, attr := .dark, nomi := true, proc := some { cost := .banish [{ attrs := [.light] }, { attrs := [.dark] }] }, ignition := some { effect := .trig (.destroyCard { spellTraps := false, faceDown := false } true), once := true, noAttack := true } }, series := ["Chaos"] }
+
+/-- 荒漠龙卷怪（Desert Twister）· 风属性 · 恶魔族 · 6 星 · 攻 2300 / 守 2000 · 效果怪兽 · 密码 81977953 · 不能通常召唤、只能用召唤规则特殊召唤、召唤规则的特殊召唤（从自己墓地除外 `[{ attrs := [.wind] }, { attrs := [.wind] }, { attrs := [.earth] }]`） · 起动效果
+
+这张卡不能通常召唤。把自己墓地2只风属性怪兽和1只地属性怪兽从游戏中除外才能特殊召唤。可以丢弃1张手卡把场上1张魔法·陷阱卡破坏。这个效果1回合只能使用1次。
+
+Cannot be Normal Summoned/Set. Must be Special Summoned (from your hand) by banishing 2 WIND and 1 EARTH monsters from your GY. Once per turn: You can discard 1 card, then target 1 Spell/Trap on the field; destroy it. -/
+def desertTwister : Card :=
+  { name := "荒漠龙卷怪", kind := .monster { level := 6, atk := 2300, dfn := 2000, race := .fiend, attr := .wind, nomi := true, noSpecial := true, proc := some { cost := .banish [{ attrs := [.wind] }, { attrs := [.wind] }, { attrs := [.earth] }] }, ignition := some { effect := .trig (.destroySpellTrap), cost := .discard 1 { sort := .any }, once := true } }, series := ["Cyclone"] }
+
+/-- 紫炎的老中 缘（Enishi, Shien's Chancellor）· 光属性 · 战士族 · 6 星 · 攻 2200 / 守 1200 · 效果怪兽 · 密码 38280762 · 不能通常召唤、只能用召唤规则特殊召唤、召唤规则的特殊召唤（从自己墓地除外 `[{ series := some "Six Samurai" }, { series := some "Six Samurai" }]`） · 起动效果
+
+这张卡不能通常召唤。把自己墓地2只名字带有「六武众」的怪兽从游戏中除外的场合才能特殊召唤。1回合1次，可以选择场上表侧表示存在的1只怪兽破坏。这个效果发动的回合，这张卡不能攻击宣言。
+
+Cannot be Normal Summoned/Set. Must be Special Summoned (from your hand) by banishing 2 "Six Samurai" monsters from your GY. Once per turn: You can target 1 face-up monster; destroy that target. This card cannot attack the turn this effect is activated. -/
+def enishiShiensChancellor : Card :=
+  { name := "紫炎的老中 缘", kind := .monster { level := 6, atk := 2200, dfn := 1200, race := .warrior, attr := .light, nomi := true, noSpecial := true, proc := some { cost := .banish [{ series := some "Six Samurai" }, { series := some "Six Samurai" }] }, ignition := some { effect := .trig (.destroyCard { spellTraps := false, faceDown := false }), once := true, noAttack := true } }, series := ["Shien"] }
+
+/-- 冰炎之双龙（Frost and Flame Dragon）· 水属性 · 龙族 · 6 星 · 攻 2300 / 守 2000 · 效果怪兽 · 密码 55589254 · 不能通常召唤、只能用召唤规则特殊召唤、召唤规则的特殊召唤（从自己墓地除外 `[{ attrs := [.fire] }, { attrs := [.water] }, { attrs := [.water] }]`） · 起动效果
+
+这张卡不能通常召唤。把自己墓地2只水属性怪兽和1只炎属性怪兽从游戏中除外的场合才能特殊召唤。1回合1次，丢弃1张手卡才能发动。选择场上1只怪兽破坏。
+
+Cannot be Normal Summoned/Set. Must be Special Summoned (from your hand) by banishing 1 FIRE and 2 WATER monsters from your GY. Once per turn: You can discard 1 card, then target 1 monster on the field; destroy that target. -/
+def frostAndFlameDragon : Card :=
+  { name := "冰炎之双龙", kind := .monster { level := 6, atk := 2300, dfn := 2000, race := .dragon, attr := .water, nomi := true, noSpecial := true, proc := some { cost := .banish [{ attrs := [.fire] }, { attrs := [.water] }, { attrs := [.water] }] }, ignition := some { effect := .trig (.destroyMonster { faceDown := true }), cost := .discard 1 { sort := .any }, once := true } } }
+
 /-- 天空骑士 珀耳修斯（Airknight Parshath）· 光属性 · 天使族 · 5 星 · 攻 1900 / 守 1400 · 效果怪兽 · 密码 18036057 · 贯穿 · 诱发效果（给与对方战斗伤害时）
 
 ①：这张卡向守备表示怪兽攻击的场合，给与攻击力超过那个守备力的数值的战斗伤害。
@@ -6090,6 +6141,15 @@ def witchsApprentice : Card :=
 If this card attacks a Defense Position monster, inflict piercing battle damage to your opponent. If this card inflicts battle damage to your opponent: Draw 1 card. -/
 def airknightParshath : Card :=
   { name := "天空骑士 珀耳修斯", kind := .monster { level := 5, atk := 1900, dfn := 1400, race := .fairy, attr := .light, piercing := true, trigger := some { when := (.battleDamage false), effect := .draw 1 } }, series := ["Parshath"] }
+
+/-- 暗黑龙 坍缩星蛇（Black Dragon Collapserpent）· 暗属性 · 龙族 · 4 星 · 攻 1800 / 守 1700 · 效果怪兽 · 密码 61901281 · 不能通常召唤、只能用召唤规则特殊召唤、召唤规则的特殊召唤（从自己墓地除外 `[{ attrs := [.light] }]`，1 回合 1 次） · 诱发效果（从场上送去墓地时）
+
+这张卡不能通常召唤。从自己墓地把1只光属性怪兽除外的场合才能特殊召唤。这个方法的「暗黑龙 坍缩星蛇」的特殊召唤1回合只能有1次。
+①：这张卡从场上送去墓地的场合才能发动。从卡组把1只「辉白龙 暴源翼龙」加入手卡。
+
+Cannot be Normal Summoned/Set. Must be Special Summoned (from your hand) by banishing 1 LIGHT monster from your GY. You can only Special Summon "Black Dragon Collapserpent" once per turn this way. If this card is sent from the field to the GY: You can add 1 "White Dragon Wyverburster" from your Deck to your hand. -/
+def blackDragonCollapserpent : Card :=
+  { name := "暗黑龙 坍缩星蛇", kind := .monster { level := 4, atk := 1800, dfn := 1700, race := .dragon, attr := .dark, nomi := true, noSpecial := true, proc := some { cost := .banish [{ attrs := [.light] }], once := true }, trigger := some { when := .toGrave, effect := .search { name := some "辉白龙 暴源翼龙" } false, optional := true } } }
 
 /-- 黑羽-极北之布利扎德（Blackwing - Blizzard the Far North）· 暗属性 · 鸟兽族 · 2 星 · 攻 1300 / 守 0 · 调整 · 效果怪兽 · 密码 22835145 · 不能特殊召唤 · 诱发效果（通常召唤成功时）
 
@@ -6109,6 +6169,23 @@ def blackwingBlizzardTheFarNorth : Card :=
 Your opponent cannot target Insect-Type monsters for attacks, except this one. If this card is Special Summoned: You can Special Summon 1 "Block Spider" from your Deck. You can only use this effect of "Block Spider" once per turn. -/
 def blockSpider : Card :=
   { name := "积木蜘蛛", kind := .monster { level := 1, atk := 0, dfn := 100, race := .insect, attr := .earth, screen := some (.others { races := [.insect] }), trigger := some { when := (.spSummoned false false), effect := .summonCard .deck { name := some "积木蜘蛛" } none, optional := true, once := true } } }
+
+/-- 恶魔铲土虫（Doom Dozer）· 地属性 · 昆虫族 · 8 星 · 攻 2800 / 守 2600 · 效果怪兽 · 密码 76039636 · 不能通常召唤、只能用召唤规则特殊召唤、召唤规则的特殊召唤（从自己墓地除外 `[{ races := [.insect] }, { races := [.insect] }]`） · 诱发效果（给与对方战斗伤害时）
+
+这张卡不能通常召唤。把自己墓地2只昆虫族怪兽从游戏中除外的场合才能特殊召唤。这张卡给与对方基本分战斗伤害时，从对方卡组最上面把1张卡送去墓地。
+
+Cannot be Normal Summoned/Set. Must be Special Summoned (from your hand) by banishing 2 Insect monsters from your GY. If this card inflicts battle damage to your opponent: Send the top card of their Deck to the GY. -/
+def doomDozer : Card :=
+  { name := "恶魔铲土虫", kind := .monster { level := 8, atk := 2800, dfn := 2600, race := .insect, attr := .earth, nomi := true, noSpecial := true, proc := some { cost := .banish [{ races := [.insect] }, { races := [.insect] }] }, trigger := some { when := (.battleDamage false), effect := .mill 0 1 } } }
+
+/-- 因菲尔诺（Inferno）· 炎属性 · 炎族 · 4 星 · 攻 1100 / 守 1900 · 效果怪兽 · 密码 74823665 · 不能通常召唤、召唤规则的特殊召唤（从自己墓地除外 `[{ attrs := [.fire] }]`） · 诱发效果（战斗破坏对方怪兽送去墓地时）
+
+这张卡不能通常召唤。从自己墓地把1只炎属性怪兽除外的场合可以特殊召唤。
+①：这张卡战斗破坏对方怪兽送去墓地的场合发动。给与对方1500伤害。
+
+Cannot be Normal Summoned/Set. Must first be Special Summoned (from your hand) by banishing 1 FIRE monster from your GY. If this card destroys an opponent's monster by battle and sends it to the GY: Inflict 1500 damage to your opponent. -/
+def inferno : Card :=
+  { name := "因菲尔诺", kind := .monster { level := 4, atk := 1100, dfn := 1900, race := .pyro, attr := .fire, nomi := true, proc := some { cost := .banish [{ attrs := [.fire] }] }, trigger := some { when := (.destroysByBattle true), effect := .damage 1500 0 } } }
 
 /-- 冲锋陷阵的队长（Marauding Captain）· 地属性 · 战士族 · 3 星 · 攻 1200 / 守 400 · 效果怪兽 · 密码 2460565 · 对方不能选择这张卡以外的表侧表示的 `{ races := [.warrior] }` 怪兽作为攻击对象 · 诱发效果（通常召唤成功时）
 
@@ -6135,6 +6212,15 @@ def twilightRoseKnight : Card :=
 This card can attack your opponent directly. When this card inflicts Battle Damage to your opponent by a direct attack: Add 1 "Watt" monster from your Deck to your hand. -/
 def wattcobra : Card :=
   { name := "电气眼镜王蛇", kind := .monster { level := 4, atk := 1000, dfn := 500, race := .thunder, attr := .light, directAttack := true, trigger := some { when := (.battleDamage true), effect := .search { series := some "Watt" } false } }, series := ["Watt"] }
+
+/-- 辉白龙 暴源翼龙（White Dragon Wyverburster）· 光属性 · 龙族 · 4 星 · 攻 1700 / 守 1800 · 效果怪兽 · 密码 99234526 · 不能通常召唤、只能用召唤规则特殊召唤、召唤规则的特殊召唤（从自己墓地除外 `[{ attrs := [.dark] }]`，1 回合 1 次） · 诱发效果（从场上送去墓地时）
+
+这张卡不能通常召唤。从自己墓地把1只暗属性怪兽除外的场合才能特殊召唤。这个方法的「辉白龙 暴源翼龙」的特殊召唤1回合只能有1次。
+①：这张卡从场上送去墓地的场合才能发动。从卡组把1只「暗黑龙 坍缩星蛇」加入手卡。
+
+Cannot be Normal Summoned/Set. Must be Special Summoned (from your hand) by banishing 1 DARK monster from your GY. You can only Special Summon "White Dragon Wyverburster" once per turn this way. If this card is sent from the field to the GY: You can add 1 "Black Dragon Collapserpent" from your Deck to your hand. -/
+def whiteDragonWyverburster : Card :=
+  { name := "辉白龙 暴源翼龙", kind := .monster { level := 4, atk := 1700, dfn := 1800, race := .dragon, attr := .light, nomi := true, noSpecial := true, proc := some { cost := .banish [{ attrs := [.dark] }], once := true }, trigger := some { when := .toGrave, effect := .search { name := some "暗黑龙 坍缩星蛇" } false, optional := true } } }
 
 /-- XX-剑士 加尔塞姆（XX-Saber Garsem）· 地属性 · 兽族 · 4 星 · 攻 1400 / 守 400 · 效果怪兽 · 密码 77330185 · 自己场上每有 1 只 `{ series := some "X-Saber" }` 怪兽攻击力上升 200 · 诱发效果（场上被卡的效果破坏送去墓地时）
 
@@ -10426,6 +10512,7 @@ def monsters : List Card := [
   gagagaClerk,
   genexFurnace,
   genexTurbine,
+  ghostShip,
   goblinAttackForce,
   goblinEliteAttackForce,
   gogogoGolem,
@@ -10504,6 +10591,7 @@ def monsters : List Card := [
   sonicChick,
   spearDragon,
   spearfishSoldier,
+  spellStriker,
   spinedGillman,
   starBoy,
   steamroid,
@@ -10525,12 +10613,20 @@ def monsters : List Card := [
   whirlwindProdigy,
   windEffigy,
   witchsApprentice,
+  chaosSorcerer,
+  desertTwister,
+  enishiShiensChancellor,
+  frostAndFlameDragon,
   airknightParshath,
+  blackDragonCollapserpent,
   blackwingBlizzardTheFarNorth,
   blockSpider,
+  doomDozer,
+  inferno,
   maraudingCaptain,
   twilightRoseKnight,
   wattcobra,
+  whiteDragonWyverburster,
   xXSaberGarsem,
   blackLusterSoldier5405694,
   chakra,

@@ -120,13 +120,14 @@ def State.pendulums (s : State) : List Action :=
         allZones.flatMap fun z => [some (j, false, z), some (j, true, z)]).map (Action.pendulum hs)
   else []
 
-/-- 召唤规则的特殊召唤的代价的所有选法（`n` 是这张卡离开之后的手卡张数，`m` 是自己场上的怪兽的数量）：
-丢弃的话每一张手卡，解放的话每一只怪兽，没有代价的话不选 -/
-def ProcCost.choices (c : ProcCost) (n m : Nat) : List (List Nat) :=
+/-- 召唤规则的特殊召唤的代价的所有选法（`n` 是这张卡离开之后的手卡张数，`m` 是自己场上的怪兽的数量，`g` 是自己墓地的
+卡的张数）：丢弃的话每一张手卡，解放的话每一只怪兽，从墓地除外的话墓地里条件个数那么多张卡的每一种组合，没有代价的话不选 -/
+def ProcCost.choices (c : ProcCost) (n m g : Nat) : List (List Nat) :=
   match c with
   | .none => [[]]
   | .discard => (List.range n).map fun j => [j]
   | .tribute _ => (List.range m).map fun j => [j]
+  | .banish fs => combos fs.length (List.range g)
 
 /-- 召唤规则的特殊召唤的所有选法：有 `MonsterSpec.proc` 的每一张手卡，代价的每一种选法，攻击表示或守备表示 -/
 def State.procs (s : State) : List Action :=
@@ -136,7 +137,7 @@ def State.procs (s : State) : List Action :=
       match c.kind with
       | .monster spec =>
         match spec.proc with
-        | some p => (p.cost.choices (s.me.hand.length - 1) s.me.monsters.length).flatMap fun cs =>
+        | some p => (p.cost.choices (s.me.hand.length - 1) s.me.monsters.length s.me.grave.length).flatMap fun cs =>
             [Action.proc i false cs, Action.proc i true cs]
         | none => []
       | _ => []
@@ -1128,7 +1129,7 @@ theorem State.quickEffect_mem {s x : State} {i : Nat} {t : Option Target} {ds : 
       · contradiction
 
 theorem State.mem_procChoices {s : State} {n : Nat} {c : ProcCost} {cs : List Nat}
-    (h : s.procCostOk n c cs = true) : cs ∈ c.choices n s.me.monsters.length := by
+    (h : s.procCostOk n c cs = true) : cs ∈ c.choices n s.me.monsters.length s.me.grave.length := by
   unfold State.procCostOk at h
   unfold ProcCost.choices
   split at h
@@ -1140,6 +1141,11 @@ theorem State.mem_procChoices {s : State} {n : Nat} {c : ProcCost} {cs : List Na
     cases hm : s.me.monsters[j]? with
     | none => simp [hm] at h
     | some m => exact List.mem_map.2 ⟨j, List.mem_range.2 (lt_length_of_getElem? hm), rfl⟩
+  · simp only [Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨⟨⟨⟨hinc, hlen⟩, hall⟩, -⟩, -⟩ := h
+    simp only
+    rw [← hlen]
+    exact (mem_combos_range hinc hall).1
   · contradiction
 
 theorem State.procSummon_mem {s x : State} {i : Nat} {d : Bool} {cs : List Nat}

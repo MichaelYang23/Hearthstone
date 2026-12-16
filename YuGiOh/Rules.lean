@@ -567,6 +567,13 @@ def CardFilter.matches (f : CardFilter) (c : Card) : Bool :=
   | .spellTrap, .trap .. => true
   | _, _ => false
 
+/-- 卡 `cs` 能和条件 `fs` 一一对上吗：张数相同，每个条件对一张满足它的卡，不同的条件对不同的卡（召唤规则的代价
+`ProcCost.banish`：「炎属性 1 只和水属性 2 只」） -/
+def CardFilter.cover : List CardFilter → List Card → Bool
+  | [], cs => cs.isEmpty
+  | f :: fs, cs => (List.range cs.length).any fun k =>
+    (cs[k]?.map f.matches).getD false && CardFilter.cover fs (cs.eraseIdx k)
+
 /-- 誓约 `o` 禁止用方法 `how` 特殊召唤卡 `c`：不能特殊召唤（只限制从额外卡组的话，`how` 是从额外卡组），
 `c` 不是「除了……以外」的那种怪兽，`how` 也不是例外的方法（「除了超量召唤以外」） -/
 def Oath.forbids (o : Oath) (c : Card) (how : SpHow) : Bool :=
@@ -1409,7 +1416,7 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
     match (s.player foe).monster? id with
     | some m =>
       -- 结算时还要在对方场上、满足条件；放不下的话被规则破坏（`Monster.byRule`，ygopro 的 `REASON_RULE`）
-      if f.matches who foe m && (!nd || m.spec.extra.isNone) then
+      if f.matches who foe m && (!nd || m.spec.summonable) then
         if placeOk who (s.player who).monsters (s.player foe).monsters m.spec.isLink false z then s.takeMonster who m z
         else (s.updateMonster foe id fun m => { m with byRule := true }).removeMonsters foe (·.id == id)
       else s
@@ -2435,7 +2442,7 @@ def State.refFor (s : State) (who : Side) : Effect → Option Target → Option 
     match (s.player side).monsters[i]? with
     | some m =>
       -- 对方场上满足条件的怪兽，自己的怪兽区放得下（ygopro 的 `IsControlerCanBeChanged`）
-      if side == who.other && f.matches who side m && (!nd || m.spec.extra.isNone) &&
+      if side == who.other && f.matches who side m && (!nd || m.spec.summonable) &&
           placeOk who (s.player who).monsters (s.player side).monsters m.spec.isLink false z then
         some (some (.take m.id z))
       else none
@@ -2749,7 +2756,8 @@ def State.summonOk (s : State) (c : Card) (spec : MonsterSpec) (pos : Position) 
 
 /-- 通常召唤（`pos = .attack`）或盖放（`pos = .faceDown`）第 `i` 张手卡，解放 `ts`（`State.summonOk`）。
 这回合不能通常召唤、盖放的话（`Player.noNormal`）不能；不能召唤的话（`Player.noSummon`）只能盖放。
-仪式怪兽（`MonsterSpec.ritual`）不能通常召唤、盖放。通常召唤成功之后打开响应窗口（「通常召唤成功时」的效果，落穴）；盖放不是召唤，不打开
+仪式怪兽（`MonsterSpec.ritual`）、「这张卡不能通常召唤」的怪兽（`MonsterSpec.nomi`）不能通常召唤、盖放。
+通常召唤成功之后打开响应窗口（「通常召唤成功时」的效果，落穴）；盖放不是召唤，不打开
 （解放的怪兽有效果诱发的话，打开窗口处理它们）。 -/
 def State.normalSummon (s : State) (i : Nat) (ts : List Nat) (pos : Position) : Option State :=
   if s.isMain && !s.me.normalSummoned && !s.me.noNormal && (pos == .faceDown || !s.me.noSummon) then
@@ -2757,7 +2765,7 @@ def State.normalSummon (s : State) (i : Nat) (ts : List Nat) (pos : Position) : 
     | some c =>
       match c.kind with
       | .monster spec =>
-        if !spec.ritual && s.summonOk c spec pos ts then
+        if !spec.ritual && !spec.nomi && s.summonOk c spec pos ts then
           let tributes := pickIdxs ts s.me.monsters
           let s1 := s.modifyPlayer .mine fun p =>
             { p with hand := p.hand.eraseIdx i, monsters := dropIdxs ts p.monsters,
@@ -2875,10 +2883,12 @@ def Player.pendRange (p : Player) : Option (Nat × Nat) :=
   | _ => none
 
 /-- 卡 `c` 能用刻度 `lo`、`hi` 灵摆召唤吗：主卡组的怪兽卡（额外卡组的融合、同调、超量、连接怪兽不行），
-不是「不能特殊召唤」的，等级比 `lo` 大、比 `hi` 小 -/
+不是「不能特殊召唤」的，仪式怪兽和「这张卡不能通常召唤」的怪兽要正规召唤过（ygopro 的 `EFFECT_REVIVE_LIMIT`），
+等级比 `lo` 大、比 `hi` 小 -/
 def Card.pendOk (c : Card) (lo hi : Nat) : Bool :=
   match c.kind with
-  | .monster spec => spec.extra.isNone && !spec.noSpecial && decide (lo < spec.level) && decide (spec.level < hi)
+  | .monster spec => spec.extra.isNone && !spec.noSpecial && (!(spec.ritual || spec.nomi) || c.proper) &&
+    decide (lo < spec.level) && decide (spec.level < hi)
   | _ => false
 
 /-- 灵摆召唤的一只怪兽：卡 `c`，`d` 为真时表侧守备表示，放在 `z`，编号 `id` -/
@@ -2946,7 +2956,8 @@ def Proc.posOk (p : Proc) (d : Bool) : Bool :=
   | _ => true
 
 /-- 代价的选择合法、召唤的怪兽放得下吗（`n` 是这张卡离开之后的手卡张数）：没有代价时 `cs = []`；
-丢弃的话是 1 张手卡；解放的话是自己场上 1 只满足条件的怪兽（里侧表示的也行），解放之后主要怪兽区要放得下 -/
+丢弃的话是 1 张手卡；解放的话是自己场上 1 只满足条件的怪兽（里侧表示的也行），解放之后主要怪兽区要放得下；
+从墓地除外的话是自己墓地的几张卡，和条件一一对上（`CardFilter.cover`） -/
 def State.procCostOk (s : State) (n : Nat) : ProcCost → List Nat → Bool
   | .none, [] => decide (mainCount s.me.monsters < maxMonsters)
   | .discard, [j] => decide (j < n) && decide (mainCount s.me.monsters < maxMonsters)
@@ -2954,6 +2965,9 @@ def State.procCostOk (s : State) (n : Nat) : ProcCost → List Nat → Bool
     match s.me.monsters[j]? with
     | some m => f.matches m.toCard && decide (mainCount (dropIdxs [j] s.me.monsters) < maxMonsters)
     | none => false
+  | .banish fs, cs =>
+    strictlyIncreasing cs && cs.length == fs.length && cs.all (· < s.me.grave.length) &&
+      CardFilter.cover fs (pickIdxs cs s.me.grave) && decide (mainCount s.me.monsters < maxMonsters)
   | _, _ => false
 
 /-- **召唤规则的特殊召唤**（`Action.proc`）：把第 `i` 张手卡（有 `MonsterSpec.proc` 的怪兽）特殊召唤到主要怪兽区，
@@ -2962,7 +2976,7 @@ def State.procCostOk (s : State) (n : Nat) : ProcCost → List Nat → Bool
 只能在自己的主要阶段、开放状态下进行（规则上的特殊召唤，不使用连锁，不能被连锁），条件（`State.procCond`）要成立；
 每回合不限次数，`Proc.once` 的话这个卡名的这种特殊召唤 1 回合 1 次（`State.used`）；这回合不能特殊召唤这张卡的话
 （`State.maySpecial`，方法是 `.proc`）不能。作为代价丢弃的手卡送去墓地（「被丢弃时」的效果诱发）；解放的怪兽送去墓地（连着它的卡也送去墓地，
-它的效果诱发；之后才召唤，所以「……时，可以……」的效果错过时点）。召唤成功之后打开响应窗口（`Event.special`）。 -/
+它的效果诱发；之后才召唤，所以「……时，可以……」的效果错过时点）；作为代价的墓地的卡除外。召唤成功之后打开响应窗口（`Event.special`）。 -/
 def State.procSummon (s : State) (i : Nat) (d : Bool) (cs : List Nat) : Option State :=
   match s.me.hand[i]? with
   | some c =>
@@ -2980,6 +2994,8 @@ def State.procSummon (s : State) (i : Nat) (d : Bool) (cs : List Nat) : Option S
                 { q with hand := dropIdxs cs q.hand, grave := q.grave ++ pickIdxs cs q.hand }).addPending
                 (discardFires .mine false false (pickIdxs cs s1.me.hand))).missTiming
             | .tribute _ => (s1.payCost .mine 0 id cs).missTiming
+            | .banish _ => s1.modifyPlayer .mine fun q =>
+                { q with grave := dropIdxs cs q.grave, banished := q.banished ++ pickIdxs cs q.grave }
           let m := c.pendMonster d .main s.nextId
           let s3 := { s2.modifyPlayer .mine fun q =>
               { q with monsters := q.monsters ++ [m], specials := q.specials ++ [⟨m.toCard, .proc⟩] }

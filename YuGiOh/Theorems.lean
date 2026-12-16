@@ -179,6 +179,11 @@ import YuGiOh.TurnBound
   「1 回合只能有 1 次」的记下卡名，这回合不能再这样特殊召唤同名卡（`State.procSummon_once`、`State.procSummon_once_used`）。
   电子龙的「只有对方场上有怪兽」数的怪兽包括里侧表示的（`State.procCond_noMonsters`），
   「自己场上有……怪兽」只数表侧表示的（`State.procCond_control`）。
+  从墓地除外作为代价的（因菲尔诺、恶魔铲土虫、混沌巫师）：选的墓地的卡和条件一一对上，张数等于条件的个数
+  （`State.procCostOk_banish`、`CardFilter.cover_length`、`CardFilter.cover_all`），召唤之后它们从墓地除外
+  （`State.procSummon_banish`）。「这张卡不能通常召唤」的怪兽不能通常召唤、盖放（`State.normalSummon_nomi`），
+  没有正规召唤过的不能用效果特殊召唤（`Card.canSpecial_nomi`），不能作为洗脑的对象（`MonsterSpec.summonable_nomi`）；
+  召唤规则的特殊召唤不看这些（`State.procSummon_cond` 里没有 `Card.canSpecial`）。
 * **召唤无效**（神之宣告、升天之角笛、反冲、混沌落穴）：召唤之后，对方盖放着能无效这种召唤的卡时先打开召唤之际的窗口
   （表侧表示的卡不算：`State.negatable_faceUp`），只有对方能行动、放弃一次就关上，这回合召唤过、特殊召唤过的记录
   先回到召唤之前（`State.beginSummon_window`、`State.beginSummon_me`）；窗口里只能发动召唤之际的卡
@@ -1832,6 +1837,16 @@ theorem State.endSummon_used (b : Bool) (s0 t : State) (ids : List Nat) (kind : 
     (ev : Event) : (if b then s0.beginSummon t ids kind fires else (t.addPending ps).openWindow ev).used = t.used := by
   cases b <;> rfl
 
+theorem State.endSummon_grave (b : Bool) (s0 t : State) (ids : List Nat) (kind : SumKind) (fires ps : List Pend)
+    (ev : Event) : (if b then s0.beginSummon t ids kind fires else (t.addPending ps).openWindow ev).me.grave =
+      t.me.grave := by
+  cases b <;> rfl
+
+theorem State.endSummon_banished (b : Bool) (s0 t : State) (ids : List Nat) (kind : SumKind) (fires ps : List Pend)
+    (ev : Event) : (if b then s0.beginSummon t ids kind fires else (t.addPending ps).openWindow ev).me.banished =
+      t.me.banished := by
+  cases b <;> rfl
+
 /-- 召唤的最后没有打开召唤之际的窗口的话，就是召唤成功 -/
 theorem State.endSummon_of_not_summoning {b : Bool} {s0 t y : State} {ids : List Nat} {kind : SumKind}
     {fires : List Pend} (hn : (if b then s0.beginSummon t ids kind fires else y).summoning = false) :
@@ -1857,7 +1872,7 @@ theorem updateAt_id {α : Type} : ∀ (l : List α) (i : Nat), updateAt id l i =
 
 /-- 召唤规则的特殊召唤的代价合法的话，召唤的怪兽放得下：解放的话是解放之后，否则是现在的主要怪兽区 -/
 theorem State.procCostOk_room {s : State} {n : Nat} {c : ProcCost} {cs : List Nat} (h : s.procCostOk n c cs = true) :
-    (c = .none ∨ c = .discard → mainCount s.me.monsters < maxMonsters) ∧
+    ((∀ f, c ≠ .tribute f) → mainCount s.me.monsters < maxMonsters) ∧
       (∀ f, c = .tribute f → mainCount (dropIdxs cs s.me.monsters) < maxMonsters) := by
   unfold State.procCostOk at h
   split at h
@@ -1870,7 +1885,9 @@ theorem State.procCostOk_room {s : State} {n : Nat} {c : ProcCost} {cs : List Na
     | none => simp [hm] at h
     | some m =>
       simp only [hm, Bool.and_eq_true, decide_eq_true_eq] at h
-      exact ⟨fun hc => (by rcases hc with hc | hc <;> cases hc), fun g _ => h.2⟩
+      exact ⟨fun hc => absurd rfl (hc f), fun g _ => h.2⟩
+  · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+    exact ⟨fun _ => h.2, fun f hf => by cases hf⟩
   · contradiction
 
 /-- **召唤规则的特殊召唤之后的局面**：只能在主要阶段；卡离开手卡、支付代价（框架不变），
@@ -1910,12 +1927,14 @@ theorem State.procSummon_post {s x : State} {i : Nat} {d : Bool} {cs : List Nat}
             | discard => exact State.Frame.missTiming (State.Frame.addPending
                 (State.Frame.modifyPlayer (fun q => ⟨rfl, id, List.Sublist.refl _⟩) h1))
             | tribute f => exact State.Frame.missTiming (h1.trans (State.payCost_frame _ .mine 0 id cs (fun _ => rfl)))
+            | banish fs => exact State.Frame.modifyPlayer (fun q => ⟨rfl, id, List.Sublist.refl _⟩) h1
           · rw [Card.pendMonster_zone]
             refine ⟨[], false, ?_⟩
             simp only [placeOk, Bool.not_false, Bool.true_and, decide_eq_true_eq]
             cases hpc : p.cost with
-            | none => exact hroom.1 (Or.inl hpc)
-            | discard => exact hroom.1 (Or.inr hpc)
+            | none => exact hroom.1 (fun f hf => by rw [hpc] at hf; cases hf)
+            | discard => exact hroom.1 (fun f hf => by rw [hpc] at hf; cases hf)
+            | banish fs => exact hroom.1 (fun f hf => by rw [hpc] at hf; cases hf)
             | tribute f =>
               have := hroom.2 f hpc
               simpa [State.player, State.payCost, State.detach, State.dropSpellTraps, State.toGrave, State.addPending,
@@ -7126,12 +7145,15 @@ theorem Player.pendRange_isSome {p : Player} : p.pendRange.isSome = true ↔ p.p
   unfold Player.pendRange
   rcases p.pzone with _ | ⟨a, _ | ⟨b, _ | ⟨c, t⟩⟩⟩ <;> simp
 
-/-- 卡 `c` 能用刻度 `lo`、`hi` 灵摆召唤：主卡组的怪兽，不是「不能特殊召唤」的，等级在两个刻度之间（不含两端） -/
+/-- 卡 `c` 能用刻度 `lo`、`hi` 灵摆召唤：主卡组的怪兽，不是「不能特殊召唤」的，仪式怪兽和「这张卡不能通常召唤」的怪兽
+要正规召唤过，等级在两个刻度之间（不含两端） -/
 theorem Card.pendOk_iff {c : Card} {lo hi : Nat} :
     c.pendOk lo hi = true ↔ ∃ spec, c.kind = .monster spec ∧ spec.extra = none ∧ spec.noSpecial = false ∧
-      lo < spec.level ∧ spec.level < hi := by
+      (spec.ritual = true ∨ spec.nomi = true → c.proper = true) ∧ lo < spec.level ∧ spec.level < hi := by
   unfold Card.pendOk
   cases c.kind <;> simp [and_assoc]
+  rename_i spec
+  cases spec.ritual <;> cases spec.nomi <;> cases c.proper <;> simp
 
 theorem Card.length_pendMonsters : ∀ (l : List (Card × Bool × Zone)) (id : Nat), (Card.pendMonsters l id).length = l.length
   | [], _ => rfl
@@ -7164,7 +7186,7 @@ theorem State.pendulum_spec {s x : State} {hs : List (Nat × Bool)} {up : Option
         · split <;> rfl
         · have := List.all_eq_true.1 hall c hc
           simp only [Bool.and_eq_true] at this
-          obtain ⟨spec, hk, hx, -, hl, hh⟩ := Card.pendOk_iff.1 this.1
+          obtain ⟨spec, hk, hx, -, -, hl, hh⟩ := Card.pendOk_iff.1 this.1
           exact ⟨spec, hk, hx, hl, hh, this.2⟩
         · cases hs with
           | nil => cases up <;> simp_all
@@ -7426,12 +7448,12 @@ theorem State.resolveBody_scale_negated {s : State} {neg : List Nat} {pos : Nat}
 
 /-! ## 得到控制权 -/
 
-/-- **得到控制权的对象**（心变、洗脑、恶魔驯服者）：只能以对方场上满足条件的怪兽为对象（`summonable` 的话不能是额外卡组的
-怪兽），放的位置要在自己的怪兽区放得下（不是连接怪兽的话是 `.main`，连接怪兽是主要怪兽区空着的一格）；记住的是那只怪兽的编号 -/
+/-- **得到控制权的对象**（心变、洗脑、恶魔驯服者）：只能以对方场上满足条件的怪兽为对象（`summonable` 的话只能是可以通常
+召唤、盖放的怪兽，`MonsterSpec.summonable`），放的位置要在自己的怪兽区放得下（不是连接怪兽的话是 `.main`，连接怪兽是主要怪兽区空着的一格）；记住的是那只怪兽的编号 -/
 theorem State.refFor_control {s : State} {who side : Side} {f : MonsterFilter} {nd : Bool} {i : Nat} {z : Zone}
     {r : Option Ref} (h : s.refFor who (.control f nd) (some (.take side i z)) = some r) :
     ∃ m, (s.player side).monsters[i]? = some m ∧ side = who.other ∧ f.matches who side m = true ∧
-      (nd = true → m.spec.extra = none) ∧
+      (nd = true → m.spec.summonable = true) ∧
       placeOk who (s.player who).monsters (s.player side).monsters m.spec.isLink false z = true ∧
       r = some (.take m.id z) := by
   simp only [State.refFor] at h
@@ -7461,14 +7483,14 @@ theorem State.refFor_control_own (s : State) (who : Side) (f : MonsterFilter) (n
 （编号不变，`Monster.taken`） -/
 theorem State.resolve_control {s : State} {who : Side} {f : MonsterFilter} {nd : Bool} {id : Nat} {z : Zone}
     {m : Monster} (hm : (s.player who.other).monster? id = some m) (hf : f.matches who who.other m = true)
-    (hn : nd = true → m.spec.extra = none)
+    (hn : nd = true → m.spec.summonable = true)
     (hok : placeOk who (s.player who).monsters (s.player who.other).monsters m.spec.isLink false z = true) :
     ((s.resolve who (.control f nd) (some (.take id z))).player who).monsters =
         (s.player who).monsters ++ [m.taken z] ∧
       ((s.resolve who (.control f nd) (some (.take id z))).player who.other).monsters =
         (s.player who.other).monsters.filter (·.id != id) := by
   have hid : m.id = id := by simpa using List.find?_some hm
-  have hc : (f.matches who who.other m && (!nd || m.spec.extra.isNone)) = true := by
+  have hc : (f.matches who who.other m && (!nd || m.spec.summonable)) = true := by
     cases nd
     · simp [hf]
     · simp [hf, hn rfl]
@@ -7479,7 +7501,7 @@ theorem State.resolve_control {s : State} {who : Side} {f : MonsterFilter} {nd :
 那只怪兽被规则破坏（ygopro 的 `get_control`：`REASON_RULE`；`Monster.byRule`） -/
 theorem State.resolve_control_full {s : State} {who : Side} {f : MonsterFilter} {nd : Bool} {id : Nat} {z : Zone}
     {m : Monster} (hm : (s.player who.other).monster? id = some m)
-    (hc : (f.matches who who.other m && (!nd || m.spec.extra.isNone)) = true)
+    (hc : (f.matches who who.other m && (!nd || m.spec.summonable)) = true)
     (hok : placeOk who (s.player who).monsters (s.player who.other).monsters m.spec.isLink false z = false) :
     s.resolve who (.control f nd) (some (.take id z)) =
       (s.updateMonster who.other id fun m => { m with byRule := true }).removeMonsters who.other (·.id == id) := by
@@ -7493,7 +7515,7 @@ theorem State.resolve_control_gone {s : State} {who : Side} {f : MonsterFilter} 
 /-- **不再满足条件**：结算时对象不再满足条件（比如洗脑的对象被月之书变成了里侧表示）的话什么都不做 -/
 theorem State.resolve_control_unmatched {s : State} {who : Side} {f : MonsterFilter} {nd : Bool} {id : Nat}
     {z : Zone} {m : Monster} (hm : (s.player who.other).monster? id = some m)
-    (hc : (f.matches who who.other m && (!nd || m.spec.extra.isNone)) = false) :
+    (hc : (f.matches who who.other m && (!nd || m.spec.summonable)) = false) :
     s.resolve who (.control f nd) (some (.take id z)) = s := by
   simp [State.resolve, hm, hc]
 
@@ -7789,6 +7811,86 @@ theorem State.procCond_noMonsters (s : State) :
 theorem State.procCond_control (s : State) (f : CardFilter) (n : Nat) :
     s.procCond (.control f n false) = true ↔ n ≤ s.me.monsters.countP fun m => m.faceUp && f.matches m.toCard := by
   simp [State.procCond]
+
+/-! ## 从墓地除外的召唤规则、「这张卡不能通常召唤」的怪兽（因菲尔诺、恶魔铲土虫、混沌巫师、冰炎之双龙） -/
+
+/-- 卡和条件一一对上的话，张数和条件的个数相同 -/
+theorem CardFilter.cover_length : ∀ {fs : List CardFilter} {cs : List Card}, CardFilter.cover fs cs = true →
+    cs.length = fs.length
+  | [], cs, h => by simpa [CardFilter.cover] using h
+  | f :: fs, cs, h => by
+    simp only [CardFilter.cover, List.any_eq_true, List.mem_range, Bool.and_eq_true] at h
+    obtain ⟨k, hk, -, h2⟩ := h
+    have := CardFilter.cover_length h2
+    rw [List.length_eraseIdx_of_lt hk] at this
+    simp only [List.length_cons]
+    omega
+
+/-- 卡和条件一一对上的话，每一张卡都满足某个条件 -/
+theorem CardFilter.cover_all : ∀ {fs : List CardFilter} {cs : List Card}, CardFilter.cover fs cs = true →
+    ∀ c ∈ cs, ∃ f ∈ fs, f.matches c = true
+  | [], cs, h, c, hc => by
+    simp only [CardFilter.cover, List.isEmpty_iff] at h
+    simp [h] at hc
+  | f :: fs, cs, h, c, hc => by
+    simp only [CardFilter.cover, List.any_eq_true, List.mem_range, Bool.and_eq_true] at h
+    obtain ⟨k, hk, h1, h2⟩ := h
+    obtain ⟨j, hj, rfl⟩ := List.getElem_of_mem hc
+    by_cases hjk : j = k
+    · subst hjk
+      refine ⟨f, List.mem_cons_self .., ?_⟩
+      simpa [List.getElem?_eq_getElem hj] using h1
+    · obtain ⟨g, hg, hm⟩ := CardFilter.cover_all h2 cs[j] (List.mem_eraseIdx_iff_getElem.2 ⟨j, hj, hjk, rfl⟩)
+      exact ⟨g, List.mem_cons_of_mem _ hg, hm⟩
+
+/-- 1 个条件的话就是那 1 张卡满足它 -/
+theorem CardFilter.cover_singleton (f : CardFilter) (c : Card) : CardFilter.cover [f] [c] = f.matches c := by
+  simp [CardFilter.cover]
+
+/-- **从墓地除外作为代价**（`ProcCost.banish fs`）：选的是自己墓地里不同的几张卡（编号严格递增），张数等于条件的个数，
+和条件一一对上（`CardFilter.cover`：「光属性和暗属性怪兽各 1 只」不能用同一张卡），主要怪兽区有空位 -/
+theorem State.procCostOk_banish (s : State) (n : Nat) (fs : List CardFilter) (cs : List Nat) :
+    s.procCostOk n (.banish fs) cs = true ↔ strictlyIncreasing cs = true ∧ cs.length = fs.length ∧
+      (∀ j ∈ cs, j < s.me.grave.length) ∧ CardFilter.cover fs (pickIdxs cs s.me.grave) = true ∧
+      mainCount s.me.monsters < maxMonsters := by
+  simp [State.procCostOk, and_assoc]
+
+/-- **召唤之后作为代价的墓地的卡除外**：选的卡按原来的顺序放到除外的卡的最后，墓地里剩下其他的卡；
+它们和条件一一对上 -/
+theorem State.procSummon_banish {s x : State} {i : Nat} {d : Bool} {cs : List Nat} {c : Card} {spec : MonsterSpec}
+    {p : Proc} {fs : List CardFilter} (hc : s.me.hand[i]? = some c) (hk : c.kind = .monster spec)
+    (hp : spec.proc = some p) (hcost : p.cost = .banish fs) (h : s.procSummon i d cs = some x) :
+    x.me.grave = dropIdxs cs s.me.grave ∧ x.me.banished = s.me.banished ++ pickIdxs cs s.me.grave ∧
+      CardFilter.cover fs (pickIdxs cs s.me.grave) = true := by
+  unfold State.procSummon at h
+  rw [hc] at h
+  simp only [hk, hp] at h
+  split at h
+  · rename_i hok
+    simp only [Bool.and_eq_true, hcost] at hok
+    have hb := (State.procCostOk_banish _ _ _ _).1 hok.1.1.2
+    simp only [Option.some.injEq] at h
+    subst h
+    rw [State.endSummon_grave, State.endSummon_banished]
+    simp only [hcost]
+    exact ⟨rfl, rfl, hb.2.2.2.1⟩
+  · contradiction
+
+/-- **「这张卡不能通常召唤」的怪兽不能通常召唤、盖放**（`MonsterSpec.nomi`） -/
+theorem State.normalSummon_nomi {s : State} {i : Nat} {c : Card} {spec : MonsterSpec} (ts : List Nat)
+    (pos : Position) (hc : s.me.hand[i]? = some c) (hk : c.kind = .monster spec) (hn : spec.nomi = true) :
+    s.normalSummon i ts pos = none := by
+  simp [State.normalSummon, hc, hk, hn]
+
+/-- **没有正规召唤过的话不能用效果特殊召唤**（ygopro 的 `EnableReviveLimit`）：在手卡、卡组里的，召唤被无效的；
+正规召唤过、之后送去墓地或者除外的，没有「不能特殊召唤」的话可以（因菲尔诺可以，恶魔铲土虫不行） -/
+theorem Card.canSpecial_nomi {c : Card} {spec : MonsterSpec} (hk : c.kind = .monster spec) (hn : spec.nomi = true) :
+    c.canSpecial = true ↔ spec.noSpecial = false ∧ c.proper = true := by
+  simp [Card.canSpecial, hk, hn]
+
+/-- **不能作为洗脑的对象**：「这张卡不能通常召唤」的怪兽不是可以通常召唤的怪兽 -/
+theorem MonsterSpec.summonable_nomi {m : MonsterSpec} (hn : m.nomi = true) : m.summonable = false := by
+  simp [MonsterSpec.summonable, hn]
 
 /-! ## 仪式召唤 -/
 
@@ -10003,13 +10105,15 @@ theorem State.set_not_free {s s' : State} {i : Nat} {c : Card} {spec : MonsterSp
   simp [State.summonOk, State.tributeOk_nil hl] at hok
 
 /-- **条件成立就能不解放召唤**：自己的主要阶段、这回合还能通常召唤（没有通常召唤过，没有「不能通常召唤」「不能召唤」），
-手卡的这张怪兽不是仪式怪兽、「可以不用解放作召唤」的条件成立的话，不解放就能通常召唤（解放的选择不用看） -/
+手卡的这张怪兽不是仪式怪兽、不是「这张卡不能通常召唤」的怪兽、「可以不用解放作召唤」的条件成立的话，
+不解放就能通常召唤（解放的选择不用看） -/
 theorem State.normalSummon_free_isSome {s : State} {i : Nat} {c : Card} {spec : MonsterSpec}
     (hm : s.isMain = true) (hn : s.me.normalSummoned = false) (hnn : s.me.noNormal = false)
     (hs : s.me.noSummon = false) (hc : s.me.hand[i]? = some c) (hk : c.kind = .monster spec)
-    (hr : spec.ritual = false) (hf : s.freeSummonOk spec = true) : (s.normalSummon i [] .attack).isSome = true := by
+    (hr : spec.ritual = false) (hno : spec.nomi = false) (hf : s.freeSummonOk spec = true) :
+    (s.normalSummon i [] .attack).isSome = true := by
   unfold State.normalSummon
-  simp only [hm, hn, hnn, hs, hc, hk, hr, State.summonOk, hf]
+  simp only [hm, hn, hnn, hs, hc, hk, hr, hno, State.summonOk, hf]
   simp
 
 /-- 「唯一的手卡」（疾风之暗黑骑士 盖亚）：这张卡还在手卡里时数，就是手卡只有 1 张 -/

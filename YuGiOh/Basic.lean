@@ -28,8 +28,9 @@
   「……的场合，这张卡可以不用解放作召唤」（`MonsterSpec.freeSummon`，电子鲨、星间龙 秒差龙、疾风之暗黑骑士 盖亚）：
   条件（`ProcCond`）成立的话，5 星以上的这张卡也可以不解放通常召唤（不能盖放；ygopro 的 `EFFECT_SUMMON_PROC`）；
 * 召唤规则的特殊召唤（`MonsterSpec.proc`，电子龙、诡术师）：自己的主要阶段、开放状态下，满足条件（`ProcCond`）、
-  支付代价（`ProcCost`，丢弃手卡或者解放怪兽）就能把手卡的这张卡特殊召唤，不入连锁，不占通常召唤的次数；
-  之后有一次响应窗口。「不能特殊召唤」的誓约也管它（`SpHow.proc`）；
+  支付代价（`ProcCost`，丢弃手卡、解放怪兽或者从墓地除外卡）就能把手卡的这张卡特殊召唤，不入连锁，不占通常召唤的次数；
+  之后有一次响应窗口。「不能特殊召唤」的誓约也管它（`SpHow.proc`）。「这张卡不能通常召唤」的怪兽（`MonsterSpec.nomi`，
+  因菲尔诺、混沌巫师）只能这样特殊召唤：不能通常召唤、盖放，正规召唤过（`Card.proper`）才能用别的效果特殊召唤；
 * 改变表示形式和反转召唤（每只怪兽每回合一次；这回合召唤、盖放的怪兽和攻击过的怪兽不行）；
 * 发动魔法卡（通常魔法只能在自己的主要阶段、没有连锁的时候发动；速攻魔法从手卡发动只能在自己的回合）；
   发动盖放的陷阱卡和速攻魔法；从手卡发动手坑（丢弃这张卡作为代价；没有时点条件的手坑（D.D.乌鸦）和速攻魔法一样，开放状态下回合玩家也能发动）。发动卡的代价（`Cost`）在发动时支付：
@@ -813,9 +814,10 @@ inductive Effect where
   「送去墓地时」的效果不诱发。会让局面「变大」（`Effect.safe`、`Effect.growth`）：只能选盖放的魔法陷阱卡时安全，
   能选表侧表示的魔法陷阱卡时要有丢弃手卡的代价（`CardKind.effect?`） -/
   | bounce (f : FieldFilter)
-  /-- 以对方场上 1 只满足 `f` 的怪兽为对象（`summonable` 为真时只限可以通常召唤、盖放的怪兽：不是额外卡组的怪兽），
-  得到它的控制权，放在自己的 `zone`（发动时和对象一起选，`Target.take`；连接怪兽选主要怪兽区的一格，
-  其他怪兽是 `.main`）。心变、洗脑（支付 800 基本分，表侧表示的、可以通常召唤的怪兽）、恶魔驯服者（反转，恶魔族）。
+  /-- 以对方场上 1 只满足 `f` 的怪兽为对象（`summonable` 为真时只限可以通常召唤、盖放的怪兽，
+  `MonsterSpec.summonable`：不是额外卡组的怪兽、仪式怪兽、「这张卡不能通常召唤」的怪兽），得到它的控制权，
+  放在自己的 `zone`（发动时和对象一起选，`Target.take`；连接怪兽选主要怪兽区的一格，其他怪兽是 `.main`）。
+  心变、洗脑（支付 800 基本分，表侧表示的、可以通常召唤的怪兽）、恶魔驯服者（反转，恶魔族）。
   「直到结束阶段」：模型只到这回合结束，控制权在这之前不会回去。
   结算时对象已经不在对方场上、或者不再满足条件（比如变成了里侧表示）的话不处理；自己主要怪兽区放不下的话那只怪兽破坏
   （ygopro 的 `get_control`）。控制权转移不是召唤，那只怪兽的攻击次数、表示形式、这回合召唤过没有都不变；
@@ -1268,6 +1270,10 @@ inductive ProcCost where
   | discard
   /-- 解放自己场上 1 只满足 `f` 的怪兽（里侧表示的也行）。触腕鲨（水属性怪兽） -/
   | tribute (f : CardFilter)
+  /-- 从自己墓地除外卡：`fs` 的每个条件各 1 张，不能同一张算两次（`CardFilter.cover`）。除外的卡不在墓地了，
+  别的效果不能再选它们。因菲尔诺（1 只炎属性怪兽）、恶魔铲土虫（2 只昆虫族怪兽）、混沌巫师（光属性和暗属性
+  怪兽各 1 只）、冰炎之双龙（炎属性 1 只、水属性 2 只）、魔法攻击士（1 张魔法卡） -/
+  | banish (fs : List CardFilter)
   deriving Repr, DecidableEq
 
 /-- 召唤规则的特殊召唤：条件、代价、表示形式（`pos = some .attack` 只能表侧攻击表示，`some .defense` 只能表侧守备表示，
@@ -1437,8 +1443,13 @@ structure MonsterSpec where
   ignition : Option IgnAbility := none
   /-- 诱发即时效果。零点守卫士、陷阱处理班 A组、雷魔神-桑迦 -/
   quick : Option QuickAbility := none
-  /-- 「这张卡不能特殊召唤」。死灵骑士 -/
+  /-- 「这张卡不能特殊召唤」。死灵骑士。召唤规则的特殊召唤（`proc`）不受影响：「必须用……的方法特殊召唤」的怪兽
+  （恶魔铲土虫、辉白龙 暴源翼龙；ygopro 的 `EFFECT_SPSUMMON_CONDITION`）是 `nomi` 加上这个 -/
   noSpecial : Bool := false
+  /-- 「这张卡不能通常召唤。用……的方法才能特殊召唤」：不能通常召唤、盖放，也不能作为可以通常召唤的怪兽被选
+  （洗脑，`MonsterSpec.summonable`）；和仪式怪兽一样，正规召唤过（`Card.proper`）才能用别的效果特殊召唤
+  （ygopro 的 `EnableReviveLimit`）。因菲尔诺、混沌巫师、灵魂护送船 -/
+  nomi : Bool := false
   /-- 仪式怪兽：不能通常召唤、盖放；只能用仪式魔法的效果仪式召唤（`Effect.ritual`）。正规仪式召唤过、之后送去墓地或者
   除外的话（`Card.proper`）可以用别的效果特殊召唤。混沌战士、黑混沌之魔术师、假面魔兽 鬼面修道士 -/
   ritual : Bool := false
@@ -2024,7 +2035,8 @@ inductive Action where
   /-- 把第 `idx` 张手卡（灵摆怪兽卡）当作魔法卡在灵摆区发动 -/
   | scale (idx : Nat)
   /-- 召唤规则的特殊召唤第 `idx` 张手卡（`MonsterSpec.proc`），`defense` 为真时表侧守备表示；
-  `cost` 是代价：丢弃的手卡（这张卡离开手卡**之后**的编号）或者解放的怪兽的编号，没有代价时是 `[]` -/
+  `cost` 是代价：丢弃的手卡（这张卡离开手卡**之后**的编号）、解放的怪兽或者除外的自己墓地的卡的编号（从小到大），
+  没有代价时是 `[]` -/
   | proc (idx : Nat) (defense : Bool) (cost : List Nat)
   deriving Repr, DecidableEq
 
@@ -2233,12 +2245,15 @@ def Card.isRitual (c : Card) : Bool :=
   | .monster spec => spec.ritual
   | _ => false
 
-/-- 可以用效果特殊召唤的怪兽卡：不是「不能特殊召唤」的；仪式怪兽和额外卡组的怪兽（融合、同调、超量、连接怪兽）
-只有正规召唤过的（`Card.proper`）才行（ygopro 的 `EFFECT_REVIVE_LIMIT`：召唤被无效的同调怪兽不能用死者苏生特殊召唤） -/
+/-- 可以用效果特殊召唤的怪兽卡：不是「不能特殊召唤」的；仪式怪兽、额外卡组的怪兽（融合、同调、超量、连接怪兽）
+和「这张卡不能通常召唤」的怪兽（`MonsterSpec.nomi`）只有正规召唤过的（`Card.proper`）才行（ygopro 的 `EFFECT_REVIVE_LIMIT`：召唤被无效的同调怪兽不能用死者苏生特殊召唤） -/
 def Card.canSpecial (c : Card) : Bool :=
   match c.kind with
-  | .monster spec => !spec.noSpecial && (!(spec.ritual || spec.extra.isSome) || c.proper)
+  | .monster spec => !spec.noSpecial && (!(spec.ritual || spec.extra.isSome || spec.nomi) || c.proper)
   | _ => false
+
+/-- 可以通常召唤、盖放的怪兽（ygopro 的 `IsSummonableCard`）：不是额外卡组的怪兽、仪式怪兽、「这张卡不能通常召唤」的怪兽 -/
+def MonsterSpec.summonable (m : MonsterSpec) : Bool := m.extra.isNone && !m.ritual && !m.nomi
 
 /-- 有等级的怪兽：超量怪兽有阶级、连接怪兽有连接标记，都没有等级（`level` 是 0）。
 所以「4 星以上」这样的条件对它们不成立，它们也不能作为同调、超量召唤的素材 -/

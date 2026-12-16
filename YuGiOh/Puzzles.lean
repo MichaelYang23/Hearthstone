@@ -10397,4 +10397,142 @@ theorem puzzle258_rules :
       some (true, true, true) := by
   decide
 
+/-! ## 残局 259：因菲尔诺和恶魔铲土虫
+
+手卡是因菲尔诺（攻 1100）和恶魔铲土虫（攻 2800），墓地里有新空间侠·火焰甲虫（炎属性、昆虫族）、昆虫人（昆虫族）
+和火焰操纵者（炎属性）。对手场上是表侧守备表示的平庸鬼（守 400），基本分 4300。
+
+两只都不能通常召唤：因菲尔诺从自己墓地把 1 只炎属性怪兽除外特殊召唤，恶魔铲土虫除外 2 只昆虫族怪兽。
+新空间侠·火焰甲虫两样都是，给因菲尔诺用的话昆虫族只剩 1 只，恶魔铲土虫出不来。因菲尔诺除外火焰操纵者、
+恶魔铲土虫除外另外两只；因菲尔诺战斗破坏平庸鬼，给与 1500 伤害，恶魔铲土虫直接攻击，2800。 -/
+
+def puzzle259 (lp : Nat) : State :=
+  State.setup { hand := [inferno, doomDozer], grave := [neoSpacianFlareScarab, basicInsect, flameManipulator] }
+    { lp, monsters := [kozaky.toMonster .defense] }
+
+/-- 因菲尔诺除外火焰操纵者、恶魔铲土虫除外另外两只特殊召唤；因菲尔诺战斗破坏平庸鬼（1500），恶魔铲土虫直接攻击 -/
+theorem puzzle259_line :
+    (puzzle259 4300).isLethal [.proc 0 false [2], .pass, .pass, .proc 0 false [0, 1], .pass, .pass, .toBattle, .pass,
+      .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass, .trigger 0 none, .pass, .pass, .attack 1 none, .pass,
+      .pass, .pass, .pass] = true := by decide
+
+theorem puzzle259_wins : (puzzle259 4300).Wins := by decide +kernel
+
+theorem puzzle259_lp4301 : ¬ (puzzle259 4301).Wins := by decide +kernel
+
+/-- 因菲尔诺不能通常召唤、盖放，要除外炎属性怪兽（昆虫人不行）；除外的卡从墓地到除外区。因菲尔诺除外
+新空间侠·火焰甲虫的话，恶魔铲土虫没有 2 只昆虫族可以除外。死者苏生不能特殊召唤恶魔铲土虫（正规召唤过的也不行），
+因菲尔诺要正规召唤过才行 -/
+theorem puzzle259_rules :
+    [((puzzle259 8000).run [.summon 0 []]).isSome, ((puzzle259 8000).run [.set 0 []]).isSome,
+      ((puzzle259 8000).run [.proc 0 false [1]]).isSome, ((puzzle259 8000).run [.proc 0 false [0]]).isSome] =
+      [false, false, false, true] ∧
+    ((puzzle259 8000).run [.proc 0 false [2], .pass, .pass]).map
+      (fun s => (s.me.grave.map Card.name, s.me.banished.map Card.name)) =
+      some (["新空间侠·火焰甲虫", "昆虫人"], ["火焰操纵者"]) ∧
+    ((puzzle259 8000).run [.proc 0 false [0], .pass, .pass]).map
+      (fun s => (s.step (.proc 0 false [0, 1])).isSome) = some false ∧
+    [((State.setup { hand := [monsterReborn], grave := [{ doomDozer with proper := true }] } {}).run
+        [.activate 0 (some (.grave .mine 0))]).isSome,
+      ((State.setup { hand := [monsterReborn], grave := [inferno] } {}).run
+        [.activate 0 (some (.grave .mine 0))]).isSome,
+      ((State.setup { hand := [monsterReborn], grave := [{ inferno with proper := true }] } {}).run
+        [.activate 0 (some (.grave .mine 0))]).isSome] = [false, false, true] := by
+  decide
+
+/-! ## 残局 260：混沌巫师
+
+手卡是混沌巫师（攻 2300）和死者苏生，墓地里有圣精灵（光属性）、黑魔术师（暗属性）和青眼白龙（光属性）。
+对手场上是青眼白龙（攻 3000），基本分 3000。
+
+混沌巫师从自己墓地把光属性和暗属性怪兽各 1 只除外特殊召唤；1 回合 1 次，可以把场上 1 只表侧表示怪兽除外，
+这个效果发动的回合它不能攻击。除外圣精灵和黑魔术师特殊召唤混沌巫师，用效果除外对手的青眼白龙，
+死者苏生特殊召唤自己墓地的青眼白龙，直接攻击，3000。除外青眼白龙作为代价的话死者苏生只剩圣精灵（800）；
+先用死者苏生特殊召唤青眼白龙同归于尽的话，混沌巫师直接攻击只有 2300。 -/
+
+def puzzle260 (lp : Nat) : State :=
+  State.setup { hand := [chaosSorcerer, monsterReborn],
+                grave := [mysticalElf, darkMagician, blueEyesWhiteDragon] }
+    { lp, monsters := [blueEyesWhiteDragon.toMonster] }
+
+/-- 除外圣精灵和黑魔术师特殊召唤混沌巫师，用效果除外对手的青眼白龙；死者苏生特殊召唤自己墓地的青眼白龙，直接攻击 -/
+theorem puzzle260_line :
+    (puzzle260 3000).isLethal [.proc 0 false [0, 1], .pass, .pass, .ignite 0 [] (some (.monster .opp 0)), .pass,
+      .pass, .activate 0 (some (.grave .mine 0)), .pass, .pass, .toBattle, .pass, .pass, .attack 1 none, .pass, .pass,
+      .pass, .pass] = true := by decide
+
+theorem puzzle260_wins : (puzzle260 3000).Wins := by decide +kernel
+
+theorem puzzle260_lp3001 : ¬ (puzzle260 3001).Wins := by decide +kernel
+
+/-- 混沌巫师要光属性和暗属性各 1 只（圣精灵和青眼白龙不行），不能通常召唤；发动效果的回合不能攻击，
+攻击过的回合不能发动效果；死者苏生只能特殊召唤正规召唤过的混沌巫师 -/
+theorem puzzle260_rules :
+    [((puzzle260 8000).run [.proc 0 false [0, 2]]).isSome, ((puzzle260 8000).run [.proc 0 false [1, 2]]).isSome,
+      ((puzzle260 8000).run [.summon 0 [0]]).isSome] = [false, true, false] ∧
+    ((puzzle260 8000).run [.proc 0 false [0, 1], .pass, .pass, .ignite 0 [] (some (.monster .opp 0)), .pass, .pass,
+      .toBattle, .pass, .pass]).map (fun s => (s.step (.attack 0 none)).isSome) = some false ∧
+    ((State.setup { hand := [chaosSorcerer], grave := [mysticalElf, darkMagician] }
+      { monsters := [kozaky.toMonster] }).run [.proc 0 false [0, 1], .pass, .pass]).map
+      (fun s => (s.step (.ignite 0 [] (some (.monster .mine 0)))).isSome) = some true ∧
+    ((State.setup { hand := [chaosSorcerer], grave := [mysticalElf, darkMagician] }
+      { monsters := [kozaky.toMonster] }).run [.proc 0 false [0, 1], .pass, .pass, .toBattle, .pass, .pass,
+        .attack 0 (some 0), .pass, .pass, .pass, .pass, .toMain2]).map
+      (fun s => (s.step (.ignite 0 [] (some (.monster .mine 0)))).isSome) = some false ∧
+    [((State.setup { hand := [monsterReborn], grave := [chaosSorcerer] } {}).run
+        [.activate 0 (some (.grave .mine 0))]).isSome,
+      ((State.setup { hand := [monsterReborn], grave := [{ chaosSorcerer with proper := true }] } {}).run
+        [.activate 0 (some (.grave .mine 0))]).isSome] = [false, true] := by
+  decide
+
+/-! ## 残局 261：辉白龙 暴源翼龙和暗黑龙 坍缩星蛇
+
+手卡是辉白龙 暴源翼龙（光属性，攻 1700）、魔法攻击士（攻 600）和恶魔召唤（6 星，攻 2500），墓地里有黑魔术师
+（暗属性）和强欲之壶，卡组里只有暗黑龙 坍缩星蛇（暗属性，攻 1800）。对手场上什么也没有，基本分 4900。
+
+辉白龙 暴源翼龙除外自己墓地 1 只暗属性怪兽、暗黑龙 坍缩星蛇除外 1 只光属性怪兽特殊召唤，都是 1 回合 1 次，
+不能通常召唤，也不能用别的方法特殊召唤；从场上送去墓地的话可以从卡组把另一只加入手卡。魔法攻击士除外 1 张魔法卡
+特殊召唤（也可以通常召唤）。除外黑魔术师特殊召唤辉白龙，除外强欲之壶特殊召唤魔法攻击士，解放辉白龙上级召唤
+恶魔召唤，辉白龙的效果把坍缩星蛇加入手卡，再除外墓地的辉白龙特殊召唤坍缩星蛇，三只直接攻击，2500 + 600 + 1800。
+解放魔法攻击士的话只有 4200。 -/
+
+def puzzle261 (lp : Nat) : State :=
+  State.setup { hand := [whiteDragonWyverburster, spellStriker, summonedSkull], grave := [darkMagician, potOfGreed],
+                deck := [blackDragonCollapserpent] }
+    { lp }
+
+/-- 辉白龙、魔法攻击士特殊召唤，解放辉白龙上级召唤恶魔召唤，辉白龙的效果检索坍缩星蛇，除外辉白龙特殊召唤
+坍缩星蛇，三只直接攻击 -/
+theorem puzzle261_line :
+    (puzzle261 4900).isLethal [.proc 0 false [0], .pass, .pass, .proc 0 false [0], .pass, .pass, .summon 0 [0],
+      .trigger 0 none, .pass, .pass, .choose (some (.deck 0 false)), .proc 0 false [0], .pass, .pass, .toBattle, .pass,
+      .pass, .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass, .attack 2 none,
+      .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle261_wins : (puzzle261 4900).Wins := by decide +kernel
+
+set_option maxHeartbeats 2000000 in
+/-- 按第一步分开检查（`State.no_win_split`）：一次检查整个局面的话内核要约 6.7 GB 内存，分开之后约 2.6 GB -/
+theorem puzzle261_lp4901 : ¬ (puzzle261 4901).Wins := by
+  refine State.no_win_split [.proc 0 false [0], .proc 0 true [0], .proc 1 false [1], .proc 1 true [1], .summon 1 [],
+    .set 1 []] ?_ ?_ ?_ ?_
+  · decide +kernel
+  · decide +kernel
+  · decide +kernel
+  · intro a ha
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at ha
+    rcases ha with rfl | rfl | rfl | rfl | rfl | rfl <;> decide +kernel
+
+/-- 辉白龙不能通常召唤，要除外暗属性怪兽（强欲之壶不行），魔法攻击士要除外魔法卡（黑魔术师不行），可以通常召唤；
+辉白龙的召唤规则 1 回合只能用 1 次；正规召唤过的辉白龙也不能用死者苏生特殊召唤 -/
+theorem puzzle261_rules :
+    [((puzzle261 8000).run [.summon 0 []]).isSome, ((puzzle261 8000).run [.proc 0 false [1]]).isSome,
+      ((puzzle261 8000).run [.proc 1 false [0]]).isSome, ((puzzle261 8000).run [.summon 1 []]).isSome] =
+      [false, false, false, true] ∧
+    ((State.setup { hand := [whiteDragonWyverburster, whiteDragonWyverburster], grave := [darkMagician, darkMagician] }
+      {}).run [.proc 0 false [0], .pass, .pass]).map (fun s => (s.step (.proc 0 false [0])).isSome) = some false ∧
+    ((State.setup { hand := [monsterReborn], grave := [{ whiteDragonWyverburster with proper := true }] } {}).run
+      [.activate 0 (some (.grave .mine 0))]).isSome = false := by
+  decide
+
 end YuGiOh.Puzzles

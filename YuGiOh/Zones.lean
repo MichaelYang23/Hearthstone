@@ -1340,7 +1340,7 @@ theorem State.ZonesOk.pendulum {s x : State} {hs : List (Nat × Bool)} {up : Opt
           · exact hm
       · contradiction
 
-/-- 召唤规则的特殊召唤：手卡离开（场上不变），代价丢弃手卡或者解放怪兽，之后怪兽区多一只 -/
+/-- 召唤规则的特殊召唤：手卡离开（场上不变），代价丢弃手卡、解放怪兽或者从墓地除外，之后怪兽区多一只 -/
 theorem State.ZonesOk.procSummon {s x : State} {i : Nat} {d : Bool} {cs : List Nat}
     (h : s.ZonesOk) (hx : s.procSummon i d cs = some x) : x.ZonesOk := by
   unfold State.procSummon at hx
@@ -1365,6 +1365,7 @@ theorem State.ZonesOk.procSummon {s x : State} {i : Nat} {d : Bool} {cs : List N
           | discard => exact State.ZonesOk.missTiming (State.ZonesOk.addPending
               (State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h1))
           | tribute f => exact State.ZonesOk.missTiming (State.ZonesOk.payCost (fun _ => rfl) h1)
+          | banish fs => exact State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h1
         · contradiction
       · contradiction
     · contradiction

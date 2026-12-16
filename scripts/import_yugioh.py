@@ -494,7 +494,7 @@ KEYWORD_SENTENCES = {
         "lockAttack := some { side := some .opp, fresh := true }",
 }
 KEYWORD_ZH = {"piercing": "贯穿", "directAttack": "直接攻击", "doubleAttack": "两次攻击",
-              "noBattleDamage": "这张卡进行的战斗中自己不受战斗伤害", "noSpecial": "不能特殊召唤",
+              "noBattleDamage": "这张卡进行的战斗中自己不受战斗伤害", "noSpecial": "不能特殊召唤", "nomi": "不能通常召唤",
               "noTraps": "陷阱卡不能发动，场上的陷阱卡的效果无效", "foeNoTrapsInBattle": "战斗阶段中对方不能发动陷阱卡",
               "sumNoTraps": "召唤成功时陷阱卡不能发动", "defAfterAttack": "攻击的场合伤害步骤结束时变成守备表示",
               "defAtBattleEnd": "攻击的场合战斗阶段结束时变成守备表示",
@@ -2221,6 +2221,9 @@ TRIBUTE = rf"You can Tribute (1|2) {TRIB_WHO}monsters?(?: you control)?(?:; | to
 SELF = (r"You can (?:Tribute this card|send this face-up card(?: you control)? to the (?:GY|Graveyard)|"
         r"send this card from the field to the (?:GY|Graveyard))")
 DESTROY_TARGET = r"; destroy (?:it|that target)\."
+# "This card cannot attack the turn you activate this effect." after an ignition effect (`IgnAbility.noAttack`).
+NO_ATTACK = (r"( This card cannot (?:declare an )?attack the turn "
+             r"(?:you activate this effect|this effect is activated)\.)?")
 # The cost of detaching n materials from this Xyz Monster (`IgnCost.detach`, `QuickAbility.detach`).
 DETACH = r"You can detach (1|2) (?:Xyz )?[Mm]aterials? from this card"
 DETACH_TARGET = DETACH + r"(?:, then | to )target 1 "
@@ -2301,6 +2304,15 @@ IGNITION_TEMPLATES = [
     (ONCE + DETACH_TARGET + DESTROY_WHAT,
      lambda m: ign(f".trig ({destroy_target(m[3], m[4], m[5], trigger=True, verb=m[6])})", f".detach {m[2]}",
                    once=bool(m[1]))),
+    # Without a cost (once per turn, checked in `classify_monster`), and "This card cannot attack the turn you activate
+    # this effect." (`IgnAbility.noAttack`: the scripts' cost needs `GetAttackAnnouncedCount()==0` and registers
+    # EFFECT_CANNOT_ATTACK or EFFECT_CANNOT_ATTACK_ANNOUNCE until the End Phase): Chaos Sorcerer ("1 face-up monster on
+    # the field; banish that target"), Enishi, Shien's Chancellor ("1 face-up monster; destroy that target": a monster
+    # on either field, `LOCATION_MZONE,LOCATION_MZONE`).
+    (ONCE + r"You can target 1 (?:" + FIELD_WHAT + r"|(face-up )?(monster)); (destroy|banish) (?:it|that target)\."
+     + NO_ATTACK,
+     lambda m: ign(f".trig ({destroy_target(m[2] or m[5], m[3] or m[6], m[4] or 'on the field', trigger=True,
+                                            verb=m[7])})", once=bool(m[1]), no_attack=bool(m[8]))),
     # Changing battle positions (see SPELL_TEMPLATES): Constellar Hyades changes the opponent's Attack Position and
     # face-down monsters to face-up Defense Position (`ChangePosition(g, POS_FACEUP_DEFENSE, ...)` for every
     # position); Samurai Sword Baron targets a Defense Position monster ("select" in older texts) and changes it to
@@ -3119,6 +3131,63 @@ def proc_of(c: dict, text: str) -> tuple[str | None, str]:
     return "proc := some { " + ", ".join(fields) + " }", " ".join(rest)
 
 
+# "Cannot be Normal Summoned/Set. Must first be Special Summoned (from your hand) by banishing 1 FIRE monster from your
+# GY." (Inferno) and the like: a summon procedure (EFFECT_SPSUMMON_PROC) whose cost banishes cards from the GY
+# (`ProcCost.banish`, one `CardFilter` per card; the scripts' `IsAbleToRemoveAsCost` always holds in the model):
+# "1 FIRE monster", "2 Insect monsters", "1 LIGHT and 1 DARK monster" (Chaos Sorcerer: `SelectSubGroup` with
+# `aux.gfcheck`, two different cards), "1 FIRE and 2 WATER monsters" (Frost and Flame Dragon: `SelectSubGroupEach`),
+# "2 "Six Samurai" monsters", "1 Spell Card" (Spell Striker). "Cannot be Normal Summoned/Set." (`MonsterSpec.nomi`,
+# TYPE_SPSUMMON with `EnableReviveLimit`) goes with "Must (first) be Special Summoned": no Normal Summon or Set, and
+# another effect can Special Summon the card only once it was properly Summoned (`Card.proper`); "Must be" without
+# "first" is also EFFECT_SPSUMMON_CONDITION (`MonsterSpec.noSpecial`: never by an effect, the procedure still works).
+# "You can Special Summon this card (from your hand) by banishing ..." (Spell Striker, Beetrooper Assault Roller) is
+# a procedure of a monster that can also be Normal Summoned. A closing "You can only Special Summon "<this card>"
+# once per turn this way." is `Proc.once`. The other effects are classified as if the procedure were not there.
+NOMI_RE = r"(?:This card cannot|Cannot) be Normal Summoned(?:/| or )Set\."
+BANISH_PROC_RE = (r"(?:Must (?P<first>first )?be Special Summoned|You can Special Summon this card) \(from your hand\) "
+                  r"by banishing (?P<what>.+?) from your (?:GY|Graveyard)\.")
+
+
+def banish_filters(what: str) -> list[str]:
+    """One `CardFilter` per card of a GY cost "1 FIRE monster", "1 FIRE and 2 WATER monsters", "1 Spell Card"."""
+    m = re.fullmatch(r"(\d+) Spell Cards?", what)
+    if m:
+        return ["{ sort := .spell none }"] * int(m[1])
+    m = re.fullmatch(r"(.+?) monsters?", what)
+    if not m:
+        raise Unsupported(what)
+    out = []
+    for part in m[1].split(" and "):
+        p = re.fullmatch(r"(\d+) (.+)", part)
+        if not p:
+            raise Unsupported(part)
+        out += [strict_filter(p[2])] * int(p[1])
+    return out
+
+
+def banish_proc_of(c: dict, text: str) -> tuple[list[str] | None, str]:
+    """The abilities (`nomi`, `noSpecial`, `proc := some { cost := .banish [...] }`) of the leading sentences of
+    `text` if they are a summon procedure that banishes cards from the GY (BANISH_PROC_RE, after NOMI_RE for "Must
+    (first) be"), and the rest of the text; or None and `text`."""
+    sents = sentences(text)
+    nomi = bool(sents) and re.fullmatch(NOMI_RE, sents[0]) is not None
+    rest = sents[1:] if nomi else sents
+    m = re.fullmatch(BANISH_PROC_RE, rest[0]) if rest else None
+    if not m or nomi != m[0].startswith("Must"):
+        return None, text
+    try:
+        fs = banish_filters(m["what"])
+    except Unsupported:
+        return None, text
+    fields = [f"cost := .banish [{', '.join(fs)}]"]
+    rest = rest[1:]
+    if rest and rest[0] == f'You can only Special Summon "{c["name"]["en"]}" once per turn this way.':
+        fields.append("once := true")
+        rest = rest[1:]
+    kws = (["nomi"] if nomi else []) + (["noSpecial"] if nomi and not m["first"] else [])
+    return kws + ["proc := some { " + ", ".join(fields) + " }"], " ".join(rest)
+
+
 # "If you control a WATER monster, you can Normal Summon this card without Tributing." (Cyber Shark) and the like
 # (`MonsterSpec.freeSummon`, see `State.freeSummonOk` in YuGiOh/Rules.lean): EFFECT_SUMMON_PROC with the condition
 # `minc==0 and c:IsLevelAbove(5) and Duel.GetLocationCount(c:GetControler(),LOCATION_MZONE)>0` and the condition. It
@@ -3192,8 +3261,10 @@ def proc_zh(k: str) -> str:
     cond = re.search(r"cond := (.*?)(?:, cost := |, pos := |, once := | \}$)", k)
     if cond:
         parts.append(next(f(m) for pat, f in PROC_COND_ZH for m in [re.fullmatch(pat, cond[1])] if m))
-    cost = re.search(r"cost := (\.discard|\.tribute \{.*?\})(?:, pos := |, once := | \}$)", k)
-    if cost:
+    cost = re.search(r"cost := (\.discard|\.tribute \{.*?\}|\.banish \[.*?\])(?:, pos := |, once := | \}$)", k)
+    if cost and cost[1].startswith(".banish"):
+        parts.append(f"从自己墓地除外 `{cost[1].removeprefix('.banish ')}`")
+    elif cost:
         parts.append("丢弃 1 张手卡" if cost[1] == ".discard" else f"解放 1 只 `{cost[1].removeprefix('.tribute ')}` 怪兽")
     pos = re.search(r"pos := some \.(attack|defense)", k)
     if pos:
@@ -3233,6 +3304,16 @@ def classify_monster(c: dict) -> tuple[list[str], tuple[str, str] | None, dict |
             return [], None, None, None, None
         return None
     if tl[1:] in (["Effect"], ["Tuner", "Effect"], ["Flip", "Effect"], ["Flip", "Tuner", "Effect"]):
+        # A summon procedure that banishes cards from the GY (`banish_proc_of`) before the other effects
+        bp, rest = banish_proc_of(c, c.get("text", {}).get("en", ""))
+        if bp:
+            if not rest:
+                return bp, None, None, None, None
+            r = classify_monster(dict(c, text=dict(c["text"], en=rest)))
+            if r is None or any(k.startswith(("proc := ", "freeSummon := ")) or k == "noSpecial" for k in r[0]) \
+                    or (r[4] and r[4]["noSpecial"]):
+                return None
+            return bp + r[0], *r[1:]
         # "... you can Normal Summon this card without Tributing." (`MonsterSpec.freeSummon`) before the other
         # effects, which are classified as if it were not there: only for a monster that needs a Tribute
         free, rest = free_summon_of(c.get("text", {}).get("en", ""))
@@ -3866,7 +3947,8 @@ def ability_doc(c: dict, r: tuple) -> str:
     if kws:
         # An Extra Deck monster that can only be Special Summoned by the Summon of its kind (`summon_only`).
         e = next((x for x in EXTRA if x in c["typeLine"]), None)
-        return " · " + "、".join(f"只能{EXTRA_ZH[e][:2]}召唤" if k == "noSpecial" and e else keyword_zh(k)
+        return " · " + "、".join(f"只能{EXTRA_ZH[e][:2]}召唤" if k == "noSpecial" and e else
+                                "只能用召唤规则特殊召唤" if k == "noSpecial" and "nomi" in kws else keyword_zh(k)
                                 for k in kws) + \
             (" · 诱发效果（" + trig_when_zh(tr) + "）" if tr else ability_doc(c, ([], ht, None, ig, qk)))
     if ht:
@@ -4053,7 +4135,8 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
          "不能选择为攻击对象 / 有条件的直接攻击 / 攻击时对方魔法·陷阱卡不能发动 / 召唤的回合不能攻击的固定写法"
          "（封锁特殊召唤的前面可以是「这张卡不能特殊召唤」），"
          "或者整段符合一个手坑、从手卡发动的起动效果、诱发效果、起动效果、诱发即时效果的模板"
-         "（也可以是贯穿 / 直接攻击 / 不能选择为攻击对象加上一个诱发效果）"),
+         "（也可以是贯穿 / 直接攻击 / 不能选择为攻击对象加上一个诱发效果）；开头是从墓地除外卡作为代价的召唤规则"
+         "（前面可以是「这张卡不能通常召唤」）的，其余的部分照样判断"),
         ("额外卡组的怪兽", len(extras), sum(kinds[f"{k} Monster"] for k in EXTRA),
          "不含灵摆怪兽；第一行的素材符合一个模板（融合：卡名、系列、种族、属性、攻击力 / 守备力的上限、通常怪兽；"
          "同调：1 只调整 + 1 只（以上）调整以外的怪兽；超量：同样等级的怪兽 n 只（以上）；连接：怪兽 n 只（以上）），"
@@ -4071,7 +4154,8 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
     out += ["", "### 效果怪兽", ""]
     out += table(("卡名", "英文名", "等级", "攻 / 守", "能力"), [
         (zh_name(c), c["name"]["en"], c["level"], f'{c["atk"]} / {c["def"]}',
-         "、".join(keyword_zh(x) for x in k)) for c, k in keyword])
+         "、".join("只能用召唤规则特殊召唤" if x == "noSpecial" and "nomi" in k else keyword_zh(x) for x in k))
+        for c, k in keyword])
     out += ["", "### 手坑", ""]
     out += table(("卡名", "英文名", "等级", "攻 / 守", "时点", "`Effect`"), [
         (zh_name(c), c["name"]["en"], c["level"], f'{c["atk"]} / {c["def"]}', trigger_zh(h[0]),
