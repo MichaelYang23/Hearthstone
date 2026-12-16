@@ -2579,6 +2579,13 @@ def names_filter(quoted: str) -> str:
     return "{ names := [" + ", ".join(json.dumps(ZH_BY_EN[n], ensure_ascii=False) for n in names) + "] }"
 
 
+def series_filter(name: str) -> str:
+    """A `MonsterFilter` for the monsters of the archetype `name`; an archetype not in the data raises `Unsupported`."""
+    if name not in SERIES:
+        raise Unsupported(name)
+    return f"{{ series := some {json.dumps(name, ensure_ascii=False)} }}"
+
+
 def field(*mods: tuple) -> dict:
     return {"effect": ".nothing", "auras": [stats(*m[1:], f=lean_filter(m[0])) for m in mods]}
 
@@ -2617,6 +2624,10 @@ EQUIP_TEMPLATES = [
     # Cyber Shield: `EFFECT_EQUIP_LIMIT` is `c:IsCode(76812113,12206212)` (`MonsterFilter.names`).
     (r'Equip only to ("[^"]+"(?: or "[^"]+")?)\. It gains (\d+) ATK\.',
      lambda m: equip_auras(names_filter(m[1]), stats(int(m[2])))),
+    # Fuhma Shuriken, Ancient Gear Tank, Vylon Material: `EFFECT_EQUIP_LIMIT` is `c:IsSetCard(...)`
+    # (`MonsterFilter.series`); an archetype that is not in the data raises `Unsupported`.
+    (r'Equip only to an? "([^"]+)" monster\. It gains (\d+) ATK\.',
+     lambda m: equip_auras(series_filter(m[1]), stats(int(m[2])))),
     # Reaper Scythe - Dreadscythe: `Duel.GetMatchingGroupCount(Card.IsType,0,LOCATION_GRAVE,LOCATION_GRAVE,nil,
     # TYPE_MONSTER)` (`Aura.per`, `State.auraPer`).
     (r'Equip only to ("[^"]+")\. It gains (\d+) ATK for each monster in the GYs\.',
@@ -3591,6 +3602,67 @@ def grave_zh(g: dict) -> str:
                                  "1 回合 1 次" if g["once"] else "") if x)
 
 
+# A Spell or Trap whose text ends with an effect that activates when it leaves the field (`Card.leaveFx`, `LeaveFx`,
+# `Card.leaveFires`): "When/If this card is sent from the field to the GY:" (EVENT_TO_GRAVE with
+# `IsPreviousLocation(LOCATION_ONFIELD)`: Black Pendant, Fuhma Shuriken, Magic Formula), "If this face-up card is sent
+# from the field to the GY:" (also `IsPreviousPosition(POS_FACEUP)`, `LeaveFx.faceUp`: Vylon Material) or "When this
+# card is destroyed and sent to the GY:" (`IsReason(REASON_DESTROY)` only, `LeaveFx.destroyed`: Ancient Gear Tank),
+# then one effect of TRIG_DOES, which a Spell or Trap's controller activates. "You can" is optional, only after "If":
+# a "When ...: You can" effect could miss the timing, which `LeaveFx` does not have. The rest of the text is classified
+# as if the sentence were not there; it must put the card on the field with no effect on activation or attach it
+# (`.nothing`, `.attach`), with no hard once per turn (`Card.once`) and no GY effect (`GraveFx`).
+LEAVE_RE = (r"(?:^|(?<=\. ))(?P<wi>When|If) this (?P<fu>face-up )?card is (?:(?P<ds>destroyed and sent)|sent from the "
+            r"field) to the (?:GY|Graveyard): (?P<body>.+)")
+
+
+def leave_of(text: str) -> tuple[str, dict | None]:
+    """The text `text` without a closing leave-the-field effect (LEAVE_RE), and the `LeaveFx` (as a dict) if it had
+    one."""
+    m = re.search(LEAVE_RE + "$", text)
+    if not m:
+        return text, None
+    for pat, make in TRIG_DOES:
+        d = re.fullmatch(pat, m["body"])
+        if d:
+            break
+    else:
+        return text, None
+    optional = d["opt"].lower().startswith("you can")
+    if optional and m["wi"] == "When":
+        return text, None
+    try:
+        effect = make(d)
+    except Unsupported:
+        return text, None
+    return text[:m.start()].strip(), {"effect": effect, "optional": optional, "destroyed": bool(m["ds"]),
+                                      "faceUp": bool(m["fu"])}
+
+
+def leave_row(c: dict) -> dict | None:
+    """The leave-the-field effect (LEAVE_RE) of a card the model covers, if it has one."""
+    return leave_of(c.get("text", {}).get("en", ""))[1]
+
+
+def lean_leave(f: dict) -> str:
+    """The `LeaveFx` as a Lean structure instance."""
+    return "{ effect := " + f["effect"] + "".join(f", {k} := true" for k in ("optional", "destroyed", "faceUp")
+                                                    if f[k]) + " }"
+
+
+def leave_zh(f: dict) -> str:
+    """When the leave-the-field effect `f` activates, for COVERAGE.md."""
+    return ("表侧表示的这张卡" if f["faceUp"] else "这张卡") + ("被破坏送去墓地时" if f["destroyed"] else "从场上送去墓地时")
+
+
+def with_leave(r: dict | None, lfx: dict) -> dict | None:
+    """The classification `r` of the rest of a card's text with the leave-the-field effect `lfx` (LEAVE_RE), or None if
+    the rest does not keep the card on the field quietly."""
+    if r is None or r.get("once") or r.get("grave") or r.get("alt") or r.get("cost") \
+            or not (r["effect"] == ".nothing" or r["effect"].startswith(".attach ")):
+        return None
+    return dict(r, leave=lfx)
+
+
 def classify_monster(c: dict) -> tuple[list[str], tuple[str, str] | None, dict | None, dict | None,
                                       dict | None] | None:
     """The abilities, the hand-trap effect, the trigger effect, the ignition effect and the quick effect of a
@@ -4088,6 +4160,9 @@ def classify_spell(c: dict) -> dict | None:
     if gfx:
         r = classify_spell(dict(c, text=dict(c["text"], en=rest))) if rest else None
         return dict(r, grave=gfx) if r is not None and not r["once"] else None
+    rest, lfx = leave_of(c.get("text", {}).get("en", ""))
+    if lfx:
+        return with_leave(classify_spell(dict(c, text=dict(c["text"], en=rest))) if rest else None, lfx)
     text, oath = oath_of(c.get("text", {}).get("en", ""))
     text, once = once_per_turn(c, text)
     # Violet Crystal: "(This card is not treated as a "Crystal" card.)" only says what it is not.
@@ -4120,6 +4195,9 @@ def classify_trap(c: dict) -> dict | None:
     if gfx:
         r = classify_trap(dict(c, text=dict(c["text"], en=rest))) if rest else None
         return dict(r, grave=gfx) if r is not None and not r["once"] else None
+    rest, lfx = leave_of(c.get("text", {}).get("en", ""))
+    if lfx:
+        return with_leave(classify_trap(dict(c, text=dict(c["text"], en=rest))) if rest else None, lfx)
     text, oath = oath_of(c.get("text", {}).get("en", ""))
     text, once = once_per_turn(c, text)
     r = match_template(templates[c["property"]], text)
@@ -4354,6 +4432,7 @@ def render_lean(header: dict, monsters: list, extras: list, spells: list, traps:
     rituals = sum(1 for c, _ in monsters if "Ritual" in c["typeLine"])
     keyword = sum(1 for _, (k, h, t, g, q) in monsters if any(not x.startswith("graveFx := ") for x in k))
     graves = sum(1 for c, _ in monsters + [(c, r) for c, (r, _) in extras] + spells + traps if grave_row(c))
+    leaves = sum(1 for c, r in spells + traps if r.get("leave"))
     hand = sum(1 for _, (k, h, t, g, q) in monsters if h and h[0] != ".main")
     hand_igns = sum(1 for _, (k, h, t, g, q) in monsters if h and h[0] == ".main")
     trigs = sum(1 for _, (k, h, t, g, q) in monsters if t)
@@ -4393,7 +4472,8 @@ def render_lean(header: dict, monsters: list, extras: list, spells: list, traps:
         f"* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：{len(spells)} 张"
         "（通常、速攻、永续、装备、场地、仪式魔法）；",
         f"* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：{len(traps)} 张（通常、反击、永续陷阱）；",
-        f"* 上面的卡里，最后还有一个把墓地的这张卡除外发动的效果（`GraveFx`）的：{graves} 张（银河旋风、马头鬼……）。",
+        f"* 上面的卡里，最后还有一个把墓地的这张卡除外发动的效果（`GraveFx`）的：{graves} 张（银河旋风、马头鬼……）；",
+        f"* 上面的魔法陷阱卡里，最后还有一个这张卡离场时诱发的效果（`LeaveFx`）的：{leaves} 张（黑项链、风魔手里剑……）。",
         "",
         "手坑、诱发效果、起动效果、诱发即时效果、魔法和陷阱要求英文效果文本**整段**符合一个模板（比如「Draw 2 cards.」）。",
         "每张卡的标识符由英文名转成驼峰式，`name` 字段是中文名。完整的统计见 `data/yugioh/COVERAGE.md`。",
@@ -4458,7 +4538,8 @@ def render_lean(header: dict, monsters: list, extras: list, spells: list, traps:
                 + (", keepsTarget := true" if r.get("keepsTarget") else "")
                 + (f', alt := [{", ".join(r["alt"])}]' if r.get("alt") else "")
                 + (", sendCost := true" if r.get("send") else "")
-                + (f', graveFx := some {lean_grave(r["grave"])}' if r.get("grave") else "") + " }",
+                + (f', graveFx := some {lean_grave(r["grave"])}' if r.get("grave") else "")
+                + (f', leaveFx := some {lean_leave(r["leave"])}' if r.get("leave") else "") + " }",
                 "",
             ]
 
@@ -4534,9 +4615,10 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
          "其余的部分和效果怪兽的条件一样"),
         ("魔法卡", len(spells), sum(kinds[f"{k} Spell"] for k in SPELL_ZH),
          "通常、速攻、永续、装备、场地、仪式魔法：效果文本整段符合一个模板（仪式魔法：仪式召唤收录了的仪式怪兽，"
-         "或者某个属性的任意仪式怪兽；最后可以再有一个把墓地的这张卡除外发动的效果）"),
+         "或者某个属性的任意仪式怪兽；最后可以再有一个把墓地的这张卡除外发动的效果，或者一个这张卡离场时诱发的效果）"),
         ("陷阱卡", len(traps), sum(kinds[f"{k} Trap"] for k in TRAP_ZH),
-         "通常、反击、永续陷阱：效果文本整段符合一个模板（最后可以再有一个把墓地的这张卡除外发动的效果）"),
+         "通常、反击、永续陷阱：效果文本整段符合一个模板（最后可以再有一个把墓地的这张卡除外发动的效果，"
+         "或者一个这张卡离场时诱发的效果）"),
     ])
     out += ["", "### 仪式怪兽", ""]
     out += table(("卡名", "英文名", "等级", "攻 / 守"), [
@@ -4599,6 +4681,10 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
         (zh_name(c), c["name"]["en"], kind_zh, grave_zh(g), f'`{g["effect"]}`', code(g["cost"]))
         for kind_zh, items in (("怪兽", monsters + [(c, r) for c, (r, _) in extras]), ("魔法", spells), ("陷阱", traps))
         for c, _ in items if (g := grave_row(c))])
+    out += ["", "### 离场时诱发的效果", ""]
+    out += table(("卡名", "英文名", "种类", "时点", "`TrigEffect`", "可以不发动"), [
+        (zh_name(c), c["name"]["en"], kind_zh, leave_zh(f), f'`{f["effect"]}`', "是" if f["optional"] else "")
+        for kind_zh, items in (("魔法", spells), ("陷阱", traps)) for c, _ in items if (f := leave_row(c))])
     out += [
         "",
         "## 还没有覆盖的卡，缺的是什么",

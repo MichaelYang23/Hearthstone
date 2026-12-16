@@ -947,12 +947,12 @@ theorem puzzle35_face_down :
       .pass, .pass]).map (fun s => s.me.monsters.map fun m => (m.name, m.pos)) =
       some [("加农炮兵", .faceDown), ("精灵剑士", .attack)] ∧
     ((puzzle35 [bookOfMoon] 1500).run [.ignite 0 [1] none, .quick 0 none, .pass, .pass]).map
-      (fun s => s.me.monsters.map (·.name)) = some ["精灵剑士"] := by decide
+      (fun s => s.me.monsters.map (·.name)) = some ["精灵剑士"] := by decide +kernel
 
 theorem puzzle35_save_line :
     (puzzle35 [bookOfMoon] 1000).isLethal [.ignite 0 [1] none, .quick 0 none, .activate 0 (some (.monster .mine 0)),
       .pass, .pass, .changePosition 0, .pass, .pass, .ignite 0 [1] none, .pass, .pass,
-      .ignite 0 [0] none, .pass, .pass] = true := by decide
+      .ignite 0 [0] none, .pass, .pass] = true := by decide +kernel
 
 /-- 这样打的话，对手 1001 基本分就赢不了了 -/
 theorem puzzle35_save_lp1001 :
@@ -3234,8 +3234,9 @@ theorem puzzle86_own :
 
 /-! # 第二十九部分：除外
 
-以场上的怪兽为对象除外（黑核）和破坏一样选对象，只是离场的卡不进墓地：「送去墓地时」的效果不诱发
-（`State.resolve_destroyCard_banish_pending`）。以墓地的卡为对象除外（D.D.乌鸦、卡片除外士）只能选对方墓地里的卡
+以场上的怪兽为对象除外（黑核）和破坏一样选对象，只是离场的卡不进墓地：怪兽「送去墓地时」的效果不诱发
+（`State.resolve_destroyCard_banish_pending`；除外的魔法·陷阱卡离场时的效果也不诱发，
+`State.dropSpellTraps_banish_pending`）。以墓地的卡为对象除外（D.D.乌鸦、卡片除外士）只能选对方墓地里的卡
 （`State.refFor_banishGrave`）；对着以墓地的怪兽为对象的特殊召唤连锁除外那只怪兽，特殊召唤就什么都不做
 （`State.reborn_after_banishGrave`）。活死人的呼声没能特殊召唤、或者它的怪兽被除外的话，它不连着怪兽留在场上
 （`State.attachTo_reborn_trap`、`State.removeMonsters_banish_staysOn`）。D.D.乌鸦这样没有时点条件的手坑，
@@ -3342,7 +3343,7 @@ theorem puzzle89_battle_first : (puzzle89 2900).hasWinAfter [.toBattle] = false 
 
 以场上的卡为对象回到手卡（强制脱出装置）和破坏一样选对象（`State.refFor_bounce_kind`、`State.refFor_bounce_side`）。
 回到手卡的怪兽可以再召唤（这回合还没有通常召唤的话）；额外卡组的怪兽回到额外卡组（`State.bounceMonster_extra`）。
-回到手卡不是送去墓地，「送去墓地时」的效果不诱发（`State.bounceMonster_pending`）。连着它的装备卡送去墓地，
+回到手卡不是送去墓地，怪兽「送去墓地时」的效果不诱发（`State.bounceMonster_pending`）。连着它的装备卡送去墓地，
 活死人的呼声、六芒星之咒缚只在它的怪兽被破坏时才破坏，不连着怪兽留在场上（`State.bounceMonster_staysOn`；
 怪兽被解放、作为素材离场时也一样，`State.normalSummon_staysOn`）。「以自己场上 1 张卡为对象」的误爆只能选自己的卡
 （`FieldFilter.side`）。 -/
@@ -5980,7 +5981,7 @@ theorem puzzle155_line :
     (puzzle155 3400).isLethal [.activate 0 none, .pass, .pass, .choose (some (.discard [0, 1])),
       .trigger 0 (some (.monster .opp 0)), .trigger 0 (some (.spellTrap .opp 0)), .pass, .pass, .summon 0 [], .pass,
       .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass,
-      .pass] = true := by decide
+      .pass] = true := by decide +kernel
 
 theorem puzzle155_wins : (puzzle155 3400).Wins := by decide +kernel
 
@@ -7407,7 +7408,7 @@ def puzzle187 (lp : Nat) : State :=
 theorem puzzle187_line :
     (puzzle187 4800).isLethal [.activate 0 (some (.cards [⟨.mine, false, 0⟩, ⟨.opp, false, 0⟩])) [], .pass, .pass,
       .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass,
-      .pass] = true := by decide
+      .pass] = true := by decide +kernel
 
 theorem puzzle187_wins : (puzzle187 4800).Wins := by decide +kernel
 
@@ -7424,7 +7425,7 @@ theorem puzzle187_rules :
     ((puzzle187 8000).run [.activate 0 (some (.cards [⟨.opp, false, 0⟩])) []]).isSome = false ∧
     ((State.setup { monsters := [darkMagician.toMonster], hand := [doubleCyclone] }
         { spellTraps := [mirrorForce.toSet] }).run
-      [.activate 0 (some (.cards [⟨.mine, false, 0⟩, ⟨.opp, false, 0⟩])) []]).isSome = false := by decide
+      [.activate 0 (some (.cards [⟨.mine, false, 0⟩, ⟨.opp, false, 0⟩])) []]).isSome = false := by decide +kernel
 
 /-! ## 残局 188：超兽的咆哮
 
@@ -7444,7 +7445,7 @@ def puzzle188 (lp : Nat) : State :=
 theorem puzzle188_line :
     (puzzle188 3200).isLethal [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass,
       .activate 0 (some (.cards [⟨.mine, true, 0⟩, ⟨.opp, true, 0⟩])) [], .pass, .pass, .attack 0 none, .pass, .pass,
-      .pass, .pass] = true := by decide
+      .pass, .pass] = true := by decide +kernel
 
 theorem puzzle188_wins : (puzzle188 3200).Wins := by decide +kernel
 
@@ -7459,7 +7460,7 @@ theorem puzzle188_rules :
           hand := [finalBringerOfTheEndTimes, finalBringerOfTheEndTimes] }
         { monsters := [stuffedAnimal.toMonster, millenniumShield.toMonster .defense] }).run
       [.activate 0 (some (.cards [⟨.mine, true, 0⟩, ⟨.opp, true, 0⟩])) [], .pass, .pass,
-       .activate 0 (some (.cards [⟨.mine, true, 0⟩, ⟨.opp, true, 0⟩])) []]).isSome = false := by decide
+       .activate 0 (some (.cards [⟨.mine, true, 0⟩, ⟨.opp, true, 0⟩])) []]).isSome = false := by decide +kernel
 
 /-! ## 残局 189：神鸟攻击
 
@@ -7475,7 +7476,7 @@ def puzzle189 (lp : Nat) : State :=
 /-- 神鸟攻击解放鹰身女郎，破坏千年盾和魔法筒，黑魔术师直接攻击 -/
 theorem puzzle189_line :
     (puzzle189 2500).isLethal [.activateSet 0 (some (.cards [⟨.opp, true, 0⟩, ⟨.opp, false, 0⟩])) [0], .pass, .pass,
-      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide +kernel
 
 theorem puzzle189_wins : (puzzle189 2500).Wins := by decide +kernel
 
@@ -7500,7 +7501,7 @@ theorem puzzle189_rules :
       (fun s => (s.me.monsters.map (·.name), s.opp.monsters.map (·.name), s.opp.spellTraps.length)) =
       some (["青眼白龙", "黑魔术师"], ["食人玩偶"], 1) ∧
     (guardragonField.run [.activateSet 0 (some (.cards [⟨.opp, true, 0⟩, ⟨.opp, false, 0⟩])) [0], .pass, .pass,
-      .activateSet 0 (some (.cards [⟨.opp, true, 0⟩, ⟨.opp, false, 0⟩])) [0]]).isSome = false := by decide
+      .activateSet 0 (some (.cards [⟨.opp, true, 0⟩, ⟨.opp, false, 0⟩])) [0]]).isSome = false := by decide +kernel
 
 /-! ## 残局 190：双龙卷
 
@@ -7516,7 +7517,7 @@ def puzzle190 (lp : Nat) : State :=
 /-- 丢弃火球，双龙卷破坏反射镜力和魔法筒，黑魔术师直接攻击 -/
 theorem puzzle190_line :
     (puzzle190 2500).isLethal [.activate 0 (some (.cards [⟨.opp, false, 0⟩, ⟨.opp, false, 1⟩])) [0], .pass, .pass,
-      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide +kernel
 
 theorem puzzle190_wins : (puzzle190 2500).Wins := by decide +kernel
 
@@ -7533,7 +7534,7 @@ theorem puzzle190_rules :
     ((puzzle190 8000).run [.activate 0 (some (.cards [⟨.opp, false, 0⟩, ⟨.opp, false, 1⟩])) []]).isSome = false ∧
     ((puzzle190 8000).run [.activate 1 none [], .pass, .pass,
       .activate 0 (some (.cards [⟨.opp, false, 0⟩, ⟨.opp, false, 1⟩])) []]).isSome = false := by
-  decide
+  decide +kernel
 
 /-! ## 残局 191：沙尘之大风暴
 
@@ -7550,7 +7551,7 @@ def puzzle191 (lp : Nat) : State :=
 /-- 沙尘之大风暴破坏两张魔法干扰阵，再发动两张火球 -/
 theorem puzzle191_line :
     (puzzle191 1000).isLethal [.activateSet 0 (some (.cards [⟨.opp, false, 0⟩, ⟨.opp, false, 1⟩])) [], .pass, .pass,
-      .activate 0 none [], .pass, .pass, .activate 0 none [], .pass, .pass] = true := by decide
+      .activate 0 none [], .pass, .pass, .activate 0 none [], .pass, .pass] = true := by decide +kernel
 
 theorem puzzle191_wins : (puzzle191 1000).Wins := by decide +kernel
 
@@ -7568,7 +7569,7 @@ theorem puzzle191_rules :
     ((State.setup { monsters := [darkMagician.toMonster], spellTraps := [heavyStormDuster.toSet] }
         { spellTraps := [magicJammer.toSet] }).run
       [.activateSet 0 (some (.cards [⟨.opp, false, 0⟩])) []]).isSome = true := by
-  decide
+  decide +kernel
 
 /-! ## 残局 192：死亡流星
 
@@ -7930,7 +7931,7 @@ theorem puzzle201_moon :
       [.summon 0 [], .pass, .activateSet 0 none, .activate 0 (some (.monster .mine 0)), .pass, .pass]).map
       (fun s => (s.me.monsters.map (fun m => (m.name, m.pos)), s.opp.grave.map (·.name))) =
       some ([("血腥魔兽人", .faceDown)], ["落穴"]) := by
-  decide
+  decide +kernel
 
 /-! ## 残局 202：对手的激流葬和旋风
 
@@ -8167,7 +8168,7 @@ theorem puzzle206_rules :
     ((State.setup { monsters := [vorseRaider.toMonster] } { monsters := [stealthBird.toMonster .faceDown] }).run
       [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass]).map
       (fun s => (s.opp.lp, s.pending.length, s.opp.grave.map (·.name))) = some (8000, 0, ["隐形鸟"]) := by
-  decide
+  decide +kernel
 
 /-! ## 残局 207：圣甲虫群
 
@@ -11864,6 +11865,115 @@ theorem puzzle295_rules :
     ((State.setup { hand := [ookazi], grave := [lunaLightPerfume] } {}).run
       [.activateGrave 0 none [0]]).isSome = false ∧
     ((State.setup { grave := [thePhantomKnightsOfSilentBoots] } {}).run [.activateGrave 0 none]).isSome = false := by
+  decide
+
+/-! ## 残局 296：黑项链
+
+自己场上有黑魔术师（攻 2500），手卡是黑项链（装备魔法：装备怪兽的攻击力上升 500；这张卡从场上送去墓地时，
+给与对方 500 伤害）和旋风。对手场上什么也没有，基本分 3500。
+
+把黑项链装备给黑魔术师，直接攻击：3000；战斗阶段里再用旋风破坏自己的黑项链，它的效果诱发：500。
+先破坏黑项链再攻击的话只有 500 + 2500。 -/
+
+def puzzle296 (lp : Nat) : State :=
+  State.setup { monsters := [darkMagician.toMonster], hand := [blackPendant, mysticalSpaceTyphoon] } { lp }
+
+theorem puzzle296_line :
+    (puzzle296 3500).isLethal [.activate 0 (some (.monster .mine 0)), .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass, .activate 0 (some (.spellTrap .mine 0)), .pass, .pass,
+      .trigger 0 none, .pass, .pass] = true := by
+  decide
+
+theorem puzzle296_wins : (puzzle296 3500).Wins := by decide +kernel
+
+theorem puzzle296_lp3501 : ¬ (puzzle296 3501).Wins := by decide +kernel
+
+/-- 盖放的黑项链被破坏也诱发（不要求表侧表示）；发动被魔法干扰阵无效、破坏的黑项链不当作在场上的卡，
+送去墓地也不诱发（差分测试找到的，ygopro 也是这样）；盖放的大日素材被破坏不诱发（要求表侧表示）；
+盖放的古代的机械战车被破坏诱发 -/
+theorem puzzle296_rules :
+    ((State.setup { hand := [mysticalSpaceTyphoon], spellTraps := [blackPendant.toSet] } {}).run
+      [.activate 0 (some (.spellTrap .mine 0)), .pass, .pass]).map (·.pending.length) = some 1 ∧
+    ((State.setup { monsters := [darkMagician.toMonster], hand := [blackPendant] }
+        { spellTraps := [magicJammer.toSet], hand := [ookazi] }).run
+      [.activate 0 (some (.monster .mine 0)), .activateSet 0 none [0], .pass, .pass]).map
+      (fun s => (s.pending.length, s.me.grave.map (·.name), s.opp.lp)) = some (0, ["黑项链"], 8000) ∧
+    ((State.setup { hand := [mysticalSpaceTyphoon], spellTraps := [vylonMaterial.toSet] } {}).run
+      [.activate 0 (some (.spellTrap .mine 0)), .pass, .pass]).map (·.pending.length) = some 0 ∧
+    ((State.setup { hand := [mysticalSpaceTyphoon], spellTraps := [ancientGearTank.toSet] } {}).run
+      [.activate 0 (some (.spellTrap .mine 0)), .pass, .pass, .trigger 0 none, .pass, .pass]).map (·.opp.lp) =
+      some 7400 := by
+  decide
+
+/-! ## 残局 297：风魔手里剑与古代的机械战车
+
+自己场上有忍者头领 佐助（攻 1800，「忍者」）和古代的机械士兵（攻 1300，「古代的机械」），手卡是风魔手里剑
+（「忍者」怪兽才能装备，攻击力上升 700；从场上送去墓地时给与对方 700 伤害）和古代的机械战车（「古代的机械」怪兽
+才能装备，攻击力上升 600；被破坏送去墓地时给与对方 600 伤害）。对手场上有黑魔术师（攻 2500），基本分 2600。
+
+风魔手里剑装备给佐助（2500），古代的机械战车装备给古代的机械士兵（1900）。佐助攻击黑魔术师，同归于尽，
+装备的怪兽离场，风魔手里剑也送去墓地：700；古代的机械士兵直接攻击：1900。让古代的机械士兵去撞黑魔术师的话，
+古代的机械战车被破坏也有 600，但黑魔术师还在，佐助只能再和它同归于尽：600 + 700。 -/
+
+def puzzle297 (lp : Nat) : State :=
+  State.setup { monsters := [ninjaGrandmasterSasuke.toMonster, ancientGearSoldier.toMonster],
+                hand := [fuhmaShuriken, ancientGearTank] } { lp, monsters := [darkMagician.toMonster] }
+
+theorem puzzle297_line :
+    (puzzle297 2600).isLethal [.activate 0 (some (.monster .mine 0)), .pass, .pass,
+      .activate 0 (some (.monster .mine 1)), .pass, .pass, .toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass,
+      .pass, .pass, .trigger 0 none, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by
+  decide
+
+theorem puzzle297_wins : (puzzle297 2600).Wins := by decide +kernel
+
+theorem puzzle297_lp2601 : ¬ (puzzle297 2601).Wins := by decide +kernel
+
+/-- 风魔手里剑不能装备古代的机械士兵，古代的机械战车不能装备佐助；同归于尽之后风魔手里剑和佐助一起送去墓地，
+它的效果诱发 -/
+theorem puzzle297_rules :
+    ((puzzle297 8000).run [.activate 0 (some (.monster .mine 1))]).isSome = false ∧
+    ((puzzle297 8000).run [.activate 1 (some (.monster .mine 0))]).isSome = false ∧
+    ((puzzle297 8000).run [.activate 0 (some (.monster .mine 0)), .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 (some 0), .pass, .pass, .pass, .pass]).map (fun s => (s.pending.length, s.me.grave.map (·.name))) =
+      some (1, ["忍者头领 佐助", "风魔手里剑"]) := by
+  decide
+
+/-! ## 残局 298：魔术咒文书
+
+自己场上有黑魔术师（攻 2500），基本分 8000，手卡是魔术咒文书（「黑魔术师」「黑魔术少女」才能装备，攻击力上升 700；
+从场上送去墓地时自己回复 1000 基本分）、旋风和古之叶（自己基本分 9000 以上才能发动：支付 2000 基本分，抽 2 张），
+卡组是 2 张昼夜的大火灾（给与对方 800 伤害）。对手场上什么也没有，基本分 4800。
+
+魔术咒文书装备给黑魔术师，直接攻击：3200；然后用旋风破坏魔术咒文书，基本分回复到 9000；主要阶段 2 发动古之叶，
+抽到的 2 张昼夜的大火灾：1600。先破坏魔术咒文书再攻击的话只有 2500 + 1600。 -/
+
+def puzzle298 (lp : Nat) : State :=
+  State.setup { monsters := [darkMagician.toMonster], hand := [magicFormula, mysticalSpaceTyphoon, ancientLeaf],
+                deck := [ookazi, ookazi] } { lp }
+
+theorem puzzle298_line :
+    (puzzle298 4800).isLethal [.activate 0 (some (.monster .mine 0)), .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass, .activate 0 (some (.spellTrap .mine 0)), .pass, .pass,
+      .trigger 0 none, .pass, .pass, .toMain2, .activate 0 none, .pass, .pass, .activate 0 none, .pass, .pass,
+      .activate 0 none, .pass, .pass] = true := by
+  decide
+
+theorem puzzle298_wins : (puzzle298 4800).Wins := by decide +kernel
+
+theorem puzzle298_lp4801 : ¬ (puzzle298 4801).Wins := by decide +kernel
+
+/-- 基本分 8000 的时候古之叶不能发动；破坏魔术咒文书回复到 9000 之后可以；魔术咒文书不能装备古代的机械士兵 -/
+theorem puzzle298_rules :
+    ((puzzle298 8000).run [.activate 2 none]).isSome = false ∧
+    ((puzzle298 8000).run [.activate 0 (some (.monster .mine 0)), .pass, .pass,
+      .activate 0 (some (.spellTrap .mine 0)), .pass, .pass, .trigger 0 none, .pass, .pass]).map
+      (fun s => (s.me.lp, s.me.hand.map (·.name))) = some (9000, ["古之叶"]) ∧
+    ((puzzle298 8000).run [.activate 0 (some (.monster .mine 0)), .pass, .pass,
+      .activate 0 (some (.spellTrap .mine 0)), .pass, .pass, .trigger 0 none, .pass, .pass, .activate 0 none]).isSome =
+      true ∧
+    ((State.setup { monsters := [ancientGearSoldier.toMonster], hand := [magicFormula] } {}).run
+      [.activate 0 (some (.monster .mine 0))]).isSome = false := by
   decide
 
 end YuGiOh.Puzzles

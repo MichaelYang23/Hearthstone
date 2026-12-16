@@ -215,9 +215,10 @@ theorem State.ZonesOk.addSpecial {how : SpHow} {s : State} {side : Side} {m : Mo
     · exact List.mem_append_left _ hm
     · exact hm
 
-theorem State.ZonesOk.dropSpellTraps {s : State} {side : Side} {pred : SetCard → Bool} {b : Bool}
-    (h : s.ZonesOk) : (s.dropSpellTraps side pred b).ZonesOk := by
+theorem State.ZonesOk.dropSpellTraps {s : State} {side : Side} {pred : SetCard → Bool} {b d : Bool}
+    (h : s.ZonesOk) : (s.dropSpellTraps side pred b d).ZonesOk := by
   unfold State.dropSpellTraps
+  refine State.ZonesOk.addPending ?_
   refine h.mono (fun side' => ?_) (fun id ⟨side', m, hm, hid⟩ => ⟨side', m, ?_, hid⟩)
   · cases side <;> cases side' <;> simp [State.modifyPlayer, State.player]
   · cases side <;> cases side' <;> simpa [State.modifyPlayer, State.player] using hm
@@ -275,11 +276,11 @@ theorem State.ZonesOk.detachGone {s t : State} {side : Side} {pred : Monster →
   have hdT : ∀ (u : State) (q : SetCard → Bool) side',
       ((u.detach q).player side').spellTraps = (u.player side').spellTraps.filter (fun c => !q c) := by
     intro u q side'
-    cases side' <;> simp [State.detach, State.dropSpellTraps, State.modifyPlayer, State.player]
+    cases side' <;> simp [State.detach, State.dropSpellTraps, State.addPending, State.modifyPlayer, State.player]
   have hdM : ∀ (u : State) (q : SetCard → Bool) side',
       ((u.detach q).player side').monsters = (u.player side').monsters := by
     intro u q side'
-    cases side' <;> simp [State.detach, State.dropSpellTraps, State.modifyPlayer, State.player]
+    cases side' <;> simp [State.detach, State.dropSpellTraps, State.addPending, State.modifyPlayer, State.player]
   constructor
   · intro side' c hc id hid
     rw [hdT, hT, List.mem_filter] at hc
@@ -355,11 +356,11 @@ theorem State.ZonesOk.eraseDetach {t : State} {side : Side} {m : Monster} (h : t
   have hdT : ∀ (u : State) (q : SetCard → Bool) side',
       ((u.detach q).player side').spellTraps = (u.player side').spellTraps.filter (fun c => !q c) := by
     intro u q side'
-    cases side' <;> simp [State.detach, State.dropSpellTraps, State.modifyPlayer, State.player]
+    cases side' <;> simp [State.detach, State.dropSpellTraps, State.addPending, State.modifyPlayer, State.player]
   have hdM : ∀ (u : State) (q : SetCard → Bool) side',
       ((u.detach q).player side').monsters = (u.player side').monsters := by
     intro u q side'
-    cases side' <;> simp [State.detach, State.dropSpellTraps, State.modifyPlayer, State.player]
+    cases side' <;> simp [State.detach, State.dropSpellTraps, State.addPending, State.modifyPlayer, State.player]
   constructor
   · intro side' c hc id hid
     rw [hdT, hT, List.mem_filter] at hc
@@ -925,7 +926,7 @@ theorem State.ZonesOk.place {t : State} {who : Side} {c : Card} {src a : Option 
   unfold State.place
   dsimp only
   generalize ht : (if c.kind.isField = true then
-    t.dropSpellTraps who (fun x => x.faceUp && x.card.kind.isField) else t) = t'
+    t.dropSpellTraps who (fun x => x.faceUp && x.card.kind.isField) false false else t) = t'
   have h1 : t'.ZonesOk := by
     subst ht
     split
@@ -935,15 +936,15 @@ theorem State.ZonesOk.place {t : State} {who : Side} {c : Card} {src a : Option 
     intro side
     subst ht
     split
-    · cases side <;> cases who <;> simp [State.dropSpellTraps, State.modifyPlayer, State.player]
+    · cases side <;> cases who <;> simp [State.dropSpellTraps, State.addPending, State.modifyPlayer, State.player]
     · rfl
   have hf : c.kind.isField = true → fieldCount (t'.player who).spellTraps = 0 := by
     intro hc
     subst ht
     rw [ite_eq_left hc]
-    have : ((t.dropSpellTraps who fun x => x.faceUp && x.card.kind.isField).player who).spellTraps =
+    have : ((t.dropSpellTraps who (fun x => x.faceUp && x.card.kind.isField) false false).player who).spellTraps =
         (t.player who).spellTraps.filter fun x => !(x.faceUp && x.card.kind.isField) := by
-      cases who <;> simp [State.dropSpellTraps, State.modifyPlayer, State.player]
+      cases who <;> simp [State.dropSpellTraps, State.addPending, State.modifyPlayer, State.player]
     rw [this]
     unfold fieldCount
     rw [List.countP_eq_zero]

@@ -327,12 +327,27 @@ def State.dropMonsters (s : State) (side : Side) (pred : Monster → Bool) (bani
   (s.modifyPlayer side fun p => { p with monsters := p.monsters.filter (fun m => !pred m) }).toGrave
     side (ms.filter pred) banish true
 
-/-- `side` 一方魔法与陷阱区里满足 `pred` 的卡全部离场；不处理连着的怪兽 -/
-def State.dropSpellTraps (s : State) (side : Side) (pred : SetCard → Bool) (banish : Bool := false) :
-    State :=
-  s.modifyPlayer side fun p =>
+/-- `who` 一方控制的魔法陷阱卡 `c` 从场上送去墓地时诱发的效果（`Card.leaveAbility`）：`faceUp` 为真表示送去墓地之前
+是表侧表示（连锁上的卡也是），`destroyed` 为真表示被破坏（被效果破坏，或者装备的怪兽离场、变成里侧表示时被规则破坏）。
+在墓地里发动（`Pend.mon` 是 `none`），由控制它的一方发动；是魔法陷阱卡的效果（`Pend.spellFx`）。
+除外的卡不诱发（调用的地方不调用这个） -/
+def Card.leaveFires (who : Side) (faceUp destroyed : Bool) (c : Card) : List Pend :=
+  match c.leaveAbility with
+  | some f =>
+    if (!f.destroyed || destroyed) && (!f.faceUp || faceUp) then
+      [{ who, name := c.name, effect := f.effect, optional := f.optional, spellFx := true }]
+    else []
+  | none => []
+
+/-- `side` 一方魔法与陷阱区里满足 `pred` 的卡全部离场（`destroyed` 为真时是被破坏的）；不处理连着的怪兽。
+送去墓地的话，「从场上送去墓地时」诱发的效果诱发（`Card.leaveFires`） -/
+def State.dropSpellTraps (s : State) (side : Side) (pred : SetCard → Bool) (banish : Bool := false)
+    (destroyed : Bool := true) : State :=
+  (s.modifyPlayer side fun p =>
     { p with spellTraps := p.spellTraps.filter (fun c => !pred c) }.put banish
-      ((p.spellTraps.filter pred).map SetCard.card)
+      ((p.spellTraps.filter pred).map SetCard.card)).addPending
+    (if banish then [] else ((s.player side).spellTraps.filter pred).flatMap fun c =>
+      c.card.leaveFires side c.faceUp destroyed)
 
 /-- 连着编号在 `ids` 里的怪兽的卡 -/
 def SetCard.attachedTo (ids : List Nat) (c : SetCard) : Bool :=
@@ -1774,11 +1789,13 @@ def State.canChoose (s : State) (who : Side) (e : Effect) : Bool :=
 
 /-! ## 连锁的结算 -/
 
-/-- 一环结算完：发动的卡送去墓地，记在 `leaving` 里（ygopro 里连锁结算完才离场） -/
+/-- 一环结算完：发动的卡送去墓地，记在 `leaving` 里（ygopro 里连锁结算完才离场）；
+「从场上送去墓地时」诱发的效果诱发（连锁上的卡算场上表侧表示的卡，不是被破坏，`Card.leaveFires`） -/
 def State.finishLink (s : State) (l : Link) : State :=
   match l.card with
   | some c =>
-    { s.modifyPlayer l.who (fun p => { p with grave := p.grave ++ [c] }) with leaving := s.leaving ++ [(l.who, c)] }
+    ({ s.modifyPlayer l.who (fun p => { p with grave := p.grave ++ [c] }) with
+      leaving := s.leaving ++ [(l.who, c)] } : State).addPending (c.leaveFires l.who true false)
   | none => s
 
 /-- 不处理效果就离开连锁的一环（决斗已经结束，或者发动被无效：`negated`）：发动的卡送去墓地。
@@ -1788,14 +1805,17 @@ ygopro 里发动被无效的卡也不放到额外卡组，`STATUS_ACTIVATE_DISAB
 发动被无效的话，「这个卡名的卡 1 回合只能发动 1 张」的卡这次发动不算：去掉发动时记下的卡名
 （`Player.lockName` 记的那一个；别的效果禁止发动这个卡名的记录还在），这回合还能再发动同名卡；
 「发动的回合，自己不能……」的誓约也不算：去掉发动时记下的那一个（`Player.swear`；
-怪兽效果的誓约记在这一环上，`Link.oath`） -/
+怪兽效果的誓约记在这一环上，`Link.oath`）。
+「从场上送去墓地时」诱发的效果（`Card.leaveFires`）：发动被无效的卡不当作在场上的卡，不诱发（ygopro 里
+`STATUS_ACTIVATE_DISABLED` 的卡移动时 `previous.location` 是 0，`IsPreviousLocation(LOCATION_ONFIELD)` 不成立：
+魔法干扰阵无效的黑项链不给与伤害）；决斗已经结束、不处理效果的卡照样诱发 -/
 def State.skipLink (s : State) (negated : Bool) (l : Link) : State :=
   match l.card with
   | some c =>
-    { s.modifyPlayer l.who (fun p =>
+    ({ s.modifyPlayer l.who (fun p =>
         { p with grave := p.grave ++ [c], locked := if negated && c.once then p.locked.erase c.name else p.locked,
                  oaths := if negated then p.oaths.erase c.oath else p.oaths }) with
-      leaving := s.leaving ++ [(l.who, c)] }
+      leaving := s.leaving ++ [(l.who, c)] } : State).addPending (if negated then [] else c.leaveFires l.who true false)
   | none => s.modifyPlayer l.who fun p => { p with oaths := if negated then p.oaths.erase l.oath else p.oaths }
 
 /-- 编号为 `id` 的怪兽在场上（哪一方的都可以） -/
@@ -1827,7 +1847,7 @@ def State.attachTo (t s : State) (l : Link) : Option (Option Nat) :=
 /-- 发动的卡表侧表示留在场上，连着怪兽 `a`；编号是 `src`（从手卡发动的卡用新的编号）。
 场地魔法：自己原来的场地魔法送去墓地。 -/
 def State.place (t : State) (who : Side) (c : Card) (src a : Option Nat) : State :=
-  let t := if c.kind.isField then t.dropSpellTraps who fun x => x.faceUp && x.card.kind.isField else t
+  let t := if c.kind.isField then t.dropSpellTraps who (fun x => x.faceUp && x.card.kind.isField) false false else t
   { t.modifyPlayer who (fun p =>
       { p with spellTraps := p.spellTraps ++ [{ id := src.getD t.nextId, card := c, faceUp := true,
                                                 attached := a }] })
@@ -3517,7 +3537,7 @@ def State.pendStep (s : State) (p : Pend) (ps : List Pend) : Action → Option S
         | some r =>
           let link : Link := { who := q.who, card := none, effect := q.effect.toEffect, speed := 1,
                                isTrap := false, ref := r, trig := some q.effect, mon := q.mon,
-                               onSummon := q.onSummon, negated := s.negatedMon q.mon }
+                               onSummon := q.onSummon, negated := s.negatedMon q.mon, spellFx := q.spellFx }
           some ({ s with pending := (p :: ps).eraseIdx k, chain := link :: s.chain,
                          used := if q.once then (q.who, q.name, .trigger) :: s.used else s.used } : State).afterPend
         | none => none

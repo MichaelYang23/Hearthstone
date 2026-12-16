@@ -17,9 +17,10 @@ import YuGiOh.Basic
 * 效果是一个起动效果（`IgnAbility`）的效果怪兽：42 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……；「1 回合 1 次：可以把这张卡变成里侧守备表示」的还可以再有一个反转召唤成功时的诱发效果，两边都算）；
 * 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：8 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
 * 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：95 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
-* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：220 张（通常、速攻、永续、装备、场地、仪式魔法）；
+* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：225 张（通常、速攻、永续、装备、场地、仪式魔法）；
 * 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：122 张（通常、反击、永续陷阱）；
-* 上面的卡里，最后还有一个把墓地的这张卡除外发动的效果（`GraveFx`）的：7 张（银河旋风、马头鬼……）。
+* 上面的卡里，最后还有一个把墓地的这张卡除外发动的效果（`GraveFx`）的：7 张（银河旋风、马头鬼……）；
+* 上面的魔法陷阱卡里，最后还有一个这张卡离场时诱发的效果（`LeaveFx`）的：5 张（黑项链、风魔手里剑……）。
 
 手坑、诱发效果、起动效果、诱发即时效果、魔法和陷阱要求英文效果文本**整段**符合一个模板（比如「Draw 2 cards.」）。
 每张卡的标识符由英文名转成驼峰式，`name` 字段是中文名。完整的统计见 `data/yugioh/COVERAGE.md`。
@@ -7277,6 +7278,14 @@ If your "Amazoness" monster attacks a monster with higher ATK, the attacking mon
 def amazonessFightingSpirit : Card :=
   { name := "亚马逊的斗志", kind := .spell .continuous .nothing (auras := [.clash { f := { series := some "Amazoness", side := some .mine }, role := some true, weaker := true, atkUp := 1000 }]), series := ["Amazoness"] }
 
+/-- 古代的机械战车（Ancient Gear Tank）· 装备魔法 · 密码 37457534
+
+名字带有「古代的机械」的怪兽才能装备。装备怪兽的攻击力上升600。这张卡被破坏送去墓地时，给与对方基本分600分伤害。
+
+Equip only to an "Ancient Gear" monster. It gains 600 ATK. When this card is destroyed and sent to the Graveyard: Inflict 600 damage to your opponent. -/
+def ancientGearTank : Card :=
+  { name := "古代的机械战车", kind := .spell .equip (.attach { series := some "Ancient Gear" }) (auras := [.stats {} 600 0 0 0]), series := ["Ancient Gear"], leaveFx := some { effect := .damage 600 0, destroyed := true } }
+
 /-- 古代的整备场（Ancient Gear Workshop）· 通常魔法 · 密码 59811955
 
 ①：以自己墓地1只「古代的机械」怪兽为对象才能发动。那只怪兽加入手卡。
@@ -7358,6 +7367,15 @@ def blackLusterRitual : Card :=
 This card is used to Ritual Summon "Magician of Black Chaos". You must also Tribute monsters from your hand or field whose total Levels equal 8 or more. -/
 def blackMagicRitual : Card :=
   { name := "混沌-黑魔术的仪式", kind := .spell .ritual (.ritual { name := some "黑混沌之魔术师" } false), series := ["Chaos"] }
+
+/-- 黑项链（Black Pendant）· 装备魔法 · 密码 65169794
+
+①：装备怪兽的攻击力上升500。
+②：这张卡从场上送去墓地的场合发动。给与对方500伤害。
+
+The equipped monster gains 500 ATK. When this card is sent from the field to the Graveyard: Inflict 500 damage to your opponent. -/
+def blackPendant : Card :=
+  { name := "黑项链", kind := .spell .equip (.attach {}) (auras := [.stats {} 500 0 0 0]), leaveFx := some { effect := .damage 500 0 } }
 
 /-- 『攻击』封禁（Block Attack）· 通常魔法 · 密码 25880422
 
@@ -7874,6 +7892,14 @@ Add 1 Level 6 or lower Dinosaur monster from your Deck to your hand. -/
 def fossilDig : Card :=
   { name := "化石调查", kind := .spell .normal (.search { races := [.dinosaur], maxLevel := 6 } false false), series := ["Fossil"] }
 
+/-- 风魔手里剑（Fuhma Shuriken）· 装备魔法 · 密码 9373534
+
+名称中含有「忍者」字样的怪兽才能装备这张卡。装备这张卡的怪兽攻击力上升700点。这张卡从场上送去墓地时，给与对方基本分700分的伤害。
+
+Equip only to a "Ninja" monster. It gains 700 ATK. When this card is sent from the field to the Graveyard: Inflict 700 damage to your opponent. -/
+def fuhmaShuriken : Card :=
+  { name := "风魔手里剑", kind := .spell .equip (.attach { series := some "Ninja" }) (auras := [.stats {} 700 0 0 0]), leaveFx := some { effect := .damage 700 0 } }
+
 /-- 重炼装融合（Fullmetalfoes Fusion）· 速攻魔法 · 密码 39564736
 
 ①：从自己的手卡·场上把「炼装」融合怪兽卡决定的融合素材怪兽送去墓地，把那1只融合怪兽从额外卡组融合召唤。
@@ -8175,6 +8201,14 @@ def machineConversionFactory : Card :=
 The equipped monster gains 500 ATK/DEF for each Spell/Trap you control. -/
 def magePower : Card :=
   { name := "魔导师之力", kind := .spell .equip (.attach {}) (auras := [.per { f := { sort := .any }, n := 500, mySpellTraps := true, dfn := true, faceDown := true }]), series := ["Prophecy"] }
+
+/-- 魔术咒文书（Magic Formula）· 装备魔法 · 密码 67227834
+
+「黑魔术师」「黑魔术少女」才能装备。装备怪兽的攻击力上升700。这张卡从场上送去墓地时，自己回复1000基本分。
+
+Equip only to "Dark Magician" or "Dark Magician Girl". It gains 700 ATK. If this card is sent from the field to the GY: Gain 1000 LP. -/
+def magicFormula : Card :=
+  { name := "魔术咒文书", kind := .spell .equip (.attach { names := ["黑魔术师", "黑魔术少女"] }) (auras := [.stats {} 700 0 0 0]), leaveFx := some { effect := .gainLP 1000 } }
 
 /-- 魔法石采掘（Magical Stone Excavation）· 通常魔法 · 密码 98494543
 
@@ -8993,6 +9027,14 @@ def vileGerms : Card :=
 Equip only to a Zombie monster. It gains 300 ATK/DEF. -/
 def violetCrystal : Card :=
   { name := "紫水晶", kind := .spell .equip (.attach { races := [.zombie] }) (auras := [.stats {} 300 0 300 0]), series := ["Type Booster"] }
+
+/-- 大日素材（Vylon Material）· 装备魔法 · 密码 74657662
+
+名字带有「大日」的怪兽才能装备。装备怪兽的攻击力上升600。场上表侧表示存在的这张卡被送去墓地的场合，可以从卡组把1张名字带有「大日」的魔法卡加入手卡。
+
+Equip only to a "Vylon" monster. It gains 600 ATK. If this face-up card is sent from the field to the Graveyard: You can add 1 "Vylon" Spell Card from your Deck to your hand. -/
+def vylonMaterial : Card :=
+  { name := "大日素材", kind := .spell .equip (.attach { series := some "Vylon" }) (auras := [.stats {} 600 0 0 0]), series := ["Vylon"], leaveFx := some { effect := .search { series := some "Vylon", sort := .spell none } false, optional := true, faceUp := true } }
 
 /-- 狮子的仪式（War-Lion Ritual）· 仪式魔法 · 密码 54539105
 
@@ -11289,6 +11331,7 @@ def spells : List Card := [
   acidicDownpour,
   advanceDraw,
   amazonessFightingSpirit,
+  ancientGearTank,
   ancientGearWorkshop,
   ancientLeaf,
   ancientRules,
@@ -11299,6 +11342,7 @@ def spells : List Card := [
   beastlyMirrorRitual,
   blackLusterRitual,
   blackMagicRitual,
+  blackPendant,
   blockAttack,
   blueMedicine,
   bonfire,
@@ -11362,6 +11406,7 @@ def spells : List Card := [
   forest,
   fortressWhalesOath,
   fossilDig,
+  fuhmaShuriken,
   fullmetalfoesFusion,
   gagagaAcademyEmergencyNetwork,
   gagagabolt,
@@ -11398,6 +11443,7 @@ def spells : List Card := [
   lunaLightPerfume,
   machineConversionFactory,
   magePower,
+  magicFormula,
   magicalStoneExcavation,
   magnetCircleLV2,
   majespecterCyclone,
@@ -11497,6 +11543,7 @@ def spells : List Card := [
   vengefulBogSpirit,
   vileGerms,
   violetCrystal,
+  vylonMaterial,
   warLionRitual,
   warriorElimination,
   wasteland,

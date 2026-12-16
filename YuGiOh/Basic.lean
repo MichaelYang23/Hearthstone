@@ -77,7 +77,10 @@
   组成速度 1 的连锁，然后双方才能用速度 2 以上的卡连锁。
   连锁结算途中、伤害计算时诱发的效果等结算完、伤害计算之后再处理（被攻击翻开的反转效果也在伤害计算之后发动）。
   离场时诱发的效果在墓地里发动，由卡的持有者发动。「这回合不能发动同名卡」（三眼怪检索的卡）和
-  「1 回合只能使用 1 次」都有记录；
+  「1 回合只能使用 1 次」都有记录。
+  魔法陷阱卡也可以有从场上送去墓地时诱发的效果（`LeaveFx`，`Card.leaveFx`）：黑项链、风魔手里剑、魔术咒文书、
+  古代的机械战车（被破坏时）、大日素材（表侧表示时），和怪兽的诱发效果一样排队、发动；
+  连锁上的卡也算在场上（结算完送去墓地、发动被无效破坏时也诱发）；
 * **起动效果**（`IgnAbility`）：回合玩家在自己的主要阶段、开放状态（没有连锁、没有要处理的诱发效果）下，
   发动自己场上表侧表示的怪兽的起动效果，咒文速度 1，是连锁 1。代价（解放怪兽、解放这张卡、取除超量素材、丢弃手卡）在发动时支付，
   对象在支付代价之后选（流氓佣兵部队不能以解放的自己为对象）。「1 回合 1 次」记在这只怪兽上：
@@ -210,7 +213,8 @@
 * 发动的魔法陷阱卡离开手卡或魔法与陷阱区，放在连锁上，结算之后送去墓地（留在场上的卡结算之后再表侧表示
   放回场上，编号不变）；所以还在连锁上的卡不能被当作对象，比如不能对着发动中的永续陷阱连锁旋风。
   ygopro 里送去墓地的卡要等整个连锁结算完才离场，数场上的卡时还要数它们（`State.leaving`）；
-  数墓地的卡时它们已经在墓地了。
+  数墓地的卡时它们已经在墓地了。它们「从场上送去墓地时」诱发的效果（`Card.leaveFx`）也在结算完送去墓地时就诱发了，
+  和连锁结算中诱发的别的效果一起在连锁结算完之后发动（ygopro 里是连锁结算完送去墓地时诱发的）。
 * 连着怪兽的卡：怪兽离场、变成里侧表示（装备卡），连着它的卡都送去墓地；活死人的呼声、六芒星之咒缚只在怪兽被破坏时
   才一起破坏，怪兽被除外、回到手卡、被解放、作为素材离场的话不连着怪兽留在场上（`State.release`）。
   活死人的呼声、过早的埋葬以任何方式离场，它们特殊召唤的怪兽都被破坏（真实游戏里过早的埋葬只在被破坏时才这样）。
@@ -1495,6 +1499,25 @@ structure GraveFx where
   myTurn : Bool := false
   deriving Repr, DecidableEq
 
+/-- 魔法陷阱卡从场上送去墓地时诱发的效果（`Card.leaveFx`；除外不算，见 `Card.leaveFires`）。
+在墓地里由送去墓地时控制它的一方发动，和怪兽的诱发效果一样排队（`State.pending`）；是魔法陷阱卡的效果
+（`Pend.spellFx`、`Link.spellFx`），不是怪兽的效果，也不是卡的发动。只收录「……时：」的必发效果和
+「……场合：可以……」的选发效果（都不会错过时点）。
+连锁上的卡也算场上的卡（ygopro 里发动的魔法陷阱卡在魔法与陷阱区）：结算完送去墓地（装备魔法结算时对象不在了，
+`State.finishLink`）也诱发；发动被无效的卡不当作在场上的卡，被破坏也不诱发（`State.skipLink`；ygopro 里
+`STATUS_ACTIVATE_DISABLED` 的卡移动时 `previous.location` 是 0）。
+`destroyed`：只有被破坏时（ygopro 的 `IsReason(REASON_DESTROY)`；装备的怪兽离场、变成里侧表示时装备卡被规则破坏
+也算，结算完送去墓地、场地魔法被新的场地魔法替换不算）。古代的机械战车。
+`faceUp`：只有表侧表示的这张卡（ygopro 的 `IsPreviousPosition(POS_FACEUP)`：盖放着被破坏的不算）。大日素材。
+都没有的：黑项链（给与 500 伤害）、风魔手里剑、魔术咒文书（ygopro 的 `IsPreviousLocation(LOCATION_ONFIELD)`） -/
+structure LeaveFx where
+  effect : TrigEffect
+  /-- 「可以」发动（选发效果） -/
+  optional : Bool := false
+  destroyed : Bool := false
+  faceUp : Bool := false
+  deriving Repr, DecidableEq
+
 /-- 怪兽卡的数值和能力 -/
 structure MonsterSpec where
   /-- 等级 -/
@@ -1758,6 +1781,8 @@ structure Card where
   「这张卡送去墓地的回合」以外（`GraveFx.notFresh`）。这回合送去墓地的卡都是新的卡（离场的怪兽变成的卡、
   发动的卡、丢弃的卡都没有这个记号） -/
   old : Bool := false
+  /-- 魔法陷阱卡从场上送去墓地时诱发的效果（`LeaveFx`；见 `Card.leaveAbility`）。黑项链、风魔手里剑、魔术咒文书 -/
+  leaveFx : Option LeaveFx := none
   deriving Repr, DecidableEq
 
 /-- 这回合的一次特殊召唤：特殊召唤时的样子（`Monster.toCard`）和召唤的方法 -/
@@ -1954,6 +1979,8 @@ structure Pend where
   onSummon : Bool := false
   /-- 发动条件（`TrigAbility.cond`） -/
   cond : TrigCond := .free
+  /-- 魔法陷阱卡从场上送去墓地时诱发的效果（`Card.leaveFx`）：不是怪兽的效果（`Link.spellFx`） -/
+  spellFx : Bool := false
   deriving Repr, DecidableEq
 
 /-- 召唤之际（`Event.summoning`）是哪一种召唤：通常召唤（上级召唤），反转召唤，规则上的特殊召唤
@@ -2074,8 +2101,9 @@ structure Link where
   /-- 发动时那只怪兽（`mon`）的效果已经无效（`Monster.negate`）：这一环不处理效果，那只怪兽之后离场了也一样
   （ygopro 的 `add_chain` 在支付代价之前给这一环 `EFFECT_DISABLE_CHAIN`，离场时不重置） -/
   negated : Bool := false
-  /-- 魔法陷阱卡在墓地发动的效果（`GraveFx`）：`card` 是 `none`（卡已经除外了），但不是怪兽的效果
-  （`NegAlt.monster`、`Trigger.monsterEffect`、`Trigger.chaining` 不算它）；也不是卡的发动 -/
+  /-- 魔法陷阱卡在墓地发动的效果（`GraveFx`）、从场上送去墓地时诱发的效果（`LeaveFx`）：`card` 是 `none`
+  （卡已经除外了，或者在墓地里），但不是怪兽的效果（`NegAlt.monster`、`Trigger.monsterEffect`、`Trigger.chaining`
+  不算它）；也不是卡的发动 -/
   spellFx : Bool := false
   deriving Repr, DecidableEq
 
@@ -2328,6 +2356,19 @@ def Card.graveAbility (c : Card) : Option GraveFx :=
   match c.kind with
   | .monster spec => spec.graveFx
   | _ => c.graveFx
+
+/-- 魔法陷阱卡从场上送去墓地时诱发的效果（`Card.leaveFx`）：只收录「安全」的效果（`TrigEffect.safe`），
+而且这张卡发动时的效果（`CardKind.effect?` 和「选择 1 个发动」的 `Card.alt`）也都是「安全」的（`Effect.safe`）。
+诱发的效果的 4 是这张卡在场上（表侧表示时，`Player.weight`）、在连锁上（`Link.weight`）时留着的：
+发动结算时会让局面「变大」的卡（`Effect.growth` 是 26）的话，发动的 -30 放不下这一环的 27、窗口的 2 再加上这 4
+（见 `TurnBound.lean`）。怪兽卡没有 -/
+def Card.leaveAbility (c : Card) : Option LeaveFx :=
+  match c.kind with
+  | .monster _ => none
+  | .spell _ e _ _ | .trap _ _ e _ _ =>
+    match c.leaveFx with
+    | some f => if f.effect.safe && e.safe && c.alt.all Effect.safe then some f else none
+    | none => none
 
 /-- 一名玩家的卡里有墓地的效果的张数（手卡、卡组、墓地、额外卡组、场上的卡和超量素材） -/
 def Player.graveCards (p : Player) : Nat :=
