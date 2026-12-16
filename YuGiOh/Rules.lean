@@ -511,6 +511,7 @@ def MonsterFilter.matches (f : MonsterFilter) (who side : Side) (m : Monster) : 
   (f.faceDown || m.faceUp) && (f.races.isEmpty || f.races.contains m.spec.race) &&
     (f.attrs.isEmpty || f.attrs.contains m.spec.attr) && decide (f.minLevel ≤ m.spec.level) &&
     decide (m.spec.level ≤ f.maxLevel) && (!m.faceUp || !f.notAttrs.contains m.spec.attr) &&
+    !f.notRaces.contains m.spec.race && (f.names.isEmpty || f.names.contains m.name) &&
     (match f.series with
      | some x => m.series.contains x
      | none => true) &&
@@ -615,7 +616,7 @@ def Aura.mods (a : Aura) (c : SetCard) (who side : Side) (m : Monster) : Mods :=
       | none => f.matches who side m
     if hit then ⟨au, ad, du, dd, pi⟩ else {}
   | .bind ad => if c.attached == some m.id then { atkDown := ad } else {}
-  | .noAttack _ | .negateTraps => {}
+  | .noAttack _ | .negateTraps | .direct | .battleProof | .per _ => {}
 
 /-- `who` 一方场上的卡 `c` 对 `side` 一方的怪兽 `m` 的修正（只作用于表侧表示的怪兽） -/
 def SetCard.mods (c : SetCard) (who side : Side) (m : Monster) : Mods :=
@@ -738,34 +739,60 @@ def State.battleMod (s : State) (side : Side) (m : Monster) : Mods :=
         acc.add { atkUp := x.atkUp, atkDown := x.atkDown, defUp := x.defUp }
       else acc) {}
 
+/-- `who` 一方的装备卡的持续效果 `a` 里「每有 1 张……，攻击力上升」（`Aura.per`）的修正：按 `who` 看来的张数
+（`State.perCount`）。ygopro 的团结之力、魔导师之力也是数这张卡的控制者（`e:GetHandler():GetControler()`）场上的卡 -/
+def Aura.perMods (s : State) (who : Side) (m : Monster) : Aura → Mods
+  | .per p =>
+    let k := p.n * s.perCount who m p
+    let d := if p.dfn then k else 0
+    if p.down then { atkDown := k, defDown := d } else { atkUp := k, defUp := d }
+  | _ => {}
+
+/-- 装备卡的「每有 1 张……，攻击力上升」（`Aura.perMods`）对怪兽 `m` 的修正：双方的魔法与陷阱区里装备着 `m` 的
+表侧表示的卡（`m` 也要表侧表示；效果被无效的陷阱卡的不算，`State.auraOff`） -/
+def State.auraPer (s : State) (m : Monster) : Mods :=
+  let f := fun (who : Side) =>
+    (s.player who).spellTraps.foldl (fun (acc : Mods) c =>
+      if c.faceUp && m.faceUp && c.attached == some m.id && !s.auraOff c then
+        c.card.kind.auras.foldl (fun (acc : Mods) a => acc.add (a.perMods s who m)) acc
+      else acc) {}
+  Mods.add (f .mine) (f .opp)
+
 /-- 现在的攻击力：原本攻击力，加上直到回合结束的上升（突进），按张数上升的数值（破坏之剑士），
-魔法陷阱卡和怪兽的持续效果的上升，「只在伤害步骤内」的上升（冲刺战士），减去持续效果的下降、「只在伤害步骤内」的下降、
-直到回合结束的下降（弱体化之假面）和按张数下降的数值（秒杀之暗杀者；最低为 0：ygopro 也是全部加起来之后才取 0） -/
+魔法陷阱卡和怪兽的持续效果的上升，「只在伤害步骤内」的上升（冲刺战士），装备卡按张数的上升（团结之力，`State.auraPer`），
+减去持续效果的下降、「只在伤害步骤内」的下降、直到回合结束的下降（弱体化之假面）和按张数下降的数值
+（秒杀之暗杀者；最低为 0：ygopro 也是全部加起来之后才取 0） -/
 def State.atkOf (s : State) (side : Side) (m : Monster) : Nat :=
   let d := s.mods side m
   let e := s.boost side m
   let g := s.battleMod side m
-  m.spec.atk + m.atkBonus + s.atkPerBonus side m + d.atkUp + e.atkUp + g.atkUp -
-    (d.atkDown + e.atkDown + g.atkDown + m.atkLoss + s.atkPerLoss side m)
+  let q := s.auraPer m
+  m.spec.atk + m.atkBonus + s.atkPerBonus side m + d.atkUp + e.atkUp + g.atkUp + q.atkUp -
+    (d.atkDown + e.atkDown + g.atkDown + m.atkLoss + s.atkPerLoss side m + q.atkDown)
 
 /-- 现在的守备力（和攻击力一样算） -/
 def State.defOf (s : State) (side : Side) (m : Monster) : Nat :=
   let d := s.mods side m
   let g := s.battleMod side m
-  m.spec.dfn + m.defBonus + s.defPerBonus side m + d.defUp + g.defUp - (d.defDown + m.defLoss + s.defPerLoss side m)
+  let q := s.auraPer m
+  m.spec.dfn + m.defBonus + s.defPerBonus side m + d.defUp + g.defUp + q.defUp -
+    (d.defDown + m.defLoss + s.defPerLoss side m + q.defDown)
 
 /-- 有贯穿吗（自己的能力，或者装备卡给的） -/
 def State.piercingOf (s : State) (side : Side) (m : Monster) : Bool :=
   m.spec.piercing || (s.mods side m).piercing
 
 /-- `side` 一方的怪兽 `m` 被魔法与陷阱区的卡的持续效果禁止宣言攻击吗（超重力网、和平使者、六芒星之咒缚、
-怨灵的湿地带……） -/
+怨灵的湿地带……；装备卡的「不能攻击」只看装备的是不是 `m`：麻痹药） -/
 def State.auraBlocked (s : State) (side : Side) (m : Monster) : Bool :=
   [Side.mine, .opp].any fun who => (s.player who).spellTraps.any fun c =>
     c.faceUp && !s.auraOff c && c.card.kind.auras.any fun
-      | .noAttack f => f.matches who side m && decide (f.minAtk ≤ s.atkOf side m) && (!f.fresh || m.fresh)
+      | .noAttack f =>
+        match c.attached with
+        | some id => id == m.id
+        | none => f.matches who side m && decide (f.minAtk ≤ s.atkOf side m) && (!f.fresh || m.fresh)
       | .bind _ => c.attached == some m.id
-      | .stats .. | .negateTraps => false
+      | .stats .. | .negateTraps | .direct | .battleProof | .per _ => false
 
 /-- `side` 一方的怪兽 `m` 被场上表侧表示的怪兽的「……的怪兽不能攻击」（`MonsterSpec.lockAttack`）禁止宣言攻击吗
 （巨角猛犸） -/
@@ -1754,10 +1781,17 @@ def State.directCond (s : State) (a : Monster) : DirectCond → Bool
   | .noHand => s.me.hand.isEmpty
   | .ownSet => s.me.spellTraps.any fun c => !c.faceUp && !c.card.kind.isField
 
+/-- 自己的怪兽 `a` 装备着「可以直接攻击」的卡吗（`Aura.direct`）：自己的魔法与陷阱区的表侧表示的卡装备着它。
+ygopro 的流星弓-烈焰、光学迷彩铠甲的条件是装备的怪兽的控制者是这张卡的控制者（对方的装备卡不算） -/
+def State.auraDirect (s : State) (a : Monster) : Bool :=
+  s.me.spellTraps.any fun c =>
+    c.faceUp && c.attached == some a.id && !s.auraOff c && c.card.kind.auras.contains .direct
+
 /-- 自己的怪兽 `a` 能直接攻击吗：对方场上没有怪兽；或者 `a` 可以直接攻击（`MonsterSpec.directAttack`）；
+或者装备着「可以直接攻击」的卡（`State.auraDirect`；效果被无效的怪兽也可以：这是装备卡的效果）；
 或者 `a` 的「……的场合，这张卡可以直接攻击」的条件现在满足（`MonsterSpec.directIf`） -/
 def State.canDirect (s : State) (a : Monster) : Bool :=
-  s.opp.monsters.isEmpty || a.spec.directAttack || a.spec.directIf.any (s.directCond a)
+  s.opp.monsters.isEmpty || a.spec.directAttack || s.auraDirect a || a.spec.directIf.any (s.directCond a)
 
 /-- 攻击还能继续吗：攻击的怪兽还在、还是攻击表示，攻击对象还在；直接攻击的话，还能直接攻击（`State.canDirect`：
 对方场上还是没有怪兽，或者这只怪兽能直接攻击，或者直接攻击的条件还满足） -/
@@ -1796,9 +1830,16 @@ def State.hurtBy (s : State) (side : Side) (b : Attack) (n id : Nat) (direct : B
 def Monster.shieldsFor (c : Monster) (who side : Side) (m : Monster) : Bool :=
   c.faceUp && c.spec.shields.any fun sh => sh.f.matches who side m && !(sh.other && c.id == m.id)
 
-/-- 双方场上的怪兽的持续效果让 `side` 一方的怪兽 `m` 不会被战斗破坏吗（亚马逊女王、武神器-足） -/
+/-- 怪兽 `m` 装备着「不会被战斗破坏」的卡吗（`Aura.battleProof`：双方的魔法与陷阱区的表侧表示的卡。雾化） -/
+def State.auraShield (s : State) (m : Monster) : Bool :=
+  [Side.mine, .opp].any fun who => (s.player who).spellTraps.any fun c =>
+    c.faceUp && c.attached == some m.id && !s.auraOff c && c.card.kind.auras.contains .battleProof
+
+/-- 双方场上的怪兽的持续效果（亚马逊女王、武神器-足）或者装备卡（雾化，`State.auraShield`）
+让 `side` 一方的怪兽 `m` 不会被战斗破坏吗 -/
 def State.shielded (s : State) (side : Side) (m : Monster) : Bool :=
-  [Side.mine, .opp].any fun who => (s.player who).monsters.any fun c => c.shieldsFor who side m
+  [Side.mine, .opp].any (fun who => (s.player who).monsters.any fun c => c.shieldsFor who side m) ||
+    s.auraShield m
 
 /-- 怪兽自己的「不会被战斗破坏」（`BattleProof`）的条件现在满足吗（次数另外看）：这张卡表侧表示，
 战斗的对方怪兽的攻击力 `foe` 至少是 `minAtk`，表示形式对，`noHand` 的话自己没有手卡 -/

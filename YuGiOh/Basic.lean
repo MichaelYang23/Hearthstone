@@ -334,6 +334,10 @@ structure MonsterFilter where
   /-- 只限这回合召唤、盖放、反转召唤、特殊召唤的怪兽（`Monster.fresh`）；只用在「不能宣言攻击」里。
   怨灵的湿地带、巨角猛犸 -/
   fresh : Bool := false
+  /-- 不是这些种族（麻痹药的「机械族以外的怪兽」） -/
+  notRaces : List Race := []
+  /-- 只限这些卡名的怪兽（电子护盾的「鹰身女郎」「鹰身女妖三姐妹」） -/
+  names : List String := []
   deriving Repr, DecidableEq
 
 /-- 表示形式 -/
@@ -1526,12 +1530,19 @@ inductive Aura where
   /-- 攻击力上升 `atkUp`、下降 `atkDown`，守备力上升 `defUp`、下降 `defDown`；`piercing` 为真时得到贯穿。
   草原、海、传说之剑、混沌护盾 -/
   | stats (f : MonsterFilter) (atkUp atkDown defUp defDown : Nat) (piercing : Bool := false)
-  /-- 不能宣言攻击。超重力网、除虫网、和平使者 -/
+  /-- 不能宣言攻击。超重力网、除虫网、和平使者。装备卡（`SetCard.attached`）只对装备的怪兽：麻痹药、诅咒之面具 -/
   | noAttack (f : MonsterFilter)
   /-- 不能攻击，也不能改变表示形式；攻击力下降 `atkDown`。六芒星之咒缚、暗之咒缚 -/
   | bind (atkDown : Nat)
   /-- 「场上的其他的陷阱卡的效果无效化」（`State.trapsOff`）。王宫的通告 -/
   | negateTraps
+  /-- 装备的怪兽可以直接攻击（`State.auraDirect`；装备的怪兽在这张卡的控制者场上时）。流星弓-烈焰、光学迷彩铠甲 -/
+  | direct
+  /-- 装备的怪兽不会被战斗破坏（`State.shielded`）。雾化 -/
+  | battleProof
+  /-- 装备的怪兽的攻击力（`p.dfn` 为真时守备力也）上升（`p.down` 为真时下降）：这张卡的控制者看来的张数 × `p.n`
+  （`State.auraPer`）。团结之力（自己场上的表侧表示怪兽，800）、魔导师之力（自己场上的魔法·陷阱卡，500） -/
+  | per (p : StatPer)
   deriving Repr, DecidableEq
 
 /-- 卡的种类 -/

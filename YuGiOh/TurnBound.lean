@@ -4699,4 +4699,39 @@ theorem State.no_win_split {s : State} (as : List Action) (hw : s.wins = false) 
     exact State.no_win_after hn s' (by simp [State.run, hs]) hw'
   | opp hp _ _ _ => rw [hm] at hp; contradiction
 
+
+/-- 和 `no_win_split` 一样按下一步分开，不过检查的是从 `s` 按 `pre` 打到的局面，单独检查的那几步也可以用别的办法证明，
+比如再按下一步分开（一支特别大的时候）。`hs` 由 `decide +kernel` 算：打到的局面还没赢、回合玩家先动，
+剩下的那些步之后都赢不了 -/
+theorem State.no_win_split_at {s : State} (pre as : List Action)
+    (hs : (s.run pre).all (fun t => !t.wins && t.actor == .mine &&
+      (t.candidates.filter (· ∉ as)).all (fun a => !t.hasWinAfter [a])) = true)
+    (h : ∀ a ∈ as, ∀ t, s.run (pre ++ [a]) = some t → ¬ t.Wins) : ∀ t, s.run pre = some t → ¬ t.Wins := by
+  intro t ht hW
+  rw [ht] at hs
+  simp only [Option.all_some, Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at hs
+  obtain ⟨⟨hw, hm⟩, hrest⟩ := hs
+  cases hW with
+  | win h' => rw [hw] at h'; contradiction
+  | @mine _ t' a _ hs' hw' =>
+    by_cases ha : a ∈ as
+    · exact h a ha t' (by rw [State.run_append, ht]; simp [State.run, hs']) hw'
+    · have := List.all_eq_true.mp hrest a (List.mem_filter.mpr ⟨State.mem_candidates hs', by simpa using ha⟩)
+      exact State.no_win_after (by simpa using this) t' (by simp [State.run, hs']) hw'
+  | opp hp _ _ _ => rw [hm] at hp; contradiction
+
+/-- 对手先动的局面（比如召唤之后对手的响应窗口）：对手按 `a` 打下去之后回合玩家赢不了，这个局面回合玩家就赢不了 -/
+theorem State.no_win_opp_at {s : State} (pre : List Action) (a : Action)
+    (hs : (s.run pre).all (fun t => !t.wins && t.actor == .opp && (t.step a).isSome) = true)
+    (h : ∀ t, s.run (pre ++ [a]) = some t → ¬ t.Wins) : ∀ t, s.run pre = some t → ¬ t.Wins := by
+  intro t ht hW
+  rw [ht] at hs
+  simp only [Option.all_some, Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at hs
+  obtain ⟨⟨hw, hm⟩, hsome⟩ := hs
+  obtain ⟨t', ht'⟩ := Option.isSome_iff_exists.mp hsome
+  cases hW with
+  | win h' => rw [hw] at h'; contradiction
+  | mine hp _ _ => rw [hm] at hp; contradiction
+  | opp _ _ _ hall => exact h t' (by rw [State.run_append, ht]; simp [State.run, ht']) (hall a t' ht')
+
 end YuGiOh

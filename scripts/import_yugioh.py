@@ -2430,6 +2430,20 @@ def equip(who: str | None, au=0, ad=0, du=0, dd=0, pierce: bool = False) -> dict
     return {"effect": f".attach {lean_filter(who)}", "auras": [stats(au, ad, du, dd, pierce=pierce)]}
 
 
+def equip_auras(f: str, *auras: str) -> dict:
+    """An Equip Spell for a monster that matches the `MonsterFilter` `f`, with the `Aura`s `auras`."""
+    return {"effect": f".attach {f}", "auras": list(auras)}
+
+
+def names_filter(quoted: str) -> str:
+    """A `MonsterFilter` for the monster names in quotes in `quoted` ("Harpie Lady" or "Harpie Lady Sisters"), by
+    their names in the model (`ZH_BY_EN`); a name that is not a monster in the data raises `Unsupported`."""
+    names = re.findall(r'"([^"]+)"', quoted)
+    if any(SORT_BY_EN.get(n) != "Monster" for n in names):
+        raise Unsupported(quoted)
+    return "{ names := [" + ", ".join(json.dumps(ZH_BY_EN[n], ensure_ascii=False) for n in names) + "] }"
+
+
 def field(*mods: tuple) -> dict:
     return {"effect": ".nothing", "auras": [stats(*m[1:], f=lean_filter(m[0])) for m in mods]}
 
@@ -2452,6 +2466,37 @@ EQUIP_TEMPLATES = [
     (r"Activate this card by paying (\d+) LP, then target 1 monster in your GY; Special Summon it in "
      r"Attack Position and equip it with this card\. When this card is destroyed, destroy the equipped "
      r"monster\.", lambda m: {"effect": ".reborn true", "cost": f".payLP {m[1]}", "auras": []}),
+    # Cyber Shield: `EFFECT_EQUIP_LIMIT` is `c:IsCode(76812113,12206212)` (`MonsterFilter.names`).
+    (r'Equip only to ("[^"]+"(?: or "[^"]+")?)\. It gains (\d+) ATK\.',
+     lambda m: equip_auras(names_filter(m[1]), stats(int(m[2])))),
+    # Reaper Scythe - Dreadscythe: `Duel.GetMatchingGroupCount(Card.IsType,0,LOCATION_GRAVE,LOCATION_GRAVE,nil,
+    # TYPE_MONSTER)` (`Aura.per`, `State.auraPer`).
+    (r'Equip only to ("[^"]+")\. It gains (\d+) ATK for each monster in the GYs\.',
+     lambda m: equip_auras(names_filter(m[1]),
+                           f".per {{ f := {{}}, n := {m[2]}, myGrave := true, oppGrave := true }}")),
+    # Paralyzing Potion, Mask of the Accursed: `EFFECT_CANNOT_ATTACK` of `EFFECT_TYPE_EQUIP`, only for the equipped
+    # monster (`Aura.noAttack` of a card that is `attached`); the equip limit `not c:IsRace(RACE_MACHINE)` is
+    # `MonsterFilter.notRaces`. The Standby Phase clause has no effect within the modelled turn.
+    (rf"A non ({RACE_RE})(?:-Type)? monster equipped with this card cannot attack\.",
+     lambda m: equip_auras(f"{{ notRaces := [.{RACE_LEAN[m[1]]}] }}", ".noAttack {}")),
+    (r"The equipped monster cannot attack\. Once per turn, during your Standby Phase: Inflict \d+ damage to the "
+     r"controller of the equipped monster\.", lambda m: equip_auras("{}", ".noAttack {}")),
+    # Shooting Star Bow - Ceal, Opti-Camouflage Armor: `EFFECT_DIRECT_ATTACK` of `EFFECT_TYPE_EQUIP` while the
+    # equipped monster's controller is this card's (`Aura.direct`, `State.auraDirect`).
+    (r"The equipped monster loses (\d+) ATK, but it can attack your opponent directly\.",
+     lambda m: equip_auras("{}", stats(ad=int(m[1])), ".direct")),
+    (r"You can only equip this card to a Level (\d+) monster\. A monster equipped with this card can attack your "
+     r"opponent's Life Points directly\.",
+     lambda m: equip_auras(lean_filter(minLevel=m[1], maxLevel=m[1]), ".direct")),
+    # Mist Body: `EFFECT_INDESTRUCTABLE_BATTLE` of `EFFECT_TYPE_EQUIP` (`Aura.battleProof`, `State.auraShield`).
+    (r"The equipped monster cannot be destroyed by battle\.", lambda m: equip_auras("{}", ".battleProof")),
+    # United We Stand (`Card.IsFaceup` in this card's controller's Monster Zone), Mage Power (`TYPE_SPELL+TYPE_TRAP` in
+    # `LOCATION_ONFIELD`: Set cards too, and the Pendulum Zones, whose cards are Spells there): `Aura.per`.
+    (r"The equipped monster gains (\d+) ATK/DEF for each face-up monster you control\.",
+     lambda m: equip_auras("{}", f".per {{ f := {{}}, n := {m[1]}, myField := true, dfn := true }}")),
+    (r"The equipped monster gains (\d+) ATK/DEF for each Spell/Trap you control\.",
+     lambda m: equip_auras("{}", f".per {{ f := {{ sort := .any }}, n := {m[1]}, mySpellTraps := true, dfn := true, "
+                                 "faceDown := true }")),
 ]
 FIELD_TEMPLATES = [
     (rf"All ({RACES_RE}|{ATTR_RE}) monsters on the field gain (\d+) ATK/DEF(?:, also all ({RACES_RE}) "
@@ -3712,6 +3757,8 @@ def classify_spell(c: dict) -> dict | None:
         return None
     text, oath = oath_of(c.get("text", {}).get("en", ""))
     text, once = once_per_turn(c, text)
+    # Violet Crystal: "(This card is not treated as a "Crystal" card.)" only says what it is not.
+    text = re.sub(r'^\(This card is not treated as an? "[^"]+" card\.\)\s+', "", text)
     text, cond = cond_of(text) if c["property"] in ("Normal", "Quick-Play") else (text, "")
     if cond == "noHand":
         return None

@@ -17,7 +17,7 @@ import YuGiOh.Basic
 * 效果是一个起动效果（`IgnAbility`）的效果怪兽：41 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……；「1 回合 1 次：可以把这张卡变成里侧守备表示」的还可以再有一个反转召唤成功时的诱发效果，两边都算）；
 * 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：8 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
 * 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：95 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
-* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：196 张（通常、速攻、永续、装备、场地、仪式魔法）；
+* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：206 张（通常、速攻、永续、装备、场地、仪式魔法）；
 * 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：87 张（通常、反击、永续陷阱）。
 
 手坑、诱发效果、起动效果、诱发即时效果、魔法和陷阱要求英文效果文本**整段**符合一个模板（比如「Draw 2 cards.」）。
@@ -7470,6 +7470,15 @@ This card is used to Ritual Summon "The Masked Beast". You must also Tribute mon
 def curseOfTheMaskedBeast : Card :=
   { name := "假面魔兽的仪式", kind := .spell .ritual (.ritual { name := some "假面魔兽 鬼面修道士" } false), series := ["Mask"] }
 
+/-- 电子紧身衣（Cyber Shield）· 装备魔法 · 密码 63224564
+
+「鹰身女郎」或「鹰身女郎三姐妹」才能装备。
+①：装备怪兽的攻击力上升500。
+
+Equip only to "Harpie Lady" or "Harpie Lady Sisters". It gains 500 ATK. -/
+def cyberShield : Card :=
+  { name := "电子紧身衣", kind := .spell .equip (.attach { names := ["鹰身女郎", "鹰身女郎三姐妹"] }) (auras := [.stats {} 500 0 0 0]), series := ["Cyber"] }
+
 /-- 电脑网交叉清除（Cynet Crosswipe）· 速攻魔法 · 密码 77449773
 
 ①：把自己场上1只电子界族怪兽解放，以场上1张卡为对象才能发动。那张卡破坏。
@@ -8047,6 +8056,14 @@ Equip only to a Machine monster. It gains 300 ATK/DEF. -/
 def machineConversionFactory : Card :=
   { name := "机械改造工厂", kind := .spell .equip (.attach { races := [.machine] }) (auras := [.stats {} 300 0 300 0]), series := ["Type Booster"] }
 
+/-- 魔导师之力（Mage Power）· 装备魔法 · 密码 83746708
+
+①：装备怪兽的攻击力·守备力上升自己场上的魔法·陷阱卡数量×500。
+
+The equipped monster gains 500 ATK/DEF for each Spell/Trap you control. -/
+def magePower : Card :=
+  { name := "魔导师之力", kind := .spell .equip (.attach {}) (auras := [.per { f := { sort := .any }, n := 500, mySpellTraps := true, dfn := true, faceDown := true }]), series := ["Prophecy"] }
+
 /-- 魔法石采掘（Magical Stone Excavation）· 通常魔法 · 密码 98494543
 
 ①：丢弃2张手卡，以自己墓地1张魔法卡为对象才能发动。那张卡加入手卡。
@@ -8070,6 +8087,14 @@ def magnetCircleLV2 : Card :=
 Tribute 1 WIND Spellcaster monster, then target 1 monster your opponent controls; destroy it. -/
 def majespecterCyclone : Card :=
   { name := "威风妖怪旋风", kind := .spell .quick (.destroyMonster { side := some .opp, faceDown := true }) (cost := .tribute 1 { attrs := [.wind], races := [.spellcaster], faceDown := true }), series := ["Majespecter"] }
+
+/-- 咒魂之假面（Mask of the Accursed）· 装备魔法 · 密码 56948373
+
+这张卡装备的怪兽不能攻击。装备怪兽的控制者在自己的每次的准备阶段受到500分的伤害。
+
+The equipped monster cannot attack. Once per turn, during your Standby Phase: Inflict 500 damage to the controller of the equipped monster. -/
+def maskOfTheAccursed : Card :=
+  { name := "咒魂之假面", kind := .spell .equip (.attach {}) (auras := [.noAttack {}]), series := ["Mask"] }
 
 /-- 冰结界的纹章（Medallion of the Ice Barrier）· 通常魔法 · 密码 84206435
 
@@ -8103,6 +8128,14 @@ def messengerOfPeace : Card :=
 If your opponent's Life Points are higher than 3000: Inflict 1000 damage to your opponent. -/
 def meteorOfDestruction : Card :=
   { name := "死亡流星", kind := .spell .normal (.damage 1000 0), ifLP := some (.oppAtLeast 3001) }
+
+/-- 雾状躯体（Mist Body）· 装备魔法 · 密码 47529357
+
+装备怪兽不会被战斗破坏。
+
+The equipped monster cannot be destroyed by battle. -/
+def mistBody : Card :=
+  { name := "雾状躯体", kind := .spell .equip (.attach {}) (auras := [.battleProof]) }
 
 /-- 燃烧熔岩（Molten Destruction）· 场地魔法 · 密码 19384334
 
@@ -8192,6 +8225,22 @@ def oneTimePasscode : Card :=
 Inflict 800 damage to your opponent. -/
 def ookazi : Card :=
   { name := "昼夜的大火灾", kind := .spell .normal (.damage 800 0) }
+
+/-- 光学迷彩铠甲（Opti-Camouflage Armor）· 装备魔法 · 密码 44762290
+
+只能给1星的怪兽装备。装备这张卡的怪兽可以对对方进行直接攻击。
+
+You can only equip this card to a Level 1 monster. A monster equipped with this card can attack your opponent's Life Points directly. -/
+def optiCamouflageArmor : Card :=
+  { name := "光学迷彩铠甲", kind := .spell .equip (.attach { minLevel := 1, maxLevel := 1 }) (auras := [.direct]) }
+
+/-- 麻药（Paralyzing Potion）· 装备魔法 · 密码 50152549
+
+机械族以外的怪兽装备可能。装备怪兽不能攻击宣言。
+
+A non Machine-Type monster equipped with this card cannot attack. -/
+def paralyzingPotion : Card :=
+  { name := "麻药", kind := .spell .equip (.attach { notRaces := [.machine] }) (auras := [.noAttack {}]) }
 
 /-- 光子引导（Photon Lead）· 速攻魔法 · 密码 35848254
 
@@ -8294,6 +8343,15 @@ def rainbowBridge : Card :=
 Equip only to a Dinosaur monster. It gains 300 ATK/DEF. -/
 def raiseBodyHeat : Card :=
   { name := "体温上升", kind := .spell .equip (.attach { races := [.dinosaur] }) (auras := [.stats {} 300 0 300 0]), series := ["Type Booster"] }
+
+/-- 死神的大镰-断魂（Reaper Scythe - Dreadscythe）· 装备魔法 · 密码 81954378
+
+「守护者·戴思塞斯」才能装备。
+①：装备怪兽的攻击力上升双方墓地的怪兽数量×500。
+
+Equip only to "Guardian Dreadscythe". It gains 500 ATK for each monster in the GYs. -/
+def reaperScytheDreadscythe : Card :=
+  { name := "死神的大镰-断魂", kind := .spell .equip (.attach { names := ["守护者·戴思塞斯"] }) (auras := [.per { f := {}, n := 500, myGrave := true, oppGrave := true }]) }
 
 /-- 红色药剂（Red Medicine）· 通常魔法 · 密码 38199696
 
@@ -8432,6 +8490,14 @@ def shiensSmokeSignal : Card :=
 Equip only to a LIGHT monster. It gains 700 ATK. -/
 def shinePalace : Card :=
   { name := "光之城", kind := .spell .equip (.attach { attrs := [.light] }) (auras := [.stats {} 700 0 0 0]) }
+
+/-- 流星之弓-烨焰（Shooting Star Bow - Ceal）· 装备魔法 · 密码 95638658
+
+装备这张卡的怪兽攻击力下降1000点。装备这张卡的怪兽可以对对方进行直接攻击。
+
+The equipped monster loses 1000 ATK, but it can attack your opponent directly. -/
+def shootingStarBowCeal : Card :=
+  { name := "流星之弓-烨焰", kind := .spell .equip (.attach {}) (auras := [.stats {} 0 1000 0 0, .direct]) }
 
 /-- 银之弓矢（Silver Bow and Arrow）· 装备魔法 · 密码 1557499
 
@@ -8726,6 +8792,14 @@ If you control no monsters: Special Summon 1 Level 4 or lower Normal Monster fro
 def unexpectedDai : Card :=
   { name := "粗人预料", kind := .spell .normal (.summonCard .deck { maxLevel := 4, normal := true } none), ifNoMonsters := true }
 
+/-- 团结之力（United We Stand）· 装备魔法 · 密码 56747793
+
+①：装备怪兽的攻击力·守备力上升自己场上的表侧表示怪兽数量×800。
+
+The equipped monster gains 800 ATK/DEF for each face-up monster you control. -/
+def unitedWeStand : Card :=
+  { name := "团结之力", kind := .spell .equip (.attach {}) (auras := [.per { f := {}, n := 800, myField := true, dfn := true }]) }
+
 /-- 成金哥布林（Upstart Goblin）· 通常魔法 · 密码 70368879
 
 ①：自己抽1张。那之后，对方回复1000基本分。
@@ -8749,6 +8823,15 @@ def vengefulBogSpirit : Card :=
 A Plant-Type monster equipped with this card increases its ATK and DEF by 300 points. -/
 def vileGerms : Card :=
   { name := "魔菌", kind := .spell .equip (.attach { races := [.plant] }) (auras := [.stats {} 300 0 300 0]), series := ["Type Booster"] }
+
+/-- 紫水晶（Violet Crystal）· 装备魔法 · 密码 15052462
+
+不死族才能装备。1只装备怪兽的攻击力和守备力上升300。
+
+(This card is not treated as a "Crystal" card.)
+Equip only to a Zombie monster. It gains 300 ATK/DEF. -/
+def violetCrystal : Card :=
+  { name := "紫水晶", kind := .spell .equip (.attach { races := [.zombie] }) (auras := [.stats {} 300 0 300 0]), series := ["Type Booster"] }
 
 /-- 狮子的仪式（War-Lion Ritual）· 仪式魔法 · 密码 54539105
 
@@ -10779,6 +10862,7 @@ def spells : List Card := [
   cosmicCyclone,
   creepingDarkness,
   curseOfTheMaskedBeast,
+  cyberShield,
   cynetCrosswipe,
   cynetMining,
   darkBurningAttack,
@@ -10849,13 +10933,16 @@ def spells : List Card := [
   lightningVortex,
   luminousSpark,
   machineConversionFactory,
+  magePower,
   magicalStoneExcavation,
   magnetCircleLV2,
   majespecterCyclone,
+  maskOfTheAccursed,
   medallionOfTheIceBarrier,
   melffyTag,
   messengerOfPeace,
   meteorOfDestruction,
+  mistBody,
   moltenDestruction,
   monsterReborn,
   monsterReincarnation,
@@ -10867,6 +10954,8 @@ def spells : List Card := [
   oOversoul,
   oneTimePasscode,
   ookazi,
+  optiCamouflageArmor,
+  paralyzingPotion,
   photonLead,
   poisonOfTheOldMan,
   polymerization,
@@ -10879,6 +10968,7 @@ def spells : List Card := [
   raimei,
   rainbowBridge,
   raiseBodyHeat,
+  reaperScytheDreadscythe,
   redMedicine,
   reinforcementOfTheArmy,
   resonatorCall,
@@ -10895,6 +10985,7 @@ def spells : List Card := [
   seedOfDeception,
   shiensSmokeSignal,
   shinePalace,
+  shootingStarBowCeal,
   silverBowAndArrow,
   silversCry,
   smashingGround,
@@ -10931,9 +11022,11 @@ def spells : List Card := [
   umiiruka,
   unacceptableResult,
   unexpectedDai,
+  unitedWeStand,
   upstartGoblin,
   vengefulBogSpirit,
   vileGerms,
+  violetCrystal,
   warLionRitual,
   warriorElimination,
   wasteland,

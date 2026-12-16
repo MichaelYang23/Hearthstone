@@ -5979,6 +5979,46 @@ theorem State.mods_updateMonster (s : State) (side : Side) (id : Nat) (f : Monst
     (who : Side) (m : Monster) : (s.updateMonster side id f).mods who m = s.mods who m :=
   State.mods_congr (fun w => by cases side <;> cases w <;> rfl) (State.jinzoOn_updateMonster s side id f hn) who m
 
+/-- 加上空的修正不变 -/
+theorem Mods.add_empty (a : Mods) : a.add {} = a := by
+  cases a
+  simp [Mods.add]
+
+/-- 每一步都不改变的折叠，结果就是初值 -/
+theorem List.foldl_stable {α β : Type} (g : β → α → β) (b : β) (l : List α) (h : ∀ a ∈ l, g b a = b) :
+    l.foldl g b = b := by
+  induction l with
+  | nil => rfl
+  | cons a l ih =>
+    rw [List.foldl_cons, h a (List.mem_cons_self ..)]
+    exact ih fun x hx => h x (List.mem_cons_of_mem _ hx)
+
+/-- 双方的魔法与陷阱区都没有「每有 1 张……，装备的怪兽的攻击力上升」的装备卡（`Aura.per`：团结之力、魔导师之力） -/
+def State.noPer (s : State) : Prop :=
+  ∀ w, ∀ c ∈ (s.player w).spellTraps, ∀ a ∈ c.card.kind.auras, ∀ p, a ≠ .per p
+
+theorem State.noPer_congr {s t : State} (h1 : ∀ w, (t.player w).spellTraps = (s.player w).spellTraps)
+    (h : s.noPer) : t.noPer := fun w c hc => h w c (h1 w ▸ hc)
+
+/-- 没有 `Aura.per` 的话，装备卡按张数的修正（`State.auraPer`）是 0 -/
+theorem State.auraPer_nil (s : State) (m : Monster) (hq : s.noPer) : s.auraPer m = {} := by
+  have hw : ∀ w, (s.player w).spellTraps.foldl (fun (acc : Mods) c =>
+      if c.faceUp && m.faceUp && c.attached == some m.id && !s.auraOff c then
+        c.card.kind.auras.foldl (fun (acc : Mods) a => acc.add (a.perMods s w m)) acc
+      else acc) {} = {} := by
+    intro w
+    apply List.foldl_stable
+    intro c hc
+    split
+    · apply List.foldl_stable
+      intro a ha
+      have : a.perMods s w m = {} := by
+        cases a <;> first | rfl | exact absurd rfl (hq w c hc _ ha _)
+      rw [this, Mods.add_empty]
+    · rfl
+  simp only [State.auraPer, hw]
+  rfl
+
 /-- 里侧表示的怪兽的持续效果（加特姆士、超级流星）不适用 -/
 theorem Monster.boostMods_faceDown (c : Monster) (who side : Side) (m : Monster) (h : c.faceUp = false) :
     c.boostMods who side m = {} := by
@@ -6048,16 +6088,17 @@ theorem State.defPerLoss_none (s : State) (side : Side) (m : Monster) (hm : m.sp
 theorem State.atkOf_atkPer (s : State) (side : Side) (m : Monster) {p : StatPer}
     (h : m.spec.atkPer = some p) (hf : m.faceUp = true) (hd : p.down = false) :
     s.atkOf side m = m.spec.atk + m.atkBonus + p.n * s.perCount side m p + (s.mods side m).atkUp +
-      (s.boost side m).atkUp + (s.battleMod side m).atkUp -
-        ((s.mods side m).atkDown + (s.boost side m).atkDown + (s.battleMod side m).atkDown + m.atkLoss) := by
+      (s.boost side m).atkUp + (s.battleMod side m).atkUp + (s.auraPer m).atkUp -
+        ((s.mods side m).atkDown + (s.boost side m).atkDown + (s.battleMod side m).atkDown + m.atkLoss +
+          (s.auraPer m).atkDown) := by
   simp [State.atkOf, State.atkPerBonus, State.atkPerLoss, h, hf, hd]
 
 /-- **秒杀之暗杀者**：按张数下降的（`StatPer.down`）从攻击力里减去「张数 × `n`」，不加 -/
 theorem State.atkOf_atkPer_down (s : State) (side : Side) (m : Monster) {p : StatPer}
     (h : m.spec.atkPer = some p) (hf : m.faceUp = true) (hd : p.down = true) :
     s.atkOf side m = m.spec.atk + m.atkBonus + (s.mods side m).atkUp + (s.boost side m).atkUp +
-      (s.battleMod side m).atkUp - ((s.mods side m).atkDown + (s.boost side m).atkDown +
-        (s.battleMod side m).atkDown + m.atkLoss + p.n * s.perCount side m p) := by
+      (s.battleMod side m).atkUp + (s.auraPer m).atkUp - ((s.mods side m).atkDown + (s.boost side m).atkDown +
+        (s.battleMod side m).atkDown + m.atkLoss + p.n * s.perCount side m p + (s.auraPer m).atkDown) := by
   simp [State.atkOf, State.atkPerBonus, State.atkPerLoss, h, hf, hd]
 
 /-- **破坏之剑士**：数对方场上表侧表示的和对方墓地里的满足条件的卡 -/
@@ -6140,21 +6181,24 @@ theorem State.battleMod_nil (s : State) (side : Side) (m : Monster) (h : m.spec.
   split <;> simp [h]
 
 /-- 改变一只怪兽：攻击力不变（破坏之剑士这样按场上的怪兽上升攻击力的怪兽，冲刺战士这样「只在伤害步骤内」变化的怪兽，
-和改变的是加特姆士、超级流星这样给别的怪兽加减攻击力的怪兽的情况除外） -/
+和改变的是加特姆士、超级流星这样给别的怪兽加减攻击力的怪兽的情况除外；场上有团结之力这样按张数上升的装备卡也除外） -/
 theorem State.atkOf_updateMonster (s : State) (side : Side) (id : Nat) (f : Monster → Monster)
     (who : Side) (m : Monster) (hm : m.spec.atkPer = none) (hi : m.spec.inBattle = [])
     (hb : ∀ c ∈ (s.player side).monsters, c.id = id → c.spec.boosts = [] ∧ (f c).spec.boosts = [])
-    (hn : ∀ c ∈ (s.player side).monsters, c.id = id → c.spec.noTraps = false ∧ (f c).spec.noTraps = false) :
-    (s.updateMonster side id f).atkOf who m = s.atkOf who m := by
+    (hn : ∀ c ∈ (s.player side).monsters, c.id = id → c.spec.noTraps = false ∧ (f c).spec.noTraps = false)
+    (hq : s.noPer) : (s.updateMonster side id f).atkOf who m = s.atkOf who m := by
+  have hq' : (s.updateMonster side id f).noPer := State.noPer_congr (fun w => by cases side <;> cases w <;> rfl) hq
   simp only [State.atkOf, State.mods_updateMonster _ _ _ _ hn, State.boost_updateMonster_nil _ _ _ _ _ _ hb,
-    State.atkPerBonus_none _ _ _ hm, State.atkPerLoss_none _ _ _ hm, State.battleMod_nil _ _ _ hi]
+    State.atkPerBonus_none _ _ _ hm, State.atkPerLoss_none _ _ _ hm, State.battleMod_nil _ _ _ hi,
+    State.auraPer_nil _ _ hq, State.auraPer_nil _ _ hq']
 
 theorem State.defOf_updateMonster (s : State) (side : Side) (id : Nat) (f : Monster → Monster)
     (who : Side) (m : Monster) (hm : m.spec.atkPer = none) (hi : m.spec.inBattle = [])
-    (hn : ∀ c ∈ (s.player side).monsters, c.id = id → c.spec.noTraps = false ∧ (f c).spec.noTraps = false) :
-    (s.updateMonster side id f).defOf who m = s.defOf who m := by
+    (hn : ∀ c ∈ (s.player side).monsters, c.id = id → c.spec.noTraps = false ∧ (f c).spec.noTraps = false)
+    (hq : s.noPer) : (s.updateMonster side id f).defOf who m = s.defOf who m := by
+  have hq' : (s.updateMonster side id f).noPer := State.noPer_congr (fun w => by cases side <;> cases w <;> rfl) hq
   simp only [State.defOf, State.mods_updateMonster _ _ _ _ hn, State.defPerBonus_none _ _ _ hm,
-    State.defPerLoss_none _ _ _ hm, State.battleMod_nil _ _ _ hi]
+    State.defPerLoss_none _ _ _ hm, State.battleMod_nil _ _ _ hi, State.auraPer_nil _ _ hq, State.auraPer_nil _ _ hq']
 
 theorem State.piercingOf_updateMonster (s : State) (side : Side) (id : Nat) (f : Monster → Monster)
     (who : Side) (m : Monster)
@@ -6188,6 +6232,14 @@ theorem State.flipTo_opp (s : State) (side : Side) (id : Nat) (pos : Position) :
       t.me.lp = s.me.lp ∧ t.me.noBattleDamage = s.me.noBattleDamage) s side id pos
     ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ h (fun _ => h)
 
+/-- 翻开怪兽不改变魔法与陷阱区：没有 `Aura.per` 的话翻开之后也没有 -/
+theorem State.noPer_flipTo (s : State) (side : Side) (id : Nat) (pos : Position) (hq : s.noPer) :
+    (s.flipTo side id pos).noPer := by
+  have h : (s.updateMonster side id fun m => { m with pos }).noPer :=
+    State.noPer_congr (fun w => by cases side <;> cases w <;> rfl) hq
+  exact State.flipTo_induct State.noPer s side id pos hq h
+    (fun _ => State.noPer_congr (fun w => by cases w <;> rfl) h)
+
 /-- 翻开的不是人造人-念力震慑者的话，魔法陷阱卡的持续效果的修正不变 -/
 theorem State.mods_flipTo (s : State) (side : Side) (id : Nat) (pos : Position) (who : Side) (m : Monster)
     (hn : ∀ c ∈ (s.player side).monsters, c.id = id → c.spec.noTraps = false) :
@@ -6208,27 +6260,29 @@ theorem State.boost_flipTo (s : State) (side : Side) (id : Nat) (pos : Position)
 
 /-- 翻开怪兽：攻击力不变（破坏之剑士这样按场上的怪兽上升攻击力的怪兽除外：翻开的是龙族怪兽的话，它的攻击力上升；
 翻开的是超级流星的话，光属性的怪兽的攻击力上升；翻开的是人造人-念力震慑者的话，陷阱卡给的修正没有了；
-月之女战士这样和光属性的怪兽战斗时上升的怪兽也除外） -/
+月之女战士这样和光属性的怪兽战斗时上升的怪兽也除外；场上有团结之力这样按张数上升的装备卡也除外） -/
 theorem State.atkOf_flipTo (s : State) (side : Side) (id : Nat) (pos : Position) (who : Side) (m : Monster)
     (hm : m.spec.atkPer = none) (hi : m.spec.inBattle = [])
-    (hb : ∀ c ∈ (s.player side).monsters, c.id = id → c.spec.boosts = [] ∧ c.spec.noTraps = false) :
-    (s.flipTo side id pos).atkOf who m = s.atkOf who m := by
+    (hb : ∀ c ∈ (s.player side).monsters, c.id = id → c.spec.boosts = [] ∧ c.spec.noTraps = false)
+    (hq : s.noPer) : (s.flipTo side id pos).atkOf who m = s.atkOf who m := by
   simp only [State.atkOf, State.mods_flipTo _ _ _ _ _ _ fun c hc hid => (hb c hc hid).2,
     State.boost_flipTo _ _ _ _ _ _ fun c hc hid => (hb c hc hid).1, State.atkPerBonus_none _ _ _ hm,
-    State.atkPerLoss_none _ _ _ hm, State.battleMod_nil _ _ _ hi]
+    State.atkPerLoss_none _ _ _ hm, State.battleMod_nil _ _ _ hi, State.auraPer_nil _ _ hq,
+    State.auraPer_nil _ _ (State.noPer_flipTo s side id pos hq)]
 
 theorem State.defOf_flipTo (s : State) (side : Side) (id : Nat) (pos : Position) (who : Side) (m : Monster)
     (hm : m.spec.atkPer = none) (hi : m.spec.inBattle = [])
-    (hn : ∀ c ∈ (s.player side).monsters, c.id = id → c.spec.noTraps = false) :
-    (s.flipTo side id pos).defOf who m = s.defOf who m := by
+    (hn : ∀ c ∈ (s.player side).monsters, c.id = id → c.spec.noTraps = false)
+    (hq : s.noPer) : (s.flipTo side id pos).defOf who m = s.defOf who m := by
   simp only [State.defOf, State.mods_flipTo _ _ _ _ _ _ hn, State.defPerBonus_none _ _ _ hm,
-    State.defPerLoss_none _ _ _ hm, State.battleMod_nil _ _ _ hi]
+    State.defPerLoss_none _ _ _ hm, State.battleMod_nil _ _ _ hi, State.auraPer_nil _ _ hq,
+    State.auraPer_nil _ _ (State.noPer_flipTo s side id pos hq)]
 
 theorem State.battleAtk_flipTo (s : State) (side : Side) (id : Nat) (pos : Position) (b : Attack) (a : Monster)
     (ha : a.spec.atkPer = none) (hi : a.spec.inBattle = [])
-    (hb : ∀ c ∈ (s.player side).monsters, c.id = id → c.spec.boosts = [] ∧ c.spec.noTraps = false) :
-    (s.flipTo side id pos).battleAtk b a = s.battleAtk b a := by
-  simp only [State.battleAtk, State.atkOf_flipTo _ _ _ _ _ _ ha hi hb]
+    (hb : ∀ c ∈ (s.player side).monsters, c.id = id → c.spec.boosts = [] ∧ c.spec.noTraps = false)
+    (hq : s.noPer) : (s.flipTo side id pos).battleAtk b a = s.battleAtk b a := by
+  simp only [State.battleAtk, State.atkOf_flipTo _ _ _ _ _ _ ha hi hb hq]
 
 theorem State.piercingOf_flipTo (s : State) (side : Side) (id : Nat) (pos : Position) (who : Side)
     (m : Monster) (hn : ∀ c ∈ (s.player side).monsters, c.id = id → c.spec.noTraps = false) :
@@ -6413,13 +6467,15 @@ theorem State.fight_piercing (s : State) (b : Attack) (a d : Monster) (hpos : d.
     (hb : b.noDamage = false) (hn : s.opp.noBattleDamage = false) (ha : a.spec.atkPer = none)
     (hd' : d.spec.atkPer = none)
     (hc : ∀ c ∈ s.opp.monsters, c.id = d.id → c.spec.boosts = [] ∧ c.spec.noTraps = false)
-    (hdn : d.spec.noBattleDamage = false) (hai : a.spec.inBattle = []) (hdi : d.spec.inBattle = []) :
+    (hdn : d.spec.noBattleDamage = false) (hai : a.spec.inBattle = []) (hdi : d.spec.inBattle = [])
+    (hq : s.noPer) :
     (s.fight b a d).opp.lp = s.opp.lp - (s.battleAtk b a - s.defOf .opp { d with pos := .defense }) := by
   cases hd : d.pos with
   | attack => exact absurd hd hpos
   | _ =>
-    simp [State.fight, hd, hlt, hp, State.battleAtk_flipTo s .opp d.id .defense b a ha hai hc,
-      State.defOf_flipTo s .opp d.id .defense .opp { d with pos := .defense } hd' hdi fun c h1 h2 => (hc c h1 h2).2,
+    simp [State.fight, hd, hlt, hp, State.battleAtk_flipTo s .opp d.id .defense b a ha hai hc hq,
+      State.defOf_flipTo s .opp d.id .defense .opp { d with pos := .defense } hd' hdi (fun c h1 h2 => (hc c h1 h2).2)
+        hq,
       State.piercingOf_flipTo s .opp d.id _ _ _ fun c h1 h2 => (hc c h1 h2).2, State.hurtBy_opp_lp',
       State.hurt_opp_lp, State.battleDestroy_opp, State.flipTo_opp, Monster.battleDamage, hb, hn, hdn]
 
@@ -6429,14 +6485,15 @@ theorem State.fight_rebound (s : State) (b : Attack) (a d : Monster) (hpos : d.p
     (ha : a.spec.atkPer = none) (hd' : d.spec.atkPer = none)
     (hc : ∀ c ∈ s.opp.monsters, c.id = d.id → c.spec.boosts = [] ∧ c.spec.noTraps = false)
     (han : a.spec.noBattleDamage = false)
-    (hai : a.spec.inBattle = []) (hdi : d.spec.inBattle = []) :
+    (hai : a.spec.inBattle = []) (hdi : d.spec.inBattle = []) (hq : s.noPer) :
     (s.fight b a d).me.lp = s.me.lp - (s.defOf .opp { d with pos := .defense } - s.battleAtk b a) := by
   have hnot : ¬ s.defOf .opp { d with pos := .defense } < s.battleAtk b a := by omega
   cases hd : d.pos with
   | attack => exact absurd hd hpos
   | _ =>
-    simp [State.fight, hd, hlt, hnot, State.battleAtk_flipTo s .opp d.id .defense b a ha hai hc,
-      State.defOf_flipTo s .opp d.id .defense .opp { d with pos := .defense } hd' hdi fun c h1 h2 => (hc c h1 h2).2,
+    simp [State.fight, hd, hlt, hnot, State.battleAtk_flipTo s .opp d.id .defense b a ha hai hc hq,
+      State.defOf_flipTo s .opp d.id .defense .opp { d with pos := .defense } hd' hdi (fun c h1 h2 => (hc c h1 h2).2)
+        hq,
       State.hurtBy_me_lp', State.hurt_mine_lp, State.flipTo_opp, Monster.battleDamage, hn, han]
 
 /-- **栗子球、和睦的使者（不受伤害）**：这次战斗不受伤害，或者对方这回合不受战斗伤害的话，
@@ -11048,19 +11105,26 @@ theorem State.canDirect_of_cond (s : State) (a : Monster) (c : DirectCond) (hc :
     (h : s.directCond a c = true) : s.canDirect a = true := by
   simp [State.canDirect, hc, h]
 
-/-- 对方场上有怪兽、`a` 又没有「这张卡可以直接攻击」的话，能不能直接攻击只看条件 -/
-theorem State.canDirect_eq_cond (s : State) (a : Monster) (hne : s.opp.monsters ≠ [])
-    (hd : a.spec.directAttack = false) : s.canDirect a = a.spec.directIf.any (s.directCond a) := by
-  cases h : s.opp.monsters with
-  | nil => exact absurd h hne
-  | cons _ _ => simp [State.canDirect, h, hd]
+/-- 装备卡的「可以直接攻击」只看装备的是哪只怪兽（编号），怪兽的效果被无效也不变 -/
+theorem State.auraDirect_negate (s : State) (a : Monster) : s.auraDirect a.negate = s.auraDirect a := rfl
 
-/-- **效果无效的怪兽**：对方场上有怪兽的话不能直接攻击（`Monster.negate` 去掉了 `directAttack` 和 `directIf`） -/
-theorem State.canDirect_negate (s : State) (a : Monster) (hne : s.opp.monsters ≠ []) :
-    s.canDirect a.negate = false := by
+/-- 对方场上有怪兽、`a` 又没有「这张卡可以直接攻击」、也没有装备着可以直接攻击的卡的话，能不能直接攻击只看条件 -/
+theorem State.canDirect_eq_cond (s : State) (a : Monster) (hne : s.opp.monsters ≠ [])
+    (hd : a.spec.directAttack = false) (hq : s.auraDirect a = false) :
+    s.canDirect a = a.spec.directIf.any (s.directCond a) := by
   cases h : s.opp.monsters with
   | nil => exact absurd h hne
-  | cons _ _ => simp [State.canDirect, h, Monster.negate, MonsterSpec.strip]
+  | cons _ _ => simp [State.canDirect, h, hd, hq]
+
+/-- **效果无效的怪兽**：对方场上有怪兽的话不能直接攻击（`Monster.negate` 去掉了 `directAttack` 和 `directIf`；
+装备着可以直接攻击的卡的话还能，见 `State.canDirect_negate_aura`） -/
+theorem State.canDirect_negate (s : State) (a : Monster) (hne : s.opp.monsters ≠ [])
+    (hq : s.auraDirect a = false) : s.canDirect a.negate = false := by
+  cases h : s.opp.monsters with
+  | nil => exact absurd h hne
+  | cons _ _ =>
+    simp only [State.canDirect, State.auraDirect_negate, hq, h]
+    simp [Monster.negate, MonsterSpec.strip]
 
 /-- **宣言攻击**：不能直接攻击的怪兽不能宣言直接攻击 -/
 theorem State.attack_direct_none (s : State) (i : Nat) (a : Monster) (ha : s.me.monsters[i]? = some a)
@@ -11219,11 +11283,11 @@ theorem State.monsterBlocked_not_fresh (s : State) (side : Side) (m : Monster) (
   | none => simp [hf] at h
   | some f => simp [hf, hl w c hc f hf, hm] at h
 
-/-- 怨灵的湿地带也一样：魔法与陷阱区的「不能宣言攻击」都只限这回合召唤的怪兽、没有束缚的卡的话，
+/-- 怨灵的湿地带也一样：魔法与陷阱区的「不能宣言攻击」都只限这回合召唤的怪兽（不是装备卡）、没有束缚的卡的话，
 别的怪兽不受限制 -/
 theorem State.auraBlocked_not_fresh (s : State) (side : Side) (m : Monster) (hm : m.fresh = false)
     (ha : ∀ who, ∀ c ∈ (s.player who).spellTraps, ∀ x ∈ c.card.kind.auras,
-      (∀ f, x = .noAttack f → f.fresh = true) ∧ ∀ k, x ≠ .bind k) :
+      (∀ f, x = .noAttack f → f.fresh = true ∧ c.attached = none) ∧ ∀ k, x ≠ .bind k) :
     s.auraBlocked side m = false := by
   rw [Bool.eq_false_iff]
   intro h
@@ -11231,10 +11295,13 @@ theorem State.auraBlocked_not_fresh (s : State) (side : Side) (m : Monster) (hm 
   obtain ⟨w, -, c, hc, -, x, hx, h⟩ := h
   obtain ⟨h1, h2⟩ := ha w c hc x hx
   cases x with
-  | noAttack f => simp [h1 f rfl, hm] at h
+  | noAttack f => simp [(h1 f rfl).1, (h1 f rfl).2, hm] at h
   | bind k => exact absurd rfl (h2 k)
   | stats => simp at h
   | negateTraps => simp at h
+  | direct => simp at h
+  | battleProof => simp at h
+  | per => simp at h
 
 /-- **反转召唤**算「这回合召唤的」；手动从守备表示变成攻击表示的不算 -/
 theorem Monster.flipped_fresh (m : Monster) (h : m.pos = .faceDown) : m.flipped.fresh = true := by
@@ -11242,5 +11309,124 @@ theorem Monster.flipped_fresh (m : Monster) (h : m.pos = .faceDown) : m.flipped.
 
 theorem Monster.flipped_flipUp (m : Monster) (h : m.pos ≠ .faceDown) : m.flipped.flipUp = m.flipUp := by
   simp [Monster.flipped, h]
+
+/-! ## 装备魔法：不能攻击、直接攻击、不会被战斗破坏、按张数上升 -/
+
+/-- **麻痹药、诅咒之面具**：表侧表示的装备卡的「不能攻击」（`Aura.noAttack`）让装备的怪兽不能宣言攻击
+（装备卡在哪一方都一样） -/
+theorem State.auraBlocked_attached (s : State) (side who : Side) (m : Monster) (c : SetCard) (f : MonsterFilter)
+    (hc : c ∈ (s.player who).spellTraps) (hu : c.faceUp = true) (ho : s.auraOff c = false)
+    (ha : c.attached = some m.id) (hf : Aura.noAttack f ∈ c.card.kind.auras) : s.auraBlocked side m = true := by
+  simp only [State.auraBlocked, List.any_eq_true]
+  refine ⟨who, by cases who <;> simp, c, hc, ?_⟩
+  simp only [hu, ho, Bool.not_false, Bool.true_and, List.any_eq_true]
+  exact ⟨_, hf, by simp [ha]⟩
+
+/-- 装备卡的「不能攻击」只对装备的怪兽：魔法与陷阱区的「不能宣言攻击」都是装备着别的怪兽的装备卡、
+也没有束缚 `m` 的卡的话，`m` 不受限制 -/
+theorem State.auraBlocked_other (s : State) (side : Side) (m : Monster)
+    (ha : ∀ who, ∀ c ∈ (s.player who).spellTraps, ∀ x ∈ c.card.kind.auras,
+      (∀ f, x = .noAttack f → ∃ id, c.attached = some id ∧ id ≠ m.id) ∧ (∀ k, x = .bind k → c.attached ≠ some m.id)) :
+    s.auraBlocked side m = false := by
+  rw [Bool.eq_false_iff]
+  intro h
+  simp only [State.auraBlocked, List.any_eq_true, Bool.and_eq_true] at h
+  obtain ⟨w, -, c, hc, -, x, hx, h⟩ := h
+  obtain ⟨h1, h2⟩ := ha w c hc x hx
+  cases x with
+  | noAttack f =>
+    obtain ⟨id, hid, hne⟩ := h1 f rfl
+    simp [hid, hne] at h
+  | bind k => exact h2 k rfl (by simpa using h)
+  | stats => simp at h
+  | negateTraps => simp at h
+  | direct => simp at h
+  | battleProof => simp at h
+  | per => simp at h
+
+/-- 「不能攻击」的装备卡装备着的怪兽不能宣言攻击（`State.attackBlocked`） -/
+theorem State.attackBlocked_attached (s : State) (side who : Side) (m : Monster) (c : SetCard) (f : MonsterFilter)
+    (hc : c ∈ (s.player who).spellTraps) (hu : c.faceUp = true) (ho : s.auraOff c = false)
+    (ha : c.attached = some m.id) (hf : Aura.noAttack f ∈ c.card.kind.auras) : s.attackBlocked side m = true := by
+  simp [State.attackBlocked, State.auraBlocked_attached s side who m c f hc hu ho ha hf]
+
+/-- **流星弓-烈焰、光学迷彩铠甲**：自己的魔法与陷阱区的表侧表示的装备卡有「可以直接攻击」的话，装备的怪兽算 -/
+theorem State.auraDirect_of (s : State) (a : Monster) (c : SetCard) (hc : c ∈ s.me.spellTraps)
+    (hu : c.faceUp = true) (ho : s.auraOff c = false) (ha : c.attached = some a.id)
+    (hd : Aura.direct ∈ c.card.kind.auras) : s.auraDirect a = true := by
+  simp only [State.auraDirect, List.any_eq_true]
+  exact ⟨c, hc, by simp [hu, ho, ha, hd]⟩
+
+/-- 对方的装备卡不算：自己的魔法与陷阱区没有装备着 `a` 的卡的话，`a` 不会因为装备卡能直接攻击
+（ygopro 的条件：装备的怪兽的控制者是装备卡的控制者） -/
+theorem State.auraDirect_none (s : State) (a : Monster) (h : ∀ c ∈ s.me.spellTraps, c.attached ≠ some a.id) :
+    s.auraDirect a = false := by
+  rw [Bool.eq_false_iff]
+  intro hd
+  simp only [State.auraDirect, List.any_eq_true, Bool.and_eq_true, beq_iff_eq] at hd
+  obtain ⟨c, hc, ⟨⟨-, ha⟩, -⟩, -⟩ := hd
+  exact h c hc ha
+
+/-- 装备着「可以直接攻击」的卡的怪兽，对方场上有怪兽也能直接攻击 -/
+theorem State.canDirect_of_aura (s : State) (a : Monster) (h : s.auraDirect a = true) : s.canDirect a = true := by
+  simp [State.canDirect, h]
+
+/-- 效果被无效的怪兽，装备着「可以直接攻击」的卡的话还能直接攻击（这是装备卡的效果） -/
+theorem State.canDirect_negate_aura (s : State) (a : Monster) (h : s.auraDirect a = true) :
+    s.canDirect a.negate = true :=
+  State.canDirect_of_aura s a.negate (by rw [State.auraDirect_negate]; exact h)
+
+/-- **雾化**：双方的魔法与陷阱区的表侧表示的装备卡有「不会被战斗破坏」的话，装备的怪兽算 -/
+theorem State.auraShield_of (s : State) (who : Side) (m : Monster) (c : SetCard)
+    (hc : c ∈ (s.player who).spellTraps) (hu : c.faceUp = true) (ho : s.auraOff c = false)
+    (ha : c.attached = some m.id) (hp : Aura.battleProof ∈ c.card.kind.auras) : s.auraShield m = true := by
+  simp only [State.auraShield, List.any_eq_true]
+  exact ⟨who, by cases who <;> simp, c, hc, by simp [hu, ho, ha, hp]⟩
+
+/-- 装备着「不会被战斗破坏」的卡的怪兽不会被战斗破坏，不用掉「每回合 n 次」的次数 -/
+theorem State.battleGuard_auraShield (s : State) (side : Side) (m : Monster) (foe : Nat)
+    (h : s.auraShield m = true) : s.battleGuard side m foe = some false := by
+  simp [State.battleGuard, State.shielded, h]
+
+/-- 「每有 1 张……」的装备卡（上升的）：攻击力加上「这张卡的控制者看来的张数 × `n`」，`dfn` 的话守备力也是 -/
+theorem Aura.perMods_up (s : State) (who : Side) (m : Monster) (p : StatPer) (hd : p.down = false) :
+    (Aura.per p).perMods s who m =
+      { atkUp := p.n * s.perCount who m p, defUp := if p.dfn then p.n * s.perCount who m p else 0 } := by
+  simp [Aura.perMods, hd]
+
+/-- **团结之力**：数这张卡的控制者场上的表侧表示怪兽（卡片数据里的等级都在 12 以下） -/
+theorem State.perCount_myField (s : State) (who : Side) (m : Monster) (n : Nat)
+    (h : ∀ x ∈ (s.player who).monsters, x.orig.level ≤ 12) :
+    s.perCount who m { f := {}, n, myField := true, dfn := true } =
+      (s.player who).monsters.countP (·.faceUp) := by
+  simp only [State.perCount, ite_true, ite_false, Bool.false_eq_true, Nat.add_zero, Bool.or_false, Bool.false_and,
+    Bool.not_false, Bool.and_true]
+  apply List.countP_congr
+  intro x hx
+  have hm : ({} : CardFilter).matches x.toCard = true := by
+    simp [CardFilter.matches, Monster.toCard, CardFilter.monsterOk, h x hx]
+  simp [hm]
+
+/-- **魔导师之力**：数这张卡的控制者的魔法与陷阱区的全部的卡（盖放的、场地区域的、灵摆区域的也数：ygopro 的
+`LOCATION_ONFIELD` 的 `TYPE_SPELL+TYPE_TRAP`），和连锁上那一方发动的卡 -/
+theorem State.perCount_mySpellTraps_all (s : State) (who : Side) (m : Monster) (n : Nat)
+    (h : ∀ c ∈ (s.player who).spellTraps, ∀ spec, c.card.kind = .monster spec → spec.level ≤ 12)
+    (hc : ∀ c ∈ s.chainCards who, ∀ spec, c.kind = .monster spec → spec.level ≤ 12) :
+    s.perCount who m { f := { sort := .any }, n, mySpellTraps := true, dfn := true, faceDown := true } =
+      (s.player who).spellTraps.length + (s.chainCards who).length := by
+  simp only [State.perCount, ite_true, ite_false, Bool.false_eq_true, Nat.zero_add, Nat.add_zero, Bool.or_true,
+    Bool.true_and]
+  rw [List.countP_eq_length.mpr fun c hc' => CardFilter.any_matches c.card (h c hc'),
+    List.countP_eq_length.mpr fun c hc' => CardFilter.any_matches c (hc c hc')]
+
+/-- **麻痹药**：「机械族以外」（`MonsterFilter.notRaces`）：机械族的怪兽不满足 -/
+theorem MonsterFilter.matches_notRaces {f : MonsterFilter} {who side : Side} {m : Monster}
+    (h : m.spec.race ∈ f.notRaces) : f.matches who side m = false := by
+  simp [MonsterFilter.matches, h]
+
+/-- **电子护盾**：只限这些卡名（`MonsterFilter.names`）：别的卡名的怪兽不满足 -/
+theorem MonsterFilter.matches_names {f : MonsterFilter} {who side : Side} {m : Monster}
+    (hn : f.names ≠ []) (h : m.name ∉ f.names) : f.matches who side m = false := by
+  simp [MonsterFilter.matches, hn, h]
 
 end YuGiOh

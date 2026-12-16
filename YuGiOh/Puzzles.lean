@@ -10535,4 +10535,157 @@ theorem puzzle261_rules :
       [.activate 0 (some (.grave .mine 0))]).isSome = false := by
   decide
 
+/-! ## 残局 262：流星之弓-烨焰和光学迷彩铠甲
+
+自己场上有恶魔召唤（攻 2500），手卡是流星之弓-烨焰、光学迷彩铠甲和平庸鬼（1 星，攻 400）。对手场上有青眼白龙
+（攻 3000），基本分 1900。
+
+流星之弓-烨焰：装备怪兽攻击力下降 1000，可以直接攻击。光学迷彩铠甲只能装备 1 星怪兽，装备怪兽可以直接攻击。
+召唤平庸鬼，光学迷彩铠甲装备给平庸鬼，流星之弓装备给恶魔召唤，两只都直接攻击，1500 + 400。光学迷彩铠甲不能装备给
+恶魔召唤；流星之弓装备给青眼白龙的话，青眼白龙只剩 2000，恶魔召唤打过去只有 500，加平庸鬼 400 也不够。 -/
+
+def puzzle262 (lp : Nat) : State :=
+  State.setup { monsters := [summonedSkull.toMonster], hand := [shootingStarBowCeal, optiCamouflageArmor, kozaky] }
+    { lp, monsters := [blueEyesWhiteDragon.toMonster] }
+
+/-- 召唤平庸鬼，光学迷彩铠甲装备给平庸鬼，流星之弓-烨焰装备给恶魔召唤，两只直接攻击 -/
+theorem puzzle262_line :
+    (puzzle262 1900).isLethal [.summon 2 [], .pass, .pass, .activate 1 (some (.monster .mine 1)), .pass, .pass,
+      .activate 0 (some (.monster .mine 0)), .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass,
+      .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle262_wins : (puzzle262 1900).Wins := by decide +kernel
+
+set_option maxHeartbeats 2000000 in
+/-- 按第一步分开检查（`State.no_win_split`）：一次检查整个局面的话内核要约 7.9 GB 内存，分开之后约 3.9 GB -/
+theorem puzzle262_lp1901 : ¬ (puzzle262 1901).Wins := by
+  refine State.no_win_split [.activate 0 (some (.monster .mine 0)), .activate 0 (some (.monster .opp 0)),
+    .summon 2 [], .set 2 [], .toBattle] ?_ ?_ ?_ ?_
+  · decide +kernel
+  · decide +kernel
+  · decide +kernel
+  · intro a ha
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at ha
+    rcases ha with rfl | rfl | rfl | rfl | rfl <;> decide +kernel
+
+/-- 光学迷彩铠甲只能装备 1 星怪兽（恶魔召唤不行），流星之弓-烨焰也可以装备给对手的怪兽；没有装备的恶魔召唤不能
+直接攻击；对手的流星之弓-烨焰装备在自己的恶魔召唤上的话，攻击力照样下降，可是不能直接攻击（装备怪兽的控制者和装备卡的
+控制者一样才可以直接攻击） -/
+theorem puzzle262_rules :
+    [((puzzle262 8000).run [.activate 1 (some (.monster .mine 0))]).isSome,
+      ((puzzle262 8000).run [.activate 0 (some (.monster .opp 0))]).isSome] = [false, true] ∧
+    ((puzzle262 8000).run [.toBattle, .pass, .pass]).map (fun s => (s.step (.attack 0 none)).isSome) = some false ∧
+    ((State.setup { monsters := [summonedSkull.toMonster] }
+      { monsters := [kozaky.toMonster], spellTraps := [{ faceUp shootingStarBowCeal with attached := some 0 }] }).run
+      [.toBattle, .pass, .pass]).map (fun s => ((s.step (.attack 0 none)).isSome, s.me.monsters.map (s.atkOf .mine))) =
+      some (false, [1500]) := by
+  decide
+
+/-! ## 残局 263：麻药和雾状躯体
+
+自己场上有青眼白龙（攻 3000）和精灵剑士（攻 1400），手卡只有旋风。对手场上有圣精灵（攻 800），基本分 2800；对手
+的魔法与陷阱区有两张表侧的装备魔法：麻药装备在青眼白龙上（不是机械族的装备怪兽不能攻击），雾状躯体装备在圣精灵上
+（装备怪兽不会被战斗破坏）。
+
+旋风破坏麻药，青眼白龙攻击圣精灵，圣精灵不会被破坏，伤害 2200；精灵剑士再攻击圣精灵，伤害 600，一共 2800。旋风
+破坏雾状躯体的话，青眼白龙还是不能攻击，精灵剑士战斗破坏圣精灵（600）之后对手场上没有怪兽，可是精灵剑士已经攻击过了，
+只有 600。 -/
+
+def puzzle263 (lp : Nat) : State :=
+  State.setup { monsters := [blueEyesWhiteDragon.toMonster, { celticGuardian.toMonster with id := 1 }],
+                hand := [mysticalSpaceTyphoon] }
+    { lp, monsters := [{ mysticalElf.toMonster with id := 2 }],
+      spellTraps := [{ faceUp paralyzingPotion with attached := some 0 }, { faceUp mistBody with attached := some 2 }] }
+
+/-- 旋风破坏麻药，青眼白龙和精灵剑士先后攻击不会被战斗破坏的圣精灵 -/
+theorem puzzle263_line :
+    (puzzle263 2800).isLethal [.activate 0 (some (.spellTrap .opp 0)), .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 (some 0), .pass, .pass, .pass, .pass, .attack 1 (some 0), .pass, .pass, .pass, .pass] = true := by
+  decide
+
+theorem puzzle263_wins : (puzzle263 2800).Wins := by decide +kernel
+
+theorem puzzle263_lp2801 : ¬ (puzzle263 2801).Wins := by decide +kernel
+
+/-- 麻药只让装备怪兽不能攻击（精灵剑士照样可以攻击），不能装备给机械族怪兽（杂技猴不行，平庸鬼可以）；装备雾状躯体的
+圣精灵不会被战斗破坏，战斗伤害照样计算 -/
+theorem puzzle263_rules :
+    ((puzzle263 8000).run [.toBattle, .pass, .pass]).map
+      (fun s => [(s.step (.attack 0 (some 0))).isSome, (s.step (.attack 1 (some 0))).isSome]) = some [false, true] ∧
+    [((State.setup { monsters := [acrobatMonkey.toMonster, { kozaky.toMonster with id := 1 }],
+                     hand := [paralyzingPotion] } {}).run [.activate 0 (some (.monster .mine 0))]).isSome,
+      ((State.setup { monsters := [acrobatMonkey.toMonster, { kozaky.toMonster with id := 1 }],
+                      hand := [paralyzingPotion] } {}).run [.activate 0 (some (.monster .mine 1))]).isSome] =
+      [false, true] ∧
+    ((puzzle263 8000).run [.activate 0 (some (.spellTrap .opp 0)), .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 (some 0), .pass, .pass, .pass, .pass]).map (fun s => (s.opp.lp, s.opp.monsters.length)) =
+      some (5800, 1) := by
+  decide
+
+/-! ## 残局 264：团结之力和魔导师之力
+
+自己场上有精灵剑士（攻 1400）、里侧守备表示的圣精灵（攻 800）和盖放的神圣防护罩 -反射镜力-，手卡是团结之力和
+魔导师之力。对手场上有青眼白龙（攻 3000），基本分 2300。
+
+团结之力：装备怪兽的攻击力·守备力上升自己场上表侧表示怪兽数量 × 800。魔导师之力：上升自己场上魔法·陷阱卡数量 × 500
+（里侧的卡和这张卡自己也算）。反转召唤圣精灵，两张都装备给精灵剑士：1400 + 2 × 800 + 3 × 500 = 4500，战斗破坏青眼
+白龙（1500），圣精灵直接攻击（800），一共 2300。不反转召唤圣精灵的话，团结之力只算 1 只，精灵剑士 3700，
+只有 700。 -/
+
+def puzzle264 (lp : Nat) : State :=
+  State.setup { monsters := [celticGuardian.toMonster, mysticalElf.toMonster .faceDown],
+                spellTraps := [mirrorForce.toSet], hand := [unitedWeStand, magePower] }
+    { lp, monsters := [blueEyesWhiteDragon.toMonster] }
+
+/-- 反转召唤圣精灵，团结之力和魔导师之力都装备给精灵剑士，精灵剑士战斗破坏青眼白龙，圣精灵直接攻击 -/
+theorem puzzle264_line :
+    (puzzle264 2300).isLethal [.changePosition 1, .pass, .pass, .activate 0 (some (.monster .mine 0)), .pass, .pass,
+      .activate 0 (some (.monster .mine 0)), .pass, .pass, .toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass,
+      .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle264_wins : (puzzle264 2300).Wins := by decide +kernel
+
+set_option maxHeartbeats 2000000 in
+/-- 按第一步分开检查，翻转召唤圣精灵那一支再往下分两层（`State.no_win_split_at`、`State.no_win_opp_at`）：
+一次检查整个局面的话内核要 13 GB 以上，只按第一步分开的话翻转召唤那一支要约 10.3 GB，再分开之后约 5.5 GB -/
+theorem puzzle264_lp2301 : ¬ (puzzle264 2301).Wins := by
+  refine State.no_win_split_at [] [.changePosition 1, .activate 0 (some (.monster .mine 0)),
+    .activate 1 (some (.monster .mine 0)), .activate 0 (some (.monster .opp 0)), .activate 1 (some (.monster .opp 0)),
+    .toBattle] ?_ ?_ _ rfl
+  · decide +kernel
+  intro a ha
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at ha
+  rcases ha with rfl | rfl | rfl | rfl | rfl | rfl
+  · -- 翻转召唤之后自己、对手先后让过，回到主要阶段再按下一步分开
+    refine State.no_win_split_at _ [.pass] (by decide +kernel) ?_
+    intro a ha
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at ha
+    subst ha
+    refine State.no_win_opp_at _ .pass (by decide +kernel) ?_
+    refine State.no_win_split_at _ [.activate 0 (some (.monster .mine 0)), .activate 0 (some (.monster .mine 1)),
+      .activate 0 (some (.monster .opp 0)), .activate 1 (some (.monster .mine 0)),
+      .activate 1 (some (.monster .mine 1)), .activate 1 (some (.monster .opp 0)), .changePosition 0, .toBattle]
+      (by decide +kernel) ?_
+    intro a ha
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at ha
+    rcases ha with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> exact State.no_win_after (by decide +kernel)
+  all_goals exact State.no_win_after (by decide +kernel)
+
+/-- 团结之力只算表侧表示的怪兽（里侧的圣精灵不算，反转召唤之后才算）；魔导师之力连盖放的卡和自己也算；装备魔法不能
+装备给里侧表示的怪兽；电子紧身衣只能装备给鹰身女郎（精灵剑士不行） -/
+theorem puzzle264_rules :
+    [((puzzle264 8000).run [.activate 0 (some (.monster .mine 0)), .pass, .pass]).map
+        (fun s => s.me.monsters.map (s.atkOf .mine)),
+      ((puzzle264 8000).run [.activate 1 (some (.monster .mine 0)), .pass, .pass]).map
+        (fun s => s.me.monsters.map (s.atkOf .mine)),
+      ((puzzle264 8000).run [.changePosition 1, .pass, .pass, .activate 0 (some (.monster .mine 0)), .pass, .pass]).map
+        (fun s => s.me.monsters.map (s.atkOf .mine))] = [some [2200, 800], some [2400, 800], some [3000, 800]] ∧
+    ((puzzle264 8000).run [.activate 0 (some (.monster .mine 1))]).isSome = false ∧
+    [((State.setup { monsters := [harpieLady.toMonster, { celticGuardian.toMonster with id := 1 }],
+                     hand := [cyberShield] } {}).run [.activate 0 (some (.monster .mine 0))]).isSome,
+      ((State.setup { monsters := [harpieLady.toMonster, { celticGuardian.toMonster with id := 1 }],
+                      hand := [cyberShield] } {}).run [.activate 0 (some (.monster .mine 1))]).isSome] =
+      [true, false] := by
+  decide
+
 end YuGiOh.Puzzles
