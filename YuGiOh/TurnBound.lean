@@ -505,24 +505,20 @@ theorem Monster.flip_pot (m : Monster) (side : Side) (pos : Position) (hm : m.po
 
 /-- 手动改变表示形式（反转召唤的话，诱发的效果用的是留着的预算） -/
 theorem Monster.changePos_pot (m : Monster) (h1 : m.summoned = false) (h2 : m.posChanged = false) :
-    ({ m with pos := m.pos.flip, posChanged := true } : Monster).pot + 4 +
-      4 * (if m.pos == .faceDown then (m.fires .mine .flipSummon).length else 0) ≤ m.pot := by
-  have hr : ({ m with pos := m.pos.flip, posChanged := true } : Monster).reserve +
+    m.flipped.pot + 4 + 4 * (if m.pos == .faceDown then (m.fires .mine .flipSummon).length else 0) ≤ m.pot := by
+  have hr : m.flipped.reserve +
       4 * (if m.pos == .faceDown then (m.fires .mine .flipSummon).length else 0) ≤ m.reserve := by
-    unfold Monster.reserve Monster.fires
+    unfold Monster.reserve Monster.fires Monster.flipped
     cases ht : m.spec.trigger with
     | none => simp
     | some t =>
       simp only
       cases hp : m.pos <;> cases hw : t.when <;>
         simp [TrigWhen.firesOn, Position.flip] <;> (repeat' split) <;> simp_all
-  have hs : (({ m with pos := m.pos.flip, posChanged := true } : Monster).summoned ||
-      ({ m with pos := m.pos.flip, posChanged := true } : Monster).posChanged) = true := by simp
-  have ha : ({ m with pos := m.pos.flip, posChanged := true } : Monster).spec = m.spec ∧
-      ({ m with pos := m.pos.flip, posChanged := true } : Monster).attacks = m.attacks ∧
-      ({ m with pos := m.pos.flip, posChanged := true } : Monster).onceReserve = m.onceReserve ∧
-      ({ m with pos := m.pos.flip, posChanged := true } : Monster).xyzMats = m.xyzMats := ⟨rfl, rfl, rfl, rfl⟩
-  generalize ({ m with pos := m.pos.flip, posChanged := true } : Monster) = m' at hr hs ha ⊢
+  have hs : (m.flipped.summoned || m.flipped.posChanged) = true := by simp [Monster.flipped]
+  have ha : m.flipped.spec = m.spec ∧ m.flipped.attacks = m.attacks ∧ m.flipped.onceReserve = m.onceReserve ∧
+      m.flipped.xyzMats = m.xyzMats := ⟨rfl, rfl, rfl, rfl⟩
+  generalize m.flipped = m' at hr hs ha ⊢
   unfold Monster.pot
   simp only [hs, h1, h2, ha.1, ha.2.1, ha.2.2.1, ha.2.2.2, Bool.or_self, Bool.false_eq_true, ↓reduceIte]
   omega
@@ -3588,7 +3584,8 @@ theorem State.normalSummon_budget {s x : State} {i : Nat} {ts : List Nat} {pos :
               .mine (pickIdxs ts s.me.monsters) false false
             simp only [Bool.false_eq_true, ↓reduceIte, State.releaseWith_core] at this
             exact State.core_missTiming (State.core_detach (Nat.le_of_eq this))
-          let m : Monster := { id := s.nextId, name := c.name, spec, series := c.series, pos, summoned := true }
+          let m : Monster := { id := s.nextId, name := c.name, spec, series := c.series, pos, summoned := true,
+                               normalUp := pos == .attack }
           have hm := Monster.summon_pot m .mine rfl
           simp only [show m.xyzMats.length = 0 from rfl, Nat.mul_zero, Nat.add_zero] at hm
           let s3 : State := { s2.modifyPlayer .mine fun p => { p with monsters := p.monsters ++ [m] } with
@@ -3641,10 +3638,10 @@ theorem State.changePosition_budget {s x : State} {i : Nat} (hw : s.window = non
       simp only [Option.some.injEq] at h
       subst h
       obtain ⟨⟨⟨⟨⟨⟨_, hsum⟩, hpc⟩, _⟩, _⟩, _⟩, _⟩ := hok
-      have := potential_updateAt (fun m => { m with pos := m.pos.flip, posChanged := true }) hm
+      have := potential_updateAt Monster.flipped hm
       have hpot := Monster.changePos_pot m hsum hpc
       let s1 := s.modifyPlayer .mine fun p =>
-        { p with monsters := updateAt (fun m => { m with pos := m.pos.flip, posChanged := true })
+        { p with monsters := updateAt Monster.flipped
                    p.monsters i, summonedUp := p.summonedUp || m.pos == .faceDown }
       have h1 : s1.core + 4 + 4 * (if m.pos == .faceDown then (m.fires .mine .flipSummon).length else 0) ≤
           s.core := by

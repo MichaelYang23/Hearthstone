@@ -10,14 +10,14 @@ import YuGiOh.Basic
 
 * 通常怪兽（灵摆怪兽只收录没有灵摆效果的）：691 张；
 * 没有效果的仪式怪兽（`MonsterSpec.ritual`；效果文本只是「可以用……仪式召唤」这样的提示）：15 张；
-* 效果只有贯穿、直接攻击、两次攻击（连击战士：主要阶段 1 有 2 环以上的连锁时）、按张数上升或下降攻击力（`StatPer`，破坏之剑士、机械王、姆卡姆卡、秒杀之暗杀者）、给场上的怪兽加减攻击力（`Boost`，总剑司令 加特姆士、超级流星）、不会被战斗破坏（`BattleProof`，翻弄敌人的精灵剑士、旋翼机人；`Shield`，亚马逊女王）、这张卡进行的战斗中不受战斗伤害（重型战士）、召唤规则的特殊召唤（`Proc`，电子龙、诡术师、熔岩焚烧者）、可以作为 2 只的数量解放（帝王海马）、可以不用解放作召唤（电子鲨）这几种能力的效果怪兽：162 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
+* 效果只有贯穿、直接攻击、两次攻击（连击战士：主要阶段 1 有 2 环以上的连锁时）、按张数上升或下降攻击力（`StatPer`，破坏之剑士、机械王、姆卡姆卡、秒杀之暗杀者）、给场上的怪兽加减攻击力（`Boost`，总剑司令 加特姆士、超级流星）、不会被战斗破坏（`BattleProof`，翻弄敌人的精灵剑士、旋翼机人；`Shield`，亚马逊女王）、这张卡进行的战斗中不受战斗伤害（重型战士）、召唤规则的特殊召唤（`Proc`，电子龙、诡术师、熔岩焚烧者）、可以作为 2 只的数量解放（帝王海马）、可以不用解放作召唤（电子鲨）这几种能力的效果怪兽：166 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
 * 手坑（效果是从手卡丢弃发动的一个诱发即时效果）：3 张；
 * 效果是一个从手卡发动的起动效果（把这张卡从手卡丢弃或者送去墓地，在自己的主要阶段发动；`Trigger.main`）的效果怪兽：9 张（守墓的司令官、电虫……）；
 * 效果是一个诱发效果（`TrigAbility`）的效果怪兽：203 张（反转效果、召唤成功时、反转召唤成功时、被战斗破坏时、从场上送去墓地时、战斗破坏对方怪兽时、被丢弃去墓地时、伤害步骤开始时）；
 * 效果是一个起动效果（`IgnAbility`）的效果怪兽：37 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……；「1 回合 1 次：可以把这张卡变成里侧守备表示」的还可以再有一个反转召唤成功时的诱发效果，两边都算）；
 * 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：8 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
 * 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：95 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
-* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：195 张（通常、速攻、永续、装备、场地、仪式魔法）；
+* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：196 张（通常、速攻、永续、装备、场地、仪式魔法）；
 * 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：87 张（通常、反击、永续陷阱）。
 
 手坑、诱发效果、起动效果、诱发即时效果、魔法和陷阱要求英文效果文本**整段**符合一个模板（比如「Draw 2 cards.」）。
@@ -4855,6 +4855,24 @@ If you control an "Ancient Gear", you can Special Summon this card (from your ha
 def ancientGear : Card :=
   { name := "古代的齿车", kind := .monster { level := 2, atk := 100, dfn := 800, race := .machine, attr := .earth, proc := some { cond := .control { name := some "古代的齿车" } 1 false, pos := some .attack } }, series := ["Ancient Gear"] }
 
+/-- 古代的机械巨人（Ancient Gear Golem）· 地属性 · 机械族 · 8 星 · 攻 3000 / 守 3000 · 效果怪兽 · 密码 83104731 · 不能特殊召唤、这张卡攻击的场合，对方直到伤害步骤结束时魔法·陷阱卡不能发动、贯穿
+
+这张卡不能特殊召唤。
+①：这张卡攻击的场合，对方直到伤害步骤结束时魔法·陷阱卡不能发动。
+②：这张卡向守备表示怪兽攻击的场合，给与对方为攻击力超过那个守备力的数值的战斗伤害。
+
+Cannot be Special Summoned. If this card attacks, your opponent cannot activate any Spell/Trap Cards until the end of the Damage Step. If this card attacks a Defense Position monster, inflict piercing battle damage to your opponent. -/
+def ancientGearGolem : Card :=
+  { name := "古代的机械巨人", kind := .monster { level := 8, atk := 3000, dfn := 3000, race := .machine, attr := .earth, noSpecial := true, noSTOnAttack := true, piercing := true }, series := ["Ancient Gear", "Ancient Gear Golem"] }
+
+/-- 古代的机械士兵（Ancient Gear Soldier）· 地属性 · 机械族 · 4 星 · 攻 1300 / 守 1300 · 效果怪兽 · 密码 56094445 · 这张卡攻击的场合，对方直到伤害步骤结束时魔法·陷阱卡不能发动
+
+①：这张卡攻击的场合，对方直到伤害步骤结束时魔法·陷阱卡不能发动。
+
+If this card attacks, your opponent cannot activate any Spell/Trap Cards until the end of the Damage Step. -/
+def ancientGearSoldier : Card :=
+  { name := "古代的机械士兵", kind := .monster { level := 4, atk := 1300, dfn := 1300, race := .machine, attr := .earth, noSTOnAttack := true }, series := ["Ancient Gear"] }
+
 /-- 巨斧龙人（Axe Dragonute）· 暗属性 · 龙族 · 4 星 · 攻 2000 / 守 1200 · 效果怪兽 · 密码 84914462 · 攻击的场合伤害步骤结束时变成守备表示
 
 ①：这张卡攻击的场合，伤害步骤结束时变成守备表示。
@@ -4927,6 +4945,14 @@ def barrierStatueOfTheTorrent : Card :=
 This card gains 300 ATK for each "T.A.D.P.O.L.E." in your Graveyard. -/
 def beelzeFrog : Card :=
   { name := "恶魔青蛙", kind := .monster { level := 3, atk := 1200, dfn := 800, race := .aqua, attr := .water, atkPer := some { f := { name := some "恶魂邪苦止" }, n := 300, myGrave := true } }, series := ["Frog"] }
+
+/-- 巨角猛犸（Big-Tusked Mammoth）· 地属性 · 兽族 · 5 星 · 攻 2000 / 守 1000 · 效果怪兽 · 密码 59380081 · 对方场上的怪兽在召唤·反转召唤·特殊召唤的回合不能攻击
+
+只要这张卡在场上表侧表示存在，对方场上怪兽召唤·反转召唤·特殊召唤的回合不能攻击。
+
+Monsters your opponent controls cannot attack the turn they are Summoned. -/
+def bigTuskedMammoth : Card :=
+  { name := "巨角猛犸", kind := .monster { level := 5, atk := 2000, dfn := 1000, race := .beast, attr := .earth, lockAttack := some { side := some .opp, fresh := true } } }
 
 /-- 咬噬龙（Bitelon）· 水属性 · 爬虫类族 · 6 星 · 攻 2400 / 守 1000 · 效果怪兽 · 密码 44702857 · 贯穿
 
@@ -5949,6 +5975,14 @@ def swiftGaiaTheFierceKnight : Card :=
 When this card is Normal Summoned successfully, no Trap Cards can be activated. -/
 def tacticalEspionageExpert : Card :=
   { name := "华丽的潜入工作员", kind := .monster { level := 3, atk := 1300, dfn := 1200, race := .warrior, attr := .earth, sumNoTraps := true } }
+
+/-- 过迟的兽人（Tardy Orc）· 暗属性 · 恶魔族 · 4 星 · 攻 2200 / 守 0 · 效果怪兽 · 密码 64892035 · 这张卡在通常召唤的回合不能攻击
+
+这张卡在召唤的回合不能攻击。
+
+This card cannot attack the turn it is Normal Summoned. -/
+def tardyOrc : Card :=
+  { name := "过迟的兽人", kind := .monster { level := 4, atk := 2200, dfn := 0, race := .fiend, attr := .dark, lateAttack := true } }
 
 /-- 转身天使（Tenshin）· 光属性 · 天使族 · 2 星 · 攻 800 / 守 100 · 效果怪兽 · 密码 59563768 · 自己场上每有 1 只 `{ minLevel := 2, maxLevel := 2 }` 怪兽攻击力上升 400
 
@@ -8614,6 +8648,14 @@ Draw 1 card, then your opponent gains 1000 LP. -/
 def upstartGoblin : Card :=
   { name := "成金哥布林", kind := .spell .normal (.draws 1 0 1000), series := ["Goblin"] }
 
+/-- 怨灵的湿地带（Vengeful Bog Spirit）· 永续魔法 · 密码 95220856
+
+全场怪兽召唤·反转召唤·特殊召唤的那个回合不能攻击。
+
+Monsters cannot attack the turn they are Summoned. -/
+def vengefulBogSpirit : Card :=
+  { name := "怨灵的湿地带", kind := .spell .continuous .nothing (auras := [.noAttack { fresh := true }]) }
+
 /-- 魔菌（Vile Germs）· 装备魔法 · 密码 39774685
 
 植物族才能装备。1只装备怪兽的攻击力·守备力上升300。
@@ -10331,6 +10373,8 @@ def monsters : List Card := [
   amazonessPaladin,
   amazonessQueen,
   ancientGear,
+  ancientGearGolem,
+  ancientGearSoldier,
   axeDragonute,
   backupSecretary,
   barrierStatueOfTheAbyss,
@@ -10340,6 +10384,7 @@ def monsters : List Card := [
   barrierStatueOfTheStormwinds,
   barrierStatueOfTheTorrent,
   beelzeFrog,
+  bigTuskedMammoth,
   bitelon,
   blackVeloci,
   blackwingBoraTheSpear,
@@ -10467,6 +10512,7 @@ def monsters : List Card := [
   swampBattleguard,
   swiftGaiaTheFierceKnight,
   tacticalEspionageExpert,
+  tardyOrc,
   tenshin,
   testudoEratNumen,
   theFiendMegacyber,
@@ -10790,6 +10836,7 @@ def spells : List Card := [
   unacceptableResult,
   unexpectedDai,
   upstartGoblin,
+  vengefulBogSpirit,
   vileGerms,
   warLionRitual,
   warriorElimination,

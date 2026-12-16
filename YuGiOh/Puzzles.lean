@@ -10272,4 +10272,129 @@ theorem puzzle255_rules :
       (fun s => (s.step (.attack 0 none)).isSome) = some true := by
   decide
 
+/-! ## 残局 256：古代的机械巨人和古代的机械士兵
+
+自己场上有古代的机械士兵（攻 1300）和两只平庸鬼，手卡是古代的机械巨人（攻 3000，贯穿）。对手场上是守备表示的
+精灵剑士（守 1200），魔法与陷阱区盖放着神圣防护罩 -反射镜力-和炸裂装甲。
+
+古代的机械巨人和古代的机械士兵：这张卡攻击的场合，对方直到伤害步骤结束时魔法·陷阱卡不能发动。
+解放两只平庸鬼上级召唤古代的机械巨人，先攻击精灵剑士（贯穿 1800），古代的机械士兵再直接攻击（1300），3100。
+古代的机械士兵先攻击精灵剑士的话没有伤害，古代的机械巨人直接攻击也只有 3000；平庸鬼攻击的话对手发动神圣防护罩。 -/
+
+def puzzle256 (lp : Nat) : State :=
+  State.setup { monsters := [ancientGearSoldier.toMonster, kozaky.toMonster, kozaky.toMonster],
+                hand := [ancientGearGolem] }
+    { lp, monsters := [celticGuardian.toMonster .defense],
+      spellTraps := [mirrorForce.toSet, sakuretsuArmor.toSet] }
+
+/-- 解放两只平庸鬼召唤古代的机械巨人；巨人贯穿精灵剑士，士兵直接攻击 -/
+theorem puzzle256_line :
+    (puzzle256 3100).isLethal [.summon 0 [1, 2], .pass, .pass, .toBattle, .pass, .pass, .attack 1 (some 0), .pass,
+      .pass, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle256_wins : (puzzle256 3100).Wins := by decide +kernel
+
+theorem puzzle256_lp3101 : ¬ (puzzle256 3101).Wins := by decide +kernel
+
+/-- 古代的机械巨人、古代的机械士兵攻击的时候，对手两张陷阱卡都不能发动；平庸鬼攻击的时候都能。
+不能发动只到下一次宣言攻击为止：士兵攻击之后平庸鬼再攻击的话，对手可以发动神圣防护罩 -/
+theorem puzzle256_rules :
+    ((puzzle256 8000).run [.summon 0 [1, 2], .pass, .pass, .toBattle, .pass, .pass, .attack 1 (some 0), .pass]).map
+      (fun s => ((s.step (.activateSet 0 none)).isSome, (s.step (.activateSet 1 none)).isSome)) = some (false, false) ∧
+    ((puzzle256 8000).run [.toBattle, .pass, .pass, .attack 1 (some 0), .pass]).map
+      (fun s => ((s.step (.activateSet 0 none)).isSome, (s.step (.activateSet 1 none)).isSome)) = some (true, true) ∧
+    ((puzzle256 8000).run [.toBattle, .pass, .pass, .attack 0 (some 0), .pass]).map
+      (fun s => ((s.step (.activateSet 0 none)).isSome, (s.step (.activateSet 1 none)).isSome)) = some (false, false) ∧
+    ((State.setup { monsters := [ancientGearSoldier.toMonster, kozaky.toMonster] }
+      { spellTraps := [mirrorForce.toSet] }).run [.toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass,
+      .attack 1 none, .pass]).map (fun s => (s.step (.activateSet 0 none)).isSome) = some true := by
+  decide
+
+/-! ## 残局 257：过迟的兽人和巨角猛犸
+
+手卡是过迟的兽人（攻 2200）、死者苏生和地割，墓地里还有一只过迟的兽人。对手场上是表侧表示的巨角猛犸（攻 2000），
+基本分 2200。
+
+过迟的兽人：在通常召唤的回合不能攻击（特殊召唤的不受影响）。巨角猛犸：对方场上的怪兽在召唤·反转召唤·特殊召唤的回合
+不能攻击。地割破坏巨角猛犸，死者苏生特殊召唤墓地里的过迟的兽人，直接攻击，2200。通常召唤的过迟的兽人不能攻击；
+死者苏生特殊召唤巨角猛犸的话只有 2000。 -/
+
+def puzzle257 (lp : Nat) : State :=
+  State.setup { hand := [tardyOrc, monsterReborn, fissure], grave := [tardyOrc] }
+    { lp, monsters := [bigTuskedMammoth.toMonster] }
+
+/-- 地割破坏巨角猛犸；死者苏生特殊召唤过迟的兽人，直接攻击 -/
+theorem puzzle257_line :
+    (puzzle257 2200).isLethal [.activate 2 none, .pass, .pass, .activate 1 (some (.grave .mine 0)), .pass, .pass,
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle257_wins : (puzzle257 2200).Wins := by decide +kernel
+
+theorem puzzle257_lp2201 : ¬ (puzzle257 2201).Wins := by decide +kernel
+
+/-- 通常召唤的过迟的兽人不能攻击；巨角猛犸在场上的时候，特殊召唤的过迟的兽人、通常召唤的平庸鬼都不能攻击，
+之前的回合就在场上的过迟的兽人可以。巨角猛犸只封锁对方的怪兽：自己特殊召唤的巨角猛犸可以攻击 -/
+theorem puzzle257_rules :
+    ((State.setup { hand := [tardyOrc] } {}).run [.summon 0 [], .pass, .pass, .toBattle, .pass, .pass]).map
+      (fun s => (s.step (.attack 0 none)).isSome) = some false ∧
+    ((puzzle257 8000).run [.activate 1 (some (.grave .mine 0)), .pass, .pass, .toBattle, .pass, .pass]).map
+      (fun s => (s.step (.attack 0 (some 0))).isSome) = some false ∧
+    ((State.setup { hand := [kozaky] } { monsters := [bigTuskedMammoth.toMonster] }).run
+      [.summon 0 [], .pass, .pass, .toBattle, .pass, .pass]).map (fun s => (s.step (.attack 0 (some 0))).isSome) =
+      some false ∧
+    ((State.setup { monsters := [tardyOrc.toMonster] } { monsters := [bigTuskedMammoth.toMonster] }).run
+      [.toBattle, .pass, .pass]).map (fun s => (s.step (.attack 0 (some 0))).isSome) = some true ∧
+    ((puzzle257 8000).run [.activate 2 none, .pass, .pass, .activate 1 (some (.grave .opp 0)), .pass, .pass,
+      .toBattle, .pass, .pass]).map (fun s => (s.step (.attack 0 none)).isSome) = some true := by
+  decide
+
+/-! ## 残局 258：怨灵的湿地带
+
+自己场上有里侧守备表示的宝石骑士·红榴（攻 1900）和表侧守备表示的岩石巨兵（攻 1300），都是之前的回合就在场上的；
+手卡是旋风和精灵剑士（攻 1400）。对手场上表侧表示的怨灵的湿地带（永续魔法），魔法与陷阱区还盖放着神圣防护罩
+-反射镜力-，没有怪兽，基本分 1300。
+
+怨灵的湿地带：全场的怪兽在召唤·反转召唤·特殊召唤的回合不能攻击。把岩石巨兵变成攻击表示不算召唤，可以攻击；
+反转召唤的宝石骑士·红榴、通常召唤的精灵剑士都不能。旋风破坏神圣防护罩，岩石巨兵直接攻击，1300。
+旋风破坏怨灵的湿地带的话，三只都能攻击，但是第一次宣言攻击时对手发动神圣防护罩，攻击表示的怪兽全被破坏。 -/
+
+def puzzle258 (lp : Nat) : State :=
+  State.setup { monsters := [gemKnightGarnet.toMonster .faceDown, giantSoldierOfStone.toMonster .defense],
+                hand := [mysticalSpaceTyphoon, celticGuardian] }
+    { lp, spellTraps := [vengefulBogSpirit.toFaceUp, mirrorForce.toSet] }
+
+/-- 旋风破坏神圣防护罩；岩石巨兵变成攻击表示，直接攻击 -/
+theorem puzzle258_line :
+    (puzzle258 1300).isLethal [.activate 0 (some (.spellTrap .opp 1)), .pass, .pass, .changePosition 1,
+      .toBattle, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle258_wins : (puzzle258 1300).Wins := by decide +kernel
+
+set_option maxHeartbeats 2000000 in
+/-- 按第一步分开检查（`State.no_win_split`）：一次检查整个局面的话内核要约 12.5 GB 内存，分开之后约 4.3 GB -/
+theorem puzzle258_lp1301 : ¬ (puzzle258 1301).Wins := by
+  refine State.no_win_split [.activate 0 (some (.spellTrap .opp 0)), .activate 0 (some (.spellTrap .opp 1)),
+    .summon 1 [], .set 1 [], .changePosition 0, .changePosition 1, .toBattle] ?_ ?_ ?_ ?_
+  · decide +kernel
+  · decide +kernel
+  · decide +kernel
+  · intro a ha
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at ha
+    rcases ha with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide +kernel
+
+/-- 怨灵的湿地带在场上的时候，反转召唤的宝石骑士·红榴和通常召唤的精灵剑士不能攻击，变成攻击表示的岩石巨兵可以；
+怨灵的湿地带被破坏之后三只都可以 -/
+theorem puzzle258_rules :
+    ((puzzle258 8000).run [.activate 0 (some (.spellTrap .opp 1)), .pass, .pass, .changePosition 0, .pass, .pass,
+      .changePosition 1, .summon 0 [], .pass, .pass, .toBattle, .pass, .pass]).map
+      (fun s => ((s.step (.attack 0 none)).isSome, (s.step (.attack 1 none)).isSome,
+        (s.step (.attack 2 none)).isSome)) =
+      some (false, true, false) ∧
+    ((puzzle258 8000).run [.activate 0 (some (.spellTrap .opp 0)), .pass, .pass, .changePosition 0, .pass, .pass,
+      .changePosition 1, .summon 0 [], .pass, .pass, .toBattle, .pass, .pass]).map
+      (fun s => ((s.step (.attack 0 none)).isSome, (s.step (.attack 1 none)).isSome,
+        (s.step (.attack 2 none)).isSome)) =
+      some (true, true, true) := by
+  decide
+
 end YuGiOh.Puzzles

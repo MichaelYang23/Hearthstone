@@ -369,7 +369,7 @@ import YuGiOh.TurnBound
   的话自己不能发动（`State.trapLock_jinzo`、`State.trapLock_warwolf`、`State.trapLock_not_battle`、
   `State.canActivate_trapLock`）。人造人-念力震慑者让场上的陷阱卡的效果全部无效，王宫的通告让其他的陷阱卡的效果无效
   （`State.auraOff_jinzo`、`State.auraOff_decree`；魔法卡不受影响：`State.auraOff_spell`）：持续效果不适用
-  （超重力网、六芒星之咒缚：`State.attackBlocked_jinzo`、`State.positionLocked_jinzo`），陷阱卡的一环结算时效果不处理，
+  （超重力网、六芒星之咒缚：`State.auraBlocked_jinzo`、`State.positionLocked_jinzo`），陷阱卡的一环结算时效果不处理，
   永续陷阱留在场上（`State.resolveBody_trapNegated`、`State.settleOff_persistent`、`State.settleOff_once`、
   `State.needsChoice_trapNegated`；暗之咒缚照样连着对象：`State.trapNegated_keepsTarget`）。效果被无效的陷阱卡连着的
   怪兽离场的话它留在场上（`State.removeMonsters_auraOff`；解放、作为素材的话看离场之前的局面：`State.release_eq`、
@@ -2057,7 +2057,7 @@ theorem State.changePosition_keeps {s x : State} {i : Nat} (h : s.changePosition
     · simp only [Option.some.injEq] at h
       subst h
       have h1 : s.Keeps (s.modifyPlayer .mine fun p =>
-          { p with monsters := updateAt (fun m => { m with pos := m.pos.flip, posChanged := true }) p.monsters i,
+          { p with monsters := updateAt Monster.flipped p.monsters i,
                    summonedUp := p.summonedUp || m.pos == .faceDown }) :=
         by
           refine (State.Frame.modifyPlayer ?_ (State.Frame.refl s)).toKeeps
@@ -2088,7 +2088,7 @@ theorem State.attack_keeps {s x : State} {i : Nat} {t : Option Nat} (h : s.attac
             by
               refine (State.Frame.modifyPlayer ?_ (State.Frame.refl s)).toKeeps
               intro p; exact ⟨rfl, fun h => h, sublist_zone_updateAt _ _⟩
-          exact h1.ctrl _ _ _ _ _
+          exact h1.trans ⟨rfl, Or.inl rfl, rfl, fun h => h, fun h => h, fun h => h⟩
         · contradiction
       · contradiction
   · contradiction
@@ -10162,17 +10162,25 @@ theorem State.needsChoice_trapNegated (s : State) (neg : List Nat) (pos : Nat) (
     (hx : s.trapNegated l = true) : s.needsChoice neg pos l = false := by
   simp [State.needsChoice, hx]
 
-/-- **超重力网被无效**：场上有人造人-念力震慑者、表侧表示的魔法陷阱卡都是陷阱卡的话，没有怪兽被禁止攻击 -/
-theorem State.attackBlocked_jinzo (s : State) (side : Side) (m : Monster) (hj : s.jinzoOn = true)
+/-- **超重力网被无效**：场上有人造人-念力震慑者、表侧表示的魔法陷阱卡都是陷阱卡的话，没有怪兽被魔法与陷阱区的卡
+禁止攻击（`State.auraBlocked`；还能攻击吗另外看怪兽自己的限制：`State.attackBlocked_jinzo`） -/
+theorem State.auraBlocked_jinzo (s : State) (side : Side) (m : Monster) (hj : s.jinzoOn = true)
     (ht : ∀ w, ∀ c ∈ (s.player w).spellTraps, c.faceUp = true → c.card.kind.isTrap = true) :
-    s.attackBlocked side m = false := by
-  unfold State.attackBlocked
+    s.auraBlocked side m = false := by
+  unfold State.auraBlocked
   rw [Bool.eq_false_iff]
   intro h
   simp only [List.any_eq_true, Bool.and_eq_true, Bool.not_eq_true'] at h
   obtain ⟨w, -, c, hc, ⟨hf, ho⟩, -⟩ := h
   rw [State.auraOff_jinzo hj (ht w c hc hf)] at ho
   exact absurd ho (by decide)
+
+/-- 所以那时一只怪兽能不能宣言攻击只看怪兽的限制：过迟的兽人（`MonsterSpec.lateAttack`）、巨角猛犸
+（`State.monsterBlocked`） -/
+theorem State.attackBlocked_jinzo (s : State) (side : Side) (m : Monster) (hj : s.jinzoOn = true)
+    (ht : ∀ w, ∀ c ∈ (s.player w).spellTraps, c.faceUp = true → c.card.kind.isTrap = true) :
+    s.attackBlocked side m = ((m.spec.lateAttack && m.normalUp) || s.monsterBlocked side m) := by
+  simp [State.attackBlocked, State.auraBlocked_jinzo s side m hj ht]
 
 /-- **六芒星之咒缚被无效**：场上有人造人-念力震慑者的话，陷阱卡束缚的怪兽可以改变表示形式 -/
 theorem State.positionLocked_jinzo (s : State) (m : Monster) (hj : s.jinzoOn = true)
@@ -11018,5 +11026,117 @@ theorem State.directCond_noHand (s : State) (a : Monster) : s.directCond a .noHa
 theorem State.directCond_ownSet (s : State) (a : Monster) :
     s.directCond a .ownSet = true ↔ ∃ c ∈ s.me.spellTraps, c.faceUp = false ∧ c.card.kind.isField = false := by
   simp [State.directCond]
+
+/-! ## 攻击的限制 -/
+
+/-- **古代的机械巨人**：`who` 一方的对方场上表侧表示的、有「这张卡攻击的场合，对方直到伤害步骤结束时魔法·陷阱卡
+不能发动」的怪兽是最后宣言攻击的怪兽的话，`who` 不能发动魔法·陷阱卡 -/
+theorem State.stLock_iff (s : State) (who : Side) :
+    s.stLock who = true ↔ ∃ m ∈ (s.player who.other).monsters,
+      m.faceUp = true ∧ m.spec.noSTOnAttack = true ∧ s.lastAttacker = some m.id := by
+  simp [State.stLock, and_assoc]
+
+/-- 这时魔法卡（从手卡、魔法与陷阱区）都不能发动 -/
+theorem State.stLock_spell (s : State) (who : Side) (fromHand : Bool) (t : SpellType) (e : Effect) (c : Cost)
+    (au : List Aura) (h : s.stLock who = true) : s.timingOk who fromHand (.spell t e c au) = false := by
+  simp [State.timingOk, h]
+
+/-- 陷阱卡也不能发动 -/
+theorem State.stLock_trap (s : State) (who : Side) (fromHand : Bool) (k : CardKind) (hk : k.isTrap = true)
+    (h : s.stLock who = true) : s.timingOk who fromHand k = false := by
+  cases k <;> simp_all [CardKind.isTrap, State.timingOk]
+
+/-- 怪兽的效果（手坑）不受限制：`State.lastAttacker` 是什么都一样 -/
+theorem State.timingOk_monster_lastAttacker (s : State) (who : Side) (fromHand : Bool) (spec : MonsterSpec)
+    (x : Option Nat) : { s with lastAttacker := x }.timingOk who fromHand (.monster spec) =
+      s.timingOk who fromHand (.monster spec) := rfl
+
+/-- 战斗阶段以外（还没有宣言过攻击、战斗阶段结束了）没有这个限制 -/
+theorem State.stLock_none (s : State) (who : Side) (h : s.lastAttacker = none) : s.stLock who = false := by
+  simp [State.stLock, h]
+
+/-- 效果被无效的古代的机械巨人没有这个限制（`MonsterSpec.strip` 去掉了 `noSTOnAttack`） -/
+theorem Monster.negate_noSTOnAttack (m : Monster) : m.negate.spec.noSTOnAttack = false := rfl
+
+/-- **宣言攻击**：记下最后宣言攻击的怪兽（ygopro 的 `core.attacker`），之后到下一次攻击宣言或者战斗阶段结束都是它 -/
+theorem State.attack_lastAttacker {s s' : State} {i : Nat} {t : Option Nat} (h : s.attack i t = some s') :
+    ∃ a, s.me.monsters[i]? = some a ∧ s'.lastAttacker = some a.id := by
+  unfold State.attack at h
+  split at h
+  · cases ha : s.me.monsters[i]? with
+    | none => simp [ha] at h
+    | some a =>
+      rw [ha] at h
+      simp only at h
+      split at h
+      · split at h
+        · simp only [Option.some.injEq] at h
+          subst h
+          exact ⟨a, rfl, rfl⟩
+        · contradiction
+      · contradiction
+  · contradiction
+
+/-- 战斗阶段结束时清空 -/
+theorem State.endBattlePhase_lastAttacker (s : State) : s.endBattlePhase.lastAttacker = none := rfl
+
+/-- **过迟的兽人**：这回合通常召唤成功的话不能宣言攻击 -/
+theorem State.attackBlocked_late (s : State) (side : Side) (m : Monster) (hl : m.spec.lateAttack = true)
+    (hn : m.normalUp = true) : s.attackBlocked side m = true := by
+  simp [State.attackBlocked, hl, hn]
+
+/-- 盖放、特殊召唤的（没有通常召唤），或者效果被无效了的话，只看别的卡的限制 -/
+theorem State.attackBlocked_not_late (s : State) (side : Side) (m : Monster)
+    (h : m.spec.lateAttack = false ∨ m.normalUp = false) :
+    s.attackBlocked side m = (s.auraBlocked side m || s.monsterBlocked side m) := by
+  rcases h with h | h <;> simp [State.attackBlocked, h]
+
+/-- 效果被无效的怪兽没有 `lateAttack`（`MonsterSpec.strip`） -/
+theorem Monster.negate_lateAttack (m : Monster) : m.negate.spec.lateAttack = false := rfl
+
+/-- **巨角猛犸**：场上表侧表示的怪兽的「……的怪兽不能攻击」条件满足的话不能宣言攻击 -/
+theorem State.monsterBlocked_of (s : State) (side who : Side) (m c : Monster) (f : MonsterFilter)
+    (hc : c ∈ (s.player who).monsters) (hu : c.faceUp = true) (hf : c.spec.lockAttack = some f)
+    (hm : f.matches who side m = true) (hr : f.fresh = false ∨ m.fresh = true) : s.monsterBlocked side m = true := by
+  simp only [State.monsterBlocked, List.any_eq_true]
+  refine ⟨who, by cases who <;> simp, c, hc, ?_⟩
+  rcases hr with hr | hr <;> simp [hu, hf, hm, hr]
+
+/-- 「这回合召唤的」限制（巨角猛犸）只对这回合召唤、盖放、反转召唤、特殊召唤的怪兽（`Monster.fresh`）：
+场上的怪兽的限制都是这种的话，别的怪兽不受限制 -/
+theorem State.monsterBlocked_not_fresh (s : State) (side : Side) (m : Monster) (hm : m.fresh = false)
+    (hl : ∀ who, ∀ c ∈ (s.player who).monsters, ∀ f, c.spec.lockAttack = some f → f.fresh = true) :
+    s.monsterBlocked side m = false := by
+  rw [Bool.eq_false_iff]
+  intro h
+  simp only [State.monsterBlocked, List.any_eq_true, Bool.and_eq_true] at h
+  obtain ⟨w, -, c, hc, -, h⟩ := h
+  cases hf : c.spec.lockAttack with
+  | none => simp [hf] at h
+  | some f => simp [hf, hl w c hc f hf, hm] at h
+
+/-- 怨灵的湿地带也一样：魔法与陷阱区的「不能宣言攻击」都只限这回合召唤的怪兽、没有束缚的卡的话，
+别的怪兽不受限制 -/
+theorem State.auraBlocked_not_fresh (s : State) (side : Side) (m : Monster) (hm : m.fresh = false)
+    (ha : ∀ who, ∀ c ∈ (s.player who).spellTraps, ∀ x ∈ c.card.kind.auras,
+      (∀ f, x = .noAttack f → f.fresh = true) ∧ ∀ k, x ≠ .bind k) :
+    s.auraBlocked side m = false := by
+  rw [Bool.eq_false_iff]
+  intro h
+  simp only [State.auraBlocked, List.any_eq_true, Bool.and_eq_true] at h
+  obtain ⟨w, -, c, hc, -, x, hx, h⟩ := h
+  obtain ⟨h1, h2⟩ := ha w c hc x hx
+  cases x with
+  | noAttack f => simp [h1 f rfl, hm] at h
+  | bind k => exact absurd rfl (h2 k)
+  | stats => simp at h
+  | negateTraps => simp at h
+
+/-- **反转召唤**算「这回合召唤的」；手动从守备表示变成攻击表示的不算 -/
+theorem Monster.flipped_fresh (m : Monster) (h : m.pos = .faceDown) : m.flipped.fresh = true := by
+  simp [Monster.flipped, Monster.fresh, h]
+
+theorem Monster.flipped_flipUp (m : Monster) (h : m.pos ≠ .faceDown) : m.flipped.flipUp = m.flipUp := by
+  simp [Monster.flipped, h]
 
 end YuGiOh

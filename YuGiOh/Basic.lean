@@ -330,6 +330,9 @@ structure MonsterFilter where
   side : Option Side := none
   /-- 里侧表示的怪兽也可以（六芒星之咒缚）；否则只限表侧表示 -/
   faceDown : Bool := false
+  /-- 只限这回合召唤、盖放、反转召唤、特殊召唤的怪兽（`Monster.fresh`）；只用在「不能宣言攻击」里。
+  怨灵的湿地带、巨角猛犸 -/
+  fresh : Bool := false
   deriving Repr, DecidableEq
 
 /-- 表示形式 -/
@@ -1491,6 +1494,19 @@ structure MonsterSpec where
   /-- 「……的场合，这张卡可以直接攻击」（`DirectCond`，`State.canDirect`）。钢钻龙、暗影杀手、火箭弹跳手、
   电子化芭蕾裙、冰结界的水影、永火弓手、元素英雄 水手侠 -/
   directIf : Option DirectCond := none
+  /-- 「这张卡攻击的场合，对方直到伤害步骤结束时魔法·陷阱卡不能发动」：这张卡是这个战斗阶段最后宣言攻击的怪兽
+  （`State.lastAttacker`），表侧表示在场上的话，它的控制者的对方不能发动魔法·陷阱卡（`State.stLock`；只是卡的发动，
+  怪兽的效果不算）。ygopro 的条件是 `Duel.GetAttacker()==e:GetHandler()`：`core.attacker` 在攻击结束以后也不清空，
+  直到下一次攻击宣言或者战斗阶段结束，所以伤害步骤之后、下一次攻击宣言之前也不能发动。古代的机械巨人、古代的机械士兵 -/
+  noSTOnAttack : Bool := false
+  /-- 「这张卡在通常召唤的回合不能攻击」：这回合通常召唤成功的话（`Monster.normalUp`）不能宣言攻击
+  （`State.attackBlocked`）；盖放、特殊召唤的不受限制。ygopro 是召唤成功时给这张卡加上 `EFFECT_CANNOT_ATTACK`：
+  这张卡的效果之后被无效的话这个效果也无效（`MonsterSpec.strip`）。过迟的兽人 -/
+  lateAttack : Bool := false
+  /-- 「……的怪兽不能攻击」：这张卡表侧表示在场上的话，满足条件的怪兽（`MonsterFilter.side` 从这张卡的控制者看）
+  不能宣言攻击（`State.attackBlocked`）。巨角猛犸（对方这回合召唤、盖放、反转召唤、特殊召唤的怪兽：
+  `{ side := some .opp, fresh := true }`） -/
+  lockAttack : Option MonsterFilter := none
   deriving Repr, DecidableEq
 
 /-- 留在场上的卡（永续、装备、场地魔法，永续陷阱）的持续效果。
@@ -1622,6 +1638,10 @@ structure Monster where
   summoned : Bool := false
   /-- 这回合已经手动改变过表示形式（包括反转召唤） -/
   posChanged : Bool := false
+  /-- 这回合表侧表示通常召唤的（包括上级召唤；盖放的不算）：过迟的兽人（`MonsterSpec.lateAttack`）不能攻击 -/
+  normalUp : Bool := false
+  /-- 这回合反转召唤的（ygopro 的 `STATUS_FLIP_SUMMON_TURN`；效果翻开、手动变成攻击表示的不算） -/
+  flipUp : Bool := false
   /-- 这只怪兽的持有者是控制者的对手（比如用死者苏生从对方墓地特殊召唤的）。
   离场时回到持有者的墓地（或者除外）。 -/
   foreign : Bool := false
@@ -1905,6 +1925,9 @@ structure State where
   不能发动」（`MonsterSpec.sumNoTraps`，`State.summonSuccess`）。连锁结算完（没有连锁的话双方都放弃了优先权）时
   去掉（`State.resolveFrom`） -/
   noTrapChain : Bool := false
+  /-- 这个战斗阶段最后宣言攻击的怪兽的编号（ygopro 的 `core.attacker`：攻击结束以后也不清空，下一次攻击宣言时换掉，
+  战斗阶段结束时清空，`State.endBattlePhase`）。古代的机械巨人的「这张卡攻击的场合」看它（`State.stLock`） -/
+  lastAttacker : Option Nat := none
   deriving Repr, DecidableEq
 
 /-- 场上的 1 张卡的位置：`side` 一方的怪兽区（`monster` 为真时）或者魔法与陷阱区的第 `idx` 张（从 0 开始）。
@@ -2055,6 +2078,10 @@ def Monster.dfn (m : Monster) : Nat := m.spec.dfn
 
 def Monster.faceUp (m : Monster) : Bool := m.pos != .faceDown
 
+/-- 这回合召唤、盖放、反转召唤、特殊召唤的怪兽（ygopro 的 `STATUS_SUMMON_TURN`、`STATUS_FLIP_SUMMON_TURN`、
+`STATUS_SPSUMMON_TURN` 之一；`MonsterFilter.fresh`） -/
+def Monster.fresh (m : Monster) : Bool := m.summoned || m.flipUp
+
 /-- 原本的样子：效果被无效的怪兽是无效之前的（`Monster.base`） -/
 def Monster.orig (m : Monster) : MonsterSpec := m.base.getD m.spec
 
@@ -2064,7 +2091,8 @@ def Monster.toCard (m : Monster) : Card := { name := m.name, kind := .monster m.
 /-- 去掉持续效果的样子（效果被无效的怪兽在场上时）：等级、攻击力、守备力、种族、属性、卡的种类（通常怪兽、调整、
 额外卡组的怪兽、灵摆刻度）这些不是效果的留着；贯穿、直接攻击、攻击两次（连击）、攻击力上升的效果、怪兽的持续效果、
 不会被战斗破坏、可以作为 2 只的数量解放、「只在伤害步骤内」的攻击力变化、封锁陷阱卡的效果（人造人-念力震慑者、
-漆黑的战士 狼人、鹰眼）、攻击之后变成守备表示的效果（长枪龙、哥布林突击部队）都没有了。
+漆黑的战士 狼人、鹰眼）、攻击之后变成守备表示的效果（长枪龙、哥布林突击部队）、攻击的限制（古代的机械巨人、
+过迟的兽人、巨角猛犸）都没有了。
 发动的效果（起动效果、诱发即时效果、诱发效果）留着：ygopro 里效果无效的怪兽照样能发动
 （`effect::is_activateable` 不看 `STATUS_DISABLED`），只是不处理效果（`Link.negated`、`State.monNegated`）；
 「这张卡不能特殊召唤」、仪式怪兽、召唤规则的特殊召唤、可以不用解放作召唤、手坑这些只在场上以外用的也留着 -/
@@ -2073,7 +2101,7 @@ def MonsterSpec.strip (m : MonsterSpec) : MonsterSpec :=
            boosts := [], battleProof := none, shields := [], noBattleDamage := false, doubleTribute := none,
            inBattle := [], noTraps := false, foeNoTrapsInBattle := false, spLock := none, spLockFoe := false,
            sumNoTraps := false, defAfterAttack := false, defAtBattleEnd := false, screen := none,
-           directIf := none }
+           directIf := none, noSTOnAttack := false, lateAttack := false, lockAttack := none }
 
 /-- 这只怪兽的效果无效（禁忌的圣杯、废品同调士）：去掉持续效果（`MonsterSpec.strip`），记下原本的样子（`Monster.base`），
 发动的效果结算时不处理（`State.monNegated`）。

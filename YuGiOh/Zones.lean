@@ -1201,7 +1201,8 @@ theorem State.ZonesOk.normalSummon {s x : State} {i : Nat} {ts : List Nat} {pos 
             State.ZonesOk.tributeRelease (who := .mine) (off := s.auraOff) (fun _ => rfl) (fun _ => rfl) rfl h
           have h3 := State.ZonesOk.players (t := { s2.missTiming.modifyPlayer .mine fun p =>
             { p with monsters := p.monsters ++
-              [{ id := s.nextId, name := c.name, spec, series := c.series, pos, summoned := true }] } with nextId := s.nextId + 1 })
+              [{ id := s.nextId, name := c.name, spec, series := c.series, pos, summoned := true,
+                 normalUp := pos == .attack }] } with nextId := s.nextId + 1 })
             (State.ZonesOk.addMonster (State.ZonesOk.missTiming h2)) rfl rfl
           split
           · exact State.ZonesOk.endSummon h3 (State.ZonesOk.summonSuccess (State.ZonesOk.addPending h3))
@@ -1387,7 +1388,7 @@ theorem State.ZonesOk.turnAction {s x : State} {a : Action} (h : s.ZonesOk) (hx 
       · simp only [Option.some.injEq] at hx
         subst hx
         have h1 := State.ZonesOk.updateAt (who := .mine) (i := i)
-          (f := fun m => { m with pos := m.pos.flip, posChanged := true }) (fun _ => rfl) h
+          (f := Monster.flipped) (fun _ => rfl) h
         split <;> (try split) <;> exact h1.same fun side => by cases side <;> exact ⟨rfl, rfl⟩
       · contradiction
     · contradiction

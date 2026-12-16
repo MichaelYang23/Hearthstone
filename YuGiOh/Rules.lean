@@ -259,6 +259,11 @@ def State.jinzoOn (s : State) : Bool :=
   [Side.mine, .opp].any fun who => (s.player who).monsters.any fun m =>
     m.faceUp && m.spec.noTraps && !s.summoningIds.contains m.id
 
+/-- `who` 一方现在不能发动魔法·陷阱卡吗：对方场上表侧表示的古代的机械巨人（`MonsterSpec.noSTOnAttack`）是这个
+战斗阶段最后宣言攻击的怪兽（`State.lastAttacker`） -/
+def State.stLock (s : State) (who : Side) : Bool :=
+  (s.player who.other).monsters.any fun m => m.faceUp && m.spec.noSTOnAttack && s.lastAttacker == some m.id
+
 /-- 场上的陷阱卡的效果无效吗：场上有表侧表示的人造人-念力震慑者（`MonsterSpec.noTraps`），或者有编号不是 `self` 的
 表侧表示的王宫的通告（`Aura.negateTraps`）。`self` 是这张陷阱卡在魔法与陷阱区的编号（连锁上结算的陷阱卡是 `none`）。
 王宫的通告自己被无效了也照样算：那时别的陷阱卡反正也被无效了（人造人-念力震慑者，或者另一张王宫的通告：
@@ -418,11 +423,12 @@ def State.updateMonster (s : State) (side : Side) (id : Nat) (f : Monster → Mo
   s.modifyPlayer side fun p => { p with monsters := p.monsters.map fun m => if m.id == id then f m else m }
 
 /-- 战斗阶段结束（进入主要阶段 2）：这回合攻击、进入过伤害步骤的（`Monster.battled`），有「这张卡攻击的场合，
-战斗阶段结束时变成守备表示」（`MonsterSpec.defAtBattleEnd`）的表侧攻击表示的怪兽变成表侧守备表示 -/
+战斗阶段结束时变成守备表示」（`MonsterSpec.defAtBattleEnd`）的表侧攻击表示的怪兽变成表侧守备表示；
+最后宣言攻击的怪兽（`State.lastAttacker`）清空 -/
 def State.endBattlePhase (s : State) : State :=
   { s.modifyPlayer .mine (fun p => { p with monsters := p.monsters.map fun m =>
       if m.spec.defAtBattleEnd && m.battled && m.pos == .attack then { m with pos := .defense } else m }) with
-    phase := .main2 }
+    phase := .main2, lastAttacker := none }
 
 /-- 改变 `side` 一方编号为 `id` 的第一只怪兽（场上的怪兽编号各不相同，所以就是那只怪兽） -/
 def State.updateFirst (s : State) (side : Side) (id : Nat) (f : Monster → Monster) : State :=
@@ -745,13 +751,25 @@ def State.defOf (s : State) (side : Side) (m : Monster) : Nat :=
 def State.piercingOf (s : State) (side : Side) (m : Monster) : Bool :=
   m.spec.piercing || (s.mods side m).piercing
 
-/-- `side` 一方的怪兽 `m` 被持续效果禁止宣言攻击吗（超重力网、和平使者、六芒星之咒缚……） -/
-def State.attackBlocked (s : State) (side : Side) (m : Monster) : Bool :=
+/-- `side` 一方的怪兽 `m` 被魔法与陷阱区的卡的持续效果禁止宣言攻击吗（超重力网、和平使者、六芒星之咒缚、
+怨灵的湿地带……） -/
+def State.auraBlocked (s : State) (side : Side) (m : Monster) : Bool :=
   [Side.mine, .opp].any fun who => (s.player who).spellTraps.any fun c =>
     c.faceUp && !s.auraOff c && c.card.kind.auras.any fun
-      | .noAttack f => f.matches who side m && decide (f.minAtk ≤ s.atkOf side m)
+      | .noAttack f => f.matches who side m && decide (f.minAtk ≤ s.atkOf side m) && (!f.fresh || m.fresh)
       | .bind _ => c.attached == some m.id
       | .stats .. | .negateTraps => false
+
+/-- `side` 一方的怪兽 `m` 被场上表侧表示的怪兽的「……的怪兽不能攻击」（`MonsterSpec.lockAttack`）禁止宣言攻击吗
+（巨角猛犸） -/
+def State.monsterBlocked (s : State) (side : Side) (m : Monster) : Bool :=
+  [Side.mine, .opp].any fun who => (s.player who).monsters.any fun c =>
+    c.faceUp && c.spec.lockAttack.any fun f => f.matches who side m && (!f.fresh || m.fresh)
+
+/-- `side` 一方的怪兽 `m` 不能宣言攻击吗：通常召唤的回合的过迟的兽人（`MonsterSpec.lateAttack`），
+魔法与陷阱区的卡的持续效果（`State.auraBlocked`），怪兽的持续效果（`State.monsterBlocked`） -/
+def State.attackBlocked (s : State) (side : Side) (m : Monster) : Bool :=
+  (m.spec.lateAttack && m.normalUp) || s.auraBlocked side m || s.monsterBlocked side m
 
 /-- `who` 一方场上的怪兽 `c` 的「对方不能选择……作为攻击对象」（`Screen`）让同一方场上的怪兽 `m` 不能被选择吗
 （`ms` 是 `who` 一方场上的怪兽）：`c` 要表侧表示 -/
@@ -2205,9 +2223,9 @@ def State.timingOk (s : State) (who : Side) (fromHand : Bool) : CardKind → Boo
       | some (tr, _) => (s.window.isSome || tr == .free || tr == .main) && s.triggerOk who tr
       | none => false
   | .spell t .. =>
-    if t == .quick then (!fromHand || who == .mine) && s.triggerOk who .free
-    else who == .mine && s.isOpen && s.isMain
-  | .trap _ tr .. => !fromHand && s.triggerOk who tr && !s.trapLock who
+    (if t == .quick then (!fromHand || who == .mine) && s.triggerOk who .free
+     else who == .mine && s.isOpen && s.isMain) && !s.stLock who
+  | .trap _ tr .. => !fromHand && s.triggerOk who tr && !s.trapLock who && !s.stLock who
 
 /-- 动作里的对象在范围里 -/
 def State.targetInRange (s : State) : Option Target → Bool
@@ -2747,7 +2765,8 @@ def State.normalSummon (s : State) (i : Nat) (ts : List Nat) (pos : Position) : 
           -- 解放的怪兽送去墓地之后才召唤：它们「……时，可以……」的效果错过时点
           let s2 := (((s1.releaseWith (tributes.map Monster.id) true s.auraOff).toGrave .mine tributes false false)
             |>.detach (SetCard.attachedTo (tributes.map Monster.id))).missTiming
-          let m : Monster := { id := s.nextId, name := c.name, spec, series := c.series, pos, summoned := true }
+          let m : Monster := { id := s.nextId, name := c.name, spec, series := c.series, pos, summoned := true,
+                               normalUp := pos == .attack }
           let s3 := { s2.modifyPlayer .mine fun p => { p with monsters := p.monsters ++ [m] }
             with nextId := s.nextId + 1 }
           some (if pos == .attack then
@@ -2996,6 +3015,10 @@ def Position.flip : Position → Position
   | .defense => .attack
   | .faceDown => .attack
 
+/-- 手动改变表示形式之后的样子：记下改变过表示形式（`Monster.posChanged`），里侧表示的话记下反转召唤（`Monster.flipUp`） -/
+def Monster.flipped (m : Monster) : Monster :=
+  { m with pos := m.pos.flip, posChanged := true, flipUp := m.flipUp || m.pos == .faceDown }
+
 /-- 改变自己第 `i` 只怪兽的表示形式：攻击 ↔ 守备，里侧守备表示的翻成攻击表示（反转召唤，打开响应窗口）。
 只能在主要阶段；这回合召唤、盖放、特殊召唤的怪兽，已经改变过表示形式的怪兽，攻击过的怪兽，
 连接怪兽（总是攻击表示）都不行；这回合不能反转召唤的话（`Player.noSummon`）里侧表示的怪兽不行。 -/
@@ -3005,8 +3028,7 @@ def State.changePosition (s : State) (i : Nat) : Option State :=
     if s.isMain && !m.summoned && !m.posChanged && m.attacks == 0 && !s.positionLocked m && !m.spec.isLink &&
         (m.pos != .faceDown || !s.me.noSummon) then
       let s1 := s.modifyPlayer .mine fun p =>
-        { p with monsters := updateAt (fun m => { m with pos := m.pos.flip, posChanged := true })
-                   p.monsters i, summonedUp := p.summonedUp || m.pos == .faceDown }
+        { p with monsters := updateAt Monster.flipped p.monsters i, summonedUp := p.summonedUp || m.pos == .faceDown }
       some (if m.pos == .faceDown then
           if s1.negatable .flip then s.beginSummon s1 [m.id] .flip (m.fires .mine .flipSummon)
           else (s1.addPending (m.fires .mine .flipSummon)).openWindow (.summoned m.id true)
@@ -3019,7 +3041,7 @@ def State.changePosition (s : State) (i : Nat) : Option State :=
 /-- 自己第 `i` 只怪兽攻击对方第 `t` 只怪兽（`none` 是直接攻击）。
 只能在战斗阶段；攻击的怪兽必须是表侧攻击表示，这回合的攻击次数还没用完；不能被「不能宣言攻击」的效果限制。
 对方场上有怪兽时，只有能直接攻击的怪兽（`State.canDirect`）才能直接攻击；「不能选择为攻击对象」的怪兽（`State.screened`）不能被攻击，
-但也算对方场上的怪兽。宣言之后打开响应窗口，伤害计算在之后进行。 -/
+但也算对方场上的怪兽。宣言之后记下最后宣言攻击的怪兽（`State.lastAttacker`），打开响应窗口，伤害计算在之后进行。 -/
 def State.attack (s : State) (i : Nat) (t : Option Nat) : Option State :=
   if s.phase == .battle && !s.me.cannotAttack then
     match s.me.monsters[i]? with
@@ -3033,7 +3055,8 @@ def State.attack (s : State) (i : Nat) (t : Option Nat) : Option State :=
         | some tgt =>
           let s1 := s.modifyPlayer .mine fun p =>
             { p with monsters := updateAt (fun m => { m with attacks := m.attacks + 1 }) p.monsters i }
-          some ({ s1 with battle := some { attacker := a.id, target := tgt } }.openWindow .attackDeclared)
+          some ({ s1 with battle := some { attacker := a.id, target := tgt }, lastAttacker := some a.id }.openWindow
+            .attackDeclared)
         | none => none
       else none
     | none => none

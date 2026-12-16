@@ -477,13 +477,31 @@ KEYWORD_SENTENCES = {
     "cannot be changed until the End Phase of your next turn.": "defAtBattleEnd",
     "If this card attacks, it is changed to Defense Position at the end of the Battle Phase, and its battle position "
     "cannot be changed until the end of your next turn.": "defAtBattleEnd",
+    # `MonsterSpec.noSTOnAttack` (`State.stLock`): `EFFECT_CANNOT_ACTIVATE` for the opponent on `EFFECT_TYPE_ACTIVATE`
+    # (card activations, not monster effects) while `Duel.GetAttacker()==e:GetHandler()`; ygopro keeps `core.attacker`
+    # after the attack until the next attack declaration or the end of the Battle Phase (`State.lastAttacker`).
+    # Ancient Gear Golem, Ancient Gear Soldier.
+    "If this card attacks, your opponent cannot activate any Spell/Trap Cards until the end of the Damage Step.":
+        "noSTOnAttack",
+    # `MonsterSpec.lateAttack` (`Monster.normalUp`, `State.attackBlocked`): on `EVENT_SUMMON_SUCCESS` (Normal Summons
+    # only, not Sets or Special Summons) the card gets `EFFECT_CANNOT_ATTACK` until the End Phase; it is disabled with
+    # the card's effects. Tardy Orc.
+    "This card cannot attack the turn it is Normal Summoned.": "lateAttack",
+    # `MonsterSpec.lockAttack` (`State.monsterBlocked`): `EFFECT_CANNOT_ATTACK` on the opponent's monsters with
+    # `STATUS_SUMMON_TURN`, `STATUS_FLIP_SUMMON_TURN` or `STATUS_SPSUMMON_TURN` (Lua `IsStatus` is true for any of the
+    # bits; `MonsterFilter.fresh`, `Monster.fresh`; a Set monster has `STATUS_SUMMON_TURN` too). Big-Tusked Mammoth.
+    "Monsters your opponent controls cannot attack the turn they are Summoned.":
+        "lockAttack := some { side := some .opp, fresh := true }",
 }
 KEYWORD_ZH = {"piercing": "贯穿", "directAttack": "直接攻击", "doubleAttack": "两次攻击",
               "noBattleDamage": "这张卡进行的战斗中自己不受战斗伤害", "noSpecial": "不能特殊召唤",
               "noTraps": "陷阱卡不能发动，场上的陷阱卡的效果无效", "foeNoTrapsInBattle": "战斗阶段中对方不能发动陷阱卡",
               "sumNoTraps": "召唤成功时陷阱卡不能发动", "defAfterAttack": "攻击的场合伤害步骤结束时变成守备表示",
               "defAtBattleEnd": "攻击的场合战斗阶段结束时变成守备表示",
-              "combo": "自己的主要阶段 1 有 2 环以上的连锁发生过的场合，这回合可以攻击 2 次"}
+              "combo": "自己的主要阶段 1 有 2 环以上的连锁发生过的场合，这回合可以攻击 2 次",
+              "noSTOnAttack": "这张卡攻击的场合，对方直到伤害步骤结束时魔法·陷阱卡不能发动",
+              "lateAttack": "这张卡在通常召唤的回合不能攻击",
+              "lockAttack := some { side := some .opp, fresh := true }": "对方场上的怪兽在召唤·反转召唤·特殊召唤的回合不能攻击"}
 
 # "Destroy the 1 Attack Position monster on the field with the highest ATK (your choice, if tied)." and the like
 # (`Effect.destroyTop`, `Top`): the scripts take the matching monsters at resolution, `GetMaxGroup` (`GetMinGroup`) of
@@ -2443,6 +2461,10 @@ CONTINUOUS_SPELL_TEMPLATES = [
     (r"Monsters with (\d+) or more ATK cannot declare an attack\. Once per turn, during your Standby "
      r"Phase, pay (\d+) LP or destroy this card\.",
      lambda m: {"effect": ".nothing", "auras": [f".noAttack {lean_filter(minAtk=m[1])}"]}),
+    # Vengeful Bog Spirit: `EFFECT_CANNOT_ATTACK` on both fields for monsters with `STATUS_SUMMON_TURN`,
+    # `STATUS_FLIP_SUMMON_TURN` or `STATUS_SPSUMMON_TURN` (`MonsterFilter.fresh`, `Monster.fresh`).
+    (r"Monsters cannot attack the turn they are Summoned\.",
+     lambda m: {"effect": ".nothing", "auras": [f".noAttack {lean_filter(fresh='true')}"]}),
 ]
 CONTINUOUS_TRAP_TEMPLATES = [
     (r"Level (\d+) or higher monsters cannot attack\.",
@@ -4028,7 +4050,8 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
           "不会被战斗破坏 / "
          "不受战斗伤害 / 召唤规则的特殊召唤 / 可以作为 2 只的数量解放 / 可以不用解放作召唤 / "
          "只在伤害步骤内的攻击力变化 / 封锁陷阱卡 / 封锁特殊召唤 / 召唤成功时陷阱卡不能发动 / 攻击之后变成守备表示 / 连击 / "
-         "不能选择为攻击对象 / 有条件的直接攻击的固定写法（封锁特殊召唤的前面可以是「这张卡不能特殊召唤」），"
+         "不能选择为攻击对象 / 有条件的直接攻击 / 攻击时对方魔法·陷阱卡不能发动 / 召唤的回合不能攻击的固定写法"
+         "（封锁特殊召唤的前面可以是「这张卡不能特殊召唤」），"
          "或者整段符合一个手坑、从手卡发动的起动效果、诱发效果、起动效果、诱发即时效果的模板"
          "（也可以是贯穿 / 直接攻击 / 不能选择为攻击对象加上一个诱发效果）"),
         ("额外卡组的怪兽", len(extras), sum(kinds[f"{k} Monster"] for k in EXTRA),
