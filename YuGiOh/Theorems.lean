@@ -3717,14 +3717,59 @@ theorem State.cond_no_activate_opp {s : State} {fromHand : Bool} {i : Nat} {c : 
   have : s.condOk s.priority c = false := by simp [State.condOk, hc, hm]
   simp only [State.canActivate, this, Bool.and_false]
 
-/-- **发动条件**：「自己场上有「黑魔术师」存在的场合才能发动」的卡（千把刀、我我我电击），
-自己场上没有表侧表示的满足条件的怪兽的话不能发动（里侧表示的不算） -/
+/-- **发动条件**：「自己场上有……的场合才能发动」的卡（千把刀、我我我电击、暗黑灭绝切割、极炎舞-「辰斗」），
+有一个条件不成立的话不能发动 -/
 theorem State.cond_no_activate_ctl {s : State} {fromHand : Bool} {i : Nat} {c : Card} {t : Option Target}
-    {d : List Nat} {f : CardFilter} (hc : c.ifControl = some f)
-    (hm : (s.player s.priority).monsters.any (fun m => m.faceUp && f.matches m.toCard) = false) :
+    {d : List Nat} {k : Control} (hc : k ∈ c.ifControl) (hk : k.holds s s.priority = false) :
     s.canActivate fromHand i c t d = false := by
-  have : s.condOk s.priority c = false := by simp [State.condOk, hc, hm]
+  have : s.condOk s.priority c = false := by
+    have : c.ifControl.all (·.holds s s.priority) = false := List.all_eq_false.2 ⟨k, hc, by simp [hk]⟩
+    simp [State.condOk, this]
   simp only [State.canActivate, this, Bool.and_false]
+
+/-- **「自己场上有……」只看自己的场上**（千把刀、暗黑灭绝切割）：`both` 不是真的话，
+对方场上有多少满足条件的卡都没关系 -/
+theorem Control.holds_mine {k : Control} (hb : k.both = false) (s : State) (who : Side) :
+    k.holds s who = decide (k.count ≤ (s.player who).ctlCount k) := by
+  simp [Control.holds, hb]
+
+/-- **「场上有……存在的场合」**（流星、神罚、王家长眠之谷的王墓）：`both` 的话，满足条件的卡在对方场上也可以 -/
+theorem Control.holds_opp {k : Control} (hb : k.both = true) {s : State} {who : Side}
+    (h : k.count ≤ (s.player who.other).ctlCount k) : k.holds s who = true := by
+  simp only [Control.holds, hb, ite_true, decide_eq_true_eq]
+  omega
+
+/-- **魔法与陷阱区的卡只在条件不只看怪兽时才算**：条件的卡的种类是怪兽卡的话（千把刀、暗黑灭绝切割），
+表侧表示的魔法陷阱卡（灵摆区的怪兽卡也是）不算，只数怪兽区 -/
+theorem Player.ctlCount_monster {p : Player} {k : Control} (hs : k.filter.sort = .monster) :
+    p.ctlCount k = (p.monsters.filter fun m =>
+      (m.faceUp || k.faceDown) && (!k.attack || m.pos == .attack) && k.filter.matches m.toCard).length := by
+  simp [Player.ctlCount, hs]
+
+/-- **里侧表示的怪兽不算**（`faceDown` 不是真的话）：怪兽区里全是里侧表示的怪兽、条件只看怪兽的话，一张也不算 -/
+theorem Player.ctlCount_faceDown {p : Player} {k : Control} (hd : k.faceDown = false) (hs : k.filter.sort = .monster)
+    (h : ∀ m ∈ p.monsters, m.faceUp = false) : p.ctlCount k = 0 := by
+  rw [Player.ctlCount_monster hs, List.length_eq_zero_iff, List.filter_eq_nil_iff]
+  intro m hm
+  simp [h m hm, hd]
+
+/-- **只算攻击表示的怪兽**（永火防护罩）：守备表示的怪兽不算 -/
+theorem Player.ctlCount_attack {p : Player} {k : Control} (ha : k.attack = true) (hs : k.filter.sort = .monster)
+    (h : ∀ m ∈ p.monsters, m.pos ≠ .attack) : p.ctlCount k = 0 := by
+  rw [Player.ctlCount_monster hs, List.length_eq_zero_iff, List.filter_eq_nil_iff]
+  intro m hm
+  simp [h m hm, ha]
+
+/-- **同调怪兽、超量怪兽**（精神同调波、世代之力）：`how` 是 `some h` 的条件只有那种怪兽满足 -/
+theorem CardFilter.matches_how {f : CardFilter} {h : SpHow} (hh : f.how = some h) {c : Card}
+    (hm : f.matches c = true) (spec : MonsterSpec) (hk : c.kind = .monster spec) : spec.madeBy = some h := by
+  unfold CardFilter.matches at hm
+  rw [hk] at hm
+  have ho : f.monsterOk spec = true := by
+    cases hs : f.sort <;> simp_all
+  unfold CardFilter.monsterOk at ho
+  simp only [Bool.and_eq_true, hh, Option.all_some] at ho
+  exact (beq_iff_eq.1 ho.2).symm
 
 /-- **发动条件**：「自己手卡 0 张的时候才能发动」的卡（魔力爆发），自己有手卡的话不能发动 -/
 theorem State.cond_no_activate_hand {s : State} {fromHand : Bool} {i : Nat} {c : Card} {t : Option Target}
@@ -4856,7 +4901,7 @@ theorem CardFilter.matches_normal {f : CardFilter} {c : Card} (hf : f.sort = .mo
   refine ⟨spec, hk, ?_⟩
   unfold CardFilter.monsterOk at ho
   simp only [hn, Bool.not_true, Bool.false_or, Bool.and_eq_true] at ho
-  exact ho.2
+  exact ho.1.2
 
 /-- **检索魔法卡**（星球改造、名工 虎铁）：卡的种类是“某种魔法卡”的话，满足条件的一定是这种魔法卡 -/
 theorem CardFilter.matches_spell {f : CardFilter} {c : Card} {t : SpellType} (hf : f.sort = .spell (some t))

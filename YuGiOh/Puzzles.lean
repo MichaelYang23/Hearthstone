@@ -11551,4 +11551,168 @@ theorem puzzle286_rules :
       some ([3000, 800], ["猛力反击", "突进"]) := by
   decide
 
+/-! ## 残局 287：暗黑灭绝切割
+
+自己场上有黑魔术师（攻 2500）和恶魔召唤（攻 2500），手卡是暗黑灭绝切割（通常魔法：自己场上有暗属性怪兽 3 只以上的场合
+才能发动，以场上 1 张表侧表示的卡为对象，把它除外）和碎块人（暗属性 4 星，攻 850）。
+对手场上没有怪兽，有表侧表示的和平使者（攻击力 1500 以上的怪兽不能攻击宣言），基本分 5850。
+
+只有 2 只暗属性怪兽，暗黑灭绝切割不能发动。先召唤碎块人（3 只），再把和平使者除外，三只直接攻击：5850。
+不除外和平使者的话只有碎块人能攻击（850）。 -/
+
+def puzzle287 (lp : Nat) : State :=
+  State.setup { monsters := [darkMagician.toMonster, summonedSkull.toMonster], hand := [darkMambele, blocker] }
+    { lp, spellTraps := [faceUp messengerOfPeace] }
+
+theorem puzzle287_line :
+    (puzzle287 5850).isLethal [.summon 1 [], .pass, .pass, .activate 0 (some (.spellTrap .opp 0)), .pass, .pass,
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass,
+      .attack 2 none, .pass, .pass, .pass, .pass] = true := by
+  decide
+
+theorem puzzle287_wins : (puzzle287 5850).Wins := by decide +kernel
+
+theorem puzzle287_lp5851 : ¬ (puzzle287 5851).Wins := by decide +kernel
+
+/-- 召唤之前只有 2 只暗属性怪兽，暗黑灭绝切割不能发动；把碎块人里侧守备表示盖放也不行（里侧表示的不算）；
+对手场上的暗属性怪兽不算；和平使者在场上的话黑魔术师不能攻击宣言 -/
+theorem puzzle287_rules :
+    ((puzzle287 8000).run [.activate 0 (some (.spellTrap .opp 0))]).isSome = false ∧
+    ((puzzle287 8000).run [.set 1 [], .activate 0 (some (.spellTrap .opp 0))]).isSome = false ∧
+    ((State.setup { monsters := [blocker.toMonster], hand := [darkMambele] }
+        { monsters := [darkMagician.toMonster, summonedSkull.toMonster], spellTraps := [faceUp messengerOfPeace] }).run
+      [.activate 0 (some (.spellTrap .opp 0))]).isSome = false ∧
+    ((puzzle287 8000).run [.toBattle, .pass, .pass, .attack 0 none]).isSome = false := by
+  decide
+
+/-! ## 残局 288：精神同调波
+
+自己场上有游击风筝（调整，4 星，攻 1600。从场上送去墓地的场合，给与对方 500 伤害）和格斗战士 阿提米特（3 星，攻 700），
+额外卡组是废铁死亡恶魔（7 星同调怪兽，攻 2700），手卡是精神同调波（通常魔法：自己场上有同调怪兽的场合才能发动，
+以对方场上 1 只怪兽为对象破坏）。对手场上有青眼白龙（攻 3000），基本分 3200。
+
+同调召唤废铁死亡恶魔（游击风筝 500），精神同调波破坏青眼白龙，废铁死亡恶魔直接攻击 2700：3200。 -/
+
+def puzzle288 (lp : Nat) : State :=
+  State.setup { monsters := [guerillaKite.toMonster, battleWarrior.toMonster], hand := [synchBlastWave],
+                extra := [scrapArchfiend] }
+    { lp, monsters := [blueEyesWhiteDragon.toMonster] }
+
+theorem puzzle288_line :
+    (puzzle288 3200).isLethal [.extraSummon 0 [0, 1] false, .trigger 0 none, .pass, .pass,
+      .activate 0 (some (.monster .opp 0)), .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass,
+      .pass] = true := by
+  decide
+
+theorem puzzle288_wins : (puzzle288 3200).Wins := by decide +kernel
+
+theorem puzzle288_lp3201 : ¬ (puzzle288 3201).Wins := by decide +kernel
+
+/-- 同调召唤之前精神同调波不能发动；同调怪兽以外的怪兽（青眼白龙）不算，对手场上的同调怪兽也不算 -/
+theorem puzzle288_rules :
+    ((puzzle288 8000).run [.activate 0 (some (.monster .opp 0))]).isSome = false ∧
+    ((State.setup { monsters := [blueEyesWhiteDragon.toMonster], hand := [synchBlastWave] }
+        { monsters := [darkMagician.toMonster] }).run [.activate 0 (some (.monster .opp 0))]).isSome = false ∧
+    ((State.setup { monsters := [blueEyesWhiteDragon.toMonster], hand := [synchBlastWave] }
+        { monsters := [scrapArchfiend.toMonster] }).run [.activate 0 (some (.monster .opp 0))]).isSome = false := by
+  decide
+
+/-! ## 残局 289：永火防护罩
+
+自己场上有永火弓手（攻 2000，自己没有手卡的话可以直接攻击），盖放着永火防护罩（反击陷阱：自己场上有表侧攻击表示的
+「永火」怪兽、自己没有手卡的场合，对方发动魔法·陷阱卡、怪兽的效果时，那个发动无效并破坏），没有手卡。
+对手场上有黑魔术师（攻 2500），盖放着魔法筒，基本分 2000。
+
+永火弓手直接攻击，对手发动魔法筒，自己连锁永火防护罩：2000。 -/
+
+def puzzle289 (lp : Nat) : State :=
+  State.setup { monsters := [infernityArcher.toMonster], spellTraps := [infernityBarrier.toSet] }
+    { lp, monsters := [darkMagician.toMonster], spellTraps := [magicCylinder.toSet] }
+
+theorem puzzle289_line :
+    (puzzle289 2000).isLethal [.toBattle, .pass, .pass, .attack 0 none, .pass, .activateSet 0 none,
+      .activateSet 0 none, .pass, .pass, .pass, .pass] = true := by
+  decide
+
+theorem puzzle289_wins : (puzzle289 2000).Wins := by decide +kernel
+
+theorem puzzle289_lp2001 : ¬ (puzzle289 2001).Wins := by decide +kernel
+
+/-- 不连锁的话魔法筒给与自己 2000；永火弓手是守备表示的话（青眼白龙直接攻击）永火防护罩不能发动；
+自己有手卡的话也不能；自己发动的卡（援军）它不能无效 -/
+theorem puzzle289_rules :
+    ((puzzle289 8000).run [.toBattle, .pass, .pass, .attack 0 none, .pass, .activateSet 0 none, .pass, .pass]).map
+      (fun s => (s.me.lp, s.opp.lp)) = some (6000, 8000) ∧
+    ((State.setup { monsters := [infernityArcher.toMonster .defense, blueEyesWhiteDragon.toMonster],
+                    spellTraps := [infernityBarrier.toSet] } { spellTraps := [magicCylinder.toSet] }).run
+      [.toBattle, .pass, .pass, .attack 1 none, .pass, .activateSet 0 none, .activateSet 0 none]).isSome = false ∧
+    ((State.setup { monsters := [infernityArcher.toMonster, blueEyesWhiteDragon.toMonster], hand := [ookazi],
+                    spellTraps := [infernityBarrier.toSet] } { spellTraps := [magicCylinder.toSet] }).run
+      [.toBattle, .pass, .pass, .attack 1 none, .pass, .activateSet 0 none, .activateSet 0 none]).isSome = false ∧
+    ((State.setup { monsters := [infernityArcher.toMonster], spellTraps := [infernityBarrier.toSet,
+                    reinforcements.toSet] } {}).run
+      [.activateSet 1 (some (.monster .mine 0)), .pass, .activateSet 0 none]).isSome = false := by
+  decide
+
+/-! ## 残局 290：吊顶
+
+自己场上有里侧守备表示的恶魔召唤（攻 2500），盖放着吊顶（通常陷阱：场上有怪兽 4 只以上的场合才能发动，
+表侧表示的怪兽全部破坏），手卡是碎块人（4 星，攻 850）。对手场上有青眼白龙（攻 3000）和黑魔术师（攻 2500），基本分 2500。
+
+场上只有 3 只怪兽。召唤碎块人（里侧表示的恶魔召唤也算）发动吊顶，破坏对手的两只（碎块人也被破坏），
+再反转召唤恶魔召唤直接攻击：2500。先反转召唤的话恶魔召唤也被破坏。 -/
+
+def puzzle290 (lp : Nat) : State :=
+  State.setup { monsters := [summonedSkull.toMonster .faceDown], hand := [blocker],
+                spellTraps := [needleCeiling.toSet] }
+    { lp, monsters := [blueEyesWhiteDragon.toMonster, darkMagician.toMonster] }
+
+theorem puzzle290_line :
+    (puzzle290 2500).isLethal [.summon 0 [], .pass, .pass, .activateSet 0 none, .pass, .pass, .changePosition 0, .pass,
+      .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by
+  decide
+
+theorem puzzle290_wins : (puzzle290 2500).Wins := by decide +kernel
+
+theorem puzzle290_lp2501 : ¬ (puzzle290 2501).Wins := by decide +kernel
+
+/-- 只有 3 只怪兽的时候吊顶不能发动；先反转召唤恶魔召唤再召唤碎块人的话，吊顶把自己的两只也破坏；
+把碎块人盖放也是 4 只，自己的两只都是里侧表示，留在场上 -/
+theorem puzzle290_rules :
+    ((puzzle290 8000).run [.activateSet 0 none]).isSome = false ∧
+    ((puzzle290 8000).run [.changePosition 0, .pass, .pass, .summon 0 [], .pass, .pass, .activateSet 0 none, .pass,
+      .pass]).map (fun s => (s.me.monsters.length, s.opp.monsters.length)) = some (0, 0) ∧
+    ((puzzle290 8000).run [.set 0 [], .activateSet 0 none, .pass, .pass]).map
+      (fun s => (s.me.monsters.map (·.name), s.opp.monsters.length)) = some (["恶魔召唤", "碎块人"], 0) := by
+  decide
+
+/-! ## 残局 291：黄金色的竹光
+
+自己场上有黑魔术师（攻 2500），手卡是黄金色的竹光（通常魔法：自己场上有「竹光」装备魔法卡的场合才能发动，抽 2 张）
+和折断的竹光（「竹光」装备魔法），卡组是 2 张昼夜的大火灾（给与对方 800 伤害）。对手场上有青眼白龙（攻 3000），
+基本分 1600。
+
+先把折断的竹光装备给黑魔术师，再发动黄金色的竹光抽 2 张，两张昼夜的大火灾：1600。 -/
+
+def puzzle291 (lp : Nat) : State :=
+  State.setup { monsters := [darkMagician.toMonster], hand := [goldenBambooSword, brokenBambooSword],
+                deck := [ookazi, ookazi] } { lp, monsters := [blueEyesWhiteDragon.toMonster] }
+
+theorem puzzle291_line :
+    (puzzle291 1600).isLethal [.activate 1 (some (.monster .mine 0)), .pass, .pass, .activate 0 none, .pass, .pass,
+      .activate 0 none, .pass, .pass, .activate 0 none, .pass, .pass] = true := by
+  decide
+
+theorem puzzle291_wins : (puzzle291 1600).Wins := by decide +kernel
+
+theorem puzzle291_lp1601 : ¬ (puzzle291 1601).Wins := by decide +kernel
+
+/-- 没有装备魔法卡的时候黄金色的竹光不能发动；盖放着的折断的竹光不算（要表侧表示） -/
+theorem puzzle291_rules :
+    ((puzzle291 8000).run [.activate 0 none]).isSome = false ∧
+    ((State.setup { monsters := [darkMagician.toMonster], hand := [goldenBambooSword],
+                    spellTraps := [brokenBambooSword.toSet], deck := [ookazi, ookazi] } {}).run
+      [.activate 0 none]).isSome = false := by
+  decide
+
 end YuGiOh.Puzzles

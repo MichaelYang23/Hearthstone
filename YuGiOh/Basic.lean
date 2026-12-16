@@ -105,7 +105,8 @@
   「通常召唤时发动的怪兽效果发动时」（`Trigger.summonEffect`，叠返）是通常召唤成功时诱发的怪兽效果
   （`Link.onSummon`：反转召唤成功时诱发的效果不算）。别的「……发动时」（`Trigger.chaining`）写着只限对方的发动、
   只响应哪种卡的发动（装备魔法、永续魔法、永续陷阱、反击陷阱……）、也响应怪兽的效果、只在战斗阶段（陷阱干扰阵伤害计算时
-  不行）；「自己场上有……的场合」（羽翼之风、剑斗兽的战车、魔弹-死者连发、猛力反击）是 `Card.ifControl`。
+  不行）；「自己场上有……的场合」（羽翼之风、剑斗兽的战车、魔弹-死者连发、猛力反击）是 `Card.ifControl`
+  （「场上有……的场合」的神罚、王家长眠之谷的王墓双方场上的都算，永火防护罩只算表侧攻击表示的，还要自己没有手卡）。
   让对方抽 1 张的（魔宫的贿赂、无偿交换）对方卡组没有卡的话不能发动；
 * 「不能特殊召唤」的怪兽（`MonsterSpec.noSpecial`，死灵骑士）不能被效果从墓地、卡组、手卡特殊召唤；
 * **以墓地的卡为对象加入手卡**（`Effect.recover`：魔法石采掘、魔法再生、死者转生、战士生还）：发动时以自己墓地里
@@ -399,6 +400,29 @@ inductive CardSort where
   | any
   deriving Repr, DecidableEq
 
+/-- 怎样特殊召唤的：效果（死者苏生、从卡组·手卡·墓地特殊召唤），融合召唤（融合魔法的效果），
+同调、超量、连接召唤，灵摆召唤（`extra` 为真时是从额外卡组表侧表示的灵摆怪兽），
+召唤规则的特殊召唤（`MonsterSpec.proc`，电子龙），仪式召唤（仪式魔法的效果，`Effect.ritual`）。
+融合、同调、超量、连接召唤都是从额外卡组特殊召唤 -/
+inductive SpHow where
+  | effect
+  | fusion
+  | ritual
+  | synchro
+  | xyz
+  | link
+  | pendulum (extra : Bool)
+  | proc
+  deriving Repr, DecidableEq
+
+/-- 从额外卡组特殊召唤 -/
+def SpHow.fromExtra : SpHow → Bool
+  | .effect => false
+  | .pendulum e => e
+  | .proc => false
+  | .ritual => false
+  | _ => true
+
 /-- 手卡、卡组里的卡要满足的条件：卡的种类（`sort`，默认是怪兽卡），怪兽卡的条件（「攻击力 1500 以下的地属性怪兽」
 「3 星怪兽」「5 星以上的通常怪兽」，看的是卡上原本的数值），卡名，系列（「「元素英雄」怪兽」「「卡通」卡」），
 「除了……以外」的卡名。列表是空的表示不限。 -/
@@ -426,30 +450,10 @@ structure CardFilter where
   /-- 「除了……以外」：这些卡名的卡不能选。子狸 当当（除了「子狸 当当」以外的 2 星兽族怪兽）、
   武器召唤师（除了「精灵剑士」「冥界的番人」……以外的「守护者」卡） -/
   except : List String := []
+  /-- 只限这种怪兽（`MonsterSpec.madeBy`）：融合怪兽（`.fusion`）、同调怪兽（`.synchro`）、超量怪兽（`.xyz`）、
+  连接怪兽（`.link`）、仪式怪兽（`.ritual`）。精神同调波（同调怪兽）、世代之力（超量怪兽） -/
+  how : Option SpHow := none
   deriving Repr, DecidableEq
-
-/-- 怎样特殊召唤的：效果（死者苏生、从卡组·手卡·墓地特殊召唤），融合召唤（融合魔法的效果），
-同调、超量、连接召唤，灵摆召唤（`extra` 为真时是从额外卡组表侧表示的灵摆怪兽），
-召唤规则的特殊召唤（`MonsterSpec.proc`，电子龙），仪式召唤（仪式魔法的效果，`Effect.ritual`）。
-融合、同调、超量、连接召唤都是从额外卡组特殊召唤 -/
-inductive SpHow where
-  | effect
-  | fusion
-  | ritual
-  | synchro
-  | xyz
-  | link
-  | pendulum (extra : Bool)
-  | proc
-  deriving Repr, DecidableEq
-
-/-- 从额外卡组特殊召唤 -/
-def SpHow.fromExtra : SpHow → Bool
-  | .effect => false
-  | .pendulum e => e
-  | .proc => false
-  | .ritual => false
-  | _ => true
 
 /-- 「发动的回合，自己不能……」（誓约）：这回合已经做过这件事的话不能发动；发动之后，这回合自己不能做这件事
 （发动被无效的话，这个限制也不算）。只限制发动的一方。魔法陷阱卡（`Card.oath`）和怪兽的起动效果
@@ -1664,6 +1668,22 @@ inductive LPCond where
   | gap (n : Nat)
   deriving Repr, DecidableEq
 
+/-- 「场上有……的场合才能发动」（`Card.ifControl`）的一个条件：场上满足 `filter` 的卡至少有 `count` 张
+（`Player.ctlCount`）。只算表侧表示的卡：怪兽区的怪兽（看卡上原本的数值，`Monster.toCard`）；`filter.sort` 不只是
+怪兽的话，魔法与陷阱区里表侧表示的卡（场地魔法、灵摆区的卡也是）也算（ygopro 的 `LOCATION_ONFIELD`）。
+千把刀（「黑魔术师」）、黄金色的竹光（「竹光」装备魔法卡）、猛禽突风（「急袭猛禽」卡） -/
+structure Control where
+  filter : CardFilter := {}
+  /-- 至少几张。暗黑灭绝切割（暗属性怪兽 3 只以上）、吊顶（场上的怪兽 4 只以上） -/
+  count : Nat := 1
+  /-- 对方场上的也算（「场上有……存在的场合」）。流星（「星尘」怪兽）、神罚（「天空圣域」） -/
+  both : Bool := false
+  /-- 只算表侧攻击表示的怪兽。永火防护罩 -/
+  attack : Bool := false
+  /-- 里侧表示的怪兽也算（`filter` 不限的时候）。吊顶（「场上有怪兽 4 只以上」，ygopro 的 `GetFieldGroupCount`） -/
+  faceDown : Bool := false
+  deriving Repr, DecidableEq
+
 /-- 一张卡（在手卡、卡组、墓地或者除外状态） -/
 structure Card where
   name : String
@@ -1681,9 +1701,10 @@ structure Card where
   /-- 「对方场上有怪兽的场合才能发动」（魔法陷阱卡；只在发动时看）。我我我学园的紧急联络网（「只有对方场上才有怪兽
   存在的场合」：和 `ifNoMonsters` 一起） -/
   ifOppMonsters : Bool := false
-  /-- 「自己场上有满足条件的怪兽的场合才能发动」（魔法陷阱卡；只在发动时看）：自己场上要有表侧表示的、卡上原本的数值
-  满足条件的怪兽。千把刀（「黑魔术师」）、我我我电击（「我我我」怪兽） -/
-  ifControl : Option CardFilter := none
+  /-- 「自己场上有……的场合才能发动」（魔法陷阱卡；只在发动时看）：每个条件都要满足（`Control.holds`）。
+  千把刀（自己场上有表侧表示的「黑魔术师」）、我我我电击（「我我我」怪兽）、暗黑灭绝切割（暗属性怪兽 3 只以上）、
+  极炎舞-「辰斗」（「炎星」怪兽和「炎舞」魔法陷阱卡）、王家长眠之谷的王墓（场上有「守墓」怪兽和「王家长眠之谷」） -/
+  ifControl : List Control := []
   /-- 「自己手卡 0 张的时候才能发动」（魔法陷阱卡；只在发动时看）。魔力爆发 -/
   ifNoHand : Bool := false
   /-- 「基本分……的场合才能发动」（魔法陷阱卡；只在发动时看，支付代价之前）。死亡流星、古之叶、英豪礼物、生命转换、
@@ -2385,6 +2406,20 @@ def MonsterSpec.hasLevel (m : MonsterSpec) : Bool :=
   match m.extra with
   | some (.xyz ..) | some (.link ..) => false
   | _ => true
+
+/-- 用额外卡组的这种怪兽的召唤方法（融合怪兽是融合召唤） -/
+def ExtraKind.spHow : ExtraKind → SpHow
+  | .fusion .. => .fusion
+  | .synchro .. => .synchro
+  | .xyz .. => .xyz
+  | .link .. => .link
+
+/-- 怪兽卡的种类（`CardFilter.how`）：额外卡组的怪兽是它的召唤方法（`ExtraKind.spHow`），仪式怪兽是 `.ritual`，
+别的怪兽没有 -/
+def MonsterSpec.madeBy (m : MonsterSpec) : Option SpHow :=
+  match m.extra with
+  | some k => some k.spHow
+  | none => if m.ritual then some .ritual else none
 
 /-- 连接怪兽 -/
 def MonsterSpec.isLink (m : MonsterSpec) : Bool :=

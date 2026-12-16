@@ -553,7 +553,7 @@ def CardFilter.monsterOk (f : CardFilter) (spec : MonsterSpec) : Bool :=
      | some n => decide (n ≤ spec.atk)
      | none => true) &&
     !f.notAttrs.contains spec.attr &&
-    (!f.normal || spec.normal)
+    (!f.normal || spec.normal) && f.how.all (some · == spec.madeBy)
 
 /-- 卡 `c` 满足条件 `f` 吗：卡名（包括「除了……以外」）、系列对哪种卡都要看；然后卡的种类要对（`f.sort`），
 是怪兽卡的话还要满足怪兽的条件（`CardFilter.monsterOk`） -/
@@ -2882,9 +2882,22 @@ def LPCond.holds : LPCond → Nat → Nat → Bool
   | .behind n, a, b => a + n ≤ b
   | .gap n, a, b => n ≤ lpGap a b
 
+/-- 玩家 `p` 的场上有几张卡算进「场上有……」的条件 `k`（`Control`）：怪兽区里满足条件的怪兽（表侧表示的，
+`k.faceDown` 时里侧表示的也算；`k.attack` 时只算攻击表示的；看卡上原本的数值），`k.filter.sort` 不只是怪兽的话
+加上魔法与陷阱区里表侧表示的、满足条件的卡 -/
+def Player.ctlCount (p : Player) (k : Control) : Nat :=
+  (p.monsters.filter fun m =>
+      (m.faceUp || k.faceDown) && (!k.attack || m.pos == .attack) && k.filter.matches m.toCard).length +
+    if k.filter.sort == .monster then 0 else (p.spellTraps.filter fun c => c.faceUp && k.filter.matches c.card).length
+
+/-- 「场上有……的场合」的条件 `k` 对 `who` 成立吗：`who` 的场上（`k.both` 时加上对方的场上）算进去的卡
+（`Player.ctlCount`）至少 `k.count` 张 -/
+def Control.holds (k : Control) (s : State) (who : Side) : Bool :=
+  decide (k.count ≤ (s.player who).ctlCount k + if k.both then (s.player who.other).ctlCount k else 0)
+
 /-- `who` 现在满足卡 `c` 的发动条件吗：「自己场上没有怪兽的场合才能发动」（`Card.ifNoMonsters`），
 「对方场上有怪兽的场合才能发动」（`Card.ifOppMonsters`），「自己手卡 0 张的时候才能发动」（`Card.ifNoHand`），
-「自己场上有……的场合才能发动」（`Card.ifControl`：表侧表示的、卡上原本的数值满足条件的怪兽），
+「自己场上有……的场合才能发动」（`Card.ifControl`：每个条件都要成立，`Control.holds`），
 「基本分……的场合才能发动」（`Card.ifLP`：支付代价之前的基本分），
 「自己场上没有表侧表示的卡存在的场合才能发动」（`Card.ifNoFaceUp`） -/
 def State.condOk (s : State) (who : Side) (c : Card) : Bool :=
@@ -2892,9 +2905,7 @@ def State.condOk (s : State) (who : Side) (c : Card) : Bool :=
     (!c.ifNoHand || (s.player who).hand.isEmpty) &&
     (!c.ifNoFaceUp || ((s.player who).monsters.all (!·.faceUp) && (s.player who).spellTraps.all (!·.faceUp))) &&
     (c.ifLP.all fun k => k.holds (s.player who).lp (s.player who.other).lp) &&
-    match c.ifControl with
-    | some f => (s.player who).monsters.any fun m => m.faceUp && f.matches m.toCard
-    | none => true
+    c.ifControl.all (·.holds s who)
 
 /-- 有优先权的一方现在能发动卡 `c`（第 `i` 张手卡或者魔法与陷阱区里的第 `i` 张卡）吗（对象的范围、时点、
 咒文速度、代价，这回合能不能发动这个卡名（检索效果的限制，或者「1 回合只能发动 1 张」的卡已经发动过），
@@ -3088,13 +3099,6 @@ def State.normalSummon (s : State) (i : Nat) (ts : List Nat) (pos : Position) : 
 def linkSum : List Nat → Nat → Bool
   | [], n => n == 0
   | r :: rs, n => (decide (1 ≤ n) && linkSum rs (n - 1)) || (decide (2 ≤ r) && decide (r ≤ n) && linkSum rs (n - r))
-
-/-- 用额外卡组的这种怪兽的召唤方法（融合怪兽是融合召唤） -/
-def ExtraKind.spHow : ExtraKind → SpHow
-  | .fusion .. => .fusion
-  | .synchro .. => .synchro
-  | .xyz .. => .xyz
-  | .link .. => .link
 
 /-- 自己场上的怪兽 `ms` 可以作为额外卡组的怪兽 `spec`（召唤条件 `k`）的同调、超量、连接召唤的素材吗。
 素材都要表侧表示。融合怪兽只能用融合魔法融合召唤。

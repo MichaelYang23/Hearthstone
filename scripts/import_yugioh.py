@@ -681,6 +681,10 @@ CHAINING = [
     (r"During the Battle Phase, when a Spell/Trap Card, or monster effect, is activated: ",
      "(.chaining { card := some { sort := .any }, monster := true, battle := true })",
      "战斗阶段魔法、陷阱卡、怪兽的效果发动时"),
+    (r"When a Spell/Trap Card, or monster effect, is activated: ",
+     "(.chaining { card := some { sort := .any }, monster := true })", "魔法、陷阱卡、怪兽的效果发动时"),
+    (r"When your opponent activates a Spell/Trap Card, or monster effect: ",
+     "(.chaining { opp := true, card := some { sort := .any }, monster := true })", "对方发动魔法、陷阱卡、怪兽的效果时"),
     (r"When a monster effect is activated: ", "(.monsterEffect false)", None),
     (r"When your opponent activates a Spell/Trap Card: ", ".oppSpellTrap", None),
 ]
@@ -1119,9 +1123,10 @@ TRAP_TEMPLATES += [(REBORN, lambda m: (".free", reborn_effect(m)))]
 # `MonsterFilter`): a Type or an Attribute is only known for face-up monsters, so face-down ones are not destroyed and
 # do not count (Warrior Elimination, Breath of Light, Acid Rain). "..., and if you do, inflict 300 damage to your
 # opponent for each monster destroyed." is the damage per destroyed monster (`burn`, Thunder Crash: "Destroy all
-# monsters you control", the face-down ones too, as `aux.TRUE` in its script).
-DESTROY_ALL = (rf"Destroy all (face-up )?((?:{ATTR_RE} )?(?:{RACES_RE})?) ?monsters (on the field|your opponent "
-               r"controls|you control)(?:, and if you do, inflict (\d+) damage to your opponent for each monster "
+# monsters you control", the face-down ones too, as `aux.TRUE` in its script). With no place it is the field (Needle
+# Ceiling: "Destroy all face-up monsters.", LOCATION_MZONE on both sides).
+DESTROY_ALL = (rf"Destroy all (face-up )?((?:{ATTR_RE} )?(?:{RACES_RE})?) ?monsters(?: (on the field|your opponent "
+               r"controls|you control))?(?:, and if you do, inflict (\d+) damage to your opponent for each monster "
                r"destroyed)?\.")
 
 
@@ -1129,7 +1134,8 @@ def destroy_all(m: re.Match) -> str:
     """The `Effect.destroyMonsters` of a spell matched with DESTROY_ALL."""
     who = m[2].strip() or None
     f = lean_filter(who, **({} if who or m[1] else {"faceDown": "true"}))
-    sides = {"on the field": "true true", "your opponent controls": "false true", "you control": "true false"}[m[3]]
+    sides = {"on the field": "true true", "your opponent controls": "false true",
+             "you control": "true false"}[m[3] or "on the field"]
     return f".destroyMonsters {sides} {f}" + (f" {m[4]}" if m[4] else "")
 
 
@@ -3875,26 +3881,78 @@ LP_CONDS = [
 ]
 
 
-# "If you control "Dark Magician": ..." (`Card.ifControl`): a face-up monster with that name, of that archetype
-# ("If you control a "Gagaga" monster") or of that Type ("If you control a Spellcaster monster") must be on the
-# controller's field when the card is activated. Thousand Knives, Gagagabolt, Unacceptable Result.
-CONTROL_RE = (rf'If you control (?:a |an )?(?:"(?P<name>[^"]+)"|(?P<who>(?:{ATTR_RE} )?(?:{RACES_RE})?(?: ?"[^"]+")?) '
-              r"monster): ")
+# "If you control "Dark Magician": ...", "If you control a "Gagaga" monster: ...", "If you control 3 or more DARK
+# monsters: ...", "If you control a Synchro Monster: ...", "If you control a "Bamboo Sword" Equip Spell: ...",
+# "Activate only while you control an "/Assault Mode" monster.", "If a "Stardust" monster is on the field: ...",
+# "If there are 4 or more monsters on the field: ..." (`Card.ifControl`, a list of `Control`): face-up cards on the
+# activating player's field (on both fields for "... on the field") must be there when the card is activated, not
+# again on resolution (the scripts' `condition`: `IsExistingMatchingCard` with `IsFaceup`, in LOCATION_MZONE for
+# monsters and LOCATION_ONFIELD for cards, Spells and Traps; `IsEnvironment` for a Field Spell; all monsters,
+# face-down ones too, for "N or more monsters on the field", `GetFieldGroupCount`). "A monster" alone is not one: the
+# scripts mostly count face-down monsters too. Thousand Knives, Gagagabolt, Dark Mambele, Synch Blast Wave, Golden
+# Bamboo Sword, Assault Slash, Shooting Star, Needle Ceiling.
+FIELD_COND_RE = r"(?:If (?P<a>[^:]+?): |Activate only (?:if|while) (?P<b>[^.:]+?)\. )"
+KIND_LEAN = {"Fusion": ".fusion", "Synchro": ".synchro", "Xyz": ".xyz", "Link": ".link", "Ritual": ".ritual"}
+KIND_ZH = {"Fusion": "融合", "Synchro": "同调", "Xyz": "超量", "Link": "连接", "Ritual": "仪式"}
+CTL_SORT = {"card": (".any", "卡"), "Spell/Trap": (".spellTrap", "魔法陷阱卡"),
+            "Equip Spell": (".spell (some .equip)", "装备魔法卡")}
 
 
-def control_cond(m: re.Match) -> tuple[str, str, str]:
-    """The `cond` of a text starting with CONTROL_RE: ("ctl", the `CardFilter`, a Chinese description)."""
-    if m["name"]:
-        return "ctl", name_filter(m["name"]), f"自己场上有「{ZH_BY_EN[m['name']]}」"
-    who = m["who"].strip()
-    f = card_filter(who)
-    races = [RACE_ZH.get(r, r) for r in re.findall(RACE_RE, re.sub(r'"[^"]+"', "", who))]
-    series = re.findall(r'"([^"]+)"', who)
-    return "ctl", f, "自己场上有" + "".join(f"「{x}」" for x in series) + "".join(races) + "怪兽"
+def who_zh(who: str) -> str:
+    """Chinese for an archetype, an Attribute and Types ("\"Gagaga\"", "DARK", "Winged Beast-Type")."""
+    rest = re.sub(r'"[^"]+"', "", who)
+    return ("".join(f"「{x}」" for x in re.findall(r'"([^"]+)"', who))
+            + "".join(ATTRIBUTE_ZH[a] + "属性" for a in re.findall(ATTR_RE, rest))
+            + "".join(RACE_ZH[r] for r in re.findall(RACE_RE, rest)))
+
+
+def ctl_item(x: str) -> tuple[str, str]:
+    """One kind of card a field condition (FIELD_COND_RE) asks for: the `Control` fields but `both` and a Chinese
+    description; anything else raises `Unsupported`."""
+    x = re.sub(r"^(?:a |an )", "", x)
+    if m := re.fullmatch(r'(?:face-up )?"([^"]+)"', x):
+        return f"filter := {name_filter(m[1])}", f"「{ZH_BY_EN[m[1]]}」"
+    n = 1
+    if m := re.match(r"(\d+) or more ", x):
+        n, x = int(m[1]), x[m.end():]
+    count = f", count := {n}" if n > 1 else ""
+    if m := re.fullmatch(r'"([^"]+)" (card|Spell/Trap|Equip Spell)', x):
+        if m[1] not in SERIES or n > 1:
+            raise Unsupported(x)
+        sort, zh = CTL_SORT[m[2]]
+        return (f"filter := {{ series := some {json.dumps(m[1], ensure_ascii=False)}, sort := {sort} }}",
+                f"「{m[1]}」{zh}")
+    m = re.fullmatch(r"(face-up )?(Attack Position )?(.*?) ?(?:(Fusion|Synchro|Xyz|Link|Ritual) Monsters?|"
+                     r"monsters?|monster\(s\))", x)
+    if not m or not (m[3] or m[4]):
+        raise Unsupported(x)
+    f = strict_filter(m[3], **({"how": f"some {KIND_LEAN[m[4]]}"} if m[4] else {}))
+    zh = ("表侧攻击表示的" if m[2] else "") + who_zh(m[3]) + (KIND_ZH[m[4]] if m[4] else "") + "怪兽"
+    return f"filter := {f}{count}" + (", attack := true" if m[2] else ""), zh + (f" {n} 只以上" if n > 1 else "")
+
+
+def field_cond(x: str, no_hand: bool = False) -> tuple[str, str, str]:
+    """The `cond` of a field condition (FIELD_COND_RE, or the "while ..." in a Counter Trap's timing): ("ctl", the
+    `Card` fields, a Chinese description); anything else raises `Unsupported`. With `no_hand` also "... and have no
+    cards in your hand" (`Card.ifNoHand`: only for Traps, `CONDS`)."""
+    if m := re.fullmatch(r"there are (\d+) or more monsters on the field", x):
+        return "ctl", f", ifControl := [{{ count := {m[1]}, both := true, faceDown := true }}]", f"场上有怪兽 {m[1]} 只以上"
+    hand = no_hand and x.endswith(" and have no cards in your hand")
+    x = x.removesuffix(" and have no cards in your hand") if hand else x
+    if m := re.fullmatch(r"you control (?:both )?(.+)", x):
+        both, items = False, m[1]
+    elif m := re.fullmatch(r"(?:both )?(.+) (?:is|are) on the field", x):
+        both, items = True, m[1]
+    else:
+        raise Unsupported(x)
+    parts = [ctl_item(p) for p in re.split(r' and (?=(?:[^"]*"[^"]*")*[^"]*$)', items)]
+    lean = ", ".join("{ " + f + (", both := true" if both else "") + " }" for f, _ in parts)
+    return ("ctl", f", ifControl := [{lean}]" + (", ifNoHand := true" if hand else ""),
+            ("场上有" if both else "自己场上有") + "和".join(z for _, z in parts) + ("，自己没有手卡" if hand else ""))
 
 
 def cond_of(text: str) -> tuple[str, str | tuple[str, str, str]]:
-    """The English text without a leading activation condition (`CONDS`, `LP_CONDS`, `CONTROL_RE`), and which one it
+    """The English text without a leading activation condition (`CONDS`, `LP_CONDS`, `FIELD_COND_RE`), and which one it
     had ("" for none)."""
     for k, x in CONDS.items():
         if text.startswith(x):
@@ -3902,10 +3960,10 @@ def cond_of(text: str) -> tuple[str, str | tuple[str, str, str]]:
     for r, f in LP_CONDS:
         if m := re.match(r, text):
             return text[m.end():], ("lp", *f(m))
-    m = re.match(CONTROL_RE, text)
+    m = re.match(FIELD_COND_RE, text)
     if m:
         try:
-            return text[m.end():], control_cond(m)
+            return text[m.end():], field_cond(m["a"] or m["b"])
         except Unsupported:
             return text, ""
     return text, ""
@@ -3914,7 +3972,7 @@ def cond_of(text: str) -> tuple[str, str | tuple[str, str, str]]:
 def cond_lean(cond: str | tuple[str, str, str]) -> str:
     if isinstance(cond, str):
         return COND_LEAN[cond]
-    return f", ifLP := some ({cond[1]})" if cond[0] == "lp" else f", ifControl := some {cond[1]}"
+    return f", ifLP := some ({cond[1]})" if cond[0] == "lp" else cond[1]
 
 
 def cond_zh(cond: str | tuple[str, str, str]) -> str:
@@ -3997,13 +4055,14 @@ def classify_trap(c: dict) -> dict | None:
         r = (".free",) + as_tuple(s) if s is not None and not isinstance(s, dict) else None
     if r is None and c["property"] == "Counter":
         # "When a monster(s) would be Summoned, while you control an "X-Saber" monster: ...": the condition on the
-        # activating player's field (`Card.ifControl`, as in CONTROL_RE; "a face-up" is what it checks anyway) in the
-        # middle of the timing. Saber Hole, Feather Wind, Gladiator Beast War Chariot, Jolt Counter.
-        m = re.match(r"((?:During the Battle Phase, w|W)hen [^:]+?),? while (you control [^:]+): ", text)
-        cm = re.match(CONTROL_RE, f"If {m[2].replace(' a face-up ', ' a ')}: ") if m else None
-        if cm:
+        # field (`Card.ifControl`, as in FIELD_COND_RE; also "... and have no cards in your hand", `Card.ifNoHand`) in
+        # the middle of the timing. Saber Hole, Feather Wind, Gladiator Beast War Chariot, Jolt Counter, Divine
+        # Punishment ("while "The Sanctuary in the Sky" is on the field"), Infernity Barrier, Imperial Tombs of
+        # Necrovalley, Ultimate Fire Formation - Sinto.
+        m = re.match(r"((?:During the Battle Phase, w|W)hen [^:]+?),? while ([^:]+): ", text)
+        if m:
             try:
-                cond = control_cond(cm)
+                cond = field_cond(m[2], no_hand=True)
             except Unsupported:
                 cond = ""
             r = match_template(templates["Counter"], f"{m[1]}: {text[m.end():]}") if cond else None

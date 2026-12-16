@@ -17,8 +17,8 @@ import YuGiOh.Basic
 * 效果是一个起动效果（`IgnAbility`）的效果怪兽：42 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……；「1 回合 1 次：可以把这张卡变成里侧守备表示」的还可以再有一个反转召唤成功时的诱发效果，两边都算）；
 * 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：8 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
 * 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：95 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
-* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：213 张（通常、速攻、永续、装备、场地、仪式魔法）；
-* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：111 张（通常、反击、永续陷阱）。
+* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：217 张（通常、速攻、永续、装备、场地、仪式魔法）；
+* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：121 张（通常、反击、永续陷阱）。
 
 手坑、诱发效果、起动效果、诱发即时效果、魔法和陷阱要求英文效果文本**整段**符合一个模板（比如「Draw 2 cards.」）。
 每张卡的标识符由英文名转成驼峰式，`name` 字段是中文名。完整的统计见 `data/yugioh/COVERAGE.md`。
@@ -7534,7 +7534,7 @@ def cynetMining : Card :=
 
 If you control a "Dark Magician Girl" monster: Destroy all face-up monsters your opponent controls. -/
 def darkBurningAttack : Card :=
-  { name := "黑·魔·导·爆·裂·破", kind := .spell .normal (.destroyMonsters false true {}), series := ["Signature move"], ifControl := some { series := some "Dark Magician Girl" } }
+  { name := "黑·魔·导·爆·裂·破", kind := .spell .normal (.destroyMonsters false true {}), series := ["Signature move"], ifControl := [{ filter := { series := some "Dark Magician Girl" } }] }
 
 /-- 暗黑都市（Dark City）· 场地魔法 · 密码 53527835
 
@@ -7575,7 +7575,7 @@ def darkHole : Card :=
 
 If you control "Dark Magician": Destroy all Spells and Traps your opponent controls. -/
 def darkMagicAttack : Card :=
-  { name := "黑·魔·导", kind := .spell .normal (.destroySpellTraps false true), series := ["Signature move"], ifControl := some { name := some "黑魔术师" } }
+  { name := "黑·魔·导", kind := .spell .normal (.destroySpellTraps false true), series := ["Signature move"], ifControl := [{ filter := { name := some "黑魔术师" } }] }
 
 /-- 黑魔术的帷幕（Dark Magic Veil）· 通常魔法 · 密码 82404868
 
@@ -7584,6 +7584,14 @@ def darkMagicAttack : Card :=
 Pay 1000 LP; Special Summon 1 DARK Spellcaster-Type monster from your hand or Graveyard. -/
 def darkMagicVeil : Card :=
   { name := "黑魔术的帷幕", kind := .spell .normal (.summonCard .handOrGrave { attrs := [.dark], races := [.spellcaster] } none) (cost := .payLP 1000) }
+
+/-- 暗黑灭绝切割（Dark Mambele）· 通常魔法 · 密码 41722932
+
+自己场上有暗属性怪兽3只以上存在的场合才能发动。选择场上表侧表示存在的1张卡从游戏中除外。
+
+If you control 3 or more DARK monsters: Target 1 face-up card on the field; banish that target. -/
+def darkMambele : Card :=
+  { name := "暗黑灭绝切割", kind := .spell .normal (.destroyCard { faceDown := false } true), series := ["Signature move"], ifControl := [{ filter := { attrs := [.dark] }, count := 3 }] }
 
 /-- 暗之拜访（Darkness Approaches）· 通常魔法 · 密码 80168720
 
@@ -7664,7 +7672,7 @@ def earthChant : Card :=
 
 If you control an "Earthbound Immortal" monster: Destroy all Spells and Traps your opponent controls. -/
 def earthboundWhirlwind : Card :=
-  { name := "地缚旋风", kind := .spell .normal (.destroySpellTraps false true), series := ["Earthbound"], ifControl := some { series := some "Earthbound Immortal" } }
+  { name := "地缚旋风", kind := .spell .normal (.destroySpellTraps false true), series := ["Earthbound"], ifControl := [{ filter := { series := some "Earthbound Immortal" } }] }
 
 /-- 地震（Earthquake）· 通常魔法 · 密码 82828051
 
@@ -7860,7 +7868,7 @@ def gagagaAcademyEmergencyNetwork : Card :=
 
 If you control a "Gagaga" monster: Target 1 card on the field; destroy that target. -/
 def gagagabolt : Card :=
-  { name := "我我我电击", kind := .spell .normal (.destroyCard {}), series := ["Gagaga"], ifControl := some { series := some "Gagaga" } }
+  { name := "我我我电击", kind := .spell .normal (.destroyCard {}), series := ["Gagaga"], ifControl := [{ filter := { series := some "Gagaga" } }] }
 
 /-- 我我我抽卡（Gagagadraw）· 通常魔法 · 密码 21831848
 
@@ -7887,6 +7895,14 @@ This card is used to Ritual Summon "Garma Sword". You must also Tribute monsters
 def garmaSwordOath : Card :=
   { name := "伽玛剑的誓言", kind := .spell .ritual (.ritual { name := some "伽玛剑" } false) }
 
+/-- 世代之力（Generation Force）· 通常魔法 · 密码 87890143
+
+①：自己场上有超量怪兽存在的场合才能发动。从卡组把1张「超量」卡加入手卡。
+
+If you control an Xyz Monster: Add 1 "Xyz" card from your Deck to your hand. -/
+def generationForce : Card :=
+  { name := "世代之力", kind := .spell .normal (.search { series := some "Xyz", sort := .any } false false), ifControl := [{ filter := { how := some .xyz } }] }
+
 /-- 剑斗训练所（Gladiator Proving Ground）· 通常魔法 · 密码 35224440
 
 从自己卡组把1只4星以下的名字带有「剑斗兽」的怪兽加入手卡。
@@ -7902,6 +7918,14 @@ def gladiatorProvingGround : Card :=
 Increase your Life Points by 600 points. -/
 def goblinsSecretRemedy : Card :=
   { name := "哥布林的秘药", kind := .spell .normal (.gainLP 600), series := ["Goblin"] }
+
+/-- 黄金色的竹光（Golden Bamboo Sword）· 通常魔法 · 密码 74029853
+
+①：自己场上有「竹光」装备魔法卡存在的场合才能发动。自己从卡组抽2张。
+
+If you control a "Bamboo Sword" Equip Spell: Draw 2 cards. -/
+def goldenBambooSword : Card :=
+  { name := "黄金色的竹光", kind := .spell .normal (.draw 2), series := ["Bamboo Sword"], ifControl := [{ filter := { series := some "Bamboo Sword", sort := .spell (some .equip) } }] }
 
 /-- 天使的施舍（Graceful Charity）· 通常魔法 · 密码 79571449
 
@@ -8512,7 +8536,7 @@ def scapegoat : Card :=
 
 If you control a "Red Dragon Archfiend": Destroy all Spell and Trap Cards your opponent controls. -/
 def scarletSecurity : Card :=
-  { name := "深红狱防术", kind := .spell .normal (.destroySpellTraps false true), ifControl := some { name := some "红莲魔龙" } }
+  { name := "深红狱防术", kind := .spell .normal (.destroySpellTraps false true), ifControl := [{ filter := { name := some "红莲魔龙" } }] }
 
 /-- 假种子（Seed of Deception）· 速攻魔法 · 密码 18752938
 
@@ -8704,6 +8728,14 @@ Equip only to a DARK monster. It gains 400 ATK and loses 200 DEF. -/
 def swordOfDarkDestruction : Card :=
   { name := "暗之破神剑", kind := .spell .equip (.attach { attrs := [.dark] }) (auras := [.stats {} 400 0 0 200]), series := ["Attribute Booster"] }
 
+/-- 精神同调波（Synch Blast Wave）· 通常魔法 · 密码 35537860
+
+自己场上有同调怪兽表侧表示存在的场合才能发动。对方场上存在的1只怪兽破坏。
+
+If you control a Synchro Monster: Target 1 monster your opponent controls; destroy that target. -/
+def synchBlastWave : Card :=
+  { name := "精神同调波", kind := .spell .normal (.destroyMonster { side := some .opp, faceDown := true }), ifControl := [{ filter := { how := some .synchro } }] }
+
 /-- 星球改造（Terraforming）· 通常魔法 · 密码 73628505
 
 ①：从卡组把1张场地魔法卡加入手卡。
@@ -8734,7 +8766,7 @@ def theWarriorReturningAlive : Card :=
 
 If you control "Dark Magician": Target 1 monster your opponent controls; destroy that target. -/
 def thousandKnives : Card :=
-  { name := "千把刀", kind := .spell .normal (.destroyMonster { side := some .opp, faceDown := true }), ifControl := some { name := some "黑魔术师" } }
+  { name := "千把刀", kind := .spell .normal (.destroyMonster { side := some .opp, faceDown := true }), ifControl := [{ filter := { name := some "黑魔术师" } }] }
 
 /-- 雷轰（Thunder Crash）· 通常魔法 · 密码 69196160
 
@@ -8854,7 +8886,7 @@ def umiiruka : Card :=
 
 If you control a Spellcaster monster: Special Summon 1 "Fortune Fairy" monster from your hand. -/
 def unacceptableResult : Card :=
-  { name := "难以接受的结果", kind := .spell .quick (.summonCard .hand { series := some "Fortune Fairy" } none), ifControl := some { races := [.spellcaster] } }
+  { name := "难以接受的结果", kind := .spell .quick (.summonCard .hand { series := some "Fortune Fairy" } none), ifControl := [{ filter := { races := [.spellcaster] } }] }
 
 /-- 粗人预料（Unexpected Dai）· 通常魔法 · 密码 911883
 
@@ -8963,6 +8995,14 @@ def zeraRitual : Card :=
 
 /-! ## 陷阱 -/
 
+/-- 魔救共振击（Adamancipator Resonance）· 反击陷阱 · 密码 45730592
+
+①：自己场上有「魔救」同调怪兽存在，怪兽的效果发动时才能发动。那个发动无效并破坏。
+
+When a monster effect is activated, while you control an "Adamancipator" Synchro Monster: Negate the activation, and if you do, destroy it. -/
+def adamancipatorResonance : Card :=
+  { name := "魔救共振击", kind := .trap .counter (.monsterEffect false) (.negateActivation false), series := ["Adamancipator"], ifControl := [{ filter := { series := some "Adamancipator", how := some .synchro } }] }
+
 /-- 铠甲破坏（Armor Break）· 反击陷阱 · 密码 79649195
 
 使装备魔法卡的发动无效，并且将其破坏。
@@ -8970,6 +9010,22 @@ def zeraRitual : Card :=
 Negate the activation of an Equip Spell Card and destroy it. -/
 def armorBreak : Card :=
   { name := "铠甲破坏", kind := .trap .counter (.chaining { card := some { sort := .spell (some .equip) } }) (.negateActivation false) }
+
+/-- 爆裂反击（Assault Counter）· 反击陷阱 · 密码 76407432
+
+①：自己场上有「/爆裂体」怪兽存在，怪兽的效果·魔法·陷阱卡发动时才能发动。那个发动无效并破坏。
+
+When a Spell/Trap Card, or monster effect, is activated while you control an "/Assault Mode" monster: Negate the activation, and if you do, destroy that card. -/
+def assaultCounter : Card :=
+  { name := "爆裂反击", kind := .trap .counter (.chaining { card := some { sort := .any }, monster := true }) (.negateActivation false), series := ["Counter"], ifControl := [{ filter := { series := some "/Assault Mode" } }] }
+
+/-- 爆裂斩（Assault Slash）· 通常陷阱 · 密码 40012727
+
+自己场上有名字带有「/爆裂体」的怪兽表侧表示存在的场合才能发动。场上表侧表示存在的怪兽全部破坏。
+
+Activate only while you control an "/Assault Mode" monster. Destroy all face-up monsters on the field. -/
+def assaultSlash : Card :=
+  { name := "爆裂斩", kind := .trap .normal .free (.destroyMonsters true true {}), ifControl := [{ filter := { series := some "/Assault Mode" } }] }
 
 /-- 战线复归（Back to the Front）· 通常陷阱 · 密码 59919307
 
@@ -9147,6 +9203,14 @@ When an opponent's monster declares an attack: Target that attacking monster; ba
 def dimensionalPrison : Card :=
   { name := "次元幽闭", kind := .trap .normal (.attack false) (.removeAttacker true 0) }
 
+/-- 神罚（Divine Punishment）· 反击陷阱 · 密码 81066751
+
+①：场上有「天空的圣域」存在，怪兽的效果·魔法·陷阱卡发动时才能发动。那个发动无效并破坏。
+
+When a Spell/Trap Card, or monster effect, is activated, while "The Sanctuary in the Sky" is on the field: Negate the activation, and if you do, destroy it. -/
+def divinePunishment : Card :=
+  { name := "神罚", kind := .trap .counter (.chaining { card := some { sort := .any }, monster := true }) (.negateActivation false), ifControl := [{ filter := { name := some "天空的圣域", sort := .spell none }, both := true }] }
+
 /-- 天罚（Divine Wrath）· 反击陷阱 · 密码 49010598
 
 丢弃1张手卡发动。效果怪兽的效果的发动无效并破坏。
@@ -9169,7 +9233,7 @@ def drainingShield : Card :=
 
 When your opponent activates a Spell/Trap Card while you control an "Earthbound Immortal" monster: Negate the activation, and if you do, destroy it. -/
 def earthboundWave : Card :=
-  { name := "地缚波", kind := .trap .counter .oppSpellTrap (.negateActivation false), ifControl := some { series := some "Earthbound Immortal" } }
+  { name := "地缚波", kind := .trap .counter .oppSpellTrap (.negateActivation false), ifControl := [{ filter := { series := some "Earthbound Immortal" } }] }
 
 /-- 元素充能（Elemental Recharge）· 通常陷阱 · 密码 36586443
 
@@ -9201,7 +9265,7 @@ def expendableDai : Card :=
 
 When a Spell/Trap Card is activated while you control a face-up "Elemental HERO Avian": Negate the activation and destroy it. -/
 def featherWind : Card :=
-  { name := "羽翼之风", kind := .trap .counter (.chaining { card := some { sort := .any } }) (.negateActivation false), ifControl := some { name := some "元素英雄 羽翼侠" } }
+  { name := "羽翼之风", kind := .trap .counter (.chaining { card := some { sort := .any } }) (.negateActivation false), ifControl := [{ filter := { name := some "元素英雄 羽翼侠" } }] }
 
 /-- 鱼弹突击（Fish Depth Charge）· 通常陷阱 · 密码 58873391
 
@@ -9233,7 +9297,7 @@ def giftOfTheMysticalElf : Card :=
 
 When a monster effect is activated, while you control a "Gladiator Beast" monster: Negate the activation, and if you do, destroy it. -/
 def gladiatorBeastWarChariot : Card :=
-  { name := "剑斗兽的战车", kind := .trap .counter (.monsterEffect false) (.negateActivation false), series := ["Gladiator", "Gladiator Beast"], ifControl := some { series := some "Gladiator Beast" } }
+  { name := "剑斗兽的战车", kind := .trap .counter (.monsterEffect false) (.negateActivation false), series := ["Gladiator", "Gladiator Beast"], ifControl := [{ filter := { series := some "Gladiator Beast" } }] }
 
 /-- 神之桎梏 格莱普尼尔（Gleipnir, the Fetters of Fenrir）· 通常陷阱 · 密码 14464864
 
@@ -9325,6 +9389,22 @@ Tribute 1 Winged Beast monster, then target 2 cards on the field; destroy them. 
 def icarusAttack : Card :=
   { name := "神鸟攻击", kind := .trap .normal .free (.destroyCards [{}, {}]) (cost := .tribute 1 { races := [.wingedBeast], faceDown := true }) }
 
+/-- 王家长眠之谷的王墓（Imperial Tombs of Necrovalley）· 反击陷阱 · 密码 90434657
+
+场上有名字带有「守墓」的怪兽以及「王家长眠之谷」存在的场合才能发动。效果怪兽的效果·魔法·陷阱卡的发动无效并破坏。「王家长眠之谷的王墓」在1回合只能发动1张。
+
+When a Spell/Trap Card, or monster effect, is activated, while both a "Gravekeeper's" monster and "Necrovalley" are on the field: Negate the activation, and if you do, destroy it. You can only activate 1 "Imperial Tombs of Necrovalley" per turn. -/
+def imperialTombsOfNecrovalley : Card :=
+  { name := "王家长眠之谷的王墓", kind := .trap .counter (.chaining { card := some { sort := .any }, monster := true }) (.negateActivation false), series := ["Necrovalley"], once := true, ifControl := [{ filter := { series := some "Gravekeeper's" }, both := true }, { filter := { name := some "王家长眠之谷", sort := .spell none }, both := true }] }
+
+/-- 永火防护罩（Infernity Barrier）· 反击陷阱 · 密码 9059700
+
+自己场上有名字带有「永火」的怪兽表侧攻击表示存在，自己手卡是0张的场合才能发动。对方发动的效果怪兽的效果·魔法·陷阱卡的发动无效并破坏。
+
+When your opponent activates a Spell/Trap Card, or monster effect, while you control a face-up Attack Position "Infernity" monster and have no cards in your hand: Negate the activation, and if you do, destroy that card. -/
+def infernityBarrier : Card :=
+  { name := "永火防护罩", kind := .trap .counter (.chaining { opp := true, card := some { sort := .any }, monster := true }) (.negateActivation false), series := ["Infernity"], ifControl := [{ filter := { series := some "Infernity" }, attack := true }], ifNoHand := true }
+
 /-- 鼓舞（Inspiration）· 通常陷阱 · 密码 25005816
 
 ①：以自己场上1只表侧表示怪兽为对象才能发动。那只怪兽的攻击力直到回合结束时上升700。
@@ -9347,7 +9427,7 @@ def jarOfGreed : Card :=
 
 During the Battle Phase, when a Spell/Trap Card, or monster effect, is activated while you control a "Battlin' Boxer" monster: Negate the activation, and if you do, destroy that card. -/
 def joltCounter : Card :=
-  { name := "猛力反击", kind := .trap .counter (.chaining { card := some { sort := .any }, monster := true, battle := true }) (.negateActivation false), series := ["Counter"], ifControl := some { series := some "Battlin' Boxer" } }
+  { name := "猛力反击", kind := .trap .counter (.chaining { card := some { sort := .any }, monster := true, battle := true }) (.negateActivation false), series := ["Counter"], ifControl := [{ filter := { series := some "Battlin' Boxer" } }] }
 
 /-- 自业自得（Just Desserts）· 通常陷阱 · 密码 24068492
 
@@ -9405,7 +9485,7 @@ def magicalExplosion : Card :=
 
 If you control a "Magical Musket" monster: Target 1 face-up card on the field; destroy it. You can only activate 1 "Magical Musket - Desperado" per turn. -/
 def magicalMusketDesperado : Card :=
-  { name := "魔弹-亡命之徒", kind := .trap .normal .free (.destroyCard { faceDown := false }), series := ["Magical Musket"], once := true, ifControl := some { series := some "Magical Musket" } }
+  { name := "魔弹-亡命之徒", kind := .trap .normal .free (.destroyCard { faceDown := false }), series := ["Magical Musket"], once := true, ifControl := [{ filter := { series := some "Magical Musket" } }] }
 
 /-- 魔弹-死者连发（Magical Musket - Last Stand）· 反击陷阱 · 密码 29628180
 
@@ -9414,7 +9494,7 @@ def magicalMusketDesperado : Card :=
 
 When your opponent activates a Spell/Trap Card while you control a "Magical Musket" monster: Negate the activation, and if you do, destroy that card. You can only activate 1 "Magical Musket - Last Stand" per turn. -/
 def magicalMusketLastStand : Card :=
-  { name := "魔弹-死者连发", kind := .trap .counter .oppSpellTrap (.negateActivation false), series := ["Magical Musket"], once := true, ifControl := some { series := some "Magical Musket" } }
+  { name := "魔弹-死者连发", kind := .trap .counter .oppSpellTrap (.negateActivation false), series := ["Magical Musket"], once := true, ifControl := [{ filter := { series := some "Magical Musket" } }] }
 
 /-- 威风妖怪大暴风（Majespecter Tempest）· 反击陷阱 · 密码 2572890
 
@@ -9465,6 +9545,14 @@ def mindOverMatter : Card :=
 When an opponent's monster declares an attack: Destroy all your opponent's Attack Position monsters. -/
 def mirrorForce : Card :=
   { name := "神圣防护罩 -反射镜力-", kind := .trap .normal (.attack false) (.massRemoval true false), series := ["Mirror Trap"] }
+
+/-- 吊顶（Needle Ceiling）· 通常陷阱 · 密码 38411870
+
+全场上的怪兽4只以上存在的场合才能发动。表侧表示的怪兽全部破坏。
+
+If there are 4 or more monsters on the field: Destroy all face-up monsters. -/
+def needleCeiling : Card :=
+  { name := "吊顶", kind := .trap .normal .free (.destroyMonsters true true {}), ifControl := [{ count := 4, both := true, faceDown := true }] }
 
 /-- 针虫的巢窟（Needlebug Nest）· 通常陷阱 · 密码 84968490
 
@@ -9562,6 +9650,14 @@ Discard 1 card, then target 1 card on the field; destroy it. -/
 def raigekiBreak : Card :=
   { name := "雷破", kind := .trap .normal .free (.destroyCard {}) (cost := .discard 1), series := ["Raigeki"] }
 
+/-- 猛禽突风（Raptor's Gust）· 反击陷阱 · 密码 66994718
+
+①：自己场上有「急袭猛禽」卡存在，魔法·陷阱卡发动时才能发动。那个发动无效并破坏。
+
+When a Spell/Trap Card is activated while you control a "Raidraptor" card: Negate the activation, and if you do, destroy that card. -/
+def raptorsGust : Card :=
+  { name := "猛禽突风", kind := .trap .counter (.chaining { card := some { sort := .any } }) (.negateActivation false), ifControl := [{ filter := { series := some "Raidraptor", sort := .any } }] }
+
 /-- 无偿交换（Recall）· 反击陷阱 · 密码 96404912
 
 ①：对方把怪兽的效果发动时才能发动。那个发动无效并破坏。对方从卡组抽1张。
@@ -9641,7 +9737,7 @@ def royalSurrender : Card :=
 
 When a monster(s) would be Summoned, while you control an "X-Saber" monster: Negate the Summon, and if you do, destroy that monster(s). -/
 def saberHole : Card :=
-  { name := "剑之落穴", kind := .trap .counter (.summoning {}) (.negateSummon {} .destroy), series := ["Hole", "Saber"], ifControl := some { series := some "X-Saber" } }
+  { name := "剑之落穴", kind := .trap .counter (.summoning {}) (.negateSummon {} .destroy), series := ["Hole", "Saber"], ifControl := [{ filter := { series := some "X-Saber" } }] }
 
 /-- 炸裂装甲（Sakuretsu Armor）· 通常陷阱 · 密码 56120475
 
@@ -9683,6 +9779,14 @@ def shadowSpell : Card :=
 Target 1 face-up monster on the field; it gains 400 ATK/DEF until the end of this turn. -/
 def shieldSpear : Card :=
   { name := "盾矛", kind := .trap .normal .free (.pump { n := 400, dfn := true }) }
+
+/-- 流星（Shooting Star）· 通常陷阱 · 密码 47264717
+
+①：场上有「星尘」怪兽存在的场合，以场上1张卡为对象才能发动。那张卡破坏。
+
+If a "Stardust" monster is on the field: Target 1 card on the field; destroy that target. -/
+def shootingStar : Card :=
+  { name := "流星", kind := .trap .normal .free (.destroyCard {}), ifControl := [{ filter := { series := some "Stardust" }, both := true }] }
 
 /-- 太阳射线（Solar Ray）· 通常陷阱 · 密码 44472639
 
@@ -9801,6 +9905,15 @@ def trapJammer : Card :=
 When an opponent's monster declares a direct attack: Destroy it, then inflict 300 damage to your opponent. -/
 def trapOfThePoisonousScorpion : Card :=
   { name := "毒蝎的陷阱", kind := .trap .normal (.attack true) (.removeAttacker false 300) }
+
+/-- 极炎舞-「辰斗」（Ultimate Fire Formation - Sinto）· 反击陷阱 · 密码 55538156
+
+这个卡名的卡在1回合只能发动1张。
+①：自己场上有「炎星」怪兽以及「炎舞」魔法·陷阱卡存在，魔法·陷阱卡发动时才能发动。那个发动无效并破坏。
+
+When a Spell/Trap Card is activated, while you control a "Fire Fist" monster and a "Fire Formation" Spell/Trap: Negate the activation, and if you do, destroy that card. You can only activate 1 "Ultimate Fire Formation - Sinto" per turn. -/
+def ultimateFireFormationSinto : Card :=
+  { name := "极炎舞-「辰斗」", kind := .trap .counter (.chaining { card := some { sort := .any } }) (.negateActivation false), series := ["Fire Formation"], once := true, ifControl := [{ filter := { series := some "Fire Fist" } }, { filter := { series := some "Fire Formation", sort := .spellTrap } }] }
 
 /-- 光之放逐（Vanquishing Light）· 反击陷阱 · 密码 32233746
 
@@ -11149,6 +11262,7 @@ def spells : List Card := [
   darkHole,
   darkMagicAttack,
   darkMagicVeil,
+  darkMambele,
   darknessApproaches,
   deepSeaAria,
   destinyDraw,
@@ -11186,8 +11300,10 @@ def spells : List Card := [
   gagagadraw,
   gaiaPower,
   garmaSwordOath,
+  generationForce,
   gladiatorProvingGround,
   goblinsSecretRemedy,
+  goldenBambooSword,
   gracefulCharity,
   gustFan,
   hamburgerRecipe,
@@ -11284,6 +11400,7 @@ def spells : List Card := [
   surface,
   swingOfMemories,
   swordOfDarkDestruction,
+  synchBlastWave,
   terraforming,
   theBeginningOfTheEnd,
   theWarriorReturningAlive,
@@ -11319,7 +11436,10 @@ def spells : List Card := [
 
 /-- 这个文件里的全部陷阱卡 -/
 def traps : List Card := [
+  adamancipatorResonance,
   armorBreak,
+  assaultCounter,
+  assaultSlash,
   backToTheFront,
   ballistaSquad,
   bambooScrap,
@@ -11342,6 +11462,7 @@ def traps : List Card := [
   destinySignal,
   diamondDust,
   dimensionalPrison,
+  divinePunishment,
   divineWrath,
   drainingShield,
   earthboundWave,
@@ -11364,6 +11485,8 @@ def traps : List Card := [
   hopeForEscape,
   hornOfHeaven,
   icarusAttack,
+  imperialTombsOfNecrovalley,
+  infernityBarrier,
   inspiration,
   jarOfGreed,
   joltCounter,
@@ -11381,6 +11504,7 @@ def traps : List Card := [
   maskOfWeakness,
   mindOverMatter,
   mirrorForce,
+  needleCeiling,
   needlebugNest,
   negateAttack,
   noEntry,
@@ -11393,6 +11517,7 @@ def traps : List Card := [
   pullingTheRug,
   radiantMirrorForce,
   raigekiBreak,
+  raptorsGust,
   recallCard,
   recklessGreed,
   redEyesSpirit,
@@ -11408,6 +11533,7 @@ def traps : List Card := [
   sevenToolsOfTheBandit,
   shadowSpell,
   shieldSpear,
+  shootingStar,
   solarRay,
   solemnJudgment,
   solemnStrike,
@@ -11422,6 +11548,7 @@ def traps : List Card := [
   trapHole,
   trapJammer,
   trapOfThePoisonousScorpion,
+  ultimateFireFormationSinto,
   vanquishingLight,
   waboku,
   wallOfDisruption,
