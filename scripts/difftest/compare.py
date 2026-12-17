@@ -1,0 +1,1738 @@
+"""Differential test of the Lean model against ygopro-core (see README.md in this directory).
+
+Every case (a position from a puzzle theorem, with the theorem's line if it has one) is set up in both engines.
+The Lean side's actions (the line, or random legal actions) are translated into answers to ygopro's questions,
+and at every step the two sides are compared:
+
+* the options: what the acting player may do, as (kind, card name) pairs;
+* the field, whenever both sides are at rest (nothing on the chain, no window, the turn player free to act):
+  life points, hand, deck, graveyard, banished cards, Extra Deck, monsters (position, ATK, DEF), spells and traps.
+
+Usage:
+  python3 scripts/difftest/compare.py                     # the lines of all cases
+  python3 scripts/difftest/compare.py --random 20         # and 20 random playouts from every case
+  python3 scripts/difftest/compare.py --case puzzle12 -v  # one case, printing every step
+  python3 scripts/difftest/compare.py --case puzzle12_empty_deck -v --play "YuGiOh.Action.activate 1 none []" ...
+                                                          # replay a playout (actions as the findings print them)
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import random
+import sys
+from collections import Counter
+from dataclasses import dataclass, field
+
+import ocg
+from lean_side import LeanError, LeanSide, card_codes
+from ocg import (LOCATION_DECK as DECK, LOCATION_EXTRA as EXTRA, LOCATION_GRAVE as GRAVE,
+                 LOCATION_HAND as HAND, LOCATION_MZONE as MZONE, LOCATION_OVERLAY as OVERLAY,
+                 LOCATION_REMOVED as REMOVED, LOCATION_SZONE as SZONE)
+
+SIDE = {"mine": 0, "opp": 1}
+SIDE_NAME = {0: "mine", 1: "opp"}
+POS_OF = {"attack": ocg.POS_FACEUP_ATTACK, "defense": ocg.POS_FACEUP_DEFENSE,
+          "faceDown": ocg.POS_FACEDOWN_DEFENSE}
+POS_NAME = {ocg.POS_FACEUP_ATTACK: "attack", ocg.POS_FACEUP_DEFENSE: "defense",
+            ocg.POS_FACEDOWN_DEFENSE: "faceDown", ocg.POS_FACEDOWN_ATTACK: "faceDownAttack"}
+LOC_NAME = {DECK: "deck", HAND: "hand", MZONE: "mzone", SZONE: "szone", GRAVE: "grave", REMOVED: "banished",
+            EXTRA: "extra", OVERLAY: "overlay"}
+TYPE_EQUIP = 0x40000
+TYPE_PENDULUM = 0x1000000
+TYPE_RITUAL = 0x80
+TYPE_SPSUMMON = 0x2000000     # "Cannot be Normal Summoned/Set" (Inferno, Chaos Sorcerer)
+TYPE_EXTRA = ocg.TYPE_FUSION | ocg.TYPE_SYNCHRO | ocg.TYPE_XYZ | ocg.TYPE_LINK
+HINT_SELECTMSG = 3
+SELECTIONS = ("SELECT_CARD", "SELECT_TRIBUTE", "SELECT_UNSELECT_CARD", "SELECT_SUM")
+# ygopro's timing hints (TIMING_* in the scripts' constant.lua) that go with the Lean side's response windows
+WINDOW_TIMINGS = {"battleStart": 0x8, "attackDeclared": 0x1000, "damageCalc": 0x4000,
+                  "summoned": 0x40 | 0x80 | 0x100, "flipSummoned": 0x100, "special": 0x80}
+# the order of the timings from the end of Main Phase 1 through one attack: the end of the Main Phase (the
+# opponent's chance when the turn player moves on), the start of the Battle Phase, the attack declaration, the
+# battle step, the damage step, damage calculation, after it
+BATTLE_ORDER = {0x4: 0, 0x8: 0.5, 0x1000: 1, 0x1000000: 2, 0x2000: 4, 0x4000: 5, 0x8000000: 6}
+WINDOW_ORDER = {"battleStart": 0.5, "attackDeclared": 1, "damageCalc": 5}
+TIMING_CHAIN_END = 0x8000
+ACTIVATIONS = ("activate", "activateSet", "quick", "ignite", "trigger", "scale", "activateGrave")
+
+
+class Desync(Exception):
+    """The two sides can no longer be run in step: the case stops here."""
+
+
+class Unsupported(Exception):
+    """The position cannot be set up in ygopro."""
+
+
+@dataclass
+class Finding:
+    kind: str
+    detail: str
+    case: str = ""
+    step: int = 0
+    trail: list[str] = field(default_factory=list)
+
+
+class Context:
+    """What all runs share: the engine, the Lean program, the card names."""
+
+    def __init__(self) -> None:
+        self.engine = ocg.Engine()
+        self.lean = LeanSide()
+        self.codes = card_codes(set(self.engine.names))
+        self.names = {code: name for name, code in self.codes.items()}
+        # Tokens are not cards of RealCards.lean: their names (`TokenSpec.name`) are those of the card database,
+        # also for the passcodes that are aliases (Scapegoat's four Sheep Tokens have four). A position that starts
+        # with a Token on the field (`TokenSpec.monster`) places the first passcode of that name
+        self.token_codes: dict[str, int] = {}
+        for (code,) in self.engine.db.execute("select id from datas where type & ? order by id", (ocg.TYPE_TOKEN,)):
+            self.names.setdefault(code, self.engine.names.get(code, "?"))
+            self.token_codes.setdefault(self.engine.names.get(code, "?"), code)
+
+    def name(self, code: int) -> str:
+        return self.names.get(code) or f"{self.engine.names.get(code, '?')}#{code}"
+
+    def code(self, name: str) -> int:
+        if name in self.codes:
+            return self.codes[name]
+        if name in self.token_codes:
+            return self.token_codes[name]
+        raise Unsupported(f"no passcode for {name}")
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Setting up the position
+
+def emz_seq(player: int, right: bool) -> int:
+    """`Zone.emz right` is seen from the turn player (player 0). Player 0's left Extra Monster Zone is its sequence
+    5; the same zone is player 1's sequence 6."""
+    left = 5 if player == 0 else 6
+    return 11 - left if right else left
+
+
+def position_script(ctx: Context, s: dict) -> tuple[str, int, dict[int, tuple[int, int, int]]]:
+    """The Lua script that sets up the Lean state `s`, the duel options, and where every field card went (Lean id ->
+    (player, location, sequence))."""
+    if s["phase"] != "main1" or s["window"] is not None or s["chain"] or s["pending"]:
+        raise Unsupported("the case does not start in an open Main Phase 1")
+    if s.get("fakeCards"):
+        raise Unsupported(f"hypothetical cards: {', '.join(sorted(set(s['fakeCards'])))}")
+    flags = ocg.DUEL_PSEUDO_SHUFFLE | (0 if s["firstTurn"] else ocg.DUEL_ATTACK_FIRST_TURN)
+    out = [f"Debug.ReloadFieldBegin({flags})"]
+    layout: dict[int, tuple[int, int, int]] = {}
+    attach = []
+    late: list[str] = []
+
+    def add(code: int, owner: int, player: int, loc: str, seq: int, pos: str, var: str | None = None,
+            proper: bool = False) -> None:
+        # the last argument sets STATUS_PROC_COMPLETE ("properly summoned"). A Ritual Monster, an Extra Deck monster
+        # or a monster that cannot be Normal Summoned (TYPE_SPSUMMON: Inferno, `MonsterSpec.nomi`) has it only if the
+        # Lean card does (`Card.proper`: it was on the field and went to the GY or was banished, and not after its
+        # Summon was negated); every other card keeps the setting the comparison has always used
+        proc = proper if ctx.engine.card_type(code) & (TYPE_RITUAL | TYPE_EXTRA | TYPE_SPSUMMON) else True
+        call = f"Debug.AddCard({code}, {owner}, {player}, {loc}, {seq}, {pos}, {'true' if proc else 'false'})"
+        out.append(f"local {var} = {call}" if var else call)
+
+    for side, p in SIDE.items():
+        pl = s[side]
+        if pl.get("summonedUp") or (pl["normalSummoned"] and side != "mine"):
+            raise Unsupported("a player has already Normal Summoned face-up (or Flip Summoned)")
+        if pl["normalSummoned"]:
+            # the turn player has already Normal Summoned or Set this turn. ygopro clears the count when the turn
+            # starts, so effects until the End Phase that forbid the Normal Summon and the Set stand in for it
+            # (they do not count as a summon for the cards that ask whether one happened: `summonedUp` is false)
+            for code in ("EFFECT_CANNOT_SUMMON", "EFFECT_CANNOT_MSET"):
+                late.append(f"do local e = Effect.GlobalEffect() e:SetType(EFFECT_TYPE_FIELD) e:SetCode({code}) "
+                            f"e:SetProperty(EFFECT_FLAG_PLAYER_TARGET) e:SetTargetRange(1, 0) "
+                            f"e:SetReset(RESET_PHASE+PHASE_END) Duel.RegisterEffect(e, {p}) end")
+        if pl.get("specialSummoned") or pl.get("oaths") or pl.get("pendSummoned") or pl.get("refilled"):
+            raise Unsupported("a player has already Special Summoned (or Pendulum Summoned, or activated Pot of "
+                              "Riches) or is under an activation-turn restriction")
+        if not all(pl.get("graveOld", [])):
+            # a card with a GY effect that was sent to the GY this turn (`Card.old` is false): ygopro gives every
+            # card the duel starts with turn id 0, so `aux.exccon` would let its GY effect be activated
+            raise Unsupported("a card with a GY effect was sent to the GY this turn")
+        out.append(f"Debug.SetPlayerInfo({p}, {pl['lp']}, 0, 0)")
+        for n in pl["hand"]:
+            add(ctx.code(n), p, p, "LOCATION_HAND", 0, "POS_FACEDOWN")
+        for n in reversed(pl["deck"]):      # the Lean deck lists the top first; ygopro adds each card on top
+            add(ctx.code(n), p, p, "LOCATION_DECK", 0, "POS_FACEDOWN")
+        for n in pl["extra"]:
+            add(ctx.code(n), p, p, "LOCATION_EXTRA", 0, "POS_FACEDOWN")
+        for n in pl.get("extraUp", []):     # face-up Pendulum Monsters in the Extra Deck
+            add(ctx.code(n), p, p, "LOCATION_EXTRA", 0, "POS_FACEUP")
+        for n, ok in zip(pl["grave"], pl["graveProper"]):
+            add(ctx.code(n), p, p, "LOCATION_GRAVE", 0, "POS_FACEUP", proper=ok)
+        for n, ok in zip(pl["banished"], pl["banishedProper"]):
+            add(ctx.code(n), p, p, "LOCATION_REMOVED", 0, "POS_FACEUP", proper=ok)
+        taken = {m["zone"]["col"] for m in pl["monsters"] if isinstance(m["zone"], dict) and "col" in m["zone"]}
+        for m in pl["monsters"]:
+            if m["attacks"]:
+                raise Unsupported("a monster has already attacked")
+            z = m["zone"]
+            if z == "main":
+                seq = min(c for c in range(5) if c not in taken)
+                taken.add(seq)
+            elif "col" in z:
+                seq = z["col"]
+            else:
+                seq = emz_seq(p, z["emz"])
+            if m["onceUsed"] or m["atkBonus"] or m["atkLoss"] or m["defBonus"] or m["defLoss"] or m["proofUsed"]:
+                raise Unsupported("a monster has a turn effect (used once, ATK/DEF change, battle protection used)")
+            owner = 1 - p if m["foreign"] else p
+            add(ctx.code(m["name"]), owner, p, "LOCATION_MZONE", seq, str(POS_OF[m["pos"]]), f"c{m['id']}",
+                proper=True)
+            if m["summoned"] or m["posChanged"]:
+                # summoned (or changed) this turn: no manual change of position. The status that says so is
+                # cleared when the turn starts, so an effect until the End Phase stands in for it
+                for code in ("EFFECT_CANNOT_CHANGE_POSITION", "EFFECT_CANNOT_FLIP_SUMMON"):
+                    out.append(f"do local e = Effect.CreateEffect(c{m['id']}) e:SetType(EFFECT_TYPE_SINGLE) "
+                               f"e:SetCode({code}) e:SetReset(RESET_EVENT+RESETS_STANDARD+RESET_PHASE+PHASE_END) "
+                               f"c{m['id']}:RegisterEffect(e) end")
+            for mat in m["mats"]:
+                add(ctx.code(mat), p, p, "LOCATION_MZONE", seq, "POS_FACEUP")
+            layout[m["id"]] = (p, MZONE, seq)
+        # the Pendulum Zones: the face-up Pendulum Monster Cards among the spells and traps (`Player.pzone`), in
+        # the leftmost and the rightmost Spell & Trap Zone (sequences 0 and 4 under the current Master Rule)
+        pz = [c["id"] for c in pl["spellTraps"]
+              if c["faceUp"] and ctx.engine.card_type(ctx.code(c["name"])) & TYPE_PENDULUM]
+        if len(pz) > 2:
+            raise Unsupported("more than two cards in the Pendulum Zones")
+        # the other spells and traps go in the middle three zones first, so the Pendulum Zones stay free for a
+        # Pendulum Monster Card activated from the hand (the model does not tell the zones apart)
+        free = iter([b for b in (1, 2, 3, 0, 4) if b not in (0, 4)[:len(pz)]])
+        for c in pl["spellTraps"]:
+            code = ctx.code(c["name"])
+            if c["id"] in pz:
+                k = pz.index(c["id"])
+                add(code, p, p, "LOCATION_PZONE", k, "POS_FACEUP", f"c{c['id']}")
+                layout[c["id"]] = (p, SZONE, 4 * k)
+                continue
+            seq = 5 if ctx.engine.card_type(code) & ocg.TYPE_FIELD else next(free)
+            add(code, p, p, "LOCATION_SZONE", seq, "POS_FACEUP" if c["faceUp"] else "POS_FACEDOWN", f"c{c['id']}")
+            layout[c["id"]] = (p, SZONE, seq)
+            if c["attached"] is not None:
+                attach.append((c["id"], code, c["attached"]))
+    for cid, code, target in attach:
+        how = "PreEquip" if ctx.engine.card_type(code) & TYPE_EQUIP else "PreSetTarget"
+        out.append(f"Debug.{how}(c{cid}, c{target})")
+        if how == "PreEquip":
+            # an equip spell that sets its equip limit only when it resolves (Premature Burial, Re-Fusion) would
+            # be destroyed by rule at once without one: give it the same limit, its own monster
+            out.append(f"if not c{cid}:IsHasEffect(EFFECT_EQUIP_LIMIT) then local e = Effect.CreateEffect(c{cid}) "
+                       "e:SetType(EFFECT_TYPE_SINGLE) e:SetCode(EFFECT_EQUIP_LIMIT) "
+                       "e:SetProperty(EFFECT_FLAG_CANNOT_DISABLE) e:SetReset(RESET_EVENT+RESETS_STANDARD) "
+                       f"e:SetLabelObject(c{target}) e:SetValue(function(e, c) return e:GetLabelObject() == c end) "
+                       f"c{cid}:RegisterEffect(e) end")
+    out.append("Debug.ReloadFieldEnd()")
+    out += late
+    return "\n".join(out) + "\n", flags, layout
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Reading both sides
+
+def is_open(s: dict) -> bool:
+    """Nothing is going on: the turn player may act freely."""
+    return s["window"] is None and not s["chain"] and not s["pending"] and not s["resolving"]
+
+
+def lean_view(s: dict) -> dict:
+    """The comparable part of a Lean state."""
+    out = {}
+    for side in ("mine", "opp"):
+        pl = s[side]
+        out[side] = dict(
+            lp=pl["lp"], hand=sorted(pl["hand"]), deck=list(pl["deck"]), grave=sorted(pl["grave"]),
+            banished=sorted(pl["banished"]), extra=sorted(pl["extra"]), extraUp=sorted(pl.get("extraUp", [])),
+            # the same order as `ygo_view` (`repr`: face-down monsters have `None` for ATK and DEF)
+            monsters=sorted((monster_key(m["name"], m["pos"], m["atk"], m["def"], len(m["mats"]))
+                             for m in pl["monsters"]), key=repr),
+            spellTraps=sorted((c["name"], c["faceUp"]) for c in pl["spellTraps"]))
+    return out
+
+
+def monster_key(name: str, pos: str, atk: int, dfn: int, mats: int) -> tuple:
+    # a face-down monster's ATK and DEF are not compared
+    return (name, pos, atk, dfn, mats) if pos != "faceDown" else (name, pos, None, None, mats)
+
+
+def ygo_view(ctx: Context, duel: ocg.Duel) -> dict:
+    lps = duel.lp()
+    out = {}
+    for side, p in SIDE.items():
+        def names(loc: int) -> list[str]:
+            return [ctx.name(c.code) for c in duel.query(p, loc)]
+        mons = []
+        for c in duel.query(p, MZONE):
+            atk = c.atk if c.atk is not None else 0
+            dfn = c.defense if c.defense is not None else 0
+            mons.append(monster_key(ctx.name(c.code), POS_NAME.get(c.pos, str(c.pos)), max(atk, 0), max(dfn, 0),
+                                    len(c.overlay)))
+        sts = [(ctx.name(c.code), bool(c.pos & ocg.POS_FACEUP)) for c in duel.query(p, SZONE)]
+        ex = duel.query(p, EXTRA)
+        out[side] = dict(lp=max(lps[p], 0), hand=sorted(names(HAND)), deck=list(reversed(names(DECK))),
+                         grave=sorted(names(GRAVE)), banished=sorted(names(REMOVED)),
+                         extra=sorted(ctx.name(c.code) for c in ex if not c.pos & ocg.POS_FACEUP),
+                         extraUp=sorted(ctx.name(c.code) for c in ex if c.pos & ocg.POS_FACEUP),
+                         monsters=sorted(mons, key=repr), spellTraps=sorted(sts))
+    return out
+
+
+def lean_option_keys(s: dict) -> set[tuple]:
+    """The Lean side's options, as (kind, card name, where) keys. Passing is left out."""
+    me = s[s["actor"]]
+    keys = set()
+    for a in s["legal"]:
+        k = a["kind"]
+        if k == "summon":
+            keys.add(("summon", me["hand"][a["idx"]]))
+        elif k == "set":
+            keys.add(("set", me["hand"][a["idx"]]))
+        elif k in ("activate", "scale"):     # scale: a Pendulum Monster Card activated to the Pendulum Zone
+            keys.add(("activate", me["hand"][a["idx"]], "hand"))
+        elif k == "activateSet":
+            keys.add(("activate", me["spellTraps"][a["idx"]]["name"], "szone"))
+        elif k in ("ignite", "quick"):
+            keys.add(("activate", me["monsters"][a["idx"]]["name"], "mzone"))
+        elif k == "activateGrave":      # an effect activated in the GY (`Action.activateGrave`)
+            keys.add(("activate", me["grave"][a["idx"]], "grave"))
+        elif k == "changePosition":
+            keys.add(("repos", me["monsters"][a["idx"]]["name"]))
+        elif k == "attack":
+            keys.add(("attack", me["monsters"][a["idx"]]["name"]))
+        elif k == "extraSummon":
+            keys.add(("extraSummon", me["extra"][a["idx"]]))
+        elif k == "proc":       # a Special Summon by the card's own procedure (Cyber Dragon)
+            keys.add(("spsummon", me["hand"][a["idx"]], "hand"))
+        elif k == "pendulum":
+            keys.add(("pendulum",))
+        elif k == "trigger":
+            keys.add(("trigger", s["pending"][a["idx"]]["name"]))
+        elif k in ("toBattle", "toMain2"):
+            keys.add((k,))
+        elif k == "choose":
+            keys.add(("choose",))
+    return keys
+
+
+def ygo_option_keys(ctx: Context, q: dict, triggers: bool = False) -> tuple[set[tuple], set[tuple]]:
+    """ygopro's options at question `q`, as keys like `lean_option_keys`, and the options the model has no
+    counterpart for (setting a spell or trap, ending the turn), which are not compared."""
+    keys: set[tuple] = set()
+    other: set[tuple] = set()
+    n = q["name"]
+    if n == "SELECT_IDLECMD":
+        keys |= {("summon", ctx.name(e["code"])) for e in q["summon"]}
+        keys |= {("set", ctx.name(e["code"])) for e in q["mset"]}
+        keys |= {("repos", ctx.name(e["code"])) for e in q["repos"]}
+        keys |= {("activate", ctx.name(e["code"]), LOC_NAME.get(e["loc"], str(e["loc"]))) for e in q["activate"]}
+        for e in q["spsummon"]:
+            if e["loc"] == EXTRA:
+                keys.add(("extraSummon", ctx.name(e["code"])))
+            elif e["loc"] == SZONE:     # the Pendulum Summon (a procedure of the card in the left Pendulum Zone)
+                keys.add(("pendulum",))
+            else:
+                keys.add(("spsummon", ctx.name(e["code"]), LOC_NAME.get(e["loc"], str(e["loc"]))))
+        if q["to_bp"]:
+            keys.add(("toBattle",))
+        other |= {("sset", ctx.name(e["code"])) for e in q["sset"]}
+    elif n == "SELECT_BATTLECMD":
+        keys |= {("activate", ctx.name(e["code"]), LOC_NAME.get(e["loc"], str(e["loc"]))) for e in q["activate"]}
+        keys |= {("attack", ctx.name(e["code"])) for e in q["attack"]}
+        if q["to_m2"]:
+            keys.add(("toMain2",))
+    elif n == "SELECT_CHAIN":
+        for e in q["chains"]:
+            if triggers:
+                keys.add(("trigger", ctx.name(e["code"])))
+            else:
+                keys.add(("activate", ctx.name(e["code"]), LOC_NAME.get(e["at"]["loc"], str(e["at"]["loc"]))))
+    elif n == "SELECT_EFFECTYN":
+        keys.add(("trigger", ctx.name(q["code"])))
+    return keys, other
+
+
+def describe(ctx: Context, q: dict | None) -> str:
+    if q is None:
+        return "nothing (the duel is over)"
+    who = SIDE_NAME.get(q.get("player", -1), "?")
+    keys, _ = ygo_option_keys(ctx, q)
+    if q["name"] == "SELECT_CHAIN":
+        return f"SELECT_CHAIN to {who} at timing {q['hint0'] | q['hint1']:#x}: {sorted(keys)}"
+    if keys:
+        return f"{q['name']} to {who}: {sorted(keys)}"
+    if "cards" in q:
+        return f"{q['name']} to {who}: {[ctx.name(c['code']) for c in q['cards']]}"
+    return f"{q['name']} to {who}"
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# One run: a case's position, then a sequence of Lean actions
+
+class Run:
+    def __init__(self, ctx: Context, case: str, state: dict, verbose: bool = False) -> None:
+        self.ctx = ctx
+        self.case = case
+        self.s = state
+        self.verbose = verbose
+        self.findings: list[Finding] = []
+        self.trail: list[str] = []
+        self.step_no = 0
+        script, flags, self.ids = position_script(ctx, state)
+        self.duel = ocg.Duel(ctx.engine, script)
+        self.duel.start(flags)
+        self.plan: list[dict] = []           # cards the Lean action chose, for ygopro's later questions
+        # the monsters the attacking monster of the Lean action could attack (refs, names), for ygopro's SELECT_CARD
+        self.attack_choices: list[tuple[tuple, str]] | None = None
+        self.direct_choice: bool | None = None   # whether that monster may attack directly on the Lean side
+        self.no_tributes = False             # the Lean action is a Normal Summon or Set without Tributes
+        self.want_zone: object = "main"       # where the next summoned monster goes
+        self.want_def = False                 # whether it is summoned in Defense Position
+        self.want_defs: list[bool] = []       # the positions of the copies a swarm summons, in order
+        self.pend_places: list[dict] = []     # the monsters of a Pendulum Summon still to be placed
+        self.position_asked = False           # whether ygopro asked for a position (check_illegal)
+        self.checking_illegal = False         # answering for an action the Lean side forbids (check_illegal)
+        self.cost_refused: str | None = None  # why ygopro cannot take the cost that action names (check_illegal)
+        self.partial_target = False  # check_illegal answered a target question with only some of the targets
+        self.chain_targets: dict[int, str] = {}   # Spell/Trap Cards the links on the Lean chain target (id -> name)
+        self.on_chain: str | None = None      # one of them that was then activated on the chain itself
+        self.picking = False                  # in the middle of an iterated selection
+        self.chose_at = -1                    # the step in which a card the Lean side chose was selected in ygopro
+        self.taken_mark = 0                   # ygopro's log up to here holds no link it resolved by itself
+        self.q: dict | None = None
+        self.log_pos = 0
+        self.ygo_chain = 0                    # the length of ygopro's chain
+        self.marks: list[int] = []            # where ygopro's log stood when each Lean action began
+        self.claimed: set[int] = set()        # ygopro's activations (log positions) matched to Lean actions
+        self.to_claim: tuple[int, int] | None = None    # the activation just answered: (code, log position)
+        self.chain_window: str | None = None   # the Lean window the last chain was built in
+        self.rest_mark = 0                    # where ygopro's log stood when both sides were last at rest
+        self.run_engine()
+        # Draw Phase and Standby Phase: nobody does anything
+        while self.q is not None and self.q["name"] == "SELECT_CHAIN":
+            self.respond(-1)
+        if self.q is None or self.q["name"] != "SELECT_IDLECMD":
+            raise Desync(f"ygopro does not start in Main Phase 1: {describe(ctx, self.q)}")
+
+    # -- talking to the engine --
+
+    def run_engine(self) -> None:
+        self.q = self.duel.run()
+        # how long ygopro's chain is now
+        for m in self.duel.log[self.log_pos:]:
+            if m["name"] == "CHAINING":
+                self.ygo_chain = m["chain"]
+            elif m["name"] == "CHAIN_SOLVED":
+                self.ygo_chain = max(m["player"] - 1, 0)
+            elif m["name"] == "CHAIN_END":
+                self.ygo_chain = 0
+        self.log_pos = len(self.duel.log)
+
+    def timing(self, q: dict) -> int:
+        return q.get("hint0", 0) | q.get("hint1", 0)
+
+    def compatible(self, s: dict, q: dict) -> bool:
+        """Whether ygopro's chain question `q` is the one for the Lean side's present window."""
+        if s["pending"]:
+            return True
+        if s["chain"]:
+            return self.ygo_chain == len(s["chain"])
+        if self.ygo_chain:
+            return False
+        w = s["window"]
+        if self.timing(q) & TIMING_CHAIN_END and self.chain_window in WINDOW_ORDER:
+            # after a chain in a window of the attack, both sides may act again in the same window
+            return w == self.chain_window
+        return bool(self.timing(q) & WINDOW_TIMINGS[w]) if w in WINDOW_TIMINGS else True
+
+    def behind(self, s: dict, q: dict) -> bool:
+        """ygopro asks at a timing of the attack that comes before the Lean side's window (one the model does
+        not have)."""
+        if s["chain"] or s["pending"] or self.ygo_chain:
+            return False
+        lw = WINDOW_ORDER.get(s["window"])
+        t = self.timing(q)
+        if t & TIMING_CHAIN_END and self.chain_window in WINDOW_ORDER:
+            return lw is not None and WINDOW_ORDER[self.chain_window] < lw
+        # without a chain, timing 0 is the start of the damage step (between the battle step and TIMING_DAMAGE_STEP)
+        rq = 3 if t == 0 else next((r for bit, r in BATTLE_ORDER.items() if t & bit), None)
+        return lw is not None and rq is not None and rq < lw
+
+    def skip_unmodeled(self) -> None:
+        """Pass ygopro's questions at timings before the Lean side's window that the model does not have."""
+        s = self.s
+        while self.q is not None and self.q["name"] == "SELECT_CHAIN" and self.behind(s, self.q) and \
+                not any(c["forced"] for c in self.q["chains"]):
+            if self.q["chains"]:
+                self.note("ygopro-only option", f"{describe(self.ctx, self.q)}, a timing the model does not have "
+                          f"(Lean: window {s['window']})")
+            self.respond(-1)
+            self.advance()
+
+    def claim_auto(self, a: dict, s: dict) -> bool:
+        """ygopro asked nothing because it activated the effect by itself (a mandatory effect): find the activation
+        in its log."""
+        if a["kind"] not in ACTIVATIONS:
+            return False
+        try:
+            if a["kind"] == "trigger":
+                pend = s["pending"][a["idx"]]
+                code, optional = self.ctx.code(pend["name"]), pend["optional"]
+            else:
+                # a mandatory quick effect (Doomcaliber Knight) is the only legal action: no pass
+                code, optional = self.where(a, s)[0], any(b["kind"] == "pass" for b in s["legal"])
+        except (IndexError, Unsupported):
+            return False
+        start = self.claim_start()
+        for i in range(start, len(self.duel.log)):
+            m = self.duel.log[i]
+            if m["name"] == "CHAINING" and m["code"] == code and i not in self.claimed:
+                self.claimed.add(i)
+                if optional:
+                    self.note("mandatory", f"ygopro activates {self.ctx.name(code)} by itself (a mandatory "
+                              f"effect); the Lean side may choose not to")
+                return True
+        return False
+
+    def auto_pending(self, s: dict) -> bool:
+        """A mandatory trigger pending on the Lean side that ygopro has already activated by itself (a mandatory flip
+        effect: ygopro then asks its controller whether to chain to it)."""
+        log = self.duel.log
+        auto = {log[i]["code"] for i in range(self.claim_start(), len(log))
+                if log[i]["name"] == "CHAINING" and i not in self.claimed}
+        for pd in s["pending"]:
+            try:
+                if not pd["optional"] and self.ctx.code(pd["name"]) in auto:
+                    return True
+            except Unsupported:
+                continue
+        return False
+
+    def claim_start(self) -> int:
+        """Where in ygopro's log the activations it made by itself for the present Lean step can start."""
+        return min(self.marks[-2] if len(self.marks) >= 2 else 0, self.rest_mark)
+
+    def check_declined(self, s: dict) -> None:
+        """The Lean side passes: it must not be declining an effect that ygopro has activated by itself."""
+        log = self.duel.log
+        auto = {log[i]["code"] for i in range(self.claim_start(), len(log))
+                if log[i]["name"] == "CHAINING" and i not in self.claimed}
+        for b in s["legal"]:
+            if b["kind"] not in ACTIVATIONS:
+                continue
+            try:
+                code = (self.ctx.code(s["pending"][b["idx"]]["name"]) if b["kind"] == "trigger"
+                        else self.where(b, s)[0])
+            except (IndexError, Unsupported):
+                continue
+            if code in auto:
+                self.note("mandatory", f"ygopro activates {self.ctx.name(code)} by itself (a mandatory effect); "
+                          f"the Lean side declines it")
+                raise Desync(f"the Lean side declines {self.ctx.name(code)}, which ygopro activates by itself")
+
+    def claim_own(self, code: int, start: int) -> None:
+        """The activation that the answer just given made."""
+        for i in range(start, len(self.duel.log)):
+            m = self.duel.log[i]
+            if m["name"] == "CHAINING" and m["code"] == code and i not in self.claimed:
+                self.claimed.add(i)
+                return
+
+    def respond(self, v: int | list[int]) -> None:
+        if isinstance(v, list):
+            self.duel.respond_bytes(v)
+        else:
+            self.duel.respond_int(v)
+        try:
+            self.run_engine()
+        except RuntimeError as e:
+            raise Desync(f"ygopro rejected an answer ({v}) to {describe(self.ctx, self.q)}: {e}")
+
+    def note(self, kind: str, detail: str) -> None:
+        self.findings.append(Finding(kind, detail, self.case, self.step_no, list(self.trail)))
+        if self.verbose:
+            print(f"    !! {kind}: {detail}")
+
+    # -- where the Lean side's field cards are in ygopro --
+
+    def seq_of(self, cid: int) -> tuple[int, int, int] | None:
+        return self.ids.get(cid)
+
+    def refresh_ids(self) -> None:
+        """Match the Lean field cards to ygopro's: a card keeps its place while the same card is there; a new one
+        gets a ygopro card of the same name that no Lean card has yet."""
+        ygo: dict[tuple[int, int, int], str] = {}
+        for p in (0, 1):
+            for loc in (MZONE, SZONE):
+                for c in self.duel.query(p, loc):
+                    ygo[(p, loc, c.seq)] = self.ctx.name(c.code)
+        new: dict[int, tuple[int, int, int]] = {}
+        todo = []
+        for side, p in SIDE.items():
+            for loc, key, nm in ((MZONE, "monsters", "name"), (SZONE, "spellTraps", "name")):
+                for c in self.s[side][key]:
+                    old = self.ids.get(c["id"])
+                    if old and old[0] == p and old[1] == loc and ygo.get(old) == c[nm]:
+                        new[c["id"]] = old
+                    else:
+                        todo.append((c["id"], p, loc, c[nm]))
+        taken = set(new.values())
+        for cid, p, loc, nm in todo:
+            for at, n in sorted(ygo.items()):
+                if at not in taken and at[0] == p and at[1] == loc and n == nm:
+                    new[cid] = at
+                    taken.add(at)
+                    break
+        self.ids = new
+
+    # -- answering ygopro's follow-up questions from the plan --
+
+    def matches(self, ref: tuple, c: dict) -> bool:
+        if ref[0] == "at":
+            _, p, loc, seq = ref
+            return c["con"] == p and c["loc"] == loc and c["seq"] == seq
+        _, code, p, loc = ref
+        if loc == OVERLAY:      # an Xyz Material is at (the Xyz Monster's location | LOCATION_OVERLAY)
+            return c["code"] == code and c["con"] == p and bool(c["loc"] & OVERLAY)
+        return c["code"] == code and (p is None or c["con"] == p) and (loc is None or c["loc"] == loc)
+
+    def answer_from_plan(self, q: dict) -> bool:
+        n = q["name"]
+        offered = q["cards"]
+        if n == "SELECT_CARD" and self.attack_choices is not None and any(
+                i["what"] == "attack target" for i in self.plan):
+            # ygopro's attack targets (`field::get_attack_target`, which leaves out the monsters that cannot be
+            # selected as an attack target) against the monsters this monster may attack on the Lean side
+            lean_only = [nm for ref, nm in self.attack_choices if not any(self.matches(ref, c) for c in offered)]
+            ygo_only = [self.ctx.name(c["code"]) for c in offered
+                        if not any(self.matches(ref, c) for ref, _ in self.attack_choices)]
+            if lean_only or ygo_only:
+                self.note("attack targets", f"Lean only: {lean_only}, ygopro only: {ygo_only}")
+            self.attack_choices = None
+            if self.direct_choice:
+                # ygopro asks for the target without asking "attack directly?" first (desc 31)
+                self.note("direct attack", "the model lets this monster attack directly, ygopro does not")
+            self.direct_choice = None
+        if self.checking_illegal and n == "SELECT_TRIBUTE" and self.no_tributes and q["min"] > 0:
+            # a Normal Summon without Tributing whose condition does not hold (`MonsterSpec.freeSummon`), or a Set
+            # without Tributing: ygopro offers the Tribute Summon (Set) and asks for Tributes the Lean action does not
+            # give; leave the question unanswered (ygopro cannot summon it without Tributes either)
+            self.cost_refused = (f"ygopro wants tributes worth at least {q['min']} from "
+                                 f"{[self.ctx.name(c['code']) for c in offered]}, the Lean action chose none")
+            return False
+        if self.checking_illegal and self.plan and self.plan[0]["what"] == "tribute cost":
+            # the cost comes first: a monster to Tribute that ygopro does not offer (Cynet Crosswipe tributes only a
+            # Cyberse monster) must not be answered from a later intent, such as the target
+            refs = self.plan[0]["refs"]
+            if not all(any(self.matches(ref, c) for c in offered) for ref in refs):
+                self.cost_refused = (f"ygopro offers {[self.ctx.name(c['code']) for c in offered]} to Tribute, "
+                                     f"not the monster the Lean action names")
+                return False
+        for intent in self.plan:
+            picks: list[int] = []
+            used: list[int] = []
+            for r, ref in enumerate(intent["refs"]):
+                for i, c in enumerate(offered):
+                    if i not in picks and self.matches(ref, c):
+                        picks.append(i)
+                        used.append(r)
+                        break
+            if not picks:
+                continue
+            if self.checking_illegal and intent["what"] == "GY cost" and (
+                    len(picks) < len(intent["refs"]) or not q["min"] <= len(intent["refs"]) <= q["max"]):
+                # the Lean action banishes cards ygopro does not offer, or a number of cards ygopro does not take:
+                # leave the question unanswered (ygopro cannot pay this cost either)
+                want = str(q["min"]) if q["min"] == q["max"] else f"{q['min']} to {q['max']}"
+                self.cost_refused = (f"ygopro wants {want} cards from {[self.ctx.name(c['code']) for c in offered]}, "
+                                     f"the Lean action names {[self.ctx.name(r[1]) for r in intent['refs']]}")
+                return False
+            if self.checking_illegal and intent.get("many") and n == "SELECT_CARD" and len(picks) > q["max"]:
+                # more copies than ygopro takes (Hyena: `Duel.SelectMatchingCard(...,1,ft,...)`, at most as many as
+                # free Main Monster Zones): leave the question unanswered (ygopro cannot summon them all either)
+                names = [self.ctx.name(c["code"]) for c in offered]
+                self.cost_refused = f"ygopro takes at most {q['max']} of {names}, the Lean action names {len(picks)}"
+                return False
+            if n == "SELECT_UNSELECT_CARD":
+                picks, used = picks[:1], used[:1]
+            elif n != "SELECT_SUM" and len(picks) > q["max"]:
+                picks, used = picks[:q["max"]], used[:q["max"]]
+            intent["refs"] = [ref for r, ref in enumerate(intent["refs"]) if r not in used]
+            if intent["what"] == "choice":
+                self.chose_at = self.step_no
+            if not intent["refs"]:
+                self.plan.remove(intent)
+            if self.checking_illegal and intent["what"] == "target" and n == "SELECT_CARD" and len(picks) < q["min"]:
+                # fewer targets than ygopro takes (Icarus Attack takes exactly 2): ygopro cannot take this choice
+                self.cost_refused = (f"ygopro wants at least {q['min']} targets from "
+                                     f"{[self.ctx.name(c['code']) for c in offered]}, the Lean action names "
+                                     f"{len(picks) + len(intent['refs'])}")
+                return False
+            if self.checking_illegal and intent["what"] == "target" and intent["refs"]:
+                self.partial_target = True
+            # SELECT_TRIBUTE counts each card as its release_param (2 for a monster that can be treated as
+            # 2 Tributes, EFFECT_DOUBLE_TRIBUTE): `field::select_tribute` takes at most `max` cards whose release
+            # params sum to at least `min`
+            def weight(ps: list[int]) -> int:
+                return sum(offered[i].get("release", 1) for i in ps) if n == "SELECT_TRIBUTE" else len(ps)
+            if self.checking_illegal and n == "SELECT_TRIBUTE" and weight(picks) < q["min"]:
+                # too few tributes (Kaiser Sea Horse alone for a DARK monster): `field::select_tribute` answers
+                # MSG_RETRY, so ygopro cannot take these tributes either; leave the question unanswered
+                self.cost_refused = (f"ygopro wants tributes worth at least {q['min']} from "
+                                     f"{[self.ctx.name(c['code']) for c in offered]}, the Lean action chose "
+                                     f"{[self.ctx.name(offered[i]['code']) for i in picks]}")
+                return False
+            if n in ("SELECT_CARD", "SELECT_TRIBUTE") and weight(picks) < q["min"]:
+                self.note("selection", f"{intent['what']}: ygopro wants at least {q['min']} cards from "
+                          f"{[self.ctx.name(c['code']) for c in offered]}, the Lean action chose "
+                          f"{[self.ctx.name(offered[i]['code']) for i in picks]}")
+                for i in range(len(offered)):
+                    if weight(picks) >= q["min"]:
+                        break
+                    if i not in picks:
+                        picks.append(i)
+            if n == "SELECT_UNSELECT_CARD":
+                self.picking = True
+                self.respond([1, picks[0]])
+            elif n == "SELECT_SUM":
+                must = len(q["must"])
+                self.respond([must + len(picks)] + [0] * must + picks)
+            else:
+                self.respond([len(picks)] + picks)
+            return True
+        if n == "SELECT_UNSELECT_CARD" and self.picking and q["finishable"]:
+            # an iterated selection (materials one at a time): every planned card has been taken
+            self.picking = False
+            self.respond(-1)
+            return True
+        return False
+
+    def pendulum_place(self, mz: list[int]) -> None:
+        """ygopro places the monsters of a Pendulum Summon one at a time (the zone, then the position): which one is
+        it now? The hint before the question names the card; only the one from the Extra Deck may go to an Extra
+        Monster Zone."""
+        code = next((m["data"] for m in reversed(self.duel.log)
+                     if m["name"] == "HINT" and m["hint"] == HINT_SELECTMSG), None)
+        same = [e for e in self.pend_places if e["code"] == code] or self.pend_places
+        ed = [e for e in same if e["ed"]]
+        hand = [e for e in same if not e["ed"]]
+        e = ed[0] if ed and (5 in mz or 6 in mz or not hand) else (hand or ed)[0]
+        self.pend_places.remove(e)
+        self.want_zone, self.want_def = e["zone"], e["defense"]
+
+    def answer_place(self, q: dict) -> None:
+        p = q["player"]
+        flag = q["flag"]
+        free = [b for b in range(32) if not flag & (1 << b)]
+        mz = [b for b in free if b < 7]
+        if mz and self.pend_places:
+            self.pendulum_place(mz)
+        if mz:
+            z = self.want_zone
+            if isinstance(z, dict) and "col" in z:
+                want = z["col"]
+            elif isinstance(z, dict) and "emz" in z:
+                want = emz_seq(p, z["emz"])
+            else:
+                want = min((b for b in mz if b < 5), default=mz[0])
+            if want not in mz:
+                self.note("zone", f"the Lean action puts the monster in {z}, ygopro offers {mz}")
+                want = mz[0]
+            self.respond([p, MZONE, want])
+            return
+        sz = [b - 8 for b in free if 8 <= b < 13]
+        if sz:
+            # the model does not say which Spell & Trap Zone: keep the Pendulum Zones (0 and 4) free when it can
+            # (a Pendulum Monster Card activated to the Pendulum Zone is only offered those)
+            self.respond([p, SZONE, ([b for b in sz if 1 <= b <= 3] or sz)[0]])
+            return
+        b = free[0]
+        self.respond([1 - p if b >= 16 else p, MZONE if b % 16 < 8 else SZONE, b % 8])
+
+    def first_match(self, q: dict) -> bool:
+        """ygopro asks for the position of a monster it is summoning in the resolution of a link for which the Lean
+        side chooses the card at resolution, but nobody has chosen a card in ygopro: ygopro took the first card
+        that qualifies by itself (`Duel.GetFirstMatchingCard`: Hydrogeddon, whose cards to choose from all have the
+        same name). The position waits for the Lean side's choice."""
+        if self.chose_at == self.step_no:
+            return False
+        last = next((m for m in reversed(self.duel.log)
+                     if m["name"] in ("CHAIN_SOLVING", "CHAIN_SOLVED", "CHAIN_END")), None)
+        if last is None or last["name"] != "CHAIN_SOLVING":
+            return False
+        n, chain = last["player"], self.s["chain"]      # ygopro is resolving its n-th link (counted from 1)
+        if not 1 <= n <= len(chain):
+            return False
+        link = chain[len(chain) - n]                    # the Lean chain lists the last link first
+        code = next((m["code"] for m in reversed(self.duel.log) if m["name"] == "CHAINING" and m["chain"] == n), None)
+        # (a trigger's link does not name its card)
+        return link["chooses"] and SIDE[link["who"]] == q["player"] and \
+            (link["card"] is None or self.ctx.code(link["card"]) == code)
+
+    def first_match_taken(self, a: dict, s: dict) -> bool:
+        """The Lean side chooses a card from the Deck in the resolution of its top link, and ygopro has resolved that
+        link without asking anything: the script added the first card that qualifies to the hand
+        (`Duel.GetFirstMatchingCard`: Gravekeeper's Commandant, Destroyersaurus and the other searches for one card
+        name, whose cards to choose from all have that name). The Lean choice must be a card of the name ygopro
+        took."""
+        intent = next((i for i in self.plan if i["what"] == "choice"), None)
+        chain = s["chain"]
+        if intent is None or not chain or not chain[0]["chooses"] or len(intent["refs"]) != 1 or \
+                intent["refs"][0][3] != DECK:
+            return False
+        n, log = len(chain), self.duel.log          # the top link is ygopro's n-th (counted from 1)
+        start = next((j for j in range(len(log) - 1, self.taken_mark - 1, -1)
+                      if log[j]["name"] == "CHAIN_SOLVING" and log[j]["player"] == n), None)
+        if start is None:
+            return False
+        end = next((j for j in range(start + 1, len(log)) if log[j]["name"] == "CHAIN_SOLVED"), None)
+        if end is None or log[end]["player"] != n:
+            return False
+        taken = [m["code"] for m in log[start:end] if m["name"] == "MOVE" and m["frm"]["loc"] == DECK and
+                 m["to"]["loc"] == HAND and m["to"]["con"] == intent["refs"][0][2]]
+        if not taken:
+            return False
+        if taken != [intent["refs"][0][1]]:
+            raise Desync(f"ygopro takes {[self.ctx.name(c) for c in taken]} by itself, the Lean side chooses "
+                         f"{a['repr']}")
+        self.plan.remove(intent)
+        self.chose_at = self.step_no
+        self.taken_mark = end + 1
+        return True
+
+    def answer_position(self, q: dict) -> None:
+        self.position_asked = True
+        if self.want_defs:
+            self.want_def = self.want_defs.pop(0)
+        allowed = q["positions"]
+        want = ocg.POS_FACEUP_DEFENSE if self.want_def else ocg.POS_FACEUP_ATTACK
+        if not allowed & want:
+            self.note("position", f"the Lean action summons in {'defense' if self.want_def else 'attack'} "
+                      f"position, ygopro allows {allowed:#x}")
+            want = allowed & -allowed
+        self.respond(want)
+
+    def advance(self) -> None:
+        """Answer every question the Lean side has already decided (selections in the plan, zones, positions) and
+        pass every empty chain question; stop at the first real decision."""
+        for _ in range(500):
+            q = self.q
+            if q is None:
+                return
+            n = q["name"]
+            if n == "SELECT_CHAIN" and not q["chains"]:
+                self.respond(-1)
+            elif n in SELECTIONS and self.answer_from_plan(q):
+                pass
+            elif n in ("SELECT_PLACE", "SELECT_DISFIELD"):
+                self.answer_place(q)
+            elif n == "SELECT_POSITION" and self.first_match(q):
+                return      # the position waits for the card the Lean side chooses
+            elif n == "SELECT_POSITION":
+                self.answer_position(q)
+            elif n == "SELECT_YESNO" and q["desc"] == 31 and any(i["what"] == "direct" for i in self.plan):
+                # "attack directly?" (the attacker may attack directly although the opponent has monsters)
+                self.plan = [i for i in self.plan if i["what"] != "direct"]
+                self.direct_choice = None
+                self.respond(1)
+            elif n == "SELECT_YESNO" and q["desc"] == 31 and any(i["what"] == "attack target" for i in self.plan):
+                if self.direct_choice is False:
+                    self.note("direct attack", "ygopro lets this monster attack directly, the model does not")
+                self.direct_choice = None
+                self.respond(0)     # no: it attacks the monster the Lean action names
+            elif n == "SELECT_YESNO" and q["desc"] == 30 and self.answer_replay():
+                pass
+            elif n == "SELECT_OPTION" and self.answer_option(q):
+                pass
+            else:
+                return
+        raise Desync("ygopro keeps asking")
+
+    def answer_option(self, q: dict) -> bool:
+        """ygopro's choice of an effect of a card that says "Activate 1 of these effects" (`Card.alt`; the script's
+        `Duel.SelectOption` offers only the effects that can be activated now): the one the Lean action took.
+        Also the choice between the Tribute Summon (option 1) and a summon procedure (its description
+        `aux.Stringid(code, 0)`) that `field::summon` asks when both are possible: "you can Normal Summon this card
+        without Tributing" (`MonsterSpec.freeSummon`) when the Lean action takes no Tributes."""
+        summon = next((i for i in self.plan if i["what"] == "option" and "free" in i), None)
+        procs = [o for o in q["options"] if summon and o >> 4 == summon["code"]]
+        if summon is not None and 1 in q["options"] and procs:
+            self.plan.remove(summon)
+            self.respond(q["options"].index(procs[0] if summon["free"] else 1))
+            return True
+        intent = next((i for i in self.plan if i["what"] == "option" and "desc" in i
+                       and any(o >> 4 == i["desc"] >> 4 for o in q["options"])), None)
+        if intent is None:
+            return False
+        if intent["desc"] not in q["options"]:
+            raise Desync(f"ygopro offers the effects {[o & 15 for o in q['options']]} of "
+                         f"{self.ctx.name(intent['desc'] >> 4)}, not effect {intent['desc'] & 15}")
+        self.plan.remove(intent)
+        self.respond(q["options"].index(intent["desc"]))
+        return True
+
+    def mode_desc(self, a: dict, s: dict) -> int | None:
+        """The description (`aux.Stringid(code, mode)`) of the effect a Lean activation of a card with several
+        effects to choose from takes (`"mode"`), or None."""
+        return self.where(a, s)[0] * 16 + a["mode"] if a.get("mode") is not None else None
+
+    def answer_replay(self) -> bool:
+        """ygopro's "attack again?" (a replay: the number of the opponent's monsters changed after the attack was
+        declared). When the Lean side has resolved the chain and its attack goes on against a monster still on the
+        field (another monster left or came), the model attacks that monster again: one of ygopro's choices (yes, then
+        the same target). Otherwise (the target left the field) the caller answers no."""
+        s = self.s
+        b = s.get("battle")
+        if not b or b["target"] is None or s["chain"]:
+            return False
+        stay = [i for i, m in enumerate(s["opp"]["monsters"]) if m["id"] == b["target"]]
+        if not stay:
+            return False
+        self.note("replay", "ygopro offers a replay (the number of the opponent's monsters changed); the model "
+                  "attacks the same monster")
+        self.plan.append({"what": "attack target", "refs": [self.monster_ref("opp", stay[0], s)]})
+        self.respond(1)
+        return True
+
+    # -- the plan of one Lean action --
+
+    def monster_ref(self, side: str, idx: int, s: dict, removed: list[int] | None = None) -> tuple:
+        mons = s[side]["monsters"]
+        if removed:
+            mons = [m for i, m in enumerate(mons) if i not in removed]
+        m = mons[idx]
+        at = self.seq_of(m["id"])
+        return ("at",) + at if at else ("code", self.ctx.code(m["name"]), SIDE[side], MZONE)
+
+    def target_refs(self, t: dict, s: dict, side: str, hand_after: list[str], grave_after: dict[str, list[str]],
+                    removed: list[int] | None) -> tuple[list[tuple], str]:
+        """The ygopro cards a Lean target means, and what it is for (for messages)."""
+        k = t["kind"]
+        p = SIDE[side]
+        if k in ("monster", "take"):
+            # "take": a monster to take control of (`Effect.control`); its zone is answered at resolution
+            return [self.monster_ref(t["side"], t["idx"], s, removed if t["side"] == side else None)], "target"
+        if k == "grave":
+            return [("code", self.ctx.code(grave_after[t["side"]][t["idx"]]), SIDE[t["side"]], GRAVE)], "target"
+        if k == "banished":
+            # `Effect.reborn` and `Effect.recover` with `Pile.banished` or `Pile.both` (D.D.R., Miraculous Descent,
+            # Emergency Apport, Supersoaring, Dragoncarnation, Light of Redemption, Chaos Seed): no card that targets
+            # a banished monster has a cost that banishes, so the banished cards are those before the action
+            return [("code", self.ctx.code(s[t["side"]]["banished"][t["idx"]]), SIDE[t["side"]], REMOVED)], "target"
+        if k == "spellTrap":
+            c = s[t["side"]]["spellTraps"][t["idx"]]
+            at = self.seq_of(c["id"])
+            return [("at",) + at if at else ("code", self.ctx.code(c["name"]), SIDE[t["side"]], SZONE)], "target"
+        if k == "deck":
+            return [("code", self.ctx.code(s[side]["deck"][t["idx"]]), p, DECK)], "choice"
+        if k == "hand":
+            return [("code", self.ctx.code(hand_after[t["idx"]]), p, HAND)], "choice"
+        if k == "gy":
+            return [("code", self.ctx.code(grave_after[side][t["idx"]]), p, GRAVE)], "choice"
+        if k == "fusion":
+            return [("code", self.ctx.code(s[side]["extra"][t["idx"]]), p, EXTRA)], "fusion monster"
+        if k == "ritual":
+            return [("code", self.ctx.code(hand_after[t["idx"]]), p, HAND)], "ritual monster"
+        if k == "refill":
+            return ([("code", self.ctx.code(grave_after[side][i]), p, GRAVE) for i in t["gy"]] +
+                    [("code", self.ctx.code(s[side]["extraUp"][i]), p, EXTRA) for i in t["ups"]]), "choice"
+        if k == "cards":
+            # several cards on the field (`Effect.destroyCards`); `make_plan` names them by their ids when it can
+            refs = []
+            for x in t["spots"]:
+                if x["monster"]:
+                    refs.append(self.monster_ref(x["side"], x["idx"], s))
+                else:
+                    c = s[x["side"]]["spellTraps"][x["idx"]]
+                    at = self.seq_of(c["id"])
+                    refs.append(("at",) + at if at else ("code", self.ctx.code(c["name"]), SIDE[x["side"]], SZONE))
+            return refs, "target"
+        if k == "many":
+            # any number of copies from the Deck or the hand (`Effect.swarm`, Hyena): the numbers are of the cards there
+            # when the resolving link chooses, which says where it takes them from
+            where = s["chain"][0].get("swarm") if s["chain"] else None
+            src, loc = (s[side]["hand"], HAND) if where == "hand" else (s[side]["deck"], DECK)
+            return [("code", self.ctx.code(src[x["idx"]]), p, loc) for x in t["picks"]], "choice"
+        if k == "discard":
+            # Graceful Charity: the numbers are of the hand after drawing (the drawn cards come last); ygopro draws
+            # first and then asks which cards to discard. The resolving link says how many cards it draws.
+            drawn = s["chain"][0].get("draw", 0) if s["chain"] else 0
+            after = list(s[side]["hand"]) + list(s[side]["deck"][:drawn])
+            return [("code", self.ctx.code(after[i]), p, HAND) for i in t["hand"]], "discard"
+        raise Desync(f"unknown target {t}")
+
+    def make_plan(self, a: dict, s: dict) -> None:
+        side = s["actor"]
+        p = SIDE[side]
+        me = s[side]
+        k = a["kind"]
+        hand_after = list(me["hand"])
+        grave_after = {sd: list(s[sd]["grave"]) for sd in SIDE}
+        removed: list[int] | None = None
+        self.plan = [i for i in self.plan if i["what"] != "option"]
+        self.attack_choices = None
+        self.direct_choice = None
+        self.want_defs = []
+        if a.get("mode") is not None:
+            # "Activate 1 of these effects" (`Card.alt`): ygopro asks which one (SELECT_OPTION), or offers each as
+            # its own activation (`entry` with the description)
+            self.plan.append({"what": "option", "desc": self.mode_desc(a, s), "refs": []})
+        if k in ("activate", "proc"):
+            hand_after.pop(a["idx"])
+        if k == "activateGrave":
+            # the card banishes itself (`aux.bfgcost`, no question); then the other cost: discarding hand cards
+            # (Luna Light Perfume). The targets are chosen after both (`State.gravePaid`).
+            grave_after[side].pop(a["idx"])
+            if a["cost"]:
+                gone = [hand_after[i] for i in a["cost"]]
+                self.plan.append({"what": "hand cost", "refs": [("code", self.ctx.code(n), p, HAND) for n in gone]})
+                hand_after = [n for i, n in enumerate(hand_after) if i not in a["cost"]]
+                grave_after[side] += gone
+        if k == "proc" and a["cost"]:
+            if a["costKind"] == "tribute":      # `ProcCost.tribute`: one of the player's monsters (Sharkraken)
+                self.plan.append({"what": "tribute cost", "refs": [self.monster_ref(side, i, s) for i in a["cost"]]})
+                grave_after[side] += [me["monsters"][i]["name"] for i in a["cost"]
+                                      if not me["monsters"][i].get("token")]
+            elif a["costKind"] == "banish":     # `ProcCost.banish`: cards in the player's GY (Inferno, Doom Dozer)
+                gone = [grave_after[side][i] for i in a["cost"]]
+                self.plan.append({"what": "GY cost", "refs": [("code", self.ctx.code(n), p, GRAVE) for n in gone]})
+                grave_after[side] = [n for i, n in enumerate(grave_after[side]) if i not in a["cost"]]
+            else:                               # `ProcCost.discard`: a card in the hand (The Tricky)
+                gone = [hand_after[i] for i in a["cost"]]
+                self.plan.append({"what": "hand cost", "refs": [("code", self.ctx.code(n), p, HAND) for n in gone]})
+                hand_after = [n for i, n in enumerate(hand_after) if i not in a["cost"]]
+                grave_after[side] += gone
+        if k == "proc":
+            self.want_def, self.want_zone = a["defense"], "main"
+        if k in ("activate", "activateSet") and a["discard"] and a.get("tributeCost"):
+            # `Cost.tribute`: the numbers are monsters of the activating player
+            self.plan.append({"what": "tribute cost", "refs": [self.monster_ref(side, i, s) for i in a["discard"]]})
+            removed = a["discard"]
+            grave_after[side] += [me["monsters"][i]["name"] for i in a["discard"]]
+        elif k in ("activate", "activateSet") and a["discard"] and a.get("graveCost"):
+            # `Cost.banishGY`: the numbers are cards in the activating player's GY, banished as the cost
+            gone = [grave_after[side][i] for i in a["discard"]]
+            self.plan.append({"what": "GY cost", "refs": [("code", self.ctx.code(n), p, GRAVE) for n in gone]})
+            grave_after[side] = [n for i, n in enumerate(grave_after[side]) if i not in a["discard"]]
+        elif k in ("activate", "activateSet") and a["discard"]:
+            gone = [hand_after[i] for i in a["discard"]]
+            # discarded, or banished (`Cost.banish`: no card with that cost also targets the GY)
+            self.plan.append({"what": "hand cost", "refs": [("code", self.ctx.code(n), p, HAND) for n in gone]})
+            hand_after = [n for i, n in enumerate(hand_after) if i not in a["discard"]]
+            grave_after[side] += gone
+        self.no_tributes = k in ("summon", "set") and not a["tributes"]
+        if k in ("summon", "set") and a["tributes"]:
+            self.plan.append({"what": "tributes", "refs": [self.monster_ref(side, i, s) for i in a["tributes"]]})
+        if k == "ignite" and a["tributes"] and a.get("costKind") == "discard":
+            # `IgnCost.discard`: the numbers are hand cards (`Duel.DiscardHand`, or `SendtoGrave` of the selected cards)
+            gone = [hand_after[i] for i in a["tributes"]]
+            self.plan.append({"what": "hand cost", "refs": [("code", self.ctx.code(n), p, HAND) for n in gone]})
+            hand_after = [n for i, n in enumerate(hand_after) if i not in a["tributes"]]
+            grave_after[side] += gone
+        elif k == "ignite" and a["tributes"]:
+            mon = me["monsters"][a["idx"]]
+            if mon["mats"]:      # the cost is detaching materials
+                self.plan.append({"what": "detach cost", "refs": [("code", self.ctx.code(mon["mats"][i]), p, OVERLAY)
+                                                                  for i in a["tributes"]]})
+            else:
+                self.plan.append({"what": "tribute cost", "refs": [self.monster_ref(side, i, s)
+                                                                   for i in a["tributes"]]})
+                removed = a["tributes"]
+                grave_after[side] += [me["monsters"][i]["name"] for i in a["tributes"]
+                                      if not me["monsters"][i].get("token")]    # a Token does not go to the GY
+        if k == "quick" and a["mats"]:
+            mon = me["monsters"][a["idx"]]
+            self.plan.append({"what": "detach cost", "refs": [("code", self.ctx.code(mon["mats"][i]), p, OVERLAY)
+                                                              for i in a["mats"]]})
+        t = a.get("target")
+        if isinstance(t, dict):
+            refs, what = self.target_refs(t, s, side, hand_after, grave_after, removed)
+            if a.get("targetId") is not None and t["kind"] in ("monster", "spellTrap"):
+                # `Cost.tribute`: the number is of the field after the cost (the activated card, the tributed
+                # monsters and their Equip Cards are gone), so the Lean side names the card
+                at = self.seq_of(a["targetId"])
+                zone = MZONE if t["kind"] == "monster" else SZONE
+                refs = [("at",) + at if at else ("code", self.ctx.code(a["targetName"]), SIDE[t["side"]], zone)]
+            if t["kind"] == "cards" and a.get("targetIds") is not None:
+                # the numbers are of the field when the targets are chosen (after a Tribute cost), so the Lean side
+                # names the cards (in the order they are chosen)
+                refs = []
+                for x, cid, nm in zip(t["spots"], a["targetIds"], a["targetNames"]):
+                    at = self.seq_of(cid)
+                    refs.append(("at",) + at if at else
+                                ("code", self.ctx.code(nm), SIDE[x["side"]], MZONE if x["monster"] else SZONE))
+                    if not x["monster"]:
+                        self.chain_targets[cid] = nm
+            if refs or t["kind"] != "many":
+                self.plan.append({"what": what, "refs": refs, "many": t["kind"] == "many"})
+            if t["kind"] == "many":
+                # ygopro asks the position of each copy it summons face-up in either position (POS_FACEUP)
+                self.want_defs = [x["defense"] for x in t["picks"]]
+            if t["kind"] == "spellTrap":
+                c = s[t["side"]]["spellTraps"][t["idx"]]
+                tid = a["targetId"] if a.get("targetId") is not None else c["id"]
+                self.chain_targets[tid] = a.get("targetName") or c["name"]
+            if t["kind"] == "fusion":
+                mats = [("code", self.ctx.code(hand_after[i]), p, HAND) for i in t["hand"]]
+                mats += [self.monster_ref(side, i, s) for i in t["field"]]
+                self.plan.append({"what": "materials (fusion)", "refs": mats})
+            if t["kind"] == "ritual":
+                # the Ritual Monster first (SELECT_CARD), then the monsters to Tribute one at a time
+                # (SELECT_UNSELECT_CARD: `Group.SelectSubGroup` in procedure.lua)
+                mats = [("code", self.ctx.code(hand_after[i]), p, HAND) for i in t["hand"]]
+                mats += [self.monster_ref(side, i, s) for i in t["field"]]
+                self.plan.append({"what": "materials (ritual)", "refs": mats})
+            self.want_def = bool(t.get("defense", False))
+            z = t.get("zone")
+            self.want_zone = z if z is not None else "main"
+        if k == "attack":
+            foe = "opp" if side == "mine" else "mine"
+            if a["target"] is None:
+                self.plan.append({"what": "direct", "refs": []})
+            else:
+                self.plan.append({"what": "attack target", "refs": [self.monster_ref(foe, a["target"], s)]})
+            self.attack_choices = [(self.monster_ref(foe, b["target"], s), s[foe]["monsters"][b["target"]]["name"])
+                                   for b in s["legal"]
+                                   if b["kind"] == "attack" and b["idx"] == a["idx"] and b["target"] is not None]
+            # checked against ygopro's "attack directly?" (`field::get_attack_target`: no monsters, or
+            # EFFECT_DIRECT_ATTACK) when the Lean action attacks a monster
+            self.direct_choice = any(b["kind"] == "attack" and b["idx"] == a["idx"] and b["target"] is None
+                                     for b in s["legal"])
+        if k == "extraSummon":
+            self.plan.append({"what": "materials", "refs": [self.monster_ref(side, i, s) for i in a["mats"]]})
+            self.want_def = a["defense"]
+            self.want_zone = a["zone"]
+        if k in ("summon", "set"):
+            self.want_zone, self.want_def = "main", False
+        if k == "summon":
+            # ygopro asks whether to Tribute Summon or to use the summon procedure when both are possible
+            self.plan.append({"what": "option", "free": not a["tributes"], "refs": [],
+                              "code": self.ctx.code(me["hand"][a["idx"]])})
+        if k == "pendulum":
+            hand = [(self.ctx.code(me["hand"][h["idx"]]), h["defense"]) for h in a["hand"]]
+            up = a["up"]
+            refs = [("code", code, p, HAND) for code, _ in hand]
+            self.pend_places = [{"code": code, "ed": False, "zone": "main", "defense": d} for code, d in hand]
+            if up is not None:
+                code = self.ctx.code(me["extraUp"][up["idx"]])
+                refs.append(("code", code, p, EXTRA))
+                self.pend_places.append({"code": code, "ed": True, "zone": up["zone"], "defense": up["defense"]})
+            self.plan.append({"what": "pendulum summon", "refs": refs})
+
+    # -- one Lean action --
+
+    def entry(self, entries: list[dict], code: int, loc: int, seq: int | None = None, at: bool = False,
+              desc: int | None = None) -> int:
+        """The first of ygopro's activations of that card; with `desc` (the effect a Lean activation of a card with
+        several effects to choose from takes, `mode_desc`) the one with that description if the card's activations
+        have descriptions of their own (S-Force Showdown: one EFFECT_TYPE_ACTIVATE per effect)."""
+        hits = [i for i, e in enumerate(entries)
+                if e["code"] == code and (e["at"] if at else e)["loc"] == loc
+                and (seq is None or (e["at"] if at else e)["seq"] == seq)]
+        if desc is not None and any(entries[i]["desc"] >> 4 == code for i in hits):
+            hits = [i for i in hits if entries[i]["desc"] == desc]
+        return hits[0] if hits else -1
+
+    def where(self, a: dict, s: dict) -> tuple[int, int, int | None]:
+        """The card a Lean activation uses: (code, location, sequence)."""
+        me = s[s["actor"]]
+        k = a["kind"]
+        if k in ("activate", "scale"):
+            return self.ctx.code(me["hand"][a["idx"]]), HAND, None
+        if k == "activateSet":
+            c = me["spellTraps"][a["idx"]]
+            at = self.seq_of(c["id"])
+            return self.ctx.code(c["name"]), SZONE, at[2] if at else None
+        if k == "activateGrave":
+            # the k-th copy of that card in the Lean GY is the k-th in ygopro's (both put a card that arrives on
+            # top): a copy sent there this turn and one that was there when the turn began are not interchangeable
+            # (`aux.exccon`, `Card.old`)
+            name = me["grave"][a["idx"]]
+            code = self.ctx.code(name)
+            nth = me["grave"][:a["idx"]].count(name)
+            seqs = sorted(c.seq for c in self.duel.query(SIDE[s["actor"]], GRAVE) if c.code == code)
+            return code, GRAVE, seqs[nth] if nth < len(seqs) else None
+        m = me["monsters"][a["idx"]]
+        at = self.seq_of(m["id"])
+        # the passcode of the card in that place: Tokens of one name can have several (Scapegoat's Sheep Tokens)
+        code = next((c.code for c in self.duel.query(at[0], at[1]) if c.seq == at[2]), None) if at else None
+        return code if code is not None else self.ctx.code(m["name"]), MZONE, at[2] if at else None
+
+    def apply(self, a: dict) -> None:
+        s = self.s
+        p = SIDE[s["actor"]]
+        k = a["kind"]
+        q = self.q
+        if k == "pass":
+            self.check_declined(s)
+        if q is None:
+            if k == "pass" or self.claim_auto(a, s):
+                return      # ygopro finished the duel without asking anybody; the Lean side is still passing
+            raise Desync(f"the duel is over in ygopro, the Lean side goes on with {a['repr']}")
+        if k == "pass":
+            qn, mine = q["name"], q.get("player") == p
+            if qn == "SELECT_CHAIN" and mine and self.compatible(s, q):
+                if any(c["forced"] for c in q["chains"]):
+                    raise Desync(f"the Lean side passes, ygopro must activate: {describe(self.ctx, q)}")
+                self.respond(-1)
+            elif qn == "SELECT_EFFECTYN" and mine and s["pending"]:
+                self.respond(0)
+            elif qn in SELECTIONS and mine and q.get("cancelable") and s["pending"]:
+                self.respond(-1)
+            # otherwise ygopro asks nothing here (nobody could act), or has gone past this window already
+            return
+        if not (q["name"] in ("SELECT_CHAIN", "SELECT_EFFECTYN") and q["player"] == p) and \
+                k in ACTIVATIONS and self.claim_auto(a, s):
+            # ygopro has activated it by itself (its activation message comes before the cost and the target) and
+            # asks about something after it, perhaps the cost or the target
+            self.make_plan(a, s)
+            return
+        while q is not None and q["name"] == "SELECT_CHAIN" and not any(c["forced"] for c in q["chains"]):
+            if q["player"] == p and self.compatible(s, q):
+                break
+            if q["player"] != p and self.compatible(s, q):
+                # the Lean side gives the other player priority first: that player passes in ygopro too
+                self.note("priority", f"Lean: {s['actor']} may act first; ygopro asks {SIDE_NAME[q['player']]} "
+                          f"first (window {s['window']})")
+            elif self.behind(s, q):
+                if q["chains"]:
+                    self.note("ygopro-only option", f"{describe(self.ctx, q)} at timing {self.timing(q):#x}, "
+                              "which the model does not have")
+            else:
+                break
+            self.respond(-1)
+            self.advance()
+            q = self.q
+        if q is None:
+            if self.claim_auto(a, s):
+                return
+            raise Desync(f"the duel is over in ygopro, the Lean side goes on with {a['repr']}")
+        qn = q["name"]
+        mine = q.get("player") == p
+        self.make_plan(a, s)
+        if k == "choose":
+            t = a.get("target")
+            where = s["chain"][0].get("swarm") if s["chain"] else None
+            if isinstance(t, dict) and t["kind"] == "many" and qn == "SELECT_YESNO" and mine and where and \
+                    q["desc"] >> 4 in {self.ctx.code(n) for n in s[s["actor"]][where]}:
+                # "then you can Special Summon any number of ..." (Giant Germ, Nimble Momonga: `Swarm.opt`): the
+                # script asks whether to summon (`Duel.SelectYesNo`, the string of the card itself) before selecting
+                # the copies; a monster's trigger has no card on the chain, so the copies left there say which
+                self.respond(1 if t["picks"] else 0)
+                return
+            if qn == "SELECT_POSITION" and mine and self.first_match(q):
+                intent = next((i for i in self.plan if i["what"] == "choice"), None)
+                if intent is None or intent["refs"][0][1] != q["code"]:
+                    raise Desync(f"ygopro takes {self.ctx.name(q['code'])} by itself, the Lean side chooses "
+                                 f"{a['repr']}")
+                self.plan.remove(intent)
+                self.chose_at = self.step_no
+                self.answer_position(q)
+                return
+            if qn not in SELECTIONS and self.first_match_taken(a, s):
+                return
+            if qn not in SELECTIONS:
+                raise Desync(f"the Lean side chooses a card, ygopro asks {describe(self.ctx, q)}")
+            if not self.answer_from_plan(q):
+                raise Desync(f"the Lean choice {a['repr']} is not among {describe(self.ctx, q)}")
+            return
+        if k == "trigger":
+            code = self.ctx.code(s["pending"][a["idx"]]["name"])
+            start = len(self.duel.log)
+            if qn == "SELECT_CHAIN" and mine and any(e["code"] == code for e in q["chains"]):
+                self.respond(next(i for i, e in enumerate(q["chains"]) if e["code"] == code))
+                self.to_claim = (code, start)
+            elif qn == "SELECT_EFFECTYN" and mine and q["code"] == code:
+                # the activation this answer makes is this action's: a later copy of the same monster (Hero Kid
+                # summoned by Hero Kid) must not take it for one ygopro made by itself
+                self.respond(1)
+                self.to_claim = (code, start)
+            elif not self.claim_auto(a, s):
+                raise Desync(f"{a['repr']}: ygopro does not offer it: {describe(self.ctx, q)}")
+            return
+        if qn == "SELECT_IDLECMD" and mine:
+            if k in ("summon", "set"):
+                lst, typ = (q["summon"], 0) if k == "summon" else (q["mset"], 3)
+                i = self.entry(lst, self.ctx.code(s[s["actor"]]["hand"][a["idx"]]), HAND)
+            elif k in ("activate", "activateSet", "ignite", "quick", "scale", "activateGrave"):
+                code, loc, seq = self.where(a, s)
+                i, typ = self.entry(q["activate"], code, loc, seq, desc=self.mode_desc(a, s)), 5
+            elif k == "changePosition":
+                code, loc, seq = self.where(a, s)
+                i, typ = self.entry(q["repos"], code, MZONE, seq), 2
+            elif k == "extraSummon":
+                i, typ = self.entry(q["spsummon"], self.ctx.code(s[s["actor"]]["extra"][a["idx"]]), EXTRA), 1
+            elif k == "proc":
+                i, typ = self.entry(q["spsummon"], self.ctx.code(s[s["actor"]]["hand"][a["idx"]]), HAND), 1
+            elif k == "pendulum":
+                i, typ = next((j for j, e in enumerate(q["spsummon"]) if e["loc"] == SZONE), -1), 1
+            elif k == "toBattle":
+                i, typ = (0 if q["to_bp"] else -1), 6
+            else:
+                i, typ = -1, 0
+            if i < 0:
+                return self.no_counterpart(a, s, q)
+            self.respond_to(a, s, typ if typ in (6, 7) else (i << 16) | typ)
+        elif qn == "SELECT_BATTLECMD" and mine:
+            if k in ("activate", "activateSet", "quick", "activateGrave"):
+                code, loc, seq = self.where(a, s)
+                i, typ = self.entry(q["activate"], code, loc, seq, desc=self.mode_desc(a, s)), 0
+            elif k == "attack":
+                code, loc, seq = self.where(a, s)
+                i, typ = self.entry(q["attack"], code, MZONE, seq), 1
+            elif k == "toMain2":
+                i, typ = (0 if q["to_m2"] else -1), 2
+            else:
+                i, typ = -1, 0
+            if i < 0:
+                return self.no_counterpart(a, s, q)
+            self.respond_to(a, s, typ if typ == 2 else (i << 16) | typ)
+        elif qn == "SELECT_CHAIN" and mine and k in ("activate", "activateSet", "quick", "activateGrave"):
+            code, loc, seq = self.where(a, s)
+            i = self.entry(q["chains"], code, loc, seq, at=True, desc=self.mode_desc(a, s))
+            if i < 0:
+                return self.no_counterpart(a, s, q)
+            self.respond_to(a, s, i)
+        else:
+            return self.no_counterpart(a, s, q)
+
+    def respond_to(self, a: dict, s: dict, v: int) -> None:
+        """Answer with the Lean action; an activation it makes is matched to the action."""
+        start = len(self.duel.log)
+        self.respond(v)
+        if a["kind"] in ACTIVATIONS:
+            # ygopro announces the activation after its cost and target: `step` claims it after `advance`, which
+            # answers those
+            self.to_claim = (self.where(a, s)[0], start)
+
+    def no_counterpart(self, a: dict, s: dict, q: dict) -> None:
+        if self.claim_auto(a, s):
+            return
+        raise Desync(f"{a['repr']} by {s['actor']} has no counterpart: ygopro asks {describe(self.ctx, q)}")
+
+    # -- comparing --
+
+    def compare_options(self) -> None:
+        """Compare what the acting player may do, where both sides are asking that player."""
+        s, q = self.s, self.q
+        if q is None or s["resolving"]:
+            return
+        p = SIDE[s["actor"]]
+        lean = lean_option_keys(s)
+        if is_open(s):
+            if q["name"] not in ("SELECT_IDLECMD", "SELECT_BATTLECMD") or q["player"] != p:
+                return
+            ygo, _ = ygo_option_keys(self.ctx, q)
+        elif s["pending"]:
+            if self.auto_pending(s):
+                return      # ygopro has put a mandatory trigger on the chain by itself and asks about chaining to it
+            if q["name"] in ("SELECT_CHAIN", "SELECT_EFFECTYN") and q["player"] == p:
+                ygo, _ = ygo_option_keys(self.ctx, q, triggers=True)
+            elif q["name"] == "SELECT_CHAIN":
+                return
+            else:
+                ygo = set()
+                lean = {k for k in lean if k[0] != "trigger" or
+                        any(pd["name"] == k[1] and pd["optional"] for pd in s["pending"])}
+        else:
+            if q["name"] == "SELECT_CHAIN" and q["player"] == p and self.compatible(s, q):
+                ygo, _ = ygo_option_keys(self.ctx, q)
+            elif q["name"] == "SELECT_CHAIN" or q["name"] in SELECTIONS or q["name"] == "SELECT_POSITION":
+                return      # ygopro asks the other player first, at another timing, or is resolving already
+            else:
+                ygo = set()
+                if not any(b["kind"] == "pass" for b in s["legal"]):
+                    # a mandatory quick effect (Doomcaliber Knight), which ygopro activates by itself
+                    lean = set()
+        for key in sorted(lean - ygo):
+            self.note("lean-only option", f"{key} (window {s['window']})")
+        for key in sorted(ygo - lean):
+            self.note("ygopro-only option", f"{key} (window {s['window']})")
+
+    def compare_field(self) -> None:
+        lean = lean_view(self.s)
+        ygo = ygo_view(self.ctx, self.duel)
+        for side in SIDE:
+            for key in lean[side]:
+                a, b = lean[side][key], ygo[side][key]
+                if a == b:
+                    continue
+                if key == "deck" and sorted(a) == sorted(b):
+                    self.note("deck order", f"{side}: Lean {a}, ygopro {b}")
+                elif self.on_chain:
+                    # a link targets a set Spell/Trap Card that is then activated on the chain: the model takes it off
+                    # the field at once (the target is gone), ygopro keeps it there until the chain is over and the
+                    # earlier link destroys it (Expendable Dai then draws; see README.md, a known simplification)
+                    self.note("on the chain", f"{self.on_chain} is targeted and then activated on the chain, "
+                              f"which the model takes off the field: {side} {key}: Lean {a}, ygopro {b}")
+                    raise Desync(f"the field differs ({side} {key}): the target was activated on the chain")
+                else:
+                    self.note("field", f"{side} {key}: Lean {a}, ygopro {b}")
+                    raise Desync(f"the field differs ({side} {key})")
+
+    def at_rest(self) -> None:
+        """Both sides should be at rest now: compare the field."""
+        s = self.s
+        q = self.q
+        while q is not None and (q["name"] in ("SELECT_CHAIN", "SELECT_EFFECTYN") or
+                                 (q["name"] == "SELECT_YESNO" and q["desc"] == 30)):
+            if q["name"] == "SELECT_YESNO" and self.answer_replay():
+                self.advance()
+                q = self.q
+                continue
+            if q["name"] == "SELECT_YESNO":
+                # the attack target left the field: "attack again?" (a replay); in the model that attack is over
+                self.note("replay", "ygopro offers a replay (the attack target left the field); the model ends "
+                          "the attack")
+                self.respond(0)
+                self.advance()
+                q = self.q
+                continue
+            # ygopro offers something where the Lean side is at rest
+            if q["name"] == "SELECT_CHAIN" and any(c["forced"] for c in q["chains"]):
+                self.note("ygopro-only option", f"{describe(self.ctx, q)} (Lean: at rest)")
+                raise Desync("ygopro must activate an effect the model does not have")
+            keys, _ = ygo_option_keys(self.ctx, q)
+            if q["name"] == "SELECT_CHAIN" and q["player"] == 0 and keys <= lean_option_keys(s):
+                pass    # the turn player's chance after something happened: the Lean side's open state offers it too
+            elif q["name"] == "SELECT_CHAIN" and q["player"] == 1 and self.timing(q) & TIMING_CHAIN_END:
+                self.note("ygopro-only option", f"{describe(self.ctx, q)}: the opponent may act after a chain "
+                          "resolves (Lean: only the turn player acts in the open state)")
+            else:
+                self.note("ygopro-only option", f"{describe(self.ctx, q)} (Lean: at rest)")
+            self.respond(-1 if q["name"] == "SELECT_CHAIN" else 0)
+            self.advance()
+            q = self.q
+        if q is None:
+            if self.duel.ended and self.duel.ended["player"] == 0 and not s["wins"]:
+                self.note("result", "ygopro: the turn player won; Lean: not yet")
+            return
+        if q["name"] not in ("SELECT_IDLECMD", "SELECT_BATTLECMD"):
+            raise Desync(f"Lean is at rest, ygopro asks {describe(self.ctx, q)}")
+        self.compare_field()
+        self.rest_mark = len(self.duel.log)
+
+    def step(self, a: dict, after: dict) -> None:
+        """Take Lean action `a` (from state `self.s`), whose result on the Lean side is `after`."""
+        self.step_no += 1
+        self.marks.append(len(self.duel.log))
+        self.trail.append(f"{self.s['actor']}: {a['repr']}")
+        if self.verbose:
+            print(f"  [{self.step_no}] {self.s['actor']}: {a['repr']}   (ygopro: {describe(self.ctx, self.q)})")
+        self.skip_unmodeled()
+        self.compare_options()
+        if not self.s["chain"]:
+            self.chain_targets, self.on_chain = {}, None
+        if a["kind"] == "activateSet":
+            c = self.s[self.s["actor"]]["spellTraps"][a["idx"]]
+            if c["id"] in self.chain_targets:
+                self.on_chain = c["name"]
+        if after["chain"] and not self.s["chain"]:
+            self.chain_window = self.s["window"]     # the window the chain is built in
+        self.apply(a)
+        self.s = after
+        self.advance()
+        if self.to_claim:
+            self.claim_own(*self.to_claim)
+            self.to_claim = None
+        self.refresh_ids()
+        if after["wins"]:
+            if self.q is not None:
+                self.note("result", f"Lean: the turn player has won; ygopro goes on: {describe(self.ctx, self.q)}")
+                raise Desync("the result differs")
+            if self.winner() != 0:
+                self.note("result", f"Lean: the turn player has won; ygopro: the winner is {self.winner()}")
+                raise Desync("the result differs")
+            return
+        if self.q is None:
+            return          # ygopro is over; `finish` checks that the Lean side gets there too
+        if is_open(after):
+            self.at_rest()
+
+    def check_illegal(self, a: dict) -> str:
+        """The Lean side forbids action `a` here: ygopro should not allow it either."""
+        self.step_no += 1
+        self.trail.append(f"{self.s['actor']}: {a['repr']} (illegal in Lean)")
+        if self.verbose:
+            print(f"  [{self.step_no}] {self.s['actor']}: {a['repr']} -- illegal in Lean "
+                  f"(ygopro: {describe(self.ctx, self.q)})")
+        q = self.q
+        p = SIDE[self.s["actor"]]
+        if a["kind"] == "pass" and not (q and q.get("player") == p and q["name"] in ("SELECT_CHAIN", "SELECT_EFFECTYN")):
+            return "illegal in Lean, inconclusive in ygopro (no question to pass on)"
+        same = next((b for b in self.s["legal"] if reordered(a, b)), None)
+        if same:
+            # the model lists each set of targets once (equal conditions in increasing order, `ascSame`); ygopro
+            # takes the targets as a set
+            return f"illegal on both sides (the same targets as {one_line(same['repr'])}, in another order)"
+        start = len(self.duel.log)
+        claimed = len(self.claimed)
+        try:
+            code = self.where(a, self.s)[0] if a["kind"] in ("activate", "activateSet", "ignite", "quick",
+                                                             "activateGrave") else None
+        except (IndexError, KeyError):
+            code = None
+        self.position_asked = False
+        self.checking_illegal, self.cost_refused, self.partial_target = True, None, False
+        try:
+            self.apply(a)
+            self.advance()
+        except Desync as e:
+            # a long Lean action (several targets) prints over several lines
+            return f"illegal on both sides ({one_line(str(e))})"
+        except (IndexError, KeyError):
+            return "illegal on both sides (the action names a card that is not there)"
+        finally:
+            self.checking_illegal = False
+        if self.cost_refused and self.q and self.q["name"] in SELECTIONS:
+            return f"illegal on both sides ({self.cost_refused})"
+        if any(i["refs"] for i in self.plan) and self.q and self.q["name"] in SELECTIONS:
+            return "illegal on both sides (ygopro does not offer the card the Lean action names)"
+        if self.partial_target and any(i["what"] == "target" and i["refs"] for i in self.plan):
+            # several targets in one selection (Twin Twisters): ygopro took the ones it offers, never the rest
+            return "illegal on both sides (ygopro does not offer every card the Lean action names as a target)"
+        chained = len(self.claimed) > claimed or code is not None and any(
+            m["name"] == "CHAINING" and m["code"] == code for m in self.duel.log[start:])
+        if chained and any(i["what"] == "target" and i["refs"] for i in self.plan):
+            # ygopro has activated the card and never asked for the target: a trigger whose script returns true for
+            # chk==0 (Shadow Tamer) activates with no target when nothing qualifies, which the model does not do
+            # (`State.canTrigger`; see README.md); an effect chosen from several (`Card.alt`) that takes no target
+            # (Poison of the Old Man) has no target in ygopro either. Neither side takes this target.
+            return "illegal on both sides (ygopro never offers the target; it activates the effect without one)"
+        t = a.get("target")
+        if isinstance(t, dict) and t.get("kind") == "many" and not self.position_asked:
+            # copies summoned in a fixed position (Giant Germ in Attack Position, Nimble Momonga face-down): ygopro
+            # asks no position, so a Lean action that wants the other one has no counterpart
+            fixed = {bool(m["to"]["pos"] & 0xC) for m in self.duel.log[start:]
+                     if m["name"] == "MOVE" and m["to"]["loc"] == MZONE}
+            if len(fixed) == 1 and any(x["defense"] not in fixed for x in t["picks"]):
+                return (f"illegal on both sides (ygopro summons them in "
+                        f"{'Defense' if fixed.pop() else 'Attack'} Position without asking)")
+        if isinstance(t, dict) and t.get("defense") is False and not self.position_asked and any(
+                m["name"] == "MOVE" and m["to"]["loc"] == MZONE and m["to"]["pos"] & 0xC
+                for m in self.duel.log[start:]):
+            return "illegal on both sides (ygopro summons it in Defense Position without asking)"
+        if isinstance(t, dict) and t.get("defense") is True and not self.position_asked and any(
+                m["name"] == "MOVE" and m["to"]["loc"] == MZONE and not m["to"]["pos"] & 0xC
+                for m in self.duel.log[start:]):
+            # the other way round: Mystic Potato summons from the Deck with `POS_FACEUP_ATTACK` and asks no position
+            return "illegal on both sides (ygopro summons it in Attack Position without asking)"
+        if a["kind"] == "proc" and not self.position_asked:
+            # a summon procedure with a fixed position (`SPSUM_PARAM`: Chronomaly Moai only in Defense Position,
+            # Ancient Gear only in Attack Position) asks for no position: the Lean action in the other position
+            # has no counterpart
+            moved = [m for m in self.duel.log[start:] if m["name"] == "MOVE" and m["to"]["loc"] == MZONE]
+            if moved and bool(moved[-1]["to"]["pos"] & 0xC) != a["defense"]:
+                return (f"illegal on both sides (ygopro summons it in "
+                        f"{'Defense' if moved[-1]['to']['pos'] & 0xC else 'Attack'} Position without asking)")
+        if t is None and self.q and self.q["name"] in SELECTIONS and self.q.get("player") == p and any(
+                b["kind"] == a["kind"] and b.get("idx") == a.get("idx") and b.get("target") is not None
+                for b in self.s["legal"]):
+            # the model names the target in the activation (`Action.trigger i (some t)`); ygopro activates first
+            # and asks for the target after it (Panzer Dragon): an activation with no target has no counterpart
+            return "illegal on both sides (the effect takes a target: ygopro asks for it after activating)"
+        self.note("lean-only rule", f"Lean forbids {a['repr']}; ygopro allows it")
+        return "illegal in Lean only"
+
+    def winner(self) -> int | None:
+        return self.duel.ended["player"] if self.duel.ended else None
+
+    def finish(self) -> None:
+        """The line is over: the results must agree. A line that only checks the state halfway (`(s.run line).map
+        ...`) can stop before the attack's damage, which ygopro deals by itself when nobody has a choice: the Lean
+        side then goes on passing (on its own copy) and has to win that way."""
+        if self.s["lost"]:
+            if self.q is not None or self.winner() != 1:
+                self.note("result", "Lean: the turn player has lost; ygopro: " +
+                          (f"goes on: {describe(self.ctx, self.q)}" if self.q else f"the winner is {self.winner()}"))
+            return
+        if self.q is not None or self.s["wins"]:
+            return
+        if self.winner() == 1:
+            self.note("result", "ygopro: the turn player has lost; Lean: the turn player has not lost")
+            return
+        s, k = self.s, 0
+        while not s["wins"] and k < 20 and any(a["kind"] == "pass" for a in s["legal"]):
+            s = self.ctx.lean.step(next(j for j, a in enumerate(s["legal"]) if a["kind"] == "pass"))
+            k += 1
+        if not s["wins"]:
+            self.note("result", f"ygopro: the duel is over (winner {self.winner()}); Lean: the turn player has not won"
+                      f"{f' (not after {k} more passes either)' if k else ''}")
+
+    def close(self) -> None:
+        self.duel.close()
+
+
+# ---------------------------------------------------------------------------------------------------------------
+
+def reordered(a: dict, b: dict) -> bool:
+    """Are `a` and `b` the same activation with the same several targets (`Target.cards`) in another order?"""
+    ta, tb = a.get("target"), b.get("target")
+    if isinstance(ta, dict) and isinstance(tb, dict) and ta.get("kind") == tb.get("kind") == "many":
+        # copies summoned from the Deck or the hand (`Target.many`): the model takes the numbers in increasing order
+        picks = lambda t: sorted((x["idx"], x["defense"]) for x in t["picks"])
+        return a["kind"] == b["kind"] and ta["picks"] != tb["picks"] and picks(ta) == picks(tb)
+    if not (isinstance(ta, dict) and isinstance(tb, dict) and ta.get("kind") == tb.get("kind") == "cards"):
+        return False
+    spots = lambda t: sorted((x["side"], x["monster"], x["idx"]) for x in t["spots"])
+    keys = ("kind", "idx", "discard")
+    return ta["spots"] != tb["spots"] and spots(ta) == spots(tb) and all(a.get(k) == b.get(k) for k in keys)
+
+
+def one_line(s: str) -> str:
+    return " ".join(s.split())
+
+
+def run_line(ctx: Context, i: int, name: str, verbose: bool) -> tuple[list[Finding], str]:
+    state, line = ctx.lean.load(i)
+    try:
+        r = Run(ctx, name, state, verbose)
+    except Unsupported as e:
+        return [], f"skipped: {e}"
+    except Desync as e:
+        return [Finding("setup", str(e), name, 0)], "setup failed"
+    status = "ok"
+    try:
+        r.compare_field()
+        for j, a in enumerate(line):
+            # the same action as listed in the state, which also says what the numbers of a cost mean ("tributeCost")
+            a = next((b for b in r.s["legal"] if b["repr"] == a["repr"]), a)
+            try:
+                after = ctx.lean.line(j)
+            except LeanError as e:
+                if str(e) != "illegal":
+                    raise
+                # an illegal action is not among the legal ones: the Lean side writes it for this state instead
+                # (what the numbers of a summon procedure's cost mean, "costKind")
+                status = r.check_illegal(e.action or a)
+                break
+            r.step(a, after)
+        else:
+            r.finish()
+    except Desync as e:
+        status = f"stopped at step {r.step_no}: {e}"
+        if not any(f.kind in ("field", "result", "on the chain") for f in r.findings):
+            r.note("desync", str(e))
+    finally:
+        r.close()
+    return r.findings, status
+
+
+def run_random(ctx: Context, i: int, name: str, rng: random.Random, steps: int,
+               verbose: bool) -> tuple[list[Finding], str]:
+    state, _ = ctx.lean.load(i)
+    try:
+        r = Run(ctx, name, state, verbose)
+    except (Unsupported, Desync) as e:
+        return [], f"skipped: {e}"
+    status = "ok"
+    try:
+        for _ in range(steps):
+            legal = r.s["legal"]
+            if not legal or r.s["wins"]:
+                break
+            k = rng.randrange(len(legal))
+            a = legal[k]
+            after = ctx.lean.step(k)
+            r.step(a, after)
+        r.finish()
+    except Desync as e:
+        status = f"stopped at step {r.step_no}: {e}"
+        if not any(f.kind in ("field", "result", "on the chain") for f in r.findings):
+            r.note("desync", str(e))
+    finally:
+        r.close()
+    return r.findings, status
+
+
+def run_actions(ctx: Context, i: int, name: str, actions: list[str], verbose: bool) -> tuple[list[Finding], str]:
+    """Replay a playout given by its actions (as the trails of the findings print them: `mine: YuGiOh.Action...`
+    or just `YuGiOh.Action...`)."""
+    state, _ = ctx.lean.load(i)
+    try:
+        r = Run(ctx, name, state, verbose)
+    except (Unsupported, Desync) as e:
+        return [], f"skipped: {e}"
+    status = "ok"
+    try:
+        for want in actions:
+            want = want.split(": ", 1)[-1].removesuffix(" (illegal in Lean)").strip()
+            legal = r.s["legal"]
+            k = next((j for j, a in enumerate(legal) if a["repr"] == want), None)
+            if k is None:
+                status = f"stopped: {want} is not legal in Lean"
+                break
+            after = ctx.lean.step(k)
+            r.step(legal[k], after)
+        else:
+            r.finish()
+    except Desync as e:
+        status = f"stopped at step {r.step_no}: {e}"
+        if not any(f.kind in ("field", "result", "on the chain") for f in r.findings):
+            r.note("desync", str(e))
+    finally:
+        r.close()
+    return r.findings, status
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--case", action="append", help="only cases whose name starts with this (repeatable)")
+    ap.add_argument("--random", type=int, default=0, help="random playouts per case")
+    ap.add_argument("--steps", type=int, default=60, help="the longest random playout")
+    ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--json", help="write every finding to this file")
+    ap.add_argument("--play", nargs="+", metavar="ACTION",
+                    help="replay these actions (as findings print them) from the first case --case picks")
+    ap.add_argument("-v", "--verbose", action="store_true")
+    args = ap.parse_args()
+
+    ctx = Context()
+    rng = random.Random(args.seed)
+    cases = ctx.lean.cases()
+    all_findings: list[Finding] = []
+    statuses = Counter()
+    for i, c in enumerate(cases):
+        if args.case and not any(c["name"].startswith(x) for x in args.case):
+            continue
+        runs = []
+        if args.play:
+            runs.append(("play", lambda: run_actions(ctx, i, c["name"], args.play, args.verbose)))
+        elif c["hasLine"]:
+            runs.append(("line", lambda: run_line(ctx, i, c["name"], args.verbose)))
+        for k in range(args.random):
+            runs.append((f"random {k}", lambda: run_random(ctx, i, c["name"], rng, args.steps, args.verbose)))
+        for label, f in runs:
+            if args.verbose:
+                print(f"== {c['name']} ({label})")
+            try:
+                found, status = f()
+            except LeanError as e:
+                found, status = [Finding("lean", str(e), c["name"])], "lean error"
+            statuses[status.split(":")[0]] += 1
+            all_findings += found
+            if args.verbose or (label in ("line", "play") and status != "ok"):
+                print(f"{c['name']} ({label}): {status}" + (f", {len(found)} findings" if found else ""))
+        if args.play:
+            break
+    ctx.lean.close()
+
+    print()
+    print("runs:", dict(statuses))
+    groups: dict[tuple[str, str], list[Finding]] = {}
+    for f in all_findings:
+        groups.setdefault((f.kind, f.detail), []).append(f)
+    print(f"{len(all_findings)} findings, {len(groups)} distinct")
+    for (kind, detail), fs in sorted(groups.items(), key=lambda kv: (kv[0][0], -len(kv[1]))):
+        cases_hit = sorted({f.case for f in fs})
+        print(f"- [{kind}] {detail}  x{len(fs)}  ({', '.join(cases_hit[:4])}{', ...' if len(cases_hit) > 4 else ''})")
+    if args.json:
+        with open(args.json, "w", encoding="utf-8") as fp:
+            json.dump([f.__dict__ for f in all_findings], fp, ensure_ascii=False, indent=1)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

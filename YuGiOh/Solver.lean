@@ -1,22 +1,35 @@
 import YuGiOh.Rules
 
 /-!
-# 游戏王：斩杀搜索器，以及它的正确性证明
+# 游戏王：双人博弈的求解器，以及它的正确性证明
 
-和炉石那边（`Hearthstone/Solver.lean`）一样：`findLethal n s` 是一个普通的深度优先搜索，
-寻找长度不超过 `n` 的斩杀序列。证明了
+对手可以响应之后，「这回合能不能斩杀」不再是「存在一串动作」的问题，而是一个**双人博弈**：
 
-* **可靠性**（`findLethal_sound`）：它找到的序列一定真的是斩杀；
-* **完备性**（`findLethal_complete`）：只要存在长度不超过 `n` 的斩杀，它就一定能找到。
+* 轮到回合玩家行动时，**存在**一个动作，之后能赢；
+* 轮到对手行动时，对手的**每一个**合法动作（包括放弃）之后都能赢。
 
-完备性的关键是 `State.mem_candidates`：每个合法的动作都在候选列表里。
-通常召唤的解放有很多种选法，候选列表只列出编号从小到大的选法（规则也只接受这种写法），
-这样同一种解放不会被重复搜索。
+轮到谁行动由 `State.actor` 决定：连锁结算停下来等着选卡时，是那一环的控制者；
+有诱发了的效果要处理时，是排在最前面的那个效果的控制者；否则是有优先权的一方。
+
+`State.Wins s` 就是这个定义（归纳定义，所以赢法一定在有限步内实现）。
+`State.solve n s` 是一个深度不超过 `n` 的博弈树搜索（与或树）。证明了
+
+* **可靠性**（`State.solve_sound`）：搜索说能赢，就真的能赢；
+* **单调性**（`State.solve_mono`）：深度加大，结论不会从「能赢」变成「不能赢」。
+
+完备性需要一回合内动作数的上界，见 `TurnBound.lean`。和第一阶段一样，完备性的关键是
+`State.mem_candidates`：任何一方的任何合法动作都在候选列表里。
 -/
 
 namespace YuGiOh
 
-/-! ## 关于 `run` 和 `isLethal` 的引理 -/
+/-! ## 一串动作 -/
+
+/-- 按这串动作（双方的动作交替写在一起）打下去，回合玩家赢了 -/
+def State.isLethal (s : State) (as : List Action) : Bool :=
+  match s.run as with
+  | some t => t.wins
+  | none => false
 
 theorem State.run_append (s : State) (pre as : List Action) :
     s.run (pre ++ as) = (s.run pre).bind (fun s' => s'.run as) := by
@@ -26,16 +39,20 @@ theorem State.run_append (s : State) (pre as : List Action) :
     simp only [List.cons_append, State.run]
     cases s.step a <;> simp [ih]
 
-theorem State.isLethal_nil (s : State) : s.isLethal [] = s.wins := by
-  simp [State.isLethal, State.run]
+theorem State.step_gameOver {s s' : State} {a : Action} (h : s.step a = some s') :
+    s.gameOver = false := by
+  unfold State.step at h
+  split at h
+  · contradiction
+  · rename_i hg
+    simpa using hg
 
-theorem State.isLethal_cons {s s' : State} {a : Action} {as : List Action}
-    (h : s.step a = some s') : s.isLethal (a :: as) = s'.isLethal as := by
-  simp [State.isLethal, State.run, h]
-
-theorem State.isLethal_cons_none {s : State} {a : Action} {as : List Action}
-    (h : s.step a = none) : s.isLethal (a :: as) = false := by
-  simp [State.isLethal, State.run, h]
+theorem State.step_core {s s' : State} {a : Action} (h : s.step a = some s') :
+    s.stepCore a = some s' := by
+  unfold State.step at h
+  split at h
+  · contradiction
+  · exact h
 
 /-! ## 候选动作 -/
 
@@ -44,22 +61,192 @@ def tributeChoices (n : Nat) : List (List Nat) :=
   [] :: ((List.range n).map fun a => [a]) ++
     (List.range n).flatMap fun a => ((List.range n).filter (a < ·)).map fun b => [a, b]
 
-/-- 所有可能的对象：双方的每只怪兽、双方墓地的每张卡 -/
-def State.allTargets (s : State) : List Target :=
-  (List.range s.me.monsters.length).map (Target.monster .mine) ++
-    (List.range s.opp.monsters.length).map (Target.monster .opp) ++
-    (List.range s.me.grave.length).map (Target.grave .mine) ++
-    (List.range s.opp.grave.length).map (Target.grave .opp)
+/-- 起动效果的代价可能的解放（`n` 是自己的怪兽数），取除的超量素材（`nm` 是这只怪兽的超量素材数），
+或者丢弃的手卡（`nh` 是自己的手卡数） -/
+def IgnCost.choices (c : IgnCost) (i n nm nh : Nat) : List (List Nat) :=
+  match c with
+  | .none => [[]]
+  | .self => [[i]]
+  | .tribute k _ => (tributeChoices n).filter (·.length == k)
+  | .detach k => combos k (List.range nm)
+  | .discard k _ => combos k (List.range nh)
 
-/-- 所有「形式良好」的动作 -/
-def State.candidates (s : State) : List Action :=
+/-- 取对象的效果 -/
+def TrigEffect.targeted : TrigEffect → Bool
+  | .destroyMonster _ | .destroySpellTrap | .destroyCard _ _ | .banishGrave _ | .control _ | .repos ..
+  | .recover _ | .reborn _ _ _ => true
+  | _ => false
+
+def IgnEffect.targeted : IgnEffect → Bool
+  | .trig e => e.targeted
+  | .halfTributeAtk => false
+
+def Effect.targeted : Effect → Bool
+  | .pump _ | .toFaceDown | .toAttack | .reborn .. | .removeSpellTrap _ | .attach _ | .destroyMonster _
+  | .destroyCard .. | .destroyCards .. | .recover .. | .banishGrave _ | .bounce _ | .control _ _ | .repos .. => true
+  | _ => false
+
+/-- 回合玩家所有「形式良好」的起动效果的发动：有起动效果的每只怪兽，代价的每种解放（或者取除的超量素材、丢弃的手卡），
+取对象的话支付代价之后的每个对象 -/
+def State.ignitions (s : State) : List Action :=
+  (List.range s.me.monsters.length).flatMap fun i =>
+    match s.me.monsters[i]? with
+    | some m =>
+      match m.spec.ignition with
+      | some g =>
+        (g.cost.choices i s.me.monsters.length m.xyzMats.length s.me.hand.length).flatMap fun ts =>
+          (if g.effect.targeted then (s.payIgn i g ts).targetChoices else [none]).map (Action.ignite i ts)
+      | none => []
+    | none => []
+
+/-- 同调、超量、连接召唤的所有选法：额外卡组的每一张卡，自己怪兽区的每一组怪兽（编号从小到大）作为素材，
+攻击表示或守备表示，每一个位置 -/
+def State.extraSummons (s : State) : List Action :=
+  (List.range s.me.extra.length).flatMap fun i =>
+    (subsets s.me.monsters.length).flatMap fun ts =>
+      allZones.flatMap fun z => [Action.extraSummon i ts false z, Action.extraSummon i ts true z]
+
+/-- 手卡 `ts`（编号从小到大）各自选攻击表示或守备表示的所有选法 -/
+def posChoices : List Nat → List (List (Nat × Bool))
+  | [] => [[]]
+  | i :: is => (posChoices is).flatMap fun l => [(i, false) :: l, (i, true) :: l]
+
+/-- 灵摆召唤的所有选法（灵摆区有两张卡、这回合还没有灵摆召唤过时）：手卡的每一组（编号从小到大，各自攻击表示或
+守备表示），额外卡组里表侧表示的每一张（攻击表示或守备表示，每一个位置），或者不选 -/
+def State.pendulums (s : State) : List Action :=
+  if s.me.pendRange.isSome && !s.me.pendSummoned then
+    (subsets s.me.hand.length).flatMap fun ts => (posChoices ts).flatMap fun hs =>
+      (none :: (List.range s.me.extraUp.length).flatMap fun j =>
+        allZones.flatMap fun z => [some (j, false, z), some (j, true, z)]).map (Action.pendulum hs)
+  else []
+
+/-- 召唤规则的特殊召唤的代价的所有选法（`n` 是这张卡离开之后的手卡张数，`m` 是自己场上的怪兽的数量，`g` 是自己墓地的
+卡的张数）：丢弃的话每一张手卡，解放的话每一只怪兽，从墓地除外的话墓地里条件个数那么多张卡的每一种组合，没有代价的话不选 -/
+def ProcCost.choices (c : ProcCost) (n m g : Nat) : List (List Nat) :=
+  match c with
+  | .none => [[]]
+  | .discard => (List.range n).map fun j => [j]
+  | .tribute _ => (List.range m).map fun j => [j]
+  | .banish fs => combos fs.length (List.range g)
+
+/-- 召唤规则的特殊召唤的所有选法：有 `MonsterSpec.proc` 的每一张手卡，代价的每一种选法，攻击表示或守备表示 -/
+def State.procs (s : State) : List Action :=
+  (List.range s.me.hand.length).flatMap fun i =>
+    match s.me.hand[i]? with
+    | some c =>
+      match c.kind with
+      | .monster spec =>
+        match spec.proc with
+        | some p => (p.cost.choices (s.me.hand.length - 1) s.me.monsters.length s.me.grave.length).flatMap fun cs =>
+            [Action.proc i false cs, Action.proc i true cs]
+        | none => []
+      | _ => []
+    | none => []
+
+/-- 回合玩家在开放状态下的动作（最后是把每一张手卡发动到灵摆区） -/
+def State.turnCandidates (s : State) : List Action :=
   (List.range s.me.monsters.length).flatMap
       (fun i => (none :: (List.range s.opp.monsters.length).map some).map (Action.attack i))
     ++ (List.range s.me.hand.length).flatMap
-      (fun i => (none :: s.allTargets.map some).map (Action.activate i) ++
-        (tributeChoices s.me.monsters.length).flatMap fun ts => [Action.summon i ts, Action.set i ts])
+      (fun i => (tributeChoices s.me.monsters.length).flatMap fun ts => [Action.summon i ts, Action.set i ts])
     ++ (List.range s.me.monsters.length).map Action.changePosition
-    ++ [Action.toBattle, Action.toMain2]
+    ++ [Action.toBattle, Action.toMain2] ++ s.ignitions ++ s.extraSummons ++ s.pendulums
+    ++ (List.range s.me.hand.length).map Action.scale ++ s.procs
+
+/-- 有优先权的一方所有「形式良好」的诱发即时效果的发动：有诱发即时效果的每只怪兽，
+代价是取除超量素材的话取除的每一组超量素材，取对象的话支付代价之后的每个对象 -/
+def State.quicks (s : State) : List Action :=
+  let p := s.player s.priority
+  (List.range p.monsters.length).flatMap fun i =>
+    match p.monsters[i]? with
+    | some m =>
+      match m.spec.quick with
+      | some q =>
+        (combos q.detach (List.range m.xyzMats.length)).flatMap fun ds =>
+          (if q.effect.targeted then (s.payQuick s.priority i q ds).targetChoices else [none]).map
+            fun t => Action.quick i t ds
+      | none => []
+    | none => []
+
+/-- 发动卡 `c` 时作为代价丢弃（或者除外）的手卡、解放的怪兽、除外的墓地的卡的所有选法（`n` 是手卡的张数，
+`m` 是自己场上的怪兽的数量，`g` 是自己墓地的卡的张数）：代价是丢弃（除外）`k` 张手卡的话每一组 `k` 张
+（编号从小到大），解放 `k` 只怪兽的话每一组 `k` 只，除外 `k` 张墓地的卡的话每一组 `k` 张，否则不选 -/
+def Card.discards (c : Card) (n m g : Nat) : List (List Nat) :=
+  match c.kind.cost with
+  | .discard k _ | .banish k _ => combos k (List.range n)
+  | .tribute k _ _ => combos k (List.range m)
+  | .banishGY k _ _ => combos k (List.range g)
+  | _ => [[]]
+
+/-- 「从以下效果选择 1 个发动」的卡发动第 `k + 2` 个效果时，那个效果没有对象（`none`）或者以 `t` 为对象（`some t`）
+的动作里的对象 -/
+def Target.inAlt (k : Nat) : Option Target → Option Target
+  | none => some (.alt k)
+  | some t => some (.altAt k t)
+
+/-- 「从以下效果选择 1 个发动」的卡 `c` 发动第 2 个起的效果的所有对象选择（`Target.inAlt`）：
+每个效果的每个对象（以复数的卡为对象的效果另外加上 `State.multiChoices`）。别的卡没有 -/
+def State.altChoices (s : State) (c : Card) : List (Option Target) :=
+  (List.range c.alt.length).flatMap fun k =>
+    (s.targetChoices ++ ((c.altEffect k).map s.multiChoices).getD []).map (Target.inAlt k)
+
+/-- 有优先权的一方发动第 `i` 张手卡（`fromHand`）或者魔法与陷阱区里的第 `i` 张卡 `c` 的所有选法：
+每一种丢弃的选法，和选对象时的局面（`State.targetState`）里的每个对象（以复数的卡为对象的效果另外加上
+`State.multiChoices`；「从以下效果选择 1 个发动」的卡另外加上 `State.altChoices`） -/
+def State.activationsOf (s : State) (fromHand : Bool) (i : Nat) (c : Card) : List (List Nat × Option Target) :=
+  (c.discards (s.player s.priority).hand.length (s.player s.priority).monsters.length
+      ((s.player s.priority).leave fromHand i c).grave.length).flatMap fun d =>
+    let ts := s.targetState fromHand i c d
+    (ts.targetChoices ++ (c.kind.effect?.map ts.multiChoices).getD [] ++ ts.altChoices c).map fun t => (d, t)
+
+/-- 墓地的效果另外的代价的所有选法（`n` 是手卡的张数）：丢弃（除外）`k` 张手卡的话每一组 `k` 张（编号从小到大），
+否则不选 -/
+def Cost.graveChoices (c : Cost) (n : Nat) : List (List Nat) :=
+  match c with
+  | .discard k _ | .banish k _ => combos k (List.range n)
+  | _ => [[]]
+
+/-- 有优先权的一方所有「形式良好」的墓地的效果的发动：墓地里有墓地的效果的每一张卡，代价的每一种选法，
+这张卡除外、支付代价之后的局面（`State.gravePaid`）里的每个对象（以复数的卡为对象的效果另外加上 `State.multiChoices`） -/
+def State.graveActs (s : State) : List Action :=
+  let p := s.player s.priority
+  (List.range p.grave.length).flatMap fun i =>
+    match p.grave[i]? with
+    | some c =>
+      match c.graveAbility with
+      | some g =>
+        (g.cost.graveChoices p.hand.length).flatMap fun d =>
+          ((s.gravePaid i c g d).targetChoices ++ (s.gravePaid i c g d).multiChoices g.effect).map fun t =>
+            Action.activateGrave i t d
+      | none => []
+    | none => []
+
+/-- 有优先权的一方所有「形式良好」的发动（代价是丢弃手卡的卡，每一种丢弃的选法）：手卡、魔法与陷阱区的卡，
+怪兽的诱发即时效果，墓地的效果 -/
+def State.activations (s : State) : List Action :=
+  let p := s.player s.priority
+  ((List.range p.hand.length).flatMap fun i =>
+      ((p.hand[i]?.map fun c => s.activationsOf true i c).getD []).map fun dt => Action.activate i dt.2 dt.1) ++
+    ((List.range p.spellTraps.length).flatMap fun i =>
+      ((p.spellTraps[i]?.map fun c => s.activationsOf false i c.card).getD []).map fun dt =>
+        Action.activateSet i dt.2 dt.1) ++
+    s.quicks ++ s.graveActs
+
+/-- 连锁上最后一环的效果（连锁结算停下来时，就是等着选卡的那一环；没有连锁时随便取一个） -/
+def State.headEffect (s : State) : Effect :=
+  match s.chain with
+  | l :: _ => l.effect
+  | [] => .nothing
+
+/-- 现在行动的一方所有「形式良好」的动作：连锁结算停下来时，是选卡组、手卡里的哪一张（或者不选）；
+有诱发了的效果时，是发动其中的某一个（各种对象），或者不发动排在最前面的那一个 -/
+def State.candidates (s : State) : List Action :=
+  match s.resolving with
+  | some _ => (none :: (s.choiceTargets s.actor s.headEffect).map some).map Action.choose
+  | none =>
+    match s.pending with
+    | p :: ps => .pass :: (List.range (p :: ps).length).flatMap fun k => s.targetChoices.map (Action.trigger k)
+    | [] => .pass :: (s.activations ++ (if s.isOpen && s.priority == .mine then s.turnCandidates else []))
 
 theorem lt_length_of_getElem? {α : Type} {l : List α} {i : Nat} {x : α} (h : l[i]? = some x) :
     i < l.length := by
@@ -85,11 +272,148 @@ theorem mem_tributeChoices {ts : List Nat} {n : Nat} (hinc : strictlyIncreasing 
     exact ⟨a, hall.1, b, ⟨hall.2, hinc⟩, rfl⟩
   | _ :: _ :: _ :: _, _, _, hlen => simp at hlen
 
+theorem strictlyIncreasing_cons : ∀ {t : Nat} {rest : List Nat},
+    strictlyIncreasing (t :: rest) = true → strictlyIncreasing rest = true ∧ ∀ u ∈ rest, t < u
+  | _, [], _ => ⟨rfl, by simp⟩
+  | t, u :: rest, h => by
+    simp only [strictlyIncreasing, Bool.and_eq_true, decide_eq_true_eq] at h
+    obtain ⟨h1, h2⟩ := strictlyIncreasing_cons h.2
+    refine ⟨h.2, ?_⟩
+    intro v hv
+    simp only [List.mem_cons] at hv
+    rcases hv with rfl | hv
+    · exact h.1
+    · have := h2 v hv
+      omega
+
+/-- 编号严格递增、都在 `[a, a + c)` 里的话，是 `combos` 选出来的一种 -/
+theorem mem_combos_range' : ∀ (c a : Nat) (ts : List Nat), strictlyIncreasing ts = true →
+    (∀ x ∈ ts, a ≤ x ∧ x < a + c) → ts ∈ combos ts.length (List.range' a c) ∧ ts.length ≤ c
+  | 0, _, [], _, _ => ⟨by simp [combos], Nat.le_refl _⟩
+  | 0, _, x :: _, _, h => by have := h x List.mem_cons_self; omega
+  | _ + 1, _, [], _, _ => ⟨by simp [combos], Nat.zero_le _⟩
+  | c + 1, a, x :: xs, hinc, h => by
+    obtain ⟨hinc', hlt⟩ := strictlyIncreasing_cons hinc
+    have hx := h x List.mem_cons_self
+    rw [List.range'_succ]
+    by_cases hxa : x = a
+    · subst hxa
+      obtain ⟨h1, h2⟩ := mem_combos_range' c (x + 1) xs hinc' fun y hy => by
+        have := hlt y hy
+        have := h y (List.mem_cons_of_mem _ hy)
+        omega
+      refine ⟨?_, by simp only [List.length_cons]; omega⟩
+      simp only [List.length_cons, combos]
+      exact List.mem_append_left _ (List.mem_map.2 ⟨xs, h1, rfl⟩)
+    · obtain ⟨h1, h2⟩ := mem_combos_range' c (a + 1) (x :: xs) hinc fun y hy => by
+        simp only [List.mem_cons] at hy
+        rcases hy with rfl | hy
+        · omega
+        · have := hlt y hy
+          have := h y (List.mem_cons_of_mem _ hy)
+          omega
+      refine ⟨?_, by omega⟩
+      simp only [List.length_cons, combos] at h1 ⊢
+      exact List.mem_append_right _ h1
+
+theorem mem_combos_range {ts : List Nat} {n : Nat} (hinc : strictlyIncreasing ts = true)
+    (hall : ts.all (· < n) = true) : ts ∈ combos ts.length (List.range n) ∧ ts.length ≤ n := by
+  rw [List.range_eq_range']
+  exact mem_combos_range' n 0 ts hinc fun x hx => ⟨Nat.zero_le _, by simpa using List.all_eq_true.1 hall x hx⟩
+
+theorem mem_subsets {ts : List Nat} {n : Nat} (hinc : strictlyIncreasing ts = true)
+    (hall : ts.all (· < n) = true) : ts ∈ subsets n := by
+  obtain ⟨h1, h2⟩ := mem_combos_range hinc hall
+  exact List.mem_flatMap.2 ⟨ts.length, List.mem_range.2 (by omega), h1⟩
+
+/-- 放得下的位置都在 `allZones` 里 -/
+theorem placeOk_mem_allZones {side : Side} {ms os : List Monster} {link extra : Bool} {z : Zone}
+    (h : placeOk side ms os link extra z = true) : z ∈ allZones := by
+  cases z with
+  | main => simp [allZones]
+  | col c =>
+    simp only [placeOk, Bool.and_eq_true, decide_eq_true_eq] at h
+    simp [allZones, h.1.1.1.2]
+  | emz r => cases r <;> simp [allZones]
+
+theorem State.extraSummon_shape {s x : State} {i : Nat} {ts : List Nat} {d : Bool} {z : Zone}
+    (h : s.extraSummon i ts d z = some x) :
+    i < s.me.extra.length ∧ strictlyIncreasing ts = true ∧ ts.all (· < s.me.monsters.length) = true ∧
+      z ∈ allZones := by
+  unfold State.extraSummon at h
+  split at h
+  · split at h
+    · rename_i c hc
+      split at h
+      · split at h
+        · dsimp only at h
+          split at h
+          · rename_i hok
+            simp only [Bool.and_eq_true] at hok
+            exact ⟨lt_length_of_getElem? hc, hok.1.1.1.1.1, hok.1.1.1.1.2, placeOk_mem_allZones hok.1.2⟩
+          · contradiction
+        · contradiction
+      · contradiction
+    · contradiction
+  · contradiction
+
+theorem mem_posChoices : ∀ hs : List (Nat × Bool), hs ∈ posChoices (hs.map Prod.fst)
+  | [] => by simp [posChoices]
+  | (i, d) :: hs => by
+    simp only [List.map_cons, posChoices, List.mem_flatMap]
+    exact ⟨hs, mem_posChoices hs, by cases d <;> simp⟩
+
+theorem State.pendulum_shape {s x : State} {hs : List (Nat × Bool)} {up : Option (Nat × Bool × Zone)}
+    (h : s.pendulum hs up = some x) :
+    s.me.pendRange.isSome = true ∧ s.me.pendSummoned = false ∧ strictlyIncreasing (hs.map Prod.fst) = true ∧
+      (hs.map Prod.fst).all (· < s.me.hand.length) = true ∧
+      (up = none ∨ ∃ j d z, up = some (j, d, z) ∧ j < s.me.extraUp.length ∧ z ∈ allZones) := by
+  unfold State.pendulum at h
+  split at h
+  · contradiction
+  · rename_i lo hi hr
+    split at h
+    · contradiction
+    · rename_i ex hex
+      dsimp only at h
+      split at h
+      · rename_i hok
+        simp only [Bool.and_eq_true, Bool.not_eq_eq_eq_not, Bool.not_true] at hok
+        refine ⟨by simp [hr], hok.1.1.1.1.1.2, hok.1.1.1.1.2, hok.1.1.1.2, ?_⟩
+        cases up with
+        | none => exact Or.inl rfl
+        | some u =>
+          obtain ⟨j, d, z⟩ := u
+          simp only [State.pendExtra] at hex
+          cases hc : s.me.extraUp[j]? with
+          | none => simp [hc] at hex
+          | some c =>
+            simp only [hc] at hex
+            split at hex
+            · rename_i hok'
+              simp only [Bool.and_eq_true] at hok'
+              exact Or.inr ⟨j, d, z, rfl, lt_length_of_getElem? hc, placeOk_mem_allZones hok'.2⟩
+            · contradiction
+      · contradiction
+
 theorem tributesFor_le (lv : Nat) : tributesFor lv ≤ 2 := by
   unfold tributesFor
   split
   · omega
   · split <;> omega
+
+/-- 通常召唤、盖放的解放合法（`State.summonOk`：上级召唤的解放，或者不用解放）时，编号从小到大、都在怪兽区里，
+只数不超过 `tributesFor` -/
+theorem State.summonOk_basic {s : State} {c : Card} {spec : MonsterSpec} {pos : Position} {ts : List Nat}
+    (h : s.summonOk c spec pos ts = true) :
+    strictlyIncreasing ts = true ∧ ts.all (· < s.me.monsters.length) = true ∧ ts.length ≤ tributesFor spec.level := by
+  simp only [State.summonOk, Bool.or_eq_true] at h
+  rcases h with h | h
+  · simp only [State.tributeOk, Bool.and_eq_true, decide_eq_true_eq] at h
+    exact ⟨h.1.1.1.1.1, h.1.1.1.1.2, h.1.1.1.2⟩
+  · simp only [Bool.and_eq_true, List.isEmpty_iff] at h
+    obtain ⟨⟨-, rfl⟩, -⟩ := h
+    exact ⟨rfl, rfl, Nat.zero_le _⟩
 
 theorem State.normalSummon_shape {s x : State} {i : Nat} {ts : List Nat} {pos : Position}
     (h : s.normalSummon i ts pos = some x) :
@@ -102,90 +426,15 @@ theorem State.normalSummon_shape {s x : State} {i : Nat} {ts : List Nat} {pos : 
       rw [hc] at h
       cases hk : c.kind with
       | spell _ _ => simp [hk] at h
+      | trap _ _ _ => simp [hk] at h
       | monster spec =>
         simp only [hk] at h
         split at h
         · rename_i hok
-          simp only [State.tributeOk, Bool.and_eq_true, beq_iff_eq] at hok
-          refine ⟨lt_length_of_getElem? hc, mem_tributeChoices hok.1.1.1 hok.1.1.2 ?_⟩
-          rw [hok.1.2]
-          exact tributesFor_le _
+          obtain ⟨h1, h2, h3⟩ := State.summonOk_basic (Bool.and_eq_true_iff.1 hok).2
+          exact ⟨lt_length_of_getElem? hc, mem_tributeChoices h1 h2 (Nat.le_trans h3 (tributesFor_le _))⟩
         · contradiction
   · contradiction
-
-theorem State.mem_allTargets_monster {s : State} {side : Side} {j : Nat}
-    (h : j < (s.player side).monsters.length) : Target.monster side j ∈ s.allTargets := by
-  cases side <;> simp_all [State.allTargets, State.player]
-
-theorem State.mem_allTargets_grave {s : State} {side : Side} {j : Nat}
-    (h : j < (s.player side).grave.length) : Target.grave side j ∈ s.allTargets := by
-  cases side <;> simp_all [State.allTargets, State.player]
-
-theorem State.faceUpAt_lt {s : State} {side : Side} {j : Nat} (h : s.faceUpAt side j = true) :
-    j < (s.player side).monsters.length := by
-  unfold State.faceUpAt at h
-  cases hm : (s.player side).monsters[j]? with
-  | none => simp [hm] at h
-  | some m => exact lt_length_of_getElem? hm
-
-/-- 能发动的效果，它的对象一定在 `allTargets` 里 -/
-theorem State.targetOk_mem {s : State} {e : Effect} {x : Target}
-    (h : s.targetOk e (some x) = true) : x ∈ s.allTargets := by
-  cases e with
-  | draw n => simp [State.targetOk] at h
-  | gainLP n => simp [State.targetOk] at h
-  | damage a b => simp [State.targetOk] at h
-  | destroyMonsters a b => simp [State.targetOk] at h
-  | pump n =>
-    cases x with
-    | monster side j => exact State.mem_allTargets_monster (State.faceUpAt_lt h)
-    | grave side j => simp [State.targetOk] at h
-  | toFaceDown =>
-    cases x with
-    | monster side j => exact State.mem_allTargets_monster (State.faceUpAt_lt h)
-    | grave side j => simp [State.targetOk] at h
-  | toAttack =>
-    cases x with
-    | monster side j =>
-      cases side with
-      | mine => simp [State.targetOk] at h
-      | opp =>
-        apply State.mem_allTargets_monster
-        simp only [State.targetOk] at h
-        cases hm : s.opp.monsters[j]? with
-        | none => simp [hm] at h
-        | some m => exact lt_length_of_getElem? hm
-    | grave side j => simp [State.targetOk] at h
-  | reborn =>
-    cases x with
-    | monster side j => simp [State.targetOk] at h
-    | grave side j =>
-      apply State.mem_allTargets_grave
-      simp only [State.targetOk, Bool.and_eq_true] at h
-      cases hm : (s.player side).grave[j]? with
-      | none => simp [hm] at h
-      | some m => exact lt_length_of_getElem? hm
-
-theorem State.activate_shape {s x : State} {i : Nat} {t : Option Target}
-    (h : s.activate i t = some x) :
-    i < s.me.hand.length ∧ t ∈ none :: s.allTargets.map some := by
-  unfold State.activate at h
-  cases hc : s.me.hand[i]? with
-  | none => simp [hc] at h
-  | some c =>
-    rw [hc] at h
-    cases hk : c.kind with
-    | monster _ => simp [hk] at h
-    | spell quick e =>
-      simp only [hk] at h
-      split at h
-      · rename_i hok
-        simp only [Bool.and_eq_true] at hok
-        refine ⟨lt_length_of_getElem? hc, ?_⟩
-        cases t with
-        | none => simp
-        | some x => simp [State.targetOk_mem hok.2]
-      · contradiction
 
 theorem State.changePosition_shape {s x : State} {i : Nat} (h : s.changePosition i = some x) :
     i < s.me.monsters.length := by
@@ -208,200 +457,1068 @@ theorem State.attack_shape {s x : State} {i : Nat} {t : Option Nat} (h : s.attac
         cases t with
         | none => simp
         | some j =>
-          simp only [State.modifyPlayer] at h
           cases hd : s.opp.monsters[j]? with
           | none => simp [hd] at h
           | some d => simp [lt_length_of_getElem? hd]
       · contradiction
   · contradiction
 
-/-- 任何能合法执行的动作都在候选列表里（枚举没有遗漏） -/
-theorem State.mem_candidates {s s' : State} {a : Action} (h : s.step a = some s') :
-    a ∈ s.candidates := by
-  have hc : s.stepCore a = some s' := by
-    unfold State.step at h
+theorem State.mem_targetChoices {s : State} {t : Option Target} (h : s.targetInRange t = true) :
+    t ∈ s.targetChoices := by
+  cases t with
+  | none => simp [State.targetChoices]
+  | some x =>
+    cases x with
+    | monster side i => cases side <;> simp_all [State.targetChoices, State.targetsOf, State.targetInRange]
+    | grave side i z =>
+      cases hc : (s.player side).grave[i]? with
+      | none => simp [State.targetInRange, hc] at h
+      | some c =>
+        have hi := lt_length_of_getElem? hc
+        cases side <;> simp_all [State.targetChoices, State.targetsOf, State.targetInRange]
+    | spellTrap side i =>
+      cases side <;> simp_all [State.targetChoices, State.targetsOf, State.targetInRange]
+    | take side i z =>
+      cases hm : (s.player side).monsters[i]? with
+      | none => simp [State.targetInRange, hm] at h
+      | some m =>
+        have hi := lt_length_of_getElem? hm
+        cases side <;> simp_all [State.targetChoices, State.targetsOf, State.targetInRange]
+    | deck i d => simp [State.targetInRange] at h
+    | hand i d => simp [State.targetInRange] at h
+    | gy i d => simp [State.targetInRange] at h
+    | fusion i hs fs d z => simp [State.targetInRange] at h
+    | ritual i hs fs d => simp [State.targetInRange] at h
+    | refill gs us => simp [State.targetInRange] at h
+    | discard hs => simp [State.targetInRange] at h
+    | cards xs => simp [State.targetInRange] at h
+    | alt k => simp [State.targetInRange] at h
+    | altAt k u => simp [State.targetInRange] at h
+    | many ps => simp [State.targetInRange] at h
+    | banished side i z =>
+      cases hc : (s.player side).banished[i]? with
+      | none => simp [State.targetInRange, hc] at h
+      | some c =>
+        have hi := lt_length_of_getElem? hc
+        cases side <;> simp_all [State.targetChoices, State.targetsOf, State.targetInRange]
+
+theorem State.pendStep_mem {s x : State} {p : Pend} {ps : List Pend} {a : Action}
+    (h : s.pendStep p ps a = some x) :
+    a ∈ Action.pass :: (List.range (p :: ps).length).flatMap fun k => s.targetChoices.map (Action.trigger k) := by
+  cases a with
+  | pass => exact List.mem_cons_self
+  | trigger k t =>
+    simp only [State.pendStep] at h
     split at h
+    · rename_i q hq
+      split at h
+      · split at h
+        · rename_i r hr
+          unfold State.trigRef at hr
+          split at hr
+          · rename_i hok
+            simp only [Bool.and_eq_true] at hok
+            exact List.mem_cons_of_mem _ (List.mem_flatMap.2 ⟨k, List.mem_range.2 (lt_length_of_getElem? hq),
+              List.mem_map.2 ⟨t, State.mem_targetChoices hok.2, rfl⟩⟩)
+          · contradiction
+        · contradiction
+      · contradiction
     · contradiction
-    · exact h
-  unfold State.candidates
+  | _ => simp [State.pendStep] at h
+
+theorem State.mem_fusionTargets {s : State} {who : Side} {f : CardFilter} {h : Bool} {i : Nat}
+    {hs fs : List Nat} {z : Zone} (d : Bool) (hok : s.fusionOk who f h i hs fs z = true) :
+    Target.fusion i hs fs d z ∈ s.fusionTargets who := by
+  unfold State.fusionOk at hok
+  dsimp only at hok
+  split at hok
+  · rename_i c hc
+    split at hok
+    · rename_i spec hk
+      split at hok
+      · rename_i slots hx
+        simp only [Bool.and_eq_true, beq_iff_eq] at hok
+        obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, hhi⟩, hha⟩, hfi⟩, hfa⟩, hlen⟩, -⟩, hz⟩, -⟩ := hok
+        have hslots : Card.fusionSlots c = slots.length := by simp [Card.fusionSlots, hk, hx]
+        obtain ⟨hh1, -⟩ := mem_combos_range hhi hha
+        obtain ⟨hf1, -⟩ := mem_combos_range hfi hfa
+        have hk' : slots.length - hs.length = fs.length := by omega
+        unfold State.fusionTargets
+        simp only [List.mem_flatMap, List.mem_range]
+        refine ⟨i, lt_length_of_getElem? hc, hs.length, ?_, hs, hh1, fs, ?_, ?_⟩
+        · simp only [hc, Option.map_some, Option.getD_some, hslots]
+          omega
+        · simp only [hc, Option.map_some, Option.getD_some, hslots, hk']
+          exact hf1
+        · exact ⟨z, placeOk_mem_allZones hz, by cases d <;> simp⟩
+      · contradiction
+    · contradiction
+  · contradiction
+
+theorem State.mem_ritualTargets {s : State} {who : Side} {f : CardFilter} {e : Bool} {i : Nat}
+    {hs fs : List Nat} (d : Bool) (hok : s.ritualOk who f e i hs fs = true) :
+    Target.ritual i hs fs d ∈ s.ritualTargets who := by
+  unfold State.ritualOk at hok
+  dsimp only at hok
+  split at hok
+  · rename_i c hc
+    split at hok
+    · rename_i spec hk
+      simp only [Bool.and_eq_true] at hok
+      obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hr, -⟩, hni⟩, hhi⟩, hha⟩, hfi⟩, hfa⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := hok
+      have hrit : (Option.map Card.isRitual (s.player who).hand[i]?).getD false = true := by
+        simp [hc, Card.isRitual, hk, hr]
+      have hni' : hs.contains i = false := by simpa using hni
+      unfold State.ritualTargets
+      simp only [List.mem_flatMap, List.mem_range]
+      refine ⟨i, lt_length_of_getElem? hc, ?_⟩
+      simp only [hrit, ↓reduceIte, List.mem_flatMap]
+      refine ⟨hs, mem_subsets hhi hha, ?_⟩
+      simp only [hni', Bool.false_eq_true, ↓reduceIte, List.mem_flatMap]
+      exact ⟨fs, mem_subsets hfi hfa, by cases d <;> simp⟩
+    · contradiction
+  · contradiction
+
+theorem State.mem_refillTargets {s : State} {who : Side} {gs us : List Nat}
+    (hok : (s.player who).refillOk gs us = true) : Target.refill gs us ∈ s.refillTargets who := by
+  simp only [Player.refillOk, Bool.and_eq_true, beq_iff_eq] at hok
+  obtain ⟨⟨⟨⟨⟨⟨hgi, hga⟩, hui⟩, hua⟩, hlen⟩, -⟩, -⟩ := hok
+  obtain ⟨hg1, -⟩ := mem_combos_range hgi hga
+  obtain ⟨hu1, -⟩ := mem_combos_range hui hua
+  unfold State.refillTargets
+  simp only [List.mem_flatMap, List.mem_range, List.mem_map]
+  refine ⟨gs.length, by omega, gs, hg1, us, ?_, rfl⟩
+  rw [show 3 - gs.length = us.length by omega]
+  exact hu1
+
+theorem State.mem_effectTargets {s : State} {who : Side} {n m : Nat} {hs : List Nat}
+    (hok : (s.player who).discardOk n m hs = true) : Target.discard hs ∈ s.effectTargets who (.drawDiscard n m) := by
+  simp only [Player.discardOk, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hok
+  obtain ⟨⟨⟨hd, hinc⟩, hall⟩, hlen⟩ := hok
+  obtain ⟨h1, -⟩ := mem_combos_range hinc hall
+  simp only [State.effectTargets, hd, ↓reduceIte, List.mem_map]
+  exact ⟨hs, hlen ▸ h1, rfl⟩
+
+/-- `combos k xs` 里的都是 `xs` 的子列 -/
+theorem combos_sublist {k : Nat} {xs t : List Nat} (h : t ∈ combos k xs) : t.Sublist xs := by
+  induction xs generalizing k t with
+  | nil =>
+    cases k with
+    | zero =>
+      simp only [combos, List.mem_singleton] at h
+      subst h
+      exact List.Sublist.slnil
+    | succ k => simp [combos] at h
+  | cons x xs ih =>
+    cases k with
+    | zero =>
+      simp only [combos, List.mem_singleton] at h
+      subst h
+      exact List.nil_sublist _
+    | succ k =>
+      simp only [combos, List.mem_append, List.mem_map] at h
+      rcases h with ⟨u, hu, rfl⟩ | h
+      · exact (ih hu).cons_cons x
+      · exact (ih h).cons x
+
+/-- `xs` 的子列 `t` 在 `combos t.length xs` 里 -/
+theorem mem_combos_of_sublist {t xs : List Nat} (h : t.Sublist xs) : t ∈ combos t.length xs := by
+  induction h with
+  | slnil => simp [combos]
+  | cons x _ ih =>
+    rename_i l₁ l₂ _
+    cases l₁ with
+    | nil => simp [combos]
+    | cons y ys =>
+      simp only [combos, List.length_cons, List.mem_append] at ih ⊢
+      exact Or.inr ih
+  | cons_cons x _ ih =>
+    simp only [combos, List.length_cons, List.mem_append, List.mem_map]
+    exact Or.inl ⟨_, ih, rfl⟩
+
+theorem mem_bools : ∀ (ds : List Bool), ds ∈ bools ds.length
+  | [] => by simp [bools]
+  | d :: ds => by
+    simp only [bools, List.length_cons, List.mem_flatMap]
+    exact ⟨ds, mem_bools ds, by cases d <;> simp⟩
+
+/-- 任意数量特殊召唤合法的选法都在 `State.effectTargets` 里 -/
+theorem State.mem_swarmTargets {s : State} {who : Side} {w : Swarm} {ps : List (Nat × Bool)}
+    (hok : s.swarmOk who w ps = true) : Target.many ps ∈ s.effectTargets who (.swarm w) := by
+  simp only [State.swarmOk, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at hok
+  obtain ⟨⟨hinc, hall⟩, -⟩ := hok
+  have hP : ∀ i ∈ ps.map Prod.fst, w.cand (w.src (s.player who)) i = true ∧ i < (w.src (s.player who)).length := by
+    intro i hi
+    obtain ⟨⟨j, d⟩, hx, rfl⟩ := List.mem_map.1 hi
+    have hp := hall (j, d) hx
+    unfold State.swarmPick at hp
+    unfold Swarm.cand
+    cases hc : (w.src (s.player who))[j]? with
+    | none => simp [hc] at hp
+    | some c =>
+      simp only [hc, Bool.and_eq_true] at hp ⊢
+      exact ⟨⟨hp.1.1.1, hp.1.1.2⟩, lt_length_of_getElem? hc⟩
+  obtain ⟨h1, -⟩ := mem_combos_range hinc (List.all_eq_true.2 fun i hi => by simpa using (hP i hi).2)
+  have hsub : (ps.map Prod.fst).Sublist
+      ((List.range (w.src (s.player who)).length).filter (w.cand (w.src (s.player who)))) := by
+    have := (combos_sublist h1).filter (w.cand (w.src (s.player who)))
+    rwa [List.filter_eq_self.2 fun i hi => (hP i hi).1] at this
+  simp only [State.effectTargets, List.mem_flatMap, List.mem_range, List.mem_map]
+  refine ⟨(ps.map Prod.fst).length, by have := hsub.length_le; omega, ps.map Prod.fst, mem_combos_of_sublist hsub,
+    ps.map Prod.snd, by simpa using mem_bools (ps.map Prod.snd), ?_⟩
+  rw [← List.unzip_fst, ← List.unzip_snd, List.zip_unzip]
+
+theorem State.mem_choiceTargets {s : State} {who : Side} {e : Effect} {t : Option Target} {r : Ref}
+    (h : s.choiceRef who e t = some r) : ∃ x, t = some x ∧ x ∈ s.choiceTargets who e := by
+  unfold State.choiceRef at h
+  split at h
+  · rename_i src f pos i d
+    split at h
+    · unfold State.pickMonster at h
+      simp only [↓reduceIte] at h
+      cases hc : (s.player who).deck[i]? with
+      | none => simp [hc] at h
+      | some c =>
+        refine ⟨_, rfl, List.mem_append_left _ ?_⟩
+        simp only [State.baseTargets, List.mem_append, List.mem_flatMap, List.mem_range]
+        exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inl ⟨i, lt_length_of_getElem? hc, by cases d <;> simp⟩))))
+    · contradiction
+  · rename_i src f pos i d
+    split at h
+    · unfold State.pickMonster at h
+      simp only [Bool.false_eq_true, ↓reduceIte] at h
+      cases hc : (s.player who).hand[i]? with
+      | none => simp [hc] at h
+      | some c =>
+        refine ⟨_, rfl, List.mem_append_left _ ?_⟩
+        simp only [State.baseTargets, List.mem_append, List.mem_flatMap, List.mem_range]
+        exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inr ⟨i, lt_length_of_getElem? hc, by cases d <;> simp⟩))))
+    · contradiction
+  · rename_i src f pos i d
+    split at h
+    · unfold State.pickGrave at h
+      cases hc : (s.player who).grave[i]? with
+      | none => simp [hc] at h
+      | some c =>
+        refine ⟨_, rfl, List.mem_append_left _ ?_⟩
+        simp only [State.baseTargets, List.mem_append, List.mem_flatMap, List.mem_range]
+        exact Or.inl (Or.inl (Or.inl (Or.inr ⟨i, lt_length_of_getElem? hc, by cases d <;> simp⟩)))
+    · contradiction
+  · rename_i f _ _ i
+    cases hc : (s.player who).deck[i]? with
+    | none => simp [hc] at h
+    | some c =>
+      refine ⟨_, rfl, List.mem_append_left _ ?_⟩
+      simp only [State.baseTargets, List.mem_append, List.mem_flatMap, List.mem_range]
+      exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inl ⟨i, lt_length_of_getElem? hc, by simp⟩))))
+  · rename_i f i
+    cases hc : (s.player who).deck[i]? with
+    | none => simp [hc] at h
+    | some c =>
+      refine ⟨_, rfl, List.mem_append_left _ ?_⟩
+      simp only [State.baseTargets, List.mem_append, List.mem_flatMap, List.mem_range]
+      exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inl ⟨i, lt_length_of_getElem? hc, by simp⟩))))
+  · rename_i f _ g i
+    split at h
+    · cases hc : (s.player who).grave[i]? with
+      | none => simp [hc] at h
+      | some c =>
+        refine ⟨_, rfl, List.mem_append_left _ ?_⟩
+        simp only [State.baseTargets, List.mem_append, List.mem_flatMap, List.mem_range]
+        exact Or.inl (Or.inl (Or.inl (Or.inr ⟨i, lt_length_of_getElem? hc, by simp⟩)))
+    · contradiction
+  · rename_i f hh i hs fs d z
+    split at h
+    · rename_i hok
+      exact ⟨_, rfl, List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ (State.mem_fusionTargets d hok))))⟩
+    · contradiction
+  · rename_i f e i hs fs d
+    split at h
+    · rename_i hok
+      exact ⟨_, rfl, List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ (State.mem_ritualTargets d hok)))⟩
+    · contradiction
+  · rename_i gs us
+    split at h
+    · rename_i hok
+      refine ⟨_, rfl, List.mem_append_left _ (List.mem_append_right _ (State.mem_refillTargets hok))⟩
+    · contradiction
+  · rename_i n m hs
+    split at h
+    · rename_i hok
+      exact ⟨_, rfl, List.mem_append_right _ (State.mem_effectTargets hok)⟩
+    · contradiction
+  · rename_i w ps
+    split at h
+    · rename_i hok
+      simp only [Bool.and_eq_true] at hok
+      exact ⟨_, rfl, List.mem_append_right _ (State.mem_swarmTargets hok.1)⟩
+    · contradiction
+  · rename_i t side i
+    split at h
+    · rename_i m hm
+      have hi := lt_length_of_getElem? hm
+      refine ⟨_, rfl, List.mem_append_right _ ?_⟩
+      cases side <;> simp [State.effectTargets, hi]
+    · contradiction
+  · contradiction
+
+/-- 「这张卡的效果」的例外只动誓约，可以选的卡不变 -/
+theorem State.lift_choiceTargets (s : State) (l : Link) (w : Side) (e : Effect) :
+    (s.lift l).choiceTargets w e = s.choiceTargets w e := by
+  unfold State.lift
+  split
+  · cases l.who <;> cases w <;> rfl
+  · rfl
+
+theorem State.chooseStep_mem {s x : State} {neg : List Nat} {t : Option Target}
+    (hr : s.resolving.isSome = true) (h : s.chooseStep neg t = some x) :
+    Action.choose t ∈ (none :: (s.choiceTargets s.actor s.headEffect).map some).map Action.choose := by
+  unfold State.chooseStep at h
+  split at h
+  · rename_i l ls hch
+    have ha : s.actor = l.who := by
+      unfold State.actor
+      cases hrr : s.resolving with
+      | none => simp [hrr] at hr
+      | some _ => simp [hch]
+    split at h
+    · rename_i l' hl
+      unfold State.chooseFor at hl
+      split at hl
+      · rename_i r hcr
+        obtain ⟨y, rfl, hy⟩ := State.mem_choiceTargets hcr
+        rw [State.lift_choiceTargets] at hy
+        have he : s.headEffect = l.effect := by simp [State.headEffect, hch]
+        rw [ha, he]
+        exact List.mem_map.2 ⟨some y, List.mem_cons_of_mem _ (List.mem_map.2 ⟨y, hy, rfl⟩), rfl⟩
+      · split at hl
+        · rename_i hn
+          simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at hn
+          rw [hn.1]
+          exact List.mem_map.2 ⟨none, List.mem_cons_self, rfl⟩
+        · contradiction
+    · contradiction
+  · contradiction
+
+theorem mem_seqs_of {α : Type} {l : List α} : ∀ {xs : List α}, (∀ x ∈ xs, x ∈ l) → xs ∈ seqs l xs.length
+  | [], _ => by simp [seqs]
+  | x :: xs, h => by
+    simp only [seqs, List.length_cons, List.mem_flatMap, List.mem_map]
+    exact ⟨x, h x List.mem_cons_self, xs, mem_seqs_of fun y hy => h y (List.mem_cons_of_mem _ hy), rfl⟩
+
+theorem State.spotId_mem {s : State} {who : Side} {f : FieldFilter} {x : Spot} {i : Nat}
+    (h : s.spotId who f x = some i) : x ∈ s.spots := by
+  obtain ⟨side, mon, idx⟩ := x
+  unfold State.spotId at h
+  cases mon with
+  | true =>
+    simp only [↓reduceIte] at h
+    cases hm : (s.player side).monsters[idx]? with
+    | none => simp [hm] at h
+    | some m =>
+      have hi := lt_length_of_getElem? hm
+      cases side <;> simp_all [State.spots]
+  | false =>
+    simp only [Bool.false_eq_true, ↓reduceIte] at h
+    cases hc : (s.player side).spellTraps[idx]? with
+    | none => simp [hc] at h
+    | some c =>
+      have hi := lt_length_of_getElem? hc
+      cases side <;> simp_all [State.spots]
+
+theorem State.spotIds_spec {s : State} {who : Side} :
+    ∀ {fs : List FieldFilter} {xs : List Spot} {ids : List Nat}, s.spotIds who fs xs = some ids →
+      xs.length ≤ fs.length ∧ ids.length = xs.length ∧ ∀ x ∈ xs, x ∈ s.spots
+  | _, [], ids, h => by simp [State.spotIds] at h; simp [← h]
+  | [], _ :: _, _, h => by simp [State.spotIds] at h
+  | f :: fs, x :: xs, ids, h => by
+    simp only [State.spotIds] at h
+    split at h
+    · rename_i i is hi his
+      simp only [Option.some.injEq] at h
+      obtain ⟨h1, h2, h3⟩ := State.spotIds_spec his
+      subst h
+      refine ⟨by simp; omega, by simp [h2], ?_⟩
+      intro y hy
+      simp only [List.mem_cons] at hy
+      rcases hy with rfl | hy
+      · exact State.spotId_mem hi
+      · exact h3 y hy
+    · contradiction
+
+/-- 以复数的卡为对象（`Target.cards`）合法的话，在 `State.multiChoices` 里 -/
+theorem State.refFor_cards_mem {s : State} {who : Side} {e : Effect} {xs : List Spot} {r : Option Ref}
+    (h : s.refFor who e (some (.cards xs)) = some r) : some (Target.cards xs) ∈ s.multiChoices e := by
+  cases e <;> simp only [State.refFor, reduceCtorEq] at h
+  rename_i fs up
+  split at h
+  · rename_i ids hids
+    obtain ⟨hlen, -, hmem⟩ := State.spotIds_spec hids
+    split at h
+    · rename_i hc
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
+      simp only [State.multiChoices, List.mem_flatMap, List.mem_range, List.mem_map, Option.some.injEq,
+        Target.cards.injEq]
+      refine ⟨xs.length - 1, by omega, xs, ?_, rfl⟩
+      have : xs.length - 1 + 1 = xs.length := by omega
+      rw [this]
+      exact mem_seqs_of hmem
+    · contradiction
+  · contradiction
+
+/-- 合法的对象（以复数的卡为对象的话在 `State.refFor` 里看范围）在 `State.targetChoices` 或者 `State.multiChoices` 里 -/
+theorem State.target_mem_choices {ts : State} {who : Side} {e : Effect} {t : Option Target} {r : Option Ref}
+    (hr : ts.rangeFor t = true) (hrf : ts.refFor who e t = some r) : t ∈ ts.targetChoices ++ ts.multiChoices e := by
+  cases t with
+  | some y =>
+    cases y with
+    | cards xs => exact List.mem_append_right _ (State.refFor_cards_mem hrf)
+    | _ => exact List.mem_append_left _ (State.mem_targetChoices (by simpa [State.rangeFor] using hr))
+  | none => exact List.mem_append_left _ (State.mem_targetChoices (by simpa [State.rangeFor] using hr))
+
+theorem Card.altEffect_lt {c : Card} {k : Nat} {e : Effect} (h : c.altEffect k = some e) : k < c.alt.length := by
+  unfold Card.altEffect at h
+  cases hk : c.alt[k]? with
+  | none => split at h <;> simp [hk] at h
+  | some _ => exact (List.getElem?_eq_some_iff.1 hk).1
+
+/-- 发动的效果是第 1 个（`CardKind.effect?`，对象不变），或者是第 `k + 2` 个（对象是 `Target.inAlt k`） -/
+theorem Card.pick_cases {c : Card} {t t' : Option Target} {e : Effect} (h : c.pick t = some (e, t')) :
+    (c.kind.effect? = some e ∧ t' = t) ∨ ∃ k, c.altEffect k = some e ∧ t = Target.inAlt k t' := by
+  match t, h with
+  | some (.alt k), h =>
+    simp only [Card.pick, Option.map_eq_some_iff, Prod.mk.injEq] at h
+    obtain ⟨e', he', rfl, rfl⟩ := h
+    exact Or.inr ⟨k, he', rfl⟩
+  | some (.altAt k u), h =>
+    simp only [Card.pick, Option.map_eq_some_iff, Prod.mk.injEq] at h
+    obtain ⟨e', he', rfl, rfl⟩ := h
+    exact Or.inr ⟨k, he', rfl⟩
+  | none, h =>
+    simp only [Card.pick, Option.map_eq_some_iff, Prod.mk.injEq] at h
+    obtain ⟨e', he', rfl, rfl⟩ := h
+    exact Or.inl ⟨he', rfl⟩
+  | some (.monster ..), h | some (.grave ..), h | some (.spellTrap ..), h | some (.deck ..), h
+  | some (.hand ..), h | some (.gy ..), h | some (.fusion ..), h | some (.ritual ..), h | some (.refill ..), h
+  | some (.discard ..), h | some (.take ..), h | some (.cards ..), h | some (.many ..), h | some (.banished ..), h =>
+    simp only [Card.pick, Option.map_eq_some_iff, Prod.mk.injEq] at h
+    obtain ⟨e', he', rfl, rfl⟩ := h
+    exact Or.inl ⟨he', rfl⟩
+
+theorem State.mem_altChoices {ts : State} {c : Card} {k : Nat} {e : Effect} {t : Option Target}
+    (hk : c.altEffect k = some e) (hm : t ∈ ts.targetChoices ++ ts.multiChoices e) :
+    Target.inAlt k t ∈ ts.altChoices c := by
+  unfold State.altChoices
+  refine List.mem_flatMap.2 ⟨k, List.mem_range.2 (Card.altEffect_lt hk), List.mem_map.2 ⟨t, ?_, rfl⟩⟩
+  rw [hk]
+  exact hm
+
+theorem State.activateCard_target {s x : State} {fromHand : Bool} {i : Nat} {t : Option Target}
+    {d : List Nat} {c : Card} {srcId : Option Nat} (h : s.activateCard fromHand i t d c srcId = some x) :
+    t ∈ (s.targetState fromHand i c d).targetChoices ++
+      (c.kind.effect?.map (s.targetState fromHand i c d).multiChoices).getD [] ++
+      (s.targetState fromHand i c d).altChoices c := by
+  unfold State.activateCard at h
+  split at h
+  · contradiction
+  · rename_i e t' hp
+    split at h
+    · rename_i hok
+      simp only [State.canActivate, Bool.and_eq_true] at hok
+      have hr := hok.1.1.1.1.1.2
+      cases hrf : (s.targetState fromHand i c d).refFor s.priority e t' with
+      | none => simp [hrf] at h
+      | some r =>
+        have hm := State.target_mem_choices hr hrf
+        rcases Card.pick_cases hp with ⟨he, rfl⟩ | ⟨k, hk, rfl⟩
+        · rw [he]
+          exact List.mem_append_left _ hm
+        · exact List.mem_append_right _ (State.mem_altChoices hk hm)
+    · contradiction
+
+/-- 发动的时候能支付代价（发动的卡离开原来的位置之后） -/
+theorem State.activateCard_cost {s x : State} {fromHand : Bool} {i : Nat} {t : Option Target}
+    {d : List Nat} {c : Card} {srcId : Option Nat} (h : s.activateCard fromHand i t d c srcId = some x) :
+    c.kind.cost.ok ((s.player s.priority).leave fromHand i c) d = true := by
+  unfold State.activateCard at h
+  split at h
+  · contradiction
+  · split at h
+    · rename_i hok
+      simp only [State.canActivate, Bool.and_eq_true] at hok
+      exact hok.1.1.2
+    · contradiction
+
+theorem Player.leave_hand_le (p : Player) (fromHand : Bool) (i : Nat) (c : Card) :
+    (p.leave fromHand i c).hand.length ≤ p.hand.length := by
+  unfold Player.leave
+  cases fromHand
+  · exact Nat.le_refl _
+  · simp only [↓reduceIte]
+    split <;> exact List.length_eraseIdx_le _ _
+
+theorem Card.mem_discards {c : Card} {p : Player} {d : List Nat} {n m g : Nat}
+    (h : c.kind.cost.ok p d = true) (hn : p.hand.length ≤ n) (hm : p.monsters.length ≤ m)
+    (hg : p.grave.length ≤ g) : d ∈ c.discards n m g := by
+  unfold Card.discards
+  revert h
+  cases c.kind.cost with
+  | none => simp [Cost.ok]
+  | payLP k =>
+    simp only [Cost.ok, Bool.and_eq_true, List.isEmpty_iff]
+    rintro ⟨rfl, -⟩
+    simp
+  | halfLP => simp [Cost.ok]
+  | discard k f | banish k f =>
+    simp only [Cost.ok, Bool.and_eq_true, beq_iff_eq]
+    rintro ⟨⟨⟨hinc, rfl⟩, hall⟩, -⟩
+    refine (mem_combos_range hinc (List.all_eq_true.2 fun x hx => ?_)).1
+    have := List.all_eq_true.1 hall x hx
+    simp only [decide_eq_true_eq] at this ⊢
+    omega
+  | tribute k f a =>
+    simp only [Cost.ok, Bool.and_eq_true, beq_iff_eq]
+    rintro ⟨⟨⟨hinc, rfl⟩, hall⟩, -⟩
+    refine (mem_combos_range hinc (List.all_eq_true.2 fun x hx => ?_)).1
+    have := List.all_eq_true.1 hall x hx
+    simp only [decide_eq_true_eq] at this ⊢
+    omega
+  | banishTop k need | mill k =>
+    simp only [Cost.ok, Bool.and_eq_true, List.isEmpty_iff]
+    rintro ⟨rfl, -⟩
+    simp
+  | banishGY k f need =>
+    simp only [Cost.ok, Bool.and_eq_true, beq_iff_eq]
+    rintro ⟨⟨⟨⟨hinc, rfl⟩, hall⟩, -⟩, -⟩
+    refine (mem_combos_range hinc (List.all_eq_true.2 fun x hx => ?_)).1
+    have := List.all_eq_true.1 hall x hx
+    simp only [decide_eq_true_eq] at this ⊢
+    omega
+
+theorem Player.leave_monsters (p : Player) (fromHand : Bool) (i : Nat) (c : Card) :
+    (p.leave fromHand i c).monsters.length = p.monsters.length := by
+  unfold Player.leave
+  cases fromHand
+  · rfl
+  · simp only [↓reduceIte]
+    split <;> rfl
+
+theorem State.activateFrom_shape {s x : State} {fromHand : Bool} {i : Nat} {t : Option Target}
+    {d : List Nat} (h : s.activateFrom fromHand i t d = some x) :
+    if fromHand then i < (s.player s.priority).hand.length ∧
+        (d, t) ∈ (((s.player s.priority).hand[i]?.map fun c => s.activationsOf true i c).getD [])
+      else i < (s.player s.priority).spellTraps.length ∧
+        (d, t) ∈ (((s.player s.priority).spellTraps[i]?.map fun c => s.activationsOf false i c.card).getD []) := by
+  unfold State.activateFrom at h
+  split at h
+  · contradiction
+  · rename_i c srcId hsrc
+    have hd := Card.mem_discards (State.activateCard_cost h) (Player.leave_hand_le _ _ _ _)
+      (Nat.le_of_eq (Player.leave_monsters _ _ _ _)) (Nat.le_refl _)
+    have hdt : (d, t) ∈ s.activationsOf fromHand i c :=
+      List.mem_flatMap.2 ⟨d, hd, List.mem_map.2 ⟨t, State.activateCard_target h, rfl⟩⟩
+    unfold State.source at hsrc
+    cases fromHand with
+    | true =>
+      simp only [↓reduceIte] at hsrc ⊢
+      cases hc : (s.player s.priority).hand[i]? with
+      | none => simp [hc] at hsrc
+      | some c' =>
+        simp only [hc, Option.map_some, Option.some.injEq, Prod.mk.injEq] at hsrc
+        obtain ⟨rfl, -⟩ := hsrc
+        exact ⟨lt_length_of_getElem? hc, by simpa using hdt⟩
+    | false =>
+      simp only [Bool.false_eq_true, ↓reduceIte] at hsrc ⊢
+      cases hc : (s.player s.priority).spellTraps[i]? with
+      | none => simp [hc] at hsrc
+      | some c' =>
+        cases hf : c'.faceUp <;> simp [hc, Option.filter, hf] at hsrc
+        obtain ⟨rfl, -⟩ := hsrc
+        exact ⟨lt_length_of_getElem? hc, by simpa using hdt⟩
+
+theorem TrigEffect.refFor_untargeted {s : State} {who : Side} {e : TrigEffect} {t : Option Target}
+    {r : Option Ref} (he : e.targeted = false) (h : s.refFor who e.toEffect t = some r) : t = none := by
+  cases t with
+  | none => rfl
+  | some x => cases e <;> simp_all [TrigEffect.targeted, TrigEffect.toEffect, State.refFor]
+
+theorem IgnEffect.eval_targeted {e : IgnEffect} (he : e.targeted = false) (a : Nat) :
+    (e.eval a).targeted = false := by
+  cases e <;> simp_all [IgnEffect.targeted, IgnEffect.eval, TrigEffect.targeted]
+
+theorem Monster.mem_detachChoices {m : Monster} {n : Nat} {ds : List Nat} (h : m.detachOk n ds = true) :
+    ds ∈ combos n (List.range m.xyzMats.length) := by
+  simp only [Monster.detachOk, Bool.and_eq_true, beq_iff_eq] at h
+  have := (mem_combos_range h.1.1 h.1.2).1
+  rwa [h.2] at this
+
+theorem State.mem_ignChoices {s : State} {i : Nat} {c : IgnCost} {ts : List Nat} {m : Monster}
+    (hm : s.me.monsters[i]? = some m) (h : s.ignTributesOk i c ts = true) :
+    ts ∈ c.choices i s.me.monsters.length m.xyzMats.length s.me.hand.length := by
+  cases c with
+  | none =>
+    simp only [State.ignTributesOk, List.isEmpty_iff] at h
+    simp [IgnCost.choices, h]
+  | self =>
+    simp only [State.ignTributesOk, beq_iff_eq] at h
+    simp [IgnCost.choices, h]
+  | tribute k f =>
+    simp only [State.ignTributesOk, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at h
+    simp only [IgnCost.choices, List.mem_filter, beq_iff_eq]
+    exact ⟨mem_tributeChoices h.1.1.1.1 h.1.1.1.2 (by omega), h.1.1.2⟩
+  | detach k =>
+    simp only [State.ignTributesOk, hm] at h
+    exact Monster.mem_detachChoices h
+  | discard k f =>
+    simp only [State.ignTributesOk, Cost.ok, Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨⟨⟨hinc, hlen⟩, hall⟩, -⟩ := h
+    have := (mem_combos_range hinc hall).1
+    simpa only [IgnCost.choices, hlen] using this
+
+theorem State.ignite_mem {s x : State} {i : Nat} {ts : List Nat} {t : Option Target}
+    (h : s.ignite i ts t = some x) : Action.ignite i ts t ∈ s.ignitions := by
+  unfold State.ignite at h
+  cases hm : s.me.monsters[i]? with
+  | none => simp [hm] at h
+  | some m =>
+    rw [hm] at h
+    simp only at h
+    cases hg : m.spec.ignition with
+    | none => simp [hg] at h
+    | some g =>
+      rw [hg] at h
+      simp only at h
+      split at h
+      · rename_i hok
+        simp only [Bool.and_eq_true] at hok
+        split at h
+        · rename_i hrange
+          split at h
+          · rename_i r hr
+            have hi := lt_length_of_getElem? hm
+            unfold State.ignitions
+            refine List.mem_flatMap.2 ⟨i, List.mem_range.2 hi, ?_⟩
+            rw [hm]
+            simp only [hg]
+            refine List.mem_flatMap.2 ⟨ts, State.mem_ignChoices hm hok.1.2, ?_⟩
+            cases hte : g.effect.targeted with
+            | true =>
+              simp only [↓reduceIte]
+              exact List.mem_map.2 ⟨t, State.mem_targetChoices hrange, rfl⟩
+            | false =>
+              simp only [Bool.false_eq_true, ↓reduceIte]
+              rw [TrigEffect.refFor_untargeted (IgnEffect.eval_targeted hte _) hr]
+              exact List.mem_singleton_self _
+          · contradiction
+        · contradiction
+      · contradiction
+
+theorem Effect.refFor_untargeted {s : State} {who : Side} {e : Effect} {t : Option Target}
+    {r : Option Ref} (he : e.targeted = false) (h : s.refFor who e t = some r) : t = none := by
+  cases t with
+  | none => rfl
+  | some x => cases e <;> simp_all [Effect.targeted, State.refFor]
+
+theorem State.quickEffect_mem {s x : State} {i : Nat} {t : Option Target} {ds : List Nat}
+    (h : s.quickEffect i t ds = some x) : Action.quick i t ds ∈ s.quicks := by
+  unfold State.quickEffect at h
+  dsimp only at h
+  cases hm : (s.player s.priority).monsters[i]? with
+  | none => simp [hm] at h
+  | some m =>
+    rw [hm] at h
+    simp only at h
+    cases hq : m.spec.quick with
+    | none => simp [hq] at h
+    | some q =>
+      rw [hq] at h
+      simp only at h
+      split at h
+      · rename_i hok
+        simp only [Bool.and_eq_true] at hok
+        split at h
+        · rename_i hrange
+          split at h
+          · rename_i r hr
+            unfold State.quicks
+            refine List.mem_flatMap.2 ⟨i, List.mem_range.2 (lt_length_of_getElem? hm), ?_⟩
+            rw [hm]
+            simp only [hq]
+            refine List.mem_flatMap.2 ⟨ds, Monster.mem_detachChoices hok.2, ?_⟩
+            cases hte : q.effect.targeted with
+            | true =>
+              simp only [↓reduceIte]
+              exact List.mem_map.2 ⟨t, State.mem_targetChoices hrange, rfl⟩
+            | false =>
+              simp only [Bool.false_eq_true, ↓reduceIte]
+              rw [Effect.refFor_untargeted hte hr]
+              exact List.mem_singleton_self _
+          · contradiction
+        · contradiction
+      · contradiction
+
+theorem State.mem_procChoices {s : State} {n : Nat} {c : ProcCost} {cs : List Nat}
+    (h : s.procCostOk n c cs = true) : cs ∈ c.choices n s.me.monsters.length s.me.grave.length := by
+  unfold State.procCostOk at h
+  unfold ProcCost.choices
+  split at h
+  · simp
+  · rename_i j
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+    exact List.mem_map.2 ⟨j, List.mem_range.2 h.1, rfl⟩
+  · rename_i f j
+    cases hm : s.me.monsters[j]? with
+    | none => simp [hm] at h
+    | some m => exact List.mem_map.2 ⟨j, List.mem_range.2 (lt_length_of_getElem? hm), rfl⟩
+  · simp only [Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨⟨⟨⟨hinc, hlen⟩, hall⟩, -⟩, -⟩ := h
+    simp only
+    rw [← hlen]
+    exact (mem_combos_range hinc hall).1
+  · contradiction
+
+theorem State.procSummon_mem {s x : State} {i : Nat} {d : Bool} {cs : List Nat}
+    (h : s.procSummon i d cs = some x) : Action.proc i d cs ∈ s.procs := by
+  unfold State.procSummon at h
+  unfold State.procs
+  cases hc : s.me.hand[i]? with
+  | none => simp [hc] at h
+  | some c =>
+    rw [hc] at h
+    simp only at h
+    split at h
+    · rename_i spec hk
+      split at h
+      · rename_i p hp
+        split at h
+        · rename_i hok
+          simp only [Bool.and_eq_true] at hok
+          refine List.mem_flatMap.2 ⟨i, List.mem_range.2 (lt_length_of_getElem? hc), ?_⟩
+          simp only [hc, hk, hp]
+          exact List.mem_flatMap.2 ⟨cs, State.mem_procChoices hok.1.1.2, by cases d <;> simp⟩
+        · contradiction
+      · contradiction
+    · contradiction
+
+theorem Cost.mem_graveChoices {c : Cost} {p : Player} {d : List Nat} {n : Nat} (hg : c.graveOk = true)
+    (h : c.ok p d = true) (hn : p.hand.length ≤ n) : d ∈ c.graveChoices n := by
+  unfold Cost.graveChoices
+  cases c with
+  | discard k f | banish k f =>
+    simp only [Cost.ok, Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨⟨⟨hinc, rfl⟩, hall⟩, -⟩ := h
+    refine (mem_combos_range hinc (List.all_eq_true.2 fun x hx => ?_)).1
+    have := List.all_eq_true.1 hall x hx
+    simp only [decide_eq_true_eq] at this ⊢
+    omega
+  | tribute k f a => simp [Cost.graveOk] at hg
+  | banishGY k f need => simp [Cost.graveOk] at hg
+  | none => simp_all [Cost.ok]
+  | payLP k =>
+    simp only [Cost.ok, Bool.and_eq_true, List.isEmpty_iff] at h
+    simp [h.1]
+  | halfLP => simp_all [Cost.ok]
+  | banishTop k need | mill k =>
+    simp only [Cost.ok, Bool.and_eq_true, List.isEmpty_iff] at h
+    simp [h.1]
+
+/-- 墓地的效果的发动都在 `State.graveActs` 里 -/
+theorem State.activateGrave_mem {s x : State} {i : Nat} {t : Option Target} {d : List Nat}
+    (h : s.activateGrave i t d = some x) : Action.activateGrave i t d ∈ s.graveActs := by
+  unfold State.activateGrave at h
+  cases hc : (s.player s.priority).grave[i]? with
+  | none => simp [hc] at h
+  | some c =>
+    simp only [hc] at h
+    cases hg : c.graveAbility with
+    | none => simp [hg] at h
+    | some g =>
+      simp only [hg] at h
+      split at h
+      · rename_i hok
+        simp only [State.graveOk, Bool.and_eq_true] at hok
+        cases hr : (s.gravePaid i c g d).refFor s.priority g.effect t with
+        | none => simp [hr] at h
+        | some r =>
+          simp only [hr] at h
+          split at h
+          · rename_i hrange
+            unfold State.graveActs
+            refine List.mem_flatMap.2 ⟨i, List.mem_range.2 (lt_length_of_getElem? hc), ?_⟩
+            simp only [hc, hg]
+            refine List.mem_flatMap.2 ⟨d, Cost.mem_graveChoices (p := (s.player s.priority).fromGrave i c)
+              hok.1.2 hok.2 (Nat.le_refl _), List.mem_map.2 ⟨t, State.target_mem_choices hrange hr, rfl⟩⟩
+          · contradiction
+      · contradiction
+
+theorem State.turnAction_mem {s x : State} {a : Action} (h : s.turnAction a = some x) :
+    a ∈ s.turnCandidates := by
+  unfold State.turnCandidates
+  by_cases hpr : ∃ i d cs, a = .proc i d cs
+  · obtain ⟨i, d, cs, rfl⟩ := hpr
+    exact List.mem_append_right _ (State.procSummon_mem h)
+  refine List.mem_append_left _ ?_
+  by_cases hsc : ∃ i, a = .scale i
+  · obtain ⟨i, rfl⟩ := hsc
+    refine List.mem_append_right _ (List.mem_map.2 ⟨i, List.mem_range.2 ?_, rfl⟩)
+    simp only [State.turnAction, State.activateScale] at h
+    cases hc : s.me.hand[i]? with
+    | none => simp [hc] at h
+    | some c => exact lt_length_of_getElem? hc
+  refine List.mem_append_left _ ?_
+  by_cases hpe : ∃ hs up, a = .pendulum hs up
+  · obtain ⟨hs, up, rfl⟩ := hpe
+    obtain ⟨hr, hp, hinc, hall, hup⟩ := State.pendulum_shape h
+    refine List.mem_append_right _ ?_
+    unfold State.pendulums
+    simp only [hr, hp, Bool.not_false, Bool.and_self, ↓reduceIte]
+    refine List.mem_flatMap.2 ⟨_, mem_subsets hinc hall, List.mem_flatMap.2 ⟨hs, mem_posChoices hs, ?_⟩⟩
+    refine List.mem_map.2 ⟨up, ?_, rfl⟩
+    rcases hup with rfl | ⟨j, d, z, rfl, hj, hz⟩
+    · exact List.mem_cons_self
+    · exact List.mem_cons_of_mem _ (List.mem_flatMap.2 ⟨j, List.mem_range.2 hj,
+        List.mem_flatMap.2 ⟨z, hz, by cases d <;> simp⟩⟩)
+  refine List.mem_append_left _ ?_
+  by_cases hex : ∃ i ts d z, a = .extraSummon i ts d z
+  · obtain ⟨i, ts, d, z, rfl⟩ := hex
+    obtain ⟨hi, hinc, hall, hz⟩ := State.extraSummon_shape h
+    refine List.mem_append_right _ ?_
+    unfold State.extraSummons
+    exact List.mem_flatMap.2 ⟨i, List.mem_range.2 hi, List.mem_flatMap.2 ⟨ts, mem_subsets hinc hall,
+      List.mem_flatMap.2 ⟨z, hz, by cases d <;> simp⟩⟩⟩
+  refine List.mem_append_left _ ?_
+  by_cases hig : ∃ i ts t, a = .ignite i ts t
+  · obtain ⟨i, ts, t, rfl⟩ := hig
+    exact List.mem_append_right _ (State.ignite_mem h)
+  refine List.mem_append_left _ ?_
   simp only [List.mem_append, List.mem_flatMap, List.mem_range, List.mem_map, List.mem_cons,
     List.not_mem_nil, or_false]
   cases a with
   | summon i ts =>
-    obtain ⟨hi, hts⟩ := State.normalSummon_shape hc
-    left; left; right
-    exact ⟨i, hi, Or.inr ⟨ts, hts, Or.inl rfl⟩⟩
+    obtain ⟨hi, hts⟩ := State.normalSummon_shape h
+    exact Or.inl (Or.inl (Or.inr ⟨i, hi, ts, hts, Or.inl rfl⟩))
   | set i ts =>
-    obtain ⟨hi, hts⟩ := State.normalSummon_shape hc
-    left; left; right
-    exact ⟨i, hi, Or.inr ⟨ts, hts, Or.inr rfl⟩⟩
-  | activate i t =>
-    obtain ⟨hi, ht⟩ := State.activate_shape hc
-    left; left; right
-    refine ⟨i, hi, Or.inl ⟨t, ?_, rfl⟩⟩
-    simpa using ht
-  | changePosition i =>
-    left; right
-    exact ⟨i, State.changePosition_shape hc, rfl⟩
-  | toBattle => right; left; rfl
-  | toMain2 => right; right; rfl
+    obtain ⟨hi, hts⟩ := State.normalSummon_shape h
+    exact Or.inl (Or.inl (Or.inr ⟨i, hi, ts, hts, Or.inr rfl⟩))
+  | changePosition i => exact Or.inl (Or.inr ⟨i, State.changePosition_shape h, rfl⟩)
+  | toBattle => exact Or.inr (Or.inl rfl)
+  | toMain2 => exact Or.inr (Or.inr rfl)
   | attack i t =>
-    obtain ⟨hi, ht⟩ := State.attack_shape hc
-    left; left; left
-    refine ⟨i, hi, t, ?_, rfl⟩
-    simpa using ht
+    obtain ⟨hi, ht⟩ := State.attack_shape h
+    exact Or.inl (Or.inl (Or.inl ⟨i, hi, t, by simpa using ht, rfl⟩))
+  | activate i t d => simp [State.turnAction] at h
+  | activateSet i t d => simp [State.turnAction] at h
+  | pass => simp [State.turnAction] at h
+  | trigger k t => simp [State.turnAction] at h
+  | choose t => simp [State.turnAction] at h
+  | quick i t ds => simp [State.turnAction] at h
+  | activateGrave i t d => simp [State.turnAction] at h
+  | ignite i ts t => exact absurd ⟨i, ts, t, rfl⟩ hig
+  | extraSummon i ts d z => exact absurd ⟨i, ts, d, z, rfl⟩ hex
+  | pendulum hs up => exact absurd ⟨hs, up, rfl⟩ hpe
+  | scale i => exact absurd ⟨i, rfl⟩ hsc
+  | proc i d cs => exact absurd ⟨i, d, cs, rfl⟩ hpr
 
-/-! ## 搜索 -/
+theorem State.stepCore_nil {s : State} (hr : s.resolving = none) (h : s.pending = []) (a : Action) :
+    s.stepCore a = s.stepPrio a := by
+  simp [State.stepCore, hr, h]
 
-/-- 依次尝试列表中的每个动作，对执行后的局面调用 `search`，返回第一个成功的结果 -/
-def tryEach (s : State) (search : State → Option (List Action)) :
-    List Action → Option (List Action)
-  | [] => none
-  | a :: rest =>
-    match s.step a with
-    | none => tryEach s search rest
-    | some s' =>
-      (match search s' with
-       | some sol => some (a :: sol)
-       | none => tryEach s search rest)
+/-- 必发的诱发即时效果只是让一些动作不合法：合法的动作照样是 `stepMain` 里的动作 -/
+theorem State.stepPrio_main {s x : State} {a : Action} (h : s.stepPrio a = some x) : s.stepMain a = some x := by
+  unfold State.stepPrio at h
+  split at h
+  · contradiction
+  · exact h
 
-/-- 寻找长度不超过 `n` 的斩杀序列 -/
-def findLethal : Nat → State → Option (List Action)
-  | 0, s => if s.wins then some [] else none
-  | n + 1, s => if s.wins then some [] else tryEach s (findLethal n) s.candidates
+theorem State.stepCore_main {s x : State} {a : Action} (hr : s.resolving = none) (hp : s.pending = [])
+    (h : s.stepCore a = some x) : s.stepMain a = some x := by
+  rw [State.stepCore_nil hr hp] at h
+  exact State.stepPrio_main h
+
+/-- 必须发动必发的诱发即时效果的时候，有一种发动它的方法是合法的 -/
+theorem State.mustQuick_spec {s : State} (h : s.mustQuick = true) :
+    ∃ i t ds x, s.forcedAt i = true ∧ s.quickEffect i t ds = some x := by
+  unfold State.mustQuick at h
+  obtain ⟨i, -, hi⟩ := List.any_eq_true.mp h
+  simp only [Bool.and_eq_true] at hi
+  obtain ⟨hf, hi⟩ := hi
+  split at hi
+  · split at hi
+    · obtain ⟨ds, -, hds⟩ := List.any_eq_true.mp hi
+      obtain ⟨t, -, ht⟩ := List.any_eq_true.mp hds
+      cases hq : s.quickEffect i t ds with
+      | none => simp [hq] at ht
+      | some x => exact ⟨i, t, ds, x, hf, hq⟩
+    · contradiction
+  · contradiction
+
+theorem State.stepCore_cons {s : State} {p : Pend} {ps : List Pend} (hr : s.resolving = none)
+    (h : s.pending = p :: ps) (a : Action) : s.stepCore a = s.pendStep p ps a := by
+  simp [State.stepCore, hr, h]
+
+/-- 任何一方能合法执行的任何动作都在候选列表里（枚举没有遗漏） -/
+theorem State.mem_candidates {s s' : State} {a : Action} (h : s.step a = some s') :
+    a ∈ s.candidates := by
+  have hc := State.step_core h
+  unfold State.candidates
+  cases hr : s.resolving with
+  | some neg =>
+    simp only [State.stepCore, hr] at hc
+    cases a with
+    | choose t => exact State.chooseStep_mem (by simp [hr]) hc
+    | _ => contradiction
+  | none =>
+  simp only
+  cases hp : s.pending with
+  | cons p ps =>
+    rw [State.stepCore_cons hr hp] at hc
+    exact State.pendStep_mem hc
+  | nil =>
+  replace hc := State.stepCore_main hr hp hc
+  cases a with
+  | pass => exact List.mem_cons_self
+  | activate i t d =>
+    have hi := State.activateFrom_shape (show s.activateFrom true i t d = some s' from hc)
+    simp only [↓reduceIte] at hi
+    exact List.mem_cons_of_mem _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+      (List.mem_append_left _
+        (List.mem_flatMap.2 ⟨i, List.mem_range.2 hi.1, List.mem_map.2 ⟨(d, t), hi.2, rfl⟩⟩)))))
+  | activateSet i t d =>
+    have hi := State.activateFrom_shape (show s.activateFrom false i t d = some s' from hc)
+    simp only [Bool.false_eq_true, ↓reduceIte] at hi
+    exact List.mem_cons_of_mem _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+      (List.mem_append_right _
+        (List.mem_flatMap.2 ⟨i, List.mem_range.2 hi.1, List.mem_map.2 ⟨(d, t), hi.2, rfl⟩⟩)))))
+  | quick i t ds =>
+    exact List.mem_cons_of_mem _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _
+      (State.quickEffect_mem (show s.quickEffect i t ds = some s' from hc)))))
+  | activateGrave i t d =>
+    exact List.mem_cons_of_mem _ (List.mem_append_left _ (List.mem_append_right _
+      (State.activateGrave_mem (show s.activateGrave i t d = some s' from hc))))
+  | trigger k t => simp [State.stepMain] at hc
+  | choose t => simp [State.stepMain] at hc
+  | _ =>
+    simp only [State.stepMain] at hc
+    split at hc
+    · rename_i hopen
+      refine List.mem_cons_of_mem _ (List.mem_append_right _ ?_)
+      simp only [hopen, ↓reduceIte]
+      exact State.turnAction_mem hc
+    · contradiction
+
+/-! ## 博弈 -/
+
+/-- **回合玩家能赢**（无论对手怎么应对）：
+
+* 对手的基本分已经是 0（自己的不是）；
+* 或者轮到回合玩家行动（`State.actor`：有优先权，或者要处理自己诱发的效果），并且有一个动作，之后能赢；
+* 或者轮到对手行动（在响应窗口里），决斗还没结束，并且对手的每一个合法动作之后都能赢。 -/
+inductive State.Wins : State → Prop
+  | win {s : State} : s.wins = true → State.Wins s
+  | mine {s s' : State} {a : Action} :
+      s.actor = .mine → s.step a = some s' → State.Wins s' → State.Wins s
+  | opp {s : State} :
+      s.actor = .opp → s.window.isSome = true → s.gameOver = false →
+      (∀ a s', s.step a = some s' → State.Wins s') → State.Wins s
+
+/-- 执行动作 `a`，然后用 `f` 判断；`a` 不合法时返回 `dflt` -/
+def State.after (s : State) (dflt : Bool) (f : State → Bool) (a : Action) : Bool :=
+  match s.step a with
+  | none => dflt
+  | some s' => f s'
+
+/-- 深度不超过 `n` 的博弈树搜索：回合玩家的结点取「存在」，对手的结点取「任意」 -/
+def State.solve : Nat → State → Bool
+  | 0, s => s.wins
+  | n + 1, s =>
+    s.wins || (!s.gameOver &&
+      match s.actor with
+      | .mine => s.candidates.any (s.after false (State.solve n))
+      | .opp => s.window.isSome && s.candidates.all (s.after true (State.solve n)))
 
 /-! ## 可靠性 -/
 
-theorem tryEach_sound (s : State) (search : State → Option (List Action))
-    (hs : ∀ s' sol, search s' = some sol → s'.isLethal sol = true) :
-    ∀ (l sol : List Action), tryEach s search l = some sol → s.isLethal sol = true := by
-  intro l
-  induction l with
-  | nil => intro sol h; simp [tryEach] at h
-  | cons a rest ih =>
-    intro sol h
-    cases hstep : s.step a with
-    | none =>
-      simp only [tryEach, hstep] at h
-      exact ih sol h
-    | some s' =>
-      cases hsearch : search s' with
-      | none =>
-        simp only [tryEach, hstep, hsearch] at h
-        exact ih sol h
-      | some sol' =>
-        simp only [tryEach, hstep, hsearch, Option.some.injEq] at h
-        subst h
-        rw [State.isLethal_cons hstep]
-        exact hs s' sol' hsearch
+/-- **可靠性**：搜索说能赢，就真的能赢 -/
+theorem State.solve_sound : ∀ (n : Nat) (s : State), s.solve n = true → s.Wins := by
+  intro n
+  induction n with
+  | zero => intro s h; exact .win h
+  | succ n ih =>
+    intro s h
+    simp only [State.solve, Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true'] at h
+    rcases h with hw | ⟨hgo, h⟩
+    · exact .win hw
+    · cases hp : s.actor with
+      | mine =>
+        rw [hp] at h
+        simp only [List.any_eq_true] at h
+        obtain ⟨a, _, ha⟩ := h
+        unfold State.after at ha
+        split at ha
+        · contradiction
+        · rename_i s' hs
+          exact .mine hp hs (ih s' ha)
+      | opp =>
+        rw [hp] at h
+        simp only [Bool.and_eq_true, List.all_eq_true] at h
+        refine .opp hp h.1 hgo ?_
+        intro a s' hs
+        have ha := h.2 a (State.mem_candidates hs)
+        simp only [State.after, hs] at ha
+        exact ih s' ha
 
-/-- **可靠性**：`findLethal` 找到的序列一定是斩杀 -/
-theorem findLethal_sound : ∀ (n : Nat) (s : State) (sol : List Action),
-    findLethal n s = some sol → s.isLethal sol = true := by
+/-! ## 单调性 -/
+
+theorem State.solve_succ : ∀ (n : Nat) (s : State), s.solve n = true → s.solve (n + 1) = true := by
   intro n
   induction n with
   | zero =>
-    intro s sol h
-    simp only [findLethal] at h
-    split at h
-    · next hw =>
-      simp only [Option.some.injEq] at h
-      subst h
-      rw [State.isLethal_nil]
-      exact hw
-    · contradiction
+    intro s h
+    simp only [State.solve] at h ⊢
+    simp [h]
   | succ n ih =>
-    intro s sol h
-    simp only [findLethal] at h
-    split at h
-    · next hw =>
-      simp only [Option.some.injEq] at h
-      subst h
-      rw [State.isLethal_nil]
-      exact hw
-    · exact tryEach_sound s (findLethal n) (fun s' sol' h' => ih s' sol' h') _ sol h
+    intro s h
+    simp only [State.solve, Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true'] at h ⊢
+    rcases h with hw | ⟨hgo, h⟩
+    · exact Or.inl hw
+    · refine Or.inr ⟨hgo, ?_⟩
+      cases hp : s.actor with
+      | mine =>
+        rw [hp] at h
+        simp only [List.any_eq_true] at h ⊢
+        obtain ⟨a, hmem, ha⟩ := h
+        refine ⟨a, hmem, ?_⟩
+        unfold State.after at ha ⊢
+        split at ha
+        · contradiction
+        · rename_i s' hs
+          simp only
+          exact ih s' ha
+      | opp =>
+        rw [hp] at h
+        simp only [Bool.and_eq_true, List.all_eq_true] at h ⊢
+        refine ⟨h.1, fun a hmem => ?_⟩
+        have ha := h.2 a hmem
+        unfold State.after at ha ⊢
+        split at ha
+        · rename_i hs
+          simp only
+        · rename_i s' hs
+          simp only
+          exact ih s' ha
 
-/-! ## 完备性 -/
-
-theorem tryEach_complete (s : State) (search : State → Option (List Action))
-    {a : Action} {s' : State} (hstep : s.step a = some s') (hsearch : search s' ≠ none) :
-    ∀ l : List Action, a ∈ l → tryEach s search l ≠ none := by
-  intro l
-  induction l with
-  | nil => intro h; simp at h
-  | cons b rest ih =>
-    intro hmem
-    rcases List.mem_cons.mp hmem with rfl | hmem'
-    · cases hs : search s' with
-      | none => exact absurd hs hsearch
-      | some sol => simp [tryEach, hstep, hs]
-    · cases hb : s.step b with
-      | none =>
-        simp only [tryEach, hb]
-        exact ih hmem'
-      | some t =>
-        cases ht : search t with
-        | none =>
-          simp only [tryEach, hb, ht]
-          exact ih hmem'
-        | some sol => simp [tryEach, hb, ht]
-
-/-- **完备性**：只要存在长度不超过 `n` 的斩杀，`findLethal n` 就一定能找到一个 -/
-theorem findLethal_complete : ∀ (n : Nat) (s : State) (as : List Action),
-    as.length ≤ n → s.isLethal as = true → findLethal n s ≠ none := by
-  intro n
-  induction n with
+/-- **单调性**：深度加大，「能赢」的结论不变 -/
+theorem State.solve_mono {n m : Nat} {s : State} (hnm : n ≤ m) (h : s.solve n = true) :
+    s.solve m = true := by
+  induction m with
   | zero =>
-    intro s as hlen hl
-    have has : as = [] := List.eq_nil_of_length_eq_zero (by omega)
-    subst has
-    rw [State.isLethal_nil] at hl
-    simp [findLethal, hl]
-  | succ n ih =>
-    intro s as hlen hl
-    by_cases hw : s.wins = true
-    · simp [findLethal, hw]
-    · simp only [findLethal, hw, Bool.false_eq_true, ↓reduceIte]
-      cases as with
-      | nil =>
-        rw [State.isLethal_nil] at hl
-        exact absurd hl hw
-      | cons a as' =>
-        cases hstep : s.step a with
-        | none =>
-          rw [State.isLethal_cons_none hstep] at hl
-          contradiction
-        | some s' =>
-          rw [State.isLethal_cons hstep] at hl
-          have hlen' : as'.length ≤ n := by
-            simp only [List.length_cons] at hlen
-            omega
-          exact tryEach_complete s (findLethal n) hstep (ih s' as' hlen' hl) _
-            (State.mem_candidates hstep)
-
-/-! ## 「一定斩杀不了」的可计算检查 -/
-
-/-- 先执行前缀 `pre`，之后 `n` 步之内是否一定无法斩杀 -/
-def noLethalAfter (s : State) (pre : List Action) (n : Nat) : Bool :=
-  match s.run pre with
-  | none => true
-  | some s' => (findLethal n s').isNone
-
-/-- `noLethalAfter` 算出 `true`，就证明了：先打 `pre`，之后无论怎么打（不超过 `n` 步）都无法斩杀 -/
-theorem noLethalAfter_spec {s : State} {pre : List Action} {n : Nat}
-    (h : noLethalAfter s pre n = true) :
-    ∀ as : List Action, as.length ≤ n → s.isLethal (pre ++ as) = false := by
-  intro as hlen
-  unfold noLethalAfter at h
-  cases hr : s.run pre with
-  | none => simp [State.isLethal, State.run_append, hr]
-  | some s' =>
-    have hnone : findLethal n s' = none := by simpa [hr] using h
-    have heq : s.isLethal (pre ++ as) = s'.isLethal as := by
-      simp [State.isLethal, State.run_append, hr]
-    rw [heq]
-    cases hl : s'.isLethal as
-    · rfl
-    · exact absurd hnone (findLethal_complete n s' as hlen hl)
+    have : n = 0 := by omega
+    subst this
+    exact h
+  | succ m ih =>
+    by_cases hn : n = m + 1
+    · subst hn
+      exact h
+    · exact State.solve_succ m s (ih (by omega))
 
 end YuGiOh
