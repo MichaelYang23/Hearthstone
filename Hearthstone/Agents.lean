@@ -33,6 +33,14 @@ def xdAgent (ag : Agent) : Agent :=
 补全时只抽和记录对得上的，可能的世界按记录筛过。可以加在别的前缀前面（比如 `xh-xp-q-look`） -/
 def xhAgent (ag : Agent) : Agent := { ag with cfg := { ag.cfg with hist := true } }
 
+/-- 名字前加 `xhd-`（第 16 条）：和 `xh-` 一样记着对手的奥秘可能是哪几组，但只在补全时用（`SearchCfg.histDet`）；
+找斩杀、算斩杀概率时和不加一样，用所有可能的世界 -/
+def xhdAgent (ag : Agent) : Agent := { ag with cfg := { ag.cfg with hist := true, histDet := true, histLethal := false } }
+
+/-- 名字前加 `xhl-`（第 16 条）：和 `xh-` 一样记着对手的奥秘可能是哪几组，但只在找斩杀、算斩杀概率时用
+（`SearchCfg.histLethal`）；补全时和不加一样，从所有可能的奥秘里抽 -/
+def xhlAgent (ag : Agent) : Agent := { ag with cfg := { ag.cfg with hist := true, histDet := false, histLethal := true } }
+
 /-- 两种时刻的系数都改一下 -/
 def ValueModel.mapCoef (f : Array Int → Array Int) (m : ValueModel) : ValueModel :=
   { atEnd := f m.atEnd, atStart := f m.atStart }
@@ -119,7 +127,8 @@ def modelsArg (args : List String) : IO (List (String × ModelSet) × List Strin
 `wdla` 是同样的搜索换成这个项目的局面评估（前面可以加 `pfull-` 等）；
 `xl-` 是同样的 AI，找斩杀时再用完整的判定（`xlAgent`）；`xr-` 再加上不管对手是哪个奥秘都能斩杀的打法（`xrAgent`）；`xs-` 只在有这样的打法时才走找斩杀的捷径（`xsAgent`）；
 `xp-` 再把赌一把的打法按成功的概率打分（`xpAgent`）；`xd-` 是 `xs-` 再加上防守（`xdAgent`）；
-`xh-` 让对手的奥秘可能是哪几组跟着对局的经过更新（`xhAgent`） -/
+`xh-` 让对手的奥秘可能是哪几组跟着对局的经过更新（`xhAgent`）；`xhd-` 只在补全时用这个记录（`xhdAgent`），
+`xhl-` 只在找斩杀时用（`xhlAgent`） -/
 partial def agentOf (name : String) (sets : List (String × ModelSet) := []) : Option Agent :=
   match sets.find? (fun (k, _) => name.startsWith (k ++ "-")) with
   | some (k, ms) =>
@@ -132,6 +141,8 @@ partial def agentOf (name : String) (sets : List (String × ModelSet) := []) : O
   else if name.startsWith "xp-" then (agentOf (name.drop 3).toString sets).map xpAgent
   else if name.startsWith "xd-" then (agentOf (name.drop 3).toString sets).map xdAgent
   else if name.startsWith "xh-" then (agentOf (name.drop 3).toString sets).map xhAgent
+  else if name.startsWith "xhd-" then (agentOf (name.drop 4).toString sets).map xhdAgent
+  else if name.startsWith "xhl-" then (agentOf (name.drop 4).toString sets).map xhlAgent
   else if name.startsWith "v" && (name.splitOn "-").length > 1 &&
       (tweakModel ((name.splitOn "-")[0]!.drop 1).toString).isSome then
     let f := (tweakModel ((name.splitOn "-")[0]!.drop 1).toString).get!
