@@ -285,7 +285,7 @@ def State.trapLock (s : State) (who : Side) : Bool :=
     m.faceUp && m.spec.foeNoTrapsInBattle && !s.summoningIds.contains m.id)
 
 /-- 魔法与陷阱区的卡 `c` 是效果被无效的陷阱卡（`State.trapsOff`）：持续效果不适用，连着的怪兽离场时它不破坏，
-它离场时连着的怪兽也不破坏（`State.release`、`State.removeSpellTraps`） -/
+它离场时连着的怪兽也不破坏（`State.release`、`State.removeSpellTraps`；苏生之魂这样 `Bond.always` 的卡照样破坏） -/
 def State.auraOff (s : State) (c : SetCard) : Bool := c.card.kind.isTrap && s.trapsOff (some c.id)
 
 /-! ## 离场 -/
@@ -355,11 +355,17 @@ def SetCard.attachedTo (ids : List Nat) (c : SetCard) : Bool :=
   | some id => ids.contains id
   | none => false
 
-/-- 和连着的怪兽同生共死的卡（活死人的呼声、过早的埋葬）：这张卡离场时，那只怪兽被破坏 -/
+/-- 和连着的怪兽同生共死的卡（活死人的呼声、过早的埋葬）：这张卡离场时，那只怪兽被破坏（怎么连着见 `Card.bond`） -/
 def SetCard.binds (c : SetCard) : Bool :=
   match c.card.kind.effect? with
   | some (.reborn ..) => true
   | _ => false
+
+/-- 这张卡离场（`destroyed` 为真时是被破坏）时，连着的怪兽也离场：和怪兽同生共死的卡（`SetCard.binds`），
+效果没有被无效（`off`；`Bond.always` 的卡不看：苏生之魂），只在被破坏时才这样的卡（`Bond.destroyed`：过早的埋葬）
+要是被破坏 -/
+def SetCard.takes (c : SetCard) (off destroyed : Bool) : Bool :=
+  c.binds && (c.card.bond.always || !off) && (destroyed || !c.card.bond.destroyed)
 
 /-- 双方魔法与陷阱区里满足 `pred` 的卡送去墓地（连着的怪兽离场了） -/
 def State.detach (s : State) (pred : SetCard → Bool) : State :=
@@ -367,8 +373,9 @@ def State.detach (s : State) (pred : SetCard → Bool) : State :=
 
 /-- 只在连着的怪兽被破坏时才离场的卡：活死人的呼声（不是装备魔法的 `SetCard.binds`）、六芒星之咒缚
 （`Card.staysOnLeave`）。它的怪兽被除外、回到手卡、被解放、作为素材离场的话，它不连着怪兽留在场上（`State.release`）；
-过早的埋葬是装备魔法、暗之咒缚写着「那只怪兽离场时」，照样送去墓地 -/
-def SetCard.staysOn (c : SetCard) : Bool := c.card.staysOnLeave || (c.binds && !c.card.kind.isEquip)
+过早的埋葬是装备魔法、暗之咒缚、正统的血统（`Bond.strict`）写着「那只怪兽离场时」，照样送去墓地 -/
+def SetCard.staysOn (c : SetCard) : Bool :=
+  c.card.staysOnLeave || (c.binds && !c.card.kind.isEquip && !c.card.bond.strict)
 
 /-- 连着编号在 `ids` 里的怪兽的卡 `c` 不再连着怪兽，留在场上：`stays` 为真时（怪兽不是被破坏而离场，
 `c` 是活死人的呼声、六芒星之咒缚），或者 `c` 是效果被无效的陷阱卡（`off`） -/
@@ -396,15 +403,21 @@ def State.removeMonsters (s : State) (side : Side) (pred : Monster → Bool) (ba
   let ids := ((s.player side).monsters.filter pred).map Monster.id
   ((s.release ids banish).dropMonsters side pred banish).detach (SetCard.attachedTo ids)
 
-/-- `side` 一方魔法与陷阱区里满足 `pred` 的卡全部离场；
-和怪兽同生共死的卡（活死人的呼声、过早的埋葬）离场时，那只怪兽被破坏（效果被无效的活死人的呼声不破坏，
-`State.auraOff`：ygopro 在离场之前记下它是不是无效） -/
+/-- 离场的卡 `gone`（`SetCard.takes` 的卡）连着的怪兽离场：被破坏，`Bond.banish` 的卡（再融合）连着的怪兽被除外 -/
+def State.dropBound (s : State) (gone : List SetCard) : State :=
+  let ids := fun (b : Bool) => (gone.filter fun c => c.card.bond.banish == b).filterMap SetCard.attached
+  let s := (s.removeMonsters .mine fun m => (ids false).contains m.id).removeMonsters .opp
+    fun m => (ids false).contains m.id
+  (s.removeMonsters .mine (fun m => (ids true).contains m.id) true).removeMonsters .opp
+    (fun m => (ids true).contains m.id) true
+
+/-- `side` 一方魔法与陷阱区里满足 `pred` 的卡全部被破坏（`banish` 为真时被除外）；
+和怪兽同生共死的卡（活死人的呼声、过早的埋葬）离场时，那只怪兽被破坏（`SetCard.takes`、`State.dropBound`：
+效果被无效的活死人的呼声不破坏，`State.auraOff`：ygopro 在离场之前记下它是不是无效；过早的埋葬被除外的话不破坏） -/
 def State.removeSpellTraps (s : State) (side : Side) (pred : SetCard → Bool) (banish : Bool := false) :
     State :=
-  let bound := ((s.player side).spellTraps.filter fun c => pred c && c.binds && !s.auraOff c).filterMap
-    SetCard.attached
-  let s := s.dropSpellTraps side pred banish
-  (s.removeMonsters .mine fun m => bound.contains m.id).removeMonsters .opp fun m => bound.contains m.id
+  let gone := (s.player side).spellTraps.filter fun c => pred c && c.takes (s.auraOff c) !banish
+  (s.dropSpellTraps side pred banish).dropBound gone
 
 /-! ## 回到手卡 -/
 
@@ -431,12 +444,11 @@ def State.bounceMonster (s : State) (side : Side) (m : Monster) : State :=
     side [m]).detach (SetCard.attachedTo [m.id])
 
 /-- `side` 一方魔法与陷阱区的卡 `c` 回到手卡（只拿走一张；灵摆区的灵摆怪兽卡也加入手卡）；
-和怪兽同生共死的卡（活死人的呼声、过早的埋葬）离场时，那只怪兽被破坏（效果被无效的活死人的呼声不破坏） -/
+和怪兽同生共死的卡（活死人的呼声）离场时，那只怪兽被破坏（`SetCard.takes`：效果被无效的活死人的呼声不破坏；
+过早的埋葬不是被破坏，不破坏） -/
 def State.bounceSpellTrap (s : State) (side : Side) (c : SetCard) : State :=
-  let t := s.modifyPlayer side fun p => { p with spellTraps := p.spellTraps.erase c }.takeBack [c.card]
-  match (if c.binds && !s.auraOff c then c.attached else none) with
-  | some id => (t.removeMonsters .mine (·.id == id)).removeMonsters .opp (·.id == id)
-  | none => t
+  (s.modifyPlayer side fun p => { p with spellTraps := p.spellTraps.erase c }.takeBack [c.card]).dropBound
+    (if c.takes (s.auraOff c) false then [c] else [])
 
 /-- 改变 `side` 一方编号为 `id` 的怪兽 -/
 def State.updateMonster (s : State) (side : Side) (id : Nat) (f : Monster → Monster) : State :=

@@ -1323,12 +1323,16 @@ theorem State.removeMonsters_core_lt (s : State) (side : Side) (pred : Monster �
 theorem State.destroyFaceUp_core (s : State) (id : Nat) : (s.destroyFaceUp id).core ≤ s.core :=
   Nat.le_trans (State.removeMonsters_core _ _ _ _) (State.removeMonsters_core _ _ _ _)
 
+theorem State.dropBound_core (s : State) (gone : List SetCard) : (s.dropBound gone).core ≤ s.core := by
+  unfold State.dropBound
+  dsimp only
+  exact Nat.le_trans (State.removeMonsters_core _ _ _ _) (Nat.le_trans (State.removeMonsters_core _ _ _ _)
+    (Nat.le_trans (State.removeMonsters_core _ _ _ _) (State.removeMonsters_core _ _ _ _)))
+
 theorem State.removeSpellTraps_core (s : State) (side : Side) (pred : SetCard → Bool) (b : Bool) :
     (s.removeSpellTraps side pred b).core ≤ s.core := by
   unfold State.removeSpellTraps
-  dsimp only
-  exact Nat.le_trans (State.removeMonsters_core _ _ _ _) (Nat.le_trans (State.removeMonsters_core _ _ _ _)
-    (State.dropSpellTraps_core _ _ _ _ _))
+  exact Nat.le_trans (State.dropBound_core _ _) (State.dropSpellTraps_core _ _ _ _ _)
 
 /-! ### 回到手卡 -/
 
@@ -1433,7 +1437,6 @@ theorem State.modifyPlayer_core_at (s : State) (side : Side) (f : Player → Pla
 theorem State.bounceSpellTrap_core (s : State) (side : Side) (c : SetCard) (hc : c ∈ (s.player side).spellTraps) :
     (s.bounceSpellTrap side c).core ≤ s.core + 30 * c.faceUp.toNat := by
   unfold State.bounceSpellTrap
-  dsimp only
   have ht : (s.modifyPlayer side fun p => { p with spellTraps := p.spellTraps.erase c }.takeBack [c.card]).core ≤
       s.core + 30 * c.faceUp.toNat := by
     apply State.modifyPlayer_core_add
@@ -1445,9 +1448,7 @@ theorem State.bounceSpellTrap_core (s : State) (side : Side) (c : SetCard) (hc :
     simp only [Player.weight, List.length_singleton] at h2 ⊢
     cases hf : c.faceUp <;> simp only [hf, Bool.not_false, Bool.not_true, Bool.toNat_true, Bool.toNat_false] at h1 ⊢ <;>
       omega
-  split
-  · exact Nat.le_trans (State.removeMonsters_core _ _ _ _) (Nat.le_trans (State.removeMonsters_core _ _ _ _) ht)
-  · exact ht
+  exact Nat.le_trans (State.dropBound_core _ _) ht
 
 /-- 让场上的卡回到手卡的效果的结算：预算最多增加 `Effect.growth` -/
 theorem State.bounce_core (s : State) (who : Side) (f : FieldFilter) (r : Option Ref) :

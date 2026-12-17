@@ -17,8 +17,8 @@ import YuGiOh.Basic
 * 效果是一个起动效果（`IgnAbility`）的效果怪兽：42 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……；「1 回合 1 次：可以把这张卡变成里侧守备表示」的还可以再有一个反转召唤成功时的诱发效果，两边都算）；
 * 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：8 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
 * 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：95 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
-* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：225 张（通常、速攻、永续、装备、场地、仪式魔法）；
-* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：122 张（通常、反击、永续陷阱）；
+* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：227 张（通常、速攻、永续、装备、场地、仪式魔法）；
+* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：125 张（通常、反击、永续陷阱）；
 * 上面的卡里，最后还有一个把墓地的这张卡除外发动的效果（`GraveFx`）的：7 张（银河旋风、马头鬼……）；
 * 上面的魔法陷阱卡里，最后还有一个这张卡离场时诱发的效果（`LeaveFx`）的：5 张（黑项链、风魔手里剑……）。
 
@@ -7900,6 +7900,14 @@ Equip only to a "Ninja" monster. It gains 700 ATK. When this card is sent from t
 def fuhmaShuriken : Card :=
   { name := "风魔手里剑", kind := .spell .equip (.attach { series := some "Ninja" }) (auras := [.stats {} 700 0 0 0]), leaveFx := some { effect := .damage 700 0 } }
 
+/-- 契约履行（Fulfillment of the Contract）· 装备魔法 · 密码 48206762
+
+支付800基本分。从自己墓地选择1只仪式怪兽在自己场上特殊召唤，并装备上这张卡。这张卡破坏时，装备怪兽从游戏中除外。
+
+Activate this card by paying 800 LP, then target 1 Ritual Monster in your GY; Special Summon it and equip it with this card. When this card is destroyed, banish the equipped monster. -/
+def fulfillmentOfTheContract : Card :=
+  { name := "契约履行", kind := .spell .equip (.reborn true { how := some .ritual }) (cost := .payLP 800), bond := { destroyed := true, banish := true } }
+
 /-- 重炼装融合（Fullmetalfoes Fusion）· 速攻魔法 · 密码 39564736
 
 ①：从自己的手卡·场上把「炼装」融合怪兽卡决定的融合素材怪兽送去墓地，把那1只融合怪兽从额外卡组融合召唤。
@@ -8464,7 +8472,7 @@ def powerOfKaishin : Card :=
 
 Activate this card by paying 800 LP, then target 1 monster in your GY; Special Summon it in Attack Position and equip it with this card. When this card is destroyed, destroy the equipped monster. -/
 def prematureBurial : Card :=
-  { name := "过早的埋葬", kind := .spell .equip (.reborn true) (cost := .payLP 800) }
+  { name := "过早的埋葬", kind := .spell .equip (.reborn true) (cost := .payLP 800), bond := { destroyed := true } }
 
 /-- 雷击（Raigeki）· 通常魔法 · 密码 12580477
 
@@ -8497,6 +8505,14 @@ def rainbowBridge : Card :=
 Equip only to a Dinosaur monster. It gains 300 ATK/DEF. -/
 def raiseBodyHeat : Card :=
   { name := "体温上升", kind := .spell .equip (.attach { races := [.dinosaur] }) (auras := [.stats {} 300 0 300 0]), series := ["Type Booster"] }
+
+/-- 再融合（Re-Fusion）· 装备魔法 · 密码 74694807
+
+①：支付800基本分，以自己墓地1只融合怪兽为对象才能把这张卡发动。那只怪兽特殊召唤，把这张卡装备。这张卡破坏时那只怪兽除外。
+
+Activate this card by paying 800 LP, then target 1 Fusion Monster in your GY; Special Summon it and equip it with this card. When this card is destroyed, banish the equipped monster. -/
+def reFusion : Card :=
+  { name := "再融合", kind := .spell .equip (.reborn true { how := some .fusion }) (cost := .payLP 800), series := ["Polymerization"], bond := { destroyed := true, banish := true } }
 
 /-- 死神的大镰-断魂（Reaper Scythe - Dreadscythe）· 装备魔法 · 密码 81954378
 
@@ -9150,6 +9166,14 @@ Tribute 1 Plant-Type monster. Special Summon 2 "Plant Tokens" (Plant-Type/EARTH/
 def bambooScrap : Card :=
   { name := "竹头木屑", kind := .trap .normal .free (.tokens { name := "植物衍生物", level := 1, atk := 800, dfn := 500, race := .plant, attr := .earth } 2 true) (cost := .tribute 1 { races := [.plant], faceDown := true }) }
 
+/-- 正统的血统（Birthright）· 永续陷阱 · 密码 35539880
+
+①：以自己墓地1只通常怪兽为对象才能把这张卡发动。那只怪兽攻击表示特殊召唤。这张卡从场上离开时那只怪兽破坏。那只怪兽从场上离开时这张卡破坏。
+
+Activate this card by targeting 1 Normal Monster in your GY; Special Summon that target in Attack Position. When this card leaves the field, destroy that monster. When that monster leaves the field, destroy this card. -/
+def birthright : Card :=
+  { name := "正统的血统", kind := .trap .continuous .free (.reborn true { normal := true }), bond := { always := true, strict := true } }
+
 /-- 升天之黑角笛（Black Horn of Heaven）· 反击陷阱 · 密码 50323155
 
 ①：对方只把怪兽1只特殊召唤之际才能发动。那次特殊召唤无效，那只怪兽破坏。
@@ -9405,6 +9429,14 @@ def gladiatorBeastWarChariot : Card :=
 Add 1 "Nordic" monster from your Deck to your hand. -/
 def gleipnirTheFettersOfFenrir : Card :=
   { name := "神之桎梏 格莱普尼尔", kind := .trap .normal .free (.search { series := some "Nordic" } false false) }
+
+/-- 天使升降术（Graceful Revival）· 永续陷阱 · 密码 98273947
+
+选择自己墓地存在的1只2星以下的怪兽，攻击表示特殊召唤。这张卡不在场上存在时，那只怪兽破坏。那只怪兽从场上离开时这张卡破坏。
+
+Activate this card by targeting 1 Level 2 or lower monster in your Graveyard; Special Summon that target in Attack Position. When this card leaves the field, destroy that monster. When that monster leaves the field, destroy this card. -/
+def gracefulRevival : Card :=
+  { name := "天使升降术", kind := .trap .continuous .free (.reborn true { maxLevel := 2 }), bond := { always := true, strict := true } }
 
 /-- 超重力网（Gravity Bind）· 永续陷阱 · 密码 85742772
 
@@ -9932,6 +9964,14 @@ def solemnStrike : Card :=
 When a monster(s) would be Summoned, OR when a Spell/Trap Card, or monster effect, is activated that includes an effect that Special Summons a monster(s): Pay 2000 LP; negate the Summon or activation, and if you do, destroy it. -/
 def solemnWarning : Card :=
   { name := "神之警告", kind := .trap .counter (.summoning { alt := .summons }) (.negateSummon {} .destroy) (cost := .payLP 2000), series := ["Solemn"] }
+
+/-- 苏生之魂（Soul Resurrection）· 永续陷阱 · 密码 92924317
+
+①：以自己墓地1只通常怪兽为对象才能把这张卡发动。那只怪兽守备表示特殊召唤。这张卡从场上离开时那只怪兽破坏。那只怪兽破坏时这张卡破坏。
+
+Activate this card by targeting 1 Normal Monster in your Graveyard; Special Summon it in Defense Position. When this card leaves the field, destroy that monster. When that monster is destroyed, destroy this card. -/
+def soulResurrection : Card :=
+  { name := "苏生之魂", kind := .trap .continuous .free (.reborn true { normal := true } true), bond := { always := true } }
 
 /-- 魔力终了宣告（Spell-Stopping Statute）· 反击陷阱 · 密码 10069180
 
@@ -11407,6 +11447,7 @@ def spells : List Card := [
   fortressWhalesOath,
   fossilDig,
   fuhmaShuriken,
+  fulfillmentOfTheContract,
   fullmetalfoesFusion,
   gagagaAcademyEmergencyNetwork,
   gagagabolt,
@@ -11479,6 +11520,7 @@ def spells : List Card := [
   raimei,
   rainbowBridge,
   raiseBodyHeat,
+  reFusion,
   reaperScytheDreadscythe,
   redMedicine,
   reinforcementOfTheArmy,
@@ -11561,6 +11603,7 @@ def traps : List Card := [
   backToTheFront,
   ballistaSquad,
   bambooScrap,
+  birthright,
   blackHornOfHeaven,
   blackThunder,
   blazingMirrorForce,
@@ -11593,6 +11636,7 @@ def traps : List Card := [
   giftOfTheMysticalElf,
   gladiatorBeastWarChariot,
   gleipnirTheFettersOfFenrir,
+  gracefulRevival,
   gravityBind,
   guardragonCataclysm,
   halfCounter,
@@ -11657,6 +11701,7 @@ def traps : List Card := [
   solemnJudgment,
   solemnStrike,
   solemnWarning,
+  soulResurrection,
   spellStoppingStatute,
   spellbindingCircle,
   spiritualFireArtKurenai,

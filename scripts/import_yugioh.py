@@ -2618,9 +2618,17 @@ EQUIP_TEMPLATES = [
      r"points and decreases its DEF by (\d+) points\.", lambda m: equip(m[1], int(m[2]), 0, 0, int(m[3]))),
     (r"If the equipped monster attacks a Defense Position monster, inflict piercing battle damage to "
      r"your opponent\.", lambda m: equip(None, pierce=True)),
+    # Premature Burial, Re-Fusion, Fulfillment of the Contract: the `EVENT_LEAVE_FIELD` operation checks
+    # `c:IsReason(REASON_DESTROY)` (`Bond.destroyed`: banished or returned to the hand, the monster stays); the last
+    # two banish it (`Bond.banish`). Their "Special Summon it" is POS_FACEUP (the model summons in Attack Position).
     (r"Activate this card by paying (\d+) LP, then target 1 monster in your GY; Special Summon it in "
      r"Attack Position and equip it with this card\. When this card is destroyed, destroy the equipped "
-     r"monster\.", lambda m: {"effect": ".reborn true", "cost": f".payLP {m[1]}", "auras": []}),
+     r"monster\.", lambda m: {"effect": ".reborn true", "cost": f".payLP {m[1]}", "auras": [],
+                              "bond": "{ destroyed := true }"}),
+    (r"Activate this card by paying (\d+) LP, then target 1 (Fusion|Ritual) Monster in your GY; Special Summon it "
+     r"and equip it with this card\. When this card is destroyed, banish the equipped monster\.",
+     lambda m: {"effect": f".reborn true {{ how := some {KIND_LEAN[m[2]]} }}", "cost": f".payLP {m[1]}",
+                "auras": [], "bond": "{ destroyed := true, banish := true }"}),
     # Cyber Shield: `EFFECT_EQUIP_LIMIT` is `c:IsCode(76812113,12206212)` (`MonsterFilter.names`).
     (r'Equip only to ("[^"]+"(?: or "[^"]+")?)\. It gains (\d+) ATK\.',
      lambda m: equip_auras(names_filter(m[1]), stats(int(m[2])))),
@@ -2730,6 +2738,17 @@ CONTINUOUS_TRAP_TEMPLATES = [
      r"Position\. When this card leaves the field, destroy that monster\. When that monster is "
      r"destroyed, destroy this card\.",
      lambda m: {"trigger": ".free", "effect": ".reborn true", "auras": []}),
+    # Soul Resurrection (Normal Monster, Defense Position), Birthright, Graceful Revival ("Level 2 or lower"). Unlike
+    # Call of the Haunted their scripts do not record at `EVENT_LEAVE_FIELD_P` whether the card was negated, so the
+    # monster is destroyed also when a negated card leaves the field (`Bond.always`); "When that monster leaves the
+    # field" has no `IsReason(REASON_DESTROY)` (`Bond.strict`).
+    (r"Activate this card by targeting 1 (Normal Monster|Level (\d+) or lower monster) in your (?:GY|Graveyard); "
+     r"Special Summon (?:it|that target) in (Attack|Defense) Position\. When this card leaves the field, destroy "
+     r"that monster\. When that monster (is destroyed|leaves the field), destroy this card\.",
+     lambda m: {"trigger": ".free",
+                "effect": ".reborn true " + ("{ normal := true }" if m[2] is None else f"{{ maxLevel := {m[2]} }}")
+                + (" true" if m[3] == "Defense" else ""), "auras": [],
+                "bond": "{ always := true" + (", strict := true }" if m[4] == "leaves the field" else " }")}),
 ]
 PERSISTENT_KINDS = ("Continuous Spell", "Equip Spell", "Field Spell", "Continuous Trap")
 SPELL_KIND = {"Normal": "normal", "Quick-Play": "quick", "Continuous": "continuous", "Equip": "equip",
@@ -4539,7 +4558,8 @@ def render_lean(header: dict, monsters: list, extras: list, spells: list, traps:
                 + (f', alt := [{", ".join(r["alt"])}]' if r.get("alt") else "")
                 + (", sendCost := true" if r.get("send") else "")
                 + (f', graveFx := some {lean_grave(r["grave"])}' if r.get("grave") else "")
-                + (f', leaveFx := some {lean_leave(r["leave"])}' if r.get("leave") else "") + " }",
+                + (f', leaveFx := some {lean_leave(r["leave"])}' if r.get("leave") else "")
+                + (f', bond := {r["bond"]}' if r.get("bond") else "") + " }",
                 "",
             ]
 

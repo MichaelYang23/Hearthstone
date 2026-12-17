@@ -153,7 +153,8 @@ import YuGiOh.TurnBound
   （`State.attachTo_reborn_trap`）。活死人的呼声特殊召唤的怪兽被除外（黑核）的话，活死人的呼声也留在场上
   （`State.removeMonsters_banish_staysOn`），被破坏的话才一起送去墓地；怪兽被解放、作为素材离场时也一样
   （`State.normalSummon_staysOn`、`State.payCost_staysOn`、`State.releaseToGrave_staysOn`）。六芒星之咒缚
-  （「选择的怪兽破坏时，这张卡破坏」，`Card.staysOnLeave`）也是这样；暗之咒缚（「那只怪兽离场时」）照样送去墓地。
+  （「选择的怪兽破坏时，这张卡破坏」，`Card.staysOnLeave`）也是这样；暗之咒缚（「那只怪兽离场时」）照样送去墓地，
+  正统的血统、天使升降术（`Bond.strict`）也是（`State.bounceMonster_strict`）。
 * **回到手卡**：以场上的卡为对象回到手卡（强制脱出装置）和破坏一样选对象（`State.refFor_bounce_kind`、
   `State.refFor_bounce_side`、`State.refFor_bounce_monster`）。结算时对象还在、还是条件里的表示形式的话回到手卡
   （`State.resolve_bounce_monster`），否则什么都不做（`State.resolve_bounce_gone`）。只拿走这一只
@@ -161,7 +162,11 @@ import YuGiOh.TurnBound
   （`State.bounceMonster_extra`）；不是送去墓地，「送去墓地时」的效果不诱发（`State.bounceMonster_pending`；
   诱发的只有连着它的装备卡离场时的效果）。
   连着它的装备卡送去墓地（`State.bounceMonster_detach`），活死人的呼声、六芒星之咒缚不连着怪兽留在场上
-  （`State.bounceMonster_staysOn`）；活死人的呼声自己回到手卡的话，它的怪兽被破坏（`State.bounceSpellTrap_binds`）。
+  （`State.bounceMonster_staysOn`）；活死人的呼声自己回到手卡的话，它的怪兽被破坏（`State.bounceSpellTrap_binds`），
+  被王宫的通告无效了的话不破坏，苏生之魂这样 `Bond.always` 的卡照样破坏（`State.bounceSpellTrap_always`）；
+  过早的埋葬这样只在被破坏时才让怪兽离场的卡（`Bond.destroyed`）回到手卡、被除外（宇宙旋风）的话怪兽不动
+  （`State.bounceSpellTrap_destroyed`、`State.removeSpellTraps_banish_destroyed`）。魔法与陷阱区的卡被破坏、除外
+  时连着的怪兽离场（`State.removeSpellTraps_takes`；再融合、契约履行 `Bond.banish` 的卡让怪兽除外）。
   魔法与陷阱区的卡回到手卡（`State.bounceSpellTrap_hand`）。回到手卡会让局面「变大」：结算最多让预算增加
   `Effect.growth`（`State.bounce_core`：怪兽 26，表侧表示的魔法陷阱卡 30，盖放的卡 0）。
 * **得到控制权**（心变、洗脑、恶魔驯服者）：只能以对方场上满足条件、自己的怪兽区放得下的怪兽为对象
@@ -389,7 +394,8 @@ import YuGiOh.TurnBound
   永续陷阱留在场上（`State.resolveBody_trapNegated`、`State.settleOff_persistent`、`State.settleOff_once`、
   `State.needsChoice_trapNegated`；暗之咒缚照样连着对象：`State.trapNegated_keepsTarget`）。效果被无效的陷阱卡连着的
   怪兽离场的话它留在场上（`State.removeMonsters_auraOff`；解放、作为素材的话看离场之前的局面：`State.release_eq`、
-  `State.releaseWith_off`），被无效的活死人的呼声离场时怪兽不被破坏（`State.bounceSpellTrap_auraOff`）。翻开人造人-念力震慑者会改变陷阱卡给的修正，所以「翻开不改变攻击力」这些定理
+  `State.releaseWith_off`），被无效的活死人的呼声离场时怪兽不被破坏（`State.bounceSpellTrap_auraOff`；苏生之魂这样
+  `Bond.always` 的卡照样破坏：`State.bounceSpellTrap_always`）。翻开人造人-念力震慑者会改变陷阱卡给的修正，所以「翻开不改变攻击力」这些定理
   要求翻开的不是它（`State.mods_flipTo`、`State.mods_updateMonster`）。
 * **封锁特殊召唤**（结界像、虚无魔人、虚无之统括者、曾被称为神的龟、后被称为龟的神、正义盟军 D.D.阻隔虫）：所有的特殊召唤都看
   `State.maySpecial`，发动过的卡的誓约之外再看场上的封锁（`State.maySpecial_iff`、`State.maySpecial_player`）。封锁来自
@@ -727,9 +733,12 @@ theorem State.Frame.removeMonsters {s t : State} {side : Side} {pred : Monster �
     (h : s.Frame t) : s.Frame (t.removeMonsters side pred b) :=
   State.Frame.detach (State.Frame.dropMonsters (State.Frame.release h))
 
+theorem State.Frame.dropBound {s t : State} {gone : List SetCard} (h : s.Frame t) : s.Frame (t.dropBound gone) :=
+  State.Frame.removeMonsters (State.Frame.removeMonsters (State.Frame.removeMonsters (State.Frame.removeMonsters h)))
+
 theorem State.Frame.removeSpellTraps {s t : State} {side : Side} {pred : SetCard → Bool} {b : Bool}
     (h : s.Frame t) : s.Frame (t.removeSpellTraps side pred b) :=
-  State.Frame.removeMonsters (State.Frame.removeMonsters (State.Frame.dropSpellTraps h))
+  State.Frame.dropBound (State.Frame.dropSpellTraps h)
 
 theorem Player.Le.takeBack {p q : Player} (cs : List Card) (h : p.Le q) : p.Le (q.takeBack cs) :=
   ⟨h.normalSummoned, h.cannotAttack, h.monsters⟩
@@ -770,10 +779,7 @@ theorem State.Frame.bounceSpellTrap {s t : State} {side : Side} {c : SetCard} (h
     (fun p => Player.Le.takeBack (p := p) (q := { p with spellTraps := p.spellTraps.erase c }) _
       ⟨rfl, fun h => h, List.Sublist.refl _⟩) h
   unfold State.bounceSpellTrap
-  dsimp only
-  split
-  · exact State.Frame.removeMonsters (State.Frame.removeMonsters h1)
-  · exact h1
+  exact State.Frame.dropBound h1
 
 theorem State.Frame.updateMonster {s t : State} {side : Side} {id : Nat} {f : Monster → Monster}
     (h : s.Frame t) (hf : ∀ m, (f m).zone = m.zone := by zone_tac) : s.Frame (t.updateMonster side id f) :=
@@ -1313,9 +1319,9 @@ theorem State.resolve_frame (s : State) (who : Side) (e : Effect) (r : Option Re
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       try frame_tac
     all_goals split <;> first
-      | exact State.Frame.bounceMonster (State.Frame.refl s)
-      | exact State.Frame.bounceSpellTrap (State.Frame.refl s)
-      | exact State.Frame.refl s
+      | with_reducible exact State.Frame.bounceMonster (State.Frame.refl s)
+      | with_reducible exact State.Frame.bounceSpellTrap (State.Frame.refl s)
+      | with_reducible exact State.Frame.refl s
   | tokens t n opp =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       split <;> first
@@ -5853,15 +5859,18 @@ theorem State.removeMonsters_hand (s : State) (side side' : Side) (pred : Monste
     simp [State.detach, State.dropSpellTraps, State.dropMonsters, State.toGrave, State.addPending,
       State.modifyPlayer, State.player, Player.put, Player.bury, Side.other]
 
+/-- 和离场的卡连着的怪兽离场（`State.dropBound`）不动手卡 -/
+theorem State.dropBound_hand (s : State) (gone : List SetCard) (side : Side) :
+    ((s.dropBound gone).player side).hand = (s.player side).hand := by
+  unfold State.dropBound
+  simp only [State.removeMonsters_hand]
+
 /-- **魔法与陷阱区的卡回到手卡**（巨大旋风这类；灵摆区的主卡组灵摆怪兽卡也加入手卡） -/
 theorem State.bounceSpellTrap_hand (s : State) (side : Side) (c : SetCard) (hx : c.card.isExtra = false) :
     ((s.bounceSpellTrap side c).player side).hand = (s.player side).hand ++ [c.card.reset] := by
   unfold State.bounceSpellTrap
-  dsimp only
-  split
-  · rw [State.removeMonsters_hand, State.removeMonsters_hand]
-    cases side <;> simp [State.modifyPlayer, State.player, Player.takeBack, hx]
-  · cases side <;> simp [State.modifyPlayer, State.player, Player.takeBack, hx]
+  rw [State.dropBound_hand]
+  cases side <;> simp [State.modifyPlayer, State.player, Player.takeBack, hx]
 
 theorem State.removeMonsters_monsters (s : State) (side side' : Side) (pred : Monster → Bool) (b : Bool) :
     ((s.removeMonsters side pred b).player side').monsters =
@@ -5871,16 +5880,109 @@ theorem State.removeMonsters_monsters (s : State) (side side' : Side) (pred : Mo
     simp [State.detach, State.dropSpellTraps, State.dropMonsters, State.toGrave, State.addPending,
       State.modifyPlayer, State.player, Player.put, Player.bury, Side.other]
 
+/-- 和离场的卡连着的怪兽离场（`State.dropBound`）：怪兽只会变少 -/
+theorem State.dropBound_monsters_sub (s : State) (gone : List SetCard) (side : Side) {m : Monster}
+    (hm : m ∈ ((s.dropBound gone).player side).monsters) : m ∈ (s.player side).monsters := by
+  unfold State.dropBound at hm
+  simp only [State.removeMonsters_monsters] at hm
+  cases side <;> simp at hm <;> exact hm.1
+
+/-- **和离场的卡同生共死的怪兽**：离场的卡 `gone` 里的卡连着的怪兽都不在场上了（被破坏，`Bond.banish` 的卡连着的
+被除外） -/
+theorem State.dropBound_gone (s : State) (gone : List SetCard) (c : SetCard) (hc : c ∈ gone) (id : Nat)
+    (ha : c.attached = some id) : ∀ side, ∀ m ∈ ((s.dropBound gone).player side).monsters, m.id ≠ id := by
+  intro side m hm hid
+  subst hid
+  have hin : m.id ∈ (gone.filter fun x => x.card.bond.banish == c.card.bond.banish).filterMap SetCard.attached :=
+    List.mem_filterMap.2 ⟨c, List.mem_filter.2 ⟨hc, by simp⟩, ha⟩
+  unfold State.dropBound at hm
+  simp only [State.removeMonsters_monsters] at hm
+  cases hb : c.card.bond.banish <;> rw [hb] at hin <;> cases side <;> simp at hm <;> simp_all
+
+/-- 没有离场的卡的话，怪兽不变 -/
+theorem State.dropBound_nil_monsters (s : State) (side : Side) :
+    ((s.dropBound []).player side).monsters = (s.player side).monsters := by
+  unfold State.dropBound
+  simp only [State.removeMonsters_monsters]
+  cases side <;> simp
+
 /-- 活死人的呼声回到手卡（离场）的话，它特殊召唤的怪兽被破坏（被人造人-念力震慑者、王宫的通告无效的话不破坏：
-`State.auraOff`） -/
+`State.auraOff`；过早的埋葬这样只在被破坏时才这样的卡（`Bond.destroyed`）不破坏） -/
 theorem State.bounceSpellTrap_binds (s : State) (side : Side) (c : SetCard) (id : Nat) (hb : c.binds = true)
-    (ha : c.attached = some id) (ho : s.auraOff c = false) :
+    (ha : c.attached = some id) (ho : s.auraOff c = false) (hd : c.card.bond.destroyed = false) :
     ∀ side', ∀ m ∈ ((s.bounceSpellTrap side c).player side').monsters, m.id ≠ id := by
-  intro side' m hm
-  unfold State.bounceSpellTrap at hm
-  simp only [hb, ha, ho, Bool.not_false, Bool.and_self, ↓reduceIte] at hm
-  rw [State.removeMonsters_monsters, State.removeMonsters_monsters] at hm
-  cases side' <;> simp at hm <;> simpa using hm.2
+  unfold State.bounceSpellTrap
+  have ht : c.takes (s.auraOff c) false = true := by simp [SetCard.takes, hb, ho, hd]
+  simp only [ht, ↓reduceIte]
+  exact State.dropBound_gone _ _ c (List.mem_singleton_self c) id ha
+
+/-- **苏生之魂被无效了也照样破坏怪兽**：`Bond.always` 的卡（苏生之魂、正统的血统、天使升降术：ygopro 的脚本没有
+活死人的呼声那样「这张卡被无效时不处理」的检查）回到手卡的话，被王宫的通告无效了也破坏它特殊召唤的怪兽 -/
+theorem State.bounceSpellTrap_always (s : State) (side : Side) (c : SetCard) (id : Nat) (hb : c.binds = true)
+    (ha : c.attached = some id) (hl : c.card.bond.always = true) (hd : c.card.bond.destroyed = false) :
+    ∀ side', ∀ m ∈ ((s.bounceSpellTrap side c).player side').monsters, m.id ≠ id := by
+  unfold State.bounceSpellTrap
+  have ht : c.takes (s.auraOff c) false = true := by simp [SetCard.takes, hb, hl, hd]
+  simp only [ht, ↓reduceIte]
+  exact State.dropBound_gone _ _ c (List.mem_singleton_self c) id ha
+
+/-- **过早的埋葬回到手卡，怪兽留在场上**：只在被破坏时才让怪兽离场的卡（`Bond.destroyed`：过早的埋葬、再融合、
+契约履行，脚本里看的是 `REASON_DESTROY`）回到手卡的话，怪兽不动 -/
+theorem State.bounceSpellTrap_destroyed (s : State) (side w : Side) (c : SetCard)
+    (hd : c.card.bond.destroyed = true) :
+    ((s.bounceSpellTrap side c).player w).monsters = (s.player w).monsters := by
+  unfold State.bounceSpellTrap
+  have ht : c.takes (s.auraOff c) false = false := by simp [SetCard.takes, hd]
+  simp only [ht, Bool.false_eq_true, ↓reduceIte]
+  rw [State.dropBound_nil_monsters]
+  cases side <;> cases w <;> rfl
+
+/-- **破坏活死人的呼声，怪兽也被破坏**：魔法与陷阱区里被破坏（`b` 为假）、被除外（`b` 为真）的卡连着怪兽、
+`SetCard.takes` 的话（效果被无效的活死人的呼声不算，苏生之魂这样 `Bond.always` 的卡照样算；过早的埋葬这样
+`Bond.destroyed` 的卡只在被破坏时算），那只怪兽离场 -/
+theorem State.removeSpellTraps_takes (s : State) (side : Side) (pred : SetCard → Bool) (b : Bool) (c : SetCard)
+    (hc : c ∈ (s.player side).spellTraps) (hp : pred c = true) (ht : c.takes (s.auraOff c) (!b) = true) (id : Nat)
+    (ha : c.attached = some id) :
+    ∀ side', ∀ m ∈ ((s.removeSpellTraps side pred b).player side').monsters, m.id ≠ id := by
+  unfold State.removeSpellTraps
+  exact State.dropBound_gone _ _ c (List.mem_filter.2 ⟨hc, by simp [hp, ht]⟩) id ha
+
+/-- **除外过早的埋葬，怪兽留在场上**：被除外（宇宙旋风）的卡都是只在被破坏时才让怪兽离场的卡（`Bond.destroyed`）
+的话，双方的怪兽都不动 -/
+theorem State.removeSpellTraps_banish_destroyed (s : State) (side w : Side) (pred : SetCard → Bool)
+    (hd : ∀ c ∈ (s.player side).spellTraps, pred c = true → c.card.bond.destroyed = true) :
+    ((s.removeSpellTraps side pred true).player w).monsters = (s.player w).monsters := by
+  unfold State.removeSpellTraps
+  have hg : ((s.player side).spellTraps.filter fun c => pred c && c.takes (s.auraOff c) !true) = [] := by
+    rw [List.filter_eq_nil_iff]
+    intro c hc
+    cases hp : pred c
+    · simp
+    · simp [SetCard.takes, hd c hc hp]
+  rw [hg, State.dropBound_nil_monsters]
+  cases side <;> cases w <;> rfl
+
+/-- **正统的血统的怪兽回到手卡，正统的血统也送去墓地**：`Bond.strict` 的卡（正统的血统、天使升降术写着「那只怪兽
+离场时」）不是 `SetCard.staysOn`，它连着的怪兽回到手卡的话它送去墓地（活死人的呼声留在场上：
+`State.bounceMonster_staysOn`） -/
+theorem State.bounceMonster_strict (s : State) (side side' : Side) (m : Monster) (c : SetCard)
+    (hc : c ∈ (s.player side').spellTraps) (ha : c.attached = some m.id) (hs : c.card.bond.strict = true)
+    (hl : c.card.staysOnLeave = false) (ho : s.auraOff c = false) (hp : c.card.isPendulum = false) :
+    c.card ∈ ((s.bounceMonster side m).player side').grave := by
+  have hr : SetCard.release [m.id] true (s.auraOff c) c = c := by
+    have hst : c.staysOn = false := by simp [SetCard.staysOn, hs, hl]
+    simp [SetCard.release, hst, ho]
+  have hat : SetCard.attachedTo [m.id] c = true := by simp [SetCard.attachedTo, ha]
+  have hmem : SetCard.release [m.id] true (s.auraOff c) c ∈ ((s.release [m.id] true).player side').spellTraps := by
+    unfold State.release
+    cases side' <;> exact List.mem_map_of_mem (f := fun c => c.release [m.id] true (s.auraOff c)) hc
+  rw [hr] at hmem
+  have hex : ∃ a, (a ∈ ((s.release [m.id] true).player side').spellTraps ∧ SetCard.attachedTo [m.id] a = true) ∧
+      a.card = c.card := ⟨c, ⟨hmem, hat⟩, rfl⟩
+  unfold State.bounceMonster
+  cases side <;> cases side' <;>
+    simp_all [State.detach, State.dropSpellTraps, State.addPending, State.toHand, State.modifyPlayer, State.player,
+      Player.takeBack, Player.bury, Player.put, Side.other]
 
 /-! ## 丢弃手卡的代价、叠返和魔法干扰阵 -/
 
@@ -9901,15 +10003,15 @@ theorem State.removeMonsters_lp (s : State) (side side' : Side) (pred : Monster 
 theorem State.removeSpellTraps_hand (s : State) (side side' : Side) (pred : SetCard → Bool) (b : Bool) :
     ((s.removeSpellTraps side pred b).player side').hand = (s.player side').hand := by
   unfold State.removeSpellTraps
-  rw [State.removeMonsters_hand, State.removeMonsters_hand]
+  simp only [State.dropBound_hand]
   cases b <;> cases side <;> cases side' <;>
     simp [State.dropSpellTraps, State.addPending, State.modifyPlayer, State.player, Player.put]
 
 /-- 魔法与陷阱区的卡离场不动卡组 -/
 theorem State.removeSpellTraps_deck (s : State) (side side' : Side) (pred : SetCard → Bool) (b : Bool) :
     ((s.removeSpellTraps side pred b).player side').deck = (s.player side').deck := by
-  unfold State.removeSpellTraps
-  rw [State.removeMonsters_deck, State.removeMonsters_deck]
+  unfold State.removeSpellTraps State.dropBound
+  simp only [State.removeMonsters_deck]
   cases b <;> cases side <;> cases side' <;>
     simp [State.dropSpellTraps, State.addPending, State.modifyPlayer, State.player, Player.put]
 
@@ -10125,11 +10227,11 @@ theorem State.removeSpellTraps_monsters_sub (s : State) (side side' : Side) (pre
     {m : Monster} (hm : m ∈ ((s.removeSpellTraps side pred b).player side').monsters) :
     m ∈ (s.player side').monsters := by
   unfold State.removeSpellTraps at hm
-  rw [State.removeMonsters_monsters, State.removeMonsters_monsters] at hm
   have h0 : ((s.dropSpellTraps side pred b).player side').monsters = (s.player side').monsters := by
     cases b <;> cases side <;> cases side' <;>
       simp [State.dropSpellTraps, State.addPending, State.modifyPlayer, State.player, Player.put]
-  split at hm <;> split at hm <;> simp_all
+  rw [← h0]
+  exact State.dropBound_monsters_sub _ _ _ hm
 
 /-- **结算**：结算时还在场上、还是对象的条件里的表示形式的对象怪兽都离场了（被破坏） -/
 theorem State.resolve_destroyCards_gone (s : State) (who side : Side) (fs : List FieldFilter) (up : Bool)
@@ -10909,11 +11011,15 @@ theorem State.removeMonsters_auraOff (s : State) (side side' : Side) (pred : Mon
     simp_all [State.detach, State.dropSpellTraps, State.dropMonsters, State.toGrave, State.addPending,
       State.modifyPlayer, State.player, Player.put, Player.bury, Side.other]
 
-/-- **被无效的活死人的呼声离场**：效果被无效的话，它特殊召唤的怪兽不被破坏（双方的怪兽都不变） -/
-theorem State.bounceSpellTrap_auraOff (s : State) (side w : Side) (c : SetCard) (ho : s.auraOff c = true) :
+/-- **被无效的活死人的呼声离场**：效果被无效的话，它特殊召唤的怪兽不被破坏（双方的怪兽都不变）。
+苏生之魂这样 `Bond.always` 的卡不是这样 -/
+theorem State.bounceSpellTrap_auraOff (s : State) (side w : Side) (c : SetCard) (ho : s.auraOff c = true)
+    (hl : c.card.bond.always = false) :
     ((s.bounceSpellTrap side c).player w).monsters = (s.player w).monsters := by
   unfold State.bounceSpellTrap
-  simp only [ho, Bool.not_true, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
+  have ht : c.takes (s.auraOff c) false = false := by simp [SetCard.takes, ho, hl]
+  simp only [ht, Bool.false_eq_true, ↓reduceIte]
+  rw [State.dropBound_nil_monsters]
   cases side <;> cases w <;> rfl
 
 /-- **解放、作为素材的怪兽连着被无效的陷阱卡**：判断无效用的是离场之前的局面（`off`），效果被无效的话

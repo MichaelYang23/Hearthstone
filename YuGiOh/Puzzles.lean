@@ -127,7 +127,7 @@ def puzzle7 (hand : List Card) : State :=
 /-- 一条打法：旋风破坏神圣防护罩（对手不能连锁），然后直接攻击 -/
 theorem puzzle7_line :
     (puzzle7 [mysticalSpaceTyphoon]).isLethal [.activate 0 (some (.spellTrap .opp 0)), .pass, .pass,
-      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide +kernel
 
 theorem puzzle7_wins : (puzzle7 [mysticalSpaceTyphoon]).Wins := by decide +kernel
 
@@ -192,7 +192,7 @@ def puzzle10 (sets : List SetCard) : State :=
 /-- 对手的应对：对旋风连锁发动威吓之咆哮。连锁结算之后，自己这回合不能宣言攻击 -/
 theorem puzzle10_roar :
     ((puzzle10 []).run [.activate 0 (some (.spellTrap .opp 0)), .activateSet 0 none, .pass, .pass]).map
-      (·.me.cannotAttack) = some true := by decide
+      (·.me.cannotAttack) = some true := by decide +kernel
 
 theorem puzzle10_no_win : ¬ (puzzle10 []).Wins := by decide +kernel
 
@@ -295,7 +295,7 @@ def puzzle15 (hand : List Card) : State :=
 theorem puzzle15_chain :
     ((puzzle15 [mysticalSpaceTyphoon]).run [.activate 0 (some (.spellTrap .opp 0)), .activateSet 0 none,
       .pass, .pass]).map (fun s => (s.opp.spellTraps.length, s.opp.grave.map Card.name)) =
-      some (0, ["超重力网"]) := by decide
+      some (0, ["超重力网"]) := by decide +kernel
 
 theorem puzzle15_wins : (puzzle15 [mysticalSpaceTyphoon]).Wins := by decide +kernel
 
@@ -318,7 +318,7 @@ def puzzle16 (hand : List Card) : State :=
 theorem puzzle16_line :
     ((puzzle16 [mysticalSpaceTyphoon]).run [.activate 0 (some (.spellTrap .opp 0)), .pass, .pass]).map
       (fun s => (s.opp.monsters.length, s.opp.grave.map Card.name)) =
-      some (0, ["活死人的呼声", "青眼白龙"]) := by decide
+      some (0, ["活死人的呼声", "青眼白龙"]) := by decide +kernel
 
 theorem puzzle16_wins : (puzzle16 [mysticalSpaceTyphoon]).Wins := by decide +kernel
 
@@ -360,7 +360,7 @@ theorem puzzle18_chain :
     ((puzzle18 [mysticalSpaceTyphoon]).run [.activate 0 (some (.spellTrap .opp 0)),
       .activateSet 0 (some (.monster .mine 0)), .pass, .pass]).map
       (fun s => (s.opp.spellTraps.length, s.me.monsters.head?.map (s.attackBlocked .mine))) =
-      some (0, some false) := by decide
+      some (0, some false) := by decide +kernel
 
 theorem puzzle18_wins : (puzzle18 [mysticalSpaceTyphoon]).Wins := by decide +kernel
 
@@ -641,7 +641,7 @@ theorem puzzle26_lp1501 : ¬ (puzzle26 [] 1501).Wins := by decide +kernel
 theorem puzzle26_book_line :
     (puzzle26 [bookOfMoon] 3000).isLethal [.ignite 0 [1] none, .pass, .pass,
       .activate 0 (some (.monster .mine 0)), .pass, .pass, .changePosition 0, .pass, .pass,
-      .ignite 0 [1] none, .pass, .pass] = true := by decide
+      .ignite 0 [1] none, .pass, .pass] = true := by decide +kernel
 
 theorem puzzle26_book : (puzzle26 [bookOfMoon] 3000).Wins := by decide +kernel
 
@@ -933,7 +933,7 @@ def puzzle35 (hand : List Card) (lp : Nat) : State :=
 theorem puzzle35_line :
     (puzzle35 [bookOfMoon] 1500).isLethal [.activate 0 (some (.monster .opp 0)), .pass, .pass,
       .ignite 0 [1] none, .pass, .pass, .ignite 0 [1] none, .pass, .pass, .ignite 0 [0] none, .pass, .pass] = true := by
-  decide
+  decide +kernel
 
 theorem puzzle35_wins : (puzzle35 [bookOfMoon] 1500).Wins := by decide +kernel
 
@@ -3184,7 +3184,7 @@ def puzzle85 (lp : Nat) : State :=
 theorem puzzle85_line :
     (puzzle85 2400).isLethal [.summon 0 [0], .trigger 0 (some (.spellTrap .opp 1)), .pass, .pass,
       .activate 0 (some (.spellTrap .opp 0)), .pass, .pass, .toBattle, .pass, .pass,
-      .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+      .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide +kernel
 
 theorem puzzle85_wins : (puzzle85 2400).Wins := by decide +kernel
 
@@ -3404,7 +3404,8 @@ def puzzle91 (lp : Nat) : State :=
 theorem puzzle91_line :
     (puzzle91 3400).isLethal [.activate 0 (some (.spellTrap .opp 0)), .activateSet 0 (some (.monster .mine 0)),
       .pass, .pass, .summon 0 [], .pass, .pass, .toBattle, .pass, .pass,
-      .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+      .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by
+  decide +kernel
 
 theorem puzzle91_wins : (puzzle91 3400).Wins := by decide +kernel
 
@@ -3413,13 +3414,13 @@ theorem puzzle91_lp3401 : ¬ (puzzle91 3401).Wins := by decide +kernel
 /-- 对手不连锁的话强制脱出装置被破坏 -/
 theorem puzzle91_no_chain :
     ((puzzle91 3400).run [.activate 0 (some (.spellTrap .opp 0)), .pass, .pass]).map
-      (fun s => (s.opp.spellTraps.length, s.opp.grave.map Card.name)) = some (0, ["强制脱出装置"]) := by decide
+      (fun s => (s.opp.spellTraps.length, s.opp.grave.map Card.name)) = some (0, ["强制脱出装置"]) := by decide +kernel
 
 /-- 对手连锁的话紫翠玉龙回到手卡，这回合还可以通常召唤 -/
 theorem puzzle91_chain :
     ((puzzle91 3400).run [.activate 0 (some (.spellTrap .opp 0)), .activateSet 0 (some (.monster .mine 0)),
       .pass, .pass]).map (fun s => (s.me.hand.map Card.name, s.me.monsters.map Monster.name, s.me.normalSummoned)) =
-      some (["紫翠玉龙"], ["精灵剑士"], false) := by decide
+      some (["紫翠玉龙"], ["精灵剑士"], false) := by decide +kernel
 
 /-- 先进入战斗阶段的话赢不了 -/
 theorem puzzle91_battle_first : (puzzle91 3400).hasWinAfter [.toBattle] = false := by decide +kernel
@@ -4081,7 +4082,8 @@ theorem puzzle110_rules :
       (fun s => (s.me.monsters.map (s.atkOf .mine), s.me.monsters.map (s.defOf .mine))) = some ([2500], [2000]) ∧
     ((State.setup { monsters := [cyberDragon.toMonster], hand := [rushRecklessly, bookOfMoon] } {}).run
       [.activate 0 (some (.monster .mine 0)) [], .pass, .pass, .activate 0 (some (.monster .mine 0)) [], .pass,
-        .pass]).map (fun s => s.me.monsters.map fun m => (m.pos, m.atkBonus)) = some [(.faceDown, 0)] := by decide
+        .pass]).map (fun s => s.me.monsters.map fun m => (m.pos, m.atkBonus)) = some [(.faceDown, 0)] := by
+  decide +kernel
 
 /-- 进入战斗阶段，自己的第 1 只怪兽攻击对手的第 1 只怪兽，双方都不发动卡（残局 111～113 的规则检查用） -/
 def battleOnce : List Action := [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass]
@@ -4159,7 +4161,7 @@ theorem puzzle112_rules :
       (s.battleDestroy .opp 0 2000).opp.monsters.map (·.proofUsed)) = [0] ∧
     ((State.setup { hand := [bookOfMoon] } { monsters := [{ gyroid.toMonster with proofUsed := 1 }] }).run
       [.activate 0 (some (.monster .opp 0)) [], .pass, .pass]).map
-      (·.opp.monsters.map fun m => (m.pos, m.proofUsed)) = some [(.faceDown, 0)] := by decide
+      (·.opp.monsters.map fun m => (m.pos, m.proofUsed)) = some [(.faceDown, 0)] := by decide +kernel
 
 /-! ## 残局 113：再生僵尸
 
@@ -4177,7 +4179,7 @@ def puzzle113 (lp : Nat) : State :=
 theorem puzzle113_line :
     (puzzle113 2300).isLethal [.activate 0 (some (.monster .opp 0)) [], .pass, .pass, .toBattle, .pass, .pass,
       .attack 1 (some 0), .pass, .pass, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by
-  decide
+  decide +kernel
 
 theorem puzzle113_wins : (puzzle113 2300).Wins := by decide +kernel
 
@@ -4496,7 +4498,8 @@ def puzzle119 (trap : Card) (lp : Nat) : State :=
 theorem puzzle119_line :
     (puzzle119 noEntry 3200).isLethal [.activate 0 (some (.spellTrap .opp 0)), .activateSet 0 none [], .pass, .pass,
       .changePosition 0, .summon 0 [], .pass, .pass, .toBattle, .pass, .pass,
-      .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+      .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by
+  decide +kernel
 
 theorem puzzle119_wins : (puzzle119 noEntry 3200).Wins := by decide +kernel
 
@@ -4876,7 +4879,7 @@ def puzzle128 (lp : Nat) : State :=
 /-- 贤者 喀戎丢弃昼夜的大火灾，破坏神圣防护罩 -反射镜力-，然后直接攻击 -/
 theorem puzzle128_line :
     (puzzle128 1800).isLethal [.ignite 0 [0] (some (.spellTrap .opp 0)), .pass, .pass, .toBattle, .pass, .pass,
-      .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+      .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide +kernel
 
 theorem puzzle128_wins : (puzzle128 1800).Wins := by decide +kernel
 
@@ -4888,7 +4891,7 @@ theorem puzzle128_rules :
     ((puzzle128 8000).run [.ignite 0 [0] (some (.spellTrap .opp 0)), .pass, .pass]).map
       (fun s => (s.me.grave.map Card.name, s.opp.grave.map Card.name,
         (s.step (.ignite 0 [0] (some (.spellTrap .opp 0)))).isSome)) =
-      some (["昼夜的大火灾"], ["神圣防护罩 -反射镜力-"], false) := by decide
+      some (["昼夜的大火灾"], ["神圣防护罩 -反射镜力-"], false) := by decide +kernel
 
 /-! ## 残局 129：冰结界的军师
 
@@ -5030,7 +5033,7 @@ def puzzle133 (grave : List Card) (lp : Nat) : State :=
 /-- 发动公墓炸弹，连锁旋风破坏落穴 -/
 theorem puzzle133_line :
     (puzzle133 [acrobatMonkey, celticGuardian, potOfGreed, ookazi] 500).isLethal [.activateSet 0 none, .pass,
-      .activate 0 (some (.spellTrap .opp 0)), .pass, .pass] = true := by decide
+      .activate 0 (some (.spellTrap .opp 0)), .pass, .pass] = true := by decide +kernel
 
 theorem puzzle133_wins : (puzzle133 [acrobatMonkey, celticGuardian, potOfGreed, ookazi] 500).Wins := by decide +kernel
 
@@ -5042,7 +5045,7 @@ theorem puzzle133_rules :
     ((puzzle133 [acrobatMonkey, celticGuardian, potOfGreed, ookazi] 8000).run
       [.activate 0 (some (.spellTrap .opp 0)), .pass, .activateSet 0 none, .pass, .pass]).map
       (fun s => (s.opp.lp, s.opp.grave.length)) = some (7600, 5) ∧
-    (puzzle133 [] 8000).run [.activateSet 0 none] = none := by decide
+    (puzzle133 [] 8000).run [.activateSet 0 none] = none := by decide +kernel
 
 /-! ## 残局 134：剑之女王
 
@@ -5060,7 +5063,7 @@ def puzzle134 (sts : List SetCard) (lp : Nat) : State :=
 theorem puzzle134_line :
     (puzzle134 [trapHole.toSet, potOfGreed.toSet, mirrorForce.toSet] 2400).isLethal [.changePosition 0,
       .trigger 0 none, .pass, .pass, .activate 0 (some (.spellTrap .opp 2)), .pass, .pass, .toBattle, .pass, .pass,
-      .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+      .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide +kernel
 
 theorem puzzle134_wins : (puzzle134 [trapHole.toSet, potOfGreed.toSet, mirrorForce.toSet] 2400).Wins := by
   decide +kernel
@@ -5076,7 +5079,7 @@ theorem puzzle134_rules :
     ((puzzle134 [] 8000).run [.changePosition 0, .trigger 0 none, .pass, .pass]).map
       (fun s => (s.opp.lp, s.chain.length)) = some (8000, 0) ∧
     ((puzzle134 [yami.toFaceUp, fireOpalHead.toFaceUp] 8000).run [.changePosition 0, .trigger 0 none, .pass,
-      .pass]).map (fun s => s.opp.lp) = some 7000 := by decide
+      .pass]).map (fun s => s.opp.lp) = some 7000 := by decide +kernel
 
 /-! ## 残局 135：死亡兔
 
@@ -6042,7 +6045,7 @@ def puzzle156 (lp : Nat) : State :=
 theorem puzzle156_line :
     (puzzle156 2300).isLethal [.proc 0 false [0], .trigger 0 (some (.spellTrap .opp 0)), .pass, .pass, .summon 0 [],
       .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass,
-      .pass, .pass] = true := by decide
+      .pass, .pass] = true := by decide +kernel
 
 theorem puzzle156_wins : (puzzle156 2300).Wins := by decide +kernel
 
@@ -6077,7 +6080,7 @@ theorem puzzle156_rules :
     ((State.setup { hand := [theFabledCatsith], monsters := [koaloKoala.toMonster] }
       { spellTraps := [messengerOfPeace.toFaceUp], monsters := [alexandriteDragon.toMonster] }).run
       [.ignite 0 [0] (some (.monster .opp 0)), .pass, .pass]).map (fun s => (s.pending.map Pend.name, s.opp.monsters.length)) =
-      some ([], 0) := by decide
+      some ([], 0) := by decide +kernel
 
 /-! ## 残局 157：对方的变形壶和伊比
 
@@ -6835,7 +6838,8 @@ def puzzle174 (lp : Nat) : State :=
 /-- 先用旋风破坏盖放的万能地雷 阔剑式，恶魔召唤和双生精灵直接攻击 -/
 theorem puzzle174_line :
     (puzzle174 4400).isLethal [.activate 0 (some (.spellTrap .opp 0)), .pass, .pass, .toBattle, .pass, .pass,
-      .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+      .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by
+  decide +kernel
 
 theorem puzzle174_wins : (puzzle174 4400).Wins := by decide +kernel
 
@@ -7283,7 +7287,7 @@ def puzzle184 (lp : Nat) : State :=
 /-- 粗人对刺解放精灵剑士、破坏反射镜力，发动抽到的火球，青眼白龙直接攻击 -/
 theorem puzzle184_line :
     (puzzle184 3500).isLethal [.activateSet 0 (some (.spellTrap .opp 0)) [0], .pass, .pass, .activate 0 none, .pass,
-      .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+      .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide +kernel
 
 theorem puzzle184_wins : (puzzle184 3500).Wins := by decide +kernel
 
@@ -7313,7 +7317,7 @@ theorem puzzle184_rules :
     ((puzzle184 8000).run [.changePosition 1, .toBattle, .pass, .pass, .attack 0 none,
       .activateSet 0 (some (.monster .mine 0)) [0], .activateSet 0 none]).isSome = false ∧
     ((puzzle184 8000).run [.toBattle, .pass, .pass, .attack 0 none, .activateSet 0 (some (.monster .mine 0)) [0],
-      .activateSet 0 none]).isSome = true := by decide
+      .activateSet 0 none]).isSome = true := by decide +kernel
 
 /-! ## 残局 185：弩弓部队
 
@@ -7331,7 +7335,7 @@ def puzzle185 (lp : Nat) : State :=
 /-- 弩弓部队解放里侧表示的栗子球、破坏魔法筒，黑魔术师直接攻击 -/
 theorem puzzle185_line :
     (puzzle185 2500).isLethal [.activateSet 0 (some (.spellTrap .opp 0)) [0], .pass, .pass, .toBattle, .pass, .pass,
-      .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+      .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide +kernel
 
 theorem puzzle185_wins : (puzzle185 2500).Wins := by decide +kernel
 
@@ -7683,7 +7687,7 @@ def puzzle195 (lp : Nat) : State :=
 /-- 宇宙旋风支付 1000 基本分（对手不能连锁生命转换），黑魔术师直接攻击 -/
 theorem puzzle195_line :
     (puzzle195 9999).isLethal [.activate 1 (some (.spellTrap .opp 0)), .pass, .pass, .toBattle, .pass, .pass,
-      .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+      .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide +kernel
 
 theorem puzzle195_wins : (puzzle195 9999).Wins := by decide +kernel
 
@@ -7694,7 +7698,7 @@ theorem puzzle195_rules :
     ((puzzle195 9000).run [.activate 0 (some (.spellTrap .opp 0)), .activateSet 0 none, .pass, .pass]).map
       (fun s => (s.me.lp, s.opp.lp)) = some (3000, 3000) ∧
     ((puzzle195 9000).run [.activate 1 (some (.spellTrap .opp 0)), .activateSet 0 none]).isSome = false := by
-  decide
+  decide +kernel
 
 /-! ## 残局 196：伤停补时和洗脑
 
@@ -7784,7 +7788,7 @@ theorem puzzle198_line :
     (puzzle198 2000).isLethal [.activateSet 0 none, .pass, .pass, .activate 0 (some (.spellTrap .opp 0)), .pass, .pass,
       .activate 0 (some (.spellTrap .opp 0)), .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass,
       .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass, .attack 2 none, .pass, .pass, .pass,
-      .pass] = true := by decide
+      .pass] = true := by decide +kernel
 
 theorem puzzle198_wins : (puzzle198 2000).Wins := by decide +kernel
 
@@ -7949,7 +7953,7 @@ def puzzle202 (hand : List Card) (lp : Nat) : State :=
 theorem puzzle202_line :
     (puzzle202 [mysticalSpaceTyphoon] 4400).isLethal [.activate 1 (some (.spellTrap .opp 0)), .pass, .pass,
       .summon 0 [], .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass,
-      .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+      .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide +kernel
 
 theorem puzzle202_wins : (puzzle202 [mysticalSpaceTyphoon] 4400).Wins := by decide +kernel
 
@@ -8029,7 +8033,7 @@ def puzzle204 (hand : List Card) (lp : Nat) : State :=
 theorem puzzle204_line :
     (puzzle204 [mysticalSpaceTyphoon] 1900).isLethal [.activate 0 none, .pass, .pass,
       .activate 1 (some (.spellTrap .opp 0)), .pass, .pass, .summon 0 [], .pass, .pass, .toBattle, .pass, .pass,
-      .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+      .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide +kernel
 
 theorem puzzle204_wins : (puzzle204 [mysticalSpaceTyphoon] 1900).Wins := by decide +kernel
 
@@ -8140,7 +8144,7 @@ def puzzle206 (oppSet : List SetCard) (lp : Nat) : State :=
 /-- 变成里侧守备表示，反转召唤（②的效果给与 1000 伤害），直接攻击 -/
 theorem puzzle206_line :
     (puzzle206 [] 1700).isLethal [.ignite 0 [] none, .pass, .pass, .changePosition 0, .trigger 0 none, .pass, .pass,
-      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide +kernel
 
 theorem puzzle206_wins : (puzzle206 [] 1700).Wins := by decide +kernel
 
@@ -8185,7 +8189,8 @@ def puzzle207 (lp : Nat) : State :=
 theorem puzzle207_line :
     (puzzle207 2400).isLethal [.ignite 0 [] none, .pass, .pass, .changePosition 0,
       .trigger 0 (some (.monster .opp 0)), .pass, .pass, .summon 0 [], .pass, .pass, .toBattle, .pass, .pass,
-      .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+      .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by
+  decide +kernel
 
 theorem puzzle207_wins : (puzzle207 2400).Wins := by decide +kernel
 
@@ -8206,7 +8211,7 @@ def puzzle208 (lp : Nat) : State :=
 theorem puzzle208_line :
     (puzzle208 2900).isLethal [.ignite 0 [] none, .pass, .pass, .changePosition 0,
       .trigger 0 (some (.spellTrap .opp 0)), .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass,
-      .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+      .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide +kernel
 
 theorem puzzle208_wins : (puzzle208 2900).Wins := by decide +kernel
 
@@ -8228,7 +8233,7 @@ theorem puzzle208_rules :
       [.ignite 0 [] none, .pass, .pass, .changePosition 0, .pass, .pass, .ignite 0 [] none]).isSome = false ∧
     ((State.setup { monsters := [moaiInterceptorCannons.toMonster .faceDown] } {}).run [.ignite 0 [] none]).isSome =
       false := by
-  decide
+  decide +kernel
 
 
 /-! # 第六十一部分：可以作为 2 只的数量解放
@@ -8690,7 +8695,7 @@ def puzzle220 (lp : Nat) : State :=
 /-- 旋风破坏魔法筒，火焰甲虫直接攻击 -/
 theorem puzzle220_line :
     (puzzle220 1300).isLethal [.activate 0 (some (.spellTrap .opp 1)), .pass, .pass, .toBattle, .pass, .pass,
-      .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+      .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide +kernel
 
 theorem puzzle220_wins : (puzzle220 1300).Wins := by decide +kernel
 
@@ -8718,7 +8723,7 @@ theorem puzzle220_rules :
     ((State.setup { monsters := [dwellerInTheDepths.toMonster],
                     spellTraps := [yellowLusterShield.toFaceUp, messengerOfPeace.toFaceUp] } {}).run
       [.toBattle, .pass, .pass, .attack 0 none]).isSome = false := by
-  decide
+  decide +kernel
 
 /-! ## 残局 221：黄金人工生命体和强欲而贪欲之壶
 
@@ -8829,7 +8834,7 @@ def puzzle223 (lp : Nat) : State :=
 theorem puzzle223_line :
     (puzzle223 1900).isLethal [.ignite 0 [1] (some (.spellTrap .opp 0)), .pass, .pass,
       .ignite 0 [0] (some (.spellTrap .opp 0)), .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass,
-      .pass, .pass] = true := by decide
+      .pass, .pass] = true := by decide +kernel
 
 theorem puzzle223_wins : (puzzle223 1900).Wins := by decide +kernel
 
@@ -8844,7 +8849,7 @@ theorem puzzle223_rules :
       .pass]).map (fun s => (s.me.lp, s.opp.lp)) = some (5400, 8000) ∧
     (State.setup { monsters := [elementalHEROWildWingman.toMonster] }
       { spellTraps := [messengerOfPeace.toFaceUp] }).run [.ignite 0 [] (some (.spellTrap .opp 0))] = none := by
-  decide
+  decide +kernel
 
 /-! ## 残局 224：元素英雄 新星主和元素英雄 闪光凤凰人
 
@@ -9966,7 +9971,7 @@ def puzzle248 (lp : Nat) : State :=
 theorem puzzle248_line :
     (puzzle248 4600).isLethal [.activate 0 (some (.monster .mine 0)), .pass, .activate 0 (some (.spellTrap .opp 0)),
       .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass, .attack 0 none, .pass, .pass,
-      .pass, .pass] = true := by decide
+      .pass, .pass] = true := by decide +kernel
 
 theorem puzzle248_wins : (puzzle248 4600).Wins := by decide +kernel
 
@@ -9991,7 +9996,7 @@ theorem puzzle248_rules :
       [.activate 0 (some (.monster .mine 0)), .activateSet 0 (some (.spellTrap .mine 0)), .pass, .pass, .toBattle,
        .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass]).map
       (·.opp.lp) = some 3400 := by
-  decide
+  decide +kernel
 
 /-! ## 残局 249：熔岩焚烧者
 
@@ -10207,7 +10212,7 @@ def puzzle254 (lp : Nat) : State :=
 theorem puzzle254_line :
     (puzzle254 2400).isLethal [.activate 0 (some (.monster .opp 0)), .pass, .pass,
       .activate 0 (some (.spellTrap .opp 0)), .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass,
-      .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+      .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide +kernel
 
 theorem puzzle254_wins : (puzzle254 2400).Wins := by decide +kernel
 
@@ -10243,7 +10248,7 @@ def puzzle255 (lp : Nat) : State :=
 theorem puzzle255_line :
     (puzzle255 2600).isLethal [.toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass,
       .activateSet 0 (some (.monster .mine 0)), .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by
-  decide
+  decide +kernel
 
 theorem puzzle255_wins : (puzzle255 2600).Wins := by decide +kernel
 
@@ -10271,7 +10276,7 @@ theorem puzzle255_rules :
       { monsters := [dewdarkOfTheIceBarrier.toMonster, kozaky.toMonster, infernityArcher.toMonster .faceDown] }
       { monsters := [blueEyesWhiteDragon.toMonster] }).run [.toBattle, .pass, .pass]).map
       (fun s => (s.step (.attack 0 none)).isSome) = some true := by
-  decide
+  decide +kernel
 
 /-! ## 残局 256：古代的机械巨人和古代的机械士兵
 
@@ -10367,7 +10372,7 @@ def puzzle258 (lp : Nat) : State :=
 /-- 旋风破坏神圣防护罩；岩石巨兵变成攻击表示，直接攻击 -/
 theorem puzzle258_line :
     (puzzle258 1300).isLethal [.activate 0 (some (.spellTrap .opp 1)), .pass, .pass, .changePosition 1,
-      .toBattle, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+      .toBattle, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide +kernel
 
 theorem puzzle258_wins : (puzzle258 1300).Wins := by decide +kernel
 
@@ -10396,7 +10401,7 @@ theorem puzzle258_rules :
       (fun s => ((s.step (.attack 0 none)).isSome, (s.step (.attack 1 none)).isSome,
         (s.step (.attack 2 none)).isSome)) =
       some (true, true, true) := by
-  decide
+  decide +kernel
 
 /-! ## 残局 259：因菲尔诺和恶魔铲土虫
 
@@ -10602,7 +10607,7 @@ def puzzle263 (lp : Nat) : State :=
 theorem puzzle263_line :
     (puzzle263 2800).isLethal [.activate 0 (some (.spellTrap .opp 0)), .pass, .pass, .toBattle, .pass, .pass,
       .attack 0 (some 0), .pass, .pass, .pass, .pass, .attack 1 (some 0), .pass, .pass, .pass, .pass] = true := by
-  decide
+  decide +kernel
 
 theorem puzzle263_wins : (puzzle263 2800).Wins := by decide +kernel
 
@@ -10621,7 +10626,7 @@ theorem puzzle263_rules :
     ((puzzle263 8000).run [.activate 0 (some (.spellTrap .opp 0)), .pass, .pass, .toBattle, .pass, .pass,
       .attack 0 (some 0), .pass, .pass, .pass, .pass]).map (fun s => (s.opp.lp, s.opp.monsters.length)) =
       some (5800, 1) := by
-  decide
+  decide +kernel
 
 /-! ## 残局 264：团结之力和魔导师之力
 
@@ -11003,7 +11008,7 @@ theorem puzzle272_rules :
     [((State.setup { spellTraps := [heavyStorm.toSet] } {}).run [.activateSet 0 none]).isSome,
       ((State.setup { spellTraps := [heavyStorm.toSet] } { spellTraps := [mirrorForce.toSet] }).run
         [.activateSet 0 none]).isSome] = [false, true] := by
-  decide
+  decide +kernel
 
 /-! ## 残局 273：英雄标记
 
@@ -11569,7 +11574,7 @@ theorem puzzle287_line :
     (puzzle287 5850).isLethal [.summon 1 [], .pass, .pass, .activate 0 (some (.spellTrap .opp 0)), .pass, .pass,
       .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass,
       .attack 2 none, .pass, .pass, .pass, .pass] = true := by
-  decide
+  decide +kernel
 
 theorem puzzle287_wins : (puzzle287 5850).Wins := by decide +kernel
 
@@ -11734,7 +11739,7 @@ theorem puzzle292_line :
     (puzzle292 2500).isLethal [.activateGrave 0 (some (.spellTrap .opp 0)), .pass, .pass,
       .activate 0 (some (.spellTrap .opp 0)), .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass,
       .pass, .pass] = true := by
-  decide
+  decide +kernel
 
 theorem puzzle292_wins : (puzzle292 2500).Wins := by decide +kernel
 
@@ -11752,7 +11757,7 @@ theorem puzzle292_rules :
         { spellTraps := [faceUp messengerOfPeace, faceUp messengerOfPeace] }).run
       [.activateGrave 0 (some (.spellTrap .opp 0)), .pass, .pass, .activateGrave 0 (some (.spellTrap .opp 0))]).isSome =
       false := by
-  decide
+  decide +kernel
 
 /-! ## 残局 293：马头鬼
 
@@ -11882,7 +11887,7 @@ theorem puzzle296_line :
     (puzzle296 3500).isLethal [.activate 0 (some (.monster .mine 0)), .pass, .pass, .toBattle, .pass, .pass,
       .attack 0 none, .pass, .pass, .pass, .pass, .activate 0 (some (.spellTrap .mine 0)), .pass, .pass,
       .trigger 0 none, .pass, .pass] = true := by
-  decide
+  decide +kernel
 
 theorem puzzle296_wins : (puzzle296 3500).Wins := by decide +kernel
 
@@ -11903,7 +11908,7 @@ theorem puzzle296_rules :
     ((State.setup { hand := [mysticalSpaceTyphoon], spellTraps := [ancientGearTank.toSet] } {}).run
       [.activate 0 (some (.spellTrap .mine 0)), .pass, .pass, .trigger 0 none, .pass, .pass]).map (·.opp.lp) =
       some 7400 := by
-  decide
+  decide +kernel
 
 /-! ## 残局 297：风魔手里剑与古代的机械战车
 
@@ -11957,7 +11962,7 @@ theorem puzzle298_line :
       .attack 0 none, .pass, .pass, .pass, .pass, .activate 0 (some (.spellTrap .mine 0)), .pass, .pass,
       .trigger 0 none, .pass, .pass, .toMain2, .activate 0 none, .pass, .pass, .activate 0 none, .pass, .pass,
       .activate 0 none, .pass, .pass] = true := by
-  decide
+  decide +kernel
 
 theorem puzzle298_wins : (puzzle298 4800).Wins := by decide +kernel
 
@@ -11974,6 +11979,134 @@ theorem puzzle298_rules :
       true ∧
     ((State.setup { monsters := [ancientGearSoldier.toMonster], hand := [magicFormula] } {}).run
       [.activate 0 (some (.monster .mine 0))]).isSome = false := by
+  decide +kernel
+
+/-! ## 残局 299：苏生之魂与王宫的通告
+
+自己场上有黑魔术师（攻 2500）和精灵剑士（攻 1400），手卡是旋风。对手场上有用苏生之魂（永续陷阱：以自己墓地
+1 只通常怪兽为对象，守备表示特殊召唤；这张卡离场时那只怪兽破坏）特殊召唤的青眼白龙（守 2500）和表侧表示的
+王宫的通告（其他的陷阱卡的效果全部无效），基本分 3900。
+
+用旋风破坏苏生之魂：它被王宫的通告无效了，可是 ygopro 的脚本里没有活死人的呼声那样「被无效时不处理」的检查
+（`Bond.always`），青眼白龙照样被破坏，两只怪兽直接攻击：3900。换成活死人的呼声的话青眼白龙留在场上；
+破坏王宫的通告也没用。 -/
+
+def puzzle299 (lp : Nat) : State :=
+  State.setup { monsters := [darkMagician.toMonster, celticGuardian.toMonster], hand := [mysticalSpaceTyphoon] }
+    { lp, monsters := [{ blueEyesWhiteDragon.toMonster with id := 7, pos := .defense }],
+      spellTraps := [{ faceUp soulResurrection with attached := some 7 }, faceUp royalDecree] }
+
+theorem puzzle299_line :
+    (puzzle299 3900).isLethal [.activate 0 (some (.spellTrap .opp 0)), .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by
+  decide +kernel
+
+theorem puzzle299_wins : (puzzle299 3900).Wins := by decide +kernel
+
+theorem puzzle299_lp3901 : ¬ (puzzle299 3901).Wins := by decide +kernel
+
+/-- 苏生之魂和青眼白龙一起进了墓地；被王宫的通告无效的活死人的呼声被破坏的话，它的怪兽留在场上；
+苏生之魂守备表示特殊召唤 -/
+theorem puzzle299_rules :
+    ((puzzle299 8000).run [.activate 0 (some (.spellTrap .opp 0)), .pass, .pass]).map
+      (fun s => (s.opp.monsters.length, s.opp.grave.map (·.name))) = some (0, ["苏生之魂", "青眼白龙"]) ∧
+    ((State.setup { hand := [mysticalSpaceTyphoon] }
+        { monsters := [{ blueEyesWhiteDragon.toMonster with id := 7 }],
+          spellTraps := [{ faceUp callOfTheHaunted with attached := some 7 }, faceUp royalDecree] }).run
+      [.activate 0 (some (.spellTrap .opp 0)), .pass, .pass]).map
+      (fun s => (s.opp.monsters.length, s.opp.grave.map (·.name))) = some (1, ["活死人的呼声"]) ∧
+    ((State.setup { spellTraps := [soulResurrection.toSet], grave := [blueEyesWhiteDragon] } {}).run
+      [.activateSet 0 (some (.grave .mine 0)), .pass, .pass]).map (fun s => s.me.monsters.map (·.pos)) =
+      some [.defense] := by
+  decide +kernel
+
+/-! ## 残局 300：再融合与契约履行
+
+自己基本分 1700，手卡是再融合（装备魔法：支付 800 基本分，以自己墓地 1 只融合怪兽为对象特殊召唤，装备这张卡；
+这张卡被破坏时装备怪兽除外）和契约履行（一样，仪式怪兽），墓地里有正规召唤过的电子双生龙（攻 2800，
+能攻击 2 次）和混沌战士（攻 3000）。对手场上什么也没有，基本分 8600。
+
+两张都发动，基本分剩 100：2800 × 2 + 3000。 -/
+
+def puzzle300 (lp : Nat) : State :=
+  State.setup { hand := [reFusion, fulfillmentOfTheContract], lp := 1700,
+                grave := [{ cyberTwinDragon with proper := true }, { blackLusterSoldier5405694 with proper := true }] }
+    { lp }
+
+theorem puzzle300_line :
+    (puzzle300 8600).isLethal [.activate 0 (some (.grave .mine 0)), .pass, .pass,
+      .activate 0 (some (.grave .mine 0)), .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass,
+      .attack 1 none, .pass, .pass, .pass, .pass] = true := by
+  decide
+
+theorem puzzle300_wins : (puzzle300 8600).Wins := by decide +kernel
+
+theorem puzzle300_lp8601 : ¬ (puzzle300 8601).Wins := by decide +kernel
+
+/-- 契约履行不能以融合怪兽为对象，再融合不能以没有正规召唤过的融合怪兽为对象；再融合被破坏的话电子双生龙除外；
+过早的埋葬只在被破坏时才破坏怪兽（`Bond.destroyed`）：被宇宙旋风除外的话黑魔术师留在场上，被旋风破坏的话
+一起送去墓地 -/
+theorem puzzle300_rules :
+    ((puzzle300 8000).run [.activate 1 (some (.grave .mine 0))]).isSome = false ∧
+    ((State.setup { hand := [reFusion], grave := [cyberTwinDragon] } {}).run
+      [.activate 0 (some (.grave .mine 0))]).isSome = false ∧
+    ((State.setup
+        { hand := [mysticalSpaceTyphoon], monsters := [{ cyberTwinDragon.toMonster with id := 7 }],
+          spellTraps := [{ faceUp reFusion with attached := some 7 }] } {}).run
+      [.activate 0 (some (.spellTrap .mine 0)), .pass, .pass]).map
+      (fun s => (s.me.monsters.length, s.me.banished.map (·.name))) = some (0, ["电子双生龙"]) ∧
+    ((State.setup
+        { hand := [cosmicCyclone, mysticalSpaceTyphoon], monsters := [{ darkMagician.toMonster with id := 7 }],
+          spellTraps := [{ faceUp prematureBurial with attached := some 7 }] } {}).run
+      [.activate 0 (some (.spellTrap .mine 0)), .pass, .pass]).map
+      (fun s => (s.me.monsters.length, s.me.banished.map (·.name))) = some (1, ["过早的埋葬"]) ∧
+    ((State.setup
+        { hand := [cosmicCyclone, mysticalSpaceTyphoon], monsters := [{ darkMagician.toMonster with id := 7 }],
+          spellTraps := [{ faceUp prematureBurial with attached := some 7 }] } {}).run
+      [.activate 1 (some (.spellTrap .mine 0)), .pass, .pass]).map
+      (fun s => (s.me.monsters.length, s.me.grave.map (·.name))) = some (0, ["过早的埋葬", "黑魔术师", "旋风"]) := by
+  decide +kernel
+
+/-! ## 残局 301：正统的血统与天使升降术
+
+自己的魔法与陷阱区盖着正统的血统（永续陷阱：以自己墓地 1 只通常怪兽为对象，攻击表示特殊召唤；
+那只怪兽离场时这张卡破坏）和天使升降术（一样，2 星以下的怪兽），墓地里有青眼白龙（通常怪兽，攻 3000）和
+栗子球（1 星效果怪兽，攻 300）。对手场上什么也没有，基本分 3300。
+
+正统的血统只能选青眼白龙，天使升降术只能选栗子球；两只都直接攻击。发动之后的卡放到魔法与陷阱区的最后，
+所以第二张的编号也是 0。 -/
+
+def puzzle301 (lp : Nat) : State :=
+  State.setup { spellTraps := [birthright.toSet, gracefulRevival.toSet], grave := [blueEyesWhiteDragon, kuriboh] }
+    { lp }
+
+theorem puzzle301_line :
+    (puzzle301 3300).isLethal [.activateSet 0 (some (.grave .mine 0)), .pass, .pass,
+      .activateSet 0 (some (.grave .mine 0)), .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by
+  decide
+
+theorem puzzle301_wins : (puzzle301 3300).Wins := by decide +kernel
+
+theorem puzzle301_lp3301 : ¬ (puzzle301 3301).Wins := by decide +kernel
+
+/-- 正统的血统不能选栗子球，天使升降术不能选青眼白龙；正统的血统的怪兽回到手卡的话正统的血统也送去墓地
+（`Bond.strict`），活死人的呼声留在场上 -/
+theorem puzzle301_rules :
+    ((puzzle301 8000).run [.activateSet 0 (some (.grave .mine 1))]).isSome = false ∧
+    ((puzzle301 8000).run [.activateSet 1 (some (.grave .mine 0))]).isSome = false ∧
+    ((State.setup { spellTraps := [compulsoryEvacuationDevice.toSet] }
+        { monsters := [{ blueEyesWhiteDragon.toMonster with id := 7 }],
+          spellTraps := [{ faceUp birthright with attached := some 7 }] }).run
+      [.activateSet 0 (some (.monster .opp 0)), .pass, .pass]).map
+      (fun s => (s.opp.hand.map (·.name), s.opp.spellTraps.length, s.opp.grave.map (·.name))) =
+      some (["青眼白龙"], 0, ["正统的血统"]) ∧
+    ((State.setup { spellTraps := [compulsoryEvacuationDevice.toSet] }
+        { monsters := [{ blueEyesWhiteDragon.toMonster with id := 7 }],
+          spellTraps := [{ faceUp callOfTheHaunted with attached := some 7 }] }).run
+      [.activateSet 0 (some (.monster .opp 0)), .pass, .pass]).map
+      (fun s => (s.opp.hand.map (·.name), s.opp.spellTraps.length)) = some (["青眼白龙"], 1) := by
   decide
 
 end YuGiOh.Puzzles

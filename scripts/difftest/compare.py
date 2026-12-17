@@ -218,6 +218,14 @@ def position_script(ctx: Context, s: dict) -> tuple[str, int, dict[int, tuple[in
     for cid, code, target in attach:
         how = "PreEquip" if ctx.engine.card_type(code) & TYPE_EQUIP else "PreSetTarget"
         out.append(f"Debug.{how}(c{cid}, c{target})")
+        if how == "PreEquip":
+            # an equip spell that sets its equip limit only when it resolves (Premature Burial, Re-Fusion) would
+            # be destroyed by rule at once without one: give it the same limit, its own monster
+            out.append(f"if not c{cid}:IsHasEffect(EFFECT_EQUIP_LIMIT) then local e = Effect.CreateEffect(c{cid}) "
+                       "e:SetType(EFFECT_TYPE_SINGLE) e:SetCode(EFFECT_EQUIP_LIMIT) "
+                       "e:SetProperty(EFFECT_FLAG_CANNOT_DISABLE) e:SetReset(RESET_EVENT+RESETS_STANDARD) "
+                       f"e:SetLabelObject(c{target}) e:SetValue(function(e, c) return e:GetLabelObject() == c end) "
+                       f"c{cid}:RegisterEffect(e) end")
     out.append("Debug.ReloadFieldEnd()")
     out += late
     return "\n".join(out) + "\n", flags, layout

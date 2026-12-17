@@ -385,22 +385,23 @@ theorem State.ZonesOk.bounceMonster {s : State} {side : Side} {m : Monster} (h :
     (s.bounceMonster side m).ZonesOk :=
   State.ZonesOk.eraseDetach h.release
 
+theorem State.ZonesOk.dropBound {s : State} {gone : List SetCard} (h : s.ZonesOk) : (s.dropBound gone).ZonesOk := by
+  unfold State.dropBound
+  exact State.ZonesOk.removeMonsters (State.ZonesOk.removeMonsters (State.ZonesOk.removeMonsters
+    (State.ZonesOk.removeMonsters h)))
+
 theorem State.ZonesOk.bounceSpellTrap {s : State} {side : Side} {c : SetCard} (h : s.ZonesOk) :
     (s.bounceSpellTrap side c).ZonesOk := by
   have h1 := State.ZonesOk.modifyPlayer' (side := side)
     (f := fun p => { p with spellTraps := p.spellTraps.erase c }.takeBack [c.card]) (fun _ => rfl)
     (fun _ => List.erase_sublist) h
   unfold State.bounceSpellTrap
-  dsimp only
-  split
-  · exact State.ZonesOk.removeMonsters (State.ZonesOk.removeMonsters h1)
-  · exact h1
+  exact State.ZonesOk.dropBound h1
 
 theorem State.ZonesOk.removeSpellTraps {s : State} {side : Side} {pred : SetCard → Bool} {b : Bool}
     (h : s.ZonesOk) : (s.removeSpellTraps side pred b).ZonesOk := by
   unfold State.removeSpellTraps
-  dsimp only
-  exact State.ZonesOk.removeMonsters (State.ZonesOk.removeMonsters (State.ZonesOk.dropSpellTraps h))
+  exact State.ZonesOk.dropBound (State.ZonesOk.dropSpellTraps h)
 
 theorem State.ZonesOk.hurt {s : State} {side : Side} {b : Attack} {n : Nat} (h : s.ZonesOk) :
     (s.hurt side b n).ZonesOk := by
@@ -824,9 +825,9 @@ theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option 
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       try zones_tac
     all_goals split <;> first
-      | exact State.ZonesOk.bounceMonster h
-      | exact State.ZonesOk.bounceSpellTrap h
-      | exact h
+      | with_reducible exact State.ZonesOk.bounceMonster h
+      | with_reducible exact State.ZonesOk.bounceSpellTrap h
+      | with_reducible exact h
   | tokens t n opp =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       split <;> first | exact h.addTokens | exact h
