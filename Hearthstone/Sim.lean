@@ -531,11 +531,16 @@ structure SearchCfg where
   补全时只抽和记录对得上的（`determinizeH`），可能的世界按记录筛过（`SearchCfg.worldsOf`）。
   记录本身由 `Agent.turn`（轮到自己时整理、回合结束时更新）和 `execChecked`（每做一个动作更新）维护 -/
   hist : Bool := false
+  /-- 和 `hist` 一起用（第 16 条把两处拆开看）：补全时用记录（`determinizeH`）。`xh-` 两处都用，`xhl-` 只在找斩杀时用 -/
+  histDet : Bool := true
+  /-- 和 `hist` 一起用：找斩杀、算斩杀概率时用记录（`SearchCfg.worldsOf`、`SearchCfg.gambleWorlds`）。
+  `xh-` 两处都用，`xhd-` 只在补全时用。两个都关掉时记录照样更新，只是不用 -/
+  histLethal : Bool := true
   deriving Repr, Inhabited
 
-/-- 对手的奥秘可能的世界：`hist` 时按局面里记着的组筛过（`Hidden.beliefWorlds`），不然是 `Hidden.secretWorldsOf` -/
+/-- 对手的奥秘可能的世界：`hist`（和 `histLethal`）时按局面里记着的组筛过（`Hidden.beliefWorlds`），不然是 `Hidden.secretWorldsOf` -/
 def SearchCfg.worldsOf (cfg : SearchCfg) (s : State) : List State :=
-  if cfg.hist then Hidden.beliefWorlds s else Hidden.secretWorldsOf s
+  if cfg.hist && cfg.histLethal then Hidden.beliefWorlds s else Hidden.secretWorldsOf s
 
 /-- 不管对手是哪个奥秘都能斩杀的打法：在可能的世界 `ws`（拿掉自己的牌库）里找万全之策（`Hidden.robustExact`，
 最多试 `cap` 次动作），返回它在第一个世界里走的那一串 -/
@@ -640,7 +645,7 @@ def blindGamble (ws : List Hidden.WWorld) (l : List Action) : Gamble :=
 def SearchCfg.gambleWorlds (cfg : SearchCfg) (s : State) : Option (List Hidden.WWorld) :=
   if !cfg.prob || cfg.exact == 0 || s.opp.hero.hp + s.opp.hero.armor > cfg.exactHp then none
   else
-    let ws := secretWeights s cfg.hist
+    let ws := secretWeights s (cfg.hist && cfg.histLethal)
     if ws.length ≤ 1 then none else some ws
 
 /-- 斩杀成功的概率最大的打法（`Hidden.probExact`，最多试 `exact` 次动作）。试满了还不知道，就用 `xl-` 会打的那一串
@@ -882,6 +887,9 @@ def determinizeFrom (cands : List (Deck × Nat)) (useEvidence : Bool) (orig : De
   对手上回合又放了奥秘，就在每一组后面接上（`Hidden.extendBelief`）。
 * 每真的做一个动作（`execChecked`），回合结束时的触发器结算以后（`noteFinish`），都更新（`Hidden.noteStep`）。
 * 补全时只抽和记录对得上的（`determinizeH`），可能的世界按记录筛过（`SearchCfg.worldsOf`、`secretWeights`）。
+* 第 16 条把这两处拆开看（`SearchCfg.histDet`、`SearchCfg.histLethal`）：`xhd-` 只在补全时用记录，`xhl-` 只在找斩杀、
+  算斩杀概率时用。`xhl-` 补全的局面里对手的奥秘可能是记录已经排除了的，这时按记录筛过的世界里第一个就不是补全的局面
+  （`killsFirst` 看的是这第一个世界）。
 
 对手的奥秘只在自己的回合触发（对手自己的回合里它们不生效），所以对手的奥秘变少只会发生在自己的回合里和自己的回合结束时，
 这两处都更新了；对手的回合里只会在后面多出新放的奥秘。 -/
@@ -1289,7 +1297,7 @@ def Agent.turnBuiltin (ag : Agent) (myDeck oppDeck : Deck) (g : Rng) (s : State)
   | .look =>
     let det : Det := match ag.know with
       | .list => fun g s =>
-        let (d, g) := if ag.cfg.hist then determinizeH oppDeck g s else determinize oppDeck g s
+        let (d, g) := if ag.cfg.hist && ag.cfg.histDet then determinizeH oppDeck g s else determinize oppDeck g s
         ((d, ag.evalFor myDeck oppDeck, (ag.weightsFor oppDeck).eval), g)
       | k =>
         let cands := ag.field.filter fun (d, _) => d.heroPower == oppDeck.heroPower
