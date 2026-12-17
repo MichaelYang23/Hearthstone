@@ -2,7 +2,7 @@
 
 **由 `scripts/import_yugioh.py generate` 生成，请不要手动修改。**
 
-数据日期 2026-12-05。`YuGiOh/RealCards.lean` 收录了 1587 张卡，占全部 14470 张卡（同一张卡的不同密码算一张）的 11.0%。只收录模型能**精确**表示的卡：判断标准是英文效果文本，而不是人工挑选。
+数据日期 2026-12-05。`YuGiOh/RealCards.lean` 收录了 1592 张卡，占全部 14470 张卡（同一张卡的不同密码算一张）的 11.0%。只收录模型能**精确**表示的卡：判断标准是英文效果文本，而不是人工挑选。
 
 ## 收录的卡
 
@@ -12,8 +12,8 @@
 | 仪式怪兽 | 15 | 161 | 没有效果的：效果文本只是「可以用……仪式召唤」「只能用仪式魔法卡……仪式召唤」这样的提示 |
 | 效果怪兽 | 430 | 6353 | 效果文本的每一句都是贯穿 / 直接攻击 / 两次攻击 / 按张数上升或下降攻击力 / 给场上的怪兽加减攻击力 / 不会被战斗破坏 / 不受战斗伤害 / 召唤规则的特殊召唤 / 可以作为 2 只的数量解放 / 可以不用解放作召唤 / 只在伤害步骤内的攻击力变化 / 封锁陷阱卡 / 封锁特殊召唤 / 召唤成功时陷阱卡不能发动 / 攻击之后变成守备表示 / 连击 / 不能选择为攻击对象 / 有条件的直接攻击 / 攻击时对方魔法·陷阱卡不能发动 / 召唤的回合不能攻击的固定写法（封锁特殊召唤的前面可以是「这张卡不能特殊召唤」），或者整段符合一个手坑、从手卡发动的起动效果、诱发效果、起动效果、诱发即时效果的模板（也可以是贯穿 / 直接攻击 / 不能选择为攻击对象加上一个诱发效果）；开头是从墓地除外卡作为代价的召唤规则（前面可以是「这张卡不能通常召唤」）的，其余的部分照样判断；最后一句是把墓地的这张卡除外发动的效果（`GraveFx`）的，前面的部分照样判断（可以什么也没有） |
 | 额外卡组的怪兽 | 95 | 2224 | 不含灵摆怪兽；第一行的素材符合一个模板（融合：卡名、系列、种族、属性、攻击力 / 守备力的上限、通常怪兽；同调：1 只调整 + 1 只（以上）调整以外的怪兽；超量：同样等级的怪兽 n 只（以上）；连接：怪兽 n 只（以上）），开头可以是「必须融合（同调、超量、连接）召唤」「这张卡的融合召唤不用上记的卡不能进行」这样的召唤条件，其余的部分和效果怪兽的条件一样 |
-| 魔法卡 | 228 | 2921 | 通常、速攻、永续、装备、场地、仪式魔法：效果文本整段符合一个模板（仪式魔法：仪式召唤收录了的仪式怪兽，或者某个属性的任意仪式怪兽；最后可以再有一个把墓地的这张卡除外发动的效果，或者一个这张卡离场时诱发的效果） |
-| 陷阱卡 | 128 | 2105 | 通常、反击、永续陷阱：效果文本整段符合一个模板（最后可以再有一个把墓地的这张卡除外发动的效果，或者一个这张卡离场时诱发的效果） |
+| 魔法卡 | 230 | 2921 | 通常、速攻、永续、装备、场地、仪式魔法：效果文本整段符合一个模板（仪式魔法：仪式召唤收录了的仪式怪兽，或者某个属性的任意仪式怪兽；最后可以再有一个把墓地的这张卡除外发动的效果，或者一个这张卡离场时诱发的效果） |
+| 陷阱卡 | 131 | 2105 | 通常、反击、永续陷阱：效果文本整段符合一个模板（最后可以再有一个把墓地的这张卡除外发动的效果，或者一个这张卡离场时诱发的效果） |
 
 ### 仪式怪兽
 
@@ -661,6 +661,7 @@
 | 卡片反转者 | Card Rotator | 通常魔法 | `.positions false true { atk := true, dfn := true, down := some true }` | `.discard 1` |  |  |  |  |
 | 黑羽之宝札 | Cards for Black Feathers | 通常魔法 | `.draw 2` | `.banish 1 { series := some "Blackwing" }` |  | 是 |  | 不能特殊召唤 |
 | 心变 | Change of Heart | 通常魔法 | `.control { faceDown := true }` |  |  |  |  |  |
+| 混沌之种 | Chaos Seed | 通常魔法 | `.recover { attrs := [.light, .dark], races := [.warrior] } .banished` |  |  | 是 | 自己场上有光属性怪兽和暗属性怪兽 |  |
 | 光之援军 | Charge of the Light Brigade | 通常魔法 | `.search { series := some "Lightsworn", maxLevel := 4 } false false` | `.mill 3` |  |  |  |  |
 | 诱发之舞 | Commencement Dance | 仪式魔法 | `.ritual { name := some "舞蹈战士" } false` |  |  |  |  |  |
 | 与奈落的契约 | Contract with the Abyss | 仪式魔法 | `.ritual { attrs := [.dark] } true` |  |  |  |  |  |
@@ -670,7 +671,7 @@
 | 电子紧身衣 | Cyber Shield | 装备魔法 | `.attach { names := ["鹰身女郎", "鹰身女郎三姐妹"] }` |  | `.stats {} 500 0 0 0` |  |  |  |
 | 电脑网交叉清除 | Cynet Crosswipe | 速攻魔法 | `.destroyCard {}` | `.tribute 1 { races := [.cyberse], faceDown := true }` |  |  |  |  |
 | 电脑网挖矿 | Cynet Mining | 通常魔法 | `.search { races := [.cyberse], maxLevel := 4 } false false` | `.discard 1` |  | 是 |  |  |
-| 异次元复活 | D.D.R. - Different Dimension Reincarnation | 装备魔法 | `.reborn true (ban := true)` | `.discard 1` |  |  |  |  |
+| 异次元复活 | D.D.R. - Different Dimension Reincarnation | 装备魔法 | `.reborn true (pile := .banished)` | `.discard 1` |  |  |  |  |
 | 黑·魔·导·爆·裂·破 | Dark Burning Attack | 通常魔法 | `.destroyMonsters false true {}` |  |  |  | 自己场上有「Dark Magician Girl」怪兽 |  |
 | 暗黑都市 | Dark City | 场地魔法 | `.nothing` |  | `.clash { f := { series := some "Destiny HERO" }, role := some true, weaker := true, atkUp := 1000 }` |  |  |  |
 | 黑核 | Dark Core | 通常魔法 | `.destroyCard { spellTraps := false, faceDown := false } true` | `.discard 1` |  |  |  |  |
@@ -742,6 +743,7 @@
 | 镭射炮机甲铠 | Laser Cannon Armor | 装备魔法 | `.attach { races := [.insect] }` |  | `.stats {} 300 0 300 0` |  |  |  |
 | 魔女狩猎 | Last Day of Witch | 通常魔法 | `.destroyMonsters true true { races := [.spellcaster] }` |  |  |  |  |  |
 | 传说之剑 | Legendary Sword | 装备魔法 | `.attach { races := [.warrior] }` |  | `.stats {} 300 0 300 0` |  |  |  |
+| 救援光 | Light of Redemption | 通常魔法 | `.recover { attrs := [.light] } .banished` | `.payLP 800` |  |  |  |  |
 | 闪电风暴 | Lightning Storm | 通常魔法 | `.massRemoval true false`<br>或 `.destroySpellTraps false true` |  |  | 是 | 自己场上没有表侧表示的卡 |  |
 | 闪电旋涡 | Lightning Vortex | 通常魔法 | `.destroyMonsters false true {}` | `.discard 1` |  |  |  |  |
 | 光芒冲击 | Luminous Spark | 场地魔法 | `.nothing` |  | `.stats { attrs := [.light] } 500 0 0 400` |  |  |  |
@@ -891,10 +893,12 @@
 | 次元幽闭 | Dimensional Prison | 通常陷阱 | 对方怪兽宣言攻击时 | `.removeAttacker true 0` |  |  |  |  |  |
 | 神罚 | Divine Punishment | 反击陷阱 | 魔法、陷阱卡、怪兽的效果发动时 | `.negateActivation false` |  |  |  | 场上有「天空的圣域」 |  |
 | 天罚 | Divine Wrath | 反击陷阱 | 怪兽的效果发动时 | `.negateActivation false` | `.discard 1` |  |  |  |  |
+| 牙龙转生 | Dragoncarnation | 通常陷阱 | 没有条件 | `.recover { races := [.dragon] } .banished` |  |  |  |  |  |
 | 吸收盾 | Draining Shield | 通常陷阱 | 对方怪兽宣言攻击时 | `.negateAttack false .heal` |  |  |  |  |  |
 | 地缚波 | Earthbound Wave | 反击陷阱 | 对方发动魔法、陷阱卡时 | `.negateActivation false` |  |  |  | 自己场上有「Earthbound Immortal」怪兽 |  |
 | 元素充能 | Elemental Recharge | 通常陷阱 | 没有条件 | `.tally 1000 { f := some { series := some "Elemental HERO" }, mine := true, faceUp := true } true` |  |  |  |  |  |
-| 暗次元之解放 | Escape from the Dark Dimension | 永续陷阱 | 没有条件 | `.reborn true { attrs := [.dark] } (ban := true)` |  |  |  |  |  |
+| 紧急物体显形 | Emergency Apport | 通常陷阱 | 没有条件 | `.reborn true { races := [.psychic], maxLevel := 5 } (pile := .both)` |  |  |  |  |  |
+| 暗次元之解放 | Escape from the Dark Dimension | 永续陷阱 | 没有条件 | `.reborn true { attrs := [.dark] } (pile := .banished)` |  |  |  |  |  |
 | 突然进化 | Evo-Instant | 通常陷阱 | 没有条件 | `.summonCard .deck { series := some "Evolsaur" } none` | `.tribute 1 { races := [.reptile], faceDown := true }` |  |  |  |  |
 | 粗人对刺 | Expendable Dai | 通常陷阱 | 没有条件 | `.destroyCard {} false 1` | `.tribute 1 { races := [.warrior], faceDown := true }` |  |  |  |  |
 | 羽翼之风 | Feather Wind | 反击陷阱 | 魔法、陷阱卡发动时 | `.negateActivation false` |  |  |  | 自己场上有「元素英雄 羽翼侠」 |  |
@@ -932,7 +936,7 @@
 | 邪神之大灾害 | Malevolent Catastrophe | 通常陷阱 | 对方怪兽宣言攻击时 | `.destroySpellTraps true true` |  |  |  |  |  |
 | 弱体化之假面 | Mask of Weakness | 通常陷阱 | 没有条件 | `.pump { attacking := true, up := false, n := 700 }` |  |  |  |  |  |
 | 布朗宁力 | Mind Over Matter | 反击陷阱 | 自己或对方把怪兽通常召唤、特殊召唤之际，或者魔法、陷阱卡发动时 | `.negateSummon {} .destroy` | `.tribute 1 { races := [.psychic], faceDown := true }` |  |  |  |  |
-| 奇迹之光临 | Miraculous Descent | 永续陷阱 | 没有条件 | `.reborn true { races := [.fairy] } (ban := true)` |  |  |  |  |  |
+| 奇迹之光临 | Miraculous Descent | 永续陷阱 | 没有条件 | `.reborn true { races := [.fairy] } (pile := .banished)` |  |  |  |  |  |
 | 神圣防护罩 -反射镜力- | Mirror Force | 通常陷阱 | 对方怪兽宣言攻击时 | `.massRemoval true false` |  |  |  |  |  |
 | 吊顶 | Needle Ceiling | 通常陷阱 | 没有条件 | `.destroyMonsters true true {}` |  |  |  | 场上有怪兽 4 只以上 |  |
 | 针虫的巢窟 | Needlebug Nest | 通常陷阱 | 没有条件 | `.mill 5 0 true` |  |  |  |  |  |
@@ -953,7 +957,7 @@
 | 真红眼之魂 | Red-Eyes Spirit | 通常陷阱 | 没有条件 | `.reborn true { series := some "Red-Eyes" }` |  |  |  |  |  |
 | 休战增援 | Reinforce Truth | 通常陷阱 | 没有条件 | `.summonCard .deck { races := [.warrior], maxLevel := 2 } none` |  |  |  |  | 不能进行战斗阶段 |
 | 援军 | Reinforcements | 通常陷阱 | 没有条件 | `.pump { n := 500 }` |  |  |  |  |  |
-| 化石岩之解放 | Release from Stone | 永续陷阱 | 没有条件 | `.reborn true { races := [.rock] } (ban := true)` |  |  |  |  |  |
+| 化石岩之解放 | Release from Stone | 永续陷阱 | 没有条件 | `.reborn true { races := [.rock] } (pile := .banished)` |  |  |  |  |  |
 | 六武众推参！ | Return of the Six Samurai | 通常陷阱 | 没有条件 | `.reborn true { series := some "Six Samurai" }` |  |  |  |  |  |
 | 能量提升 | Rising Energy | 通常陷阱 | 没有条件 | `.pump { n := 1500 }` | `.discard 1` |  |  |  |  |
 | 王宫的通告 | Royal Decree | 永续陷阱 | 没有条件 | `.nothing` |  | `.negateTraps` |  |  |  |
@@ -975,6 +979,7 @@
 | 六芒星之咒缚 | Spellbinding Circle | 永续陷阱 | 没有条件 | `.attach { side := some .opp, faceDown := true }` |  | `.bind 0` |  |  |  |
 | 火灵术-「红」 | Spiritual Fire Art - Kurenai | 通常陷阱 | 没有条件 | `.damage 0 0` | `.tribute 1 { attrs := [.fire], faceDown := true } true` |  |  |  |  |
 | 星尘的残光 | Stardust Flash | 通常陷阱 | 没有条件 | `.reborn true { series := some "Stardust" }` |  |  |  |  |  |
+| 超越天翔 | Supersoaring | 通常陷阱 | 没有条件 | `.reborn false { races := [.dinosaur] } (pile := .both)` |  |  | 是 |  |  |
 | 强欲的赠物 | The Gift of Greed | 通常陷阱 | 没有条件 | `.draws 0 2 0` |  |  |  |  |  |
 | 威吓之咆哮 | Threatening Roar | 通常陷阱 | 没有条件 | `.noAttacks` |  |  |  |  |  |
 | 激流葬 | Torrential Tribute | 通常陷阱 | 自己或对方召唤、反转召唤、特殊召唤怪兽时 | `.destroyMonsters true true` |  |  |  |  |  |
@@ -1019,7 +1024,7 @@
 
 | 缺少的机制 | 涉及的卡 |
 |---|---|
-| 其他通常魔法、速攻魔法、通常陷阱、反击陷阱的效果（召唤无效的其他写法、回到手卡、表示形式变更的其他写法、其他代价……） | 2953 张 |
+| 其他通常魔法、速攻魔法、通常陷阱、反击陷阱的效果（召唤无效的其他写法、回到手卡、表示形式变更的其他写法、其他代价……） | 2948 张 |
 | 留在场上的卡的其他持续效果（永续、装备、场地魔法，永续陷阱） | 1652 张 |
 | 额外卡组的怪兽的其他素材写法（「卡名不同的怪兽」「包含……的怪兽」「效果怪兽」……）、其他效果（其他召唤条件、取除超量素材之后的其他效果、看连接标记的效果……） | 2129 张 |
 | 有效果的仪式怪兽，其他仪式魔法（别的写法、仪式召唤收录不了的怪兽、解放墓地的怪兽……） | 211 张 |

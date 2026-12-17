@@ -155,11 +155,18 @@ import YuGiOh.TurnBound
   （`State.normalSummon_staysOn`、`State.payCost_staysOn`、`State.releaseToGrave_staysOn`）。六芒星之咒缚
   （「选择的怪兽破坏时，这张卡破坏」，`Card.staysOnLeave`）也是这样；暗之咒缚（「那只怪兽离场时」）照样送去墓地，
   正统的血统、天使升降术（`Bond.strict`）也是（`State.bounceMonster_strict`）。
-* **以除外的怪兽为对象特殊召唤**（奇迹之光临、化石岩之解放、暗次元之解放、异次元复活：`Effect.reborn` 的 `ban`）：
+* **以除外的怪兽为对象特殊召唤**（奇迹之光临、化石岩之解放、暗次元之解放、异次元复活：`Effect.reborn` 的 `pile` 是
+  `Pile.banished`）：
   只能以除外状态里满足条件的怪兽为对象（`State.refFor_reborn_ban_filter`、`State.refFor_reborn_ban_own`），
   不能以墓地的怪兽为对象，死者苏生这类以墓地为对象的卡也不能以除外的怪兽为对象（`State.refFor_reborn_ban_grave`）。
   结算时对象还在除外状态的话离开除外状态，表侧攻击表示特殊召唤（`State.resolve_reborn_ban`）；连锁上的位置和墓地
   一样换算（`State.banOut`），对象已经不在了的话什么都不做（`State.resolve_reborn_ban_gone`）。
+* **以墓地或除外状态的怪兽为对象特殊召唤**（紧急物体显形、超越天翔：`Pile.both`）：墓地的怪兽和死者苏生一样，
+  除外的怪兽和奇迹之光临一样（`State.refFor_reborn_both`）；结算和对象在哪里有关，和 `pile` 无关
+  （`State.resolve_reborn_pile`）。
+* **以除外的怪兽为对象加入手卡**（牙龙转生、救援光、混沌之种：`Effect.recover` 的 `pile`）：只能以自己除外状态里
+  满足条件的卡为对象（`State.refFor_recover_ban`），墓地的卡不能选，以墓地为对象的卡也不能选除外的卡
+  （`State.refFor_recover_ban_grave`）；结算时对象还在除外状态的话加入手卡（`State.resolve_recover_ban`）。
 * **回到手卡**：以场上的卡为对象回到手卡（强制脱出装置）和破坏一样选对象（`State.refFor_bounce_kind`、
   `State.refFor_bounce_side`、`State.refFor_bounce_monster`）。结算时对象还在、还是条件里的表示形式的话回到手卡
   （`State.resolve_bounce_monster`），否则什么都不做（`State.resolve_bounce_gone`）。只拿走这一只
@@ -1047,7 +1054,7 @@ theorem State.Frame.reborn {how : SpHow} {s : State} {who side : Side} {i : Nat}
   exact State.Frame.addSpecial (os := os) (link := link) (extra := extra) h1
     (by cases side <;> cases who <;> exact hok)
 
-/-- 从除外状态特殊召唤（`Effect.reborn` 的 `ban`）：和 `State.Frame.reborn` 一样 -/
+/-- 从除外状态特殊召唤（`Effect.reborn` 的 `pile`）：和 `State.Frame.reborn` 一样 -/
 theorem State.Frame.rebornBan {how : SpHow} {s : State} {who side : Side} {i : Nat} {m : Monster}
     {os : List Monster} {link extra : Bool} (hok : placeOk who (s.player who).monsters os link extra m.zone = true) :
     s.Frame { (s.modifyPlayer side fun p => { p with banished := p.banished.eraseIdx i }).modifyPlayer who
@@ -1222,13 +1229,17 @@ theorem State.resolve_frame (s : State) (who : Side) (e : Effect) (r : Option Re
   | recover f =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       try frame_tac
-    split
-    · split
+    -- 从墓地（`noteGrave`）和从除外状态（`noteBan`）一样
+    all_goals
+      split
       · split
-        · exact State.Frame.noteGrave (State.Frame.search (fun p => ⟨rfl, rfl, rfl⟩))
+        · split
+          · first
+            | exact State.Frame.noteGrave (State.Frame.search (fun p => ⟨rfl, rfl, rfl⟩))
+            | exact State.Frame.noteBan (State.Frame.search (fun p => ⟨rfl, rfl, rfl⟩))
+          · frame_tac
         · frame_tac
       · frame_tac
-    · frame_tac
   | banishGrave f =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       try frame_tac
@@ -12576,11 +12587,11 @@ theorem State.spellFx_not_monsterEffect {s : State} {w : Side} {opp : Bool} {l :
 
 /-! ## 以除外的怪兽为对象特殊召唤（奇迹之光临、化石岩之解放、暗次元之解放、异次元复活） -/
 
-/-- **除外状态和墓地分开**：以除外的怪兽为对象的卡（`Effect.reborn` 的 `ban`）不能以墓地的怪兽为对象；
+/-- **除外状态和墓地分开**：以除外的怪兽为对象的卡（`Effect.reborn` 的 `pile` 是 `.banished`）不能以墓地的怪兽为对象；
 死者苏生这类以墓地的怪兽为对象的卡也不能以除外的怪兽为对象 -/
 theorem State.refFor_reborn_ban_grave (s : State) (who : Side) (own : Bool) (f : CardFilter) (dfn neg : Bool)
     (side : Side) (i : Nat) (z : Zone) :
-    s.refFor who (.reborn own f dfn neg true) (some (.grave side i z)) = none ∧
+    s.refFor who (.reborn own f dfn neg .banished) (some (.grave side i z)) = none ∧
       s.refFor who (.reborn own f dfn neg) (some (.banished side i z)) = none := by
   constructor <;> simp [State.refFor]
 
@@ -12589,13 +12600,13 @@ theorem State.refFor_reborn_ban_grave (s : State) (who : Side) (own : Bool) (f :
 theorem State.refFor_reborn_ban_filter (s : State) (who : Side) (own : Bool) (f : CardFilter) (dfn neg : Bool)
     (side : Side) (i : Nat) (z : Zone) {c : Card} (hc : (s.player side).banished[i]? = some c)
     (hf : f.matches c = false ∨ c.canSpecial = false) :
-    s.refFor who (.reborn own f dfn neg true) (some (.banished side i z)) = none := by
+    s.refFor who (.reborn own f dfn neg .banished) (some (.banished side i z)) = none := by
   rcases hf with hf | hf <;> simp [State.refFor, hc, hf]
 
 /-- 「除外的 1 只自己怪兽」（`own` 为真）不能以对方除外的怪兽为对象 -/
 theorem State.refFor_reborn_ban_own (s : State) (who : Side) (f : CardFilter) (dfn neg : Bool) (i : Nat)
     (z : Zone) :
-    s.refFor who (.reborn true f dfn neg true) (some (.banished who.other i z)) = none := by
+    s.refFor who (.reborn true f dfn neg .banished) (some (.banished who.other i z)) = none := by
   cases hc : (s.player who.other).banished[i]? <;> cases who <;> simp_all [State.refFor, Side.other]
 
 /-- **从除外状态特殊召唤**：对象还在除外状态（连锁上先结算的环让除外状态前面的卡离开了的话，现在是第 `j` 张，
@@ -12605,13 +12616,13 @@ theorem State.resolve_reborn_ban (s : State) (who side : Side) (own : Bool) (f :
     (hc : (s.player side).banished[j]? = some c) (hk : c.kind = .monster spec)
     (hok : (placeOk who (s.player who).monsters (s.player who.other).monsters c.isLink false z &&
       s.maySpecial who c .effect) = true) :
-    ((s.resolve who (.reborn own f false false true) (some (.banished side i c z))).player who).monsters =
+    ((s.resolve who (.reborn own f false false .banished) (some (.banished side i c z))).player who).monsters =
       (s.player who).monsters ++
         [{ id := s.nextId, name := c.name, spec, series := c.series, summoned := true,
            foreign := side != who, zone := z }] ∧
-    ((s.resolve who (.reborn own f false false true) (some (.banished side i c z))).player side).banished =
+    ((s.resolve who (.reborn own f false false .banished) (some (.banished side i c z))).player side).banished =
       (s.player side).banished.eraseIdx j ∧
-    (s.resolve who (.reborn own f false false true) (some (.banished side i c z))).banOut =
+    (s.resolve who (.reborn own f false false .banished) (some (.banished side i c z))).banOut =
       s.banOut ++ [(side, [j])] := by
   simp only [Bool.and_eq_true] at hok
   simp only [State.resolve, hj, hc, hk, beq_self_eq_true, hok.1, hok.2, Bool.and_self, ↓reduceIte]
@@ -12620,7 +12631,67 @@ theorem State.resolve_reborn_ban (s : State) (who side : Side) (own : Bool) (f :
 /-- **对象不在了**：结算时对象已经离开了除外状态（`graveIdx` 是 `none`），什么都不做 -/
 theorem State.resolve_reborn_ban_gone (s : State) (who side : Side) (own : Bool) (f : CardFilter) (dfn neg : Bool)
     (i : Nat) (c : Card) (z : Zone) (hj : graveIdx side s.banOut i = none) :
-    s.resolve who (.reborn own f dfn neg true) (some (.banished side i c z)) = s := by
+    s.resolve who (.reborn own f dfn neg .banished) (some (.banished side i c z)) = s := by
   simp [State.resolve, hj]
+
+/-! ## 以墓地或除外状态的怪兽为对象特殊召唤（紧急物体显形、超越天翔） -/
+
+/-- **两处都可以**（`Pile.both`）：以墓地的怪兽为对象时和死者苏生这类以墓地为对象的卡一样，以除外的怪兽为对象时
+和奇迹之光临这类以除外状态为对象的卡一样 -/
+theorem State.refFor_reborn_both (s : State) (who : Side) (own : Bool) (f : CardFilter) (dfn neg : Bool)
+    (side : Side) (i : Nat) (z : Zone) :
+    s.refFor who (.reborn own f dfn neg .both) (some (.grave side i z)) =
+      s.refFor who (.reborn own f dfn neg) (some (.grave side i z)) ∧
+    s.refFor who (.reborn own f dfn neg .both) (some (.banished side i z)) =
+      s.refFor who (.reborn own f dfn neg .banished) (some (.banished side i z)) := ⟨rfl, rfl⟩
+
+/-- **结算和 `pile` 无关**：只看对象在墓地还是除外状态（`Ref.grave`、`Ref.banished`） -/
+theorem State.resolve_reborn_pile (s : State) (who : Side) (own : Bool) (f : CardFilter) (dfn neg : Bool) (p : Pile)
+    (r : Option Ref) :
+    s.resolve who (.reborn own f dfn neg p) r = s.resolve who (.reborn own f dfn neg) r := by
+  cases p <;> cases r with
+  | none => rfl
+  | some r => cases r <;> rfl
+
+/-! ## 以除外的怪兽为对象加入手卡（牙龙转生、救援光、混沌之种） -/
+
+/-- **只能以自己除外状态里满足条件的卡为对象**：`recover f .banished` 的对象是自己除外状态里满足 `f` 的一张卡 -/
+theorem State.refFor_recover_ban {s : State} {who side : Side} {f : CardFilter} {i : Nat} {z : Zone}
+    {r : Option Ref} (h : s.refFor who (.recover f .banished) (some (.banished side i z)) = some r) :
+    side = who ∧ ∃ c, (s.player side).banished[i]? = some c ∧ f.matches c = true ∧
+      r = some (.banished side i c z) := by
+  simp only [State.refFor] at h
+  split at h
+  · rename_i c hc
+    split at h
+    · rename_i hok
+      simp only [Bool.and_eq_true, beq_iff_eq] at hok
+      simp only [Option.some.injEq] at h
+      exact ⟨hok.1.1, c, hc, hok.1.2, h.symm⟩
+    · contradiction
+  · contradiction
+
+/-- **除外状态和墓地分开**：以除外的卡为对象加入手卡的卡不能以墓地的卡为对象，魔法石采掘这类以墓地为对象的卡
+也不能以除外的卡为对象 -/
+theorem State.refFor_recover_ban_grave (s : State) (who : Side) (f : CardFilter) (side : Side) (i : Nat) (z : Zone) :
+    s.refFor who (.recover f .banished) (some (.grave side i z)) = none ∧
+      s.refFor who (.recover f) (some (.banished side i z)) = none := by
+  constructor <;> simp [State.refFor]
+
+/-- **先看除外状态**：先支付代价、再选对象的效果，支付代价之前除外状态里就要有满足条件的卡 -/
+theorem State.costFirstOk_recover_ban (s : State) (who : Side) (f : CardFilter) :
+    s.costFirstOk who (.recover f .banished) = (s.player who).banished.any f.matches := rfl
+
+/-- **结算**：对象还在除外状态（连锁上先结算的环让除外状态前面的卡离开了的话，现在是第 `j` 张，`State.banOut`）的话，
+离开除外状态加入手卡（放在最后，`Card.reset`）；记下离开除外状态的位置 -/
+theorem State.resolve_recover_ban (s : State) (who : Side) (f : CardFilter) (p : Pile) (i j : Nat) (c : Card)
+    (z : Zone) (hj : graveIdx who s.banOut i = some j) (hc : (s.player who).banished[j]? = some c)
+    (hm : f.matches c = true) :
+    let t := s.resolve who (.recover f p) (some (.banished who i c z))
+    (t.player who).banished = (s.player who).banished.eraseIdx j ∧
+      (t.player who).hand = (s.player who).hand ++ [c.reset] ∧ (t.player who).deck = (s.player who).deck ∧
+      t.banOut = s.banOut ++ [(who, [j])] := by
+  simp only [State.resolve, hj, hc, hm, beq_self_eq_true, Bool.and_self, ↓reduceIte]
+  cases who <;> simp [State.modifyPlayer, State.player, State.noteBan]
 
 end YuGiOh

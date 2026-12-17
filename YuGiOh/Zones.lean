@@ -717,13 +717,17 @@ theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option 
   | recover f =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       try zones_tac
-    split
-    · split
+    -- 从墓地（`noteGrave`）和从除外状态（`noteBan`）一样
+    all_goals
+      split
       · split
-        · exact State.ZonesOk.noteGrave (State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h)
+        · split
+          · first
+            | exact State.ZonesOk.noteGrave (State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h)
+            | exact State.ZonesOk.noteBan (State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h)
+          · zones_tac
         · zones_tac
       · zones_tac
-    · zones_tac
   | banishGrave f =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       try zones_tac

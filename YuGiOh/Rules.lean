@@ -58,8 +58,9 @@ import YuGiOh.Basic
 * 苏生（`Effect.reborn own f dfn`）`dfn` 为真时表侧守备表示特殊召唤（战线复归、浮上、遗式兽），
   连接怪兽不能守备表示，选不到（`State.refFor`）；「这张卡召唤成功时，以自己墓地的怪兽为对象」加入手卡或者
   特殊召唤的诱发效果（`TrigEffect.recover`、`TrigEffect.reborn`）发动时选对象（`.trigger i (some (.grave .mine j))`），
-  和魔法陷阱卡的 `Effect.recover`、`Effect.reborn` 一样结算。`ban` 为真时以除外状态的怪兽为对象
-  （`Target.banished`），先结算的环让前面的卡离开除外状态的话，和墓地一样换算位置（`State.banOut`）。
+  和魔法陷阱卡的 `Effect.recover`、`Effect.reborn` 一样结算。`pile`（`Pile`）是 `.banished` 时以除外状态的怪兽为对象
+  （`Target.banished`），`.both` 时墓地和除外状态的都可以；先结算的环让前面的卡离开除外状态的话，和墓地一样
+  换算位置（`State.banOut`）。
 * 效果无效（`Monster.negate`）：「特殊召唤，但效果无效」（苏生的 `neg`、`SummonFrom.negate`）放到场上的怪兽
   一开始就是效果无效的（「特殊召唤成功时」的效果照样诱发）；禁忌的圣杯（`Pump.negate`）结算时那只怪兽表侧表示的话
   攻击力上升、效果无效。效果无效的怪兽照样能发动效果，但是不处理（发动时记下 `Link.negated`）；连锁上怪兽在场上
@@ -1569,13 +1570,25 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
                      locked := if lock then p.locked ++ [c.name] else p.locked }).noteGrave who [i]
       else s
     | none => s
-  | .recover f, some (.grave side i c _) =>
+  | .recover f _, some (.grave side i c _) =>
     match graveIdx side s.graveOut i with
     | some i =>
       match (s.player who).grave[i]? with
       | some c' =>
         if side == who && c' == c && f.matches c then
           (s.modifyPlayer who fun p => { p with grave := p.grave.eraseIdx i, hand := p.hand ++ [c.reset] }).noteGrave side [i]
+        else s
+      | none => s
+    | none => s
+  | .recover f _, some (.banished side i c _) =>
+    -- 和墓地一样（`State.banOut` 换算位置），只是从除外状态加入手卡
+    match graveIdx side s.banOut i with
+    | some i =>
+      match (s.player who).banished[i]? with
+      | some c' =>
+        if side == who && c' == c && f.matches c then
+          (s.modifyPlayer who fun p =>
+            { p with banished := p.banished.eraseIdx i, hand := p.hand ++ [c.reset] }).noteBan side [i]
         else s
       | none => s
     | none => s
@@ -2662,7 +2675,7 @@ def State.refFor (s : State) (who : Side) : Effect → Option Target → Option 
     match (s.player side).monsters[i]? with
     | some m => if (if side == who then mine else opp) && p.moves m then some (some (.monster m.id)) else none
     | none => none
-  | .reborn own f dfn _ false, some (.grave side i z) =>
+  | .reborn own f dfn _ .grave, some (.grave side i z) | .reborn own f dfn _ .both, some (.grave side i z) =>
     match (s.player side).grave[i]? with
     | some c =>
       -- 连接怪兽不能守备表示特殊召唤
@@ -2672,7 +2685,8 @@ def State.refFor (s : State) (who : Side) : Effect → Option Target → Option 
         some (some (.grave side i c z))
       else none
     | none => none
-  | .reborn own f dfn _ true, some (.banished side i z) =>
+  | .reborn own f dfn _ .banished, some (.banished side i z)
+  | .reborn own f dfn _ .both, some (.banished side i z) =>
     match (s.player side).banished[i]? with
     | some c =>
       if (!own || side == who) && f.matches c && c.canSpecial && (!dfn || !c.isLink) &&
@@ -2777,11 +2791,16 @@ def State.refFor (s : State) (who : Side) : Effect → Option Target → Option 
     if [Side.mine, .opp].any fun w => (s.player w).monsters.any (t.ok who w) then some none else none
   | .fusion f h, none => if s.canChoose who (.fusion f h) then some none else none
   | .ritual f e, none => if s.canChoose who (.ritual f e) then some none else none
-  | .recover f, some (.grave side i z) =>
+  | .recover f .grave, some (.grave side i z) | .recover f .both, some (.grave side i z) =>
     match (s.player side).grave[i]? with
     | some c =>
       -- 加入手卡不用选格子：只用这张卡的第一个格子
       if side == who && f.matches c && c.graveZones.head? == some z then some (some (.grave side i c z)) else none
+    | none => none
+  | .recover f .banished, some (.banished side i z) | .recover f .both, some (.banished side i z) =>
+    match (s.player side).banished[i]? with
+    | some c =>
+      if side == who && f.matches c && c.graveZones.head? == some z then some (some (.banished side i c z)) else none
     | none => none
   | .refill, none =>
     let p := s.player who
@@ -2906,7 +2925,7 @@ def Player.payFor (p : Player) (fromHand : Bool) (i : Nat) (c : Card) (d : List 
 
 /-- 先支付代价、再选对象的效果（「丢弃……，然后以……为对象」：从墓地加入手卡的 `Effect.recover`） -/
 def Effect.costFirst : Effect → Bool
-  | .recover _ => true
+  | .recover .. => true
   -- 手札抹杀：数自己的手卡时不算这张卡（ygopro：`if e:GetHandler():IsLocation(LOCATION_HAND) then h1=h1-1`），
   -- 所以也在卡离开手卡之后再看能不能发动
   | .handReset none => true
@@ -2927,9 +2946,12 @@ def State.targetState (s : State) (fromHand : Bool) (i : Nat) (c : Card) (d : Li
   else s
 
 /-- 先支付代价、再选对象的效果（`Effect.costFirst`），支付代价之前就要有可以选的对象：
-`who` 一方的墓地里已经有满足条件的卡（之后选的可以是作为代价丢弃的卡） -/
+`who` 一方的墓地里已经有满足条件的卡（之后选的可以是作为代价丢弃的卡）；以除外状态的卡为对象的话（`Pile`）
+是除外状态里 -/
 def State.costFirstOk (s : State) (who : Side) : Effect → Bool
-  | .recover f => (s.player who).grave.any f.matches
+  | .recover f .grave => (s.player who).grave.any f.matches
+  | .recover f .banished => (s.player who).banished.any f.matches
+  | .recover f .both => (s.player who).grave.any f.matches || (s.player who).banished.any f.matches
   | _ => true
 
 /-- `who` 现在能发动有誓约 `o` 的卡吗：这回合还没有做过誓约禁止的事。特殊召唤、通常召唤或盖放记在玩家上

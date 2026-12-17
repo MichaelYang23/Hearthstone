@@ -747,6 +747,16 @@ inductive LPFx where
   | drawGap (per : Nat)
   deriving Repr, DecidableEq
 
+/-- 以墓地或除外状态的卡为对象的效果（`Effect.reborn`、`Effect.recover`）的对象在哪里 -/
+inductive Pile where
+  /-- 墓地（`Target.grave`） -/
+  | grave
+  /-- 除外状态（`Target.banished`；除外的卡在模型里都是表侧表示） -/
+  | banished
+  /-- 墓地或者除外状态，两处的都可以选。紧急物体显形、超越天翔 -/
+  | both
+  deriving Repr, DecidableEq
+
 /--
 卡的效果：一个很小的领域专用语言。和炉石那边一样，效果是**数据**，
 它的含义只由 `Rules.lean` 里的 `State.resolve` 给出。「自己」「对方」都是相对于发动效果的一方。
@@ -793,9 +803,10 @@ inductive Effect where
   战线复归、浮上守备表示特殊召唤。`neg` 为真时特殊召唤的怪兽效果无效（`Monster.negate`）。
   留在场上的卡（活死人的呼声、过早的埋葬）之后和这只怪兽连在一起（怎么连着见 `Card.bond`）。
   这回合不能特殊召唤的话不能发动，发动之后才不能特殊召唤的话（连锁上后面的卡的誓约）结算时不特殊召唤。
-  `ban` 为真时对象是除外状态的怪兽，不是墓地的（`Target.banished`）：奇迹之光临（天使族）、化石岩之解放（岩石族）、
-  暗次元之解放（暗属性）、异次元复活 -/
-  | reborn (own : Bool) (f : CardFilter := {}) (dfn : Bool := false) (neg : Bool := false) (ban : Bool := false)
+  `pile` 是对象在哪里（`Pile`）：除外状态（`Target.banished`）的奇迹之光临（天使族）、化石岩之解放（岩石族）、
+  暗次元之解放（暗属性）、异次元复活；墓地或除外状态的紧急物体显形（自己的 5 星以下的念动力族）、
+  超越天翔（双方的恐龙族） -/
+  | reborn (own : Bool) (f : CardFilter := {}) (dfn : Bool := false) (neg : Bool := false) (pile : Pile := .grave)
   /-- 破坏自己（`mine`）和 / 或对方（`opp`）的魔法与陷阱区的全部卡。大风暴、鹰身女妖的羽毛扫。
   范围内没有卡时不能发动。 -/
   | destroySpellTraps (mine opp : Bool)
@@ -864,8 +875,9 @@ inductive Effect where
   | search (f : CardFilter) (lock : Bool) (fromGrave : Bool)
   /-- 以自己墓地 1 张满足 `f` 的卡为对象，加入手卡。魔法石采掘、魔法再生（魔法卡），死者转生（怪兽）。
   先支付代价、再选对象（「丢弃 2 张手卡，然后以……为对象」：可以选作为代价送去墓地的卡，见 `State.activateCard`）。
-  可以选魔法陷阱卡的话（`f` 的种类不是怪兽卡），这张卡要有丢弃手卡的代价（`CardKind.effect?`，见 `TurnBound.lean`） -/
-  | recover (f : CardFilter)
+  可以选魔法陷阱卡的话（`f` 的种类不是怪兽卡），这张卡要有丢弃手卡的代价（`CardKind.effect?`，见 `TurnBound.lean`）。
+  `pile` 是对象在哪里（`Pile`）：除外状态的牙龙转生（龙族）、救援光（光属性）、混沌之种（光属性或暗属性的战士族） -/
+  | recover (f : CardFilter) (pile : Pile := .grave)
   /-- 以攻击的怪兽为对象，那只怪兽的攻击力只在这次伤害计算时变成 0。雷魔神-桑迦、风魔神-修迦、水魔神-斯迦 -/
   | zeroAttacker
   /-- 自己的手卡（`hand` 为假时不行）、自己场上的怪兽作为素材，从额外卡组融合召唤 1 只满足 `f` 的融合怪兽
@@ -965,7 +977,7 @@ inductive Effect where
 以外都是。
 怪兽的诱发即时效果、起动效果只能是这样的效果 -/
 def Effect.safe : Effect → Bool
-  | .toFaceDown | .reborn .. | .recover _ | .negateSummon _ .hand => false
+  | .toFaceDown | .reborn .. | .recover .. | .negateSummon _ .hand => false
   | .summonCard src _ _ => !src.fromGrave
   | .search _ _ g => !g
   | .bounce f => !f.monsters && !f.faceUp
@@ -977,7 +989,7 @@ def Effect.safe : Effect → Bool
 能选表侧表示的魔法陷阱卡的话 30；其他 26 -/
 def Effect.growth (e : Effect) : Nat :=
   match e with
-  | .recover f => if f.sort == .monster then 26 else 30
+  | .recover f _ => if f.sort == .monster then 26 else 30
   | .bounce f => if !f.monsters && !f.faceUp then 0 else if f.spellTraps && f.faceUp then 30 else 26
   | _ => 26 * (!e.safe).toNat
 
@@ -2081,7 +2093,8 @@ inductive Ref where
   /-- 任意数量特殊召唤（`Effect.swarm`）：自己卡组（手卡）的这几张（编号和是否守备表示，`Target.many`）。
   结算时才选，选好之后马上处理 -/
   | many (picks : List (Nat × Bool))
-  /-- 除外状态的卡（`side` 一方的第 `idx` 张，卡本身是 `card`）；特殊召唤的话放在 `zone`（`Effect.reborn` 的 `ban`） -/
+  /-- 除外状态的卡（`side` 一方的第 `idx` 张，卡本身是 `card`）；特殊召唤的话放在 `zone`
+  （`Effect.reborn`、`Effect.recover` 的 `pile`） -/
   | banished (side : Side) (idx : Nat) (card : Card) (zone : Zone := .main)
   deriving Repr, DecidableEq
 
@@ -2164,7 +2177,8 @@ structure State where
   连锁上以墓地的卡为对象的一环记的是位置；先结算的环让前面的卡离开墓地的话，位置要往前挪，
   对象自己离开了的话就不处理（`graveIdx`）。连锁结算完清空 -/
   graveOut : List (Side × List Nat) := []
-  /-- 和 `graveOut` 一样，这次连锁结算中离开除外状态的卡（`Effect.reborn` 的 `ban`）。连锁结算完清空 -/
+  /-- 和 `graveOut` 一样，这次连锁结算中离开除外状态的卡（`Effect.reborn`、`Effect.recover` 的 `pile`）。
+  连锁结算完清空 -/
   banOut : List (Side × List Nat) := []
   /-- 这次连锁里已经结算完、送去了墓地的卡（发动的一方、卡），按结算的顺序。ygopro 里它们要等整个连锁
   结算完才离场（`core.leave_confirmed`），结算后面的环时还在场上，数场上的卡时也要数（`State.chainCards`）。
@@ -2228,7 +2242,7 @@ inductive Target where
   里侧守备表示的话都是 `true`）；可以一张也不选的话可以是空的。只在结算时选卡用 -/
   | many (picks : List (Nat × Bool))
   /-- `side` 一方除外状态的第 `idx` 张卡（从 0 开始，按除外的顺序）；特殊召唤的话放在 `zone`（同 `grave`）。
-  以除外状态的怪兽为对象特殊召唤的卡（`Effect.reborn` 的 `ban`） -/
+  以除外状态的怪兽为对象特殊召唤、加入手卡的卡（`Effect.reborn`、`Effect.recover` 的 `pile`） -/
   | banished (side : Side) (idx : Nat) (zone : Zone := .main)
   deriving Repr, DecidableEq
 

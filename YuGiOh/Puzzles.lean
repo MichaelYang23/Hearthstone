@@ -12201,4 +12201,138 @@ theorem puzzle303_rules :
       some (0, ["异次元复活"], ["青眼白龙"]) := by
   decide +kernel
 
+/-! ## 残局 304：救援光与牙龙转生
+
+自己手卡是救援光（通常魔法：支付 800 基本分，以除外的 1 只自己的光属性怪兽为对象，加入手卡），魔法与陷阱区
+盖着牙龙转生（通常陷阱：以除外的 1 只自己的龙族怪兽为对象，加入手卡），除外状态有元素英雄 电光侠（光属性
+战士族，攻 1600）、猎龙（暗属性龙族，攻 1700）和紫翠玉龙（光属性龙族，攻 2000）。对手场上什么也没有，
+基本分 2000。
+
+两张卡都能把紫翠玉龙加入手卡，通常召唤，直接攻击：2000。救援光选不了暗属性的猎龙，牙龙转生选不了战士族的
+电光侠。 -/
+
+def puzzle304 (lp : Nat) : State :=
+  State.setup { hand := [lightOfRedemption], spellTraps := [dragoncarnation.toSet],
+                banished := [elementalHEROSparkman, hunterDragon, alexandriteDragon] } { lp }
+
+theorem puzzle304_line :
+    (puzzle304 2000).isLethal [.activate 0 (some (.banished .mine 2)), .pass, .pass, .summon 0 [], .pass, .pass,
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by
+  decide +kernel
+
+theorem puzzle304_wins : (puzzle304 2000).Wins := by decide +kernel
+
+theorem puzzle304_lp2001 : ¬ (puzzle304 2001).Wins := by decide +kernel
+
+/-- 救援光只能选光属性，牙龙转生只能选龙族；救援光支付 800 基本分，选的怪兽加入手卡；墓地的怪兽、对手除外的
+怪兽都不能选；两张卡连锁选同一只的话，后发动先结算的牙龙转生把它加入手卡，救援光什么也不做 -/
+theorem puzzle304_rules :
+    ((puzzle304 8000).run [.activate 0 (some (.banished .mine 1))]).isSome = false ∧
+    ((puzzle304 8000).run [.activateSet 0 (some (.banished .mine 0))]).isSome = false ∧
+    ((puzzle304 8000).run [.activate 0 (some (.banished .mine 0)), .pass, .pass]).map
+      (fun s => (s.me.lp, s.me.hand.map (·.name), s.me.banished.map (·.name), s.me.grave.map (·.name))) =
+      some (7200, ["元素英雄 电光侠"], ["猎龙", "紫翠玉龙"], ["救援光"]) ∧
+    ((puzzle304 8000).run [.activateSet 0 (some (.banished .mine 1)), .pass, .pass]).map
+      (fun s => (s.me.hand.map (·.name), s.me.banished.map (·.name))) =
+      some (["救援光", "猎龙"], ["元素英雄 电光侠", "紫翠玉龙"]) ∧
+    ((State.setup { hand := [lightOfRedemption], grave := [alexandriteDragon] } {}).run
+      [.activate 0 (some (.grave .mine 0))]).isSome = false ∧
+    ((State.setup { hand := [lightOfRedemption] } { banished := [alexandriteDragon] }).run
+      [.activate 0 (some (.banished .opp 0))]).isSome = false ∧
+    ((puzzle304 8000).run [.activate 0 (some (.banished .mine 2)), .pass,
+      .activateSet 0 (some (.banished .mine 2)), .pass, .pass]).map
+      (fun s => (s.me.hand.map (·.name), s.me.banished.map (·.name))) =
+      some (["紫翠玉龙"], ["元素英雄 电光侠", "猎龙"]) := by
+  decide +kernel
+
+/-! ## 残局 305：混沌之种
+
+自己场上有魔法剑士 尼奥（光属性，攻 1700）和恶魔龙（暗属性，攻 1500），手卡是混沌之种（通常魔法：自己场上
+有光属性和暗属性怪兽的场合，以除外的 1 只自己的光属性或暗属性的战士族怪兽为对象，加入手卡；1 回合只能发动
+1 张），除外状态有圣骑士 阿托利斯（光属性战士族，攻 1800）、猎龙（暗属性龙族，攻 1700）和魔键铳士-克莱维斯
+（暗属性战士族，攻 1900）。对手场上什么也没有，基本分 5100。
+
+混沌之种把克莱维斯加入手卡，通常召唤，三只直接攻击：5100。选阿托利斯只有 5000，猎龙不是战士族，选不了。 -/
+
+def puzzle305 (lp : Nat) : State :=
+  State.setup { monsters := [neoTheMagicSwordsman.toMonster, koumoriDragon.toMonster], hand := [chaosSeed],
+                banished := [nobleKnightArtorigus, hunterDragon, clavkiysTheMagikeySkyblaster] } { lp }
+
+theorem puzzle305_line :
+    (puzzle305 5100).isLethal [.activate 0 (some (.banished .mine 2)), .pass, .pass, .summon 0 [], .pass, .pass,
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass,
+      .attack 2 none, .pass, .pass, .pass, .pass] = true := by
+  decide +kernel
+
+theorem puzzle305_wins : (puzzle305 5100).Wins := by decide +kernel
+
+theorem puzzle305_lp5101 : ¬ (puzzle305 5101).Wins := by decide +kernel
+
+/-- 混沌之种不能选龙族的猎龙；自己场上没有暗属性怪兽、暗属性怪兽里侧表示、暗属性怪兽在对手场上的话都不能
+发动；1 回合只能发动 1 张；选阿托利斯的话阿托利斯加入手卡 -/
+theorem puzzle305_rules :
+    ((puzzle305 8000).run [.activate 0 (some (.banished .mine 1))]).isSome = false ∧
+    ((State.setup { monsters := [neoTheMagicSwordsman.toMonster], hand := [chaosSeed],
+                    banished := [clavkiysTheMagikeySkyblaster] } {}).run
+      [.activate 0 (some (.banished .mine 0))]).isSome = false ∧
+    ((State.setup { monsters := [neoTheMagicSwordsman.toMonster, koumoriDragon.toMonster .faceDown],
+                    hand := [chaosSeed], banished := [clavkiysTheMagikeySkyblaster] } {}).run
+      [.activate 0 (some (.banished .mine 0))]).isSome = false ∧
+    ((State.setup { monsters := [neoTheMagicSwordsman.toMonster], hand := [chaosSeed],
+                    banished := [clavkiysTheMagikeySkyblaster] } { monsters := [koumoriDragon.toMonster] }).run
+      [.activate 0 (some (.banished .mine 0))]).isSome = false ∧
+    ((State.setup { monsters := [neoTheMagicSwordsman.toMonster, koumoriDragon.toMonster],
+                    hand := [chaosSeed, chaosSeed],
+                    banished := [nobleKnightArtorigus, clavkiysTheMagikeySkyblaster] } {}).run
+      [.activate 0 (some (.banished .mine 0)), .pass, .pass, .activate 0 (some (.banished .mine 0))]).isSome = false ∧
+    ((puzzle305 8000).run [.activate 0 (some (.banished .mine 0)), .pass, .pass]).map
+      (fun s => (s.me.hand.map (·.name), s.me.banished.map (·.name))) =
+      some (["圣骑士 阿托利斯"], ["猎龙", "魔键铳士-克莱维斯"]) := by
+  decide +kernel
+
+/-! ## 残局 306：紧急物体显形与超越天翔
+
+自己的魔法与陷阱区盖着紧急物体显形（通常陷阱：以自己墓地或除外状态的 1 只 5 星以下的念动力族怪兽为对象，
+特殊召唤）和超越天翔（通常陷阱：以双方墓地或除外状态的 1 只恐龙族怪兽为对象，在自己场上特殊召唤；1 回合
+只能发动 1 张）。自己墓地有被星杯所选中者（念动力族 3 星，攻 1600）和巨噬者X（恐龙族，攻 2000），除外状态
+有PSY骨架驱动者（念动力族 6 星，攻 2500）和机界骑士 亚伯拉姆（念动力族 4 星，攻 2000）；对手墓地有冰霜腕龙
+（恐龙族，攻 2600）和机界骑士 亚伯拉姆，除外状态有绝对的王者-大盗掠龙（恐龙族，攻 2000），基本分 4600。
+
+紧急物体显形特殊召唤除外的亚伯拉姆，超越天翔特殊召唤对手墓地的冰霜腕龙，直接攻击：4600。PSY骨架驱动者是
+6 星，紧急物体显形选不了；对手墓地的亚伯拉姆也选不了（只能选自己的）。 -/
+
+def puzzle306 (lp : Nat) : State :=
+  State.setup { spellTraps := [emergencyApport.toSet, supersoaring.toSet],
+                grave := [chosenByTheWorldChalice, megalosmasherX],
+                banished := [pSYFrameDriver, mekkKnightAvram] }
+    { grave := [frostosaurus, mekkKnightAvram], banished := [absoluteKingMegaplunder], lp }
+
+theorem puzzle306_line :
+    (puzzle306 4600).isLethal [.activateSet 0 (some (.banished .mine 1)), .pass, .pass,
+      .activateSet 0 (some (.grave .opp 0)), .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by
+  decide +kernel
+
+theorem puzzle306_wins : (puzzle306 4600).Wins := by decide +kernel
+
+theorem puzzle306_lp4601 : ¬ (puzzle306 4601).Wins := by decide +kernel
+
+/-- 紧急物体显形不能选 6 星的PSY骨架驱动者、对手墓地的亚伯拉姆和恐龙族的巨噬者X，超越天翔不能选念动力族；
+紧急物体显形从墓地特殊召唤也是攻击表示，卡送去墓地；超越天翔把对手除外的恐龙族特殊召唤到自己场上；两张卡
+分别从墓地和除外状态特殊召唤 -/
+theorem puzzle306_rules :
+    ((puzzle306 8000).run [.activateSet 0 (some (.banished .mine 0))]).isSome = false ∧
+    ((puzzle306 8000).run [.activateSet 0 (some (.grave .opp 1))]).isSome = false ∧
+    ((puzzle306 8000).run [.activateSet 0 (some (.grave .mine 1))]).isSome = false ∧
+    ((puzzle306 8000).run [.activateSet 1 (some (.banished .mine 1))]).isSome = false ∧
+    ((puzzle306 8000).run [.activateSet 0 (some (.grave .mine 0)), .pass, .pass]).map
+      (fun s => (s.me.monsters.map (fun m => (m.name, m.pos)), s.me.grave.map (·.name))) =
+      some ([("被星杯所选中者", .attack)], ["巨噬者X", "紧急物体显形"]) ∧
+    ((puzzle306 8000).run [.activateSet 1 (some (.banished .opp 0)), .pass, .pass]).map
+      (fun s => (s.me.monsters.map (fun m => (m.name, m.foreign)), s.opp.banished.length)) =
+      some ([("绝对的王者-大盗掠龙", true)], 0) ∧
+    ((puzzle306 8000).run [.activateSet 1 (some (.grave .mine 1)), .pass, .pass,
+      .activateSet 0 (some (.banished .mine 1)), .pass, .pass]).isSome = true := by
+  decide +kernel
+
 end YuGiOh.Puzzles

@@ -2085,36 +2085,41 @@ theorem CardFilter.isMonster_of_matches {f : CardFilter} {c : Card} (hs : f.sort
   unfold Card.isMonster
   cases hk : c.kind <;> simp_all
 
-/-- 从墓地加入手卡：手卡多一张（怪兽卡 +26，魔法陷阱卡 +30），不超过 `Effect.growth` -/
-theorem State.recover_core (s : State) (who : Side) (f : CardFilter) (r : Option Ref) :
-    (s.resolve who (.recover f) r).core ≤ s.core + (Effect.recover f).growth := by
+/-- 从墓地（除外状态）加入手卡：手卡多一张（怪兽卡 +26，魔法陷阱卡 +30），不超过 `Effect.growth` -/
+theorem State.recover_core (s : State) (who : Side) (f : CardFilter) (p : Pile) (r : Option Ref) :
+    (s.resolve who (.recover f p) r).core ≤ s.core + (Effect.recover f p).growth := by
+  have hg : ∀ c : Card, f.matches c = true → 26 + 4 * (!c.isMonster).toNat ≤ (Effect.recover f p).growth := by
+    intro c hm
+    simp only [Effect.growth]
+    split
+    · rename_i hsort
+      simp only [beq_iff_eq] at hsort
+      simp [CardFilter.isMonster_of_matches hsort hm]
+    · have := Bool.toNat_le (!c.isMonster)
+      omega
   rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c, z⟩ | ⟨n, victim⟩ | ⟨_ | _, c, d⟩ | ⟨fi, hs, fs, fdef, fz⟩ |
       ⟨ri, rhs, rfs, rd⟩ |
       ⟨gi, gc, gd⟩ <;>
     simp only [State.resolve] <;> try exact Nat.le_add_right _ _
-  split
-  · split
+  -- 墓地（`noteGrave`）和除外状态（`noteBan`）一样：墓地、除外状态的卡不算预算
+  all_goals
+    split
     · split
-      · rename_i hcond
-        simp only [Bool.and_eq_true] at hcond
-        have hm := hcond.2
-        have hg : 26 + 4 * (!c.isMonster).toNat ≤ (Effect.recover f).growth := by
-          simp only [Effect.growth]
-          split
-          · rename_i hsort
-            simp only [beq_iff_eq] at hsort
-            simp [CardFilter.isMonster_of_matches hsort hm]
-          · have := Bool.toNat_le (!c.isMonster)
+      · split
+        · rename_i hcond
+          simp only [Bool.and_eq_true] at hcond
+          have := hg _ hcond.2
+          first
+            | refine State.core_noteGrave ?_
+            | rw [State.noteBan_core]
+          cases who <;>
+            simp only [State.core, State.modifyPlayer, Player.weight, State.battleBudget,
+              List.length_append, List.length_cons, List.length_nil, stCount_append, stCount_cons,
+              stCount_nil, Card.isMonster_reset] <;>
             omega
-        refine State.core_noteGrave ?_
-        cases who <;>
-          simp only [State.core, State.modifyPlayer, Player.weight, State.battleBudget,
-            List.length_append, List.length_cons, List.length_nil, stCount_append, stCount_cons,
-            stCount_nil, Card.isMonster_reset] <;>
-          omega
+        · exact Nat.le_add_right _ _
       · exact Nat.le_add_right _ _
     · exact Nat.le_add_right _ _
-  · exact Nat.le_add_right _ _
 
 /-- 素材离场之后召唤一只这回合上场的怪兽：素材离场的那一步至少减少 26（加上诱发的效果），预算不增加 -/
 theorem State.summonTail_core {how : SpHow} {s s1 s2 : State} {who : Side} {m : Monster} {n k : Nat} (hm : m.summoned = true)
@@ -2747,10 +2752,10 @@ theorem State.tokens_core (s : State) (who : Side) (t : TokenSpec) (n : Nat) (op
 /-- 从墓地加入手卡以外的效果的结算最多让预算增加 26：从墓地把怪兽卡加入手卡（+26），
 死者苏生特殊召唤的怪兽（最多 22），月之书让怪兽变回里侧表示（每一方最多 +8） -/
 theorem State.resolve_core26 (s : State) (who : Side) (e : Effect) (r : Option Ref)
-    (hr : ∀ f, e ≠ .recover f) (hb : ∀ f, e ≠ .bounce f) : (s.resolve who e r).core ≤ s.core + 26 := by
+    (hr : ∀ f p, e ≠ .recover f p) (hb : ∀ f, e ≠ .bounce f) : (s.resolve who e r).core ≤ s.core + 26 := by
   cases he : e.safe
   · cases e with
-    | recover f => exact absurd rfl (hr f)
+    | recover f p => exact absurd rfl (hr f p)
     | bounce f => exact absurd rfl (hb f)
     | toFaceDown =>
       rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve]
@@ -2801,10 +2806,10 @@ theorem State.resolve_core (s : State) (who : Side) (e : Effect) (r : Option Ref
     (s.resolve who e r).core ≤ s.core + e.growth := by
   cases he : e.safe
   · cases e with
-    | recover f => exact State.recover_core s who f r
+    | recover f p => exact State.recover_core s who f p r
     | bounce f => exact State.bounce_core s who f r
     | _ =>
-      exact Nat.le_trans (State.resolve_core26 s who _ r (by intro f h; cases h) (by intro f h; cases h))
+      exact Nat.le_trans (State.resolve_core26 s who _ r (by intro f p h; cases h) (by intro f h; cases h))
         (Nat.add_le_add_left (Effect.growth_unsafe he) _)
   · rw [Effect.growth_of_safe he]
     exact State.resolveSafe_core s who e r he

@@ -17,8 +17,8 @@ import YuGiOh.Basic
 * 效果是一个起动效果（`IgnAbility`）的效果怪兽：42 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……；「1 回合 1 次：可以把这张卡变成里侧守备表示」的还可以再有一个反转召唤成功时的诱发效果，两边都算）；
 * 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：8 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
 * 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：95 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
-* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：228 张（通常、速攻、永续、装备、场地、仪式魔法）；
-* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：128 张（通常、反击、永续陷阱）；
+* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：230 张（通常、速攻、永续、装备、场地、仪式魔法）；
+* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：131 张（通常、反击、永续陷阱）；
 * 上面的卡里，最后还有一个把墓地的这张卡除外发动的效果（`GraveFx`）的：7 张（银河旋风、马头鬼……）；
 * 上面的魔法陷阱卡里，最后还有一个这张卡离场时诱发的效果（`LeaveFx`）的：5 张（黑项链、风魔手里剑……）。
 
@@ -7499,6 +7499,14 @@ Target 1 monster your opponent controls; take control of it until the End Phase.
 def changeOfHeart : Card :=
   { name := "心变", kind := .spell .normal (.control { faceDown := true }) }
 
+/-- 混沌之种（Chaos Seed）· 通常魔法 · 密码 76766706
+
+自己场上有光属性以及暗属性怪兽存在的场合，选择除外的1只自己的光属性或者暗属性的战士族怪兽才能发动。选择的怪兽加入手卡。「混沌之种」在1回合只能发动1张。
+
+If you control both LIGHT and DARK monster(s): You can target 1 of your banished LIGHT or DARK Warrior-Type monsters; add it to your hand. You can only activate 1 "Chaos Seed" per turn. -/
+def chaosSeed : Card :=
+  { name := "混沌之种", kind := .spell .normal (.recover { attrs := [.light, .dark], races := [.warrior] } .banished), once := true, ifControl := [{ filter := { attrs := [.light] } }, { filter := { attrs := [.dark] } }] }
+
 /-- 光之援军（Charge of the Light Brigade）· 通常魔法 · 密码 94886282
 
 ①：从自己卡组上面把3张卡送去墓地才能发动。从卡组把1只4星以下的「光道」怪兽加入手卡。
@@ -7581,7 +7589,7 @@ def cynetMining : Card :=
 
 Discard 1 card, then target 1 of your banished monsters; Special Summon it in Attack Position, and equip it with this card. When this card leaves the field, destroy that monster. -/
 def dDRDifferentDimensionReincarnation : Card :=
-  { name := "异次元复活", kind := .spell .equip (.reborn true (ban := true)) (cost := .discard 1), series := ["D.D."], bond := { always := true } }
+  { name := "异次元复活", kind := .spell .equip (.reborn true (pile := .banished)) (cost := .discard 1), series := ["D.D."], bond := { always := true } }
 
 /-- 黑·魔·导·爆·裂·破（Dark Burning Attack）· 通常魔法 · 密码 49702428
 
@@ -8162,6 +8170,14 @@ def lastDayOfWitch : Card :=
 Equip only to a Warrior monster. It gains 300 ATK/DEF. -/
 def legendarySword : Card :=
   { name := "传说之剑", kind := .spell .equip (.attach { races := [.warrior] }) (auras := [.stats {} 300 0 300 0]), series := ["Type Booster"] }
+
+/-- 救援光（Light of Redemption）· 通常魔法 · 密码 2362787
+
+①：支付800基本分，以除外的1只自己的光属性怪兽为对象才能发动。那只怪兽加入手卡。
+
+Pay 800 Life Points, then target 1 of your banished LIGHT monsters; add that target to your hand. -/
+def lightOfRedemption : Card :=
+  { name := "救援光", kind := .spell .normal (.recover { attrs := [.light] } .banished) (cost := .payLP 800) }
 
 /-- 闪电风暴（Lightning Storm）· 通常魔法 · 密码 14532163
 
@@ -9350,6 +9366,14 @@ When a monster effect is activated: Discard 1 card; negate the activation, and i
 def divineWrath : Card :=
   { name := "天罚", kind := .trap .counter (.monsterEffect false) (.negateActivation false) (cost := .discard 1) }
 
+/-- 牙龙转生（Dragoncarnation）· 通常陷阱 · 密码 5325424
+
+选择从游戏中除外的1只自己的龙族怪兽加入手卡。
+
+Target 1 of your banished Dragon-Type monsters; add that target to your hand. -/
+def dragoncarnation : Card :=
+  { name := "牙龙转生", kind := .trap .normal .free (.recover { races := [.dragon] } .banished) }
+
 /-- 吸收盾（Draining Shield）· 通常陷阱 · 密码 43250041
 
 ①：对方怪兽的攻击宣言时，以1只攻击怪兽为对象才能发动。那只攻击怪兽的攻击无效，自己回复那只怪兽的攻击力数值的基本分。
@@ -9374,13 +9398,21 @@ Gain 1000 Life Points for each face-up "Elemental HERO" monster you control. -/
 def elementalRecharge : Card :=
   { name := "元素充能", kind := .trap .normal .free (.tally 1000 { f := some { series := some "Elemental HERO" }, mine := true, faceUp := true } true) }
 
+/-- 紧急物体显形（Emergency Apport）· 通常陷阱 · 密码 43633088
+
+①：以自己的墓地·除外状态的1只5星以下的念动力族怪兽为对象才能发动。那只怪兽特殊召唤。
+
+Target 1 of your Level 5 or lower Psychic monsters that is banished or in your GY; Special Summon it. -/
+def emergencyApport : Card :=
+  { name := "紧急物体显形", kind := .trap .normal .free (.reborn true { races := [.psychic], maxLevel := 5 } (pile := .both)) }
+
 /-- 暗次元之解放（Escape from the Dark Dimension）· 永续陷阱 · 密码 31550470
 
 ①：以除外的1只自己的暗属性怪兽为对象才能把这张卡发动。那只怪兽特殊召唤。这张卡从场上离开时那只怪兽破坏并除外。那只怪兽破坏时这张卡破坏。
 
 Target 1 of your banished DARK monsters; Special Summon that target. When this card leaves the field, destroy that target, and if you do, banish it. When that target is destroyed, destroy this card. -/
 def escapeFromTheDarkDimension : Card :=
-  { name := "暗次元之解放", kind := .trap .continuous .free (.reborn true { attrs := [.dark] } (ban := true)), bond := { always := true, banish := true } }
+  { name := "暗次元之解放", kind := .trap .continuous .free (.reborn true { attrs := [.dark] } (pile := .banished)), bond := { always := true, banish := true } }
 
 /-- 突然进化（Evo-Instant）· 通常陷阱 · 密码 24362891
 
@@ -9691,7 +9723,7 @@ def mindOverMatter : Card :=
 
 Target 1 of your banished Fairy monsters; Special Summon it. When this card leaves the field, destroy that monster. When that monster is destroyed, destroy this card. -/
 def miraculousDescent : Card :=
-  { name := "奇迹之光临", kind := .trap .continuous .free (.reborn true { races := [.fairy] } (ban := true)), bond := { always := true } }
+  { name := "奇迹之光临", kind := .trap .continuous .free (.reborn true { races := [.fairy] } (pile := .banished)), bond := { always := true } }
 
 /-- 神圣防护罩 -反射镜力-（Mirror Force）· 通常陷阱 · 密码 44095762
 
@@ -9860,7 +9892,7 @@ def reinforcements : Card :=
 
 Target 1 of your banished Rock monsters; Special Summon it. When this card leaves the field, destroy that monster. When that monster is destroyed, destroy this card. -/
 def releaseFromStone : Card :=
-  { name := "化石岩之解放", kind := .trap .continuous .free (.reborn true { races := [.rock] } (ban := true)), series := ["Fossil"], bond := { always := true } }
+  { name := "化石岩之解放", kind := .trap .continuous .free (.reborn true { races := [.rock] } (pile := .banished)), series := ["Fossil"], bond := { always := true } }
 
 /-- 六武众推参！（Return of the Six Samurai）· 通常陷阱 · 密码 46874015
 
@@ -10036,6 +10068,15 @@ def spiritualFireArtKurenai : Card :=
 Target 1 "Stardust" monster in your GY; Special Summon it. -/
 def stardustFlash : Card :=
   { name := "星尘的残光", kind := .trap .normal .free (.reborn true { series := some "Stardust" }), series := ["Stardust"] }
+
+/-- 超越天翔（Supersoaring）· 通常陷阱 · 密码 93918159
+
+这个卡名的卡在1回合只能发动1张。
+①：从双方墓地的怪兽以及除外中的怪兽之中以1只恐龙族怪兽为对象才能发动。那只怪兽在自己场上特殊召唤。
+
+Target 1 Dinosaur monster that is banished or in either GY; Special Summon it to your field. You can only activate 1 "Supersoaring" per turn. -/
+def supersoaring : Card :=
+  { name := "超越天翔", kind := .trap .normal .free (.reborn false { races := [.dinosaur] } (pile := .both)), once := true }
 
 /-- 强欲的赠物（The Gift of Greed）· 通常陷阱 · 密码 5915629
 
@@ -11430,6 +11471,7 @@ def spells : List Card := [
   cardRotator,
   cardsForBlackFeathers,
   changeOfHeart,
+  chaosSeed,
   chargeOfTheLightBrigade,
   commencementDance,
   contractWithTheAbyss,
@@ -11511,6 +11553,7 @@ def spells : List Card := [
   laserCannonArmor,
   lastDayOfWitch,
   legendarySword,
+  lightOfRedemption,
   lightningStorm,
   lightningVortex,
   luminousSpark,
@@ -11658,9 +11701,11 @@ def traps : List Card := [
   dimensionalPrison,
   divinePunishment,
   divineWrath,
+  dragoncarnation,
   drainingShield,
   earthboundWave,
   elementalRecharge,
+  emergencyApport,
   escapeFromTheDarkDimension,
   evoInstant,
   expendableDai,
@@ -11742,6 +11787,7 @@ def traps : List Card := [
   spellbindingCircle,
   spiritualFireArtKurenai,
   stardustFlash,
+  supersoaring,
   theGiftOfGreed,
   threateningRoar,
   torrentialTribute,

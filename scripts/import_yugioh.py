@@ -1119,6 +1119,38 @@ def reborn_effect(m: re.Match) -> str:
 
 SPELL_TEMPLATES += [(REBORN, reborn_effect)]
 TRAP_TEMPLATES += [(REBORN, lambda m: (".free", reborn_effect(m)))]
+# "Target 1 of your banished Dragon-Type monsters; add that target to your hand." (`Effect.recover` with
+# `Pile.banished`, `Ref.banished`; the scripts' `IsFaceup` holds for every banished card in the model): Dragoncarnation
+# (whose script checks the Type again on resolution, which cannot change in the model), Light of Redemption ("Pay 800
+# Life Points, then", `Cost.payLP`), Chaos Seed ("LIGHT or DARK Warrior-Type", after "If you control both LIGHT and
+# DARK monster(s):", `FIELD_COND_RE`). Only monsters, so two such cards cannot add each other back forever.
+BAN_WHO = rf"((?:{ATTR_RE}(?: or {ATTR_RE})? )?(?:{RACES_RE})?)"
+SPELL_TEMPLATES += [
+    (rf"(?:Pay (\d+) Life Points, then t|You can t|T)arget 1 of your banished {BAN_WHO} ?monsters; add (?:it|that "
+     r"target) to your hand\.",
+     lambda m: (f".recover {card_filter(m[2])} .banished",) + ((f".payLP {m[1]}",) if m[1] else ())),
+]
+# "Target 1 of your Level 5 or lower Psychic monsters that is banished or in your GY; Special Summon it."
+# (`Effect.reborn` with `Pile.both`: a monster in the GY or a banished one, the scripts' `IsFaceupEx`, POS_FACEUP):
+# Emergency Apport; "Target 1 Dinosaur monster that is banished or in either GY; Special Summon it to your field."
+# (either player's, `own` false), Supersoaring.
+REBORN_BOTH = (rf"Target 1 (of your )?{SPELL_LEVEL}((?:{ATTR_RE} )?(?:{RACES_RE})?) ?monsters? that is banished or in "
+               r"(your|either) (?:GY|Graveyard); Special Summon (?:it|that target)(?: to your field)?\.")
+
+
+def reborn_both(m: re.Match) -> str:
+    """The `Effect.reborn` of a spell or trap matched with REBORN_BOTH."""
+    if bool(m[1]) != (m[5] == "your"):
+        raise Unsupported(m[0])
+    extra = {}
+    if m[2] and m[3]:
+        extra["minLevel" if m[3] == "higher" else "maxLevel"] = m[2]
+    elif m[2]:
+        extra = {"minLevel": m[2], "maxLevel": m[2]}
+    return f".reborn {'true' if m[1] else 'false'} {card_filter(m[4], **extra)} (pile := .both)"
+
+
+SPELL_TEMPLATES += [(REBORN_BOTH, reborn_both)]
 # Destroying cards on the field. "Destroy all [face-up] Warrior monsters on the field." (`Effect.destroyMonsters` with a
 # `MonsterFilter`): a Type or an Attribute is only known for face-up monsters, so face-down ones are not destroyed and
 # do not count (Warrior Elimination, Breath of Light, Acid Rain). "..., and if you do, inflict 300 damage to your
@@ -2629,12 +2661,12 @@ EQUIP_TEMPLATES = [
      r"and equip it with this card\. When this card is destroyed, banish the equipped monster\.",
      lambda m: {"effect": f".reborn true {{ how := some {KIND_LEAN[m[2]]} }}", "cost": f".payLP {m[1]}",
                 "auras": [], "bond": "{ destroyed := true, banish := true }"}),
-    # D.D.R. - Different Dimension Reincarnation: a banished monster (`Effect.reborn` with `ban`, `Ref.banished`),
-    # POS_FACEUP_ATTACK; the `EVENT_LEAVE_FIELD` operation destroys it however this card leaves, negated or not
-    # (`Bond.always`).
+    # D.D.R. - Different Dimension Reincarnation: a banished monster (`Effect.reborn` with `Pile.banished`,
+    # `Ref.banished`), POS_FACEUP_ATTACK; the `EVENT_LEAVE_FIELD` operation destroys it however this card leaves,
+    # negated or not (`Bond.always`).
     (r"Discard (\d+) cards?, then target 1 of your banished monsters; Special Summon it in Attack Position, and "
      r"equip it with this card\. When this card leaves the field, destroy that monster\.",
-     lambda m: {"effect": ".reborn true (ban := true)", "cost": f".discard {m[1]}", "auras": [],
+     lambda m: {"effect": ".reborn true (pile := .banished)", "cost": f".discard {m[1]}", "auras": [],
                 "bond": "{ always := true }"}),
     # Cyber Shield: `EFFECT_EQUIP_LIMIT` is `c:IsCode(76812113,12206212)` (`MonsterFilter.names`).
     (r'Equip only to ("[^"]+"(?: or "[^"]+")?)\. It gains (\d+) ATK\.',
@@ -2757,12 +2789,13 @@ CONTINUOUS_TRAP_TEMPLATES = [
                 + (" true" if m[3] == "Defense" else ""), "auras": [],
                 "bond": "{ always := true" + (", strict := true }" if m[4] == "leaves the field" else " }")}),
     # Miraculous Descent (Fairy), Release from Stone (Rock), Escape from the Dark Dimension (DARK): a face-up banished
-    # monster of yours (`Effect.reborn` with `ban`, `Ref.banished`), POS_FACEUP. Like Soul Resurrection the scripts do
-    # not look at `EVENT_LEAVE_FIELD_P` (`Bond.always`); Escape destroys it with `LOCATION_REMOVED` (`Bond.banish`).
+    # monster of yours (`Effect.reborn` with `Pile.banished`, `Ref.banished`), POS_FACEUP. Like Soul Resurrection the
+    # scripts do not look at `EVENT_LEAVE_FIELD_P` (`Bond.always`); Escape destroys it with `LOCATION_REMOVED`
+    # (`Bond.banish`).
     (rf"Target 1 of your banished ({RACE_RE}|{ATTR_RE}) monsters; Special Summon (?:it|that target)\. When this card "
      r"leaves the field, destroy that (?:monster|target)(, and if you do, banish it)?\. When that (?:monster|target) "
      r"is destroyed, destroy this card\.",
-     lambda m: {"trigger": ".free", "effect": f".reborn true {card_filter(m[1])} (ban := true)", "auras": [],
+     lambda m: {"trigger": ".free", "effect": f".reborn true {card_filter(m[1])} (pile := .banished)", "auras": [],
                 "bond": "{ always := true" + (", banish := true }" if m[2] else " }")}),
 ]
 PERSISTENT_KINDS = ("Continuous Spell", "Equip Spell", "Field Spell", "Continuous Trap")
@@ -4123,7 +4156,11 @@ def field_cond(x: str, no_hand: bool = False) -> tuple[str, str, str]:
         both, items = True, m[1]
     else:
         raise Unsupported(x)
-    parts = [ctl_item(p) for p in re.split(r' and (?=(?:[^"]*"[^"]*")*[^"]*$)', items)]
+    kinds = re.split(r' and (?=(?:[^"]*"[^"]*")*[^"]*$)', items)
+    # "both LIGHT and DARK monster(s)" (Chaos Seed): a bare Attribute or Type before the last kind takes its noun
+    if noun := re.search(r" (monster\(s\)|monsters?)$", kinds[-1]):
+        kinds = [k + noun[0] if re.fullmatch(rf"{ATTR_RE}|{RACE_RE}(?:-Type)?", k) else k for k in kinds]
+    parts = [ctl_item(p) for p in kinds]
     lean = ", ".join("{ " + f + (", both := true" if both else "") + " }" for f, _ in parts)
     return ("ctl", f", ifControl := [{lean}]" + (", ifNoHand := true" if hand else ""),
             ("场上有" if both else "自己场上有") + "和".join(z for _, z in parts) + ("，自己没有手卡" if hand else ""))
