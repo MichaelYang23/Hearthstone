@@ -2629,6 +2629,13 @@ EQUIP_TEMPLATES = [
      r"and equip it with this card\. When this card is destroyed, banish the equipped monster\.",
      lambda m: {"effect": f".reborn true {{ how := some {KIND_LEAN[m[2]]} }}", "cost": f".payLP {m[1]}",
                 "auras": [], "bond": "{ destroyed := true, banish := true }"}),
+    # D.D.R. - Different Dimension Reincarnation: a banished monster (`Effect.reborn` with `ban`, `Ref.banished`),
+    # POS_FACEUP_ATTACK; the `EVENT_LEAVE_FIELD` operation destroys it however this card leaves, negated or not
+    # (`Bond.always`).
+    (r"Discard (\d+) cards?, then target 1 of your banished monsters; Special Summon it in Attack Position, and "
+     r"equip it with this card\. When this card leaves the field, destroy that monster\.",
+     lambda m: {"effect": ".reborn true (ban := true)", "cost": f".discard {m[1]}", "auras": [],
+                "bond": "{ always := true }"}),
     # Cyber Shield: `EFFECT_EQUIP_LIMIT` is `c:IsCode(76812113,12206212)` (`MonsterFilter.names`).
     (r'Equip only to ("[^"]+"(?: or "[^"]+")?)\. It gains (\d+) ATK\.',
      lambda m: equip_auras(names_filter(m[1]), stats(int(m[2])))),
@@ -2749,6 +2756,14 @@ CONTINUOUS_TRAP_TEMPLATES = [
                 "effect": ".reborn true " + ("{ normal := true }" if m[2] is None else f"{{ maxLevel := {m[2]} }}")
                 + (" true" if m[3] == "Defense" else ""), "auras": [],
                 "bond": "{ always := true" + (", strict := true }" if m[4] == "leaves the field" else " }")}),
+    # Miraculous Descent (Fairy), Release from Stone (Rock), Escape from the Dark Dimension (DARK): a face-up banished
+    # monster of yours (`Effect.reborn` with `ban`, `Ref.banished`), POS_FACEUP. Like Soul Resurrection the scripts do
+    # not look at `EVENT_LEAVE_FIELD_P` (`Bond.always`); Escape destroys it with `LOCATION_REMOVED` (`Bond.banish`).
+    (rf"Target 1 of your banished ({RACE_RE}|{ATTR_RE}) monsters; Special Summon (?:it|that target)\. When this card "
+     r"leaves the field, destroy that (?:monster|target)(, and if you do, banish it)?\. When that (?:monster|target) "
+     r"is destroyed, destroy this card\.",
+     lambda m: {"trigger": ".free", "effect": f".reborn true {card_filter(m[1])} (ban := true)", "auras": [],
+                "bond": "{ always := true" + (", banish := true }" if m[2] else " }")}),
 ]
 PERSISTENT_KINDS = ("Continuous Spell", "Equip Spell", "Field Spell", "Continuous Trap")
 SPELL_KIND = {"Normal": "normal", "Quick-Play": "quick", "Continuous": "continuous", "Equip": "equip",

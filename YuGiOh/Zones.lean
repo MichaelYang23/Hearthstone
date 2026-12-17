@@ -492,6 +492,11 @@ theorem State.ZonesOk.noteGrave {s : State} {side : Side} {gs : List Nat} (h : s
     (s.noteGrave side gs).ZonesOk :=
   State.ZonesOk.players h rfl rfl
 
+/-- 记下离开除外状态的卡（`State.noteBan`）不改变场上的卡 -/
+theorem State.ZonesOk.noteBan {s : State} {side : Side} {gs : List Nat} (h : s.ZonesOk) :
+    (s.noteBan side gs).ZonesOk :=
+  State.ZonesOk.players h rfl rfl
+
 /-- 把 `(f (g s)).ZonesOk` 这样的目标一层层拆开 -/
 theorem State.ZonesOk.destroyFaceUp {s : State} {id : Nat} (h : s.ZonesOk) : (s.destroyFaceUp id).ZonesOk :=
   State.ZonesOk.removeMonsters (State.ZonesOk.removeMonsters h)
@@ -732,13 +737,18 @@ theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option 
   | reborn own f =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       try zones_tac
-    split
-    · split
+    all_goals
+      split
       · split
-        · refine State.ZonesOk.addPending (State.ZonesOk.noteGrave (State.ZonesOk.players (State.ZonesOk.addSpecial (by zones_tac)) rfl rfl))
+        · split
+          · first
+            | exact State.ZonesOk.addPending (State.ZonesOk.noteGrave
+                (State.ZonesOk.players (State.ZonesOk.addSpecial (by zones_tac)) rfl rfl))
+            | exact State.ZonesOk.addPending (State.ZonesOk.noteBan
+                (State.ZonesOk.players (State.ZonesOk.addSpecial (by zones_tac)) rfl rfl))
+          · zones_tac
         · zones_tac
       · zones_tac
-    · zones_tac
   | negateAttack endBattle reward =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       try zones_tac

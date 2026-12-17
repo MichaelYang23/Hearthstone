@@ -155,6 +155,11 @@ import YuGiOh.TurnBound
   （`State.normalSummon_staysOn`、`State.payCost_staysOn`、`State.releaseToGrave_staysOn`）。六芒星之咒缚
   （「选择的怪兽破坏时，这张卡破坏」，`Card.staysOnLeave`）也是这样；暗之咒缚（「那只怪兽离场时」）照样送去墓地，
   正统的血统、天使升降术（`Bond.strict`）也是（`State.bounceMonster_strict`）。
+* **以除外的怪兽为对象特殊召唤**（奇迹之光临、化石岩之解放、暗次元之解放、异次元复活：`Effect.reborn` 的 `ban`）：
+  只能以除外状态里满足条件的怪兽为对象（`State.refFor_reborn_ban_filter`、`State.refFor_reborn_ban_own`），
+  不能以墓地的怪兽为对象，死者苏生这类以墓地为对象的卡也不能以除外的怪兽为对象（`State.refFor_reborn_ban_grave`）。
+  结算时对象还在除外状态的话离开除外状态，表侧攻击表示特殊召唤（`State.resolve_reborn_ban`）；连锁上的位置和墓地
+  一样换算（`State.banOut`），对象已经不在了的话什么都不做（`State.resolve_reborn_ban_gone`）。
 * **回到手卡**：以场上的卡为对象回到手卡（强制脱出装置）和破坏一样选对象（`State.refFor_bounce_kind`、
   `State.refFor_bounce_side`、`State.refFor_bounce_monster`）。结算时对象还在、还是条件里的表示形式的话回到手卡
   （`State.resolve_bounce_monster`），否则什么都不做（`State.resolve_bounce_gone`）。只拿走这一只
@@ -931,6 +936,11 @@ theorem State.Frame.noteGrave {s t : State} {side : Side} {gs : List Nat} (h : s
     s.Frame (t.noteGrave side gs) :=
   h.trans ⟨⟨rfl, Or.inl rfl, rfl, id, id, id⟩, rfl, rfl, rfl, rfl, rfl⟩
 
+/-- 记下离开除外状态的卡（`State.noteBan`）：框架不变 -/
+theorem State.Frame.noteBan {s t : State} {side : Side} {gs : List Nat} (h : s.Frame t) :
+    s.Frame (t.noteBan side gs) :=
+  h.trans ⟨⟨rfl, Or.inl rfl, rfl, id, id, id⟩, rfl, rfl, rfl, rfl, rfl⟩
+
 /-- 改变怪兽的函数不改变位置的话，怪兽区的位置不变 -/
 theorem map_zone_map {f : Monster → Monster} (l : List Monster) (hf : ∀ m, (f m).zone = m.zone := by zone_tac) :
     (l.map f).map Monster.zone = l.map Monster.zone := by
@@ -1033,6 +1043,17 @@ theorem State.Frame.reborn {how : SpHow} {s : State} {who side : Side} {i : Nat}
     s.Frame { (s.modifyPlayer side fun p => { p with grave := p.grave.eraseIdx i }).modifyPlayer who
       (fun p => { p with monsters := p.monsters ++ [m], specials := p.specials ++ [⟨m.toCard, how⟩] }) with nextId := s.nextId + 1 } := by
   have h1 : s.Frame (s.modifyPlayer side fun p => { p with grave := p.grave.eraseIdx i }) := by
+    frame_tac
+  exact State.Frame.addSpecial (os := os) (link := link) (extra := extra) h1
+    (by cases side <;> cases who <;> exact hok)
+
+/-- 从除外状态特殊召唤（`Effect.reborn` 的 `ban`）：和 `State.Frame.reborn` 一样 -/
+theorem State.Frame.rebornBan {how : SpHow} {s : State} {who side : Side} {i : Nat} {m : Monster}
+    {os : List Monster} {link extra : Bool} (hok : placeOk who (s.player who).monsters os link extra m.zone = true) :
+    s.Frame { (s.modifyPlayer side fun p => { p with banished := p.banished.eraseIdx i }).modifyPlayer who
+      (fun p => { p with monsters := p.monsters ++ [m], specials := p.specials ++ [⟨m.toCard, how⟩] })
+      with nextId := s.nextId + 1 } := by
+  have h1 : s.Frame (s.modifyPlayer side fun p => { p with banished := p.banished.eraseIdx i }) := by
     frame_tac
   exact State.Frame.addSpecial (os := os) (link := link) (extra := extra) h1
     (by cases side <;> cases who <;> exact hok)
@@ -1221,16 +1242,20 @@ theorem State.resolve_frame (s : State) (who : Side) (e : Effect) (r : Option Re
   | reborn own f =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       try frame_tac
-    split
-    · split
+    all_goals
+      split
       · split
-        · rename_i hok
-          simp only [Bool.and_eq_true] at hok
-          exact State.Frame.addPending (State.Frame.noteGrave
-            (State.Frame.reborn (by rw [Monster.negateIf_zone]; exact hok.1.2)))
+        · split
+          · rename_i hok
+            simp only [Bool.and_eq_true] at hok
+            first
+            | exact State.Frame.addPending (State.Frame.noteGrave
+                (State.Frame.reborn (by rw [Monster.negateIf_zone]; exact hok.1.2)))
+            | exact State.Frame.addPending (State.Frame.noteBan
+                (State.Frame.rebornBan (by rw [Monster.negateIf_zone]; exact hok.1.2)))
+          · frame_tac
         · frame_tac
       · frame_tac
-    · frame_tac
   | negateAttack endBattle reward =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       try frame_tac
@@ -1529,11 +1554,11 @@ theorem State.resolveFrom_keeps (ls : List Link) :
     split
     · exact State.Keeps.trans
         (t := { s with chain := [], window := none, priority := .mine, passes := 0, resolving := none, graveOut := [],
-                       leaving := [], noTrapChain := false })
+                       banOut := [], leaving := [], noTrapChain := false })
         (State.Keeps.of_eq rfl rfl rfl rfl) (State.finishSummon_keeps _ _ _ _ _)
     · exact State.Keeps.trans
         (t := { s with chain := [], window := none, priority := .mine, passes := 0, resolving := none, graveOut := [],
-                       leaving := [], noTrapChain := false })
+                       banOut := [], leaving := [], noTrapChain := false })
         (State.Keeps.of_eq rfl rfl rfl rfl) (State.afterChain_keeps _)
   | cons l ls ih =>
     intro s neg
@@ -2819,7 +2844,7 @@ theorem State.resolveFrom_ctl (ls : List Link) : ∀ (s : State) (neg : List Nat
     · exact State.finishSummon_ctl _ rfl rfl rfl _ _ _ _
     · obtain ⟨h1, h2, h3⟩ := State.afterChain_ctl
         { s with chain := [], window := none, priority := .mine, passes := 0, resolving := none, graveOut := [],
-                 leaving := [], noTrapChain := false } rfl rfl
+                 banOut := [], leaving := [], noTrapChain := false } rfl rfl
       exact ⟨State.afterChain_resolving _, h1, h2, h3⟩
   | cons l ls ih =>
     intro s neg
@@ -12547,5 +12572,55 @@ theorem State.spellFx_not_monsterEffect {s : State} {w : Side} {opp : Bool} {l :
     obtain ⟨rfl, -⟩ := List.cons.inj hch'
     rw [hsf] at hsf'
     contradiction
+
+
+/-! ## 以除外的怪兽为对象特殊召唤（奇迹之光临、化石岩之解放、暗次元之解放、异次元复活） -/
+
+/-- **除外状态和墓地分开**：以除外的怪兽为对象的卡（`Effect.reborn` 的 `ban`）不能以墓地的怪兽为对象；
+死者苏生这类以墓地的怪兽为对象的卡也不能以除外的怪兽为对象 -/
+theorem State.refFor_reborn_ban_grave (s : State) (who : Side) (own : Bool) (f : CardFilter) (dfn neg : Bool)
+    (side : Side) (i : Nat) (z : Zone) :
+    s.refFor who (.reborn own f dfn neg true) (some (.grave side i z)) = none ∧
+      s.refFor who (.reborn own f dfn neg) (some (.banished side i z)) = none := by
+  constructor <;> simp [State.refFor]
+
+/-- **以满足条件的除外的怪兽为对象**：奇迹之光临只能选天使族、化石岩之解放只能选岩石族、暗次元之解放只能选
+暗属性的怪兽（`CardFilter.matches`）；不能特殊召唤的怪兽不能作为对象 -/
+theorem State.refFor_reborn_ban_filter (s : State) (who : Side) (own : Bool) (f : CardFilter) (dfn neg : Bool)
+    (side : Side) (i : Nat) (z : Zone) {c : Card} (hc : (s.player side).banished[i]? = some c)
+    (hf : f.matches c = false ∨ c.canSpecial = false) :
+    s.refFor who (.reborn own f dfn neg true) (some (.banished side i z)) = none := by
+  rcases hf with hf | hf <;> simp [State.refFor, hc, hf]
+
+/-- 「除外的 1 只自己怪兽」（`own` 为真）不能以对方除外的怪兽为对象 -/
+theorem State.refFor_reborn_ban_own (s : State) (who : Side) (f : CardFilter) (dfn neg : Bool) (i : Nat)
+    (z : Zone) :
+    s.refFor who (.reborn true f dfn neg true) (some (.banished who.other i z)) = none := by
+  cases hc : (s.player who.other).banished[i]? <;> cases who <;> simp_all [State.refFor, Side.other]
+
+/-- **从除外状态特殊召唤**：对象还在除外状态（连锁上先结算的环让除外状态前面的卡离开了的话，现在是第 `j` 张，
+`State.banOut`）、能特殊召唤的话，离开除外状态，在自己场上表侧攻击表示特殊召唤；记下离开除外状态的位置 -/
+theorem State.resolve_reborn_ban (s : State) (who side : Side) (own : Bool) (f : CardFilter) (i j : Nat)
+    (c : Card) (z : Zone) {spec : MonsterSpec} (hj : graveIdx side s.banOut i = some j)
+    (hc : (s.player side).banished[j]? = some c) (hk : c.kind = .monster spec)
+    (hok : (placeOk who (s.player who).monsters (s.player who.other).monsters c.isLink false z &&
+      s.maySpecial who c .effect) = true) :
+    ((s.resolve who (.reborn own f false false true) (some (.banished side i c z))).player who).monsters =
+      (s.player who).monsters ++
+        [{ id := s.nextId, name := c.name, spec, series := c.series, summoned := true,
+           foreign := side != who, zone := z }] ∧
+    ((s.resolve who (.reborn own f false false true) (some (.banished side i c z))).player side).banished =
+      (s.player side).banished.eraseIdx j ∧
+    (s.resolve who (.reborn own f false false true) (some (.banished side i c z))).banOut =
+      s.banOut ++ [(side, [j])] := by
+  simp only [Bool.and_eq_true] at hok
+  simp only [State.resolve, hj, hc, hk, beq_self_eq_true, hok.1, hok.2, Bool.and_self, ↓reduceIte]
+  cases who <;> cases side <;> exact ⟨rfl, rfl, rfl⟩
+
+/-- **对象不在了**：结算时对象已经离开了除外状态（`graveIdx` 是 `none`），什么都不做 -/
+theorem State.resolve_reborn_ban_gone (s : State) (who side : Side) (own : Bool) (f : CardFilter) (dfn neg : Bool)
+    (i : Nat) (c : Card) (z : Zone) (hj : graveIdx side s.banOut i = none) :
+    s.resolve who (.reborn own f dfn neg true) (some (.banished side i c z)) = s := by
+  simp [State.resolve, hj]
 
 end YuGiOh

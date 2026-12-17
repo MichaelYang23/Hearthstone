@@ -495,6 +495,12 @@ theorem State.mem_targetChoices {s : State} {t : Option Target} (h : s.targetInR
     | alt k => simp [State.targetInRange] at h
     | altAt k u => simp [State.targetInRange] at h
     | many ps => simp [State.targetInRange] at h
+    | banished side i z =>
+      cases hc : (s.player side).banished[i]? with
+      | none => simp [State.targetInRange, hc] at h
+      | some c =>
+        have hi := lt_length_of_getElem? hc
+        cases side <;> simp_all [State.targetChoices, State.targetsOf, State.targetInRange]
 
 theorem State.pendStep_mem {s x : State} {p : Pend} {ps : List Pend} {a : Action}
     (h : s.pendStep p ps a = some x) :
@@ -894,7 +900,7 @@ theorem Card.pick_cases {c : Card} {t t' : Option Target} {e : Effect} (h : c.pi
     exact Or.inl ⟨he', rfl⟩
   | some (.monster ..), h | some (.grave ..), h | some (.spellTrap ..), h | some (.deck ..), h
   | some (.hand ..), h | some (.gy ..), h | some (.fusion ..), h | some (.ritual ..), h | some (.refill ..), h
-  | some (.discard ..), h | some (.take ..), h | some (.cards ..), h | some (.many ..), h =>
+  | some (.discard ..), h | some (.take ..), h | some (.cards ..), h | some (.many ..), h | some (.banished ..), h =>
     simp only [Card.pick, Option.map_eq_some_iff, Prod.mk.injEq] at h
     obtain ⟨e', he', rfl, rfl⟩ := h
     exact Or.inl ⟨he', rfl⟩

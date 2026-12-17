@@ -12109,4 +12109,96 @@ theorem puzzle301_rules :
       (fun s => (s.opp.hand.map (·.name), s.opp.spellTraps.length)) = some (["青眼白龙"], 1) := by
   decide
 
+/-! ## 残局 302：奇迹之光临与化石岩之解放
+
+自己的魔法与陷阱区盖着奇迹之光临（永续陷阱：以除外的 1 只自己的天使族怪兽为对象，特殊召唤；这张卡离场时
+那只怪兽破坏）和化石岩之解放（一样，岩石族），除外状态有青眼白龙、破坏的石人（岩石族，攻 1500）和
+女武神（天使族，攻 1800）。对手场上什么也没有，基本分 3300。
+
+两张陷阱分别把女武神和破坏的石人特殊召唤，直接攻击：3300。青眼白龙哪张都选不了。一起连锁发动的话，
+先结算的化石岩之解放把除外状态里排在前面的破坏的石人拿走，奇迹之光临的对象女武神的编号跟着变
+（`State.banOut`），照样特殊召唤女武神。 -/
+
+def puzzle302 (lp : Nat) : State :=
+  State.setup { spellTraps := [miraculousDescent.toSet, releaseFromStone.toSet],
+                banished := [blueEyesWhiteDragon, destroyerGolem, darkWitch] } { lp }
+
+theorem puzzle302_line :
+    (puzzle302 3300).isLethal [.activateSet 0 (some (.banished .mine 2)), .pass, .pass,
+      .activateSet 0 (some (.banished .mine 1)), .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by
+  decide +kernel
+
+theorem puzzle302_wins : (puzzle302 3300).Wins := by decide +kernel
+
+theorem puzzle302_lp3301 : ¬ (puzzle302 3301).Wins := by decide +kernel
+
+/-- 奇迹之光临只能选天使族，化石岩之解放只能选岩石族；墓地的天使族、对手除外的天使族都不能选；两张连锁发动的话
+两只怪兽都特殊召唤；奇迹之光临被破坏的话那只怪兽破坏送去墓地 -/
+theorem puzzle302_rules :
+    ((puzzle302 8000).run [.activateSet 0 (some (.banished .mine 0))]).isSome = false ∧
+    ((puzzle302 8000).run [.activateSet 0 (some (.banished .mine 1))]).isSome = false ∧
+    ((puzzle302 8000).run [.activateSet 1 (some (.banished .mine 2))]).isSome = false ∧
+    ((State.setup { spellTraps := [miraculousDescent.toSet], grave := [darkWitch] } {}).run
+      [.activateSet 0 (some (.grave .mine 0))]).isSome = false ∧
+    ((State.setup { spellTraps := [miraculousDescent.toSet] } { banished := [darkWitch] }).run
+      [.activateSet 0 (some (.banished .opp 0))]).isSome = false ∧
+    ((puzzle302 8000).run [.activateSet 0 (some (.banished .mine 2)), .pass,
+      .activateSet 0 (some (.banished .mine 1)), .pass, .pass]).map
+      (fun s => (s.me.monsters.map (·.name), s.me.banished.map (·.name))) =
+      some (["破坏的石人", "女武神"], ["青眼白龙"]) ∧
+    ((State.setup { hand := [mysticalSpaceTyphoon] }
+        { monsters := [{ darkWitch.toMonster with id := 7 }],
+          spellTraps := [{ faceUp miraculousDescent with attached := some 7 }] }).run
+      [.activate 0 (some (.spellTrap .opp 0)), .pass, .pass]).map
+      (fun s => (s.opp.monsters.length, s.opp.grave.map (·.name))) = some (0, ["奇迹之光临", "女武神"]) := by
+  decide +kernel
+
+/-! ## 残局 303：异次元复活与暗次元之解放
+
+自己手卡是异次元复活（装备魔法：丢弃 1 张手卡，以除外的 1 只自己怪兽为对象，攻击表示特殊召唤，装备这张卡；
+这张卡离场时那只怪兽破坏）和栗子球，魔法与陷阱区盖着暗次元之解放（永续陷阱：以除外的 1 只自己的暗属性怪兽
+为对象，特殊召唤；这张卡离场时那只怪兽破坏并除外），除外状态有青眼白龙（光属性，攻 3000）和黑魔术师
+（暗属性，攻 2500）。对手场上什么也没有，基本分 5500。
+
+丢弃栗子球发动异次元复活特殊召唤青眼白龙，暗次元之解放特殊召唤黑魔术师，直接攻击：5500。 -/
+
+def puzzle303 (lp : Nat) : State :=
+  State.setup { hand := [dDRDifferentDimensionReincarnation, kuriboh],
+                spellTraps := [escapeFromTheDarkDimension.toSet],
+                banished := [blueEyesWhiteDragon, darkMagician] } { lp }
+
+theorem puzzle303_line :
+    (puzzle303 5500).isLethal [.activate 0 (some (.banished .mine 0)) [0], .pass, .pass,
+      .activateSet 0 (some (.banished .mine 0)), .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by
+  decide +kernel
+
+theorem puzzle303_wins : (puzzle303 5500).Wins := by decide +kernel
+
+theorem puzzle303_lp5501 : ¬ (puzzle303 5501).Wins := by decide +kernel
+
+/-- 异次元复活攻击表示特殊召唤，装备在那只怪兽上；没有别的手卡丢弃的话不能发动；暗次元之解放不能选光属性的
+青眼白龙；暗次元之解放被破坏的话黑魔术师破坏并除外；异次元复活被除外（不是被破坏）的话青眼白龙也破坏 -/
+theorem puzzle303_rules :
+    ((puzzle303 8000).run [.activate 0 (some (.banished .mine 0)) [0], .pass, .pass]).map
+      (fun s => (s.me.monsters.map (fun m => (m.name, m.pos)), s.me.grave.map (·.name),
+        s.me.spellTraps.map (·.attached))) = some ([("青眼白龙", .attack)], ["栗子球"], [none, some 1]) ∧
+    ((State.setup { hand := [dDRDifferentDimensionReincarnation], banished := [blueEyesWhiteDragon] } {}).run
+      [.activate 0 (some (.banished .mine 0)) [0]]).isSome = false ∧
+    ((puzzle303 8000).run [.activateSet 0 (some (.banished .mine 0))]).isSome = false ∧
+    ((State.setup { hand := [mysticalSpaceTyphoon] }
+        { monsters := [{ darkMagician.toMonster with id := 7 }],
+          spellTraps := [{ faceUp escapeFromTheDarkDimension with attached := some 7 }] }).run
+      [.activate 0 (some (.spellTrap .opp 0)), .pass, .pass]).map
+      (fun s => (s.opp.monsters.length, s.opp.banished.map (·.name), s.opp.grave.map (·.name))) =
+      some (0, ["黑魔术师"], ["暗次元之解放"]) ∧
+    ((State.setup { hand := [cosmicCyclone] }
+        { monsters := [{ blueEyesWhiteDragon.toMonster with id := 7 }],
+          spellTraps := [{ faceUp dDRDifferentDimensionReincarnation with attached := some 7 }] }).run
+      [.activate 0 (some (.spellTrap .opp 0)), .pass, .pass]).map
+      (fun s => (s.opp.monsters.length, s.opp.banished.map (·.name), s.opp.grave.map (·.name))) =
+      some (0, ["异次元复活"], ["青眼白龙"]) := by
+  decide +kernel
+
 end YuGiOh.Puzzles

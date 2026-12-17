@@ -73,6 +73,8 @@ def Target.toJson : Target → Json
   | .altAt k t => Json.mkObj [("kind", "altAt"), ("mode", js (k + 1)), ("target", Target.toJson t)]
   | .many ps => Json.mkObj [("kind", "many"), ("picks", Json.arr (ps.map fun (i, d) =>
       Json.mkObj [("idx", js i), ("defense", js d)]).toArray)]
+  | .banished side i z => Json.mkObj [("kind", "banished"), ("side", Side.toJson side), ("idx", js i),
+      ("zone", Zone.toJson z)]
 
 /-- 「从以下效果选择 1 个发动」（`Card.alt`）：发动的是第几个效果（`Target.alt k`、`Target.altAt k t` 是 `k + 1`，
 别的是 0）和那个效果的对象 -/

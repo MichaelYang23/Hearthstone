@@ -792,8 +792,10 @@ inductive Effect where
   死者苏生；苏生纹章（「纹章兽」怪兽）、银龙的轰咆（龙族通常怪兽）只以自己墓地满足条件的怪兽为对象；
   战线复归、浮上守备表示特殊召唤。`neg` 为真时特殊召唤的怪兽效果无效（`Monster.negate`）。
   留在场上的卡（活死人的呼声、过早的埋葬）之后和这只怪兽连在一起（怎么连着见 `Card.bond`）。
-  这回合不能特殊召唤的话不能发动，发动之后才不能特殊召唤的话（连锁上后面的卡的誓约）结算时不特殊召唤 -/
-  | reborn (own : Bool) (f : CardFilter := {}) (dfn : Bool := false) (neg : Bool := false)
+  这回合不能特殊召唤的话不能发动，发动之后才不能特殊召唤的话（连锁上后面的卡的誓约）结算时不特殊召唤。
+  `ban` 为真时对象是除外状态的怪兽，不是墓地的（`Target.banished`）：奇迹之光临（天使族）、化石岩之解放（岩石族）、
+  暗次元之解放（暗属性）、异次元复活 -/
+  | reborn (own : Bool) (f : CardFilter := {}) (dfn : Bool := false) (neg : Bool := false) (ban : Bool := false)
   /-- 破坏自己（`mine`）和 / 或对方（`opp`）的魔法与陷阱区的全部卡。大风暴、鹰身女妖的羽毛扫。
   范围内没有卡时不能发动。 -/
   | destroySpellTraps (mine opp : Bool)
@@ -1527,10 +1529,12 @@ structure Bond where
   /-- 只在这张卡被破坏时（被除外、回到手卡不算）那只怪兽才离场（ygopro 的 `c:IsReason(REASON_DESTROY)`；
   装备的怪兽变成里侧表示时装备卡被规则破坏也算）。过早的埋葬、再融合、契约履行 -/
   destroyed : Bool := false
-  /-- 那只怪兽被除外，不是被破坏。再融合、契约履行 -/
+  /-- 那只怪兽被除外，不是被破坏。再融合、契约履行；暗次元之解放（「破坏并除外」：ygopro 的
+  `Duel.Destroy(tc, REASON_EFFECT, LOCATION_REMOVED)`，模型里没有「被效果破坏时」的区别，一样直接除外） -/
   banish : Bool := false
   /-- 效果被无效的这张卡离场时，那只怪兽也离场（ygopro：脚本没有活死人的呼声那样在 `EVENT_LEAVE_FIELD_P`
-  记下离场之前是不是无效，离场之后这张卡已经不是无效的了）。苏生之魂、正统的血统、天使升降术 -/
+  记下离场之前是不是无效，离场之后这张卡已经不是无效的了）。苏生之魂、正统的血统、天使升降术；
+  以除外的怪兽为对象的奇迹之光临、化石岩之解放、暗次元之解放、异次元复活 -/
   always : Bool := false
   /-- 「那只怪兽离场时，这张卡破坏」：那只怪兽以任何方式离场（被除外、回到手卡、被解放、作为素材也算），
   这张卡都破坏（ygopro 的条件没有 `IsReason(REASON_DESTROY)`；效果被无效的话照样不破坏）。正统的血统、天使升降术 -/
@@ -2077,6 +2081,8 @@ inductive Ref where
   /-- 任意数量特殊召唤（`Effect.swarm`）：自己卡组（手卡）的这几张（编号和是否守备表示，`Target.many`）。
   结算时才选，选好之后马上处理 -/
   | many (picks : List (Nat × Bool))
+  /-- 除外状态的卡（`side` 一方的第 `idx` 张，卡本身是 `card`）；特殊召唤的话放在 `zone`（`Effect.reborn` 的 `ban`） -/
+  | banished (side : Side) (idx : Nat) (card : Card) (zone : Zone := .main)
   deriving Repr, DecidableEq
 
 /-- 怪兽的哪一种效果。「这个卡名的效果 1 回合只能使用 1 次」按发动的一方、卡名和是哪一种效果记
@@ -2158,6 +2164,8 @@ structure State where
   连锁上以墓地的卡为对象的一环记的是位置；先结算的环让前面的卡离开墓地的话，位置要往前挪，
   对象自己离开了的话就不处理（`graveIdx`）。连锁结算完清空 -/
   graveOut : List (Side × List Nat) := []
+  /-- 和 `graveOut` 一样，这次连锁结算中离开除外状态的卡（`Effect.reborn` 的 `ban`）。连锁结算完清空 -/
+  banOut : List (Side × List Nat) := []
   /-- 这次连锁里已经结算完、送去了墓地的卡（发动的一方、卡），按结算的顺序。ygopro 里它们要等整个连锁
   结算完才离场（`core.leave_confirmed`），结算后面的环时还在场上，数场上的卡时也要数（`State.chainCards`）。
   连锁结算完清空 -/
@@ -2219,6 +2227,9 @@ inductive Target where
   /-- 任意数量特殊召唤（`Effect.swarm`）的卡：自己卡组（手卡）的这几张，每张是编号和是否守备表示（编号从小到大；
   里侧守备表示的话都是 `true`）；可以一张也不选的话可以是空的。只在结算时选卡用 -/
   | many (picks : List (Nat × Bool))
+  /-- `side` 一方除外状态的第 `idx` 张卡（从 0 开始，按除外的顺序）；特殊召唤的话放在 `zone`（同 `grave`）。
+  以除外状态的怪兽为对象特殊召唤的卡（`Effect.reborn` 的 `ban`） -/
+  | banished (side : Side) (idx : Nat) (zone : Zone := .main)
   deriving Repr, DecidableEq
 
 /-- 有优先权的一方的一个动作 -/

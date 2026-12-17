@@ -1946,6 +1946,8 @@ theorem State.nextId_chain (s : State) (n : Nat) : ({ s with nextId := n } : Sta
 
 theorem State.noteGrave_core (s : State) (side : Side) (gs : List Nat) : (s.noteGrave side gs).core = s.core := rfl
 
+theorem State.noteBan_core (s : State) (side : Side) (gs : List Nat) : (s.noteBan side gs).core = s.core := rfl
+
 /-- 特殊召唤一只这回合上场的表侧表示的怪兽（记下这回合特殊召唤过），它「特殊召唤成功时」的效果诱发：
 预算最多增加 22 -/
 theorem State.spSummon_core {how : SpHow} (s : State) (side : Side) (m : Monster) (h : m.summoned = true)
@@ -2755,18 +2757,22 @@ theorem State.resolve_core26 (s : State) (who : Side) (e : Effect) (r : Option R
       case some.monster => exact Nat.le_trans (State.toFaceDown_core s id _ State.faceDown_pot _) (by omega)
       all_goals core_le
     | reborn own f dfn =>
+      -- 从墓地（`Ref.grave`）和从除外状态（`Ref.banished`）一样
       rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
         try core_le
-      split
-      · split
+      all_goals
+        split
         · split
-          · refine Nat.le_trans (State.core_spSummon (how := .effect) (k := s.core) (by simp)
-              (by rw [Monster.negateIf_pos]; exact Position.ite_ne_faceDown dfn) (by simp)
-              (by rw [State.noteGrave_core, State.core_nextId_eq]) ?_) (by omega)
-            core_le
+          · split
+            · refine Nat.le_trans (State.core_spSummon (how := .effect) (k := s.core) (by simp)
+                (by rw [Monster.negateIf_pos]; exact Position.ite_ne_faceDown dfn) (by simp)
+                (by first
+                  | rw [State.noteGrave_core, State.core_nextId_eq]
+                  | rw [State.noteBan_core, State.core_nextId_eq]) ?_) (by omega)
+              core_le
+            · core_le
           · core_le
         · core_le
-      · core_le
     | summonCard fd f pos =>
       have := State.summonCard_core s who fd f pos r
       split at this <;> omega
@@ -3515,7 +3521,7 @@ theorem State.paused_budget (s : State) (ls : List Link) (neg : List Nat) :
 /-- 连锁结算完关上窗口：窗口的预算（召唤之际的窗口留着的）放出来 -/
 theorem State.clearChain_core (s : State) :
     ({ s with chain := [], window := none, priority := .mine, passes := 0, resolving := none, graveOut := [],
-              leaving := [], noTrapChain := false } :
+              banOut := [], leaving := [], noTrapChain := false } :
       State).core + windowWeight s.window = s.core := by
   have h0 : windowWeight none = 0 := rfl
   simp only [State.core, State.battleBudget, h0]

@@ -58,7 +58,8 @@ import YuGiOh.Basic
 * 苏生（`Effect.reborn own f dfn`）`dfn` 为真时表侧守备表示特殊召唤（战线复归、浮上、遗式兽），
   连接怪兽不能守备表示，选不到（`State.refFor`）；「这张卡召唤成功时，以自己墓地的怪兽为对象」加入手卡或者
   特殊召唤的诱发效果（`TrigEffect.recover`、`TrigEffect.reborn`）发动时选对象（`.trigger i (some (.grave .mine j))`），
-  和魔法陷阱卡的 `Effect.recover`、`Effect.reborn` 一样结算。
+  和魔法陷阱卡的 `Effect.recover`、`Effect.reborn` 一样结算。`ban` 为真时以除外状态的怪兽为对象
+  （`Target.banished`），先结算的环让前面的卡离开除外状态的话，和墓地一样换算位置（`State.banOut`）。
 * 效果无效（`Monster.negate`）：「特殊召唤，但效果无效」（苏生的 `neg`、`SummonFrom.negate`）放到场上的怪兽
   一开始就是效果无效的（「特殊召唤成功时」的效果照样诱发）；禁忌的圣杯（`Pump.negate`）结算时那只怪兽表侧表示的话
   攻击力上升、效果无效。效果无效的怪兽照样能发动效果，但是不处理（发动时记下 `Link.negated`）；连锁上怪兽在场上
@@ -1108,6 +1109,10 @@ def graveIdx (side : Side) : List (Side × List Nat) → Nat → Option Nat
 def State.noteGrave (s : State) (side : Side) (gs : List Nat) : State :=
   { s with graveOut := s.graveOut ++ [(side, gs)] }
 
+/-- 记下 `side` 一方除外状态的第 `gs` 这几张卡同时离开了（`State.banOut`） -/
+def State.noteBan (s : State) (side : Side) (gs : List Nat) : State :=
+  { s with banOut := s.banOut ++ [(side, gs)] }
+
 /-- `who` 一方能把 `n` 只衍生物 `t` 特殊召唤到自己场上（`opp` 为真时对方场上）吗：那一方的主要怪兽区放得下，
 这回合能特殊召唤这种衍生物（`Effect.tokens` 发动时和结算时都看） -/
 def State.tokensOk (s : State) (who : Side) (t : TokenSpec) (n : Nat) (opp : Bool) : Bool :=
@@ -1375,7 +1380,7 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
     let s := if mine then s.reposAll p who else s
     if opp then s.reposAll p foe else s
   | .repos _ _ p, some (.monster id) => (s.reposAt p .mine id).reposAt p .opp id
-  | .reborn _ _ dfn neg, some (.grave side i c z) =>
+  | .reborn _ _ dfn neg _, some (.grave side i c z) =>
     -- 发动之后先结算的环让墓地的卡离开了的话，对象的位置变了（`graveIdx`）
     match graveIdx side s.graveOut i with
     | some i =>
@@ -1390,6 +1395,23 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
           (({ (s.modifyPlayer side fun p => { p with grave := p.grave.eraseIdx i }).modifyPlayer who
               fun p => { p with monsters := p.monsters ++ [m], specials := p.specials ++ [⟨m.toCard, .effect⟩] }
             with nextId := s.nextId + 1 } : State).noteGrave side [i]).addPending (m.fires who .specialSummon)
+        else s
+      | _, _ => s
+    | none => s
+  | .reborn _ _ dfn neg _, some (.banished side i c z) =>
+    -- 和墓地一样（`State.banOut` 换算位置），只是从除外状态特殊召唤
+    match graveIdx side s.banOut i with
+    | some i =>
+      match (s.player side).banished[i]?, c.kind with
+      | some c', .monster spec =>
+        if c' == c && placeOk who (s.player who).monsters (s.player who.other).monsters c.isLink false z &&
+            s.maySpecial who c .effect then
+          let m : Monster := Monster.negateIf neg
+            { id := s.nextId, name := c.name, spec, series := c.series, summoned := true,
+              foreign := side != who, zone := z, pos := if dfn then .defense else .attack }
+          (({ (s.modifyPlayer side fun p => { p with banished := p.banished.eraseIdx i }).modifyPlayer who
+              fun p => { p with monsters := p.monsters ++ [m], specials := p.specials ++ [⟨m.toCard, .effect⟩] }
+            with nextId := s.nextId + 1 } : State).noteBan side [i]).addPending (m.fires who .specialSummon)
         else s
       | _, _ => s
     | none => s
@@ -2352,7 +2374,7 @@ def State.needsChoice (s : State) (neg : List Nat) (pos : Nat) (l : Link) : Bool
 def State.resolveFrom (s : State) (neg : List Nat) : List Link → State
   | [] =>
     let t := { s with chain := [], window := none, priority := .mine, passes := 0, resolving := none, graveOut := [],
-                      leaving := [], noTrapChain := false }
+                      banOut := [], leaving := [], noTrapChain := false }
     match s.window with
     | some (.summoning ids kind later fires) => t.finishSummon ids kind later fires
     | _ => t.afterChain
@@ -2547,6 +2569,10 @@ def State.targetInRange (s : State) : Option Target → Bool
     match (s.player side).grave[i]? with
     | some c => c.graveZones.contains z
     | none => false
+  | some (.banished side i z) =>
+    match (s.player side).banished[i]? with
+    | some c => c.graveZones.contains z
+    | none => false
   | some (.spellTrap side i) => decide (i < (s.player side).spellTraps.length)
   | some (.take side i z) =>
     match (s.player side).monsters[i]? with
@@ -2636,7 +2662,7 @@ def State.refFor (s : State) (who : Side) : Effect → Option Target → Option 
     match (s.player side).monsters[i]? with
     | some m => if (if side == who then mine else opp) && p.moves m then some (some (.monster m.id)) else none
     | none => none
-  | .reborn own f dfn _, some (.grave side i z) =>
+  | .reborn own f dfn _ false, some (.grave side i z) =>
     match (s.player side).grave[i]? with
     | some c =>
       -- 连接怪兽不能守备表示特殊召唤
@@ -2644,6 +2670,15 @@ def State.refFor (s : State) (who : Side) : Effect → Option Target → Option 
           placeOk who (s.player who).monsters (s.player who.other).monsters c.isLink false z &&
           s.maySpecial who c .effect then
         some (some (.grave side i c z))
+      else none
+    | none => none
+  | .reborn own f dfn _ true, some (.banished side i z) =>
+    match (s.player side).banished[i]? with
+    | some c =>
+      if (!own || side == who) && f.matches c && c.canSpecial && (!dfn || !c.isLink) &&
+          placeOk who (s.player who).monsters (s.player who.other).monsters c.isLink false z &&
+          s.maySpecial who c .effect then
+        some (some (.banished side i c z))
       else none
     | none => none
   | .destroySpellTraps mine opp, none =>
@@ -3483,14 +3518,16 @@ def State.attack (s : State) (i : Nat) (t : Option Nat) : Option State :=
 
 /-! ## 处理诱发的效果 -/
 
-/-- 一方场上和墓地里所有可能的对象 -/
+/-- 一方场上、墓地和除外状态里所有可能的对象 -/
 def State.targetsOf (s : State) (side : Side) : List Target :=
   (List.range (s.player side).monsters.length).map (Target.monster side) ++
     (List.range (s.player side).grave.length).flatMap (fun i =>
       ((((s.player side).grave[i]?).map Card.graveZones).getD []).map (fun z => Target.grave side i z)) ++
     (List.range (s.player side).spellTraps.length).map (Target.spellTrap side) ++
     (List.range (s.player side).monsters.length).flatMap (fun i =>
-      ((((s.player side).monsters[i]?).map Monster.takeZones).getD []).map (fun z => Target.take side i z))
+      ((((s.player side).monsters[i]?).map Monster.takeZones).getD []).map (fun z => Target.take side i z)) ++
+    (List.range (s.player side).banished.length).flatMap (fun i =>
+      ((((s.player side).banished[i]?).map Card.graveZones).getD []).map (fun z => Target.banished side i z))
 
 /-- 发动时所有可能的对象选择（包括没有对象） -/
 def State.targetChoices (s : State) : List (Option Target) :=

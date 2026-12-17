@@ -917,6 +917,10 @@ class Run:
             return [self.monster_ref(t["side"], t["idx"], s, removed if t["side"] == side else None)], "target"
         if k == "grave":
             return [("code", self.ctx.code(grave_after[t["side"]][t["idx"]]), SIDE[t["side"]], GRAVE)], "target"
+        if k == "banished":
+            # `Effect.reborn` with `ban` (D.D.R., Miraculous Descent): no card that targets a banished monster has a
+            # cost that banishes, so the banished cards are those before the action
+            return [("code", self.ctx.code(s[t["side"]]["banished"][t["idx"]]), SIDE[t["side"]], REMOVED)], "target"
         if k == "spellTrap":
             c = s[t["side"]]["spellTraps"][t["idx"]]
             at = self.seq_of(c["id"])

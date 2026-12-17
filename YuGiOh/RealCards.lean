@@ -17,8 +17,8 @@ import YuGiOh.Basic
 * 效果是一个起动效果（`IgnAbility`）的效果怪兽：42 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……；「1 回合 1 次：可以把这张卡变成里侧守备表示」的还可以再有一个反转召唤成功时的诱发效果，两边都算）；
 * 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：8 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
 * 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：95 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
-* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：227 张（通常、速攻、永续、装备、场地、仪式魔法）；
-* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：125 张（通常、反击、永续陷阱）；
+* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：228 张（通常、速攻、永续、装备、场地、仪式魔法）；
+* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：128 张（通常、反击、永续陷阱）；
 * 上面的卡里，最后还有一个把墓地的这张卡除外发动的效果（`GraveFx`）的：7 张（银河旋风、马头鬼……）；
 * 上面的魔法陷阱卡里，最后还有一个这张卡离场时诱发的效果（`LeaveFx`）的：5 张（黑项链、风魔手里剑……）。
 
@@ -7575,6 +7575,14 @@ Send 1 card from your hand to the GY; add 1 Level 4 or lower Cyberse monster fro
 def cynetMining : Card :=
   { name := "电脑网挖矿", kind := .spell .normal (.search { races := [.cyberse], maxLevel := 4 } false false) (cost := .discard 1), series := ["Cynet"], once := true, sendCost := true }
 
+/-- 异次元复活（D.D.R. - Different Dimension Reincarnation）· 装备魔法 · 密码 9622164
+
+①：丢弃1张手卡，以除外的1只自己怪兽为对象才能把这张卡发动。那只怪兽攻击表示特殊召唤，把这张卡装备。这张卡从场上离开时那只怪兽破坏。
+
+Discard 1 card, then target 1 of your banished monsters; Special Summon it in Attack Position, and equip it with this card. When this card leaves the field, destroy that monster. -/
+def dDRDifferentDimensionReincarnation : Card :=
+  { name := "异次元复活", kind := .spell .equip (.reborn true (ban := true)) (cost := .discard 1), series := ["D.D."], bond := { always := true } }
+
 /-- 黑·魔·导·爆·裂·破（Dark Burning Attack）· 通常魔法 · 密码 49702428
 
 ①：自己场上有「黑魔术少女」怪兽存在的场合才能发动。对方场上的表侧表示怪兽全部破坏。
@@ -9366,6 +9374,14 @@ Gain 1000 Life Points for each face-up "Elemental HERO" monster you control. -/
 def elementalRecharge : Card :=
   { name := "元素充能", kind := .trap .normal .free (.tally 1000 { f := some { series := some "Elemental HERO" }, mine := true, faceUp := true } true) }
 
+/-- 暗次元之解放（Escape from the Dark Dimension）· 永续陷阱 · 密码 31550470
+
+①：以除外的1只自己的暗属性怪兽为对象才能把这张卡发动。那只怪兽特殊召唤。这张卡从场上离开时那只怪兽破坏并除外。那只怪兽破坏时这张卡破坏。
+
+Target 1 of your banished DARK monsters; Special Summon that target. When this card leaves the field, destroy that target, and if you do, banish it. When that target is destroyed, destroy this card. -/
+def escapeFromTheDarkDimension : Card :=
+  { name := "暗次元之解放", kind := .trap .continuous .free (.reborn true { attrs := [.dark] } (ban := true)), bond := { always := true, banish := true } }
+
 /-- 突然进化（Evo-Instant）· 通常陷阱 · 密码 24362891
 
 把自己场上1只爬虫类族怪兽解放才能发动。从卡组把1只名字带有「进化龙」的怪兽特殊召唤。
@@ -9669,6 +9685,14 @@ When a monster would be Normal or Special Summoned, OR a Spell/Trap Card is acti
 def mindOverMatter : Card :=
   { name := "布朗宁力", kind := .trap .counter (.summoning { flip := false, alt := .spellTrap }) (.negateSummon {} .destroy) (cost := .tribute 1 { races := [.psychic], faceDown := true }) }
 
+/-- 奇迹之光临（Miraculous Descent）· 永续陷阱 · 密码 80551130
+
+①：以除外的1只自己的天使族怪兽为对象才能把这张卡发动。那只怪兽特殊召唤。这张卡从场上离开时那只怪兽破坏。那只怪兽破坏时这张卡破坏。
+
+Target 1 of your banished Fairy monsters; Special Summon it. When this card leaves the field, destroy that monster. When that monster is destroyed, destroy this card. -/
+def miraculousDescent : Card :=
+  { name := "奇迹之光临", kind := .trap .continuous .free (.reborn true { races := [.fairy] } (ban := true)), bond := { always := true } }
+
 /-- 神圣防护罩 -反射镜力-（Mirror Force）· 通常陷阱 · 密码 44095762
 
 ①：对方怪兽的攻击宣言时才能发动。对方场上的攻击表示怪兽全部破坏。
@@ -9829,6 +9853,14 @@ def reinforceTruth : Card :=
 Target 1 face-up monster on the field; it gains 500 ATK until the end of this turn. -/
 def reinforcements : Card :=
   { name := "援军", kind := .trap .normal .free (.pump { n := 500 }) }
+
+/-- 化石岩之解放（Release from Stone）· 永续陷阱 · 密码 26956670
+
+选择1只被除外的自己的岩石族怪兽在自己场上特殊召唤。这张卡从场上离开时，那只怪兽破坏。那只怪兽破坏时这张卡破坏。
+
+Target 1 of your banished Rock monsters; Special Summon it. When this card leaves the field, destroy that monster. When that monster is destroyed, destroy this card. -/
+def releaseFromStone : Card :=
+  { name := "化石岩之解放", kind := .trap .continuous .free (.reborn true { races := [.rock] } (ban := true)), series := ["Fossil"], bond := { always := true } }
 
 /-- 六武众推参！（Return of the Six Samurai）· 通常陷阱 · 密码 46874015
 
@@ -11407,6 +11439,7 @@ def spells : List Card := [
   cyberShield,
   cynetCrosswipe,
   cynetMining,
+  dDRDifferentDimensionReincarnation,
   darkBurningAttack,
   darkCity,
   darkCore,
@@ -11628,6 +11661,7 @@ def traps : List Card := [
   drainingShield,
   earthboundWave,
   elementalRecharge,
+  escapeFromTheDarkDimension,
   evoInstant,
   expendableDai,
   featherWind,
@@ -11665,6 +11699,7 @@ def traps : List Card := [
   malevolentCatastrophe,
   maskOfWeakness,
   mindOverMatter,
+  miraculousDescent,
   mirrorForce,
   needleCeiling,
   needlebugNest,
@@ -11685,6 +11720,7 @@ def traps : List Card := [
   redEyesSpirit,
   reinforceTruth,
   reinforcements,
+  releaseFromStone,
   returnOfTheSixSamurai,
   risingEnergy,
   royalDecree,
