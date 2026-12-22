@@ -34,15 +34,15 @@
 | `Hearthstone/HiddenExamples.lean` | 隐藏信息的例子：不知道奥秘是法术反制还是蒸发（先试探再打）、不知道对手的手牌（18 种可能都安全的打法）；`RobustLethal.lean`、`ProbLethal.lean` 的判定和 `SecretBelief.lean` 的更新在第一个例子上的运行检查 |
 | `Hearthstone/Meta.lean` | 元博弈：对阵表、环境、期望胜率、最佳选择、均衡及其性质、统计数据的修正、带证明的均衡求解器 |
 | `Hearthstone/MetaExamples.lean` | 元博弈的例子（虚构数据）：六套牌的克制关系、当前天梯带什么、唯一的均衡、不该带的牌、环境变化时的临界点 |
-| `Hearthstone/Sim.lean` | 模拟对局：洗牌、换牌、幸运币、完整的一局（最多 89 个回合）；贪心、整回合搜索、考虑对手三种 AI，以及文献里的基线（2020 年比赛冠军的动态深度前瞻，`dla`）、随机数不泄漏的贪心（`fgreedy`）；每套牌自己的权重；按推断出来的对手卡组补全看不到的牌；十六套真实卡牌组成的牌组（原来的八套 `allDecks`，加上德鲁伊、牧师、潜行者、术士各两套 `newDecks`，合起来是 `pool16`），以及每套 30 张、同名的牌都是同一张牌、新牌组的职业和原来的都不一样、每个职业正好两种卡组的证明；推断对手卡组用的环境（`fieldPriors`，十六套牌）；有上限的斩杀搜索没找到时再用完整的判定（`SearchCfg.lethal`，`exact` 不是 0 时）；对手的奥秘猜不准时先找万全之策（`robust`），找不到就不走找斩杀的捷径（`strict`）；每个可能的世界的权重（`secretWeights`，按对手还没亮出来的奥秘牌的张数），把赌一把按斩杀成功的概率和赌输以后的局面打分（`prob`，`Gamble`、`gambleValue`），防守（`guard`：选出的计划打完以后对手不用手牌、每个世界都能斩杀我，就换一个）；对手的奥秘跟着对局的经过更新（`hist`：`prepBelief`、`noteAct`、`noteFinish`，补全只抽和记录对得上的 `determinizeH`），也可以只在补全时或者只在找斩杀时用这个记录（`histDet`、`histLethal`） |
+| `Hearthstone/Sim.lean` | 模拟对局：洗牌、换牌、幸运币、完整的一局（最多 89 个回合）；贪心、整回合搜索、考虑对手三种 AI，以及文献里的基线（2020 年比赛冠军的动态深度前瞻，`dla`）、随机数不泄漏的贪心（`fgreedy`）；每套牌自己的权重；按推断出来的对手卡组补全看不到的牌；十六套真实卡牌组成的牌组（原来的八套 `allDecks`，加上德鲁伊、牧师、潜行者、术士各两套 `newDecks`，合起来是 `pool16`），以及每套 30 张、同名的牌都是同一张牌、新牌组的职业和原来的都不一样、每个职业正好两种卡组的证明；推断对手卡组用的环境（`fieldPriors`，十六套牌）；有上限的斩杀搜索没找到时再用完整的判定（`SearchCfg.lethal`，`exact` 不是 0 时）；对手的奥秘猜不准时先找万全之策（`robust`），找不到就不走找斩杀的捷径（`strict`）；每个可能的世界的权重（`secretWeights`，按对手还没亮出来的奥秘牌的张数），把赌一把按斩杀成功的概率和赌输以后的局面打分（`prob`，`Gamble`、`gambleValue`），防守（`guard`：选出的计划打完以后对手不用手牌、每个世界都能斩杀我，就换一个）；对手的奥秘跟着对局的经过更新（`hist`：`prepBelief`、`noteAct`、`noteFinish`，补全只抽和记录对得上的 `determinizeH`），也可以只在补全时或者只在找斩杀时用这个记录（`histDet`、`histLethal`）；只用来测量的偷看：补全时对手的手牌用真的（`peekHand`，证明了补全出来的对手手牌就是真的） |
 | `Hearthstone/Infer.lean` | 推断对手的卡组：亮出来的牌的似然、后验、逐张更新和一次性更新一致 |
 | `Hearthstone/InferExamples.lean` | 推断的例子：同一个职业的两种卡组，亮出哪些牌、场上有几个奥秘时后验是多少 |
 | `Hearthstone/MetaSim.lean` | 用模拟出来的对阵表做元博弈：四张表（贪心 AI、搜索 AI、考虑对手的 AI、每套牌自己的权重）上的结论，以及「真实胜率和模拟值相差不超过 1/50（或 15 个百分点）」时仍然成立的结论 |
 | `Hearthstone/Knapsack.lean` | 0/1 背包：动态规划求出的就是最大值（下回合最多能打多少伤害、能花掉多少费） |
 | `Hearthstone/Value.lean` | 学出来的局面评估：局面的特征（斩杀线、曲线、回合、生命×回合……）、每套牌的逻辑回归胜率、系数的符号约束；只在训练时用的特权特征（`privFeatures`：看穿对手的手牌和双方牌库的顺序） |
 | `Hearthstone/ValueModels.lean` | 从自我对战学出来的每套牌的胜率系数，按对手的卡组分开学的系数，带符号约束学的系数，以及从成对的对局学的系数 |
-| `Hearthstone/Agents.lean` | 按名字找 AI（`look`、`ahead`、`value-look`、`mvalue-look`、`pfull-look`、`dla`、`fgreedy`、`xfull-look`……）；从文件读系数（`ModelSet`，`models=名字:文件`，AI 的名字前面加 `名字-`）；名字前加 `xl-` 就在找斩杀时加上完整的判定（`xlAgent`）；加 `xs-` 还只在有万全之策时才走找斩杀的捷径（`xsAgent`），加 `xr-` 找不到万全之策时照样赌（`xrAgent`）；加 `xp-` 在 `xs-` 上再把赌一把按成功的概率打分（`xpAgent`），加 `xd-` 在 `xs-` 上再加上防守（`xdAgent`）；加 `xh-` 让对手的奥秘可能是哪几组跟着对局的经过更新（`xhAgent`，可以加在别的前缀前面，比如 `xh-xp-q-look`）；`xhd-`、`xhl-` 只在补全时、只在找斩杀时用这个记录（`xhdAgent`、`xhlAgent`） |
-| `Hearthstone/Net.lean` | 给候选计划打分的小网络：计划执行完的局面的特征（按牌池编码：八套牌 376 个、十六套牌 471 个，读系数时按输入个数认出来）、两个隐藏层的网络加上原来的胜率模型的对数几率、从文本读系数（Lean 读回来逐位相同）、用网络选计划的 AI（`nets=名字:文件`，AI 叫 `名字-pfull-look`）、网络先挑几个计划再推演的 AI（`名字-…-look:计划数:世界数:k`）、专家迭代的老师（`expertPlan`：网络按自己的概率抽 `k` 个计划去推演）；`xp-` 时只用网络的 AI 用 `sigmoid(网络的分)` 当胜率给赌一把打分；`xh-`、`xhd-` 时补全也只抽和记录对得上的 |
+| `Hearthstone/Agents.lean` | 按名字找 AI（`look`、`ahead`、`value-look`、`mvalue-look`、`pfull-look`、`dla`、`fgreedy`、`xfull-look`……）；从文件读系数（`ModelSet`，`models=名字:文件`，AI 的名字前面加 `名字-`）；名字前加 `xl-` 就在找斩杀时加上完整的判定（`xlAgent`）；加 `xs-` 还只在有万全之策时才走找斩杀的捷径（`xsAgent`），加 `xr-` 找不到万全之策时照样赌（`xrAgent`）；加 `xp-` 在 `xs-` 上再把赌一把按成功的概率打分（`xpAgent`），加 `xd-` 在 `xs-` 上再加上防守（`xdAgent`）；加 `xh-` 让对手的奥秘可能是哪几组跟着对局的经过更新（`xhAgent`，可以加在别的前缀前面，比如 `xh-xp-q-look`）；`xhd-`、`xhl-` 只在补全时、只在找斩杀时用这个记录（`xhdAgent`、`xhlAgent`）；`ph-` 补全时偷看对手的手牌，只用来测量（`phAgent`） |
+| `Hearthstone/Net.lean` | 给候选计划打分的小网络：计划执行完的局面的特征（按牌池编码：八套牌 376 个、十六套牌 471 个，读系数时按输入个数认出来）、两个隐藏层的网络加上原来的胜率模型的对数几率、从文本读系数（Lean 读回来逐位相同）、用网络选计划的 AI（`nets=名字:文件`，AI 叫 `名字-pfull-look`）、网络先挑几个计划再推演的 AI（`名字-…-look:计划数:世界数:k`）、专家迭代的老师（`expertPlan`：网络按自己的概率抽 `k` 个计划去推演）；`xp-` 时只用网络的 AI 用 `sigmoid(网络的分)` 当胜率给赌一把打分；`xh-`、`xhd-` 时补全也只抽和记录对得上的，`ph-` 时对手的手牌用真的 |
 | `Hearthstone/CardText.lean` | 十六套牌里用到的卡牌的中文描述（由 `scripts/gen_card_text.py` 自动生成，给 `lake exe play` 显示用） |
 | `Hearthstone/MetaSim8.lean` | 八套牌的对阵表：圣盾骑士打赢其他七套牌、唯一的均衡，以及每一格误差 1/10 之内仍然成立 |
 | `Simulate.lean` | 模拟器的命令行程序（`lake exe simulate`），包括成对的对局、比较两个 AI 的打法 |
@@ -59,7 +59,7 @@
 | `data/sim/matchups-5000-2026.txt`、`matchups-search-5000-2026.txt` | 模拟器的原始输出：四套牌两两对战各 10000 局的胜负（贪心 AI、搜索 AI） |
 | `data/hearthstone/COVERAGE.md` | 覆盖率报告：收录了哪些卡牌，其余卡牌缺什么机制 |
 | `scripts/import_cards.py` | 下载数据、生成快照、把卡牌翻译成 Lean、生成覆盖率报告 |
-| `data/bench/` | 固定基准：预注册（`PREREG.md`）、和预注册不一样的地方（`DEVIATIONS.md`）、七组对局的原始输出、比赛卡组能表示多少（`competition-decks.md`）；「把成对学习做完整」的预注册（`PREREG-paired.md`）和对局（`paired/`，训练的输出在 `data/learn/paired/`）；「用特权信息造训练标签」的预注册（`PREREG-priv.md`、`DEVIATIONS-priv.md`）和对局（`priv/`，训练的输出在 `data/learn/priv/`）；「加大补全的世界数」的预注册（`PREREG-worlds.md`、`DEVIATIONS-worlds.md`）和对局（`worlds/`，分段的输出在 `worlds/parts/`）；「小网络给候选计划打分」的预注册（`PREREG-net.md`）和对局（`net/`，分段的输出在 `net/parts/`）；「扩卡池」的预注册（`PREREG-pool.md`、`DEVIATIONS-pool.md`）和对局（`pool/`，分段的输出在 `pool/parts/`，训练的输出在 `data/learn/pool/`）；「推断对手的 AI 和小网络扩到十六套牌」的预注册（`PREREG-pool-ai.md`）和对局（`pool-ai/`，分段的输出在 `pool-ai/parts/`）；「十六套牌的网络：每套牌的数据和第 4 条一样多」的预注册（`PREREG-pool-net.md`）和对局（`pool-net/`，分段的输出在 `pool-net/parts/`）；「网络和少量推演结合」的预注册（`PREREG-net-look.md`）和对局（`net-look/`，分段的输出在 `net-look/parts/`，耗时在 `net-look/time.txt`）；「搜索当老师」的预注册（`PREREG-expert-iter.md`）和对局（`expert-iter/`，分段的输出在 `expert-iter/parts/`）；「推演的评估也跟着学」的预注册（`PREREG-value-net.md`）和对局（`value-net/`，分段的输出在 `value-net/parts/`，反事实分支上排得对不对的检查在 `value-net/rank.txt`）；「价值网络学谁高谁低」的预注册（`PREREG-value-rank.md`）和对局（`value-rank/`，分段的输出在 `value-rank/parts/`，排得对不对的检查在 `value-rank/rank.txt`）；「把证明过完备的斩杀判定接进对局」的预注册（`PREREG-lethal.md`）、对局和斩杀检查（`lethal/`，分段的输出在 `lethal/parts/`）；「不管对手是哪个奥秘都能斩杀」的预注册（`PREREG-robust.md`）、对局和斩杀检查（`robust/`，分段的输出在 `robust/parts/`）；「赌不赌交给局面评估」的预注册（`PREREG-prob.md`）、对局和斩杀检查（`prob/`，分段的输出在 `prob/parts/`）；「对手的奥秘跟着对局的经过更新」的预注册（`PREREG-hist.md`）、对局和斩杀检查（`hist/`，分段的输出在 `hist/parts/`）；「第 15 条的提升从哪来」的预注册（`PREREG-split.md`）和对局（`split/`，分段的输出在 `split/parts/`，每段在哪个节点跑的在 `split/run.log`） |
+| `data/bench/` | 固定基准：预注册（`PREREG.md`）、和预注册不一样的地方（`DEVIATIONS.md`）、七组对局的原始输出、比赛卡组能表示多少（`competition-decks.md`）；「把成对学习做完整」的预注册（`PREREG-paired.md`）和对局（`paired/`，训练的输出在 `data/learn/paired/`）；「用特权信息造训练标签」的预注册（`PREREG-priv.md`、`DEVIATIONS-priv.md`）和对局（`priv/`，训练的输出在 `data/learn/priv/`）；「加大补全的世界数」的预注册（`PREREG-worlds.md`、`DEVIATIONS-worlds.md`）和对局（`worlds/`，分段的输出在 `worlds/parts/`）；「小网络给候选计划打分」的预注册（`PREREG-net.md`）和对局（`net/`，分段的输出在 `net/parts/`）；「扩卡池」的预注册（`PREREG-pool.md`、`DEVIATIONS-pool.md`）和对局（`pool/`，分段的输出在 `pool/parts/`，训练的输出在 `data/learn/pool/`）；「推断对手的 AI 和小网络扩到十六套牌」的预注册（`PREREG-pool-ai.md`）和对局（`pool-ai/`，分段的输出在 `pool-ai/parts/`）；「十六套牌的网络：每套牌的数据和第 4 条一样多」的预注册（`PREREG-pool-net.md`）和对局（`pool-net/`，分段的输出在 `pool-net/parts/`）；「网络和少量推演结合」的预注册（`PREREG-net-look.md`）和对局（`net-look/`，分段的输出在 `net-look/parts/`，耗时在 `net-look/time.txt`）；「搜索当老师」的预注册（`PREREG-expert-iter.md`）和对局（`expert-iter/`，分段的输出在 `expert-iter/parts/`）；「推演的评估也跟着学」的预注册（`PREREG-value-net.md`）和对局（`value-net/`，分段的输出在 `value-net/parts/`，反事实分支上排得对不对的检查在 `value-net/rank.txt`）；「价值网络学谁高谁低」的预注册（`PREREG-value-rank.md`）和对局（`value-rank/`，分段的输出在 `value-rank/parts/`，排得对不对的检查在 `value-rank/rank.txt`）；「把证明过完备的斩杀判定接进对局」的预注册（`PREREG-lethal.md`）、对局和斩杀检查（`lethal/`，分段的输出在 `lethal/parts/`）；「不管对手是哪个奥秘都能斩杀」的预注册（`PREREG-robust.md`）、对局和斩杀检查（`robust/`，分段的输出在 `robust/parts/`）；「赌不赌交给局面评估」的预注册（`PREREG-prob.md`）、对局和斩杀检查（`prob/`，分段的输出在 `prob/parts/`）；「对手的奥秘跟着对局的经过更新」的预注册（`PREREG-hist.md`）、对局和斩杀检查（`hist/`，分段的输出在 `hist/parts/`）；「第 15 条的提升从哪来」的预注册（`PREREG-split.md`）和对局（`split/`，分段的输出在 `split/parts/`，每段在哪个节点跑的在 `split/run.log`）；「偷看对手的手牌值多少」的预注册（`PREREG-peek.md`）和对局（`peek/`，分段的输出在 `peek/parts/`，每段在哪个节点跑的在 `peek/run.log`） |
 | `scripts/bench_report.py`、`scripts/check_competition_decks.py` | 汇总基准（结果表、Holm 校正、剥削者的检验）；检查比赛卡组里的牌有多少能表示 |
 | `data/models/` | 存成文件的胜率系数（`ModelSet`）：成对学习的第 1 代（`g1-种子`，五个训练种子）、第 2 代（`g2-种子`）、按对手分开的（`.mfull.tsv`）、探索性的 `mcal`（`.mcal.tsv`）；特权标签（`p-种子`：`.priv2/.priv4/.obs2/.obs4.tsv`）；十六套牌的成对学习（`q16-5601`）和从原来八套牌迁移过去的系数（`t16.full.tsv`） |
 | `data/nets/` | 训练出来的网络：蒸馏的（`dst/`：`policy.tsv` 是选计划用的网络，`value.tsv` 是价值网络，还有训练日志）、PPO 之后的（`ppo/`：网络、每次迭代的日志、最后的检查点）；十六套牌的网络（`p16-dst/`、`p16-ppo/`；老师 19200 局的 `p16b-dst/`、`p16b-ppo/`）；老师的数据（约 3.8 GB、4.8 GB 和 9.6 GB，`teacher/`、`p16-teacher/`、`p16b-teacher/`）不进 git，重新生成逐字节相同（前两份的校验和在 `teacher-data.sha256`）；专家迭代三轮的网络（`ei1/` 到 `ei3/`：`policy.tsv` 和训练日志 `expert-log.txt`），每轮的数据（各约 9.1 GB，`ei-data/`）不进 git；推演最后打分用的价值网络（`val-out/` 只用输赢训练、`val-cf/` 用反事实分支训练：`value.tsv`、训练前的起点 `value-start.tsv`、训练日志 `value-log.txt`），它们的数据（约 6.3 GB，`ei-data/value/`）不进 git；学「谁高谁低」的价值网络（`val-rank/`：`value.tsv`、训练日志 `value-log.txt`），用它给推演打分再做三轮专家迭代的网络（`ev1/` 到 `ev3/`：`policy.tsv` 和 `expert-log.txt`），每轮的数据（各约 9.8 GB，`ei-data/ev1` 到 `ev3`）不进 git |
@@ -79,6 +79,7 @@
 | `scripts/run_prob.sh`、`scripts/prob_report.py`、`scripts/prob_calib.py` | 「赌不赌交给局面评估」的斩杀检查和三组对局（打断了可以接着跑，预注册在 `data/bench/PREREG-prob.md`）、汇总（精确的符号翻转检验、Holm 校正、两局结果不一样的副、斩杀检查）、按权重算的概率准不准（事后加看的） |
 | `scripts/run_hist.sh`、`scripts/hist_report.py` | 「对手的奥秘跟着对局的经过更新」的斩杀检查和三组对局（打断了可以接着跑，预注册在 `data/bench/PREREG-hist.md`）、汇总（精确的符号翻转检验、Holm 校正、两局结果不一样的副、斩杀检查里真正的奥秘在不在记录里、世界变少了多少、按记录算的概率准不准） |
 | `scripts/run_split.sh`、`scripts/split_slurm.sh`、`scripts/split_report.py` | 「第 15 条的提升从哪来」的九组对局（分 144 段，打断了可以接着跑；`split_slurm.sh` 在集群上一段一个作业同时跑；预注册在 `data/bench/PREREG-split.md`）、汇总（精确的符号翻转检验、两组分开做 Holm 校正、同一批开局上逐副对照） |
+| `scripts/run_peek.sh`、`scripts/peek_slurm.sh`、`scripts/peek_report.py` | 「偷看对手的手牌值多少」的三组对局（十六套牌的全部组合，分 48 段；`peek_slurm.sh` 在集群上一段一个作业同时跑；预注册在 `data/bench/PREREG-peek.md`）、汇总（精确的符号翻转检验，按牌组分开） |
 | `reports/卡牌游戏 AI 文献综述.md`、`research_notes/卡牌游戏 AI 文献综述/` | 卡牌游戏 AI 的文献综述（杀戮尖塔、炉石、万智牌和游戏王、德州扑克等），以及和我们的设计比的差距；最后的优先级就是后面几步 AI 实验的顺序。研究笔记是写综述时查资料的原始记录（一部分是英文，每条带来源的链接） |
 
 ### 真实卡牌（`data/hearthstone/`、`RealCards.lean`）
@@ -2435,6 +2436,63 @@ H2 里的几个例子：
   每段在哪个节点跑的在 `data/bench/split/run.log`；节点快慢不一样，耗时只作参考。
 - 输出在 `data/bench/split/`，分段的在 `parts/`。
 
+### 偷看对手的手牌值多少（`Sim.lean` 的 `determinize` 的 `peekHand`，`scripts/run_peek.sh`）
+
+上一节说明，证明过的规则带来的提升几乎都来自补全得更准。顺着这个方向，下一步可能是让对手的手牌也补全得更准。
+但这个卡池里关于对手手牌的硬证据几乎没有：没有回手的效果，发现到手的牌对手看不到是哪一张，现在的补全只用到亮出来的牌和手牌的张数。
+剩下的多半是软的证据（对手有费用、有牌却没有打出某张牌），要配一个对手的模型。动手之前，先量一下这件事最多值多少：
+
+- 名字前加 `ph-`（**会偷看，只用来测量，不是正常的 AI**）：补全时对手的手牌用真的，对手的牌库和奥秘照样从剩下的牌里随机抽
+  （`determinize` 的 `peekHand`）。证明了这样补全出来的对手手牌就是真的（`determinize_peekHand_hand`）。找斩杀时的可能的世界不变。
+- 不管手牌推断做得多好，补全的手牌最多和真的一样，所以 `ph-` 对不偷看的同一个 AI 的得分，就是手牌推断对这几种 AI 最多能带来的提升。
+- 不加 `ph-` 时和以前逐字节相同：重跑了第 14 条的一段、第 15 条的一段和第 16 条的五段。
+
+预注册在 [`data/bench/PREREG-peek.md`](data/bench/PREREG-peek.md)，在生成任何正式的数据之前提交。正式实验的设计：
+
+- 三组：`ph-xh-xp-X` 对 `xh-xp-X`，X 是到现在用的三种 AI。三组同一个新的种子，开局一样。
+- 每套牌都有手牌，所以打十六套牌的全部组合：每一格每种先后手 20 局，每组 10240 局、5120 副，用精确的符号翻转检验，三组一起做 Holm 校正。
+- 事先预计：最强的 AI 可能稍好、多半分不出来，另外两种分不出来（开发时每组 512 副，三组都没看出偷看占便宜）。
+- 事先写下的用法（不是检验）：三组的逐副平均分都低于 51%，说明手牌推断不值得做；有一组显著、逐副平均分高于 52%，说明值得做；别的情况照实说。
+- 在集群上可以被抢占的 CPU 分区里分 48 段跑，和上一节一样。
+
+**结果**（基准种子 `20261249`，三组开局相同；汇总用 `python3 -I scripts/peek_report.py`）
+
+| 组 | A（偷看） | B（不偷看） | A 的得分率（逐副平均） | 逐副 95% 区间 | 两局结果不一样的副（A 占便宜 / 吃亏） | 符号翻转检验 p | Holm 的门槛 | 结论 |
+|---|---|---|---|---|---|---|---|---|
+| P1 | `ph-xh-xp-ev3-q-look:12:8:4:vr` | `xh-xp-ev3-q-look:12:8:4:vr`（到现在最强的） | 51.13% | [50.50, 51.77] | 1110（613 / 497） | 0.00055 | 0.025 | 偷看更好 |
+| P2 | `ph-xh-xp-ei3-q-look` | `xh-xp-ei3-q-look`（只用网络） | 49.86% | [49.39, 50.34] | 608（297 / 311） | 0.598 | 0.05 | 分不出来 |
+| P3 | `ph-xh-xp-q-look` | `xh-xp-q-look`（3 个世界的推演） | 51.71% | [51.06, 52.37] | 1190（683 / 507） | 3.7 × 10⁻⁷ | 0.0167 | 偷看更好 |
+
+- **会推演对手回合的两种 AI，偷看以后显著更好**：网络加推演多 1.1 个百分点，`q-look` 多 1.7 个百分点。**只用网络的分不出来**，区间的上端是 +0.3 个百分点。
+- 比预计的好：`q-look` 事先预计分不出来，结果 p = 3.7 × 10⁻⁷。开发时三组都没看出来，是因为那时每组只有 512 副，区间是 ±1.8 个百分点。
+- 落在事先写下的两种情况之间：两组超过 51%，但没有一组超过 52%。执行时没有和预注册不一样的地方。
+
+**为什么只用网络的 AI 偷看也没用**（描述，没有另外检验）：网络的输入只有 `s.me` 看得到的东西，对手的手牌只有张数（`netFeatures`），
+只用网络的 AI 也不推演对手的回合，所以补全的手牌是真是假，它打分时根本用不到。偷看只改变了它补全时的随机数，
+608 副结果不一样、两个方向各半。这一组正好说明：随机数变了本身不带来提升，另外两组的提升来自看到的信息。
+网络加推演和 `q-look` 都在几个补全的世界里把对手的下一回合用贪心 AI 推演一遍，对手手里有什么直接决定推演的结果。
+`q-look` 只有 3 个世界，网络加推演有 8 个，后者多抽几次手牌、平均下来离真的近一些，这可能是它从偷看得到的少一些的原因（没有检验）。
+
+**按牌组分开**（描述）：提升不集中在哪几套牌上。`q-look` 在十六套牌上都是 50.6% 到 52.7%，网络加推演除了控制战士（47.8%）都是 50.5% 到 52.9%；
+每套牌只有约 620 副，单看一套牌的区间是 ±2 个百分点左右。有控制法师或奥秘猎人的副上高一点（51.7%、52.2%，别的副 51.0%、51.6%），
+可能是因为看到手牌以后，补全的奥秘不会再抽到手里的奥秘牌。
+
+这一条接着回答「形式化的规则能不能带来更好的策略」：
+
+- 对手的手牌对会推演对手回合的 AI 值 1 到 2 个百分点（全部组合上）。第 15 条奥秘的记录只在有控制法师或奥秘猎人的副上起作用（那些副上 0.5 到 1 个百分点），
+  手牌每套牌都有，能影响的局多得多。但这是上限，真的推断只能拿到一部分。
+- 能拿到多少，要看能从对局里推出多少。这个卡池里关于手牌的硬证据几乎没有，证明能保证的「不可能的一定去掉、真的一定留下」在这里几乎用不上；
+  剩下的软证据要靠对手的模型，是统计的问题，不是证明的问题。
+- 信息有没有用，还要看 AI 有没有用到它的地方：同样看到真的手牌，只用网络的 AI 一点也没变强。补全得更准，只对会在补全的世界里推演对手回合的 AI 有用。
+
+运行：`lake build`，然后 `scripts/peek_slurm.sh`（48 段，同时 10 段，每段 16 核），全部跑完以后对每一组运行 `scripts/run_peek.sh merge 组名`。
+
+- 2026-12-22 13:48 开始，14:14 全部结束（26 分钟）；没有作业被抢占。各段耗时加起来 13824 秒（16 核）。
+  每段在哪个节点跑的在 `data/bench/peek/run.log`；节点快慢不一样，耗时只作参考。
+- 输出在 `data/bench/peek/`，分段的在 `parts/`。
+- 上一节的 `data/bench/split/run.log` 原来混进了约 1560 万个空字节（集群上有四个作业的输出文件开头被填了空字节，直接拼进去了），
+  这一条把空字节去掉了，内容和每个作业的输出逐行相同。合 `run.log` 时要先去掉空字节（`tr -d '\000'`）。
+
 ### 谜题（`Puzzles.lean`）
 
 - **谜题一（谁去撞嘲讽）**：对手 11 血，场上一个铁鬃灰熊（3/3 嘲讽）；我方有冰风雪人（4/5）、
@@ -2639,8 +2697,9 @@ Lean 自带的 clang 要 glibc 2.29 以上；系统更老的机器（比如 Rock
    让对手的奥秘跟着对局的经过更新也做了（`SecretBelief.lean`，见上面「对手的奥秘跟着对局的经过更新」）：每看到一步就去掉对不上的组，
    证明了真正的奥秘不会被去掉；三种 AI 都显著变强（有控制法师或奥秘猎人的副上 50.5% 到 51.0%），按记录算的斩杀概率也准多了。
    拆开看过了，提升的 85% 到 96% 来自补全，找斩杀时用不用记录几乎不改变结果（见上面「第 15 条的提升从哪来」）。
+   补全时偷看对手的手牌，会推演对手回合的 AI 多 1.1 到 1.7 个百分点，只用网络的不变（见上面「偷看对手的手牌值多少」）：这是手牌推断的上限。
    接下来可以：把「程序在所有需要的地方都更新了」也在 Lean 里证明
-   （对整局的执行做归纳）；用同样的办法更新对手手牌的可能（对手有费用、有牌却没有打出某张牌，是软的证据，要配一个对手的模型）；
+   （对整局的执行做归纳）；用同样的办法更新对手手牌的可能（这个卡池里几乎只有软的证据：对手有费用、有牌却没有打出某张牌，要配一个对手的模型）；
    算「打完这回合之后被斩杀的概率」；以及用「手牌顺序无关」之类的对称性减少要列举的世界。
 4. **更多机制，收录更多真实卡牌**：第一批关键词（突袭、风怒、吸血、剧毒、潜行、扰魔、冻结、法术伤害）、治疗、护甲，
    第二批的触发器（回合结束时、受伤、施法、攻击）、召唤、本回合临时攻击力，
@@ -2689,7 +2748,8 @@ Lean 自带的 clang 要 glibc 2.29 以上；系统更老的机器（比如 Rock
    再把赌一把按斩杀成功的概率和赌输以后的局面打分（`xp-`），三种 AI 都和不赌分不出来（见上面「赌不赌交给局面评估」）；
    让对手的奥秘可能是哪几组跟着对局的经过更新（`xh-`）以后，三种 AI 都显著变强了（有控制法师或奥秘猎人的副上 50.5% 到 51.0%）
    （见上面「对手的奥秘跟着对局的经过更新」）；拆开看，这个提升几乎都来自补全对手的奥秘，不是来自找斩杀，在新的开局上也复现了
-   （见上面「第 15 条的提升从哪来」）；
+   （见上面「第 15 条的提升从哪来」）；补全时偷看对手的手牌，网络加推演多 1.1 个百分点、`q-look` 多 1.7 个、只用网络的不变，
+   这是手牌推断最多能带来的（见上面「偷看对手的手牌值多少」）；
    十六套牌的对阵表、再多的牌组（萨满要先能表示随机的图腾召唤）、
    真实天梯的对阵表（比如 HSReplay）也都可以直接接到 `Meta.lean` 上；
    还可以加上比赛赛制（比如征服赛：带几套牌、禁掉一套、每套都要赢一局）。
