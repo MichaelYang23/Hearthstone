@@ -41,6 +41,10 @@ def xhdAgent (ag : Agent) : Agent := { ag with cfg := { ag.cfg with hist := true
 （`SearchCfg.histLethal`）；补全时和不加一样，从所有可能的奥秘里抽 -/
 def xhlAgent (ag : Agent) : Agent := { ag with cfg := { ag.cfg with hist := true, histDet := false, histLethal := true } }
 
+/-- 名字前加 `ph-`（第 17 条，**会偷看，只用来测量**）：补全时对手的手牌用真的（`SearchCfg.peekHand`），
+牌库和奥秘照样随机抽。用来量「对手的手牌猜得准」最多值多少，不是正常的 AI -/
+def phAgent (ag : Agent) : Agent := { ag with cfg := { ag.cfg with peekHand := true } }
+
 /-- 两种时刻的系数都改一下 -/
 def ValueModel.mapCoef (f : Array Int → Array Int) (m : ValueModel) : ValueModel :=
   { atEnd := f m.atEnd, atStart := f m.atStart }
@@ -128,7 +132,7 @@ def modelsArg (args : List String) : IO (List (String × ModelSet) × List Strin
 `xl-` 是同样的 AI，找斩杀时再用完整的判定（`xlAgent`）；`xr-` 再加上不管对手是哪个奥秘都能斩杀的打法（`xrAgent`）；`xs-` 只在有这样的打法时才走找斩杀的捷径（`xsAgent`）；
 `xp-` 再把赌一把的打法按成功的概率打分（`xpAgent`）；`xd-` 是 `xs-` 再加上防守（`xdAgent`）；
 `xh-` 让对手的奥秘可能是哪几组跟着对局的经过更新（`xhAgent`）；`xhd-` 只在补全时用这个记录（`xhdAgent`），
-`xhl-` 只在找斩杀时用（`xhlAgent`） -/
+`xhl-` 只在找斩杀时用（`xhlAgent`）；`ph-`（会偷看，只用来测量）补全时对手的手牌用真的（`phAgent`） -/
 partial def agentOf (name : String) (sets : List (String × ModelSet) := []) : Option Agent :=
   match sets.find? (fun (k, _) => name.startsWith (k ++ "-")) with
   | some (k, ms) =>
@@ -143,6 +147,7 @@ partial def agentOf (name : String) (sets : List (String × ModelSet) := []) : O
   else if name.startsWith "xh-" then (agentOf (name.drop 3).toString sets).map xhAgent
   else if name.startsWith "xhd-" then (agentOf (name.drop 4).toString sets).map xhdAgent
   else if name.startsWith "xhl-" then (agentOf (name.drop 4).toString sets).map xhlAgent
+  else if name.startsWith "ph-" then (agentOf (name.drop 3).toString sets).map phAgent
   else if name.startsWith "v" && (name.splitOn "-").length > 1 &&
       (tweakModel ((name.splitOn "-")[0]!.drop 1).toString).isSome then
     let f := (tweakModel ((name.splitOn "-")[0]!.drop 1).toString).get!

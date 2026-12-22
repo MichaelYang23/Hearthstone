@@ -536,6 +536,9 @@ structure SearchCfg where
   /-- 和 `hist` 一起用：找斩杀、算斩杀概率时用记录（`SearchCfg.worldsOf`、`SearchCfg.gambleWorlds`）。
   `xh-` 两处都用，`xhd-` 只在补全时用。两个都关掉时记录照样更新，只是不用 -/
   histLethal : Bool := true
+  /-- 名字前加 `ph-`（第 17 条，**会偷看，只用来测量**）：补全时对手的手牌用真的（`determinize` 的 `peekHand`），
+  牌库和奥秘照样随机抽。用来量「对手的手牌猜得准」最多值多少；找斩杀时的可能的世界不变 -/
+  peekHand : Bool := false
   deriving Repr, Inhabited
 
 /-- 对手的奥秘可能的世界：`hist`（和 `histLethal`）时按局面里记着的组筛过（`Hidden.beliefWorlds`），不然是 `Hidden.secretWorldsOf` -/
@@ -781,10 +784,25 @@ def pickSecrets : Nat → List Card → List Card × List Card
       let (xs, rest) := pickSecrets (n + 1) l
       (xs, c :: rest)
 
-/-- 把当前玩家看不到的部分随机补全 -/
-def determinize (oppDeck : Deck) (g : Rng) (s : State) : State × Rng :=
+/-- 把当前玩家看不到的部分随机补全。
+
+`peekHand`（名字前加 `ph-`，第 17 条，**会偷看，只用来测量**「对手的手牌猜得准」最多值多少）：
+对手的手牌用真的，只有对手的牌库和奥秘从剩下的牌（牌库和生效中的奥秘牌）里重新抽；自己的牌库照样重新洗。
+不加时和以前完全一样（随机数也一样用）。 -/
+def determinize (oppDeck : Deck) (g : Rng) (s : State) (peekHand : Bool := false) : State × Rng :=
   let (myDeck, g) := shuffle g s.me.deck
   let secretCards := s.opp.secrets.filterMap (secretCard oppDeck)
+  if peekHand then
+    if secretCards.length != s.opp.secrets.length then
+      -- 找不到对应的奥秘牌（不应该发生）：只重新洗对手的牌库
+      let (deck, g) := shuffle g s.opp.deck
+      ({ me := { s.me with deck := myDeck }, opp := { s.opp with deck := deck } }, g)
+    else
+      let (pool, g) := shuffle g (s.opp.deck ++ secretCards)
+      let (secs, rest) := pickSecrets s.opp.secrets.length pool
+      ({ me := { s.me with deck := myDeck },
+         opp := { s.opp with deck := rest, secrets := secs.map Card.toSecret } }, g)
+  else
   -- 幸运币不在牌库里，看得出来它在对手手里，留着
   let coins := s.opp.hand.filter isCoin
   let others := s.opp.hand.filter fun c => !isCoin c
@@ -799,6 +817,12 @@ def determinize (oppDeck : Deck) (g : Rng) (s : State) : State × Rng :=
     ({ me := { s.me with deck := myDeck },
        opp := { s.opp with hand := coins ++ rest.take others.length, deck := rest.drop others.length,
                            secrets := secs.map Card.toSecret } }, g)
+
+/-- 偷看的补全（`peekHand`）里，对手的手牌就是真的 -/
+theorem determinize_peekHand_hand (oppDeck : Deck) (g : Rng) (s : State) :
+    (determinize oppDeck g s true).1.opp.hand = s.opp.hand := by
+  simp only [determinize, ite_true]
+  split <;> rfl
 
 /-- 当前玩家看得到的部分：自己的牌库和对手的手牌、牌库、奥秘只看张数。
 记着的奥秘（`Player.secretBelief`）不比：真实的局面每做一个动作就更新它（`xh-`），补全的局面不更新 -/
@@ -918,14 +942,14 @@ def noteFinish (s : State) : State :=
 也就是按 `determinize` 的抽法、只留和记录对得上的；没有排除过什么时，第一次就对得上，和 `determinize` 完全一样（随机数也一样用）。
 64 次都对不上时，从最后一次补全的局面的可能的世界里，按权重挑一个对得上的（手牌和牌库不变）；还没有就用最后一次抽到的。
 没有记时就是 `determinize`。 -/
-def determinizeH (oppDeck : Deck) (g : Rng) (s : State) : State × Rng :=
+def determinizeH (oppDeck : Deck) (g : Rng) (s : State) (peekHand : Bool := false) : State × Rng :=
   match s.opp.secretBelief with
-  | none => determinize oppDeck g s
+  | none => determinize oppDeck g s peekHand
   | some ws =>
     let rec go : Nat → Rng → State × Rng
-      | 0, g => determinize oppDeck g s
+      | 0, g => determinize oppDeck g s peekHand
       | k + 1, g =>
-        let (d, g) := determinize oppDeck g s
+        let (d, g) := determinize oppDeck g s peekHand
         if ws.contains d.opp.secrets then (d, g)
         else if k == 0 then
           match pickWeighted g (worldWeights d (Hidden.beliefWorlds d)) with
@@ -1297,7 +1321,8 @@ def Agent.turnBuiltin (ag : Agent) (myDeck oppDeck : Deck) (g : Rng) (s : State)
   | .look =>
     let det : Det := match ag.know with
       | .list => fun g s =>
-        let (d, g) := if ag.cfg.hist && ag.cfg.histDet then determinizeH oppDeck g s else determinize oppDeck g s
+        let (d, g) := if ag.cfg.hist && ag.cfg.histDet then determinizeH oppDeck g s ag.cfg.peekHand
+          else determinize oppDeck g s ag.cfg.peekHand
         ((d, ag.evalFor myDeck oppDeck, (ag.weightsFor oppDeck).eval), g)
       | k =>
         let cands := ag.field.filter fun (d, _) => d.heroPower == oppDeck.heroPower
