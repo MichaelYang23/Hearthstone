@@ -509,6 +509,8 @@ inductive SpecCond where
   | lists (name series : String)
   /-- 灵魂怪兽（`MonsterSpec.spirit`）。荒魂（检索）、大和神（除外） -/
   | spirit
+  /-- 调整（`MonsterSpec.tuner`）。强化调整龙（场上的表侧表示的调整） -/
+  | tuner
   deriving Repr, DecidableEq
 
 /-- 手卡、卡组里的卡要满足的条件：卡的种类（`sort`，默认是怪兽卡），怪兽卡的条件（「攻击力 1500 以下的地属性怪兽」
@@ -1740,11 +1742,12 @@ structure Proc where
   deriving Repr, DecidableEq
 
 /-- 场上的怪兽的哪种数值加起来（`StatPer.sum`）。没有等级的超量怪兽、连接怪兽的等级，超量怪兽以外的阶级，
-连接怪兽以外的连接标记的数量都是 0 -/
+连接怪兽以外的连接标记的数量都是 0；`dfn` 是原本的守备力（`Monster.origDfn`；娱乐伙伴 纸牌守卫者） -/
 inductive StatSum where
   | level
   | rank
   | link
+  | dfn
   deriving Repr, DecidableEq
 
 /-- 「每有 1 张……，这张卡的攻击力上升 `n`」（`MonsterSpec.atkPer`，`State.atkPerBonus`）：数满足 `f` 的卡，
@@ -1761,7 +1764,7 @@ inductive StatSum where
 原始太阳 赫利俄斯（双方除外的怪兽，100）、寄生体 壁虱（场上的衍生物，500）、计算器人（自己场上的怪兽的等级合计，300） -/
 structure StatPer where
   f : CardFilter
-  n : Nat
+  n : Nat := 1
   myField : Bool := false
   oppField : Bool := false
   myGrave : Bool := false
@@ -1788,6 +1791,14 @@ structure StatPer where
   （`State.origAtkOf`、`State.origDfnOf`：收缩、右手持盾左手持剑按它变化），原本的数值变成别的（`Monster.batk`）之后就不再数。
   无限恐龙、失落守护者 -/
   base : Bool := false
+  /-- 只数和被影响的这只怪兽同名的卡。地狱联盟（场上的其他怪兽）、守护神之矛（双方墓地）、水之合唱（条件） -/
+  sameName : Bool := false
+  /-- 墓地里的同名卡只数 1 张（「卡名不同的……」，ygopro 的 `GetClassCount(Card.GetCode)`）。光道龙 格拉古尼斯 -/
+  distinct : Bool := false
+  /-- 场上的怪兽只数守备表示（`some true`）或者攻击表示（`some false`）的。电池人-单三型、携手魔人 -/
+  stance : Option Bool := none
+  /-- 魔法与陷阱区里不数场地区域的卡（ygopro 的 `c:GetSequence()<5`）。小丑王 -/
+  noField : Bool := false
   deriving Repr, DecidableEq
 
 /-- 怪兽的持续效果：这只怪兽表侧表示在场上时，场上满足 `f` 的表侧表示怪兽攻击力上升 `atkUp`、下降 `atkDown`
@@ -1797,6 +1808,47 @@ structure Boost where
   f : MonsterFilter
   atkUp : Nat := 0
   atkDown : Nat := 0
+  deriving Repr, DecidableEq
+
+/-- 持续的攻击力·守备力变化（`Flux`）的条件（`FluxWhen.holds`）。「自己」是有这个效果的卡的控制者 -/
+inductive FluxWhen where
+  /-- 数出来的张数（`State.perCount`，`StatPer.n` 不用）至少 `least` 张，`most` 不是 `none` 的话最多那么多张。
+  正义盟军怪兽在自己场上（炎狱魔术师：1 以上）、自己没有手卡（电控独眼巨人：`some 0`）、对方墓地 4 张以下（新炎狱剑士）、
+  场上没有别的怪兽（小丑王）、场上有场地魔法（亲子玉米） -/
+  | count (p : StatPer) (least : Nat) (most : Option Nat := none)
+  /-- 这只怪兽是这个表示形式。妖精王 奥布朗（守备表示） -/
+  | pos (p : Position)
+  /-- 自己的回合（`mine`）或者对方的回合。破邪之魔法壁 -/
+  | turn (mine : Bool)
+  /-- 自己的（`mine`）或者对方的战斗阶段。炎之精灵 伊夫里特、岩之精灵 泰坦、勇气的旗印 -/
+  | battle (mine : Bool)
+  /-- 自己墓地里有怪兽，而且原本的种族都和被影响的这只怪兽的种族一样。一族的团结 -/
+  | kin
+  deriving Repr, DecidableEq
+
+/-- 按条件、按张数的持续的攻击力·守备力变化（`State.flux`）：怪兽的（`MonsterSpec.fluxes`，表侧表示在场上时）和
+魔法陷阱卡的（`Aura.flux`；装备卡只对装备的怪兽）。`whens` 的条件都满足时，场上满足 `f` 的表侧表示怪兽
+（`f.side` 相对于有这个效果的卡的控制者；`me` 为真时只有这只怪兽自己，`other` 为真时不包括它自己，
+`sameAttr` 为真时只有和它同属性的）攻击力上升 `atkUp`、下降 `atkDown`，守备力上升 `defUp`、下降 `defDown`；
+`per` 是 `some p` 的话这些数值 × 张数（`State.perCount`，这张卡的控制者看来；`StatPer.other`、`StatPer.me`、
+`StatPer.sameName` 说的是被影响的那只怪兽），`equips` 为真时 × 这只怪兽装备着的装备卡的数量。
+`fixed` 为真的话，条件满足不满足都算「已经在适用」（`State.upIds`）：ygopro 里条件写在数值或者对象里（`SetValue`、
+`SetTarget`，不是 `SetCondition`），或者这回合里不会变。
+黑魔术少女（`me`，双方墓地的「黑魔术师」和「黑混沌之魔术师」，300）、联合军（自己场上的战士族·魔法师族怪兽，200）、
+强者的苦痛（对方的怪兽，自己的等级 × 100）、大日充能者（`equips`，300）、一族的团结（`fixed`） -/
+structure Flux where
+  f : MonsterFilter := {}
+  me : Bool := false
+  other : Bool := false
+  sameAttr : Bool := false
+  atkUp : Nat := 0
+  atkDown : Nat := 0
+  defUp : Nat := 0
+  defDown : Nat := 0
+  per : Option StatPer := none
+  equips : Bool := false
+  whens : List FluxWhen := []
+  fixed : Bool := false
   deriving Repr, DecidableEq
 
 /-- 怪兽自己的「不会被战斗破坏」（`MonsterSpec.battleProof`，`State.battleGuard`），这张卡表侧表示时才有：
@@ -1898,6 +1950,10 @@ inductive BattleWhen where
   | battlesNonNormal
   /-- 这张卡和额外怪兽区的怪兽战斗的场合（`bc:GetSequence()>=5`）。复王龙EX -/
   | battlesEmz
+  /-- 这张卡攻击这些属性的表侧表示怪兽的场合。空中的昆虫兵（风属性） -/
+  | attacksAttr (attrs : List Attribute)
+  /-- 这张卡攻击守备表示怪兽的场合（`Duel.GetAttackTarget():IsDefensePos()`，里侧守备表示的也算）。黑羽-兵翼鸦 -/
+  | attacksDefense
   deriving Repr, DecidableEq
 
 /-- 怪兽自己的「只在伤害步骤内」的攻击力变化（`MonsterSpec.inBattle`）：`when` 的场合攻击力上升 `atkUp`、
@@ -1995,6 +2051,8 @@ structure MonsterSpec where
   atkPer : Option StatPer := none
   /-- 怪兽的持续效果：场上满足条件的怪兽攻击力上升·下降（`Boost`，`State.boost`）。总剑司令 加特姆士、超级流星 -/
   boosts : List Boost := []
+  /-- 怪兽的持续效果：按条件、按张数的攻击力·守备力变化（`Flux`，`State.flux`）。黑魔术少女、电池人-单三型 -/
+  fluxes : List Flux := []
   /-- 「这张卡不会被战斗破坏」（`BattleProof`，`State.battleGuard`）。翻弄敌人的精灵剑士、旋翼机人、盾翼怪鸟、再生僵尸 -/
   battleProof : Option BattleProof := none
   /-- 怪兽的持续效果：场上满足条件的怪兽不会被战斗破坏（`Shield`，`State.shielded`）。亚马逊女王 -/
@@ -2164,6 +2222,8 @@ inductive Aura where
   | clash (c : Clash)
   /-- 满足 `f` 的表侧表示怪兽（装备卡：装备的怪兽）有保护 `w`（`State.warded`）。超量遮护罩 -/
   | ward (f : MonsterFilter) (w : Ward)
+  /-- 按条件、按张数的攻击力·守备力变化（`Flux`，`State.flux`；装备卡：只对装备的怪兽）。联合军、强者的苦痛、地狱联盟 -/
+  | flux (x : Flux)
   deriving Repr, DecidableEq
 
 /-- 卡的种类 -/
@@ -2912,7 +2972,8 @@ def Monster.toCard (m : Monster) : Card :=
 「这张卡不能特殊召唤」、仪式怪兽、召唤规则的特殊召唤、可以不用解放作召唤、手坑这些只在场上以外用的也留着 -/
 def MonsterSpec.strip (m : MonsterSpec) : MonsterSpec :=
   { m with piercing := false, directAttack := false, doubleAttack := false, combo := false, atkPer := none,
-           boosts := [], battleProof := none, shields := [], noBattleDamage := false, doubleTribute := none,
+           boosts := [], fluxes := [], battleProof := none, shields := [], noBattleDamage := false,
+           doubleTribute := none,
            inBattle := [], noTraps := false, foeNoTrapsInBattle := false, spLock := none, spLockFoe := false,
            sumNoTraps := false, defAfterAttack := false, defAtBattleEnd := false, screen := none,
            directIf := none, noSTOnAttack := false, lateAttack := false, lockAttack := none, twiceWith := none,

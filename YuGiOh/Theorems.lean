@@ -6796,12 +6796,33 @@ theorem List.foldl_stable {α β : Type} (g : β → α → β) (b : β) (l : Li
     exact ih fun x hx => h x (List.mem_cons_of_mem _ hx)
 
 /-- 双方的魔法与陷阱区都没有「每有 1 张……，装备的怪兽的攻击力上升」的装备卡（`Aura.per`：团结之力、魔导师之力），
-也没有「只在伤害计算时」的攻击力·守备力变化（`Aura.clash`：摩天楼、紫炎的霞城） -/
+也没有「只在伤害计算时」的攻击力·守备力变化（`Aura.clash`：摩天楼、紫炎的霞城），也没有按条件、按张数的持续变化
+（`Flux`：联合军、强者的苦痛、黑魔术少女） -/
 def State.noPer (s : State) : Prop :=
-  ∀ w, ∀ c ∈ (s.player w).spellTraps, ∀ a ∈ c.card.kind.auras, (∀ p, a ≠ .per p) ∧ ∀ k, a ≠ .clash k
+  ∀ w, (∀ c ∈ (s.player w).spellTraps, ∀ a ∈ c.card.kind.auras,
+      (∀ p, a ≠ .per p) ∧ (∀ k, a ≠ .clash k) ∧ ∀ x, a ≠ .flux x) ∧
+    ∀ c ∈ (s.player w).monsters, c.spec.fluxes = []
 
 theorem State.noPer_congr {s t : State} (h1 : ∀ w, (t.player w).spellTraps = (s.player w).spellTraps)
-    (h : s.noPer) : t.noPer := fun w c hc => h w c (h1 w ▸ hc)
+    (h2 : ∀ w, ∀ c ∈ (t.player w).monsters, c.spec.fluxes = []) (h : s.noPer) : t.noPer :=
+  fun w => ⟨fun c hc => (h w).1 c (h1 w ▸ hc), h2 w⟩
+
+/-- 改变一只怪兽：改变之后的样子没有 `Flux` 的话，场上还是没有 -/
+theorem State.noPer_updateMonster (s : State) (side : Side) (id : Nat) (f : Monster → Monster) (hq : s.noPer)
+    (hx : ∀ c ∈ (s.player side).monsters, c.id = id → (f c).spec.fluxes = []) : (s.updateMonster side id f).noPer := by
+  refine State.noPer_congr (fun w => by cases side <;> cases w <;> rfl) (fun w c hc => ?_) hq
+  have key : ∀ (l : List Monster), (∀ x ∈ l, x.spec.fluxes = []) → (∀ x ∈ l, x.id = id → (f x).spec.fluxes = []) →
+      c ∈ l.map (fun x => if x.id == id then f x else x) → c.spec.fluxes = [] := by
+    intro l h1 h2 h3
+    obtain ⟨x, hx1, rfl⟩ := List.mem_map.1 h3
+    split
+    · next h => exact h2 x hx1 (by simpa using h)
+    · exact h1 x hx1
+  cases side <;> cases w <;>
+    first
+    | exact key _ (hq _).2 hx hc
+    | exact (hq .mine).2 c hc
+    | exact (hq .opp).2 c hc
 
 /-- 没有 `Aura.per` 的话，装备卡按张数的修正（`State.auraPer`）是 0 -/
 theorem State.auraPer_nil (s : State) (m : Monster) (hq : s.noPer) {z : List Nat} : s.auraPer m z = {} := by
@@ -6816,11 +6837,40 @@ theorem State.auraPer_nil (s : State) (m : Monster) (hq : s.noPer) {z : List Nat
     · apply List.foldl_stable
       intro a ha
       have : a.perMods s w m = {} := by
-        cases a <;> first | rfl | exact absurd rfl ((hq w c hc _ ha).1 _)
+        cases a <;> first | rfl | exact absurd rfl (((hq w).1 c hc _ ha).1 _)
       rw [this, Mods.add_empty]
     · rfl
   simp only [State.auraPer, hw]
   rfl
+
+/-- 没有 `Flux` 的话，按条件、按张数的持续变化的修正（`State.flux`）是 0 -/
+theorem State.flux_nil (s : State) (side : Side) (m : Monster) (hq : s.noPer) {z : List Nat} :
+    s.flux side m z = {} := by
+  have h1 : ∀ w, (s.player w).spellTraps.foldl (fun (acc : Mods) c =>
+      if c.faceUp && !s.auraOff c && !z.contains c.id then
+        c.card.kind.auras.foldl (fun (acc : Mods) a => acc.add (a.fluxMods s w c side m)) acc
+      else acc) {} = {} := by
+    intro w
+    apply List.foldl_stable
+    intro c hc
+    split
+    · apply List.foldl_stable
+      intro a ha
+      have : a.fluxMods s w c side m = {} := by
+        cases a <;> first | rfl | exact absurd rfl (((hq w).1 c hc _ ha).2.2 _)
+      rw [this, Mods.add_empty]
+    · rfl
+  have h2 : ∀ w, (s.player w).monsters.foldl (fun (acc : Mods) c =>
+      if c.faceUp && !z.contains c.id then
+        c.spec.fluxes.foldl (fun (acc : Mods) x => acc.add (x.mods s w (some c) side m)) acc
+      else acc) {} = {} := by
+    intro w
+    apply List.foldl_stable
+    intro c hc
+    rw [(hq w).2 c hc]
+    split <;> rfl
+  simp only [State.flux, h1, h2]
+  split <;> rfl
 
 theorem State.clashFold_nil (s : State) (hq : s.noPer) (w side : Side) (m o : Monster) (atk weaker : Bool) :
     (s.player w).spellTraps.foldl (fun (acc : Mods) c =>
@@ -6833,7 +6883,7 @@ theorem State.clashFold_nil (s : State) (hq : s.noPer) (w side : Side) (m o : Mo
   · apply List.foldl_stable
     intro a ha
     have : a.clashMods w side m o atk weaker = {} := by
-      cases a <;> first | rfl | exact absurd rfl ((hq w c hc _ ha).2 _)
+      cases a <;> first | rfl | exact absurd rfl (((hq w).1 c hc _ ha).2.1 _)
     rw [this, Mods.add_empty]
   · rfl
 
@@ -6936,9 +6986,10 @@ theorem State.atkOf_atkPer (s : State) (side : Side) (m : Monster) {p : StatPer}
     (h : m.spec.atkPer = some p) (hf : m.faceUp = true) (hd : p.down = false) (hx : m.fatk = none)
     (hn : p.noAtk = false) (hb : p.base = false) :
     s.atkOf side m = m.origAtk + m.atkBonus + p.n * s.perCount side m p + (s.mods side m).atkUp +
-      (s.boost side m).atkUp + (s.battleMod side m).atkUp + (s.auraPer m).atkUp + (s.clashMods side m).atkUp -
+      (s.boost side m).atkUp + (s.battleMod side m).atkUp + (s.auraPer m).atkUp + (s.flux side m).atkUp +
+        (s.clashMods side m).atkUp -
         ((s.mods side m).atkDown + (s.boost side m).atkDown + (s.battleMod side m).atkDown + m.atkLoss +
-          (s.auraPer m).atkDown + (s.clashMods side m).atkDown) := by
+          (s.auraPer m).atkDown + (s.flux side m).atkDown + (s.clashMods side m).atkDown) := by
   simp [State.atkOf, State.atkWith, State.atkPerBonus, State.atkPerLoss, h, hf, hd, Monster.startAtk,
     Monster.seenAtk, hx, hn, hb]
 
@@ -6946,9 +6997,10 @@ theorem State.atkOf_atkPer (s : State) (side : Side) (m : Monster) {p : StatPer}
 theorem State.atkOf_atkPer_down (s : State) (side : Side) (m : Monster) {p : StatPer}
     (h : m.spec.atkPer = some p) (hf : m.faceUp = true) (hd : p.down = true) (hx : m.fatk = none) :
     s.atkOf side m = m.origAtk + m.atkBonus + (s.mods side m).atkUp + (s.boost side m).atkUp +
-      (s.battleMod side m).atkUp + (s.auraPer m).atkUp + (s.clashMods side m).atkUp -
+      (s.battleMod side m).atkUp + (s.auraPer m).atkUp + (s.flux side m).atkUp + (s.clashMods side m).atkUp -
         ((s.mods side m).atkDown + (s.boost side m).atkDown + (s.battleMod side m).atkDown + m.atkLoss +
-          p.n * s.perCount side m p + (s.auraPer m).atkDown + (s.clashMods side m).atkDown) := by
+          p.n * s.perCount side m p + (s.auraPer m).atkDown + (s.flux side m).atkDown +
+          (s.clashMods side m).atkDown) := by
   simp [State.atkOf, State.atkWith, State.atkPerBonus, State.atkPerLoss, h, hf, hd, Monster.startAtk,
     Monster.seenAtk, hx]
 
@@ -6962,8 +7014,9 @@ theorem State.perCount_opp (s : State) (side : Side) (m : Monster) (f : CardFilt
 /-- **完美机械王、机械王-原型（「这张卡以外」）**：这只怪兽自己不算在里面。
 它以外的怪兽都不变的话，它变成什么样都不影响张数 -/
 theorem State.perCount_other (s : State) (side : Side) (m m' : Monster) (p : StatPer) (ho : p.other = true)
-    (hm : p.me = false) (hid : m'.id = m.id) : s.perCount side m' p = s.perCount side m p := by
-  simp [State.perCount, ho, hm, hid]
+    (hm : p.me = false) (hs : p.sameName = false) (hid : m'.id = m.id) :
+    s.perCount side m' p = s.perCount side m p := by
+  simp [State.perCount, ho, hm, hs, hid]
 
 /-- **深海之怒、机械王-原型**：守备力也按同样的张数上升 -/
 theorem State.defPerBonus_eq (s : State) (side : Side) (m : Monster) {p : StatPer}
@@ -6990,7 +7043,8 @@ theorem CardFilter.any_matches (c : Card) (h : ∀ spec, c.kind = .monster spec 
 theorem State.perCount_hand (s : State) (side : Side) (m : Monster) (n : Nat) (dfn down : Bool)
     (h : ∀ c ∈ (s.player side).hand, ∀ spec, c.kind = .monster spec → spec.level ≤ 12) :
     s.perCount side m { f := { sort := .any }, n, myHand := true, dfn, down } = (s.player side).hand.length := by
-  simp only [State.perCount, ite_true, ite_false, Bool.false_eq_true, Nat.zero_add]
+  simp only [State.perCount, ite_true, ite_false, Bool.false_eq_true, Nat.zero_add, Bool.not_false, Bool.true_or,
+    Bool.and_true]
   exact List.countP_eq_length.mpr fun c hc => CardFilter.any_matches c (h c hc)
 
 /-- **新空间侠·火焰甲虫**：数对方的魔法与陷阱区的卡，里侧表示的也数（`faceDown`）；
@@ -7000,7 +7054,8 @@ theorem State.perCount_oppSpellTraps (s : State) (side : Side) (m : Monster) (n 
     (hc : ∀ c ∈ s.chainCards side.other, ∀ spec, c.kind = .monster spec → spec.level ≤ 12) :
     s.perCount side m { f := { sort := .any }, n, oppSpellTraps := true, faceDown := true } =
       (s.player side.other).spellTraps.length + (s.chainCards side.other).length := by
-  simp only [State.perCount, ite_true, ite_false, Bool.false_eq_true, Nat.zero_add, Bool.or_true, Bool.true_and]
+  simp only [State.perCount, ite_true, ite_false, Bool.false_eq_true, Nat.zero_add, Bool.or_true, Bool.true_and,
+    Bool.not_false, Bool.true_or, Bool.and_true, Bool.false_and]
   rw [List.countP_eq_length.mpr fun c hc' => CardFilter.any_matches c.card (h c hc'),
     List.countP_eq_length.mpr fun c hc' => CardFilter.any_matches c (hc c hc')]
 
@@ -7037,21 +7092,23 @@ theorem State.atkOf_updateMonster (s : State) (side : Side) (id : Nat) (f : Mons
     (who : Side) (m : Monster) (hm : m.spec.atkPer = none) (hi : m.spec.inBattle = [])
     (hb : ∀ c ∈ (s.player side).monsters, c.id = id → c.spec.boosts = [] ∧ (f c).spec.boosts = [])
     (hn : ∀ c ∈ (s.player side).monsters, c.id = id → c.spec.noTraps = false ∧ (f c).spec.noTraps = false)
-    (hq : s.noPer) : (s.updateMonster side id f).atkOf who m = s.atkOf who m := by
-  have hq' : (s.updateMonster side id f).noPer := State.noPer_congr (fun w => by cases side <;> cases w <;> rfl) hq
+    (hq : s.noPer) (hx : ∀ c ∈ (s.player side).monsters, c.id = id → (f c).spec.fluxes = []) :
+    (s.updateMonster side id f).atkOf who m = s.atkOf who m := by
+  have hq' : (s.updateMonster side id f).noPer := State.noPer_updateMonster s side id f hq hx
   simp only [State.atkOf, State.atkWith, State.mods_updateMonster _ _ _ _ hn,
     State.boost_updateMonster_nil _ _ _ _ _ _ hb, State.atkPerBonus_none _ _ _ hm, State.atkPerLoss_none _ _ _ hm,
     State.battleMod_nil _ _ _ hi, State.auraPer_nil _ _ hq, State.auraPer_nil _ _ hq', State.clashMods_nil _ _ _ hq,
-    State.clashMods_nil _ _ _ hq']
+    State.clashMods_nil _ _ _ hq', State.flux_nil _ _ _ hq, State.flux_nil _ _ _ hq']
 
 theorem State.defOf_updateMonster (s : State) (side : Side) (id : Nat) (f : Monster → Monster)
     (who : Side) (m : Monster) (hm : m.spec.atkPer = none) (hi : m.spec.inBattle = [])
     (hn : ∀ c ∈ (s.player side).monsters, c.id = id → c.spec.noTraps = false ∧ (f c).spec.noTraps = false)
-    (hq : s.noPer) : (s.updateMonster side id f).defOf who m = s.defOf who m := by
-  have hq' : (s.updateMonster side id f).noPer := State.noPer_congr (fun w => by cases side <;> cases w <;> rfl) hq
+    (hq : s.noPer) (hx : ∀ c ∈ (s.player side).monsters, c.id = id → (f c).spec.fluxes = []) :
+    (s.updateMonster side id f).defOf who m = s.defOf who m := by
+  have hq' : (s.updateMonster side id f).noPer := State.noPer_updateMonster s side id f hq hx
   simp only [State.defOf, State.mods_updateMonster _ _ _ _ hn, State.defPerBonus_none _ _ _ hm,
     State.defPerLoss_none _ _ _ hm, State.battleMod_nil _ _ _ hi, State.auraPer_nil _ _ hq, State.auraPer_nil _ _ hq',
-    State.clashMods_nil _ _ _ hq, State.clashMods_nil _ _ _ hq']
+    State.clashMods_nil _ _ _ hq, State.clashMods_nil _ _ _ hq', State.flux_nil _ _ _ hq, State.flux_nil _ _ _ hq']
 
 theorem State.piercingOf_updateMonster (s : State) (side : Side) (id : Nat) (f : Monster → Monster)
     (who : Side) (m : Monster)
@@ -7089,9 +7146,11 @@ theorem State.flipTo_opp (s : State) (side : Side) (id : Nat) (pos : Position) :
 theorem State.noPer_flipTo (s : State) (side : Side) (id : Nat) (pos : Position) (hq : s.noPer) :
     (s.flipTo side id pos).noPer := by
   have h : (s.updateMonster side id fun m => { m with pos }).noPer :=
-    State.noPer_congr (fun w => by cases side <;> cases w <;> rfl) hq
+    State.noPer_updateMonster s side id _ hq fun c hc _ => (hq side).2 c hc
   exact State.flipTo_induct State.noPer s side id pos hq h
-    (fun _ => State.noPer_congr (fun w => by cases w <;> rfl) h)
+    (fun _ => State.noPer_congr (fun w => by cases w <;> rfl) (fun w => by cases w with
+      | mine => exact (h .mine).2
+      | opp => exact (h .opp).2) h)
 
 /-- 翻开的不是人造人-念力震慑者的话，魔法陷阱卡的持续效果的修正不变 -/
 theorem State.mods_flipTo (s : State) (side : Side) (id : Nat) (pos : Position) (who : Side) (m : Monster)
@@ -7122,7 +7181,8 @@ theorem State.atkOf_flipTo (s : State) (side : Side) (id : Nat) (pos : Position)
     State.boost_flipTo _ _ _ _ _ _ fun c hc hid => (hb c hc hid).1, State.atkPerBonus_none _ _ _ hm,
     State.atkPerLoss_none _ _ _ hm, State.battleMod_nil _ _ _ hi, State.auraPer_nil _ _ hq,
     State.auraPer_nil _ _ (State.noPer_flipTo s side id pos hq), State.clashMods_nil _ _ _ hq,
-    State.clashMods_nil _ _ _ (State.noPer_flipTo s side id pos hq)]
+    State.clashMods_nil _ _ _ (State.noPer_flipTo s side id pos hq), State.flux_nil _ _ _ hq,
+    State.flux_nil _ _ _ (State.noPer_flipTo s side id pos hq)]
 
 theorem State.defOf_flipTo (s : State) (side : Side) (id : Nat) (pos : Position) (who : Side) (m : Monster)
     (hm : m.spec.atkPer = none) (hi : m.spec.inBattle = [])
@@ -7131,7 +7191,8 @@ theorem State.defOf_flipTo (s : State) (side : Side) (id : Nat) (pos : Position)
   simp only [State.defOf, State.mods_flipTo _ _ _ _ _ _ hn, State.defPerBonus_none _ _ _ hm,
     State.defPerLoss_none _ _ _ hm, State.battleMod_nil _ _ _ hi, State.auraPer_nil _ _ hq,
     State.auraPer_nil _ _ (State.noPer_flipTo s side id pos hq), State.clashMods_nil _ _ _ hq,
-    State.clashMods_nil _ _ _ (State.noPer_flipTo s side id pos hq)]
+    State.clashMods_nil _ _ _ (State.noPer_flipTo s side id pos hq), State.flux_nil _ _ _ hq,
+    State.flux_nil _ _ _ (State.noPer_flipTo s side id pos hq)]
 
 theorem State.battleAtk_flipTo (s : State) (side : Side) (id : Nat) (pos : Position) (b : Attack) (a : Monster)
     (ha : a.spec.atkPer = none) (hi : a.spec.inBattle = [])
@@ -10199,6 +10260,9 @@ theorem State.battleMod_setOaths (s : State) (w : Side) (g : List Oath → List 
 theorem State.auraPer_setOaths (s : State) (w : Side) (g : List Oath → List Oath) (m : Monster) {z : List Nat} :
     (s.setOaths w g).auraPer m z = s.auraPer m z := by cases w <;> rfl
 
+theorem State.flux_setOaths (s : State) (w : Side) (g : List Oath → List Oath) (side : Side) (m : Monster)
+    {z : List Nat} : (s.setOaths w g).flux side m z = s.flux side m z := by cases w <;> rfl
+
 theorem State.perCount_setOaths (s : State) (w : Side) (g : List Oath → List Oath) (side : Side) (m : Monster)
     (p : StatPer) : (s.setOaths w g).perCount side m p = s.perCount side m p := by
   cases w <;> cases side <;> rfl
@@ -10206,7 +10270,7 @@ theorem State.perCount_setOaths (s : State) (w : Side) (g : List Oath → List O
 theorem State.atkWith_setOaths (s : State) (w : Side) (g : List Oath → List Oath) (side : Side) (m : Monster)
     (c : Mods) : (s.setOaths w g).atkWith side m c = s.atkWith side m c := by
   simp only [State.atkWith, State.mods_setOaths, State.boost_setOaths, State.battleMod_setOaths,
-    State.auraPer_setOaths, State.atkPerBonus, State.atkPerLoss, State.perCount_setOaths]
+    State.auraPer_setOaths, State.flux_setOaths, State.atkPerBonus, State.atkPerLoss, State.perCount_setOaths]
 
 theorem State.clashMods_setOaths (s : State) (w : Side) (g : List Oath → List Oath) (side : Side) (m : Monster) :
     (s.setOaths w g).clashMods side m = s.clashMods side m := by
@@ -10220,7 +10284,7 @@ theorem State.atkOf_setOaths (s : State) (w : Side) (g : List Oath → List Oath
 theorem State.defOf_setOaths (s : State) (w : Side) (g : List Oath → List Oath) (side : Side) (m : Monster) :
     (s.setOaths w g).defOf side m = s.defOf side m := by
   simp only [State.defOf, State.clashMods_setOaths, State.mods_setOaths, State.battleMod_setOaths,
-    State.auraPer_setOaths, State.defPerBonus, State.defPerLoss, State.perCount_setOaths]
+    State.auraPer_setOaths, State.flux_setOaths, State.defPerBonus, State.defPerLoss, State.perCount_setOaths]
 
 theorem State.isTop_setOaths (s : State) (w : Side) (g : List Oath → List Oath) (who : Side) (t : Top)
     (side : Side) (m : Monster) : (s.setOaths w g).isTop who t side m = s.isTop who t side m := by
@@ -12567,6 +12631,7 @@ theorem State.auraBlocked_not_fresh (s : State) (side : Side) (m : Monster) (hm 
   | ward => simp at h
   | twice => simp at h
   | clash => simp at h
+  | flux => simp at h
 
 /-- **反转召唤**算「这回合召唤的」；手动从守备表示变成攻击表示的不算 -/
 theorem Monster.flipped_fresh (m : Monster) (h : m.pos = .faceDown) : m.flipped.fresh = true := by
@@ -12611,6 +12676,7 @@ theorem State.auraBlocked_other (s : State) (side : Side) (m : Monster)
   | ward => simp at h
   | twice => simp at h
   | clash => simp at h
+  | flux => simp at h
 
 /-- 「不能攻击」的装备卡装备着的怪兽不能宣言攻击（`State.attackBlocked`） -/
 theorem State.attackBlocked_attached (s : State) (side who : Side) (m : Monster) (c : SetCard) (f : MonsterFilter)
@@ -12684,7 +12750,7 @@ theorem State.perCount_mySpellTraps_all (s : State) (who : Side) (m : Monster) (
     s.perCount who m { f := { sort := .any }, n, mySpellTraps := true, dfn := true, faceDown := true } =
       (s.player who).spellTraps.length + (s.chainCards who).length := by
   simp only [State.perCount, ite_true, ite_false, Bool.false_eq_true, Nat.zero_add, Nat.add_zero, Bool.or_true,
-    Bool.true_and]
+    Bool.true_and, Bool.not_false, Bool.true_or, Bool.and_true, Bool.false_and]
   rw [List.countP_eq_length.mpr fun c hc' => CardFilter.any_matches c.card (h c hc'),
     List.countP_eq_length.mpr fun c hc' => CardFilter.any_matches c (hc c hc')]
 
@@ -14629,5 +14695,139 @@ theorem State.battleGuard_strong_foe (s : State) (side : Side) (m : Monster) (fo
     have : ¬ foe ≤ n := by omega
     simp [BattleProof.holds, hn, this]
   simp [State.battleGuard, hs, hp, h]
+
+/-! ## 按条件、按张数的持续变化（`Flux`） -/
+
+/-- **只影响自己的变化**（黑魔术少女）对别的怪兽没有作用 -/
+theorem Flux.mods_me (x : Flux) (s : State) (who side : Side) (c m : Monster) (h : x.me = true) (hn : c.id ≠ m.id) :
+    x.mods s who (some c) side m = {} := by
+  simp [Flux.mods, h, hn]
+
+/-- **「这张卡以外的」**（文具电子人002、盟军·次世代集电人）：来源的怪兽自己不受影响 -/
+theorem Flux.mods_other (x : Flux) (s : State) (who side : Side) (c : Monster) (h : x.other = true)
+    (hm : x.me = false) : x.mods s who (some c) side c = {} := by
+  simp [Flux.mods, h, hm]
+
+/-- 不在范围里的怪兽（`Flux.f`）不受影响：强者的苦痛只对对方场上的怪兽 -/
+theorem Flux.mods_filter (x : Flux) (s : State) (who side : Side) (c : Option Monster) (m : Monster)
+    (hm : x.me = false) (h : x.f.matches who side m = false) : x.mods s who c side m = {} := by
+  simp [Flux.mods, hm, h]
+
+/-- **「和这张卡同属性的」**（盟军·次世代集电人）：属性不同的怪兽不受影响 -/
+theorem Flux.mods_sameAttr (x : Flux) (s : State) (who side : Side) (c m : Monster) (h : x.sameAttr = true)
+    (hn : c.spec.attr ≠ m.spec.attr) : x.mods s who (some c) side m = {} := by
+  simp [Flux.mods, h, hn]
+
+/-- **条件有一个不满足就没有变化**（`Flux.whens`） -/
+theorem Flux.mods_whens (x : Flux) (s : State) (who side : Side) (c : Option Monster) (m : Monster) {w : FluxWhen}
+    (hw : w ∈ x.whens) (h : w.holds s who c m = false) : x.mods s who c side m = {} := by
+  have : x.whens.all (·.holds s who c m) = false := by
+    simp only [List.all_eq_false]
+    exact ⟨w, hw, by simp [h]⟩
+  simp [Flux.mods, this]
+
+/-- **按张数的变化，一张也没有的话是 0**（黑魔术少女：双方墓地没有黑魔术师） -/
+theorem Flux.mods_none (x : Flux) (s : State) (who side : Side) (c : Option Monster) (m : Monster) {p : StatPer}
+    (hp : x.per = some p) (h : s.perCount who m p = 0) : x.mods s who c side m = {} := by
+  simp only [Flux.mods, hp, Option.elim_some, h, Nat.zero_mul, Nat.mul_zero]
+  exact ite_self _
+
+/-- **摩诃毗卢**：没有装备卡的话没有上升 -/
+theorem Flux.mods_noEquips (x : Flux) (s : State) (who side : Side) (c m : Monster) (hx : x.equips = true)
+    (h : s.equipsOn c = 0) : x.mods s who (some c) side m = {} := by
+  simp only [Flux.mods, hx, ↓reduceIte, Option.elim_some, h, Nat.mul_zero]
+  exact ite_self _
+
+/-- 只影响自己、没有条件的变化：每一项是数值 × 张数（黑魔术少女：300 × 双方墓地的黑魔术师的数量） -/
+theorem Flux.mods_self (x : Flux) (s : State) (who side : Side) (m : Monster) {p : StatPer} (hm : x.me = true)
+    (ha : x.sameAttr = false) (he : x.equips = false) (hw : x.whens = []) (hp : x.per = some p) :
+    x.mods s who (some m) side m =
+      { atkUp := x.atkUp * s.perCount who m p, atkDown := x.atkDown * s.perCount who m p,
+        defUp := x.defUp * s.perCount who m p, defDown := x.defDown * s.perCount who m p } := by
+  simp [Flux.mods, hm, ha, he, hw, hp]
+
+/-- 装备卡的变化只给装备的怪兽（地狱联盟、守护神之矛） -/
+theorem Aura.fluxMods_attached (a : Aura) (s : State) (who side : Side) (c : SetCard) (m : Monster) {i : Nat}
+    (h : c.attached = some i) (hn : i ≠ m.id) : a.fluxMods s who c side m = {} := by
+  cases a <;> simp [Aura.fluxMods, h, hn]
+
+/-- **里侧表示的怪兽不受影响** -/
+theorem State.flux_faceDown (s : State) (side : Side) (m : Monster) (h : m.faceUp = false) : s.flux side m = {} := by
+  simp [State.flux, h]
+
+/-- **效果被无效的怪兽没有这样的变化** -/
+theorem Monster.negate_fluxes (m : Monster) : m.negate.spec.fluxes = [] := rfl
+
+/-- 「没有……的场合」（`FluxWhen.count p 0 (some 0)`）就是数出来是 0（电控独眼巨人：自己没有手卡） -/
+theorem FluxWhen.holds_none (s : State) (who : Side) (c : Option Monster) (m : Monster) (p : StatPer) :
+    (FluxWhen.count p 0 (some 0)).holds s who c m = (s.perCount who m p == 0) := by
+  simp only [FluxWhen.holds, Nat.zero_le, decide_true, Bool.true_and, Option.all_some, Nat.le_zero_eq]
+  rfl
+
+/-- **电控独眼巨人**：自己有手卡的话不满足 -/
+theorem FluxWhen.holds_noHand (s : State) (who : Side) (c : Option Monster) (m : Monster)
+    (h : (s.player who).hand ≠ [])
+    (hl : ∀ d ∈ (s.player who).hand, ∀ spec, d.kind = .monster spec → spec.level ≤ 12) :
+    (FluxWhen.count { f := { sort := .any }, myHand := true } 0 (some 0)).holds s who c m = false := by
+  rw [FluxWhen.holds_none, State.perCount_hand s who m 1 false false hl]
+  simpa using h
+
+/-- 「自己的回合」（破邪之魔法壁）：回合玩家的卡满足，对方的卡不满足；「对方的回合」相反 -/
+theorem FluxWhen.holds_turn (s : State) (c : Option Monster) (m : Monster) (b : Bool) :
+    (FluxWhen.turn b).holds s .mine c m = b ∧ (FluxWhen.turn b).holds s .opp c m = !b := by
+  cases b <;> exact ⟨rfl, rfl⟩
+
+/-- **「只在战斗阶段」的变化在主要阶段没有**（勇气的旗印、炎之精灵 伊夫里特） -/
+theorem FluxWhen.holds_battle (s : State) (who : Side) (c : Option Monster) (m : Monster) (b : Bool)
+    (h : s.phase ≠ .battle) : (FluxWhen.battle b).holds s who c m = false := by
+  simp [FluxWhen.holds, h]
+
+/-- **一族的团结**：自己的墓地没有怪兽的话不适用 -/
+theorem FluxWhen.holds_kin_empty (s : State) (who : Side) (c : Option Monster) (m : Monster)
+    (h : ∀ d ∈ (s.player who).grave, d.isMonster = false) : FluxWhen.kin.holds s who c m = false := by
+  have : (s.player who).grave.filter (·.isMonster) = [] := by
+    simp only [List.filter_eq_nil_iff]
+    exact fun d hd => by simp [h d hd]
+  simp [FluxWhen.holds, this]
+
+/-- **一族的团结**：墓地里有别的种族的怪兽的话不适用 -/
+theorem FluxWhen.holds_kin_mixed (s : State) (who : Side) (c : Option Monster) (m : Monster) {d : Card}
+    (hd : d ∈ (s.player who).grave) (hm : d.isMonster = true)
+    (h : ({ races := [m.spec.race] } : CardFilter).matches d = false) : FluxWhen.kin.holds s who c m = false := by
+  have : ((s.player who).grave.filter (·.isMonster)).all
+      (fun d => ({ races := [m.spec.race] } : CardFilter).matches d) = false := by
+    simp only [List.all_eq_false]
+    exact ⟨d, List.mem_filter.2 ⟨hd, hm⟩, by simp [h]⟩
+  simp only [FluxWhen.holds, this, Bool.and_false]
+
+/-- **强者的苦痛**：下降 100 × 等级，超量怪兽、连接怪兽（没有等级）不变 -/
+theorem State.perCount_ownLevel (s : State) (side : Side) (m : Monster) :
+    s.perCount side m { f := {}, me := true, sum := some .level } = m.spec.level := by
+  simp [State.perCount, StatSum.of]
+
+/-- **「卡名不同的……」**（光道龙 格拉古尼斯）：最多和墓地里满足条件的卡一样多 -/
+theorem List.eraseDups_length_le [BEq α] (l : List α) : l.eraseDups.length ≤ l.length := by
+  match l with
+  | [] => simp
+  | a :: l =>
+    rw [List.eraseDups_cons, List.length_cons, List.length_cons]
+    exact Nat.succ_le_succ (Nat.le_trans (List.eraseDups_length_le _) (List.length_filter_le _ _))
+termination_by l.length
+decreasing_by exact Nat.lt_succ_of_le (List.length_filter_le _ _)
+
+theorem State.perCount_distinct (s : State) (side : Side) (m : Monster) (f : CardFilter) :
+    s.perCount side m { f, myGrave := true, distinct := true } ≤ s.perCount side m { f, myGrave := true } := by
+  have h : f.matches = fun c => f.matches c := rfl
+  simp only [State.perCount, Bool.not_false, Bool.true_or, Bool.and_true, Bool.false_eq_true, ↓reduceIte,
+    Nat.zero_add, Nat.add_zero, List.countP_eq_length_filter]
+  exact Nat.le_trans (List.eraseDups_length_le _) (by simp)
+
+/-- **黑羽-兵翼鸦**：「攻击守备表示怪兽的场合」看的是攻击对象现在的表示形式；直接攻击、被攻击的场合没有 -/
+theorem BattleWhen.holds_attacksDefense (atk direct : Bool) (other : Option Monster) :
+    BattleWhen.attacksDefense.holds atk direct other = (atk && other.any (·.pos != .attack)) := rfl
+
+/-- **空中的昆虫兵**：只在攻击风属性的表侧表示怪兽的场合；被攻击的场合没有 -/
+theorem BattleWhen.holds_attacksAttr (l : List Attribute) (direct : Bool) (other : Option Monster) :
+    (BattleWhen.attacksAttr l).holds false direct other = false := rfl
 
 end YuGiOh

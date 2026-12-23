@@ -3877,6 +3877,318 @@ def boost_filter(who: str, **extra: str) -> str:
     return lean_filter(who or None, **extra)
 
 
+# Continuous ATK/DEF changes with a condition or multiplied by a count (`MonsterSpec.fluxes`, `Aura.flux`: `Flux`, see
+# `State.flux` in YuGiOh/Rules.lean), of monsters ("While you control a "Gadget" monster, this card gains 2000 ATK.",
+# "All face-up monsters you control gain 300 ATK for each "T.G." monster you control.") and of Continuous, Field and
+# Equip Spells and Continuous Traps. `flux_parts` splits a sentence into conditions (`flux_cond`), the monsters that
+# change (`flux_who`), the amounts and what is counted (`flux_count`). The scripts are EFFECT_UPDATE_ATTACK and
+# EFFECT_UPDATE_DEFENSE with `SetCondition` and a value function; the counts are taken for the controller of the card
+# (`c:GetControler()` of an own monster or `e:GetHandlerPlayer()`) and only face-up cards on the field count, except
+# where the text means any card ("no cards in ... your Spell & Trap Zones", "the only monster on the field").
+FLUX_WHO = rf"((?:{ATTR_RE} )?(?:{RACES_OR_RE})?(?: ?\"[^\"]+\")?) ?"
+FLUX_SIDE = {"on the field": "", "you control": "some .mine", "your opponent controls": "some .opp"}
+FLUX_SIDE_ZH = {"on the field": "场上", "you control": "自己场上", "your opponent controls": "对方场上"}
+FLUX_AMT = r"(?P<v>[Gg]ains?|[Ll]oses?) (?P<n>\d+) (?P<st>ATK and DEF|ATK/DEF|ATK|DEF)"
+THIS_CARD: list[str] = [""]  # the English name of the card being classified, for "with a different name"
+
+
+def flux_who(who: str, **extra: str) -> str:
+    """The `MonsterFilter` of an Attribute, Types and / or an archetype."""
+    who = who.strip()
+    fields = []
+    if series := re.findall(r'"([^"]+)"', who):
+        if len(series) > 1 or series[0] not in SERIES:
+            raise Unsupported(who)
+        who = re.sub(r'"[^"]+"', "", who)
+        fields.append(f"series := some {json.dumps(series[0], ensure_ascii=False)}")
+    if races := re.findall(RACE_RE, who):
+        fields.insert(0, "races := [" + ", ".join("." + RACE_LEAN[r] for r in races) + "]")
+    if attrs := re.findall(ATTR_RE, who):
+        fields.insert(0, "attrs := [" + ", ".join("." + ATTR_LEAN[a] for a in attrs) + "]")
+    fields += [f"{k} := {v}" for k, v in extra.items() if v]
+    return "{ " + ", ".join(fields) + " }" if fields else "{}"
+
+
+def flux_card(who: str, **extra: str) -> str:
+    """The `CardFilter` of counted monsters: a quoted name that is no archetype is a card name."""
+    who = who.strip()
+    names = re.findall(r'"([^"]+)"', who)
+    if names and names[0] not in SERIES:
+        if re.sub(r'"[^"]+"', "", who).strip() or extra:
+            raise Unsupported(who)
+        return name_filter(names[0])
+    return card_filter(who, **extra)
+
+
+def who_zh(who: str) -> str:
+    """The Chinese text of the Attribute, Types and names in `who`: card names in Chinese, archetypes in English."""
+    names = [f"「{x if x in SERIES else ZH_BY_EN.get(x, x)}」" for x in re.findall(r'"([^"]+)"', who)]
+    who = re.sub(r'"[^"]+"', "", who)
+    return "".join(ATTRIBUTE_ZH[a] + "属性的" for a in re.findall(ATTR_RE, who)) + \
+        "·".join(RACE_ZH[r] for r in re.findall(RACE_RE, who)) + "、".join(names)
+
+
+def per(f: str, *flags: str) -> str:
+    """A `StatPer`: the filter and its fields (a plain name is a `Bool` field)."""
+    return "{ " + ", ".join([f"f := {f}"] + [x if ":=" in x else f"{x} := true" for x in flags]) + " }"
+
+
+ANY = "{ sort := .any }"
+# Conditions (`FluxWhen`): each pattern gives the `StatPer`, the least and the most count, and the Chinese text; or a
+# `FluxWhen` that is no count.
+FLUX_COND = [
+    (r"you have no cards in your hand", lambda m: (per(ANY, "myHand"), 0, 0, "自己没有手卡的场合")),
+    (r"you have (\d+) or less cards in your hand",
+     lambda m: (per(ANY, "myHand"), 0, int(m[1]), f"自己的手卡在 {m[1]} 张以下的场合")),
+    (r"you have no cards in your hand nor in your Spell & Trap Zones",
+     lambda m: (per(ANY, "myHand", "mySpellTraps", "faceDown"), 0, 0, "自己的手卡和魔法与陷阱区都没有卡的场合")),
+    (r"your opponent has (\d+) or (less|more) cards in their (?:GY|Graveyard)",
+     lambda m: (per(ANY, "oppGrave"), 0, int(m[1]), f"对方墓地的卡在 {m[1]} 张以下的场合") if m[2] == "less" else
+     (per(ANY, "oppGrave"), int(m[1]), None, f"对方墓地的卡在 {m[1]} 张以上的场合")),
+    # Papa-Corn: LOCATION_FZONE of both players
+    (r"a Field Spell Card is face-up on the field",
+     lambda m: (per("{ sort := .spell (some .field) }", "mySpellTraps", "oppSpellTraps"), 1, None,
+                "场上有场地魔法卡的场合")),
+    # Jester Lord: `not Duel.IsExistingMatchingCard(nil,0,LOCATION_MZONE,LOCATION_MZONE,1,e:GetHandler())`
+    (r"this card is the only monster on the field",
+     lambda m: (per("{}", "myField", "oppField", "other", "faceDown"), 0, 0, "场上没有别的怪兽的场合")),
+    (rf"you control an? (?:face-up )?{FLUX_WHO}monster( other than this card| with a different name)?",
+     lambda m: (per(flux_card(m[1], **({"except": f"[{json.dumps(ZH_BY_EN[THIS_CARD[0]], ensure_ascii=False)}]"}
+                                       if m[2] == " with a different name" else {})),
+                    "myField", *(["other"] if m[2] == " other than this card" else [])), 1, None,
+                f"自己场上有{'这张卡以外的' if m[2] == ' other than this card' else ''}{who_zh(m[1])}"
+                f"{'（卡名和这张卡不同）' if m[2] == ' with a different name' else ''}怪兽的场合")),
+    (r"you do not control another (\"[^\"]+\")",
+     lambda m: (per(flux_card(m[1]), "myField", "other"), 0, 0, "自己场上没有别的同名怪兽的场合")),
+    # Batteryman AA, Batteryman C: `Duel.IsExistingMatchingCard(c....filter,c:GetControler(),LOCATION_MZONE,0,1,nil)` of
+    # a face-up copy in the other position makes the value 0
+    (r"all (\"[^\"]+\")\(s\) you control are in (Attack|Defense) Position",
+     lambda m: (per(flux_card(m[1]), "myField", f"stance := some {'true' if m[2] == 'Attack' else 'false'}"), 0, 0,
+                f"自己场上的{who_zh(m[1])}都是{'攻击' if m[2] == 'Attack' else '守备'}表示的场合")),
+    (r"this card is in Defense Position", lambda m: (".pos .defense", "这张卡守备表示的场合")),
+    (r"during your turn only", lambda m: (".turn true", "自己的回合")),
+    (r"during your opponent's turn only", lambda m: (".turn false", "对方的回合")),
+    (r"during your Battle Phase only", lambda m: (".battle true", "自己的战斗阶段")),
+    (r"during your opponent's Battle Phase only", lambda m: (".battle false", "对方的战斗阶段")),
+]
+# What is counted ("for each ..."): a list of `StatPer`s (two card names make two `Flux`es) or `equips`, and the Chinese
+# text.
+FLUX_COUNT = [
+    (rf"{FLUX_WHO}monster in your (?:GY|Graveyard)",
+     lambda m: ([per(flux_card(m[1]), "myGrave")], f"自己墓地的{who_zh(m[1])}怪兽的数量")),
+    # The Lightsworn monsters: `GetClassCount(Card.GetCode)`
+    (rf"{FLUX_WHO}monster with a different name in your (?:GY|Graveyard)",
+     lambda m: ([per(flux_card(m[1]), "myGrave", "distinct")], f"自己墓地的卡名不同的{who_zh(m[1])}怪兽的数量")),
+    (r"Spell Card in your (?:GY|Graveyard)",
+     lambda m: ([per("{ sort := .spell none }", "myGrave")], "自己墓地的魔法卡的数量")),
+    (rf"{FLUX_WHO}monster you control", lambda m: ([per(flux_card(m[1]), "myField")],
+                                                   f"自己场上的{who_zh(m[1])}怪兽的数量")),
+    (r"of your opponent's banished monsters", lambda m: ([per("{}", "oppBanished")], "对方除外状态的怪兽的数量")),
+    # Dark Magician Girl: `Card.IsCode` with two codes, both players' LOCATION_GRAVE
+    (r"(\"[^\"]+\") or (\"[^\"]+\") in the (?:GYs|Graveyards)",
+     lambda m: ([per(name_filter(x.strip('"')), "myGrave", "oppGrave") for x in (m[1], m[2])],
+                f"双方墓地的{who_zh(m[0])}的数量")),
+    (r"(\"[^\"]+\") on the field",
+     lambda m: ([per(name_filter(m[1].strip('"')), "myField", "oppField")], f"场上的{who_zh(m[1])}的数量")),
+    (r"face-up Tuner monster on the field",
+     lambda m: ([per("{ only := some .tuner }", "myField", "oppField")], "场上的表侧表示的调整的数量")),
+    (r"Equip Card equipped to this card", lambda m: (["equips"], "这张卡装备着的装备卡的数量")),
+    # Jester Lord: `c:GetSequence()<5` in both LOCATION_SZONE
+    (r"card in the Spell & Trap Card Zones",
+     lambda m: ([per(ANY, "mySpellTraps", "oppSpellTraps", "faceDown", "noField")],
+                "双方的魔法与陷阱区的卡（场地区域以外）的数量")),
+    # Chthonian Alliance, Phalanx Pike: `Card.IsCode` with `c:GetCode()` of the equipped monster
+    (r"other face-up monster on the field that has the same name it does",
+     lambda m: ([per("{}", "myField", "oppField", "other", "sameName")], "场上的其他同名怪兽的数量")),
+    (r"card in either (?:GY|Graveyard) that has the same name it does",
+     lambda m: ([per(ANY, "myGrave", "oppGrave", "sameName")], "双方墓地的同名卡的数量")),
+]
+OWN_LEVEL_PER = per("{}", "me", "sum := some .level")
+
+
+def first_match(table: list, text: str):
+    """The result of the first pattern of `table` that matches the whole `text`; `Unsupported` if none does."""
+    for pat, result in table:
+        if m := re.fullmatch(pat, text):
+            return result(m)
+    raise Unsupported(text)
+
+
+def flux_cond(text: str) -> tuple[str, str]:
+    """The `FluxWhen` of a condition and its Chinese text."""
+    r = first_match(FLUX_COND, text)
+    if len(r) == 2:
+        return r
+    p, least, most, zh = r
+    return f".count {p} {least}" + (f" (some {most})" if most is not None else ""), zh
+
+
+def flux_amounts(verb: str, n: int, stat: str) -> dict[str, int]:
+    """The `Flux` fields of "gains 300 ATK and DEF" and the like."""
+    way = "Up" if verb.startswith("gain") else "Down"
+    return {x + way: n for x in ("atk", "def") if x.upper() in stat}
+
+
+def flux_effect(s: str, equipped: bool, monster: bool) -> list[tuple[dict, str]]:
+    """The `Flux`es of the sentence without its conditions: a dict of the fields and the Chinese text of each."""
+    def zh_amt(a: dict[str, int], times: str = "") -> str:
+        k, v = next(iter(a.items()))
+        stat = "攻击力·守备力" if len(a) == 2 else "攻击力" if k.startswith("atk") else "守备力"
+        return f"{stat}{'上升' if k.endswith('Up') else '下降'} {v}" + (f" × {times}" if times else "")
+
+    out = []
+    # "Each face-up "X-Saber" monster on the field gains 100 ATK x its Level, and loses 100 DEF x its Level"
+    if m := re.fullmatch(rf"Each face-up {FLUX_WHO}monster (on the field|you control|your opponent controls) "
+                         r"(gains|loses) (\d+) (ATK|DEF) x its(?: own)? Level"
+                         r"(?:, and (gains|loses) (\d+) (ATK|DEF) x its(?: own)? Level)?", s):
+        f = flux_who(m[1], side=FLUX_SIDE[m[2]])
+        for i in (3, 6):
+            if m[i]:
+                a = flux_amounts(m[i], int(m[i + 1]), m[i + 2])
+                out.append((dict(f=f, **a, per=OWN_LEVEL_PER),
+                            f"{FLUX_SIDE_ZH[m[2]]}表侧表示的 `{f}` 怪兽{zh_amt(a, '自己的等级')}"))
+        return out
+    # Al-Lumi'raj: the Rank of an Xyz Monster, the Level of any other (0 for a Link Monster), so one of the two is 0
+    if m := re.fullmatch(r"All monsters on the field lose ATK and DEF equal to their own Level/Rank x (\d+)", s):
+        a = flux_amounts("lose", int(m[1]), "ATK and DEF")
+        return [(dict(**a, per=per("{}", "me", f"sum := some .{x}")), f"场上的怪兽{zh_amt(a, zh)}")
+                for x, zh in (("level", "自己的等级"), ("rank", "自己的阶级"))]
+    # Hand-Holding Genie: the sum of `GetBaseDefense` of the other monsters (`StatSum.dfn`)
+    if re.fullmatch(r"Gains DEF equal to the combined original DEF of all other face-up Defense Position monsters you "
+                    r"control", s):
+        p = per("{}", "myField", "other", "stance := some true", "sum := some .dfn")
+        return [(dict(me="true", defUp=1, per=p), "守备力上升自己场上的其他表侧守备表示的怪兽的原本守备力的合计")]
+    # Wodan the Resident of the Forest
+    if m := re.fullmatch(rf"Increase this card's ATK by (\d+) points for every {FLUX_WHO}monster that is face-up "
+                         r"on the field", s):
+        a = flux_amounts("gain", int(m[1]), "ATK")
+        return [(dict(me="true", **a, per=per(flux_card(m[2]), "myField", "oppField")),
+                 zh_amt(a, f"场上表侧表示的{who_zh(m[2])}怪兽的数量"))]
+    if m := re.fullmatch(r"Increase the DEF of all Defense Position monsters by (\d+) points", s):
+        a = flux_amounts("gain", int(m[1]), "DEF")
+        return [(dict(f="{ defense := some true }", **a), f"场上的表侧守备表示的怪兽{zh_amt(a)}")]
+    # "All Aqua-Type/WATER/Level 2 or lower monsters": all three (`IsLevelBelow(2) and IsAttribute and IsRace`); a
+    # monster with no Level is not "Level 2 or lower"
+    if m := re.fullmatch(rf"All ({RACE_RE})-Type/({ATTR_RE})/Level (\d+) or lower monsters gain (\d+) ATK", s):
+        f = lean_filter(m[1], attrs=f"[.{ATTR_LEAN[m[2]]}]", minLevel="1", maxLevel=m[3])
+        a = flux_amounts("gain", int(m[4]), "ATK")
+        return [(dict(f=f, **a), f"场上的 `{f}` 怪兽{zh_amt(a)}")]
+    m = re.fullmatch(rf"(?P<who>.*?) ?{FLUX_AMT}(?: for (?:each|every) (?P<per>.+?))?(?P<exc>, except this card)?", s)
+    if not m:
+        raise Unsupported(s)
+    who, exc = m["who"], m["exc"]
+    a = flux_amounts(m["v"].lower(), int(m["n"]), m["st"])
+    base: dict = {}
+    if equipped:
+        if who not in ("The equipped monster", "the equipped monster", "it", "It"):
+            raise Unsupported(s)
+        zh = "装备的怪兽"
+    elif who in ("", "this card", "This card", "it"):
+        if not monster or exc:
+            raise Unsupported(s)
+        base["me"], zh = "true", "这张卡"
+    elif re.fullmatch(r"[Oo]ther face-up monsters you control with the same Attribute as this card", who) and monster:
+        base |= dict(f=lean_filter(side="some .mine"), other="true", sameAttr="true")
+        zh = "自己场上的和这张卡同属性的其他表侧表示的怪兽"
+    elif re.fullmatch(r"[Aa]ll face-up Synchro Monsters you control", who):
+        base["f"] = lean_filter(side="some .mine", type="some .synchro")
+        zh = f"自己场上的 `{base['f']}` 怪兽"
+    elif w := re.fullmatch(rf"([Aa]ll|[Oo]ther|[Aa]ll other|(?=\")) ?(?:face-up )?{FLUX_WHO}monsters "
+                           r"(on the field|you control|your opponent controls)", who):
+        other = exc or "ther" in w[1]
+        if other and not monster:
+            raise Unsupported(s)
+        f = flux_who(w[2], side=FLUX_SIDE[w[3]])
+        base |= dict(f=f) | (dict(other="true") if other else {})
+        zh = f"{FLUX_SIDE_ZH[w[3]]}表侧表示的{'其他' if other else ''} `{f}` 怪兽"
+    else:
+        raise Unsupported(s)
+    if m["per"]:
+        ps, times = first_match(FLUX_COUNT, m["per"])
+        return [(base | a | (dict(equips="true") if p == "equips" else dict(per=p)), f"{zh}{zh_amt(a, times)}")
+                if i == 0 else (base | a | dict(per=p), "") for i, p in enumerate(ps)]
+    return [(base | a, zh + zh_amt(a))]
+
+
+def flux_parts(sent: str, equipped: bool = False, monster: bool = False) -> list[tuple[dict, str]]:
+    """The `Flux`es of a sentence (`Unsupported` if it is none): its conditions are in `whens`."""
+    s = sent.removesuffix(".")
+    # Solidarity: the original Types in your GY (`FluxWhen.kin`), in `SetTarget` (`Flux.fixed`)
+    if m := re.fullmatch(r"If you have only 1 original Type of monster in your (?:GY|Graveyard), all monsters you "
+                         r"control with the same Type gain (\d+) ATK", s):
+        return [(dict(f="{ side := some .mine }", atkUp=int(m[1]), whens="[.kin]", fixed="true"),
+                 f"自己墓地的怪兽原本的种族只有 1 种的场合，自己场上的那个种族的怪兽攻击力上升 {m[1]}")]
+    # Aqua Chorus: another face-up monster with the same name on either field, also in `SetTarget`
+    if m := re.fullmatch(r"If there are monsters with the same name on the field, those monsters gain (\d+) "
+                         r"ATK/DEF", s):
+        p = per("{}", "myField", "oppField", "other", "sameName")
+        return [(dict(atkUp=int(m[1]), defUp=int(m[1]), whens=f"[.count {p} 1]", fixed="true"),
+                 f"场上有同名怪兽的场合，那些怪兽攻击力·守备力上升 {m[1]}")]
+    conds = []
+    if m := re.fullmatch(r"(?:While|If|As long as) (.+?), (?!and )(.+)", s):
+        conds, s = [m[1]], m[2]
+    elif m := re.fullmatch(r"(.+?) while (.+)", s):
+        s, conds = m[1], [m[2]]
+    if m := re.fullmatch(r"(.+?) (during your (?:opponent's )?(?:turn|Battle Phase) only)", s):
+        s, conds = m[1], conds + [m[2]]
+    whens = [flux_cond(x) for x in conds]
+    # "this card gains 1000 ATK for each" (Batteryman AA): each copy of the name in the condition
+    if s.endswith(" for each") and (m := re.fullmatch(r"all (\"[^\"]+\")\(s\) you control are in .+", conds[0] if conds
+                                                      else "")):
+        s += f" {m[1]} monster you control"
+    # Batteryman C: every copy gives 500 (the script's value), so "for each" is one gain per copy
+    elif conds and (m := re.fullmatch(r"all (\"[^\"]+\")\(s\) you control are in .+", conds[0])) \
+            and s.endswith(f" for each {m[1]} you control"):
+        s = s.removesuffix(f" for each {m[1]} you control")
+    out = flux_effect(s, equipped, monster)
+    if whens:
+        zh = "，".join(x[1] for x in whens)
+        w = dict(whens="[" + ", ".join(x[0] for x in whens) + "]")
+        w |= dict(fixed="true") if any(re.fullmatch(FLUX_FIXED, x) for x in conds) else {}
+        out = [(d | w, f"{zh}，{z}" if z else "") for d, z in out]
+    return out
+
+
+FLUX_ORDER = ["f", "me", "other", "sameAttr", "atkUp", "atkDown", "defUp", "defDown", "per", "equips", "whens", "fixed"]
+# Conditions that are in the value function of the scripts and not in `SetCondition` (Batteryman AA, Batteryman C, Neo
+# Flamvell Sabre), or that do not change in a turn (Sorcerous Spell Wall): `Flux.fixed`.
+FLUX_FIXED = r"all \".+|your opponent has .+|during your (?:opponent's )?turn only"
+
+
+def flux_lean(d: dict) -> str:
+    """The Lean text of a `Flux`."""
+    return "{ " + ", ".join(f"{k} := " + (f"some {d[k]}" if k == "per" else str(d[k])) for k in FLUX_ORDER
+                            if k in d and d[k] != "{}") + " }"
+
+
+def fluxes_of(sent: str) -> str | None:
+    """`fluxes := [...]` of a monster's sentence."""
+    try:
+        parts = flux_parts(sent, monster=True)
+    except Unsupported:
+        return None
+    k = "fluxes := [" + ", ".join(flux_lean(d) for d, _ in parts) + "]"
+    KEYWORD_ZH_DYN[k] = "，".join(z for _, z in parts if z)
+    return k
+
+
+def flux_auras(text: str, prop: str) -> dict | None:
+    """A Continuous, Field or Equip Spell (or a Continuous Trap) whose text is only sentences for `flux_parts`: a plain
+    gain or loss is `Aura.stats`, the others are `Aura.flux`."""
+    auras = []
+    try:
+        for x in sentences(text):
+            for d, _ in flux_parts(x, equipped=prop == "Equip"):
+                if set(d) <= {"f", "atkUp", "atkDown", "defUp", "defDown"}:
+                    auras.append(stats(*(d.get(k, 0) for k in ("atkUp", "atkDown", "defUp", "defDown")),
+                                       f=d.get("f", "{}")))
+                else:
+                    auras.append(f".flux {flux_lean(d)}")
+    except Unsupported:
+        return None
+    return {"effect": ".attach {}" if prop == "Equip" else ".nothing", "auras": auras} if auras else None
+
+
 # "Cannot be destroyed by battle with a monster that has 1900 or more ATK." and the like: this card's own
 # `MonsterSpec.battleProof` (`BattleProof`; see `State.battleGuard` in YuGiOh/Rules.lean). Each pattern gives the
 # fields: `minAtk` (Obnoxious Celtic Guard, Sonic Chick: ygopro `EFFECT_INDESTRUCTABLE_BATTLE` whose value checks the
@@ -4244,19 +4556,31 @@ IN_BATTLE_WHEN = [
     (rf"battles an? (?P<attr>{ATTR_RE}) monster", lambda m: f"(.battlesAttr [.{ATTR_LEAN[m['attr']]}])"),
     (r"battles a non-Normal Monster", lambda m: ".battlesNonNormal"),
     (r"battles a monster in the Extra Monster Zone", lambda m: ".battlesEmz"),
+    # Blackwing Armed Wing: `d:IsDefensePos()`
+    (r"attacks a Defense Position monster", lambda m: ".attacksDefense"),
 ]
 IN_BATTLE_RE = (r"If this card (?P<when>.+?), (?:it|this card) (?P<dir>gains|loses) (?P<n>\d+) "
                 r"(?P<stat>ATK|ATK and DEF) during the Damage Step only\.",
                 rf"If this card (?P<when>battles an? {ATTR_RE} monster), increase the ATK of this card by (?P<n>\d+) "
-                r"points during the Damage Step only\.")
+                r"points during the Damage Step only\.",
+                r"If this card (?P<when>attacks a Defense Position monster), it gains (?P<n>\d+) (?P<stat>ATK) during "
+                r"the Damage Step only, also inflict (?P<pierce>piercing battle damage) to your opponent\.")
 IN_BATTLE_ZH = {".attacks": "这张卡攻击的场合", ".attacksMonster": "这张卡攻击对方怪兽的场合",
                 ".direct": "这张卡直接攻击的场合", ".attacked": "这张卡被对方怪兽攻击的场合",
                 ".battlesNonNormal": "这张卡和通常怪兽以外的怪兽战斗的场合",
-                ".battlesEmz": "这张卡和额外怪兽区的怪兽战斗的场合"}
+                ".battlesEmz": "这张卡和额外怪兽区的怪兽战斗的场合",
+                ".attacksDefense": "这张卡攻击守备表示怪兽的场合"}
 
 
 def in_battle_of(sent: str) -> str | None:
     """`inBattle := [...]` of a sentence matched with IN_BATTLE_RE."""
+    # Insect Soldiers of the Sky: the script looks at `Duel.GetCurrentPhase()` like the others
+    m = re.fullmatch(rf"The ATK of this card increases by (\d+) points whenever it attacks an? ({ATTR_RE}) monster\.",
+                     sent)
+    if m:
+        k = f"inBattle := [{{ when := (.attacksAttr [.{ATTR_LEAN[m[2]]}]), atkUp := {m[1]} }}]"
+        KEYWORD_ZH_DYN[k] = f"这张卡攻击{ATTRIBUTE_ZH[m[2]]}属性的表侧表示怪兽的场合，伤害步骤内攻击力上升 {m[1]}"
+        return k
     for pat in IN_BATTLE_RE:
         m = re.fullmatch(pat, sent)
         if not m:
@@ -4273,8 +4597,10 @@ def in_battle_of(sent: str) -> str | None:
         k = "inBattle := [{ " + ", ".join(fields) + " }]"
         where = IN_BATTLE_ZH.get(w) or \
             f"这张卡和{ATTRIBUTE_ZH[re.search(ATTR_RE, m['when'])[0]]}属性的表侧表示怪兽战斗的场合"
-        KEYWORD_ZH_DYN[k] = (f"{where}，伤害步骤内{'攻击力·守备力' if dfn else '攻击力'}"
-                             f"{'下降' if down else '上升'} {n}")
+        zh = f"{where}，伤害步骤内{'攻击力·守备力' if dfn else '攻击力'}{'下降' if down else '上升'} {n}"
+        if m.groupdict().get("pierce"):
+            k, zh = k + ", piercing := true", zh + "，给与贯穿伤害"
+        KEYWORD_ZH_DYN[k] = zh
         return k
     return None
 
@@ -4318,28 +4644,31 @@ def sp_lock_of(sent: str) -> str | None:
 
 def keyword_of(sent: str) -> str | None:
     """The `MonsterSpec` field of an ability sentence: a name in KEYWORD_SENTENCES (a `Bool` field), `atkPer := ...`
-    for ATK_PER_RE, `boosts := ...` for BOOST_CLAUSE, `battleProof := ...` or `shields := ...` (`battle_of`),
+    for ATK_PER_RE, `boosts := ...` for BOOST_CLAUSE, `fluxes := ...` (`fluxes_of`), `battleProof := ...` or
+    `shields := ...` (`battle_of`),
     `doubleTribute := ...` (`double_tribute_of`), `inBattle := ...` (`in_battle_of`); None for any other sentence."""
     if sent in KEYWORD_SENTENCES:
         return KEYWORD_SENTENCES[sent]
     try:
         return atk_per_of(sent) or boosts_of(sent) or battle_of(sent) or double_tribute_of(sent) or \
-            in_battle_of(sent) or sp_lock_of(sent) or screen_of(sent) or direct_of(sent) or twice_with_of(sent)
+            in_battle_of(sent) or sp_lock_of(sent) or screen_of(sent) or direct_of(sent) or twice_with_of(sent) or \
+            fluxes_of(sent)
     except Unsupported:
         return None
 
 
 def merge_boosts(kws: list[str]) -> list[str]:
     """Several `boosts := [...]` sentences (Little Chimera: "All FIRE monsters on the field gain 500 ATK. All WATER
-    monsters on the field lose 400 ATK.") make one field; so do several `inBattle := [...]` sentences (Steamroid: "If
+    monsters on the field lose 400 ATK.") make one field; so do several `fluxes := [...]` sentences (Batteryman AA) and
+    several `inBattle := [...]` sentences (Steamroid: "If
     this card attacks an opponent's monster, this card gains 500 ATK during the Damage Step only. If this card is
     attacked by an opponent's monster, this card loses 500 ATK during the Damage Step only.")."""
-    for field in ("boosts", "inBattle"):
+    for field in ("boosts", "fluxes", "inBattle"):
         bs = [k for k in kws if k.startswith(f"{field} := [")]
         if len(bs) < 2:
             continue
         k = f"{field} := [" + ", ".join(b[len(f"{field} := ["):-1] for b in bs) + "]"
-        KEYWORD_ZH_DYN[k] = ("；" if field == "inBattle" else "，").join(KEYWORD_ZH_DYN[b] for b in bs)
+        KEYWORD_ZH_DYN[k] = ("，" if field == "boosts" else "；").join(KEYWORD_ZH_DYN[b] for b in bs)
         kws = [x for x in kws if x not in bs] + [k]
     return kws
 
@@ -4909,6 +5238,7 @@ def classify_monster(c: dict) -> tuple[list[str], tuple[str, str] | None, dict |
                                       dict | None] | None:
     """The abilities, the hand-trap effect, the trigger effect, the ignition effect and the quick effect of a
     monster the model can express exactly, or None."""
+    THIS_CARD[0] = c["name"]["en"]
     tl = c.get("typeLine", [])
     if "Pendulum" in tl:
         # A Pendulum Monster without a Pendulum Effect (`MonsterSpec.scale`) is classified like the same monster
@@ -5014,6 +5344,18 @@ def classify_monster(c: dict) -> tuple[list[str], tuple[str, str] | None, dict |
             if t and not any(x in ("doubleAttack", "combo") or x.startswith("twiceWith") for x in kws) \
                     and not t.get("tribute") and screen_ok(c, kws):
                 return kws, None, dict(t, once=hard), None, None
+        # Keyword sentences after a trigger: Photon Sabre Tiger, Deskbot 002; Valkyrie Dritte has "You can only use this
+        # effect of ... once per turn." in between.
+        for k in range(1, len(sents)):
+            only = sents[k] == f'You can only use this effect of "{c["name"]["en"]}" once per turn.'
+            kws = [keyword_of(x) for x in sents[k + only:]]
+            ok = kws and all(kws) and not hard
+            t = match_template(MONSTER_TRIGGER_TEMPLATES, " ".join(sents[:k])) if ok else None
+            kws = merge_boosts(kws) if t else []
+            names = [x.split(" := ")[0] for x in kws]
+            if t and not any(x in ("doubleAttack", "combo") or x.startswith("twiceWith") for x in kws) \
+                    and not t.get("tribute") and screen_ok(c, kws) and len(names) == len(set(names)):
+                return kws, None, dict(t, once=only), None, None
         # "Cannot be Special Summoned." before a trigger (`MonsterSpec.noSpecial`, EFFECT_SPSUMMON_CONDITION with
         # aux.FALSE): Blackwing - Blizzard the Far North.
         if len(sents) > 1 and sents[0] == "Cannot be Special Summoned.":
@@ -5509,6 +5851,8 @@ def classify_spell(c: dict) -> dict | None:
         return {"effect": modal[0], "alt": modal[1:], "cost": None, "once": once, "oath": oath, "cond": cond,
                 "send": False}
     r = match_template(templates[c["property"]], text)
+    if r is None and c["property"] in ("Continuous", "Field", "Equip"):
+        r = flux_auras(text, c["property"])
     if r is None:
         return None
     if isinstance(r, dict):
@@ -5544,6 +5888,8 @@ def classify_trap(c: dict) -> dict | None:
     text, once = once_per_turn(c, text)
     r = match_template(templates[c["property"]], text)
     cond = ""
+    if r is None and c["property"] == "Continuous" and (r := flux_auras(text, "Continuous")):
+        r["trigger"] = ".free"
     if r is None and c["property"] == "Normal":
         # A Normal Trap whose text is that of a Normal Spell (`SPELL_TEMPLATES`, also after an activation condition,
         # `cond_of`) can be activated at any time it could (`Trigger.free`): Reinforcements, Jar of Greed, Gleipnir,

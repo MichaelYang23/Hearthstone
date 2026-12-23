@@ -622,6 +622,7 @@ def SpecCond.ok (c : SpecCond) (spec : MonsterSpec) : Bool :=
     | some (.fusion mats) => mats.any fun f => f.name == some name || f.series == some series
     | _ => false
   | .spirit => spec.spirit
+  | .tuner => spec.tuner
 
 /-- 怪兽卡上原本的数值满足 `f` 里怪兽的条件吗（种族、属性、等级、攻击力、守备力、通常怪兽；
 有等级的条件时，没有等级的超量怪兽、连接怪兽不满足） -/
@@ -734,7 +735,7 @@ def Aura.mods (a : Aura) (c : SetCard) (who side : Side) (m : Monster) : Mods :=
       | none => f.matches who side m
     if hit then ⟨au, ad, du, dd, pi⟩ else {}
   | .bind ad => if c.attached == some m.id then { atkDown := ad } else {}
-  | .noAttack _ | .negateTraps | .direct | .battleProof | .per _ | .twice | .clash _ | .ward .. => {}
+  | .noAttack _ | .negateTraps | .direct | .battleProof | .per _ | .twice | .clash _ | .ward .. | .flux _ => {}
 
 /-- `who` 一方场上的卡 `c` 对 `side` 一方的怪兽 `m` 的修正（只作用于表侧表示的怪兽） -/
 def SetCard.mods (c : SetCard) (who side : Side) (m : Monster) : Mods :=
@@ -782,30 +783,36 @@ def StatSum.of (v : StatSum) (m : Monster) : Nat :=
   | .level => m.spec.level
   | .rank => m.spec.rank
   | .link => m.spec.linkRating
+  | .dfn => m.origDfn
 
 /-- 「每有 1 张……，攻击力上升」的张数（`StatPer`）：`side` 一方的怪兽 `m` 的控制者看来，
 数的地方里满足条件的卡（场上的只数表侧表示的怪兽和魔法与陷阱区的表侧表示的卡，`faceDown` 为真时也数里侧表示的；
-`other` 为真时不数 `m` 自己，`tokens` 为真时只数衍生物；`sum` 的话不是只数，是等级、阶级、连接标记的合计）。
-魔法与陷阱区还要数连锁上那一方发动的卡（`State.chainCards`，都是表侧表示） -/
+`other` 为真时不数 `m` 自己，`tokens` 为真时只数衍生物，`stance` 是只数守备表示或者攻击表示的；`sum` 的话不是只数，
+是等级、阶级、连接标记、原本守备力的合计）。魔法与陷阱区还要数连锁上那一方发动的卡（`State.chainCards`，都是表侧表示），
+`noField` 为真时不数场地区域的。`sameName` 为真时哪里都只数和 `m` 同名的，`distinct` 为真时墓地里的同名卡只数 1 张 -/
 def State.perCount (s : State) (side : Side) (m : Monster) (p : StatPer) : Nat :=
-  let hit := fun (x : Monster) => (x.faceUp || p.faceDown) && p.f.matches x.toCard && !(p.other && x.id == m.id) &&
-    (!p.tokens || x.token)
+  let ok := fun (c : Card) => p.f.matches c && (!p.sameName || c.name == m.name)
+  let hit := fun (x : Monster) => (x.faceUp || p.faceDown) && ok x.toCard && !(p.other && x.id == m.id) &&
+    (!p.tokens || x.token) && p.stance.all ((x.pos != .attack) == ·)
   let field := fun (q : Player) =>
     match p.sum with
     | some v => ((q.monsters.filter hit).map v.of).sum
     | none => q.monsters.countP hit
   let zone := fun (w : Side) =>
-    (s.player w).spellTraps.countP (fun c => (c.faceUp || p.faceDown) && p.f.matches c.card) +
-      (s.chainCards w).countP p.f.matches
+    (s.player w).spellTraps.countP
+        (fun c => (c.faceUp || p.faceDown) && ok c.card && !(p.noField && c.card.kind.isField)) +
+      (s.chainCards w).countP fun c => ok c && !(p.noField && c.kind.isField)
+  let pile := fun (l : List Card) =>
+    if p.distinct then ((l.filter ok).map (·.name)).eraseDups.length else l.countP ok
   let me := s.player side
   let foe := s.player side.other
   (if p.myField then field me else 0) + (if p.oppField then field foe else 0) +
-    (if p.myGrave then me.grave.countP p.f.matches else 0) +
-    (if p.oppGrave then foe.grave.countP p.f.matches else 0) +
-    (if p.myBanished then me.banished.countP p.f.matches else 0) +
-    (if p.oppBanished then foe.banished.countP p.f.matches else 0) +
+    (if p.myGrave then pile me.grave else 0) +
+    (if p.oppGrave then pile foe.grave else 0) +
+    (if p.myBanished then me.banished.countP ok else 0) +
+    (if p.oppBanished then foe.banished.countP ok else 0) +
     (if p.me then (p.sum.map (·.of m)).getD 1 else 0) +
-    (if p.myHand then me.hand.countP p.f.matches else 0) +
+    (if p.myHand then me.hand.countP ok else 0) +
     (if p.mySpellTraps then zone side else 0) + (if p.oppSpellTraps then zone side.other else 0)
 
 /-- 「每有 1 张……」给与伤害、回复基本分的张数（`Effect.tally`）：`side` 是发动效果的一方 -/
@@ -897,6 +904,8 @@ def BattleWhen.holds (w : BattleWhen) (atk direct : Bool) (other : Option Monste
   | .battlesAttr attrs => other.any fun o => o.faceUp && attrs.contains o.spec.attr
   | .battlesNonNormal => other.any fun o => !o.spec.normal
   | .battlesEmz => other.any fun o => o.zone.isEmz
+  | .attacksAttr attrs => atk && other.any fun o => o.faceUp && attrs.contains o.spec.attr
+  | .attacksDefense => atk && other.any (·.pos != .attack)
 
 /-- 「只在伤害步骤内」的攻击力变化（`MonsterSpec.inBattle`）：进行中的攻击到了伤害步骤（`AttackStep.started`、
 `AttackStep.damageCalc`：ygopro 的 `PHASE_DAMAGE`、`PHASE_DAMAGE_CAL`），`side` 一方的表侧表示的怪兽 `m` 是攻击的怪兽
@@ -935,9 +944,64 @@ def State.auraPer (s : State) (m : Monster) (z : List Nat := []) : Mods :=
       else acc) {}
   Mods.add (f .mine) (f .opp)
 
+/-- 双方的魔法与陷阱区里装备着怪兽 `c` 的表侧表示的装备卡的数量（ygopro 的 `GetEquipCount`） -/
+def State.equipsOn (s : State) (c : Monster) : Nat :=
+  let k := fun (q : Player) =>
+    q.spellTraps.countP fun x => x.faceUp && x.card.kind.isEquip && x.attached == some c.id
+  k s.me + k s.opp
+
+/-- `who` 一方的卡（怪兽的话是 `c`）的持续变化的条件 `x` 现在满足吗（`FluxWhen`）；`m` 是被影响的怪兽，
+`.mine` 是回合玩家 -/
+def FluxWhen.holds (x : FluxWhen) (s : State) (who : Side) (c : Option Monster) (m : Monster) : Bool :=
+  match x with
+  | .count p least most =>
+    let k := s.perCount who m p
+    decide (least ≤ k) && most.all fun n => decide (k ≤ n)
+  | .pos p => c.any (·.pos == p)
+  | .turn mine => (who == .mine) == mine
+  | .battle mine => (who == .mine) == mine && s.phase == .battle
+  | .kin =>
+    let g := (s.player who).grave.filter (·.isMonster)
+    !g.isEmpty && g.all fun d => ({ races := [m.spec.race] } : CardFilter).matches d
+
+/-- `who` 一方的卡（怪兽的话是 `c`，魔法陷阱卡是 `none`）的按条件、按张数的持续变化 `x` 对 `side` 一方的怪兽 `m` 的修正
+（`Flux`）：`hit` 是魔法陷阱卡的话 `m` 在不在范围里（装备卡只对装备的怪兽） -/
+def Flux.mods (x : Flux) (s : State) (who : Side) (c : Option Monster) (side : Side) (m : Monster) : Mods :=
+  let own := c.any (·.id == m.id)
+  if (if x.me then own else x.f.matches who side m && !(x.other && own)) &&
+      (!x.sameAttr || c.any (·.spec.attr == m.spec.attr)) && x.whens.all (·.holds s who c m) then
+    let k := (x.per.elim 1 (s.perCount who m)) * if x.equips then c.elim 0 s.equipsOn else 1
+    { atkUp := x.atkUp * k, atkDown := x.atkDown * k, defUp := x.defUp * k, defDown := x.defDown * k }
+  else {}
+
+/-- `who` 一方的魔法陷阱卡 `c` 的一个持续效果里按条件、按张数的变化（`Aura.flux`）对 `side` 一方的怪兽 `m` 的修正：
+装备卡（`SetCard.attached`）只对装备的怪兽 -/
+def Aura.fluxMods (a : Aura) (s : State) (who : Side) (c : SetCard) (side : Side) (m : Monster) : Mods :=
+  match a with
+  | .flux x => if c.attached.all (· == m.id) then x.mods s who none side m else {}
+  | _ => {}
+
+/-- 双方场上的卡的按条件、按张数的持续变化（`Flux`）对 `side` 一方的表侧表示的怪兽 `m` 的修正：表侧表示的魔法陷阱卡的
+（`Aura.flux`；效果被无效的陷阱卡的不算，`State.auraOff`）和表侧表示的怪兽的（`MonsterSpec.fluxes`）；
+`z` 是不算的来源（`Fix.seen`）。联合军、强者的苦痛、黑魔术少女 -/
+def State.flux (s : State) (side : Side) (m : Monster) (z : List Nat := []) : Mods :=
+  if m.faceUp then
+    let f := fun (who : Side) =>
+      Mods.add
+        ((s.player who).spellTraps.foldl (fun (acc : Mods) c =>
+          if c.faceUp && !s.auraOff c && !z.contains c.id then
+            c.card.kind.auras.foldl (fun (acc : Mods) a => acc.add (a.fluxMods s who c side m)) acc
+          else acc) {})
+        ((s.player who).monsters.foldl (fun (acc : Mods) c =>
+          if c.faceUp && !z.contains c.id then
+            c.spec.fluxes.foldl (fun (acc : Mods) x => acc.add (x.mods s who (some c) side m)) acc
+          else acc) {})
+    Mods.add (f .mine) (f .opp)
+  else {}
+
 /-- 「只在伤害计算时」的变化（`Aura.clash`）以外的修正 `c` 都算上的攻击力：原本攻击力，加上直到回合结束的上升（突进），
 按张数上升的数值（破坏之剑士），魔法陷阱卡和怪兽的持续效果的上升，「只在伤害步骤内」的上升（冲刺战士），
-装备卡按张数的上升（团结之力，`State.auraPer`），减去持续效果的下降、「只在伤害步骤内」的下降、
+装备卡按张数的上升（团结之力，`State.auraPer`），按条件、按张数的持续变化的上升（联合军，`State.flux`），减去持续效果的下降、「只在伤害步骤内」的下降、
 直到回合结束的下降（弱体化之假面）和按张数下降的数值（秒杀之暗杀者；最低为 0：ygopro 也是全部加起来之后才取 0），
 再加减 `c`。「攻击力变成……」（`Monster.fatk`）的怪兽从变成的数值算起，那时已经在场上的来源（`Monster.seenAtk`）都不算；
 「原本的攻击力变成……」（`Monster.batk`）的从那个数值算起 -/
@@ -947,8 +1011,9 @@ def State.atkWith (s : State) (side : Side) (m : Monster) (c : Mods) : Nat :=
   let e := s.boost side m z
   let g := s.battleMod side m
   let q := s.auraPer m z
-  m.startAtk + m.atkBonus + s.atkPerBonus side m z + d.atkUp + e.atkUp + g.atkUp + q.atkUp + c.atkUp -
-    (d.atkDown + e.atkDown + g.atkDown + m.atkLoss + s.atkPerLoss side m z + q.atkDown + c.atkDown)
+  let x := s.flux side m z
+  m.startAtk + m.atkBonus + s.atkPerBonus side m z + d.atkUp + e.atkUp + g.atkUp + q.atkUp + x.atkUp + c.atkUp -
+    (d.atkDown + e.atkDown + g.atkDown + m.atkLoss + s.atkPerLoss side m z + q.atkDown + x.atkDown + c.atkDown)
 
 /-- 不算「只在伤害计算时」的变化的攻击力：摩天楼这样「攻击力比对方高的话」的条件比的是这个数值
 （ygopro 的 `c:GetAttack()` 在计算这只怪兽自己的攻击力的途中只算到排在前面的变化，这里两只都不算这种变化） -/
@@ -1001,8 +1066,9 @@ def State.defOf (s : State) (side : Side) (m : Monster) : Nat :=
   let g := s.battleMod side m
   let q := s.auraPer m z
   let c := s.clashMods side m
-  m.startDfn + m.defBonus + s.defPerBonus side m z + d.defUp + g.defUp + q.defUp -
-    (d.defDown + m.defLoss + s.defPerLoss side m z + q.defDown + c.defDown)
+  let x := s.flux side m z
+  m.startDfn + m.defBonus + s.defPerBonus side m z + d.defUp + g.defUp + q.defUp + x.defUp -
+    (d.defDown + m.defLoss + s.defPerLoss side m z + q.defDown + c.defDown + x.defDown)
 
 /-! ## 保护：不能成为效果的对象、不会被破坏 -/
 
@@ -1111,7 +1177,7 @@ def State.auraBlocked (s : State) (side : Side) (m : Monster) : Bool :=
         | some id => id == m.id
         | none => f.matches who side m && decide (f.minAtk ≤ s.atkOf side m) && (!f.fresh || m.fresh)
       | .bind _ => c.attached == some m.id
-      | .stats .. | .negateTraps | .direct | .battleProof | .per _ | .twice | .clash _ | .ward .. => false
+      | .stats .. | .negateTraps | .direct | .battleProof | .per _ | .twice | .clash _ | .ward .. | .flux _ => false
 
 /-- `side` 一方的怪兽 `m` 被场上表侧表示的怪兽的「……的怪兽不能攻击」（`MonsterSpec.lockAttack`）禁止宣言攻击吗
 （巨角猛犸） -/
@@ -1592,10 +1658,17 @@ def State.raiseOk (s : State) (who : Side) (r : Raise) : Bool :=
     (r.opp && (s.player who.other).monsters.any (r.f.matches who who.other))) &&
     r.per.all fun t => !t.need || decide (0 < s.tally who t))
 
-/-- 场上现在表侧表示的卡的编号（`Fix.seen`） -/
-def State.upIds (s : State) : List Nat :=
-  [Side.mine, .opp].flatMap fun w => ((s.player w).monsters.filter (·.faceUp)).map (·.id) ++
-    ((s.player w).spellTraps.filter (·.faceUp)).map (·.id)
+/-- 场上现在表侧表示的卡的编号（`Fix.seen`）。按条件的持续变化（`Flux.whens`）现在对怪兽 `m` 不满足条件的卡不在里面：
+条件满足时才开始适用的是新的编号（ygopro 的 `effect::is_available`），排在「攻击力变成……」的后面，照样算；
+条件写在数值或者对象里的（`Flux.fixed`）编号不变，怪兽给自己的（`Flux.me`）不看编号、总是排在前面（ygopro 的
+`effect_sort_id`、`effect::is_initial_single`） -/
+def State.upIds (s : State) (m : Monster) : List Nat :=
+  [Side.mine, .opp].flatMap fun w =>
+    ((s.player w).monsters.filter fun c =>
+      c.faceUp && c.spec.fluxes.all fun x => x.me || x.fixed || x.whens.all (·.holds s w (some c) m)).map (·.id) ++
+    ((s.player w).spellTraps.filter fun c => c.faceUp && c.card.kind.auras.all fun
+      | .flux x => x.fixed || x.whens.all (·.holds s w none m)
+      | _ => true).map (·.id)
 
 /-- 「攻击力变成……」的数值：`lp` 是对方的基本分，`cur` 是现在的数值，`orig` 是原本的数值
 （交换和原本数值的变化不在这里算，见 `State.setVals`） -/
@@ -1612,7 +1685,7 @@ def SetVal.eval (v : SetVal) (lp cur orig : Nat) : Nat :=
 原本的数值变化（收缩、右手持盾左手持剑）之后，之前「变成……」的数值不再算（ygopro 的 `card::add_effect`：登记
 `EFFECT_SET_BASE_ATTACK_FINAL` 时去掉这只怪兽的 `EFFECT_SET_ATTACK_FINAL`） -/
 def State.setVals (s : State) (side : Side) (z : SetStat) (m : Monster) : Monster :=
-  let fx := fun (n : Nat) => ({ n, seen := s.upIds, own := z.own } : Fix)
+  let fx := fun (n : Nat) => ({ n, seen := s.upIds m, own := z.own } : Fix)
   match z.val with
   | .halfOrig =>
     { m with batk := if z.atk then some ((s.origAtkOf side m + 1) / 2) else m.batk,
@@ -1652,7 +1725,7 @@ def State.findMon (s : State) (id : Nat) : Option (Side × Monster) :=
 def State.setSelf (s : State) (side : Side) (z : SetStat) (m x : Monster) : Monster :=
   if !x.faceUp then x
   else if z.copy then
-    let fx := fun (n : Nat) => ({ n, seen := s.upIds, own := z.own } : Fix)
+    let fx := fun (n : Nat) => ({ n, seen := s.upIds x, own := z.own } : Fix)
     let x1 := if z.atk then x.fixAtk (fx (if z.val == .orig 1 then s.origAtkOf side m else s.atkOf side m)) else x
     if z.dfn then x1.fixDfn (fx (if z.val == .orig 1 then s.origDfnOf side m else s.defOf side m)) else x1
   -- 暗叛逆超量龙：上升的数值是对象变成的数值（一半，小数进位；ygopro 两处都是 `math.ceil(atk/2)`）
