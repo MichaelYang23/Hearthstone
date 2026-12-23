@@ -910,6 +910,11 @@ inductive Effect where
   /-- 以对方墓地 1 张满足 `f` 的卡为对象，除外（结算时它还在墓地里的话）。D.D.乌鸦、卡片除外士。
   对方墓地里没有满足条件的卡时不能发动 -/
   | banishGrave (f : CardFilter)
+  /-- 以对方墓地（`both` 为真时：双方的墓地）最多 `n` 张（至少 1 张）满足 `f` 的卡为对象，一起除外（`Target.graves`）。
+  结算时还在墓地里的对象除外，已经不在了的不管（ygopro：`GetChainInfo(0,CHAININFO_TARGET_CARDS)` 里
+  `IsRelateToEffect` 的卡 `Duel.Remove`）。魂之解放（双方的墓地，5 张）、掘墓的食尸鬼（2 只怪兽）、
+  魔弹-舞动之针（双方的墓地，3 张）、正义盟军 周期解读虫（手坑，2 只光属性怪兽） -/
+  | banishGraves (f : CardFilter) (n : Nat) (both : Bool := false)
   /-- 以场上满足 `f` 的 1 张卡为对象，回到持有者的手卡（结算时它还是满足 `f` 的表示形式的话）。强制脱出装置（场上 1 只怪兽）。
   额外卡组的怪兽回到额外卡组，下面的超量素材送去墓地，连着它的装备卡（暗之咒缚、过早的埋葬）送去墓地；
   活死人的呼声、六芒星之咒缚只在它的怪兽被破坏时才破坏，不连着怪兽留在场上（`State.release`）。回到手卡不是送去墓地，
@@ -1077,6 +1082,8 @@ inductive TrigEffect where
   | destroyCard (f : FieldFilter) (banish : Bool := false)
   /-- 以对方墓地 1 张满足 `f` 的卡为对象，除外（`Effect.banishGrave`）。卡片除外士 -/
   | banishGrave (f : CardFilter)
+  /-- 以对方墓地（`both` 为真时：双方的墓地）最多 `n` 张满足 `f` 的卡为对象，除外（`Effect.banishGraves`）。夜尽巫师 -/
+  | banishGraves (f : CardFilter) (n : Nat) (both : Bool := false)
   /-- 以对方场上满足 `f` 的 1 只怪兽为对象，得到控制权（`Effect.control`）。恶魔驯服者、龙骑手 -/
   | control (f : MonsterFilter)
   /-- 怪兽全部改变表示形式（`Effect.positions`）。重力球（反转）、星圣·毕星团 -/
@@ -1134,6 +1141,7 @@ def TrigEffect.toEffect : TrigEffect → Effect
   | .search f l => .search f l false
   | .destroyCard f b => .destroyCard f b
   | .banishGrave f => .banishGrave f
+  | .banishGraves f n b => .banishGraves f n b
   | .control f => .control f
   | .positions a b p => .positions a b p
   | .repos a b p => .repos a b p
@@ -2110,6 +2118,8 @@ inductive Ref where
   /-- 除外状态的卡（`side` 一方的第 `idx` 张，卡本身是 `card`）；特殊召唤的话放在 `zone`
   （`Effect.reborn`、`Effect.recover` 的 `pile`） -/
   | banished (side : Side) (idx : Nat) (card : Card) (zone : Zone := .main)
+  /-- 双方墓地的这几张卡（回合玩家的、对手的，每张是位置和卡本身；`Effect.banishGraves`） -/
+  | graves (mine opp : List (Nat × Card))
   deriving Repr, DecidableEq
 
 /-- 怪兽的哪一种效果。「这个卡名的效果 1 回合只能使用 1 次」按发动的一方、卡名和是哪一种效果记
@@ -2258,6 +2268,9 @@ inductive Target where
   /-- `side` 一方除外状态的第 `idx` 张卡（从 0 开始，按除外的顺序）；特殊召唤的话放在 `zone`（同 `grave`）。
   以除外状态的怪兽为对象特殊召唤、加入手卡的卡（`Effect.reborn`、`Effect.recover` 的 `pile`） -/
   | banished (side : Side) (idx : Nat) (zone : Zone := .main)
+  /-- 回合玩家的墓地的第 `mine` 这几张卡和对手的墓地的第 `opp` 这几张卡（编号从小到大），以墓地的复数的卡为对象的效果
+  （`Effect.banishGraves`） -/
+  | graves (mine opp : List Nat)
   deriving Repr, DecidableEq
 
 /-- 有优先权的一方的一个动作 -/

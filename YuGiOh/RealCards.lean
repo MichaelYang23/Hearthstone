@@ -11,14 +11,14 @@ import YuGiOh.Basic
 * 通常怪兽（灵摆怪兽只收录没有灵摆效果的）：691 张；
 * 没有效果的仪式怪兽（`MonsterSpec.ritual`；效果文本只是「可以用……仪式召唤」这样的提示）：15 张；
 * 效果只有贯穿、直接攻击、两次攻击（连击战士：主要阶段 1 有 2 环以上的连锁时；人鱼骑士：「海」在场时）、按张数上升或下降攻击力（`StatPer`，破坏之剑士、机械王、姆卡姆卡、秒杀之暗杀者）、给场上的怪兽加减攻击力（`Boost`，总剑司令 加特姆士、超级流星）、不会被战斗破坏（`BattleProof`，翻弄敌人的精灵剑士、旋翼机人；`Shield`，亚马逊女王）、这张卡进行的战斗中不受战斗伤害（重型战士）、召唤规则的特殊召唤（`Proc`，电子龙、诡术师、熔岩焚烧者）、可以作为 2 只的数量解放（帝王海马）、可以不用解放作召唤（电子鲨）这几种能力的效果怪兽：179 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
-* 手坑（效果是从手卡丢弃发动的一个诱发即时效果）：3 张；
+* 手坑（效果是从手卡丢弃发动的一个诱发即时效果）：4 张；
 * 效果是一个从手卡发动的起动效果（把这张卡从手卡丢弃或者送去墓地，在自己的主要阶段发动；`Trigger.main`）的效果怪兽：9 张（守墓的司令官、电虫……）；
-* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：209 张（反转效果、召唤成功时、反转召唤成功时、被战斗破坏时、从场上送去墓地时、战斗破坏对方怪兽时、被丢弃去墓地时、伤害步骤开始时）；
+* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：210 张（反转效果、召唤成功时、反转召唤成功时、被战斗破坏时、从场上送去墓地时、战斗破坏对方怪兽时、被丢弃去墓地时、伤害步骤开始时）；
 * 效果是一个起动效果（`IgnAbility`）的效果怪兽：43 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……；「1 回合 1 次：可以把这张卡变成里侧守备表示」的还可以再有一个反转召唤成功时的诱发效果，两边都算）；
 * 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：8 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
 * 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：95 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
-* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：232 张（通常、速攻、永续、装备、场地、仪式魔法）；
-* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：133 张（通常、反击、永续陷阱）；
+* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：234 张（通常、速攻、永续、装备、场地、仪式魔法）；
+* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：135 张（通常、反击、永续陷阱）；
 * 上面的卡里，最后还有一个把墓地的这张卡除外发动的效果（`GraveFx`）的：7 张（银河旋风、马头鬼……）；
 * 上面的魔法陷阱卡里，最后还有一个这张卡离场时诱发的效果（`LeaveFx`）的：5 张（黑项链、风魔手里剑……）。
 
@@ -4094,6 +4094,14 @@ If this card is destroyed by battle and sent to the GY: Target 1 monster on the 
 def newdoria : Card :=
   { name := "阴间领路人", kind := .monster { level := 4, atk := 1200, dfn := 800, race := .fiend, attr := .dark, trigger := some { when := .battleDestroyed, effect := .destroyMonster { faceDown := true } } } }
 
+/-- 夜尽巫师（Night's End Sorcerer）· 暗属性 · 魔法师族 · 2 星 · 攻 1300 / 守 400 · 调整 · 效果怪兽 · 密码 36107810 · 诱发效果（特殊召唤成功时）
+
+①：这张卡特殊召唤成功时，以对方墓地最多2张卡为对象才能发动。那些卡除外。
+
+When this card is Special Summoned: You can target up to 2 cards in your opponent's GY; banish them. -/
+def nightsEndSorcerer : Card :=
+  { name := "夜尽巫师", kind := .monster { level := 2, atk := 1300, dfn := 400, race := .spellcaster, attr := .dark, tuner := true, trigger := some { when := (.spSummoned false false), effect := .banishGraves { sort := .any } 2, optional := true, canMiss := true } } }
+
 /-- 迅捷河狸（Nimble Beaver）· 水属性 · 兽族 · 2 星 · 攻 400 / 守 100 · 效果怪兽 · 密码 68353324 · 诱发效果（通常召唤成功时）
 
 ①：这张卡召唤成功时才能发动。从自己的卡组·墓地选1只3星以下的「迅捷」怪兽特殊召唤。
@@ -4728,6 +4736,14 @@ def swarmOfLocusts : Card :=
 Once per turn: You can change this card to face-down Defense Position. If this card is Flip Summoned: Target 1 monster your opponent controls; destroy that target. -/
 def swarmOfScarabs : Card :=
   { name := "圣甲虫群", kind := .monster { level := 3, atk := 500, dfn := 1000, race := .insect, attr := .dark, trigger := some { when := .flipSummoned, effect := .destroyMonster { side := some .opp, faceDown := true } }, ignition := some { effect := .trig .turnSet, once := true } }, series := ["Swarm of"] }
+
+/-- 正义盟军 周期解读虫（Ally of Justice Cycle Reader）· 暗属性 · 机械族 · 3 星 · 攻 1000 / 守 1000 · 调整 · 效果怪兽 · 密码 8233522 · 手坑
+
+把这张卡从手卡丢弃去墓地发动。选择对方墓地存在的最多2只光属性怪兽从游戏中除外。这个效果在对方回合也能发动。
+
+(Quick Effect): You can discard this card to the GY, then target up to 2 LIGHT monsters in your opponent's GY; banish those targets. -/
+def allyOfJusticeCycleReader : Card :=
+  { name := "正义盟军 周期解读虫", kind := .monster { level := 3, atk := 1000, dfn := 1000, race := .machine, attr := .dark, tuner := true, handTrap := some (.free, (.banishGraves { attrs := [.light] } 2)) }, series := ["Ally of Justice"] }
 
 /-- 爆裂兽（Assault Beast）· 地属性 · 兽战士族 · 4 星 · 攻 1900 / 守 1200 · 效果怪兽 · 密码 3431737 · 从手卡发动的起动效果
 
@@ -8048,6 +8064,14 @@ Draw 3 cards, then discard 2 cards. -/
 def gracefulCharity : Card :=
   { name := "天使的施舍", kind := .spell .normal (.drawDiscard 3 2) }
 
+/-- 掘墓的食尸鬼（Gravedigger Ghoul）· 通常魔法 · 密码 82542267
+
+选择对方的墓地1张到2张的怪兽卡。选择的卡从游戏中除外。
+
+Target up to 2 monsters in your opponent's Graveyard; banish them. -/
+def gravediggerGhoul : Card :=
+  { name := "掘墓的食尸鬼", kind := .spell .normal (.banishGraves {} 2) }
+
 /-- 突风之扇（Gust Fan）· 装备魔法 · 密码 55321970
 
 风属性的怪兽才能装备。装备的怪兽攻击力上升400，守备力下降200。
@@ -8774,6 +8798,14 @@ All Warrior and Beast-Warrior monsters on the field gain 200 ATK/DEF. -/
 def sogen : Card :=
   { name := "草原", kind := .spell .field .nothing (auras := [.stats { races := [.warrior, .beastWarrior] } 200 0 200 0]), series := ["Type Booster"] }
 
+/-- 魂之解放（Soul Release）· 通常魔法 · 密码 5758500
+
+①：以自己·对方的墓地的卡合计最多5张为对象才能发动。那些卡除外。
+
+Target up to 5 cards in any GY(s); banish them. -/
+def soulRelease : Card :=
+  { name := "魂之解放", kind := .spell .normal (.banishGraves { sort := .any } 5 true) }
+
 /-- 天使的鲜血（Soul of the Pure）· 通常魔法 · 密码 47852924
 
 自己回复800点的基本分。
@@ -9390,6 +9422,14 @@ When an opponent's monster declares an attack: Target that attacking monster; ba
 def dimensionalPrison : Card :=
   { name := "次元幽闭", kind := .trap .normal (.attack false) (.removeAttacker true 0) }
 
+/-- 失落（Disappear）· 通常陷阱 · 密码 24623598
+
+选择对方墓地的1张卡从游戏中除外。
+
+Remove from play 1 card from your opponent's Graveyard. -/
+def disappear : Card :=
+  { name := "失落", kind := .trap .normal .free (.banishGrave { sort := .any }) }
+
 /-- 神罚（Divine Punishment）· 反击陷阱 · 密码 81066751
 
 ①：场上有「天空的圣域」存在，怪兽的效果·魔法·陷阱卡发动时才能发动。那个发动无效并破坏。
@@ -9696,6 +9736,15 @@ def magicJammer : Card :=
 Activate only while you have no cards in your hand. Inflict 200 damage to your opponent for each Spell Card in your Graveyard. -/
 def magicalExplosion : Card :=
   { name := "魔力爆发", kind := .trap .normal .free (.tally 200 { myGrave := some { sort := .spell none } }), ifNoHand := true }
+
+/-- 魔弹-舞动之针（Magical Musket - Dancing Needle）· 通常陷阱 · 密码 66149377
+
+这个卡名的卡在1回合只能发动1张。
+①：自己场上有「魔弹」怪兽存在的场合，以自己·对方的墓地的卡合计最多3张为对象才能发动。那些卡除外。
+
+If you control a "Magical Musket" monster: Target up to 3 cards in the GYs; banish them. You can only activate 1 "Magical Musket - Dancing Needle" per turn. -/
+def magicalMusketDancingNeedle : Card :=
+  { name := "魔弹-舞动之针", kind := .trap .normal .free (.banishGraves { sort := .any } 3 true), series := ["Magical Musket"], once := true, ifControl := [{ filter := { series := some "Magical Musket" } }] }
 
 /-- 魔弹-亡命之徒（Magical Musket - Desperado）· 通常陷阱 · 密码 20745268
 
@@ -11102,6 +11151,7 @@ def monsters : List Card := [
   needleBurrower,
   needleWorm,
   newdoria,
+  nightsEndSorcerer,
   nimbleBeaver,
   nimbleMomonga,
   ninjaGrandmasterSasuke,
@@ -11180,6 +11230,7 @@ def monsters : List Card := [
   stealthBird,
   swarmOfLocusts,
   swarmOfScarabs,
+  allyOfJusticeCycleReader,
   assaultBeast,
   dDCrow,
   destroyersaurus,
@@ -11586,6 +11637,7 @@ def spells : List Card := [
   goblinsSecretRemedy,
   goldenBambooSword,
   gracefulCharity,
+  gravediggerGhoul,
   gustFan,
   hamburgerRecipe,
   hammerShot,
@@ -11673,6 +11725,7 @@ def spells : List Card := [
   skyscraper,
   smashingGround,
   sogen,
+  soulRelease,
   soulOfThePure,
   sparks,
   speedRecovery,
@@ -11752,6 +11805,7 @@ def traps : List Card := [
   destinySignal,
   diamondDust,
   dimensionalPrison,
+  disappear,
   divinePunishment,
   divineWrath,
   dragoncarnation,
@@ -11790,6 +11844,7 @@ def traps : List Card := [
   magicCylinder,
   magicJammer,
   magicalExplosion,
+  magicalMusketDancingNeedle,
   magicalMusketDesperado,
   magicalMusketLastStand,
   majespecterTempest,

@@ -161,6 +161,13 @@ import YuGiOh.TurnBound
   （`State.normalSummon_staysOn`、`State.payCost_staysOn`、`State.releaseToGrave_staysOn`）。六芒星之咒缚
   （「选择的怪兽破坏时，这张卡破坏」，`Card.staysOnLeave`）也是这样；暗之咒缚（「那只怪兽离场时」）照样送去墓地，
   正统的血统、天使升降术（`Bond.strict`）也是（`State.bounceMonster_strict`）。
+* **以墓地的复数的卡为对象除外**（魂之解放「双方的墓地合计最多 5 张」、掘墓的食尸鬼「对方墓地最多 2 只怪兽」、夜尽巫师、
+  正义盟军 周期解读虫、魔弹-舞动之针：`Effect.banishGraves`）：至少 1 张、最多写着的张数，都要满足条件，同一张卡不能选两次
+  （`State.refFor_banishGraves_spec`）；「对方墓地」的话自己墓地的卡不能选（`State.refFor_banishGraves_own`），没有能选的卡
+  的话不能发动（`State.refFor_banishGraves_none`）。结算时还在墓地里的对象一起除外，已经不在了的不管
+  （`State.resolve_banishGraves`、`State.resolve_banishGraves_count`、`State.resolve_banishGraves_gone`；发动之后没有卡离开
+  墓地的话就是全部对象：`State.stillIn_fresh`）。对着死者苏生连锁它除外那只怪兽的话，特殊召唤什么都不做
+  （`State.reborn_after_banishGraves`）。
 * **以除外的怪兽为对象特殊召唤**（奇迹之光临、化石岩之解放、暗次元之解放、异次元复活：`Effect.reborn` 的 `pile` 是
   `Pile.banished`）：
   只能以除外状态里满足条件的怪兽为对象（`State.refFor_reborn_ban_filter`、`State.refFor_reborn_ban_own`），
@@ -949,6 +956,11 @@ theorem State.Frame.noteGrave {s t : State} {side : Side} {gs : List Nat} (h : s
     s.Frame (t.noteGrave side gs) :=
   h.trans ⟨⟨rfl, Or.inl rfl, rfl, id, id, id⟩, rfl, rfl, rfl, rfl, rfl⟩
 
+/-- 墓地的卡一起除外（`State.exile`）：框架不变 -/
+theorem State.Frame.exile {s t : State} {side : Side} {xs : List (Nat × Card)} (h : s.Frame t) :
+    s.Frame (t.exile side xs) :=
+  State.Frame.noteGrave (State.Frame.modifyPlayer (fun _ => ⟨rfl, id, List.Sublist.refl _⟩) h)
+
 /-- 记下离开除外状态的卡（`State.noteBan`）：框架不变 -/
 theorem State.Frame.noteBan {s t : State} {side : Side} {gs : List Nat} (h : s.Frame t) :
     s.Frame (t.noteBan side gs) :=
@@ -1246,6 +1258,10 @@ theorem State.resolve_frame (s : State) (who : Side) (e : Effect) (r : Option Re
           · frame_tac
         · frame_tac
       · frame_tac
+  | banishGraves f n b =>
+    rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve]
+    case some.graves => exact State.Frame.exile (State.Frame.exile (State.Frame.refl s))
+    all_goals frame_tac
   | banishGrave f =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       try frame_tac
@@ -9485,7 +9501,7 @@ theorem State.cond_skip {s : State} {p : Pend} {ps : List Pend} (hr : s.resolvin
 /-- 没有发动条件的诱发效果（`TrigCond.free`）照旧：发动合不合法和以前一样 -/
 theorem State.trigRef_free {s : State} {p : Pend} (hc : p.cond = .free) (t : Option Target) :
     s.trigRef p t =
-      if !(s.player p.who).locked.contains p.name && !s.usedUp p && s.targetInRange t then
+      if !(s.player p.who).locked.contains p.name && !s.usedUp p && s.rangeFor t then
         s.refFor p.who p.effect.toEffect t
       else none := by
   simp [State.trigRef, hc, State.trigCond]
@@ -12160,6 +12176,182 @@ theorem MonsterFilter.stillOk_plain {f : MonsterFilter} (m : Monster) (hd : f.de
     f.stillOk m = true := by
   simp [MonsterFilter.stillOk, hd, ht]
 
+/-! ## 以墓地的复数的卡为对象除外（魂之解放、掘墓的食尸鬼、夜尽巫师、正义盟军 周期解读虫、魔弹-舞动之针） -/
+
+/-- `Player.gravesOk` 的每个编号都是墓地里满足条件的卡 -/
+theorem Player.gravesOk_spec {p : Player} {f : CardFilter} {is : List Nat} (h : p.gravesOk f is = true) :
+    strictlyIncreasing is = true ∧ ∀ i ∈ is, ∃ c, p.grave[i]? = some c ∧ f.matches c = true := by
+  simp only [Player.gravesOk, Bool.and_eq_true] at h
+  refine ⟨h.1, fun i hi => ?_⟩
+  have := List.all_eq_true.1 h.2 i hi
+  cases hc : p.grave[i]? with
+  | none => simp [hc] at this
+  | some c => exact ⟨c, rfl, by simpa [hc] using this⟩
+
+/-- **对象合法**（`Effect.banishGraves`）：合计 1 张到 `n` 张，编号从小到大（同一张卡不能选两次，只是顺序不同的选法只有
+一种），都是墓地里满足条件的卡；连锁上记住每张卡的位置和卡本身 -/
+theorem State.refFor_banishGraves_spec {s : State} {who : Side} {f : CardFilter} {n : Nat} {both : Bool}
+    {is js : List Nat} {r : Option Ref} (h : s.refFor who (.banishGraves f n both) (some (.graves is js)) = some r) :
+    r = some (.graves (s.me.graveRefs is) (s.opp.graveRefs js)) ∧ 0 < is.length + js.length ∧
+      is.length + js.length ≤ n ∧ strictlyIncreasing is = true ∧ strictlyIncreasing js = true ∧
+      (∀ i ∈ is, ∃ c, s.me.grave[i]? = some c ∧ f.matches c = true) ∧
+      (∀ j ∈ js, ∃ c, s.opp.grave[j]? = some c ∧ f.matches c = true) := by
+  cases who <;> simp only [State.refFor] at h
+  all_goals
+    split at h
+    · rename_i hc
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
+      obtain ⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, -⟩ := hc
+      simp only [Option.some.injEq] at h
+      exact ⟨h.symm, h3, h4, (Player.gravesOk_spec h1).1, (Player.gravesOk_spec h2).1, (Player.gravesOk_spec h1).2,
+        (Player.gravesOk_spec h2).2⟩
+    · contradiction
+
+/-- **「对方墓地的」**（掘墓的食尸鬼、夜尽巫师、周期解读虫）：自己墓地的卡一张也不能选 -/
+theorem State.refFor_banishGraves_own {s : State} {who : Side} {f : CardFilter} {n : Nat} {is js : List Nat}
+    {r : Option Ref} (h : s.refFor who (.banishGraves f n false) (some (.graves is js)) = some r) :
+    (match who with | .mine => is | .opp => js) = [] := by
+  cases who <;> simp only [State.refFor] at h
+  all_goals
+    split at h
+    · rename_i hc
+      simp only [Bool.and_eq_true, Bool.false_or, List.isEmpty_iff] at hc
+      exact hc.2
+    · contradiction
+
+/-- **没有对象就不能发动**：对方墓地（「双方的墓地」的话两边的墓地）里没有满足条件的卡的话，选什么都不行 -/
+theorem State.refFor_banishGraves_none (s : State) (who : Side) (f : CardFilter) (n : Nat) (both : Bool)
+    (h : ∀ side, side = who.other ∨ both = true → ∀ c ∈ (s.player side).grave, f.matches c = false)
+    (t : Option Target) : s.refFor who (.banishGraves f n both) t = none := by
+  cases t with
+  | none => simp [State.refFor]
+  | some t =>
+    cases t with
+    | graves is js =>
+      cases hr : s.refFor who (.banishGraves f n both) (some (.graves is js)) with
+      | none => rfl
+      | some r =>
+        obtain ⟨-, hpos, -, -, -, h1, h2⟩ := State.refFor_banishGraves_spec hr
+        have none_of : ∀ (side : Side) (l : List Nat), side = who.other ∨ both = true →
+            (∀ i ∈ l, ∃ c, (s.player side).grave[i]? = some c ∧ f.matches c = true) → l = [] := by
+          intro side l hs hl
+          cases l with
+          | nil => rfl
+          | cons i l =>
+            obtain ⟨c, hc, hm⟩ := hl i List.mem_cons_self
+            have := h side hs c (List.mem_of_getElem? hc)
+            simp [hm] at this
+        have hboth : is = [] ∧ js = [] := by
+          cases hb : both with
+          | true => exact ⟨none_of .mine is (Or.inr hb) h1, none_of .opp js (Or.inr hb) h2⟩
+          | false =>
+            subst hb
+            have ho := State.refFor_banishGraves_own hr
+            cases who with
+            | mine => exact ⟨ho, none_of .opp js (Or.inl rfl) h2⟩
+            | opp => exact ⟨none_of .mine is (Or.inl rfl) h1, ho⟩
+        simp [hboth.1, hboth.2] at hpos
+    | _ => simp [State.refFor]
+
+/-- 另一方的墓地离开的卡不改变位置（记在最后面的时候） -/
+theorem graveIdx_append_other (side : Side) (gs : List Nat) : ∀ (log : List (Side × List Nat)) (i : Nat),
+    graveIdx side (log ++ [(side.other, gs)]) i = graveIdx side log i
+  | [], i => by cases side <;> simp [graveIdx, Side.other]
+  | (s, hs) :: log, i => by
+    simp only [List.cons_append, graveIdx]
+    split
+    · congr 1
+      funext j
+      exact graveIdx_append_other side gs log j
+    · exact graveIdx_append_other side gs log i
+
+/-- 一起除外（`State.exile`）的那一方：还在墓地里的对象离开墓地、除外，别的不变 -/
+theorem State.exile_player (s : State) (side : Side) (xs : List (Nat × Card)) :
+    (s.exile side xs).player side =
+      { s.player side with
+        grave := dropIdxs (s.stillIn side xs) (s.player side).grave,
+        banished := (s.player side).banished ++ pickIdxs (s.stillIn side xs) (s.player side).grave } := by
+  cases side <;> rfl
+
+/-- 一方墓地的卡除外（`State.exile`）之后，以另一方墓地的卡为对象的位置不变 -/
+theorem State.stillIn_exile_mine (s : State) (xs ys : List (Nat × Card)) :
+    (s.exile .mine xs).stillIn .opp ys = s.stillIn .opp ys := by
+  have hg : ∀ i, graveIdx .opp (s.exile .mine xs).graveOut i = graveIdx .opp s.graveOut i := fun i =>
+    graveIdx_append_other .opp _ s.graveOut i
+  simp only [State.stillIn, hg]
+  rfl
+
+/-- **结算**（`Effect.banishGraves`）：每一方的墓地里还在的对象（`State.stillIn`）一起离开墓地、除外（放在最后，
+按原来的顺序），别的卡不变 -/
+theorem State.resolve_banishGraves (s : State) (who : Side) (f : CardFilter) (n : Nat) (both : Bool)
+    (xs ys : List (Nat × Card)) :
+    let t := s.resolve who (.banishGraves f n both) (some (.graves xs ys))
+    t.me = { s.me with grave := dropIdxs (s.stillIn .mine xs) s.me.grave,
+                       banished := s.me.banished ++ pickIdxs (s.stillIn .mine xs) s.me.grave } ∧
+      t.opp = { s.opp with grave := dropIdxs (s.stillIn .opp ys) s.opp.grave,
+                           banished := s.opp.banished ++ pickIdxs (s.stillIn .opp ys) s.opp.grave } := by
+  refine ⟨rfl, ?_⟩
+  have h := State.exile_player (s.exile .mine xs) .opp ys
+  rw [State.stillIn_exile_mine] at h
+  exact h
+
+/-- **一张也不会多、不会少**：结算之后每一方的墓地和除外的卡合计张数不变 -/
+theorem State.resolve_banishGraves_count (s : State) (who side : Side) (f : CardFilter) (n : Nat) (both : Bool)
+    (xs ys : List (Nat × Card)) :
+    let t := s.resolve who (.banishGraves f n both) (some (.graves xs ys))
+    (t.player side).grave.length + (t.player side).banished.length =
+      (s.player side).grave.length + (s.player side).banished.length := by
+  obtain ⟨h1, h2⟩ := State.resolve_banishGraves s who f n both xs ys
+  intro t
+  cases side with
+  | mine =>
+    have := length_pickIdxs_add_dropIdxs (s.stillIn .mine xs) s.me.grave 0
+    simp only [State.player, t, h1, List.length_append]
+    omega
+  | opp =>
+    have := length_pickIdxs_add_dropIdxs (s.stillIn .opp ys) s.opp.grave 0
+    simp only [State.player, t, h2, List.length_append]
+    omega
+
+/-- **对象都不在了**：结算时对象都已经离开了墓地的话，双方什么都不变 -/
+theorem State.resolve_banishGraves_gone (s : State) (who : Side) (f : CardFilter) (n : Nat) (both : Bool)
+    (xs ys : List (Nat × Card)) (hx : s.stillIn .mine xs = []) (hy : s.stillIn .opp ys = []) :
+    let t := s.resolve who (.banishGraves f n both) (some (.graves xs ys))
+    t.me = s.me ∧ t.opp = s.opp := by
+  obtain ⟨h1, h2⟩ := State.resolve_banishGraves s who f n both xs ys
+  simp only [h1, h2, hx, hy, pickIdxs_nil, dropIdxs_nil, List.append_nil, and_self]
+
+/-- **连锁上还没有卡离开墓地**（`graveOut = []`）的话，发动时选的卡都还在，都除外 -/
+theorem State.stillIn_fresh {s : State} {side : Side} (h0 : s.graveOut = []) :
+    ∀ {is : List Nat}, (∀ i ∈ is, ∃ c, (s.player side).grave[i]? = some c) →
+      s.stillIn side ((s.player side).graveRefs is) = is
+  | [], _ => rfl
+  | i :: is, h => by
+    obtain ⟨c, hc⟩ := h i List.mem_cons_self
+    have ih := State.stillIn_fresh h0 (is := is) fun j hj => h j (List.mem_cons_of_mem _ hj)
+    simp only [State.stillIn, Player.graveRefs, h0, graveIdx_nil] at ih ⊢
+    rw [List.filterMap_cons_some (b := (i, c)) (by simp [hc]), List.filterMap_cons_some (b := i) (by simp [hc]), ih]
+
+/-- **对着死者苏生连锁周期解读虫、魔弹-舞动之针**：以墓地的怪兽为对象的特殊召唤（死者苏生、活死人的呼声）的对象
+在先结算的 `Effect.banishGraves` 的对象里的话，它已经除外了，特殊召唤什么都不做（连锁开始时还没有卡离开墓地） -/
+theorem State.reborn_after_banishGraves (s : State) (who who' side : Side) (g : CardFilter) (n : Nat) (both : Bool)
+    (own : Bool) (f : CardFilter) (dfn neg : Bool) (i : Nat) (c : Card) (z : Zone) (xs ys : List (Nat × Card))
+    (h0 : s.graveOut = []) (hc : (s.player side).grave[i]? = some c)
+    (hm : (i, c) ∈ (match side with | .mine => xs | .opp => ys)) :
+    let t := s.resolve who (.banishGraves g n both) (some (.graves xs ys))
+    t.resolve who' (.reborn own f dfn neg) (some (.grave side i c z)) = t := by
+  intro t
+  have hin : ∀ {zs : List (Nat × Card)}, (i, c) ∈ zs → i ∈ s.stillIn side zs := fun hm =>
+    List.mem_filterMap.2 ⟨(i, c), hm, by simp [h0, graveIdx_nil, hc]⟩
+  have hout : t.graveOut = [(.mine, s.stillIn .mine xs), (.opp, s.stillIn .opp ys)] := by
+    have : t.graveOut = (s.graveOut ++ [(.mine, s.stillIn .mine xs)]) ++
+        [(.opp, (s.exile .mine xs).stillIn .opp ys)] := rfl
+    rw [this, h0, State.stillIn_exile_mine]
+    rfl
+  have hgone : graveIdx side t.graveOut i = none := by
+    rw [hout]
+    cases side <;> simp [graveIdx, shiftIdx, hin hm]
+  simp [State.resolve, hgone]
 
 /-! ## 攻击 2 次 -/
 

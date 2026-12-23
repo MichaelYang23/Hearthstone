@@ -73,8 +73,8 @@ def IgnCost.choices (c : IgnCost) (i n nm nh : Nat) : List (List Nat) :=
 
 /-- 取对象的效果 -/
 def TrigEffect.targeted : TrigEffect → Bool
-  | .destroyMonster _ | .destroySpellTrap | .destroyCard _ _ | .banishGrave _ | .control _ | .repos ..
-  | .recover _ | .reborn _ _ _ => true
+  | .destroyMonster _ | .destroySpellTrap | .destroyCard _ _ | .banishGrave _ | .banishGraves .. | .control _
+  | .repos .. | .recover _ | .reborn _ _ _ => true
   | _ => false
 
 def IgnEffect.targeted : IgnEffect → Bool
@@ -83,7 +83,8 @@ def IgnEffect.targeted : IgnEffect → Bool
 
 def Effect.targeted : Effect → Bool
   | .pump _ | .toFaceDown | .toAttack | .reborn .. | .removeSpellTrap _ | .attach _ | .destroyMonster _
-  | .destroyCard .. | .destroyCards .. | .recover .. | .banishGrave _ | .bounce _ | .control _ _ | .repos .. => true
+  | .destroyCard .. | .destroyCards .. | .recover .. | .banishGrave _ | .banishGraves .. | .bounce _ | .control _ _
+  | .repos .. => true
   | _ => false
 
 /-- 回合玩家所有「形式良好」的起动效果的发动：有起动效果的每只怪兽，代价的每种解放（或者取除的超量素材、丢弃的手卡），
@@ -95,7 +96,9 @@ def State.ignitions (s : State) : List Action :=
       match m.spec.ignition with
       | some g =>
         (g.cost.choices i s.me.monsters.length m.xyzMats.length s.me.hand.length).flatMap fun ts =>
-          (if g.effect.targeted then (s.payIgn i g ts).targetChoices else [none]).map (Action.ignite i ts)
+          (if g.effect.targeted then
+              (s.payIgn i g ts).targetChoices ++ (s.payIgn i g ts).multiChoices (g.effect.eval 0).toEffect
+            else [none]).map (Action.ignite i ts)
       | none => []
     | none => []
 
@@ -163,8 +166,9 @@ def State.quicks (s : State) : List Action :=
       match m.spec.quick with
       | some q =>
         (combos q.detach (List.range m.xyzMats.length)).flatMap fun ds =>
-          (if q.effect.targeted then (s.payQuick s.priority i q ds).targetChoices else [none]).map
-            fun t => Action.quick i t ds
+          (if q.effect.targeted then
+              (s.payQuick s.priority i q ds).targetChoices ++ (s.payQuick s.priority i q ds).multiChoices q.effect
+            else [none]).map fun t => Action.quick i t ds
       | none => []
     | none => []
 
@@ -245,7 +249,9 @@ def State.candidates (s : State) : List Action :=
   | some _ => (none :: (s.choiceTargets s.actor s.headEffect).map some).map Action.choose
   | none =>
     match s.pending with
-    | p :: ps => .pass :: (List.range (p :: ps).length).flatMap fun k => s.targetChoices.map (Action.trigger k)
+    | p :: ps => .pass :: (List.range (p :: ps).length).flatMap fun k =>
+        (s.targetChoices ++ (((p :: ps)[k]?).map fun q => s.multiChoices q.effect.toEffect).getD []).map
+          (Action.trigger k)
     | [] => .pass :: (s.activations ++ (if s.isOpen && s.priority == .mine then s.turnCandidates else []))
 
 theorem lt_length_of_getElem? {α : Type} {l : List α} {i : Nat} {x : α} (h : l[i]? = some x) :
@@ -495,36 +501,13 @@ theorem State.mem_targetChoices {s : State} {t : Option Target} (h : s.targetInR
     | alt k => simp [State.targetInRange] at h
     | altAt k u => simp [State.targetInRange] at h
     | many ps => simp [State.targetInRange] at h
+    | graves is js => simp [State.targetInRange] at h
     | banished side i z =>
       cases hc : (s.player side).banished[i]? with
       | none => simp [State.targetInRange, hc] at h
       | some c =>
         have hi := lt_length_of_getElem? hc
         cases side <;> simp_all [State.targetChoices, State.targetsOf, State.targetInRange]
-
-theorem State.pendStep_mem {s x : State} {p : Pend} {ps : List Pend} {a : Action}
-    (h : s.pendStep p ps a = some x) :
-    a ∈ Action.pass :: (List.range (p :: ps).length).flatMap fun k => s.targetChoices.map (Action.trigger k) := by
-  cases a with
-  | pass => exact List.mem_cons_self
-  | trigger k t =>
-    simp only [State.pendStep] at h
-    split at h
-    · rename_i q hq
-      split at h
-      · split at h
-        · rename_i r hr
-          unfold State.trigRef at hr
-          split at hr
-          · rename_i hok
-            simp only [Bool.and_eq_true] at hok
-            exact List.mem_cons_of_mem _ (List.mem_flatMap.2 ⟨k, List.mem_range.2 (lt_length_of_getElem? hq),
-              List.mem_map.2 ⟨t, State.mem_targetChoices hok.2, rfl⟩⟩)
-          · contradiction
-        · contradiction
-      · contradiction
-    · contradiction
-  | _ => simp [State.pendStep] at h
 
 theorem State.mem_fusionTargets {s : State} {who : Side} {f : CardFilter} {h : Bool} {i : Nat}
     {hs fs : List Nat} {z : Zone} (d : Bool) (hok : s.fusionOk who f h i hs fs z = true) :
@@ -866,6 +849,61 @@ theorem State.refFor_cards_mem {s : State} {who : Side} {e : Effect} {xs : List 
     · contradiction
   · contradiction
 
+/-- 编号严格递增、都在严格递增的列表 `l` 里的话，是从 `l` 里选出来的一种 -/
+theorem mem_combos_of_sorted : ∀ {l ts : List Nat}, l.Pairwise (· < ·) → strictlyIncreasing ts = true →
+    (∀ x ∈ ts, x ∈ l) → ts ∈ combos ts.length l
+  | _, [], _, _, _ => by simp [combos]
+  | [], x :: _, _, _, h => by simpa using h x List.mem_cons_self
+  | y :: l, x :: xs, hl, hinc, h => by
+    obtain ⟨hinc', hlt⟩ := strictlyIncreasing_cons hinc
+    obtain ⟨hy, hl'⟩ := List.pairwise_cons.1 hl
+    simp only [List.length_cons, combos]
+    by_cases hxy : x = y
+    · subst hxy
+      refine List.mem_append_left _ (List.mem_map.2 ⟨xs, mem_combos_of_sorted hl' hinc' fun z hz => ?_, rfl⟩)
+      have h1 := hlt z hz
+      have h2 := h z (List.mem_cons_of_mem _ hz)
+      simp only [List.mem_cons] at h2
+      rcases h2 with rfl | h2
+      · omega
+      · exact h2
+    · refine List.mem_append_right _ (mem_combos_of_sorted (ts := x :: xs) hl' hinc fun z hz => ?_)
+      have hx : x ∈ l := by simpa [hxy] using h x List.mem_cons_self
+      have h2 := h z hz
+      simp only [List.mem_cons] at hz h2
+      rcases h2 with rfl | h2
+      · have := hy x hx
+        rcases hz with rfl | hz
+        · omega
+        · have := hlt _ hz
+          omega
+      · exact h2
+
+/-- `Player.gravesOk` 的编号是墓地里满足条件的卡的一种选法 -/
+theorem Player.mem_graveHits {p : Player} {f : CardFilter} {is : List Nat} (h : p.gravesOk f is = true) :
+    is ∈ combos is.length (graveHits f p.grave) := by
+  simp only [Player.gravesOk, Bool.and_eq_true] at h
+  refine mem_combos_of_sorted (List.pairwise_lt_range.filter _) h.1 fun i hi => ?_
+  have hi' := List.all_eq_true.1 h.2 i hi
+  cases hc : p.grave[i]? with
+  | none => simp [hc] at hi'
+  | some c => exact List.mem_filter.2 ⟨List.mem_range.2 (lt_length_of_getElem? hc), hi'⟩
+
+/-- 以墓地的复数的卡为对象（`Target.graves`）合法的话，在 `State.multiChoices` 里 -/
+theorem State.refFor_graves_mem {s : State} {who : Side} {e : Effect} {is js : List Nat} {r : Option Ref}
+    (h : s.refFor who e (some (.graves is js)) = some r) : some (Target.graves is js) ∈ s.multiChoices e := by
+  cases e <;> simp only [State.refFor, reduceCtorEq] at h
+  rename_i f n b
+  cases who <;> simp only at h
+  all_goals
+    split at h
+    · rename_i hc
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
+      obtain ⟨⟨⟨⟨h1, h2⟩, -⟩, hle⟩, -⟩ := hc
+      simp only [State.multiChoices, List.mem_flatMap, List.mem_range, List.mem_map]
+      exact ⟨is.length, by omega, is, Player.mem_graveHits h1, js.length, by omega, js, Player.mem_graveHits h2, rfl⟩
+    · contradiction
+
 /-- 合法的对象（以复数的卡为对象的话在 `State.refFor` 里看范围）在 `State.targetChoices` 或者 `State.multiChoices` 里 -/
 theorem State.target_mem_choices {ts : State} {who : Side} {e : Effect} {t : Option Target} {r : Option Ref}
     (hr : ts.rangeFor t = true) (hrf : ts.refFor who e t = some r) : t ∈ ts.targetChoices ++ ts.multiChoices e := by
@@ -873,8 +911,35 @@ theorem State.target_mem_choices {ts : State} {who : Side} {e : Effect} {t : Opt
   | some y =>
     cases y with
     | cards xs => exact List.mem_append_right _ (State.refFor_cards_mem hrf)
+    | graves is js => exact List.mem_append_right _ (State.refFor_graves_mem hrf)
     | _ => exact List.mem_append_left _ (State.mem_targetChoices (by simpa [State.rangeFor] using hr))
   | none => exact List.mem_append_left _ (State.mem_targetChoices (by simpa [State.rangeFor] using hr))
+
+theorem State.pendStep_mem {s x : State} {p : Pend} {ps : List Pend} {a : Action}
+    (h : s.pendStep p ps a = some x) :
+    a ∈ Action.pass :: (List.range (p :: ps).length).flatMap fun k =>
+      (s.targetChoices ++ (((p :: ps)[k]?).map fun q => s.multiChoices q.effect.toEffect).getD []).map
+        (Action.trigger k) := by
+  cases a with
+  | pass => exact List.mem_cons_self
+  | trigger k t =>
+    simp only [State.pendStep] at h
+    split at h
+    · rename_i q hq
+      split at h
+      · split at h
+        · rename_i r hr
+          unfold State.trigRef at hr
+          split at hr
+          · rename_i hok
+            simp only [Bool.and_eq_true] at hok
+            exact List.mem_cons_of_mem _ (List.mem_flatMap.2 ⟨k, List.mem_range.2 (lt_length_of_getElem? hq),
+              List.mem_map.2 ⟨t, by rw [hq]; exact State.target_mem_choices hok.2 hr, rfl⟩⟩)
+          · contradiction
+        · contradiction
+      · contradiction
+    · contradiction
+  | _ => simp [State.pendStep] at h
 
 theorem Card.altEffect_lt {c : Card} {k : Nat} {e : Effect} (h : c.altEffect k = some e) : k < c.alt.length := by
   unfold Card.altEffect at h
@@ -900,7 +965,8 @@ theorem Card.pick_cases {c : Card} {t t' : Option Target} {e : Effect} (h : c.pi
     exact Or.inl ⟨he', rfl⟩
   | some (.monster ..), h | some (.grave ..), h | some (.spellTrap ..), h | some (.deck ..), h
   | some (.hand ..), h | some (.gy ..), h | some (.fusion ..), h | some (.ritual ..), h | some (.refill ..), h
-  | some (.discard ..), h | some (.take ..), h | some (.cards ..), h | some (.many ..), h | some (.banished ..), h =>
+  | some (.discard ..), h | some (.take ..), h | some (.cards ..), h | some (.many ..), h | some (.banished ..), h
+  | some (.graves ..), h =>
     simp only [Card.pick, Option.map_eq_some_iff, Prod.mk.injEq] at h
     obtain ⟨e', he', rfl, rfl⟩ := h
     exact Or.inl ⟨he', rfl⟩
@@ -1046,6 +1112,12 @@ theorem IgnEffect.eval_targeted {e : IgnEffect} (he : e.targeted = false) (a : N
     (e.eval a).targeted = false := by
   cases e <;> simp_all [IgnEffect.targeted, IgnEffect.eval, TrigEffect.targeted]
 
+/-- 取对象的起动效果（不看解放的怪兽的攻击力）是哪个效果和解放的怪兽无关 -/
+theorem IgnEffect.eval_eq {e : IgnEffect} (he : e.targeted = true) (a b : Nat) : e.eval a = e.eval b := by
+  cases e with
+  | trig _ => rfl
+  | halfTributeAtk => simp [IgnEffect.targeted] at he
+
 theorem Monster.mem_detachChoices {m : Monster} {n : Nat} {ds : List Nat} (h : m.detachOk n ds = true) :
     ds ∈ combos n (List.range m.xyzMats.length) := by
   simp only [Monster.detachOk, Bool.and_eq_true, beq_iff_eq] at h
@@ -1104,7 +1176,8 @@ theorem State.ignite_mem {s x : State} {i : Nat} {ts : List Nat} {t : Option Tar
             cases hte : g.effect.targeted with
             | true =>
               simp only [↓reduceIte]
-              exact List.mem_map.2 ⟨t, State.mem_targetChoices hrange, rfl⟩
+              rw [IgnEffect.eval_eq hte 0 _]
+              exact List.mem_map.2 ⟨t, State.target_mem_choices hrange hr, rfl⟩
             | false =>
               simp only [Bool.false_eq_true, ↓reduceIte]
               rw [TrigEffect.refFor_untargeted (IgnEffect.eval_targeted hte _) hr]
@@ -1148,7 +1221,7 @@ theorem State.quickEffect_mem {s x : State} {i : Nat} {t : Option Target} {ds : 
             cases hte : q.effect.targeted with
             | true =>
               simp only [↓reduceIte]
-              exact List.mem_map.2 ⟨t, State.mem_targetChoices hrange, rfl⟩
+              exact List.mem_map.2 ⟨t, State.target_mem_choices hrange hr, rfl⟩
             | false =>
               simp only [Bool.false_eq_true, ↓reduceIte]
               rw [Effect.refFor_untargeted hte hr]

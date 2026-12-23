@@ -492,6 +492,11 @@ theorem State.ZonesOk.noteGrave {s : State} {side : Side} {gs : List Nat} (h : s
     (s.noteGrave side gs).ZonesOk :=
   State.ZonesOk.players h rfl rfl
 
+/-- 墓地的卡一起除外（`State.exile`）不改变场上的卡 -/
+theorem State.ZonesOk.exile {s : State} {side : Side} {xs : List (Nat × Card)} (h : s.ZonesOk) :
+    (s.exile side xs).ZonesOk :=
+  State.ZonesOk.noteGrave (State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h)
+
 /-- 记下离开除外状态的卡（`State.noteBan`）不改变场上的卡 -/
 theorem State.ZonesOk.noteBan {s : State} {side : Side} {gs : List Nat} (h : s.ZonesOk) :
     (s.noteBan side gs).ZonesOk :=
@@ -728,6 +733,10 @@ theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option 
           · zones_tac
         · zones_tac
       · zones_tac
+  | banishGraves f n b =>
+    rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve]
+    case some.graves => exact State.ZonesOk.exile (State.ZonesOk.exile h)
+    all_goals zones_tac
   | banishGrave f =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       try zones_tac

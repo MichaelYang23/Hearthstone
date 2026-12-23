@@ -1934,6 +1934,11 @@ theorem State.core_nextId {s : State} {n k : Nat} (h : s.core ≤ k) :
 theorem State.core_noteGrave {s : State} {side : Side} {gs : List Nat} {k : Nat} (h : s.core ≤ k) :
     (s.noteGrave side gs).core ≤ k := h
 
+/-- 墓地的卡一起除外（`State.exile`）：墓地、除外的卡不算预算 -/
+theorem State.core_exile {s : State} {side : Side} {xs : List (Nat × Card)} {k : Nat} (h : s.core ≤ k) :
+    (s.exile side xs).core ≤ k :=
+  State.core_noteGrave (State.core_modifyPlayer (fun _ => rfl) h)
+
 theorem State.core_addMonster {how : SpHow} {s : State} {side : Side} {m : Monster} {k : Nat}
     (hm : m.summoned = true) (hx : m.xyzMats = []) (h : s.core ≤ k) :
     (s.modifyPlayer side fun p => { p with monsters := p.monsters ++ [m], specials := p.specials ++ [⟨m.toCard, how⟩] }).core ≤ k + 22 := by
@@ -2586,6 +2591,10 @@ theorem State.resolveSafe_core (s : State) (who : Side) (e : Effect) (r : Option
         · core_le
       · core_le
     · core_le
+  | banishGraves f n b =>
+    rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve]
+    case some.graves => exact State.core_exile (State.core_exile (Nat.le_refl _))
+    all_goals core_le
   | destroyMonsters a b f burn g =>
     cases a <;> cases b <;> simp only [State.resolve, ↓reduceIte, Bool.false_eq_true] <;> split <;> core_le
   | destroySpellTraps a b =>

@@ -12483,4 +12483,187 @@ theorem puzzle309_rules :
       [.activateSet 0 (some (.monster .opp 0))]).isSome = false := by
   decide +kernel
 
+/-! ## 残局 310：魂之解放与掘墓的食尸鬼
+
+自己场上有黄金人工生命体（攻 1500，除外的自己的卡每有 1 张上升 300），手卡是魂之解放（通常魔法：以双方的墓地的卡
+合计最多 5 张为对象，除外）和掘墓的食尸鬼（通常魔法：以对方墓地最多 2 只怪兽为对象，除外），墓地里有月之书。对手
+场上有影之食尸鬼（攻 1600，自己墓地的怪兽每有 1 只上升 100），墓地里有黑魔术师和青眼白龙，基本分 500。
+
+先用掘墓的食尸鬼除外对手的两只怪兽（影之食尸鬼 1600），它自己去了墓地，再用魂之解放把它和月之书一起除外（黄金人工
+生命体 2100）：500。先用魂之解放把三张都除外的话，掘墓的食尸鬼没有对象了，黄金人工生命体只有 1800：200。 -/
+
+def puzzle310 (lp : Nat) : State :=
+  State.setup { monsters := [goldenHomunculus.toMonster], hand := [soulRelease, gravediggerGhoul],
+                grave := [bookOfMoon] }
+    { lp, monsters := [shadowGhoul.toMonster], grave := [darkMagician, blueEyesWhiteDragon] }
+
+/-- 掘墓的食尸鬼以对方墓地的两只怪兽为对象，魂之解放以自己墓地的月之书和掘墓的食尸鬼为对象 -/
+theorem puzzle310_line :
+    (puzzle310 500).isLethal [.activate 1 (some (.graves [] [0, 1])), .pass, .pass,
+      .activate 0 (some (.graves [0, 1] [])), .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 (some 0), .pass, .pass, .pass, .pass] = true := by
+  decide +kernel
+
+theorem puzzle310_wins : (puzzle310 500).Wins := by decide +kernel
+
+theorem puzzle310_lp501 : ¬ (puzzle310 501).Wins := by decide +kernel
+
+/-- 魂之解放可以同时选双方墓地的卡（魔法、陷阱也可以），最多 5 张，至少 1 张；对象按编号从小到大写（反过来
+是同样的选法，只留一种）；掘墓的食尸鬼不能选自己墓地的怪兽、对方墓地的魔法，最多 2 只，对方墓地没有怪兽的话不能
+发动；对手连锁活死人的呼声把其中一只特殊召唤的话，只除外剩下的 -/
+theorem puzzle310_rules :
+    ((puzzle310 8000).run [.activate 0 (some (.graves [0] [0, 1])), .pass, .pass]).map
+      (fun s => (s.me.banished.map (·.name), s.opp.banished.map (·.name), s.me.grave.map (·.name),
+        s.opp.grave.length)) =
+      some (["月之书"], ["黑魔术师", "青眼白龙"], ["魂之解放"], 0) ∧
+    ((puzzle310 8000).run [.activate 0 (some (.graves [0] [1])), .pass, .pass]).map
+      (fun s => (s.me.banished.map (·.name), s.opp.banished.map (·.name), s.opp.grave.map (·.name))) =
+      some (["月之书"], ["青眼白龙"], ["黑魔术师"]) ∧
+    ((puzzle310 8000).run [.activate 0 (some (.graves [] []))]).isSome = false ∧
+    ((puzzle310 8000).run [.activate 1 (some (.graves [] [1, 0]))]).isSome = false ∧
+    ((puzzle310 8000).run [.activate 1 (some (.graves [0] [0]))]).isSome = false ∧
+    ((State.setup { hand := [soulRelease], grave := [babyDragon, darkMagician, bookOfMoon] }
+        { grave := [zeroGravity, petitAngel, cyberDragon] }).run
+      [.activate 0 (some (.graves [0, 1, 2] [0, 1, 2]))]).isSome = false ∧
+    ((State.setup { hand := [soulRelease], grave := [babyDragon, darkMagician, bookOfMoon] }
+        { grave := [zeroGravity, petitAngel, cyberDragon] }).run
+      [.activate 0 (some (.graves [0, 2] [0, 1, 2])), .pass, .pass]).map
+      (fun s => (s.me.grave.map (·.name), s.me.banished.map (·.name), s.opp.banished.map (·.name))) =
+      some (["黑魔术师", "魂之解放"], ["宝贝龙", "月之书"], ["重力解除", "小天使", "电子龙"]) ∧
+    ((State.setup { hand := [gravediggerGhoul] } { grave := [babyDragon, petitAngel, cyberDragon] }).run
+      [.activate 0 (some (.graves [] [0, 1, 2]))]).isSome = false ∧
+    ((State.setup { hand := [gravediggerGhoul], grave := [babyDragon] } { grave := [bookOfMoon] }).run
+      [.activate 0 (some (.graves [] [0]))]).isSome = false ∧
+    ((State.setup { hand := [gravediggerGhoul], grave := [babyDragon] } { grave := [bookOfMoon] }).run
+      [.activate 0 none]).isSome = false ∧
+    ((State.setup { hand := [gravediggerGhoul] }
+        { grave := [babyDragon, petitAngel, cyberDragon], spellTraps := [callOfTheHaunted.toSet] }).run
+      [.activate 0 (some (.graves [] [0, 2])), .activateSet 0 (some (.grave .opp 0)), .pass, .pass]).map
+      (fun s => (s.opp.monsters.map (·.name), s.opp.banished.map (·.name), s.opp.grave.map (·.name))) =
+      some (["宝贝龙"], ["电子龙"], ["小天使"]) := by
+  decide +kernel
+
+/-! ## 残局 311：夜尽巫师与失落
+
+自己场上有正义盟军 灯眼怪（攻 2400，对方墓地的光属性怪兽每有 1 只上升 200），盖着活死人的呼声，墓地里有夜尽巫师
+（攻 1300。特殊召唤成功时，可以以对方墓地最多 2 张卡为对象，除外）。对手场上有影之食尸鬼（攻 1600，自己墓地的怪兽
+每有 1 只上升 100），墓地里有青眼白龙（光属性）、黑魔术师和宝贝龙，基本分 2200。
+
+活死人的呼声特殊召唤夜尽巫师，除外黑魔术师和宝贝龙，留下青眼白龙：灯眼怪 2600，影之食尸鬼 1700，战斗伤害 900，
+夜尽巫师再直接攻击 1300。除外青眼白龙的话灯眼怪少 200，影之食尸鬼只少 100。 -/
+
+def puzzle311 (lp : Nat) : State :=
+  State.setup { monsters := [allyOfJusticeLightGazer.toMonster], spellTraps := [callOfTheHaunted.toSet],
+                grave := [nightsEndSorcerer] }
+    { lp, monsters := [shadowGhoul.toMonster], grave := [blueEyesWhiteDragon, darkMagician, babyDragon] }
+
+theorem puzzle311_line :
+    (puzzle311 2200).isLethal [.activateSet 0 (some (.grave .mine 0)), .pass, .pass,
+      .trigger 0 (some (.graves [] [1, 2])), .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 (some 0), .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by
+  decide +kernel
+
+theorem puzzle311_wins : (puzzle311 2200).Wins := by decide +kernel
+
+theorem puzzle311_lp2201 : ¬ (puzzle311 2201).Wins := by decide +kernel
+
+/-- 夜尽巫师的效果可以不发动，最多 2 张，不能选自己墓地的卡，对方墓地没有卡的话不能发动，从手卡通常召唤的话不诱发；
+活死人的呼声连锁别的卡发动的话错过时点；失落（通常陷阱：以对方墓地 1 张卡为对象，除外）只能选 1 张，不能选自己
+墓地的卡 -/
+theorem puzzle311_rules :
+    ((puzzle311 8000).run [.activateSet 0 (some (.grave .mine 0)), .pass, .pass, .pass]).map
+      (fun s => (s.pending.length, s.opp.grave.length, s.me.monsters.map (·.name))) =
+      some (0, 3, ["正义盟军 灯眼怪", "夜尽巫师"]) ∧
+    ((puzzle311 8000).run [.activateSet 0 (some (.grave .mine 0)), .pass, .pass,
+      .trigger 0 (some (.graves [] [0, 1, 2]))]).isSome = false ∧
+    ((puzzle311 8000).run [.activateSet 0 (some (.grave .mine 0)), .pass, .pass,
+      .trigger 0 (some (.graves [] [0])), .pass, .pass]).map
+      (fun s => (s.opp.banished.map (·.name), s.opp.grave.map (·.name))) =
+      some (["青眼白龙"], ["黑魔术师", "宝贝龙"]) ∧
+    ((State.setup { spellTraps := [callOfTheHaunted.toSet], grave := [nightsEndSorcerer, babyDragon] } {}).run
+      [.activateSet 0 (some (.grave .mine 0)), .pass, .pass, .pass]).map
+      (fun s => (s.pending.length, s.me.monsters.map (·.name))) = some (0, ["夜尽巫师"]) ∧
+    ((State.setup { spellTraps := [callOfTheHaunted.toSet], grave := [nightsEndSorcerer, babyDragon] }
+        { grave := [darkMagician] }).run
+      [.activateSet 0 (some (.grave .mine 0)), .pass, .pass, .trigger 0 (some (.graves [0] [0]))]).isSome = false ∧
+    ((State.setup { hand := [nightsEndSorcerer] } { grave := [darkMagician] }).run
+      [.summon 0 [], .trigger 0 (some (.graves [] [0]))]).isSome = false ∧
+    ((State.setup { hand := [soulRelease], spellTraps := [callOfTheHaunted.toSet], grave := [nightsEndSorcerer] }
+        { grave := [darkMagician, babyDragon] }).run
+      [.activate 0 (some (.graves [] [0])), .pass, .activateSet 0 (some (.grave .mine 0)), .pass, .pass]).map
+      (fun s => (s.pending.length, s.me.monsters.map (·.name), s.opp.banished.map (·.name))) =
+      some (0, ["夜尽巫师"], ["黑魔术师"]) ∧
+    ((State.setup { spellTraps := [disappear.toSet], grave := [babyDragon] }
+        { grave := [darkMagician, bookOfMoon] }).run
+      [.activateSet 0 (some (.grave .opp 1)), .pass, .pass]).map
+      (fun s => (s.opp.grave.map (·.name), s.opp.banished.map (·.name), s.me.grave.map (·.name))) =
+      some (["黑魔术师"], ["月之书"], ["宝贝龙", "失落"]) ∧
+    ((State.setup { spellTraps := [disappear.toSet], grave := [babyDragon] }
+        { grave := [darkMagician, bookOfMoon] }).run
+      [.activateSet 0 (some (.grave .mine 0))]).isSome = false := by
+  decide +kernel
+
+/-! ## 残局 312：正义盟军 周期解读虫
+
+自己场上有黑魔术师（攻 2500），手卡是正义盟军 周期解读虫（自己·对方回合，把这张卡从手卡丢弃，以对方墓地最多 2 只
+光属性怪兽为对象，除外）。对手场上有影之食尸鬼（攻 1600，自己墓地的怪兽每有 1 只上升 100），盖着活死人的呼声，
+墓地里有青眼白龙和电子龙（都是光属性），基本分 900。
+
+丢弃周期解读虫除外青眼白龙和电子龙，影之食尸鬼变回 1600：900。对手连锁活死人的呼声把青眼白龙特殊召唤的话，还在
+墓地里的电子龙照样除外，影之食尸鬼还是 1600，黑魔术师不管青眼白龙，攻击影之食尸鬼。 -/
+
+def puzzle312 (lp : Nat) : State :=
+  State.setup { monsters := [darkMagician.toMonster], hand := [allyOfJusticeCycleReader] }
+    { lp, monsters := [shadowGhoul.toMonster], spellTraps := [callOfTheHaunted.toSet],
+          grave := [blueEyesWhiteDragon, cyberDragon] }
+
+/-- 对手连锁活死人的呼声特殊召唤青眼白龙，周期解读虫除外电子龙，黑魔术师攻击影之食尸鬼 -/
+theorem puzzle312_line :
+    (puzzle312 900).isLethal [.activate 0 (some (.graves [] [0, 1])), .activateSet 0 (some (.grave .opp 0)),
+      .pass, .pass, .toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass] = true := by
+  decide +kernel
+
+theorem puzzle312_wins : (puzzle312 900).Wins := by decide +kernel
+
+theorem puzzle312_lp901 : ¬ (puzzle312 901).Wins := by decide +kernel
+
+/-- 周期解读虫不能选光属性以外的怪兽、魔法，对方墓地没有光属性怪兽的话不能发动；对手也可以丢弃它：连锁死者苏生
+除外它的对象的话，死者苏生什么都不做；魔弹-舞动之针在自己场上没有「魔弹」怪兽的话不能发动 -/
+theorem puzzle312_rules :
+    ((State.setup { hand := [allyOfJusticeCycleReader] } { grave := [darkMagician, petitAngel, bookOfMoon] }).run
+      [.activate 0 (some (.graves [] [0, 1]))]).isSome = false ∧
+    ((State.setup { hand := [allyOfJusticeCycleReader] } { grave := [darkMagician, petitAngel, bookOfMoon] }).run
+      [.activate 0 (some (.graves [] [1])), .pass, .pass]).map
+      (fun s => (s.opp.banished.map (·.name), s.opp.grave.map (·.name), s.me.grave.map (·.name))) =
+      some (["小天使"], ["黑魔术师", "月之书"], ["正义盟军 周期解读虫"]) ∧
+    ((State.setup { hand := [allyOfJusticeCycleReader], grave := [petitAngel] } { grave := [darkMagician] }).run
+      [.activate 0 (some (.graves [] [0]))]).isSome = false ∧
+    ((State.setup { hand := [monsterReborn], grave := [petitAngel, blueEyesWhiteDragon, babyDragon] }
+        { hand := [allyOfJusticeCycleReader] }).run
+      [.activate 0 (some (.grave .mine 1)), .activate 0 (some (.graves [0, 1] [])), .pass, .pass]).map
+      (fun s => (s.me.monsters.length, s.me.banished.map (·.name), s.me.grave.map (·.name),
+        s.opp.grave.map (·.name))) =
+      some (0, ["小天使", "青眼白龙"], ["宝贝龙", "死者苏生"], ["正义盟军 周期解读虫"]) ∧
+    ((State.setup { hand := [monsterReborn], grave := [petitAngel, blueEyesWhiteDragon, babyDragon] }
+        { hand := [allyOfJusticeCycleReader] }).run
+      [.activate 0 (some (.grave .mine 2)), .activate 0 (some (.graves [0, 1] [])), .pass, .pass]).map
+      (fun s => (s.me.monsters.map (·.name), s.me.banished.map (·.name))) =
+      some (["宝贝龙"], ["小天使", "青眼白龙"]) ∧
+    ((State.setup { spellTraps := [magicalMusketDancingNeedle.toSet], monsters := [babyDragon.toMonster],
+                    grave := [petitAngel] } { grave := [darkMagician] }).run
+      [.activateSet 0 (some (.graves [0] [0]))]).isSome = false := by
+  decide +kernel
+
+/-- 魔弹-舞动之针：自己场上有「魔弹」怪兽的话，双方的墓地合计最多 3 张（模型里还没有「魔弹」怪兽，这里给宝贝龙加上
+这个系列；差分测试按卡名摆卡，所以不放在残局 312 的定理里） -/
+theorem dancingNeedle_banishes :
+    let s := State.setup { spellTraps := [magicalMusketDancingNeedle.toSet],
+                           monsters := [{ babyDragon with series := ["Magical Musket"] }.toMonster],
+                           grave := [petitAngel, bookOfMoon] } { grave := [darkMagician, cyberDragon] }
+    (s.run [.activateSet 0 (some (.graves [0, 1] [1])), .pass, .pass]).map
+      (fun s => (s.me.banished.map (·.name), s.opp.banished.map (·.name), s.opp.grave.map (·.name))) =
+      some (["小天使", "月之书"], ["电子龙"], ["黑魔术师"]) ∧
+    (s.run [.activateSet 0 (some (.graves [0, 1] [0, 1]))]).isSome = false := by
+  decide +kernel
+
 end YuGiOh.Puzzles

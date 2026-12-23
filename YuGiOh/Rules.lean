@@ -1125,6 +1125,17 @@ def graveIdx (side : Side) : List (Side × List Nat) → Nat → Option Nat
 def State.noteGrave (s : State) (side : Side) (gs : List Nat) : State :=
   { s with graveOut := s.graveOut ++ [(side, gs)] }
 
+/-- 连锁上以 `side` 一方墓地的这几张卡（发动时的位置和卡本身）为对象的，现在还在墓地里的是第几张：先结算的环让墓地的卡
+离开了的话位置变了（`graveIdx`），已经离开了的不算 -/
+def State.stillIn (s : State) (side : Side) (xs : List (Nat × Card)) : List Nat :=
+  xs.filterMap fun (i, c) => (graveIdx side s.graveOut i).filter fun j => (s.player side).grave[j]? == some c
+
+/-- `side` 一方墓地的这几张卡（发动时的位置和卡本身），还在墓地里的一起除外（`Effect.banishGraves`） -/
+def State.exile (s : State) (side : Side) (xs : List (Nat × Card)) : State :=
+  let gs := s.stillIn side xs
+  (s.modifyPlayer side fun p =>
+    { p with grave := dropIdxs gs p.grave, banished := p.banished ++ pickIdxs gs p.grave }).noteGrave side gs
+
 /-- 记下 `side` 一方除外状态的第 `gs` 这几张卡同时离开了（`State.banOut`） -/
 def State.noteBan (s : State) (side : Side) (gs : List Nat) : State :=
   { s with banOut := s.banOut ++ [(side, gs)] }
@@ -1621,6 +1632,8 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
         else s
       | none => s
     | none => s
+  -- 双方墓地的几张卡：还在墓地里的一起除外
+  | .banishGraves .., some (.graves xs ys) => (s.exile .mine xs).exile .opp ys
   | .zeroAttacker, some (.monster id) =>
     match s.battle with
     | some b =>
@@ -2609,12 +2622,12 @@ def State.targetInRange (s : State) : Option Target → Bool
     | some m => m.takeZones.contains z
     | none => false
   | some (.deck _ _) | some (.hand _ _) | some (.gy _ _) | some (.fusion ..) | some (.ritual ..) | some (.refill ..)
-  | some (.discard _) | some (.cards _) | some (.alt _) | some (.altAt ..) | some (.many _) => false
+  | some (.discard _) | some (.cards _) | some (.alt _) | some (.altAt ..) | some (.many _) | some (.graves ..) => false
 
-/-- 发动魔法·陷阱卡时对象在范围里吗：以复数的卡为对象（`Target.cards`）的话在 `State.refFor` 里看
-（`State.spotIds`），其他的是 `State.targetInRange` -/
+/-- 发动时对象在范围里吗：以复数的卡为对象（`Target.cards`、`Target.graves`）的话在 `State.refFor` 里看
+（`State.spotIds`、`Player.gravesOk`），其他的是 `State.targetInRange` -/
 def State.rangeFor (s : State) : Option Target → Bool
-  | some (.cards _) => true
+  | some (.cards _) | some (.graves ..) => true
   | t => s.targetInRange t
 
 /-- `who` 发动的效果以位置 `x` 的卡为对象，这张卡满足条件 `f` 吗：满足的话返回它的编号 -/
@@ -2642,6 +2655,14 @@ def State.spotIds (s : State) (who : Side) : List FieldFilter → List Spot → 
 def ascSame : List FieldFilter → List Nat → Bool
   | f :: g :: fs, a :: b :: is => (f != g || decide (a < b)) && ascSame (g :: fs) (b :: is)
   | _, _ => true
+
+/-- 这一方墓地的第 `is` 这几张卡都在范围里、编号从小到大、都满足 `f`（`Effect.banishGraves`） -/
+def Player.gravesOk (p : Player) (f : CardFilter) (is : List Nat) : Bool :=
+  strictlyIncreasing is && is.all fun i => p.grave[i]?.any f.matches
+
+/-- 这一方墓地的第 `is` 这几张卡：位置和卡本身（`Ref.graves`） -/
+def Player.graveRefs (p : Player) (is : List Nat) : List (Nat × Card) :=
+  is.filterMap fun i => p.grave[i]?.map fun c => (i, c)
 
 /-- 攻击的怪兽（对方是 `who` 的对手） -/
 def State.attackerRef (s : State) (who : Side) : Option (Option Ref) :=
@@ -2828,6 +2849,12 @@ def State.refFor (s : State) (who : Side) : Effect → Option Target → Option 
       -- 除外不用选格子：只用这张卡的第一个格子
       if side == who.other && f.matches c && c.graveZones.head? == some z then some (some (.grave side i c z)) else none
     | none => none
+  | .banishGraves f n both, some (.graves is js) =>
+    -- 至少 1 张，最多 `n` 张；不是「双方的墓地」的话只能选对方墓地的
+    if s.me.gravesOk f is && s.opp.gravesOk f js && decide (0 < is.length + js.length) &&
+        decide (is.length + js.length ≤ n) && (both || (match who with | .mine => is | .opp => js).isEmpty) then
+      some (some (.graves (s.me.graveRefs is) (s.opp.graveRefs js)))
+    else none
   | .control f nd, some (.take side i z) =>
     match (s.player side).monsters[i]? with
     | some m =>
@@ -3583,10 +3610,16 @@ def State.spots (s : State) : List Spot :=
     (List.range (s.player side).monsters.length).map (fun i => ⟨side, true, i⟩) ++
       (List.range (s.player side).spellTraps.length).map (fun i => ⟨side, false, i⟩)
 
-/-- 以复数的卡为对象的效果（`Effect.destroyCards`）发动时所有可能的对象选择：场上 1 张到 `fs.length` 张卡的
-每一种排列（合不合法看 `State.refFor`）。别的效果没有 -/
+/-- 墓地 `g` 里满足 `f` 的卡的编号 -/
+def graveHits (f : CardFilter) (g : List Card) : List Nat := (List.range g.length).filter fun i => g[i]?.any f.matches
+
+/-- 以复数的卡为对象的效果发动时所有可能的对象选择（合不合法看 `State.refFor`）：`Effect.destroyCards` 是场上 1 张到
+`fs.length` 张卡的每一种排列；`Effect.banishGraves` 是双方墓地里满足条件的卡，合计最多 `n` 张的每一组。别的效果没有 -/
 def State.multiChoices (s : State) : Effect → List (Option Target)
   | .destroyCards fs _ => (List.range fs.length).flatMap fun k => (seqs s.spots (k + 1)).map fun xs => some (.cards xs)
+  | .banishGraves f n _ =>
+    (List.range (n + 1)).flatMap fun a => (combos a (graveHits f s.me.grave)).flatMap fun is =>
+      (List.range (n + 1 - a)).flatMap fun b => (combos b (graveHits f s.opp.grave)).map fun js => some (.graves is js)
   | _ => []
 
 /-- 「1 回合只能使用 1 次」的效果 `p` 这回合已经用过了 -/
@@ -3595,12 +3628,13 @@ def State.usedUp (s : State) (p : Pend) : Bool := p.once && s.used.contains (p.w
 /-- 诱发的效果 `p` 以 `t` 为对象发动合法吗（这回合能不能发动这个卡名、这个效果用过没有，发动条件，对象）；
 合法的话返回要记住的对象 -/
 def State.trigRef (s : State) (p : Pend) (t : Option Target) : Option (Option Ref) :=
-  if !(s.player p.who).locked.contains p.name && !s.usedUp p && s.trigCond p.who p.cond && s.targetInRange t then
+  if !(s.player p.who).locked.contains p.name && !s.usedUp p && s.trigCond p.who p.cond && s.rangeFor t then
     s.refFor p.who p.effect.toEffect t
   else none
 
 /-- 诱发的效果 `p` 现在能发动吗 -/
-def State.canTrigger (s : State) (p : Pend) : Bool := s.targetChoices.any fun t => (s.trigRef p t).isSome
+def State.canTrigger (s : State) (p : Pend) : Bool :=
+  (s.targetChoices ++ s.multiChoices p.effect.toEffect).any fun t => (s.trigRef p t).isSome
 
 /-- 处理完一个诱发的效果：都处理完了的话，最后加入连锁的一方的对手得到优先权（都没有发动的话是回合玩家） -/
 def State.afterPend (s : State) : State :=
@@ -3763,7 +3797,7 @@ def State.ignite (s : State) (i : Nat) (ts : List Nat) (t : Option Target) : Opt
         let e := g.effect.eval ((pickIdxs (g.cost.tributeIdxs ts) s.me.monsters).map (s.atkOf .mine)).sum
         let s3 := s.payIgn i g ts
         let fires := if g.send then [] else discardFires .mine false false (g.cost.handCost.discarded ts s.me)
-        if s3.targetInRange t then
+        if s3.rangeFor t then
           match s3.refFor .mine e.toEffect t with
           | some r =>
             let link : Link := { who := .mine, card := none, effect := e.toEffect, speed := 1, isTrap := false,
@@ -3826,7 +3860,7 @@ def State.quickEffect (s : State) (i : Nat) (t : Option Target) (ds : List Nat) 
           s.quickOk who m q && decide (s.topSpeed ≤ 2) && !(s.player who).locked.contains m.name &&
           m.detachOk q.detach ds then
         let s3 := s.payQuick who i q ds
-        if s3.targetInRange t then
+        if s3.rangeFor t then
           match s3.refFor who q.effect t with
           | some r =>
             let link : Link := { who, card := none, effect := q.effect, speed := 2, isTrap := false, ref := r,

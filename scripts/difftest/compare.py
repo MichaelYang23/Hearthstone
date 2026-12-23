@@ -917,6 +917,11 @@ class Run:
             return [self.monster_ref(t["side"], t["idx"], s, removed if t["side"] == side else None)], "target"
         if k == "grave":
             return [("code", self.ctx.code(grave_after[t["side"]][t["idx"]]), SIDE[t["side"]], GRAVE)], "target"
+        if k == "graves":
+            # several cards in the GYs (`Effect.banishGraves`: Soul Release, Gravedigger Ghoul), by absolute side; no
+            # card with this effect has a cost that changes the GY it targets
+            return [("code", self.ctx.code(grave_after[sd][i]), SIDE[sd], GRAVE)
+                    for sd in SIDE for i in t[sd]], "target"
         if k == "banished":
             # `Effect.reborn` and `Effect.recover` with `Pile.banished` or `Pile.both` (D.D.R., Miraculous Descent,
             # Emergency Apport, Supersoaring, Dragoncarnation, Light of Redemption, Chaos Seed): no card that targets
@@ -1503,6 +1508,10 @@ class Run:
             # (Poison of the Old Man) has no target in ygopro either. Neither side takes this target.
             return "illegal on both sides (ygopro never offers the target; it activates the effect without one)"
         t = a.get("target")
+        if isinstance(t, dict) and t.get("kind") == "graves" and not (t["mine"] or t["opp"]) and self.q and \
+                self.q["name"] == "SELECT_CARD" and self.q.get("player") == p and self.q["min"] > 0:
+            # `Target.graves` with no card: ygopro asks for the targets and wants at least one
+            return f"illegal on both sides (ygopro wants at least {self.q['min']} targets, the Lean action names none)"
         if isinstance(t, dict) and t.get("kind") == "many" and not self.position_asked:
             # copies summoned in a fixed position (Giant Germ in Attack Position, Nimble Momonga face-down): ygopro
             # asks no position, so a Lean action that wants the other one has no counterpart
@@ -1569,16 +1578,20 @@ class Run:
 # ---------------------------------------------------------------------------------------------------------------
 
 def reordered(a: dict, b: dict) -> bool:
-    """Are `a` and `b` the same activation with the same several targets (`Target.cards`) in another order?"""
+    """Are `a` and `b` the same activation with the same several targets (`Target.cards`, `Target.graves`) in another
+    order?"""
     ta, tb = a.get("target"), b.get("target")
     if isinstance(ta, dict) and isinstance(tb, dict) and ta.get("kind") == tb.get("kind") == "many":
         # copies summoned from the Deck or the hand (`Target.many`): the model takes the numbers in increasing order
         picks = lambda t: sorted((x["idx"], x["defense"]) for x in t["picks"])
         return a["kind"] == b["kind"] and ta["picks"] != tb["picks"] and picks(ta) == picks(tb)
+    keys = ("kind", "idx", "discard")
+    if isinstance(ta, dict) and isinstance(tb, dict) and ta.get("kind") == tb.get("kind") == "graves":
+        gys = lambda t: (sorted(t["mine"]), sorted(t["opp"]))
+        return ta != tb and gys(ta) == gys(tb) and all(a.get(k) == b.get(k) for k in keys)
     if not (isinstance(ta, dict) and isinstance(tb, dict) and ta.get("kind") == tb.get("kind") == "cards"):
         return False
     spots = lambda t: sorted((x["side"], x["monster"], x["idx"]) for x in t["spots"])
-    keys = ("kind", "idx", "discard")
     return ta["spots"] != tb["spots"] and spots(ta) == spots(tb) and all(a.get(k) == b.get(k) for k in keys)
 
 

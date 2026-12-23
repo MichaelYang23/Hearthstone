@@ -2242,6 +2242,34 @@ MONSTER_TRIGGER_TEMPLATES += [
     (FLIP_SUMMONED + r"Target 1 (Spell/Trap)(?: Card)? (your opponent controls); destroy (?:it|that target)\.",
      lambda m: trig(".flipSummoned", destroy_target(None, m[1], m[2], trigger=True))),
 ]
+# Up to N targets in the GY banished together (`Effect.banishGraves`): "target up to 2 cards in your opponent's GY;
+# banish them", "Target up to 5 cards in any GY(s); banish them." ("any GY(s)" and "the GYs" are both players' GYs).
+# The scripts select 1 to N of them (`SelectTarget(...,1,N,nil)`) and banish the ones still there at resolution
+# (`IsRelateToEffect`), so one target is enough. Soul Release, Gravedigger Ghoul, Magical Musket - Dancing Needle,
+# Night's End Sorcerer (a trigger, below) and Ally of Justice Cycle Reader (from the hand).
+GRAVES_BANISH = (rf"target up to (?P<gn>\d+) (?:(?P<gc>cards)|(?P<gw>(?:{ATTR_RE} )?(?:{RACES_RE} )?)monsters) in "
+                 r"(?P<gg>your opponent's (?:GY|Graveyard)|their (?:GY|Graveyard)|any (?:GY|Graveyard)\(s\)|"
+                 r"the (?:GYs|Graveyards|GY\(s\)))(?:; |, and )banish (?:them|those targets|that target\(s\))\.")
+
+
+def banish_graves(m: re.Match) -> str:
+    """The `Effect.banishGraves` (also `TrigEffect.banishGraves`) of a text matched with GRAVES_BANISH."""
+    f = "{ sort := .any }" if m["gc"] else card_filter(m["gw"])
+    both = "" if m["gg"].startswith(("your opponent's", "their")) else " true"
+    return f".banishGraves {f} {m['gn']}{both}"
+
+
+SPELL_TEMPLATES += [("T" + GRAVES_BANISH[1:], banish_graves)]
+TRAP_TEMPLATES += [
+    ("T" + GRAVES_BANISH[1:], lambda m: (".free", banish_graves(m))),
+    # "Remove from play 1 card from your opponent's Graveyard." (Disappear, the old wording: its script targets it)
+    (r"Remove from play 1 " + GRAVE_WHAT + r" from your opponent's Graveyard\.",
+     lambda m: (".free", f".banishGrave {grave_filter(m[1])}")),
+]
+HAND_TRAP_TEMPLATES += [
+    (r"\(Quick Effect\): You can discard this card to the (?:GY|Graveyard), then " + GRAVES_BANISH,
+     lambda m: (".free", banish_graves(m))),
+]
 # Any timing of TRIG_WHEN with any effect of TRIG_DOES, for the combinations no template above has (these come last,
 # so the templates above win): a search, a Special Summon from the hand and/or the Deck, a send from the Deck to the
 # GY, a draw, damage or an LP gain, all `TrigEffect.safe`. "You can ..." is optional, and a "When ...: You can" one
@@ -2326,6 +2354,9 @@ TRIG_DOES = [
      rf"(?:GY|Graveyard){EXCEPT}\.",
      lambda m: f".dump {search_filter(m['who'], m['noun'], **trig_extra(m))}"),
     (r"(?P<opt>[Yy]ou can draw|Draw|draw) (?P<n>\d+) cards?\.", lambda m: f".draw {m['n']}"),
+    # "You can target up to 2 cards in your opponent's GY; banish them." (`TrigEffect.banishGraves`): Night's End
+    # Sorcerer.
+    (r"(?P<opt>[Yy]ou can |)" + GRAVES_BANISH, banish_graves),
     # "the owner of this card draws 1 card." (Darksea Float, EFFECT_FLAG_PLAYER_TARGET with `tp`): a trigger in the GY
     # is activated by the owner (`Monster.fires`), so this is `.draw`; only after leaving the field.
     (r"(?P<opt>the owner of this card draws) (?P<n>\d+) cards?\.", lambda m: f".draw {m['n']}"),
