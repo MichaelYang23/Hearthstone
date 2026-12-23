@@ -144,6 +144,12 @@ import YuGiOh.TurnBound
   只能以条件里那一方、那种表示形式、那种卡为对象（`State.refFor_destroyCard_side`、`State.refFor_destroyCard_face`、
   `State.refFor_destroyCard_kind`），结算时对象的表示形式变了的话不破坏（`State.resolve_destroyCard_monsters`、
   `State.resolve_destroyCard_flipped`）。
+* **以有表示形式、种类的条件的怪兽为对象破坏**（盾碎、白衣忍者的「守备表示的怪兽」，电子化体操员的「攻击表示的怪兽」：
+  `MonsterFilter.defense`；融合体驱除装置、仪式降临封印之书、银河风暴的「融合怪兽」「仪式怪兽」「没有超量素材的超量怪兽」：
+  `MonsterFilter.type`、`MonsterFilter.noMats`）：别的怪兽不能作为对象（`MonsterFilter.matches_defense`、
+  `MonsterFilter.matches_type`、`MonsterFilter.matches_noMats`）；结算时对象还是那种表示形式、还是表侧表示的话才破坏
+  （`MonsterFilter.stillOk`、`State.resolve_destroyMonster_monsters`、`State.resolve_destroyMonster_kept`），
+  没有这些条件的卡（雷击、地割）结算时不再看对象（`MonsterFilter.stillOk_plain`）。
 * **除外**：以场上的卡为对象除外（黑核）和破坏一样选对象，只是离场的卡不进墓地，「送去墓地时」的效果不诱发
   （`State.resolve_destroyCard_banish_pending`；连着它的装备卡被破坏送去墓地，诱发的只有魔法·陷阱卡离场时的效果）。以墓地的卡为对象除外（D.D.乌鸦、卡片除外士）只能选对方墓地里的卡
   （`State.refFor_banishGrave`、`State.refFor_banishGrave_own`），没有的话不能发动（`State.refFor_banishGrave_none`）；
@@ -5087,6 +5093,22 @@ theorem State.resolve_destroyCard_flipped (s : State) (who : Side) (f : FieldFil
     {m : Monster} (hm : m ∈ (s.player side).monsters) (hf : (if m.faceUp then f.faceUp else f.faceDown) = false) :
     m ∈ ((s.resolve who (.destroyCard f b) (some (.monster id))).player side).monsters := by
   rw [State.resolve_destroyCard_monsters]
+  simp [hm, hf]
+
+/-- **以场上的怪兽为对象破坏的结算**（雷击、盾碎、融合体驱除装置）：编号是 `id`、结算时还满足 `MonsterFilter.stillOk` 的
+怪兽被破坏，其他的怪兽都留着 -/
+theorem State.resolve_destroyMonster_monsters (s : State) (who : Side) (f : MonsterFilter) (id : Nat) (side : Side) :
+    ((s.resolve who (.destroyMonster f) (some (.monster id))).player side).monsters =
+      (s.player side).monsters.filter fun m => !(m.id == id && f.stillOk m) := by
+  cases side <;> simp [State.resolve, State.removeMonsters, State.release, State.dropMonsters, State.detach,
+    State.dropSpellTraps, State.toGrave, State.addPending, State.modifyPlayer, State.player, Side.other]
+
+/-- 结算前对象不再满足条件（盾碎以守备表示的怪兽为对象，它被变成了攻击表示；融合体驱除装置以融合怪兽为对象，
+它被变成了里侧表示），就不破坏 -/
+theorem State.resolve_destroyMonster_kept (s : State) (who : Side) (f : MonsterFilter) (id : Nat) (side : Side)
+    {m : Monster} (hm : m ∈ (s.player side).monsters) (hf : f.stillOk m = false) :
+    m ∈ ((s.resolve who (.destroyMonster f) (some (.monster id))).player side).monsters := by
+  rw [State.resolve_destroyMonster_monsters]
   simp [hm, hf]
 
 /-- 「魔法·陷阱卡」（龙卷、入魔鲸人）不能以怪兽为对象，「怪兽」（雪人食人怪）不能以魔法陷阱卡为对象 -/
@@ -12115,6 +12137,28 @@ theorem MonsterFilter.matches_notRaces {f : MonsterFilter} {who side : Side} {m 
 theorem MonsterFilter.matches_names {f : MonsterFilter} {who side : Side} {m : Monster}
     (hn : f.names ≠ []) (h : m.name ∉ f.names) : f.matches who side m = false := by
   simp [MonsterFilter.matches, hn, h]
+
+/-- **「守备表示的怪兽」「攻击表示的怪兽」**（盾碎、白衣忍者、电子化体操员：`MonsterFilter.defense`）：
+别的表示形式的怪兽不满足 -/
+theorem MonsterFilter.matches_defense {f : MonsterFilter} {who side : Side} {m : Monster} {d : Bool}
+    (hf : f.defense = some d) (h : (m.pos != .attack) = !d) : f.matches who side m = false := by
+  cases d <;> simp_all [MonsterFilter.matches]
+
+/-- **「融合怪兽」「仪式怪兽」「超量怪兽」**（融合体驱除装置、仪式降临封印之书、银河风暴：`MonsterFilter.type`）：
+别的怪兽不满足 -/
+theorem MonsterFilter.matches_type {f : MonsterFilter} {who side : Side} {m : Monster} {k : MonType}
+    (hf : f.type = some k) (h : m.spec.isType k = false) : f.matches who side m = false := by
+  simp [MonsterFilter.matches, hf, h]
+
+/-- **「没有超量素材的」**（银河风暴：`MonsterFilter.noMats`）：有超量素材的怪兽不满足 -/
+theorem MonsterFilter.matches_noMats {f : MonsterFilter} {who side : Side} {m : Monster}
+    (hf : f.noMats = true) (h : m.xyzMats ≠ []) : f.matches who side m = false := by
+  simp [MonsterFilter.matches, hf, h]
+
+/-- 没有表示形式、怪兽的种类的条件的话结算时不再看对象（雷击、地割这些以前的卡不变） -/
+theorem MonsterFilter.stillOk_plain {f : MonsterFilter} (m : Monster) (hd : f.defense = none) (ht : f.type = none) :
+    f.stillOk m = true := by
+  simp [MonsterFilter.stillOk, hd, ht]
 
 
 /-! ## 攻击 2 次 -/

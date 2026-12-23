@@ -13,12 +13,12 @@ import YuGiOh.Basic
 * 效果只有贯穿、直接攻击、两次攻击（连击战士：主要阶段 1 有 2 环以上的连锁时；人鱼骑士：「海」在场时）、按张数上升或下降攻击力（`StatPer`，破坏之剑士、机械王、姆卡姆卡、秒杀之暗杀者）、给场上的怪兽加减攻击力（`Boost`，总剑司令 加特姆士、超级流星）、不会被战斗破坏（`BattleProof`，翻弄敌人的精灵剑士、旋翼机人；`Shield`，亚马逊女王）、这张卡进行的战斗中不受战斗伤害（重型战士）、召唤规则的特殊召唤（`Proc`，电子龙、诡术师、熔岩焚烧者）、可以作为 2 只的数量解放（帝王海马）、可以不用解放作召唤（电子鲨）这几种能力的效果怪兽：179 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
 * 手坑（效果是从手卡丢弃发动的一个诱发即时效果）：3 张；
 * 效果是一个从手卡发动的起动效果（把这张卡从手卡丢弃或者送去墓地，在自己的主要阶段发动；`Trigger.main`）的效果怪兽：9 张（守墓的司令官、电虫……）；
-* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：208 张（反转效果、召唤成功时、反转召唤成功时、被战斗破坏时、从场上送去墓地时、战斗破坏对方怪兽时、被丢弃去墓地时、伤害步骤开始时）；
-* 效果是一个起动效果（`IgnAbility`）的效果怪兽：42 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……；「1 回合 1 次：可以把这张卡变成里侧守备表示」的还可以再有一个反转召唤成功时的诱发效果，两边都算）；
+* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：209 张（反转效果、召唤成功时、反转召唤成功时、被战斗破坏时、从场上送去墓地时、战斗破坏对方怪兽时、被丢弃去墓地时、伤害步骤开始时）；
+* 效果是一个起动效果（`IgnAbility`）的效果怪兽：43 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……；「1 回合 1 次：可以把这张卡变成里侧守备表示」的还可以再有一个反转召唤成功时的诱发效果，两边都算）；
 * 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：8 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
 * 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：95 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
-* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：230 张（通常、速攻、永续、装备、场地、仪式魔法）；
-* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：131 张（通常、反击、永续陷阱）；
+* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：232 张（通常、速攻、永续、装备、场地、仪式魔法）；
+* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：133 张（通常、反击、永续陷阱）；
 * 上面的卡里，最后还有一个把墓地的这张卡除外发动的效果（`GraveFx`）的：7 张（银河旋风、马头鬼……）；
 * 上面的魔法陷阱卡里，最后还有一个这张卡离场时诱发的效果（`LeaveFx`）的：5 张（黑项链、风魔手里剑……）。
 
@@ -2948,6 +2948,14 @@ Once per turn: You can discard 1 Spell, then target 1 Spell/Trap your opponent c
 def chironTheMage : Card :=
   { name := "贤者 喀戎", kind := .monster { level := 4, atk := 1800, dfn := 1000, race := .beastWarrior, attr := .earth, ignition := some { effect := .trig (.destroyCard { monsters := false, side := some .opp }), cost := .discard 1 { sort := .spell none }, once := true } } }
 
+/-- 电子化体操员（Cyber Gymnast）· 地属性 · 战士族 · 4 星 · 攻 800 / 守 1800 · 效果怪兽 · 密码 76763417 · 起动效果
+
+①：1回合1次，丢弃1张手卡，以对方场上1只表侧攻击表示怪兽为对象才能发动。那只对方的表侧攻击表示怪兽破坏。
+
+Once per turn: You can discard 1 card, then target 1 Attack Position monster your opponent controls; destroy that target. -/
+def cyberGymnast : Card :=
+  { name := "电子化体操员", kind := .monster { level := 4, atk := 800, dfn := 1800, race := .warrior, attr := .earth, ignition := some { effect := .trig (.destroyMonster { side := some .opp, defense := some false }), cost := .discard 1 { sort := .any }, once := true } }, series := ["Cyber", "Cyber Girl"] }
+
 /-- 深海清道鲎（Deep Sweeper）· 水属性 · 鱼族 · 4 星 · 攻 1600 / 守 1300 · 效果怪兽 · 密码 8649148 · 起动效果
 
 把这张卡解放才能发动。选择场上1张魔法·陷阱卡破坏。
@@ -4588,6 +4596,14 @@ def violetWitch : Card :=
 When this card is destroyed by battle and sent to the GY: You can Special Summon 1 EARTH Warrior monster with 1500 or less ATK from your Deck, in Attack Position. -/
 def warriorLadyOfTheWasteland : Card :=
   { name := "荒野的女战士", kind := .monster { level := 4, atk := 1100, dfn := 1200, race := .warrior, attr := .earth, trigger := some { when := .battleDestroyed, effect := .summonCard .deck { attrs := [.earth], races := [.warrior], maxAtk := some 1500 } (some .attack), optional := true, canMiss := true } }, series := ["Warrior Lady"] }
+
+/-- 白衣忍者（White Ninja）· 光属性 · 战士族 · 4 星 · 攻 1500 / 守 800 · 效果怪兽 · 密码 1571945 · 诱发效果（反转）
+
+反转：破坏场上1只守备表示的怪兽。
+
+FLIP: Target 1 Defense Position monster on the field; destroy that target. -/
+def whiteNinja : Card :=
+  { name := "白衣忍者", kind := .monster { level := 4, atk := 1500, dfn := 800, race := .warrior, attr := .light, trigger := some { when := .flip, effect := .destroyMonster { faceDown := true, defense := some true } } }, series := ["Ninja"] }
 
 /-- 控件小子（Widget Kid）· 地属性 · 电子界族 · 3 星 · 攻 1500 / 守 900 · 效果怪兽 · 密码 10705656 · 诱发效果（通常召唤、特殊召唤成功时）
 
@@ -7975,6 +7991,14 @@ Target 1 Set Spell/Trap on the field; destroy it. During your Main Phase, except
 def galaxyCyclone : Card :=
   { name := "银河旋风", kind := .spell .normal (.destroyCard { monsters := false, faceUp := false }), series := ["Cyclone", "Galaxy"], graveFx := some { effect := .destroyCard { monsters := false, faceDown := false }, notFresh := true, once := true } }
 
+/-- 银河风暴（Galaxy Storm）· 速攻魔法 · 密码 80887714
+
+选择场上存在的1只没有超量素材的超量怪兽破坏。
+
+Target 1 face-up Xyz Monster on the field that has no Xyz Material; destroy that target. -/
+def galaxyStorm : Card :=
+  { name := "银河风暴", kind := .spell .quick (.destroyMonster { type := some .xyz, noMats := true }), series := ["Galaxy"] }
+
 /-- 伽玛剑的誓言（Garma Sword Oath）· 仪式魔法 · 密码 78577570
 
 「伽玛剑」的降临必需。
@@ -8668,6 +8692,14 @@ Special Summon 1 Level 2 or lower Plant-Type monster from your hand. -/
 def seedOfDeception : Card :=
   { name := "假种子", kind := .spell .quick (.summonCard .hand { races := [.plant], maxLevel := 2 } none) }
 
+/-- 盾碎（Shield Crush）· 通常魔法 · 密码 30683373
+
+①：以场上1只守备表示怪兽为对象才能发动。那只守备表示怪兽破坏。
+
+Target 1 Defense Position monster on the field; destroy that target. -/
+def shieldCrush : Card :=
+  { name := "盾碎", kind := .spell .normal (.destroyMonster { faceDown := true, defense := some true }) }
+
 /-- 紫炎的霞城（Shien's Castle of Mist）· 场地魔法 · 密码 11102908
 
 名字带有「六武众」的怪兽被攻击时，攻击怪兽的攻击力下降500。
@@ -9141,6 +9173,14 @@ def zeraRitual : Card :=
 When a monster effect is activated, while you control an "Adamancipator" Synchro Monster: Negate the activation, and if you do, destroy it. -/
 def adamancipatorResonance : Card :=
   { name := "魔救共振击", kind := .trap .counter (.monsterEffect false) (.negateActivation false), series := ["Adamancipator"], ifControl := [{ filter := { series := some "Adamancipator", how := some .synchro } }] }
+
+/-- 融合体驱除装置（Anti-Fusion Device）· 通常陷阱 · 密码 72150572
+
+场上表侧表示存在的1只融合怪兽破坏。
+
+Destroy 1 face-up Fusion Monster on the field. -/
+def antiFusionDevice : Card :=
+  { name := "融合体驱除装置", kind := .trap .normal .free (.destroyMonster { type := some .fusion }), series := ["Polymerization"] }
 
 /-- 铠甲破坏（Armor Break）· 反击陷阱 · 密码 79649195
 
@@ -9909,6 +9949,14 @@ def returnOfTheSixSamurai : Card :=
 Discard 1 card, then target 1 face-up monster on the field; that target gains 1500 ATK until the end of this turn. -/
 def risingEnergy : Card :=
   { name := "能量提升", kind := .trap .normal .free (.pump { n := 1500 }) (cost := .discard 1) }
+
+/-- 仪式降临封印之书（Ritual Sealing）· 通常陷阱 · 密码 9145181
+
+场上表侧表示存在的1只仪式怪兽破坏。
+
+Destroy 1 face-up Ritual Monster on the field. -/
+def ritualSealing : Card :=
+  { name := "仪式降临封印之书", kind := .trap .normal .free (.destroyMonster { type := some .ritual }) }
 
 /-- 王宫的通告（Royal Decree）· 永续陷阱 · 密码 51452091
 
@@ -10912,6 +10960,7 @@ def monsters : List Card := [
   catapultTurtle,
   chachakaArcher,
   chironTheMage,
+  cyberGymnast,
   deepSweeper,
   destinyHERODunker,
   dragonicWarrior,
@@ -11115,6 +11164,7 @@ def monsters : List Card := [
   vampiricOrchis,
   violetWitch,
   warriorLadyOfTheWasteland,
+  whiteNinja,
   widgetKid,
   windUpHoneybee,
   witchOfTheBlackForest,
@@ -11529,6 +11579,7 @@ def spells : List Card := [
   gagagadraw,
   gaiaPower,
   galaxyCyclone,
+  galaxyStorm,
   garmaSwordOath,
   generationForce,
   gladiatorProvingGround,
@@ -11612,6 +11663,7 @@ def spells : List Card := [
   scapegoat,
   scarletSecurity,
   seedOfDeception,
+  shieldCrush,
   shiensCastleOfMist,
   shiensSmokeSignal,
   shinePalace,
@@ -11673,6 +11725,7 @@ def spells : List Card := [
 /-- 这个文件里的全部陷阱卡 -/
 def traps : List Card := [
   adamancipatorResonance,
+  antiFusionDevice,
   armorBreak,
   assaultCounter,
   assaultSlash,
@@ -11768,6 +11821,7 @@ def traps : List Card := [
   releaseFromStone,
   returnOfTheSixSamurai,
   risingEnergy,
+  ritualSealing,
   royalDecree,
   royalSurrender,
   saberHole,

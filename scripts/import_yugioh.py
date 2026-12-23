@@ -1255,6 +1255,41 @@ TRAP_TEMPLATES += [(DESTROY_COST + DESTROY_WHAT, lambda m: (".free",) + destroy_
                    (DESTROY_COST + DESTROY_DRAW_WHAT, lambda m: (".free",) + destroy_spell(m, draw=True)),
                    (DESTROY_BURN_GY, lambda m: (".free", destroy_burn_gy(m)))]
 
+# A monster target in a Battle Position: "Target 1 Defense Position monster on the field; destroy that target." (Shield
+# Crush; White Ninja's FLIP), "target 1 Attack Position monster your opponent controls; destroy that target." (Cyber
+# Gymnast, Elemental HERO Plasma Vice): `MonsterFilter.defense`, a Defense Position monster face-up or face-down. The
+# scripts check the position again at resolution (`IsDefensePos`, `IsPosition(POS_FACEUP_ATTACK)`, `IsAttackPos`), as
+# `MonsterFilter.stillOk` does.
+POS_DESTROY = r"(Defense|Attack) Position monster (on the field|your opponent controls); destroy (?:it|that target)\."
+
+
+def destroy_pos(m_pos: str, m_where: str) -> str:
+    """The `Effect.destroyMonster` of a target matched with POS_DESTROY."""
+    dfn = m_pos == "Defense"
+    fields = {"side": "some .opp"} if m_where == "your opponent controls" else {}
+    if dfn:
+        fields["faceDown"] = "true"
+    return ".destroyMonster " + lean_filter(None, **fields, defense=f"some {'true' if dfn else 'false'}")
+
+
+# A face-up monster of one kind: "Destroy 1 face-up Fusion Monster on the field." (Anti-Fusion Device, Ritual Sealing:
+# their scripts target it) and "Target 1 face-up Xyz Monster on the field that has no Xyz Material; destroy that
+# target." (Galaxy Storm): `MonsterFilter.type` (and `noMats`). The scripts check again at resolution only that it is
+# still face-up (`MonsterFilter.stillOk`).
+TYPE_DESTROY = (r"(?:Destroy 1 face-up (Fusion|Ritual|Xyz) Monster on the field|Target 1 face-up (Fusion|Ritual|Xyz) "
+                r"Monster on the field( that has no Xyz Material)?; destroy (?:it|that target))\.")
+
+
+def destroy_type(m: re.Match) -> str:
+    """The `Effect.destroyMonster` of a text matched with TYPE_DESTROY."""
+    extra = {"noMats": "true"} if m[3] else {}
+    return ".destroyMonster " + lean_filter(None, type="some ." + (m[1] or m[2]).lower(), **extra)
+
+
+SPELL_TEMPLATES += [(r"Target 1 " + POS_DESTROY, lambda m: destroy_pos(m[1], m[2])), (TYPE_DESTROY, destroy_type)]
+TRAP_TEMPLATES += [(r"Target 1 " + POS_DESTROY, lambda m: (".free", destroy_pos(m[1], m[2]))),
+                   (TYPE_DESTROY, lambda m: (".free", destroy_type(m)))]
+
 # Several targets destroyed together (`Effect.destroyCards`, one `FieldFilter` per target in the order the scripts
 # select them; the targets still there at resolution are destroyed, as `IsRelateToEffect` in the scripts):
 # "Target 1 Spell/Trap you control and 1 Spell/Trap your opponent controls; destroy them." (Double Cyclone), "Target 1
@@ -2111,6 +2146,8 @@ MONSTER_TRIGGER_TEMPLATES = [
     # monster is a Tribute Summon in the model, so `classify_monster` keeps these only for such monsters ("tribute").
     (r"(?:FLIP|If this card is flipped face-up): Target 1 " + DESTROY_WHAT,
      lambda m: trig(".flip", destroy_target(m[1], m[2], m[3], trigger=True, verb=m[4]))),
+    (r"(?:FLIP|If this card is flipped face-up): Target 1 " + POS_DESTROY,
+     lambda m: trig(".flip", destroy_pos(m[1], m[2]))),
     (BATTLE_DESTROYED + r"Target 1 " + DESTROY_WHAT,
      lambda m: trig(".battleDestroyed", destroy_target(m[1], m[2], m[3], trigger=True, verb=m[4]))),
     # "If this card is destroyed and sent to the GY: You can target 1 card on the field; destroy it." (Panzer Dragon:
@@ -2488,6 +2525,8 @@ IGNITION_TEMPLATES = [
     (ONCE + DISCARD + r"(?:, then | to )target 1 " + DESTROY_WHAT,
      lambda m: ign(f".trig ({destroy_target(m[6], m[7], m[8], trigger=True, verb=m[9])})", discard_cost(m),
                    once=bool(m[1]))),
+    (ONCE + DISCARD + r"(?:, then | to )target 1 " + POS_DESTROY,
+     lambda m: ign(f".trig ({destroy_pos(m[6], m[7])})", discard_cost(m), once=bool(m[1]))),
     (ONCE + DISCARD + r"; draw (1|2) cards?\.",
      lambda m: ign(f".trig (.draw {m[6]})", discard_cost(m), once=bool(m[1]))),
     (ONCE + DISCARD + r"; inflict (\d+) damage to your opponent\.",

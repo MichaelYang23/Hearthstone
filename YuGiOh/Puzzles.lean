@@ -12335,4 +12335,152 @@ theorem puzzle306_rules :
       .activateSet 0 (some (.banished .mine 1)), .pass, .pass]).isSome = true := by
   decide +kernel
 
+/-! ## 残局 307：盾碎与电子化体操员
+
+自己场上有电子化体操员（攻 800。1 回合 1 次，丢弃 1 张手卡，以对手场上 1 只攻击表示怪兽为对象，破坏它），
+手卡是盾碎（通常魔法：以场上 1 只守备表示怪兽为对象，破坏它）和宝贝龙。对手场上有守备表示的迷宫壁（守 3000）
+和攻击表示的青眼白龙（攻 3000），基本分 800。
+
+盾碎破坏迷宫壁，电子化体操员丢弃宝贝龙破坏青眼白龙，直接攻击：800。盾碎选不了攻击表示的青眼白龙，电子化体操员
+选不了守备表示的迷宫壁；丢弃盾碎破坏青眼白龙的话迷宫壁还在。 -/
+
+def puzzle307 (lp : Nat) : State :=
+  State.setup { monsters := [cyberGymnast.toMonster], hand := [shieldCrush, babyDragon] }
+    { lp, monsters := [labyrinthWall.toMonster .defense, blueEyesWhiteDragon.toMonster] }
+
+/-- 盾碎以迷宫壁为对象，电子化体操员丢弃宝贝龙（这时是第 0 张手卡）以青眼白龙（这时是对手的第 0 只怪兽）为对象 -/
+theorem puzzle307_line :
+    (puzzle307 800).isLethal [.activate 0 (some (.monster .opp 0)), .pass, .pass,
+      .ignite 0 [0] (some (.monster .opp 0)), .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass] = true := by
+  decide +kernel
+
+theorem puzzle307_wins : (puzzle307 800).Wins := by decide +kernel
+
+theorem puzzle307_lp801 : ¬ (puzzle307 801).Wins := by decide +kernel
+
+/-- 盾碎不能以攻击表示的怪兽为对象，里侧守备表示的、自己的守备表示怪兽可以；电子化体操员不能以守备表示的怪兽、
+自己的怪兽为对象，1 回合只能用 1 次，没有手卡不能发动；结算之前重力解除把对象变成了攻击表示（守备表示）的话
+不破坏，月之书把它变成里侧守备表示的话还是破坏 -/
+theorem puzzle307_rules :
+    ((puzzle307 8000).run [.activate 0 (some (.monster .opp 1))]).isSome = false ∧
+    ((puzzle307 8000).run [.ignite 0 [1] (some (.monster .opp 0))]).isSome = false ∧
+    ((puzzle307 8000).run [.ignite 0 [1] (some (.monster .mine 0))]).isSome = false ∧
+    ((puzzle307 8000).run [.ignite 0 [1] (some (.monster .opp 1)), .pass, .pass]).map
+      (fun s => (s.opp.monsters.map (·.name), s.me.grave.map (·.name), s.me.hand.map (·.name))) =
+      some (["迷宫壁"], ["宝贝龙"], ["盾碎"]) ∧
+    ((puzzle307 8000).run [.ignite 0 [1] (some (.monster .opp 1)), .pass, .pass,
+      .ignite 0 [0] (some (.monster .opp 0))]).isSome = false ∧
+    ((State.setup { monsters := [cyberGymnast.toMonster] } { monsters := [blueEyesWhiteDragon.toMonster] }).run
+      [.ignite 0 [] (some (.monster .opp 0))]).isSome = false ∧
+    ((State.setup { hand := [shieldCrush] } { monsters := [labyrinthWall.toMonster .faceDown] }).run
+      [.activate 0 (some (.monster .opp 0)), .pass, .pass]).map
+      (fun s => (s.opp.monsters.length, s.opp.grave.map (·.name))) = some (0, ["迷宫壁"]) ∧
+    ((State.setup { hand := [shieldCrush], monsters := [labyrinthWall.toMonster .defense] } {}).run
+      [.activate 0 (some (.monster .mine 0)), .pass, .pass]).map (fun s => s.me.grave.map (·.name)) =
+      some ["迷宫壁", "盾碎"] ∧
+    ((State.setup { hand := [shieldCrush] }
+        { monsters := [labyrinthWall.toMonster .defense], spellTraps := [zeroGravity.toSet] }).run
+      [.activate 0 (some (.monster .opp 0)), .activateSet 0 none, .pass, .pass]).map
+      (fun s => (s.opp.monsters.map (fun m => (m.name, m.pos)), s.me.grave.map (·.name))) =
+      some ([("迷宫壁", .attack)], ["盾碎"]) ∧
+    ((State.setup { monsters := [cyberGymnast.toMonster], hand := [babyDragon] }
+        { monsters := [blueEyesWhiteDragon.toMonster], spellTraps := [zeroGravity.toSet] }).run
+      [.ignite 0 [0] (some (.monster .opp 0)), .activateSet 0 none, .pass, .pass]).map
+      (fun s => (s.opp.monsters.map (fun m => (m.name, m.pos)), s.me.grave.map (·.name))) =
+      some ([("青眼白龙", .defense)], ["宝贝龙"]) ∧
+    ((State.setup { hand := [shieldCrush] }
+        { monsters := [labyrinthWall.toMonster .defense], spellTraps := [bookOfMoon.toSet] }).run
+      [.activate 0 (some (.monster .opp 0)), .activateSet 0 (some (.monster .opp 0)), .pass, .pass]).map
+      (fun s => (s.opp.monsters.length, s.opp.grave.map (·.name))) = some (0, ["月之书", "迷宫壁"]) := by
+  decide +kernel
+
+/-! ## 残局 308：融合体驱除装置与银河风暴
+
+自己场上有黑魔术师（攻 2500），魔法与陷阱区盖着融合体驱除装置（通常陷阱：破坏场上 1 只表侧表示的融合怪兽），
+手卡是银河风暴（速攻魔法：以场上 1 只没有超量素材的超量怪兽为对象，破坏它）。对手场上有青眼究极龙（融合怪兽，
+攻 4500）和觉醒的勇士 魔蜥义豪（超量怪兽，攻 2950，没有超量素材），基本分 2500。
+
+融合体驱除装置破坏青眼究极龙，银河风暴破坏魔蜥义豪，直接攻击：2500。两张卡都只能破坏自己那一种怪兽。 -/
+
+def puzzle308 (lp : Nat) : State :=
+  State.setup { monsters := [darkMagician.toMonster], hand := [galaxyStorm], spellTraps := [antiFusionDevice.toSet] }
+    { lp, monsters := [blueEyesUltimateDragon.toMonster, gagagigoTheRisen.toMonster] }
+
+/-- 融合体驱除装置以青眼究极龙为对象，银河风暴以魔蜥义豪（这时是对手的第 0 只怪兽）为对象 -/
+theorem puzzle308_line :
+    (puzzle308 2500).isLethal [.activateSet 0 (some (.monster .opp 0)), .pass, .pass,
+      .activate 0 (some (.monster .opp 0)), .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass] = true := by
+  decide +kernel
+
+theorem puzzle308_wins : (puzzle308 2500).Wins := by decide +kernel
+
+theorem puzzle308_lp2501 : ¬ (puzzle308 2501).Wins := by decide +kernel
+
+/-- 融合体驱除装置不能选超量怪兽、里侧表示的融合怪兽，银河风暴不能选融合怪兽、有超量素材的超量怪兽；自己的
+融合怪兽也可以破坏；结算之前月之书把对象变成里侧表示的话不破坏 -/
+theorem puzzle308_rules :
+    ((puzzle308 8000).run [.activateSet 0 (some (.monster .opp 1))]).isSome = false ∧
+    ((puzzle308 8000).run [.activate 0 (some (.monster .opp 0))]).isSome = false ∧
+    ((State.setup { spellTraps := [antiFusionDevice.toSet] }
+        { monsters := [blueEyesUltimateDragon.toMonster .faceDown] }).run
+      [.activateSet 0 (some (.monster .opp 0))]).isSome = false ∧
+    ((State.setup { hand := [galaxyStorm] }
+        { monsters := [{ gagagigoTheRisen.toMonster with xyzMats := [(gagagigo, false)] }] }).run
+      [.activate 0 (some (.monster .opp 0))]).isSome = false ∧
+    ((State.setup { spellTraps := [antiFusionDevice.toSet], monsters := [blueEyesUltimateDragon.toMonster] } {}).run
+      [.activateSet 0 (some (.monster .mine 0)), .pass, .pass]).map (fun s => s.me.grave.map (·.name)) =
+      some ["青眼究极龙", "融合体驱除装置"] ∧
+    ((State.setup { spellTraps := [antiFusionDevice.toSet] }
+        { monsters := [blueEyesUltimateDragon.toMonster], spellTraps := [bookOfMoon.toSet] }).run
+      [.activateSet 0 (some (.monster .opp 0)), .activateSet 0 (some (.monster .opp 0)), .pass, .pass]).map
+      (fun s => (s.opp.monsters.map (fun m => (m.name, m.pos)), s.me.grave.map (·.name))) =
+      some ([("青眼究极龙", .faceDown)], ["融合体驱除装置"]) ∧
+    ((State.setup { hand := [galaxyStorm] }
+        { monsters := [gagagigoTheRisen.toMonster], spellTraps := [bookOfMoon.toSet] }).run
+      [.activate 0 (some (.monster .opp 0)), .activateSet 0 (some (.monster .opp 0)), .pass, .pass]).map
+      (fun s => (s.opp.monsters.map (fun m => (m.name, m.pos)), s.me.grave.map (·.name))) =
+      some ([("觉醒的勇士 魔蜥义豪", .faceDown)], ["银河风暴"]) := by
+  decide +kernel
+
+/-! ## 残局 309：白衣忍者与仪式降临封印之书
+
+自己场上有上一回合盖放的白衣忍者（攻 1500。反转：以场上 1 只守备表示怪兽为对象，破坏它）和黑魔术师
+（攻 2500），魔法与陷阱区盖着仪式降临封印之书（通常陷阱：破坏场上 1 只表侧表示的仪式怪兽）。对手场上有攻击
+表示的混沌战士（仪式怪兽，攻 3000）和守备表示的青眼白龙（通常怪兽，守 2500），基本分 4000。
+
+反转召唤白衣忍者，它的效果破坏守备表示的青眼白龙，仪式降临封印之书破坏混沌战士，两只怪兽直接攻击：4000。白衣
+忍者的效果选不了攻击表示的混沌战士，仪式降临封印之书选不了通常怪兽的青眼白龙；反转召唤的白衣忍者是攻击表示，
+也选不了自己。守备表示的不用通常怪兽的混沌战士：它没有密码，差分测试按卡名把它摆成仪式怪兽的混沌战士。 -/
+
+def puzzle309 (lp : Nat) : State :=
+  State.setup { monsters := [whiteNinja.toMonster .faceDown, darkMagician.toMonster],
+                spellTraps := [ritualSealing.toSet] }
+    { lp, monsters := [blackLusterSoldier5405694.toMonster, blueEyesWhiteDragon.toMonster .defense] }
+
+theorem puzzle309_line :
+    (puzzle309 4000).isLethal [.changePosition 0, .trigger 0 (some (.monster .opp 1)), .pass, .pass,
+      .activateSet 0 (some (.monster .opp 0)), .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by
+  decide +kernel
+
+theorem puzzle309_wins : (puzzle309 4000).Wins := by decide +kernel
+
+theorem puzzle309_lp4001 : ¬ (puzzle309 4001).Wins := by decide +kernel
+
+/-- 白衣忍者的效果不能以攻击表示的怪兽为对象，是必发效果（有守备表示的怪兽的话一定要发动）；场上没有守备表示
+的怪兽的话不发动（ygopro 的脚本这时也发动，只是没有对象，什么也不做）；仪式降临封印之书不能选通常怪兽、
+融合怪兽 -/
+theorem puzzle309_rules :
+    ((puzzle309 8000).run [.changePosition 0, .trigger 0 (some (.monster .opp 0))]).isSome = false ∧
+    ((puzzle309 8000).run [.changePosition 0, .trigger 0 (some (.monster .mine 0))]).isSome = false ∧
+    ((puzzle309 8000).run [.changePosition 0, .pass]).isSome = false ∧
+    ((State.setup { monsters := [whiteNinja.toMonster .faceDown] } { monsters := [babyDragon.toMonster] }).run
+      [.changePosition 0, .pass]).map (fun s => (s.opp.monsters.length, s.pending.length)) = some (1, 0) ∧
+    ((puzzle309 8000).run [.activateSet 0 (some (.monster .opp 1))]).isSome = false ∧
+    ((State.setup { spellTraps := [ritualSealing.toSet] } { monsters := [blueEyesUltimateDragon.toMonster] }).run
+      [.activateSet 0 (some (.monster .opp 0))]).isSome = false := by
+  decide +kernel
+
 end YuGiOh.Puzzles

@@ -553,9 +553,24 @@ def MonsterFilter.matches (f : MonsterFilter) (who side : Side) (m : Monster) : 
     (match f.series with
      | some x => m.series.contains x
      | none => true) &&
+    (match f.defense with
+     | some d => (m.pos != .attack) == d
+     | none => true) &&
+    (match f.type with
+     | some k => m.spec.isType k
+     | none => true) &&
+    (!f.noMats || m.xyzMats.isEmpty) &&
     match f.side with
     | some r => side == (if r == .mine then who else who.other)
     | none => true
+
+/-- 以满足 `f` 的怪兽为对象破坏的效果（`Effect.destroyMonster`）结算时，对象还满足条件吗：有表示形式的条件的话
+还是那种表示形式（盾碎、白衣忍者、电子化体操员的 `IsDefensePos`、`IsPosition(POS_FACEUP_ATTACK)`），有怪兽的种类的条件的话
+还是表侧表示（融合体驱除装置、仪式降临封印之书、银河风暴的 `IsFaceup`）。别的条件结算时不再看 -/
+def MonsterFilter.stillOk (f : MonsterFilter) (m : Monster) : Bool :=
+  (match f.defense with
+   | some d => (m.pos != .attack) == d
+   | none => true) && (f.type.isNone || m.faceUp)
 
 /-- `who` 发动的效果能以 `side` 一方场上表侧表示（`faceUp`）或里侧表示的卡为对象吗（`FieldFilter` 里一方和表示形式的条件；
 怪兽还是魔法陷阱卡另外看） -/
@@ -1475,8 +1490,10 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) : State
     (match s.battle with
      | some b => { s with battle := some { b with noDamage := true } }
      | none => s).modifyPlayer who (·.draw n)
-  | .destroyMonster _, some (.monster id) =>
-    (s.removeMonsters .mine (·.id == id)).removeMonsters .opp (·.id == id)
+  | .destroyMonster f, some (.monster id) =>
+    -- 表示形式、怪兽的种类的条件结算时再看一次（`MonsterFilter.stillOk`）
+    let g := fun (m : Monster) => m.id == id && f.stillOk m
+    (s.removeMonsters .mine g).removeMonsters .opp g
   | .destroyCard f b n, some (.monster id) =>
     -- 结算时还要是对象的条件里的表示形式（盖放的卡被翻开了的话不破坏）；破坏了的话抽 `n` 张
     let g := fun (m : Monster) => m.id == id && (if m.faceUp then f.faceUp else f.faceDown)

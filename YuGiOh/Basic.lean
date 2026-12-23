@@ -321,6 +321,11 @@ inductive Attribute where
   | dark | divine | earth | fire | light | water | wind
   deriving Repr, DecidableEq
 
+/-- 怪兽卡的种类（`MonsterFilter.type`）：融合怪兽、仪式怪兽、超量怪兽（ygopro 的 `TYPE_FUSION`、`TYPE_RITUAL`、`TYPE_XYZ`） -/
+inductive MonType where
+  | fusion | ritual | xyz
+  deriving Repr, DecidableEq
+
 /-- 怪兽要满足的条件（「战士族」「地属性」「4 星以上」……）。列表是空的表示不限。
 「自己」「对方」都是相对于这张卡的控制者。 -/
 structure MonsterFilter where
@@ -348,6 +353,14 @@ structure MonsterFilter where
   notRaces : List Race := []
   /-- 只限这些卡名的怪兽（电子护盾的「鹰身女郎」「鹰身女妖三姐妹」） -/
   names : List String := []
+  /-- 只限这种表示形式：`some true` 是守备表示（表侧、里侧都算；盾碎、白衣忍者），`some false` 是表侧攻击表示
+  （电子化体操员）。以它为对象破坏的效果结算时再看一次（`MonsterFilter.stillOk`） -/
+  defense : Option Bool := none
+  /-- 只限这种怪兽（融合体驱除装置的融合怪兽、仪式降临封印之书的仪式怪兽、银河风暴的超量怪兽）。以它为对象破坏的效果
+  结算时再看一次是不是表侧表示（`MonsterFilter.stillOk`） -/
+  type : Option MonType := none
+  /-- 只限没有超量素材的怪兽（银河风暴：「没有超量素材的超量怪兽」） -/
+  noMats : Bool := false
   deriving Repr, DecidableEq
 
 /-- 表示形式 -/
@@ -849,7 +862,8 @@ inductive Effect where
   | nothing
   /-- 以满足 `f` 的 1 只怪兽为对象：结算时这张卡留在场上，作用于这只怪兽。装备魔法、六芒星之咒缚 -/
   | attach (f : MonsterFilter)
-  /-- 以满足 `f` 的场上 1 只怪兽为对象，破坏。食人虫 -/
+  /-- 以满足 `f` 的场上 1 只怪兽为对象，破坏。食人虫。条件有表示形式（盾碎的守备表示）、怪兽的种类
+  （融合体驱除装置的融合怪兽）的话，结算时对象不再是那种表示形式、变成了里侧表示就不破坏（`MonsterFilter.stillOk`） -/
   | destroyMonster (f : MonsterFilter)
   /-- 以场上满足 `f` 的 1 张卡（怪兽或者魔法与陷阱区的卡）为对象，破坏（`banish` 为真时除外）。雷破（场上 1 张卡）、
   龙卷（场上 1 张表侧表示的魔法·陷阱卡）、地帝 格兰玛格（场上 1 张盖放的卡）、黑核（除外场上 1 只表侧表示怪兽）。
@@ -2559,6 +2573,18 @@ def MonsterSpec.madeBy (m : MonsterSpec) : Option SpHow :=
   match m.extra with
   | some k => some k.spHow
   | none => if m.ritual then some .ritual else none
+
+/-- 这种怪兽吗（`MonsterFilter.type`）：融合、超量怪兽看额外卡组的种类，仪式怪兽看 `MonsterSpec.ritual` -/
+def MonsterSpec.isType (m : MonsterSpec) : MonType → Bool
+  | .fusion =>
+    match m.extra with
+    | some (.fusion _) => true
+    | _ => false
+  | .ritual => m.ritual
+  | .xyz =>
+    match m.extra with
+    | some (.xyz ..) => true
+    | _ => false
 
 /-- 连接怪兽 -/
 def MonsterSpec.isLink (m : MonsterSpec) : Bool :=
