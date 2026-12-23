@@ -180,9 +180,9 @@ theorem State.ZonesOk.reposAt {s : State} {p : PosMap} {side : Side} {id : Nat} 
     (s.reposAt p side id).ZonesOk :=
   State.reposAt_induct State.ZonesOk s p side id h fun _ _ => h.flipTo
 
-theorem State.ZonesOk.reposAll {s : State} {p : PosMap} {side : Side} (h : s.ZonesOk) :
-    (s.reposAll p side).ZonesOk :=
-  State.reposAll_induct State.ZonesOk s p side h fun _ _ _ hu _ => hu.flipTo
+theorem State.ZonesOk.reposAll {s : State} {p : PosMap} {side : Side} {hit : Monster → Bool} (h : s.ZonesOk) :
+    (s.reposAll p side hit).ZonesOk :=
+  State.reposAll_induct State.ZonesOk s p side h (fun _ _ _ hu _ => hu.flipTo) hit
 
 theorem State.ZonesOk.updateAt {s : State} {who : Side} {f : Monster → Monster} {i : Nat}
     (hf : ∀ m, (f m).id = m.id) (h : s.ZonesOk) :
@@ -526,7 +526,7 @@ macro_rules
             | rfl
             | (split <;> (try split) <;> rfl)
             | (dsimp only; split <;> (try split) <;> rfl)
-            | (split <;> (try simp only [Monster.negateIf_id]) <;> (try split) <;> rfl)) ?_
+            | (split <;> (try simp only [Monster.exempted_id, Monster.negateIf_id]) <;> (try split) <;> rfl)) ?_
       | with_reducible refine State.ZonesOk.updateMonsters (fun m => by with_unfolding_all first | rfl) ?_
       | with_reducible refine State.ZonesOk.hurtBy ?_
       | with_reducible refine State.ZonesOk.hurt ?_
@@ -676,7 +676,8 @@ theorem State.ZonesOk.negateSummon {s : State} {who : Side} {ids : List Nat} {fl
         first | rfl | contradiction | (split <;> rfl)
 
 /-- 「攻击力变成……」（`Effect.setStat`）不改变怪兽的编号 -/
-theorem State.setMon_id (s : State) (side : Side) (z : SetStat) (m : Monster) : (s.setMon side z m).id = m.id := by
+theorem State.setMon_id (s : State) (who side : Side) (z : SetStat) (m : Monster) :
+    (s.setMon who side z m).id = m.id := by
   unfold State.setMon
   split
   · dsimp only
@@ -698,9 +699,9 @@ theorem State.setSelf_id (s : State) (side : Side) (z : SetStat) (m x : Monster)
   repeat' split
   all_goals rfl
 
-theorem State.ZonesOk.applySet {s : State} {who : Side} {z : SetStat} {r : Option Ref} (h : s.ZonesOk) :
-    (s.applySet who z r).ZonesOk := by
-  have hm := fun side => State.setMon_id s side z
+theorem State.ZonesOk.applySet {s : State} {who : Side} {z : SetStat} {r : Option Ref} {src : Option Source}
+    (h : s.ZonesOk) : (s.applySet who z r src).ZonesOk := by
+  have hm := fun side => State.setMon_id s who side z
   have hx := fun side m => State.setSelf_id s side z m
   unfold State.applySet
   split
@@ -717,10 +718,10 @@ theorem State.ZonesOk.applySet {s : State} {who : Side} {z : SetStat} {r : Optio
       split
       · dsimp only
         have h1 : (if z.copy then s else
-            s.updateMonster side t (s.setMon side { z with own := z.own && t == x })).ZonesOk := by
+            s.updateMonster side t (s.setMon who side { z with own := z.own && t == x })).ZonesOk := by
           split
           · exact h
-          · exact State.ZonesOk.updateMonster (State.setMon_id s _ _) h
+          · exact State.ZonesOk.updateMonster (State.setMon_id s _ _ _) h
         split
         · exact State.ZonesOk.updateMonster (hx _ _) (State.ZonesOk.updateMonster (hx _ _) h1)
         · exact h1
@@ -741,14 +742,19 @@ theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option 
   | grow g =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve]
     case some.monster =>
-      have hf : ∀ m : Monster, (if m.faceUp then m.grown g (s.growBy who g) else m).id = m.id := fun m => by
+      have hf : ∀ m : Monster,
+          (if m.faceUp then Monster.exempted who g.immune (m.grown g (s.growBy who g)) else m).id = m.id := fun m => by
         split
-        · unfold Monster.grown; dsimp only; split <;> rfl
+        · rw [Monster.exempted_id]; unfold Monster.grown; dsimp only; split <;> rfl
         · rfl
       exact State.ZonesOk.updateMonster hf (State.ZonesOk.updateMonster hf h)
     all_goals zones_tac
   | raise q =>
-    have hf : ∀ (k : Nat) (m : Monster), (Monster.raised q k m).id = m.id := fun k m => by
+    have hf : ∀ (k : Nat) (m : Monster), (Monster.raisedBy who q k m).id = m.id := fun k m => by
+      unfold Monster.raisedBy
+      rw [Monster.exempted_id]
+      dsimp only
+      rw [Monster.negateIf_id]
       unfold Monster.raised; dsimp only; split <;> rfl
     simp only [State.resolve]
     split <;> split
@@ -1154,6 +1160,19 @@ theorem State.ZonesOk.unlift {t : State} (s : State) (l : Link) (h : t.ZonesOk) 
   · exact State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h
   · exact h
 
+/-- 对象不受影响的话（`State.fizzle`）怪兽和格子都不变 -/
+theorem State.ZonesOk.resolveOn {s : State} (who : Side) (e : Effect) (r : Option Ref) (x : Source) (h : s.ZonesOk) :
+    (s.resolveOn who e r x).ZonesOk := by
+  unfold State.resolveOn
+  split
+  · unfold State.fizzle
+    split
+    · split
+      · exact State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h
+      · exact h
+    · exact h
+  · exact State.ZonesOk.resolve who e r (some x) h
+
 theorem State.ZonesOk.resolveBody {s : State} (neg : List Nat) (pos : Nat) (l : Link) (h : s.ZonesOk) :
     (s.resolveBody neg pos l).1.ZonesOk := by
   unfold State.resolveBody
@@ -1162,7 +1181,7 @@ theorem State.ZonesOk.resolveBody {s : State} (neg : List Nat) (pos : Nat) (l : 
   · split
     · exact State.ZonesOk.settleOff h
     · split
-      · exact State.ZonesOk.unlift _ _ (State.ZonesOk.resolve _ _ _ _ (State.ZonesOk.lift l h))
+      · exact State.ZonesOk.unlift _ _ (State.ZonesOk.resolveOn _ _ _ _ (State.ZonesOk.lift l h))
       · split
         · rename_i bribe _ victim _ _ _
           refine State.ZonesOk.finishLink ?_
@@ -1177,7 +1196,8 @@ theorem State.ZonesOk.resolveBody {s : State} (neg : List Nat) (pos : Nat) (l : 
           split
           · exact State.ZonesOk.destroyFaceUp h
           · exact h
-        · exact State.ZonesOk.settle (State.ZonesOk.unlift _ _ (State.ZonesOk.resolve _ _ _ _ (State.ZonesOk.lift l h)))
+        · exact State.ZonesOk.settle
+            (State.ZonesOk.unlift _ _ (State.ZonesOk.resolveOn _ _ _ _ (State.ZonesOk.lift l h)))
 
 theorem State.ZonesOk.resolveLink {s : State} (neg : List Nat) (pos : Nat) (l : Link) (h : s.ZonesOk) :
     (s.resolveLink neg pos l).1.ZonesOk :=

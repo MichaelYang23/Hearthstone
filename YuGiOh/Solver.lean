@@ -523,7 +523,7 @@ theorem State.mem_fusionTargets {s : State} {who : Side} {f : CardFilter} {h : B
       split at hok
       · rename_i slots hx
         simp only [Bool.and_eq_true, beq_iff_eq] at hok
-        obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, hhi⟩, hha⟩, hfi⟩, hfa⟩, hlen⟩, -⟩, hz⟩, -⟩ := hok
+        obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, hhi⟩, hha⟩, hfi⟩, hfa⟩, hlen⟩, -⟩, hz⟩, -⟩, -⟩ := hok
         have hslots : Card.fusionSlots c = slots.length := by simp [Card.fusionSlots, hk, hx]
         obtain ⟨hh1, -⟩ := mem_combos_range hhi hha
         obtain ⟨hf1, -⟩ := mem_combos_range hfi hfa
@@ -550,7 +550,7 @@ theorem State.mem_ritualTargets {s : State} {who : Side} {f : CardFilter} {e : B
     split at hok
     · rename_i spec hk
       simp only [Bool.and_eq_true] at hok
-      obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hr, -⟩, hni⟩, hhi⟩, hha⟩, hfi⟩, hfa⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := hok
+      obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hr, -⟩, hni⟩, hhi⟩, hha⟩, hfi⟩, hfa⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := hok
       have hrit : (Option.map Card.isRitual (s.player who).hand[i]?).getD false = true := by
         simp [hc, Card.isRitual, hk, hr]
       have hni' : hs.contains i = false := by simpa using hni

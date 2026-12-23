@@ -1596,7 +1596,7 @@ theorem State.updateMonsters_core_le (s : State) (side : Side) (pred : Monster �
 theorem State.battleDestroy_core_kill {s : State} {side : Side} {id foe : Nat}
     (h : s.battleKills side id foe = true) : (s.battleDestroy side id foe).core + 4 ≤ s.core := by
   unfold State.battleKills at h
-  cases hp : (s.player side).battleProtected with
+  cases hp : s.protects side id with
   | true => simp [hp] at h
   | false =>
     cases hm : (s.player side).monster? id with
@@ -1835,9 +1835,10 @@ theorem State.reposAt_induct (P : State → Prop) (s : State) (p : PosMap) (side
 
 /-- `State.reposAll` 是一连串翻成表侧表示的 `State.flipTo` -/
 theorem State.reposAll_induct (P : State → Prop) (s : State) (p : PosMap) (side : Side) (h0 : P s)
-    (h : ∀ t id pos, P t → pos ≠ .faceDown → P (t.flipTo side id pos)) : P (s.reposAll p side) := by
+    (h : ∀ t id pos, P t → pos ≠ .faceDown → P (t.flipTo side id pos)) (hit : Monster → Bool := fun _ => true) :
+    P (s.reposAll p side hit) := by
   unfold State.reposAll
-  generalize (s.player side).monsters.map (·.id) = l
+  generalize ((s.player side).monsters.filter hit).map (·.id) = l
   induction l generalizing s with
   | nil => exact h0
   | cons id l ih =>
@@ -1848,9 +1849,10 @@ theorem State.reposAt_core (s : State) (p : PosMap) (side : Side) (id : Nat) : (
   State.reposAt_induct (fun t => t.core ≤ s.core) s p side id (Nat.le_refl _)
     fun _ hp => State.flipTo_core _ _ _ _ hp
 
-theorem State.reposAll_core (s : State) (p : PosMap) (side : Side) : (s.reposAll p side).core ≤ s.core :=
+theorem State.reposAll_core (s : State) (p : PosMap) (side : Side) (hit : Monster → Bool := fun _ => true) :
+    (s.reposAll p side hit).core ≤ s.core :=
   State.reposAll_induct (fun t => t.core ≤ s.core) s p side (Nat.le_refl _)
-    fun _ _ _ h hp => Nat.le_trans (State.flipTo_core _ _ _ _ hp) h
+    (fun _ _ _ h hp => Nat.le_trans (State.flipTo_core _ _ _ _ hp) h) hit
 
 /-! 下面这些引理的形式都是「`s.core ≤ k` 推出 `(操作 s).core ≤ k`」，
 用来把 `(f (g s)).core ≤ s.core + k` 这样的目标一层层拆开（`core_le`）。 -/
@@ -1868,9 +1870,9 @@ theorem State.core_reposAt {s : State} {p : PosMap} {side : Side} {id : Nat} {k 
     (s.reposAt p side id).core ≤ k :=
   Nat.le_trans (State.reposAt_core _ _ _ _) h
 
-theorem State.core_reposAll {s : State} {p : PosMap} {side : Side} {k : Nat} (h : s.core ≤ k) :
-    (s.reposAll p side).core ≤ k :=
-  Nat.le_trans (State.reposAll_core _ _ _) h
+theorem State.core_reposAll {s : State} {p : PosMap} {side : Side} {hit : Monster → Bool} {k : Nat} (h : s.core ≤ k) :
+    (s.reposAll p side hit).core ≤ k :=
+  Nat.le_trans (State.reposAll_core _ _ _ _) h
 
 theorem State.core_removeMonsters {s : State} {side : Side} {pred : Monster → Bool} {b : Bool}
     {k : Nat} (h : s.core ≤ k) : (s.removeMonsters side pred b).core ≤ k :=
@@ -1919,19 +1921,25 @@ theorem State.missTiming_core (s : State) : s.missTiming.core ≤ s.core := by
 theorem State.core_missTiming {s : State} {k : Nat} (h : s.core ≤ k) : s.missTiming.core ≤ k :=
   Nat.le_trans (State.missTiming_core s) h
 
-/-- 攻击力、守备力上升或下降，效果无效（禁忌的圣杯）：潜力不变多 -/
-theorem State.pump_pot_le (p : Pump) (k : Nat) (m : Monster) :
+/-- 不受效果影响（`Monster.exempted`）不改变潜力 -/
+theorem Monster.exempted_pot (who : Side) (i : Option Immune) (m : Monster) :
+    (Monster.exempted who i m).pot = m.pot := by
+  cases i <;> rfl
+
+/-- 攻击力、守备力上升或下降，效果无效（禁忌的圣杯），不受效果影响（禁忌的圣枪）：潜力不变多 -/
+theorem State.pump_pot_le (who : Side) (p : Pump) (k : Nat) (m : Monster) :
     (if m.faceUp then
-      Monster.negateIf p.negate <|
+      Monster.exempted who p.immune <| Monster.negateIf p.negate <|
         if p.up then
           { m with atkBonus := m.atkBonus + k, defBonus := m.defBonus + (if p.dfn then k else 0),
                    twice := m.twice || p.twice }
         else
           { m with atkLoss := m.atkLoss + k, defLoss := m.defLoss + (if p.dfn then k else 0),
                    twice := m.twice || p.twice }
-    else if p.twice then { m with twice := true } else m).pot ≤ m.pot := by
+    else if p.twice && !p.anyTime then { m with twice := true } else m).pot ≤ m.pot := by
   split
-  · refine Nat.le_trans (Monster.negateIf_pot_le _ _) (Nat.le_of_eq ?_)
+  · rw [Monster.exempted_pot]
+    refine Nat.le_trans (Monster.negateIf_pot_le _ _) (Nat.le_of_eq ?_)
     split <;> rfl
   · split <;> exact Nat.le_refl _
 
@@ -1983,8 +1991,8 @@ theorem Monster.noTurn_pot_le (m : Monster) (b : Bool) :
   omega
 
 /-- 连带的「效果无效」「不能改变表示形式」这些：潜力不变多 -/
-theorem State.setMon_pot_le (s : State) (side : Side) (z : SetStat) (m : Monster) :
-    (s.setMon side z m).pot ≤ m.pot := by
+theorem State.setMon_pot_le (s : State) (who side : Side) (z : SetStat) (m : Monster) :
+    (s.setMon who side z m).pot ≤ m.pot := by
   unfold State.setMon
   split
   · refine Nat.le_trans (Monster.negateIf_pot_le _ _) ?_
@@ -2001,11 +2009,11 @@ theorem State.setSelf_pot (s : State) (side : Side) (z : SetStat) (m x : Monster
   all_goals rfl
 
 /-- 「攻击力变成……」（`Effect.setStat`）结算时预算不会增加 -/
-theorem State.applySet_core (s : State) (who : Side) (z : SetStat) (r : Option Ref) :
-    (s.applySet who z r).core ≤ s.core := by
+theorem State.applySet_core (s : State) (who : Side) (z : SetStat) (r : Option Ref) (src : Option Source) :
+    (s.applySet who z r src).core ≤ s.core := by
   have hs : ∀ (t : State) (side : Side) (p : Monster → Bool),
-      (t.updateMonsters side p (s.setMon side z)).core ≤ t.core := fun t side p =>
-    State.updateMonsters_core_le _ _ _ _ (fun m => State.setMon_pot_le s side z m)
+      (t.updateMonsters side p (s.setMon who side z)).core ≤ t.core := fun t side p =>
+    State.updateMonsters_core_le _ _ _ _ (fun m => State.setMon_pot_le s who side z m)
   unfold State.applySet
   split
   · rename_i mine opp f _ _
@@ -2014,18 +2022,18 @@ theorem State.applySet_core (s : State) (who : Side) (z : SetStat) (r : Option R
     · exact hs _ _ _
     · exact hs _ _ _
     · exact Nat.le_trans (hs _ _ _) (hs _ _ _)
-  · exact Nat.le_trans (State.updateMonster_core_le _ _ _ _ (fun m => State.setMon_pot_le _ _ _ m))
-      (State.updateMonster_core_le _ _ _ _ (fun m => State.setMon_pot_le _ _ _ m))
+  · exact Nat.le_trans (State.updateMonster_core_le _ _ _ _ (fun m => State.setMon_pot_le _ _ _ _ m))
+      (State.updateMonster_core_le _ _ _ _ (fun m => State.setMon_pot_le _ _ _ _ m))
   · rename_i t x _
     split
     · rename_i side m _
       split
       · dsimp only
         have h1 : (if z.copy then s else
-            s.updateMonster side t (s.setMon side { z with own := z.own && t == x })).core ≤ s.core := by
+            s.updateMonster side t (s.setMon who side { z with own := z.own && t == x })).core ≤ s.core := by
           split
           · exact Nat.le_refl _
-          · exact State.updateMonster_core_le _ _ _ _ (fun m => State.setMon_pot_le _ _ _ m)
+          · exact State.updateMonster_core_le _ _ _ _ (fun m => State.setMon_pot_le _ _ _ _ m)
         split
         · rw [State.updateMonster_core _ _ _ _ (fun x => State.setSelf_pot _ _ _ _ x),
             State.updateMonster_core _ _ _ _ (fun x => State.setSelf_pot _ _ _ _ x)]
@@ -2054,7 +2062,7 @@ macro_rules
       | with_reducible refine State.core_detach ?_
       | with_reducible refine State.core_updateMonster (fun m => by
           with_unfolding_all first | rfl | (split <;> (try split) <;> rfl) | (dsimp only; split <;> (try split) <;> rfl)) ?_
-      | with_reducible refine State.core_updateMonster_le (fun m => State.pump_pot_le _ _ m) ?_
+      | with_reducible refine State.core_updateMonster_le (fun m => State.pump_pot_le _ _ _ m) ?_
       | with_reducible refine State.core_updateMonsters (fun m => by with_unfolding_all rfl) ?_
       | with_reducible refine State.core_hurt ?_
       | with_reducible refine State.core_missTiming ?_
@@ -2175,7 +2183,7 @@ theorem State.summonCard_core (s : State) (who : Side) (fd : SummonFrom) (f : Ca
     have hm := Monster.spSummon_pot (how := .effect) (Monster.negateIf fd.negate
       ({ id := s.nextId, name := c.name, spec := spec, series := c.series,
          pos := (if d then .defense else .attack), summoned := true, limit := fd.limit,
-         improper := fd.ritual && !c.proper } : Monster)) who (by simp)
+         improper := fd.ritual && !c.proper, immunes := (fd.immune.map (who, ·)).toList } : Monster)) who (by simp)
       (by rw [Monster.negateIf_pos]; exact Position.ite_ne_faceDown d)
     simp only [Monster.negateIf_xyzMats, List.length_nil, Nat.mul_zero, Nat.add_zero] at hm
     have hs1 := stCount_erase_le (s.player who).deck c
@@ -2504,13 +2512,14 @@ theorem State.faceDown_pot (m : Monster) :
       ({ m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0, own := {}, proofUsed := 0,
                 onceUsed := m.onceUsed && m.spec.keepsOnce, comboed := false, twice := false,
                 limit := .free, fatk := none, fdfn := none, batk := none, bdfn := none, made := none,
-                wards := [] } : Monster)
+                wards := [], immunes := [] } : Monster)
       else m).pot ≤ m.pot + 8 := by
   split
   · generalize hm' : ({ m with
         pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0, own := {}, proofUsed := 0,
         onceUsed := m.onceUsed && m.spec.keepsOnce, comboed := false, twice := false, limit := .free,
-        fatk := none, fdfn := none, batk := none, bdfn := none, made := none, wards := [] } : Monster) = m'
+        fatk := none, fdfn := none, batk := none, bdfn := none, made := none, wards := [],
+        immunes := [] } : Monster) = m'
     have := m'.reserve_le
     have := m'.onceReserve_le
     have h : m'.pot = 4 + 5 * (2 - m.attacks) + (if m.summoned || m.posChanged then 0 else 4) +
@@ -2532,7 +2541,7 @@ theorem State.turnSet_pot (m : Monster) : m.turnSet.pot ≤ m.pot + 0 := by
     have hr : ({ m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0,
                         own := {}, proofUsed := 0, comboed := false, twice := false, limit := .free,
                         fatk := none, fdfn := none, batk := none, bdfn := none,
-                        made := none, wards := [] } : Monster).reserve = m.reserve := by
+                        made := none, wards := [], immunes := [] } : Monster).reserve = m.reserve := by
       have hc := h.2
       unfold MonsterSpec.canTurnSet at hc
       unfold Monster.reserve
@@ -2548,12 +2557,14 @@ theorem State.turnSet_pot (m : Monster) : m.turnSet.pot ≤ m.pot + 0 := by
         | _ => simp_all [TrigWhen.onFlip]
     have h : ({ m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0,
                        own := {}, proofUsed := 0, comboed := false, twice := false, limit := .free,
-                       fatk := none, fdfn := none, batk := none, bdfn := none, made := none, wards := [] } :
+                       fatk := none, fdfn := none, batk := none, bdfn := none, made := none, wards := [],
+                       immunes := [] } :
           Monster).pot =
         4 + 5 * (2 - m.attacks) + (if m.summoned || m.posChanged then 0 else 4) +
           ({ m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0,
                     own := {}, proofUsed := 0, comboed := false, twice := false, limit := .free,
-                    fatk := none, fdfn := none, batk := none, bdfn := none, made := none, wards := [] } :
+                    fatk := none, fdfn := none, batk := none, bdfn := none, made := none, wards := [],
+                       immunes := [] } :
             Monster).reserve +
           m.onceReserve + 4 * m.xyzMats.length := rfl
     rw [h, hr]
@@ -2749,6 +2760,13 @@ theorem State.ward_core (s : State) (who : Side) (to : WardFor) (ws : List Ward)
       simp only [State.resolve, ↓reduceIte, Bool.false_eq_true] <;> core_le
 
 set_option maxHeartbeats 4000000 in
+/-- 攻击力、守备力的变化和连带的（`Monster.raisedBy`）：潜力不变多 -/
+theorem Monster.raisedBy_pot_le (who : Side) (r : Raise) (k : Nat) (m : Monster) :
+    (Monster.raisedBy who r k m).pot ≤ m.pot := by
+  unfold Monster.raisedBy
+  rw [Monster.exempted_pot]
+  exact Nat.le_trans (Monster.negateIf_pot_le _ _) (Nat.le_of_eq (Monster.raised_pot r k m))
+
 /-- 「安全」的效果（`Effect.safe`）结算时预算不会增加 -/
 theorem State.resolveSafe_core (s : State) (who : Side) (e : Effect) (r : Option Ref) (src : Option Source)
     (he : e.safe = true) :
@@ -2811,9 +2829,10 @@ theorem State.resolveSafe_core (s : State) (who : Side) (e : Effect) (r : Option
   | sweep w => simp only [State.resolve]; split <;> core_le
   | grow g =>
     -- 攻击力、守备力不算预算
-    have hf : ∀ m : Monster, (if m.faceUp then m.grown g (s.growBy who g) else m).pot = m.pot := fun m => by
+    have hf : ∀ m : Monster,
+        (if m.faceUp then Monster.exempted who g.immune (m.grown g (s.growBy who g)) else m).pot = m.pot := fun m => by
       split
-      · exact Monster.grown_pot _ _ _
+      · rw [Monster.exempted_pot]; exact Monster.grown_pot _ _ _
       · rfl
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve]
     case some.monster =>
@@ -2821,10 +2840,16 @@ theorem State.resolveSafe_core (s : State) (who : Side) (e : Effect) (r : Option
       exact Nat.le_refl _
     all_goals core_le
   | raise q =>
+    have hs : ∀ (t : State) (side : Side) (p : Monster → Bool),
+        (t.updateMonsters side p (Monster.raisedBy who q (s.raiseBy who q))).core ≤ t.core := fun t side p =>
+      State.updateMonsters_core_le _ _ _ _ (fun m => Monster.raisedBy_pot_le who q _ m)
     simp only [State.resolve]
-    split <;> split <;>
-      (try simp only [State.updateMonsters_core _ _ _ _ (Monster.raised_pot q _)]) <;> exact Nat.le_refl _
-  | setStat z => exact State.applySet_core _ _ _ _
+    split <;> split
+    · exact Nat.le_trans (hs _ _ _) (hs _ _ _)
+    · exact hs _ _ _
+    · exact hs _ _ _
+    · exact Nat.le_refl _
+  | setStat z => exact State.applySet_core _ _ _ _ _
   | bounceSets a b =>
     cases a <;> cases b <;> simp only [State.resolve, ↓reduceIte, Bool.false_eq_true]
     · exact Nat.le_refl _
@@ -3138,6 +3163,24 @@ theorem TrigEffect.toEffect_safe (te : TrigEffect) : te.toEffect.safe = te.safe 
 theorem IgnEffect.eval_safe (e : IgnEffect) (atk : Nat) (h : e.safe = true) : (e.eval atk).safe = true := by
   cases e <;> simp_all [IgnEffect.eval, IgnEffect.safe, TrigEffect.safe]
 
+/-- 对象不受影响（`State.fizzle`）：预算不变 -/
+theorem State.fizzle_core (s : State) (who : Side) (e : Effect) (r : Option Ref) :
+    (s.fizzle who e r).core = s.core := by
+  unfold State.fizzle
+  split
+  · split
+    · cases who <;> rfl
+    · rfl
+  · rfl
+
+/-- 看不看对象受不受影响（`State.resolveOn`），效果的结算最多让预算增加的都一样 -/
+theorem State.resolveOn_core (s : State) (who : Side) (e : Effect) (r : Option Ref) (x : Source) :
+    (s.resolveOn who e r x).core ≤ s.core + e.growth := by
+  unfold State.resolveOn
+  split
+  · rw [State.fizzle_core]; exact Nat.le_add_right _ _
+  · exact State.resolve_core s who e r x
+
 theorem TrigEffect.toEffect_growth (te : TrigEffect) : te.toEffect.growth = 26 * (!te.safe).toNat := by
   cases te <;> simp [TrigEffect.toEffect, Effect.growth, Effect.safe, TrigEffect.safe]
 
@@ -3162,7 +3205,7 @@ theorem State.resolveBody_core (s : State) (neg : List Nat) (pos : Nat) (l : Lin
   · split
     · rename_i e he
       simp only [Link.growth, he]
-      have := State.resolve_core (s.lift l) l.who e.toEffect l.ref l.source
+      have := State.resolveOn_core (s.lift l) l.who e.toEffect l.ref l.source
       rw [TrigEffect.toEffect_growth, State.lift_core] at this
       rw [State.unlift_core]
       omega
@@ -3188,10 +3231,10 @@ theorem State.resolveBody_core (s : State) (neg : List Nat) (pos : Nat) (l : Lin
         · exact State.destroyFaceUp_core _ _ _
         · exact Nat.le_refl _
       · dsimp only
-        have h0 := State.resolve_core (s.lift l) l.who l.effect l.ref l.source
+        have h0 := State.resolveOn_core (s.lift l) l.who l.effect l.ref l.source
         rw [State.lift_core] at h0
-        have := State.core_settle (t := ((s.lift l).resolve l.who l.effect l.ref l.source).unlift s l) (s := s) (l := l)
-          (by rw [State.unlift_core]; exact h0)
+        have := State.core_settle (t := ((s.lift l).resolveOn l.who l.effect l.ref l.source).unlift s l) (s := s)
+          (l := l) (by rw [State.unlift_core]; exact h0)
         omega
 
 /-- 结算一环：离开连锁（至少 -1）；代价诱发的效果从这一环变成诱发了的效果（`Pend.weight` 不变） -/

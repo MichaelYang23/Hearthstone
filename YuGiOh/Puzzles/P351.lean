@@ -1111,4 +1111,84 @@ theorem puzzle373_rules :
       hit 0 0 = some 7200 ∧ hit 0 1 = some 6000 ∧ hit 1 1 = some 7300) := by
   decide +kernel
 
+/-! ## 残局 374：禁忌的圣枪
+
+自己场上有恶魔召唤（攻 2500），手卡是禁忌的圣枪（以场上 1 只表侧表示怪兽为对象；这个回合那只怪兽攻击力下降 800，不受这张卡以外的
+魔法·陷阱卡的效果影响）。对手盖着神圣防护罩 -反射镜力-，基本分 1700。
+
+把圣枪用在自己的恶魔召唤上：变成 1700，反射镜力破坏不了它。 -/
+
+def puzzle374 (lp : Nat) : State :=
+  State.setup { monsters := [summonedSkull.toMonster], hand := [forbiddenLance] }
+    { lp, spellTraps := [mirrorForce.toSet] }
+
+theorem puzzle374_line :
+    (puzzle374 1700).isLethal [.activate 0 (some (.monster .mine 0)), .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .activateSet 0 none, .pass, .pass, .pass, .pass] = true := by
+  decide +kernel
+
+theorem puzzle374_wins : (puzzle374 1700).Wins := by win_search
+
+theorem puzzle374_lp1701 : ¬ (puzzle374 1701).Wins := by no_win_search
+
+/-- 反射镜力只破坏别的怪兽。先适用的圣枪让之后的突进、第二张圣枪都没有效果，先适用的突进还在；连锁突进发动圣枪也一样。已经装备着的、
+之后装备的黑项链都不加攻击力。也可以用在对方的怪兽上，雷击就破坏不了它 -/
+theorem puzzle374_rules :
+    (let s := fun h => State.setup { monsters := [summonedSkull.toMonster, celticGuardian.toMonster], hand := h }
+        { monsters := [summonedSkull.toMonster], spellTraps := [mirrorForce.toSet] };
+      let on := fun (i m : Nat) => [Action.activate i (some (.monster .mine m)), .pass, .pass];
+      ((s [forbiddenLance]).run (on 0 0 ++ [.toBattle, .pass, .pass, .attack 0 (some 0), .pass,
+        .activateSet 0 none, .pass, .pass])).map (·.atksOf .mine) = some [1700] ∧
+      ((s [forbiddenLance, rushRecklessly]).run (on 0 0 ++ on 0 0)).map (·.atksOf .mine) = some [1700, 1400] ∧
+      ((s [forbiddenLance, rushRecklessly]).run (on 1 0 ++ on 0 0)).map (·.atksOf .mine) = some [2400, 1400] ∧
+      ((s [forbiddenLance, rushRecklessly]).run [.activate 1 (some (.monster .mine 0)), .pass,
+        .activate 0 (some (.monster .mine 0)), .pass, .pass]).map (·.atksOf .mine) = some [1700, 1400] ∧
+      ((s [forbiddenLance, forbiddenLance]).run (on 0 0 ++ on 0 0)).map (·.atksOf .mine) = some [1700, 1400] ∧
+      ((s [forbiddenLance, blackPendant]).run (on 1 0 ++ on 0 0)).map (·.atksOf .mine) = some [1700, 1400] ∧
+      ((s [forbiddenLance, blackPendant]).run (on 0 0 ++ on 0 0)).map (·.atksOf .mine) = some [1700, 1400] ∧
+      ((s [forbiddenLance, raigeki]).run [.activate 0 (some (.monster .opp 0)), .pass, .pass, .activate 0 none,
+        .pass, .pass]).map (·.atksOf .opp) = some [1700]) := by
+  decide +kernel
+
+/-! ## 残局 375：怒怒怒机器人
+
+自己场上有里侧守备表示的怒怒怒机器人（攻 1800；不能通常召唤，只能盖放；这张卡攻击的场合，直到伤害步骤结束时不受这张卡以外的卡的
+效果影响），手卡是突进（攻击力上升 700）。对手盖着反射镜力和炸裂装甲，基本分 2500。
+
+反转召唤，在攻击之前用突进：2500，攻击的时候两张陷阱都破坏不了它。攻击宣言以后再用的突进也没有效果。 -/
+
+def puzzle375 (lp : Nat) : State :=
+  State.setup { monsters := [dododoBot.toMonster .faceDown], hand := [rushRecklessly] }
+    { lp, spellTraps := [mirrorForce.toSet, sakuretsuArmor.toSet] }
+
+theorem puzzle375_line :
+    (puzzle375 2500).isLethal [.changePosition 0, .pass, .pass, .activate 0 (some (.monster .mine 0)), .pass, .pass,
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .activateSet 0 none, .pass, .activateSet 0 none, .pass, .pass,
+      .pass, .pass] = true := by
+  decide +kernel
+
+theorem puzzle375_wins : (puzzle375 2500).Wins := by win_search
+
+theorem puzzle375_lp2501 : ¬ (puzzle375 2501).Wins := by no_win_search
+
+/-- 手卡的怒怒怒机器人不能召唤，可以盖放。攻击宣言以后突进没有效果，反射镜力只破坏别的怪兽；攻击结束以后突进又有效果。别的怪兽攻击时
+它没有抗性；攻击宣言之前也没有（对方的和平使者让它不能攻击） -/
+theorem puzzle375_rules :
+    (let s := fun h => State.setup { monsters := [dododoBot.toMonster, celticGuardian.toMonster], hand := h }
+        { spellTraps := [mirrorForce.toSet] };
+      let go := [Action.toBattle, .pass, .pass];
+      ((s [dododoBot]).run [.summon 0 []]).isSome = false ∧
+      ((s [dododoBot]).run [.set 0 []]).isSome = true ∧
+      ((s [rushRecklessly]).run (go ++ [.attack 0 none, .activate 0 (some (.monster .mine 0)), .pass, .pass])).map
+        (·.atksOf .mine) = some [1800, 1400] ∧
+      ((s []).run (go ++ [.attack 0 none, .pass, .activateSet 0 none, .pass, .pass])).map (·.atksOf .mine) =
+        some [1800] ∧
+      ((s []).run (go ++ [.attack 1 none, .pass, .activateSet 0 none, .pass, .pass])).map (·.atksOf .mine) =
+        some [] ∧
+      ((s [rushRecklessly]).run (go ++ [.attack 0 none, .pass, .pass, .pass, .pass,
+        .activate 0 (some (.monster .mine 0)), .pass, .pass])).map (·.atksOf .mine) = some [2500, 1400]) ∧
+    ((State.setup { monsters := [dododoBot.toMonster] } { spellTraps := [Puzzles.faceUp messengerOfPeace] }).run
+      [.toBattle, .pass, .pass, .attack 0 none]).isSome = false := by
+  decide +kernel
+
 end YuGiOh.Puzzles

@@ -412,12 +412,32 @@ inductive FxKind where
   | spell | trap | monster
   deriving Repr, DecidableEq
 
-/-- 发动、结算的一个效果的来源，「不能成为效果的对象」「不会被效果破坏」（`Ward.stops`）只看这些：发动的一方 `who`，
-是哪种卡的效果 `kind`，`aims`：是取对象的效果 -/
+/-- 一个效果的来源，「不能成为效果的对象」「不会被效果破坏」（`Ward.stops`）、「不受……的效果影响」（`Immune.stops`）
+只看这些：发动的一方（持续效果的话是卡的控制者）`who`，是哪种卡的效果 `kind`，`aims`：是取对象的效果 -/
 structure Source where
   who : Side
   kind : FxKind
   aims : Bool := false
+  /-- 持续效果，不是发动的效果（`Immune.acts`） -/
+  lasting : Bool := false
+  /-- 有这个效果的卡在场上的编号（怪兽在场上发动的效果：`Link.mon`；持续效果：那张卡）。
+  怪兽总是受自己的效果影响 -/
+  id : Option Nat := none
+  /-- 让怪兽离场，但不是破坏（除外）：「不会被效果破坏」挡不住，「不受……的效果影响」挡得住（`killer`） -/
+  ban : Bool := false
+  deriving Repr, DecidableEq
+
+/-- 「不受……的效果影响」：`foe` 为真时只有对方的卡的效果，`kinds` 不是空的话只有这几种卡的效果，`acts` 为真时只有
+发动的效果（持续效果照样适用）；怪兽自己的效果总是照样适用（`Immune.stops`）。
+不受影响的怪兽还是可以成为对象，也可以作为代价、素材（融合、仪式这些效果的素材除外）、被战斗破坏；
+不受影响的效果对它什么也不做：不破坏、不除外、不回到手卡、不改变表示形式和控制权、攻击力这些不变化、效果不无效，
+场地魔法这些的持续效果也不适用（`State.immuneTo`）。之前已经受到的效果（突进这些）留着。
+哪些怪兽不受影响见 `Exempt`（持续效果）、`Pump.immune` 这些（这回合） -/
+structure Immune where
+  foe : Bool := false
+  /-- 天下人 紫炎（陷阱卡）、深海战士（魔法卡）、禁忌的圣枪（魔法·陷阱卡） -/
+  kinds : List FxKind := []
+  acts : Bool := false
   deriving Repr, DecidableEq
 
 /-- 一种保护：「不会被战斗破坏」（`battle`），「不能成为效果的对象」（`target`），「不会被效果破坏」（`destroy`）。
@@ -703,6 +723,8 @@ structure SummonFrom where
   /-- 「无视召唤条件」特殊召唤手卡的仪式怪兽（`Card.canCall`）：没有正规召唤过的仪式怪兽也可以，
   这样特殊召唤的不算正规召唤过（`Monster.improper`）。限定解除、仪水镜的幻影术 -/
   ritual : Bool := false
+  /-- 特殊召唤的怪兽这回合不受这些效果影响（`Monster.immunes`）。雾动机龙突进 -/
+  immune : Option Immune := none
   deriving Repr, DecidableEq
 
 /-- 从手卡。古之规则、光子引导 -/
@@ -799,6 +821,9 @@ structure Pump where
   只能在还能进入战斗阶段的时候发动（`State.canEnterBP`；ygopro 的 `Duel.IsAbleToEnterBP`）；
   对象在结算时变成里侧表示（还在场上）也记下。奇异三叶草 -/
   twice : Bool := false
+  /-- `twice` 没有上面的这些限制：什么时候、以什么怪兽为对象都能发动，对象在结算时变成里侧表示的话什么也没有。
+  幻奏的幻像 -/
+  anyTime : Bool := false
   /-- 「这张卡发动的回合，自己场上存在的其他怪兽不能攻击宣言」：结算时记下对象（`Player.attackOnly`）。奇异三叶草 -/
   solo : Bool := false
   /-- 只能以被攻击的自己的怪兽为对象（攻击怪兽要在场上；ygopro：`Duel.GetAttackTarget()`、
@@ -806,6 +831,9 @@ structure Pump where
   attacked : Bool := false
   /-- 结算时再加上攻击怪兽的原本攻击力的一半（小数进位，ygopro：`math.ceil(atk/2)`；`State.pumpBy`）。半反击 -/
   half : Bool := false
+  /-- 那只怪兽这回合还不受这些效果影响（`Monster.immunes`）。禁忌的圣枪（魔法·陷阱卡）、No.81 超重型炮塔列车 优越多拉炮
+  （`n` 是 0：只有这个） -/
+  immune : Option Immune := none
   deriving Repr, DecidableEq
 
 /-- 召唤被无效的怪兽怎么处理（`Effect.negateSummon`） -/
@@ -850,6 +878,8 @@ structure Grow where
   per : Option Tally := none
   sum : Option MonsterFilter := none
   dfn : Bool := false
+  /-- 这张卡这回合还不受这些效果影响（`Monster.immunes`）。入魔死神 塔那托斯（别的怪兽的效果） -/
+  immune : Option Immune := none
   deriving Repr, DecidableEq
 
 /-- 场上满足 `f` 的怪兽全部攻击力变化（`Effect.raise`；不取对象）：发动的一方场上（`mine`）和 / 或对方场上（`opp`）的，
@@ -867,6 +897,14 @@ structure Raise where
   per : Option Tally := none
   dfn : Bool := false
   need : Bool := false
+  /-- 只有现在的攻击力 `minAtk` 以上的（`Raise.hits`）。黑魔导幻像（2000） -/
+  minAtk : Nat := 0
+  /-- 那些怪兽的效果也无效（`Monster.negate`）。黑魔导幻像 -/
+  negate : Bool := false
+  /-- 那些怪兽这回合还有这种保护（`Monster.wards`）。黑魔导幻像（不会被战斗破坏） -/
+  ward : Option Ward := none
+  /-- 那些怪兽这回合还不受这些效果影响（`Monster.immunes`）。侵略的泛发感染、星圣·欧米伽星云（`n` 是 0） -/
+  immune : Option Immune := none
   deriving Repr, DecidableEq
 
 /-- 「攻击力变成……」变成多少（`SetStat`、`State.setVals`）。「一半」的小数进位（ygopro：`math.ceil`） -/
@@ -945,6 +983,8 @@ structure SetStat where
   ward : Option Ward := none
   /-- 这回合已经受到过这个效果的怪兽（有 `ward` 这种保护的）不能再作为对象，结算时再看一次。极弱音 -/
   fresh : Bool := false
+  /-- 那只怪兽这回合还不受这些效果影响（`Monster.immunes`）。水物语-浦岛 -/
+  immune : Option Immune := none
   deriving Repr, DecidableEq
 
 /-- 攻击力和守备力都要看的：没有守备力的连接怪兽不受影响，也不能作为对象（ygopro：`IsDefenseAbove(0)`） -/
@@ -1678,9 +1718,9 @@ inductive ExtraKind where
   /-- 融合怪兽：素材是一张对一个条件的 `mats`（「「青眼白龙」+「青眼白龙」+「青眼白龙」」
   「1 只「宝石骑士」怪兽 + 1 只岩石族怪兽」）。只能用融合魔法（`Effect.fusion`）融合召唤 -/
   | fusion (mats : List CardFilter)
-  /-- 同调怪兽：1 只满足 `tuner` 的调整 + 满足 `nonTuner` 的调整以外的怪兽（`more` 为真时 1 只以上，否则正好 1 只），
-  素材的等级合计等于这只怪兽的等级 -/
-  | synchro (tuner nonTuner : CardFilter) (more : Bool)
+  /-- 同调怪兽：1 只满足 `tuner` 的调整 + 满足 `nonTuner` 的调整以外的怪兽（`more` 为真时 `least` 只以上，否则正好 1 只），
+  素材的等级合计等于这只怪兽的等级。极神圣帝 奥丁、不死之魔王 骸骨恶魔（2 只以上） -/
+  | synchro (tuner nonTuner : CardFilter) (more : Bool) (least : Nat := 1)
   /-- 超量怪兽：阶级 `rank`；素材是 `n` 只（`more` 为真时 `n` 只以上）等级 `level`、满足 `f` 的怪兽。
   素材不送去墓地，放在这只怪兽下面（`Monster.xyzMats`） -/
   | xyz (rank level n : Nat) (more : Bool) (f : CardFilter)
@@ -1824,6 +1864,8 @@ inductive FluxWhen where
   | battle (mine : Bool)
   /-- 自己墓地里有怪兽，而且原本的种族都和被影响的这只怪兽的种族一样。一族的团结 -/
   | kin
+  /-- 被影响的这只怪兽正在攻击（从攻击宣言到伤害步骤结束）。怒怒怒机器人 -/
+  | attacks
   deriving Repr, DecidableEq
 
 /-- 按条件、按张数的持续的攻击力·守备力变化（`State.flux`）：怪兽的（`MonsterSpec.fluxes`，表侧表示在场上时）和
@@ -1849,6 +1891,24 @@ structure Flux where
   equips : Bool := false
   whens : List FluxWhen := []
   fixed : Bool := false
+  deriving Repr, DecidableEq
+
+/-- 「不受……的效果影响」的持续效果：怪兽的（`MonsterSpec.exempts`，表侧表示在场上时）和魔法陷阱卡的（`Aura.exempt`；
+装备卡只对装备的怪兽）。`whens` 的条件都满足时，场上满足 `f` 的表侧表示怪兽（`f.side` 相对于有这个效果的卡的控制者；
+`me` 为真时只有这只怪兽自己，`others` 为真时不包括这只怪兽的同名怪兽；`normal` 为真时只有通常怪兽，`plain` 为真时只有
+效果怪兽以外的怪兽，`owned` 为真时只有这张卡的控制者持有的怪兽）不受 `immune` 这些效果影响（`State.immunities`）。
+天下人 紫炎（`me`，陷阱卡）、深海战士（`me`，场上有「海」存在的场合，魔法卡）、白骨夫人（3 星以下的不死族怪兽，
+魔法·陷阱卡）、绝对魔法禁止区域（`plain`，魔法卡）、沙尘之结界（`normal`，对方的魔法卡）、
+暴君的威压（`owned`，陷阱卡） -/
+structure Exempt where
+  f : MonsterFilter := {}
+  me : Bool := false
+  others : Bool := false
+  normal : Bool := false
+  plain : Bool := false
+  owned : Bool := false
+  immune : Immune := {}
+  whens : List FluxWhen := []
   deriving Repr, DecidableEq
 
 /-- 怪兽自己的「不会被战斗破坏」（`MonsterSpec.battleProof`，`State.battleGuard`），这张卡表侧表示时才有：
@@ -2057,6 +2117,8 @@ structure MonsterSpec where
   battleProof : Option BattleProof := none
   /-- 怪兽的持续效果：场上满足条件的怪兽不会被战斗破坏（`Shield`，`State.shielded`）。亚马逊女王 -/
   shields : List Shield := []
+  /-- 怪兽的持续效果：场上满足条件的怪兽不受一些效果影响（`Exempt`，`State.immuneTo`）。天下人 紫炎、深海战士 -/
+  exempts : List Exempt := []
   /-- 「这张卡进行的战斗中自己不受战斗伤害」：这只怪兽进行战斗的伤害计算时，它的控制者受到的战斗伤害是 0
   （`Monster.battleDamage`）。重型战士、亚马逊格斗战士 -/
   noBattleDamage : Bool := false
@@ -2107,6 +2169,14 @@ structure MonsterSpec where
   不解放就能通常召唤这张卡（只是召唤，不能盖放）。电子鲨（自己场上有表侧表示的水属性怪兽）、
   强力侵略者（对方场上有 2 只以上怪兽）、光神机-樱火（没有条件；「结束阶段送去墓地」在建模的回合之外） -/
   freeSummon : Option ProcCond := none
+  /-- 「这张卡不能通常召唤，可以盖放」（`MonsterSpec.normalOk`；ygopro 的 `EFFECT_LIMIT_SUMMON_PROC` 只管召唤）。
+  怒怒怒机器人 -/
+  setOnly : Bool := false
+  /-- 「这张卡的卡名只要在墓地存在当作『……』使用」（`Card.buried`）。白骨夫人（「白骨」） -/
+  graveName : Option String := none
+  /-- 「把这张卡上级召唤的场合，解放的怪兽必须是……族怪兽」（盖放也一样；`MonsterSpec.normalOk`；ygopro 的
+  `EFFECT_TRIBUTE_LIMIT`）；空的话不限。对流气圈鸟（鸟兽族） -/
+  tributeRaces : List Race := []
   /-- 「这张卡可以不用解放作召唤**·盖放**」：同样的条件成立的话，不解放也能盖放（ygopro 的 `EFFECT_SET_PROC`）。
   可变机兽 炮手龙 -/
   freeSet : Bool := false
@@ -2224,6 +2294,8 @@ inductive Aura where
   | ward (f : MonsterFilter) (w : Ward)
   /-- 按条件、按张数的攻击力·守备力变化（`Flux`，`State.flux`；装备卡：只对装备的怪兽）。联合军、强者的苦痛、地狱联盟 -/
   | flux (x : Flux)
+  /-- 满足条件的怪兽不受一些效果影响（`Exempt`，`State.immuneTo`；装备卡：只对装备的怪兽）。绝对魔法禁止区域 -/
+  | exempt (e : Exempt)
   deriving Repr, DecidableEq
 
 /-- 卡的种类 -/
@@ -2462,6 +2534,9 @@ structure Monster where
   /-- 这回合这只怪兽有的保护：效果给的（`Effect.ward`、`SetStat.ward`）。离场、变成里侧表示时消失；这只怪兽的效果被无效
   也不消失（别的卡给的） -/
   wards : List Ward := []
+  /-- 这回合这只怪兽不受这些效果影响：效果给的（`Pump.immune` 这些），连同给的一方（`Immune.foe` 看的是这一方的对方）。
+  离场、变成里侧表示时消失 -/
+  immunes : List (Side × Immune) := []
   deriving Repr, DecidableEq
 
 /-- 魔法与陷阱区里的一张卡：盖放的（都是上一回合以前盖放的，所以都可以发动），
@@ -2514,8 +2589,11 @@ structure Player where
   noBattleDamage : Bool := false
   /-- 这回合怪兽不会被战斗破坏（和睦的使者） -/
   battleProtected : Bool := false
-  /-- 这回合自己场上满足条件的怪兽有的保护（`WardFor.field`）：之后上场的怪兽也有 -/
-  shelters : List (MonsterFilter × Ward) := []
+  /-- `battleProtected` 是哪些效果给的：不受这些效果影响的怪兽没有这样的保护（`State.protects`；空的话不看） -/
+  protectors : List Source := []
+  /-- 这回合自己场上满足条件的怪兽有的保护（`WardFor.field`）和给它的效果：之后上场的怪兽也有，
+  不受那个效果影响的怪兽没有 -/
+  shelters : List (MonsterFilter × Ward × Option Source) := []
   /-- 这回合不能发动的卡名（三眼怪、黑森林的魔女加入手卡的卡；已经发动过的「1 回合只能发动 1 张」的卡） -/
   locked : List String := []
   /-- 这回合发动过的卡的誓约（`Card.oath`）：其中有一个禁止的事，这回合就不能做。
@@ -2661,11 +2739,12 @@ inductive Ref where
   | graves (mine opp : List (Nat × Card))
   deriving Repr, DecidableEq
 
-/-- 发动、结算 `who` 的卡 `c`（`none`：怪兽的效果，或者魔法·陷阱卡在墓地发动、离场时诱发的效果 `fx`）的效果 `e` 的来源。
+/-- 发动、结算 `who` 的卡 `c`（`none`：怪兽的效果，或者魔法·陷阱卡在墓地发动、离场时诱发的效果 `fx`）的效果 `e` 的来源
+（在场上发动的怪兽效果的话，`id` 是那只怪兽的编号）。
 在墓地发动、离场时诱发的效果不分魔法还是陷阱，都算魔法卡的（只分得出来的话才有区别的「陷阱卡的效果」的保护只管破坏，
 收录的卡里没有这样的陷阱卡的效果会破坏怪兽） -/
-def Source.of (who : Side) (c : Option CardKind) (fx : Bool) (e : Effect) : Source :=
-  { who, aims := e.aims,
+def Source.of (who : Side) (c : Option CardKind) (fx : Bool) (e : Effect) (id : Option Nat := none) : Source :=
+  { who, aims := e.aims, id,
     kind := match c with
       | some (.trap ..) => .trap
       | some (.spell ..) => .spell
@@ -2972,7 +3051,8 @@ def Monster.toCard (m : Monster) : Card :=
 「这张卡不能特殊召唤」、仪式怪兽、召唤规则的特殊召唤、可以不用解放作召唤、手坑这些只在场上以外用的也留着 -/
 def MonsterSpec.strip (m : MonsterSpec) : MonsterSpec :=
   { m with piercing := false, directAttack := false, doubleAttack := false, combo := false, atkPer := none,
-           boosts := [], fluxes := [], battleProof := none, shields := [], noBattleDamage := false,
+           boosts := [], fluxes := [], battleProof := none, shields := [], exempts := [],
+           noBattleDamage := false,
            doubleTribute := none,
            inBattle := [], noTraps := false, foeNoTrapsInBattle := false, spLock := none, spLockFoe := false,
            sumNoTraps := false, defAfterAttack := false, defAtBattleEnd := false, screen := none,
@@ -3111,6 +3191,13 @@ def Card.isMonster (c : Card) : Bool :=
   match c.kind with
   | .monster _ => true
   | _ => false
+
+/-- 在墓地里的卡 `c` 的卡名当作别的名字的话（`MonsterSpec.graveName`），换成那个名字：数墓地的卡（`State.perCount`）时用。
+卡池里只有守护神之矛（和装备怪兽同名的卡）会看到它：别的看墓地卡名的卡找的都不是「白骨」 -/
+def Card.buried (c : Card) : Card :=
+  match c.kind with
+  | .monster m => { c with name := m.graveName.getD c.name }
+  | _ => c
 
 @[simp] theorem Card.reset_kind (c : Card) : c.reset.kind = c.kind := rfl
 

@@ -875,7 +875,7 @@ def fusion_slots(line: str) -> list[str]:
     return slots
 
 
-SYNCHRO_RE = (r'(?:1 (?P<tw>.*?)Tuner|"(?P<tn>[^"]+)") \+ (?P<n>1\+|1 or more|1) '
+SYNCHRO_RE = (r'(?:1 (?P<tw>.*?)Tuner|"(?P<tn>[^"]+)") \+ (?P<n>[12]\+|1 or more|1) '
               r"non-Tuner(?:s|(?: (?P<nw>.*?))? monsters?)")
 # "2 Level 8 Normal Monsters" (Thunder End Dragon: `Card.IsXyzType(TYPE_NORMAL)`)
 XYZ_RE = r"(?P<n>\d+)(?P<more>\+| or more)? Level (?P<lv>\d+) (?P<who>.*?)(?:monsters|(?P<normal>Normal Monsters))"
@@ -903,7 +903,8 @@ def extra_kind(c: dict, line: str) -> str:
         if not m:
             raise Unsupported(line)
         tuner = name_filter(m["tn"]) if m["tn"] else strict_filter(m["tw"])
-        return f'.synchro {tuner} {strict_filter(m["nw"] or "")} {"false" if m["n"] == "1" else "true"}'
+        return f'.synchro {tuner} {strict_filter(m["nw"] or "")} {"false" if m["n"] == "1" else "true"}' \
+            + (" 2" if m["n"] == "2+" else "")
     if "Xyz" in tl:
         m = re.fullmatch(XYZ_RE, line)
         if not m:
@@ -2106,6 +2107,97 @@ SPELL_TEMPLATES += [
     (r"This turn, monsters you control cannot be destroyed by battle or by card effects\.",
      lambda m: f".ward (.field {{ faceDown := true }}) {WARD_TURN}"),
 ]
+# "... is unaffected by ... effects (this turn)" (`Immune`, see `State.immuneTo` in YuGiOh/Rules.lean):
+# EFFECT_IMMUNE_EFFECT with a value function on the effect that would apply: `te:IsActiveType(...)` (`Immune.kinds`),
+# `te:GetOwnerPlayer()` against the owner of the effect ("your opponent's ...", `Immune.foe`), and usually
+# `te:GetOwner()~=e:GetOwner()`: the effect that gives it still applies ("other"; the model applies the change and the
+# immunity together). For "all" kinds the monster's own effects still apply to it (`Source.id`).
+# The scripts register it on the monster until the end of the turn (Forbidden Lance also -800 ATK; March Towards
+# Ragnarok, Divine Dragon Knight Felgrand also EFFECT_DISABLE), on the face-up monsters at resolution (`Raise`),
+# as a continuous effect of a monster (EFFECT_TYPE_SINGLE, or EFFECT_TYPE_FIELD on a group; `MonsterSpec.exempts`)
+# or of a Continuous Spell or Trap (`Aura.exempt`).
+IMMUNE_BY = {
+    "the effects of Trap Cards": "[.trap]", "other Trap Cards": "[.trap]", "Trap effects": "[.trap]",
+    "any Spell Cards": "[.spell]", "Spell effects": "[.spell]", "other Spell effects": "[.spell]",
+    "the effects of Spell Cards": "[.spell]", "your opponent's Spell Cards": "[.spell]",
+    "Spell/Trap effects": "[.spell, .trap]", "other Spell/Trap effects": "[.spell, .trap]",
+    "Spell/Trap Cards and effects": "[.spell, .trap]", "the effects of other Spells/Traps": "[.spell, .trap]",
+    "your opponent's Spell/Trap effects": "[.spell, .trap]", "other monster effects": "[.monster]",
+    "all other card effects": "", "other card effects": "", "other cards' effects": "", "card effects": "",
+    "your opponent's card effects": ""}
+IMMUNE_RE = "|".join(re.escape(x) for x in sorted(IMMUNE_BY, key=len, reverse=True))
+IMMUNE_KIND_ZH = {"[.trap]": "陷阱卡的", "[.spell]": "魔法卡的", "[.spell, .trap]": "魔法·陷阱卡的",
+                  "[.monster]": "怪兽的", "": ""}
+
+
+def immune_rec(by: str) -> str:
+    """The `Immune` of a phrase of IMMUNE_BY."""
+    fields = (["foe := true"] if by.startswith("your opponent's") else []) + \
+        ([f"kinds := {IMMUNE_BY[by]}"] if IMMUNE_BY[by] else [])
+    return "{ " + ", ".join(fields) + " }" if fields else "{}"
+
+
+def immune_zh(by: str) -> str:
+    """"不受……的效果影响"."""
+    kind = IMMUNE_KIND_ZH[IMMUNE_BY[by]]
+    whose = "对方的" if by.startswith("your opponent's") else "" if kind else "其他卡的"
+    return f"不受{whose}{kind}效果影响"
+
+
+def immune_pump(by: str, f: str = "{}", *more: str) -> str:
+    """The `Effect.pump` of a target that is only unaffected by effects (and `more`)."""
+    fields = ([f"f := {f}"] if f != "{}" else []) + (["n := 0"] if not any(x.startswith("n := ") for x in more) else [])
+    return ".pump { " + ", ".join(fields + list(more) + [f"immune := some {immune_rec(by)}"]) + " }"
+
+
+def series_mine(name: str) -> str:
+    """The `MonsterFilter` of your own monsters of an archetype."""
+    return series_monsters(name).removesuffix(" }") + ", side := some .mine }"
+
+
+SPELL_TEMPLATES += [
+    # Forbidden Lance (EFFECT_FLAG_DAMAGE_STEP as in PUMP)
+    (r"Target 1 face-up monster on the field; until the end of this turn, that target loses (\d+) ATK, but is "
+     rf"unaffected by ({IMMUNE_RE})\.", lambda m: immune_pump(m[2], "{}", "up := false", f"n := {m[1]}")),
+    # Infestation Pandemic: `Duel.IsExistingMatchingCard` when it is activated (`Raise.need`)
+    (rf'All face-up "([^"]+)" monsters you currently control are unaffected by ({IMMUNE_RE}) this turn\.',
+     lambda m: f".raise {{ f := {series_monsters(m[1])}, n := 0, need := true, immune := some {immune_rec(m[2])} }}"),
+    # Crusadia Power
+    (rf'Target 1 ("[^"]+") monster you control; that (?:"[^"]+") monster is unaffected by ({IMMUNE_RE}) this turn, '
+     r"except its own\.", lambda m: immune_pump(m[2], series_mine(m[1].strip('"')))),
+    # March Towards Ragnarok (`tc` keeps the immunity while its effects are negated: `effect::reset` ignores
+    # RESET_DISABLE when the owner of the effect is another card)
+    (rf'Target 1 ("[^"]+") monster you control; until the end of this turn, its effects are negated, also that face-up '
+     rf"monster is unaffected by ({IMMUNE_RE})\.",
+     lambda m: immune_pump(m[2], series_mine(m[1].strip('"')), "negate := true")),
+]
+TRAP_TEMPLATES += [
+    # Melodious Illusion: `tc:IsControler(tp)` at resolution (no effect of the model changes the control in between);
+    # EFFECT_EXTRA_ATTACK without a condition on the target or on the Phase (`Pump.anyTime`)
+    (rf'Target 1 ("[^"]+") monster you control; this turn, that face-up monster you control is unaffected by '
+     rf"({IMMUNE_RE}), and it can make a second attack during each Battle Phase\.",
+     lambda m: (".free", immune_pump(m[2], series_mine(m[1].strip('"')), "twice := true", "anyTime := true"))),
+    # Black Illusion: `c:IsAttackAbove(2000)` when it is activated and at resolution (`Raise.minAtk`)
+    (rf"Until the end of this turn, all ({ATTR_RE}) ({RACE_RE})(?:-Type)? monsters with (\d+) or more ATK you "
+     rf"currently control cannot be destroyed by battle, their effects are negated, also they are unaffected by "
+     rf"({IMMUNE_RE})\.",
+     lambda m: (".free", f".raise {{ f := {lean_filter(m[1], races=f'[.{RACE_LEAN[m[2]]}]')}, n := 0, need := true, "
+                f"minAtk := {m[3]}, negate := true, ward := some {{ battle := true }}, "
+                f"immune := some {immune_rec(m[4])} }}")),
+    # Dinomist Rush (it is destroyed during the End Phase, after the turn the model covers)
+    (rf'Special Summon 1 ("[^"]+") monster from your Deck, and if you do, it is unaffected by ({IMMUNE_RE})'
+     r"(?:, also destroy it during the End Phase)?\.",
+     lambda m: (".free", f".summonCard {{ fromDeck := true, immune := some {immune_rec(m[2])} }} "
+                f"{strict_filter(m[1])} none")),
+]
+# Aqua Story - Urashima (EFFECT_FLAG_DAMAGE_STEP as in PUMP): "Target 1 monster" is `Card.IsFaceup` in the script; a
+# Trap (`classify_trap` reads its condition, `cond_of`, and then the Spell templates)
+SPELL_TEMPLATES += [
+    (rf"Target 1 monster on the field; until the end of this turn, its effects are negated, its ATK/DEF become (\d+), "
+     rf"also it is unaffected by ({IMMUNE_RE})\.",
+     lambda m: set_stat("(.one {})", f"(.const {m[1]})", "ATK/DEF", negate=True).removesuffix(" }")
+     + f", immune := some {immune_rec(m[2])} }}"),
+]
 # Red Gardna: from the hand (sent to the GY as the cost, not discarded) when the opponent activates any card or effect
 # (EVENT_CHAINING with `ep~=tp`), with a face-up "Red Dragon Archfiend" monster; `aux.indoval`, face-down monsters too.
 HAND_TRAP_CONDS = [
@@ -3177,6 +3269,11 @@ SET_TARGET = rf"target 1 {SET_WHO}; {SET_CH}"
 SET_ME = rf"(?:this card's ATK becomes double its original ATK){SET_TIME}\."
 SET_ME_YOU = (rf"You can (?:make this card's ATK become double its original ATK{SET_TIME}\.|double the original ATK of "
               r"this card once per turn\.)")
+IGNITION_TEMPLATES += [
+    # Odin, Father of the Aesir
+    (ONCE + rf"You can make this card be unaffected by ({IMMUNE_RE}) until the end of this turn\.",
+     lambda m: ign(f".trig (.grow {{ immune := some {immune_rec(m[2])} }})", once=bool(m[1]))),
+]
 # "Destroy this card" during the End Phase is after the turn the model covers.
 SET_ME_END = (r"(?: Once per turn, during the End Phase, if this effect was activated: Destroy this card\."
               r"| If you used this effect, destroy this card during the End Phase\.)?")
@@ -3303,6 +3400,24 @@ QUICK_TEMPLATES = [
          "(.one " + series_monsters(m[2].strip('"')).removesuffix(" }") + ", side := some .mine })",
          f"(.origTo {m[4]})")
          .removesuffix(" }") + f", below := some {m[3]} }}", once=True, detach=int(m[1]))),
+]
+QUICK_ONCE = r"Once per turn(?: \(Quick Effect\)|, during either player's turn): "
+QUICK_TEMPLATES += [
+    # Evilswarm Thanatos: this card itself, still face-up at resolution
+    (QUICK_ONCE + DETACH + rf"; this face-up card is unaffected by ({IMMUNE_RE}) this turn\.",
+     lambda m: quick(".free", f".grow {{ immune := some {immune_rec(m[2])} }}", once=True, detach=int(m[1]))),
+    # Number 81: Superdreadnought Rail Cannon Super Dora: any face-up monster on either field
+    (QUICK_ONCE + DETACH + rf", then target 1 face-up monster on the field; that target is unaffected by "
+     rf"({IMMUNE_RE}), except its own, until the end of this turn\.",
+     lambda m: quick(".free", immune_pump(m[2]), once=True, detach=int(m[1]))),
+    # Divine Dragon Knight Felgrand
+    (QUICK_ONCE + DETACH + r", then target 1 face-up monster on the field; this turn, its effects are negated, but it "
+     rf"is unaffected by ({IMMUNE_RE})\.",
+     lambda m: quick(".free", immune_pump(m[2], "{}", "negate := true"), once=True, detach=int(m[1]))),
+    # Constellar Omega: no monster is needed when it is activated (no target function)
+    (QUICK_ONCE + DETACH + rf'; "([^"]+)" monsters you currently control are unaffected by ({IMMUNE_RE}) this turn\.',
+     lambda m: quick(".free", f".raise {{ f := {series_monsters(m[2])}, n := 0, immune := some {immune_rec(m[3])} }}",
+                     once=True, detach=int(m[1]))),
 ]
 
 TRIG_WHEN_ZH = {
@@ -3507,6 +3622,15 @@ CONTINUOUS_SPELL_TEMPLATES = [
      r'damage calculation only\.',
      lambda m: clash(boost_filter(m[1], side="some .mine"), attacker=True, weaker=True, au=int(m[2]))),
 ]
+# "All face-up monsters, except for Effect Monsters, are unaffected by other Spell effects." and the like
+# (`Aura.exempt`).
+# Non-Spellcasting Area: `not c:IsType(TYPE_EFFECT)`; Dust Barrier: TYPE_NORMAL (Tokens too).
+CONTINUOUS_SPELL_TEMPLATES += [
+    (rf"All face-up monsters, except for Effect Monsters, are unaffected by ({IMMUNE_RE})\.",
+     lambda m: {"effect": ".nothing", "auras": [f".exempt {{ plain := true, immune := {immune_rec(m[1])} }}"]}),
+    (rf"Face-up Normal Monsters on the field are unaffected by ({IMMUNE_RE})\.",
+     lambda m: {"effect": ".nothing", "auras": [f".exempt {{ normal := true, immune := {immune_rec(m[1])} }}"]}),
+]
 CONTINUOUS_TRAP_TEMPLATES = [
     (r"Level (\d+) or higher monsters cannot attack\.",
      lambda m: {"trigger": ".free", "effect": ".nothing",
@@ -3528,6 +3652,11 @@ CONTINUOUS_TRAP_TEMPLATES = [
     # `EVENT_CHAIN_SOLVING` of the other Trap Cards activated there (`Aura.negateTraps`, `State.trapsOff`).
     (r"Negate all other Trap effects on the field\.",
      lambda m: {"trigger": ".free", "effect": ".nothing", "auras": [".negateTraps"]}),
+    # Tyrant's Temper: `c:GetOwner()==e:GetHandlerPlayer()` on both fields (`Exempt.owned`)
+    (rf"Tribute 1 monster to activate this card\. All face-up monsters on the field that you own are unaffected by "
+     rf"({IMMUNE_RE})\.",
+     lambda m: {"trigger": ".free", "effect": ".nothing", "cost": ".tribute 1 { faceDown := true }",
+                "auras": [f".exempt {{ owned := true, immune := {immune_rec(m[1])} }}"]}),
     (r"Activate this card by targeting 1 monster in your GY; Special Summon that target in Attack "
      r"Position\. When this card leaves the field, destroy that monster\. When that monster is "
      r"destroyed, destroy this card\.",
@@ -4402,6 +4531,76 @@ def wards_of(c: dict, text: str) -> tuple[list[str], str]:
     return [k] + more, " ".join(rest)
 
 
+# "This card is unaffected by the effects of Trap Cards." (`MonsterSpec.exempts`, `Exempt`; see IMMUNE_BY), also with a
+# condition: "Umi" face-up on the field (`Duel.IsEnvironment`: either player's Field Zone or Spell & Trap Zone, also
+# while it is being activated: `FluxWhen.count`), this card attacking (`Duel.GetAttacker()==e:GetHandler()`:
+# `FluxWhen.attacks`, until the end of the Damage Step). Necrovalley is not in the model, so Gravekeeper's Heretic never
+# has it. The Lady in Wight gives it to the other Level 3 or lower Zombies of both fields, with a protection from battle
+# (`Shield`); "Skull Servant" in the GY is `MonsterSpec.graveName`.
+EXEMPT_ME = (r"(?:(?:While|As long as) \"(?P<env>[^\"]+)\" is face-up on the field, t|T)his card(?: on the field)? is "
+             rf"unaffected by (?P<by>{IMMUNE_RE})(?:, as long as \"(?P<also>[^\"]+)\" is also on the field)?\.")
+EXEMPT_ALSO = rf"While this card is on the field, it is unaffected by (?P<by>{IMMUNE_RE})\."
+EXEMPT_ATTACK = (rf"If this card attacks, it is unaffected by (?P<by>{IMMUNE_RE}) until the end of the Damage Step\.")
+EXEMPT_OTHERS = (rf"Face-up Level (?P<lv>\d+) or lower (?P<race>{RACE_RE}) monsters on the field, "
+                 rf"except \"(?P<name>[^\"]+)\", "
+                 rf"cannot be destroyed by battle, also they are unaffected by (?P<by>{IMMUNE_RE})\.")
+GRAVE_NAME = r"This card's name becomes \"([^\"]+)\" while in the (?:GY|Graveyard)\."
+# Limits of the card's own Normal Summon (`MonsterSpec.normalOk`): Dododo Bot's EFFECT_LIMIT_SUMMON_PROC (its condition
+# is never true; EFFECT_LIMIT_SET_PROC is free), Troposphere's EFFECT_TRIBUTE_LIMIT (every Tribute, also for a Set)
+SET_ONLY = "Cannot be Normal Summoned (but can be Normal Set)."
+TRIBUTE_LIMIT = rf"If you Tribute Summon this card, the Tribute must be ({RACE_RE})(?:-Type)?\."
+
+
+def exempt_of(sent: str, name: str) -> dict[str, str] | None:
+    """The `MonsterSpec` fields of a sentence of EXEMPT_ME, EXEMPT_ALSO, EXEMPT_ATTACK, EXEMPT_OTHERS, GRAVE_NAME,
+    SET_ONLY or TRIBUTE_LIMIT of the card `name`, each with its Chinese."""
+    if sent == SET_ONLY:
+        return {"setOnly": "这张卡不能通常召唤，可以盖放"}
+    if m := re.fullmatch(TRIBUTE_LIMIT, sent):
+        return {f"tributeRaces := [.{RACE_LEAN[m[1]]}]": f"这张卡上级召唤的场合，解放的怪兽必须是{RACE_ZH[m[1]]}怪兽"}
+    if m := re.fullmatch(GRAVE_NAME, sent):
+        if m[1] not in ZH_BY_EN:
+            return None
+        zh = ZH_BY_EN[m[1]]
+        return {f"graveName := some {json.dumps(zh, ensure_ascii=False)}": f"这张卡在墓地存在的场合，卡名当作「{zh}」使用"}
+    if m := re.fullmatch(EXEMPT_OTHERS, sent):
+        if m["name"] != name:
+            return None
+        f = lean_filter(m["race"], minLevel="1", maxLevel=m["lv"])
+        who = f"场上同名卡以外的表侧表示的 `{f}` 怪兽"
+        return {f"shields := [{{ f := {f}, others := true, ward := {{ battle := true }} }}]": who + "不会被战斗破坏",
+                f"exempts := [{{ f := {f}, others := true, immune := {immune_rec(m['by'])} }}]":
+                    who + immune_zh(m["by"])}
+    if m := re.fullmatch(EXEMPT_ATTACK, sent):
+        return {f"exempts := [{{ me := true, immune := {immune_rec(m['by'])}, whens := [.attacks] }}]":
+                f"这张卡攻击的场合，直到伤害步骤结束时{immune_zh(m['by'])}"}
+    m = re.fullmatch(EXEMPT_ME, sent) or re.fullmatch(EXEMPT_ALSO, sent)
+    if not m:
+        return None
+    env = m.groupdict().get("env") or m.groupdict().get("also")
+    if env is None:
+        return {f"exempts := [{{ me := true, immune := {immune_rec(m['by'])} }}]": f"这张卡{immune_zh(m['by'])}"}
+    if SORT_BY_EN.get(env) != "Spell":
+        return None
+    on = f".count {per(name_filter(env), 'mySpellTraps', 'oppSpellTraps')} 1"
+    return {f"exempts := [{{ me := true, immune := {immune_rec(m['by'])}, whens := [{on}] }}]":
+            f"只要「{ZH_BY_EN[env]}」在场上表侧表示存在，这张卡{immune_zh(m['by'])}"}
+
+
+def exempts_of(c: dict, text: str) -> tuple[list[str], str]:
+    """The `MonsterSpec` fields of the sentences of `text` that `exempt_of` knows, and the rest of the text; or nothing
+    and `text`."""
+    kws, rest = [], []
+    for x in sentences(text):
+        r = exempt_of(x, c["name"]["en"])
+        if r is None:
+            rest.append(x)
+        else:
+            KEYWORD_ZH_DYN.update(r)
+            kws += r
+    return (kws, " ".join(rest)) if kws else ([], text)
+
+
 # "Your opponent cannot target face-up Dragon-Type monsters for attacks, except this one." (Golem Dragon) and "If you
 # control another monster, monsters your opponent controls cannot target this card for attacks." (Command Knight):
 # `MonsterSpec.screen` (`Screen`, see `State.screened` in YuGiOh/Rules.lean). The scripts register
@@ -5160,7 +5359,11 @@ OUT_OF_TURN = "|".join((
     r"During your opponent's End Phase, if this card is in your GY: You can banish 1 other Spellcaster monster from "
     r'your GY; Special Summon this card\. You can only use this effect of "[^"]+" once per turn\.',
     r"During your Standby Phase, if this card is in your hand or GY and your opponent has more cards in their GY than "
-    r'you: You can Special Summon this card\. You can only use this effect of "[^"]+" once per turn\.'))
+    r'you: You can Special Summon this card\. You can only use this effect of "[^"]+" once per turn\.',
+    # Odin, Father of the Aesir: by its effect in the End Phase; Ultimate Insect LV1: in the Standby Phase
+    r"When Summoned this way: You can draw 1 card\.",
+    r"\(You cannot activate this effect the turn this card is Normal Summoned, Special Summoned, or flipped "
+    r"face-up\.\)"))
 # Also whole sentences about a Draw Phase, a Standby Phase or an End Phase: "Once per turn, during your Standby Phase:
 # ...", "During the End Phase, if ...: ...", "At the beginning of your Draw Phase, ...". The first two are over when the
 # part of the turn the model covers begins, the End Phase comes after it.
@@ -5173,6 +5376,7 @@ PHASE_SENTENCE = (
     r"If this card is in face-up Defense Position during your End Phase, .*",
     r"If this card was Normal Summoned, during the End Phase of the Summoning player's next turn: .*",
     r"The banished monster returns to the opponent's field during the End Phase of this turn\.",
+    r"This card is destroyed during your second Standby Phase after activation\.",
     r"While this card is face-up on the field, you can .* instead of conducting your normal draw during your Draw "
     r"Phase\.")
 NO_SP_DECK = "Cannot be Special Summoned from the Deck. "
@@ -5273,13 +5477,15 @@ def classify_monster(c: dict) -> tuple[list[str], tuple[str, str] | None, dict |
         text = c.get("text", {}).get("en", "")
         if (rest := in_turn(text)) != text:
             return classify_monster(dict(c, text=dict(c["text"], en=rest))) if rest else ([], None, None, None, None)
-        # Protection from card effects (`ward_of`), anywhere in the text: the other effects are classified without it.
-        kws, rest = wards_of(c, text)
-        if kws:
-            r = classify_monster(dict(c, text=dict(c["text"], en=rest))) if rest else ([], None, None, None, None)
-            if r is None or {k.split(" := ")[0] for k in r[0]} & {k.split(" := ")[0] for k in kws}:
-                return None
-            return kws + r[0], *r[1:]
+        # Protection from card effects (`ward_of`), "unaffected by ... effects" (`exempt_of`), anywhere in the text: the
+        # other effects are classified without it.
+        for split in (wards_of, exempts_of):
+            kws, rest = split(c, text)
+            if kws:
+                r = classify_monster(dict(c, text=dict(c["text"], en=rest))) if rest else ([], None, None, None, None)
+                if r is None or {k.split(" := ")[0] for k in r[0]} & {k.split(" := ")[0] for k in kws}:
+                    return None
+                return kws + r[0], *r[1:]
         # "Cannot be Special Summoned from the Deck." (`MonsterSpec.noSpDeck`): EFFECT_SPSUMMON_CONDITION with the range
         # LOCATION_DECK. Night Express Knight.
         if text.startswith(NO_SP_DECK):
@@ -5756,6 +5962,9 @@ GRAVE_CONDS = [
      lambda m: (f"{{ opp := true, least := {m[1]} }}", f"对方墓地有 {m[1]} 张以上的卡")),
     (r"If you have no Traps in your (?:GY|Graveyard): ",
      lambda m: ("{ f := { sort := .trap none }, most := some 0 }", "自己墓地没有陷阱卡")),
+    # Aqua Story - Urashima: `c:IsSetCard(0xcd) and c:IsType(TYPE_MONSTER)`
+    (rf"If you have an? (\"[^\"]+\") monster in your (?:GY|Graveyard): ",
+     lambda m: (f"{{ f := {strict_filter(m[1])}, least := 1 }}", f"自己墓地有{who_zh(m[1])}怪兽")),
 ]
 
 
@@ -5802,8 +6011,17 @@ def cond_zh(cond: str | tuple[str, str, str]) -> str:
 MODAL_RE = r"Activate 1 of (?:these|the following) effects[.;:]?\s*(●.*)"
 
 
+# Spellbook of Wisdom: the target first, then `Duel.SelectOption` (`Target.alt` has both)
+MODAL_IMMUNE = (rf"Target 1 ({RACE_RE}) monster on the field, then activate 1 of these effects;\s*"
+                rf"● That face-up monster is unaffected by ({IMMUNE_RE}) this turn\.\s*"
+                rf"● That face-up monster is unaffected by ({IMMUNE_RE}) this turn\.")
+
+
 def modal_of(text: str) -> list[str] | None:
-    """The `Effect`s of a text matched with MODAL_RE (None if it does not match or an effect is not supported)."""
+    """The `Effect`s of a text matched with MODAL_RE (None if it does not match or an effect is not supported), or of
+    Spellbook of Wisdom (MODAL_IMMUNE)."""
+    if m := re.fullmatch(MODAL_IMMUNE, text):
+        return [immune_pump(m[i], lean_filter(m[1])) for i in (2, 3)]
     m = re.fullmatch(MODAL_RE, text, re.S)
     if not m:
         return None
@@ -6168,7 +6386,9 @@ def render_lean(header: dict, monsters: list, extras: list, spells: list, traps:
         f"* 效果只有贯穿、直接攻击、两次攻击（连击战士：主要阶段 1 有 2 环以上的连锁时；人鱼骑士：「海」在场时）、按张数上升或下降攻击力（`StatPer`，破坏之剑士、机械王、姆卡姆卡、"
          f"秒杀之暗杀者）、给场上的怪兽加减攻击力（`Boost`，总剑司令 加特姆士、超级流星）、"
         f"不会被战斗破坏（`BattleProof`，翻弄敌人的精灵剑士、旋翼机人；`Shield`，亚马逊女王）、"
-        f"不能成为效果的对象或者不会被效果破坏（`Ward`，荷鲁斯的仆人、异次元龙）、这张卡进行的战斗中不受战斗伤害"
+        f"不能成为效果的对象或者不会被效果破坏（`Ward`，荷鲁斯的仆人、异次元龙）、"
+        f"不受……的效果影响（`Exempt`，天下人 紫炎、深海战士）、"
+        f"看条件和数量的持续的攻击力·守备力变化（`Flux`，黑魔术少女）、这张卡进行的战斗中不受战斗伤害"
         f"（重型战士）、召唤规则的特殊召唤（`Proc`，电子龙、诡术师、熔岩焚烧者）、可以作为 2 只的数量解放（帝王海马）、"
         f"可以不用解放作召唤（电子鲨）这几种能力的效果怪兽：{keyword} 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；",
         f"* 灵魂怪兽（`MonsterSpec.spirit`）：{spirits} 张，已经算在上面和下面的效果怪兽里：「不能特殊召唤」加上「召唤·反转的"
@@ -6323,7 +6543,8 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
         ("效果怪兽", sum(1 for c, _ in monsters if "Effect" in c["typeLine"]),
          kinds["Effect Monster (main deck)"],
          "效果文本的每一句都是贯穿 / 直接攻击 / 两次攻击 / 按张数上升或下降攻击力 / 给场上的怪兽加减攻击力 / "
-          "不会被战斗破坏 / 不能成为效果的对象 / 不会被效果破坏 / "
+          "不会被战斗破坏 / 不能成为效果的对象 / 不会被效果破坏 / 不受……的效果影响 / "
+          "看条件和数量的持续的攻击力·守备力变化 / 不能通常召唤、可以盖放 / 解放的怪兽必须是…… / "
          "不受战斗伤害 / 给与或者受到的战斗伤害变成一半 / 只能直接攻击 / "
          "召唤规则的特殊召唤 / 可以作为 2 只的数量解放 / 可以不用解放作召唤 / "
          "只在伤害步骤内的攻击力变化 / 封锁陷阱卡 / 封锁特殊召唤 / 召唤成功时陷阱卡不能发动 / 攻击之后变成守备表示 / 连击 / "
@@ -6336,7 +6557,7 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
          "剩下的部分照样判断"),
         ("额外卡组的怪兽", len(extras), sum(kinds[f"{k} Monster"] for k in EXTRA),
          "不含灵摆怪兽；第一行的素材符合一个模板（融合：卡名、系列、种族、属性、攻击力 / 守备力的上限、通常怪兽；"
-         "同调：1 只调整 + 1 只（以上）调整以外的怪兽；超量：同样等级的怪兽 n 只（以上）；连接：怪兽 n 只（以上）），"
+         "同调：1 只调整 + n 只（以上）调整以外的怪兽；超量：同样等级的怪兽 n 只（以上）；连接：怪兽 n 只（以上）），"
          "开头可以是「必须融合（同调、超量、连接）召唤」「这张卡的融合召唤不用上记的卡不能进行」这样的召唤条件，"
          "其余的部分和效果怪兽的条件一样"),
         ("魔法卡", len(spells), sum(kinds[f"{k} Spell"] for k in SPELL_ZH),

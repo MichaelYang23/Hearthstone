@@ -10,19 +10,19 @@ import YuGiOh.Basic
 
 * 通常怪兽（灵摆怪兽只收录没有灵摆效果的）：691 张；
 * 没有效果的仪式怪兽（`MonsterSpec.ritual`；效果文本只是「可以用……仪式召唤」这样的提示）：15 张；
-* 效果只有贯穿、直接攻击、两次攻击（连击战士：主要阶段 1 有 2 环以上的连锁时；人鱼骑士：「海」在场时）、按张数上升或下降攻击力（`StatPer`，破坏之剑士、机械王、姆卡姆卡、秒杀之暗杀者）、给场上的怪兽加减攻击力（`Boost`，总剑司令 加特姆士、超级流星）、不会被战斗破坏（`BattleProof`，翻弄敌人的精灵剑士、旋翼机人；`Shield`，亚马逊女王）、不能成为效果的对象或者不会被效果破坏（`Ward`，荷鲁斯的仆人、异次元龙）、这张卡进行的战斗中不受战斗伤害（重型战士）、召唤规则的特殊召唤（`Proc`，电子龙、诡术师、熔岩焚烧者）、可以作为 2 只的数量解放（帝王海马）、可以不用解放作召唤（电子鲨）这几种能力的效果怪兽：277 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
+* 效果只有贯穿、直接攻击、两次攻击（连击战士：主要阶段 1 有 2 环以上的连锁时；人鱼骑士：「海」在场时）、按张数上升或下降攻击力（`StatPer`，破坏之剑士、机械王、姆卡姆卡、秒杀之暗杀者）、给场上的怪兽加减攻击力（`Boost`，总剑司令 加特姆士、超级流星）、不会被战斗破坏（`BattleProof`，翻弄敌人的精灵剑士、旋翼机人；`Shield`，亚马逊女王）、不能成为效果的对象或者不会被效果破坏（`Ward`，荷鲁斯的仆人、异次元龙）、不受……的效果影响（`Exempt`，天下人 紫炎、深海战士）、看条件和数量的持续的攻击力·守备力变化（`Flux`，黑魔术少女）、这张卡进行的战斗中不受战斗伤害（重型战士）、召唤规则的特殊召唤（`Proc`，电子龙、诡术师、熔岩焚烧者）、可以作为 2 只的数量解放（帝王海马）、可以不用解放作召唤（电子鲨）这几种能力的效果怪兽：287 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
 * 灵魂怪兽（`MonsterSpec.spirit`）：14 张，已经算在上面和下面的效果怪兽里：「不能特殊召唤」加上「召唤·反转的回合的结束阶段回到手卡」（在建模的回合之外）去掉之后，剩下的部分照上面和下面的条件判断；
 * 手坑（效果是把这张卡从手卡丢弃或者送去墓地发动的一个诱发即时效果）：5 张；
 * 效果是一个从手卡发动的起动效果（把这张卡从手卡丢弃或者送去墓地，在自己的主要阶段发动；`Trigger.main`）的效果怪兽：10 张（守墓的司令官、电虫……）；
 * 效果是一个诱发效果（`TrigAbility`）的效果怪兽：264 张（反转效果、召唤成功时、反转召唤成功时、召唤·反转时、被战斗破坏时、从场上送去墓地时、战斗破坏对方怪兽时、给与战斗伤害时、被丢弃去墓地时、伤害步骤开始时）；
 * 效果是一个起动效果（`IgnAbility`）的效果怪兽：62 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……；「1 回合 1 次：可以把这张卡变成里侧守备表示」的还可以再有一个反转召唤成功时的诱发效果，两边都算）；
 * 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：10 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
-* 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：136 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
-* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：301 张（通常、速攻、永续、装备、场地、仪式魔法）；
-* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：171 张（通常、反击、永续陷阱）；
+* 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：142 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
+* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：308 张（通常、速攻、永续、装备、场地、仪式魔法）；
+* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：176 张（通常、反击、永续陷阱）；
 * 上面的卡里，最后还有一个把墓地的这张卡除外发动的效果（`GraveFx`）的：9 张（银河旋风、马头鬼……）；
 * 上面的魔法陷阱卡里，最后还有一个这张卡离场时诱发的效果（`LeaveFx`）的：5 张（黑项链、风魔手里剑……）；
-* 上面的卡里，有的句子只说抽卡阶段、准备阶段或者结束阶段的事（在建模的回合之外），没有写进来的：94 张（其中 42 张怪兽没有别的效果）；其余的句子照上面的条件判断。结束阶段给与对方伤害的卡不收录，因为这个伤害在同一个回合里就能分出胜负。
+* 上面的卡里，有的句子只说抽卡阶段、准备阶段或者结束阶段的事（在建模的回合之外），没有写进来的：98 张（其中 42 张怪兽没有别的效果）；其余的句子照上面的条件判断。结束阶段给与对方伤害的卡不收录，因为这个伤害在同一个回合里就能分出胜负。
 
 手坑、诱发效果、起动效果、诱发即时效果、魔法和陷阱要求英文效果文本**整段**符合一个模板（比如「Draw 2 cards.」）。
 每张卡的标识符由英文名转成驼峰式，`name` 字段是中文名。完整的统计见 `data/yugioh/COVERAGE.md`。
@@ -5790,6 +5790,14 @@ If you control a DARK monster, you can Special Summon this card (from your hand)
 def caligoClawCrow : Card :=
   { name := "乌爪鸦", kind := .monster { level := 2, atk := 900, dfn := 600, race := .wingedBeast, attr := .dark, proc := some { cond := .control { attrs := [.dark] } 1 false, once := true } } }
 
+/-- 炮弹枪贝（Cannonball Spear Shellfish）· 水属性 · 水族 · 2 星 · 攻 1000 / 守 1000 · 效果怪兽 · 密码 95614612 · 只要「海」在场上表侧表示存在，这张卡不受魔法卡的效果影响
+
+当场上存在「海」时，这张卡不受魔法效果的影响。
+
+While "Umi" is face-up on the field, this card is unaffected by any Spell Cards. -/
+def cannonballSpearShellfish : Card :=
+  { name := "炮弹枪贝", kind := .monster { level := 2, atk := 1000, dfn := 1000, race := .aqua, attr := .water, exempts := [{ me := true, immune := { kinds := [.spell] }, whens := [.count { f := { name := some "海", sort := .spell none }, mySpellTraps := true, oppSpellTraps := true } 1] }] } }
+
 /-- 混沌死灵师（Chaos Necromancer）· 暗属性 · 恶魔族 · 1 星 · 攻 0 / 守 0 · 效果怪兽 · 密码 1434352 · 自己墓地的怪兽每有 1 只攻击力上升 300
 
 这张卡的攻击力为自己墓地里存在的怪兽卡数量×300点的数值。
@@ -5943,6 +5951,14 @@ If this card attacks, it gains 1200 ATK during the Damage Step only. -/
 def dashWarrior : Card :=
   { name := "冲刺战士", kind := .monster { level := 3, atk := 600, dfn := 1200, race := .warrior, attr := .wind, inBattle := [{ when := .attacks, atkUp := 1200 }] }, series := ["Warrior"] }
 
+/-- 深海战士（Deepsea Warrior）· 水属性 · 战士族 · 5 星 · 攻 1600 / 守 1800 · 效果怪兽 · 密码 24128274 · 只要「海」在场上表侧表示存在，这张卡不受魔法卡的效果影响
+
+只要「海」在场上存在，这张卡不会受到魔法的效果。
+
+As long as "Umi" is face-up on the field, this card is unaffected by any Spell Cards. -/
+def deepseaWarrior : Card :=
+  { name := "深海战士", kind := .monster { level := 5, atk := 1600, dfn := 1800, race := .warrior, attr := .water, exempts := [{ me := true, immune := { kinds := [.spell] }, whens := [.count { f := { name := some "海", sort := .spell none }, mySpellTraps := true, oppSpellTraps := true } 1] }] } }
+
 /-- 深鲨（Depth Shark）· 水属性 · 鱼族 · 5 星 · 攻 1400 / 守 0 · 效果怪兽 · 密码 37798171 · 自己场上没有怪兽的场合，这张卡可以不用解放作召唤 · 抽卡阶段、准备阶段、结束阶段的效果在建模的回合之外，没有写进来
 
 自己场上没有怪兽存在的场合，这张卡可以不用解放作召唤。对方的准备阶段时1次，这张卡的攻击力直到结束阶段时变成2倍。
@@ -5975,6 +5991,14 @@ def dianaTheLightSpirit : Card :=
 This card cannot be destroyed by Spell/Trap effects that do not target it. This card cannot be destroyed by battle with a monster that has 1900 or less ATK. -/
 def differentDimensionDragon : Card :=
   { name := "异次元龙", kind := .monster { level := 5, atk := 1200, dfn := 1500, race := .dragon, attr := .light, shields := [{ me := true, ward := { destroy := true, kinds := [.spell, .trap], loose := true } }], battleProof := some { maxAtk := some 1900 } }, series := ["D.D."] }
+
+/-- 怒怒怒机器人（Dododo Bot）· 地属性 · 机械族 · 4 星 · 攻 1800 / 守 1900 · 效果怪兽 · 密码 19700943 · 这张卡不能通常召唤，可以盖放、这张卡攻击的场合，直到伤害步骤结束时不受其他卡的效果影响
+
+这张卡通常召唤的场合，必须里侧守备表示盖放。这张卡攻击的场合，这张卡直到伤害步骤结束时不受这张卡以外的卡的效果影响。
+
+Cannot be Normal Summoned (but can be Normal Set). If this card attacks, it is unaffected by other card effects until the end of the Damage Step. -/
+def dododoBot : Card :=
+  { name := "怒怒怒机器人", kind := .monster { level := 4, atk := 1800, dfn := 1900, race := .machine, attr := .earth, setOnly := true, exempts := [{ me := true, immune := {}, whens := [.attacks] }] }, series := ["Dododo"] }
 
 /-- 双价体（Double Coston）· 暗属性 · 不死族 · 4 星 · 攻 1700 / 守 1650 · 效果怪兽 · 密码 44436472 · 上级召唤 `{ attrs := [.dark] }` 怪兽的场合，这张卡可以作为 2 只的数量解放
 
@@ -6259,6 +6283,14 @@ This card gains 500 ATK for each "Grass Phantom" in your Graveyard. -/
 def grassPhantom : Card :=
   { name := "幻灵草", kind := .monster { level := 3, atk := 1000, dfn := 1000, race := .plant, attr := .water, atkPer := some { f := { name := some "幻灵草" }, n := 500, myGrave := true } }, series := ["Phantom Knights"] }
 
+/-- 守墓的异端者（Gravekeeper's Heretic）· 暗属性 · 魔法师族 · 4 星 · 攻 1800 / 守 1500 · 效果怪兽 · 密码 46955770 · 只要「王家长眠之谷」在场上表侧表示存在，这张卡不受其他卡的效果影响
+
+①：只要这张卡在怪兽区域存在，并在场上有「王家长眠之谷」存在，这张卡不受这张卡以外的效果影响。
+
+This card on the field is unaffected by all other card effects, as long as "Necrovalley" is also on the field. -/
+def gravekeepersHeretic : Card :=
+  { name := "守墓的异端者", kind := .monster { level := 4, atk := 1800, dfn := 1500, race := .spellcaster, attr := .dark, exempts := [{ me := true, immune := {}, whens := [.count { f := { name := some "王家长眠之谷", sort := .spell none }, mySpellTraps := true, oppSpellTraps := true } 1] }] }, series := ["Gravekeeper's"] }
+
 /-- 守墓的长枪兵（Gravekeeper's Spear Soldier）· 暗属性 · 魔法师族 · 4 星 · 攻 1500 / 守 1000 · 效果怪兽 · 密码 63695531 · 贯穿
 
 这张卡攻击守备表示的怪兽时，若这张卡的攻击力高于守备怪兽的守备力，则超过部分的数值对对方造成战斗伤害。
@@ -6331,6 +6363,14 @@ def heliosThePrimordialSun : Card :=
 If you control 2 or more "Heraldic Beast" monsters, you can Special Summon this card (from your hand). -/
 def heraldicBeastEale : Card :=
   { name := "纹章兽 野迩", kind := .monster { level := 4, atk := 1000, dfn := 1800, race := .beast, attr := .earth, proc := some { cond := .control { series := some "Heraldic Beast" } 2 false } }, series := ["Heraldic", "Heraldic Beast"] }
+
+/-- 荷鲁斯之黑炎龙 LV6（Horus the Black Flame Dragon LV6）· 炎属性 · 龙族 · 6 星 · 攻 2300 / 守 1600 · 效果怪兽 · 密码 11224103 · 这张卡不受魔法卡的效果影响 · 抽卡阶段、准备阶段、结束阶段的效果在建模的回合之外，没有写进来
+
+只要这张卡在自己场上表侧表示存在，不会受到魔法效果的影响。这张卡战斗破坏怪兽的回合的结束阶段时，可以把这张卡送去墓地，从手卡·卡组特殊召唤1只「荷鲁斯之黑炎龙 LV8」。
+
+This card is unaffected by Spell effects. During the End Phase, if this card destroyed a monster by battle this turn: You can send this face-up card to the Graveyard; Special Summon 1 "Horus the Black Flame Dragon LV8" from your hand or Deck. -/
+def horusTheBlackFlameDragonLV6 : Card :=
+  { name := "荷鲁斯之黑炎龙 LV6", kind := .monster { level := 6, atk := 2300, dfn := 1600, race := .dragon, attr := .fire, exempts := [{ me := true, immune := { kinds := [.spell] } }] }, series := ["Horus", "Horus the Black Flame Dragon", "LV"] }
 
 /-- 荷鲁斯的仆人（Horus' Servant）· 炎属性 · 兽战士族 · 1 星 · 攻 100 / 守 100 · 效果怪兽 · 密码 9264485 · 场上表侧表示的 `{ series := some "Horus the Black Flame Dragon" }` 怪兽不能成为对方的效果的对象
 
@@ -7180,6 +7220,14 @@ This card cannot attack the turn it is Normal Summoned. -/
 def tardyOrc : Card :=
   { name := "过迟的兽人", kind := .monster { level := 4, atk := 2200, dfn := 0, race := .fiend, attr := .dark, lateAttack := true } }
 
+/-- 天下人 紫炎（Tenkabito Shien）· 炎属性 · 炎族 · 4 星 · 攻 1500 / 守 1000 · 效果怪兽 · 密码 41589166 · 这张卡不受陷阱卡的效果影响
+
+这张卡不受陷阱卡的效果影响。
+
+This card is unaffected by the effects of Trap Cards. -/
+def tenkabitoShien : Card :=
+  { name := "天下人 紫炎", kind := .monster { level := 4, atk := 1500, dfn := 1000, race := .pyro, attr := .fire, exempts := [{ me := true, immune := { kinds := [.trap] } }] }, series := ["Shien"] }
+
 /-- 转身天使（Tenshin）· 光属性 · 天使族 · 2 星 · 攻 800 / 守 100 · 效果怪兽 · 密码 59563768 · 自己场上每有 1 只 `{ minLevel := 2, maxLevel := 2 }` 怪兽攻击力上升 400
 
 这张卡的攻击力上升自己场上表侧表示存在的2星怪兽数量×400的数值。
@@ -7227,6 +7275,14 @@ def theCalibrator : Card :=
 If your opponent controls at least 2 more monsters than you do, you can Special Summon this card (from your hand). -/
 def theFiendMegacyber : Card :=
   { name := "魔导电子巨人", kind := .monster { level := 6, atk := 2200, dfn := 1200, race := .warrior, attr := .dark, proc := some { cond := .oppMore 2 } }, series := ["Prophecy", "Cyber"] }
+
+/-- 白骨夫人（The Lady in Wight）· 暗属性 · 不死族 · 3 星 · 攻 0 / 守 2200 · 效果怪兽 · 密码 40991587 · 场上同名卡以外的表侧表示的 `{ races := [.zombie], minLevel := 1, maxLevel := 3 }` 怪兽不会被战斗破坏、场上同名卡以外的表侧表示的 `{ races := [.zombie], minLevel := 1, maxLevel := 3 }` 怪兽不受魔法·陷阱卡的效果影响、这张卡在墓地存在的场合，卡名当作「白骨」使用
+
+这张卡的卡名只要在墓地存在当作「白骨」使用。此外，只要这张卡在场上表侧表示存在，「白骨夫人」以外的场上的3星以下的不死族怪兽不会被战斗破坏，也不受魔法·陷阱卡的效果影响。
+
+Face-up Level 3 or lower Zombie monsters on the field, except "The Lady in Wight", cannot be destroyed by battle, also they are unaffected by Spell/Trap Cards and effects. This card's name becomes "Skull Servant" while in the GY. -/
+def theLadyInWight : Card :=
+  { name := "白骨夫人", kind := .monster { level := 3, atk := 0, dfn := 2200, race := .zombie, attr := .dark, shields := [{ f := { races := [.zombie], minLevel := 1, maxLevel := 3 }, others := true, ward := { battle := true } }], exempts := [{ f := { races := [.zombie], minLevel := 1, maxLevel := 3 }, others := true, immune := { kinds := [.spell, .trap] } }], graveName := some "白骨" }, series := ["Wight"] }
 
 /-- 幻影骑士团 无声靴（The Phantom Knights of Silent Boots）· 暗属性 · 战士族 · 3 星 · 攻 200 / 守 1200 · 效果怪兽 · 密码 36426778 · 召唤规则的特殊召唤（自己场上有表侧表示的 `{ series := some "The Phantom Knights" }` 怪兽，1 回合 1 次）、墓地发动的效果
 
@@ -7288,6 +7344,22 @@ All face-up Synchro Monsters you control gain 600 ATK. -/
 def topRunner : Card :=
   { name := "领跑者", kind := .monster { level := 4, atk := 1100, dfn := 800, race := .machine, attr := .wind, fluxes := [{ f := { side := some .mine, type := some .synchro }, atkUp := 600 }], tuner := true } }
 
+/-- 鱼雷鱼（Torpedo Fish）· 水属性 · 鱼族 · 3 星 · 攻 1000 / 守 1000 · 效果怪兽 · 密码 90337190 · 只要「海」在场上表侧表示存在，这张卡不受魔法卡的效果影响
+
+当场上存在「海」时，这张卡不受魔法效果的影响。
+
+While "Umi" is face-up on the field, this card is unaffected by any Spell Cards. -/
+def torpedoFish : Card :=
+  { name := "鱼雷鱼", kind := .monster { level := 3, atk := 1000, dfn := 1000, race := .fish, attr := .water, exempts := [{ me := true, immune := { kinds := [.spell] }, whens := [.count { f := { name := some "海", sort := .spell none }, mySpellTraps := true, oppSpellTraps := true } 1] }] } }
+
+/-- 对流气圈鸟（Troposphere）· 风属性 · 鸟兽族 · 6 星 · 攻 2400 / 守 2000 · 效果怪兽 · 密码 72144675 · 这张卡上级召唤的场合，解放的怪兽必须是鸟兽族怪兽、这张卡不受陷阱卡的效果影响
+
+这张卡上级召唤的场合，解放的怪兽必须是鸟兽族怪兽。这张卡只要在场上表侧表示存在不受陷阱卡的效果影响。
+
+If you Tribute Summon this card, the Tribute must be Winged Beast-Type. This card is unaffected by the effects of Trap Cards. -/
+def troposphere : Card :=
+  { name := "对流气圈鸟", kind := .monster { level := 6, atk := 2400, dfn := 2000, race := .wingedBeast, attr := .wind, tributeRaces := [.wingedBeast], exempts := [{ me := true, immune := { kinds := [.trap] } }] }, series := ["Sphere"] }
+
 /-- 双头猛兽（Twinheaded Beast）· 炎属性 · 兽族 · 6 星 · 攻 1700 / 守 1900 · 效果怪兽 · 密码 82035781 · 两次攻击
 
 ①：这张卡在同1次的战斗阶段中可以作2次攻击。
@@ -7303,6 +7375,14 @@ def twinheadedBeast : Card :=
 The original ATK of this card becomes the number of your banished Dinosaur monsters x 1000. -/
 def tyrannoInfinity : Card :=
   { name := "无限恐龙", kind := .monster { level := 4, atk := 0, dfn := 0, race := .dinosaur, attr := .earth, anyAtk := true, atkPer := some { f := { races := [.dinosaur] }, n := 1000, myBanished := true, base := true } } }
+
+/-- 究极昆虫 LV1（Ultimate Insect LV1）· 风属性 · 昆虫族 · 1 星 · 攻 0 / 守 0 · 效果怪兽 · 密码 49441499 · 这张卡不受魔法卡的效果影响 · 抽卡阶段、准备阶段、结束阶段的效果在建模的回合之外，没有写进来
+
+自己场上表侧表示存在的这张卡不会受到魔法的效果影响。自己回合的准备阶段时，可以把表侧表示的这张卡送到墓地，从手卡·卡组特殊召唤1只「究极昆虫 LV3」。（召唤·特殊召唤·反转的回合不能使用此效果）
+
+While this card is on the field, it is unaffected by the effects of Spell Cards. During your Standby Phase, by sending this face-up card to the Graveyard, Special Summon 1 "Ultimate Insect LV3" from your hand or Deck. (You cannot activate this effect the turn this card is Normal Summoned, Special Summoned, or flipped face-up.) -/
+def ultimateInsectLV1 : Card :=
+  { name := "究极昆虫 LV1", kind := .monster { level := 1, atk := 0, dfn := 0, race := .insect, attr := .wind, exempts := [{ me := true, immune := { kinds := [.spell] } }] }, series := ["LV", "Ultimate Insect"] }
 
 /-- 髭须鮟鱇（Unshaven Angler）· 水属性 · 鱼族 · 4 星 · 攻 1500 / 守 1600 · 效果怪兽 · 密码 92084010 · 上级召唤 `{ attrs := [.water] }` 怪兽的场合，这张卡可以作为 2 只的数量解放
 
@@ -8657,6 +8737,16 @@ This card gains 200 ATK for each LIGHT monster in your opponent's Graveyard. -/
 def allyOfJusticeLightGazer : Card :=
   { name := "正义盟军 灯眼怪", kind := .monster { level := 8, atk := 2400, dfn := 1600, race := .machine, attr := .dark, atkPer := some { f := { attrs := [.light] }, n := 200, oppGrave := true }, extra := some (.synchro {} {} true) }, series := ["Ally of Justice"] }
 
+/-- 不死之魔王 骸骨恶魔（Archfiend Zombie-Skull）· 暗属性 · 不死族 · 6 星 · 攻 2500 / 守 1200 · 同调怪兽 · 效果怪兽 · 密码 59969392 · 自己场上表侧表示的 `{ races := [.zombie], side := some .mine }` 怪兽不会被效果破坏
+
+「僵尸带菌者」＋调整以外的不死族怪兽2只以上
+自己场上表侧表示存在的不死族怪兽不会被卡的效果破坏。
+
+"Plaguespreader Zombie" + 2+ non-Tuner Zombie monsters
+Zombie monsters you control cannot be destroyed by card effects. -/
+def archfiendZombieSkull : Card :=
+  { name := "不死之魔王 骸骨恶魔", kind := .monster { level := 6, atk := 2500, dfn := 1200, race := .zombie, attr := .dark, shields := [{ f := { races := [.zombie], side := some .mine }, ward := { destroy := true } }], extra := some (.synchro { name := some "僵尸带菌者" } { races := [.zombie] } true 2) }, series := ["Archfiend", "Zombie counterpart"] }
+
 /-- 黑羽-兵翼鸦（Blackwing Armed Wing）· 暗属性 · 鸟兽族 · 6 星 · 攻 2300 / 守 1000 · 同调怪兽 · 效果怪兽 · 密码 76913983 · 这张卡攻击守备表示怪兽的场合，伤害步骤内攻击力上升 500，给与贯穿伤害
 
 「黑羽」调整＋调整以外的怪兽1只以上
@@ -8837,6 +8927,18 @@ def mistBirdClausolas : Card :=
 def naturiaLeodrake : Card :=
   { name := "自然狮面草", kind := .monster { level := 9, atk := 3000, dfn := 1800, race := .beast, attr := .earth, plain := true, extra := some (.synchro { attrs := [.earth] } { attrs := [.earth] } true) }, series := ["Naturia"] }
 
+/-- 极神圣帝 奥丁（Odin, Father of the Aesir）· 光属性 · 天使族 · 10 星 · 攻 4000 / 守 3500 · 同调怪兽 · 效果怪兽 · 密码 93483212 · 起动效果 · 抽卡阶段、准备阶段、结束阶段的效果在建模的回合之外，没有写进来
+
+「极星天」调整＋调整以外的怪兽2只以上
+①：1回合1次，自己主要阶段才能发动。这张卡直到回合结束时不受魔法·陷阱卡的效果影响。
+②：场上的表侧表示的这张卡被对方破坏送去墓地的回合的结束阶段，从自己墓地把1只「极星天」调整除外才能发动。这张卡从墓地特殊召唤。
+③：这张卡的②的效果特殊召唤成功时才能发动。自己从卡组抽1张。
+
+1 "Nordic Ascendant" Tuner + 2+ non-Tuner monsters
+Once per turn: You can make this card be unaffected by Spell/Trap effects until the end of this turn. Once per turn, during the End Phase, if this face-up card you controlled was destroyed by your opponent's card and sent to your GY this turn: You can banish 1 "Nordic Ascendant" Tuner from your GY; Special Summon this card. When Summoned this way: You can draw 1 card. -/
+def odinFatherOfTheAesir : Card :=
+  { name := "极神圣帝 奥丁", kind := .monster { level := 10, atk := 4000, dfn := 3500, race := .fairy, attr := .light, ignition := some { effect := .trig (.grow { immune := some { kinds := [.spell, .trap] } }), once := true }, extra := some (.synchro { series := some "Nordic Ascendant" } {} true 2) }, series := ["Aesir"] }
+
 /-- 东方龙（Orient Dragon）· 风属性 · 龙族 · 6 星 · 攻 2300 / 守 1000 · 同调怪兽 · 效果怪兽 · 密码 68124775 · 诱发效果（同调召唤成功时）
 
 调整＋调整以外的怪兽1只以上
@@ -8956,6 +9058,16 @@ Once per turn: You can detach 1 Xyz Material from this card; change all monsters
 def constellarHyades : Card :=
   { name := "星圣·毕星团", kind := .monster { level := 0, atk := 1900, dfn := 1100, race := .beastWarrior, attr := .light, ignition := some { effect := .trig (.positions false true { atk := true, down := some false }), cost := .detach 1, once := true }, extra := some (.xyz 3 3 2 false { attrs := [.light] }) }, series := ["Constellar"] }
 
+/-- 星圣·欧米伽星云（Constellar Omega）· 光属性 · 兽战士族 · 4 阶 · 攻 2400 / 守 500 · 超量怪兽 · 效果怪兽 · 密码 26329679 · 诱发即时效果
+
+光属性4星怪兽×2
+①：自己·对方回合1次，把这张卡1个超量素材取除才能发动。自己场上的全部「星圣」怪兽直到回合结束时不受魔法·陷阱卡的效果影响。
+
+2 Level 4 LIGHT monsters
+Once per turn (Quick Effect): You can detach 1 material from this card; "Constellar" monsters you currently control are unaffected by Spell/Trap effects this turn. -/
+def constellarOmega : Card :=
+  { name := "星圣·欧米伽星云", kind := .monster { level := 0, atk := 2400, dfn := 500, race := .beastWarrior, attr := .light, quick := some { trigger := .free, effect := .raise { f := { series := some "Constellar" }, n := 0, immune := some { kinds := [.spell, .trap] } }, once := true, detach := 1 }, extra := some (.xyz 4 4 2 false { attrs := [.light] }) }, series := ["Constellar"] }
+
 /-- 暗叛逆超量龙（Dark Rebellion Xyz Dragon）· 暗属性 · 龙族 · 4 阶 · 攻 2500 / 守 2000 · 超量怪兽 · 效果怪兽 · 密码 16195942 · 起动效果
 
 4星怪兽×2
@@ -8965,6 +9077,26 @@ def constellarHyades : Card :=
 You can detach 2 materials from this card, then target 1 face-up monster your opponent controls; its ATK becomes half its current ATK, and if it does, this card gains that lost ATK. -/
 def darkRebellionXyzDragon : Card :=
   { name := "暗叛逆超量龙", kind := .monster { level := 0, atk := 2500, dfn := 2000, race := .dragon, attr := .dark, ignition := some { effect := .trig (.setStat { nonzero := true, who := (.one { side := some .opp }), val := .half, gain := true }), cost := .detach 2 }, extra := some (.xyz 4 4 2 false {}) }, series := ["Four Dimensional Dragons", "Rebellion", "Xyz", "Xyz Dragon"] }
+
+/-- 神龙骑士 闪耀（Divine Dragon Knight Felgrand）· 光属性 · 战士族 · 8 阶 · 攻 2800 / 守 1800 · 超量怪兽 · 效果怪兽 · 密码 1639384 · 诱发即时效果
+
+8星怪兽×2
+①：1回合1次，把这张卡1个超量素材取除，以场上1只表侧表示怪兽为对象才能发动。这个回合，作为对象的怪兽效果无效，不受这张卡以外的效果影响。这个效果在对方回合也能发动。
+
+2 Level 8 monsters
+Once per turn, during either player's turn: You can detach 1 Xyz Material from this card, then target 1 face-up monster on the field; this turn, its effects are negated, but it is unaffected by other card effects. -/
+def divineDragonKnightFelgrand : Card :=
+  { name := "神龙骑士 闪耀", kind := .monster { level := 0, atk := 2800, dfn := 1800, race := .warrior, attr := .light, quick := some { trigger := .free, effect := .pump { n := 0, negate := true, immune := some {} }, once := true, detach := 1 }, extra := some (.xyz 8 8 2 false {}) }, series := ["Felgrand"] }
+
+/-- 入魔死神 塔那托斯（Evilswarm Thanatos）· 暗属性 · 恶魔族 · 4 阶 · 攻 2350 / 守 1350 · 超量怪兽 · 效果怪兽 · 密码 65884091 · 诱发即时效果
+
+暗属性4星怪兽×2
+1回合1次，把这张卡1个超量素材取除才能发动。这个回合，这张卡不受这张卡以外的怪兽的效果影响。这个效果在对方回合也能发动。
+
+2 Level 4 DARK monsters
+Once per turn (Quick Effect): You can detach 1 material from this card; this face-up card is unaffected by other monster effects this turn. -/
+def evilswarmThanatos : Card :=
+  { name := "入魔死神 塔那托斯", kind := .monster { level := 0, atk := 2350, dfn := 1350, race := .fiend, attr := .dark, quick := some { trigger := .free, effect := .grow { immune := some { kinds := [.monster] } }, once := true, detach := 1 }, extra := some (.xyz 4 4 2 false { attrs := [.dark] }) }, series := ["lswarm"] }
 
 /-- 妖精啦啦队少女（Fairy Cheer Girl）· 光属性 · 天使族 · 4 阶 · 攻 1900 / 守 1500 · 超量怪兽 · 效果怪兽 · 密码 51960178 · 起动效果
 
@@ -9102,6 +9234,16 @@ def number17LeviathanDragon : Card :=
 Once per turn: You can detach 1 material from this card; all monsters you currently control gain 300 ATK. -/
 def number20GigaBrilliant : Card :=
   { name := "No.20 蚁岩土 辉蚁", kind := .monster { level := 0, atk := 1800, dfn := 1800, race := .insect, attr := .light, ignition := some { effect := .trig (.raise { n := 300, need := true }), cost := .detach 1, once := true }, extra := some (.xyz 3 3 2 false {}) }, series := ["Number", "Number"] }
+
+/-- No.81 超重型炮塔列车 优越多拉炮（Number 81: Superdreadnought Rail Cannon Super Dora）· 地属性 · 机械族 · 10 阶 · 攻 3200 / 守 4000 · 超量怪兽 · 效果怪兽 · 密码 49032236 · 诱发即时效果
+
+10星怪兽×2
+①：自己·对方回合1次，把这张卡1个超量素材取除，以场上1只表侧表示怪兽为对象才能发动。那只表侧表示怪兽直到回合结束时不受自身以外的卡的效果影响。
+
+2 Level 10 monsters
+Once per turn (Quick Effect): You can detach 1 material from this card, then target 1 face-up monster on the field; that target is unaffected by card effects, except its own, until the end of this turn. -/
+def number81SuperdreadnoughtRailCannonSuperDora : Card :=
+  { name := "No.81 超重型炮塔列车 优越多拉炮", kind := .monster { level := 0, atk := 3200, dfn := 4000, race := .machine, attr := .earth, quick := some { trigger := .free, effect := .pump { n := 0, immune := some {} }, once := true, detach := 1 }, extra := some (.xyz 10 10 2 false {}) }, series := ["Number", "Number", "Train"] }
 
 /-- No.94 极冰姬 晶零（Number 94: Crystalzero）· 水属性 · 战士族 · 5 阶 · 攻 2200 / 守 1600 · 超量怪兽 · 效果怪兽 · 密码 62070231 · 诱发即时效果
 
@@ -9592,6 +9734,15 @@ Banish 2 DARK monsters from your GY; add 1 Level 4 DARK monster from your Deck t
 def creepingDarkness : Card :=
   { name := "偷偷靠近的黑暗", kind := .spell .normal (.search { attrs := [.dark], minLevel := 4, maxLevel := 4 } false false) (cost := .banishGY 2 { attrs := [.dark] }) }
 
+/-- 圣像骑士的晨曲（Crusadia Power）· 速攻魔法 · 密码 96434581
+
+这个卡名的卡在1回合只能发动1张。
+①：以自己场上1只「圣像骑士」怪兽为对象才能发动。这个回合，那只「圣像骑士」怪兽不受自身以外的卡的效果影响。
+
+Target 1 "Crusadia" monster you control; that "Crusadia" monster is unaffected by card effects this turn, except its own. You can only activate 1 "Crusadia Power" per turn. -/
+def crusadiaPower : Card :=
+  { name := "圣像骑士的晨曲", kind := .spell .quick (.pump { f := { series := some "Crusadia", side := some .mine }, n := 0, immune := some {} }), series := ["Crusadia"], once := true }
+
 /-- 水晶阵·潜能（Crystolic Potential）· 场地魔法 · 密码 3576031 · 抽卡阶段、准备阶段、结束阶段的效果在建模的回合之外，没有写进来
 
 ①：自己场上的「水晶机巧」怪兽的攻击力·守备力上升300。
@@ -9790,6 +9941,14 @@ Tribute 2 Dragon monsters; Special Summon 1 Level 8 Dragon monster from your Dec
 def dragonicTactics : Card :=
   { name := "龙棋战术", kind := .spell .normal (.summonCard .deck { races := [.dragon], minLevel := 8, maxLevel := 8 } none) (cost := .tribute 2 { races := [.dragon], faceDown := true }) }
 
+/-- 沙尘之结界（Dust Barrier）· 永续魔法 · 密码 31476755 · 抽卡阶段、准备阶段、结束阶段的效果在建模的回合之外，没有写进来
+
+场上所有以表侧表示存在的通常怪兽不受对方魔法卡效果的影响。在这张卡发动后的第2个自己的准备阶段时，这张卡被破坏。
+
+Face-up Normal Monsters on the field are unaffected by your opponent's Spell Cards. This card is destroyed during your second Standby Phase after activation. -/
+def dustBarrier : Card :=
+  { name := "沙尘之结界", kind := .spell .continuous .nothing (auras := [.exempt { normal := true, immune := { foe := true, kinds := [.spell] } }]) }
+
 /-- E-紧急呼唤（E - Emergency Call）· 通常魔法 · 密码 213326
 
 ①：从卡组把1只「元素英雄」怪兽加入手卡。
@@ -9984,6 +10143,14 @@ def foolishBurialGoods : Card :=
 Target 1 face-up monster on the field; until the end of this turn, that target gains 400 ATK, but its effects are negated. -/
 def forbiddenChalice : Card :=
   { name := "禁忌的圣杯", kind := .spell .quick (.pump { n := 400, negate := true }), series := ["Forbidden"] }
+
+/-- 禁忌的圣枪（Forbidden Lance）· 速攻魔法 · 密码 27243130
+
+①：以场上1只表侧表示怪兽为对象才能发动。那只怪兽直到回合结束时攻击力下降800，不受其他的魔法·陷阱卡的效果影响。
+
+Target 1 face-up monster on the field; until the end of this turn, that target loses 800 ATK, but is unaffected by the effects of other Spells/Traps. -/
+def forbiddenLance : Card :=
+  { name := "禁忌的圣枪", kind := .spell .quick (.pump { up := false, n := 800, immune := some { kinds := [.spell, .trap] } }), series := ["Forbidden"] }
 
 /-- 森（Forest）· 场地魔法 · 密码 87430998
 
@@ -10287,6 +10454,14 @@ Inflict 500 damage to your opponent. -/
 def hinotama : Card :=
   { name := "火球", kind := .spell .normal (.damage 500 0) }
 
+/-- 侵略的泛发感染（Infestation Pandemic）· 速攻魔法 · 密码 27541267
+
+①：自己场上的全部「入魔」怪兽直到回合结束时不受这张卡以外的魔法·陷阱卡的效果影响。
+
+All face-up "lswarm" monsters you currently control are unaffected by other Spell/Trap effects this turn. -/
+def infestationPandemic : Card :=
+  { name := "侵略的泛发感染", kind := .spell .quick (.raise { f := { series := some "lswarm" }, n := 0, need := true, immune := some { kinds := [.spell, .trap] } }), series := ["Infestation"] }
+
 /-- 附火器的机甲铠（Insect Armor with Laser Cannon）· 装备魔法 · 密码 3492538
 
 昆虫族怪兽才能装备。
@@ -10522,6 +10697,14 @@ Discard 1 card; destroy all face-up Continuous Traps on the field. -/
 def maliceDispersion : Card :=
   { name := "邪气退散", kind := .spell .quick (.sweep { faceDown := false, f := { sort := .trap (some .continuous) } }) (cost := .discard 1) }
 
+/-- 最后的进军（March Towards Ragnarok）· 速攻魔法 · 密码 28643791
+
+选择自己场上表侧表示存在的1只名字带有「极神」的怪兽发动。直到这个回合的结束阶段时，选择的怪兽的效果无效化，不受这张卡以外的魔法·陷阱卡的效果影响。
+
+Target 1 "Aesir" monster you control; until the end of this turn, its effects are negated, also that face-up monster is unaffected by the effects of other Spells/Traps. -/
+def marchTowardsRagnarok : Card :=
+  { name := "最后的进军", kind := .spell .quick (.pump { f := { series := some "Aesir", side := some .mine }, n := 0, negate := true, immune := some { kinds := [.spell, .trap] } }) }
+
 /-- 咒魂之假面（Mask of the Accursed）· 装备魔法 · 密码 56948373 · 抽卡阶段、准备阶段、结束阶段的效果在建模的回合之外，没有写进来
 
 这张卡装备的怪兽不能攻击。装备怪兽的控制者在自己的每次的准备阶段受到500分的伤害。
@@ -10626,6 +10809,14 @@ def mysticalMoon : Card :=
 Target 1 Spell/Trap on the field; destroy that target. -/
 def mysticalSpaceTyphoon : Card :=
   { name := "旋风", kind := .spell .quick (.removeSpellTrap false), series := ["Cyclone"] }
+
+/-- 绝对魔法禁止区域（Non-Spellcasting Area）· 永续魔法 · 密码 20065549
+
+场上所有表侧表示的效果怪兽以外的怪兽不受魔法效果的影响。
+
+All face-up monsters, except for Effect Monsters, are unaffected by other Spell effects. -/
+def nonSpellcastingArea : Card :=
+  { name := "绝对魔法禁止区域", kind := .spell .continuous .nothing (auras := [.exempt { plain := true, immune := { kinds := [.spell] } }]) }
 
 /-- 法理的祈祷（Novox's Prayer）· 仪式魔法 · 密码 43694075
 
@@ -11228,6 +11419,18 @@ Add 1 "Spellbook" card from your Deck to your hand, except "Spellbook of Secrets
 def spellbookOfSecrets : Card :=
   { name := "奥义之魔导书", kind := .spell .normal (.search { series := some "Spellbook", sort := .any, except := ["奥义之魔导书"] } false false), series := ["Prophecy", "Spellbook"], once := true }
 
+/-- 律法之魔导书（Spellbook of Wisdom）· 速攻魔法 · 密码 88616795
+
+①：可以以场上1只魔法师族怪兽为对象，从以下效果选择1个发动。
+●这个回合，那只表侧表示怪兽不受这张卡以外的魔法卡的效果影响。
+●这个回合，那只表侧表示怪兽不受陷阱卡的效果影响。
+
+Target 1 Spellcaster monster on the field, then activate 1 of these effects;
+● That face-up monster is unaffected by other Spell effects this turn.
+● That face-up monster is unaffected by Trap effects this turn. -/
+def spellbookOfWisdom : Card :=
+  { name := "律法之魔导书", kind := .spell .quick (.pump { f := { races := [.spellcaster] }, n := 0, immune := some { kinds := [.spell] } }), series := ["Spellbook", "Prophecy"], alt := [.pump { f := { races := [.spellcaster] }, n := 0, immune := some { kinds := [.trap] } }] }
+
 /-- 灵子纠缠（Spiritual Entanglement）· 通常魔法 · 密码 28234578
 
 这个卡名的卡在1回合只能发动1张。
@@ -11699,6 +11902,14 @@ If there are monsters with the same name on the field, those monsters gain 500 A
 def aquaChorus : Card :=
   { name := "水之合唱", kind := .trap .continuous .free .nothing (auras := [.flux { atkUp := 500, defUp := 500, whens := [.count { f := {}, myField := true, oppField := true, other := true, sameName := true } 1], fixed := true }]) }
 
+/-- 水物语-浦岛（Aqua Story - Urashima）· 通常陷阱 · 密码 28325165
+
+①：自己墓地有「水伶女」怪兽存在的场合，以场上1只怪兽为对象才能发动。直到回合结束时，那只怪兽的效果无效化，攻击力·守备力变成100，不受对方的效果影响。
+
+If you have an "Aquaactress" monster in your GY: Target 1 monster on the field; until the end of this turn, its effects are negated, its ATK/DEF become 100, also it is unaffected by your opponent's card effects. -/
+def aquaStoryUrashima : Card :=
+  { name := "水物语-浦岛", kind := .trap .normal .free (.setStat { who := (.one {}), val := (.const 100), dfn := true, negate := true, immune := some { foe := true } }), ifGrave := some { f := { series := some "Aquaactress" }, least := 1 } }
+
 /-- 仪水镜的幻影术（Aquamirror Illusion）· 通常陷阱 · 密码 64437633
 
 从手卡把1只名字带有「遗式」的仪式怪兽特殊召唤。这个效果特殊召唤的仪式怪兽不能攻击，结束阶段时回到持有者手卡。
@@ -11770,6 +11981,14 @@ def birthright : Card :=
 When your opponent would Special Summon exactly 1 monster: Negate the Special Summon, and if you do, destroy it. -/
 def blackHornOfHeaven : Card :=
   { name := "升天之黑角笛", kind := .trap .counter (.summoning { normal := false, flip := false, opp := true, single := true }) (.negateSummon {} .destroy) }
+
+/-- 黑魔导幻像（Black Illusion）· 通常陷阱 · 密码 32754886
+
+①：自己场上的攻击力2000以上的魔法师族·暗属性怪兽直到回合结束时不会被战斗破坏，效果无效化，不受对方的效果影响。
+
+Until the end of this turn, all DARK Spellcaster-Type monsters with 2000 or more ATK you currently control cannot be destroyed by battle, their effects are negated, also they are unaffected by your opponent's card effects. -/
+def blackIllusion : Card :=
+  { name := "黑魔导幻像", kind := .trap .normal .free (.raise { f := { attrs := [.dark], races := [.spellcaster] }, n := 0, need := true, minAtk := 2000, negate := true, ward := some { battle := true }, immune := some { foe := true } }) }
 
 /-- 黑翼雷电（Black Thunder）· 通常陷阱 · 密码 52833089
 
@@ -11939,6 +12158,15 @@ def diamondDust : Card :=
 When an opponent's monster declares an attack: Target that attacking monster; banish that target. -/
 def dimensionalPrison : Card :=
   { name := "次元幽闭", kind := .trap .normal (.attack false) (.removeAttacker true 0) }
+
+/-- 雾动机龙突进（Dinomist Rush）· 通常陷阱 · 密码 41554273
+
+「雾动机龙突进」在1回合只能发动1张。
+①：从卡组把1只「雾动机龙」怪兽特殊召唤。这个效果特殊召唤的怪兽不受其他卡的效果影响，结束阶段破坏。
+
+Special Summon 1 "Dinomist" monster from your Deck, and if you do, it is unaffected by other cards' effects, also destroy it during the End Phase. You can only activate 1 "Dinomist Rush" per turn. -/
+def dinomistRush : Card :=
+  { name := "雾动机龙突进", kind := .trap .normal .free (.summonCard { fromDeck := true, immune := some {} } { series := some "Dinomist" } none), series := ["Dinomist"], once := true }
 
 /-- 失落（Disappear）· 通常陷阱 · 密码 24623598
 
@@ -12419,6 +12647,14 @@ def maskOfWeakness : Card :=
 Target 1 face-up monster your opponent controls; its ATK and DEF become double its current ATK and DEF, but it cannot attack directly. -/
 def massivemorph : Card :=
   { name := "肥大化", kind := .trap .normal .free (.setStat { who := (.one { side := some .opp }), val := .double, dfn := true, noDirect := true }) }
+
+/-- 幻奏的幻像（Melodious Illusion）· 通常陷阱 · 密码 63804637
+
+①：以自己场上1只「幻奏」怪兽为对象才能发动。这个回合，那只自己怪兽不受对方的魔法·陷阱卡的效果影响，同1次的战斗阶段中可以作2次攻击。
+
+Target 1 "Melodious" monster you control; this turn, that face-up monster you control is unaffected by your opponent's Spell/Trap effects, and it can make a second attack during each Battle Phase. -/
+def melodiousIllusion : Card :=
+  { name := "幻奏的幻像", kind := .trap .normal .free (.pump { f := { series := some "Melodious", side := some .mine }, n := 0, twice := true, anyTime := true, immune := some { foe := true, kinds := [.spell, .trap] } }), series := ["Melodious"] }
 
 /-- 微缩光线（Micro Ray）· 通常陷阱 · 密码 18190572
 
@@ -12949,6 +13185,14 @@ def trapOfThePoisonousScorpion : Card :=
 If you have no Traps in your GY: Target 2 monsters on the field; destroy those targets. -/
 def treacherousTrapHole : Card :=
   { name := "狡猾的落穴", kind := .trap .normal .free (.destroyCards [{ spellTraps := false }, { spellTraps := false }]), series := ["Trap Hole"], ifGrave := some { f := { sort := .trap none }, most := some 0 } }
+
+/-- 暴君的威压（Tyrant's Temper）· 永续陷阱 · 密码 4638410
+
+把自己场上存在的1只怪兽解放发动。只要这张卡在场上存在，场上表侧表示存在的原本持有者是自己的怪兽不受这张卡以外的陷阱卡的效果影响。
+
+Tribute 1 monster to activate this card. All face-up monsters on the field that you own are unaffected by other Trap Cards. -/
+def tyrantsTemper : Card :=
+  { name := "暴君的威压", kind := .trap .continuous .free .nothing (cost := .tribute 1 { faceDown := true }) (auras := [.exempt { owned := true, immune := { kinds := [.trap] } }]) }
 
 /-- 极炎舞-「辰斗」（Ultimate Fire Formation - Sinto）· 反击陷阱 · 密码 55538156
 
@@ -14119,6 +14363,7 @@ def monsters : List Card := [
   bujingiWolf,
   busterBlader,
   caligoClawCrow,
+  cannonballSpearShellfish,
   chaosNecromancer,
   chronomalyMayanMachine,
   chronomalyMoai,
@@ -14138,10 +14383,12 @@ def monsters : List Card := [
   darkResonator,
   darknessDestroyer,
   dashWarrior,
+  deepseaWarrior,
   depthShark,
   dewdarkOfTheIceBarrier,
   dianaTheLightSpirit,
   differentDimensionDragon,
+  dododoBot,
   doubleCoston,
   drillago,
   dwellerInTheDepths,
@@ -14177,6 +14424,7 @@ def monsters : List Card := [
   golemDragon,
   gragonithLightswornDragon,
   grassPhantom,
+  gravekeepersHeretic,
   gravekeepersSpearSoldier,
   grenMajuDaEiza,
   gyroid,
@@ -14186,6 +14434,7 @@ def monsters : List Card := [
   hayabusaKnight,
   heliosThePrimordialSun,
   heraldicBeastEale,
+  horusTheBlackFlameDragonLV6,
   horusServant,
   hoshiningen,
   hundredFootedHorror,
@@ -14290,12 +14539,14 @@ def monsters : List Card := [
   tacticalEspionageExpert,
   talayaPrincessOfCherryBlossoms,
   tardyOrc,
+  tenkabitoShien,
   tenshin,
   testudoEratNumen,
   theAccumulator,
   theCalculator,
   theCalibrator,
   theFiendMegacyber,
+  theLadyInWight,
   thePhantomKnightsOfSilentBoots,
   theRockSpirit,
   theTricky,
@@ -14303,8 +14554,11 @@ def monsters : List Card := [
   theWhiteStoneOfAncients,
   thebanNightmare,
   topRunner,
+  torpedoFish,
+  troposphere,
   twinheadedBeast,
   tyrannoInfinity,
+  ultimateInsectLV1,
   unshavenAngler,
   vanitysFiend,
   vanitysRuler,
@@ -14464,6 +14718,7 @@ def extraMonsters : List Card := [
   warriorOfTradition,
   zombieWarrior,
   allyOfJusticeLightGazer,
+  archfiendZombieSkull,
   blackwingArmedWing,
   celestialWolfLordBlueSirius,
   daigustoEguls,
@@ -14482,6 +14737,7 @@ def extraMonsters : List Card := [
   mightyWarrior,
   mistBirdClausolas,
   naturiaLeodrake,
+  odinFatherOfTheAesir,
   orientDragon,
   puralisThePurplePyrotile,
   scarredWarrior,
@@ -14494,7 +14750,10 @@ def extraMonsters : List Card := [
   alchemicMagician,
   catShark,
   constellarHyades,
+  constellarOmega,
   darkRebellionXyzDragon,
+  divineDragonKnightFelgrand,
+  evilswarmThanatos,
   fairyCheerGirl,
   fairyKingAlbverdich,
   gagagigoTheRisen,
@@ -14509,6 +14768,7 @@ def extraMonsters : List Card := [
   number12CrimsonShadowArmorNinja,
   number17LeviathanDragon,
   number20GigaBrilliant,
+  number81SuperdreadnoughtRailCannonSuperDora,
   number94Crystalzero,
   pilgrimReaper,
   shadowOfTheSixSamuraiShien,
@@ -14570,6 +14830,7 @@ def spells : List Card := [
   contractWithTheAbyss,
   cosmicCyclone,
   creepingDarkness,
+  crusadiaPower,
   crystolicPotential,
   curseOfTheMaskedBeast,
   cyberShield,
@@ -14594,6 +14855,7 @@ def spells : List Card := [
   doubleCyclone,
   dragonTreasure,
   dragonicTactics,
+  dustBarrier,
   eEmergencyCall,
   earthChant,
   earthboundWhirlwind,
@@ -14618,6 +14880,7 @@ def spells : List Card := [
   foolishBurial,
   foolishBurialGoods,
   forbiddenChalice,
+  forbiddenLance,
   forest,
   fortressWhalesOath,
   fossilDig,
@@ -14655,6 +14918,7 @@ def spells : List Card := [
   hieraticSealOfConvocation,
   hieraticSealOfSupremacy,
   hinotama,
+  infestationPandemic,
   insectArmorWithLaserCannon,
   insectBarrier,
   inspection,
@@ -14683,6 +14947,7 @@ def spells : List Card := [
   magnetCircleLV2,
   majespecterCyclone,
   maliceDispersion,
+  marchTowardsRagnarok,
   maskOfTheAccursed,
   medallionOfTheIceBarrier,
   melffyTag,
@@ -14696,6 +14961,7 @@ def spells : List Card := [
   mysticPlasmaZone,
   mysticalMoon,
   mysticalSpaceTyphoon,
+  nonSpellcastingArea,
   novoxsPrayer,
   oOversoul,
   ojamaDeltaHurricane,
@@ -14768,6 +15034,7 @@ def spells : List Card := [
   speedroidScratch,
   spellReproduction,
   spellbookOfSecrets,
+  spellbookOfWisdom,
   spiritualEntanglement,
   spritesBlessing,
   steelShell,
@@ -14829,6 +15096,7 @@ def traps : List Card := [
   aegisOfTheOceanDragonLord,
   antiFusionDevice,
   aquaChorus,
+  aquaStoryUrashima,
   aquamirrorIllusion,
   armorBreak,
   assaultCounter,
@@ -14838,6 +15106,7 @@ def traps : List Card := [
   bambooScrap,
   birthright,
   blackHornOfHeaven,
+  blackIllusion,
   blackThunder,
   blazingMirrorForce,
   bottomlessTrapHole,
@@ -14859,6 +15128,7 @@ def traps : List Card := [
   destinySignal,
   diamondDust,
   dimensionalPrison,
+  dinomistRush,
   disappear,
   disarmament,
   divinePunishment,
@@ -14918,6 +15188,7 @@ def traps : List Card := [
   malevolentCatastrophe,
   maskOfWeakness,
   massivemorph,
+  melodiousIllusion,
   microRay,
   mindOverMatter,
   miraculousDescent,
@@ -14983,6 +15254,7 @@ def traps : List Card := [
   trapJammer,
   trapOfThePoisonousScorpion,
   treacherousTrapHole,
+  tyrantsTemper,
   ultimateFireFormationSinto,
   unification,
   vampireAwakening,
