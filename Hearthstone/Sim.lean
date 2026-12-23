@@ -539,6 +539,9 @@ structure SearchCfg where
   /-- 名字前加 `ph-`（第 17 条，**会偷看，只用来测量**）：补全时对手的手牌用真的（`determinize` 的 `peekHand`），
   牌库和奥秘照样随机抽。用来量「对手的手牌猜得准」最多值多少；找斩杀时的可能的世界不变 -/
   peekHand : Bool := false
+  /-- 名字前加 `pm数字-`（第 18 条，**会偷看，只用来测量**）：补全时对手的每张手牌以百分之 `peekMix` 的机会用真的（`mixHand`）。
+  用来量「猜对的比例」和胜率的关系；0 是不用 -/
+  peekMix : Nat := 0
   deriving Repr, Inhabited
 
 /-- 对手的奥秘可能的世界：`hist`（和 `histLethal`）时按局面里记着的组筛过（`Hidden.beliefWorlds`），不然是 `Hidden.secretWorldsOf` -/
@@ -966,6 +969,29 @@ def runPlan (ev : Eval) : List Action → Rng → State → State × Rng
     | some (s', g) => runPlan ev rest g s'
     | none => (s, g)
 
+/-- 部分偷看（`pm数字-`，第 18 条，**会偷看，只用来测量**）：补全的局面 `d` 里，对手的每张手牌（幸运币不算）
+以百分之 `q` 的机会换成真的（从补全的手牌和牌库里找同名的一张对调，补全的牌的总和不变；它正好被抽成了奥秘时就不换）。
+`q` 是 0 时什么也不做，也不用随机数。 -/
+def mixHand (q : Nat) (s d : State) (g : Rng) : State × Rng := Id.run do
+  if q == 0 then return (d, g)
+  let real := (s.opp.hand.filter fun c => !isCoin c).toArray
+  let coins := d.opp.hand.filter isCoin
+  let mut cards := ((d.opp.hand.filter fun c => !isCoin c) ++ d.opp.deck).toArray
+  let mut fixed : Array Bool := Array.replicate cards.size false
+  let mut g := g
+  for i in [0:real.size] do
+    let (r, g') := g.below 100
+    g := g'
+    if r < q then
+      let hit := (List.range cards.size).find? fun j => !fixed[j]! && cards[j]?.map (·.name) == real[i]?.map (·.name)
+      match hit with
+      | some j =>
+        cards := cards.swapIfInBounds i j
+        fixed := fixed.setIfInBounds i true
+      | none => pure ()
+  let l := cards.toList
+  return ({ d with opp := { d.opp with hand := coins ++ l.take real.size, deck := l.drop real.size } }, g)
+
 /-! ### 防守：不打一定会被斩杀的计划（`xd-`）
 
 打完一个计划、结束回合以后，对手**不用手牌**（只用场上的随从、武器和英雄技能）就能斩杀我，而且不管对手是哪个奥秘都这样，
@@ -1323,6 +1349,7 @@ def Agent.turnBuiltin (ag : Agent) (myDeck oppDeck : Deck) (g : Rng) (s : State)
       | .list => fun g s =>
         let (d, g) := if ag.cfg.hist && ag.cfg.histDet then determinizeH oppDeck g s ag.cfg.peekHand
           else determinize oppDeck g s ag.cfg.peekHand
+        let (d, g) := mixHand ag.cfg.peekMix s d g
         ((d, ag.evalFor myDeck oppDeck, (ag.weightsFor oppDeck).eval), g)
       | k =>
         let cands := ag.field.filter fun (d, _) => d.heroPower == oppDeck.heroPower

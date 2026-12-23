@@ -45,6 +45,17 @@ def xhlAgent (ag : Agent) : Agent := { ag with cfg := { ag.cfg with hist := true
 牌库和奥秘照样随机抽。用来量「对手的手牌猜得准」最多值多少，不是正常的 AI -/
 def phAgent (ag : Agent) : Agent := { ag with cfg := { ag.cfg with peekHand := true } }
 
+/-- 名字前加 `pm数字-`（第 18 条，**会偷看，只用来测量**）：补全时对手的每张手牌以百分之几的机会用真的（`SearchCfg.peekMix`） -/
+def pmAgent (q : Nat) (ag : Agent) : Agent := { ag with cfg := { ag.cfg with peekMix := q } }
+
+/-- 读 `pm数字-`：返回数字和剩下的名字 -/
+def pmPrefix (name : String) : Option (Nat × String) :=
+  if name.startsWith "pm" then
+    match (name.drop 2).toString.splitOn "-" with
+    | q :: r :: rs => q.toNat?.map fun q => (q, "-".intercalate (r :: rs))
+    | _ => none
+  else none
+
 /-- 两种时刻的系数都改一下 -/
 def ValueModel.mapCoef (f : Array Int → Array Int) (m : ValueModel) : ValueModel :=
   { atEnd := f m.atEnd, atStart := f m.atStart }
