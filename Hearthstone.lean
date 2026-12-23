@@ -9,6 +9,7 @@ import Hearthstone.ExactLethal
 import Hearthstone.RobustLethal
 import Hearthstone.ProbLethal
 import Hearthstone.SecretBelief
+import Hearthstone.Shield
 import Hearthstone.Random
 import Hearthstone.Deck
 import Hearthstone.DeckExamples

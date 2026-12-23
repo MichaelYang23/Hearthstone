@@ -338,6 +338,7 @@ def netTurn (cfg : SearchCfg) (keep : Nat) (net : Mlp) (explore : Bool) (myDeck 
 def listDet (ag : Agent) (myDeck oppDeck : Deck) : Det := fun g s =>
   let (d, g) := if ag.cfg.hist && ag.cfg.histDet then determinizeH oppDeck g s ag.cfg.peekHand
     else determinize oppDeck g s ag.cfg.peekHand
+  let (d, g) := mixHand ag.cfg.peekMix s d g
   ((d, ag.evalFor myDeck oppDeck, (ag.weightsFor oppDeck).eval), g)
 
 /-- 网络的 AI：候选计划、`lin` 和补全都按 `ag`（比如 `pfull-look`）的设置 -/
@@ -505,11 +506,14 @@ partial def agentOfNetT (tw : Agent → Agent) (name : String) (sets : List (Str
   else if name.startsWith "xd-" then agentOfNetWith (fun ag => xdAgent (tw ag)) (name.drop 3).toString sets nets
   else if name.startsWith "xr-" then agentOfNetWith (fun ag => xrAgent (tw ag)) (name.drop 3).toString sets nets
   else if name.startsWith "xs-" then agentOfNetWith (fun ag => xsAgent (tw ag)) (name.drop 3).toString sets nets
-  else agentOfNetWith tw name sets nets
+  else match pmPrefix name with
+    | some (q, rest) => agentOfNetT (fun ag => pmAgent q (tw ag)) rest sets nets
+    | none => agentOfNetWith tw name sets nets
 
 /-- 见上；`xh-` 可以加在别的前缀前面（比如 `xh-xp-ei3-q-look`）：对手的奥秘跟着对局的经过更新（`xhAgent`）；
 `xhd-`、`xhl-` 也一样，只在补全时或者只在找斩杀时用这个记录（`xhdAgent`、`xhlAgent`）；
-`ph-`（会偷看，只用来测量）补全时对手的手牌用真的（`phAgent`），也可以加在别的前缀前面 -/
+`ph-`（会偷看，只用来测量）补全时对手的手牌用真的（`phAgent`），`pm数字-` 是以百分之几的机会用真的（`pmAgent`），
+也可以加在别的前缀前面 -/
 def agentOfNet (name : String) (sets : List (String × ModelSet)) (nets : List (String × Mlp)) : Option Agent :=
   agentOfNetT id name sets nets
 
@@ -529,6 +533,13 @@ def peekFlags (name : String) : Option (Bool × Bool × Bool) :=
 #guard peekFlags "xh-xp-look" == some (false, true, true)
 #guard peekFlags "ph-xh-xp-look" == some (true, true, true)
 #guard peekFlags "ph-look" == some (true, false, false)
+
+/-- `pm数字-` 改了哪些设置：（偷看的百分比，全偷看，记着对手的奥秘） -/
+def mixFlags (name : String) : Option (Nat × Bool × Bool) :=
+  (agentOfNet name [] []).map fun ag => (ag.cfg.peekMix, ag.cfg.peekHand, ag.cfg.hist)
+
+#guard mixFlags "pm25-xh-xp-look" == some (25, false, true)
+#guard mixFlags "xh-xp-look" == some (0, false, true)
 
 /-! ## 蒸馏的老师：`look`，同时记下每个候选计划的平均胜率 -/
 

@@ -39,3 +39,11 @@ root = "Lethal"
 [[lean_exe]]
 name = "secrets"
 root = "Secrets"
+
+[[lean_exe]]
+name = "hands"
+root = "Hands"
+
+[[lean_exe]]
+name = "defence"
+root = "Defence"
