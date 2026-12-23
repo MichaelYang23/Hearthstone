@@ -85,7 +85,7 @@ def IgnEffect.targeted : IgnEffect → Bool
 def Effect.targeted : Effect → Bool
   | .pump _ | .toFaceDown | .toAttack | .reborn .. | .removeSpellTrap _ | .attach _ | .destroyMonster ..
   | .destroyCard .. | .destroyCards .. | .recover .. | .banishGrave _ | .banishGraves .. | .bounce _ | .control _ _
-  | .repos .. => true
+  | .repos .. | .ward (.one ..) _ => true
   | .setStat z => z.targeted
   | _ => false
 
@@ -954,7 +954,7 @@ theorem State.pendStep_mem {s x : State} {p : Pend} {ps : List Pend} {a : Action
           · rename_i hok
             simp only [Bool.and_eq_true] at hok
             exact List.mem_cons_of_mem _ (List.mem_flatMap.2 ⟨k, List.mem_range.2 (lt_length_of_getElem? hq),
-              List.mem_map.2 ⟨t, by rw [hq]; exact State.target_mem_choices hok.2 hr, rfl⟩⟩)
+              List.mem_map.2 ⟨t, by rw [hq]; exact State.target_mem_choices hok.1.2 hr, rfl⟩⟩)
           · contradiction
         · contradiction
       · contradiction
@@ -1191,6 +1191,7 @@ theorem State.ignite_mem {s x : State} {i : Nat} {ts : List Nat} {t : Option Tar
         simp only [Bool.and_eq_true] at hok
         split at h
         · rename_i hrange
+          replace hrange := (Bool.and_eq_true _ _ ▸ hrange).1
           split at h
           · rename_i r hr
             have hi := lt_length_of_getElem? hm
@@ -1222,6 +1223,7 @@ theorem Effect.refFor_untargeted {s : State} {who : Side} {e : Effect} {t : Opti
       cases hw : z.who with
       | one f => simp [Effect.targeted, SetStat.targeted, hw] at he
       | _ => cases x <;> simp [State.refFor, hw] at h
+    | ward w z => cases w <;> simp_all [Effect.targeted, State.refFor]
     | _ => simp_all [Effect.targeted, State.refFor]
 
 theorem State.quickEffect_mem {s x : State} {i : Nat} {t : Option Target} {ds : List Nat}
@@ -1243,6 +1245,7 @@ theorem State.quickEffect_mem {s x : State} {i : Nat} {t : Option Target} {ds : 
         simp only [Bool.and_eq_true] at hok
         split at h
         · rename_i hrange
+          replace hrange := (Bool.and_eq_true _ _ ▸ hrange).1
           split at h
           · rename_i r hr
             unfold State.quicks
@@ -1348,6 +1351,7 @@ theorem State.activateGrave_mem {s x : State} {i : Nat} {t : Option Target} {d :
           simp only [hr] at h
           split at h
           · rename_i hrange
+            replace hrange := (Bool.and_eq_true _ _ ▸ hrange).1
             unfold State.graveActs
             refine List.mem_flatMap.2 ⟨i, List.mem_range.2 (lt_length_of_getElem? hc), ?_⟩
             simp only [hc, hg]

@@ -669,14 +669,16 @@ TRAP_TEMPLATES = [
     (ATTACK + r"Target the attacking monster; negate that attack, and if you do, gain LP equal to "
      r"that target's ATK\.", lambda m: ("(.attack false)", ".negateAttack false .heal")),
     (r"When an opponent's monster declares a direct attack: Destroy it, then inflict (\d+) damage to "
-     r"your opponent\.", lambda m: ("(.attack true)", f".removeAttacker false {m[1]}")),
+     r"your opponent\.", lambda m: ("(.attack true)", f".removeAttacker false {m[1]} false")),
     # Trap Hole checks again at resolution that the monster is face-up with enough ATK (`Effect.destroySummoned`)
     (r"When your opponent Normal or Flip Summons a monster with (\d+) or more ATK: Target that "
      r"monster; destroy that target\.", lambda m: (f"(.summon {m[1]})", f".destroySummoned {m[1]}")),
-    # Bottomless Trap Hole also answers Synchro, Xyz, Link, Pendulum Summons and summon procedures, and targets all the
-    # Summoned monsters (`Duel.SetTargetCard(eg)`); it destroys those still face-up with enough ATK, then banishes them
+    # Bottomless Trap Hole also answers Synchro, Xyz, Link, Pendulum Summons and summon procedures, for all the Summoned
+    # monsters (`Duel.SetTargetCard(eg)`, but without EFFECT_FLAG_CARD_TARGET: it does not target); it destroys those
+    # still face-up with enough ATK, then banishes them
     (r"When your opponent Summons a monster\(s\) with (\d+) or more ATK: Destroy that monster\(s\) with \1 or "
-     r"more ATK, and if you do, banish it\.", lambda m: (f"(.summon {m[1]} true)", f".destroySummoned {m[1]} true")),
+     r"more ATK, and if you do, banish it\.",
+     lambda m: (f"(.summon {m[1]} true)", f".destroySummoned {m[1]} true false")),
     # Torrential Tribute: either player's Summons, destroys every monster on the field
     (r"When a monster\(s\) is Summoned: Destroy all monsters on the field\.",
      lambda m: ("(.summon 0 true true)", ".destroyMonsters true true")),
@@ -739,6 +741,9 @@ TRAP_TEMPLATES += [
 ]
 CHAINING_ZH["(.chaining { card := some { sort := .spell (some .equip) } })"] = "装备魔法卡发动时"
 CHAINING_ZH["(.chaining { card := some { sort := .trap (some .counter) } })"] = "反击陷阱卡发动时"
+# Red Gardna (HAND_TRAP_CONDS)
+CHAINING_ANY = "(.chaining { opp := true, card := some { sort := .any }, monster := true, other := true })"
+CHAINING_ZH[CHAINING_ANY] = "对方把卡或者卡的效果发动时"
 
 # "target 1 card / monster / Spell / Trap in your opponent's GY; banish it" (`Effect.banishGrave`): the kind of card.
 GRAVE_WHAT = r"(card|monster|Spell/Trap(?: Card)?|Spell(?: Card)?|Trap(?: Card)?)"
@@ -764,7 +769,7 @@ HAND_TRAP_TEMPLATES = [
      lambda m: (".damageCalc", ".noBattleDamage")),
     (r"When an opponent's monster declares a direct attack \(Quick Effect\): You can discard this "
      r"card; negate the attack, then end the Battle Phase\.",
-     lambda m: ("(.attack true)", ".negateAttack true .none")),
+     lambda m: ("(.attack true)", ".negateAttack true .none false")),
 ]
 
 # Types and Attributes as written in effect texts, and the Lean constructors (`Race`, `Attribute`).
@@ -2075,6 +2080,41 @@ SPELL_TEMPLATES += [
     (rf"Switch the original ATK and DEF of all face-up monsters currently on the field{SET_TIME}\.",
      lambda m: set_stat("(.all true true {} true)", ".swapOrig", "ATK/DEF")),
 ]
+# Protection this turn that comes with an ATK change (`SetStat.ward`): Half Shut (EFFECT_SET_ATTACK_FINAL with half of
+# the current ATK and EFFECT_INDESTRUCTABLE_BATTLE), Pianissimo (EFFECT_SET_BASE_ATTACK_FINAL,
+# EFFECT_INDESTRUCTABLE_BATTLE and _EFFECT; not a monster it already applies to, `c:GetFlagEffect(70899775)==0`, when
+# targeting and at resolution: `SetStat.fresh`).
+SPELL_TEMPLATES += [
+    (rf"Target 1 {SET_WHO}; it cannot be destroyed by battle this turn, also its ATK is halved until the end of this "
+     r"turn\.", lambda m: set_stat(set_target(m), ".half").removesuffix(" }") + ", ward := some { battle := true } }"),
+    (rf"Target 1 {SET_WHO}; this turn, that face-up monster's original ATK becomes (\d+), also that face-up monster "
+     r"cannot be destroyed by battle or card effects\.",
+     lambda m: set_stat(set_target(m), f"(.origTo {m[m.lastindex]})").removesuffix(" }")
+     + ", ward := some { battle := true, destroy := true }, fresh := true }"),
+]
+# "This turn, ... cannot be destroyed ..." (`Effect.ward`): effects of the player (EFFECT_TYPE_FIELD registered with
+# `Duel.RegisterEffect`, RESET_PHASE+PHASE_END), so also on monsters that come later (`WardFor.field`). Aegis of the
+# Ocean Dragon Lord; Gagagaguard also protects face-down monsters from card effects (EFFECT_FLAG_SET_AVAILABLE; a
+# face-down monster is flipped face-up before it could be destroyed by battle).
+WARD_TURN = "[{ battle := true, destroy := true }]"
+TRAP_TEMPLATES += [
+    (rf"Until the End Phase, face-up Level (\d+) or lower ({ATTR_RE}) monsters you control cannot be destroyed by "
+     r"battle or by card effects\.",
+     lambda m: (".free", f".ward (.field {lean_filter(m[2], minLevel='1', maxLevel=m[1])}) {WARD_TURN}")),
+]
+SPELL_TEMPLATES += [
+    (r"This turn, monsters you control cannot be destroyed by battle or by card effects\.",
+     lambda m: f".ward (.field {{ faceDown := true }}) {WARD_TURN}"),
+]
+# Red Gardna: from the hand (sent to the GY as the cost, not discarded) when the opponent activates any card or effect
+# (EVENT_CHAINING with `ep~=tp`), with a face-up "Red Dragon Archfiend" monster; `aux.indoval`, face-down monsters too.
+HAND_TRAP_CONDS = [
+    (r"During either player's turn, when your opponent activates a card or effect while (you control an? \"[^\"]+\" "
+     r"monster): You can send this card from your hand to the (?:GY|Graveyard); this turn, monsters you control cannot "
+     r"be destroyed by your opponent's card effects\.",
+     lambda m: (CHAINING_ANY, ".ward (.field { faceDown := true }) [{ destroy := true, foe := true }]",
+                field_cond(m[1]))),
+]
 # Mirror Mail (EVENT_BE_BATTLE_TARGET): both battling monsters must still be on the field and face-up at resolution.
 TRAP_TEMPLATES += [
     (r"When a face-up monster you control is targeted for an attack: Its ATK becomes equal to that of the attacking "
@@ -3239,6 +3279,23 @@ QUICK_TEMPLATES = [
      lambda m: quick(".free", set_stat(
          "(.one " + lean_filter(None, side="some .mine", type="some .xyz", maxRank=f"some {m[2]}") + ")", "(.orig 2)",
          "ATK/DEF"), once=True, detach=int(m[1]))),
+    # Protection this turn (`Effect.ward`). Number 12: Crimson Shadow Armor Ninja: an effect of the player
+    # (`WardFor.field`), face-up monsters only.
+    (r"Once per turn, during either player's turn: " + DETACH + r'; this turn, face-up "([^"]+)" monsters you control '
+     r"cannot be destroyed by battle or by card effects\.",
+     lambda m: quick(".free", f".ward (.field {series_monsters(m[2])}) {WARD_TURN}", once=True, detach=int(m[1]))),
+    # Amazoness Scouts: effects on the monsters face-up at resolution (`WardFor.now`; one of them besides this card when
+    # it is activated); EFFECT_CANNOT_BE_EFFECT_TARGET for the effects of monsters, EFFECT_INDESTRUCTABLE_EFFECT for all
+    (r'\(Quick Effect\): You can Tribute this card; this turn, neither player can target "([^"]+)" monsters you '
+     r"currently control with monster effects, also they cannot be destroyed by card effects\.",
+     lambda m: quick(".free", f".ward (.now {series_monsters(m[1])}) [{{ target := true, kinds := [.monster] }}, "
+                     "{ destroy := true }]", tribute=True)),
+    # Mechquipped Angineer: `c:IsPosition(POS_FACEUP_ATTACK) and c:IsCanChangePosition()`; at resolution the monster
+    # gets the protection wherever it stands (`tc:IsRelateToEffect(e)`)
+    (r"Once per turn, during either player's turn: " + DETACH + r", then target 1 face-up Attack Position monster you "
+     r"control; change it to face-up Defense Position, and if you do, it cannot be destroyed by battle or by card "
+     r"effects this turn\.",
+     lambda m: quick(".free", f".ward (.one {{ side := some .mine }} true) {WARD_TURN}", once=True, detach=int(m[1]))),
     # Shadow of the Six Samurai - Shien: `c:GetAttack()<2000` when targeting and at resolution (`SetStat.below`)
     (r"Once per turn \(Quick Effect\): " + DETACH + r', then target 1 ("[^"]+") monster you control with less than '
      rf"(\d+) ATK; its original ATK becomes (\d+){SET_TIME}\.",
@@ -3463,6 +3520,10 @@ CONTINUOUS_TRAP_TEMPLATES = [
      r"it cannot attack or change its battle position\. When it leaves the field, destroy this card\.",
      lambda m: {"trigger": ".free", "effect": f".attach {lean_filter(side='some .opp')}",
                 "auras": [f".bind {m[1]}"], "keepsTarget": True}),
+    # Xyz Veil: EFFECT_CANNOT_BE_EFFECT_TARGET with the value 1 (everyone's effects) on the monsters of both sides with
+    # `c:GetOverlayCount()~=0` (`Aura.ward`)
+    (r"Face-up Xyz Monsters with Xyz Material cannot be targeted by card effects\.",
+     lambda m: {"trigger": ".free", "effect": ".nothing", "auras": [".ward { mats := true } { target := true }"]}),
     # Royal Decree: `EFFECT_DISABLE` on the other face-up Traps in the Spell & Trap Zones, and `NegateEffect` at
     # `EVENT_CHAIN_SOLVING` of the other Trap Cards activated there (`Aura.negateTraps`, `State.trapsOff`).
     (r"Negate all other Trap effects on the field\.",
@@ -3821,11 +3882,13 @@ def boost_filter(who: str, **extra: str) -> str:
 # fields: `minAtk` (Obnoxious Celtic Guard, Sonic Chick: ygopro `EFFECT_INDESTRUCTABLE_BATTLE` whose value checks the
 # ATK of the monster it battles), `times` ("The first time ... each turn", "Once/Twice per turn": ygopro
 # `EFFECT_INDESTRUCTABLE_COUNT` with a count limit; Gyroid, Shield Wing), `pos` (Gogogo Golem's "this Defense Position
-# card"), `noHand` (Reborn Zombie).
+# card"), `noHand` (Reborn Zombie), `maxAtk` (Different Dimension Dragon: `c:IsAttackBelow(1900)`).
 BATTLE_PROOF_RE = [
     (r"(?:This card c|C)annot be destroyed by battle\.", lambda m: {}),
     (r"(?:This card c|C)annot be destroyed by battle with a monster that has (\d+) or more ATK\.",
      lambda m: {"minAtk": f"some {m[1]}"}),
+    (r"(?:This card c|C)annot be destroyed by battle with a monster that has (\d+) or less ATK\.",
+     lambda m: {"maxAtk": f"some {m[1]}"}),
     (r"The first time this (?:(Attack|Defense) Position )?card would be destroyed by battle each turn, "
      r"it is not destroyed\.", lambda m: {"times": "some 1", **({"pos": f"some .{m[1].lower()}"} if m[1] else {})}),
     (r"(Once|Twice) per turn, this (?:(Attack|Defense) Position )?card cannot be destroyed by battle\.",
@@ -3857,6 +3920,7 @@ def battle_of(sent: str) -> str | None:
         fs = fields(m)
         k = "battleProof := some {" + (" " + ", ".join(f"{x} := {v}" for x, v in fs.items()) + " }" if fs else "}")
         conds = ([f"和攻击力 {fs['minAtk'].removeprefix('some ')} 以上的怪兽战斗"] if "minAtk" in fs else []) + \
+            ([f"和攻击力 {fs['maxAtk'].removeprefix('some ')} 以下的怪兽战斗"] if "maxAtk" in fs else []) + \
             (["自己没有手卡"] if "noHand" in fs else []) + \
             ([f"有{ATTRIBUTE_ZH[m[1]]}属性怪兽作为超量素材"] if "matAttr" in fs else []) + \
             ([f"这张卡{'攻击' if fs['pos'] == 'some .attack' else '守备'}表示"] if "pos" in fs else [])
@@ -3870,6 +3934,160 @@ def battle_of(sent: str) -> str | None:
         KEYWORD_ZH_DYN[k] = f"自己场上{'这张卡以外的' if m[1] else ''}表侧表示的 `{f}` 怪兽不会被战斗破坏"
         return k
     return None
+
+
+# "Your opponent cannot target this card with card effects." and "... cannot be destroyed by card effects.": the
+# protection (`Ward`) that the continuous effect of a monster (`MonsterSpec.shields`, `Shield`; see `State.warded` in
+# YuGiOh/Rules.lean) gives to itself (`Shield.me`) or to a group of face-up monsters. The scripts register
+# EFFECT_CANNOT_BE_EFFECT_TARGET and EFFECT_INDESTRUCTABLE_EFFECT: with the value 1 against every effect, with
+# `aux.tgoval` / `aux.indoval` ("your opponent", "your opponent's card effects") against the opponent's effects only
+# (`Ward.foe`), with `re:IsActiveType(...)` against the effects of some cards only (`Ward.kinds`: Gaia Drake, Secret
+# Guards of the Ice Barrier, Belial, Jade Knight), with `not re:IsHasProperty(EFFECT_FLAG_CARD_TARGET)` against those
+# that do not target (`Ward.loose`: Different Dimension Dragon). The scripts' other conditions: Infernity Guardian no
+# cards in the hand (`Shield.noHand`), Leo not in its controller's Main Phase 2 (`Shield.notMain2`), Alpacaribou,
+# Bujingi Warg and Jade Knight the Battle Position (`Shield.pos`). "except "Belial - Marquis of Darkness"" is
+# `not c:IsCode(...)`, all monsters with this name (`Shield.others`, `Screen.unlike`). "monsters" with neither "you
+# control" nor "on the field" are those on both sides (LOCATION_MZONE,LOCATION_MZONE).
+WARD_WHO = (rf"(?P<oth>[Oo]ther )?(?:[Ff]ace-up )?(?P<who>(?:{ATTR_RE} )?(?:{RACES_OR_RE})?(?: ?\"[^\"]+\")?) ?"
+            r"monsters(?P<side> you control| on the field|)(?: with (?P<atk>\d+) or less ATK)?")
+WARD_TARGET_BY = {"card effects": "", "Spells, Traps, or card effects": "", "monster effects": "[.monster]",
+                  "Spell/Trap effects": "[.spell, .trap]"}
+WARD_DESTROY_BY = {"card effects": {}, "your opponent's card effects": {"foe": "true"},
+                   "monster effects": {"kinds": "[.monster]"},
+                   "the effects of Effect Monsters": {"kinds": "[.monster]"},
+                   "Trap effects": {"kinds": "[.trap]"}, "the effects of Trap Cards": {"kinds": "[.trap]"},
+                   "Spell/Trap effects": {"kinds": "[.spell, .trap]"},
+                   "Spell/Trap effects that do not target it": {"kinds": "[.spell, .trap]", "loose": "true"}}
+WARD_ZH = {"foe": "对方的", "[.monster]": "怪兽的", "[.trap]": "陷阱卡的", "[.spell, .trap]": "魔法·陷阱卡的"}
+WARD_POS = r"While (?:this card is )?in (?:face-up )?(?P<pos>Attack|Defense) Position"
+BY_RE = "|".join(re.escape(x) for x in sorted(WARD_DESTROY_BY, key=len, reverse=True))
+WITH_RE = "|".join(re.escape(x) for x in sorted(WARD_TARGET_BY, key=len, reverse=True))
+WARD_RE = [
+    # this card
+    rf"Your opponent cannot target this card with (?P<tby>{WITH_RE})(?P<m2>, except during your Main Phase 2)?\.",
+    rf"(?:This card c|C)annot be destroyed by (?P<dby>{BY_RE})\.",
+    rf"(?:This card c|C)annot be destroyed by battle or (?:by )?(?P<bdby>{BY_RE})\.",
+    rf"While you have no cards in your hand, this face-up card cannot be destroyed by battle or by (?P<nhby>{BY_RE})\.",
+    rf"(?:This card c|C)annot be targeted by, or destroyed by, (?P<tdby>{BY_RE})\.",
+    r"(?:While this card is in your Monster Zone, your opponent cannot target it|Your opponent cannot target this card)"
+    rf" with (?P<tby>card effects), also it cannot be destroyed by (?P<dby>{BY_RE})\.",
+    # a group of monsters
+    rf"(?:{WARD_POS}, )?{WARD_WHO} cannot be destroyed by (?P<dby>{BY_RE})\.",
+    rf"{WARD_WHO} cannot be destroyed by battle or (?:by )?(?P<bdby>{BY_RE})\.",
+    rf"{WARD_WHO} cannot be targeted by, or destroyed by, (?P<tdby>{BY_RE})\.",
+    rf"Your opponent cannot target {WARD_WHO} with (?P<tby>{WITH_RE})\.",
+    # Substitoad: both sides ("you control" is SHIELD_RE)
+    r"(?P<who>\"[^\"]+\") monsters(?P<side>) cannot be destroyed by (?P<battle>battle)\.",
+]
+# Belial - Marquis of Darkness and Altergeist Fifinellag: neither attacked nor targeted, except the monsters with this
+# name (the name is in the text; it must be the card's own)
+WARD_SCREEN_RE = [
+    r'Your opponent cannot target any face-up monster(?P<who>) you control, except "(?P<name>[^"]+)", for an attack, '
+    rf"or with (?P<tby>{WITH_RE})\.",
+    rf"Monsters your opponent controls cannot target (?P<who>\"[^\"]+\") monsters you control for attacks, except "
+    r'"(?P<name>[^"]+)", also your opponent cannot target (?P=who) monsters you control with (?P<tby>card effects), '
+    r'except "(?P=name)"\.']
+# Alpacaribou: two effects, by its Battle Position, on the monsters in the same Position
+WARD_POS_RE = (r"● While in (?P<pos>Attack|Defense) Position: (?P=pos) Position (?P<who>" + RACES_OR_RE +
+               r") monsters you control cannot be (?:destroyed by (?P<battle>battle)|"
+               r"targeted by, or be destroyed by, (?P<tdby>card effects))\.")
+
+
+def ward_rec(target: str | None = None, by: str | None = None, battle: bool = False) -> tuple[str, str]:
+    """A `Ward` and its Chinese: `target` is the effects that cannot target (WARD_TARGET_BY, always the opponent's
+    ones unless `by` has the same words), `by` those that cannot destroy (WARD_DESTROY_BY)."""
+    fs, zh = {}, []
+    if battle:
+        fs["battle"] = "true"
+        zh.append("不会被战斗破坏")
+    if target is not None:
+        fs["target"] = "true"
+    if by is not None:
+        fs["destroy"] = "true"
+    same = target is not None and by is not None and target == by
+    if target is not None and not same:
+        if by is not None and WARD_DESTROY_BY[by] != {"foe": "true"}:
+            raise Unsupported(by)
+        lim = {"foe": "true"} | ({"kinds": WARD_TARGET_BY[target]} if WARD_TARGET_BY[target] else {})
+    else:
+        lim = WARD_DESTROY_BY[by] if by is not None else {}
+    fs |= lim
+    whose = ("对方的" if "foe" in lim else "") + (WARD_ZH[lim["kinds"]] if "kinds" in lim else "")
+    if target is not None:
+        zh.append(f"不能成为{whose}效果的对象")
+    if by is not None:
+        zh.append(f"不会被{'不取对象的' if 'loose' in lim else ''}{whose}效果破坏")
+    return "{ " + ", ".join(f"{k} := {v}" for k, v in fs.items()) + " }", "、".join(zh)
+
+
+def ward_of(sent: str, name: str) -> tuple[list[str], list[str], str] | None:
+    """The `Shield`s (as Lean records), the other `MonsterSpec` fields and the Chinese of a sentence of WARD_RE,
+    WARD_SCREEN_RE or WARD_POS_RE of the card `name`."""
+    m = re.fullmatch(WARD_POS_RE, sent)
+    if m:
+        w, zh = ward_rec(m["tdby"], m["tdby"], battle=bool(m["battle"]))
+        dfn = m["pos"] == "Defense"
+        f = lean_filter(m["who"], side="some .mine", defense="some true" if dfn else "some false")
+        p = "守备" if dfn else "攻击"
+        return ([f"{{ f := {f}, pos := some .{m['pos'].lower()}, ward := {w} }}"], [],
+                f"这张卡{p}表示时，自己场上表侧{p}表示的 `{f}` 怪兽{zh}")
+    for pat in WARD_SCREEN_RE:
+        m = re.fullmatch(pat, sent)
+        if m:
+            if m["name"] != name:
+                raise Unsupported(sent)
+            w, zh = ward_rec(target=m["tby"])
+            f = boost_filter(m["who"]) if m["who"] else "{}"
+            g = boost_filter(m["who"], side="some .mine") if m["who"] else "{ side := some .mine }"
+            return ([f"{{ f := {g}, others := true, ward := {w} }}"], [f"screen := some (.unlike {f})"],
+                    f"自己场上同名卡以外的表侧表示的{f' `{f}` ' if m['who'] else ''}怪兽{zh}")
+    for pat in WARD_RE:
+        m = re.fullmatch(pat, sent)
+        if not m:
+            continue
+        g = {k: v for k, v in m.groupdict().items() if v is not None}
+        by = g.get("dby") or g.get("bdby") or g.get("nhby") or g.get("tdby")
+        w, zh = ward_rec(g.get("tby") or g.get("tdby"), by, battle=any(k in g for k in ("bdby", "nhby", "battle")))
+        if "who" not in g:
+            fs = ["me := true"] + (["noHand := true"] if "nhby" in g else []) + \
+                (["notMain2 := true"] if "m2" in g else [])
+            when = "自己没有手卡时，" if "nhby" in g else "自己的主要阶段 2 以外，" if "m2" in g else ""
+            return [f"{{ {', '.join(fs)}, ward := {w} }}"], [], f"{when}这张卡{zh}"
+        who, mine = g["who"].strip(), g["side"] == " you control"
+        if not who:
+            raise Unsupported(sent)
+        f = boost_filter(who, **({"side": "some .mine"} if mine else {}))
+        fs = [f"f := {f}"] + (["other := true"] if "oth" in g else []) + \
+            ([f"pos := some .{g['pos'].lower()}"] if "pos" in g else []) + \
+            ([f"maxAtk := some {g['atk']}"] if "atk" in g else [])
+        when = "" if "pos" not in g else f"这张卡{'攻击' if g['pos'] == 'Attack' else '守备'}表示时，"
+        return ([f"{{ {', '.join(fs)}, ward := {w} }}"], [],
+                f"{when}{'自己场上' if mine else '场上'}{'这张卡以外的' if 'oth' in g else ''}"
+                + (f"攻击力 {g['atk']} 以下的" if "atk" in g else "") + f"表侧表示的 `{f}` 怪兽{zh}")
+    return None
+
+
+def wards_of(c: dict, text: str) -> tuple[list[str], str]:
+    """The `MonsterSpec` fields of the protection sentences of `text` (`ward_of`; one `shields := [...]` for all of
+    them) and the rest of the text; or nothing and `text`."""
+    text = re.sub(r"\s+(?=● While in )", " ", text)
+    shields, more, zh, rest = [], [], [], []
+    for x in sentences(text):
+        try:
+            r = ward_of(x, c["name"]["en"])
+        except Unsupported:
+            r = None
+        if r is None:
+            rest.append(x)
+        else:
+            shields, more, zh = shields + r[0], more + r[1], zh + [r[2]]
+    if not shields:
+        return [], text
+    k = f"shields := [{', '.join(shields)}]"
+    KEYWORD_ZH_DYN[k] = "；".join(zh)
+    for x in more:
+        KEYWORD_ZH_DYN[x] = "对方不能选择它们作为攻击对象"
+    return [k] + more, " ".join(rest)
 
 
 # "Your opponent cannot target face-up Dragon-Type monsters for attacks, except this one." (Golem Dragon) and "If you
@@ -4415,13 +4633,22 @@ RITUAL_REMINDER = (r'(?:You can Ritual Summon this card with "[^"]+"\.|This (?:c
 # discarding cards (`Cost.graveOk`). The rest of the card's text is classified as if the sentence were not there; a
 # card that also has "You can only activate 1 "<this card>" per turn." (`Card.once`) is left out, since its name lock
 # (`Player.locked`) would also stop the GY effect, which ygopro counts apart (EFFECT_COUNT_CODE_OATH).
-GRAVE_RE = (r"(?:^|(?<=\. ))(?:(?P<when>During your Main Phase|During your turn|During either player's turn)"
+GRAVE_RE = (r"(?:^|(?<=\. ))(?:(?P<when>During your Main Phase|During your turn|During either player's turn|"
+            r"When an opponent's monster declares an attack)"
             r"(?P<fresh>, except the turn this card was sent to the (?:GY|Graveyard))?: )?"
             r"You can banish this card from your (?:GY|Graveyard)(?P<sep>, then |; )(?P<body>.+?)"
             r'(?: You can only use this effect of "(?P<once>[^"]+)" once per turn\.)?')
 GRAVE_WHEN = {None: (".main", False), "During your Main Phase": (".main", False), "During your turn": (".free", True),
-              "During either player's turn": (".free", False)}
-GRAVE_EFFECTS = (".destroyCard ", ".recover ", ".search ", ".dump ", ".reborn ", ".pump ")
+              "During either player's turn": (".free", False),
+              "When an opponent's monster declares an attack": ("(.attack false)", False)}
+GRAVE_EFFECTS = (".destroyCard ", ".recover ", ".search ", ".dump ", ".reborn ", ".pump ", ".ward ")
+# The effects of GY effects that no Normal Spell has: Phantom Beast Thunder-Pegasus (EVENT_ATTACK_ANNOUNCE, the attacker
+# controlled by the opponent; at resolution only `tc:IsRelateToEffect(e)`)
+GRAVE_TEMPLATES = [
+    (r'Target 1 "([^"]+)" monster you control; that monster you control cannot be destroyed by battle this turn\.',
+     lambda m: ".ward (.one " + series_monsters(m[1]).removesuffix(" }") + ", side := some .mine } false) "
+     "[{ battle := true }]"),
+]
 
 
 def grave_of(c: dict, text: str) -> tuple[str, dict | None]:
@@ -4430,7 +4657,7 @@ def grave_of(c: dict, text: str) -> tuple[str, dict | None]:
     if not m or (m["once"] and m["once"] != c["name"]["en"]):
         return text, None
     body = m["body"][0].upper() + m["body"][1:]
-    r = match_template(SPELL_TEMPLATES, body)
+    r = match_template(GRAVE_TEMPLATES, body) or match_template(SPELL_TEMPLATES, body)
     if r is None or isinstance(r, dict):
         return text, None
     t = as_tuple(r)
@@ -4458,6 +4685,7 @@ def lean_grave(g: dict) -> str:
 def grave_zh(g: dict) -> str:
     """When the GY effect `g` can be activated, for COVERAGE.md."""
     when = "自己的主要阶段（起动效果）" if g["trigger"] == ".main" else \
+        "对方怪兽宣言攻击时（诱发即时效果）" if g["trigger"] == "(.attack false)" else \
         "自己的回合（诱发即时效果）" if g["myTurn"] else "双方的回合（诱发即时效果）"
     return "、".join(x for x in (when, "这张卡送去墓地的回合不能发动" if g["notFresh"] else "",
                                  "1 回合 1 次" if g["once"] else "") if x)
@@ -4715,6 +4943,13 @@ def classify_monster(c: dict) -> tuple[list[str], tuple[str, str] | None, dict |
         text = c.get("text", {}).get("en", "")
         if (rest := in_turn(text)) != text:
             return classify_monster(dict(c, text=dict(c["text"], en=rest))) if rest else ([], None, None, None, None)
+        # Protection from card effects (`ward_of`), anywhere in the text: the other effects are classified without it.
+        kws, rest = wards_of(c, text)
+        if kws:
+            r = classify_monster(dict(c, text=dict(c["text"], en=rest))) if rest else ([], None, None, None, None)
+            if r is None or {k.split(" := ")[0] for k in r[0]} & {k.split(" := ")[0] for k in kws}:
+                return None
+            return kws + r[0], *r[1:]
         # "Cannot be Special Summoned from the Deck." (`MonsterSpec.noSpDeck`): EFFECT_SPSUMMON_CONDITION with the range
         # LOCATION_DECK. Night Express Knight.
         if text.startswith(NO_SP_DECK):
@@ -4790,6 +5025,10 @@ def classify_monster(c: dict) -> tuple[list[str], tuple[str, str] | None, dict |
         hand = match_template(HAND_TRAP_TEMPLATES, text)
         if hand:
             return ([], (*hand, False), None, None, None) if not hard else None
+        # A hand trap with a condition on the field (`Card.ifControl`): (trigger, effect, once, condition)
+        hand = match_template(HAND_TRAP_CONDS, text)
+        if hand:
+            return ([], (*hand[:2], False, hand[2]), None, None, None) if not hard else None
         # An ignition effect from the hand: "You can only use this effect of ... once per turn." is `Card.once` (the
         # card name is locked when the effect is activated, also if it is negated).
         hand = match_template(HAND_IGNITION_TEMPLATES, text)
@@ -5540,7 +5779,9 @@ def ability_doc(c: dict, r: tuple) -> str:
                                 for k in kws) + \
             (" · 诱发效果（" + trig_when_zh(tr) + "）" if tr else ability_doc(c, ([], ht, None, ig, qk)))
     if ht:
-        return " · 手坑" if ht[0] != ".main" else " · 从手卡发动的起动效果" + ("（1 回合 1 次）" if ht[2] else "")
+        if ht[0] != ".main":
+            return " · 手坑" + (f"（{cond_zh(ht[3])}）" if len(ht) > 3 else "")
+        return " · 从手卡发动的起动效果" + ("（1 回合 1 次）" if ht[2] else "")
     if tr:
         return " · 诱发效果（" + trig_when_zh(tr) + "）" + (" · 起动效果" if ig else "")
     if ig:
@@ -5580,12 +5821,13 @@ def render_lean(header: dict, monsters: list, extras: list, spells: list, traps:
         f"* 没有效果的仪式怪兽（`MonsterSpec.ritual`；效果文本只是「可以用……仪式召唤」这样的提示）：{rituals} 张；",
         f"* 效果只有贯穿、直接攻击、两次攻击（连击战士：主要阶段 1 有 2 环以上的连锁时；人鱼骑士：「海」在场时）、按张数上升或下降攻击力（`StatPer`，破坏之剑士、机械王、姆卡姆卡、"
          f"秒杀之暗杀者）、给场上的怪兽加减攻击力（`Boost`，总剑司令 加特姆士、超级流星）、"
-        f"不会被战斗破坏（`BattleProof`，翻弄敌人的精灵剑士、旋翼机人；`Shield`，亚马逊女王）、这张卡进行的战斗中不受战斗伤害"
+        f"不会被战斗破坏（`BattleProof`，翻弄敌人的精灵剑士、旋翼机人；`Shield`，亚马逊女王）、"
+        f"不能成为效果的对象或者不会被效果破坏（`Ward`，荷鲁斯的仆人、异次元龙）、这张卡进行的战斗中不受战斗伤害"
         f"（重型战士）、召唤规则的特殊召唤（`Proc`，电子龙、诡术师、熔岩焚烧者）、可以作为 2 只的数量解放（帝王海马）、"
         f"可以不用解放作召唤（电子鲨）这几种能力的效果怪兽：{keyword} 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；",
         f"* 灵魂怪兽（`MonsterSpec.spirit`）：{spirits} 张，已经算在上面和下面的效果怪兽里：「不能特殊召唤」加上「召唤·反转的"
         "回合的结束阶段回到手卡」（在建模的回合之外）去掉之后，剩下的部分照上面和下面的条件判断；",
-        f"* 手坑（效果是从手卡丢弃发动的一个诱发即时效果）：{hand} 张；",
+        f"* 手坑（效果是把这张卡从手卡丢弃或者送去墓地发动的一个诱发即时效果）：{hand} 张；",
         f"* 效果是一个从手卡发动的起动效果（把这张卡从手卡丢弃或者送去墓地，在自己的主要阶段发动；`Trigger.main`）"
         f"的效果怪兽：{hand_igns} 张（守墓的司令官、电虫……）；",
         f"* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：{trigs} 张（反转效果、召唤成功时、反转召唤成功时、"
@@ -5632,7 +5874,8 @@ def render_lean(header: dict, monsters: list, extras: list, spells: list, traps:
             f'  {{ name := {json.dumps(zh_name(c), ensure_ascii=False)}, '
             f'kind := .monster {{ level := {c["level"]}, atk := {lean_stat(c["atk"])}, dfn := {lean_stat(c["def"])}, '
             f'race := .{RACE_LEAN[c["typeLine"][0]]}, attr := .{ATTR_LEAN[c["attribute"]]}{flags} }}'
-            f'{series_field(c)}{", once := true" if r[1] and r[1][2] else ""} }}',
+            f'{series_field(c)}{", once := true" if r[1] and r[1][2] else ""}'
+            f'{cond_lean(r[1][3]) if r[1] and len(r[1]) > 3 else ""} }}',
             "",
         ]
     extra_ids = []
@@ -5734,7 +5977,7 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
         ("效果怪兽", sum(1 for c, _ in monsters if "Effect" in c["typeLine"]),
          kinds["Effect Monster (main deck)"],
          "效果文本的每一句都是贯穿 / 直接攻击 / 两次攻击 / 按张数上升或下降攻击力 / 给场上的怪兽加减攻击力 / "
-          "不会被战斗破坏 / "
+          "不会被战斗破坏 / 不能成为效果的对象 / 不会被效果破坏 / "
          "不受战斗伤害 / 给与或者受到的战斗伤害变成一半 / 只能直接攻击 / "
          "召唤规则的特殊召唤 / 可以作为 2 只的数量解放 / 可以不用解放作召唤 / "
          "只在伤害步骤内的攻击力变化 / 封锁陷阱卡 / 封锁特殊召唤 / 召唤成功时陷阱卡不能发动 / 攻击之后变成守备表示 / 连击 / "
@@ -5767,8 +6010,8 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
         for c, k in keyword])
     out += ["", "### 手坑", ""]
     out += table(("卡名", "英文名", "等级", "攻 / 守", "时点", "`Effect`"), [
-        (zh_name(c), c["name"]["en"], c["level"], f'{c["atk"]} / {c["def"]}', trigger_zh(h[0]),
-         f"`{h[1]}`") for c, h in hand])
+        (zh_name(c), c["name"]["en"], c["level"], f'{c["atk"]} / {c["def"]}',
+         trigger_zh(h[0]) + (f"，{cond_zh(h[3])}" if len(h) > 3 else ""), f"`{h[1]}`") for c, h in hand])
     out += ["", "### 从手卡发动的起动效果的怪兽", ""]
     out += table(("卡名", "英文名", "等级", "攻 / 守", "`Effect`", "1 回合 1 次"), [
         (zh_name(c), c["name"]["en"], c["level"], f'{c["atk"]} / {c["def"]}', f"`{h[1]}`", "按卡名" if h[2] else "")

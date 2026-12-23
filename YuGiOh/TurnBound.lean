@@ -1336,7 +1336,8 @@ theorem State.removeMonsters_core_lt (s : State) (side : Side) (pred : Monster �
   omega
 
 
-theorem State.destroyFaceUp_core (s : State) (id : Nat) : (s.destroyFaceUp id).core ≤ s.core :=
+theorem State.destroyFaceUp_core (s : State) (id : Nat) (src : Option Source) :
+    (s.destroyFaceUp id src).core ≤ s.core :=
   Nat.le_trans (State.removeMonsters_core _ _ _ _) (State.removeMonsters_core _ _ _ _)
 
 theorem State.dropBound_core (s : State) (gone : List SetCard) : (s.dropBound gone).core ≤ s.core := by
@@ -1486,8 +1487,8 @@ theorem State.core_bounceSets {s : State} {side : Side} {k : Nat} (h : s.core �
   Nat.le_trans (State.bounceSets_core s side) h
 
 /-- 让场上的卡回到手卡的效果的结算：预算最多增加 `Effect.growth` -/
-theorem State.bounce_core (s : State) (who : Side) (f : FieldFilter) (r : Option Ref) :
-    (s.resolve who (.bounce f) r).core ≤ s.core + (Effect.bounce f).growth := by
+theorem State.bounce_core (s : State) (who : Side) (f : FieldFilter) (r : Option Ref) (src : Option Source) :
+    (s.resolve who (.bounce f) r src).core ≤ s.core + (Effect.bounce f).growth := by
   cases r with
   | none => simp only [State.resolve]; omega
   | some ref =>
@@ -2147,7 +2148,8 @@ theorem length_erase_of_contains {l : List Card} {c : Card} (h : l.contains c = 
 /-- 从卡组、手卡特殊召唤：卡离开卡组或手卡（-26），怪兽最多 +22，预算不增加；
 从墓地特殊召唤（只有效果写着可以从墓地的时候）：墓地的卡不计入预算，怪兽最多 +22 -/
 theorem State.summonCard_core (s : State) (who : Side) (fd : SummonFrom) (f : CardFilter) (pos : Option Position)
-    (r : Option Ref) : (s.resolve who (.summonCard fd f pos) r).core ≤ s.core + (if fd.fromGrave then 22 else 0) := by
+    (r : Option Ref) (src : Option Source) : (s.resolve who (.summonCard fd f pos) r src).core ≤
+      s.core + (if fd.fromGrave then 22 else 0) := by
   rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fromDeck, c, d⟩ | ⟨fi, hs, fs, fdef, fz⟩ |
       ⟨ri, rhs, rfs, rd⟩ |
       ⟨gi, gc, gd⟩ <;>
@@ -2189,8 +2191,9 @@ theorem State.summonCard_core (s : State) (who : Side) (fd : SummonFrom) (f : Ca
 
 /-- 检索：卡从卡组到手卡，预算不变（魔法陷阱卡在卡组、手卡里的额外的 4 跟着走）；
 从墓地加入手卡（只有效果写着可以从墓地的时候，而且只能选怪兽卡）：墓地的卡不计入预算，手卡多一张怪兽卡，+26 -/
-theorem State.search_core (s : State) (who : Side) (f : CardFilter) (lock g : Bool) (r : Option Ref) :
-    (s.resolve who (.search f lock g) r).core ≤ s.core + (if g then 26 else 0) := by
+theorem State.search_core (s : State) (who : Side) (f : CardFilter) (lock g : Bool) (r : Option Ref)
+    (src : Option Source) :
+    (s.resolve who (.search f lock g) r src).core ≤ s.core + (if g then 26 else 0) := by
   rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨_ | _, c, d⟩ | ⟨fi, hs, fs, fdef, fz⟩ |
       ⟨ri, rhs, rfs, rd⟩ |
       ⟨gi, gc, gd⟩ <;>
@@ -2222,8 +2225,8 @@ theorem State.search_core (s : State) (who : Side) (f : CardFilter) (lock g : Bo
     · exact Nat.le_add_right _ _
 
 /-- 从卡组送去墓地：卡离开卡组（-26，魔法陷阱卡再 -4），墓地的卡不计入预算，预算只会变少 -/
-theorem State.dump_core (s : State) (who : Side) (f : CardFilter) (r : Option Ref) :
-    (s.resolve who (.dump f) r).core ≤ s.core := by
+theorem State.dump_core (s : State) (who : Side) (f : CardFilter) (r : Option Ref) (src : Option Source) :
+    (s.resolve who (.dump f) r src).core ≤ s.core := by
   rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨_ | _, c, d⟩ | ⟨fi, hs, fs, fdef, fz⟩ |
       ⟨ri, rhs, rfs, rd⟩ |
       ⟨gi, gc, gd⟩ <;>
@@ -2238,8 +2241,8 @@ theorem State.dump_core (s : State) (who : Side) (f : CardFilter) (r : Option Re
   · exact Nat.le_refl _
 
 /-- 从卡组最上面送去墓地（`Effect.mill`）：双方的卡组变少，墓地的卡不计入预算，预算只会变少 -/
-theorem State.mill_core (s : State) (who : Side) (mine opp : Nat) (need : Bool) (r : Option Ref) :
-    (s.resolve who (.mill mine opp need) r).core ≤ s.core := by
+theorem State.mill_core (s : State) (who : Side) (mine opp : Nat) (need : Bool) (r : Option Ref) (src : Option Source) :
+    (s.resolve who (.mill mine opp need) r src).core ≤ s.core := by
   simp only [State.resolve]
   exact Nat.le_trans (State.modifyPlayer_core_le _ _ _ fun p => Player.mill_weight p _)
     (State.modifyPlayer_core_le _ _ _ fun p => Player.mill_weight p _)
@@ -2253,8 +2256,8 @@ theorem CardFilter.isMonster_of_matches {f : CardFilter} {c : Card} (hs : f.sort
   cases hk : c.kind <;> simp_all
 
 /-- 从墓地（除外状态）加入手卡：手卡多一张（怪兽卡 +26，魔法陷阱卡 +30），不超过 `Effect.growth` -/
-theorem State.recover_core (s : State) (who : Side) (f : CardFilter) (p : Pile) (r : Option Ref) :
-    (s.resolve who (.recover f p) r).core ≤ s.core + (Effect.recover f p).growth := by
+theorem State.recover_core (s : State) (who : Side) (f : CardFilter) (p : Pile) (r : Option Ref) (src : Option Source) :
+    (s.resolve who (.recover f p) r src).core ≤ s.core + (Effect.recover f p).growth := by
   have hg : ∀ c : Card, f.matches c = true → 26 + 4 * (!c.isMonster).toNat ≤ (Effect.recover f p).growth := by
     intro c hm
     simp only [Effect.growth]
@@ -2402,8 +2405,8 @@ theorem length_dropIdxs_lt {α : Type} (idxs : List Nat) : ∀ (l : List α) (b 
 
 /-- 融合召唤：融合怪兽离开额外卡组（-26），手卡的素材送去墓地，场上的素材送去墓地（诱发的效果不超过它们的潜力），
 融合召唤的怪兽最多 +22 -/
-theorem State.fusion_core (s : State) (who : Side) (f : CardFilter) (h : Bool) (r : Option Ref) :
-    (s.resolve who (.fusion f h) r).core ≤ s.core := by
+theorem State.fusion_core (s : State) (who : Side) (f : CardFilter) (h : Bool) (r : Option Ref) (src : Option Source) :
+    (s.resolve who (.fusion f h) r src).core ≤ s.core := by
   rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fromDeck, c, d⟩ | ⟨i, hs, fs, d⟩ <;>
     simp only [State.resolve] <;> try exact Nat.le_refl _
   split
@@ -2438,7 +2441,7 @@ theorem State.fusion_core (s : State) (who : Side) (f : CardFilter) (h : Bool) (
 
 /-- 不用素材从额外卡组特殊召唤：融合怪兽离开额外卡组（-26），特殊召唤的怪兽最多 +22 -/
 theorem State.fromExtra_core (s : State) (who : Side) (f : CardFilter) (fus : Bool) (lim : AtkLimit)
-    (r : Option Ref) : (s.resolve who (.fromExtra f fus lim) r).core ≤ s.core := by
+    (r : Option Ref) (src : Option Source) : (s.resolve who (.fromExtra f fus lim) r src).core ≤ s.core := by
   rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fromDeck, c, d⟩ | ⟨i, hs, fs, d, z⟩ <;>
     simp only [State.resolve] <;> try exact Nat.le_refl _
   split
@@ -2460,8 +2463,8 @@ theorem State.fromExtra_core (s : State) (who : Side) (f : CardFilter) (fus : Bo
 
 /-- 仪式召唤：仪式怪兽离开手卡（-26），手卡的素材送去墓地，场上的素材送去墓地（诱发的效果不超过它们的潜力），
 仪式召唤的怪兽最多 +22 -/
-theorem State.ritual_core (s : State) (who : Side) (f : CardFilter) (e : Bool) (r : Option Ref) :
-    (s.resolve who (.ritual f e) r).core ≤ s.core := by
+theorem State.ritual_core (s : State) (who : Side) (f : CardFilter) (e : Bool) (r : Option Ref) (src : Option Source) :
+    (s.resolve who (.ritual f e) r src).core ≤ s.core := by
   rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fromDeck, c, d⟩ | ⟨fi, fhs, ffs, fd, fz⟩ |
       ⟨i, hs, fs, d⟩ <;>
     simp only [State.resolve] <;> try exact Nat.le_refl _
@@ -2500,13 +2503,14 @@ theorem State.faceDown_pot (m : Monster) :
     (if m.faceUp = true then
       ({ m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0, own := {}, proofUsed := 0,
                 onceUsed := m.onceUsed && m.spec.keepsOnce, comboed := false, twice := false,
-                limit := .free, fatk := none, fdfn := none, batk := none, bdfn := none, made := none } : Monster)
+                limit := .free, fatk := none, fdfn := none, batk := none, bdfn := none, made := none,
+                wards := [] } : Monster)
       else m).pot ≤ m.pot + 8 := by
   split
   · generalize hm' : ({ m with
         pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0, own := {}, proofUsed := 0,
         onceUsed := m.onceUsed && m.spec.keepsOnce, comboed := false, twice := false, limit := .free,
-        fatk := none, fdfn := none, batk := none, bdfn := none, made := none } : Monster) = m'
+        fatk := none, fdfn := none, batk := none, bdfn := none, made := none, wards := [] } : Monster) = m'
     have := m'.reserve_le
     have := m'.onceReserve_le
     have h : m'.pot = 4 + 5 * (2 - m.attacks) + (if m.summoned || m.posChanged then 0 else 4) +
@@ -2528,7 +2532,7 @@ theorem State.turnSet_pot (m : Monster) : m.turnSet.pot ≤ m.pot + 0 := by
     have hr : ({ m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0,
                         own := {}, proofUsed := 0, comboed := false, twice := false, limit := .free,
                         fatk := none, fdfn := none, batk := none, bdfn := none,
-                        made := none } : Monster).reserve = m.reserve := by
+                        made := none, wards := [] } : Monster).reserve = m.reserve := by
       have hc := h.2
       unfold MonsterSpec.canTurnSet at hc
       unfold Monster.reserve
@@ -2544,11 +2548,13 @@ theorem State.turnSet_pot (m : Monster) : m.turnSet.pot ≤ m.pot + 0 := by
         | _ => simp_all [TrigWhen.onFlip]
     have h : ({ m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0,
                        own := {}, proofUsed := 0, comboed := false, twice := false, limit := .free,
-                       fatk := none, fdfn := none, batk := none, bdfn := none, made := none } : Monster).pot =
+                       fatk := none, fdfn := none, batk := none, bdfn := none, made := none, wards := [] } :
+          Monster).pot =
         4 + 5 * (2 - m.attacks) + (if m.summoned || m.posChanged then 0 else 4) +
           ({ m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0,
                     own := {}, proofUsed := 0, comboed := false, twice := false, limit := .free,
-                    fatk := none, fdfn := none, batk := none, bdfn := none, made := none } : Monster).reserve +
+                    fatk := none, fdfn := none, batk := none, bdfn := none, made := none, wards := [] } :
+            Monster).reserve +
           m.onceReserve + 4 * m.xyzMats.length := rfl
     rw [h, hr]
     simp only [Monster.pot]
@@ -2713,8 +2719,8 @@ theorem State.swarmIn_core (s : State) (who : Side) (w : Swarm) (ps : List (Nat 
     omega
 
 /-- 任意数量特殊召唤（`Effect.swarm`）：给与伤害、回复基本分不影响预算，特殊召唤不会让预算增加 -/
-theorem State.swarm_core (s : State) (who : Side) (w : Swarm) (r : Option Ref) :
-    (s.resolve who (.swarm w) r).core ≤ s.core := by
+theorem State.swarm_core (s : State) (who : Side) (w : Swarm) (r : Option Ref) (src : Option Source) :
+    (s.resolve who (.swarm w) r src).core ≤ s.core := by
   have hlp : ((s.modifyPlayer who.other fun x => x.damage w.burn).modifyPlayer who fun x => x.heal w.heal).core =
       s.core := by
     rw [State.modifyPlayer_core_eq _ _ (fun x => x.heal w.heal) (fun p => rfl),
@@ -2731,25 +2737,37 @@ theorem State.swarm_core (s : State) (who : Side) (w : Swarm) (r : Option Ref) :
       · exact Nat.le_of_eq hlp
     | _ => simp only [State.resolve]; exact Nat.le_of_eq hlp
 
+/-- 这回合的保护（`Effect.ward`）不算预算；对象先变成表侧守备表示的话预算也不会增加 -/
+theorem State.ward_core (s : State) (who : Side) (to : WardFor) (ws : List Ward) (r : Option Ref)
+    (src : Option Source) :
+    (s.resolve who (.ward to ws) r src).core ≤ s.core := by
+  cases to with
+  | field f => simp only [State.resolve]; core_le
+  | now f => simp only [State.resolve]; core_le
+  | one f turn =>
+    rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> cases turn <;>
+      simp only [State.resolve, ↓reduceIte, Bool.false_eq_true] <;> core_le
+
 set_option maxHeartbeats 4000000 in
 /-- 「安全」的效果（`Effect.safe`）结算时预算不会增加 -/
-theorem State.resolveSafe_core (s : State) (who : Side) (e : Effect) (r : Option Ref) (he : e.safe = true) :
-    (s.resolve who e r).core ≤ s.core := by
+theorem State.resolveSafe_core (s : State) (who : Side) (e : Effect) (r : Option Ref) (src : Option Source)
+    (he : e.safe = true) :
+    (s.resolve who e r src).core ≤ s.core := by
   cases e with
   | summonCard fd f pos =>
-    have := State.summonCard_core s who fd f pos r
+    have := State.summonCard_core s who fd f pos r src
     simp only [Effect.safe, Bool.not_eq_eq_eq_not, Bool.not_true] at he
     simpa [he] using this
   | search f lock g =>
-    have := State.search_core s who f lock g r
+    have := State.search_core s who f lock g r src
     simp only [Effect.safe, Bool.not_eq_eq_eq_not, Bool.not_true] at he
     simpa [he] using this
-  | dump f => exact State.dump_core s who f r
-  | mill mine opp need => exact State.mill_core s who mine opp need r
-  | swarm w => exact State.swarm_core s who w r
-  | fusion f h => exact State.fusion_core _ _ _ _ _
-  | fromExtra f how lim => exact State.fromExtra_core _ _ _ _ _ _
-  | ritual f e => exact State.ritual_core _ _ _ _ _
+  | dump f => exact State.dump_core s who f r src
+  | mill mine opp need => exact State.mill_core s who mine opp need r src
+  | swarm w => exact State.swarm_core s who w r src
+  | fusion f h => exact State.fusion_core _ _ _ _ _ _
+  | fromExtra f how lim => exact State.fromExtra_core _ _ _ _ _ _ _
+  | ritual f e => exact State.ritual_core _ _ _ _ _ _
   | refill =>
     cases r with
     | some x =>
@@ -2823,7 +2841,7 @@ theorem State.resolveSafe_core (s : State) (who : Side) (e : Effect) (r : Option
     -- 破坏了的话抽卡：卡从卡组到手卡，预算不变
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       (try split) <;> core_le
-  | negateAttack endBattle reward =>
+  | negateAttack endBattle reward aim =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       try core_le
     split
@@ -2865,12 +2883,16 @@ theorem State.resolveSafe_core (s : State) (who : Side) (e : Effect) (r : Option
         omega
       · core_le
     · core_le
-  | removeAttacker banish burn =>
+  | removeAttacker banish burn aim =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       try core_le
-    split <;> (try split) <;> core_le
+    split
+    · split
+      · exact Nat.le_refl _
+      · split <;> core_le
+    · core_le
   | bounce f =>
-    have := State.bounce_core s who f r
+    have := State.bounce_core s who f r src
     rw [Effect.growth_of_safe he] at this
     exact this
   | control f nd =>
@@ -2937,6 +2959,7 @@ theorem State.resolveSafe_core (s : State) (who : Side) (e : Effect) (r : Option
       have h4 := discardFires_weight who.other true true (s.player who.other).hand
       cases who <;> simp only [State.core, State.modifyPlayer, State.player, Side.other, State.battleBudget] at h1 h2 h3 h4 ⊢ <;>
         omega
+  | ward to w => exact State.ward_core s who to w r src
   | _ =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       core_le
@@ -2977,8 +3000,8 @@ theorem State.tokens_core (s : State) (who : Side) (t : TokenSpec) (n : Nat) (op
 
 /-- 从墓地加入手卡以外的效果的结算最多让预算增加 26：从墓地把怪兽卡加入手卡（+26），
 死者苏生特殊召唤的怪兽（最多 22），月之书让怪兽变回里侧表示（每一方最多 +8） -/
-theorem State.resolve_core26 (s : State) (who : Side) (e : Effect) (r : Option Ref)
-    (hr : ∀ f p, e ≠ .recover f p) (hb : ∀ f, e ≠ .bounce f) : (s.resolve who e r).core ≤ s.core + 26 := by
+theorem State.resolve_core26 (s : State) (who : Side) (e : Effect) (r : Option Ref) (src : Option Source)
+    (hr : ∀ f p, e ≠ .recover f p) (hb : ∀ f, e ≠ .bounce f) : (s.resolve who e r src).core ≤ s.core + 26 := by
   cases he : e.safe
   · cases e with
     | recover f p => exact absurd rfl (hr f p)
@@ -3005,10 +3028,10 @@ theorem State.resolve_core26 (s : State) (who : Side) (e : Effect) (r : Option R
           · core_le
         · core_le
     | summonCard fd f pos =>
-      have := State.summonCard_core s who fd f pos r
+      have := State.summonCard_core s who fd f pos r src
       split at this <;> omega
     | search f lock g =>
-      have := State.search_core s who f lock g r
+      have := State.search_core s who f lock g r src
       split at this <;> omega
     | tokens t n opp =>
       rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
@@ -3025,20 +3048,20 @@ theorem State.resolve_core26 (s : State) (who : Side) (e : Effect) (r : Option R
         · omega
       | some x => simp only [State.resolve]; omega
     | _ => simp [Effect.safe] at he
-  · exact Nat.le_trans (State.resolveSafe_core s who e r he) (Nat.le_add_right _ _)
+  · exact Nat.le_trans (State.resolveSafe_core s who e r src he) (Nat.le_add_right _ _)
 
 /-- 效果的结算最多让预算增加 `Effect.growth`：「安全」的效果 0，从墓地把魔法陷阱卡加入手卡 30，其他 26 -/
-theorem State.resolve_core (s : State) (who : Side) (e : Effect) (r : Option Ref) :
-    (s.resolve who e r).core ≤ s.core + e.growth := by
+theorem State.resolve_core (s : State) (who : Side) (e : Effect) (r : Option Ref) (src : Option Source) :
+    (s.resolve who e r src).core ≤ s.core + e.growth := by
   cases he : e.safe
   · cases e with
-    | recover f p => exact State.recover_core s who f p r
-    | bounce f => exact State.bounce_core s who f r
+    | recover f p => exact State.recover_core s who f p r src
+    | bounce f => exact State.bounce_core s who f r src
     | _ =>
-      exact Nat.le_trans (State.resolve_core26 s who _ r (by intro f p h; cases h) (by intro f h; cases h))
+      exact Nat.le_trans (State.resolve_core26 s who _ r src (by intro f p h; cases h) (by intro f h; cases h))
         (Nat.add_le_add_left (Effect.growth_unsafe he) _)
   · rw [Effect.growth_of_safe he]
-    exact State.resolveSafe_core s who e r he
+    exact State.resolveSafe_core s who e r src he
 
 /-! ## 连锁的结算 -/
 
@@ -3119,9 +3142,10 @@ theorem TrigEffect.toEffect_growth (te : TrigEffect) : te.toEffect.growth = 26 *
   cases te <;> simp [TrigEffect.toEffect, Effect.growth, Effect.safe, TrigEffect.safe]
 
 /-- 「安全」的诱发效果的结算：预算不会增加 -/
-theorem State.resolveTrig_core (s : State) (who : Side) (te : TrigEffect) (r : Option Ref) (h : te.safe = true) :
-    (s.resolve who te.toEffect r).core ≤ s.core :=
-  State.resolveSafe_core s who _ r (by rw [TrigEffect.toEffect_safe]; exact h)
+theorem State.resolveTrig_core (s : State) (who : Side) (te : TrigEffect) (r : Option Ref) (src : Option Source)
+    (h : te.safe = true) :
+    (s.resolve who te.toEffect r src).core ≤ s.core :=
+  State.resolveSafe_core s who _ r src (by rw [TrigEffect.toEffect_safe]; exact h)
 
 /-- 一环的效果处理：最多让预算增加 `Link.growth`（「安全」的一环不会增加预算） -/
 theorem State.resolveBody_core (s : State) (neg : List Nat) (pos : Nat) (l : Link) :
@@ -3138,7 +3162,7 @@ theorem State.resolveBody_core (s : State) (neg : List Nat) (pos : Nat) (l : Lin
   · split
     · rename_i e he
       simp only [Link.growth, he]
-      have := State.resolve_core (s.lift l) l.who e.toEffect l.ref
+      have := State.resolve_core (s.lift l) l.who e.toEffect l.ref l.source
       rw [TrigEffect.toEffect_growth, State.lift_core] at this
       rw [State.unlift_core]
       omega
@@ -3156,17 +3180,17 @@ theorem State.resolveBody_core (s : State) (neg : List Nat) (pos : Nat) (l : Lin
         dsimp only
         apply key
         split
-        · exact Nat.le_trans (State.destroyFaceUp_core _ _) hd
+        · exact Nat.le_trans (State.destroyFaceUp_core _ _ _) hd
         · exact hd
       · dsimp only
         refine Nat.le_trans (Nat.add_le_add_right (State.core_finishLink (l := l) (k := s.core) ?_) 1) (by omega)
         split
-        · exact State.destroyFaceUp_core _ _
+        · exact State.destroyFaceUp_core _ _ _
         · exact Nat.le_refl _
       · dsimp only
-        have h0 := State.resolve_core (s.lift l) l.who l.effect l.ref
+        have h0 := State.resolve_core (s.lift l) l.who l.effect l.ref l.source
         rw [State.lift_core] at h0
-        have := State.core_settle (t := ((s.lift l).resolve l.who l.effect l.ref).unlift s l) (s := s) (l := l)
+        have := State.core_settle (t := ((s.lift l).resolve l.who l.effect l.ref l.source).unlift s l) (s := s) (l := l)
           (by rw [State.unlift_core]; exact h0)
         omega
 

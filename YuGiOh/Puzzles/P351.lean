@@ -317,4 +317,299 @@ theorem puzzle357_rules :
       false := by
   decide +kernel
 
+/-! ## 残局 358：海龙神的加护
+
+自己场上有狂怒龙虾（3 星水属性，攻 1700）和盖放的海龙神的加护（直到结束阶段，自己场上表侧表示的 3 星以下的水属性怪兽不会被战斗·
+效果破坏），手卡是海皇的长枪兵（2 星水属性，攻 1400）。对手盖放了神圣防护罩 -反射镜力-，基本分 3100。
+
+发动海龙神的加护之后再召唤海皇的长枪兵也行，之后上场的怪兽一样有保护；等对手发动神圣防护罩 -反射镜力- 时连锁发动也行。
+1700 + 1400 = 3100。 -/
+
+def puzzle358 (lp : Nat) : State :=
+  State.setup { monsters := [madLobster.toMonster], hand := [atlanteanPikeman],
+                spellTraps := [aegisOfTheOceanDragonLord.toSet] } { lp, spellTraps := [mirrorForce.toSet] }
+
+theorem puzzle358_line :
+    (puzzle358 3100).isLethal [.activateSet 0 none, .pass, .pass, .summon 0 [], .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .activateSet 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass,
+      .pass] = true := by
+  decide +kernel
+
+theorem puzzle358_wins : (puzzle358 3100).Wins := by win_search
+
+theorem puzzle358_lp3101 : ¬ (puzzle358 3101).Wins := by no_win_search
+
+/-- 海龙神的加护不管 4 星的水属性怪兽（冰结界的军师）。亚马逊童军（解放这张卡，这回合自己场上现在有的「亚马逊」怪兽不能成为怪兽的
+效果的对象、不会被效果破坏）只给现在有的，要有另外的「亚马逊」怪兽才能发动。No.12 机甲忍者 红影（取除 1 个超量素材，这回合自己场上
+表侧表示的「忍者」怪兽不会被战斗·效果破坏）也给之后上场的，1 回合 1 次。我我我防御（自己场上的怪兽这回合不会被战斗·效果破坏）要有
+2 只「我我我」怪兽，里侧表示的怪兽也有保护 -/
+theorem puzzle358_rules :
+    (let s := State.setup { monsters := [madLobster.toMonster, strategistOfTheIceBarrier.toMonster],
+                            spellTraps := [aegisOfTheOceanDragonLord.toSet] } { spellTraps := [mirrorForce.toSet] };
+      (s.run [.toBattle, .pass, .pass, .attack 0 none, .pass, .activateSet 0 none, .activateSet 0 none, .pass,
+        .pass]).map (fun s => s.me.monsters.map (·.name)) = some ["狂怒龙虾"] ∧
+      (s.run [.activateSet 0 none, .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .activateSet 0 none,
+        .pass, .pass]).map (fun s => s.me.monsters.map (·.name)) = some ["狂怒龙虾"]) ∧
+    (let s := State.setup { monsters := [amazonessScouts.toMonster, amazonessPaladin.toMonster],
+                            hand := [amazonessFighter] } { spellTraps := [mirrorForce.toSet] };
+      (s.run [.quick 0 none, .pass, .pass, .summon 0 [], .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass,
+        .activateSet 0 none, .pass, .pass]).map (fun s => s.me.monsters.map (·.name)) = some ["亚马逊圣战士"]) ∧
+    ((State.setup { monsters := [amazonessScouts.toMonster, celticGuardian.toMonster] } {}).run
+      [.quick 0 none]).isSome = false ∧
+    (let s := State.setup { monsters := [{ number12CrimsonShadowArmorNinja.toMonster with
+                                           xyzMats := [(earthArmorNinja, false), (earthArmorNinja, false)] }],
+                            hand := [ninjaGrandmasterSasuke] } { spellTraps := [mirrorForce.toSet] };
+      (s.run [.quick 0 none [0], .pass, .pass, .quick 0 none [0]]).isSome = false ∧
+      (s.run [.quick 0 none [0], .pass, .pass, .summon 0 [], .pass, .pass, .toBattle, .pass, .pass, .attack 0 none,
+        .pass, .activateSet 0 none, .pass, .pass]).map (fun s => s.me.monsters.map (·.name)) =
+        some ["No.12 机甲忍者 红影", "忍者头领 佐助"]) ∧
+    ((State.setup { monsters := [gagagaClerk.toMonster, celticGuardian.toMonster],
+                    spellTraps := [gagagaguard.toSet] } {}).run [.activateSet 0 none]).isSome = false ∧
+    ((State.setup { monsters := [gagagaClerk.toMonster, gagagaClerk.toMonster, celticGuardian.toMonster .faceDown],
+                    hand := [darkHole], spellTraps := [gagagaguard.toSet] } { monsters := [kuriboh.toMonster] }).run
+      [.activateSet 0 none, .pass, .pass, .activate 0 none, .pass, .pass]).map
+      (fun s => (s.me.monsters.length, s.opp.monsters.length)) = some (3, 0) := by
+  decide +kernel
+
+/-! ## 残局 359：暗之侯爵 彼列
+
+自己场上有青眼白龙（攻 3000）和黑魔术师（攻 2500），手卡是收缩（1 只表侧表示怪兽原本的攻击力直到结束阶段变成一半）。对手场上有
+暗之侯爵 彼列（攻 2800；自己场上的其他怪兽不能成为对方的攻击对象和魔法·陷阱卡的效果的对象）和栗子球（攻 300），基本分 3800。
+
+栗子球不能攻击，也不能用收缩，先要用收缩把彼列变成 1400：3000 - 1400 = 1600，彼列离场之后黑魔术师攻击栗子球：2500 - 300 = 2200。 -/
+
+def puzzle359 (lp : Nat) : State :=
+  State.setup { monsters := [blueEyesWhiteDragon.toMonster, darkMagician.toMonster], hand := [shrink] }
+    { lp, monsters := [belialMarquisOfDarkness.toMonster, kuriboh.toMonster] }
+
+theorem puzzle359_line :
+    (puzzle359 3800).isLethal [.activate 0 (some (.monster .opp 0)), .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 (some 0), .pass, .pass, .pass, .pass, .attack 1 (some 0), .pass, .pass, .pass, .pass] = true := by
+  decide +kernel
+
+theorem puzzle359_wins : (puzzle359 3800).Wins := by win_search
+
+theorem puzzle359_lp3801 : ¬ (puzzle359 3801).Wins := by no_win_search
+
+/-- 不能以栗子球为对象发动收缩、攻击栗子球，可是怪兽的效果可以以它为对象（食人虫）；不取对象的地割破坏的是攻击力最低的栗子球。两只彼列
+互相不保护（「暗之侯爵 彼列」以外）。幻变骚灵·延迟菲芬尼拉不保护别的系列的怪兽。冰结界的御庭番在场时，「冰结界」怪兽不能成为对方怪兽
+的效果的对象，魔法卡可以 -/
+theorem puzzle359_rules :
+    ((puzzle359 8000).run [.activate 0 (some (.monster .opp 1))]).isSome = false ∧
+    ((puzzle359 8000).run [.toBattle, .pass, .pass, .attack 0 (some 1)]).isSome = false ∧
+    ((State.setup { monsters := [manEaterBug.toMonster .faceDown] }
+        { monsters := [belialMarquisOfDarkness.toMonster, kuriboh.toMonster] }).run
+      [.changePosition 0, .trigger 0 (some (.monster .opp 1)), .pass, .pass]).map
+      (fun s => s.opp.monsters.map (·.name)) = some ["暗之侯爵 彼列"] ∧
+    ((State.setup { hand := [fissure] }
+        { monsters := [belialMarquisOfDarkness.toMonster, kuriboh.toMonster] }).run
+      [.activate 0 none, .pass, .pass]).map (fun s => s.opp.monsters.map (·.name)) = some ["暗之侯爵 彼列"] ∧
+    (let s := State.setup { monsters := [blueEyesWhiteDragon.toMonster], hand := [shrink] }
+        { monsters := [belialMarquisOfDarkness.toMonster, belialMarquisOfDarkness.toMonster] };
+      (s.run [.activate 0 (some (.monster .opp 1)), .pass, .pass, .toBattle, .pass, .pass, .attack 0 (some 0)]).isSome =
+        true) ∧
+    (let s := State.setup { monsters := [blueEyesWhiteDragon.toMonster], hand := [shrink] }
+        { monsters := [altergeistFifinellag.toMonster, kuriboh.toMonster] };
+      (s.run [.activate 0 (some (.monster .opp 1)), .pass, .pass, .toBattle, .pass, .pass, .attack 0 (some 1)]).isSome =
+        true) ∧
+    (let s := State.setup { monsters := [manEaterBug.toMonster .faceDown], hand := [shrink] }
+        { monsters := [secretGuardsOfTheIceBarrier.toMonster, pilgrimOfTheIceBarrier.toMonster, kuriboh.toMonster] };
+      (s.run [.changePosition 0, .trigger 0 (some (.monster .opp 0))]).isSome = false ∧
+      (s.run [.changePosition 0, .trigger 0 (some (.monster .opp 1))]).isSome = false ∧
+      (s.run [.changePosition 0, .trigger 0 (some (.monster .opp 2))]).isSome = true ∧
+      (s.run [.activate 0 (some (.monster .opp 1))]).isSome = true) := by
+  decide +kernel
+
+/-! ## 残局 360：半封
+
+自己场上有黑魔术师（攻 2500）、暗黑骑士 盖亚（攻 2300）和狂怒龙虾（攻 1700），手卡是半封（1 只表侧表示怪兽这回合不会被战斗破坏，
+攻击力直到回合结束时变成一半）。对手场上有青眼白龙（攻 3000），基本分 2000。
+
+半封之后青眼白龙的攻击力是 1500，不会被战斗破坏，3 只怪兽都能攻击它：1000 + 800 + 200 = 2000。 -/
+
+def puzzle360 (lp : Nat) : State :=
+  State.setup { monsters := [darkMagician.toMonster, gaiaTheFierceKnight.toMonster, madLobster.toMonster],
+                hand := [halfShut] } { lp, monsters := [blueEyesWhiteDragon.toMonster] }
+
+theorem puzzle360_line :
+    (puzzle360 2000).isLethal [.activate 0 (some (.monster .opp 0)), .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 (some 0), .pass, .pass, .pass, .pass, .attack 1 (some 0), .pass, .pass, .pass, .pass,
+      .attack 2 (some 0), .pass, .pass, .pass, .pass] = true := by
+  decide +kernel
+
+theorem puzzle360_wins : (puzzle360 2000).Wins := by win_search
+
+theorem puzzle360_lp2001 : ¬ (puzzle360 2001).Wins := by no_win_search
+
+/-- 半封不能以里侧表示的怪兽为对象，只挡战斗破坏，挡不住地割。极弱音（自己场上 1 只表侧表示怪兽这回合原本的攻击力变成 100，不会被
+战斗·效果破坏）不能对同一只怪兽适用两次，黑洞也破坏不了它。机装天使 引擎天兵（取除 1 个超量素材，自己场上 1 只表侧攻击表示怪兽变成
+守备表示，这回合不会被战斗·效果破坏）。对方怪兽攻击宣言时，墓地的幻兽 雷霆飞马除外，自己场上 1 只「幻兽」怪兽这回合不会被战斗破坏。
+交换蛙在场时，双方的「青蛙」怪兽不会被战斗破坏；它的起动效果（解放 1 只怪兽，从卡组特殊召唤 1 只「青蛙」怪兽）没有次数限制 -/
+theorem puzzle360_rules :
+    (let s := State.setup { hand := [halfShut, halfShut, fissure] }
+        { monsters := [kuriboh.toMonster .faceDown, blueEyesWhiteDragon.toMonster] };
+      (s.run [.activate 0 (some (.monster .opp 0))]).isSome = false ∧
+      (s.run [.activate 0 (some (.monster .opp 1)), .pass, .pass, .activate 1 none, .pass, .pass]).map
+        (fun s => s.opp.monsters.map (·.name)) = some ["栗子球"]) ∧
+    (let s := State.setup { monsters := [darkMagician.toMonster, celticGuardian.toMonster],
+                            hand := [pianissimo, pianissimo, darkHole] } { monsters := [kuriboh.toMonster] };
+      (s.run [.activate 0 (some (.monster .opp 0))]).isSome = false ∧
+      (s.run [.activate 0 (some (.monster .mine 0)), .pass, .pass, .activate 0 (some (.monster .mine 0))]).isSome =
+        false ∧
+      (s.run [.activate 0 (some (.monster .mine 0)), .pass, .pass, .activate 0 (some (.monster .mine 1))]).isSome =
+        true ∧
+      (s.run [.activate 0 (some (.monster .mine 0)), .pass, .pass, .activate 1 none, .pass, .pass]).map
+        (fun s => (s.atksOf .mine, s.opp.monsters.length)) = some ([100], 0)) ∧
+    ((State.setup { monsters := [blueEyesWhiteDragon.toMonster], hand := [darkHole] }
+        { monsters := [{ mechquippedAngineer.toMonster with xyzMats := [(babyDragon, false)] },
+                       celticGuardian.toMonster] }).run
+      [.toBattle, .pass, .pass, .attack 0 (some 1), .pass, .quick 0 (some (.monster .opp 1)) [0], .pass, .pass, .pass,
+        .pass, .toMain2, .activate 0 none, .pass, .pass]).map
+      (fun s => (s.opp.lp, s.opp.monsters.map (fun m => (m.name, m.pos)))) =
+        some (8000, [("精灵剑士", .defense)]) ∧
+    ((State.setup { monsters := [blueEyesWhiteDragon.toMonster] }
+        { monsters := [phantomBeastWildHorn.toMonster], grave := [phantomBeastThunderPegasus] }).run
+      [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .activateGrave 0 (some (.monster .opp 0)), .pass, .pass,
+        .pass, .pass]).map (fun s => (s.opp.lp, s.opp.monsters.length, s.opp.banished.length)) =
+      some (6700, 1, 1) ∧
+    ((State.setup { monsters := [substitoad.toMonster, darkMagician.toMonster] }
+        { monsters := [submarineFrog.toMonster] }).run
+      [.toBattle, .pass, .pass, .attack 1 (some 0), .pass, .pass, .pass, .pass]).map
+      (fun s => (s.opp.lp, s.opp.monsters.length)) = some (6700, 1) ∧
+    ((State.setup { monsters := [substitoad.toMonster, kuriboh.toMonster], deck := [beelzeFrog, submarineFrog] } {}).run
+      [.ignite 0 [1] none, .pass, .pass, .choose (some (.deck 0 false)), .ignite 0 [1] none, .pass, .pass,
+        .choose (some (.deck 0 false))]).map (fun s => s.me.monsters.map (·.name)) =
+      some ["交换蛙", "未知青蛙"] := by
+  decide +kernel
+
+/-! ## 残局 361：异次元龙
+
+自己场上有黑魔术师（攻 2500）和双生精灵（攻 1900），手卡是雷击（对方场上的怪兽全部破坏）。对手场上有异次元龙（攻 1200；不会被不取对象
+的魔法·陷阱卡的效果破坏，不会被和攻击力 1900 以下的怪兽的战斗破坏）和栗子球（攻 300），基本分 3200。
+
+雷击只破坏栗子球。黑魔术师先攻击异次元龙（2500 - 1200 = 1300），再让双生精灵直接攻击：1300 + 1900 = 3200。双生精灵先攻击的话，
+异次元龙不会被破坏。 -/
+
+def puzzle361 (lp : Nat) : State :=
+  State.setup { monsters := [darkMagician.toMonster, geminiElf.toMonster], hand := [raigeki] }
+    { lp, monsters := [differentDimensionDragon.toMonster, kuriboh.toMonster] }
+
+theorem puzzle361_line :
+    (puzzle361 3200).isLethal [.activate 0 none, .pass, .pass, .toBattle, .pass, .pass, .attack 0 (some 0), .pass,
+      .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by
+  decide +kernel
+
+theorem puzzle361_wins : (puzzle361 3200).Wins := by win_search
+
+theorem puzzle361_lp3201 : ¬ (puzzle361 3201).Wins := by no_win_search
+
+/-- 取对象的魔法卡（对死者的供奉）能破坏异次元龙。翡翠骑士（攻击表示时，自己场上攻击力 1200 以下的机械族怪兽不会被陷阱卡的效果破坏）
+挡得住神圣防护罩 -反射镜力-，挡不住黑洞。武神器-道返守备表示时，其他的「武神器」怪兽不会被效果破坏，攻击表示时没有这个效果。樱姬
+塔利亚：双方场上其他的植物族怪兽不会被效果破坏。森之圣兽 羊驼驯鹿攻击表示时，攻击表示的鸟兽族·昆虫族·植物族怪兽不会被战斗破坏；
+守备表示时，守备表示的这些怪兽不会被效果破坏。永火守护者只有自己没有手卡时才不会被战斗·效果破坏 -/
+theorem puzzle361_rules :
+    ((puzzle361 8000).run [.toBattle, .pass, .pass, .attack 1 (some 0), .pass, .pass, .pass, .pass]).map
+      (fun s => (s.opp.lp, s.opp.monsters.length)) = some (7300, 2) ∧
+    ((State.setup { hand := [tributeToTheDoomed, kuriboh] } { monsters := [differentDimensionDragon.toMonster] }).run
+      [.activate 0 (some (.monster .opp 0)) [0], .pass, .pass]).map (fun s => s.opp.monsters.length) = some 0 ∧
+    (let s := State.setup { monsters := [jadeKnight.toMonster, celticGuardian.toMonster], hand := [darkHole] }
+        { spellTraps := [mirrorForce.toSet] };
+      (s.run [.toBattle, .pass, .pass, .attack 0 none, .pass, .activateSet 0 none, .pass, .pass]).map
+        (fun s => s.me.monsters.map (·.name)) = some ["翡翠骑士"] ∧
+      (s.run [.activate 0 none, .pass, .pass]).map (fun s => s.me.monsters.length) = some 0) ∧
+    ((State.setup { hand := [darkHole] }
+        { monsters := [bujingiWarg.toMonster .defense, bujingiWolf.toMonster] }).run
+      [.activate 0 none, .pass, .pass]).map (fun s => s.opp.monsters.map (·.name)) = some ["武神器-足"] ∧
+    ((State.setup { hand := [darkHole] } { monsters := [bujingiWarg.toMonster, bujingiWolf.toMonster] }).run
+      [.activate 0 none, .pass, .pass]).map (fun s => s.opp.monsters.map (·.name)) = some [] ∧
+    ((State.setup { monsters := [angelTrumpeter.toMonster], hand := [darkHole] }
+        { monsters := [talayaPrincessOfCherryBlossoms.toMonster, queenOfAutumnLeaves.toMonster] }).run
+      [.activate 0 none, .pass, .pass]).map (fun s => (s.me.monsters.length, s.opp.monsters.map (·.name))) =
+      some (1, ["红叶之女王"]) ∧
+    (let s := fun p => State.setup { monsters := [blueEyesWhiteDragon.toMonster], hand := [darkHole] }
+        { monsters := [alpacaribouMysticalBeastOfTheForest.toMonster p, monstrousBird.toMonster p] };
+      ((s .attack).run [.toBattle, .pass, .pass, .attack 0 (some 1), .pass, .pass, .pass, .pass]).map
+        (fun s => (s.opp.lp, s.opp.monsters.length)) = some (7000, 2) ∧
+      ((s .defense).run [.toBattle, .pass, .pass, .attack 0 (some 1), .pass, .pass, .pass, .pass]).map
+        (fun s => (s.opp.lp, s.opp.monsters.length)) = some (8000, 1) ∧
+      ((s .attack).run [.activate 0 none, .pass, .pass]).map (fun s => s.opp.monsters.length) = some 0 ∧
+      ((s .defense).run [.activate 0 none, .pass, .pass]).map (fun s => s.opp.monsters.map (·.name)) =
+        some ["巨大怪鸟"]) ∧
+    ((State.setup { hand := [darkHole] } { monsters := [infernityGuardian.toMonster] }).run
+      [.activate 0 none, .pass, .pass]).map (fun s => s.opp.monsters.length) = some 1 ∧
+    ((State.setup { hand := [darkHole] } { monsters := [infernityGuardian.toMonster], hand := [kuriboh] }).run
+      [.activate 0 none, .pass, .pass]).map (fun s => s.opp.monsters.length) = some 0 := by
+  decide +kernel
+
+/-! ## 残局 362：龙魔人 龙骑士之王
+
+自己场上有龙魔人 龙骑士之王（攻 2400；对方不能把龙族怪兽作为效果的对象；1 回合 1 次，从手卡特殊召唤 1 只龙族怪兽），手卡是青眼白龙
+和精灵剑士（攻 1400）。对手盖放了魔法筒（以攻击的怪兽为对象，攻击无效，给与对方那只怪兽的攻击力数值的伤害），基本分 5400。
+
+魔法筒不能以龙族怪兽为对象，挡不住龙骑士之王和青眼白龙：2400 + 3000 = 5400。精灵剑士的攻击会被挡住。 -/
+
+def puzzle362 (lp : Nat) : State :=
+  State.setup { monsters := [kingDragun.toMonster], hand := [blueEyesWhiteDragon, celticGuardian] }
+    { lp, spellTraps := [magicCylinder.toSet] }
+
+theorem puzzle362_line :
+    (puzzle362 5400).isLethal [.ignite 0 [] none, .pass, .pass, .choose (some (.hand 0 false)), .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by
+  decide +kernel
+
+theorem puzzle362_wins : (puzzle362 5400).Wins := by win_search
+
+theorem puzzle362_lp5401 : ¬ (puzzle362 5401).Wins := by no_win_search
+
+/-- 落穴以召唤的怪兽为对象，不能对龙族怪兽发动；奈落的落穴、毒蝎的陷阱、速攻稻草人不取对象，照样能发动。威风妖怪·狸不能成为对方的
+效果的对象，不会被对方的效果破坏，自己的黑洞可以；毒蝎的陷阱破坏不了它，也就不给与伤害。超量遮护罩在场时，双方有超量素材的超量怪兽
+谁都不能作为对象：机装天使 引擎天兵只有一个素材、场上没有别的攻击表示怪兽的话不能发动，有的话可以，取除素材之后也能以自己为对象。
+神树的守护兽-牙王在自己的主要阶段 2 可以成为对方的效果的对象。阳炎兽 刻耳柏洛斯可以不用解放作召唤，原本的攻击力
+变成 1000。没有「红莲魔」怪兽的话红莲守卫者不能发动 -/
+theorem puzzle362_rules :
+    (let s := fun t : Card => State.setup { monsters := [kingDragun.toMonster], hand := [lusterDragon] }
+        { spellTraps := [t.toSet] };
+      ((s trapHole).run [.summon 0 [], .pass, .activateSet 0 none]).isSome = false ∧
+      ((s bottomlessTrapHole).run [.summon 0 [], .pass, .activateSet 0 none, .pass, .pass]).map
+        (fun s => (s.me.monsters.length, s.me.banished.length)) = some (1, 1) ∧
+      ((s sakuretsuArmor).run [.toBattle, .pass, .pass, .attack 0 none, .pass, .activateSet 0 none]).isSome = false ∧
+      ((s trapOfThePoisonousScorpion).run [.toBattle, .pass, .pass, .attack 0 none, .pass, .activateSet 0 none, .pass,
+        .pass]).map (fun s => (s.me.monsters.length, s.me.lp)) = some (0, 7700)) ∧
+    ((State.setup { monsters := [kingDragun.toMonster] } { hand := [swiftScarecrow] }).run
+      [.toBattle, .pass, .pass, .attack 0 none, .pass, .activate 0 none, .pass, .pass]).map
+      (fun s => (s.phase, s.opp.lp)) = some (.main2, 8000) ∧
+    (let s := State.setup { hand := [majespecterRaccoonBunbuku, darkHole], deck := [majespecterCrowYata, kuriboh] }
+        { spellTraps := [trapOfThePoisonousScorpion.toSet] };
+      (s.run [.summon 0 [], .trigger 0 none, .pass, .pass, .choose (some (.deck 0 false))]).map
+        (fun s => s.me.hand.map (·.name)) = some ["黑洞", "威风妖怪·乌"] ∧
+      (s.run [.summon 0 [], .pass, .pass, .pass, .activate 0 none, .pass, .pass]).map (fun s => s.me.monsters.length) =
+        some 0 ∧
+      (s.run [.summon 0 [], .pass, .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .activateSet 0 none,
+        .pass, .pass]).map (fun s => (s.me.monsters.length, s.me.lp)) = some (1, 8000)) ∧
+    ((State.setup { hand := [majespecterCrowYata], deck := [kuriboh, majespecterCyclone] } {}).run
+      [.summon 0 [], .trigger 0 none, .pass, .pass, .choose (some (.deck 1 false))]).map
+      (fun s => s.me.hand.map (·.name)) = some ["威风妖怪旋风"] ∧
+    ((State.setup { hand := [shrink] } { monsters := [majespecterRaccoonBunbuku.toMonster] }).run
+      [.activate 0 (some (.monster .opp 0))]).isSome = false ∧
+    (let s := fun ms => State.setup { hand := [shrink], spellTraps := [Puzzles.faceUp xyzVeil],
+                                      monsters := [{ mechquippedAngineer.toMonster with xyzMats := ms }] } {};
+      ((s [(babyDragon, false)]).run [.activate 0 (some (.monster .mine 0))]).isSome = false ∧
+      ((s []).run [.activate 0 (some (.monster .mine 0))]).isSome = true ∧
+      ((s [(babyDragon, false)]).run [.quick 0 (some (.monster .mine 0)) [0]]).isSome = false) ∧
+    ((State.setup { spellTraps := [Puzzles.faceUp xyzVeil],
+                    monsters := [{ mechquippedAngineer.toMonster with xyzMats := [(babyDragon, false)] },
+                                 celticGuardian.toMonster] } {}).run
+      [.quick 0 (some (.monster .mine 0)) [0], .pass, .pass]).map (fun s => s.me.monsters.map (·.pos)) =
+      some [.defense, .attack] ∧
+    (let s := State.setup { monsters := [leoTheKeeperOfTheSacredTree.toMonster], hand := [rushRecklessly] }
+        { spellTraps := [shrink.toSet] };
+      (s.run [.activate 0 (some (.monster .mine 0)), .activateSet 0 (some (.monster .mine 0))]).isSome = false ∧
+      (s.run [.toBattle, .pass, .pass, .toMain2, .activate 0 (some (.monster .mine 0)),
+        .activateSet 0 (some (.monster .mine 0))]).isSome = true) ∧
+    ((State.setup { hand := [hazyFlameCerbereus] } {}).run [.summon 0 [], .pass, .pass]).map (·.atksOf .mine) =
+      some [1000] ∧
+    ((State.setup { hand := [darkHole] } { hand := [redGardna], monsters := [kuriboh.toMonster] }).run
+      [.activate 0 none, .pass, .activate 0 none]).isSome = false := by
+  decide +kernel
+
 end YuGiOh.Puzzles

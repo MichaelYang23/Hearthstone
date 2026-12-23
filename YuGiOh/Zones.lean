@@ -505,10 +505,11 @@ theorem State.ZonesOk.noteBan {s : State} {side : Side} {gs : List Nat} (h : s.Z
     (s.noteBan side gs).ZonesOk :=
   State.ZonesOk.players h rfl rfl
 
-/-- 把 `(f (g s)).ZonesOk` 这样的目标一层层拆开 -/
-theorem State.ZonesOk.destroyFaceUp {s : State} {id : Nat} (h : s.ZonesOk) : (s.destroyFaceUp id).ZonesOk :=
+theorem State.ZonesOk.destroyFaceUp {s : State} {id : Nat} {src : Option Source} (h : s.ZonesOk) :
+    (s.destroyFaceUp id src).ZonesOk :=
   State.ZonesOk.removeMonsters (State.ZonesOk.removeMonsters h)
 
+/-- 把 `(f (g s)).ZonesOk` 这样的目标一层层拆开 -/
 syntax "zones_tac" : tactic
 macro_rules
   | `(tactic| zones_tac) => `(tactic| (
@@ -728,8 +729,9 @@ theorem State.ZonesOk.applySet {s : State} {who : Side} {z : SetStat} {r : Optio
   · exact h
 
 set_option maxHeartbeats 1000000 in
-theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option Ref) (h : s.ZonesOk) :
-    (s.resolve who e r).ZonesOk := by
+theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option Ref) (src : Option Source)
+    (h : s.ZonesOk) :
+    (s.resolve who e r src).ZonesOk := by
   cases e with
   | destroyMonsters a b f burn g =>
     cases a <;> cases b <;> simp only [State.resolve, ↓reduceIte, Bool.false_eq_true] <;> split <;> zones_tac
@@ -875,6 +877,14 @@ theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option 
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       try zones_tac
     split <;> (try split) <;> zones_tac
+    split <;> zones_tac
+  | ward to w =>
+    cases to with
+    | field f => simp only [State.resolve]; zones_tac
+    | now f => simp only [State.resolve]; zones_tac
+    | one f turn =>
+      rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> cases turn <;>
+        simp only [State.resolve, ↓reduceIte, Bool.false_eq_true] <;> zones_tac
   | fusion f hh =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ | ⟨i, hs, fs, d⟩ <;>
       simp only [State.resolve] <;> try zones_tac
@@ -1152,7 +1162,7 @@ theorem State.ZonesOk.resolveBody {s : State} (neg : List Nat) (pos : Nat) (l : 
   · split
     · exact State.ZonesOk.settleOff h
     · split
-      · exact State.ZonesOk.unlift _ _ (State.ZonesOk.resolve _ _ _ (State.ZonesOk.lift l h))
+      · exact State.ZonesOk.unlift _ _ (State.ZonesOk.resolve _ _ _ _ (State.ZonesOk.lift l h))
       · split
         · rename_i bribe _ victim _ _ _
           refine State.ZonesOk.finishLink ?_
@@ -1167,7 +1177,7 @@ theorem State.ZonesOk.resolveBody {s : State} (neg : List Nat) (pos : Nat) (l : 
           split
           · exact State.ZonesOk.destroyFaceUp h
           · exact h
-        · exact State.ZonesOk.settle (State.ZonesOk.unlift _ _ (State.ZonesOk.resolve _ _ _ (State.ZonesOk.lift l h)))
+        · exact State.ZonesOk.settle (State.ZonesOk.unlift _ _ (State.ZonesOk.resolve _ _ _ _ (State.ZonesOk.lift l h)))
 
 theorem State.ZonesOk.resolveLink {s : State} (neg : List Nat) (pos : Nat) (l : Link) (h : s.ZonesOk) :
     (s.resolveLink neg pos l).1.ZonesOk :=

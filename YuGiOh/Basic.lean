@@ -369,6 +369,8 @@ structure MonsterFilter where
   noMats : Bool := false
   /-- 阶级最多是多少（和 `type := some .xyz` 一起）。猫鲨（4 阶以下的超量怪兽） -/
   maxRank : Option Nat := none
+  /-- 只限有超量素材的怪兽。超量遮护罩 -/
+  mats : Bool := false
   /-- 「这张卡以外的」：发动效果的怪兽自己不算；只用在怪兽的效果的全部破坏（`TrigEffect.destroyMonsters`、
   `MonsterFilter.hits`）和起动效果解放怪兽的代价（`IgnCost.tribute`、`State.ignTributesOk`）里。沙尘之恶灵、雷霆终结龙、
   贯通海鳝 -/
@@ -404,6 +406,47 @@ def PosMap.apply (p : PosMap) : Position → Option Position
   | .attack => if p.atk then some .defense else none
   | .defense => if p.dfn then some .attack else none
   | .faceDown => p.down.map fun a => if a then .attack else .defense
+
+/-- 效果是哪种卡的效果：魔法卡、陷阱卡、怪兽 -/
+inductive FxKind where
+  | spell | trap | monster
+  deriving Repr, DecidableEq
+
+/-- 发动、结算的一个效果的来源，「不能成为效果的对象」「不会被效果破坏」（`Ward.stops`）只看这些：发动的一方 `who`，
+是哪种卡的效果 `kind`，`aims`：是取对象的效果 -/
+structure Source where
+  who : Side
+  kind : FxKind
+  aims : Bool := false
+  deriving Repr, DecidableEq
+
+/-- 一种保护：「不会被战斗破坏」（`battle`），「不能成为效果的对象」（`target`），「不会被效果破坏」（`destroy`）。
+后两种只对一部分效果（`Ward.stops`）：`foe` 为真时只对对方的效果（ygopro 的 `aux.tgoval`、`aux.indoval`）；
+`kinds` 不是空的话只对这几种卡的效果；`loose` 为真时只对不取对象的效果。
+哪些怪兽有这种保护见 `Shield`（怪兽的持续效果）、`Aura.ward`（魔法陷阱卡的持续效果）、`Effect.ward`（这回合）。
+只管破坏和取对象：除外、回到手卡、改变控制权、解放、不取对象的别的效果照样适用 -/
+structure Ward where
+  battle : Bool := false
+  target : Bool := false
+  destroy : Bool := false
+  foe : Bool := false
+  /-- 冰结界的御庭番（怪兽的效果）、暗之侯爵 彼列（魔法·陷阱卡的效果）、翡翠骑士（陷阱卡的效果） -/
+  kinds : List FxKind := []
+  /-- 异次元龙（「不会被不以这张卡为对象的魔法·陷阱卡的效果破坏」） -/
+  loose : Bool := false
+  deriving Repr, DecidableEq
+
+/-- 这回合的保护（`Effect.ward`）给哪些怪兽 -/
+inductive WardFor where
+  /-- 自己场上满足 `f` 的怪兽（`Player.shelters`）：结算之后才上场的、才满足条件的也有。
+  海龙神的加护、我我我防御、No.12 机甲忍者 红影、红莲守卫者 -/
+  | field (f : MonsterFilter)
+  /-- 自己场上现在满足 `f` 的怪兽（`Monster.wards`；发动时至少要有 1 只）。亚马逊童军 -/
+  | now (f : MonsterFilter)
+  /-- 以自己场上 1 只满足 `f` 的怪兽为对象（`Monster.wards`）；`turn` 为真时要是攻击表示、能变成守备表示的，
+  先变成表侧守备表示。幻兽 雷霆飞马；机装天使 引擎天兵（`turn`） -/
+  | one (f : MonsterFilter) (turn : Bool)
+  deriving Repr, DecidableEq
 
 /-- 魔法卡的种类：通常、速攻、永续、装备、场地、仪式魔法（`ritual`：和通常魔法一样发动、结算后送去墓地） -/
 inductive SpellType where
@@ -564,7 +607,8 @@ structure SumWhen where
   deriving Repr, DecidableEq
 
 /-- 「……发动时」的时点（`Trigger.chaining`）：连锁上最后一环是什么样的发动。卡的发动（魔法·陷阱卡、发动到灵摆区的
-灵摆怪兽卡：`Link.card` 是这张卡）要满足 `card`，怪兽的效果的发动（`Link.card` 是 `none`）要 `monster` 为真。
+灵摆怪兽卡：`Link.card` 是这张卡）要满足 `card`，怪兽的效果的发动（`Link.card` 是 `none`）要 `monster` 为真，
+魔法·陷阱卡的别的效果要 `other` 为真。
 陷阱干扰阵、铠甲破坏、魔力终了宣告、王宫的陷落、反击反击、羽翼之风、威风堂堂、猛力反击 -/
 structure Chaining where
   /-- 只限对方的发动 -/
@@ -573,6 +617,8 @@ structure Chaining where
   card : Option CardFilter := none
   /-- 也响应怪兽的效果的发动 -/
   monster : Bool := false
+  /-- 也响应不是卡的发动的魔法·陷阱卡的效果（从墓地发动的、离场时诱发的：`Link.spellFx`）。红莲守卫者（「卡的效果」） -/
+  other : Bool := false
   /-- 只在战斗阶段（ygopro：`ph>PHASE_MAIN1 and ph<PHASE_MAIN2`） -/
   battle : Bool := false
   /-- 伤害计算时不能发动（陷阱干扰阵：`ph>=PHASE_BATTLE_START and ph<=PHASE_DAMAGE`） -/
@@ -893,6 +939,10 @@ structure SetStat where
   noDirect : Bool := false
   /-- 那只怪兽不能改变表示形式（手动的；`Monster.posChanged`）。爬虫妖女·美杜莎 -/
   noTurn : Bool := false
+  /-- 那只怪兽这回合还有这种保护（`Monster.wards`）。半封（不会被战斗破坏）、极弱音（不会被战斗·效果破坏） -/
+  ward : Option Ward := none
+  /-- 这回合已经受到过这个效果的怪兽（有 `ward` 这种保护的）不能再作为对象，结算时再看一次。极弱音 -/
+  fresh : Bool := false
   deriving Repr, DecidableEq
 
 /-- 攻击力和守备力都要看的：没有守备力的连接怪兽不受影响，也不能作为对象（ygopro：`IsDefenseAbove(0)`） -/
@@ -1039,14 +1089,15 @@ inductive Effect where
   `Duel.GetOperatedGroup()` 的 `GetTextAttack()`，`Duel.GetLP(tp)>0 and dam>0` 才给与对方伤害）。
   神圣防护罩 -反射镜力-、邪恶防护罩 -暗黑之力-（除外守备表示的） -/
   | massRemoval (attackPos banish : Bool) (min : Nat := 1) (burn : Bool := false)
-  /-- 以攻击的怪兽为对象，破坏（`banish` 为真时除外），之后给与对方 `burn` 伤害。炸裂装甲、次元幽闭 -/
-  | removeAttacker (banish : Bool) (burn : Nat)
+  /-- 以攻击的怪兽为对象，破坏（`banish` 为真时除外），之后给与对方 `burn` 伤害。炸裂装甲、次元幽闭；
+  `aim` 为假时不取对象（`Effect.aims`）。毒蝎的陷阱 -/
+  | removeAttacker (banish : Bool) (burn : Nat) (aim : Bool := true)
   /-- 以攻击的怪兽为对象，攻击无效（`endBattle` 为真时之后结束战斗阶段），再按 `reward` 附加效果。
-  攻击无力化、速攻稻草人、魔法筒 -/
-  | negateAttack (endBattle : Bool) (reward : Reward)
+  攻击无力化、魔法筒；`aim` 为假时不取对象（`Effect.aims`）。速攻稻草人 -/
+  | negateAttack (endBattle : Bool) (reward : Reward) (aim : Bool := true)
   /-- 以召唤的怪兽（灵摆召唤的话是召唤的全部怪兽）为对象，其中结算时还表侧表示在场上、攻击力 `minAtk` 以上的破坏
-  （`banish` 为真时破坏之后除外）。发动时其中要有一只满足条件。落穴、奈落的落穴 -/
-  | destroySummoned (minAtk : Nat := 0) (banish : Bool := false)
+  （`banish` 为真时破坏之后除外）。发动时其中要有一只满足条件。落穴；`aim` 为假时不取对象（`Effect.aims`）。奈落的落穴 -/
+  | destroySummoned (minAtk : Nat := 0) (banish : Bool := false) (aim : Bool := true)
   /-- 这回合对方不能宣言攻击。威吓之咆哮 -/
   | noAttacks
   /-- 这回合自己不受战斗伤害，自己的怪兽不会被战斗破坏。和睦的使者 -/
@@ -1203,7 +1254,27 @@ inductive Effect where
   只在战斗破坏之后的窗口里（`Trigger.battleDestroyed`）发动，结算时看那个窗口记着的怪兽（`State.lostValue`）。
   子机猎手（原本攻击力，回复） -/
   | lost (st : FoeStat) (gain : Bool)
+  /-- 这回合，`to` 的怪兽有保护 `ws`（`Ward`：不会被战斗破坏、不能成为效果的对象、不会被效果破坏；只挡一部分效果的几种
+  不一样的话是几个：亚马逊童军「不能成为怪兽的效果的对象」「不会被效果破坏」）。
+  海龙神的加护、我我我防御、No.12 机甲忍者 红影、亚马逊童军、机装天使 引擎天兵、红莲守卫者 -/
+  | ward (to : WardFor) (ws : List Ward)
   deriving Repr, DecidableEq
+
+/-- 对象不写在动作里（`Target`）、但是取对象的效果：攻击的怪兽、召唤的怪兽。它们不能成为对象的话不能发动
+（`State.aimOk`） -/
+def Effect.aimsEvent : Effect → Bool
+  | .removeAttacker _ _ aim | .negateAttack _ _ aim | .destroySummoned _ _ aim => aim
+  | .zeroAttacker => true
+  | _ => false
+
+/-- 取对象的效果（`Source.aims`；ygopro 的 `EFFECT_FLAG_CARD_TARGET`） -/
+def Effect.aims : Effect → Bool
+  | .setStat z => z.targeted
+  | .pump _ | .toFaceDown | .toAttack | .repos .. | .reborn .. | .removeSpellTrap _ | .attach _ | .destroyMonster ..
+  | .destroyCard .. | .destroyCards .. | .bounce _ | .recover .. | .banishGrave _ | .banishGraves .. | .control .. =>
+    true
+  | .ward (.one ..) _ => true
+  | e => e.aimsEvent
 
 /-- 结算时不会让局面「变大」的效果（见 `TurnBound.lean`）：除了把怪兽变回里侧表示（月之书：反转效果又能诱发了）、
 特殊召唤衍生物、
@@ -1730,23 +1801,36 @@ structure Boost where
 
 /-- 怪兽自己的「不会被战斗破坏」（`MonsterSpec.battleProof`，`State.battleGuard`），这张卡表侧表示时才有：
 `minAtk` 是只在和攻击力 `minAtk` 以上的怪兽战斗时（翻弄敌人的精灵剑士、小走鹃：1900）；
+`maxAtk` 是只在和攻击力 `maxAtk` 以下的怪兽战斗时（异次元龙：1900）；
 `times` 是每回合只有 `times` 次（`Monster.proofUsed` 记着这回合已经用了几次；旋翼机人、暗黑共鸣者 1 次，盾翼怪鸟 2 次）；
 `pos` 是只在这个表示形式时（隆隆隆石人只在守备表示）；`noHand` 是只在自己没有手卡时（再生僵尸）；
 `matAttr` 是只在有这个属性的怪兽作为超量素材时（猫鲨：水属性） -/
 structure BattleProof where
   minAtk : Option Nat := none
+  maxAtk : Option Nat := none
   times : Option Nat := none
   pos : Option Position := none
   noHand : Bool := false
   matAttr : Option Attribute := none
   deriving Repr, DecidableEq
 
-/-- 怪兽的持续效果：这只怪兽表侧表示在场上时，满足 `f` 的表侧表示怪兽不会被战斗破坏
-（`f.side` 相对于这只怪兽的控制者；`other` 为真时不包括这只怪兽自己）。
-亚马逊女王（自己场上的「亚马逊」怪兽，也包括自己）、武神器-足（自己场上的其他兽族·兽战士族·鸟兽族怪兽） -/
+/-- 怪兽的持续效果：这只怪兽表侧表示在场上时，满足 `f` 的表侧表示怪兽有保护 `ward`（不写的话是不会被战斗破坏；
+`f.side`、`ward.foe` 相对于这只怪兽的控制者；`other` 为真时不包括这只怪兽自己，`others` 为真时不包括同名怪兽，
+`me` 为真时只有这只怪兽自己）。`pos`、`noHand`、`notMain2` 是这只怪兽自己的条件（`Shield.on`）：只在这个表示形式时，
+只在自己没有手卡时，自己的主要阶段 2 以外；`maxAtk` 是现在的攻击力最多是多少的怪兽。
+亚马逊女王（自己场上的「亚马逊」怪兽，也包括自己）、武神器-足（自己场上的其他兽族·兽战士族·鸟兽族怪兽）；
+威风妖怪·狸（`me`，对方的效果）、永火守护者（`me`、`noHand`）、神树的守护兽-牙王（`me`、`notMain2`）、
+森之圣兽 羊驼驯鹿（`pos`）、暗之侯爵 彼列（`others`）、翡翠骑士（`pos`、`maxAtk`） -/
 structure Shield where
-  f : MonsterFilter
+  f : MonsterFilter := {}
   other : Bool := false
+  ward : Ward := { battle := true }
+  me : Bool := false
+  others : Bool := false
+  pos : Option Position := none
+  noHand : Bool := false
+  notMain2 : Bool := false
+  maxAtk : Option Nat := none
   deriving Repr, DecidableEq
 
 /-- 「对方不能选择……作为攻击对象」（`MonsterSpec.screen`，`State.screened`）：这只怪兽表侧表示在场上时，它的控制者的
@@ -1762,6 +1846,9 @@ inductive Screen where
   /-- 「自己场上有这张卡以外的满足 `f` 的怪兽存在的场合，对方不能选择这张卡作为攻击对象」。指挥骑士
   （`{ faceDown := true }`：任何怪兽，里侧表示的也算，ygopro `Duel.GetFieldGroupCount`） -/
   | self (f : MonsterFilter)
+  /-- 「对方不能选择这张卡的同名怪兽以外的满足 `f` 的怪兽作为攻击对象」：有 2 只的话都能被选择。暗之侯爵 彼列、
+  幻变骚灵·延迟菲芬尼拉（「幻变骚灵」怪兽） -/
+  | unlike (f : MonsterFilter)
   deriving Repr, DecidableEq
 
 /-- 「……的场合，这张卡可以直接攻击」的条件（`MonsterSpec.directIf`，`State.directCond`）。ygopro 的脚本都是这张卡自己的
@@ -2075,6 +2162,8 @@ inductive Aura where
   | twice
   /-- 「只在伤害计算时」的攻击力·守备力变化（`Clash`，`State.clashMods`）。摩天楼、紫炎的霞城、异界空间-A地带 -/
   | clash (c : Clash)
+  /-- 满足 `f` 的表侧表示怪兽（装备卡：装备的怪兽）有保护 `w`（`State.warded`）。超量遮护罩 -/
+  | ward (f : MonsterFilter) (w : Ward)
   deriving Repr, DecidableEq
 
 /-- 卡的种类 -/
@@ -2310,6 +2399,9 @@ structure Monster where
   /-- 效果无效（`Monster.negate`）的怪兽原本的样子：这时 `spec` 是去掉了持续效果的（`MonsterSpec.strip`），
   离场时变回原本的卡（`Monster.toCard`）。`none` 是效果没有被无效 -/
   base : Option MonsterSpec := none
+  /-- 这回合这只怪兽有的保护：效果给的（`Effect.ward`、`SetStat.ward`）。离场、变成里侧表示时消失；这只怪兽的效果被无效
+  也不消失（别的卡给的） -/
+  wards : List Ward := []
   deriving Repr, DecidableEq
 
 /-- 魔法与陷阱区里的一张卡：盖放的（都是上一回合以前盖放的，所以都可以发动），
@@ -2362,6 +2454,8 @@ structure Player where
   noBattleDamage : Bool := false
   /-- 这回合怪兽不会被战斗破坏（和睦的使者） -/
   battleProtected : Bool := false
+  /-- 这回合自己场上满足条件的怪兽有的保护（`WardFor.field`）：之后上场的怪兽也有 -/
+  shelters : List (MonsterFilter × Ward) := []
   /-- 这回合不能发动的卡名（三眼怪、黑森林的魔女加入手卡的卡；已经发动过的「1 回合只能发动 1 张」的卡） -/
   locked : List String := []
   /-- 这回合发动过的卡的誓约（`Card.oath`）：其中有一个禁止的事，这回合就不能做。
@@ -2506,6 +2600,17 @@ inductive Ref where
   /-- 双方墓地的这几张卡（回合玩家的、对手的，每张是位置和卡本身；`Effect.banishGraves`） -/
   | graves (mine opp : List (Nat × Card))
   deriving Repr, DecidableEq
+
+/-- 发动、结算 `who` 的卡 `c`（`none`：怪兽的效果，或者魔法·陷阱卡在墓地发动、离场时诱发的效果 `fx`）的效果 `e` 的来源。
+在墓地发动、离场时诱发的效果不分魔法还是陷阱，都算魔法卡的（只分得出来的话才有区别的「陷阱卡的效果」的保护只管破坏，
+收录的卡里没有这样的陷阱卡的效果会破坏怪兽） -/
+def Source.of (who : Side) (c : Option CardKind) (fx : Bool) (e : Effect) : Source :=
+  { who, aims := e.aims,
+    kind := match c with
+      | some (.trap ..) => .trap
+      | some (.spell ..) => .spell
+      | some (.monster _) => .monster
+      | none => if fx then .spell else .monster }
 
 /-- 怪兽的哪一种效果。「这个卡名的效果 1 回合只能使用 1 次」按发动的一方、卡名和是哪一种效果记
 （`State.used`）：同一张卡的诱发效果和起动效果各算各的 -/
