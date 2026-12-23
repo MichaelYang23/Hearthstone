@@ -2062,12 +2062,11 @@ SPELL_TEMPLATES += [
     (rf"(?:Target|Select) 1 {SET_WHO}(?:;|\.) (?:until the end of this turn, |this turn, )?{SET_CH}{SET_TAIL}",
      lambda m: set_one(m, negate=bool(m["ng"]), twice=bool(m["tw"]), noDirect=bool(m["nd"]))),
     # Every matching monster (`SetWho.all`): the scripts need one when the card is activated and take the face-up ones
-    # at resolution. Reverse Glasses, Limiter Removal (it destroys the monsters during the End Phase, after the turn
-    # the model covers) and Ghost of a Grudge (GRAVE_CONDS), whose script needs a monster with more than 0 ATK.
+    # at resolution. Reverse Glasses, Limiter Removal (it destroys the monsters during the End Phase, PHASE_SENTENCE)
+    # and Ghost of a Grudge (GRAVE_CONDS), whose script needs a monster with more than 0 ATK.
     (rf"Halve the ATK of all face-up monsters currently on the field{SET_TIME}\.",
      lambda m: set_stat("(.all true true {} true)", ".half")),
-    (rf"Double the ATK of all (?P<w>{RACES_OR_RE}) monsters you currently control{SET_TIME}\. During the End Phase of "
-     r"this turn, destroy those monsters\.",
+    (rf"Double the ATK of all (?P<w>{RACES_OR_RE}) monsters you currently control{SET_TIME}\.",
      lambda m: set_stat(f"(.all true false {lean_filter(m['w'])} true)", ".double")),
     (r"The ATK of all monsters your opponent currently controls become 0\.",
      lambda m: set_stat("(.all false true {} true)", "(.const 0)", nonzero=True)),
@@ -3214,10 +3213,9 @@ QUICK_TEMPLATES = [
      r"card; negate the activation, and if you do, destroy that monster\.",
      lambda m: quick("(.monsterEffect false)", ".negateActivation false", tribute=True, no_special=True,
                      forced=True)),
-    # The End Phase upkeep happens after the modelled part of the turn (which ends in Main Phase 2).
-    (r"During each of your End Phases, destroy this card unless you send 1 \"Iron Core of Koa'ki Meiru\" from "
-     r"your hand to the GY or reveal 1 Rock monster in your hand\. When a monster effect is activated "
-     r"\(Quick Effect\): You can Tribute this card; negate the activation, and if you do, destroy that monster\.",
+    # Koa'ki Meiru Guardian (the End Phase upkeep is left out, PHASE_SENTENCE)
+    (r"When a monster effect is activated \(Quick Effect\): You can Tribute this card; negate the activation, and if "
+     r"you do, destroy that monster\.",
      lambda m: quick("(.monsterEffect false)", ".negateActivation false", tribute=True)),
     # Xyz Monsters (the cost is detaching materials).
     (r"(Once per turn )?\(Quick Effect\): " + DETACH_TARGET + r"Spell/Trap(?: Card)? on the field"
@@ -3380,11 +3378,10 @@ EQUIP_TEMPLATES = [
                            f".per {{ f := {{}}, n := {m[2]}, myGrave := true, oppGrave := true }}")),
     # Paralyzing Potion, Mask of the Accursed: `EFFECT_CANNOT_ATTACK` of `EFFECT_TYPE_EQUIP`, only for the equipped
     # monster (`Aura.noAttack` of a card that is `attached`); the equip limit `not c:IsRace(RACE_MACHINE)` is
-    # `MonsterFilter.notRaces`. The Standby Phase clause has no effect within the modelled turn.
+    # `MonsterFilter.notRaces`.
     (rf"A non ({RACE_RE})(?:-Type)? monster equipped with this card cannot attack\.",
      lambda m: equip_auras(f"{{ notRaces := [.{RACE_LEAN[m[1]]}] }}", ".noAttack {}")),
-    (r"The equipped monster cannot attack\. Once per turn, during your Standby Phase: Inflict \d+ damage to the "
-     r"controller of the equipped monster\.", lambda m: equip_auras("{}", ".noAttack {}")),
+    (r"The equipped monster cannot attack\.", lambda m: equip_auras("{}", ".noAttack {}")),
     # Shooting Star Bow - Ceal, Opti-Camouflage Armor: `EFFECT_DIRECT_ATTACK` of `EFFECT_TYPE_EQUIP` while the
     # equipped monster's controller is this card's (`Aura.direct`, `State.auraDirect`).
     (r"The equipped monster loses (\d+) ATK, but it can attack your opponent directly\.",
@@ -3441,9 +3438,8 @@ CONTINUOUS_SPELL_TEMPLATES = [
     (rf"({RACES_RE}) monsters your opponent controls cannot declare an attack\.",
      lambda m: {"effect": ".nothing",
                 "auras": [f".noAttack {lean_filter(m[1], side='some .opp')}"]}),
-    # The Standby Phase clause has no effect within the modelled turn (which starts in Main Phase 1).
-    (r"Monsters with (\d+) or more ATK cannot declare an attack\. Once per turn, during your Standby "
-     r"Phase, pay (\d+) LP or destroy this card\.",
+    # Messenger of Peace (the Standby Phase upkeep is left out, PHASE_SENTENCE)
+    (r"Monsters with (\d+) or more ATK cannot declare an attack\.",
      lambda m: {"effect": ".nothing", "auras": [f".noAttack {lean_filter(minAtk=m[1])}"]}),
     # Vengeful Bog Spirit: `EFFECT_CANNOT_ATTACK` on both fields for monsters with `STATUS_SUMMON_TURN`,
     # `STATUS_FLIP_SUMMON_TURN` or `STATUS_SPSUMMON_TURN` (`MonsterFilter.fresh`, `Monster.fresh`).
@@ -4608,14 +4604,79 @@ OUT_OF_TURN = "|".join((
     r'your GY; Special Summon this card\. You can only use this effect of "[^"]+" once per turn\.',
     r"During your Standby Phase, if this card is in your hand or GY and your opponent has more cards in their GY than "
     r'you: You can Special Summon this card\. You can only use this effect of "[^"]+" once per turn\.'))
+# Also whole sentences about a Draw Phase, a Standby Phase or an End Phase: "Once per turn, during your Standby Phase:
+# ...", "During the End Phase, if ...: ...", "At the beginning of your Draw Phase, ...". The first two are over when the
+# part of the turn the model covers begins, the End Phase comes after it.
+PHASE_SENTENCE = (
+    r"(?:Once per turn, |Once )?(?:during|at the (?:beginning|start) of) (?:the|each|either|your|each of your|"
+    r"your next|your opponent's|each player's|either player's)(?: next)? (?:Draw|Standby|End) Phases?\b.*",
+    r"As long as this card remains (?:in )?face-up (?:Attack Position |Defense Position )?on your side of the field, "
+    r"increase your Life Points by \d+ points during each of your Standby Phases\.",
+    r"This card's controller takes \d+ damage during each of their Standby Phases\.",
+    r"If this card is in face-up Defense Position during your End Phase, .*",
+    r"If this card was Normal Summoned, during the End Phase of the Summoning player's next turn: .*",
+    r"The banished monster returns to the opponent's field during the End Phase of this turn\.",
+    r"While this card is face-up on the field, you can .* instead of conducting your normal draw during your Draw "
+    r"Phase\.")
 NO_SP_DECK = "Cannot be Special Summoned from the Deck. "
 
 
 def in_turn(text: str) -> str:
-    """`text` without the sentences of OUT_OF_TURN."""
-    return re.sub(rf"(?:^|(?<=\. ))(?:{OUT_OF_TURN})(?:\s+|$)", "", text).strip()
+    """`text` without the sentences of OUT_OF_TURN and PHASE_SENTENCE. Left as it is: a text with damage to the opponent
+    in the End Phase (it could still win the turn: Elemental HERO Lady Heat), and one with "You can only use this
+    effect of ..." after such a sentence (it says it about the effect that would be left out)."""
+    text = re.sub(rf"(?:^|(?<=\. ))(?:{OUT_OF_TURN})(?:\s+|$)", "", text).strip()
+    sents = sentences(text)
+    out = [any(re.fullmatch(p, x, re.I | re.S) for p in PHASE_SENTENCE) for x in sents]
+    if not any(out) or any(o and "End Phase" in x and "nflict" in x for o, x in zip(out, sents)) \
+            or any(x.startswith("You can only ") for x in sents[out.index(True):]):
+        return text
+    return " ".join(x for o, x in zip(out, sents) if not o)
 
 
+# Parts of a sentence about the End Phase: "..., also destroy it during the End Phase", "banish it until the End Phase"
+# (it comes back after the part of the turn the model covers).
+END_CLAUSE = (
+    r"(?:,|;) (?:but|and|also|then),? (?:(?:it is |they are )?(?:destroyed|banished|returned)|(?:destroy|banish|return|"
+    r"shuffle|send) (?:it|them|that (?:monster|target)))(?: (?:to|into) the (?:hand|Deck|Extra Deck|GY))? during "
+    r"the End Phase(?: of this turn)?(?=\.)",
+    r"(?<=banish it) until the End Phase(?=\.)", r"(?<=banish that target) until the End Phase(?=\.)")
+PHASE_TIME = r"until (?:the End Phase(?: of this turn)?|your next Standby Phase)(?=\.)"
+
+
+def reword(text: str) -> str:
+    """`text` without END_CLAUSE, and "until the End Phase" (PHASE_TIME) as "until the end of this turn" (also "ATK and
+    DEF" as "ATK/DEF": Wild Tornado's text has both)."""
+    for p in END_CLAUSE:
+        text = re.sub(p, "", text)
+    return re.sub(PHASE_TIME, "until the end of this turn", text).replace(" ATK and DEF ", " ATK/DEF ")
+
+
+def or_reworded(classify):
+    """`classify`, and if it does not know the text of a card, once more with the text changed by `reword`."""
+    @functools.wraps(classify)
+    def f(c: dict):
+        r = classify(c)
+        text = c.get("text", {}).get("en", "")
+        if r is None and (new := reword(text)) != text:
+            return classify(dict(c, text=dict(c["text"], en=new)))
+        return r
+    return f
+
+
+def left_out(c: dict) -> list[str]:
+    """The sentences of a card that `in_turn` leaves out. Not of a Spirit monster (SPIRIT_RETURN)."""
+    if "Spirit" in c.get("typeLine", []):
+        return []
+    out = []
+    for text in c.get("text", {}).get("en", "").split("\n"):
+        out += [m[0].strip() for m in re.finditer(rf"(?:^|(?<=\. ))(?:{OUT_OF_TURN})(?=\s|$)", text)]
+        text = re.sub(rf"(?:^|(?<=\. ))(?:{OUT_OF_TURN})(?:\s+|$)", "", text)
+        out += [x for x in sentences(text) if any(re.fullmatch(p, x, re.I | re.S) for p in PHASE_SENTENCE)]
+    return out
+
+
+@or_reworded
 def classify_monster(c: dict) -> tuple[list[str], tuple[str, str] | None, dict | None, dict | None,
                                       dict | None] | None:
     """The abilities, the hand-trap effect, the trigger effect, the ignition effect and the quick effect of a
@@ -4653,7 +4714,7 @@ def classify_monster(c: dict) -> tuple[list[str], tuple[str, str] | None, dict |
         # Sentences about what cannot happen in the part of the turn the model covers (OUT_OF_TURN)
         text = c.get("text", {}).get("en", "")
         if (rest := in_turn(text)) != text:
-            return classify_monster(dict(c, text=dict(c["text"], en=rest))) if rest else None
+            return classify_monster(dict(c, text=dict(c["text"], en=rest))) if rest else ([], None, None, None, None)
         # "Cannot be Special Summoned from the Deck." (`MonsterSpec.noSpDeck`): EFFECT_SPSUMMON_CONDITION with the range
         # LOCATION_DECK. Night Express Knight.
         if text.startswith(NO_SP_DECK):
@@ -5176,12 +5237,20 @@ def modal_of(text: str) -> list[str] | None:
     return effects
 
 
+@or_reworded
 def classify_spell(c: dict) -> dict | None:
     """The `Effect`, the `Cost` and the `Aura`s of a spell the model can express exactly, or None."""
     templates = {"Normal": SPELL_TEMPLATES, "Quick-Play": SPELL_TEMPLATES, "Equip": EQUIP_TEMPLATES,
                  "Field": FIELD_TEMPLATES, "Continuous": CONTINUOUS_SPELL_TEMPLATES, "Ritual": RITUAL_TEMPLATES}
     if c["cardType"] != "Spell" or c.get("property") not in templates:
         return None
+    # Sentences about what cannot happen in the part of the turn the model covers (OUT_OF_TURN)
+    text = c.get("text", {}).get("en", "")
+    if (rest := in_turn(text)) != text:
+        if not rest:
+            return {"effect": ".nothing", "cost": None, "once": False, "oath": (), "cond": "", "send": False} \
+                if c["property"] == "Continuous" else None
+        return classify_spell(dict(c, text=dict(c["text"], en=rest)))
     # A GY effect at the end (GRAVE_RE, `Card.graveFx`): the rest is classified without it.
     rest, gfx = grave_of(c, c.get("text", {}).get("en", ""))
     if gfx:
@@ -5212,12 +5281,19 @@ def classify_spell(c: dict) -> dict | None:
     return {"effect": t[0], "cost": cost, "once": once, "oath": oath, "cond": cond, "send": send_cost(text, cost)}
 
 
+@or_reworded
 def classify_trap(c: dict) -> dict | None:
     """The `Trigger`, the `Effect`, the `Cost` and the `Aura`s of a trap the model can express exactly."""
     templates = {"Normal": TRAP_TEMPLATES, "Counter": TRAP_TEMPLATES,
                  "Continuous": CONTINUOUS_TRAP_TEMPLATES}
     if c["cardType"] != "Trap" or c.get("property") not in templates:
         return None
+    text = c.get("text", {}).get("en", "")
+    if (rest := in_turn(text)) != text:
+        if not rest:
+            return {"trigger": ".free", "effect": ".nothing", "cost": None, "once": False, "oath": (), "cond": "",
+                    "send": False} if c["property"] == "Continuous" else None
+        return classify_trap(dict(c, text=dict(c["text"], en=rest)))
     rest, gfx = grave_of(c, c.get("text", {}).get("en", ""))
     if gfx:
         r = classify_trap(dict(c, text=dict(c["text"], en=rest))) if rest else None
@@ -5320,8 +5396,15 @@ def stats_line(c: dict) -> str:
             f'密码 {passwords(c)}')
 
 
+LEFT_OUT_ZH = "抽卡阶段、准备阶段、结束阶段的效果在建模的回合之外，没有写进来"
+
+
+def left_out_doc(c: dict) -> str:
+    return f" · {LEFT_OUT_ZH}" if left_out(c) else ""
+
+
 def card_doc(c: dict, kind_zh: str) -> str:
-    return (f'{zh_name(c)}（{c["name"]["en"]}）· {kind_zh} · 密码 {passwords(c)}\n\n'
+    return (f'{zh_name(c)}（{c["name"]["en"]}）· {kind_zh} · 密码 {passwords(c)}{left_out_doc(c)}\n\n'
             + lean_doc(c.get("text", {}).get("zh-CN", "")) + "\n\n" + lean_doc(c["text"]["en"]))
 
 
@@ -5468,8 +5551,9 @@ def ability_doc(c: dict, r: tuple) -> str:
 
 
 def render_lean(header: dict, monsters: list, extras: list, spells: list, traps: list) -> str:
-    normal = sum(1 for c, (k, h, t, g, q) in monsters
-                 if not k and not h and not t and not g and not q and "Ritual" not in c["typeLine"])
+    normal = sum(1 for c, _ in monsters if "Normal" in c["typeLine"])
+    outside = [c for c, _ in monsters + extras + spells + traps if left_out(c)]
+    outside_only = sum(1 for c, r in monsters + [(c, r) for c, (r, _) in extras] if left_out(c) and not any(r))
     rituals = sum(1 for c, _ in monsters if "Ritual" in c["typeLine"])
     keyword = sum(1 for _, (k, h, t, g, q) in monsters if any(not x.startswith("graveFx := ") for x in k))
     graves = sum(1 for c, _ in monsters + [(c, r) for c, (r, _) in extras] + spells + traps if grave_row(c))
@@ -5518,7 +5602,10 @@ def render_lean(header: dict, monsters: list, extras: list, spells: list, traps:
         "（通常、速攻、永续、装备、场地、仪式魔法）；",
         f"* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：{len(traps)} 张（通常、反击、永续陷阱）；",
         f"* 上面的卡里，最后还有一个把墓地的这张卡除外发动的效果（`GraveFx`）的：{graves} 张（银河旋风、马头鬼……）；",
-        f"* 上面的魔法陷阱卡里，最后还有一个这张卡离场时诱发的效果（`LeaveFx`）的：{leaves} 张（黑项链、风魔手里剑……）。",
+        f"* 上面的魔法陷阱卡里，最后还有一个这张卡离场时诱发的效果（`LeaveFx`）的：{leaves} 张（黑项链、风魔手里剑……）；",
+        f"* 上面的卡里，有的句子只说抽卡阶段、准备阶段或者结束阶段的事（在建模的回合之外），没有写进来的：{len(outside)} 张"
+        f"（其中 {outside_only} 张怪兽没有别的效果）；其余的句子照上面的条件判断。结束阶段给与对方伤害的卡不收录，"
+        "因为这个伤害在同一个回合里就能分出胜负。",
         "",
         "手坑、诱发效果、起动效果、诱发即时效果、魔法和陷阱要求英文效果文本**整段**符合一个模板（比如「Draw 2 cards.」）。",
         "每张卡的标识符由英文名转成驼峰式，`name` 字段是中文名。完整的统计见 `data/yugioh/COVERAGE.md`。",
@@ -5534,8 +5621,9 @@ def render_lean(header: dict, monsters: list, extras: list, spells: list, traps:
         ident = lean_ident(c["name"]["en"], taken, c.get("password"))
         mon_ids.append(ident)
         doc = stats_line(c)
-        if any(r) or "Ritual" in c["typeLine"]:
-            doc += ability_doc(c, r) + "\n\n" + lean_doc(c.get("text", {}).get("zh-CN", "")) + "\n\n" \
+        if "Normal" not in c["typeLine"]:
+            doc += ability_doc(c, r) + left_out_doc(c) + "\n\n" \
+                + lean_doc(c.get("text", {}).get("zh-CN", "")) + "\n\n" \
                 + lean_doc(c["text"]["en"])
         flags = any_stat(c) + ability_flags(c, r)
         out += [
@@ -5552,7 +5640,8 @@ def render_lean(header: dict, monsters: list, extras: list, spells: list, traps:
     for c, (r, kind_lean) in extras:
         ident = lean_ident(c["name"]["en"], taken, c.get("password"))
         extra_ids.append(ident)
-        doc = extra_stats_line(c) + ability_doc(c, r) + "\n\n" + lean_doc(c.get("text", {}).get("zh-CN", "")) \
+        doc = extra_stats_line(c) + ability_doc(c, r) + left_out_doc(c) + "\n\n" \
+            + lean_doc(c.get("text", {}).get("zh-CN", "")) \
             + "\n\n" + lean_doc(c["text"]["en"])
         k = extra_of(c)
         level = c["level"] if k in ("Fusion", "Synchro") else 0
@@ -5609,8 +5698,7 @@ def effects_zh(r: dict) -> str:
 def render_coverage(header: dict, cards: list[dict], monsters: list, extras: list, spells: list,
                     traps: list) -> str:
     n = len(cards)
-    normal = [c for c, (k, h, t, g, q) in monsters
-              if not k and not h and not t and not g and not q and "Ritual" not in c["typeLine"]]
+    normal = [c for c, _ in monsters if "Normal" in c["typeLine"]]
     rituals = [c for c, _ in monsters if "Ritual" in c["typeLine"]]
     keyword = [(c, k) for c, (k, h, t, g, q) in monsters if any(not x.startswith("graveFx := ") for x in k)]
     hand = [(c, h) for c, (k, h, t, g, q) in monsters if h and h[0] != ".main"]
@@ -5643,7 +5731,7 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
          "灵摆怪兽只收录没有灵摆效果的（刻度、发动到灵摆区和灵摆召唤建模了，灵摆效果还没有）"),
         ("仪式怪兽", len(rituals), kinds["Ritual Monster"],
          "没有效果的：效果文本只是「可以用……仪式召唤」「只能用仪式魔法卡……仪式召唤」这样的提示"),
-        ("效果怪兽", sum(1 for c, (k, h, t, g, q) in monsters if k or h or t or g or q),
+        ("效果怪兽", sum(1 for c, _ in monsters if "Effect" in c["typeLine"]),
          kinds["Effect Monster (main deck)"],
          "效果文本的每一句都是贯穿 / 直接攻击 / 两次攻击 / 按张数上升或下降攻击力 / 给场上的怪兽加减攻击力 / "
           "不会被战斗破坏 / "
@@ -5734,6 +5822,14 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
     out += table(("卡名", "英文名", "种类", "时点", "`TrigEffect`", "可以不发动"), [
         (zh_name(c), c["name"]["en"], kind_zh, leave_zh(f), f'`{f["effect"]}`', "是" if f["optional"] else "")
         for kind_zh, items in (("魔法", spells), ("陷阱", traps)) for c, _ in items if (f := leave_row(c))])
+    out += ["", "### 有没有写进来的句子的卡", "",
+            "这些句子只说抽卡阶段、准备阶段或者结束阶段的事，在建模的回合（主要阶段 1 开始到主要阶段 2 结束）之外；"
+            "卡的其余部分照上面的条件判断。结束阶段给与对方伤害的卡不收录。「除外，直到结束阶段」「直到下次的准备阶段」这样"
+            "只说到什么时候为止的，当作到这回合结束，不列在这里。", ""]
+    out += table(("卡名", "英文名", "种类", "没有写进来的句子"), [
+        (zh_name(c), c["name"]["en"], kind_zh, " ".join(x.replace("|", "\\|") for x in left_out(c)))
+        for kind_zh, items in (("怪兽", monsters), ("额外卡组的怪兽", extras), ("魔法", spells), ("陷阱", traps))
+        for c, _ in items if left_out(c)])
     out += [
         "",
         "## 还没有覆盖的卡，缺的是什么",
@@ -5759,7 +5855,7 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
         ("其他效果怪兽的效果（其他诱发效果、起动效果、诱发即时效果、永续效果……）",
          # A monster with two abilities (a keyword and a trigger effect, an ignition and a Flip Summon trigger) is in
          # two of the tables above but is one card.
-         f'{kinds["Effect Monster (main deck)"] - sum(1 for _, ab in monsters if any(ab))} 张'),
+         f'{kinds["Effect Monster (main deck)"] - sum(1 for c, _ in monsters if "Effect" in c["typeLine"])} 张'),
     ])
     return "\n".join(out) + "\n"
 
