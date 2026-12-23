@@ -334,9 +334,10 @@ def netTurn (cfg : SearchCfg) (keep : Nat) (net : Mlp) (explore : Bool) (myDeck 
         (s, g, done ++ more, ds ++ ds')
       else (s, g, done, ds)
 
-/-- 和 `look`（`know` 是 `list`）一样的补全（`xh-`、`xhd-` 时只抽和记录对得上的，`determinizeH`） -/
+/-- 和 `look`（`know` 是 `list`）一样的补全（`xh-`、`xhd-` 时只抽和记录对得上的，`determinizeH`；`ph-` 时对手的手牌用真的） -/
 def listDet (ag : Agent) (myDeck oppDeck : Deck) : Det := fun g s =>
-  let (d, g) := if ag.cfg.hist && ag.cfg.histDet then determinizeH oppDeck g s else determinize oppDeck g s
+  let (d, g) := if ag.cfg.hist && ag.cfg.histDet then determinizeH oppDeck g s ag.cfg.peekHand
+    else determinize oppDeck g s ag.cfg.peekHand
   ((d, ag.evalFor myDeck oppDeck, (ag.weightsFor oppDeck).eval), g)
 
 /-- 网络的 AI：候选计划、`lin` 和补全都按 `ag`（比如 `pfull-look`）的设置 -/
@@ -492,10 +493,11 @@ def agentOfNetWith (tw : Agent → Agent) (name : String) (sets : List (String �
 /-- 见上；名字前加 `xl-` 是同样的 AI，找斩杀时再用完整的判定（`xlAgent`）；
 `xr-` 再加上不管对手是哪个奥秘都能斩杀的打法（`xrAgent`）；`xs-` 只在有这样的打法时才走找斩杀的捷径（`xsAgent`）；
 `xp-` 再把赌一把的打法按成功的概率打分（`xpAgent`）；`xd-` 是 `xs-` 再加上防守（`xdAgent`）。
-`tw` 是前面已经读到的前缀（`xh-`、`xhd-`、`xhl-`）要做的改动 -/
+`tw` 是前面已经读到的前缀（`xh-`、`xhd-`、`xhl-`、`ph-`）要做的改动 -/
 partial def agentOfNetT (tw : Agent → Agent) (name : String) (sets : List (String × ModelSet)) (nets : List (String × Mlp)) :
     Option Agent :=
   if name.startsWith "xh-" then agentOfNetT (fun ag => xhAgent (tw ag)) (name.drop 3).toString sets nets
+  else if name.startsWith "ph-" then agentOfNetT (fun ag => phAgent (tw ag)) (name.drop 3).toString sets nets
   else if name.startsWith "xhd-" then agentOfNetT (fun ag => xhdAgent (tw ag)) (name.drop 4).toString sets nets
   else if name.startsWith "xhl-" then agentOfNetT (fun ag => xhlAgent (tw ag)) (name.drop 4).toString sets nets
   else if name.startsWith "xl-" then agentOfNetWith (fun ag => xlAgent (tw ag)) (name.drop 3).toString sets nets
@@ -506,7 +508,8 @@ partial def agentOfNetT (tw : Agent → Agent) (name : String) (sets : List (Str
   else agentOfNetWith tw name sets nets
 
 /-- 见上；`xh-` 可以加在别的前缀前面（比如 `xh-xp-ei3-q-look`）：对手的奥秘跟着对局的经过更新（`xhAgent`）；
-`xhd-`、`xhl-` 也一样，只在补全时或者只在找斩杀时用这个记录（`xhdAgent`、`xhlAgent`） -/
+`xhd-`、`xhl-` 也一样，只在补全时或者只在找斩杀时用这个记录（`xhdAgent`、`xhlAgent`）；
+`ph-`（会偷看，只用来测量）补全时对手的手牌用真的（`phAgent`），也可以加在别的前缀前面 -/
 def agentOfNet (name : String) (sets : List (String × ModelSet)) (nets : List (String × Mlp)) : Option Agent :=
   agentOfNetT id name sets nets
 
@@ -518,6 +521,14 @@ def histFlags (name : String) : Option (Bool × Bool × Bool × Bool) :=
 #guard histFlags "xh-xp-look" == some (true, true, true, true)
 #guard histFlags "xhd-xp-look" == some (true, true, false, true)
 #guard histFlags "xhl-xp-look" == some (true, false, true, true)
+
+/-- `ph-` 改了哪些设置：（偷看对手的手牌，记着对手的奥秘，按概率赌） -/
+def peekFlags (name : String) : Option (Bool × Bool × Bool) :=
+  (agentOfNet name [] []).map fun ag => (ag.cfg.peekHand, ag.cfg.hist, ag.cfg.prob)
+
+#guard peekFlags "xh-xp-look" == some (false, true, true)
+#guard peekFlags "ph-xh-xp-look" == some (true, true, true)
+#guard peekFlags "ph-look" == some (true, false, false)
 
 /-! ## 蒸馏的老师：`look`，同时记下每个候选计划的平均胜率 -/
 
