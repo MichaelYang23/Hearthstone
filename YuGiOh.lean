@@ -3,7 +3,7 @@ import YuGiOh.Rules
 import YuGiOh.Solver
 import YuGiOh.TurnBound
 import YuGiOh.Theorems
+import YuGiOh.SplitSearch
 import YuGiOh.Zones
 import YuGiOh.RealCards
-import YuGiOh.PuzzlesHeavy
 import YuGiOh.Puzzles

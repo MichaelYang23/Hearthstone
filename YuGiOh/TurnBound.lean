@@ -1581,6 +1581,16 @@ theorem State.battleDestroy_core (s : State) (side : Side) (id foe : Nat) :
     · exact Nat.le_trans (State.removeMonsters_core _ _ _ _)
         (Nat.le_of_eq (State.updateMonster_core _ _ _ _ (fun _ => rfl)))
 
+theorem State.updateMonsters_core_le (s : State) (side : Side) (pred : Monster → Bool) (f : Monster → Monster)
+    (hf : ∀ m, (f m).pot ≤ m.pot) : (s.updateMonsters side pred f).core ≤ s.core := by
+  unfold State.updateMonsters
+  apply State.modifyPlayer_core_le
+  intro p
+  have := potential_map_le (fun m => if pred m then f m else m)
+    (fun m => by split; exact hf m; exact Nat.le_refl _) p.monsters
+  simp only [Player.weight]
+  omega
+
 /-- 真的被战斗破坏的话（`State.battleKills`），离场的怪兽至少让预算减少 4 -/
 theorem State.battleDestroy_core_kill {s : State} {side : Side} {id foe : Nat}
     (h : s.battleKills side id foe = true) : (s.battleDestroy side id foe).core + 4 ≤ s.core := by
@@ -1935,6 +1945,94 @@ theorem Monster.raised_pot (r : Raise) (k : Nat) (m : Monster) : (m.raised r k).
   unfold Monster.raised
   dsimp only
   split <;> rfl
+
+/-- 攻击力·守备力变成某个数值（`Effect.setStat`）不改变潜力 -/
+theorem State.setVals_pot (s : State) (side : Side) (z : SetStat) (m : Monster) :
+    (s.setVals side z m).pot = m.pot := by
+  unfold State.setVals
+  dsimp only
+  split
+  · rfl
+  · rfl
+  · rfl
+  · rfl
+  · cases z.atk <;> cases z.dfn <;> rfl
+
+/-- 不能改变表示形式了（`Monster.posChanged`）：潜力不变多 -/
+theorem Monster.noTurn_pot_le (m : Monster) (b : Bool) :
+    ({ m with posChanged := m.posChanged || b } : Monster).pot ≤ m.pot := by
+  have h : ({ m with posChanged := m.posChanged || b } : Monster).reserve ≤ m.reserve := by
+    unfold Monster.reserve
+    dsimp only
+    cases m.spec.trigger with
+    | none => exact Nat.le_refl _
+    | some t =>
+      dsimp only
+      cases t.when with
+      | flipSummoned => cases m.posChanged <;> cases b <;> cases m.summoned <;> simp
+      | summoned f | spSummoned _ f => cases f <;> exact Nat.le_refl _
+      | _ => exact Nat.le_refl _
+  have hs : (if (m.summoned || (m.posChanged || b)) = true then 0 else 4) ≤
+      if (m.summoned || m.posChanged) = true then 0 else 4 := by
+    cases m.posChanged <;> cases b <;> cases m.summoned <;> simp
+  unfold Monster.pot
+  have ho : ({ m with posChanged := m.posChanged || b } : Monster).onceReserve = m.onceReserve := rfl
+  rw [ho]
+  dsimp only
+  omega
+
+/-- 连带的「效果无效」「不能改变表示形式」这些：潜力不变多 -/
+theorem State.setMon_pot_le (s : State) (side : Side) (z : SetStat) (m : Monster) :
+    (s.setMon side z m).pot ≤ m.pot := by
+  unfold State.setMon
+  split
+  · refine Nat.le_trans (Monster.negateIf_pot_le _ _) ?_
+    rw [← State.setVals_pot s side z m]
+    exact Monster.noTurn_pot_le (s.setVals side z m) z.noTurn
+  · exact Nat.le_refl _
+
+/-- 发动的怪兽自己的攻击力变成对象的、上升对象失去的（`State.setSelf`）不改变潜力 -/
+theorem State.setSelf_pot (s : State) (side : Side) (z : SetStat) (m x : Monster) :
+    (s.setSelf side z m x).pot = x.pot := by
+  unfold State.setSelf
+  dsimp only
+  repeat' split
+  all_goals rfl
+
+/-- 「攻击力变成……」（`Effect.setStat`）结算时预算不会增加 -/
+theorem State.applySet_core (s : State) (who : Side) (z : SetStat) (r : Option Ref) :
+    (s.applySet who z r).core ≤ s.core := by
+  have hs : ∀ (t : State) (side : Side) (p : Monster → Bool),
+      (t.updateMonsters side p (s.setMon side z)).core ≤ t.core := fun t side p =>
+    State.updateMonsters_core_le _ _ _ _ (fun m => State.setMon_pot_le s side z m)
+  unfold State.applySet
+  split
+  · rename_i mine opp f _ _
+    cases mine <;> cases opp <;> simp only [Bool.false_eq_true, ↓reduceIte]
+    · exact Nat.le_refl _
+    · exact hs _ _ _
+    · exact hs _ _ _
+    · exact Nat.le_trans (hs _ _ _) (hs _ _ _)
+  · exact Nat.le_trans (State.updateMonster_core_le _ _ _ _ (fun m => State.setMon_pot_le _ _ _ m))
+      (State.updateMonster_core_le _ _ _ _ (fun m => State.setMon_pot_le _ _ _ m))
+  · rename_i t x _
+    split
+    · rename_i side m _
+      split
+      · dsimp only
+        have h1 : (if z.copy then s else
+            s.updateMonster side t (s.setMon side { z with own := z.own && t == x })).core ≤ s.core := by
+          split
+          · exact Nat.le_refl _
+          · exact State.updateMonster_core_le _ _ _ _ (fun m => State.setMon_pot_le _ _ _ m)
+        split
+        · rw [State.updateMonster_core _ _ _ _ (fun x => State.setSelf_pot _ _ _ _ x),
+            State.updateMonster_core _ _ _ _ (fun x => State.setSelf_pot _ _ _ _ x)]
+          exact h1
+        · exact h1
+      · exact Nat.le_refl _
+    · exact Nat.le_refl _
+  · exact Nat.le_refl _
 
 /-- 把 `(f (g s)).core ≤ s.core + k` 这样的目标一层层拆开 -/
 syntax "core_le" : tactic
@@ -2402,12 +2500,13 @@ theorem State.faceDown_pot (m : Monster) :
     (if m.faceUp = true then
       ({ m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0, own := {}, proofUsed := 0,
                 onceUsed := m.onceUsed && m.spec.keepsOnce, comboed := false, twice := false,
-                limit := .free } : Monster)
+                limit := .free, fatk := none, fdfn := none, batk := none, bdfn := none, made := none } : Monster)
       else m).pot ≤ m.pot + 8 := by
   split
   · generalize hm' : ({ m with
         pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0, own := {}, proofUsed := 0,
-        onceUsed := m.onceUsed && m.spec.keepsOnce, comboed := false, twice := false, limit := .free } : Monster) = m'
+        onceUsed := m.onceUsed && m.spec.keepsOnce, comboed := false, twice := false, limit := .free,
+        fatk := none, fdfn := none, batk := none, bdfn := none, made := none } : Monster) = m'
     have := m'.reserve_le
     have := m'.onceReserve_le
     have h : m'.pot = 4 + 5 * (2 - m.attacks) + (if m.summoned || m.posChanged then 0 else 4) +
@@ -2427,8 +2526,9 @@ theorem State.turnSet_pot (m : Monster) : m.turnSet.pot ≤ m.pot + 0 := by
   · rename_i h
     simp only [Bool.and_eq_true] at h
     have hr : ({ m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0,
-                        own := {}, proofUsed := 0, comboed := false, twice := false,
-                        limit := .free } : Monster).reserve = m.reserve := by
+                        own := {}, proofUsed := 0, comboed := false, twice := false, limit := .free,
+                        fatk := none, fdfn := none, batk := none, bdfn := none,
+                        made := none } : Monster).reserve = m.reserve := by
       have hc := h.2
       unfold MonsterSpec.canTurnSet at hc
       unfold Monster.reserve
@@ -2443,10 +2543,12 @@ theorem State.turnSet_pot (m : Monster) : m.turnSet.pot ≤ m.pot + 0 := by
         | spSummoned n fl => cases fl <;> simp_all [TrigWhen.onFlip]
         | _ => simp_all [TrigWhen.onFlip]
     have h : ({ m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0,
-                       own := {}, proofUsed := 0, comboed := false, twice := false, limit := .free } : Monster).pot =
+                       own := {}, proofUsed := 0, comboed := false, twice := false, limit := .free,
+                       fatk := none, fdfn := none, batk := none, bdfn := none, made := none } : Monster).pot =
         4 + 5 * (2 - m.attacks) + (if m.summoned || m.posChanged then 0 else 4) +
           ({ m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0,
-                    own := {}, proofUsed := 0, comboed := false, twice := false, limit := .free } : Monster).reserve +
+                    own := {}, proofUsed := 0, comboed := false, twice := false, limit := .free,
+                    fatk := none, fdfn := none, batk := none, bdfn := none, made := none } : Monster).reserve +
           m.onceReserve + 4 * m.xyzMats.length := rfl
     rw [h, hr]
     simp only [Monster.pot]
@@ -2704,6 +2806,7 @@ theorem State.resolveSafe_core (s : State) (who : Side) (e : Effect) (r : Option
     simp only [State.resolve]
     split <;> split <;>
       (try simp only [State.updateMonsters_core _ _ _ _ (Monster.raised_pot q _)]) <;> exact Nat.le_refl _
+  | setStat z => exact State.applySet_core _ _ _ _
   | bounceSets a b =>
     cases a <;> cases b <;> simp only [State.resolve, ↓reduceIte, Bool.false_eq_true]
     · exact Nat.le_refl _
@@ -4164,7 +4267,8 @@ theorem State.normalSummon_budget {s x : State} {i : Nat} {ts : List Nat} {pos :
             simp only [Bool.false_eq_true, ↓reduceIte, State.releaseWith_core] at this
             exact State.core_missTiming (State.core_detach (Nat.le_of_eq this))
           let m : Monster := { id := s.nextId, name := c.name, spec, series := c.series, pos, summoned := true,
-                               normalUp := pos == .attack }
+                               normalUp := pos == .attack,
+                               made := s.madeBy c spec ts }
           have hm := Monster.summon_pot m .mine rfl
           simp only [show m.xyzMats.length = 0 from rfl, Nat.mul_zero, Nat.add_zero] at hm
           let s3 : State := { s2.modifyPlayer .mine fun p => { p with monsters := p.monsters ++ [m] } with
@@ -5375,60 +5479,5 @@ theorem State.no_win_after {s : State} {pre : List Action} (h : s.hasWinAfter pr
   unfold State.hasWinAfter at h
   rw [ht] at h
   exact State.no_win h
-
-/-- 回合玩家先动、还没赢的局面：第一步的候选动作里，`as` 里的每一个单独检查，剩下的放在一起检查，
-每一步之后都赢不了的话，这个局面就赢不了。
-
-一次 `decide +kernel` 检查整个局面的话，内核把搜过的局面都缓存着，一直到检查完；
-分成几次 `decide +kernel`，每次检查完缓存就扔掉了，峰值内存只是最大的那一份 -/
-theorem State.no_win_split {s : State} (as : List Action) (hw : s.wins = false) (hm : s.actor = .mine)
-    (hrest : (s.candidates.filter (· ∉ as)).all (fun a => !s.hasWinAfter [a]) = true)
-    (h : ∀ a ∈ as, s.hasWinAfter [a] = false) : ¬ s.Wins := by
-  intro hW
-  cases hW with
-  | win h' => rw [hw] at h'; contradiction
-  | @mine _ s' a _ hs hw' =>
-    have hn : s.hasWinAfter [a] = false := by
-      by_cases ha : a ∈ as
-      · exact h a ha
-      · have := List.all_eq_true.mp hrest a (List.mem_filter.mpr ⟨State.mem_candidates hs, by simpa using ha⟩)
-        simpa using this
-    exact State.no_win_after hn s' (by simp [State.run, hs]) hw'
-  | opp hp _ _ _ => rw [hm] at hp; contradiction
-
-
-/-- 和 `no_win_split` 一样按下一步分开，不过检查的是从 `s` 按 `pre` 打到的局面，单独检查的那几步也可以用别的办法证明，
-比如再按下一步分开（一支特别大的时候）。`hs` 由 `decide +kernel` 算：打到的局面还没赢、回合玩家先动，
-剩下的那些步之后都赢不了 -/
-theorem State.no_win_split_at {s : State} (pre as : List Action)
-    (hs : (s.run pre).all (fun t => !t.wins && t.actor == .mine &&
-      (t.candidates.filter (· ∉ as)).all (fun a => !t.hasWinAfter [a])) = true)
-    (h : ∀ a ∈ as, ∀ t, s.run (pre ++ [a]) = some t → ¬ t.Wins) : ∀ t, s.run pre = some t → ¬ t.Wins := by
-  intro t ht hW
-  rw [ht] at hs
-  simp only [Option.all_some, Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at hs
-  obtain ⟨⟨hw, hm⟩, hrest⟩ := hs
-  cases hW with
-  | win h' => rw [hw] at h'; contradiction
-  | @mine _ t' a _ hs' hw' =>
-    by_cases ha : a ∈ as
-    · exact h a ha t' (by rw [State.run_append, ht]; simp [State.run, hs']) hw'
-    · have := List.all_eq_true.mp hrest a (List.mem_filter.mpr ⟨State.mem_candidates hs', by simpa using ha⟩)
-      exact State.no_win_after (by simpa using this) t' (by simp [State.run, hs']) hw'
-  | opp hp _ _ _ => rw [hm] at hp; contradiction
-
-/-- 对手先动的局面（比如召唤之后对手的响应窗口）：对手按 `a` 打下去之后回合玩家赢不了，这个局面回合玩家就赢不了 -/
-theorem State.no_win_opp_at {s : State} (pre : List Action) (a : Action)
-    (hs : (s.run pre).all (fun t => !t.wins && t.actor == .opp && (t.step a).isSome) = true)
-    (h : ∀ t, s.run (pre ++ [a]) = some t → ¬ t.Wins) : ∀ t, s.run pre = some t → ¬ t.Wins := by
-  intro t ht hW
-  rw [ht] at hs
-  simp only [Option.all_some, Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at hs
-  obtain ⟨⟨hw, hm⟩, hsome⟩ := hs
-  obtain ⟨t', ht'⟩ := Option.isSome_iff_exists.mp hsome
-  cases hW with
-  | win h' => rw [hw] at h'; contradiction
-  | mine hp _ _ => rw [hm] at hp; contradiction
-  | opp _ _ _ hall => exact h t' (by rw [State.run_append, ht]; simp [State.run, ht']) (hall a t' ht')
 
 end YuGiOh

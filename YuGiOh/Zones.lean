@@ -674,6 +674,59 @@ theorem State.ZonesOk.negateSummon {s : State} {who : Side} {ids : List Nat} {fl
     · cases side' <;> simp only [State.player, State.modifyPlayer, Player.bury] <;> split <;>
         first | rfl | contradiction | (split <;> rfl)
 
+/-- 「攻击力变成……」（`Effect.setStat`）不改变怪兽的编号 -/
+theorem State.setMon_id (s : State) (side : Side) (z : SetStat) (m : Monster) : (s.setMon side z m).id = m.id := by
+  unfold State.setMon
+  split
+  · dsimp only
+    rw [Monster.negateIf_id]
+    unfold State.setVals
+    dsimp only
+    split
+    · rfl
+    · rfl
+    · rfl
+    · rfl
+    · cases z.atk <;> cases z.dfn <;> rfl
+  · rfl
+
+theorem State.setSelf_id (s : State) (side : Side) (z : SetStat) (m x : Monster) :
+    (s.setSelf side z m x).id = x.id := by
+  unfold State.setSelf
+  dsimp only
+  repeat' split
+  all_goals rfl
+
+theorem State.ZonesOk.applySet {s : State} {who : Side} {z : SetStat} {r : Option Ref} (h : s.ZonesOk) :
+    (s.applySet who z r).ZonesOk := by
+  have hm := fun side => State.setMon_id s side z
+  have hx := fun side m => State.setSelf_id s side z m
+  unfold State.applySet
+  split
+  · rename_i mine opp f _ _
+    cases mine <;> cases opp <;> simp only [Bool.false_eq_true, ↓reduceIte]
+    · exact h
+    · exact State.ZonesOk.updateMonsters (hm _) h
+    · exact State.ZonesOk.updateMonsters (hm _) h
+    · exact State.ZonesOk.updateMonsters (hm _) (State.ZonesOk.updateMonsters (hm _) h)
+  · exact State.ZonesOk.updateMonster (hm _) (State.ZonesOk.updateMonster (hm _) h)
+  · rename_i t x _
+    split
+    · rename_i side m _
+      split
+      · dsimp only
+        have h1 : (if z.copy then s else
+            s.updateMonster side t (s.setMon side { z with own := z.own && t == x })).ZonesOk := by
+          split
+          · exact h
+          · exact State.ZonesOk.updateMonster (State.setMon_id s _ _) h
+        split
+        · exact State.ZonesOk.updateMonster (hx _ _) (State.ZonesOk.updateMonster (hx _ _) h1)
+        · exact h1
+      · exact h
+    · exact h
+  · exact h
+
 set_option maxHeartbeats 1000000 in
 theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option Ref) (h : s.ZonesOk) :
     (s.resolve who e r).ZonesOk := by
@@ -701,6 +754,7 @@ theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option 
     · exact State.ZonesOk.updateMonsters (hf _) h
     · exact State.ZonesOk.updateMonsters (hf _) h
     · exact h
+  | setStat z => exact h.applySet
   | bounceSets a b =>
     cases a <;> cases b <;> simp only [State.resolve, ↓reduceIte, Bool.false_eq_true]
     · exact h
@@ -1299,7 +1353,7 @@ theorem State.ZonesOk.normalSummon {s x : State} {i : Nat} {ts : List Nat} {pos 
           have h3 := State.ZonesOk.players (t := { s2.missTiming.modifyPlayer .mine fun p =>
             { p with monsters := p.monsters ++
               [{ id := s.nextId, name := c.name, spec, series := c.series, pos, summoned := true,
-                 normalUp := pos == .attack }] } with nextId := s.nextId + 1 })
+                 normalUp := pos == .attack, made := s.madeBy c spec ts }] } with nextId := s.nextId + 1 })
             (State.ZonesOk.addMonster (State.ZonesOk.missTiming h2)) rfl rfl
           split
           · exact State.ZonesOk.endSummon h3 (State.ZonesOk.summonSuccess (State.ZonesOk.addPending h3))

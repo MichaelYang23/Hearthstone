@@ -75,6 +75,7 @@ def IgnCost.choices (c : IgnCost) (i n nm nh : Nat) : List (List Nat) :=
 def TrigEffect.targeted : TrigEffect → Bool
   | .destroyMonster .. | .destroySpellTrap | .destroyCards .. | .pump _ | .destroyCard _ _ | .banishGrave _
   | .banishGraves .. | .control _ | .repos .. | .recover _ | .reborn .. => true
+  | .setStat z => z.targeted
   | _ => false
 
 def IgnEffect.targeted : IgnEffect → Bool
@@ -85,6 +86,7 @@ def Effect.targeted : Effect → Bool
   | .pump _ | .toFaceDown | .toAttack | .reborn .. | .removeSpellTrap _ | .attach _ | .destroyMonster ..
   | .destroyCard .. | .destroyCards .. | .recover .. | .banishGrave _ | .banishGraves .. | .bounce _ | .control _ _
   | .repos .. => true
+  | .setStat z => z.targeted
   | _ => false
 
 /-- 回合玩家所有「形式良好」的起动效果的发动：有起动效果的每只怪兽，代价的每种解放（或者取除的超量素材、丢弃的手卡），
@@ -1124,7 +1126,13 @@ theorem TrigEffect.refFor_untargeted {s : State} {who : Side} {e : TrigEffect} {
     {r : Option Ref} (he : e.targeted = false) (h : s.refFor who e.toEffect t = some r) : t = none := by
   cases t with
   | none => rfl
-  | some x => cases e <;> simp_all [TrigEffect.targeted, TrigEffect.toEffect, State.refFor]
+  | some x =>
+    cases e with
+    | setStat z =>
+      cases hw : z.who with
+      | one f => simp [TrigEffect.targeted, SetStat.targeted, hw] at he
+      | _ => cases x <;> simp [TrigEffect.toEffect, State.refFor, hw] at h
+    | _ => simp_all [TrigEffect.targeted, TrigEffect.toEffect, State.refFor]
 
 theorem IgnEffect.eval_targeted {e : IgnEffect} (he : e.targeted = false) (a : Nat) :
     (e.eval a).targeted = false := by
@@ -1208,7 +1216,13 @@ theorem Effect.refFor_untargeted {s : State} {who : Side} {e : Effect} {t : Opti
     {r : Option Ref} (he : e.targeted = false) (h : s.refFor who e t = some r) : t = none := by
   cases t with
   | none => rfl
-  | some x => cases e <;> simp_all [Effect.targeted, State.refFor]
+  | some x =>
+    cases e with
+    | setStat z =>
+      cases hw : z.who with
+      | one f => simp [Effect.targeted, SetStat.targeted, hw] at he
+      | _ => cases x <;> simp [State.refFor, hw] at h
+    | _ => simp_all [Effect.targeted, State.refFor]
 
 theorem State.quickEffect_mem {s x : State} {i : Nat} {t : Option Target} {ds : List Nat}
     (h : s.quickEffect i t ds = some x) : Action.quick i t ds ∈ s.quicks := by

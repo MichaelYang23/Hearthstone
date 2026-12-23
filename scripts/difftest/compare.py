@@ -123,7 +123,11 @@ def position_script(ctx: Context, s: dict) -> tuple[str, int, dict[int, tuple[in
     out = [f"Debug.ReloadFieldBegin({flags})"]
     layout: dict[int, tuple[int, int, int]] = {}
     attach = []
-    late: list[str] = []
+    # the position is an open Main Phase 1: without the Standby Phase, "during the Standby Phase" effects of the
+    # cards on the field (Fortune Lady Earth's Level, for example) do not activate before it
+    late = ["do local e = Effect.GlobalEffect() e:SetType(EFFECT_TYPE_FIELD) e:SetCode(EFFECT_SKIP_SP) "
+            "e:SetProperty(EFFECT_FLAG_PLAYER_TARGET) e:SetTargetRange(1, 0) "
+            "e:SetReset(RESET_PHASE+PHASE_END) Duel.RegisterEffect(e, 0) end"]
 
     def add(code: int, owner: int, player: int, loc: str, seq: int, pos: str, var: str | None = None,
             proper: bool = False) -> None:
@@ -856,8 +860,8 @@ class Run:
         """ygopro's choice of an effect of a card that says "Activate 1 of these effects" (`Card.alt`; the script's
         `Duel.SelectOption` offers only the effects that can be activated now): the one the Lean action took.
         Also the choice between the Tribute Summon (option 1) and a summon procedure (its description
-        `aux.Stringid(code, 0)`) that `field::summon` asks when both are possible: "you can Normal Summon this card
-        without Tributing" (`MonsterSpec.freeSummon`) when the Lean action takes no Tributes."""
+        `aux.Stringid(code, 0)`) that `field::summon` asks when both are possible: "you can Normal Summon (Set)
+        this card without Tributing" (`MonsterSpec.freeSummon`, `freeSet`) when the Lean action takes no Tributes."""
         summon = next((i for i in self.plan if i["what"] == "option" and "free" in i), None)
         procs = [o for o in q["options"] if summon and o >> 4 == summon["code"]]
         if summon is not None and 1 in q["options"] and procs:
@@ -1114,8 +1118,8 @@ class Run:
             self.want_zone = a["zone"]
         if k in ("summon", "set"):
             self.want_zone, self.want_def = "main", False
-        if k == "summon":
-            # ygopro asks whether to Tribute Summon or to use the summon procedure when both are possible
+        if k in ("summon", "set"):
+            # ygopro asks whether to Tribute Summon (Set) or to use the summon procedure when both are possible
             self.plan.append({"what": "option", "free": not a["tributes"], "refs": [],
                               "code": self.ctx.code(me["hand"][a["idx"]])})
         if k == "pendulum":
