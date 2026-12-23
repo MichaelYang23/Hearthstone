@@ -334,12 +334,8 @@ def netTurn (cfg : SearchCfg) (keep : Nat) (net : Mlp) (explore : Bool) (myDeck 
         (s, g, done ++ more, ds ++ ds')
       else (s, g, done, ds)
 
-/-- 和 `look`（`know` 是 `list`）一样的补全（`xh-`、`xhd-` 时只抽和记录对得上的，`determinizeH`；`ph-` 时对手的手牌用真的） -/
-def listDet (ag : Agent) (myDeck oppDeck : Deck) : Det := fun g s =>
-  let (d, g) := if ag.cfg.hist && ag.cfg.histDet then determinizeH oppDeck g s ag.cfg.peekHand
-    else determinize oppDeck g s ag.cfg.peekHand
-  let (d, g) := mixHand ag.cfg.peekMix s d g
-  ((d, ag.evalFor myDeck oppDeck, (ag.weightsFor oppDeck).eval), g)
+/-- 和 `look`（`know` 是 `list`）一样的补全（`Agent.listDet`） -/
+def listDet (ag : Agent) (myDeck oppDeck : Deck) : Det := ag.listDet myDeck oppDeck
 
 /-- 网络的 AI：候选计划、`lin` 和补全都按 `ag`（比如 `pfull-look`）的设置 -/
 def netTurnFn (ag : Agent) (net : Mlp) (explore : Bool) : TurnFn := fun myDeck oppDeck g s =>
@@ -347,9 +343,14 @@ def netTurnFn (ag : Agent) (net : Mlp) (explore : Bool) : TurnFn := fun myDeck o
 
 /-- 网络的 AI 当作 `Agent`（对局程序用）：按分最高的选，不记决策点 -/
 def netAgent (ag : Agent) (net : Mlp) : Agent :=
-  { ag with custom := some fun myDeck oppDeck g s =>
+  { ag with
+    custom := some fun myDeck oppDeck g s =>
       let (s, g, log, _) := netTurnFn ag net false myDeck oppDeck g s
-      (s, g, log) }
+      (s, g, log)
+    think := some fun myDeck oppDeck g s =>
+      let (plan, d0, ev, g, _) := netPlan ag.cfg ag.look.plans net false myDeck.name oppDeck.name
+        (listDet ag myDeck oppDeck) g s
+      (plan, d0, ev, g) }
 
 /-- 从命令行参数里取出 `nets=名字:文件,…`，读进来；返回读到的网络和其余的参数 -/
 def netsArg (args : List String) : IO (List (String × Mlp) × List String) := do
@@ -468,8 +469,11 @@ def netLookTurn (cfg : SearchCfg) (lc : LookCfg) (k : Nat) (net : Mlp) (vnet : O
 /-- 网络和推演结合的 AI：候选计划、`lin`、补全和推演都按 `ag`（比如 `q-look:12:8`）的设置，网络留下 `k` 个计划；
 给了价值网络 `vnet` 时，推演最后的打分用它（`rolloutEval`） -/
 def netLookAgent (ag : Agent) (net : Mlp) (k : Nat) (vnet : Option Mlp := none) : Agent :=
-  { ag with custom := some fun myDeck oppDeck g s =>
-      netLookTurn ag.cfg ag.look k net vnet myDeck.name oppDeck.name (listDet ag myDeck oppDeck) 20 g s }
+  { ag with
+    custom := some fun myDeck oppDeck g s =>
+      netLookTurn ag.cfg ag.look k net vnet myDeck.name oppDeck.name (listDet ag myDeck oppDeck) 20 g s
+    think := some fun myDeck oppDeck =>
+      netLookPlan ag.cfg ag.look k net vnet myDeck.name oppDeck.name (listDet ag myDeck oppDeck) }
 
 /-- 按名字找 AI：`名字-…`（`名字` 是 `nets` 里的）是用这个网络给候选计划打分的 AI，`…` 按 `agentOf` 找；
 `名字-…-look:计划数:世界数:k` 是网络先留下 `k` 个计划、再推演的 AI（`netLookAgent`，`k` 至少是 1）；
@@ -499,6 +503,8 @@ partial def agentOfNetT (tw : Agent → Agent) (name : String) (sets : List (Str
     Option Agent :=
   if name.startsWith "xh-" then agentOfNetT (fun ag => xhAgent (tw ag)) (name.drop 3).toString sets nets
   else if name.startsWith "ph-" then agentOfNetT (fun ag => phAgent (tw ag)) (name.drop 3).toString sets nets
+  else if name.startsWith "xm-" then
+    (agentOfNetT (fun ag => xmAgent (tw ag)) (name.drop 3).toString sets nets).filter Agent.thinks
   else if name.startsWith "xhd-" then agentOfNetT (fun ag => xhdAgent (tw ag)) (name.drop 4).toString sets nets
   else if name.startsWith "xhl-" then agentOfNetT (fun ag => xhlAgent (tw ag)) (name.drop 4).toString sets nets
   else if name.startsWith "xl-" then agentOfNetWith (fun ag => xlAgent (tw ag)) (name.drop 3).toString sets nets
@@ -513,7 +519,7 @@ partial def agentOfNetT (tw : Agent → Agent) (name : String) (sets : List (Str
 /-- 见上；`xh-` 可以加在别的前缀前面（比如 `xh-xp-ei3-q-look`）：对手的奥秘跟着对局的经过更新（`xhAgent`）；
 `xhd-`、`xhl-` 也一样，只在补全时或者只在找斩杀时用这个记录（`xhdAgent`、`xhlAgent`）；
 `ph-`（会偷看，只用来测量）补全时对手的手牌用真的（`phAgent`），`pm数字-` 是以百分之几的机会用真的（`pmAgent`），
-也可以加在别的前缀前面 -/
+也可以加在别的前缀前面；`xm-` 盖住看不到的牌再想，证明了不偷看（`xmAgent`，`NoPeek.lean`），只用于知道对手牌表、考虑对手的 AI -/
 def agentOfNet (name : String) (sets : List (String × ModelSet)) (nets : List (String × Mlp)) : Option Agent :=
   agentOfNetT id name sets nets
 
@@ -540,6 +546,18 @@ def mixFlags (name : String) : Option (Nat × Bool × Bool) :=
 
 #guard mixFlags "pm25-xh-xp-look" == some (25, false, true)
 #guard mixFlags "xh-xp-look" == some (0, false, true)
+
+/-- `xm-` 改了哪些设置：（盖住再想，记着对手的奥秘，按概率赌） -/
+def maskFlags (name : String) : Option (Bool × Bool × Bool) :=
+  (agentOfNet name [] []).map fun ag => (ag.mask, ag.cfg.hist, ag.cfg.prob)
+
+#guard maskFlags "xm-xh-xp-look" == some (true, true, true)
+#guard maskFlags "xh-xp-look" == some (false, true, true)
+-- 直接在真实局面上想的 AI、不知道对手牌表的 AI 不能加 `xm-`
+#guard maskFlags "xm-greedy" == none
+#guard maskFlags "xm-search" == none
+#guard maskFlags "xm-infer-look" == none
+#guard maskFlags "xm-ph-look" == none
 
 /-! ## 蒸馏的老师：`look`，同时记下每个候选计划的平均胜率 -/
 

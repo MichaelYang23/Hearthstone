@@ -16,3 +16,5 @@ __pycache__/
 /data/bench/peek/slurm/
 # 手牌的证据（约 20 MB，用 scripts/run_hand.sh collect 重新生成）
 /data/nets/hand/
+# 集群上每个作业的输出（scripts/nopeek_slurm.sh；跑完以后合成 data/bench/nopeek/run.log）
+/data/bench/nopeek/slurm/

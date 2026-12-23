@@ -1,5 +1,6 @@
 import Hearthstone.Basic
 import Hearthstone.Rules
+import Hearthstone.Blind
 import Hearthstone.Frame
 import Hearthstone.RealCards
 import Hearthstone.Theorems
@@ -20,6 +21,7 @@ import Hearthstone.Meta
 import Hearthstone.MetaExamples
 import Hearthstone.Infer
 import Hearthstone.Sim
+import Hearthstone.NoPeek
 import Hearthstone.InferExamples
 import Hearthstone.MetaSim
 import Hearthstone.MetaSim8
