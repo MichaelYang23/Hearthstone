@@ -1450,6 +1450,25 @@ theorem State.bounceSpellTrap_core (s : State) (side : Side) (c : SetCard) (hc :
       omega
   exact Nat.le_trans (State.dropBound_core _ _) ht
 
+/-- 盖放的卡全部回到手卡：盖放的卡和手卡一样每张 26（魔法陷阱卡加 4），预算不增加 -/
+theorem State.bounceSets_core (s : State) (side : Side) : (s.bounceSets side).core ≤ s.core := by
+  unfold State.bounceSets
+  apply State.modifyPlayer_core_le
+  intro p
+  refine Nat.le_trans (Player.takeBack_weight _ _) ?_
+  have h2 := stCount_le_length ((p.spellTraps.filter fun c => !c.faceUp).map SetCard.card)
+  have h3 : (p.spellTraps.filter fun c => !c.faceUp).length = faceDowns p.spellTraps := by
+    simp [faceDowns, List.countP_eq_length_filter]
+  have h4 : faceDowns (p.spellTraps.filter SetCard.faceUp) = 0 := by
+    simp [faceDowns, List.countP_eq_zero]
+  have h5 : leaveUps (p.spellTraps.filter SetCard.faceUp) ≤ leaveUps p.spellTraps :=
+    List.filter_sublist.countP_le
+  simp only [Player.weight, List.length_map] at h2 ⊢
+  omega
+
+theorem State.core_bounceSets {s : State} {side : Side} {k : Nat} (h : s.core ≤ k) : (s.bounceSets side).core ≤ k :=
+  Nat.le_trans (State.bounceSets_core s side) h
+
 /-- 让场上的卡回到手卡的效果的结算：预算最多增加 `Effect.growth` -/
 theorem State.bounce_core (s : State) (who : Side) (f : FieldFilter) (r : Option Ref) :
     (s.resolve who (.bounce f) r).core ≤ s.core + (Effect.bounce f).growth := by
@@ -2011,7 +2030,8 @@ theorem State.summonCard_core (s : State) (who : Side) (fd : SummonFrom) (f : Ca
   · rename_i spec hk
     have hm := Monster.spSummon_pot (Monster.negateIf fd.negate
       ({ id := s.nextId, name := c.name, spec := spec, series := c.series,
-         pos := (if d then .defense else .attack), summoned := true } : Monster)) who (by simp)
+         pos := (if d then .defense else .attack), summoned := true, limit := fd.limit,
+         improper := fd.ritual && !c.proper } : Monster)) who (by simp)
       (by rw [Monster.negateIf_pos]; exact Position.ite_ne_faceDown d)
     simp only [Monster.negateIf_xyzMats, List.length_nil, Nat.mul_zero, Nat.add_zero] at hm
     have hs1 := stCount_erase_le (s.player who).deck c
@@ -2274,6 +2294,28 @@ theorem State.fusion_core (s : State) (who : Side) (f : CardFilter) (h : Bool) (
     · exact Nat.le_refl _
   · exact Nat.le_refl _
 
+/-- 不用素材从额外卡组特殊召唤：融合怪兽离开额外卡组（-26），特殊召唤的怪兽最多 +22 -/
+theorem State.fromExtra_core (s : State) (who : Side) (f : CardFilter) (fus : Bool) (lim : AtkLimit)
+    (r : Option Ref) : (s.resolve who (.fromExtra f fus lim) r).core ≤ s.core := by
+  rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fromDeck, c, d⟩ | ⟨i, hs, fs, d, z⟩ <;>
+    simp only [State.resolve] <;> try exact Nat.le_refl _
+  split
+  · split
+    · rename_i c hc
+      split
+      · rename_i spec hk
+        have hi := List.length_eraseIdx_of_lt (lt_length_of_getElem? hc)
+        have hi' := lt_length_of_getElem? hc
+        let s1 := s.modifyPlayer who fun p => { p with extra := p.extra.eraseIdx i }
+        have h1 : s1.core + 26 + 4 * 0 ≤ s.core := by
+          cases who <;>
+            simp only [s1, State.core, State.modifyPlayer, State.player, Player.weight, State.battleBudget]
+              at hi hi' ⊢ <;> omega
+        exact State.summonTail_core rfl rfl (Position.ite_ne_faceDown d) h1 (Nat.le_refl _)
+      · exact Nat.le_refl _
+    · exact Nat.le_refl _
+  · exact Nat.le_refl _
+
 /-- 仪式召唤：仪式怪兽离开手卡（-26），手卡的素材送去墓地，场上的素材送去墓地（诱发的效果不超过它们的潜力），
 仪式召唤的怪兽最多 +22 -/
 theorem State.ritual_core (s : State) (who : Side) (f : CardFilter) (e : Bool) (r : Option Ref) :
@@ -2315,12 +2357,13 @@ theorem State.ritual_core (s : State) (who : Side) (f : CardFilter) (e : Bool) (
 theorem State.faceDown_pot (m : Monster) :
     (if m.faceUp = true then
       ({ m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0, proofUsed := 0,
-                onceUsed := m.onceUsed && m.spec.keepsOnce, comboed := false, twice := false } : Monster)
+                onceUsed := m.onceUsed && m.spec.keepsOnce, comboed := false, twice := false,
+                limit := .free } : Monster)
       else m).pot ≤ m.pot + 8 := by
   split
   · generalize hm' : ({ m with
         pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0, proofUsed := 0,
-        onceUsed := m.onceUsed && m.spec.keepsOnce, comboed := false, twice := false } : Monster) = m'
+        onceUsed := m.onceUsed && m.spec.keepsOnce, comboed := false, twice := false, limit := .free } : Monster) = m'
     have := m'.reserve_le
     have := m'.onceReserve_le
     have h : m'.pot = 4 + 5 * (2 - m.attacks) + (if m.summoned || m.posChanged then 0 else 4) +
@@ -2340,7 +2383,8 @@ theorem State.turnSet_pot (m : Monster) : m.turnSet.pot ≤ m.pot + 0 := by
   · rename_i h
     simp only [Bool.and_eq_true] at h
     have hr : ({ m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0,
-                        proofUsed := 0, comboed := false, twice := false } : Monster).reserve = m.reserve := by
+                        proofUsed := 0, comboed := false, twice := false, limit := .free } : Monster).reserve =
+        m.reserve := by
       have hc := h.2
       unfold MonsterSpec.canTurnSet at hc
       unfold Monster.reserve
@@ -2355,11 +2399,11 @@ theorem State.turnSet_pot (m : Monster) : m.turnSet.pot ≤ m.pot + 0 := by
         | spSummoned n fl => cases fl <;> simp_all [TrigWhen.onFlip]
         | _ => simp_all [TrigWhen.onFlip]
     have h : ({ m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0,
-                       proofUsed := 0, comboed := false, twice := false } : Monster).pot =
+                       proofUsed := 0, comboed := false, twice := false, limit := .free } : Monster).pot =
         4 + 5 * (2 - m.attacks) + (if m.summoned || m.posChanged then 0 else 4) +
           ({ m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0,
-                    proofUsed := 0, comboed := false, twice := false } : Monster).reserve + m.onceReserve +
-          4 * m.xyzMats.length := rfl
+                    proofUsed := 0, comboed := false, twice := false, limit := .free } : Monster).reserve +
+          m.onceReserve + 4 * m.xyzMats.length := rfl
     rw [h, hr]
     simp only [Monster.pot]
     omega
@@ -2558,6 +2602,7 @@ theorem State.resolveSafe_core (s : State) (who : Side) (e : Effect) (r : Option
   | mill mine opp need => exact State.mill_core s who mine opp need r
   | swarm w => exact State.swarm_core s who w r
   | fusion f h => exact State.fusion_core _ _ _ _ _
+  | fromExtra f how lim => exact State.fromExtra_core _ _ _ _ _ _
   | ritual f e => exact State.ritual_core _ _ _ _ _
   | refill =>
     cases r with
@@ -2599,6 +2644,13 @@ theorem State.resolveSafe_core (s : State) (who : Side) (e : Effect) (r : Option
     cases a <;> cases b <;> simp only [State.resolve, ↓reduceIte, Bool.false_eq_true] <;> split <;> core_le
   | destroySpellTraps a b =>
     cases a <;> cases b <;> simp only [State.resolve, ↓reduceIte, Bool.false_eq_true] <;> core_le
+  | sweep w => simp only [State.resolve]; split <;> core_le
+  | bounceSets a b =>
+    cases a <;> cases b <;> simp only [State.resolve, ↓reduceIte, Bool.false_eq_true]
+    · exact Nat.le_refl _
+    · exact State.core_bounceSets (Nat.le_refl _)
+    · exact State.core_bounceSets (Nat.le_refl _)
+    · exact State.core_bounceSets (State.core_bounceSets (Nat.le_refl _))
   | positions a b p =>
     cases a <;> cases b <;> simp only [State.resolve, ↓reduceIte, Bool.false_eq_true] <;> core_le
   | massRemoval a b n burn =>

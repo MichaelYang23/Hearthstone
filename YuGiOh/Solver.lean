@@ -74,7 +74,7 @@ def IgnCost.choices (c : IgnCost) (i n nm nh : Nat) : List (List Nat) :=
 /-- 取对象的效果 -/
 def TrigEffect.targeted : TrigEffect → Bool
   | .destroyMonster _ | .destroySpellTrap | .destroyCard _ _ | .banishGrave _ | .banishGraves .. | .control _
-  | .repos .. | .recover _ | .reborn _ _ _ => true
+  | .repos .. | .recover _ | .reborn .. => true
   | _ => false
 
 def IgnEffect.targeted : IgnEffect → Bool
@@ -651,6 +651,19 @@ theorem State.mem_swarmTargets {s : State} {who : Side} {w : Swarm} {ps : List (
     ps.map Prod.snd, by simpa using mem_bools (ps.map Prod.snd), ?_⟩
   rw [← List.unzip_fst, ← List.unzip_snd, List.zip_unzip]
 
+/-- 不用素材从额外卡组特殊召唤的合法选法都列出来了 -/
+theorem State.mem_callTargets {s : State} {who : Side} {f : CardFilter} {fus : Bool} {i : Nat} {z : Zone} (d : Bool)
+    (hok : s.callOk who f fus i z = true) : Target.fusion i [] [] d z ∈ s.callTargets who := by
+  unfold State.callOk at hok
+  split at hok
+  · rename_i c hc
+    split at hok
+    · simp only [Bool.and_eq_true] at hok
+      simp only [State.callTargets, List.mem_flatMap, List.mem_range]
+      exact ⟨i, lt_length_of_getElem? hc, z, placeOk_mem_allZones hok.1.2, by cases d <;> simp⟩
+    · contradiction
+  · contradiction
+
 theorem State.mem_choiceTargets {s : State} {who : Side} {e : Effect} {t : Option Target} {r : Ref}
     (h : s.choiceRef who e t = some r) : ∃ x, t = some x ∧ x ∈ s.choiceTargets who e := by
   unfold State.choiceRef at h
@@ -714,6 +727,11 @@ theorem State.mem_choiceTargets {s : State} {who : Side} {e : Effect} {t : Optio
     split at h
     · rename_i hok
       exact ⟨_, rfl, List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ (State.mem_fusionTargets d hok))))⟩
+    · contradiction
+  · rename_i f how _ i d z
+    split at h
+    · rename_i hok
+      exact ⟨_, rfl, List.mem_append_right _ (State.mem_callTargets d hok)⟩
     · contradiction
   · rename_i f e i hs fs d
     split at h

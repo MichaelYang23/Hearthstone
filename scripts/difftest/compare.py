@@ -1083,7 +1083,8 @@ class Run:
             if t["kind"] == "fusion":
                 mats = [("code", self.ctx.code(hand_after[i]), p, HAND) for i in t["hand"]]
                 mats += [self.monster_ref(side, i, s) for i in t["field"]]
-                self.plan.append({"what": "materials (fusion)", "refs": mats})
+                if mats:  # an effect that Special Summons a Fusion Monster without materials asks for none
+                    self.plan.append({"what": "materials (fusion)", "refs": mats})
             if t["kind"] == "ritual":
                 # the Ritual Monster first (SELECT_CARD), then the monsters to Tribute one at a time
                 # (SELECT_UNSELECT_CARD: `Group.SelectSubGroup` in procedure.lua)

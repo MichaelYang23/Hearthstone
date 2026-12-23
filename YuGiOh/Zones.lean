@@ -398,6 +398,9 @@ theorem State.ZonesOk.bounceSpellTrap {s : State} {side : Side} {c : SetCard} (h
   unfold State.bounceSpellTrap
   exact State.ZonesOk.dropBound h1
 
+theorem State.ZonesOk.bounceSets {s : State} {side : Side} (h : s.ZonesOk) : (s.bounceSets side).ZonesOk :=
+  State.ZonesOk.modifyPlayer' (fun _ => rfl) (fun _ => List.filter_sublist) h
+
 theorem State.ZonesOk.removeSpellTraps {s : State} {side : Side} {pred : SetCard → Bool} {b : Bool}
     (h : s.ZonesOk) : (s.removeSpellTraps side pred b).ZonesOk := by
   unfold State.removeSpellTraps
@@ -679,6 +682,13 @@ theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option 
     cases a <;> cases b <;> simp only [State.resolve, ↓reduceIte, Bool.false_eq_true] <;> split <;> zones_tac
   | destroySpellTraps a b =>
     cases a <;> cases b <;> simp only [State.resolve, ↓reduceIte, Bool.false_eq_true] <;> zones_tac
+  | sweep w => simp only [State.resolve]; split <;> zones_tac
+  | bounceSets a b =>
+    cases a <;> cases b <;> simp only [State.resolve, ↓reduceIte, Bool.false_eq_true]
+    · exact h
+    · exact h.bounceSets
+    · exact h.bounceSets
+    · exact h.bounceSets.bounceSets
   | positions a b p =>
     cases a <;> cases b <;> simp only [State.resolve, ↓reduceIte, Bool.false_eq_true] <;> zones_tac
   | massRemoval a b n burn =>
@@ -804,6 +814,18 @@ theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option 
               { p with hand := dropIdxs hs p.hand, grave := p.grave ++ pickIdxs hs p.hand,
                        monsters := dropIdxs fs p.monsters, extra := p.extra.eraseIdx i })
               (fun _ => rfl) (fun _ => rfl) (by cases who <;> rfl) h))) rfl rfl
+        · zones_tac
+      · zones_tac
+    · zones_tac
+  | fromExtra f fus lim =>
+    rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ | ⟨i, hs, fs, d⟩ <;>
+      simp only [State.resolve] <;> try zones_tac
+    split
+    · split
+      · split
+        · exact State.ZonesOk.addPending <| State.ZonesOk.players (State.ZonesOk.addSpecial (side := who)
+            (State.ZonesOk.modifyPlayer (f := fun p => { p with extra := p.extra.eraseIdx i })
+              (fun _ => rfl) (fun _ => rfl) h)) rfl rfl
         · zones_tac
       · zones_tac
     · zones_tac
