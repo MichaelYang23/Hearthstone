@@ -90,7 +90,7 @@
   这回合也不能再发动（`MonsterSpec.keepsOnce`）。
   「这个卡名的效果 1 回合只能使用 1 次」（`IgnAbility.nameOnce`，光子蜥蜴）按卡名记（`State.used`）：
   同名的另一只怪兽、离场之后再回来的这只怪兽，这回合都不能再发动这个效果。
-  「发动的回合不能攻击」：攻击过就不能发动，发动之后这回合不能攻击；
+  「发动的回合不能攻击」：攻击过就不能发动，发动之后这回合不能攻击（可以改变表示形式）；
 * **诱发即时效果**（`QuickAbility`）：有优先权的一方发动自己场上表侧表示的怪兽的诱发即时效果，咒文速度 2，
   满足时点（`Trigger`：自由时点、对方发动陷阱卡时、对方发动魔法卡时、伤害计算时……）就能发动，
   不能连锁到反击陷阱上。开放状态下只有回合玩家能发动；对手在响应窗口里发动（哪一方的回合都可以，
@@ -321,9 +321,10 @@ inductive Attribute where
   | dark | divine | earth | fire | light | water | wind
   deriving Repr, DecidableEq
 
-/-- 怪兽卡的种类（`MonsterFilter.type`）：融合怪兽、仪式怪兽、超量怪兽（ygopro 的 `TYPE_FUSION`、`TYPE_RITUAL`、`TYPE_XYZ`） -/
+/-- 怪兽卡的种类（`MonsterFilter.type`）：融合怪兽、仪式怪兽、同调怪兽、超量怪兽（ygopro 的 `TYPE_FUSION`、`TYPE_RITUAL`、
+`TYPE_SYNCHRO`、`TYPE_XYZ`） -/
 inductive MonType where
-  | fusion | ritual | xyz
+  | fusion | ritual | synchro | xyz
   deriving Repr, DecidableEq
 
 /-- 怪兽要满足的条件（「战士族」「地属性」「4 星以上」……）。列表是空的表示不限。
@@ -361,6 +362,10 @@ structure MonsterFilter where
   type : Option MonType := none
   /-- 只限没有超量素材的怪兽（银河风暴：「没有超量素材的超量怪兽」） -/
   noMats : Bool := false
+  /-- 「这张卡以外的」：发动效果的怪兽自己不算；只用在怪兽的效果的全部破坏（`TrigEffect.destroyMonsters`、
+  `MonsterFilter.hits`）和起动效果解放怪兽的代价（`IgnCost.tribute`、`State.ignTributesOk`）里。沙尘之恶灵、雷霆终结龙、
+  贯通海鳝 -/
+  others : Bool := false
   deriving Repr, DecidableEq
 
 /-- 表示形式 -/
@@ -452,6 +457,8 @@ inductive SpecCond where
   /-- 卡上写着的融合素材里有卡名是 `name` 的怪兽，或者写着「`series` 系列的怪兽」的融合怪兽
   （ygopro 的 `IsMaterialListSetCard`）。电子革命（以「电子龙」怪兽为融合素材的融合怪兽） -/
   | lists (name series : String)
+  /-- 灵魂怪兽（`MonsterSpec.spirit`）。荒魂（检索）、大和神（除外） -/
+  | spirit
   deriving Repr, DecidableEq
 
 /-- 手卡、卡组里的卡要满足的条件：卡的种类（`sort`，默认是怪兽卡），怪兽卡的条件（「攻击力 1500 以下的地属性怪兽」
@@ -611,7 +618,8 @@ inductive FoeStat where
   | level (n : Nat)
   deriving Repr, DecidableEq
 
-/-- 效果特殊召唤的怪兽的攻击限制（`Monster.limit`）：没有（`free`）；「不能直接攻击」（`noDirect`：电子革命、铠龙-武装龙-）；
+/-- 效果特殊召唤的怪兽的攻击限制（`Monster.limit`；怪兽自己的「发动这个效果的回合不能攻击」也记在这里，
+`IgnAbility.noAttack`）：没有（`free`）；「不能直接攻击」（`noDirect`：电子革命、铠龙-武装龙-）；
 「不能攻击」（`noAttack`：简易融合、沉默的死者）。直到它离场或者变成里侧表示；是让它特殊召唤的那张卡的效果，
 所以怪兽自己的效果被无效也还在。「结束阶段破坏」「结束阶段回到手卡」在这个模型算的一个回合之后，没有写 -/
 inductive AtkLimit where
@@ -771,6 +779,36 @@ structure Tally where
   need : Bool := true
   deriving Repr, DecidableEq
 
+/-- 发动效果的怪兽自己的攻击力变化（`Effect.grow`）：攻击力上升（`up` 为假时下降）`n`（`per` 是 `some t` 的话 `n` × 张数，
+`State.tally`，结算时数），再加上自己场上满足 `sum` 的怪兽现在的攻击力合计（结算时算，`State.growBy`）；`dfn` 为真时
+守备力也一样变化。这张卡自己的效果给自己的变化在它的效果被无效时消失（`Monster.own`；ygopro 的 `RESET_DISABLE`）。
+炎龙（给与战斗伤害时，200）、废品战士（同调召唤成功时，自己场上的 2 星以下的怪兽的攻击力合计）、
+暗黑英雄 尸魔侠（战斗破坏怪兽时，下降 200） -/
+structure Grow where
+  up : Bool := true
+  n : Nat := 0
+  per : Option Tally := none
+  sum : Option MonsterFilter := none
+  dfn : Bool := false
+  deriving Repr, DecidableEq
+
+/-- 场上满足 `f` 的怪兽全部攻击力变化（`Effect.raise`；不取对象）：发动的一方场上（`mine`）和 / 或对方场上（`opp`）的，
+攻击力上升（`up` 为假时下降）`n`（`per` 是 `some t` 的话 `n` × 张数，结算时数），`dfn` 为真时守备力也一样变化。
+只对结算时在场上的怪兽有效，之后变成里侧表示、离场的话消失。`need` 为真时，范围里没有这样的怪兽（或者 `per` 数出来是
+0 张、`Tally.need` 为真）的话不能发动（魔法卡：ygopro 的 `chk==0`）；怪兽的必发效果什么都没有也会发动。
+百兽大行进（自己场上的兽族怪兽，200 × 兽族怪兽的数量）、大薰风飞隼（双方场上的「薰风」怪兽，600）、
+妖精王 阿尔维德（地属性以外的怪兽攻击力·守备力下降 500） -/
+structure Raise where
+  mine : Bool := true
+  opp : Bool := false
+  f : MonsterFilter := {}
+  up : Bool := true
+  n : Nat
+  per : Option Tally := none
+  dfn : Bool := false
+  need : Bool := false
+  deriving Repr, DecidableEq
+
 /-- 攻击被无效之后的附加效果 -/
 inductive Reward where
   | none
@@ -844,6 +882,11 @@ inductive Effect where
   /-- 以场上 1 只满足 `p.f` 的表侧表示怪兽为对象，攻击力（`p.dfn` 为真时还有守备力）上升或下降 `p.n`
   直到回合结束（`Pump`）。突进、盾矛、弱体化之假面 -/
   | pump (p : Pump)
+  /-- 发动这个效果的怪兽自己的攻击力变化（`Grow`、`State.growBy`）。和 `turnSet` 一样，这一环记着那只怪兽
+  （`TrigEffect.selfRef`；不是以它为对象）：结算时它还表侧表示在场上才变化（ygopro：`IsRelateToEffect`、`IsFaceup`） -/
+  | grow (g : Grow)
+  /-- 场上满足条件的怪兽全部攻击力变化（`Raise`；没有对象） -/
+  | raise (r : Raise)
   /-- 以场上 1 只表侧表示怪兽为对象，变成里侧守备表示。月之书 -/
   | toFaceDown
   /-- 把发动这个效果的怪兽自己变成里侧守备表示（起动效果 `TrigEffect.turnSet`）。这一环记着那只怪兽
@@ -923,8 +966,9 @@ inductive Effect where
   /-- 以满足 `f` 的 1 只怪兽为对象：结算时这张卡留在场上，作用于这只怪兽。装备魔法、六芒星之咒缚 -/
   | attach (f : MonsterFilter)
   /-- 以满足 `f` 的场上 1 只怪兽为对象，破坏。食人虫。条件有表示形式（盾碎的守备表示）、怪兽的种类
-  （融合体驱除装置的融合怪兽）的话，结算时对象不再是那种表示形式、变成了里侧表示就不破坏（`MonsterFilter.stillOk`） -/
-  | destroyMonster (f : MonsterFilter)
+  （融合体驱除装置的融合怪兽）的话，结算时对象不再是那种表示形式、变成了里侧表示就不破坏（`MonsterFilter.stillOk`）。
+  `banish` 为真时除外：东方龙（对方场上的同调怪兽） -/
+  | destroyMonster (f : MonsterFilter) (banish : Bool := false)
   /-- 以场上满足 `f` 的 1 张卡（怪兽或者魔法与陷阱区的卡）为对象，破坏（`banish` 为真时除外）。雷破（场上 1 张卡）、
   龙卷（场上 1 张表侧表示的魔法·陷阱卡）、地帝 格兰玛格（场上 1 张盖放的卡）、黑核（除外场上 1 只表侧表示怪兽）。
   结算时对象变成了不满足 `f` 的表示形式（比如盖放的卡被翻开）的话不破坏（不除外）。
@@ -1007,6 +1051,9 @@ inductive Effect where
   /-- 自己从卡组抽 `mine` 张，对方从卡组抽 `opp` 张；自己抽到了卡的话，之后对方基本分回复 `gain`。
   成金哥布林（1, 0, 1000）、强欲的赠物（0, 2, 0）。抽卡的一方卡组不足那么多张时不能发动 -/
   | draws (mine opp gain : Nat)
+  /-- 自己抽卡直到手卡变成 `n` 张（结算时看手卡的张数，已经有 `n` 张以上的话不抽）。`need` 为真时，手卡不足 `n` 张、
+  卡组有要抽的张数才能发动（选发的写法）；为假时总能发动（八俣大蛇，必发） -/
+  | drawTo (n : Nat) (need : Bool)
   /-- 双方丢弃全部手卡，然后各自从卡组抽丢弃的张数（`n = some k` 时各自抽 `k` 张）。
   手札抹杀（发动时双方手卡合计至少 1 张、自己卡组至少有自己手卡的张数；这张卡已经离开手卡，不算）、
   变形壶（反转，各自抽 5 张）。卡组不够的话抽完为止（不会因为卡组没有卡而输） -/
@@ -1089,6 +1136,9 @@ inductive TrigWhen where
   | flip
   /-- 这张卡通常召唤成功时（`flip` 为真时：通常召唤或者反转召唤成功时） -/
   | summoned (flip : Bool)
+  /-- 「这张卡召唤·反转时」：通常召唤成功时，或者从里侧表示变成表侧表示时（反转召唤、被攻击翻开、被效果翻开；
+  ygopro 的 `EVENT_SUMMON_SUCCESS` 和 `EVENT_FLIP`）。灵魂怪兽：龙宫之姬、凤凰、荒魂、沙尘之恶灵 -/
+  | summonedOrFlip
   /-- 这张卡反转召唤成功时：只有反转召唤（被攻击翻开、被效果变成表侧表示都不诱发；ygopro 的
   `EVENT_FLIP_SUMMON_SUCCESS`）。死亡骆驼、圣甲虫群、隐形鸟 -/
   | flipSummoned
@@ -1116,11 +1166,16 @@ inductive TrigWhen where
   （和 ygopro 的 `reason_card` 一样）。基本分真的减少了才诱发（栗子球让伤害变成 0 的话不诱发；`State.hurtBy`）。
   假面魔道士、天空骑士 珀耳修斯、电气眼镜王蛇（直接攻击） -/
   | battleDamage (direct : Bool)
+  /-- 这张卡和怪兽战斗给与对方战斗伤害时（直接攻击不诱发；ygopro 的 `Duel.GetAttackTarget()~=nil`）。吸血树熊 -/
+  | clashDamage
   /-- 这张卡特殊召唤成功时（`normal` 为真时：通常召唤成功时也诱发；`flip` 为真时：反转召唤成功时也诱发）。
   规则上的特殊召唤（同调、超量、连接、灵摆召唤，召唤规则的特殊召唤）召唤成功时、效果的特殊召唤
   （死者苏生、融合、仪式召唤，怪兽效果的特殊召唤）结算时诱发。圣鸟 仙鹤（特殊召唤）、绿色零件（通常召唤或特殊召唤）、
   守墓的咒术师（召唤：通常召唤、反转召唤、特殊召唤） -/
   | spSummoned (normal flip : Bool)
+  /-- 「这张卡融合（仪式、同调、超量、连接）召唤成功时」：只看召唤方法 `how`（`SpHow`；ygopro 的 `IsSummonType`）。
+  从墓地特殊召唤、不当作融合召唤的特殊召唤（电子革命）都不诱发。魔轰神 雷吉恩（同调召唤） -/
+  | summonedBy (how : SpHow)
   /-- 这张卡从手卡被丢弃去墓地时（`byEffect` 为真时：只有被效果丢弃的时候，作为代价丢弃不算；`byOpp` 为真时：
   只有被对方的效果丢弃的时候）。在墓地里发动，由持有者发动（`Card.discardFires`）。
   魔轰神兽 凯希（被丢弃）、暗黑界的刺客 卡其、暗黑界的策士 格林（被效果丢弃）、电蛇（被对方的效果丢弃） -/
@@ -1138,9 +1193,19 @@ inductive TrigEffect where
   | draw (n : Nat)
   | gainLP (n : Nat)
   | damage (toOpp toMe : Nat)
-  | destroyMonster (f : MonsterFilter)
+  /-- 以场上满足 `f` 的 1 只怪兽为对象，破坏（`banish` 为真时除外；`Effect.destroyMonster`）。东方龙（除外） -/
+  | destroyMonster (f : MonsterFilter) (banish : Bool := false)
   /-- 以场上 1 张魔法陷阱卡为对象，破坏 -/
   | destroySpellTrap
+  /-- 以场上最多 `fs.length` 张卡为对象，破坏（`up` 为假时正好这么多张；`Effect.destroyCards`）。
+  XX-剑士 迅雷（最多 3 张魔法·陷阱卡） -/
+  | destroyCards (fs : List FieldFilter) (up : Bool)
+  /-- 这张卡自己的攻击力变化（`Effect.grow`）。炎龙、废品战士、No.17 海恶龙 -/
+  | grow (g : Grow)
+  /-- 场上满足条件的怪兽全部攻击力变化（`Effect.raise`）。大薰风飞隼、深海大鳗、No.20 蚁岩土 辉蚁 -/
+  | raise (r : Raise)
+  /-- 以场上 1 只表侧表示怪兽为对象，攻击力变化（`Effect.pump`）。暗黑胶体人、天狼王 苍狼星、哈·迪斯的使魔 -/
+  | pump (p : Pump)
   | summonCard (src : SummonFrom) (f : CardFilter) (pos : Option Position)
   | search (f : CardFilter) (lock : Bool)
   /-- 以场上满足 `f` 的 1 张卡为对象，破坏（`banish` 为真时除外；`Effect.destroyCard`）。墓场蠕动者、魔装战士 水龟 -/
@@ -1166,6 +1231,8 @@ inductive TrigEffect where
   | tally (n : Nat) (t : Tally) (gain : Bool := false)
   /-- 自己抽 `mine` 张，对方抽 `opp` 张（`Effect.draws`）。恶魔烹调师（对方抽 2 张） -/
   | draws (mine opp : Nat)
+  /-- 自己抽卡直到手卡变成 `n` 张（`Effect.drawTo`）。八俣大蛇（5 张） -/
+  | drawTo (n : Nat) (need : Bool)
   /-- 以自己墓地 1 只满足 `f` 的怪兽为对象，加入手卡（`Effect.recover`，只能选怪兽卡）。极星灵 暗精灵 -/
   | recover (f : CardFilter)
   /-- 以自己墓地 1 只满足 `f` 的怪兽为对象，特殊召唤（`Effect.reborn`；`dfn` 为真时表侧守备表示，
@@ -1200,14 +1267,25 @@ inductive TrigEffect where
   /-- 这张卡这回合可以攻击 2 次（`Effect.twice`）：起动效果，发动它的怪兽记在这一环上（`IgnEffect.selfRef`）。
   灰翼龙（丢弃 1 张手卡） -/
   | twice
+  /-- 回复给与的战斗伤害的数值的基本分。只和「给与对方战斗伤害时」（`TrigWhen.battleDamage`）一起用：诱发时就按那次的
+  伤害算好，变成 `gainLP`（`Pend.withHurt`；ygopro 的 `ev`）。没有算好的（不会出现）什么也不做。
+  不死之炎鸟、吸血树熊 -/
+  | hurtGain
+  /-- 只影响之后的回合的效果（「跳过对方下次的抽卡阶段」）：照样诱发、发动，不过在模型算的这一个回合里什么也不改变。
+  八汰乌、伟大天狗、火之迦具土、磨破罗魏 -/
+  | later
   deriving Repr, DecidableEq
 
 def TrigEffect.toEffect : TrigEffect → Effect
   | .draw n => .draw n
   | .gainLP n => .gainLP n
   | .damage a b => .damage a b
-  | .destroyMonster f => .destroyMonster f
+  | .destroyMonster f b => .destroyMonster f b
   | .destroySpellTrap => .removeSpellTrap false
+  | .destroyCards fs up => .destroyCards fs up
+  | .grow g => .grow g
+  | .raise r => .raise r
+  | .pump p => .pump p
   | .summonCard d f p => .summonCard d f p
   | .search f l => .search f l false
   | .destroyCard f b => .destroyCard f b
@@ -1221,6 +1299,7 @@ def TrigEffect.toEffect : TrigEffect → Effect
   | .handReset n => .handReset n
   | .tally n t g => .tally n t g
   | .draws a b => .draws a b 0
+  | .drawTo n b => .drawTo n b
   | .recover f => .recover { f with sort := .monster }
   | .reborn f d n l => .reborn true f d n .grave l
   | .fromExtra f h l => .fromExtra f h l
@@ -1232,6 +1311,8 @@ def TrigEffect.toEffect : TrigEffect → Effect
   | .swarm w => .swarm w
   | .foe _ _ => .damage 0 0
   | .twice => .twice
+  | .hurtGain => .gainLP 0
+  | .later => .nothing
 
 /-- 结算时不会让局面「变大」的诱发效果（和 `Effect.safe` 一样）：除了可以从墓地特殊召唤的、以墓地的怪兽为对象
 加入手卡或者特殊召唤的以外都是。
@@ -1280,7 +1361,7 @@ structure TrigAbility where
 /-- 起动效果的代价 -/
 inductive IgnCost where
   | none
-  /-- 解放自己场上 `n` 只满足 `f` 的怪兽（可以是这张卡自己；`n` 最多是 2）。
+  /-- 解放自己场上 `n` 只满足 `f` 的怪兽（可以是这张卡自己，`MonsterFilter.others` 为真时不能；`n` 最多是 2）。
   加农炮兵（1 只）、亚马逊射手（2 只）、圣音女祭司（1 只表侧表示的暗属性怪兽） -/
   | tribute (n : Nat) (f : MonsterFilter)
   /-- 解放这张卡（或者把这张卡送去墓地）。流氓佣兵部队、正义的同伴 海马侠、黑龙之雏 -/
@@ -1316,7 +1397,8 @@ structure IgnAbility where
   /-- 「这个卡名的效果 1 回合只能使用 1 次」：发动过一次之后，这回合同名卡的这个效果都不能再发动了
   （同名的另一只怪兽、离场之后再回来的这只怪兽都不行；见 `State.used`）。光子蜥蜴 -/
   nameOnce : Bool := false
-  /-- 「发动的回合，这张卡不能宣言攻击」：这回合已经宣言过攻击的话不能发动，发动之后这回合不能攻击 -/
+  /-- 「发动的回合，这张卡不能宣言攻击」：这回合已经宣言过攻击的话不能发动，发动之后这回合不能攻击（`Monster.limit`；
+  可以改变表示形式）。钢铁指猴、超传导恐兽 -/
   noAttack : Bool := false
   /-- 「这个效果发动的回合，自己不能……」：和魔法陷阱卡的 `Card.oath` 一样，支付代价时记下来。
   幻奏的音姬 天才之莫扎特 -/
@@ -1562,6 +1644,15 @@ inductive DirectCond where
   | ownSet
   deriving Repr, DecidableEq
 
+/-- 「这张卡不能直接攻击」（`MonsterSpec.noDirect`，`Monster.directBarred`）。ygopro 的脚本都是这张卡自己的
+`EFFECT_CANNOT_DIRECT_ATTACK`：对方场上没有怪兽、写着可以直接攻击也不行 -/
+inductive NoDirect where
+  /-- 总是。暗黑英雄 尸魔侠 -/
+  | always
+  /-- 没有超量素材的时候（`e:GetHandler():GetOverlayCount()==0`）。No.17 海恶龙 -/
+  | bare
+  deriving Repr, DecidableEq
+
 /-- 「只在伤害步骤内」攻击力变化的场合（`BattleMod.when`，见 `State.battleMod`）。ygopro 的脚本都是这张卡自己的
 `EFFECT_UPDATE_ATTACK`，条件是 `ph==PHASE_DAMAGE or ph==PHASE_DAMAGE_CAL` 再加上下面的条件 -/
 inductive BattleWhen where
@@ -1706,6 +1797,8 @@ structure MonsterSpec where
   /-- 通常怪兽以外的没有效果的怪兽：没有效果的融合、仪式、同调怪兽（由导入器按卡上写的种类填；`SpecCond.plain`）。
   千年龙、黑魔导骑士 -/
   plain : Bool := false
+  /-- 灵魂怪兽（由导入器按卡上写的种类填；`SpecCond.spirit`）。「召唤·反转的回合的结束阶段回到手卡」在建模的回合之外 -/
+  spirit : Bool := false
   /-- 调整（同调召唤的素材里要有 1 只） -/
   tuner : Bool := false
   /-- 额外卡组的怪兽（融合、同调、超量、连接怪兽）和它的召唤条件；`none` 是主卡组的怪兽 -/
@@ -1773,6 +1866,15 @@ structure MonsterSpec where
   表侧表示的这个卡名的卡的话，这回合可以攻击 2 次（`State.maxAttacks`；ygopro 的 `Duel.IsEnvironment`）。
   人鱼骑士（「海」） -/
   twiceWith : Option String := none
+  /-- 「这张卡给与对方的战斗伤害变成一半」（`Monster.deals`；小数舍去）。雷帝神 -/
+  halfDeals : Bool := false
+  /-- 「这张卡进行的战斗中自己受到的战斗伤害变成一半」（`Monster.battleDamage`；小数舍去）。光子法阵师 -/
+  halfTakes : Bool := false
+  /-- 「这张卡不能选择怪兽作为攻击对象」：只能直接攻击（ygopro 的 `EFFECT_CANNOT_SELECT_BATTLE_TARGET`；
+  `State.attack`）。因幡之白兔（和 `directAttack` 一起） -/
+  onlyDirect : Bool := false
+  /-- 「这张卡不能直接攻击」（`NoDirect`、`Monster.directBarred`）。暗黑英雄 尸魔侠、No.17 海恶龙（没有素材的时候） -/
+  noDirect : Option NoDirect := none
   deriving Repr, DecidableEq
 
 /-- 场地魔法、永续魔法的「只在伤害计算时」的攻击力·守备力变化（`Aura.clash`，`State.clashMods`）：伤害步骤里
@@ -1940,6 +2042,14 @@ inductive Zone where
   | emz (right : Bool)
   deriving Repr, DecidableEq
 
+/-- 怪兽自己的效果给自己的攻击力·守备力变化（`Monster.own`、`Effect.grow`） -/
+structure OwnStat where
+  atkUp : Nat := 0
+  atkDown : Nat := 0
+  defUp : Nat := 0
+  defDown : Nat := 0
+  deriving Repr, DecidableEq
+
 /-- 场上的一只怪兽 -/
 structure Monster where
   /-- 编号：场上的每张卡有不同的编号，连锁上的卡用它记住对象（对象离场再回来就是另一张卡了） -/
@@ -1956,6 +2066,9 @@ structure Monster where
   /-- 直到回合结束的守备力上升、下降（盾矛） -/
   defBonus : Nat := 0
   defLoss : Nat := 0
+  /-- 上面四种变化里，这张卡自己的效果给的部分（`Effect.grow`）：这张卡的效果被无效时消失（`Monster.negate`；ygopro 的
+  `RESET_DISABLE`），别的卡给的变化还留着。炎龙、废品战士 -/
+  own : OwnStat := {}
   /-- 「每回合 n 次不会被战斗破坏」（`BattleProof.times`）这回合已经用了几次。变成里侧表示时归零
   （和 ygopro 一样：里侧表示时次数限制重新计算） -/
   proofUsed : Nat := 0
@@ -2002,7 +2115,7 @@ structure Monster where
   或者不会被无效：灰翼龙的是 `EFFECT_FLAG_CANNOT_DISABLE`） -/
   twice : Bool := false
   /-- 攻击限制（`AtkLimit`）：让它特殊召唤的效果写着「不能攻击」（`State.attackBlocked`）或者「不能直接攻击」
-  （`State.canDirect`）。离场、变成里侧表示时消失；效果被无效也不消失 -/
+  （`State.canDirect`），或者这回合发动过它自己的「发动的回合不能攻击」的效果（`IgnAbility.use`）。离场、变成里侧表示时消失；效果被无效也不消失 -/
   limit : AtkLimit := .free
   /-- 不是正规召唤的（限定解除特殊召唤的仪式怪兽、电子革命特殊召唤的融合怪兽；ygopro 的 `STATUS_PROC_COMPLETE`
   没有）：离场之后的卡不算正规召唤过（`Card.proper` 是假），不能从墓地特殊召唤 -/
@@ -2484,12 +2597,17 @@ def MonsterSpec.strip (m : MonsterSpec) : MonsterSpec :=
            boosts := [], battleProof := none, shields := [], noBattleDamage := false, doubleTribute := none,
            inBattle := [], noTraps := false, foeNoTrapsInBattle := false, spLock := none, spLockFoe := false,
            sumNoTraps := false, defAfterAttack := false, defAtBattleEnd := false, screen := none,
-           directIf := none, noSTOnAttack := false, lateAttack := false, lockAttack := none, twiceWith := none }
+           directIf := none, noSTOnAttack := false, lateAttack := false, lockAttack := none, twiceWith := none,
+           halfDeals := false, halfTakes := false, onlyDirect := false, noDirect := none }
 
 /-- 这只怪兽的效果无效（禁忌的圣杯、废品同调士）：去掉持续效果（`MonsterSpec.strip`），记下原本的样子（`Monster.base`），
+它自己的效果给自己的攻击力·守备力变化也消失（`Monster.own`），
 发动的效果结算时不处理（`State.monNegated`）。
 直到它离场；变成里侧表示也不恢复（见 `Basic.lean` 开头的「简化」） -/
-def Monster.negate (m : Monster) : Monster := { m with spec := m.spec.strip, base := some m.orig }
+def Monster.negate (m : Monster) : Monster :=
+  { m with spec := m.spec.strip, base := some m.orig, own := {},
+           atkBonus := m.atkBonus - m.own.atkUp, atkLoss := m.atkLoss - m.own.atkDown,
+           defBonus := m.defBonus - m.own.defUp, defLoss := m.defLoss - m.own.defDown }
 
 /-- `b` 为真时效果无效 -/
 def Monster.negateIf (b : Bool) (m : Monster) : Monster := if b then m.negate else m
@@ -2686,13 +2804,17 @@ def MonsterSpec.madeBy (m : MonsterSpec) : Option SpHow :=
   | some k => some k.spHow
   | none => if m.ritual then some .ritual else none
 
-/-- 这种怪兽吗（`MonsterFilter.type`）：融合、超量怪兽看额外卡组的种类，仪式怪兽看 `MonsterSpec.ritual` -/
+/-- 这种怪兽吗（`MonsterFilter.type`）：融合、同调、超量怪兽看额外卡组的种类，仪式怪兽看 `MonsterSpec.ritual` -/
 def MonsterSpec.isType (m : MonsterSpec) : MonType → Bool
   | .fusion =>
     match m.extra with
     | some (.fusion _) => true
     | _ => false
   | .ritual => m.ritual
+  | .synchro =>
+    match m.extra with
+    | some (.synchro ..) => true
+    | _ => false
   | .xyz =>
     match m.extra with
     | some (.xyz ..) => true

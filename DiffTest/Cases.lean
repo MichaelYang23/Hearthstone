@@ -6,6 +6,7 @@ import YuGiOh.Puzzles
 
 `Puzzles.lean`、`PuzzlesHeavy.lean` 的定理（命名空间 `YuGiOh.Puzzles`）里出现的每一个 `State.run s as`、
 `State.isLethal s as`（`s` 和 `as` 都是不含变量的项），以及 `State.Wins s`、`State.hasWin s`，都收集成一个测试用例：初始局面 `s` 和打法 `as`（只有局面的话打法是空的）。
+陈述里用 `let` 起了名字的局面（`let s := State.setup …; (s.run …)`）把名字换成它的值再收集，编号排在同一条定理别的用例后面。
 收集是在编译这个文件的时候由元程序完成的，所以新加的残局不用另外登记。
 -/
 
@@ -23,8 +24,8 @@ structure Case where
 /-- 不含变量的项 -/
 private def closedTerm (e : Expr) : Bool := !e.hasLooseBVars && !e.hasFVar && !e.hasMVar
 
-/-- 收集 `e` 里出现的局面和打法 -/
-private partial def collect (e : Expr) (acc : Array (Expr × Option Expr)) : Array (Expr × Option Expr) :=
+/-- 收集 `e` 里出现的局面和打法。`lets` 为真时把 `let` 的名字换成它的值（`d 1` 这样的函数也算出来） -/
+private partial def collect (lets : Bool) (e : Expr) (acc : Array (Expr × Option Expr)) : Array (Expr × Option Expr) :=
   let fn := e.getAppFn
   let args := e.getAppArgs
   let acc :=
@@ -35,11 +36,11 @@ private partial def collect (e : Expr) (acc : Array (Expr × Option Expr)) : Arr
       acc.push (args[0]!, none)
     else acc
   match e with
-  | .app f a => collect a (collect f acc)
-  | .lam _ t b _ | .forallE _ t b _ => collect b (collect t acc)
-  | .letE _ t v b _ => collect b (collect v (collect t acc))
-  | .mdata _ b => collect b acc
-  | .proj _ _ b => collect b acc
+  | .app f a => collect lets a (collect lets f acc)
+  | .lam _ t b _ | .forallE _ t b _ => collect lets b (collect lets t acc)
+  | .letE _ t v b _ => collect lets (if lets then b.instantiate1 v else b) (collect lets v (collect lets t acc))
+  | .mdata _ b => collect lets b acc
+  | .proj _ _ b => collect lets b acc
   | _ => acc
 
 /-- 名字的最后一段（`YuGiOh.Puzzles.puzzle12_line` 是 `puzzle12_line`） -/
@@ -66,7 +67,7 @@ elab "#difftest_collect_cases" : command => do
   let mut items : Array Expr := #[]
   for n in thms do
     let some ci := env.find? n | continue
-    let found := collect ci.type #[]
+    let found := collect false ci.type #[] ++ collect true ci.type #[]
     let mut k := 0
     for (st, line) in found do
       if seen.contains (st, line) then continue
@@ -101,7 +102,7 @@ def realCardList : List Card :=
 ygopro 里放真卡比较 -/
 def standIns : List Card :=
   [Puzzles.kochiTheDaybreak, Puzzles.ariaTheMelodiousDiva, Puzzles.gagagaGardna, Puzzles.sForceEdgeRazor,
-   Puzzles.lavalMagmaCannoneer, Puzzles.lavalForestSprite]
+   Puzzles.lavalMagmaCannoneer]
 
 /-- 局面里不是真卡的卡的名字：残局里假想的卡（比如去掉了「1 回合 1 次」的游击风筝），ygopro 里没有它们。
 「正规召唤过」（`Card.proper`）不算：比较程序把它放到 ygopro 里。场上的衍生物（`Monster.token`）也不算：

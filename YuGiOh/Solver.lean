@@ -73,8 +73,8 @@ def IgnCost.choices (c : IgnCost) (i n nm nh : Nat) : List (List Nat) :=
 
 /-- 取对象的效果 -/
 def TrigEffect.targeted : TrigEffect → Bool
-  | .destroyMonster _ | .destroySpellTrap | .destroyCard _ _ | .banishGrave _ | .banishGraves .. | .control _
-  | .repos .. | .recover _ | .reborn .. => true
+  | .destroyMonster .. | .destroySpellTrap | .destroyCards .. | .pump _ | .destroyCard _ _ | .banishGrave _
+  | .banishGraves .. | .control _ | .repos .. | .recover _ | .reborn .. => true
   | _ => false
 
 def IgnEffect.targeted : IgnEffect → Bool
@@ -82,7 +82,7 @@ def IgnEffect.targeted : IgnEffect → Bool
   | .halfTributeAtk => false
 
 def Effect.targeted : Effect → Bool
-  | .pump _ | .toFaceDown | .toAttack | .reborn .. | .removeSpellTrap _ | .attach _ | .destroyMonster _
+  | .pump _ | .toFaceDown | .toAttack | .reborn .. | .removeSpellTrap _ | .attach _ | .destroyMonster ..
   | .destroyCard .. | .destroyCards .. | .recover .. | .banishGrave _ | .banishGraves .. | .bounce _ | .control _ _
   | .repos .. => true
   | _ => false
@@ -1155,7 +1155,7 @@ theorem State.mem_ignChoices {s : State} {i : Nat} {c : IgnCost} {ts : List Nat}
   | tribute k f =>
     simp only [State.ignTributesOk, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at h
     simp only [IgnCost.choices, List.mem_filter, beq_iff_eq]
-    exact ⟨mem_tributeChoices h.1.1.1.1 h.1.1.1.2 (by omega), h.1.1.2⟩
+    exact ⟨mem_tributeChoices h.1.1.1.1.1 h.1.1.1.1.2 (by omega), h.1.1.1.2⟩
   | detach k =>
     simp only [State.ignTributesOk, hm] at h
     exact Monster.mem_detachChoices h

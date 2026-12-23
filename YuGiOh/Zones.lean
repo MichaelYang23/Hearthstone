@@ -413,8 +413,8 @@ theorem State.ZonesOk.hurt {s : State} {side : Side} {b : Attack} {n : Nat} (h :
   · exact h
   · exact State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h
 
-theorem State.ZonesOk.dealing {s : State} {side : Side} {id : Nat} {d : Bool} (h : s.ZonesOk) :
-    (s.dealing side id d).ZonesOk := by
+theorem State.ZonesOk.dealing {s : State} {side : Side} {id : Nat} {d : Bool} {n : Nat} (h : s.ZonesOk) :
+    (s.dealing side id d n).ZonesOk := by
   unfold State.dealing
   split
   · dsimp only
@@ -683,6 +683,24 @@ theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option 
   | destroySpellTraps a b =>
     cases a <;> cases b <;> simp only [State.resolve, ↓reduceIte, Bool.false_eq_true] <;> zones_tac
   | sweep w => simp only [State.resolve]; split <;> zones_tac
+  | grow g =>
+    rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve]
+    case some.monster =>
+      have hf : ∀ m : Monster, (if m.faceUp then m.grown g (s.growBy who g) else m).id = m.id := fun m => by
+        split
+        · unfold Monster.grown; dsimp only; split <;> rfl
+        · rfl
+      exact State.ZonesOk.updateMonster hf (State.ZonesOk.updateMonster hf h)
+    all_goals zones_tac
+  | raise q =>
+    have hf : ∀ (k : Nat) (m : Monster), (Monster.raised q k m).id = m.id := fun k m => by
+      unfold Monster.raised; dsimp only; split <;> rfl
+    simp only [State.resolve]
+    split <;> split
+    · exact State.ZonesOk.updateMonsters (hf _) (State.ZonesOk.updateMonsters (hf _) h)
+    · exact State.ZonesOk.updateMonsters (hf _) h
+    · exact State.ZonesOk.updateMonsters (hf _) h
+    · exact h
   | bounceSets a b =>
     cases a <;> cases b <;> simp only [State.resolve, ↓reduceIte, Bool.false_eq_true]
     · exact h

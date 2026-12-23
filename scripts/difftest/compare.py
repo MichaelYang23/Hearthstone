@@ -399,6 +399,7 @@ class Run:
         self.partial_target = False  # check_illegal answered a target question with only some of the targets
         self.chain_targets: dict[int, str] = {}   # Spell/Trap Cards the links on the Lean chain target (id -> name)
         self.on_chain: str | None = None      # one of them that was then activated on the chain itself
+        self.activated: set[str] = set()      # Spell/Trap Cards activated on the current chain
         self.picking = False                  # in the middle of an iterated selection
         self.chose_at = -1                    # the step in which a card the Lean side chose was selected in ygopro
         self.taken_mark = 0                   # ygopro's log up to here holds no link it resolved by itself
@@ -1375,6 +1376,13 @@ class Run:
                     self.note("on the chain", f"{self.on_chain} is targeted and then activated on the chain, "
                               f"which the model takes off the field: {side} {key}: Lean {a}, ygopro {b}")
                     raise Desync(f"the field differs ({side} {key}): the target was activated on the chain")
+                elif key == "grave" and Counter(b) - Counter(a) and set(Counter(b) - Counter(a)) <= self.activated:
+                    # a later link destroys a Spell/Trap Card that stays on the field while it is being activated
+                    # (Malice Dispersion chained to Gravity Bind): the same simplification, with no target
+                    gone = "、".join(sorted((Counter(b) - Counter(a)).elements()))
+                    self.note("on the chain", f"{gone} is activated on the chain and destroyed by a later link, "
+                              f"which the model takes off the field: {side} {key}: Lean {a}, ygopro {b}")
+                    raise Desync(f"the field differs ({side} {key}): a card activated on the chain was destroyed")
                 else:
                     self.note("field", f"{side} {key}: Lean {a}, ygopro {b}")
                     raise Desync(f"the field differs ({side} {key})")
@@ -1431,9 +1439,10 @@ class Run:
         self.skip_unmodeled()
         self.compare_options()
         if not self.s["chain"]:
-            self.chain_targets, self.on_chain = {}, None
+            self.chain_targets, self.on_chain, self.activated = {}, None, set()
         if a["kind"] == "activateSet":
             c = self.s[self.s["actor"]]["spellTraps"][a["idx"]]
+            self.activated.add(c["name"])
             if c["id"] in self.chain_targets:
                 self.on_chain = c["name"]
         if after["chain"] and not self.s["chain"]:
@@ -1544,6 +1553,12 @@ class Run:
             # the model names the target in the activation (`Action.trigger i (some t)`); ygopro activates first
             # and asks for the target after it (Panzer Dragon): an activation with no target has no counterpart
             return "illegal on both sides (the effect takes a target: ygopro asks for it after activating)"
+        if a["kind"] == "attack" and a["target"] is not None:
+            # a monster that can only attack directly (Inaba White Rabbit, EFFECT_CANNOT_SELECT_BATTLE_TARGET on every
+            # monster): ygopro takes the attack and never asks for a target; MSG_ATTACK names no target
+            hits = [m for m in self.duel.log[start:] if m["name"] == "ATTACK"]
+            if hits and not any(hits[0]["raw"][4:]):
+                return "illegal on both sides (ygopro attacks directly without asking for a target)"
         self.note("lean-only rule", f"Lean forbids {a['repr']}; ygopro allows it")
         return "illegal in Lean only"
 
@@ -1555,7 +1570,9 @@ class Run:
         ...`) can stop before the attack's damage, which ygopro deals by itself when nobody has a choice: the Lean
         side then goes on passing (on its own copy) and has to win that way."""
         if self.s["lost"]:
-            if self.q is not None or self.winner() != 1:
+            # both players at 0 life points at once (Tremendous Fire): a draw, winner 2; `State.wins` is false too
+            want = 2 if self.s["opp"]["lp"] == 0 else 1
+            if self.q is not None or self.winner() != want:
                 self.note("result", "Lean: the turn player has lost; ygopro: " +
                           (f"goes on: {describe(self.ctx, self.q)}" if self.q else f"the winner is {self.winner()}"))
             return
@@ -1705,13 +1722,14 @@ def main() -> None:
     args = ap.parse_args()
 
     ctx = Context()
-    rng = random.Random(args.seed)
     cases = ctx.lean.cases()
     all_findings: list[Finding] = []
     statuses = Counter()
     for i, c in enumerate(cases):
         if args.case and not any(c["name"].startswith(x) for x in args.case):
             continue
+        # every case has its own random numbers: adding cases does not change the playouts of the others
+        rng = random.Random(f"{args.seed} {c['name']}")
         runs = []
         if args.play:
             runs.append(("play", lambda: run_actions(ctx, i, c["name"], args.play, args.verbose)))
