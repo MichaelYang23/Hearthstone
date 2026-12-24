@@ -1020,6 +1020,13 @@ class Run:
             return [("code", self.ctx.code(after[i]), p, HAND) for i in t["hand"]], "discard"
         raise Desync(f"unknown target {t}")
 
+    @staticmethod
+    def detach(mon: dict, idxs: list[int], side: str, grave_after: dict[str, list[str]]) -> None:
+        """The materials number `idxs` of `mon` go to their owners' GYs, where the effect can target them (No. 55)."""
+        for i in idxs:
+            to = side if not mon["matsForeign"][i] else "opp" if side == "mine" else "mine"
+            grave_after[to].append(mon["mats"][i])
+
     def make_plan(self, a: dict, s: dict) -> None:
         side = s["actor"]
         p = SIDE[side]
@@ -1108,6 +1115,7 @@ class Run:
             if mon["mats"]:      # the cost is detaching materials
                 self.plan.append({"what": "detach cost", "refs": [("code", self.ctx.code(mon["mats"][i]), p, OVERLAY)
                                                                   for i in a["tributes"]]})
+                self.detach(mon, a["tributes"], side, grave_after)
             else:
                 self.plan.append({"what": "tribute cost", "refs": [self.monster_ref(side, i, s)
                                                                    for i in a["tributes"]]})
@@ -1118,6 +1126,7 @@ class Run:
             mon = me["monsters"][a["idx"]]
             self.plan.append({"what": "detach cost", "refs": [("code", self.ctx.code(mon["mats"][i]), p, OVERLAY)
                                                               for i in a["mats"]]})
+            self.detach(mon, a["mats"], side, grave_after)
         t = a.get("target")
         if isinstance(t, dict):
             refs, what = self.target_refs(t, s, side, hand_after, grave_after, removed)
@@ -1596,9 +1605,10 @@ class Run:
             # `Cost.sendST` with no card (Emergency Provisions): ygopro asks for the cards and wants at least one
             return f"illegal on both sides (ygopro wants at least {self.q['min']} cards, the Lean action names none)"
         t = a.get("target")
-        if isinstance(t, dict) and t.get("kind") == "graves" and not (t["mine"] or t["opp"]) and self.q and \
+        if isinstance(t, dict) and (t.get("kind") == "graves" and not (t["mine"] or t["opp"]) or
+                                    t.get("kind") == "cards" and not t["spots"]) and self.q and \
                 self.q["name"] == "SELECT_CARD" and self.q.get("player") == p and self.q["min"] > 0:
-            # `Target.graves` with no card: ygopro asks for the targets and wants at least one
+            # `Target.graves`, `Target.cards` with no card: ygopro asks for the targets and wants at least one
             return f"illegal on both sides (ygopro wants at least {self.q['min']} targets, the Lean action names none)"
         if isinstance(t, dict) and t.get("kind") == "many" and not self.position_asked:
             # copies summoned in a fixed position (Giant Germ in Attack Position, Nimble Momonga face-down): ygopro

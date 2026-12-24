@@ -82,7 +82,8 @@ def IgnCost.choices (c : IgnCost) (i n nm nh : Nat) : List (List Nat) :=
 /-- 取对象的效果 -/
 def TrigEffect.targeted : TrigEffect → Bool
   | .destroyMonster .. | .destroySpellTrap | .destroyCards .. | .pump _ | .destroyCard .. | .banishGrave _
-  | .banishGraves .. | .control .. | .repos .. | .recover _ | .reborn .. | .swap .. | .swapSelf
+  | .banishGraves .. | .control .. | .repos .. | .recover .. | .reborn .. | .swap .. | .swapSelf
+  | .bounce _ | .bounceCards .. | .toFaceDown
   | .sendMonster _ | .jam .. => true
   | .setStat z => z.targeted
   | _ => false
@@ -94,7 +95,8 @@ def IgnEffect.targeted : IgnEffect → Bool
 
 def Effect.targeted : Effect → Bool
   | .pump _ | .toFaceDown | .toAttack | .reborn .. | .removeSpellTrap _ | .attach .. | .destroyMonster ..
-  | .destroyCard .. | .destroyCards .. | .recover .. | .banishGrave _ | .banishGraves .. | .bounce _ | .control _ _
+  | .destroyCard .. | .destroyCards .. | .recover .. | .banishGrave _ | .banishGraves .. | .bounce _ | .bounceCards ..
+  | .control _ _
   | .repos .. | .ward (.one ..) _ | .swap .. | .swapSelf | .sendMonster _ | .jam .. | .halfHurt _ => true
   | .setStat z => z.targeted
   | _ => false
@@ -955,6 +957,21 @@ theorem State.refFor_cards_mem {s : State} {who : Side} {e : Effect} {xs : List 
     (h : s.refFor who e (some (.cards xs)) = some r) : some (Target.cards xs) ∈ s.multiChoices e := by
   cases e <;> simp only [State.refFor, reduceCtorEq] at h
   case destroyCards fs up =>
+    split at h
+    · rename_i ids hids
+      obtain ⟨hlen, -, hmem⟩ := State.spotIds_spec hids
+      split at h
+      · rename_i hc
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
+        simp only [State.multiChoices, List.mem_flatMap, List.mem_range, List.mem_map, Option.some.injEq,
+          Target.cards.injEq]
+        refine ⟨xs.length - 1, by omega, xs, ?_, rfl⟩
+        have : xs.length - 1 + 1 = xs.length := by omega
+        rw [this]
+        exact mem_seqs_of hmem
+      · contradiction
+    · contradiction
+  case bounceCards fs up =>
     split at h
     · rename_i ids hids
       obtain ⟨hlen, -, hmem⟩ := State.spotIds_spec hids

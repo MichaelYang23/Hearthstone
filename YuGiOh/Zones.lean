@@ -528,6 +528,35 @@ theorem State.ZonesOk.bounceSpellTrap {s : State} {side : Side} {c : SetCard} (h
 theorem State.ZonesOk.bounceSets {s : State} {side : Side} (h : s.ZonesOk) : (s.bounceSets side).ZonesOk :=
   State.ZonesOk.modifyPlayer' (fun _ => rfl) (fun _ => List.filter_sublist) h
 
+/-- 复数的卡一起回到手卡（`State.bounceAll`） -/
+theorem State.ZonesOk.bounceAll {s : State} {src : Option Source} {xs : List (FieldFilter × Nat)} (h : s.ZonesOk) :
+    (s.bounceAll src xs).ZonesOk := by
+  have h1 : ∀ (cs : List (Side × SetCard)) (u : State), u.ZonesOk →
+      (cs.foldl (fun t (y : Side × SetCard) =>
+        t.modifyPlayer y.1 fun p =>
+          { p with spellTraps := p.spellTraps.erase y.2 }.takeBack [y.2.card]) u).ZonesOk := by
+    intro cs
+    induction cs with
+    | nil => intro u hu; exact hu
+    | cons y cs ih =>
+      intro u hu
+      exact ih _ (State.ZonesOk.modifyPlayer' (fun _ => rfl) (fun _ => List.erase_sublist) hu)
+  have h2 : ∀ (ys : List (FieldFilter × Nat)) (u : State), u.ZonesOk →
+      (ys.foldl (fun u x => s.bounceOf src u x) u).ZonesOk := by
+    intro ys
+    induction ys with
+    | nil => intro u hu; exact hu
+    | cons y ys ih =>
+      intro u hu
+      refine ih _ ?_
+      unfold State.bounceOf
+      dsimp only
+      split
+      · exact State.ZonesOk.bounceMonster hu
+      · exact State.ZonesOk.bounceMonster hu
+      · exact hu
+  exact State.ZonesOk.dropBound (h2 _ _ (h1 _ _ h))
+
 theorem State.ZonesOk.removeSpellTraps {s : State} {side : Side} {pred : SetCard → Bool} {b g : Bool}
     (h : s.ZonesOk) : (s.removeSpellTraps side pred b g).ZonesOk := by
   unfold State.removeSpellTraps
@@ -1168,6 +1197,9 @@ theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option 
       | with_reducible exact State.ZonesOk.bounceMonster h
       | with_reducible exact State.ZonesOk.bounceSpellTrap h
       | with_reducible exact h
+  | bounceCards fs u =>
+    rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
+      first | exact h | exact State.ZonesOk.bounceAll h
   | tokens t n opp =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       split <;> first | exact h.addTokens | exact h
@@ -1783,11 +1815,16 @@ theorem State.ZonesOk.detachMats {s : State} {who : Side} {i : Nat} {ds : List N
   · exact h1.same fun side => by cases who <;> cases side <;> exact ⟨rfl, rfl⟩
   · exact h
 
+/-- 用掉「会让局面变大的效果」的次数，场上的卡不变 -/
+theorem State.ZonesOk.spend {s : State} {side : Side} {n : Nat} (h : s.ZonesOk) :
+    (s.modifyPlayer side (·.spend n)).ZonesOk :=
+  State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h
+
 theorem State.ZonesOk.payIgn {s : State} {i : Nat} {g : IgnAbility} {ts : List Nat} (h : s.ZonesOk) :
     (s.payIgn i g ts).ZonesOk :=
   State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) (State.ZonesOk.payCost (fun _ => rfl)
     (State.ZonesOk.modifyPlayer (Cost.pay_monsters g.cost.handCost ts) (Cost.pay_spellTraps g.cost.handCost ts)
-      h).detachMats)
+      h.spend).detachMats)
 
 /-- 发动诱发即时效果：支付代价，加入连锁 -/
 theorem State.ZonesOk.quickEffect {s x : State} {i : Nat} {t : Option Target} {ds : List Nat} (h : s.ZonesOk)
@@ -1806,7 +1843,7 @@ theorem State.ZonesOk.quickEffect {s x : State} {i : Nat} {t : Option Target} {d
       simp only at hx
       have h3 : (s.payQuick s.priority i q ds).ZonesOk :=
         State.ZonesOk.payCost (who := s.priority) (i := i) (use := q.use) (ts := q.tributes i) (fun _ => rfl)
-          h.detachMats
+          h.spend.detachMats
       split at hx
       · split at hx
         · split at hx
@@ -1973,9 +2010,11 @@ theorem State.ZonesOk.turnAction {s x : State} {a : Action} (h : s.ZonesOk) (hx 
       · contradiction
     · contradiction
 
-/-- 处理诱发的效果只改变连锁和待处理的队列 -/
-theorem State.pendStep_players {s x : State} {p : Pend} {ps : List Pend} {a : Action}
-    (h : s.pendStep p ps a = some x) : x.me = s.me ∧ x.opp = s.opp := by
+/-- 处理诱发的效果不改变场上的卡：只改变连锁、待处理的队列和还能发动「会让局面变大的效果」的次数 -/
+theorem State.ZonesOk.pendStep {s x : State} {p : Pend} {ps : List Pend} {a : Action} (hz : s.ZonesOk)
+    (h : s.pendStep p ps a = some x) : x.ZonesOk := by
+  have ha : ∀ u : State, u.ZonesOk → u.afterPend.ZonesOk := fun u hu =>
+    State.ZonesOk.players hu (by unfold State.afterPend; split <;> rfl) (by unfold State.afterPend; split <;> rfl)
   cases a with
   | trigger k t =>
     simp only [State.pendStep] at h
@@ -1984,8 +2023,7 @@ theorem State.pendStep_players {s x : State} {p : Pend} {ps : List Pend} {a : Ac
       · split at h
         · simp only [Option.some.injEq] at h
           subst h
-          unfold State.afterPend
-          split <;> exact ⟨rfl, rfl⟩
+          exact ha _ (State.ZonesOk.players (State.ZonesOk.spend hz) rfl rfl)
         · contradiction
       · contradiction
     · contradiction
@@ -1994,8 +2032,7 @@ theorem State.pendStep_players {s x : State} {p : Pend} {ps : List Pend} {a : Ac
     split at h
     · simp only [Option.some.injEq] at h
       subst h
-      unfold State.afterPend
-      split <;> exact ⟨rfl, rfl⟩
+      exact ha _ (State.ZonesOk.players hz rfl rfl)
     · contradiction
   | _ => simp [State.pendStep] at h
 
@@ -2022,8 +2059,7 @@ theorem State.ZonesOk.step {s s' : State} {a : Action} (h : s.ZonesOk) (hs : s.s
   cases hp : s.pending with
   | cons p ps =>
     rw [State.stepCore_cons hr hp] at hc
-    have := State.pendStep_players hc
-    exact State.ZonesOk.players h this.1 this.2
+    exact State.ZonesOk.pendStep h hc
   | nil =>
     replace hc := State.stepCore_main hr hp hc
     cases a with

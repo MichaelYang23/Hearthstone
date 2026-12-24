@@ -265,7 +265,8 @@ def Monster.toJson (s : State) (side : Side) (m : Monster) : Json :=
     ("foreign", js m.foreign), ("summoned", js m.summoned), ("posChanged", js m.posChanged),
     ("onceUsed", js m.onceUsed), ("atkBonus", js m.atkBonus), ("atkLoss", js m.atkLoss),
     ("defBonus", js m.defBonus), ("defLoss", js m.defLoss), ("proofUsed", js m.proofUsed), ("token", js m.token),
-    ("mats", Json.arr (m.xyzMats.map (fun (c, _) => js c.name)).toArray)]
+    ("mats", Json.arr (m.xyzMats.map (fun (c, _) => js c.name)).toArray),
+    ("matsForeign", Json.arr (m.xyzMats.map (fun (_, f) => js f)).toArray)]
 
 def SetCard.toJson (c : SetCard) : Json :=
   Json.mkObj [("id", js c.id), ("name", js c.card.name), ("faceUp", js c.faceUp),

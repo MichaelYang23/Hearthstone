@@ -132,10 +132,11 @@
   （有可以选的卡就必须选；「从手卡或卡组」特殊召唤的效果（`SummonFrom.handOrDeck`，网络小龙、紧急瞬间移动）
   手卡、卡组的都可以选；「从卡组或墓地」（`SummonFrom.deckOrGrave`，迅捷河狸）、「从手卡或墓地」
   （`SummonFrom.handOrGrave`，黑魔术的帷幕、加把劲枪兵）还可以选自己墓地的怪兽（连接怪兽要选格子，这里不能选）；
-  「从卡组或墓地」检索的效果（龙破坏之证）还可以把自己墓地的怪兽卡加入手卡（墓地的魔法陷阱卡不能选）。
+  「从卡组或墓地」检索的效果（龙破坏之证、占术姬 弓箭风精）还可以把自己墓地的卡加入手卡。
   所以同一个连锁上先结算的效果拿走的卡、魔宫的贿赂让自己抽到的卡都不能再选，先结算的效果送去墓地的怪兽可以选。
-  从墓地特殊召唤、以自己墓地的怪兽为对象加入手卡或者特殊召唤（`TrigEffect.recover`、`TrigEffect.reborn`：极星灵 暗精灵、
-  遗式兽）的诱发效果只在通常召唤成功时诱发（`TrigAbility.ok`，见 `TurnBound.lean`）；
+  结算时会让局面「变大」的怪兽效果（从墓地特殊召唤、加入手卡，让场上的卡回到手卡，特殊召唤衍生物，变成里侧守备表示：
+  `TrigEffect.safe` 不成立），和只支付基本分、次数没有限制的起动效果，发动时要用掉 `Player.effectsLeft`
+  （`Effect.units`、`IgnAbility.units`）：这个次数按双方的卡给，真的对局里用不完，只是让一回合内的动作数有上界（`TurnBound.lean`）；
   手坑的效果只能是不会让局面「变大」的效果（`CardKind.effect?`，见 `TurnBound.lean`）。
   选的卡要满足效果写的条件（`CardFilter`）：种族、属性、等级、攻击力、守备力、卡名、「通常怪兽」（古之规则、
   召唤师的技艺）、系列（E-紧急呼唤：「元素英雄」怪兽；卡通目录：「卡通」卡，包括魔法陷阱卡；
@@ -579,8 +580,10 @@ inductive SpecCond where
   | lists (name series : String)
   /-- 灵魂怪兽（`MonsterSpec.spirit`）。荒魂（检索）、大和神（除外） -/
   | spirit
-  /-- 调整（`MonsterSpec.tuner`）。强化调整龙（场上的表侧表示的调整） -/
+  /-- 调整（`MonsterSpec.tuner`）。强化调整龙（场上的表侧表示的调整）、打捞战士（手卡、墓地的调整） -/
   | tuner
+  /-- 仪式怪兽（`MonsterSpec.ritual`）。占术姬 水晶球水精（从卡组、墓地加入手卡） -/
+  | ritual
   deriving Repr, DecidableEq
 
 /-- 手卡、卡组里的卡要满足的条件：卡的种类（`sort`，默认是怪兽卡），怪兽卡的条件（「攻击力 1500 以下的地属性怪兽」
@@ -1351,7 +1354,7 @@ inductive Effect where
   | summonCard (src : SummonFrom) (f : CardFilter) (pos : Option Position)
   /-- 从自己卡组（`fromGrave` 为真时：卡组或墓地）把 1 张满足 `f` 的卡加入手卡；`lock` 为真时，
   这回合自己不能发动这个卡名的卡和效果。三眼怪、增援、召唤师的技艺、星球改造、龙破坏之证（卡组或墓地）。
-  从墓地只能选怪兽卡（见 `TurnBound.lean`；导入的这种卡的条件都是怪兽） -/
+  能从墓地选魔法陷阱卡的（占术姬 弓箭风精、火山火箭弹）只有怪兽的效果有（`Effect.growth` 是 86） -/
   | search (f : CardFilter) (lock : Bool) (fromGrave : Bool)
   /-- 以自己墓地 1 张满足 `f` 的卡为对象，加入手卡。魔法石采掘、魔法再生（魔法卡），死者转生（怪兽）。
   先支付代价、再选对象（「丢弃 2 张手卡，然后以……为对象」：可以选作为代价送去墓地的卡，见 `State.activateCard`）。
@@ -1392,6 +1395,11 @@ inductive Effect where
   「送去墓地时」的效果不诱发。会让局面「变大」（`Effect.safe`、`Effect.growth`）：只能选盖放的魔法陷阱卡时安全，
   能选表侧表示的魔法陷阱卡时要有丢弃手卡的代价（`CardKind.effect?`） -/
   | bounce (f : FieldFilter)
+  /-- 以场上的复数的卡为对象，一起回到持有者的手卡（`Target.cards`，和 `destroyCards` 一样：第 `k` 张对象满足 `fs` 的
+  第 `k` 个条件，`upTo` 为真时是「最多 `fs.length` 张」）。结算时还在场上、还是对象的条件里的表示形式的回到手卡，不在了的
+  对象不管（`State.bounceAll`）。每张最多让预算增加 86（`Effect.growth`），所以只有怪兽的效果能用（用掉
+  `Player.effectsLeft`）。企鹅士兵（场上最多 2 只怪兽）、XX-剑士 雷吉格拉（对方场上最多 2 张魔法·陷阱卡） -/
+  | bounceCards (fs : List FieldFilter) (upTo : Bool := false)
   /-- 以对方场上 1 只满足 `f`、`h.only` 的怪兽为对象（`Take`；`h.how` 是 `give` 的话以自己场上的怪兽为对象，交给对方），
   得到它的控制权，放在自己的 `zone`（发动时和对象一起选，`Target.take`；连接怪兽选主要怪兽区的一格，其他怪兽是
   `.main`）。「控制权不能变更」的怪兽（`MonsterSpec.steady`）不能选。
@@ -1549,7 +1557,8 @@ def Effect.aimsEvent : Effect → Bool
 def Effect.aims : Effect → Bool
   | .setStat z => z.targeted
   | .pump _ | .toFaceDown | .toAttack | .repos .. | .reborn .. | .removeSpellTrap _ | .attach .. | .destroyMonster ..
-  | .destroyCard .. | .destroyCards .. | .bounce _ | .recover .. | .banishGrave _ | .banishGraves .. | .control ..
+  | .destroyCard .. | .destroyCards .. | .bounce _ | .bounceCards .. | .recover .. | .banishGrave _
+  | .banishGraves .. | .control ..
   | .swap .. | .swapSelf | .sendMonster _ | .jam .. | .halfHurt _ => true
   | .ward (.one ..) _ => true
   | e => e.aimsEvent
@@ -1560,23 +1569,28 @@ def Effect.aims : Effect → Bool
 和让怪兽或表侧表示的卡回到手卡（`bounce`：盖放的魔法陷阱卡回到手卡不变大；`negateSummon _ .hand`：召唤被无效的怪兽回到手卡）
 以外都是。双方各选 1 只怪兽交换（`trade`）、双方各自从手卡选卡（`deal`）也不算：它们不让局面变大，但是要选两次，
 第一次选完换成「安全」的 `cede`、`dealt`，这样每次选预算都减少。
-怪兽的诱发即时效果、起动效果只能是这样的效果 -/
+怪兽的效果不是这样的话，发动时要用掉「会让局面变大的效果」的次数（`Player.effectsLeft`、`Effect.units`） -/
 def Effect.safe : Effect → Bool
   | .toFaceDown | .reborn .. | .recover .. | .negateSummon _ .hand => false
   | .summonCard src _ _ => !src.fromGrave
   | .search _ _ g => !g
   | .bounce f => !f.monsters && !f.faceUp
-  | .tokens .. | .trade .. | .deal .. => false
+  | .tokens .. | .trade .. | .deal .. | .bounceCards .. => false
   | _ => true
 
-/-- 效果结算时预算最多增加多少（见 `TurnBound.lean`）：「安全」的效果 0；从墓地把魔法陷阱卡加入手卡（`recover`，
-种类不只是怪兽卡）86；让场上的卡回到手卡（`bounce`）：怪兽（离场的怪兽至少带走 4）、盖放的卡 82，
-能选表侧表示的魔法陷阱卡的话 86；其他 82 -/
+/-- 效果结算时预算最多增加多少（见 `TurnBound.lean`）：「安全」的效果 0；从墓地把魔法陷阱卡加入手卡（`recover`、
+可以从墓地检索的 `search`，种类不只是怪兽卡）86；让场上的卡回到手卡（`bounce`）：怪兽（离场的怪兽至少带走 4）、盖放的卡 82，
+能选表侧表示的魔法陷阱卡的话 86；让最多 `n` 张卡回到手卡（`bounceCards`）`86 * n`；其他 82 -/
 def Effect.growth (e : Effect) : Nat :=
   match e with
-  | .recover f _ => if f.sort == .monster then 82 else 86
+  | .recover f _ | .search f _ true => if f.sort == .monster then 82 else 86
   | .bounce f => if !f.monsters && !f.faceUp then 0 else if f.spellTraps && f.faceUp then 86 else 82
+  | .bounceCards fs _ => 86 * fs.length
   | _ => 82 * (!e.safe).toNat
+
+/-- 怪兽的效果 `e` 发动一次用掉多少「会让局面变大的效果」的次数（`Player.effectsLeft`；每次在预算里算 90，放得下结算时
+增加的 86）：「安全」的效果 0，别的一般是 1，让最多 `n` 张卡回到手卡的（`bounceCards`）是 `n` -/
+def Effect.units (e : Effect) : Nat := (e.growth + 85) / 86
 
 /-- 包含特殊召唤怪兽的效果（神之警告能无效这样的发动，`NegAlt.summons`）：死者苏生、从手卡·卡组·墓地特殊召唤
 （包括任意数量的 `swarm`）、融合召唤、从额外卡组特殊召唤（`fromExtra`）、仪式召唤、特殊召唤衍生物 -/
@@ -1675,8 +1689,8 @@ inductive TrigWhen where
   deriving Repr, DecidableEq
 
 /-- 怪兽的诱发效果、起动效果能做的事：`Effect` 的一部分。含义见 `TrigEffect.toEffect`。
-除了可以从墓地特殊召唤的 `summonCard`（迅捷河狸）、以墓地的怪兽为对象的 `recover`、`reborn` 以外，
-结算时都不会让局面「变大」（`TrigEffect.safe`，见 `TurnBound.lean`） -/
+结算时会让局面「变大」的（`TrigEffect.safe` 不成立：从墓地特殊召唤、加入手卡，回到手卡……）发动时要用掉
+`Player.effectsLeft` -/
 inductive TrigEffect where
   | draw (n : Nat)
   | gainLP (n : Nat)
@@ -1697,7 +1711,8 @@ inductive TrigEffect where
   /-- 以场上 1 只表侧表示怪兽为对象，攻击力变化（`Effect.pump`）。暗黑胶体人、天狼王 苍狼星、哈·迪斯的使魔 -/
   | pump (p : Pump)
   | summonCard (src : SummonFrom) (f : CardFilter) (pos : Option Position)
-  | search (f : CardFilter) (lock : Bool)
+  /-- 从卡组（`g` 为真时：卡组或墓地）把 1 张满足 `f` 的卡加入手卡（`Effect.search`） -/
+  | search (f : CardFilter) (lock : Bool) (g : Bool := false)
   /-- 以场上满足 `f` 的 1 张卡为对象，破坏（`banish` 为真时除外；`Effect.destroyCard`）。墓场蠕动者、魔装战士 水龟、
   邪帝 盖乌斯 -/
   | destroyCard (f : FieldFilter) (banish : Bool := false) (burn : Option (CardFilter × Nat) := none)
@@ -1737,11 +1752,21 @@ inductive TrigEffect where
   | draws (mine opp : Nat)
   /-- 自己抽卡直到手卡变成 `n` 张（`Effect.drawTo`）。八俣大蛇（5 张） -/
   | drawTo (n : Nat) (need : Bool)
-  /-- 以自己墓地 1 只满足 `f` 的怪兽为对象，加入手卡（`Effect.recover`，只能选怪兽卡）。极星灵 暗精灵 -/
-  | recover (f : CardFilter)
+  /-- 以自己墓地（除外状态：`pile`）1 张满足 `f` 的卡为对象，加入手卡（`Effect.recover`）。极星灵 暗精灵（怪兽）、
+  圣魔术师（魔法卡）、暗之假面（陷阱卡） -/
+  | recover (f : CardFilter) (pile : Pile := .grave)
   /-- 以自己墓地 1 只满足 `f` 的怪兽为对象，特殊召唤（`Effect.reborn`；`dfn` 为真时表侧守备表示，
-  `neg` 为真时效果无效）。食恶餐刀鬼、天轮之葬送士、遗式兽（守备表示）、废品同调士（守备表示，效果无效） -/
-  | reborn (f : CardFilter) (dfn : Bool) (neg : Bool := false) (lim : AtkLimit := .free)
+  `neg` 为真时效果无效；`own` 为假时双方的墓地都可以，`pile` 是对象在哪里）。食恶餐刀鬼、天轮之葬送士、遗式兽（守备表示）、废品同调士（守备表示，效果无效） -/
+  | reborn (f : CardFilter) (dfn : Bool) (neg : Bool := false) (lim : AtkLimit := .free) (own : Bool := true)
+      (pile : Pile := .grave)
+  /-- 以场上满足 `f` 的 1 张卡为对象，回到持有者的手卡（`Effect.bounce`）。守墓的番兵、爆风蜥蜴、哈尼哈尼 -/
+  | bounce (f : FieldFilter)
+  /-- 以场上最多 `fs.length` 张卡为对象，回到持有者的手卡（`up` 为假时正好这么多张；`Effect.bounceCards`）。企鹅士兵 -/
+  | bounceCards (fs : List FieldFilter) (up : Bool)
+  /-- 以场上 1 只表侧表示怪兽为对象，变成里侧守备表示（`Effect.toFaceDown`） -/
+  | toFaceDown
+  /-- 特殊召唤 `n` 只衍生物（`Effect.tokens`；`opp` 为真时在对方场上）。极星兽 坦格里斯尼尔 -/
+  | tokens (t : TokenSpec) (n : Nat) (opp : Bool := false)
   /-- 不用素材，从自己的额外卡组把 1 只满足 `f` 的融合怪兽特殊召唤（`Effect.fromExtra`） -/
   | fromExtra (f : CardFilter) (fus : Bool) (lim : AtkLimit)
   /-- 破坏自己场上（`mine`）和 / 或对方场上（`opp`）满足 `f` 的全部怪兽（`Effect.destroyMonsters`）。
@@ -1808,7 +1833,7 @@ def TrigEffect.toEffect : TrigEffect → Effect
   | .setStat z => .setStat z
   | .pump p => .pump p
   | .summonCard d f p => .summonCard d f p
-  | .search f l => .search f l false
+  | .search f l g => .search f l g
   | .destroyCard f b q => .destroyCard f b 0 q
   | .banishGrave f => .banishGrave f
   | .banishGraves f n b => .banishGraves f n b
@@ -1827,8 +1852,12 @@ def TrigEffect.toEffect : TrigEffect → Effect
   | .tally n t g => .tally n t g
   | .draws a b => .draws a b 0
   | .drawTo n b => .drawTo n b
-  | .recover f => .recover { f with sort := .monster }
-  | .reborn f d n l => .reborn true f d n .grave l
+  | .recover f p => .recover f p
+  | .reborn f d n l o p => .reborn o f d n p l
+  | .bounce f => .bounce f
+  | .bounceCards fs up => .bounceCards fs up
+  | .toFaceDown => .toFaceDown
+  | .tokens t n o => .tokens t n o
   | .fromExtra f h l => .fromExtra f h l
   | .destroyMonsters a b f => .destroyMonsters a b f
   | .destroyFoe p f => .destroyFoe p f
@@ -1849,13 +1878,11 @@ def TrigEffect.toEffect : TrigEffect → Effect
   | .relief r => .relief r
   | .jam fs h => .jam fs h
 
-/-- 结算时不会让局面「变大」的诱发效果（和 `Effect.safe` 一样）：除了可以从墓地特殊召唤的、以墓地的怪兽为对象
-加入手卡或者特殊召唤的以外都是。
-不是这样的诱发效果只在通常召唤成功时诱发（`TrigAbility.ok`），起动效果不能是这样的效果（`IgnAbility.ok`） -/
-def TrigEffect.safe : TrigEffect → Bool
-  | .summonCard src _ _ => !src.fromGrave
-  | .recover _ | .reborn .. => false
-  | _ => true
+/-- 结算时不会让局面「变大」的诱发效果（`Effect.safe`） -/
+def TrigEffect.safe (e : TrigEffect) : Bool := e.toEffect.safe
+
+/-- 发动一次用掉多少「会让局面变大的效果」的次数（`Effect.units`） -/
+def TrigEffect.units (e : TrigEffect) : Nat := e.toEffect.units
 
 /-- 诱发效果的发动条件（ygopro 脚本的 `SetCondition`）：发动的时候成立才能发动（`State.trigCond`）。
 自己、对方场上怪兽的只数都包括里侧表示的（ygopro 的 `GetFieldGroupCount`）；「有……怪兽」只看表侧表示的 -/
@@ -1927,10 +1954,10 @@ inductive IgnCost where
   「从手卡送去墓地」的代价（`IgnAbility.send`）不诱发）。
   贤者 喀戎（1 张魔法卡）、命运英雄 扣杀人（送去墓地 1 张「命运英雄」卡）、冰结界的军师（送去墓地 1 张「冰结界」怪兽） -/
   | discard (n : Nat) (f : CardFilter)
-  /-- 支付 `n` 基本分（和 `Cost.payLP` 一样）。基本分之外没有东西减少，所以要「1 回合 1 次」的效果才能用
-  （`IgnAbility.ok`）。念力跳跃者（1000）、力量注射师（600）、机动城的齿轮巨人（800） -/
+  /-- 支付 `n` 基本分（和 `Cost.payLP` 一样）。基本分之外没有东西减少，所以没有「1 回合 1 次」的话
+  发动也用掉 `Player.effectsLeft`（`IgnAbility.units`）。念力跳跃者（1000）、力量注射师（600）、机动城的齿轮巨人（800） -/
   | payLP (n : Nat)
-  /-- 把 `n` 张满足 `f` 的手卡放回卡组最下面（和 `Cost.bottom` 一样；不是丢弃）。也要「1 回合 1 次」。
+  /-- 把 `n` 张满足 `f` 的手卡放回卡组最下面（和 `Cost.bottom` 一样；不是丢弃）。和支付基本分一样。
   薰风的疾风 莉兹（1 张） -/
   | bottom (n : Nat) (f : CardFilter)
   deriving Repr, DecidableEq
@@ -1949,6 +1976,11 @@ inductive IgnEffect where
 def IgnEffect.safe : IgnEffect → Bool
   | .trig e => e.safe
   | .halfTributeAtk | .sendBelow _ => true
+
+/-- 发动一次用掉多少「会让局面变大的效果」的次数（`Effect.units`） -/
+def IgnEffect.units : IgnEffect → Nat
+  | .trig e => e.units
+  | .halfTributeAtk | .sendBelow _ => 0
 
 /-- 怪兽的起动效果：回合玩家在自己的主要阶段、开放状态（没有连锁）时，从自己场上表侧表示的怪兽发动，
 速度 1（见 `State.ignite`） -/
@@ -1974,6 +2006,34 @@ structure IgnAbility where
   limit : ChainLimit := {}
   deriving Repr, DecidableEq
 
+/-- 代价里有解放 -/
+def IgnCost.tributes : IgnCost → Bool
+  | .none => false
+  | .tribute n .. => decide (0 < n)
+  | .self _ => true
+  | .detach _ | .discard .. | .payLP _ | .bottom .. => false
+
+/-- 代价里有取除超量素材（至少 1 个） -/
+def IgnCost.detaches : IgnCost → Bool
+  | .detach n => decide (0 < n)
+  | _ => false
+
+/-- 代价里有丢弃手卡（至少 1 张） -/
+def IgnCost.discards : IgnCost → Bool
+  | .discard n _ => decide (0 < n)
+  | _ => false
+
+/-- 这只怪兽的这个起动效果这回合只能发动一次：「1 回合 1 次」，或者「这个卡名的效果 1 回合只能使用 1 次」
+（同一只怪兽当然也只能发动一次），记在怪兽上（`Monster.onceUsed`） -/
+def IgnAbility.perCopy (g : IgnAbility) : Bool := g.once || g.nameOnce
+
+/-- 一回合里能发动的次数本来就有限：代价里有解放、取除超量素材或者丢弃手卡，或者一回合只能发动一次。
+不是这样的话（只支付基本分……），发动也要用掉 `Player.effectsLeft`（`IgnAbility.units`） -/
+def IgnAbility.bounded (g : IgnAbility) : Bool := g.perCopy || g.cost.tributes || g.cost.detaches || g.cost.discards
+
+/-- 发动一次起动效果用掉多少 `Player.effectsLeft`：效果的（`IgnEffect.units`），次数没有限制的再加 1 -/
+def IgnAbility.units (g : IgnAbility) : Nat := g.effect.units + (!g.bounded).toNat
+
 /-- 怪兽的诱发即时效果：满足时点 `trigger` 时，有优先权的一方（哪一方的回合都可以）从自己场上表侧表示的怪兽发动，
 速度 2（见 `State.quickEffect`）。「对方」是相对于这只怪兽的控制者 -/
 structure QuickAbility where
@@ -1997,6 +2057,15 @@ structure QuickAbility where
   （`State.mustQuick`）。死灵骑士 -/
   forced : Bool := false
   deriving Repr, DecidableEq
+
+/-- 这只怪兽的这个诱发即时效果这回合只能发动一次：「1 回合 1 次」或者「这个卡名的效果 1 回合只能使用 1 次」 -/
+def QuickAbility.perCopy (q : QuickAbility) : Bool := q.once || q.nameOnce
+
+/-- 一回合里能发动的次数本来就有限：代价是解放这张卡或者取除超量素材，或者一回合只能发动一次 -/
+def QuickAbility.bounded (q : QuickAbility) : Bool := q.tribute || q.perCopy || decide (0 < q.detach)
+
+/-- 发动一次诱发即时效果用掉多少 `Player.effectsLeft`（和 `IgnAbility.units` 一样） -/
+def QuickAbility.units (q : QuickAbility) : Nat := q.effect.units + (!q.bounded).toNat
 
 /-- 发动的代价 -/
 inductive Cost where
@@ -3069,10 +3138,11 @@ structure Player where
   /-- 这回合发动过的卡的誓约（`Card.oath`）：其中有一个禁止的事，这回合就不能做。
   一次发动记一个，发动被无效的话去掉那一个 -/
   oaths : List Oath := []
-  /-- 还能发动几次墓地的效果（`GraveFx`）：摆残局时（`State.setup`）是这一方的卡里有墓地的效果的张数，
-  每发动一次减一。发动时这张卡除外，除外的卡不会回来，所以真的对局里用不完；
+  /-- 这回合还能发动几次「会让局面变大的效果」：墓地的效果（`GraveFx`，每次 1）、结算时会让局面变大的怪兽效果
+  （从墓地特殊召唤、加入手卡，回到手卡……，每次 `Effect.units`）、发动次数没有限制的起动效果（只支付基本分的，每次 1）。
+  摆残局时（`State.setup`）按双方的卡给（`Card.uses`：有墓地的效果的卡 1 次，有这样的怪兽效果的卡 16 次），真的对局里用不完；
   它只是让「一回合内的动作数有上界」（`State.budget`）好证明 -/
-  graveLeft : Nat := 0
+  effectsLeft : Nat := 0
   /-- 这回合这一方不能发动的卡和效果（`Effect.gag`、`MonsterSpec.sumGag`；`State.gagged`） -/
   gags : List Gag := []
   /-- 这回合受到的伤害变成 0（`NoHurt`；`Effect.relief`、`Card.mercy`；`State.unhurt`） -/
@@ -3609,10 +3679,22 @@ def Card.leaveAbility (c : Card) : Option LeaveFx :=
     | some f => if f.effect.safe && e.safe && c.alt.all Effect.safe then some f else none
     | none => none
 
-/-- 一名玩家的卡里有墓地的效果的张数（手卡、卡组、墓地、额外卡组、场上的卡和超量素材） -/
-def Player.graveCards (p : Player) : Nat :=
-  let n := fun (l : List Card) => l.countP (·.graveAbility.isSome)
-  n p.hand + n p.deck + n p.grave + n p.extra + n p.extraUp + n (p.monsters.map Monster.toCard) +
+/-- 怪兽的诱发效果、起动效果、诱发即时效果各发动一次用掉多少 `Player.effectsLeft`，加起来 -/
+def MonsterSpec.units (m : MonsterSpec) : Nat :=
+  ((m.trigger.map (·.effect.units)).getD 0) + ((m.ignition.map IgnAbility.units).getD 0) +
+    ((m.quick.map QuickAbility.units).getD 0)
+
+/-- 这张卡让双方这回合能多发动几次「会让局面变大的效果」（`Player.effectsLeft`）：有墓地的效果的话 1 次
+（发动时这张卡除外，不会回来），有这样的怪兽效果的话每个算发动 16 次 -/
+def Card.uses (c : Card) : Nat :=
+  c.graveAbility.isSome.toNat + match c.kind with
+    | .monster spec => 16 * spec.units
+    | _ => 0
+
+/-- 一名玩家的卡的 `Card.uses` 加起来（手卡、卡组、墓地、除外的卡、额外卡组、场上的卡和超量素材） -/
+def Player.uses (p : Player) : Nat :=
+  let n := fun (l : List Card) => (l.map Card.uses).sum
+  n p.hand + n p.deck + n p.grave + n p.banished + n p.extra + n p.extraUp + n (p.monsters.map Monster.toCard) +
     n (p.spellTraps.map SetCard.card) + n (p.monsters.flatMap fun m => m.xyzMats.map Prod.fst)
 
 /-- 衍生物的样子：通常怪兽 -/
@@ -3657,11 +3739,12 @@ def CardKind.isEquip : CardKind → Bool
 /-- 发动时结算的效果（没有手坑效果的怪兽卡不能发动）。手坑只支持「安全」的效果（`Effect.safe`）：
 不安全的效果放在手坑上可能让一回合永远不结束（丢弃这张卡发动，再把它从墓地加入手卡），这样的手坑不能发动。
 从墓地把魔法陷阱卡加入手卡的魔法陷阱卡（`Effect.growth` 是 86）要有丢弃手卡的代价，否则不能发动：
-两张这样的卡可以互相加入手卡，一回合永远不结束（见 `TurnBound.lean`） -/
+两张这样的卡可以互相加入手卡，一回合永远不结束（见 `TurnBound.lean`）。让几张卡一起回到手卡的效果（`Effect.bounceCards`）
+只有怪兽的效果能用 -/
 def CardKind.effect? : CardKind → Option Effect
   | .monster spec => spec.handTrap.bind fun h => if h.2.safe then some h.2 else none
-  | .spell _ e c _ => if e.growth ≤ 82 || 0 < c.cards then some e else none
-  | .trap _ _ e c _ => if e.growth ≤ 82 || 0 < c.cards then some e else none
+  | .spell _ e c _ => if e.growth ≤ 82 || (0 < c.cards && e.growth ≤ 86) then some e else none
+  | .trap _ _ e c _ => if e.growth ≤ 82 || (0 < c.cards && e.growth ≤ 86) then some e else none
 
 /-- 「从以下效果选择 1 个发动」的卡的第 `k + 2` 个效果（`Card.alt` 的第 `k` 个），和第 1 个效果（`CardKind.effect?`）
 一样：怪兽卡（手坑）没有；从墓地把魔法陷阱卡加入手卡的效果要有丢弃手卡的代价 -/
@@ -3669,7 +3752,7 @@ def Card.altEffect (c : Card) (k : Nat) : Option Effect :=
   match c.kind with
   | .monster _ => none
   | .spell _ _ co _ | .trap _ _ _ co _ =>
-    c.alt[k]?.bind fun e => if e.growth ≤ 82 || 0 < co.cards then some e else none
+    c.alt[k]?.bind fun e => if e.growth ≤ 82 || (0 < co.cards && e.growth ≤ 86) then some e else none
 
 /-- 以 `t` 为对象发动卡 `c` 时发动的效果和它的对象：`.alt k`、`.altAt k t'` 是第 `k + 2` 个效果（`Card.altEffect`），
 没有对象、对象是 `t'`；别的是第 1 个效果（`CardKind.effect?`），对象是 `t`。
@@ -3936,9 +4019,8 @@ def State.actor (s : State) : Side :=
 
 /-- 给场上的卡分配编号（摆残局用）：双方的怪兽和魔法与陷阱区的卡按顺序编号 0, 1, 2, ...
 已经装备着怪兽的卡写 `attached := some id`，`id` 是那只怪兽在这里给的编号（各只怪兽的编号要不同）。
-双方墓地里的卡都是这回合开始时就在墓地里的（`Card.old`）；双方还能发动墓地的效果的次数（`Player.graveLeft`）
-是双方的卡里有墓地的效果的张数（`Player.graveCards`：对方的卡也可能被自己控制，离场时回到持有者的墓地，
-这样数就不用分谁持有）。 -/
+双方墓地里的卡都是这回合开始时就在墓地里的（`Card.old`）；双方还能发动「会让局面变大的效果」的次数（`Player.effectsLeft`）
+是双方的卡加起来算的（`Player.uses`：对方的卡也可能被自己控制，离场时回到持有者的墓地，这样数就不用分谁持有）。 -/
 def State.setup (me opp : Player) (firstTurn : Bool := false) : State :=
   let n1 := me.monsters.length
   let n2 := n1 + me.spellTraps.length
@@ -3953,12 +4035,12 @@ def State.setup (me opp : Player) (firstTurn : Bool := false) : State :=
     | none => (opp.monsters.findIdx? (·.id == id)).map (n2 + ·)
   let numberS := fun (base : Nat) (l : List SetCard) =>
     (l.zipIdx base).map fun (c, i) => { c with id := i, attached := c.attached.bind newId }
-  let g := me.graveCards + opp.graveCards
+  let g := me.uses + opp.uses
   let old := fun (l : List Card) => l.map fun c => { c with old := true }
   { me := { me with monsters := numberM 0 me.monsters, spellTraps := numberS n1 me.spellTraps, grave := old me.grave,
-                    graveLeft := g }
+                    effectsLeft := g }
     opp := { opp with monsters := numberM n2 opp.monsters, spellTraps := numberS n3 opp.spellTraps,
-                      grave := old opp.grave, graveLeft := g }
+                      grave := old opp.grave, effectsLeft := g }
     firstTurn, nextId := n4 }
 
 end YuGiOh

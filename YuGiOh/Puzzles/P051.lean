@@ -637,8 +637,8 @@ theorem puzzle65_main_phase :
 「从卡组或墓地」（`SummonFrom.deckOrGrave`）、「从手卡或墓地」（`SummonFrom.handOrGrave`）特殊召唤的效果
 结算时还可以选自己墓地的怪兽（`.choose (some (.gy 第几张 守备表示))`，`State.choiceRef_gy`），选的是**那时**墓地里的卡；
 没写「墓地」的效果选不到墓地的卡，「从卡组或墓地」选不到手卡，「从手卡或墓地」选不到卡组（`State.choiceRef_grave_zone`）。
-墓地的卡不算在回合长度的预算里，所以会从墓地特殊召唤的诱发效果只收录「这张卡通常召唤成功时」的
-（`State.fires_grave_normalSummon`）：一回合只能通常召唤一次，特殊召唤的同名怪兽不会再诱发。 -/
+墓地的卡不算在回合长度的预算里，所以会从墓地特殊召唤的诱发效果每发动一次用掉一个 `Player.effectsLeft`
+（`State.trigger_spends`），用完了这回合就不能再发动；开局给的次数在实际对局里用不完（`State.setup_enough`）。 -/
 
 /-! ## 残局 66：迅捷河狸留一只给死者苏生
 
@@ -755,9 +755,9 @@ theorem puzzle68_defense :
 /-! # 第二十部分：从卡组或墓地检索，破坏之剑士
 
 「从卡组或墓地加入手卡」的检索（龙破坏之证：`Effect.search` 的 `fromGrave`）结算时还可以选自己墓地的卡
-（`.choose (some (.gy 第几张 false))`，`State.choiceRef_search_gy`），不过墓地里只能选怪兽卡：
-墓地的卡不算在回合长度的预算里，从墓地加入手卡会让预算增加，魔法陷阱卡在手卡里比怪兽卡多算 4，
-发动魔法卡减少的预算才够付这一环（见 `TurnBound.lean`）。
+（`.choose (some (.gy 第几张 false))`，`State.choiceRef_search_gy`）。墓地的卡不算在回合长度的预算里，从墓地加入手卡会让预算增加，
+魔法陷阱卡在手卡里比怪兽卡多算 4，发动魔法卡减少的预算不够付，所以能从墓地检索魔法陷阱卡的只有怪兽的效果
+（见 `TurnBound.lean`）。
 
 破坏之剑士（7 星，2600 攻）：对方场上表侧表示的和对方墓地里的龙族怪兽每有 1 只，攻击力上升 500
 （`MonsterSpec.atkPer`，`State.atkOf_atkPer`）。攻击里侧表示的怪兽时先翻开再计算伤害，
@@ -816,7 +816,7 @@ theorem puzzle69_wrong_choice :
       .choose (some (.gy 0 false))] = some t → ¬ t.Wins :=
   State.no_win_after (by decide +kernel)
 
-/-- 墓地里的魔法卡（另一张死者苏生）选不到，只能选怪兽卡 -/
+/-- 墓地里的魔法卡（死者苏生）选不到，只能选破坏之剑士 -/
 theorem puzzle69_no_spell :
     ((puzzle69 [] [monsterReborn, busterBlader] 7200).run [.activate 0 none, .pass, .pass,
       .choose (some (.gy 0 false))]).isNone ∧

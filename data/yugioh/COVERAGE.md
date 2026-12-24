@@ -2,7 +2,7 @@
 
 **由 `scripts/import_yugioh.py generate` 生成，请不要手动修改。**
 
-数据日期 2026-12-05。`YuGiOh/RealCards.lean` 收录了 2148 张卡，占全部 14470 张卡（同一张卡的不同密码算一张）的 14.8%。只收录模型能**精确**表示的卡：判断标准是英文效果文本，而不是人工挑选。
+数据日期 2026-12-05。`YuGiOh/RealCards.lean` 收录了 2217 张卡，占全部 14470 张卡（同一张卡的不同密码算一张）的 15.3%。只收录模型能**精确**表示的卡：判断标准是英文效果文本，而不是人工挑选。
 
 ## 收录的卡
 
@@ -10,8 +10,8 @@
 |---|---|---|---|
 | 通常怪兽 | 691 | 706 | 灵摆怪兽只收录没有灵摆效果的（刻度、发动到灵摆区和灵摆召唤建模了，灵摆效果还没有） |
 | 仪式怪兽 | 15 | 161 | 没有效果的：效果文本只是「可以用……仪式召唤」「只能用仪式魔法卡……仪式召唤」这样的提示 |
-| 效果怪兽 | 753 | 6353 | 效果文本的每一句都是贯穿 / 直接攻击 / 两次攻击 / 按张数上升或下降攻击力 / 给场上的怪兽加减攻击力 / 不会被战斗破坏 / 不能成为效果的对象 / 不会被效果破坏 / 不受……的效果影响 / 看条件和数量的持续的攻击力·守备力变化 / 不能通常召唤、可以盖放 / 解放的怪兽必须是…… / 不受战斗伤害 / 给与或者受到的战斗伤害变成一半 / 只能直接攻击 / 召唤规则的特殊召唤 / 可以作为 2 只的数量解放 / 可以不用解放作召唤 / 只在伤害步骤内的攻击力变化 / 封锁陷阱卡 / 封锁特殊召唤 / 召唤成功时陷阱卡不能发动 / 攻击之后变成守备表示 / 连击 / 不能选择为攻击对象 / 有条件的直接攻击 / 攻击时对方魔法·陷阱卡不能发动 / 召唤的回合不能攻击 / 控制权不能变更的固定写法（封锁特殊召唤的前面可以是「这张卡不能特殊召唤」），或者整段符合一个手坑、从手卡发动的起动效果、诱发效果、起动效果、诱发即时效果的模板（也可以是贯穿 / 直接攻击 / 不能选择为攻击对象加上一个诱发效果）；开头是从墓地除外卡作为代价的召唤规则（前面可以是「这张卡不能通常召唤」）的，其余的部分照样判断；最后一句是把墓地的这张卡除外发动的效果（`GraveFx`）的，前面的部分照样判断（可以什么也没有）；灵魂怪兽去掉「不能特殊召唤」和结束阶段回到手卡的句子之后，剩下的部分照样判断 |
-| 额外卡组的怪兽 | 154 | 2224 | 不含灵摆怪兽；第一行的素材符合一个模板（融合：卡名、系列、种族、属性、攻击力 / 守备力的上限、通常怪兽；同调：1 只调整 + n 只（以上）调整以外的怪兽；超量：同样等级的怪兽 n 只（以上）；连接：怪兽 n 只（以上）），开头可以是「必须融合（同调、超量、连接）召唤」「这张卡的融合召唤不用上记的卡不能进行」这样的召唤条件，其余的部分和效果怪兽的条件一样 |
+| 效果怪兽 | 816 | 6353 | 效果文本的每一句都是贯穿 / 直接攻击 / 两次攻击 / 按张数上升或下降攻击力 / 给场上的怪兽加减攻击力 / 不会被战斗破坏 / 不能成为效果的对象 / 不会被效果破坏 / 不受……的效果影响 / 看条件和数量的持续的攻击力·守备力变化 / 不能通常召唤、可以盖放 / 解放的怪兽必须是…… / 不受战斗伤害 / 给与或者受到的战斗伤害变成一半 / 只能直接攻击 / 召唤规则的特殊召唤 / 可以作为 2 只的数量解放 / 可以不用解放作召唤 / 只在伤害步骤内的攻击力变化 / 封锁陷阱卡 / 封锁特殊召唤 / 召唤成功时陷阱卡不能发动 / 攻击之后变成守备表示 / 连击 / 不能选择为攻击对象 / 有条件的直接攻击 / 攻击时对方魔法·陷阱卡不能发动 / 召唤的回合不能攻击 / 控制权不能变更的固定写法（封锁特殊召唤的前面可以是「这张卡不能特殊召唤」），或者整段符合一个手坑、从手卡发动的起动效果、诱发效果、起动效果、诱发即时效果的模板（也可以是贯穿 / 直接攻击 / 不能选择为攻击对象加上一个诱发效果）；开头是从墓地除外卡作为代价的召唤规则（前面可以是「这张卡不能通常召唤」）的，其余的部分照样判断；最后一句是把墓地的这张卡除外发动的效果（`GraveFx`）的，前面的部分照样判断（可以什么也没有）；灵魂怪兽去掉「不能特殊召唤」和结束阶段回到手卡的句子之后，剩下的部分照样判断 |
+| 额外卡组的怪兽 | 160 | 2224 | 不含灵摆怪兽；第一行的素材符合一个模板（融合：卡名、系列、种族、属性、攻击力 / 守备力的上限、通常怪兽；同调：1 只调整 + n 只（以上）调整以外的怪兽；超量：同样等级的怪兽 n 只（以上）；连接：怪兽 n 只（以上）），开头可以是「必须融合（同调、超量、连接）召唤」「这张卡的融合召唤不用上记的卡不能进行」这样的召唤条件，其余的部分和效果怪兽的条件一样 |
 | 魔法卡 | 340 | 2921 | 通常、速攻、永续、装备、场地、仪式魔法：效果文本整段符合一个模板（仪式魔法：仪式召唤收录了的仪式怪兽，或者某个属性的任意仪式怪兽；最后可以再有一个把墓地的这张卡除外发动的效果，或者一个这张卡离场时诱发的效果） |
 | 陷阱卡 | 195 | 2105 | 通常、反击、永续陷阱：效果文本整段符合一个模板（最后可以再有一个把墓地的这张卡除外发动的效果，或者一个这张卡离场时诱发的效果） |
 
@@ -336,12 +336,14 @@
 | 凤凰 | Fenghuang | 6 | 2100 / 1800 | 不能特殊召唤 |
 | 命运女郎·沃特莉 | Fortune Lady Water | 4 | ? / ? | 攻击力和守备力是这张卡的等级 × 300 |
 | 不死之炎鸟 | Fushi No Tori | 4 | 1200 / 0 | 不能特殊召唤 |
+| 齿轮齿轮加速人 | Geargiaccelerator | 4 | 1400 / 800 | 召唤规则的特殊召唤（自己场上有表侧表示的 `{ series := some "Geargia" }` 怪兽，只能表侧守备表示） |
 | 基冈提斯 | Gigantes | 4 | 1900 / 1300 | 不能通常召唤、召唤规则的特殊召唤（从自己墓地除外 `[{ attrs := [.earth] }]`） |
 | 伟大天狗 | Great Long Nose | 5 | 1900 / 1700 | 不能特殊召唤 |
 | 阳炎兽 刻耳柏洛斯 | Hazy Flame Cerbereus | 6 | 2000 / 200 | 这张卡不能成为对方的效果的对象、这张卡可以不用解放作召唤、用这个方法出场的话，原本的攻击力·守备力变成 1000/200 |
 | 火之迦具土 | Hino-Kagu-Tsuchi | 8 | 2800 / 2900 | 不能特殊召唤 |
 | 因菲尔诺 | Inferno | 4 | 1100 / 1900 | 不能通常召唤、召唤规则的特殊召唤（从自己墓地除外 `[{ attrs := [.fire] }]`） |
 | 翡翠骑士 | Jade Knight | 4 | 1000 / 1800 | 这张卡攻击表示时，自己场上攻击力 1200 以下的表侧表示的 `{ races := [.machine], side := some .mine }` 怪兽不会被陷阱卡的效果破坏 |
+| 熔岩枪杖手 | Laval Lancelord | 6 | 2100 / 200 | 这张卡可以不用解放作召唤 |
 | 真六武众-阴鬼 | Legendary Six Samurai - Kageki | 3 | 200 / 2000 | 自己场上有「Six Samurai」（卡名和这张卡不同）怪兽的场合，这张卡攻击力上升 1500 |
 | 磨破罗魏 | Maharaghi | 4 | 1200 / 1700 | 不能特殊召唤 |
 | 威风妖怪·乌 | Majespecter Crow - Yata | 4 | 1000 / 1500 | 这张卡不能成为对方的效果的对象、不会被对方的效果破坏 |
@@ -358,13 +360,16 @@
 | 幻奏的歌姬 索萝 | Solo the Melodious Songstress | 4 | 1600 / 1000 | 召唤规则的特殊召唤（只有对方场上有怪兽） |
 | 疾行机人 贝陀螺集合体 | Speedroid Terrortop | 3 | 1200 / 600 | 召唤规则的特殊召唤（自己场上没有怪兽） |
 | 玩具骑士 | Toy Knight | 4 | 200 / 1200 | 不能从卡组特殊召唤、召唤规则的特殊召唤（对方场上的怪兽比自己多） |
+| 月读命 | Tsukuyomi | 4 | 1100 / 1400 | 不能特殊召唤 |
 | 夜蔷薇之骑士 | Twilight Rose Knight | 3 | 1000 / 1000 | 对方不能选择这张卡以外的表侧表示的 `{ races := [.plant] }` 怪兽作为攻击对象 |
 | 女武神三女 | Valkyrie Dritte | 4 | 1000 / 1600 | 这张卡攻击力上升 200 × 对方除外状态的怪兽的数量 |
+| 魔装战士 风龙 | Ventdra, the Empowered Warrior | 5 | 2000 / 800 | 直接攻击 |
 | 电气眼镜王蛇 | Wattcobra | 4 | 1000 / 500 | 直接攻击 |
 | 电气长颈鹿 | Wattgiraffe | 4 | 1200 / 100 | 直接攻击 |
 | 电气金毛鼹 | Wattmole | 3 | 0 / 100 | 两次攻击 |
 | 辉白龙 暴源翼龙 | White Dragon Wyverburster | 4 | 1700 / 1800 | 不能通常召唤、只能用召唤规则特殊召唤、召唤规则的特殊召唤（从自己墓地除外 `[{ attrs := [.dark] }]`，1 回合 1 次） |
 | XX-剑士 加尔塞姆 | XX-Saber Garsem | 4 | 1400 / 400 | 自己场上每有 1 只 `{ series := some "X-Saber" }` 怪兽攻击力上升 200 |
+| 夜叉 | Yaksha | 4 | 1900 / 1500 | 不能特殊召唤 |
 | 八俣大蛇 | Yamata Dragon | 7 | 2600 / 3100 | 不能特殊召唤 |
 | 大和神 | Yamato-no-Kami | 6 | 2200 / 1200 | 不能通常召唤、只能用召唤规则特殊召唤、召唤规则的特殊召唤（从自己墓地除外 `[{ only := some .spirit }]`） |
 | 八汰乌 | Yata-Garasu | 2 | 200 / 100 | 不能特殊召唤 |
@@ -411,6 +416,7 @@
 | 亚马逊贤者 | Amazoness Sage | 4 | 1400 / 700 | 攻击的伤害步骤结束时，这张卡还在场上 | `.destroyCard { monsters := false, side := some .opp }` |  |  |  |
 | 战士猿 | Ape Fighter | 4 | 1900 / 1200 | 战斗破坏对方怪兽时 | `.grow { n := 300 }` |  |  |  |
 | 奥火法师 | Arcane Apprentice | 2 | 1000 / 400 | 作为同调素材送去墓地时 | `.search { name := some "爆裂模式", sort := .trap none } false` | 是 |  |  |
+| 恶魔骑兵 | Archfiend Cavalry | 4 | 1900 / 0 | 场上被卡的效果破坏送去墓地时 | `.reborn { series := some "Archfiend", except := ["恶魔骑兵"] } false (lim := .noAttack)` | 是 |  |  |
 | 终末之骑士 | Armageddon Knight | 4 | 1400 / 1200 | 召唤·反转召唤·特殊召唤成功时 | `.dump { attrs := [.dark] }` | 是 |  | 是 |
 | 铠龙-武装龙- | Armed Dragon, the Armored Dragon | 4 | 1900 / 1400 | 战斗破坏对方怪兽时 | `.summonCard { fromHand := true, fromDeck := true, limit := .noDirect } { attrs := [.wind], races := [.dragon], maxLevel := 5, except := ["铠龙-武装龙-"] } none` | 是 |  | 是 |
 | 战甲机人 铠电合 | Armoroid | 8 | 2700 / 2000 | 把 `{ series := some "roid" }` 怪兽解放作上级召唤成功时 | `.sweep { ban := true }` |  |  |  |
@@ -421,7 +427,9 @@
 | 地灵使 奥丝 | Aussa the Earth Charmer | 3 | 500 / 1500 | 反转 | `.control { attrs := [.earth] } { how := .hold }` |  |  |  |
 | 子狸 当当 | Baby Raccoon Tantan | 2 | 0 / 800 | 反转 | `.summonCard .deck { races := [.beast], minLevel := 2, maxLevel := 2, except := ["子狸 当当"] } none` |  |  |  |
 | 小角龙 | Babycerasaurus | 2 | 500 / 500 | 被卡的效果破坏送去墓地时 | `.summonCard .deck { races := [.dinosaur], maxLevel := 4 } none` |  |  |  |
+| 电池人-单四型 | Batteryman AAA | 4 | 0 / 0 | 召唤·反转时 | `.summonCard .handOrGrave { name := some "电池人-单四型" } none` | 是 |  | 是 |
 | 燃烧拳击手 击后脑勺拳手 | Battlin' Boxer Rabbit Puncher | 3 | 800 / 1000 | 攻击的伤害步骤开始时，攻击对象是守备表示的怪兽 | `.destroyFoe [.defense, .faceDown] { faceDown := true }` |  |  |  |
+| 法老的化身 | Beast of the Pharaoh | 3 | 400 / 600 | 作为同调素材送去墓地时 | `.reborn { races := [.zombie], maxLevel := 4 } false` | 是 |  |  |
 | 巴风特 | Berfomet | 5 | 1400 / 1800 | 通常召唤、反转召唤成功时 | `.search { name := some "幻兽王 加泽尔" } false` | 是 |  | 是 |
 | 二角兽 | Bicorn Re'em | 4 | 800 / 1600 | 作为同调素材送去墓地时 | `.mill 0 2` |  |  |  |
 | 二轮车人 | Bicular | 2 | 200 / 200 | 被战斗破坏送去墓地时 | `.summonCard .handOrDeck { name := some "单轮车人" } none` | 是 |  | 是 |
@@ -434,15 +442,18 @@
 | 青龙召唤士 | Blue Dragon Summoner | 4 | 1500 / 600 | 从场上送去墓地时 | `.search { races := [.dragon, .warrior, .spellcaster], normal := true } false` | 是 |  |  |
 | 植物少女 | Botanical Girl | 3 | 1300 / 1100 | 从场上送去墓地时 | `.search { races := [.plant], maxDef := some 1000 } false` | 是 |  | 是 |
 | 雷电哥哥 | Brohunder | 4 | 900 / 400 | 通常召唤成功时 | `.search { attrs := [.light], races := [.thunder], minLevel := 4, maxLevel := 4, except := ["雷电哥哥"] } false` | 是 |  | 是 |
+| 小仙人掌斗士 | Cactus Fighter | 4 | 1900 / 400 | 战斗破坏对方怪兽时 | `.tokens { name := "针衍生物", level := 1, atk := 500, dfn := 500, race := .plant, attr := .earth } 1 true` |  |  |  |
 | 邪帝 盖乌斯 | Caius the Shadow Monarch | 6 | 2400 / 1000 | 通常召唤成功时 | `.destroyCard {} true (some ({ attrs := [.dark] }, 1000))` |  |  |  |
 | 锁链共鸣者 | Chain Resonator | 1 | 100 / 100 | 通常召唤成功时，场上有表侧表示的同调怪兽 | `.summonCard .deck { series := some "Resonator", except := ["锁链共鸣者"] } none` | 是 |  | 是 |
 | 电动刃虫 | Chainsaw Insect | 4 | 2400 / 0 | 战斗的伤害步骤结束时 | `.draws 0 1` |  |  |  |
 | 变更同调士 | Changer Synchron | 1 | 0 / 0 | 作为同调素材送去墓地时 | `.repos false true { atk := true, dfn := true, down := some true }` |  |  |  |
 | 混沌终结王 | Chaos-End Master | 3 | 1500 / 1000 | 战斗破坏对方怪兽送去墓地时 | `.summonCard .deck { minLevel := 5, maxAtk := some 1600 } none` | 是 |  | 是 |
+| 鼠骨 | Chewbone | 3 | 300 / 300 | 反转 | `.tokens { name := "小鼠骨衍生物", level := 1, atk := 100, dfn := 300, race := .zombie, attr := .earth } 3 true` |  |  |  |
 | 星圣·柳宿增三 | Constellar Acubens | 4 | 800 / 2000 | 通常召唤、特殊召唤成功时 | `.raise { f := { series := some "Constellar" }, n := 500 }` |  |  |  |
 | 星圣·毕宿五 | Constellar Aldebaran | 3 | 1300 / 800 | 通常召唤成功时 | `.summonCard .hand { series := some "Constellar", minLevel := 3, maxLevel := 3 } none` | 是 |  | 是 |
 | 星圣·牛宿二 | Constellar Algiedi | 4 | 1600 / 1400 | 通常召唤成功时 | `.summonCard .hand { series := some "Constellar", minLevel := 4, maxLevel := 4 } none` | 是 |  | 是 |
 | 星圣·外屏七 | Constellar Alrescha | 6 | 2200 / 1200 | 通常召唤成功时 | `.summonCard .hand { series := some "Constellar" } (some .defense)` | 是 |  | 是 |
+| 星圣·心宿二 | Constellar Antares | 6 | 2400 / 900 | 通常召唤、特殊召唤成功时 | `.recover { series := some "Constellar" }` | 是 |  | 是 |
 | 星圣·娄宿一 | Constellar Sheratan | 3 | 700 / 1900 | 通常召唤成功时 | `.search { series := some "Constellar" } false` | 是 |  | 是 |
 | 星圣·角宿一 | Constellar Virgo | 5 | 2300 / 1600 | 通常召唤成功时 | `.summonCard .hand { series := some "Constellar", minLevel := 5, maxLevel := 5 } (some .defense)` | 是 |  | 是 |
 | 星圣·氐宿四 | Constellar Zubeneschamali | 5 | 2100 / 1400 | 通常召唤、特殊召唤成功时 | `.search { series := some "Constellar" } false` | 是 |  | 是 |
@@ -455,6 +466,7 @@
 | 异次元的案内人 | D.D. Guide | 4 | 1400 / 1000 | 通常召唤成功时 | `.giveSelf` |  |  |  |
 | 异次元的战士 | D.D. Warrior | 4 | 1200 / 1000 | 战斗的伤害计算后，和怪兽战斗 | `.banishFoe true` |  |  |  |
 | 异次元的女战士 | D.D. Warrior Lady | 4 | 1500 / 1600 | 战斗的伤害计算后，和怪兽战斗 | `.banishFoe true` | 是 |  |  |
+| 二足炮台 | DUCKER Mobile Cannon | 3 | 500 / 500 | 反转 | `.recover { minLevel := 4, maxLevel := 4 }` |  |  |  |
 | 壁虱宝宝 | Danipon | 2 | 600 / 600 | 被战斗破坏送去墓地时 | `.search { races := [.insect], maxDef := some 1000 } false` | 是 |  | 是 |
 | 暗黑胶体人 | Dark Jeroid | 4 | 1200 / 1500 | 召唤·反转召唤·特殊召唤成功时 | `.pump { up := false, n := 800 }` |  |  |  |
 | 暗黑之宝箱怪 LV1 | Dark Mimic LV1 | 1 | 100 / 1000 | 反转 | `.draw 1` |  |  |  |
@@ -479,10 +491,15 @@
 | 替身石人 | Dummy Golem | 2 | 800 / 800 | 反转 | `.cede` |  |  |  |
 | 沙尘之骑士 | Dust Knight | 4 | 1400 / 1200 | 反转 | `.dump { attrs := [.earth] }` |  |  |  |
 | 电蛇 | Electric Snake | 3 | 800 / 900 | 被对方的效果从手卡丢弃去墓地时 | `.draw 2` |  |  |  |
+| 元素英雄 电流侠 | Elemental HERO Voltic | 4 | 1000 / 1500 | 给与对方战斗伤害时 | `.reborn { series := some "Elemental HERO" } false (pile := .banished)` | 是 |  | 是 |
+| 飞象 | Elephun | 2 | 500 / 300 | 被战斗破坏送去墓地时 | `.recover { races := [.beast, .beastWarrior, .wingedBeast], maxLevel := 3 } .banished` | 是 |  | 是 |
 | 水灵使 艾莉娅 | Eria the Water Charmer | 3 | 500 / 1500 | 反转 | `.control { attrs := [.water] } { how := .hold }` |  |  |  |
+| 入魔巨鹰 赫拉斯 | Evilswarm Hraesvelg | 4 | 1150 / 1850 | 反转 | `.bounce { side := some .opp, faceDown := false }` |  |  |  |
+| 进化虫·桥蜥 | Evoltile Gephyro | 1 | 200 / 400 | 被战斗破坏送去墓地时 | `.reborn { series := some "Evolsaur" } false` | 是 |  | 是 |
 | 进化虫·圣诱蛇 | Evoltile Najasho | 2 | 100 / 2000 | 场上的这张卡被解放时 | `.summonCard .deck { series := some "Evolsaur" } none` | 是 |  |  |
 | 进化虫·半甲齿龟 | Evoltile Odonto | 2 | 500 / 1200 | 通常召唤成功时 | `.summonCard .hand { series := some "Evolsaur" } none` | 是 |  | 是 |
 | 进化虫·西洛仙蜥 | Evoltile Westlo | 3 | 700 / 1900 | 反转 | `.summonCard .deck { series := some "Evolsaur" } none` |  |  |  |
+| 赤蚁 | Fire Ant Ascator | 3 | 700 / 1300 | 被战斗破坏送去墓地时 | `.reborn { minLevel := 5, maxLevel := 5 } false (neg := true)` | 是 |  | 是 |
 | 地狱日珥 | Firestorm Prominence | 7 | 2000 / 1500 | 被战斗破坏送去墓地时 | `.destroyMonsters true true { faceDown := true, notAttrs := [.fire] }` |  |  |  |
 | 炎狱恶魔 | Flamvell Fiend | 5 | 2100 / 1200 | 给与对方战斗伤害时 | `.tally 200 { myGrave := some { races := [.pyro] }, need := false }` |  |  |  |
 | 炎狱地狱犬 | Flamvell Firedog | 4 | 1900 / 200 | 战斗破坏对方怪兽送去墓地时 | `.summonCard .deck { attrs := [.fire], maxDef := some 200, except := ["炎狱地狱犬"] } none` | 是 |  | 是 |
@@ -490,7 +507,10 @@
 | 鲜花同调士 | Fleur Synchron | 2 | 400 / 200 | 作为同调素材送去墓地时 | `.summonCard .hand { maxLevel := 2 } none` | 是 |  |  |
 | 蜻蜓 | Flying Kamakiri #1 | 4 | 1400 / 900 | 被战斗破坏送去墓地时 | `.summonCard .deck { attrs := [.wind], maxAtk := some 1500 } (some .attack)` | 是 |  | 是 |
 | 长毛兽化石 | Fossil Tusker | 4 | 1800 / 0 | 战斗破坏对方怪兽送去墓地时 | `.damage 400 0` |  |  |  |
+| 工具抓手 | Gadget Arms | 2 | 200 / 400 | 反转 | `.recover { series := some "Morphtronic", sort := .spellTrap }` |  |  |  |
+| 爆风蜥蜴 | Gale Lizard | 4 | 1400 / 700 | 反转 | `.bounce { spellTraps := false, side := some .opp }` |  |  |  |
 | 加把劲枪兵 | Ganbara Lancer | 5 | 1000 / 2000 | 通常召唤成功时 | `.summonCard .handOrGrave { name := some "加把劲枪兵" } (some .defense)` | 是 |  | 是 |
+| 齿轮齿轮人 Mk-2 | Geargiano Mk-II | 3 | 1000 / 500 | 通常召唤、反转召唤成功时 | `.summonCard .handOrGrave { series := some "Geargia" } (some .defense)` | 是 |  | 是 |
 | 宝石犰狳 | Gem-Armadillo | 4 | 1700 / 500 | 通常召唤成功时 | `.search { series := some "Gem-Knight" } false` | 是 |  | 是 |
 | 宝石龟 | Gem-Turtle | 4 | 0 / 2000 | 反转 | `.search { name := some "宝石骑士融合", sort := .spell none } false` | 是 |  |  |
 | 次世代军队 | Genex Army | 6 | 2300 / 1300 | 把 `{ series := some "Genex" }` 怪兽解放作上级召唤成功时 | `.destroyCard { side := some .opp }` | 是 |  | 是 |
@@ -506,8 +526,10 @@
 | 遗式兽 | Gishki Beast | 4 | 1500 / 1300 | 通常召唤成功时 | `.reborn { series := some "Gishki", maxLevel := 4 } true` | 是 |  | 是 |
 | 蟑螂宝宝 | Gokipon | 2 | 800 / 800 | 被战斗破坏送去墓地时 | `.search { races := [.insect], maxAtk := some 1500 } false` | 是 |  | 是 |
 | 地帝 格兰玛格 | Granmarg the Rock Monarch | 6 | 2400 / 1000 | 通常召唤成功时 | `.destroyCard { faceUp := false }` |  |  |  |
+| 强壮钓鱼人 | Grappler Angler | 1 | 100 / 100 | 直接攻击给与对方战斗伤害时 | `.reborn {} true` | 是 |  | 是 |
 | 墓场蠕动者 | Grave Squirmer | 1 | 0 / 0 | 被战斗破坏送去墓地时 | `.destroyCard {}` |  |  |  |
 | 守墓的咒术师 | Gravekeeper's Curse | 3 | 800 / 800 | 召唤·反转召唤·特殊召唤成功时 | `.damage 500 0` |  |  |  |
+| 守墓的番兵 | Gravekeeper's Guard | 4 | 1000 / 1900 | 反转 | `.bounce { spellTraps := false, side := some .opp }` |  |  |  |
 | 守墓的侦察者 | Gravekeeper's Spy | 4 | 1200 / 2000 | 反转 | `.summonCard .deck { series := some "Gravekeeper's", maxAtk := some 1500 } none` |  |  |  |
 | 重力球 | Gravitic Orb | 3 | 1100 / 700 | 反转 | `.positions false true { atk := true, dfn := true }` |  |  |  |
 | 绿色零件 | Green Gadget | 4 | 1400 / 600 | 通常召唤、特殊召唤成功时 | `.search { name := some "红色零件" } false` | 是 |  | 是 |
@@ -519,6 +541,8 @@
 | 薰风鹫 | Gusto Codor | 3 | 1000 / 400 | 战斗破坏对方怪兽送去墓地时 | `.summonCard .deck { attrs := [.wind], races := [.psychic], maxDef := some 1500 } none` | 是 |  | 是 |
 | 薰风鹏 | Gusto Gulldo | 3 | 500 / 500 | 从场上送去墓地时 | `.summonCard .deck { series := some "Gusto", maxLevel := 2 } none` | 是 |  | 是 |
 | 薰风松鼠 | Gusto Squirro | 2 | 0 / 1800 | 被卡的效果破坏送去墓地时 | `.summonCard .deck { series := some "Gusto", minLevel := 5 } none` | 是 |  | 是 |
+| 哈尼哈尼 | Hane-Hane | 2 | 450 / 500 | 反转 | `.bounce { spellTraps := false }` |  |  |  |
+| 智天使 哈维斯特 | Harvest Angel of Wisdom | 4 | 1800 / 1000 | 被战斗破坏送去墓地时 | `.recover { sort := .trap (some .counter) }` | 是 |  | 是 |
 | 纹章兽 巴西利斯克 | Heraldic Beast Basilisk | 4 | 1000 / 1400 | 战斗的伤害计算后，和怪兽战斗 | `.destroyFoe [.attack, .defense, .faceDown] { faceDown := true }` |  |  |  |
 | 英雄小子 | Hero Kid | 2 | 300 / 600 | 特殊召唤成功时 | `.swarm { f := { name := some "英雄小子" } }` | 是 |  | 是 |
 | 火灵使 希塔 | Hiita the Fire Charmer | 3 | 500 / 1500 | 反转 | `.control { attrs := [.fire] } { how := .hold }` |  |  |  |
@@ -533,30 +557,39 @@
 | 名工 虎铁 | Iron Blacksmith Kotetsu | 2 | 500 / 500 | 反转 | `.search { sort := .spell (some .equip) } false` |  |  |  |
 | 外界异物 | Jowls of Dark Demise | 2 | 200 / 100 | 反转 | `.control { faceDown := true } { how := .direct }` |  |  |  |
 | 废品同调士 | Junk Synchron | 3 | 1300 / 500 | 通常召唤成功时 | `.reborn { maxLevel := 2 } true true` | 是 |  | 是 |
+| 朱罗纪禽龙 | Jurrac Iguanon | 4 | 1700 / 700 | 战斗破坏对方怪兽时 | `.bounce { side := some .opp, faceUp := false }` | 是 |  |  |
 | KA-2 死亡钳 | KA-2 Des Scissors | 4 | 1000 / 1000 | 战斗破坏对方怪兽送去墓地时 | `.foe (.level 500) false` |  |  |  |
 | 暗黑界的刺客 卡其 | Kahkki, Guerilla of Dark World | 2 | 300 / 500 | 被效果丢弃去墓地时 | `.destroyMonster { faceDown := true }` |  |  |  |
 | 袋鼠冠军 | Kangaroo Champ | 4 | 800 / 700 | 战斗的伤害步骤结束时，和怪兽战斗 | `.tireFoe` |  |  |  |
 | 机巧蜘蛛 | Karakuri Spider | 2 | 400 / 500 | 攻击的伤害计算后，和表侧表示的 `{ attrs := [.dark] }` 怪兽战斗 | `.destroyFoe [.attack, .defense, .faceDown] { faceDown := true }` |  |  |  |
 | 钥匙鼠 | Key Mouse | 1 | 100 / 100 | 被战斗破坏送去墓地时 | `.search { races := [.beast], maxLevel := 3 } false` | 是 |  | 是 |
 | 国王骑士 | King's Knight | 4 | 1600 / 1400 | 通常召唤成功时，自己场上有表侧表示的「王后骑士」 | `.summonCard .deck { name := some "卫兵骑士" } none` | 是 |  | 是 |
+| 核成十字军 | Koa'ki Meiru Crusader | 4 | 1900 / 1300 | 战斗破坏对方怪兽时 | `.recover { series := some "Koa'ki Meiru", sort := .any }` | 是 |  |  |
 | 调试瓢虫女郎 | Lady Debug | 4 | 1700 / 1400 | 通常召唤、特殊召唤成功时 | `.search { races := [.cyberse], maxLevel := 3 } false` | 是 | 按卡名 |  |
+| 熔岩炮手 | Laval Cannon | 4 | 1600 / 900 | 通常召唤、反转召唤成功时 | `.reborn { series := some "Laval" } false (pile := .banished)` | 是 |  | 是 |
 | 熔岩炎树海的妖女 | Laval Forest Sprite | 2 | 300 / 200 | 从场上送去墓地时 | `.raise { f := { series := some "Laval" }, n := 200, per := some { myGrave := some { series := some "Laval" }, need := false } }` |  |  |  |
 | 锁猫 | Lock Cat | 3 | 1200 / 1000 | 通常召唤成功时 | `.reborn { races := [.beast], minLevel := 1, maxLevel := 1 } true true` | 是 |  | 是 |
+| 毒根王 | Lord Poison | 4 | 1500 / 1000 | 被战斗破坏送去墓地时 | `.reborn { races := [.plant], except := ["毒根王"] } false` |  |  |  |
 | 光灵使 莱娜 | Lyna the Light Charmer | 3 | 500 / 1500 | 反转 | `.control { attrs := [.light] } { how := .hold }` |  |  |  |
 | 机甲卫兵 | Machina Defender | 4 | 1200 / 1800 | 反转 | `.search { name := some "督战官 科文顿" } false` |  |  |  |
 | 机甲士兵 | Machina Soldier | 4 | 1600 / 1500 | 通常召唤成功时，自己场上没有别的怪兽 | `.summonCard .hand { series := some "Machina", except := ["机甲士兵"] } none` | 是 |  | 是 |
+| 魔力送葬士 | Magical Undertaker | 2 | 400 / 400 | 反转 | `.reborn { races := [.spellcaster], maxLevel := 4 } false` | 是 |  |  |
+| 圣魔术师 | Magician of Faith | 1 | 300 / 400 | 反转 | `.recover { sort := .spell none }` |  |  |  |
 | 炎龙 | Magna Drago | 2 | 1400 / 600 | 给与对方战斗伤害时 | `.grow { n := 200 }` |  |  |  |
 | 电磁蚊 | Magnetic Mosquito | 3 | 300 / 1000 | 反转 | `.destroyMonsters true true { races := [.machine] }` |  |  |  |
 | 光神机-闪空 | Majestic Mech - Senku | 4 | 1000 / 500 | 直接攻击给与对方战斗伤害时 | `.draw 1` |  |  |  |
 | 食恶餐刀鬼 | Malicevorous Knife | 2 | 600 / 100 | 通常召唤成功时 | `.reborn { series := some "Malicevorous", except := ["食恶餐刀鬼"] } false` | 是 |  | 是 |
 | 食人虫 | Man-Eater Bug | 2 | 450 / 600 | 反转 | `.destroyMonster { faceDown := true }` |  |  |  |
+| 暗之假面 | Mask of Darkness | 2 | 900 / 400 | 反转 | `.recover { sort := .trap none }` |  |  |  |
 | 假面龙 | Masked Dragon | 3 | 1400 / 1100 | 被战斗破坏送去墓地时 | `.summonCard .deck { races := [.dragon], maxAtk := some 1500 } none` | 是 |  | 是 |
 | 假面魔道士 | Masked Sorcerer | 4 | 900 / 1400 | 给与对方战斗伤害时 | `.draw 1` |  |  |  |
+| 魔神 大神机 | Mekanikal Arkfiend | 4 | 100 / 2100 | 给与对方战斗伤害时 | `.summonCard .handOrGrave { normal := true } none` | 是 |  | 是 |
 | 水精鳞-深渊琳德 | Mermail Abysslinde | 3 | 1500 / 1200 | 场上被破坏送去墓地时 | `.summonCard .deck { series := some "Mermail", except := ["水精鳞-深渊琳德"] } none` | 是 | 按卡名 |  |
 | 千年蝎 | Millennium Scorpion | 5 | 2000 / 1800 | 战斗破坏对方怪兽送去墓地时 | `.grow { n := 500 }` |  |  |  |
 | 伊比 | Minar | 3 | 850 / 750 | 被对方的效果从手卡丢弃去墓地时 | `.damage 1000 0` |  |  |  |
 | 地雷石人 | Mine Golem | 3 | 1000 / 1900 | 被战斗破坏送去墓地时 | `.damage 500 0` |  |  |  |
 | 冰帝 美比乌斯 | Mobius the Frost Monarch | 6 | 2400 / 1000 | 通常召唤成功时 | `.destroyCards [{ monsters := false }, { monsters := false }] true` | 是 |  | 是 |
+| 毛扎 | Moja | 1 | 100 / 100 | 被战斗破坏送去墓地时 | `.recover { races := [.beast], minLevel := 4, maxLevel := 4 }` | 是 |  | 是 |
 | 月光蝶 | Moonlit Papillon | 4 | 1200 / 1600 | 从场上送去墓地时 | `.summonCard .deck { series := some "Butterspy", maxLevel := 4 } none` | 是 |  | 是 |
 | 变形壶 | Morphing Jar | 2 | 700 / 600 | 反转 | `.handReset (some 5)` |  |  |  |
 | 母灰熊 | Mother Grizzly | 4 | 1400 / 1000 | 被战斗破坏送去墓地时 | `.summonCard .deck { attrs := [.water], maxAtk := some 1500 } (some .attack)` | 是 |  | 是 |
@@ -566,6 +599,7 @@
 | 杀人番茄 | Mystic Tomato | 4 | 1400 / 1100 | 被战斗破坏送去墓地时 | `.summonCard .deck { attrs := [.dark], maxAtk := some 1500 } (some .attack)` | 是 |  | 是 |
 | 纳米破坏者 | Nanobreaker | 4 | 1600 / 1800 | 攻击的伤害步骤开始时，攻击对象是表侧表示的 3 星以下的怪兽 | `.destroyFoe [.attack, .defense] { minLevel := 1, maxLevel := 3 }` |  |  |  |
 | 自然壁 | Naturia Cliff | 4 | 1500 / 1000 | 从场上送去墓地时 | `.summonCard .deck { series := some "Naturia", maxLevel := 4 } (some .attack)` | 是 |  | 是 |
+| 自然茄子 | Naturia Eggplant | 2 | 1000 / 700 | 从场上送去墓地时 | `.recover { series := some "Naturia", except := ["自然茄子"] }` | 是 |  | 是 |
 | 自然南瓜 | Naturia Pumpkin | 4 | 1400 / 800 | 通常召唤成功时，对方场上有怪兽 | `.summonCard .hand { series := some "Naturia" } none` | 是 |  | 是 |
 | 死之花 | Necro Fleur | 1 | 0 / 0 | 被卡的效果破坏送去墓地时 | `.summonCard .deck { name := some "时花之魔女" } none` | 是 |  |  |
 | 钢针螯 | Needle Burrower | 5 | 1700 / 1700 | 战斗破坏对方怪兽送去墓地时 | `.foe (.level 500) false` |  |  |  |
@@ -578,6 +612,7 @@
 | 氮素同调士 | Nitro Synchron | 2 | 300 / 100 | 作为 `{ series := some "Nitro" }` 怪兽的同调素材送去墓地时 | `.draw 1` |  |  |  |
 | 异色眼龙 | Odd-Eyes Dragon | 7 | 2500 / 2000 | 战斗破坏对方怪兽送去墓地时 | `.foe (.atk true) false` |  |  |  |
 | 执着的老魔术师 | Old Vindictive Magician | 2 | 450 / 600 | 反转 | `.destroyMonster { side := some .opp, faceDown := true }` |  |  |  |
+| 企鹅士兵 | Penguin Soldier | 2 | 750 / 500 | 反转 | `.bounceCards [{ spellTraps := false }, { spellTraps := false }] true` | 是 |  |  |
 | 娱乐伙伴 助手驴 | Performapal Friendonkey | 3 | 1600 / 600 | 通常召唤成功时 | `.summonCard .handOrGrave { series := some "Performapal", maxLevel := 4 } none` | 是 |  | 是 |
 | 小翼龙 | Petiteranodon | 2 | 500 / 500 | 被卡的效果破坏送去墓地时 | `.summonCard { fromDeck := true, limit := .noAttack } { races := [.dinosaur], minLevel := 4 } none` |  |  |  |
 | 幻影魔术士 | Phantom Magician | 3 | 600 / 700 | 被战斗破坏送去墓地时 | `.summonCard .deck { series := some "HERO", maxAtk := some 1000 } (some .defense)` | 是 |  | 是 |
@@ -585,6 +620,8 @@
 | 光子翼龙 | Photon Wyvern | 7 | 2500 / 2000 | 通常召唤、反转召唤成功时 | `.sweep { mine := false, monsters := true, faceUp := false }` |  |  |  |
 | 剧毒木乃伊 | Poison Mummy | 4 | 1000 / 1800 | 反转 | `.damage 500 0` |  |  |  |
 | 袖珍龙 | Poki Draco | 3 | 200 / 100 | 通常召唤成功时 | `.search { name := some "袖珍龙" } false` | 是 |  | 是 |
+| 占术姬 弓箭风精 | Prediction Princess Arrowsylph | 4 | 1000 / 1400 | 反转 | `.search { sort := .spell (some .ritual) } false true` | 是 |  |  |
+| 占术姬 水晶球水精 | Prediction Princess Crystaldine | 5 | 1400 / 2200 | 反转 | `.search { only := some .ritual } false true` | 是 |  |  |
 | 剑之女王 | Princess of Tsurugi | 3 | 900 / 700 | 反转 | `.tally 500 { oppSpellTraps := true, need := false }` |  |  |  |
 | 念力王牌机师 | Psychic Ace | 2 | 1000 / 0 | 场上的这张卡被解放时 | `.destroyCard {}` | 是 |  |  |
 | 念力帝皇 | Psychic Emperor | 6 | 2400 / 1000 | 通常召唤、特殊召唤成功时 | `.tally 500 { myGrave := some { races := [.psychic] }, need := false } true` |  |  |  |
@@ -599,6 +636,7 @@
 | 狂怒大地 | Raging Earth | 7 | 2000 / 1500 | 被战斗破坏送去墓地时 | `.destroyMonsters true true { faceDown := true, notAttrs := [.earth] }` |  |  |  |
 | 雷-鸣 | Rai-Mei | 3 | 1400 / 1200 | 被战斗破坏送去墓地时 | `.search { attrs := [.light], maxLevel := 2 } false` | 是 |  | 是 |
 | 剃刀蜥蜴 | Razor Lizard | 3 | 1500 / 300 | 攻击的伤害步骤开始时，攻击对象是里侧守备表示的怪兽，自己场上有别的表侧表示的 `{ races := [.reptile] }` 怪兽 | `.destroyFoe [.attack, .defense, .faceDown] { faceDown := true }` |  |  |  |
+| 重建鹿 | Rebuildeer | 4 | 1800 / 800 | 战斗破坏对方怪兽时 | `.reborn { races := [.cyberse], maxAtk := some 1500 } false` | 是 |  | 是 |
 | 红色零件 | Red Gadget | 4 | 1300 / 1500 | 通常召唤、特殊召唤成功时 | `.search { name := some "黄色零件" } false` | 是 |  | 是 |
 | 朱雀召唤士 | Red Sparrow Summoner | 4 | 1600 / 1300 | 被对方攻击的怪兽战斗破坏送去墓地时 | `.summonCard .deck { races := [.warrior], maxAtk := some 1500 } (some .attack)` | 是 |  | 是 |
 | 爬虫妖蛇 | Reptilianne Viper | 2 | 0 / 0 | 通常召唤成功时 | `.control {} { only := .noAtk }` | 是 |  | 是 |
@@ -609,6 +647,7 @@
 | 圣鸟 仙鹤 | Sacred Crane | 4 | 1600 / 400 | 特殊召唤成功时 | `.draw 1` |  |  |  |
 | 静寂之圣者 | Sage of Silence | 4 | 1400 / 1000 | 战斗破坏对方怪兽时 | `.later` |  |  |  |
 | 平稳之贤者 | Sage of Stillness | 4 | 1400 / 1000 | 战斗破坏对方怪兽时 | `.later` |  |  |  |
+| 打捞战士 | Salvage Warrior | 5 | 1900 / 1600 | 通常召唤成功时 | `.summonCard .handOrGrave { only := some .tuner } none` | 是 |  | 是 |
 | 三眼怪 | Sangan | 3 | 1000 / 600 | 从场上送去墓地时 | `.search { maxAtk := some 1500 } true` |  | 按卡名 |  |
 | 一刀两断侍 | Sasuke Samurai | 2 | 500 / 800 | 攻击的伤害步骤开始时，攻击对象是里侧守备表示的怪兽 | `.destroyFoe [.attack, .defense, .faceDown] { faceDown := true }` |  |  |  |
 | 星因士 左旗一 | Satellarknight Alsahm | 4 | 1400 / 1800 | 召唤·反转召唤·特殊召唤成功时 | `.damage 1000 0` | 是 | 按卡名 |  |
@@ -630,10 +669,12 @@
 | 声波干扰虫 | Sonic Jammer | 2 | 350 / 650 | 反转 | `.gag false true { spells := true }` |  |  |  |
 | 疾行机人 双球悠悠 | Speedroid Double Yoyo | 4 | 1400 / 1400 | 通常召唤成功时 | `.reborn { series := some "Speedroid", maxLevel := 3 } false` | 是 |  | 是 |
 | 魔导书士 巴特尔 | Spellbook Magician of Prophecy | 2 | 500 / 400 | 召唤·反转时 | `.search { series := some "Spellbook", sort := .spell none } false` |  |  |  |
+| 呼魂者 | Spirit Caller | 3 | 1000 / 1000 | 反转 | `.reborn { maxLevel := 3, normal := true } false` | 是 |  |  |
 | 光天使 天翼 | Star Seraph Scout | 4 | 1200 / 1800 | 通常召唤成功时 | `.summonCard .hand { series := some "Star Seraph" } none` | 是 |  | 是 |
 | 侵入魔鬼的呼唤者 | Steelswarm Caller | 4 | 1700 / 0 | 为 `{ series := some "Steelswarm" }` 怪兽的上级召唤而解放时 | `.summonCard .deck { series := some "Steelswarm", maxLevel := 4 } none` | 是 |  | 是 |
 | 地狱治安警察 | Stygian Security | 1 | 100 / 600 | 被战斗破坏送去墓地时 | `.summonCard .deck { races := [.fiend], minLevel := 1, maxLevel := 1 } none` |  |  |  |
 | 阳光妖精 | Sunny Pixie | 1 | 300 / 400 | 作为 `{ attrs := [.light] }` 怪兽的同调素材送去墓地时 | `.gainLP 1000` |  |  |  |
+| 超重武者 鼓-3 | Superheavy Samurai Drum | 1 | 300 / 300 | 场上被破坏送去墓地时 | `.reborn { series := some "Superheavy Samurai", except := ["超重武者 鼓-3"] } false` | 是 | 按卡名 |  |
 | 极星灵 暗精灵 | Svartalf of the Nordic Alfar | 5 | 1400 / 1600 | 通常召唤成功时 | `.recover { series := some "Nordic" }` | 是 |  | 是 |
 | 同调融合者 | Synchro Fusionist | 2 | 800 / 600 | 作为同调素材送去墓地时 | `.search { series := some "Polymerization", orSeries := some "Fusion", sort := .spell none } false` | 是 |  |  |
 | 同调士探索者 | Synchron Explorer | 2 | 0 / 700 | 通常召唤成功时 | `.reborn { series := some "Synchron" } false true` | 是 |  | 是 |
@@ -660,6 +701,7 @@
 | 吸血树熊 | Vampiric Koala | 4 | 1800 / 1500 | 和怪兽战斗给与对方战斗伤害时 | `.hurtGain` |  |  |  |
 | 血兰 | Vampiric Orchis | 4 | 1700 / 1000 | 通常召唤成功时 | `.summonCard .hand { name := some "死亡石斛" } none` | 是 |  | 是 |
 | 堇菜之魔女 | Violet Witch | 4 | 1100 / 1200 | 被战斗破坏送去墓地时 | `.search { races := [.plant], maxDef := some 1500 } false` |  |  |  |
+| 火山火箭弹 | Volcanic Rocket | 4 | 1900 / 1400 | 召唤·反转召唤·特殊召唤成功时 | `.search { series := some "Blaze Accelerator", sort := .any } false true` | 是 |  | 是 |
 | 大日立方体 | Vylon Cube | 3 | 800 / 800 | 作为 `{ attrs := [.light] }` 怪兽的同调素材送去墓地时 | `.search { sort := .spell (some .equip) } false` | 是 |  |  |
 | 荒野的女战士 | Warrior Lady of the Wasteland | 4 | 1100 / 1200 | 被战斗破坏送去墓地时 | `.summonCard .deck { attrs := [.earth], races := [.warrior], maxAtk := some 1500 } (some .attack)` | 是 |  | 是 |
 | 电气金鱼 | Wattbetta | 2 | 100 / 0 | 直接攻击给与对方战斗伤害时 | `.foeDiscard` |  |  |  |
@@ -667,6 +709,7 @@
 | 白衣忍者 | White Ninja | 4 | 1500 / 800 | 反转 | `.destroyMonster { faceDown := true, defense := some true }` |  |  |  |
 | 控件小子 | Widget Kid | 3 | 1500 / 900 | 通常召唤、特殊召唤成功时 | `.summonCard .hand { races := [.cyberse] } (some .defense)` | 是 | 按卡名 |  |
 | 发条蜜蜂 | Wind-Up Honeybee | 1 | 100 / 300 | 被战斗破坏送去墓地时 | `.summonCard .deck { series := some "Wind-Up", maxLevel := 4 } none` | 是 |  | 是 |
+| 薰风的贤者 温达尔 | Windaar, Sage of Gusto | 6 | 2000 / 1000 | 战斗破坏对方怪兽送去墓地时 | `.reborn { series := some "Gusto", maxLevel := 3 } true` | 是 |  | 是 |
 | 羽翼栗子球 | Winged Kuriboh | 1 | 300 / 200 | 场上被破坏送去墓地时 | `.relief { avoid := true }` |  |  |  |
 | 黑森林的魔女 | Witch of the Black Forest | 4 | 1100 / 1200 | 从场上送去墓地时 | `.search { maxDef := some 1500 } true` |  | 按卡名 |  |
 | 阿波克立普斯异虫 | Worm Apocalypse | 1 | 300 / 200 | 反转 | `.destroySpellTrap` |  |  |  |
@@ -675,11 +718,14 @@
 | 迪米克雷斯异虫 | Worm Dimikles | 4 | 1700 / 1400 | 反转 | `.grow { n := 300, dfn := true }` |  |  |  |
 | 风灵使 薇茵 | Wynn the Wind Charmer | 3 | 500 / 1500 | 反转 | `.control { attrs := [.wind] } { how := .hold }` |  |  |  |
 | XX-剑士 埃默斯布莱德 | XX-Saber Emmersblade | 3 | 1300 / 800 | 被战斗破坏送去墓地时 | `.summonCard .deck { series := some "X-Saber", maxLevel := 4 } none` | 是 |  | 是 |
+| XX-剑士 雷吉格拉 | XX-Saber Ragigura | 1 | 200 / 1000 | 通常召唤、特殊召唤成功时 | `.recover { series := some "X-Saber" }` | 是 |  | 是 |
 | 黄色零件 | Yellow Gadget | 4 | 1200 / 1200 | 通常召唤、特殊召唤成功时 | `.search { name := some "绿色零件" } false` | 是 |  | 是 |
+| 横纲犬 | Yokotuner | 1 | 800 / 600 | 通常召唤成功时 | `.summonCard { fromHand := true, fromGrave := true, negate := true } { only := some .tuner } none` | 是 |  | 是 |
 | 妖仙兽 凶旋岚 | Yosenju Magat | 6 | 2000 / 100 | 通常召唤成功时 | `.summonCard .deck { series := some "Yosenju", except := ["妖仙兽 凶旋岚"] } none` | 是 |  |  |
 | 雷帝 扎博尔格 | Zaborg the Thunder Monarch | 5 | 2400 / 1000 | 通常召唤成功时 | `.destroyMonster { faceDown := true }` |  |  |  |
 | 刷拉拉骑士 | Zubaba Knight | 3 | 1600 / 900 | 攻击的伤害步骤开始时，攻击对象是表侧守备表示的怪兽 | `.destroyFoe [.defense, .faceDown] { faceDown := true }` |  |  |  |
 | 死亡骆驼 | Des Lacooda | 3 | 500 / 600 | 反转召唤成功时 | `.draw 1` |  |  |  |
+| 番兵石人 | Golem Sentry | 4 | 800 / 1800 | 反转召唤成功时 | `.bounce { spellTraps := false, side := some .opp }` |  |  |  |
 | 花花矮蛋 | Humpty Grumpty | 3 | 1400 / 0 | 反转召唤成功时 | `.grow { n := 800 }` |  |  |  |
 | 朱罗纪暴龙 | Jurrac Tyrannus | 7 | 2500 / 1400 | 战斗破坏对方怪兽送去墓地时 | `.grow { n := 300 }` |  |  |  |
 | 美杜莎蠕虫 | Medusa Worm | 2 | 500 / 600 | 反转召唤成功时 | `.destroyMonster { side := some .opp, faceDown := true }` |  |  |  |
@@ -702,6 +748,7 @@
 | 凤凰 | Fenghuang | 6 | 2100 / 1800 | 召唤·反转时 | `.sweep { mine := false, faceUp := false }` |  |  |  |
 | 命运女郎·沃特莉 | Fortune Lady Water | 4 | ? / ? | 特殊召唤成功时，自己场上有「命运女郎·沃特莉」以外的「Fortune Lady」怪兽 | `.draw 2` |  |  |  |
 | 不死之炎鸟 | Fushi No Tori | 4 | 1200 / 0 | 给与对方战斗伤害时 | `.hurtGain` |  |  |  |
+| 齿轮齿轮加速人 | Geargiaccelerator | 4 | 1400 / 800 | 从场上送去墓地时 | `.recover { series := some "Geargia", except := ["齿轮齿轮加速人"] }` | 是 |  | 是 |
 | 基冈提斯 | Gigantes | 4 | 1900 / 1300 | 被战斗破坏送去墓地时 | `.sweep {}` |  |  |  |
 | 伟大天狗 | Great Long Nose | 5 | 1900 / 1700 | 给与对方战斗伤害时 | `.later` |  |  |  |
 | 阳炎兽 刻耳柏洛斯 | Hazy Flame Cerbereus | 6 | 2000 / 200 | 被破坏送去墓地时 | `.search { series := some "Hazy", sort := .any } false` | 是 |  | 是 |
@@ -709,6 +756,7 @@
 | 拘束足 | Holding Legs | 4 | 800 / 600 | 召唤·反转召唤·特殊召唤成功时 | `.bounceSets true true` |  |  |  |
 | 因菲尔诺 | Inferno | 4 | 1100 / 1900 | 战斗破坏对方怪兽送去墓地时 | `.damage 1500 0` |  |  |  |
 | 翡翠骑士 | Jade Knight | 4 | 1000 / 1800 | 被战斗破坏送去墓地时 | `.search { attrs := [.light], races := [.machine], minLevel := 4, maxLevel := 4 } false` | 是 |  | 是 |
+| 熔岩枪杖手 | Laval Lancelord | 6 | 2100 / 200 | 场上被破坏送去墓地时 | `.recover { attrs := [.fire] } .banished` | 是 |  | 是 |
 | 真六武众-阴鬼 | Legendary Six Samurai - Kageki | 3 | 200 / 2000 | 通常召唤成功时 | `.summonCard .hand { series := some "Six Samurai", maxLevel := 4 } none` | 是 |  | 是 |
 | 磨破罗魏 | Maharaghi | 4 | 1200 / 1700 | 召唤·反转时 | `.later` |  |  |  |
 | 威风妖怪·乌 | Majespecter Crow - Yata | 4 | 1000 / 1500 | 通常召唤、特殊召唤成功时 | `.search { series := some "Majespecter", sort := .spell none } false` | 是 | 按卡名 | 是 |
@@ -726,13 +774,16 @@
 | 疾行机人 竹马高跷 | Speedroid Horse Stilts | 4 | 1100 / 1100 | 通常召唤成功时 | `.summonCard .hand { series := some "Speedroid", maxLevel := 4 } none` | 是 |  | 是 |
 | 疾行机人 贝陀螺集合体 | Speedroid Terrortop | 3 | 1200 / 600 | 通常召唤、特殊召唤成功时 | `.search { series := some "Speedroid", except := ["疾行机人 贝陀螺集合体"] } false` | 是 | 按卡名 | 是 |
 | 玩具骑士 | Toy Knight | 4 | 200 / 1200 | 通常召唤、特殊召唤成功时 | `.summonCard .hand { name := some "玩具骑士" } none` | 是 |  | 是 |
+| 月读命 | Tsukuyomi | 4 | 1100 / 1400 | 召唤·反转时 | `.toFaceDown` |  |  |  |
 | 夜蔷薇之骑士 | Twilight Rose Knight | 3 | 1000 / 1000 | 通常召唤成功时 | `.summonCard .hand { races := [.plant], maxLevel := 4 } none` | 是 |  | 是 |
 | 女武神三女 | Valkyrie Dritte | 4 | 1000 / 1600 | 通常召唤、特殊召唤成功时 | `.search { series := some "Valkyrie", sort := .any, except := ["女武神三女"] } false` | 是 | 按卡名 |  |
+| 魔装战士 风龙 | Ventdra, the Empowered Warrior | 5 | 2000 / 800 | 从场上送去墓地时 | `.recover { races := [.dragon, .warrior, .spellcaster], normal := true }` | 是 |  |  |
 | 电气眼镜王蛇 | Wattcobra | 4 | 1000 / 500 | 直接攻击给与对方战斗伤害时 | `.search { series := some "Watt" } false` |  |  |  |
 | 电气长颈鹿 | Wattgiraffe | 4 | 1200 / 100 | 直接攻击给与对方战斗伤害时 | `.gag false true { spells := true, traps := true, quickPlays := true, counters := true, monsters := true, spellFx := true }` |  |  |  |
 | 电气金毛鼹 | Wattmole | 3 | 0 / 100 | 攻击的伤害步骤开始时，攻击对象是里侧守备表示的怪兽 | `.destroyFoe [.attack, .defense, .faceDown] { faceDown := true }` | 是 |  |  |
 | 辉白龙 暴源翼龙 | White Dragon Wyverburster | 4 | 1700 / 1800 | 从场上送去墓地时 | `.search { name := some "暗黑龙 坍缩星蛇" } false` | 是 |  |  |
 | XX-剑士 加尔塞姆 | XX-Saber Garsem | 4 | 1400 / 400 | 场上被卡的效果破坏送去墓地时 | `.search { series := some "X-Saber" } false` |  |  |  |
+| 夜叉 | Yaksha | 4 | 1900 / 1500 | 召唤·反转时 | `.bounce { monsters := false, side := some .opp }` | 是 |  | 是 |
 | 八俣大蛇 | Yamata Dragon | 7 | 2600 / 3100 | 给与对方战斗伤害时 | `.drawTo 5 false` |  |  |  |
 | 大和神 | Yamato-no-Kami | 6 | 2200 / 1200 | 战斗破坏对方怪兽时 | `.destroyCard { monsters := false, side := some .opp }` | 是 |  |  |
 | 八汰乌 | Yata-Garasu | 2 | 200 / 100 | 给与对方战斗伤害时 | `.later` |  |  |  |
@@ -742,6 +793,7 @@
 
 | 卡名 | 英文名 | 等级 | 攻 / 守 | 代价 | `IgnEffect` | 1 回合 1 次 | 发动的回合 |
 |---|---|---|---|---|---|---|---|
+| 深渊士兵 | Abyss Soldier | 4 | 1800 / 1300 | 丢弃 1 张手卡 `{ attrs := [.water] }` | `.trig (.bounce {})` | 是 |  |
 | 正义盟军 无限虫 | Ally of Justice Unlimiter | 2 | 600 / 200 | 这张卡 | `.trig (.setStat { who := (.one { side := some .mine, series := some "Ally of Justice" }), val := (.orig 2) })` |  |  |
 | 亚马逊射手 | Amazoness Archer | 4 | 1400 / 1000 | 解放 2 只 `{ faceDown := true }` | `.trig (.damage 1200 0)` |  |  |
 | 对空放花 | Anti-Aircraft Flower | 3 | 0 / 1600 | 解放 1 只 `{ races := [.insect], faceDown := true }` | `.trig (.damage 800 0)` |  |  |
@@ -750,6 +802,8 @@
 | 水伶女·灯鱼 | Aquaactress Tetra | 1 | 300 / 300 |  | `.trig (.search { series := some "Aquarium", sort := .any } false)` | 是 |  |
 | 甲蜂 | Armored Bee | 4 | 1600 / 1200 |  | `.trig (.setStat { who := (.one { side := some .opp }), val := .half })` | 是 |  |
 | 钢铁指猴 | Aye-Iron | 4 | 1600 / 1800 |  | `.trig (.grow { n := 400 })` | 是 | 这张卡不能攻击 |
+| 毛兽攻击者 | Beast Striker | 4 | 1850 / 400 | 丢弃 1 张手卡 | `.trig (.summonCard .deck { name := some "毛扎" } none)` | 是 |  |
+| 野兽战士 豹人 | Beast-Warrior Puma | 4 | 1600 / 1000 | 这张卡 | `.trig (.search { name := some "异次元超能人·星斗罗宾" } false true)` |  |  |
 | 黑龙之雏 | Black Dragon's Chick | 1 | 800 / 500 | 把这张卡送去墓地 | `.trig (.summonCard .hand { name := some "真红眼黑龙" } none)` |  |  |
 | 黑羽-龙卷之哈里肯 | Blackwing - Hurricane the Tornado | 1 | 0 / 0 |  | `.trig (.setStat { own := true, who := (.one { type := some .synchro }), val := .same, copy := true })` | 是 |  |
 | 加农炮兵 | Cannon Soldier | 4 | 1400 / 1300 | 解放 1 只 `{ faceDown := true }` | `.trig (.damage 500 0)` |  |  |
@@ -757,13 +811,19 @@
 | 卡片除外士 | Card Ejector | 3 | 400 / 400 |  | `.trig (.banishGrave { sort := .any })` | 是 |  |
 | 弹射龟 | Catapult Turtle | 5 | 1000 / 2000 | 解放 1 只 `{ faceDown := true }` | `.halfTributeAtk` | 是 |  |
 | 急匆匆弓手 | Chachaka Archer | 6 | 1200 / 1800 |  | `.trig .destroySpellTrap` | 是 |  |
+| 魔导剑士 沙里奥 | Charioteer of Prophecy | 4 | 1800 / 1300 | 丢弃 1 张手卡 `{ series := some "Spellbook", sort := .spell none }` | `.trig (.recover { races := [.spellcaster] })` | 是 |  |
 | 贤者 喀戎 | Chiron the Mage | 4 | 1800 / 1000 | 丢弃 1 张手卡 `{ sort := .spell none }` | `.trig (.destroyCard { monsters := false, side := some .opp })` | 是 |  |
 | 先史遗产 卡布雷拉投石机 | Chronomaly Cabrera Trebuchet | 4 | 0 / 1800 | 解放 1 只 `{ series := some "Chronomaly", faceDown := true, others := true }` | `.trig (.setStat { who := (.one { side := some .opp }), val := (.const 0) })` | 是 |  |
+| 热血兽士 狼吠 | Coach Soldier Wolfbark | 4 | 1600 / 1200 |  | `.trig (.reborn { attrs := [.fire], races := [.beastWarrior], minLevel := 4, maxLevel := 4 } true (neg := true))` | 按卡名 |  |
+| 星圣·候 | Constellar Rasalhague | 2 | 900 / 100 | 这张卡 | `.trig (.summonCard .handOrGrave { series := some "Constellar", except := ["星圣·候"] } (some .defense))` |  |  |
 | 电子化体操员 | Cyber Gymnast | 4 | 800 / 1800 | 丢弃 1 张手卡 | `.trig (.destroyMonster { side := some .opp, defense := some false })` | 是 |  |
 | 电控魔术师 | Cybernetic Magician | 6 | 2400 / 1000 | 丢弃 1 张手卡 | `.trig (.setStat { nonzero := true, own := true, who := (.one {}), val := (.const 2000) })` |  |  |
+| 异次元之主 | D.D.M. - Different Dimension Master | 5 | 1700 / 1500 | 丢弃 1 张手卡 `{ sort := .spell none }` | `.trig (.reborn {} false (pile := .banished))` | 是 |  |
 | 深海清道鲎 | Deep Sweeper | 4 | 1600 / 1300 | 这张卡 | `.trig .destroySpellTrap` |  |  |
 | 命运英雄 扣杀人 | Destiny HERO - Dunker | 4 | 1200 / 1700 | 丢弃 1 张手卡 `{ series := some "Destiny HERO", sort := .any }` | `.trig (.damage 500 0)` |  |  |
+| 神龙 默示龙 | Divine Dragon Apocralyph | 4 | 1000 / 1500 | 丢弃 1 张手卡 | `.trig (.recover { races := [.dragon] })` | 是 |  |
 | 缔结契约的龙之战士 | Dragonic Warrior | 4 | 1500 / 1000 | 丢弃 1 张手卡 | `.trig (.summonCard { fromHand := true, fromDeck := true, negate := true } { races := [.dragon], maxLevel := 4, except := ["缔结契约的龙之战士"] } none)` | 按卡名 |  |
+| 龙骑兵团-黑枪龙 | Dragunity Darkspear | 3 | 1000 / 1000 | 解放 1 只 `{ races := [.dragon], series := some "Dragunity", faceDown := true }` | `.trig (.reborn { races := [.wingedBeast], maxLevel := 4 } false)` | 是 |  |
 | 死镰杀手 | Dreadscythe Harvester | 8 | 2300 / 1600 | 解放 1 只 `{ races := [.insect], faceDown := true, others := true }` | `.trig (.grow { n := 500 })` |  |  |
 | 入魔鲸人 | Evilswarm Ketos | 4 | 1750 / 1050 | 这张卡 | `.trig (.destroyCard { monsters := false, side := some .opp })` |  |  |
 | 入魔鬼灯人 | Evilswarm O'lantern | 4 | 1650 / 1250 | 这张卡 | `.trig (.destroyMonster { side := some .opp })` |  |  |
@@ -771,16 +831,21 @@
 | 魔机马达·Ω | Fiendish Engine Ω | 8 | 2800 / 2000 |  | `.trig (.grow { n := 1000 })` | 是 |  |
 | 炎狱弓手 | Flamvell Archer | 3 | 1000 / 200 | 解放 1 只 `{ races := [.pyro] }` | `.trig (.raise { f := { series := some "Flamvell" }, n := 800, need := true })` | 是 |  |
 | 机动城的齿轮巨人 | Gear Golem the Moving Fortress | 4 | 800 / 2200 | 800 基本分 | `.trig .direct` | 是 |  |
+| 齿轮齿轮人 | Geargiano | 3 | 500 / 1000 | 这张卡 | `.trig (.reborn { races := [.machine], minLevel := 4, maxLevel := 4 } false (neg := true))` |  |  |
 | 盟军·次世代冷冻兵 | Genex Ally Solid | 2 | 500 / 1200 | 把 1 只 `{ attrs := [.water], series := some "Genex" }` 送去墓地 | `.trig (.draw 2)` | 是 |  |
 | 次世代博士 | Genex Doctor | 3 | 1500 / 1000 | 解放 1 只 `{ names := ["次世代控制员"] }` | `.trig (.destroyCard {})` |  |  |
+| 黄龙召唤士 | Golden Dragon Summoner | 4 | 1000 / 1000 | 解放 1 只 `{ faceDown := true }` | `.trig (.bounce { spellTraps := false })` | 按卡名 |  |
 | 光鳞飞鱼 | Golden Flying Fish | 4 | 1700 / 1000 | 解放 1 只 `{ races := [.fish], faceDown := true, others := true }` | `.trig (.destroyCard {})` |  |  |
 | 守墓的重炮手 | Gravekeeper's Cannonholder | 4 | 1400 / 1200 | 解放 1 只 `{ series := some "Gravekeeper's", faceDown := true, notNames := ["守墓的重炮手"] }` | `.trig (.damage 700 0)` |  |  |
 | 守墓的末裔 | Gravekeeper's Descendant | 4 | 1500 / 1200 | 解放 1 只 `{ series := some "Gravekeeper's", others := true }` | `.trig (.destroyCard { side := some .opp })` |  |  |
 | 灰翼龙 | Gray Wing | 3 | 1300 / 700 | 丢弃 1 张手卡 | `.trig .twice` |  |  |
+| 创世之预言者 | Herald of Creation | 4 | 1800 / 600 | 丢弃 1 张手卡 | `.trig (.recover { minLevel := 7 })` | 是 |  |
 | 链·射击手 | Iron Chain Blaster | 2 | 1100 / 0 | 把 1 只 `{ series := some "Iron Chain" }` 送去墓地 | `.trig (.damage 800 0)` | 是 |  |
+| 朱罗纪异特龙 | Jurrac Aeolo | 1 | 200 / 200 | 这张卡 | `.trig (.reborn { series := some "Jurrac", maxLevel := 4, except := ["朱罗纪异特龙"] } false)` |  |  |
 | 正义的同伴 海马侠 | Kaibaman | 3 | 200 / 700 | 这张卡 | `.trig (.summonCard .hand { name := some "青眼白龙" } none)` |  |  |
 | 空手道家 | Karate Man | 3 | 1000 / 1000 |  | `.trig (.setStat { who := .me, val := (.orig 2), own := true })` | 是 |  |
 | 孤火花 | Lonefire Blossom | 3 | 500 / 1400 | 解放 1 只 `{ races := [.plant] }` | `.trig (.summonCard .deck { races := [.plant] } none)` | 是 |  |
+| 光道召唤师 露米娜丝 | Lumina, Lightsworn Summoner | 3 | 1000 / 1000 | 丢弃 1 张手卡 | `.trig (.reborn { series := some "Lightsworn", maxLevel := 4 } false)` | 是 |  |
 | 投人的巨魔 | Man-Thro' Tro' | 4 | 1000 / 1000 | 解放 1 只 `{ type := some .normal, noToken := true, faceDown := true }` | `.trig (.damage 800 0)` |  |  |
 | 石像迎击炮 | Moai Interceptor Cannons | 4 | 1100 / 2000 |  | `.trig .turnSet` | 是 |  |
 | 幻奏的音姬 天才之莫扎特 | Mozarta the Melodious Maestra | 8 | 2600 / 2000 |  | `.trig (.summonCard .hand { attrs := [.light], races := [.fairy] } none)` | 是 | 不能特殊召唤（除了 `{ attrs := [.light] }` 以外） |
@@ -793,6 +858,7 @@
 | 凭依的血魂 | Possessed Dark Soul | 3 | 1200 / 800 | 这张卡 | `.trig (.controlAll { maxLevel := 3, minLevel := 1 })` |  |  |
 | 力量注射师 | Power Injector | 4 | 1300 / 1400 | 600 基本分 | `.trig (.raise { opp := true, f := { races := [.psychic] }, n := 500, need := true })` | 是 |  |
 | 念力跳跃者 | Psychic Jumper | 2 | 100 / 1500 | 1000 基本分 | `.trig (.swap { races := [.psychic], notNames := ["念力跳跃者"] } {} true true)` | 是 |  |
+| RAM云雄羊 | RAM Clouder | 4 | 1800 / 1000 | 解放 1 只 `{ faceDown := true }` | `.trig (.reborn { races := [.cyberse] } false)` | 按卡名 |  |
 | 薰风的疾风 莉兹 | Reeze, Whirlwind of Gusto | 5 | 1900 / 1400 | 1 张手卡放回卡组最下面 | `.trig (.swap { series := some "Gusto" } { faceDown := true })` | 是 |  |
 | 爬虫妖女·美杜莎 | Reptilianne Medusa | 6 | 2200 / 800 | 丢弃 1 张手卡 | `.trig (.setStat { who := (.one { side := some .opp }), val := (.const 0), noTurn := true })` |  |  |
 | 侍刀男爵 | Samurai Sword Baron | 4 | 1600 / 1200 |  | `.trig (.repos false true { dfn := true, down := some true })` | 是 |  |
@@ -801,10 +867,13 @@
 | 疾行机人 弹珠机卡丁车 | Speedroid Pachingo-Kart | 4 | 1800 / 1000 | 丢弃 1 张手卡 `{ races := [.machine] }` | `.trig (.destroyMonster { faceDown := true })` | 是 |  |
 | 冰结界的军师 | Strategist of the Ice Barrier | 4 | 1600 / 1600 | 丢弃 1 张手卡 `{ series := some "Ice Barrier" }` | `.trig (.draw 1)` | 是 |  |
 | 超传导恐兽 | Super Conductor Tyranno | 8 | 3300 / 1400 | 解放 1 只 `{ faceDown := true }` | `.trig (.damage 1000 0)` | 是 | 这张卡不能攻击 |
+| 创造之代行者 维纳斯 | The Agent of Creation - Venus | 3 | 1600 / 0 | 500 基本分 | `.trig (.summonCard .handOrDeck { name := some "神圣球体" } none)` |  |  |
 | 创世者的化身 | The Creator Incarnate | 4 | 1600 / 1500 | 这张卡 | `.trig (.summonCard .hand { name := some "创世神" } none)` |  |  |
 | 三眼死灵 | Three-Eyed Ghost | 3 | 900 / 800 | 把这张卡送去墓地 | `.trig (.search { attrs := [.dark], minLevel := 10, maxLevel := 10 } false)` | 按卡名 |  |
+| 发条猫咪 | Wind-Up Kitten | 2 | 800 / 500 |  | `.trig (.bounce { spellTraps := false, side := some .opp })` | 是 |  |
 | 哈·迪斯的使魔 | Winged Minion | 2 | 700 / 700 | 这张卡 | `.trig (.pump { f := { races := [.fiend] }, n := 700, dfn := true })` |  |  |
 | 死亡骆驼 | Des Lacooda | 3 | 500 / 600 |  | `.trig .turnSet` | 是 |  |
+| 番兵石人 | Golem Sentry | 4 | 800 / 1800 |  | `.trig .turnSet` | 是 |  |
 | 花花矮蛋 | Humpty Grumpty | 3 | 1400 / 0 |  | `.trig .turnSet` | 是 |  |
 | 朱罗纪暴龙 | Jurrac Tyrannus | 7 | 2500 / 1400 | 解放 1 只 `{ races := [.dinosaur], faceDown := true, others := true }` | `.trig (.grow { n := 500 })` |  |  |
 | 美杜莎蠕虫 | Medusa Worm | 2 | 500 / 600 |  | `.trig .turnSet` | 是 |  |
@@ -850,12 +919,14 @@
 | 英豪冠军 断钢剑王 | Heroic Champion - Excalibur | 4 阶 | 2000 / 2000 | 取除 2 个超量素材 | `.trig (.setStat { who := .me, val := (.orig 2), own := true })` | 是 |  |
 | 零鸟姬 冰鸟女妖 | Ice Princess Zereort | 5 阶 | 2500 / 2100 | 取除 1 个超量素材 | `.trig (.setStat { nonzero := true, again := true, who := (.one { side := some .opp }), val := (.const 0) })` |  |  |
 | 精怪王 | King of the Feral Imps | 4 阶 | 2300 / 2000 | 取除 1 个超量素材 | `.trig (.search { races := [.reptile] } false)` | 是 |  |
+| 虚空海龙 利维艾尔 | Leviair the Sea Dragon | 3 阶 | 1800 / 1600 | 取除 1 个超量素材 | `.trig (.reborn { maxLevel := 4 } false (own := false) (pile := .banished))` | 是 |  |
 | 失X-剑士 招来者 | M-X-Saber Invoker | 3 阶 | 1600 / 500 | 取除 1 个超量素材 | `.trig (.summonCard .deck { attrs := [.earth], races := [.warrior, .beastWarrior], minLevel := 4, maxLevel := 4 } (some .defense))` | 是 |  |
 | No.11 巨眼 | Number 11: Big Eye | 7 阶 | 2600 / 2000 | 取除 1 个超量素材 | `.trig (.control { faceDown := true } { loose := true })` | 是 | 这张卡不能攻击 |
 | No.17 海恶龙 | Number 17: Leviathan Dragon | 3 阶 | 2000 / 0 | 取除 1 个超量素材 | `.trig (.grow { n := 500 })` | 是 |  |
 | No.20 蚁岩土 辉蚁 | Number 20: Giga-Brilliant | 3 阶 | 1800 / 1800 | 取除 1 个超量素材 | `.trig (.raise { n := 300, need := true })` | 是 |  |
 | No.34 电算机兽 太字节 | Number 34: Terror-Byte | 3 阶 | 0 / 2900 | 取除 1 个超量素材 | `.trig (.control { maxLevel := 4, minLevel := 1, defense := some false } { loose := true })` | 是 |  |
 | No.50 黑玉米号 | Number 50: Blackship of Corn | 4 阶 | 2100 / 1500 | 取除 1 个超量素材 | `.sendBelow 1000` | 是 | 这张卡不能攻击 |
+| No.55 隆隆隆巨无霸 | Number 55: Gogogo Goliath | 4 阶 | 2400 / 1200 | 取除 1 个超量素材 | `.trig (.recover { attrs := [.earth], races := [.rock], minLevel := 4, maxLevel := 4 })` | 按卡名 |  |
 | 巡死神 收割者 | Pilgrim Reaper | 6 阶 | ? / ? | 取除 1 个超量素材 | `.trig (.mill 5 5 true)` | 按卡名 |  |
 | 超次元机器人 银河破坏王 | Superdimensional Robot Galaxy Destroyer | 10 阶 | 5000 / 2000 | 取除 1 个超量素材 | `.trig (.sweep { mine := false })` | 是 | 对方不能对应发动魔法·陷阱卡 |
 | 超重型炮塔列车 古斯塔夫最大炮 | Superdreadnought Rail Cannon Gustav Max | 10 阶 | 3000 / 3000 | 取除 1 个超量素材 | `.trig (.damage 2000 0)` | 是 |  |
@@ -875,8 +946,10 @@
 | 雷魔神-桑迦 | Sanga of the Thunder | 7 | 2600 / 2200 | 伤害计算时 | `.zeroAttacker` |  | 是 | 对方回合、这张卡被攻击时 |
 | 水魔神-斯迦 | Suijin | 7 | 2500 / 2400 | 伤害计算时 | `.zeroAttacker` |  | 是 | 对方回合、这张卡被攻击时 |
 | 零点守卫士 | Zero Gardna | 4 | 0 / 0 | 没有条件 | `.waboku` | 解放这张卡 |  |  |
+| 召唤兽 雷电 | Invoked Raidjin | 5 | 2200 / 2400 | 没有条件 | `.toFaceDown` |  | 是 |  |
 | 猫鲨 | Cat Shark | 2 阶 | 500 / 500 | 没有条件 | `.setStat { who := (.one { side := some .mine, type := some .xyz, maxRank := some 4 }), val := (.orig 2), dfn := true }` | 取除 1 个超量素材 | 是 |  |
 | 星圣·欧米伽星云 | Constellar Omega | 4 阶 | 2400 / 500 | 没有条件 | `.raise { f := { series := some "Constellar" }, n := 0, immune := some { kinds := [.spell, .trap] } }` | 取除 1 个超量素材 | 是 |  |
+| 星圣·昴星团 | Constellar Pleiades | 5 阶 | 2500 / 1500 | 没有条件 | `.bounce {}` | 取除 1 个超量素材 | 是 |  |
 | 神龙骑士 闪耀 | Divine Dragon Knight Felgrand | 8 阶 | 2800 / 1800 | 没有条件 | `.pump { n := 0, negate := true, immune := some {} }` | 取除 1 个超量素材 | 是 |  |
 | 入魔死神 塔那托斯 | Evilswarm Thanatos | 4 阶 | 2350 / 1350 | 没有条件 | `.grow { immune := some { kinds := [.monster] } }` | 取除 1 个超量素材 | 是 |  |
 | 钢铁巨兵 | Giant Soldier of Steel | 3 阶 | 1300 / 2000 | 没有条件 | `.relief { hurt := some { battle := false, foe := true }, dfn := 1000 }` | 取除 1 个超量素材 | 是 |  |
@@ -937,6 +1010,7 @@
 | 金色的魔象 | Great Mammoth of Goldfine | 融合怪兽 | 6 星 | 2200 / 1800 | `.fusion [{ name := some "美杜莎的亡灵" }, { name := some "龙僵尸" }]` |  |
 | 人形鳞虫 | Humanoid Worm Drake | 融合怪兽 | 7 星 | 2200 / 2000 | `.fusion [{ name := some "鳞虫" }, { name := some "人形史莱姆" }]` |  |
 | 召唤兽 墨瓦腊泥加 | Invoked Magellanica | 融合怪兽 | 8 星 | 3000 / 3300 | `.fusion [{ name := some "召唤师 阿莱斯特" }, { attrs := [.earth] }]` |  |
+| 召唤兽 雷电 | Invoked Raidjin | 融合怪兽 | 5 星 | 2200 / 2400 | `.fusion [{ name := some "召唤师 阿莱斯特" }, { attrs := [.wind] }]` | 诱发即时效果 |
 | 帝王龙 | Kaiser Dragon | 融合怪兽 | 7 星 | 2300 / 2000 | `.fusion [{ name := some "守城的翼龙" }, { name := some "妖精龙" }]` |  |
 | 雷神之怒 | Kaminari Attack | 融合怪兽 | 5 星 | 1900 / 1400 | `.fusion [{ name := some "耳天使" }, { name := some "大雷电球" }]` |  |
 | 混沌男巫 | Kamionwizard | 融合怪兽 | 4 星 | 1300 / 1100 | `.fusion [{ name := some "圣精灵" }, { name := some "黑魔族的幕帘" }]` |  |
@@ -981,6 +1055,7 @@
 | 幻层守护者 阿玛迪斯 | Armades, Keeper of Boundaries | 同调怪兽 | 5 星 | 2300 / 1500 | `.synchro {} {} true` | 这张卡进行战斗的场合，直到伤害步骤结束时对方不能发动魔法·陷阱·怪兽的效果 |
 | 黑羽-兵翼鸦 | Blackwing Armed Wing | 同调怪兽 | 6 星 | 2300 / 1000 | `.synchro { series := some "Blackwing" } {} true` | 这张卡攻击守备表示怪兽的场合，伤害步骤内攻击力上升 500，给与贯穿伤害 |
 | 天狼王 苍狼星 | Celestial Wolf Lord, Blue Sirius | 同调怪兽 | 6 星 | 2400 / 1500 | `.synchro {} {} true` | 诱发效果（场上被破坏送去墓地时） |
+| 巨人斗士 | Colossal Fighter | 同调怪兽 | 8 星 | 2800 / 1000 | `.synchro {} {} true` | 自己墓地·对方墓地每有 1 只 `{ races := [.warrior] }` 怪兽攻击力上升 100 · 诱发效果（被战斗破坏送去墓地时） |
 | 大薰风天鹰 | Daigusto Eguls | 同调怪兽 | 7 星 | 2600 / 1800 | `.synchro {} { series := some "Gusto" } true` |  |
 | 大薰风飞隼 | Daigusto Falcos | 同调怪兽 | 4 星 | 1400 / 1200 | `.synchro {} { series := some "Gusto" } true` | 诱发效果（同调召唤成功时） |
 | 暗黑终结龙 | Dark End Dragon | 同调怪兽 | 8 星 | 2600 / 2100 | `.synchro {} { attrs := [.dark] } true` | 起动效果 |
@@ -998,6 +1073,7 @@
 | 魔力人造人 | Magical Android | 同调怪兽 | 5 星 | 2400 / 1700 | `.synchro {} {} true` |  |
 | 强劲战士 | Mighty Warrior | 同调怪兽 | 6 星 | 2200 / 2000 | `.synchro {} {} true` | 诱发效果（战斗破坏对方怪兽时） |
 | 霞鸟 辉剑鸟 | Mist Bird Clausolas | 同调怪兽 | 3 星 | 0 / 2300 | `.synchro {} {} true` | 起动效果 |
+| 喷霞虫 | Mist Wurm | 同调怪兽 | 9 星 | 2500 / 1500 | `.synchro {} {} true 2` | 诱发效果（同调召唤成功时） |
 | 自然狮面草 | Naturia Leodrake | 同调怪兽 | 9 星 | 3000 / 1800 | `.synchro { attrs := [.earth] } { attrs := [.earth] } true` |  |
 | 极神圣帝 奥丁 | Odin, Father of the Aesir | 同调怪兽 | 10 星 | 4000 / 3500 | `.synchro { series := some "Nordic Ascendant" } {} true 2` | 起动效果 |
 | 东方龙 | Orient Dragon | 同调怪兽 | 6 星 | 2300 / 1000 | `.synchro {} {} true` | 诱发效果（同调召唤成功时） |
@@ -1014,6 +1090,7 @@
 | 猫鲨 | Cat Shark | 超量怪兽 | 2 阶 | 500 / 500 | `.xyz 2 2 2 false {}` | 有水属性怪兽作为超量素材时不会被战斗破坏 · 诱发即时效果 |
 | 星圣·毕星团 | Constellar Hyades | 超量怪兽 | 3 阶 | 1900 / 1100 | `.xyz 3 3 2 false { attrs := [.light] }` | 起动效果 |
 | 星圣·欧米伽星云 | Constellar Omega | 超量怪兽 | 4 阶 | 2400 / 500 | `.xyz 4 4 2 false { attrs := [.light] }` | 诱发即时效果 |
+| 星圣·昴星团 | Constellar Pleiades | 超量怪兽 | 5 阶 | 2500 / 1500 | `.xyz 5 5 2 false { attrs := [.light] }` | 诱发即时效果 |
 | 暗叛逆超量龙 | Dark Rebellion Xyz Dragon | 超量怪兽 | 4 阶 | 2500 / 2000 | `.xyz 4 4 2 false {}` | 起动效果 |
 | 神龙骑士 闪耀 | Divine Dragon Knight Felgrand | 超量怪兽 | 8 阶 | 2800 / 1800 | `.xyz 8 8 2 false {}` | 诱发即时效果 |
 | 入魔死神 塔那托斯 | Evilswarm Thanatos | 超量怪兽 | 4 阶 | 2350 / 1350 | `.xyz 4 4 2 false { attrs := [.dark] }` | 诱发即时效果 |
@@ -1027,6 +1104,7 @@
 | 零鸟姬 冰鸟女妖 | Ice Princess Zereort | 超量怪兽 | 5 阶 | 2500 / 2100 | `.xyz 5 5 2 false { races := [.wingedBeast] }` | 起动效果 |
 | 耳边风风鸟 | Kikinagashi Fucho | 超量怪兽 | 1 阶 | 0 / 0 | `.xyz 1 1 2 false {}` | 这张卡不受其他卡的效果影响 · 诱发即时效果 |
 | 精怪王 | King of the Feral Imps | 超量怪兽 | 4 阶 | 2300 / 2000 | `.xyz 4 4 2 false {}` | 起动效果 |
+| 虚空海龙 利维艾尔 | Leviair the Sea Dragon | 超量怪兽 | 3 阶 | 1800 / 1600 | `.xyz 3 3 2 false {}` | 起动效果 |
 | 失X-剑士 招来者 | M-X-Saber Invoker | 超量怪兽 | 3 阶 | 1600 / 500 | `.xyz 3 3 2 false {}` | 起动效果 |
 | 机装天使 引擎天兵 | Mechquipped Angineer | 超量怪兽 | 3 阶 | 1800 / 1000 | `.xyz 3 3 2 false {}` | 诱发即时效果 |
 | 风纪宫司 祝词 | Norito the Moral Leader | 超量怪兽 | 6 阶 | 2700 / 2000 | `.xyz 6 6 2 false { races := [.spellcaster] }` | 诱发即时效果 |
@@ -1036,6 +1114,7 @@
 | No.20 蚁岩土 辉蚁 | Number 20: Giga-Brilliant | 超量怪兽 | 3 阶 | 1800 / 1800 | `.xyz 3 3 2 false {}` | 起动效果 |
 | No.34 电算机兽 太字节 | Number 34: Terror-Byte | 超量怪兽 | 3 阶 | 0 / 2900 | `.xyz 3 3 3 false {}` | 起动效果 |
 | No.50 黑玉米号 | Number 50: Blackship of Corn | 超量怪兽 | 4 阶 | 2100 / 1500 | `.xyz 4 4 2 false {}` | 起动效果 |
+| No.55 隆隆隆巨无霸 | Number 55: Gogogo Goliath | 超量怪兽 | 4 阶 | 2400 / 1200 | `.xyz 4 4 2 false {}` | 自己场上表侧表示的 `{ side := some .mine }` 怪兽守备力上升 800 · 起动效果 |
 | No.81 超重型炮塔列车 优越多拉炮 | Number 81: Superdreadnought Rail Cannon Super Dora | 超量怪兽 | 10 阶 | 3200 / 4000 | `.xyz 10 10 2 false {}` | 诱发即时效果 |
 | No.94 极冰姬 晶零 | Number 94: Crystalzero | 超量怪兽 | 5 阶 | 2200 / 1600 | `.xyz 5 5 2 false { attrs := [.water] }` | 诱发即时效果 |
 | 巡死神 收割者 | Pilgrim Reaper | 超量怪兽 | 6 阶 | ? / ? | `.xyz 6 6 2 false {}` | 自己墓地·对方墓地每有 1 只 `{ attrs := [.dark] }` 怪兽攻击力和守备力上升 200 · 起动效果 |
@@ -1671,9 +1750,11 @@
 | 白魔导士 绒儿 | White Magician Pikeru | 怪兽 | During your Standby Phase: Gain 400 LP for each monster you control. |
 | XX-剑士 暗黑之魂 | XX-Saber Darksoul | 怪兽 | Once per turn, during the End Phase, if this card is in the GY because it was sent there from your field this turn: You can add 1 "X-Saber" monster from your Deck to your hand. |
 | 魔机马达·Ω | Fiendish Engine Ω | 怪兽 | During your End Phase: Special Summon 1 "Engine Token" (Machine-Type/EARTH/Level 1/ATK 200/DEF 200) in Attack Position. During the End Phase, if this effect of this card was used: Destroy this card. |
+| 光道召唤师 露米娜丝 | Lumina, Lightsworn Summoner | 怪兽 | Once per turn, during your End Phase: Send the top 3 cards of your Deck to the GY. |
 | 疫病狼 | Plague Wolf | 怪兽 | Once per turn, during the End Phase, if this effect was activated: Destroy this card. |
 | 异次元的案内人 | D.D. Guide | 怪兽 | During each player's End Phase, your opponent selects 1 card from the Graveyard of this card's controller and removes it from play. |
 | 暗黑之宝箱怪 LV1 | Dark Mimic LV1 | 怪兽 | Once per turn, during your Standby Phase: You can send this card to the GY; Special Summon 1 "Dark Mimic LV3" from your hand or Deck. |
+| 核成十字军 | Koa'ki Meiru Crusader | 怪兽 | During each of your End Phases, destroy this card unless you send 1 "Iron Core of Koa'ki Meiru" from your hand to the Graveyard or reveal 1 Beast-Warrior-Type monster in your hand. |
 | 光神机-闪空 | Majestic Mech - Senku | 怪兽 | During the End Phase of the turn this card was Summoned: Send it to the Graveyard. |
 | 谜之剑士 LV2 | Mystic Swordsman LV2 | 怪兽 | During the End Phase, if this card destroyed a monster by battle this turn: You can send this face-up card to the Graveyard; Special Summon 1 "Mystic Swordsman LV4" from your hand or Deck. |
 | 妖仙兽 凶旋岚 | Yosenju Magat | 怪兽 | During the End Phase, if this card was Special Summoned this turn: Return it to the hand. |
@@ -1751,7 +1832,7 @@
 |---|---|
 | 其他通常魔法、速攻魔法、通常陷阱、反击陷阱的效果（召唤无效的其他写法、回到手卡、表示形式变更的其他写法、其他代价……） | 2823 张 |
 | 留在场上的卡的其他持续效果（永续、装备、场地魔法，永续陷阱） | 1603 张 |
-| 额外卡组的怪兽的其他素材写法（「卡名不同的怪兽」「包含……的怪兽」「效果怪兽」……）、其他效果（其他召唤条件、取除超量素材之后的其他效果、看连接标记的效果……） | 2070 张 |
+| 额外卡组的怪兽的其他素材写法（「卡名不同的怪兽」「包含……的怪兽」「效果怪兽」……）、其他效果（其他召唤条件、取除超量素材之后的其他效果、看连接标记的效果……） | 2064 张 |
 | 有效果的仪式怪兽，其他仪式魔法（别的写法、仪式召唤收录不了的怪兽、解放墓地的怪兽……） | 211 张 |
 | 灵摆效果（灵摆区的卡的效果；没有灵摆效果的灵摆怪兽已经收录） | 386 张 |
-| 其他效果怪兽的效果（其他诱发效果、起动效果、诱发即时效果、永续效果……） | 5600 张 |
+| 其他效果怪兽的效果（其他诱发效果、起动效果、诱发即时效果、永续效果……） | 5537 张 |

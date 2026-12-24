@@ -47,7 +47,9 @@ It gains 300 ATK/DEF.」「All EARTH monsters on the field gain 500 ATK and lose
 「When …: You can」的选发效果会「错过时点」，记为 `canMiss`），
 或者是一个起动效果的效果怪兽（比如加农炮兵的「You can Tribute 1 monster; inflict 500 damage to your opponent.」、
 弹射龟的「Once per turn: You can Tribute 1 monster; inflict damage to your opponent equal to half the Tributed monster's ATK on the field.」；
-没有代价的起动效果只收录「Once per turn」或者按卡名计算的「You can only use this effect of … once per turn」的），
+没有代价的起动效果只收录「Once per turn」或者按卡名计算的「You can only use this effect of … once per turn」的；
+只支付基本分的可以没有次数限制：创造之代行者 维纳斯的「You can pay 500 LP; Special Summon 1 "Mystical Shine Ball"
+from your hand or Deck.」），
 或者是一个从场上发动的诱发即时效果的效果怪兽（比如陷阱处理班 A组的「When your opponent activates a Trap Card, Tribute this face-up card to negate the activation of the Trap Card and destroy it.」、
 雷魔神-桑迦的「Once while face-up on the field, during damage calculation in your opponent's turn, if this card is being attacked (Quick Effect): You can target the attacking monster; make that target's ATK 0 during damage calculation only.」；
 只收录代价是解放这张卡、或者限制发动次数的；死灵骑士的「Cannot be Special Summoned. When a monster effect is activated (Quick Effect): Tribute this face-up card; negate the activation, and if you do, destroy that monster.」
@@ -85,7 +87,8 @@ negate the Summon, and if you do, destroy that monster(s).」）的时点是 `.s
 墓地的怪兽也可以选（连接怪兽除外），收录迅捷河狸（「When this card is Normal Summoned: You can Special Summon 1 Level 3 or lower "Nimble" monster from your Deck or GY.」）、
 加把劲枪兵（「… 1 "Ganbara Lancer" from your hand or Graveyard in face-up Defense Position.」）、娱乐伙伴 助手驴，
 以及黑魔术的帷幕（「Pay 1000 LP; Special Summon 1 DARK Spellcaster-Type monster from your hand or Graveyard.」，记为 `cost := .payLP 1000`）。
-墓地的卡不算在回合长度的预算里，所以从墓地特殊召唤的怪兽效果只收录「When this card is Normal Summoned」诱发的（`TrigAbility.ok`）；检索也一样，「from your Deck or GY」（从卡组或墓地）加入手卡记为 `.search 条件 false true`（第三个参数是「也可以从墓地」），墓地里只能选怪兽卡，现在收录的是龙破坏之证（「Add 1 "Buster Blader" from your Deck or GY to your hand.」）；不给糖就捣蛋！（两种卡名任选一种）还没有收录；
+「from your Deck or GY」（从卡组或墓地）加入手卡记为 `.search 条件 false true`（第三个参数是「也可以从墓地」）：龙破坏之证（「Add 1 "Buster Blader" from your Deck or GY to your hand.」）、占术姬 弓箭风精（仪式魔法卡）；不给糖就捣蛋！（两种卡名任选一种）还没有收录。
+墓地的卡不算在回合长度的预算里，所以怪兽的效果从墓地特殊召唤、加入手卡，让场上的卡回到手卡，特殊召唤衍生物，把怪兽变成里侧守备表示，每发动一次都要用掉 1 次 `Player.effectsLeft`（见 `TurnBound.lean`；开局时按双方的卡给足次数，实际对局用不完）；这些效果的写法在 `BIG_DOES` 里，诱发效果、起动效果（`IGN_COSTS` 的各种代价）、诱发即时效果共用；
 「Target 1 … in your GY; add it to your hand.」（以自己墓地 1 张……为对象加入手卡）记为 `.recover 条件`，
 收录死者转生（「Discard 1 card, then target 1 monster in your GY; add it to your hand.」）、战士生还、古代的整备场，
 以及能选魔法卡的魔法石采掘（「Discard 2 cards, then target 1 Spell in your GY; add it to your hand.」，记为 `cost := .discard 2`）、
@@ -121,7 +124,9 @@ then target 1 card in your opponent's GY; banish that target.」是没有时点�
 回到手卡：「destroy it / that target」换成「return it / that target to the hand」的魔法卡、通常陷阱记为 `.bounce 条件`：
 强制脱出装置的「Target 1 monster on the field; return that target to the hand.」是 `.bounce { spellTraps := false }`
 （回到持有者的手卡，额外卡组的怪兽回到额外卡组，「送去墓地时」的效果不诱发）。能以表侧表示的魔法陷阱卡为对象的
-回到手卡会让「预算」增加，只收录有丢弃手卡的代价的（喧闹的邪恶灵、惊煌甩尾的这一句没有代价，没有收录）。
+回到手卡会让「预算」增加，魔法卡、陷阱卡只收录有丢弃手卡的代价的（喧闹的邪恶灵、惊煌甩尾的这一句没有代价，没有收录）；
+怪兽的效果没有这个限制（夜叉、深渊士兵、星圣·昴星团）。「target up to 2 monsters on the field; return those targets to the hand」
+记为 `.bounceCards [条件, 条件] true`（企鹅士兵、喷霞虫）。
 束缚的永续陷阱写着「When that monster is destroyed, destroy this card.」（六芒星之咒缚）的记为 `staysOnLeave := true`：
 它的怪兽被除外、回到手卡、被解放、作为素材离场的话，它不连着怪兽留在场上；「When it leaves the field, destroy this card.」
 （暗之咒缚）照样送去墓地。

@@ -1570,8 +1570,8 @@ TRAP_TEMPLATES += [(DESTROY_MULTI, lambda m: (".free",) + destroy_multi(m))]
 # `FieldFilter` as `destroy_target`): Compulsory Evacuation Device ("1 monster on the field"). Returning a face-up
 # Spell/Trap to the hand grows the budget by 30 (see YuGiOh/TurnBound.lean), so a card that can target one must have a
 # discard cost (`CardKind.effect?`); Spiritualism ("1 Spell/Trap your opponent controls") and Vivid Tail ("1 card you
-# control") have none and are left out. Monster effects that return cards to the hand are not modeled (their budget
-# does not fit: Penguin Soldier, Constellar Pleiades), nor are "return all" cards (Giant Trunade, Storming Mirror Force).
+# control") have none and are left out. Monster effects that return cards to the hand are in BIG_DOES; "return
+# all" cards (Giant Trunade, Storming Mirror Force) are not modeled.
 BOUNCE_WHAT = FIELD_WHAT + r"; return (?:it|that target) to the (?:owner's )?hand\."
 
 
@@ -2145,15 +2145,20 @@ TOKEN_SPELL = (rf'Special Summon ([1-5]) "([^"]+? Token)s?" \(({RACE_RE})(?:-Typ
                r"( (?:They|These Tokens|This Token) cannot be Tributed for a Tribute Summon\.)?")
 
 
-def token_spec(m: re.Match) -> str:
-    """The `TokenSpec` of the Token named in a text matched with TOKEN_SPELL, checked against the card data."""
-    t = TOKENS.get(m[2])
-    stats = (m[3], m[4], int(m[5]), int(m[6]), int(m[7]))
+def token_spec_of(en: str, race: str, attr: str, level: str, atk: str, dfn: str, no_tribute: bool) -> str:
+    """The `TokenSpec` of the Token named `en` with the stats in the text, checked against the card data."""
+    t = TOKENS.get(en)
+    stats = (race, attr, int(level), int(atk), int(dfn))
     if t is None or (t["typeLine"][0], t.get("attribute"), t.get("level"), t.get("atk"), t.get("def")) != stats:
-        raise Unsupported(f"token {m[2]}")
-    name = json.dumps(TOKEN_ZH.get(m[2], m[2]), ensure_ascii=False)
-    return (f"{{ name := {name}, level := {m[5]}, atk := {m[6]}, dfn := {m[7]}, race := .{RACE_LEAN[m[3]]}, "
-            f"attr := .{ATTR_LEAN[m[4]]}" + (", noTribute := true" if m[9] else "") + " }")
+        raise Unsupported(f"token {en}")
+    name = json.dumps(TOKEN_ZH.get(en, en), ensure_ascii=False)
+    return (f"{{ name := {name}, level := {level}, atk := {atk}, dfn := {dfn}, race := .{RACE_LEAN[race]}, "
+            f"attr := .{ATTR_LEAN[attr]}" + (", noTribute := true" if no_tribute else "") + " }")
+
+
+def token_spec(m: re.Match) -> str:
+    """The `TokenSpec` of the Token named in a text matched with TOKEN_SPELL."""
+    return token_spec_of(m[2], m[3], m[4], m[5], m[6], m[7], bool(m[9]))
 
 
 def token_spell(m: re.Match) -> str:
@@ -3030,8 +3035,7 @@ MONSTER_TRIGGER_TEMPLATES = [
     (BATTLE_DESTROYED + r'[Yy]ou can Special Summon 1 "([^"]+)" from your hand or Deck\.',
      lambda m: trig(".battleDestroyed", f".summonCard .handOrDeck {name_filter(m[1])} none", optional=True,
                     can_miss=when_can_miss(m))),
-    # "from your Deck or GY" / "from your hand or GY": only "When this card is Normal Summoned" (`TrigAbility.ok`:
-    # the GY is not in the budget of YuGiOh/TurnBound.lean, the Normal Summon of the turn pays for it).
+    # "from your Deck or GY" / "from your hand or GY" when this card is Normal Summoned (other times: BIG_DOES).
     # Nimble Beaver, Ganbara Lancer, Performapal Friendonkey.
     (rf"When this card is Normal Summoned: You can Special Summon 1 (?:Level (\d+) or lower )?{MON_WHO}monster "
      r"from your (hand|Deck) or (?:GY|Graveyard)(?: in face-up (Defense) Position)?\.",
@@ -3048,8 +3052,8 @@ MONSTER_TRIGGER_TEMPLATES = [
     # Malicevorous Knife, Guiding Light, Speedroid Double Yoyo), also with the effects negated (`neg`, `Monster.negate`:
     # Junk Synchron, Black Salvo, Motivating Captain, Crane Crane, Synchron Explorer, and Lock Cat's older wording "you
     # can select ... and Special Summon it in face-up Defense Position. Its effects are negated."). Only "When this card
-    # is Normal Summoned" (`TrigAbility.ok`: the Normal Summon of the turn pays for the GY card). Revivals that fix the
-    # Attack Position or destroy the monster later are left out (the sentence goes on).
+    # is Normal Summoned" (other times: BIG_DOES). Revivals that fix the Attack Position or destroy the monster later
+    # are left out (the sentence goes on).
     (rf"When this card is Normal Summoned: You can target 1 (?:Level (\d+)( or lower)? )?{MON_WHO}monster in your "
      rf"(?:GY|Graveyard){EXCEPT}; add (?:it|that target) to your hand\.",
      lambda m: trig("(.summoned false)", f".recover {card_filter(m[3], **level_upto(m[1], m[2]), **excepts(m))}",
@@ -3113,8 +3117,8 @@ MONSTER_TRIGGER_TEMPLATES = [
      lambda m: trig("(.discarded true true)", f".damage {m[1]} 0")),
 ]
 # "If this card is Special Summoned" / "Normal or Special Summoned" / "Summoned" (`TrigWhen.spSummoned`: the scripts
-# register the effect for EVENT_SPSUMMON_SUCCESS, also EVENT_SUMMON_SUCCESS, also EVENT_FLIP_SUMMON_SUCCESS). Only
-# effects that do not grow the position (`TrigEffect.safe`, `TrigAbility.ok`). Optional "When ...: You can" ones have no
+# register the effect for EVENT_SPSUMMON_SUCCESS, also EVENT_SUMMON_SUCCESS, also EVENT_FLIP_SUMMON_SUCCESS). Effects
+# that grow the position (`TrigEffect.safe`) are in BIG_DOES. Optional "When ...: You can" ones have no
 # EFFECT_FLAG_DELAY and can miss the timing; "If ...: You can" ones have it. Sacred Crane and Ipiria draw (mandatory),
 # Gravekeeper's Curse inflicts 500 (mandatory), Satellarknight Alsahm can inflict 1000; the Gadgets, Sniffer Dragon,
 # Genex Blastfan, Constellar Zubeneschamali, Gishki Abyss, Lady Debug and Satellarknight Deneb search; Daybreaker, Gimmick
@@ -3296,7 +3300,7 @@ TRIG_WHEN = [
     (r"(?P<wi>Each time) this card destroys 1 monster on your opponent's side of the field by battle and sends it to "
      r"the (?:GY|Graveyard), ", lambda m: "(.destroysByBattle true)"),
     (r"(?P<wi>When|If) this card destroys (?:a|an opponent's) monster by battle(?P<tg> and sends it to the "
-     r"(?:GY|Graveyard))?(?:: |, (?=you can|your opponent cannot))",
+     r"(?:GY|Graveyard))?(?:: |, (?=you can|your opponent cannot|Special Summon 1 \"))",
      lambda m: f"(.destroysByBattle {'true' if m['tg'] else 'false'})"),
     (r"(?P<wi>When|If|Each time) this card inflicts [Bb]attle [Dd]amage to your opponent(?:'s Life Points)?"
      r"(?P<dir> by a direct attack)?(?::|,) ",
@@ -3556,6 +3560,140 @@ TRIG_DOES = [
     (r"(?P<opt>This card's ATK becomes) half the opponent's LP\.", lambda m: set_stat(".me", ".foeLP", own=True)),
 ]
 
+# Effects of monsters that make the position bigger (`TrigEffect.units`: their activation spends `Player.effectsLeft`,
+# see YuGiOh/TurnBound.lean): returning targets to the hand, adding or Special Summoning a card in the GY, Tokens, a
+# monster turned face-down. BIG_DOES has the text after "You can" (or the whole mandatory effect) and the `TrigEffect`;
+# it is used for triggers (TRIG_DOES), ignition effects with any cost (IGN_COSTS) and one quick effect.
+BIG_FIELD = (r"(?P<bf>face-up |Set |face-down )?(?P<bn>card|monster|Spell/Trap(?: Card)?|Spell or Trap Card) "
+             r"(?P<bw>on the field|your opponent controls|you control|on your opponent's side of the field)")
+BIG_HAND = r"to (?:the|its|their) (?:owner's |owners' )?hands?"
+BIG_WHO = rf"(?:Level (?P<lv>\d+) (?P<lo>or lower |or higher )?)?(?P<who>(?:{ATTR_RE} )?(?:{RACES_RE})?{SERIES_RE}) ?"
+BIG_GY = r"(?:GY|Graveyard)"
+BIG_NOUN = rf"(?P<noun>{NOUN_RE}|Spell or Trap Card|Tuner(?: monster)?|Ritual Monster){TRIG_STAT}"
+BIG_MON = rf"(?P<noun>monster|Normal Monster|Tuner(?: monster)?){TRIG_STAT}"
+BIG_DFN = r"(?P<dfn> in (?:face-up )?Defense Position)?"
+BIG_TAIL = (r"(?:, but (?:it cannot attack(?P<direct> directly)?(?P<limit>)(?: this turn)?|(?P<neg>its effects are "
+            rf"negated|negate its effects|it has its effects negated)|{END_LEAVE})(?:, also {END_LEAVE})?)?")
+
+
+def big_field(m: re.Match) -> str:
+    """The `FieldFilter` of BIG_FIELD."""
+    face = {"face-down ": "Set "}.get(m["bf"], m["bf"])
+    noun = "Spell/Trap" if m["bn"].startswith("Spell") else m["bn"]
+    where = {"on your opponent's side of the field": "your opponent controls"}.get(m["bw"], m["bw"])
+    return field_filter(face, noun, where)
+
+
+def big_filter(m: re.Match) -> str:
+    """The `CardFilter` of BIG_WHO and BIG_NOUN ("Spell or Trap Card", "Tuner" and "Ritual Monster": `CardFilter.only`)
+    or BIG_MON."""
+    if m["noun"] == "Ritual Monster":
+        return card_filter(m["who"], only="some .ritual", **trig_extra(m))
+    if m["noun"].startswith("Tuner"):
+        return card_filter(m["who"], only="some .tuner", **trig_extra(m))
+    return search_filter(m["who"], m["noun"].replace("Spell or Trap", "Spell/Trap"), **trig_extra(m))
+
+
+def big_src(src: str) -> str:
+    """"hand or Graveyard" as SUMMON_SRC has it."""
+    return src.replace("Graveyard", "GY")
+
+
+def big_reborn(m: re.Match, f: str, pile: str | None = None, own: bool = True) -> str:
+    """The `TrigEffect.reborn` of a text with BIG_DFN and BIG_TAIL."""
+    g = m.groupdict()
+    lim = summon_limit(m) if "limit" in g else None
+    return (f".reborn {f} {'true' if g.get('dfn') else 'false'}" + (" (neg := true)" if g.get("neg") else "")
+            + (f" (lim := {lim})" if lim else "") + ("" if own else " (own := false)")
+            + (f" (pile := .{pile})" if pile else ""))
+
+
+# Tokens in Defense Position (TOKEN_SPELL has the other order of the words too): Cactus Fighter, Chewbone
+BIG_TOKEN = (rf'Special Summon (?P<kn>[1-5]) "(?P<kt>[^"]+? Token)s?" \((?P<kr>{RACE_RE})(?:-Type)?/(?P<ka>{ATTR_RE})/'
+             r"Level (?P<kl>\d+)/ATK (?P<kk>\d+)/DEF (?P<kd>\d+)\)(?P<ko> to your opponent's (?:side of the )?field)?"
+             r" in Defense Position(?P<kp> to your opponent's (?:side of the )?field)?\."
+             r"(?P<kx> (?:They|These Tokens|This Token) cannot be Tributed for a Tribute Summon\.)?")
+
+
+def big_tokens(m: re.Match) -> str:
+    """The `TrigEffect.tokens` of BIG_TOKEN."""
+    t = token_spec_of(*(m[k] for k in ("kt", "kr", "ka", "kl", "kk", "kd")), bool(m["kx"]))
+    return f".tokens {t} {m['kn']}" + (" true" if m["ko"] or m["kp"] else "")
+
+
+BIG_DOES = [
+    # Tokens (`TrigEffect.tokens`)
+    (BIG_TOKEN, big_tokens),
+    # "target 1 monster your opponent controls; return that target to the hand." (`TrigEffect.bounce`): Hane-Hane, Gale
+    # Lizard, Yaksha, Abyss Soldier. Guardian Statue ("return 1 monster on your opponent's side of the field") is left
+    # out: its script checks at resolution that the opponent still controls the target.
+    (rf"[Tt]arget 1 {BIG_FIELD}; return (?:it|that target) {BIG_HAND}\.", lambda m: f".bounce {big_field(m)}"),
+    (rf"[Ss]elect 1 {BIG_FIELD} and return it {BIG_HAND}\.", lambda m: f".bounce {big_field(m)}"),
+    # "target up to 2 monsters on the field; return those targets to the hand." (`TrigEffect.bounceCards`):
+    # Penguin Soldier, Mist Wurm (up to 3 cards the opponent controls)
+    (r"[Tt]arget up to (?P<bk>[23]) (?P<bm>cards|monsters|Spells/Traps) (?P<bw>on the field|your opponent controls); "
+     rf"return (?:them|those targets) {BIG_HAND}\.",
+     lambda m: ".bounceCards [" + ", ".join([field_filter(None, {"cards": "card", "monsters": "monster"}.get(
+         m["bm"], "Spell/Trap"), m["bw"])] * int(m["bk"])) + "] true"),
+    # A card in the own GY to the hand (`TrigEffect.recover`): Magician of Faith, Constellar Antares, Herald of
+    # Creation; a banished one: Laval Lancelord
+    (rf"[Tt]arget 1 {BIG_WHO}{BIG_NOUN} in your {BIG_GY}{EXCEPT}; add (?:it|that target) to your hand\.",
+     lambda m: f".recover {big_filter(m)}"),
+    (rf"[Ss]elect 1 {BIG_WHO}{BIG_NOUN} in your {BIG_GY}{EXCEPT},? and add it to your hand\.",
+     lambda m: f".recover {big_filter(m)}"),
+    (rf'[Tt]arget 1 "(?P<nm>[^"]+)" in your {BIG_GY}; add (?:it|that target) to your hand\.',
+     lambda m: f".recover {name_filter(m['nm'])}"),
+    (rf"[Tt]arget 1 of your banished {BIG_WHO}monsters{TRIG_STAT}; add (?:it|that target) to your hand\.",
+     lambda m: f".recover {card_filter(m['who'], **trig_extra(m))} .banished"),
+    # A card from the Deck or the GY to the hand, chosen at resolution (`TrigEffect.search` with `g`): Volcanic Rocket,
+    # Beast-Warrior Puma, Prediction Princess Arrowsylph
+    (rf"add 1 {BIG_WHO}{BIG_NOUN} from your Deck or {BIG_GY} to your hand{EXCEPT}\.",
+     lambda m: f".search {big_filter(m)} false true"),
+    (rf'add 1 "(?P<nm>[^"]+)" from your Deck or {BIG_GY} to your hand\.',
+     lambda m: f".search {name_filter(m['nm'])} false true"),
+    # A monster in the own GY Special Summoned (`TrigEffect.reborn`): Evoltile Gephyro, Fire Ant Ascator, Dragunity
+    # Darkspear; a banished one: Laval Cannon, Leviair the Sea Dragon (of either player); in either GY: Colossal Fighter
+    (rf"[Tt]arget 1 {BIG_WHO}{BIG_MON} in your {BIG_GY}{EXCEPT}; Special Summon (?:it|that "
+     rf"target|that monster){BIG_DFN}{BIG_TAIL}\.",
+     lambda m: big_reborn(m, big_filter(m))),
+    (rf'[Tt]arget 1 "(?P<nm>[^"]+)" in your {BIG_GY}; Special Summon (?:it|that target){BIG_DFN}{BIG_TAIL}\.',
+     lambda m: big_reborn(m, name_filter(m["nm"]))),
+    (rf"[Ss]elect 1 {BIG_WHO}{BIG_MON} in your {BIG_GY}{EXCEPT},? and Special Summon it"
+     rf"{BIG_DFN}{BIG_TAIL}\.",
+     lambda m: big_reborn(m, big_filter(m))),
+    (rf"select and Special Summon 1 {BIG_WHO}{BIG_MON} from your {BIG_GY}"
+     rf"{BIG_DFN}{BIG_TAIL}\.",
+     lambda m: big_reborn(m, big_filter(m))),
+    (rf"[Tt]arget 1 of your banished {BIG_WHO}monsters{TRIG_STAT}; Special Summon (?:it|that target)"
+     rf"{BIG_DFN}{BIG_TAIL}\.",
+     lambda m: big_reborn(m, card_filter(m["who"], **trig_extra(m)), "banished")),
+    (rf"[Tt]arget 1 banished {BIG_WHO}monster{TRIG_STAT}; Special Summon (?:it|that target){BIG_DFN} to your field"
+     rf"{BIG_TAIL}\.",
+     lambda m: big_reborn(m, card_filter(m["who"], **trig_extra(m)), "banished", own=False)),
+    (rf"[Tt]arget 1 {BIG_WHO}(?P<noun>monster){TRIG_STAT} in either (?:player's )?{BIG_GY}; Special Summon "
+     rf"(?:it|that target)(?: to your (?:side of the )?field)?{BIG_DFN}{BIG_TAIL}\.",
+     lambda m: big_reborn(m, card_filter(m["who"], **trig_extra(m)), own=False)),
+    # From the hand or the GY, chosen at resolution (`TrigEffect.summonCard`): Geargiano Mk-II, Constellar Rasalhague
+    (rf"Special Summon 1 {BIG_WHO}{BIG_MON} from your (?P<src>(?:hand|Deck) or {BIG_GY})"
+     rf"{TRIG_POS}{EXCEPT}{BIG_TAIL}\.",
+     lambda m: f".summonCard {summon_from(m, big_src(m['src']))} {big_filter(m)} "
+               f"{summon_pos(m['pos'])}"),
+    (rf'Special Summon 1 "(?P<nm>[^"]+)" from your (?P<src>(?:hand|Deck) or {BIG_GY}){TRIG_POS}{BIG_TAIL}\.',
+     lambda m: f".summonCard {summon_from(m, big_src(m['src']))} {name_filter(m['nm'])} {summon_pos(m['pos'])}"),
+    # "target 1 face-up monster on the field; change it to face-down Defense Position." (`TrigEffect.toFaceDown`):
+    # Tsukuyomi
+    (r"[Tt]arget 1 face-up monster on the field; change (?:it|that target) to face-down Defense Position\.",
+     lambda m: ".toFaceDown"),
+    # Old wordings (their scripts have EFFECT_FLAG_CARD_TARGET): Moja, Elephun, Spirit Caller
+    (rf"add 1 {BIG_WHO}{BIG_NOUN} from your {BIG_GY} to your hand\.", lambda m: f".recover {big_filter(m)}"),
+    (rf"[Ss]elect 1 of your {BIG_WHO}monsters that is removed from play,? and add it to your hand\.",
+     lambda m: f".recover {card_filter(m['who'], **trig_extra(m))} .banished"),
+    (rf"Special Summon 1 {BIG_WHO}{BIG_MON} from your {BIG_GY}(?: to your side of the field)?\.",
+     lambda m: big_reborn(m, big_filter(m))),
+    (rf"[Ss]elect 1 {BIG_WHO}{BIG_MON} in your {BIG_GY}{EXCEPT}\. Special Summon that monster from your {BIG_GY}\.",
+     lambda m: big_reborn(m, big_filter(m))),
+]
+
 
 def name_zh(q: str) -> str:
     """The Chinese name (a Lean string) of a card name in quotes; a name that is no card raises `Unsupported`."""
@@ -3598,6 +3736,7 @@ def trig_any(when, does):
     return when[0] + does[0], make
 
 
+TRIG_DOES += [(r"(?P<opt>[Yy]ou can |)" + p, f) for p, f in BIG_DOES]
 MONSTER_TRIGGER_TEMPLATES += [trig_any(w, d) for w in TRIG_WHEN for d in TRIG_DOES]
 # "Once per turn: You can change this card to face-down Defense Position." (`TrigEffect.turnSet`): the scripts'
 # EFFECT_TYPE_IGNITION whose target registers a flag that turning face-down does not clear
@@ -3648,7 +3787,7 @@ DETACH = r"You can detach (1|2) (?:Xyz )?[Mm]aterials? from this card"
 DETACH_TARGET = DETACH + r"(?:, then | to )target 1 "
 # The cost of discarding hand cards (`IgnCost.discard`, the kind of card as in `hand_cost`): "You can discard 1 Spell,
 # then target" (Chiron the Mage), "You can discard 1 Fiend monster; draw 1 card" (Fabled Valkyrus). It need not be once
-# per turn (`IgnAbility.ok`): Elemental HERO Wild Wingman. Sending a card from the hand to the GY is the same cost.
+# per turn (Elemental HERO Wild Wingman). Sending a card from the hand to the GY is the same cost.
 DISCARD = (r"You can (?:discard (1|2) (.+?)(?: to the (?:GY|Graveyard))?|"
            r"send (1|2) (.+?) from your hand to the (?:GY|Graveyard))")
 
@@ -3705,7 +3844,7 @@ IGNITION_TEMPLATES = [
     (ONCE + r"You can target 1 (face-up )?monster your opponent controls" + DESTROY_TARGET,
      lambda m: ign(".trig (.destroyMonster { side := some .opp" + ("" if m[2] else ", faceDown := true")
                    + " })", once=bool(m[1]))),
-    # Xyz Monsters: the cost is detaching materials (need not be once per turn: `IgnAbility.ok`).
+    # Xyz Monsters: the cost is detaching materials (need not be once per turn).
     (ONCE + DETACH + r"; inflict (\d+) damage to your opponent\.",
      lambda m: ign(f".trig (.damage {m[3]} 0)", f".detach {m[2]}", once=bool(m[1]))),
     (ONCE + DETACH + r"; draw (1|2) cards?\.",
@@ -3809,8 +3948,7 @@ IGNITION_TEMPLATES = [
     (ONCE + DISCARD + r", then target 1 monster your opponent controls; take control of it until the End Phase\.",
      lambda m: ign(".trig (.control { faceDown := true } { loose := true })", discard_cost(m), once=bool(m[1]))),
     # Two targets whose control is switched (`TrigEffect.swap`, see SWAP), after paying LP (`IgnCost.payLP`: Psychic
-    # Jumper) or putting a card from the hand on the bottom of the Deck (`IgnCost.bottom`: Reeze). A cost in LP needs
-    # "Once per turn" (`IgnAbility.ok`).
+    # Jumper) or putting a card from the hand on the bottom of the Deck (`IgnCost.bottom`: Reeze).
     (r"Once per turn: You can pay (\d+) LP, then " + SWAP,
      lambda m: ign(f".trig ({swap_effect(m, 2)})", f".payLP {m[1]}", once=True)),
     (r"Once per turn: You can return 1 card from your hand to the bottom of the Deck to " + SWAP,
@@ -3828,6 +3966,42 @@ IGNITION_TEMPLATES = [
     (ONCE + r"You can target 1 " + GRAVE_WHAT + r" in your opponent's (?:GY|Graveyard)" + BANISH_TARGET,
      lambda m: ign(f".trig (.banishGrave {grave_filter(m[2])})", once=bool(m[1]))),
 ]
+
+# The costs of an ignition effect in front of an effect of BIG_DOES or IGN_MORE: none (once per turn), LP (without
+# "Once per turn" the activation spends `Player.effectsLeft`, `IgnAbility.bounded`), detaching, discarding or sending
+# hand cards to the GY, Tributing the monster itself.
+IGN_THEN = r"(?:; |, then | to )"
+IGN_ONCE = r"(?P<co>Once per turn(?:, during your Main Phase)?(?::|,) |Once while face-up on the field: )?"
+IGN_COSTS = [
+    (IGN_ONCE + r"[Yy]ou can ", lambda m: ".none"),
+    (IGN_ONCE + r"[Yy]ou can pay (?P<cl>\d+) (?:LP|Life Points)" + IGN_THEN, lambda m: f".payLP {m['cl']}"),
+    (IGN_ONCE + r"[Yy]ou can detach (?P<cd>[12]) (?:Xyz )?[Mm]aterials? from this card" + IGN_THEN,
+     lambda m: f".detach {m['cd']}"),
+    (IGN_ONCE + r"[Yy]ou can (?:discard (?P<c1>[12]) (?P<c2>[^;]+?)(?: to the (?:GY|Graveyard))?|"
+     r"send (?P<c3>[12]) (?P<c4>[^;]+?) from your hand to the (?:GY|Graveyard))" + IGN_THEN,
+     lambda m: ign_discard(m["c1"] or m["c3"], m["c2"] or m["c4"])),
+    (SELF + IGN_THEN, lambda m: self_cost(m[0])),
+]
+# Effects that do not make the position bigger, with one of those costs (no template of its own in front of these)
+IGN_MORE = [
+    (rf'Special Summon 1 "(?P<nm>[^"]+)" from your (?P<src>hand or Deck|hand|Deck){TRIG_POS}{SUMMON_TAIL}\.',
+     lambda m: f".summonCard {summon_from(m, m['src'])} {name_filter(m['nm'])} {summon_pos(m['pos'])}"),
+]
+
+
+def ign_discard(n: str, what: str) -> str:
+    """The `IgnCost.discard` of `n` hand cards `what` (the filter is always written out)."""
+    c = hand_cost(n, what)
+    return c if c != f".discard {n}" else f".discard {n} {{ sort := .any }}"
+
+
+def ign_any(cost, does):
+    """The template of the cost `cost` (IGN_COSTS) with the effect `does` (BIG_DOES, IGN_MORE)."""
+    return cost[0] + does[0], lambda m: ign(f".trig {paren(does[1](m))}", cost[1](m),
+                                            once=bool(m.groupdict().get("co")))
+
+
+IGNITION_TEMPLATES += [ign_any(c, d) for c in IGN_COSTS for d in BIG_DOES + IGN_MORE]
 
 # Cards sent from the field to the GY (see SEND_FIELD): as the cost ("send 1 "Iron Chain" monster you control",
 # `IgnCost.tribute` with `send`; the card itself can be sent unless the text says "other": Ultimate Baseball Kid), or a
@@ -3949,9 +4123,8 @@ IGNITION_TEMPLATES += [
 # Cannonholder, Man-Thro' Tro' ("Normal Monster (except a Token)": `MonsterFilter.noToken`), Anti-Aircraft Flower
 # (damage); Golden Flying Fish, Gravekeeper's Descendant, Genex Doctor, Worm King, Mecha Sea Dragon Plesion, Launcher
 # Commander, Arcane Archer of the Forest (destroy a target: the older texts say "select" or only "destroy 1 card", their
-# scripts have EFFECT_FLAG_CARD_TARGET). Dragunity Darkspear and Tradetoad (Special Summon a target in the GY) do not
-# match: the rules do not allow an ignition effect that revives (`IgnAbility.ok`), because two copies with a limit per
-# copy could revive each other for ever.
+# scripts have EFFECT_FLAG_CARD_TARGET); Golden Dragon Summoner, Dragunity Darkspear, RAM Clouder (BIG_DOES). Tradetoad
+# does not match (its exception "Frog the Jam" is not the name of a card in the data).
 TRIB_X = (r"(?:(?P<tn>Once per turn)(?::|,) )?(?:[Yy]ou can Tribute|By [Tt]ributing) 1 "
           r"(?P<tx>(?:other )?(?:face-up )?(?:[^,;.\"]*(?:\"[^\"]+\" )?(?:monster|Monster \(except a Token\))"
           r"(?:, except \"[^\"]+\")?|\"[^\"]+\"))(?: on your side of the field)?(?:; |, then | to |, )")
@@ -3990,7 +4163,7 @@ TRIB_X_THEN = [
      r" and destroy it)\.", lambda m: destroy_target(None, "card", m[1] or m[2], trigger=True)),
     (r"destroy 1 (monster|Spell or Trap Card) on the field\.",
      lambda m: destroy_target(None, m[1].replace(" or ", "/"), "on the field", trigger=True)),
-]
+] + BIG_DOES
 
 
 def tribute_ign(m: re.Match) -> dict:
@@ -4013,7 +4186,7 @@ IGNITION_TEMPLATES += [
 ]
 
 # Effect Monsters whose whole text is one quick effect activated from the field (`QuickAbility`): it must
-# Tribute the monster, detach materials or be "once" (see `QuickAbility.ok` in YuGiOh/Rules.lean).
+# Tribute the monster, detach materials or be "once" (see `QuickAbility.bounded` in YuGiOh/Basic.lean).
 
 
 def quick(trigger: str, effect: str, tribute: bool = False, once: bool = False, opp_turn: bool = False,
@@ -4122,6 +4295,20 @@ QUICK_TEMPLATES += [
      lambda m: quick(".free", f".raise {{ f := {series_monsters(m[2])}, n := 0, immune := some {immune_rec(m[3])} }}",
                      once=True, detach=int(m[1]))),
 ]
+
+
+def quick_effect(t: str) -> str:
+    """The `Effect` of a `TrigEffect` of BIG_DOES that is written the same way (a quick effect has an `Effect`)."""
+    if t.split(" ")[0] not in (".bounce", ".toFaceDown"):
+        raise Unsupported(t)
+    return t
+
+
+# A quick effect of BIG_DOES: Constellar Pleiades (detach 1, return a card to the hand), Aleister's Raidjin (no cost,
+# once per turn).
+QUICK_TEMPLATES += [
+    (QUICK_ONCE + r"You can (?:detach (?P<cd>[12]) (?:Xyz )?[Mm]aterials? from this card(?:; |, then | to ))?" + p,
+     lambda m, f=f: quick(".free", quick_effect(f(m)), once=True, detach=int(m["cd"] or 0))) for p, f in BIG_DOES]
 
 TRIG_WHEN_ZH = {
     ".flip": "反转", "(.summoned false)": "通常召唤成功时", "(.summoned true)": "通常召唤、反转召唤成功时",
@@ -6550,7 +6737,7 @@ def classify_monster(c: dict) -> tuple[list[str], tuple[str, str] | None, dict |
         g = match_template(IGNITION_TEMPLATES, rest)
         if g:
             g = dict(g, nameOnce=hard, oath=oath, send=send_cost(rest, g["cost"]))
-            # `IgnAbility.ok`: without a Tribute cost it must be once per turn.
+            # An effect without a cost must be once per turn, or the turn would never end (see `IgnAbility.bounded`).
             return ([], None, None, g, None) if g["once"] or hard or g["cost"] != ".none" else None
         q = match_template(QUICK_TEMPLATES, text)
         if q:
