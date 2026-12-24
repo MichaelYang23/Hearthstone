@@ -251,13 +251,15 @@ def Player.toJson (s : State) (side : Side) : Json :=
 def Link.toJson (s : State) (l : Link) : Json :=
   Json.mkObj [("who", Side.toJson l.who), ("card", match l.card with | some c => js c.name | none => Json.null),
     ("speed", js l.speed), ("trig", js l.trig.isSome),
-    -- 天使的施舍结算时先抽几张（丢弃的卡的编号是抽卡之后的手卡）
-    ("draw", js (match l.effect with | .drawDiscard n _ => n | _ => 0)),
+    -- 天使的施舍、暗黑界的取引结算时先抽几张（丢弃的卡的编号是抽卡之后的手卡）
+    ("draw", js (match l.effect with | .drawDiscard n _ => n | .deal d | .dealt d _ => d.first | _ => 0)),
     -- 任意数量特殊召唤（`Effect.swarm`）从手卡还是卡组选（`Target.many` 的编号是那里的第几张）
     ("swarm", match l.effect with | .swarm w => js (if w.fromHand then "hand" else "deck") | _ => Json.null),
     -- 现在结算到这一环的话要停下来选卡吗（`State.needsChoice`）：ygopro 用 `Duel.GetFirstMatchingCard`
     -- 自己取第一张的时候，比较程序要等 Lean 这边选了卡再回答表示形式
-    ("chooses", js ((s.lift l).canChoose l.who l.effect))]
+    ("chooses", js ((s.lift l).canChoose l.who l.effect)),
+    -- 停下来的话由谁选（`Link.chooser`：替身石人、强制转移的第二步、武器库盗贼……是对方）
+    ("chooser", Side.toJson l.chooser)]
 
 def Pend.toJson (p : Pend) : Json :=
   Json.mkObj [("who", Side.toJson p.who), ("name", js p.name), ("optional", js p.optional)]

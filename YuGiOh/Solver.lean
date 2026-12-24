@@ -8,7 +8,7 @@ import YuGiOh.Rules
 * 轮到回合玩家行动时，**存在**一个动作，之后能赢；
 * 轮到对手行动时，对手的**每一个**合法动作（包括放弃）之后都能赢。
 
-轮到谁行动由 `State.actor` 决定：连锁结算停下来等着选卡时，是那一环的控制者；
+轮到谁行动由 `State.actor` 决定：连锁结算停下来等着选卡时，是选的一方（`Link.chooser`，一般是那一环的控制者）；
 有诱发了的效果要处理时，是排在最前面的那个效果的控制者；否则是有优先权的一方。
 
 `State.Wins s` 就是这个定义（归纳定义，所以赢法一定在有限步内实现）。
@@ -252,11 +252,17 @@ def State.headEffect (s : State) : Effect :=
   | l :: _ => l.effect
   | [] => .nothing
 
+/-- 连锁最上面一环的控制者（连锁结算停下来时，`State.headEffect` 是他的效果） -/
+def State.headWho (s : State) : Side :=
+  match s.chain with
+  | l :: _ => l.who
+  | [] => .mine
+
 /-- 现在行动的一方所有「形式良好」的动作：连锁结算停下来时，是选卡组、手卡里的哪一张（或者不选）；
 有诱发了的效果时，是发动其中的某一个（各种对象），或者不发动排在最前面的那一个 -/
 def State.candidates (s : State) : List Action :=
   match s.resolving with
-  | some _ => (none :: (s.choiceTargets s.actor s.headEffect).map some).map Action.choose
+  | some _ => (none :: (s.choiceTargets s.headWho s.headEffect).map some).map Action.choose
   | none =>
     match s.pending with
     | p :: ps => .pass :: (List.range (p :: ps).length).flatMap fun k =>
@@ -593,6 +599,22 @@ theorem State.mem_effectTargets {s : State} {who : Side} {n m : Nat} {hs : List 
   simp only [State.effectTargets, hd, ↓reduceIte, List.mem_map]
   exact ⟨hs, hlen ▸ h1, rfl⟩
 
+/-- 双方各自从手卡选卡（`Deal`）的合法选法都列出来了 -/
+theorem Player.mem_dealTargets {p : Player} {d : Deal} {hs : List Nat} (hok : p.dealOk d hs = true) :
+    Target.discard hs ∈ p.dealTargets d := by
+  unfold Player.dealOk at hok
+  unfold Player.dealTargets
+  split at hok
+  · rename_i hd
+    simp only [Player.discardOk, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hok
+    obtain ⟨⟨⟨-, hinc⟩, hall⟩, hlen⟩ := hok
+    obtain ⟨h1, -⟩ := mem_combos_range hinc hall
+    simp only [hd, ↓reduceIte, List.mem_map]
+    exact ⟨hs, hlen ▸ h1, rfl⟩
+  · rename_i hd
+    simp only [List.isEmpty_iff] at hok
+    simp [hd, hok]
+
 /-- `combos k xs` 里的都是 `xs` 的子列 -/
 theorem combos_sublist {k : Nat} {xs t : List Nat} (h : t ∈ combos k xs) : t.Sublist xs := by
   induction xs generalizing k t with
@@ -759,19 +781,39 @@ theorem State.mem_choiceTargets {s : State} {who : Side} {e : Effect} {t : Optio
     · rename_i hok
       exact ⟨_, rfl, List.mem_append_right _ (State.mem_effectTargets hok)⟩
     · contradiction
+  -- 对方选自己的卡：卡组的卡（`foeDump`）、手卡（`foeDiscard`）
+  · rename_i f need i
+    split at h
+    · rename_i c hc
+      exact ⟨_, rfl, List.mem_append_right _ (List.mem_map.2 ⟨i, List.mem_range.2 (lt_length_of_getElem? hc), rfl⟩)⟩
+    · contradiction
+  · rename_i i
+    cases hc : (s.player who.other).hand[i]? with
+    | none => simp [hc] at h
+    | some c =>
+      exact ⟨_, rfl, List.mem_append_right _ (List.mem_map.2 ⟨i, List.mem_range.2 (lt_length_of_getElem? hc), rfl⟩)⟩
+  -- 双方各自从手卡选卡（`deal`、`dealt`）
+  iterate 2
+    · split at h
+      · rename_i hok
+        simp only [Bool.and_eq_true] at hok
+        exact ⟨_, rfl, List.mem_append_right _ (Player.mem_dealTargets hok.2)⟩
+      · contradiction
   · rename_i w ps
     split at h
     · rename_i hok
       simp only [Bool.and_eq_true] at hok
       exact ⟨_, rfl, List.mem_append_right _ (State.mem_swarmTargets hok.1)⟩
     · contradiction
-  · rename_i t side i
-    split at h
-    · rename_i m hm
-      have hi := lt_length_of_getElem? hm
-      refine ⟨_, rfl, List.mem_append_right _ ?_⟩
-      cases side <;> simp [State.effectTargets, hi]
-    · contradiction
+  -- 选场上的怪兽：最高的 1 只（`destroyTop`）、双方各选 1 只交换（`trade`、`cede`）
+  iterate 3
+    · rename_i side i
+      split at h
+      · rename_i m hm
+        have hi := lt_length_of_getElem? hm
+        refine ⟨_, rfl, List.mem_append_right _ ?_⟩
+        cases side <;> simp [State.effectTargets, hi]
+      · contradiction
   · contradiction
 
 /-- 「这张卡的效果」的例外只动誓约，可以选的卡不变 -/
@@ -779,20 +821,25 @@ theorem State.lift_choiceTargets (s : State) (l : Link) (w : Side) (e : Effect) 
     (s.lift l).choiceTargets w e = s.choiceTargets w e := by
   unfold State.lift
   split
-  · cases l.who <;> cases w <;> rfl
+  · cases e with
+    | deal d =>
+      simp only [State.choiceTargets, State.effectTargets]
+      generalize d.lead w = v
+      cases l.who <;> cases w <;> cases v <;> rfl
+    | dealt d hs =>
+      simp only [State.choiceTargets, State.effectTargets]
+      generalize d.lead w = v
+      cases l.who <;> cases w <;> cases v <;> rfl
+    | _ => cases l.who <;> cases w <;> rfl
   · rfl
 
 theorem State.chooseStep_mem {s x : State} {neg : List Nat} {t : Option Target}
-    (hr : s.resolving.isSome = true) (h : s.chooseStep neg t = some x) :
-    Action.choose t ∈ (none :: (s.choiceTargets s.actor s.headEffect).map some).map Action.choose := by
+    (h : s.chooseStep neg t = some x) :
+    Action.choose t ∈ (none :: (s.choiceTargets s.headWho s.headEffect).map some).map Action.choose := by
   unfold State.chooseStep at h
   split at h
   · rename_i l ls hch
-    have ha : s.actor = l.who := by
-      unfold State.actor
-      cases hrr : s.resolving with
-      | none => simp [hrr] at hr
-      | some _ => simp [hch]
+    have ha : s.headWho = l.who := by simp [State.headWho, hch]
     split at h
     · rename_i l' hl
       unfold State.chooseFor at hl
@@ -1509,7 +1556,7 @@ theorem State.mem_candidates {s s' : State} {a : Action} (h : s.step a = some s'
   | some neg =>
     simp only [State.stepCore, hr] at hc
     cases a with
-    | choose t => exact State.chooseStep_mem (by simp [hr]) hc
+    | choose t => exact State.chooseStep_mem hc
     | _ => contradiction
   | none =>
   simp only

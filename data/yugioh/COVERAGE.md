@@ -2,7 +2,7 @@
 
 **由 `scripts/import_yugioh.py generate` 生成，请不要手动修改。**
 
-数据日期 2026-12-05。`YuGiOh/RealCards.lean` 收录了 2036 张卡，占全部 14470 张卡（同一张卡的不同密码算一张）的 14.1%。只收录模型能**精确**表示的卡：判断标准是英文效果文本，而不是人工挑选。
+数据日期 2026-12-05。`YuGiOh/RealCards.lean` 收录了 2046 张卡，占全部 14470 张卡（同一张卡的不同密码算一张）的 14.1%。只收录模型能**精确**表示的卡：判断标准是英文效果文本，而不是人工挑选。
 
 ## 收录的卡
 
@@ -10,10 +10,10 @@
 |---|---|---|---|
 | 通常怪兽 | 691 | 706 | 灵摆怪兽只收录没有灵摆效果的（刻度、发动到灵摆区和灵摆召唤建模了，灵摆效果还没有） |
 | 仪式怪兽 | 15 | 161 | 没有效果的：效果文本只是「可以用……仪式召唤」「只能用仪式魔法卡……仪式召唤」这样的提示 |
-| 效果怪兽 | 690 | 6353 | 效果文本的每一句都是贯穿 / 直接攻击 / 两次攻击 / 按张数上升或下降攻击力 / 给场上的怪兽加减攻击力 / 不会被战斗破坏 / 不能成为效果的对象 / 不会被效果破坏 / 不受……的效果影响 / 看条件和数量的持续的攻击力·守备力变化 / 不能通常召唤、可以盖放 / 解放的怪兽必须是…… / 不受战斗伤害 / 给与或者受到的战斗伤害变成一半 / 只能直接攻击 / 召唤规则的特殊召唤 / 可以作为 2 只的数量解放 / 可以不用解放作召唤 / 只在伤害步骤内的攻击力变化 / 封锁陷阱卡 / 封锁特殊召唤 / 召唤成功时陷阱卡不能发动 / 攻击之后变成守备表示 / 连击 / 不能选择为攻击对象 / 有条件的直接攻击 / 攻击时对方魔法·陷阱卡不能发动 / 召唤的回合不能攻击 / 控制权不能变更的固定写法（封锁特殊召唤的前面可以是「这张卡不能特殊召唤」），或者整段符合一个手坑、从手卡发动的起动效果、诱发效果、起动效果、诱发即时效果的模板（也可以是贯穿 / 直接攻击 / 不能选择为攻击对象加上一个诱发效果）；开头是从墓地除外卡作为代价的召唤规则（前面可以是「这张卡不能通常召唤」）的，其余的部分照样判断；最后一句是把墓地的这张卡除外发动的效果（`GraveFx`）的，前面的部分照样判断（可以什么也没有）；灵魂怪兽去掉「不能特殊召唤」和结束阶段回到手卡的句子之后，剩下的部分照样判断 |
+| 效果怪兽 | 693 | 6353 | 效果文本的每一句都是贯穿 / 直接攻击 / 两次攻击 / 按张数上升或下降攻击力 / 给场上的怪兽加减攻击力 / 不会被战斗破坏 / 不能成为效果的对象 / 不会被效果破坏 / 不受……的效果影响 / 看条件和数量的持续的攻击力·守备力变化 / 不能通常召唤、可以盖放 / 解放的怪兽必须是…… / 不受战斗伤害 / 给与或者受到的战斗伤害变成一半 / 只能直接攻击 / 召唤规则的特殊召唤 / 可以作为 2 只的数量解放 / 可以不用解放作召唤 / 只在伤害步骤内的攻击力变化 / 封锁陷阱卡 / 封锁特殊召唤 / 召唤成功时陷阱卡不能发动 / 攻击之后变成守备表示 / 连击 / 不能选择为攻击对象 / 有条件的直接攻击 / 攻击时对方魔法·陷阱卡不能发动 / 召唤的回合不能攻击 / 控制权不能变更的固定写法（封锁特殊召唤的前面可以是「这张卡不能特殊召唤」），或者整段符合一个手坑、从手卡发动的起动效果、诱发效果、起动效果、诱发即时效果的模板（也可以是贯穿 / 直接攻击 / 不能选择为攻击对象加上一个诱发效果）；开头是从墓地除外卡作为代价的召唤规则（前面可以是「这张卡不能通常召唤」）的，其余的部分照样判断；最后一句是把墓地的这张卡除外发动的效果（`GraveFx`）的，前面的部分照样判断（可以什么也没有）；灵魂怪兽去掉「不能特殊召唤」和结束阶段回到手卡的句子之后，剩下的部分照样判断 |
 | 额外卡组的怪兽 | 146 | 2224 | 不含灵摆怪兽；第一行的素材符合一个模板（融合：卡名、系列、种族、属性、攻击力 / 守备力的上限、通常怪兽；同调：1 只调整 + n 只（以上）调整以外的怪兽；超量：同样等级的怪兽 n 只（以上）；连接：怪兽 n 只（以上）），开头可以是「必须融合（同调、超量、连接）召唤」「这张卡的融合召唤不用上记的卡不能进行」这样的召唤条件，其余的部分和效果怪兽的条件一样 |
-| 魔法卡 | 315 | 2921 | 通常、速攻、永续、装备、场地、仪式魔法：效果文本整段符合一个模板（仪式魔法：仪式召唤收录了的仪式怪兽，或者某个属性的任意仪式怪兽；最后可以再有一个把墓地的这张卡除外发动的效果，或者一个这张卡离场时诱发的效果） |
-| 陷阱卡 | 179 | 2105 | 通常、反击、永续陷阱：效果文本整段符合一个模板（最后可以再有一个把墓地的这张卡除外发动的效果，或者一个这张卡离场时诱发的效果） |
+| 魔法卡 | 319 | 2921 | 通常、速攻、永续、装备、场地、仪式魔法：效果文本整段符合一个模板（仪式魔法：仪式召唤收录了的仪式怪兽，或者某个属性的任意仪式怪兽；最后可以再有一个把墓地的这张卡除外发动的效果，或者一个这张卡离场时诱发的效果） |
+| 陷阱卡 | 182 | 2105 | 通常、反击、永续陷阱：效果文本整段符合一个模板（最后可以再有一个把墓地的这张卡除外发动的效果，或者一个这张卡离场时诱发的效果） |
 
 ### 仪式怪兽
 
@@ -422,6 +422,7 @@
 | 壁虱宝宝 | Danipon | 2 | 600 / 600 | 被战斗破坏送去墓地时 | `.search { races := [.insect], maxDef := some 1000 } false` | 是 |  | 是 |
 | 暗黑胶体人 | Dark Jeroid | 4 | 1200 / 1500 | 召唤·反转召唤·特殊召唤成功时 | `.pump { up := false, n := 800 }` |  |  |  |
 | 暗黑之宝箱怪 LV1 | Dark Mimic LV1 | 1 | 100 / 1000 | 反转 | `.draw 1` |  |  |  |
+| 黑蝎盗掘团 | Dark Scorpion Burglars | 4 | 1000 / 1000 | 给与对方战斗伤害时 | `.foeDump { sort := .spell none }` |  |  |  |
 | 堕天使 乌科巴克 | Darklord Ukoback | 3 | 700 / 1000 | 通常召唤、特殊召唤成功时 | `.dump { series := some "Darklord", sort := .any }` | 是 | 按卡名 |  |
 | 暗海救生圈 | Darksea Float | 1 | 0 / 300 | 场上被卡的效果破坏送去墓地时 | `.draw 1` |  |  |  |
 | 暗海救生艇 | Darksea Rescue | 1 | 0 / 0 | 作为同调素材送去墓地时 | `.draw 1` |  |  |  |
@@ -439,6 +440,7 @@
 | 龙骑手 | Dragon Manipulator | 3 | 700 / 800 | 反转 | `.control { races := [.dragon] }` |  |  |  |
 | 龙骑兵团-军事官 | Dragunity Tribus | 1 | 500 / 300 | 通常召唤、特殊召唤成功时 | `.dump { races := [.dragon], maxLevel := 3 }` | 是 |  | 是 |
 | 惧龙 | Dread Dragon | 2 | 1100 / 400 | 被战斗破坏送去墓地时 | `.search { races := [.dragon], maxLevel := 3 } false` | 是 |  | 是 |
+| 替身石人 | Dummy Golem | 2 | 800 / 800 | 反转 | `.cede` |  |  |  |
 | 沙尘之骑士 | Dust Knight | 4 | 1400 / 1200 | 反转 | `.dump { attrs := [.earth] }` |  |  |  |
 | 电蛇 | Electric Snake | 3 | 800 / 900 | 被对方的效果从手卡丢弃去墓地时 | `.draw 2` |  |  |  |
 | 水灵使 艾莉娅 | Eria the Water Charmer | 3 | 500 / 1500 | 反转 | `.control { attrs := [.water] } { how := .hold }` |  |  |  |
@@ -617,6 +619,7 @@
 | 堇菜之魔女 | Violet Witch | 4 | 1100 / 1200 | 被战斗破坏送去墓地时 | `.search { races := [.plant], maxDef := some 1500 } false` |  |  |  |
 | 大日立方体 | Vylon Cube | 3 | 800 / 800 | 作为 `{ attrs := [.light] }` 怪兽的同调素材送去墓地时 | `.search { sort := .spell (some .equip) } false` | 是 |  |  |
 | 荒野的女战士 | Warrior Lady of the Wasteland | 4 | 1100 / 1200 | 被战斗破坏送去墓地时 | `.summonCard .deck { attrs := [.earth], races := [.warrior], maxAtk := some 1500 } (some .attack)` | 是 |  | 是 |
+| 电气金鱼 | Wattbetta | 2 | 100 / 0 | 直接攻击给与对方战斗伤害时 | `.foeDiscard` |  |  |  |
 | 白衣忍者 | White Ninja | 4 | 1500 / 800 | 反转 | `.destroyMonster { faceDown := true, defense := some true }` |  |  |  |
 | 控件小子 | Widget Kid | 3 | 1500 / 900 | 通常召唤、特殊召唤成功时 | `.summonCard .hand { races := [.cyberse] } (some .defense)` | 是 | 按卡名 |  |
 | 发条蜜蜂 | Wind-Up Honeybee | 1 | 100 / 300 | 被战斗破坏送去墓地时 | `.summonCard .deck { series := some "Wind-Up", maxLevel := 4 } none` | 是 |  | 是 |
@@ -1018,6 +1021,8 @@
 | 诱发之舞 | Commencement Dance | 仪式魔法 | `.ritual { name := some "舞蹈战士" } false` |  |  |  |  |  |
 | 与奈落的契约 | Contract with the Abyss | 仪式魔法 | `.ritual { attrs := [.dark] } true` |  |  |  |  |  |
 | 宇宙旋风 | Cosmic Cyclone | 速攻魔法 | `.removeSpellTrap true` | `.payLP 1000` |  |  |  |  |
+| 虏获装置 | Creature Seizure | 通常魔法 | `.trade { type := some .normal } true` |  |  |  |  |  |
+| 强制转移 | Creature Swap | 通常魔法 | `.trade { faceDown := true } false true` |  |  |  |  |  |
 | 偷偷靠近的黑暗 | Creeping Darkness | 通常魔法 | `.search { attrs := [.dark], minLevel := 4, maxLevel := 4 } false false` | `.banishGY 2 { attrs := [.dark] }` |  |  |  |  |
 | 圣像骑士的晨曲 | Crusadia Power | 速攻魔法 | `.pump { f := { series := some "Crusadia", side := some .mine }, n := 0, immune := some {} }` |  |  | 是 |  |  |
 | 水晶阵·潜能 | Crystolic Potential | 场地魔法 | `.nothing` |  | `.stats { series := some "Crystron", side := some .mine } 300 0 300 0` |  |  |  |
@@ -1035,6 +1040,7 @@
 | 黑·魔·导 | Dark Magic Attack | 通常魔法 | `.destroySpellTraps false true` |  |  |  | 自己场上有「黑魔术师」 |  |
 | 黑魔术的帷幕 | Dark Magic Veil | 通常魔法 | `.summonCard .handOrGrave { attrs := [.dark], races := [.spellcaster] } none` | `.payLP 1000` |  |  |  |  |
 | 暗黑灭绝切割 | Dark Mambele | 通常魔法 | `.destroyCard { faceDown := false } true` |  |  |  | 自己场上有暗属性怪兽 3 只以上 |  |
+| 暗黑界的取引 | Dark World Dealings | 通常魔法 | `.deal { first := 1, lose := 1 }` |  |  |  |  |  |
 | 暗黑界的书物 | Dark World Grimoire | 永续魔法 | `.nothing` |  |  |  |  |  |
 | 暗之拜访 | Darkness Approaches | 通常魔法 | `.toFaceDown` | `.discard 2` |  |  |  |  |
 | 深海咏叹调 | Deep Sea Aria | 通常魔法 | `.search { races := [.seaSerpent], maxLevel := 4 } false false` | `.banishGY 1 { attrs := [.water] }` |  | 是 |  |  |
@@ -1098,6 +1104,7 @@
 | 半封 | Half Shut | 速攻魔法 | `.setStat { who := (.one {}), val := .half, ward := some { battle := true } }` |  |  |  |  |  |
 | 汉堡的食谱 | Hamburger Recipe | 仪式魔法 | `.ritual { name := some "饥饿的汉堡" } false` |  |  |  |  |  |
 | 槌击 | Hammer Shot | 通常魔法 | `.destroyTop { mine := true, atkPos := true }` |  |  |  |  |  |
+| 手札断杀 | Hand Destruction | 速攻魔法 | `.deal { lose := 2, discard := false, last := 2, turn := true }` |  |  |  |  |  |
 | 鹰身女妖的羽毛扫 | Harpie's Feather Duster | 通常魔法 | `.destroySpellTraps false true` |  |  |  |  |  |
 | 凡人的意志 | Heart of the Underdog | 永续魔法 | `.nothing` |  |  |  |  |  |
 | 大风暴 | Heavy Storm | 通常魔法 | `.destroySpellTraps true true` |  |  |  |  |  |
@@ -1297,6 +1304,7 @@
 | 水物语-浦岛 | Aqua Story - Urashima | 通常陷阱 | 没有条件 | `.setStat { who := (.one {}), val := (.const 100), dfn := true, negate := true, immune := some { foe := true } }` |  |  |  | 自己墓地有「Aquaactress」怪兽 |  |
 | 仪水镜的幻影术 | Aquamirror Illusion | 通常陷阱 | 没有条件 | `.summonCard { fromHand := true, limit := .noAttack, ritual := true } { series := some "Gishki", how := some .ritual } none` |  |  |  |  |  |
 | 铠甲破坏 | Armor Break | 反击陷阱 | 装备魔法卡发动时 | `.negateActivation false` |  |  |  |  |  |
+| 武器库盗贼 | Arsenal Robber | 通常陷阱 | 没有条件 | `.foeDump { sort := .spell (some .equip) } true` |  |  |  |  |  |
 | 爆裂反击 | Assault Counter | 反击陷阱 | 魔法、陷阱卡、怪兽的效果发动时 | `.negateActivation false` |  |  |  | 自己场上有「/Assault Mode」怪兽 |  |
 | 爆裂斩 | Assault Slash | 通常陷阱 | 没有条件 | `.destroyMonsters true true {}` |  |  |  | 自己场上有「/Assault Mode」怪兽 |  |
 | 战线复归 | Back to the Front | 通常陷阱 | 没有条件 | `.reborn true {} true` |  |  |  |  |  |
@@ -1405,6 +1413,7 @@
 | 过去的影像 | Past Image | 通常陷阱 | 没有条件 | `.destroyCard { spellTraps := false, side := some .opp } true` |  |  |  | 自己场上有念动力族怪兽 |  |
 | 花粉症 | Pollinosis | 反击陷阱 | 自己或对方把怪兽通常召唤、特殊召唤之际，或者魔法、陷阱卡发动时 | `.negateSummon {} .destroy` | `.tribute 1 { races := [.plant], faceDown := true }` |  |  |  |  |
 | 波塞冬之浪 | Poseidon Wave | 通常陷阱 | 对方怪兽宣言攻击时 | `.negateAttack false (.tally 800 { f := some { races := [.fish, .seaSerpent, .aqua] }, mine := true, faceUp := true, need := false })` |  |  |  |  |  |
+| 礼物卡 | Present Card | 通常陷阱 | 没有条件 | `.foeReset 5` |  |  | 是 |  |  |
 | 念力治愈 | Psychic Rejuvenation | 通常陷阱 | 没有条件 | `.tally 1000 { f := some { races := [.psychic] }, mine := true, faceUp := true } true` |  |  |  |  |  |
 | 叠返 | Pulling the Rug | 反击陷阱 | 通常召唤时发动的怪兽效果发动时 | `.negateActivation false` |  |  |  |  |  |
 | 闪光防护罩 -光明之力- | Radiant Mirror Force | 通常陷阱 | 对方怪兽宣言攻击时 | `.massRemoval true false 3` |  |  |  |  |  |
@@ -1430,6 +1439,7 @@
 | 暗之咒缚 | Shadow Spell | 永续陷阱 | 没有条件 | `.attach { side := some .opp }` |  | `.bind 700` |  |  |  |
 | 盾矛 | Shield Spear | 通常陷阱 | 没有条件 | `.pump { n := 400, dfn := true }` |  |  |  |  |  |
 | 流星 | Shooting Star | 通常陷阱 | 没有条件 | `.destroyCard {}` |  |  |  | 场上有「Stardust」怪兽 |  |
+| 二者一两损 | Simultaneous Loss | 通常陷阱 | 没有条件 | `.mill 1 1 true` |  |  |  |  |  |
 | 技能继承 | Skill Successor | 通常陷阱 | 没有条件 | `.pump { f := { side := some .mine }, n := 400 }` |  |  |  |  |  |
 | 滑流召唤 | Slip Summon | 通常陷阱 | 对方召唤、反转召唤、特殊召唤怪兽时 | `.summonCard .hand { maxLevel := 4 } (some .defense)` |  |  |  |  |  |
 | 太阳射线 | Solar Ray | 通常陷阱 | 没有条件 | `.tally 600 { f := some { attrs := [.light] }, mine := true, faceUp := true }` |  |  |  |  |  |
@@ -1610,9 +1620,9 @@
 
 | 缺少的机制 | 涉及的卡 |
 |---|---|
-| 其他通常魔法、速攻魔法、通常陷阱、反击陷阱的效果（召唤无效的其他写法、回到手卡、表示形式变更的其他写法、其他代价……） | 2856 张 |
+| 其他通常魔法、速攻魔法、通常陷阱、反击陷阱的效果（召唤无效的其他写法、回到手卡、表示形式变更的其他写法、其他代价……） | 2849 张 |
 | 留在场上的卡的其他持续效果（永续、装备、场地魔法，永续陷阱） | 1611 张 |
 | 额外卡组的怪兽的其他素材写法（「卡名不同的怪兽」「包含……的怪兽」「效果怪兽」……）、其他效果（其他召唤条件、取除超量素材之后的其他效果、看连接标记的效果……） | 2078 张 |
 | 有效果的仪式怪兽，其他仪式魔法（别的写法、仪式召唤收录不了的怪兽、解放墓地的怪兽……） | 211 张 |
 | 灵摆效果（灵摆区的卡的效果；没有灵摆效果的灵摆怪兽已经收录） | 386 张 |
-| 其他效果怪兽的效果（其他诱发效果、起动效果、诱发即时效果、永续效果……） | 5663 张 |
+| 其他效果怪兽的效果（其他诱发效果、起动效果、诱发即时效果、永续效果……） | 5660 张 |

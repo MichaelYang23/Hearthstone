@@ -2221,6 +2221,23 @@ theorem State.dump_core (s : State) (who : Side) (f : CardFilter) (r : Option Re
       omega
   · exact Nat.le_refl _
 
+/-- 对方从自己的卡组选 1 张卡送去墓地（`Effect.foeDump`）：同 `State.dump_core` -/
+theorem State.foeDump_core (s : State) (who : Side) (f : CardFilter) (need : Bool) (r : Option Ref)
+    (src : Option Source) : (s.resolve who (.foeDump f need) r src).core ≤ s.core := by
+  rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨_ | _, c, d⟩ | ⟨fi, hs, fs, fdef, fz⟩ |
+      ⟨ri, rhs, rfs, rd⟩ |
+      ⟨gi, gc, gd⟩ <;>
+    simp only [State.resolve] <;> try exact Nat.le_refl _
+  split
+  · rename_i hc
+    have he := length_erase_of_contains hc
+    have hs := stCount_erase hc
+    cases who <;>
+      simp only [State.core, State.modifyPlayer, State.player, Side.other, Player.weight, State.battleBudget]
+        at he hs ⊢ <;>
+      omega
+  · exact Nat.le_refl _
+
 /-- 从卡组最上面送去墓地（`Effect.mill`）：双方的卡组变少，墓地的卡不计入预算，预算只会变少 -/
 theorem State.mill_core (s : State) (who : Side) (mine opp : Nat) (need : Bool) (r : Option Ref) (src : Option Source) :
     (s.resolve who (.mill mine opp need) r src).core ≤ s.core := by
@@ -2883,6 +2900,37 @@ theorem Monster.raisedBy_pot_le (who : Side) (r : Raise) (k : Nat) (m : Monster)
   rw [Monster.exempted_pot]
   exact Nat.le_trans (Monster.negateIf_pot_le _ _) (Nat.le_of_eq (Monster.raised_pot r k m))
 
+/-- 双方各自从手卡选卡送去墓地（`Player.deal`）的时候一方的处理：抽卡不改变预算，送去墓地的每张 -82 -/
+theorem Player.deal_weight (p : Player) (d : Deal) (hs : List Nat) :
+    (p.deal d hs).weight + 82 * (pickIdxs hs (p.draw d.first).hand).length ≤ p.weight := by
+  unfold Player.deal
+  rw [Player.draw_weight]
+  exact p.drawDiscard_weight d.first hs
+
+/-- 双方各自从手卡选卡送去墓地的第二步（`Effect.dealt`）：预算不增加，送去墓地的卡比它们诱发的效果重 -/
+theorem State.dealt_core (s : State) (who : Side) (d : Deal) (gs hs : List Nat) (src : Option Source) :
+    (s.resolve who (.dealt d gs) (some (.discard hs)) src).core ≤ s.core := by
+  simp only [State.resolve]
+  generalize d.lead who = a
+  split
+  · rw [State.addPending_core]
+    have h1 := (s.player a).deal_weight d gs
+    have h2 := (s.player a.other).deal_weight d hs
+    have h3 : pendWeight (if d.discard = true then
+        discardFires a true (a != who) (pickIdxs gs ((s.player a).draw d.first).hand) ++
+          discardFires a.other true (a.other != who) (pickIdxs hs ((s.player a.other).draw d.first).hand) else []) ≤
+        4 * (pickIdxs gs ((s.player a).draw d.first).hand).length +
+          4 * (pickIdxs hs ((s.player a.other).draw d.first).hand).length := by
+      split
+      · rw [pendWeight_append]
+        exact Nat.add_le_add (discardFires_weight _ _ _ _) (discardFires_weight _ _ _ _)
+      · simp
+    generalize pendWeight _ = w at h3 ⊢
+    cases a <;>
+      simp only [State.core, State.modifyPlayer, State.player, Side.other, State.battleBudget] at h1 h2 h3 ⊢ <;>
+      omega
+  · exact Nat.le_refl _
+
 /-- 「安全」的效果（`Effect.safe`）结算时预算不会增加 -/
 theorem State.resolveSafe_core (s : State) (who : Side) (e : Effect) (r : Option Ref) (src : Option Source)
     (he : e.safe = true) :
@@ -2898,6 +2946,7 @@ theorem State.resolveSafe_core (s : State) (who : Side) (e : Effect) (r : Option
     simpa [he] using this
   | dump f => exact State.dump_core s who f r src
   | mill mine opp need => exact State.mill_core s who mine opp need r src
+  | foeDump f need => exact State.foeDump_core s who f need r src
   | swarm w => exact State.swarm_core s who w r src
   | fusion f h => exact State.fusion_core _ _ _ _ _ _
   | fromExtra f how lim => exact State.fromExtra_core _ _ _ _ _ _ _
@@ -3042,7 +3091,7 @@ theorem State.resolveSafe_core (s : State) (who : Side) (e : Effect) (r : Option
     split
     · exact Nat.le_trans (State.removeMonsters_core _ _ _ _) (State.removeMonsters_core _ _ _ _)
     · exact State.removeMonsters_core _ _ _ _
-  | swap f g up stuck | swapSelf =>
+  | swap f g up stuck | swapSelf | cede a loose stuck =>
     cases r with
     | none => exact Nat.le_refl _
     | some x =>
@@ -3136,6 +3185,39 @@ theorem State.resolveSafe_core (s : State) (who : Side) (e : Effect) (r : Option
     cases r <;> simp only [State.resolve] <;> split <;> core_le
   | lost st gain =>
     cases r <;> simp only [State.resolve] <;> split <;> core_le
+  | foeDiscard =>
+    -- 丢弃的手卡 -82，它「被丢弃时」诱发的效果 +4
+    rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨_ | _, c, d⟩ | ⟨fi, hs, fs, fdef, fz⟩ |
+        ⟨ri, rhs, rfs, rd⟩ |
+        ⟨gi, gc, gd⟩ <;>
+      simp only [State.resolve] <;> try exact Nat.le_refl _
+    split
+    · rename_i hc
+      rw [State.addPending_core]
+      have he := length_erase_of_contains hc
+      have hs := stCount_erase hc
+      have h2 := discardFires_weight who.other true true [c]
+      cases who <;>
+        simp only [State.core, State.modifyPlayer, State.player, Side.other, Player.weight, State.battleBudget,
+          List.length_cons, List.length_nil] at he hs h2 ⊢ <;>
+        omega
+    · exact Nat.le_refl _
+  | foeReset n =>
+    simp only [State.resolve]
+    split
+    · exact Nat.le_refl _
+    · rw [State.addPending_core]
+      have h1 := State.modifyPlayer_core_sub s who.other (fun p => p.handReset (some n)) _
+        ((s.player who.other).handReset_weight (some n))
+      have h2 := discardFires_weight who.other true true (s.player who.other).hand
+      omega
+  | dealt d gs =>
+    cases r with
+    | some x =>
+      cases x with
+      | discard hs => exact State.dealt_core s who d gs hs src
+      | _ => simp only [State.resolve]; exact Nat.le_refl _
+    | none => simp only [State.resolve]; exact Nat.le_refl _
   | handReset n =>
     cases r <;> simp only [State.resolve] <;> rw [State.addPending_core, pendWeight_append] <;>
     · have h1 := (s.player who).handReset_weight n
@@ -3232,6 +3314,8 @@ theorem State.resolve_core26 (s : State) (who : Side) (e : Effect) (r : Option R
           omega
         · omega
       | some x => simp only [State.resolve]; omega
+    | trade f loose stuck => simp only [State.resolve]; omega
+    | deal d => simp only [State.resolve]; omega
     | _ => simp [Effect.safe] at he
   · exact Nat.le_trans (State.resolveSafe_core s who e r src he) (Nat.le_add_right _ _)
 
@@ -4196,7 +4280,49 @@ theorem State.closeWindow_budget (s : State) :
   rw [State.markCombo_core] at this
   exact this
 
-/-- 选卡：选好的一环结算（至少 -1），然后接着结算连锁 -/
+/-- 双方各选 1 只怪兽交换控制权（`Effect.trade`）、双方各自从手卡选卡（`Effect.deal`）的第一步选完，这一环换成「安全」的
+第二步（`Effect.cede`、`Effect.dealt`）：少 82 -/
+theorem Link.next_weight {l k : Link} (h : l.next = some k) : k.weight + 82 = l.weight := by
+  unfold Link.next at h
+  split at h
+  · rename_i f loose stuck a ht he _
+    simp only [Option.some.injEq] at h
+    subst h
+    have h1 : l.growth = 82 := by simp [Link.growth, ht, he, Effect.growth, Effect.safe]
+    have h2 : ({ l with effect := .cede (some a) loose stuck, ref := none } : Link).growth = 0 := by
+      simp [Link.growth, ht, Effect.growth, Effect.safe]
+    have h3 : ({ l with effect := .cede (some a) loose stuck, ref := none } : Link).leaveRes = l.leaveRes := rfl
+    simp only [Link.weight, h1, h2, h3]
+    omega
+  · rename_i d hs ht he _
+    simp only [Option.some.injEq] at h
+    subst h
+    have h1 : l.growth = 82 := by simp [Link.growth, ht, he, Effect.growth, Effect.safe]
+    have h2 : ({ l with effect := .dealt d hs, ref := none } : Link).growth = 0 := by
+      simp [Link.growth, ht, Effect.growth, Effect.safe]
+    have h3 : ({ l with effect := .dealt d hs, ref := none } : Link).leaveRes = l.leaveRes := rfl
+    simp only [Link.weight, h1, h2, h3]
+    omega
+  · contradiction
+
+/-- 选好的一环 `l` 结算（至少 -1），或者换成下一步（-82） -/
+theorem State.goOn_budget {s : State} {neg neg' : List Nat} (hr : s.resolving = some neg') (l : Link)
+    (ls : List Link) : (s.goOn neg l ls).budget < s.core + chainWeight (l :: ls) := by
+  unfold State.goOn
+  split
+  · rename_i k hk
+    have h1 := State.paused_budget s (k :: ls) neg'
+    rw [← hr] at h1
+    have h2 := Link.next_weight hk
+    rw [show ({ s with chain := k :: ls } : State).budget = s.core + chainWeight (k :: ls) from h1]
+    simp only [chainWeight, List.map_cons, List.sum_cons] at h2 ⊢
+    omega
+  · have h1 := State.resolveLink_core s neg ls.length l
+    have h2 := State.resolveFrom_budget ls (s.resolveLink neg ls.length l).1 (s.resolveLink neg ls.length l).2
+    simp only [chainWeight, List.map_cons, List.sum_cons] at h2 ⊢
+    omega
+
+/-- 选卡：选好的一环结算（至少 -1），然后接着结算连锁；还要接着选的话那一环变轻（`Link.next_weight`） -/
 theorem State.chooseStep_budget {s x : State} {neg neg' : List Nat} {t : Option Target}
     (hr : s.resolving = some neg') (h : s.chooseStep neg t = some x) : x.budget < s.budget := by
   have hs : s.budget = s.core + chainWeight s.chain := by
@@ -4223,12 +4349,10 @@ theorem State.chooseStep_budget {s x : State} {neg neg' : List Nat} {t : Option 
             subst hl
             rfl
           · contradiction
-      have h1 := State.resolveLink_core s neg ls.length l'
-      have h2 := State.resolveFrom_budget ls (s.resolveLink neg ls.length l').1
-        (s.resolveLink neg ls.length l').2
+      have h1 := State.goOn_budget (neg := neg) hr l' ls
       rw [hs, hch]
-      simp only [chainWeight, List.map_cons, List.sum_cons] at h2 ⊢
-      omega
+      simp only [chainWeight, List.map_cons, List.sum_cons, hw] at h1 ⊢
+      exact h1
     · contradiction
   · contradiction
 

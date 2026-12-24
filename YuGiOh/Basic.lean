@@ -237,6 +237,7 @@
 * 「死者苏生」特殊召唤的怪兽总是攻击表示。
 * 不能抽卡的时候就不抽，效果让玩家抽的卡比卡组的卡多的话抽完为止（不会因为卡组没有卡而输；ygopro 里这样的玩家
   输掉决斗）。手札抹杀这样要抽很多张的卡，发动时自己卡组要够（和 ygopro 一样），对手卡组不够的话对手只是抽完为止。
+  暗黑界的取引结算时有一方的卡组空了的话，那一方不抽卡，也不丢弃。
 * 局面是公开信息：里侧表示的卡、对手的手牌和双方卡组的顺序都写在局面里。
 * 错过时点只看上面列出的那几种「之后又发生了别的事」；一个效果结算时只有「破坏，然后给与伤害」算两件事，
   其他效果（比如雷击破坏所有怪兽）结算时发生的事都算同时发生。
@@ -256,6 +257,9 @@
   （通常召唤和从卡组、手卡特殊召唤的效果不检查这一点）。
 * 对调英雄（`State.swapAll`）换过来的连接怪兽放在主要怪兽区的第几格不让玩家选：第 `i` 只放在第 `i` 格（`crossed`）；ygopro 由发动的
   一方选。
+* 双方各选 1 只怪兽交换控制权（`Effect.trade`、`Effect.cede`：强制转移、虏获装置、替身石人）：选到连接怪兽的话，它放在主要怪兽区
+  第一个放得下的位置，不让玩家选；ygopro 由发动的一方选。替身石人的效果结算时它已经在对方场上的话，模型不问对方选哪只；ygopro 还是会问，
+  选了也不交换。
 * 仪式召唤：只收录从手卡仪式召唤 1 只的仪式魔法（不收录从墓地、卡组仪式召唤，用墓地的怪兽作为素材，
   仪式召唤多只的），仪式怪兽放在主要怪兽区（不能放在额外怪兽区）。残局开始时墓地、除外状态的仪式怪兽（额外卡组的怪兽也一样）默认没有正规召唤过
   （`Card.proper` 默认是 `false`），要写成 `{ c with proper := true }`；手卡、卡组里的卡不要这样写（模型里回到手卡、
@@ -326,10 +330,10 @@ inductive Attribute where
   | dark | divine | earth | fire | light | water | wind
   deriving Repr, DecidableEq
 
-/-- 怪兽卡的种类（`MonsterFilter.type`）：融合怪兽、仪式怪兽、同调怪兽、超量怪兽（ygopro 的 `TYPE_FUSION`、`TYPE_RITUAL`、
-`TYPE_SYNCHRO`、`TYPE_XYZ`） -/
+/-- 怪兽卡的种类（`MonsterFilter.type`）：融合怪兽、仪式怪兽、同调怪兽、超量怪兽、连接怪兽、通常怪兽（包括衍生物；
+ygopro 的 `TYPE_FUSION`、`TYPE_RITUAL`、`TYPE_SYNCHRO`、`TYPE_XYZ`、`TYPE_LINK`、`TYPE_NORMAL`） -/
 inductive MonType where
-  | fusion | ritual | synchro | xyz | link
+  | fusion | ritual | synchro | xyz | link | normal
   deriving Repr, DecidableEq
 
 /-- 怪兽要满足的条件（「战士族」「地属性」「4 星以上」……）。列表是空的表示不限。
@@ -785,6 +789,21 @@ def SummonFrom.handOrDeck : SummonFrom := { fromHand := true, fromDeck := true }
 def SummonFrom.deckOrGrave : SummonFrom := { fromDeck := true, fromGrave := true }
 /-- 从手卡或墓地。黑魔术的帷幕、加把劲枪兵、娱乐伙伴 助手驴 -/
 def SummonFrom.handOrGrave : SummonFrom := { fromHand := true, fromGrave := true }
+
+/-- 双方各自从手卡选卡送去墓地的效果（`Effect.deal`）：双方先各抽 `first` 张（0 或 1），然后各自从手卡选 `lose` 张
+丢弃（`discard` 为假时只是送去墓地，不诱发「被丢弃时」的效果），之后双方各抽 `last` 张。`turn` 为真时回合玩家先选，
+否则发动的一方先选。`first` 是 1 时没有抽到卡的一方不丢弃；`first` 是 0 时双方的手卡都要够 `lose` 张，不然什么也不做。
+暗黑界的取引（各抽 1 张，各丢弃 1 张）、手札断杀（各送 2 张去墓地，各抽 2 张，回合玩家先选） -/
+structure Deal where
+  first : Nat := 0
+  lose : Nat := 1
+  discard : Bool := true
+  last : Nat := 0
+  turn : Bool := false
+  deriving Repr, DecidableEq
+
+/-- 双方各自从手卡选卡（`Effect.deal`）的时候先选的一方，`who` 是发动的一方 -/
+def Deal.lead (d : Deal) (who : Side) : Side := if d.turn then .mine else who
 
 /-- 「特殊召唤任意数量的……」（`Effect.swarm`）：从自己卡组或手卡特殊召唤任意数量满足条件的怪兽（导入的卡都是同名卡），
 最多是怪兽区放得下的只数。结算时一次选好特殊召唤哪几张、各自的表示形式（`Target.many`） -/
@@ -1307,6 +1326,16 @@ inductive Effect where
   /-- 双方场上的怪兽全部交换控制权（`State.swapAll`）。双方怪兽的数量要相同（至少 1 只），全部能变更控制权，
   双方都要放得下；结算时再看一次。对调英雄 -/
   | swapAll
+  /-- 不取对象，双方各选自己场上的 1 只怪兽，交换控制权。结算时才选，分两步：发动的一方先选自己场上 1 只满足 `f` 的怪兽，
+  这一环就变成 `cede (some id)`（`Link.next`），再由对方选。选的怪兽都要能变更控制权，自己离开之后自己的怪兽区还放得下
+  （`State.tradable`）；`loose` 为真时对方选的不看放不放得下（放不下的话交换不成）。发动时、结算时双方都要有这样的怪兽。
+  `stuck` 为真时，交换了的 2 只怪兽这回合不能改变表示形式。
+  强制转移（`stuck`，里侧表示的也可以选）、虏获装置（表侧表示的通常怪兽，`loose`） -/
+  | trade (f : MonsterFilter) (loose stuck : Bool := false)
+  /-- 不取对象，结算时对方选自己场上的 1 只怪兽，和编号 `a` 的怪兽交换控制权（选的条件、`loose`、`stuck` 和 `trade`
+  一样）。编号 `a` 的怪兽不在自己场上、控制权不能变更、被战斗破坏了（`Monster.doomed`）这些情况，对方不选，什么也不做。
+  强制转移、虏获装置的第二步，替身石人（`a` 是这张卡自己：发动时 `Effect.named` 记下） -/
+  | cede (a : Option Nat) (loose stuck : Bool := false)
   /-- 场上的全部怪兽的控制权回到持有者（`State.returnAll`）。发动时要有控制者不是持有者的怪兽。所有者的刻印 -/
   | returnAll
   /-- 这张卡（记在这一环上）这回合可以直接攻击（`Monster.direct`）。机动城的齿轮巨人 -/
@@ -1356,6 +1385,21 @@ inductive Effect where
   没有的话什么都不做。卡组的卡计入预算、墓地的卡不计入，所以预算只会变少。
   愚蠢的埋葬（怪兽）、终末之骑士（召唤·反转召唤·特殊召唤成功时，暗属性怪兽）、沙尘之骑士（反转，地属性怪兽） -/
   | dump (f : CardFilter)
+  /-- 对方从自己的卡组选满足 `f` 的 1 张卡送去墓地（不取对象，结算时由对方选：`Link.chooser`），没有的话什么都不做。
+  `need` 为真时对方卡组要有卡才能发动（有没有满足 `f` 的不看）；为假时总能发动（必发）。
+  武器库盗贼（装备魔法）、黑蝎盗掘团（给与对方战斗伤害时，魔法卡） -/
+  | foeDump (f : CardFilter) (need : Bool := false)
+  /-- 对方选自己的 1 张手卡丢弃（不取对象，结算时由对方选），没有手卡的话什么都不做。
+  电气金鱼（直接攻击给与对方战斗伤害时） -/
+  | foeDiscard
+  /-- 对方丢弃全部手卡，然后抽 `n` 张。对方有手卡、卡组有 `n` 张才能发动；结算时没有手卡的话也不抽。礼物卡（5 张） -/
+  | foeReset (n : Nat)
+  /-- 双方各自从手卡选卡送去墓地（`Deal`）。结算时才选，分两步：先选的一方（`Deal.lead`）选好之后，这一环就变成
+  `dealt d hs`（`Link.next`），再由另一方选，然后一起处理。发动的条件是双方都抽得到那么多张，`first` 是 0 的话双方的
+  手卡（不算这张卡自己）还要够 `lose` 张。暗黑界的取引、手札断杀 -/
+  | deal (d : Deal)
+  /-- `deal` 的第二步：先选的一方选了 `hs`（编号是抽卡之后的手卡），等另一方选 -/
+  | dealt (d : Deal) (hs : List Nat)
   /-- 看双方基本分的效果（`LPFx`）：身份转换、生命转换、英豪礼物、伤停补时、对活路的希望 -/
   | lp (k : LPFx)
   /-- 把自己卡组最上面 `mine` 张、对方卡组最上面 `opp` 张卡送去墓地（不用选，不取对象；卡组不够的话送到没有为止，
@@ -1403,14 +1447,15 @@ def Effect.aims : Effect → Bool
 特殊召唤衍生物、
 从墓地特殊召唤（死者苏生，可以从墓地特殊召唤的 `summonCard`）、从墓地加入手卡（可以从墓地检索的 `search`、以墓地的卡为对象的 `recover`）
 和让怪兽或表侧表示的卡回到手卡（`bounce`：盖放的魔法陷阱卡回到手卡不变大；`negateSummon _ .hand`：召唤被无效的怪兽回到手卡）
-以外都是。
+以外都是。双方各选 1 只怪兽交换（`trade`）、双方各自从手卡选卡（`deal`）也不算：它们不让局面变大，但是要选两次，
+第一次选完换成「安全」的 `cede`、`dealt`，这样每次选预算都减少。
 怪兽的诱发即时效果、起动效果只能是这样的效果 -/
 def Effect.safe : Effect → Bool
   | .toFaceDown | .reborn .. | .recover .. | .negateSummon _ .hand => false
   | .summonCard src _ _ => !src.fromGrave
   | .search _ _ g => !g
   | .bounce f => !f.monsters && !f.faceUp
-  | .tokens .. => false
+  | .tokens .. | .trade .. | .deal .. => false
   | _ => true
 
 /-- 效果结算时预算最多增加多少（见 `TurnBound.lean`）：「安全」的效果 0；从墓地把魔法陷阱卡加入手卡（`recover`，
@@ -1560,6 +1605,8 @@ inductive TrigEffect where
   | swap (f g : MonsterFilter) (up stuck : Bool := false)
   /-- 以对方场上 1 只怪兽为对象，和这张卡交换控制权（`Effect.swapSelf`）。王座侵略者 -/
   | swapSelf
+  /-- 对方选自己场上的 1 只怪兽，和这张卡交换控制权（`Effect.cede`，不取对象，结算时选）。替身石人 -/
+  | cede
   /-- 这张卡这回合可以直接攻击（`Effect.direct`）。机动城的齿轮巨人 -/
   | direct
   /-- 怪兽全部改变表示形式（`Effect.positions`）。重力球（反转）、星圣·毕星团 -/
@@ -1595,6 +1642,10 @@ inductive TrigEffect where
   | tireFoe
   /-- 从自己卡组把满足 `f` 的 1 张卡送去墓地（`Effect.dump`）。终末之骑士、沙尘之骑士 -/
   | dump (f : CardFilter)
+  /-- 对方从自己的卡组选满足 `f` 的 1 张卡送去墓地（`Effect.foeDump`）。黑蝎盗掘团 -/
+  | foeDump (f : CardFilter)
+  /-- 对方选自己的 1 张手卡丢弃（`Effect.foeDiscard`）。电气金鱼 -/
+  | foeDiscard
   /-- 把这张卡变成里侧守备表示（`Effect.turnSet`）：「1 回合 1 次」的起动效果（`IgnAbility.once`，
   发动它的怪兽记在这一环上：`IgnEffect.selfRef`）。死亡骆驼、圣甲虫群、石像迎击炮 -/
   | turnSet
@@ -1645,6 +1696,7 @@ def TrigEffect.toEffect : TrigEffect → Effect
   | .giveSelf => .giveSelf
   | .swap f g u k => .swap f g u k
   | .swapSelf => .swapSelf
+  | .cede => .cede none
   | .direct => .direct
   | .positions a b p => .positions a b p
   | .repos a b p => .repos a b p
@@ -1660,6 +1712,8 @@ def TrigEffect.toEffect : TrigEffect → Effect
   | .banishFoe b => .banishFoe b
   | .tireFoe => .tireFoe
   | .dump f => .dump f
+  | .foeDump f => .foeDump f
+  | .foeDiscard => .foeDiscard
   | .turnSet => .turnSet
   | .mill a b n => .mill a b n
   | .swarm w => .swarm w
@@ -3486,7 +3540,8 @@ def MonsterSpec.madeBy (m : MonsterSpec) : Option SpHow :=
   | some k => some k.spHow
   | none => if m.ritual then some .ritual else none
 
-/-- 这种怪兽吗（`MonsterFilter.type`）：融合、同调、超量、连接怪兽看额外卡组的种类，仪式怪兽看 `MonsterSpec.ritual` -/
+/-- 这种怪兽吗（`MonsterFilter.type`）：融合、同调、超量、连接怪兽看额外卡组的种类，仪式怪兽看 `MonsterSpec.ritual`，
+通常怪兽看 `MonsterSpec.normal` -/
 def MonsterSpec.isType (m : MonsterSpec) : MonType → Bool
   | .fusion =>
     match m.extra with
@@ -3505,6 +3560,7 @@ def MonsterSpec.isType (m : MonsterSpec) : MonType → Bool
     match m.extra with
     | some (.link ..) => true
     | _ => false
+  | .normal => m.normal
 
 /-- 连接怪兽 -/
 def MonsterSpec.isLink (m : MonsterSpec) : Bool :=
@@ -3615,13 +3671,23 @@ def State.isMain (s : State) : Bool := s.phase == .main1 || s.phase == .main2
 /-- 开放状态：没有响应窗口，回合玩家可以自由行动 -/
 def State.isOpen (s : State) : Bool := s.window.isNone
 
-/-- 现在行动的一方：连锁结算到要选卡的一环时，是那一环的控制者；有诱发了的效果时，
+/-- 结算到这一环停下来时，由哪一方选：双方各选 1 只怪兽交换控制权的第二步（`Effect.cede`）、对方选自己的卡送去墓地、
+丢弃（`Effect.foeDump`、`Effect.foeDiscard`）是对方；双方各自从手卡选卡（`Effect.deal`）是先选的一方（`Deal.lead`），
+第二步（`Effect.dealt`）是另一方；别的是这一环的控制者 -/
+def Link.chooser (l : Link) : Side :=
+  match l.effect with
+  | .cede .. | .foeDump .. | .foeDiscard => l.who.other
+  | .deal d => d.lead l.who
+  | .dealt d _ => (d.lead l.who).other
+  | _ => l.who
+
+/-- 现在行动的一方：连锁结算到要选卡的一环时，是选的一方（`Link.chooser`）；有诱发了的效果时，
 是排在最前面的那个效果的控制者；否则是有优先权的一方 -/
 def State.actor (s : State) : Side :=
   match s.resolving with
   | some _ =>
     match s.chain with
-    | l :: _ => l.who
+    | l :: _ => l.chooser
     | [] => .mine
   | none =>
     match s.pending with

@@ -14,12 +14,12 @@ import YuGiOh.Basic
 * 灵魂怪兽（`MonsterSpec.spirit`）：14 张，已经算在上面和下面的效果怪兽里：「不能特殊召唤」加上「召唤·反转的回合的结束阶段回到手卡」（在建模的回合之外）去掉之后，剩下的部分照上面和下面的条件判断；
 * 手坑（效果是把这张卡从手卡丢弃或者送去墓地发动的一个诱发即时效果）：5 张；
 * 效果是一个从手卡发动的起动效果（把这张卡从手卡丢弃或者送去墓地，在自己的主要阶段发动；`Trigger.main`）的效果怪兽：10 张（守墓的司令官、电虫……）；
-* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：319 张（反转效果、召唤成功时、反转召唤成功时、召唤·反转时、被战斗破坏时、从场上送去墓地时、战斗破坏对方怪兽时、给与战斗伤害时、被丢弃去墓地时、伤害步骤开始时、伤害计算后、伤害步骤结束时）；
+* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：322 张（反转效果、召唤成功时、反转召唤成功时、召唤·反转时、被战斗破坏时、从场上送去墓地时、战斗破坏对方怪兽时、给与战斗伤害时、被丢弃去墓地时、伤害步骤开始时、伤害计算后、伤害步骤结束时）；
 * 效果是一个起动效果（`IgnAbility`）的效果怪兽：69 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……；「1 回合 1 次：可以把这张卡变成里侧守备表示」的还可以再有一个反转召唤成功时的诱发效果，两边都算）；
 * 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：10 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
 * 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：146 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
-* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：315 张（通常、速攻、永续、装备、场地、仪式魔法）；
-* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：179 张（通常、反击、永续陷阱）；
+* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：319 张（通常、速攻、永续、装备、场地、仪式魔法）；
+* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：182 张（通常、反击、永续陷阱）；
 * 上面的卡里，最后还有一个把墓地的这张卡除外发动的效果（`GraveFx`）的：9 张（银河旋风、马头鬼……）；
 * 上面的魔法陷阱卡里，最后还有一个这张卡离场时诱发的效果（`LeaveFx`）的：5 张（黑项链、风魔手里剑……）；
 * 上面的卡里，有的句子只说抽卡阶段、准备阶段或者结束阶段的事（在建模的回合之外），没有写进来的：103 张（其中 42 张怪兽没有别的效果）；其余的句子照上面的条件判断。结束阶段给与对方伤害的卡不收录，因为这个伤害在同一个回合里就能分出胜负。
@@ -4055,6 +4055,14 @@ Once per turn, during your Standby Phase: You can send this card to the GY; Spec
 def darkMimicLV1 : Card :=
   { name := "暗黑之宝箱怪 LV1", kind := .monster { level := 1, atk := 100, dfn := 1000, race := .fiend, attr := .dark, trigger := some { when := .flip, effect := .draw 1 } }, series := ["LV"] }
 
+/-- 黑蝎盗掘团（Dark Scorpion Burglars）· 暗属性 · 战士族 · 4 星 · 攻 1000 / 守 1000 · 效果怪兽 · 密码 40933924 · 诱发效果（给与对方战斗伤害时）
+
+这张卡给与对方玩家战斗伤害时，对方从卡组选择1张魔法卡送去墓地，之后卡组洗切。
+
+When this card inflicts Battle Damage to your opponent: Your opponent sends 1 Spell Card from their Deck to the Graveyard. -/
+def darkScorpionBurglars : Card :=
+  { name := "黑蝎盗掘团", kind := .monster { level := 4, atk := 1000, dfn := 1000, race := .warrior, attr := .dark, trigger := some { when := (.battleDamage false), effect := .foeDump { sort := .spell none } } }, series := ["Dark Scorpion"] }
+
 /-- 堕天使 乌科巴克（Darklord Ukoback）· 暗属性 · 天使族 · 3 星 · 攻 700 / 守 1000 · 效果怪兽 · 密码 92807548 · 诱发效果（通常召唤、特殊召唤成功时）
 
 「堕天使 乌科巴克」的效果1回合只能使用1次。
@@ -4192,6 +4200,14 @@ def dragunityTribus : Card :=
 When this card is destroyed by battle and sent to the Graveyard, you can add 1 Level 3 or lower Dragon-Type monster from your Deck to your hand. -/
 def dreadDragon : Card :=
   { name := "惧龙", kind := .monster { level := 2, atk := 1100, dfn := 400, race := .dragon, attr := .fire, tuner := true, trigger := some { when := .battleDestroyed, effect := .search { races := [.dragon], maxLevel := 3 } false, optional := true, canMiss := true } } }
+
+/-- 替身石人（Dummy Golem）· 地属性 · 岩石族 · 2 星 · 攻 800 / 守 800 · 效果怪兽 · 密码 13532663 · 诱发效果（反转）
+
+反转：对方选择所控制的1只怪兽。选择怪兽和这张卡的控制权交换。
+
+FLIP: Your opponent selects 1 monster they control. Switch control of the selected monster and this card. -/
+def dummyGolem : Card :=
+  { name := "替身石人", kind := .monster { level := 2, atk := 800, dfn := 800, race := .rock, attr := .earth, trigger := some { when := .flip, effect := .cede } } }
 
 /-- 沙尘之骑士（Dust Knight）· 地属性 · 战士族 · 4 星 · 攻 1400 / 守 1200 · 效果怪兽 · 密码 35195612 · 诱发效果（反转）
 
@@ -5628,6 +5644,14 @@ def vylonCube : Card :=
 When this card is destroyed by battle and sent to the GY: You can Special Summon 1 EARTH Warrior monster with 1500 or less ATK from your Deck, in Attack Position. -/
 def warriorLadyOfTheWasteland : Card :=
   { name := "荒野的女战士", kind := .monster { level := 4, atk := 1100, dfn := 1200, race := .warrior, attr := .earth, trigger := some { when := .battleDestroyed, effect := .summonCard .deck { attrs := [.earth], races := [.warrior], maxAtk := some 1500 } (some .attack), optional := true, canMiss := true } }, series := ["Warrior Lady"] }
+
+/-- 电气金鱼（Wattbetta）· 光属性 · 雷族 · 2 星 · 攻 100 / 守 0 · 调整 · 效果怪兽 · 密码 18407024 · 诱发效果（直接攻击给与对方战斗伤害时）
+
+这张卡直接攻击给与对方基本分战斗伤害时，对方选择1张手卡丢弃。
+
+When this card inflicts Battle Damage to your opponent by a direct attack, your opponent discards 1 card of their choice. -/
+def wattbetta : Card :=
+  { name := "电气金鱼", kind := .monster { level := 2, atk := 100, dfn := 0, race := .thunder, attr := .light, tuner := true, trigger := some { when := (.battleDamage true), effect := .foeDiscard } }, series := ["Watt"] }
 
 /-- 白衣忍者（White Ninja）· 光属性 · 战士族 · 4 星 · 攻 1500 / 守 800 · 效果怪兽 · 密码 1571945 · 诱发效果（反转）
 
@@ -10300,6 +10324,22 @@ Pay 1000 LP, then target 1 Spell/Trap on the field; banish it. -/
 def cosmicCyclone : Card :=
   { name := "宇宙旋风", kind := .spell .quick (.removeSpellTrap true) (cost := .payLP 1000), series := ["Cyclone"] }
 
+/-- 虏获装置（Creature Seizure）· 通常魔法 · 密码 15305240
+
+双方选择自己场上怪兽各1只，那些怪兽的控制权交换。但是这张卡的控制者必须选择自己场上表侧表示存在的通常怪兽。
+
+Each player gives their opponent control of 1 of their monsters (controller's choice). You must choose a face-up Normal Monster. -/
+def creatureSeizure : Card :=
+  { name := "虏获装置", kind := .spell .normal (.trade { type := some .normal } true) }
+
+/-- 强制转移（Creature Swap）· 通常魔法 · 密码 31036355
+
+①：双方玩家各自选自身场上1只怪兽。那2只怪兽的控制权交换。这个回合，那些怪兽不能把表示形式变更。
+
+Each player chooses 1 monster they control and switches control of those monsters with each other. Those monsters cannot change their battle positions for the rest of this turn. -/
+def creatureSwap : Card :=
+  { name := "强制转移", kind := .spell .normal (.trade { faceDown := true } false true) }
+
 /-- 偷偷靠近的黑暗（Creeping Darkness）· 通常魔法 · 密码 78811937
 
 把自己墓地2只暗属性怪兽从游戏中除外发动。从卡组把1只暗属性·4星怪兽加入手卡。
@@ -10441,6 +10481,14 @@ def darkMagicVeil : Card :=
 If you control 3 or more DARK monsters: Target 1 face-up card on the field; banish that target. -/
 def darkMambele : Card :=
   { name := "暗黑灭绝切割", kind := .spell .normal (.destroyCard { faceDown := false } true), series := ["Signature move"], ifControl := [{ filter := { attrs := [.dark] }, count := 3 }] }
+
+/-- 暗黑界的取引（Dark World Dealings）· 通常魔法 · 密码 74117290
+
+①：双方各自从卡组抽1张。那之后，抽卡的玩家选自身1张手卡丢弃。
+
+Each player draws 1 card, then each player discards 1 card. -/
+def darkWorldDealings : Card :=
+  { name := "暗黑界的取引", kind := .spell .normal (.deal { first := 1, lose := 1 }), series := ["Dark World"] }
 
 /-- 暗黑界的书物（Dark World Grimoire）· 永续魔法 · 密码 61623148 · 抽卡阶段、准备阶段、结束阶段的效果在建模的回合之外，没有写进来
 
@@ -10959,6 +11007,14 @@ def hamburgerRecipe : Card :=
 Destroy the 1 Attack Position monster on the field with the highest ATK (your choice, if tied). -/
 def hammerShot : Card :=
   { name := "槌击", kind := .spell .normal (.destroyTop { mine := true, atkPos := true }) }
+
+/-- 手札断杀（Hand Destruction）· 速攻魔法 · 密码 74519184
+
+①：双方玩家把2张手卡送去墓地。那之后，各自从卡组抽2张。
+
+Each player sends 2 cards from their hand to the GY, then draws 2 cards. -/
+def handDestruction : Card :=
+  { name := "手札断杀", kind := .spell .quick (.deal { lose := 2, discard := false, last := 2, turn := true }) }
 
 /-- 鹰身女妖的羽毛扫（Harpie's Feather Duster）· 通常魔法 · 密码 18144506
 
@@ -12563,6 +12619,14 @@ Negate the activation of an Equip Spell Card and destroy it. -/
 def armorBreak : Card :=
   { name := "铠甲破坏", kind := .trap .counter (.chaining { card := some { sort := .spell (some .equip) } }) (.negateActivation false) }
 
+/-- 武器库盗贼（Arsenal Robber）· 通常陷阱 · 密码 55348096
+
+对方从卡组里选择1张装备魔法卡送去墓地。
+
+Your opponent selects 1 Equip Spell Card from his/her Deck and sends it to the Graveyard. -/
+def arsenalRobber : Card :=
+  { name := "武器库盗贼", kind := .trap .normal .free (.foeDump { sort := .spell (some .equip) } true) }
+
 /-- 爆裂反击（Assault Counter）· 反击陷阱 · 密码 76407432
 
 ①：自己场上有「/爆裂体」怪兽存在，怪兽的效果·魔法·陷阱卡发动时才能发动。那个发动无效并破坏。
@@ -13437,6 +13501,15 @@ When an opponent's monster declares an attack: Target the attacking monster; neg
 def poseidonWave : Card :=
   { name := "波塞冬之浪", kind := .trap .normal (.attack false) (.negateAttack false (.tally 800 { f := some { races := [.fish, .seaSerpent, .aqua] }, mine := true, faceUp := true, need := false })) }
 
+/-- 礼物卡（Present Card）· 通常陷阱 · 密码 56119752
+
+「礼物卡」在1回合只能发动1张。
+①：对方把手卡全部丢弃。那之后，对方从卡组抽5张。
+
+Your opponent discards their entire hand, then draws 5 cards. You can only activate 1 "Present Card" per turn. -/
+def presentCard : Card :=
+  { name := "礼物卡", kind := .trap .normal .free (.foeReset 5), once := true }
+
 /-- 念力治愈（Psychic Rejuvenation）· 通常陷阱 · 密码 21488686
 
 自己场上表侧表示存在的念动力族怪兽每有1只，自己回复1000基本分。
@@ -13638,6 +13711,14 @@ def shieldSpear : Card :=
 If a "Stardust" monster is on the field: Target 1 card on the field; destroy that target. -/
 def shootingStar : Card :=
   { name := "流星", kind := .trap .normal .free (.destroyCard {}), ifControl := [{ filter := { series := some "Stardust" }, both := true }] }
+
+/-- 二者一两损（Simultaneous Loss）· 通常陷阱 · 密码 92219931
+
+双方互相把自己卡组最上面的1张卡送去墓地。
+
+Each player sends the top card of their Deck to the Graveyard. -/
+def simultaneousLoss : Card :=
+  { name := "二者一两损", kind := .trap .normal .free (.mill 1 1 true) }
 
 /-- 技能继承（Skill Successor）· 通常陷阱 · 密码 73729209
 
@@ -14811,6 +14892,7 @@ def monsters : List Card := [
   danipon,
   darkJeroid,
   darkMimicLV1,
+  darkScorpionBurglars,
   darklordUkoback,
   darkseaFloat,
   darkseaRescue,
@@ -14828,6 +14910,7 @@ def monsters : List Card := [
   dragonManipulator,
   dragunityTribus,
   dreadDragon,
+  dummyGolem,
   dustKnight,
   electricSnake,
   eriaTheWaterCharmer,
@@ -15006,6 +15089,7 @@ def monsters : List Card := [
   violetWitch,
   vylonCube,
   warriorLadyOfTheWasteland,
+  wattbetta,
   whiteNinja,
   widgetKid,
   windUpHoneybee,
@@ -15560,6 +15644,8 @@ def spells : List Card := [
   commencementDance,
   contractWithTheAbyss,
   cosmicCyclone,
+  creatureSeizure,
+  creatureSwap,
   creepingDarkness,
   crusadiaPower,
   crystolicPotential,
@@ -15577,6 +15663,7 @@ def spells : List Card := [
   darkMagicAttack,
   darkMagicVeil,
   darkMambele,
+  darkWorldDealings,
   darkWorldGrimoire,
   darknessApproaches,
   deepSeaAria,
@@ -15640,6 +15727,7 @@ def spells : List Card := [
   halfShut,
   hamburgerRecipe,
   hammerShot,
+  handDestruction,
   harpiesFeatherDuster,
   heartOfTheUnderdog,
   heavyStorm,
@@ -15837,6 +15925,7 @@ def traps : List Card := [
   aquaStoryUrashima,
   aquamirrorIllusion,
   armorBreak,
+  arsenalRobber,
   assaultCounter,
   assaultSlash,
   backToTheFront,
@@ -15945,6 +16034,7 @@ def traps : List Card := [
   pastImage,
   pollinosis,
   poseidonWave,
+  presentCard,
   psychicRejuvenation,
   pullingTheRug,
   radiantMirrorForce,
@@ -15970,6 +16060,7 @@ def traps : List Card := [
   shadowSpell,
   shieldSpear,
   shootingStar,
+  simultaneousLoss,
   skillSuccessor,
   slipSummon,
   solarRay,

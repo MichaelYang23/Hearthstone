@@ -749,4 +749,335 @@ theorem puzzle443_rules :
     ((s 799 golem [chosen] []).run [a]).isSome = false := by
   decide +kernel
 
+/-! ## 残局 444：强制转移
+
+手卡有强制转移（双方各选自己场上 1 只怪兽，交换控制权），自己场上有利爪杀手（攻 1000）和血腥魔兽人（攻 1900）；对手场上有青眼白龙
+（攻 3000）和恶魔召唤（攻 2500），基本分 1500。
+
+自己选利爪杀手，再由对手选。对手给恶魔召唤的话，恶魔召唤打利爪杀手，2500 − 1000 = 1500；对手给青眼白龙的话更多。选血腥魔兽人的话，
+对手给恶魔召唤，只有 600。 -/
+
+def puzzle444 (lp : Nat) : State :=
+  State.setup { monsters := [clawReacher.toMonster, vorseRaider.toMonster], hand := [creatureSwap] }
+    { lp, monsters := [blueEyesWhiteDragon.toMonster, summonedSkull.toMonster] }
+
+theorem puzzle444_line :
+    (puzzle444 1500).isLethal [.activate 0 none, .pass, .pass, .choose (some (.monster .mine 0)),
+      .choose (some (.monster .opp 1)), .toBattle, .pass, .pass, .attack 1 (some 1), .pass, .pass, .pass, .pass] =
+      true := by decide
+
+theorem puzzle444_wins : (puzzle444 1500).Wins := by win_search
+
+theorem puzzle444_lp1501 : ¬ (puzzle444 1501).Wins := by no_win_search
+
+/-- 不取对象，处理时先由发动的一方选、再由对手选，选里侧表示的怪兽也行。对手没有怪兽的话不能发动，结算时对手没有怪兽了的话什么也不做。
+换过来的怪兽这个回合不能变更表示形式 -/
+theorem puzzle444_rules :
+    let s := fun m t => State.setup
+      { monsters := [clawReacher.toMonster, vorseRaider.toMonster], hand := [creatureSwap] }
+      { monsters := m, spellTraps := t };
+    let f := fun s : State => (s.atksOf .mine, s.atksOf .opp);
+    let a := Action.activate 0 none;
+    let c := [a, .pass, .pass, .choose (some (.monster .mine 1)), .choose (some (.monster .opp 0))];
+    let evac := compulsoryEvacuationDevice.toSet;
+    ((s [blueEyesWhiteDragon.toMonster, summonedSkull.toMonster] []).run c).map f =
+      some ([1000, 3000], [2500, 1900]) ∧
+    ((s [blueEyesWhiteDragon.toMonster .faceDown] []).run c).map f = some ([1000, 3000], [1900]) ∧
+    ((s [] []).run [a]).isSome = false ∧
+    ((s [blueEyesWhiteDragon.toMonster] [evac]).run
+      [a, .activateSet 0 (some (.monster .opp 0)), .pass, .pass]).map f = some ([1000, 1900], []) ∧
+    ((s [blueEyesWhiteDragon.toMonster] []).run (c ++ [.changePosition 1])).isSome = false ∧
+    ((s [blueEyesWhiteDragon.toMonster] []).run (c ++ [.changePosition 0])).isSome = true := by decide
+
+/-! ## 残局 445：替身石人
+
+自己场上有里侧表示的替身石人（攻 800；反转：对手选自己场上 1 只怪兽，和这张卡交换控制权）和血腥魔兽人（攻 1900）；对手场上有青眼白龙
+（攻 3000）、恶魔召唤（攻 2500）和利爪杀手（攻 1000），基本分 1100。
+
+替身石人反转召唤，效果必须发动，选哪只由对手决定。给利爪杀手的话，血腥魔兽人打换过去的替身石人，1900 − 800 = 1100；给青眼白龙、
+恶魔召唤的话更多。 -/
+
+def puzzle445 (lp : Nat) : State :=
+  State.setup { monsters := [dummyGolem.toMonster .faceDown, vorseRaider.toMonster] }
+    { lp, monsters := [blueEyesWhiteDragon.toMonster, summonedSkull.toMonster, clawReacher.toMonster] }
+
+theorem puzzle445_line :
+    (puzzle445 1100).isLethal [.changePosition 0, .trigger 0 none, .pass, .pass, .choose (some (.monster .opp 2)),
+      .toBattle, .pass, .pass, .attack 0 (some 2), .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle445_wins : (puzzle445 1100).Wins := by win_search
+
+theorem puzzle445_lp1101 : ¬ (puzzle445 1101).Wins := by no_win_search
+
+/-- 对手没有怪兽的话什么也不做。对手连锁禁忌的圣杯把替身石人的效果无效的话，也不问对手选哪只（连锁结算完就能接着行动）。攻击对手的
+里侧表示的替身石人：破坏不了的话由自己选 1 只换过去，战斗破坏了的话不交换 -/
+theorem puzzle445_rules :
+    let s := fun m t => State.setup { monsters := [dummyGolem.toMonster .faceDown] } { monsters := m, spellTraps := t };
+    let u := fun a : Card => State.setup { monsters := [a.toMonster, blueEyesWhiteDragon.toMonster] }
+      { monsters := [dummyGolem.toMonster .faceDown] };
+    let f := fun s : State => (s.atksOf .mine, s.atksOf .opp);
+    let c := [Action.changePosition 0, .trigger 0 none, .pass, .pass];
+    let b := [Action.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass, .trigger 0 none, .pass,
+      .pass];
+    let chalice := Action.activateSet 0 (some (.monster .mine 0));
+    ((s [] []).run (c ++ [.toBattle])).map f = some ([800], []) ∧
+    ((s [clawReacher.toMonster] [forbiddenChalice.toSet]).run
+      [.changePosition 0, .trigger 0 none, chalice, .pass, .pass, .toBattle]).map f = some ([1200], [1000]) ∧
+    ((s [clawReacher.toMonster] []).run (c ++ [.toBattle])).isSome = false ∧
+    ((u grenTacticianOfDarkWorld).run (b ++ [.choose (some (.monster .mine 0))])).map f =
+      some ([3000, 800], [300]) ∧
+    ((u grenTacticianOfDarkWorld).run (b ++ [.choose (some (.monster .mine 1))])).map f =
+      some ([300, 800], [3000]) ∧
+    ((u vorseRaider).run (b ++ [.attack 1 none])).map f = some ([1900, 3000], []) := by decide +kernel
+
+/-- 以前的效果也一样：用死者苏生特殊召唤的终末之骑士的效果发动，对手连锁禁忌的圣杯把它无效的话，不从卡组选卡送去墓地 -/
+theorem puzzle445_negated_rules :
+    let s := fun t => State.setup
+      { hand := [monsterReborn], grave := [armageddonKnight], deck := [summonedSkull, clawReacher] }
+      { spellTraps := t };
+    let f := fun s : State => (s.atksOf .mine, s.me.grave.length, s.me.deck.length);
+    let a := [Action.activate 0 (some (.grave .mine 0)), .pass, .pass, .trigger 0 none];
+    ((s []).run (a ++ [.pass, .pass, .choose (some (.deck 0 false)), .toBattle])).map f = some ([1400], 2, 1) ∧
+    ((s []).run (a ++ [.pass, .pass, .toBattle])).isSome = false ∧
+    ((s [forbiddenChalice.toSet]).run (a ++ [.activateSet 0 (some (.monster .mine 0)), .pass, .pass, .toBattle])).map
+      f = some ([1800], 1, 2) := by decide +kernel
+
+/-! ## 残局 446：虏获装置
+
+手卡有虏获装置（选自己场上 1 只表侧表示的通常怪兽，对手选自己场上 1 只怪兽，交换控制权），自己场上有利爪杀手（攻 1000）和血腥魔兽人
+（攻 1900），都是通常怪兽；对手场上有守备表示的青眼白龙和攻击表示的恶魔召唤（攻 2500），基本分 1500。
+
+自己选利爪杀手。对手给恶魔召唤的话，恶魔召唤打利爪杀手，1500；对手给守备表示的青眼白龙的话，和强制转移不一样，可以变成攻击表示，
+青眼白龙打利爪杀手，2000。 -/
+
+def puzzle446 (lp : Nat) : State :=
+  State.setup { monsters := [clawReacher.toMonster, vorseRaider.toMonster], hand := [creatureSeizure] }
+    { lp, monsters := [blueEyesWhiteDragon.toMonster .defense, summonedSkull.toMonster] }
+
+theorem puzzle446_line :
+    (puzzle446 1500).isLethal [.activate 0 none, .pass, .pass, .choose (some (.monster .mine 0)),
+      .choose (some (.monster .opp 0)), .changePosition 1, .toBattle, .pass, .pass, .attack 1 (some 1), .pass, .pass,
+      .pass, .pass] = true := by decide
+
+theorem puzzle446_wins : (puzzle446 1500).Wins := by win_search
+
+theorem puzzle446_lp1501 : ¬ (puzzle446 1501).Wins := by no_win_search
+
+/-- 自己的要是表侧表示的通常怪兽（钢铁指猴是效果怪兽，不能选），对手的什么怪兽都行。没有能选的通常怪兽、对手没有怪兽的话不能发动 -/
+theorem puzzle446_rules :
+    let s := fun m o => State.setup { monsters := m, hand := [creatureSeizure] } { monsters := o };
+    let f := fun s : State => (s.atksOf .mine, s.atksOf .opp);
+    let a := [Action.activate 0 none, .pass, .pass];
+    let monkey := ayeIron.toMonster;
+    let claw := clawReacher.toMonster;
+    ((s [monkey, claw] [monkey]).run (a ++ [.choose (some (.monster .mine 1)), .choose (some (.monster .opp 0))])).map
+      f = some ([1600, 1600], [1000]) ∧
+    ((s [monkey, claw] [monkey]).run (a ++ [.choose (some (.monster .mine 0))])).isSome = false ∧
+    ((s [monkey, claw] [monkey]).run (a ++ [.choose (some (.monster .mine 1)), .choose (some (.monster .mine 0))])
+      ).isSome = false ∧
+    ((s [monkey] [claw]).run a).isSome = false ∧
+    ((s [clawReacher.toMonster .faceDown] [claw]).run a).isSome = false ∧
+    ((s [claw] []).run a).isSome = false := by decide
+
+/-! ## 残局 447：暗黑界的取引
+
+自己的基本分 1100，场上有血腥魔兽人（攻 1900），手卡有暗黑界的取引（双方各抽 1 张，之后各选自己 1 张手卡丢弃）和暗黑界的刺客 卡其
+（被效果丢弃的话，选场上 1 只怪兽破坏），卡组最上面是死者苏生；对手场上有青眼白龙（攻 3000），手卡有伊比（被对手的效果丢弃的话，给与
+对手 1000 伤害），卡组最上面是利爪杀手，基本分 4900。
+
+丢弃卡其，破坏青眼白龙，再用抽到的死者苏生把它特殊召唤：1900 + 3000 = 4900。对手丢弃伊比，自己受到 1000 伤害，还剩 100。 -/
+
+def puzzle447 (lp : Nat) : State :=
+  State.setup { lp := 1100, monsters := [vorseRaider.toMonster], hand := [darkWorldDealings, kahkkiGuerillaOfDarkWorld],
+                deck := [monsterReborn] }
+    { lp, monsters := [blueEyesWhiteDragon.toMonster], hand := [minar], deck := [clawReacher] }
+
+theorem puzzle447_line :
+    (puzzle447 4900).isLethal [.activate 0 none, .pass, .pass, .choose (some (.discard [0])),
+      .choose (some (.discard [0])), .trigger 0 (some (.monster .opp 0)), .trigger 0 none, .pass, .pass,
+      .activate 0 (some (.grave .opp 1)), .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass,
+      .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle447_wins : (puzzle447 4900).Wins := by win_search
+
+theorem puzzle447_lp4901 : ¬ (puzzle447 4901).Wins := by no_win_search
+
+/-- 先抽卡再丢弃，抽到的卡也能丢弃；手卡只有这张卡的话也能发动。伊比只有被对手的效果丢弃才诱发：自己丢弃的伊比不诱发，对手的会，自己的
+基本分只有 1000 的话就输了。暗黑界的策士 格林丢弃的话破坏 1 张魔法·陷阱卡 -/
+theorem puzzle447_rules :
+    let s := fun lp h t o => State.setup { lp, hand := darkWorldDealings :: h, deck := [clawReacher] }
+      { hand := o, deck := [vorseRaider], spellTraps := t };
+    let f := fun s : State => ([s.me.lp, s.opp.lp, s.me.hand.length, s.opp.hand.length, s.opp.spellTraps.length],
+      s.me.grave, s.opp.grave);
+    let a := fun i j => [Action.activate 0 none, .pass, .pass, .choose (some (.discard [i])),
+      .choose (some (.discard [j]))];
+    ((s 8000 [] [] []).run (a 0 0)).map f =
+      some ([8000, 8000, 0, 0, 0], [clawReacher, darkWorldDealings], [vorseRaider]) ∧
+    ((s 1000 [minar] [] [minar]).run (a 0 0 ++ [.trigger 0 none, .pass, .pass])).map f =
+      some ([0, 8000, 1, 1, 0], [minar, darkWorldDealings], [minar]) ∧
+    ((s 1000 [minar] [] [minar]).run (a 0 1)).map f =
+      some ([1000, 8000, 1, 1, 0], [minar, darkWorldDealings], [vorseRaider]) ∧
+    ((s 8000 [grenTacticianOfDarkWorld] [trapHole.toSet] []).run
+      (a 0 0 ++ [.trigger 0 (some (.spellTrap .opp 0)), .pass, .pass])).map f =
+      some ([8000, 8000, 1, 0, 0], [grenTacticianOfDarkWorld, darkWorldDealings], [vorseRaider, trapHole]) := by
+  decide +kernel
+
+/-- 双方的卡组都要有卡才能发动。对手连锁二者一两损（双方卡组最上面 1 张送去墓地）的话，双方抽的是下面 1 张。抽到了卡就一定要丢弃 1 张 -/
+theorem puzzle447_more_rules :
+    let s := fun d e => State.setup { hand := [darkWorldDealings, clawReacher], deck := d }
+      { hand := [clawReacher], deck := e, spellTraps := [simultaneousLoss.toSet] };
+    let f := fun s : State => [s.me.hand, s.opp.hand, s.me.grave, s.opp.grave];
+    let a := Action.activate 0 none;
+    let c := [a, .activateSet 0 none, .pass, .pass];
+    let d := fun l => Action.choose (some (.discard l));
+    ((s [vorseRaider] []).run [a]).isSome = false ∧
+    ((s [] [vorseRaider]).run [a]).isSome = false ∧
+    ((s [vorseRaider, akakieisu] [vorseRaider, akakieisu]).run (c ++ [d [0], d [1]])).map f =
+      some [[akakieisu], [clawReacher], [vorseRaider, clawReacher, darkWorldDealings],
+        [vorseRaider, simultaneousLoss, akakieisu]] ∧
+    ((s [vorseRaider, akakieisu] [vorseRaider, akakieisu]).run (c ++ [d []])).isSome = false ∧
+    ((s [vorseRaider, akakieisu] [vorseRaider, akakieisu]).run (c ++ [d [0, 1]])).isSome = false := by
+  decide +kernel
+
+/-! ## 残局 448：手札断杀
+
+自己的基本分 1000，手卡有手札断杀（双方把 2 张手卡送去墓地，之后各抽 2 张）、青眼白龙和恶魔召唤，卡组最上面是死者苏生和血腥魔兽人
+（攻 1900）；对手场上没有卡，手卡有伊比和电蛇，基本分 4900。
+
+把青眼白龙和恶魔召唤送去墓地，抽到死者苏生和血腥魔兽人：青眼白龙特殊召唤，血腥魔兽人通常召唤，3000 + 1900 = 4900。手札断杀是送去
+墓地，不是丢弃，对手的伊比不诱发。 -/
+
+def puzzle448 (lp : Nat) : State :=
+  State.setup { lp := 1000, hand := [handDestruction, blueEyesWhiteDragon, summonedSkull],
+                deck := [monsterReborn, vorseRaider] }
+    { lp, hand := [minar, electricSnake], deck := [clawReacher, clawReacher] }
+
+theorem puzzle448_line :
+    (puzzle448 4900).isLethal [.activate 0 none, .pass, .pass, .choose (some (.discard [0, 1])),
+      .choose (some (.discard [0, 1])), .activate 0 (some (.grave .mine 0)), .pass, .pass, .summon 0 [], .pass, .pass,
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass,
+      .pass] = true := by decide
+
+theorem puzzle448_wins : (puzzle448 4900).Wins := by win_search
+
+theorem puzzle448_lp4901 : ¬ (puzzle448 4901).Wins := by no_win_search
+
+/-- 双方的手卡（不算这张卡）和卡组都要有 2 张以上才能发动。对手发动也是回合玩家先选。暗黑界的刺客 卡其送去墓地不诱发 -/
+theorem puzzle448_rules :
+    let two := [clawReacher, clawReacher];
+    let s := fun h d => State.setup { hand := h, deck := two ++ two }
+      { monsters := [vorseRaider.toMonster], hand := [minar, minar, vorseRaider], deck := d,
+        spellTraps := [handDestruction.toSet] };
+    let f := fun s : State =>
+      ([s.me.hand, s.opp.hand, s.me.grave, s.opp.grave], [s.me.lp, s.opp.lp, s.pending.length]);
+    let kahkki := kahkkiGuerillaOfDarkWorld;
+    let a := Action.activate 0 none;
+    let d := fun l => Action.choose (some (.discard l));
+    ((s [handDestruction, kahkki, vorseRaider, vorseRaider] (two ++ two)).run
+      [a, .pass, .pass, d [0, 1], d [0, 2]]).map f =
+      some ([[vorseRaider, clawReacher, clawReacher], [minar, clawReacher, clawReacher],
+        [kahkki, vorseRaider, handDestruction], [minar, vorseRaider]], [8000, 8000, 0]) ∧
+    ((s [handDestruction, vorseRaider] (two ++ two)).run [a]).isSome = false ∧
+    ((s [handDestruction, vorseRaider, vorseRaider] [clawReacher]).run [a]).isSome = false ∧
+    ((s [handDestruction, vorseRaider, vorseRaider] (two ++ two)).run [a, .pass, .pass, d [0]]).isSome = false ∧
+    ((s [kahkki, vorseRaider] (two ++ two)).run
+      [.toBattle, .pass, .activateSet 0 none, .pass, .pass, d [0, 1], d [1, 2]]).map f =
+      some ([two, [minar, clawReacher, clawReacher], [kahkki, vorseRaider], [minar, vorseRaider, handDestruction]],
+        [8000, 8000, 0]) := by decide +kernel
+
+/-! ## 残局 449：礼物卡和武器库盗贼
+
+手卡有革命（对手的手卡每有 1 张，给与 200 伤害），自己场上盖着礼物卡（对手把手卡全部丢弃，抽 5 张）、武器库盗贼（对手从卡组选 1 张装备
+魔法卡送去墓地）和公墓炸弹（对手墓地的卡每有 1 张，给与 100 伤害）；对手的手卡只有电蛇（被对手的效果丢弃的话，抽 2 张），卡组有 8 张，
+基本分 1600。
+
+礼物卡让对手的手卡变成 5 张，电蛇再抽 2 张，一共 7 张：革命 1400。对手的墓地有电蛇；卡组里的装备魔法卡只有第 7 张的强夺，电蛇的抽卡
+会把它抽走，所以武器库盗贼要先发动：强夺送去墓地，对手的墓地有 2 张，公墓炸弹 200。 -/
+
+def puzzle449 (lp : Nat) : State :=
+  State.setup { hand := [restructerRevolution],
+                spellTraps := [presentCard.toSet, arsenalRobber.toSet, cemetaryBomb.toSet] }
+    { lp, hand := [electricSnake],
+      deck := [clawReacher, vorseRaider, summonedSkull, clawReacher, vorseRaider, summonedSkull, snatchSteal,
+        clawReacher] }
+
+theorem puzzle449_line :
+    (puzzle449 1600).isLethal [.activateSet 1 none, .pass, .pass, .choose (some (.deck 6 false)), .activateSet 0 none,
+      .pass, .pass, .trigger 0 none, .pass, .pass, .activateSet 0 none, .pass, .pass, .activate 0 none, .pass,
+      .pass] = true := by decide
+
+theorem puzzle449_wins : (puzzle449 1600).Wins := by win_search
+
+theorem puzzle449_lp1601 : ¬ (puzzle449 1601).Wins := by no_win_search
+
+/-- 礼物卡：对手没有手卡、卡组不到 5 张的话不能发动，1 回合只能发动 1 张；伊比被丢弃，自己受到 1000 伤害。武器库盗贼：对手的卡组有卡就能
+发动，选哪张由对手决定，没有装备魔法卡的话什么也不做 -/
+theorem puzzle449_rules :
+    let s := fun t h d => State.setup { spellTraps := t } { hand := h, deck := d };
+    let f := fun s : State => ([s.me.lp, s.opp.hand.length, s.opp.deck.length], s.opp.grave);
+    let five := [clawReacher, clawReacher, clawReacher, clawReacher, clawReacher];
+    let gift := presentCard.toSet;
+    let rob := arsenalRobber.toSet;
+    let a := [Action.activateSet 0 none, .pass, .pass];
+    let c := Action.choose (some (.deck 1 false));
+    ((s [gift, gift] [minar, vorseRaider] five).run (a ++ [.trigger 0 none, .pass, .pass])).map f =
+      some ([7000, 5, 0], [minar, vorseRaider]) ∧
+    ((s [gift, gift] [vorseRaider] (five ++ five)).run (a ++ a)).isSome = false ∧
+    ((s [gift] [] five).run a).isSome = false ∧
+    ((s [gift] [minar] (five.drop 1)).run a).isSome = false ∧
+    ((s [rob] [] [snatchSteal, blackPendant, clawReacher]).run (a ++ [c])).map f = some ([8000, 0, 2], [blackPendant]) ∧
+    ((s [rob] [] [snatchSteal, monsterReborn]).run (a ++ [c])).isSome = false ∧
+    ((s [rob] [] five).run (a ++ [.toBattle])).map f = some ([8000, 0, 5], []) ∧
+    ((s [rob] [clawReacher] []).run a).isSome = false := by decide +kernel
+
+/-! ## 残局 450：黑蝎盗掘团和电气金鱼
+
+自己场上有黑蝎盗掘团（攻 1000；给与对手战斗伤害时，对手从卡组选 1 张魔法卡送去墓地）和电气金鱼（攻 100；直接攻击给与对手战斗伤害时，
+对手选 1 张手卡丢弃），盖着二者一两损（双方卡组最上面 1 张送去墓地）和公墓炸弹（对手墓地的卡每有 1 张，给与 100 伤害）；对手的手卡有
+利爪杀手，卡组有心变、利爪杀手和血腥魔兽人，基本分 1400。
+
+两只都直接攻击，1100；对手的墓地有心变、丢弃的利爪杀手，再加上二者一两损的 1 张，一共 3 张：公墓炸弹 300。二者一两损要在黑蝎盗掘团的
+效果之后发动，先发动的话送去墓地的是心变，黑蝎盗掘团就没有魔法卡了。 -/
+
+def puzzle450 (lp : Nat) : State :=
+  State.setup { monsters := [darkScorpionBurglars.toMonster, wattbetta.toMonster],
+                spellTraps := [simultaneousLoss.toSet, cemetaryBomb.toSet], deck := [clawReacher] }
+    { lp, hand := [clawReacher], deck := [changeOfHeart, clawReacher, vorseRaider] }
+
+theorem puzzle450_line :
+    (puzzle450 1400).isLethal [.toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass, .trigger 0 none,
+      .pass, .pass, .choose (some (.deck 0 false)), .attack 1 none, .pass, .pass, .pass, .pass, .trigger 0 none, .pass,
+      .pass, .choose (some (.hand 0 false)), .activateSet 0 none, .pass, .pass, .activateSet 0 none, .pass, .pass] =
+      true := by decide
+
+theorem puzzle450_wins : (puzzle450 1400).Wins := by win_search
+
+theorem puzzle450_lp1401 : ¬ (puzzle450 1401).Wins := by no_win_search
+
+/-- 黑蝎盗掘团攻击怪兽、给与战斗伤害的话也诱发，没有战斗伤害（攻击力相同）的话不诱发；对手的卡组没有魔法卡的话什么也不做。电气金鱼只有直接攻击才诱发，丢弃的是伊比的话
+自己受到 1000 伤害；对手没有手卡的话什么也不做。二者一两损：双方的卡组都要有卡才能发动 -/
+theorem puzzle450_rules :
+    let s := fun a m h d => State.setup
+      { monsters := [a], spellTraps := [simultaneousLoss.toSet], deck := [clawReacher] }
+      { monsters := m, hand := h, deck := d };
+    let f := fun s : State => ([s.me.lp, s.opp.lp, s.me.grave.length], s.opp.grave.map (·.name));
+    let burglars := darkScorpionBurglars.toMonster;
+    let watt := wattbetta.toMonster;
+    let b := fun j => [Action.toBattle, .pass, .pass, .attack 0 j, .pass, .pass, .pass, .pass];
+    let t := [Action.trigger 0 none, .pass, .pass];
+    let loss := Action.activateSet 0 none;
+    ((s burglars [akakieisu.toMonster] [] [clawReacher, trapHole, changeOfHeart]).run
+      (b (some 0) ++ t)).isSome = false ∧
+    ((s burglars [grenTacticianOfDarkWorld.toMonster] [] [clawReacher, trapHole, changeOfHeart]).run
+      (b (some 0) ++ t ++ [.choose (some (.deck 2 false))])).map f =
+      some ([8000, 7300, 0], ["心变", "暗黑界的策士 格林"]) ∧
+    ((s burglars [] [] [clawReacher, trapHole]).run (b none ++ t ++ [.toMain2])).map f = some ([8000, 7000, 0], []) ∧
+    ((s watt [] [minar, clawReacher] []).run
+      (b none ++ t ++ [.choose (some (.hand 0 false)), .trigger 0 none, .pass, .pass])).map f =
+      some ([7000, 7900, 0], ["伊比"]) ∧
+    ((s watt [] [] []).run (b none ++ t ++ [.toMain2])).map f = some ([8000, 7900, 0], []) ∧
+    ((s watt [] [] []).run [loss]).isSome = false ∧
+    ((s watt [] [] [trapHole]).run [loss, .pass, .pass]).map f = some ([8000, 8000, 2], ["落穴"]) := by
+  decide +kernel
+
 end YuGiOh.Puzzles

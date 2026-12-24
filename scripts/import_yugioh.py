@@ -1858,6 +1858,40 @@ TRAP_TEMPLATES += [
      lambda m: (".free", ".swapAll")),
 ]
 
+# Creature Swap, Creature Seizure (`Effect.trade`, then `Effect.cede`): nothing is targeted; on resolution the
+# activating player selects one of their monsters, then the opponent one of theirs, and `Duel.SwapControl` switches
+# them. Each monster must be able to change control and leave room on its own field (`State.tradable`); Creature
+# Seizure's script does not check the room for the opponent's monster (`loose`), and only takes a face-up Normal
+# Monster (a Token too: `IsType(TYPE_NORMAL)`) of the activating player. Creature Swap's monsters cannot change their
+# positions this turn.
+SPELL_TEMPLATES += [
+    (r"Each player chooses 1 monster they control and switches control of those monsters with each other\. Those "
+     r"monsters cannot change their battle positions for the rest of this turn\.",
+     lambda m: ".trade { faceDown := true } false true"),
+    (r"Each player gives their opponent control of 1 of their monsters \(controller's choice\)\. You must choose a "
+     r"face-up Normal Monster\.", lambda m: ".trade { type := some .normal } true"),
+]
+
+# "Each player draws 1 card, then each player discards 1 card." (`Effect.deal`, then `Effect.dealt`): each player
+# chooses from their own hand on resolution. Dark World Dealings: both draw first, then the activating player
+# discards, then the opponent; a player who drew nothing does not discard. Hand Destruction: the turn player chooses
+# first (`turn`), both choices are sent to the GY together (sent by an effect, not discarded: `discard := false`),
+# then each draws 2; both hands (not counting Hand Destruction itself) must have 2 cards on activation and on
+# resolution. Present Card (`Effect.foeReset`): the opponent needs a hand and must be able to draw 5; nothing is drawn
+# if the hand has become empty by resolution. "Each player sends the top card of their Deck to the GY" is
+# `Effect.mill` for both, and both Decks need a card (`IsPlayerCanDiscardDeck`). Arsenal Robber (`Effect.foeDump`):
+# the opponent selects the card; activation only needs a card in their Deck.
+SPELL_TEMPLATES += [
+    (r"Each player draws 1 card, then each player discards (\d+) cards?\.",
+     lambda m: f".deal {{ first := 1, lose := {m[1]} }}"),
+    (r"Each player sends (\d+) cards from their hand to the GY, then draws (\d+) cards\.",
+     lambda m: f".deal {{ lose := {m[1]}, discard := false, last := {m[2]}, turn := true }}"),
+    (r"Your opponent discards their entire hand, then draws (\d+) cards\.", lambda m: f".foeReset {m[1]}"),
+    (r"Each player sends the top card of their Deck to the (?:GY|Graveyard)\.", lambda m: ".mill 1 1 true"),
+    (r"Your opponent selects 1 Equip Spell Card from his/her Deck and sends it to the Graveyard\.",
+     lambda m: ".foeDump { sort := .spell (some .equip) } true"),
+]
+
 # "Target 1 monster your opponent controls and 1 "T.G." monster you control; switch control of both monsters."
 # (`Effect.swap`, `State.swapPair`): both targets must be able to change control, and each field must have room for the
 # monster it gets once its own target is gone. `Duel.SwapControl` does nothing on resolution unless both are still on
@@ -2470,6 +2504,10 @@ MONSTER_TRIGGER_TEMPLATES = [
     # Invader of the Throne (`TrigEffect.swapSelf`, `TrigCond.noBattle`: `ph<PHASE_BATTLE_START or ph>PHASE_BATTLE`)
     (r"FLIP: Target 1 monster your opponent controls; switch control of it with this card\. This effect cannot be "
      r"activated during the Battle Phase\.", lambda m: trig(".flip", ".swapSelf", cond=".noBattle")),
+    # Dummy Golem (`TrigEffect.cede`): mandatory and not targeting, the opponent selects on resolution; nothing happens
+    # if this card is gone, was destroyed by battle, or no monster of the opponent can be switched
+    (r"FLIP: Your opponent selects 1 monster they control\. Switch control of the selected monster and this card\.",
+     lambda m: trig(".flip", ".cede")),
     (r"FLIP: Target 1 monster on the field; destroy (?:it|that target)\.",
      lambda m: trig(".flip", ".destroyMonster { faceDown := true }")),
     (r"FLIP: Target 1 monster your opponent controls; destroy (?:it|that target)\.",
@@ -2681,6 +2719,13 @@ MONSTER_TRIGGER_TEMPLATES = [
     (BATTLE_DAMAGE + r"[Dd]raw 1 card(?: from your Deck)?\.", lambda m: trig(battle_damage(m), ".draw 1")),
     (BATTLE_DAMAGE + r"your opponent draws (\d+) cards from their Deck\.",
      lambda m: trig(battle_damage(m), f".draws 0 {m[2]}")),
+    # The opponent chooses on resolution: a Spell of their Deck to send to the GY (`TrigEffect.foeDump`, Dark Scorpion
+    # Burglars), a card of their hand to discard (`TrigEffect.foeDiscard`, Wattbetta, by a direct attack). Both are
+    # mandatory and activate even if there is nothing to choose.
+    (BATTLE_DAMAGE + r"[Yy]our opponent sends 1 Spell Card from their Deck to the (?:GY|Graveyard)\.",
+     lambda m: trig(battle_damage(m), ".foeDump { sort := .spell none }")),
+    (r"When this card inflicts Battle Damage to your opponent( by a direct attack), your opponent discards 1 card of "
+     r"their choice\.", lambda m: trig(battle_damage(m), ".foeDiscard")),
     (BATTLE_DAMAGE + rf"Add 1 {MON_WHO}monster from your Deck to your hand\.",
      lambda m: trig(battle_damage(m), f".search {card_filter(m[2])} false")),
     (BATTLE_DAMAGE + r"You can target 1 monster your opponent controls; destroy that target\.",

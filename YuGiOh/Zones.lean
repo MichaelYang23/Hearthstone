@@ -998,7 +998,7 @@ theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option 
   | destroySummoned k b a =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       (try split) <;> zones_tac
-  | swap f g up stuck | swapSelf =>
+  | swap f g up stuck | swapSelf | cede a loose stuck =>
     cases r with
     | none => exact h
     | some x =>
@@ -1120,6 +1120,23 @@ theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option 
       · exact h
     | some x => simp only [State.resolve]; exact h
   | drawDiscard n m =>
+    rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
+      (try split) <;> zones_tac
+  | foeDump f need =>
+    rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨_ | _, c, d⟩ | ⟨fi, hs, fs, fdef, fz⟩ |
+      ⟨ri, rhs, rfs, rd⟩ |
+        ⟨gi, gc, gd⟩ <;>
+      simp only [State.resolve] <;> try zones_tac
+    split
+    · exact State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h
+    · zones_tac
+  | foeDiscard =>
+    rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨_ | _, c, d⟩ | ⟨fi, hs, fs, fdef, fz⟩ |
+      ⟨ri, rhs, rfs, rd⟩ |
+        ⟨gi, gc, gd⟩ <;>
+      simp only [State.resolve] <;> (try split) <;> zones_tac
+  | foeReset n => simp only [State.resolve]; split <;> zones_tac
+  | dealt d gs =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       (try split) <;> zones_tac
   | draws mine opp gain =>
@@ -1526,6 +1543,13 @@ theorem State.ZonesOk.markCombo {s : State} (h : s.ZonesOk) : s.markCombo.ZonesO
 theorem State.ZonesOk.closeWindow {s : State} (h : s.ZonesOk) : s.closeWindow.ZonesOk :=
   State.ZonesOk.resolveFrom s.chain [] h.markCombo
 
+theorem State.ZonesOk.goOn {s : State} (neg : List Nat) (l : Link) (ls : List Link) (h : s.ZonesOk) :
+    (s.goOn neg l ls).ZonesOk := by
+  unfold State.goOn
+  split
+  · exact State.ZonesOk.players h rfl rfl
+  · exact State.ZonesOk.resolveFrom _ _ (State.ZonesOk.resolveLink _ _ _ h)
+
 theorem State.ZonesOk.chooseStep {s x : State} {neg : List Nat} {t : Option Target} (h : s.ZonesOk)
     (hx : s.chooseStep neg t = some x) : x.ZonesOk := by
   unfold State.chooseStep at hx
@@ -1533,7 +1557,7 @@ theorem State.ZonesOk.chooseStep {s x : State} {neg : List Nat} {t : Option Targ
   · split at hx
     · simp only [Option.some.injEq] at hx
       subst hx
-      exact State.ZonesOk.resolveFrom _ _ (State.ZonesOk.resolveLink _ _ _ h)
+      exact h.goOn _ _ _
     · contradiction
   · contradiction
 

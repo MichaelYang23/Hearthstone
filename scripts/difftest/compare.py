@@ -663,6 +663,14 @@ class Run:
                 self.cost_refused = (f"ygopro wants {want} cards from {[self.ctx.name(c['code']) for c in offered]}, "
                                      f"the Lean action names {[self.ctx.name(r[1]) for r in intent['refs']]}")
                 return False
+            if self.checking_illegal and intent["what"] == "discard" and n == "SELECT_CARD" and \
+                    not q["min"] <= len(intent["refs"]) <= q["max"]:
+                # not the number of cards ygopro takes from the hand (Dark World Dealings 1, Hand Destruction 2):
+                # leave the question unanswered (ygopro cannot take these cards either)
+                self.cost_refused = (f"ygopro wants {q['min']} to {q['max']} cards from "
+                                     f"{[self.ctx.name(c['code']) for c in offered]}, the Lean action names "
+                                     f"{len(intent['refs'])}")
+                return False
             if self.checking_illegal and intent.get("many") and n == "SELECT_CARD" and len(picks) > q["max"]:
                 # more copies than ygopro takes (Hyena: `Duel.SelectMatchingCard(...,1,ft,...)`, at most as many as
                 # free Main Monster Zones): leave the question unanswered (ygopro cannot summon them all either)
@@ -800,7 +808,7 @@ class Run:
             return False
         link = chain[len(chain) - n]                    # the Lean chain lists the last link first
         # (a trigger's link does not name its card)
-        return link["chooses"] and SIDE[link["who"]] == q["player"] and \
+        return link["chooses"] and SIDE[link["chooser"]] == q["player"] and \
             (link["card"] is None or self.ctx.code(link["card"]) == code)
 
     def first_match_taken(self, a: dict, s: dict) -> bool:
@@ -1258,6 +1266,9 @@ class Run:
             raise Desync(f"the duel is over in ygopro, the Lean side goes on with {a['repr']}")
         qn = q["name"]
         mine = q.get("player") == p
+        if k == "choose" and isinstance(a.get("target"), dict) and a["target"]["kind"] == "discard" and \
+                not a["target"]["hand"] and not (qn == "SELECT_CARD" and mine):
+            return      # Dark World Dealings: a player who drew nothing discards nothing, ygopro does not ask
         self.make_plan(a, s)
         if k == "choose":
             t = a.get("target")
