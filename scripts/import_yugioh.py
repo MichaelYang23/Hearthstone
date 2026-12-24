@@ -1817,6 +1817,105 @@ def tribute_cost_spell(m: re.Match) -> tuple[str, str]:
 
 SPELL_TEMPLATES += [(TRIBUTE_COST, tribute_cost_spell), (MILL_COST, mill_cost_spell)]
 
+# "Send 1 face-up "Six Samurai" monster you control to the GY, then target ..." (`Cost.tribute` with `send`): cards on
+# your field sent to the GY as the cost. It is not a Tribute (`SelectMatchingCard` with `IsAbleToGraveAsCost`, then
+# `SendtoGrave(g,REASON_COST)`: neither REASON_RELEASE nor REASON_DESTROY), so a monster that cannot be Tributed can be
+# sent and a Token or a Pendulum Monster cannot (`Monster.payable`). The scripts look for a face-up monster whenever the
+# text names an archetype, an Attribute or a Type, "face-up" in the text or not (Orbital Bombardment: `IsFaceup()`);
+# a plain "1 monster" can be face-down. White Elephant's Gift, Cunning of the Six Samurai, Secret Skills of the Six
+# Samurai, Orbital Bombardment, Fire Lake of the Burning Abyss, Gift of the Martyr (`atkDamage`: its script needs a
+# printed ATK above 0, `Cost.ok`). Spells and Traps on your field, never the activated card itself (`Cost.sendST`):
+# Parallel Twister, Magic Planter ("face-up Continuous Trap", `up`), Abyss-strom ("face-up "Umi"": its script sends
+# every face-up one, and there is at most one), Emergency Provisions ("any number", `more`: the LP are per card).
+SEND_FIELD = (r"Send (\d+|any number of) (.+?) (?:you control|from your side of the field) to the (?:GY|Graveyard)"
+              r"(?:;| to activate this card\.|, then) (.+)")
+SEND_WHO = rf'(?P<up>face-up )?(?:(?P<nofx>non-Effect) |(?P<attr>{ATTR_RE}) )?(?:"(?P<ser>[^"]+)" )?[Mm]onsters?'
+SEND_ATK = ("Target 1 face-up monster you control; it gains ATK equal to the original ATK of the sent monster until "
+            "the end of this turn.")
+
+
+def send_filter(what: str, others: bool = False) -> str:
+    """The `MonsterFilter` of the monsters sent from the field to the GY as a cost ("face-up "Six Samurai" monster")."""
+    m = re.fullmatch(SEND_WHO, what)
+    if not m or (m["ser"] and m["ser"] not in SERIES):
+        raise Unsupported(f"send {what}")
+    extra = {"series": f"some {json.dumps(m['ser'], ensure_ascii=False)}"} if m["ser"] else {}
+    if m["nofx"]:
+        extra["noFx"] = "true"
+    if not (m["up"] or m["nofx"] or m["attr"] or m["ser"]):
+        extra["faceDown"] = "true"
+    if others:
+        extra["others"] = "true"
+    return lean_filter(m["attr"], **extra)
+
+
+def send_field_cost(n: str, what: str, atk: bool = False) -> str:
+    """The `Cost.sendST` or the `Cost.tribute` (with `send`) of "Send `n` `what` you control to the GY"."""
+    if what in ("other Spell/Trap Card", "other Spells/Traps"):
+        more = n == "any number of"
+        return f".sendST {'1' if more else n} {{ sort := .spellTrap }}" + (" false true" if more else "")
+    if what == "face-up Continuous Trap":
+        return f".sendST {n} {{ sort := .trap (some .continuous) }} true"
+    named = re.fullmatch(r'face-up "([^"]+)"', what)
+    if named and SORT_BY_EN.get(named[1]) == "Spell":
+        return f".sendST {n} {name_filter(named[1])} true"
+    if not n.isdigit():
+        raise Unsupported(f"send {n} {what}")
+    return f".tribute {n} {send_filter(what)} {'true' if atk else 'false'} true"
+
+
+# What follows the cost: an effect that a spell without a cost can have, or one of these. A target is chosen after the
+# cost is paid (the monster just sent can be the one that is Special Summoned from the GY), but there has to be one
+# before (`chk==0` with `IsExistingTarget`).
+SEND_THEN = [
+    (r'Target 1 ("[^"]+") monster in either player\'s (?:GY|Graveyard); Special Summon (?:it|that target)\.',
+     lambda m: f".reborn false {strict_filter(m[1])}"),
+    (r'Target 1 of your banished ("[^"]+") monsters; Special Summon (?:it|that target)\.',
+     lambda m: f".reborn true {strict_filter(m[1])} (pile := .banished)"),
+    (r"Destroy 1 Spell or Trap Card on the field\.", lambda m: destroy_target(None, "Spell/Trap Card", "on the field")),
+    (r"Target up to (\d) cards on the field; destroy (?:them|those targets)\.",
+     lambda m: f".destroyCards [{', '.join([field_filter(None, 'card', 'on the field')] * int(m[1]))}] true"),
+    (r"Send all Spell and Trap cards on the field to the (?:GY|Graveyard)\.", lambda m: ".sweep { send := true }"),
+    (re.escape(SEND_ATK), lambda m: ".pump { f := { side := some .mine }, n := 0 }"),
+    (r"Gain (\d+) LP for each card sent to the (?:GY|Graveyard) this way\.", lambda m: f".gainLP {m[1]}"),
+]
+
+
+def send_field_spell(m: re.Match) -> tuple[str, str]:
+    """The `Effect` and the `Cost` of a text matched with SEND_FIELD."""
+    rest = m[3][0].upper() + m[3][1:]
+    if m[1] == "any number of" and "for each card sent" not in rest:
+        raise Unsupported(f"after sending any number of cards: {rest}")
+    cost = send_field_cost(m[1], m[2], atk=rest == SEND_ATK)
+    for pat, f in SEND_THEN:
+        if x := re.fullmatch(pat, rest):
+            return f(x), cost
+    r = match_template([t for t in SPELL_TEMPLATES if t[0] not in (HAND_COST, TRIBUTE_COST, SEND_FIELD)], rest)
+    if r is None or isinstance(r, dict) or (len(as_tuple(r)) > 1 and as_tuple(r)[1]) or \
+            not as_tuple(r)[0].startswith(NO_TARGET + (".destroyCard ", ".removeSpellTrap ")):
+        raise Unsupported(f"after a cost sent from the field: {rest}")
+    return as_tuple(r)[0], cost
+
+
+# A target sent to the GY (`Effect.sendMonster`, `Send`): not destroyed. Black-Winged Strafe (a Defense Position
+# monster, not checked again at resolution: only `IsRelateToEffect`), Self-Mummification (your own monster, face-down
+# too, which must still be yours at resolution: `Send.still`). Weighbridge: the opponent chooses the monster that stays
+# (`Effect.foeKeep`; `Duel.SendtoGrave(sg,REASON_RULE,1-tp)`).
+SPELL_TEMPLATES += [
+    (SEND_FIELD, send_field_spell),
+    (r'Send (\d+) ("[^"]+" monster) from your hand to the (?:GY|Graveyard) to select 1 Defense Position monster your '
+     r"opponent controls\. Send that monster to the (?:GY|Graveyard)\.",
+     lambda m: (".sendMonster { f := { side := some .opp, defense := some true, faceDown := true } }",
+                hand_cost(m[1], m[2]))),
+    (r"Select 1 monster you control, and send it to the (?:GY|Graveyard)\.",
+     lambda m: ".sendMonster { f := { side := some .mine, faceDown := true }, still := true }"),
+]
+TRAP_TEMPLATES += [
+    (SEND_FIELD, lambda m: (".free",) + send_field_spell(m)),
+    (r"If your opponent controls (\d+) or more monsters than you do: Your opponent must send monsters they control to "
+     r"the GY so they only control 1 monster\.", lambda m: (".free", f".foeKeep {m[1]}")),
+]
+
 # "Target 1 monster your opponent controls; take control of it until the End Phase." (`Effect.control`): Change of
 # Heart; Brain Control ("Pay 800 LP, then target 1 face-up monster your opponent controls that can be Normal
 # Summoned/Set": `TakeIf.summonable`, not an Extra Deck monster; Ritual Monsters and monsters that cannot be Normal
@@ -3368,6 +3467,14 @@ TRIBUTE = rf"You can Tribute (1|2) {TRIB_WHO}monsters?(?: you control)?(?:; | to
 SELF = (r"You can (?:Tribute this card|send this face-up card(?: you control)? to the (?:GY|Graveyard)|"
         r"send this card from the field to the (?:GY|Graveyard))")
 DESTROY_TARGET = r"; destroy (?:it|that target)\."
+
+
+def self_cost(text: str) -> str:
+    """The `IgnCost.self` of a text that starts with SELF: "send this face-up card you control to the GY" is not a
+    Tribute (`IgnCost.self true`: Black Dragon's Chick, Phoenixian Seed, Three-Eyed Ghost)."""
+    return ".self true" if re.match(r"(?:Once per turn: )?You can send this ", text) else ".self"
+
+
 # "This card cannot attack the turn you activate this effect." after an ignition effect (`IgnAbility.noAttack`).
 NO_ATTACK = (r"( This card cannot (?:declare an )?attack the turn "
              r"(?:you activate this effect|this effect is activated)\.)?")
@@ -3411,10 +3518,10 @@ IGNITION_TEMPLATES = [
     (SELF + r", then target 1 Spell/Trap(?: Card)? on the field" + DESTROY_TARGET,
      lambda m: ign(".trig .destroySpellTrap", ".self")),
     (SELF + r'(?:; | to )Special Summon 1 "([^"]+)" from your hand\.',
-     lambda m: ign(f".trig (.summonCard .hand {by_name(m[1])} none)", ".self")),
+     lambda m: ign(f".trig (.summonCard .hand {by_name(m[1])} none)", self_cost(m[0]))),
     (SELF + rf"(?:; | to )add 1 (?:Level (\d+) (or lower )?)?{SEARCH_WHO} from your Deck to your hand{EXCEPT}\.",
      lambda m: ign(f".trig (.search {search_filter(m[3], m[4], **level_upto(m[1], m[2]), **excepts(m))} false)",
-                   ".self")),
+                   self_cost(m[0]))),
     # Without a cost these must be "Once per turn" or once per turn by name (checked in `classify_monster`).
     (ONCE + rf"You can add 1 {SEARCH_WHO} from your Deck to your hand{EXCEPT}\.",
      lambda m: ign(f".trig (.search {search_filter(m[2], m[3], **excepts(m))} false)", once=bool(m[1]))),
@@ -3546,6 +3653,26 @@ IGNITION_TEMPLATES = [
     # Banishing a card from the opponent's GY (`TrigEffect.banishGrave`): Card Ejector.
     (ONCE + r"You can target 1 " + GRAVE_WHAT + r" in your opponent's (?:GY|Graveyard)" + BANISH_TARGET,
      lambda m: ign(f".trig (.banishGrave {grave_filter(m[2])})", once=bool(m[1]))),
+]
+
+# Cards sent from the field to the GY (see SEND_FIELD): as the cost ("send 1 "Iron Chain" monster you control",
+# `IgnCost.tribute` with `send`; the card itself can be sent unless the text says "other": Ultimate Baseball Kid), or a
+# target (`TrigEffect.sendMonster`). Dark End Dragon: both its ATK and DEF have to be 500 or more when the effect is
+# activated and when it resolves, and the target still has to be the opponent's (`Send.toll`, `Send.still`). Number 50:
+# Blackship of Corn: the ATK is compared when the effect is activated only (`IgnEffect.sendBelow`).
+SEND_IGN = (r"(?:(Once per turn), y|Y)ou can send (\d) (other )?(.+?) you control to the (?:GY|Graveyard)"
+            r"(?: to |; )(inflict (\d+) damage to your opponent|draw (\d+) cards?)\.")
+IGNITION_TEMPLATES += [
+    (SEND_IGN, lambda m: ign(f".trig (.damage {m[6]} 0)" if m[6] else f".trig (.draw {m[7]})",
+                             f".tribute {m[2]} {send_filter(m[4], others=bool(m[3]))} true", once=bool(m[1]))),
+    (ONCE + r"You can target 1 monster your opponent controls; this card loses exactly (\d+) ATK(/DEF)?, and if it "
+     r"does, send that target to the (?:GY|Graveyard)\.",
+     lambda m: ign(".trig (.sendMonster { f := { side := some .opp, faceDown := true }" +
+                   (", still := true" if m[3] else "") + f", toll := some {{ up := false, n := {m[2]}" +
+                   (", dfn := true" if m[3] else "") + " } })", once=bool(m[1]))),
+    (ONCE + DETACH_TARGET + r"face-up monster your opponent controls with ATK less than or equal to this card's; send "
+     r"it to the (?:GY|Graveyard), and if you do, inflict (\d+) damage to your opponent\." + NO_ATTACK,
+     lambda m: ign(f".sendBelow {m[3]}", f".detach {m[2]}", once=bool(m[1]), no_attack=bool(m[4]))),
 ]
 
 # An ATK gain of the card itself (`TrigEffect.grow`), an ATK change of every monster (`TrigEffect.raise`) or of a target
@@ -5378,6 +5505,10 @@ GRAVE_ONLY_PROC_RE = (r"Must (?P<first>first )?be Special Summoned \(from your h
                       rf"(?P<w>{RACES_OR_RE}) monsters in your (?:GY|Graveyard) \(min\. 1\)\.")
 
 
+SEND_PROC_RE = (r"Must be Special Summoned \(from your hand\) by sending 1 face-up Trap your opponent controls to the "
+                r"(?:GY|Graveyard)\.")
+
+
 def banish_proc_of(c: dict, text: str) -> tuple[list[str] | None, str]:
     """The abilities (`nomi`, `noSpecial`, `proc := some { cost := .banish [...] }`) of the leading sentences of
     `text` if they are a summon procedure that banishes cards from the GY (BANISH_PROC_RE, after NOMI_RE for "Must
@@ -5389,6 +5520,9 @@ def banish_proc_of(c: dict, text: str) -> tuple[list[str] | None, str]:
     if m:
         return ["nomi"] + (["noSpecial"] if not m["first"] else []) + \
             [f"proc := some {{ cond := .graveOnly {strict_filter(m['w'])} }}"], " ".join(rest[1:])
+    # Trap Eater (`ProcCost.send`): a face-up card on the opponent's field sent to the GY by the procedure
+    if nomi and rest and re.fullmatch(SEND_PROC_RE, rest[0]):
+        return ["nomi", "noSpecial", "proc := some { cost := .send { sort := .trap none } }"], " ".join(rest[1:])
     m = re.fullmatch(BANISH_PROC_RE, rest[0]) if rest else None
     if not m or nomi != m[0].startswith("Must"):
         return None, text
@@ -5491,9 +5625,11 @@ def proc_zh(k: str) -> str:
     cond = re.search(r"cond := (.*?)(?:, cost := |, pos := |, once := | \}$)", k)
     if cond:
         parts.append(next(f(m) for pat, f in PROC_COND_ZH for m in [re.fullmatch(pat, cond[1])] if m))
-    cost = re.search(r"cost := (\.discard|\.tribute \{.*?\}|\.banish \[.*?\])(?:, pos := |, once := | \}$)", k)
+    cost = re.search(r"cost := (\.discard|\.(?:tribute|send) \{.*?\}|\.banish \[.*?\])(?:, pos := |, once := | \}$)", k)
     if cost and cost[1].startswith(".banish"):
         parts.append(f"从自己墓地除外 `{cost[1].removeprefix('.banish ')}`")
+    elif cost and cost[1].startswith(".send"):
+        parts.append(f"把对方场上 1 张表侧表示的 `{cost[1].removeprefix('.send ')}` 送去墓地")
     elif cost:
         parts.append("丢弃 1 张手卡" if cost[1] == ".discard" else f"解放 1 只 `{cost[1].removeprefix('.tribute ')}` 怪兽")
     pos = re.search(r"pos := some \.(attack|defense)", k)
@@ -6637,7 +6773,7 @@ def once_zh(x: dict) -> str:
     return "按卡名" if x.get("nameOnce") else "是" if x["once"] else ""
 
 
-IGN_COST_ZH = {".none": "", ".self": "这张卡"}
+IGN_COST_ZH = {".none": "", ".self": "这张卡", ".self true": "把这张卡送去墓地"}
 
 
 def level_zh(c: dict) -> str:
@@ -6651,6 +6787,8 @@ def atk_def_zh(c: dict) -> str:
 
 
 def ign_cost_zh(cost: str) -> str:
+    if s := re.fullmatch(r"\.tribute (\d) (.*) true", cost):
+        return f"把 {s[1]} 只 `{s[2]}` 送去墓地"
     m = re.fullmatch(r"\.tribute (\d) (.*)", cost)
     d = re.fullmatch(r"\.detach (\d)", cost)
     h = re.fullmatch(r"\.discard (\d) (.*)", cost)

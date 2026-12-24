@@ -87,8 +87,8 @@ theorem State.ZonesOk.destroying {s : State} {kill : Bool} {side : Side} {m foe 
 theorem State.ZonesOk.missTiming {s : State} (h : s.ZonesOk) : s.missTiming.ZonesOk :=
   h.same fun side => by cases side <;> exact ⟨rfl, rfl⟩
 
-theorem State.ZonesOk.toGrave {s : State} {side : Side} {ms : List Monster} {b d mat : Bool} (h : s.ZonesOk) :
-    (s.toGrave side ms b d mat).ZonesOk :=
+theorem State.ZonesOk.toGrave {s : State} {side : Side} {ms : List Monster} {b d : Bool} {why : Gone} (h : s.ZonesOk) :
+    (s.toGrave side ms b d why).ZonesOk :=
   State.ZonesOk.addPending
     (State.ZonesOk.modifyPlayer (fun _ => (Player.bury_monsters _ _).trans (Player.put_monsters _ _ _))
       (fun _ => (Player.bury_spellTraps _ _).trans (Player.put_spellTraps _ _ _))
@@ -304,9 +304,9 @@ theorem State.ZonesOk.detachGone {s t : State} {side : Side} {pred : Monster →
     exact Nat.le_trans List.filter_sublist.countP_le (h.field side')
 
 /-- 怪兽离场：连着它们的卡也送去墓地，所以剩下的卡连着的怪兽还在场上 -/
-theorem State.ZonesOk.dropDetach {s : State} {side : Side} {pred : Monster → Bool} {b : Bool} {ids : List Nat}
+theorem State.ZonesOk.dropDetach {s : State} {side : Side} {pred : Monster → Bool} {b g : Bool} {ids : List Nat}
     (h : s.ZonesOk) (hids : ((s.player side).monsters.filter pred).map Monster.id = ids) :
-    ((s.dropMonsters side pred b).detach (SetCard.attachedTo ids)).ZonesOk := by
+    ((s.dropMonsters side pred b g).detach (SetCard.attachedTo ids)).ZonesOk := by
   refine h.detachGone (fun side' => ?_) (fun side' => ?_) hids
   · cases side <;> cases side' <;>
       simp [State.dropMonsters, State.toGrave, State.addPending, State.modifyPlayer, State.player, Side.other]
@@ -326,8 +326,8 @@ theorem State.ZonesOk.takeMonster {s : State} {who : Side} {m : Monster} {z : Zo
       cases who <;> cases side <;> simp_all [State.takeMonster, State.modifyPlayer, State.player, Side.other]
 
 /-- 怪兽离场：连着它们的卡也送去墓地（被除外的话活死人的呼声不再连着怪兽），所以剩下的卡连着的怪兽还在场上 -/
-theorem State.ZonesOk.removeMonsters {s : State} {side : Side} {pred : Monster → Bool} {b : Bool}
-    (h : s.ZonesOk) : (s.removeMonsters side pred b).ZonesOk := by
+theorem State.ZonesOk.removeMonsters {s : State} {side : Side} {pred : Monster → Bool} {b g : Bool}
+    (h : s.ZonesOk) : (s.removeMonsters side pred b g).ZonesOk := by
   unfold State.removeMonsters
   exact State.ZonesOk.dropDetach h.release (by rw [State.release_monsters])
 
@@ -495,8 +495,8 @@ theorem State.ZonesOk.bounceSpellTrap {s : State} {side : Side} {c : SetCard} (h
 theorem State.ZonesOk.bounceSets {s : State} {side : Side} (h : s.ZonesOk) : (s.bounceSets side).ZonesOk :=
   State.ZonesOk.modifyPlayer' (fun _ => rfl) (fun _ => List.filter_sublist) h
 
-theorem State.ZonesOk.removeSpellTraps {s : State} {side : Side} {pred : SetCard → Bool} {b : Bool}
-    (h : s.ZonesOk) : (s.removeSpellTraps side pred b).ZonesOk := by
+theorem State.ZonesOk.removeSpellTraps {s : State} {side : Side} {pred : SetCard → Bool} {b g : Bool}
+    (h : s.ZonesOk) : (s.removeSpellTraps side pred b g).ZonesOk := by
   unfold State.removeSpellTraps
   exact State.ZonesOk.dropBound (State.ZonesOk.dropSpellTraps h)
 
@@ -681,10 +681,10 @@ theorem mem_pick_or_drop {α : Type} (ts : List Nat) {x : α} :
     · rcases mem_pick_or_drop ts (b := b + 1) hx with h | h <;> split <;> simp [h]
 
 /-- 解放（作为召唤或起动效果的代价）：被解放的怪兽离场，连着它们的卡也送去墓地 -/
-theorem State.ZonesOk.tribute {s : State} {who : Side} {ts : List Nat} {f : Player → Player} {mat : Bool}
+theorem State.ZonesOk.tribute {s : State} {who : Side} {ts : List Nat} {f : Player → Player} {why : Gone}
     (hfm : ∀ p, (f p).monsters = dropIdxs ts p.monsters) (hfs : ∀ p, (f p).spellTraps = p.spellTraps)
     (h : s.ZonesOk) :
-    (((s.modifyPlayer who f).toGrave who (pickIdxs ts (s.player who).monsters) false false mat).detach
+    (((s.modifyPlayer who f).toGrave who (pickIdxs ts (s.player who).monsters) false false why).detach
       (SetCard.attachedTo ((pickIdxs ts (s.player who).monsters).map Monster.id))).ZonesOk := by
   generalize hids : (pickIdxs ts (s.player who).monsters).map Monster.id = ids
   constructor
@@ -713,7 +713,7 @@ theorem State.ZonesOk.tribute {s : State} {who : Side} {ts : List Nat} {f : Play
           State.player, Side.other] using hm
   · intro side
     have : List.Sublist (((((s.modifyPlayer who f).toGrave who (pickIdxs ts (s.player who).monsters)
-      false false mat).detach
+      false false why).detach
         (SetCard.attachedTo ids))).player side).spellTraps (s.player side).spellTraps := by
       cases who <;> cases side <;>
         simp [State.detach, State.dropSpellTraps, State.toGrave, State.addPending, State.modifyPlayer,
@@ -750,16 +750,16 @@ theorem State.ZonesOk.swarmIn {s : State} {who : Side} {w : Swarm} {ps : List (N
 解放之前的局面的 `State.auraOff`），然后同 `State.ZonesOk.tribute`。`he`：`f` 不碰魔法与陷阱区，和
 `State.releaseWith` 可以交换（具体的 `f` 用 `rfl` 证明） -/
 theorem State.ZonesOk.tributeRelease {s : State} {who : Side} {ts : List Nat} {f : Player → Player}
-    {off : SetCard → Bool} {mat : Bool}
+    {off : SetCard → Bool} {why : Gone}
     (hfm : ∀ p, (f p).monsters = dropIdxs ts p.monsters) (hfs : ∀ p, (f p).spellTraps = p.spellTraps)
     (he : (s.modifyPlayer who f).releaseWith ((pickIdxs ts (s.player who).monsters).map Monster.id) true off =
       (s.releaseWith ((pickIdxs ts (s.player who).monsters).map Monster.id) true off).modifyPlayer who f)
     (h : s.ZonesOk) :
     ((((s.modifyPlayer who f).releaseWith ((pickIdxs ts (s.player who).monsters).map Monster.id) true off).toGrave
-      who (pickIdxs ts (s.player who).monsters) false false mat).detach
+      who (pickIdxs ts (s.player who).monsters) false false why).detach
       (SetCard.attachedTo ((pickIdxs ts (s.player who).monsters).map Monster.id))).ZonesOk := by
   have := State.ZonesOk.tribute (s := s.releaseWith ((pickIdxs ts (s.player who).monsters).map Monster.id) true off)
-    (who := who) (ts := ts) (mat := mat) hfm hfs h.releaseWith
+    (who := who) (ts := ts) (why := why) hfm hfs h.releaseWith
   rw [State.releaseWith_monsters] at this
   rw [he]
   exact this
@@ -836,6 +836,31 @@ theorem State.ZonesOk.applySet {s : State} {who : Side} {z : SetStat} {r : Optio
     · exact h
   · exact h
 
+/-- 把怪兽送去墓地（`State.sendOff`）之后格子还是合法的 -/
+theorem State.ZonesOk.sendOff {s : State} {who : Side} {g : Send} {id : Nat} {x : Option Source} (h : s.ZonesOk) :
+    (s.sendOff who g id x).ZonesOk := by
+  unfold State.sendOff
+  dsimp only
+  split
+  · exact State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl)
+      (State.ZonesOk.removeMonsters (State.ZonesOk.removeMonsters h))
+  · exact State.ZonesOk.removeMonsters (State.ZonesOk.removeMonsters h)
+
+theorem State.ZonesOk.sendMonster {s : State} {who : Side} {g : Send} {r : Option Ref} {x : Option Source}
+    (h : s.ZonesOk) : (s.resolve who (.sendMonster g) r x).ZonesOk := by
+  have hg : ∀ (g : Grow) (m : Monster), (m.grown g g.n).id = m.id := fun g m => by
+    unfold Monster.grown
+    dsimp only
+    split <;> rfl
+  rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ | _ | _ | _ | _ | _ | _ |
+    ⟨_ | ⟨a, _ | ⟨b, _ | ⟨c, l⟩⟩⟩⟩ <;> simp only [State.resolve] <;> try exact h
+  · exact h.sendOff
+  · split
+    · split
+      · exact ((h.updateMonster (hg _)).updateMonster (hg _)).sendOff
+      · exact h
+    · exact h
+
 set_option maxHeartbeats 1000000 in
 theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option Ref) (src : Option Source)
     (h : s.ZonesOk) :
@@ -846,6 +871,7 @@ theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option 
   | destroySpellTraps a b =>
     cases a <;> cases b <;> simp only [State.resolve, ↓reduceIte, Bool.false_eq_true] <;> zones_tac
   | sweep w => simp only [State.resolve]; split <;> zones_tac
+  | sendMonster g => exact h.sendMonster
   | grow g =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve]
     case some.monster =>
@@ -1636,7 +1662,7 @@ theorem State.ZonesOk.extraSummon {s x : State} {i : Nat} {ts : List Nat} {d : B
           · simp only [Option.some.injEq] at hx
             subst hx
             have h2 := State.ZonesOk.tributeRelease (s := s) (who := .mine) (ts := ts) (off := s.auraOff)
-              (mat := true)
+              (why := .material)
               (f := fun p => { p with extra := p.extra.eraseIdx i, monsters := dropIdxs ts p.monsters })
               (fun _ => rfl) (fun _ => rfl) rfl h
             refine State.ZonesOk.endSummon' (State.ZonesOk.players (State.ZonesOk.addSpecial (side := .mine) ?_) rfl rfl)
@@ -1651,19 +1677,20 @@ theorem State.ZonesOk.extraSummon {s x : State} {i : Nat} {ts : List Nat} {d : B
 
 /-- 支付起动效果、诱发即时效果的代价 -/
 theorem State.ZonesOk.payCost {s : State} {who : Side} {i : Nat} {use : Monster → Monster} {ts : List Nat}
-    (hu : ∀ m, (use m).id = m.id) (h : s.ZonesOk) : (s.payCost who i use ts).ZonesOk := by
+    {why : Gone} (hu : ∀ m, (use m).id = m.id) (h : s.ZonesOk) : (s.payCost who i use ts why).ZonesOk := by
   unfold State.payCost
   dsimp only
   have h1 := State.ZonesOk.updateAt (who := who) (i := i) hu h
-  have := State.ZonesOk.tributeRelease (who := who) (ts := ts) (off := s.auraOff) (mat := false)
+  have := State.ZonesOk.tributeRelease (who := who) (ts := ts) (off := s.auraOff) (why := why)
     (f := fun p => { p with monsters := dropIdxs ts p.monsters }) (fun _ => rfl) (fun _ => rfl) (by cases who <;> rfl) h1
   cases who <;> exact this
 
-/-- 作为代价解放怪兽（`State.payTributes`）之后格子还是合法的 -/
+/-- 作为代价解放怪兽、把场上的卡送去墓地（`State.payTributes`）之后格子还是合法的 -/
 theorem State.ZonesOk.payTributes {s : State} {who : Side} {c : Cost} {d : List Nat} (h : s.ZonesOk) :
     (s.payTributes who c d).ZonesOk := by
   cases c with
-  | tribute n f a => exact State.ZonesOk.payCost (fun _ => rfl) h
+  | tribute n f a b => exact State.ZonesOk.payCost (fun _ => rfl) h
+  | sendST n f u m => exact State.ZonesOk.removeSpellTraps h
   | _ => exact h
 
 theorem State.ZonesOk.activateFrom {s x : State} {fromHand : Bool} {i : Nat} {t : Option Target}
@@ -1774,7 +1801,18 @@ theorem State.ZonesOk.pendulum {s x : State} {hs : List (Nat × Bool)} {up : Opt
           · exact hm
       · contradiction
 
-/-- 召唤规则的特殊召唤：手卡离开（场上不变），代价丢弃手卡、解放怪兽或者从墓地除外，之后怪兽区多一只 -/
+/-- 支付召唤规则的特殊召唤的代价（`State.payProc`）之后格子还是合法的 -/
+theorem State.ZonesOk.payProc {s : State} {c : ProcCost} {cs : List Nat} (h : s.ZonesOk) :
+    (s.payProc c cs).ZonesOk := by
+  cases c <;> simp only [State.payProc]
+  · exact h
+  · exact State.ZonesOk.missTiming (State.ZonesOk.addPending
+      (State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h))
+  · exact State.ZonesOk.missTiming (State.ZonesOk.payCost (fun _ => rfl) h)
+  · exact State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h
+  · exact State.ZonesOk.missTiming (State.ZonesOk.removeSpellTraps h)
+
+/-- 召唤规则的特殊召唤：手卡离开（场上不变），代价丢弃手卡、解放怪兽、把对方的魔法陷阱卡送去墓地或者从墓地除外，之后怪兽区多一只 -/
 theorem State.ZonesOk.procSummon {s x : State} {i : Nat} {d : Bool} {cs : List Nat}
     (h : s.ZonesOk) (hx : s.procSummon i d cs = some x) : x.ZonesOk := by
   unfold State.procSummon at hx
@@ -1794,12 +1832,7 @@ theorem State.ZonesOk.procSummon {s x : State} {i : Nat} {d : Bool} {cs : List N
             State.ZonesOk.players (State.ZonesOk.modifyPlayer (side := .mine)
               (f := fun q => { q with hand := q.hand.eraseIdx i }) (fun _ => rfl) (fun _ => rfl) h) rfl rfl
           refine State.ZonesOk.endSummon' (State.ZonesOk.players (State.ZonesOk.addSpecial (side := .mine) ?_) rfl rfl)
-          cases p.cost with
-          | none => exact h1
-          | discard => exact State.ZonesOk.missTiming (State.ZonesOk.addPending
-              (State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h1))
-          | tribute f => exact State.ZonesOk.missTiming (State.ZonesOk.payCost (fun _ => rfl) h1)
-          | banish fs => exact State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h1
+          exact State.ZonesOk.payProc h1
         · contradiction
       · contradiction
     · contradiction

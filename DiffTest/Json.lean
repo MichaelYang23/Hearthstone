@@ -126,7 +126,7 @@ def Action.toJson (a : Action) : Json :=
   | .proc i d cs => base "proc" [("idx", js i), ("defense", js d), ("cost", nats cs)]
 
 /-- 召唤规则的特殊召唤第 `i` 张手卡的代价是哪一种：`"discard"`（`cost` 是手卡的编号）、`"tribute"`（怪兽的编号）、
-`"banish"`（墓地的卡的编号）、`"none"` -/
+`"banish"`（墓地的卡的编号）、`"send"`（对方的魔法·陷阱卡的编号）、`"none"` -/
 def procCostKind (s : State) (i : Nat) : String :=
   match s.me.hand[i]? with
   | some c =>
@@ -139,6 +139,7 @@ def procCostKind (s : State) (i : Nat) : String :=
         | .discard => "discard"
         | .tribute _ => "tribute"
         | .banish _ => "banish"
+        | .send _ => "send"
       | none => "none"
     | _ => "none"
   | none => "none"
@@ -153,7 +154,7 @@ def ignCostKind (s : State) (i : Nat) : String :=
       match g.cost with
       | .none => "none"
       | .tribute .. => "tribute"
-      | .self => "self"
+      | .self _ => "self"
       | .detach _ => "detach"
       | .discard .. => "discard"
       | .payLP _ => "payLP"
@@ -176,6 +177,17 @@ def tributeTarget (s : State) (fromHand : Bool) (i : Nat) (t : Option Target) (d
     else none
   | none => none
 
+/-- 代价是把自己场上的魔法·陷阱卡送去墓地的卡（`Cost.sendST`）：`d` 是发动的卡离开之后自己的魔法·陷阱卡的编号，
+这里给出那些卡（编号和卡名） -/
+def sentSTs (s : State) (fromHand : Bool) (i : Nat) (d : List Nat) : Option (List (Nat × String)) :=
+  match s.source fromHand i with
+  | some (c, _) =>
+    match c.kind.cost with
+    | .sendST .. => some ((pickIdxs d ((s.player s.priority).leave fromHand i c).spellTraps).map fun x =>
+        (x.id, x.card.name))
+    | _ => none
+  | none => none
+
 /-- 以复数的卡为对象（`Target.cards`）的话，对象是选对象时的局面（`State.targetState`，解放的代价已经付了）里的
 哪几张卡（编号和卡名，按选的顺序） -/
 def multiTargets (s : State) (fromHand : Bool) (i : Nat) (t : Option Target) (d : List Nat) :
@@ -191,7 +203,8 @@ def multiTargets (s : State) (fromHand : Bool) (i : Nat) (t : Option Target) (d 
 /-- 局面 `s` 里的合法动作：发动代价是解放怪兽（`Cost.tribute`）的卡的话加上 `"tributeCost": true`，
 这时 `discard` 里是发动的一方的怪兽的编号，不是手卡的编号，以场上的卡为对象的话还加上那张卡的编号 `"targetId"` 和
 卡名 `"targetName"`（`tributeTarget`）；以复数的卡为对象的话加上它们的编号 `"targetIds"` 和卡名 `"targetNames"`
-（`multiTargets`）；代价是除外墓地的卡（`Cost.banishGY`）的话
+（`multiTargets`）；代价是把自己的魔法·陷阱卡送去墓地（`Cost.sendST`）的话加上它们的编号 `"sentIds"` 和卡名
+`"sentNames"`（`sentSTs`）；代价是除外墓地的卡（`Cost.banishGY`）的话
 加上 `"graveCost": true`，这时是发动的一方的墓地的编号；召唤规则的特殊召唤、起动效果加上代价的种类 `"costKind"`；
 「从以下效果选择 1 个发动」的卡（`Card.alt`）加上发动的效果的编号 `"mode"`（第 1 个是 0），`"target"` 是那个效果的对象
 （`Target.split`） -/
@@ -204,6 +217,9 @@ def Action.toJsonIn (s : State) (a : Action) : Json :=
     let (k, t) := Target.split t
     let j := if ((s.source fromHand i).map fun (c, _) => !c.alt.isEmpty).getD false then
       (j.setObjVal! "mode" (js k)).setObjVal! "target" (optTarget t) else j
+    let j := match sentSTs s fromHand i d with
+      | some l => (j.setObjVal! "sentIds" (js (l.map (·.1)))).setObjVal! "sentNames" (js (l.map (·.2)))
+      | none => j
     let j := match multiTargets s fromHand i t d with
       | some l => (j.setObjVal! "targetIds" (js (l.map (·.1)))).setObjVal! "targetNames" (js (l.map (·.2)))
       | none => j
@@ -258,7 +274,9 @@ def Link.toJson (s : State) (l : Link) : Json :=
     -- 现在结算到这一环的话要停下来选卡吗（`State.needsChoice`）：ygopro 用 `Duel.GetFirstMatchingCard`
     -- 自己取第一张的时候，比较程序要等 Lean 这边选了卡再回答表示形式
     ("chooses", js ((s.lift l).canChoose l.who l.effect)),
-    -- 停下来的话由谁选（`Link.chooser`：替身石人、强制转移的第二步、武器库盗贼……是对方）
+    -- 选的怪兽是留下的那只（`Effect.foeKeep`：地磅计量；ygopro 选的是送去墓地的那些）
+    ("keeps", js (match l.effect with | .foeKeep _ => true | _ => false)),
+    -- 停下来的话由谁选（`Link.chooser`：替身石人、强制转移的第二步、武器库盗贼、地磅计量……是对方）
     ("chooser", Side.toJson l.chooser)]
 
 def Pend.toJson (p : Pend) : Json :=

@@ -951,6 +951,10 @@ class Run:
         """The ygopro cards a Lean target means, and what it is for (for messages)."""
         k = t["kind"]
         p = SIDE[side]
+        if k == "monster" and s["chain"] and s["resolving"] and s["chain"][0].get("keeps"):
+            # Weighbridge (`Effect.foeKeep`): the Lean side names the monster that stays, ygopro asks for the others
+            return [self.monster_ref(t["side"], i, s) for i in range(len(s[t["side"]]["monsters"]))
+                    if i != t["idx"]], "choice"
         if k in ("monster", "take"):
             # "take": a monster to take control of (`Effect.control`); its zone is answered at resolution
             return [self.monster_ref(t["side"], t["idx"], s, removed if t["side"] == side else None)], "target"
@@ -1043,6 +1047,11 @@ class Run:
                 self.plan.append({"what": "tribute cost", "refs": [self.monster_ref(side, i, s) for i in a["cost"]]})
                 grave_after[side] += [me["monsters"][i]["name"] for i in a["cost"]
                                       if not me["monsters"][i].get("token")]
+            elif a["costKind"] == "send":     # `ProcCost.send`: a card in the opponent's Spell & Trap Zone (Trap Eater)
+                foe = "opp" if side == "mine" else "mine"
+                self.plan.append({"what": "tribute cost", "refs": [self.target_refs(
+                    {"kind": "spellTrap", "side": foe, "idx": i}, s, side, hand_after, grave_after, None)[0][0]
+                    for i in a["cost"]]})
             elif a["costKind"] == "banish":     # `ProcCost.banish`: cards in the player's GY (Inferno, Doom Dozer)
                 gone = [grave_after[side][i] for i in a["cost"]]
                 self.plan.append({"what": "GY cost", "refs": [("code", self.ctx.code(n), p, GRAVE) for n in gone]})
@@ -1054,7 +1063,15 @@ class Run:
                 grave_after[side] += gone
         if k == "proc":
             self.want_def, self.want_zone = a["defense"], "main"
-        if k in ("activate", "activateSet") and a["discard"] and a.get("tributeCost"):
+        if k in ("activate", "activateSet") and a.get("sentIds"):
+            # `Cost.sendST`: Spells and Traps of the activating player, sent to the GY (the Lean side names them)
+            refs = []
+            for cid, nm in zip(a["sentIds"], a["sentNames"]):
+                at = self.seq_of(cid)
+                refs.append(("at",) + at if at else ("code", self.ctx.code(nm), p, SZONE))
+            self.plan.append({"what": "tribute cost", "refs": refs})
+            grave_after[side] += a["sentNames"]
+        elif k in ("activate", "activateSet") and a["discard"] and a.get("tributeCost"):
             # `Cost.tribute`: the numbers are monsters of the activating player
             self.plan.append({"what": "tribute cost", "refs": [self.monster_ref(side, i, s) for i in a["discard"]]})
             removed = a["discard"]
@@ -1567,6 +1584,10 @@ class Run:
             # (`State.canTrigger`; see README.md); an effect chosen from several (`Card.alt`) that takes no target
             # (Poison of the Old Man) has no target in ygopro either. Neither side takes this target.
             return "illegal on both sides (ygopro never offers the target; it activates the effect without one)"
+        if a.get("sentIds") == [] and self.q and self.q["name"] == "SELECT_CARD" and self.q.get("player") == p and \
+                self.q["min"] > 0:
+            # `Cost.sendST` with no card (Emergency Provisions): ygopro asks for the cards and wants at least one
+            return f"illegal on both sides (ygopro wants at least {self.q['min']} cards, the Lean action names none)"
         t = a.get("target")
         if isinstance(t, dict) and t.get("kind") == "graves" and not (t["mine"] or t["opp"]) and self.q and \
                 self.q["name"] == "SELECT_CARD" and self.q.get("player") == p and self.q["min"] > 0:

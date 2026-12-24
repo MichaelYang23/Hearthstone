@@ -385,6 +385,8 @@ structure MonsterFilter where
   notType : Option MonType := none
   /-- 除了这些卡名的怪兽。念力跳跃者（「念力跳跃者」以外） -/
   notNames : List String := []
+  /-- 只限没有效果的怪兽（`MonsterSpec.normal`、`MonsterSpec.plain`；ygopro 的 `not c:IsType(TYPE_EFFECT)`）。马骨的对价 -/
+  noFx : Bool := false
   deriving Repr, DecidableEq
 
 /-- 表示形式 -/
@@ -849,7 +851,8 @@ structure FieldFilter where
 * 「场上的装备卡全部破坏」：`{ f := { sort := .spell (some .equip) } }`（武装解除；脚本的 `filter` 只看
   `IsType(TYPE_EQUIP)`，盖放的装备魔法也算）；「场上表侧表示的永续陷阱卡（永续魔法卡）全部破坏」：
   `{ faceDown := false, f := { sort := .trap (some .continuous) } }`（邪气退散、魔力净化）。
-`gain`：之后自己回复破坏的魔法与陷阱区的卡的张数 × `gain` 的基本分（狮鹫的羽毛扫，500） -/
+`gain`：之后自己回复破坏的魔法与陷阱区的卡的张数 × `gain` 的基本分（狮鹫的羽毛扫，500）。
+`send`：不是破坏，是送去墓地（`Effect.sendMonster` 那样）。深渊激流（场上的魔法·陷阱卡全部） -/
 structure Sweep where
   mine : Bool := true
   opp : Bool := true
@@ -858,6 +861,7 @@ structure Sweep where
   faceDown : Bool := true
   f : CardFilter := { sort := .any }
   gain : Nat := 0
+  send : Bool := false
   deriving Repr, DecidableEq
 
 /-- 衍生物的数值（`Effect.tokens`）：卡名、等级、攻击力、守备力、种族、属性（都是通常怪兽，`TokenSpec.spec`）。
@@ -950,6 +954,21 @@ structure Grow where
   /-- 变化的不是这张卡，是用这张卡作为素材召唤的怪兽（「那只怪兽的攻击力上升」，`Pend.sum`）：不是它自己的效果给的，
   所以它的效果被无效时不消失（不记在 `Monster.own` 里；ygopro 的重置条件没有 `RESET_DISABLE`）。高超同调士 -/
   mat : Bool := false
+  deriving Repr, DecidableEq
+
+/-- 以场上 1 只满足 `f` 的怪兽为对象，把它送去墓地（`Effect.sendMonster`）。不是破坏：「不会被效果破坏」挡不住，
+「不受……的效果影响」挡得住（`killer`）；也不是解放。`still`：结算时对象还要在 `f.side` 那一方的场上（ygopro 的
+`tc:IsControler(1-tp)`）。`maxAtk`：现在的攻击力不超过这个数值的怪兽才能选（只在发动时看）。`burn`：送去墓地的话给与对方
+这么多伤害（衍生物、灵摆怪兽不去墓地，没有伤害）。`toll`：「这张卡的攻击力（守备力）下降……，那样做的话」：发动时和结算时
+这张卡现在的数值都要够（`State.tollOk`），结算时这张卡还表侧表示在场上才变化、送去墓地。
+即神佛（自己的怪兽，`still`）、黑翼射击（对方的守备表示怪兽）、暗黑终结龙（`toll` 是 500，`still`）、
+堕天使 迪赛尔（`toll` 是 1000，只有攻击力）、No.50 黑玉米号（`maxAtk` 是这张卡的攻击力，`burn` 是 1000） -/
+structure Send where
+  f : MonsterFilter
+  still : Bool := false
+  maxAtk : Option Nat := none
+  burn : Nat := 0
+  toll : Option Grow := none
   deriving Repr, DecidableEq
 
 /-- 场上满足 `f` 的怪兽全部攻击力变化（`Effect.raise`；不取对象）：发动的一方场上（`mine`）和 / 或对方场上（`opp`）的，
@@ -1425,6 +1444,12 @@ inductive Effect where
   不一样的话是几个：亚马逊童军「不能成为怪兽的效果的对象」「不会被效果破坏」）。
   海龙神的加护、我我我防御、No.12 机甲忍者 红影、亚马逊童军、机装天使 引擎天兵、红莲守卫者 -/
   | ward (to : WardFor) (ws : List Ward)
+  /-- 以场上 1 只怪兽为对象，送去墓地（`Send`）。即神佛、黑翼射击、暗黑终结龙、堕天使 迪赛尔、No.50 黑玉米号 -/
+  | sendMonster (h : Send)
+  /-- 对方场上的怪兽比自己场上的多 `gap` 只以上时才能发动：对方选自己场上的 1 只怪兽留下，别的全部送去墓地
+  （按规则送去墓地：ygopro 的 `REASON_RULE`，「不受……的效果影响」也挡不住；对方只有 1 只的话什么也不做）。
+  地磅计量（2 只） -/
+  | foeKeep (gap : Nat)
   deriving Repr, DecidableEq
 
 /-- 对象不写在动作里（`Target`）、但是取对象的效果：攻击的怪兽、召唤的怪兽。它们不能成为对象的话不能发动
@@ -1439,7 +1464,7 @@ def Effect.aims : Effect → Bool
   | .setStat z => z.targeted
   | .pump _ | .toFaceDown | .toAttack | .repos .. | .reborn .. | .removeSpellTrap _ | .attach .. | .destroyMonster ..
   | .destroyCard .. | .destroyCards .. | .bounce _ | .recover .. | .banishGrave _ | .banishGraves .. | .control ..
-  | .swap .. | .swapSelf => true
+  | .swap .. | .swapSelf | .sendMonster _ => true
   | .ward (.one ..) _ => true
   | e => e.aimsEvent
 
@@ -1671,6 +1696,8 @@ inductive TrigEffect where
   /-- 只影响之后的回合的效果（「跳过对方下次的抽卡阶段」）：照样诱发、发动，不过在模型算的这一个回合里什么也不改变。
   八汰乌、伟大天狗、火之迦具土、磨破罗魏 -/
   | later
+  /-- 以场上 1 只怪兽为对象，送去墓地（`Effect.sendMonster`）。暗黑终结龙、堕天使 迪赛尔 -/
+  | sendMonster (h : Send)
   deriving Repr, DecidableEq
 
 def TrigEffect.toEffect : TrigEffect → Effect
@@ -1721,6 +1748,7 @@ def TrigEffect.toEffect : TrigEffect → Effect
   | .twice => .twice
   | .hurtGain => .gainLP 0
   | .later => .nothing
+  | .sendMonster h => .sendMonster h
 
 /-- 结算时不会让局面「变大」的诱发效果（和 `Effect.safe` 一样）：除了可以从墓地特殊召唤的、以墓地的怪兽为对象
 加入手卡或者特殊召唤的以外都是。
@@ -1788,10 +1816,12 @@ structure TrigAbility where
 inductive IgnCost where
   | none
   /-- 解放自己场上 `n` 只满足 `f` 的怪兽（可以是这张卡自己，`MonsterFilter.others` 为真时不能；`n` 最多是 2）。
-  加农炮兵（1 只）、亚马逊射手（2 只）、圣音女祭司（1 只表侧表示的暗属性怪兽） -/
-  | tribute (n : Nat) (f : MonsterFilter)
-  /-- 解放这张卡（或者把这张卡送去墓地）。流氓佣兵部队、正义的同伴 海马侠、黑龙之雏 -/
-  | self
+  加农炮兵（1 只）、亚马逊射手（2 只）、圣音女祭司（1 只表侧表示的暗属性怪兽）。
+  `send` 为真时不是解放，是送去墓地（和 `Cost.tribute` 的 `send` 一样）：链·射击手（1 只「链」怪兽）、
+  盟军·次世代冷冻兵（1 只表侧表示的水属性「次世代」怪兽）、超热血球儿（这张卡以外的 1 只表侧表示的炎属性怪兽） -/
+  | tribute (n : Nat) (f : MonsterFilter) (send : Bool := false)
+  /-- 解放这张卡，`send` 为真时把这张卡送去墓地。流氓佣兵部队、正义的同伴 海马侠；黑龙之雏（送去墓地） -/
+  | self (send : Bool := false)
   /-- 取除这张卡的 `n` 个超量素材（取除哪几个由发动的一方选，见 `Action.ignite`）。手甲射手、超重型炮塔列车 古斯塔夫最大炮 -/
   | detach (n : Nat)
   /-- 丢弃 `n` 张满足 `f` 的手卡（丢弃哪几张由发动的一方选，见 `Action.ignite`；送去墓地，丢弃的卡的「被丢弃时」的效果诱发，
@@ -1811,12 +1841,15 @@ inductive IgnEffect where
   | trig (e : TrigEffect)
   /-- 给与对方解放的怪兽在场上的攻击力一半的伤害。弹射龟 -/
   | halfTributeAtk
+  /-- 以对方场上 1 只攻击力在这张卡的攻击力以下的表侧表示怪兽为对象，送去墓地，给与对方 `burn` 伤害（`Send.maxAtk`，
+  发动时定下来：`IgnEffect.eval`）。No.50 黑玉米号 -/
+  | sendBelow (burn : Nat)
   deriving Repr, DecidableEq
 
 /-- 结算时不会让局面「变大」的起动效果（`TrigEffect.safe`） -/
 def IgnEffect.safe : IgnEffect → Bool
   | .trig e => e.safe
-  | .halfTributeAtk => true
+  | .halfTributeAtk | .sendBelow _ => true
 
 /-- 怪兽的起动效果：回合玩家在自己的主要阶段、开放状态（没有连锁）时，从自己场上表侧表示的怪兽发动，
 速度 1（见 `State.ignite`） -/
@@ -1879,8 +1912,16 @@ inductive Cost where
   /-- 解放自己场上 `n` 只满足 `f` 的怪兽（解放哪几只由发动的一方选，和丢弃一样写在 `Action.activate` 里，
   编号是自己场上的怪兽的编号）。解放的怪兽送去墓地，它们诱发的效果等这张卡结算之后再发动（和起动效果的代价一样，
   见 `State.payCost`）。`atkDamage` 为真时，效果给与的伤害是解放的怪兽原本的攻击力（`Cost.effectOf`）。
-  高等抽卡（1 只表侧表示的 8 星以上的怪兽）、超进化药（1 只爬虫类族怪兽）、火灵术-「红」（1 只炎属性怪兽） -/
-  | tribute (n : Nat) (f : MonsterFilter) (atkDamage : Bool := false)
+  高等抽卡（1 只表侧表示的 8 星以上的怪兽）、超进化药（1 只爬虫类族怪兽）、火灵术-「红」（1 只炎属性怪兽）。
+  `send` 为真时不是解放，是送去墓地：「不能解放」的怪兽也可以，衍生物、灵摆怪兽不可以（`Monster.payable`），
+  「被解放时」的效果不诱发（`Gone.sent`）。马骨的对价（1 只表侧表示的效果怪兽以外的怪兽）、六武众之理、
+  彼岸的沉溺（2 只表侧表示的「彼岸」怪兽）；继承之力（`atkDamage`：攻击力上升送去墓地的怪兽原本的攻击力） -/
+  | tribute (n : Nat) (f : MonsterFilter) (atkDamage : Bool := false) (send : Bool := false)
+  /-- 把自己场上 `n` 张满足 `f` 的魔法·陷阱卡送去墓地（不算发动的这张卡；`up` 为真时只能是表侧表示的，`more` 为真时
+  `n` 张以上都可以；编号是这张卡离开之后自己魔法与陷阱区的编号；灵摆区的卡不可以）。`more` 的话效果回复的基本分是
+  每张这么多（`Cost.effectOf`）。平行龙卷（1 张）、魔法花盆（1 张表侧表示的永续陷阱卡）、
+  深渊激流（1 张表侧表示的「海」）、非常食（1 张以上，每张 1000） -/
+  | sendST (n : Nat) (f : CardFilter) (up : Bool := false) (more : Bool := false)
   /-- 把自己卡组最上面的 `n` 张卡里侧表示除外（不用选）；自己卡组至少有 `need` 张卡才能支付。
   强欲而贪欲之壶（10 张，卡组至少 12 张：ygopro 的代价是 `GetFieldGroupCount(tp,LOCATION_DECK,0)>=12`） -/
   | banishTop (n need : Nat)
@@ -1900,9 +1941,9 @@ inductive Cost where
   | bottom (n : Nat) (f : CardFilter)
   deriving Repr, DecidableEq
 
-/-- 代价是解放怪兽 -/
+/-- 代价是解放怪兽，或者把自己场上的怪兽、魔法·陷阱卡送去墓地（支付之后场上的卡就变了：`State.targetState`） -/
 def Cost.tributes : Cost → Bool
-  | .tribute .. => true
+  | .tribute .. | .sendST .. => true
   | _ => false
 
 /-- 代价是除外自己墓地的卡（选的编号是墓地的编号） -/
@@ -1993,6 +2034,9 @@ inductive ProcCost where
   别的效果不能再选它们。因菲尔诺（1 只炎属性怪兽）、恶魔铲土虫（2 只昆虫族怪兽）、混沌巫师（光属性和暗属性
   怪兽各 1 只）、冰炎之双龙（炎属性 1 只、水属性 2 只）、魔法攻击士（1 张魔法卡） -/
   | banish (fs : List CardFilter)
+  /-- 把对方场上 1 张满足 `f` 的表侧表示的魔法·陷阱卡送去墓地（编号是对方魔法与陷阱区的编号；灵摆区的卡不可以）。
+  陷阱吞噬者（陷阱卡） -/
+  | send (f : CardFilter)
   deriving Repr, DecidableEq
 
 /-- 召唤规则的特殊召唤：条件、代价、表示形式（`pos = some .attack` 只能表侧攻击表示，`some .defense` 只能表侧守备表示，
@@ -3672,11 +3716,11 @@ def State.isMain (s : State) : Bool := s.phase == .main1 || s.phase == .main2
 def State.isOpen (s : State) : Bool := s.window.isNone
 
 /-- 结算到这一环停下来时，由哪一方选：双方各选 1 只怪兽交换控制权的第二步（`Effect.cede`）、对方选自己的卡送去墓地、
-丢弃（`Effect.foeDump`、`Effect.foeDiscard`）是对方；双方各自从手卡选卡（`Effect.deal`）是先选的一方（`Deal.lead`），
+丢弃（`Effect.foeDump`、`Effect.foeDiscard`）、对方选自己留下的怪兽（`Effect.foeKeep`）是对方；双方各自从手卡选卡（`Effect.deal`）是先选的一方（`Deal.lead`），
 第二步（`Effect.dealt`）是另一方；别的是这一环的控制者 -/
 def Link.chooser (l : Link) : Side :=
   match l.effect with
-  | .cede .. | .foeDump .. | .foeDiscard => l.who.other
+  | .cede .. | .foeDump .. | .foeDiscard | .foeKeep _ => l.who.other
   | .deal d => d.lead l.who
   | .dealt d _ => (d.lead l.who).other
   | _ => l.who
