@@ -83,6 +83,8 @@ def Target.toJson : Target → Json
   | .banished side i z => Json.mkObj [("kind", "banished"), ("side", Side.toJson side), ("idx", js i),
       ("zone", Zone.toJson z)]
   | .graves gs hs => Json.mkObj [("kind", "graves"), ("mine", nats gs), ("opp", nats hs)]
+  | .swap i z j w => Json.mkObj [("kind", "swap"), ("mine", js i), ("mineZone", Zone.toJson z), ("opp", js j),
+      ("oppZone", Zone.toJson w)]
 
 /-- 「从以下效果选择 1 个发动」（`Card.alt`）：发动的是第几个效果（`Target.alt k`、`Target.altAt k t` 是 `k + 1`，
 别的是 0）和那个效果的对象 -/
@@ -141,8 +143,8 @@ def procCostKind (s : State) (i : Nat) : String :=
     | _ => "none"
   | none => "none"
 
-/-- 自己第 `i` 只怪兽的起动效果的代价是哪一种：`"discard"`（`tributes` 是手卡的编号）、`"detach"`（超量素材的编号）、
-`"tribute"`、`"self"`（怪兽的编号）、`"none"` -/
+/-- 自己第 `i` 只怪兽的起动效果的代价是哪一种：`"discard"`、`"bottom"`（`tributes` 是手卡的编号）、
+`"detach"`（超量素材的编号）、`"tribute"`、`"self"`（怪兽的编号）、`"payLP"`、`"none"` -/
 def ignCostKind (s : State) (i : Nat) : String :=
   match s.me.monsters[i]? with
   | some m =>
@@ -154,6 +156,8 @@ def ignCostKind (s : State) (i : Nat) : String :=
       | .self => "self"
       | .detach _ => "detach"
       | .discard .. => "discard"
+      | .payLP _ => "payLP"
+      | .bottom .. => "bottom"
     | none => "none"
   | none => "none"
 

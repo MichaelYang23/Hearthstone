@@ -242,4 +242,511 @@ theorem puzzle431_rules :
       some ([1900], []) := by
   decide +kernel
 
+/-! ## 残局 432：强制切断
+
+自己场上有利爪杀手（攻 1000）和血腥魔兽人（攻 1900），手卡是强制切断（通常魔法：以自己场上 1 只连接怪兽以外的表侧表示怪兽和对方场上
+1 只连接怪兽为对象，那些怪兽的控制权交换；这个卡名的卡 1 回合只能发动 1 张）。对手场上有连接怪兽电影之骑士 盖亚剑士（攻 2600），
+基本分 3500。
+
+用利爪杀手换盖亚剑士，盖亚剑士攻击利爪杀手，血腥魔兽人直接攻击：1600 + 1900 = 3500。 -/
+
+def puzzle432 (lp : Nat) : State :=
+  State.setup { monsters := [clawReacher.toMonster, vorseRaider.toMonster], hand := [packetSwap] }
+    { lp, monsters := [{ gaiaSaberTheLightningShadow.toMonster with zone := .emz false }] }
+
+theorem puzzle432_line :
+    (puzzle432 3500).isLethal [.activate 0 (some (.swap 0 .main 0 (.col 2))), .pass, .pass, .toBattle, .pass, .pass,
+      .attack 1 (some 0), .pass, .pass, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by
+  decide +kernel
+
+theorem puzzle432_wins : (puzzle432 3500).Wins := by win_search
+
+theorem puzzle432_lp3501 : ¬ (puzzle432 3501).Wins := by no_win_search
+
+/-- 得到的连接怪兽放在选的主要怪兽区。对方的怪兽不是连接怪兽、自己的怪兽是连接怪兽的话都不能选，同一回合不能发动第 2 张。
+对手连锁月之书把利爪杀手变成里侧表示，照样交换；连锁强制脱出装置让它回到手卡的话，什么都不处理 -/
+theorem puzzle432_rules :
+    let link := { gaiaSaberTheLightningShadow.toMonster with zone := .emz false };
+    let s := fun m o t => State.setup { monsters := m, hand := [packetSwap, packetSwap] }
+      { monsters := o, spellTraps := t };
+    let f := fun s : State => ([s.atksOf .mine, s.atksOf .opp, [s.me.hand.length]], s.me.monsters.map (·.zone));
+    let a := [Action.activate 0 (some (.swap 0 .main 0 (.col 2)))];
+    let claw := clawReacher.toMonster;
+    ((s [claw] [link] []).run (a ++ [.pass, .pass])).map f = some ([[2600], [1000], [1]], [.col 2]) ∧
+    ((s [claw] [vorseRaider.toMonster] []).run [.activate 0 (some (.swap 0 .main 0 .main))]).isSome = false ∧
+    ((s [{ trafficGhost.toMonster with zone := .col 0 }] [link] []).run
+      [.activate 0 (some (.swap 0 (.col 1) 0 (.col 2)))]).isSome = false ∧
+    ((s [claw, vorseRaider.toMonster] [link, { trafficGhost.toMonster with zone := .col 0 }] []).run
+      (a ++ [.pass, .pass] ++ a)).isSome = false ∧
+    ((s [claw] [link] [bookOfMoon.toSet]).run (a ++ [.activateSet 0 (some (.monster .mine 0)), .pass, .pass])).map f =
+      some ([[2600], [1000], [1]], [.col 2]) ∧
+    ((s [claw] [link] [compulsoryEvacuationDevice.toSet]).run
+      (a ++ [.activateSet 0 (some (.monster .mine 0)), .pass, .pass])).map f = some ([[], [2600], [2]], []) := by
+  decide +kernel
+
+/-! ## 残局 433：TG1-EM1
+
+自己场上有科技属 喷气猎鹰（攻 1400）和血腥魔兽人（攻 1900），盖着 TG1-EM1（通常陷阱：以对方场上 1 只怪兽和自己场上 1 只「科技属」怪兽
+为对象，那 2 只怪兽的控制权交换）。对手场上盖着青眼白龙（攻 3000 / 守 2500），基本分 3500。
+
+用喷气猎鹰换青眼白龙，把它反转召唤，攻击喷气猎鹰，血腥魔兽人直接攻击：1600 + 1900 = 3500。 -/
+
+def puzzle433 (lp : Nat) : State :=
+  State.setup { monsters := [tGJetFalcon.toMonster, vorseRaider.toMonster], spellTraps := [tG1EM1.toSet] }
+    { lp, monsters := [blueEyesWhiteDragon.toMonster .faceDown] }
+
+theorem puzzle433_line :
+    (puzzle433 3500).isLethal [.activateSet 0 (some (.swap 0 .main 0 .main)), .pass, .pass, .changePosition 1, .pass,
+      .pass, .toBattle, .pass, .pass, .attack 1 (some 0), .pass, .pass, .pass, .pass, .attack 0 none, .pass, .pass,
+      .pass, .pass] = true := by
+  decide +kernel
+
+theorem puzzle433_wins : (puzzle433 3500).Wins := by win_search
+
+theorem puzzle433_lp3501 : ¬ (puzzle433 3501).Wins := by no_win_search
+
+/-- 不是「科技属」的怪兽不能选。两张 TG1-EM1 选同样的怪兽连锁，换过去又换回来。对手在攻击宣言时发动的话，攻击的怪兽换走了，
+不再战斗 -/
+theorem puzzle433_rules :
+    let s := fun m t o u => State.setup { monsters := m, spellTraps := t } { monsters := o, spellTraps := u };
+    let f := fun s : State => (s.atksOf .mine, s.atksOf .opp, s.opp.lp);
+    let a := Action.activateSet 0 (some (.swap 0 .main 0 .main));
+    let tg := tGJetFalcon.toMonster;
+    let raider := vorseRaider.toMonster;
+    let trap := tG1EM1.toSet;
+    ((s [raider] [trap] [tg] []).run [a]).isSome = false ∧
+    ((s [tg] [trap, trap] [raider] []).run [a, .pass, a, .pass, .pass]).map f = some ([1400], [1900], 8000) ∧
+    ((s [raider] [] [tg] [trap]).run [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, a, .pass,
+      .pass]).map f = some ([1400], [1900], 8000) := by
+  decide +kernel
+
+/-- **攻击停止**：攻击的怪兽的控制权变了的话（换走又换回来也算），这次攻击停止。停止了的攻击，次元幽闭什么也不做；魔法筒只看攻击的
+怪兽现在能不能进行攻击，换给了对手的照样给与伤害 -/
+theorem puzzle433_stop_rules :
+    let s := fun t u => State.setup { monsters := [tGJetFalcon.toMonster], spellTraps := t }
+      { monsters := [vorseRaider.toMonster], spellTraps := u };
+    let f := fun s : State =>
+      ([s.atksOf .mine, s.atksOf .opp, [s.me.lp, s.opp.lp, s.me.banished.length]], s.battle.isSome);
+    let a := Action.activateSet 0 (some (.swap 0 .main 0 .main));
+    let b := [Action.toBattle, .pass, .pass, .attack 0 (some 0)];
+    let trap := tG1EM1.toSet;
+    ((s [trap, trap] []).run (b ++ [a, .pass, a, .pass, .pass])).map f =
+      some ([[1400], [1900], [8000, 8000, 0]], false) ∧
+    ((s [trap] [dimensionalPrison.toSet]).run (b ++ [.pass, .activateSet 0 none, a, .pass, .pass])).map f =
+      some ([[1900], [1400], [8000, 8000, 0]], false) ∧
+    ((s [trap] [magicCylinder.toSet]).run (b ++ [.pass, .activateSet 0 none, a, .pass, .pass])).map f =
+      some ([[1900], [1400], [6600, 8000, 0]], false) := by
+  decide +kernel
+
+/-- 攻击的怪兽变成里侧表示、被六芒星之咒缚束缚的话，攻击也停止。停止了或者被魔法筒无效了的攻击，炸裂装甲什么也不做；毒蝎的陷阱不看。
+攻击的怪兽是里侧表示的话，魔法筒也不处理 -/
+theorem puzzle433_stop_more_rules :
+    let s := fun u => State.setup { monsters := [tGJetFalcon.toMonster] } { spellTraps := u };
+    let f := fun s : State => ([s.atksOf .mine, [s.me.lp, s.opp.lp]], s.battle.isSome);
+    let b := [Action.toBattle, .pass, .pass, .attack 0 none, .pass];
+    let moon := Action.activateSet 0 (some (.monster .mine 0));
+    let c := Action.activateSet 0 none;
+    ((s [sakuretsuArmor.toSet, bookOfMoon.toSet]).run (b ++ [c, .pass, moon, .pass, .pass])).map f =
+      some ([[1400], [8000, 8000]], false) ∧
+    ((s [sakuretsuArmor.toSet, magicCylinder.toSet]).run (b ++ [c, .pass, c, .pass, .pass])).map f =
+      some ([[1400], [6600, 8000]], false) ∧
+    ((s [trapOfThePoisonousScorpion.toSet, magicCylinder.toSet]).run (b ++ [c, .pass, c, .pass, .pass])).map f =
+      some ([[], [6300, 8000]], false) ∧
+    ((s [magicCylinder.toSet, bookOfMoon.toSet]).run (b ++ [c, .pass, moon, .pass, .pass])).map f =
+      some ([[1400], [8000, 8000]], false) ∧
+    ((s [spellbindingCircle.toSet]).run (b ++ [moon, .pass, .pass])).map f =
+      some ([[1400], [8000, 8000]], false) := by
+  decide +kernel
+
+/-! ## 残局 434：超量逆转
+
+自己场上有宝石骑士·珍珠（攻 2600），盖着超量逆转（通常陷阱：以双方场上的表侧表示的超量怪兽各 1 只为对象，那 2 只怪兽的控制权交换）。对手
+场上有雷霆终结龙（攻 3000；1 回合 1 次，取除 1 个超量素材，场上的这张卡以外的怪兽全部破坏；素材是青眼白龙和恶魔召唤）和青眼白龙，
+基本分 3000。
+
+用珍珠换雷霆终结龙，它的超量素材跟着过来。用它的效果破坏别的怪兽，直接攻击。 -/
+
+def puzzle434 (lp : Nat) : State :=
+  State.setup { monsters := [gemKnightPearl.toMonster], spellTraps := [xyzReversal.toSet] }
+    { lp, monsters := [{ thunderEndDragon.toMonster with
+                         xyzMats := [(blueEyesWhiteDragon, false), (summonedSkull, false)] },
+                       blueEyesWhiteDragon.toMonster] }
+
+theorem puzzle434_line :
+    (puzzle434 3000).isLethal [.activateSet 0 (some (.swap 0 .main 0 .main)), .pass, .pass, .ignite 0 [0] none, .pass,
+      .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by
+  decide +kernel
+
+theorem puzzle434_wins : (puzzle434 3000).Wins := by win_search
+
+theorem puzzle434_lp3001 : ¬ (puzzle434 3001).Wins := by no_win_search
+
+/-- 换过来的超量怪兽的素材还是对手的卡：取除之后送去对手的墓地。被破坏的珍珠送去自己的墓地。不是超量怪兽的、里侧表示的不能选 -/
+theorem puzzle434_rules :
+    let s := fun m o => State.setup { monsters := [m], spellTraps := [xyzReversal.toSet] } { monsters := [o] };
+    let a := [Action.activateSet 0 (some (.swap 0 .main 0 .main))];
+    let dragon := { thunderEndDragon.toMonster with xyzMats := [(blueEyesWhiteDragon, false), (summonedSkull, false)] };
+    let pearl := gemKnightPearl.toMonster;
+    ((s pearl dragon).run (a ++ [.pass, .pass, .ignite 0 [1] none, .pass, .pass])).map
+      (fun s => (s.atksOf .mine, s.atksOf .opp, s.me.grave.map (·.name), s.opp.grave.map (·.name))) =
+      some ([3000], [], ["超量逆转", "宝石骑士·珍珠"], ["恶魔召唤"]) ∧
+    ((s pearl blueEyesWhiteDragon.toMonster).run a).isSome = false ∧
+    ((s blueEyesWhiteDragon.toMonster dragon).run a).isSome = false ∧
+    ((s pearl { dragon with pos := .faceDown }).run a).isSome = false := by
+  decide +kernel
+
+/-! ## 残局 435：薰风的疾风 莉兹
+
+自己场上有薰风的疾风 莉兹（攻 1900；1 回合 1 次，让 1 张手卡回到卡组最下面，以对方场上 1 只怪兽和自己场上 1 只表侧表示的「薰风」怪兽为
+对象，那 2 只怪兽的控制权交换）和薰风鹫（攻 1000），手卡是恶魔召唤。对手场上有青眼白龙（攻 3000），基本分 3900。
+
+用薰风鹫换青眼白龙：青眼白龙攻击薰风鹫，莉兹直接攻击，2000 + 1900 = 3900。 -/
+
+def puzzle435 (lp : Nat) : State :=
+  State.setup { monsters := [reezeWhirlwindOfGusto.toMonster, gustoCodor.toMonster], hand := [summonedSkull] }
+    { lp, monsters := [blueEyesWhiteDragon.toMonster] }
+
+theorem puzzle435_line :
+    (puzzle435 3900).isLethal [.ignite 0 [0] (some (.swap 1 .main 0 .main)), .pass, .pass, .toBattle, .pass, .pass,
+      .attack 1 (some 0), .pass, .pass, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by
+  decide +kernel
+
+theorem puzzle435_wins : (puzzle435 3900).Wins := by win_search
+
+theorem puzzle435_lp3901 : ¬ (puzzle435 3901).Wins := by no_win_search
+
+/-- 没有手卡的话不能发动。选的手卡放在卡组最下面。莉兹也可以把自己换过去；对手的怪兽里侧表示也可以选。1 回合 1 次。对手连锁月之书把
+薰风鹫变成里侧表示，照样交换 -/
+theorem puzzle435_rules :
+    let s := fun h o t => State.setup
+      { monsters := [reezeWhirlwindOfGusto.toMonster, gustoCodor.toMonster], hand := h, deck := [vorseRaider] }
+      { monsters := [o], spellTraps := t };
+    let f := fun s : State => ([s.atksOf .mine, s.atksOf .opp, [s.me.hand.length]], s.me.deck.map (·.name));
+    let a := fun i => Action.ignite 0 [0] (some (.swap i .main 0 .main));
+    let dragon := blueEyesWhiteDragon.toMonster;
+    ((s [] dragon []).run [.ignite 0 [] (some (.swap 1 .main 0 .main))]).isSome = false ∧
+    ((s [summonedSkull, clawReacher] dragon []).run [a 1, .pass, .pass]).map f =
+      some ([[1900, 3000], [1000], [1]], ["血腥魔兽人", "恶魔召唤"]) ∧
+    ((s [summonedSkull] (blueEyesWhiteDragon.toMonster .faceDown) []).run [a 0, .pass, .pass]).map f =
+      some ([[1000, 3000], [1900], [0]], ["血腥魔兽人", "恶魔召唤"]) ∧
+    ((s [summonedSkull, clawReacher] dragon []).run [a 1, .pass, .pass, a 1]).isSome = false ∧
+    ((s [summonedSkull] dragon [bookOfMoon.toSet]).run
+      [a 1, .activateSet 0 (some (.monster .mine 1)), .pass, .pass]).map f =
+      some ([[1900, 3000], [1000], [0]], ["血腥魔兽人", "恶魔召唤"]) := by
+  decide +kernel
+
+/-! ## 残局 436：念力跳跃者
+
+自己场上有念力跳跃者（攻 100；1 回合 1 次，支付 1000 基本分，以对方场上 1 只表侧表示怪兽和自己场上 1 只「念力跳跃者」以外的念动力族怪兽
+为对象，那 2 只怪兽的控制权交换，这个回合不能变更表示形式）和退电之刺卫（念动力族，攻 800）。对手场上有守备表示的青眼白龙（守 2500）和
+恶魔召唤（攻 2500），基本分 1700。
+
+换来的青眼白龙不能变成攻击表示，所以换恶魔召唤，攻击退电之刺卫：2500 − 800 = 1700。 -/
+
+def puzzle436 (lp : Nat) : State :=
+  State.setup { monsters := [psychicJumper.toMonster, stingerTheElectricExpeller.toMonster] }
+    { lp, monsters := [blueEyesWhiteDragon.toMonster .defense, summonedSkull.toMonster] }
+
+theorem puzzle436_line :
+    (puzzle436 1700).isLethal [.ignite 0 [] (some (.swap 1 .main 1 .main)), .pass, .pass, .toBattle, .pass, .pass,
+      .attack 1 (some 1), .pass, .pass, .pass, .pass] = true := by
+  decide +kernel
+
+theorem puzzle436_wins : (puzzle436 1700).Wins := by win_search
+
+theorem puzzle436_lp1701 : ¬ (puzzle436 1701).Wins := by no_win_search
+
+/-- 换来的守备表示的青眼白龙这回合不能变成攻击表示。念力跳跃者自己不能选，里侧表示的不能选，基本分不够 1000 的话不能发动。
+结算时再看一次：对手连锁月之书把退电之刺卫变成里侧表示的话不交换，基本分照样支付 -/
+theorem puzzle436_rules :
+    let s := fun lp o t => State.setup
+      { lp, monsters := [psychicJumper.toMonster, stingerTheElectricExpeller.toMonster] }
+      { monsters := [o], spellTraps := t };
+    let f := fun s : State => (s.atksOf .mine, s.atksOf .opp, s.me.lp);
+    let a := fun i => Action.ignite 0 [] (some (.swap i .main 0 .main));
+    let dragon := blueEyesWhiteDragon.toMonster .defense;
+    ((s 8000 dragon []).run [a 1, .pass, .pass]).map f = some ([100, 3000], [800], 7000) ∧
+    ((s 8000 dragon []).run [a 1, .pass, .pass, .changePosition 1]).isSome = false ∧
+    ((s 8000 dragon []).run [a 0]).isSome = false ∧
+    ((s 8000 (blueEyesWhiteDragon.toMonster .faceDown) []).run [a 1]).isSome = false ∧
+    ((s 999 dragon []).run [a 1]).isSome = false ∧
+    ((s 8000 dragon [bookOfMoon.toSet]).run [a 1, .activateSet 0 (some (.monster .mine 1)), .pass, .pass]).map f =
+      some ([100, 800], [3000], 7000) := by
+  decide +kernel
+
+/-! ## 残局 437：王座侵略者
+
+自己场上盖着王座侵略者（攻 1350；反转：以对方场上 1 只怪兽为对象，那只怪兽和这张卡的控制权交换，这个效果在战斗阶段不能发动），还有血腥
+魔兽人（攻 1900）。对手场上有青眼白龙（攻 3000），基本分 3550。
+
+反转召唤王座侵略者，换来青眼白龙，攻击王座侵略者：1650 + 1900 = 3550。 -/
+
+def puzzle437 (lp : Nat) : State :=
+  State.setup { monsters := [invaderOfTheThrone.toMonster .faceDown, vorseRaider.toMonster] }
+    { lp, monsters := [blueEyesWhiteDragon.toMonster] }
+
+theorem puzzle437_line :
+    (puzzle437 3550).isLethal [.changePosition 0, .trigger 0 (some (.take .opp 0 .main)), .pass, .pass, .toBattle,
+      .pass, .pass, .attack 1 (some 0), .pass, .pass, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] =
+      true := by
+  decide +kernel
+
+theorem puzzle437_wins : (puzzle437 3550).Wins := by win_search
+
+theorem puzzle437_lp3551 : ¬ (puzzle437 3551).Wins := by no_win_search
+
+/-- 双方的怪兽区都满了也可以交换。连接怪兽要选主要怪兽区的一格。对手连锁月之书把王座侵略者变成里侧表示，照样交换。战斗中被翻开的话，
+效果不发动 -/
+theorem puzzle437_rules :
+    let s := fun m o t => State.setup { monsters := invaderOfTheThrone.toMonster .faceDown :: m }
+      { monsters := o, spellTraps := t };
+    let f := fun s : State => (s.atksOf .mine, s.atksOf .opp, s.me.monsters.map (·.zone));
+    let a := fun z => [Action.changePosition 0, .trigger 0 (some (.take .opp 0 z))];
+    let dragon := blueEyesWhiteDragon.toMonster;
+    let elf := mysticalElf.toMonster;
+    ((s [elf, elf, elf, elf] [dragon, elf, elf, elf, elf] []).run (a .main ++ [.pass, .pass])).map f =
+      some ([800, 800, 800, 800, 3000], [800, 800, 800, 800, 1350], [.main, .main, .main, .main, .main]) ∧
+    ((s [] [{ gaiaSaberTheLightningShadow.toMonster with zone := .emz false }] []).run
+      (a (.col 3) ++ [.pass, .pass])).map f = some ([2600], [1350], [.col 3]) ∧
+    ((s [] [dragon] [bookOfMoon.toSet]).run
+      (a .main ++ [.activateSet 0 (some (.monster .mine 0)), .pass, .pass])).map f =
+      some ([3000], [1350], [.main]) ∧
+    ((State.setup { monsters := [dragon] } { monsters := [invaderOfTheThrone.toMonster .faceDown] }).run
+      [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass, .trigger 0 none]).isSome = false := by
+  decide +kernel
+
+/-! ## 残局 438：对调英雄
+
+自己场上有千年盾（攻 0），手卡是利爪杀手（攻 1000），盖着对调英雄（通常陷阱：自己场上的怪兽和对方场上的怪兽数量相同的场合，那些怪兽的控制权
+全部交换）。对手场上有青眼白龙（攻 3000）和恶魔召唤（攻 2500），基本分 4500。
+
+先召唤利爪杀手，双方都有 2 只怪兽，再全部交换：3000 + 2500 − 1000 = 4500。 -/
+
+def puzzle438 (lp : Nat) : State :=
+  State.setup { monsters := [millenniumShield.toMonster], hand := [clawReacher], spellTraps := [switcheroroo.toSet] }
+    { lp, monsters := [blueEyesWhiteDragon.toMonster, summonedSkull.toMonster] }
+
+theorem puzzle438_line :
+    (puzzle438 4500).isLethal [.summon 0 [], .pass, .pass, .activateSet 0 none, .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 (some 0), .pass, .pass, .pass, .pass, .attack 1 (some 0), .pass, .pass, .pass, .pass] = true := by
+  decide +kernel
+
+theorem puzzle438_wins : (puzzle438 4500).Wins := by win_search
+
+theorem puzzle438_lp4501 : ¬ (puzzle438 4501).Wins := by no_win_search
+
+/-- 数量不同、有一只控制权不能变更的怪兽（奇袭的又佐）的话不能发动。里侧表示的怪兽也交换。对手连锁强制脱出装置，数量不同了，就什么都不
+处理 -/
+theorem puzzle438_rules :
+    let s := fun m o t => State.setup { monsters := m, spellTraps := [switcheroroo.toSet] }
+      { monsters := o, spellTraps := t };
+    let f := fun s : State => (s.atksOf .mine, s.atksOf .opp);
+    let shield := millenniumShield.toMonster;
+    let dragon := blueEyesWhiteDragon.toMonster;
+    let skull := summonedSkull.toMonster .faceDown;
+    ((s [shield] [dragon, skull] []).run [.activateSet 0 none]).isSome = false ∧
+    ((s [shield] [matazaTheZapper.toMonster] []).run [.activateSet 0 none]).isSome = false ∧
+    ((s [] [] []).run [.activateSet 0 none]).isSome = false ∧
+    ((s [shield, vorseRaider.toMonster] [dragon, skull] []).run [.activateSet 0 none, .pass, .pass]).map f =
+      some ([3000, 2500], [0, 1900]) ∧
+    ((s [shield, vorseRaider.toMonster] [dragon, skull] [compulsoryEvacuationDevice.toSet]).run
+      [.activateSet 0 none, .activateSet 0 (some (.monster .mine 0)), .pass, .pass]).map f =
+      some ([1900], [3000, 2500]) := by
+  decide +kernel
+
+/-! ## 残局 439：所有者的刻印
+
+自己场上有血腥魔兽人（攻 1900），手卡是所有者的刻印（通常魔法：场上的全部怪兽的控制权回到原本持有者）。对手场上有从自己这里夺走的青眼白龙
+（攻 3000），基本分 4900。
+
+青眼白龙回到自己场上，两只怪兽直接攻击：3000 + 1900 = 4900。 -/
+
+def puzzle439 (lp : Nat) : State :=
+  State.setup { monsters := [vorseRaider.toMonster], hand := [ownersSeal] }
+    { lp, monsters := [{ blueEyesWhiteDragon.toMonster with foreign := true }] }
+
+theorem puzzle439_line :
+    (puzzle439 4900).isLethal [.activate 0 none, .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass,
+      .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by
+  decide +kernel
+
+theorem puzzle439_wins : (puzzle439 4900).Wins := by win_search
+
+theorem puzzle439_lp4901 : ¬ (puzzle439 4901).Wins := by no_win_search
+
+/-- 双方得到的怪兽都回去。控制者都是持有者的话不能发动。心变得到的怪兽也回去；只要地灵使 奥丝表侧表示在场上，它得到的怪兽还是自己的 -/
+theorem puzzle439_rules :
+    let s := fun m h o => State.setup { monsters := m, hand := h } { monsters := o };
+    let f := fun s : State => (s.atksOf .mine, s.atksOf .opp);
+    let raider := vorseRaider.toMonster;
+    ((s [{ raider with foreign := true }] [ownersSeal]
+      [{ blueEyesWhiteDragon.toMonster with foreign := true }, summonedSkull.toMonster]).run
+      [.activate 0 none, .pass, .pass]).map f = some ([3000], [2500, 1900]) ∧
+    ((s [raider] [ownersSeal] [blueEyesWhiteDragon.toMonster]).run [.activate 0 none]).isSome = false ∧
+    ((s [raider] [changeOfHeart, ownersSeal] [blueEyesWhiteDragon.toMonster]).run
+      [.activate 0 (some (.take .opp 0 .main)), .pass, .pass, .activate 0 none, .pass, .pass]).map f =
+      some ([1900], [3000]) ∧
+    ((s [aussaTheEarthCharmer.toMonster .faceDown] [ownersSeal] [bigKoala.toMonster]).run
+      [.changePosition 0, .trigger 0 (some (.take .opp 0 .main)), .pass, .pass, .activate 0 none, .pass, .pass]).map f =
+      some ([500, 2700], []) := by
+  decide +kernel
+
+/-! ## 残局 440：剑斗调教
+
+自己场上有青眼白龙（攻 3000），手卡是 2 张剑斗调教（速攻魔法：「剑斗兽」怪兽表侧表示存在的场合，选 1 个效果发动：改变对方场上 1 只表侧表示
+怪兽的表示形式；或者得到对方场上 1 只表侧表示的「剑斗兽」怪兽的控制权直到结束阶段）。对手场上有剑斗兽 独眼斗（攻 1900）和守备表示的千年盾
+（攻 0 / 守 3000），基本分 4900。
+
+一张把千年盾变成攻击表示，一张得到独眼斗：3000 + 1900 = 4900。 -/
+
+def puzzle440 (lp : Nat) : State :=
+  State.setup { monsters := [blueEyesWhiteDragon.toMonster], hand := [gladiatorTaming, gladiatorTaming] }
+    { lp, monsters := [gladiatorBeastAndal.toMonster, millenniumShield.toMonster .defense] }
+
+theorem puzzle440_line :
+    (puzzle440 4900).isLethal [.activate 0 (some (.monster .opp 1)), .pass, .pass,
+      .activate 0 (some (.altAt 0 (.take .opp 0 .main))), .pass, .pass, .toBattle, .pass, .pass, .attack 0 (some 0),
+      .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by
+  decide +kernel
+
+theorem puzzle440_wins : (puzzle440 4900).Wins := by win_search
+
+theorem puzzle440_lp4901 : ¬ (puzzle440 4901).Wins := by no_win_search
+
+/-- 双方场上都没有表侧表示的「剑斗兽」怪兽的话不能发动；「剑斗兽」怪兽在自己场上也可以，这时只有第一个效果能选。自己的怪兽、不是
+「剑斗兽」的怪兽不能得到。对手连锁月之书把独眼斗变成里侧表示的话得不到 -/
+theorem puzzle440_rules :
+    let s := fun m o t => State.setup { monsters := [m], hand := [gladiatorTaming] }
+      { monsters := [o], spellTraps := t };
+    let f := fun s : State => (s.atksOf .mine, s.atksOf .opp, s.opp.monsters.map (·.pos));
+    let b := [Action.activate 0 (some (.altAt 0 (.take .opp 0 .main)))];
+    let andal := gladiatorBeastAndal.toMonster;
+    let dragon := blueEyesWhiteDragon.toMonster;
+    ((s dragon summonedSkull.toMonster []).run [.activate 0 (some (.monster .opp 0))]).isSome = false ∧
+    ((s dragon (gladiatorBeastAndal.toMonster .faceDown) []).run b).isSome = false ∧
+    ((s andal dragon []).run [.activate 0 (some (.monster .opp 0)), .pass, .pass]).map f =
+      some ([1900], [3000], [.defense]) ∧
+    ((s andal dragon []).run b).isSome = false ∧
+    ((s dragon andal []).run (b ++ [.pass, .pass])).map f = some ([3000, 1900], [], []) ∧
+    ((s dragon andal [bookOfMoon.toSet]).run (b ++ [.activateSet 0 (some (.monster .opp 0)), .pass, .pass])).map f =
+      some ([3000], [1900], [.faceDown]) := by
+  decide +kernel
+
+/-! ## 残局 441：同调控制
+
+自己的基本分 1500，场上有科技属 喷气猎鹰（3 星调整，攻 1400；作为同调召唤的素材送去墓地的场合，给与对方 500 伤害）和利爪杀手（3 星，
+攻 1000），手卡是同调控制（速攻魔法：自己场上和墓地没有同调怪兽的场合，支付 1000 基本分，得到对方场上 1 只表侧表示的同调怪兽的控制权直到
+结束阶段），额外卡组是大地之骑士 盖亚骑士（6 星，攻 2600）。对手场上有自然狮面草（同调怪兽，攻 3000），基本分 6100。
+
+先得到自然狮面草，再同调召唤盖亚骑士：3000 + 500 + 2600 = 6100。先同调召唤的话，就不能发动同调控制了。 -/
+
+def puzzle441 (lp : Nat) : State :=
+  State.setup { lp := 1500, monsters := [tGJetFalcon.toMonster, clawReacher.toMonster], hand := [synchroControl],
+                extra := [gaiaKnightTheForceOfEarth] }
+    { lp, monsters := [naturiaLeodrake.toMonster] }
+
+theorem puzzle441_line :
+    (puzzle441 6100).isLethal [.activate 0 (some (.take .opp 0 .main)), .pass, .pass, .extraSummon 0 [0, 1] false,
+      .trigger 0 none, .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass,
+      .attack 1 none, .pass, .pass, .pass, .pass] = true := by
+  decide +kernel
+
+theorem puzzle441_wins : (puzzle441 6100).Wins := by win_search
+
+theorem puzzle441_lp6101 : ¬ (puzzle441 6101).Wins := by no_win_search
+
+/-- 自己场上有同调怪兽（里侧表示也算）、墓地有同调怪兽的话不能发动，基本分不够的话也不能。对手连锁月之书把它变成里侧表示的话得不到，
+基本分照样支付 -/
+theorem puzzle441_rules :
+    let s := fun lp m g o t => State.setup { lp, monsters := m, hand := [synchroControl], grave := g }
+      { monsters := [o], spellTraps := t };
+    let f := fun s : State => (s.atksOf .mine, s.atksOf .opp, s.me.lp);
+    let a := [Action.activate 0 (some (.take .opp 0 .main))];
+    let lion := naturiaLeodrake.toMonster;
+    ((s 1500 [gaiaKnightTheForceOfEarth.toMonster .faceDown] [] lion []).run a).isSome = false ∧
+    ((s 1500 [] [gaiaKnightTheForceOfEarth] lion []).run a).isSome = false ∧
+    ((s 999 [] [] lion []).run a).isSome = false ∧
+    ((s 1500 [] [] gemKnightPearl.toMonster []).run a).isSome = false ∧
+    ((s 1500 [vorseRaider.toMonster] [] lion []).run (a ++ [.pass, .pass])).map f = some ([1900, 3000], [], 500) ∧
+    ((s 1500 [] [] lion [bookOfMoon.toSet]).run (a ++ [.activateSet 0 (some (.monster .opp 0)), .pass, .pass])).map f =
+      some ([], [3000], 500) := by
+  decide +kernel
+
+/-! ## 残局 442：狱落鸟
+
+自己场上有狱落鸟（8 星调整，攻 2700；攻击力·守备力上升自己墓地的调整数量 × 100；1 回合 1 次，从手卡把 1 只调整送去墓地，得到对方场上 1 只
+怪兽的控制权直到结束阶段），手卡是退电之刺卫（调整）。对手场上盖着青眼白龙（攻 3000 / 守 2500），还有利爪杀手（攻 1000），基本分 4800。
+
+得到里侧表示的青眼白龙，把它反转召唤，攻击利爪杀手：2000 + 2800 = 4800。 -/
+
+def puzzle442 (lp : Nat) : State :=
+  State.setup { monsters := [birdOfParadiseLost.toMonster], hand := [stingerTheElectricExpeller] }
+    { lp, monsters := [blueEyesWhiteDragon.toMonster .faceDown, clawReacher.toMonster] }
+
+theorem puzzle442_line :
+    (puzzle442 4800).isLethal [.ignite 0 [0] (some (.take .opp 0 .main)), .pass, .pass, .changePosition 1, .pass,
+      .pass, .toBattle, .pass, .pass, .attack 1 (some 0), .pass, .pass, .pass, .pass, .attack 0 none, .pass, .pass,
+      .pass, .pass] = true := by
+  decide +kernel
+
+theorem puzzle442_wins : (puzzle442 4800).Wins := by win_search
+
+theorem puzzle442_lp4801 : ¬ (puzzle442 4801).Wins := by no_win_search
+
+/-- 只算自己墓地的调整。不是调整的手卡不能送去墓地。1 回合 1 次 -/
+theorem puzzle442_rules :
+    let s := fun h => State.setup
+      { monsters := [birdOfParadiseLost.toMonster], hand := h, grave := [tGJetFalcon, summonedSkull] }
+      { monsters := [blueEyesWhiteDragon.toMonster .defense, clawReacher.toMonster], grave := [tGJetFalcon] };
+    let f := fun s : State => (s.atksOf .mine, s.atksOf .opp, s.me.grave.length);
+    let a := Action.ignite 0 [0] (some (.take .opp 0 .main));
+    f (s []) = ([2800], [3000, 1000], 2) ∧
+    ((s [clawReacher]).run [a]).isSome = false ∧
+    ((s [stingerTheElectricExpeller]).run [a, .pass, .pass]).map f = some ([2900, 3000], [1000], 3) ∧
+    ((s [stingerTheElectricExpeller, tGJetFalcon]).run [a, .pass, .pass, a]).isSome = false := by
+  decide +kernel
+
+/-! ## 残局 443：力量注射师和机动城的齿轮巨人
+
+自己的基本分 1500，场上有力量注射师（攻 1300；1 回合 1 次，支付 600 基本分，表侧表示的念动力族怪兽全部的攻击力上升 500）、被星杯所选中者
+（念动力族，攻 1600）和机动城的齿轮巨人（攻 800；1 回合 1 次，自己主要阶段 1 支付 800 基本分，这回合可以直接攻击）。对手场上有利爪杀手
+（攻 1000），基本分 3700。
+
+两个效果都用（600 + 800 = 1400）。齿轮巨人直接攻击，别的打利爪杀手和对手：800 + 1100 + 1800 = 3700。 -/
+
+def puzzle443 (lp : Nat) : State :=
+  State.setup { lp := 1500, monsters := [powerInjector.toMonster, chosenByTheWorldChalice.toMonster,
+                  gearGolemTheMovingFortress.toMonster] }
+    { lp, monsters := [clawReacher.toMonster] }
+
+theorem puzzle443_line :
+    (puzzle443 3700).isLethal [.ignite 0 [] none, .pass, .pass, .ignite 2 [] none, .pass, .pass, .toBattle, .pass,
+      .pass, .attack 2 none, .pass, .pass, .pass, .pass, .attack 1 (some 0), .pass, .pass, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass] = true := by
+  decide +kernel
+
+theorem puzzle443_wins : (puzzle443 3700).Wins := by win_search
+
+theorem puzzle443_lp3701 : ¬ (puzzle443 3701).Wins := by no_win_search
+
+/-- 力量注射师的效果对双方的表侧表示的念动力族怪兽都适用。基本分不够的话不能发动。齿轮巨人的效果只能在主要阶段 1 发动；对手连锁月之书
+把它变成里侧表示的话不能直接攻击 -/
+theorem puzzle443_rules :
+    let s := fun lp m o t => State.setup { lp, monsters := [m] } { monsters := o, spellTraps := t };
+    let f := fun s : State => (s.atksOf .mine, s.atksOf .opp, [s.me.lp, s.opp.lp]);
+    let a := Action.ignite 0 [] none;
+    let inject := powerInjector.toMonster;
+    let golem := gearGolemTheMovingFortress.toMonster;
+    let chosen := chosenByTheWorldChalice.toMonster;
+    ((s 8000 inject [chosen, chosenByTheWorldChalice.toMonster .faceDown, clawReacher.toMonster] []).run
+      [a, .pass, .pass]).map f = some ([1800], [2100, 1600, 1000], [7400, 8000]) ∧
+    ((s 8000 inject [] []).run [a, .pass, .pass, a]).isSome = false ∧
+    ((s 599 inject [] []).run [a]).isSome = false ∧
+    ((s 8000 golem [chosen] []).run [a, .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass,
+      .pass]).map f = some ([800], [1600], [7200, 7200]) ∧
+    ((s 8000 golem [chosen] []).run [.toBattle, .pass, .pass, .attack 0 none]).isSome = false ∧
+    ((s 8000 golem [chosen] []).run [.toMain2, a]).isSome = false ∧
+    ((s 799 golem [chosen] []).run [a]).isSome = false := by
+  decide +kernel
+
 end YuGiOh.Puzzles

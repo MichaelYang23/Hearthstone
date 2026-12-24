@@ -1656,6 +1656,8 @@ def send_cost(text: str, cost: str | None) -> bool:
 def cost_filter(what: str) -> str:
     """The `CardFilter` of the cards of a cost "`n` `what`" ("card", "Level 8 monster", "\"Destiny HERO\" card",
     "DARK monsters")."""
+    if what == "Tuner monster":
+        return "{ only := some .tuner }"
     m = re.fullmatch(COST_WHO, re.sub(r"\b(card|monster)s\b", r"\1", what))
     if not m:
         raise Unsupported(f"cost {what}")
@@ -1840,7 +1842,61 @@ SPELL_TEMPLATES += [
      r"declare an attack or be Tributed\.", lambda m: ".control { faceDown := true } { how := .bound }"),
     (r"Target 1 face-up monster you control; give control of it to your opponent until the End Phase of this turn\.",
      lambda m: ".control {} { how := .give }"),
+    # Synchro Control (Quick-Play), after its condition (NO_SYNCHRO); checked again on resolution (face-up)
+    (r"Pay (\d+) Life Points and select 1 face-up Synchro Monster your opponent controls\. Take control of the "
+     r"selected monster until the End Phase of your turn\.",
+     lambda m: (".control { type := some .synchro }", f".payLP {m[1]}")),
+    # Owner's Seal (`Effect.returnAll`): a monster on the field whose controller is not its owner must be there when it
+    # is activated; the other monsters, and the ones it does not affect, stay where they are.
+    (r"Return control of all monsters on the field to their owners\.", lambda m: ".returnAll"),
 ]
+# Switcheroroo (`Effect.swapAll`): as many monsters as the opponent (at least 1), all able to change
+# control, and room on both fields; the scripts check the numbers and the room again on resolution (`Duel.SwapControl`
+# with two groups fails as a whole).
+TRAP_TEMPLATES += [
+    (r"If you control the same number of monsters as your opponent, switch control of all those monsters\.",
+     lambda m: (".free", ".swapAll")),
+]
+
+# "Target 1 monster your opponent controls and 1 "T.G." monster you control; switch control of both monsters."
+# (`Effect.swap`, `State.swapPair`): both targets must be able to change control, and each field must have room for the
+# monster it gets once its own target is gone. `Duel.SwapControl` does nothing on resolution unless both are still on
+# the field with different controllers. A target is face-up unless the text only says "1 monster"; Psychic Jumper's must
+# still be face-up on resolution (`up`), and their battle positions cannot be changed this turn (`stuck`). TG1-EM1,
+# Xyz Reversal, Packet Swap; as an ignition effect Reeze, Whirlwind of Gusto and Psychic Jumper (IGNITION_TEMPLATES).
+SWAP_ONE = r'1 ((?:[^;,]*? )?[Mm]onster) (you control|your opponent controls)(?:, except "([^"]+)")?'
+SWAP = (rf"[Tt]arget {SWAP_ONE} and {SWAP_ONE}; switch control of (?:both monsters|those monsters|both those targets)"
+        r"(, and if you do, their battle positions cannot be changed this turn)?\.")
+
+
+def swap_filter(what: str, exc: str | None) -> str:
+    """The `MonsterFilter` of one target of SWAP ("face-up Xyz Monster", "\"T.G.\" monster")."""
+    if what == "monster":
+        return "{ faceDown := true }"
+    m = re.fullmatch(rf'(?:face-up )?(?:(non-)?(Link|Xyz) )?((?:{RACE_RE})(?:-Type)? )?(?:"([^"]+)" )?[Mm]onster', what)
+    if not m or (m[4] and m[4] not in SERIES):
+        raise Unsupported(what)
+    extra = {}
+    if m[4]:
+        extra["series"] = "some " + json.dumps(m[4], ensure_ascii=False)
+    if m[2]:
+        extra["notType" if m[1] else "type"] = f"some .{m[2].lower()}"
+    if exc:
+        extra["notNames"] = "[" + json.dumps(ZH_BY_EN[exc], ensure_ascii=False) + "]"
+    return lean_filter(m[3], **extra)
+
+
+def swap_effect(m: re.Match, k: int = 1) -> str:
+    """The `Effect.swap` (or `TrigEffect.swap`) of a SWAP match whose first group is `m[k]`."""
+    a, b = (m[k], m[k + 1], m[k + 2]), (m[k + 3], m[k + 4], m[k + 5])
+    if {a[1], b[1]} != {"you control", "your opponent controls"}:
+        raise Unsupported(m[0])
+    mine, opp = (a, b) if a[1] == "you control" else (b, a)
+    return f".swap {swap_filter(mine[0], mine[2])} {swap_filter(opp[0], opp[2])}" + (" true true" if m[k + 6] else "")
+
+
+SPELL_TEMPLATES += [(SWAP, swap_effect)]
+TRAP_TEMPLATES += [(SWAP, lambda m: (".free", swap_effect(m)))]
 
 # Effect Monsters whose whole text is one ignition effect activated from the hand (`Trigger.main` in
 # `MonsterSpec.handTrap`, Spell Speed 1: your Main Phase, open state): "You can discard this card to add 1 "Necrovalley"
@@ -2411,6 +2467,9 @@ MONSTER_TRIGGER_TEMPLATES = [
     (r"FLIP: Target 1 monster your opponent controls; gain control of it \(until the End Phase\), and if you do, it "
      r"can attack your opponent directly this turn\.",
      lambda m: trig(".flip", ".control { faceDown := true } { how := .direct }")),
+    # Invader of the Throne (`TrigEffect.swapSelf`, `TrigCond.noBattle`: `ph<PHASE_BATTLE_START or ph>PHASE_BATTLE`)
+    (r"FLIP: Target 1 monster your opponent controls; switch control of it with this card\. This effect cannot be "
+     r"activated during the Battle Phase\.", lambda m: trig(".flip", ".swapSelf", cond=".noBattle")),
     (r"FLIP: Target 1 monster on the field; destroy (?:it|that target)\.",
      lambda m: trig(".flip", ".destroyMonster { faceDown := true }")),
     (r"FLIP: Target 1 monster your opponent controls; destroy (?:it|that target)\.",
@@ -3419,6 +3478,26 @@ IGNITION_TEMPLATES = [
     (r"You can Tribute this face-up card; take control of all face-up Level (\d+) or lower monsters your opponent "
      r"currently controls\.",
      lambda m: ign(f".trig (.controlAll {lean_filter(maxLevel=m[1], minLevel='1')})", ".self")),
+    # Bird of Paradise Lost: the cost sends a Tuner from the hand to the GY (`IgnAbility.send`); a face-down target
+    # too, only checked on resolution to be still there (`Take.loose`)
+    (ONCE + DISCARD + r", then target 1 monster your opponent controls; take control of it until the End Phase\.",
+     lambda m: ign(".trig (.control { faceDown := true } { loose := true })", discard_cost(m), once=bool(m[1]))),
+    # Two targets whose control is switched (`TrigEffect.swap`, see SWAP), after paying LP (`IgnCost.payLP`: Psychic
+    # Jumper) or putting a card from the hand on the bottom of the Deck (`IgnCost.bottom`: Reeze). A cost in LP needs
+    # "Once per turn" (`IgnAbility.ok`).
+    (r"Once per turn: You can pay (\d+) LP, then " + SWAP,
+     lambda m: ign(f".trig ({swap_effect(m, 2)})", f".payLP {m[1]}", once=True)),
+    (r"Once per turn: You can return 1 card from your hand to the bottom of the Deck to " + SWAP,
+     lambda m: ign(f".trig ({swap_effect(m)})", ".bottom 1 { sort := .any }", once=True)),
+    # Power Injector: every face-up Psychic monster on both fields, at least one (`Raise.need`)
+    (r"Once per turn you can pay (\d+) Life Points to have all face-up Psychic-Type monsters gain (\d+) ATK during "
+     r"this turn\.",
+     lambda m: ign(f".trig (.raise {{ opp := true, f := {{ races := [.psychic] }}, n := {m[2]}, need := true }})",
+                   f".payLP {m[1]}", once=True)),
+    # Gear Golem the Moving Fortress (`TrigEffect.direct`, `Monster.direct`): only in Main Phase 1 (`State.selfOk`).
+    # The script has no count limit but needs `GetEffectCount(EFFECT_DIRECT_ATTACK)==0`; the text says once per turn.
+    (r"Once per turn, during your Main Phase 1: You can pay (\d+) LP; this card can attack your opponent directly this "
+     r"turn\.", lambda m: ign(".trig .direct", f".payLP {m[1]}", once=True)),
     # Banishing a card from the opponent's GY (`TrigEffect.banishGrave`): Card Ejector.
     (ONCE + r"You can target 1 " + GRAVE_WHAT + r" in your opponent's (?:GY|Graveyard)" + BANISH_TARGET,
      lambda m: ign(f".trig (.banishGrave {grave_filter(m[2])})", once=bool(m[1]))),
@@ -3675,7 +3754,7 @@ def trig_when_zh(t: dict) -> str:
     both = re.fullmatch(r"\(\.and (\(\.foe .*\)) \(\.ally (\{.*\})\)\)", cond)
     other = re.fullmatch(r'\(\.control \{ series := some "([^"]+)", except := \["([^"]+)"\] \}\)', cond)
     extra = {".free": "", ".alone": "自己场上没有别的怪兽", ".oppHas": "对方场上有怪兽",
-             ".synchro": "场上有表侧表示的同调怪兽", **FOE_ZH}.get(
+             ".synchro": "场上有表侧表示的同调怪兽", ".noBattle": "不在战斗阶段", **FOE_ZH}.get(
         cond, f"自己场上有表侧表示的「{name[1]}」" if name else f"攻击对象是表侧表示的 {level[1]} 星以下的怪兽" if level
         else f"和表侧表示的 `{foe[1]}` 怪兽战斗" if foe
         else f"{FOE_ZH[both[1]]}，自己场上有别的表侧表示的 `{both[2]}` 怪兽" if both
@@ -4066,6 +4145,7 @@ ATK_PER_MORE = [
      "{ sort := .any }", "自己的手卡"),
     (GAINS + r"of your banished cards()\.", ("myBanished",), "{ sort := .any }", "自己除外状态的卡"),
     (GAINS + r"card in your opponent's (?:GY|Graveyard)()\.", ("oppGrave",), "{ sort := .any }", "对方墓地的卡"),
+    (GAINS + r"Tuner monster in your (?:GY|Graveyard)()\.", ("myGrave",), "{ only := some .tuner }", "自己墓地的调整"),
     (GAINS + r"Spell/Trap your opponent controls()\.", ("oppSpellTraps", "faceDown"), "{ sort := .any }",
      "对方的魔法与陷阱区的卡（里侧表示的也算）"),
     (GAINS + r"Continuous Spell in your Spell & Trap Zone()\.", ("mySpellTraps",),
@@ -6201,6 +6281,13 @@ GRAVE_CONDS = [
 ]
 
 
+# Synchro Control: no Synchro Monster on your field (`Control.no`), face-down ones too, nor in your GY
+NO_SYNCHRO = ("Activate only if you have no Synchro Monsters on your side of the field or in your Graveyard. ",
+              ("ctl", ", ifControl := [{ filter := { how := some .synchro }, faceDown := true, no := true }], "
+                      "ifGrave := some { f := { how := some .synchro }, most := some 0 }",
+               "自己场上和墓地没有同调怪兽"))
+
+
 def cond_of(text: str) -> tuple[str, str | tuple[str, str, str]]:
     """The English text without a leading activation condition (`CONDS`, `LP_CONDS`, `GRAVE_CONDS`, `FIELD_COND_RE`),
     and which one it had ("" for none)."""
@@ -6208,12 +6295,15 @@ def cond_of(text: str) -> tuple[str, str | tuple[str, str, str]]:
         for x in (xs,) if isinstance(xs, str) else xs:
             if text.startswith(x):
                 return text.removeprefix(x), k
+    if text.startswith(NO_SYNCHRO[0]):
+        return text.removeprefix(NO_SYNCHRO[0]), NO_SYNCHRO[1]
     for r, f in LP_CONDS:
         if m := re.match(r, text):
             return text[m.end():], ("lp", *f(m))
     for r, f in GRAVE_CONDS:
         if m := re.match(r, text):
             return text[m.end():], ("grave", *f(m))
+    text = re.sub(r"^(If [^:,]+), activate (1 of these effects:)", r"\1: Activate \2", text)
     m = re.match(FIELD_COND_RE, text)
     if m:
         try:
@@ -6250,11 +6340,23 @@ MODAL_IMMUNE = (rf"Target 1 ({RACE_RE}) monster on the field, then activate 1 of
                 rf"● That face-up monster is unaffected by ({IMMUNE_RE}) this turn\.")
 
 
+# Gladiator Taming, after its condition ("If a face-up "Gladiator Beast" monster is on the field, activate 1 of these
+# effects:"). The control change does not look for room when it is activated (`IsAbleToChangeControler` only,
+# `Take.full`); without room on resolution nothing happens. (The script does not check there whether the monster can be
+# targeted either; the model does.)
+MODAL_TAMING = (r"● Select 1 face-up monster your opponent controls, and change its battle position\.\s*"
+                r'● Select 1 face-up "([^"]+)" monster your opponent controls, and take control of it until the End '
+                r"Phase\.")
+
+
 def modal_of(text: str) -> list[str] | None:
     """The `Effect`s of a text matched with MODAL_RE (None if it does not match or an effect is not supported), or of
     Spellbook of Wisdom (MODAL_IMMUNE)."""
     if m := re.fullmatch(MODAL_IMMUNE, text):
         return [immune_pump(m[i], lean_filter(m[1])) for i in (2, 3)]
+    if m := re.fullmatch(r"Activate 1 of these effects:\s*" + MODAL_TAMING, text):
+        return [".repos false true { atk := true, dfn := true }",
+                f".control {series_monsters(m[1])} {{ full := true }}"]
     m = re.fullmatch(MODAL_RE, text, re.S)
     if not m:
         return None
@@ -6509,6 +6611,10 @@ def ign_cost_zh(cost: str) -> str:
     h = re.fullmatch(r"\.discard (\d) (.*)", cost)
     if h:
         return f"丢弃 {h[1]} 张手卡" + ("" if h[2] == "{ sort := .any }" else f" `{h[2]}`")
+    if lp := re.fullmatch(r"\.payLP (\d+)", cost):
+        return f"{lp[1]} 基本分"
+    if b := re.fullmatch(r"\.bottom (\d) \{ sort := \.any \}", cost):
+        return f"{b[1]} 张手卡放回卡组最下面"
     return f"解放 {m[1]} 只 `{m[2]}`" if m else f"取除 {d[1]} 个超量素材" if d else IGN_COST_ZH[cost]
 
 

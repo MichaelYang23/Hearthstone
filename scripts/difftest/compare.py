@@ -188,6 +188,12 @@ def position_script(ctx: Context, s: dict) -> tuple[str, int, dict[int, tuple[in
             owner = 1 - p if m["foreign"] else p
             add(ctx.code(m["name"]), owner, p, "LOCATION_MZONE", seq, str(POS_OF[m["pos"]]), f"c{m['id']}",
                 proper=True)
+            if m["foreign"]:
+                # ygopro gives a monster back to its owner unless an effect says otherwise: the one that
+                # `Duel.GetControl` registers (`field::set_control`)
+                out.append(f"do local e = Effect.CreateEffect(c{m['id']}) e:SetType(EFFECT_TYPE_SINGLE) "
+                           f"e:SetCode(EFFECT_SET_CONTROL) e:SetProperty(EFFECT_FLAG_CANNOT_DISABLE) e:SetValue({p}) "
+                           f"e:SetReset(RESET_EVENT+0xc6c0000) c{m['id']}:RegisterEffect(e) end")
             if m["summoned"] or m["posChanged"]:
                 # summoned (or changed) this turn: no manual change of position. The status that says so is
                 # cleared when the turn starts, so an effect until the End Phase stands in for it
@@ -394,6 +400,8 @@ class Run:
         self.direct_choice: bool | None = None   # whether that monster may attack directly on the Lean side
         self.no_tributes = False             # the Lean action is a Normal Summon or Set without Tributes
         self.want_zone: object = "main"       # where the next summoned monster goes
+        # where the monsters of `Effect.swap` links go (by the player who gets the monster), when it matters
+        self.swap_zones: list[dict[int, object]] = []
         self.want_def = False                 # whether it is summoned in Defense Position
         self.want_defs: list[bool] = []       # the positions of the copies a swarm summons, in order
         self.pend_places: list[dict] = []     # the monsters of a Pendulum Summon still to be placed
@@ -733,6 +741,19 @@ class Run:
         flag = q["flag"]
         free = [b for b in range(32) if not flag & (1 << b)]
         mz = [b for b in free if b < 7]
+        if self.swap_zones and free[0] % 16 < 8:
+            # `Duel.SwapControl` asks the activating player for both zones, one on each player's field
+            at = p if free[0] < 16 else 1 - p
+            z = self.swap_zones[-1].pop(at, "main")
+            if not self.swap_zones[-1]:
+                self.swap_zones.pop()
+            cols = [b % 16 for b in free if b % 16 < 5]
+            want = z["col"] if isinstance(z, dict) and "col" in z else cols[0]
+            if want not in cols:
+                self.note("zone", f"the Lean action puts the monster in {z}, ygopro offers {cols}")
+                want = cols[0]
+            self.respond([at, MZONE, want])
+            return
         if mz and self.pend_places:
             self.pendulum_place(mz)
         if mz:
@@ -925,6 +946,9 @@ class Run:
         if k in ("monster", "take"):
             # "take": a monster to take control of (`Effect.control`); its zone is answered at resolution
             return [self.monster_ref(t["side"], t["idx"], s, removed if t["side"] == side else None)], "target"
+        if k == "swap":
+            # a monster on each field (`Effect.swap`), by absolute side: ygopro asks for them one at a time
+            return [self.monster_ref(sd, t[sd], s) for sd in SIDE], "target"
         if k == "grave":
             return [("code", self.ctx.code(grave_after[t["side"]][t["idx"]]), SIDE[t["side"]], GRAVE)], "target"
         if k == "graves":
@@ -1041,12 +1065,14 @@ class Run:
         self.no_tributes = k in ("summon", "set") and not a["tributes"]
         if k in ("summon", "set") and a["tributes"]:
             self.plan.append({"what": "tributes", "refs": [self.monster_ref(side, i, s) for i in a["tributes"]]})
-        if k == "ignite" and a["tributes"] and a.get("costKind") == "discard":
-            # `IgnCost.discard`: the numbers are hand cards (`Duel.DiscardHand`, or `SendtoGrave` of the selected cards)
+        if k == "ignite" and a["tributes"] and a.get("costKind") in ("discard", "bottom"):
+            # `IgnCost.discard`: the numbers are hand cards (`Duel.DiscardHand`, or `SendtoGrave` of the selected
+            # cards); `IgnCost.bottom`: they go to the bottom of the Deck instead (`SendtoDeck`)
             gone = [hand_after[i] for i in a["tributes"]]
             self.plan.append({"what": "hand cost", "refs": [("code", self.ctx.code(n), p, HAND) for n in gone]})
             hand_after = [n for i, n in enumerate(hand_after) if i not in a["tributes"]]
-            grave_after[side] += gone
+            if a["costKind"] == "discard":
+                grave_after[side] += gone
         elif k == "ignite" and a["tributes"]:
             mon = me["monsters"][a["idx"]]
             if mon["mats"]:      # the cost is detaching materials
@@ -1101,6 +1127,10 @@ class Run:
                 mats = [("code", self.ctx.code(hand_after[i]), p, HAND) for i in t["hand"]]
                 mats += [self.monster_ref(side, i, s) for i in t["field"]]
                 self.plan.append({"what": "materials (ritual)", "refs": mats})
+            if not s["chain"]:
+                self.swap_zones = []
+            if t["kind"] == "swap" and any(isinstance(t[x], dict) and "col" in t[x] for x in ("mineZone", "oppZone")):
+                self.swap_zones.append({SIDE["opp"]: t["mineZone"], SIDE["mine"]: t["oppZone"]})
             self.want_def = bool(t.get("defense", False))
             z = t.get("zone")
             self.want_zone = z if z is not None else "main"

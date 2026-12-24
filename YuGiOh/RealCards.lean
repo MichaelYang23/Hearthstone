@@ -10,16 +10,16 @@ import YuGiOh.Basic
 
 * 通常怪兽（灵摆怪兽只收录没有灵摆效果的）：691 张；
 * 没有效果的仪式怪兽（`MonsterSpec.ritual`；效果文本只是「可以用……仪式召唤」这样的提示）：15 张；
-* 效果只有贯穿、直接攻击、两次攻击（连击战士：主要阶段 1 有 2 环以上的连锁时；人鱼骑士：「海」在场时）、按张数上升或下降攻击力（`StatPer`，破坏之剑士、机械王、姆卡姆卡、秒杀之暗杀者）、给场上的怪兽加减攻击力（`Boost`，总剑司令 加特姆士、超级流星）、不会被战斗破坏（`BattleProof`，翻弄敌人的精灵剑士、旋翼机人；`Shield`，亚马逊女王）、不能成为效果的对象或者不会被效果破坏（`Ward`，荷鲁斯的仆人、异次元龙）、不受……的效果影响（`Exempt`，天下人 紫炎、深海战士）、看条件和数量的持续的攻击力·守备力变化（`Flux`，黑魔术少女）、这张卡进行的战斗中不受战斗伤害（重型战士）、召唤规则的特殊召唤（`Proc`，电子龙、诡术师、熔岩焚烧者）、可以作为 2 只的数量解放（帝王海马）、可以不用解放作召唤（电子鲨）这几种能力的效果怪兽：298 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
+* 效果只有贯穿、直接攻击、两次攻击（连击战士：主要阶段 1 有 2 环以上的连锁时；人鱼骑士：「海」在场时）、按张数上升或下降攻击力（`StatPer`，破坏之剑士、机械王、姆卡姆卡、秒杀之暗杀者）、给场上的怪兽加减攻击力（`Boost`，总剑司令 加特姆士、超级流星）、不会被战斗破坏（`BattleProof`，翻弄敌人的精灵剑士、旋翼机人；`Shield`，亚马逊女王）、不能成为效果的对象或者不会被效果破坏（`Ward`，荷鲁斯的仆人、异次元龙）、不受……的效果影响（`Exempt`，天下人 紫炎、深海战士）、看条件和数量的持续的攻击力·守备力变化（`Flux`，黑魔术少女）、这张卡进行的战斗中不受战斗伤害（重型战士）、召唤规则的特殊召唤（`Proc`，电子龙、诡术师、熔岩焚烧者）、可以作为 2 只的数量解放（帝王海马）、可以不用解放作召唤（电子鲨）这几种能力的效果怪兽：299 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
 * 灵魂怪兽（`MonsterSpec.spirit`）：14 张，已经算在上面和下面的效果怪兽里：「不能特殊召唤」加上「召唤·反转的回合的结束阶段回到手卡」（在建模的回合之外）去掉之后，剩下的部分照上面和下面的条件判断；
 * 手坑（效果是把这张卡从手卡丢弃或者送去墓地发动的一个诱发即时效果）：5 张；
 * 效果是一个从手卡发动的起动效果（把这张卡从手卡丢弃或者送去墓地，在自己的主要阶段发动；`Trigger.main`）的效果怪兽：10 张（守墓的司令官、电虫……）；
-* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：318 张（反转效果、召唤成功时、反转召唤成功时、召唤·反转时、被战斗破坏时、从场上送去墓地时、战斗破坏对方怪兽时、给与战斗伤害时、被丢弃去墓地时、伤害步骤开始时、伤害计算后、伤害步骤结束时）；
-* 效果是一个起动效果（`IgnAbility`）的效果怪兽：64 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……；「1 回合 1 次：可以把这张卡变成里侧守备表示」的还可以再有一个反转召唤成功时的诱发效果，两边都算）；
+* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：319 张（反转效果、召唤成功时、反转召唤成功时、召唤·反转时、被战斗破坏时、从场上送去墓地时、战斗破坏对方怪兽时、给与战斗伤害时、被丢弃去墓地时、伤害步骤开始时、伤害计算后、伤害步骤结束时）；
+* 效果是一个起动效果（`IgnAbility`）的效果怪兽：69 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……；「1 回合 1 次：可以把这张卡变成里侧守备表示」的还可以再有一个反转召唤成功时的诱发效果，两边都算）；
 * 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：10 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
 * 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：146 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
-* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：311 张（通常、速攻、永续、装备、场地、仪式魔法）；
-* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：176 张（通常、反击、永续陷阱）；
+* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：315 张（通常、速攻、永续、装备、场地、仪式魔法）；
+* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：179 张（通常、反击、永续陷阱）；
 * 上面的卡里，最后还有一个把墓地的这张卡除外发动的效果（`GraveFx`）的：9 张（银河旋风、马头鬼……）；
 * 上面的魔法陷阱卡里，最后还有一个这张卡离场时诱发的效果（`LeaveFx`）的：5 张（黑项链、风魔手里剑……）；
 * 上面的卡里，有的句子只说抽卡阶段、准备阶段或者结束阶段的事（在建模的回合之外），没有写进来的：103 张（其中 42 张怪兽没有别的效果）；其余的句子照上面的条件判断。结束阶段给与对方伤害的卡不收录，因为这个伤害在同一个回合里就能分出胜负。
@@ -3410,6 +3410,14 @@ Once per turn, you can Tribute 1 face-up Pyro-Type monster you control to have a
 def flamvellArcher : Card :=
   { name := "炎狱弓手", kind := .monster { level := 3, atk := 1000, dfn := 200, race := .pyro, attr := .fire, tuner := true, ignition := some { effect := .trig (.raise { f := { series := some "Flamvell" }, n := 800, need := true }), cost := .tribute 1 { races := [.pyro] }, once := true } }, series := ["Flamvell"] }
 
+/-- 机动城的齿轮巨人（Gear Golem the Moving Fortress）· 地属性 · 机械族 · 4 星 · 攻 800 / 守 2200 · 效果怪兽 · 密码 30190809 · 起动效果
+
+这个效果在主要阶段一才能发动。支付800基本分。本回合这张卡可以对对方进行直接攻击。
+
+Once per turn, during your Main Phase 1: You can pay 800 LP; this card can attack your opponent directly this turn. -/
+def gearGolemTheMovingFortress : Card :=
+  { name := "机动城的齿轮巨人", kind := .monster { level := 4, atk := 800, dfn := 2200, race := .machine, attr := .earth, ignition := some { effect := .trig .direct, cost := .payLP 800, once := true } } }
+
 /-- 灰翼龙（Gray Wing）· 风属性 · 龙族 · 3 星 · 攻 1300 / 守 700 · 效果怪兽 · 密码 29618570 · 起动效果
 
 在主要阶段一丢弃1张手卡。这张卡在那个回合的战斗阶段中可以2次攻击。
@@ -3515,6 +3523,30 @@ def planetPathfinder : Card :=
 You can Tribute this face-up card; take control of all face-up Level 3 or lower monsters your opponent currently controls. -/
 def possessedDarkSoul : Card :=
   { name := "凭依的血魂", kind := .monster { level := 3, atk := 1200, dfn := 800, race := .fiend, attr := .dark, ignition := some { effect := .trig (.controlAll { maxLevel := 3, minLevel := 1 }), cost := .self } }, series := ["Possessed"] }
+
+/-- 力量注射师（Power Injector）· 地属性 · 念动力族 · 4 星 · 攻 1300 / 守 1400 · 效果怪兽 · 密码 89547299 · 起动效果
+
+支付600基本分发动。那个回合中场上表侧表示存在的全部念动力族怪兽的攻击力上升500。这个效果1回合只能使用1次。
+
+Once per turn you can pay 600 Life Points to have all face-up Psychic-Type monsters gain 500 ATK during this turn. -/
+def powerInjector : Card :=
+  { name := "力量注射师", kind := .monster { level := 4, atk := 1300, dfn := 1400, race := .psychic, attr := .earth, ignition := some { effect := .trig (.raise { opp := true, f := { races := [.psychic] }, n := 500, need := true }), cost := .payLP 600, once := true } } }
+
+/-- 念力跳跃者（Psychic Jumper）· 地属性 · 念动力族 · 2 星 · 攻 100 / 守 1500 · 调整 · 效果怪兽 · 密码 52430902 · 起动效果
+
+支付1000基本分并选择对方场上表侧表示存在的1只怪兽，那只怪兽和「念力跳跃者」以外的自己场上表侧表示存在的1只念动力族怪兽的控制权交换。选择的怪兽在这个回合不能作表示形式的改变。这个效果1回合只能使用1次。
+
+Once per turn: You can pay 1000 LP, then target 1 face-up monster your opponent controls and 1 Psychic-Type monster you control, except "Psychic Jumper"; switch control of both those targets, and if you do, their battle positions cannot be changed this turn. -/
+def psychicJumper : Card :=
+  { name := "念力跳跃者", kind := .monster { level := 2, atk := 100, dfn := 1500, race := .psychic, attr := .earth, tuner := true, ignition := some { effect := .trig (.swap { races := [.psychic], notNames := ["念力跳跃者"] } {} true true), cost := .payLP 1000, once := true } } }
+
+/-- 薰风的疾风 莉兹（Reeze, Whirlwind of Gusto）· 风属性 · 念动力族 · 5 星 · 攻 1900 / 守 1400 · 效果怪兽 · 密码 36331074 · 起动效果
+
+让1张手卡回到卡组最下面，选择对方场上存在的1只怪兽和自己场上表侧表示存在的1只名字带有「薰风」的怪兽发动。选择的怪兽的控制权交换。这个效果1回合只能使用1次。
+
+Once per turn: You can return 1 card from your hand to the bottom of the Deck to target 1 monster your opponent controls and 1 face-up "Gusto" monster you control; switch control of both monsters. -/
+def reezeWhirlwindOfGusto : Card :=
+  { name := "薰风的疾风 莉兹", kind := .monster { level := 5, atk := 1900, dfn := 1400, race := .psychic, attr := .wind, ignition := some { effect := .trig (.swap { series := some "Gusto" } { faceDown := true }), cost := .bottom 1 { sort := .any }, once := true } }, series := ["Gusto"] }
 
 /-- 爬虫妖女·美杜莎（Reptilianne Medusa）· 暗属性 · 爬虫类族 · 6 星 · 攻 2200 / 守 800 · 效果怪兽 · 密码 89810518 · 起动效果
 
@@ -4562,6 +4594,14 @@ def hyperSynchron : Card :=
 When this card inflicts battle damage to your opponent: You can target 1 monster your opponent controls; destroy that target. -/
 def hyperAncientSharkMegalodon : Card :=
   { name := "古代鲨 超巨齿鲨", kind := .monster { level := 8, atk := 2900, dfn := 1300, race := .fish, attr := .water, trigger := some { when := (.battleDamage false), effect := .destroyMonster { side := some .opp, faceDown := true }, optional := true, canMiss := true } }, series := ["Shark"] }
+
+/-- 王座侵略者（Invader of the Throne）· 地属性 · 战士族 · 4 星 · 攻 1350 / 守 1700 · 效果怪兽 · 密码 3056267 · 诱发效果（反转，不在战斗阶段）
+
+反转：选择对方场上存在的1只怪兽，那只怪兽和这张卡的控制权交换。这个效果在战斗阶段不能发动。
+
+FLIP: Target 1 monster your opponent controls; switch control of it with this card. This effect cannot be activated during the Battle Phase. -/
+def invaderOfTheThrone : Card :=
+  { name := "王座侵略者", kind := .monster { level := 4, atk := 1350, dfn := 1700, race := .warrior, attr := .earth, trigger := some { when := .flip, effect := .swapSelf, cond := .noBattle } }, series := ["Recolored counterpart"] }
 
 /-- 虹蜥（Ipiria）· 地属性 · 爬虫类族 · 2 星 · 攻 500 / 守 500 · 效果怪兽 · 密码 70744296 · 诱发效果（召唤·反转召唤·特殊召唤成功时）
 
@@ -7882,6 +7922,15 @@ Increase this card's ATK by 100 points for every Plant-Type monster that is face
 def wodanTheResidentOfTheForest : Card :=
   { name := "森之住人 乌丹", kind := .monster { level := 3, atk := 900, dfn := 1200, race := .warrior, attr := .earth, fluxes := [{ me := true, atkUp := 100, per := some { f := { races := [.plant] }, myField := true, oppField := true } }] } }
 
+/-- 狱落鸟（Bird of Paradise Lost）· 暗属性 · 幻龙族 · 8 星 · 攻 2700 / 守 1500 · 调整 · 效果怪兽 · 密码 84845628 · 自己墓地的调整每有 1 张攻击力和守备力上升 100 · 起动效果
+
+①：这张卡的攻击力·守备力上升自己墓地的调整数量×100。
+②：1回合1次，把手卡1只调整送去墓地，以对方场上1只怪兽为对象才能发动。那只怪兽的控制权直到结束阶段得到。
+
+This card gains 100 ATK and DEF for each Tuner monster in your Graveyard. Once per turn: You can send 1 Tuner monster from your hand to the Graveyard, then target 1 monster your opponent controls; take control of it until the End Phase. -/
+def birdOfParadiseLost : Card :=
+  { name := "狱落鸟", kind := .monster { level := 8, atk := 2700, dfn := 1500, race := .wyrm, attr := .dark, atkPer := some { f := { only := some .tuner }, n := 100, myGrave := true, dfn := true }, tuner := true, ignition := some { effect := .trig (.control { faceDown := true } { loose := true }), cost := .discard 1 { only := some .tuner }, once := true, send := true } } }
+
 /-- 混沌巫师（Chaos Sorcerer）· 暗属性 · 魔法师族 · 6 星 · 攻 2300 / 守 2000 · 效果怪兽 · 密码 9596126 · 不能通常召唤、召唤规则的特殊召唤（从自己墓地除外 `[{ attrs := [.light] }, { attrs := [.dark] }]`） · 起动效果
 
 这张卡不能通常召唤。从自己墓地把光·暗属性怪兽各1只除外的场合可以特殊召唤。
@@ -10818,6 +10867,18 @@ Add 1 Level 4 or lower "Gladiator Beast" monster from your Deck to your hand. -/
 def gladiatorProvingGround : Card :=
   { name := "剑斗训练所", kind := .spell .normal (.search { series := some "Gladiator Beast", maxLevel := 4 } false false), series := ["Gladiator"] }
 
+/-- 剑斗调教（Gladiator Taming）· 速攻魔法 · 密码 9780364
+
+场上有名字带有「剑斗兽」的怪兽存在的场合，可以从以下效果选择1个发动。
+●选择对方场上表侧表示存在的1只怪兽，把表示形式变更。
+●选择对方场上1只名字带有「剑斗兽」的怪兽直到结束阶段时得到控制权。
+
+If a face-up "Gladiator Beast" monster is on the field, activate 1 of these effects:
+● Select 1 face-up monster your opponent controls, and change its battle position.
+● Select 1 face-up "Gladiator Beast" monster your opponent controls, and take control of it until the End Phase. -/
+def gladiatorTaming : Card :=
+  { name := "剑斗调教", kind := .spell .quick (.repos false true { atk := true, dfn := true }), series := ["Gladiator"], ifControl := [{ filter := { series := some "Gladiator Beast" }, both := true }], alt := [.control { series := some "Gladiator Beast" } { full := true }] }
+
 /-- 哥布林杂耍艺人（Goblin Circus）· 永续魔法 · 密码 18658572 · 抽卡阶段、准备阶段、结束阶段的效果在建模的回合之外，没有写进来
 
 每次自己的结束阶段，自己卡组最下面的卡给双方确认，那张卡在自己卡组最上面放置或里侧表示从游戏中除外。
@@ -11416,6 +11477,23 @@ def optiCamouflageArmor : Card :=
 If your opponent's monster battles an "Alien" monster you control, the opponent's monster loses 300 ATK and DEF during damage calculation only. -/
 def otherworldTheAZone : Card :=
   { name := "异界空间-A地带", kind := .spell .field .nothing (auras := [.clash { f := { side := some .opp }, foe := some { series := some "Alien", side := some .mine, faceDown := true }, atkDown := 300, defDown := 300 }]) }
+
+/-- 所有者的刻印（Owner's Seal）· 通常魔法 · 密码 9720537
+
+①：场上的全部怪兽的控制权回归原本持有者。
+
+Return control of all monsters on the field to their owners. -/
+def ownersSeal : Card :=
+  { name := "所有者的刻印", kind := .spell .normal .returnAll }
+
+/-- 强制切断（Packet Swap）· 通常魔法 · 密码 75153328
+
+这个卡名的卡在1回合只能发动1张。
+①：以连接怪兽以外的自己场上1只表侧表示怪兽和对方场上1只连接怪兽为对象才能发动。那2只怪兽的控制权交换。
+
+Target 1 face-up non-Link Monster you control and 1 Link Monster your opponent controls; switch control of those monsters. You can only activate 1 "Packet Swap" per turn. -/
+def packetSwap : Card :=
+  { name := "强制切断", kind := .spell .normal (.swap { notType := some .link } { type := some .link }), once := true }
 
 /-- 麻药（Paralyzing Potion）· 装备魔法 · 密码 50152549
 
@@ -12081,6 +12159,14 @@ def swordOfDarkDestruction : Card :=
 If you control a Synchro Monster: Target 1 monster your opponent controls; destroy that target. -/
 def synchBlastWave : Card :=
   { name := "精神同调波", kind := .spell .normal (.destroyMonster { side := some .opp, faceDown := true }), ifControl := [{ filter := { how := some .synchro } }] }
+
+/-- 同调控制（Synchro Control）· 速攻魔法 · 密码 88289295
+
+这张卡在自己场上以及自己墓地没有同调怪兽存在的场合才能发动。支付1000基本分，选择对方场上表侧表示存在的1只同调怪兽发动。直到自己的结束阶段时，得到选择的怪兽的控制权。
+
+Activate only if you have no Synchro Monsters on your side of the field or in your Graveyard. Pay 1000 Life Points and select 1 face-up Synchro Monster your opponent controls. Take control of the selected monster until the End Phase of your turn. -/
+def synchroControl : Card :=
+  { name := "同调控制", kind := .spell .quick (.control { type := some .synchro }) (cost := .payLP 1000), series := ["Synchro"], ifControl := [{ filter := { how := some .synchro }, faceDown := true, no := true }], ifGrave := some { f := { how := some .synchro }, most := some 0 } }
 
 /-- TGX300（TGX300）· 永续魔法 · 密码 58258899
 
@@ -13681,6 +13767,22 @@ During your Draw Phase, each time you draw a "Six Samurai" Monster Card(s): You 
 def swiftstrikeArmor : Card :=
   { name := "神速之具足", kind := .trap .continuous .free .nothing }
 
+/-- 对调英雄（Switcheroroo）· 通常陷阱 · 密码 30426226
+
+①：双方场上的怪兽数量相同的场合，那些怪兽的控制权全部交换。
+
+If you control the same number of monsters as your opponent, switch control of all those monsters. -/
+def switcheroroo : Card :=
+  { name := "对调英雄", kind := .trap .normal .free .swapAll }
+
+/-- TG1-EM1（TG1-EM1）· 通常陷阱 · 密码 76641981
+
+选择对方场上存在的1只怪兽和自己场上表侧表示存在的1只名字带有「科技属」的怪兽发动。选择的怪兽的控制权交换。
+
+Target 1 monster your opponent controls and 1 "T.G." monster you control; switch control of both monsters. -/
+def tG1EM1 : Card :=
+  { name := "TG1-EM1", kind := .trap .normal .free (.swap { series := some "T.G." } { faceDown := true }) }
+
 /-- 强欲的赠物（The Gift of Greed）· 通常陷阱 · 密码 5915629
 
 对方从卡组抽2张卡。
@@ -13835,6 +13937,14 @@ def windstormOfEtaqua : Card :=
 Special Summon 1 "World Legacy" monster from your hand or Deck, but destroy it during the End Phase of the next turn. You can only activate 1 "World Reassembly" per turn. -/
 def worldReassembly : Card :=
   { name := "创星改归", kind := .trap .normal .free (.summonCard .handOrDeck { series := some "World Legacy" } none), once := true }
+
+/-- 超量逆转（Xyz Reversal）· 通常陷阱 · 密码 66604523
+
+选择对方场上1只超量怪兽和自己场上1只超量怪兽才能发动。选择的怪兽的控制权交换。
+
+Target 1 face-up Xyz Monster your opponent controls and 1 face-up Xyz Monster you control; switch control of both monsters. -/
+def xyzReversal : Card :=
+  { name := "超量逆转", kind := .trap .normal .free (.swap { type := some .xyz } { type := some .xyz }), series := ["Xyz"] }
 
 /-- 超量遮护罩（Xyz Veil）· 永续陷阱 · 密码 96457619
 
@@ -14621,6 +14731,7 @@ def monsters : List Card := [
   exiledForce,
   fiendishEngine,
   flamvellArcher,
+  gearGolemTheMovingFortress,
   grayWing,
   kaibaman,
   karateMan,
@@ -14634,6 +14745,9 @@ def monsters : List Card := [
   plagueWolf,
   planetPathfinder,
   possessedDarkSoul,
+  powerInjector,
+  psychicJumper,
+  reezeWhirlwindOfGusto,
   reptilianneMedusa,
   samuraiSwordBaron,
   shadowpriestessOfOhm,
@@ -14764,6 +14878,7 @@ def monsters : List Card := [
   hyena,
   hyperSynchron,
   hyperAncientSharkMegalodon,
+  invaderOfTheThrone,
   ipiria,
   ironBlacksmithKotetsu,
   jowlsOfDarkDemise,
@@ -15172,6 +15287,7 @@ def monsters : List Card := [
   windEffigy,
   witchsApprentice,
   wodanTheResidentOfTheForest,
+  birdOfParadiseLost,
   chaosSorcerer,
   desertTwister,
   enishiShiensChancellor,
@@ -15513,6 +15629,7 @@ def spells : List Card := [
   garmaSwordOath,
   generationForce,
   gladiatorProvingGround,
+  gladiatorTaming,
   goblinCircus,
   goblinsSecretRemedy,
   goldenBambooSword,
@@ -15586,6 +15703,8 @@ def spells : List Card := [
   ookazi,
   optiCamouflageArmor,
   otherworldTheAZone,
+  ownersSeal,
+  packetSwap,
   paralyzingPotion,
   phalanxPike,
   photonLead,
@@ -15665,6 +15784,7 @@ def spells : List Card := [
   swingOfMemories,
   swordOfDarkDestruction,
   synchBlastWave,
+  synchroControl,
   tGX300,
   terraforming,
   theAForces,
@@ -15865,6 +15985,8 @@ def traps : List Card := [
   stormDragonsReturn,
   supersoaring,
   swiftstrikeArmor,
+  switcheroroo,
+  tG1EM1,
   theGiftOfGreed,
   threateningRoar,
   torrentialTribute,
@@ -15884,6 +16006,7 @@ def traps : List Card := [
   widespreadRuin,
   windstormOfEtaqua,
   worldReassembly,
+  xyzReversal,
   xyzVeil,
   zeroGravity]
 

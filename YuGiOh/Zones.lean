@@ -374,6 +374,47 @@ theorem State.ZonesOk.regrip {s : State} {w : Bool} (h : s.ZonesOk) : (s.regrip 
   · exact State.ZonesOk.handAll Monster.tidy_id _ (State.ZonesOk.handAll Monster.tidy_id _
       (State.ZonesOk.updateMonsters (State.loosen_id _ _) (State.ZonesOk.updateMonsters (State.loosen_id _ _) h)))
 
+/-- 交换控制权（`State.swapMonsters`）：两只怪兽都还在场上 -/
+theorem State.ZonesOk.swapMonsters {s : State} {m n : Monster} {z w : Zone} {b : Bool} {x : Option Source}
+    (h : s.ZonesOk) : (s.swapMonsters m z n w b x).ZonesOk := by
+  unfold State.swapMonsters
+  split
+  · exact h
+  · split
+    · exact State.ZonesOk.updateMonster (fun _ => rfl) (State.ZonesOk.updateMonster (fun _ => rfl)
+        (State.ZonesOk.takeMonster (State.ZonesOk.takeMonster h)))
+    · exact h
+
+theorem State.ZonesOk.swapPair {s : State} {a b : Nat} {z w : Zone} {up stuck : Bool} {x : Option Source}
+    (h : s.ZonesOk) : (s.swapPair a z b w up stuck x).ZonesOk := by
+  unfold State.swapPair
+  repeat' split
+  all_goals first
+    | exact h
+    | exact State.ZonesOk.swapMonsters h
+
+/-- 换到对方那边的怪兽的编号和原来的一样 -/
+theorem mem_crossed_id {ms : List Monster} {m : Monster} (h : m ∈ ms) : ∃ m' ∈ crossed ms, m'.id = m.id := by
+  obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem h
+  refine ⟨_, List.mem_map.2 ⟨(ms[i], i), ?_, rfl⟩, rfl⟩
+  exact List.mk_mem_zipIdx_iff_getElem?.2 (List.getElem?_eq_getElem hi)
+
+/-- 双方的怪兽全部交换（`State.swapAll`）：怪兽都还在场上，魔法与陷阱区不变 -/
+theorem State.ZonesOk.swapAll {s : State} {x : Option Source} (h : s.ZonesOk) : (s.swapAll x).ZonesOk := by
+  unfold State.swapAll
+  split
+  · refine h.mono (fun side => ?_) (fun id ⟨side, m, hm, hid⟩ => ?_)
+    · cases side <;> exact List.Sublist.refl _
+    · obtain ⟨m', hm', he⟩ := mem_crossed_id hm
+      exact ⟨side.other, m', by cases side <;> exact hm', he.trans hid⟩
+  · exact h
+
+/-- 全部回到持有者（`State.returnAll`） -/
+theorem State.ZonesOk.returnAll {s : State} {x : Option Source} (h : s.ZonesOk) : (s.returnAll x).ZonesOk := by
+  unfold State.returnAll
+  exact State.ZonesOk.handAll (fun _ => rfl) _ (State.ZonesOk.handAll (fun _ => rfl) _
+    (State.ZonesOk.updateMonsters (fun _ => rfl) (State.ZonesOk.updateMonsters (fun _ => rfl) h)))
+
 /-- 强夺放到场上之后得到装备的怪兽的控制权（`State.grab`：先记着靠这张卡，控制权由 `State.regrip` 转移） -/
 theorem State.ZonesOk.grab {s : State} {who : Side} {a : Option Nat} {n : Nat} {x : Source} (h : s.ZonesOk) :
     (s.grab who a n x).ZonesOk := by
@@ -921,6 +962,7 @@ theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option 
   | negateAttack endBattle reward =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       try zones_tac
+    generalize (if ((s.player who.other).monster? id).isSome = true then who.other else who) = w
     split
     · split
       · cases reward <;> simp only <;> zones_tac <;> exact State.ZonesOk.endAttack h
@@ -948,8 +990,34 @@ theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option 
   | removeAttacker banish burn =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       try zones_tac
-    split <;> (try split) <;> zones_tac
-    split <;> zones_tac
+    generalize (if ((s.player who.other).monster? id).isSome = true then who.other else who) = w
+    split
+    · zones_tac
+    · split <;> (try split) <;> zones_tac
+      split <;> zones_tac
+  | destroySummoned k b a =>
+    rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
+      (try split) <;> zones_tac
+  | swap f g up stuck | swapSelf =>
+    cases r with
+    | none => exact h
+    | some x =>
+      cases x with
+      | swap a z b w => exact State.ZonesOk.swapPair h
+      | _ => exact h
+  | swapAll => simp only [State.resolve]; exact State.ZonesOk.swapAll h
+  | returnAll => simp only [State.resolve]; exact State.ZonesOk.returnAll h
+  | direct =>
+    cases r with
+    | none => exact h
+    | some x =>
+      cases x with
+      | monster id =>
+        have hi : ∀ m : Monster, (if m.faceUp then { m with direct := true } else m).id = m.id := fun m => by
+          split <;> rfl
+        simp only [State.resolve]
+        exact State.ZonesOk.updateMonster hi (State.ZonesOk.updateMonster hi h)
+      | _ => exact h
   | ward to w =>
     cases to with
     | field f => simp only [State.resolve]; zones_tac
@@ -1280,9 +1348,18 @@ theorem State.ZonesOk.resolveBody {s : State} (neg : List Nat) (pos : Nat) (l : 
         · exact State.ZonesOk.settle
             (State.ZonesOk.unlift _ _ (State.ZonesOk.resolveOn _ _ _ _ (State.ZonesOk.lift l h)))
 
+theorem State.ZonesOk.stopAttack {s : State} (h : s.ZonesOk) : s.stopAttack.ZonesOk := by
+  unfold State.stopAttack
+  split
+  · split
+    · exact State.ZonesOk.players h rfl rfl
+    · exact h
+  · exact h
+
 theorem State.ZonesOk.resolveLink {s : State} (neg : List Nat) (pos : Nat) (l : Link) (h : s.ZonesOk) :
     (s.resolveLink neg pos l).1.ZonesOk :=
-  State.ZonesOk.regrip (State.ZonesOk.addPending (State.ZonesOk.resolveBody neg pos l (State.ZonesOk.missTiming h)))
+  State.ZonesOk.stopAttack <|
+    State.ZonesOk.regrip (State.ZonesOk.addPending (State.ZonesOk.resolveBody neg pos l (State.ZonesOk.missTiming h)))
 
 /-! ## 战斗 -/
 

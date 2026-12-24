@@ -2306,6 +2306,14 @@ theorem length_pickIdxs_add_dropIdxs {α : Type} (idxs : List Nat) : ∀ (l : Li
     simp only [pickIdxs, dropIdxs]
     split <;> simp <;> omega
 
+theorem stCount_pickIdxs_add_dropIdxs (idxs : List Nat) : ∀ (l : List Card) (base : Nat),
+    stCount (pickIdxs idxs l base) + stCount (dropIdxs idxs l base) = stCount l
+  | [], _ => rfl
+  | c :: xs, b => by
+    have := stCount_pickIdxs_add_dropIdxs idxs xs (b + 1)
+    simp only [pickIdxs, dropIdxs]
+    split <;> simp only [stCount_cons] <;> omega
+
 /-- 天使的施舍的结算：抽卡不改变预算，丢弃的卡每张 -82 -/
 theorem Player.drawDiscard_weight (p : Player) (n : Nat) (hs : List Nat) :
     (p.drawDiscard n hs).weight + 82 * (pickIdxs hs (p.draw n).hand).length ≤ p.weight := by
@@ -2660,6 +2668,70 @@ theorem State.regrip_core (s : State) (w : Bool) : (s.regrip w).core ≤ s.core 
     rw [State.updateMonsters_core _ _ _ _ (s.loosen_pot .opp), State.updateMonsters_core _ _ _ _ (s.loosen_pot .mine)]
     exact Nat.le_refl _
 
+/-- 交换控制权之后的怪兽：潜力不变多 -/
+theorem Monster.swapped_pot (b : Bool) (m : Monster) : (m.swapped b).pot ≤ m.pot :=
+  Nat.le_trans (Nat.le_of_eq rfl) (Monster.noTurn_pot_le m b)
+
+/-- 交换控制权：双方的潜力加起来不变多 -/
+theorem State.swapMonsters_core {s : State} {m n : Monster} (hm : m ∈ s.me.monsters) (hn : n ∈ s.opp.monsters)
+    (z w : Zone) (b : Bool) (x : Option Source) : (s.swapMonsters m z n w b x).core ≤ s.core := by
+  unfold State.swapMonsters
+  split
+  · exact Nat.le_refl _
+  · split
+    · refine Nat.le_trans (State.updateMonster_core_le _ _ _ _ (Monster.swapped_pot b)) ?_
+      refine Nat.le_trans (State.updateMonster_core_le _ _ _ _ (Monster.swapped_pot b)) ?_
+      refine Nat.le_trans (State.takeMonster_core _ .opp m _ ?_) (State.takeMonster_core s .mine n _ hn)
+      exact List.mem_append_left _ hm
+    · exact Nat.le_refl _
+
+theorem State.swapPair_core (s : State) (a : Nat) (z : Zone) (b : Nat) (w : Zone) (up stuck : Bool)
+    (x : Option Source) : (s.swapPair a z b w up stuck x).core ≤ s.core := by
+  unfold State.swapPair
+  split
+  · rename_i hm hn
+    split
+    · exact Nat.le_refl _
+    · exact State.swapMonsters_core (List.mem_of_find?_eq_some hm) (List.mem_of_find?_eq_some hn) _ _ _ _
+  · split
+    · rename_i hm hn
+      split
+      · exact Nat.le_refl _
+      · exact State.swapMonsters_core (List.mem_of_find?_eq_some hm) (List.mem_of_find?_eq_some hn) _ _ _ _
+    · exact Nat.le_refl _
+
+theorem crossed_pot (ms : List Monster) : potential (crossed ms) ≤ potential ms := by
+  suffices h : ∀ k, potential ((ms.zipIdx k).map fun (m, i) =>
+      (m.taken (if m.spec.isLink then .col i else .main)).swapped false) ≤ potential ms from h 0
+  induction ms with
+  | nil => exact fun k => Nat.le_refl _
+  | cons m ms ih =>
+    intro k
+    rw [List.zipIdx_cons, List.map_cons, potential_cons, potential_cons]
+    have h1 := Monster.swapped_pot false (m.taken (if m.spec.isLink then .col k else .main))
+    rw [Monster.taken_pot] at h1
+    exact Nat.add_le_add h1 (ih (k + 1))
+
+/-- 全部交换控制权：双方的潜力加起来不变多 -/
+theorem State.swapAll_core (s : State) (x : Option Source) : (s.swapAll x).core ≤ s.core := by
+  unfold State.swapAll
+  split
+  · have h1 := crossed_pot s.me.monsters
+    have h2 := crossed_pot s.opp.monsters
+    simp only [State.core, Player.weight, State.battleBudget]
+    omega
+  · exact Nat.le_refl _
+
+/-- 全部回到持有者：和控制权转移一样 -/
+theorem State.returnAll_core (s : State) (x : Option Source) : (s.returnAll x).core ≤ s.core := by
+  unfold State.returnAll
+  dsimp only
+  refine Nat.le_trans (State.handAll_core (fun _ => rfl) _ _ _ _) ?_
+  refine Nat.le_trans (State.handAll_core (fun _ => rfl) _ _ _ _) ?_
+  rw [State.updateMonsters_core _ _ _ (Monster.homeward .opp) fun _ => rfl,
+    State.updateMonsters_core _ _ _ (Monster.homeward .mine) fun _ => rfl]
+  exact Nat.le_refl _
+
 /-- 控制权转移不改变窗口、连锁、优先权这些 -/
 def State.SameCtl (s t : State) : Prop :=
   t.window = s.window ∧ t.chain = s.chain ∧ t.passes = s.passes ∧ t.resolving = s.resolving ∧
@@ -2913,6 +2985,7 @@ theorem State.resolveSafe_core (s : State) (who : Side) (e : Effect) (r : Option
   | negateAttack endBattle reward aim =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       try core_le
+    generalize (if ((s.player who.other).monster? id).isSome = true then who.other else who) = w
     split
     · split
       · have hnb : ({ s with battle := none } : State).core ≤ s.core := by
@@ -2955,11 +3028,40 @@ theorem State.resolveSafe_core (s : State) (who : Side) (e : Effect) (r : Option
   | removeAttacker banish burn aim =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       try core_le
+    generalize (if ((s.player who.other).monster? id).isSome = true then who.other else who) = w
     split
+    · exact Nat.le_refl _
     · split
-      · exact Nat.le_refl _
-      · split <;> core_le
-    · core_le
+      · split
+        · exact Nat.le_refl _
+        · split <;> core_le
+      · core_le
+  | destroySummoned k b a =>
+    rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
+      try core_le
+    split
+    · exact Nat.le_trans (State.removeMonsters_core _ _ _ _) (State.removeMonsters_core _ _ _ _)
+    · exact State.removeMonsters_core _ _ _ _
+  | swap f g up stuck | swapSelf =>
+    cases r with
+    | none => exact Nat.le_refl _
+    | some x =>
+      cases x with
+      | swap a z b w => exact State.swapPair_core s a z b w _ _ src
+      | _ => exact Nat.le_refl _
+  | swapAll => simp only [State.resolve]; exact State.swapAll_core s src
+  | returnAll => simp only [State.resolve]; exact State.returnAll_core s src
+  | direct =>
+    cases r with
+    | none => exact Nat.le_refl _
+    | some x =>
+      cases x with
+      | monster id =>
+        have h : ∀ m : Monster, (if m.faceUp then { m with direct := true } else m).pot ≤ m.pot := fun m => by
+          split <;> exact Nat.le_refl _
+        simp only [State.resolve]
+        exact Nat.le_trans (State.updateMonster_core_le _ _ _ _ h) (State.updateMonster_core_le _ _ _ _ h)
+      | _ => exact Nat.le_refl _
   | bounce f =>
     have := State.bounce_core s who f r src
     rw [Effect.growth_of_safe he] at this
@@ -3308,6 +3410,16 @@ theorem State.resolveBody_core (s : State) (neg : List Nat) (pos : Nat) (l : Lin
           (l := l) (by rw [State.unlift_core]; exact h0)
         omega
 
+/-- 停止攻击（`State.stopAttack`）：攻击还留着，预算不变 -/
+theorem State.stopAttack_core (s : State) : s.stopAttack.core = s.core := by
+  unfold State.stopAttack
+  split
+  · rename_i b hb
+    split
+    · simp [State.core, State.battleBudget, hb]
+    · rfl
+  · rfl
+
 /-- 结算一环：离开连锁（至少 -1）；代价诱发的效果从这一环变成诱发了的效果（`Pend.weight` 不变） -/
 theorem State.resolveLink_core (s : State) (neg : List Nat) (pos : Nat) (l : Link) :
     (s.resolveLink neg pos l).1.core + 1 ≤ s.core + l.weight := by
@@ -3317,6 +3429,7 @@ theorem State.resolveLink_core (s : State) (neg : List Nat) (pos : Nat) (l : Lin
   have h3 := State.regrip_core ((s.missTiming.resolveBody neg pos l).1.addPending l.after) false
   rw [State.addPending_core] at h3
   dsimp only
+  rw [State.stopAttack_core]
   omega
 
 /-! ## 战斗 -/
@@ -4226,6 +4339,12 @@ theorem Cost.pay_weight (c : Cost) (d : List Nat) (p : Player) : (c.pay d p).wei
     omega
   | mill n => exact Player.mill_weight p n
   | banishGY n f need => exact Nat.le_refl _
+  | bottom n f =>
+    -- 手卡放回卡组：手卡和卡组的卡一样重，预算不变
+    simp only [Cost.pay, Player.weight, List.length_append, stCount_append]
+    have := length_pickIdxs_add_dropIdxs d p.hand 0
+    have := stCount_pickIdxs_add_dropIdxs d p.hand 0
+    omega
 
 /-- 丢弃手卡的代价：至少 -82 -/
 theorem Cost.pay_weight_discard {c : Cost} {d : List Nat} {p : Player} (h : c.ok p d = true) :
@@ -4237,6 +4356,7 @@ theorem Cost.pay_weight_discard {c : Cost} {d : List Nat} {p : Player} (h : c.ok
   | tribute n f a => simp [Cost.cards, Cost.pay]
   | banishTop n need => simpa [Cost.cards] using Cost.pay_weight (.banishTop n need) d p
   | mill n => simpa [Cost.cards] using Cost.pay_weight (.mill n) d p
+  | bottom n f => simpa [Cost.cards] using Cost.pay_weight (.bottom n f) d p
   | banishGY n f need => simp [Cost.cards, Cost.pay, Player.weight]
   | discard n f | banish n f =>
     simp only [Cost.ok, Bool.and_eq_true, beq_iff_eq] at h
@@ -4283,6 +4403,8 @@ theorem IgnCost.handCost_weight {s : State} {i : Nat} {c : IgnCost} {ts : List N
     (c.handCost.pay ts s.me).weight + 82 * min 1 c.handCost.cards ≤ s.me.weight := by
   cases c with
   | discard n f => exact Cost.pay_weight_discard (c := .discard n f) h
+  | payLP n => exact Cost.pay_weight_discard (c := .payLP n) h
+  | bottom n f => exact Cost.pay_weight_discard (c := .bottom n f) h
   | _ => simp [IgnCost.handCost, Cost.cards, Cost.pay]
 
 theorem length_eraseIdx_of_lt {α : Type} {l : List α} {i : Nat} (h : i < l.length) :
@@ -5066,7 +5188,7 @@ theorem State.ignCost_pos {s : State} {i : Nat} {c : IgnCost} {ts : List Nat} {m
         (by have := h.1.2 j List.mem_cons_self; simpa using this)
       simp only [IgnCost.detachIdxs]
       omega
-  | discard n f => simp [IgnCost.tributes, IgnCost.detaches] at hc
+  | discard n f | payLP n | bottom n f => simp [IgnCost.tributes, IgnCost.detaches] at hc
 
 /-- 发动起动效果：用掉「1 回合 1 次」、至少解放 1 只怪兽、至少取除 1 个超量素材或者至少丢弃 1 张手卡（至少 -4），加入连锁（+1，
 解放的怪兽诱发的效果从 `pending` 搬到这一环上；丢弃的手卡诱发的效果每个 +4，丢弃的卡每张 -82），打开窗口（+2） -/

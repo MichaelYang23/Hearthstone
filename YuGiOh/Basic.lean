@@ -254,6 +254,8 @@
   也不收录代替融合素材、用墓地的怪兽作为素材的融合魔法；瞬间融合「结束阶段破坏」的部分在建模的回合之外。
   连接怪兽的守备力当作 0（它们不会守备表示，用不到）。残局不把额外卡组的怪兽放进卡组和手卡
   （通常召唤和从卡组、手卡特殊召唤的效果不检查这一点）。
+* 对调英雄（`State.swapAll`）换过来的连接怪兽放在主要怪兽区的第几格不让玩家选：第 `i` 只放在第 `i` 格（`crossed`）；ygopro 由发动的
+  一方选。
 * 仪式召唤：只收录从手卡仪式召唤 1 只的仪式魔法（不收录从墓地、卡组仪式召唤，用墓地的怪兽作为素材，
   仪式召唤多只的），仪式怪兽放在主要怪兽区（不能放在额外怪兽区）。残局开始时墓地、除外状态的仪式怪兽（额外卡组的怪兽也一样）默认没有正规召唤过
   （`Card.proper` 默认是 `false`），要写成 `{ c with proper := true }`；手卡、卡组里的卡不要这样写（模型里回到手卡、
@@ -327,7 +329,7 @@ inductive Attribute where
 /-- 怪兽卡的种类（`MonsterFilter.type`）：融合怪兽、仪式怪兽、同调怪兽、超量怪兽（ygopro 的 `TYPE_FUSION`、`TYPE_RITUAL`、
 `TYPE_SYNCHRO`、`TYPE_XYZ`） -/
 inductive MonType where
-  | fusion | ritual | synchro | xyz
+  | fusion | ritual | synchro | xyz | link
   deriving Repr, DecidableEq
 
 /-- 怪兽要满足的条件（「战士族」「地属性」「4 星以上」……）。列表是空的表示不限。
@@ -375,6 +377,10 @@ structure MonsterFilter where
   `MonsterFilter.hits`）和起动效果解放怪兽的代价（`IgnCost.tribute`、`State.ignTributesOk`）里。沙尘之恶灵、雷霆终结龙、
   贯通海鳝 -/
   others : Bool := false
+  /-- 不是这种怪兽。强制切断（「连接怪兽以外」的表侧表示怪兽） -/
+  notType : Option MonType := none
+  /-- 除了这些卡名的怪兽。念力跳跃者（「念力跳跃者」以外） -/
+  notNames : List String := []
   deriving Repr, DecidableEq
 
 /-- 表示形式 -/
@@ -743,6 +749,8 @@ structure Take where
   /-- 结算时不再看条件（`MonsterFilter`、`Take.only`），那只怪兽还在场上就行：No.34 电脑兽 太字节。
   `how` 不是 `plain` 的（灵使、外界异物、精神操作、紫炎的间者）也都不再看（`Take.again`） -/
   loose : Bool := false
+  /-- 发动时不看自己的怪兽区放不放得下（和灵使一样，ygopro 的 `IsAbleToChangeControler`）。剑斗调教 -/
+  full : Bool := false
   deriving Repr, DecidableEq
 
 /-- 结算时还要再看一次条件吗 -/
@@ -1286,6 +1294,23 @@ inductive Effect where
   | controlAll (f : MonsterFilter)
   /-- 这张卡（记在这一环上，`TrigEffect.selfRef`）的控制权交给对方。异次元的案内人 -/
   | giveSelf
+  /-- 以自己场上 1 只满足 `f` 的怪兽和对方场上 1 只满足 `g` 的怪兽为对象（`Target.swap`），交换它们的控制权
+  （`State.swapPair`）。两只都要能变更控制权，各自离开之后对方要放得下。结算时两只都还在场上、控制者不同、
+  都不是不受影响的话才交换（少了一样就整个不处理，ygopro 的 `field::swap_control`）；`up` 为真时结算时还都要表侧表示。
+  `stuck` 为真时，交换了的 2 只怪兽这回合不能改变表示形式（`Monster.posChanged`）。
+  TG1-EM1（「科技属」）、超量逆转（双方的超量怪兽）、强制切断（连接怪兽以外的和连接怪兽）、
+  薰风的疾风 莉兹、念力跳跃者（`up`、`stuck`） -/
+  | swap (f g : MonsterFilter) (up stuck : Bool := false)
+  /-- 以对方场上 1 只怪兽为对象（`Target.take`：和对象一起选它放在自己的哪里），和这张卡交换控制权
+  （`TrigEffect.selfRef` 把这张卡也记在这一环上）。王座侵略者 -/
+  | swapSelf
+  /-- 双方场上的怪兽全部交换控制权（`State.swapAll`）。双方怪兽的数量要相同（至少 1 只），全部能变更控制权，
+  双方都要放得下；结算时再看一次。对调英雄 -/
+  | swapAll
+  /-- 场上的全部怪兽的控制权回到持有者（`State.returnAll`）。发动时要有控制者不是持有者的怪兽。所有者的刻印 -/
+  | returnAll
+  /-- 这张卡（记在这一环上）这回合可以直接攻击（`Monster.direct`）。机动城的齿轮巨人 -/
+  | direct
   /-- 在自己场上（`opp` 为真时在对方场上）把 `n` 只衍生物 `t` 表侧守备表示特殊召唤（特殊召唤的是发动的一方）。
   替罪羊（4 只羊衍生物）、迷途的羔羊（2 只）、动态密码（1 只）、竹头木屑（在对方场上 2 只）。
   那一方的主要怪兽区要放得下 `n` 只、要能特殊召唤这种衍生物（`State.maySpecial`）才能发动；
@@ -1369,8 +1394,8 @@ def Effect.aimsEvent : Effect → Bool
 def Effect.aims : Effect → Bool
   | .setStat z => z.targeted
   | .pump _ | .toFaceDown | .toAttack | .repos .. | .reborn .. | .removeSpellTrap _ | .attach .. | .destroyMonster ..
-  | .destroyCard .. | .destroyCards .. | .bounce _ | .recover .. | .banishGrave _ | .banishGraves .. | .control .. =>
-    true
+  | .destroyCard .. | .destroyCards .. | .bounce _ | .recover .. | .banishGrave _ | .banishGraves .. | .control ..
+  | .swap .. | .swapSelf => true
   | .ward (.one ..) _ => true
   | e => e.aimsEvent
 
@@ -1531,6 +1556,12 @@ inductive TrigEffect where
   | controlAll (f : MonsterFilter)
   /-- 这张卡的控制权交给对方（`Effect.giveSelf`）。异次元的案内人 -/
   | giveSelf
+  /-- 以双方场上各 1 只怪兽为对象，交换控制权（`Effect.swap`）。薰风的疾风 莉兹、念力跳跃者 -/
+  | swap (f g : MonsterFilter) (up stuck : Bool := false)
+  /-- 以对方场上 1 只怪兽为对象，和这张卡交换控制权（`Effect.swapSelf`）。王座侵略者 -/
+  | swapSelf
+  /-- 这张卡这回合可以直接攻击（`Effect.direct`）。机动城的齿轮巨人 -/
+  | direct
   /-- 怪兽全部改变表示形式（`Effect.positions`）。重力球（反转）、星圣·毕星团 -/
   | positions (mine opp : Bool) (p : PosMap)
   /-- 以 1 只怪兽为对象改变表示形式（`Effect.repos`）。巴尔萨斯异虫、侍刀男爵 -/
@@ -1612,6 +1643,9 @@ def TrigEffect.toEffect : TrigEffect → Effect
   | .control f h => .control f h
   | .controlAll f => .controlAll f
   | .giveSelf => .giveSelf
+  | .swap f g u k => .swap f g u k
+  | .swapSelf => .swapSelf
+  | .direct => .direct
   | .positions a b p => .positions a b p
   | .repos a b p => .repos a b p
   | .handReset n => .handReset n
@@ -1677,6 +1711,8 @@ inductive TrigCond where
   /-- 对方的怪兽攻击、这张卡被战斗破坏（ygopro 的 `Duel.GetAttacker():IsControler(1-tp)`）：模型里只有回合玩家攻击，
   所以就是发动的一方（这张卡的持有者）不是回合玩家。魔装战士 火鸟、朱雀召唤士 -/
   | attacked
+  /-- 不在战斗阶段（「战斗阶段以外」）。王座侵略者（被攻击翻开的话不发动） -/
+  | noBattle
   deriving Repr, DecidableEq
 
 /-- 怪兽的诱发效果 -/
@@ -1708,6 +1744,12 @@ inductive IgnCost where
   「从手卡送去墓地」的代价（`IgnAbility.send`）不诱发）。
   贤者 喀戎（1 张魔法卡）、命运英雄 扣杀人（送去墓地 1 张「命运英雄」卡）、冰结界的军师（送去墓地 1 张「冰结界」怪兽） -/
   | discard (n : Nat) (f : CardFilter)
+  /-- 支付 `n` 基本分（和 `Cost.payLP` 一样）。基本分之外没有东西减少，所以要「1 回合 1 次」的效果才能用
+  （`IgnAbility.ok`）。念力跳跃者（1000）、力量注射师（600）、机动城的齿轮巨人（800） -/
+  | payLP (n : Nat)
+  /-- 把 `n` 张满足 `f` 的手卡放回卡组最下面（和 `Cost.bottom` 一样；不是丢弃）。也要「1 回合 1 次」。
+  薰风的疾风 莉兹（1 张） -/
+  | bottom (n : Nat) (f : CardFilter)
   deriving Repr, DecidableEq
 
 /-- 起动效果的效果 -/
@@ -1799,6 +1841,9 @@ inductive Cost where
   （ygopro 的 `IsPlayerCanDiscardDeckAsCost`）。光之援军（3 张）。和 `banishTop` 一样，代价之前就要满足效果的发动条件
   （检索的卡在支付代价之前就要在卡组里：ygopro 先检查 `chk==0`，再支付代价） -/
   | mill (n : Nat)
+  /-- 把 `n` 张满足 `f` 的手卡放回卡组最下面（放哪几张由发动的一方选，和丢弃一样；ygopro 的 `SEQ_DECKBOTTOM`）。
+  薰风的疾风 莉兹（`IgnCost.bottom`） -/
+  | bottom (n : Nat) (f : CardFilter)
   deriving Repr, DecidableEq
 
 /-- 代价是解放怪兽 -/
@@ -1809,6 +1854,11 @@ def Cost.tributes : Cost → Bool
 /-- 代价是除外自己墓地的卡（选的编号是墓地的编号） -/
 def Cost.exiles : Cost → Bool
   | .banishGY .. => true
+  | _ => false
+
+/-- 代价是把手卡放回卡组最下面（选的编号是手卡的编号，但是不算丢弃） -/
+def Cost.sinks : Cost → Bool
+  | .bottom .. => true
   | _ => false
 
 /-- 作为代价丢弃（或者除外）的手卡的张数 -/
@@ -2457,10 +2507,13 @@ structure Control where
   both : Bool := false
   /-- 只算表侧攻击表示的怪兽。永火防护罩 -/
   attack : Bool := false
-  /-- 里侧表示的怪兽也算（`filter` 不限的时候）。吊顶（「场上有怪兽 4 只以上」，ygopro 的 `GetFieldGroupCount`） -/
+  /-- 里侧表示的怪兽也算。吊顶（「场上有怪兽 4 只以上」，ygopro 的 `GetFieldGroupCount`）、同调控制（「自己场上没有同调怪兽」：
+  脚本不看表示形式） -/
   faceDown : Bool := false
   /-- 现在的攻击力（`State.atkOf`，不是卡上原本的数值）至少是多少；0：不看。朱罗纪冲击（2500 以上的恐龙族怪兽） -/
   minAtk : Nat := 0
+  /-- 反过来：没有 `count` 张才能发动。同调控制（自己场上没有同调怪兽） -/
+  no : Bool := false
   deriving Repr, DecidableEq
 
 /-- 「墓地有……的场合才能发动」（`Card.ifGrave`，`GraveCond.holds`）：自己（`opp` 为真时是对方）墓地里满足 `f` 的卡
@@ -2774,6 +2827,9 @@ structure Attack where
   /-- 雷魔神-桑迦的效果结算的时候攻击的怪兽的攻击力（`none`：没有结算过）。这次伤害计算时它的攻击力先变成 0，
   之后再加减的照样算：伤害计算时的攻击力是那时的攻击力减去这个数（`State.battleAtk`） -/
   zeroAtk : Option Nat := none
+  /-- 攻击宣言之后，连锁的某一环结算完的时候，攻击的怪兽已经不能继续攻击了（`State.stopAttack`：控制权变了、不是攻击表示了、
+  被六芒星之咒缚这样的卡束缚了）。之后恢复了也不再攻击（ygopro 的 `STATUS_ATTACK_CANCELED`） -/
+  stopped : Bool := false
   deriving Repr, DecidableEq
 
 /-- 诱发了、还没有发动的效果 -/
@@ -2884,6 +2940,8 @@ inductive Ref where
   | banished (side : Side) (idx : Nat) (card : Card) (zone : Zone := .main)
   /-- 双方墓地的这几张卡（回合玩家的、对手的，每张是位置和卡本身；`Effect.banishGraves`） -/
   | graves (mine opp : List (Nat × Card))
+  /-- 编号为 `a` 和 `b` 的怪兽交换控制权（`Effect.swap`、`Effect.swapSelf`）：`a` 放在对方那边的 `z`，`b` 放在 `w` -/
+  | swap (a : Nat) (z : Zone) (b : Nat) (w : Zone)
   deriving Repr, DecidableEq
 
 /-- 发动、结算 `who` 的卡 `c`（`none`：怪兽的效果，或者魔法·陷阱卡在墓地发动、离场时诱发的效果 `fx`）的效果 `e` 的来源
@@ -3047,6 +3105,9 @@ inductive Target where
   /-- 回合玩家的墓地的第 `mine` 这几张卡和对手的墓地的第 `opp` 这几张卡（编号从小到大），以墓地的复数的卡为对象的效果
   （`Effect.banishGraves`） -/
   | graves (mine opp : List Nat)
+  /-- 回合玩家的第 `mine` 只怪兽和对手的第 `opp` 只怪兽交换控制权（`Effect.swap`）：回合玩家的放在对手的 `z`，
+  对手的放在回合玩家的 `w`（连接怪兽选主要怪兽区的一格 `.col c`，其他怪兽是 `.main`） -/
+  | swap (mine : Nat) (z : Zone) (opp : Nat) (w : Zone)
   deriving Repr, DecidableEq
 
 /-- 有优先权的一方的一个动作 -/
@@ -3425,7 +3486,7 @@ def MonsterSpec.madeBy (m : MonsterSpec) : Option SpHow :=
   | some k => some k.spHow
   | none => if m.ritual then some .ritual else none
 
-/-- 这种怪兽吗（`MonsterFilter.type`）：融合、同调、超量怪兽看额外卡组的种类，仪式怪兽看 `MonsterSpec.ritual` -/
+/-- 这种怪兽吗（`MonsterFilter.type`）：融合、同调、超量、连接怪兽看额外卡组的种类，仪式怪兽看 `MonsterSpec.ritual` -/
 def MonsterSpec.isType (m : MonsterSpec) : MonType → Bool
   | .fusion =>
     match m.extra with
@@ -3439,6 +3500,10 @@ def MonsterSpec.isType (m : MonsterSpec) : MonType → Bool
   | .xyz =>
     match m.extra with
     | some (.xyz ..) => true
+    | _ => false
+  | .link =>
+    match m.extra with
+    | some (.link ..) => true
     | _ => false
 
 /-- 连接怪兽 -/
@@ -3503,6 +3568,18 @@ def Take.mark (h : Take) (to old : Side) (n : Option Nat) (m : Monster) : Monste
   | .direct, _ => { m with grips := [], direct := true }
   | .bound, _ => { m with grips := [], limit := .noAttack, noTribute := true, noRelease := true }
   | _, _ => { m with grips := [] }
+
+/-- 交换控制权之后的怪兽：以前靠卡的控制权都不算了（和 `Take.mark` 一样）；`stuck` 的话这回合不能改变表示形式 -/
+def Monster.swapped (stuck : Bool) (m : Monster) : Monster :=
+  { m with grips := [], posChanged := m.posChanged || stuck }
+
+/-- `side` 一方控制的这只怪兽的持有者 -/
+def Monster.owner (m : Monster) (side : Side) : Side := if m.foreign then side.other else side
+
+/-- 所有者的刻印（`Effect.returnAll`）之后，`side` 一方控制的怪兽的控制权的记录：不靠卡的都不算了，原本是持有者的；
+灵使、强夺这些还在场上的卡的照样算（`State.regrip` 会再拿过来） -/
+def Monster.homeward (side : Side) (m : Monster) : Monster :=
+  { m with grips := m.grips.map fun g => if g.2.isNone then (m.owner side, none) else g }
 
 /-- 融合怪兽的素材有几个（其他卡是 0） -/
 def Card.fusionSlots (c : Card) : Nat :=
