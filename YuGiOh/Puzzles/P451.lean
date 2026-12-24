@@ -937,4 +937,214 @@ theorem puzzle470_more_rules :
       [.ignite 0 [1] none, .activateSet 0 (some (.monster .mine 1)), .pass, .pass]).map f =
         some ([2400], ["强制脱出装置"]) := by decide +kernel
 
+/-! ## 残局 471：电气长颈鹿
+
+自己场上有电气长颈鹿（攻 1200；可以直接攻击，直接攻击给与战斗伤害的话，这回合对方不能把卡的效果发动）、血腥魔兽人（攻 1900）和
+利爪杀手（攻 1000）；对手场上有巨大老鼠（攻 1400；被战斗破坏送去墓地的话可以从卡组特殊召唤 1 只），卡组里还有 2 只，基本分 2700。
+
+先让电气长颈鹿直接攻击：1200，之后血腥魔兽人打巨大老鼠 500，它的效果发动不了，利爪杀手直接攻击 1000，正好 2700。先打巨大老鼠的话
+对手场上又有怪兽，利爪杀手没有办法直接攻击。 -/
+
+def puzzle471 (lp : Nat) : State :=
+  State.setup { monsters := [wattgiraffe.toMonster, vorseRaider.toMonster, clawReacher.toMonster] }
+    { lp, monsters := [giantRat.toMonster], deck := [giantRat, giantRat] }
+
+theorem puzzle471_line :
+    (puzzle471 2700).isLethal [.toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass,
+      .trigger 0 none, .pass, .pass, .attack 1 (some 0), .pass, .pass, .pass, .pass, .pass, .pass, .pass,
+      .attack 2 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle471_wins : (puzzle471 2700).Wins := by win_search
+
+theorem puzzle471_lp2701 : ¬ (puzzle471 2701).Wins := by no_win_search
+
+/-- 电气长颈鹿：直接攻击给与伤害之后，对方的诱发效果（巨大老鼠）、手卡的怪兽的效果（栗子球）、盖放的卡（炸裂装甲）都不能发动；
+打怪兽给与的伤害不算 -/
+theorem puzzle471_rules :
+    let s := fun m o h t => State.setup { monsters := m }
+      { monsters := o, hand := h, spellTraps := t, deck := [giantRat] };
+    let b : List Action := [.toBattle, .pass, .pass];
+    let hit := fun i j => [Action.attack i j, .pass, .pass, .pass, .pass];
+    let gir := b ++ hit 0 none ++ [.trigger 0 none, .pass, .pass];
+    let claw := clawReacher.toMonster;
+    let vorse := vorseRaider.toMonster;
+    let rat := giantRat.toMonster;
+    let watt := wattgiraffe.toMonster;
+    let float := [Action.trigger 0 none];
+    let kuri := [Action.attack 1 none, .pass, .pass, .pass, .activate 0 none];
+    let armor := [Action.attack 1 none, .pass, .activateSet 0 none];
+    ((s [watt, vorse] [rat] [] []).run (b ++ hit 1 (some 0) ++ float)).isSome = true ∧
+    ((s [watt, vorse] [rat] [] []).run (gir ++ hit 1 (some 0) ++ float)).isSome = false ∧
+    ((s [watt, vorse] [] [kuriboh] []).run (b ++ kuri)).isSome = true ∧
+    ((s [watt, vorse] [] [kuriboh] []).run (gir ++ kuri)).isSome = false ∧
+    ((s [watt, vorse] [] [] [sakuretsuArmor.toSet]).run (b ++ armor)).isSome = true ∧
+    ((s [watt, vorse] [] [] [sakuretsuArmor.toSet]).run (gir ++ armor)).isSome = false ∧
+    ((s [watt, vorse] [claw] [] []).run (b ++ hit 0 (some 0) ++ [.trigger 0 none])).isSome = false := by
+  decide +kernel
+
+/-! ## 残局 472：宝石骑士·橙黄晶
+
+自己场上有宝石骑士·小琉（攻 1200）和宝石骑士·红榴（攻 1900，炎族），手卡有融合，额外卡组有宝石骑士·橙黄晶（「宝石骑士」怪兽＋
+炎族怪兽，攻 2200；进行战斗的场合，对方直到伤害步骤结束时不能把卡的效果发动）；对手场上有利爪杀手（攻 1000），盖放着炸裂装甲，手卡有
+栗子球，基本分 1200。
+
+融合召唤橙黄晶去打利爪杀手：炸裂装甲和栗子球都不能发动，正好 1200。不融合的话两次攻击各被挡住一次。 -/
+
+def puzzle472 (lp : Nat) : State :=
+  State.setup { monsters := [gemKnightLapis.toMonster, gemKnightGarnet.toMonster], hand := [polymerization],
+                extra := [gemKnightCitrine] }
+    { lp, monsters := [clawReacher.toMonster], hand := [kuriboh], spellTraps := [sakuretsuArmor.toSet] }
+
+theorem puzzle472_line :
+    (puzzle472 1200).isLethal [.activate 0 none, .pass, .pass, .choose (some (.fusion 0 [] [0, 1] false .main)),
+      .toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle472_wins : (puzzle472 1200).Wins := by win_search
+
+theorem puzzle472_lp1201 : ¬ (puzzle472 1201).Wins := by no_win_search
+
+/-- 宝石骑士·橙黄晶：只在自己战斗的时候限制（另一只怪兽的攻击、之后的攻击都不管），效果被禁忌的圣杯无效的话没有限制。永火兽
+（没有手卡、攻击的场合，对方不能发动魔法·陷阱卡）：有手卡的话不限制，手卡的怪兽的效果（栗子球）照样能发动 -/
+theorem puzzle472_rules :
+    let s := fun m h oh t => State.setup { monsters := m, hand := h } { hand := oh, spellTraps := t };
+    let b : List Action := [.toBattle, .pass, .pass];
+    let hit := fun i => [Action.attack i none, .pass, .pass, .pass, .pass];
+    let armor := fun i => [Action.attack i none, .pass, .activateSet 0 none];
+    let kuri := [Action.attack 0 none, .pass, .pass, .pass, .activate 0 none];
+    let claw := clawReacher.toMonster;
+    let cit := gemKnightCitrine.toMonster;
+    let beast := infernityBeast.toMonster;
+    let sak := sakuretsuArmor.toSet;
+    ((s [cit, claw] [] [] [sak]).run (b ++ armor 0)).isSome = false ∧
+    ((s [cit, claw] [] [] [sak]).run (b ++ armor 1)).isSome = true ∧
+    ((s [cit, claw] [] [] [sak]).run (b ++ hit 0 ++ armor 1)).isSome = true ∧
+    ((s [cit] [] [kuriboh] []).run (b ++ kuri)).isSome = false ∧
+    ((s [cit] [] [] [forbiddenChalice.toSet, sak]).run
+      ([.toBattle, .pass, .activateSet 0 (some (.monster .mine 0)), .pass, .pass] ++ armor 0)).isSome = true ∧
+    ((s [beast] [] [] [sak]).run (b ++ armor 0)).isSome = false ∧
+    ((s [beast] [claw.toCard] [] [sak]).run (b ++ armor 0)).isSome = true ∧
+    ((s [beast] [] [kuriboh] []).run (b ++ kuri)).isSome = true := by decide +kernel
+
+/-! ## 残局 473：幻层守护者 阿玛迪斯
+
+自己场上有银河海蛇（2 星调整，攻 1000）、利爪杀手（3 星，攻 1000）和血腥魔兽人（攻 1900），额外卡组有幻层守护者 阿玛迪斯（5 星同调，
+攻 2300；进行战斗的场合，对方直到伤害步骤结束时不能把卡的效果发动）；对手场上有巨大老鼠（攻 1400），卡组里还有 2 只，基本分 2800。
+
+同调召唤阿玛迪斯，它打巨大老鼠 900，巨大老鼠的效果发动不了；血腥魔兽人直接攻击 1900，正好 2800。 -/
+
+def puzzle473 (lp : Nat) : State :=
+  State.setup { monsters := [galaxySerpent.toMonster, clawReacher.toMonster, vorseRaider.toMonster],
+                extra := [armadesKeeperOfBoundaries] }
+    { lp, monsters := [giantRat.toMonster], deck := [giantRat, giantRat] }
+
+theorem puzzle473_line :
+    (puzzle473 2800).isLethal [.extraSummon 0 [0, 1] false .main, .pass, .pass, .toBattle, .pass, .pass,
+      .attack 1 (some 0), .pass, .pass, .pass, .pass, .pass, .pass, .pass, .attack 0 none, .pass, .pass, .pass,
+      .pass] = true := by decide
+
+theorem puzzle473_wins : (puzzle473 2800).Wins := by win_search
+
+theorem puzzle473_lp2801 : ¬ (puzzle473 2801).Wins := by no_win_search
+
+/-- 幻层守护者 阿玛迪斯：它战斗破坏的巨大老鼠不能发动效果，它直接攻击时速攻稻草人不能发动。暗黑之侵略者（对方不能发动速攻魔法卡）：
+陷阱卡不受限制，里侧表示的时候没有限制。机械猎犬（自己没有手卡的话对方不能发动魔法卡） -/
+theorem puzzle473_rules :
+    let s := fun m h o oh t => State.setup { monsters := m, hand := h }
+      { monsters := o, hand := oh, spellTraps := t, deck := [giantRat] };
+    let b : List Action := [.toBattle, .pass, .pass];
+    let hit := fun i j => [Action.attack i j, .pass, .pass, .pass, .pass];
+    let float := [Action.trigger 0 none];
+    let crow := [Action.attack 0 none, .pass, .activate 0 none];
+    let up := [Action.toBattle, .pass, .activateSet 0 (some (.monster .mine 0))];
+    let vorse := vorseRaider.toMonster;
+    let arm := armadesKeeperOfBoundaries.toMonster;
+    let inv := invaderOfDarkness.toMonster;
+    let dog := mechanicalHound.toMonster;
+    let rat := [giantRat.toMonster];
+    let rush := [rushRecklessly.toSet];
+    let dev := [compulsoryEvacuationDevice.toSet];
+    ((s [arm, vorse] [] rat [] []).run (b ++ hit 0 (some 0) ++ float)).isSome = false ∧
+    ((s [arm, vorse] [] rat [] []).run (b ++ hit 1 (some 0) ++ float)).isSome = true ∧
+    ((s [arm] [] [] [swiftScarecrow] []).run (b ++ crow)).isSome = false ∧
+    ((s [vorse] [] [] [swiftScarecrow] []).run (b ++ crow)).isSome = true ∧
+    ((s [inv] [] [] [] rush).run up).isSome = false ∧
+    ((s [inv] [] [] [] dev).run up).isSome = true ∧
+    ((s [vorse, invaderOfDarkness.toMonster .faceDown] [] [] [] rush).run up).isSome = true ∧
+    ((s [dog] [] [] [] rush).run up).isSome = false ∧
+    ((s [dog] [vorseRaider] [] [] rush).run up).isSome = true ∧
+    ((s [dog] [] [] [] dev).run up).isSome = true := by decide +kernel
+
+/-! ## 残局 474：雪暴公主
+
+自己场上有古代魔导士（魔法师族，攻 1000）和双生精灵（魔法师族，攻 1900），手卡有雪暴公主（8 星，攻 2800；可以把 1 只魔法师族怪兽
+解放作上级召唤，召唤成功的回合对方不能发动魔法·陷阱卡）；对手场上有利爪杀手（攻 1000），盖放着神圣防护罩 -反射镜力- 和强制脱出装置，
+基本分 3700。
+
+解放古代魔导士召唤雪暴公主，打利爪杀手 1800，双生精灵再直接攻击 1900，正好 3700，两张陷阱卡都发动不了。 -/
+
+def puzzle474 (lp : Nat) : State :=
+  State.setup { monsters := [ancientSorcerer.toMonster, geminiElf.toMonster], hand := [blizzardPrincess] }
+    { lp, monsters := [clawReacher.toMonster], spellTraps := [mirrorForce.toSet, compulsoryEvacuationDevice.toSet] }
+
+theorem puzzle474_line :
+    (puzzle474 3700).isLethal [.summon 0 [0], .pass, .pass, .toBattle, .pass, .pass, .attack 1 (some 0), .pass,
+      .pass, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+
+theorem puzzle474_wins : (puzzle474 3700).Wins := by win_search
+
+theorem puzzle474_lp3701 : ¬ (puzzle474 3701).Wins := by no_win_search
+
+/-- 雪暴公主：召唤成功时激流葬就已经不能发动，手卡的栗子球可以；召唤被神之宣告无效的话没有限制，特殊召唤（死者苏生）也没有。只解放 1 只
+的话要是魔法师族怪兽 -/
+theorem puzzle474_rules :
+    let s := fun h g m oh t => State.setup { monsters := m, hand := h, grave := g } { hand := oh, spellTraps := t };
+    let gem := geminiElf.toMonster;
+    let vorse := vorseRaider.toMonster;
+    let ice := blizzardPrincess;
+    let up := [Action.toBattle, .pass, .activateSet 0 (some (.monster .mine 0))];
+    let kuri := [Action.toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .activate 0 none];
+    let dev := compulsoryEvacuationDevice.toSet;
+    ((s [ice] [] [gem] [] [torrentialTribute.toSet]).run [.summon 0 [0], .pass, .activateSet 0 none]).isSome = false ∧
+    ((s [clawReacher] [] [gem] [] [torrentialTribute.toSet]).run
+      [.summon 0 [], .pass, .activateSet 0 none]).isSome = true ∧
+    ((s [ice] [] [vorse] [] []).run [.summon 0 [0]]).isSome = false ∧
+    ((s [ice] [] [gem] [] [dev]).run ([.summon 0 [0], .pass, .pass] ++ up)).isSome = false ∧
+    ((s [ice] [] [gem] [kuriboh] []).run ([.summon 0 [0], .pass, .pass] ++ kuri)).isSome = true ∧
+    ((s [ice] [] [vorse, gem] [] [solemnJudgment.toSet, dev]).run
+      ([.summon 0 [1], .activateSet 0 none, .pass, .pass] ++ up)).isSome = true ∧
+    ((s [monsterReborn] [ice] [] [] [dev]).run
+      ([.activate 0 (some (.grave .mine 0 .main)), .pass, .pass] ++ up)).isSome = true := by decide +kernel
+
+/-! ## 残局 475：躲避龙
+
+手卡有躲避龙（攻 1900；召唤不会被无效，召唤成功的回合对方不能发动反击陷阱卡）和死者苏生，墓地有青眼白龙（攻 3000），卡组有 1 张卡；
+对手场上没有怪兽，盖放着反冲（怪兽召唤时把召唤无效，回到手卡）和魔宫的贿赂（魔法·陷阱卡发动时把发动无效并破坏），基本分 4900。
+
+先召唤躲避龙：反冲不能无效它的召唤，之后反击陷阱卡都不能发动，死者苏生安全地把青眼白龙特殊召唤，1900 + 3000 = 4900。先发动死者苏生
+的话会被魔宫的贿赂无效。 -/
+
+def puzzle475 (lp : Nat) : State :=
+  State.setup { hand := [dodgerDragon, monsterReborn], grave := [blueEyesWhiteDragon], deck := [clawReacher] }
+    { lp, spellTraps := [forcedBack.toSet, darkBribe.toSet] }
+
+theorem puzzle475_line :
+    (puzzle475 4900).isLethal [.summon 0 [], .pass, .pass, .activate 0 (some (.grave .mine 0 .main)), .pass,
+      .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass,
+      .pass, .pass] = true := by decide
+
+theorem puzzle475_wins : (puzzle475 4900).Wins := by win_search
+
+theorem puzzle475_lp4901 : ¬ (puzzle475 4901).Wins := by no_win_search
+
+/-- 躲避龙：反冲不能无效它的召唤，攻击无力化（反击陷阱卡）这回合不能发动；落穴、炸裂装甲不是反击陷阱卡，可以发动 -/
+theorem puzzle475_rules :
+    let s := fun h t => State.setup { hand := h } { spellTraps := t };
+    let hit := [Action.pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .activateSet 0 none];
+    ((s [dodgerDragon] [forcedBack.toSet]).run [.summon 0 [], .activateSet 0 none]).isSome = false ∧
+    ((s [vorseRaider] [forcedBack.toSet]).run [.summon 0 [], .activateSet 0 none]).isSome = true ∧
+    ((s [dodgerDragon] [trapHole.toSet]).run [.summon 0 [], .pass, .activateSet 0 none]).isSome = true ∧
+    ((s [dodgerDragon] [negateAttack.toSet]).run ([.summon 0 []] ++ hit)).isSome = false ∧
+    ((s [vorseRaider] [negateAttack.toSet]).run ([.summon 0 []] ++ hit)).isSome = true ∧
+    ((s [dodgerDragon] [sakuretsuArmor.toSet]).run ([.summon 0 []] ++ hit)).isSome = true := by decide +kernel
+
 end YuGiOh.Puzzles

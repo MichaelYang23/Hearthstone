@@ -718,6 +718,31 @@ inductive FoeStat where
   | level (n : Nat)
   deriving Repr, DecidableEq
 
+/-- 「不能发动……」不能发动的是什么（`Gag.blocks`、`State.gagged`；ygopro 的 `EFFECT_CANNOT_ACTIVATE`、
+`Duel.SetChainLimit`）。卡的发动和效果的发动分开写：「不能发动魔法·陷阱卡」不限制在墓地发动的效果 -/
+structure Gag where
+  /-- 魔法卡的发动（把灵摆怪兽卡放到灵摆区也是） -/
+  spells : Bool := false
+  /-- 陷阱卡的发动 -/
+  traps : Bool := false
+  /-- 速攻魔法卡的发动 -/
+  quickPlays : Bool := false
+  /-- 反击陷阱卡的发动 -/
+  counters : Bool := false
+  /-- 怪兽的效果（手坑、诱发效果、起动效果、诱发即时效果、在墓地发动的效果） -/
+  monsters : Bool := false
+  /-- 魔法·陷阱卡的效果（不是卡的发动）：在墓地发动的效果（`GraveFx`），从场上送去墓地时诱发的效果（`LeaveFx`） -/
+  spellFx : Bool := false
+  deriving Repr, DecidableEq
+
+/-- 「不能对应这张卡的发动（这个效果的发动）把……发动」：这一环是连锁上最后一环的时候，发动它的一方（`mine`）、
+对方（`opp`）不能发动什么（`Link.limit`、`State.chainGag`）。只管下一环：别的卡先加入了连锁的话就没有这个限制了
+（ygopro 的 `Duel.SetChainLimit`）。冥王结界波（双方的怪兽的效果）、超次元机器人 银河破坏王（对方的魔法·陷阱卡） -/
+structure ChainLimit where
+  mine : Gag := {}
+  opp : Gag := {}
+  deriving Repr, DecidableEq
+
 /-- 效果特殊召唤的怪兽的攻击限制（`Monster.limit`；怪兽自己的「发动这个效果的回合不能攻击」也记在这里，
 `IgnAbility.noAttack`）：没有（`free`）；「不能直接攻击」（`noDirect`：电子革命、铠龙-武装龙-）；
 「不能攻击」（`noAttack`：简易融合、沉默的死者）。直到它离场或者变成里侧表示；是让它特殊召唤的那张卡的效果，
@@ -1464,6 +1489,9 @@ inductive Effect where
   （按规则送去墓地：ygopro 的 `REASON_RULE`，「不受……的效果影响」也挡不住；对方只有 1 只的话什么也不做）。
   地磅计量（2 只） -/
   | foeKeep (gap : Nat)
+  /-- 这回合自己（`mine`）、对方（`opp`）不能发动 `g` 里的卡和效果（`Player.gags`、`State.gagged`；已经在连锁上的不受影响）。
+  木鳞龙的鳞片（对方，陷阱卡）、惩罚游戏！（对方，魔法·陷阱卡）、大寒气（自己） -/
+  | gag (mine opp : Bool) (g : Gag)
   deriving Repr, DecidableEq
 
 /-- 对象不写在动作里（`Target`）、但是取对象的效果：攻击的怪兽、召唤的怪兽。它们不能成为对象的话不能发动
@@ -1716,6 +1744,8 @@ inductive TrigEffect where
   | later
   /-- 以场上 1 只怪兽为对象，送去墓地（`Effect.sendMonster`）。暗黑终结龙、堕天使 迪赛尔 -/
   | sendMonster (h : Send)
+  /-- 这回合不能发动……（`Effect.gag`）。真空鼬鼠、声波干扰虫（反转）、电气长颈鹿（直接攻击给与战斗伤害时） -/
+  | gag (mine opp : Bool) (g : Gag)
   deriving Repr, DecidableEq
 
 def TrigEffect.toEffect : TrigEffect → Effect
@@ -1767,6 +1797,7 @@ def TrigEffect.toEffect : TrigEffect → Effect
   | .hurtGain => .gainLP 0
   | .later => .nothing
   | .sendMonster h => .sendMonster h
+  | .gag a b g => .gag a b g
 
 /-- 结算时不会让局面「变大」的诱发效果（和 `Effect.safe` 一样）：除了可以从墓地特殊召唤的、以墓地的怪兽为对象
 加入手卡或者特殊召唤的以外都是。
@@ -1889,6 +1920,8 @@ structure IgnAbility where
   /-- 代价 `IgnCost.discard` 是「从手卡送去墓地」，不是「丢弃」：送去墓地的卡的「被丢弃时」的效果不诱发
   （和 `Card.sendCost` 一样）。命运英雄 扣杀人、冰结界的军师、树熊海獭树熊 -/
   send : Bool := false
+  /-- 「对方不能对应这个效果的发动把……发动」（`ChainLimit`）。超次元机器人 银河破坏王 -/
+  limit : ChainLimit := {}
   deriving Repr, DecidableEq
 
 /-- 怪兽的诱发即时效果：满足时点 `trigger` 时，有优先权的一方（哪一方的回合都可以）从自己场上表侧表示的怪兽发动，
@@ -2378,6 +2411,22 @@ structure Bond where
   strict : Bool := false
   deriving Repr, DecidableEq
 
+/-- 怪兽的持续效果「对方不能发动……」（`MonsterSpec.hold`，`State.monGag`）：这张卡表侧表示在场上（召唤之际的还不算）、
+写着的条件都成立的时候，它的控制者的对方不能发动 `what` 里的卡和效果 -/
+structure Hold where
+  what : Gag
+  /-- 「这张卡攻击的场合」：这张卡是最后宣言攻击的怪兽（`State.lastAttacker`；和古代的机械巨人的
+  `MonsterSpec.noSTOnAttack` 一样，伤害步骤之后、下一次攻击宣言之前也算）。永火兽 -/
+  attacks : Bool := false
+  /-- 「这张卡进行战斗的场合」：这张卡是最后宣言的那次攻击里攻击的怪兽或者攻击对象（`State.fought`）。
+  宝石骑士·橙黄晶、幻层守护者 阿玛迪斯 -/
+  battles : Bool := false
+  /-- 「自己手卡是 0 张的场合」。机械猎犬、永火兽 -/
+  noHand : Bool := false
+  /-- 「把……怪兽解放作上级召唤的这张卡」：解放的怪兽里有满足条件的（`Monster.proven`）。自然竹笋（「自然」怪兽） -/
+  raised : Option CardFilter := none
+  deriving Repr, DecidableEq
+
 /-- 怪兽卡的数值和能力 -/
 structure MonsterSpec where
   /-- 等级 -/
@@ -2550,6 +2599,14 @@ structure MonsterSpec where
   /-- 「这张卡的控制权不能变更」（`Monster.steady`；ygopro 的 `EFFECT_CANNOT_CHANGE_CONTROL`）：表侧表示、效果没有被
   无效的时候。植物狮子、盲信的哥布林、荷鲁斯之黑炎龙 LV4、奇袭的又佐 -/
   steady : Bool := false
+  /-- 持续效果「对方不能发动……」（`Hold`，`State.monGag`）。暗黑之侵略者（速攻魔法卡）、机械猎犬、自然竹笋、永火兽、
+  宝石骑士·橙黄晶 -/
+  hold : Option Hold := none
+  /-- 「这张卡通常召唤成功的回合，对方不能发动……」：通常召唤成功的时候给对方的 `Player.gags` 加上
+  （`State.summonSuccess`）；不是发动的效果，召唤成功时对方就已经不能发动了。雪暴公主（魔法·陷阱卡）、躲避龙（反击陷阱卡） -/
+  sumGag : Option Gag := none
+  /-- 「这张卡的通常召唤不会被无效」：通常召唤的时候不打开召唤之际的窗口（`State.negatable`）。躲避龙 -/
+  sureSummon : Bool := false
   deriving Repr, DecidableEq
 
 /-- 场地魔法、永续魔法的「只在伤害计算时」的攻击力·守备力变化（`Aura.clash`，`State.clashMods`）：伤害步骤里
@@ -2570,6 +2627,16 @@ structure Clash where
   atkUp : Nat := 0
   atkDown : Nat := 0
   defDown : Nat := 0
+  deriving Repr, DecidableEq
+
+/-- 场地魔法的「不能发动……」是哪一方、什么时候（`Aura.gag`，`State.gagFor`；条件从这张卡的控制者看） -/
+inductive GagFor where
+  /-- 自己场上满足 `f` 的表侧表示怪兽进行战斗的场合（`State.fought`），对方。雾动阵·输力 -/
+  | battles (f : MonsterFilter)
+  /-- 只有自己场上有满足 `f` 的表侧表示怪兽的场合，对方；自己场上没有的场合，自己。魔法族之里（魔法师族） -/
+  | only (f : MonsterFilter)
+  /-- 场上的怪兽数量比另一方多的一方。魔钟洞 -/
+  | more
   deriving Repr, DecidableEq
 
 /-- 留在场上的卡（永续、装备、场地魔法，永续陷阱）的持续效果。
@@ -2604,6 +2671,10 @@ inductive Aura where
   /-- 「把满足 `f` 的 1 只怪兽解放，7 星以上的怪兽可以上级召唤（盖放）」：这张卡的控制者手卡的每只 7 星以上的怪兽都有
   （`State.oneWays`）。上级召唤力（5 星以上的怪兽） -/
   | oneTribute (f : CardFilter)
+  /-- `w` 的一方不能发动 `g` 里的卡和效果（`State.auraGag`）。魔法族之里、雾动阵·输力、魔钟洞 -/
+  | gag (w : GagFor) (g : Gag)
+  /-- 场上的怪兽数量比另一方多的一方不能宣言攻击（`State.auraBlocked`；和和平使者一样只是不能「宣言」）。魔钟洞 -/
+  | moreNoAttack
   deriving Repr, DecidableEq
 
 /-- 卡的种类 -/
@@ -2708,6 +2779,8 @@ structure Card where
   /-- 「自己场上没有表侧表示的卡存在的场合才能发动」（魔法陷阱卡；只在发动时看）：自己的怪兽区、魔法与陷阱区
   （场地区、灵摆区也在这里）都没有表侧表示的卡。闪电风暴 -/
   ifNoFaceUp : Bool := false
+  /-- 「对方手卡是 `n` 张的场合才能发动」（`State.condOk`；正好 `n` 张）。惩罚游戏！（4 张） -/
+  ifOppHand : Option Nat := none
   /-- 取对象的永续陷阱卡（`Effect.attach`）：结算时效果被无效（`State.trapsOff`）也连着对象（ygopro 的
   `EFFECT_FLAG_CONTINUOUS_TARGET`：这样的效果被无效也处理「连着对象」那一步；只是连着的怪兽不受影响，
   直到效果不再无效）。暗之咒缚；六芒星之咒缚不是：被无效的话不连着怪兽留在场上 -/
@@ -2723,6 +2796,8 @@ structure Card where
   leaveFx : Option LeaveFx := none
   /-- 和特殊召唤的怪兽怎么连着（`Bond`；只对 `SetCard.binds` 的卡有意义）。过早的埋葬、再融合、苏生之魂、正统的血统 -/
   bond : Bond := {}
+  /-- 「不能对应这张卡的发动把……发动」（魔法陷阱卡；`ChainLimit`）。冥王结界波、封魔之矢 -/
+  limit : ChainLimit := {}
   deriving Repr, DecidableEq
 
 /-- 这回合的一次特殊召唤：特殊召唤时的样子（`Monster.toCard`）和召唤的方法 -/
@@ -2859,6 +2934,9 @@ structure Monster where
   /-- 这回合这只怪兽不受这些效果影响：效果给的（`Pump.immune` 这些），连同给的一方（`Immune.foe` 看的是这一方的对方）。
   离场、变成里侧表示时消失 -/
   immunes : List (Side × Immune) := []
+  /-- 这只怪兽是解放 `Hold.raised` 的怪兽上级召唤的（`State.provenBy`）。离场、变成里侧表示时消失（ygopro 是召唤成功的时候
+  给它加上带 `RESETS_STANDARD` 的效果；控制权变更以后还在）。自然竹笋 -/
+  proven : Bool := false
   deriving Repr, DecidableEq
 
 /-- 魔法与陷阱区里的一张卡：盖放的（都是上一回合以前盖放的，所以都可以发动），
@@ -2925,6 +3003,8 @@ structure Player where
   每发动一次减一。发动时这张卡除外，除外的卡不会回来，所以真的对局里用不完；
   它只是让「一回合内的动作数有上界」（`State.budget`）好证明 -/
   graveLeft : Nat := 0
+  /-- 这回合这一方不能发动的卡和效果（`Effect.gag`、`MonsterSpec.sumGag`；`State.gagged`） -/
+  gags : List Gag := []
   deriving Repr, DecidableEq
 
 /-- 回合中的阶段。抽卡阶段和准备阶段这一阶段没有可做的选择，从主要阶段 1 开始。 -/
@@ -3139,6 +3219,8 @@ structure Link where
   （卡已经除外了，或者在墓地里），但不是怪兽的效果（`NegAlt.monster`、`Trigger.monsterEffect`、`Trigger.chaining`
   不算它）；也不是卡的发动 -/
   spellFx : Bool := false
+  /-- 不能对应这一环发动的卡和效果（`Card.limit`、`IgnAbility.limit`；`State.chainGag`） -/
+  limit : ChainLimit := {}
   deriving Repr, DecidableEq
 
 /-- 一个局面 -/
@@ -3185,6 +3267,9 @@ structure State where
   /-- 这个战斗阶段最后宣言攻击的怪兽的编号（ygopro 的 `core.attacker`：攻击结束以后也不清空，下一次攻击宣言时换掉，
   战斗阶段结束时清空，`State.endBattlePhase`）。古代的机械巨人的「这张卡攻击的场合」看它（`State.stLock`） -/
   lastAttacker : Option Nat := none
+  /-- 最后宣言的那次攻击的攻击对象的编号（直接攻击是 `none`；ygopro 的 `core.attack_target`，和 `lastAttacker` 一样攻击结束
+  以后也不清空）。「这张卡进行战斗的场合」看它（`State.fought`） -/
+  lastTarget : Option Nat := none
   deriving Repr, DecidableEq
 
 /-- 场上的 1 张卡的位置：`side` 一方的怪兽区（`monster` 为真时）或者魔法与陷阱区的第 `idx` 张（从 0 开始）。
@@ -3402,7 +3487,7 @@ def MonsterSpec.strip (m : MonsterSpec) : MonsterSpec :=
            sumNoTraps := false, defAfterAttack := false, defAtBattleEnd := false, screen := none,
            directIf := none, noSTOnAttack := false, lateAttack := false, lockAttack := none, twiceWith := none,
            halfDeals := false, halfTakes := false, onlyDirect := false, noDirect := none,
-           steady := false }
+           steady := false, hold := none, sumGag := none }
 
 /-- 这只怪兽的效果无效（禁忌的圣杯、废品同调士）：去掉持续效果（`MonsterSpec.strip`），记下原本的样子（`Monster.base`），
 它自己的效果给自己的攻击力·守备力变化也消失（`Monster.own`、`Fix.own`、`Monster.made`），

@@ -548,9 +548,70 @@ def top_effect(m: re.Match) -> str:
     return ".destroyTop {" + (" " + ", ".join(f"{k} := {v}" for k, v in fields) + " }" if fields else "}")
 
 
+# "... cannot activate Spell/Trap Cards" and the like (`Gag`): what cannot be activated. The activation of a card
+# (`re:IsHasType(EFFECT_TYPE_ACTIVATE)` with the card type in the scripts) and the activation of an effect are apart:
+# "Spell Cards" does not stop the effects of Spells (a GY effect, `GraveFx`), "cards or effects" (a value of 1) stops
+# everything.
+GAGS = {"cards or effects": ("spells traps quickPlays counters monsters spellFx", "魔法·陷阱·怪兽的效果"),
+        "Spell Cards": ("spells", "魔法卡"), "Trap Cards": ("traps", "陷阱卡"),
+        "Quick-Play Spell Cards": ("quickPlays", "速攻魔法卡"), "Counter Trap Cards": ("counters", "反击陷阱卡"),
+        "Spell/Trap Cards": ("spells traps", "魔法·陷阱卡"), "monster effects": ("monsters", "怪兽的效果")}
+GAG_RE = (r"(?:any )?(?P<gag>cards or effects|(?:Quick-Play )?Spell Cards|(?:Counter )?Trap Cards|"
+          r"Spell(?:/| or )Trap Cards|monster effects)")
+
+
+def gag_rec(x: str) -> str:
+    """The `Gag` of what GAG_RE matched."""
+    return "{ " + ", ".join(f"{k} := true" for k in GAGS[x.replace(" or Trap", "/Trap")][0].split()) + " }"
+
+
+def gag_zh(x: str) -> str:
+    """GAG_RE in Chinese."""
+    return GAGS[x.replace(" or Trap", "/Trap")][1]
+
+
+# "Your opponent cannot activate cards or effects in response to this card's (effect's) activation." (`Card.limit`,
+# `IgnAbility.limit`, `ChainLimit`): `Duel.SetChainLimit` in the target function, only for the next Chain Link.
+RESPONSE = (rf"(?P<who>Your opponent|Neither player) can(?:not)? activate {GAG_RE} in response to this "
+            r"(?P<it>card|effect)'s activation\.")
+RESPONSE_ALL = r"Cards and effects cannot be activated in response to this (?P<it>card|effect)'s activation\."
+
+
+def response_of(text: str, it: str) -> tuple[str, str]:
+    """The text without a RESPONSE sentence about "this card's activation" or "this effect's activation" (`it`), and
+    its `ChainLimit` ("" for none)."""
+    if (m := re.search(r"(?:^|(?<=\. ))" + RESPONSE, text)) and m["it"] == it:
+        both, g = m["who"] == "Neither player", gag_rec(m["gag"])
+    elif (m := re.search(r"(?:^|(?<=\. ))" + RESPONSE_ALL, text)) and m["it"] == it:
+        both, g = True, gag_rec("cards or effects")
+    else:
+        return text, ""
+    return (text[:m.start()] + text[m.end():].lstrip()).strip(), "{ " + (f"mine := {g}, " if both else "") + \
+        f"opp := {g} }}"
+
+
+def limit_zh(limit: str) -> str:
+    """A `ChainLimit` in Chinese."""
+    g = next((x for x in GAGS if limit.endswith(f"opp := {gag_rec(x)} }}")), "")
+    return ("双方" if "mine := " in limit else "对方") + f"不能对应发动{gag_zh(g)}" if g else ""
+
+
 # Normal and Quick-Play Spells qualify only if their whole English text matches one of these
 # templates; the second item gives the `Effect` (see YuGiOh/Basic.lean).
 SPELL_TEMPLATES = [
+    # "Your opponent cannot activate Trap Cards this turn." (`Effect.gag`, `Player.gags`): EFFECT_CANNOT_ACTIVATE on the
+    # player until the End Phase (Naturia: with `Card.ifControl`). Barkion's Bark, Landoise's Luminous Moss ("The
+    # opponent's Effect Monsters cannot activate their effects": `re:IsActiveType(TYPE_MONSTER)`), Penalty Game!'s
+    # second effect.
+    (rf"Your opponent cannot activate {GAG_RE} this turn\.", lambda m: f".gag false true {gag_rec(m['gag'])}"),
+    (r"The opponent's Effect Monsters cannot activate their effects this turn\.",
+     lambda m: f".gag false true {gag_rec('monster effects')}"),
+    # Penalty Game!'s first effect: only the opponent's next turn is changed
+    (r"Your opponent cannot draw during their next Draw Phase\.", lambda m: ".nothing"),
+    # Cold Feet: the player of the card, cards and effects (`re:IsActiveType(TYPE_SPELL+TYPE_TRAP)`); the model has no
+    # action to Set a Spell or Trap
+    (r"You cannot activate, Set, or use the effects of any Spell/Trap Cards this turn\.",
+     lambda m: ".gag true false { spells := true, traps := true, spellFx := true }"),
     (TOP_DESTROY, top_effect),
     (r"Draw (\d+) cards?\.", lambda m: f".draw {m[1]}"),
     # Drawing and discarding. Graceful Charity (`Effect.drawDiscard`): the script needs `IsPlayerCanDraw(tp,3)` and
@@ -3170,7 +3231,7 @@ TRIG_WHEN = [
     (r"(?P<wi>Each time) this card destroys 1 monster on your opponent's side of the field by battle and sends it to "
      r"the (?:GY|Graveyard), ", lambda m: "(.destroysByBattle true)"),
     (r"(?P<wi>When|If) this card destroys (?:a|an opponent's) monster by battle(?P<tg> and sends it to the "
-     r"(?:GY|Graveyard))?(?:: |, (?=you can))",
+     r"(?:GY|Graveyard))?(?:: |, (?=you can|your opponent cannot))",
      lambda m: f"(.destroysByBattle {'true' if m['tg'] else 'false'})"),
     (r"(?P<wi>When|If|Each time) this card inflicts [Bb]attle [Dd]amage to your opponent(?:'s Life Points)?"
      r"(?P<dir> by a direct attack)?(?::|,) ",
@@ -3209,7 +3270,9 @@ LATER = "|".join((
     r"Skip the Draw Phase of their next turn", r"your opponent skips their next Battle Phase",
     r"They discard their entire hand during the Draw Phase of the next turn, before the turn player draws",
     r"look at 1 card on the top of your Deck during your next Draw Phase \(before you draw\), and return the card to "
-    r"the top or the bottom of your Deck"))
+    r"the top or the bottom of your Deck",
+    # Sage of Silence, Sage of Stillness (battle destruction)
+    r"your opponent cannot activate (?:Spell|Trap) Cards during the next turn"))
 
 
 # "It gains 200 ATK." and the like (`TrigEffect.grow`, `Grow`): EFFECT_UPDATE_ATTACK on the card itself while it is
@@ -3260,6 +3323,10 @@ TRIG_DOES = [
     # D.D. Guide (`TrigEffect.giveSelf`): mandatory, if this card is still face-up on resolution
     (r"(?P<opt>give) control of it to your opponent\.", lambda m: ".giveSelf"),
     (rf"(?P<opt>{LATER})\.", lambda m: ".later"),
+    # "Your opponent cannot activate ... for the rest of this turn." (`TrigEffect.gag`), all mandatory with no check:
+    # Wattgiraffe (battle damage), Whirlwind Weasel and Sonic Jammer (FLIP; until the end of the next turn)
+    (rf"(?P<opt>Your) opponent cannot activate {GAG_RE} (?:for the rest of this turn|until the end of (?:this turn|the "
+     r"End Phase of the next turn))\.", lambda m: f".gag false true {gag_rec(m['gag'])}"),
     # "draw cards until you have 5 cards in your hand." (`TrigEffect.drawTo`): Yamata Dragon, mandatory, the number of
     # cards is counted at resolution.
     (r"(?P<opt>draw) cards until you have (?P<n>\d+) cards in your hand\.", lambda m: f".drawTo {m['n']} false"),
@@ -3579,6 +3646,10 @@ IGNITION_TEMPLATES = [
      lambda m: ign(f".trig (.summonCard {summon_from(m, m['src'])} "
                    f"{card_filter(m['who'], **level_upto(m['lv'], m['lo']))} {summon_pos(m['pos'])})",
                    f".detach {m[2]}", once=bool(m[1]))),
+    # "destroy all Spells and Traps your opponent controls." (`TrigEffect.sweep`): Superdimensional Robot Galaxy
+    # Destroyer (at least one in LOCATION_SZONE)
+    (ONCE + DETACH + r"; destroy all Spells and Traps your opponent controls\.",
+     lambda m: ign(".trig (.sweep { mine := false })", f".detach {m[2]}", once=bool(m[1]))),
     # "destroy all other monsters on the field." (`MonsterFilter.others`, face-down ones too): Thunder End Dragon
     (ONCE + DETACH + r"; destroy all other monsters on the field\.",
      lambda m: ign(".trig (.destroyMonsters true true { faceDown := true, others := true })", f".detach {m[2]}",
@@ -4888,10 +4959,30 @@ def fluxes_of(sent: str) -> str | None:
     return k
 
 
+# A Field Spell that stops activations (`Aura.gag`, `GagFor`): the monsters are counted when something would be
+# activated (`State.gagFor`). Village of the Spellcasters (one lock, on the opponent or on yourself: the script counts
+# face-up Spellcasters on both sides), Dinomic Powerload (`Duel.GetAttacker()` or `Duel.GetAttackTarget()`, like
+# `Hold.battles`), Mystic Mine (also `Aura.moreNoAttack`; its End Phase sentence is left out).
+GAG_FIELD = [
+    (rf"If only you control an? (?P<w>{RACE_RE}) monster, your opponent cannot activate (?P<gag>Spell Cards)\. If you "
+     r"control no (?P=w) monsters, you cannot activate (?P=gag)\.",
+     lambda m: [f".gag (.only {lean_filter(m['w'])}) {gag_rec(m['gag'])}"]),
+    (rf'If an? (?P<w>"[^"]+") monster you control battles, your opponent cannot activate {GAG_RE} until the end of the '
+     r"Damage Step\.", lambda m: [f".gag (.battles {boost_filter(m['w'])}) {gag_rec(m['gag'])}"]),
+    (r"If your opponent controls more monsters than you do, your opponent cannot activate (?P<gag>monster effects) or "
+     r"declare an attack\. If you control more monsters than your opponent does, you cannot activate (?P=gag) or "
+     r"declare an attack\.", lambda m: [f".gag .more {gag_rec(m['gag'])}", ".moreNoAttack"]),
+]
+
+
 def flux_auras(text: str, prop: str) -> dict | None:
     """A Continuous, Field or Equip Spell (or a Continuous Trap) whose text is only sentences for `flux_parts`: a plain
     gain or loss is `Aura.stats`, the others are `Aura.flux`."""
-    auras = []
+    auras, gags = [], []
+    for pat, make in GAG_FIELD if prop == "Field" else ():
+        if m := re.search(r"(?:^|(?<=\. ))" + pat + r"(?=\s|$)", text):
+            gags += make(m)
+            text = (text[:m.start()] + text[m.end():].lstrip()).strip()
     try:
         for x in sentences(text):
             for d, _ in flux_parts(x, equipped=prop == "Equip"):
@@ -4902,6 +4993,7 @@ def flux_auras(text: str, prop: str) -> dict | None:
                     auras.append(f".flux {flux_lean(d)}")
     except Unsupported:
         return None
+    auras += gags
     return {"effect": ".attach {}" if prop == "Equip" else ".nothing", "auras": auras} if auras else None
 
 
@@ -5190,6 +5282,58 @@ def exempts_of(c: dict, text: str) -> tuple[list[str], str]:
         else:
             KEYWORD_ZH_DYN.update(r)
             kws += r
+    return (kws, " ".join(rest)) if kws else ([], text)
+
+
+# "Your opponent cannot activate Quick-Play Spell Cards." and the like, as long as this card is face-up on the field
+# (`MonsterSpec.hold`, `Hold`; EFFECT_CANNOT_ACTIVATE on the opponent): Invader of Darkness, with a condition: no cards
+# in your hand (`Hold.noHand`), this card attacks (`Hold.attacks`, `Duel.GetAttacker()==c`) or battles
+# (`Hold.battles`, also the attack target), Tribute Summoned by Tributing an X monster (`Hold.raised`, a flag set by
+# EFFECT_MATERIAL_CHECK). The scripts of "until the end of the Damage Step" have no check of the step: the condition
+# holds until the next attack or the end of the Battle Phase (`State.fought`).
+HOLDS = [
+    (rf"Your opponent cannot activate {GAG_RE}\.", "", ""),
+    (rf"While you have no cards in your hand, your opponent cannot activate {GAG_RE}\.", ", noHand := true",
+     "自己没有手卡的场合，"),
+    (rf"If this card attacks while you have no cards in your hand, your opponent cannot activate {GAG_RE} until after "
+     r"the Damage Step\.", ", attacks := true, noHand := true", "自己没有手卡、这张卡攻击的场合，直到伤害步骤结束时"),
+    (rf"If this card battles, your opponent cannot activate {GAG_RE} until the end of the Damage Step\.",
+     ", battles := true", "这张卡进行战斗的场合，直到伤害步骤结束时"),
+    (rf'While you control this face-up card that was Tribute Summoned by Tributing an? (?P<by>"[^"]+") monster, your '
+     rf"opponent cannot activate {GAG_RE}\.", ", raised := some {by}", "把{by_zh}怪兽解放作上级召唤的这张卡在场的场合，"),
+]
+# "After this card was Normal Summoned, your opponent cannot activate Spell/Trap Cards for the rest of that turn."
+# (`MonsterSpec.sumGag`): registered on EVENT_SUMMON_SUCCESS, it does not start a Chain. "This card's Normal Summon
+# cannot be negated." (`MonsterSpec.sureSummon`): EFFECT_CANNOT_DISABLE_SUMMON. Blizzard Princess, Dodger Dragon
+SUM_GAG = rf"After this card was Normal Summoned, your opponent cannot activate {GAG_RE} for the rest of that turn\."
+SURE_SUMMON = "This card's Normal Summon cannot be negated."
+
+
+def hold_of(sent: str) -> tuple[str, str] | None:
+    """The `MonsterSpec` field of a sentence of HOLDS, SUM_GAG or SURE_SUMMON and its Chinese."""
+    if sent == SURE_SUMMON:
+        return "sureSummon := true", "这张卡的通常召唤不会被无效"
+    if m := re.fullmatch(SUM_GAG, sent):
+        return f"sumGag := some {gag_rec(m['gag'])}", f"这张卡通常召唤之后，这回合对方不能发动{gag_zh(m['gag'])}"
+    for pat, fields, zh in HOLDS:
+        if m := re.fullmatch(pat, sent):
+            by = m.groupdict().get("by")
+            return (f"hold := some {{ what := {gag_rec(m['gag'])}"
+                    + (fields.replace("{by}", strict_filter(by)) if by else fields) + " }",
+                    (zh.replace("{by_zh}", who_zh(by)) if by else zh) + f"对方不能发动{gag_zh(m['gag'])}")
+    return None
+
+
+def holds_of(c: dict, text: str) -> tuple[list[str], str]:
+    """The `MonsterSpec` fields of the sentences of `text` that `hold_of` knows, and the rest of the text; or nothing
+    and `text`."""
+    kws, rest = [], []
+    for x in sentences(text):
+        if r := hold_of(x):
+            KEYWORD_ZH_DYN[r[0]] = r[1]
+            kws.append(r[0])
+        else:
+            rest.append(x)
     return (kws, " ".join(rest)) if kws else ([], text)
 
 
@@ -6146,7 +6290,15 @@ def classify_monster(c: dict) -> tuple[list[str], tuple[str, str] | None, dict |
             return classify_monster(dict(c, text=dict(c["text"], en=rest))) if rest else ([], None, None, None, None)
         # Protection from card effects (`ward_of`), "unaffected by ... effects" (`exempt_of`), anywhere in the text: the
         # other effects are classified without it.
-        for split in (wards_of, exempts_of):
+        # (`hold_of`: "Your opponent cannot activate ..."; `response_of`: "... in response to this effect's
+        # activation.", only with an ignition effect)
+        rest, limit = response_of(text, "effect")
+        if limit:
+            r = classify_monster(dict(c, text=dict(c["text"], en=rest))) if rest else None
+            if r is None or not r[3] or r[1] or r[2] or r[4] or any(k.startswith("graveFx := ") for k in r[0]):
+                return None
+            return r[0], None, None, dict(r[3], limit=limit), None
+        for split in (wards_of, exempts_of, holds_of):
             kws, rest = split(c, text)
             if kws:
                 r = classify_monster(dict(c, text=dict(c["text"], en=rest))) if rest else ([], None, None, None, None)
@@ -6656,6 +6808,9 @@ def cond_of(text: str) -> tuple[str, str | tuple[str, str, str]]:
         for x in (xs,) if isinstance(xs, str) else xs:
             if text.startswith(x):
                 return text.removeprefix(x), k
+    # Penalty Game! (`Card.ifOppHand`): `Duel.GetFieldGroupCount(tp,0,LOCATION_HAND)==4`
+    if m := re.match(r"When your opponent has (\d+) cards in their hand: ", text):
+        return text[m.end():], ("ctl", f", ifOppHand := some {m[1]}", f"对方手卡正好 {m[1]} 张")
     if text.startswith(NO_SYNCHRO[0]):
         return text.removeprefix(NO_SYNCHRO[0]), NO_SYNCHRO[1]
     for r, f in LP_CONDS:
@@ -6747,6 +6902,10 @@ def classify_spell(c: dict) -> dict | None:
                 if c["property"] == "Continuous" else None
         return classify_spell(dict(c, text=dict(c["text"], en=rest)))
     # A GY effect at the end (GRAVE_RE, `Card.graveFx`): the rest is classified without it.
+    rest, limit = response_of(text, "card")
+    if limit:
+        r = classify_spell(dict(c, text=dict(c["text"], en=rest))) if rest else None
+        return dict(r, limit=limit) if r is not None else None
     rest, gfx = grave_of(c, c.get("text", {}).get("en", ""))
     if gfx:
         r = classify_spell(dict(c, text=dict(c["text"], en=rest))) if rest else None
@@ -6791,6 +6950,10 @@ def classify_trap(c: dict) -> dict | None:
             return {"trigger": ".free", "effect": ".nothing", "cost": None, "once": False, "oath": (), "cond": "",
                     "send": False} if c["property"] == "Continuous" else None
         return classify_trap(dict(c, text=dict(c["text"], en=rest)))
+    rest, limit = response_of(text, "card")
+    if limit:
+        r = classify_trap(dict(c, text=dict(c["text"], en=rest))) if rest else None
+        return dict(r, limit=limit) if r is not None else None
     rest, gfx = grave_of(c, c.get("text", {}).get("en", ""))
     if gfx:
         r = classify_trap(dict(c, text=dict(c["text"], en=rest))) if rest else None
@@ -6942,6 +7105,7 @@ def lean_ign(g: dict) -> str:
     return (f'{{ effect := {g["effect"]}' + (f', cost := {g["cost"]}' if g["cost"] != ".none" else "")
             + "".join(f", {k} := true" for k in ("once", "nameOnce", "noAttack", "send") if g.get(k))
             + oath_lean(g["oath"])
+            + (f', limit := {g["limit"]}' if g.get("limit") else "")
             + " }")
 
 
@@ -7191,7 +7355,8 @@ def render_lean(header: dict, monsters: list, extras: list, spells: list, traps:
                 + (", sendCost := true" if r.get("send") else "")
                 + (f', graveFx := some {lean_grave(r["grave"])}' if r.get("grave") else "")
                 + (f', leaveFx := some {lean_leave(r["leave"])}' if r.get("leave") else "")
-                + (f', bond := {r["bond"]}' if r.get("bond") else "") + " }",
+                + (f', bond := {r["bond"]}' if r.get("bond") else "")
+                + (f', limit := {r["limit"]}' if r.get("limit") else "") + " }",
                 "",
             ]
 
@@ -7208,7 +7373,8 @@ def render_lean(header: dict, monsters: list, extras: list, spells: list, traps:
 
 def effects_zh(r: dict) -> str:
     """The `Effect` of a spell or trap for COVERAGE.md, with the effects to choose from (`Card.alt`)."""
-    return "<br>".join(("或 " if i else "") + f"`{e}`" for i, e in enumerate([r["effect"]] + r.get("alt", [])))
+    return "<br>".join(("或 " if i else "") + f"`{e}`" for i, e in enumerate([r["effect"]] + r.get("alt", []))) + \
+        (f"（{limit_zh(r['limit'])}）" if r.get("limit") else "")
 
 
 def render_coverage(header: dict, cards: list[dict], monsters: list, extras: list, spells: list,
@@ -7301,7 +7467,7 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
     out += table(("卡名", "英文名", "等级", "攻 / 守", "代价", "`IgnEffect`", "1 回合 1 次", "发动的回合"), [
         (zh_name(c), c["name"]["en"], level_zh(c), atk_def_zh(c), ign_cost_zh(g["cost"]),
          f'`{g["effect"]}`', once_zh(g), "、".join(x for x in ("这张卡不能攻击" if g["noAttack"] else "",
-                                                               oath_zh(g["oath"])) if x))
+                                                               oath_zh(g["oath"]), limit_zh(g.get("limit", ""))) if x))
         for c, g in igns + extra_igns])
     out += ["", "### 诱发即时效果怪兽", ""]
     out += table(("卡名", "英文名", "等级", "攻 / 守", "时点", "`Effect`", "代价", "1 回合 1 次", "条件"), [

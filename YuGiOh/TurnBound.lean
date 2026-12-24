@@ -2533,7 +2533,7 @@ theorem State.faceDown_pot (m : Monster) :
                 onceUsed := m.onceUsed && m.spec.keepsOnce, comboed := false, twice := false,
                 limit := .free, fatk := none, fdfn := none, batk := none, bdfn := none, made := none,
                 wards := [], immunes := [], grips := m.grips.filter (·.2.isNone), noTribute := false,
-                noRelease := false, direct := false } : Monster)
+                noRelease := false, direct := false, proven := false } : Monster)
       else m).pot ≤ m.pot + 8 := by
   split
   · generalize hm' : ({ m with
@@ -2541,7 +2541,7 @@ theorem State.faceDown_pot (m : Monster) :
         onceUsed := m.onceUsed && m.spec.keepsOnce, comboed := false, twice := false, limit := .free,
         fatk := none, fdfn := none, batk := none, bdfn := none, made := none, wards := [],
         immunes := [], grips := m.grips.filter (·.2.isNone), noTribute := false, noRelease := false,
-        direct := false } : Monster) = m'
+        direct := false, proven := false } : Monster) = m'
     have := m'.reserve_le
     have := m'.onceReserve_le
     have h : m'.pot = 4 + 33 * (2 - m.attacks) + (if m.summoned || m.posChanged then 0 else 4) +
@@ -2564,7 +2564,8 @@ theorem State.turnSet_pot (m : Monster) : m.turnSet.pot ≤ m.pot + 0 := by
                         own := {}, proofUsed := 0, comboed := false, twice := false, limit := .free,
                         fatk := none, fdfn := none, batk := none, bdfn := none,
                         made := none, wards := [], immunes := [], grips := m.grips.filter (·.2.isNone),
-                        noTribute := false, noRelease := false, direct := false } : Monster).reserve = m.reserve := by
+                        noTribute := false, noRelease := false, direct := false,
+                        proven := false } : Monster).reserve = m.reserve := by
       have hc := h.2
       unfold MonsterSpec.canTurnSet at hc
       unfold Monster.reserve
@@ -2582,14 +2583,14 @@ theorem State.turnSet_pot (m : Monster) : m.turnSet.pot ≤ m.pot + 0 := by
                        own := {}, proofUsed := 0, comboed := false, twice := false, limit := .free,
                        fatk := none, fdfn := none, batk := none, bdfn := none, made := none, wards := [],
                        immunes := [], grips := m.grips.filter (·.2.isNone), noTribute := false, noRelease := false,
-                       direct := false } :
+                       direct := false, proven := false } :
           Monster).pot =
         4 + 33 * (2 - m.attacks) + (if m.summoned || m.posChanged then 0 else 4) +
           ({ m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0,
                     own := {}, proofUsed := 0, comboed := false, twice := false, limit := .free,
                     fatk := none, fdfn := none, batk := none, bdfn := none, made := none, wards := [],
                     immunes := [], grips := m.grips.filter (·.2.isNone), noTribute := false, noRelease := false,
-                    direct := false } :
+                    direct := false, proven := false } :
             Monster).reserve +
           m.onceReserve + 4 * m.xyzMats.length := rfl
     rw [h, hr]
@@ -4905,7 +4906,8 @@ theorem State.normalSummon_budget {s x : State} {i : Nat} {ts : List Nat} {pos :
           have hst := stCount_eraseIdx_le s.me.hand i
           let m : Monster := { id := s.nextId, name := c.name, spec, series := c.series, pos, summoned := true,
                                normalUp := pos == .attack,
-                               made := s.madeBy c spec ts }
+                               made := s.madeBy c spec ts,
+                               proven := pos == .attack && spec.provenBy (pickIdxs ts s.me.monsters) }
           let F := fun (m : Monster) => m.fires .mine (.toGrave (m.gone false))
           let ps := matFires .mine .tribute (pickIdxs ts s.me.monsters) m
           let cs := (pickIdxs ts s.me.monsters).map Monster.toCard
@@ -4944,7 +4946,8 @@ theorem State.normalSummon_budget {s x : State} {i : Nat} {ts : List Nat} {pos :
                 (h4.trans (State.modifyPlayer_chain' s .mine _)))
           have hw3 : s3.window = none := hw
           show (if pos == .attack then
-              (if s3.negatable .normal then s.beginSummon s3 [s.nextId] .normal (ps ++ m.fires .mine (.normalSummon cs))
+              (if s3.negatable .normal spec.sureSummon then
+                s.beginSummon s3 [s.nextId] .normal (ps ++ m.fires .mine (.normalSummon cs))
               else (s3.addPending (ps ++ m.fires .mine (.normalSummon cs))).summonSuccess s.nextId)
             else if s3.hasPending then s3.openTriggers false else s3).budget < s.core + chainWeight s.chain
           have hmp : m.pos = pos := rfl

@@ -1522,7 +1522,7 @@ theorem State.ZonesOk.openWindow {s : State} {ev : Event} (h : s.ZonesOk) : (s.o
   h.players rfl rfl
 
 theorem State.ZonesOk.summonSuccess {s : State} {id : Nat} (h : s.ZonesOk) : (s.summonSuccess id).ZonesOk :=
-  h.players rfl rfl
+  h.same fun side => by cases side <;> exact ⟨rfl, rfl⟩
 
 /-- 召唤之际的窗口关闭：召唤成功的话打开「召唤成功时」的窗口，全部被无效的话 `afterChain`。场上的卡不变 -/
 theorem State.ZonesOk.finishSummon {s : State} {ids : List Nat} {kind : SumKind} {later fires : List Pend}
@@ -1647,7 +1647,9 @@ theorem State.ZonesOk.normalSummon {s x : State} {i : Nat} {ts : List Nat} {pos 
           have h3 := State.ZonesOk.players (t := { s2.missTiming.modifyPlayer .mine fun p =>
             { p with monsters := p.monsters ++
               [{ id := s.nextId, name := c.name, spec, series := c.series, pos, summoned := true,
-                 normalUp := pos == .attack, made := s.madeBy c spec ts }] } with nextId := s.nextId + 1 })
+                 normalUp := pos == .attack, made := s.madeBy c spec ts,
+                 proven := pos == .attack && spec.provenBy (pickIdxs ts s.me.monsters) }] } with
+              nextId := s.nextId + 1 })
             (State.ZonesOk.addMonster (State.ZonesOk.missTiming h2)) rfl rfl
           split
           · exact State.ZonesOk.endSummon h3 (State.ZonesOk.summonSuccess (State.ZonesOk.addPending h3))
@@ -1854,7 +1856,7 @@ theorem State.ZonesOk.turnAction {s x : State} {a : Action} (h : s.ZonesOk) (hx 
   | pendulum hs up => exact State.ZonesOk.pendulum h hx
   | proc i d cs => exact State.ZonesOk.procSummon h hx
   | scale i =>
-    obtain ⟨c, -, -, -, -, -, rfl⟩ := State.activateScale_spec hx
+    obtain ⟨c, -, -, -, -, -, -, rfl⟩ := State.activateScale_spec hx
     exact State.ZonesOk.players (State.ZonesOk.modifyPlayer (side := .mine)
       (f := fun p => { p with hand := p.hand.eraseIdx i }) (fun _ => rfl) (fun _ => rfl) h) rfl rfl
   | summon i ts => exact State.ZonesOk.normalSummon h hx

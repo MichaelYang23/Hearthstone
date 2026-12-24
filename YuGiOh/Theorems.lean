@@ -485,6 +485,15 @@ import YuGiOh.TurnBound
   上级召唤成功时」的效果只在解放的怪兽里有满足条件的时诱发（`TrigWhen.firesOn_raised`）；邪帝 盖乌斯除外的不是暗属性怪兽的话
   没有伤害（`State.burnIf_lp`），战甲机人 铠电合的除外不是破坏（`Sweep.ban_not_destroy`、`State.dropSpellTraps_banish`），
   虎龙不能选场地区的卡（`State.spotId_noField`），投人的巨魔不能解放衍生物（`MonsterFilter.matches_noToken`）。
+* **「不能发动……」**（暗黑之侵略者、真空鼬鼠、电气长颈鹿、魔法族之里、魔钟洞、超次元机器人 银河破坏王）：这一方现在不能
+  发动的（`State.gagged`：这回合的限制、对方怪兽的持续效果、场上的魔法·陷阱卡、连锁的最后一环的限制），卡、墓地的效果、
+  诱发效果、起动效果、诱发即时效果各有一条定理说明发动不了（`State.canActivate_gagged`、`State.graveOk_gagged`、
+  `State.canTrigger_gagged`、`State.ignite_gagged`、`State.quickOk_gagged`）。这回合的限制只会增加
+  （`State.resolve_gag`、`Player.silence_blocks`），「不能对应……」只管下一环（`State.gagged_chain`、`State.chainGag_free`），
+  持续效果随着怪兽离场、变成里侧表示、效果无效而消失（`State.monGag_none`），「进行战斗的场合」到战斗阶段结束为止
+  （`State.holds_endBattlePhase`）。魔法族之里不会让双方同时不能发动（`State.gagFor_only`），魔钟洞只限制怪兽多的一方
+  （`State.gagFor_more`）。躲避龙的召唤没有召唤之际的窗口（`State.negatable_sure`），雪暴公主召唤成功时对方就不能发动
+  （`State.summonSuccess_gagged`），惩罚游戏！要对方手卡正好 4 张（`State.condOk_oppHand`）。
 * **封锁陷阱卡**（人造人-念力震慑者、王宫的通告、漆黑的战士 狼人、幻影之龙）：场上有表侧表示的人造人-念力震慑者
   （召唤的响应窗口里的不算：`State.jinzoOn_of`）的话双方都不能发动陷阱卡；战斗阶段中对方场上有表侧表示的漆黑的战士 狼人
   的话自己不能发动（`State.trapLock_jinzo`、`State.trapLock_warwolf`、`State.trapLock_not_battle`、
@@ -2615,7 +2624,7 @@ theorem State.activateGrave_spec {s x : State} {i : Nat} {t : Option Target} {d 
                 · rename_i h2
                   simpa using h2
                 · contradiction
-              have h3 := hok.1.1.1.1.1.1.1.1.2
+              have h3 := hok.1.1.1.1.1.1.1.1.2.1
               rw [htr] at h3
               simp only [State.triggerOk, Bool.and_eq_true, State.isOpen, Option.isNone_iff_eq_none] at h3
               exact h3.1.2
@@ -2940,11 +2949,11 @@ theorem State.pendulum_ctl {s x : State} {hs : List (Nat × Bool)} {up : Option 
         · simp [State.openWindow, State.modifyPlayer, State.addPending]
       · contradiction
 
-/-- **把灵摆怪兽卡发动到灵摆区**：第 `i` 张手卡是灵摆怪兽卡，在主要阶段，灵摆区不到两张，这回合能发动这个卡名的卡；
-之后这张卡离开手卡，作为魔法卡的发动（咒文速度 1，没有效果）加入连锁，打开响应窗口，优先权交给对手 -/
+/-- **把灵摆怪兽卡发动到灵摆区**：第 `i` 张手卡是灵摆怪兽卡，在主要阶段，灵摆区不到两张，这回合能发动这个卡名的卡，
+没有「不能发动魔法卡」的限制（`State.gagged`）；之后这张卡离开手卡，作为魔法卡的发动（咒文速度 1，没有效果）加入连锁，打开响应窗口，优先权交给对手 -/
 theorem State.activateScale_spec {s x : State} {i : Nat} (h : s.activateScale i = some x) :
     ∃ c, s.me.hand[i]? = some c ∧ c.isPendulum = true ∧ s.isMain = true ∧ s.me.pzone.length < 2 ∧
-      s.me.locked.contains c.name = false ∧
+      s.me.locked.contains c.name = false ∧ s.gagged .mine (.spell false) = false ∧
       x = { s.modifyPlayer .mine (fun p => { p with hand := p.hand.eraseIdx i }) with
             chain := { who := .mine, card := some c, effect := .nothing, speed := 1, isTrap := false,
                        ref := none } :: s.chain,
@@ -2957,13 +2966,13 @@ theorem State.activateScale_spec {s x : State} {i : Nat} (h : s.activateScale i 
     simp only at h
     split at h
     · rename_i hok
-      simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at hok
+      simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true', Bool.or_eq_false_iff] at hok
       simp only [Option.some.injEq] at h
-      exact ⟨c, rfl, hok.1.1.2, hok.1.1.1, hok.1.2, hok.2, h.symm⟩
+      exact ⟨c, rfl, hok.1.1.2, hok.1.1.1, hok.1.2, hok.2.1, hok.2.2, h.symm⟩
     · contradiction
 
 theorem State.activateScale_keeps {s x : State} {i : Nat} (h : s.activateScale i = some x) : s.Keeps x := by
-  obtain ⟨c, -, -, -, -, -, rfl⟩ := State.activateScale_spec h
+  obtain ⟨c, -, -, -, -, -, -, rfl⟩ := State.activateScale_spec h
   exact ⟨rfl, Or.inl rfl, rfl, id, id, id⟩
 
 theorem State.changePosition_keeps {s x : State} {i : Nat} (h : s.changePosition i = some x) :
@@ -3500,8 +3509,8 @@ theorem State.summon_tributes {s s' : State} {i : Nat} {ts : List Nat} {c : Card
       rw [hg.1, h1] at hd
       split <;> (try split) <;>
       · simp only [State.graveAndZones, State.openWindow, State.openTriggers, State.addPending, State.missTiming,
-          State.beginSummon, State.summonSuccess, State.modifyPlayer, List.length_append, List.length_cons,
-          List.length_nil, hd.2] at hd ⊢
+          State.beginSummon, State.summonSuccess, Player.silence, State.modifyPlayer, List.length_append,
+          List.length_cons, List.length_nil, hd.2] at hd ⊢
         refine ⟨by omega, htot, by omega, by omega⟩
     · contradiction
   · contradiction
@@ -3969,7 +3978,7 @@ theorem State.turnAction_resolving {s x : State} {a : Action} (h : s.turnAction 
     split <;> exact hf.resolving
   | pendulum hs up => exact (State.pendulum_ctl (s := s) h).2.2.1
   | scale i =>
-    obtain ⟨c, -, -, -, -, -, rfl⟩ := State.activateScale_spec h
+    obtain ⟨c, -, -, -, -, -, -, rfl⟩ := State.activateScale_spec h
     rfl
   | summon i ts | set i ts =>
     simp only [State.turnAction, State.normalSummon] at h
@@ -4237,7 +4246,7 @@ theorem State.step_WF {s s' : State} {a : Action} (hs : s.WF) (h : s.step a = so
         simp only [Bool.and_eq_true, beq_iff_eq, State.isOpen, Option.isNone_iff_eq_none] at ho
         obtain ⟨hch, -, -⟩ := hs.idle ho.1
         simp only [State.turnAction] at hc
-        obtain ⟨c, -, -, -, -, -, rfl⟩ := State.activateScale_spec hc
+        obtain ⟨c, -, -, -, -, -, -, rfl⟩ := State.activateScale_spec hc
         refine ⟨fun h => by simp at h, by rw [hch]; exact List.pairwise_singleton _ _, ?_,
           fun _ h => absurd hp h, fun _ => rfl⟩
         intro l' hl' ht
@@ -5285,7 +5294,7 @@ theorem State.ignite_cond {s x : State} {i : Nat} {ts : List Nat} {t : Option Ta
         · split at h
           · simp only [Option.some.injEq] at h
             subst h
-            exact ⟨m, g, hm, hg, h3.1, h4, fun ho => by simpa [ho] using h5, fun ho => by simpa [ho] using hn,
+            exact ⟨m, g, hm, hg, h3.1.1, h4, fun ho => by simpa [ho] using h5, fun ho => by simpa [ho] using hn,
               fun hn => by simpa [hn] using h6, by simpa using h7, h8, h9, rfl, by
                 simp only [State.payIgn, State.modifyPlayer, State.payCost_used, State.detachMats_used]⟩
           · contradiction
@@ -9284,21 +9293,21 @@ theorem State.activateScale_full {s : State} (h : 2 ≤ s.me.pzone.length) (i : 
     omega
   · rfl
 
-/-- **发动到灵摆区的条件**：那张手卡是灵摆怪兽卡，在主要阶段，灵摆区不到两张，这回合能发动这个卡名的卡
-（开放状态、回合玩家有优先权见 `State.step_scale`） -/
+/-- **发动到灵摆区的条件**：那张手卡是灵摆怪兽卡，在主要阶段，灵摆区不到两张，这回合能发动这个卡名的卡，
+没有「不能发动魔法卡」的限制（开放状态、回合玩家有优先权见 `State.step_scale`） -/
 theorem State.activateScale_isSome {s : State} {i : Nat} :
     (s.activateScale i).isSome = true ↔ ∃ c, s.me.hand[i]? = some c ∧ c.isPendulum = true ∧ s.isMain = true ∧
-      s.me.pzone.length < 2 ∧ s.me.locked.contains c.name = false := by
+      s.me.pzone.length < 2 ∧ s.me.locked.contains c.name = false ∧ s.gagged .mine (.spell false) = false := by
   constructor
   · intro h
     cases hx : s.activateScale i with
     | none => rw [hx] at h; contradiction
     | some x =>
-      obtain ⟨c, h1, h2, h3, h4, h5, -⟩ := State.activateScale_spec hx
-      exact ⟨c, h1, h2, h3, h4, h5⟩
-  · rintro ⟨c, h1, h2, h3, h4, h5⟩
+      obtain ⟨c, h1, h2, h3, h4, h5, h6, -⟩ := State.activateScale_spec hx
+      exact ⟨c, h1, h2, h3, h4, h5, h6⟩
+  · rintro ⟨c, h1, h2, h3, h4, h5, h6⟩
     simp only [List.contains_eq_any_beq, List.any_eq_false, beq_iff_eq] at h5
-    simp [State.activateScale, h1, h2, h3, h4]
+    simp [State.activateScale, h1, h2, h3, h4, h6]
     exact fun h => h5 _ h rfl
 
 /-- **发动到灵摆区是魔法卡的发动**：之后对手可以用「魔法卡发动时」「对方发动魔法卡时」「对方发动魔法陷阱卡时」的卡
@@ -9307,7 +9316,7 @@ theorem State.activateScale_spell {s x : State} {i : Nat} (h : s.activateScale i
     x.triggerOk .opp .spellActivated = true ∧ x.triggerOk .opp .oppSpell = true ∧
       x.triggerOk .opp .oppSpellTrap = true ∧ x.triggerOk .opp .oppTrap = false ∧
       x.triggerOk .opp .trapActivated = false := by
-  obtain ⟨c, -, -, -, -, -, rfl⟩ := State.activateScale_spec h
+  obtain ⟨c, -, -, -, -, -, -, rfl⟩ := State.activateScale_spec h
   simp [State.triggerOk]
 
 /-- **只能在开放状态下发动到灵摆区**：没有响应窗口（所以也没有连锁），回合玩家有优先权，没有要处理的诱发效果；
@@ -10393,10 +10402,11 @@ theorem State.beginSummon_me (s0 s : State) (ids : List Nat) (kind : SumKind) (f
   ⟨rfl, rfl, rfl, rfl, rfl⟩
 
 /-- 对方没有盖放的卡的话，召唤之际的窗口不打开（召唤直接成功，和以前一样） -/
-theorem State.negatable_faceUp {s : State} (h : ∀ c ∈ s.opp.spellTraps, c.faceUp = true) (kind : SumKind) :
-    s.negatable kind = false := by
+theorem State.negatable_faceUp {s : State} (h : ∀ c ∈ s.opp.spellTraps, c.faceUp = true) (kind : SumKind)
+    (sure : Bool) : s.negatable kind sure = false := by
   unfold State.negatable
-  rw [List.any_eq_false]
+  rw [Bool.and_eq_false_iff, List.any_eq_false]
+  right
   intro c hc
   simp [h c hc]
 
@@ -11263,10 +11273,11 @@ theorem State.cond_skip {s : State} {p : Pend} {ps : List Pend} (hr : s.resolvin
   · rw [State.stepCore_cons hr hp]
     exact Or.inl (by simp [State.pendStep, State.canTrigger_cond hc])
 
-/-- 没有发动条件的诱发效果（`TrigCond.free`）：只看卡名的限制、对象（`State.aimOk`）和效果自己的要求 -/
+/-- 没有发动条件的诱发效果（`TrigCond.free`）：只看卡名的限制、「不能发动……」（`State.gagged`）、对象（`State.aimOk`）和
+效果自己的要求 -/
 theorem State.trigRef_free {s : State} {p : Pend} (hc : p.cond = .free) (t : Option Target) :
     s.trigRef p t =
-      if !(s.player p.who).locked.contains p.name && !s.usedUp p && s.rangeFor t &&
+      if !(s.player p.who).locked.contains p.name && !s.usedUp p && !s.gagged p.who (.fx p.spellFx) && s.rangeFor t &&
           s.aimOk (.of p.who none p.spellFx p.effect.toEffect) p.effect.toEffect t then
         s.refFor p.who p.effect.toEffect t
       else none := by
@@ -14046,20 +14057,21 @@ theorem State.monsterBlocked_not_fresh (s : State) (side : Side) (m : Monster) (
   | none => simp [hf] at h
   | some f => simp [hf, hl w c hc f hf, hm] at h
 
-/-- 怨灵的湿地带也一样：魔法与陷阱区的「不能宣言攻击」都只限这回合召唤的怪兽（不是装备卡）、没有束缚的卡的话，
+/-- 怨灵的湿地带也一样：魔法与陷阱区的「不能宣言攻击」都只限这回合召唤的怪兽（不是装备卡）、没有束缚的卡、没有魔钟洞的话，
 别的怪兽不受限制 -/
 theorem State.auraBlocked_not_fresh (s : State) (side : Side) (m : Monster) (hm : m.fresh = false)
     (ha : ∀ who, ∀ c ∈ (s.player who).spellTraps, ∀ x ∈ c.card.kind.auras,
-      (∀ f, x = .noAttack f → f.fresh = true ∧ c.attached = none) ∧ ∀ k, x ≠ .bind k) :
+      (∀ f, x = .noAttack f → f.fresh = true ∧ c.attached = none) ∧ (∀ k, x ≠ .bind k) ∧ x ≠ .moreNoAttack) :
     s.auraBlocked side m = false := by
   rw [Bool.eq_false_iff]
   intro h
   simp only [State.auraBlocked, List.any_eq_true, Bool.and_eq_true] at h
   obtain ⟨w, -, c, hc, ⟨-, x, hx, h⟩, -⟩ := h
-  obtain ⟨h1, h2⟩ := ha w c hc x hx
+  obtain ⟨h1, h2, h3⟩ := ha w c hc x hx
   cases x with
   | noAttack f => simp [(h1 f rfl).1, (h1 f rfl).2, hm] at h
   | bind k => exact absurd rfl (h2 k)
+  | moreNoAttack => exact absurd rfl h3
   | stats => simp at h
   | negateTraps => simp at h
   | direct => simp at h
@@ -14071,6 +14083,7 @@ theorem State.auraBlocked_not_fresh (s : State) (side : Side) (m : Monster) (hm 
   | flux => simp at h
   | exempt => simp at h
   | oneTribute => simp at h
+  | gag => simp at h
 
 /-- **反转召唤**算「这回合召唤的」；手动从守备表示变成攻击表示的不算 -/
 theorem Monster.flipped_fresh (m : Monster) (h : m.pos = .faceDown) : m.flipped.fresh = true := by
@@ -14093,17 +14106,19 @@ theorem State.auraBlocked_attached (s : State) (side who : Side) (m : Monster) (
   exact ⟨⟨_, hf, by simp [ha]⟩, by simpa using hz⟩
 
 /-- 装备卡的「不能攻击」只对装备的怪兽：魔法与陷阱区的「不能宣言攻击」都是装备着别的怪兽的装备卡、
-也没有束缚 `m` 的卡的话，`m` 不受限制 -/
+也没有束缚 `m` 的卡、没有魔钟洞的话，`m` 不受限制 -/
 theorem State.auraBlocked_other (s : State) (side : Side) (m : Monster)
     (ha : ∀ who, ∀ c ∈ (s.player who).spellTraps, ∀ x ∈ c.card.kind.auras,
-      (∀ f, x = .noAttack f → ∃ id, c.attached = some id ∧ id ≠ m.id) ∧ (∀ k, x = .bind k → c.attached ≠ some m.id)) :
+      (∀ f, x = .noAttack f → ∃ id, c.attached = some id ∧ id ≠ m.id) ∧ (∀ k, x = .bind k → c.attached ≠ some m.id) ∧
+        x ≠ .moreNoAttack) :
     s.auraBlocked side m = false := by
   rw [Bool.eq_false_iff]
   intro h
   simp only [State.auraBlocked, List.any_eq_true, Bool.and_eq_true] at h
   obtain ⟨w, -, c, hc, ⟨-, x, hx, h⟩, -⟩ := h
-  obtain ⟨h1, h2⟩ := ha w c hc x hx
+  obtain ⟨h1, h2, h3⟩ := ha w c hc x hx
   cases x with
+  | moreNoAttack => exact absurd rfl h3
   | noAttack f =>
     obtain ⟨id, hid, hne⟩ := h1 f rfl
     simp [hid, hne] at h
@@ -14119,6 +14134,7 @@ theorem State.auraBlocked_other (s : State) (side : Side) (m : Monster)
   | flux => simp at h
   | exempt => simp at h
   | oneTribute => simp at h
+  | gag => simp at h
 
 /-- 「不能攻击」的装备卡装备着的怪兽不能宣言攻击（`State.attackBlocked`） -/
 theorem State.attackBlocked_attached (s : State) (side who : Side) (m : Monster) (c : SetCard) (f : MonsterFilter)
@@ -14753,7 +14769,7 @@ theorem State.activateGrave_facts {s x : State} {i : Nat} {t : Option Target} {d
       · rename_i hok
         simp only [State.graveOk, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq,
           Bool.not_eq_eq_eq_not, Bool.not_true] at hok
-        obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, h3⟩, -⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, -⟩, -⟩ := hok
+        obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, h3, -⟩, -⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, -⟩, -⟩ := hok
         split at h
         · contradiction
         · split at h
@@ -16784,6 +16800,10 @@ theorem State.extraSummon_matFires {s x : State} {i : Nat} {ts : List Nat} {d : 
     · contradiction
   · contradiction
 
+/-- 通常召唤成功：诱发的效果和打开召唤成功的响应窗口一样 -/
+theorem State.summonSuccess_pending (s : State) (id : Nat) :
+    (s.summonSuccess id).pending = (s.openWindow (.summoned id false)).pending := rfl
+
 /-- **上级召唤成功时「为……的上级召唤而解放时」的效果诱发**：和 `State.extraSummon_matFires` 一样，召唤不能被无效的话
 排进待处理的队列，能被无效的话先记在召唤之际的窗口里 -/
 theorem State.normalSummon_matFires {s x : State} {i : Nat} {ts : List Nat}
@@ -16803,12 +16823,14 @@ theorem State.normalSummon_matFires {s x : State} {i : Nat} {ts : List Nat}
         · simp only [Option.some.injEq] at h
           subst h
           refine ⟨c, { id := s.nextId, name := c.name, spec, series := c.series, pos := .attack, summoned := true,
-                       normalUp := true, made := s.madeBy c spec ts }, hc, rfl, rfl, ?_⟩
+                       normalUp := true, made := s.madeBy c spec ts,
+                       proven := spec.provenBy (pickIdxs ts s.me.monsters) }, hc, rfl, rfl, ?_⟩
           simp only [beq_self_eq_true, ↓reduceIte]
           split
           · exact .inr ⟨_, _, rfl, rfl, fun p hp => List.mem_append_left _ hp⟩
           · refine .inl ⟨rfl, fun p hp => ?_⟩
-            simp only [State.summonSuccess, State.openWindow, State.addPending, mem_segoc, List.mem_append]
+            rw [State.summonSuccess_pending]
+            simp only [State.openWindow, State.addPending, mem_segoc, List.mem_append]
             exact .inr (.inl hp)
         · contradiction
       · contradiction
@@ -17781,5 +17803,114 @@ theorem State.spotId_noField {s : State} {who side : Side} {f : FieldFilter} {i 
 theorem MonsterFilter.matches_noToken {f : MonsterFilter} {who side : Side} {m : Monster} (h : f.noToken = true)
     (ht : m.token = true) : f.matches who side m = false := by
   simp [MonsterFilter.matches, h, ht]
+
+/-! ## 「不能发动……」（暗黑之侵略者、真空鼬鼠、电气长颈鹿、魔法族之里、魔钟洞、超次元机器人 银河破坏王） -/
+
+/-- **不能发动魔法卡·陷阱卡·手卡的怪兽的效果**：`State.gagged` 的话，有优先权的一方不能发动这张卡
+（从手卡发动、盖放的都一样，`State.condOk` 不成立） -/
+theorem State.canActivate_gagged {s : State} {c : Card} (h : s.gagged s.priority c.kind.act = true) (fromHand : Bool)
+    (i : Nat) (t : Option Target) (d : List Nat) : s.canActivate fromHand i c t d = false := by
+  simp [State.canActivate, State.condOk, h]
+
+/-- **墓地发动的效果**也是效果的发动：「不能发动魔法·陷阱卡」不限制它们（`Act.spellFx`），「不能发动卡的效果」限制 -/
+theorem State.graveOk_gagged {s : State} {c : Card} (h : s.gagged s.priority (.fx (!c.isMonster)) = true) (i : Nat)
+    (g : GraveFx) (d : List Nat) : s.graveOk i c g d = false := by
+  simp [State.graveOk, h]
+
+/-- **诱发效果**（必发的也一样）不能发动：对任何对象发动都不合法 -/
+theorem State.canTrigger_gagged {s : State} {p : Pend} (h : s.gagged p.who (.fx p.spellFx) = true) :
+    s.canTrigger p = false := by
+  simp [State.canTrigger, State.trigRef, h]
+
+/-- **起动效果**不能发动 -/
+theorem State.ignite_gagged {s : State} (h : s.gagged .mine .monster = true) (i : Nat) (ts : List Nat)
+    (t : Option Target) : s.ignite i ts t = none := by
+  unfold State.ignite
+  split
+  · split
+    · simp [h]
+    · rfl
+  · rfl
+
+/-- **诱发即时效果**不能发动 -/
+theorem State.quickOk_gagged {s : State} {who : Side} (h : s.gagged who .monster = true) (m : Monster)
+    (q : QuickAbility) : s.quickOk who m q = false := by
+  simp [State.quickOk, h]
+
+/-- **「这回合不能发动……」的效果结算之后**（真空鼬鼠、木鳞龙的鳞片、大寒气）：写着的那一方（`mine`：自己，
+`opp`：对方）这回合不能发动 `g` 限制的 -/
+theorem State.resolve_gag (s : State) (who side : Side) (mine opp : Bool) (g : Gag) (r : Option Ref)
+    (x : Option Source) (a : Act) (hg : g.blocks a = true) (h : (if side = who then mine else opp) = true) :
+    (s.resolve who (.gag mine opp g) r x).gagged side a = true := by
+  have hm : g ∈ ((s.resolve who (.gag mine opp g) r x).player side).gags := by
+    cases who <;> cases side <;> simp_all [State.resolve, State.modifyPlayer, State.player, Player.silence, Side.other]
+  have : ((s.resolve who (.gag mine opp g) r x).player side).gags.any (·.blocks a) = true :=
+    List.any_eq_true.2 ⟨g, hm, hg⟩
+  simp [State.gagged, this]
+
+/-- 这回合的限制只会增加：不能发动的，再有别的「不能发动……」之后也还是不能发动 -/
+theorem Player.silence_blocks (p : Player) (gs : List Gag) (a : Act) :
+    (p.silence gs).gags.any (·.blocks a) = (p.gags.any (·.blocks a) || gs.any (·.blocks a)) := by
+  simp [Player.silence]
+
+/-- **「对方不能对应这个效果的发动把……发动」**（超次元机器人 银河破坏王）：这一环是连锁上最后一环的时候，对方不能
+发动 `Link.limit` 限制的 -/
+theorem State.gagged_chain {s : State} {l : Link} {ls : List Link} {a : Act} (hc : s.chain = l :: ls)
+    (h : l.limit.opp.blocks a = true) : s.gagged l.who.other a = true := by
+  have : (l.who.other == l.who) = false := by cases l.who <;> rfl
+  simp [State.gagged, State.chainGag, hc, this, h]
+
+/-- **只管下一环**：最后一环没有写这样的话的话，前面的环写着什么都没有关系（ygopro 的 `Duel.SetChainLimit`） -/
+theorem State.chainGag_free {s : State} {l : Link} {ls : List Link} (hc : s.chain = l :: ls) (h : l.limit = {})
+    (who : Side) (a : Act) : s.chainGag who a = false := by
+  have hn : ({} : Gag).blocks a = false := by cases a <;> simp [Gag.blocks]
+  simp only [State.chainGag, hc, h, ite_self, hn]
+
+/-- **持续效果**（`MonsterSpec.hold`）：对方场上没有这样的表侧表示的怪兽的话没有限制——怪兽离场、变成里侧表示、
+效果被无效（`MonsterSpec.stripped`）之后马上又能发动了 -/
+theorem State.monGag_none {s : State} {who : Side}
+    (h : ∀ m ∈ (s.player who.other).monsters, m.faceUp = false ∨ m.spec.hold = none) (a : Act) :
+    s.monGag who a = false := by
+  simp only [State.monGag, List.any_eq_false, Bool.and_eq_true, Bool.not_eq_true', not_and]
+  intro m hm hf ha
+  rcases h m hm with h | h
+  · simp [h] at hf
+  · simp [h] at ha
+
+/-- **「这张卡进行战斗的场合」「这张卡攻击的场合」**（宝石骑士·橙黄晶、永火兽）：战斗阶段结束之后（`State.endBattlePhase`）
+不限制了 -/
+theorem State.holds_endBattlePhase (s : State) (owner : Side) (m : Monster) (h : Hold)
+    (hb : h.battles = true ∨ h.attacks = true) : s.endBattlePhase.holds owner m h = false := by
+  rcases hb with hb | hb <;> simp [State.holds, State.fought, State.endBattlePhase, hb]
+
+/-- **魔法族之里**：不会双方同时不能发动。只有对方不能（自己有魔法师族、对方没有），或者只有自己不能
+（自己没有魔法师族），或者都能（双方都有） -/
+theorem State.gagFor_only (s : State) (owner : Side) (f : MonsterFilter) :
+    (s.gagFor owner owner (.only f) && s.gagFor owner owner.other (.only f)) = false := by
+  have h : (owner.other == owner) = false := by cases owner <;> rfl
+  simp only [State.gagFor, beq_self_eq_true, ↓reduceIte, h, Bool.false_eq_true]
+  cases (s.player owner).monsters.any fun m => m.faceUp && f.matches owner owner m <;> simp
+
+/-- **魔钟洞**：只限制怪兽比另一方多的一方——双方一样多的话谁都能发动，而且不会双方同时不能发动 -/
+theorem State.gagFor_more (s : State) (owner who : Side) :
+    s.gagFor owner who .more = true ↔ (s.player who.other).monsters.length < (s.player who).monsters.length := by
+  simp [State.gagFor]
+
+/-- **「这张卡的召唤不会被无效化」**（躲避龙）：没有召唤之际的窗口 -/
+theorem State.negatable_sure (s : State) (kind : SumKind) : s.negatable kind true = false := rfl
+
+/-- **「召唤成功的回合，对方不能发动……」**（雪暴公主、躲避龙）：召唤成功的时候就不能了（不是发动的效果，不能连锁） -/
+theorem State.summonSuccess_gagged {s : State} {id : Nat} {m : Monster} {g : Gag} {a : Act}
+    (hm : s.me.monster? id = some m) (hs : m.spec.sumGag = some g) (ha : g.blocks a = true) :
+    (s.summonSuccess id).gagged .opp a = true := by
+  have h : ((s.summonSuccess id).player .opp).gags.any (·.blocks a) = true := by
+    simp [State.summonSuccess, State.openWindow, State.modifyPlayer, State.player, Player.silence, hm, hs, ha]
+  simp [State.gagged, h]
+
+/-- **惩罚游戏！**（`Card.ifOppHand`）：对方的手卡不是正好 `n` 张的话不能发动 -/
+theorem State.condOk_oppHand {s : State} {who : Side} {c : Card} {n : Nat} (hc : c.ifOppHand = some n)
+    (h : (s.player who.other).hand.length ≠ n) : s.condOk who c = false := by
+  have : (n == (s.player who.other).hand.length) = false := by simpa using fun e => h e.symm
+  simp [State.condOk, hc, this]
 
 end YuGiOh
