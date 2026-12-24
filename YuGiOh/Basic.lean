@@ -365,7 +365,8 @@ structure MonsterFilter where
   orSeries : Option String := none
   /-- 等级至少是多少 -/
   minLevel : Nat := 0
-  /-- 等级最多是多少。死之四星瓢虫的「4 星怪兽」是 `minLevel := 4, maxLevel := 4`（超量怪兽、连接怪兽的等级是 0，选不到） -/
+  /-- 等级最多是多少（12 是没有上限：等级上升之后可以超过 12，`levelMax`）。死之四星瓢虫的「4 星怪兽」是
+  `minLevel := 4, maxLevel := 4`（超量怪兽、连接怪兽的等级是 0，选不到）。场上的怪兽看现在的等级（`Monster.level`） -/
   maxLevel : Nat := 12
   /-- 表侧表示的这些属性的怪兽不算；里侧表示的怪兽不看属性。狂怒大地的「里侧表示的怪兽和地属性以外的怪兽」是
   `{ faceDown := true, notAttrs := [.earth] }`（ygopro：`c:IsFacedown() or c:GetAttribute()~=ATTRIBUTE_EARTH`） -/
@@ -396,8 +397,8 @@ structure MonsterFilter where
   /-- 只限有超量素材的怪兽。超量遮护罩 -/
   mats : Bool := false
   /-- 「这张卡以外的」：发动效果的怪兽自己不算；只用在怪兽的效果的全部破坏（`TrigEffect.destroyMonsters`、
-  `MonsterFilter.hits`）和起动效果解放怪兽的代价（`IgnCost.tribute`、`State.ignTributesOk`）里。沙尘之恶灵、雷霆终结龙、
-  贯通海鳝 -/
+  `MonsterFilter.hits`）、起动效果解放怪兽的代价（`IgnCost.tribute`、`State.ignTributesOk`）和「攻击力（等级）变成……」的对象
+  （`State.selfAim`）里。沙尘之恶灵、雷霆终结龙、贯通海鳝、三角蜻蜓龙 -/
   others : Bool := false
   /-- 不是这种怪兽。强制切断（「连接怪兽以外」的表侧表示怪兽） -/
   notType : Option MonType := none
@@ -608,6 +609,7 @@ structure CardFilter where
   races : List Race := []
   attrs : List Attribute := []
   minLevel : Nat := 0
+  /-- 等级最多是多少（12 是没有上限，`levelMax`） -/
   maxLevel : Nat := 12
   /-- 攻击力最多是多少 -/
   maxAtk : Option Nat := none
@@ -1112,6 +1114,28 @@ inductive SetVal where
   | origTo (n : Nat)
   deriving Repr, DecidableEq
 
+/-- 等级的一次变化（`Monster.lvs`；ygopro 的 `EFFECT_CHANGE_LEVEL`、`EFFECT_UPDATE_LEVEL`） -/
+inductive LvOp where
+  /-- 变成 `n` 星 -/
+  | to (n : Nat)
+  /-- 上升 `n` 星 -/
+  | up (n : Nat)
+  /-- 下降 `n` 星 -/
+  | down (n : Nat)
+  deriving Repr, DecidableEq
+
+/-- 效果让等级怎么变（`SetStat.lv`） -/
+inductive LvVal where
+  /-- 变成、上升、下降固定的数值。骚骚虫（上升 1）、波动共鸣（变成 4 星） -/
+  | op (o : LvOp)
+  /-- 发动的怪兽自己变成对象现在的等级（只用在 `SetStat.copy`）。复制植物、幻木龙 -/
+  | same
+  /-- 发动的怪兽自己上升对象现在的等级（只用在 `SetStat.copy`）。黑羽-沙尘之哈麦丹 -/
+  | add
+  /-- 对象和发动的怪兽自己都变成两只现在的等级的合计。光子卫星、行列怪兽 枪之香车 -/
+  | sum
+  deriving Repr, DecidableEq
+
 /-- 「攻击力变成……」的是哪些怪兽（`SetStat.who`） -/
 inductive SetWho where
   /-- 以场上 1 只满足 `f` 的表侧表示怪兽为对象 -/
@@ -1166,13 +1190,20 @@ structure SetStat where
   fresh : Bool := false
   /-- 那只怪兽这回合还不受这些效果影响（`Monster.immunes`）。水物语-浦岛 -/
   immune : Option Immune := none
+  /-- 等级的变化（`Monster.lvs`；超量怪兽、连接怪兽没有等级，不变）。只改变等级的效果 `atk`、`dfn` 都是假 -/
+  lv : Option LvVal := none
+  /-- 那只怪兽的攻击力另外上升 `plus`（`Monster.atkBonus`）。发条士兵（等级上升 1，攻击力上升 400） -/
+  plus : Nat := 0
+  /-- 只能以等级会变的怪兽为对象（「变成 `n` 星」的话现在不是 `n` 星，自己变成对象的等级的话两只现在的等级不一样；
+  只在发动时看：`LvVal.moves`、`State.selfAim`）。波动共鸣、幻木龙 -/
+  lvMoves : Bool := false
   deriving Repr, DecidableEq
 
 /-- 攻击力和守备力都要看的：没有守备力的连接怪兽不受影响，也不能作为对象（ygopro：`IsDefenseAbove(0)`） -/
 def SetStat.needsDef (z : SetStat) : Bool :=
   match z.val with
   | .swap | .swapOrig => true
-  | _ => !z.atk
+  | _ => !z.atk && z.dfn
 
 /-- 取对象的（`SetWho.one`） -/
 def SetStat.targeted (z : SetStat) : Bool :=
@@ -1180,9 +1211,12 @@ def SetStat.targeted (z : SetStat) : Bool :=
   | .one _ => true
   | _ => false
 
+/-- 对象和发动的怪兽自己的等级都变（`LvVal.sum`） -/
+def SetStat.both (z : SetStat) : Bool := z.lv == some .sum
+
 /-- 结算时既要看对象，又要看发动的怪兽自己：变成对象的数值（`SetStat.copy`）、上升对象失去的数值（`SetStat.gain`）、
-对象可能就是自己（`SetStat.own`） -/
-def SetStat.withSelf (z : SetStat) : Bool := z.copy || z.gain || (z.own && z.targeted)
+两只的等级都变（`SetStat.both`）、对象可能就是自己（`SetStat.own`） -/
+def SetStat.withSelf (z : SetStat) : Bool := z.copy || z.gain || z.both || (z.own && z.targeted)
 
 /-- 攻击被无效之后的附加效果 -/
 inductive Reward where
@@ -3037,6 +3071,9 @@ structure Monster where
   /-- 「原本的攻击力（守备力）变成……」的数值。离场、变成里侧表示时消失。收缩、右手持盾左手持剑 -/
   batk : Option Nat := none
   bdfn : Option Nat := none
+  /-- 等级的变化，按发生的顺序，和是不是这张卡自己的效果给的（`true`：这张卡的效果被无效时消失，和 `Monster.own` 一样）。
+  现在的等级是 `Monster.level`。离场、变成里侧表示时消失 -/
+  lvs : List (LvOp × Bool) := []
   /-- 这张卡自己的召唤方法决定的原本攻击力·守备力（`MonsterSpec.madeStat`）。离场、从表侧表示变成里侧表示、效果被无效时
   消失（ygopro 的 `RESET_EVENT+0xff0000`，包括 `RESET_DISABLE`）；不用解放盖放的话里侧表示时也留着，翻开后还是这个数值。
   收缩这样的变化（`batk`）在它的上面 -/
@@ -3660,6 +3697,25 @@ def Monster.faceUp (m : Monster) : Bool := m.pos != .faceDown
 `STATUS_SPSUMMON_TURN` 之一；`MonsterFilter.fresh`） -/
 def Monster.fresh (m : Monster) : Bool := m.summoned || m.flipUp
 
+/-- 有等级的怪兽：超量怪兽有阶级、连接怪兽有连接标记，都没有等级（`level` 是 0）。
+所以「4 星以上」这样的条件对它们不成立，它们也不能作为同调、超量召唤的素材 -/
+def MonsterSpec.hasLevel (m : MonsterSpec) : Bool :=
+  match m.extra with
+  | some (.xyz ..) | some (.link ..) => false
+  | _ => true
+
+/-- 等级 `n` 变化一次之后（中途可以不到 1，最后才看，见 `Monster.level`） -/
+def LvOp.app : LvOp → Int → Int
+  | .to k, _ => k
+  | .up k, n => n + k
+  | .down k, n => n - k
+
+/-- 场上的怪兽现在的等级：卡上写的等级按顺序变化（`Monster.lvs`）。「变成 `n` 星」之前的上升下降不再算，之后的照样算；
+最后最少是 1（ygopro 的 `card::get_level`）。没有等级的怪兽（`MonsterSpec.hasLevel`）是 0 -/
+def Monster.level (m : Monster) : Nat :=
+  if m.lvs.isEmpty || !m.spec.hasLevel then m.spec.level
+  else max 1 (m.lvs.foldl (fun n x => x.1.app n) (m.spec.level : Int)).toNat
+
 /-- 原本的样子：效果被无效的怪兽是无效之前的（`Monster.base`） -/
 def Monster.orig (m : Monster) : MonsterSpec := m.base.getD m.spec
 
@@ -3702,7 +3758,7 @@ def Monster.negate (m : Monster) : Monster :=
            own := {}, made := none,
            atkBonus := m.atkBonus - m.own.atkUp, atkLoss := m.atkLoss - m.own.atkDown,
            defBonus := m.defBonus - m.own.defUp, defLoss := m.defLoss - m.own.defDown,
-           fatk := m.fatk.filter (!·.own), fdfn := m.fdfn.filter (!·.own) }
+           fatk := m.fatk.filter (!·.own), fdfn := m.fdfn.filter (!·.own), lvs := m.lvs.filter (!·.2) }
 
 /-- 这只怪兽的效果被无效了（`Monster.negate`；没有再度召唤的二重怪兽不算） -/
 def Monster.muted (m : Monster) : Bool := m.base.isSome && !m.asleep
@@ -3779,9 +3835,17 @@ def Card.lying (c : Card) : Card :=
   | .monster spec => if spec.gemini then { c with kind := .monster { spec with normal := true } } else c
   | _ => c
 
+/-- 等级是 `n` 的样子（不是怪兽卡的话不变） -/
+def Card.atLevel (c : Card) (n : Nat) : Card :=
+  match c.kind with
+  | .monster spec => { c with kind := .monster { spec with level := n } }
+  | _ => c
+
 /-- 按条件选卡（`CardFilter`）时场上的怪兽的样子：卡上写的样子（`Monster.toCard`），没有再度召唤的二重怪兽表侧表示的话
-当作通常怪兽 -/
-def Monster.seen (m : Monster) : Card := if m.asleep && m.faceUp then m.toCard.lying else m.toCard
+当作通常怪兽，等级变过的话是现在的等级（`Monster.level`） -/
+def Monster.seen (m : Monster) : Card :=
+  let c := if m.asleep && m.faceUp then m.toCard.lying else m.toCard
+  if m.lvs.isEmpty then c else c.atLevel m.level
 
 /-- 加入手卡（卡组）的卡：不再算正规召唤过（`Card.proper`），也不再是这回合开始时就在墓地里的卡（`Card.old`） -/
 def Card.reset (c : Card) : Card := { c with proper := false, old := false }
@@ -3963,13 +4027,6 @@ def Card.canCall (c : Card) (rit : Bool) : Bool :=
 
 /-- 可以通常召唤、盖放的怪兽（ygopro 的 `IsSummonableCard`）：不是额外卡组的怪兽、仪式怪兽、「这张卡不能通常召唤」的怪兽 -/
 def MonsterSpec.summonable (m : MonsterSpec) : Bool := m.extra.isNone && !m.ritual && !m.nomi
-
-/-- 有等级的怪兽：超量怪兽有阶级、连接怪兽有连接标记，都没有等级（`level` 是 0）。
-所以「4 星以上」这样的条件对它们不成立，它们也不能作为同调、超量召唤的素材 -/
-def MonsterSpec.hasLevel (m : MonsterSpec) : Bool :=
-  match m.extra with
-  | some (.xyz ..) | some (.link ..) => false
-  | _ => true
 
 /-- 超量怪兽的阶级；别的怪兽没有阶级（0） -/
 def MonsterSpec.rank (m : MonsterSpec) : Nat :=

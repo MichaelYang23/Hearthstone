@@ -119,11 +119,14 @@ def SpecCond.ok (c : SpecCond) (spec : MonsterSpec) : Bool :=
   | .gemini => spec.gemini
   | .levelRank n => spec.level == n || spec.rank == n
 
+/-- 等级 `n` 在上限 `most` 以内吗；`most` 是 12（没有写条件时的数值）以上的话没有上限 -/
+def levelMax (most n : Nat) : Bool := decide (12 ≤ most) || decide (n ≤ most)
+
 /-- 怪兽卡上原本的数值满足 `f` 里怪兽的条件吗（种族、属性、等级、攻击力、守备力、通常怪兽；
 有等级的条件时，没有等级的超量怪兽、连接怪兽不满足） -/
 def CardFilter.monsterOk (f : CardFilter) (spec : MonsterSpec) : Bool :=
   (f.races.isEmpty || f.races.contains spec.race) && (f.attrs.isEmpty || f.attrs.contains spec.attr) &&
-    decide (f.minLevel ≤ spec.level) && decide (spec.level ≤ f.maxLevel) &&
+    decide (f.minLevel ≤ spec.level) && levelMax f.maxLevel spec.level &&
     -- 超量怪兽、连接怪兽没有等级：有等级的条件时不满足
     (spec.hasLevel || (f.minLevel == 0 && decide (12 ≤ f.maxLevel))) &&
     (match f.maxAtk with
@@ -326,7 +329,7 @@ def Monster.turnSet (m : Monster) : Monster :=
     Monster.doze { m with
              pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0, own := {}, proofUsed := 0,
              comboed := false, twice := false, limit := .free, fatk := none, fdfn := none, batk := none,
-             bdfn := none, made := none, wards := [], immunes := [],
+             bdfn := none, lvs := [], made := none, wards := [], immunes := [],
              grips := m.grips.filter (·.2.isNone), noTribute := false, noRelease := false, direct := false,
              proven := false }
   else m
@@ -708,8 +711,8 @@ def Monster.isType (m : Monster) (k : MonType) : Bool := m.spec.isType k && !(k 
 /-- `who` 一方的卡的条件 `f` 对 `side` 一方的怪兽 `m` 成立吗（不看攻击力） -/
 def MonsterFilter.matches (f : MonsterFilter) (who side : Side) (m : Monster) : Bool :=
   (f.faceDown || m.faceUp) && (f.races.isEmpty || f.races.contains m.spec.race) &&
-    (f.attrs.isEmpty || f.attrs.contains m.spec.attr) && decide (f.minLevel ≤ m.spec.level) &&
-    decide (m.spec.level ≤ f.maxLevel) && (!m.faceUp || !f.notAttrs.contains m.spec.attr) &&
+    (f.attrs.isEmpty || f.attrs.contains m.spec.attr) && decide (f.minLevel ≤ m.level) &&
+    levelMax f.maxLevel m.level && (!m.faceUp || !f.notAttrs.contains m.spec.attr) &&
     !f.notRaces.contains m.spec.race && (f.names.isEmpty || f.names.contains m.name) &&
     (match f.series with
      | some x => m.series.contains x || f.orSeries.any m.series.contains
@@ -859,11 +862,11 @@ def State.chainCards (s : State) (side : Side) : List Card :=
   s.chain.filterMap (fun l => if l.who == side then l.card else none) ++
     s.leaving.filterMap fun (w, c) => if w == side then some c else none
 
-/-- 怪兽 `m` 的这种数值（`StatPer.sum`；超量怪兽、连接怪兽的 `MonsterSpec.level` 是 0，
+/-- 怪兽 `m` 的这种数值（`StatPer.sum`；等级是现在的，`Monster.level`：超量怪兽、连接怪兽是 0，
 超量怪兽以外的 `MonsterSpec.rank` 是 0） -/
 def StatSum.of (v : StatSum) (m : Monster) : Nat :=
   match v with
-  | .level => m.spec.level
+  | .level => m.level
   | .rank => m.spec.rank
   | .link => m.spec.linkRating
   | .dfn => m.origDfn
@@ -1724,7 +1727,7 @@ def State.ritualOk (s : State) (who : Side) (f : CardFilter) (e : Bool) (i : Nat
   | some c =>
     match c.kind with
     | .monster spec =>
-      let mats := pickIdxs hs p.hand ++ (pickIdxs fs p.monsters).map Monster.toCard
+      let mats := pickIdxs hs p.hand ++ (pickIdxs fs p.monsters).map Monster.seen
       spec.ritual && f.matches c && !hs.contains i && strictlyIncreasing hs && hs.all (· < p.hand.length) &&
         strictlyIncreasing fs && fs.all (· < p.monsters.length) && decide (0 < hs.length + fs.length) &&
         mats.all (·.ritualLevel.isSome) && ritualSum e spec.level (mats.filterMap Card.ritualLevel) &&
@@ -2215,14 +2218,41 @@ def State.setVals (s : State) (side : Side) (z : SetStat) (m : Monster) : Monste
     let m1 := if z.atk then m.fixAtk (fx (v.eval lp (s.atkOf side m) (s.origAtkOf side m))) else m
     if z.dfn then m1.fixDfn (fx (v.eval lp (s.defOf side m) (s.origDfnOf side m))) else m1
 
+/-- 等级变化一次（`Monster.lvs`；`own` 是这只怪兽自己的效果给的）。没有等级的怪兽不变 -/
+def Monster.relevel (m : Monster) (o : Option LvOp) (own : Bool) : Monster :=
+  if m.spec.hasLevel then { m with lvs := m.lvs ++ o.toList.map (·, own) } else m
+
+/-- 等级是 `n` 的怪兽的等级会变吗（`SetStat.lvMoves`，只在发动时看）：「变成 `k` 星」的话现在不是 `k` 星 -/
+def LvVal.moves (v : LvVal) (n : Nat) : Bool :=
+  match v with
+  | .op (.to k) => n != k
+  | _ => true
+
+/-- 对象的等级怎么变（`SetStat.lv`；`LvVal.same`、`LvVal.add` 变的不是对象，`State.setSelf`） -/
+def LvVal.op? : LvVal → Option LvOp
+  | .op o => some o
+  | _ => none
+
+/-- 发动的怪兽自己的等级怎么变（对象现在的等级是 `n`，自己的是 `k`） -/
+def LvVal.self? (v : LvVal) (n k : Nat) : Option LvOp :=
+  match v with
+  | .op _ => none
+  | .same => some (.to n)
+  | .add => some (.up n)
+  | .sum => some (.to (n + k))
+
+/-- 攻击力上升 `n`（`own` 是这只怪兽自己的效果给的：效果被无效时消失） -/
+def Monster.plus (m : Monster) (n : Nat) (own : Bool) : Monster :=
+  { m with atkBonus := m.atkBonus + n, own := { m.own with atkUp := m.own.atkUp + if own then n else 0 } }
+
 /-- 「攻击力变成……」（`Effect.setStat`）对 `side` 一方的怪兽 `m`：结算时还表侧表示才变化（ygopro：`IsFaceup`；`z.again` 的
 还要攻击力大于 0，`z.below` 的还要攻击力低于那个数值，`z.fresh` 的还没有受到过这个效果），连带的「效果无效」「可以攻击 2 次」
 「不能直接攻击」「不能改变表示形式」「不会被破坏」（`SetStat.ward`）「不受……的效果影响」（`SetStat.immune`，`who` 是发动效果的
-一方）也一起 -/
+一方）、等级的变化（`SetStat.lv`）、攻击力另外的上升（`SetStat.plus`）也一起 -/
 def State.setMon (s : State) (who side : Side) (z : SetStat) (m : Monster) : Monster :=
   if m.faceUp && !(z.needsDef && m.spec.isLink) && (!z.again || decide (0 < s.atkOf side m)) &&
       z.below.all (fun n => decide (s.atkOf side m < n)) && !(z.fresh && z.ward.any m.wards.contains) then
-    let m1 := s.setVals side z m
+    let m1 := ((s.setVals side z m).plus z.plus z.own).relevel (z.lv.bind LvVal.op?) z.own
     Monster.negateIf z.negate { m1 with twice := m1.twice || z.twice, posChanged := m1.posChanged || z.noTurn,
                                         limit := if z.noDirect && m1.limit == .free then .noDirect else m1.limit,
                                         wards := m1.wards ++ z.ward.toList,
@@ -2236,20 +2266,35 @@ def State.findMon (s : State) (id : Nat) : Option (Side × Monster) :=
   | none => (s.opp.monster? id).map fun m => (.opp, m)
 
 /-- 发动的怪兽自己（`SetStat.copy`、`SetStat.gain`）的变化：对象是 `side` 一方的怪兽 `m`（数值按局面 `s` 算），
-`x` 是要变化的怪兽 -/
+`x` 是要变化的怪兽。`copy` 的话等级也按对象现在的等级变（`LvVal.self?`） -/
 def State.setSelf (s : State) (side : Side) (z : SetStat) (m x : Monster) : Monster :=
   if !x.faceUp then x
   else if z.copy then
     let fx := fun (n : Nat) => ({ n, seen := s.upIds x, own := z.own } : Fix)
     let x1 := if z.atk then x.fixAtk (fx (if z.val == .orig 1 then s.origAtkOf side m else s.atkOf side m)) else x
-    if z.dfn then x1.fixDfn (fx (if z.val == .orig 1 then s.origDfnOf side m else s.defOf side m)) else x1
+    let x2 := if z.dfn then x1.fixDfn (fx (if z.val == .orig 1 then s.origDfnOf side m else s.defOf side m)) else x1
+    x2.relevel (z.lv.bind (LvVal.self? · m.level x.level)) z.own
   -- 暗叛逆超量龙：上升的数值是对象变成的数值（一半，小数进位；ygopro 两处都是 `math.ceil(atk/2)`）
   else { x with atkBonus := x.atkBonus + z.val.eval (s.player side.other).lp (s.atkOf side m) (s.origAtkOf side m) }
+
+/-- 对象 `m`（编号 `t`）和发动的怪兽自己（编号 `x`）的等级都变成两只现在的等级的合计（`LvVal.sum`）：两只都还表侧表示
+在场上才变 -/
+def State.setBoth (s : State) (z : SetStat) (t : Nat) (m : Monster) (x : Nat) : State :=
+  match s.findMon x with
+  | some (_, y) =>
+    if m.faceUp && y.faceUp then
+      let f := fun (id : Nat) (own : Bool) (u : State) =>
+        let g := fun (a : Monster) => a.relevel (some (.to (m.level + y.level))) own
+        (u.updateMonster .mine id g).updateMonster .opp id g
+      f x z.own (f t false s)
+    else s
+  | none => s
 
 /-- 「攻击力变成……」（`Effect.setStat`）结算：`r` 是这一环记着的对象、发动的怪兽自己（`TrigEffect.selfRef`）。
 数值都按结算之前的局面 `s` 算。`.cards [t, x]` 是对象 `t` 和发动的怪兽 `x`（反射镜甲：攻击怪兽和被攻击的怪兽）：
 `z.copy` 的话只有 `x` 变成 `t` 的数值；`z.gain` 的话 `t` 变化、`x` 的攻击力上升；都不是的话只有 `t` 变化，`t` 就是 `x` 的话
-是自己的效果给自己的（`Fix.own`）。`x` 是效果的来源：全部变化的时候不受它影响的怪兽除外（`State.reach`） -/
+是自己的效果给自己的（`Fix.own`）；`z.both` 的话两只都还表侧表示在场上才变，等级都变成合计（`State.setBoth`）。
+`x` 是效果的来源：全部变化的时候不受它影响的怪兽除外（`State.reach`） -/
 def State.applySet (s : State) (who : Side) (z : SetStat) (r : Option Ref) (x : Option Source := none) : State :=
   match z.who, r with
   | .all mine opp f _, _ =>
@@ -2262,7 +2307,8 @@ def State.applySet (s : State) (who : Side) (z : SetStat) (r : Option Ref) (x : 
   | _, some (.cards [t, x]) =>
     match s.findMon t with
     | some (side, m) =>
-      if m.faceUp then
+      if z.both then s.setBoth z t m x
+      else if m.faceUp then
         let s1 := if z.copy then s else s.updateMonster side t (s.setMon who side { z with own := z.own && t == x })
         if z.copy || z.gain then
           (s1.updateMonster .mine x (s.setSelf side z m)).updateMonster .opp x (s.setSelf side z m)
@@ -2384,7 +2430,8 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) (x : Op
         Monster.doze { m with
                  pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0, own := {}, proofUsed := 0,
                  onceUsed := m.onceUsed && m.spec.keepsOnce, comboed := false, twice := false, limit := .free,
-                 fatk := none, fdfn := none, batk := none, bdfn := none, made := none, wards := [], immunes := [],
+                 fatk := none, fdfn := none, batk := none, bdfn := none, lvs := [], made := none, wards := [],
+                 immunes := [],
                  grips := m.grips.filter (·.2.isNone), noTribute := false, noRelease := false, direct := false,
                  proven := false }
       else m
@@ -3318,7 +3365,7 @@ def State.directCond (s : State) (a : Monster) : DirectCond → Bool
   | .foeDefense only => (!only || s.opp.spellTraps.isEmpty) && s.opp.monsters.all fun m => m.pos != .attack
   | .foeStrong n => s.opp.spellTraps.isEmpty && s.opp.monsters.all fun m => m.faceUp && decide (n ≤ s.atkOf .opp m)
   | .foeHigher => s.opp.monsters.all fun m => m.faceUp && decide (s.atkOf .mine a < s.atkOf .opp m)
-  | .ownLevel n => s.me.monsters.all fun m => !m.faceUp || (m.spec.hasLevel && decide (m.spec.level ≤ n))
+  | .ownLevel n => s.me.monsters.all fun m => !m.faceUp || (m.spec.hasLevel && decide (m.level ≤ n))
   | .noHand => s.me.hand.isEmpty
   | .ownSet => s.me.spellTraps.any fun c => !c.faceUp && !c.card.kind.isField
 
@@ -4098,19 +4145,36 @@ def State.rangeFor (s : State) : Option Target → Bool
   | some (.cards _) | some (.graves ..) | some (.swap ..) => true
   | t => s.targetInRange t
 
+/-- 来源是 `x` 的「攻击力（等级）变成……」（`Effect.setStat`）以怪兽 `m` 为对象（`none`：没有对象）时，和发动的怪兽自己
+（`Source.id`）有关的条件：「以另外 1 只……为对象」（`MonsterFilter.others`）的不能选自己；等级变成对象现在的等级的
+（`LvVal.same`），`SetStat.lvMoves` 的话对象的等级要和自己现在的不一样（幻木龙）；变化的是自己（`SetWho.me`），
+`SetStat.lvMoves` 的话自己的等级要会变（左起子） -/
+def State.selfAim (s : State) (x : Source) (e : Effect) (m : Option Monster) : Bool :=
+  match e with
+  | .setStat z =>
+    let own := (x.id.bind s.findMon).map Prod.snd
+    match z.who, m with
+    | .one f, some m => !(f.others && x.id == some m.id) &&
+        !(z.lvMoves && z.lv == some .same && own.any fun y => y.level == m.level)
+    | .me, none => !z.lvMoves || own.all fun y => z.lv.all (·.moves y.level)
+    | _, _ => true
+  | _ => true
+
 /-- 来源是 `x` 的效果 `e` 以 `t` 为对象时，成为对象的怪兽都能成为它的对象吗（`State.unaimable`；ygopro 只在选对象时看
-`EFFECT_CANNOT_BE_EFFECT_TARGET`，结算时不看）。对象不写在动作里的效果（`Effect.aimsEvent`）看攻击的怪兽、
+`EFFECT_CANNOT_BE_EFFECT_TARGET`，结算时不看），和发动的怪兽自己有关的条件也满足吗（`State.selfAim`）。对象不写在动作里的效果（`Effect.aimsEvent`）看攻击的怪兽、
 召唤的怪兽：炸裂装甲、落穴。双方场上的魔法·陷阱卡、墓地的卡没有这样的保护 -/
 def State.aimOk (s : State) (x : Source) (e : Effect) (t : Option Target) : Bool :=
   let ok := fun (side : Side) (m : Option Monster) => m.all fun m => !s.unaimable x side m
   match t with
-  | some (.monster side i) | some (.take side i _) => ok side (s.player side).monsters[i]?
+  | some (.monster side i) =>
+    ok side (s.player side).monsters[i]? && (s.player side).monsters[i]?.all fun m => s.selfAim x e (some m)
+  | some (.take side i _) => ok side (s.player side).monsters[i]?
   | some (.cards xs) => xs.all fun y => !y.monster || ok y.side (s.player y.side).monsters[y.idx]?
   | some (.swap i _ j _) => ok .mine s.me.monsters[i]? && ok .opp s.opp.monsters[j]?
   | none =>
-    !e.aimsEvent || match e with
+    s.selfAim x e none && (!e.aimsEvent || match e with
       | .destroySummoned .. => ((s.summonedNow true).getD []).all fun m => ok .mine (some m)
-      | _ => s.battle.all fun b => ok x.who.other ((s.player x.who.other).monster? b.attacker)
+      | _ => s.battle.all fun b => ok x.who.other ((s.player x.who.other).monster? b.attacker))
   | _ => true
 
 /-- `who` 发动的效果以位置 `x` 的卡为对象，这张卡满足条件 `f` 吗：满足的话返回它的编号 -/
@@ -4162,10 +4226,11 @@ def SetVal.moves : SetVal → Nat → Bool
 
 /-- 「攻击力变成……」（`Effect.setStat`）能选（`t`）`side` 一方的怪兽 `m` 吗：满足 `f`，要守备力的话不是连接怪兽，
 `nonzero` 的话攻击力会变（`SetVal.moves`；ygopro：`aux.nzatk`），`below` 的话攻击力低于那个数值，`fresh` 的话这回合还没有受到过
-这个效果 -/
+这个效果；`lvMoves` 的话等级会变 -/
 def State.setHits (s : State) (who side : Side) (z : SetStat) (f : MonsterFilter) (m : Monster) : Bool :=
   f.matches who side m && !(z.needsDef && m.spec.isLink) && (!z.nonzero || z.val.moves (s.atkOf side m)) &&
-    z.below.all (fun n => decide (s.atkOf side m < n)) && !(z.fresh && z.ward.any m.wards.contains)
+    z.below.all (fun n => decide (s.atkOf side m < n)) && !(z.fresh && z.ward.any m.wards.contains) &&
+    (!z.lvMoves || z.lv.all (·.moves m.level))
 
 /-- `Effect.setStat z` 不取对象时能发动吗，能的话这一环记着什么：全部的要范围里有这样的怪兽（`need` 为真的话）；
 反射镜甲记着攻击怪兽和被攻击的自己的表侧表示怪兽 -/
@@ -5067,9 +5132,9 @@ def ExtraKind.matsOk (k : ExtraKind) (spec : MonsterSpec) (ms : List Monster) : 
     ms.all (·.spec.hasLevel) && (ms.filter (·.spec.tuner)).length == 1 &&
       (ms.filter (·.spec.tuner)).all (fun m => tuner.matches m.seen) &&
       others.all (fun m => nonTuner.matches m.seen) && decide (least ≤ others.length) &&
-      (more || others.length == 1) && (ms.map (·.spec.level)).sum == spec.level
+      (more || others.length == 1) && (ms.map Monster.level).sum == spec.level
   | .xyz _ level n more f =>
-    ms.all (fun m => !m.token && m.spec.hasLevel && m.spec.level == level && f.matches m.seen) &&
+    ms.all (fun m => !m.token && m.spec.hasLevel && m.level == level && f.matches m.seen) &&
       (if more then decide (n ≤ ms.length) else ms.length == n)
   | .link arrows n more f =>
     ms.all (fun m => f.matches m.seen) && (if more then decide (n ≤ ms.length) else ms.length == n) &&
@@ -5433,7 +5498,7 @@ def State.trigRef (s : State) (p : Pend) (t : Option Target) : Option (Option Re
   if !(s.player p.who).locked.contains p.name && !s.usedUp p &&
       (s.trigCond p.who p.cond && (!s.gagged p.who (.fx p.spellFx) &&
         decide (p.effect.units ≤ (s.player p.who).effectsLeft))) && s.rangeFor t &&
-      s.aimOk (.of p.who none p.spellFx p.effect.toEffect) p.effect.toEffect t then
+      s.aimOk (.of p.who none p.spellFx p.effect.toEffect p.mon) p.effect.toEffect t then
     s.refFor p.who p.effect.toEffect t
   else none
 
@@ -5621,7 +5686,7 @@ def State.ignite (s : State) (i : Nat) (ts : List Nat) (t : Option Target) : Opt
           (s.atkOf .mine m)
         let s3 := s.payIgn i g ts
         let fires := if g.send then [] else discardFires .mine false false (g.cost.handCost.discarded ts s.me)
-        if s3.rangeFor t && s.aimPaid s3 g.cost.detaches (.of .mine none false e.toEffect) e.toEffect t then
+        if s3.rangeFor t && s.aimPaid s3 g.cost.detaches (.of .mine none false e.toEffect (some m.id)) e.toEffect t then
           match s3.refFor .mine e.toEffect t with
           | some r =>
             let link : Link := { who := .mine, card := none, effect := e.toEffect, speed := 1, isTrap := false,
@@ -5680,7 +5745,8 @@ def State.quickEffect (s : State) (i : Nat) (t : Option Target) (ds : List Nat) 
           s.quickOk who m q && decide (s.topSpeed ≤ 2) && !(s.player who).locked.contains m.name &&
           !(q.tribute && m.noRelease) && m.detachOk q.detach ds then
         let s3 := s.payQuick who i q ds
-        if s3.rangeFor t && s.aimPaid s3 (decide (0 < q.detach)) (.of who none false q.effect) q.effect t then
+        if s3.rangeFor t && s.aimPaid s3 (decide (0 < q.detach)) (.of who none false q.effect (some m.id))
+              q.effect t then
           match s3.refFor who q.effect t with
           | some r =>
             let link : Link := { who, card := none, effect := q.effect, speed := 2, isTrap := false,

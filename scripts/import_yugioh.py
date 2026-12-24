@@ -2150,6 +2150,15 @@ HAND_IGNITION_TEMPLATES = [
     # Flamvell Baby (REASON_COST, not a discard)
     (HAND_IGNITION_COST + rf", then target 1 ({ATTR_RE}|{RACES_RE}) monster you control; that target gains (\d+) ATK\.",
      lambda m: (".main", f".pump {{ f := {lean_filter(m[1], side='some .mine')}, n := {m[2]} }}")),
+    # Level changes (`SetStat.lv`, REASON_COST, not a discard): Noisy Gnat, and Silent Strider, whose script wants a
+    # monster of Level 2 or higher
+    (HAND_IGNITION_COST + r" to target 1 face-up monster on the field; increase that target's Level by (\d+), until "
+     r"the End Phase\.",
+     lambda m: (".main", ".setStat { who := (.one { minLevel := 1 }), val := .same, atk := false, "
+                f"lv := some (.op (.up {m[1]})) }}")),
+    (HAND_IGNITION_COST + r" to reduce the Level of 1 monster on the field by 1, until the End Phase\.",
+     lambda m: (".main", ".setStat { who := (.one { minLevel := 2 }), val := .same, atk := false, "
+                "lv := some (.op (.down 1)) }")),
 ]
 
 # "Special Summon 4 "Sheep Tokens" (Beast/EARTH/Level 1/ATK 0/DEF 0) in Defense Position." (`Effect.tokens`):
@@ -3778,6 +3787,100 @@ def trig_any(when, does):
     return when[0] + does[0], make
 
 
+# A change of Levels (`SetStat.lv`: EFFECT_UPDATE_LEVEL, EFFECT_CHANGE_LEVEL), of a target, of this card itself, of both
+# or of all matching monsters. The scripts want a face-up monster that has a Level (`IsLevelAbove(1)`, `GetLevel()>0`,
+# `IsLevelAbove(0)`: Xyz and Link Monsters have none, so `minLevel := 1`); "becomes Level 4" wants a target whose Level
+# is something else (`not c:IsLevel(4)`, `SetStat.lvMoves`). The change ends in an End Phase, in a later turn or when
+# the monster leaves the field, the same within the modeled turn. What this card's own effect gives itself is lost when
+# its effects are negated (RESET_DISABLE, `SetStat.own`).
+LV_WHO = (rf'(?P<lo>other )?(?:face-up )?(?:Level (?P<ll>\d+) )?(?P<lw>(?:{ATTR_RE} )?(?:{RACES_OR_RE})?|"[^"]+") ?'
+          r"monster (?P<lf>on the field|you control|your opponent controls)(?P<lx>, except this card)?"
+          r"(?P<lh> that has a Level)?")
+LV_ALL = (rf'(?:Level (?P<ll>\d+)(?P<lm> or higher)? )?(?P<lw>(?:{RACES_OR_RE})?|"[^"]+") ?(?P<ln>monsters )?'
+          r"you (?:currently )?control")
+LV_ITS = r"(?:its|that target's)"
+LV_THAT = r"(?:the (?:current )?Level of that monster|that monster's (?:current )?Level)"
+
+
+def level_filter(m: re.Match, least: int = 1, **extra: str) -> str:
+    """The `MonsterFilter` of LV_WHO or LV_ALL; the monster has at least the Level `least` (none: 0)."""
+    g = m.groupdict()
+    w = (g["lw"] or "").strip()
+    fields = {"you control": {"side": "some .mine"}, "your opponent controls": {"side": "some .opp"}}.get(
+        g.get("lf") or "", {})
+    if g["ll"]:
+        fields |= {"minLevel": g["ll"]} | ({} if g.get("lm") else {"maxLevel": g["ll"]})
+    elif least:
+        fields["minLevel"] = str(least)
+    if g.get("lo") or g.get("lx"):
+        fields["others"] = "true"
+    s = re.fullmatch(r'"([^"]+)"', w)
+    if s and "ln" in g and not g["ln"]:  # all "Starfish" you control: the cards with this name
+        return lean_filter(None, names=f"[{name_zh(w)}]", **fields, **extra)
+    if s:
+        fields["series"] = series_monsters(s[1]).removeprefix("{ series := ").removesuffix(" }")
+        return lean_filter(None, **fields, **extra)
+    a = re.match(rf"({ATTR_RE}) (.+)", w)
+    if a:
+        races = lean_filter(a[2]).removeprefix("{ races := ").removesuffix(" }")
+        return lean_filter(a[1], races=races, **fields, **extra)
+    return lean_filter(w or None, **fields, **extra)
+
+
+def set_level(who: str, lv: str, plus: str | None = None, **flags: bool) -> str:
+    """The `Effect.setStat` (or `TrigEffect.setStat`) that only changes Levels (and raises the ATK by `plus`)."""
+    fields = [f"who := {who}", "val := .same", "atk := false", f"lv := some {lv}"] + \
+        ([f"plus := {plus}"] if plus else []) + [f"{k} := true" for k, v in flags.items() if v]
+    return ".setStat { " + ", ".join(fields) + " }"
+
+
+def level_op(m: re.Match) -> str:
+    """The `LvVal.op` of "increase ... by 2" or "reduce ... by 1"."""
+    return f"(.op (.{'up' if m['ld'].lower() == 'increase' else 'down'} {m['lk']}))"
+
+
+LEVEL_DOES = [
+    # "target 1 other face-up monster on the field; increase that target's Level by 2": Bright Star Dragon, Delta Flyer,
+    # Flame Armor Ninja; "and its ATK by 600" (`SetStat.plus`): Wind-Up Warrior
+    (rf"(?:[Tt]arget|[Ss]elect) 1 {LV_WHO}(?:; | and )(?P<ld>increase|reduce) {LV_ITS} Level by (?P<lk>\d+)"
+     rf"(?: and its ATK by (?P<lp>\d+))?{IN_TURN}\.",
+     lambda m: set_level(f"(.one {level_filter(m)})", level_op(m), m["lp"])),
+    (rf"(?P<ld>[Ii]ncrease|[Rr]educe) the Level of 1 {LV_WHO} by (?P<lk>\d+){IN_TURN}\.",
+     lambda m: set_level(f"(.one {level_filter(m)})", level_op(m))),
+    # "it becomes Level 3", "its Level becomes 6"
+    (rf"[Tt]arget 1 {LV_WHO}; (?:it becomes Level|its Level becomes) (?P<lk>\d+){IN_TURN}\.",
+     lambda m: set_level(f"(.one {level_filter(m)})", f"(.op (.to {m['lk']}))", lvMoves=True)),
+    # This card's Level becomes that of the target (`LvVal.same`) or is raised by it (`LvVal.add`). The scripts want a
+    # target with another Level than this card's (`not c:IsLevel(lv)`), but for Copy Plant.
+    (rf"[Tt]arget 1 {LV_WHO}; this card's Level becomes {LV_THAT}{IN_TURN}\.",
+     lambda m: set_level(f"(.one {level_filter(m)})", ".same", own=True, copy=True, lvMoves=not m["lh"])),
+    (rf"[Tt]arget 1 {LV_WHO}; increase this card's Level by that monster's\.",
+     lambda m: set_level(f"(.one {level_filter(m)})", ".add", own=True, copy=True)),
+    # Both become the sum (`LvVal.sum`), no RESET_DISABLE
+    (rf"[Tt]arget 1 {LV_WHO}; the Levels of (?:both )?that monster and this card become (?:the|their) combined "
+     rf"(?:current )?Levels(?: of those (?:2 )?monsters)?{IN_TURN}\.",
+     lambda m: set_level(f"(.one {level_filter(m)})", ".sum")),
+    # Every matching monster (`SetWho.all`), at least one when it is activated
+    (rf"(?P<ld>increase|reduce) the Levels of all {LV_ALL} by (?P<lk>\d+){IN_TURN}\.",
+     lambda m: set_level(f"(.all true false {level_filter(m)} true)", level_op(m))),
+    (rf"make all {LV_ALL} become Level (?P<lk>\d+)\.",
+     lambda m: set_level(f"(.all true false {level_filter(m)} true)", f"(.op (.to {m['lk']}))", lvMoves=not m["lm"])),
+    # This card itself (`SetWho.me`)
+    (rf"(?P<ld>increase) this card's Level by (?P<lk>\d+)(?: and ATK by (?P<lp>\d+))?{IN_TURN}\.",
+     lambda m: set_level(".me", level_op(m), m["lp"], own=True)),
+    (rf"make this card become Level (?P<lk>\d+){IN_TURN}\.",
+     lambda m: set_level(".me", f"(.op (.to {m['lk']}))", own=True, lvMoves=True)),
+]
+BIG_DOES += LEVEL_DOES
+# Spells: "Target 1 face-up monster on the field; it becomes Level 4 until the End Phase."; the script of Time Passage
+# has no Level condition.
+SPELL_TEMPLATES += [
+    LEVEL_DOES[0], LEVEL_DOES[2],
+    (rf"Increase the Level of 1 {LV_WHO} by (?P<lk>\d+){IN_TURN}\.",
+     lambda m: set_level(f"(.one {level_filter(m, 0)})", f"(.op (.up {m['lk']}))")),
+]
+
+
 TRIG_DOES += [(r"(?P<opt>[Yy]ou can |)" + p, f) for p, f in BIG_DOES]
 MONSTER_TRIGGER_TEMPLATES += [trig_any(w, d) for w in TRIG_WHEN for d in TRIG_DOES]
 # "Once per turn: You can change this card to face-down Defense Position." (`TrigEffect.turnSet`): the scripts'
@@ -4068,6 +4171,12 @@ def ign_any(cost, does):
 
 
 IGNITION_TEMPLATES += [ign_any(c, d) for c in IGN_COSTS for d in BIG_DOES + IGN_MORE]
+# "This effect can only be used once while this card is face-up on the field." (EFFECT_FLAG_NO_TURN_RESET with
+# `SetCountLimit(1)`: Wind-Up Soldier, Wind-Up Dog, Wind-Up Warrior), within one turn the same as once per turn
+ONCE_UP = r" This effect can (?:only be used|be used only) once while this card is face-up on the field\."
+IGNITION_TEMPLATES += [
+    (r"(?:During your Main Phase: )?You can " + p + ONCE_UP,
+     lambda m, f=f: ign(f".trig {paren(f(m))}", once=True)) for p, f in LEVEL_DOES]
 
 # Cards sent from the field to the GY (see SEND_FIELD): as the cost ("send 1 "Iron Chain" monster you control",
 # `IgnCost.tribute` with `send`; the card itself can be sent unless the text says "other": Ultimate Baseball Kid), or a
@@ -4342,6 +4451,8 @@ QUICK_TEMPLATES = [
 ]
 QUICK_ONCE = r"Once per turn(?: \(Quick Effect\)|, during either player's turn): "
 QUICK_TEMPLATES += [
+    # Level changes of a target (`SetStat.lv`, LEVEL_DOES): Risebell the Star Psycher
+    *[(QUICK_ONCE + "You can " + p, lambda m, f=f: quick(".free", f(m), once=True)) for p, f in LEVEL_DOES[:3]],
     # `Effect.relief` on this card itself and its controller: Giant Soldier of Steel (only if it is still face-up; also
     # in the damage step in ygopro, see PUMP), Kikinagashi Fucho (EFFECT_AVOID_BATTLE_DAMAGE on it: `Ward.calm`)
     (QUICK_ONCE + DETACH + r"; it gains (\d+) DEF until the end of this turn, and if it does, you take no effect "
@@ -6568,6 +6679,9 @@ GRAVE_TEMPLATES = [
     (r'Target 1 "([^"]+)" monster you control; that monster you control cannot be destroyed by battle this turn\.',
      lambda m: ".ward (.one " + series_monsters(m[1]).removesuffix(" }") + ", side := some .mine } false) "
      "[{ battle := true }]"),
+    # Lefty Driver
+    (r'Add 1 "([^"]+)" from your Deck to your hand\.',
+     lambda m: f'.search {{ name := some {name_zh(m[1])} }} false false'),
     # Interceptomato (effect damage only)
     (r"This turn, any effect damage you take becomes 0 \(this is a Quick Effect\)\.",
      lambda m: ".relief { hurt := some { battle := false } }"),
@@ -6729,10 +6843,19 @@ def spirit_of(text: str) -> tuple[list[str], str] | None:
     return (proc if m[1] else ["noSpecial"]), rest.strip()
 
 
-def trigger_and_ignition(c: dict, text: str) -> tuple[list[str], dict | None, dict] | None:
+def trigger_and_ignition(c: dict, text: str, hard: bool = False) -> tuple[list[str], dict | None, dict] | None:
     """An ignition effect with keyword sentences and at most one trigger, in any order (the fields of `MonsterSpec` do
     not depend on each other): Karakuri Shogun mdl 00 "Burei", Jurrac Tyrannus, Piercing Moray, Number 17: Leviathan
-    Dragon."""
+    Dragon.
+    `hard`: the text had a closing "You can only use this effect of "<this card>" once per turn.", which is about the
+    last effect only, here the ignition effect (Gagaga Sister). "You can only use each effect of "<this card>" once per
+    turn." is about both, each counted apart (`SetCountLimit(1,id)` and `SetCountLimit(1,id+1)`; `State.used` has the
+    kind of the effect as well): Galaxy Summoner."""
+    each = f' You can only use each effect of "{c["name"]["en"]}" once per turn.'
+    if text.endswith(each) and not hard:
+        r = trigger_and_ignition(c, text.removesuffix(each), hard=True)
+        return (r[0], dict(r[1], once=True), r[2]) if r and r[1] and not r[0] else None
+
     def go(sents: list[str], kws: list[str], t: dict | None, g: dict | None):
         if not sents:
             return (kws, t, g) if g else None
@@ -6753,8 +6876,15 @@ def trigger_and_ignition(c: dict, text: str) -> tuple[list[str], dict | None, di
                 return r
         return None
 
-    r = go(sentences(text), [], None, None)
-    if not r or not (r[2]["once"] or r[2]["cost"] != ".none"):
+    sents = sentences(text)
+    r = go(sents, [], None, None)
+    if r and hard:
+        # the ignition effect is the last one
+        if not r[1] or r[0] or not any(match_template(IGNITION_TEMPLATES, " ".join(sents[k:]))
+                                       for k in range(1, len(sents))):
+            return None
+        r = (r[0], r[1], dict(r[2], nameOnce=True))
+    if not r or not (r[2]["once"] or r[2]["nameOnce"] or r[2]["cost"] != ".none"):
         return None
     kws = r[0]
     names = [k.split(" := ")[0] for k in kws]
@@ -7095,7 +7225,7 @@ def classify_monster(c: dict) -> tuple[list[str], tuple[str, str] | None, dict |
         q = match_template(QUICK_TEMPLATES, text)
         if q:
             return [], None, None, None, dict(q, nameOnce=hard)
-        both = None if hard else trigger_and_ignition(c, text)
+        both = trigger_and_ignition(c, text, hard)
         if both:
             return both[0], None, both[1], both[2], None
         # Keyword sentences before a quick effect (Cat Shark) or before an ignition effect once per turn by the card's
@@ -7549,14 +7679,23 @@ MODAL_TAMING = (r"● Select 1 face-up monster your opponent controls, and chang
                 r"Phase\.")
 
 
+# "Target 1 face-up monster you control and declare a Level between 1 and 3; it becomes that Level." (Falling Current):
+# one effect for each Level, declared after the target is chosen, never the Level it has now
+# (`Duel.AnnounceLevel(tp,1,3,lv)`, `SetStat.lvMoves`)
+DECLARE_LEVEL = rf"Target 1 {LV_WHO} and declare a Level between (?P<la>1) and (?P<lb>\d); it becomes that Level\."
+
+
 def modal_of(text: str) -> list[str] | None:
-    """The `Effect`s of a text matched with MODAL_RE (None if it does not match or an effect is not supported), or of
-    Spellbook of Wisdom (MODAL_IMMUNE)."""
+    """The `Effect`s of a text matched with MODAL_RE (None if it does not match or an effect is not supported), of
+    Spellbook of Wisdom (MODAL_IMMUNE) or of Falling Current (DECLARE_LEVEL)."""
     if m := re.fullmatch(MODAL_IMMUNE, text):
         return [immune_pump(m[i], lean_filter(m[1])) for i in (2, 3)]
     if m := re.fullmatch(r"Activate 1 of these effects:\s*" + MODAL_TAMING, text):
         return [".repos false true { atk := true, dfn := true }",
                 f".control {series_monsters(m[1])} {{ full := true }}"]
+    if m := template_re(DECLARE_LEVEL).fullmatch(text):
+        return [set_level(f"(.one {level_filter(m)})", f"(.op (.to {n}))", lvMoves=True)
+                for n in range(int(m["la"]), int(m["lb"]) + 1)]
     m = re.fullmatch(MODAL_RE, text, re.S)
     if not m:
         return None

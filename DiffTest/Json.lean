@@ -263,7 +263,7 @@ def names (l : List Card) : Json := Json.arr (l.map (fun c => js c.name)).toArra
 
 def Monster.toJson (s : State) (side : Side) (m : Monster) : Json :=
   Json.mkObj [("id", js m.id), ("name", js m.name), ("pos", Position.toJson m.pos), ("atk", js (s.atkOf side m)),
-    ("def", js (s.defOf side m)), ("attacks", js m.attacks), ("zone", Zone.toJson m.zone),
+    ("level", js m.level), ("def", js (s.defOf side m)), ("attacks", js m.attacks), ("zone", Zone.toJson m.zone),
     ("foreign", js m.foreign), ("summoned", js m.summoned), ("posChanged", js m.posChanged),
     ("onceUsed", js m.onceUsed), ("atkBonus", js m.atkBonus), ("atkLoss", js m.atkLoss),
     ("defBonus", js m.defBonus), ("defLoss", js m.defLoss), ("proofUsed", js m.proofUsed), ("token", js m.token),

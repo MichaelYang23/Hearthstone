@@ -100,6 +100,15 @@ negate the Summon, and if you do, destroy that monster(s).」）的时点是 `.s
 二重怪兽（开头是「This card is treated as a Normal Monster while face-up on the field or in the GY. While this card is a Normal Monster on the field, you can Normal Summon it to have it become an Effect Monster with this effect.」）
 记为 `gemini := true`：后面写着的效果按别的效果怪兽的模板识别，再度召唤（`Action.again`）之后才有。45 只里收录了 19 只，其余的缺后面那个效果的机制。
 「变成再度召唤的状态」：力量解放记为 `.rouse`，炎妖蝶 维尔普斯、黑兽龙的「Special Summon that target, and if you do, it becomes an Effect Monster, and gains its effect(s).」是 `.reborn` 的 `wake := true`。
+等级变化记为 `.setStat { who := 哪只怪兽, val := .same, atk := false, lv := some 怎么变 }`（写法在 `LEVEL_DOES` 里）：
+「increase its Level by 1」是 `.op (.up 1)`，「reduce」是 `.op (.down 1)`，「its Level becomes 6」是 `.op (.to 6)`，
+「this card's Level becomes the Level of that monster」（复制植物）是 `.same`，
+「the Levels of both that monster and this card become the combined current Levels of those 2 monsters」（光子卫星）是 `.sum`，
+「increase this card's Level by that monster's」（黑羽-沙尘之哈麦丹）是 `.add`；「… and its ATK by 600」（发条战士）的攻击力是 `plus := 600`。
+「1 other …」「…, except this card」是条件里的 `others := true`；脚本里等级已经一样就不能选的（幻木龙、机关傀儡-齿轮变速者、啸叫战士等）有 `lvMoves := true`。
+对象要有等级（`minLevel := 1`：超量怪兽、连接怪兽不能选）；写着「that has a Level」的也一样。「until the end of this turn」不写，因为只建模这一个回合。
+「declare a Level between 1 and 3」（下降潮流）记成 3 个选择效果（`Card.alt`），宣言现在的等级不行。
+「This effect can only be used once while this card is face-up on the field.」（发条怪兽）在一个回合里和「1 回合 1 次」一样，记为 `once := true`。
 墓地的卡不算在回合长度的预算里，所以怪兽的效果从墓地特殊召唤、加入手卡，让场上的卡回到手卡，特殊召唤衍生物，把怪兽变成里侧守备表示，每发动一次都要用掉 1 次 `Player.effectsLeft`（见 `TurnBound.lean`；开局时按双方的卡给足次数，实际对局用不完）；这些效果的写法在 `BIG_DOES` 里，诱发效果、起动效果（`IGN_COSTS` 的各种代价）、诱发即时效果共用；
 「Target 1 … in your GY; add it to your hand.」（以自己墓地 1 张……为对象加入手卡）记为 `.recover 条件`，
 收录死者转生（「Discard 1 card, then target 1 monster in your GY; add it to your hand.」）、战士生还、古代的整备场，

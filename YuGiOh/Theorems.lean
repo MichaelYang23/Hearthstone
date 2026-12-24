@@ -716,6 +716,14 @@ import YuGiOh.TurnBound
   「而且」「或者」（`State.procCond_both`、`State.procCond_either`），「自己场上的怪兽全部是……」没有怪兽也可以
   （`State.procCond_onlyMine`），「2 星或者 2 阶」（`SpecCond.ok_levelRank`）；条件不成立就不能这样特殊召唤
   （`State.procSummon_cond_false`）。「这个方法特殊召唤之后，这回合自己不能……」召唤之后才限制（`State.procSummon_oath`）。
+* **等级变化**（波动共鸣、骚骚虫、复制植物、光子卫星……）：「变成 `n` 星」之前的上升下降不再算（`Monster.relevel_to`），
+  之后的照样加（`Monster.relevel_to_up`），最少是 1（`Monster.level_pos`、`Monster.relevel_down`、
+  `Monster.relevel_down_up`）；没有等级的怪兽不变（`Monster.relevel_noLevel`）。自己的效果给自己的在效果被无效时消失
+  （`Monster.negate_relevel_own`），别的卡给的还在（`Monster.negate_relevel`），变成里侧表示、离场就没有了
+  （`Monster.turnSet_lvs`、`Monster.relevel_toCard`）。同调、超量、仪式召唤的素材看现在的等级（`State.synchro_materials`、
+  `State.xyz_materials`、`Monster.seen_level`）。复制植物变成对象的等级（`State.setSelf_level`），光子卫星要两只都还表侧
+  表示在场上（`State.setBoth_gone`、`State.setBoth_faceDown`），波动共鸣不能选已经是 4 星的（`State.setHits_level`），
+  幻木龙不能选和自己等级一样的（`State.selfAim_same`），「另外 1 只」不能选自己（`State.selfAim_others`）。
 * **场上的其他卡全部破坏**（裁决之龙、终焉之王 迪米斯）：不破坏自己（`Sweep.strikes_self`、`TrigEffect.selfRef_sweep`），
   其他的卡都不在了（`State.resolve_sweep_others`）；场上没有其他卡就不能发动（`State.ignite_sweepOthers_none`）。
 -/
@@ -1057,6 +1065,18 @@ theorem State.Frame.updateMonsters {s t : State} {side : Side} {pred : Monster �
     (h : s.Frame t) (hf : ∀ m, (f m).zone = m.zone := by zone_tac) : s.Frame (t.updateMonsters side pred f) :=
   State.Frame.modifyPlayer (fun _ => ⟨rfl, fun h => h, by rw [map_zone_map_pred hf]; exact List.Sublist.refl _⟩) h
 
+/-- 等级变化（`Monster.relevel`）、攻击力另外的上升（`Monster.plus`）不改变怪兽在哪个区域、编号 -/
+@[simp] theorem Monster.relevel_zone (m : Monster) (o : Option LvOp) (own : Bool) :
+    (m.relevel o own).zone = m.zone := by
+  unfold Monster.relevel; split <;> rfl
+
+@[simp] theorem Monster.relevel_id (m : Monster) (o : Option LvOp) (own : Bool) : (m.relevel o own).id = m.id := by
+  unfold Monster.relevel; split <;> rfl
+
+@[simp] theorem Monster.plus_zone (m : Monster) (n : Nat) (own : Bool) : (m.plus n own).zone = m.zone := rfl
+
+@[simp] theorem Monster.plus_id (m : Monster) (n : Nat) (own : Bool) : (m.plus n own).id = m.id := rfl
+
 /-- 「攻击力变成……」（`Effect.setStat`）不改变怪兽在哪个区域 -/
 theorem State.setMon_zone (s : State) (who side : Side) (z : SetStat) (m : Monster) :
     (s.setMon who side z m).zone = m.zone := by
@@ -1065,6 +1085,8 @@ theorem State.setMon_zone (s : State) (who side : Side) (z : SetStat) (m : Monst
   split
   · dsimp only
     rw [h]
+    dsimp only
+    rw [Monster.relevel_zone, Monster.plus_zone]
     unfold State.setVals
     dsimp only
     split
@@ -1079,8 +1101,26 @@ theorem State.setSelf_zone (s : State) (side : Side) (z : SetStat) (m x : Monste
     (s.setSelf side z m x).zone = x.zone := by
   unfold State.setSelf
   dsimp only
-  repeat' split
-  all_goals rfl
+  split
+  · rfl
+  · split
+    · rw [Monster.relevel_zone]
+      repeat' split
+      all_goals rfl
+    · rfl
+
+/-- 两只怪兽的等级都变成合计（`State.setBoth`），框架不变 -/
+theorem State.Frame.setBoth {s : State} {z : SetStat} {t : Nat} {m : Monster} {x : Nat} :
+    s.Frame (s.setBoth z t m x) := by
+  have hg : ∀ (o : Option LvOp) (own : Bool) (a : Monster), (a.relevel o own).zone = a.zone := fun o own a =>
+    Monster.relevel_zone a o own
+  unfold State.setBoth
+  split
+  · split
+    · exact State.Frame.updateMonster (State.Frame.updateMonster (State.Frame.updateMonster
+        (State.Frame.updateMonster (State.Frame.refl s) (hg _ _)) (hg _ _)) (hg _ _)) (hg _ _)
+    · exact State.Frame.refl s
+  · exact State.Frame.refl s
 
 theorem State.Frame.applySet {s : State} {who : Side} {z : SetStat} {r : Option Ref} {x : Option Source} :
     s.Frame (s.applySet who z r x) := by
@@ -1099,6 +1139,8 @@ theorem State.Frame.applySet {s : State} {who : Side} {z : SetStat} {r : Option 
   · rename_i t x _
     split
     · rename_i side m _
+      split
+      · exact State.Frame.setBoth
       split
       · dsimp only
         have h1 : s.Frame (if z.copy then s else
@@ -8157,34 +8199,37 @@ theorem State.defPerLoss_eq (s : State) (side : Side) (m : Monster) {p : StatPer
     s.defPerLoss side m = s.atkPerLoss side m := by
   simp [State.defPerLoss, State.atkPerLoss, h, hd]
 
-/-- 什么条件都没有的 `{ sort := .any }`：等级 12 以下的怪兽卡和所有魔法陷阱卡都满足（卡片数据里的等级都在 12 以下） -/
-theorem CardFilter.any_matches (c : Card) (h : ∀ spec, c.kind = .monster spec → spec.level ≤ 12) :
-    ({ sort := .any } : CardFilter).matches c = true := by
+/-- 没有写条件的话等级没有上限（`levelMax`）：等级上升之后超过 12 的怪兽也满足 -/
+@[simp] theorem levelMax_twelve (n : Nat) : levelMax 12 n = true := by simp [levelMax]
+
+/-- 写着上限（不到 12）的话正好是「`k` 以下」 -/
+theorem levelMax_eq {k : Nat} (h : k < 12) (n : Nat) : levelMax k n = decide (n ≤ k) := by
+  simp [levelMax, Nat.not_le.mpr h]
+
+/-- 什么条件都没有的 `{ sort := .any }`：所有的卡都满足 -/
+theorem CardFilter.any_matches (c : Card) : ({ sort := .any } : CardFilter).matches c = true := by
   unfold CardFilter.matches
   cases hk : c.kind with
-  | monster spec => simp [CardFilter.monsterOk, h spec hk]
+  | monster spec => simp [CardFilter.monsterOk]
   | spell _ _ _ _ => simp
   | trap _ _ _ _ _ => simp
 
 /-- **姆卡姆卡、秒杀之暗杀者**：数自己的手卡（`f` 是 `{ sort := .any }`：每张都算） -/
-theorem State.perCount_hand (s : State) (side : Side) (m : Monster) (n : Nat) (dfn down : Bool)
-    (h : ∀ c ∈ (s.player side).hand, ∀ spec, c.kind = .monster spec → spec.level ≤ 12) :
+theorem State.perCount_hand (s : State) (side : Side) (m : Monster) (n : Nat) (dfn down : Bool) :
     s.perCount side m { f := { sort := .any }, n, myHand := true, dfn, down } = (s.player side).hand.length := by
   simp only [State.perCount, ite_true, ite_false, Bool.false_eq_true, Nat.zero_add, Bool.not_false, Bool.true_or,
     Bool.and_true]
-  exact List.countP_eq_length.mpr fun c hc => CardFilter.any_matches c (h c hc)
+  exact List.countP_eq_length.mpr fun c _ => CardFilter.any_matches c
 
 /-- **新空间侠·火焰甲虫**：数对方的魔法与陷阱区的卡，里侧表示的也数（`faceDown`）；
 连锁上对方发动的卡也数（`State.chainCards`：ygopro 里它们在场上） -/
-theorem State.perCount_oppSpellTraps (s : State) (side : Side) (m : Monster) (n : Nat)
-    (h : ∀ c ∈ (s.player side.other).spellTraps, ∀ spec, c.card.kind = .monster spec → spec.level ≤ 12)
-    (hc : ∀ c ∈ s.chainCards side.other, ∀ spec, c.kind = .monster spec → spec.level ≤ 12) :
+theorem State.perCount_oppSpellTraps (s : State) (side : Side) (m : Monster) (n : Nat) :
     s.perCount side m { f := { sort := .any }, n, oppSpellTraps := true, faceDown := true } =
       (s.player side.other).spellTraps.length + (s.chainCards side.other).length := by
   simp only [State.perCount, ite_true, ite_false, Bool.false_eq_true, Nat.zero_add, Bool.or_true, Bool.true_and,
     Bool.not_false, Bool.true_or, Bool.and_true, Bool.false_and]
-  rw [List.countP_eq_length.mpr fun c hc' => CardFilter.any_matches c.card (h c hc'),
-    List.countP_eq_length.mpr fun c hc' => CardFilter.any_matches c (hc c hc')]
+  rw [List.countP_eq_length.mpr fun c _ => CardFilter.any_matches c.card,
+    List.countP_eq_length.mpr fun c _ => CardFilter.any_matches c]
 
 /-- 连锁上的卡：发动的魔法陷阱卡在 `chain` 上，结算完送去墓地的还记在 `leaving` 里，
 整个连锁结算完才清空（没有连锁时是空的） -/
@@ -9071,7 +9116,7 @@ theorem State.extraSummon_kind {s s' : State} {i : Nat} {ts : List Nat} {d : Boo
   exact ⟨h1, h2, h3, h4⟩
 
 /-- **同调召唤的素材**：都是自己场上表侧表示、有等级的怪兽；正好 1 只调整，调整以外的怪兽至少 `n` 只；
-等级合计等于同调怪兽的等级 -/
+现在的等级（`Monster.level`）合计等于同调怪兽的等级 -/
 theorem State.synchro_materials {s s' : State} {i : Nat} {ts : List Nat} {d : Bool} {z : Zone} {c : Card}
     {spec : MonsterSpec} {tf nf : CardFilter} {more : Bool} {n : Nat}
     (h : s.step (.extraSummon i ts d z) = some s') (hc : s.me.extra[i]? = some c) (hk : c.kind = .monster spec)
@@ -9079,19 +9124,19 @@ theorem State.synchro_materials {s s' : State} {i : Nat} {ts : List Nat} {d : Bo
     (∀ m ∈ pickIdxs ts s.me.monsters, m.faceUp = true ∧ m.spec.hasLevel = true) ∧
       ((pickIdxs ts s.me.monsters).filter (·.spec.tuner)).length = 1 ∧
       n ≤ ((pickIdxs ts s.me.monsters).filter fun m => !m.spec.tuner).length ∧
-      ((pickIdxs ts s.me.monsters).map (·.spec.level)).sum = spec.level := by
+      ((pickIdxs ts s.me.monsters).map Monster.level).sum = spec.level := by
   obtain ⟨-, hok, -⟩ := State.extraSummon_kind h hc hk hx
   simp only [ExtraKind.matsOk, Bool.and_eq_true, List.all_eq_true, beq_iff_eq, decide_eq_true_eq] at hok
   obtain ⟨hf, ⟨⟨⟨⟨⟨⟨hl, h1⟩, -⟩, -⟩, h2⟩, -⟩, h3⟩⟩ := hok
   exact ⟨fun m hm => ⟨hf m hm, hl m hm⟩, h1, h2, h3⟩
 
-/-- **超量召唤的素材**：都是自己场上表侧表示的怪兽，等级都等于召唤条件上写的等级（没有等级的超量、连接怪兽不行）；
+/-- **超量召唤的素材**：都是自己场上表侧表示的怪兽，现在的等级都等于召唤条件上写的等级（没有等级的超量、连接怪兽不行）；
 数量至少是 `n`（「`n` 只」的话正好 `n` 只） -/
 theorem State.xyz_materials {s s' : State} {i : Nat} {ts : List Nat} {d : Bool} {z : Zone} {c : Card}
     {spec : MonsterSpec} {r l n : Nat} {more : Bool} {f : CardFilter}
     (h : s.step (.extraSummon i ts d z) = some s') (hc : s.me.extra[i]? = some c) (hk : c.kind = .monster spec)
     (hx : spec.extra = some (.xyz r l n more f)) :
-    (∀ m ∈ pickIdxs ts s.me.monsters, m.faceUp = true ∧ m.spec.hasLevel = true ∧ m.spec.level = l) ∧
+    (∀ m ∈ pickIdxs ts s.me.monsters, m.faceUp = true ∧ m.spec.hasLevel = true ∧ m.level = l) ∧
       n ≤ (pickIdxs ts s.me.monsters).length ∧ (more = false → (pickIdxs ts s.me.monsters).length = n) := by
   obtain ⟨-, hok, -⟩ := State.extraSummon_kind h hc hk hx
   simp only [ExtraKind.matsOk, Bool.and_eq_true, List.all_eq_true, beq_iff_eq] at hok
@@ -10621,10 +10666,10 @@ theorem State.ritualOk_spec {s : State} {who : Side} {f : CardFilter} {e : Bool}
     (hok : s.ritualOk who f e i hs fs = true) :
     ∃ c spec, (s.player who).hand[i]? = some c ∧ c.kind = .monster spec ∧ spec.ritual = true ∧ f.matches c = true ∧
       i ∉ hs ∧ 0 < hs.length + fs.length ∧
-      (pickIdxs hs (s.player who).hand ++ (pickIdxs fs (s.player who).monsters).map Monster.toCard).all
+      (pickIdxs hs (s.player who).hand ++ (pickIdxs fs (s.player who).monsters).map Monster.seen).all
         (·.ritualLevel.isSome) = true ∧
       ritualSum e spec.level ((pickIdxs hs (s.player who).hand ++
-        (pickIdxs fs (s.player who).monsters).map Monster.toCard).filterMap Card.ritualLevel) = true ∧
+        (pickIdxs fs (s.player who).monsters).map Monster.seen).filterMap Card.ritualLevel) = true ∧
       s.maySpecial who c .ritual = true := by
   unfold State.ritualOk at hok
   dsimp only at hok
@@ -11482,15 +11527,15 @@ theorem MonsterFilter.matches_notAttrs {f : MonsterFilter} {who side : Side} {m 
 /-- **「里侧表示的怪兽」不看属性**：狂怒大地这样的条件（`faceDown := true`、`notAttrs`）选得到所有里侧表示的怪兽，
 里侧表示的地属性怪兽也一样（ygopro：`c:IsFacedown() or c:GetAttribute()~=ATTRIBUTE_EARTH`） -/
 theorem MonsterFilter.matches_faceDown_notAttrs (who side : Side) (as : List Attribute) {m : Monster}
-    (hd : m.faceUp = false) (hl : m.spec.level ≤ 12) :
+    (hd : m.faceUp = false) :
     ({ faceDown := true, notAttrs := as } : MonsterFilter).matches who side m = true := by
-  simp [MonsterFilter.matches, hd, hl]
+  simp [MonsterFilter.matches, hd]
 
-/-- **「N 星怪兽」**：`minLevel`、`maxLevel` 都是 `n` 的条件只选得到等级正好是 `n` 的怪兽
+/-- **「N 星怪兽」**：`minLevel`、`maxLevel` 都是 `n` 的条件只选得到现在的等级正好是 `n` 的怪兽
 （死之四星瓢虫；超量怪兽、连接怪兽的等级是 0，选不到） -/
 theorem MonsterFilter.matches_level {f : MonsterFilter} {who side : Side} {m : Monster} {n : Nat}
-    (h1 : f.minLevel = n) (h2 : f.maxLevel = n) (h : f.matches who side m = true) : m.spec.level = n := by
-  simp only [MonsterFilter.matches, Bool.and_eq_true, decide_eq_true_eq] at h
+    (h1 : f.minLevel = n) (h2 : f.maxLevel = n) (hn : n < 12) (h : f.matches who side m = true) : m.level = n := by
+  simp only [MonsterFilter.matches, h1, h2, levelMax_eq hn, Bool.and_eq_true, decide_eq_true_eq] at h
   omega
 
 /-- 诱发效果的全部破坏结算时不会让局面「变大」（`TrigEffect.safe`：可以是任何时候诱发的诱发效果，也可以是起动效果），
@@ -11566,7 +11611,7 @@ theorem State.trigRef_free {s : State} {p : Pend} (hc : p.cond = .free) (t : Opt
     s.trigRef p t =
       if !(s.player p.who).locked.contains p.name && !s.usedUp p && (!s.gagged p.who (.fx p.spellFx) &&
           decide (p.effect.units ≤ (s.player p.who).effectsLeft)) && s.rangeFor t &&
-          s.aimOk (.of p.who none p.spellFx p.effect.toEffect) p.effect.toEffect t then
+          s.aimOk (.of p.who none p.spellFx p.effect.toEffect p.mon) p.effect.toEffect t then
         s.refFor p.who p.effect.toEffect t
       else none := by
   simp [State.trigRef, hc, State.trigCond]
@@ -13496,37 +13541,37 @@ theorem State.spLocks_eq_nil {s : State} {who : Side}
 /-- 效果被无效的怪兽没有封锁 -/
 theorem MonsterSpec.strip_spLock (spec : MonsterSpec) : spec.strip.spLock = none := rfl
 
-/-- **结界像**（「双方不是暗属性怪兽不能特殊召唤」）：等级 12 以下的怪兽是那个属性的话不被禁止，别的属性的被禁止，
+/-- **结界像**（「双方不是暗属性怪兽不能特殊召唤」）：是那个属性的怪兽不被禁止，别的属性的被禁止，
 哪种召唤方法都一样 -/
 theorem Oath.forbids_attrs {a : Attribute} {c : Card} {spec : MonsterSpec} (hk : c.kind = .monster spec)
-    (hl : spec.level ≤ 12) (how : SpHow) :
+    (how : SpHow) :
     ({ noSpecial := true, spExcept := some { attrs := [a] } } : Oath).forbids c how = (spec.attr != a) := by
-  simp [Oath.forbids, CardFilter.matches, CardFilter.monsterOk, hk, hl]
+  simp [Oath.forbids, CardFilter.matches, CardFilter.monsterOk, hk]
   cases spec.attr <;> cases a <;> decide
 
 /-- **正义盟军 D.D.阻隔虫**（「双方不能把光属性怪兽特殊召唤」）：只禁止那个属性的怪兽 -/
 theorem Oath.forbids_notAttrs {a : Attribute} {c : Card} {spec : MonsterSpec} (hk : c.kind = .monster spec)
-    (hl : spec.level ≤ 12) (how : SpHow) :
+    (how : SpHow) :
     ({ noSpecial := true, spExcept := some { notAttrs := [a] } } : Oath).forbids c how = (spec.attr == a) := by
-  simp [Oath.forbids, CardFilter.matches, CardFilter.monsterOk, hk, hl]
+  simp [Oath.forbids, CardFilter.matches, CardFilter.monsterOk, hk]
   cases spec.attr <;> cases a <;> decide
 
 /-- **后被称为龟的神**（「攻击力 1800 以下的怪兽不能特殊召唤」，`minAtk := some 1801`）：禁止攻击力比 `n` 低的；
 攻击力写着「?」的不禁止（`CardFilter.orAny`） -/
 theorem Oath.forbids_minAtk {n : Nat} {c : Card} {spec : MonsterSpec} (hk : c.kind = .monster spec)
-    (hl : spec.level ≤ 12) (how : SpHow) :
+    (how : SpHow) :
     ({ noSpecial := true, spExcept := some { minAtk := some n, orAny := true } } : Oath).forbids c how =
       (!spec.anyAtk && decide (spec.atk < n)) := by
-  cases ha : spec.anyAtk <;> simp [Oath.forbids, CardFilter.matches, CardFilter.monsterOk, hk, hl, ha]
+  cases ha : spec.anyAtk <;> simp [Oath.forbids, CardFilter.matches, CardFilter.monsterOk, hk, ha]
   by_cases h : n ≤ spec.atk <;> simp [h] <;> omega
 
 /-- **曾被称为神的龟**（「攻击力 1800 以上的怪兽不能特殊召唤」，`maxAtk := some 1799`）：禁止攻击力比 `n` 高的；
 攻击力写着「?」的不禁止 -/
 theorem Oath.forbids_maxAtk {n : Nat} {c : Card} {spec : MonsterSpec} (hk : c.kind = .monster spec)
-    (hl : spec.level ≤ 12) (how : SpHow) :
+    (how : SpHow) :
     ({ noSpecial := true, spExcept := some { maxAtk := some n, orAny := true } } : Oath).forbids c how =
       (!spec.anyAtk && decide (n < spec.atk)) := by
-  cases ha : spec.anyAtk <;> simp [Oath.forbids, CardFilter.matches, CardFilter.monsterOk, hk, hl, ha]
+  cases ha : spec.anyAtk <;> simp [Oath.forbids, CardFilter.matches, CardFilter.monsterOk, hk, ha]
   by_cases h : spec.atk ≤ n <;> simp [h] <;> omega
 
 
@@ -14234,7 +14279,7 @@ theorem State.directCond_foeHigher (s : State) (a m : Monster) (hm : m ∈ s.opp
 
 /-- 冰结界的水影：自己场上有表侧表示的超量怪兽、连接怪兽（没有等级）或者 `n` 星以上的怪兽的话不满足 -/
 theorem State.directCond_ownLevel (s : State) (a m : Monster) (n : Nat) (hm : m ∈ s.me.monsters)
-    (hu : m.faceUp = true) (hl : m.spec.hasLevel = false ∨ n < m.spec.level) :
+    (hu : m.faceUp = true) (hl : m.spec.hasLevel = false ∨ n < m.level) :
     s.directCond a (.ownLevel n) = false := by
   cases h : s.directCond a (.ownLevel n) with
   | false => rfl
@@ -14487,34 +14532,46 @@ theorem Aura.perMods_up (s : State) (who : Side) (m : Monster) (p : StatPer) (hd
       { atkUp := p.n * s.perCount who m p, defUp := if p.dfn then p.n * s.perCount who m p else 0 } := by
   simp [Aura.perMods, hd]
 
-/-- **团结之力**：数这张卡的控制者场上的表侧表示怪兽（卡片数据里的等级都在 12 以下） -/
-theorem State.perCount_myField (s : State) (who : Side) (m : Monster) (n : Nat)
-    (h : ∀ x ∈ (s.player who).monsters, x.orig.level ≤ 12) :
+/-- 场上的怪兽都满足什么条件都没有的 `CardFilter` -/
+theorem Monster.seen_matches (x : Monster) : ({} : CardFilter).matches x.seen = true := by
+  have h1 : ∀ c : Card, c.isMonster = true → ({} : CardFilter).matches c = true := by
+    intro c hc
+    unfold CardFilter.matches
+    cases hk : c.kind with
+    | monster spec => simp [CardFilter.monsterOk]
+    | spell _ _ _ _ => simp [Card.isMonster, hk] at hc
+    | trap _ _ _ _ _ => simp [Card.isMonster, hk] at hc
+  have h2 : (if x.asleep && x.faceUp then x.toCard.lying else x.toCard).isMonster = true := by
+    split
+    · cases hg : x.orig.gemini <;> simp [Card.lying, Monster.toCard, Card.isMonster, hg]
+    · rfl
+  unfold Monster.seen
+  dsimp only
+  split
+  · exact h1 _ h2
+  · refine h1 _ ?_
+    generalize (if x.asleep && x.faceUp then x.toCard.lying else x.toCard) = c at h2
+    cases hk : c.kind <;> simp_all [Card.atLevel, Card.isMonster]
+
+/-- **团结之力**：数这张卡的控制者场上的表侧表示怪兽 -/
+theorem State.perCount_myField (s : State) (who : Side) (m : Monster) (n : Nat) :
     s.perCount who m { f := {}, n, myField := true, dfn := true } =
       (s.player who).monsters.countP (·.faceUp) := by
   simp only [State.perCount, ite_true, ite_false, Bool.false_eq_true, Nat.add_zero, Bool.or_false, Bool.false_and,
     Bool.not_false, Bool.and_true]
   apply List.countP_congr
-  intro x hx
-  have hm : ({} : CardFilter).matches x.seen = true := by
-    unfold Monster.seen
-    split
-    · cases hg : x.orig.gemini <;>
-        simp [CardFilter.matches, Card.lying, Monster.toCard, CardFilter.monsterOk, hg, h x hx]
-    · simp [CardFilter.matches, Monster.toCard, CardFilter.monsterOk, h x hx]
-  simp [hm]
+  intro x _
+  simp [Monster.seen_matches x]
 
 /-- **魔导师之力**：数这张卡的控制者的魔法与陷阱区的全部的卡（盖放的、场地区域的、灵摆区域的也数：ygopro 的
 `LOCATION_ONFIELD` 的 `TYPE_SPELL+TYPE_TRAP`），和连锁上那一方发动的卡 -/
-theorem State.perCount_mySpellTraps_all (s : State) (who : Side) (m : Monster) (n : Nat)
-    (h : ∀ c ∈ (s.player who).spellTraps, ∀ spec, c.card.kind = .monster spec → spec.level ≤ 12)
-    (hc : ∀ c ∈ s.chainCards who, ∀ spec, c.kind = .monster spec → spec.level ≤ 12) :
+theorem State.perCount_mySpellTraps_all (s : State) (who : Side) (m : Monster) (n : Nat) :
     s.perCount who m { f := { sort := .any }, n, mySpellTraps := true, dfn := true, faceDown := true } =
       (s.player who).spellTraps.length + (s.chainCards who).length := by
   simp only [State.perCount, ite_true, ite_false, Bool.false_eq_true, Nat.zero_add, Nat.add_zero, Bool.or_true,
     Bool.true_and, Bool.not_false, Bool.true_or, Bool.and_true, Bool.false_and]
-  rw [List.countP_eq_length.mpr fun c hc' => CardFilter.any_matches c.card (h c hc'),
-    List.countP_eq_length.mpr fun c hc' => CardFilter.any_matches c (hc c hc')]
+  rw [List.countP_eq_length.mpr fun c _ => CardFilter.any_matches c.card,
+    List.countP_eq_length.mpr fun c _ => CardFilter.any_matches c]
 
 /-- **麻痹药**：「机械族以外」（`MonsterFilter.notRaces`）：机械族的怪兽不满足 -/
 theorem MonsterFilter.matches_notRaces {f : MonsterFilter} {who side : Side} {m : Monster}
@@ -15844,26 +15901,37 @@ theorem State.applySet_gone (s : State) (who : Side) (z : SetStat) (f : MonsterF
 
 /-- **「这张卡的攻击力变成那只怪兽的攻击力」**：对象自己不变，变的是发动效果的怪兽 -/
 theorem State.applySet_copy (s : State) (who side : Side) (z : SetStat) (f : MonsterFilter) (t x : Nat) (m : Monster)
-    (hw : z.who = .one f) (hc : z.copy = true) (hf : s.findMon t = some (side, m)) (hu : m.faceUp = true) :
+    (hw : z.who = .one f) (hb : z.both = false) (hc : z.copy = true) (hf : s.findMon t = some (side, m))
+    (hu : m.faceUp = true) :
     s.applySet who z (some (.cards [t, x])) =
       (s.updateMonster .mine x (s.setSelf side z m)).updateMonster .opp x (s.setSelf side z m) := by
-  simp [State.applySet, hw, hc, hf, hu]
+  simp [State.applySet, hw, hb, hc, hf, hu]
 
 /-- **以自己为对象的「攻击力变成……」是自己的效果给自己的**（电控魔术师、No.94 极冰姬 晶零；`SetStat.own`）：这一环记着的
 对象 `t` 就是发动的怪兽时才算，以别的怪兽为对象的话那只怪兽的效果被无效也还在 -/
 theorem State.applySet_own (s : State) (who side : Side) (z : SetStat) (f : MonsterFilter) (t x : Nat) (m : Monster)
-    (hw : z.who = .one f) (hc : z.copy = false) (hg : z.gain = false) (hf : s.findMon t = some (side, m))
-    (hu : m.faceUp = true) :
+    (hw : z.who = .one f) (hb : z.both = false) (hc : z.copy = false) (hg : z.gain = false)
+    (hf : s.findMon t = some (side, m)) (hu : m.faceUp = true) :
     s.applySet who z (some (.cards [t, x])) =
       s.updateMonster side t (s.setMon who side { z with own := z.own && t == x }) := by
-  simp [State.applySet, hw, hc, hg, hf, hu]
+  simp [State.applySet, hw, hb, hc, hg, hf, hu]
+
+/-- 等级变化不改变现在的攻击力 -/
+@[simp] theorem Monster.relevel_startAtk (m : Monster) (o : Option LvOp) (own : Bool) :
+    (m.relevel o own).startAtk = m.startAtk := by
+  unfold Monster.relevel; split <;> rfl
 
 /-- 变成对象现在的攻击力 -/
 theorem State.setSelf_copy (s : State) (side : Side) (z : SetStat) (m x : Monster) (hx : x.faceUp = true)
     (hc : z.copy = true) (ha : z.atk = true) (hv : z.val = .same) :
     (s.setSelf side z m x).startAtk = s.atkOf side m := by
-  cases hd : z.dfn <;>
-    simp [State.setSelf, hx, hc, ha, hv, hd, Monster.fixAtk, Monster.fixDfn, Monster.startAtk]
+  have h : (s.setSelf side z m x).startAtk = (if z.dfn then
+      (x.fixAtk { n := s.atkOf side m, seen := s.upIds x, own := z.own }).fixDfn
+        { n := s.defOf side m, seen := s.upIds x, own := z.own }
+      else x.fixAtk { n := s.atkOf side m, seen := s.upIds x, own := z.own }).startAtk := by
+    simp [State.setSelf, hx, hc, ha, hv]
+  rw [h]
+  cases z.dfn <;> rfl
 
 /-- **暗叛逆超量龙**：对象的攻击力变成一半，这张卡的攻击力上升同样的数值 -/
 theorem State.setSelf_gain (s : State) (side : Side) (z : SetStat) (m x : Monster) (hx : x.faceUp = true)
@@ -16012,17 +16080,17 @@ theorem State.atkPerBonus_noAtk (s : State) (side : Side) {m : Monster} {p : Sta
     (hn : p.noAtk = true) {z : List Nat} : s.atkPerBonus side m z = 0 := by
   simp [State.atkPerBonus, h, hn]
 
-/-- **命运女郎**：数的是这张卡自己的等级（`StatPer.me`、`StatPer.sum`） -/
+/-- **命运女郎**：数的是这张卡自己现在的等级（`StatPer.me`、`StatPer.sum`） -/
 theorem State.perCount_me (s : State) (side : Side) (m : Monster) (f : CardFilter) (n : Nat) :
-    s.perCount side m { f, n, me := true, sum := some .level } = m.spec.level := by
+    s.perCount side m { f, n, me := true, sum := some .level } = m.level := by
   simp [State.perCount, StatSum.of]
 
 /-- **计算器人**：自己场上表侧表示的怪兽的等级合计（超量怪兽、连接怪兽没有等级，算 0） -/
 theorem State.perCount_levels (s : State) (side : Side) (m : Monster) (n : Nat) :
     s.perCount side m { f := { sort := .any }, n, myField := true, sum := some .level } =
       (((s.player side).monsters.filter fun x => x.faceUp && CardFilter.matches { sort := .any } x.seen).map
-        (·.spec.level)).sum := by
-  have h : StatSum.level.of = fun x : Monster => x.spec.level := rfl
+        Monster.level).sum := by
+  have h : StatSum.level.of = Monster.level := rfl
   simp [State.perCount, h]
 
 /-- **寄生体 壁虱**：只数双方场上的衍生物（`StatPer.tokens`） -/
@@ -16357,13 +16425,36 @@ theorem State.boundSafe_banish (s : State) (side : Side) (c : SetCard) (h : c.ca
 /-! ### 对象 -/
 
 /-- 没有对象的效果（黑洞、神圣防护罩 -反射镜力-）不看「不能成为效果的对象」 -/
-theorem State.aimOk_none (s : State) (x : Source) (e : Effect) (h : e.aimsEvent = false) : s.aimOk x e none = true := by
-  simp [State.aimOk, h]
+theorem State.aimOk_none (s : State) (x : Source) (e : Effect) (h : e.aimsEvent = false)
+    (h2 : s.selfAim x e none = true) : s.aimOk x e none = true := by
+  simp [State.aimOk, h, h2]
 
-/-- 以 1 只怪兽为对象：能成为对象的条件就是它没有挡得住这个效果的保护（`State.unaimable`） -/
+/-- 不是「攻击力（等级）变成……」的效果没有和发动的怪兽自己有关的条件 -/
+theorem State.selfAim_free (s : State) (x : Source) (e : Effect) (m : Option Monster) (h : ∀ z, e ≠ .setStat z) :
+    s.selfAim x e m = true := by
+  unfold State.selfAim
+  split
+  · rename_i z
+    exact absurd rfl (h z)
+  · rfl
+
+/-- **「以另外 1 只……为对象」不能选自己**（三角蜻蜓龙、星辉龙、复制植物） -/
+theorem State.selfAim_others (s : State) (x : Source) (z : SetStat) (f : MonsterFilter) (m : Monster)
+    (hz : z.who = .one f) (hf : f.others = true) (hx : x.id = some m.id) :
+    s.selfAim x (.setStat z) (some m) = false := by
+  simp [State.selfAim, hz, hf, hx]
+
+/-- **等级要和自己不一样**（幻木龙、机关傀儡-齿轮变速者；`SetStat.lvMoves`）：对象现在的等级和自己的一样的话不能选 -/
+theorem State.selfAim_same (s : State) (x : Source) (z : SetStat) (f : MonsterFilter) (side : Side) (i : Nat)
+    (m y : Monster) (hz : z.who = .one f) (hm : z.lvMoves = true) (hv : z.lv = some .same) (hx : x.id = some i)
+    (hy : s.findMon i = some (side, y)) (hl : y.level = m.level) : s.selfAim x (.setStat z) (some m) = false := by
+  simp [State.selfAim, hz, hm, hv, hx, hy, hl]
+
+/-- 以 1 只怪兽为对象：能成为对象的条件就是它没有挡得住这个效果的保护（`State.unaimable`），满足和发动的怪兽自己有关的
+条件（`State.selfAim`） -/
 theorem State.aimOk_monster (s : State) (x : Source) (e : Effect) (side : Side) (i : Nat) {m : Monster}
     (hm : (s.player side).monsters[i]? = some m) :
-    s.aimOk x e (some (.monster side i)) = !s.unaimable x side m := by
+    s.aimOk x e (some (.monster side i)) = (!s.unaimable x side m && s.selfAim x e (some m)) := by
   simp [State.aimOk, hm]
 
 /-- **魔法·陷阱卡不能以有保护的怪兽为对象**：发动成功的话，对象的怪兽（支付代价之后的局面里）能成为这张卡的对象 -/
@@ -16389,7 +16480,7 @@ theorem State.activateCard_aims {s x : State} {fromHand : Bool} {i : Nat} {d : L
 /-- **怪兽的诱发效果也不能以有保护的怪兽为对象** -/
 theorem State.trigRef_unaimable (s : State) (p : Pend) (side : Side) (i : Nat) {m : Monster}
     (hm : (s.player side).monsters[i]? = some m)
-    (h : s.unaimable (.of p.who none p.spellFx p.effect.toEffect) side m = true) :
+    (h : s.unaimable (.of p.who none p.spellFx p.effect.toEffect p.mon) side m = true) :
     s.trigRef p (some (.monster side i)) = none := by
   simp [State.trigRef, State.aimOk_monster s _ _ side i hm, h]
 
@@ -16435,6 +16526,7 @@ theorem State.aimOk_attacker (s : State) (x : Source) (e : Effect) (he : e.aimsE
     (hd : ∀ k b a, e ≠ .destroySummoned k b a) {b : Attack} (hb : s.battle = some b) {m : Monster}
     (hm : (s.player x.who.other).monster? b.attacker = some m) :
     s.aimOk x e none = !s.unaimable x x.who.other m := by
+  have hs := State.selfAim_free s x e none fun z hz => by simp [hz, Effect.aimsEvent] at he
   cases e with
   | destroySummoned k b a => exact absurd rfl (hd k b a)
   | _ => simp_all [State.aimOk]
@@ -16700,10 +16792,9 @@ theorem FluxWhen.holds_none (s : State) (who : Side) (c : Option Monster) (m : M
 
 /-- **电控独眼巨人**：自己有手卡的话不满足 -/
 theorem FluxWhen.holds_noHand (s : State) (who : Side) (c : Option Monster) (m : Monster)
-    (h : (s.player who).hand ≠ [])
-    (hl : ∀ d ∈ (s.player who).hand, ∀ spec, d.kind = .monster spec → spec.level ≤ 12) :
+    (h : (s.player who).hand ≠ []) :
     (FluxWhen.count { f := { sort := .any }, myHand := true } 0 (some 0)).holds s who c m = false := by
-  rw [FluxWhen.holds_none, State.perCount_hand s who m 1 false false hl]
+  rw [FluxWhen.holds_none, State.perCount_hand s who m 1 false false]
   simpa using h
 
 /-- 「自己的回合」（破邪之魔法壁）：回合玩家的卡满足，对方的卡不满足；「对方的回合」相反 -/
@@ -16736,7 +16827,7 @@ theorem FluxWhen.holds_kin_mixed (s : State) (who : Side) (c : Option Monster) (
 
 /-- **强者的苦痛**：下降 100 × 等级，超量怪兽、连接怪兽（没有等级）不变 -/
 theorem State.perCount_ownLevel (s : State) (side : Side) (m : Monster) :
-    s.perCount side m { f := {}, me := true, sum := some .level } = m.spec.level := by
+    s.perCount side m { f := {}, me := true, sum := some .level } = m.level := by
   simp [State.perCount, StatSum.of]
 
 /-- **「卡名不同的……」**（光道龙 格拉古尼斯）：最多和墓地里满足条件的卡一样多 -/
@@ -18852,5 +18943,135 @@ theorem State.ignite_sweepOthers_none (s : State) (i : Nat) (ts : List Nat) (t :
     intro x hx
     simp [Sweep.strikes, hw, h1 x hx]
   simp [State.ignite, hm, hg, this]
+
+/-! ## 等级变化（波动共鸣、骚骚虫、复制植物、光子卫星……；`Monster.lvs`、`SetStat.lv`） -/
+
+/-- 等级没有变化过的怪兽：现在的等级就是卡上写的 -/
+theorem Monster.level_nil {m : Monster} (h : m.lvs = []) : m.level = m.spec.level := by simp [Monster.level, h]
+
+/-- 没有等级的怪兽（超量怪兽、连接怪兽）等级不变 -/
+theorem Monster.relevel_noLevel {m : Monster} (h : m.spec.hasLevel = false) (o : Option LvOp) (own : Bool) :
+    m.relevel o own = m := by simp [Monster.relevel, h]
+
+/-- **等级最少是 1**：变化过的等级不会是 0 -/
+theorem Monster.level_pos {m : Monster} (h : m.spec.hasLevel = true) (hl : m.lvs ≠ []) : 1 ≤ m.level := by
+  have : m.lvs.isEmpty = false := by simpa using hl
+  simp only [Monster.level, this, h, Bool.not_true, Bool.or_self, Bool.false_eq_true, ↓reduceIte]
+  omega
+
+/-- 再变化一次之后的等级：在变化之前的数值（中途可以不到 1）上算 -/
+theorem Monster.relevel_level {m : Monster} (h : m.spec.hasLevel = true) (o : LvOp) (own : Bool) :
+    (m.relevel (some o) own).level =
+      max 1 (o.app (m.lvs.foldl (fun n x => x.1.app n) (m.spec.level : Int))).toNat := by
+  simp [Monster.relevel, h, Monster.level, List.foldl_append]
+
+/-- **「变成 `n` 星」**：不管之前上升下降了多少，等级就是 `n` -/
+theorem Monster.relevel_to {m : Monster} (h : m.spec.hasLevel = true) {n : Nat} (hn : 1 ≤ n) (own : Bool) :
+    (m.relevel (some (.to n)) own).level = n := by
+  rw [Monster.relevel_level h]
+  show max 1 ((n : Int)).toNat = n
+  omega
+
+/-- **「上升 `n` 星」**（骚骚虫）：没有变化过的怪兽的等级加上 `n` -/
+theorem Monster.relevel_up {m : Monster} (h : m.spec.hasLevel = true) (hl : m.lvs = []) (h1 : 1 ≤ m.spec.level)
+    (n : Nat) (own : Bool) : (m.relevel (some (.up n)) own).level = m.spec.level + n := by
+  rw [Monster.relevel_level h, hl]
+  show max 1 ((m.spec.level : Int) + n).toNat = _
+  omega
+
+/-- **「下降 `n` 星」**：没有变化过的怪兽的等级减去 `n`，最少是 1 -/
+theorem Monster.relevel_down {m : Monster} (h : m.spec.hasLevel = true) (hl : m.lvs = []) (n : Nat) (own : Bool) :
+    (m.relevel (some (.down n)) own).level = max 1 (m.spec.level - n) := by
+  rw [Monster.relevel_level h, hl]
+  show max 1 ((m.spec.level : Int) - n).toNat = _
+  omega
+
+/-- 等级变化不改变有没有等级 -/
+@[simp] theorem Monster.relevel_spec (m : Monster) (o : Option LvOp) (own : Bool) :
+    (m.relevel o own).spec = m.spec := by
+  unfold Monster.relevel; split <;> rfl
+
+/-- **先「变成 `n` 星」再上升**：照样加上去 -/
+theorem Monster.relevel_to_up {m : Monster} (h : m.spec.hasLevel = true) (n k : Nat) (h1 : 1 ≤ n) (a b : Bool) :
+    ((m.relevel (some (.to n)) a).relevel (some (.up k)) b).level = n + k := by
+  rw [Monster.relevel_level (by simpa using h)]
+  simp only [Monster.relevel, h, ↓reduceIte, Option.toList_some, List.map_cons, List.map_nil, List.foldl_append,
+    List.foldl_cons, List.foldl_nil]
+  show max 1 ((n : Int) + k).toNat = _
+  omega
+
+/-- **下降到不到 1 之后再上升**：中途的数值不停在 1（ygopro 把上升下降加在一起，最后才看是不是不到 1） -/
+theorem Monster.relevel_down_up {m : Monster} (h : m.spec.hasLevel = true) (hl : m.lvs = []) (n k : Nat) (a b : Bool) :
+    ((m.relevel (some (.down n)) a).relevel (some (.up k)) b).level = max 1 (m.spec.level + k - n) := by
+  rw [Monster.relevel_level (by simpa using h)]
+  simp only [Monster.relevel, h, ↓reduceIte, Option.toList_some, List.map_cons, List.map_nil, List.foldl_append,
+    List.foldl_cons, List.foldl_nil, hl]
+  show max 1 ((m.spec.level : Int) - n + k).toNat = _
+  omega
+
+/-- **自己的效果给自己的等级变化在效果被无效时消失**（复制植物；ygopro 的 `RESET_DISABLE`） -/
+theorem Monster.negate_relevel_own (m : Monster) (o : LvOp) : (m.relevel (some o) true).negate.lvs = m.negate.lvs := by
+  simp only [Monster.negate, Monster.relevel]
+  split <;> simp
+
+/-- 别的卡给的等级变化在效果被无效之后还在 -/
+theorem Monster.negate_relevel {m : Monster} (h : m.spec.hasLevel = true) (o : LvOp) :
+    (m.relevel (some o) false).negate.lvs = m.negate.lvs ++ [(o, false)] := by
+  simp [Monster.negate, Monster.relevel, h]
+
+/-- 变成里侧守备表示的话等级的变化都没有了 -/
+theorem Monster.turnSet_lvs (m : Monster) (h : (m.faceUp && m.spec.canTurnSet) = true) : m.turnSet.lvs = [] := by
+  simp only [Monster.turnSet, h, ↓reduceIte, Monster.doze]
+
+/-- 离场的话变回卡上写的等级：变成的卡和等级没有变化过一样 -/
+theorem Monster.relevel_toCard (m : Monster) (o : Option LvOp) (own : Bool) : (m.relevel o own).toCard = m.toCard := by
+  unfold Monster.relevel; split <;> rfl
+
+/-- **按条件选卡时看现在的等级**（`Monster.seen`；仪式召唤解放场上的怪兽、数「……星怪兽」）：等级变化过的怪兽的等级是
+`Monster.level` -/
+theorem Monster.seen_level (m : Monster) (h : m.lvs ≠ []) (spec : MonsterSpec) (hk : m.seen.kind = .monster spec) :
+    spec.level = m.level := by
+  have : m.lvs.isEmpty = false := by simpa using h
+  simp only [Monster.seen, this, Bool.false_eq_true, ↓reduceIte] at hk
+  generalize (if m.asleep && m.faceUp then m.toCard.lying else m.toCard) = c at hk
+  unfold Card.atLevel at hk
+  split at hk
+  · simp only [CardKind.monster.injEq] at hk
+    exact hk ▸ rfl
+  · rename_i hn
+    exact absurd hk (hn spec)
+
+/-- **只改变等级的效果**（骚骚虫、波动共鸣）：对象表侧表示的话等级这样变化一次（不是它自己的效果给的），别的都不变 -/
+theorem State.setMon_level (s : State) (who side : Side) (w : SetWho) (o : LvOp) (mv : Bool) (m : Monster)
+    (h : m.faceUp = true) :
+    s.setMon who side { who := w, val := .same, atk := false, lv := some (.op o), lvMoves := mv } m =
+      m.relevel (some o) false := by
+  have h1 : (m.plus 0 false) = m := rfl
+  simp only [State.setMon, h, SetStat.needsDef, State.setVals, LvVal.op?, Option.bind_some]
+  simp [Monster.negateIf, h1]
+  unfold Monster.relevel
+  split <;> rfl
+
+/-- **变成对象现在的等级**（复制植物、幻木龙）：自己的等级变成对象现在的等级 -/
+theorem State.setSelf_level (s : State) (side : Side) (w : SetWho) (own : Bool) (m x : Monster) (hx : x.faceUp = true)
+    (hl : x.spec.hasLevel = true) (hm : 1 ≤ m.level) :
+    (s.setSelf side { who := w, val := .same, atk := false, copy := true, own, lv := some .same } m x).level =
+      m.level := by
+  simp only [State.setSelf, hx, Bool.not_true, Bool.false_eq_true, ↓reduceIte, LvVal.self?, Option.bind_some]
+  exact Monster.relevel_to hl hm own
+
+/-- **两只的等级都变成合计**（光子卫星、行列怪兽 枪之香车）：发动的怪兽已经不在场上的话什么也不变 -/
+theorem State.setBoth_gone (s : State) (z : SetStat) (t : Nat) (m : Monster) (x : Nat) (h : s.findMon x = none) :
+    s.setBoth z t m x = s := by simp [State.setBoth, h]
+
+/-- 两只里有一只变成里侧表示的话什么也不变 -/
+theorem State.setBoth_faceDown (s : State) (z : SetStat) (t : Nat) (m y : Monster) (side : Side) (x : Nat)
+    (hy : s.findMon x = some (side, y)) (h : (m.faceUp && y.faceUp) = false) : s.setBoth z t m x = s := by
+  simp only [State.setBoth, hy, h, Bool.false_eq_true, ↓reduceIte]
+
+/-- **「变成 `k` 星」不能以现在就是 `k` 星的怪兽为对象**（波动共鸣；`SetStat.lvMoves`） -/
+theorem State.setHits_level (s : State) (who side : Side) (z : SetStat) (f : MonsterFilter) (m : Monster)
+    (hz : z.lvMoves = true) (hv : z.lv = some (.op (.to m.level))) : s.setHits who side z f m = false := by
+  simp [State.setHits, hz, hv, LvVal.moves]
 
 end YuGiOh

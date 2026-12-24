@@ -23,7 +23,7 @@ POS_FACEUP_ATTACK, POS_FACEDOWN_ATTACK, POS_FACEUP_DEFENSE, POS_FACEDOWN_DEFENSE
 POS_FACEUP, POS_FACEDOWN = 0x5, 0xA
 TYPE_MONSTER, TYPE_SPELL, TYPE_TRAP, TYPE_LINK, TYPE_FIELD = 0x1, 0x2, 0x4, 0x4000000, 0x80000
 TYPE_FUSION, TYPE_SYNCHRO, TYPE_XYZ, TYPE_TOKEN = 0x40, 0x2000, 0x800000, 0x4000
-QUERY_CODE, QUERY_POSITION, QUERY_ATTACK, QUERY_DEFENSE = 0x1, 0x2, 0x100, 0x200
+QUERY_CODE, QUERY_POSITION, QUERY_LEVEL, QUERY_ATTACK, QUERY_DEFENSE = 0x1, 0x2, 0x10, 0x100, 0x200
 QUERY_OVERLAY_CARD, QUERY_EQUIP_CARD, QUERY_STATUS = 0x10000, 0x4000, 0x80000
 DUEL_ATTACK_FIRST_TURN, DUEL_PSEUDO_SHUFFLE = 0x02, 0x10
 PROCESSOR_BUFFER_LEN, PROCESSOR_WAITING, PROCESSOR_END = 0x0FFFFFFF, 0x10000000, 0x20000000
@@ -317,7 +317,10 @@ def parse_messages(data: bytes) -> list[dict]:
         elif t in (MSG["ANNOUNCE_RACE"], MSG["ANNOUNCE_ATTRIB"]):
             m["player"] = r.u8()
             r.skip(5)
-        elif t in (MSG["ANNOUNCE_CARD"], MSG["ANNOUNCE_NUMBER"]):
+        elif t == MSG["ANNOUNCE_NUMBER"]:
+            m["player"] = r.u8()
+            m["options"] = [r.u32() for _ in range(r.u8())]
+        elif t == MSG["ANNOUNCE_CARD"]:
             m["player"] = r.u8()
             r.skip(4 * r.u8())
         elif t == MSG["CARD_HINT"]:
@@ -359,6 +362,7 @@ class FieldCard:
     defense: int | None = None
     overlay: list[int] = field(default_factory=list)
     equip: dict | None = None
+    level: int | None = None
 
 
 class Duel:
@@ -426,7 +430,8 @@ class Duel:
         self.e.lib.set_responseb(self.p, b)
 
     def query(self, player: int, location: int) -> list[FieldCard]:
-        flag = QUERY_CODE | QUERY_POSITION | QUERY_ATTACK | QUERY_DEFENSE | QUERY_EQUIP_CARD | QUERY_OVERLAY_CARD
+        flag = (QUERY_CODE | QUERY_POSITION | QUERY_LEVEL | QUERY_ATTACK | QUERY_DEFENSE | QUERY_EQUIP_CARD
+                | QUERY_OVERLAY_CARD)
         buf = ctypes.create_string_buffer(0x10000)
         n = self.e.lib.query_field_card(self.p, player, location, flag, buf, 0)
         r = Reader(buf.raw[:n])
@@ -441,13 +446,14 @@ class Duel:
             qflag = r.u32()
             code = r.u32() if qflag & QUERY_CODE else 0
             info = loc_info(r.u32()) if qflag & QUERY_POSITION else {}
+            level = r.i32() if qflag & QUERY_LEVEL else None
             atk = r.i32() if qflag & QUERY_ATTACK else None
             dfn = r.i32() if qflag & QUERY_DEFENSE else None
             equip = loc_info(r.u32()) if qflag & QUERY_EQUIP_CARD else None
             overlay = [r.u32() for _ in range(r.i32())] if qflag & QUERY_OVERLAY_CARD else []
             r.pos = start + length
             out.append(FieldCard(code, self.e.names.get(code, str(code)), player, location,
-                                 info.get("seq", seq), info.get("pos", 0), atk, dfn, overlay, equip))
+                                 info.get("seq", seq), info.get("pos", 0), atk, dfn, overlay, equip, level))
             seq += 1
         return out
 

@@ -258,15 +258,15 @@ def lean_view(s: dict) -> dict:
             lp=pl["lp"], hand=sorted(pl["hand"]), deck=list(pl["deck"]), grave=sorted(pl["grave"]),
             banished=sorted(pl["banished"]), extra=sorted(pl["extra"]), extraUp=sorted(pl.get("extraUp", [])),
             # the same order as `ygo_view` (`repr`: face-down monsters have `None` for ATK and DEF)
-            monsters=sorted((monster_key(m["name"], m["pos"], m["atk"], m["def"], len(m["mats"]))
+            monsters=sorted((monster_key(m["name"], m["pos"], m["level"], m["atk"], m["def"], len(m["mats"]))
                              for m in pl["monsters"]), key=repr),
             spellTraps=sorted((c["name"], c["faceUp"]) for c in pl["spellTraps"]))
     return out
 
 
-def monster_key(name: str, pos: str, atk: int, dfn: int, mats: int) -> tuple:
-    # a face-down monster's ATK and DEF are not compared
-    return (name, pos, atk, dfn, mats) if pos != "faceDown" else (name, pos, None, None, mats)
+def monster_key(name: str, pos: str, level: int, atk: int, dfn: int, mats: int) -> tuple:
+    # a face-down monster's Level, ATK and DEF are not compared
+    return (name, pos, level, atk, dfn, mats) if pos != "faceDown" else (name, pos, None, None, None, mats)
 
 
 def ygo_view(ctx: Context, duel: ocg.Duel) -> dict:
@@ -279,8 +279,8 @@ def ygo_view(ctx: Context, duel: ocg.Duel) -> dict:
         for c in duel.query(p, MZONE):
             atk = c.atk if c.atk is not None else 0
             dfn = c.defense if c.defense is not None else 0
-            mons.append(monster_key(ctx.name(c.code), POS_NAME.get(c.pos, str(c.pos)), max(atk, 0), max(dfn, 0),
-                                    len(c.overlay)))
+            mons.append(monster_key(ctx.name(c.code), POS_NAME.get(c.pos, str(c.pos)), c.level or 0, max(atk, 0),
+                                    max(dfn, 0), len(c.overlay)))
         sts = [(ctx.name(c.code), bool(c.pos & ocg.POS_FACEUP)) for c in duel.query(p, SZONE)]
         ex = duel.query(p, EXTRA)
         out[side] = dict(lp=max(lps[p], 0), hand=sorted(names(HAND)), deck=list(reversed(names(DECK))),
@@ -889,6 +889,8 @@ class Run:
                 pass
             elif n == "SELECT_OPTION" and self.answer_option(q):
                 pass
+            elif n == "ANNOUNCE_NUMBER" and self.answer_number(q):
+                pass
             else:
                 return
         raise Desync("ygopro keeps asking")
@@ -919,6 +921,19 @@ class Run:
                          f"{self.ctx.name(intent['desc'] >> 4)}, not effect {intent['desc'] & 15}")
         self.plan.remove(intent)
         self.respond(q["options"].index(intent["desc"]))
+        return True
+
+    def answer_number(self, q: dict) -> bool:
+        """The Level declared when the card is activated ("declare a Level between 1 and 3", Falling Current:
+        `Duel.AnnounceLevel(tp,1,3,lv)`): the first effect of the card (`Card.alt`) declares 1, the next one 2, ..."""
+        intent = next((i for i in self.plan if i["what"] == "option" and "desc" in i), None)
+        if intent is None:
+            return False
+        number = (intent["desc"] & 15) + 1
+        if number not in q["options"]:
+            raise Desync(f"ygopro offers the numbers {q['options']}, not {number}")
+        self.plan.remove(intent)
+        self.respond(q["options"].index(number))
         return True
 
     def mode_desc(self, a: dict, s: dict) -> int | None:

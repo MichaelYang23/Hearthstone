@@ -863,6 +863,8 @@ theorem State.setMon_id (s : State) (who side : Side) (z : SetStat) (m : Monster
   split
   · dsimp only
     rw [Monster.negateIf_id]
+    dsimp only
+    rw [Monster.relevel_id, Monster.plus_id]
     unfold State.setVals
     dsimp only
     split
@@ -877,8 +879,26 @@ theorem State.setSelf_id (s : State) (side : Side) (z : SetStat) (m x : Monster)
     (s.setSelf side z m x).id = x.id := by
   unfold State.setSelf
   dsimp only
-  repeat' split
-  all_goals rfl
+  split
+  · rfl
+  · split
+    · rw [Monster.relevel_id]
+      repeat' split
+      all_goals rfl
+    · rfl
+
+/-- 两只怪兽的等级都变成合计（`State.setBoth`）之后格子还是合法的 -/
+theorem State.ZonesOk.setBoth {s : State} {z : SetStat} {t : Nat} {m : Monster} {x : Nat} (h : s.ZonesOk) :
+    (s.setBoth z t m x).ZonesOk := by
+  have hg : ∀ (o : Option LvOp) (own : Bool) (a : Monster), (a.relevel o own).id = a.id := fun o own a =>
+    Monster.relevel_id a o own
+  unfold State.setBoth
+  split
+  · split
+    · exact State.ZonesOk.updateMonster (hg _ _) (State.ZonesOk.updateMonster (hg _ _)
+        (State.ZonesOk.updateMonster (hg _ _) (State.ZonesOk.updateMonster (hg _ _) h)))
+    · exact h
+  · exact h
 
 theorem State.ZonesOk.applySet {s : State} {who : Side} {z : SetStat} {r : Option Ref} {src : Option Source}
     (h : s.ZonesOk) : (s.applySet who z r src).ZonesOk := by
@@ -896,6 +916,8 @@ theorem State.ZonesOk.applySet {s : State} {who : Side} {z : SetStat} {r : Optio
   · rename_i t x _
     split
     · rename_i side m _
+      split
+      · exact h.setBoth
       split
       · dsimp only
         have h1 : (if z.copy then s else

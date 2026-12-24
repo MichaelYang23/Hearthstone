@@ -1960,6 +1960,13 @@ theorem State.setVals_pot (s : State) (side : Side) (z : SetStat) (m : Monster) 
   · rfl
   · cases z.atk <;> cases z.dfn <;> rfl
 
+/-- 等级变化（`Monster.relevel`）、攻击力另外的上升（`Monster.plus`）不改变潜力 -/
+theorem Monster.relevel_pot (m : Monster) (o : Option LvOp) (own : Bool) : (m.relevel o own).pot = m.pot := by
+  unfold Monster.relevel
+  split <;> rfl
+
+theorem Monster.plus_pot (m : Monster) (n : Nat) (own : Bool) : (m.plus n own).pot = m.pot := rfl
+
 /-- 不能改变表示形式了（`Monster.posChanged`）：潜力不变多 -/
 theorem Monster.noTurn_pot_le (m : Monster) (b : Bool) :
     ({ m with posChanged := m.posChanged || b } : Monster).pot ≤ m.pot := by
@@ -1989,8 +1996,9 @@ theorem State.setMon_pot_le (s : State) (who side : Side) (z : SetStat) (m : Mon
   unfold State.setMon
   split
   · refine Nat.le_trans (Monster.negateIf_pot_le _ _) ?_
-    rw [← State.setVals_pot s side z m]
-    exact Monster.noTurn_pot_le (s.setVals side z m) z.noTurn
+    rw [← State.setVals_pot s side z m, ← Monster.plus_pot (s.setVals side z m) z.plus z.own,
+      ← Monster.relevel_pot ((s.setVals side z m).plus z.plus z.own) (z.lv.bind LvVal.op?) z.own]
+    exact Monster.noTurn_pot_le _ z.noTurn
   · exact Nat.le_refl _
 
 /-- 发动的怪兽自己的攻击力变成对象的、上升对象失去的（`State.setSelf`）不改变潜力 -/
@@ -1998,8 +2006,27 @@ theorem State.setSelf_pot (s : State) (side : Side) (z : SetStat) (m x : Monster
     (s.setSelf side z m x).pot = x.pot := by
   unfold State.setSelf
   dsimp only
-  repeat' split
-  all_goals rfl
+  split
+  · rfl
+  · split
+    · rw [Monster.relevel_pot]
+      repeat' split
+      all_goals rfl
+    · rfl
+
+/-- 两只怪兽的等级都变成合计（`State.setBoth`）不改变预算 -/
+theorem State.setBoth_core (s : State) (z : SetStat) (t : Nat) (m : Monster) (x : Nat) :
+    (s.setBoth z t m x).core = s.core := by
+  unfold State.setBoth
+  split
+  · split
+    · dsimp only
+      rw [State.updateMonster_core _ _ _ _ (fun a => Monster.relevel_pot a _ _),
+        State.updateMonster_core _ _ _ _ (fun a => Monster.relevel_pot a _ _),
+        State.updateMonster_core _ _ _ _ (fun a => Monster.relevel_pot a _ _),
+        State.updateMonster_core _ _ _ _ (fun a => Monster.relevel_pot a _ _)]
+    · rfl
+  · rfl
 
 /-- 「攻击力变成……」（`Effect.setStat`）结算时预算不会增加 -/
 theorem State.applySet_core (s : State) (who : Side) (z : SetStat) (r : Option Ref) (src : Option Source) :
@@ -2020,6 +2047,8 @@ theorem State.applySet_core (s : State) (who : Side) (z : SetStat) (r : Option R
   · rename_i t x _
     split
     · rename_i side m _
+      split
+      · exact Nat.le_of_eq (State.setBoth_core _ _ _ _ _)
       split
       · dsimp only
         have h1 : (if z.copy then s else
@@ -2548,7 +2577,7 @@ theorem State.faceDown_pot (m : Monster) :
       Monster.doze { m with
                 pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0, own := {}, proofUsed := 0,
                 onceUsed := m.onceUsed && m.spec.keepsOnce, comboed := false, twice := false,
-                limit := .free, fatk := none, fdfn := none, batk := none, bdfn := none, made := none,
+                limit := .free, fatk := none, fdfn := none, batk := none, bdfn := none, lvs := [], made := none,
                 wards := [], immunes := [], grips := m.grips.filter (·.2.isNone), noTribute := false,
                 noRelease := false, direct := false, proven := false }
       else m).pot ≤ m.pot + 8 := by
@@ -2556,7 +2585,7 @@ theorem State.faceDown_pot (m : Monster) :
   · generalize hm' : ({ m with
         pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0, own := {}, proofUsed := 0,
         onceUsed := m.onceUsed && m.spec.keepsOnce, comboed := false, twice := false, limit := .free,
-        fatk := none, fdfn := none, batk := none, bdfn := none, made := none, wards := [],
+        fatk := none, fdfn := none, batk := none, bdfn := none, lvs := [], made := none, wards := [],
         immunes := [], grips := m.grips.filter (·.2.isNone), noTribute := false, noRelease := false,
         direct := false, proven := false } : Monster) = m'
     have := m'.reserve_le
@@ -2580,7 +2609,7 @@ theorem State.turnSet_pot (m : Monster) : m.turnSet.pot ≤ m.pot + 0 := by
     simp only [Bool.and_eq_true] at h
     have hr : ({ m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0,
                         own := {}, proofUsed := 0, comboed := false, twice := false, limit := .free,
-                        fatk := none, fdfn := none, batk := none, bdfn := none,
+                        fatk := none, fdfn := none, batk := none, bdfn := none, lvs := [],
                         made := none, wards := [], immunes := [], grips := m.grips.filter (·.2.isNone),
                         noTribute := false, noRelease := false, direct := false,
                         proven := false } : Monster).reserve = m.reserve := by
@@ -2599,14 +2628,14 @@ theorem State.turnSet_pot (m : Monster) : m.turnSet.pot ≤ m.pot + 0 := by
         | _ => simp_all [TrigWhen.onFlip]
     have h : ({ m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0,
                        own := {}, proofUsed := 0, comboed := false, twice := false, limit := .free,
-                       fatk := none, fdfn := none, batk := none, bdfn := none, made := none, wards := [],
+                       fatk := none, fdfn := none, batk := none, bdfn := none, lvs := [], made := none, wards := [],
                        immunes := [], grips := m.grips.filter (·.2.isNone), noTribute := false, noRelease := false,
                        direct := false, proven := false } :
           Monster).pot =
         4 + 33 * (2 - m.attacks) + (if m.summoned || m.posChanged then 0 else 4) +
           ({ m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0,
                     own := {}, proofUsed := 0, comboed := false, twice := false, limit := .free,
-                    fatk := none, fdfn := none, batk := none, bdfn := none, made := none, wards := [],
+                    fatk := none, fdfn := none, batk := none, bdfn := none, lvs := [], made := none, wards := [],
                     immunes := [], grips := m.grips.filter (·.2.isNone), noTribute := false, noRelease := false,
                     direct := false, proven := false } :
             Monster).reserve +

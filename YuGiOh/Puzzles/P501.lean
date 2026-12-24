@@ -1155,4 +1155,224 @@ theorem puzzle520_rules :
       some (["暗黑创世神", "恶魔召唤"], ["恶魔之镜", "生化植物", "骨鼠"], ["魔天老"]), none,
       some (["暗黑创世神", "恶魔召唤", "暗黑武装龙"], ["恶魔之镜", "生化植物", "骨鼠"], ["魔天老"])] := by decide +kernel
 
+/-! ## 残局 521：骚骚虫
+
+自己场上有双生精灵（4 星，攻 1900）和机械士兵（5 星，攻 1500），手卡有骚骚虫（从手卡送去墓地，场上 1 只表侧表示怪兽的等级上升 1 星），
+额外卡组有终焉守护者 阿德琉斯（5 星怪兽 2 只，攻 2600；取除 1 个素材，破坏对方场上 1 张表侧表示的卡）；对手场上有恶魔召唤
+（攻 2500），基本分 2600。
+
+双生精灵上升到 5 星，和机械士兵叠放。阿德琉斯破坏恶魔召唤，直接攻击。 -/
+
+def puzzle521 (lp : Nat) : State :=
+  State.setup { monsters := [geminiElf.toMonster, cyberSoldier.toMonster], hand := [noisyGnat],
+                extra := [adreusKeeperOfArmageddon] }
+    { lp, monsters := [summonedSkull.toMonster] }
+
+theorem puzzle521_line :
+    (puzzle521 2600).isLethal [.activate 0 (some (.monster .mine 0)), .pass, .pass, .extraSummon 0 [0, 1] false,
+      .pass, .pass, .ignite 0 [0] (some (.monster .opp 0)), .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide +kernel
+
+theorem puzzle521_wins : (puzzle521 2600).Wins := by win_search
+
+theorem puzzle521_lp2601 : ¬ (puzzle521 2601).Wins := by no_win_search
+
+/-- 骚骚虫、寂寂虫（从手卡送去墓地，让场上 1 只表侧表示怪兽的等级上升、下降 1 星）：自己的、对方的怪兽都可以；1 星的怪兽不能再下降，
+超量怪兽没有等级、里侧表示的怪兽都不能选。结果是（自己、对手的怪兽的等级，自己墓地的张数） -/
+theorem puzzle521_rules :
+    let s := fun h => State.setup { monsters := [clownZombie.toMonster, gemKnightPearl.toMonster], hand := [h] }
+      { monsters := [flamvellGuard.toMonster, geminiElf.toMonster .faceDown] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      [t.me.monsters.map (·.level), t.opp.monsters.map (·.level), [t.me.grave.length]];
+    let go := fun r => [Action.activate 0 (some r), .pass, .pass];
+    [see (s noisyGnat) (go (.monster .mine 0)), see (s noisyGnat) (go (.monster .opp 0)),
+      see (s silentStrider) (go (.monster .mine 0)), see (s silentStrider) (go (.monster .opp 0)),
+      see (s noisyGnat) (go (.monster .mine 1)), see (s noisyGnat) (go (.monster .opp 1))] =
+    [some [[3, 0], [1, 4], [1]], some [[2, 0], [2, 4], [1]], some [[1, 0], [1, 4], [1]], none, none, none] := by
+  decide +kernel
+
+/-- 暗黑蜘蛛让自己 1 只昆虫族怪兽上升 2 星，可以选自己；三角蜻蜓龙让自己另外 1 只怪兽上升 1 星，不能选自己，1 回合 1 次。
+结果是自己的怪兽的等级 -/
+theorem puzzle521_ignite_rules :
+    let s := fun c => State.setup { monsters := [Card.toMonster c, bigInsect.toMonster] }
+      { monsters := [basicInsect.toMonster] };
+    let see := fun (a : State) l => (a.run l).map fun t => t.me.monsters.map (·.level);
+    let go := fun r => [Action.ignite 0 [] (some r), .pass, .pass];
+    [see (s darkSpider) (go (.monster .mine 0)), see (s darkSpider) (go (.monster .mine 1)),
+      see (s darkSpider) (go (.monster .opp 0)), see (s deltaFlyer) (go (.monster .mine 1)),
+      see (s deltaFlyer) (go (.monster .mine 0)),
+      see (s deltaFlyer) (go (.monster .mine 1) ++ go (.monster .mine 1))] =
+    [some [3, 4], some [1, 6], none, some [3, 5], none, none] := by decide +kernel
+
+/-! ## 残局 522：复制植物
+
+自己场上有复制植物（1 星调整，攻 0；自己的等级变成场上另 1 只植物族怪兽现在的等级）、豌豆战士（4 星，植物族）和笑花（2 星，植物族，
+攻 900），额外卡组有废铁死亡恶魔（7 星，攻 2700）；对手场上有枪管百合（3 星，植物族，攻 1100），基本分 2500。
+
+自己场上没有 3 星的植物族怪兽，要以对手的枪管百合为对象：3 + 4 = 7。废铁死亡恶魔攻击枪管百合（1600），笑花直接攻击，
+1600 + 900 = 2500。 -/
+
+def puzzle522 (lp : Nat) : State :=
+  State.setup { monsters := [copyPlant.toMonster, beanSoldier.toMonster, laughingFlower.toMonster],
+                extra := [scrapArchfiend] }
+    { lp, monsters := [barrelLily.toMonster] }
+
+theorem puzzle522_line :
+    (puzzle522 2500).isLethal [.ignite 0 [] (some (.monster .opp 0)), .pass, .pass, .extraSummon 0 [0, 1] false,
+      .pass, .pass, .toBattle, .pass, .pass, .attack 1 (some 0), .pass, .pass, .pass, .pass, .attack 0 none,
+      .pass, .pass, .pass, .pass] = true := by decide +kernel
+
+theorem puzzle522_wins : (puzzle522 2500).Wins := by win_search
+
+theorem puzzle522_lp2501 : ¬ (puzzle522 2501).Wins := by no_win_search
+
+/-- 复制植物（等级变成另外 1 只植物族怪兽的等级）：对方的植物族怪兽也可以，不能选自己、别的种族。变成 4 星以后再用骚骚虫是 5 星，
+先用骚骚虫的话那 1 星不再算；之后禁忌的圣杯把复制植物的效果无效，自己变成的 4 星消失，骚骚虫的 1 星留下（2 星） -/
+theorem puzzle522_rules :
+    let s := State.setup { monsters := [copyPlant.toMonster, beanSoldier.toMonster, darkPlant.toMonster],
+                           hand := [noisyGnat, forbiddenChalice] }
+      { monsters := [barrelLily.toMonster, geminiElf.toMonster] };
+    let see := fun (a : State) l => (a.run l).map fun t => t.me.monsters.map (·.level);
+    let go := fun r => [Action.ignite 0 [] (some r), .pass, .pass];
+    let up := [Action.activate 0 (some (.monster .mine 0)), .pass, .pass];
+    [see s (go (.monster .opp 0)), see s (go (.monster .mine 1)), see s (go (.monster .mine 2)),
+      see s (go (.monster .mine 0)), see s (go (.monster .opp 1)), see s (go (.monster .mine 1) ++ up),
+      see s (up ++ go (.monster .mine 1)), see s (go (.monster .mine 1) ++ up ++ up)] =
+    [some [3, 4, 1], some [4, 4, 1], some [1, 4, 1], none, none, some [5, 4, 1], some [4, 4, 1],
+      some [2, 4, 1]] := by decide +kernel
+
+/-- 幻木龙（等级变成自己 1 只水属性龙族怪兽现在的等级）、机关傀儡-齿轮变速者（变成自己另外 1 只「机关傀儡」怪兽的等级）：
+等级已经一样的不能选，用骚骚虫让对方的等级变了就能选了 -/
+theorem puzzle522_copy_rules :
+    let s := fun c x y h => State.setup
+      { monsters := [Card.toMonster c, Card.toMonster x, Card.toMonster y], hand := [h] } {};
+    let see := fun (a : State) l => (a.run l).map fun t => t.me.monsters.map (·.level);
+    let go := fun r => [Action.ignite 0 [] (some r), .pass, .pass];
+    let up := [Action.activate 0 (some (.monster .mine 2)), .pass, .pass];
+    let d := s mythicTreeDragon mythicWaterDragon poweredTuner noisyGnat;
+    let g := s gimmickPuppetGearChanger gimmickPuppetScissorArms gimmickPuppetGearChanger noisyGnat;
+    [see d (go (.monster .mine 1)), see d (go (.monster .mine 2)), see d (up ++ go (.monster .mine 2)),
+      see g (go (.monster .mine 1)), see g (go (.monster .mine 2)), see g (up ++ go (.monster .mine 2)),
+      see g (go (.monster .mine 0))] =
+    [some [8, 8, 4], none, some [5, 8, 5], some [4, 4, 1], none, some [2, 4, 2], none] := by decide +kernel
+
+/-! ## 残局 523：发条士兵和发条战士
+
+自己场上有发条士兵（4 星；自己的等级上升 1 星、攻击力上升 400）和发条战士（4 星；自己场上 1 只「发条」怪兽的等级上升 1 星、攻击力上升
+600），额外卡组有终焉守护者 阿德琉斯（5 星怪兽 2 只，攻 2600）；对手场上有青眼白龙（攻 3000），基本分 2600。
+
+发条战士的效果要给自己，两只都是 5 星。给发条士兵的话它变成 6 星，叠放不了。阿德琉斯破坏青眼白龙，直接攻击。 -/
+
+def puzzle523 (lp : Nat) : State :=
+  State.setup { monsters := [windUpSoldier.toMonster, windUpWarrior.toMonster],
+                extra := [adreusKeeperOfArmageddon] }
+    { lp, monsters := [blueEyesWhiteDragon.toMonster] }
+
+theorem puzzle523_line :
+    (puzzle523 2600).isLethal [.ignite 0 [] none, .pass, .pass, .ignite 1 [] (some (.monster .mine 1)), .pass,
+      .pass, .extraSummon 0 [0, 1] false, .pass, .pass, .ignite 0 [0] (some (.monster .opp 0)), .pass, .pass,
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide +kernel
+
+theorem puzzle523_wins : (puzzle523 2600).Wins := by win_search
+
+theorem puzzle523_lp2601 : ¬ (puzzle523 2601).Wins := by no_win_search
+
+/-- 发条士兵（自己上升 1 星、400 攻击力）、发条犬（自己 2 星、600）、发条战士（自己 1 只「发条」怪兽 1 星、600，可以选自己）：各用一次。
+禁忌的圣杯（攻击力上升 400，效果无效）让发条士兵自己给的变化消失，发条战士给的留下。结果是自己的怪兽的（等级，攻击力） -/
+theorem puzzle523_rules :
+    let s := State.setup { monsters := [windUpSoldier.toMonster, windUpDog.toMonster, windUpWarrior.toMonster],
+                           hand := [forbiddenChalice] } {};
+    let see := fun (a : State) l => (a.run l).map fun t => t.me.monsters.map fun m => (m.level, t.atkOf .mine m);
+    let me := fun i => [Action.ignite i [] none, .pass, .pass];
+    let up := fun i => [Action.ignite 2 [] (some (.monster .mine i)), .pass, .pass];
+    let no := fun i => [Action.activate 0 (some (.monster .mine i)), .pass, .pass];
+    [see s (me 0 ++ me 1), see s (me 0 ++ me 0), see s (me 0 ++ up 0), see s (up 2), see s (up 2 ++ up 0),
+      see s (me 0 ++ no 0), see s (up 0 ++ no 0)] =
+    [some [(5, 2200), (5, 1800), (4, 1200)], none, some [(6, 2800), (3, 1200), (4, 1200)],
+      some [(4, 1800), (3, 1200), (5, 1800)], none, some [(4, 2200), (3, 1200), (4, 1200)],
+      some [(5, 2800), (3, 1200), (4, 1200)]] := by decide +kernel
+
+/-! ## 残局 524：光子卫星
+
+自己场上有 2 只光子卫星（1 星，攻 0；1 回合 1 次，自己和另 1 只「光子」怪兽的等级都变成两只现在的等级的合计），额外卡组有
+宝石骑士·珍珠（4 星怪兽 2 只，攻 2600）；对手场上没有卡，基本分 2600。
+
+两只各发动一次：1 + 1 = 2，2 + 2 = 4。合计用的是现在的等级，不是卡上写的。 -/
+
+def puzzle524 (lp : Nat) : State :=
+  State.setup { monsters := [photonSatellite.toMonster, photonSatellite.toMonster],
+                extra := [gemKnightPearl] } { lp }
+
+theorem puzzle524_line :
+    (puzzle524 2600).isLethal [.ignite 0 [] (some (.monster .mine 1)), .pass, .pass,
+      .ignite 1 [] (some (.monster .mine 0)), .pass, .pass, .extraSummon 0 [0, 1] false, .pass, .pass,
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide +kernel
+
+theorem puzzle524_wins : (puzzle524 2600).Wins := by win_search
+
+theorem puzzle524_lp2601 : ¬ (puzzle524 2601).Wins := by no_win_search
+
+/-- 光子卫星（自己和另外 1 只「光子」怪兽的等级都变成两只现在的等级合计）：第二只光子卫星按变过的等级算（1 + 5 = 6），不能选自己，
+1 回合 1 次。连锁月之书把其中一只变成里侧守备表示的话，两只都不变。结果是自己的怪兽的（等级，是不是表侧表示） -/
+theorem puzzle524_rules :
+    let s := State.setup
+      { monsters := [photonSatellite.toMonster, photonSatellite.toMonster, photonCrusher.toMonster] }
+      { spellTraps := [bookOfMoon.toSet] };
+    let see := fun (a : State) l => (a.run l).map fun t => t.me.monsters.map fun m => (m.level, m.faceUp);
+    let go := fun i j => [Action.ignite i [] (some (.monster .mine j)), .pass, .pass];
+    let moon := fun k => [Action.ignite 0 [] (some (.monster .mine 2)), .activateSet 0 (some (.monster .mine k)),
+      .pass, .pass];
+    [see s (go 0 2), see s (go 0 2 ++ go 1 2), see s (go 0 2 ++ go 1 0), see s (go 0 0), see s (go 0 2 ++ go 0 1),
+      see s (moon 0), see s (moon 2)] =
+    [some [(5, true), (1, true), (5, true)], some [(5, true), (6, true), (6, true)],
+      some [(6, true), (6, true), (5, true)], none, none, some [(1, false), (1, true), (4, true)],
+      some [(1, true), (1, true), (4, false)]] := by decide +kernel
+
+/-! ## 残局 525：寂寂虫
+
+自己场上有巨斧袭击者（4 星）和机械士兵（5 星），手卡有与奈落的契约（暗属性仪式怪兽的仪式魔法，解放的怪兽等级合计正好和它相同）、杰拉
+（8 星，攻 2800）和寂寂虫（从手卡送去墓地，场上 1 只怪兽的等级下降 1 星）；对手场上有恶魔召唤（攻 2500），基本分 300。
+
+4 + 5 = 9 不行，要正好是 8：两只里随便哪一只下降 1 星，再用与奈落的契约解放它们。杰拉攻击恶魔召唤。 -/
+
+def puzzle525 (lp : Nat) : State :=
+  State.setup { monsters := [axeRaider.toMonster, cyberSoldier.toMonster],
+                hand := [contractWithTheAbyss, zeraTheMant, silentStrider] }
+    { lp, monsters := [summonedSkull.toMonster] }
+
+theorem puzzle525_line :
+    (puzzle525 300).isLethal [.activate 2 (some (.monster .mine 0)), .pass, .pass, .activate 0 none, .pass,
+      .pass, .choose (some (.ritual 0 [] [0, 1] false)), .toBattle, .pass, .pass, .attack 0 (some 0), .pass,
+      .pass, .pass, .pass] = true := by decide +kernel
+
+theorem puzzle525_wins : (puzzle525 300).Wins := by win_search
+
+theorem puzzle525_lp301 : ¬ (puzzle525 301).Wins := by no_win_search
+
+/-- 用与奈落的契约解放场上的巨斧袭击者和魔界之棘，仪式召唤 8 星的杰拉：4 + 3 不够，让哪一只上升 1 星都可以；一只上升、一只下降还是 7 星，不行 -/
+theorem puzzle525_rules :
+    let s := State.setup { monsters := [axeRaider.toMonster, darkworldThorns.toMonster],
+                           hand := [contractWithTheAbyss, zeraTheMant, noisyGnat, silentStrider] } {};
+    let see := fun (a : State) l => (a.run l).map fun t => t.me.monsters.map (·.name);
+    let go := [Action.activate 0 none, .pass, .pass, .choose (some (.ritual 0 [] [0, 1] false))];
+    let up := fun i j => [Action.activate i (some (.monster .mine j)), .pass, .pass];
+    [see s go, see s (up 2 0 ++ go), see s (up 2 1 ++ go), see s (up 2 0 ++ up 2 1 ++ go)] =
+      [none, some ["杰拉"], some ["杰拉"], none] := by decide +kernel
+
+/-- 下降潮流（自己 1 只怪兽变成宣言的 1～3 星，和现在一样的等级不能宣言，不能选对方的怪兽）、波动共鸣（场上 1 只怪兽变成 4 星，
+已经是 4 星的不能选）。`.altAt k` 是宣言 k + 2 星。结果是自己、对手的怪兽的等级 -/
+theorem puzzle525_spell_rules :
+    let s := fun h => State.setup
+      { monsters := [flamvellGuard.toMonster, jerryBeansMan.toMonster, geminiElf.toMonster], hand := [h] }
+      { monsters := [blueEyesWhiteDragon.toMonster] };
+    let see := fun (a : State) l => (a.run l).map fun t => (t.me.monsters ++ t.opp.monsters).map (·.level);
+    let go := fun r => [Action.activate 0 (some r), .pass, .pass];
+    let m := fun i => Target.monster .mine i;
+    let c := s fallingCurrent; let w := s harmonicWaves;
+    [see c (go (m 0)), see c (go (.altAt 0 (m 0))), see c (go (.altAt 1 (m 1))), see c (go (.altAt 1 (m 2))),
+      see c (go (m 2)), see c (go (.monster .opp 0)), see w (go (.monster .opp 0)), see w (go (m 2)),
+      see w (go (m 0))] =
+    [none, some [2, 3, 4, 8], none, some [1, 3, 3, 8], some [1, 3, 1, 8], none, some [1, 3, 4, 4], none,
+      some [4, 3, 4, 8]] := by decide +kernel
+
 end YuGiOh.Puzzles
