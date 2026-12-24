@@ -118,7 +118,10 @@ def standIns : List Card :=
 def fakeCards (s : State) : List String :=
   let real := realCardList ++ standIns
   let fake (c : Card) := !real.contains c.reset
-  let fakeMonster (m : Monster) := !m.token && !real.any fun c => c.name == m.name && c.kind == .monster m.spec
+  -- A Gemini monster that has not been Normal Summoned again has its real record in `Monster.orig`; one that already
+  -- has its effects cannot be set up in ygopro.
+  let fakeMonster (m : Monster) := !m.token && ((m.spec.gemini && !m.asleep) ||
+    !real.any fun c => c.name == m.name && c.kind == .monster (if m.asleep then m.orig else m.spec))
   let side (p : Player) :=
     ((p.hand ++ p.deck ++ p.grave ++ p.banished ++ p.extra ++ p.extraUp ++ p.spellTraps.map (·.card)).filter fake).map
       (·.name) ++

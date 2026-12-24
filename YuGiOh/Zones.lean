@@ -791,6 +791,17 @@ theorem State.ZonesOk.addTokens {s : State} {who side : Side} {t : TokenSpec} {n
       unfold State.addTokens
       cases side <;> cases who <;> cases sd <;> simp_all [State.player, State.modifyPlayer], hid⟩)
 
+/-- 力量解放（`Effect.rouse`）：只改变怪兽的样子（`Monster.wake`） -/
+theorem State.ZonesOk.rouse {s : State} {src : Option Source} {who : Side} {ids : List Nat} (h : s.ZonesOk) :
+    (ids.foldl (fun u id => u.updateFirst who id fun m => m.wake (m.faceUp && !s.immune src who m)) s).ZonesOk := by
+  have h1 : ∀ (g : Monster → Bool) (ids : List Nat) (u : State), u.ZonesOk →
+      (ids.foldl (fun u id => u.updateFirst who id fun m => m.wake (g m)) u).ZonesOk := by
+    intro g ids
+    induction ids with
+    | nil => intro u hu; exact hu
+    | cons id ids ih => intro u hu; exact ih _ (State.ZonesOk.updateFirst (fun _ => rfl) hu)
+  exact h1 _ ids s h
+
 /-- 任意数量特殊召唤：魔法与陷阱区不变，场上的怪兽只多不少 -/
 theorem State.ZonesOk.swarmIn {s : State} {who : Side} {w : Swarm} {ps : List (Nat × Bool)} (h : s.ZonesOk) :
     (s.swarmIn who w ps).ZonesOk := by
@@ -1269,6 +1280,9 @@ theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option 
   | halfHurt f =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       (try split) <;> (try split) <;> zones_tac
+  | rouse =>
+    rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
+      first | exact h | exact State.ZonesOk.rouse h
   | _ =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       zones_tac
@@ -1725,10 +1739,10 @@ theorem State.ZonesOk.normalSummon {s x : State} {i : Nat} {ts : List Nat} {pos 
           have h2 : s2.ZonesOk :=
             State.ZonesOk.tributeRelease (who := .mine) (off := s.auraOff) (fun _ => rfl) (fun _ => rfl) rfl h
           have h3 := State.ZonesOk.players (t := { s2.missTiming.modifyPlayer .mine fun p =>
-            { p with monsters := p.monsters ++
-              [{ id := s.nextId, name := c.name, spec, series := c.series, pos, summoned := true,
-                 normalUp := pos == .attack, made := s.madeBy c spec ts,
-                 proven := pos == .attack && spec.provenBy (pickIdxs ts s.me.monsters) }] } with
+            { p with monsters := p.monsters ++ [Monster.doze
+              { id := s.nextId, name := c.name, spec, series := c.series, pos, summoned := true,
+                normalUp := pos == .attack, made := s.madeBy c spec ts,
+                proven := pos == .attack && spec.provenBy (pickIdxs ts s.me.monsters) }] } with
               nextId := s.nextId + 1 })
             (State.ZonesOk.addMonster (State.ZonesOk.missTiming h2)) rfl rfl
           split
@@ -1957,6 +1971,11 @@ theorem State.ZonesOk.turnAction {s x : State} {a : Action} (h : s.ZonesOk) (hx 
         split <;> (try split) <;> exact h1.same fun side => by cases side <;> exact ⟨rfl, rfl⟩
       · contradiction
     · contradiction
+  | again i =>
+    obtain ⟨m, -, -, -, -, -, -, -, hx⟩ := State.again_spec hx
+    dsimp only at hx
+    have h1 := State.ZonesOk.updateAt (who := .mine) (i := i) (f := Monster.again) (fun _ => rfl) h
+    split at hx <;> subst hx <;> exact h1.same fun side => by cases side <;> exact ⟨rfl, rfl⟩
   | attack i t =>
     simp only [State.turnAction, State.attack] at hx
     split at hx

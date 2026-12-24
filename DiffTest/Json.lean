@@ -52,7 +52,7 @@ def Event.toJson : Event → Json
   | .battleDestroyed _ => "battleDestroyed"
   | .summoning _ kind _ _ =>
     match kind with
-    | .normal => "summoning"
+    | .normal | .again => "summoning"
     | .flip => "flipSummoning"
     | .special _ => "spSummoning"
 
@@ -106,6 +106,7 @@ def Action.toJson (a : Action) : Json :=
   | .activate i t d => base "activate" [("idx", js i), ("target", optTarget t), ("discard", nats d)]
   | .activateSet i t d => base "activateSet" [("idx", js i), ("target", optTarget t), ("discard", nats d)]
   | .changePosition i => base "changePosition" [("idx", js i)]
+  | .again i => base "again" [("idx", js i)]
   | .toBattle => base "toBattle" []
   | .toMain2 => base "toMain2" []
   | .attack i t => base "attack" [("idx", js i), ("target", match t with | some j => js j | none => Json.null)]
@@ -145,7 +146,7 @@ def procCostKind (s : State) (i : Nat) : String :=
   | none => "none"
 
 /-- 自己第 `i` 只怪兽的起动效果的代价是哪一种：`"discard"`、`"bottom"`（`tributes` 是手卡的编号）、
-`"detach"`（超量素材的编号）、`"tribute"`、`"self"`（怪兽的编号）、`"payLP"`、`"none"` -/
+`"detach"`（超量素材的编号）、`"tribute"`、`"self"`（怪兽的编号）、`"banish"`（墓地的卡的编号）、`"payLP"`、`"none"` -/
 def ignCostKind (s : State) (i : Nat) : String :=
   match s.me.monsters[i]? with
   | some m =>
@@ -159,6 +160,7 @@ def ignCostKind (s : State) (i : Nat) : String :=
       | .discard .. => "discard"
       | .payLP _ => "payLP"
       | .bottom .. => "bottom"
+      | .banish .. => "banish"
     | none => "none"
   | none => "none"
 

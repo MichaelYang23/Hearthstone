@@ -311,6 +311,8 @@ def lean_option_keys(s: dict) -> set[tuple]:
             keys.add(("activate", me["grave"][a["idx"]], "grave"))
         elif k == "changePosition":
             keys.add(("repos", me["monsters"][a["idx"]]["name"]))
+        elif k == "again":      # the Gemini Summon (`Action.again`)
+            keys.add(("again", me["monsters"][a["idx"]]["name"]))
         elif k == "attack":
             keys.add(("attack", me["monsters"][a["idx"]]["name"]))
         elif k == "extraSummon":
@@ -335,7 +337,8 @@ def ygo_option_keys(ctx: Context, q: dict, triggers: bool = False) -> tuple[set[
     other: set[tuple] = set()
     n = q["name"]
     if n == "SELECT_IDLECMD":
-        keys |= {("summon", ctx.name(e["code"])) for e in q["summon"]}
+        # a Gemini Monster on the field can be Normal Summoned again
+        keys |= {("again" if e["loc"] == MZONE else "summon", ctx.name(e["code"])) for e in q["summon"]}
         keys |= {("set", ctx.name(e["code"])) for e in q["mset"]}
         keys |= {("repos", ctx.name(e["code"])) for e in q["repos"]}
         keys |= {("activate", ctx.name(e["code"]), LOC_NAME.get(e["loc"], str(e["loc"]))) for e in q["activate"]}
@@ -1110,6 +1113,11 @@ class Run:
             hand_after = [n for i, n in enumerate(hand_after) if i not in a["tributes"]]
             if a["costKind"] == "discard":
                 grave_after[side] += gone
+        elif k == "ignite" and a["tributes"] and a.get("costKind") == "banish":
+            # `IgnCost.banish`: cards in the player's GY (Future Samurai, Gem-Knight Iolite)
+            gone = [grave_after[side][i] for i in a["tributes"]]
+            self.plan.append({"what": "GY cost", "refs": [("code", self.ctx.code(n), p, GRAVE) for n in gone]})
+            grave_after[side] = [n for i, n in enumerate(grave_after[side]) if i not in a["tributes"]]
         elif k == "ignite" and a["tributes"]:
             mon = me["monsters"][a["idx"]]
             if mon["mats"]:      # the cost is detaching materials
@@ -1353,6 +1361,9 @@ class Run:
             elif k == "changePosition":
                 code, loc, seq = self.where(a, s)
                 i, typ = self.entry(q["repos"], code, MZONE, seq), 2
+            elif k == "again":      # the Gemini Summon: the Normal Summon of a monster on the field
+                code, loc, seq = self.where(a, s)
+                i, typ = self.entry(q["summon"], code, MZONE, seq), 0
             elif k == "extraSummon":
                 i, typ = self.entry(q["spsummon"], self.ctx.code(s[s["actor"]]["extra"][a["idx"]]), EXTRA), 1
             elif k == "proc":

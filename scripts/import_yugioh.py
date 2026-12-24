@@ -872,7 +872,11 @@ ATTR_RE = "(?:" + "|".join(ATTR_LEAN) + ")"
 def lean_filter(who: str | None = None, **extra: str) -> str:
     """A `MonsterFilter` for the Types or the Attribute named in `who` (None: any monster)."""
     fields = []
-    if who:
+    if who and "Gemini" in who:
+        if who.strip() != "Gemini":
+            raise Unsupported(who)
+        extra = {"type": "some .gemini"} | extra
+    elif who:
         attrs = re.findall(ATTR_RE, who)
         if attrs:
             fields.append("attrs := [" + ", ".join("." + ATTR_LEAN[a] for a in attrs) + "]")
@@ -911,11 +915,13 @@ def card_filter(who: str = "", **extra: str) -> str:
         fields.append("races := [" + ", ".join("." + RACE_LEAN[r] for r in races) + "]")
     if series:
         fields += [f"{k} := some {json.dumps(x, ensure_ascii=False)}" for k, x in zip(("series", "orSeries"), series)]
+    if re.search(r"\bGemini\b", who):
+        extra = {"only": "some .gemini"} | extra
     fields += [f"{k} := {v}" for k, v in extra.items()]
     return "{ " + ", ".join(fields) + " }" if fields else "{}"
 
 
-WHO_RE = rf'(?:{ATTR_RE} )?(?:{RACES_RE} )?(?:"[^"]+"(?: or "[^"]+")? )?'
+WHO_RE = rf'(?:{ATTR_RE} )?(?:{RACES_RE} )?(?:"[^"]+"(?: or "[^"]+")? )?(?:Gemini )?'
 
 
 def strict_filter(who: str, **extra: str) -> str:
@@ -1048,7 +1054,9 @@ SUMMON_TAIL = (r"(?:, but (?:it cannot attack(?P<direct> directly)?(?P<limit>)(?
 SUMMON_SRC = {"hand": (".hand", ("fromHand",)), "Deck": (".deck", ("fromDeck",)),
               "hand or Deck": (".handOrDeck", ("fromHand", "fromDeck")),
               "hand or GY": (".handOrGrave", ("fromHand", "fromGrave")),
-              "Deck or GY": (".deckOrGrave", ("fromDeck", "fromGrave"))}
+              "Deck or GY": (".deckOrGrave", ("fromDeck", "fromGrave")),
+              "hand, Deck or GY": ("{ fromHand := true, fromDeck := true, fromGrave := true }",
+                                   ("fromHand", "fromDeck", "fromGrave"))}
 
 
 def summon_limit(m: re.Match) -> str | None:
@@ -1070,7 +1078,8 @@ def summon_from(m: re.Match, src: str, ritual: bool = False) -> str:
 # the hand (the card is chosen at resolution, see `State.choiceRef` in YuGiOh/Rules.lean).
 SPELL_LEVEL = r"(?:Level (\d+) (?:or (lower|higher) )?)?"
 # an archetype in quotes, or two: "Elemental HERO" monster, "Photon" or "Galaxy" monster
-SERIES_RE = r'(?: ?"[^"]+"(?: or "[^"]+")?)?'
+# A "Gemini monster" goes with them ("Level 4 or lower Gemini monster", `SpecCond.gemini`, `MonType.gemini`).
+SERIES_RE = r'(?: ?"[^"]+"(?: or "[^"]+")?)?(?: ?Gemini)?'
 SPELL_WHO = rf"((?:{ATTR_RE} )?(?:{RACES_RE})?{SERIES_RE}) ?(monster|Normal Monster)"
 # What a search can pick (`CardSort`): any "card", a "Spell/Trap", a "(Field/Equip/Ritual/...) Spell", a
 # "(Normal/Continuous/Counter) Trap", a "monster" or a "Normal Monster"; "Card" may follow ("Equip Spell Card").
@@ -1853,7 +1862,8 @@ SPELL_TEMPLATES += [
 # Spiritual Fire Art - Kurenai inflicts damage equal to the Tributed monster's original ATK (`atkDamage`). An effect
 # with a target is left out: the model chooses targets after the cost is paid, and no such card is covered yet.
 TRIBUTE_COST = r"Tribute (\d+) (.+?)(?: you control)?[;.] (.+)"
-TRIBUTE_WHO = rf'(face-up )?(?:Level (\d+) or higher )?((?:{ATTR_RE} )?(?:{RACES_RE})?) ?(?:"([^"]+)" )?monsters?'
+TRIBUTE_WHO = (rf'(face-up )?(?:Level (\d+)( or higher)? )?((?:{ATTR_RE} )?(?:{RACES_RE})?(?:Gemini)?) ?(?:"([^"]+)" )?'
+               r"monsters?")
 NO_TARGET = (".draw ", ".summonCard ", ".search ", ".dump ", ".gainLP ", ".tokens ", ".sweep ", ".fromExtra ")
 TRIBUTE_ATK = "Inflict damage to your opponent equal to that monster's original ATK."
 
@@ -1868,15 +1878,17 @@ def spell_tribute(n: str, what: str, atk: bool = False) -> str:
             names = json.dumps(ZH_BY_EN[nm[1]], ensure_ascii=False)
             return f".tribute {n} " + lean_filter(names=f"[{names}]", faceDown="true") + (" true" if atk else "")
         raise Unsupported(f"tribute {what}")
-    who = m[3].strip() or None
+    who = m[4].strip() or None
     extra = {"races": "[" + ", ".join("." + RACE_LEAN[r] for r in re.findall(RACE_RE, who)) + "]"} \
         if who and re.search(ATTR_RE, who) and re.search(RACE_RE, who) else {}
-    if m[4]:    # "Tribute 1 "Utopia" monster": Release, Reverse, Burst
-        if m[4] not in SERIES:
+    if m[5]:    # "Tribute 1 "Utopia" monster": Release, Reverse, Burst
+        if m[5] not in SERIES:
             raise Unsupported(f"tribute {what}")
-        extra["series"] = f"some {json.dumps(m[4], ensure_ascii=False)}"
+        extra["series"] = f"some {json.dumps(m[5], ensure_ascii=False)}"
     if m[2]:
         extra["minLevel"] = m[2]
+        if not m[3]:
+            extra["maxLevel"] = m[2]
     if not m[1]:
         extra["faceDown"] = "true"
     return f".tribute {n} {lean_filter(who, **extra)}" + (" true" if atk else "")
@@ -1894,7 +1906,16 @@ def tribute_cost_spell(m: re.Match) -> tuple[str, str]:
     return as_tuple(r)[0], spell_tribute(m[1], m[2])
 
 
-SPELL_TEMPLATES += [(TRIBUTE_COST, tribute_cost_spell), (MILL_COST, mill_cost_spell)]
+SPELL_TEMPLATES += [
+    (TRIBUTE_COST, tribute_cost_spell), (MILL_COST, mill_cost_spell),
+    # Gemini Spark (a target chosen after the Tribute, not an Equip Card of the Tributed monster, which is gone then)
+    (r"Tribute (\d+) (.+?), then target 1 " + DESTROY_DRAW_WHAT,
+     lambda m: (destroy_target(m[3], m[4], m[5], draw=m[6]), spell_tribute(m[1], m[2]))),
+    # Unleash Your Power! (`Effect.rouse`): no target, but only the monsters that were there when it was activated (the
+    # script uses `SetTargetCard` and `IsRelateToEffect`); the End Phase sentence is left out (`in_turn`)
+    (r"All Gemini monsters that were on your side of the field when this card was activated are treated as Effect "
+     r"Monsters, and gain their effect\(s\)\.", lambda m: ".rouse"),
+]
 
 # "Send 1 face-up "Six Samurai" monster you control to the GY, then target ..." (`Cost.tribute` with `send`): cards on
 # your field sent to the GY as the cost. It is not a Tribute (`SelectMatchingCard` with `IsAbleToGraveAsCost`, then
@@ -2811,6 +2832,11 @@ MONSTER_TRIGGER_TEMPLATES = [
      r"monster, also banish this card\.", lambda m: foe_trig(".after", None, "(.felled false)", ".banishFoe true")),
     (r"After damage calculation: Destroy any opponent's monster that battles this card\.",
      lambda m: foe_trig(".after", None, FOE_THERE, DESTROY_FOE)),
+    # Gemini Soldier: its script has no other condition (a direct attack too)
+    (rf"If this card battles, after damage calculation, you can Special Summon 1 Level (\d+) or lower {MON_WHO}monster "
+     rf"from your Deck{EXCEPT}\.",
+     lambda m: foe_trig(".after", None, ".free",
+                        f".summonCard .deck {card_filter(m[2], maxLevel=m[1], **excepts(m))} none", optional=True)),
     (rf"When this card battles an? ({ATTR_RE}|{RACES_OR_RE}) monster, remove that monster from play after damage "
      r"calculation\.", lambda m: foe_trig(".after", None, foe_is(m[1]), ".banishFoe false")),
     (rf"If this card attacks an? ({ATTR_RE}|{RACES_OR_RE}) monster, destroy the attack target after damage "
@@ -3300,7 +3326,7 @@ TRIG_WHEN = [
     (r"(?P<wi>Each time) this card destroys 1 monster on your opponent's side of the field by battle and sends it to "
      r"the (?:GY|Graveyard), ", lambda m: "(.destroysByBattle true)"),
     (r"(?P<wi>When|If) this card destroys (?:a|an opponent's) monster by battle(?P<tg> and sends it to the "
-     r"(?:GY|Graveyard))?(?:: |, (?=you can|your opponent cannot|Special Summon 1 \"))",
+     r"(?:GY|Graveyard))?(?:: |, (?=you can|your opponent cannot|Special Summon 1 \"|draw \d))",
      lambda m: f"(.destroysByBattle {'true' if m['tg'] else 'false'})"),
     (r"(?P<wi>When|If|Each time) this card inflicts [Bb]attle [Dd]amage to your opponent(?:'s Life Points)?"
      r"(?P<dir> by a direct attack)?(?::|,) ",
@@ -3572,6 +3598,9 @@ BIG_GY = r"(?:GY|Graveyard)"
 BIG_NOUN = rf"(?P<noun>{NOUN_RE}|Spell or Trap Card|Tuner(?: monster)?|Ritual Monster){TRIG_STAT}"
 BIG_MON = rf"(?P<noun>monster|Normal Monster|Tuner(?: monster)?){TRIG_STAT}"
 BIG_DFN = r"(?P<dfn> in (?:face-up )?Defense Position)?"
+# "Special Summon that target, and if you do, it becomes an Effect Monster, and gains its effect.": a Gemini monster
+# (`TrigEffect.reborn` with `wake`): Blazewing Butterfly, Black Brutdrago
+BIG_WAKE = r"(?P<wake>,? and if you do, it becomes an Effect Monster,? and gains its effects?)?"
 BIG_TAIL = (r"(?:, but (?:it cannot attack(?P<direct> directly)?(?P<limit>)(?: this turn)?|(?P<neg>its effects are "
             rf"negated|negate its effects|it has its effects negated)|{END_LEAVE})(?:, also {END_LEAVE})?)?")
 
@@ -3605,7 +3634,7 @@ def big_reborn(m: re.Match, f: str, pile: str | None = None, own: bool = True) -
     lim = summon_limit(m) if "limit" in g else None
     return (f".reborn {f} {'true' if g.get('dfn') else 'false'}" + (" (neg := true)" if g.get("neg") else "")
             + (f" (lim := {lim})" if lim else "") + ("" if own else " (own := false)")
-            + (f" (pile := .{pile})" if pile else ""))
+            + (f" (pile := .{pile})" if pile else "") + (" (wake := true)" if g.get("wake") else ""))
 
 
 # Tokens in Defense Position (TOKEN_SPELL has the other order of the words too): Cactus Fighter, Chewbone
@@ -3654,7 +3683,7 @@ BIG_DOES = [
     # A monster in the own GY Special Summoned (`TrigEffect.reborn`): Evoltile Gephyro, Fire Ant Ascator, Dragunity
     # Darkspear; a banished one: Laval Cannon, Leviair the Sea Dragon (of either player); in either GY: Colossal Fighter
     (rf"[Tt]arget 1 {BIG_WHO}{BIG_MON} in your {BIG_GY}{EXCEPT}; Special Summon (?:it|that "
-     rf"target|that monster){BIG_DFN}{BIG_TAIL}\.",
+     rf"target|that monster){BIG_DFN}{BIG_WAKE}{BIG_TAIL}\.",
      lambda m: big_reborn(m, big_filter(m))),
     (rf'[Tt]arget 1 "(?P<nm>[^"]+)" in your {BIG_GY}; Special Summon (?:it|that target){BIG_DFN}{BIG_TAIL}\.',
      lambda m: big_reborn(m, name_filter(m["nm"]))),
@@ -3677,6 +3706,11 @@ BIG_DOES = [
     (rf"Special Summon 1 {BIG_WHO}{BIG_MON} from your (?P<src>(?:hand|Deck) or {BIG_GY})"
      rf"{TRIG_POS}{EXCEPT}{BIG_TAIL}\.",
      lambda m: f".summonCard {summon_from(m, big_src(m['src']))} {big_filter(m)} "
+               f"{summon_pos(m['pos'])}"),
+    # Hieratic Seal of the Dragon King: "from your hand, Deck or Graveyard, in face-up Defense Position"
+    (rf"Special Summon 1 {BIG_WHO}{BIG_MON}{EXCEPT},? from your (?P<src>hand, Deck,? or {BIG_GY}){TRIG_POS}"
+     rf"{BIG_TAIL}\.",
+     lambda m: f".summonCard {summon_from(m, big_src(m['src']).replace(', or', ' or'))} {big_filter(m)} "
                f"{summon_pos(m['pos'])}"),
     (rf'Special Summon 1 "(?P<nm>[^"]+)" from your (?P<src>(?:hand|Deck) or {BIG_GY}){TRIG_POS}{BIG_TAIL}\.',
      lambda m: f".summonCard {summon_from(m, big_src(m['src']))} {name_filter(m['nm'])} {summon_pos(m['pos'])}"),
@@ -3831,6 +3865,9 @@ IGNITION_TEMPLATES = [
     (SELF + rf"(?:; | to )add 1 (?:Level (\d+) (or lower )?)?{SEARCH_WHO} from your Deck to your hand{EXCEPT}\.",
      lambda m: ign(f".trig (.search {search_filter(m[3], m[4], **level_upto(m[1], m[2]), **excepts(m))} false)",
                    self_cost(m[0]))),
+    # King Pyron
+    (r"Once per turn(?::|,) [Yy]ou can inflict (\d+) damage to your opponent\.",
+     lambda m: ign(f".trig (.damage {m[1]} 0)", once=True)),
     # Without a cost these must be "Once per turn" or once per turn by name (checked in `classify_monster`).
     (ONCE + rf"You can add 1 {SEARCH_WHO} from your Deck to your hand{EXCEPT}\.",
      lambda m: ign(f".trig (.search {search_filter(m[2], m[3], **excepts(m))} false)", once=bool(m[1]))),
@@ -3972,6 +4009,7 @@ IGNITION_TEMPLATES = [
 # hand cards to the GY, Tributing the monster itself.
 IGN_THEN = r"(?:; |, then | to )"
 IGN_ONCE = r"(?P<co>Once per turn(?:, during your Main Phase)?(?::|,) |Once while face-up on the field: )?"
+IGN_BANISH = r"[Yy]ou can banish (?P<c5>\d+) (?P<c6>[^;]+?) from your (?:GY|Graveyard)" + IGN_THEN
 IGN_COSTS = [
     (IGN_ONCE + r"[Yy]ou can ", lambda m: ".none"),
     (IGN_ONCE + r"[Yy]ou can pay (?P<cl>\d+) (?:LP|Life Points)" + IGN_THEN, lambda m: f".payLP {m['cl']}"),
@@ -3981,6 +4019,8 @@ IGN_COSTS = [
      r"send (?P<c3>[12]) (?P<c4>[^;]+?) from your hand to the (?:GY|Graveyard))" + IGN_THEN,
      lambda m: ign_discard(m["c1"] or m["c3"], m["c2"] or m["c4"])),
     (SELF + IGN_THEN, lambda m: self_cost(m[0])),
+    # Banishing cards from the own GY (`IgnCost.banish`): Gem-Knight Iolite
+    (IGN_ONCE + IGN_BANISH, lambda m: ign_banish(m)),
 ]
 # Effects that do not make the position bigger, with one of those costs (no template of its own in front of these)
 IGN_MORE = [
@@ -3993,6 +4033,21 @@ def ign_discard(n: str, what: str) -> str:
     """The `IgnCost.discard` of `n` hand cards `what` (the filter is always written out)."""
     c = hand_cost(n, what)
     return c if c != f".discard {n}" else f".discard {n} {{ sort := .any }}"
+
+
+def ign_banish(m: re.Match) -> str:
+    """The `IgnCost.banish` of an IGN_BANISH match."""
+    return f".banish {m['c5']} {cost_filter(m['c6'])}"
+
+
+def banish_ign(m: re.Match) -> dict:
+    """The ignition effect of a text matched with IGN_BANISH: the effect after the cost is that of an ignition effect
+    without a cost."""
+    rest = m["then"]
+    g = match_template([x for x in IGNITION_TEMPLATES if x[0] != BANISH_THEN], "Once per turn: You can " + rest)
+    if g is None or g["cost"] != ".none":
+        raise Unsupported(m[0])
+    return dict(g, cost=ign_banish(m), once=bool(m["co"]))
 
 
 def ign_any(cost, does):
@@ -4184,6 +4239,12 @@ IGNITION_TEMPLATES += [
     (ONCE + DISCARD + r" to destroy 1 face-down card\.",
      lambda m: ign(".trig (.destroyCard { faceUp := false })", discard_cost(m), once=bool(m[1]))),
 ]
+
+# "You can banish 1 monster from your GY to target 1 face-up monster on the field; destroy that target."
+# (`IgnCost.banish`: `SelectMatchingCard` from LOCATION_GRAVE, then `Remove(g,POS_FACEUP,REASON_COST)`) in front of any
+# effect of the templates above: Future Samurai
+BANISH_THEN = IGN_ONCE + IGN_BANISH + r"(?P<then>.+)"
+IGNITION_TEMPLATES += [(BANISH_THEN, banish_ign)]
 
 # Effect Monsters whose whole text is one quick effect activated from the field (`QuickAbility`): it must
 # Tribute the monster, detach materials or be "once" (see `QuickAbility.bounded` in YuGiOh/Basic.lean).
@@ -5404,6 +5465,11 @@ WARD_POS_RE = (r"● While in (?P<pos>Attack|Defense) Position: (?P=pos) Positio
                r"targeted by, or be destroyed by, (?P<tdby>card effects))\.")
 
 
+# `c:IsDualState()`: the Gemini monsters that are not Normal Monsters now
+GEMINI_WARD = ("Gemini monsters you control that are being treated as Effect Monsters cannot be destroyed by card "
+               "effects.")
+
+
 def ward_rec(target: str | None = None, by: str | None = None, battle: bool = False) -> tuple[str, str]:
     """A `Ward` and its Chinese: `target` is the effects that cannot target (WARD_TARGET_BY, always the opponent's
     ones unless `by` has the same words), `by` those that cannot destroy (WARD_DESTROY_BY)."""
@@ -5434,6 +5500,10 @@ def ward_rec(target: str | None = None, by: str | None = None, battle: bool = Fa
 def ward_of(sent: str, name: str) -> tuple[list[str], list[str], str] | None:
     """The `Shield`s (as Lean records), the other `MonsterSpec` fields and the Chinese of a sentence of WARD_RE,
     WARD_SCREEN_RE or WARD_POS_RE of the card `name`."""
+    if sent == GEMINI_WARD:
+        w, zh = ward_rec(by="card effects")
+        f = "{ type := some .gemini, notType := some .normal, side := some .mine }"
+        return [f"{{ f := {f}, ward := {w} }}"], [], f"自己场上再度召唤过的（当作效果怪兽使用的）二重怪兽{zh}"
     m = re.fullmatch(WARD_POS_RE, sent)
     if m:
         w, zh = ward_rec(m["tdby"], m["tdby"], battle=bool(m["battle"]))
@@ -6474,6 +6544,45 @@ def trigger_and_ignition(c: dict, text: str) -> tuple[list[str], dict | None, di
     return r
 
 
+# Gemini monsters (`MonsterSpec.gemini`, aux.EnableDualAttribute): "This card is treated as a Normal Monster while
+# face-up on the field or in the GY. While this card is a Normal Monster on the field, you can Normal Summon it to have
+# it become an Effect Monster with this effect." (GEMINI_RE), then the effects, one "● ..." each, which are those of an
+# Effect Monster. `Monster.doze` and `Monster.wake` (YuGiOh/Basic.lean) say when it has them.
+GEMINI_RE = (r"This card is treated as a Normal Monster while face-up on the field or in the (?:GY|Graveyard)\. While "
+             r"this card is (?:face-up|a Normal Monster) on the field, you can Normal Summon it to have it "
+             r"(?:be treated as|become) an Effect Monster with (?:this effect|these effects)[.:]\s*")
+# "The original ATK of this card becomes 2100." (EFFECT_SET_BASE_ATTACK with the condition `aux.IsDualState`):
+# `MonsterSpec.madeStat`, which `Monster.wake` puts in force. Goggle Golem, Dawnbreak Gardna, Phantom Dragonray Bronto
+GEMINI_STAT_RE = r"The original (ATK|DEF) of this card becomes (\d+)\.\s*"
+
+
+def classify_gemini(c: dict):
+    """`classify_monster` of a Gemini monster: the effects it has as an Effect Monster."""
+    text = c.get("text", {}).get("en", "")
+    m = re.match(GEMINI_RE, text)
+    if not m or c.get("typeLine", [])[1:] not in (["Gemini"], ["Gemini", "Effect"]):
+        return None
+    rest = " ".join(x.strip().removeprefix("●").strip() for x in text[m.end():].split("\n") if x.strip())
+    # Phantom Dragonray Bronto's sentences as the ones of Goblin Attack Force (KEYWORD_SENTENCES)
+    made, rest = [], rest.replace(". This card's battle position cannot", ", and its battle position cannot").replace(
+        "your next turn, except with a card effect.", "your next turn.")
+    if s := re.match(GEMINI_STAT_RE, rest):
+        atk, dfn = (s[2], c["def"]) if s[1] == "ATK" else (c["atk"], s[2])
+        made, rest = [f"madeStat := some ({atk}, {dfn})"], rest[s.end():]
+        KEYWORD_ZH_DYN[made[0]] = f"再度召唤后原本的攻击力·守备力是 {atk}/{dfn}"
+    r = classify_monster(dict(c, typeLine=[c["typeLine"][0], "Effect"], text=dict(c["text"], en=rest))) if rest \
+        else ([], None, None, None, None)
+    # Its effects are only those on the field.
+    if r is None or r[1] or any(k.split(" := ")[0] in GEMINI_NOT for k in r[0]):
+        return None
+    return made + r[0], *r[1:]
+
+
+# What `Monster.doze` does not take away: conditions of being Summoned and effects in the hand or the GY
+GEMINI_NOT = ("proc", "freeSummon", "oneTribute", "noSpecial", "nomi", "noSpDeck", "graveFx", "madeStat",
+              "tributeAttrs", "doubleTribute")
+
+
 # Sentences about what happens before or after the part of the turn the model covers (from the start of Main Phase 1 to
 # the end of Main Phase 2), or cannot happen in it: the "Fortune Lady" monsters' Level goes up in the Standby Phase, and
 # only then (nothing in the model changes a Level); Fortune Lady Every and Leafplace Plaice come back in the opponent's
@@ -6515,16 +6624,24 @@ PHASE_SENTENCE = (
 NO_SP_DECK = "Cannot be Special Summoned from the Deck. "
 
 
+def phase_out(sents: list[str]) -> list[bool]:
+    """Which of the sentences are PHASE_SENTENCE, or 'You can only use this effect of "X" once per turn.' right after
+    one (it is about that effect: Sinister Serpent, Focused Aquamirror, Knight Day Grepher)."""
+    out = [any(re.fullmatch(p, x, re.I | re.S) for p in PHASE_SENTENCE) for x in sents]
+    return [o or (i > 0 and out[i - 1] and re.fullmatch(r'You can only use this effect of "[^"]+" once per turn\.', x)
+                  is not None) for i, (o, x) in enumerate(zip(out, sents))]
+
+
 def in_turn(text: str) -> str:
     """`text` without the sentences of OUT_OF_TURN and PHASE_SENTENCE. Left as it is: a text with damage to the opponent
-    in the End Phase (it could still win the turn: Elemental HERO Lady Heat), and one with "You can only use this
-    effect of ..." after such a sentence (it says it about the effect that would be left out)."""
+    in the End Phase (it could still win the turn: Elemental HERO Lady Heat), and one with "You can only ..." later on
+    (it can be about the effect that would be left out), except right after such a sentence (`phase_out`)."""
     text = re.sub(rf"(?:^|(?<=\. ))(?:{OUT_OF_TURN})(?:\s+|$)", "", text).strip()
     sents = sentences(text)
-    out = [any(re.fullmatch(p, x, re.I | re.S) for p in PHASE_SENTENCE) for x in sents]
+    out = phase_out(sents)
     if not any(out) or any(o and "End Phase" in x and "nflict" in x for o, x in zip(out, sents)) \
-            or any(x.startswith("You can only ") and not x.startswith("You can only activate 1 ")
-                   for x in sents[out.index(True):]):
+            or any(x.startswith("You can only ") and not x.startswith("You can only activate 1 ") and not o
+                   for o, x in list(zip(out, sents))[out.index(True):]):
         return text
     return " ".join(x for o, x in zip(out, sents) if not o)
 
@@ -6567,7 +6684,8 @@ def left_out(c: dict) -> list[str]:
     for text in c.get("text", {}).get("en", "").split("\n"):
         out += [m[0].strip() for m in re.finditer(rf"(?:^|(?<=\. ))(?:{OUT_OF_TURN})(?=\s|$)", text)]
         text = re.sub(rf"(?:^|(?<=\. ))(?:{OUT_OF_TURN})(?:\s+|$)", "", text)
-        out += [x for x in sentences(text) if any(re.fullmatch(p, x, re.I | re.S) for p in PHASE_SENTENCE)]
+        sents = sentences(text)
+        out += [x for o, x in zip(phase_out(sents), sents) if o]
     return out
 
 
@@ -6606,6 +6724,8 @@ def classify_monster(c: dict) -> tuple[list[str], tuple[str, str] | None, dict |
                 or (r[4] and r[4]["noSpecial"]):
             return None
         return kws + r[0], *r[1:]
+    if "Gemini" in tl:
+        return classify_gemini(c)
     if tl[1:] in (["Effect"], ["Tuner", "Effect"], ["Flip", "Effect"], ["Flip", "Tuner", "Effect"]):
         # Sentences about what cannot happen in the part of the turn the model covers (OUT_OF_TURN)
         text = c.get("text", {}).get("en", "")
@@ -7474,6 +7594,8 @@ def ign_cost_zh(cost: str) -> str:
         return f"{lp[1]} 基本分"
     if b := re.fullmatch(r"\.bottom (\d) \{ sort := \.any \}", cost):
         return f"{b[1]} 张手卡放回卡组最下面"
+    if g := re.fullmatch(r"\.banish (\d) (.*)", cost):
+        return f"除外自己墓地 {g[1]} 只怪兽" + ("" if g[2] == "{}" else f" `{g[2]}`")
     return f"解放 {m[1]} 只 `{m[2]}`" if m else f"取除 {d[1]} 个超量素材" if d else IGN_COST_ZH[cost]
 
 
@@ -7508,7 +7630,7 @@ def ability_flags(c: dict, r: tuple) -> str:
     flags = "".join(f", {k}" if " := " in k else f", {k} := true" for k in kws)
     if "Normal" in c["typeLine"]:
         flags += ", normal := true"
-    elif "Effect" not in c["typeLine"]:
+    elif "Effect" not in c["typeLine"] and "Gemini" not in c["typeLine"]:
         flags += ", plain := true"
     if "Ritual" in c["typeLine"]:
         flags += ", ritual := true"
@@ -7516,6 +7638,8 @@ def ability_flags(c: dict, r: tuple) -> str:
         flags += ", tuner := true"
     if "Spirit" in c["typeLine"]:
         flags += ", spirit := true"
+    if "Gemini" in c["typeLine"]:
+        flags += ", gemini := true"
     if "Pendulum" in c["typeLine"]:
         flags += f", scale := some {c['scale']}"
     if ht:
@@ -7532,6 +7656,10 @@ def ability_flags(c: dict, r: tuple) -> str:
 
 
 def ability_doc(c: dict, r: tuple) -> str:
+    return (" · 二重怪兽（再度召唤之后才有效果）" if "Gemini" in c["typeLine"] else "") + effect_doc(c, r)
+
+
+def effect_doc(c: dict, r: tuple) -> str:
     kws, ht, tr, ig, qk = r
     if kws:
         # An Extra Deck monster that can only be Special Summoned by the Summon of its kind (`summon_only`).
@@ -7539,7 +7667,7 @@ def ability_doc(c: dict, r: tuple) -> str:
         return " · " + "、".join(f"只能{EXTRA_ZH[e][:2]}召唤" if k == "noSpecial" and e else
                                 "只能用召唤规则特殊召唤" if k == "noSpecial" and "nomi" in kws else keyword_zh(k)
                                 for k in kws) + \
-            (" · 诱发效果（" + trig_when_zh(tr) + "）" if tr else ability_doc(c, ([], ht, None, ig, qk)))
+            (" · 诱发效果（" + trig_when_zh(tr) + "）" if tr else effect_doc(c, ([], ht, None, ig, qk)))
     if ht:
         if ht[0] != ".main":
             return " · 手坑" + (f"（{cond_zh(ht[3])}）" if len(ht) > 3 else "")
@@ -7567,6 +7695,7 @@ def render_lean(header: dict, monsters: list, extras: list, spells: list, traps:
     igns = sum(1 for _, (k, h, t, g, q) in monsters if g)
     quicks = sum(1 for _, (k, h, t, g, q) in monsters if q)
     spirits = sum(1 for c, _ in monsters if "Spirit" in c["typeLine"])
+    geminis = sum(1 for c, _ in monsters if "Gemini" in c["typeLine"])
     out = [
         "import YuGiOh.Basic",
         "",
@@ -7591,6 +7720,8 @@ def render_lean(header: dict, monsters: list, extras: list, spells: list, traps:
         f"可以不用解放作召唤（电子鲨）这几种能力的效果怪兽：{keyword} 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；",
         f"* 灵魂怪兽（`MonsterSpec.spirit`）：{spirits} 张，已经算在上面和下面的效果怪兽里：「不能特殊召唤」加上「召唤·反转的"
         "回合的结束阶段回到手卡」（在建模的回合之外）去掉之后，剩下的部分照上面和下面的条件判断；",
+        f"* 二重怪兽（`MonsterSpec.gemini`）：{geminis} 张，也算在上面和下面的效果怪兽里：开头两句（场上·墓地当作通常怪兽，"
+        "可以再度召唤）去掉之后，再度召唤得到的效果照上面和下面的条件判断；",
         f"* 手坑（效果是把这张卡从手卡丢弃或者送去墓地发动的一个诱发即时效果）：{hand} 张；",
         f"* 效果是一个从手卡发动的起动效果（把这张卡从手卡丢弃或者送去墓地，在自己的主要阶段发动；`Trigger.main`）"
         f"的效果怪兽：{hand_igns} 张（守墓的司令官、电虫……）；",
@@ -7756,8 +7887,8 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
          "或者整段符合一个手坑、从手卡发动的起动效果、诱发效果、起动效果、诱发即时效果的模板"
          "（也可以是贯穿 / 直接攻击 / 不能选择为攻击对象加上一个诱发效果）；开头是从墓地除外卡作为代价的召唤规则"
          "（前面可以是「这张卡不能通常召唤」）的，其余的部分照样判断；最后一句是把墓地的这张卡除外发动的效果"
-         "（`GraveFx`）的，前面的部分照样判断（可以什么也没有）；灵魂怪兽去掉「不能特殊召唤」和结束阶段回到手卡的句子之后，"
-         "剩下的部分照样判断"),
+         "（`GraveFx`）的，前面的部分照样判断（可以什么也没有）；灵魂怪兽去掉「不能特殊召唤」和结束阶段回到手卡的句子、"
+         "二重怪兽去掉当作通常怪兽和再度召唤的句子之后，剩下的部分照样判断"),
         ("额外卡组的怪兽", len(extras), sum(kinds[f"{k} Monster"] for k in EXTRA),
          "不含灵摆怪兽；第一行的素材符合一个模板（融合：卡名、系列、种族、属性、攻击力 / 守备力的上限、通常怪兽；"
          "同调：1 只调整 + n 只（以上）调整以外的怪兽；超量：同样等级的怪兽 n 只（以上）；连接：怪兽 n 只（以上）），"
@@ -7778,6 +7909,10 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
         (zh_name(c), c["name"]["en"], c["level"], f'{c["atk"]} / {c["def"]}',
          "、".join("只能用召唤规则特殊召唤" if x == "noSpecial" and "nomi" in k else keyword_zh(x) for x in k))
         for c, k in keyword])
+    out += ["", "### 二重怪兽", "", "也列在效果怪兽和下面别的表里（按再度召唤之后得到的效果）。", ""]
+    out += table(("卡名", "英文名", "等级", "攻 / 守"), [
+        (zh_name(c), c["name"]["en"], c["level"], f'{c["atk"]} / {c["def"]}')
+        for c, _ in monsters if "Gemini" in c["typeLine"]])
     out += ["", "### 手坑", ""]
     out += table(("卡名", "英文名", "等级", "攻 / 守", "时点", "`Effect`"), [
         (zh_name(c), c["name"]["en"], c["level"], f'{c["atk"]} / {c["def"]}',
@@ -7890,7 +8025,7 @@ def cmd_generate(args) -> None:
         # So are some Spirit monsters, and Synchro Tuners with a text after their materials (Puralis, the Purple
         # Pyrotile).
         tl = c.get("typeLine", [])[1:]
-        if c["cardType"] == "Monster" and (tl in (["Tuner"], ["Spirit"]) or tl == ["Synchro", "Tuner"]
+        if c["cardType"] == "Monster" and (tl in (["Tuner"], ["Spirit"], ["Gemini"]) or tl == ["Synchro", "Tuner"]
                                            and "\n" in c.get("text", {}).get("en", "")):
             c["typeLine"] = c["typeLine"] + ["Effect"]
         by_id[k] = c

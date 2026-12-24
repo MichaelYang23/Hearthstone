@@ -5,7 +5,7 @@
 
 * `State`：某一时刻的完整局面；
 * `Action`：现在行动的一方能做的一个动作（通常召唤、盖放、同调·超量·连接召唤、灵摆召唤、召唤规则的特殊召唤、发动卡（包括把灵摆怪兽卡发动到灵摆区）、
-  发动怪兽的起动效果和诱发即时效果、改变表示形式、进入下一阶段、攻击、不再连锁、发动诱发的效果、结算时选卡）；
+  二重怪兽的再度召唤、发动怪兽的起动效果和诱发即时效果、改变表示形式、进入下一阶段、攻击、不再连锁、发动诱发的效果、结算时选卡）；
 * `State.step`（见 `Rules.lean`）：执行一个动作，得到新局面，非法动作返回 `none`。
 
 `State` 从**回合玩家**的视角来写：`me` 是回合玩家，`opp` 是对手。
@@ -201,6 +201,16 @@
   发动之后才效果无效的话，结算时那只怪兽还在场上就不处理（`Link.mon`，`solve_chain` 里 `STATUS_DISABLED`
   而且和这一环还有关系）：对着怪兽效果的发动连锁禁忌的圣杯，那个效果也不处理；离场之后变回原本的卡，
   所以「被战斗破坏送去墓地时」「从场上送去墓地时」的效果照样处理；
+* **二重怪兽**（`MonsterSpec.gemini`）：表侧表示在场上、在墓地里的时候当作通常怪兽，没有效果（`Monster.doze`、`Card.lying`）；
+  在手卡、卡组、除外的时候是效果怪兽。自己的主要阶段、开放状态下，可以用这回合的通常召唤把场上表侧表示的二重怪兽
+  **再度召唤**（`Action.again`）：不用解放，表示形式不变，成功的话当作效果怪兽，得到写着的效果（`Monster.wake`）。
+  再度召唤当作通常召唤：神之宣告这样的卡可以无效它（怪兽从场上破坏），落穴可以响应它的成功，
+  这回合这只怪兽不能手动改变表示形式；攻击过的怪兽也可以再度召唤（主要阶段 2）。变成里侧表示、离场的话变回没有再度召唤的
+  样子。力量解放（`Effect.rouse`）、炎妖蝶 维尔普斯和黑兽龙（`Effect.reborn` 的 `wake`）不用召唤就让二重怪兽变成
+  再度召唤的状态。没有再度召唤的二重怪兽效果被无效的话是没有效果的效果怪兽，不能再度召唤；再度召唤过的效果被无效的话，
+  和别的怪兽不同，发动的效果也不能发动（`MonsterSpec.strip`；ygopro 的 `aux.IsDualState`）。
+  简化：效果被无效之后不再记得它有没有再度召唤过。ygopro 里没有再度召唤、效果又被无效的还能用力量解放变成再度召唤的状态
+  （效果照样是无效的），能量勇士也不保护它；模型里力量解放不管它，能量勇士保护它；
 * 先攻玩家的第一个回合不能进行战斗阶段；
 * 一方的基本分（LP）变成 0 就输了，即使是在连锁结算的途中。
 
@@ -338,9 +348,10 @@ inductive Attribute where
   deriving Repr, DecidableEq
 
 /-- 怪兽卡的种类（`MonsterFilter.type`）：融合怪兽、仪式怪兽、同调怪兽、超量怪兽、连接怪兽、通常怪兽（包括衍生物）、调整
-（ygopro 的 `TYPE_FUSION`、`TYPE_RITUAL`、`TYPE_SYNCHRO`、`TYPE_XYZ`、`TYPE_LINK`、`TYPE_NORMAL`、`TYPE_TUNER`） -/
+（ygopro 的 `TYPE_FUSION`、`TYPE_RITUAL`、`TYPE_SYNCHRO`、`TYPE_XYZ`、`TYPE_LINK`、`TYPE_NORMAL`、`TYPE_TUNER`），
+二重怪兽（`TYPE_DUAL`，`MonsterSpec.gemini`；没有再度召唤的在场上表侧表示时也是通常怪兽） -/
 inductive MonType where
-  | fusion | ritual | synchro | xyz | link | normal | tuner
+  | fusion | ritual | synchro | xyz | link | normal | tuner | gemini
   deriving Repr, DecidableEq
 
 /-- 怪兽要满足的条件（「战士族」「地属性」「4 星以上」……）。列表是空的表示不限。
@@ -584,6 +595,8 @@ inductive SpecCond where
   | tuner
   /-- 仪式怪兽（`MonsterSpec.ritual`）。占术姬 水晶球水精（从卡组、墓地加入手卡） -/
   | ritual
+  /-- 二重怪兽（`MonsterSpec.gemini`）。双蝎（手卡）、化合兽 氢素鹰（墓地） -/
+  | gemini
   deriving Repr, DecidableEq
 
 /-- 手卡、卡组里的卡要满足的条件：卡的种类（`sort`，默认是怪兽卡），怪兽卡的条件（「攻击力 1500 以下的地属性怪兽」
@@ -1274,9 +1287,10 @@ inductive Effect where
   这回合不能特殊召唤的话不能发动，发动之后才不能特殊召唤的话（连锁上后面的卡的誓约）结算时不特殊召唤。
   `pile` 是对象在哪里（`Pile`）：除外状态（`Target.banished`）的奇迹之光临（天使族）、化石岩之解放（岩石族）、
   暗次元之解放（暗属性）、异次元复活；墓地或除外状态的紧急物体显形（自己的 5 星以下的念动力族）、
-  超越天翔（双方的恐龙族）。`lim` 是特殊召唤的怪兽的攻击限制（`Monster.limit`）：沉默的死者（不能攻击） -/
+  超越天翔（双方的恐龙族）。`lim` 是特殊召唤的怪兽的攻击限制（`Monster.limit`）：沉默的死者（不能攻击）。
+  `wake` 为真时特殊召唤的二重怪兽变成再度召唤的状态（`Monster.wake`）：炎妖蝶 维尔普斯 -/
   | reborn (own : Bool) (f : CardFilter := {}) (dfn : Bool := false) (neg : Bool := false) (pile : Pile := .grave)
-      (lim : AtkLimit := .free)
+      (lim : AtkLimit := .free) (wake : Bool := false)
   /-- 破坏自己（`mine`）和 / 或对方（`opp`）的魔法与陷阱区的全部卡。大风暴、鹰身女妖的羽毛扫。
   范围内没有卡时不能发动。 -/
   | destroySpellTraps (mine opp : Bool)
@@ -1544,6 +1558,9 @@ inductive Effect where
   | jam (fs : List FieldFilter) (hold : Bool := false)
   /-- 给与对方那只怪兽的原本攻击力一半的伤害：以对方场上 1 只满足 `f` 的怪兽为对象，结算时还表侧表示才给与。土俵间际 -/
   | halfHurt (f : MonsterFilter)
+  /-- 发动时自己场上表侧表示、还没有再度召唤的二重怪兽全部变成再度召唤的状态（`Monster.wake`）；没有这样的怪兽时不能发动。
+  发动时记下是哪几只（`Ref.cards`；不取对象），结算时还是这样的才变，一次最多 7 只（场上最多这么多）。力量解放 -/
+  | rouse
   deriving Repr, DecidableEq
 
 /-- 对象不写在动作里（`Target`）、但是取对象的效果：攻击的怪兽、召唤的怪兽。它们不能成为对象的话不能发动
@@ -1565,6 +1582,7 @@ def Effect.aims : Effect → Bool
 
 /-- 结算时不会让局面「变大」的效果（见 `TurnBound.lean`）：除了把怪兽变回里侧表示（月之书：反转效果又能诱发了）、
 特殊召唤衍生物、
+让二重怪兽变成再度召唤的状态（力量解放：又有效果可以发动了）、
 从墓地特殊召唤（死者苏生，可以从墓地特殊召唤的 `summonCard`）、从墓地加入手卡（可以从墓地检索的 `search`、以墓地的卡为对象的 `recover`）
 和让怪兽或表侧表示的卡回到手卡（`bounce`：盖放的魔法陷阱卡回到手卡不变大；`negateSummon _ .hand`：召唤被无效的怪兽回到手卡）
 以外都是。双方各选 1 只怪兽交换（`trade`）、双方各自从手卡选卡（`deal`）也不算：它们不让局面变大，但是要选两次，
@@ -1575,7 +1593,7 @@ def Effect.safe : Effect → Bool
   | .summonCard src _ _ => !src.fromGrave
   | .search _ _ g => !g
   | .bounce f => !f.monsters && !f.faceUp
-  | .tokens .. | .trade .. | .deal .. | .bounceCards .. => false
+  | .tokens .. | .trade .. | .deal .. | .bounceCards .. | .rouse => false
   | _ => true
 
 /-- 效果结算时预算最多增加多少（见 `TurnBound.lean`）：「安全」的效果 0；从墓地把魔法陷阱卡加入手卡（`recover`、
@@ -1756,9 +1774,10 @@ inductive TrigEffect where
   圣魔术师（魔法卡）、暗之假面（陷阱卡） -/
   | recover (f : CardFilter) (pile : Pile := .grave)
   /-- 以自己墓地 1 只满足 `f` 的怪兽为对象，特殊召唤（`Effect.reborn`；`dfn` 为真时表侧守备表示，
-  `neg` 为真时效果无效；`own` 为假时双方的墓地都可以，`pile` 是对象在哪里）。食恶餐刀鬼、天轮之葬送士、遗式兽（守备表示）、废品同调士（守备表示，效果无效） -/
+  `neg` 为真时效果无效；`own` 为假时双方的墓地都可以，`pile` 是对象在哪里）。食恶餐刀鬼、天轮之葬送士、遗式兽（守备表示）、废品同调士（守备表示，效果无效）。
+  `wake` 为真时二重怪兽变成再度召唤的状态：炎妖蝶 维尔普斯、黑兽龙 -/
   | reborn (f : CardFilter) (dfn : Bool) (neg : Bool := false) (lim : AtkLimit := .free) (own : Bool := true)
-      (pile : Pile := .grave)
+      (pile : Pile := .grave) (wake : Bool := false)
   /-- 以场上满足 `f` 的 1 张卡为对象，回到持有者的手卡（`Effect.bounce`）。守墓的番兵、爆风蜥蜴、哈尼哈尼 -/
   | bounce (f : FieldFilter)
   /-- 以场上最多 `fs.length` 张卡为对象，回到持有者的手卡（`up` 为假时正好这么多张；`Effect.bounceCards`）。企鹅士兵 -/
@@ -1853,7 +1872,7 @@ def TrigEffect.toEffect : TrigEffect → Effect
   | .draws a b => .draws a b 0
   | .drawTo n b => .drawTo n b
   | .recover f p => .recover f p
-  | .reborn f d n l o p => .reborn o f d n p l
+  | .reborn f d n l o p w => .reborn o f d n p l w
   | .bounce f => .bounce f
   | .bounceCards fs up => .bounceCards fs up
   | .toFaceDown => .toFaceDown
@@ -1960,6 +1979,9 @@ inductive IgnCost where
   /-- 把 `n` 张满足 `f` 的手卡放回卡组最下面（和 `Cost.bottom` 一样；不是丢弃）。和支付基本分一样。
   薰风的疾风 莉兹（1 张） -/
   | bottom (n : Nat) (f : CardFilter)
+  /-- 从自己墓地把 `n` 张满足 `f` 的卡除外（和 `Cost.banishGY` 一样，选哪几张见 `Action.ignite`）。和支付基本分一样。
+  未来侍（1 只怪兽）、宝石骑士·堇青（1 只「宝石」怪兽） -/
+  | banish (n : Nat) (f : CardFilter)
   deriving Repr, DecidableEq
 
 /-- 起动效果的效果 -/
@@ -2011,7 +2033,7 @@ def IgnCost.tributes : IgnCost → Bool
   | .none => false
   | .tribute n .. => decide (0 < n)
   | .self _ => true
-  | .detach _ | .discard .. | .payLP _ | .bottom .. => false
+  | .detach _ | .discard .. | .payLP _ | .bottom .. | .banish .. => false
 
 /-- 代价里有取除超量素材（至少 1 个） -/
 def IgnCost.detaches : IgnCost → Bool
@@ -2623,6 +2645,11 @@ structure MonsterSpec where
   spirit : Bool := false
   /-- 调整（同调召唤的素材里要有 1 只） -/
   tuner : Bool := false
+  /-- 二重怪兽：「这张卡在场上·墓地存在时当作通常怪兽使用。可以把场上表侧表示的这张卡再 1 次召唤，那个场合这张卡变成
+  当作效果怪兽使用并得到以下效果」。卡片数据里写的是得到效果之后的样子；在场上表侧表示、还没有再度召唤的时候是去掉效果的
+  样子（`Monster.doze`、`MonsterSpec.dormant`），再度召唤（`Action.again`）之后变成写的样子（`Monster.wake`）。
+  在墓地里按条件选卡时当作通常怪兽（`Card.lying`），手卡、卡组、除外的时候是效果怪兽 -/
+  gemini : Bool := false
   /-- 额外卡组的怪兽（融合、同调、超量、连接怪兽）和它的召唤条件；`none` 是主卡组的怪兽 -/
   extra : Option ExtraKind := none
   /-- 灵摆怪兽的灵摆刻度；`none` 不是灵摆怪兽。灵摆怪兽卡表侧表示放在魔法与陷阱区里就是在灵摆区
@@ -3058,8 +3085,12 @@ structure Monster where
   没有）：离场之后的卡不算正规召唤过（`Card.proper` 是假），不能从墓地特殊召唤 -/
   improper : Bool := false
   /-- 效果无效（`Monster.negate`）的怪兽原本的样子：这时 `spec` 是去掉了持续效果的（`MonsterSpec.strip`），
-  离场时变回原本的卡（`Monster.toCard`）。`none` 是效果没有被无效 -/
+  离场时变回原本的卡（`Monster.toCard`）。没有再度召唤的二重怪兽（`asleep`）也记在这里。
+  `none` 是效果没有被无效 -/
   base : Option MonsterSpec := none
+  /-- 还没有再度召唤的二重怪兽（`Monster.doze`）：`spec` 是当作通常怪兽的样子（`MonsterSpec.dormant`），`base` 是卡上写的样子。
+  里侧表示的二重怪兽也是这样（翻开之后还没有再度召唤；ygopro 的 `EFFECT_DUAL_STATUS` 在变成里侧表示时消失） -/
+  asleep : Bool := false
   /-- 这回合这只怪兽有的保护：效果给的（`Effect.ward`、`SetStat.ward`）。离场、变成里侧表示时消失；这只怪兽的效果被无效
   也不消失（别的卡给的） -/
   wards : List Ward := []
@@ -3226,6 +3257,9 @@ def Pend.self (p : Pend) : Option Nat := p.sum <|> p.mon
 inductive SumKind where
   | normal
   | flip
+  /-- 二重怪兽的再度召唤（`Action.again`）：当作通常召唤，能无效通常召唤的卡可以无效它；怪兽本来就在场上，
+  被无效的话和反转召唤一样是从场上离开 -/
+  | again
   | special (sps : List Special)
   deriving Repr, DecidableEq
 
@@ -3486,6 +3520,8 @@ inductive Action where
   | activateSet (idx : Nat) (target : Option Target) (discard : List Nat := [])
   /-- 改变自己第 `idx` 只怪兽的表示形式（里侧守备表示的是反转召唤） -/
   | changePosition (idx : Nat)
+  /-- 再度召唤：把自己场上表侧表示的第 `idx` 只怪兽（还没有再度召唤的二重怪兽）再 1 次通常召唤 -/
+  | again (idx : Nat)
   /-- 从主要阶段 1 进入战斗阶段 -/
   | toBattle
   /-- 结束战斗阶段，进入主要阶段 2 -/
@@ -3619,7 +3655,8 @@ def Monster.toCard (m : Monster) : Card :=
 过迟的兽人、巨角猛犸）都没有了。
 发动的效果（起动效果、诱发即时效果、诱发效果）留着：ygopro 里效果无效的怪兽照样能发动
 （`effect::is_activateable` 不看 `STATUS_DISABLED`），只是不处理效果（`Link.negated`、`State.monNegated`）；
-「这张卡不能特殊召唤」、仪式怪兽、召唤规则的特殊召唤、可以不用解放作召唤、手坑这些只在场上以外用的也留着 -/
+「这张卡不能特殊召唤」、仪式怪兽、召唤规则的特殊召唤、可以不用解放作召唤、手坑这些只在场上以外用的也留着。
+二重怪兽例外：发动的效果也没有了（发动条件 `aux.IsDualState` 要求效果没有被无效） -/
 def MonsterSpec.strip (m : MonsterSpec) : MonsterSpec :=
   { m with piercing := false, directAttack := false, doubleAttack := false, combo := false, atkPer := none,
            boosts := [], fluxes := [], battleProof := none, shields := [], exempts := [],
@@ -3629,17 +3666,64 @@ def MonsterSpec.strip (m : MonsterSpec) : MonsterSpec :=
            sumNoTraps := false, defAfterAttack := false, defAtBattleEnd := false, screen := none,
            directIf := none, noSTOnAttack := false, lateAttack := false, lockAttack := none, twiceWith := none,
            halfDeals := false, halfTakes := false, onlyDirect := false, noDirect := none,
-           steady := false, hold := none, sumGag := none }
+           steady := false, hold := none, sumGag := none,
+           trigger := if m.gemini then none else m.trigger, ignition := if m.gemini then none else m.ignition,
+           quick := if m.gemini then none else m.quick }
+
+/-- 二重怪兽在场上还没有再度召唤的样子：当作通常怪兽，没有效果 -/
+def MonsterSpec.dormant (m : MonsterSpec) : MonsterSpec := { m.strip with normal := true }
 
 /-- 这只怪兽的效果无效（禁忌的圣杯、废品同调士）：去掉持续效果（`MonsterSpec.strip`），记下原本的样子（`Monster.base`），
 它自己的效果给自己的攻击力·守备力变化也消失（`Monster.own`、`Fix.own`、`Monster.made`），
 发动的效果结算时不处理（`State.monNegated`）。
-直到它离场；变成里侧表示也不恢复（见 `Basic.lean` 开头的「简化」） -/
+直到它离场；变成里侧表示也不恢复（见 `Basic.lean` 开头的「简化」）。没有再度召唤的二重怪兽的效果被无效的话，变成没有效果的
+效果怪兽，不能再度召唤（ygopro：`Auxiliary.EnableDualAttribute` 的几个效果自己也被无效了） -/
 def Monster.negate (m : Monster) : Monster :=
-  { m with spec := m.spec.strip, base := some m.orig, own := {}, made := none,
+  { m with spec := { m.spec.strip with normal := m.spec.normal && !m.asleep }, base := some m.orig, asleep := false,
+           own := {}, made := none,
            atkBonus := m.atkBonus - m.own.atkUp, atkLoss := m.atkLoss - m.own.atkDown,
            defBonus := m.defBonus - m.own.defUp, defLoss := m.defLoss - m.own.defDown,
            fatk := m.fatk.filter (!·.own), fdfn := m.fdfn.filter (!·.own) }
+
+/-- 这只怪兽的效果被无效了（`Monster.negate`；没有再度召唤的二重怪兽不算） -/
+def Monster.muted (m : Monster) : Bool := m.base.isSome && !m.asleep
+
+/-- 二重怪兽（`MonsterSpec.gemini`）刚表侧表示出现在场上、或者变成里侧表示的样子：还没有再度召唤，当作通常怪兽
+（`MonsterSpec.dormant`）。别的怪兽、效果被无效的怪兽、已经是这样的不变 -/
+def Monster.doze (m : Monster) : Monster :=
+  let b := m.spec.gemini && m.base.isNone
+  { m with spec := if b then m.spec.dormant else m.spec, base := if b then some m.spec else m.base,
+           asleep := b || m.asleep, made := if b then none else m.made }
+
+/-- 二重怪兽变成「再度召唤的状态」（ygopro 的 `card::EnableDualState`；`w` 为假时不变）：当作效果怪兽，得到效果。
+「这张卡的原本攻击力变成……」（`MonsterSpec.madeStat`；龙影鱼 雷龙鳐）这时开始适用。别的怪兽不变 -/
+def Monster.wake (m : Monster) (w : Bool := true) : Monster :=
+  let b := w && m.asleep
+  { m with spec := if b then m.orig else m.spec, base := if b then none else m.base, asleep := !b && m.asleep,
+           made := if b then m.orig.madeStat else m.made }
+
+@[simp] theorem Monster.doze_orig (m : Monster) : m.doze.orig = m.orig := by
+  unfold Monster.orig Monster.doze
+  cases hb : m.base <;> cases hg : m.spec.gemini <;> rfl
+@[simp] theorem Monster.wake_orig (m : Monster) (w : Bool) : (m.wake w).orig = m.orig := by
+  unfold Monster.wake
+  cases w <;> cases h : m.asleep <;> rfl
+@[simp] theorem Monster.doze_toCard (m : Monster) : m.doze.toCard = m.toCard := by
+  unfold Monster.toCard
+  rw [Monster.doze_orig]; rfl
+@[simp] theorem Monster.wake_toCard (m : Monster) (w : Bool) : (m.wake w).toCard = m.toCard := by
+  unfold Monster.toCard
+  rw [Monster.wake_orig]; rfl
+
+/-- 不是二重怪兽的话 `Monster.doze` 什么都不变 -/
+theorem Monster.doze_eq (m : Monster) (h : m.spec.gemini = false) : m.doze = m := by
+  cases m; simp_all [Monster.doze]
+
+/-- 已经再度召唤的、不是二重怪兽的话 `Monster.wake` 什么都不变 -/
+theorem Monster.wake_eq (m : Monster) (w : Bool) (h : m.asleep = false) : m.wake w = m := by
+  cases m; simp_all [Monster.wake]
+
+@[simp] theorem Monster.wake_false (m : Monster) : m.wake false = m := by cases m; simp [Monster.wake]
 
 /-- `b` 为真时效果无效 -/
 def Monster.negateIf (b : Bool) (m : Monster) : Monster := if b then m.negate else m
@@ -3655,6 +3739,30 @@ def Monster.negateIf (b : Bool) (m : Monster) : Monster := if b then m.negate el
 @[simp] theorem Monster.negateIf_foreign (b : Bool) (m : Monster) : (m.negateIf b).foreign = m.foreign := by
   cases b <;> rfl
 @[simp] theorem Monster.negateIf_false (m : Monster) : m.negateIf false = m := rfl
+@[simp] theorem Monster.doze_pos (m : Monster) : m.doze.pos = m.pos := rfl
+@[simp] theorem Monster.doze_summoned (m : Monster) : m.doze.summoned = m.summoned := rfl
+@[simp] theorem Monster.doze_xyzMats (m : Monster) : m.doze.xyzMats = m.xyzMats := rfl
+@[simp] theorem Monster.doze_id (m : Monster) : m.doze.id = m.id := rfl
+@[simp] theorem Monster.doze_zone (m : Monster) : m.doze.zone = m.zone := rfl
+@[simp] theorem Monster.doze_name (m : Monster) : m.doze.name = m.name := rfl
+@[simp] theorem Monster.doze_foreign (m : Monster) : m.doze.foreign = m.foreign := rfl
+@[simp] theorem Monster.wake_pos (m : Monster) (w : Bool) : (m.wake w).pos = m.pos := rfl
+@[simp] theorem Monster.wake_summoned (m : Monster) (w : Bool) : (m.wake w).summoned = m.summoned := rfl
+@[simp] theorem Monster.wake_xyzMats (m : Monster) (w : Bool) : (m.wake w).xyzMats = m.xyzMats := rfl
+@[simp] theorem Monster.wake_id (m : Monster) (w : Bool) : (m.wake w).id = m.id := rfl
+@[simp] theorem Monster.wake_zone (m : Monster) (w : Bool) : (m.wake w).zone = m.zone := rfl
+@[simp] theorem Monster.wake_name (m : Monster) (w : Bool) : (m.wake w).name = m.name := rfl
+@[simp] theorem Monster.wake_foreign (m : Monster) (w : Bool) : (m.wake w).foreign = m.foreign := rfl
+
+/-- 按条件选卡（`CardFilter`）时墓地里的卡的样子：二重怪兽在墓地里当作通常怪兽（`MonsterSpec.gemini`），别的卡不变 -/
+def Card.lying (c : Card) : Card :=
+  match c.kind with
+  | .monster spec => if spec.gemini then { c with kind := .monster { spec with normal := true } } else c
+  | _ => c
+
+/-- 按条件选卡（`CardFilter`）时场上的怪兽的样子：卡上写的样子（`Monster.toCard`），没有再度召唤的二重怪兽表侧表示的话
+当作通常怪兽 -/
+def Monster.seen (m : Monster) : Card := if m.asleep && m.faceUp then m.toCard.lying else m.toCard
 
 /-- 加入手卡（卡组）的卡：不再算正规召唤过（`Card.proper`），也不再是这回合开始时就在墓地里的卡（`Card.old`） -/
 def Card.reset (c : Card) : Card := { c with proper := false, old := false }
@@ -3710,10 +3818,11 @@ def TokenSpec.monster (t : TokenSpec) (id : Nat) (foreign : Bool) : Monster :=
   { id, name := t.name, spec := t.spec, pos := .defense, attacks := 2, summoned := true, foreign,
     token := true, noTribute := t.noTribute }
 
-/-- 从卡摆出一只怪兽（摆残局用；不是这回合召唤的）。编号由 `State.setup` 统一分配。 -/
+/-- 从卡摆出一只怪兽（摆残局用；不是这回合召唤的）。编号由 `State.setup` 统一分配。
+二重怪兽是还没有再度召唤的样子（`Monster.doze`），要摆已经再度召唤的用 `Monster.wake` -/
 def Card.toMonster (c : Card) (pos : Position := .attack) (zone : Zone := .main) : Monster :=
   match c.kind with
-  | .monster spec => { name := c.name, spec, series := c.series, pos, zone }
+  | .monster spec => Monster.doze { name := c.name, spec, series := c.series, pos, zone }
   | _ => { name := c.name, spec := { level := 0, atk := 0, dfn := 0, race := .warrior, attr := .earth },
            series := c.series, pos, zone }
 
@@ -3863,7 +3972,7 @@ def MonsterSpec.madeBy (m : MonsterSpec) : Option SpHow :=
   | none => if m.ritual then some .ritual else none
 
 /-- 这种怪兽吗（`MonsterFilter.type`）：融合、同调、超量、连接怪兽看额外卡组的种类，仪式怪兽看 `MonsterSpec.ritual`，
-通常怪兽看 `MonsterSpec.normal`，调整看 `MonsterSpec.tuner` -/
+通常怪兽看 `MonsterSpec.normal`，调整看 `MonsterSpec.tuner`，二重怪兽看 `MonsterSpec.gemini` -/
 def MonsterSpec.isType (m : MonsterSpec) : MonType → Bool
   | .fusion =>
     match m.extra with
@@ -3884,6 +3993,7 @@ def MonsterSpec.isType (m : MonsterSpec) : MonType → Bool
     | _ => false
   | .normal => m.normal
   | .tuner => m.tuner
+  | .gemini => m.gemini
 
 /-- 连接怪兽 -/
 def MonsterSpec.isLink (m : MonsterSpec) : Bool :=

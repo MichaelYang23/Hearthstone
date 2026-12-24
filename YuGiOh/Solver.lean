@@ -69,14 +69,15 @@ def tributeChoices (n : Nat) : List (List Nat) :=
     (List.range n).flatMap fun a => ((List.range n).filter (a < ·)).map fun b => [a, b]
 
 /-- 起动效果的代价可能的解放（`n` 是自己的怪兽数），取除的超量素材（`nm` 是这只怪兽的超量素材数），
-或者丢弃（放回卡组）的手卡（`nh` 是自己的手卡数） -/
-def IgnCost.choices (c : IgnCost) (i n nm nh : Nat) : List (List Nat) :=
+丢弃（放回卡组）的手卡（`nh` 是自己的手卡数），或者除外的墓地的卡（`ng` 是自己墓地的卡的张数） -/
+def IgnCost.choices (c : IgnCost) (i n nm nh ng : Nat) : List (List Nat) :=
   match c with
   | .none => [[]]
   | .self _ => [[i]]
   | .tribute k .. => (tributeChoices n).filter (·.length == k)
   | .detach k => combos k (List.range nm)
   | .discard k _ | .bottom k _ => combos k (List.range nh)
+  | .banish k _ => combos k (List.range ng)
   | .payLP _ => [[]]
 
 /-- 取对象的效果 -/
@@ -109,7 +110,7 @@ def State.ignitions (s : State) : List Action :=
     | some m =>
       match m.spec.ignition with
       | some g =>
-        (g.cost.choices i s.me.monsters.length m.xyzMats.length s.me.hand.length).flatMap fun ts =>
+        (g.cost.choices i s.me.monsters.length m.xyzMats.length s.me.hand.length s.me.grave.length).flatMap fun ts =>
           (if g.effect.targeted then
               (s.payIgn i g ts).targetChoices ++ (s.payIgn i g ts).multiChoices (g.effect.eval 0).toEffect
             else [none]).map (Action.ignite i ts)
@@ -163,7 +164,7 @@ def State.procs (s : State) : List Action :=
       | _ => []
     | none => []
 
-/-- 回合玩家在开放状态下的动作（最后是把每一张手卡发动到灵摆区） -/
+/-- 回合玩家在开放状态下的动作（最后是召唤规则的特殊召唤、二重怪兽的再度召唤） -/
 def State.turnCandidates (s : State) : List Action :=
   (List.range s.me.monsters.length).flatMap
       (fun i => (none :: (List.range s.opp.monsters.length).map some).map (Action.attack i))
@@ -172,6 +173,7 @@ def State.turnCandidates (s : State) : List Action :=
     ++ (List.range s.me.monsters.length).map Action.changePosition
     ++ [Action.toBattle, Action.toMain2] ++ s.ignitions ++ s.extraSummons ++ s.pendulums
     ++ (List.range s.me.hand.length).map Action.scale ++ s.procs
+    ++ (List.range s.me.monsters.length).map Action.again
 
 /-- 有优先权的一方所有「形式良好」的诱发即时效果的发动：有诱发即时效果的每只怪兽，
 代价是取除超量素材的话取除的每一组超量素材，取对象的话支付代价之后的每个对象 -/
@@ -440,7 +442,7 @@ theorem State.oneTributeOk_iff {s : State} {spec : MonsterSpec} {pos : Position}
     s.oneTributeOk spec pos ts = true ↔ ∃ t m, ts = [t] ∧ s.me.monsters[t]? = some m ∧ 7 ≤ spec.level ∧
       m.noTribute = false ∧ mainCount (dropIdxs [t] s.me.monsters) < maxMonsters ∧
       ∃ w ∈ s.oneWays spec, (pos == .attack || w.set) = true ∧ s.procCond w.cond = true ∧
-        w.f.matches m.toCard = true := by
+        w.f.matches m.seen = true := by
   constructor
   · intro h
     unfold State.oneTributeOk at h
@@ -508,6 +510,12 @@ theorem State.normalSummon_shape {s x : State} {i : Nat} {ts : List Nat} {pos : 
 theorem State.changePosition_shape {s x : State} {i : Nat} (h : s.changePosition i = some x) :
     i < s.me.monsters.length := by
   unfold State.changePosition at h
+  cases hm : s.me.monsters[i]? with
+  | none => simp [hm] at h
+  | some m => exact lt_length_of_getElem? hm
+
+theorem State.again_shape {s x : State} {i : Nat} (h : s.again i = some x) : i < s.me.monsters.length := by
+  unfold State.again at h
   cases hm : s.me.monsters[i]? with
   | none => simp [hm] at h
   | some m => exact lt_length_of_getElem? hm
@@ -1320,7 +1328,7 @@ theorem Monster.mem_detachChoices {m : Monster} {n : Nat} {ds : List Nat} (h : m
 
 theorem State.mem_ignChoices {s : State} {i : Nat} {c : IgnCost} {ts : List Nat} {m : Monster}
     (hm : s.me.monsters[i]? = some m) (h : s.ignTributesOk i c ts = true) :
-    ts ∈ c.choices i s.me.monsters.length m.xyzMats.length s.me.hand.length := by
+    ts ∈ c.choices i s.me.monsters.length m.xyzMats.length s.me.hand.length s.me.grave.length := by
   cases c with
   | none =>
     simp only [State.ignTributesOk, List.isEmpty_iff] at h
@@ -1338,6 +1346,11 @@ theorem State.mem_ignChoices {s : State} {i : Nat} {c : IgnCost} {ts : List Nat}
   | discard k f | bottom k f =>
     simp only [State.ignTributesOk, Cost.ok, Bool.and_eq_true, beq_iff_eq] at h
     obtain ⟨⟨⟨hinc, hlen⟩, hall⟩, -⟩ := h
+    have := (mem_combos_range hinc hall).1
+    simpa only [IgnCost.choices, hlen] using this
+  | banish k f =>
+    simp only [State.ignTributesOk, Cost.ok, Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨⟨⟨⟨hinc, hlen⟩, hall⟩, -⟩, -⟩ := h
     have := (mem_combos_range hinc hall).1
     simpa only [IgnCost.choices, hlen] using this
   | payLP k =>
@@ -1540,6 +1553,10 @@ theorem State.activateGrave_mem {s x : State} {i : Nat} {t : Option Target} {d :
 theorem State.turnAction_mem {s x : State} {a : Action} (h : s.turnAction a = some x) :
     a ∈ s.turnCandidates := by
   unfold State.turnCandidates
+  by_cases hag : ∃ i, a = .again i
+  · obtain ⟨i, rfl⟩ := hag
+    exact List.mem_append_right _ (List.mem_map.2 ⟨i, List.mem_range.2 (State.again_shape h), rfl⟩)
+  refine List.mem_append_left _ ?_
   by_cases hpr : ∃ i d cs, a = .proc i d cs
   · obtain ⟨i, d, cs, rfl⟩ := hpr
     exact List.mem_append_right _ (State.procSummon_mem h)
@@ -1587,6 +1604,7 @@ theorem State.turnAction_mem {s x : State} {a : Action} (h : s.turnAction a = so
     obtain ⟨hi, hts⟩ := State.normalSummon_shape h
     exact Or.inl (Or.inl (Or.inr ⟨i, hi, ts, hts, Or.inr rfl⟩))
   | changePosition i => exact Or.inl (Or.inr ⟨i, State.changePosition_shape h, rfl⟩)
+  | again i => exact absurd ⟨i, rfl⟩ hag
   | toBattle => exact Or.inr (Or.inl rfl)
   | toMain2 => exact Or.inr (Or.inr rfl)
   | attack i t =>

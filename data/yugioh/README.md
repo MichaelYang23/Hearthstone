@@ -49,7 +49,7 @@ It gains 300 ATK/DEF.」「All EARTH monsters on the field gain 500 ATK and lose
 弹射龟的「Once per turn: You can Tribute 1 monster; inflict damage to your opponent equal to half the Tributed monster's ATK on the field.」；
 没有代价的起动效果只收录「Once per turn」或者按卡名计算的「You can only use this effect of … once per turn」的；
 只支付基本分的可以没有次数限制：创造之代行者 维纳斯的「You can pay 500 LP; Special Summon 1 "Mystical Shine Ball"
-from your hand or Deck.」），
+from your hand or Deck.」；代价还可以是把自己墓地的怪兽除外，记为 `cost := .banish 只数 条件`：未来侍、宝石骑士·堇青），
 或者是一个从场上发动的诱发即时效果的效果怪兽（比如陷阱处理班 A组的「When your opponent activates a Trap Card, Tribute this face-up card to negate the activation of the Trap Card and destroy it.」、
 雷魔神-桑迦的「Once while face-up on the field, during damage calculation in your opponent's turn, if this card is being attacked (Quick Effect): You can target the attacking monster; make that target's ATK 0 during damage calculation only.」；
 只收录代价是解放这张卡、或者限制发动次数的；死灵骑士的「Cannot be Special Summoned. When a monster effect is activated (Quick Effect): Tribute this face-up card; negate the activation, and if you do, destroy that monster.」
@@ -88,6 +88,9 @@ negate the Summon, and if you do, destroy that monster(s).」）的时点是 `.s
 加把劲枪兵（「… 1 "Ganbara Lancer" from your hand or Graveyard in face-up Defense Position.」）、娱乐伙伴 助手驴，
 以及黑魔术的帷幕（「Pay 1000 LP; Special Summon 1 DARK Spellcaster-Type monster from your hand or Graveyard.」，记为 `cost := .payLP 1000`）。
 「from your Deck or GY」（从卡组或墓地）加入手卡记为 `.search 条件 false true`（第三个参数是「也可以从墓地」）：龙破坏之证（「Add 1 "Buster Blader" from your Deck or GY to your hand.」）、占术姬 弓箭风精（仪式魔法卡）；不给糖就捣蛋！（两种卡名任选一种）还没有收录。
+二重怪兽（开头是「This card is treated as a Normal Monster while face-up on the field or in the GY. While this card is a Normal Monster on the field, you can Normal Summon it to have it become an Effect Monster with this effect.」）
+记为 `gemini := true`：后面写着的效果按别的效果怪兽的模板识别，再度召唤（`Action.again`）之后才有。45 只里收录了 19 只，其余的缺后面那个效果的机制。
+「变成再度召唤的状态」：力量解放记为 `.rouse`，炎妖蝶 维尔普斯、黑兽龙的「Special Summon that target, and if you do, it becomes an Effect Monster, and gains its effect(s).」是 `.reborn` 的 `wake := true`。
 墓地的卡不算在回合长度的预算里，所以怪兽的效果从墓地特殊召唤、加入手卡，让场上的卡回到手卡，特殊召唤衍生物，把怪兽变成里侧守备表示，每发动一次都要用掉 1 次 `Player.effectsLeft`（见 `TurnBound.lean`；开局时按双方的卡给足次数，实际对局用不完）；这些效果的写法在 `BIG_DOES` 里，诱发效果、起动效果（`IGN_COSTS` 的各种代价）、诱发即时效果共用；
 「Target 1 … in your GY; add it to your hand.」（以自己墓地 1 张……为对象加入手卡）记为 `.recover 条件`，
 收录死者转生（「Discard 1 card, then target 1 monster in your GY; add it to your hand.」）、战士生还、古代的整备场，

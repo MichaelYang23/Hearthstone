@@ -71,6 +71,9 @@ import YuGiOh.Solver
 * 通常召唤：卡离开手卡（-82），用掉通常召唤留着的 82，新的怪兽和它通常召唤成功时诱发的效果合起来最多 +160
   （它自己 4，2 次攻击，诱发效果 4，起动效果 4），打开窗口（+2；
   对方盖放着能无效这次召唤的卡时打开召唤之际的窗口，+3，诱发了的效果搬到窗口里）；
+* 二重怪兽的再度召唤：用掉通常召唤留着的 82，怪兽多了诱发效果、「1 回合 1 次」的效果留着的预算（最多 +8），
+  「召唤成功时」的效果诱发（+4），打开窗口（最多 +3，`State.again_budget`）；力量解放最多让 7 只二重怪兽变成再度召唤的状态，
+  每只最多 +8（`State.rouse_core`）；
 * 改变表示形式（-4），反转召唤再打开窗口（+2，召唤之际的窗口 +3）；进入下一个阶段（-3），进入战斗阶段再打开窗口（+2）；
 * 召唤之际的窗口：对方放弃（-1）的话召唤成功，留着的 2 变成新窗口的 2，诱发了的效果搬回去；
   召唤被无效的话是一环连锁的结算（破坏、除外是 `Effect.safe` 的；回到手卡（反冲）和强制脱出装置一样，最多 +82），
@@ -623,14 +626,80 @@ theorem Monster.spSummon_pot {how : SpHow} (m : Monster) (side : Side) (h : m.su
 theorem Position.ite_ne_faceDown (d : Bool) : (if d = true then Position.defense else Position.attack) ≠ .faceDown := by
   cases d <;> simp
 
-/-- 效果无效的怪兽：攻击次数最多 1，发动的效果都留着（诱发效果、「1 回合 1 次」留着的预算一样），
+/-- 诱发效果一样、或者没有了的怪兽，诱发效果留着的预算不变多 -/
+theorem Monster.reserve_mono {m n : Monster} (h : n.spec.trigger = none ∨ n.spec.trigger = m.spec.trigger)
+    (h1 : n.pos = m.pos) (h2 : n.summoned = m.summoned) (h3 : n.posChanged = m.posChanged) :
+    n.reserve ≤ m.reserve := by
+  unfold Monster.reserve
+  rcases h with h | h
+  · rw [h]; exact Nat.zero_le _
+  · rw [h, h1, h2, h3]; exact Nat.le_refl _
+
+/-- 起动效果、诱发即时效果一样、或者没有了的怪兽，「1 回合 1 次」留着的预算不变多 -/
+theorem Monster.onceReserve_mono {m n : Monster}
+    (h : n.spec.ignition = none ∧ n.spec.quick = none ∨
+      n.spec.ignition = m.spec.ignition ∧ n.spec.quick = m.spec.quick) (h1 : n.onceUsed = m.onceUsed) :
+    n.onceReserve ≤ m.onceReserve := by
+  unfold Monster.onceReserve MonsterSpec.hasOnce
+  rcases h with ⟨h, h'⟩ | ⟨h, h'⟩
+  · simp [h, h']
+  · rw [h, h', h1]; exact Nat.le_refl _
+
+theorem MonsterSpec.strip_trigger (m : MonsterSpec) : m.strip.trigger = none ∨ m.strip.trigger = m.trigger := by
+  unfold MonsterSpec.strip
+  cases m.gemini <;> simp
+
+theorem MonsterSpec.strip_ignition (m : MonsterSpec) : m.strip.ignition = none ∧ m.strip.quick = none ∨
+    m.strip.ignition = m.ignition ∧ m.strip.quick = m.quick := by
+  unfold MonsterSpec.strip
+  cases m.gemini <;> simp
+
+/-- 效果无效的怪兽：攻击次数最多 1，发动的效果都留着（诱发效果、「1 回合 1 次」留着的预算一样；二重怪兽没有了），
 潜力不变多 -/
 theorem Monster.negate_pot_le (m : Monster) : m.negate.pot ≤ m.pot := by
-  have h1 : m.negate.reserve = m.reserve := rfl
-  have h2 : m.negate.onceReserve = m.onceReserve := rfl
+  have h1 : m.negate.reserve ≤ m.reserve := Monster.reserve_mono m.spec.strip_trigger rfl rfl rfl
+  have h2 : m.negate.onceReserve ≤ m.onceReserve := Monster.onceReserve_mono m.spec.strip_ignition rfl
   show 4 + 33 * (2 - m.attacks) + (if m.summoned || m.posChanged then 0 else 4) +
     m.negate.reserve + m.negate.onceReserve + 4 * m.xyzMats.length ≤ m.pot
   unfold Monster.pot
+  omega
+
+/-- 二重怪兽变成没有再度召唤的样子（`Monster.doze`）：诱发效果、「1 回合 1 次」的效果没有了，潜力不变多 -/
+theorem Monster.doze_pot_le (m : Monster) : m.doze.pot ≤ m.pot := by
+  have h1 : m.doze.reserve ≤ m.reserve := by
+    refine Monster.reserve_mono ?_ rfl rfl rfl
+    simp only [Monster.doze]
+    split
+    · exact m.spec.strip_trigger
+    · exact Or.inr rfl
+  have h2 : m.doze.onceReserve ≤ m.onceReserve := by
+    refine Monster.onceReserve_mono ?_ rfl
+    simp only [Monster.doze]
+    split
+    · exact m.spec.strip_ignition
+    · exact Or.inr ⟨rfl, rfl⟩
+  show 4 + 33 * (2 - m.attacks) + (if m.summoned || m.posChanged then 0 else 4) +
+    m.doze.reserve + m.doze.onceReserve + 4 * m.xyzMats.length ≤ m.pot
+  unfold Monster.pot
+  omega
+
+/-- 二重怪兽变成再度召唤的状态（`Monster.wake`）：多了诱发效果、「1 回合 1 次」的效果留着的预算，每只最多 8 -/
+theorem Monster.wake_pot_le (m : Monster) (w : Bool) : (m.wake w).pot ≤ m.pot + 8 := by
+  have h1 := (m.wake w).reserve_le
+  have h2 := (m.wake w).onceReserve_le
+  show 4 + 33 * (2 - m.attacks) + (if m.summoned || m.posChanged then 0 else 4) +
+    (m.wake w).reserve + (m.wake w).onceReserve + 4 * m.xyzMats.length ≤ m.pot + 8
+  unfold Monster.pot
+  omega
+
+/-- 再度召唤的二重怪兽（`Monster.again`）的潜力最多增加 8 -/
+theorem Monster.again_pot_le (m : Monster) : m.again.pot ≤ m.pot + 8 := by
+  have h1 := m.again.reserve_le
+  have h2 := m.again.onceReserve_le
+  show 4 + 33 * (2 - m.attacks) + (if true || m.posChanged then 0 else 4) +
+    m.again.reserve + m.again.onceReserve + 4 * m.xyzMats.length ≤ m.pot + 8
+  unfold Monster.pot
+  simp only [Bool.true_or, ↓reduceIte]
   omega
 
 /-- 这回合真的能攻击的次数不超过 `MonsterSpec.maxAttacks`（「连击」怪兽算 2 次） -/
@@ -2106,12 +2175,12 @@ theorem State.summonCard_core (s : State) (who : Side) (fd : SummonFrom) (f : Ca
   refine Nat.le_trans ?_ (Nat.le_add_right _ _)
   split
   · rename_i spec hk
-    have hm := Monster.spSummon_pot (how := .effect) (Monster.negateIf fd.negate
+    have hm := Monster.spSummon_pot (how := .effect) (Monster.negateIf fd.negate <| Monster.doze
       ({ id := s.nextId, name := c.name, spec := spec, series := c.series,
          pos := (if d then .defense else .attack), summoned := true, limit := fd.limit,
          improper := fd.ritual && !c.proper, immunes := (fd.immune.map (who, ·)).toList } : Monster)) who (by simp)
       (by rw [Monster.negateIf_pos]; exact Position.ite_ne_faceDown d)
-    simp only [Monster.negateIf_xyzMats, List.length_nil, Nat.mul_zero, Nat.add_zero] at hm
+    simp only [Monster.negateIf_xyzMats, Monster.doze_xyzMats, List.length_nil, Nat.mul_zero, Nat.add_zero] at hm
     have hs1 := stCount_erase_le (s.player who).deck c
     have hs2 := stCount_erase_le (s.player who).hand c
     cases fromDeck <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> split <;> (try exact Nat.le_refl _) <;>
@@ -2210,6 +2279,15 @@ theorem CardFilter.isMonster_of_matches {f : CardFilter} {c : Card} (hs : f.sort
   unfold Card.isMonster
   cases hk : c.kind <;> simp_all
 
+@[simp] theorem Card.lying_isMonster (c : Card) : c.lying.isMonster = c.isMonster := by
+  unfold Card.lying
+  split
+  · rename_i spec hk
+    split
+    · simp [Card.isMonster, hk]
+    · rfl
+  · rfl
+
 /-- 从墓地（除外状态）加入手卡：手卡多一张（怪兽卡 +82，魔法陷阱卡 +86），不超过 `Effect.growth` -/
 theorem State.recover_core (s : State) (who : Side) (f : CardFilter) (p : Pile) (r : Option Ref) (src : Option Source) :
     (s.resolve who (.recover f p) r src).core ≤ s.core + (Effect.recover f p).growth := by
@@ -2222,6 +2300,10 @@ theorem State.recover_core (s : State) (who : Side) (f : CardFilter) (p : Pile) 
       simp [CardFilter.isMonster_of_matches hsort hm]
     · have := Bool.toNat_le (!c.isMonster)
       omega
+  have hl : ∀ c : Card, f.matches c.lying = true → 82 + 4 * (!c.isMonster).toNat ≤ (Effect.recover f p).growth := by
+    intro c hm
+    have := hg _ hm
+    rwa [Card.lying_isMonster] at this
   rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c, z⟩ | ⟨n, victim⟩ | ⟨_ | _, c, d⟩ | ⟨fi, hs, fs, fdef, fz⟩ |
       ⟨ri, rhs, rfs, rd⟩ |
       ⟨gi, gc, gd⟩ <;>
@@ -2233,7 +2315,8 @@ theorem State.recover_core (s : State) (who : Side) (f : CardFilter) (p : Pile) 
       · split
         · rename_i hcond
           simp only [Bool.and_eq_true] at hcond
-          have := hg _ hcond.2
+          have := (by first | exact hl _ hcond.2 | exact hg _ hcond.2 :
+            82 + 4 * (!Card.isMonster _).toNat ≤ (Effect.recover f p).growth)
           first
             | refine State.core_noteGrave ?_
             | rw [State.noteBan_core]
@@ -2462,11 +2545,12 @@ theorem State.ritual_core (s : State) (who : Side) (f : CardFilter) (e : Bool) (
 /-- 变成里侧表示：反转效果又能诱发了，「1 回合 1 次」的起动效果又能发动了（新的卡），每一方最多 +8 -/
 theorem State.faceDown_pot (m : Monster) :
     (if m.faceUp = true then
-      ({ m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0, own := {}, proofUsed := 0,
+      Monster.doze { m with
+                pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0, own := {}, proofUsed := 0,
                 onceUsed := m.onceUsed && m.spec.keepsOnce, comboed := false, twice := false,
                 limit := .free, fatk := none, fdfn := none, batk := none, bdfn := none, made := none,
                 wards := [], immunes := [], grips := m.grips.filter (·.2.isNone), noTribute := false,
-                noRelease := false, direct := false, proven := false } : Monster)
+                noRelease := false, direct := false, proven := false }
       else m).pot ≤ m.pot + 8 := by
   split
   · generalize hm' : ({ m with
@@ -2481,6 +2565,7 @@ theorem State.faceDown_pot (m : Monster) :
         m'.reserve + m'.onceReserve + 4 * m.xyzMats.length := by
       subst hm'
       rfl
+    refine Nat.le_trans (Monster.doze_pot_le _) ?_
     rw [h]
     simp only [Monster.pot]
     omega
@@ -2526,6 +2611,7 @@ theorem State.turnSet_pot (m : Monster) : m.turnSet.pot ≤ m.pot + 0 := by
                     direct := false, proven := false } :
             Monster).reserve +
           m.onceReserve + 4 * m.xyzMats.length := rfl
+    refine Nat.le_trans (Monster.doze_pot_le _) ?_
     rw [h, hr]
     simp only [Monster.pot]
     omega
@@ -2787,7 +2873,7 @@ theorem swarmMonsters_weight {how : SpHow} (w : Swarm) (who : Side) (id : Nat) (
     · rename_i spec _
       have h := ih (id + 1)
       have hm := Monster.swarm_pot (how := how)
-        ({ id, name := c.name, spec, series := c.series, pos := w.posOf d, summoned := true } : Monster) who rfl rfl
+        (Monster.doze { id, name := c.name, spec, series := c.series, pos := w.posOf d, summoned := true }) who rfl rfl
       simp only [List.flatMap_cons, pendWeight_append, potential_cons, List.length_cons]
       omega
     · exact ih id
@@ -3204,7 +3290,7 @@ theorem State.resolveSafe_core (s : State) (who : Side) (e : Effect) (r : Option
       simp only [State.resolve]
       split
       · rename_i ids kind _ _ _
-        have := State.negateSummon_core s who ids (kind == .flip) f fate
+        have := State.negateSummon_core s who ids (kind == .flip || kind == .again) f fate
         cases fate
         · have h0 : (Fate.destroy == Fate.hand).toNat = 0 := rfl
           omega
@@ -3281,6 +3367,7 @@ theorem State.resolveSafe_core (s : State) (who : Side) (e : Effect) (r : Option
   | ward to w => exact State.ward_core s who to w r src
   | relief z => exact Nat.le_of_eq (State.relief_core s who z r src)
   | bounceCards fs u => cases he
+  | rouse => cases he
   | jam fs hold => exact Nat.le_of_eq (State.jam_core s who fs hold r src)
   | halfHurt f =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
@@ -3387,6 +3474,17 @@ theorem State.bounceAll_core (s : State) (src : Option Source) (xs : List (Field
   have := h1 (xs.filterMap s.liftOf) s
   omega
 
+/-- 力量解放（`Effect.rouse`）：最多 7 只怪兽变成再度召唤的状态，每只最多 +8 -/
+theorem State.rouse_core (who : Side) (g : Monster → Bool) (ids : List Nat) (s : State) :
+    (ids.foldl (fun t id => t.updateFirst who id fun m => m.wake (g m)) s).core ≤ s.core + 8 * ids.length := by
+  induction ids generalizing s with
+  | nil => simp
+  | cons id ids ih =>
+    have h1 := ih (s.updateFirst who id fun m => m.wake (g m))
+    have h2 := State.updateFirst_core s who id (fun m => m.wake (g m)) 8 fun m => m.wake_pot_le _
+    simp only [List.foldl_cons, List.length_cons]
+    omega
+
 /-- 从墓地加入手卡、让场上的卡回到手卡以外的效果的结算最多让预算增加 82：
 死者苏生特殊召唤的怪兽（最多 78），月之书让怪兽变回里侧表示（每一方最多 +8） -/
 theorem State.resolve_core26 (s : State) (who : Side) (e : Effect) (r : Option Ref) (src : Option Source)
@@ -3402,6 +3500,17 @@ theorem State.resolve_core26 (s : State) (who : Side) (e : Effect) (r : Option R
       rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve]
       case some.monster => exact Nat.le_trans (State.toFaceDown_core s id _ State.faceDown_pot _) (by omega)
       all_goals core_le
+    | rouse =>
+      cases r with
+      | none => exact Nat.le_add_right _ _
+      | some x =>
+        cases x with
+        | cards ids =>
+          simp only [State.resolve]
+          have h := State.rouse_core who (fun m => m.faceUp && !s.immune src who m) (ids.take 7) s
+          have hl : (ids.take 7).length ≤ 7 := by simp only [List.length_take]; omega
+          exact Nat.le_trans h (by omega)
+        | _ => exact Nat.le_add_right _ _
     | reborn own f dfn =>
       -- 从墓地（`Ref.grave`）和从除外状态（`Ref.banished`）一样
       rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
@@ -3432,7 +3541,7 @@ theorem State.resolve_core26 (s : State) (who : Side) (e : Effect) (r : Option R
         simp only [State.resolve]
         split
         · rename_i ids kind _ _ _
-          have := State.negateSummon_core s who ids (kind == .flip) f fate
+          have := State.negateSummon_core s who ids (kind == .flip || kind == .again) f fate
           have : 82 * (fate == .hand).toNat ≤ 82 := by cases fate <;> decide
           omega
         · omega
@@ -4337,7 +4446,7 @@ theorem State.finishSummon_budget (t : State) (hw : t.window = none) (hch : t.ch
     rw [h2, chainWeight_nil] at this
     omega
   cases kind with
-  | normal =>
+  | normal | again =>
     simp only [State.finishSummon]
     split
     · exact hA t rfl hw hch
@@ -4699,6 +4808,7 @@ theorem IgnCost.handCost_weight {s : State} {i : Nat} {c : IgnCost} {ts : List N
   | discard n f => exact Cost.pay_weight_discard (c := .discard n f) h
   | payLP n => exact Cost.pay_weight_discard (c := .payLP n) h
   | bottom n f => exact Cost.pay_weight_discard (c := .bottom n f) h
+  | banish n f => exact Cost.pay_weight_discard (c := .banishGY n f 0) h
   | _ => simp [IgnCost.handCost, Cost.cards, Cost.pay]
 
 theorem length_eraseIdx_of_lt {α : Type} {l : List α} {i : Nat} (h : i < l.length) :
@@ -5038,10 +5148,10 @@ theorem State.normalSummon_budget {s x : State} {i : Nat} {ts : List Nat} {pos :
           subst h
           have hl := length_eraseIdx_of_lt (lt_length_of_getElem? hc)
           have hst := stCount_eraseIdx_le s.me.hand i
-          let m : Monster := { id := s.nextId, name := c.name, spec, series := c.series, pos, summoned := true,
-                               normalUp := pos == .attack,
-                               made := s.madeBy c spec ts,
-                               proven := pos == .attack && spec.provenBy (pickIdxs ts s.me.monsters) }
+          let m : Monster := Monster.doze
+            { id := s.nextId, name := c.name, spec, series := c.series, pos, summoned := true,
+              normalUp := pos == .attack, made := s.madeBy c spec ts,
+              proven := pos == .attack && spec.provenBy (pickIdxs ts s.me.monsters) }
           let F := fun (m : Monster) => m.fires .mine (.toGrave (m.gone false))
           let ps := matFires .mine .tribute (pickIdxs ts s.me.monsters) m
           let cs := (pickIdxs ts s.me.monsters).map Monster.toCard
@@ -5155,6 +5265,49 @@ theorem State.changePosition_budget {s x : State} {i : Nat} (hw : s.window = non
         rw [hch'] at this
         omega
       · rw [State.open_budget hw1, hch]
+        omega
+    · contradiction
+
+/-- 二重怪兽的再度召唤：用掉通常召唤留着的 82，怪兽多了诱发效果、「1 回合 1 次」的效果留着的预算（最多 +8），
+「召唤成功时」的效果诱发（最多 +4），打开窗口（最多 +3） -/
+theorem State.again_budget {s x : State} {i : Nat} (hw : s.window = none)
+    (h : s.again i = some x) : x.budget < s.budget := by
+  rw [State.open_budget hw]
+  unfold State.again at h
+  cases hm : s.me.monsters[i]? with
+  | none => simp [hm] at h
+  | some m =>
+    rw [hm] at h
+    simp only at h
+    split at h
+    · rename_i hok
+      simp only [Bool.and_eq_true, Bool.not_eq_true'] at hok
+      simp only [Option.some.injEq] at h
+      subst h
+      have hns := hok.1.1.1.1.2
+      have hp := potential_updateAt_le Monster.again 8 Monster.again_pot_le s.me.monsters i
+      let s1 := s.modifyPlayer .mine fun p =>
+        { p with monsters := updateAt Monster.again p.monsters i, normalSummoned := true, summonedUp := true }
+      have h1 : s1.core + 74 ≤ s.core := by
+        simp only [s1, State.core, State.modifyPlayer, Player.weight, State.battleBudget, hns,
+          Bool.not_true, Bool.not_false, Bool.toNat_true, Bool.toNat_false]
+        omega
+      have hch : s1.chain = s.chain := rfl
+      have hw1 : s1.window = none := hw
+      have hf := m.again.fires_length .mine (.normalSummon [])
+      show (if s1.negatable .again m.again.spec.sureSummon then
+          s.beginSummon s1 [m.id] .again (m.again.fires .mine (.normalSummon []))
+        else (s1.addPending (m.again.fires .mine (.normalSummon []))).summonSuccess m.id).budget <
+          s.core + chainWeight s.chain
+      split
+      · have := State.beginSummon_budget s s1 [m.id] .again (m.again.fires .mine (.normalSummon [])) hw1
+        rw [hch, pendWeight_eq] at this
+        omega
+      · rw [State.summonSuccess_budget]
+        have := State.openWindow_budget (s1.addPending (m.again.fires .mine (.normalSummon []))) (.summoned m.id false)
+        rw [State.addPending_core, pendWeight_eq] at this
+        have hch' : (s1.addPending (m.again.fires .mine (.normalSummon []))).chain = s.chain := rfl
+        rw [hch'] at this
         omega
     · contradiction
 
@@ -5549,7 +5702,7 @@ theorem State.ignCost_pos {s : State} {i : Nat} {c : IgnCost} {ts : List Nat} {m
         (by have := h.1.2 j List.mem_cons_self; simpa using this)
       simp only [IgnCost.detachIdxs]
       omega
-  | discard n f | payLP n | bottom n f => simp [IgnCost.tributes, IgnCost.detaches] at hc
+  | discard n f | payLP n | bottom n f | banish n f => simp [IgnCost.tributes, IgnCost.detaches] at hc
 
 /-- 发动起动效果：用掉「1 回合 1 次」、至少解放 1 只怪兽、至少取除 1 个超量素材或者至少丢弃 1 张手卡（至少 -4），加入连锁（+1，
 解放的怪兽诱发的效果从 `pending` 搬到这一环上；丢弃的手卡诱发的效果每个 +4，丢弃的卡每张 -82），打开窗口（+2） -/
@@ -6135,6 +6288,7 @@ theorem State.turnAction_budget {s x : State} {a : Action} (hw : s.window = none
   | summon i ts => exact State.normalSummon_budget hw h
   | set i ts => exact State.normalSummon_budget hw h
   | changePosition i => exact State.changePosition_budget hw h
+  | again i => exact State.again_budget hw h
   | attack i t => exact State.attack_budget hw h
   | toBattle =>
     simp only [State.turnAction] at h
