@@ -429,6 +429,8 @@ def render_stats(header: dict, cards: list[dict], tokens: list[dict]) -> str:
 # Effect monsters qualify only if every sentence of their English text is one of these.
 # Older printings word the same ability differently; all variants found in the data are here.
 KEYWORD_SENTENCES = {
+    # Des Wombat (`State.unhurt`): EFFECT_CHANGE_DAMAGE to 0 for REASON_EFFECT on its controller, from any source
+    "You take no effect damage.": "noEffectDamage",
     "If this card attacks a Defense Position monster, inflict piercing battle damage to your opponent.":
         "piercing",
     "If this card attacks a Defense Position monster, inflict piercing battle damage.": "piercing",
@@ -516,7 +518,7 @@ KEYWORD_SENTENCES = {
     "Monsters your opponent controls cannot attack the turn they are Summoned.":
         "lockAttack := some { side := some .opp, fresh := true }",
 }
-KEYWORD_ZH = {"piercing": "贯穿", "directAttack": "直接攻击", "doubleAttack": "两次攻击",
+KEYWORD_ZH = {"noEffectDamage": "自己不受效果伤害", "piercing": "贯穿", "directAttack": "直接攻击", "doubleAttack": "两次攻击",
               "noBattleDamage": "这张卡进行的战斗中自己不受战斗伤害", "noSpecial": "不能特殊召唤", "nomi": "不能通常召唤",
               "freeSet": "不用解放作召唤的方法也能盖放", "noSpDeck": "不能从卡组特殊召唤",
               "halfTakes": "这张卡进行的战斗中自己受到的战斗伤害变成一半", "halfDeals": "给与对方的战斗伤害变成一半",
@@ -575,6 +577,12 @@ def gag_zh(x: str) -> str:
 RESPONSE = (rf"(?P<who>Your opponent|Neither player) can(?:not)? activate {GAG_RE} in response to this "
             r"(?P<it>card|effect)'s activation\.")
 RESPONSE_ALL = r"Cards and effects cannot be activated in response to this (?P<it>card|effect)'s activation\."
+# Night Beam, Fire Formation - Gyokkou (`ChainLimit.aimed`, `State.jammed`): the chain limit is a function of the target
+RESPONSE_AIMED = "Your opponent cannot activate the targeted card in response to this card's activation."
+# "..., also for the rest of this turn after this card resolves, your opponent takes no damage." (`Card.mercy`):
+# EFFECT_CHANGE_DAMAGE with the value 0 on the opponent at the end of the operation, whatever became of the target. Dark
+# Ruler No More, Card of Demise, Edge of the Ring.
+MERCY = r", also,? for the rest of this turn after this card resolves, your opponent takes no damage\."
 
 
 def response_of(text: str, it: str) -> tuple[str, str]:
@@ -584,6 +592,8 @@ def response_of(text: str, it: str) -> tuple[str, str]:
         both, g = m["who"] == "Neither player", gag_rec(m["gag"])
     elif (m := re.search(r"(?:^|(?<=\. ))" + RESPONSE_ALL, text)) and m["it"] == it:
         both, g = True, gag_rec("cards or effects")
+    elif it == "card" and RESPONSE_AIMED in text:
+        return " ".join(x for x in sentences(text) if x != RESPONSE_AIMED), "{ aimed := true }"
     else:
         return text, ""
     return (text[:m.start()] + text[m.end():].lstrip()).strip(), "{ " + (f"mine := {g}, " if both else "") + \
@@ -592,6 +602,8 @@ def response_of(text: str, it: str) -> tuple[str, str]:
 
 def limit_zh(limit: str) -> str:
     """A `ChainLimit` in Chinese."""
+    if "aimed" in limit:
+        return "作为对象的卡不能对应发动"
     g = next((x for x in GAGS if limit.endswith(f"opp := {gag_rec(x)} }}")), "")
     return ("双方" if "mine := " in limit else "对方") + f"不能对应发动{gag_zh(g)}" if g else ""
 
@@ -1428,6 +1440,10 @@ FIELD_WHAT = r"(face-up |Set )?(card|monster|Spell/Trap(?: Card)?) (on the field
 DESTROY_WHAT = FIELD_WHAT + r"; (destroy|banish) (?:it|that target)\."
 # "...; destroy it, and if you do, draw 1 card." (`Effect.destroyCard` with `draw`): Fish Depth Charge, Expendable Dai.
 DESTROY_DRAW_WHAT = FIELD_WHAT + r"; destroy (?:it|that target), and if you do, draw (\d+) cards?\."
+
+
+# a Set Spell/Trap of the opponent (`Effect.jam`)
+JAM_FOE = "{ monsters := false, side := some .opp, faceUp := false }"
 
 
 def field_filter(m_face: str | None, m_noun: str, m_where: str) -> str:
@@ -2383,6 +2399,47 @@ SPELL_TEMPLATES += [
 # Ragnarok, Divine Dragon Knight Felgrand also EFFECT_DISABLE), on the face-up monsters at resolution (`Raise`),
 # as a continuous effect of a monster (EFFECT_TYPE_SINGLE, or EFFECT_TYPE_FIELD on a group; `MonsterSpec.exempts`)
 # or of a Continuous Spell or Trap (`Aura.exempt`).
+# "You take no (effect) damage this turn." (`Effect.relief`, `Relief.hurt`, `NoHurt`): EFFECT_CHANGE_DAMAGE to 0 on the
+# player until the end of the turn. Hallowed Life Barrier (only damage from the opponent, `rp`;
+# EFFECT_INDESTRUCTABLE_BATTLE with EFFECT_FLAG_IGNORE_IMMUNE on your monsters, `Relief.calm`), Synchro Barrier,
+# Raidraptor - Readiness (the protection is an effect of the player), Pikeru's Circle of Enchantment (`{ battle :=
+# false }`: only effect damage).
+SPELL_TEMPLATES += [
+    (r"You take no effect damage until the end of this turn\.",
+     lambda m: ".relief { hurt := some { battle := false } }"),
+    (r"You take no damage this turn\.", lambda m: ".relief { hurt := some {} }"),
+    # Edge of the Ring (`Effect.halfHurt`): `c:GetBaseAttack()>0` when it is activated; half of it, rounded down
+    (r"Target 1 face-up monster your opponent controls; inflict damage to your opponent equal to half of the original "
+     r"ATK of that monster\.", lambda m: ".halfHurt { side := some .opp }"),
+    # Card of Demise (`Effect.drawTo`): able to draw when it is activated
+    (r"Draw until you have (\d+) cards in your hand\.", lambda m: f".drawTo {m[1]} true"),
+    # Dark Ruler No More: `aux.NegateMonsterFilter` (`Raise.live`), at least one of them when it is activated
+    (r"Negate the effects of face-up monsters your opponent currently controls, until the end of this turn\.",
+     lambda m: ".raise { mine := false, opp := true, n := 0, need := true, negate := true, live := true }"),
+    # Tuner's Barrier: only face-up at resolution
+    (r"Select 1 face-up Tuner monster you control\. That monster cannot be destroyed by battle or by card effects, "
+     r"until the End Phase of the next turn\.",
+     lambda m: f".ward (.one {{ type := some .tuner, side := some .mine }} false) {WARD_TURN}"),
+]
+TRAP_TEMPLATES += [
+    (r"Discard 1 card; you take no damage from your opponent's cards this turn, also your monsters cannot be destroyed "
+     r"by battle this turn\.", lambda m: (".free", ".relief { hurt := some { foe := true }, calm := true }",
+                                         ".discard 1")),
+    (r"Tribute 1 Synchro Monster you control\. You do not take any damage until the End Phase of the next turn\.",
+     lambda m: (".free", ".relief { hurt := some {} }", ".tribute 1 { type := some .synchro, faceDown := true }")),
+    (r'This turn, "([^"]+)" monsters you control cannot be destroyed by battle\.',
+     lambda m: (".free", f".ward (.field {series_monsters(m[1])}) [{{ battle := true }}]")),
+]
+# Quick effects from the hand of the same family: Hanewata (effect damage only), Barrier Resonator (the Tuner is not
+# checked again at resolution, `IsRelateToEffect`; EFFECT_AVOID_BATTLE_DAMAGE on it: `Ward.calm`)
+CALM_WARD = "[{ battle := true, calm := true }]"
+HAND_TRAP_TEMPLATES += [
+    (r"\(Quick Effect\): You can discard this card; you take no effect damage this turn\.",
+     lambda m: (".free", ".relief { hurt := some { battle := false } }")),
+    (r"\(Quick Effect\): You can send this card from your hand to the GY, then target 1 Tuner you control; this turn, "
+     r"it cannot be destroyed by battle, also you take no battle damage from attacks involving it\.",
+     lambda m: (".free", f".ward (.one {{ type := some .tuner, side := some .mine }} false) {CALM_WARD}")),
+]
 IMMUNE_BY = {
     "the effects of Trap Cards": "[.trap]", "other Trap Cards": "[.trap]", "Trap effects": "[.trap]",
     "any Spell Cards": "[.spell]", "Spell effects": "[.spell]", "other Spell effects": "[.spell]",
@@ -2390,6 +2447,7 @@ IMMUNE_BY = {
     "Spell/Trap effects": "[.spell, .trap]", "other Spell/Trap effects": "[.spell, .trap]",
     "Spell/Trap Cards and effects": "[.spell, .trap]", "the effects of other Spells/Traps": "[.spell, .trap]",
     "your opponent's Spell/Trap effects": "[.spell, .trap]", "other monster effects": "[.monster]",
+    "other monsters' effects": "[.monster]",
     "all other card effects": "", "other card effects": "", "other cards' effects": "", "card effects": "",
     "your opponent's card effects": ""}
 IMMUNE_RE = "|".join(re.escape(x) for x in sorted(IMMUNE_BY, key=len, reverse=True))
@@ -2473,6 +2531,13 @@ HAND_TRAP_CONDS = [
      r"be destroyed by your opponent's card effects\.",
      lambda m: (CHAINING_ANY, ".ward (.field { faceDown := true }) [{ destroy := true, foe := true }]",
                 field_cond(m[1]))),
+    # Heroic Challenger - Swordshield: EFFECT_AVOID_BATTLE_DAMAGE and EFFECT_INDESTRUCTABLE_BATTLE, both effects of the
+    # player
+    (r'During either player\'s turn, if (you control a face-up ("[^"]+") monster): You can send this card from your '
+     r"hand to the (?:GY|Graveyard); for the rest of this turn, you take no Battle Damage and \2 monsters you control "
+     r"cannot be destroyed by battle\.",
+     lambda m: (".free", f".relief {{ avoid := true, field := some ({series_monsters(m[2].strip(chr(34)))}, "
+                "{ battle := true }) }", field_cond(m[1]))),
 ]
 # Mirror Mail (EVENT_BE_BATTLE_TARGET): both battling monsters must still be on the field and face-up at resolution.
 TRAP_TEMPLATES += [
@@ -3327,6 +3392,11 @@ TRIG_DOES = [
     # Wattgiraffe (battle damage), Whirlwind Weasel and Sonic Jammer (FLIP; until the end of the next turn)
     (rf"(?P<opt>Your) opponent cannot activate {GAG_RE} (?:for the rest of this turn|until the end of (?:this turn|the "
      r"End Phase of the next turn))\.", lambda m: f".gag false true {gag_rec(m['gag'])}"),
+    # "For the rest of this turn, you take no battle damage." (`TrigEffect.relief`, EFFECT_AVOID_BATTLE_DAMAGE on the
+    # player): Winged Kuriboh. Powered Inzektron (`Relief.me`, only if it is still face-up on the field)
+    (r"(?P<opt>For) the rest of this turn, you take no battle damage\.", lambda m: ".relief { avoid := true }"),
+    (r"(?P<opt>This) turn, this card cannot be destroyed by battle or by card effects, also you take no damage\.",
+     lambda m: ".relief { hurt := some {}, me := some { battle := true, destroy := true } }"),
     # "draw cards until you have 5 cards in your hand." (`TrigEffect.drawTo`): Yamata Dragon, mandatory, the number of
     # cards is counted at resolution.
     (r"(?P<opt>draw) cards until you have (?P<n>\d+) cards in your hand\.", lambda m: f".drawTo {m['n']} false"),
@@ -3591,6 +3661,11 @@ def discard_cost(m: re.Match, k: int = 2) -> str:
 
 
 IGNITION_TEMPLATES = [
+    # Sergeant Electro (`TrigEffect.jam`, `Monster.jams`): EFFECT_CANNOT_TRIGGER on the card while this monster is
+    # face-up on the field; not a card in the Field Zone
+    (ONCE + r"You can target 1 Set card in your opponent's Spell & Trap Zone; while this card is face-up on the field, "
+     r"its target\(s\) cannot be activated\.",
+     lambda m: ign(f".trig (.jam [{JAM_FOE.removesuffix(' }')}, noField := true }}] true)", once=bool(m[1]))),
     # "Once per turn: You can gain 500 LP for each card in your opponent's hand." (`TrigEffect.tally`): the script needs a
     # card in the opponent's hand (`GetFieldGroupCount(tp,0,LOCATION_HAND)>0`). Neo-Spacian Air Hummingbird.
     (ONCE + r"You can gain (\d+) LP for each (.+)\.",
@@ -4022,6 +4097,15 @@ QUICK_TEMPLATES = [
 ]
 QUICK_ONCE = r"Once per turn(?: \(Quick Effect\)|, during either player's turn): "
 QUICK_TEMPLATES += [
+    # `Effect.relief` on this card itself and its controller: Giant Soldier of Steel (only if it is still face-up; also
+    # in the damage step in ygopro, see PUMP), Kikinagashi Fucho (EFFECT_AVOID_BATTLE_DAMAGE on it: `Ward.calm`)
+    (QUICK_ONCE + DETACH + r"; it gains (\d+) DEF until the end of this turn, and if it does, you take no effect "
+     r"damage from your opponent's card effects this turn\.",
+     lambda m: quick(".free", f".relief {{ hurt := some {{ battle := false, foe := true }}, dfn := {m[2]} }}",
+                     once=True, detach=int(m[1]))),
+    (QUICK_ONCE + DETACH + r"; for the rest of this turn, this card cannot be destroyed by battle, also you take no "
+     r"battle damage from attacks involving this card\.",
+     lambda m: quick(".free", ".relief { me := some { battle := true, calm := true } }", once=True, detach=int(m[1]))),
     # Evilswarm Thanatos: this card itself, still face-up at resolution
     (QUICK_ONCE + DETACH + rf"; this face-up card is unaffected by ({IMMUNE_RE}) this turn\.",
      lambda m: quick(".free", f".grow {{ immune := some {immune_rec(m[2])} }}", once=True, detach=int(m[1]))),
@@ -4338,6 +4422,26 @@ CONTINUOUS_TRAP_TEMPLATES = [
      r"is destroyed, destroy this card\.",
      lambda m: {"trigger": ".free", "effect": f".reborn true {card_filter(m[1])} (pile := .banished)", "auras": [],
                 "bond": "{ always := true" + (", banish := true }" if m[2] else " }")}),
+]
+# "... cannot be activated" (`Effect.jam` with `hold`, `State.jamHeld`): EFFECT_CANNOT_TRIGGER on the Set cards targeted
+# (each of them still face-down when the card resolves) while this card is face-up on the field; never this card itself.
+# Fire Formation - Gyokkou, Xing Zhen Hu; Xing Zhen Hu Replica keeps its target also when its activation resolves
+# without effect (EFFECT_FLAG_CONTINUOUS_TARGET, `Card.keepsTarget`).
+JAM_ANY = "{ monsters := false, faceUp := false }"
+CONTINUOUS_SPELL_TEMPLATES += [
+    (rf"Activate this card by targeting 1 Set Spell/Trap your opponent controls\. While this card is face-up on the "
+     rf"field, that Set card cannot be activated\. All ({RACE_RE}) monsters you control gain (\d+) ATK\.",
+     lambda m: {"effect": f".jam [{JAM_FOE}] true",
+                "auras": [stats(au=int(m[2]), f=lean_filter(m[1], side="some .mine"))]}),
+]
+CONTINUOUS_TRAP_TEMPLATES += [
+    (r"Activate by selecting 2 Set Spell or Trap Cards on the field\. The selected Spell or Trap Cards cannot be "
+     r"activated\.", lambda m: {"trigger": ".free", "effect": f".jam [{JAM_ANY}, {JAM_ANY}] true", "auras": []}),
+    (r"Select 1 Set Spell/Trap Card on the field\. It cannot be activated\.",
+     lambda m: {"trigger": ".free", "effect": f".jam [{JAM_ANY}] true", "auras": [], "keepsTarget": True}),
+    # Spirit Barrier (`Aura.calm`): `Duel.GetFieldGroupCount(tp,LOCATION_MZONE,0)>0`, face-down monsters too
+    (r"While you control a monster, you take no battle damage\.",
+     lambda m: {"trigger": ".free", "effect": ".nothing", "auras": [".calm"]}),
 ]
 PERSISTENT_KINDS = ("Continuous Spell", "Equip Spell", "Field Spell", "Continuous Trap")
 SPELL_KIND = {"Normal": "normal", "Quick-Play": "quick", "Continuous": "continuous", "Equip": "equip",
@@ -5216,8 +5320,9 @@ def wards_of(c: dict, text: str) -> tuple[list[str], str]:
 # `FluxWhen.attacks`, until the end of the Damage Step). Necrovalley is not in the model, so Gravekeeper's Heretic never
 # has it. The Lady in Wight gives it to the other Level 3 or lower Zombies of both fields, with a protection from battle
 # (`Shield`); "Skull Servant" in the GY is `MonsterSpec.graveName`.
-EXEMPT_ME = (r"(?:(?:While|As long as) \"(?P<env>[^\"]+)\" is face-up on the field, t|T)his card(?: on the field)? is "
-             rf"unaffected by (?P<by>{IMMUNE_RE})(?:, as long as \"(?P<also>[^\"]+)\" is also on the field)?\.")
+EXEMPT_ME = (r"(?:(?:(?:While|As long as) \"(?P<env>[^\"]+)\" is face-up on the field, t|T)his card(?: on the field)? "
+             rf"is unaffected|Unaffected) by (?P<by>{IMMUNE_RE})"
+             r"(?:, as long as \"(?P<also>[^\"]+)\" is also on the field)?\.")
 EXEMPT_ALSO = rf"While this card is on the field, it is unaffected by (?P<by>{IMMUNE_RE})\."
 EXEMPT_ATTACK = (rf"If this card attacks, it is unaffected by (?P<by>{IMMUNE_RE}) until the end of the Damage Step\.")
 EXEMPT_OTHERS = (rf"Face-up Level (?P<lv>\d+) or lower (?P<race>{RACE_RE}) monsters on the field, "
@@ -5969,25 +6074,46 @@ RITUAL_REMINDER = (r'(?:You can Ritual Summon this card with "[^"]+"\.|This (?:c
 # card that also has "You can only activate 1 "<this card>" per turn." (`Card.once`) is left out, since its name lock
 # (`Player.locked`) would also stop the GY effect, which ygopro counts apart (EFFECT_COUNT_CODE_OATH).
 GRAVE_RE = (r"(?:^|(?<=\. ))(?:(?P<when>During your Main Phase|During your turn|During either player's turn|"
-            r"When an opponent's monster declares an attack)"
+            r"When an opponent's monster declares an attack|During your opponent's turn|"
+            r"If you have an? (?P<have>\"[^\"]+\") monster in your (?:GY|Graveyard))"
             r"(?P<fresh>, except the turn this card was sent to the (?:GY|Graveyard))?: )?"
-            r"You can banish this card from your (?:GY|Graveyard)(?P<sep>, then |; )(?P<body>.+?)"
+            r"You can banish this card from your (?:GY|Graveyard)(?P<sep>, then |; | and send 1 (?P<sent>\"[^\"]+\") "
+            r"monster from your hand to the (?:GY|Graveyard); )(?P<body>.+?)"
             r'(?: You can only use this effect of "(?P<once>[^"]+)" once per turn\.)?')
 GRAVE_WHEN = {None: (".main", False), "During your Main Phase": (".main", False), "During your turn": (".free", True),
               "During either player's turn": (".free", False),
-              "When an opponent's monster declares an attack": ("(.attack false)", False)}
-GRAVE_EFFECTS = (".destroyCard ", ".recover ", ".search ", ".dump ", ".reborn ", ".pump ", ".ward ")
+              "When an opponent's monster declares an attack": ("(.attack false)", False),
+              "During your opponent's turn": (".free", False)}
+GRAVE_EFFECTS = (".relief ", ".jam ", ".destroyCard ", ".recover ", ".search ", ".dump ", ".reborn ", ".pump ",
+                 ".ward ")
 # The effects of GY effects that no Normal Spell has: Phantom Beast Thunder-Pegasus (EVENT_ATTACK_ANNOUNCE, the attacker
 # controlled by the opponent; at resolution only `tc:IsRelateToEffect(e)`)
 GRAVE_TEMPLATES = [
     (r'Target 1 "([^"]+)" monster you control; that monster you control cannot be destroyed by battle this turn\.',
      lambda m: ".ward (.one " + series_monsters(m[1]).removesuffix(" }") + ", side := some .mine } false) "
      "[{ battle := true }]"),
+    # Interceptomato (effect damage only)
+    (r"This turn, any effect damage you take becomes 0 \(this is a Quick Effect\)\.",
+     lambda m: ".relief { hurt := some { battle := false } }"),
+    # Holding Legs: EFFECT_CANNOT_TRIGGER on the card (still face-down at resolution) for this turn and the next
+    (r"Target 1 Set Spell/Trap your opponent controls; it cannot be activated until the end of the next turn\.",
+     lambda m: f".jam [{JAM_FOE}]"),
+]
+# Necro Defender (old wording): `Duel.IsExistingTarget(nil,tp,LOCATION_MZONE,0,1,nil)`, face-down monsters too
+GRAVE_OLD = [
+    (r"During your Main Phase, you can remove from play this card from your Graveyard to select 1 monster you control"
+     r"\. Until your opponent's next End Phase, that monster cannot be destroyed by battle, and you take no Battle "
+     r"Damage from battles involving it\.",
+     f".ward (.one {{ faceDown := true, side := some .mine }} false) {CALM_WARD}"),
 ]
 
 
 def grave_of(c: dict, text: str) -> tuple[str, dict | None]:
     """The text `text` of `c` without a closing GY effect (GRAVE_RE), and the `GraveFx` (as a dict) if it had one."""
+    for r, fx in GRAVE_OLD:
+        if m := re.search(r + "$", text):
+            return text[:m.start()].strip(), {"trigger": ".main", "effect": fx, "cost": None, "notFresh": False,
+                                              "once": False, "myTurn": False}
     m = re.search(GRAVE_RE + "$", text)
     if not m or (m["once"] and m["once"] != c["name"]["en"]):
         return text, None
@@ -6000,9 +6126,15 @@ def grave_of(c: dict, text: str) -> tuple[str, dict | None]:
     if not t[0].startswith(GRAVE_EFFECTS) or (cost and not cost.startswith(".discard")) or send_cost(body, cost) \
             or (cost and m["sep"] != ", then "):
         return text, None
-    trigger, my_turn = GRAVE_WHEN[m["when"]]
+    # "If you have a "Raidraptor" monster in your GY" (`GraveFx.ifGrave`, a quick effect in the script), "and send 1
+    # "Bujin" monster from your hand to the GY" (a cost, not a discard: `GraveFx.send`)
+    trigger, my_turn = (".free", False) if m["have"] else GRAVE_WHEN[m["when"]]
+    if m["sent"]:
+        cost = f".discard 1 {strict_filter(m['sent'])}"
     return text[:m.start()].strip(), {"trigger": trigger, "effect": t[0], "cost": cost, "notFresh": bool(m["fresh"]),
-                                      "once": bool(m["once"]), "myTurn": my_turn}
+                                      "once": bool(m["once"]), "myTurn": my_turn, "send": bool(m["sent"]),
+                                      "oppTurn": m["when"] == "During your opponent's turn",
+                                      "ifGrave": strict_filter(m["have"]) if m["have"] else None}
 
 
 def grave_row(c: dict) -> dict | None:
@@ -6014,15 +6146,18 @@ def lean_grave(g: dict) -> str:
     """The `GraveFx` as a Lean structure instance."""
     return ("{ " + (f'trigger := {g["trigger"]}, ' if g["trigger"] != ".main" else "") + f'effect := {g["effect"]}'
             + (f', cost := {g["cost"]}' if g["cost"] else "")
-            + "".join(f", {k} := true" for k in ("notFresh", "once", "myTurn") if g[k]) + " }")
+            + "".join(f", {k} := true" for k in ("notFresh", "once", "myTurn", "oppTurn", "send") if g.get(k))
+            + (f', ifGrave := some {g["ifGrave"]}' if g.get("ifGrave") else "") + " }")
 
 
 def grave_zh(g: dict) -> str:
     """When the GY effect `g` can be activated, for COVERAGE.md."""
     when = "自己的主要阶段（起动效果）" if g["trigger"] == ".main" else \
         "对方怪兽宣言攻击时（诱发即时效果）" if g["trigger"] == "(.attack false)" else \
-        "自己的回合（诱发即时效果）" if g["myTurn"] else "双方的回合（诱发即时效果）"
-    return "、".join(x for x in (when, "这张卡送去墓地的回合不能发动" if g["notFresh"] else "",
+        "自己的回合（诱发即时效果）" if g["myTurn"] else "对方的回合（诱发即时效果）" if g.get("oppTurn") else \
+        "双方的回合（诱发即时效果）"
+    have = f'自己墓地有 `{g["ifGrave"]}` 怪兽' if g.get("ifGrave") else ""
+    return "、".join(x for x in (when, have, "这张卡送去墓地的回合不能发动" if g["notFresh"] else "",
                                  "1 回合 1 次" if g["once"] else "") if x)
 
 
@@ -6201,7 +6336,8 @@ def in_turn(text: str) -> str:
     sents = sentences(text)
     out = [any(re.fullmatch(p, x, re.I | re.S) for p in PHASE_SENTENCE) for x in sents]
     if not any(out) or any(o and "End Phase" in x and "nflict" in x for o, x in zip(out, sents)) \
-            or any(x.startswith("You can only ") for x in sents[out.index(True):]):
+            or any(x.startswith("You can only ") and not x.startswith("You can only activate 1 ")
+                   for x in sents[out.index(True):]):
         return text
     return " ".join(x for o, x in zip(out, sents) if not o)
 
@@ -6683,6 +6819,7 @@ LP_CONDS = [
     (r"If your opponent's Life Points are higher than (\d+): ",
      lambda m: (f".oppAtLeast {int(m[1]) + 1}", f"对方基本分比 {m[1]} 多")),
     (r"If your opponent's Life Points are (\d+) or less: ", lambda m: (f".oppAtMost {m[1]}", f"对方基本分在 {m[1]} 以下")),
+    (r"If your LP is lower than your opponent's: ", lambda m: (".behind 1", "自己基本分比对方少")),
     (r"If your opponent's LP is at least (\d+) higher than yours: ",
      lambda m: (f".behind {m[1]}", f"对方基本分比自己多 {m[1]} 以上")),
     (r"Activate only when the difference between both players' Life Points is (\d+) or more\. ",
@@ -6906,6 +7043,9 @@ def classify_spell(c: dict) -> dict | None:
     if limit:
         r = classify_spell(dict(c, text=dict(c["text"], en=rest))) if rest else None
         return dict(r, limit=limit) if r is not None else None
+    if m := re.search(MERCY, text):
+        r = classify_spell(dict(c, text=dict(c["text"], en=text[:m.start()] + "." + text[m.end():])))
+        return dict(r, mercy=True) if r is not None else None
     rest, gfx = grave_of(c, c.get("text", {}).get("en", ""))
     if gfx:
         r = classify_spell(dict(c, text=dict(c["text"], en=rest))) if rest else None
@@ -7356,7 +7496,8 @@ def render_lean(header: dict, monsters: list, extras: list, spells: list, traps:
                 + (f', graveFx := some {lean_grave(r["grave"])}' if r.get("grave") else "")
                 + (f', leaveFx := some {lean_leave(r["leave"])}' if r.get("leave") else "")
                 + (f', bond := {r["bond"]}' if r.get("bond") else "")
-                + (f', limit := {r["limit"]}' if r.get("limit") else "") + " }",
+                + (f', limit := {r["limit"]}' if r.get("limit") else "")
+                + (", mercy := true" if r.get("mercy") else "") + " }",
                 "",
             ]
 
@@ -7374,7 +7515,8 @@ def render_lean(header: dict, monsters: list, extras: list, spells: list, traps:
 def effects_zh(r: dict) -> str:
     """The `Effect` of a spell or trap for COVERAGE.md, with the effects to choose from (`Card.alt`)."""
     return "<br>".join(("或 " if i else "") + f"`{e}`" for i, e in enumerate([r["effect"]] + r.get("alt", []))) + \
-        (f"（{limit_zh(r['limit'])}）" if r.get("limit") else "")
+        (f"（{limit_zh(r['limit'])}）" if r.get("limit") else "") + \
+        ("（处理完之后，对方这回合不受伤害）" if r.get("mercy") else "")
 
 
 def render_coverage(header: dict, cards: list[dict], monsters: list, extras: list, spells: list,

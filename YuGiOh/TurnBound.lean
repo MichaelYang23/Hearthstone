@@ -2887,10 +2887,10 @@ theorem State.swarmIn_core (s : State) (who : Side) (w : Swarm) (ps : List (Nat 
 /-- 任意数量特殊召唤（`Effect.swarm`）：给与伤害、回复基本分不影响预算，特殊召唤不会让预算增加 -/
 theorem State.swarm_core (s : State) (who : Side) (w : Swarm) (r : Option Ref) (src : Option Source) :
     (s.resolve who (.swarm w) r src).core ≤ s.core := by
-  have hlp : ((s.modifyPlayer who.other fun x => x.damage w.burn).modifyPlayer who fun x => x.heal w.heal).core =
-      s.core := by
+  have hlp : ((s.modifyPlayer who.other fun x => x.damage (s.takes who.other w.burn)).modifyPlayer who
+      fun x => x.heal w.heal).core = s.core := by
     rw [State.modifyPlayer_core_eq _ _ (fun x => x.heal w.heal) (fun p => rfl),
-      State.modifyPlayer_core_eq _ _ (fun x => x.damage w.burn) (fun p => rfl)]
+      State.modifyPlayer_core_eq _ _ (fun x => x.damage (s.takes who.other w.burn)) (fun p => rfl)]
   cases r with
   | none => simp only [State.resolve]; exact Nat.le_of_eq hlp
   | some x =>
@@ -2898,10 +2898,68 @@ theorem State.swarm_core (s : State) (who : Side) (w : Swarm) (r : Option Ref) (
     | many ps =>
       simp only [State.resolve]
       split
-      · rw [State.modifyPlayer_core_eq _ _ (fun x => x.damage (w.hurt * ps.length)) (fun p => rfl)]
+      · rw [State.modifyPlayer_core_eq _ _ (fun x => x.damage _) (fun p => rfl)]
         exact Nat.le_trans (State.swarmIn_core _ _ _ _) (Nat.le_of_eq hlp)
       · exact Nat.le_of_eq hlp
     | _ => simp only [State.resolve]; exact Nat.le_of_eq hlp
+
+/-- 这回合自己不受伤害（`Effect.relief`）：玩家的那一部分不算预算 -/
+theorem Player.relieve_weight (p : Player) (z : Relief) (x : Option Source) : (p.relieve z x).weight = p.weight := rfl
+
+/-- 这回合自己不受伤害（`Effect.relief`）：怪兽的那一部分不改变潜力 -/
+theorem Monster.relieved_pot (m : Monster) (z : Relief) : (m.relieved z).pot = m.pot := by
+  unfold Monster.relieved
+  split <;> rfl
+
+/-- 盖放的卡这回合不能发动（`Player.jamSets`）不算预算 -/
+theorem Player.jamSets_weight (p : Player) (ids : List Nat) : (p.jamSets ids).weight = p.weight := by
+  have h : ∀ c : SetCard, (if ids.contains c.id && !c.faceUp then { c with jammed := true } else c).faceUp = c.faceUp ∧
+      (if ids.contains c.id && !c.faceUp then { c with jammed := true } else c).card = c.card := by
+    intro c; split <;> exact ⟨rfl, rfl⟩
+  have hf : faceDowns (p.jamSets ids).spellTraps = faceDowns p.spellTraps := by
+    unfold Player.jamSets faceDowns
+    rw [List.countP_map]
+    congr 1
+    funext c
+    simp only [Function.comp_apply]
+    rw [(h c).1]
+  have hl : leaveUps (p.jamSets ids).spellTraps = leaveUps p.spellTraps := leaveUps_map _ _ h
+  unfold Player.weight
+  rw [hf, hl]
+  rfl
+
+/-- 不受伤害、不能发动（`Effect.relief`、`Effect.jam`）的结算不改变预算 -/
+theorem State.relief_core (s : State) (who : Side) (z : Relief) (r : Option Ref) (x : Option Source) :
+    (s.resolve who (.relief z) r x).core = s.core := by
+  simp only [State.resolve]
+  split <;> split
+  · rfl
+  · rw [State.updateMonster_core _ _ _ (fun m => m.relieved z) fun m => m.relieved_pot z,
+      State.updateMonster_core _ _ _ (fun m => m.relieved z) fun m => m.relieved_pot z]
+    exact State.modifyPlayer_core_eq _ _ _ fun p => p.relieve_weight z x
+  · rfl
+  · exact State.modifyPlayer_core_eq _ _ _ fun p => p.relieve_weight z x
+
+theorem State.jam_core (s : State) (who : Side) (fs : List FieldFilter) (hold : Bool) (r : Option Ref)
+    (x : Option Source) : (s.resolve who (.jam fs hold) r x).core = s.core := by
+  rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve]
+  split
+  · split
+    · rename_i js _ i _
+      have hp : ∀ (js : List Nat) (m : Monster),
+          (if m.faceUp then { m with jams := m.jams ++ js } else m).pot = m.pot := by
+        intro js m; split <;> rfl
+      rw [State.updateMonster_core _ _ _ _ (hp _), State.updateMonster_core _ _ _ _ (hp _)]
+    · rfl
+  · rw [State.modifyPlayer_core_eq _ _ (·.jamSets _) fun p => p.jamSets_weight _,
+      State.modifyPlayer_core_eq _ _ (·.jamSets _) fun p => p.jamSets_weight _]
+
+/-- 魔法·陷阱卡处理完之后对方不受伤害（`State.spareFoe`）：预算不变 -/
+theorem State.spareFoe_core (s : State) (who : Side) (c : Option Card) : (s.spareFoe who c).core = s.core := by
+  unfold State.spareFoe
+  split
+  · exact State.modifyPlayer_core_eq _ _ _ fun _ => rfl
+  · rfl
 
 /-- 这回合的保护（`Effect.ward`）不算预算；对象先变成表侧守备表示的话预算也不会增加 -/
 theorem State.ward_core (s : State) (who : Side) (to : WardFor) (ws : List Ward) (r : Option Ref)
@@ -3291,6 +3349,16 @@ theorem State.resolveSafe_core (s : State) (who : Side) (e : Effect) (r : Option
       cases who <;> simp only [State.core, State.modifyPlayer, State.player, Side.other, State.battleBudget] at h1 h2 h3 h4 ⊢ <;>
         omega
   | ward to w => exact State.ward_core s who to w r src
+  | relief z => exact Nat.le_of_eq (State.relief_core s who z r src)
+  | jam fs hold => exact Nat.le_of_eq (State.jam_core s who fs hold r src)
+  | halfHurt f =>
+    rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
+      try exact Nat.le_refl _
+    split
+    · split
+      · exact State.core_modifyPlayer (fun _ => rfl) (Nat.le_refl _)
+      · exact Nat.le_refl _
+    · exact Nat.le_refl _
   | _ =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       core_le
@@ -3423,8 +3491,8 @@ theorem State.core_skipLink {s : State} {negated : Bool} {l : Link} {k : Nat} (h
   · exact Nat.le_trans (State.core_modifyPlayer (fun _ => rfl) h) (Nat.le_add_right _ _)
 
 /-- 表侧表示的卡放到魔法与陷阱区：有「从场上送去墓地时」诱发的效果的话 +4（`leaveUps`），别的不变 -/
-theorem State.core_place {t : State} {who : Side} {c : Card} {src a : Option Nat} {k : Nat}
-    (h : t.core ≤ k) : (t.place who c src a).core ≤ k + 4 * c.leaveRes := by
+theorem State.core_place {t : State} {who : Side} {c : Card} {src a : Option Nat} {js : List Nat} {k : Nat}
+    (h : t.core ≤ k) : (t.place who c src a js).core ≤ k + 4 * c.leaveRes := by
   unfold State.place
   dsimp only
   generalize ht : (if c.kind.isField = true then
@@ -3554,8 +3622,9 @@ theorem State.resolveBody_core (s : State) (neg : List Nat) (pos : Nat) (l : Lin
       · dsimp only
         have h0 := State.resolveOn_core (s.lift l) l.who l.effect l.ref l.source
         rw [State.lift_core] at h0
-        have := State.core_settle (t := ((s.lift l).resolveOn l.who l.effect l.ref l.source).unlift s l) (s := s)
-          (l := l) (by rw [State.unlift_core]; exact h0)
+        have := State.core_settle
+          (t := (((s.lift l).resolveOn l.who l.effect l.ref l.source).spareFoe l.who l.card).unlift s l) (s := s)
+          (l := l) (by rw [State.unlift_core, State.spareFoe_core]; exact h0)
         omega
 
 /-- 停止攻击（`State.stopAttack`）：攻击还留着，预算不变 -/
@@ -5929,11 +5998,16 @@ theorem State.activateGrave_budget {s x : State} {i : Nat} {t : Option Target} {
           simp only [hr] at h
           split at h
           · simp only [Option.some.injEq] at h
+            have hfw : pendWeight (if g.send then [] else discardFires s.priority false false
+                (g.cost.discarded d ((s.player s.priority).fromGrave i c))) ≤
+                4 * (g.cost.discarded d ((s.player s.priority).fromGrave i c)).length := by
+              split
+              · exact Nat.zero_le _
+              · exact discardFires_weight _ _ _ _
+            generalize (if g.send then [] else discardFires s.priority false false
+              (g.cost.discarded d ((s.player s.priority).fromGrave i c))) = fires at h hfw
             subst h
-            have hf := pendWeight_filter_le (discardFires s.priority false false
-              (g.cost.discarded d ((s.player s.priority).fromGrave i c))) (fun p => !p.misses)
-            have hfw := discardFires_weight s.priority false false
-              (g.cost.discarded d ((s.player s.priority).fromGrave i c))
+            have hf := pendWeight_filter_le fires (fun p => !p.misses)
             have hg30 := Effect.growth_le g.effect
             have hwin : windowWeight (some (s.window.getD .activation)) =
                 windowWeight (s.gravePaid i c g d).window := by
@@ -5944,9 +6018,7 @@ theorem State.activateGrave_budget {s x : State} {i : Nat} {t : Option Target} {
               ({ s.gravePaid i c g d with
                   chain := { who := s.priority, card := none, effect := g.effect, speed := g.speed, isTrap := false,
                              ref := r, spellFx := !c.isMonster,
-                             after := (discardFires s.priority false false
-                               (g.cost.discarded d ((s.player s.priority).fromGrave i c))).filter
-                                 fun p => !p.misses } ::
+                             after := fires.filter fun p => !p.misses } ::
                     s.chain.map (Link.leaveGrave s.priority i),
                   window := some (s.window.getD .activation), priority := s.priority.other, passes := 0,
                   pending := [],

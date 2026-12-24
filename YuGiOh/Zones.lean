@@ -80,6 +80,30 @@ theorem State.ZonesOk.modifyPlayer' {s : State} {side : Side} {f : Player → Pl
     · rw [show ((s.modifyPlayer .opp f).player .opp).monsters = (f s.opp).monsters from rfl, hm]
       exact hm'
 
+/-- 让盖放的卡这回合不能发动（`Player.jamSets`）：卡的位置、连着的怪兽、表侧表示还是里侧表示都不变 -/
+theorem State.ZonesOk.jamSets {s : State} (h : s.ZonesOk) (side : Side) (ids : List Nat) :
+    (s.modifyPlayer side (·.jamSets ids)).ZonesOk where
+  attached w c hc id hid := by
+    obtain ⟨w', m, hm, hmid⟩ : s.onField id := by
+      rw [State.player_modifyPlayer] at hc
+      split at hc
+      · obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hc
+        exact h.attached w x hx id (by revert hid; split <;> exact fun h => h)
+      · exact h.attached w c hc id hid
+    refine ⟨w', m, ?_, hmid⟩
+    rw [State.player_modifyPlayer]
+    split <;> exact hm
+  field w := by
+    refine Nat.le_trans (Nat.le_of_eq ?_) (h.field w)
+    rw [State.player_modifyPlayer]
+    split
+    · simp only [fieldCount, Player.jamSets, List.countP_map]
+      congr 1
+      funext c
+      simp only [Function.comp]
+      split <;> rfl
+    · rfl
+
 /-- 诱发的效果加入待处理的队列：场上不变 -/
 theorem State.ZonesOk.addPending {s : State} {ps : List Pend} (h : s.ZonesOk) : (s.addPending ps).ZonesOk :=
   h.same fun side => by cases side <;> exact ⟨rfl, rfl⟩
@@ -1188,17 +1212,31 @@ theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option 
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       split <;> zones_tac
   | swarm w =>
-    have h0 : ((s.modifyPlayer who.other fun x => x.damage w.burn).modifyPlayer who fun x => x.heal w.heal).ZonesOk :=
+    have h0 : ((s.modifyPlayer who.other fun x => x.damage (s.takes who.other w.burn)).modifyPlayer who
+        fun x => x.heal w.heal).ZonesOk :=
       State.ZonesOk.modifyPlayer (f := fun x => x.heal w.heal) (fun _ => rfl) (fun _ => rfl)
-        (State.ZonesOk.modifyPlayer (f := fun x => x.damage w.burn) (fun _ => rfl) (fun _ => rfl) h)
+        (State.ZonesOk.modifyPlayer (f := fun x => x.damage (s.takes who.other w.burn)) (fun _ => rfl)
+          (fun _ => rfl) h)
     rcases r with _ | ⟨x⟩
     · exact h0
     cases x <;> simp only [State.resolve] <;> try exact h0
     split
     · rename_i ps _
-      exact State.ZonesOk.modifyPlayer (f := fun x => x.damage (w.hurt * ps.length)) (fun _ => rfl) (fun _ => rfl)
-        h0.swarmIn
+      exact State.ZonesOk.modifyPlayer (f := fun x => x.damage (State.takes _ who (w.hurt * ps.length) true))
+        (fun _ => rfl) (fun _ => rfl) h0.swarmIn
     · exact h0
+  | relief z =>
+    simp only [State.resolve]
+    split <;> split <;> zones_tac
+    exact State.ZonesOk.updateMonster (fun m => Monster.relieved_id m z)
+      (State.ZonesOk.updateMonster (fun m => Monster.relieved_id m z) (by zones_tac))
+  | jam fs hold =>
+    rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
+      (try split) <;> (try split) <;> zones_tac
+    exact (h.jamSets .mine _).jamSets .opp _
+  | halfHurt f =>
+    rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
+      (try split) <;> (try split) <;> zones_tac
   | _ =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       zones_tac
@@ -1255,8 +1293,8 @@ theorem State.attachTo_onField {t s : State} {l : Link} {a : Option Nat} (h : t.
   · simp at h
 
 /-- 发动的卡表侧表示放到场上：场地魔法先把自己原来的场地魔法送去墓地 -/
-theorem State.ZonesOk.place {t : State} {who : Side} {c : Card} {src a : Option Nat} (h : t.ZonesOk)
-    (ha : ∀ id, a = some id → t.onField id) : (t.place who c src a).ZonesOk := by
+theorem State.ZonesOk.place {t : State} {who : Side} {c : Card} {src a : Option Nat} {js : List Nat} (h : t.ZonesOk)
+    (ha : ∀ id, a = some id → t.onField id) : (t.place who c src a js).ZonesOk := by
   unfold State.place
   dsimp only
   generalize ht : (if c.kind.isField = true then
@@ -1293,7 +1331,8 @@ theorem State.ZonesOk.place {t : State} {who : Side} {c : Card} {src a : Option 
     obtain ⟨side', m, hm', hmid⟩ : t'.onField id := by
       revert hx
       show x ∈ ((t'.modifyPlayer who fun p => { p with spellTraps := p.spellTraps ++
-        [{ id := src.getD t'.nextId, card := c, faceUp := true, attached := a }] }).player side).spellTraps → _
+        [{ id := src.getD t'.nextId, card := c, faceUp := true, attached := a,
+           jams := js }] }).player side).spellTraps → _
       rw [State.player_modifyPlayer]
       split
       · intro hx
@@ -1375,6 +1414,14 @@ theorem State.ZonesOk.resolveOn {s : State} (who : Side) (e : Effect) (r : Optio
     · exact h
   · exact State.ZonesOk.resolve who e r (some x) h
 
+/-- 魔法·陷阱卡处理完之后对方不受伤害（`State.spareFoe`）不改变场上的卡 -/
+theorem State.ZonesOk.spareFoe {s : State} {who : Side} {c : Option Card} (h : s.ZonesOk) :
+    (s.spareFoe who c).ZonesOk := by
+  unfold State.spareFoe
+  split
+  · exact State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h
+  · exact h
+
 theorem State.ZonesOk.resolveBody {s : State} (neg : List Nat) (pos : Nat) (l : Link) (h : s.ZonesOk) :
     (s.resolveBody neg pos l).1.ZonesOk := by
   unfold State.resolveBody
@@ -1399,7 +1446,8 @@ theorem State.ZonesOk.resolveBody {s : State} (neg : List Nat) (pos : Nat) (l : 
           · exact State.ZonesOk.destroyFaceUp h
           · exact h
         · exact State.ZonesOk.settle
-            (State.ZonesOk.unlift _ _ (State.ZonesOk.resolveOn _ _ _ _ (State.ZonesOk.lift l h)))
+            (State.ZonesOk.unlift _ _
+              (State.ZonesOk.spareFoe (State.ZonesOk.resolveOn _ _ _ _ (State.ZonesOk.lift l h))))
 
 theorem State.ZonesOk.stopAttack {s : State} (h : s.ZonesOk) : s.stopAttack.ZonesOk := by
   unfold State.stopAttack

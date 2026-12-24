@@ -336,10 +336,10 @@ inductive Attribute where
   | dark | divine | earth | fire | light | water | wind
   deriving Repr, DecidableEq
 
-/-- 怪兽卡的种类（`MonsterFilter.type`）：融合怪兽、仪式怪兽、同调怪兽、超量怪兽、连接怪兽、通常怪兽（包括衍生物；
-ygopro 的 `TYPE_FUSION`、`TYPE_RITUAL`、`TYPE_SYNCHRO`、`TYPE_XYZ`、`TYPE_LINK`、`TYPE_NORMAL`） -/
+/-- 怪兽卡的种类（`MonsterFilter.type`）：融合怪兽、仪式怪兽、同调怪兽、超量怪兽、连接怪兽、通常怪兽（包括衍生物）、调整
+（ygopro 的 `TYPE_FUSION`、`TYPE_RITUAL`、`TYPE_SYNCHRO`、`TYPE_XYZ`、`TYPE_LINK`、`TYPE_NORMAL`、`TYPE_TUNER`） -/
 inductive MonType where
-  | fusion | ritual | synchro | xyz | link | normal
+  | fusion | ritual | synchro | xyz | link | normal | tuner
   deriving Repr, DecidableEq
 
 /-- 怪兽要满足的条件（「战士族」「地属性」「4 星以上」……）。列表是空的表示不限。
@@ -474,6 +474,36 @@ structure Ward where
   kinds : List FxKind := []
   /-- 异次元龙（「不会被不以这张卡为对象的魔法·陷阱卡的效果破坏」） -/
   loose : Bool := false
+  /-- 这只怪兽进行战斗的话，它的控制者不受战斗伤害（`Monster.takes`；只用在这回合的保护里，ygopro 给那只怪兽的
+  `EFFECT_AVOID_BATTLE_DAMAGE`）。护罩共鸣者、死灵防御者、耳边风风鸟 -/
+  calm : Bool := false
+  deriving Repr, DecidableEq
+
+/-- 「受到的伤害变成 0」（ygopro 的 `EFFECT_CHANGE_DAMAGE`，`State.unhurt`）：效果给与的伤害变成 0；`battle` 为真时战斗伤害
+也变成 0；`foe` 为真时只管对方的卡给与的（ygopro 看 `rp`；战斗伤害总是对方的怪兽给与的）。
+和「不受战斗伤害」（`Player.noBattleDamage`，ygopro 的 `EFFECT_AVOID_BATTLE_DAMAGE`）不一样：伤害计算照样算出战斗伤害，
+给与的时候才变成 0，所以「自己受到战斗伤害的伤害计算时」的卡（栗子球）照样能发动（`State.takesBattleDamage`） -/
+structure NoHurt where
+  battle : Bool := true
+  foe : Bool := false
+  deriving Repr, DecidableEq
+
+/-- 管这种伤害吗：`battle` 是战斗伤害，`own` 是自己的卡给与的 -/
+def NoHurt.covers (h : NoHurt) (battle own : Bool) : Bool := (h.battle || !battle) && !(h.foe && own)
+
+/-- 这回合自己不受伤害的效果（`Effect.relief`）：受到的伤害变成 0（`hurt`，`Player.noHurts`），不受战斗伤害（`avoid`，
+`Player.noBattleDamage`），自己的怪兽不会被战斗破坏（`calm`，`Player.battleProtected`；不受效果影响的怪兽也一样，
+ygopro 的 `EFFECT_FLAG_IGNORE_IMMUNE`），自己场上满足条件的怪兽的保护（`field`，`Player.shelters`），发动效果的怪兽自己的
+保护（`me`，`Monster.wards`；还在场上才有）、守备力上升 `dfn`（不是 0 的话：那只怪兽还表侧表示在场上，才处理整个效果）。
+绒儿的魔法阵、羽翼棉花（效果伤害）、同调障壁（全部伤害）、神圣生命防护罩（对方的卡的伤害，`calm`）、
+羽翼栗子球（`avoid`）、英豪挑战者 剑盾兵（`avoid`、`field`）、甲化铠骨骼（全部伤害，`me`）、钢铁巨兵（`dfn` 是 1000） -/
+structure Relief where
+  hurt : Option NoHurt := none
+  avoid : Bool := false
+  calm : Bool := false
+  field : Option (MonsterFilter × Ward) := none
+  me : Option Ward := none
+  dfn : Nat := 0
   deriving Repr, DecidableEq
 
 /-- 这回合的保护（`Effect.ward`）给哪些怪兽 -/
@@ -741,6 +771,9 @@ structure Gag where
 structure ChainLimit where
   mine : Gag := {}
   opp : Gag := {}
+  /-- 「不能把作为对象的卡对应这张卡的发动来发动」：这一环的对象里的盖放的卡（`State.jammed`；双方都一样）。
+  夜摄、炎舞-「玉衡」 -/
+  aimed : Bool := false
   deriving Repr, DecidableEq
 
 /-- 效果特殊召唤的怪兽的攻击限制（`Monster.limit`；怪兽自己的「发动这个效果的回合不能攻击」也记在这里，
@@ -1025,8 +1058,10 @@ structure Raise where
   need : Bool := false
   /-- 只有现在的攻击力 `minAtk` 以上的（`Raise.hits`）。黑魔导幻像（2000） -/
   minAtk : Nat := 0
-  /-- 那些怪兽的效果也无效（`Monster.negate`）。黑魔导幻像 -/
+  /-- 那些怪兽的效果也无效（`Monster.negate`）。黑魔导幻像、冥王结界波 -/
   negate : Bool := false
+  /-- 只有效果能无效的怪兽（`Monster.live`；ygopro 的 `aux.NegateMonsterFilter`）。冥王结界波 -/
+  live : Bool := false
   /-- 那些怪兽这回合还有这种保护（`Monster.wards`）。黑魔导幻像（不会被战斗破坏） -/
   ward : Option Ward := none
   /-- 那些怪兽这回合还不受这些效果影响（`Monster.immunes`）。侵略的泛发感染、星圣·欧米伽星云（`n` 是 0） -/
@@ -1492,6 +1527,15 @@ inductive Effect where
   /-- 这回合自己（`mine`）、对方（`opp`）不能发动 `g` 里的卡和效果（`Player.gags`、`State.gagged`；已经在连锁上的不受影响）。
   木鳞龙的鳞片（对方，陷阱卡）、惩罚游戏！（对方，魔法·陷阱卡）、大寒气（自己） -/
   | gag (mine opp : Bool) (g : Gag)
+  /-- 这回合自己不受伤害（`Relief`） -/
+  | relief (r : Relief)
+  /-- 以盖放的魔法·陷阱卡为对象（`fs.length` 张，第 `k` 张满足第 `k` 个条件，和 `destroyCards` 一样）：它们不能发动
+  （`State.jammed`）。`hold` 为假时是这回合（`SetCard.jammed`）；为真时是发动的卡表侧表示在场上的期间，记在那张卡上
+  （怪兽的效果：`Monster.jams`；留在场上的魔法陷阱卡：`SetCard.jams`）。结算时还盖放着的才算。
+  拘束足（墓地发动）、电力军曹（`hold`）、心镇壶（2 张，`hold`）、心镇壶的复制品、炎舞-「玉衡」（`hold`） -/
+  | jam (fs : List FieldFilter) (hold : Bool := false)
+  /-- 给与对方那只怪兽的原本攻击力一半的伤害：以对方场上 1 只满足 `f` 的怪兽为对象，结算时还表侧表示才给与。土俵间际 -/
+  | halfHurt (f : MonsterFilter)
   deriving Repr, DecidableEq
 
 /-- 对象不写在动作里（`Target`）、但是取对象的效果：攻击的怪兽、召唤的怪兽。它们不能成为对象的话不能发动
@@ -1506,7 +1550,7 @@ def Effect.aims : Effect → Bool
   | .setStat z => z.targeted
   | .pump _ | .toFaceDown | .toAttack | .repos .. | .reborn .. | .removeSpellTrap _ | .attach .. | .destroyMonster ..
   | .destroyCard .. | .destroyCards .. | .bounce _ | .recover .. | .banishGrave _ | .banishGraves .. | .control ..
-  | .swap .. | .swapSelf | .sendMonster _ => true
+  | .swap .. | .swapSelf | .sendMonster _ | .jam .. | .halfHurt _ => true
   | .ward (.one ..) _ => true
   | e => e.aimsEvent
 
@@ -1746,6 +1790,10 @@ inductive TrigEffect where
   | sendMonster (h : Send)
   /-- 这回合不能发动……（`Effect.gag`）。真空鼬鼠、声波干扰虫（反转）、电气长颈鹿（直接攻击给与战斗伤害时） -/
   | gag (mine opp : Bool) (g : Gag)
+  /-- 这回合自己不受伤害（`Effect.relief`）。羽翼栗子球（被破坏送去墓地）、甲化铠骨骼（同调召唤成功时） -/
+  | relief (r : Relief)
+  /-- 以盖放的魔法·陷阱卡为对象，它们不能发动（`Effect.jam`）。电力军曹（起动效果） -/
+  | jam (fs : List FieldFilter) (hold : Bool := false)
   deriving Repr, DecidableEq
 
 def TrigEffect.toEffect : TrigEffect → Effect
@@ -1798,6 +1846,8 @@ def TrigEffect.toEffect : TrigEffect → Effect
   | .later => .nothing
   | .sendMonster h => .sendMonster h
   | .gag a b g => .gag a b g
+  | .relief r => .relief r
+  | .jam fs h => .jam fs h
 
 /-- 结算时不会让局面「变大」的诱发效果（和 `Effect.safe` 一样）：除了可以从墓地特殊召唤的、以墓地的怪兽为对象
 加入手卡或者特殊召唤的以外都是。
@@ -2359,7 +2409,9 @@ structure BattleMod where
 `cost` 是把这张卡除外以外的代价（月华香：丢弃 1 张手卡；只能是不碰墓地、不解放怪兽的代价，`Cost.graveOk`）。
 `notFresh`：「这张卡送去墓地的回合不能发动」（只有这回合开始时就在墓地里的卡能发动，`Card.old`；ygopro 的 `aux.exccon`）；
 `once`：「这个卡名的这个效果 1 回合只能使用 1 次」（按发动的一方和卡名记，`State.used`）；
-`myTurn`：「自己回合」才能发动（技能继承）。
+`myTurn`：「自己回合」才能发动（技能继承）；`oppTurn`：「对方回合」才能发动（阻碍番茄）；
+`ifGrave`：自己墓地有满足条件的怪兽的场合才能发动（急袭猛禽-战备；支付代价之前看）；
+`send`：代价 `cost` 是「从手卡送去墓地」，不是「丢弃」（和 `Card.sendCost` 一样；武神器-冲津）。
 发动的是效果，不是卡的发动：魔法陷阱卡的墓地的效果不能被「魔法·陷阱卡的发动」的反击陷阱无效，也不算陷阱卡的发动
 （`Link.spellFx`）；怪兽卡的是怪兽的效果 -/
 structure GraveFx where
@@ -2369,6 +2421,9 @@ structure GraveFx where
   notFresh : Bool := false
   once : Bool := false
   myTurn : Bool := false
+  oppTurn : Bool := false
+  ifGrave : Option CardFilter := none
+  send : Bool := false
   deriving Repr, DecidableEq
 
 /-- 魔法陷阱卡从场上送去墓地时诱发的效果（`Card.leaveFx`；除外不算，见 `Card.leaveFires`）。
@@ -2466,6 +2521,8 @@ structure MonsterSpec where
   /-- 「这张卡进行的战斗中自己不受战斗伤害」：这只怪兽进行战斗的伤害计算时，它的控制者受到的战斗伤害是 0
   （`Monster.battleDamage`）。重型战士、亚马逊格斗战士 -/
   noBattleDamage : Bool := false
+  /-- 「自己受到的效果伤害变成 0」：这张卡表侧表示在自己场上的时候（`State.unhurt`）。死亡袋熊 -/
+  noEffectDamage : Bool := false
   /-- 手坑：在手卡里、满足时点时，丢弃这张卡发动的效果（速度 2）。栗子球、速攻稻草人、D.D.乌鸦（`Trigger.free`）。
   时点是 `Trigger.main` 的是从手卡发动的起动效果（速度 1）：自己的主要阶段、开放状态下，把这张卡丢弃
   （或者从手卡送去墓地）发动。守墓的司令官、电虫 -/
@@ -2675,6 +2732,8 @@ inductive Aura where
   | gag (w : GagFor) (g : Gag)
   /-- 场上的怪兽数量比另一方多的一方不能宣言攻击（`State.auraBlocked`；和和平使者一样只是不能「宣言」）。魔钟洞 -/
   | moreNoAttack
+  /-- 这张卡的控制者场上有怪兽（里侧表示的也算）的话，不受战斗伤害（`State.calmed`）。灵魂障壁 -/
+  | calm
   deriving Repr, DecidableEq
 
 /-- 卡的种类 -/
@@ -2798,6 +2857,10 @@ structure Card where
   bond : Bond := {}
   /-- 「不能对应这张卡的发动把……发动」（魔法陷阱卡；`ChainLimit`）。冥王结界波、封魔之矢 -/
   limit : ChainLimit := {}
+  /-- 「这张卡的发动后，直到回合结束时对方受到的全部伤害变成 0」：这张卡的效果处理完的时候，对方得到这样的保护
+  （`State.spareFoe`；发动被无效、效果被无效的话没有；ygopro 的脚本要是卡的发动才有：
+  `e:IsHasType(EFFECT_TYPE_ACTIVATE)`）。冥王结界波、削命的宝札、土俵间际 -/
+  mercy : Bool := false
   deriving Repr, DecidableEq
 
 /-- 这回合的一次特殊召唤：特殊召唤时的样子（`Monster.toCard`）和召唤的方法 -/
@@ -2937,6 +3000,9 @@ structure Monster where
   /-- 这只怪兽是解放 `Hold.raised` 的怪兽上级召唤的（`State.provenBy`）。离场、变成里侧表示时消失（ygopro 是召唤成功的时候
   给它加上带 `RESETS_STANDARD` 的效果；控制权变更以后还在）。自然竹笋 -/
   proven : Bool := false
+  /-- 这只怪兽的效果（`Effect.jam`）让这些编号的盖放的卡不能发动（`State.jammed`）：表侧表示在场上、效果没有无效的时候。
+  离场、变成里侧表示时消失。电力军曹 -/
+  jams : List Nat := []
   deriving Repr, DecidableEq
 
 /-- 魔法与陷阱区里的一张卡：盖放的（都是上一回合以前盖放的，所以都可以发动），
@@ -2947,6 +3013,10 @@ structure SetCard where
   faceUp : Bool := false
   /-- 连着的怪兽的编号（装备卡装备的怪兽、取对象的永续陷阱的对象、活死人的呼声特殊召唤的怪兽） -/
   attached : Option Nat := none
+  /-- 盖放的这张卡这回合不能发动（`Effect.jam`）。拘束足 -/
+  jammed : Bool := false
+  /-- 这张卡让这些编号的盖放的卡不能发动（`State.jammed`）：表侧表示在场上、效果没有无效的时候。心镇壶 -/
+  jams : List Nat := []
   deriving Repr, DecidableEq
 
 /-- 一名玩家 -/
@@ -3005,6 +3075,8 @@ structure Player where
   graveLeft : Nat := 0
   /-- 这回合这一方不能发动的卡和效果（`Effect.gag`、`MonsterSpec.sumGag`；`State.gagged`） -/
   gags : List Gag := []
+  /-- 这回合受到的伤害变成 0（`NoHurt`；`Effect.relief`、`Card.mercy`；`State.unhurt`） -/
+  noHurts : List NoHurt := []
   deriving Repr, DecidableEq
 
 /-- 回合中的阶段。抽卡阶段和准备阶段这一阶段没有可做的选择，从主要阶段 1 开始。 -/
@@ -3481,7 +3553,7 @@ def Monster.toCard (m : Monster) : Card :=
 def MonsterSpec.strip (m : MonsterSpec) : MonsterSpec :=
   { m with piercing := false, directAttack := false, doubleAttack := false, combo := false, atkPer := none,
            boosts := [], fluxes := [], battleProof := none, shields := [], exempts := [],
-           noBattleDamage := false,
+           noBattleDamage := false, noEffectDamage := false,
            doubleTribute := none,
            inBattle := [], noTraps := false, foeNoTrapsInBattle := false, spLock := none, spLockFoe := false,
            sumNoTraps := false, defAfterAttack := false, defAtBattleEnd := false, screen := none,
@@ -3708,7 +3780,7 @@ def MonsterSpec.madeBy (m : MonsterSpec) : Option SpHow :=
   | none => if m.ritual then some .ritual else none
 
 /-- 这种怪兽吗（`MonsterFilter.type`）：融合、同调、超量、连接怪兽看额外卡组的种类，仪式怪兽看 `MonsterSpec.ritual`，
-通常怪兽看 `MonsterSpec.normal` -/
+通常怪兽看 `MonsterSpec.normal`，调整看 `MonsterSpec.tuner` -/
 def MonsterSpec.isType (m : MonsterSpec) : MonType → Bool
   | .fusion =>
     match m.extra with
@@ -3728,6 +3800,7 @@ def MonsterSpec.isType (m : MonsterSpec) : MonType → Bool
     | some (.link ..) => true
     | _ => false
   | .normal => m.normal
+  | .tuner => m.tuner
 
 /-- 连接怪兽 -/
 def MonsterSpec.isLink (m : MonsterSpec) : Bool :=
