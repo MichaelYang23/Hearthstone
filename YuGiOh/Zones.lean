@@ -1938,10 +1938,11 @@ theorem State.ZonesOk.procSummon {s x : State} {i : Nat} {d : Bool} {cs : List N
         split at hx
         · simp only [Option.some.injEq] at hx
           subst hx
-          have h1 : ({ s.modifyPlayer .mine (fun q => { q with hand := q.hand.eraseIdx i }) with
+          have h1 : ({ s.modifyPlayer .mine (fun q => { q with hand := q.hand.eraseIdx i }.swearOath p.oath) with
               used := if p.once then (.mine, c.name, .proc) :: s.used else s.used } : State).ZonesOk :=
             State.ZonesOk.players (State.ZonesOk.modifyPlayer (side := .mine)
-              (f := fun q => { q with hand := q.hand.eraseIdx i }) (fun _ => rfl) (fun _ => rfl) h) rfl rfl
+              (f := fun q => { q with hand := q.hand.eraseIdx i }.swearOath p.oath) (fun _ => rfl) (fun _ => rfl) h)
+              rfl rfl
           refine State.ZonesOk.endSummon' (State.ZonesOk.players (State.ZonesOk.addSpecial (side := .mine) ?_) rfl rfl)
           exact State.ZonesOk.payProc h1
         · contradiction

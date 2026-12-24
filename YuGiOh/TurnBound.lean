@@ -6135,16 +6135,16 @@ theorem State.procSummon_budget {s x : State} {i : Nat} {d : Bool} {cs : List Na
           have hx : (c.pendMonster d .main s.nextId).xyzMats = [] := by
             simp only [Card.pendMonster, Card.toMonster]
             split <;> rfl
-          let s1 : State := { s.modifyPlayer .mine (fun q => { q with hand := q.hand.eraseIdx i }) with
+          let s1 : State := { s.modifyPlayer .mine (fun q => { q with hand := q.hand.eraseIdx i }.swearOath p.oath) with
                       used := if p.once then (.mine, c.name, .proc) :: s.used else s.used }
           have h1 : s1.core + 82 + 4 * 0 ≤ s.core := by
-            simp only [s1, State.core, State.modifyPlayer, Player.weight, State.battleBudget]
+            simp only [s1, State.core, State.modifyPlayer, Player.weight, State.battleBudget, Player.swearOath]
             omega
           refine State.extraTail_budget rfl (Card.pendMonster_pos c d .main s.nextId) h1 ?_ ?_ ?_
           · rw [hx]
             exact State.payProc_core s1 p.cost cs
           · rw [State.payProc_chain]
-            exact State.modifyPlayer_chain' s .mine (fun q => { q with hand := q.hand.eraseIdx i })
+            exact State.modifyPlayer_chain' s .mine (fun q => { q with hand := q.hand.eraseIdx i }.swearOath p.oath)
           · rw [State.payProc_window]
             exact hw
         · contradiction

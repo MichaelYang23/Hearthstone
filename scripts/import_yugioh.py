@@ -3277,6 +3277,8 @@ TRIG_WHEN = [
     # `IsSummonType(SUMMON_TYPE_SYNCHRO)`. Not a revival, not a Special Summon that is not treated as a Fusion Summon.
     (r"(?P<wi>When|If) this card is (?P<by>Fusion|Ritual|Synchro|Xyz|Link) Summoned(?::|,) ",
      lambda m: f"(.summonedBy .{m['by'].lower()})"),
+    # By its own summon procedure: `GetSummonType()==SUMMON_TYPE_SPECIAL+SUMMON_VALUE_SELF`. Scrap Breaker
+    (r"(?P<wi>When|If) this card is Special Summoned this way(?::|,) ", lambda m: "(.summonedBy .proc)"),
     (r"(?P<wi>When|If) this card is Flip Summoned(?::|,) ", lambda m: ".flipSummoned"),
     (r"(?P<wi>When|If) this card is destroyed by battle and sent to the (?:GY|Graveyard)(?::|,) ",
      lambda m: ".battleDestroyed"),
@@ -3488,6 +3490,12 @@ TRIG_DOES = [
      r"inflicted)\.", lambda m: ".hurtGain"),
     # "Destroy all other face-up monsters on the field." (`MonsterFilter.others`): Dark Dust Spirit, mandatory; the
     # script activates it with nothing to destroy too, the model does not (`State.selfOk`).
+    # Scrap Breaker: mandatory, and it can target itself
+    (r'(?P<opt>select) 1 face-up "(?P<scr>[^"]+)" monster you control,? and destroy it\.',
+     lambda m: f".destroyMonster {{ series := some {json.dumps(m['scr'])}, side := some .mine }}"),
+    # Phosphorage the Elemental Lord
+    (r"(?P<opt>[Yy]ou can destroy|Destroy) all monsters your opponent controls\.",
+     lambda m: ".destroyMonsters false true {}"),
     (r"(?P<opt>Destroy) all other face-up monsters on the field\.",
      lambda m: ".destroyMonsters true true { others := true }"),
     # Mandatory sweeps with no check (`chk==0` returns true): Photon Wyvern (`TrigEffect.sweep`), Cyber Prima
@@ -4024,6 +4032,9 @@ IGN_COSTS = [
 ]
 # Effects that do not make the position bigger, with one of those costs (no template of its own in front of these)
 IGN_MORE = [
+    # "destroy all other cards on the field." (`Sweep.others`): `aux.ExceptThisCard(e)`, needs another card on the field
+    # (`State.selfOk`). Judgment Dragon, Demise, King of Armageddon
+    (r"destroy all other cards on the field\.", lambda m: ".sweep { monsters := true, others := true }"),
     (rf'Special Summon 1 "(?P<nm>[^"]+)" from your (?P<src>hand or Deck|hand|Deck){TRIG_POS}{SUMMON_TAIL}\.',
      lambda m: f".summonCard {summon_from(m, m['src'])} {name_filter(m['nm'])} {summon_pos(m['pos'])}"),
 ]
@@ -4388,6 +4399,7 @@ TRIG_WHEN_ZH = {
     ".flipSummoned": "反转召唤成功时",
     **{f"(.summonedBy .{k})": f"{z}召唤成功时" for k, z in (
         ("fusion", "融合"), ("ritual", "仪式"), ("synchro", "同调"), ("xyz", "超量"), ("link", "连接"))},
+    "(.summonedBy .proc)": "用自己的召唤规则特殊召唤成功时",
     ".tributed": "场上的这张卡被解放时",
     ".summonedOrFlip": "召唤·反转时", ".clashDamage": "和怪兽战斗给与对方战斗伤害时",
 }
@@ -5994,12 +6006,12 @@ def keyword_zh(k: str) -> str:
 # are the costs (`ProcCost`); the Tribute is one of your own monsters, face-down ones too. A closing "You can only
 # Special Summon "<this card>" once per turn this way." is `Proc.once` (EFFECT_COUNT_CODE_OATH). "If you have 3 or more
 # "Laval" monsters with different names in your Graveyard" (Laval Burner, Laval Coatl) counts the names
-# (`GetClassCount(Card.GetCode)`, `ProcCond.grave`). Procedures with other conditions (a Synchro or Xyz Monster on the
-# field, other cards in the GY, Spells/Traps), other costs or a drawback ("but its original ATK/DEF become halved") are
-# left out.
+# (`GetClassCount(Card.GetCode)`, `ProcCond.grave`). Any other number of cards somewhere is `ProcCond.count` with the
+# places of a `StatPer` (see PROC_COUNTS); "and", "or" are `ProcCond.both` and `.either`. A restriction for the rest of
+# the turn after the Summon (PROC_OATHS) is `Proc.oath`. Other costs and drawbacks are left out.
 # "but its original ATK/DEF become halved" (Vice Dragon: EFFECT_SET_BASE_ATTACK and EFFECT_SET_BASE_DEFENSE in the
 # operation, RESET_EVENT+0xff0000) is `MonsterSpec.madeStat`.
-PROC_TAIL = (r"you can Special Summon this card \(from your hand\)"
+PROC_TAIL = (r"you can Special Summon this card (?:\(from your hand\)|from your hand)"
              r"(?: in (?:face-up )?(?P<pos>Attack|Defense) Position)?"
              r"(?P<half>, but its original ATK(?:/DEF| and DEF) become halved)?\.")
 PROC_CONTROL = (rf'(?:an?|(?P<n>\d+) or more) (?:face-up )?(?:Level (?P<lv>\d+) )?(?P<who>(?:{ATTR_RE} )?(?:{RACES_RE})?{SERIES_RE}) ?'
@@ -6019,6 +6031,127 @@ def proc_control(m: re.Match, opp_has: bool) -> str:
             raise Unsupported(m["other"])
         extra["except"] = f'[{json.dumps(ZH_BY_EN[m["other"]], ensure_ascii=False)}]'
     return f'.control {strict_filter(m["who"], **extra)} {m["n"] or 1} {"true" if opp_has else "false"}'
+
+
+# How many cards there are in some places (`ProcCond.count`, `State.perCount`): the monsters of a player's field are
+# the face-up ones and a GY has "Normal Monsters" with its Gemini monsters (`Card.IsType(TYPE_NORMAL)`), as in the
+# scripts. "exactly" is a lower and an upper bound.
+PROC_NOUN = r"(?P<noun>monsters?|Normal Monsters?|(?:(?P<how>Fusion|Synchro|Xyz|Link|Ritual) Monsters?))"
+PROC_WHO = rf"(?P<who>(?:{ATTR_RE} )?(?:{RACES_RE})?(?: ?\"[^\"]+\")?) ?"
+NO_CARD = "{ sort := .any }"
+
+
+def count_cond(f: str, places: str, least: int | str = 1, most: int | str | None = None) -> str:
+    """`ProcCond.count` of the cards `f` in `places` (Boolean `StatPer` fields)."""
+    return f".count {{ f := {f}, " + ", ".join(f"{p} := true" for p in places.split()) + f" }} {least}" + \
+        (f" (some {most})" if most is not None else "")
+
+
+def both(*conds: str) -> str:
+    """`ProcCond.both` of the conditions, in order."""
+    return conds[0] if len(conds) == 1 else f".both ({conds[0]}) ({both(*conds[1:])})"
+
+
+def either(*conds: str) -> str:
+    """`ProcCond.either` of the conditions, in order."""
+    return conds[0] if len(conds) == 1 else f".either ({conds[0]}) ({either(*conds[1:])})"
+
+
+def proc_filter(m: re.Match, **extra: str) -> str:
+    """The `CardFilter` of PROC_WHO and PROC_NOUN ("DARK monsters", "Normal Monsters", "Synchro Monster")."""
+    if m["how"]:
+        extra["how"] = f"some .{m['how'].lower()}"
+    elif m["noun"].startswith("Normal"):
+        extra["normal"] = "true"
+    return strict_filter(m["who"], **extra)
+
+
+def grave_cond(m: re.Match) -> str:
+    """PROC_GRAVE: "exactly 3 DARK monsters in your GY", "5 or more DARK monsters in your Graveyard while you control no
+    monsters", "4 or more "Lightsworn" monsters with different names in your GY" (`ProcCond.grave`)."""
+    if (m["ex"] is None) == (m["more"] is None):
+        raise Unsupported(m[0])
+    if m["diff"]:
+        c = f".grave {proc_filter(m)} {m['k']}"
+    else:
+        c = count_cond(proc_filter(m), "myGrave", m["k"], m["k"] if m["ex"] else None)
+    return both(c, ".noMonsters false") if m["alone"] else c
+
+
+PROC_GRAVE = (rf"(?P<ex>exactly )?(?P<k>\d+)(?P<more> or more)? {PROC_WHO}{PROC_NOUN}"
+              r"(?P<diff> with different names)? in your (?:GY|Graveyard)"
+              r"(?P<alone>,? (?:and|while you) control no monsters)?")
+OPP_NONE = r"(?P<alone>,? and you control no monsters)?"
+
+
+def alone(m: re.Match, cond: str) -> str:
+    """`cond`, and "and you control no monsters" (OPP_NONE)."""
+    return both(cond, ".noMonsters false") if m["alone"] else cond
+
+
+PROC_COUNTS = [
+    # Neo Flamvell Origin: "except "<itself>"", and "your opponent has 3 or less cards in their GY"
+    (rf'you control an? (?P<who>"[^"]+") monster, except "(?P<other>[^"]+)", and your opponent has (?P<k>\d+) or less '
+     r"cards in their (?:GY|Graveyard)",
+     lambda m: both(f".control {strict_filter(m['who'], **{'except': '[' + name_zh(m['other']) + ']'})} 1 false",
+                    count_cond(NO_CARD, "oppGrave", 0, m["k"]))),
+    # Ally of Justice Cosmic Gateway: the number counts face-down monsters, the LIGHT one is face-up
+    (rf"your opponent controls (?P<k>\d+) or more monsters including an? (?P<who>{ATTR_RE}) monster",
+     lambda m: both(f".oppAtLeast {m['k']}", count_cond(strict_filter(m["who"]), "oppField"))),
+    (r"your opponent controls (?P<k>\d+) or more monsters" + OPP_NONE,
+     lambda m: alone(m, f".oppAtLeast {m['k']}")),
+    # "a Synchro Monster", "an Xyz Monster": Guldfaxe of the Nordic Beasts, Moon Magician
+    (rf"your opponent controls an? {PROC_WHO}{PROC_NOUN}" + OPP_NONE,
+     lambda m: alone(m, ".oppAtLeast 1" if not m["who"] and m["noun"] == "monster" else
+                     count_cond(proc_filter(m), "oppField"))),
+    (rf"you control an? (?:face-up )?(?:Level (?P<lv>\d+) or higher )?{PROC_WHO}(?P<noun>(?P<how>Fusion|Synchro|Xyz|"
+     r"Link|Ritual) Monster)",
+     lambda m: f".control {proc_filter(m, **({'minLevel': m['lv']} if m['lv'] else {}))} 1 false"),
+    # Boost Warrior: `IsType(TYPE_TUNER)`. "a Fiend Tuner with 1500 or less ATK" (Wandering King Wildwind) is left out:
+    # the script reads its current ATK, a `CardFilter` the printed one
+    (rf"you control an? (?P<who>(?:{ATTR_RE} )?(?:{RACES_RE})?) ?Tuner",
+     lambda m: ".control " + strict_filter(m["who"], only="some .tuner") + " 1 false"),
+    # Spright Blue, Spright Jet: `c:IsLevel(2) or c:IsRank(2)`
+    (r"you control a Level/Rank (?P<k>\d+) monster",
+     lambda m: f".control {{ only := some (.levelRank {m['k']}) }} 1 false"),
+    (rf"an? {PROC_WHO}(?P<noun>(?P<how>Fusion|Synchro|Xyz|Link|Ritual) Monster) is on the field",
+     lambda m: count_cond(proc_filter(m), "myField oppField")),
+    (r"there are no monsters on the field", lambda m: both(".noMonsters false", ".oppNone")),
+    (rf"you have (?:an? )?{PROC_WHO}(?P<noun>monster|(?P<how>Synchro|Xyz) Monster) in your field or (?:GY|Graveyard)",
+     lambda m: count_cond(proc_filter(m), "myField myGrave")),
+    (r"you have " + PROC_GRAVE, grave_cond),
+    (r"you have no Spell/Trap Cards in your (?:GY|Graveyard)",
+     lambda m: count_cond("{ sort := .spellTrap }", "myGrave", 0, 0)),
+    # Lightray Madoor
+    (rf"(?P<k>\d+) or more of your {PROC_WHO}(?P<noun>monsters)(?P<how>)? are banished",
+     lambda m: count_cond(proc_filter(m), "myBanished", m["k"])),
+    # Blackwing - Gladius the Midnight Sun: exactly one face-up monster, and it is one of these
+    (rf'the only face-up monster you control is 1 (?P<who>"[^"]+") monster other than "(?P<other>[^"]+)"',
+     lambda m: both(count_cond("{}", "myField", 1, 1),
+                    f".control {strict_filter(m['who'], **{'except': '[' + name_zh(m['other']) + ']'})} 1 false")),
+    # Brotherhood of the Fire Fist - Coyote: a face-up card in the Spell & Trap Zones
+    (r'you control an? (?P<who>"[^"]+") Spell/Trap,? and no monsters',
+     lambda m: both(count_cond(strict_filter(m["who"], sort=".spellTrap"), "mySpellTraps"), ".noMonsters false")),
+    # Chronomaly Moai Carrier, Escher the Frost Vassal (not the Field Zone, `c:GetSequence()<5`): Set cards count
+    (r"your opponent controls a card and you control no cards",
+     lambda m: both(count_cond(NO_CARD, "myField mySpellTraps faceDown", 0, 0),
+                    count_cond(NO_CARD, "oppField oppSpellTraps faceDown"))),
+    (r"your opponent controls (?P<k>\d+) or more cards in their Spell & Trap Zones",
+     lambda m: count_cond(NO_CARD, "oppSpellTraps faceDown noField", m["k"])),
+    (r'you control an? (?P<names>"[^"]+"(?:, "[^"]+")*,? or "[^"]+")',
+     lambda m: either(*(f".control {name_filter(x)} 1 false" for x in re.findall(r'"([^"]+)"', m["names"])))),
+    (r'you control "(?P<nm>[^"]+)"', lambda m: f".control {name_filter(m['nm'])} 1 false"),
+    # Priestess of the Ashened City: a face-up Field Spell of either player
+    (r'"(?P<nm>[^"]+)" is in the Field Zone',
+     lambda m: count_cond(name_filter(m["nm"]), "mySpellTraps oppSpellTraps")),
+    # Radiant Typhoon: any Spell/Trap of the opponent, face-down ones and Pendulum Zones too (`IsType` on their field)
+    (r'you have "(?P<nm>[^"]+)" in your (?:GY|Graveyard), or your opponent controls no Spells/Traps',
+     lambda m: either(count_cond(name_filter(m["nm"]), "myGrave"),
+                      count_cond(NO_CARD, "oppSpellTraps faceDown", 0, 0))),
+    # Gouki Riscorpio (`ProcCond.onlyMine`): face-down monsters are not "Gouki" monsters
+    (r'you control no monsters, or all monsters you control are (?P<who>"[^"]+") monsters',
+     lambda m: f".onlyMine {strict_filter(m['who'])}"),
+]
 
 
 PROC_TEMPLATES = [
@@ -6043,7 +6176,36 @@ PROC_TEMPLATES = [
     (r"You can Special Summon this card \(from your hand\) by discarding 1 card\.", lambda m: ("", ".discard")),
     (rf"You can Special Summon this card \(from your hand\) by Tributing 1 {MON_WHO}monster\.",
      lambda m: ("", f".tribute {strict_filter(m[1])}")),
+] + [("If " + pat + ", " + PROC_TAIL, f) for pat, f in PROC_COUNTS] + [
+    # Knight of the Red Lotus: a condition and a cost, "by removing from play 2 Normal Monsters from your Graveyard"
+    (r"If you have " + PROC_GRAVE + r", you can Special Summon this card from your hand by removing from play "
+     r"(?P<what>[^.]+?) from your Graveyard\.",
+     lambda m: (grave_cond(m), f".banish [{', '.join(banish_filters(m['what']))}]")),
 ]
+
+
+# What the player cannot do for the rest of the turn after this Summon (`Proc.oath`; EFFECT_FLAG_OATH effects in the
+# operation of the procedure, which do not look back): Battlin' Boxer Sparrer,
+# Superheavy Samurai Big Waraji, Sword Ryzeal.
+PROC_OATHS = [
+    (r"If you do, you cannot conduct your Battle Phase for the rest of this turn\.", lambda m: "noBattle := true"),
+    (r'After this card was Special Summoned this way, you cannot Special Summon monsters for the rest of this turn, '
+     r'except (?P<who>"[^"]+") monsters\.',
+     lambda m: f"noSpecial := true, spExcept := some {strict_filter(m['who'])}"),
+    (r"If Summoned this way, you cannot Special Summon (?:monsters )?from the Extra Deck for the rest of this turn, "
+     r"except (?:Rank (?P<rk>\d+) )?(?P<how>Fusion|Synchro|Xyz|Link) Monsters\.",
+     lambda m: "noSpecial := true, spExcept := some { " + f"how := some .{m['how'].lower()}" +
+               (f", only := some (.levelRank {m['rk']})" if m["rk"] else "") + " }, spExtra := true"),
+]
+
+
+def proc_oath(sent: str) -> str:
+    """The `Oath` fields of a PROC_OATHS sentence, or nothing."""
+    for pat, f in PROC_OATHS:
+        m = re.fullmatch(pat, sent)
+        if m:
+            return f(m)
+    return ""
 
 
 def made_stat(atk: int, dfn: int) -> str:
@@ -6075,9 +6237,13 @@ def proc_of(c: dict, text: str) -> tuple[list[str], str]:
     if m.groupdict().get("pos"):
         fields.append(f'pos := some .{m["pos"].lower()}')
     rest = sents[1:]
+    oath = proc_oath(rest[0]) if rest else ""
+    rest = rest[1:] if oath else rest
     if rest and rest[0] == f'You can only Special Summon "{c["name"]["en"]}" once per turn this way.':
         fields.append("once := true")
         rest = rest[1:]
+    if oath:
+        fields.append(f"oath := {{ {oath} }}")
     half = [made_stat(c["atk"] // 2, c["def"] // 2)] if m.groupdict().get("half") else []
     return ["proc := some { " + ", ".join(fields) + " }"] + half, " ".join(rest)
 
@@ -6095,8 +6261,9 @@ def proc_of(c: dict, text: str) -> tuple[list[str], str]:
 # a procedure of a monster that can also be Normal Summoned. A closing "You can only Special Summon "<this card>"
 # once per turn this way." is `Proc.once`. The other effects are classified as if the procedure were not there.
 NOMI_RE = r"(?:This card cannot|Cannot) be Normal Summoned(?:/| or )Set\."
-BANISH_PROC_RE = (r"(?:Must (?P<first>first )?be Special Summoned|You can Special Summon this card) \(from your hand\) "
-                  r"by banishing (?P<what>.+?) from your (?:GY|Graveyard)\.")
+BANISH_PROC_RE = (r"(?:Must (?P<first>first )?be Special Summoned|You can Special Summon this card)(?: \(from your "
+                  r"hand\))? by banishing (?P<what>.+?) from your (?:GY|Graveyard)"
+                  r"(?P<only>, and cannot be Special Summoned by other ways)?\.")
 
 
 def banish_filters(what: str) -> list[str]:
@@ -6104,6 +6271,9 @@ def banish_filters(what: str) -> list[str]:
     m = re.fullmatch(r"(\d+) Spell Cards?", what)
     if m:
         return ["{ sort := .spell none }"] * int(m[1])
+    m = re.fullmatch(r"(\d+) Normal Monsters?", what)
+    if m:
+        return ["{ normal := true }"] * int(m[1])
     m = re.fullmatch(r"(.+?) monsters?", what)
     if not m:
         raise Unsupported(what)
@@ -6121,6 +6291,14 @@ def banish_filters(what: str) -> list[str]:
 # GY, the filter being `c:GetRace()~=RACE_MACHINE`. Only after NOMI_RE.
 GRAVE_ONLY_PROC_RE = (r"Must (?P<first>first )?be Special Summoned \(from your hand\) by having only "
                       rf"(?P<w>{RACES_OR_RE}) monsters in your (?:GY|Graveyard) \(min\. 1\)\.")
+
+
+# "Must be Special Summoned (from your hand) by having exactly 3 DARK monsters in your GY." (Dark Armed Dragon, the
+# Elemental Lords, The Dark Creator, Judgment Dragon, Woodland Archer): the condition of PROC_GRAVE (`ProcCond.count`,
+# `ProcCond.grave`). Only after NOMI_RE; without "first" also EFFECT_SPSUMMON_CONDITION (`MonsterSpec.noSpecial`).
+HAVING_PROC_RE = (r"(?:Must (?P<first>first )?be Special Summoned \(from your hand\)|"
+                  rf"This card cannot be Special Summoned except) by having {PROC_GRAVE}"
+                  r"(?:, and cannot be Special Summoned by other ways)?\.")
 
 
 SEND_PROC_RE = (r"Must be Special Summoned \(from your hand\) by sending 1 face-up Trap your opponent controls to the "
@@ -6149,6 +6327,16 @@ def banish_proc_of(c: dict, text: str) -> tuple[list[str] | None, str]:
     if m:
         return ["nomi"] + (["noSpecial"] if not m["first"] else []) + \
             [f"proc := some {{ cond := .graveOnly {strict_filter(m['w'])} }}"], " ".join(rest[1:])
+    m = re.fullmatch(HAVING_PROC_RE, rest[0]) if nomi and rest else None
+    if m:
+        try:
+            cond = grave_cond(m)
+        except Unsupported:
+            return None, text
+        rest = rest[1:]
+        once = bool(rest) and rest[0] == f'You can only Special Summon "{c["name"]["en"]}" once per turn this way.'
+        return ["nomi"] + (["noSpecial"] if not m["first"] else []) + \
+            [f"proc := some {{ cond := {cond}{', once := true' if once else ''} }}"], " ".join(rest[once:])
     # Trap Eater (`ProcCost.send`): a face-up card on the opponent's field sent to the GY by the procedure
     if nomi and rest and re.fullmatch(SEND_PROC_RE, rest[0]):
         return ["nomi", "noSpecial", "proc := some { cost := .send { sort := .trap none } }"], " ".join(rest[1:])
@@ -6222,7 +6410,7 @@ def free_summon_of(c: dict, text: str) -> tuple[list[str], str]:
     if cond == ".free" and rest and any(re.fullmatch(p, rest[0]) for p in FREE_END_PHASE):
         rest = rest[1:]
     k = f"freeSummon := some ({cond})" if " " in cond else f"freeSummon := some {cond}"
-    zh = next(f(x) for pat, f in PROC_COND_ZH for x in [re.fullmatch(pat, cond)] if x)
+    zh = proc_cond_zh(cond)
     KEYWORD_ZH_DYN[k] = (f"{zh}的场合，" if zh else "") + "这张卡可以不用解放作召唤"
     more = ["freeSet"] if m["set"] else []
     if m["half"]:
@@ -6264,13 +6452,14 @@ def one_tribute_of(c: dict, text: str) -> tuple[list[str], str]:
     fields = ([f"f := {f}"] if f else []) + ([f"cond := {cond}"] if cond else []) + \
         (["set := true"] if c["name"]["en"] in ONE_TRIBUTE_SET else [])
     k = "oneTribute := some { " + ", ".join(fields) + " }" if fields else "oneTribute := some {}"
-    zh = next(g(x) for pat, g in PROC_COND_ZH for x in [re.fullmatch(pat, cond)] if x) if cond else ""
+    zh = proc_cond_zh(cond) if cond else ""
     KEYWORD_ZH_DYN[k] = (f"{zh}的场合，" if zh else "") + f"这张卡可以把 1 只{f' `{f}` ' if f else ''}怪兽解放作上级召唤" + \
         ("（盖放也可以）" if "set := true" in fields else "")
     return (["noSpecial"] if nosp else []) + [k], " ".join(rest[1:])
 
 
 PROC_COND_ZH = [
+    (r"\.onlyMine (.+)", lambda m: f"自己场上的怪兽全部是表侧表示的 `{m[1]}` 怪兽（没有怪兽也可以）"),
     (r"\.graveOnly (.+)", lambda m: f"自己墓地有怪兽、都满足 `{m[1]}`"),
     (r"\.free", lambda m: ""),
     (r"\.sameRace (\d+)", lambda m: f"自己场上有 {m[1]} 只以上同种族的表侧表示怪兽"),
@@ -6290,13 +6479,39 @@ PROC_COND_ZH = [
 ]
 
 
+COUNT_ZH = {"myField": "自己的怪兽区", "oppField": "对方的怪兽区", "myGrave": "自己墓地", "oppGrave": "对方墓地",
+            "myBanished": "自己除外的卡", "mySpellTraps": "自己的魔法与陷阱区", "oppSpellTraps": "对方的魔法与陷阱区"}
+
+
+def proc_cond_zh(cond: str) -> str:
+    """The Chinese description of a `ProcCond`."""
+    m = re.match(r"\.(both|either) \(", cond)
+    if m:
+        # the first argument ends at its closing parenthesis
+        i, depth = m.end(), 1
+        while depth:
+            depth += {"(": 1, ")": -1}.get(cond[i], 0)
+            i += 1
+        return proc_cond_zh(cond[m.end():i - 1]) + ("、而且" if m[1] == "both" else "、或者") + proc_cond_zh(cond[i + 2:-1])
+    m = re.fullmatch(r"\.count \{ f := (\{.*?\}), ((?:\w+ := true(?:, )?)+) \} (\d+)(?: \(some (\d+)\))?", cond)
+    if m:
+        keys = re.findall(r"(\w+) := true", m[2])
+        down = "（里侧表示的也算" + ("，不算场地区域" if "noField" in keys else "") + "）" if "faceDown" in keys else ""
+        what = "里的卡" if m[1] == NO_CARD else f"里的 `{m[1]}` 卡" if m[1] != "{}" else "里表侧表示的怪兽"
+        num = f"正好 {m[3]} 张" if m[3] == m[4] else f"不超过 {m[4]} 张" if m[4] else f" {m[3]} 张以上"
+        return "、".join(COUNT_ZH[k] for k in keys if k in COUNT_ZH) + what + down + \
+            ("一张都没有" if m[4] == "0" else f"有{num}")
+    return next(f(m) for pat, f in PROC_COND_ZH for m in [re.fullmatch(pat, cond)] if m)
+
+
 def proc_zh(k: str) -> str:
     """The Chinese description of a `proc := some { ... }` from `proc_of`."""
     parts = []
-    cond = re.search(r"cond := (.*?)(?:, cost := |, pos := |, once := | \}$)", k)
+    cond = re.search(r"cond := (.*?)(?:, cost := |, pos := |, once := |, oath := | \}$)", k)
     if cond:
-        parts.append(next(f(m) for pat, f in PROC_COND_ZH for m in [re.fullmatch(pat, cond[1])] if m))
-    cost = re.search(r"cost := (\.discard|\.(?:tribute|send) \{.*?\}|\.banish \[.*?\])(?:, pos := |, once := | \}$)", k)
+        parts.append(proc_cond_zh(cond[1]))
+    cost = re.search(r"cost := (\.discard|\.(?:tribute|send) \{.*?\}|\.banish \[.*?\])"
+                     r"(?:, pos := |, once := |, oath := | \}$)", k)
     if cost and cost[1].startswith(".banish"):
         parts.append(f"从自己墓地除外 `{cost[1].removeprefix('.banish ')}`")
     elif cost and cost[1].startswith(".send"):
@@ -6308,6 +6523,10 @@ def proc_zh(k: str) -> str:
         parts.append({"attack": "只能表侧攻击表示", "defense": "只能表侧守备表示"}[pos[1]])
     if "once := true" in k:
         parts.append("1 回合 1 次")
+    oath = re.search(r"oath := \{ (.*) \} \}$", k)
+    if oath:
+        o = tuple(x for x in re.findall(r"(\w+) := (some \{.*?\}|true)(?=, |$)", oath[1]))
+        parts.append("之后这回合自己" + oath_zh(o))
     return "召唤规则的特殊召唤（" + "，".join(parts) + "）"
 
 
@@ -6596,6 +6815,8 @@ OUT_OF_TURN = "|".join((
     r'your GY; Special Summon this card\. You can only use this effect of "[^"]+" once per turn\.',
     r"During your Standby Phase, if this card is in your hand or GY and your opponent has more cards in their GY than "
     r'you: You can Special Summon this card\. You can only use this effect of "[^"]+" once per turn\.',
+    # The Elemental Lords: a later turn
+    r"If this face-up card leaves the field, skip the Battle Phase of your next turn\.",
     # Odin, Father of the Aesir: by its effect in the End Phase; Ultimate Insect LV1: in the Standby Phase
     r"When Summoned this way: You can draw 1 card\.",
     # Majestic Mech - Goryu, Pyrotech Mech - Shiryu: Tribute Summoned with 1 Tribute (ONE_TRIBUTE_RE)
@@ -6715,6 +6936,18 @@ def classify_monster(c: dict) -> tuple[list[str], tuple[str, str] | None, dict |
         if re.fullmatch(RITUAL_REMINDER, text):
             return [], None, None, None, None
         return None
+    # A Ritual Monster with effects: the same reminder, then the effects of an Effect Monster (Demise, King of
+    # Armageddon). Not with a hand effect or a summon procedure: none is known, and it would need its own checks.
+    if tl[1:] == ["Ritual", "Effect"]:
+        text = c.get("text", {}).get("en", "")
+        m = re.match(RITUAL_REMINDER + r"\s+", text)
+        if m is None:
+            return None
+        r = classify_monster(dict(c, typeLine=[tl[0], "Effect"], text=dict(c["text"], en=text[m.end():])))
+        if r is None or r[1] or any(k.split(" := ")[0] in ("proc", "freeSummon", "oneTribute", "nomi", "noSpecial")
+                                    for k in r[0]):
+            return None
+        return r
     if tl[1:] == ["Spirit", "Effect"]:
         kws, rest = spirit_of(c.get("text", {}).get("en", "")) or (None, "")
         if kws is None or not rest:
@@ -6880,10 +7113,17 @@ def classify_monster(c: dict) -> tuple[list[str], tuple[str, str] | None, dict |
                 return kws, None, None, dict(g, nameOnce=True, send=send_cost(rest, g["cost"])), None
         # A summon procedure (`MonsterSpec.proc`), alone or with keyword abilities (Blackwing - Bora the Spear) or with
         # a trigger effect (Endless Decay).
+        # Or with any other effects, classified as if the procedure were not there (Blackwing - Gale the Whirlwind, an
+        # ignition effect; Heroic Challenger - Assault Halberd, piercing and a trigger).
         proc, text = proc_of(c, text)
-        t = match_template(MONSTER_TRIGGER_TEMPLATES, text) if proc else None
-        if t and not t.get("tribute"):
-            return proc, None, dict(t, once=hard), None, None
+        if proc and text:
+            only = f' You can only use this effect of "{c["name"]["en"]}" once per turn.' if hard else ""
+            r = classify_monster(dict(c, text=dict(c["text"], en=text + only)))
+            if r is None or any(k.split(" := ")[0] in ("proc", "freeSummon", "oneTribute", "nomi", "noSpecial") or
+                                k.split(" := ")[0] in [x.split(" := ")[0] for x in proc] for k in r[0]) \
+                    or (r[4] and r[4]["noSpecial"]):
+                return None
+            return r[0] + proc, *r[1:]
         sents = sentences(text)
         # "Cannot be Special Summoned." before keyword sentences (`MonsterSpec.noSpecial`): Vanity's Fiend and Vanity's
         # Ruler, whose other sentence is a lock (`MonsterSpec.spLock`).
@@ -7686,6 +7926,7 @@ def render_lean(header: dict, monsters: list, extras: list, spells: list, traps:
     outside = [c for c, _ in monsters + extras + spells + traps if left_out(c)]
     outside_only = sum(1 for c, r in monsters + [(c, r) for c, (r, _) in extras] if left_out(c) and not any(r))
     rituals = sum(1 for c, _ in monsters if "Ritual" in c["typeLine"])
+    ritual_fx = sum(1 for c, _ in monsters if {"Ritual", "Effect"} <= set(c["typeLine"]))
     keyword = sum(1 for _, (k, h, t, g, q) in monsters if any(not x.startswith("graveFx := ") for x in k))
     graves = sum(1 for c, _ in monsters + [(c, r) for c, (r, _) in extras] + spells + traps if grave_row(c))
     leaves = sum(1 for c, r in spells + traps if r.get("leave"))
@@ -7709,7 +7950,8 @@ def render_lean(header: dict, monsters: list, extras: list, spells: list, traps:
         "只收录这一阶段的模型（`Basic.lean`）能**精确**表示的卡：",
         "",
         f"* 通常怪兽（灵摆怪兽只收录没有灵摆效果的）：{normal} 张；",
-        f"* 没有效果的仪式怪兽（`MonsterSpec.ritual`；效果文本只是「可以用……仪式召唤」这样的提示）：{rituals} 张；",
+        f"* 仪式怪兽（`MonsterSpec.ritual`）：{rituals} 张，其中 {ritual_fx} 张有效果（终焉之王 迪米斯……：去掉「可以用……仪式召唤」"
+        "这样的提示之后，剩下的部分照下面效果怪兽的条件判断，也算在下面的效果怪兽里），其余的效果文本只有这样的提示；",
         f"* 效果只有贯穿、直接攻击、两次攻击（连击战士：主要阶段 1 有 2 环以上的连锁时；人鱼骑士：「海」在场时）、按张数上升或下降攻击力（`StatPer`，破坏之剑士、机械王、姆卡姆卡、"
          f"秒杀之暗杀者）、给场上的怪兽加减攻击力（`Boost`，总剑司令 加特姆士、超级流星）、"
         f"不会被战斗破坏（`BattleProof`，翻弄敌人的精灵剑士、旋翼机人；`Shield`，亚马逊女王）、"
@@ -7872,8 +8114,9 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
         ("通常怪兽", len(normal), kinds["Normal Monster"],
          "灵摆怪兽只收录没有灵摆效果的（刻度、发动到灵摆区和灵摆召唤建模了，灵摆效果还没有）"),
         ("仪式怪兽", len(rituals), kinds["Ritual Monster"],
-         "没有效果的：效果文本只是「可以用……仪式召唤」「只能用仪式魔法卡……仪式召唤」这样的提示"),
-        ("效果怪兽", sum(1 for c, _ in monsters if "Effect" in c["typeLine"]),
+         "没有效果的：效果文本只是「可以用……仪式召唤」「只能用仪式魔法卡……仪式召唤」这样的提示；"
+         "有效果的：去掉这样的提示之后，剩下的部分照效果怪兽的条件判断"),
+        ("效果怪兽", sum(1 for c, _ in monsters if "Effect" in c["typeLine"] and "Ritual" not in c["typeLine"]),
          kinds["Effect Monster (main deck)"],
          "效果文本的每一句都是贯穿 / 直接攻击 / 两次攻击 / 按张数上升或下降攻击力 / 给场上的怪兽加减攻击力 / "
           "不会被战斗破坏 / 不能成为效果的对象 / 不会被效果破坏 / 不受……的效果影响 / "
@@ -7996,14 +8239,15 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
         ("额外卡组的怪兽的其他素材写法（「卡名不同的怪兽」「包含……的怪兽」「效果怪兽」……）、其他效果"
          "（其他召唤条件、取除超量素材之后的其他效果、看连接标记的效果……）",
          f'{sum(kinds[f"{k} Monster"] for k in EXTRA) - len(extras)} 张'),
-        ("有效果的仪式怪兽，其他仪式魔法（别的写法、仪式召唤收录不了的怪兽、解放墓地的怪兽……）",
+        ("其他有效果的仪式怪兽，其他仪式魔法（别的写法、仪式召唤收录不了的怪兽、解放墓地的怪兽……）",
          f'{kinds["Ritual Monster"] + kinds["Ritual Spell"] - len(rituals) - n_ritual} 张'),
         ("灵摆效果（灵摆区的卡的效果；没有灵摆效果的灵摆怪兽已经收录）",
          f'{sum(1 for c in cards if "Pendulum" in c.get("typeLine", [])) - sum(1 for c, _ in monsters if "Pendulum" in c["typeLine"])} 张'),
         ("其他效果怪兽的效果（其他诱发效果、起动效果、诱发即时效果、永续效果……）",
          # A monster with two abilities (a keyword and a trigger effect, an ignition and a Flip Summon trigger) is in
          # two of the tables above but is one card.
-         f'{kinds["Effect Monster (main deck)"] - sum(1 for c, _ in monsters if "Effect" in c["typeLine"])} 张'),
+         f'{kinds["Effect Monster (main deck)"] - sum(kind(c) == "Effect Monster (main deck)" for c, _ in monsters)}'
+         " 张"),
     ])
     return "\n".join(out) + "\n"
 

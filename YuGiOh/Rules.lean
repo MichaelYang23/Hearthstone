@@ -117,6 +117,7 @@ def SpecCond.ok (c : SpecCond) (spec : MonsterSpec) : Bool :=
   | .ritual => spec.ritual
   | .tuner => spec.tuner
   | .gemini => spec.gemini
+  | .levelRank n => spec.level == n || spec.rank == n
 
 /-- 怪兽卡上原本的数值满足 `f` 里怪兽的条件吗（种族、属性、等级、攻击力、守备力、通常怪兽；
 有等级的条件时，没有等级的超量怪兽、连接怪兽不满足） -/
@@ -265,6 +266,7 @@ def MonsterSpec.keepsOnce (m : MonsterSpec) : Bool :=
 「这张卡的攻击力上升」（`TrigEffect.grow`）、「这张卡的攻击力变成……」（`SetWho.me`） -/
 def TrigEffect.aboutSelf : TrigEffect → Bool
   | .destroyMonsters _ _ f => f.others
+  | .sweep w => w.others
   | .grow _ => true
   | .setStat z => z.who == .me
   | .giveSelf | .direct | .relief _ => true
@@ -751,6 +753,11 @@ def Sweep.hits (w : Sweep) (own : Bool) (c : SetCard) : Bool :=
 /-- `Effect.sweep w` 的范围里有自己（`own`）或者对方的怪兽 `m` 吗 -/
 def Sweep.hitsMonster (w : Sweep) (own : Bool) (m : Monster) : Bool :=
   w.monsters && (if own then w.mine else w.opp) && (if m.faceUp then w.faceUp else w.faceDown)
+
+/-- `Effect.sweep w` 结算时破坏自己（`own`）或者对方的怪兽 `m` 吗：在范围里（`Sweep.hitsMonster`），
+「这张卡以外的」（`w.others`）的话不是发动的怪兽自己（这一环记着的 `r`） -/
+def Sweep.strikes (w : Sweep) (r : Option Ref) (own : Bool) (m : Monster) : Bool :=
+  w.hitsMonster own m && !(w.others && r == some (.monster m.id))
 
 /-- `who` 发动的 `Effect.sweep w` 的范围里有卡吗（自己魔法与陷阱区的卡只算满足 `other` 的：不算发动的这张卡自己） -/
 def Sweep.inRange (w : Sweep) (s : State) (who : Side) (other : SetCard → Bool) : Bool :=
@@ -2442,12 +2449,12 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) (x : Op
   | .destroySpellTraps mine opp, _ =>
     let s := if mine then s.removeSpellTraps who (fun _ => true) else s
     if opp then s.removeSpellTraps foe (fun _ => true) else s
-  | .sweep w, _ =>
+  | .sweep w, r =>
     -- 先数要破坏的魔法与陷阱区的卡（狮鹫的羽毛扫：`Duel.Destroy` 返回的张数）
     let n := w.count s who
     let y := killer (w.send || w.ban) x
-    let t := (((s.removeMonsters who (s.breaks y who (w.hitsMonster true)) w.ban w.send).removeMonsters foe
-      (s.breaks y foe (w.hitsMonster false)) w.ban w.send).removeSpellTraps who (w.hits true) w.ban
+    let t := (((s.removeMonsters who (s.breaks y who (w.strikes r true)) w.ban w.send).removeMonsters foe
+      (s.breaks y foe (w.strikes r false)) w.ban w.send).removeSpellTraps who (w.hits true) w.ban
         w.send).removeSpellTraps foe (w.hits false) w.ban w.send
     -- 「破坏，然后回复」：破坏不是最后发生的事
     if w.gain * n = 0 then t else t.missTiming.modifyPlayer who (·.heal (w.gain * n))
@@ -4917,6 +4924,10 @@ def State.tributeOk (s : State) (c : Card) (level : Nat) (ts : List Nat) : Bool 
     decide (tributesFor level ≤ tributeTotal c (pickIdxs ts s.me.monsters)) &&
     decide (mainCount (dropIdxs ts s.me.monsters) < maxMonsters) && (pickIdxs ts s.me.monsters).all (!·.noTribute)
 
+/-- 从手卡特殊召唤的条件里数张数（`ProcCond.count`）时，代替「影响的那只怪兽」的占位：不在场上，也没有卡名 -/
+def Monster.nobody : Monster :=
+  { name := "", spec := { level := 0, atk := 0, dfn := 0, race := .warrior, attr := .light } }
+
 /-- 召唤规则的特殊召唤的条件（`ProcCond`）现在成立吗（自己是回合玩家） -/
 def State.procCond (s : State) : ProcCond → Bool
   | .free => true
@@ -4933,6 +4944,12 @@ def State.procCond (s : State) : ProcCond → Bool
   | .grave f n => decide (n ≤ ((s.me.grave.filter (f.matches ·.lying)).map (·.name)).eraseDups.length)
   | .graveOnly f => s.me.grave.any (·.isMonster) && s.me.grave.all fun c => !c.isMonster || f.matches c.lying
   | .lpAtMost n => decide (s.me.lp ≤ n)
+  | .count p least most =>
+    let k := s.perCount .mine .nobody p
+    decide (least ≤ k) && most.all fun n => decide (k ≤ n)
+  | .onlyMine f => s.me.monsters.all fun m => m.faceUp && f.matches m.seen
+  | .both a b => s.procCond a && s.procCond b
+  | .either a b => s.procCond a || s.procCond b
 
 /-- 「……的场合，这张卡可以不用解放作召唤」（`MonsterSpec.freeSummon`）现在可以吗：条件（`State.procCond`）成立，
 主要怪兽区有空位。ygopro 的 `EFFECT_SUMMON_PROC` 的条件是 `minc==0 and c:IsLevelAbove(5) and
@@ -5234,7 +5251,8 @@ def State.payProc (s : State) (c : ProcCost) (cs : List Nat) : State :=
 每回合不限次数，`Proc.once` 的话这个卡名的这种特殊召唤 1 回合 1 次（`State.used`）；这回合不能特殊召唤这张卡的话
 （`State.maySpecial`，方法是 `.proc`）不能。作为代价丢弃的手卡送去墓地（「被丢弃时」的效果诱发）；解放的怪兽送去墓地（连着它的卡也送去墓地，
 它的效果诱发；之后才召唤，所以「……时，可以……」的效果错过时点）；把对方的魔法·陷阱卡送去墓地的话那张卡离场（不是破坏）；
-作为代价的墓地的卡除外。召唤成功之后打开响应窗口（`Event.special`）。 -/
+作为代价的墓地的卡除外。「之后这回合自己不能……」（`Proc.oath`）的记下来（支付代价的时候，这次召唤不看它）。
+召唤成功之后打开响应窗口（`Event.special`）。 -/
 def State.procSummon (s : State) (i : Nat) (d : Bool) (cs : List Nat) : Option State :=
   match s.me.hand[i]? with
   | some c =>
@@ -5244,7 +5262,7 @@ def State.procSummon (s : State) (i : Nat) (d : Bool) (cs : List Nat) : Option S
       | some p =>
         if s.isMain && s.procCond p.cond && p.posOk d && s.procCostOk (s.me.hand.length - 1) p.cost cs &&
             s.maySpecial .mine c .proc && !(p.once && s.used.contains (.mine, c.name, .proc)) then
-          let s1 := { s.modifyPlayer .mine (fun q => { q with hand := q.hand.eraseIdx i }) with
+          let s1 := { s.modifyPlayer .mine (fun q => { q with hand := q.hand.eraseIdx i }.swearOath p.oath) with
                       used := if p.once then (.mine, c.name, .proc) :: s.used else s.used }
           let s2 := s1.payProc p.cost cs
           let m := { c.pendMonster d .main s.nextId with made := spec.madeStat }
@@ -5545,7 +5563,8 @@ def State.payIgn (s : State) (i : Nat) (g : IgnAbility) (ts : List Nat) : State 
 /-- 起动效果 `e` 对发动它的怪兽 `m` 自己的条件：「把这张卡变成里侧守备表示」的要 `MonsterSpec.canTurnSet`；
 「这张卡可以攻击 2 次」的要还能进入战斗阶段（`State.canEnterBP`），这只怪兽还不能攻击 2 次（`State.maxAttacks` 是 1；
 ygopro 的灰翼龙：`GetEffectCount(EFFECT_EXTRA_ATTACK)==0`）；「这张卡可以直接攻击」的要在主要阶段 1、这只怪兽还不能
-直接攻击（机动城的齿轮巨人：`GetEffectCount(EFFECT_DIRECT_ATTACK)==0`）；「破坏这张卡以外的怪兽」（雷霆终结龙）的要有别的怪兽；
+直接攻击（机动城的齿轮巨人：`GetEffectCount(EFFECT_DIRECT_ATTACK)==0`）；「破坏这张卡以外的怪兽」（雷霆终结龙）的要有别的怪兽，
+「场上的其他卡全部破坏」（裁决之龙）的场上要有别的卡；
 「这张卡的攻击力下降……，那样做的话」（`Send.toll`）的要现在的数值够（`State.tollOk`） -/
 def State.selfOk (s : State) (m : Monster) : IgnEffect → Bool
   | .trig .turnSet => m.spec.canTurnSet
@@ -5555,6 +5574,8 @@ def State.selfOk (s : State) (m : Monster) : IgnEffect → Bool
   | .trig (.destroyMonsters mine opp f) =>
     !f.others || (mine && s.me.monsters.any fun x => x.id != m.id && f.matches .mine .mine x) ||
       (opp && s.opp.monsters.any (f.matches .mine .opp))
+  | .trig (.sweep w) => !w.others || (s.me.monsters.any fun x => w.strikes (some (.monster m.id)) true x) ||
+      s.opp.monsters.any (w.hitsMonster false) || decide (0 < w.count s .mine)
   | _ => true
 
 /-- 来源是 `x` 的效果 `e` 现在有可以选的对象吗，`t` 是打算选的对象：选怪兽的话，双方场上要有一只能成为对象、

@@ -33,7 +33,16 @@ other than "Gagaga Clerk", …」「If you control an "Ancient Gear", …」（�
 「You can Special Summon this card (from your hand) by discarding 1 card.」（诡术师）是代价 `.discard`，「… by Tributing 1 WATER
 monster.」（触腕鲨）是代价 `.tribute 条件`（自己场上的怪兽，里侧表示的也行）。「in (face-up) Attack/Defense Position」是
 `pos := some .attack / .defense`（ygopro 的 `EFFECT_FLAG_SPSUM_PARAM`），后面紧跟着「You can only Special Summon "这张卡" once per turn
-this way.」的是 `once := true`。条件是同调·超量怪兽、墓地、魔法陷阱卡的，代价是让怪兽回到手卡、从手卡送去墓地的，
+this way.」的是 `once := true`。看双方场上·墓地·除外的卡有几张的条件是 `.count { f := 条件, 哪些地方 := true } 至少 (some 最多)`（`ProcCond.count`；数的地方和 `StatPer` 一样）：
+「by having exactly 3 DARK monsters in your GY」（暗黑武装龙）是 `.count { f := { attrs := [.dark] }, myGrave := true } 3 (some 3)`，
+「5 or more …」没有最多，「you have no Spell/Trap Cards in your GY」（超重武者 大草鞋-G）是 0 张到 0 张；
+「4 or more "Lightsworn" monsters with different names」（裁决之龙）是 `.grave 条件 4`；场上的怪兽只数表侧表示的，除非有 `faceDown := true`，
+墓地的二重怪兽当作通常怪兽，和 ygopro 的脚本一样。两个条件用 `.both`（「…, and you control no monsters」）、`.either`（「or」）合起来，
+「you control no monsters, or all monsters you control are "Gouki" monsters」（刚鬼 闪光斧踢蝎的不解放作召唤）是 `.onlyMine 条件`，
+「a Level/Rank 2 monster」（卫星闪灵·蓝色喷流灵）是条件里的 `only := some (.levelRank 2)`。
+后面跟着「If you do, you cannot conduct your Battle Phase for the rest of this turn.」这样的限制的记为 `oath := { … }`（`Proc.oath`：从这次特殊召唤之后开始，不看之前）。
+召唤规则后面的句子不是上面这几种能力的话，当作没有前面的召唤规则再判断一次（黑羽-疾风之盖尔的起动效果、英豪挑战者 强袭之戟兵的贯穿和诱发效果）。
+代价是让怪兽回到手卡·卡组、从手卡送去墓地、把场上的魔法·陷阱卡送去墓地的，看场上怪兽现在的攻击力的（风来王 野风的「with 1500 or less ATK」），
 带着「but its original ATK/DEF become halved」这样的附加条件的不收录；
 效果文本整段符合一个模板（比如「Draw 2 cards.」「Destroy all monsters on the field.」）的通常魔法和速攻魔法、
 通常陷阱和反击陷阱（比如「When an opponent's monster declares an attack: Destroy all your opponent's Attack Position monsters.」）；
@@ -202,6 +211,7 @@ from this card, then target 1 Spell/Trap on the field; destroy it.」）；取�
 （融合，记为 `.fusion {} true`）或者「… using monsters you control as Fusion Material.」（只能用场上的怪兽，记为 `.fusion {} false`）的；
 融合怪兽的条件记在第一个参数里（重炼装融合的「Fusion Summon 1 "Metalfoes" Fusion Monster …」是 `{ series := some "Metalfoes" }`）；
 瞬间融合末尾的「Destroy it during the End Phase.」在建模的回合之外。
+有效果的仪式怪兽（终焉之王 迪米斯、光子龙之圣骑士）去掉下面说的提示之后，剩下的部分和效果怪兽一样判断。
 没有效果的仪式怪兽（`ritual := true`）收录效果文本只是「You can Ritual Summon this card with "…".」
 「This card can only be Ritual Summoned with the Ritual Spell Card, "…".」这样的提示的（ygopro 的脚本里这些卡只有
 `EnableReviveLimit`，不限制用哪张仪式魔法，所以能用任何能仪式召唤它的仪式魔法）。仪式魔法收录两种写法：

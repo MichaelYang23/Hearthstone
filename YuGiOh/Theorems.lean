@@ -711,6 +711,13 @@ import YuGiOh.TurnBound
   召唤的怪兽（`Pend.self_spec`、`Monster.matFires_grow`），它的效果无效了上升的也还在（`Monster.negate_grown_mat`）。
 * **场上的这张卡被解放时**（进化虫·圣诱蛇、念力王牌机师）：上级召唤、盖放、仪式召唤、代价的解放都诱发（`Monster.fires_tributed`），
   被破坏、作为素材离场的不是被解放（`Monster.gone_released`、`Monster.fires_tributed_no`）。「被破坏送去墓地时」的效果相反。
+* **召唤规则的一般条件**（暗黑武装龙、裁决之龙、五灵神、正义盟军 宇宙封闭机……）：数某些地方的卡
+  （`State.procCond_count`），「正好 3 只」多一只也不行（`State.procCond_exactly`、`State.procCond_exactly_over`），
+  「而且」「或者」（`State.procCond_both`、`State.procCond_either`），「自己场上的怪兽全部是……」没有怪兽也可以
+  （`State.procCond_onlyMine`），「2 星或者 2 阶」（`SpecCond.ok_levelRank`）；条件不成立就不能这样特殊召唤
+  （`State.procSummon_cond_false`）。「这个方法特殊召唤之后，这回合自己不能……」召唤之后才限制（`State.procSummon_oath`）。
+* **场上的其他卡全部破坏**（裁决之龙、终焉之王 迪米斯）：不破坏自己（`Sweep.strikes_self`、`TrigEffect.selfRef_sweep`），
+  其他的卡都不在了（`State.resolve_sweep_others`）；场上没有其他卡就不能发动（`State.ignite_sweepOthers_none`）。
 -/
 
 namespace YuGiOh
@@ -2914,9 +2921,11 @@ theorem State.procSummon_post {s x : State} {i : Nat} {d : Bool} {cs : List Nat}
           simp only [Bool.and_eq_true] at hok
           obtain ⟨⟨⟨⟨⟨hmain, -⟩, -⟩, hcost⟩, -⟩, -⟩ := hok
           have hroom := State.procCostOk_room hcost
-          have h1 : s.Frame ({ s.modifyPlayer .mine (fun q => { q with hand := q.hand.eraseIdx i }) with
+          have h1 : s.Frame ({ s.modifyPlayer .mine (fun q =>
+              { q with hand := q.hand.eraseIdx i }.swearOath p.oath) with
               used := if p.once then (.mine, c.name, .proc) :: s.used else s.used } : State) :=
-            (State.Frame.modifyPlayer (side := .mine) (f := fun q => { q with hand := q.hand.eraseIdx i })
+            (State.Frame.modifyPlayer (side := .mine)
+              (f := fun q => { q with hand := q.hand.eraseIdx i }.swearOath p.oath)
               (fun q => ⟨rfl, id, List.Sublist.refl _⟩) (State.Frame.refl s)).trans
               ⟨⟨rfl, Or.inl rfl, rfl, id, id, id⟩, rfl, rfl, rfl, rfl, rfl⟩
           simp only [Option.some.injEq] at h
@@ -2926,8 +2935,9 @@ theorem State.procSummon_post {s x : State} {i : Nat} {d : Bool} {cs : List Nat}
           · rw [Card.pendMonster_zone]
             refine ⟨[], false, ?_⟩
             simp only [placeOk, Bool.not_false, Bool.true_and, decide_eq_true_eq]
-            have hcnt := State.payProc_mainCount ({ s.modifyPlayer .mine (fun q => { q with hand := q.hand.eraseIdx i })
-              with used := if p.once then (.mine, c.name, .proc) :: s.used else s.used } : State) p.cost cs
+            have hcnt := State.payProc_mainCount ({ s.modifyPlayer .mine (fun q =>
+              { q with hand := q.hand.eraseIdx i }.swearOath p.oath) with
+              used := if p.once then (.mine, c.name, .proc) :: s.used else s.used } : State) p.cost cs
             by_cases ht : ∃ f, p.cost = .tribute f
             · obtain ⟨f, hf⟩ := ht
               rw [hcnt.2 f hf]
@@ -8116,12 +8126,17 @@ theorem Card.buried_name (c : Card) (spec : MonsterSpec) (n : String) (h : c.kin
     (hn : spec.graveName = some n) : c.buried.name = n := by
   simp [Card.buried, h, hn]
 
-/-- 没有写 `graveName` 的怪兽在墓地里卡名不变 -/
-theorem Card.buried_self (c : Card) (spec : MonsterSpec) (h : c.kind = .monster spec) (hn : spec.graveName = none) :
-    c.buried = c := by
+/-- 没有写 `graveName` 的怪兽（不是二重怪兽的话）数的时候就是它自己 -/
+theorem Card.buried_self (c : Card) (spec : MonsterSpec) (h : c.kind = .monster spec) (hn : spec.graveName = none)
+    (hg : spec.gemini = false) : c.buried = c := by
   cases c
   cases h
-  simp [Card.buried, hn]
+  simp [Card.buried, Card.lying, hn, hg]
+
+/-- **红莲魔斗士**：二重怪兽在墓地里当作通常怪兽，所以数「自己墓地的通常怪兽」时也算 -/
+theorem Card.buried_gemini (c : Card) (spec : MonsterSpec) (h : c.kind = .monster spec) (hg : spec.gemini = true) :
+    c.buried.kind = .monster { spec with normal := true } := by
+  simp [Card.buried, Card.lying, h, hg]
 
 /-- **完美机械王、机械王-原型（「这张卡以外」）**：这只怪兽自己不算在里面。
 它以外的怪兽都不变的话，它变成什么样都不影响张数 -/
@@ -12534,25 +12549,25 @@ theorem Sweep.hits_pendulum (own : Bool) (c : SetCard) (hm : c.card.isMonster = 
 /-- 「破坏，然后回复」之前的局面（`Effect.sweep`）：范围里的怪兽、魔法与陷阱区的卡都离场了 -/
 theorem State.resolve_sweep_eq (s : State) (who : Side) (w : Sweep) (r : Option Ref) :
     ∀ side, ((s.resolve who (.sweep w) r).player side).monsters =
-        (((((s.removeMonsters who (w.hitsMonster true) w.ban w.send).removeMonsters who.other
-          (w.hitsMonster false) w.ban w.send).removeSpellTraps who (w.hits true) w.ban w.send).removeSpellTraps
+        (((((s.removeMonsters who (w.strikes r true) w.ban w.send).removeMonsters who.other
+          (w.strikes r false) w.ban w.send).removeSpellTraps who (w.hits true) w.ban w.send).removeSpellTraps
             who.other (w.hits false) w.ban w.send).player side).monsters ∧
       ((s.resolve who (.sweep w) r).player side).spellTraps =
-        (((((s.removeMonsters who (w.hitsMonster true) w.ban w.send).removeMonsters who.other
-          (w.hitsMonster false) w.ban w.send).removeSpellTraps who (w.hits true) w.ban w.send).removeSpellTraps
+        (((((s.removeMonsters who (w.strikes r true) w.ban w.send).removeMonsters who.other
+          (w.strikes r false) w.ban w.send).removeSpellTraps who (w.hits true) w.ban w.send).removeSpellTraps
             who.other (w.hits false) w.ban w.send).player side).spellTraps := by
   intro side
   simp only [State.resolve, killer_none, State.breaks_none]
-  generalize ((((s.removeMonsters who (w.hitsMonster true) w.ban w.send).removeMonsters who.other
-    (w.hitsMonster false) w.ban w.send).removeSpellTraps who (w.hits true) w.ban w.send).removeSpellTraps who.other
+  generalize ((((s.removeMonsters who (w.strikes r true) w.ban w.send).removeMonsters who.other
+    (w.strikes r false) w.ban w.send).removeSpellTraps who (w.hits true) w.ban w.send).removeSpellTraps who.other
       (w.hits false) w.ban w.send) = t
   split
   · exact ⟨rfl, rfl⟩
   · cases who <;> cases side <;> exact ⟨rfl, rfl⟩
 
-/-- **全部破坏（怪兽）**：结算之后场上没有范围里的怪兽了（`w.hitsMonster`；`side == who` 是自己的怪兽） -/
+/-- **全部破坏（怪兽）**：结算之后场上没有要破坏的怪兽了（`w.strikes`；`side == who` 是自己的怪兽） -/
 theorem State.resolve_sweep_monsters (s : State) (who side : Side) (w : Sweep) (r : Option Ref) :
-    ∀ m ∈ ((s.resolve who (.sweep w) r).player side).monsters, w.hitsMonster (side == who) m = false := by
+    ∀ m ∈ ((s.resolve who (.sweep w) r).player side).monsters, w.strikes r (side == who) m = false := by
   intro m hm
   rw [(State.resolve_sweep_eq s who w r side).1] at hm
   have h1 := State.removeSpellTraps_monsters_sub _ _ _ _ _ _ (State.removeSpellTraps_monsters_sub _ _ _ _ _ _ hm)
@@ -12582,7 +12597,7 @@ theorem State.resolve_sweep_all (s : State) (who side : Side) (r : Option Ref) :
       ((s.resolve who (.sweep { monsters := true }) r).player side).spellTraps = [] := by
   constructor
   · refine List.eq_nil_iff_forall_not_mem.2 fun m hm => ?_
-    simpa [Sweep.hitsMonster] using State.resolve_sweep_monsters s who side _ r m hm
+    simpa [Sweep.strikes, Sweep.hitsMonster] using State.resolve_sweep_monsters s who side _ r m hm
   · refine List.eq_nil_iff_forall_not_mem.2 fun c hc => ?_
     have h := State.resolve_sweep_spellTraps s who side _ r c hc
     cases hk : c.card.kind <;> simp [Sweep.hits, CardFilter.matches, Card.isMonster, hk] at h
@@ -12634,13 +12649,13 @@ theorem State.removeSpellTraps_lp (s : State) (side side' : Side) (pred : SetCar
 theorem State.resolve_sweep_lp (s : State) (who side : Side) (w : Sweep) (r : Option Ref) :
     ((s.resolve who (.sweep w) r).player side).lp =
       (s.player side).lp + if side = who then w.gain * w.count s who else 0 := by
-  have h : ((((((s.removeMonsters who (w.hitsMonster true) w.ban w.send).removeMonsters who.other
-      (w.hitsMonster false) w.ban w.send).removeSpellTraps who (w.hits true) w.ban w.send).removeSpellTraps who.other
+  have h : ((((((s.removeMonsters who (w.strikes r true) w.ban w.send).removeMonsters who.other
+      (w.strikes r false) w.ban w.send).removeSpellTraps who (w.hits true) w.ban w.send).removeSpellTraps who.other
         (w.hits false) w.ban w.send).player side).lp) = (s.player side).lp := by
     simp only [State.removeSpellTraps_lp, State.removeMonsters_lp]
   simp only [State.resolve, killer_none, State.breaks_none]
-  generalize ((((s.removeMonsters who (w.hitsMonster true) w.ban w.send).removeMonsters who.other
-    (w.hitsMonster false) w.ban w.send).removeSpellTraps who (w.hits true) w.ban w.send).removeSpellTraps who.other
+  generalize ((((s.removeMonsters who (w.strikes r true) w.ban w.send).removeMonsters who.other
+    (w.strikes r false) w.ban w.send).removeSpellTraps who (w.hits true) w.ban w.send).removeSpellTraps who.other
       (w.hits false) w.ban w.send) = t at h ⊢
   split
   · rename_i h0
@@ -18709,5 +18724,133 @@ theorem State.step_ignite_banish {s s' : State} {i : Nat} {ts : List Nat} {t : O
   have hle := (mem_combos_range hinc (List.all_eq_true.2 hall)).2
   obtain ⟨hhand, hgrave, hban⟩ := State.payIgn_banish (s := s) (i := i) (ts := ts) hc
   exact ⟨hlen, hlen ▸ hle, hf, by rw [hx, hhand], by rw [hx, hgrave], by rw [hx, hban]⟩
+
+/-! ## 召唤规则的一般条件和之后的限制、破坏这张卡以外的卡（暗黑武装龙、裁决之龙、五灵神……） -/
+
+/-- **某些地方的卡有几张**（`ProcCond.count`）：`p` 说的地方满足条件的卡至少 `least` 张，有上限的话不超过它 -/
+theorem State.procCond_count (s : State) (p : StatPer) (least : Nat) (most : Option Nat) :
+    s.procCond (.count p least most) = true ↔
+      least ≤ s.perCount .mine .nobody p ∧ ∀ n, most = some n → s.perCount .mine .nobody p ≤ n := by
+  cases most <;> simp [State.procCond]
+
+/-- **暗黑武装龙、五灵神**：「自己墓地的……怪兽正好 `n` 只的场合」。墓地里的二重怪兽当作通常怪兽（`Card.buried`） -/
+theorem State.procCond_exactly (s : State) (f : CardFilter) (n : Nat) :
+    s.procCond (.count { f := f, myGrave := true } n (some n)) = true ↔
+      (s.me.grave.map Card.buried).countP f.matches = n := by
+  rw [State.procCond_count]
+  have : s.perCount .mine .nobody { f := f, myGrave := true } = (s.me.grave.map Card.buried).countP f.matches := by
+    simp [State.perCount, State.player]
+  rw [this]
+  exact ⟨fun h => Nat.le_antisymm (h.2 n rfl) h.1, fun h => ⟨h ▸ Nat.le_refl _, fun k hk => by
+    rw [h, Option.some.inj hk]; exact Nat.le_refl _⟩⟩
+
+/-- **正好 `n` 只，多一只也不行**：条件成立的时候再有一只这样的怪兽送去墓地，条件就不成立了 -/
+theorem State.procCond_exactly_over {s x : State} {f : CardFilter} {n : Nat} {c : Card}
+    (h : s.procCond (.count { f := f, myGrave := true } n (some n)) = true) (hc : f.matches c.buried = true)
+    (hx : x.me.grave = s.me.grave ++ [c]) :
+    x.procCond (.count { f := f, myGrave := true } n (some n)) = false := by
+  rw [State.procCond_exactly] at h
+  rw [Bool.eq_false_iff, Ne, State.procCond_exactly, hx]
+  simp only [List.map_append, List.countP_append, h, List.map_cons, List.map_nil, List.countP_cons_of_pos hc,
+    List.countP_nil]
+  omega
+
+/-- 「……而且……」（`ProcCond.both`）、「……或者……」（`ProcCond.either`） -/
+theorem State.procCond_both (s : State) (a b : ProcCond) :
+    s.procCond (.both a b) = true ↔ s.procCond a = true ∧ s.procCond b = true := by
+  simp [State.procCond]
+
+theorem State.procCond_either (s : State) (a b : ProcCond) :
+    s.procCond (.either a b) = true ↔ s.procCond a = true ∨ s.procCond b = true := by
+  simp [State.procCond]
+
+/-- **刚鬼 闪光斧踢蝎**：自己场上的怪兽全部是表侧表示的那种怪兽；没有怪兽的话也成立，有里侧表示的就不成立 -/
+theorem State.procCond_onlyMine (s : State) (f : CardFilter) :
+    s.procCond (.onlyMine f) = true ↔ ∀ m ∈ s.me.monsters, m.faceUp = true ∧ f.matches m.seen = true := by
+  simp [State.procCond, List.all_eq_true]
+
+/-- **条件不成立的话不能用召唤规则特殊召唤** -/
+theorem State.procSummon_cond_false {s : State} {i : Nat} {d : Bool} {cs : List Nat} {c : Card} {spec : MonsterSpec}
+    {p : Proc} (hc : s.me.hand[i]? = some c) (hk : c.kind = .monster spec) (hp : spec.proc = some p)
+    (h : s.procCond p.cond = false) : s.procSummon i d cs = none := by
+  simp [State.procSummon, hc, hk, hp, h]
+
+/-- **卫星闪灵**：「2 星或者 2 阶的怪兽」（`SpecCond.levelRank`） -/
+theorem SpecCond.ok_levelRank (n : Nat) (spec : MonsterSpec) :
+    SpecCond.ok (.levelRank n) spec = true ↔ spec.level = n ∨ spec.rank = n := by
+  simp [SpecCond.ok]
+
+theorem State.payProc_oaths (s : State) (c : ProcCost) (cs : List Nat) :
+    (s.payProc c cs).me.oaths = s.me.oaths := by
+  cases c with
+  | tribute f =>
+    have h : ∀ t : State, t.missTiming.me.oaths = (t.player .mine).oaths := fun _ => rfl
+    exact (h _).trans (State.payCost_oaths s .mine 0 id cs .mine)
+  | send f =>
+    have h : ∀ t : State, t.missTiming.me.oaths = (t.player .mine).oaths := fun _ => rfl
+    exact (h _).trans (State.removeSpellTraps_oaths s .opp .mine _ _ _)
+  | _ => rfl
+
+theorem State.endSummon_oaths (b : Bool) (s0 t : State) (ids : List Nat) (kind : SumKind) (fires ps : List Pend)
+    (ev : Event) : (if b then s0.beginSummon t ids kind fires else (t.addPending ps).openWindow ev).me.oaths =
+      t.me.oaths := by
+  cases b <;> rfl
+
+/-- **召唤规则的特殊召唤之后的限制**（`Proc.oath`；超重武者 大草鞋-G、燃烧拳击手 练习拳手、剑式阴极雷火沸动机）：
+这样特殊召唤之后誓约记了下来，这回合照着它限制（`Player.maySpecial_none`、`Oath.forbids`）；没有写的话不变。
+召唤的条件（`State.procSummon_cond`）不看它，所以之前特殊召唤过别的怪兽也可以 -/
+theorem State.procSummon_oath {s x : State} {i : Nat} {d : Bool} {cs : List Nat} {c : Card} {spec : MonsterSpec}
+    {p : Proc} (hc : s.me.hand[i]? = some c) (hk : c.kind = .monster spec) (hp : spec.proc = some p)
+    (h : s.procSummon i d cs = some x) :
+    x.me.oaths = if p.oath.any then s.me.oaths ++ [p.oath] else s.me.oaths := by
+  unfold State.procSummon at h
+  rw [hc] at h
+  simp only [hk, hp] at h
+  split at h
+  · simp only [Option.some.injEq] at h
+    subst h
+    rw [State.endSummon_oaths]
+    show (State.payProc _ p.cost cs).me.oaths = _
+    rw [State.payProc_oaths]
+    rfl
+  · contradiction
+
+/-- **破坏这张卡以外的卡，不破坏自己**（`Sweep.others`；裁决之龙、终焉之王 迪米斯）：这一环记着的怪兽不在要破坏的里面 -/
+theorem Sweep.strikes_self (w : Sweep) (hw : w.others = true) (own : Bool) (m : Monster) :
+    w.strikes (some (.monster m.id)) own m = false := by
+  simp [Sweep.strikes, hw]
+
+/-- 这一环记着的就是发动效果的怪兽 -/
+theorem TrigEffect.selfRef_sweep (w : Sweep) (hw : w.others = true) (id : Nat) (r : Option Ref) :
+    (TrigEffect.sweep w).selfRef (some id) r = some (.monster id) := by
+  simp [TrigEffect.selfRef, TrigEffect.aboutSelf, hw]
+
+/-- **场上的其他卡全部破坏**：结算之后双方场上的怪兽只可能是发动效果的那只，魔法与陷阱区是空的 -/
+theorem State.resolve_sweep_others (s : State) (who side : Side) (id : Nat) :
+    (∀ m ∈ ((s.resolve who (.sweep { monsters := true, others := true }) (some (.monster id))).player side).monsters,
+        m.id = id) ∧
+      ((s.resolve who (.sweep { monsters := true, others := true }) (some (.monster id))).player side).spellTraps =
+        [] := by
+  constructor
+  · intro m hm
+    have h := State.resolve_sweep_monsters s who side _ _ m hm
+    have h2 : id = m.id := by simpa [Sweep.strikes, Sweep.hitsMonster] using h
+    exact h2.symm
+  · refine List.eq_nil_iff_forall_not_mem.2 fun c hc => ?_
+    have h := State.resolve_sweep_spellTraps s who side _ _ c hc
+    cases hk : c.card.kind <;> simp [Sweep.hits, CardFilter.matches, Card.isMonster, hk] at h
+
+/-- **场上没有其他卡的话不能发动**：双方场上只有它一张卡（魔法与陷阱区要破坏的卡是 0 张） -/
+theorem State.ignite_sweepOthers_none (s : State) (i : Nat) (ts : List Nat) (t : Option Target) (m : Monster)
+    (g : IgnAbility) (w : Sweep) (hm : s.me.monsters[i]? = some m) (hg : m.spec.ignition = some g)
+    (he : g.effect = .trig (.sweep w)) (hw : w.others = true) (h1 : ∀ x ∈ s.me.monsters, x.id = m.id)
+    (h2 : s.opp.monsters = []) (h3 : w.count s .mine = 0) : s.ignite i ts t = none := by
+  have : s.selfOk m g.effect = false := by
+    simp only [State.selfOk, he, hw, h2, h3, List.any_nil, Bool.or_false, Bool.not_true, Bool.false_or,
+      Nat.lt_irrefl, decide_false]
+    rw [List.any_eq_false]
+    intro x hx
+    simp [Sweep.strikes, hw, h1 x hx]
+  simp [State.ignite, hm, hg, this]
 
 end YuGiOh

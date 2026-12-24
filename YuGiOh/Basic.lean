@@ -597,6 +597,8 @@ inductive SpecCond where
   | ritual
   /-- 二重怪兽（`MonsterSpec.gemini`）。双蝎（手卡）、化合兽 氢素鹰（墓地） -/
   | gemini
+  /-- 等级或者阶级正好是 `n`。卫星闪灵·蓝色喷流灵、卫星闪灵·喷流灵（2） -/
+  | levelRank (n : Nat)
   deriving Repr, DecidableEq
 
 /-- 手卡、卡组里的卡要满足的条件：卡的种类（`sort`，默认是怪兽卡），怪兽卡的条件（「攻击力 1500 以下的地属性怪兽」
@@ -937,7 +939,8 @@ structure FieldFilter where
   `{ faceDown := false, f := { sort := .trap (some .continuous) } }`（邪气退散、魔力净化）。
 `gain`：之后自己回复破坏的魔法与陷阱区的卡的张数 × `gain` 的基本分（狮鹫的羽毛扫，500）。
 `send`：不是破坏，是送去墓地（`Effect.sendMonster` 那样）。深渊激流（场上的魔法·陷阱卡全部）。
-`ban`：不是破坏，是除外。战甲机人 铠电合（场上的魔法·陷阱卡全部） -/
+`ban`：不是破坏，是除外。战甲机人 铠电合（场上的魔法·陷阱卡全部）。
+`others`：怪兽的效果，发动的怪兽自己除外（「场上的其他卡全部破坏」，`Sweep.strikes`）。裁决之龙、终焉之王 迪米斯 -/
 structure Sweep where
   mine : Bool := true
   opp : Bool := true
@@ -948,6 +951,7 @@ structure Sweep where
   gain : Nat := 0
   send : Bool := false
   ban : Bool := false
+  others : Bool := false
   deriving Repr, DecidableEq
 
 /-- 衍生物的数值（`Effect.tokens`）：卡名、等级、攻击力、守备力、种族、属性（都是通常怪兽，`TokenSpec.spec`）。
@@ -2183,73 +2187,6 @@ inductive ExtraKind where
   | link (arrows : List Arrow) (n : Nat) (more : Bool) (f : CardFilter)
   deriving Repr, DecidableEq
 
-/-- 召唤规则的特殊召唤（「可以把这张卡从手卡特殊召唤」）的条件。自己、对方场上怪兽的只数都包括里侧表示的
-（ygopro 的 `GetFieldGroupCount`）；「自己场上有……怪兽」只看表侧表示的 -/
-inductive ProcCond where
-  /-- 没有条件（只有代价）。诡术师、触腕鲨 -/
-  | free
-  /-- 自己场上没有怪兽；`oppHas` 为真时对方场上还要有怪兽（「只有对方场上有怪兽」）。废品前锋；电子龙 -/
-  | noMonsters (oppHas : Bool)
-  /-- 自己场上有至少 `n` 只满足 `f` 的表侧表示怪兽；`oppHas` 为真时对方场上还要有怪兽。
-  废品从者（「废品」怪兽）、纹章兽 野迩（2 只「纹章兽」怪兽）、似耳怪（对方有怪兽、自己有 3 星怪兽） -/
-  | control (f : CardFilter) (n : Nat) (oppHas : Bool)
-  /-- 自己场上有至少 `n` 只表侧表示的怪兽是同一个种族（ygopro：`Card.IsRace` 和另一只的 `GetRace()`）。
-  电子界白帽客（2） -/
-  | sameRace (n : Nat)
-  /-- 对方场上的怪兽比自己场上的至少多 `n` 只。入魔曼德拉草（1）、魔导电子巨人（2） -/
-  | oppMore (n : Nat)
-  /-- 对方场上没有怪兽。入侵蠕虫 -/
-  | oppNone
-  /-- 对方场上有攻击力 `n` 以上的表侧表示怪兽。限界龙 施瓦西龙 -/
-  | oppAtk (n : Nat)
-  /-- 对方场上有至少 `n` 只怪兽（里侧表示的也算）。强力侵略者（2 只，可以不用解放作召唤） -/
-  | oppAtLeast (n : Nat)
-  /-- 这张卡是自己唯一的手卡。疾风之暗黑骑士 盖亚（可以不用解放作召唤） -/
-  | handOnly
-  /-- 自己墓地有至少 `n` 种卡名不同的满足 `f` 的卡（ygopro 的 `GetClassCount(Card.GetCode)`）。
-  熔岩焚烧者、熔岩风神翼龙（3 种「熔岩」怪兽） -/
-  | grave (f : CardFilter) (n : Nat)
-  /-- 自己墓地有怪兽，而且全部是满足 `f` 的怪兽（魔法陷阱卡不看）。上弦式神（机械族） -/
-  | graveOnly (f : CardFilter)
-  /-- 自己的基本分在 `n` 以下。茫漠的死者（2000） -/
-  | lpAtMost (n : Nat)
-  deriving Repr, DecidableEq
-
-/-- 召唤规则的特殊召唤的代价（不是发动，不能被连锁） -/
-inductive ProcCost where
-  | none
-  /-- 丢弃这张卡以外的 1 张手卡。诡术师 -/
-  | discard
-  /-- 解放自己场上 1 只满足 `f` 的怪兽（里侧表示的也行）。触腕鲨（水属性怪兽） -/
-  | tribute (f : CardFilter)
-  /-- 从自己墓地除外卡：`fs` 的每个条件各 1 张，不能同一张算两次（`CardFilter.cover`）。除外的卡不在墓地了，
-  别的效果不能再选它们。因菲尔诺（1 只炎属性怪兽）、恶魔铲土虫（2 只昆虫族怪兽）、混沌巫师（光属性和暗属性
-  怪兽各 1 只）、冰炎之双龙（炎属性 1 只、水属性 2 只）、魔法攻击士（1 张魔法卡） -/
-  | banish (fs : List CardFilter)
-  /-- 把对方场上 1 张满足 `f` 的表侧表示的魔法·陷阱卡送去墓地（编号是对方魔法与陷阱区的编号；灵摆区的卡不可以）。
-  陷阱吞噬者（陷阱卡） -/
-  | send (f : CardFilter)
-  deriving Repr, DecidableEq
-
-/-- 「把……怪兽 1 只解放，这张卡可以上级召唤」（`MonsterSpec.oneTribute`）：条件 `cond` 成立的话，7 星以上的这张卡
-解放 1 只满足 `f` 的自己场上的怪兽（里侧表示的也可以）就能上级召唤（`State.oneTributeOk`）。只是召唤，
-`set` 为真时盖放也可以（ygopro 的 `EFFECT_SUMMON_PROC`、`EFFECT_SET_PROC`；脚本的条件是
-`c:IsLevelAbove(7) and minc<=1 and Duel.CheckTribute(c,1,1,mg)`） -/
-structure OneTribute where
-  f : CardFilter := {}
-  cond : ProcCond := .free
-  set : Bool := false
-  deriving Repr, DecidableEq
-
-/-- 召唤规则的特殊召唤：条件、代价、表示形式（`pos = some .attack` 只能表侧攻击表示，`some .defense` 只能表侧守备表示，
-`none` 自己选），`once` 为真时「这个方法的特殊召唤 1 回合只能有 1 次」（按卡名记，`State.used`） -/
-structure Proc where
-  cond : ProcCond := .free
-  cost : ProcCost := .none
-  pos : Option Position := none
-  once : Bool := false
-  deriving Repr, DecidableEq
-
 /-- 场上的怪兽的哪种数值加起来（`StatPer.sum`）。没有等级的超量怪兽、连接怪兽的等级，超量怪兽以外的阶级，
 连接怪兽以外的连接标记的数量都是 0；`dfn` 是原本的守备力（`Monster.origDfn`；娱乐伙伴 纸牌守卫者） -/
 inductive StatSum where
@@ -2308,6 +2245,88 @@ structure StatPer where
   stance : Option Bool := none
   /-- 魔法与陷阱区里不数场地区域的卡（ygopro 的 `c:GetSequence()<5`）。小丑王 -/
   noField : Bool := false
+  deriving Repr, DecidableEq
+
+/-- 召唤规则的特殊召唤（「可以把这张卡从手卡特殊召唤」）的条件。自己、对方场上怪兽的只数都包括里侧表示的
+（ygopro 的 `GetFieldGroupCount`）；「自己场上有……怪兽」只看表侧表示的 -/
+inductive ProcCond where
+  /-- 没有条件（只有代价）。诡术师、触腕鲨 -/
+  | free
+  /-- 自己场上没有怪兽；`oppHas` 为真时对方场上还要有怪兽（「只有对方场上有怪兽」）。废品前锋；电子龙 -/
+  | noMonsters (oppHas : Bool)
+  /-- 自己场上有至少 `n` 只满足 `f` 的表侧表示怪兽；`oppHas` 为真时对方场上还要有怪兽。
+  废品从者（「废品」怪兽）、纹章兽 野迩（2 只「纹章兽」怪兽）、似耳怪（对方有怪兽、自己有 3 星怪兽） -/
+  | control (f : CardFilter) (n : Nat) (oppHas : Bool)
+  /-- 自己场上有至少 `n` 只表侧表示的怪兽是同一个种族（ygopro：`Card.IsRace` 和另一只的 `GetRace()`）。
+  电子界白帽客（2） -/
+  | sameRace (n : Nat)
+  /-- 对方场上的怪兽比自己场上的至少多 `n` 只。入魔曼德拉草（1）、魔导电子巨人（2） -/
+  | oppMore (n : Nat)
+  /-- 对方场上没有怪兽。入侵蠕虫 -/
+  | oppNone
+  /-- 对方场上有攻击力 `n` 以上的表侧表示怪兽。限界龙 施瓦西龙 -/
+  | oppAtk (n : Nat)
+  /-- 对方场上有至少 `n` 只怪兽（里侧表示的也算）。强力侵略者（2 只，可以不用解放作召唤） -/
+  | oppAtLeast (n : Nat)
+  /-- 这张卡是自己唯一的手卡。疾风之暗黑骑士 盖亚（可以不用解放作召唤） -/
+  | handOnly
+  /-- 自己墓地有至少 `n` 种卡名不同的满足 `f` 的卡（ygopro 的 `GetClassCount(Card.GetCode)`）。
+  熔岩焚烧者、熔岩风神翼龙（3 种「熔岩」怪兽） -/
+  | grave (f : CardFilter) (n : Nat)
+  /-- 自己墓地有怪兽，而且全部是满足 `f` 的怪兽（魔法陷阱卡不看）。上弦式神（机械族） -/
+  | graveOnly (f : CardFilter)
+  /-- 自己的基本分在 `n` 以下。茫漠的死者（2000） -/
+  | lpAtMost (n : Nat)
+  /-- 数出来的张数（`State.perCount`，自己看来；`StatPer.n` 不用）至少 `least` 张，`most` 不是 `none` 的话最多那么多张。
+  暗黑武装龙（自己墓地的暗属性怪兽正好 3 只）、地灵神 格兰索尔（地属性怪兽正好 5 只）、暗黑创世神（5 只以上）、
+  极星兽 古尔法克西（对方场上的同调怪兽）、机炎星-吴郊狼（自己场上的「炎舞」魔法·陷阱卡）、
+  新炎狱火源（对方的墓地 3 张以下）、光芒使者 魔道士（除外的光属性怪兽 3 只以上） -/
+  | count (p : StatPer) (least : Nat) (most : Option Nat := none)
+  /-- 自己场上的怪兽全部是满足 `f` 的表侧表示怪兽（没有怪兽也成立）。刚鬼 闪光斧踢蝎（「刚鬼」怪兽，可以不用解放作召唤） -/
+  | onlyMine (f : CardFilter)
+  /-- 两个条件都成立。暗黑创世神（而且自己场上没有怪兽） -/
+  | both (a b : ProcCond)
+  /-- 至少有一个条件成立。日珥手（三个卡名的任意一个） -/
+  | either (a b : ProcCond)
+  deriving Repr, DecidableEq
+
+/-- 召唤规则的特殊召唤的代价（不是发动，不能被连锁） -/
+inductive ProcCost where
+  | none
+  /-- 丢弃这张卡以外的 1 张手卡。诡术师 -/
+  | discard
+  /-- 解放自己场上 1 只满足 `f` 的怪兽（里侧表示的也行）。触腕鲨（水属性怪兽） -/
+  | tribute (f : CardFilter)
+  /-- 从自己墓地除外卡：`fs` 的每个条件各 1 张，不能同一张算两次（`CardFilter.cover`）。除外的卡不在墓地了，
+  别的效果不能再选它们。因菲尔诺（1 只炎属性怪兽）、恶魔铲土虫（2 只昆虫族怪兽）、混沌巫师（光属性和暗属性
+  怪兽各 1 只）、冰炎之双龙（炎属性 1 只、水属性 2 只）、魔法攻击士（1 张魔法卡） -/
+  | banish (fs : List CardFilter)
+  /-- 把对方场上 1 张满足 `f` 的表侧表示的魔法·陷阱卡送去墓地（编号是对方魔法与陷阱区的编号；灵摆区的卡不可以）。
+  陷阱吞噬者（陷阱卡） -/
+  | send (f : CardFilter)
+  deriving Repr, DecidableEq
+
+/-- 「把……怪兽 1 只解放，这张卡可以上级召唤」（`MonsterSpec.oneTribute`）：条件 `cond` 成立的话，7 星以上的这张卡
+解放 1 只满足 `f` 的自己场上的怪兽（里侧表示的也可以）就能上级召唤（`State.oneTributeOk`）。只是召唤，
+`set` 为真时盖放也可以（ygopro 的 `EFFECT_SUMMON_PROC`、`EFFECT_SET_PROC`；脚本的条件是
+`c:IsLevelAbove(7) and minc<=1 and Duel.CheckTribute(c,1,1,mg)`） -/
+structure OneTribute where
+  f : CardFilter := {}
+  cond : ProcCond := .free
+  set : Bool := false
+  deriving Repr, DecidableEq
+
+/-- 召唤规则的特殊召唤：条件、代价、表示形式（`pos = some .attack` 只能表侧攻击表示，`some .defense` 只能表侧守备表示，
+`none` 自己选），`once` 为真时「这个方法的特殊召唤 1 回合只能有 1 次」（按卡名记，`State.used`） -/
+structure Proc where
+  cond : ProcCond := .free
+  cost : ProcCost := .none
+  pos : Option Position := none
+  once : Bool := false
+  /-- 「这个方法特殊召唤之后，这回合自己不能……」：只限制之后的（之前已经特殊召唤过别的怪兽也可以用；`Player.swearOath`）。
+  超重武者 大草鞋-G（不是「超重武者」怪兽不能特殊召唤）、剑式阴极雷火沸动机（从额外卡组只能特殊召唤 4 阶超量怪兽）、
+  燃烧拳击手 练习拳手（不能进行战斗阶段） -/
+  oath : Oath := {}
   deriving Repr, DecidableEq
 
 /-- 怪兽的持续效果：这只怪兽表侧表示在场上时，场上满足 `f` 的表侧表示怪兽攻击力上升 `atkUp`、下降 `atkDown`
@@ -3886,11 +3905,12 @@ def Card.isMonster (c : Card) : Bool :=
   | .monster _ => true
   | _ => false
 
-/-- 在墓地里的卡 `c` 的卡名当作别的名字的话（`MonsterSpec.graveName`），换成那个名字：数墓地的卡（`State.perCount`）时用。
+/-- 数墓地的卡（`State.perCount`）时墓地里的卡 `c` 的样子：二重怪兽当作通常怪兽（`Card.lying`）；卡名当作别的名字的话
+（`MonsterSpec.graveName`）换成那个名字。
 卡池里只有守护神之矛（和装备怪兽同名的卡）会看到它：别的看墓地卡名的卡找的都不是「白骨」 -/
 def Card.buried (c : Card) : Card :=
   match c.kind with
-  | .monster m => { c with name := m.graveName.getD c.name }
+  | .monster m => { c.lying with name := m.graveName.getD c.name }
   | _ => c
 
 @[simp] theorem Card.reset_kind (c : Card) : c.reset.kind = c.kind := rfl
