@@ -96,6 +96,62 @@ import YuGiOh.Basic
 
 namespace YuGiOh
 
+/-! ## 卡的条件 -/
+
+/-- 怪兽卡满足条件 `c`（`CardFilter.only`）吗 -/
+def SpecCond.ok (c : SpecCond) (spec : MonsterSpec) : Bool :=
+  match c with
+  | .plain => spec.normal || spec.plain
+  | .summonable => spec.summonable
+  | .lists name series =>
+    match spec.extra with
+    | some (.fusion mats) => mats.any fun f => f.name == some name || f.series == some series
+    | _ => false
+  | .spirit => spec.spirit
+  | .tuner => spec.tuner
+
+/-- 怪兽卡上原本的数值满足 `f` 里怪兽的条件吗（种族、属性、等级、攻击力、守备力、通常怪兽；
+有等级的条件时，没有等级的超量怪兽、连接怪兽不满足） -/
+def CardFilter.monsterOk (f : CardFilter) (spec : MonsterSpec) : Bool :=
+  (f.races.isEmpty || f.races.contains spec.race) && (f.attrs.isEmpty || f.attrs.contains spec.attr) &&
+    decide (f.minLevel ≤ spec.level) && decide (spec.level ≤ f.maxLevel) &&
+    -- 超量怪兽、连接怪兽没有等级：有等级的条件时不满足
+    (spec.hasLevel || (f.minLevel == 0 && decide (12 ≤ f.maxLevel))) &&
+    (match f.maxAtk with
+     | some n => if spec.anyAtk then f.orAny else decide (spec.atk ≤ n)
+     | none => true) &&
+    (match f.maxDef with
+     | some n => !spec.anyDfn && decide (spec.dfn ≤ n)
+     | none => true) &&
+    (match f.minAtk with
+     | some n => if spec.anyAtk then f.orAny else decide (n ≤ spec.atk)
+     | none => true) &&
+    !f.notAttrs.contains spec.attr &&
+    f.only.all (·.ok spec) && decide (f.minRank ≤ spec.rank) &&
+    (!f.normal || spec.normal) && f.how.all (some · == spec.madeBy)
+
+/-- 卡 `c` 满足条件 `f` 吗：卡名（包括「除了……以外」）、系列对哪种卡都要看；然后卡的种类要对（`f.sort`），
+是怪兽卡的话还要满足怪兽的条件（`CardFilter.monsterOk`） -/
+def CardFilter.matches (f : CardFilter) (c : Card) : Bool :=
+  (match f.name with
+   | some n => c.name == n
+   | none => true) &&
+  !f.except.contains c.name &&
+  (match f.series with
+   | some x => c.series.contains x || f.orSeries.any c.series.contains
+   | none => true) &&
+  match f.sort, c.kind with
+  | .monster, .monster spec => f.monsterOk spec
+  | .any, .monster spec => f.monsterOk spec
+  | .any, _ => true
+  | .spell none, .spell .. => true
+  | .spell (some t), .spell t' .. => t == t'
+  | .trap none, .trap .. => true
+  | .trap (some t), .trap t' .. => t == t'
+  | .spellTrap, .spell .. => true
+  | .spellTrap, .trap .. => true
+  | _, _ => false
+
 /-! ## 诱发效果 -/
 
 /-- 怪兽从场上送去墓地的原因（`TrigEvent.toGrave`，ygopro 的 `REASON_*`） -/
@@ -106,8 +162,10 @@ inductive Gone where
   | effect
   /-- 被规则破坏：得到控制权的怪兽放不下（`REASON_RULE`；`Monster.byRule`） -/
   | rule
-  /-- 不是被破坏：解放、作为素材送去墓地 -/
+  /-- 被解放（`REASON_RELEASE`）：为上级召唤、仪式召唤，作为代价 -/
   | released
+  /-- 作为同调、连接、融合素材（`REASON_MATERIAL`） -/
+  | material
   deriving Repr, DecidableEq
 
 /-- 让怪兽的效果诱发的事情 -/
@@ -131,11 +189,13 @@ inductive TrigEvent where
   | specialSummon (how : SpHow)
   /-- 攻击怪兽，伤害步骤开始时（攻击的怪兽） -/
   | battleStart
+  /-- 用这只怪兽（作为素材、解放）召唤的怪兽 `c` 召唤成功（`how`：召唤的方法） -/
+  | material (how : MatFor) (c : Card)
   deriving Repr, DecidableEq
 
-/-- 从场上送去墓地 -/
+/-- 从场上送去墓地（作为素材送去墓地之后召唤成功的时候也算：效果在墓地里发动） -/
 def TrigEvent.isToGrave : TrigEvent → Bool
-  | .toGrave _ => true
+  | .toGrave _ | .material _ _ => true
   | _ => false
 
 def TrigWhen.firesOn : TrigWhen → TrigEvent → Bool
@@ -147,7 +207,9 @@ def TrigWhen.firesOn : TrigWhen → TrigEvent → Bool
   | .flipSummoned, .flipSummon => true
   | .battleDestroyed, .toGrave g => g == .battle
   | .toGrave, .toGrave _ => true
-  | .destroyed e _, .toGrave g => if e then g == .effect else g != .released
+  | .destroyed e _, .toGrave g => if e then g == .effect else g != .released && g != .material
+  | .tributed, .toGrave g => g == .released
+  | .material h f, .material g c => h == g && f.matches c
   | .destroyed _ f, .negated => !f
   | .destroysByBattle g, .destroysByBattle t => !g || t
   | .battleDamage d, .battleDamage t => !d || t
@@ -246,16 +308,32 @@ def Monster.fires (m : Monster) (side : Side) (ev : TrigEvent) : List Pend :=
   | some t =>
     if t.ok && t.when.firesOn ev && !(ev.isToGrave && m.spec.scale.isSome) then
       let who := match ev with
-        | .toGrave _ | .negated => if m.foreign then side.other else side
+        | .toGrave _ | .negated | .material _ _ => if m.foreign then side.other else side
         | _ => side
       -- 在场上发动的效果记住这只怪兽（「那只怪兽破坏」）
       let mon := match ev with
-        | .toGrave _ | .negated => none
+        | .toGrave _ | .negated | .material _ _ => none
         | _ => some m.id
       [{ who, name := m.name, effect := t.effect, optional := t.optional, once := t.once, canMiss := t.canMiss,
          mon, onSummon := ev == .normalSummon, cond := t.cond }]
     else []
   | none => []
+
+/-- `side` 一方控制的怪兽 `m` 作为素材（为上级召唤解放）送去墓地，用它召唤的怪兽 `x` 召唤成功时诱发的效果
+（`TrigWhen.material`；`how` 是召唤的方法）：在墓地里发动，由持有者发动，记住召唤的怪兽（`Pend.sum`） -/
+def Monster.matFires (m : Monster) (side : Side) (how : MatFor) (x : Monster) : List Pend :=
+  (m.fires side (.material how x.toCard)).map fun p => { p with sum := some x.id }
+
+/-- 用 `ms` 这些怪兽召唤的 `x` 召唤成功时，它们诱发的效果（`Monster.matFires`） -/
+def matFires (side : Side) (how : MatFor) (ms : List Monster) (x : Monster) : List Pend :=
+  ms.flatMap fun m => m.matFires side how x
+
+/-- 同调、连接召唤的怪兽 `x` 召唤成功时，素材 `ms` 诱发的效果（`matFires`）。超量素材没有送去墓地，不诱发 -/
+def ExtraKind.matFires (k : ExtraKind) (ms : List Monster) (x : Monster) : List Pend :=
+  match k with
+  | .synchro .. => YuGiOh.matFires .mine .synchro ms x
+  | .link .. => YuGiOh.matFires .mine .link ms x
+  | _ => []
 
 /-- `who` 一方的手卡 `c` 被丢弃去墓地时诱发的效果（`TrigWhen.discarded`）：`byEffect` 为真表示被效果丢弃
 （不是作为代价丢弃），`byOpp` 为真表示被对方的效果丢弃（ygopro：`bit.band(r,0x4040)==0x4040`、`rp==1-tp`）。
@@ -343,17 +421,21 @@ def Player.put (p : Player) (banish : Bool) (cs : List Card) : Player :=
 /-- 送去墓地（超量素材：灵摆怪兽也送去墓地） -/
 def Player.bury (p : Player) (cs : List Card) : Player := { p with grave := p.grave ++ cs }
 
-/-- 从场上送去墓地的怪兽 `m` 离场的原因：`destroyed` 为假的话不是被破坏（解放、作为素材）；被破坏的话看它记着的
+/-- 从场上送去墓地的怪兽 `m` 离场的原因：`destroyed` 为假的话不是被破坏（`mat` 为真时作为同调、连接、融合素材，
+否则是解放）；被破坏的话看它记着的
 `Monster.byBattle`（被战斗破坏）、`Monster.byRule`（被规则破坏），都没有的话是被卡的效果破坏 -/
-def Monster.gone (m : Monster) (destroyed : Bool) : Gone :=
-  if !destroyed then .released else if m.byBattle then .battle else if m.byRule then .rule else .effect
+def Monster.gone (m : Monster) (destroyed : Bool) (mat : Bool := false) : Gone :=
+  if !destroyed then (if mat then .material else .released)
+  else if m.byBattle then .battle else if m.byRule then .rule else .effect
 
-/-- 把 `side` 一方控制的这些怪兽送去墓地（`banish` 为真时除外；`destroyed` 为真时是被破坏的，见 `Monster.gone`）：
+/-- 把 `side` 一方控制的这些怪兽送去墓地（`banish` 为真时除外；`destroyed` 为真时是被破坏的，否则是解放，`mat` 为真的话
+是作为同调、连接、融合素材，见 `Monster.gone`）：
 持有者是自己的进自己的墓地，
 对手持有的（`foreign`）进对方的墓地（灵摆怪兽表侧表示加入持有者的额外卡组，`Player.put`）；衍生物（`Monster.token`）消失。
 它们下面的超量素材送去持有者的墓地（除外时也是送去墓地；灵摆怪兽也一样）。
 送去墓地时诱发的效果诱发（超量素材不是「从场上送去墓地」，不诱发）。 -/
-def State.toGrave (s : State) (side : Side) (ms : List Monster) (banish destroyed : Bool) : State :=
+def State.toGrave (s : State) (side : Side) (ms : List Monster) (banish destroyed : Bool) (mat : Bool := false) :
+    State :=
   let cs := ms.filter (!·.token)
   let own := (cs.filter (fun m => !m.foreign)).map Monster.toCard
   let other := (cs.filter (fun m => m.foreign)).map Monster.toCard
@@ -362,7 +444,7 @@ def State.toGrave (s : State) (side : Side) (ms : List Monster) (banish destroye
   let otherMats := (mats.filter fun x => x.2).map Prod.fst
   ((s.modifyPlayer side fun p => (p.put banish own).bury ownMats).modifyPlayer side.other
       fun p => (p.put banish other).bury otherMats).addPending
-    (if banish then [] else ms.flatMap fun m => m.fires side (.toGrave (m.gone destroyed)))
+    (if banish then [] else ms.flatMap fun m => m.fires side (.toGrave (m.gone destroyed mat)))
 
 /-- `side` 一方满足 `pred` 的怪兽全部离场（破坏，或者 `banish` 为真时除外）；不处理连着它们的卡 -/
 def State.dropMonsters (s : State) (side : Side) (pred : Monster → Bool) (banish : Bool := false) :
@@ -613,60 +695,6 @@ def FieldFilter.ok (f : FieldFilter) (who side : Side) (faceUp : Bool) : Bool :=
     match f.side with
     | some r => side == (if r == .mine then who else who.other)
     | none => true
-
-/-- 怪兽卡满足条件 `c`（`CardFilter.only`）吗 -/
-def SpecCond.ok (c : SpecCond) (spec : MonsterSpec) : Bool :=
-  match c with
-  | .plain => spec.normal || spec.plain
-  | .summonable => spec.summonable
-  | .lists name series =>
-    match spec.extra with
-    | some (.fusion mats) => mats.any fun f => f.name == some name || f.series == some series
-    | _ => false
-  | .spirit => spec.spirit
-  | .tuner => spec.tuner
-
-/-- 怪兽卡上原本的数值满足 `f` 里怪兽的条件吗（种族、属性、等级、攻击力、守备力、通常怪兽；
-有等级的条件时，没有等级的超量怪兽、连接怪兽不满足） -/
-def CardFilter.monsterOk (f : CardFilter) (spec : MonsterSpec) : Bool :=
-  (f.races.isEmpty || f.races.contains spec.race) && (f.attrs.isEmpty || f.attrs.contains spec.attr) &&
-    decide (f.minLevel ≤ spec.level) && decide (spec.level ≤ f.maxLevel) &&
-    -- 超量怪兽、连接怪兽没有等级：有等级的条件时不满足
-    (spec.hasLevel || (f.minLevel == 0 && decide (12 ≤ f.maxLevel))) &&
-    (match f.maxAtk with
-     | some n => if spec.anyAtk then f.orAny else decide (spec.atk ≤ n)
-     | none => true) &&
-    (match f.maxDef with
-     | some n => !spec.anyDfn && decide (spec.dfn ≤ n)
-     | none => true) &&
-    (match f.minAtk with
-     | some n => if spec.anyAtk then f.orAny else decide (n ≤ spec.atk)
-     | none => true) &&
-    !f.notAttrs.contains spec.attr &&
-    f.only.all (·.ok spec) && decide (f.minRank ≤ spec.rank) &&
-    (!f.normal || spec.normal) && f.how.all (some · == spec.madeBy)
-
-/-- 卡 `c` 满足条件 `f` 吗：卡名（包括「除了……以外」）、系列对哪种卡都要看；然后卡的种类要对（`f.sort`），
-是怪兽卡的话还要满足怪兽的条件（`CardFilter.monsterOk`） -/
-def CardFilter.matches (f : CardFilter) (c : Card) : Bool :=
-  (match f.name with
-   | some n => c.name == n
-   | none => true) &&
-  !f.except.contains c.name &&
-  (match f.series with
-   | some x => c.series.contains x || f.orSeries.any c.series.contains
-   | none => true) &&
-  match f.sort, c.kind with
-  | .monster, .monster spec => f.monsterOk spec
-  | .any, .monster spec => f.monsterOk spec
-  | .any, _ => true
-  | .spell none, .spell .. => true
-  | .spell (some t), .spell t' .. => t == t'
-  | .trap none, .trap .. => true
-  | .trap (some t), .trap t' .. => t == t'
-  | .spellTrap, .spell .. => true
-  | .spellTrap, .trap .. => true
-  | _, _ => false
 
 /-- `Effect.sweep w` 的范围里有自己（`own`）或者对方魔法与陷阱区的卡 `c` 吗。灵摆区的怪兽卡当作魔法卡（不是通常、永续、装备
 那些种类的；ygopro 的 `GetType` 在灵摆区是 `TYPE_PENDULUM+TYPE_SPELL`） -/
@@ -1743,15 +1771,16 @@ def Monster.exempted (who : Side) (i : Option Immune) (m : Monster) : Monster :=
 @[simp] theorem Monster.exempted_zone (who : Side) (i : Option Immune) (m : Monster) :
     (Monster.exempted who i m).zone = m.zone := by cases i <;> rfl
 
-/-- 攻击力（`g.dfn` 为真时守备力也）变化 `k` 之后的怪兽（`Effect.grow`）；记下是它自己的效果给的（`Monster.own`） -/
+/-- 攻击力（`g.dfn` 为真时守备力也）变化 `k` 之后的怪兽（`Effect.grow`）；记下是它自己的效果给的（`Monster.own`；
+`Grow.mat`：素材的效果给的，不记） -/
 def Monster.grown (g : Grow) (k : Nat) (m : Monster) : Monster :=
   let d := if g.dfn then k else 0
   if g.up then
     { m with atkBonus := m.atkBonus + k, defBonus := m.defBonus + d,
-             own := { m.own with atkUp := m.own.atkUp + k, defUp := m.own.defUp + d } }
+             own := if g.mat then m.own else { m.own with atkUp := m.own.atkUp + k, defUp := m.own.defUp + d } }
   else
     { m with atkLoss := m.atkLoss + k, defLoss := m.defLoss + d,
-             own := { m.own with atkDown := m.own.atkDown + k, defDown := m.own.defDown + d } }
+             own := if g.mat then m.own else { m.own with atkDown := m.own.atkDown + k, defDown := m.own.defDown + d } }
 
 /-- 全部变化的数值（`Effect.raise`，结算时算）：`n` × 张数 -/
 def State.raiseBy (s : State) (who : Side) (r : Raise) : Nat := r.n * (r.per.map (s.tally who)).getD 1
@@ -2230,7 +2259,7 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) (x : Op
           let s1 := s.modifyPlayer who fun p =>
             { p with hand := dropIdxs hs p.hand, grave := p.grave ++ pickIdxs hs p.hand,
                      monsters := dropIdxs fs p.monsters, extra := p.extra.eraseIdx i }
-          let s2 := (((s1.releaseWith (mats.map Monster.id) true s.auraOff).toGrave who mats false false).detach
+          let s2 := (((s1.releaseWith (mats.map Monster.id) true s.auraOff).toGrave who mats false false true).detach
             (SetCard.attachedTo (mats.map Monster.id))).missTiming
           let m : Monster := { id := s.nextId, name := c.name, spec, series := c.series,
                                pos := if d then .defense else .attack, summoned := true, zone := z }
@@ -4012,6 +4041,8 @@ def State.procCond (s : State) : ProcCond → Bool
   | .noMonsters oppHas => s.me.monsters.isEmpty && (!oppHas || !s.opp.monsters.isEmpty)
   | .control f n oppHas =>
     decide (n ≤ s.me.monsters.countP fun m => m.faceUp && f.matches m.toCard) && (!oppHas || !s.opp.monsters.isEmpty)
+  | .sameRace n => s.me.monsters.any fun m =>
+    m.faceUp && decide (n ≤ s.me.monsters.countP fun x => x.faceUp && x.spec.race == m.spec.race)
   | .oppMore n => decide (s.me.monsters.length + n ≤ s.opp.monsters.length)
   | .oppNone => s.opp.monsters.isEmpty
   | .oppAtk n => s.opp.monsters.any fun m => m.faceUp && decide (n ≤ s.atkOf .opp m)
@@ -4075,9 +4106,11 @@ def State.normalSummon (s : State) (i : Nat) (ts : List Nat) (pos : Position) : 
                                made := s.madeBy c spec ts }
           let s3 := { s2.modifyPlayer .mine fun p => { p with monsters := p.monsters ++ [m] }
             with nextId := s.nextId + 1 }
+          -- 「为上级召唤而解放时」的效果在召唤成功时诱发；盖放不诱发
+          let fires := matFires .mine .tribute tributes m ++ m.fires .mine .normalSummon
           some (if pos == .attack then
-              if s3.negatable .normal then s.beginSummon s3 [s.nextId] .normal (m.fires .mine .normalSummon)
-              else (s3.addPending (m.fires .mine .normalSummon)).summonSuccess s.nextId
+              if s3.negatable .normal then s.beginSummon s3 [s.nextId] .normal fires
+              else (s3.addPending fires).summonSuccess s.nextId
             else if s3.hasPending then s3.openTriggers false else s3)
         else none
       | _ => none
@@ -4122,7 +4155,8 @@ def ExtraKind.matsOk (k : ExtraKind) (spec : MonsterSpec) (ms : List Monster) : 
 
 只能在自己的主要阶段、开放状态下进行（规则上的特殊召唤，不使用连锁，每回合不限次数）；不能特殊召唤这张卡的话
 （`State.maySpecial`：誓约、场上的封锁，看素材离场之前的场面）不能。
-同调、连接召唤的素材送去墓地（「从场上送去墓地时」的效果诱发；之后才召唤，所以「……时，可以……」的效果错过时点）；
+同调、连接召唤的素材送去墓地（「从场上送去墓地时」的效果诱发；之后才召唤，所以「……时，可以……」的效果错过时点；
+「作为同调（连接）素材送去墓地时」的效果在召唤成功时诱发，`ExtraKind.matFires`）；
 超量召唤的素材放在超量怪兽下面（`Monster.xyzMats`），不送去墓地。连着素材的卡（装备卡……）送去墓地。
 召唤成功之后打开响应窗口（`Event.special`）。 -/
 def State.extraSummon (s : State) (i : Nat) (ts : List Nat) (d : Bool) (z : Zone) : Option State :=
@@ -4142,7 +4176,7 @@ def State.extraSummon (s : State) (i : Nat) (ts : List Nat) (d : Bool) (z : Zone
             let s2 := match k with
               | .xyz .. =>
                 (s1.releaseWith (mats.map Monster.id) true s.auraOff).detach (SetCard.attachedTo (mats.map Monster.id))
-              | _ => (((s1.releaseWith (mats.map Monster.id) true s.auraOff).toGrave .mine mats false false).detach
+              | _ => (((s1.releaseWith (mats.map Monster.id) true s.auraOff).toGrave .mine mats false false true).detach
                 (SetCard.attachedTo (mats.map Monster.id))).missTiming
             let m : Monster := { id := s.nextId, name := c.name, spec, series := c.series,
                                  pos := if d then .defense else .attack, summoned := true, zone := z,
@@ -4152,9 +4186,10 @@ def State.extraSummon (s : State) (i : Nat) (ts : List Nat) (d : Bool) (z : Zone
             let s3 := { s2.modifyPlayer .mine fun p =>
                 { p with monsters := p.monsters ++ [m], specials := p.specials ++ [⟨m.toCard, k.spHow⟩] }
               with nextId := s.nextId + 1 }
+            let fires := k.matFires mats m ++ m.fires .mine (.specialSummon k.spHow)
             some (if s3.negatable (.special []) then
-                s.beginSummon s3 [s.nextId] (.special [⟨m.toCard, k.spHow⟩]) (m.fires .mine (.specialSummon k.spHow))
-              else (s3.addPending (m.fires .mine (.specialSummon k.spHow))).openWindow (.special s.nextId))
+                s.beginSummon s3 [s.nextId] (.special [⟨m.toCard, k.spHow⟩]) fires
+              else (s3.addPending fires).openWindow (.special s.nextId))
           else none
         | none => none
       | _ => none
@@ -4449,7 +4484,7 @@ def State.pendStep (s : State) (p : Pend) (ps : List Pend) : Action → Option S
         match s.trigRef q t with
         | some r =>
           let link : Link := { who := q.who, card := none, effect := q.effect.toEffect, speed := 1,
-                               isTrap := false, ref := q.effect.selfRef q.mon r, trig := some q.effect, mon := q.mon,
+                               isTrap := false, ref := q.effect.selfRef q.self r, trig := some q.effect, mon := q.mon,
                                onSummon := q.onSummon, negated := s.negatedMon q.mon, spellFx := q.spellFx }
           some ({ s with pending := (p :: ps).eraseIdx k, chain := link :: s.chain,
                          used := if q.once then (q.who, q.name, .trigger) :: s.used else s.used } : State).afterPend

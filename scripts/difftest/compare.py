@@ -769,10 +769,15 @@ class Run:
         if last is None or last["name"] != "CHAIN_SOLVING":
             return False
         n, chain = last["player"], self.s["chain"]      # ygopro is resolving its n-th link (counted from 1)
-        if not 1 <= n <= len(chain):
+        code = next((m["code"] for m in reversed(self.duel.log) if m["name"] == "CHAINING" and m["chain"] == n), None)
+        if n > len(chain):
+            # a mandatory trigger that the Lean side has not activated yet (Skull Knight #2: ygopro puts it on the
+            # chain and resolves it by itself): the position waits for the Lean side to get there
+            return any(not pd["optional"] and SIDE[pd["who"]] == q["player"] and self.ctx.code(pd["name"]) == code
+                       for pd in self.s["pending"])
+        if n < 1:
             return False
         link = chain[len(chain) - n]                    # the Lean chain lists the last link first
-        code = next((m["code"] for m in reversed(self.duel.log) if m["name"] == "CHAINING" and m["chain"] == n), None)
         # (a trigger's link does not name its card)
         return link["chooses"] and SIDE[link["who"]] == q["player"] and \
             (link["card"] is None or self.ctx.code(link["card"]) == code)

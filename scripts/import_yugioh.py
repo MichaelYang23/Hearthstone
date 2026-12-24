@@ -2772,6 +2772,7 @@ HAND_TRAP_TEMPLATES += [
 # LOCATION_MZONE: it must still be on the field, as `State.destroying` has it). The comma after "destroys an
 # opponent's monster by battle" only before "you can": Masked Chopper ("..., inflict 2000 damage") has no
 # `aux.bdocon` and also inflicts it when it is destroyed in the same battle, which the model does not have.
+MATERIAL_WHO = rf"(?P<mw>{ATTR_RE}|{RACES_RE}|\"[^\"]+\")"
 TRIG_WHEN = [
     (r"FLIP: ", lambda m: ".flip"),
     # Fortune Lady Water: `TrigCond.control`, face-up "Fortune Lady" monsters with another name (`not c:IsCode(...)`)
@@ -2803,6 +2804,28 @@ TRIG_WHEN = [
     (r"(?P<wi>When|If) this card you control is destroyed by battle with an opponent's attacking monster and sent "
      r"to your (?:GY|Graveyard)(?::|,) ", lambda m: (".battleDestroyed", ".attacked")),
     (r"(?P<wi>When|If) this card is sent from the field to the (?:GY|Graveyard)(?::|,) ", lambda m: ".toGrave"),
+    # "If this card is sent to the GY as Synchro Material:" and the like (`TrigWhen.material`): EVENT_BE_MATERIAL,
+    # raised when the Summon succeeds, with `IsLocation(LOCATION_GRAVE)` and `r==REASON_SYNCHRO` (REASON_LINK), and
+    # `GetReasonCard()` for "of a LIGHT Synchro Monster", "of a Dragon-Type monster", "of a "Nitro" Synchro Monster"
+    # (Nitro Synchron: the script checks `IsCode(18013090)`, the only one). "If ...: You can" cannot miss the timing:
+    # two scripts have no EFFECT_FLAG_DELAY (Vylon Cube, Fleur Synchron), which makes no difference when the Summon
+    # succeeds last.
+    (r"(?P<wi>If) this card is (?:sent to the (?:GY|Graveyard) (?:as (?:a )?Synchro Material(?: Monster)?(?: for a "
+     r"Synchro Summon)?|for a Synchro Summon)|used for a Synchro Summon and sent to the (?:GY|Graveyard))(?::|,) ",
+     lambda m: "(.material .synchro {})"),
+    (rf"(?P<wi>If) this card is sent to the (?:GY|Graveyard) for the Synchro Summon of a {MATERIAL_WHO} "
+     r"(?:Synchro Monster|monster)(?::|,) ", lambda m: f"(.material .synchro {strict_filter(m['mw'])})"),
+    (r"(?P<wi>If) this card is sent to the (?:GY|Graveyard) as Link Material: ", lambda m: "(.material .link {})"),
+    # The same event for a Tribute Summon (`r==REASON_SUMMON`, the Summoned monster face-up): Skull Knight #2
+    # (mandatory), Steelswarm Caller (optional, no EFFECT_FLAG_DELAY).
+    (rf"(?P<wi>If) you Tribute Summon a {MATERIAL_WHO} monster by Tributing this monster, ",
+     lambda m: f"(.material .tribute {strict_filter(m['mw'])})"),
+    (rf"(?P<wi>When) a {MATERIAL_WHO} monster is Tribute Summoned face-up by Tributing this card: ",
+     lambda m: f"(.material .tribute {strict_filter(m['mw'])})"),
+    # "If this card on the field is Tributed:" (`TrigWhen.tributed`): EVENT_RELEASE with `IsPreviousLocation` of the
+    # field, for a Tribute Summon or Set, a Ritual Summon or a cost. Not "If this card is Tributed:" (Charging Gaia the
+    # Fierce Knight): that one also activates when it is Tributed from the hand for a Ritual Summon.
+    (r"(?P<wi>If) this card (?:on the field|in the Monster Zone) is Tributed: ", lambda m: ".tributed"),
     # "If this card on the field is destroyed (by card effect) and sent to the GY:" (`TrigWhen.destroyed _ true`): the
     # scripts check `IsReason(REASON_DESTROY)` (with REASON_EFFECT, `bit.band(r,0x41)==0x41`) and
     # `IsPreviousLocation(LOCATION_ONFIELD)` on EVENT_TO_GRAVE (Mystic Potato, Mermail Abysslinde, XX-Saber Garsem,
@@ -2907,6 +2930,18 @@ TRIG_DOES = [
      lambda m: f".grow {{ sum := some {raise_filter(f'Level {m["lv"]} or lower')} }}"),
     (RAISE, raise_effect),
     (PUMP_TRIG, pump_trig),
+    # The old wording of the same (Attack Gainer)
+    (r"(?P<opt>select) 1 face-up monster your opponent controls\. The selected opponent's monster loses (?P<n>\d+) ATK "
+     r"until the End Phase\.", lambda m: f".pump {{ f := {{ side := some .opp }}, up := false, n := {m['n']} }}"),
+    # "That monster gains 800 ATK, ..." after "sent to the GY for the Synchro Summon of ..." (`Grow.mat`: the change is
+    # on the Summoned monster, `Pend.sum`): Hyper Synchron. The banishing in the End Phase is after the turn the model
+    # covers.
+    (r"(?P<opt>That monster) gains (?P<n>\d+) ATK, also banish that face-up monster during the End Phase\.",
+     lambda m: f".grow {{ n := {m['n']}, mat := true }}"),
+    # "You can make all monsters your opponent currently controls lose 1000 ATK until the end of this turn." (Cyberse
+    # White Hat): the script needs a face-up monster of the opponent when it is activated.
+    (r"(?P<opt>[Yy]ou can) make all monsters your opponent currently controls lose (?P<n>\d+) ATK until the end of "
+     r"this turn\.", lambda m: f".raise {{ mine := false, opp := true, up := false, n := {m['n']}, need := true }}"),
     # ATK changes to a value (`TrigEffect.setStat`, see SET_CH): Meklord Army of Granel (optional, "halve that target's
     # ATK"), Elemental HERO Gaia (mandatory; "this card gains that lost ATK", `SetStat.gain`: EFFECT_UPDATE_ATTACK of
     # the same half), Elemental HERO Great Tornado (mandatory, every face-up monster of the opponent at resolution),
@@ -2948,6 +2983,18 @@ TRIG_DOES = [
     # "You can target 1 face-up monster your opponent controls; change that target's battle position." (Otohime)
     (r"(?P<opt>[Yy]ou can) target 1 face-up monster your opponent controls; change that target's battle position\.",
      lambda m: ".repos false true { atk := true, dfn := true }"),
+    # "select 1 monster your opponent controls and change its battle position." (Changer Synchron, mandatory), "You can
+    # target 1 monster on the field; ..." (Blackwing - Oroshi the Squall): `IsCanChangePosition`, and
+    # `Duel.ChangePosition` turns a face-down monster to face-up Attack Position.
+    (r"(?P<opt>select) 1 monster your opponent controls and change its battle position\.",
+     lambda m: ".repos false true { atk := true, dfn := true, down := some true }"),
+    (r"(?P<opt>[Yy]ou can) target 1 monster on the field; change that target's battle position\.",
+     lambda m: ".repos true true { atk := true, dfn := true, down := some true }"),
+    # "you can destroy 1 face-up Spell or Trap Card." (Sinister Sprocket: `Duel.SelectTarget` on either field), "You can
+    # target 1 card on the field; destroy it." (Psychic Ace)
+    (r"(?P<opt>[Yy]ou can) destroy 1 face-up Spell or Trap Card\.",
+     lambda m: ".destroyCard { monsters := false, faceDown := false }"),
+    (r"(?P<opt>[Yy]ou can) target 1 card on the field; destroy it\.", lambda m: ".destroyCard {}"),
     # "you can destroy 1 Spell or Trap Card your opponent controls" (Yamato-no-Kami: `Duel.SelectTarget`)
     (r"(?P<opt>[Yy]ou can) destroy 1 Spell or Trap Card your opponent controls\.",
      lambda m: ".destroyCard { monsters := false, side := some .opp }"),
@@ -2963,12 +3010,18 @@ TRIG_DOES = [
      lambda m: f".search {search_filter(m['who'], m['noun'], **trig_extra(m))} false"),
     (r'(?P<opt>[Yy]ou can add|Add|add) 1 "(?P<nm>[^"]+)" from your Deck to your hand\.',
      lambda m: f".search {name_filter(m['nm'])} false"),
+    # Synchro Fusionist: `IsSetCard(0x46)`, which is "Polymerization" or "Fusion" in the card data; Diffusion
+    # Wave-Motion is in neither
+    (r'(?P<opt>you can add) 1 Spell Card from your Deck to your hand with "Polymerization" or "Fusion" in the card '
+     r'name, except "Diffusion Wave-Motion"\.',
+     lambda m: ".search { series := some \"Polymerization\", orSeries := some \"Fusion\", sort := .spell none } false"),
     (rf"(?P<opt>[Yy]ou can Special Summon|Special Summon) 1 {TRIG_LEVEL}{TRIG_WHO}monster{TRIG_STAT} from your "
      rf"(?P<src>hand or Deck|hand|Deck){TRIG_POS}{EXCEPT}{SUMMON_TAIL}\.",
      lambda m: f".summonCard {summon_from(m, m['src'])} {card_filter(m['who'], **trig_extra(m))} "
                f"{summon_pos(m['pos'])}"),
+    # "Then shuffle your Deck." (Skull Knight #2): the order of the Deck does not matter in the model
     (rf'(?P<opt>[Yy]ou can Special Summon|Special Summon) 1 "(?P<nm>[^"]+)" from your '
-     rf"(?P<src>hand or Deck|hand|Deck){TRIG_POS}{SUMMON_TAIL}\.",
+     rf"(?P<src>hand or Deck|hand|Deck){TRIG_POS}{SUMMON_TAIL}\.(?: Then shuffle your Deck\.)?",
      lambda m: f".summonCard {summon_from(m, m['src'])} {name_filter(m['nm'])} {summon_pos(m['pos'])}"),
     (rf"(?P<opt>[Yy]ou can send|Send|send) 1 {TRIG_LEVEL}{TRIG_WHO}(?P<noun>{NOUN_RE}) from your Deck to the "
      rf"(?:GY|Graveyard){EXCEPT}\.",
@@ -2982,8 +3035,8 @@ TRIG_DOES = [
     (r"(?P<opt>the owner of this card draws) (?P<n>\d+) cards?\.", lambda m: f".draw {m['n']}"),
     # "Send the top 5 cards of your opponent's Deck to the GY." (`TrigEffect.mill`, `Duel.DiscardDeck` with no check:
     # the scripts' `chk==0` returns true): Needle Worm (FLIP), Blood Sucker and Goblin Zombie ("their Deck")
-    (r"(?P<opt>[Yy]ou can send|Send|send) the top (?P<n>\d+ cards|card) of (?P<deck>your opponent's|their|your) Deck "
-     r"to the (?:GY|Graveyard)\.",
+    (r"(?P<opt>[Yy]ou can send|Send|send) the top (?P<n>\d+ cards|card) (?:of|from) "
+     r"(?P<deck>your opponent's|their|your) Deck to the (?:GY|Graveyard)\.",
      lambda m: (lambda n: f".mill {n} 0" if m["deck"] == "your" else f".mill 0 {n}")(
          1 if m["n"] == "card" else m["n"].split()[0])),
     (r"(?P<opt>[Yy]ou can inflict|Inflict|inflict) (?P<n>\d+) (?:points of )?damage to your opponent"
@@ -3434,6 +3487,7 @@ TRIG_WHEN_ZH = {
     ".battleStart": "攻击怪兽的伤害步骤开始时", ".flipSummoned": "反转召唤成功时",
     **{f"(.summonedBy .{k})": f"{z}召唤成功时" for k, z in (
         ("fusion", "融合"), ("ritual", "仪式"), ("synchro", "同调"), ("xyz", "超量"), ("link", "连接"))},
+    ".tributed": "场上的这张卡被解放时",
     ".summonedOrFlip": "召唤·反转时", ".clashDamage": "和怪兽战斗给与对方战斗伤害时",
 }
 # The `TrigCond.foe` of a battle-start trigger, in Chinese
@@ -3442,9 +3496,23 @@ FOE_ZH = {"(.foe [.faceDown] { faceDown := true })": "攻击对象是里侧守�
           "(.foe [.defense, .faceDown] { faceDown := true })": "攻击对象是守备表示的怪兽"}
 
 
+def material_zh(when: str) -> str | None:
+    """`TrigWhen.material` in Chinese; None for another timing."""
+    m = re.fullmatch(r"\(\.material \.(synchro|link|tribute) (\{.*\})\)", when)
+    if not m:
+        return None
+    who = "" if m[2] == "{}" else f" `{m[2]}` 怪兽的"
+    if m[1] == "tribute":
+        return f"为{who}上级召唤而解放时"
+    return f"作为{who}{'同调' if m[1] == 'synchro' else '连接'}素材送去墓地时"
+
+
 def trig_when_zh(t: dict) -> str:
     """When the trigger fires, and its activation condition (`TrigCond`), in Chinese."""
     cond = t.get("cond", ".free")
+    mat = material_zh(t["when"])
+    if mat:
+        return mat
     if t["when"] == ".battleDestroyed" and cond == ".attacked":
         return "被对方攻击的怪兽战斗破坏送去墓地时"
     name = re.search(r'name := some "([^"]+)"', cond)
@@ -4929,6 +4997,8 @@ PROC_TEMPLATES = [
      lambda m: f'.oppMore {m["k"]}'),
     (r"If your opponent controls a monster with (?P<k>\d+) or more ATK, " + PROC_TAIL, lambda m: f'.oppAtk {m["k"]}'),
     (rf"If you control {PROC_CONTROL}, " + PROC_TAIL, lambda m: proc_control(m, False)),
+    # Cyberse White Hat: two face-up monsters of one Type (`Card.IsRace` of the other's `GetRace()`)
+    (r"If you control (?P<k>\d+) or more monsters with the same Type, " + PROC_TAIL, lambda m: f'.sameRace {m["k"]}'),
     (rf"If your opponent controls a monster and you control {PROC_CONTROL}, " + PROC_TAIL,
      lambda m: proc_control(m, True)),
     (r'If you control an? "(?P<name>[^"]+)", ' + PROC_TAIL, lambda m: f'.control {name_filter(m["name"])} 1 false'),
@@ -5107,6 +5177,7 @@ def free_summon_of(c: dict, text: str) -> tuple[list[str], str]:
 PROC_COND_ZH = [
     (r"\.graveOnly (.+)", lambda m: f"自己墓地有怪兽、都满足 `{m[1]}`"),
     (r"\.free", lambda m: ""),
+    (r"\.sameRace (\d+)", lambda m: f"自己场上有 {m[1]} 只以上同种族的表侧表示怪兽"),
     (r"\.oppAtLeast (\d+)", lambda m: f"对方场上有 {m[1]} 只以上怪兽"),
     (r"\.handOnly", lambda m: "这张卡是自己唯一的手卡"),
     (r"\.noMonsters true", lambda m: "只有对方场上有怪兽"),

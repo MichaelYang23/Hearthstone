@@ -581,4 +581,422 @@ theorem puzzle389_rules :
       (s.run [.activate 0 none, .pass, .pass]).map (·.atksOf .mine) = some []) := by
   decide +kernel
 
+/-! ## 残局 390：科技属 喷气猎鹰
+
+自己场上有科技属 喷气猎鹰（3 星调整，攻 1400；作为同调素材送去墓地的场合，给与对方 500 伤害）和精灵剑士（4 星，攻 1400），额外卡组是
+废铁死亡恶魔（7 星，攻 2700）。对手场上什么也没有，基本分 3300。
+
+先同调召唤的话是 500 + 2700 = 3200，差 100。先用两只怪兽直接攻击，在主要阶段 2 再同调召唤：1400 + 1400 + 500 = 3300。 -/
+
+def puzzle390 (lp : Nat) : State :=
+  State.setup { monsters := [tGJetFalcon.toMonster, celticGuardian.toMonster], extra := [scrapArchfiend] } { lp }
+
+theorem puzzle390_line :
+    (puzzle390 3300).isLethal [.toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none,
+      .pass, .pass, .pass, .pass, .toMain2, .extraSummon 0 [0, 1] false, .trigger 0 none, .pass, .pass] = true := by
+  decide +kernel
+
+theorem puzzle390_wins : (puzzle390 3300).Wins := by win_search
+
+theorem puzzle390_lp3301 : ¬ (puzzle390 3301).Wins := by no_win_search
+
+/-- 同调召唤被神之宣告无效的话素材的效果不诱发（对手只付了一半基本分）。被黑洞破坏、为上级召唤解放的话也不诱发。用心变得到控制权的
+对方的喷气猎鹰作为素材的话，效果由持有者（对手）发动，受到伤害的是自己 -/
+theorem puzzle390_rules :
+    (let s := fun h st => State.setup
+        { monsters := [tGJetFalcon.toMonster, celticGuardian.toMonster], extra := [scrapArchfiend], hand := h }
+        { spellTraps := st };
+      let lp := fun s : State => (s.atksOf .mine, (s.player .opp).lp);
+      ((s [] []).run [.extraSummon 0 [0, 1] false, .trigger 0 none, .pass, .pass]).map lp = some ([2700], 7500) ∧
+      ((s [] []).run [.extraSummon 0 [0, 1] false, .pass]).isSome = false ∧
+      ((s [] [solemnJudgment.toSet]).run [.extraSummon 0 [0, 1] false, .activateSet 0 none, .pass, .pass]).map lp =
+        some ([], 4000) ∧
+      ((s [] [solemnJudgment.toSet]).run [.extraSummon 0 [0, 1] false, .activateSet 0 none, .pass, .pass,
+        .trigger 0 none]).isSome = false ∧
+      ((s [darkHole] []).run [.activate 0 none, .pass, .pass, .trigger 0 none]).isSome = false ∧
+      ((s [summonedSkull] []).run [.summon 0 [0], .trigger 0 none]).isSome = false) ∧
+    (let s := State.setup { monsters := [celticGuardian.toMonster], hand := [changeOfHeart],
+                            extra := [scrapArchfiend] } { monsters := [tGJetFalcon.toMonster] };
+      (s.run [.activate 0 (some (.take .opp 0 .main)), .pass, .pass, .extraSummon 0 [0, 1] false, .trigger 0 none,
+        .pass, .pass]).map (fun s => (s.atksOf .mine, (s.player .mine).lp, (s.player .opp).lp)) =
+        some ([2700], 7500, 8000)) := by
+  decide +kernel
+
+/-! ## 残局 391：暗黑链齿怪
+
+自己场上有暗黑链齿怪（1 星调整，攻 400；为暗属性同调怪兽的同调召唤而送去墓地的场合，可以把场上 1 张表侧表示的魔法·陷阱卡破坏）和
+乌鸦天狗（5 星，攻 1850），额外卡组是大地之骑士 盖亚骑士（6 星，地属性，攻 2600）和天狼王 苍狼星（6 星，暗属性，攻 2400）。对手场上
+有和平使者（攻击力 1500 以上的怪兽不能攻击），基本分 2400。
+
+同调召唤攻击力低一点的苍狼星，破坏和平使者。 -/
+
+def puzzle391 (lp : Nat) : State :=
+  State.setup { monsters := [sinisterSprocket.toMonster, crowGoblin.toMonster],
+                extra := [gaiaKnightTheForceOfEarth, celestialWolfLordBlueSirius] }
+    { lp, spellTraps := [Puzzles.faceUp messengerOfPeace] }
+
+theorem puzzle391_line :
+    (puzzle391 2400).isLethal [.extraSummon 1 [0, 1] false, .trigger 0 (some (.spellTrap .opp 0)), .pass, .pass,
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by
+  decide +kernel
+
+theorem puzzle391_wins : (puzzle391 2400).Wins := by win_search
+
+theorem puzzle391_lp2401 : ¬ (puzzle391 2401).Wins := by no_win_search
+
+/-- 盖亚骑士不是暗属性，效果不诱发。可以不发动；盖放的卡不能成为对象，自己表侧表示的卡可以。没有表侧表示的魔法·陷阱卡的话不能发动。
+氮素同调士要「氮素」同调怪兽才诱发 -/
+theorem puzzle391_rules :
+    (let s := fun st ost => State.setup
+        { monsters := [sinisterSprocket.toMonster, crowGoblin.toMonster], spellTraps := st,
+          extra := [gaiaKnightTheForceOfEarth, celestialWolfLordBlueSirius] } { spellTraps := ost };
+      let f := fun s : State => ((s.player .mine).spellTraps.length, (s.player .opp).spellTraps.length);
+      let st := [Puzzles.faceUp umi];
+      let ost := [Puzzles.faceUp messengerOfPeace, mirrorForce.toSet];
+      ((s st ost).run [.extraSummon 0 [0, 1] false, .trigger 0 (some (.spellTrap .opp 0))]).isSome = false ∧
+      ((s st ost).run [.extraSummon 1 [0, 1] false, .pass, .pass, .pass, .toBattle]).map f = some (1, 2) ∧
+      ((s st ost).run [.extraSummon 1 [0, 1] false, .trigger 0 (some (.spellTrap .opp 1))]).isSome = false ∧
+      ((s st ost).run [.extraSummon 1 [0, 1] false, .trigger 0 (some (.spellTrap .mine 0)), .pass, .pass]).map f =
+        some (0, 2) ∧
+      ((s [] [mirrorForce.toSet]).run [.extraSummon 1 [0, 1] false, .trigger 0 (some (.spellTrap .opp 0))]).isSome =
+        false) ∧
+    (let s := State.setup { monsters := [nitroSynchron.toMonster, celticGuardian.toMonster], deck := [darkHole],
+                            extra := [gaiaKnightTheForceOfEarth] } {};
+      (s.run [.extraSummon 0 [0, 1] false, .trigger 0 none]).isSome = false ∧
+      (s.run [.extraSummon 0 [0, 1] false, .pass, .pass]).map (·.atksOf .mine) = some [2600]) := by
+  decide +kernel
+
+/-! ## 残局 392：高超同调士
+
+自己场上有高超同调士（4 星调整，攻 1600；为龙族怪兽的同调召唤而送去墓地的场合，那只怪兽的攻击力上升 800）和同调融合者（2 星，
+攻 800），额外卡组是东方龙（6 星，龙族，攻 2300；同调召唤成功时，把对方场上 1 只同调怪兽破坏）和大地之骑士 盖亚骑士（6 星，战士族，
+攻 2600）。对手场上有盖亚骑士，基本分 3100。
+
+同调召唤东方龙：两个效果都诱发，盖亚骑士被破坏，2300 + 800 = 3100。 -/
+
+def puzzle392 (lp : Nat) : State :=
+  State.setup { monsters := [hyperSynchron.toMonster, synchroFusionist.toMonster],
+                extra := [orientDragon, gaiaKnightTheForceOfEarth] }
+    { lp, monsters := [gaiaKnightTheForceOfEarth.toMonster] }
+
+theorem puzzle392_line :
+    (puzzle392 3100).isLethal [.extraSummon 0 [0, 1] false, .trigger 0 none, .trigger 0 (some (.monster .opp 0)),
+      .pass, .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by
+  decide +kernel
+
+theorem puzzle392_wins : (puzzle392 3100).Wins := by win_search
+
+theorem puzzle392_lp3101 : ¬ (puzzle392 3101).Wins := by no_win_search
+
+/-- 盖亚骑士不是龙族，高超同调士的效果不诱发。上升的 800 是高超同调士的效果，禁忌的圣杯把东方龙的效果无效了也还在（再上升 400）。
+同调融合者的效果也一起诱发，三个效果组成一个连锁；对手连锁奈落的落穴把东方龙除外的话，上升不了，盖亚骑士照样被破坏 -/
+theorem puzzle392_rules :
+    (let s := fun h st => State.setup
+        { monsters := [hyperSynchron.toMonster, synchroFusionist.toMonster], hand := h, deck := [polymerization],
+          extra := [orientDragon, gaiaKnightTheForceOfEarth] }
+        { monsters := [gaiaKnightTheForceOfEarth.toMonster], spellTraps := st };
+      let f := fun s : State => (s.atksOf .mine, s.atksOf .opp, (s.player .mine).hand.length);
+      ((s [] []).run [.extraSummon 1 [0, 1] false, .trigger 0 none, .pass, .pass,
+        .choose (some (.deck 0 false))]).map f = some ([2600], [2600], 1) ∧
+      ((s [forbiddenChalice] []).run [.extraSummon 0 [0, 1] false, .trigger 0 none,
+        .trigger 0 (some (.monster .opp 0)), .pass, .pass, .pass, .activate 0 (some (.monster .mine 0)), .pass,
+        .pass]).map f = some ([3500], [], 0) ∧
+      ((s [] [bottomlessTrapHole.toSet]).run [.extraSummon 0 [0, 1] false,
+        .trigger 0 none, .trigger 0 (some (.monster .opp 0)), .trigger 0 none, .activateSet 0 none, .pass, .pass,
+        .choose (some (.deck 0 false))]).map f = some ([], [], 1)) := by
+  decide +kernel
+
+/-! ## 残局 393：暗海救生艇
+
+自己场上有曼陀罗天使号手（4 星调整，攻 1900）和暗海救生艇（1 星，攻 0；作为同调素材送去墓地的场合，自己抽 1 张），额外卡组是
+魔力人造人（5 星，攻 2400），墓地有青眼白龙，卡组最上面是死者苏生。对手场上什么也没有，基本分 5400。
+
+同调召唤魔力人造人，抽到死者苏生：2400 + 3000 = 5400。 -/
+
+def puzzle393 (lp : Nat) : State :=
+  State.setup { monsters := [angelTrumpeter.toMonster, darkseaRescue.toMonster],
+                extra := [magicalAndroid], deck := [monsterReborn], grave := [blueEyesWhiteDragon] } { lp }
+
+theorem puzzle393_line :
+    (puzzle393 5400).isLethal [.extraSummon 0 [0, 1] false, .trigger 0 none, .pass, .pass,
+      .activate 0 (some (.grave .mine 0)), .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass,
+      .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by
+  decide +kernel
+
+theorem puzzle393_wins : (puzzle393 5400).Wins := by win_search
+
+theorem puzzle393_lp5401 : ¬ (puzzle393 5401).Wins := by no_win_search
+
+/-- 2 只暗海救生艇都作为素材的话抽 2 张。必发：不能不发动。用心变得到控制权的对方的暗海救生艇的话，抽卡的是对手 -/
+theorem puzzle393_rules :
+    (let s := State.setup
+        { monsters := [angelTrumpeter.toMonster, darkseaRescue.toMonster, darkseaRescue.toMonster],
+          extra := [gaiaKnightTheForceOfEarth, magicalAndroid], deck := [darkHole, raigeki, monsterReborn] } {};
+      let f := fun s : State => (s.player .mine).hand.map (·.name);
+      (s.run [.extraSummon 0 [0, 1, 2] false, .trigger 0 none, .trigger 0 none, .pass, .pass]).map f =
+        some ["黑洞", "雷击"] ∧
+      (s.run [.extraSummon 0 [0, 1, 2] false, .trigger 0 none, .pass]).isSome = false ∧
+      (s.run [.extraSummon 1 [0, 1] false, .trigger 0 none, .pass, .pass]).map f = some ["黑洞"]) ∧
+    (let s := State.setup { monsters := [angelTrumpeter.toMonster], hand := [changeOfHeart],
+                            extra := [magicalAndroid], deck := [raigeki] }
+        { monsters := [darkseaRescue.toMonster], deck := [darkHole] };
+      (s.run [.activate 0 (some (.take .opp 0 .main)), .pass, .pass, .extraSummon 0 [0, 1] false, .trigger 0 none,
+        .pass, .pass]).map (fun s => ((s.player .mine).hand.length, (s.player .opp).hand.length)) = some (0, 1)) := by
+  decide +kernel
+
+/-! ## 残局 394：变更同调士
+
+自己场上有变更同调士（1 星调整，攻 0；作为同调素材送去墓地的场合，把对方场上 1 只怪兽的表示形式变更）和乌鸦天狗（5 星，攻 1850），
+额外卡组是大地之骑士 盖亚骑士（6 星，攻 2600）。对手场上有守备表示的千年盾（攻 0 / 守 3000），基本分 2600。
+
+同调召唤盖亚骑士，千年盾变成攻击表示：2600 − 0 = 2600。 -/
+
+def puzzle394 (lp : Nat) : State :=
+  State.setup { monsters := [changerSynchron.toMonster, crowGoblin.toMonster], extra := [gaiaKnightTheForceOfEarth] }
+    { lp, monsters := [millenniumShield.toMonster .defense] }
+
+theorem puzzle394_line :
+    (puzzle394 2600).isLethal [.extraSummon 0 [0, 1] false, .trigger 0 (some (.monster .opp 0)), .pass, .pass,
+      .toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass] = true := by
+  decide +kernel
+
+theorem puzzle394_wins : (puzzle394 2600).Wins := by win_search
+
+theorem puzzle394_lp2601 : ¬ (puzzle394 2601).Wins := by no_win_search
+
+/-- 里侧守备表示的怪兽变成表侧攻击表示，食人虫的反转效果会诱发（对手发动，破坏盖亚骑士）；攻击表示的怪兽变成守备表示。不能以自己的
+怪兽为对象 -/
+theorem puzzle394_rules :
+    (let s := State.setup
+        { monsters := [changerSynchron.toMonster, crowGoblin.toMonster], extra := [gaiaKnightTheForceOfEarth] }
+        { monsters := [manEaterBug.toMonster .faceDown, celticGuardian.toMonster] };
+      let go := fun t => [Action.extraSummon 0 [0, 1] false, .trigger 0 (some t), .pass, .pass];
+      (s.run (go (.monster .opp 0) ++ [.trigger 0 (some (.monster .mine 0)), .pass, .pass])).map
+        (fun s => (s.atksOf .mine, (s.player .opp).monsters.map (·.pos))) =
+        some ([], [Position.attack, Position.attack]) ∧
+      (s.run (go (.monster .opp 1))).map (fun s => (s.player .opp).monsters.map (·.pos)) =
+        some [Position.faceDown, Position.defense] ∧
+      (s.run (go (.monster .mine 0))).isSome = false) := by
+  decide +kernel
+
+/-! ## 残局 395：攻击吸取者
+
+自己场上有攻击吸取者（1 星调整，攻 0；作为同调素材送去墓地的场合，对方场上 1 只表侧表示怪兽的攻击力直到结束阶段下降 1000）、
+精灵剑士（4 星，攻 1400）和 X-剑士 安娜佩瑞拉（攻 1800），额外卡组是魔力人造人（5 星，攻 2400）。对手场上有青眼白龙（攻 3000），
+基本分 2200。
+
+青眼白龙变成 2000：(2400 − 2000) + 1800 = 2200。 -/
+
+def puzzle395 (lp : Nat) : State :=
+  State.setup { monsters := [attackGainer.toMonster, celticGuardian.toMonster, xSaberAnuPiranha.toMonster],
+                extra := [magicalAndroid] }
+    { lp, monsters := [blueEyesWhiteDragon.toMonster] }
+
+theorem puzzle395_line :
+    (puzzle395 2200).isLethal [.extraSummon 0 [0, 1] false, .trigger 0 (some (.monster .opp 0)), .pass, .pass,
+      .toBattle, .pass, .pass, .attack 1 (some 0), .pass, .pass, .pass, .pass, .attack 0 none, .pass, .pass, .pass,
+      .pass] = true := by
+  decide +kernel
+
+theorem puzzle395_wins : (puzzle395 2200).Wins := by win_search
+
+theorem puzzle395_lp2201 : ¬ (puzzle395 2201).Wins := by no_win_search
+
+/-- 速攻扳手骑士让攻击力下降 500，里侧表示的怪兽不能成为对象；两只调整先后用来同调召唤的话一共下降 1500。对象变成里侧守备表示的话，
+下降的攻击力复原 -/
+theorem puzzle395_rules :
+    (let s := State.setup
+        { monsters := [attackGainer.toMonster, celticGuardian.toMonster, quickSpanKnight.toMonster,
+                       babyDragon.toMonster], extra := [magicalAndroid, gaiaKnightTheForceOfEarth],
+          hand := [bookOfMoon] }
+        { monsters := [blueEyesWhiteDragon.toMonster, manEaterBug.toMonster .faceDown] };
+      let a := [Action.extraSummon 0 [0, 1] false, .trigger 0 (some (.monster .opp 0)), .pass, .pass];
+      let b := fun t => [Action.extraSummon 0 [0, 1] false, .trigger 0 (some (.monster .opp t)), .pass, .pass];
+      (s.run a).map (·.atksOf .opp) = some [2000, 450] ∧
+      (s.run (a ++ b 0)).map (fun s => (s.atksOf .mine, s.atksOf .opp)) = some ([2400, 2600], [1500, 450]) ∧
+      (s.run (a ++ b 1)).isSome = false ∧
+      (s.run (a ++ [.activate 0 (some (.monster .opp 0)), .pass, .pass])).map (·.atksOf .opp) =
+        some [3000, 450]) := by
+  decide +kernel
+
+/-! ## 残局 396：大日立方体
+
+自己场上有大日立方体（3 星调整，攻 800；为光属性怪兽的同调召唤而送去墓地的场合，可以从卡组把 1 张装备魔法卡加入手卡）和数字机灵
+（2 星，攻 1500），额外卡组是魔力人造人（5 星，光属性，攻 2400），卡组里有光之城（光属性怪兽才能装备，攻击力上升 700）和黑项链
+（攻击力上升 500）。对手场上什么也没有，基本分 3100。
+
+同调召唤魔力人造人，把光之城加入手卡装备：2400 + 700 = 3100。 -/
+
+def puzzle396 (lp : Nat) : State :=
+  State.setup { monsters := [vylonCube.toMonster, digitron.toMonster],
+                extra := [magicalAndroid], deck := [shinePalace, blackPendant] } { lp }
+
+theorem puzzle396_line :
+    (puzzle396 3100).isLethal [.extraSummon 0 [0, 1] false, .trigger 0 none, .pass, .pass,
+      .choose (some (.deck 0 false)), .activate 0 (some (.monster .mine 0)), .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass] = true := by
+  decide +kernel
+
+theorem puzzle396_wins : (puzzle396 3100).Wins := by win_search
+
+theorem puzzle396_lp3101 : ¬ (puzzle396 3101).Wins := by no_win_search
+
+/-- 伤痕战士（地属性）的话不诱发；卡组里没有装备魔法卡的话不能发动。阳光妖精：光属性的话回复 1000 基本分，伤痕战士的话不诱发。
+奥火法师：卡组里没有「爆裂模式」的话不能发动 -/
+theorem puzzle396_rules :
+    (let s := fun ms deck => State.setup { monsters := ms, extra := [magicalAndroid, scarredWarrior], deck } {};
+      let c := [vylonCube.toMonster, digitron.toMonster];
+      let p := [sunnyPixie.toMonster, celticGuardian.toMonster];
+      ((s c [darkHole, shinePalace]).run [.extraSummon 0 [0, 1] false, .trigger 0 none, .pass, .pass,
+        .choose (some (.deck 1 false))]).map (fun s => (s.player .mine).hand.map (·.name)) = some ["光之城"] ∧
+      ((s c [darkHole, shinePalace]).run [.extraSummon 1 [0, 1] false, .trigger 0 none]).isSome = false ∧
+      ((s c [darkHole]).run [.extraSummon 0 [0, 1] false, .trigger 0 none]).isSome = false ∧
+      ((s p []).run [.extraSummon 0 [0, 1] false, .trigger 0 none, .pass, .pass]).map (fun s => (s.player .mine).lp) =
+        some 9000 ∧
+      ((s p []).run [.extraSummon 1 [0, 1] false, .trigger 0 none]).isSome = false ∧
+      ((s [arcaneApprentice.toMonster, babyDragon.toMonster] [darkHole]).run [.extraSummon 0 [0, 1] false,
+        .trigger 0 none]).isSome = false) := by
+  decide +kernel
+
+/-! ## 残局 397：二角兽
+
+自己场上有泽塔次元的魔术王（4 星调整，攻 1600）和二角兽（4 星，攻 800；作为同调素材送去墓地的场合，从对方卡组上面把 2 张卡送去墓地），
+额外卡组是正义盟军 灯眼怪（8 星，攻 2400；对方墓地每有 1 只光属性怪兽，攻击力上升 200）。对手卡组最上面是青眼白龙和古代精灵，
+基本分 2800。
+
+两张都是光属性：2400 + 400 = 2800。 -/
+
+def puzzle397 (lp : Nat) : State :=
+  State.setup { monsters := [theMagicalKingOfDimensionZeta.toMonster, bicornReem.toMonster],
+                extra := [allyOfJusticeLightGazer] }
+    { lp, deck := [blueEyesWhiteDragon, ancientElf, ancientElf] }
+
+theorem puzzle397_line :
+    (puzzle397 2800).isLethal [.extraSummon 0 [0, 1] false, .trigger 0 none, .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass] = true := by
+  decide +kernel
+
+theorem puzzle397_wins : (puzzle397 2800).Wins := by win_search
+
+theorem puzzle397_lp2801 : ¬ (puzzle397 2801).Wins := by no_win_search
+
+/-- 魔法卡不算光属性怪兽；卡组只剩 1 张的话只送 1 张。必发 -/
+theorem puzzle397_rules :
+    (let s := fun deck => State.setup { monsters := [theMagicalKingOfDimensionZeta.toMonster, bicornReem.toMonster],
+                                        extra := [allyOfJusticeLightGazer] } { deck };
+      let go := [Action.extraSummon 0 [0, 1] false, .trigger 0 none, .pass, .pass];
+      let f := fun s : State => (s.atksOf .mine, (s.player .opp).grave.length, (s.player .opp).deck.length);
+      ((s [darkHole, ancientElf, ancientElf]).run go).map f = some ([2600], 2, 1) ∧
+      ((s [ancientElf]).run go).map f = some ([2600], 1, 0) ∧
+      ((s [ancientElf]).run [.extraSummon 0 [0, 1] false, .pass]).isSome = false) := by
+  decide +kernel
+
+/-! ## 残局 398：同调融合者
+
+自己场上有调整战士（3 星调整，攻 1600）和同调融合者（2 星，攻 800；作为同调素材送去墓地的场合，可以从卡组把 1 张「融合」魔法卡加入
+手卡），手卡是暗黑骑士 盖亚和诅咒之龙，额外卡组是魔力人造人（5 星，攻 2400）和龙骑士 盖亚（攻 2600），卡组里有融合。对手场上什么也
+没有，基本分 5000。
+
+同调召唤魔力人造人，把融合加入手卡，融合召唤龙骑士 盖亚：2400 + 2600 = 5000。 -/
+
+def puzzle398 (lp : Nat) : State :=
+  State.setup { monsters := [tuneWarrior.toMonster, synchroFusionist.toMonster],
+                hand := [gaiaTheFierceKnight, curseOfDragon],
+                extra := [magicalAndroid, gaiaTheDragonChampion], deck := [polymerization] }
+    { lp }
+
+theorem puzzle398_line :
+    (puzzle398 5000).isLethal [.extraSummon 0 [0, 1] false, .trigger 0 none, .pass, .pass,
+      .choose (some (.deck 0 false)), .activate 2 none, .pass, .pass, .choose (some (.fusion 0 [0, 1] [] false)),
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass,
+      .pass] = true := by
+  decide +kernel
+
+theorem puzzle398_wins : (puzzle398 5000).Wins := by win_search
+
+theorem puzzle398_lp5001 : ¬ (puzzle398 5001).Wins := by no_win_search
+
+/-- 瞬间融合、简易融合也是「融合」魔法卡；陷阱卡（融合体驱除装置）、没有「融合」字样的卡不行 -/
+theorem puzzle398_rules :
+    (let s := State.setup { monsters := [tuneWarrior.toMonster, synchroFusionist.toMonster], extra := [magicalAndroid],
+                            deck := [antiFusionDevice, flashFusion, darkHole, instantFusion] } {};
+      let go := fun i => (s.run [.extraSummon 0 [0, 1] false, .trigger 0 none, .pass, .pass,
+        .choose (some (.deck i false))]).map (fun s => (s.player .mine).hand.map (·.name));
+      go 0 = none ∧ go 1 = some ["瞬间融合"] ∧ go 2 = none ∧ go 3 = some ["简易融合"]) := by
+  decide +kernel
+
+/-! ## 残局 399：鲜花同调士
+
+自己场上有鲜花同调士（2 星调整，攻 400；作为同调素材送去墓地的场合，可以从手卡把 1 只 2 星以下的怪兽特殊召唤），手卡是宝贝龙（3 星，
+攻 1200）和数字机灵（2 星，攻 1500），额外卡组是魔力人造人（5 星，攻 2400）。对手场上什么也没有，基本分 3900。
+
+召唤宝贝龙，同调召唤魔力人造人，再特殊召唤数字机灵：2400 + 1500 = 3900。 -/
+
+def puzzle399 (lp : Nat) : State :=
+  State.setup { monsters := [fleurSynchron.toMonster], hand := [babyDragon, digitron], extra := [magicalAndroid] }
+    { lp }
+
+theorem puzzle399_line :
+    (puzzle399 3900).isLethal [.summon 0 [], .pass, .pass, .extraSummon 0 [0, 1] false, .trigger 0 none, .pass, .pass,
+      .choose (some (.hand 0 false)), .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass,
+      .attack 1 none, .pass, .pass, .pass, .pass] = true := by
+  decide +kernel
+
+theorem puzzle399_wins : (puzzle399 3900).Wins := by win_search
+
+theorem puzzle399_lp3901 : ¬ (puzzle399 3901).Wins := by no_win_search
+
+/-- 可以守备表示特殊召唤；手卡里没有 2 星以下的怪兽的话不能发动 -/
+theorem puzzle399_rules :
+    (let s := fun h => State.setup { monsters := [fleurSynchron.toMonster, babyDragon.toMonster], hand := h,
+                                     extra := [magicalAndroid] } {};
+      ((s [babyDragon, digitron]).run [.extraSummon 0 [0, 1] false, .trigger 0 none, .pass, .pass,
+        .choose (some (.hand 1 true))]).map (fun s => (s.player .mine).monsters.map (·.pos)) =
+        some [Position.attack, Position.defense] ∧
+      ((s [babyDragon, digitron]).run [.extraSummon 0 [0, 1] false, .trigger 0 none, .pass, .pass,
+        .choose (some (.hand 0 false))]).isSome = false ∧
+      ((s [babyDragon]).run [.extraSummon 0 [0, 1] false, .trigger 0 none]).isSome = false) := by
+  decide +kernel
+
+/-! ## 残局 400：黑羽-突风之颪
+
+自己场上有黑羽-苍炎之修罗（4 星，攻 1800），手卡是黑羽-突风之颪（1 星调整，攻 400；自己场上有「黑羽-突风之颪」以外的「黑羽」怪兽
+存在的场合可以从手卡特殊召唤，1 回合只能有 1 次；作为同调素材送去墓地的场合，可以把场上 1 只怪兽的表示形式变更）和白骨（1 星，
+攻 300），额外卡组是黑羽-兵翼鸦（6 星，攻 2300，贯穿；攻击守备表示怪兽的场合，攻击力上升 500）。对手场上有幻之狮鹫（攻 2000 / 守 0），
+基本分 2800。
+
+特殊召唤突风之颪，召唤白骨，用 3 只怪兽同调召唤兵翼鸦，把幻之狮鹫变成守备表示：2300 + 500 − 0 = 2800。 -/
+
+def puzzle400 (lp : Nat) : State :=
+  State.setup { monsters := [blackwingShuraTheBlueFlame.toMonster], hand := [blackwingOroshiTheSquall, skullServant],
+                extra := [blackwingArmedWing] }
+    { lp, monsters := [phantomGryphon.toMonster] }
+
+theorem puzzle400_line :
+    (puzzle400 2800).isLethal [.proc 0 false [], .pass, .pass, .summon 0 [], .pass, .pass,
+      .extraSummon 0 [0, 1, 2] false, .trigger 0 (some (.monster .opp 0)), .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 (some 0), .pass, .pass, .pass, .pass] = true := by
+  decide +kernel
+
+theorem puzzle400_wins : (puzzle400 2800).Wins := by win_search
+
+theorem puzzle400_lp2801 : ¬ (puzzle400 2801).Wins := by no_win_search
+
+/-- 1 回合只能这样特殊召唤 1 次；场上只有突风之颪自己、「黑羽」怪兽是里侧表示的话不行。也可以把自己的怪兽变成守备表示，可以不发动 -/
+theorem puzzle400_rules :
+    (let s := fun ms h => State.setup { monsters := ms, hand := h, extra := [vortexTheWhirlwind] }
+        { monsters := [phantomGryphon.toMonster] };
+      let two := [blackwingOroshiTheSquall, blackwingOroshiTheSquall];
+      let f := fun s : State => ((s.player .mine).monsters.map (·.pos), (s.player .opp).monsters.map (·.pos));
+      ((s [blackwingShuraTheBlueFlame.toMonster] two).run [.proc 0 false [], .pass, .pass]).isSome = true ∧
+      ((s [blackwingShuraTheBlueFlame.toMonster] two).run [.proc 0 false [], .pass, .pass, .proc 0 false []]).isSome =
+        false ∧
+      ((s [blackwingOroshiTheSquall.toMonster] two).run [.proc 0 false []]).isSome = false ∧
+      ((s [blackwingShuraTheBlueFlame.toMonster .faceDown] two).run [.proc 0 false []]).isSome = false ∧
+      ((s [blackwingOroshiTheSquall.toMonster, blueWingedCrown.toMonster] []).run [.extraSummon 0 [0, 1] false,
+        .trigger 0 (some (.monster .mine 0)), .pass, .pass]).map f = some ([Position.defense], [Position.attack]) ∧
+      ((s [blackwingOroshiTheSquall.toMonster, blueWingedCrown.toMonster] []).run [.extraSummon 0 [0, 1] false, .pass,
+        .pass, .pass]).map f = some ([Position.attack], [Position.attack])) := by
+  decide +kernel
+
 end YuGiOh.Puzzles

@@ -880,6 +880,9 @@ structure Grow where
   dfn : Bool := false
   /-- 这张卡这回合还不受这些效果影响（`Monster.immunes`）。入魔死神 塔那托斯（别的怪兽的效果） -/
   immune : Option Immune := none
+  /-- 变化的不是这张卡，是用这张卡作为素材召唤的怪兽（「那只怪兽的攻击力上升」，`Pend.sum`）：不是它自己的效果给的，
+  所以它的效果被无效时不消失（不记在 `Monster.own` 里；ygopro 的重置条件没有 `RESET_DISABLE`）。高超同调士 -/
+  mat : Bool := false
   deriving Repr, DecidableEq
 
 /-- 场上满足 `f` 的怪兽全部攻击力变化（`Effect.raise`；不取对象）：发动的一方场上（`mine`）和 / 或对方场上（`opp`）的，
@@ -1347,6 +1350,16 @@ def Effect.spSummons : Effect → Bool
   | .reborn .. | .summonCard .. | .fusion .. | .fromExtra .. | .ritual .. | .tokens .. | .swarm _ => true
   | _ => false
 
+/-- 怪兽在场上被用来召唤别的怪兽的方法（`TrigWhen.material`；ygopro 的 `EVENT_BE_MATERIAL` 的 `REASON_*`） -/
+inductive MatFor where
+  /-- 作为同调素材（`REASON_SYNCHRO`） -/
+  | synchro
+  /-- 作为连接素材（`REASON_LINK`） -/
+  | link
+  /-- 为上级召唤而解放（`REASON_SUMMON`；上级盖放不算） -/
+  | tribute
+  deriving Repr, DecidableEq
+
 /-- 怪兽的诱发效果什么时候诱发 -/
 inductive TrigWhen where
   /-- 反转：这张卡从里侧表示变成表侧表示时（反转召唤、被攻击翻开、被效果变成表侧表示）。食人虫 -/
@@ -1401,6 +1414,15 @@ inductive TrigWhen where
   攻击的怪兽是这张卡）。每只怪兽每回合只诱发一次（`Monster.dealt`；见开头的「简化」）。
   一刀两断侍、忍者头领 佐助、刷拉拉骑士、燃烧拳击手 击后脑勺拳手、纳米破坏者 -/
   | battleStart
+  /-- 这张卡作为素材（为上级召唤解放）送去墓地，而且用它召唤的怪兽满足 `f` 的时候（`MatFor`；ygopro 的 `EVENT_BE_MATERIAL`）。
+  不是送去墓地的时候诱发，是**召唤成功的时候**：和那只怪兽「召唤成功时」的效果同时诱发，所以不会因为召唤错过时点，
+  召唤被无效的话不诱发。在墓地里发动，由持有者发动（`Monster.matFires`）。
+  暗海救生艇（同调素材）、阳光妖精（光属性的同调怪兽）、骷髅骑士（恶魔族怪兽的上级召唤） -/
+  | material (how : MatFor) (f : CardFilter)
+  /-- 场上的这张卡被解放时：为上级召唤、仪式召唤解放，作为代价解放都算；作为同调、连接、融合素材送去墓地不是解放
+  （`Gone.released`、`Gone.material`；ygopro 的 `EVENT_RELEASE`，脚本看 `IsPreviousLocation(LOCATION_ONFIELD)`）。
+  进化虫·圣诱蛇、念力王牌机师 -/
+  | tributed
   deriving Repr, DecidableEq
 
 /-- 怪兽的诱发效果、起动效果能做的事：`Effect` 的一部分。含义见 `TrigEffect.toEffect`。
@@ -1740,6 +1762,9 @@ inductive ProcCond where
   /-- 自己场上有至少 `n` 只满足 `f` 的表侧表示怪兽；`oppHas` 为真时对方场上还要有怪兽。
   废品从者（「废品」怪兽）、纹章兽 野迩（2 只「纹章兽」怪兽）、似耳怪（对方有怪兽、自己有 3 星怪兽） -/
   | control (f : CardFilter) (n : Nat) (oppHas : Bool)
+  /-- 自己场上有至少 `n` 只表侧表示的怪兽是同一个种族（ygopro：`Card.IsRace` 和另一只的 `GetRace()`）。
+  电子界白帽客（2） -/
+  | sameRace (n : Nat)
   /-- 对方场上的怪兽比自己场上的至少多 `n` 只。入魔曼德拉草（1）、魔导电子巨人（2） -/
   | oppMore (n : Nat)
   /-- 对方场上没有怪兽。入侵蠕虫 -/
@@ -2657,7 +2682,14 @@ structure Pend where
   cond : TrigCond := .free
   /-- 魔法陷阱卡从场上送去墓地时诱发的效果（`Card.leaveFx`）：不是怪兽的效果（`Link.spellFx`） -/
   spellFx : Bool := false
+  /-- 作为素材送去墓地时诱发的效果（`TrigWhen.material`）：用这张卡召唤的怪兽的编号（「那只怪兽的攻击力上升」，
+  `Pend.self`）；发动的是墓地里的这张卡，不是那只怪兽（`mon` 是 `none`） -/
+  sum : Option Nat := none
   deriving Repr, DecidableEq
+
+/-- 效果里「这张卡」（`TrigEffect.aboutSelf`）是哪一只怪兽：在场上发动的是发动的怪兽自己（`mon`），
+作为素材送去墓地时诱发的是用它召唤的怪兽（`sum`） -/
+def Pend.self (p : Pend) : Option Nat := p.sum <|> p.mon
 
 /-- 召唤之际（`Event.summoning`）是哪一种召唤：通常召唤（上级召唤），反转召唤，规则上的特殊召唤
 （同调、超量、连接、灵摆召唤，召唤规则的特殊召唤；`sps` 是各只怪兽召唤成功时要记下的特殊召唤，`Player.specials`）。
