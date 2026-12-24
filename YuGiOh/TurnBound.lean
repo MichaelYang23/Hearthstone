@@ -2486,14 +2486,16 @@ theorem State.faceDown_pot (m : Monster) :
       ({ m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0, own := {}, proofUsed := 0,
                 onceUsed := m.onceUsed && m.spec.keepsOnce, comboed := false, twice := false,
                 limit := .free, fatk := none, fdfn := none, batk := none, bdfn := none, made := none,
-                wards := [], immunes := [] } : Monster)
+                wards := [], immunes := [], grips := m.grips.filter (·.2.isNone), noTribute := false,
+                noRelease := false, direct := false } : Monster)
       else m).pot ≤ m.pot + 8 := by
   split
   · generalize hm' : ({ m with
         pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0, own := {}, proofUsed := 0,
         onceUsed := m.onceUsed && m.spec.keepsOnce, comboed := false, twice := false, limit := .free,
         fatk := none, fdfn := none, batk := none, bdfn := none, made := none, wards := [],
-        immunes := [] } : Monster) = m'
+        immunes := [], grips := m.grips.filter (·.2.isNone), noTribute := false, noRelease := false,
+        direct := false } : Monster) = m'
     have := m'.reserve_le
     have := m'.onceReserve_le
     have h : m'.pot = 4 + 33 * (2 - m.attacks) + (if m.summoned || m.posChanged then 0 else 4) +
@@ -2515,7 +2517,8 @@ theorem State.turnSet_pot (m : Monster) : m.turnSet.pot ≤ m.pot + 0 := by
     have hr : ({ m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0,
                         own := {}, proofUsed := 0, comboed := false, twice := false, limit := .free,
                         fatk := none, fdfn := none, batk := none, bdfn := none,
-                        made := none, wards := [], immunes := [] } : Monster).reserve = m.reserve := by
+                        made := none, wards := [], immunes := [], grips := m.grips.filter (·.2.isNone),
+                        noTribute := false, noRelease := false, direct := false } : Monster).reserve = m.reserve := by
       have hc := h.2
       unfold MonsterSpec.canTurnSet at hc
       unfold Monster.reserve
@@ -2532,13 +2535,15 @@ theorem State.turnSet_pot (m : Monster) : m.turnSet.pot ≤ m.pot + 0 := by
     have h : ({ m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0,
                        own := {}, proofUsed := 0, comboed := false, twice := false, limit := .free,
                        fatk := none, fdfn := none, batk := none, bdfn := none, made := none, wards := [],
-                       immunes := [] } :
+                       immunes := [], grips := m.grips.filter (·.2.isNone), noTribute := false, noRelease := false,
+                       direct := false } :
           Monster).pot =
         4 + 33 * (2 - m.attacks) + (if m.summoned || m.posChanged then 0 else 4) +
           ({ m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0,
                     own := {}, proofUsed := 0, comboed := false, twice := false, limit := .free,
                     fatk := none, fdfn := none, batk := none, bdfn := none, made := none, wards := [],
-                       immunes := [] } :
+                    immunes := [], grips := m.grips.filter (·.2.isNone), noTribute := false, noRelease := false,
+                    direct := false } :
             Monster).reserve +
           m.onceReserve + 4 * m.xyzMats.length := rfl
     rw [h, hr]
@@ -2600,6 +2605,71 @@ theorem State.takeMonster_core (s : State) (who : Side) (m : Monster) (z : Zone)
   cases who <;>
     simp_all [State.takeMonster, State.core, State.modifyPlayer, State.player, Player.weight, potential_append,
       Side.other, State.battleBudget, potential_cons] <;> omega
+
+/-- 控制权的记录不影响怪兽的潜力 -/
+theorem Take.mark_pot (h : Take) (to old : Side) (n : Option Nat) (m : Monster) :
+    (h.mark to old n m).pot = m.pot := by
+  unfold Take.mark
+  split <;> rfl
+
+theorem Monster.tidy_pot (m : Monster) : m.tidy.pot = m.pot := by
+  unfold Monster.tidy
+  split <;> rfl
+
+theorem State.loosen_pot (s : State) (side : Side) (m : Monster) : (s.loosen side m).pot = m.pot := by
+  unfold State.loosen
+  dsimp only
+  split
+  · exact (Monster.tidy_pot _).trans rfl
+  · rfl
+
+/-- 控制权转移：移过去的话预算不变，放不下被规则破坏的话减少 -/
+theorem State.handOver_core (s : State) (to : Side) (id : Nat) (z : Option Zone) (w : Bool) :
+    (s.handOver to id z w).core ≤ s.core := by
+  unfold State.handOver
+  split
+  · rename_i m hm
+    split
+    · exact Nat.le_refl _
+    · split
+      · exact State.takeMonster_core s to m _ (List.mem_of_find?_eq_some hm)
+      · split
+        · exact Nat.le_refl _
+        · exact Nat.le_trans (State.removeMonsters_core _ _ _ _)
+            (Nat.le_of_eq (State.updateMonster_core _ _ _ _ fun _ => rfl))
+  · exact Nat.le_refl _
+
+theorem State.handAll_core {f : Monster → Monster} (hf : ∀ m, (f m).pot = m.pot) (to : Side) (w : Bool)
+    (ids : List Nat) : ∀ s : State, (s.handAll to f ids w).core ≤ s.core := by
+  induction ids with
+  | nil => exact fun s => Nat.le_refl _
+  | cons id ids ih =>
+    intro s
+    refine Nat.le_trans (ih _) ?_
+    rw [State.updateMonster_core _ _ _ _ hf]
+    exact State.handOver_core s to id none w
+
+/-- 恢复控制权（`State.regrip`）不会增加预算 -/
+theorem State.regrip_core (s : State) (w : Bool) : (s.regrip w).core ≤ s.core := by
+  unfold State.regrip
+  split
+  · exact Nat.le_refl _
+  · dsimp only
+    refine Nat.le_trans (State.handAll_core Monster.tidy_pot _ _ _ _) ?_
+    refine Nat.le_trans (State.handAll_core Monster.tidy_pot _ _ _ _) ?_
+    rw [State.updateMonsters_core _ _ _ _ (s.loosen_pot .opp), State.updateMonsters_core _ _ _ _ (s.loosen_pot .mine)]
+    exact Nat.le_refl _
+
+/-- 控制权转移不改变窗口、连锁、优先权这些 -/
+def State.SameCtl (s t : State) : Prop :=
+  t.window = s.window ∧ t.chain = s.chain ∧ t.passes = s.passes ∧ t.resolving = s.resolving ∧
+    t.priority = s.priority ∧ (s.pending.isEmpty = false → t.pending.isEmpty = false)
+
+theorem State.SameCtl.refl (s : State) : s.SameCtl s := ⟨rfl, rfl, rfl, rfl, rfl, id⟩
+
+theorem State.SameCtl.trans {s t u : State} (h1 : s.SameCtl t) (h2 : t.SameCtl u) : s.SameCtl u :=
+  ⟨h2.1.trans h1.1, h2.2.1.trans h1.2.1, h2.2.2.1.trans h1.2.2.1, h2.2.2.2.1.trans h1.2.2.2.1,
+    h2.2.2.2.2.1.trans h1.2.2.2.2.1, fun h => h2.2.2.2.2.2 (h1.2.2.2.2.2 h)⟩
 
 /-- 召唤无效：怪兽离场，送去墓地、除外的话预算不会增加；回到手卡的话（只有 1 只）最多 +82 -/
 theorem State.negateSummon_core (s : State) (who : Side) (ids : List Nat) (flip : Bool) (f : MonsterFilter)
@@ -2894,20 +2964,34 @@ theorem State.resolveSafe_core (s : State) (who : Side) (e : Effect) (r : Option
     have := State.bounce_core s who f r src
     rw [Effect.growth_of_safe he] at this
     exact this
-  | control f nd =>
+  | control f h =>
     cases r with
     | none => simp only [State.resolve]; exact Nat.le_refl _
     | some x =>
       cases x with
       | take id z =>
         simp only [State.resolve]
+        generalize (if (h.how == .give) = true then who else who.other) = old
         split
-        · rename_i m hm
-          split
-          · split
-            · exact State.takeMonster_core s who m z (List.mem_of_find?_eq_some hm)
-            · core_le
+        · split
+          · rw [State.updateMonster_core _ _ _ _ (Take.mark_pot _ _ _ _)]
+            exact State.handOver_core _ _ _ _ _
           · exact Nat.le_refl _
+        · exact Nat.le_refl _
+      | _ => simp only [State.resolve]; exact Nat.le_refl _
+  | controlAll f =>
+    simp only [State.resolve]
+    exact State.handAll_core (Take.mark_pot _ _ _ _) _ _ _ _
+  | giveSelf =>
+    cases r with
+    | none => simp only [State.resolve]; exact Nat.le_refl _
+    | some x =>
+      cases x with
+      | monster id =>
+        simp only [State.resolve]
+        split
+        · rw [State.updateMonster_core _ _ _ _ (Take.mark_pot _ _ _ _)]
+          exact State.handOver_core _ _ _ _ _
         · exact Nat.le_refl _
       | _ => simp only [State.resolve]; exact Nat.le_refl _
   | tokens => simp [Effect.safe] at he
@@ -3107,6 +3191,16 @@ theorem State.core_place {t : State} {who : Side} {c : Card} {src a : Option Nat
   dsimp only
   omega
 
+/-- 装备着的怪兽的控制权记下来（`State.grab`）：预算不变 -/
+theorem State.grab_core (t : State) (who : Side) (a : Option Nat) (n : Nat) (x : Source) :
+    (t.grab who a n x).core = t.core := by
+  unfold State.grab
+  split
+  · split
+    · rfl
+    · exact State.updateMonster_core _ _ _ _ fun _ => rfl
+  · rfl
+
 theorem State.core_settle {t s : State} {l : Link} {k : Nat} (h : t.core ≤ k) :
     (t.settle s l).core ≤ k + 4 * l.leaveRes := by
   unfold State.settle
@@ -3115,7 +3209,10 @@ theorem State.core_settle {t s : State} {l : Link} {k : Nat} (h : t.core ≤ k) 
     split
     · split
       · rw [show l.leaveRes = c.leaveRes by simp [Link.leaveRes, hc]]
-        exact State.core_place h
+        split
+        · rw [State.grab_core]
+          exact State.core_place h
+        · exact State.core_place h
       · exact State.core_finishLink h
     · exact State.core_finishLink h
   · omega
@@ -3217,7 +3314,9 @@ theorem State.resolveLink_core (s : State) (neg : List Nat) (pos : Nat) (l : Lin
   unfold State.resolveLink Link.weight
   have h1 := State.resolveBody_core s.missTiming neg pos l
   have h2 := State.missTiming_core s
-  rw [State.addPending_core]
+  have h3 := State.regrip_core ((s.missTiming.resolveBody neg pos l).1.addPending l.after) false
+  rw [State.addPending_core] at h3
+  dsimp only
   omega
 
 /-! ## 战斗 -/
@@ -4942,8 +5041,8 @@ theorem State.ignCost_pos {s : State} {i : Nat} {c : IgnCost} {ts : List Nat} {m
   cases c with
   | none => simp [IgnCost.tributes, IgnCost.detaches] at hc
   | self =>
-    simp only [State.ignTributesOk, beq_iff_eq] at h
-    subst h
+    simp only [State.ignTributesOk, Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨rfl, -⟩ := h
     have := pickIdxs_pos (List.mem_singleton_self i) L 0 (Nat.zero_le _) (by omega)
     simp only [IgnCost.tributeIdxs]
     omega
@@ -5061,7 +5160,7 @@ theorem State.quickEffect_budget {s x : State} {i : Nat} {t : Option Target} {ds
       split at h
       · rename_i hok
         simp only [Bool.and_eq_true, Bool.not_eq_true'] at hok
-        obtain ⟨⟨⟨⟨⟨⟨⟨⟨_, _⟩, hqok⟩, hu⟩, _⟩, _⟩, _⟩, _⟩, hdok⟩ := hok
+        obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨_, _⟩, hqok⟩, hu⟩, _⟩, _⟩, _⟩, _⟩, _⟩, hdok⟩ := hok
         simp only [QuickAbility.ok, Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq] at hqok
         split at h
         · split at h
@@ -5566,10 +5665,102 @@ theorem State.turnAction_budget {s x : State} {a : Action} (hw : s.window = none
   | ignite i ts t => exact State.ignite_budget hw h
   | extraSummon i ts d z => exact State.extraSummon_budget hw h
 
+theorem segoc_isEmpty (ps : List Pend) : (segoc ps).isEmpty = ps.isEmpty := by
+  have h := segoc_length ps
+  cases ps <;> cases hs : segoc _ <;> simp_all
+
+theorem State.SameCtl.removeMonsters (s : State) (side : Side) (pred : Monster → Bool) (b : Bool) :
+    s.SameCtl (s.removeMonsters side pred b) := by
+  have h1 : ∀ (t : State) (ps : List Pend), t.SameCtl (t.addPending ps) := fun t ps =>
+    ⟨rfl, rfl, rfl, rfl, rfl, fun h => by
+      simp only [State.addPending, segoc_isEmpty]
+      cases hp : t.pending <;> simp_all⟩
+  have h2 : ∀ (t : State) (who : Side) (f : Player → Player), t.SameCtl (t.modifyPlayer who f) := fun t who f => by
+    cases who <;> exact State.SameCtl.refl _
+  have h3 : ∀ (t : State) (who : Side) (p : SetCard → Bool), t.SameCtl (t.dropSpellTraps who p) := fun t who p => by
+    unfold State.dropSpellTraps
+    exact State.SameCtl.trans (h2 _ _ _) (h1 _ _)
+  unfold State.removeMonsters State.detach State.dropMonsters State.toGrave State.release
+  dsimp only
+  refine State.SameCtl.trans ?_ (h3 _ _ _)
+  refine State.SameCtl.trans ?_ (h3 _ _ _)
+  refine State.SameCtl.trans ?_ (h1 _ _)
+  refine State.SameCtl.trans ?_ (h2 _ _ _)
+  refine State.SameCtl.trans ?_ (h2 _ _ _)
+  refine State.SameCtl.trans ?_ (h2 _ _ _)
+  exact State.SameCtl.trans (h2 _ _ _) (h2 _ _ _)
+
+theorem State.SameCtl.updateMonsters (s : State) (side : Side) (pred : Monster → Bool) (f : Monster → Monster) :
+    s.SameCtl (s.updateMonsters side pred f) := by
+  cases side <;> exact State.SameCtl.refl _
+
+theorem State.SameCtl.updateMonster (s : State) (side : Side) (id : Nat) (f : Monster → Monster) :
+    s.SameCtl (s.updateMonster side id f) := by
+  cases side <;> exact State.SameCtl.refl _
+
+theorem State.SameCtl.handOver (s : State) (to : Side) (id : Nat) (z : Option Zone) (w : Bool) :
+    s.SameCtl (s.handOver to id z w) := by
+  unfold State.handOver
+  split
+  · split
+    · exact State.SameCtl.refl _
+    · split
+      · cases to <;> exact State.SameCtl.refl _
+      · split
+        · exact State.SameCtl.refl _
+        · exact State.SameCtl.trans (State.SameCtl.updateMonster _ _ _ _) (State.SameCtl.removeMonsters _ _ _ _)
+  · exact State.SameCtl.refl _
+
+theorem State.SameCtl.handAll (to : Side) (f : Monster → Monster) (w : Bool) (ids : List Nat) :
+    ∀ s : State, s.SameCtl (s.handAll to f ids w) := by
+  induction ids with
+  | nil => exact State.SameCtl.refl
+  | cons id ids ih =>
+    exact fun s => State.SameCtl.trans
+      (State.SameCtl.trans (State.SameCtl.handOver s to id none w) (State.SameCtl.updateMonster _ _ _ _)) (ih _)
+
+/-- 恢复控制权（`State.regrip`）不改变窗口、连锁、优先权 -/
+theorem State.SameCtl.regrip (s : State) (w : Bool) : s.SameCtl (s.regrip w) := by
+  unfold State.regrip
+  split
+  · exact State.SameCtl.refl _
+  · exact State.SameCtl.trans (State.SameCtl.trans (State.SameCtl.trans (State.SameCtl.updateMonsters _ _ _ _)
+      (State.SameCtl.updateMonsters _ _ _ _)) (State.SameCtl.handAll _ _ _ _ _)) (State.SameCtl.handAll _ _ _ _ _)
+
+theorem State.SameCtl.budget {s t : State} (h : s.SameCtl t) (hc : t.core ≤ s.core) : t.budget ≤ s.budget := by
+  have h1 : t.windowBudget ≤ s.windowBudget := by
+    unfold State.windowBudget
+    rw [h.1, h.2.2.1, h.2.2.2.1]
+    split
+    · cases hp : s.pending.isEmpty with
+      | false => simp [h.2.2.2.2.2 hp]
+      | true =>
+        cases t.pending.isEmpty
+        · simp
+        · exact Nat.le_refl _
+    · exact Nat.le_refl _
+  unfold State.budget
+  rw [h.2.1]
+  omega
+
+/-- 每个动作之后恢复控制权（`State.adjust`）不会增加预算 -/
+theorem State.adjust_budget (s : State) (dmg : Bool) : (s.adjust dmg).budget ≤ s.budget := by
+  have h := State.SameCtl.budget (State.SameCtl.regrip s (!s.chain.isEmpty)) (State.regrip_core _ _)
+  unfold State.adjust
+  dsimp only
+  split
+  · rename_i hw
+    simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at hw
+    rw [State.openTriggers_budget hw.2 dmg (by rw [hw.1]; rfl)]
+    rw [State.open_budget hw.1] at h
+    exact h
+  · exact h
+
 /-- **每个合法动作（任何一方的）都让预算严格减少** -/
 theorem State.step_budget {s s' : State} {a : Action} (h : s.step a = some s') :
     s'.budget < s.budget := by
-  have hc := State.step_core h
+  obtain ⟨u, hc, rfl⟩ := State.step_core h
+  refine Nat.lt_of_le_of_lt (State.adjust_budget u _) ?_
   unfold State.stepCore at hc
   split at hc
   · rename_i neg hr
@@ -5655,7 +5846,7 @@ theorem State.has_move {s : State} (ha : s.actor = .opp) (hw : s.window.isSome =
     | true =>
       -- 必须发动必发的诱发即时效果：发动它
       obtain ⟨i, t, ds, x, hf, hq⟩ := State.mustQuick_spec hm
-      exact ⟨.quick i t ds, x, by simp [Action.forcedQuick, hf, State.stepMain, hq]⟩
+      exact ⟨.quick i t ds, x.adjust s.battle.isSome, by simp [Action.forcedQuick, hf, State.stepMain, hq]⟩
     | false =>
     refine ⟨.pass, ?_⟩
     simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte, State.stepMain, State.pass]
@@ -5668,8 +5859,8 @@ theorem State.has_move {s : State} (ha : s.actor = .opp) (hw : s.window.isSome =
       · exact ⟨_, rfl⟩
   | cons p ps =>
     by_cases hc : (p.optional || !s.canTrigger p) = true
-    · refine ⟨.pass, ({ s with pending := ps } : State).afterPend, ?_⟩
-      simp only [State.pendStep, hc, ↓reduceIte]
+    · refine ⟨.pass, ({ s with pending := ps } : State).afterPend.adjust s.battle.isSome, ?_⟩
+      simp only [State.pendStep, hc, ↓reduceIte, Option.map_some]
     · simp only [Bool.or_eq_true, Bool.not_eq_true', not_or, Bool.not_eq_false] at hc
       obtain ⟨t, _, ht⟩ := List.any_eq_true.mp hc.2
       cases hr : s.trigRef p t with

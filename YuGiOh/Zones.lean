@@ -331,6 +331,59 @@ theorem State.ZonesOk.removeMonsters {s : State} {side : Side} {pred : Monster �
   unfold State.removeMonsters
   exact State.ZonesOk.dropDetach h.release (by rw [State.release_monsters])
 
+theorem Take.mark_id (h : Take) (to old : Side) (n : Option Nat) (m : Monster) : (h.mark to old n m).id = m.id := by
+  unfold Take.mark
+  split <;> rfl
+
+theorem Monster.tidy_id (m : Monster) : m.tidy.id = m.id := by
+  unfold Monster.tidy
+  split <;> rfl
+
+theorem State.loosen_id (s : State) (side : Side) (m : Monster) : (s.loosen side m).id = m.id := by
+  unfold State.loosen
+  dsimp only
+  split
+  · exact Monster.tidy_id _
+  · rfl
+
+/-- 控制权转移（`State.handOver`）：移到另一方的怪兽还在场上，放不下的离场 -/
+theorem State.ZonesOk.handOver {s : State} {to : Side} {id : Nat} {z : Option Zone} {w : Bool} (h : s.ZonesOk) :
+    (s.handOver to id z w).ZonesOk := by
+  unfold State.handOver
+  split
+  · split
+    · exact h
+    · split
+      · exact h.takeMonster
+      · split
+        · exact h
+        · exact State.ZonesOk.removeMonsters (State.ZonesOk.updateMonster (fun _ => rfl) h)
+  · exact h
+
+theorem State.ZonesOk.handAll {to : Side} {f : Monster → Monster} {w : Bool} (hf : ∀ m, (f m).id = m.id)
+    (ids : List Nat) : ∀ {s : State}, s.ZonesOk → (s.handAll to f ids w).ZonesOk := by
+  induction ids with
+  | nil => exact fun h => h
+  | cons id ids ih => exact fun h => ih (State.ZonesOk.updateMonster hf (State.ZonesOk.handOver h))
+
+/-- 恢复控制权（`State.regrip`） -/
+theorem State.ZonesOk.regrip {s : State} {w : Bool} (h : s.ZonesOk) : (s.regrip w).ZonesOk := by
+  unfold State.regrip
+  split
+  · exact h
+  · exact State.ZonesOk.handAll Monster.tidy_id _ (State.ZonesOk.handAll Monster.tidy_id _
+      (State.ZonesOk.updateMonsters (State.loosen_id _ _) (State.ZonesOk.updateMonsters (State.loosen_id _ _) h)))
+
+/-- 强夺放到场上之后得到装备的怪兽的控制权（`State.grab`：先记着靠这张卡，控制权由 `State.regrip` 转移） -/
+theorem State.ZonesOk.grab {s : State} {who : Side} {a : Option Nat} {n : Nat} {x : Source} (h : s.ZonesOk) :
+    (s.grab who a n x).ZonesOk := by
+  unfold State.grab
+  split
+  · split
+    · exact h
+    · exact State.ZonesOk.updateMonster (fun _ => rfl) h
+  · exact h
+
 /-- 怪兽回到手卡（`State.toHand`）：怪兽区和魔法与陷阱区都不变 -/
 theorem State.toHand_zones (t : State) (side side' : Side) (ms : List Monster) :
     ((t.toHand side ms).player side').monsters = (t.player side').monsters ∧
@@ -959,12 +1012,25 @@ theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option 
       cases x with
       | take id z =>
         simp only [State.resolve]
+        generalize (if (nd.how == .give) = true then who else who.other) = old
         split
         · split
-          · split
-            · exact h.takeMonster
-            · exact State.ZonesOk.removeMonsters (State.ZonesOk.updateMonster (fun _ => rfl) h)
+          · exact State.ZonesOk.updateMonster (Take.mark_id _ _ _ _) h.handOver
           · exact h
+        · exact h
+      | _ => simp only [State.resolve]; exact h
+  | controlAll f =>
+    simp only [State.resolve]
+    exact State.ZonesOk.handAll (Take.mark_id _ _ _ _) _ h
+  | giveSelf =>
+    cases r with
+    | none => simp only [State.resolve]; exact h
+    | some x =>
+      cases x with
+      | monster id =>
+        simp only [State.resolve]
+        split
+        · exact State.ZonesOk.updateMonster (Take.mark_id _ _ _ _) h.handOver
         · exact h
       | _ => simp only [State.resolve]; exact h
   | bounce f =>
@@ -1146,7 +1212,9 @@ theorem State.ZonesOk.settle {t s : State} {l : Link} (h : t.ZonesOk) : (t.settl
   · split
     · split
       · rename_i a ha
-        exact State.ZonesOk.place h (State.attachTo_onField ha)
+        split
+        · exact State.ZonesOk.grab (State.ZonesOk.place h (State.attachTo_onField ha))
+        · exact State.ZonesOk.place h (State.attachTo_onField ha)
       · exact State.ZonesOk.finishLink h
     · exact State.ZonesOk.finishLink h
   · exact h
@@ -1214,7 +1282,7 @@ theorem State.ZonesOk.resolveBody {s : State} (neg : List Nat) (pos : Nat) (l : 
 
 theorem State.ZonesOk.resolveLink {s : State} (neg : List Nat) (pos : Nat) (l : Link) (h : s.ZonesOk) :
     (s.resolveLink neg pos l).1.ZonesOk :=
-  State.ZonesOk.addPending (State.ZonesOk.resolveBody neg pos l (State.ZonesOk.missTiming h))
+  State.ZonesOk.regrip (State.ZonesOk.addPending (State.ZonesOk.resolveBody neg pos l (State.ZonesOk.missTiming h)))
 
 /-! ## 战斗 -/
 
@@ -1737,9 +1805,18 @@ theorem State.pendStep_players {s x : State} {p : Pend} {ps : List Pend} {a : Ac
     · contradiction
   | _ => simp [State.pendStep] at h
 
+/-- 每个动作之后恢复控制权（`State.adjust`） -/
+theorem State.ZonesOk.adjust {s : State} (h : s.ZonesOk) (dmg : Bool) : (s.adjust dmg).ZonesOk := by
+  unfold State.adjust
+  dsimp only
+  split
+  · exact State.ZonesOk.players h.regrip rfl rfl
+  · exact h.regrip
+
 theorem State.ZonesOk.step {s s' : State} {a : Action} (h : s.ZonesOk) (hs : s.step a = some s') :
     s'.ZonesOk := by
-  have hc := State.step_core hs
+  obtain ⟨u, hc, rfl⟩ := State.step_core hs
+  refine State.ZonesOk.adjust ?_ _
   cases hr : s.resolving with
   | some neg =>
     cases a with
@@ -1802,7 +1879,8 @@ theorem State.run_fieldSpells_le_one {s t : State} {as : List Action} (h : s.Zon
 禁止攻击的怪兽，攻击宣言不合法 -/
 theorem State.attack_not_blocked {s s' : State} {i : Nat} {t : Option Nat} (h : s.step (.attack i t) = some s') :
     ∃ a, s.me.monsters[i]? = some a ∧ s.attackBlocked .mine a = false := by
-  obtain ⟨-, -, -, hc⟩ := State.stepCore_turn (State.step_core h) rfl
+  obtain ⟨u, hu, -⟩ := State.step_core h
+  obtain ⟨-, -, -, hc⟩ := State.stepCore_turn hu rfl
   simp only [State.turnAction, State.attack] at hc
   split at hc
   · cases ha : s.me.monsters[i]? with
@@ -1821,7 +1899,8 @@ theorem State.attack_not_blocked {s s' : State} {i : Nat} {t : Option Nat} (h : 
 theorem State.changePosition_not_locked {s s' : State} {i : Nat}
     (h : s.step (.changePosition i) = some s') :
     ∃ m, s.me.monsters[i]? = some m ∧ s.positionLocked m = false := by
-  obtain ⟨-, -, -, hc⟩ := State.stepCore_turn (State.step_core h) rfl
+  obtain ⟨u, hu, -⟩ := State.step_core h
+  obtain ⟨-, -, -, hc⟩ := State.stepCore_turn hu rfl
   simp only [State.turnAction, State.changePosition] at hc
   cases hm : s.me.monsters[i]? with
   | none => simp [hm] at hc

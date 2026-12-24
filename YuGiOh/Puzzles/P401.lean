@@ -716,4 +716,295 @@ theorem puzzle418_rules :
       .attack 0 (some 0)]).isSome = false := by
   decide +kernel
 
+/-! ## 残局 419：地灵使 奥丝
+
+自己场上有里侧守备表示的地灵使 奥丝（攻 500；反转：只要这张卡表侧表示在场上，得到对方场上 1 只地属性怪兽的控制权），手卡是恶魔召唤
+（6 星，攻 2500）。对手场上有巨大树熊（地属性，攻 2700），基本分 3200。
+
+反转召唤奥丝，得到巨大树熊，两只都直接攻击：500 + 2700 = 3200。解放奥丝召唤恶魔召唤的话，巨大树熊回到对手场上；解放巨大树熊的话只有
+500 + 2500。 -/
+
+def puzzle419 (lp : Nat) : State :=
+  State.setup { monsters := [aussaTheEarthCharmer.toMonster .faceDown], hand := [summonedSkull] }
+    { lp, monsters := [bigKoala.toMonster] }
+
+theorem puzzle419_line :
+    (puzzle419 3200).isLethal [.changePosition 0, .trigger 0 (some (.take .opp 0 .main)), .pass, .pass, .toBattle,
+      .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] =
+      true := by
+  decide +kernel
+
+theorem puzzle419_wins : (puzzle419 3200).Wins := by win_search
+
+theorem puzzle419_lp3201 : ¬ (puzzle419 3201).Wins := by no_win_search
+
+/-- 奥丝离场、或者变成里侧表示，巨大树熊就回到对手场上。暗属性的恶魔召唤不能选。自己的怪兽区满了也能选，结算时放不下，巨大树熊被破坏，
+送去持有者的墓地。对手盖着的奥丝被翼龙战士（攻 1500）攻击，不会被破坏，反转效果得到翼龙战士 -/
+theorem puzzle419_rules :
+    let s := fun h m o => State.setup { monsters := aussaTheEarthCharmer.toMonster .faceDown :: m, hand := h }
+      { monsters := o };
+    let f := fun s : State => (s.atksOf .mine, s.atksOf .opp, [s.me.grave.length, s.opp.grave.length]);
+    let a := [Action.changePosition 0, .trigger 0 (some (.take .opp 0 .main))];
+    let koala := bigKoala.toMonster;
+    let elf := mysticalElf.toMonster;
+    ((s [] [] [koala]).run (a ++ [.pass, .pass])).map f = some ([500, 2700], [], [0, 0]) ∧
+    ((s [summonedSkull] [] [koala]).run (a ++ [.pass, .pass, .summon 0 [0]])).map f =
+      some ([2500], [2700], [1, 0]) ∧
+    ((s [bookOfMoon] [] [koala]).run
+      (a ++ [.pass, .pass, .activate 0 (some (.monster .mine 0)), .pass, .pass])).map f =
+      some ([500], [2700], [1, 0]) ∧
+    ((s [] [] [summonedSkull.toMonster, koala]).run a).isSome = false ∧
+    ((s [] [elf, elf, elf, elf] [koala]).run (a ++ [.pass, .pass])).map f =
+      some ([500, 800, 800, 800, 800], [], [0, 1]) ∧
+    ((State.setup { monsters := [alligatorsSword.toMonster] }
+        { monsters := [aussaTheEarthCharmer.toMonster .faceDown] }).run
+      [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass,
+        .trigger 0 (some (.take .mine 0 .main)), .pass, .pass]).map f = some ([], [500, 1500], [0, 0]) := by
+  decide +kernel
+
+/-! ## 残局 420：风灵使 薇茵和她的伙伴们
+
+自己场上有里侧守备表示的风灵使 薇茵（3 星，攻 500；得到对方的风属性怪兽），额外卡组是 No.17 海恶龙（3 星 2 只，攻 2000；取除 1 个
+超量素材，攻击力上升 500；没有超量素材的话不能直接攻击）。对手场上有宝贝龙（3 星，风属性，攻 1200），基本分 2500。
+
+得到宝贝龙，和薇茵一起超量召唤海恶龙，取除素材，2500 直接攻击。薇茵和宝贝龙直接攻击只有 1700。 -/
+
+def puzzle420 (lp : Nat) : State :=
+  State.setup { monsters := [wynnTheWindCharmer.toMonster .faceDown], extra := [number17LeviathanDragon] }
+    { lp, monsters := [babyDragon.toMonster] }
+
+theorem puzzle420_line :
+    (puzzle420 2500).isLethal [.changePosition 0, .trigger 0 (some (.take .opp 0 .main)), .pass, .pass,
+      .extraSummon 0 [0, 1] false, .pass, .pass, .ignite 0 [0] none, .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass] = true := by
+  decide +kernel
+
+theorem puzzle420_wins : (puzzle420 2500).Wins := by win_search
+
+theorem puzzle420_lp2501 : ¬ (puzzle420 2501).Wins := by no_win_search
+
+/-- 水灵使 艾莉娅、火灵使 希塔、暗灵使 达克、光灵使 莱娜得到各自的属性的怪兽。里侧表示的怪兽不能选。宝贝龙从海恶龙那里取除的话，
+送去持有者（对手）的墓地 -/
+theorem puzzle420_rules :
+    let s := fun c o => State.setup { monsters := [Card.toMonster c .faceDown], extra := [number17LeviathanDragon] }
+      { monsters := o };
+    let f := fun s : State => (s.atksOf .mine, s.atksOf .opp, [s.me.grave.length, s.opp.grave.length]);
+    let a := fun i => [Action.changePosition 0, .trigger 0 (some (.take .opp i .main)), .pass, .pass];
+    let o := [frostosaurus.toMonster, greatAngus.toMonster, summonedSkull.toMonster, cyberDragon.toMonster];
+    ((s eriaTheWaterCharmer o).run (a 0)).map f = some ([500, 2600], [1800, 2500, 2100], [0, 0]) ∧
+    ((s hiitaTheFireCharmer o).run (a 1)).map f = some ([500, 1800], [2600, 2500, 2100], [0, 0]) ∧
+    ((s dharcTheDarkCharmer o).run (a 2)).map f = some ([500, 2500], [2600, 1800, 2100], [0, 0]) ∧
+    ((s lynaTheLightCharmer o).run (a 3)).map f = some ([500, 2100], [2600, 1800, 2500], [0, 0]) ∧
+    ((s eriaTheWaterCharmer o).run (a 1)).isSome = false ∧
+    ((s eriaTheWaterCharmer [frostosaurus.toMonster, frostosaurus.toMonster .faceDown]).run (a 1)).isSome = false ∧
+    ((s wynnTheWindCharmer [babyDragon.toMonster]).run
+      (a 0 ++ [.extraSummon 0 [0, 1] false, .pass, .pass, .ignite 0 [1] none, .pass, .pass])).map f =
+      some ([2500], [], [0, 1]) := by
+  decide +kernel
+
+/-! ## 残局 421：外界异物
+
+自己场上有里侧守备表示的外界异物（攻 200；反转：得到对方场上 1 只怪兽的控制权直到结束阶段，那只怪兽这回合可以直接攻击）。对手场上有
+青眼白龙（攻 3000）和守备表示的千年盾（守 3000），基本分 3000。
+
+得到青眼白龙，越过千年盾直接攻击。 -/
+
+def puzzle421 (lp : Nat) : State :=
+  State.setup { monsters := [jowlsOfDarkDemise.toMonster .faceDown] }
+    { lp, monsters := [blueEyesWhiteDragon.toMonster, millenniumShield.toMonster .defense] }
+
+theorem puzzle421_line :
+    (puzzle421 3000).isLethal [.changePosition 0, .trigger 0 (some (.take .opp 0 .main)), .pass, .pass, .toBattle,
+      .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by
+  decide +kernel
+
+theorem puzzle421_wins : (puzzle421 3000).Wins := by win_search
+
+theorem puzzle421_lp3001 : ¬ (puzzle421 3001).Wins := by no_win_search
+
+/-- 用心变得到的怪兽不能直接攻击。里侧表示的怪兽也可以选，反转召唤之后照样直接攻击。得到之后不靠外界异物：用月之书把它变成里侧表示，
+青眼白龙也不回去。青眼白龙变成里侧表示再翻开的话，就不能直接攻击了（这里只看里侧表示的时候）。自己的怪兽区满了的话被破坏 -/
+theorem puzzle421_rules :
+    let s := fun h m o => State.setup { monsters := jowlsOfDarkDemise.toMonster .faceDown :: m, hand := h }
+      { monsters := o ++ [millenniumShield.toMonster .defense] };
+    let f := fun s : State => (s.atksOf .mine, s.atksOf .opp, [s.opp.lp, s.opp.grave.length]);
+    let a := [Action.changePosition 0, .trigger 0 (some (.take .opp 0 .main)), .pass, .pass];
+    let b := [Action.toBattle, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass];
+    let elf := mysticalElf.toMonster;
+    ((s [changeOfHeart] [] [blueEyesWhiteDragon.toMonster]).run
+      ([.activate 0 (some (.take .opp 0 .main)), .pass, .pass] ++ b)).isSome = false ∧
+    ((s [] [] [blueEyesWhiteDragon.toMonster .faceDown]).run (a ++ [.changePosition 1, .pass, .pass] ++ b)).map f =
+      some ([200, 3000], [0], [5000, 0]) ∧
+    ((s [bookOfMoon] [] [blueEyesWhiteDragon.toMonster]).run
+      (a ++ [.activate 0 (some (.monster .mine 0)), .pass, .pass] ++ b)).map f = some ([200, 3000], [0], [5000, 0]) ∧
+    ((s [] [elf, elf, elf, elf] [blueEyesWhiteDragon.toMonster]).run a).map f =
+      some ([200, 800, 800, 800, 800], [0], [8000, 1]) := by
+  decide +kernel
+
+/-! ## 残局 422：强夺
+
+自己场上有血腥魔兽人（攻 1900），手卡是旋风和强夺（只能装备给对方的怪兽；得到装备怪兽的控制权）。对手场上有青眼白龙，盖着旋风，基本分
+4900。
+
+先用旋风破坏对手盖着的旋风，再用强夺得到青眼白龙，1900 + 3000 = 4900。先用强夺的话，对手随时可以用旋风破坏它，青眼白龙就回去了。 -/
+
+def puzzle422 (lp : Nat) : State :=
+  State.setup { monsters := [vorseRaider.toMonster], hand := [mysticalSpaceTyphoon, snatchSteal] }
+    { lp, monsters := [blueEyesWhiteDragon.toMonster], spellTraps := [mysticalSpaceTyphoon.toSet] }
+
+theorem puzzle422_line :
+    (puzzle422 4900).isLethal [.activate 0 (some (.spellTrap .opp 0)), .pass, .pass,
+      .activate 0 (some (.monster .opp 0)), .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass,
+      .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by
+  decide +kernel
+
+theorem puzzle422_wins : (puzzle422 4900).Wins := by win_search
+
+theorem puzzle422_lp4901 : ¬ (puzzle422 4901).Wins := by no_win_search
+
+/-- 对手用旋风破坏强夺，青眼白龙回到对手场上。青眼白龙变成里侧表示的话强夺被破坏，它里侧表示地回去。解放青眼白龙的话强夺送去墓地，
+青眼白龙送去持有者的墓地。自己的怪兽、控制权不能变更的植物狮子都不能装备；怪兽区满了也不能 -/
+theorem puzzle422_rules :
+    let s := fun h m o t => State.setup { monsters := m, hand := snatchSteal :: h } { monsters := o, spellTraps := t };
+    let f := fun s : State => (s.atksOf .mine, s.atksOf .opp,
+      [s.me.spellTraps.length, s.me.grave.length, s.opp.grave.length]);
+    let a := [Action.activate 0 (some (.monster .opp 0)), .pass, .pass];
+    let blue := blueEyesWhiteDragon.toMonster;
+    let elf := mysticalElf.toMonster;
+    ((s [] [] [blue] []).run a).map f = some ([3000], [], [1, 0, 0]) ∧
+    ((s [summonedSkull] [] [blue] [mysticalSpaceTyphoon.toSet]).run
+      (a ++ [.toBattle, .pass, .activateSet 0 (some (.spellTrap .mine 0)), .pass, .pass])).map f =
+      some ([], [3000], [0, 1, 1]) ∧
+    ((s [bookOfMoon] [] [blue] []).run (a ++ [.activate 0 (some (.monster .mine 0)), .pass, .pass])).map f =
+      some ([], [3000], [0, 2, 0]) ∧
+    ((s [summonedSkull] [] [blue] []).run (a ++ [.summon 0 [0]])).map f = some ([2500], [], [0, 1, 1]) ∧
+    ((s [] [blue] [blue] []).run [.activate 0 (some (.monster .mine 0))]).isSome = false ∧
+    ((s [] [] [botanicalLion.toMonster] []).run a).isSome = false ∧
+    ((s [] [elf, elf, elf, elf, elf] [blue] []).run a).isSome = false := by
+  decide +kernel
+
+/-! ## 残局 423：精神操作
+
+自己场上有血腥魔兽人（4 星，攻 1900），手卡是精神操作（得到对方场上 1 只怪兽的控制权直到结束阶段；这个效果得到控制权的怪兽不能攻击
+宣言，不能解放）和恶魔召唤（6 星，攻 2500），额外卡组是宝石骑士·珍珠（4 星 2 只，攻 2600）。对手场上有外星人士兵（4 星），基本分 2600。
+
+得到的外星人士兵不能攻击，不能为恶魔召唤解放，但是可以当超量素材：宝石骑士·珍珠直接攻击。 -/
+
+def puzzle423 (lp : Nat) : State :=
+  State.setup { monsters := [vorseRaider.toMonster], hand := [mindControl, summonedSkull], extra := [gemKnightPearl] }
+    { lp, monsters := [alienShocktrooper.toMonster] }
+
+theorem puzzle423_line :
+    (puzzle423 2600).isLethal [.activate 0 (some (.take .opp 0 .main)), .pass, .pass, .extraSummon 0 [0, 1] false,
+      .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by
+  decide +kernel
+
+theorem puzzle423_wins : (puzzle423 2600).Wins := by win_search
+
+theorem puzzle423_lp2601 : ¬ (puzzle423 2601).Wins := by no_win_search
+
+/-- 得到的怪兽不能攻击、不能解放（上级召唤，发动的代价也一样）；自己的血腥魔兽人照常攻击、解放。用月之书把它变成里侧表示之后，
+这些限制就没有了。里侧表示的怪兽也可以选；控制权不能变更的怪兽不能选 -/
+theorem puzzle423_rules :
+    let s := fun h m o => State.setup { monsters := m, hand := mindControl :: h } { monsters := o };
+    let f := fun s : State => (s.atksOf .mine, s.atksOf .opp, [s.me.grave.length, s.opp.grave.length]);
+    let a := [Action.activate 0 (some (.take .opp 0 .main)), .pass, .pass];
+    let b := [Action.toBattle, .pass, .pass];
+    let vorse := vorseRaider.toMonster;
+    let alien := alienShocktrooper.toMonster;
+    ((s [] [vorse] [alien]).run (a ++ b ++ [.attack 1 none])).isSome = false ∧
+    ((s [] [vorse] [alien]).run (a ++ b ++ [.attack 0 none])).isSome ∧
+    ((s [summonedSkull] [vorse] [alien]).run (a ++ [.summon 0 [1]])).isSome = false ∧
+    ((s [summonedSkull] [vorse] [alien]).run (a ++ [.summon 0 [0]])).map f = some ([1900, 2500], [], [2, 0]) ∧
+    ((s [bookOfMoon, summonedSkull] [vorse] [alien]).run
+      (a ++ [.activate 0 (some (.monster .mine 1)), .pass, .pass, .summon 0 [1]])).map f =
+      some ([1900, 2500], [], [2, 1]) ∧
+    ((s [] [] [alienShocktrooper.toMonster .faceDown]).run a).map f = some ([1900], [], [1, 0]) ∧
+    ((s [] [] [matazaTheZapper.toMonster]).run a).isSome = false := by
+  decide +kernel
+
+/-! ## 残局 424：紫炎的间者
+
+自己场上有青眼白龙（攻 3000）和神龙之圣刻印（攻 0 / 守 0），手卡是紫炎的间者（自己场上 1 只表侧表示怪兽的控制权直到结束阶段移给对方）。
+对手场上有守备表示的千年盾（守 3000），基本分 3000。
+
+把神龙之圣刻印交给对手，青眼白龙攻击它：3000 − 0 = 3000。 -/
+
+def puzzle424 (lp : Nat) : State :=
+  State.setup { monsters := [blueEyesWhiteDragon.toMonster, hieraticSealOfTheSunDragonOverlord.toMonster],
+                hand := [shiensSpy] }
+    { lp, monsters := [millenniumShield.toMonster .defense] }
+
+theorem puzzle424_line :
+    (puzzle424 3000).isLethal [.activate 0 (some (.take .mine 1 .main)), .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 (some 1), .pass, .pass, .pass, .pass] = true := by
+  decide +kernel
+
+theorem puzzle424_wins : (puzzle424 3000).Wins := by win_search
+
+theorem puzzle424_lp3001 : ¬ (puzzle424 3001).Wins := by no_win_search
+
+/-- 被战斗破坏的神龙之圣刻印送去自己的墓地。对手的怪兽、里侧表示的怪兽、控制权不能变更的盲信的哥布林都不能选；对手的怪兽区满了也
+不能发动 -/
+theorem puzzle424_rules :
+    let s := fun m o => State.setup { monsters := m, hand := [shiensSpy] } { monsters := o };
+    let f := fun s : State => (s.atksOf .mine, s.atksOf .opp, [s.opp.lp, s.me.grave.length, s.opp.grave.length]);
+    let a := fun side i => [Action.activate 0 (some (.take side i .main)), .pass, .pass];
+    let blue := blueEyesWhiteDragon.toMonster;
+    let zero := hieraticSealOfTheSunDragonOverlord.toMonster;
+    let elf := mysticalElf.toMonster;
+    ((s [blue, zero] [elf]).run (a .mine 1)).map f = some ([3000], [800, 0], [8000, 1, 0]) ∧
+    ((s [blue, zero] [elf]).run (a .mine 1 ++ [.toBattle, .pass, .pass, .attack 0 (some 1), .pass, .pass, .pass,
+      .pass])).map f = some ([3000], [800], [5000, 2, 0]) ∧
+    ((s [blue] [elf]).run (a .opp 0)).isSome = false ∧
+    ((s [blueEyesWhiteDragon.toMonster .faceDown] [elf]).run (a .mine 0)).isSome = false ∧
+    ((s [blindlyLoyalGoblin.toMonster] [elf]).run (a .mine 0)).isSome = false ∧
+    ((s [blue] [elf, elf, elf, elf, elf]).run (a .mine 0)).isSome = false := by
+  decide +kernel
+
+/-! ## 残局 425：No.11 巨眼
+
+自己场上有黑魔术师和元素英雄 新宇侠（7 星，攻 2500），额外卡组是 No.11 巨眼（7 星 2 只，攻 2600；1 回合 1 次，取除 1 个超量素材，得到
+对方场上 1 只怪兽的控制权，这个回合这张卡不能攻击）。对手场上有青眼白龙，基本分 3000。
+
+超量召唤巨眼，得到青眼白龙，直接攻击。 -/
+
+def puzzle425 (lp : Nat) : State :=
+  State.setup { monsters := [darkMagician.toMonster, elementalHERONeos.toMonster], extra := [number11BigEye] }
+    { lp, monsters := [blueEyesWhiteDragon.toMonster] }
+
+theorem puzzle425_line :
+    (puzzle425 3000).isLethal [.extraSummon 0 [0, 1] false, .pass, .pass, .ignite 0 [0] (some (.take .opp 0 .main)),
+      .pass, .pass, .toBattle, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by
+  decide +kernel
+
+theorem puzzle425_wins : (puzzle425 3000).Wins := by win_search
+
+theorem puzzle425_lp3001 : ¬ (puzzle425 3001).Wins := by no_win_search
+
+/-- 发动了的巨眼不能攻击，1 回合只能发动 1 次；攻击过的话不能发动，没有攻击的话主要阶段 2 也能发动。里侧表示的怪兽也可以选。对手连锁
+月之书把青眼白龙变成里侧表示，照样得到它 -/
+theorem puzzle425_rules :
+    let s := fun o t => State.setup
+      { monsters := [darkMagician.toMonster, elementalHERONeos.toMonster], extra := [number11BigEye] }
+      { monsters := o, spellTraps := t };
+    let f := fun s : State => (s.atksOf .mine, s.atksOf .opp, [s.me.grave.length, s.opp.grave.length]);
+    let x := [Action.extraSummon 0 [0, 1] false, .pass, .pass];
+    let a := [Action.ignite 0 [0] (some (.take .opp 0 .main))];
+    let b1 := [Action.toBattle, .pass, .pass];
+    let blue := blueEyesWhiteDragon.toMonster;
+    ((s [blue] []).run (x ++ a ++ [.pass, .pass])).map f = some ([2600, 3000], [], [1, 0]) ∧
+    ((s [blue] []).run (x ++ a ++ [.pass, .pass] ++ b1 ++ [.attack 0 none])).isSome = false ∧
+    ((s [] []).run (x ++ b1 ++ [.attack 0 none])).isSome ∧
+    ((s [blue, blue] []).run (x ++ a ++ [.pass, .pass] ++ a)).isSome = false ∧
+    ((s [cyberDragon.toMonster, blue] []).run
+      (x ++ b1 ++ [.attack 0 (some 0), .pass, .pass, .pass, .pass, .toMain2] ++ a)).isSome = false ∧
+    ((s [cyberDragon.toMonster, blue] []).run (x ++ b1 ++ [.toMain2] ++ a)).isSome ∧
+    ((s [blueEyesWhiteDragon.toMonster .faceDown] []).run (x ++ a ++ [.pass, .pass])).map f =
+      some ([2600, 3000], [], [1, 0]) ∧
+    ((s [blue] [bookOfMoon.toSet]).run
+      (x ++ a ++ [.activateSet 0 (some (.monster .opp 0)), .pass, .pass])).map f =
+      some ([2600, 3000], [], [1, 1]) := by
+  decide +kernel
+
 end YuGiOh.Puzzles

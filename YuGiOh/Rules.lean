@@ -250,6 +250,7 @@ def TrigEffect.aboutSelf : TrigEffect → Bool
   | .destroyMonsters _ _ f => f.others
   | .grow _ => true
   | .setStat z => z.who == .me
+  | .giveSelf => true
   | _ => false
 
 /-- 结算时既要看对象，又要看发动的怪兽自己（`SetStat.withSelf`） -/
@@ -293,7 +294,8 @@ def Monster.turnSet (m : Monster) : Monster :=
   if m.faceUp && m.spec.canTurnSet then
     { m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0, own := {}, proofUsed := 0,
              comboed := false, twice := false, limit := .free, fatk := none, fdfn := none, batk := none,
-             bdfn := none, made := none, wards := [], immunes := [] }
+             bdfn := none, made := none, wards := [], immunes := [],
+             grips := m.grips.filter (·.2.isNone), noTribute := false, noRelease := false, direct := false }
   else m
 
 /-- 收录的诱发效果：结算时会让局面「变大」的（从墓地特殊召唤，`TrigEffect.safe` 不成立）只收录
@@ -1495,7 +1497,8 @@ def State.ritualOk (s : State) (who : Side) (f : CardFilter) (e : Bool) (i : Nat
         strictlyIncreasing fs && fs.all (· < p.monsters.length) && decide (0 < hs.length + fs.length) &&
         mats.all (·.ritualLevel.isSome) && ritualSum e spec.level (mats.filterMap Card.ritualLevel) &&
         placeOk who (dropIdxs fs p.monsters) (s.player who.other).monsters false false .main &&
-          s.maySpecial who c .ritual && s.canMelt who (pickIdxs fs p.monsters)
+          s.maySpecial who c .ritual && s.canMelt who (pickIdxs fs p.monsters) &&
+          (pickIdxs fs p.monsters).all (!·.noRelease)
     | _ => false
   | none => false
 
@@ -1567,6 +1570,66 @@ def State.addTokens (s : State) (who side : Side) (t : TokenSpec) (n : Nat) : St
 def State.takeMonster (s : State) (who : Side) (m : Monster) (z : Zone) : State :=
   (s.modifyPlayer who.other fun p => { p with monsters := p.monsters.filter (·.id != m.id) }).modifyPlayer who
     fun p => { p with monsters := p.monsters ++ [m.taken z] }
+
+/-- `to` 得到对方的怪兽 `m` 的控制权的话，`z` 放得下吗（`placeOk`） -/
+def State.roomFor (s : State) (to : Side) (m : Monster) (z : Zone) : Bool :=
+  placeOk to (s.player to).monsters (s.player to.other).monsters m.spec.isLink false z
+
+/-- 发动时选的位置 `z` 可以吗：放得下；灵使、外界异物（`TakeHow.hold`、`TakeHow.direct`）没有放得下的位置也能选那只怪兽
+（写第一个位置），结算时还放不下的话它被规则破坏 -/
+def State.takeRoom (s : State) (to : Side) (m : Monster) (h : Take) (z : Zone) : Bool :=
+  s.roomFor to m z ||
+    ((h.how == .hold || h.how == .direct) && !m.takeZones.any (s.roomFor to m) && m.takeZones.head? == some z)
+
+/-- `side` 一方的怪兽 `m` 满足 `Take.only` 吗 -/
+def State.takeIf (s : State) (side : Side) (m : Monster) : TakeIf → Bool
+  | .any => true
+  | .summonable => m.spec.summonable
+  | .noAtk => m.faceUp && s.atkOf side m == 0
+  | .noDfn => m.faceUp && !m.spec.isLink && s.defOf side m == 0
+  | .faceDown => m.pos == .faceDown
+
+/-- 编号 `id` 的怪兽的控制权从 `to` 的对方变成 `to`（ygopro 的 `field::get_control`）：不在对方场上、控制权不能变更
+（`Monster.steady`）的话什么也不做；放在 `z`（没有写、或者那里放不下了的话是第一个放得下的位置），
+哪里都放不下的话被规则破坏（`Monster.byRule`，ygopro 的 `REASON_RULE`；`wait` 为真时先留在原来的地方，见 `State.regrip`） -/
+def State.handOver (s : State) (to : Side) (id : Nat) (z : Option Zone) (wait : Bool := false) : State :=
+  match (s.player to.other).monster? id with
+  | some m =>
+    if m.steady then s else
+    match (z.toList ++ m.takeZones).find? (s.roomFor to m) with
+    | some z => s.takeMonster to m z
+    | none =>
+      if wait then s
+      else (s.updateMonster to.other id fun m => { m with byRule := true }).removeMonsters to.other (·.id == id)
+  | none => s
+
+/-- 编号在 `ids` 里的怪兽依次交给 `to`（`State.handOver`），交过去的那只再按 `f` 改变 -/
+def State.handAll (s : State) (to : Side) (f : Monster → Monster) (ids : List Nat) (wait : Bool := false) : State :=
+  ids.foldl (fun t id => (t.handOver to id none wait).updateMonster to id f) s
+
+/-- 编号 `n` 的卡表侧表示在场上吗 -/
+def State.isUp (s : State) (n : Nat) : Bool :=
+  [Side.mine, .opp].any fun w => ((s.player w).monsters.any fun m => m.id == n && m.faceUp) ||
+    (s.player w).spellTraps.any fun c => c.id == n && c.faceUp
+
+/-- `side` 一方的怪兽 `m` 的控制权靠的卡（`Monster.grips`）里，已经不在场上、或者不是表侧表示的作废；
+剩下的没有靠卡的、控制者也对的话清空 -/
+def State.loosen (s : State) (side : Side) (m : Monster) : Monster :=
+  let m := { m with grips := m.grips.filter fun g => g.2.all s.isUp }
+  if m.heldBy side then m.tidy else m
+
+/-- **控制权恢复**：灵使、强夺离场（变成里侧表示）的话，靠它们控制的怪兽回到剩下的第一条说的控制者那边。连锁的每一环
+结算之后、每个动作之后各看一次（`State.resolveLink`、`State.adjust`；ygopro 的 `field::adjust_all` 里的
+`card::refresh_control_status`）。先是回合玩家得到的，再是对方得到的。
+还在组成连锁的时候（`wait`：灵使作为代价被解放……），原来的控制者放不下的怪兽等到连锁开始结算时才被规则破坏
+（简化：ygopro 里立刻破坏） -/
+def State.regrip (s : State) (wait : Bool := false) : State :=
+  if (s.me.monsters ++ s.opp.monsters).all (·.grips.isEmpty) then s else
+  let t := (s.updateMonsters .mine (fun _ => true) (s.loosen .mine)).updateMonsters .opp (fun _ => true)
+    (s.loosen .opp)
+  let back := fun (t : State) (to : Side) =>
+    t.handAll to Monster.tidy (((t.player to.other).monsters.filter (·.heldBy to)).map Monster.id) wait
+  back (back t .mine) .opp
 
 /-- 召唤无效（`Effect.negateSummon`，`who` 是发动的一方）：召唤之际的编号在 `ids` 里、满足 `f` 的回合玩家的怪兽离场，
 连着它们的卡也送去墓地。`fate` 是破坏（送去墓地）、除外，或者回到手卡（只有 1 只：反冲只能无效通常召唤、反转召唤；
@@ -1912,7 +1975,7 @@ def State.applySet (s : State) (who : Side) (z : SetStat) (r : Option Ref) (x : 
 /-- `who` 一方的效果结算。`r` 是发动时记住的对象；对象已经不在了的话，对它的处理不进行。
 `x` 是效果的来源（`Link.source`）：不会被它破坏的怪兽留在场上（`State.breaks`），对怪兽全部做什么的时候不受它影响的
 怪兽除外（`State.reach`；只对一只怪兽的在 `State.resolveOn` 里看）；`none` 时不看这样的保护
-（场上没有保护的话一样，`State.resolve_unwarded`）。
+（场上没有保护、也不是灵使这样只要自己在场上才得到控制权的话一样，`State.resolve_unwarded`）。
 （「无效发动」在 `State.resolveLink` 里处理。） -/
 def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) (x : Option Source := none) : State :=
   let foe := who.other
@@ -1976,7 +2039,8 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) (x : Op
       if m.faceUp then
         { m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0, own := {}, proofUsed := 0,
                  onceUsed := m.onceUsed && m.spec.keepsOnce, comboed := false, twice := false, limit := .free,
-                 fatk := none, fdfn := none, batk := none, bdfn := none, made := none, wards := [], immunes := [] }
+                 fatk := none, fdfn := none, batk := none, bdfn := none, made := none, wards := [], immunes := [],
+                 grips := m.grips.filter (·.2.isNone), noTribute := false, noRelease := false, direct := false }
       else m
     let s := (s.updateFirst .mine id f).updateFirst .opp id f
     let eq := fun (c : SetCard) => c.card.kind.isEquip && c.attachedTo [id]
@@ -2315,15 +2379,26 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) (x : Op
     if (s.player who).refillOk gs us && !(s.player who).refilled then
       (s.modifyPlayer who (·.refill gs us)).noteGrave who gs
     else s
-  | .control f nd, some (.take id z) =>
-    match (s.player foe).monster? id with
+  | .control f h, some (.take id z) =>
+    -- 从谁那里到谁那里（`TakeHow.give`：自己的交给对方）
+    let old := if h.how == .give then who else foe
+    match (s.player old).monster? id with
     | some m =>
-      -- 结算时还要在对方场上、满足条件；放不下的话被规则破坏（`Monster.byRule`，ygopro 的 `REASON_RULE`）
-      if f.matches who foe m && (!nd || m.spec.summonable) then
-        if placeOk who (s.player who).monsters (s.player foe).monsters m.spec.isLink false z then s.takeMonster who m z
-        else (s.updateMonster foe id fun m => { m with byRule := true }).removeMonsters foe (·.id == id)
+      -- 结算时还要在那一方场上；`Take.again` 的话还要满足条件，灵使的话这张卡还要表侧表示在场上
+      if (!h.again || (f.matches who old m && s.takeIf old m h.only)) &&
+          (h.how != .hold || (x.bind Source.id).any s.isUp) then
+        (s.handOver old.other id (some z)).updateMonster old.other id (h.mark old.other old (x.bind Source.id))
       else s
     | none => s
+  | .controlAll f, _ =>
+    -- 不取对象：不受影响的（`State.reach`）除外
+    s.handAll who (Take.mark {} who foe none)
+      (((s.player foe).monsters.filter fun m => s.reach x foe (f.matches who foe) m && !m.steady).map Monster.id)
+  | .giveSelf, some (.monster id) =>
+    -- 这张卡还表侧表示在自己场上的话
+    if ((s.player who).monster? id).any (·.faceUp) then
+      (s.handOver foe id none).updateMonster foe id (Take.mark {} foe who none)
+    else s
   | .tokens t n opp, _ =>
     -- 结算时还要放得下、能特殊召唤；不满足的话一只都不特殊召唤
     if s.tokensOk who t n opp then s.addTokens who (if opp then foe else who) t n else s
@@ -2588,7 +2663,7 @@ def Link.source (l : Link) : Source := .of l.who (l.card.map Card.kind) l.spellF
 `none` 是不能留在场上：对象不在了或者不再满足条件，或者没有特殊召唤成功；这时卡送去墓地。 -/
 def State.attachTo (t s : State) (l : Link) : Option (Option Nat) :=
   match l.effect, l.ref with
-  | .attach f, some (.monster id) =>
+  | .attach f _, some (.monster id) =>
     let ok := match t.me.monster? id with
       | some m => f.matches l.who .mine m
       | none =>
@@ -2612,6 +2687,18 @@ def State.place (t : State) (who : Side) (c : Card) (src a : Option Nat) : State
                                                 attached := a }] })
     with nextId := t.nextId + 1 }
 
+/-- 这张卡装备着的时候得到那只怪兽的控制权（`Effect.attach` 的 `grab`）。强夺 -/
+def Effect.grabs : Effect → Bool
+  | .attach _ g => g
+  | _ => false
+
+/-- `who` 的编号 `n` 的卡（来源是 `x`）装备在对方的怪兽 `a` 上，得到它的控制权（记下来，`State.regrip` 再移过去）。
+不受它影响的怪兽不行（装备着，控制权不变） -/
+def State.grab (t : State) (who : Side) (a : Option Nat) (n : Nat) (x : Source) : State :=
+  match a with
+  | some id => if t.shuns x id then t else t.updateMonster who.other id (Monster.hook who n who.other)
+  | none => t
+
 /-- 一环正常结算完（`t` 是效果处理之后的局面，`s` 是之前的）：
 留在场上的卡（永续、装备、场地魔法，永续陷阱）和发动到灵摆区的灵摆怪兽卡（`Action.scale`）放到场上，
 其他的卡送去墓地 -/
@@ -2620,7 +2707,9 @@ def State.settle (t s : State) (l : Link) : State :=
   | some c =>
     if c.kind.persistent || c.isPendulum then
       match t.attachTo s l with
-      | some a => t.place l.who c l.src a
+      | some a =>
+        if l.effect.grabs then (t.place l.who c l.src a).grab l.who a (l.src.getD t.nextId) l.source
+        else t.place l.who c l.src a
       | none => t.finishLink l
     else t.finishLink l
   | none => t
@@ -2700,10 +2789,10 @@ def State.resolveBody (s : State) (neg : List Nat) (pos : Nat) (l : Link) : Stat
       | e, r => ((((s.lift l).resolveOn l.who e r l.source).unlift s l).settle s l, neg)
 
 /-- 结算连锁的第 `pos` 环 `l`：之前结算的各环诱发的「……时，可以……」的效果错过时点（这一环的结算发生在后面）；
-处理效果；作为这一环发动的代价离场的怪兽诱发的效果加入 `pending`（连锁结算完之后发动） -/
+处理效果；作为这一环发动的代价离场的怪兽诱发的效果加入 `pending`（连锁结算完之后发动）；最后看控制权（`State.regrip`） -/
 def State.resolveLink (s : State) (neg : List Nat) (pos : Nat) (l : Link) : State × List Nat :=
   let r := s.missTiming.resolveBody neg pos l
-  (r.1.addPending l.after, r.2)
+  ((r.1.addPending l.after).regrip, r.2)
 
 /-! ## 战斗 -/
 
@@ -2732,11 +2821,13 @@ def Monster.directBarred (m : Monster) : Bool :=
 
 /-- 自己的怪兽 `a` 能直接攻击吗：对方场上没有怪兽；或者 `a` 可以直接攻击（`MonsterSpec.directAttack`）；
 或者装备着「可以直接攻击」的卡（`State.auraDirect`；效果被无效的怪兽也可以：这是装备卡的效果）；
+或者这回合别的卡的效果让它可以直接攻击（`Monster.direct`：外界异物）；
 或者 `a` 的「……的场合，这张卡可以直接攻击」的条件现在满足（`MonsterSpec.directIf`）。
 「不能直接攻击」的怪兽（`Monster.limit`、`Monster.directBarred`）都不行（ygopro 的 `EFFECT_CANNOT_DIRECT_ATTACK`） -/
 def State.canDirect (s : State) (a : Monster) : Bool :=
   a.limit != .noDirect && !a.directBarred &&
-    (s.opp.monsters.isEmpty || a.spec.directAttack || s.auraDirect a || a.spec.directIf.any (s.directCond a))
+    (s.opp.monsters.isEmpty || a.spec.directAttack || a.direct || s.auraDirect a ||
+      a.spec.directIf.any (s.directCond a))
 
 /-- 攻击还能继续吗：攻击的怪兽还在、还是攻击表示，攻击对象还在；直接攻击的话，还能直接攻击（`State.canDirect`：
 对方场上还是没有怪兽，或者这只怪兽能直接攻击，或者直接攻击的条件还满足） -/
@@ -3664,9 +3755,13 @@ def State.refFor (s : State) (who : Side) : Effect → Option Target → Option 
       else none
     | [] => none
   | .nothing, none => some none
-  | .attach f, some (.monster side i) =>
+  | .attach f g, some (.monster side i) =>
     match (s.player side).monsters[i]? with
-    | some m => if f.matches who side m then some (some (.monster m.id)) else none
+    | some m =>
+      -- 强夺（`g`）：对方的怪兽，控制权能变更，自己的怪兽区放得下（ygopro 的 `IsControlerCanBeChanged`）
+      if f.matches who side m && (!g || (side == who.other && !m.steady && m.takeZones.any (s.roomFor who m))) then
+        some (some (.monster m.id))
+      else none
     | none => none
   | .destroyMonster f _, some (.monster side i) =>
     match (s.player side).monsters[i]? with
@@ -3754,15 +3849,21 @@ def State.refFor (s : State) (who : Side) : Effect → Option Target → Option 
         decide (is.length + js.length ≤ n) && (both || (match who with | .mine => is | .opp => js).isEmpty) then
       some (some (.graves (s.me.graveRefs is) (s.opp.graveRefs js)))
     else none
-  | .control f nd, some (.take side i z) =>
+  | .control f h, some (.take side i z) =>
     match (s.player side).monsters[i]? with
     | some m =>
-      -- 对方场上满足条件的怪兽，自己的怪兽区放得下（ygopro 的 `IsControlerCanBeChanged`）
-      if side == who.other && f.matches who side m && (!nd || m.spec.summonable) &&
-          placeOk who (s.player who).monsters (s.player side).monsters m.spec.isLink false z then
+      -- 对方（`TakeHow.give`：自己）场上满足条件的怪兽，控制权能变更，得到它的一方放得下（ygopro 的
+      -- `IsControlerCanBeChanged`；灵使、外界异物是 `IsAbleToChangeControler`，见 `State.takeRoom`）
+      if side == (if h.how == .give then who else who.other) && f.matches who side m && s.takeIf side m h.only &&
+          !m.steady && s.takeRoom side.other m h z then
         some (some (.take m.id z))
       else none
     | none => none
+  | .controlAll f, none =>
+    -- 对方场上有这样的怪兽，自己的怪兽区全部放得下（这样的怪兽是有等级的，不是连接怪兽）
+    let n := (s.player who.other).monsters.countP fun m => f.matches who who.other m && !m.steady
+    if 0 < n && mainCount (s.player who).monsters + n ≤ maxMonsters then some none else none
+  | .giveSelf, none => some none
   | .tokens t n opp, none => if s.tokensOk who t n opp then some none else none
   -- 这回合的保护：给自己场上的怪兽的总能发动（海龙神的加护）；给现在有的怪兽的要有这样的怪兽（亚马逊童军）
   | .ward (.field _) _, none => some none
@@ -3809,7 +3910,7 @@ def Cost.ok (c : Cost) (p : Player) (d : List Nat) : Bool :=
     strictlyIncreasing d && d.length == n && d.all (· < p.hand.length) && (pickIdxs d p.hand).all f.matches
   | .tribute n f _ =>
     strictlyIncreasing d && d.length == n && d.all (· < p.monsters.length) &&
-      (pickIdxs d p.monsters).all (f.matches .mine .mine)
+      (pickIdxs d p.monsters).all fun m => f.matches .mine .mine m && !m.noRelease
   | .banishTop _ need => d.isEmpty && decide (need ≤ p.deck.length)
   | .mill n => d.isEmpty && decide (n ≤ p.deck.length)
   | .banishGY n f need =>
@@ -4420,7 +4521,8 @@ def State.procCostOk (s : State) (n : Nat) : ProcCost → List Nat → Bool
   | .discard, [j] => decide (j < n) && decide (mainCount s.me.monsters < maxMonsters)
   | .tribute f, [j] =>
     match s.me.monsters[j]? with
-    | some m => f.matches m.toCard && decide (mainCount (dropIdxs [j] s.me.monsters) < maxMonsters)
+    | some m =>
+      f.matches m.toCard && !m.noRelease && decide (mainCount (dropIdxs [j] s.me.monsters) < maxMonsters)
     | none => false
   | .banish fs, cs =>
     strictlyIncreasing cs && cs.length == fs.length && cs.all (· < s.me.grave.length) &&
@@ -4675,10 +4777,11 @@ def IgnCost.handCost : IgnCost → Cost
 def State.ignTributesOk (s : State) (i : Nat) (c : IgnCost) (ts : List Nat) : Bool :=
   match c with
   | .none => ts.isEmpty
-  | .self => ts == [i]
+  | .self => ts == [i] && (s.me.monsters[i]?).all (!·.noRelease)
   | .tribute n f =>
     strictlyIncreasing ts && ts.all (· < s.me.monsters.length) && ts.length == n && decide (n ≤ 2) &&
-      (pickIdxs ts s.me.monsters).all (f.matches .mine .mine) && !(f.others && ts.contains i)
+      ((pickIdxs ts s.me.monsters).all fun m => f.matches .mine .mine m && !m.noRelease) &&
+      !(f.others && ts.contains i)
   | .detach n =>
     match s.me.monsters[i]? with
     | some m => m.detachOk n ts
@@ -4832,7 +4935,7 @@ def State.quickEffect (s : State) (i : Nat) (t : Option Target) (ds : List Nat) 
       if (s.window.isSome || who == .mine) && m.faceUp && q.ok && !(q.perCopy && m.onceUsed) &&
           !(q.nameOnce && s.used.contains (who, m.name, .quick)) &&
           s.quickOk who m q && decide (s.topSpeed ≤ 2) && !(s.player who).locked.contains m.name &&
-          m.detachOk q.detach ds then
+          !(q.tribute && m.noRelease) && m.detachOk q.detach ds then
         let s3 := s.payQuick who i q ds
         if s3.rangeFor t && s.aimPaid s3 (decide (0 < q.detach)) (.of who none false q.effect) q.effect t then
           match s3.refFor who q.effect t with
@@ -4923,9 +5026,15 @@ def State.stepCore (s : State) (a : Action) : Option State :=
     | p :: ps => s.pendStep p ps a
     | [] => s.stepPrio a
 
-/-- 执行一个动作。决斗已经结束时不能再做任何事。 -/
+/-- 每个动作之后看控制权要不要恢复（`State.regrip`）；因此诱发了效果、又没有打开着的窗口的话打开一个
+（`dmg`：动作之前在战斗中，也就是刚刚结束的是伤害步骤） -/
+def State.adjust (s : State) (dmg : Bool) : State :=
+  let t := s.regrip (!s.chain.isEmpty)
+  if t.window.isNone && t.hasPending then t.openTriggers dmg else t
+
+/-- 执行一个动作（`State.stepCore`、`State.adjust`）。决斗已经结束时不能再做任何事。 -/
 def State.step (s : State) (a : Action) : Option State :=
-  if s.gameOver then none else s.stepCore a
+  if s.gameOver then none else (s.stepCore a).map (·.adjust s.battle.isSome)
 
 /-- 依次执行一串动作（双方的动作按优先权交替出现在里面） -/
 def State.run (s : State) : List Action → Option State

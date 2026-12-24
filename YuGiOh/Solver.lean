@@ -48,11 +48,18 @@ theorem State.step_gameOver {s s' : State} {a : Action} (h : s.step a = some s')
     simpa using hg
 
 theorem State.step_core {s s' : State} {a : Action} (h : s.step a = some s') :
-    s.stepCore a = some s' := by
+    ∃ t, s.stepCore a = some t ∧ s' = t.adjust s.battle.isSome := by
   unfold State.step at h
   split at h
   · contradiction
-  · exact h
+  · cases ht : s.stepCore a with
+    | none => simp [ht] at h
+    | some t => simp only [ht, Option.map_some, Option.some.injEq] at h; exact ⟨t, rfl, h.symm⟩
+
+/-- 场上没有靠别的卡控制的怪兽（`Monster.grips`）的话，动作之后没有要恢复的控制权 -/
+theorem State.regrip_id {s : State} (h : (s.me.monsters ++ s.opp.monsters).all (·.grips.isEmpty) = true)
+    (wait : Bool) : s.regrip wait = s := by
+  simp only [State.regrip, h, ↓reduceIte]
 
 /-! ## 候选动作 -/
 
@@ -74,7 +81,7 @@ def IgnCost.choices (c : IgnCost) (i n nm nh : Nat) : List (List Nat) :=
 /-- 取对象的效果 -/
 def TrigEffect.targeted : TrigEffect → Bool
   | .destroyMonster .. | .destroySpellTrap | .destroyCards .. | .pump _ | .destroyCard _ _ | .banishGrave _
-  | .banishGraves .. | .control _ | .repos .. | .recover _ | .reborn .. => true
+  | .banishGraves .. | .control .. | .repos .. | .recover _ | .reborn .. => true
   | .setStat z => z.targeted
   | _ => false
 
@@ -83,7 +90,7 @@ def IgnEffect.targeted : IgnEffect → Bool
   | .halfTributeAtk => false
 
 def Effect.targeted : Effect → Bool
-  | .pump _ | .toFaceDown | .toAttack | .reborn .. | .removeSpellTrap _ | .attach _ | .destroyMonster ..
+  | .pump _ | .toFaceDown | .toAttack | .reborn .. | .removeSpellTrap _ | .attach .. | .destroyMonster ..
   | .destroyCard .. | .destroyCards .. | .recover .. | .banishGrave _ | .banishGraves .. | .bounce _ | .control _ _
   | .repos .. | .ward (.one ..) _ => true
   | .setStat z => z.targeted
@@ -550,7 +557,7 @@ theorem State.mem_ritualTargets {s : State} {who : Side} {f : CardFilter} {e : B
     split at hok
     · rename_i spec hk
       simp only [Bool.and_eq_true] at hok
-      obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hr, -⟩, hni⟩, hhi⟩, hha⟩, hfi⟩, hfa⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := hok
+      obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hr, -⟩, hni⟩, hhi⟩, hha⟩, hfi⟩, hfa⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := hok
       have hrit : (Option.map Card.isRitual (s.player who).hand[i]?).getD false = true := by
         simp [hc, Card.isRitual, hk, hr]
       have hni' : hs.contains i = false := by simpa using hni
@@ -1158,8 +1165,8 @@ theorem State.mem_ignChoices {s : State} {i : Nat} {c : IgnCost} {ts : List Nat}
     simp only [State.ignTributesOk, List.isEmpty_iff] at h
     simp [IgnCost.choices, h]
   | self =>
-    simp only [State.ignTributesOk, beq_iff_eq] at h
-    simp [IgnCost.choices, h]
+    simp only [State.ignTributesOk, Bool.and_eq_true, beq_iff_eq] at h
+    simp [IgnCost.choices, h.1]
   | tribute k f =>
     simp only [State.ignTributesOk, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at h
     simp only [IgnCost.choices, List.mem_filter, beq_iff_eq]
@@ -1468,7 +1475,7 @@ theorem State.stepCore_cons {s : State} {p : Pend} {ps : List Pend} (hr : s.reso
 /-- 任何一方能合法执行的任何动作都在候选列表里（枚举没有遗漏） -/
 theorem State.mem_candidates {s s' : State} {a : Action} (h : s.step a = some s') :
     a ∈ s.candidates := by
-  have hc := State.step_core h
+  obtain ⟨s', hc, -⟩ := State.step_core h
   unfold State.candidates
   cases hr : s.resolving with
   | some neg =>

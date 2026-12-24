@@ -502,6 +502,12 @@ KEYWORD_SENTENCES = {
     # only, not Sets or Special Summons) the card gets `EFFECT_CANNOT_ATTACK` until the End Phase; it is disabled with
     # the card's effects. Tardy Orc.
     "This card cannot attack the turn it is Normal Summoned.": "lateAttack",
+    # `MonsterSpec.steady` (`Monster.steady`): `EFFECT_CANNOT_CHANGE_CONTROL` with EFFECT_FLAG_SINGLE_RANGE in the
+    # Monster Zone: face-up and not negated (`IsControlerCanBeChanged` and `field::get_control` skip it). Mataza the
+    # Zapper, Botanical Lion, Horus the Black Flame Dragon LV4, Blindly Loyal Goblin.
+    "Control of this face-up card on the field cannot switch.": "steady",
+    "Control of this face-up card cannot switch.": "steady",
+    "As long as this card remains face-up on the field, control of this card cannot switch.": "steady",
     # `MonsterSpec.lockAttack` (`State.monsterBlocked`): `EFFECT_CANNOT_ATTACK` on the opponent's monsters with
     # `STATUS_SUMMON_TURN`, `STATUS_FLIP_SUMMON_TURN` or `STATUS_SPSUMMON_TURN` (Lua `IsStatus` is true for any of the
     # bits; `MonsterFilter.fresh`, `Monster.fresh`; a Set monster has `STATUS_SUMMON_TURN` too). Big-Tusked Mammoth.
@@ -519,7 +525,7 @@ KEYWORD_ZH = {"piercing": "贯穿", "directAttack": "直接攻击", "doubleAttac
               "defAtBattleEnd": "攻击的场合战斗阶段结束时变成守备表示",
               "combo": "自己的主要阶段 1 有 2 环以上的连锁发生过的场合，这回合可以攻击 2 次",
               "noSTOnAttack": "这张卡攻击的场合，对方直到伤害步骤结束时魔法·陷阱卡不能发动",
-              "lateAttack": "这张卡在通常召唤的回合不能攻击",
+              "lateAttack": "这张卡在通常召唤的回合不能攻击", "steady": "控制权不能变更",
               "lockAttack := some { side := some .opp, fresh := true }": "对方场上的怪兽在召唤·反转召唤·特殊召唤的回合不能攻击"}
 
 # "Destroy the 1 Attack Position monster on the field with the highest ATK (your choice, if tied)." and the like
@@ -1811,10 +1817,13 @@ SPELL_TEMPLATES += [(TRIBUTE_COST, tribute_cost_spell), (MILL_COST, mill_cost_sp
 
 # "Target 1 monster your opponent controls; take control of it until the End Phase." (`Effect.control`): Change of
 # Heart; Brain Control ("Pay 800 LP, then target 1 face-up monster your opponent controls that can be Normal
-# Summoned/Set": `summonable`, not an Extra Deck monster; Ritual Monsters and monsters that cannot be Normal Summoned
-# are not in the model). "until the End Phase" is beyond the modeled turn. The ygopro scripts check that the monster
-# can still be moved (a free zone) when it is targeted, and take control of it only if it is still there (and
-# still face-up for Brain Control) on resolution.
+# Summoned/Set": `TakeIf.summonable`, not an Extra Deck monster; Ritual Monsters and monsters that cannot be Normal
+# Summoned are not in the model). "until the End Phase" is beyond the modeled turn. The ygopro scripts check that the
+# monster can still be moved (a free zone) when it is targeted, and take control of it only if it is still there (and
+# still face-up for Brain Control) on resolution. Mind Control (`TakeHow.bound`): EFFECT_CANNOT_ATTACK,
+# EFFECT_UNRELEASABLE_SUM and EFFECT_UNRELEASABLE_NONSUM on the monster until the End Phase. Shien's Spy
+# (`TakeHow.give`): the other way round, a face-up monster you control goes to your opponent (`GetControl(tc,1-tp)`,
+# not checked again on resolution).
 CONTROL_SPELL = (r"(?:Pay (\d+) LP, then t|T)arget 1 (face-up )?monster your opponent controls( that can be Normal "
                  r"Summoned/Set)?; take control of (?:it|that target) until the End Phase\.")
 
@@ -1822,10 +1831,16 @@ CONTROL_SPELL = (r"(?:Pay (\d+) LP, then t|T)arget 1 (face-up )?monster your opp
 def control_spell(m: re.Match) -> tuple[str, str | None]:
     """The `Effect` and the `Cost` of a spell matched with CONTROL_SPELL."""
     f = lean_filter(None) if m[2] else lean_filter(None, faceDown="true")
-    return ".control " + f + (" true" if m[3] else ""), (f".payLP {m[1]}" if m[1] else None)
+    return ".control " + f + (" { only := .summonable }" if m[3] else ""), (f".payLP {m[1]}" if m[1] else None)
 
 
-SPELL_TEMPLATES += [(CONTROL_SPELL, control_spell)]
+SPELL_TEMPLATES += [
+    (CONTROL_SPELL, control_spell),
+    (r"Target 1 monster your opponent controls; until the End Phase, take control of that target, but it cannot "
+     r"declare an attack or be Tributed\.", lambda m: ".control { faceDown := true } { how := .bound }"),
+    (r"Target 1 face-up monster you control; give control of it to your opponent until the End Phase of this turn\.",
+     lambda m: ".control {} { how := .give }"),
+]
 
 # Effect Monsters whose whole text is one ignition effect activated from the hand (`Trigger.main` in
 # `MonsterSpec.handTrap`, Spell Speed 1: your Main Phase, open state): "You can discard this card to add 1 "Necrovalley"
@@ -2383,6 +2398,19 @@ MONSTER_TRIGGER_TEMPLATES = [
     (rf"FLIP: Take control of 1 face-up {CONTROL_WHO}monster on your opponent's side of the field until the end of "
      rf"(?:this turn|the End Phase)\.",
      lambda m: trig(".flip", ".control " + lean_filter(m[1].strip() or None))),
+    # "FLIP: Target 1 EARTH monster your opponent controls; take control of that monster while this card is face-up on
+    # the field." (`TakeHow.hold`): the script gives the monster EFFECT_SET_CONTROL with the condition that this card
+    # still has it as its card target (`SetCardTarget`: lost when this card leaves the field or is turned face-down),
+    # no check of the zones when it is targeted, and only `IsRelateToEffect` on resolution (`State.regrip`). The 6
+    # Charmers.
+    (rf"FLIP: (?:Target|Take control of) 1 ({ATTR_RE}) monster your opponent controls(?:; take control of that "
+     r"monster|,) while this card (?:is|remains) face-up on the field\.",
+     lambda m: trig(".flip", f".control {lean_filter(m[1])} {{ how := .hold }}")),
+    # Jowls of Dark Demise (`TakeHow.direct`): a face-down monster too, EFFECT_DIRECT_ATTACK until the End Phase
+    # (`Monster.direct`) if the control changed.
+    (r"FLIP: Target 1 monster your opponent controls; gain control of it \(until the End Phase\), and if you do, it "
+     r"can attack your opponent directly this turn\.",
+     lambda m: trig(".flip", ".control { faceDown := true } { how := .direct }")),
     (r"FLIP: Target 1 monster on the field; destroy (?:it|that target)\.",
      lambda m: trig(".flip", ".destroyMonster { faceDown := true }")),
     (r"FLIP: Target 1 monster your opponent controls; destroy (?:it|that target)\.",
@@ -3003,6 +3031,14 @@ def pump_trig(m: re.Match) -> str:
 
 
 TRIG_DOES = [
+    # Taking control of a target (`TrigEffect.control`), checked again on resolution: a face-down one
+    # (`TakeIf.faceDown`, Ally of Justice Enemy Catcher), one with 0 ATK (`TakeIf.noAtk`, Reptilianne Viper).
+    (r"(?P<opt>[Yy]ou can) target 1 face-down Defense Position monster your opponent controls; take control of that "
+     r"target until the End Phase\.", lambda m: ".control { faceDown := true } { only := .faceDown }"),
+    (r"(?P<opt>[Yy]ou can) select and take control of 1 face-up monster with 0 ATK your opponent controls\.",
+     lambda m: ".control {} { only := .noAtk }"),
+    # D.D. Guide (`TrigEffect.giveSelf`): mandatory, if this card is still face-up on resolution
+    (r"(?P<opt>give) control of it to your opponent\.", lambda m: ".giveSelf"),
     (rf"(?P<opt>{LATER})\.", lambda m: ".later"),
     # "draw cards until you have 5 cards in your hand." (`TrigEffect.drawTo`): Yamata Dragon, mandatory, the number of
     # cards is counted at resolution.
@@ -3366,6 +3402,23 @@ IGNITION_TEMPLATES = [
     # it turns face-down). No "Once per turn": the target check stops a second activation.
     (r"Discard 1 card from your hand during your Main Phase 1\. This monster can attack twice during the Battle "
      r"Phase of this turn\.", lambda m: ign(".trig .twice", ".discard 1 { sort := .any }")),
+    # Taking control of a target (`TrigEffect.control`). Number 11: Big Eye (a face-down one too) and Number 34:
+    # Terror-Byte only check on resolution that the target is still there (`Take.loose`); Naturia Fruitfly checks the 0
+    # DEF again (`TakeIf.noDfn`).
+    (ONCE + DETACH_TARGET + r"monster your opponent controls; take control of that monster\." + NO_ATTACK,
+     lambda m: ign(".trig (.control { faceDown := true } { loose := true })", f".detach {m[2]}", once=bool(m[1]),
+                   no_attack=bool(m[3]))),
+    (ONCE + DETACH_TARGET + r"Level (\d+) or lower Attack Position monster your opponent controls; gain control of it "
+     r"until the End Phase\.",
+     lambda m: ign(f".trig (.control {lean_filter(maxLevel=m[3], minLevel='1', defense='some false')} "
+                   "{ loose := true })", f".detach {m[2]}", once=bool(m[1]))),
+    (ONCE + r"You can target 1 monster your opponent controls with 0 DEF; take control of that target until the End "
+     r"Phase\.", lambda m: ign(".trig (.control {} { only := .noDfn })", once=bool(m[1]))),
+    # All of them (`TrigEffect.controlAll`): Possessed Dark Soul needs at least one, and a free zone for each (this card
+    # leaves one).
+    (r"You can Tribute this face-up card; take control of all face-up Level (\d+) or lower monsters your opponent "
+     r"currently controls\.",
+     lambda m: ign(f".trig (.controlAll {lean_filter(maxLevel=m[1], minLevel='1')})", ".self")),
     # Banishing a card from the opponent's GY (`TrigEffect.banishGrave`): Card Ejector.
     (ONCE + r"You can target 1 " + GRAVE_WHAT + r" in your opponent's (?:GY|Graveyard)" + BANISH_TARGET,
      lambda m: ign(f".trig (.banishGrave {grave_filter(m[2])})", once=bool(m[1]))),
@@ -3709,6 +3762,11 @@ EQUIP_TEMPLATES = [
      r"equip it with this card\. When this card leaves the field, destroy that monster\.",
      lambda m: {"effect": ".reborn true (pile := .banished)", "cost": f".discard {m[1]}", "auras": [],
                 "bond": "{ always := true }"}),
+    # Snatch Steal (`Effect.attach` with `grab`): EFFECT_SET_CONTROL of EFFECT_TYPE_EQUIP, so the control goes back when
+    # this card leaves the field (`State.grab`, `State.regrip`); `IsFaceup() and IsControlerCanBeChanged()`. The LP gain
+    # in the opponent's Standby Phase is left out (PHASE_SENTENCE).
+    (r"Equip only to an opponent's monster\. Take control of the equipped monster\.",
+     lambda m: {"effect": ".attach { side := some .opp } true", "auras": []}),
     # Cyber Shield: `EFFECT_EQUIP_LIMIT` is `c:IsCode(76812113,12206212)` (`MonsterFilter.names`).
     (r'Equip only to ("[^"]+"(?: or "[^"]+")?)\. It gains (\d+) ATK\.',
      lambda m: equip_auras(names_filter(m[1]), stats(int(m[2])))),
@@ -6723,7 +6781,8 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
          "不受战斗伤害 / 给与或者受到的战斗伤害变成一半 / 只能直接攻击 / "
          "召唤规则的特殊召唤 / 可以作为 2 只的数量解放 / 可以不用解放作召唤 / "
          "只在伤害步骤内的攻击力变化 / 封锁陷阱卡 / 封锁特殊召唤 / 召唤成功时陷阱卡不能发动 / 攻击之后变成守备表示 / 连击 / "
-         "不能选择为攻击对象 / 有条件的直接攻击 / 攻击时对方魔法·陷阱卡不能发动 / 召唤的回合不能攻击的固定写法"
+         "不能选择为攻击对象 / 有条件的直接攻击 / 攻击时对方魔法·陷阱卡不能发动 / 召唤的回合不能攻击 / "
+         "控制权不能变更的固定写法"
          "（封锁特殊召唤的前面可以是「这张卡不能特殊召唤」），"
          "或者整段符合一个手坑、从手卡发动的起动效果、诱发效果、起动效果、诱发即时效果的模板"
          "（也可以是贯穿 / 直接攻击 / 不能选择为攻击对象加上一个诱发效果）；开头是从墓地除外卡作为代价的召唤规则"

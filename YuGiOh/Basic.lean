@@ -269,6 +269,7 @@
   一律不破坏；ygopro 的脚本里有的卡这样处理（地帝 格兰玛格、雪人食人怪），有的只看对象还在不在场上
   （终焉守护者 阿德琉斯），只有对象在连锁上被变成里侧表示时两者不一样。
 * 得到控制权（`Effect.control`）：「直到结束阶段」「直到下次的结束阶段」在建模的回合之外，相当于这回合一直是自己的。
+  组成连锁的时候（比如作为代价解放了灵使）回到原来控制者的怪兽放不下的话，等到连锁开始结算才破坏（`State.regrip`）。
   放的位置在发动时就和对象一起选（真实游戏里结算时才选）；选的那一格结算时已经放不下的话那只怪兽破坏
   （真实游戏里只在主要怪兽区满了时才破坏）。反转效果的对象也要自己的怪兽区放得下（ygopro 里怪兽效果不看这一点，
   放不下的话结算时破坏）。
@@ -706,6 +707,46 @@ inductive AtkLimit where
   | noDirect
   | noAttack
   deriving Repr, DecidableEq
+
+/-- 得到控制权的效果只能选什么样的怪兽（`Take.only`，除了 `MonsterFilter` 以外的条件；`State.takeIf`） -/
+inductive TakeIf where
+  | any
+  /-- 可以通常召唤·盖放的怪兽（`MonsterSpec.summonable`）。洗脑 -/
+  | summonable
+  /-- 现在的攻击力是 0 的表侧表示怪兽。爬虫妖蛇 -/
+  | noAtk
+  /-- 现在的守备力是 0 的表侧表示怪兽（连接怪兽没有守备力，不行）。自然飞蝇 -/
+  | noDfn
+  /-- 里侧守备表示的怪兽。正义盟军 擒敌乌贼 -/
+  | faceDown
+  deriving Repr, DecidableEq
+
+/-- 控制权怎么转移（`Take.how`） -/
+inductive TakeHow where
+  /-- 自己得到对方的怪兽：「直到结束阶段」，或者没有写期限（No.11 巨眼） -/
+  | plain
+  /-- 只要这张卡表侧表示在场上，自己得到对方的怪兽（`Monster.hook`、`State.regrip`）。地灵使 奥丝 这些灵使。
+  发动时不看自己的怪兽区放不放得下（ygopro 的 `IsAbleToChangeControler`；`State.takeRoom`） -/
+  | hold
+  /-- 那只怪兽这回合可以直接攻击（`Monster.direct`）；发动时不看放不放得下。外界异物 -/
+  | direct
+  /-- 那只怪兽这回合不能攻击，也不能解放（`Monster.noRelease`）。精神操作 -/
+  | bound
+  /-- 自己的怪兽的控制权交给对方。紫炎的间者 -/
+  | give
+  deriving Repr, DecidableEq
+
+/-- 得到控制权的效果（`Effect.control`）的条件和做法 -/
+structure Take where
+  only : TakeIf := .any
+  how : TakeHow := .plain
+  /-- 结算时不再看条件（`MonsterFilter`、`Take.only`），那只怪兽还在场上就行：No.34 电脑兽 太字节。
+  `how` 不是 `plain` 的（灵使、外界异物、精神操作、紫炎的间者）也都不再看（`Take.again`） -/
+  loose : Bool := false
+  deriving Repr, DecidableEq
+
+/-- 结算时还要再看一次条件吗 -/
+def Take.again (h : Take) : Bool := h.how == .plain && !h.loose
 
 /-- 效果从哪里特殊召唤怪兽（`Effect.summonCard`）：自己的手卡、卡组、墓地里写着的几处，结算时选从哪一处拿 -/
 structure SummonFrom where
@@ -1162,8 +1203,10 @@ inductive Effect where
   | negateSummon (f : MonsterFilter) (fate : Fate)
   /-- 发动时没有效果，只是把卡放到场上（场地魔法、永续魔法、永续陷阱） -/
   | nothing
-  /-- 以满足 `f` 的 1 只怪兽为对象：结算时这张卡留在场上，作用于这只怪兽。装备魔法、六芒星之咒缚 -/
-  | attach (f : MonsterFilter)
+  /-- 以满足 `f` 的 1 只怪兽为对象：结算时这张卡留在场上，作用于这只怪兽。装备魔法、六芒星之咒缚。
+  `grab` 为真时：这张卡装备着的时候自己得到那只怪兽的控制权（`State.grab`、`State.regrip`），所以只能选控制权能变更、
+  自己的怪兽区放得下的怪兽。强夺 -/
+  | attach (f : MonsterFilter) (grab : Bool := false)
   /-- 以满足 `f` 的场上 1 只怪兽为对象，破坏。食人虫。条件有表示形式（盾碎的守备表示）、怪兽的种类
   （融合体驱除装置的融合怪兽）的话，结算时对象不再是那种表示形式、变成了里侧表示就不破坏（`MonsterFilter.stillOk`）。
   `banish` 为真时除外：东方龙（对方场上的同调怪兽） -/
@@ -1229,15 +1272,20 @@ inductive Effect where
   「送去墓地时」的效果不诱发。会让局面「变大」（`Effect.safe`、`Effect.growth`）：只能选盖放的魔法陷阱卡时安全，
   能选表侧表示的魔法陷阱卡时要有丢弃手卡的代价（`CardKind.effect?`） -/
   | bounce (f : FieldFilter)
-  /-- 以对方场上 1 只满足 `f` 的怪兽为对象（`summonable` 为真时只限可以通常召唤、盖放的怪兽，
-  `MonsterSpec.summonable`：不是额外卡组的怪兽、仪式怪兽、「这张卡不能通常召唤」的怪兽），得到它的控制权，
-  放在自己的 `zone`（发动时和对象一起选，`Target.take`；连接怪兽选主要怪兽区的一格，其他怪兽是 `.main`）。
+  /-- 以对方场上 1 只满足 `f`、`h.only` 的怪兽为对象（`Take`；`h.how` 是 `give` 的话以自己场上的怪兽为对象，交给对方），
+  得到它的控制权，放在自己的 `zone`（发动时和对象一起选，`Target.take`；连接怪兽选主要怪兽区的一格，其他怪兽是
+  `.main`）。「控制权不能变更」的怪兽（`MonsterSpec.steady`）不能选。
   心变、洗脑（支付 800 基本分，表侧表示的、可以通常召唤的怪兽）、恶魔驯服者（反转，恶魔族）。
   「直到结束阶段」：模型只到这回合结束，控制权在这之前不会回去。
   结算时对象已经不在对方场上、或者不再满足条件（比如变成了里侧表示）的话不处理；自己主要怪兽区放不下的话那只怪兽破坏
   （ygopro 的 `get_control`）。控制权转移不是召唤，那只怪兽的攻击次数、表示形式、这回合召唤过没有都不变；
   持有者不变（`Monster.foreign` 反过来），离场时回到持有者的墓地；装备在它身上的卡还连着它 -/
-  | control (f : MonsterFilter) (summonable : Bool := false)
+  | control (f : MonsterFilter) (h : Take := {})
+  /-- 不取对象，得到对方场上满足 `f` 的全部怪兽的控制权（`State.handAll`）。发动时要有这样的怪兽，自己的怪兽区要全部放得下。
+  凭依的血魂（表侧表示的 3 星以下） -/
+  | controlAll (f : MonsterFilter)
+  /-- 这张卡（记在这一环上，`TrigEffect.selfRef`）的控制权交给对方。异次元的案内人 -/
+  | giveSelf
   /-- 在自己场上（`opp` 为真时在对方场上）把 `n` 只衍生物 `t` 表侧守备表示特殊召唤（特殊召唤的是发动的一方）。
   替罪羊（4 只羊衍生物）、迷途的羔羊（2 只）、动态密码（1 只）、竹头木屑（在对方场上 2 只）。
   那一方的主要怪兽区要放得下 `n` 只、要能特殊召唤这种衍生物（`State.maySpecial`）才能发动；
@@ -1320,7 +1368,7 @@ def Effect.aimsEvent : Effect → Bool
 /-- 取对象的效果（`Source.aims`；ygopro 的 `EFFECT_FLAG_CARD_TARGET`） -/
 def Effect.aims : Effect → Bool
   | .setStat z => z.targeted
-  | .pump _ | .toFaceDown | .toAttack | .repos .. | .reborn .. | .removeSpellTrap _ | .attach _ | .destroyMonster ..
+  | .pump _ | .toFaceDown | .toAttack | .repos .. | .reborn .. | .removeSpellTrap _ | .attach .. | .destroyMonster ..
   | .destroyCard .. | .destroyCards .. | .bounce _ | .recover .. | .banishGrave _ | .banishGraves .. | .control .. =>
     true
   | .ward (.one ..) _ => true
@@ -1476,8 +1524,13 @@ inductive TrigEffect where
   | bounceSets (mine opp : Bool)
   /-- 以对方墓地（`both` 为真时：双方的墓地）最多 `n` 张满足 `f` 的卡为对象，除外（`Effect.banishGraves`）。夜尽巫师 -/
   | banishGraves (f : CardFilter) (n : Nat) (both : Bool := false)
-  /-- 以对方场上满足 `f` 的 1 只怪兽为对象，得到控制权（`Effect.control`）。恶魔驯服者、龙骑手 -/
-  | control (f : MonsterFilter)
+  /-- 以对方场上满足 `f` 的 1 只怪兽为对象，得到控制权（`Effect.control`）。恶魔驯服者、龙骑手、地灵使 奥丝、
+  No.11 巨眼、爬虫妖蛇 -/
+  | control (f : MonsterFilter) (h : Take := {})
+  /-- 得到对方场上满足 `f` 的全部怪兽的控制权（`Effect.controlAll`）。凭依的血魂 -/
+  | controlAll (f : MonsterFilter)
+  /-- 这张卡的控制权交给对方（`Effect.giveSelf`）。异次元的案内人 -/
+  | giveSelf
   /-- 怪兽全部改变表示形式（`Effect.positions`）。重力球（反转）、星圣·毕星团 -/
   | positions (mine opp : Bool) (p : PosMap)
   /-- 以 1 只怪兽为对象改变表示形式（`Effect.repos`）。巴尔萨斯异虫、侍刀男爵 -/
@@ -1556,7 +1609,9 @@ def TrigEffect.toEffect : TrigEffect → Effect
   | .banishGraves f n b => .banishGraves f n b
   | .sweep w => .sweep w
   | .bounceSets a b => .bounceSets a b
-  | .control f => .control f
+  | .control f h => .control f h
+  | .controlAll f => .controlAll f
+  | .giveSelf => .giveSelf
   | .positions a b p => .positions a b p
   | .repos a b p => .repos a b p
   | .handReset n => .handReset n
@@ -2309,6 +2364,9 @@ structure MonsterSpec where
   onlyDirect : Bool := false
   /-- 「这张卡不能直接攻击」（`NoDirect`、`Monster.directBarred`）。暗黑英雄 尸魔侠、No.17 海恶龙（没有素材的时候） -/
   noDirect : Option NoDirect := none
+  /-- 「这张卡的控制权不能变更」（`Monster.steady`；ygopro 的 `EFFECT_CANNOT_CHANGE_CONTROL`）：表侧表示、效果没有被
+  无效的时候。植物狮子、盲信的哥布林、荷鲁斯之黑炎龙 LV4、奇袭的又佐 -/
+  steady : Bool := false
   deriving Repr, DecidableEq
 
 /-- 场地魔法、永续魔法的「只在伤害计算时」的攻击力·守备力变化（`Aura.clash`，`State.clashMods`）：伤害步骤里
@@ -2577,6 +2635,16 @@ structure Monster where
   token : Bool := false
   /-- 不能为上级召唤而解放（替罪羊的羊衍生物） -/
   noTribute : Bool := false
+  /-- 这回合不能解放：为上级召唤（这时 `noTribute` 也是真）、仪式召唤，作为代价都不行（精神操作，`Take.mark`；ygopro 的
+  `EFFECT_UNRELEASABLE_SUM`、`EFFECT_UNRELEASABLE_NONSUM`）。离场、变成里侧表示时消失 -/
+  noRelease : Bool := false
+  /-- 这回合可以直接攻击：别的卡的效果给的（外界异物，`Take.mark`）。离场、变成里侧表示时消失 -/
+  direct : Bool := false
+  /-- 控制权由谁、靠哪张卡（`some n`：编号 `n` 的卡表侧表示在场上的时候才算）决定，后来的在前面；最后一条是 `none`：
+  没有这些卡的时候是谁的。空的话谁控制就是谁的。灵使、强夺（`Monster.hook`）；
+  那张卡离场、变成里侧表示的话那一条作废，控制权按剩下的第一条（`State.regrip`；ygopro 的
+  `card::refresh_control_status`）。这只怪兽变成里侧表示的话靠卡的都作废；离场时消失 -/
+  grips : List (Side × Option Nat) := []
   /-- 这回合这只怪兽攻击、进入过伤害步骤（ygopro 的 `GetAttackedCount`：攻击被无效、攻击对象不在了这些没有进入伤害
   步骤的不算）。伤害步骤结束时记下（`State.endDamageStep`），战斗阶段结束时用（`MonsterSpec.defAtBattleEnd`） -/
   battled : Bool := false
@@ -3136,7 +3204,8 @@ def MonsterSpec.strip (m : MonsterSpec) : MonsterSpec :=
            inBattle := [], noTraps := false, foeNoTrapsInBattle := false, spLock := none, spLockFoe := false,
            sumNoTraps := false, defAfterAttack := false, defAtBattleEnd := false, screen := none,
            directIf := none, noSTOnAttack := false, lateAttack := false, lockAttack := none, twiceWith := none,
-           halfDeals := false, halfTakes := false, onlyDirect := false, noDirect := none }
+           halfDeals := false, halfTakes := false, onlyDirect := false, noDirect := none,
+           steady := false }
 
 /-- 这只怪兽的效果无效（禁忌的圣杯、废品同调士）：去掉持续效果（`MonsterSpec.strip`），记下原本的样子（`Monster.base`），
 它自己的效果给自己的攻击力·守备力变化也消失（`Monster.own`、`Fix.own`、`Monster.made`），
@@ -3412,6 +3481,28 @@ def Monster.takeZones (m : Monster) : List Zone :=
 /-- 控制权转移到对方之后的怪兽 `m`（放在 `z`）：持有者不变，所以「持有者是控制者的对手」反过来，超量素材也一样 -/
 def Monster.taken (m : Monster) (z : Zone) : Monster :=
   { m with foreign := !m.foreign, zone := z, xyzMats := m.xyzMats.map fun x => (x.1, !x.2) }
+
+/-- 控制权现在不能变更（`MonsterSpec.steady`；ygopro 的 `card::is_capable_change_control`） -/
+def Monster.steady (m : Monster) : Bool := m.spec.steady && m.faceUp
+
+/-- 只要编号 `n` 的卡表侧表示在场上，控制权就是 `to` 的（`Monster.grips`）；`old` 是现在的控制者 -/
+def Monster.hook (to : Side) (n : Nat) (old : Side) (m : Monster) : Monster :=
+  { m with grips := (to, some n) :: if m.grips.isEmpty then [(old, none)] else m.grips }
+
+/-- 控制权该是 `side` 的（`Monster.grips` 的第一条） -/
+def Monster.heldBy (side : Side) (m : Monster) : Bool := m.grips.head?.any (·.1 == side)
+
+/-- 没有靠卡的了：谁控制就是谁的 -/
+def Monster.tidy (m : Monster) : Monster := if m.grips.all (·.2.isNone) then { m with grips := [] } else m
+
+/-- 控制权因为 `h`（发动效果的怪兽是 `n`）从 `old` 变成 `to` 之后的怪兽。不是靠卡的话，以前靠卡的都不算了
+（后来的效果优先，而且一直有效） -/
+def Take.mark (h : Take) (to old : Side) (n : Option Nat) (m : Monster) : Monster :=
+  match h.how, n with
+  | .hold, some n => m.hook to n old
+  | .direct, _ => { m with grips := [], direct := true }
+  | .bound, _ => { m with grips := [], limit := .noAttack, noTribute := true, noRelease := true }
+  | _, _ => { m with grips := [] }
 
 /-- 融合怪兽的素材有几个（其他卡是 0） -/
 def Card.fusionSlots (c : Card) : Nat :=
