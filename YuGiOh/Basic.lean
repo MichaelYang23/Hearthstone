@@ -27,6 +27,11 @@
   `field::select_tribute` 一样：解放的只数不超过要解放的数量，算作的数量合计不少于它）；效果无效的话只算 1 只。
   「……的场合，这张卡可以不用解放作召唤」（`MonsterSpec.freeSummon`，电子鲨、星间龙 秒差龙、疾风之暗黑骑士 盖亚）：
   条件（`ProcCond`）成立的话，5 星以上的这张卡也可以不解放通常召唤（不能盖放；ygopro 的 `EFFECT_SUMMON_PROC`）；
+  「可以把 1 只……怪兽解放作上级召唤」（`MonsterSpec.oneTribute`，光神机-轰龙、核成魔神 华拉法、堕天使 迪赛尔）：7 星以上的
+  这张卡也可以只解放 1 只满足条件的怪兽召唤（同样是 `EFFECT_SUMMON_PROC`），写着能盖放的（迪赛尔）才能这样盖放；永续魔法
+  上级召唤力（`Aura.oneTribute`）让自己所有 7 星以上的怪兽都能只解放 1 只 5 星以上的怪兽召唤、盖放。解放的怪兽必须是某个属性的
+  （`MonsterSpec.tributeAttrs`，鲛颚人）；「把……怪兽解放作上级召唤的场合」的效果（`TrigWhen.raised`，战甲机人 铠电合、虎龙、
+  次世代军队）看解放的怪兽在场上时的卡；
 * 召唤规则的特殊召唤（`MonsterSpec.proc`，电子龙、诡术师）：自己的主要阶段、开放状态下，满足条件（`ProcCond`）、
   支付代价（`ProcCost`，丢弃手卡、解放怪兽或者从墓地除外卡）就能把手卡的这张卡特殊召唤，不入连锁，不占通常召唤的次数；
   之后有一次响应窗口。「不能特殊召唤」的誓约也管它（`SpHow.proc`）。「这张卡不能通常召唤」的怪兽（`MonsterSpec.nomi`，
@@ -243,7 +248,8 @@
   其他效果（比如雷击破坏所有怪兽）结算时发生的事都算同时发生。
 * 起动效果只收录代价里有解放、取除超量素材或者丢弃手卡的，或者「1 回合 1 次」、「这个卡名的效果 1 回合只能使用 1 次」的
   （这样一回合里能发动的次数有限，见 `TurnBound.lean`），解放最多 2 只。
-  「把这张卡送去墓地」和「解放这张卡」一样处理（这一阶段没有区分「被解放」的效果）。
+  代价是「把这张卡送去墓地」的不是解放（`IgnCost.self` 的 `send`）。结算时从墓地特殊召唤怪兽的起动效果（替换蛙、
+  龙骑兵团-黑枪龙）不收录：两只能互相特殊召唤的话，只限「1 回合 1 次」的效果可以无限发动下去。
 * 诱发即时效果只收录代价是解放这张卡、或者「1 回合 1 次」的，而且效果结算之后不会让局面「变大」
   （`Effect.safe`：不收录变成里侧表示、特殊召唤这类效果），这样一回合里能发动的次数有限（见 `TurnBound.lean`）。
   「表侧表示在场上只能使用 1 次」（雷魔神-桑迦）当作「1 回合 1 次」处理（只建模一个回合，它离场或者变成里侧表示
@@ -387,6 +393,8 @@ structure MonsterFilter where
   notNames : List String := []
   /-- 只限没有效果的怪兽（`MonsterSpec.normal`、`MonsterSpec.plain`；ygopro 的 `not c:IsType(TYPE_EFFECT)`）。马骨的对价 -/
   noFx : Bool := false
+  /-- 衍生物以外的（`Monster.token`）。投人的巨魔（「衍生物以外的通常怪兽」：衍生物也是通常怪兽） -/
+  noToken : Bool := false
   deriving Repr, DecidableEq
 
 /-- 表示形式 -/
@@ -839,6 +847,8 @@ structure FieldFilter where
   side : Option Side := none
   faceUp : Bool := true
   faceDown : Bool := true
+  /-- 场地区的卡以外的（「魔法与陷阱区盖放的卡」），只用在 `Effect.destroyCards` 里（`State.spotId`）。虎龙 -/
+  noField : Bool := false
   deriving Repr, DecidableEq
 
 /-- 不取对象、把场上符合条件的卡全部破坏的效果（`Effect.sweep`）的范围：自己（`mine`）、对方（`opp`）场上，
@@ -852,7 +862,8 @@ structure FieldFilter where
   `IsType(TYPE_EQUIP)`，盖放的装备魔法也算）；「场上表侧表示的永续陷阱卡（永续魔法卡）全部破坏」：
   `{ faceDown := false, f := { sort := .trap (some .continuous) } }`（邪气退散、魔力净化）。
 `gain`：之后自己回复破坏的魔法与陷阱区的卡的张数 × `gain` 的基本分（狮鹫的羽毛扫，500）。
-`send`：不是破坏，是送去墓地（`Effect.sendMonster` 那样）。深渊激流（场上的魔法·陷阱卡全部） -/
+`send`：不是破坏，是送去墓地（`Effect.sendMonster` 那样）。深渊激流（场上的魔法·陷阱卡全部）。
+`ban`：不是破坏，是除外。战甲机人 铠电合（场上的魔法·陷阱卡全部） -/
 structure Sweep where
   mine : Bool := true
   opp : Bool := true
@@ -862,6 +873,7 @@ structure Sweep where
   f : CardFilter := { sort := .any }
   gain : Nat := 0
   send : Bool := false
+  ban : Bool := false
   deriving Repr, DecidableEq
 
 /-- 衍生物的数值（`Effect.tokens`）：卡名、等级、攻击力、守备力、种族、属性（都是通常怪兽，`TokenSpec.spec`）。
@@ -1261,8 +1273,10 @@ inductive Effect where
   龙卷（场上 1 张表侧表示的魔法·陷阱卡）、地帝 格兰玛格（场上 1 张盖放的卡）、黑核（除外场上 1 只表侧表示怪兽）。
   结算时对象变成了不满足 `f` 的表示形式（比如盖放的卡被翻开）的话不破坏（不除外）。
   `draw` 不是 0 的话，破坏了的话之后自己从卡组抽 `draw` 张（卡组不足 `draw` 张时不能发动）：
-  鱼弹突击（解放 1 只鱼族怪兽）、粗人对刺（解放 1 只战士族怪兽），场上 1 张卡，抽 1 张 -/
-  | destroyCard (f : FieldFilter) (banish : Bool := false) (draw : Nat := 0)
+  鱼弹突击（解放 1 只鱼族怪兽）、粗人对刺（解放 1 只战士族怪兽），场上 1 张卡，抽 1 张。
+  `burn` 是 `some (g, k)` 的话，离场了的是满足 `g` 的怪兽卡（衍生物不算）的场合，再给与对方 `k` 伤害（`State.burnIf`）：
+  邪帝 盖乌斯（除外场上 1 张卡，暗属性怪兽，1000） -/
+  | destroyCard (f : FieldFilter) (banish : Bool := false) (draw : Nat := 0) (burn : Option (CardFilter × Nat) := none)
   /-- 以场上的复数的卡为对象，一起破坏（`Target.cards`）：第 `k` 张对象要满足 `fs` 的第 `k` 个条件，各不相同；
   `upTo` 为真时是「最多 `fs.length` 张」（至少 1 张），否则正好 `fs.length` 张。结算时还在场上、
   还是对象的条件里的表示形式的对象一起破坏（ygopro：`GetChainInfo(0,CHAININFO_TARGET_CARDS)` 里
@@ -1583,6 +1597,9 @@ inductive TrigWhen where
   （`Gone.released`、`Gone.material`；ygopro 的 `EVENT_RELEASE`，脚本看 `IsPreviousLocation(LOCATION_ONFIELD)`）。
   进化虫·圣诱蛇、念力王牌机师 -/
   | tributed
+  /-- 把满足 `f` 的怪兽（至少 1 只）解放，这张卡上级召唤成功时（盖放不诱发；看解放的卡，里侧表示的也算：ygopro 的
+  `EFFECT_MATERIAL_CHECK`）。虎龙（龙族）、次世代军队（「次世代」）、战甲机人 铠电合（「机人」） -/
+  | raised (f : CardFilter)
   deriving Repr, DecidableEq
 
 /-- 怪兽的诱发效果、起动效果能做的事：`Effect` 的一部分。含义见 `TrigEffect.toEffect`。
@@ -1609,8 +1626,9 @@ inductive TrigEffect where
   | pump (p : Pump)
   | summonCard (src : SummonFrom) (f : CardFilter) (pos : Option Position)
   | search (f : CardFilter) (lock : Bool)
-  /-- 以场上满足 `f` 的 1 张卡为对象，破坏（`banish` 为真时除外；`Effect.destroyCard`）。墓场蠕动者、魔装战士 水龟 -/
-  | destroyCard (f : FieldFilter) (banish : Bool := false)
+  /-- 以场上满足 `f` 的 1 张卡为对象，破坏（`banish` 为真时除外；`Effect.destroyCard`）。墓场蠕动者、魔装战士 水龟、
+  邪帝 盖乌斯 -/
+  | destroyCard (f : FieldFilter) (banish : Bool := false) (burn : Option (CardFilter × Nat) := none)
   /-- 以对方墓地 1 张满足 `f` 的卡为对象，除外（`Effect.banishGrave`）。卡片除外士 -/
   | banishGrave (f : CardFilter)
   /-- 场上符合条件的卡全部破坏（`Effect.sweep`）。光子翼龙（对方场上盖放的卡）、电子化女主角（场上表侧表示的魔法卡） -/
@@ -1713,7 +1731,7 @@ def TrigEffect.toEffect : TrigEffect → Effect
   | .pump p => .pump p
   | .summonCard d f p => .summonCard d f p
   | .search f l => .search f l false
-  | .destroyCard f b => .destroyCard f b
+  | .destroyCard f b q => .destroyCard f b 0 q
   | .banishGrave f => .banishGrave f
   | .banishGraves f n b => .banishGraves f n b
   | .sweep w => .sweep w
@@ -2037,6 +2055,16 @@ inductive ProcCost where
   /-- 把对方场上 1 张满足 `f` 的表侧表示的魔法·陷阱卡送去墓地（编号是对方魔法与陷阱区的编号；灵摆区的卡不可以）。
   陷阱吞噬者（陷阱卡） -/
   | send (f : CardFilter)
+  deriving Repr, DecidableEq
+
+/-- 「把……怪兽 1 只解放，这张卡可以上级召唤」（`MonsterSpec.oneTribute`）：条件 `cond` 成立的话，7 星以上的这张卡
+解放 1 只满足 `f` 的自己场上的怪兽（里侧表示的也可以）就能上级召唤（`State.oneTributeOk`）。只是召唤，
+`set` 为真时盖放也可以（ygopro 的 `EFFECT_SUMMON_PROC`、`EFFECT_SET_PROC`；脚本的条件是
+`c:IsLevelAbove(7) and minc<=1 and Duel.CheckTribute(c,1,1,mg)`） -/
+structure OneTribute where
+  f : CardFilter := {}
+  cond : ProcCond := .free
+  set : Bool := false
   deriving Repr, DecidableEq
 
 /-- 召唤规则的特殊召唤：条件、代价、表示形式（`pos = some .attack` 只能表侧攻击表示，`some .defense` 只能表侧守备表示，
@@ -2444,6 +2472,13 @@ structure MonsterSpec where
   /-- 「把这张卡上级召唤的场合，解放的怪兽必须是……族怪兽」（盖放也一样；`MonsterSpec.normalOk`；ygopro 的
   `EFFECT_TRIBUTE_LIMIT`）；空的话不限。对流气圈鸟（鸟兽族） -/
   tributeRaces : List Race := []
+  /-- 「把这张卡上级召唤的场合，解放的怪兽必须是……属性怪兽」：和 `tributeRaces` 一样，看属性。神鸟 斯摩夫（风）、
+  鲛颚人（水） -/
+  tributeAttrs : List Attribute := []
+  /-- 「把……怪兽 1 只解放，这张卡可以上级召唤」（`OneTribute`，`State.oneTributeOk`）。光神机-轰龙（哪只都可以）、
+  邪心英雄 恶刃魔（对方场上有怪兽的场合）、异虫王（爬虫类族的「异虫」怪兽）、堕天使 迪赛尔（天使族，盖放也可以）、
+  堕天使 杰拉特（自己墓地有 4 种类以上的暗属性怪兽的场合，暗属性） -/
+  oneTribute : Option OneTribute := none
   /-- 「这张卡可以不用解放作召唤**·盖放**」：同样的条件成立的话，不解放也能盖放（ygopro 的 `EFFECT_SET_PROC`）。
   可变机兽 炮手龙 -/
   freeSet : Bool := false
@@ -2566,6 +2601,9 @@ inductive Aura where
   | flux (x : Flux)
   /-- 满足条件的怪兽不受一些效果影响（`Exempt`，`State.immuneTo`；装备卡：只对装备的怪兽）。绝对魔法禁止区域 -/
   | exempt (e : Exempt)
+  /-- 「把满足 `f` 的 1 只怪兽解放，7 星以上的怪兽可以上级召唤（盖放）」：这张卡的控制者手卡的每只 7 星以上的怪兽都有
+  （`State.oneWays`）。上级召唤力（5 星以上的怪兽） -/
+  | oneTribute (f : CardFilter)
   deriving Repr, DecidableEq
 
 /-- 卡的种类 -/

@@ -895,12 +895,17 @@ class Run:
         `Duel.SelectOption` offers only the effects that can be activated now): the one the Lean action took.
         Also the choice between the Tribute Summon (option 1) and a summon procedure (its description
         `aux.Stringid(code, 0)`) that `field::summon` asks when both are possible: "you can Normal Summon (Set)
-        this card without Tributing" (`MonsterSpec.freeSummon`, `freeSet`) when the Lean action takes no Tributes."""
-        summon = next((i for i in self.plan if i["what"] == "option" and "free" in i), None)
-        procs = [o for o in q["options"] if summon and o >> 4 == summon["code"]]
-        if summon is not None and 1 in q["options"] and procs:
+        this card without Tributing" (`MonsterSpec.freeSummon`, `freeSet`) when the Lean action takes no Tributes,
+        "you can Tribute Summon this card by Tributing 1 ..." (`MonsterSpec.oneTribute`, Advance Force's
+        `Aura.oneTribute`) when it takes one that is enough only that way (`"way"`: the card whose procedure it is)."""
+        summon = next((i for i in self.plan if i["what"] == "option" and "proc" in i), None)
+        if summon is not None and all(o == 1 or o >> 4 in summon["codes"] for o in q["options"]):
             self.plan.remove(summon)
-            self.respond(q["options"].index(procs[0] if summon["free"] else 1))
+            pick = next((i for i, o in enumerate(q["options"])
+                         if (o == 1 if summon["proc"] is None else o >> 4 == summon["proc"])), None)
+            if pick is None and not self.checking_illegal:
+                raise Desync(f"ygopro offers the ways of summoning {q['options']}, not the one of the Lean action")
+            self.respond(pick or 0)
             return True
         intent = next((i for i in self.plan if i["what"] == "option" and "desc" in i
                        and any(o >> 4 == i["desc"] >> 4 for o in q["options"])), None)
@@ -1179,9 +1184,11 @@ class Run:
         if k in ("summon", "set"):
             self.want_zone, self.want_def = "main", False
         if k in ("summon", "set"):
-            # ygopro asks whether to Tribute Summon (Set) or to use the summon procedure when both are possible
-            self.plan.append({"what": "option", "free": not a["tributes"], "refs": [],
-                              "code": self.ctx.code(me["hand"][a["idx"]])})
+            # ygopro asks whether to Tribute Summon (Set) or to use a summon procedure when both are possible
+            own = self.ctx.code(me["hand"][a["idx"]])
+            way = self.ctx.code(a["way"]) if a.get("way") else None
+            self.plan.append({"what": "option", "proc": way if a["tributes"] else own, "refs": [],
+                              "codes": [own] + [self.ctx.code(c["name"]) for c in me["spellTraps"]]})
         if k == "pendulum":
             hand = [(self.ctx.code(me["hand"][h["idx"]]), h["defense"]) for h in a["hand"]]
             up = a["up"]

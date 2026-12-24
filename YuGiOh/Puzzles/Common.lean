@@ -10,6 +10,12 @@ namespace YuGiOh.Puzzles
 
 open YuGiOh RealCards
 
+/-- 收录的怪兽效果都是规则允许发动的那几种（`IgnAbility.ok`、`QuickAbility.ok`、`TrigAbility.ok`）：没有哪张卡收录了
+效果，却因为回合必定结束的证明（`TurnBound.lean`）管不了它而永远不能发动 -/
+theorem monsters_ok : (monsters ++ extraMonsters).all (fun c => match c.kind with
+    | .monster m => m.ignition.all (·.ok) && m.quick.all (·.ok) && m.trigger.all (·.ok)
+    | _ => false) = true := by decide +kernel
+
 /-- 表侧表示放在魔法与陷阱区的卡 -/
 def faceUp (c : Card) : SetCard := { c.toSet with faceUp := true }
 

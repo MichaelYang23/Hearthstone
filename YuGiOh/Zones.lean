@@ -53,6 +53,15 @@ theorem State.ZonesOk.modifyPlayer {s : State} {side : Side} {f : Player → Pla
     · exact ⟨hm _, hs _⟩
     · exact ⟨rfl, rfl⟩
 
+/-- 离场了的卡里有那种怪兽的话给与伤害（邪帝 盖乌斯）：卡的位置不变 -/
+theorem State.ZonesOk.burnIf {s : State} {side : Side} {q : Option (CardFilter × Nat)} {cs : List Card}
+    (h : s.ZonesOk) : (s.burnIf side q cs).ZonesOk := by
+  unfold State.burnIf
+  repeat' split
+  · exact h.modifyPlayer (fun _ => rfl) (fun _ => rfl)
+  · exact h
+  · exact h
+
 /-- 魔法与陷阱区的卡只会变少、怪兽区不变的改动 -/
 theorem State.ZonesOk.modifyPlayer' {s : State} {side : Side} {f : Player → Player}
     (hm : ∀ p, (f p).monsters = p.monsters) (hs : ∀ p, List.Sublist (f p).spellTraps p.spellTraps)
@@ -621,6 +630,7 @@ macro_rules
     repeat (first
       | with_reducible assumption
       | with_reducible refine State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) ?_
+      | with_reducible refine State.ZonesOk.burnIf ?_
       | with_reducible refine State.ZonesOk.toGrave ?_
       | with_reducible refine State.ZonesOk.removeMonsters ?_
       | with_reducible refine State.ZonesOk.removeSpellTraps ?_

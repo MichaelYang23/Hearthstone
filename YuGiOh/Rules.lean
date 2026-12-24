@@ -183,8 +183,8 @@ inductive TrigEvent where
   | flip
   /-- 反转召唤 -/
   | flipSummon
-  /-- 通常召唤 -/
-  | normalSummon
+  /-- 通常召唤（`ts`：上级召唤时解放的怪兽） -/
+  | normalSummon (ts : List Card := [])
   /-- 从场上送去墓地（`g`：原因） -/
   | toGrave (g : Gone)
   /-- 通常召唤、特殊召唤被无效，被破坏送去墓地（不是从场上：ygopro 的 `STATUS_SUMMON_DISABLED`，
@@ -207,11 +207,17 @@ def TrigEvent.isToGrave : TrigEvent → Bool
   | .toGrave _ | .material _ _ => true
   | _ => false
 
+/-- 是通常召唤成功吗 -/
+@[simp] def TrigEvent.isNormal : TrigEvent → Bool
+  | .normalSummon _ => true
+  | _ => false
+
 def TrigWhen.firesOn : TrigWhen → TrigEvent → Bool
   | .flip, .flip => true
   | .flip, .flipSummon => true
-  | .summonedOrFlip, .normalSummon | .summonedOrFlip, .flipSummon | .summonedOrFlip, .flip => true
-  | .summoned _, .normalSummon => true
+  | .summonedOrFlip, .normalSummon _ | .summonedOrFlip, .flipSummon | .summonedOrFlip, .flip => true
+  | .summoned _, .normalSummon _ => true
+  | .raised f, .normalSummon ts => ts.any f.matches
   | .summoned fl, .flipSummon => fl
   | .flipSummoned, .flipSummon => true
   | .battleDestroyed, .toGrave g => g == .battle
@@ -225,7 +231,7 @@ def TrigWhen.firesOn : TrigWhen → TrigEvent → Bool
   | .clashDamage, .battleDamage t => !t
   | .spSummoned _ _, .specialSummon _ => true
   | .summonedBy h, .specialSummon g => h == g
-  | .spSummoned n _, .normalSummon => n
+  | .spSummoned n _, .normalSummon _ => n
   | .spSummoned _ fl, .flipSummon => fl
   | .clash t r, .clash u a => t == u && r.all (· == a)
   | _, _ => false
@@ -338,7 +344,7 @@ def Monster.fires (m : Monster) (side : Side) (ev : TrigEvent) : List Pend :=
         | .toGrave _ | .negated | .material _ _ => none
         | _ => some m.id
       [{ who, name := m.name, effect := t.effect, optional := t.optional, once := t.once, canMiss := t.canMiss,
-         mon, onSummon := ev == .normalSummon, cond := t.cond }]
+         mon, onSummon := ev.isNormal, cond := t.cond }]
     else []
   | none => []
 
@@ -708,7 +714,7 @@ def MonsterFilter.matches (f : MonsterFilter) (who side : Side) (m : Monster) : 
      | some k => m.spec.isType k
      | none => true) && f.notType.all (fun k => !m.spec.isType k) && !f.notNames.contains m.name &&
     (!f.noMats || m.xyzMats.isEmpty) && (!f.mats || !m.xyzMats.isEmpty) &&
-    (!f.noFx || m.spec.normal || m.spec.plain) &&
+    (!f.noFx || m.spec.normal || m.spec.plain) && (!f.noToken || !m.token) &&
     f.maxRank.all (fun n => decide (m.spec.rank ≤ n)) &&
     match f.side with
     | some r => side == (if r == .mine then who else who.other)
@@ -800,7 +806,7 @@ def Aura.mods (a : Aura) (c : SetCard) (who side : Side) (m : Monster) : Mods :=
     if hit then ⟨au, ad, du, dd, pi⟩ else {}
   | .bind ad => if c.attached == some m.id then { atkDown := ad } else {}
   | .noAttack _ | .negateTraps | .direct | .battleProof | .per _ | .twice | .clash _ | .ward .. | .flux _
-  | .exempt _ => {}
+  | .exempt _ | .oneTribute _ => {}
 
 /-- `who` 一方场上的卡 `c` 对 `side` 一方的怪兽 `m` 的修正（只作用于表侧表示的怪兽） -/
 def SetCard.mods (c : SetCard) (who side : Side) (m : Monster) : Mods :=
@@ -1327,7 +1333,7 @@ def State.auraBlocked (s : State) (side : Side) (m : Monster) : Bool :=
         | none => f.matches who side m && decide (f.minAtk ≤ s.atkOf side m) && (!f.fresh || m.fresh)
       | .bind _ => c.attached == some m.id
       | .stats .. | .negateTraps | .direct | .battleProof | .per _ | .twice | .clash _ | .ward .. | .flux _
-      | .exempt _ => false) && !(s.deaf side m).contains c.id
+      | .exempt _ | .oneTribute _ => false) && !(s.deaf side m).contains c.id
 
 /-- `side` 一方的怪兽 `m` 现在能进行攻击吗（ygopro 的 `card::is_capable_attack`，`Card.IsAttackable`）：攻击表示，没有被魔法与陷阱区
 的卡的持续效果禁止「攻击」（六芒星之咒缚、超重力网：`EFFECT_CANNOT_ATTACK`）。和平使者（`MonsterFilter.minAtk`）只是不能
@@ -1341,7 +1347,7 @@ def State.attackable (s : State) (side : Side) (m : Monster) : Bool :=
         | none => f.minAtk == 0 && f.matches who side m && (!f.fresh || m.fresh)
       | .bind _ => c.attached == some m.id
       | .stats .. | .negateTraps | .direct | .battleProof | .per _ | .twice | .clash _ | .ward .. | .flux _
-      | .exempt _ => false) && !(s.deaf side m).contains c.id
+      | .exempt _ | .oneTribute _ => false) && !(s.deaf side m).contains c.id
 
 /-- `side` 一方的怪兽 `m` 被场上表侧表示的怪兽的「……的怪兽不能攻击」（`MonsterSpec.lockAttack`）禁止宣言攻击吗
 （巨角猛犸） -/
@@ -2099,6 +2105,13 @@ def State.sendOff (s : State) (who : Side) (h : Send) (id : Nat) (x : Option Sou
     t.modifyPlayer who.other (·.damage h.burn)
   else t
 
+/-- 离场了的卡 `cs` 里有满足 `q` 的条件的怪兽卡的话，给与 `side` 一方 `q` 的伤害（`Effect.destroyCard` 的 `burn`）。
+邪帝 盖乌斯（暗属性怪兽，1000） -/
+def State.burnIf (s : State) (side : Side) (q : Option (CardFilter × Nat)) (cs : List Card) : State :=
+  match q with
+  | some (f, k) => if cs.any fun c => c.isMonster && f.matches c then s.modifyPlayer side (·.damage k) else s
+  | none => s
+
 /-- `who` 一方的效果结算。`r` 是发动时记住的对象；对象已经不在了的话，对它的处理不进行。
 `x` 是效果的来源（`Link.source`）：不会被它破坏的怪兽留在场上（`State.breaks`），对怪兽全部做什么的时候不受它影响的
 怪兽除外（`State.reach`；只对一只怪兽的在 `State.resolveOn` 里看）；`none` 时不看这样的保护
@@ -2229,10 +2242,10 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) (x : Op
   | .sweep w, _ =>
     -- 先数要破坏的魔法与陷阱区的卡（狮鹫的羽毛扫：`Duel.Destroy` 返回的张数）
     let n := w.count s who
-    let y := killer w.send x
-    let t := (((s.removeMonsters who (s.breaks y who (w.hitsMonster true)) false w.send).removeMonsters foe
-      (s.breaks y foe (w.hitsMonster false)) false w.send).removeSpellTraps who (w.hits true) false
-        w.send).removeSpellTraps foe (w.hits false) false w.send
+    let y := killer (w.send || w.ban) x
+    let t := (((s.removeMonsters who (s.breaks y who (w.hitsMonster true)) w.ban w.send).removeMonsters foe
+      (s.breaks y foe (w.hitsMonster false)) w.ban w.send).removeSpellTraps who (w.hits true) w.ban
+        w.send).removeSpellTraps foe (w.hits false) w.ban w.send
     -- 「破坏，然后回复」：破坏不是最后发生的事
     if w.gain * n = 0 then t else t.missTiming.modifyPlayer who (·.heal (w.gain * n))
   | .bounceSets mine opp, _ =>
@@ -2328,20 +2341,21 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) (x : Op
       else s
     | _, _ => s
   | .foeKeep _, some (.monster id) => s.removeMonsters foe (fun m => m.id != id) false true
-  | .destroyCard f b n, some (.monster id) =>
+  | .destroyCard f b n q, some (.monster id) =>
     -- 结算时还要是对象的条件里的表示形式（盖放的卡被翻开了的话不破坏）；破坏了的话抽 `n` 张
     let g := fun (w : Side) => s.breaks (killer b x) w fun m =>
       m.id == id && (if m.faceUp then f.faceUp else f.faceDown)
     let t := (s.removeMonsters .mine (g .mine) b).removeMonsters .opp (g .opp) b
-    if n != 0 && ((s.player .mine).monsters.any (g .mine) || (s.player .opp).monsters.any (g .opp)) then
+    State.burnIf (if n != 0 && ((s.player .mine).monsters.any (g .mine) || (s.player .opp).monsters.any (g .opp)) then
       t.modifyPlayer who (·.draw n)
-    else t
-  | .destroyCard f b n, some (.spellTrap id) =>
+    else t) foe q (((s.player .mine).monsters.filter (g .mine) ++ (s.player .opp).monsters.filter (g .opp)).filterMap
+      fun m => if m.token then none else some m.toCard)
+  | .destroyCard f b n q, some (.spellTrap id) =>
     let g := fun (c : SetCard) => c.id == id && (if c.faceUp then f.faceUp else f.faceDown)
     let t := (s.removeSpellTraps .mine g b).removeSpellTraps .opp g b
-    if n != 0 && ((s.player .mine).spellTraps.any g || (s.player .opp).spellTraps.any g) then
+    State.burnIf (if n != 0 && ((s.player .mine).spellTraps.any g || (s.player .opp).spellTraps.any g) then
       t.modifyPlayer who (·.draw n)
-    else t
+    else t) foe q (((s.player .mine).spellTraps.filter g ++ (s.player .opp).spellTraps.filter g).map (·.card))
   | .destroyCards fs _, some (.cards ids) =>
     -- 还在场上、还是对象的条件里的那种卡、那种表示形式的对象一起破坏
     let ok := fun (id : Nat) (mon up : Bool) => (fs.zip ids).any fun (f, j) =>
@@ -3853,7 +3867,8 @@ def State.spotId (s : State) (who : Side) (f : FieldFilter) (x : Spot) : Option 
     | none => none
   else
     match (s.player x.side).spellTraps[x.idx]? with
-    | some c => if f.spellTraps && f.ok who x.side c.faceUp then some c.id else none
+    | some c =>
+      if f.spellTraps && f.ok who x.side c.faceUp && !(f.noField && c.card.kind.isField) then some c.id else none
     | none => none
 
 /-- 以复数的卡为对象（`Effect.destroyCards`）：第 `k` 个位置的卡要满足第 `k` 个条件，返回它们的编号；
@@ -4065,7 +4080,7 @@ def State.refFor (s : State) (who : Side) : Effect → Option Target → Option 
   -- 地磅计量：对方场上的怪兽比自己的多 `gap` 只以上
   | .foeKeep gap, none =>
     if (s.player who).monsters.length + gap ≤ (s.player who.other).monsters.length then some none else none
-  | .destroyCard f _ n, some (.monster side i) =>
+  | .destroyCard f _ n _, some (.monster side i) =>
     -- 破坏了的话抽 `n` 张：卡组要有 `n` 张（ygopro 的 `IsPlayerCanDraw(tp,n)`）
     match (s.player side).monsters[i]? with
     | some m =>
@@ -4073,7 +4088,7 @@ def State.refFor (s : State) (who : Side) : Effect → Option Target → Option 
         some (some (.monster m.id))
       else none
     | none => none
-  | .destroyCard f _ n, some (.spellTrap side i) =>
+  | .destroyCard f _ n _, some (.spellTrap side i) =>
     match (s.player side).spellTraps[i]? with
     | some c =>
       if f.spellTraps && f.ok who side c.faceUp && decide (n ≤ (s.player who).deck.length) then
@@ -4648,23 +4663,48 @@ def State.freeSummonOk (s : State) (spec : MonsterSpec) : Bool :=
   | some k => s.procCond k && decide (mainCount s.me.monsters < maxMonsters)
   | none => false
 
+/-- 手卡的怪兽 `spec` 「解放 1 只……就能上级召唤」的方法：它自己的（`MonsterSpec.oneTribute`），和自己场上表侧表示的
+上级召唤力给的（`Aura.oneTribute`，盖放也可以） -/
+def State.oneWays (s : State) (spec : MonsterSpec) : List OneTribute :=
+  spec.oneTribute.toList ++ s.me.spellTraps.flatMap fun c =>
+    if c.faceUp && !s.auraOff c then
+      c.card.kind.auras.filterMap fun
+        | .oneTribute f => some { f, set := true }
+        | _ => none
+    else []
+
+/-- 解放 1 只就上级召唤（`pos = .attack`）、上级盖放（`pos = .faceDown`）7 星以上的怪兽 `spec`，解放 `ts` 合法吗：
+正好 1 只自己场上的怪兽，解放之后主要怪兽区放得下，不是「不能为上级召唤而解放」的，有一种方法（`State.oneWays`）
+条件成立、这只怪兽满足它的条件（里侧表示的也看原本的卡；盖放的话要那种方法也能盖放） -/
+def State.oneTributeOk (s : State) (spec : MonsterSpec) (pos : Position) (ts : List Nat) : Bool :=
+  match ts with
+  | [t] =>
+    match s.me.monsters[t]? with
+    | some m =>
+      decide (7 ≤ spec.level) && !m.noTribute && decide (mainCount (dropIdxs [t] s.me.monsters) < maxMonsters) &&
+        (s.oneWays spec).any fun w => (pos == .attack || w.set) && s.procCond w.cond && w.f.matches m.toCard
+    | none => false
+  | _ => false
+
 /-- 通常召唤（`pos = .attack`）、盖放（`pos = .faceDown`）卡 `c`（怪兽 `spec`）时解放 `ts` 合法吗：上级召唤、上级盖放的解放
-（`State.tributeOk`），或者通常召唤「可以不用解放作召唤」的怪兽、不解放（`State.freeSummonOk`；盖放的话要
+（`State.tributeOk`），解放 1 只就行的上级召唤（`State.oneTributeOk`），或者通常召唤「可以不用解放作召唤」的怪兽、不解放（`State.freeSummonOk`；盖放的话要
 「可以不用解放作召唤·盖放」，`MonsterSpec.freeSet`：炮手龙）。
 ygopro 的 `field::summon` 两种都可以的话让玩家选（`SELECT_OPTION`）；`EFFECT_SUMMON_PROC` 只管召唤，盖放是 `EFFECT_SET_PROC` -/
 def State.summonOk (s : State) (c : Card) (spec : MonsterSpec) (pos : Position) (ts : List Nat) : Bool :=
-  s.tributeOk c spec.level ts || ((pos == .attack || spec.freeSet) && ts.isEmpty && s.freeSummonOk spec)
+  s.tributeOk c spec.level ts || ((pos == .attack || spec.freeSet) && ts.isEmpty && s.freeSummonOk spec) ||
+    s.oneTributeOk spec pos ts
 
 /-- 通常召唤、盖放（解放 `ts`）的怪兽 `spec`「原本的攻击力变成……」的数值（`Monster.made`）：解放得够的话没有，
 不用解放的方法的话是 `MonsterSpec.madeStat`（炮手龙） -/
 def State.madeBy (s : State) (c : Card) (spec : MonsterSpec) (ts : List Nat) : Option (Nat × Nat) :=
-  if s.tributeOk c spec.level ts then none else spec.madeStat
+  if s.tributeOk c spec.level ts || !ts.isEmpty then none else spec.madeStat
 
 /-- 卡上写的通常召唤的限制：「不能通常召唤，可以盖放」（`MonsterSpec.setOnly`），解放的怪兽 `ms` 必须是这些种族
-（`MonsterSpec.tributeRaces`；看场上的种族，里侧表示的也看） -/
+（`MonsterSpec.tributeRaces`）、这些属性（`MonsterSpec.tributeAttrs`；看场上的种族、属性，里侧表示的也看） -/
 def MonsterSpec.normalOk (spec : MonsterSpec) (pos : Position) (ms : List Monster) : Bool :=
   (!spec.setOnly || pos != .attack) &&
-    (spec.tributeRaces.isEmpty || ms.all fun m => spec.tributeRaces.contains m.spec.race)
+    (spec.tributeRaces.isEmpty || ms.all fun m => spec.tributeRaces.contains m.spec.race) &&
+    (spec.tributeAttrs.isEmpty || ms.all fun m => spec.tributeAttrs.contains m.spec.attr)
 
 /-- 通常召唤（`pos = .attack`）或盖放（`pos = .faceDown`）第 `i` 张手卡，解放 `ts`（`State.summonOk`）。
 这回合不能通常召唤、盖放的话（`Player.noNormal`）不能；不能召唤的话（`Player.noSummon`）只能盖放。
@@ -4694,7 +4734,7 @@ def State.normalSummon (s : State) (i : Nat) (ts : List Nat) (pos : Position) : 
           let s3 := { s2.modifyPlayer .mine fun p => { p with monsters := p.monsters ++ [m] }
             with nextId := s.nextId + 1 }
           -- 「为上级召唤而解放时」的效果在召唤成功时诱发；盖放不诱发
-          let fires := matFires .mine .tribute tributes m ++ m.fires .mine .normalSummon
+          let fires := matFires .mine .tribute tributes m ++ m.fires .mine (.normalSummon (tributes.map Monster.toCard))
           some (if pos == .attack then
               if s3.negatable .normal then s.beginSummon s3 [s.nextId] .normal fires
               else (s3.addPending fires).summonSuccess s.nextId

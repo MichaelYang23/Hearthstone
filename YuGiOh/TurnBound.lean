@@ -101,7 +101,7 @@ def Monster.reserve (m : Monster) : Nat :=
   | some t =>
     match t.when with
     | .flip | .summonedOrFlip | .summoned true | .spSummoned _ true => if m.pos == .faceDown then 4 else 0
-    | .summoned false | .spSummoned _ false | .summonedBy _ => 0
+    | .summoned false | .spSummoned _ false | .summonedBy _ | .raised _ => 0
     | .flipSummoned => if m.summoned || m.posChanged then 0 else 4
     | .battleDestroyed | .toGrave | .destroyed _ _ | .tributed | .material _ _ => 4
     | .destroysByBattle _ => 0
@@ -317,7 +317,7 @@ theorem pendWeight_eraseIdx {l : List Pend} {k : Nat} {q : Pend} (h : l[k]? = so
       omega
 
 /-- 通常召唤以外的时候诱发的效果都是「安全」的效果（`TrigAbility.ok`） -/
-theorem Monster.fires_safe (m : Monster) (side : Side) (ev : TrigEvent) (hev : ev ≠ .normalSummon) :
+theorem Monster.fires_safe (m : Monster) (side : Side) (ev : TrigEvent) (hev : ev.isNormal = false) :
     ∀ p ∈ m.fires side ev, p.effect.safe = true := by
   unfold Monster.fires
   cases ht : m.spec.trigger with
@@ -336,7 +336,7 @@ theorem Monster.fires_safe (m : Monster) (side : Side) (ev : TrigEvent) (hev : e
         cases ev <;> simp_all [TrigWhen.firesOn]
     · simp
 
-theorem Monster.fires_weight (m : Monster) (side : Side) (ev : TrigEvent) (hev : ev ≠ .normalSummon) :
+theorem Monster.fires_weight (m : Monster) (side : Side) (ev : TrigEvent) (hev : ev.isNormal = false) :
     pendWeight (m.fires side ev) = 4 * (m.fires side ev).length :=
   pendWeight_safe (m.fires_safe side ev hev)
 
@@ -426,6 +426,7 @@ theorem Monster.fires_toGrave (m : Monster) (side : Side) (g : Gone) :
     | clashDamage => simp [TrigWhen.firesOn]
     | spSummoned n fl => cases fl <;> simp [TrigWhen.firesOn]
     | summonedBy => simp [TrigWhen.firesOn]
+    | raised => simp [TrigWhen.firesOn]
     | discarded => simp [TrigWhen.firesOn]
     | clash => simp [TrigWhen.firesOn]
     | flipSummoned => simp [TrigWhen.firesOn]
@@ -499,6 +500,7 @@ theorem Monster.fires_negated (m : Monster) (side : Side) :
     | clashDamage => simp [TrigWhen.firesOn]
     | spSummoned n fl => cases fl <;> simp [TrigWhen.firesOn]
     | summonedBy => simp [TrigWhen.firesOn]
+    | raised => simp [TrigWhen.firesOn]
     | discarded => simp [TrigWhen.firesOn]
     | clash => simp [TrigWhen.firesOn]
     | flipSummoned => simp [TrigWhen.firesOn]
@@ -547,6 +549,7 @@ theorem Monster.reserve_faceUp (m : Monster) (pos : Position) (hp : pos ≠ .fac
         simp only [this, Bool.false_eq_true, ↓reduceIte]
         omega
     | summonedBy => simp
+    | raised => simp
     | discarded => simp
     | clash => simp
     | flipSummoned => simp
@@ -574,6 +577,7 @@ theorem Monster.flip_reserve (m : Monster) (side : Side) (pos : Position) (hm : 
     | clashDamage => simp [TrigWhen.firesOn]
     | spSummoned n fl => cases fl <;> simp [TrigWhen.firesOn, hm, hpf]
     | summonedBy => simp [TrigWhen.firesOn]
+    | raised => simp [TrigWhen.firesOn]
     | discarded => simp [TrigWhen.firesOn]
     | clash => simp [TrigWhen.firesOn]
     | flipSummoned => simp [TrigWhen.firesOn]
@@ -623,10 +627,10 @@ theorem Monster.pot_summoned (m : Monster) (h : m.summoned = true) : m.pot ≤ 7
 
 /-- 通常召唤的怪兽：它自己 4，最多 2 次攻击，起动效果留着的 4；「通常召唤成功时」的效果诱发的话，
 诱发效果不再留着预算，诱发了的效果最多 86（从墓地特殊召唤的效果），否则诱发效果留着的最多 4 -/
-theorem Monster.summon_pot (m : Monster) (side : Side) (h : m.summoned = true) :
-    m.pot + (if m.pos == .attack then pendWeight (m.fires side .normalSummon) else 0) ≤
+theorem Monster.summon_pot (m : Monster) (side : Side) (cs : List Card) (h : m.summoned = true) :
+    m.pot + (if m.pos == .attack then pendWeight (m.fires side (.normalSummon cs)) else 0) ≤
       160 + 4 * m.xyzMats.length := by
-  have hr : m.reserve + (if m.pos == .attack then pendWeight (m.fires side .normalSummon) else 0) ≤ 86 := by
+  have hr : m.reserve + (if m.pos == .attack then pendWeight (m.fires side (.normalSummon cs)) else 0) ≤ 86 := by
     unfold Monster.reserve Monster.fires
     cases ht : m.spec.trigger with
     | none => simp
@@ -2958,6 +2962,19 @@ theorem State.sendOff_core (s : State) (who : Side) (h : Send) (id : Nat) (src :
       (State.core_removeMonsters (State.core_removeMonsters (Nat.le_refl _)))
   · exact State.core_removeMonsters (State.core_removeMonsters (Nat.le_refl _))
 
+/-- 没有伤害的话什么都不变 -/
+@[simp] theorem State.burnIf_none (s : State) (side : Side) (cs : List Card) : s.burnIf side none cs = s := rfl
+
+/-- 伤害不算预算 -/
+theorem State.burnIf_core (s : State) (side : Side) (q : Option (CardFilter × Nat)) (cs : List Card) :
+    (s.burnIf side q cs).core = s.core := by
+  unfold State.burnIf
+  split
+  · split
+    · cases side <;> rfl
+    · rfl
+  · rfl
+
 /-- 以怪兽为对象送去墓地的效果结算时预算不会增加 -/
 theorem State.sendMonster_core (s : State) (who : Side) (h : Send) (r : Option Ref) (src : Option Source) :
     (s.resolve who (.sendMonster h) r src).core ≤ s.core := by
@@ -3073,10 +3090,10 @@ theorem State.resolveSafe_core (s : State) (who : Side) (e : Effect) (r : Option
     -- 业炎防护罩 -火焰之力-：破坏之后给与伤害，基本分不算预算
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       split <;> (try split) <;> core_le
-  | destroyCard f b n =>
+  | destroyCard f b n q =>
     -- 破坏了的话抽卡：卡从卡组到手卡，预算不变
-    rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
-      (try split) <;> core_le
+    rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;>
+      simp only [State.resolve, State.burnIf_core] <;> (try split) <;> core_le
   | negateAttack endBattle reward aim =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       try core_le
@@ -4891,10 +4908,11 @@ theorem State.normalSummon_budget {s x : State} {i : Nat} {ts : List Nat} {pos :
                                made := s.madeBy c spec ts }
           let F := fun (m : Monster) => m.fires .mine (.toGrave (m.gone false))
           let ps := matFires .mine .tribute (pickIdxs ts s.me.monsters) m
+          let cs := (pickIdxs ts s.me.monsters).map Monster.toCard
           have hp : potential (dropIdxs ts s.me.monsters) + 4 * (pickIdxs ts s.me.monsters).length +
               4 * ((pickIdxs ts s.me.monsters).flatMap F).length + pendWeight ps ≤ potential s.me.monsters :=
             potential_mats .mine .tribute m .released ts s.me.monsters
-          have hps := pendWeight_append ps (m.fires .mine .normalSummon)
+          have hps := pendWeight_append ps (m.fires .mine (.normalSummon cs))
           let s1 := s.modifyPlayer .mine fun p =>
             { p with hand := p.hand.eraseIdx i, monsters := dropIdxs ts p.monsters,
                      normalSummoned := true, summonedUp := p.summonedUp || pos != .faceDown }
@@ -4910,7 +4928,7 @@ theorem State.normalSummon_budget {s x : State} {i : Nat} {ts : List Nat} {pos :
               .mine (pickIdxs ts s.me.monsters) false false .released
             simp only [Bool.false_eq_true, ↓reduceIte, State.releaseWith_core] at this
             exact State.core_missTiming (State.core_detach (Nat.le_of_eq this))
-          have hm := Monster.summon_pot m .mine rfl
+          have hm := Monster.summon_pot m .mine cs rfl
           simp only [show m.xyzMats.length = 0 from rfl, Nat.mul_zero, Nat.add_zero] at hm
           let s3 : State := { s2.modifyPlayer .mine fun p => { p with monsters := p.monsters ++ [m] } with
             nextId := s.nextId + 1 }
@@ -4926,8 +4944,8 @@ theorem State.normalSummon_budget {s x : State} {i : Nat} {ts : List Nat} {pos :
                 (h4.trans (State.modifyPlayer_chain' s .mine _)))
           have hw3 : s3.window = none := hw
           show (if pos == .attack then
-              (if s3.negatable .normal then s.beginSummon s3 [s.nextId] .normal (ps ++ m.fires .mine .normalSummon)
-              else (s3.addPending (ps ++ m.fires .mine .normalSummon)).summonSuccess s.nextId)
+              (if s3.negatable .normal then s.beginSummon s3 [s.nextId] .normal (ps ++ m.fires .mine (.normalSummon cs))
+              else (s3.addPending (ps ++ m.fires .mine (.normalSummon cs))).summonSuccess s.nextId)
             else if s3.hasPending then s3.openTriggers false else s3).budget < s.core + chainWeight s.chain
           have hmp : m.pos = pos := rfl
           rw [hmp] at hm
@@ -4935,14 +4953,14 @@ theorem State.normalSummon_budget {s x : State} {i : Nat} {ts : List Nat} {pos :
           · rename_i hpos
             simp only [hpos, ↓reduceIte] at hm
             split
-            · have := State.beginSummon_budget s s3 [s.nextId] .normal (ps ++ m.fires .mine .normalSummon) hw3
+            · have := State.beginSummon_budget s s3 [s.nextId] .normal (ps ++ m.fires .mine (.normalSummon cs)) hw3
               rw [hch] at this
               omega
             rw [State.summonSuccess_budget]
-            have := State.openWindow_budget (s3.addPending (ps ++ m.fires .mine .normalSummon))
+            have := State.openWindow_budget (s3.addPending (ps ++ m.fires .mine (.normalSummon cs)))
               (.summoned s.nextId false)
             rw [State.addPending_core] at this
-            have hch' : (s3.addPending (ps ++ m.fires .mine .normalSummon)).chain = s.chain := by
+            have hch' : (s3.addPending (ps ++ m.fires .mine (.normalSummon cs))).chain = s.chain := by
               rw [State.addPending_chain, hch]
             rw [hch'] at this
             omega

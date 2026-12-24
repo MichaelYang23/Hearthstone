@@ -11,7 +11,8 @@ import YuGiOh.TurnBound
   通常召唤和盖放加起来最多一次；这回合已经通常召唤过的话，一次也没有（`State.run_no_normalSummon`）。
 * **解放的数量**（`State.summon_tributes`）：通常召唤或盖放一只 `L` 星怪兽，解放的怪兽不超过 `tributesFor L` 只，
   算作的数量合计不少于它（「可以作为 2 只的数量解放」的怪兽算作 2 只；没有这样的怪兽、不是不用解放的召唤时正好是
-  `tributesFor L` 只：`State.summon_tributes_exact`），或者不解放、「可以不用解放作召唤」的条件成立；解放的怪兽进了墓地（装备在它们身上的卡也从魔法与陷阱区进了墓地，
+  `tributesFor L` 只：`State.summon_tributes_exact`），或者不解放、「可以不用解放作召唤」的条件成立，或者用「可以把 1 只……怪兽
+  解放作上级召唤」的方法只解放了 1 只；解放的怪兽进了墓地（装备在它们身上的卡也从魔法与陷阱区进了墓地，
   所以「墓地 + 魔法与陷阱区」的卡数正好多了解放的数目；解放的衍生物消失，不算）；之后自己场上的怪兽数是
   原来的数目减去解放的数目再加 1。
 * **先攻的第一个回合不能战斗**（`State.firstTurn_no_attack`）：任何合法的动作序列里都没有攻击。
@@ -477,6 +478,13 @@ import YuGiOh.TurnBound
   这个效果、条件成立（`State.summon_free`）；反过来条件成立、这回合还能通常召唤的话就能不解放召唤
   （`State.normalSummon_free_isSome`）；不能不解放地盖放（`State.set_not_free`）。「唯一的手卡」数这张卡自己
   （`State.procCond_handOnly`），「对方场上有 2 只以上怪兽」里侧表示的也算（`State.procCond_oppAtLeast`）。
+* **「可以把 1 只……怪兽解放作上级召唤」**（光神机-轰龙、堕天使 迪赛尔、异虫王；永续魔法上级召唤力）：7 星以上的怪兽有一种
+  条件成立的方法、场上有 1 只满足它的条件的怪兽的话，只解放它就能通常召唤（`State.summonOk_one`、`State.oneWays_own`、
+  `State.oneWays_aura`）；6 星以下的怪兽没有这种方法（`State.oneTributeOk_low`），只写着「上级召唤」的不能这样盖放
+  （`State.oneTributeOk_attackOnly`）。鲛颚人不能解放水属性以外的怪兽（`State.normalSummon_tributeAttr`）。「把……怪兽解放作
+  上级召唤成功时」的效果只在解放的怪兽里有满足条件的时诱发（`TrigWhen.firesOn_raised`）；邪帝 盖乌斯除外的不是暗属性怪兽的话
+  没有伤害（`State.burnIf_lp`），战甲机人 铠电合的除外不是破坏（`Sweep.ban_not_destroy`、`State.dropSpellTraps_banish`），
+  虎龙不能选场地区的卡（`State.spotId_noField`），投人的巨魔不能解放衍生物（`MonsterFilter.matches_noToken`）。
 * **封锁陷阱卡**（人造人-念力震慑者、王宫的通告、漆黑的战士 狼人、幻影之龙）：场上有表侧表示的人造人-念力震慑者
   （召唤的响应窗口里的不算：`State.jinzoOn_of`）的话双方都不能发动陷阱卡；战斗阶段中对方场上有表侧表示的漆黑的战士 狼人
   的话自己不能发动（`State.trapLock_jinzo`、`State.trapLock_warwolf`、`State.trapLock_not_battle`、
@@ -1166,6 +1174,15 @@ theorem State.Frame.destroyFaceUp {s t : State} {id : Nat} {src : Option Source}
     s.Frame (t.destroyFaceUp id src) :=
   State.Frame.removeMonsters (State.Frame.removeMonsters h)
 
+theorem State.Frame.burnIf {s t : State} {side : Side} {q : Option (CardFilter × Nat)} {cs : List Card}
+    (h : s.Frame t) : s.Frame (t.burnIf side q cs) := by
+  unfold State.burnIf
+  split
+  · split
+    · exact State.Frame.modifyPlayer (fun _ => ⟨rfl, fun h => h, List.Sublist.refl _⟩) h
+    · exact h
+  · exact h
+
 /-- 把 `s.Frame (f (g s))` 这样的目标一层层拆开 -/
 syntax "frame_tac" : tactic
 macro_rules
@@ -1197,6 +1214,7 @@ macro_rules
       | with_reducible refine State.Frame.missTiming ?_
       | with_reducible refine State.Frame.finishLink ?_
       | with_reducible refine State.Frame.destroyFaceUp ?_
+      | with_reducible refine State.Frame.burnIf ?_
       | focus (zone_tac; done))))
 
 /-- 记下离开墓地的卡（`State.noteGrave`）：框架不变 -/
@@ -2339,16 +2357,19 @@ theorem State.tributeOk_lengths {s : State} {c : Card} {level : Nat} {ts : List 
   exact ⟨hp, by omega, hroom, hlen, htot⟩
 
 /-- 通常召唤、盖放的解放合法（`State.summonOk`）时：正好解放 `ts.length` 只怪兽，剩下 `怪兽数 - ts.length` 只，
-只数不超过 `tributesFor L`；算作的数量合计不少于它，或者是不用解放的通常召唤（`State.freeSummonOk`；炮手龙也能盖放） -/
+只数不超过 `tributesFor L`；算作的数量合计不少于它，或者是不用解放的通常召唤（`State.freeSummonOk`；炮手龙也能盖放），
+或者是解放 1 只就行的上级召唤（`State.oneTributeOk`） -/
 theorem State.summonOk_lengths {s : State} {c : Card} {spec : MonsterSpec} {pos : Position} {ts : List Nat}
     (h : s.summonOk c spec pos ts = true) :
     (pickIdxs ts s.me.monsters).length = ts.length ∧
       (dropIdxs ts s.me.monsters).length + ts.length = s.me.monsters.length ∧
       mainCount (dropIdxs ts s.me.monsters) < maxMonsters ∧ ts.length ≤ tributesFor spec.level ∧
       (tributesFor spec.level ≤ tributeTotal c (pickIdxs ts s.me.monsters) ∨
-        ((pos == .attack || spec.freeSet) = true ∧ ts = [] ∧ s.freeSummonOk spec = true)) := by
+        ((pos == .attack || spec.freeSet) = true ∧ ts = [] ∧ s.freeSummonOk spec = true) ∨
+        s.oneTributeOk spec pos ts = true) := by
+  have hb := State.summonOk_basic h
   simp only [State.summonOk, Bool.or_eq_true] at h
-  rcases h with h | h
+  rcases h with (h | h) | h
   · obtain ⟨h1, h2, h3, h4, h5⟩ := State.tributeOk_lengths h
     exact ⟨h1, h2, h3, h4, Or.inl h5⟩
   · simp only [Bool.and_eq_true, List.isEmpty_iff] at h
@@ -2360,7 +2381,14 @@ theorem State.summonOk_lengths {s : State} {c : Card} {spec : MonsterSpec} {pos 
         exact hf.2
       · contradiction
     refine ⟨by rw [pickIdxs_nil]; rfl, by rw [dropIdxs_nil]; rfl, by rw [dropIdxs_nil]; exact hroom, Nat.zero_le _,
-      Or.inr ⟨hp, rfl, hf⟩⟩
+      Or.inr (Or.inl ⟨hp, rfl, hf⟩)⟩
+  · obtain ⟨hinc, hall, hle⟩ := hb
+    obtain ⟨t, m, rfl, -, -, -, hroom, -⟩ := State.oneTributeOk_iff.1 h
+    have hp := length_pickIdxs s.me.monsters [t] 0 hinc (fun x hx => ⟨Nat.zero_le _, by
+      have hx' : x < s.me.monsters.length := by simpa using List.all_eq_true.1 hall x hx
+      omega⟩)
+    have hs := length_pickIdxs_add_dropIdxs [t] s.me.monsters 0
+    exact ⟨hp, by omega, hroom, hle, Or.inr (Or.inr h)⟩
 
 /-- 通常召唤和盖放的结果 -/
 theorem State.normalSummon_facts {s x : State} {i : Nat} {ts : List Nat} {pos : Position}
@@ -3417,7 +3445,7 @@ theorem State.detach_graves (s : State) (pred : SetCard → Bool) :
 
 /-- **解放的数量**：通常召唤或盖放一只 `L` 星怪兽，解放的只数不超过 `tributesFor L`，算作的数量合计
 （`tributeTotal`：「可以作为 2 只的数量解放」的怪兽、要召唤的卡满足条件时算作 2 只）不少于它，
-或者是不解放、「可以不用解放作召唤」的条件成立（`State.freeSummonOk`）
+或者是不解放、「可以不用解放作召唤」的条件成立（`State.freeSummonOk`），或者是解放 1 只就行的上级召唤（`State.oneTributeOk`）
 （没有算作 2 只的怪兽时正好是 `tributesFor L` 只：`State.summon_tributes_exact`）。解放的怪兽进了墓地
 （装备在它们身上的卡也从魔法与陷阱区送去墓地，所以「墓地 + 魔法与陷阱区」的卡数正好多了解放的数目，
 再加上被解放的超量怪兽下面的超量素材；解放的衍生物消失，不算）；之后自己场上的怪兽数是原来的数目减去解放的数目再加 1
@@ -3427,14 +3455,16 @@ theorem State.summon_tributes {s s' : State} {i : Nat} {ts : List Nat} {c : Card
     (h : s.stepCore (.summon i ts) = some s' ∨ s.stepCore (.set i ts) = some s')
     (hc : s.me.hand[i]? = some c) (hk : c.kind = .monster spec) :
     (pickIdxs ts s.me.monsters).length ≤ tributesFor spec.level ∧
-      (tributesFor spec.level ≤ tributeTotal c (pickIdxs ts s.me.monsters) ∨ ts = [] ∧ s.freeSummonOk spec = true) ∧
+      (tributesFor spec.level ≤ tributeTotal c (pickIdxs ts s.me.monsters) ∨ ts = [] ∧ s.freeSummonOk spec = true ∨
+        s.oneTributeOk spec .attack ts = true) ∧
       s'.me.monsters.length + (pickIdxs ts s.me.monsters).length = s.me.monsters.length + 1 ∧
       s'.graveAndZones + ((pickIdxs ts s.me.monsters).filter (·.token)).length =
         s.graveAndZones + (pickIdxs ts s.me.monsters).length +
           ((pickIdxs ts s.me.monsters).flatMap Monster.xyzMats).length := by
   suffices key : ∀ pos, s.normalSummon i ts pos = some s' →
       (pickIdxs ts s.me.monsters).length ≤ tributesFor spec.level ∧
-      (tributesFor spec.level ≤ tributeTotal c (pickIdxs ts s.me.monsters) ∨ ts = [] ∧ s.freeSummonOk spec = true) ∧
+      (tributesFor spec.level ≤ tributeTotal c (pickIdxs ts s.me.monsters) ∨ ts = [] ∧ s.freeSummonOk spec = true ∨
+        s.oneTributeOk spec .attack ts = true) ∧
       s'.me.monsters.length + (pickIdxs ts s.me.monsters).length = s.me.monsters.length + 1 ∧
       s'.graveAndZones + ((pickIdxs ts s.me.monsters).filter (·.token)).length =
         s.graveAndZones + (pickIdxs ts s.me.monsters).length +
@@ -3450,7 +3480,7 @@ theorem State.summon_tributes {s s' : State} {i : Nat} {ts : List Nat} {c : Card
     split at h
     · rename_i hok
       obtain ⟨hp, hd, -, hle, htot⟩ := State.summonOk_lengths (Bool.and_eq_true_iff.1 hok).2
-      replace htot := htot.imp_right fun h => h.2
+      replace htot := htot.imp_right fun h => h.imp (fun h => h.2) State.oneTributeOk_attack
       simp only [Option.some.injEq] at h
       subst h
       let s1 := s.modifyPlayer .mine fun p =>
@@ -6070,8 +6100,9 @@ theorem State.refFor_destroyCard_face (s : State) (who side : Side) (f : FieldFi
 theorem State.resolve_destroyCard_monsters (s : State) (who : Side) (f : FieldFilter) (b : Bool) (id : Nat) (side : Side) :
     ((s.resolve who (.destroyCard f b) (some (.monster id))).player side).monsters =
       (s.player side).monsters.filter fun m => !(m.id == id && (if m.faceUp then f.faceUp else f.faceDown)) := by
-  cases b <;> cases side <;> simp [State.resolve, State.removeMonsters, State.release, State.dropMonsters, State.detach,
-    State.dropSpellTraps, State.toGrave, State.addPending, State.modifyPlayer, State.player, Side.other]
+  cases b <;> cases side <;> simp [State.resolve, State.burnIf, State.removeMonsters, State.release,
+    State.dropMonsters, State.detach, State.dropSpellTraps, State.toGrave, State.addPending, State.modifyPlayer,
+    State.player, Side.other]
 
 /-- 结算前对象的表示形式变了（地帝 格兰玛格以盖放的怪兽为对象，它被反转召唤了；雪人食人怪以表侧表示的怪兽为对象，
 它被月之书变成了里侧表示；黑核以表侧表示的怪兽为对象，它被月之书变成了里侧表示），就不破坏（不除外） -/
@@ -6367,8 +6398,9 @@ theorem State.resolve_summonGrave (s : State) (who : Side) (src : SummonFrom) (f
 那一定是通常召唤成功时诱发的。其余时候（特殊召唤、反转、送去墓地……）诱发的效果都不从墓地特殊召唤，
 所以不会一直从墓地特殊召唤下去 -/
 theorem State.fires_grave_normalSummon (m : Monster) (side : Side) (ev : TrigEvent) (p : Pend)
-    (hp : p ∈ m.fires side ev) (hs : p.effect.safe = false) : ev = .normalSummon := by
-  refine Classical.byContradiction fun hev => ?_
+    (hp : p ∈ m.fires side ev) (hs : p.effect.safe = false) : ∃ ts, ev = .normalSummon ts := by
+  refine Classical.byContradiction fun h => ?_
+  have hev : ev.isNormal = false := by cases ev <;> simp_all
   rw [Monster.fires_safe m side ev hev p hp] at hs
   cases hs
 
@@ -6620,7 +6652,7 @@ theorem Effect.growth_recover {f : CardFilter} (h : f.sort ≠ .monster) : (Effe
 theorem State.resolve_destroyCard_banish_pending (s : State) (who : Side) (f : FieldFilter) (n id : Nat) (p : Pend)
     (hp : p.spellFx = false) :
     p ∈ (s.resolve who (.destroyCard f true n) (some (.monster id))).pending ↔ p ∈ s.pending := by
-  simp only [State.resolve]
+  simp only [State.resolve, State.burnIf_none]
   split <;>
   simp only [State.removeMonsters, State.release, State.dropMonsters, State.toGrave, State.addPending,
     State.detach, State.dropSpellTraps, State.modifyPlayer_pending, mem_segoc, List.mem_append, ↓reduceIte,
@@ -7386,7 +7418,7 @@ theorem State.triggerOk_chaining_spell {s : State} {who : Side} {k : Chaining} {
 
 /-- 只有通常召唤成功时诱发的效果记为 `onSummon`（反转召唤、反转、离场时诱发的都不是） -/
 theorem Monster.fires_onSummon {m : Monster} {side : Side} {ev : TrigEvent} {p : Pend}
-    (hp : p ∈ m.fires side ev) : p.onSummon = true ↔ ev = .normalSummon := by
+    (hp : p ∈ m.fires side ev) : p.onSummon = true ↔ ev.isNormal = true := by
   unfold Monster.fires at hp
   split at hp
   · split at hp
@@ -9915,6 +9947,25 @@ theorem State.xyz_not_token {s s' : State} {i : Nat} {ts : List Nat} {d : Bool} 
   simp only [ExtraKind.matsOk, Bool.and_eq_true, List.all_eq_true, Bool.not_eq_true'] at hok
   exact fun m hm => (hok.2.1 m hm).1.1.1
 
+/-- 只选一个编号 `b + j`（`l[j]? = some x`）的话选出 `[x]` -/
+theorem pickIdxs_singleton {α : Type} : ∀ (l : List α) (b j : Nat) (x : α), l[j]? = some x →
+    pickIdxs [b + j] l b = [x]
+  | [], _, _, _, h => by simp at h
+  | y :: ys, b, 0, x, h => by
+    simp only [List.getElem?_cons_zero, Option.some.injEq] at h
+    subst h
+    have h1 := pickIdxs_cons_lt b [] ys (b + 1) (by omega)
+    simp [pickIdxs, h1, pickIdxs_nil]
+  | y :: ys, b, j + 1, x, h => by
+    simp only [List.getElem?_cons_succ] at h
+    have ih := pickIdxs_singleton ys (b + 1) j x h
+    rw [show b + (j + 1) = b + 1 + j by omega]
+    have hne : b ∉ [b + 1 + j] := by
+      simp only [List.mem_singleton]
+      omega
+    simp only [pickIdxs, hne, ↓reduceIte]
+    exact ih
+
 /-- **「不能为上级召唤而解放」**（替罪羊的羊衍生物）：通常召唤、盖放解放的怪兽里没有这样的怪兽 -/
 theorem State.summon_noTribute {s s' : State} {i : Nat} {ts : List Nat}
     (h : s.step (.summon i ts) = some s' ∨ s.step (.set i ts) = some s') :
@@ -9929,12 +9980,19 @@ theorem State.summon_noTribute {s s' : State} {i : Nat} {ts : List Nat}
           · rename_i hok
             have hok := (Bool.and_eq_true_iff.1 hok).2
             simp only [State.summonOk, Bool.or_eq_true] at hok
-            rcases hok with hok | hok
+            rcases hok with (hok | hok) | hok
             · simp only [State.tributeOk, Bool.and_eq_true, List.all_eq_true, Bool.not_eq_true'] at hok
               exact hok.2
             · simp only [Bool.and_eq_true, List.isEmpty_iff] at hok
               rw [hok.1.2, pickIdxs_nil]
               exact fun m hm => absurd hm List.not_mem_nil
+            · obtain ⟨t, m, rfl, hm, -, hn, -⟩ := State.oneTributeOk_iff.1 hok
+              intro x hx
+              have := pickIdxs_singleton s.me.monsters 0 t m hm
+              rw [Nat.zero_add] at this
+              rw [this] at hx
+              rw [List.mem_singleton.1 hx]
+              exact hn
           · contradiction
         · contradiction
       · contradiction
@@ -10761,9 +10819,9 @@ theorem Effect.tally_safe (n : Nat) (t : Tally) (g : Bool) :
 /-- **「特殊召唤成功时」诱发**（`TrigWhen.spSummoned`）：特殊召唤成功时总是诱发；「通常召唤或者特殊召唤成功时」
 （`normal`）的通常召唤成功时也诱发，「召唤成功时」（`flip`：守墓的咒术师）的反转召唤成功时也诱发；
 被翻开（反转）不算召唤 -/
-theorem TrigWhen.spSummoned_firesOn (n fl : Bool) (how : SpHow) :
+theorem TrigWhen.spSummoned_firesOn (n fl : Bool) (how : SpHow) (ts : List Card) :
     (TrigWhen.spSummoned n fl).firesOn (.specialSummon how) = true ∧
-      (TrigWhen.spSummoned n fl).firesOn .normalSummon = n ∧
+      (TrigWhen.spSummoned n fl).firesOn (.normalSummon ts) = n ∧
       (TrigWhen.spSummoned n fl).firesOn .flipSummon = fl ∧ (TrigWhen.spSummoned n fl).firesOn .flip = false := by
   cases n <;> cases fl <;> simp [TrigWhen.firesOn]
 
@@ -10842,7 +10900,7 @@ theorem TrigEffect.grave_unsafe (f : CardFilter) (d n : Bool) :
 
 /-- **通常召唤以外的时候不诱发以墓地的怪兽为对象的效果**：特殊召唤、反转召唤、被翻开、送去墓地……的时候
 诱发的效果都不是 `TrigEffect.recover`、`TrigEffect.reborn` -/
-theorem Monster.fires_grave_normalOnly (m : Monster) (side : Side) (ev : TrigEvent) (hev : ev ≠ .normalSummon) :
+theorem Monster.fires_grave_normalOnly (m : Monster) (side : Side) (ev : TrigEvent) (hev : ev.isNormal = false) :
     ∀ p ∈ m.fires side ev, (∀ f, p.effect ≠ .recover f) ∧ ∀ f d n, p.effect ≠ .reborn f d n := by
   intro p hp
   have hs := m.fires_safe side ev hev p hp
@@ -11830,7 +11888,7 @@ theorem State.resolve_destroyCard_draw (s : State) (who side : Side) (f : FieldF
     (m : Monster) (hm : m ∈ (s.player side).monsters) (hf : (if m.faceUp then f.faceUp else f.faceDown) = true) :
     ((s.resolve who (.destroyCard f b n) (some (.monster m.id))).player who).hand =
       (s.player who).hand ++ (s.player who).deck.take n := by
-  simp only [State.resolve, killer_none, State.breaks_none]
+  simp only [State.resolve, killer_none, State.breaks_none, State.burnIf_none]
   split
   · simp only [State.player_modifyPlayer, ↓reduceIte, Player.draw, State.removeMonsters_hand,
       State.removeMonsters_deck]
@@ -11852,7 +11910,7 @@ theorem State.resolve_destroyCard_draw_spellTrap (s : State) (who side : Side) (
     (c : SetCard) (hc : c ∈ (s.player side).spellTraps) (hf : (if c.faceUp then f.faceUp else f.faceDown) = true) :
     ((s.resolve who (.destroyCard f b n) (some (.spellTrap c.id))).player who).hand =
       (s.player who).hand ++ (s.player who).deck.take n := by
-  simp only [State.resolve]
+  simp only [State.resolve, State.burnIf_none]
   split
   · simp only [State.player_modifyPlayer, ↓reduceIte, Player.draw, State.removeSpellTraps_hand,
       State.removeSpellTraps_deck]
@@ -11873,7 +11931,7 @@ theorem State.resolve_destroyCard_gone (s : State) (who : Side) (f : FieldFilter
     (h : ∀ side, ∀ m ∈ (s.player side).monsters, m.id ≠ id) :
     ((s.resolve who (.destroyCard f b n) (some (.monster id))).player who).hand = (s.player who).hand ∧
       ((s.resolve who (.destroyCard f b n) (some (.monster id))).player who).deck = (s.player who).deck := by
-  simp only [State.resolve, killer_none, State.breaks_none]
+  simp only [State.resolve, killer_none, State.breaks_none, State.burnIf_none]
   split
   · rename_i hc
     exfalso
@@ -12004,8 +12062,8 @@ theorem State.spotId_ok {s : State} {who : Side} {f : FieldFilter} {x : Spot} {i
       split at h
       · rename_i hc
         simp only [Bool.and_eq_true, FieldFilter.ok] at hc
-        refine ⟨hc.1, fun r hr => ?_⟩
-        have := hc.2
+        refine ⟨hc.1.1, fun r hr => ?_⟩
+        have := hc.1.2
         simp only [hr, beq_iff_eq] at this
         simpa using this.2
       · contradiction
@@ -12190,18 +12248,18 @@ theorem Sweep.hits_pendulum (own : Bool) (c : SetCard) (hm : c.card.isMonster = 
 /-- 「破坏，然后回复」之前的局面（`Effect.sweep`）：范围里的怪兽、魔法与陷阱区的卡都离场了 -/
 theorem State.resolve_sweep_eq (s : State) (who : Side) (w : Sweep) (r : Option Ref) :
     ∀ side, ((s.resolve who (.sweep w) r).player side).monsters =
-        (((((s.removeMonsters who (w.hitsMonster true) false w.send).removeMonsters who.other
-          (w.hitsMonster false) false w.send).removeSpellTraps who (w.hits true) false w.send).removeSpellTraps
-            who.other (w.hits false) false w.send).player side).monsters ∧
+        (((((s.removeMonsters who (w.hitsMonster true) w.ban w.send).removeMonsters who.other
+          (w.hitsMonster false) w.ban w.send).removeSpellTraps who (w.hits true) w.ban w.send).removeSpellTraps
+            who.other (w.hits false) w.ban w.send).player side).monsters ∧
       ((s.resolve who (.sweep w) r).player side).spellTraps =
-        (((((s.removeMonsters who (w.hitsMonster true) false w.send).removeMonsters who.other
-          (w.hitsMonster false) false w.send).removeSpellTraps who (w.hits true) false w.send).removeSpellTraps
-            who.other (w.hits false) false w.send).player side).spellTraps := by
+        (((((s.removeMonsters who (w.hitsMonster true) w.ban w.send).removeMonsters who.other
+          (w.hitsMonster false) w.ban w.send).removeSpellTraps who (w.hits true) w.ban w.send).removeSpellTraps
+            who.other (w.hits false) w.ban w.send).player side).spellTraps := by
   intro side
   simp only [State.resolve, killer_none, State.breaks_none]
-  generalize ((((s.removeMonsters who (w.hitsMonster true) false w.send).removeMonsters who.other
-    (w.hitsMonster false) false w.send).removeSpellTraps who (w.hits true) false w.send).removeSpellTraps who.other
-      (w.hits false) false w.send) = t
+  generalize ((((s.removeMonsters who (w.hitsMonster true) w.ban w.send).removeMonsters who.other
+    (w.hitsMonster false) w.ban w.send).removeSpellTraps who (w.hits true) w.ban w.send).removeSpellTraps who.other
+      (w.hits false) w.ban w.send) = t
   split
   · exact ⟨rfl, rfl⟩
   · cases who <;> cases side <;> exact ⟨rfl, rfl⟩
@@ -12290,14 +12348,14 @@ theorem State.removeSpellTraps_lp (s : State) (side side' : Side) (pred : SetCar
 theorem State.resolve_sweep_lp (s : State) (who side : Side) (w : Sweep) (r : Option Ref) :
     ((s.resolve who (.sweep w) r).player side).lp =
       (s.player side).lp + if side = who then w.gain * w.count s who else 0 := by
-  have h : ((((((s.removeMonsters who (w.hitsMonster true) false w.send).removeMonsters who.other
-      (w.hitsMonster false) false w.send).removeSpellTraps who (w.hits true) false w.send).removeSpellTraps who.other
-        (w.hits false) false w.send).player side).lp) = (s.player side).lp := by
+  have h : ((((((s.removeMonsters who (w.hitsMonster true) w.ban w.send).removeMonsters who.other
+      (w.hitsMonster false) w.ban w.send).removeSpellTraps who (w.hits true) w.ban w.send).removeSpellTraps who.other
+        (w.hits false) w.ban w.send).player side).lp) = (s.player side).lp := by
     simp only [State.removeSpellTraps_lp, State.removeMonsters_lp]
   simp only [State.resolve, killer_none, State.breaks_none]
-  generalize ((((s.removeMonsters who (w.hitsMonster true) false w.send).removeMonsters who.other
-    (w.hitsMonster false) false w.send).removeSpellTraps who (w.hits true) false w.send).removeSpellTraps who.other
-      (w.hits false) false w.send) = t at h ⊢
+  generalize ((((s.removeMonsters who (w.hitsMonster true) w.ban w.send).removeMonsters who.other
+    (w.hitsMonster false) w.ban w.send).removeSpellTraps who (w.hits true) w.ban w.send).removeSpellTraps who.other
+      (w.hits false) w.ban w.send) = t at h ⊢
   split
   · rename_i h0
     simp only [h, h0, ite_self, Nat.add_zero]
@@ -12560,11 +12618,11 @@ theorem TrigWhen.flipSummoned_firesOn (ev : TrigEvent) :
 /-- 「反转召唤成功时」的效果在反转召唤成功时诱发，由控制者在场上发动（记住这只怪兽）；被翻开、通常召唤、
 特殊召唤的时候不诱发 -/
 theorem Monster.fires_flipSummoned (m : Monster) (side : Side) (t : TrigAbility) (ht : m.spec.trigger = some t)
-    (hw : t.when = .flipSummoned) (hs : t.effect.safe = true) (how : SpHow) :
+    (hw : t.when = .flipSummoned) (hs : t.effect.safe = true) (how : SpHow) (ts : List Card) :
     m.fires side .flipSummon =
       [{ who := side, name := m.name, effect := t.effect, optional := t.optional,
          once := t.once, canMiss := t.canMiss, mon := some m.id, onSummon := false, cond := t.cond }] ∧
-      m.fires side .flip = [] ∧ m.fires side .normalSummon = [] ∧ m.fires side (.specialSummon how) = [] := by
+      m.fires side .flip = [] ∧ m.fires side (.normalSummon ts) = [] ∧ m.fires side (.specialSummon how) = [] := by
   refine ⟨?_, ?_, ?_, ?_⟩ <;> simp [Monster.fires, ht, hw, TrigWhen.firesOn, TrigAbility.ok, hs, TrigEvent.isToGrave]
 
 /-- **反转时会诱发效果的怪兽不能发动「把这张卡变成里侧守备表示」**（`MonsterSpec.canTurnSet`）：反转效果、
@@ -12662,25 +12720,29 @@ theorem tributeTotal_ones {c : Card} {ms : List Monster} (h : ∀ m ∈ ms, m.tr
     omega
 
 /-- **没有算作 2 只的怪兽的话，解放的数量正好**：通常召唤或盖放一只 `L` 星怪兽，解放的怪兽都算作 1 只
-（比如都没有「可以作为 2 只的数量解放」）、不是不用解放的召唤（`State.freeSummonOk` 不成立）的话，
-正好解放 `tributesFor L` 只 -/
+（比如都没有「可以作为 2 只的数量解放」）、不是不用解放的召唤（`State.freeSummonOk` 不成立）、也不是解放 1 只就行的
+上级召唤（`State.oneTributeOk` 不成立）的话，正好解放 `tributesFor L` 只 -/
 theorem State.summon_tributes_exact {s s' : State} {i : Nat} {ts : List Nat} {c : Card} {spec : MonsterSpec}
     (h : s.stepCore (.summon i ts) = some s' ∨ s.stepCore (.set i ts) = some s')
     (hc : s.me.hand[i]? = some c) (hk : c.kind = .monster spec)
-    (hw : ∀ m ∈ pickIdxs ts s.me.monsters, m.tributeWeight c = 1) (hfree : s.freeSummonOk spec = false) :
+    (hw : ∀ m ∈ pickIdxs ts s.me.monsters, m.tributeWeight c = 1) (hfree : s.freeSummonOk spec = false)
+    (hone : s.oneTributeOk spec .attack ts = false) :
     (pickIdxs ts s.me.monsters).length = tributesFor spec.level := by
-  obtain ⟨h1, h2 | h2, -⟩ := State.summon_tributes h hc hk
+  obtain ⟨h1, h2 | h2 | h2, -⟩ := State.summon_tributes h hc hk
   · rw [tributeTotal_ones hw] at h2
     omega
   · rw [h2.2] at hfree
     contradiction
+  · rw [h2] at hone
+    contradiction
 
-/-- **少解放的话，里面有算作 2 只的怪兽**：解放了怪兽（不是不用解放的召唤），只数比 `tributesFor L` 少
+/-- **少解放的话，里面有算作 2 只的怪兽**：解放了怪兽（不是不用解放的召唤，也不是 `State.oneTributeOk`），只数比 `tributesFor L` 少
 （一只就上级召唤了 7 星以上的怪兽）的话，解放的怪兽里有「可以作为 2 只的数量解放」、要召唤的卡满足它的条件的怪兽 -/
 theorem State.summon_fewer_double {s s' : State} {i : Nat} {ts : List Nat} {c : Card} {spec : MonsterSpec}
     (h : s.stepCore (.summon i ts) = some s' ∨ s.stepCore (.set i ts) = some s')
     (hc : s.me.hand[i]? = some c) (hk : c.kind = .monster spec) (hne : ts ≠ [])
-    (hlt : (pickIdxs ts s.me.monsters).length < tributesFor spec.level) :
+    (hlt : (pickIdxs ts s.me.monsters).length < tributesFor spec.level)
+    (hone : s.oneTributeOk spec .attack ts = false) :
     ∃ m ∈ pickIdxs ts s.me.monsters, ∃ f, m.spec.doubleTribute = some f ∧ f.matches c = true := by
   by_cases hx : ∃ m ∈ pickIdxs ts s.me.monsters, m.tributeWeight c = 2
   · obtain ⟨m, hm, h2⟩ := hx
@@ -12690,29 +12752,12 @@ theorem State.summon_fewer_double {s s' : State} {i : Nat} {ts : List Nat} {c : 
       have := m.tributeWeight_bounds c
       have : m.tributeWeight c ≠ 2 := fun h2 => hx ⟨m, hm, h2⟩
       omega
-    obtain ⟨-, h2 | h2, -⟩ := State.summon_tributes h hc hk
+    obtain ⟨-, h2 | h2 | h2, -⟩ := State.summon_tributes h hc hk
     · rw [tributeTotal_ones hw] at h2
       omega
     · exact absurd h2.1 hne
-
-/-- 只选一个编号 `b + j`（`l[j]? = some x`）的话选出 `[x]` -/
-theorem pickIdxs_singleton {α : Type} : ∀ (l : List α) (b j : Nat) (x : α), l[j]? = some x →
-    pickIdxs [b + j] l b = [x]
-  | [], _, _, _, h => by simp at h
-  | y :: ys, b, 0, x, h => by
-    simp only [List.getElem?_cons_zero, Option.some.injEq] at h
-    subst h
-    have h1 := pickIdxs_cons_lt b [] ys (b + 1) (by omega)
-    simp [pickIdxs, h1, pickIdxs_nil]
-  | y :: ys, b, j + 1, x, h => by
-    simp only [List.getElem?_cons_succ] at h
-    have ih := pickIdxs_singleton ys (b + 1) j x h
-    rw [show b + (j + 1) = b + 1 + j by omega]
-    have hne : b ∉ [b + 1 + j] := by
-      simp only [List.mem_singleton]
-      omega
-    simp only [pickIdxs, hne, ↓reduceIte]
-    exact ih
+    · rw [h2] at hone
+      contradiction
 
 /-- **一只就够**：要召唤（盖放）的卡 `c` 满足第 `j` 只怪兽的「可以作为 2 只的数量解放」的条件的话，只解放它
 （`[j]`）就满足 5 星以上的怪兽的解放（7 星以上也是：它算作 2 只）；还要解放之后主要怪兽区放得下、
@@ -12762,7 +12807,8 @@ theorem State.summon_free {s s' : State} {i : Nat} {c : Card} {spec : MonsterSpe
   obtain ⟨u, hu, -⟩ := State.step_core h
   obtain ⟨-, -, -, hs⟩ := State.stepCore_turn hu rfl
   have hok := State.normalSummon_summonOk hs hc hk
-  simp only [State.summonOk, State.tributeOk_nil hl, Bool.false_or, Bool.and_eq_true] at hok
+  simp only [State.summonOk, State.tributeOk_nil hl, State.oneTributeOk_nil, Bool.false_or, Bool.or_false,
+    Bool.and_eq_true] at hok
   have hf := hok.2
   unfold State.freeSummonOk at hf
   split at hf
@@ -14024,6 +14070,7 @@ theorem State.auraBlocked_not_fresh (s : State) (side : Side) (m : Monster) (hm 
   | clash => simp at h
   | flux => simp at h
   | exempt => simp at h
+  | oneTribute => simp at h
 
 /-- **反转召唤**算「这回合召唤的」；手动从守备表示变成攻击表示的不算 -/
 theorem Monster.flipped_fresh (m : Monster) (h : m.pos = .faceDown) : m.flipped.fresh = true := by
@@ -14071,6 +14118,7 @@ theorem State.auraBlocked_other (s : State) (side : Side) (m : Monster)
   | clash => simp at h
   | flux => simp at h
   | exempt => simp at h
+  | oneTribute => simp at h
 
 /-- 「不能攻击」的装备卡装备着的怪兽不能宣言攻击（`State.attackBlocked`） -/
 theorem State.attackBlocked_attached (s : State) (side who : Side) (m : Monster) (c : SetCard) (f : MonsterFilter)
@@ -15065,13 +15113,13 @@ theorem Card.canCall_ritual {c : Card} {spec : MonsterSpec} (hk : c.kind = .mons
 /-- **「召唤·反转时」**（`TrigWhen.summonedOrFlip`）：通常召唤成功时、反转召唤成功时、被攻击或者被效果翻开时诱发，
 别的时候（特殊召唤成功时也）不诱发（ygopro：`EVENT_SUMMON_SUCCESS` 和 `EVENT_FLIP`） -/
 theorem TrigWhen.summonedOrFlip_firesOn (ev : TrigEvent) :
-    TrigWhen.summonedOrFlip.firesOn ev = true ↔ ev = .normalSummon ∨ ev = .flipSummon ∨ ev = .flip := by
+    TrigWhen.summonedOrFlip.firesOn ev = true ↔ ev.isNormal = true ∨ ev = .flipSummon ∨ ev = .flip := by
   cases ev <;> simp [TrigWhen.firesOn]
 
 /-- 「召唤·反转时」的效果每次只诱发一个，效果就是写的那个；特殊召唤成功时不诱发 -/
 theorem Monster.fires_summonedOrFlip (m : Monster) (side : Side) (t : TrigAbility) (ht : m.spec.trigger = some t)
-    (hw : t.when = .summonedOrFlip) (hs : t.effect.safe = true) (how : SpHow) :
-    (m.fires side .normalSummon).map Pend.effect = [t.effect] ∧
+    (hw : t.when = .summonedOrFlip) (hs : t.effect.safe = true) (how : SpHow) (ts : List Card) :
+    (m.fires side (.normalSummon ts)).map Pend.effect = [t.effect] ∧
       (m.fires side .flipSummon).map Pend.effect = [t.effect] ∧
       (m.fires side .flip).map Pend.effect = [t.effect] ∧ m.fires side (.specialSummon how) = [] := by
   refine ⟨?_, ?_, ?_, ?_⟩ <;> simp [Monster.fires, ht, hw, TrigWhen.firesOn, TrigAbility.ok, hs, TrigEvent.isToGrave]
@@ -15530,7 +15578,7 @@ theorem MonsterFilter.matches_orSeries (f : MonsterFilter) (who side : Side) (m 
     a ∈ m.series ∨ b ∈ m.series := by
   simp only [MonsterFilter.matches, ha, hb, Bool.and_eq_true, Bool.or_eq_true, Option.any_some, List.contains_eq_mem,
     decide_eq_true_eq] at h
-  exact h.1.1.1.1.1.1.1.1.1.2
+  exact h.1.1.1.1.1.1.1.1.1.1.2
 
 /-! ## 出场方法决定的原本攻击力·守备力（`Monster.made`）、按张数和等级算的「?」 -/
 
@@ -15863,8 +15911,8 @@ theorem State.resolve_destroyCard_spared (s : State) (who side : Side) (f : Fiel
   have ha : ∀ w, (s.player w).monsters.any (s.breaks (some x) w fun a =>
       a.id == m.id && (if a.faceUp then f.faceUp else f.faceDown)) = false := fun w =>
     List.any_eq_false.2 fun m' hm' => by simp [hb w m' hm']
-  simp only [State.resolve, killer_false, ha, Bool.or_self, Bool.and_false, Bool.false_eq_true, ↓reduceIte,
-    State.removeMonsters_hand, and_true]
+  simp only [State.resolve, State.burnIf_none, killer_false, ha, Bool.or_self, Bool.and_false, Bool.false_eq_true,
+    ↓reduceIte, State.removeMonsters_hand, and_true]
   simp only [State.removeMonsters_monsters]
   cases side <;> simp only [reduceCtorEq, ↓reduceIte] <;>
     exact List.mem_filter.2 ⟨hm, by simp [hb _ _ hm]⟩
@@ -17629,5 +17677,109 @@ theorem IgnCost.why_send (n : Nat) (f : MonsterFilter) :
 theorem Effect.send_family (h : Send) (gap : Nat) :
     (Effect.sendMonster h).targeted = true ∧ (Effect.sendMonster h).safe = true ∧
       (Effect.foeKeep gap).targeted = false ∧ (Effect.foeKeep gap).safe = true := ⟨rfl, rfl, rfl, rfl⟩
+
+/-! ## 解放 1 只就行的上级召唤，看解放了什么的诱发效果，把魔法·陷阱卡全部除外 -/
+
+/-- **「可以把 1 只……怪兽解放作上级召唤」**（光神机-轰龙、堕天使 迪赛尔、异虫王）：7 星以上的怪兽的一种方法
+（`State.oneWays`）条件成立、第 `t` 只怪兽满足它的条件、解放之后主要怪兽区放得下的话，只解放它就能通常召唤。
+要解放的怪兽是表侧表示还是里侧表示都可以 -/
+theorem State.summonOk_one {s : State} {c : Card} {spec : MonsterSpec} {t : Nat} {m : Monster} {w : OneTribute}
+    (hm : s.me.monsters[t]? = some m) (hl : 7 ≤ spec.level) (ht : m.noTribute = false)
+    (hr : mainCount (dropIdxs [t] s.me.monsters) < maxMonsters) (hw : w ∈ s.oneWays spec)
+    (hc : s.procCond w.cond = true) (hf : w.f.matches m.toCard = true) : s.summonOk c spec .attack [t] = true := by
+  have h : s.oneTributeOk spec .attack [t] = true :=
+    State.oneTributeOk_iff.2 ⟨t, m, rfl, hm, hl, ht, hr, w, hw, rfl, hc, hf⟩
+  simp [State.summonOk, h]
+
+/-- 只有 7 星以上（普通的上级召唤要解放 2 只）的怪兽才有这种方法（上级召唤力也写着「7 星以上」） -/
+theorem State.oneTributeOk_low {s : State} {spec : MonsterSpec} {pos : Position} {ts : List Nat}
+    (h : spec.level < 7) : s.oneTributeOk spec pos ts = false := by
+  rw [Bool.eq_false_iff]
+  intro ha
+  obtain ⟨_, _, _, _, hl, _⟩ := State.oneTributeOk_iff.1 ha
+  omega
+
+/-- **「盖放不能」**：方法都只管召唤的话（`OneTribute.set` 为假：ygopro 只有 `EFFECT_SUMMON_PROC`），不能只解放 1 只盖放 -/
+theorem State.oneTributeOk_attackOnly {s : State} {spec : MonsterSpec} {ts : List Nat}
+    (h : ∀ w ∈ s.oneWays spec, w.set = false) : s.oneTributeOk spec .faceDown ts = false := by
+  rw [Bool.eq_false_iff]
+  intro ha
+  obtain ⟨_, _, _, _, _, _, _, w, hw, hp, _⟩ := State.oneTributeOk_iff.1 ha
+  simp [h w hw] at hp
+
+/-- 怪兽自己的方法 -/
+theorem State.oneWays_own (s : State) {spec : MonsterSpec} {w : OneTribute} (h : spec.oneTribute = some w) :
+    w ∈ s.oneWays spec := by
+  simp [State.oneWays, h]
+
+/-- **上级召唤力**（`Aura.oneTribute`）：在自己场上表侧表示、效果没有被无效的话，每一只 7 星以上的怪兽都多一种方法，
+盖放也可以 -/
+theorem State.oneWays_aura {s : State} {c : SetCard} {f : CardFilter} (hc : c ∈ s.me.spellTraps)
+    (hu : c.faceUp = true) (ho : s.auraOff c = false) (ha : .oneTribute f ∈ c.card.kind.auras) (spec : MonsterSpec) :
+    { f, set := true } ∈ s.oneWays spec := by
+  refine List.mem_append.2 (.inr (List.mem_flatMap.2 ⟨c, hc, ?_⟩))
+  simp only [hu, ho, Bool.not_false, Bool.and_self, ↓reduceIte]
+  exact List.mem_filterMap.2 ⟨_, ha, rfl⟩
+
+/-- **鲛颚人**：解放的怪兽里有别的属性的话，不能通常召唤也不能盖放 -/
+theorem State.normalSummon_tributeAttr {s : State} {i : Nat} {ts : List Nat} {pos : Position} {c : Card}
+    {spec : MonsterSpec} (hc : s.me.hand[i]? = some c) (hk : c.kind = .monster spec) (h : spec.tributeAttrs ≠ [])
+    {m : Monster} (hm : m ∈ pickIdxs ts s.me.monsters) (hr : m.spec.attr ∉ spec.tributeAttrs) :
+    s.normalSummon i ts pos = none := by
+  have h1 : (pickIdxs ts s.me.monsters).all (fun m => spec.tributeAttrs.contains m.spec.attr) = false := by
+    rw [Bool.eq_false_iff]
+    intro ha
+    have := List.all_eq_true.1 ha m hm
+    simp [hr] at this
+  have h2 : spec.normalOk pos (pickIdxs ts s.me.monsters) = false := by
+    simp only [MonsterSpec.normalOk, h1, Bool.or_false]
+    simp [h]
+  unfold State.normalSummon
+  simp [hc, hk, h2]
+
+/-- **「把龙族怪兽解放作上级召唤成功时」**（虎龙、次世代军队、战甲机人 铠电合）：只在通常召唤成功时诱发，解放的卡里
+至少要有 1 张满足条件的 -/
+theorem TrigWhen.firesOn_raised {f : CardFilter} {ev : TrigEvent} (h : (TrigWhen.raised f).firesOn ev = true) :
+    ∃ ts, ev = .normalSummon ts ∧ ∃ c ∈ ts, f.matches c = true := by
+  cases ev <;> simp only [TrigWhen.firesOn, Bool.false_eq_true] at h
+  exact ⟨_, rfl, List.any_eq_true.1 h⟩
+
+/-- **邪帝 盖乌斯**（`State.burnIf`）：离场了的卡里有满足条件的怪兽卡的话对方受到伤害；不是这样的话（光属性怪兽、
+魔法·陷阱卡）没有伤害 -/
+theorem State.burnIf_lp (s : State) (side w : Side) (f : CardFilter) (k : Nat) (cs : List Card) :
+    ((s.burnIf side (some (f, k)) cs).player w).lp =
+      (s.player w).lp - if side = w ∧ ∃ c ∈ cs, c.isMonster = true ∧ f.matches c = true then k else 0 := by
+  have h : (cs.any fun c => c.isMonster && f.matches c) = true ↔
+      ∃ c ∈ cs, c.isMonster = true ∧ f.matches c = true := by
+    simp [List.any_eq_true]
+  unfold State.burnIf
+  by_cases hc : ∃ c ∈ cs, c.isMonster = true ∧ f.matches c = true
+  · simp only [h.2 hc, hc, ↓reduceIte, and_true]
+    cases side <;> cases w <;> simp [State.modifyPlayer, State.player, Player.damage]
+  · have h' := mt h.1 hc
+    simp only [h', hc, and_false, ↓reduceIte, Bool.false_eq_true, Nat.sub_zero]
+
+/-- **战甲机人 铠电合**（`Sweep.ban`）：不是破坏，是除外，和「不会被效果破坏」没有关系 -/
+theorem Sweep.ban_not_destroy (w : Sweep) (h : w.ban = true) (s : State) (x : Option Source) (side : Side)
+    (m : Monster) : s.spares (killer (w.send || w.ban) x) side m = s.immune x side m := by
+  rw [h, Bool.or_true]
+  exact State.spares_ban s x side m
+
+/-- 除外的魔法与陷阱区的卡都放到除外区（离场时的效果不诱发：`State.dropSpellTraps_banish_pending`） -/
+theorem State.dropSpellTraps_banish (s : State) (side : Side) (pred : SetCard → Bool) (g : Bool) :
+    ((s.dropSpellTraps side pred true g).player side).banished =
+      (s.player side).banished ++ ((s.player side).spellTraps.filter pred).map (·.card) := by
+  cases side <;> simp [State.dropSpellTraps, State.addPending, State.modifyPlayer, State.player, Player.put]
+
+/-- **虎龙**（`FieldFilter.noField`）：「魔法与陷阱区盖放的卡」不包括场地区的 -/
+theorem State.spotId_noField {s : State} {who side : Side} {f : FieldFilter} {i : Nat} {c : SetCard}
+    (h : f.noField = true) (hc : (s.player side).spellTraps[i]? = some c) (hk : c.card.kind.isField = true) :
+    s.spotId who f ⟨side, false, i⟩ = none := by
+  simp [State.spotId, hc, h, hk]
+
+/-- **投人的巨魔**（`MonsterFilter.noToken`）：衍生物不算（衍生物也是通常怪兽） -/
+theorem MonsterFilter.matches_noToken {f : MonsterFilter} {who side : Side} {m : Monster} (h : f.noToken = true)
+    (ht : m.token = true) : f.matches who side m = false := by
+  simp [MonsterFilter.matches, h, ht]
 
 end YuGiOh

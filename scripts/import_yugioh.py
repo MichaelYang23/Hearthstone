@@ -445,6 +445,7 @@ KEYWORD_SENTENCES = {
     "This card can make a second attack during each Battle Phase.": "doubleAttack",
     "This card can attack twice during each Battle Phase.": "doubleAttack",
     "This card can attack twice during the same Battle Phase.": "doubleAttack",
+    "This card can attack twice during the same turn.": "doubleAttack",
     # `MonsterSpec.combo` (`State.markCombo`, `Monster.maxAttacks`): a Continuous EVENT_CHAINING effect in the Monster
     # Zone (EFFECT_FLAG_CANNOT_DISABLE) registers a flag if `Duel.GetCurrentChain()>1` in the turn player's Main
     # Phase 1; while it has the flag, EFFECT_EXTRA_ATTACK gives 1 more attack (negated with the monster's effects).
@@ -456,6 +457,7 @@ KEYWORD_SENTENCES = {
     "You take no battle damage from attacks involving this card.": "noBattleDamage",
     "You take no battle damage from battles involving this card.": "noBattleDamage",
     "You take no Battle Damage from battles involving this card.": "noBattleDamage",
+    "Battle Damage to this card's controller from a battle involving this card becomes 0.": "noBattleDamage",
     # `MonsterSpec.halfTakes` (`Monster.takes`): EFFECT_CHANGE_INVOLVING_BATTLE_DAMAGE with aux.ChangeBattleDamage(0,
     # HALF_DAMAGE), the damage the controller of this card takes. Photon Circle.
     "Any Battle Damage you take from battles involving this card is halved.": "halfTakes",
@@ -2957,6 +2959,16 @@ MONSTER_TRIGGER_TEMPLATES = [
     (r"If this card is Tribute Summoned: Target 1 " + DESTROY_WHAT,
      lambda m: dict(trig("(.summoned false)", destroy_target(m[1], m[2], m[3], trigger=True, verb=m[4])),
                     tribute=True)),
+    # Caius the Shadow Monarch (`burn` of `TrigEffect.destroyCard`): the damage only if the card was banished and is a
+    # DARK monster (`tc:IsLocation(LOCATION_REMOVED) and tc:IsType(TYPE_MONSTER) and tc:IsAttribute(ATTRIBUTE_DARK)`:
+    # also a face-down one, not a Token)
+    (rf"If this card is Tribute Summoned: Target 1 {FIELD_WHAT}; banish that target, and if you do, inflict (\d+) "
+     rf"damage to your opponent if it is an? ({ATTR_RE}) monster\.",
+     lambda m: dict(trig("(.summoned false)", f".destroyCard {field_filter(m[1], m[2], m[3])} true "
+                                              f"(some ({card_filter(m[5])}, {m[4]}))"), tribute=True)),
+    # Teva (`TrigEffect.later`), mandatory: only the opponent's next turn is changed
+    (r"When this card is Tribute Summoned successfully, your opponent cannot declare an attack during his/her next "
+     r"turn\.", lambda m: dict(trig("(.summoned false)", ".later"), tribute=True)),
     # "If this card is discarded to the GY (by card effect): Target 1 ...; destroy it." (`TrigWhen.discarded`): the
     # scripts are mandatory triggers on EVENT_TO_GRAVE whose condition is `bit.band(r,0x4040)==0x4040` (discarded by
     # an effect: REASON_EFFECT+REASON_DISCARD; Kahkki, Guerilla of Dark World; Gren, Tactician of Dark World) or
@@ -3093,6 +3105,11 @@ TRIG_WHEN = [
     # only for a monster that needs a Tribute (`classify_monster`); Cyber Prima's script is EVENT_SUMMON_SUCCESS with
     # `IsSummonType(SUMMON_TYPE_ADVANCE)`
     (r"(?P<wi>When|If) this card is (?P<ts>Tribute) Summoned(?::|,) ", lambda m: "(.summoned false)"),
+    # "When this card is Tribute Summoned by Tributing a Dragon monster:" (`TrigWhen.raised`): EFFECT_MATERIAL_CHECK
+    # looks for a match among the Tributes (`c:GetMaterial():IsExists(...)`, one is enough). Tiger Dragon, Genex Army,
+    # Armoroid.
+    (rf"(?P<wi>When|If) this card is Tribute Summoned by Tributing (?:a|at least 1) {MATERIAL_WHO} monster(?::|,) ",
+     lambda m: f"(.raised {strict_filter(m['mw'])})"),
     (r"(?P<wi>When|If) this card is Normal (?:Summoned )?or Flip Summoned(?::|,) ", lambda m: "(.summoned true)"),
     # "When this card is Normal Summoned or flipped face-up:" (`TrigWhen.summonedOrFlip`): EVENT_SUMMON_SUCCESS and
     # EVENT_FLIP (a Flip Summon, an attack or an effect flips it). Most Spirit monsters, Spellbook Magician of Prophecy.
@@ -3280,9 +3297,20 @@ TRIG_DOES = [
      lambda m: set_stat("(.all false true {} false)", ".half", "ATK/DEF")),
     (rf"(?P<opt>Target) 1 {SET_WHO}; this card's ATK/DEF become equal to that monster's original ATK/DEF\.",
      lambda m: set_stat(set_target(m), "(.orig 1)", "ATK/DEF", own=True, copy=True)),
-    # "You can target up to 3 Spells/Traps on the field; destroy them." (`TrigEffect.destroyCards`): XX-Saber Hyunlei
-    (r"(?P<opt>[Yy]ou can) target up to (?P<n>\d) Spells/Traps on the field; destroy them\.",
+    # "You can target up to 3 Spells/Traps on the field; destroy them." (`TrigEffect.destroyCards`): XX-Saber Hyunlei,
+    # Mobius the Frost Monarch
+    (r"(?P<opt>[Yy]ou can) target up to (?P<n>\d) Spells/Traps on the field; destroy (?:them|those targets)\.",
      lambda m: f".destroyCards [{', '.join([field_filter(None, 'Spell/Trap', 'on the field')] * int(m['n']))}] true"),
+    # Tiger Dragon: not a Set Field Spell (`c:IsFacedown() and c:GetSequence()~=5`, `FieldFilter.noField`)
+    (r"(?P<opt>[Yy]ou can) target up to (?P<n>\d) Set cards in your opponent's Spell & Trap Zone; destroy those "
+     r"targets\.",
+     lambda m: ".destroyCards [" + ", ".join(["{ monsters := false, side := some .opp, faceUp := false, "
+                                              "noField := true }"] * int(m["n"])) + "] true"),
+    # "you can destroy 1 card your opponent controls" (Genex Army): the script targets it (EFFECT_FLAG_CARD_TARGET)
+    (r"(?P<opt>you can) destroy 1 card your opponent controls\.",
+     lambda m: f".destroyCard {field_filter(None, 'card', 'your opponent controls')}"),
+    # Armoroid (`Sweep.ban`), mandatory
+    (r"(?P<opt>Banish) all Spells and Traps on the field\.", lambda m: ".sweep { ban := true }"),
     # "Target 1 Synchro Monster your opponent controls; banish that target." (Orient Dragon): mandatory, activated with
     # no target too (the model needs one); the target must still be face-up at resolution (`MonsterFilter.stillOk`).
     (r"(?P<opt>Target) 1 (?P<ty>Fusion|Synchro|Xyz) Monster your opponent controls; banish that target\.",
@@ -3677,11 +3705,12 @@ IGNITION_TEMPLATES += [
 
 # An ATK gain of the card itself (`TrigEffect.grow`), an ATK change of every monster (`TrigEffect.raise`) or of a target
 # (`TrigEffect.pump`) as an ignition effect; see GROW, RAISE and PUMP_TRIG.
-OTHER_TRIBUTE = rf"You can Tribute 1 (other )?((?:{RACES_OR_RE})) monster(?:; this card gains| to have this card gain) "
+OTHER_TRIBUTE = (rf"You can Tribute 1 (other )?({ATTR_RE}|{RACES_OR_RE}) monster"
+                 r"(?:; this card gains| to have this card gain) ")
 IGNITION_TEMPLATES += [
     # "Tribute 1 Insect-Type monster to have this card gain 500 ATK": the scripts leave out the card itself, also
     # where the text has no "other" (`Duel.CheckReleaseGroup(tp,f,1,e:GetHandler())`, `MonsterFilter.others`), and can
-    # Tribute a face-down monster. Dreadscythe Harvester, Jurrac Tyrannus, Piercing Moray.
+    # Tribute a face-down monster. Dreadscythe Harvester, Jurrac Tyrannus, Piercing Moray, Hazy Flame Hyppogrif.
     (ONCE + OTHER_TRIBUTE + rf"(\d+) ATK{IN_TURN}\.",
      lambda m: ign(f".trig (.grow {{ n := {m[4]} }})",
                    ".tribute 1 " + lean_filter(m[3], faceDown="true", others="true"), once=bool(m[1]))),
@@ -3766,6 +3795,75 @@ IGNITION_TEMPLATES += [
     (ONCE + SET_ME_YOU + SET_ME_END + NO_ATTACK,
      lambda m: ign(f".trig ({set_stat('.me', '(.orig 2)', own=True)})", once=bool(m[1]) or "once per turn" in m[0],
                    no_attack=bool(m[2]))),
+]
+
+# The cost of Tributing 1 monster described by an archetype, a name, "other", "except" (TRIB_X, the last templates):
+# `Duel.CheckReleaseGroup(tp,f,1,nil)`, with `e:GetHandler()` for "other" (`MonsterFilter.others`); a face-down one can
+# be Tributed unless the text says "face-up" (the scripts have `IsFaceup()` for exactly those). Gravekeeper's
+# Cannonholder, Man-Thro' Tro' ("Normal Monster (except a Token)": `MonsterFilter.noToken`), Anti-Aircraft Flower
+# (damage); Golden Flying Fish, Gravekeeper's Descendant, Genex Doctor, Worm King, Mecha Sea Dragon Plesion, Launcher
+# Commander, Arcane Archer of the Forest (destroy a target: the older texts say "select" or only "destroy 1 card", their
+# scripts have EFFECT_FLAG_CARD_TARGET). Dragunity Darkspear and Tradetoad (Special Summon a target in the GY) do not
+# match: the rules do not allow an ignition effect that revives (`IgnAbility.ok`), because two copies with a limit per
+# copy could revive each other for ever.
+TRIB_X = (r"(?:(?P<tn>Once per turn)(?::|,) )?(?:[Yy]ou can Tribute|By [Tt]ributing) 1 "
+          r"(?P<tx>(?:other )?(?:face-up )?(?:[^,;.\"]*(?:\"[^\"]+\" )?(?:monster|Monster \(except a Token\))"
+          r"(?:, except \"[^\"]+\")?|\"[^\"]+\"))(?: on your side of the field)?(?:; |, then | to |, )")
+
+
+def tribute_x(what: str) -> str:
+    """The `IgnCost.tribute` of TRIB_X's `tx`."""
+    if named := re.fullmatch(r'(face-up )?"([^"]+)"', what):
+        if named[2] not in ZH_BY_EN:
+            raise Unsupported(what)
+        extra = {"names": "[" + json.dumps(ZH_BY_EN[named[2]], ensure_ascii=False) + "]"}
+        return ".tribute 1 " + lean_filter(None, **extra, **({} if named[1] else {"faceDown": "true"}))
+    m = re.fullmatch(rf'(?P<o>other )?(?P<up>face-up )?(?P<who>{ATTR_RE} |{RACE_RE}(?:-Type)? )?(?:"(?P<ser>[^"]+)" )?'
+                     r'(?P<nt>Normal Monster \(except a Token\)|monster)(?:, except "(?P<ex>[^"]+)")?', what)
+    if not m or (m["ser"] and m["ser"] not in SERIES) or (m["ex"] and m["ex"] not in ZH_BY_EN):
+        raise Unsupported(what)
+    extra = {}
+    if m["ser"]:
+        extra["series"] = "some " + json.dumps(m["ser"], ensure_ascii=False)
+    if m["nt"] != "monster":
+        extra |= {"type": "some .normal", "noToken": "true"}
+    if not m["up"]:
+        extra["faceDown"] = "true"
+    if m["o"]:
+        extra["others"] = "true"
+    if m["ex"]:
+        extra["notNames"] = "[" + json.dumps(ZH_BY_EN[m["ex"]], ensure_ascii=False) + "]"
+    return ".tribute 1 " + lean_filter(m["who"], **extra)
+
+
+TRIB_X_THEN = [
+    (r"inflict (\d+) (?:damage to your opponent|points of damage to your opponent's Life Points)\.",
+     lambda m: f".damage {m[1]} 0"),
+    (r"target 1 " + DESTROY_WHAT, lambda m: destroy_target(m[1], m[2], m[3], trigger=True, verb=m[4])),
+    (r"select (?:and destroy 1 card (on the field|your opponent controls)|1 card (on the field|your opponent controls),"
+     r" and destroy it)\.", lambda m: destroy_target(None, "card", m[1] or m[2], trigger=True)),
+    (r"destroy 1 (monster|Spell or Trap Card) on the field\.",
+     lambda m: destroy_target(None, m[1].replace(" or ", "/"), "on the field", trigger=True)),
+]
+
+
+def tribute_ign(m: re.Match) -> dict:
+    """The ignition effect of a text matched with TRIB_X: the cost, then one of TRIB_X_THEN."""
+    e = match_template(TRIB_X_THEN, m["then"])
+    if e is None:
+        raise Unsupported(m[0])
+    return ign(f".trig ({e})" if " " in e else f".trig {e}", tribute_x(m["tx"]), once=bool(m["tn"]))
+
+
+IGNITION_TEMPLATES += [
+    (TRIB_X + r"(?P<then>.+)", tribute_ign),
+    # A hand card sent to the GY or discarded (`discard_cost`): Armed Dragon LV10 (the face-up ones), Darklord Zerato
+    # (all of them); Cranium Fish ("1 face-down card": a target, still face-down at resolution)
+    (ONCE + DISCARD + r"; destroy all (face-up )?monsters your opponent controls\.",
+     lambda m: ign(".trig (.destroyMonsters false true " + ("{}" if m[6] else "{ faceDown := true }") + ")",
+                   discard_cost(m), once=bool(m[1]))),
+    (ONCE + DISCARD + r" to destroy 1 face-down card\.",
+     lambda m: ign(".trig (.destroyCard { faceUp := false })", discard_cost(m), once=bool(m[1]))),
 ]
 
 # Effect Monsters whose whole text is one quick effect activated from the field (`QuickAbility`): it must
@@ -3918,6 +4016,8 @@ def trig_when_zh(t: dict) -> str:
     mat = material_zh(t["when"])
     if mat:
         return mat
+    if raised := re.fullmatch(r"\(\.raised (\{.*\})\)", t["when"]):
+        return f"把 `{raised[1]}` 怪兽解放作上级召唤成功时"
     if t["when"] == ".battleDestroyed" and cond == ".attacked":
         return "被对方攻击的怪兽战斗破坏送去墓地时"
     name = re.search(r'name := some "([^"]+)"', cond)
@@ -4087,6 +4187,10 @@ FIELD_TEMPLATES = [
                      ad=int(m[2]), dd=int(m[2]))),
 ]
 CONTINUOUS_SPELL_TEMPLATES = [
+    # Advance Force (`Aura.oneTribute`): EFFECT_SUMMON_PROC and EFFECT_SET_PROC on the Level 7 or higher monsters in
+    # your hand, with the filter `c:IsLevelAbove(5)` on the one Tribute
+    (r"You can Tribute 1 Level (\d+) or higher monster to Tribute Summon a Level 7 or higher monster\.",
+     lambda m: {"effect": ".nothing", "auras": [f".oneTribute {{ minLevel := {m[1]} }}"]}),
     (r"Increase the DEF of all monsters on your side of the field by (\d+) points\.",
      lambda m: {"effect": ".nothing", "auras": [stats(du=int(m[1]), f=lean_filter(side="some .mine"))]}),
     (rf"({RACES_RE}) monsters your opponent controls cannot declare an attack\.",
@@ -5032,15 +5136,20 @@ GRAVE_NAME = r"This card's name becomes \"([^\"]+)\" while in the (?:GY|Graveyar
 # is never true; EFFECT_LIMIT_SET_PROC is free), Troposphere's EFFECT_TRIBUTE_LIMIT (every Tribute, also for a Set)
 SET_ONLY = "Cannot be Normal Summoned (but can be Normal Set)."
 TRIBUTE_LIMIT = rf"If you Tribute Summon this card, the Tribute must be ({RACE_RE})(?:-Type)?\."
+# Jawsman: the same with an Attribute (`MonsterSpec.tributeAttrs`)
+TRIBUTE_LIMIT_ATTR = rf"If you Tribute Summon this card, all Tributes must be ({ATTR_RE})\."
 
 
 def exempt_of(sent: str, name: str) -> dict[str, str] | None:
     """The `MonsterSpec` fields of a sentence of EXEMPT_ME, EXEMPT_ALSO, EXEMPT_ATTACK, EXEMPT_OTHERS, GRAVE_NAME,
-    SET_ONLY or TRIBUTE_LIMIT of the card `name`, each with its Chinese."""
+    SET_ONLY, TRIBUTE_LIMIT or TRIBUTE_LIMIT_ATTR of the card `name`, each with its Chinese."""
     if sent == SET_ONLY:
         return {"setOnly": "这张卡不能通常召唤，可以盖放"}
     if m := re.fullmatch(TRIBUTE_LIMIT, sent):
         return {f"tributeRaces := [.{RACE_LEAN[m[1]]}]": f"这张卡上级召唤的场合，解放的怪兽必须是{RACE_ZH[m[1]]}怪兽"}
+    if m := re.fullmatch(TRIBUTE_LIMIT_ATTR, sent):
+        return {f"tributeAttrs := [.{ATTR_LEAN[m[1]]}]":
+                f"这张卡上级召唤的场合，解放的怪兽必须全部是{ATTRIBUTE_ZH[m[1]]}属性怪兽"}
     if m := re.fullmatch(GRAVE_NAME, sent):
         if m[1] not in ZH_BY_EN:
             return None
@@ -5100,6 +5209,9 @@ SCREEN_OTHERS_RE = (rf"{SCREEN_FOE} cannot (?:target (?:face-up )?{SCREEN_WHO}mo
 SCREEN_SELF_RE = (rf"(?:If|While) you control another {SCREEN_WHO}monster, "
                   r"(?:monsters your opponent controls|your opponent's monsters|your opponent) "
                   r"cannot target this card for attacks\.")
+# The older wording, on a card that is no such monster itself (Arcane Archer of the Forest, a Warrior)
+SCREEN_SELF_OLD_RE = (rf"While there is an? {SCREEN_WHO}monster on your side of the field, this card cannot be "
+                      r"attacked\.")
 SCREEN_NO_EXCEPT: dict[str, str] = {}  # `screen := ...` without "except this one" -> the "who" of the sentence
 
 
@@ -5120,7 +5232,7 @@ def screen_of(sent: str) -> str | None:
         else:
             SCREEN_NO_EXCEPT[k] = who
         return k
-    m = re.fullmatch(SCREEN_SELF_RE, sent)
+    m = re.fullmatch(SCREEN_SELF_RE, sent) or re.fullmatch(SCREEN_SELF_OLD_RE, sent)
     if m:
         who = m["who"].strip()
         f = boost_filter(who) if who else "{ faceDown := true }"
@@ -5509,10 +5621,21 @@ SEND_PROC_RE = (r"Must be Special Summoned \(from your hand\) by sending 1 face-
                 r"(?:GY|Graveyard)\.")
 
 
+# "Must be Special Summoned (from your hand) by Tributing 1 "Armed Dragon LV7"." (`ProcCost.tribute`): the scripts
+# Release a monster with that code (`Duel.GetReleaseGroup(tp,false,REASON_SPSUMMON)`, your own face-down ones too) that
+# leaves a free Monster Zone. "This card cannot be Special Summoned except by ..." is the older wording of "Must be".
+# Both have EFFECT_SPSUMMON_CONDITION. "You can Special Summon this card by ..." (Cranium Fish, Helios Duo Megistus) can
+# also be Normal Summoned.
+TRIBUTE_PROC_RE = (r"(?:Must (?P<first>first )?be Special Summoned \(from your hand\)|This card cannot be Special "
+                   r"Summoned except|(?P<free>You can Special Summon this card)(?: \(from your hand\))?) by "
+                   r"Tributing 1 \"(?P<name>[^\"]+)\"\.")
+
+
 def banish_proc_of(c: dict, text: str) -> tuple[list[str] | None, str]:
     """The abilities (`nomi`, `noSpecial`, `proc := some { cost := .banish [...] }`) of the leading sentences of
     `text` if they are a summon procedure that banishes cards from the GY (BANISH_PROC_RE, after NOMI_RE for "Must
-    (first) be") or that looks at the whole GY (GRAVE_ONLY_PROC_RE), and the rest of the text; or None and `text`."""
+    (first) be"), that looks at the whole GY (GRAVE_ONLY_PROC_RE) or that Tributes a named monster (TRIBUTE_PROC_RE),
+    and the rest of the text; or None and `text`."""
     sents = sentences(text)
     nomi = bool(sents) and re.fullmatch(NOMI_RE, sents[0]) is not None
     rest = sents[1:] if nomi else sents
@@ -5523,6 +5646,10 @@ def banish_proc_of(c: dict, text: str) -> tuple[list[str] | None, str]:
     # Trap Eater (`ProcCost.send`): a face-up card on the opponent's field sent to the GY by the procedure
     if nomi and rest and re.fullmatch(SEND_PROC_RE, rest[0]):
         return ["nomi", "noSpecial", "proc := some { cost := .send { sort := .trap none } }"], " ".join(rest[1:])
+    m = re.fullmatch(TRIBUTE_PROC_RE, rest[0]) if rest else None
+    if m and nomi == (not m["free"]) and m["name"] in ZH_BY_EN:
+        return (["nomi"] if nomi else []) + (["noSpecial"] if nomi and not m["first"] else []) + \
+            [f"proc := some {{ cost := .tribute {name_filter(m['name'])} }}"], " ".join(rest[1:])
     m = re.fullmatch(BANISH_PROC_RE, rest[0]) if rest else None
     if not m or nomi != m[0].startswith("Must"):
         return None, text
@@ -5597,6 +5724,44 @@ def free_summon_of(c: dict, text: str) -> tuple[list[str], str]:
     elif m["na"]:
         more.append(made_stat(int(m["na"]), c["def"]))
     return [k] + more, " ".join(rest)
+
+
+# "You can Tribute Summon this card by Tributing 1 Fairy-Type monster." and the like (`MonsterSpec.oneTribute`, see
+# `State.oneTributeOk` in YuGiOh/Rules.lean): another way to Tribute Summon a Level 7 or higher monster. The scripts are
+# EFFECT_SUMMON_PROC with `c:IsLevelAbove(7) and minc<=1 and Duel.CheckTribute(c,1,1,mg)`, `mg` being the monsters that
+# match (your own face-down ones too: `c:IsControler(tp) or c:IsFaceup()`), always in Attack Position; only Darklord
+# Desire's is also EFFECT_SET_PROC (its text does not tell: ONE_TRIBUTE_SET). With a condition: "If your opponent
+# controls a monster" (Evil HERO Malicious Edge, face-down ones count), "If you have 4 or more DARK monsters with
+# different names in your GY" (Darklord Zerato).
+ONE_TRIBUTE_RE = (
+    r"(?:(?P<opp>If your opponent controls a monster, )|If you have (?P<k>\d+) or more (?P<gw>.+?) monsters with "
+    r"different names in your (?:GY|Graveyard), )?(?:[Yy]ou can Tribute Summon(?: \(but not Set\))? this "
+    r"(?:card|monster)|This card can be Tribute Summoned)(?: face-up| in (?:face-up )?Attack Position)? "
+    r"(?:with 1 Tribute|by Tributing 1 (?P<who>.+?) monster)\.")
+ONE_TRIBUTE_SET = ("Darklord Desire",)
+
+
+def one_tribute_of(c: dict, text: str) -> tuple[list[str], str]:
+    """`oneTribute := some {...}` of the first sentence of `text` if it is ONE_TRIBUTE_RE ("Cannot be Special
+    Summoned." may stand before it: `noSpecial`), and the rest of the text; or nothing and `text`."""
+    sents = sentences(text)
+    nosp = bool(sents) and sents[0] == "Cannot be Special Summoned."
+    rest = sents[nosp:]
+    m = re.fullmatch(ONE_TRIBUTE_RE, rest[0]) if rest else None
+    if not m or c["level"] < 7:
+        return [], text
+    try:
+        f = strict_filter(m["who"]) if m["who"] else ""
+        cond = ".oppAtLeast 1" if m["opp"] else f".grave {strict_filter(m['gw'])} {m['k']}" if m["k"] else ""
+    except Unsupported:
+        return [], text
+    fields = ([f"f := {f}"] if f else []) + ([f"cond := {cond}"] if cond else []) + \
+        (["set := true"] if c["name"]["en"] in ONE_TRIBUTE_SET else [])
+    k = "oneTribute := some { " + ", ".join(fields) + " }" if fields else "oneTribute := some {}"
+    zh = next(g(x) for pat, g in PROC_COND_ZH for x in [re.fullmatch(pat, cond)] if x) if cond else ""
+    KEYWORD_ZH_DYN[k] = (f"{zh}的场合，" if zh else "") + f"这张卡可以把 1 只{f' `{f}` ' if f else ''}怪兽解放作上级召唤" + \
+        ("（盖放也可以）" if "set := true" in fields else "")
+    return (["noSpecial"] if nosp else []) + [k], " ".join(rest[1:])
 
 
 PROC_COND_ZH = [
@@ -5858,8 +6023,14 @@ OUT_OF_TURN = "|".join((
     r'you: You can Special Summon this card\. You can only use this effect of "[^"]+" once per turn\.',
     # Odin, Father of the Aesir: by its effect in the End Phase; Ultimate Insect LV1: in the Standby Phase
     r"When Summoned this way: You can draw 1 card\.",
+    # Majestic Mech - Goryu, Pyrotech Mech - Shiryu: Tribute Summoned with 1 Tribute (ONE_TRIBUTE_RE)
+    r"If Summoned this way, during (?:the|each) End Phase: (?:Send it to the (?:GY|Graveyard)|You take \d+ damage)\.",
     r"\(You cannot activate this effect the turn this card is Normal Summoned, Special Summoned, or flipped "
     r"face-up\.\)"))
+# Both hands are open in the model (the solver sees every card), so EFFECT_PUBLIC changes nothing: Ceremonial
+# Bell, Mind on Air, Thousand-Eyes Jellyfish.
+HANDS_SHOWN = r"(?:Your opponent must play with|Both players must keep) their hands? revealed\."
+OUT_OF_TURN += "|" + HANDS_SHOWN
 # Also whole sentences about a Draw Phase, a Standby Phase or an End Phase: "Once per turn, during your Standby Phase:
 # ...", "During the End Phase, if ...: ...", "At the beginning of your Draw Phase, ...". The first two are over when the
 # part of the turn the model covers begins, the End Phase comes after it.
@@ -6017,6 +6188,15 @@ def classify_monster(c: dict) -> tuple[list[str], tuple[str, str] | None, dict |
             if r is None or any(k.startswith(("proc := ", "freeSummon := ")) for k in r[0]):
                 return None
             return free + r[0], *r[1:]
+        # "You can Tribute Summon this card by Tributing 1 Fairy-Type monster." (`MonsterSpec.oneTribute`) before the
+        # other effects
+        one, rest = one_tribute_of(c, c.get("text", {}).get("en", ""))
+        if one:
+            r = classify_monster(dict(c, text=dict(c["text"], en=rest))) if rest else ([], None, None, None, None)
+            if r is None or re.search(r"Tribute Summon|this way", rest) or \
+                    any(k.startswith(("proc := ", "freeSummon := ", "oneTribute := ")) or k in one for k in r[0]):
+                return None
+            return one + r[0], *r[1:]
         text, hard = hard_once(c)
         t = match_template(MONSTER_TRIGGER_TEMPLATES, text)
         if t:
@@ -6148,7 +6328,7 @@ def classify_extra(c: dict) -> tuple[tuple, str] | None:
     fake["def"] = c.get("def") if c.get("def") is not None else 0
     r = classify_monster(fake)
     # A summon procedure from the hand (or a Normal Summon without Tributing) is no ability of an Extra Deck monster.
-    if r is None or any(x.startswith(("proc := ", "freeSummon := ")) for x in r[0]):
+    if r is None or any(x.startswith(("proc := ", "freeSummon := ", "oneTribute := ")) for x in r[0]):
         return None
     if only:
         if "noSpecial" in r[0] or (r[4] and r[4]["noSpecial"]):
@@ -6718,8 +6898,13 @@ def stats_line(c: dict) -> str:
 LEFT_OUT_ZH = "抽卡阶段、准备阶段、结束阶段的效果在建模的回合之外，没有写进来"
 
 
+HANDS_SHOWN_ZH = "双方的手卡在模型里本来就都看得见，公开手卡的效果没有写进来"
+
+
 def left_out_doc(c: dict) -> str:
-    return f" · {LEFT_OUT_ZH}" if left_out(c) else ""
+    out = left_out(c)
+    shown = any(re.fullmatch(HANDS_SHOWN, x) for x in out)
+    return f" · {HANDS_SHOWN_ZH if shown else LEFT_OUT_ZH}" if out else ""
 
 
 def card_doc(c: dict, kind_zh: str) -> str:
@@ -7158,7 +7343,7 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
     out += ["", "### 有没有写进来的句子的卡", "",
             "这些句子只说抽卡阶段、准备阶段或者结束阶段的事，在建模的回合（主要阶段 1 开始到主要阶段 2 结束）之外；"
             "卡的其余部分照上面的条件判断。结束阶段给与对方伤害的卡不收录。「除外，直到结束阶段」「直到下次的准备阶段」这样"
-            "只说到什么时候为止的，当作到这回合结束，不列在这里。", ""]
+            "只说到什么时候为止的，当作到这回合结束，不列在这里。公开手卡的句子也列在这里：双方的手卡在模型里本来就都看得见。", ""]
     out += table(("卡名", "英文名", "种类", "没有写进来的句子"), [
         (zh_name(c), c["name"]["en"], kind_zh, " ".join(x.replace("|", "\\|") for x in left_out(c)))
         for kind_zh, items in (("怪兽", monsters), ("额外卡组的怪兽", extras), ("魔法", spells), ("陷阱", traps))

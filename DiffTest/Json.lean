@@ -200,7 +200,25 @@ def multiTargets (s : State) (fromHand : Bool) (i : Nat) (t : Option Target) (d 
       else ((ts.player x.side).spellTraps[x.idx]?).map fun c => (c.id, c.card.name))
   | _, _ => none
 
-/-- 局面 `s` 里的合法动作：发动代价是解放怪兽（`Cost.tribute`）的卡的话加上 `"tributeCost": true`，
+/-- 通常召唤、盖放第 `i` 张手卡、解放 `ts` 用的是哪一种方法（ygopro 的 `field::summon` 有几种的话会问，`SELECT_OPTION`）：
+普通的上级召唤（`State.tributeOk`）是 `none`；「解放 1 只……就能上级召唤」的是那张卡的卡名：手卡的这张怪兽
+（`MonsterSpec.oneTribute`）或者上级召唤力（`Aura.oneTribute`）。哪一种都不合法的话也返回一种有可能的 -/
+def oneTributeWay (s : State) (i : Nat) (pos : Position) (ts : List Nat) : Option String :=
+  match s.me.hand[i]?, ts with
+  | some c, [t] =>
+    match c.kind with
+    | .monster spec =>
+      let aura := (s.me.spellTraps.find? fun x =>
+        x.faceUp && x.card.kind.auras.any fun | .oneTribute _ => true | _ => false).map (·.card.name)
+      let fits := fun (w : OneTribute) => (pos == .attack || w.set) && s.procCond w.cond &&
+        (s.me.monsters[t]?).any fun m => w.f.matches m.toCard
+      if s.tributeOk c spec.level ts || spec.level < 7 then none
+      else if spec.oneTribute.any fits || aura.isNone then spec.oneTribute.map fun _ => c.name
+      else aura
+    | _ => none
+  | _, _ => none
+
+/-- 局面 `s` 里的合法动作：通常召唤、盖放加上用的方法 `"way"`（`oneTributeWay`）；发动代价是解放怪兽（`Cost.tribute`）的卡的话加上 `"tributeCost": true`，
 这时 `discard` 里是发动的一方的怪兽的编号，不是手卡的编号，以场上的卡为对象的话还加上那张卡的编号 `"targetId"` 和
 卡名 `"targetName"`（`tributeTarget`）；以复数的卡为对象的话加上它们的编号 `"targetIds"` 和卡名 `"targetNames"`
 （`multiTargets`）；代价是把自己的魔法·陷阱卡送去墓地（`Cost.sendST`）的话加上它们的编号 `"sentIds"` 和卡名
@@ -233,6 +251,8 @@ def Action.toJsonIn (s : State) (a : Action) : Json :=
   | .activateSet i t d =>
     withTarget (((Action.toJson a).setObjVal! "tributeCost" (js (tributes false i))).setObjVal! "graveCost"
       (js (exiles false i))) false i t d
+  | .summon i ts => (Action.toJson a).setObjVal! "way" (js (oneTributeWay s i .attack ts))
+  | .set i ts => (Action.toJson a).setObjVal! "way" (js (oneTributeWay s i .faceDown ts))
   | .proc i _ _ => (Action.toJson a).setObjVal! "costKind" (js (procCostKind s i))
   | .ignite i _ _ => (Action.toJson a).setObjVal! "costKind" (js (ignCostKind s i))
   | _ => Action.toJson a

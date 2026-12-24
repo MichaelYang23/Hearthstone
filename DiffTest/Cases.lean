@@ -7,6 +7,8 @@ import YuGiOh.Puzzles
 `YuGiOh/Puzzles/` 的定理（命名空间 `YuGiOh.Puzzles`）里出现的每一个 `State.run s as`、
 `State.isLethal s as`（`s` 和 `as` 都是不含变量的项），以及 `State.Wins s`、`State.hasWin s`，都收集成一个测试用例：初始局面 `s` 和打法 `as`（只有局面的话打法是空的）。
 陈述里用 `let` 起了名字的局面（`let s := State.setup …; (s.run …)`）把名字换成它的值再收集，编号排在同一条定理别的用例后面。
+把 `State.run` 包在局部函数里的（`let go := fun m => ((s m).run …).map f; go x = …`）把函数展开之后再收集一遍，已经收集了的
+不重复，编号排在最后。
 收集是在编译这个文件的时候由元程序完成的，所以新加的残局不用另外登记。
 -/
 
@@ -64,14 +66,20 @@ elab "#difftest_collect_cases" : command => do
   let thms := thms.qsort fun a b =>
     puzzleNumber a < puzzleNumber b || (puzzleNumber a == puzzleNumber b && a.toString < b.toString)
   let mut seen : Array (Expr × Option Expr) := #[]
+  -- 收集了的局面和打法展开 `let` 和函数之后的样子
+  let mut seenFlat : Std.HashSet (Expr × Option Expr) := {}
+  let flat (e : Expr) : CommandElabM Expr := liftTermElabM do Core.betaReduce (← Meta.zetaReduce e)
   let mut items : Array Expr := #[]
   for n in thms do
     let some ci := env.find? n | continue
-    let found := collect false ci.type #[] ++ collect true ci.type #[]
+    let found := (collect false ci.type #[] ++ collect true ci.type #[]).map (·, false)
+    let inner := (collect false (← flat ci.type) #[]).map (·, true)
     let mut k := 0
-    for (st, line) in found do
-      if seen.contains (st, line) then continue
+    for ((st, line), late) in found ++ inner do
+      let key := (← flat st, ← line.mapM flat)
+      if (if late then seenFlat.contains key else seen.contains (st, line)) then continue
       seen := seen.push (st, line)
+      seenFlat := seenFlat.insert key
       let label := if k == 0 then lastPart n else s!"{lastPart n}#{k}"
       k := k + 1
       let lineE := line.getD (mkApp (mkConst ``List.nil [0]) (mkConst ``Action))

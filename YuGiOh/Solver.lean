@@ -81,7 +81,7 @@ def IgnCost.choices (c : IgnCost) (i n nm nh : Nat) : List (List Nat) :=
 
 /-- 取对象的效果 -/
 def TrigEffect.targeted : TrigEffect → Bool
-  | .destroyMonster .. | .destroySpellTrap | .destroyCards .. | .pump _ | .destroyCard _ _ | .banishGrave _
+  | .destroyMonster .. | .destroySpellTrap | .destroyCards .. | .pump _ | .destroyCard .. | .banishGrave _
   | .banishGraves .. | .control .. | .repos .. | .recover _ | .reborn .. | .swap .. | .swapSelf
   | .sendMonster _ => true
   | .setStat z => z.targeted
@@ -432,18 +432,55 @@ theorem tributesFor_le (lv : Nat) : tributesFor lv ≤ 2 := by
   · omega
   · split <;> omega
 
-/-- 通常召唤、盖放的解放合法（`State.summonOk`：上级召唤的解放，或者不用解放）时，编号从小到大、都在怪兽区里，
-只数不超过 `tributesFor` -/
+/-- 解放 1 只就上级召唤（`State.oneTributeOk`）合法：正好解放 1 只在场上、可以为上级召唤而解放的怪兽，要召唤的怪兽
+是 7 星以上，有一种方法（`State.oneWays`）条件成立、这只怪兽满足它的条件 -/
+theorem State.oneTributeOk_iff {s : State} {spec : MonsterSpec} {pos : Position} {ts : List Nat} :
+    s.oneTributeOk spec pos ts = true ↔ ∃ t m, ts = [t] ∧ s.me.monsters[t]? = some m ∧ 7 ≤ spec.level ∧
+      m.noTribute = false ∧ mainCount (dropIdxs [t] s.me.monsters) < maxMonsters ∧
+      ∃ w ∈ s.oneWays spec, (pos == .attack || w.set) = true ∧ s.procCond w.cond = true ∧
+        w.f.matches m.toCard = true := by
+  constructor
+  · intro h
+    unfold State.oneTributeOk at h
+    split at h
+    · split at h
+      · rename_i m hm
+        simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true', List.any_eq_true] at h
+        obtain ⟨⟨⟨h1, h2⟩, h3⟩, w, hw, ⟨h4, h5⟩, h6⟩ := h
+        exact ⟨_, m, rfl, hm, h1, h2, h3, w, hw, h4, h5, h6⟩
+      · contradiction
+    · contradiction
+  · rintro ⟨t, m, rfl, hm, h1, h2, h3, w, hw, h4, h5, h6⟩
+    simp only [State.oneTributeOk, hm, h1, h2, h3, decide_true, Bool.not_false, Bool.true_and, List.any_eq_true]
+    exact ⟨w, hw, by rw [h4, h5, h6]; rfl⟩
+
+/-- 不解放的话不是「解放 1 只就上级召唤」 -/
+@[simp] theorem State.oneTributeOk_nil (s : State) (spec : MonsterSpec) (pos : Position) :
+    s.oneTributeOk spec pos [] = false := rfl
+
+/-- 能解放 1 只上级盖放的话，也能解放它上级召唤 -/
+theorem State.oneTributeOk_attack {s : State} {spec : MonsterSpec} {pos : Position} {ts : List Nat}
+    (h : s.oneTributeOk spec pos ts = true) : s.oneTributeOk spec .attack ts = true := by
+  obtain ⟨t, m, h1, h2, h3, h4, h5, w, hw, -, h6⟩ := State.oneTributeOk_iff.1 h
+  exact State.oneTributeOk_iff.2 ⟨t, m, h1, h2, h3, h4, h5, w, hw, rfl, h6⟩
+
+/-- 通常召唤、盖放的解放合法（`State.summonOk`：上级召唤的解放，解放 1 只就行的上级召唤，或者不用解放）时，
+编号从小到大、都在怪兽区里，只数不超过 `tributesFor` -/
 theorem State.summonOk_basic {s : State} {c : Card} {spec : MonsterSpec} {pos : Position} {ts : List Nat}
     (h : s.summonOk c spec pos ts = true) :
     strictlyIncreasing ts = true ∧ ts.all (· < s.me.monsters.length) = true ∧ ts.length ≤ tributesFor spec.level := by
   simp only [State.summonOk, Bool.or_eq_true] at h
-  rcases h with h | h
+  rcases h with (h | h) | h
   · simp only [State.tributeOk, Bool.and_eq_true, decide_eq_true_eq] at h
     exact ⟨h.1.1.1.1.1, h.1.1.1.1.2, h.1.1.1.2⟩
   · simp only [Bool.and_eq_true, List.isEmpty_iff] at h
     obtain ⟨⟨-, rfl⟩, -⟩ := h
     exact ⟨rfl, rfl, Nat.zero_le _⟩
+  · obtain ⟨t, m, rfl, hm, hl, -⟩ := State.oneTributeOk_iff.1 h
+    refine ⟨rfl, by simpa using lt_length_of_getElem? hm, ?_⟩
+    unfold tributesFor
+    simp only [show ¬ spec.level ≤ 4 by omega, show ¬ spec.level ≤ 6 by omega, ↓reduceIte]
+    simp
 
 theorem State.normalSummon_shape {s x : State} {i : Nat} {ts : List Nat} {pos : Position}
     (h : s.normalSummon i ts pos = some x) :
