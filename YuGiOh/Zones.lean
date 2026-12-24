@@ -420,7 +420,7 @@ theorem State.ZonesOk.dealing {s : State} {side : Side} {id : Nat} {d : Bool} {n
   · dsimp only
     split
     · exact h
-    · exact State.ZonesOk.addPending (State.ZonesOk.updateMonster (fun _ => rfl) h)
+    · exact State.ZonesOk.addPending h
   · exact h
 
 theorem State.ZonesOk.hurtBy {s : State} {side : Side} {b : Attack} {n id : Nat} {d : Bool} (h : s.ZonesOk) :
@@ -440,6 +440,17 @@ theorem State.ZonesOk.battleDestroy {s : State} {side : Side} {id foe : Nat} (h 
     · exact h
     · exact State.ZonesOk.updateMonster (fun _ => rfl) h
     · exact State.ZonesOk.removeMonsters (State.ZonesOk.updateMonster (fun _ => rfl) h)
+
+/-- 要被战斗破坏的怪兽先留在场上，只记下（`State.battleMark`）：场上的卡不变 -/
+theorem State.ZonesOk.battleMark {s : State} {side : Side} {id foe : Nat} (h : s.ZonesOk) :
+    (s.battleMark side id foe).ZonesOk := by
+  unfold State.battleMark
+  split
+  · exact h
+  · split
+    · exact h
+    · exact State.ZonesOk.updateMonster (fun _ => rfl) h
+    · exact State.ZonesOk.updateMonster (fun _ => rfl) h
 
 /-- 只改动双方玩家以外的部分（阶段、战斗、连锁、编号……） -/
 theorem State.ZonesOk.players {s t : State} (h : s.ZonesOk) (hme : t.me = s.me) (hopp : t.opp = s.opp) :
@@ -531,6 +542,7 @@ macro_rules
       | with_reducible refine State.ZonesOk.hurtBy ?_
       | with_reducible refine State.ZonesOk.hurt ?_
       | with_reducible refine State.ZonesOk.battleDestroy ?_
+      | with_reducible refine State.ZonesOk.battleMark ?_
       | with_reducible refine State.ZonesOk.flipTo ?_
       | with_reducible refine State.ZonesOk.reposAt ?_
       | with_reducible refine State.ZonesOk.reposAll ?_
@@ -1225,18 +1237,65 @@ theorem State.ZonesOk.of_damageCalc {u t : State} {b : Attack} (h : u.ZonesOk)
     (hme : t.me = (u.damageCalc b).me) (hopp : t.opp = (u.damageCalc b).opp) : t.ZonesOk :=
   State.ZonesOk.players (State.ZonesOk.damageCalc b h) hme hopp
 
-/-- 伤害步骤开始时：只记下攻击的怪兽诱发过效果，场上的卡不变 -/
+/-- 要被战斗破坏的怪兽先留在场上的伤害计算（`State.fightHeld`、`State.strike`） -/
+theorem State.ZonesOk.fightHeld {s : State} (b : Attack) (a d : Monster) (h : s.ZonesOk) :
+    (s.fightHeld b a d).ZonesOk := by
+  unfold State.fightHeld
+  split <;> dsimp only <;> (repeat' split) <;> zones_tac
+
+theorem State.ZonesOk.strike {s : State} (b : Attack) (h : s.ZonesOk) : (s.strike b).ZonesOk := by
+  have key : ∀ (t : State) (o : Option Attack), t.ZonesOk → ({ t with battle := o } : State).ZonesOk :=
+    fun _ _ ht => State.ZonesOk.players ht rfl rfl
+  unfold State.strike
+  refine key _ _ ?_
+  split
+  · split
+    · zones_tac
+    · exact State.ZonesOk.fightHeld _ _ _ h
+    · exact h
+  · exact h
+
+/-- 要被战斗破坏的怪兽开始被战斗破坏（`State.fall`）：场上的卡不变 -/
+theorem State.ZonesOk.fall {s : State} (h : s.ZonesOk) : s.fall.ZonesOk :=
+  State.ZonesOk.updateMonsters (fun _ => rfl) (State.ZonesOk.updateMonsters (fun _ => rfl) h)
+
+/-- 伤害计算后诱发的效果处理完之后的战斗破坏（`State.battleBreak`） -/
+theorem State.ZonesOk.battleBreak {s : State} (b : Attack) (h : s.ZonesOk) : (s.battleBreak b).ZonesOk := by
+  have h1 : ∀ (t : State) (side : Side) (pred : Monster → Bool) (k : Bool),
+      t.ZonesOk → (if k then t.removeMonsters side pred else t).ZonesOk := by
+    intro t side pred k ht
+    split
+    · exact State.ZonesOk.removeMonsters ht
+    · exact ht
+  unfold State.battleBreak
+  dsimp only
+  split
+  · exact State.ZonesOk.destroying (State.ZonesOk.destroying (h1 _ _ _ _ (h1 _ _ _ _ h)))
+  · exact h1 _ _ _ _ (h1 _ _ _ _ h)
+
+/-- 伤害步骤结束、战斗之后的窗口（`State.concludes`、`State.afterBattle`）：场上的卡不变 -/
+theorem State.ZonesOk.concludes {s : State} {b : Attack} {a d : Option Monster} (h : s.ZonesOk) :
+    (s.concludes b a d).ZonesOk := by
+  have h1 : (s.endDamageStep b).ZonesOk := State.ZonesOk.endDamageStep h
+  unfold State.concludes
+  dsimp only
+  split
+  · exact h1
+  · exact State.ZonesOk.addPending (State.ZonesOk.players h1 rfl rfl)
+
+theorem State.ZonesOk.afterBattle {s : State} {lost : List Lost} (h : s.ZonesOk) : (s.afterBattle lost).ZonesOk := by
+  unfold State.afterBattle
+  split
+  · exact State.ZonesOk.players h rfl rfl
+  · split
+    · exact State.ZonesOk.players h rfl rfl
+    · exact h
+
+/-- 伤害步骤开始时：场上的卡不变 -/
 theorem State.ZonesOk.battleStart {s : State} (b : Attack) (h : s.ZonesOk) : (s.battleStart b).ZonesOk := by
   unfold State.battleStart State.toDamageCalc
-  split
-  · dsimp only
-    split
-    · exact State.ZonesOk.players h rfl rfl
-    · rename_i a _ _
-      have h1 := State.ZonesOk.updateMonster (side := .mine) (id := a.id) (f := fun m => { m with dealt := true })
-        (fun _ => rfl) h
-      exact State.ZonesOk.players h1 rfl rfl
-  · exact State.ZonesOk.players h rfl rfl
+  dsimp only
+  split <;> exact State.ZonesOk.players h rfl rfl
 
 theorem State.ZonesOk.afterChain {s : State} (h : s.ZonesOk) : s.afterChain.ZonesOk := by
   unfold State.afterChain
@@ -1244,7 +1303,8 @@ theorem State.ZonesOk.afterChain {s : State} (h : s.ZonesOk) : s.afterChain.Zone
   · exact State.ZonesOk.players h rfl rfl
   · split
     · exact h
-    · split
+    · rename_i b _
+      split
       · exact State.ZonesOk.players h rfl rfl
       · split
         · split
@@ -1253,14 +1313,12 @@ theorem State.ZonesOk.afterChain {s : State} (h : s.ZonesOk) : s.afterChain.Zone
         · split
           · exact State.ZonesOk.players h rfl rfl
           · exact State.ZonesOk.endDamageStep h
-        · rename_i b _ _ _ _
-          have h1 := (State.ZonesOk.damageCalc b h).endDamageStep (b := b)
-          dsimp only
+        · dsimp only
           split
-          · exact State.ZonesOk.players h1 rfl rfl
-          · split
-            · exact State.ZonesOk.players h1 rfl rfl
-            · exact h1
+          · exact State.ZonesOk.players (State.ZonesOk.strike b h) rfl rfl
+          · exact State.ZonesOk.afterBattle (State.ZonesOk.concludes (State.ZonesOk.damageCalc b h))
+        · exact State.ZonesOk.afterBattle (State.ZonesOk.concludes (State.ZonesOk.battleBreak b h.fall))
+        · exact State.ZonesOk.players h rfl rfl
 
 theorem State.ZonesOk.openWindow {s : State} {ev : Event} (h : s.ZonesOk) : (s.openWindow ev).ZonesOk :=
   h.players rfl rfl

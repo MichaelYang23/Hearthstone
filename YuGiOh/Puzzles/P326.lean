@@ -33,14 +33,14 @@ theorem puzzle326_wins : (puzzle326 2200).Wins := by win_search
 
 theorem puzzle326_lp2201 : ¬ (puzzle326 2201).Wins := by no_win_search
 
-/-- 对手的沙尘之恶灵里侧表示被攻击翻开，也诱发：就算它被战斗破坏了，也破坏场上表侧表示的怪兽。自己反转召唤它，双方里侧
+/-- 对手的沙尘之恶灵里侧表示被攻击翻开，也诱发：就算它要被战斗破坏，也破坏场上表侧表示的怪兽，之后才离场。自己反转召唤它，双方里侧
 表示的怪兽都留下。连锁月之书变成里侧表示的怪兽不被破坏 -/
 theorem puzzle326_rules :
     ((State.setup { monsters := [cyberDragon.toMonster, petitAngel.toMonster .faceDown] }
         { monsters := [darkDustSpirit.toMonster .faceDown, babyDragon.toMonster] }).run
       [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass, .trigger 0 none, .pass, .pass]).map
       (fun s => (s.me.monsters.map (·.name), s.opp.monsters.map (·.name), s.opp.grave.map (·.name))) =
-      some (["小天使"], [], ["沙尘之恶灵", "宝贝龙"]) ∧
+      some (["小天使"], [], ["宝贝龙", "沙尘之恶灵"]) ∧
     ((State.setup { monsters := [darkDustSpirit.toMonster .faceDown, babyDragon.toMonster,
                                  petitAngel.toMonster .faceDown] }
         { monsters := [cyberDragon.toMonster, darkMagician.toMonster .faceDown] }).run

@@ -187,8 +187,8 @@ inductive TrigEvent where
   | battleDamage (direct : Bool)
   /-- 特殊召唤成功（`how`：召唤方法） -/
   | specialSummon (how : SpHow)
-  /-- 攻击怪兽，伤害步骤开始时（攻击的怪兽） -/
-  | battleStart
+  /-- 进行战斗，到了时点 `t`（`atk`：是攻击的怪兽，不是攻击对象） -/
+  | clash (t : BattleTime) (atk : Bool)
   /-- 用这只怪兽（作为素材、解放）召唤的怪兽 `c` 召唤成功（`how`：召唤的方法） -/
   | material (how : MatFor) (c : Card)
   deriving Repr, DecidableEq
@@ -218,7 +218,7 @@ def TrigWhen.firesOn : TrigWhen → TrigEvent → Bool
   | .summonedBy h, .specialSummon g => h == g
   | .spSummoned n _, .normalSummon => n
   | .spSummoned _ fl, .flipSummon => fl
-  | .battleStart, .battleStart => true
+  | .clash t r, .clash u a => t == u && r.all (· == a)
   | _, _ => false
 
 /-- 反转（从里侧表示变成表侧表示）时会诱发的效果：反转效果、「召唤·反转时」「通常召唤·反转召唤成功时」
@@ -1224,9 +1224,10 @@ def State.spares (s : State) (x : Option Source) (side : Side) (m : Monster) : B
   | some x => (!x.ban && s.warded side m fun w o => w.destroy && w.stops o x) || s.immuneTo x side m
   | none => false
 
-/-- `side` 一方的怪兽 `m` 不能成为来源是 `x` 的效果的对象吗 -/
+/-- `side` 一方的怪兽 `m` 不能成为来源是 `x` 的效果的对象吗：有这样的保护，或者要被战斗破坏了（`Monster.doomed`；
+ygopro 的 `is_capable_be_effect_target`） -/
 def State.unaimable (s : State) (x : Source) (side : Side) (m : Monster) : Bool :=
-  s.warded side m (fun w o => w.target && w.stops o x) true
+  m.doomed || s.warded side m (fun w o => w.target && w.stops o x) true
 
 /-- 来源是 `x` 的效果破坏（除外）满足 `pred` 的怪兽时，`side` 一方真的离场的怪兽：不会被这个效果破坏的、不受它影响的
 留在场上（`State.spares`；都按破坏之前的局面 `s` 看：一起破坏的怪兽的持续效果这时还在） -/
@@ -2085,6 +2086,11 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) (x : Op
   | .destroyFoe pos f, some (.monster id) =>
     -- 结算时还在对方场上（ygopro 的 `IsRelateToBattle`）、表示形式和条件还满足的话破坏
     s.removeMonsters foe (s.breaks x foe fun m => m.id == id && pos.contains m.pos && f.matches who foe m)
+  | .banishFoe _, some (.cards ids) =>
+    -- 发动时记住的怪兽里还在场上的除外（ygopro 的 `IsRelateToBattle`）
+    (s.removeMonsters .mine (s.breaks (killer true x) .mine fun m => ids.contains m.id) true).removeMonsters .opp
+      (s.breaks (killer true x) .opp fun m => ids.contains m.id) true
+  | .tireFoe, some (.monster id) => s.reposAll { atk := true } foe (s.reach x foe (·.id == id))
   | .destroyTop _, some (.monster id) =>
     -- 几只相同时结算时选好的那只（`State.choiceRef`）
     (s.removeMonsters .mine (s.breaks x .mine (·.id == id))).removeMonsters .opp (s.breaks x .opp (·.id == id))
@@ -2756,14 +2762,13 @@ def TrigEffect.withHurt (n : Nat) : TrigEffect → TrigEffect
 def Pend.withHurt (n : Nat) (p : Pend) : Pend := { p with effect := p.effect.withHurt n }
 
 /-- `side` 一方编号为 `id` 的怪兽给与了对方战斗伤害（`direct`：直接攻击）：它的「这张卡给与对方战斗伤害时」的效果
-诱发，记下这回合已经诱发过（`Monster.dealt`；见 `Basic.lean` 开头的「简化」）。`n` 是给与的伤害：「回复给与的战斗伤害的
+诱发。`n` 是给与的伤害：「回复给与的战斗伤害的
 数值」这样的效果在诱发时就算好（`Pend.withHurt`） -/
 def State.dealing (s : State) (side : Side) (id : Nat) (direct : Bool) (n : Nat) : State :=
   match (s.player side).monster? id with
   | some m =>
     let ps := (m.fires side (.battleDamage direct)).map (Pend.withHurt n)
-    if m.dealt || ps.isEmpty then s
-    else (s.updateMonster side id fun m => { m with dealt := true }).addPending ps
+    if ps.isEmpty then s else s.addPending ps
   | none => s
 
 /-- `side` 一方受到对方编号为 `id` 的怪兽给与的 `n` 点战斗伤害（`direct`：直接攻击）：基本分真的减少了的话，
@@ -3021,14 +3026,17 @@ def Monster.isSynchro (m : Monster) : Bool :=
   | some (.synchro ..) => true
   | _ => false
 
-/-- 这次战斗的攻击对象（`who` 一方的对方场上的怪兽） -/
+/-- 进行中的战斗里 `who` 一方的怪兽，还在场上的话：攻击的是回合玩家（自己）的怪兽，攻击对象是对方的（直接攻击没有） -/
+def State.fighter (s : State) (who : Side) : Option Monster :=
+  s.battle.bind fun b =>
+    match who with
+    | .mine => s.me.monster? b.attacker
+    | .opp => b.target.bind s.opp.monster?
+
+/-- 进行中的战斗里 `who` 一方的怪兽在和哪只怪兽战斗：对方一方的怪兽，还在场上的话；直接攻击的话没有
+（ygopro 的 `GetBattleTarget`、`IsRelateToBattle`） -/
 def State.foe (s : State) (who : Side) : Option Monster :=
-  match s.battle with
-  | some b =>
-    match b.target with
-    | some t => (s.player who.other).monster? t
-    | none => none
-  | none => none
+  if s.battle.any (·.target.isSome) then s.fighter who.other else none
 
 /-- `who` 一方的诱发效果的发动条件 `c` 现在成立吗 -/
 def State.trigCond (s : State) (who : Side) : TrigCond → Bool
@@ -3042,27 +3050,139 @@ def State.trigCond (s : State) (who : Side) : TrigCond → Bool
     | some d => pos.contains d.pos && f.matches who who.other d
     | none => false
   | .attacked => who == .opp
+  | .felled foe => (if foe then s.foe who else (s.foe who).bind fun _ => s.fighter who).any (·.doomed)
+  | .hidden => who == .opp && (s.fighter .opp).isSome && s.battle.any (·.hidden)
+  | .standing => (s.fighter who).isSome
+  | .outlasts =>
+    who == .opp &&
+      match s.fighter .opp, s.fighter .mine with
+      | some d, some a => d.pos == .defense && decide (s.atkOf .mine a < s.defOf .opp d)
+      | _, _ => false
+  | .overpowers =>
+    match s.foe who, s.fighter who with
+    | some d, some m => d.faceUp && !d.spec.isLink && decide (s.defOf who.other d ≤ s.atkOf who m)
+    | _, _ => false
+  | .and a b => s.trigCond who a && s.trigCond who b
+  | .ally f => (s.player who).monsters.any fun m =>
+      m.faceUp && f.matches m.toCard && (s.fighter who).all fun x => x.id != m.id
 
 /-- 进入伤害计算前的窗口 -/
 def State.toDamageCalc (s : State) (b : Attack) : State :=
   { s with battle := some { b with step := .damageCalc }, window := some .damageCalc }
 
-/-- 攻击宣言的窗口关上了，进入伤害步骤：攻击的怪兽「伤害步骤开始时」的效果（`TrigWhen.battleStart`）诱发的话
-（发动条件现在成立：ygopro 里条件不成立就不诱发），记下这回合诱发过（`Monster.dealt`），先处理它（伤害步骤里的连锁）；
-没有诱发的话直接进入伤害计算前的窗口 -/
+/-- 战斗 `b` 到了时点 `t`，还在场上的两只怪兽诱发的效果（`TrigWhen.clash`）：表侧表示的怪兽才诱发，攻击的怪兽在前面，
+发动条件现在成立的（ygopro 里条件不成立就不诱发） -/
+def State.clashFires (s : State) (b : Attack) (t : BattleTime) : List Pend :=
+  let up := fun (o : Option Monster) => (o.filter (·.faceUp)).toList
+  ((up (s.me.monster? b.attacker)).flatMap (·.fires .mine (.clash t true)) ++
+    (up (b.target.bind s.opp.monster?)).flatMap (·.fires .opp (.clash t false))).filter
+      fun p => s.trigCond p.who p.cond
+
+/-- 攻击宣言的窗口关上了，进入伤害步骤：战斗的怪兽「伤害步骤开始时」的效果（`BattleTime.start`）诱发的话先处理它们
+（伤害步骤里的连锁）；没有诱发的话直接进入伤害计算前的窗口 -/
 def State.battleStart (s : State) (b : Attack) : State :=
-  match s.me.monster? b.attacker with
-  | some a =>
-    let ps := (a.fires .mine .battleStart).filter fun p => s.trigCond p.who p.cond
-    if a.dealt || ps.isEmpty then s.toDamageCalc b
-    else
-      ({ (s.updateMonster .mine a.id fun m => { m with dealt := true }) with
-          battle := some { b with step := .started } }.addPending ps).openTriggers true
-  | none => s.toDamageCalc b
+  let ps := s.clashFires b .start
+  if ps.isEmpty then s.toDamageCalc b
+  else ({ s with battle := some { b with step := .started } }.addPending ps).openTriggers true
+
+/-- 伤害计算时 `side` 一方编号为 `id` 的怪兽要被战斗破坏，但是「伤害计算后」的效果还没有处理：和 `State.battleDestroy`
+一样判断，要被破坏的怪兽先留在场上，只记下（`Monster.doomed`；ygopro 的 `STATUS_BATTLE_DESTROYED`） -/
+def State.battleMark (s : State) (side : Side) (id foe : Nat) : State :=
+  if s.protects side id then s
+  else match ((s.player side).monster? id).bind (s.battleGuard side · foe) with
+    | some false => s
+    | some true => s.updateMonster side id fun m => { m with proofUsed := m.proofUsed + 1 }
+    | none => s.updateMonster side id fun m => { m with doomed := true }
+
+/-- 自己的怪兽 `a` 和对方的怪兽 `d` 战斗（`State.fight`），要被战斗破坏的怪兽先留在场上（`State.battleMark`） -/
+def State.fightHeld (s : State) (b : Attack) (a d : Monster) : State :=
+  if d.pos == .attack then
+    let av := s.battleAtk b a
+    let dv := s.atkOf .opp d
+    if dv < av then (s.battleMark .opp d.id av).hurtBy .opp b (d.takes a (av - dv)) a.id false
+    else if av < dv then (s.battleMark .mine a.id dv).hurtBy .mine b (a.takes d (dv - av)) d.id false
+    else if av == 0 then s
+    else (s.battleMark .opp d.id av).battleMark .mine a.id dv
+  else
+    let s := s.flipTo .opp d.id .defense
+    let av := s.battleAtk b a
+    let dv := s.defOf .opp { d with pos := .defense }
+    if dv < av then
+      let t := s.battleMark .opp d.id av
+      if s.piercingOf .mine a then t.hurtBy .opp b (d.takes a (av - dv)) a.id false else t
+    else if av < dv then s.hurtBy .mine b (a.takes d (dv - av)) d.id false
+    else s
+
+/-- 伤害计算后有效果诱发的时候的伤害计算（`State.damageCalc`）：战斗伤害给与了，要被战斗破坏的怪兽先留在场上
+（`State.fightHeld`），战斗还在进行（`AttackStep.battled`），记下攻击对象是不是这时才翻开的（`Attack.hidden`） -/
+def State.strike (s : State) (b : Attack) : State :=
+  let d := b.target.bind s.opp.monster?
+  let t := match s.me.monster? b.attacker with
+    | some a =>
+      match b.target, d with
+      | none, _ => s.hurtBy .opp b (a.deals (s.battleAtk b a)) a.id true
+      | some _, some d => s.fightHeld b a d
+      | some _, none => s
+    | none => s
+  { t with battle := some { b with step := .battled, hidden := d.any (·.pos == .faceDown) } }
+
+/-- 伤害计算后诱发的效果处理完了：记下要被战斗破坏的怪兽（`Monster.doomed`）还在场上的话，这时才被战斗破坏
+（`Monster.byBattle`、`State.battleBreak`） -/
+def State.fall (s : State) : State :=
+  let f := fun (m : Monster) => { m with byBattle := true }
+  (s.updateMonsters .mine (·.doomed) f).updateMonsters .opp (·.doomed) f
+
+/-- 要被战斗破坏的怪兽（`State.fall`）离场，战斗破坏了对方怪兽、自己还在场上的怪兽的「战斗破坏对方怪兽时」的效果诱发（`State.destroying`） -/
+def State.battleBreak (s : State) (b : Attack) : State :=
+  let a := s.me.monster? b.attacker
+  let d := b.target.bind s.opp.monster?
+  let ka := a.any (·.byBattle)
+  let kd := d.any (·.byBattle)
+  let t := if kd then s.removeMonsters .opp fun m => b.target == some m.id else s
+  let t := if ka then t.removeMonsters .mine (·.id == b.attacker) else t
+  match a, d with
+  | some a, some d => (t.destroying kd .mine a d).destroying ka .opp d a
+  | _, _ => t
+
+/-- 伤害计算后诱发的效果处理完之后会被战斗破坏的怪兽（`State.battleBreak`） -/
+def State.breakLost (s : State) (b : Attack) : List Lost :=
+  (((b.target.bind s.opp.monster?).filter (·.doomed)).toList.map fun d =>
+      ({ side := .opp, card := d.toCard, grave := d.goesToGrave } : Lost)) ++
+    (((s.me.monster? b.attacker).filter (·.doomed)).toList.map fun a =>
+      ({ side := .mine, card := a.toCard, grave := a.goesToGrave } : Lost))
+
+/-- 伤害步骤结束时：`side` 一方战斗的怪兽 `m`（`atk`：它是攻击的怪兽；`m` 是伤害计算之前的样子）「伤害步骤结束时」的
+效果诱发。还在场上的话是场上的它的效果；被战斗破坏了的话在墓地里照样诱发（ygopro 的 `aux.dsercon`），
+对方的怪兽（`Monster.foreign`）除外（见 `Basic.lean` 开头的「简化」） -/
+def State.stopFire (s : State) (side : Side) (atk : Bool) (m : Monster) : List Pend :=
+  match (s.player side).monster? m.id with
+  | some x => x.fires side (.clash .stop atk)
+  | none => if m.foreign then [] else (m.fires side (.clash .stop atk)).map fun p => { p with mon := none }
+
+/-- 伤害步骤结束时战斗的两只怪兽 `a`（攻击的）、`d`（攻击对象，直接攻击没有）诱发的效果（`State.stopFire`），
+发动条件现在成立的 -/
+def State.stopFires (s : State) (a d : Option Monster) : List Pend :=
+  (a.toList.flatMap (s.stopFire .mine true) ++ d.toList.flatMap (s.stopFire .opp false)).filter
+    fun p => s.trigCond p.who p.cond
+
+/-- 伤害步骤结束（`State.endDamageStep`）。战斗的两只怪兽 `a`、`d`（伤害计算之前的样子）「伤害步骤结束时」的效果诱发的话
+（`State.stopFires`），战斗还留着（`AttackStep.ended`），等它们处理完 -/
+def State.concludes (s : State) (b : Attack) (a d : Option Monster) : State :=
+  let t := s.endDamageStep b
+  let e : State := { t with battle := some { b with step := .ended } }
+  let ps := e.stopFires a d
+  if ps.isEmpty then t else e.addPending ps
+
+/-- 伤害计算、战斗破坏之后（`t`，`lost` 是被战斗破坏的怪兽）：有怪兽被战斗破坏、有能响应的陷阱卡的话打开战斗破坏之后的窗口
+（诱发了的效果也在这个窗口里先处理），不然先处理诱发了的效果 -/
+def State.afterBattle (t : State) (lost : List Lost) : State :=
+  if !lost.isEmpty && !t.gameOver && t.lostReady lost then t.openWindow (.battleDestroyed lost)
+  else if t.hasPending then t.openTriggers true else t
 
 /-- 连锁结算完了：结算中有效果诱发的话，先处理它们（新的连锁）；没有的话，继续进行中的攻击，
-伤害计算之后有效果诱发的话再处理它们。伤害计算有怪兽被战斗破坏、有能响应的陷阱卡（`State.lostReady`）的话，
-打开战斗破坏之后的窗口（`Event.battleDestroyed`），诱发了的效果也在这个窗口里先处理 -/
+伤害计算之后有效果诱发的话再处理它们（「伤害计算后」的效果、反转效果、「给与对方战斗伤害时」的效果），要被战斗破坏的
+怪兽等它们处理完才破坏（`State.strike`、`State.fall`、`State.battleBreak`）。有怪兽被战斗破坏、有能响应的陷阱卡（`State.lostReady`）的话，
+打开战斗破坏之后的窗口（`Event.battleDestroyed`），诱发了的效果也在这个窗口里先处理（`State.afterBattle`） -/
 def State.afterChain (s : State) : State :=
   if s.hasPending then
     s.openTriggers (match s.battle with
@@ -3078,12 +3198,16 @@ def State.afterChain (s : State) : State :=
     | .declared => if s.attackValid b then s.battleStart b else { s with battle := none }
     | .started => if s.attackValid b then s.toDamageCalc b else s.endDamageStep b
     | .damageCalc =>
-      let t := (s.damageCalc b).endDamageStep b
-      let lost := s.battleLost b
-      -- 有怪兽被战斗破坏、有能响应的陷阱卡的话打开战斗破坏之后的窗口（诱发了的效果也在这个窗口里先处理）
-      if !lost.isEmpty && !t.gameOver && t.lostReady lost then
-        t.openWindow (.battleDestroyed lost)
-      else if t.hasPending then t.openTriggers true else t
+      let u := s.strike b
+      let t := u.addPending (u.clashFires { b with step := .battled } .after)
+      -- 有效果诱发了：要被战斗破坏的怪兽等它们处理完才离场
+      if t.hasPending then t.openTriggers true
+      else ((s.damageCalc b).concludes b (s.me.monster? b.attacker) (b.target.bind s.opp.monster?)).afterBattle
+        (s.battleLost b)
+    | .battled =>
+      ((s.fall.battleBreak b).concludes b (s.me.monster? b.attacker) (b.target.bind s.opp.monster?)).afterBattle
+        (s.breakLost b)
+    | .ended => { s with battle := none }
 
 /-- 召唤之际的窗口关上了（连锁结算完，`State.resolveFrom`）：`ids` 里还在场上的怪兽召唤成功，其他的被无效了。
 有召唤成功的话：通常召唤、反转召唤记下「这回合召唤过」（`Player.summonedUp`），规则上的特殊召唤记下特殊召唤
@@ -3589,9 +3713,14 @@ def State.refFor (s : State) (who : Side) : Effect → Option Target → Option 
   -- 任意数量特殊召唤：至少能特殊召唤 1 只（ygopro 的 `chk==0`）；「可以」特殊召唤的（必发效果）总能发动
   | .swarm w, none => if w.opt || s.swarmAny who w then some none else none
   | .zeroAttacker, none => s.attackerRef who
-  | .destroyFoe _ _, none =>
+  | .destroyFoe _ _, none | .tireFoe, none =>
     match s.foe who with
     | some d => some (some (.monster d.id))
+    | none => none
+  | .banishFoe self, none =>
+    -- 不取对象：记住对方的怪兽（和这张卡）
+    match s.foe who with
+    | some d => some (some (.cards (d.id :: if self then ((s.fighter who).map (·.id)).toList else [])))
     | none => none
   | .destroyTop t, none =>
     -- 候选至少有 1 只（ygopro：`IsExistingMatchingCard`）
@@ -4676,9 +4805,10 @@ def QuickAbility.tributes (q : QuickAbility) (i : Nat) : List Nat := if q.tribut
 def State.payQuick (s : State) (who : Side) (i : Nat) (q : QuickAbility) (ds : List Nat) : State :=
   (s.detachMats who i ds).payCost who i q.use (q.tributes i)
 
-/-- `who` 现在满足诱发即时效果 `q` 的条件吗（`m` 是这只怪兽）：时点，「对方回合」，「主要阶段」，「这张卡被攻击时」 -/
+/-- `who` 现在满足诱发即时效果 `q` 的条件吗（`m` 是这只怪兽，要被战斗破坏了的话不能发动：`Monster.doomed`）：时点，
+「对方回合」，「主要阶段」，「这张卡被攻击时」 -/
 def State.quickOk (s : State) (who : Side) (m : Monster) (q : QuickAbility) : Bool :=
-  s.triggerOk who q.trigger && (!q.oppTurn || who == .opp) && (!q.mainOnly || s.phase != .battle) &&
+  !m.doomed && s.triggerOk who q.trigger && (!q.oppTurn || who == .opp) && (!q.mainOnly || s.phase != .battle) &&
     (!q.attacked ||
       match s.battle with
       | some b => b.target == some m.id

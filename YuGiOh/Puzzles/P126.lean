@@ -539,27 +539,30 @@ def puzzle141 (lp : Nat) : State :=
   State.setup { monsters := [hyperAncientSharkMegalodon.toMonster, geneWarpedWarwolf.toMonster] }
     { lp, monsters := [acrobatMonkey.toMonster, blueEyesWhiteDragon.toMonster] }
 
-/-- 超巨齿鲨攻击杂技猴，效果以青眼白龙（杂技猴离场之后是对手的第 0 只）为对象破坏；基因狼人直接攻击 -/
+/-- 超巨齿鲨攻击杂技猴，效果以青眼白龙为对象破坏（发动的时候杂技猴还在场上：`State.strike`）；基因狼人直接攻击 -/
 theorem puzzle141_line :
     (puzzle141 3900).isLethal [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass,
-      .trigger 0 (some (.monster .opp 0)), .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by
+      .trigger 0 (some (.monster .opp 1)), .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by
   decide
 
 theorem puzzle141_wins : (puzzle141 3900).Wins := by win_search
 
 theorem puzzle141_lp3901 : ¬ (puzzle141 3901).Wins := by no_win_search
 
-/-- 选发效果（可以不发动）；不能以自己的怪兽为对象；里侧表示的怪兽也可以破坏 -/
+/-- 选发效果（可以不发动）；不能以自己的怪兽为对象，也不能以要被战斗破坏、还在场上的杂技猴为对象（`State.unaimable`）；里侧表示的怪兽
+也可以破坏，杂技猴在这之后才被战斗破坏 -/
 theorem puzzle141_rules :
     ((puzzle141 8000).run [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass]).map
       (fun s => (s.pending.map Pend.name, (s.step .pass).isSome, s.opp.lp)) =
       some (["古代鲨 超巨齿鲨"], true, 6100) ∧
     (puzzle141 8000).run [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass,
       .trigger 0 (some (.monster .mine 0))] = none ∧
+    (puzzle141 8000).run [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass,
+      .trigger 0 (some (.monster .opp 0))] = none ∧
     ((State.setup { monsters := [hyperAncientSharkMegalodon.toMonster] }
       { monsters := [acrobatMonkey.toMonster, celticGuardian.toMonster .faceDown] }).run [.toBattle, .pass, .pass,
-      .attack 0 (some 0), .pass, .pass, .pass, .pass, .trigger 0 (some (.monster .opp 0)), .pass, .pass]).map
-      (fun s => s.opp.grave.map Card.name) = some ["杂技猴", "精灵剑士"] := by decide
+      .attack 0 (some 0), .pass, .pass, .pass, .pass, .trigger 0 (some (.monster .opp 1)), .pass, .pass]).map
+      (fun s => s.opp.grave.map Card.name) = some ["精灵剑士", "杂技猴"] := by decide
 
 /-! ## 残局 142：恶魔烹调师和革命
 

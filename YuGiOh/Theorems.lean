@@ -193,7 +193,7 @@ import YuGiOh.TurnBound
   （`State.bounceSpellTrap_destroyed`、`State.removeSpellTraps_banish_destroyed`）。魔法与陷阱区的卡被破坏、除外
   时连着的怪兽离场（`State.removeSpellTraps_takes`；再融合、契约履行 `Bond.banish` 的卡让怪兽除外）。
   魔法与陷阱区的卡回到手卡（`State.bounceSpellTrap_hand`）。回到手卡会让局面「变大」：结算最多让预算增加
-  `Effect.growth`（`State.bounce_core`：怪兽 26，表侧表示的魔法陷阱卡 30，盖放的卡 0）。
+  `Effect.growth`（`State.bounce_core`：怪兽 82，表侧表示的魔法陷阱卡 86，盖放的卡 0）。
 * **得到控制权**（心变、洗脑、恶魔驯服者）：只能以对方场上满足条件、自己的怪兽区放得下的怪兽为对象
   （`State.refFor_control`、`State.refFor_control_own`）。结算时它从对方的怪兽区移到自己的怪兽区（`State.resolve_control`），
   不是召唤，编号、表示形式、攻击次数都不变，持有者不变（`Monster.taken_keeps`）；对象已经不在对方场上、不再满足条件的话
@@ -208,7 +208,7 @@ import YuGiOh.TurnBound
   「不能为上级召唤而解放」的不能作为通常召唤的解放（`State.summon_noTribute`）。替罪羊的誓约「不能把怪兽召唤·反转召唤」：
   不能通常召唤（盖放可以）、反转召唤（`State.noSummon_no_summon`、`State.noSummon_no_flip`），
   这回合已经通常召唤（表侧表示）或反转召唤过的话不能发动（`State.normalSummon_summonedUp`、`State.oathOk_iff`）。
-  会让局面「变大」：结算最多让预算增加 20（`Effect.tokens_growth`、`State.tokens_core`）。
+  会让局面「变大」：结算最多让预算增加 82（`Effect.tokens_growth`、`State.tokens_core`）。
 * **召唤规则的特殊召唤**（电子龙、诡术师、触腕鲨）：只能在自己的主要阶段、开放状态下，条件成立、代价付得起、
   主要怪兽区放得下、这回合能这样特殊召唤（誓约）才行（`State.procSummon_cond`、`State.procSummon_open`）；
   这张卡表侧表示放在自己场上最后，记作召唤规则的特殊召唤，通常召唤的次数不变（`State.procSummon_monster`）。
@@ -350,15 +350,33 @@ import YuGiOh.TurnBound
   必发效果也可以不发动（`State.cond_skip`）；没有条件的效果照旧（`State.trigRef_free`）。「自己场上没有别的怪兽」
   （`State.trigCond_alone`）、「对方场上有怪兽」（`State.trigCond_oppHas`）、「自己场上有……存在」（`State.trigCond_control`）、
   「场上有同调怪兽存在」（`State.trigCond_synchro`）。
-* **伤害步骤开始时**（一刀两断侍、忍者头领 佐助、刷拉拉骑士、燃烧拳击手 击后脑勺拳手、纳米破坏者）：攻击宣言的窗口关上之后，
-  攻击的怪兽「伤害步骤开始时」的效果只在这时诱发（`TrigWhen.firesOn_battleStart`），发动条件看攻击对象的表示形式
-  （`State.trigCond_foe`；直接攻击时不成立：`State.trigCond_foe_direct`）。诱发的话攻击进入「伤害步骤开始时」这一步，
-  先处理诱发的效果（`State.battleStart_fires`），每只怪兽每回合只诱发一次（`State.battleStart_dealt`）；不诱发的话和以前
-  一样直接进入伤害计算前的窗口（`State.battleStart_quiet`、`Monster.fires_battleStart_none`）。发动时记住攻击对象
-  （`State.refFor_destroyFoe`，不取对象），结算时它还满足条件就破坏（`State.resolve_destroyFoe`），自己的怪兽不受影响
-  （`State.resolve_destroyFoe_mine`）；之后攻击对象不在了的话这次攻击结束，不进行伤害计算、不翻开攻击对象
-  （`State.afterChain_started`、`State.afterChain_started_gone`）。预算：诱发的效果用的是那只怪兽留着的 4
-  （`Monster.dealt_pot_start`、`State.battleStart_budget`）。
+* **战斗的三个时点**：伤害步骤开始时（一刀两断侍、忍者头领 佐助、正义盟军 核灭虫）、伤害计算后（异次元的战士、
+  圣导骑士 伊什扎克）、伤害步骤结束时（龙骨鬼、三千根针）。这些效果（`TrigWhen.clash`）只在那个时点诱发
+  （`TrigWhen.firesOn_clash`），攻击的怪兽和被攻击的怪兽都可以；没有这样的效果的怪兽不诱发
+  （`Monster.fires_clash_none`、`State.clashFires_none`），还没有翻开的怪兽也不诱发（`State.clashFires_faceDown`）。
+  战斗的怪兽是哪两只：`State.fighter_mine`、`State.fighter_opp`、`State.foe_mine`、`State.foe_opp`。
+  * **伤害步骤开始时**：攻击宣言的窗口关上之后。诱发的话攻击进入「伤害步骤开始时」这一步，先处理诱发的效果
+    （`State.battleStart_fires`）；不诱发的话直接进入伤害计算前的窗口（`State.battleStart_quiet`）。发动条件看和这张卡战斗的
+    怪兽（`State.trigCond_foe`；直接攻击时不成立：`State.trigCond_foe_direct`），发动时记住它
+    （`State.refFor_destroyFoe`，不取对象），结算时它还满足条件就破坏（`State.resolve_destroyFoe`），自己的怪兽不受影响
+    （`State.resolve_destroyFoe_mine`）；之后攻击对象不在了的话这次攻击结束，不进行伤害计算、不翻开攻击对象
+    （`State.afterChain_started`、`State.afterChain_started_gone`）。
+  * **伤害计算后**：战斗伤害给与了，要被战斗破坏的怪兽还留在场上（`State.strike_ids`、`Monster.doomed`），先处理诱发的
+    效果，反转效果、「给与对方战斗伤害时」的效果也是这时处理（`State.afterChain_damageCalc_fires`）；处理完了要被
+    战斗破坏的怪兽才离场（`State.afterChain_battled`、`State.fall_monsters`、`State.battleBreak_opp`、
+    `State.battleBreak_me`：已经离场的不会再被破坏）。离场之前不能成为效果的对象（`State.unaimable_doomed`），不能发动
+    诱发即时效果（`State.quickOk_doomed`），先被效果破坏的话是被效果破坏（`Monster.gone_doomed`）。没有诱发的话伤害计算
+    和战斗破坏一起处理（`State.afterChain_damageCalc_quiet`）。除外和这张卡战斗的怪兽：`State.refFor_banishFoe`、
+    `State.resolve_banishFoe`。
+  * **伤害步骤结束时**：还在场上的话是场上的那只怪兽的效果（`State.stopFire_field`），被战斗破坏了的话在墓地里诱发
+    （`State.stopFire_gone`）；诱发的话战斗留到它们处理完（`State.concludes_fires`、`State.afterChain_ended`），不然马上结束
+    （`State.concludes_quiet`）。和这张卡战斗的怪兽变成守备表示：`State.resolve_tireFoe`。
+  * 发动条件：那只怪兽（这张卡）被战斗破坏的场合（`State.trigCond_felled`）、里侧表示的这张卡被攻击
+    （`State.trigCond_hidden`）、这张卡还在场上（`State.trigCond_standing`）、攻击力低于这张卡的守备力
+    （`State.trigCond_outlasts`）、守备力在这张卡的攻击力以下（`State.trigCond_overpowers`）、自己场上有这张卡以外的……
+    （`State.trigCond_ally`），两个条件都要成立（`State.trigCond_and`）。
+  预算：每次攻击留着 30，每个时点最多诱发 2 个，一个 4（`State.clashFires_weight`、`State.battleStart_budget`、
+  `State.afterBattle_budget`、`TrigEffect.foe_safe`）。
 * **从手卡发动的起动效果**（守墓的司令官、电虫、傀儡植物、傀儡虫、嗜杀恐龙、垃圾食人魔）：把这张卡从手卡丢弃
   （或者送去墓地）发动，只能是自己在自己的主要阶段、开放状态下（`State.triggerOk_main`、`State.timingOk_main`），
   速度 1（`CardKind.speed_main`；手坑是 2：`CardKind.speed_handTrap`），所以只能作为连锁的第 1 环
@@ -1023,6 +1041,17 @@ theorem State.Frame.battleDestroy {s t : State} {side : Side} {id foe : Nat}
     · exact State.Frame.updateMonster h
     · exact State.Frame.removeMonsters (State.Frame.updateMonster h)
 
+/-- 要被战斗破坏的怪兽先留在场上，只记下（`State.battleMark`）：框架不变 -/
+theorem State.Frame.battleMark {s t : State} {side : Side} {id foe : Nat}
+    (h : s.Frame t) : s.Frame (t.battleMark side id foe) := by
+  unfold State.battleMark
+  split
+  · exact h
+  · split
+    · exact h
+    · exact State.Frame.updateMonster h
+    · exact State.Frame.updateMonster h
+
 theorem State.Frame.destroying {s t : State} {kill : Bool} {side : Side} {m foe : Monster}
     (h : s.Frame t) : s.Frame (t.destroying kill side m foe) := by
   unfold State.destroying
@@ -1037,7 +1066,7 @@ theorem State.Frame.dealing {s t : State} {side : Side} {id : Nat} {d : Bool} {n
   · dsimp only
     split
     · exact h
-    · exact State.Frame.addPending (State.Frame.updateMonster h)
+    · exact State.Frame.addPending h
   · exact h
 
 theorem State.Frame.hurtBy {s t : State} {side : Side} {b : Attack} {n id : Nat} {d : Bool}
@@ -1106,6 +1135,7 @@ macro_rules
       | with_reducible refine State.Frame.hurtBy ?_
       | with_reducible refine State.Frame.hurt ?_
       | with_reducible refine State.Frame.battleDestroy ?_
+      | with_reducible refine State.Frame.battleMark ?_
       | with_reducible refine State.Frame.destroying ?_
       | with_reducible refine State.Frame.flipTo ?_
       | with_reducible refine State.Frame.reposAt ?_
@@ -1747,6 +1777,49 @@ theorem State.damageCalc_frame (s : State) (b : Attack) : s.Frame (s.damageCalc 
       · exact State.Frame.refl _
   · exact State.Frame.refl _
 
+/-- 要被战斗破坏的怪兽先留在场上的伤害计算（`State.fightHeld`、`State.strike`）：框架不变 -/
+theorem State.fightHeld_frame (s : State) (b : Attack) (a d : Monster) : s.Frame (s.fightHeld b a d) := by
+  unfold State.fightHeld
+  split <;> dsimp only <;> (repeat' split) <;> frame_tac
+
+theorem State.strike_frame (s : State) (b : Attack) : s.Frame (s.strike b) := by
+  unfold State.strike
+  refine State.Frame.setBattle ?_
+  split
+  · split
+    · frame_tac
+    · exact State.fightHeld_frame _ _ _ _
+    · exact State.Frame.refl _
+  · exact State.Frame.refl _
+
+/-- 要被战斗破坏的怪兽开始被战斗破坏（`State.fall`）：框架不变 -/
+theorem State.fall_frame (s : State) : s.Frame s.fall :=
+  State.Frame.updateMonsters (State.Frame.updateMonsters (State.Frame.refl s))
+
+/-- 伤害计算后诱发的效果处理完之后的战斗破坏（`State.battleBreak`）：框架不变 -/
+theorem State.battleBreak_frame (s : State) (b : Attack) : s.Frame (s.battleBreak b) := by
+  have h1 : ∀ (t : State) (side : Side) (pred : Monster → Bool) (k : Bool),
+      s.Frame t → s.Frame (if k then t.removeMonsters side pred else t) := by
+    intro t side pred k h
+    split
+    · exact State.Frame.removeMonsters h
+    · exact h
+  unfold State.battleBreak
+  dsimp only
+  split
+  · exact State.Frame.destroying (State.Frame.destroying (h1 _ _ _ _ (h1 _ _ _ _ (State.Frame.refl s))))
+  · exact h1 _ _ _ _ (h1 _ _ _ _ (State.Frame.refl s))
+
+/-- 伤害步骤结束（`State.concludes`）：框架不变 -/
+theorem State.Frame.concludes {s t : State} {b : Attack} {a d : Option Monster} (h : s.Frame t) :
+    s.Frame (t.concludes b a d) := by
+  have h1 : s.Frame (t.endDamageStep b) := State.Frame.endDamageStep h
+  unfold State.concludes
+  dsimp only
+  split
+  · exact h1
+  · exact State.Frame.addPending (State.Frame.setBattle h1)
+
 /-! ## 每一步保持什么 -/
 
 theorem State.Keeps.ctrl {s t : State} (h : s.Keeps t) (b : Option Attack) (w : Option Event)
@@ -1760,15 +1833,20 @@ theorem State.Keeps.of_eq {s t : State} (h1 : t.firstTurn = s.firstTurn) (h2 : t
   ⟨h1, Or.inl h2, by rw [h3], fun h => by rw [h3]; exact h, fun h => by rw [h3]; exact h,
     fun h => by rw [h4]; exact h⟩
 
-/-- 伤害步骤开始时：只记下攻击的怪兽诱发过效果（`Monster.dealt`），其他只是控制信息 -/
+/-- 伤害步骤开始时：只改变控制信息 -/
 theorem State.battleStart_keeps (s : State) (b : Attack) : s.Keeps (s.battleStart b) := by
   unfold State.battleStart State.toDamageCalc
+  dsimp only
+  split <;> exact State.Keeps.of_eq rfl rfl rfl rfl
+
+/-- 战斗之后打开窗口（`State.afterBattle`）：只改变控制信息 -/
+theorem State.afterBattle_keeps (s : State) (lost : List Lost) : s.Keeps (s.afterBattle lost) := by
+  unfold State.afterBattle
   split
-  · dsimp only
-    split
-    · exact State.Keeps.of_eq rfl rfl rfl rfl
-    · exact (State.Frame.updateMonster (State.Frame.refl s)).toKeeps.trans (State.Keeps.of_eq rfl rfl rfl rfl)
   · exact State.Keeps.of_eq rfl rfl rfl rfl
+  · split
+    · exact State.Keeps.of_eq rfl rfl rfl rfl
+    · exact State.Keeps.refl _
 
 theorem State.afterChain_keeps (s : State) : s.Keeps s.afterChain := by
   unfold State.afterChain
@@ -1776,7 +1854,8 @@ theorem State.afterChain_keeps (s : State) : s.Keeps s.afterChain := by
   · exact State.Keeps.of_eq rfl rfl rfl rfl
   · split
     · exact State.Keeps.refl _
-    · split
+    · rename_i b _
+      split
       · exact State.Keeps.of_eq rfl rfl rfl rfl
       · split
         · split
@@ -1785,14 +1864,13 @@ theorem State.afterChain_keeps (s : State) : s.Keeps s.afterChain := by
         · split
           · exact State.Keeps.of_eq rfl rfl rfl rfl
           · exact (State.Frame.endDamageStep (State.Frame.refl s)).toKeeps
-        · rename_i b _ _ _ _
-          have h := (State.Frame.endDamageStep (b := b) (State.damageCalc_frame s b)).toKeeps
-          dsimp only
+        · dsimp only
           split
-          · exact h.trans (State.Keeps.of_eq rfl rfl rfl rfl)
-          · split
-            · exact h.trans (State.Keeps.of_eq rfl rfl rfl rfl)
-            · exact h
+          · exact (State.strike_frame s b).toKeeps.trans (State.Keeps.of_eq rfl rfl rfl rfl)
+          · exact (State.Frame.concludes (State.damageCalc_frame s b)).toKeeps.trans (State.afterBattle_keeps _ _)
+        · exact (State.Frame.concludes ((State.fall_frame s).trans (State.battleBreak_frame _ b))).toKeeps.trans
+            (State.afterBattle_keeps _ _)
+        · exact State.Keeps.of_eq rfl rfl rfl rfl
 
 /-- 只改了怪兽以外的东西（召唤成功的标记、特殊召唤的记录……）：保持 -/
 theorem State.Keeps.of_monsters {s t : State} (h1 : t.firstTurn = s.firstTurn) (h2 : t.phase = s.phase)
@@ -3027,12 +3105,29 @@ theorem State.battleStart_ctl (s : State) (b : Attack) :
     (s.battleStart b).chain = s.chain ∧ ((s.battleStart b).priority = .mine ∨ (s.battleStart b).priority = s.priority) ∧
       (s.battleStart b).window.isSome ∧ (s.battleStart b).resolving = s.resolving := by
   unfold State.battleStart State.toDamageCalc
+  dsimp only
   split
-  · dsimp only
-    split
-    · exact ⟨rfl, Or.inr rfl, rfl, rfl⟩
-    · simp [State.openTriggers, State.addPending, State.updateMonster]
   · exact ⟨rfl, Or.inr rfl, rfl, rfl⟩
+  · exact ⟨rfl, Or.inl rfl, rfl, rfl⟩
+
+/-- 战斗之后（`State.afterBattle`）：没有连锁，回合玩家有优先权；没有打开窗口的话，没有要处理的诱发效果 -/
+theorem State.afterBattle_ctl (s : State) (lost : List Lost) (hch : s.chain = []) (hpr : s.priority = .mine) :
+    (s.afterBattle lost).chain = [] ∧ (s.afterBattle lost).priority = .mine ∧
+      ((s.afterBattle lost).window = none → (s.afterBattle lost).hasPending = false) := by
+  unfold State.afterBattle
+  split
+  · exact ⟨hch, rfl, fun h => by simp [State.openWindow] at h⟩
+  · split
+    · exact ⟨hch, rfl, fun h => by simp [State.openTriggers] at h⟩
+    · rename_i hq
+      exact ⟨hch, hpr, fun _ => by simpa using hq⟩
+
+theorem State.afterBattle_resolving (s : State) (lost : List Lost) :
+    (s.afterBattle lost).resolving = s.resolving := by
+  unfold State.afterBattle
+  split
+  · rfl
+  · split <;> rfl
 
 /-- 连锁结算完之后：没有连锁，回合玩家有优先权；关上了窗口的话，没有要处理的诱发效果 -/
 theorem State.afterChain_ctl (s : State) (hch : s.chain = []) (hpr : s.priority = .mine) :
@@ -3056,14 +3151,16 @@ theorem State.afterChain_ctl (s : State) (hch : s.chain = []) (hpr : s.priority 
         · split
           · exact ⟨hch, hpr, fun h => by simp [State.toDamageCalc] at h⟩
           · exact ⟨hch, hpr, fun _ => hp'⟩
-        · have hf := State.damageCalc_frame s b
-          dsimp only
+        · dsimp only
           split
-          · exact ⟨hf.chain.trans hch, rfl, fun h => by simp [State.openWindow] at h⟩
-          · split
-            · exact ⟨hf.chain.trans hch, rfl, fun h => by simp [State.openTriggers] at h⟩
-            · rename_i hq
-              exact ⟨hf.chain.trans hch, hf.priority.trans hpr, fun _ => by simpa using hq⟩
+          · exact ⟨(State.strike_frame s b).chain.trans hch, rfl, fun h => by simp [State.openTriggers] at h⟩
+          · have hf := State.Frame.concludes (b := b) (a := s.me.monster? b.attacker)
+              (d := b.target.bind s.opp.monster?) (State.damageCalc_frame s b)
+            exact State.afterBattle_ctl _ _ (hf.chain.trans hch) (hf.priority.trans hpr)
+        · have hf := State.Frame.concludes (b := b) (a := s.me.monster? b.attacker)
+            (d := b.target.bind s.opp.monster?) ((State.fall_frame s).trans (State.battleBreak_frame _ b))
+          exact State.afterBattle_ctl _ _ (hf.chain.trans hch) (hf.priority.trans hpr)
+        · exact ⟨hch, hpr, fun _ => hp'⟩
 
 theorem State.afterChain_resolving (s : State) : s.afterChain.resolving = s.resolving := by
   unfold State.afterChain
@@ -3079,9 +3176,14 @@ theorem State.afterChain_resolving (s : State) : s.afterChain.resolving = s.reso
           · exact (State.battleStart_ctl s b).2.2.2
           · rfl
         · split <;> rfl
-        · have hf := State.damageCalc_frame s b
-          dsimp only
-          split <;> (try split) <;> exact hf.resolving
+        · dsimp only
+          split
+          · exact (State.strike_frame s b).resolving
+          · exact (State.afterBattle_resolving _ _).trans
+              (State.Frame.concludes (State.damageCalc_frame s b)).resolving
+        · exact (State.afterBattle_resolving _ _).trans
+            (State.Frame.concludes ((State.fall_frame s).trans (State.battleBreak_frame _ b))).resolving
+        · rfl
 
 /-- 召唤之际的窗口关上之后：没有连锁，回合玩家有优先权；关上了窗口的话，没有要处理的诱发效果 -/
 theorem State.finishSummon_ctl (s : State) (hch : s.chain = []) (hpr : s.priority = .mine)
@@ -5926,8 +6028,8 @@ theorem State.recover_needs_target {s : State} {fromHand : Bool} {i : Nat} {t t'
   · rfl
 
 /-- **从墓地把魔法陷阱卡加入手卡的卡要有丢弃手卡的代价**：能发动的魔法陷阱卡的效果结算时
-预算增加得比 26 多（`Effect.growth`）的话，代价一定是丢弃手卡（否则两张这样的卡可以互相加入手卡） -/
-theorem Card.effect?_recover_cost {c : Card} {e : Effect} (h : c.kind.effect? = some e) (hg : 26 < e.growth) :
+预算增加得比 82 多（`Effect.growth`）的话，代价一定是丢弃手卡（否则两张这样的卡可以互相加入手卡） -/
+theorem Card.effect?_recover_cost {c : Card} {e : Effect} (h : c.kind.effect? = some e) (hg : 82 < e.growth) :
     0 < c.kind.cost.cards := by
   have := Card.effect?_growth h
   have hm : c.isMonster = false := by
@@ -5938,10 +6040,10 @@ theorem Card.effect?_recover_cost {c : Card} {e : Effect} (h : c.kind.effect? = 
   simp only [hm, Bool.not_false, Bool.toNat_true] at this
   omega
 
-/-- 「从以下效果选择 1 个发动」的卡也一样：发动时选的效果（`Card.pick`）结算时预算增加得比 26 多的话，
+/-- 「从以下效果选择 1 个发动」的卡也一样：发动时选的效果（`Card.pick`）结算时预算增加得比 82 多的话，
 代价一定是丢弃手卡 -/
 theorem Card.pick_recover_cost {c : Card} {t t' : Option Target} {e : Effect} (h : c.pick t = some (e, t'))
-    (hg : 26 < e.growth) : 0 < c.kind.cost.cards := by
+    (hg : 82 < e.growth) : 0 < c.kind.cost.cards := by
   have := Card.pick_growth h
   rcases Card.pick_cases h with ⟨he, _⟩ | ⟨k, hk, _⟩
   · exact Card.effect?_recover_cost he hg
@@ -5952,8 +6054,8 @@ theorem Card.pick_recover_cost {c : Card} {t t' : Option Target} {e : Effect} (h
     simp only [hm, Bool.not_false, Bool.toNat_true] at this
     omega
 
-/-- 从墓地加入手卡的效果：条件可以选魔法陷阱卡的话，`Effect.growth` 是 30 -/
-theorem Effect.growth_recover {f : CardFilter} (h : f.sort ≠ .monster) : (Effect.recover f).growth = 30 := by
+/-- 从墓地加入手卡的效果：条件可以选魔法陷阱卡的话，`Effect.growth` 是 86 -/
+theorem Effect.growth_recover {f : CardFilter} (h : f.sort ≠ .monster) : (Effect.recover f).growth = 86 := by
   simp [Effect.growth, h]
 
 /-! ## 除外（黑核、D.D.乌鸦、卡片除外士） -/
@@ -7477,7 +7579,7 @@ theorem State.hurt_opp_me (s : State) (b : Attack) (n : Nat) : (s.hurt .opp b n)
   unfold State.hurt
   split <;> rfl
 
-/-- 给与战斗伤害的怪兽的效果诱发（`State.dealing`）只改变那一方的那只怪兽和待处理的效果 -/
+/-- 给与战斗伤害的怪兽的效果诱发（`State.dealing`）只改变待处理的效果 -/
 theorem State.dealing_player (s : State) (side : Side) (id : Nat) (d : Bool) (n : Nat) :
     (s.dealing side id d n).me.lp = s.me.lp ∧ (s.dealing side id d n).opp.lp = s.opp.lp ∧
       (s.dealing side id d n).player side.other = s.player side.other ∧
@@ -7487,7 +7589,7 @@ theorem State.dealing_player (s : State) (side : Side) (id : Nat) (d : Bool) (n 
   · dsimp only
     split
     · exact ⟨rfl, rfl, rfl, rfl⟩
-    · cases side <;> simp [State.addPending, State.updateMonster, State.modifyPlayer, State.player, Side.other]
+    · cases side <;> simp [State.addPending, State.player, Side.other]
   · exact ⟨rfl, rfl, rfl, rfl⟩
 
 theorem State.hurtBy_opp_lp' (s : State) (side : Side) (b : Attack) (n id : Nat) (d : Bool) :
@@ -7887,56 +7989,40 @@ theorem Monster.goesToGrave_pendulum (m : Monster) (h : m.spec.scale.isSome = tr
 
 /-! ## 给与对方战斗伤害时 -/
 
-/-- 「这张卡给与对方战斗伤害时」的效果这回合已经诱发过的话，不再诱发（见 `Basic.lean` 开头的「简化」） -/
-theorem State.dealing_once (s : State) (side : Side) (id : Nat) (d : Bool) (n : Nat) (m : Monster)
-    (hm : (s.player side).monster? id = some m) (hd : m.dealt = true) : s.dealing side id d n = s := by
-  simp [State.dealing, hm, hd]
-
 /-- 给与战斗伤害的怪兽已经不在场上的话不诱发 -/
 theorem State.dealing_gone (s : State) (side : Side) (id : Nat) (d : Bool) (n : Nat)
     (hm : (s.player side).monster? id = none) : s.dealing side id d n = s := by
   simp [State.dealing, hm]
 
-/-- **给与对方战斗伤害时**（假面魔道士、天空骑士 珀耳修斯、电气眼镜王蛇）：还在场上、这回合还没诱发过的话，
-它的效果诱发，和同时诱发的效果按 SEGOC 的顺序排在一起；记下已经诱发过。「回复给与的战斗伤害的数值」这样的效果按
-给与的伤害 `n` 算好（`Pend.withHurt`） -/
+/-- 诱发「给与对方战斗伤害时」的效果只改变待处理的效果，双方的场上不变 -/
+theorem State.dealing_players (s : State) (side : Side) (id : Nat) (d : Bool) (n : Nat) (who : Side) :
+    (s.dealing side id d n).player who = s.player who := by
+  unfold State.dealing
+  split
+  · dsimp only
+    split
+    · rfl
+    · cases who <;> rfl
+  · rfl
+
+/-- **给与对方战斗伤害时**（假面魔道士、天空骑士 珀耳修斯、电气眼镜王蛇）：还在场上的话，它的效果诱发，和同时诱发的
+效果按 SEGOC 的顺序排在一起。「回复给与的战斗伤害的数值」这样的效果按给与的伤害 `n` 算好（`Pend.withHurt`） -/
 theorem State.dealing_fires (s : State) (side : Side) (id : Nat) (d : Bool) (n : Nat) (m : Monster)
-    (hm : (s.player side).monster? id = some m) (hd : m.dealt = false)
-    (hp : m.fires side (.battleDamage d) ≠ []) :
-    (s.dealing side id d n).pending = segoc (s.pending ++ (m.fires side (.battleDamage d)).map (Pend.withHurt n)) ∧
-      ((s.dealing side id d n).player side).monster? id = some { m with dealt := true } := by
-  have hid : m.id = id := by simpa using List.find?_some hm
+    (hm : (s.player side).monster? id = some m) (hp : m.fires side (.battleDamage d) ≠ []) :
+    (s.dealing side id d n).pending = segoc (s.pending ++ (m.fires side (.battleDamage d)).map (Pend.withHurt n)) := by
   have hne : ((m.fires side (.battleDamage d)).map (Pend.withHurt n)).isEmpty = false := by
     cases h : m.fires side (.battleDamage d) with
     | nil => exact absurd h hp
     | cons _ _ => rfl
-  simp only [State.dealing, hm, hd, hne, Bool.or_false, Bool.false_eq_true, ↓reduceIte]
-  refine ⟨by cases side <;> rfl, ?_⟩
-  have key : ∀ l : List Monster, l.find? (·.id == id) = some m →
-      (l.map fun x => if x.id == id then ({ x with dealt := true } : Monster) else x).find? (·.id == id) =
-        some { m with dealt := true } := by
-    intro l hl
-    induction l with
-    | nil => simp at hl
-    | cons x xs ih =>
-      by_cases hx : x.id = id
-      · simp only [List.find?_cons, hx, beq_self_eq_true, List.map_cons, ↓reduceIte] at hl ⊢
-        simp at hl
-        subst hl
-        rw [hid]
-      · have hx' : (x.id == id) = false := by simpa using hx
-        simp only [List.find?_cons, hx', List.map_cons, Bool.false_eq_true, ↓reduceIte] at hl ⊢
-        exact ih hl
-  cases side <;>
-    simp only [State.addPending, State.updateMonster, State.modifyPlayer, State.player, Player.monster?] at hm ⊢ <;>
-    exact key _ hm
+  simp only [State.dealing, hm, hne, Bool.false_eq_true, ↓reduceIte]
+  cases side <;> rfl
 
-/-- 一次战斗里诱发过之后，这回合同一只怪兽再给与战斗伤害也不诱发（只建模一个回合：「1 回合 1 次」） -/
+/-- **每次给与战斗伤害都诱发**：没有「1 回合 1 次」的话，可以攻击 2 次的怪兽第二次给与战斗伤害时又诱发 -/
 theorem State.dealing_twice (s : State) (side : Side) (id : Nat) (d d' : Bool) (n n' : Nat) (m : Monster)
-    (hm : (s.player side).monster? id = some m) (hd : m.dealt = false)
-    (hp : m.fires side (.battleDamage d) ≠ []) :
-    (s.dealing side id d n).dealing side id d' n' = s.dealing side id d n :=
-  State.dealing_once _ _ _ _ _ _ (State.dealing_fires s side id d n m hm hd hp).2 rfl
+    (hm : (s.player side).monster? id = some m) (hp : m.fires side (.battleDamage d') ≠ []) :
+    ((s.dealing side id d n).dealing side id d' n').pending =
+      segoc ((s.dealing side id d n).pending ++ (m.fires side (.battleDamage d')).map (Pend.withHurt n')) :=
+  State.dealing_fires _ side id d' n' m (by rw [State.dealing_players]; exact hm) hp
 
 /-- **「直接攻击给与对方战斗伤害时」**（电气眼镜王蛇）：攻击怪兽给与的战斗伤害不诱发 -/
 theorem Monster.fires_battleDamage_direct (m : Monster) (side : Side) (t : TrigAbility)
@@ -7964,7 +8050,7 @@ theorem State.hurtBy_zero (s : State) (side : Side) (b : Attack) (id : Nat) (d :
 /-- **给与对方战斗伤害时**：对方受到的战斗伤害真的让基本分减少了的话，给与伤害的自己的怪兽的效果诱发 -/
 theorem State.hurtBy_opp_fires (s : State) (b : Attack) (n id : Nat) (d : Bool) (m : Monster)
     (hm : s.me.monster? id = some m) (hb : b.noDamage = false) (hn : s.opp.noBattleDamage = false)
-    (hpos : 0 < n) (hlp : 0 < s.opp.lp) (hd : m.dealt = false) (hp : m.fires .mine (.battleDamage d) ≠ []) :
+    (hpos : 0 < n) (hlp : 0 < s.opp.lp) (hp : m.fires .mine (.battleDamage d) ≠ []) :
     (s.hurtBy .opp b n id d).pending =
       segoc (s.pending ++ (m.fires .mine (.battleDamage d)).map (Pend.withHurt n)) := by
   have h1 : s.hurt .opp b n = { s with opp := s.opp.damage n } := by
@@ -7975,21 +8061,21 @@ theorem State.hurtBy_opp_fires (s : State) (b : Attack) (n id : Nat) (d : Bool) 
   unfold State.hurtBy
   rw [h1]
   simp only [hlt, ↓reduceIte, Side.other]
-  exact (State.dealing_fires _ .mine id d n m (by simpa [State.player] using hm) hd hp).1
+  exact State.dealing_fires _ .mine id d n m (by simpa [State.player] using hm) hp
 
 /-- **直接攻击给与对方战斗伤害**（电气眼镜王蛇）：直接攻击的伤害真的让对方的基本分减少了的话，攻击的怪兽的
 「（直接攻击）给与对方战斗伤害时」的效果诱发 -/
 theorem State.damageCalc_direct_fires (s : State) (b : Attack) (a : Monster)
     (ha : s.me.monster? b.attacker = some a) (ht : b.target = none) (hb : b.noDamage = false)
     (hn : s.opp.noBattleDamage = false) (hpos : 0 < a.deals (s.battleAtk b a)) (hlp : 0 < s.opp.lp)
-    (hd : a.dealt = false) (hp : a.fires .mine (.battleDamage true) ≠ []) :
+    (hp : a.fires .mine (.battleDamage true) ≠ []) :
     (s.damageCalc b).pending =
       segoc (s.pending ++ (a.fires .mine (.battleDamage true)).map (Pend.withHurt (a.deals (s.battleAtk b a)))) := by
   have hid : a.id = b.attacker := by simpa using List.find?_some ha
   have : s.damageCalc b = s.hurtBy .opp b (a.deals (s.battleAtk b a)) a.id true := by
     simp [State.damageCalc, ha, ht]
   rw [this]
-  exact State.hurtBy_opp_fires s b _ a.id true a (by rw [hid]; exact ha) hb hn hpos hlp hd hp
+  exact State.hurtBy_opp_fires s b _ a.id true a (by rw [hid]; exact ha) hb hn hpos hlp hp
 
 /-- **和睦的使者（不被战斗破坏）**：对方的怪兽这回合不会被战斗破坏的话，伤害计算之后对方的怪兽一只也不少
 （场上没有「不受……的效果影响」的怪兽的话：那样的怪兽可能不受和睦的使者影响，`State.protects`） -/
@@ -8913,8 +8999,8 @@ theorem State.normalSummon_summonedUp {s x : State} {i : Nat} {ts : List Nat} {p
     · contradiction
   · contradiction
 
-/-- **衍生物是会让局面「变大」的效果**：结算最多让预算增加 26（`State.tokens_core`：最多 5 只，每只 4） -/
-theorem Effect.tokens_growth (t : TokenSpec) (n : Nat) (opp : Bool) : (Effect.tokens t n opp).growth = 26 := rfl
+/-- **衍生物是会让局面「变大」的效果**：结算最多让预算增加 82（`State.tokens_core`：最多 5 只，每只 4） -/
+theorem Effect.tokens_growth (t : TokenSpec) (n : Nat) (opp : Bool) : (Effect.tokens t n opp).growth = 82 := rfl
 
 /-! ## 召唤规则的特殊召唤（电子龙、诡术师） -/
 
@@ -10155,20 +10241,33 @@ theorem State.trigCond_synchro (s : State) (who : Side) :
     · exact Or.inl ⟨m, hm, h⟩
     · exact Or.inr ⟨m, hm, h⟩
 
-/-! ## 伤害步骤开始时 -/
+/-! ## 战斗的三个时点：伤害步骤开始时、伤害计算后、伤害步骤结束时 -/
 
-/-- **「伤害步骤开始时」的效果只在伤害步骤开始时诱发**：`TrigWhen.battleStart` 只在 `TrigEvent.battleStart` 时诱发，
-别的诱发效果也不在这时诱发 -/
-theorem TrigWhen.firesOn_battleStart (w : TrigWhen) (ev : TrigEvent) :
-    (w.firesOn .battleStart = true ↔ w = .battleStart) ∧ (TrigWhen.battleStart.firesOn ev = true ↔ ev = .battleStart) := by
-  constructor
-  · cases w <;> simp [TrigWhen.firesOn]
-  · cases ev <;> simp [TrigWhen.firesOn]
+/-- **「伤害步骤开始时」「伤害计算后」「伤害步骤结束时」的效果只在那个时点诱发**：别的诱发效果不在这时诱发；
+「攻击的场合」（`some true`）、「被攻击的场合」（`some false`）的效果只在这张卡攻击（被攻击）时诱发，`none` 两种都诱发 -/
+theorem TrigWhen.firesOn_clash (w : TrigWhen) (t : BattleTime) (atk : Bool) :
+    w.firesOn (.clash t atk) = true ↔ w = .clash t none ∨ w = .clash t (some atk) := by
+  cases w <;> simp [TrigWhen.firesOn]
+  rename_i u r
+  cases r <;> cases u <;> cases t <;> simp
 
-/-- **攻击对象**：`who` 一方攻击时，这次战斗的攻击对象是对方场上那只怪兽（直接攻击的话没有） -/
-theorem State.foe_eq (s : State) (who : Side) (b : Attack) (hb : s.battle = some b) :
-    s.foe who = b.target.bind fun t => (s.player who.other).monster? t := by
-  cases ht : b.target <;> simp [State.foe, hb, ht]
+/-- 一次战斗里 `who` 一方战斗的怪兽：攻击的是回合玩家的怪兽，攻击对象是对方的 -/
+theorem State.fighter_mine (s : State) (b : Attack) (hb : s.battle = some b) :
+    s.fighter .mine = s.me.monster? b.attacker := by
+  simp [State.fighter, hb]
+
+theorem State.fighter_opp (s : State) (b : Attack) (hb : s.battle = some b) :
+    s.fighter .opp = b.target.bind s.opp.monster? := by
+  simp [State.fighter, hb]
+
+/-- **和这张卡战斗的怪兽**：攻击的怪兽的是攻击对象，被攻击的怪兽的是攻击的怪兽（直接攻击的话没有） -/
+theorem State.foe_mine (s : State) (b : Attack) (hb : s.battle = some b) :
+    s.foe .mine = b.target.bind s.opp.monster? := by
+  cases ht : b.target <;> simp [State.foe, State.fighter, Side.other, hb, ht]
+
+theorem State.foe_opp (s : State) (b : Attack) (hb : s.battle = some b) :
+    s.foe .opp = if b.target.isSome then s.me.monster? b.attacker else none := by
+  simp [State.foe, State.fighter, Side.other, hb]
 
 /-- **「攻击……表示的怪兽时」**（一刀两断侍、忍者头领 佐助、燃烧拳击手 击后脑勺拳手、纳米破坏者）：
 攻击对象的表示形式在 `pos` 里、满足 `f` -/
@@ -10182,47 +10281,51 @@ theorem State.trigCond_foe_direct (s : State) (who : Side) (pos : List Position)
     (hb : s.battle = some b) (ht : b.target = none) : s.trigCond who (.foe pos f) = false := by
   simp [State.trigCond, State.foe, hb, ht]
 
-/-- **不诱发的话和以前一样**：攻击的怪兽这回合已经诱发过（`Monster.dealt`），或者它没有「伤害步骤开始时」的效果、
-发动条件不成立的话，攻击宣言的窗口关上之后直接进入伤害计算前的窗口 -/
-theorem State.battleStart_quiet {s : State} {b : Attack} {a : Monster} (hm : s.me.monster? b.attacker = some a)
-    (h : a.dealt = true ∨ (a.fires .mine .battleStart).filter (fun p => s.trigCond p.who p.cond) = []) :
+/-- **不诱发的话和以前一样**：战斗的怪兽没有发动条件成立的「伤害步骤开始时」的效果的话，攻击宣言的窗口关上之后
+直接进入伤害计算前的窗口 -/
+theorem State.battleStart_quiet {s : State} {b : Attack} (h : s.clashFires b .start = []) :
     s.battleStart b = s.toDamageCalc b := by
-  unfold State.battleStart
-  rw [hm]
-  rcases h with h | h <;> simp [h]
+  simp [State.battleStart, h]
 
-/-- 攻击的怪兽没有「伤害步骤开始时」的效果的话不诱发 -/
-theorem Monster.fires_battleStart_none {m : Monster} (side : Side)
-    (h : ∀ t, m.spec.trigger = some t → t.when ≠ .battleStart) : m.fires side .battleStart = [] := by
+/-- 没有「伤害步骤开始时」这些效果的怪兽在战斗的三个时点都不诱发 -/
+theorem Monster.fires_clash_none {m : Monster} (side : Side) (t : BattleTime) (atk : Bool)
+    (h : ∀ x, m.spec.trigger = some x → ∀ r, x.when ≠ .clash t r) : m.fires side (.clash t atk) = [] := by
   unfold Monster.fires
   cases ht : m.spec.trigger with
   | none => rfl
-  | some t =>
-    have hw := h t ht
-    have : t.when.firesOn .battleStart = false := by
-      cases hq : t.when <;> simp_all [TrigWhen.firesOn]
-    simp [this]
+  | some x =>
+    have hw : x.when.firesOn (.clash t atk) = false := by
+      cases hq : x.when.firesOn (.clash t atk) with
+      | false => rfl
+      | true =>
+        rcases (TrigWhen.firesOn_clash _ _ _).1 hq with h1 | h1 <;> exact absurd h1 (h x ht _)
+    simp [hw]
 
-/-- **诱发的话**：攻击的怪兽这回合还没有诱发过、发动条件成立的效果诱发了的话，记下它诱发过（这回合不再诱发），
-攻击进入「伤害步骤开始时」这一步，诱发的效果加入待处理的队列，打开伤害步骤里的窗口（先处理诱发的效果） -/
-theorem State.battleStart_fires {s : State} {b : Attack} {a : Monster} (hm : s.me.monster? b.attacker = some a)
-    (hd : a.dealt = false) {ps : List Pend} (hps : (a.fires .mine .battleStart).filter (fun p => s.trigCond p.who p.cond) = ps)
-    (hne : ps ≠ []) :
-    (s.battleStart b).pending = segoc (s.pending ++ ps) ∧ (s.battleStart b).battle = some { b with step := .started } ∧
+/-- 战斗的两只怪兽都没有时点 `t` 的效果的话，这个时点没有效果诱发 -/
+theorem State.clashFires_none (s : State) (b : Attack) (t : BattleTime)
+    (ha : ∀ m, s.me.monster? b.attacker = some m → m.fires .mine (.clash t true) = [])
+    (hd : ∀ m, b.target.bind s.opp.monster? = some m → m.fires .opp (.clash t false) = []) :
+    s.clashFires b t = [] := by
+  unfold State.clashFires
+  cases h1 : s.me.monster? b.attacker <;> cases h2 : b.target.bind s.opp.monster? <;>
+    simp_all [Option.filter] <;> (repeat' split) <;> simp_all
+
+/-- **里侧表示的怪兽不诱发**：「伤害步骤开始时」攻击对象还没有翻开，它的效果不诱发 -/
+theorem State.clashFires_faceDown (s : State) (b : Attack) (t : BattleTime) (d : Monster)
+    (ha : ∀ m, s.me.monster? b.attacker = some m → m.fires .mine (.clash t true) = [])
+    (hd : b.target.bind s.opp.monster? = some d) (hf : d.faceUp = false) : s.clashFires b t = [] := by
+  unfold State.clashFires
+  cases h1 : s.me.monster? b.attacker <;> simp_all [Option.filter] <;> (repeat' split) <;> simp_all
+
+/-- **诱发的话**：攻击进入「伤害步骤开始时」这一步，诱发的效果加入待处理的队列，打开伤害步骤里的窗口
+（先处理诱发的效果），场上不变 -/
+theorem State.battleStart_fires {s : State} {b : Attack} (hne : s.clashFires b .start ≠ []) :
+    (s.battleStart b).pending = segoc (s.pending ++ s.clashFires b .start) ∧
+      (s.battleStart b).battle = some { b with step := .started } ∧
       (s.battleStart b).window = some (.trigger true) ∧ (s.battleStart b).priority = .mine ∧
-      (s.battleStart b).me.monsters = s.me.monsters.map (fun m => if m.id == a.id then { m with dealt := true } else m) ∧
-      (s.battleStart b).opp = s.opp := by
-  unfold State.battleStart
-  rw [hm]
-  simp only [hps, hd]
-  have : ps.isEmpty = false := by cases ps <;> simp_all
-  simp [this, State.openTriggers, State.addPending, State.updateMonster, State.modifyPlayer]
-
-/-- **每只怪兽每回合只诱发一次**：诱发过之后（`Monster.dealt`）再攻击也不诱发（收录的怪兽都只能攻击 1 次，见 `Basic.lean`
-开头的「简化」） -/
-theorem State.battleStart_dealt {s : State} {b : Attack} {a : Monster} (hm : s.me.monster? b.attacker = some a)
-    (hd : a.dealt = true) : s.battleStart b = s.toDamageCalc b :=
-  State.battleStart_quiet hm (Or.inl hd)
+      (s.battleStart b).me = s.me ∧ (s.battleStart b).opp = s.opp := by
+  have : (s.clashFires b .start).isEmpty = false := by cases h : s.clashFires b .start <;> simp_all
+  simp [State.battleStart, this, State.openTriggers, State.addPending]
 
 /-- **处理完「伤害步骤开始时」的连锁之后**：攻击还有效的话进入伤害计算前的窗口，否则（比如攻击对象被破坏了）
 不进行伤害计算，伤害步骤结束（`State.endDamageStep`：长枪龙照样变成守备表示） -/
@@ -13383,7 +13486,7 @@ theorem Effect.safe_round82 (ap b : Bool) (n k : Nat) (burn : Bool) (per : Optio
 /-! ### 战斗破坏之后的窗口
 
 伤害计算之后有怪兽被战斗破坏、有一方盖放着能响应的陷阱卡的话打开这个窗口（`State.afterChain`、`State.lostReady`；
-ygopro 的 `EVENT_BATTLE_DESTROYED`）。被破坏的怪兽离场留下的预算够打开它（`State.damageCalc_lost`）。 -/
+ygopro 的 `EVENT_BATTLE_DESTROYED`）。打开它用的是这次攻击留着的预算（`State.afterBattle_budget`）。 -/
 
 /-- **自己场上的怪兽被战斗破坏时**（英雄标记、命运标记、子机猎手、黑翼雷电、小道里的牲祭）：只在战斗破坏之后的
 窗口里，这次被战斗破坏的怪兽里有自己的、满足 `f` 的（`grave` 为真时还要送去了墓地：ygopro 的
@@ -13985,14 +14088,14 @@ theorem TrigEffect.withHurt_other (n : Nat) (e : TrigEffect) (h : e ≠ .hurtGai
 
 /-- **不死之炎鸟**：给与对方 `n` 点战斗伤害的话，诱发的效果是回复 `n` -/
 theorem State.dealing_hurtGain (s : State) (side : Side) (id : Nat) (d : Bool) (n : Nat) (m : Monster) (t : TrigAbility)
-    (hm : (s.player side).monster? id = some m) (hd : m.dealt = false) (hp : s.pending = [])
+    (hm : (s.player side).monster? id = some m) (hp : s.pending = [])
     (ht : m.spec.trigger = some t) (hw : t.when.firesOn (.battleDamage d) = true) (he : t.effect = .hurtGain) :
     (s.dealing side id d n).pending.map Pend.effect = [.gainLP n] := by
   have hf : m.fires side (.battleDamage d) =
       [{ who := side, name := m.name, effect := .hurtGain, optional := t.optional, once := t.once,
          canMiss := t.canMiss, mon := some m.id, onSummon := false, cond := t.cond }] := by
     simp [Monster.fires, ht, hw, he, TrigAbility.ok, TrigEffect.safe, TrigEvent.isToGrave]
-  rw [(State.dealing_fires s side id d n m hm hd (by simp [hf])).1, hp, hf]
+  rw [State.dealing_fires s side id d n m hm (by simp [hf]), hp, hf]
   simp only [List.nil_append, List.map_cons, List.map_nil, Pend.withHurt, TrigEffect.withHurt]
   cases side <;> cases t.optional <;> rfl
 
@@ -15639,5 +15742,285 @@ theorem State.procCond_sameRace (s : State) (n : Nat) (hn : 0 < n) :
     obtain ⟨m, hm, hr⟩ := List.countP_pos_iff.1 (Nat.lt_of_lt_of_le hn h)
     simp only [Bool.and_eq_true, beq_iff_eq] at hr
     exact ⟨m, hm, hr.1, by rw [hr.2]; exact h⟩
+
+/-! ## 伤害计算后、伤害步骤结束时（异次元的战士、圣导骑士 伊什扎克、龙骨鬼、三千根针、亚马逊贤者……） -/
+
+/-- 要被战斗破坏的怪兽只是记下（`State.battleMark`）：双方场上的怪兽一只也不少，顺序也不变 -/
+theorem State.battleMark_ids (s : State) (side : Side) (id foe : Nat) (who : Side) :
+    ((s.battleMark side id foe).player who).monsters.map (·.id) = (s.player who).monsters.map (·.id) := by
+  have key : ∀ (f : Monster → Monster), (∀ m, (f m).id = m.id) →
+      ((s.updateMonster side id f).player who).monsters.map (·.id) = (s.player who).monsters.map (·.id) := by
+    intro f hf
+    have hl : ∀ l : List Monster, (l.map fun m => if m.id == id then f m else m).map (·.id) = l.map (·.id) := by
+      intro l
+      rw [List.map_map]
+      refine List.map_congr_left fun m _ => ?_
+      simp only [Function.comp]
+      split
+      · exact hf m
+      · rfl
+    cases side <;> cases who <;> first | rfl | exact hl _
+  unfold State.battleMark
+  split
+  · rfl
+  · split
+    · rfl
+    · exact key _ fun _ => rfl
+    · exact key _ fun _ => rfl
+
+theorem State.hurtBy_monsters (s : State) (side : Side) (b : Attack) (n id : Nat) (d : Bool) (who : Side) :
+    ((s.hurtBy side b n id d).player who).monsters = (s.player who).monsters := by
+  have h : ((s.hurt side b n).player who).monsters = (s.player who).monsters := by
+    unfold State.hurt
+    split
+    · rfl
+    · cases side <;> cases who <;> rfl
+  unfold State.hurtBy
+  dsimp only
+  split
+  · rw [State.dealing_players, h]
+  · exact h
+
+theorem State.flipTo_ids (s : State) (side : Side) (id : Nat) (pos : Position) (who : Side) :
+    ((s.flipTo side id pos).player who).monsters.map (·.id) = (s.player who).monsters.map (·.id) := by
+  have hl : ∀ (f : Monster → Monster), (∀ m, (f m).id = m.id) → ∀ l : List Monster,
+      (l.map fun m => if m.id == id then f m else m).map (·.id) = l.map (·.id) := by
+    intro f hf l
+    rw [List.map_map]
+    refine List.map_congr_left fun m _ => ?_
+    simp only [Function.comp]
+    split
+    · exact hf m
+    · rfl
+  unfold State.flipTo
+  split
+  · dsimp only
+    split <;> cases side <;> cases who <;>
+      first | rfl | exact hl (fun m => { m with pos := pos }) (fun _ => rfl) _
+  · rfl
+
+/-- **要被战斗破坏的怪兽先留在场上**：伤害计算后有效果要发动的话，伤害计算（`State.strike`）之后双方场上的怪兽
+一只也不少，战斗还在进行（`AttackStep.battled`），所以这些效果可以除外（破坏）和这张卡战斗的怪兽 -/
+theorem State.strike_ids (s : State) (b : Attack) (who : Side) :
+    ((s.strike b).player who).monsters.map (·.id) = (s.player who).monsters.map (·.id) := by
+  have hf : ∀ a d, ((s.fightHeld b a d).player who).monsters.map (·.id) = (s.player who).monsters.map (·.id) := by
+    intro a d
+    unfold State.fightHeld
+    split <;> dsimp only <;> (repeat' split) <;>
+      simp only [State.hurtBy_monsters, State.battleMark_ids, State.flipTo_ids]
+  have hp : ∀ (t : State) (o : Option Attack), ({ t with battle := o } : State).player who = t.player who := by
+    intro t o; cases who <;> rfl
+  unfold State.strike
+  dsimp only
+  rw [hp]
+  split
+  · split
+    · rw [State.hurtBy_monsters]
+    · exact hf _ _
+    · rfl
+  · rfl
+
+/-- **伤害计算后没有效果要发动的话**（「伤害计算后」的效果、反转效果、「给与战斗伤害时」的效果都没有）：伤害计算、战斗破坏
+一起处理，然后伤害步骤结束 -/
+theorem State.afterChain_damageCalc_quiet {s : State} {b : Attack} (hp : s.hasPending = false)
+    (hb : s.battle = some b) (hs : b.step = .damageCalc) (hg : s.gameOver = false)
+    (hq : ((s.strike b).addPending ((s.strike b).clashFires { b with step := .battled } .after)).hasPending = false) :
+    s.afterChain = ((s.damageCalc b).concludes b (s.me.monster? b.attacker)
+      (b.target.bind s.opp.monster?)).afterBattle (s.battleLost b) := by
+  unfold State.afterChain
+  simp [hp, hb, hs, hg, hq]
+
+/-- **伤害计算后有效果要发动的话**（「伤害计算后」的效果、反转效果、「给与战斗伤害时」的效果，决斗还没结束）：战斗伤害给与了，
+要被战斗破坏的怪兽还没有离场，打开伤害步骤里的窗口，先处理诱发的效果 -/
+theorem State.afterChain_damageCalc_fires {s : State} {b : Attack} (hp : s.hasPending = false)
+    (hb : s.battle = some b) (hs : b.step = .damageCalc) (hg : s.gameOver = false)
+    (hq : ((s.strike b).addPending ((s.strike b).clashFires { b with step := .battled } .after)).hasPending = true) :
+    s.afterChain = ((s.strike b).addPending ((s.strike b).clashFires { b with step := .battled } .after)).openTriggers
+      true := by
+  unfold State.afterChain
+  simp [hp, hb, hs, hg, hq]
+
+/-- **要被战斗破坏、还在场上的怪兽**（`Monster.doomed`）不能成为效果的对象 -/
+theorem State.unaimable_doomed (s : State) (x : Source) (side : Side) {m : Monster} (h : m.doomed = true) :
+    s.unaimable x side m = true := by
+  simp [State.unaimable, h]
+
+/-- 要被战斗破坏、还在场上的怪兽不能发动诱发即时效果（星尘龙） -/
+theorem State.quickOk_doomed (s : State) (who : Side) {m : Monster} (q : QuickAbility) (h : m.doomed = true) :
+    s.quickOk who m q = false := by
+  simp [State.quickOk, h]
+
+/-- 要被战斗破坏的怪兽先被效果破坏的话是**被效果破坏**：离场的原因只看 `Monster.byBattle`，不看 `Monster.doomed` -/
+theorem Monster.gone_doomed (m : Monster) (b d mat : Bool) :
+    ({ m with doomed := b } : Monster).gone d mat = m.gone d mat := rfl
+
+/-- **诱发的效果处理完了**（`State.fall`）：还在场上的、要被战斗破坏的怪兽这时才被战斗破坏，别的怪兽不变 -/
+theorem State.fall_monsters (s : State) (side : Side) :
+    (s.fall.player side).monsters =
+      (s.player side).monsters.map fun m => if m.doomed then { m with byBattle := true } else m := by
+  cases side <;> rfl
+
+/-- 伤害计算后诱发的效果处理完了：要被战斗破坏的怪兽这时离场（`State.fall`、`State.battleBreak`），然后伤害步骤结束 -/
+theorem State.afterChain_battled {s : State} {b : Attack} (hp : s.hasPending = false) (hb : s.battle = some b)
+    (hs : b.step = .battled) (hg : s.gameOver = false) :
+    s.afterChain = ((s.fall.battleBreak b).concludes b (s.me.monster? b.attacker)
+      (b.target.bind s.opp.monster?)).afterBattle (s.breakLost b) := by
+  unfold State.afterChain
+  simp [hp, hb, hs, hg]
+
+/-- 「伤害步骤结束时」的效果处理完了：这次战斗结束 -/
+theorem State.afterChain_ended {s : State} {b : Attack} (hp : s.hasPending = false) (hb : s.battle = some b)
+    (hs : b.step = .ended) : s.afterChain = { s with battle := none } := by
+  unfold State.afterChain
+  simp [hp, hb, hs]
+
+/-- **战斗破坏**（`State.battleBreak`）：记下要被战斗破坏（`Monster.byBattle`）的攻击对象离场，对方别的怪兽都留着；
+已经被「伤害计算后」的效果除外了的话什么也不破坏 -/
+theorem State.battleBreak_opp (s : State) (b : Attack) :
+    (s.battleBreak b).opp.monsters = s.opp.monsters.filter fun m =>
+      !((b.target.bind s.opp.monster?).any (·.byBattle) && b.target == some m.id) := by
+  have h1 : ∀ (t : State) (k : Bool) (pred : Monster → Bool),
+      (if k then t.removeMonsters .mine pred else t).opp.monsters = t.opp.monsters := by
+    intro t k pred
+    split
+    · exact State.removeMonsters_monsters t .mine .opp pred false
+    · rfl
+  have h2 : ∀ (k : Bool) (pred : Monster → Bool),
+      (if k then s.removeMonsters .opp pred else s).opp.monsters = s.opp.monsters.filter fun m => !(k && pred m) := by
+    intro k pred
+    cases k
+    · exact (List.filter_eq_self.2 (by simp)).symm
+    · exact (State.removeMonsters_monsters s .opp .opp pred false).trans (by simp [State.player])
+  unfold State.battleBreak
+  dsimp only
+  split
+  · rw [State.destroying_opp, State.destroying_opp, h1, h2]
+  · rw [h1, h2]
+
+/-- 攻击的怪兽也一样：记下要被战斗破坏的话离场，自己别的怪兽都留着 -/
+theorem State.battleBreak_me (s : State) (b : Attack) :
+    (s.battleBreak b).me.monsters = s.me.monsters.filter fun m =>
+      !((s.me.monster? b.attacker).any (·.byBattle) && m.id == b.attacker) := by
+  have h1 : ∀ (k : Bool) (pred : Monster → Bool),
+      (if k then s.removeMonsters .opp pred else s).me.monsters = s.me.monsters := by
+    intro k pred
+    split
+    · exact State.removeMonsters_monsters s .opp .mine pred false
+    · rfl
+  have h2 : ∀ (t : State) (k : Bool) (pred : Monster → Bool),
+      (if k then t.removeMonsters .mine pred else t).me.monsters = t.me.monsters.filter fun m => !(k && pred m) := by
+    intro t k pred
+    cases k
+    · exact (List.filter_eq_self.2 (by simp)).symm
+    · exact (State.removeMonsters_monsters t .mine .mine pred false).trans (by simp [State.player])
+  unfold State.battleBreak
+  dsimp only
+  split
+  · rw [State.destroying_me, State.destroying_me, h2, h1]
+  · rw [h2, h1]
+
+/-- **「伤害步骤结束时」还在场上的话**：场上的这只怪兽的效果诱发（效果无效了的话不诱发） -/
+theorem State.stopFire_field (s : State) (side : Side) (atk : Bool) (m x : Monster)
+    (hx : (s.player side).monster? m.id = some x) :
+    s.stopFire side atk m = x.fires side (.clash .stop atk) := by
+  simp [State.stopFire, hx]
+
+/-- **「伤害步骤结束时」已经被战斗破坏了的话**（龙骨鬼）：在墓地里照样诱发，不记着场上的怪兽；
+得到控制权的对方的怪兽不诱发 -/
+theorem State.stopFire_gone (s : State) (side : Side) (atk : Bool) (m : Monster)
+    (hx : (s.player side).monster? m.id = none) :
+    s.stopFire side atk m =
+      if m.foreign then [] else (m.fires side (.clash .stop atk)).map fun p => { p with mon := none } := by
+  simp [State.stopFire, hx]
+
+/-- 「伤害步骤结束时」没有效果诱发的话，这次战斗就结束了 -/
+theorem State.concludes_quiet {s : State} {b : Attack} {a d : Option Monster}
+    (h : ({ s.endDamageStep b with battle := some { b with step := .ended } } : State).stopFires a d = []) :
+    s.concludes b a d = s.endDamageStep b := by
+  simp [State.concludes, h]
+
+/-- **诱发的话**：战斗还留着（`AttackStep.ended`），等诱发的效果处理完 -/
+theorem State.concludes_fires {s : State} {b : Attack} {a d : Option Monster}
+    (h : ({ s.endDamageStep b with battle := some { b with step := .ended } } : State).stopFires a d ≠ []) :
+    (s.concludes b a d).battle = some { b with step := .ended } ∧ (s.concludes b a d).me = (s.endDamageStep b).me ∧
+      (s.concludes b a d).opp = (s.endDamageStep b).opp := by
+  have : (({ s.endDamageStep b with battle := some { b with step := .ended } } : State).stopFires a d).isEmpty =
+      false := by
+    cases hq : ({ s.endDamageStep b with battle := some { b with step := .ended } } : State).stopFires a d <;> simp_all
+  unfold State.concludes
+  simp only [this, Bool.false_eq_true, ↓reduceIte]
+  exact ⟨rfl, rfl, rfl⟩
+
+/-- **「那只怪兽被战斗破坏的场合」**（`TrigCond.felled`）：和这张卡战斗的对方怪兽（这张卡）还在场上，要被战斗破坏 -/
+theorem State.trigCond_felled (s : State) (who : Side) (foe : Bool) :
+    s.trigCond who (.felled foe) = true ↔
+      ∃ d, s.foe who = some d ∧ if foe then d.doomed = true else ∃ m, s.fighter who = some m ∧ m.doomed = true := by
+  cases foe <;> cases h : s.foe who <;> simp [State.trigCond, h, Option.any_eq_true]
+
+/-- **「里侧守备表示的这张卡被攻击的场合」**（棉花糖）：对方回合的怪兽，伤害步骤开始时是里侧表示 -/
+theorem State.trigCond_hidden (s : State) (who : Side) :
+    s.trigCond who .hidden = true ↔
+      who = .opp ∧ (∃ d, s.fighter .opp = some d) ∧ ∃ b, s.battle = some b ∧ b.hidden = true := by
+  simp [State.trigCond, and_assoc, Option.isSome_iff_exists, Option.any_eq_true]
+
+/-- **「这张卡还在场上」**（亚马逊贤者） -/
+theorem State.trigCond_standing (s : State) (who : Side) :
+    s.trigCond who .standing = true ↔ ∃ m, s.fighter who = some m := by
+  simp [State.trigCond, Option.isSome_iff_exists]
+
+/-- **「攻击的怪兽的攻击力比这张卡的守备力低的场合」**（千根针、两千根针、三千根针）：两只都还在场上，这张卡守备表示 -/
+theorem State.trigCond_outlasts (s : State) (who : Side) :
+    s.trigCond who .outlasts = true ↔
+      who = .opp ∧ ∃ d a, s.fighter .opp = some d ∧ s.fighter .mine = some a ∧ d.pos = .defense ∧
+        s.atkOf .mine a < s.defOf .opp d := by
+  cases h1 : s.fighter .opp <;> cases h2 : s.fighter .mine <;> simp [State.trigCond, h1, h2]
+
+/-- **「和守备力在这张卡的攻击力以下的表侧表示怪兽战斗的场合」**（黑羽-空风之精）：连接怪兽没有守备力，不算 -/
+theorem State.trigCond_overpowers (s : State) (who : Side) :
+    s.trigCond who .overpowers = true ↔
+      ∃ d m, s.foe who = some d ∧ s.fighter who = some m ∧ d.faceUp = true ∧ d.spec.isLink = false ∧
+        s.defOf who.other d ≤ s.atkOf who m := by
+  cases h1 : s.foe who <;> cases h2 : s.fighter who <;> simp [State.trigCond, h1, h2, and_assoc]
+
+/-- 两个条件都要成立（剃刀蜥蜴） -/
+theorem State.trigCond_and (s : State) (who : Side) (a b : TrigCond) :
+    s.trigCond who (.and a b) = true ↔ s.trigCond who a = true ∧ s.trigCond who b = true := by
+  simp [State.trigCond]
+
+/-- **「自己场上有这张卡以外的……」**（剃刀蜥蜴）：这张卡自己不算 -/
+theorem State.trigCond_ally (s : State) (who : Side) (f : CardFilter) (x : Monster) (hx : s.fighter who = some x) :
+    s.trigCond who (.ally f) = true ↔
+      ∃ m ∈ (s.player who).monsters, m.faceUp = true ∧ f.matches m.toCard = true ∧ m.id ≠ x.id := by
+  simp only [State.trigCond, List.any_eq_true, Bool.and_eq_true, hx, Option.all_some, bne_iff_ne, ne_eq, and_assoc]
+  exact ⟨fun ⟨m, h1, h2, h3, h4⟩ => ⟨m, h1, h2, h3, Ne.symm h4⟩, fun ⟨m, h1, h2, h3, h4⟩ => ⟨m, h1, h2, h3, Ne.symm h4⟩⟩
+
+/-- **「那只怪兽和这张卡除外」**（异次元的战士；`self` 为假时只有那只怪兽）：发动时记住，不取对象；
+直接攻击的话没有那只怪兽，不能发动 -/
+theorem State.refFor_banishFoe (s : State) (who : Side) (self : Bool) :
+    s.refFor who (.banishFoe self) none = (s.foe who).map fun d =>
+      some (.cards (d.id :: if self then ((s.fighter who).map (·.id)).toList else [])) := by
+  simp only [State.refFor]
+  cases s.foe who <;> rfl
+
+/-- **结算**：记住的怪兽里还在场上的都除外（`State.breaks`：不受怪兽的效果影响的除外），别的怪兽不受影响 -/
+theorem State.resolve_banishFoe (s : State) (who : Side) (self : Bool) (ids : List Nat) (x : Option Source)
+    (side : Side) :
+    ((s.resolve who (.banishFoe self) (some (.cards ids)) x).player side).monsters =
+      (s.player side).monsters.filter fun m => !s.breaks (killer true x) side (fun m => ids.contains m.id) m := by
+  simp only [State.resolve]
+  rw [State.removeMonsters_monsters, State.removeMonsters_monsters]
+  cases side <;> simp
+
+/-- **「那只怪兽变成守备表示」**（袋鼠冠军）：表侧攻击表示的那只怪兽变成表侧守备表示；已经是守备表示的不变，
+连接怪兽没有守备表示，不变 -/
+theorem State.resolve_tireFoe (s : State) (who : Side) (id : Nat) (x : Option Source) :
+    s.resolve who .tireFoe (some (.monster id)) x =
+      s.reposAll { atk := true } who.other (s.reach x who.other (·.id == id)) := rfl
+
+/-- 这三种效果（破坏、除外那只怪兽，变成守备表示）都不会让局面「变大」，都不取对象 -/
+theorem TrigEffect.foe_safe (self : Bool) :
+    (TrigEffect.banishFoe self).safe = true ∧ TrigEffect.tireFoe.safe = true ∧
+      (Effect.banishFoe self).safe = true ∧ Effect.tireFoe.safe = true ∧
+      (Effect.banishFoe self).targeted = false ∧ Effect.tireFoe.targeted = false := ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 end YuGiOh

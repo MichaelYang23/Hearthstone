@@ -605,7 +605,7 @@ theorem puzzle161_wins : (puzzle161 2000).Wins := by win_search
 
 theorem puzzle161_lp2001 : ¬ (puzzle161 2001).Wins := by no_win_search
 
-/-- 被战斗破坏的电磁蚊的反转效果也要发动；结算之后双方的机械族怪兽都被破坏。
+/-- 要被战斗破坏的电磁蚊的反转效果也要发动；结算之后双方的机械族怪兽都被破坏，然后电磁蚊才被战斗破坏。
 自己反转召唤电磁蚊：自己的 X-首领加农和对方的电子龙被破坏，对方里侧表示的杂技猴（机械族）不破坏 -/
 theorem puzzle161_rules :
     ((puzzle161 8000).run [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass]).map
@@ -614,7 +614,7 @@ theorem puzzle161_rules :
     ((puzzle161 8000).run [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass, .trigger 0 none,
       .pass, .pass]).map
       (fun s => (s.me.monsters.length, s.opp.monsters.length, s.me.grave.map Card.name, s.opp.grave.map Card.name)) =
-      some (1, 0, ["机械猎手"], ["电磁蚊", "电子龙"]) ∧
+      some (1, 0, ["机械猎手"], ["电子龙", "电磁蚊"]) ∧
     ((State.setup { monsters := [magneticMosquito.toMonster .faceDown, xHeadCannon.toMonster] }
       { monsters := [cyberDragon.toMonster, acrobatMonkey.toMonster .faceDown] }).run
       [.changePosition 0, .trigger 0 none, .pass, .pass]).map

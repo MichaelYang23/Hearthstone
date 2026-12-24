@@ -224,8 +224,9 @@
 * 光神机-樱火「结束阶段送去墓地」、迷雾恶魔「结束阶段破坏，控制者受到 1000 伤害」（不用解放召唤的场合）的部分
   也在建模的回合之外，不处理。
 * 攻击对象在连锁结算之后不在场上了，这次攻击就结束（真实游戏里会「重新选择攻击对象」）。
-* 伤害计算之后（真实游戏里还在伤害步骤里）这次战斗就结束了（`State.battle` 是 `none`），「只在伤害步骤内」的攻击力变化
-  （`MonsterSpec.inBattle`）不再算进去：伤害计算之后处理的效果都不看怪兽现在的攻击力。被攻击的里侧守备表示的怪兽
+* 伤害计算之后（真实游戏里还在伤害步骤里），没有「伤害计算后」「伤害步骤结束时」的效果（`TrigWhen.clash`）诱发的话，
+  这次战斗就结束了（`State.battle` 是 `none`），「只在伤害步骤内」的攻击力变化（`MonsterSpec.inBattle`）不再算进去：
+  这时处理的别的效果都不看怪兽现在的攻击力。被攻击的里侧守备表示的怪兽
   在伤害计算时才翻开（ygopro 在伤害计算前的时点之前就翻开），所以「和表侧表示的光属性怪兽战斗的场合」在伤害计算前的
   时点还不算；这个时点能发动的效果也都不看攻击的怪兽的攻击力（栗子球的发动条件按翻开之后的伤害计算算）。
 * 伤害步骤里只能发动「伤害计算时」的效果和反击陷阱（真实游戏里还可以发动改变攻击力、守备力的效果）。
@@ -271,14 +272,12 @@
   放的位置在发动时就和对象一起选（真实游戏里结算时才选）；选的那一格结算时已经放不下的话那只怪兽破坏
   （真实游戏里只在主要怪兽区满了时才破坏）。反转效果的对象也要自己的怪兽区放得下（ygopro 里怪兽效果不看这一点，
   放不下的话结算时破坏）。
-* 「这张卡给与对方战斗伤害时」的效果每只怪兽每回合只诱发一次（`Monster.dealt`；真实游戏里每次给与战斗伤害都诱发）：
-  收录的这种怪兽都只能攻击 1 次（导入器不收录能攻击 2 次的，`MonsterSpec.doubleAttack`），所以只在它被攻击、
-  或者它攻击之后又被攻击时和真实游戏不同；变成里侧表示再翻开也不重新计算。被别的卡给了攻击 2 次（奇异三叶草、
-  灰翼龙这些：`Monster.twice`、`State.maxAttacks`）的话，第 2 次攻击给与战斗伤害时也不诱发（真实游戏里诱发）。
-* 「伤害步骤开始时」的效果（`TrigWhen.battleStart`）也是每只怪兽每回合只诱发一次（`Monster.dealt`）：只收录这张卡攻击时
-  诱发的，导入器不收录能攻击 2 次的怪兽，所以和真实游戏一样（被别的卡给了攻击 2 次的话第 2 次攻击不诱发，
-  和上面一样）。这张卡被攻击时也诱发的（正义盟军 核灭虫、吸血鬼杀手）不收录：
-  被攻击的次数只受对方攻击次数的限制，回合的预算里没有留给它们的份（见 `TurnBound.lean`）。
+* 伤害计算后有效果诱发（「伤害计算后」的效果、反转效果、「给与对方战斗伤害时」的效果）的话，要被战斗破坏的怪兽等它们
+  处理完才破坏（`State.strike`、`State.battleBreak`），和真实游戏一样。要被战斗破坏的怪兽的持续效果，在它离场之前
+  照样适用（ygopro 里从这时起不再适用）。
+* 「伤害步骤结束时」的效果（`BattleTime.stop`）：这张卡被战斗破坏的话在墓地里照样诱发（ygopro 的 `aux.dsercon`；
+  要这张卡还在场上的写在条件里：`TrigCond.standing`、`TrigCond.outlasts`）。自己得到控制权的对方的怪兽被战斗破坏的话
+  不诱发（ygopro 里由持有者发动，对象却是持有者自己场上的怪兽）。
 * 效果无效直到那只怪兽离场：变成里侧表示也不恢复（ygopro 里效果无效带 `RESET_TURN_SET`，变成里侧表示时就恢复了，
   再翻开的话反转效果照样处理；模型里还是效果无效，反转效果发动了也不处理）。禁忌的圣杯「直到回合结束」在建模的回合之内就是一直。
 * 衍生物：守备表示特殊召唤的衍生物记作这回合已经攻击过（`Monster.attacks` 记作 2，被给了攻击 2 次也用完了；
@@ -1263,11 +1262,17 @@ inductive Effect where
   圣精灵的祝福（场上的怪兽每只回复 300）、元素充能（自己场上表侧表示的「元素英雄」怪兽每只回复 1000）。
   `t.need` 为真时数的地方一张都没有的话不能发动 -/
   | tally (n : Nat) (t : Tally) (gain : Bool := false)
-  /-- 破坏这次战斗攻击的怪兽的攻击对象（不取对象；发动时记住它，结算时它还在对方场上、表示形式在 `pos` 里、
-  满足 `f` 的话破坏）。只做怪兽「伤害步骤开始时」的诱发效果（`TrigEffect.destroyFoe`）。
+  /-- 破坏这次战斗里和这张卡战斗的对方怪兽（不取对象；发动时记住它，结算时它还在对方场上、表示形式在 `pos` 里、
+  满足 `f` 的话破坏）。只做怪兽在战斗里诱发的效果（`TrigWhen.clash`，`TrigEffect.destroyFoe`）。
   一刀两断侍（只看还在不在：ygopro 的 `IsRelateToBattle`）、忍者头领 佐助、刷拉拉骑士（守备表示）、
-  纳米破坏者（表侧表示的 3 星以下） -/
+  纳米破坏者（表侧表示的 3 星以下）、龙骨鬼（伤害步骤结束时） -/
   | destroyFoe (pos : List Position) (f : MonsterFilter)
+  /-- 除外和这张卡战斗的对方怪兽（`self` 为真时：这张卡也除外；不取对象，发动时记住，结算时除外还在场上的）。
+  正在被战斗破坏的怪兽也还在场上，除外的话不会送去墓地。正义盟军 未知轰击象、圣导骑士 伊什扎克、
+  异次元的战士、D.D.暗杀者（`self`） -/
+  | banishFoe (self : Bool)
+  /-- 和这张卡战斗的对方怪兽是攻击表示的话变成表侧守备表示（不取对象）。袋鼠冠军 -/
+  | tireFoe
   /-- 破坏 `t` 的候选（`Top`）里攻击力（守备力）最高（最低）的 1 只怪兽（不取对象；`State.isTop`）。
   候选至少有 1 只才能发动；结算时最高的只有 1 只的话直接破坏，有几只相同的话停下来，发动的一方从中选 1 只
   （`State.choiceRef`；ygopro：`GetMaxGroup`，`tg:GetCount()>1` 时 `tg:Select(tp,1,1,nil)`），没有候选的话什么都不做。
@@ -1336,13 +1341,13 @@ def Effect.safe : Effect → Bool
   | _ => true
 
 /-- 效果结算时预算最多增加多少（见 `TurnBound.lean`）：「安全」的效果 0；从墓地把魔法陷阱卡加入手卡（`recover`，
-种类不只是怪兽卡）30；让场上的卡回到手卡（`bounce`）：怪兽（离场的怪兽至少带走 4）、盖放的卡 26，
-能选表侧表示的魔法陷阱卡的话 30；其他 26 -/
+种类不只是怪兽卡）86；让场上的卡回到手卡（`bounce`）：怪兽（离场的怪兽至少带走 4）、盖放的卡 82，
+能选表侧表示的魔法陷阱卡的话 86；其他 82 -/
 def Effect.growth (e : Effect) : Nat :=
   match e with
-  | .recover f _ => if f.sort == .monster then 26 else 30
-  | .bounce f => if !f.monsters && !f.faceUp then 0 else if f.spellTraps && f.faceUp then 30 else 26
-  | _ => 26 * (!e.safe).toNat
+  | .recover f _ => if f.sort == .monster then 82 else 86
+  | .bounce f => if !f.monsters && !f.faceUp then 0 else if f.spellTraps && f.faceUp then 86 else 82
+  | _ => 82 * (!e.safe).toNat
 
 /-- 包含特殊召唤怪兽的效果（神之警告能无效这样的发动，`NegAlt.summons`）：死者苏生、从手卡·卡组·墓地特殊召唤
 （包括任意数量的 `swarm`）、融合召唤、从额外卡组特殊召唤（`fromExtra`）、仪式召唤、特殊召唤衍生物 -/
@@ -1358,6 +1363,17 @@ inductive MatFor where
   | link
   /-- 为上级召唤而解放（`REASON_SUMMON`；上级盖放不算） -/
   | tribute
+  deriving Repr, DecidableEq
+
+/-- 一次战斗的伤害步骤里，怪兽的效果诱发的三个时点 -/
+inductive BattleTime where
+  /-- 伤害步骤开始时：攻击对象被翻开、伤害计算之前（ygopro 的 `EVENT_BATTLE_START`） -/
+  | start
+  /-- 伤害计算后：战斗伤害已经给与，要被战斗破坏的怪兽已经决定、还在场上（ygopro 的 `EVENT_BATTLED`，
+  `STATUS_BATTLE_DESTROYED`） -/
+  | after
+  /-- 伤害步骤结束时：战斗破坏的怪兽已经送去墓地（ygopro 的 `EVENT_DAMAGE_STEP_END`） -/
+  | stop
   deriving Repr, DecidableEq
 
 /-- 怪兽的诱发效果什么时候诱发 -/
@@ -1410,10 +1426,11 @@ inductive TrigWhen where
   只有被对方的效果丢弃的时候）。在墓地里发动，由持有者发动（`Card.discardFires`）。
   魔轰神兽 凯希（被丢弃）、暗黑界的刺客 卡其、暗黑界的策士 格林（被效果丢弃）、电蛇（被对方的效果丢弃） -/
   | discarded (byEffect byOpp : Bool)
-  /-- 这张卡攻击怪兽，伤害步骤开始时（攻击对象被翻开、伤害计算之前；ygopro 的 `EVENT_BATTLE_START`，
-  攻击的怪兽是这张卡）。每只怪兽每回合只诱发一次（`Monster.dealt`；见开头的「简化」）。
-  一刀两断侍、忍者头领 佐助、刷拉拉骑士、燃烧拳击手 击后脑勺拳手、纳米破坏者 -/
-  | battleStart
+  /-- 这张卡进行战斗，到了时点 `t`（`BattleTime`）。`atk`：`some true` 只有这张卡攻击的时候，`some false` 只有这张卡
+  被攻击的时候，`none` 都可以。直接攻击也诱发（要有战斗的怪兽的话写在发动条件里：`TrigCond.foe`）。
+  一刀两断侍、忍者头领 佐助（攻击，伤害步骤开始时）、正义盟军 核灭虫（伤害步骤开始时）、异次元的战士（伤害计算后）、
+  龙骨鬼（伤害步骤结束时） -/
+  | clash (t : BattleTime) (atk : Option Bool)
   /-- 这张卡作为素材（为上级召唤解放）送去墓地，而且用它召唤的怪兽满足 `f` 的时候（`MatFor`；ygopro 的 `EVENT_BE_MATERIAL`）。
   不是送去墓地的时候诱发，是**召唤成功的时候**：和那只怪兽「召唤成功时」的效果同时诱发，所以不会因为召唤错过时点，
   召唤被无效的话不诱发。在墓地里发动，由持有者发动（`Monster.matFires`）。
@@ -1485,9 +1502,13 @@ inductive TrigEffect where
   狂怒大地（被战斗破坏送去墓地时，双方场上里侧表示的怪兽和地属性以外的怪兽）、电磁蚊（反转，双方场上表侧表示的机械族怪兽）、
   死之四星瓢虫（反转，对方场上表侧表示的 4 星怪兽） -/
   | destroyMonsters (mine opp : Bool) (f : MonsterFilter)
-  /-- 破坏这次战斗的攻击对象（结算时它还在、表示形式在 `pos` 里、满足 `f` 的话；`Effect.destroyFoe`）。
-  一刀两断侍、刷拉拉骑士（守备表示） -/
+  /-- 破坏和这张卡战斗的对方怪兽（结算时它还在、表示形式在 `pos` 里、满足 `f` 的话；`Effect.destroyFoe`）。
+  一刀两断侍、刷拉拉骑士（守备表示）、吸血鬼杀手、月风魔 -/
   | destroyFoe (pos : List Position) (f : MonsterFilter)
+  /-- 除外和这张卡战斗的对方怪兽（`self` 为真时：这张卡也除外；`Effect.banishFoe`）。异次元的战士、异次元的女战士 -/
+  | banishFoe (self : Bool)
+  /-- 和这张卡战斗的对方怪兽变成守备表示（`Effect.tireFoe`）。袋鼠冠军 -/
+  | tireFoe
   /-- 从自己卡组把满足 `f` 的 1 张卡送去墓地（`Effect.dump`）。终末之骑士、沙尘之骑士 -/
   | dump (f : CardFilter)
   /-- 把这张卡变成里侧守备表示（`Effect.turnSet`）：「1 回合 1 次」的起动效果（`IgnAbility.once`，
@@ -1547,6 +1568,8 @@ def TrigEffect.toEffect : TrigEffect → Effect
   | .fromExtra f h l => .fromExtra f h l
   | .destroyMonsters a b f => .destroyMonsters a b f
   | .destroyFoe p f => .destroyFoe p f
+  | .banishFoe b => .banishFoe b
+  | .tireFoe => .tireFoe
   | .dump f => .dump f
   | .turnSet => .turnSet
   | .mill a b n => .mill a b n
@@ -1577,9 +1600,25 @@ inductive TrigCond where
   | control (f : CardFilter)
   /-- 双方场上有表侧表示的同调怪兽。锁链共鸣者 -/
   | synchro
-  /-- 这次战斗的攻击对象（这张卡的对方的怪兽）表示形式在 `pos` 里、满足 `f`。一刀两断侍（里侧守备表示）、
-  忍者头领 佐助（表侧守备表示）、燃烧拳击手 击后脑勺拳手（守备表示）、纳米破坏者（表侧表示的 3 星以下） -/
+  /-- 和这张卡战斗的对方怪兽（`State.foe`）还在场上，表示形式在 `pos` 里、满足 `f`。一刀两断侍（里侧守备表示）、
+  忍者头领 佐助（表侧守备表示）、燃烧拳击手 击后脑勺拳手（守备表示）、纳米破坏者（表侧表示的 3 星以下）、
+  吸血鬼杀手（表侧表示的暗属性）、龙骨鬼（战士族、魔法师族） -/
   | foe (pos : List Position) (f : MonsterFilter)
+  /-- 伤害计算后：和这张卡战斗的对方怪兽（`foe` 为假时：和对方怪兽战斗的这张卡）要被战斗破坏
+  （`Monster.doomed`；ygopro 的 `STATUS_BATTLE_DESTROYED`）。圣导骑士 伊什扎克、D.D.暗杀者（这张卡） -/
+  | felled (foe : Bool)
+  /-- 伤害计算后：这张卡在伤害步骤开始时是里侧表示（`Attack.hidden`；ygopro 的 `GetBattlePosition`）。棉花糖 -/
+  | hidden
+  /-- 这张卡（在战斗的怪兽）还在场上。亚马逊贤者 -/
+  | standing
+  /-- 这张卡守备表示、还在场上，攻击的怪兽的攻击力比这张卡的守备力低。千根针、两千根针、三千根针 -/
+  | outlasts
+  /-- 和这张卡战斗的对方怪兽表侧表示，守备力在这张卡的攻击力以下（连接怪兽没有守备力，不算）。黑羽-空风之精 -/
+  | overpowers
+  /-- 两个条件都成立。剃刀蜥蜴（攻击对象是里侧守备表示，自己场上有别的爬虫类族怪兽） -/
+  | and (a b : TrigCond)
+  /-- 自己场上有别的（不是这张卡的）满足 `f` 的表侧表示怪兽。剃刀蜥蜴 -/
+  | ally (f : CardFilter)
   /-- 对方的怪兽攻击、这张卡被战斗破坏（ygopro 的 `Duel.GetAttacker():IsControler(1-tp)`）：模型里只有回合玩家攻击，
   所以就是发动的一方（这张卡的持有者）不是回合玩家。魔装战士 火鸟、朱雀召唤士 -/
   | attacked
@@ -2520,6 +2559,10 @@ structure Monster where
   foreign : Bool := false
   /-- 正在被战斗破坏：送去墓地时，「被战斗破坏送去墓地时」的效果诱发 -/
   byBattle : Bool := false
+  /-- 伤害计算之后要被战斗破坏、还在场上（`State.strike`；ygopro 的 `STATUS_BATTLE_DESTROYED`）：伤害计算后诱发的效果
+  处理完了才被战斗破坏（`State.fall`、`State.battleBreak`）。这时不能成为效果的对象（`State.unaimable`），
+  不能发动诱发即时效果（`State.quickOk`）；先被效果破坏的话就是被效果破坏，不是被战斗破坏 -/
+  doomed : Bool := false
   /-- 正在被规则破坏（得到控制权的怪兽放不下：ygopro 的 `REASON_RULE`）：送去墓地时「被卡的效果破坏」的效果不诱发 -/
   byRule : Bool := false
   /-- 「1 回合 1 次」（或者「这个卡名的效果 1 回合只能使用 1 次」）的起动效果或诱发即时效果这回合已经发动过了
@@ -2534,9 +2577,6 @@ structure Monster where
   token : Bool := false
   /-- 不能为上级召唤而解放（替罪羊的羊衍生物） -/
   noTribute : Bool := false
-  /-- 「这张卡给与对方战斗伤害时」（`State.dealing`）或者「伤害步骤开始时」（`State.battleStart`）的效果
-  这回合已经诱发过了（见 `Basic.lean` 开头的「简化」） -/
-  dealt : Bool := false
   /-- 这回合这只怪兽攻击、进入过伤害步骤（ygopro 的 `GetAttackedCount`：攻击被无效、攻击对象不在了这些没有进入伤害
   步骤的不算）。伤害步骤结束时记下（`State.endDamageStep`），战斗阶段结束时用（`MonsterSpec.defAtBattleEnd`） -/
   battled : Bool := false
@@ -2641,11 +2681,16 @@ inductive Phase where
 inductive AttackStep where
   /-- 刚宣言攻击（战斗步骤），响应攻击宣言的窗口 -/
   | declared
-  /-- 伤害步骤开始时：攻击的怪兽「伤害步骤开始时」的效果诱发了，正在处理（`State.battleStart`）。
+  /-- 伤害步骤开始时：战斗的怪兽「伤害步骤开始时」的效果诱发了，正在处理（`State.battleStart`）。
   没有诱发的话不经过这一步 -/
   | started
   /-- 伤害计算前，响应伤害计算的窗口 -/
   | damageCalc
+  /-- 伤害计算后：「伤害计算后」的效果、反转效果、「给与对方战斗伤害时」的效果诱发了，正在处理；
+  要被战斗破坏的怪兽还在场上（`State.strike`、`Monster.doomed`）。没有诱发的话不经过这一步 -/
+  | battled
+  /-- 伤害步骤结束时：战斗的怪兽「伤害步骤结束时」的效果诱发了，正在处理（`State.stopFires`）。没有诱发的话不经过这一步 -/
+  | ended
   deriving Repr, DecidableEq
 
 /-- 一次进行中的攻击（怪兽用编号记住） -/
@@ -2656,6 +2701,8 @@ structure Attack where
   step : AttackStep := .declared
   /-- 这次战斗被攻击的一方不受战斗伤害（栗子球） -/
   noDamage : Bool := false
+  /-- 攻击对象在伤害计算时才被翻开（伤害计算后才记下，`State.strike`）。棉花糖 -/
+  hidden : Bool := false
   /-- 雷魔神-桑迦的效果结算的时候攻击的怪兽的攻击力（`none`：没有结算过）。这次伤害计算时它的攻击力先变成 0，
   之后再加减的照样算：伤害计算时的攻击力是那时的攻击力减去这个数（`State.battleAtk`） -/
   zeroAtk : Option Nat := none
@@ -3129,7 +3176,7 @@ def Card.graveAbility (c : Card) : Option GraveFx :=
 /-- 魔法陷阱卡从场上送去墓地时诱发的效果（`Card.leaveFx`）：只收录「安全」的效果（`TrigEffect.safe`），
 而且这张卡发动时的效果（`CardKind.effect?` 和「选择 1 个发动」的 `Card.alt`）也都是「安全」的（`Effect.safe`）。
 诱发的效果的 4 是这张卡在场上（表侧表示时，`Player.weight`）、在连锁上（`Link.weight`）时留着的：
-发动结算时会让局面「变大」的卡（`Effect.growth` 是 26）的话，发动的 -30 放不下这一环的 27、窗口的 2 再加上这 4
+发动结算时会让局面「变大」的卡（`Effect.growth` 是 82）的话，发动的 -86 放不下这一环的 83、窗口的 2 再加上这 4
 （见 `TurnBound.lean`）。怪兽卡没有 -/
 def Card.leaveAbility (c : Card) : Option LeaveFx :=
   match c.kind with
@@ -3186,12 +3233,12 @@ def CardKind.isEquip : CardKind → Bool
 
 /-- 发动时结算的效果（没有手坑效果的怪兽卡不能发动）。手坑只支持「安全」的效果（`Effect.safe`）：
 不安全的效果放在手坑上可能让一回合永远不结束（丢弃这张卡发动，再把它从墓地加入手卡），这样的手坑不能发动。
-从墓地把魔法陷阱卡加入手卡的魔法陷阱卡（`Effect.growth` 是 30）要有丢弃手卡的代价，否则不能发动：
+从墓地把魔法陷阱卡加入手卡的魔法陷阱卡（`Effect.growth` 是 86）要有丢弃手卡的代价，否则不能发动：
 两张这样的卡可以互相加入手卡，一回合永远不结束（见 `TurnBound.lean`） -/
 def CardKind.effect? : CardKind → Option Effect
   | .monster spec => spec.handTrap.bind fun h => if h.2.safe then some h.2 else none
-  | .spell _ e c _ => if e.growth ≤ 26 || 0 < c.cards then some e else none
-  | .trap _ _ e c _ => if e.growth ≤ 26 || 0 < c.cards then some e else none
+  | .spell _ e c _ => if e.growth ≤ 82 || 0 < c.cards then some e else none
+  | .trap _ _ e c _ => if e.growth ≤ 82 || 0 < c.cards then some e else none
 
 /-- 「从以下效果选择 1 个发动」的卡的第 `k + 2` 个效果（`Card.alt` 的第 `k` 个），和第 1 个效果（`CardKind.effect?`）
 一样：怪兽卡（手坑）没有；从墓地把魔法陷阱卡加入手卡的效果要有丢弃手卡的代价 -/
@@ -3199,7 +3246,7 @@ def Card.altEffect (c : Card) (k : Nat) : Option Effect :=
   match c.kind with
   | .monster _ => none
   | .spell _ _ co _ | .trap _ _ _ co _ =>
-    c.alt[k]?.bind fun e => if e.growth ≤ 26 || 0 < co.cards then some e else none
+    c.alt[k]?.bind fun e => if e.growth ≤ 82 || 0 < co.cards then some e else none
 
 /-- 以 `t` 为对象发动卡 `c` 时发动的效果和它的对象：`.alt k`、`.altAt k t'` 是第 `k + 2` 个效果（`Card.altEffect`），
 没有对象、对象是 `t'`；别的是第 1 个效果（`CardKind.effect?`），对象是 `t`。

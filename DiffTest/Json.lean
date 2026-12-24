@@ -34,6 +34,13 @@ def Phase.toJson : Phase → Json
   | .battle => "battle"
   | .main2 => "main2"
 
+def AttackStep.toJson : AttackStep → Json
+  | .declared => "declared"
+  | .started => "started"
+  | .damageCalc => "damageCalc"
+  | .battled => "battled"
+  | .ended => "ended"
+
 def Event.toJson : Event → Json
   | .activation => "activation"
   | .summoned _ flip => if flip then "flipSummoned" else "summoned"
@@ -263,7 +270,7 @@ def State.toJson (s : State) : Json :=
     ("battle", match s.battle with
       | some b => Json.mkObj [("attacker", js b.attacker),
           ("target", match b.target with | some t => js t | none => Json.null),
-          ("step", match b.step with | .declared => "declared" | .started => "started" | .damageCalc => "damageCalc")]
+          ("step", AttackStep.toJson b.step)]
       | none => Json.null),
     ("wins", js s.wins), ("lost", js s.me.lost),
     ("me", Player.toJson s .mine), ("opp", Player.toJson s .opp),

@@ -2352,6 +2352,25 @@ FOE_DEFENSE = {
     "face-up ": (".destroyFoe [.defense, .faceDown] { faceDown := true }", "(.foe [.defense] {})"),
     "": (".destroyFoe [.defense, .faceDown] { faceDown := true }", "(.foe [.defense, .faceDown] { faceDown := true })"),
 }
+# `TrigEffect.destroyFoe` for "Destroy that monster" where the script only checks that it is still there
+# (`IsRelateToBattle`), and the `TrigCond.foe` of "if this card battled a monster".
+FOE_ANY = "[.attack, .defense, .faceDown] { faceDown := true }"
+DESTROY_FOE = f".destroyFoe {FOE_ANY}"
+FOE_THERE = f"(.foe {FOE_ANY})"
+
+
+def foe_is(who: str, non: str | None = None) -> str:
+    """The `TrigCond.foe` of a face-up monster of the Attribute or the Types `who`, or not of that Attribute."""
+    f = lean_filter(None, notAttrs=f"[.{ATTR_LEAN[who]}]") if non else lean_filter(who)
+    return f"(.foe [.attack, .defense] {f})"
+
+
+def foe_trig(time: str, attacks: str | None, cond: str, effect: str, optional: bool = False) -> dict:
+    """The trigger of a battling monster at the `BattleTime` `time`: only when it attacks (`attacks` is "true"), only
+    when it is attacked ("false"), or both (None)."""
+    return trig(f"(.clash {time} {f'(some {attacks})' if attacks else 'none'})", effect, optional=optional, cond=cond)
+
+
 MONSTER_TRIGGER_TEMPLATES = [
     # "FLIP: Target 1 Fiend monster your opponent controls; take control of that target until the End Phase." and the
     # older "FLIP: Take control of 1 face-up Dragon-Type monster on your opponent's side of the field until the end of
@@ -2383,21 +2402,81 @@ MONSTER_TRIGGER_TEMPLATES = [
      lambda m: trig(".flip", f".handReset (some {m[1]})")),
     (BATTLE_DESTROYED + r"[Dd]raw (\d+) cards?\.", lambda m: trig(".battleDestroyed", f".draw {m[1]}")),
     # "At the start of the Damage Step, if this card attacks a (face-up / face-down) Defense Position monster: Destroy
-    # that monster." (`TrigWhen.battleStart`, EFFECT_TYPE_SINGLE+EFFECT_TYPE_TRIGGER_F on EVENT_BATTLE_START with
+    # that monster." (`TrigWhen.clash .start`, EFFECT_TYPE_SINGLE+EFFECT_TYPE_TRIGGER_F on EVENT_BATTLE_START with
     # `Duel.GetAttacker()==e:GetHandler()`; the condition on the attack target is a `TrigCond.foe`, the check on
     # resolution the `TrigEffect.destroyFoe`). Sasuke Samurai: `d:IsFacedown() and d:IsDefensePos()`, destroyed if
     # `d:IsRelateToBattle()`; Ninja Grandmaster Sasuke and Zubaba Knight: a face-up Defense Position target, Battlin'
     # Boxer Rabbit Puncher: a Defense Position one, all three destroyed if `d:IsRelateToBattle() and d:IsDefensePos()`.
     # Nanobreaker: a face-up Level 3 or lower target (`d:IsFaceup() and d:IsLevelBelow(3)` on activation and on
-    # resolution; Xyz and Link Monsters have no Level). All mandatory. The ones that also trigger when this card is
-    # attacked ("if this card battles": Ally of Justice Core Destroyer, Vampire Hunter) are left out (see
-    # YuGiOh/TurnBound.lean).
-    (r"At the start of the Damage Step, if this card attacks a (face-up |face-down )?Defense Position monster: "
-     r"Destroy that (?:face-down )?monster\.", lambda m: trig(".battleStart", FOE_DEFENSE[m[1] or ""][0], cond=FOE_DEFENSE[m[1] or ""][1])),
+    # resolution; Xyz and Link Monsters have no Level). All mandatory.
+    (r"At the start of the Damage Step, if this card attack(?:s|ed) a (face-up |face-down )?Defense Position monster: "
+     r"Destroy that (?:face-down )?monster\.",
+     lambda m: trig("(.clash .start (some true))", FOE_DEFENSE[m[1] or ""][0], cond=FOE_DEFENSE[m[1] or ""][1])),
     (r"If this card attacks a face-up Level (\d+) or lower monster, destroy the monster immediately with this "
      r"card's effect without applying damage calculation\.",
-     lambda m: trig(".battleStart", f".destroyFoe [.attack, .defense] {{ minLevel := 1, maxLevel := {m[1]} }}",
+     lambda m: trig("(.clash .start (some true))",
+                    f".destroyFoe [.attack, .defense] {{ minLevel := 1, maxLevel := {m[1]} }}",
                     cond=f"(.foe [.attack, .defense] {{ minLevel := 1, maxLevel := {m[1]} }})")),
+    # The other battle triggers (`TrigWhen.clash`) on the monster this card battles (`State.foe`), whether this card
+    # attacks or is attacked unless the text says "attacks". The scripts look at it when the effect is activated
+    # (`TrigCond.foe`: face-up, of that Attribute or Type) and only check `IsRelateToBattle` at resolution (FOE_ANY),
+    # without targeting it. EVENT_BATTLE_START, mandatory: Ally of Justice Core Destroyer (LIGHT), Vampire Hunter
+    # (DARK), Ally of Justice Catastor (a face-up non-DARK monster).
+    (rf"At the start of the Damage Step, if this card battles a (?:face-up )?(non-)?({ATTR_RE}) monster: Destroy that "
+     r"monster\.", lambda m: foe_trig(".start", None, foe_is(m[2], m[1]), DESTROY_FOE)),
+    # Blackwing - Jin the Rain Shadow: `d:IsFaceup() and d:IsDefenseBelow(c:GetAttack())` (`TrigCond.overpowers`)
+    (r"If this card battles a face-up monster with DEF equal to or less than this card's ATK, destroy that monster at "
+     r"the start of the Damage Step \(without damage calculation\)\.",
+     lambda m: foe_trig(".start", None, ".overpowers", DESTROY_FOE)),
+    # Razor Lizard: `d:IsPosition(POS_FACEDOWN_DEFENSE)` and another face-up Reptile (`TrigCond.ally`)
+    (rf"While you control another ({RACE_RE})(?:-Type)? monster, if this card attacks a face-down Defense Position "
+     r"monster, destroy the monster immediately with this card's effect without flipping it face-up or applying damage "
+     r"calculation\.",
+     lambda m: foe_trig(".start", "true", f"(.and {FOE_DEFENSE['face-down '][1]} (.ally {card_filter(m[1])}))",
+                        FOE_DEFENSE["face-down "][0])),
+    # The same without the condition, optional: Wattmole
+    (r"If this card attacks a face-down Defense Position monster, (you can )?destroy that monster immediately with "
+     r"this card's effect without flipping it face-up or applying damage calculation\.",
+     lambda m: foe_trig(".start", "true", FOE_DEFENSE["face-down "][1], FOE_DEFENSE["face-down "][0],
+                        optional=bool(m[1]))),
+    # EVENT_BATTLED: after damage calculation; what is destroyed by battle is still on the field
+    # (`STATUS_BATTLE_DESTROYED`, `Monster.doomed`). D.D. Warrior (mandatory), D.D. Warrior Lady, HTS Psyhemuth
+    # (optional): both monsters are banished, those that are still there.
+    (r"After damage calculation, if this card battled a monster: Banish that monster, also banish this card\.",
+     lambda m: foe_trig(".after", None, FOE_THERE, ".banishFoe true")),
+    (r"After damage calculation, when this card battles an opponent's monster: You can banish that monster, also "
+     r"banish this card\.", lambda m: foe_trig(".after", None, FOE_THERE, ".banishFoe true", optional=True)),
+    # `bc:IsStatus(STATUS_BATTLE_DESTROYED)`, `c:IsStatus(STATUS_BATTLE_DESTROYED)` (`TrigCond.felled`):
+    # Divine Knight Ishzark, D.D. Assailant
+    (r"After damage calculation, when this card destroys a monster by battle: Banish that monster\.",
+     lambda m: foe_trig(".after", None, "(.felled true)", ".banishFoe false")),
+    (r"After damage calculation, when this card is destroyed by battle with an opponent's monster: Banish that "
+     r"monster, also banish this card\.", lambda m: foe_trig(".after", None, "(.felled false)", ".banishFoe true")),
+    (r"After damage calculation: Destroy any opponent's monster that battles this card\.",
+     lambda m: foe_trig(".after", None, FOE_THERE, DESTROY_FOE)),
+    (rf"When this card battles an? ({ATTR_RE}|{RACES_OR_RE}) monster, remove that monster from play after damage "
+     r"calculation\.", lambda m: foe_trig(".after", None, foe_is(m[1]), ".banishFoe false")),
+    (rf"If this card attacks an? ({ATTR_RE}|{RACES_OR_RE}) monster, destroy the attack target after damage "
+     r"calculation\.", lambda m: foe_trig(".after", "true", foe_is(m[1]), DESTROY_FOE)),
+    # EVENT_DAMAGE_STEP_END. "A monster that battles with this card is changed to Defense Position after damage
+    # calculation." (Kangaroo Champ) is one too, like Prickle Fairy (`TrigEffect.tireFoe`: `ChangePosition` if it is
+    # in Attack Position).
+    # "At the end of the Damage Step": `aux.dsercon`, this card is still there or was destroyed by this battle.
+    (r"A monster that battles with this card is changed to Defense Position after damage calculation\."
+     r"|If this card battled a monster, at the end of the Damage Step: Change that monster to Defense Position\.",
+     lambda m: foe_trig(".stop", None, FOE_THERE, ".tireFoe")),
+    (rf"At the end of the Damage Step, if this card battled an? ({ATTR_RE}|{RACES_OR_RE}) monster: Destroy that "
+     r"monster\.", lambda m: foe_trig(".stop", None, foe_is(m[1]), DESTROY_FOE)),
+    (rf"If this card battles an? ({ATTR_RE}|{RACES_OR_RE}) monster, destroy that monster at the end of the Damage "
+     r"Step\.", lambda m: foe_trig(".stop", None, foe_is(m[1]), DESTROY_FOE)),
+    # The Needle Hedgehogs (`TrigCond.outlasts`: `GetAttackTarget()==e:GetHandler()`, `IsDefensePos()` and
+    # `GetAttacker():GetAttack()<GetDefense()`)
+    (r"At the end of the Damage Step, if this Defense Position card was attacked by a monster whose ATK is lower than "
+     r"this card's DEF: Destroy the attacking monster\.",
+     lambda m: foe_trig(".stop", "false", ".outlasts", DESTROY_FOE)),
+    (r"When this Defense Position card is attacked and (?:the ATK of the attacking monster is lower than the DEF of "
+     r"this card|if the DEF of this card is higher than the ATK of the attacking monster), destroy the attacking "
+     r"monster at the end of the Damage Step\.", lambda m: foe_trig(".stop", "false", ".outlasts", DESTROY_FOE)),
     # Destroying all monsters that match (`TrigEffect.destroyMonsters`, see DESTROY_ALL): the Raging Earth family destroys
     # the face-down monsters and the face-up ones of the other Attributes on both sides (`c:IsFacedown() or
     # c:GetAttribute()~=ATTRIBUTE_EARTH`, `MonsterFilter.notAttrs`); Magnetic Mosquito the face-up Machine monsters on the
@@ -2848,6 +2927,14 @@ TRIG_WHEN = [
     (r"(?P<wi>When|If|Each time) this card inflicts [Bb]attle [Dd]amage to your opponent(?:'s Life Points)?"
      r"(?P<dir> by a direct attack)?(?::|,) ",
      lambda m: f"(.battleDamage {'true' if m['dir'] else 'false'})"),
+    # The battle triggers (`TrigWhen.clash`) with an effect of TRIG_DOES, all mandatory. Amazoness Sage: attacked and
+    # `IsRelateToBattle` (`TrigCond.standing`); Chainsaw Insect: `aux.dsercon`, a direct attack too;
+    # Marshmallon: attacked and `GetBattlePosition` face-down (`TrigCond.hidden`).
+    (r"At the end of the Damage Step, if this card attacked and is still on the field: ",
+     lambda m: ("(.clash .stop (some true))", ".standing")),
+    (r"If this card battled, at the end of the Damage Step: ", lambda m: "(.clash .stop none)"),
+    (r"After damage calculation, if this card was attacked, and was face-down at the start of the Damage Step: ",
+     lambda m: ("(.clash .after (some false))", ".hidden")),
     # "by battle with a monster" (`TrigWhen.clashDamage`): not a direct attack (`Duel.GetAttackTarget()~=nil`)
     (r"(?P<wi>When|If) this card inflicts battle damage to your opponent by battle with a monster(?::|,) ",
      lambda m: ".clashDamage"),
@@ -2998,6 +3085,12 @@ TRIG_DOES = [
     # "you can destroy 1 Spell or Trap Card your opponent controls" (Yamato-no-Kami: `Duel.SelectTarget`)
     (r"(?P<opt>[Yy]ou can) destroy 1 Spell or Trap Card your opponent controls\.",
      lambda m: ".destroyCard { monsters := false, side := some .opp }"),
+    # "Target 1 Spell/Trap your opponent controls; destroy that target." (Amazoness Sage, mandatory)
+    (r"(?P<opt>Target) 1 Spell/Trap your opponent controls; destroy that target\.",
+     lambda m: ".destroyCard { monsters := false, side := some .opp }"),
+    (r"(?P<opt>Your opponent draws) (?P<n>\d+) cards?\.", lambda m: f".draws 0 {m['n']}"),
+    # "The attacking player takes 1000 damage." (Marshmallon): only when this card was attacked
+    (r"(?P<opt>The attacking player takes) (?P<n>\d+) damage\.", lambda m: f".damage {m['n']} 0"),
     # "You can add 1 Spirit monster from your Deck to your hand, except "Aratama"." (`SpecCond.spirit`)
     (rf"(?P<opt>[Yy]ou can add) 1 Spirit monster from your Deck to your hand{EXCEPT}\.",
      lambda m: f".search {card_filter(only='some .spirit', **excepts(m))} false"),
@@ -3484,16 +3577,24 @@ TRIG_WHEN_ZH = {
     "(.spSummoned true true)": "召唤·反转召唤·特殊召唤成功时",
     "(.discarded false false)": "被丢弃去墓地时", "(.discarded true false)": "被效果丢弃去墓地时",
     "(.discarded true true)": "被对方的效果从手卡丢弃去墓地时",
-    ".battleStart": "攻击怪兽的伤害步骤开始时", ".flipSummoned": "反转召唤成功时",
+    **{f"(.clash .{k} {r})": x + z for k, z in (
+        ("start", "伤害步骤开始时"), ("after", "伤害计算后"), ("stop", "伤害步骤结束时"))
+       for r, x in (("(some true)", "攻击的"), ("(some false)", "被攻击的"), ("none", "战斗的"))},
+    ".flipSummoned": "反转召唤成功时",
     **{f"(.summonedBy .{k})": f"{z}召唤成功时" for k, z in (
         ("fusion", "融合"), ("ritual", "仪式"), ("synchro", "同调"), ("xyz", "超量"), ("link", "连接"))},
     ".tributed": "场上的这张卡被解放时",
     ".summonedOrFlip": "召唤·反转时", ".clashDamage": "和怪兽战斗给与对方战斗伤害时",
 }
-# The `TrigCond.foe` of a battle-start trigger, in Chinese
+# The `TrigCond` of a battle trigger (`TrigWhen.clash`), in Chinese
 FOE_ZH = {"(.foe [.faceDown] { faceDown := true })": "攻击对象是里侧守备表示的怪兽",
           "(.foe [.defense] {})": "攻击对象是表侧守备表示的怪兽",
-          "(.foe [.defense, .faceDown] { faceDown := true })": "攻击对象是守备表示的怪兽"}
+          "(.foe [.defense, .faceDown] { faceDown := true })": "攻击对象是守备表示的怪兽",
+          "(.foe [.attack, .defense, .faceDown] { faceDown := true })": "和怪兽战斗",
+          "(.felled true)": "和这张卡战斗的怪兽要被战斗破坏", "(.felled false)": "这张卡要被和怪兽的战斗破坏",
+          ".hidden": "攻击宣言时是里侧守备表示", ".standing": "这张卡还在场上",
+          ".outlasts": "这张卡是守备表示、守备力比攻击怪兽的攻击力高",
+          ".overpowers": "和这张卡战斗的怪兽是表侧表示、守备力在这张卡的攻击力以下"}
 
 
 def material_zh(when: str) -> str | None:
@@ -3517,10 +3618,14 @@ def trig_when_zh(t: dict) -> str:
         return "被对方攻击的怪兽战斗破坏送去墓地时"
     name = re.search(r'name := some "([^"]+)"', cond)
     level = re.fullmatch(r"\(\.foe \[\.attack, \.defense\] \{ minLevel := 1, maxLevel := (\d+) \}\)", cond)
+    foe = re.fullmatch(r"\(\.foe \[\.attack, \.defense\] (\{.*\})\)", cond)
+    both = re.fullmatch(r"\(\.and (\(\.foe .*\)) \(\.ally (\{.*\})\)\)", cond)
     other = re.fullmatch(r'\(\.control \{ series := some "([^"]+)", except := \["([^"]+)"\] \}\)', cond)
     extra = {".free": "", ".alone": "自己场上没有别的怪兽", ".oppHas": "对方场上有怪兽",
              ".synchro": "场上有表侧表示的同调怪兽", **FOE_ZH}.get(
         cond, f"自己场上有表侧表示的「{name[1]}」" if name else f"攻击对象是表侧表示的 {level[1]} 星以下的怪兽" if level
+        else f"和表侧表示的 `{foe[1]}` 怪兽战斗" if foe
+        else f"{FOE_ZH[both[1]]}，自己场上有别的表侧表示的 `{both[2]}` 怪兽" if both
         else f"自己场上有「{other[2]}」以外的「{other[1]}」怪兽" if other else cond)
     return TRIG_WHEN_ZH[t["when"]] + ("，" + extra if extra else "")
 
@@ -4680,8 +4785,8 @@ def exempts_of(c: dict, text: str) -> tuple[list[str], str]:
 # is not such a monster itself (SCREEN_NO_EXCEPT, checked in `classify_monster`).
 SCREEN_WHO = rf"(?P<who>(?:{ATTR_RE} )?(?:{RACES_OR_RE})?(?: ?\"[^\"]+\")?) ?"
 SCREEN_FOE = r"(?:Your opponent|Monsters your opponent controls|Your opponent's monsters)"
-SCREEN_OTHERS_RE = (rf"{SCREEN_FOE} cannot target (?:face-up )?{SCREEN_WHO}monsters for attacks"
-                    r"(?P<except>, except this one)?\.")
+SCREEN_OTHERS_RE = (rf"{SCREEN_FOE} cannot (?:target (?:face-up )?{SCREEN_WHO}monsters for attacks"
+                    rf"|attack {SCREEN_WHO.replace('who', 'whom')}monsters)(?P<except>, except this one)?\.")
 SCREEN_SELF_RE = (rf"(?:If|While) you control another {SCREEN_WHO}monster, "
                   r"(?:monsters your opponent controls|your opponent's monsters|your opponent) "
                   r"cannot target this card for attacks\.")
@@ -4693,13 +4798,16 @@ def screen_of(sent: str) -> str | None:
     SCREEN_SELF_RE."""
     m = re.fullmatch(SCREEN_OTHERS_RE, sent)
     if m:
-        who = m["who"].strip()
+        who = (m["who"] or m["whom"] or "").strip()
         f = boost_filter(who) if who else "{ faceDown := true }"
         if not who and not m["except"]:
             raise Unsupported(sent)
         k = f"screen := some (.others {f})"
         KEYWORD_ZH_DYN[k] = f"对方不能选择这张卡以外的{f'表侧表示的 `{f}` ' if who else ''}怪兽作为攻击对象"
-        if not m["except"]:
+        # for the card whose text is read now (Prickle Fairy and Block Spider have the same `screen`)
+        if m["except"]:
+            SCREEN_NO_EXCEPT.pop(k, None)
+        else:
             SCREEN_NO_EXCEPT[k] = who
         return k
     m = re.fullmatch(SCREEN_SELF_RE, sent)
@@ -5411,9 +5519,7 @@ def trigger_and_ignition(c: dict, text: str) -> tuple[list[str], dict | None, di
         return None
     kws = r[0]
     names = [k.split(" := ")[0] for k in kws]
-    if len(names) != len(set(names)) or not screen_ok(c, kws) or \
-            r[1] and any(x in ("doubleAttack", "combo") or x.startswith("twiceWith") for x in kws) or \
-            r[2]["effect"] == ".trig .turnSet":
+    if len(names) != len(set(names)) or not screen_ok(c, kws) or r[2]["effect"] == ".trig .turnSet":
         return None
     return r
 
@@ -5609,7 +5715,7 @@ def classify_monster(c: dict) -> tuple[list[str], tuple[str, str] | None, dict |
                 return None
             return [], None, t, ign(".trig .turnSet", once=True), None
         # Keyword sentences before a battle-damage trigger: Airknight Parshath (piercing), Wattcobra (direct attack).
-        # Not with "can attack twice": the model lets the trigger fire once per turn (`Monster.dealt`). Also before a
+        # Before a battle trigger: Wattmole ("can attack twice"), Marshmallon. Also before a
         # trigger when destroyed on the field: T.G. Power Gladiator (piercing), XX-Saber Garsem (ATK per "X-Saber").
         # And before a trigger when it destroys a monster by battle: Elemental HERO Shining Flare Wingman (ATK per
         # "Elemental HERO" card in the GY). And before the other triggers: Meklord Army of Granel, Meklord Army of
@@ -5618,8 +5724,7 @@ def classify_monster(c: dict) -> tuple[list[str], tuple[str, str] | None, dict |
         for k in range(1, len(sents)):
             kws = [keyword_of(x) for x in sents[:k]]
             t = match_template(MONSTER_TRIGGER_TEMPLATES, " ".join(sents[k:])) if all(kws) else None
-            if t and not any(x in ("doubleAttack", "combo") or x.startswith("twiceWith") for x in kws) \
-                    and not t.get("tribute") and screen_ok(c, kws):
+            if t and not t.get("tribute") and screen_ok(c, kws):
                 return kws, None, dict(t, once=hard), None, None
         # Keyword sentences after a trigger: Photon Sabre Tiger, Deskbot 002; Valkyrie Dritte has "You can only use this
         # effect of ... once per turn." in between.
@@ -5630,8 +5735,7 @@ def classify_monster(c: dict) -> tuple[list[str], tuple[str, str] | None, dict |
             t = match_template(MONSTER_TRIGGER_TEMPLATES, " ".join(sents[:k])) if ok else None
             kws = merge_boosts(kws) if t else []
             names = [x.split(" := ")[0] for x in kws]
-            if t and not any(x in ("doubleAttack", "combo") or x.startswith("twiceWith") for x in kws) \
-                    and not t.get("tribute") and screen_ok(c, kws) and len(names) == len(set(names)):
+            if t and not t.get("tribute") and screen_ok(c, kws) and len(names) == len(set(names)):
                 return kws, None, dict(t, once=only), None, None
         # "Cannot be Special Summoned." before a trigger (`MonsterSpec.noSpecial`, EFFECT_SPSUMMON_CONDITION with
         # aux.FALSE): Blackwing - Blizzard the Far North.
@@ -6469,7 +6573,7 @@ def render_lean(header: dict, monsters: list, extras: list, spells: list, traps:
         f"的效果怪兽：{hand_igns} 张（守墓的司令官、电虫……）；",
         f"* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：{trigs} 张（反转效果、召唤成功时、反转召唤成功时、"
         "召唤·反转时、被战斗破坏时、从场上送去墓地时、战斗破坏对方怪兽时、给与战斗伤害时、被丢弃去墓地时、"
-        "伤害步骤开始时）；",
+        "伤害步骤开始时、伤害计算后、伤害步骤结束时）；",
         f"* 效果是一个起动效果（`IgnAbility`）的效果怪兽：{igns} 张（解放怪兽给与伤害、解放自己破坏卡、"
         "从手卡特殊召唤指定的怪兽……；「1 回合 1 次：可以把这张卡变成里侧守备表示」的还可以再有一个反转召唤成功时的"
         "诱发效果，两边都算）；",
