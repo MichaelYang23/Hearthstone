@@ -179,7 +179,14 @@ then target 1 card in your opponent's GY; banish that target.」是没有时点�
 「attacks or is attacked, after damage calculation」是 `.fought`，「When an attack is declared involving your … monster」是 `.attack`；
 「You can」是 `optional := true`，其中「When … you can」的脚本没有 `EFFECT_FLAG_DELAY`，会错过时点，是 `canMiss := true`；
 「if you have no cards in your hand」是 `noHand := true`；`once`、`nameOnce` 和上面一样。
-每次都直接处理、不进连锁的（魔法吸收、暗黑之咒缚），看破坏、离场、抽卡的，以召唤出来的那些怪兽为对象的还没有收录。
+「is destroyed」「is sent from the field to the GY」是 `.lost { … }`：`f` 是离场前是什么样的怪兽，`how` 是怎么离场的
+（`.destroyed` 被破坏，`.battle` 被战斗破坏，`.byFoe` 被对方的效果破坏，`.any` 不管怎么离场），「and sent to the GY」是 `grave := true`，
+「to your GY」是 `home := true`；战斗破坏也算的，脚本里有 `EFFECT_FLAG_DAMAGE_STEP`，是 `damage := true`。
+怪兽看别的卡的诱发效果记为 `watch := some { … }`（`Watch`），时点和上面一样，另外「when an opponent's monster declares an attack」是 `.foeAttack`；
+「While you control this face-up Attack Position card」是 `attack := true`（处理时也要），「This card must be face-up on the field to
+activate and to resolve this effect.」是 `stays := true`（斯巴达咒术师的脚本也这样检查）。
+这些都不看这张卡自己的召唤（脚本里的 `not eg:IsContains(e:GetHandler())`）。
+每次都直接处理、不进连锁的（魔法吸收、暗黑之咒缚），看抽卡、除外的，要付代价的，以召唤出来的那些怪兽为对象的还没有收录。
 束缚的永续陷阱写着「When that monster is destroyed, destroy this card.」（六芒星之咒缚）的记为 `staysOnLeave := true`：
 它的怪兽被除外、回到手卡、被解放、作为素材离场的话，它不连着怪兽留在场上；「When it leaves the field, destroy this card.」
 （暗之咒缚）照样送去墓地。

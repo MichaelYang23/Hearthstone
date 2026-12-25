@@ -625,4 +625,664 @@ theorem puzzle560_side_rules :
       .attack), ("小鼠骨衍生物", .defense), ("小鼠骨衍生物", .defense), ("小鼠骨衍生物", .defense)]), some (0, 0, [("鼠骨",
       .attack), ("骸骨天使", .attack), ("骸骨天使", .faceDown), ("巨斧袭击者", .attack)]), none] := by decide +kernel
 
+/-! ## 残局 561：科技属 超图书馆员
+
+自己场上有科技属 超图书馆员（攻 2400，别的怪兽同调召唤成功时抽 1 张）、银河海蛇（2 星调整，攻 1000）和冰（3 星，攻 800），额外卡组有魔力人造人（5 星，攻 2400）和
+废铁死亡恶魔（7 星，攻 2700），卡组最上面是昼夜的大火灾（800 伤害）；对手场上有双生精灵（攻 1900），基本分 3700。
+
+用银河海蛇和冰同调召唤魔力人造人，抽到昼夜的大火灾：800 + 500 + 2400 = 3700。用超图书馆员当素材召唤废铁死亡恶魔的话抽不到卡。 -/
+
+def puzzle561 (lp : Nat) : State :=
+  State.setup { monsters := [tGHyperLibrarian.toMonster, galaxySerpent.toMonster, hyo.toMonster],
+                extra := [magicalAndroid, scrapArchfiend], deck := [ookazi, geminiElf, geminiElf] }
+    { lp, monsters := [geminiElf.toMonster] }
+
+theorem puzzle561_line :
+    (puzzle561 3700).isLethal [.extraSummon 0 [1, 2] false, .trigger 0 none, .pass, .pass, .activate 0 none,
+      .pass, .pass, .toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass, .attack 1 none,
+      .pass, .pass, .pass, .pass] = true := by decide +kernel
+
+theorem puzzle561_wins : (puzzle561 3700).Wins := by win_search
+
+theorem puzzle561_lp3701 : ¬ (puzzle561 3701).Wins := by no_win_search
+
+/-- 科技属 超图书馆员（别的怪兽同调召唤成功时，自己抽 1 张）：不管是谁的同调召唤都诱发，必须发动；双方场上都有的话各诱发一次，回合玩家的先发动。里侧表示的不诱发；
+它自己当了同调素材、已经不在场上的话不诱发，按召唤规则特殊召唤的入侵蠕虫不是同调召唤。对手连锁雷破把它破坏、连锁月之书把它变成里侧表示的话，都抽不了卡。
+结果是（双方的手卡，自己的怪兽） -/
+theorem puzzle561_rules :
+    let s := fun (x y : List Monster) (z : List SetCard) => State.setup
+      { monsters := x, extra := [magicalAndroid, scrapArchfiend], hand := [hackWorm], deck := [geminiElf, ookazi] }
+      { monsters := y, spellTraps := z, hand := [axeRaider], deck := [mysticalElf, sparks] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      ([t.me.hand.map (·.name), t.opp.hand.map (·.name)], t.me.monsters.map (·.name));
+    let lib := tGHyperLibrarian.toMonster;
+    let two := [galaxySerpent.toMonster, hyo.toMonster];
+    let go := fun x k => [Action.extraSummon k x false, .trigger 0 none];
+    let end2 := [Action.pass, .pass];
+    [see (s (two ++ [lib]) [] []) (go [0, 1] 0 ++ end2),
+      see (s (two ++ [lib]) [] []) [.extraSummon 0 [0, 1] false, .pass],
+      see (s two [lib] []) (go [0, 1] 0 ++ end2), see (s two [tGHyperLibrarian.toMonster .faceDown] []) (go [0, 1] 0),
+      see (s (two ++ [lib]) [lib] []) (go [0, 1] 0 ++ [.trigger 0 none] ++ end2),
+      see (s (lib :: two) [] []) (go [0, 1] 1), see (s (lib :: two) [] []) [.proc 0 false [], .trigger 0 none],
+      see (s (two ++ [lib]) [] [raigekiBreak.toSet])
+        (go [0, 1] 0 ++ [.activateSet 0 (some (.monster .mine 0)) [0]] ++ end2),
+      see (s (two ++ [lib]) [] [bookOfMoon.toSet])
+        (go [0, 1] 0 ++ [.activateSet 0 (some (.monster .mine 0))] ++ end2)] =
+    [some ([["入侵蠕虫", "双生精灵"], ["巨斧袭击者"]], ["科技属 超图书馆员", "魔力人造人"]), none, some ([["入侵蠕虫"], ["巨斧袭击者", "圣精灵"]],
+      ["魔力人造人"]), none, some ([["入侵蠕虫", "双生精灵"], ["巨斧袭击者", "圣精灵"]], ["科技属 超图书馆员", "魔力人造人"]), none, none,
+      some ([["入侵蠕虫"], []], ["魔力人造人"]), some ([["入侵蠕虫"], ["巨斧袭击者"]], ["科技属 超图书馆员", "魔力人造人"])] := by decide +kernel
+
+/-- 神海龙 基希尔诺顿（场上表侧表示的 3 星以下的怪兽送去墓地时，攻击力变成 3000）：战斗破坏、为上级召唤解放、被雷击破坏都算，双方的怪兽都算，必须发动；
+4 星的不算。里侧表示的怪兽被攻击时先翻开，所以算；被雷击破坏时还是里侧表示，不算。结果是（对手的基本分，自己的怪兽和攻击力） -/
+theorem puzzle561_dragon_rules :
+    let s := fun (y : List Monster) => State.setup
+      { monsters := [seaDragonLordGishilnodon.toMonster, silverFang.toMonster, geminiElf.toMonster],
+        hand := [summonedSkull, raigeki] }
+      { monsters := y };
+    let see := fun (a : State) l => (a.run l).map fun t => (t.opp.lp, t.me.monsters.map (·.name), t.atksOf .mine);
+    let hit := fun i j => [Action.toBattle, .pass, .pass, .attack i (some j), .pass, .pass, .pass, .pass];
+    let end2 := [Action.trigger 0 none, .pass, .pass];
+    [see (s [jerryBeansMan.toMonster]) (hit 0 0 ++ end2), see (s [jerryBeansMan.toMonster]) (hit 0 0 ++ [.pass]),
+      see (s [axeRaider.toMonster]) (hit 0 0 ++ [.trigger 0 none]),
+      see (s [axeRaider.toMonster]) (hit 1 0 ++ end2),
+      see (s [silverFang.toMonster .faceDown]) (hit 2 0 ++ end2),
+      see (s []) (.summon 0 [1] :: end2), see (s []) [.summon 0 [2], .trigger 0 none],
+      see (s [silverFang.toMonster, axeRaider.toMonster]) ([.activate 1 none, .pass, .pass] ++ end2),
+      see (s [silverFang.toMonster .faceDown, axeRaider.toMonster]) [.activate 1 none, .pass, .pass, .trigger 0 none]] =
+    [some (7450, ["神海龙 基希尔诺顿", "银牙狼", "双生精灵"], [3000, 1200, 1900]), none, none, some (8000, ["神海龙 基希尔诺顿",
+      "双生精灵"], [3000, 1900]), some (8000, ["神海龙 基希尔诺顿", "银牙狼", "双生精灵"], [3000, 1200, 1900]), some (8000,
+      ["神海龙 基希尔诺顿", "双生精灵", "恶魔召唤"], [3000, 1900, 2500]), none, some (8000, ["神海龙 基希尔诺顿", "银牙狼", "双生精灵"], [3000,
+      1200, 1900]), none] := by decide +kernel
+
+/-! ## 残局 562：次世代太阳能人
+
+自己场上有次世代博士（攻 1500，解放 1 只次世代控制员可以破坏场上 1 张卡）、次世代控制员（攻 1400）、次世代中子人（攻 1800），手卡有次世代太阳能人（7 星，攻 2500，解放 1 只
+「次世代」怪兽就能上级召唤；自己场上的「次世代」怪兽送去墓地时给与对方 500 伤害）；对手场上有青眼白龙（攻 3000），基本分 4500。
+
+解放次世代中子人召唤次世代太阳能人，再用次世代博士的效果解放次世代控制员，破坏青眼白龙：500 + 1500 + 2500 = 4500。 -/
+
+def puzzle562 (lp : Nat) : State :=
+  State.setup { monsters := [genexDoctor.toMonster, genexController.toMonster, genexNeutron.toMonster],
+                hand := [genexSolar] }
+    { lp, monsters := [blueEyesWhiteDragon.toMonster] }
+
+theorem puzzle562_line :
+    (puzzle562 4500).isLethal [.summon 0 [2], .pass, .pass, .ignite 0 [1] (some (.monster .opp 0)), .pass,
+      .pass, .trigger 0 none, .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass,
+      .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide +kernel
+
+theorem puzzle562_wins : (puzzle562 4500).Wins := by win_search
+
+theorem puzzle562_lp4501 : ¬ (puzzle562 4501).Wins := by no_win_search
+
+/-- 次世代太阳能人（自己场上的「次世代」怪兽送去墓地时，给与对方 500 伤害）：为加农炮兵的效果解放、为上级召唤解放、当作同调素材、战斗破坏都算，必须发动；
+别的怪兽、它自己、对手场上的「次世代」怪兽不算。它可以只解放 1 只「次世代」怪兽来上级召唤，解放双生精灵 1 只的话不行。结果是（对手的基本分，自己的怪兽） -/
+theorem puzzle562_rules :
+    let s := fun (x y : List Card) => State.setup
+      { monsters := x.map (·.toMonster), hand := [genexSolar, raigeki], extra := [gaiaKnightTheForceOfEarth] }
+      { monsters := y.map (·.toMonster) };
+    let see := fun (a : State) l => (a.run l).map fun t => (t.opp.lp, t.me.monsters.map (·.name));
+    let a := s [genexSolar, genexNeutron, cannonSoldier, geminiElf] [];
+    let b := s [genexSolar, genexController, hyo, axeRaider] [genexNeutron, blueEyesWhiteDragon];
+    let end2 := [Action.trigger 0 none, .pass, .pass];
+    [see a ([.ignite 2 [1] none, .pass, .pass] ++ end2), see a [.ignite 2 [1] none, .pass, .pass, .pass],
+      see a [.ignite 2 [3] none, .pass, .pass, .trigger 0 none], see a [.ignite 2 [3] none, .pass, .pass],
+      see a [.ignite 2 [0] none, .pass, .pass, .trigger 0 none],
+      see a (.summon 0 [1] :: end2), see a [.summon 0 [0], .trigger 0 none], see a [.summon 0 [3]],
+      see b (.extraSummon 0 [1, 2] false :: end2),
+      see b ([.toBattle, .pass, .pass, .attack 1 (some 1), .pass, .pass, .pass, .pass] ++ end2),
+      see b [.activate 1 none, .pass, .pass, .trigger 0 none]] =
+    [some (7000, ["次世代太阳能人", "加农炮兵", "双生精灵"]), none, none, some (7500, ["次世代太阳能人", "次世代中子人", "加农炮兵"]), none,
+      some (7500, ["次世代太阳能人", "加农炮兵", "双生精灵", "次世代太阳能人"]), none, none, some (7500, ["次世代太阳能人", "巨斧袭击者",
+      "大地之骑士 盖亚骑士"]), some (7500, ["次世代太阳能人", "冰", "巨斧袭击者"]), none] := by decide +kernel
+
+/-! ## 残局 563：盟军·次世代轰击兵
+
+自己场上有盟军·次世代轰击兵（攻 1000，通常召唤暗属性怪兽成功时可以破坏对方场上 1 张卡）和巨斧袭击者（攻 1700），手卡有机械士兵（5 星，暗属性，攻 1500）和暗黑之狂犬
+（4 星，暗属性，攻 1900）；对手场上有黑魔术师（攻 2500）和盖放的炸裂装甲（破坏攻击的怪兽），基本分 2700。
+
+召唤暗黑之狂犬，破坏黑魔术师，三只怪兽直接攻击。炸裂装甲最多挡住暗黑之狂犬：1000 + 1700 = 2700。 -/
+
+def puzzle563 (lp : Nat) : State :=
+  State.setup { monsters := [genexAllyCrusher.toMonster, axeRaider.toMonster],
+                hand := [cyberSoldier, madDogOfDarkness] }
+    { lp, monsters := [darkMagician.toMonster], spellTraps := [sakuretsuArmor.toSet] }
+
+theorem puzzle563_line :
+    (puzzle563 2700).isLethal [.summon 1 [], .trigger 0 (some (.monster .opp 0)), .pass, .pass, .toBattle,
+      .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass,
+      .pass] = true := by decide +kernel
+
+theorem puzzle563_wins : (puzzle563 2700).Wins := by win_search
+
+theorem puzzle563_lp2701 : ¬ (puzzle563 2701).Wins := by no_win_search
+
+/-- 盟军·次世代轰击兵（自己通常召唤暗属性怪兽成功时，可以破坏对方场上 1 张卡，1 回合 1 次）：不用解放的召唤、上级召唤都诱发，可以不发动，只能选对方场上的卡。
+召唤地属性的巨斧袭击者、盖放怪兽、按召唤规则特殊召唤入侵蠕虫、召唤它自己、把它解放来召唤时不诱发，对手场上的也不看自己的召唤。场上有两只的话各诱发一次。
+结果是双方的怪兽 -/
+theorem puzzle563_rules :
+    let s := fun (x : List Card) (y : List Monster) => State.setup
+      { monsters := x.map (·.toMonster), hand := [genexAllyCrusher, axeRaider, cyberSoldier, hackWorm] }
+      { monsters := y, spellTraps := [sparks.toSet] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      (t.me.monsters.map (·.name), t.opp.monsters.map (·.name));
+    let e := fun x => s x [darkMagician.toMonster .faceDown];
+    let hit := [Action.trigger 0 (some (.monster .opp 0)), .pass, .pass];
+    [see (e [genexAllyCrusher, wolf]) (.summon 0 [] :: hit), see (e [genexAllyCrusher, wolf]) (.summon 2 [1] :: hit),
+      see (e [genexAllyCrusher, wolf]) [.summon 0 [], .pass, .pass, .pass],
+      see (e [genexAllyCrusher, wolf]) [.summon 0 [], .trigger 0 (some (.monster .mine 1))],
+      see (e [genexAllyCrusher, wolf]) (.summon 1 [] :: hit), see (e [genexAllyCrusher, wolf]) (.set 0 [] :: hit),
+      see (e [wolf]) (.summon 0 [] :: hit), see (e [genexAllyCrusher, wolf]) (.summon 2 [0] :: hit),
+      see (e [genexAllyCrusher, genexAllyCrusher]) [.summon 0 [], .trigger 0 (some (.monster .opp 0)),
+        .trigger 0 (some (.monster .opp 0)), .pass, .pass],
+      see (s [genexAllyCrusher] []) [.summon 0 [], .trigger 0 (some (.spellTrap .opp 0)), .pass, .pass],
+      see (s [genexAllyCrusher] []) [.proc 3 false [], .trigger 0 (some (.spellTrap .opp 0))],
+      see (s [wolf] [genexAllyCrusher.toMonster]) (.summon 0 [] :: hit)] =
+    [some (["盟军·次世代轰击兵", "狼", "盟军·次世代轰击兵"], []), some (["盟军·次世代轰击兵", "机械士兵"], []), some (["盟军·次世代轰击兵", "狼",
+      "盟军·次世代轰击兵"], ["黑魔术师"]), none, none, none, none, none, some (["盟军·次世代轰击兵", "盟军·次世代轰击兵", "盟军·次世代轰击兵"], []),
+      some (["盟军·次世代轰击兵", "盟军·次世代轰击兵"], []), none, none] := by decide +kernel
+
+/-! ## 残局 564：补给部队、逆火
+
+自己场上有火山先生（炎属性，攻 2100）、炎狱护卫龙（炎属性，攻 100）和表侧表示的补给部队（自己场上的怪兽被破坏时抽 1 张，1 回合 1 次）、逆火（自己场上的炎属性怪兽被破坏时给与对方
+500 伤害），手卡有黑洞，卡组最上面是昼夜的大火灾（800 伤害）；对手场上有恶魔召唤（攻 2500），基本分 1800。
+
+两只同时被黑洞破坏的话逆火只诱发一次。先让炎狱护卫龙攻击恶魔召唤，被战斗破坏，在主要阶段 2 再用黑洞破坏火山先生：500 + 500 + 800 = 1800。 -/
+
+def puzzle564 (lp : Nat) : State :=
+  State.setup { monsters := [mrVolcano.toMonster, flamvellGuard.toMonster], hand := [darkHole],
+                deck := [ookazi, geminiElf, geminiElf], spellTraps := [faceUp supplySquad, faceUp backfire] }
+    { lp, monsters := [summonedSkull.toMonster] }
+
+theorem puzzle564_line :
+    (puzzle564 1800).isLethal [.toBattle, .pass, .pass, .attack 1 (some 0), .pass, .pass, .pass, .pass,
+      .trigger 0 none, .trigger 0 none, .pass, .pass, .toMain2, .activate 0 none, .pass, .pass, .trigger 0 none,
+      .pass, .pass, .activate 0 none, .pass, .pass] = true := by decide +kernel
+
+theorem puzzle564_wins : (puzzle564 1800).Wins := by win_search
+
+theorem puzzle564_lp1801 : ¬ (puzzle564 1801).Wins := by no_win_search
+
+/-- 补给部队（自己场上的怪兽被破坏时，自己抽 1 张，1 回合 1 次）和逆火（自己场上表侧表示的炎属性怪兽被破坏送去自己墓地时，给与对方 500 伤害）：黑洞同时破坏两只，各诱发一次，
+都必须发动；第二次被破坏时补给部队用过了，逆火还能诱发。解放不是破坏。里侧表示的火山先生、用心变拿来的对手的火山先生（送去的是对手的墓地）被破坏时只有补给部队诱发。
+盖放着的补给部队不诱发；有王宫的通告的话逆火照样发动，效果无效。结果是（对手的基本分，自己的手卡） -/
+theorem puzzle564_rules :
+    let s := fun (x : List Monster) (z : List SetCard) => State.setup
+      { monsters := x, hand := [darkHole, summonedSkull, changeOfHeart], deck := [ookazi, geminiElf, sparks],
+        spellTraps := z }
+      { monsters := [mrVolcano.toMonster, summonedSkull.toMonster] };
+    let see := fun (a : State) l => (a.run l).map fun t => (t.opp.lp, t.me.hand.map (·.name));
+    let up := [faceUp supplySquad, faceUp backfire];
+    let two := [flamvellGuard.toMonster, mrVolcano.toMonster];
+    let end2 := [Action.pass, .pass];
+    let hole := [Action.activate 0 none, .pass, .pass];
+    let hit := fun i j => [Action.attack i (some j), .pass, .pass, .pass, .pass];
+    let t0 := [Action.trigger 0 none];
+    let take := [Action.activate 2 (some (.take .opp 0 .main)), .pass, .pass];
+    [see (s two up) (hole ++ t0 ++ t0 ++ end2), see (s two up) (hole ++ t0 ++ t0 ++ t0),
+      see (s two up) (hole ++ [.pass]),
+      see (s two up) (.toBattle :: end2 ++ hit 0 0 ++ t0 ++ t0 ++ end2 ++ hit 0 1 ++ t0 ++ end2),
+      see (s two up) (.toBattle :: end2 ++ hit 0 0 ++ t0 ++ t0 ++ end2 ++ hit 0 1 ++ t0 ++ t0),
+      see (s two up) (.summon 1 [0] :: t0),
+      see (s [mrVolcano.toMonster .faceDown] up) (hole ++ t0 ++ end2),
+      see (s [mrVolcano.toMonster .faceDown] up) (hole ++ t0 ++ t0),
+      see (s [] up) (take ++ hole ++ t0 ++ end2),
+      see (s [] up) (take ++ hole ++ t0 ++ t0),
+      see (s two [supplySquad.toSet]) (hole ++ t0),
+      see (s two (up ++ [faceUp royalDecree])) (hole ++ t0 ++ t0 ++ end2)] =
+    [some (7500, ["恶魔召唤", "心变", "昼夜的大火灾"]), none, none, some (7000, ["黑洞", "恶魔召唤", "心变", "昼夜的大火灾"]), none, none,
+      some (8000, ["恶魔召唤", "心变", "昼夜的大火灾"]), none, some (8000, ["恶魔召唤", "昼夜的大火灾"]), none, none, some (8000,
+      ["恶魔召唤", "心变", "昼夜的大火灾"])] := by decide +kernel
+
+/-- 连锁诱爆（对方场上的怪兽被对方自己的卡的效果破坏时，可以选场上 1 张卡破坏，1 回合 1 次）：对手用误爆破坏自己的狼，自己的连锁诱爆诱发，可以不发动，有两张的话各诱发一次；
+战斗破坏、被自己的黑洞破坏的话不诱发。反过来，自己用黑洞把自己的怪兽也破坏了，对手的连锁诱爆诱发，用雷击的话不诱发。对手的补给部队两种都诱发，必须发动的先处理。
+结果是（双方的怪兽和对手的手卡，对手的魔法陷阱数量） -/
+theorem puzzle564_foe_rules :
+    let s := fun (x y : List SetCard) => State.setup
+      { monsters := [axeRaider.toMonster, geminiElf.toMonster], hand := [raigeki, darkHole], spellTraps := x }
+      { monsters := [wolf.toMonster, blueEyesWhiteDragon.toMonster], spellTraps := y, deck := [ookazi, sparks] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      ([t.me.monsters.map (·.name), t.opp.monsters.map (·.name), t.opp.hand.map (·.name)], t.opp.spellTraps.length);
+    let ci := faceUp chainIgnition;
+    let end2 := [Action.pass, .pass];
+    let boom := [Action.toBattle, .pass, .activateSet 0 (some (.monster .opp 0)), .pass, .pass];
+    let foe := fun i => Action.trigger 0 (some (.monster .opp i));
+    let hit := [Action.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass];
+    [see (s [ci] [oops.toSet]) (boom ++ [foe 0] ++ end2), see (s [ci] [oops.toSet]) (boom ++ [.pass]),
+      see (s [ci] []) (hit ++ [foe 0]),
+      see (s [ci] []) [.activate 1 none, .pass, .pass, .trigger 0 (some (.spellTrap .mine 0))],
+      see (s [] [ci, faceUp supplySquad]) ([.activate 1 none, .pass, .pass, .trigger 0 none, .pass] ++ end2),
+      see (s [] [ci, faceUp supplySquad]) ([.activate 1 none, .pass, .pass, .trigger 0 none,
+        .trigger 0 (some (.spellTrap .opp 1))] ++ end2),
+      see (s [] [ci, faceUp supplySquad]) ([.activate 0 none, .pass, .pass, .trigger 0 none] ++ end2),
+      see (s [] [ci]) [.activate 0 none, .pass, .pass, .trigger 0 (some (.monster .mine 0))],
+      see (s [ci, ci] [oops.toSet]) (boom ++ [foe 0, .trigger 0 (some (.monster .mine 0))] ++ end2)] =
+    [some ([["巨斧袭击者", "双生精灵"], [], []], 0), some ([["巨斧袭击者", "双生精灵"], ["青眼白龙"], []], 0), none, none, some ([[],
+      [], ["昼夜的大火灾"]], 2), some ([[], [], []], 1), some ([["巨斧袭击者", "双生精灵"], [], ["昼夜的大火灾"]], 2), none,
+      some ([["双生精灵"], [], []], 0)] := by decide +kernel
+
+/-! ## 残局 565：空牙团
+
+自己场上有空牙团的击手 砰帕（攻 500）和空牙团的飞哨 锐康（攻 1000），手卡有空牙团的剑士 比特（攻 1200）；对手场上有黑魔术师（攻 2500）和盖放的炸裂装甲（破坏攻击的怪兽），基本分 2700。
+
+用一只的效果把比特特殊召唤，砰帕破坏黑魔术师，锐康破坏炸裂装甲：500 + 1000 + 1200 = 2700。通常召唤比特的话两个效果都不诱发。 -/
+
+def puzzle565 (lp : Nat) : State :=
+  State.setup { monsters := [donpaMarksmanFurHire.toMonster, reconScoutFurHire.toMonster],
+                hand := [beatBladesmanFurHire],
+                deck := [sealStrategistFurHire, geminiElf, geminiElf] }
+    { lp, monsters := [darkMagician.toMonster], spellTraps := [sakuretsuArmor.toSet] }
+
+theorem puzzle565_line :
+    (puzzle565 2700).isLethal [.ignite 0 [] none, .pass, .pass, .choose (some (.hand 0 false)),
+      .trigger 0 (some (.monster .opp 0)), .trigger 0 (some (.spellTrap .opp 0)), .pass, .pass, .toBattle,
+      .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass,
+      .attack 2 none, .pass, .pass, .pass, .pass] = true := by decide +kernel
+
+theorem puzzle565_wins : (puzzle565 2700).Wins := by win_search
+
+theorem puzzle565_lp2701 : ¬ (puzzle565 2701).Wins := by no_win_search
+
+/-- 空牙团：每只都可以用自己的效果从手卡特殊召唤别的「空牙团」怪兽，别的「空牙团」怪兽特殊召唤到自己场上时可以发动另一个效果，两个效果都是这个卡名 1 回合 1 次。
+击手 砰帕破坏表侧表示的卡，飞哨 锐康破坏盖放的卡（没有盖放的卡就不能发动），剑士 比特从卡组把别的「空牙团」怪兽加入手卡（不能选比特），参谋 西尔从墓地回收「空牙团」怪兽。
+可以只发动其中一个；刚特殊召唤的那只自己不诱发，通常召唤不诱发，用死者苏生特殊召唤也诱发。有两只砰帕的话也只能用一次。
+结果是（自己的手卡、双方的怪兽，对手的魔法陷阱数量） -/
+theorem puzzle565_rules :
+    let s := fun (x : List Card) (z : List SetCard) => State.setup
+      { monsters := x.map (·.toMonster), hand := [beatBladesmanFurHire, sealStrategistFurHire, monsterReborn],
+        grave := [reconScoutFurHire, wolf, donpaMarksmanFurHire],
+        deck := [donpaMarksmanFurHire, beatBladesmanFurHire, geminiElf] }
+      { monsters := [darkMagician.toMonster], spellTraps := z };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      ([t.me.hand.map (·.name), t.me.monsters.map (·.name), t.opp.monsters.map (·.name)], t.opp.spellTraps.length);
+    let end2 := [Action.pass, .pass];
+    let st := [mysticalSpaceTyphoon.toSet];
+    let call := fun i j => [Action.ignite i [] none, .pass, .pass, .choose (some (.hand j false))];
+    let foe := Action.trigger 0 (some (.monster .opp 0));
+    let set := Action.trigger 0 (some (.spellTrap .opp 0));
+    let two := [donpaMarksmanFurHire, reconScoutFurHire];
+    [see (s two st) (call 0 0 ++ [foe, set] ++ end2), see (s two st) (call 0 0 ++ [foe] ++ end2 ++ end2),
+      see (s two st) (call 0 0 ++ [.pass, set] ++ end2), see (s two st) (call 0 0 ++ [set]),
+      see (s two []) (call 0 0 ++ [foe, set]), see (s two st) (call 0 0 ++ [foe, set, .trigger 0 none]),
+      see (s two st) (call 0 0 ++ [foe, set] ++ end2 ++ call 1 0 ++ [.trigger 0 none] ++ end2 ++
+        [.choose (some (.deck 0 false))]),
+      see (s two st) (call 0 0 ++ [foe, set] ++ end2 ++ call 1 0 ++ [.trigger 0 none] ++ end2 ++
+        [.choose (some (.deck 1 false))]),
+      see (s two st) (call 0 0 ++ [foe, set] ++ end2 ++ [.ignite 0 [] none]),
+      see (s two st) [.summon 0 [], foe],
+      see (s [donpaMarksmanFurHire, donpaMarksmanFurHire] st) (call 0 0 ++ [foe, foe]),
+      see (s [sealStrategistFurHire] st) ([.activate 2 (some (.grave .mine 0)), .pass, .pass,
+        .trigger 0 (some (.grave .mine 1)), .pass, .pass]),
+      see (s [sealStrategistFurHire] st) (call 0 0 ++ [.trigger 0 (some (.grave .mine 1))]),
+      see (s [sealStrategistFurHire] st) (call 0 0 ++ [.trigger 0 (some (.grave .mine 0))] ++ end2)] =
+    [some ([["空牙团的参谋 西尔", "死者苏生"], ["空牙团的击手 砰帕", "空牙团的飞哨 锐康", "空牙团的剑士 比特"], []], 0), none, some ([["空牙团的参谋 西尔",
+      "死者苏生"], ["空牙团的击手 砰帕", "空牙团的飞哨 锐康", "空牙团的剑士 比特"], ["黑魔术师"]], 0), none, none, none, some ([["死者苏生",
+      "空牙团的击手 砰帕"], ["空牙团的击手 砰帕", "空牙团的飞哨 锐康", "空牙团的剑士 比特", "空牙团的参谋 西尔"], []], 0), none, none, none, none,
+      some ([["空牙团的剑士 比特", "空牙团的参谋 西尔", "空牙团的击手 砰帕"], ["空牙团的参谋 西尔", "空牙团的飞哨 锐康"], ["黑魔术师"]], 1), none,
+      some ([["空牙团的参谋 西尔", "死者苏生", "空牙团的飞哨 锐康"], ["空牙团的参谋 西尔", "空牙团的剑士 比特"], ["黑魔术师"]], 1)] := by decide +kernel
+
+/-! ## 残局 566：电脑网恢复
+
+自己场上有电影之骑士 盖亚剑士（连接怪兽，攻 2600）、巨斧袭击者、狼和表侧表示的电脑网恢复（自己场上的连接怪兽被战斗破坏时，可以从墓地把连接怪兽以外的 1 只怪兽守备表示特殊召唤），
+墓地有恶魔召唤和加农炮兵（解放 1 只怪兽给与对方 500 伤害）；对手场上有青眼白龙（攻 3000），基本分 1500。
+
+让盖亚剑士攻击青眼白龙，被破坏之后特殊召唤加农炮兵，在主要阶段 2 解放三只怪兽：500 × 3 = 1500。 -/
+
+def puzzle566 (lp : Nat) : State :=
+  State.setup { monsters := [{ gaiaSaberTheLightningShadow.toMonster with zone := .emz false }, axeRaider.toMonster,
+                  wolf.toMonster],
+                grave := [summonedSkull, cannonSoldier], spellTraps := [faceUp cynetRecovery] }
+    { lp, monsters := [blueEyesWhiteDragon.toMonster] }
+
+theorem puzzle566_line :
+    (puzzle566 1500).isLethal [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass,
+      .trigger 0 (some (.grave .mine 1)), .pass, .pass, .toMain2, .ignite 2 [0] none, .pass, .pass,
+      .ignite 1 [0] none, .pass, .pass, .ignite 0 [0] none, .pass, .pass] = true := by decide +kernel
+
+theorem puzzle566_wins : (puzzle566 1500).Wins := by win_search
+
+theorem puzzle566_lp1501 : ¬ (puzzle566 1501).Wins := by no_win_search
+
+/-- 电脑网恢复（自己场上的连接怪兽被战斗、对方的效果破坏时，可以从自己墓地选连接怪兽以外的 1 只怪兽守备表示特殊召唤，这个卡名 1 回合 1 次）：电影之骑士 盖亚剑士被战斗破坏、
+被对手的神圣防护罩 -反射镜力-、雷破破坏时都可以发动，也可以不发动；不能选墓地的盖亚剑士自己。别的怪兽被战斗破坏、盖亚剑士被自己的黑洞破坏的话不诱发。
+有两张的话也只能用一次。结果是（双方的基本分，自己的怪兽和表示形式） -/
+theorem puzzle566_rules :
+    let s := fun (x : List Card) (y : List SetCard) => State.setup
+      { monsters := { gaiaSaberTheLightningShadow.toMonster with zone := .emz false } :: x.map (·.toMonster),
+        grave := [wolf, summonedSkull], hand := [darkHole], spellTraps := [faceUp cynetRecovery] }
+      { monsters := [blueEyesWhiteDragon.toMonster], spellTraps := y };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      ([t.me.lp, t.opp.lp], t.me.monsters.map fun m => (m.name, m.pos));
+    let hit := fun i => [Action.toBattle, .pass, .pass, .attack i (some 0), .pass, .pass, .pass, .pass];
+    let back := fun i => [Action.trigger 0 (some (.grave .mine i)), .pass, .pass];
+    let boom := Action.activateSet 0 (some (.monster .mine 0)) [0];
+    let brk := fun x => State.setup
+      { monsters := [{ gaiaSaberTheLightningShadow.toMonster with zone := .emz false }], grave := [wolf],
+        hand := [axeRaider], spellTraps := faceUp cynetRecovery :: x }
+      { hand := [ookazi], spellTraps := [raigekiBreak.toSet] };
+    [see (s [] []) (hit 0 ++ back 1), see (s [] []) (hit 0 ++ back 0), see (s [] []) (hit 0 ++ back 2),
+      see (s [] []) (hit 0 ++ [.pass]), see (s [axeRaider] []) (hit 1 ++ back 0),
+      see (s [] []) ([.activate 0 none, .pass, .pass] ++ back 0),
+      see (s [] [mirrorForce.toSet]) ([.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .activateSet 0 none, .pass,
+        .pass] ++ back 0),
+      see (brk []) ([.toBattle, .pass, boom, .pass, .pass] ++ back 0),
+      see (brk [faceUp cynetRecovery]) ([.toBattle, .pass, boom, .pass, .pass, .trigger 0 (some (.grave .mine 0))] ++
+        back 0)] =
+    [some ([7600, 8000], [("恶魔召唤", .defense)]), some ([7600, 8000], [("狼", .defense)]), none, some ([7600,
+      8000], []), none, none, some ([8000, 8000], [("狼", .defense)]), some ([8000, 8000], [("狼", .defense)]),
+      none] := by decide +kernel
+
+/-! ## 残局 567：墓穴食人魔、谜之傀儡师
+
+自己基本分 500，场上有墓穴食人魔（攻 1600，自己场上的怪兽反转召唤时给与对方 300 伤害）、谜之傀儡师（攻 1000，别的怪兽通常召唤、反转召唤时回复 500）和里侧表示的巨斧袭击者（攻 1700），
+手卡有过早的埋葬（付 800 基本分），墓地有黑魔术师（攻 2500）；对手场上有恶魔召唤（攻 2500），基本分 4600。
+
+反转召唤巨斧袭击者，基本分回复到 1000，才付得起过早的埋葬。黑魔术师和恶魔召唤同归于尽：300 + 1600 + 1000 + 1700 = 4600。 -/
+
+def puzzle567 (lp : Nat) : State :=
+  State.setup { lp := 500, monsters := [graveOhja.toMonster, mysteriousPuppeteer.toMonster,
+                  axeRaider.toMonster .faceDown],
+                hand := [prematureBurial], grave := [darkMagician] }
+    { lp, monsters := [summonedSkull.toMonster] }
+
+theorem puzzle567_line :
+    (puzzle567 4600).isLethal [.changePosition 2, .trigger 0 none, .trigger 0 none, .pass, .pass,
+      .activate 0 (some (.grave .mine 0)), .pass, .pass, .toBattle, .pass, .pass, .attack 3 (some 0), .pass,
+      .pass, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass,
+      .pass, .attack 2 none, .pass, .pass, .pass, .pass] = true := by decide +kernel
+
+theorem puzzle567_wins : (puzzle567 4600).Wins := by win_search
+
+theorem puzzle567_lp4601 : ¬ (puzzle567 4601).Wins := by no_win_search
+
+/-- 墓穴食人魔（自己场上的怪兽反转召唤时，给与对方 300 伤害）和谜之傀儡师（别的怪兽通常召唤、反转召唤时，回复 500）：反转召唤时两个都诱发，都必须发动；通常召唤只有谜之傀儡师诱发，
+盖放、特殊召唤都不诱发。对手场上的谜之傀儡师看自己的反转召唤，对手场上的墓穴食人魔不看。它们自己反转召唤时不诱发。结果是（双方的基本分，自己的怪兽） -/
+theorem puzzle567_rules :
+    let s := fun (x y : List Monster) => State.setup
+      { lp := 1000, monsters := x, hand := [wolf, hackWorm] } { lp := 3000, monsters := y };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      (([t.me.lp, t.opp.lp] : List Nat), t.me.monsters.map (·.name));
+    let end2 := [Action.pass, .pass];
+    let t0 := [Action.trigger 0 none];
+    let down := axeRaider.toMonster .faceDown;
+    let both := [graveOhja.toMonster, mysteriousPuppeteer.toMonster, down];
+    [see (s both []) (.changePosition 2 :: t0 ++ t0 ++ end2), see (s both []) (.changePosition 2 :: t0 ++ t0 ++ t0),
+      see (s both []) [.changePosition 2, .pass], see (s both []) (.summon 0 [] :: t0 ++ end2),
+      see (s both []) (.summon 0 [] :: t0 ++ t0), see (s both []) (.set 0 [] :: t0),
+      see (s both []) (.proc 1 false [] :: t0),
+      see (s [down] [graveOhja.toMonster, mysteriousPuppeteer.toMonster]) (.changePosition 0 :: t0 ++ end2),
+      see (s [down] [graveOhja.toMonster, mysteriousPuppeteer.toMonster]) (.changePosition 0 :: t0 ++ t0),
+      see (s [graveOhja.toMonster .faceDown] []) (.changePosition 0 :: t0),
+      see (s [mysteriousPuppeteer.toMonster .faceDown] []) (.changePosition 0 :: t0),
+      see (s [graveOhja.toMonster, graveOhja.toMonster .faceDown] []) (.changePosition 1 :: t0 ++ end2)] =
+    [some ([1500, 2700], ["墓穴食人魔", "谜之傀儡师", "巨斧袭击者"]), none, none, some ([1500, 3000], ["墓穴食人魔", "谜之傀儡师",
+      "巨斧袭击者", "狼"]), none, none, none, some ([1000, 3500], ["巨斧袭击者"]), none, none, none, some ([1000, 2700],
+      ["墓穴食人魔", "墓穴食人魔"])] := by decide +kernel
+
+/-- 场上有里侧守备表示的怪兽的话，不能选表侧表示的墓穴食人魔作为攻击对象；把里侧表示的怪兽破坏了就能攻击它。它自己是里侧表示的话可以攻击。
+结果是对手的（基本分，怪兽） -/
+theorem puzzle567_hidden_rules :
+    let s := fun (y : List Monster) => State.setup { monsters := [axeRaider.toMonster, summonedSkull.toMonster] }
+      { lp := 3000, monsters := y };
+    let see := fun (a : State) l => (a.run l).map fun t => (t.opp.lp, t.opp.monsters.map (·.name));
+    let hit := fun i j => [Action.attack i (some j), .pass, .pass, .pass, .pass];
+    let go := [Action.toBattle, .pass, .pass];
+    let o := graveOhja.toMonster;
+    [see (s [o, wolf.toMonster .faceDown]) (go ++ hit 0 0),
+      see (s [o, wolf.toMonster .faceDown]) (go ++ hit 0 1 ++ hit 1 0),
+      see (s [o, wolf.toMonster]) (go ++ hit 0 0), see (s [graveOhja.toMonster .faceDown, wolf.toMonster .faceDown])
+        (go ++ hit 0 0),
+      see (s [o, o, wolf.toMonster .faceDown]) (go ++ hit 0 1)] =
+    [none, some (2100, []), some (2900, ["狼"]), some (3000, ["狼"]), none] := by decide +kernel
+
+/-! ## 残局 568：拦截恶魔、自然守护者（对方的）
+
+自己基本分 900，场上有巨斧袭击者（攻 1700）、双生精灵（攻 1900）和战士 戴·格雷法（攻 1700），手卡有恶魔召唤（6 星，攻 2500）；对手场上有拦截恶魔（攻 1400，每次对方攻击宣言时
+给与对方 500 伤害）和自然守护者（攻 1600，对方通常召唤怪兽时攻击力上升 300），基本分 2800。
+
+再受到两次 500 伤害就输了，所以第一次攻击就要破坏拦截恶魔。召唤恶魔召唤，自然守护者的攻击力变成 1900，由恶魔召唤来破坏：500 + 600 + 1700 = 2800。 -/
+
+def puzzle568 (lp : Nat) : State :=
+  State.setup { lp := 900, monsters := [axeRaider.toMonster, geminiElf.toMonster, warriorDaiGrepher.toMonster],
+                hand := [summonedSkull] }
+    { lp, monsters := [archfiendInterceptor.toMonster, naturiaGuardian.toMonster] }
+
+theorem puzzle568_line :
+    (puzzle568 2800).isLethal [.summon 0 [0], .trigger 0 none, .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 (some 0), .trigger 0 none, .pass, .pass, .pass, .pass, .attack 2 (some 0), .pass, .pass, .pass,
+      .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide +kernel
+
+theorem puzzle568_wins : (puzzle568 2800).Wins := by win_search
+
+theorem puzzle568_lp2801 : ¬ (puzzle568 2801).Wins := by no_win_search
+
+/-- 拦截恶魔（攻击表示时，每次对方攻击宣言，给与对方 500 伤害）：对手场上的看自己的攻击宣言，每次攻击都诱发，必须发动，两只的话各诱发一次；守备表示、里侧表示的不诱发，
+自己场上的不看自己的攻击。自然守护者（对方通常召唤怪兽时，攻击力上升 300）：盖放怪兽不诱发，自己场上的不看自己的召唤。结果是（双方的基本分，对手的怪兽和攻击力） -/
+theorem puzzle568_rules :
+    let s := fun (x y : List Monster) => State.setup
+      { lp := 3000, monsters := x, hand := [wolf, hackWorm] } { lp := 3000, monsters := y };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      (([t.me.lp, t.opp.lp] : List Nat), t.opp.monsters.map (·.name), t.atksOf .opp);
+    let end2 := [Action.pass, .pass];
+    let t0 := [Action.trigger 0 none];
+    let hit := fun i => [Action.toBattle, .pass, .pass, .attack i (some 0)];
+    let i := archfiendInterceptor.toMonster;
+    let g := naturiaGuardian.toMonster;
+    let a := [axeRaider.toMonster, axeRaider.toMonster];
+    [see (s a [wolf.toMonster, i]) (hit 0 ++ t0 ++ end2 ++ end2),
+      see (s a [wolf.toMonster, i]) (hit 0 ++ t0 ++ end2 ++ end2 ++ [.attack 1 (some 0)] ++ t0 ++ end2 ++ end2),
+      see (s a [wolf.toMonster, i]) (hit 0 ++ [.pass]),
+      see (s a [wolf.toMonster, i, i]) (hit 0 ++ t0 ++ t0 ++ end2 ++ end2),
+      see (s a [wolf.toMonster, archfiendInterceptor.toMonster .defense]) (hit 0 ++ t0),
+      see (s a [wolf.toMonster, archfiendInterceptor.toMonster .faceDown]) (hit 0 ++ t0),
+      see (s (a ++ [i]) [wolf.toMonster]) (hit 0 ++ t0),
+      see (s a [g]) (.summon 0 [] :: t0 ++ end2), see (s a [g]) (.set 0 [] :: t0),
+      see (s (g :: a) []) (.summon 0 [] :: t0),
+      see (s a [g]) [.summon 0 [], .pass]] =
+    [some ([2500, 2500], ["拦截恶魔"], [1400]), some ([2000, 2200], [], []), none, some ([2000, 2500], ["拦截恶魔",
+      "拦截恶魔"], [1400, 1400]), none, none, none, some ([3000, 3000], ["自然守护者"], [1900]), none, none, none] := by
+      decide +kernel
+
+/-- 自然蚂蚁颚（对方特殊召唤怪兽时，可以从卡组特殊召唤 1 只 3 星以下的「自然」怪兽）：自己用死者苏生特殊召唤巨斧袭击者，对手选自然茄子，表示形式也由对手选；不能选 5 星的自然竹笋，
+卡组里没有能选的话不能发动。通常召唤不诱发，自己场上的不看自己的特殊召唤。结果是对手的（卡组数量，怪兽和表示形式） -/
+theorem puzzle568_naturia_rules :
+    let s := fun (x : List Card) (d : List Card) => State.setup
+      { monsters := x.map (·.toMonster), hand := [wolf, monsterReborn], grave := [axeRaider] }
+      { monsters := [naturiaAntjaw.toMonster], deck := d };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      (t.opp.deck.length, t.opp.monsters.map fun m => (m.name, m.pos));
+    let back := [Action.activate 1 (some (.grave .mine 0)), .pass, .pass];
+    let t0 := [Action.trigger 0 none, .pass, .pass];
+    let d := [naturiaEggplant, naturiaBambooShoot, wolf];
+    [see (s [] d) (back ++ t0 ++ [.choose (some (.deck 0 false))]),
+      see (s [] d) (back ++ t0 ++ [.choose (some (.deck 0 true))]),
+      see (s [] d) (back ++ t0 ++ [.choose (some (.deck 1 false))]), see (s [] d) (back ++ [.pass]),
+      see (s [] [wolf, naturiaBambooShoot]) (back ++ t0), see (s [] d) (.summon 0 [] :: t0),
+      see (s [naturiaAntjaw] d) (back ++ t0 ++ [.choose (some (.deck 0 false))])] =
+    [some (2, [("自然蚂蚁颚", .attack), ("自然茄子", .attack)]), some (2, [("自然蚂蚁颚", .attack), ("自然茄子", .defense)]),
+      none, some (3, [("自然蚂蚁颚", .attack)]), none, none, some (2, [("自然蚂蚁颚", .attack), ("自然茄子", .attack)])] := by
+      decide +kernel
+
+/-! ## 残局 569：斯巴达咒术师、追缉巡逻机
+
+自己场上有斯巴达咒术师（攻 400，每次有怪兽从卡组特殊召唤，给与对方 500 伤害）、巨大老鼠（攻 1400，被战斗破坏时可以从卡组特殊召唤攻击力 1500 以下的地属性怪兽）和追缉巡逻机
+（攻 1400，守备表示的怪兽被战斗破坏时给与对方 500 伤害），卡组有巨大老鼠和狼；对手场上有黑魔术师（攻 2500）和守备表示的冰（守 1200），基本分 1500。
+
+巨大老鼠攻击黑魔术师，从卡组再叫一只巨大老鼠，它再攻击一次，叫出狼；追缉巡逻机破坏冰：500 × 3 = 1500。 -/
+
+def puzzle569 (lp : Nat) : State :=
+  State.setup { monsters := [witchDoctorOfSparta.toMonster, giantRat.toMonster, pursuitChaser.toMonster],
+                deck := [giantRat, wolf, geminiElf] }
+    { lp, monsters := [darkMagician.toMonster, hyo.toMonster .defense] }
+
+theorem puzzle569_line :
+    (puzzle569 1500).isLethal [.toBattle, .pass, .pass, .attack 1 (some 0), .pass, .pass, .pass, .pass,
+      .trigger 0 none, .pass, .pass, .choose (some (.deck 0 false)), .trigger 0 none, .pass, .pass,
+      .attack 1 (some 1), .pass, .pass, .pass, .pass, .trigger 0 none, .pass, .pass, .attack 2 (some 0), .pass,
+      .pass, .pass, .pass, .trigger 0 none, .pass, .pass, .choose (some (.deck 0 false)), .trigger 0 none,
+      .pass, .pass] = true := by decide +kernel
+
+theorem puzzle569_wins : (puzzle569 1500).Wins := by win_search
+
+theorem puzzle569_lp1501 : ¬ (puzzle569 1501).Wins := by no_win_search
+
+/-- 斯巴达咒术师（每次有怪兽从卡组特殊召唤，给与对方 500 伤害）：巨大老鼠、孤火花从卡组特殊召唤的都算，对手从卡组特殊召唤的也算，必须发动；自己、对手场上的都诱发，伤害给与它的控制者的对方。
+从手卡特殊召唤的入侵蠕虫、通常召唤、用增援把怪兽加入手卡不算。对手连锁雷破把它破坏的话没有伤害。结果是（双方的基本分，自己的怪兽） -/
+theorem puzzle569_rules :
+    let s := fun (x y : List Card) => State.setup
+      { monsters := x.map (·.toMonster), hand := [reinforcementOfTheArmy, hackWorm, wolf],
+        deck := [giantRat, wolf, axeRaider, jerryBeansMan] }
+      { lp := 3000, monsters := y.map (·.toMonster), deck := [giantRat, wolf], hand := [ookazi],
+        spellTraps := [raigekiBreak.toSet] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      (([t.me.lp, t.opp.lp] : List Nat), t.me.monsters.map (·.name));
+    let end2 := [Action.pass, .pass];
+    let t0 := [Action.trigger 0 none];
+    let hit := fun i j => [Action.toBattle, .pass, .pass, .attack i (some j), .pass, .pass, .pass, .pass];
+    let pick := fun i => [Action.choose (some (.deck i false))];
+    let w := witchDoctorOfSparta;
+    let bloom := [Action.ignite 1 [1] none, .pass, .pass] ++ pick 3 ++ t0;
+    [see (s [w, giantRat] [darkMagician]) (hit 1 0 ++ t0 ++ end2 ++ pick 1 ++ t0 ++ end2),
+      see (s [w, giantRat] [darkMagician]) (hit 1 0 ++ t0 ++ end2 ++ pick 1 ++ [.pass]),
+      see (s [w, axeRaider] [giantRat]) (hit 1 0 ++ t0 ++ end2 ++ pick 0 ++ t0 ++ end2),
+      see (s [axeRaider] [giantRat, w]) (hit 0 0 ++ t0 ++ end2 ++ pick 0 ++ t0 ++ end2),
+      see (s [w] []) (.proc 1 false [] :: t0), see (s [w] []) (.summon 2 [] :: t0),
+      see (s [w] []) ([.activate 0 none, .pass, .pass] ++ pick 2 ++ t0),
+      see (s [w, lonefireBlossom] []) (bloom ++ end2),
+      see (s [w, lonefireBlossom] []) (bloom ++ [.activateSet 0 (some (.monster .mine 0)) [0]] ++ end2)] =
+    [some ([6900, 2500], ["斯巴达咒术师", "狼"]), none, some ([8000, 2200], ["斯巴达咒术师", "巨斧袭击者"]), some ([7500, 2700],
+      ["巨斧袭击者"]), none, none, none, some ([8000, 2500], ["斯巴达咒术师", "软糖豆人"]), some ([8000, 3000], ["软糖豆人"])] := by
+      decide +kernel
+
+/-- 吸收精气的骨塔（不死族怪兽特殊召唤时，对方卡组最上面 2 张送去墓地）：必须发动，两只的话各诱发一次；特殊召唤狼、通常召唤达人僵尸不诱发。对手场上的看自己的特殊召唤，送去墓地的是自己的卡组。
+场上有别的不死族怪兽的话不能攻击它，里侧表示的僵尸男孩不算；两只骨塔的话都不能攻击。结果是（双方的卡组数量，对手的怪兽） -/
+theorem puzzle569_tower_rules :
+    let s := fun (x y : List Monster) => State.setup
+      { monsters := x, hand := [masterKyonshee, monsterReborn, monsterReborn], grave := [zombino, wolf],
+        deck := [geminiElf, axeRaider] }
+      { lp := 3000, monsters := y, deck := [ookazi, sparks, hinotama, wolf] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      ([t.opp.deck.length, t.me.deck.length], t.opp.monsters.map (·.name));
+    let end2 := [Action.pass, .pass];
+    let t0 := [Action.trigger 0 none];
+    let b := soulAbsorbingBoneTower.toMonster;
+    let hit := fun j => [Action.toBattle, .pass, .pass, .attack 0 (some j), .pass, .pass, .pass, .pass];
+    let back := fun i => [Action.activate 1 (some (.grave .mine i)), .pass, .pass];
+    [see (s [b] []) (back 0 ++ t0 ++ end2), see (s [b] []) (back 0 ++ [.pass]), see (s [b] []) (back 1 ++ t0),
+      see (s [b, b] []) (back 0 ++ t0 ++ t0 ++ end2), see (s [b] []) (.summon 0 [] :: t0),
+      see (s [] [b]) (back 0 ++ t0 ++ end2),
+      see (s [axeRaider.toMonster] [b, zombino.toMonster .defense]) (hit 0),
+      see (s [axeRaider.toMonster] [b, zombino.toMonster .defense]) (hit 1),
+      see (s [axeRaider.toMonster] [b, zombino.toMonster .faceDown]) (hit 0),
+      see (s [axeRaider.toMonster] [b, b]) (hit 0), see (s [axeRaider.toMonster] [b, wolf.toMonster]) (hit 0)] =
+    [some ([2, 2], []), none, none, some ([0, 2], []), none, some ([4, 0], ["吸收精气的骨塔"]), none, some ([4, 2],
+      ["吸收精气的骨塔"]), some ([4, 2], ["僵尸男孩"]), none, some ([4, 2], ["狼"])] := by decide +kernel
+
+/-- 追缉巡逻机（守备表示的怪兽被战斗破坏送去墓地时，给与对方 500 伤害）：别的怪兽破坏的也算，里侧守备表示的也算，必须发动；攻击表示的、被地割破坏的不算。
+生化猎鹰（自己场上的机械族怪兽被战斗破坏送去墓地时，可以从卡组把 1 只攻击力 1000 以下的机械族怪兽加入手卡）：可以不发动，不能选攻 1400 的机械猎鹰；别的种族、它自己、对手场上的不算。
+结果是（对手的基本分，自己的手卡、怪兽） -/
+theorem puzzle569_machine_rules :
+    let s := fun (x y : List Monster) => State.setup
+      { monsters := x, hand := [fissure], deck := [cyberFalcon, bat, wolf, dharmaCannon] }
+      { lp := 3000, monsters := y };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      (t.opp.lp, t.me.hand.map (·.name), t.me.monsters.map (·.name));
+    let end2 := [Action.pass, .pass];
+    let t0 := [Action.trigger 0 none];
+    let hit := fun i j => [Action.toBattle, .pass, .pass, .attack i (some j), .pass, .pass, .pass, .pass];
+    let c := pursuitChaser.toMonster;
+    let f := [biofalcon.toMonster, cyberFalcon.toMonster, axeRaider.toMonster];
+    let big := [darkMagician.toMonster];
+    [see (s [c, axeRaider.toMonster] [wolf.toMonster .defense]) (hit 1 0 ++ t0 ++ end2),
+      see (s [c, axeRaider.toMonster] [wolf.toMonster .faceDown]) (hit 0 0 ++ t0 ++ end2),
+      see (s [c, axeRaider.toMonster] [wolf.toMonster]) (hit 1 0 ++ t0),
+      see (s [c, axeRaider.toMonster] [geminiElf.toMonster .faceDown]) ([.activate 0 none, .pass, .pass] ++ t0),
+      see (s [c] [wolf.toMonster .defense]) (hit 0 0 ++ [.pass]),
+      see (s f big) (hit 1 0 ++ t0 ++ end2 ++ [.choose (some (.deck 1 false))]),
+      see (s f big) (hit 1 0 ++ t0 ++ end2 ++ [.choose (some (.deck 0 false))]), see (s f big) (hit 1 0 ++ [.pass]),
+      see (s f big) (hit 2 0 ++ t0), see (s f big) (hit 0 0 ++ t0),
+      see (s [axeRaider.toMonster] [biofalcon.toMonster, cyberFalcon.toMonster]) (hit 0 1 ++ t0)] =
+    [some (2500, ["地割"], ["追缉巡逻机", "巨斧袭击者"]), some (2500, ["地割"], ["追缉巡逻机", "巨斧袭击者"]), none, none, none,
+      some (3000, ["地割", "机械蝙蝠"], ["生化猎鹰", "巨斧袭击者"]), none, some (3000, ["地割"], ["生化猎鹰", "巨斧袭击者"]), none, none,
+      none] := by decide +kernel
+
+/-! ## 残局 570：神海龙 基希尔诺顿、动真格的熊猫
+
+自己场上有神海龙 基希尔诺顿（攻 2300，场上 3 星以下的怪兽送去墓地时攻击力变成 3000）、动真格的熊猫（攻 1000，兽族怪兽被破坏时攻击力上升 500）和巨斧袭击者（攻 1700）；
+对手场上有银牙狼（兽族，3 星，攻 1200）和黑魔术师（攻 2500），基本分 2500。
+
+巨斧袭击者先破坏银牙狼，两个效果都诱发，神海龙 基希尔诺顿就能破坏黑魔术师：500 + 500 + 1500 = 2500。 -/
+
+def puzzle570 (lp : Nat) : State :=
+  State.setup { monsters := [seaDragonLordGishilnodon.toMonster, majiGirePanda.toMonster, axeRaider.toMonster] }
+    { lp, monsters := [silverFang.toMonster, darkMagician.toMonster] }
+
+theorem puzzle570_line :
+    (puzzle570 2500).isLethal [.toBattle, .pass, .pass, .attack 2 (some 0), .pass, .pass, .pass, .pass,
+      .trigger 0 none, .trigger 0 none, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass,
+      .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide +kernel
+
+theorem puzzle570_wins : (puzzle570 2500).Wins := by win_search
+
+theorem puzzle570_lp2501 : ¬ (puzzle570 2501).Wins := by no_win_search
+
+/-- 动真格的熊猫（兽族怪兽被破坏时攻击力上升 500）、火炎鸟（自己场上的鸟兽族怪兽被破坏时攻击力上升 500）、巨大土瓶草（植物族怪兽送去墓地时攻击力上升 200）、
+古代深红猿（自己场上的怪兽被破坏送去墓地时回复 1000）：雷击破坏对手的狼和银牙狼，只有动真格的熊猫诱发，两只同时被破坏也只诱发一次。动真格的熊猫、巨大土瓶草看双方的怪兽，
+另外两只只看自己的。巨大土瓶草连解放也算，另外三只只算破坏。都必须发动。结果是（双方的基本分，自己的怪兽和攻击力） -/
+theorem puzzle570_rules :
+    let s := fun (x y : List Card) => State.setup
+      { monsters := x.map (·.toMonster), hand := [darkHole, raigeki, summonedSkull],
+        deck := [ookazi, geminiElf, sparks] }
+      { lp := 3000, monsters := y.map (·.toMonster), deck := [mysticalElf, axeRaider] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      ([t.me.lp, t.opp.lp], t.me.monsters.map (·.name), t.atksOf .mine);
+    let end2 := [Action.pass, .pass];
+    let t0 := [Action.trigger 0 none];
+    let hit := fun i j => [Action.toBattle, .pass, .pass, .attack i (some j), .pass, .pass, .pass, .pass];
+    let ray := [Action.activate 1 none, .pass, .pass];
+    let all := [majiGirePanda, firebird, giganticCephalotus, ancientCrimsonApe];
+    [see (s all [wolf, silverFang]) (ray ++ t0 ++ end2), see (s all [wolf, silverFang]) (ray ++ [.pass]),
+      see (s all [harpieLady]) (ray ++ t0), see (s all [jerryBeansMan]) (ray ++ t0 ++ end2),
+      see (s all [jerryBeansMan]) (.summon 2 [0] :: t0), see (s all []) (.summon 2 [2] :: t0),
+      see (s [firebird, harpieLady, firebird, ancientCrimsonApe] [darkMagician]) (hit 1 0 ++ t0 ++ t0 ++ t0 ++ end2),
+      see (s (wolf :: all) [darkMagician]) (hit 0 0 ++ t0 ++ t0 ++ end2),
+      see (s [ancientCrimsonApe, wolf] [wolf]) (ray ++ t0),
+      see (s [ancientCrimsonApe, wolf] []) (.summon 2 [1] :: t0),
+      see (s [majiGirePanda, wolf] []) (.summon 2 [1] :: t0),
+      see (s [giganticCephalotus, jerryBeansMan] []) (.summon 2 [1] :: t0 ++ end2)] =
+    [some ([8000, 3000], ["动真格的熊猫", "火炎鸟", "巨大土瓶草", "古代深红猿"], [1500, 1000, 1850, 2600]), none, none,
+      some ([8000, 3000], ["动真格的熊猫", "火炎鸟", "巨大土瓶草", "古代深红猿"], [1000, 1000, 2050, 2600]), none, none,
+      some ([7800, 3000], ["火炎鸟", "火炎鸟", "古代深红猿"], [1500, 1500, 2600]), some ([7700, 3000], ["动真格的熊猫", "火炎鸟",
+      "巨大土瓶草", "古代深红猿"], [1500, 1000, 1850, 2600]), none, none, none, some ([8000, 3000], ["巨大土瓶草", "恶魔召唤"],
+      [2050, 2500])] := by decide +kernel
+
+/-- X-剑士 阿克塞尔（场上的「剑士」怪兽被战斗破坏送去墓地时，自己抽 1 张）：双方的都算，必须发动；被雷击破坏、为上级召唤解放、别的怪兽被战斗破坏的话不算。
+电幻机块 插座小人（别的电幻机块 插座小人特殊召唤到自己场上时，可以从卡组特殊召唤 1 只电幻机块 插座小人，这个卡名 1 回合 1 次）：用死者苏生、用它自己的效果从手卡特殊召唤都算，
+从卡组特殊召唤的那只来的时候已经用过了，通常召唤不算，场上没有另一只的话也不诱发。结果是（双方的手卡，自己的怪兽） -/
+theorem puzzle570_saber_rules :
+    let s := fun (x y : List Card) => State.setup
+      { monsters := x.map (·.toMonster), hand := [appliancerSocketroll, raigeki, monsterReborn, summonedSkull],
+        grave := [appliancerSocketroll], deck := [ookazi, appliancerSocketroll, sparks] }
+      { lp := 3000, monsters := y.map (·.toMonster), deck := [mysticalElf, axeRaider] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      ([t.me.hand.map (·.name), t.opp.hand.map (·.name)], t.me.monsters.map (·.name));
+    let end2 := [Action.pass, .pass];
+    let t0 := [Action.trigger 0 none];
+    let hit := fun i j => [Action.toBattle, .pass, .pass, .attack i (some j), .pass, .pass, .pass, .pass];
+    let back := Action.activate 2 (some (.grave .mine 0)) :: end2;
+    let pick := [Action.choose (some (.deck 1 false))];
+    let sk := [appliancerSocketroll];
+    let sb := [xSaberAxel, sabersaurus];
+    [see (s sb [darkMagician]) (hit 1 0 ++ t0 ++ end2), see (s sb [sabersaurus]) (hit 1 0 ++ t0 ++ end2),
+      see (s sb [sabersaurus]) (.activate 1 none :: end2 ++ t0), see (s [axeRaider] [xSaberAxel, wolf]) (hit 0 1 ++ t0),
+      see (s [summonedSkull] [xSaberAxel, sabersaurus]) (hit 0 1 ++ t0 ++ end2), see (s sb []) (.summon 3 [1] :: t0),
+      see (s sk []) (back ++ t0 ++ end2 ++ pick), see (s sk []) (back ++ t0 ++ end2 ++ pick ++ t0),
+      see (s sk []) (.rise false 0 none :: end2 ++ t0 ++ end2 ++ pick), see (s sk []) (.summon 0 [] :: t0),
+      see (s [] []) (back ++ t0), see (s sk []) (back ++ [.pass])] =
+    [some ([["电幻机块 插座小人", "雷击", "死者苏生", "恶魔召唤", "昼夜的大火灾"], []], ["X-剑士 阿克塞尔"]), some ([["电幻机块 插座小人", "雷击",
+      "死者苏生", "恶魔召唤", "昼夜的大火灾"], []], ["X-剑士 阿克塞尔"]), none, none, some ([["电幻机块 插座小人", "雷击", "死者苏生", "恶魔召唤"],
+      ["圣精灵"]], ["恶魔召唤"]), none, some ([["电幻机块 插座小人", "雷击", "恶魔召唤"], []], ["电幻机块 插座小人", "电幻机块 插座小人",
+      "电幻机块 插座小人"]), none, some ([["雷击", "死者苏生", "恶魔召唤"], []], ["电幻机块 插座小人", "电幻机块 插座小人", "电幻机块 插座小人"]), none,
+      none, some ([["电幻机块 插座小人", "雷击", "恶魔召唤"], []], ["电幻机块 插座小人", "电幻机块 插座小人"])] := by decide +kernel
+
 end YuGiOh.Puzzles

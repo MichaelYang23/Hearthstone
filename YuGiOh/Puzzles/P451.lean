@@ -140,7 +140,7 @@ def puzzle453 (lp : Nat) : State :=
 theorem puzzle453_line :
     (puzzle453 3500).isLethal [.activate 0 none [0], .pass, .pass, .trigger 0 none, .pass, .pass,
       .activate 0 (some (.grave .mine 0 .main)), .pass, .pass, .activateSet 0 (some (.monster .opp 0)), .pass, .pass,
-      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide +kernel
 
 theorem puzzle453_wins : (puzzle453 3500).Wins := by win_search
 

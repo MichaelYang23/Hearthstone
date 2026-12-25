@@ -963,7 +963,7 @@ def fusion_slots(line: str) -> list[str]:
 
 
 SYNCHRO_RE = (r'(?:1 (?P<tw>.*?)Tuner|"(?P<tn>[^"]+)") \+ (?P<n>[12]\+|1 or more|1) '
-              r"non-Tuner(?:s|(?: (?P<nw>.*?))? monsters?)")
+              r"(?:Level (?P<nl>\d+) )?non-Tuner(?:s|(?: (?P<nw>.*?))? monsters?)")
 # "2 Level 8 Normal Monsters" (Thunder End Dragon: `Card.IsXyzType(TYPE_NORMAL)`)
 XYZ_RE = r"(?P<n>\d+)(?P<more>\+| or more)? Level (?P<lv>\d+) (?P<who>.*?)(?:monsters|(?P<normal>Normal Monsters))"
 LINK_RE = r"(?P<n>\d+)(?P<more>\+| or more)? (?:Level (?P<lv>\d+) or lower )?(?P<who>.*?)monsters?"
@@ -990,7 +990,8 @@ def extra_kind(c: dict, line: str) -> str:
         if not m:
             raise Unsupported(line)
         tuner = name_filter(m["tn"]) if m["tn"] else strict_filter(m["tw"])
-        return f'.synchro {tuner} {strict_filter(m["nw"] or "")} {"false" if m["n"] == "1" else "true"}' \
+        other = strict_filter(m["nw"] or "", **({"minLevel": m["nl"], "maxLevel": m["nl"]} if m["nl"] else {}))
+        return f'.synchro {tuner} {other} {"false" if m["n"] == "1" else "true"}' \
             + (" 2" if m["n"] == "2+" else "")
     if "Xyz" in tl:
         m = re.fullmatch(XYZ_RE, line)
@@ -3484,8 +3485,10 @@ TRIG_DOES = [
      r"targets\.",
      lambda m: ".destroyCards [" + ", ".join(["{ monsters := false, side := some .opp, faceUp := false, "
                                               "noField := true }"] * int(m["n"])) + "] true"),
-    # "you can destroy 1 card your opponent controls" (Genex Army): the script targets it (EFFECT_FLAG_CARD_TARGET)
-    (r"(?P<opt>you can) destroy 1 card your opponent controls\.",
+    # "you can destroy 1 card your opponent controls" (Genex Army), "you can select 1 card your opponent controls, and
+    # destroy it" (Genex Ally Crusher): the scripts target it (EFFECT_FLAG_CARD_TARGET)
+    (r"(?P<opt>you can) (?:destroy 1 card your opponent controls|select 1 card your opponent controls, and destroy "
+     r"it)\.",
      lambda m: f".destroyCard {field_filter(None, 'card', 'your opponent controls')}"),
     # Armoroid (`Sweep.ban`), mandatory
     (r"(?P<opt>Banish) all Spells and Traps on the field\.", lambda m: ".sweep { ban := true }"),
@@ -3532,7 +3535,9 @@ TRIG_DOES = [
     # target 1 card on the field; destroy it." (Psychic Ace)
     (r"(?P<opt>[Yy]ou can) destroy 1 face-up Spell or Trap Card\.",
      lambda m: ".destroyCard { monsters := false, faceDown := false }"),
-    (r"(?P<opt>[Yy]ou can) target 1 card on the field; destroy it\.", lambda m: ".destroyCard {}"),
+    # Donpa and Recon ("Fur Hire"): a face-up card (`Card.IsFaceup`), a Set card (`Card.IsFacedown`)
+    (r"(?P<opt>[Yy]ou can) target 1 (?P<fc>face-up |Set |)card on the field; destroy (?:it|that target)\.",
+     lambda m: f".destroyCard {field_filter(m['fc'], 'card', 'on the field')}"),
     # "you can destroy 1 Spell or Trap Card your opponent controls" (Yamato-no-Kami: `Duel.SelectTarget`)
     (r"(?P<opt>[Yy]ou can) destroy 1 Spell or Trap Card your opponent controls\.",
      lambda m: ".destroyCard { monsters := false, side := some .opp }"),
@@ -3599,6 +3604,10 @@ TRIG_DOES = [
     (r'(?P<opt>Inflict (?P<burn>\d+) damage to your opponent|Gain (?P<heal>\d+) LP), then you can Special Summon any '
      r'number of "(?P<nm>[^"]+)" from your (?P<src>Deck) in (?P<pos>face-up Attack|face-down Defense) Position\.',
      lambda m: swarm(m["nm"], m["src"], m["pos"], opt=True, burn=m["burn"], heal=m["heal"])),
+    # "this card's ATK becomes 3000 until the End Phase of this turn." (Sea Dragon Lord Gishilnodon:
+    # EFFECT_SET_ATTACK_FINAL, `SetStat.own`)
+    (r"(?P<opt>this card's ATK becomes) (?P<n>\d+) until (?:the End Phase|the end) of this turn\.",
+     lambda m: set_stat(".me", f"(.const {m['n']})", own=True)),
     # Endless Decay: `math.ceil(Duel.GetLP(1-tp)/2)`, lost when its effects are negated (RESET_DISABLE)
     (r"(?P<opt>This card's ATK becomes) half the opponent's LP\.", lambda m: set_stat(".me", ".foeLP", own=True)),
 ]
@@ -3637,6 +3646,9 @@ def big_filter(m: re.Match) -> str:
         return card_filter(m["who"], only="some .ritual", **trig_extra(m))
     if m["noun"].startswith("Tuner"):
         return card_filter(m["who"], only="some .tuner", **trig_extra(m))
+    # "1 monster in your GY, except a Link Monster" (Cynet Recovery): `not c:IsType(TYPE_LINK)`
+    if m.groupdict().get("nl"):
+        return card_filter(m["who"], only="some .noLink", **trig_extra(m))
     return search_filter(m["who"], m["noun"].replace("Spell or Trap", "Spell/Trap"), **trig_extra(m))
 
 
@@ -3699,7 +3711,8 @@ BIG_DOES = [
      lambda m: f".search {name_filter(m['nm'])} false true"),
     # A monster in the own GY Special Summoned (`TrigEffect.reborn`): Evoltile Gephyro, Fire Ant Ascator, Dragunity
     # Darkspear; a banished one: Laval Cannon, Leviair the Sea Dragon (of either player); in either GY: Colossal Fighter
-    (rf"[Tt]arget 1 {BIG_WHO}{BIG_MON} in your {BIG_GY}{EXCEPT}; Special Summon (?:it|that "
+    (rf"[Tt]arget 1 {BIG_WHO}{BIG_MON} in your {BIG_GY}(?:(?P<nl>, except a Link Monster)|{EXCEPT}); "
+     r"Special Summon (?:it|that "
      rf"target|that monster){BIG_DFN}{BIG_WAKE}{BIG_TAIL}\.",
      lambda m: big_reborn(m, big_filter(m))),
     (rf'[Tt]arget 1 "(?P<nm>[^"]+)" in your {BIG_GY}; Special Summon (?:it|that target){BIG_DFN}{BIG_TAIL}\.',
@@ -3983,8 +3996,9 @@ IGNITION_TEMPLATES = [
     (ONCE + rf"You can add 1 {SEARCH_WHO} from your Deck to your hand{EXCEPT}\.",
      lambda m: ign(f".trig (.search {search_filter(m[2], m[3], **excepts(m))} false)", once=bool(m[1]))),
     # Mozarta the Melodious Maestra, Aquaactress Guppy.
-    (ONCE + rf"You can Special Summon 1 {MON_WHO}monster from your hand\.",
-     lambda m: ign(f".trig (.summonCard .hand {card_filter(m[2])} none)", once=bool(m[1]))),
+    # The "Fur Hire" monsters: "During your Main Phase: ... , except "<this card>"." (once per turn by name)
+    (ONCE + rf"(?:During your Main Phase: )?You can Special Summon 1 {MON_WHO}monster from your hand{EXCEPT}\.",
+     lambda m: ign(f".trig (.summonCard .hand {card_filter(m[2], **excepts(m))} none)", once=bool(m[1]))),
     (ONCE + r"You can target 1 Spell/Trap(?: Card)? on the field" + DESTROY_TARGET,
      lambda m: ign(".trig .destroySpellTrap", once=bool(m[1]))),
     (ONCE + r"You can target 1 monster on the field" + DESTROY_TARGET,
@@ -5841,6 +5855,10 @@ SCREEN_SELF_RE = (rf"(?:If|While) you control another {SCREEN_WHO}monster, "
 # The older wording, on a card that is no such monster itself (Arcane Archer of the Forest, a Warrior)
 SCREEN_SELF_OLD_RE = (rf"While there is an? {SCREEN_WHO}monster on your side of the field, this card cannot be "
                       r"attacked\.")
+# Grave Ohja: EFFECT_CANNOT_BE_BATTLE_TARGET with `IsExistingMatchingCard(Card.IsPosition,tp,LOCATION_MZONE,0,1,nil,
+# POS_FACEDOWN_DEFENSE)`
+SCREEN_HIDDEN = ("While there is a face-down Defense Position monster(s) on your side of the field, no player can "
+                 "select this card as an attack target.")
 SCREEN_NO_EXCEPT: dict[str, str] = {}  # `screen := ...` without "except this one" -> the "who" of the sentence
 
 
@@ -5868,6 +5886,10 @@ def screen_of(sent: str) -> str | None:
         k = f"screen := some (.self {f})"
         KEYWORD_ZH_DYN[k] = (f"自己场上有这张卡以外的{f'表侧表示的 `{f}` ' if who else ''}怪兽存在的场合，"
                              "对方不能选择这张卡作为攻击对象")
+        return k
+    if sent == SCREEN_HIDDEN:
+        k = "screen := some .hidden"
+        KEYWORD_ZH_DYN[k] = "自己场上有里侧守备表示的怪兽存在的场合，不能选择这张卡作为攻击对象"
         return k
     return None
 
@@ -6542,7 +6564,7 @@ def free_summon_of(c: dict, text: str) -> tuple[list[str], str]:
 # different names in your GY" (Darklord Zerato).
 ONE_TRIBUTE_RE = (
     r"(?:(?P<opp>If your opponent controls a monster, )|If you have (?P<k>\d+) or more (?P<gw>.+?) monsters with "
-    r"different names in your (?:GY|Graveyard), )?(?:[Yy]ou can Tribute Summon(?: \(but not Set\))? this "
+    r"different names in your (?:GY|Graveyard), )?(?:[Yy]ou can (?:Tribute|Normal) Summon(?: \(but not Set\))? this "
     r"(?:card|monster)|This card can be Tribute Summoned)(?: face-up| in (?:face-up )?Attack Position)? "
     r"(?:with 1 Tribute|by Tributing 1 (?P<who>.+?) monster)\.")
 ONE_TRIBUTE_SET = ("Darklord Desire",)
@@ -6971,6 +6993,19 @@ def field_trig(x: str) -> list[dict]:
     if m := re.fullmatch(FIELD_TRIG_BOTH, x):
         return [{"when": f".summon {{ f := {{ side := some {side} }}, hows := [.xyz] }}", "effect": e, "flags": set()}
                 for side, e in ((".mine", f".damage 0 {m[1]}"), (".opp", f".damage {m[1]} 0"))]
+    # A monster destroyed: Supply Squad, Backfire, Chain Ignition, Cynet Recovery (LOSS_WHEN), with the effects of
+    # TRIG_DOES too. An optional one "destroyed by battle" has EFFECT_FLAG_DAMAGE_STEP (`FieldTrig.damage`).
+    if m := re.match(LOSS_WHEN, x):
+        body = x[m.end():]
+        opt = body.startswith("You can ")
+        flags = {k for k, v in (("optional", opt), ("canMiss", opt and m["pre"].lower().endswith("when")),
+                                ("once", m["pre"].startswith("Once per turn")),
+                                ("damage", opt and "by battle" in m["loss"])) if v}
+        try:
+            when, effect = loss_watch(m, THIS_CARD[0]), match_template(FIELD_TRIG_DOES + TRIG_DOES, body)
+        except Unsupported:
+            return []
+        return [{"when": when, "effect": effect, "flags": flags}] if effect else []
     for pat, make in FIELD_TRIG_WHEN:
         if m := re.match(pat, x):
             opt = x[m.end():].startswith("You can ")
@@ -7014,6 +7049,7 @@ def field_fx_of(c: dict, text: str) -> tuple[str, list[dict]]:
     (FIELD_FX_RE, FIELD_FX_OLD, `field_trig`), and those effects (`FieldFx`, and `FieldTrig` with a "when", as dicts).
     """
     trap, name = c["cardType"] == "Trap", c["name"]["en"]
+    THIS_CARD[0] = name
     tails = {k.replace("%s", name): v for k, v in FIELD_FX_TAIL.items()}
     rest, out, sents = [], [], sentences(text)
     while sents:
@@ -7070,7 +7106,7 @@ def with_field(c: dict, classify, rest: str, fxs: list[dict]) -> dict | None:
 def lean_field_trig(t: dict) -> str:
     """The `FieldTrig` as a Lean structure instance."""
     return (f'{{ when := {t["when"]}, effect := {t["effect"]}'
-            + "".join(f", {k} := true" for k in ("optional", "canMiss", "once", "nameOnce", "noHand")
+            + "".join(f", {k} := true" for k in ("optional", "canMiss", "once", "nameOnce", "noHand", "damage")
                       if k in t["flags"])
             + " }")
 
@@ -7089,7 +7125,7 @@ def field_zh(f: dict) -> str:
     """When the field effect `f` can be activated, for COVERAGE.md."""
     if "when" in f:
         limits = [("optional", "可以不发动"), ("canMiss", "会错过时点"), ("noHand", "自己没有手卡"),
-                  ("once", "1 回合 1 次"), ("nameOnce", "按卡名 1 回合 1 次")]
+                  ("once", "1 回合 1 次"), ("nameOnce", "按卡名 1 回合 1 次"), ("damage", "伤害步骤也能发动")]
         return "、".join([f'诱发效果：`{f["when"]}`'] + [z for k, z in limits if k in f["flags"]])
     when = "自己的主要阶段（起动效果）" if f["trigger"] == ".main" else \
         {None: "双方的回合", ".main": "双方的主要阶段",
@@ -7332,6 +7368,212 @@ def with_rise(c: dict, r: tuple | None, fx: dict, rest: str) -> tuple | None:
     return r[0] + ["rise := some " + lean_rise(fx)], *r[1:]
 
 
+# The trigger effect of a monster on the field that watches other cards (`MonsterSpec.watch`, `Watch`): a time
+# (WATCH_WHEN, the `FieldWhen`) and an effect (TRIG_DOES, the same as those of the triggers of the card itself). The
+# scripts: EFFECT_TYPE_FIELD+EFFECT_TYPE_TRIGGER_F or _TRIGGER_O with the range LOCATION_MZONE; the condition is
+# checked when it happens (`eg`), never for this card itself (`not eg:IsContains(e:GetHandler())`; the core only looks
+# at cards that were there before, `STATUS_EFFECT_ENABLED`). The same times for Continuous Spells and Traps are in
+# FIELD_TRIG_WHEN (LOSS_WHEN).
+WATCH_KIND = rf"(?P<kind>{ATTR_RE}|{RACE_RE}(?:-Type)?|Link|\"[^\"]+\")"
+WATCH_MON = (r"(?:(?:another|an?) (?P<pos>face-up |Defense Position )?(?:Level (?P<lo>\d+) or lower )?"
+             rf"(?:{WATCH_KIND} )?"
+             r"[Mm]onster(?:\(s\))?|another (?P<nm>\"[^\"]+\"))")
+WATCH_WHERE = r"(?P<where> on the field| you control| on your side of the field| your opponent controls)?"
+WATCH_SIDE = {" you control": ".mine", " on your side of the field": ".mine", " your opponent controls": ".opp"}
+WATCH_PRE = (r"(?P<pre>Once per turn, when|Once per turn, if|Each time|When|If|While you control this face-up card, "
+             r"when)")
+WATCH_TAIL = (r"(?:,? while (?:you control this (?:face-up )?(?:card|monster)|this card is face-up on the field))?"
+              r"(?: \(except during the Damage Step\))?(?:: |, )")
+# How a monster is lost (`LossWatch`): "destroyed" is EVENT_DESTROYED or `IsReason(REASON_DESTROY)`, "sent to the GY"
+# is EVENT_TO_GRAVE or `IsLocation(LOCATION_GRAVE)`; "by your opponent's card effect" is `IsReason(REASON_EFFECT)` with
+# `rp==1-tp`.
+LOSS_HOW = (("destroyed by battle and sent to the GY", ".battle", True), ("destroyed and sent to the GY", ".destroyed",
+            True), ("sent from the field to the GY", ".any", True), ("sent to the GY", ".any", True),
+            ("destroyed by battle or card effect", ".destroyed", False),
+            ("destroyed by battle or an opponent's card effect", "(.byFoe true)", False),
+            ("destroyed by your opponent's card effect", "(.byFoe false)", False),
+            ("destroyed by battle", ".battle", False), ("destroyed", ".destroyed", False))
+LOSS_RE = "|".join(x.replace("GY", "(?:GY|Graveyard)") for x, _, _ in LOSS_HOW)
+LOSS_WHEN = rf"{WATCH_PRE} {WATCH_MON}{WATCH_WHERE} is (?P<loss>{LOSS_RE}){WATCH_TAIL}"
+# Scripts that look at the owner of the GY too (`c:IsControler(tp)` of a card in the GY, `LossWatch.home`)
+LOSS_HOME = ("Backfire",)
+
+
+def watch_mon(m: re.Match, side: str | None, down: bool = False) -> str:
+    """The `MonsterFilter` of WATCH_MON; any monster (`down`: with no word about it) may be face-down."""
+    fields = {"side": f"some {side}"} if side else {}
+    if m["nm"]:
+        return lean_filter(None, names=f"[{name_zh(m['nm'])}]", **fields)
+    if m["pos"] == "Defense Position ":
+        fields["defense"] = "true"
+    if m["lo"]:
+        fields |= {"minLevel": "1", "maxLevel": m["lo"]}
+    if m["kind"] == "Link":
+        return lean_filter(None, type="some .link", **fields)
+    if down and not (m["pos"] or m["lo"] or m["kind"]):
+        fields["faceDown"] = "true"
+    return boost_filter(m["kind"] or "", **fields)
+
+
+def loss_watch(m: re.Match, name: str) -> str:
+    """The `FieldWhen.lost` of a LOSS_WHEN match on the card `name`."""
+    how, grave = next((h, g) for x, h, g in LOSS_HOW if x == m["loss"].replace("Graveyard", "GY"))
+    f = watch_mon(m, WATCH_SIDE.get(m["where"]), down=True)
+    fields = [f"f := {f}"] * (f != "{}") + [f"how := {how}"] * (how != ".destroyed") + ["grave := true"] * grave + \
+        ["home := true"] * (name in LOSS_HOME)
+    return ".lost { " + ", ".join(fields) + " }" if fields else ".lost {}"
+
+
+def sum_watch(m: re.Match, **more: str) -> str:
+    """The `FieldWhen.summon` of a WATCH_WHEN match with the group "how"."""
+    how = m["how"].split(" or ")
+    kinds = [x for x in how if x not in ("Normal", "Flip", "Special")]
+    fields = {"normal": "true"} if "Normal" in how else {}
+    fields |= {"flip": "true"} if "Flip" in how else {}
+    fields |= {} if "Special" in how or kinds else {"special": "false"}
+    fields |= {"hows": "[" + ", ".join(f".{x.lower()}" for x in kinds) + "]"} if kinds else {}
+    f = more.pop("f", "{}")
+    fields |= {"f": f} if f != "{}" else {}
+    return ".summon { " + ", ".join(f"{k} := {v}" for k, v in (fields | more).items()) + " }"
+
+
+SUM_HOW = r"(?P<how>Normal or Special|Normal or Flip|Normal|Flip|Special|Fusion|Ritual|Synchro|Xyz|Link) Summoned"
+WATCH_WHEN = [
+    (LOSS_WHEN, lambda m: loss_watch(m, THIS_CARD[0])),
+    # "If a monster is Synchro Summoned" (T.G. Hyper Librarian: `eg:GetCount()==1`)
+    (rf"{WATCH_PRE} a monster is (?P<how>Synchro) Summoned{WATCH_TAIL}", lambda m: sum_watch(m, single="true")),
+    # Witch Doctor of Sparta: `c:IsPreviousLocation(LOCATION_DECK)`, a face-down monster too
+    (rf"{WATCH_PRE} a monster\(s\) is (?P<how>Special) Summoned from either player's Deck{WATCH_TAIL}",
+     lambda m: sum_watch(m, f="{ faceDown := true }", fromDeck="true")),
+    # Genex Ally Crusher: the Attribute of this card (WATCH_ATTR; an Attribute never changes in the model)
+    (rf"{WATCH_PRE} a monster with the same Attribute as this card is (?P<how>Normal) Summoned to your side of the "
+     rf"field{WATCH_TAIL}",
+     lambda m: sum_watch(m, f=f"{{ attrs := [{WATCH_ATTR[0]}], side := some .mine }}")),
+    # Mysterious Puppeteer, Grave Ohja, the "Fur Hire" monsters: another monster, on either field unless the text says
+    # where
+    (rf"{WATCH_PRE} {WATCH_MON}{WATCH_WHERE} is {SUM_HOW}(?P<to> to your (?:side of the )?field)?{WATCH_TAIL}",
+     lambda m: sum_watch(m, f=watch_mon(m, ".mine" if m["to"] else WATCH_SIDE.get(m["where"])))),
+    # The player who Summons (`c:IsSummonPlayer(1-tp)`, `ep~=tp`), a face-down monster too: Naturia Antjaw, Naturia
+    # Guardian
+    (rf"{WATCH_PRE} your opponent (?P<how>Normal or Special|Normal|Special) Summons a monster(?:\(s\))?{WATCH_TAIL}",
+     lambda m: sum_watch(m, f="{ faceDown := true }" if "Special" in m["how"] else "{}", foe="true")),
+    # Archfiend Interceptor: `Duel.GetTurnPlayer()~=tp`, face-up Attack Position then and at resolution (`Watch.attack`)
+    (r"(?P<pre>While you control this face-up Attack Position card, when) an opponent's monster declares an attack, ",
+     lambda m: ".foeAttack"),
+]
+WATCH_ATTR: list[str] = [""]  # the Attribute of the card being classified
+# "This card must be face-up on the field to activate and to resolve this effect." (`Watch.stays`); the script of Witch
+# Doctor of Sparta checks it too (`e:GetHandler():IsRelateToEffect(e)`, `IsFacedown()`), without the sentence
+WATCH_STAYS = "This card must be face-up on the field to activate and to resolve this effect."
+STAYS_TOO = ("Witch Doctor of Sparta",)
+# "When ...: You can" with EFFECT_FLAG_DELAY in the script, which cannot miss the timing
+WATCH_DELAY = ("Biofalcon",)
+# The effects of TRIG_DOES that belong to a timing of the card itself (the battle damage, the monster it fought, the
+# monster it was used for)
+OWN_ONLY = (".hurtGain", ".foe ", ".foe(", ".later", ".tireFoe", ".destroyFoe", ".banishFoe", "mat := true")
+
+
+def watch_match(c: dict, x: str) -> dict | None:
+    """The `Watch` (as a dict) of the sentence `x` of the monster `c`, or None."""
+    WATCH_ATTR[0] = "." + ATTR_LEAN[c["attribute"]] if c.get("attribute") else ""
+    # "Inflict 500 damage to your opponent each time ...": the other order
+    if m := re.fullmatch(r"(.+?) each time (.+)\.", x):
+        x = f"Each time {m[2]}, {m[1]}."
+    for pat, make in WATCH_WHEN:
+        if not (m := re.match(pat, x)):
+            continue
+        body = x[m.end():]
+        opt = body[:7].lower() == "you can"
+        try:
+            when = make(m)
+            effect = next((e for b in (body, body[0].lower() + body[1:], body[0].upper() + body[1:])
+                           if (e := match_template(TRIG_DOES, b))), None)
+        except Unsupported:
+            continue
+        if effect is None or any(k in effect for k in OWN_ONLY):
+            continue
+        name, pre = c["name"]["en"], m["pre"]
+        battle = "by battle" in x[:m.end()]
+        flags = {k for k, v in (("optional", opt), ("once", pre.startswith("Once per turn")),
+                                ("canMiss", opt and pre.lower().endswith("when") and name not in WATCH_DELAY),
+                                ("stays", name in STAYS_TOO), ("attack", when == ".foeAttack"),
+                                ("damage", opt and battle)) if v}
+        return {"when": when, "effect": effect, "flags": flags}
+    return None
+
+
+def watch_of(c: dict, text: str) -> tuple[str, dict | None]:
+    """The text `text` of `c` without its trigger effect that watches other cards and the `Watch` (`watch_match`), or
+    `text` and None. "You can only use each effect of "X" once per turn." as in `rise_of`."""
+    en = c["name"]["en"]
+    each = f' You can only use each effect of "{en}" once per turn.'
+    body = text.removesuffix(each)
+    sents = sentences(body)
+    for i, x in enumerate(sents):
+        w = watch_match(c, x)
+        if w is None:
+            continue
+        after = sents[i + 1:]
+        if after and after[0] == WATCH_STAYS:
+            w["flags"].add("stays")
+            after = after[1:]
+        if after and (o := re.fullmatch(RISE_ONCE, after[0])) and o[1] == en:
+            w["flags"].add("nameOnce")
+            after = after[1:]
+        rest = " ".join(sents[:i] + after)
+        if body != text:
+            if "nameOnce" in w["flags"]:
+                return text, None
+            w["flags"].add("nameOnce")
+            rest += f' You can only use this effect of "{en}" once per turn.' if rest else ""
+        return rest, w
+    return text, None
+
+
+def with_watch(c: dict, r: tuple | None, w: dict) -> tuple | None:
+    """The classification `r` of the rest of a card's text with the effect `w` (`watch_of`), or None if they do not go
+    together."""
+    if r is None or any(k.startswith("watch := ") for k in r[0]):
+        return None
+    if "each effect" in c["text"]["en"] and not one_effect(r):
+        return None
+    k = "watch := some " + lean_watch(w)
+    KEYWORD_ZH_DYN[k] = "看别的卡的诱发效果"
+    return r[0] + [k], *r[1:]
+
+
+WATCH_FLAGS = ("optional", "canMiss", "once", "nameOnce", "stays", "attack", "damage")
+
+
+def lean_watch(w: dict) -> str:
+    """The `Watch` as a Lean structure instance."""
+    return (f'{{ when := {w["when"]}, effect := {w["effect"]}'
+            + "".join(f", {k} := true" for k in WATCH_FLAGS if k in w["flags"]) + " }")
+
+
+def watch_row(c: dict) -> dict | None:
+    """The trigger effect that watches other cards (`watch_of`) of a card the model covers, if it has one."""
+    if c["cardType"] != "Monster":
+        return None
+    text = c.get("text", {}).get("en", "")
+    if any(k in c["typeLine"] for k in EXTRA):
+        text = text.partition("\n")[2].strip()
+    THIS_CARD[0] = c["name"]["en"]
+    text = in_turn(plain_text(text))
+    for x in (text, reword(text)):
+        if w := watch_of(c, x)[1]:
+            return w
+    return None
+
+
+def watch_zh(w: dict) -> str:
+    """When the effect `w` triggers, for COVERAGE.md."""
+    names = (("optional", "可以不发动"), ("canMiss", "会错过时点"), ("once", "1 回合 1 次"),
+             ("nameOnce", "按卡名 1 回合 1 次"), ("stays", "结算时也要表侧表示在场上"),
+             ("attack", "这张卡是攻击表示"), ("damage", "伤害步骤也能发动"))
+    return "、".join([f'`{w["when"]}`'] + [z for k, z in names if k in w["flags"]])
+
+
 def rise_row(c: dict) -> dict | None:
     """The effect that Special Summons the card itself (`rise_of`) of a card the model covers, if it has one."""
     text = in_turn(c.get("text", {}).get("en", "")) if c["cardType"] == "Monster" else ""
@@ -7464,7 +7706,7 @@ GEMINI_NOT = ("proc", "freeSummon", "oneTribute", "noSpecial", "nomi", "noSpDeck
 
 
 # The abilities that are effects activated in the hand or the GY: they have their own tables in COVERAGE.md
-OFF_FIELD_FX = ("graveFx := ", "rise := ")
+OFF_FIELD_FX = ("graveFx := ", "rise := ", "watch := ")
 # Sentences about what happens before or after the part of the turn the model covers (from the start of Main Phase 1 to
 # the end of Main Phase 2), or cannot happen in it: the "Fortune Lady" monsters' Level goes up in the Standby Phase, and
 # only then (nothing in the model changes a Level); Fortune Lady Every and Leafplace Plaice come back in the opponent's
@@ -7579,6 +7821,14 @@ def left_out(c: dict) -> list[str]:
     return out
 
 
+def plain_text(en: str) -> str:
+    """The "Fur Hire" cards have the archetype behind the noun: 'a monster "Fur Hire"' is 'a "Fur Hire" monster'.
+    Mysterious Puppeteer: '(This card is not treated as a "Puppet" card.)' only says what it is not (the archetypes come
+    from the data)."""
+    return re.sub(r'^\(This card is not treated as an? "[^"]+" card\.\)\s+', "",
+                  en.replace('monster "Fur Hire"', '"Fur Hire" monster'))
+
+
 @or_reworded
 def classify_monster(c: dict) -> tuple[list[str], tuple[str, str] | None, dict | None, dict | None,
                                       dict | None] | None:
@@ -7586,6 +7836,9 @@ def classify_monster(c: dict) -> tuple[list[str], tuple[str, str] | None, dict |
     monster the model can express exactly, or None."""
     THIS_CARD[0] = c["name"]["en"]
     tl = c.get("typeLine", [])
+    en = c.get("text", {}).get("en", "")
+    if (plain := plain_text(en)) != en:
+        return classify_monster(dict(c, text=dict(c["text"], en=plain)))
     if "Pendulum" in tl:
         # A Pendulum Monster without a Pendulum Effect (`MonsterSpec.scale`) is classified like the same monster
         # without "Pendulum"; the model has its Pendulum Scale and Pendulum Summon, but no Pendulum Effects.
@@ -7661,6 +7914,11 @@ def classify_monster(c: dict) -> tuple[list[str], tuple[str, str] | None, dict |
         if fx:
             r = classify_monster(dict(c, text=dict(c["text"], en=rest))) if rest else ([], None, None, None, None)
             return with_rise(c, r, fx, rest)
+        # A trigger effect that watches other cards (`watch_of`, `MonsterSpec.watch`), the same
+        rest, w = watch_of(c, text)
+        if w:
+            r = classify_monster(dict(c, text=dict(c["text"], en=rest))) if rest else ([], None, None, None, None)
+            return with_watch(c, r, w)
         # A GY effect at the end (GRAVE_RE, `MonsterSpec.graveFx`): the other effects are classified without it. Not
         # with a hand ignition effect that locks the card's name (`Card.once`, see GRAVE_RE).
         rest, gfx = grave_of(c, c.get("text", {}).get("en", ""))
@@ -8622,6 +8880,8 @@ def render_lean(header: dict, monsters: list, extras: list, spells: list, traps:
     keyword = sum(1 for _, (k, h, t, g, q) in monsters if any(not x.startswith(OFF_FIELD_FX) for x in k))
     graves = sum(1 for c, _ in monsters + [(c, r) for c, (r, _) in extras] + spells + traps if grave_row(c))
     rises = sum(1 for _, r in monsters if any(x.startswith("rise := ") for x in r[0]))
+    watches = sum(1 for _, r in monsters + [(c, r) for c, (r, _) in extras]
+                  if any(x.startswith("watch := ") for x in r[0]))
     leaves = sum(1 for c, r in spells + traps if r.get("leave"))
     fields, field_trigs = (sum(1 for c, r in spells + traps if any(("when" in f) == trig for f in r.get("field") or ()))
                            for _, _, trig in FIELD_KINDS)
@@ -8677,6 +8937,8 @@ def render_lean(header: dict, monsters: list, extras: list, spells: list, traps:
         f"* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：{len(traps)} 张（通常、反击、永续陷阱）；",
         f"* 上面的卡里，最后还有一个把墓地的这张卡除外发动的效果（`GraveFx`）的：{graves} 张（银河旋风、马头鬼……）；",
         f"* 上面的怪兽里，还有一个从手卡、墓地把自己特殊召唤的效果（`Rise`）的：{rises} 张（银河战士、僵尸带菌者……）；",
+        f"* 上面的怪兽里，有表侧表示在场上时看别的卡的诱发效果（`Watch`：别的怪兽召唤、特殊召唤成功，被破坏，对方怪兽攻击宣言……）"
+        f"的：{watches} 张（科技属 超图书馆员、斯巴达咒术师……）；",
         f"* 上面的永续魔法、场地魔法、永续陷阱里，有表侧表示在场上时发动的效果（`FieldFx`）的：{fields} 张"
         "（神之居城-瓦尔哈拉、水遁封印式……），有表侧表示在场上时诱发的效果（`FieldTrig`）的："
         f"{field_trigs} 张（生还的宝札、银河波动……）；",
@@ -8926,6 +9188,14 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
          (("先处理 " if x.get("first") else "") + f"`{x['effect']}`") if x.get("effect") else "", rise_notes_zh(x),
          "按卡名" if x.get("once") else "")
         for c, r in monsters if any(k.startswith("rise := ") for k in r[0]) and (x := rise_row(c))])
+    out += ["", "### 怪兽看别的卡的诱发效果", "",
+            "怪兽表侧表示在场上的时候，别的怪兽召唤、反转召唤、特殊召唤成功，被破坏或者送去墓地，对方怪兽攻击宣言时诱发的效果"
+            "（`Watch`、`State.notice`）；怪兽的其他效果在上面别的表里。", ""]
+    watchers = [(c, x) for c, r in monsters + [(c, r) for c, (r, _) in extras]
+                if any(k.startswith("watch := ") for k in r[0]) for x in [watch_row(c)]]
+    assert all(x for _, x in watchers), [c["name"]["en"] for c, x in watchers if not x]
+    out += table(("卡名", "英文名", "时点和条件", "`TrigEffect`"), [
+        (zh_name(c), c["name"]["en"], watch_zh(x), f'`{x["effect"]}`') for c, x in watchers])
     out += ["", "### 离场时诱发的效果", ""]
     out += table(("卡名", "英文名", "种类", "时点", "`TrigEffect`", "可以不发动"), [
         (zh_name(c), c["name"]["en"], kind_zh, leave_zh(f), f'`{f["effect"]}`', "是" if f["optional"] else "")

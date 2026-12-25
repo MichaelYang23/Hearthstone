@@ -201,7 +201,7 @@ theorem puzzle204_rules :
       [.activate 0 none, .pass, .pass, .activate 0 (some (.alt 0))]).isSome = false ∧
     ((State.setup { hand := [lightningStorm], spellTraps := [faceUp forest] }
         { monsters := [blueEyesWhiteDragon.toMonster] }).run [.activate 0 none]).isSome = false := by
-  decide
+  decide +kernel
 
 /-! ## 残局 205：治安战警队对决
 
