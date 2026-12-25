@@ -3168,15 +3168,70 @@ theorem State.sendMonster_core (s : State) (who : Side) (h : Send) (r : Option R
     · exact Nat.le_refl _
   · exact Nat.le_refl _
 
+/-- 攻击结束（`State.dropAttack`）：这次攻击留着的预算没有了 -/
+theorem State.dropAttack_core (s : State) (b : Attack) : (s.dropAttack b).core ≤ s.core := by
+  unfold State.dropAttack
+  split
+  · simp only [State.core, State.battleBudget]
+    split <;> omega
+  · exact Nat.le_refl _
+
 /-- 攻击无效（`State.cancelAttack`）：这次攻击留着的预算没有了 -/
 theorem State.cancelAttack_core (s : State) : s.cancelAttack.core ≤ s.core := by
   unfold State.cancelAttack
   split
   · split
-    · simp only [State.core, State.battleBudget]
-      split <;> omega
+    · exact State.dropAttack_core _ _
     · exact Nat.le_refl _
   · exact Nat.le_refl _
+
+/-- 改变攻击对象（`State.redirect`）不改变预算 -/
+theorem State.redirect_core (s : State) (x : Option Source) (t : Option Nat) : (s.redirect x t).core = s.core := by
+  unfold State.redirect
+  split
+  · rename_i b hb
+    split
+    · simp only [State.core, State.battleBudget, hb]
+    · rfl
+  · rfl
+
+/-- 破坏攻击的怪兽（和攻击对象），给与伤害或者回复基本分（`State.smite`）：预算不会增加 -/
+theorem State.smite_core (s : State) (who : Side) (z : Smite) (a : Nat) (d : Option Nat) (x : Option Source) :
+    (s.smite who z a d x).core ≤ s.core := by
+  unfold State.smite
+  split
+  · split
+    · dsimp only
+      have h : ∀ f g : Monster → Bool, ((s.removeMonsters who f).removeMonsters who.other g).core ≤ s.core :=
+        fun f g => Nat.le_trans (State.removeMonsters_core _ _ _ _) (State.removeMonsters_core _ _ _ _)
+      split
+      · exact State.core_modifyPlayer (fun _ => rfl) (State.core_modifyPlayer (fun _ => rfl) (h _ _))
+      · exact State.core_modifyPlayer (fun _ => rfl) (h _ _)
+    · exact Nat.le_refl _
+  · exact Nat.le_refl _
+
+/-- 改变攻击对象的效果（`Effect.redirect`）：给与伤害、换攻击对象都不改变预算 -/
+theorem State.resolve_redirect_core (s : State) (who : Side) (z : Redirect) (r : Option Ref) (src : Option Source) :
+    (s.resolve who (.redirect z) r src).core = s.core := by
+  have key : ∀ burn, (s.resolve who (.redirect (.direct burn)) r src).core = s.core := by
+    intro burn
+    cases burn
+    · simp only [State.resolve, Bool.false_eq_true, ↓reduceIte]
+      exact State.redirect_core _ _ _
+    · simp only [State.resolve, ↓reduceIte]
+      split
+      · split
+        · split
+          · exact (State.redirect_core _ _ _).trans (State.modifyPlayer_core_eq _ _ _ (fun _ => rfl))
+          · rfl
+        · rfl
+      · rfl
+  rcases z with ⟨burn⟩ | _ | _
+  · exact key burn
+  all_goals
+    rcases r with _ | r
+    · rfl
+    · cases r <;> first | rfl | exact State.redirect_core _ _ _
 
 /-- 「安全」的效果（`Effect.safe`）结算时预算不会增加 -/
 theorem State.resolveSafe_core (s : State) (who : Side) (e : Effect) (r : Option Ref) (src : Option Source)
@@ -3291,14 +3346,12 @@ theorem State.resolveSafe_core (s : State) (who : Side) (e : Effect) (r : Option
       try core_le
     generalize (if ((s.player who.other).monster? id).isSome = true then who.other else who) = w
     split
-    · split
-      · have hnb : ({ s with battle := none } : State).core ≤ s.core := by
-          simp only [State.core, State.battleBudget]
-          split <;> omega
-        have hle : (if endBattle = true then ({ s with battle := none } : State).endBattlePhase
-            else { s with battle := none }).core ≤ s.core := by
+    · rename_i b _
+      split
+      · have hnb := State.dropAttack_core s b
+        have hle : (if endBattle = true then (s.dropAttack b).endBattlePhase else s.dropAttack b).core ≤ s.core := by
           split
-          · have := State.endBattlePhase_core ({ s with battle := none } : State)
+          · have := State.endBattlePhase_core (s.dropAttack b)
             omega
           · exact hnb
         cases reward <;> simp only <;> core_le <;> exact hle
@@ -3485,6 +3538,16 @@ theorem State.resolveSafe_core (s : State) (who : Side) (e : Effect) (r : Option
   | relief z => exact Nat.le_of_eq (State.relief_core s who z r src)
   | bounceCards fs u => cases he
   | rouse => cases he
+  | redirect z => exact Nat.le_of_eq (State.resolve_redirect_core s who z r src)
+  | smite z =>
+    rcases r with _ | r
+    · exact Nat.le_refl _
+    · cases r with
+      | monster id => exact State.smite_core _ _ _ _ _ _
+      | cards ids =>
+        rcases ids with _ | ⟨a, _ | ⟨d, _ | ⟨x, xs⟩⟩⟩ <;>
+          first | exact Nat.le_refl _ | exact State.smite_core _ _ _ _ _ _
+      | _ => exact Nat.le_refl _
   | jam fs hold => exact Nat.le_of_eq (State.jam_core s who fs hold r src)
   | halfHurt f =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
@@ -3930,21 +3993,6 @@ theorem State.linkBody_core (s : State) (neg : List Nat) (pos : Nat) (l : Link) 
     omega
   | none => exact State.resolveBody_core s neg pos l
 
-/-- 结算一环：离开连锁（至少 -1）；代价诱发的效果从这一环变成诱发了的效果（`Pend.weight` 不变） -/
-theorem State.resolveLink_core (s : State) (neg : List Nat) (pos : Nat) (l : Link) :
-    (s.resolveLink neg pos l).1.core + 1 ≤ s.core + l.weight := by
-  unfold State.resolveLink Link.weight
-  have h1 := State.linkBody_core s.missTiming neg pos l
-  have h2 := State.missTiming_core s
-  generalize hr : s.missTiming.linkBody neg pos l = q at h1 ⊢
-  have h3 := State.regrip_core
-    ((q.1.notice (q.1.linkLosses l ++ q.1.landed s.nextId l)).forget.addPending l.after) false
-  rw [State.addPending_core, State.forget_core] at h3
-  have h4 := State.notice_core q.1 (q.1.linkLosses l ++ q.1.landed s.nextId l)
-  dsimp only
-  rw [State.stopAttack_core]
-  omega
-
 /-! ## 战斗 -/
 
 /-- 伤害计算（`State.fight`）：被破坏的怪兽离场减少的 4 够「战斗破坏对方怪兽时」的效果用，
@@ -4351,6 +4399,68 @@ theorem pendWeight_two (x y : Option Monster) (f g : Monster → List Pend) (q :
 theorem State.clashFires_weight (s : State) (b : Attack) (t : BattleTime) : pendWeight (s.clashFires b t) ≤ 8 :=
   pendWeight_two _ _ _ _ _ (fun m => m.fires_length _ _) (fun m => m.fires_length _ _)
 
+/-- 伤害计算和「伤害计算后」诱发的效果（`State.calcNow`）：预算不会增加 -/
+theorem State.calcNow_core (s : State) (b : Attack) (hb : s.battle = some b) (hstep : b.step = .damageCalc) :
+    (s.calcNow b).core ≤ s.core := by
+  have h1 := State.notice_core ((s.strike b).addPending ((s.strike b).clashFires { b with step := .battled } .after))
+    [.fought (s.strike b).fighters]
+  rw [State.addPending_core] at h1
+  have h2 := s.strike_core b hb hstep
+  have h3 := (s.strike b).clashFires_weight { b with step := .battled } .after
+  unfold State.calcNow
+  dsimp only
+  omega
+
+theorem State.calcNow_wc (s : State) (b : Attack) :
+    (s.calcNow b).window = s.window ∧ (s.calcNow b).chain = s.chain := by
+  have hf := s.strike_wc b
+  have hn := State.wc_notice (hs := [.fought (s.strike b).fighters]) (State.wc_addPending
+    (ps := (s.strike b).clashFires { b with step := .battled } .after) (State.SameWC.refl (s.strike b)))
+  exact ⟨hn.1.trans hf.1, hn.2.1.trans hf.2⟩
+
+/-- 攻击对象转移为特殊召唤的怪兽（`State.lureTo`）：马上进行伤害计算的话攻击留着的从 30 变成 8，预算不会增加 -/
+theorem State.lureTo_core (s : State) (x : Source) (z : Lure) (id : Nat) : (s.lureTo x z id).core ≤ s.core := by
+  unfold State.lureTo
+  split
+  · rename_i b hb
+    split
+    · rename_i h
+      simp only [Bool.and_eq_true, beq_iff_eq] at h
+      split
+      · dsimp only
+        refine Nat.le_trans (State.calcNow_core _ _ rfl rfl) ?_
+        simp only [State.core, State.battleBudget, hb, h.1.1, AttackStep.weight]
+        omega
+      · dsimp only
+        split
+        · exact Nat.le_trans (State.applySet_core _ _ _ _ _)
+            (Nat.le_trans (State.missTiming_core _) (Nat.le_of_eq (State.redirect_core _ _ _)))
+        · exact Nat.le_of_eq (State.redirect_core _ _ _)
+    · exact Nat.le_refl _
+  · exact Nat.le_refl _
+
+theorem State.lured_core (s : State) (n : Nat) (l : Link) : (s.lured n l).core ≤ s.core := by
+  unfold State.lured
+  split
+  · exact State.lureTo_core _ _ _ _
+  · exact Nat.le_refl _
+
+/-- 结算一环：离开连锁（至少 -1）；代价诱发的效果从这一环变成诱发了的效果（`Pend.weight` 不变） -/
+theorem State.resolveLink_core (s : State) (neg : List Nat) (pos : Nat) (l : Link) :
+    (s.resolveLink neg pos l).1.core + 1 ≤ s.core + l.weight := by
+  unfold State.resolveLink Link.weight
+  have h1 := State.linkBody_core s.missTiming neg pos l
+  have h2 := State.missTiming_core s
+  generalize hr : s.missTiming.linkBody neg pos l = q at h1 ⊢
+  have h3 := State.regrip_core
+    (((q.1.lured s.nextId l).notice (q.1.linkLosses l ++ q.1.landed s.nextId l)).forget.addPending l.after) false
+  rw [State.addPending_core, State.forget_core] at h3
+  have h4 := State.notice_core (q.1.lured s.nextId l) (q.1.linkLosses l ++ q.1.landed s.nextId l)
+  have h5 := State.lured_core q.1 s.nextId l
+  dsimp only
+  rw [State.stopAttack_core]
+  omega
+
 theorem State.stopFire_ok (s : State) (side : Side) (atk : Bool) (m : Monster) :
     (s.stopFire side atk m).length ≤ 1 := by
   unfold State.stopFire
@@ -4612,6 +4722,29 @@ theorem State.replay_budget (s : State) (hch : s.chain = []) (he : s.me.effectsL
   rw [hch, chainWeight_nil] at h5
   omega
 
+/-- 伤害计算后有效果诱发了：先处理它们，这时的窗口不算预算 -/
+theorem State.openCalc_budget {s u : State} (hw : s.window = none) (hch : s.chain = [])
+    (hu : u.window = s.window ∧ u.chain = s.chain) (hc : u.core ≤ s.core) (hp : u.pending.isEmpty = false) :
+    (u.openTriggers true).budget ≤ s.core := by
+  rw [State.openTriggers_budget_of _ hp true (by rw [hu.1, hw]; rfl), hu.2.trans hch, chainWeight_nil]
+  exact hc
+
+/-- 效果改变了攻击对象之后的窗口（`State.realign`）：用 1 次 `Player.effectsLeft` 付 -/
+theorem State.realign_budget (s : State) (b : Attack) (hb : s.battle = some b) (hch : s.chain = [])
+    (he : s.me.effectsLeft ≠ 0) : (s.realign b).budget ≤ s.core := by
+  have h1 := State.spend_core s .mine (n := 1) (Nat.one_le_iff_ne_zero.2 he)
+  have h2 := State.openWindow_budget
+    ({ s.modifyPlayer .mine (·.spend 1) with battle := some { b with moved := false } } : State) (.replayed b.turns)
+  have h3 : ({ s.modifyPlayer .mine (·.spend 1) with battle := some { b with moved := false } } : State).core =
+      (s.modifyPlayer .mine (·.spend 1)).core := by
+    have h : (s.modifyPlayer .mine (·.spend 1)).battle = some b := hb
+    simp only [State.core, State.battleBudget, h]
+  have h4 : ({ s.modifyPlayer .mine (·.spend 1) with battle := some { b with moved := false } } : State).chain = [] :=
+    hch
+  rw [h4, chainWeight_nil, h3] at h2
+  unfold State.realign
+  omega
+
 /-- 连锁结算完、窗口关上之后：继续攻击或者处理诱发的效果，预算不会增加 -/
 theorem State.afterChain_budget (s0 : State) (hw0 : s0.window = none) (hch0 : s0.chain = []) :
     s0.afterChain.budget ≤ s0.core := by
@@ -4635,7 +4768,11 @@ theorem State.afterChain_budget (s0 : State) (hw0 : s0.window = none) (hch0 : s0
               exact State.replay_budget s0 hch0 hr.1.2
             · exact State.noBattle_budget s0 hw0 hch0
           · split
-            · exact State.battleStart_budget s0 b hb hstep hw0 hch0
+            · split
+              · rename_i hm
+                simp only [Bool.and_eq_true, bne_iff_ne, ne_eq] at hm
+                exact State.realign_budget s0 b hb hch0 hm.2
+              · exact State.battleStart_budget s0 b hb hstep hw0 hch0
             · exact State.noBattle_budget s0 hw0 hch0
         · rename_i hstep
           split
@@ -4647,18 +4784,7 @@ theorem State.afterChain_budget (s0 : State) (hw0 : s0.window = none) (hch0 : s0
           · -- 伤害计算后有效果诱发了
             rename_i hp
             simp only [State.hasPending, Bool.and_eq_true, Bool.not_eq_true'] at hp
-            have hp := hp.1
-            have hf := s0.strike_wc b
-            have hn := State.wc_notice (hs := [.fought (s0.strike b).fighters]) (State.wc_addPending
-              (ps := (s0.strike b).clashFires { b with step := .battled } .after) (State.SameWC.refl (s0.strike b)))
-            have hk := State.notice_core ((s0.strike b).addPending
-              ((s0.strike b).clashFires { b with step := .battled } .after)) [.fought (s0.strike b).fighters]
-            rw [State.addPending_core] at hk
-            rw [State.openTriggers_budget_of _ hp true (by rw [hn.1, hf.1, hw0]; rfl)]
-            have hc := s0.strike_core b hb hstep
-            have hw := (s0.strike b).clashFires_weight { b with step := .battled } .after
-            rw [hn.2.1.trans (hf.2.trans hch0), chainWeight_nil]
-            omega
+            exact State.openCalc_budget hw0 hch0 (s0.calcNow_wc b) (s0.calcNow_core b hb hstep) hp.1
           · have hc := State.damageCalc_core s0 b
             have hf := State.damageCalc_wc s0 b
             have h20 : (s0.damageCalc b).battleBudget = 20 := by
@@ -5704,18 +5830,21 @@ theorem State.reattack_budget {s x : State} {i : Nat} {t : Option Nat} (hw : s.w
       · rename_i tgt _
         simp only [Option.some.injEq] at h
         subst h
-        have h0 : windowWeight (some Event.replayed) = 0 := rfl
+        have h0 : windowWeight (some (Event.replayed (b.turns + 1))) = 0 := rfl
         have h3 : windowWeight (some Event.replay) = 3 := rfl
         have h1 : ∀ u : State, u.window.isSome = true → u.windowBudget ≤ 2 := fun u _ => State.windowBudget_le u
         have h2 := State.windowBudget_le
-          (({ s with battle := some { b with target := tgt, foes := s.foeIds, rolled := false },
-                     lastTarget := tgt } : State).openWindow .replayed)
+          (({ s with battle := some { b with target := tgt, foes := s.foeIds, rolled := false, forced := false,
+                                             moved := false, turns := b.turns + 1 },
+                     lastTarget := tgt } : State).openWindow (.replayed (b.turns + 1)))
         simp only [State.budget] at *
-        have h4 : (({ s with battle := some { b with target := tgt, foes := s.foeIds, rolled := false },
-                             lastTarget := tgt } : State).openWindow .replayed).core + 3 = s.core := by
+        have h4 : (({ s with battle := some { b with target := tgt, foes := s.foeIds, rolled := false, forced := false,
+                                                     moved := false, turns := b.turns + 1 },
+                             lastTarget := tgt } : State).openWindow (.replayed (b.turns + 1))).core + 3 = s.core := by
           simp only [State.core, State.openWindow, State.battleBudget, hw, hb, h0, h3]
-        have h5 : (({ s with battle := some { b with target := tgt, foes := s.foeIds, rolled := false },
-                             lastTarget := tgt } : State).openWindow .replayed).chain = s.chain := rfl
+        have h5 : (({ s with battle := some { b with target := tgt, foes := s.foeIds, rolled := false, forced := false,
+                                                     moved := false, turns := b.turns + 1 },
+                             lastTarget := tgt } : State).openWindow (.replayed (b.turns + 1))).chain = s.chain := rfl
         rw [h5]
         omega
       · contradiction

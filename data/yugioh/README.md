@@ -195,9 +195,13 @@ activate and to resolve this effect.」是 `stays := true`（斯巴达咒术师�
 （没有的话是 `.gainLP 0`），「also you cannot Special Summon …」是 `oath`。「Cannot be used as a Synchro Material」是 `noSynchro := true`（影蜥蜴）。
 「This card must attack, if able」是 `mustAttack := true`。「When this card is targeted for an attack」是 `watch := some { when := .targeted, … }`，
 写了「face-up Attack Position」的加上 `ready := true`（诱发时要是攻击表示）或者 `attack := true`（处理时也要是），发条骑士的「a "Wind-Up" monster
-you control」是 `.targeted { series := some "Wind-Up" } false`；变成守备表示是 `.selfPos`，「if you do, negate the attack」是它的 `stop := true`。
+you control」是 `.targeted { series := some "Wind-Up" } none`（包括它自己；死体守卫者看的是别的怪兽：`.targeted {} (some false)`）；变成守备表示是 `.selfPos`，「if you do, negate the attack」是它的 `stop := true`。
 陷阱卡「When a … monster you control is targeted for an attack」是时点 `Trigger.targeted`（以前神圣之铠 -反射镜甲- 记成攻击宣言时），
 「while you control a face-up Defense Position … monster」是条件 `Control.dfn`。
+「make your opponent's attack a direct attack instead」是 `.redirect .direct`（先给与伤害的是 `.direct true`），「change the target to this card」是
+`.redirect .me`，「You select the attack target」是 `.redirect .free`。特殊召唤之后的「change the attack target to it and perform damage
+calculation」是 `lure := some { now := true }`，「change the attack target to it, and if you do, that attacking monster's ATK is halved」是
+`lure := some { half := true }`。「Target the opponent's attacking monster and that monster you control; destroy both」这样的是 `.smite`。
 每次都直接处理、不进连锁的（魔法吸收、暗黑之咒缚），看抽卡、除外、效果伤害的，除了把自己特殊召唤的以外要付代价的，以召唤出来的那些怪兽为对象的还没有收录。
 束缚的永续陷阱写着「When that monster is destroyed, destroy this card.」（六芒星之咒缚）的记为 `staysOnLeave := true`：
 它的怪兽被除外、回到手卡、被解放、作为素材离场的话，它不连着怪兽留在场上；「When it leaves the field, destroy this card.」

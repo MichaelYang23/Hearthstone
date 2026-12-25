@@ -682,10 +682,27 @@ theorem State.ZonesOk.endBattlePhase {s : State} (h : s.ZonesOk) : s.endBattlePh
       split <;> exact hid
     · exact ⟨.opp, m, hm, hid⟩
 
+/-- 无效这次攻击（`State.dropAttack`）：场上的卡不变 -/
+theorem State.ZonesOk.dropAttack {s : State} {b : Attack} (h : s.ZonesOk) : (s.dropAttack b).ZonesOk := by
+  unfold State.dropAttack
+  split
+  · exact State.ZonesOk.players h rfl rfl
+  · exact h
+
+/-- 改变攻击对象（`State.redirect`）：场上的卡不变 -/
+theorem State.ZonesOk.redirect {s : State} {x : Option Source} {d : Option Nat} (h : s.ZonesOk) :
+    (s.redirect x d).ZonesOk := by
+  unfold State.redirect
+  split
+  · split
+    · exact State.ZonesOk.players h rfl rfl
+    · exact h
+  · exact h
+
 /-- 攻击无力化：这次攻击结束，战斗阶段也结束的话 `State.endBattlePhase` -/
-theorem State.ZonesOk.endAttack {s : State} {endBattle : Bool} (h : s.ZonesOk) :
-    (if endBattle then ({ s with battle := none } : State).endBattlePhase else { s with battle := none }).ZonesOk := by
-  have h1 : ({ s with battle := none } : State).ZonesOk := State.ZonesOk.players h rfl rfl
+theorem State.ZonesOk.endAttack {s : State} {b : Attack} {endBattle : Bool} (h : s.ZonesOk) :
+    (if endBattle then (s.dropAttack b).endBattlePhase else s.dropAttack b).ZonesOk := by
+  have h1 : (s.dropAttack b).ZonesOk := h.dropAttack
   cases endBattle
   · exact h1
   · exact h1.endBattlePhase
@@ -768,7 +785,18 @@ theorem State.ZonesOk.cancelAttack {s : State} (h : s.ZonesOk) : s.cancelAttack.
   unfold State.cancelAttack
   split
   · split
-    · exact State.ZonesOk.players h rfl rfl
+    · exact h.dropAttack
+    · exact h
+  · exact h
+
+/-- 破坏攻击的怪兽（和攻击对象）、给与伤害、回复（`State.smite`） -/
+theorem State.ZonesOk.smite {s : State} {who : Side} {z : Smite} {a : Nat} {d : Option Nat} {x : Option Source}
+    (h : s.ZonesOk) : (s.smite who z a d x).ZonesOk := by
+  unfold State.smite
+  split
+  · split
+    · dsimp only
+      split <;> zones_tac
     · exact h
   · exact h
 
@@ -1372,6 +1400,26 @@ theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option 
         | exact h
         | exact h.reposAt.reposAt.cancelAttack
         | exact h.reposAt.reposAt
+  | redirect q =>
+    cases q with
+    | direct burn =>
+      simp only [State.resolve]
+      split
+      · split
+        · split
+          · split
+            · exact State.ZonesOk.redirect (by zones_tac)
+            · exact h
+          · exact h
+        · exact h
+      · exact h.redirect
+    | _ =>
+      rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ | _ | _ | _ | _ | _ | _ | ⟨ids⟩ <;>
+        simp only [State.resolve] <;> first | exact h | exact h.redirect
+  | smite z =>
+    rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ | _ | _ | _ | _ | _ | _ |
+      ⟨_ | ⟨a, _ | ⟨b, _ | ⟨c, l⟩⟩⟩⟩ <;>
+      simp only [State.resolve] <;> first | exact h | exact h.smite
   | _ =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       zones_tac
@@ -1642,12 +1690,6 @@ theorem State.ZonesOk.linkBody {s : State} (neg : List Nat) (pos : Nat) (l : Lin
   · exact State.ZonesOk.riseBody neg pos l _ h
   · exact State.ZonesOk.resolveBody neg pos l h
 
-theorem State.ZonesOk.resolveLink {s : State} (neg : List Nat) (pos : Nat) (l : Link) (h : s.ZonesOk) :
-    (s.resolveLink neg pos l).1.ZonesOk :=
-  State.ZonesOk.stopAttack <|
-    State.ZonesOk.regrip <| State.ZonesOk.addPending <| State.ZonesOk.forget <| State.ZonesOk.notice <|
-      State.ZonesOk.linkBody neg pos l (State.ZonesOk.missTiming h)
-
 /-! ## 战斗 -/
 
 theorem State.ZonesOk.fight {s : State} (b : Attack) (a d : Monster) (h : s.ZonesOk) :
@@ -1686,6 +1728,37 @@ theorem State.ZonesOk.strike {s : State} (b : Attack) (h : s.ZonesOk) : (s.strik
     · exact State.ZonesOk.fightHeld _ _ _ h
     · exact h
   · exact h
+
+/-- 马上进行伤害计算（`State.calcNow`） -/
+theorem State.ZonesOk.calcNow {s : State} (b : Attack) (h : s.ZonesOk) : (s.calcNow b).ZonesOk :=
+  State.ZonesOk.notice (State.ZonesOk.addPending (State.ZonesOk.strike b h))
+
+/-- 特殊召唤之后改变攻击对象、马上进行伤害计算（`State.lureTo`、`State.lured`） -/
+theorem State.ZonesOk.lureTo {s : State} (x : Source) (z : Lure) (id : Nat) (h : s.ZonesOk) :
+    (s.lureTo x z id).ZonesOk := by
+  unfold State.lureTo
+  split
+  · split
+    · split
+      · exact State.ZonesOk.calcNow _ (State.ZonesOk.players h rfl rfl)
+      · dsimp only
+        split
+        · exact (State.ZonesOk.missTiming h.redirect).applySet
+        · exact h.redirect
+    · exact h
+  · exact h
+
+theorem State.ZonesOk.lured {s : State} (n : Nat) (l : Link) (h : s.ZonesOk) : (s.lured n l).ZonesOk := by
+  unfold State.lured
+  split
+  · exact State.ZonesOk.lureTo _ _ _ h
+  · exact h
+
+theorem State.ZonesOk.resolveLink {s : State} (neg : List Nat) (pos : Nat) (l : Link) (h : s.ZonesOk) :
+    (s.resolveLink neg pos l).1.ZonesOk :=
+  State.ZonesOk.stopAttack <|
+    State.ZonesOk.regrip <| State.ZonesOk.addPending <| State.ZonesOk.forget <| State.ZonesOk.notice <|
+      State.ZonesOk.lured _ _ <| State.ZonesOk.linkBody neg pos l (State.ZonesOk.missTiming h)
 
 /-- 要被战斗破坏的怪兽开始被战斗破坏（`State.fall`）：场上的卡不变 -/
 theorem State.ZonesOk.fall {s : State} (h : s.ZonesOk) : s.fall.ZonesOk :=
@@ -1734,6 +1807,11 @@ theorem State.ZonesOk.replay {s : State} (h : s.ZonesOk) : s.replay.ZonesOk :=
   State.ZonesOk.players (t := s.replay)
     (State.ZonesOk.modifyPlayer (side := .mine) (f := (·.spend 1)) (fun _ => rfl) (fun _ => rfl) h) rfl rfl
 
+/-- 改变了攻击对象之后打开窗口（`State.realign`）：场上的卡不变 -/
+theorem State.ZonesOk.realign {s : State} (b : Attack) (h : s.ZonesOk) : (s.realign b).ZonesOk :=
+  State.ZonesOk.players (t := s.realign b)
+    (State.ZonesOk.modifyPlayer (side := .mine) (f := (·.spend 1)) (fun _ => rfl) (fun _ => rfl) h) rfl rfl
+
 theorem State.ZonesOk.afterChain {s : State} (h : s.ZonesOk) : s.afterChain.ZonesOk := by
   unfold State.afterChain
   split
@@ -1749,15 +1827,16 @@ theorem State.ZonesOk.afterChain {s : State} (h : s.ZonesOk) : s.afterChain.Zone
             · exact h.replay
             · exact State.ZonesOk.players h rfl rfl
           · split
-            · exact State.ZonesOk.battleStart _ h
+            · split
+              · exact h.realign _
+              · exact State.ZonesOk.battleStart _ h
             · exact State.ZonesOk.players h rfl rfl
         · split
           · exact State.ZonesOk.players h rfl rfl
           · exact State.ZonesOk.endDamageStep h
         · dsimp only
           split
-          · exact State.ZonesOk.players (State.ZonesOk.notice (State.ZonesOk.addPending (State.ZonesOk.strike b h)))
-              rfl rfl
+          · exact State.ZonesOk.players (State.ZonesOk.calcNow b h) rfl rfl
           · exact State.ZonesOk.afterBattle (State.ZonesOk.concludes (State.ZonesOk.damageCalc b h))
         · exact State.ZonesOk.afterBattle (State.ZonesOk.concludes (State.ZonesOk.battleBreak b h.fall))
         · exact State.ZonesOk.players h rfl rfl

@@ -1116,6 +1116,8 @@ class Run:
             # Weighbridge (`Effect.foeKeep`): the Lean side names the monster that stays, ygopro asks for the others
             return [self.monster_ref(t["side"], i, s) for i in range(len(s[t["side"]]["monsters"]))
                     if i != t["idx"]], "choice"
+        if k == "alt":      # Call of the Earthbound (`Redirect.free`): a direct attack, no card (`step`)
+            return [], "choice"
         if k in ("monster", "take"):
             # "take": a monster to take control of (`Effect.control`); its zone is answered at resolution
             return [self.monster_ref(t["side"], t["idx"], s, removed if t["side"] == side else None)], "target"
@@ -1341,7 +1343,7 @@ class Run:
                                 ("code", self.ctx.code(nm), SIDE[x["side"]], MZONE if x["monster"] else SZONE))
                     if not x["monster"]:
                         self.chain_targets[cid] = nm
-            if refs or t["kind"] != "many":
+            if refs or t["kind"] not in ("many", "alt"):
                 self.plan.append({"what": what, "refs": refs, "many": t["kind"] == "many"})
             if t["kind"] == "many":
                 # ygopro asks the position of each copy it summons face-up in either position (POS_FACEUP)
@@ -1514,6 +1516,17 @@ class Run:
                 # script asks whether to summon (`Duel.SelectYesNo`, the string of the card itself) before selecting
                 # the copies; a monster's trigger has no card on the chain, so the copies left there say which
                 self.respond(1 if t["picks"] else 0)
+                return
+            if qn == "SELECT_OPTION" and mine and set(q["options"]) <= {1213, 1214}:
+                # Call of the Earthbound (`Redirect.free`): "attack directly" (1213) or "select an attack target"
+                # (1214), then the monster
+                want = 1213 if isinstance(t, dict) and t["kind"] == "alt" else 1214
+                if want not in q["options"]:
+                    raise Desync(f"the Lean choice {a['repr']} is not among ygopro's options {q['options']}")
+                self.respond(q["options"].index(want))
+                if want == 1213:
+                    return
+                self.advance()
                 return
             if qn == "SELECT_POSITION" and mine and self.first_match(q):
                 intent = next((i for i in self.plan if i["what"] == "choice"), None)

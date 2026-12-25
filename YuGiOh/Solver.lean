@@ -943,8 +943,32 @@ theorem State.mem_choiceTargets {s : State} {who : Side} {e : Effect} {t : Optio
       simp only [Bool.and_eq_true] at hok
       exact ⟨_, rfl, List.mem_append_right _ (State.mem_swarmTargets hok.1)⟩
     · contradiction
-  -- 选场上的怪兽：最高的 1 只（`destroyTop`）、双方各选 1 只交换（`trade`、`cede`）、对方留下的 1 只（`foeKeep`）
-  iterate 4
+  -- 选场上的怪兽：最高的 1 只（`destroyTop`）
+  · rename_i side i
+    split at h
+    · rename_i m hm
+      have hi := lt_length_of_getElem? hm
+      refine ⟨_, rfl, List.mem_append_right _ ?_⟩
+      cases side <;> simp [State.effectTargets, hi]
+    · contradiction
+  -- 改变攻击对象（`redirect`）：直接攻击，或者对方的怪兽
+  · split at h
+    · split at h
+      · split at h
+        · contradiction
+        · split at h
+          · exact ⟨_, rfl, List.mem_append_right _ (List.mem_cons_self ..)⟩
+          · rename_i i
+            split at h
+            · rename_i d hd
+              exact ⟨_, rfl, List.mem_append_right _ (List.mem_cons_of_mem _
+                (List.mem_map.2 ⟨i, List.mem_range.2 (lt_length_of_getElem? hd), rfl⟩))⟩
+            · contradiction
+          · contradiction
+      · contradiction
+    · contradiction
+  -- 双方各选 1 只交换（`trade`、`cede`）、对方留下的 1 只（`foeKeep`）
+  iterate 3
     · rename_i side i
       split at h
       · rename_i m hm
@@ -968,6 +992,7 @@ theorem State.lift_choiceTargets (s : State) (l : Link) (w : Side) (e : Effect) 
       simp only [State.choiceTargets, State.effectTargets]
       generalize d.lead w = v
       cases l.who <;> cases w <;> cases v <;> rfl
+    | redirect r => cases r <;> cases l.who <;> cases w <;> rfl
     | _ => cases l.who <;> cases w <;> rfl
   · rfl
 

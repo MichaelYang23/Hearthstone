@@ -865,4 +865,610 @@ theorem puzzle590_rules :
       [("机巧桶 真九六", true)]], []), some ([[], [("机巧桶 真九六", true)]], ["黑魔术师", "银牙狼"]), some ([[("黑魔术师", false),
       ("银牙狼", false)], []], [])] := by decide +kernel
 
+/-! ## 残局 591：星光体障壁、二重防御者
+
+自己场上有元素英雄 火焰翼侠（攻 2100，战斗破坏怪兽送去墓地时给与那只怪兽的攻击力数值的伤害）、双生精灵（攻 1900）和狂暴恶魔（攻 1800，贯穿）；
+对手场上有守备表示的恶魔召唤（攻 2500 / 守 1200）和岩石巨兵（守 2000），表侧表示的星光体障壁（对方怪兽攻击自己怪兽的场合，可以变成直接攻击）和
+二重防御者（有 2 只以上守备表示怪兽时，1 回合 1 次可以让对方的攻击无效），基本分 2100。
+
+双生精灵先攻击恶魔召唤，把二重防御者骗出来，火焰翼侠再攻击恶魔召唤：对手不用障壁的话受到 2500 的效果伤害，用了的话受到 2100 的直接攻击。 -/
+
+def puzzle591 (lp : Nat) : State :=
+  State.setup { monsters := [elementalHEROFlameWingman.toMonster, geminiElf.toMonster, madArchfiend.toMonster] }
+    { lp, monsters := [summonedSkull.toMonster .defense, giantSoldierOfStone.toMonster .defense],
+      spellTraps := [faceUp astralBarrier, faceUp doubleDefender] }
+
+theorem puzzle591_line :
+    (puzzle591 2100).isLethal [.toBattle, .pass, .pass, .attack 1 (some 0), .pass, .trigger 0 none, .pass,
+      .pass, .attack 0 (some 0), .trigger 0 none, .pass, .pass, .pass, .pass] = true := by decide +kernel
+
+theorem puzzle591_wins : (puzzle591 2100).Wins := by win_search
+
+theorem puzzle591_lp2101 : ¬ (puzzle591 2101).Wins := by no_win_search
+
+/-- 星光体障壁把对怪兽的攻击变成直接攻击，每次攻击都可以用；处理时星光体障壁被破坏了的话攻击照常进行；直接攻击时不诱发。二重防御者要 2 只以上表侧守备表示的怪兽，让攻击无效，1 回合 1 次。
+两张一起发动的话后发动的先处理，攻击无效之后星光体障壁不处理。结果是（双方的基本分，双方的怪兽） -/
+theorem puzzle591_rules :
+    let s := fun (o : List Monster) (x : List SetCard) => State.setup
+      { monsters := [elementalHEROFlameWingman.toMonster, geminiElf.toMonster, madArchfiend.toMonster],
+        spellTraps := [mysticalSpaceTyphoon.toSet] }
+      { monsters := o, spellTraps := x };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      ([t.me.lp, t.opp.lp], [t.me, t.opp].map fun p => p.monsters.map (·.name));
+    let go := [Action.toBattle, .pass, .pass];
+    let d := [summonedSkull.toMonster .defense, giantSoldierOfStone.toMonster .defense];
+    let a := s d [faceUp astralBarrier, mysticalSpaceTyphoon.toSet];
+    let b := s d [faceUp doubleDefender, mysticalSpaceTyphoon.toSet];
+    let c := s d [faceUp astralBarrier, faceUp doubleDefender, mysticalSpaceTyphoon.toSet];
+    let one := s [summonedSkull.toMonster .defense, wattkid.toMonster]
+      [faceUp doubleDefender, mysticalSpaceTyphoon.toSet];
+    let use := [Action.trigger 0 none, .pass, .pass];
+    [see a (go ++ .attack 0 (some 0) :: use ++ [.pass, .pass]),
+      see a (go ++ .attack 0 (some 0) :: use ++ [.pass, .pass, .attack 1 (some 0)] ++ use ++ [.pass, .pass]),
+      see a (go ++ [.attack 0 (some 0), .pass, .pass, .pass, .pass, .pass]),
+      see a (go ++ [.attack 0 (some 0), .trigger 0 none, .activateSet 0 (some (.spellTrap .opp 0)), .pass, .pass,
+        .pass, .pass]),
+      see (s [] [faceUp astralBarrier, mysticalSpaceTyphoon.toSet]) (go ++ [.attack 0 none, .trigger 0 none]),
+      see b (go ++ .attack 0 (some 0) :: use),
+      see b (go ++ .attack 0 (some 0) :: use ++ [.attack 0 (some 0)]),
+      see b (go ++ .attack 0 (some 0) :: use ++ [.attack 1 (some 0), .trigger 0 none]),
+      see b (go ++ .attack 0 (some 0) :: use ++ [.attack 1 (some 0), .pass, .pass, .pass, .pass]),
+      see one (go ++ [.attack 0 (some 0), .trigger 0 none]),
+      see one (go ++ [.attack 0 (some 0), .pass, .pass, .pass, .pass]),
+      see c (go ++ [.attack 0 (some 0), .trigger 0 none, .trigger 0 none, .pass, .pass]),
+      see c (go ++ [.attack 0 (some 0), .trigger 1 none, .trigger 0 none, .pass, .pass]),
+      see c (go ++ [.attack 0 (some 0), .pass, .trigger 0 none, .pass, .pass])] =
+    [some ([8000, 5900], [["元素英雄 火焰翼侠", "双生精灵", "狂暴恶魔"], ["恶魔召唤", "岩石巨兵"]]), some ([8000, 4000], [["元素英雄 火焰翼侠",
+      "双生精灵", "狂暴恶魔"], ["恶魔召唤", "岩石巨兵"]]), some ([8000, 8000], [["元素英雄 火焰翼侠", "双生精灵", "狂暴恶魔"], ["岩石巨兵"]]),
+      some ([8000, 8000], [["元素英雄 火焰翼侠", "双生精灵", "狂暴恶魔"], ["岩石巨兵"]]), none, some ([8000, 8000], [["元素英雄 火焰翼侠",
+      "双生精灵", "狂暴恶魔"], ["恶魔召唤", "岩石巨兵"]]), none, none, some ([8000, 8000], [["元素英雄 火焰翼侠", "双生精灵", "狂暴恶魔"],
+      ["岩石巨兵"]]), none, some ([8000, 8000], [["元素英雄 火焰翼侠", "双生精灵", "狂暴恶魔"], ["电气小子"]]), some ([8000, 8000],
+      [["元素英雄 火焰翼侠", "双生精灵", "狂暴恶魔"], ["恶魔召唤", "岩石巨兵"]]), some ([8000, 8000], [["元素英雄 火焰翼侠", "双生精灵", "狂暴恶魔"],
+      ["恶魔召唤", "岩石巨兵"]]), some ([8000, 8000], [["元素英雄 火焰翼侠", "双生精灵", "狂暴恶魔"], ["恶魔召唤", "岩石巨兵"]])] := by decide +kernel
+
+/-! ## 残局 592：地缚灵的引诱
+
+自己场上有黑魔术师（攻 2500）、双生精灵（攻 1900）和银牙狼（攻 1200）；对手场上有幻壳龙（攻 2000）和电气小子（攻 1000），盖放着地缚灵的引诱
+（对方怪兽攻击宣言时，由对手重新选择攻击对象），基本分 1500。
+
+黑魔术师先攻击幻壳龙。对手把攻击对象换成电气小子的话受到 2500 - 1000 = 1500；不换的话是 500 + 900 + 1200。
+双生精灵先攻击电气小子的话，对手会把攻击对象换成幻壳龙。 -/
+
+def puzzle592 (lp : Nat) : State :=
+  State.setup { monsters := [darkMagician.toMonster, geminiElf.toMonster, silverFang.toMonster] }
+    { lp, monsters := [mysteryShellDragon.toMonster, wattkid.toMonster], spellTraps := [callOfTheEarthbound.toSet] }
+
+theorem puzzle592_line :
+    (puzzle592 1500).isLethal [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .activateSet 0 none, .pass,
+      .pass, .choose (some (.monster .opp 1)), .pass, .pass, .pass, .pass] = true := by decide +kernel
+
+theorem puzzle592_wins : (puzzle592 1500).Wins := by win_search
+
+theorem puzzle592_lp1501 : ¬ (puzzle592 1501).Wins := by no_win_search
+
+/-- 地缚灵的引诱由对手重新选择攻击对象，里侧表示的怪兽也可以选，原来的对象不能选，对手有怪兽的话不能选直接攻击；没有别的可以选的话不能发动。换了对象之后可以再连锁一次（重新选择之后的窗口），
+然后进行战斗。结果是（双方的基本分，双方的怪兽） -/
+theorem puzzle592_rules :
+    let s := fun (o : List Monster) (x : List SetCard) => State.setup
+      { monsters := [darkMagician.toMonster, geminiElf.toMonster], spellTraps := [mysticalSpaceTyphoon.toSet] }
+      { monsters := o, spellTraps := x };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      ([t.me.lp, t.opp.lp], [t.me, t.opp].map fun p => p.monsters.map (·.name));
+    let go := [Action.toBattle, .pass, .pass];
+    let x := [callOfTheEarthbound.toSet, mysticalSpaceTyphoon.toSet];
+    let a := s [mysteryShellDragon.toMonster, wattkid.toMonster, giantSoldierOfStone.toMonster .faceDown] x;
+    let act := [Action.pass, .activateSet 0 none, .pass, .pass];
+    [see a (go ++ .attack 0 (some 1) :: act ++ [.choose (some (.monster .opp 0)), .pass, .pass, .pass, .pass]),
+      see a (go ++ .attack 0 (some 1) :: act ++ [.choose (some (.monster .opp 2)), .pass, .pass, .pass, .pass]),
+      see a (go ++ .attack 0 (some 1) :: act ++ [.choose (some (.monster .opp 0)), .pass, .pass]),
+      see a (go ++ .attack 0 (some 1) :: act ++ [.choose (some (.monster .opp 1))]),
+      see a (go ++ .attack 0 (some 1) :: act ++ [.choose (some (.alt 0))]),
+      see (s [wattkid.toMonster] x) (go ++ [.attack 0 (some 0), .pass, .activateSet 0 none]),
+      see (s [] x) (go ++ [.attack 0 none, .pass, .activateSet 0 none])] =
+    [some ([8000, 7500], [["黑魔术师", "双生精灵"], ["电气小子", "岩石巨兵"]]), some ([8000, 8000], [["黑魔术师", "双生精灵"], ["幻壳龙",
+      "电气小子"]]), some ([8000, 8000], [["黑魔术师", "双生精灵"], ["幻壳龙", "电气小子", "岩石巨兵"]]), none, none, none, none] := by
+      decide +kernel
+
+/-- 攻击的怪兽可以直接攻击的话（人造人7号），地缚灵的引诱可以把攻击变成直接攻击，也可以把直接攻击变成对怪兽的攻击；已经是直接攻击的话不能再选直接攻击。只有 1 只怪兽被攻击时可以选直接攻击。
+结果是（双方的基本分，双方的怪兽） -/
+theorem puzzle592_direct_rules :
+    let s := fun (o : List Monster) => State.setup
+      { monsters := [jinzo7.toMonster, geminiElf.toMonster], spellTraps := [mysticalSpaceTyphoon.toSet] }
+      { monsters := o, spellTraps := [callOfTheEarthbound.toSet, mysticalSpaceTyphoon.toSet] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      ([t.me.lp, t.opp.lp], [t.me, t.opp].map fun p => p.monsters.map (·.name));
+    let go := [Action.toBattle, .pass, .pass];
+    let act := [Action.pass, .activateSet 0 none, .pass, .pass];
+    let a := s [mysteryShellDragon.toMonster, wattkid.toMonster];
+    let b := s [wattkid.toMonster];
+    [see a (go ++ .attack 0 none :: act ++ [.choose (some (.monster .opp 0)), .pass, .pass, .pass, .pass]),
+      see a (go ++ .attack 0 none :: act ++ [.choose (some (.alt 0))]),
+      see a (go ++ .attack 0 (some 1) :: act ++ [.choose (some (.alt 0)), .pass, .pass]),
+      see a (go ++ .attack 0 (some 1) :: act ++ [.choose (some (.monster .opp 0)), .pass, .pass, .pass, .pass]),
+      see b (go ++ .attack 0 (some 0) :: act ++ [.choose (some (.alt 0)), .pass, .pass]),
+      see b (go ++ .attack 0 none :: act ++ [.choose (some (.monster .opp 0)), .pass, .pass, .pass, .pass])] =
+    [some ([6500, 8000], [["双生精灵"], ["幻壳龙", "电气小子"]]), none, some ([8000, 7500], [["人造人7号", "双生精灵"], ["幻壳龙",
+      "电气小子"]]), some ([6500, 8000], [["双生精灵"], ["幻壳龙", "电气小子"]]), some ([8000, 7500], [["人造人7号", "双生精灵"],
+      ["电气小子"]]), some ([7500, 8000], [["双生精灵"], ["电气小子"]])] := by decide +kernel
+
+/-! ## 残局 593：死体守卫者
+
+自己场上有黑魔术师、双生精灵和巨斧袭击者（攻 1700）；对手场上有守备表示的死体守卫者（守 1900，别的怪兽被选择作为攻击对象时可以把攻击对象变成自己，
+被破坏送去墓地时让对方 1 只怪兽的攻击力下降 1000）和银牙狼（攻 1200），基本分 1400。
+
+黑魔术师先把死体守卫者破坏，对手让双生精灵的攻击力下降到 900：巨斧袭击者攻击银牙狼，双生精灵直接攻击，500 + 900 = 1400。
+让巨斧袭击者下降的话是 700 + 700 = 1400。 -/
+
+def puzzle593 (lp : Nat) : State :=
+  State.setup { monsters := [darkMagician.toMonster, geminiElf.toMonster, axeRaider.toMonster] }
+    { lp, monsters := [ghostGardna.toMonster .defense, silverFang.toMonster] }
+
+theorem puzzle593_line :
+    (puzzle593 1400).isLethal [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass,
+      .trigger 0 (some (.monster .mine 1)), .pass, .pass, .attack 2 (some 0), .pass, .pass, .pass, .pass,
+      .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide +kernel
+
+theorem puzzle593_wins : (puzzle593 1400).Wins := by win_search
+
+theorem puzzle593_lp1401 : ¬ (puzzle593 1401).Wins := by no_win_search
+
+/-- 死体守卫者只在别的表侧表示的怪兽被选择作为攻击对象时诱发，变成攻击对象之后不会再诱发一次；自己是里侧表示的话不诱发；处理时已经被破坏的话攻击对象不变。被战斗、效果破坏送去墓地时
+让对方 1 只怪兽的攻击力下降 1000。两只死体守卫者可以互相代替。结果是（双方的基本分，自己的攻击力，双方的怪兽） -/
+theorem puzzle593_rules :
+    let s := fun (o : List Monster) => State.setup
+      { monsters := [darkMagician.toMonster, geminiElf.toMonster, axeRaider.toMonster],
+        spellTraps := [mysticalSpaceTyphoon.toSet, raigekiBreak.toSet], hand := [hyo] }
+      { monsters := o, spellTraps := [mysticalSpaceTyphoon.toSet] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      ([t.me.lp, t.opp.lp], t.atksOf .mine, [t.me, t.opp].map fun p => p.monsters.map (·.name));
+    let go := [Action.toBattle, .pass, .pass];
+    let g := ghostGardna.toMonster .defense;
+    let a := s [g, silverFang.toMonster];
+    let use := [Action.trigger 0 none, .pass, .pass];
+    let fell := fun i => [Action.trigger 0 (some (.monster .mine i)), .pass, .pass];
+    [see a (go ++ .attack 1 (some 1) :: use ++ [.pass, .pass, .pass, .pass]),
+      see a (go ++ .attack 0 (some 1) :: use ++ [.pass, .pass, .pass, .pass] ++ fell 1),
+      see a (go ++ .attack 0 (some 1) :: use ++ [.pass, .pass, .pass, .pass] ++ fell 0),
+      see a (go ++ .attack 1 (some 1) :: use ++ [.pass, .pass]),
+      see a (go ++ [.attack 1 (some 1), .pass, .pass, .pass, .pass, .pass]),
+      see a (go ++ [.attack 1 (some 0), .trigger 0 none]),
+      see (s [ghostGardna.toMonster .faceDown, silverFang.toMonster]) (go ++ [.attack 1 (some 1), .trigger 0 none]),
+      see a (go ++ [.attack 1 (some 1), .trigger 0 none, .activateSet 1 (some (.monster .opp 0)) [0], .pass, .pass] ++
+        fell 0),
+      see a (.activateSet 1 (some (.monster .opp 0)) [0] :: .pass :: .pass :: fell 2),
+      see (s [g, ghostGardna.toMonster .defense]) (go ++ [.attack 0 (some 0), .trigger 0 none]),
+      see (s [g, ghostGardna.toMonster .defense]) (go ++ .attack 1 (some 0) :: use ++ [.pass, .pass])] =
+    [some ([8000, 8000], [2500, 1900, 1700], [["黑魔术师", "双生精灵", "巨斧袭击者"], ["死体守卫者", "银牙狼"]]), some ([8000, 8000],
+      [2500, 900, 1700], [["黑魔术师", "双生精灵", "巨斧袭击者"], ["银牙狼"]]), some ([8000, 8000], [1500, 1900, 1700],
+      [["黑魔术师", "双生精灵", "巨斧袭击者"], ["银牙狼"]]), some ([8000, 8000], [2500, 1900, 1700], [["黑魔术师", "双生精灵", "巨斧袭击者"],
+      ["死体守卫者", "银牙狼"]]), some ([8000, 7300], [2500, 1900, 1700], [["黑魔术师", "双生精灵", "巨斧袭击者"], ["死体守卫者"]]), none,
+      none, some ([8000, 8000], [1500, 1900, 1700], [["黑魔术师", "双生精灵", "巨斧袭击者"], ["银牙狼"]]), some ([8000, 8000],
+      [2500, 1900, 700], [["黑魔术师", "双生精灵", "巨斧袭击者"], ["银牙狼"]]), some ([8000, 8000], [2500, 1900, 1700],
+      [["黑魔术师", "双生精灵", "巨斧袭击者"], ["死体守卫者", "死体守卫者"]]), some ([8000, 8000], [2500, 1900, 1700], [["黑魔术师",
+      "双生精灵", "巨斧袭击者"], ["死体守卫者", "死体守卫者"]])] := by decide +kernel
+
+/-! ## 残局 594：二重巴塞舞姿
+
+自己基本分 1500，场上有黑魔术师、双生精灵和银牙狼；对手场上有幻壳龙（攻 2000）和电气小子（攻 1000），盖放着二重巴塞舞姿
+（对方怪兽向攻击表示怪兽攻击宣言时，给与对方那只怪兽的攻击力数值的伤害，攻击变成直接攻击），基本分 1500。
+
+攻击幻壳龙的话会受到 2000 伤害而输掉。黑魔术师攻击电气小子：对手发动的话受到 1000 伤害，再直接攻击 2500；不发动的话正好 1500。 -/
+
+def puzzle594 (lp : Nat) : State :=
+  State.setup { lp := 1500, monsters := [darkMagician.toMonster, geminiElf.toMonster, silverFang.toMonster] }
+    { lp, monsters := [mysteryShellDragon.toMonster, wattkid.toMonster], spellTraps := [doblePasse.toSet] }
+
+theorem puzzle594_line :
+    (puzzle594 1500).isLethal [.toBattle, .pass, .pass, .attack 0 (some 1), .pass, .activateSet 0 none, .pass,
+      .pass, .pass, .pass] = true := by decide +kernel
+
+theorem puzzle594_wins : (puzzle594 1500).Wins := by win_search
+
+theorem puzzle594_lp1501 : ¬ (puzzle594 1501).Wins := by no_win_search
+
+/-- 二重巴塞舞姿给与被攻击怪兽的攻击力数值的伤害，然后攻击变成直接攻击，那只怪兽不会被破坏；基本分被伤害减到 0 的话直接攻击之前就输了；守备表示、里侧表示的怪兽被攻击时、直接攻击时不能发动。
+结果是（双方的基本分，双方的怪兽） -/
+theorem puzzle594_rules :
+    let s := fun (n : Nat) (o : List Monster) => State.setup
+      { lp := n, monsters := [darkMagician.toMonster, geminiElf.toMonster], spellTraps := [mysticalSpaceTyphoon.toSet] }
+      { monsters := o, spellTraps := [doblePasse.toSet, mysticalSpaceTyphoon.toSet] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      ([t.me.lp, t.opp.lp], [t.me, t.opp].map fun p => p.monsters.map (·.name));
+    let go := [Action.toBattle, .pass, .pass];
+    let o := [mysteryShellDragon.toMonster, wattkid.toMonster .defense];
+    let act := [Action.pass, .activateSet 0 none, .pass, .pass];
+    [see (s 8000 o) (go ++ .attack 0 (some 0) :: act),
+      see (s 8000 o) (go ++ .attack 0 (some 0) :: act ++ [.pass, .pass]),
+      see (s 8000 o) (go ++ .attack 1 (some 0) :: act ++
+        [.pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass]),
+      see (s 2000 o) (go ++ .attack 0 (some 0) :: act),
+      see (s 8000 o) (go ++ [.attack 0 (some 1), .pass, .activateSet 0 none]),
+      see (s 8000 [mysteryShellDragon.toMonster .faceDown]) (go ++ [.attack 0 (some 0), .pass, .activateSet 0 none]),
+      see (s 8000 []) (go ++ [.attack 0 none, .pass, .activateSet 0 none])] =
+    [some ([6000, 8000], [["黑魔术师", "双生精灵"], ["幻壳龙", "电气小子"]]), some ([6000, 5500], [["黑魔术师", "双生精灵"], ["幻壳龙",
+      "电气小子"]]), some ([6000, 5600], [["黑魔术师", "双生精灵"], ["电气小子"]]), some ([0, 8000], [["黑魔术师", "双生精灵"], ["幻壳龙",
+      "电气小子"]]), none, none, none] := by decide +kernel
+
+/-! ## 残局 595：诱饵龙
+
+自己基本分 2000，场上有青眼白龙（攻 3000）、黑魔术师（攻 2500）和银牙狼（攻 1200）；对手场上有诱饵龙（攻 300，被选择作为攻击对象时从墓地把 7 星以上的龙族怪兽特殊召唤，
+和那只怪兽进行伤害计算），墓地有真红眼黑龙（攻 2400）、新月龙（攻 2200）和邪恶骑士龙（攻 2350），基本分 750。
+
+青眼白龙攻击诱饵龙，对手特殊召唤真红眼黑龙，600。这时真红眼黑龙又在墓地里了，黑魔术师直接攻击诱饵龙的话只有 100；先让银牙狼攻击，把真红眼黑龙引出来留在场上，
+黑魔术师再攻击诱饵龙，对手只剩邪恶骑士龙，150。 -/
+
+def puzzle595 (lp : Nat) : State :=
+  State.setup { lp := 2000, monsters := [blueEyesWhiteDragon.toMonster, darkMagician.toMonster, silverFang.toMonster] }
+    { lp, monsters := [decoyDragon.toMonster], grave := [redEyesBlackDragon, mikazukinoyaiba, serpentNightDragon] }
+
+theorem puzzle595_line :
+    (puzzle595 750).isLethal [.toBattle, .pass, .pass, .attack 0 (some 0), .trigger 0 (some (.grave .opp 0)),
+      .pass, .pass, .attack 2 (some 0), .trigger 0 (some (.grave .opp 2)), .pass, .pass, .attack 1 (some 0),
+      .trigger 0 (some (.grave .opp 1)), .pass, .pass] = true := by decide +kernel
+
+theorem puzzle595_wins : (puzzle595 750).Wins := by win_search
+
+theorem puzzle595_lp751 : ¬ (puzzle595 751).Wins := by no_win_search
+
+/-- 诱饵龙被选择作为攻击对象时必须发动，从墓地把 7 星以上的龙族怪兽特殊召唤，马上和它进行伤害计算（4 星的紫翠玉龙不行）。连锁中诱饵龙被破坏的话照样处理；攻击的怪兽变成里侧守备表示的话只特殊召唤。
+银牙狼被攻击时不诱发。结果是（双方的基本分，双方的怪兽） -/
+theorem puzzle595_rules :
+    let s := fun (m : Monster) => State.setup
+      { monsters := [m, geminiElf.toMonster], hand := [hyo], spellTraps := [raigekiBreak.toSet, bookOfMoon.toSet] }
+      { monsters := [decoyDragon.toMonster, silverFang.toMonster],
+        grave := [blueEyesWhiteDragon, alexandriteDragon, triHornedDragon, mikazukinoyaiba, serpentNightDragon],
+        spellTraps := [mysticalSpaceTyphoon.toSet] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      ([t.me.lp, t.opp.lp], [t.me, t.opp].map fun p => p.monsters.map (·.name));
+    let go := [Action.toBattle, .pass, .pass];
+    let a := s darkMagician.toMonster;
+    let call := fun i => [Action.trigger 0 (some (.grave .opp i)), .pass, .pass];
+    let aim := [Action.trigger 0 (some (.grave .opp 0))];
+    [see a (go ++ .attack 0 (some 0) :: call 0),
+      see a (go ++ .attack 0 (some 0) :: call 2),
+      see (s blueEyesWhiteDragon.toMonster) (go ++ .attack 0 (some 0) :: call 0),
+      see (s blueEyesWhiteDragon.toMonster) (go ++ .attack 0 (some 0) :: call 2),
+      see a (go ++ [.attack 0 (some 0), .trigger 0 (some (.grave .opp 1))]),
+      see a (go ++ [.attack 0 (some 0), .pass]),
+      see a (go ++ .attack 0 (some 0) :: aim ++ [.activateSet 0 (some (.monster .opp 0)) [0], .pass, .pass]),
+      see a (go ++ .attack 0 (some 0) :: aim ++ [.activateSet 1 (some (.monster .mine 0)), .pass, .pass]),
+      see a (go ++ .attack 0 (some 0) :: call 0 ++ .attack 0 (some 0) :: call 1),
+      see a (go ++ .attack 0 (some 1) :: [.pass, .pass, .pass, .pass, .attack 1 (some 0)] ++ call 2),
+      see a (go ++ .attack 0 (some 0) :: call 0 ++ [.attack 0 (some 0)])] =
+    [some ([7500, 8000], [["双生精灵"], ["诱饵龙", "银牙狼", "青眼白龙"]]), some ([7650, 8000], [["双生精灵"], ["诱饵龙", "银牙狼",
+      "三角魔龙"]]), some ([8000, 8000], [["双生精灵"], ["诱饵龙", "银牙狼"]]), some ([8000, 7850], [["青眼白龙", "双生精灵"], ["诱饵龙",
+      "银牙狼"]]), none, none, some ([7500, 8000], [["双生精灵"], ["银牙狼", "青眼白龙"]]), some ([8000, 8000], [["黑魔术师",
+      "双生精灵"], ["诱饵龙", "银牙狼", "青眼白龙"]]), some ([6550, 8000], [[], ["诱饵龙", "银牙狼", "青眼白龙", "三角魔龙"]]), some ([7050,
+      6700], [["黑魔术师"], ["诱饵龙", "三角魔龙"]]), some ([7500, 8000], [["双生精灵"], ["诱饵龙", "银牙狼", "青眼白龙"]])] := by decide +kernel
+
+/-- 诱饵龙的效果和星光体障壁、二重防御者一起诱发：必发的诱饵龙在连锁最下面，后处理。攻击先变成直接攻击的话，诱饵龙照样特殊召唤、进行伤害计算；先被无效的话只特殊召唤。结果是（双方的基本分，双方的怪兽） -/
+theorem puzzle595_chain_rules :
+    let s := fun (o : List Card) => State.setup
+      { monsters := [darkMagician.toMonster, geminiElf.toMonster], spellTraps := [mysticalSpaceTyphoon.toSet] }
+      { monsters := [decoyDragon.toMonster, giantSoldierOfStone.toMonster .defense, mysticalElf.toMonster .defense],
+        grave := [mikazukinoyaiba, blueEyesWhiteDragon], spellTraps := o.map (·.toFaceUp none) };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      ([t.me.lp, t.opp.lp], [t.me, t.opp].map fun p => p.monsters.map (·.name));
+    let go := [Action.toBattle, .pass, .pass, .attack 0 (some 0), .trigger 0 (some (.grave .opp 0))];
+    let a := s [astralBarrier];
+    let d := s [doubleDefender];
+    let both := s [astralBarrier, doubleDefender];
+    [see a (go ++ [.trigger 0 none, .pass, .pass]), see a (go ++ [.pass, .pass, .pass]),
+      see d (go ++ [.trigger 0 none, .pass, .pass]), see d (go ++ [.pass, .pass, .pass]),
+      see both (go ++ [.trigger 0 none, .trigger 0 none, .pass, .pass]),
+      see both (go ++ [.trigger 1 none, .trigger 0 none, .pass, .pass]),
+      see d (go ++ [.trigger 0 none, .pass, .pass, .attack 1 (some 1), .pass, .pass, .pass, .pass])] =
+    [some ([8000, 7700], [["黑魔术师", "双生精灵"], ["诱饵龙", "岩石巨兵", "圣精灵"]]), some ([8000, 7700], [["黑魔术师", "双生精灵"],
+      ["诱饵龙", "岩石巨兵", "圣精灵"]]), some ([8000, 8000], [["黑魔术师", "双生精灵"], ["诱饵龙", "岩石巨兵", "圣精灵", "新月龙"]]),
+      some ([8000, 7700], [["黑魔术师", "双生精灵"], ["诱饵龙", "岩石巨兵", "圣精灵"]]), some ([8000, 8000], [["黑魔术师", "双生精灵"],
+      ["诱饵龙", "岩石巨兵", "圣精灵", "新月龙"]]), some ([8000, 8000], [["黑魔术师", "双生精灵"], ["诱饵龙", "岩石巨兵", "圣精灵", "新月龙"]]),
+      some ([7900, 8000], [["黑魔术师", "双生精灵"], ["诱饵龙", "岩石巨兵", "圣精灵", "新月龙"]])] := by decide +kernel
+
+/-! ## 残局 596：通向进化的吊桥
+
+自己场上有黑魔术师、双生精灵和银牙狼；对手场上有电气小子（攻 1000），盖放着通向进化的吊桥（怪兽被选择作为攻击对象时，从墓地把「进化虫」怪兽特殊召唤，
+和那只怪兽进行伤害计算），墓地有进化虫·圣诱蛇（攻 100）和进化虫·西洛仙蜥（攻 700），基本分 3900。
+
+黑魔术师攻击电气小子，对手特殊召唤西洛仙蜥：2500 - 700 = 1800，双生精灵再攻击电气小子 900，银牙狼直接攻击 1200，一共 3900。 -/
+
+def puzzle596 (lp : Nat) : State :=
+  State.setup { monsters := [darkMagician.toMonster, geminiElf.toMonster, silverFang.toMonster] }
+    { lp, monsters := [wattkid.toMonster], grave := [evoltileNajasho, evoltileWestlo],
+      spellTraps := [evolutionaryBridge.toSet] }
+
+theorem puzzle596_line :
+    (puzzle596 3900).isLethal [.toBattle, .pass, .pass, .attack 0 (some 0), .pass,
+      .activateSet 0 (some (.grave .opp 1)), .pass, .pass, .attack 1 (some 0), .pass, .pass, .pass, .pass,
+      .attack 2 none, .pass, .pass, .pass, .pass] = true := by decide +kernel
+
+theorem puzzle596_wins : (puzzle596 3900).Wins := by win_search
+
+theorem puzzle596_lp3901 : ¬ (puzzle596 3901).Wins := by no_win_search
+
+/-- 通向进化的吊桥只能选「进化虫」怪兽，里侧表示的怪兽被攻击也可以发动，直接攻击时不能发动；火焰翼侠在这次伤害计算中战斗破坏了怪兽，效果照样诱发。攻击的怪兽连锁中被破坏、变成里侧守备表示的话
+只特殊召唤。结果是（双方的基本分，双方的怪兽） -/
+theorem puzzle596_rules :
+    let s := fun (m : Monster) (o : List Monster) => State.setup
+      { monsters := [m, geminiElf.toMonster], hand := [hyo], spellTraps := [raigekiBreak.toSet, bookOfMoon.toSet] }
+      { monsters := o, grave := [evoltileNajasho, blueEyesWhiteDragon, evoltileWestlo],
+        spellTraps := [evolutionaryBridge.toSet, mysticalSpaceTyphoon.toSet] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      ([t.me.lp, t.opp.lp], [t.me, t.opp].map fun p => p.monsters.map (·.name));
+    let go := [Action.toBattle, .pass, .pass];
+    let a := s darkMagician.toMonster [wattkid.toMonster];
+    let f := s elementalHEROFlameWingman.toMonster [wattkid.toMonster .faceDown];
+    let call := fun i => [Action.pass, .activateSet 0 (some (.grave .opp i)), .pass, .pass];
+    [see a (go ++ .attack 0 (some 0) :: call 0),
+      see a (go ++ .attack 0 (some 0) :: call 2),
+      see a (go ++ .attack 0 (some 0) :: call 0 ++ [.attack 1 (some 0), .pass, .pass, .pass, .pass]),
+      see a (go ++ [.attack 0 (some 0), .pass, .activateSet 0 (some (.grave .opp 1))]),
+      see f (go ++ .attack 0 (some 0) :: call 0 ++ [.trigger 0 none, .pass, .pass]),
+      see f (go ++ .attack 0 (some 0) :: call 2 ++ [.trigger 0 none, .pass, .pass, .attack 1 (some 0)]),
+      see (s darkMagician.toMonster []) (go ++ [.attack 0 none, .pass, .activateSet 0 (some (.grave .opp 0))]),
+      see a (go ++ [.attack 0 (some 0), .pass, .activateSet 0 (some (.grave .opp 0)),
+        .activateSet 0 (some (.monster .mine 0)) [0], .pass, .pass]),
+      see a (go ++ [.attack 0 (some 0), .pass, .activateSet 0 (some (.grave .opp 0)),
+        .activateSet 1 (some (.monster .mine 0)), .pass, .pass])] =
+    [some ([8000, 5600], [["黑魔术师", "双生精灵"], ["电气小子"]]), some ([8000, 6200], [["黑魔术师", "双生精灵"], ["电气小子"]]),
+      some ([8000, 4700], [["黑魔术师", "双生精灵"], []]), none, some ([8000, 5900], [["元素英雄 火焰翼侠", "双生精灵"], ["电气小子"]]),
+      some ([8000, 5900], [["元素英雄 火焰翼侠", "双生精灵"], ["电气小子"]]), none, some ([8000, 8000], [["双生精灵"], ["电气小子",
+      "进化虫·圣诱蛇"]]), some ([8000, 8000], [["黑魔术师", "双生精灵"], ["电气小子", "进化虫·圣诱蛇"]])] := by decide +kernel
+
+/-- 在攻击无力化（反击陷阱）后面不能连锁通向进化的吊桥；连锁在魔法筒、吸收盾后面的话先进行伤害计算，然后魔法筒、吸收盾什么都不做（攻击已经不能无效了），
+战斗的结果不变，火焰翼侠的效果照样诱发。诱饵龙和通向进化的吊桥在同一条连锁里的话只进行一次伤害计算。
+结果是（双方的基本分，双方的怪兽） -/
+theorem puzzle596_chain_rules :
+    let s := fun (m : Monster) (o : Card) (d : Monster) => State.setup
+      { monsters := [m, geminiElf.toMonster], spellTraps := [mysticalSpaceTyphoon.toSet] }
+      { monsters := [d], grave := [evoltileWestlo, blueEyesWhiteDragon],
+        spellTraps := [o.toSet, evolutionaryBridge.toSet] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      ([t.me.lp, t.opp.lp], [t.me, t.opp].map fun p => p.monsters.map (·.name));
+    let go := [Action.toBattle, .pass, .pass, .attack 0 (some 0)];
+    let both := go ++ [.pass, .activateSet 0 none, .pass, .activateSet 0 (some (.grave .opp 0)), .pass, .pass];
+    let a := darkMagician.toMonster;
+    let e := wattkid.toMonster;
+    let f := elementalHEROFlameWingman.toMonster;
+    let call := go ++ [.trigger 0 (some (.grave .opp 1)), .pass, .activateSet 1 (some (.grave .opp 0)), .pass, .pass];
+    [see (s a negateAttack e) both,
+      see (s a magicCylinder e) both,
+      see (s a magicCylinder e) (both ++ [.attack 1 (some 0), .pass, .pass, .pass, .pass]),
+      see (s a magicCylinder e) (both ++ [.attack 0 (some 0)]),
+      see (s f magicCylinder e) (both ++ [.trigger 0 none, .pass, .pass]),
+      see (s a drainingShield e) both,
+      see (s a magicCylinder decoyDragon.toMonster) call,
+      see (s a magicCylinder decoyDragon.toMonster) (call ++ [.attack 0 (some 0)])] =
+    [none, some ([8000, 6200], [["黑魔术师", "双生精灵"], ["电气小子"]]), some ([8000, 5300], [["黑魔术师", "双生精灵"], []]), none,
+      some ([8000, 5900], [["元素英雄 火焰翼侠", "双生精灵"], ["电气小子"]]), some ([8000, 6200], [["黑魔术师", "双生精灵"], ["电气小子"]]),
+      some ([8000, 6200], [["黑魔术师", "双生精灵"], ["诱饵龙", "青眼白龙"]]), none] := by decide +kernel
+
+/-- 通向进化的吊桥连锁在神圣防护罩 -反射镜力量-、神圣标枪后面，先进行伤害计算，然后神圣防护罩照样破坏自己的攻击表示怪兽，
+神圣标枪照样按攻击的怪兽的攻击力回复。结果是（双方的基本分，双方的怪兽） -/
+theorem puzzle596_late_rules :
+    let s := fun (o : Card) => State.setup
+      { monsters := [darkMagician.toMonster, geminiElf.toMonster], spellTraps := [mysticalSpaceTyphoon.toSet] }
+      { monsters := [wattkid.toMonster, mysticalElf.toMonster .defense], grave := [evoltileWestlo, blueEyesWhiteDragon],
+        spellTraps := [o.toSet, evolutionaryBridge.toSet] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      ([t.me.lp, t.opp.lp], [t.me, t.opp].map fun p => p.monsters.map (·.name));
+    let both := [Action.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .activateSet 0 none, .pass,
+      .activateSet 0 (some (.grave .opp 0)), .pass, .pass];
+    [see (s mirrorForce) both, see (s enchantedJavelin) both] =
+    [some ([8000, 6200], [[], ["电气小子", "圣精灵"]]), some ([8000, 8700], [["黑魔术师", "双生精灵"], ["电气小子", "圣精灵"]])] := by
+      decide +kernel
+
+/-! ## 残局 597：工作列车 红色信号
+
+自己场上有黑魔术师、双生精灵和银牙狼；对手场上有电气小子（攻 1000），手卡有工作列车 红色信号（攻 1000 / 守 1300，对方怪兽攻击宣言时从手卡特殊召唤，
+和攻击的怪兽进行伤害计算，不会被那次战斗破坏），基本分 900。
+
+黑魔术师攻击电气小子，对手把工作列车 红色信号守备表示特殊召唤，没有伤害；双生精灵再攻击电气小子，900。 -/
+
+def puzzle597 (lp : Nat) : State :=
+  State.setup { monsters := [darkMagician.toMonster, geminiElf.toMonster, silverFang.toMonster] }
+    { lp, monsters := [wattkid.toMonster], hand := [constructionTrainSignalRed] }
+
+theorem puzzle597_line :
+    (puzzle597 900).isLethal [.toBattle, .pass, .pass, .attack 0 (some 0), .trigger 0 (some (.alt 0)), .pass,
+      .pass, .attack 1 (some 0), .pass, .pass, .pass, .pass] = true := by decide +kernel
+
+theorem puzzle597_wins : (puzzle597 900).Wins := by win_search
+
+theorem puzzle597_lp901 : ¬ (puzzle597 901).Wins := by no_win_search
+
+/-- 工作列车 红色信号在对方怪兽攻击宣言时可以从手卡特殊召唤（攻击表示、守备表示都可以，直接攻击时也可以），马上进行伤害计算，不会被那次战斗破坏（下一次攻击照样会）；狂暴恶魔有贯穿伤害；
+攻击的怪兽变成里侧守备表示的话只特殊召唤。结果是（双方的基本分，双方的怪兽和是不是攻击表示） -/
+theorem puzzle597_rules :
+    let s := fun (o : List Monster) => State.setup
+      { monsters := [darkMagician.toMonster, madArchfiend.toMonster, silverFang.toMonster],
+        spellTraps := [mysticalSpaceTyphoon.toSet, bookOfMoon.toSet] }
+      { monsters := o, hand := [constructionTrainSignalRed], spellTraps := [mysticalSpaceTyphoon.toSet] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      ([t.me.lp, t.opp.lp], [t.me, t.opp].map fun p => p.monsters.map fun m => (m.name, m.pos == .attack));
+    let go := [Action.toBattle, .pass, .pass];
+    let a := s [wattkid.toMonster];
+    let up := [Action.trigger 0 none, .pass, .pass];
+    let down := [Action.trigger 0 (some (.alt 0)), .pass, .pass];
+    [see a (go ++ .attack 0 (some 0) :: up), see a (go ++ .attack 0 (some 0) :: down),
+      see a (go ++ .attack 1 (some 0) :: down), see a (go ++ .attack 2 (some 0) :: down),
+      see (s []) (go ++ .attack 0 none :: up),
+      see (s []) (go ++ .attack 0 none :: up ++ [.attack 1 (some 0), .pass, .pass, .pass, .pass]),
+      see (s []) (go ++ .attack 0 none :: up ++ [.attack 1 none]),
+      see a (go ++ [.attack 0 (some 0), .pass, .pass, .pass, .pass, .pass]),
+      see a (go ++ [.attack 0 (some 0), .trigger 0 none, .activateSet 1 (some (.monster .mine 0)), .pass, .pass]),
+      see a (go ++ .attack 0 (some 0) :: up ++ [.attack 0 (some 0)])] =
+    [some ([8000, 6500], [[("黑魔术师", true), ("狂暴恶魔", true), ("银牙狼", true)], [("电气小子", true), ("工作列车 红色信号",
+      true)]]), some ([8000, 8000], [[("黑魔术师", true), ("狂暴恶魔", true), ("银牙狼", true)], [("电气小子", true),
+      ("工作列车 红色信号", false)]]), some ([8000, 7500], [[("黑魔术师", true), ("狂暴恶魔", true), ("银牙狼", true)], [("电气小子",
+      true), ("工作列车 红色信号", false)]]), some ([7900, 8000], [[("黑魔术师", true), ("狂暴恶魔", true), ("银牙狼", true)],
+      [("电气小子", true), ("工作列车 红色信号", false)]]), some ([8000, 6500], [[("黑魔术师", true), ("狂暴恶魔", true), ("银牙狼",
+      true)], [("工作列车 红色信号", true)]]), some ([8000, 5700], [[("黑魔术师", true), ("狂暴恶魔", true), ("银牙狼", true)],
+      []]), none, some ([8000, 6500], [[("黑魔术师", true), ("狂暴恶魔", true), ("银牙狼", true)], []]), some ([8000,
+      8000], [[("黑魔术师", false), ("狂暴恶魔", true), ("银牙狼", true)], [("电气小子", true), ("工作列车 红色信号", true)]]), none] := by
+      decide +kernel
+
+/-! ## 残局 598：巧克力魔术少女、柠檬魔术少女
+
+自己场上有青眼白龙、双生精灵和银牙狼；对手场上有巧克力魔术少女（攻 1600）和柠檬魔术少女（攻 800），墓地有黑魔术师，手卡有风之番人 精（攻 700），基本分 1800。
+两只魔术少女被选择作为攻击对象时，1 回合 1 次，可以把魔法师族怪兽（巧克力从墓地，柠檬从手卡）特殊召唤，攻击对象转移为那只怪兽，攻击怪兽的攻击力变成一半。
+
+先用双生精灵攻击巧克力魔术少女，把她的效果骗出来，再用银牙狼攻击柠檬魔术少女，最后青眼白龙攻击效果用完的那一只：400 + 1400 = 1800。 -/
+
+def puzzle598 (lp : Nat) : State :=
+  State.setup { monsters := [blueEyesWhiteDragon.toMonster, geminiElf.toMonster, silverFang.toMonster] }
+    { lp, monsters := [chocolateMagicianGirl.toMonster, lemonMagicianGirl.toMonster], grave := [darkMagician],
+      hand := [djinnTheWatcherOfTheWind] }
+
+theorem puzzle598_line :
+    (puzzle598 1800).isLethal [.toBattle, .pass, .pass, .attack 1 (some 0), .trigger 0 (some (.grave .opp 0)),
+      .pass, .pass, .pass, .pass, .pass, .pass, .attack 1 (some 1), .pass, .pass, .pass, .pass, .pass,
+      .attack 0 (some 0), .pass, .pass, .pass, .pass] = true := by decide +kernel
+
+theorem puzzle598_wins : (puzzle598 1800).Wins := by win_search
+
+theorem puzzle598_lp1801 : ¬ (puzzle598 1801).Wins := by no_win_search
+
+/-- 巧克力魔术少女从墓地把别的魔法师族怪兽特殊召唤，攻击对象转移为那只怪兽，攻击力变成一半，攻击继续；1 回合 1 次。特殊召唤的是柠檬魔术少女的话，她也被选择作为攻击对象了，可以再从手卡特殊召唤，
+攻击力再变成一半。不能选同名的、不是魔法师族的。柠檬魔术少女手卡没有魔法师族怪兽的话不能发动。结果是（双方的基本分，自己的攻击力，双方的怪兽） -/
+theorem puzzle598_rules :
+    let s := fun (o : List Monster) (h g : List Card) => State.setup
+      { monsters := [blueEyesWhiteDragon.toMonster, geminiElf.toMonster, silverFang.toMonster],
+        spellTraps := [mysticalSpaceTyphoon.toSet] }
+      { monsters := o, hand := h, grave := g, spellTraps := [mysticalSpaceTyphoon.toSet] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      ([t.me.lp, t.opp.lp], t.atksOf .mine, [t.me, t.opp].map fun p => p.monsters.map (·.name));
+    let go := [Action.toBattle, .pass, .pass];
+    let end4 := [Action.pass, .pass, .pass, .pass];
+    let a := s [chocolateMagicianGirl.toMonster] [djinnTheWatcherOfTheWind] [darkMagician, chocolateMagicianGirl,
+      lemonMagicianGirl, geminiElf, trent];
+    let b := s [lemonMagicianGirl.toMonster] [hyo, darkMagician] [];
+    let call := fun i => [Action.trigger 0 (some (.grave .opp i)), .pass, .pass];
+    let hand := fun i => [Action.trigger 0 none, .pass, .pass, .choose (some (.hand i false))];
+    [see a (go ++ .attack 0 (some 0) :: call 0),
+      see a (go ++ .attack 0 (some 0) :: call 0 ++ end4),
+      see a (go ++ .attack 1 (some 0) :: call 0 ++ end4 ++ .attack 0 (some 0) :: end4),
+      see a (go ++ .attack 0 (some 0) :: call 2 ++ hand 0),
+      see a (go ++ .attack 0 (some 0) :: call 2 ++ hand 0 ++ end4),
+      see a (go ++ [.attack 0 (some 0), .trigger 0 (some (.grave .opp 1))]),
+      see a (go ++ [.attack 0 (some 0), .trigger 0 (some (.grave .opp 4))]),
+      see a (go ++ [.attack 0 (some 0), .pass, .pass, .pass, .pass, .pass]),
+      see b (go ++ .attack 0 (some 0) :: hand 1 ++ end4),
+      see b (go ++ .attack 0 (some 0) :: hand 0),
+      see (s [lemonMagicianGirl.toMonster] [hyo] []) (go ++ [.attack 0 (some 0), .trigger 0 none])] =
+    [some ([8000, 8000], [1500, 1900, 1200], [["青眼白龙", "双生精灵", "银牙狼"], ["巧克力魔术少女", "黑魔术师"]]), some ([7000,
+      8000], [1900, 1200], [["双生精灵", "银牙狼"], ["巧克力魔术少女", "黑魔术师"]]), some ([6450, 6600], [3000, 1200], [["青眼白龙",
+      "银牙狼"], ["黑魔术师"]]), some ([8000, 8000], [750, 1900, 1200], [["青眼白龙", "双生精灵", "银牙狼"], ["巧克力魔术少女", "柠檬魔术少女",
+      "风之番人 精"]]), some ([8000, 7950], [750, 1900, 1200], [["青眼白龙", "双生精灵", "银牙狼"], ["巧克力魔术少女", "柠檬魔术少女"]]),
+      none, none, some ([8000, 6600], [3000, 1900, 1200], [["青眼白龙", "双生精灵", "银牙狼"], []]), some ([7000, 8000],
+      [1900, 1200], [["双生精灵", "银牙狼"], ["柠檬魔术少女", "黑魔术师"]]), none, none] := by decide +kernel
+
+/-- 巧克力魔术少女丢弃 1 只魔法师族怪兽抽 1 张卡（战士族不行，1 回合 1 次）；柠檬魔术少女解放「柠檬魔术少女」以外的「魔术少女」怪兽，从卡组把 1 只魔法师族怪兽加入手卡。
+结果是（自己的手卡、卡组、墓地，自己的怪兽） -/
+theorem puzzle598_ignite_rules :
+    let a := State.setup
+      { monsters := [chocolateMagicianGirl.toMonster, lemonMagicianGirl.toMonster],
+        hand := [hyo, djinnTheWatcherOfTheWind],
+        deck := [darkMagician, geminiElf, silverFang, mysticalElf] }
+      { spellTraps := [mysticalSpaceTyphoon.toSet] };
+    let see := fun l => (a.run l).map fun t =>
+      ([t.me.hand, t.me.deck, t.me.grave].map fun g => g.map (·.name), t.me.monsters.map (·.name));
+    [see [.ignite 0 [1] none, .pass, .pass], see [.ignite 0 [0] none],
+      see [.ignite 0 [1] none, .pass, .pass, .ignite 0 [1] none],
+      see [.ignite 1 [0] none, .pass, .pass, .choose (some (.deck 3 false))],
+      see [.ignite 1 [0] none, .pass, .pass, .choose (some (.deck 1 false))],
+      see [.ignite 1 [1] none]] =
+    [some ([["冰", "黑魔术师"], ["双生精灵", "银牙狼", "圣精灵"], ["风之番人 精"]], ["巧克力魔术少女", "柠檬魔术少女"]), none, none, some ([["冰",
+      "风之番人 精", "圣精灵"], ["黑魔术师", "双生精灵", "银牙狼"], ["巧克力魔术少女"]], ["柠檬魔术少女"]), some ([["冰", "风之番人 精", "双生精灵"],
+      ["黑魔术师", "银牙狼", "圣精灵"], ["巧克力魔术少女"]], ["柠檬魔术少女"]), none] := by decide +kernel
+
+/-! ## 残局 599：仇恨炸弹、黏土冲撞
+
+自己基本分 5000，场上有青眼白龙、双生精灵和银牙狼；对手场上有恶魔召唤（攻 2500）和元素英雄 黏土侠（攻 800），盖放着仇恨炸弹
+（恶魔族怪兽被选择作为攻击对象时，把它和攻击怪兽破坏，给与对方攻击怪兽的原本攻击力数值的伤害）和黏土冲撞（黏土侠被选择作为攻击对象时，把它和攻击怪兽破坏，
+给与对方 800 伤害），基本分 1900。
+
+青眼白龙攻击恶魔召唤，仇恨炸弹给与自己 3000 伤害；银牙狼攻击黏土侠，黏土冲撞再给与 800 伤害，还剩 1200；双生精灵直接攻击，1900。 -/
+
+def puzzle599 (lp : Nat) : State :=
+  State.setup { lp := 5000, monsters := [blueEyesWhiteDragon.toMonster, geminiElf.toMonster, silverFang.toMonster] }
+    { lp, monsters := [summonedSkull.toMonster, elementalHEROClayman.toMonster],
+      spellTraps := [hateBuster.toSet, clayCharge.toSet] }
+
+theorem puzzle599_line :
+    (puzzle599 1900).isLethal [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .activateSet 0 none, .pass,
+      .pass, .attack 1 (some 0), .pass, .activateSet 0 none, .pass, .pass, .attack 0 none, .pass, .pass, .pass,
+      .pass] = true := by decide +kernel
+
+theorem puzzle599_wins : (puzzle599 1900).Wins := by win_search
+
+theorem puzzle599_lp1901 : ¬ (puzzle599 1901).Wins := by no_win_search
+
+/-- 仇恨炸弹要表侧表示的恶魔族怪兽被选择作为攻击对象，黏土冲撞要元素英雄 黏土侠（里侧表示也可以），把两只怪兽破坏；仇恨炸弹的伤害看破坏的怪兽原本的攻击力（连锁突进上升的 700 不算）。
+结果是（双方的基本分，双方的怪兽） -/
+theorem puzzle599_rules :
+    let s := fun (m : Monster) (o : List Monster) => State.setup
+      { monsters := [m, geminiElf.toMonster], spellTraps := [mysticalSpaceTyphoon.toSet, rushRecklessly.toSet] }
+      { monsters := o, spellTraps := [hateBuster.toSet, clayCharge.toSet, mysticalSpaceTyphoon.toSet] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      ([t.me.lp, t.opp.lp], [t.me, t.opp].map fun p => p.monsters.map (·.name));
+    let go := [Action.toBattle, .pass, .pass];
+    let act := fun i => [Action.pass, .activateSet i none, .pass, .pass];
+    let b := blueEyesWhiteDragon.toMonster;
+    let a := s b [summonedSkull.toMonster, elementalHEROClayman.toMonster, wattkid.toMonster];
+    [see a (go ++ .attack 0 (some 0) :: act 0), see a (go ++ .attack 1 (some 1) :: act 1),
+      see a (go ++ [.attack 0 (some 1), .pass, .activateSet 0 none]),
+      see a (go ++ [.attack 0 (some 0), .pass, .activateSet 1 none]),
+      see a (go ++ [.attack 0 (some 2), .pass, .activateSet 0 none]),
+      see (s b [elementalHEROClayman.toMonster .faceDown]) (go ++ .attack 0 (some 0) :: act 1),
+      see (s b [summonedSkull.toMonster .faceDown]) (go ++ [.attack 0 (some 0), .pass, .activateSet 0 none]),
+      see a (go ++ [.attack 0 (some 0), .pass, .activateSet 0 none, .activateSet 1 (some (.monster .mine 0)), .pass,
+        .pass]),
+      see a (go ++ .attack 0 (some 0) :: act 0 ++ .attack 0 (some 0) :: act 0)] =
+    [some ([5000, 8000], [["双生精灵"], ["元素英雄 黏土侠", "电气小子"]]), some ([7200, 8000], [["青眼白龙"], ["恶魔召唤", "电气小子"]]),
+      none, none, none, some ([7200, 8000], [["双生精灵"], []]), none, some ([5000, 8000], [["双生精灵"], ["元素英雄 黏土侠",
+      "电气小子"]]), some ([4200, 8000], [[], ["电气小子"]])] := by decide +kernel
+
+/-! ## 残局 600：穿刺的落穴、神圣标枪
+
+自己场上有黑魔术师和双生精灵，手卡有巨斧袭击者（攻 1700）；对手场上没有怪兽，盖放着穿刺的落穴（这回合召唤的怪兽攻击宣言时破坏，给与原本攻击力一半的伤害）和
+神圣标枪（回复攻击怪兽的攻击力数值的基本分），基本分 1900。
+
+黑魔术师直接攻击，神圣标枪回复 2500，抵消了伤害；双生精灵再直接攻击，1900。巨斧袭击者攻击的话会被穿刺的落穴破坏。 -/
+
+def puzzle600 (lp : Nat) : State :=
+  State.setup { monsters := [darkMagician.toMonster, geminiElf.toMonster], hand := [axeRaider] }
+    { lp, spellTraps := [trapHoleOfSpikes.toSet, enchantedJavelin.toSet] }
+
+theorem puzzle600_line :
+    (puzzle600 1900).isLethal [.summon 0 [], .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass,
+      .activateSet 1 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass,
+      .pass] = true := by decide +kernel
+
+theorem puzzle600_wins : (puzzle600 1900).Wins := by win_search
+
+theorem puzzle600_lp1901 : ¬ (puzzle600 1901).Wins := by no_win_search
+
+/-- 穿刺的落穴只在这回合召唤、特殊召唤的怪兽攻击宣言时能发动，破坏那只怪兽，给与原本攻击力一半的伤害；神圣标枪回复攻击怪兽的攻击力数值的基本分，攻击继续；两张可以连锁发动。
+结果是（双方的基本分，双方的怪兽） -/
+theorem puzzle600_rules :
+    let a := State.setup
+      { monsters := [darkMagician.toMonster], hand := [axeRaider, monsterReborn], grave := [cyberTechAlligator],
+        spellTraps := [mysticalSpaceTyphoon.toSet] }
+      { monsters := [silverFang.toMonster], hand := [hyo],
+        spellTraps := [trapHoleOfSpikes.toSet, enchantedJavelin.toSet, mysticalSpaceTyphoon.toSet] };
+    let see := fun l => (a.run l).map fun t =>
+      ([t.me.lp, t.opp.lp], [t.me, t.opp].map fun p => p.monsters.map (·.name));
+    let go := [Action.toBattle, .pass, .pass];
+    let act := fun i => [Action.pass, .activateSet i none, .pass, .pass];
+    let sum := [Action.summon 0 [], .pass, .pass];
+    let up := [Action.activate 1 (some (.grave .mine 0)), .pass, .pass];
+    [see (sum ++ go ++ .attack 1 (some 0) :: act 0), see (up ++ go ++ .attack 1 (some 0) :: act 0),
+      see (sum ++ go ++ [.attack 0 (some 0), .pass, .activateSet 0 none]),
+      see (sum ++ go ++ .attack 1 (some 0) :: act 1 ++ [.pass, .pass]),
+      see (go ++ .attack 0 (some 0) :: act 1),
+      see (sum ++ go ++ [.attack 1 (some 0), .pass, .activateSet 0 none, .pass, .activateSet 0 none, .pass, .pass])] =
+    [some ([7150, 8000], [["黑魔术师"], ["银牙狼"]]), some ([6750, 8000], [["黑魔术师"], ["银牙狼"]]), none, some ([8000,
+      9200], [["黑魔术师", "巨斧袭击者"], []]), some ([8000, 10500], [["黑魔术师"], ["银牙狼"]]), some ([7150, 9700], [["黑魔术师"],
+      ["银牙狼"]])] := by decide +kernel
+
 end YuGiOh.Puzzles

@@ -76,6 +76,15 @@
   不能换别的怪兽攻击），或者放弃（`Action.pass`，攻击结束；攻击次数已经用掉了）。没有可以选的攻击对象、也不能直接攻击的话
   攻击结束。选好之后再打开一个响应窗口（`Event.replayed`）：「被选择为攻击对象时」的卡和效果又到了时点，
   「攻击宣言时」的卡和效果不行（神圣防护罩）。
+* **改变攻击对象**（`Effect.redirect`、`Lure`）：攻击宣言之后，效果把攻击对象变成别的怪兽（死体守卫者、地缚灵的引诱、
+  巧克力魔术少女特殊召唤的怪兽），或者变成直接攻击（星光体障壁、二重巴塞舞姿）。攻击的怪兽要能攻击新的攻击对象
+  （`State.canTurn`：「不能选择为攻击对象」的怪兽不行，「不能直接攻击」的怪兽不能变成直接攻击），已经停止的攻击不变。
+  变成别的怪兽的话，连锁结算完之后再打开一个响应窗口（`Event.replayed`、`State.realign`），新的攻击对象「被选择为攻击对象」；
+  效果变成的直接攻击，对方场上有怪兽也照样进行（`Attack.forced`）；
+* **马上进行伤害计算**（`Lure.now`，诱饵龙、通向进化的吊桥、工作列车 红色信号）：效果处理的途中就和特殊召唤的怪兽进行伤害计算
+  （`State.calcNow`：翻开、战斗伤害），没有伤害步骤开始时、伤害计算前的时点；要被战斗破坏的怪兽等连锁全部结算完、
+  诱发的效果处理完才离场（和 `State.strike` 一样）。连锁上剩下的「攻击无效，……」
+  什么都不做，附加的伤害、回复也没有（ygopro 的 `Duel.NegateAttack` 返回 `false`）；攻击先被无效了的话不进行伤害计算。
 * **必须攻击**（`MonsterSpec.mustAttack`，机巧兵 二三六）：战斗阶段里它还能攻击的话不能结束战斗阶段（`State.mustAttack`），
   重新选择攻击对象时不能放弃；别的怪兽可以先攻击，也可以不进入战斗阶段。
 * **诱发效果**（`TrigAbility`）：怪兽反转时（反转召唤、攻击里侧表示的怪兽时翻开、被效果变成表侧表示）、
@@ -258,6 +267,12 @@
 * 重新选择攻击对象（`State.replay`）只看连锁的每一环处理之后对方场上的怪兽（`State.stopAttack`）：一环处理的途中离开、
   又回来的怪兽是新的编号，也算变了；控制权在同一环里换过去又换回来的不算。重新选择用掉 1 次 `Player.effectsLeft`，用完了的话攻击结束
   （`State.setup` 给的次数多出 16 次）。
+* 效果改变攻击对象之后再打开的窗口（`State.realign`）也用掉 1 次 `Player.effectsLeft`，用完了的话不打开。
+* 马上进行伤害计算（`Lure.now`）只算 1 次攻击：能攻击 2 次的怪兽还可以再攻击 1 次。ygopro 的 `Duel.CalculateDamage` 之后，
+  原来的攻击当作被无效，又算了 1 次攻击（`process_damage_step` 和 `process_battle_command` 各加 1 次 `announce_count`），
+  能攻击 2 次的怪兽也不能再攻击了；卡上没有这样写，模型不照这个。同一条连锁里之后处理的炸裂装甲、次元幽闭、二重巴塞舞姿
+  照样处理攻击的怪兽；ygopro 里特殊召唤的怪兽没有记下控制者（`attack_controler`，默认是玩家 0），它的控制者是玩家 1 的话
+  攻击当作被取消了，这些卡什么都不做，是玩家 0 的话照样处理。之后处理的地缚灵的引诱，ygopro 还问攻击对象，选了也没有用，模型不问。
 * 伤害计算之后（真实游戏里还在伤害步骤里），没有「伤害计算后」「伤害步骤结束时」的效果（`TrigWhen.clash`）诱发的话，
   这次战斗就结束了（`State.battle` 是 `none`），「只在伤害步骤内」的攻击力变化（`MonsterSpec.inBattle`）不再算进去：
   这时处理的别的效果都不看怪兽现在的攻击力。被攻击的里侧守备表示的怪兽
@@ -1251,6 +1266,48 @@ def SetStat.both (z : SetStat) : Bool := z.lv == some .sum
 两只的等级都变（`SetStat.both`）、对象可能就是自己（`SetStat.own`） -/
 def SetStat.withSelf (z : SetStat) : Bool := z.copy || z.gain || z.both || (z.own && z.targeted)
 
+/-- 怎么改变攻击对象（`Effect.redirect`） -/
+inductive Redirect where
+  /-- 变成直接攻击。星光体障壁；`burn` 为真的话先给与对方攻击对象的攻击力数值的伤害，给与了伤害才变
+  （攻击对象要是表侧攻击表示）。二重巴塞舞姿 -/
+  | direct (burn : Bool := false)
+  /-- 变成发动这个效果的怪兽自己（`TrigEffect.selfRef`）。死体守卫者 -/
+  | me
+  /-- 结算时发动的一方选：别的可以攻击的怪兽，或者直接攻击（攻击的怪兽能直接攻击的话）。地缚灵的引诱 -/
+  | free
+  deriving Repr, DecidableEq
+
+/-- 「特殊召唤，那之后攻击对象转移为那只怪兽」：这个效果把怪兽特殊召唤成功的话，攻击对象变成那只怪兽
+（`State.lured`；`Watch.lure`、`Card.lure`） -/
+structure Lure where
+  /-- 马上进行伤害计算（`State.calcNow`；这时「不能选择为攻击对象」不看）。诱饵龙、通向进化的吊桥、工作列车 红色信号 -/
+  now : Bool := false
+  /-- 攻击对象变了的话，攻击的怪兽的攻击力变成一半。巧克力魔术少女、柠檬魔术少女 -/
+  half : Bool := false
+  /-- 那只怪兽不会被那次战斗破坏（`Attack.safe`；只和 `now` 一起用）。工作列车 红色信号 -/
+  safe : Bool := false
+  deriving Repr, DecidableEq
+
+/-- 对攻击的怪兽（和攻击对象）做什么（`Effect.smite`） -/
+structure Smite where
+  /-- 破坏攻击的怪兽；`false`：不破坏。神圣标枪 -/
+  kill : Bool := true
+  /-- 攻击对象也一起破坏（发动时要有攻击对象；结算时两只都还在场上才破坏）。仇恨炸弹、黏土冲撞 -/
+  both : Bool := false
+  /-- 取对象（`Effect.aims`）。穿刺的落穴不取 -/
+  aim : Bool := true
+  /-- 攻击的怪兽已经不能继续攻击（`State.attackable`、`Attack.stopped`）、攻击对象是里侧表示的话什么都不做。仇恨炸弹 -/
+  live : Bool := false
+  /-- 攻击的怪兽要是这回合召唤、特殊召唤的（反转召唤的不算；只在发动时看）。穿刺的落穴 -/
+  fresh : Bool := false
+  /-- 之后给与对方的伤害。黏土冲撞（800） -/
+  burn : Nat := 0
+  /-- 破坏了攻击的怪兽的话，给与对方它的原本攻击力除以 `orig` 的伤害（0：没有）。仇恨炸弹（1）、穿刺的落穴（2） -/
+  orig : Nat := 0
+  /-- 自己回复攻击的怪兽的攻击力的数值（还表侧表示在场上的话）。神圣标枪 -/
+  heal : Bool := false
+  deriving Repr, DecidableEq
+
 /-- 攻击被无效之后的附加效果 -/
 inductive Reward where
   | none
@@ -1390,6 +1447,10 @@ inductive Effect where
   /-- 以攻击的怪兽为对象，攻击无效（`endBattle` 为真时之后结束战斗阶段），再按 `reward` 附加效果。
   攻击无力化、魔法筒；`aim` 为假时不取对象（`Effect.aims`）。速攻稻草人 -/
   | negateAttack (endBattle : Bool) (reward : Reward) (aim : Bool := true)
+  /-- 改变攻击对象（`Redirect`、`State.redirect`；不取对象）。星光体障壁、死体守卫者、地缚灵的引诱、二重巴塞舞姿 -/
+  | redirect (r : Redirect)
+  /-- 对攻击的怪兽（和攻击对象）做什么（`Smite`）。神圣标枪、仇恨炸弹、黏土冲撞、穿刺的落穴 -/
+  | smite (z : Smite)
   /-- 以召唤的怪兽（灵摆召唤的话是召唤的全部怪兽）为对象，其中结算时还表侧表示在场上、攻击力 `minAtk` 以上的破坏
   （`banish` 为真时破坏之后除外）。发动时其中要有一只满足条件。落穴；`aim` 为假时不取对象（`Effect.aims`）。奈落的落穴 -/
   | destroySummoned (minAtk : Nat := 0) (banish : Bool := false) (aim : Bool := true)
@@ -1642,6 +1703,7 @@ inductive Effect where
 （`State.aimOk`） -/
 def Effect.aimsEvent : Effect → Bool
   | .removeAttacker _ _ aim | .negateAttack _ _ aim | .destroySummoned _ _ aim => aim
+  | .smite z => z.aim
   | .zeroAttacker => true
   | _ => false
 
@@ -1885,8 +1947,10 @@ inductive TrigEffect where
   | turnSet
   /-- 这张卡按 `p` 改变表示形式（`Effect.selfPos`）。暗黑剑龙、机巧忍者 九一九、娱乐伙伴 小艇水黾（`stop`） -/
   | selfPos (p : PosMap) (stop : Bool := false)
-  /-- 那次攻击无效（`Effect.negateAttack`，不取对象）。发条骑士 -/
-  | negateAttack
+  /-- 那次攻击无效（`Effect.negateAttack`；`aim` 为真的话以攻击的怪兽为对象）。发条骑士；二重防御者（`aim`） -/
+  | negateAttack (aim : Bool := false)
+  /-- 改变攻击对象（`Effect.redirect`）。死体守卫者、星光体障壁 -/
+  | redirect (r : Redirect)
   /-- 把自己卡组最上面 `mine` 张、对方卡组最上面 `opp` 张卡送去墓地（`Effect.mill`；`need` 为假时卡组不够也能发动）。
   针虫（反转，对方 5 张）、吸血者（给与对方战斗伤害时，对方 1 张）、巡死神 收割者（双方各 5 张，`need`） -/
   | mill (mine opp : Nat) (need : Bool := false)
@@ -1966,7 +2030,8 @@ def TrigEffect.toEffect : TrigEffect → Effect
   | .foeDiscard => .foeDiscard
   | .turnSet => .turnSet
   | .selfPos p s => .selfPos p s
-  | .negateAttack => .negateAttack false .none false
+  | .negateAttack aim => .negateAttack false .none aim
+  | .redirect r => .redirect r
   | .mill a b n => .mill a b n
   | .swarm w => .swarm w
   | .foe _ _ => .damage 0 0
@@ -2766,9 +2831,10 @@ inductive FieldWhen where
   /-- 「这张卡攻击宣言时」（`direct`：`some true` 只看直接攻击，`some false` 只看对怪兽的攻击）：只看这只怪兽自己
   （`FieldWhen.own`）。勇气机关车 勇敢噗噗 -/
   | attacks (direct : Option Bool := none)
-  /-- 自己的满足 `f` 的怪兽被对方怪兽选择为攻击对象时（攻击宣言时，重新选择了攻击对象时）；`self` 为真的话
-  「这张卡被选择为攻击对象时」（`FieldWhen.own`）。暗黑剑龙、恶忍 -/
-  | targeted (f : MonsterFilter := {}) (self : Bool := true)
+  /-- 自己的满足 `f` 的怪兽被对方怪兽选择为攻击对象时（攻击宣言时，重新选择了攻击对象时；`FieldWhen.own`）。`self`：
+  `some true` 是「这张卡被选择为攻击对象时」（暗黑剑龙、恶忍），`some false` 是这张卡以外的怪兽（死体守卫者），
+  `none` 是哪只都可以，包括这张卡自己（发条骑士） -/
+  | targeted (f : MonsterFilter := {}) (self : Option Bool := some true)
   /-- 自己受到战斗伤害（攻击的、被攻击的是谁的怪兽都可以）。燃烧拳击手 脱险拳手 -/
   | hurt
   /-- 怪兽被破坏、从场上送去墓地（`LossWatch`） -/
@@ -2798,6 +2864,8 @@ structure Watch where
   ready : Bool := false
   /-- 选发效果在伤害步骤里也能发动（ygopro 的 `EFFECT_FLAG_DAMAGE_STEP`，或者是战斗的时点）。生化猎鹰 -/
   damage : Bool := false
+  /-- 「那之后，攻击对象转移为（特殊召唤的）那只怪兽」（`Lure`）。诱饵龙、巧克力魔术少女、工作列车 红色信号 -/
+  lure : Option Lure := none
   deriving Repr, DecidableEq
 
 /-- 诱发、发动一次用掉多少 `Player.effectsLeft`：诱发 1 次（`State.noticeOne`），发动 `TrigEffect.units` 次 -/
@@ -3238,12 +3306,14 @@ structure FieldTrig where
   noHand : Bool := false
   /-- 选发效果在伤害步骤里也能发动（ygopro 的 `EFFECT_FLAG_DAMAGE_STEP`）。电脑网恢复 -/
   damage : Bool := false
+  /-- 「自己场上有……存在的场合」（`Control`；只在诱发时看）。二重防御者（表侧守备表示怪兽 2 只以上） -/
+  ifControl : List Control := []
   deriving Repr, DecidableEq
 
 /-- 诱发效果当作场上的魔法陷阱卡自己的效果（`FieldFx`）的样子：连锁上记着的（`Base.fx`），盖放的永续陷阱发动的同时用的 -/
 def FieldTrig.fx (t : FieldTrig) : FieldFx :=
   { trigger := .free, effect := t.effect.toEffect, once := t.once, nameOnce := t.nameOnce, noHand := t.noHand,
-    still := t.noHand, on := some t.when }
+    still := t.noHand, ifControl := t.ifControl, on := some t.when }
 
 /-- 诱发、发动一次用掉多少 `Player.effectsLeft`：诱发 1 次（`State.noticeOne`），发动和 `FieldFx.units` 一样 -/
 def FieldTrig.units (t : FieldTrig) : Nat := 1 + t.fx.units
@@ -3323,6 +3393,8 @@ structure Card where
   （`State.spareFoe`；发动被无效、效果被无效的话没有；ygopro 的脚本要是卡的发动才有：
   `e:IsHasType(EFFECT_TYPE_ACTIVATE)`）。冥王结界波、削命的宝札、土俵间际 -/
   mercy : Bool := false
+  /-- 「把……特殊召唤，把攻击对象转换为那只怪兽进行伤害计算」（陷阱卡；`Lure`）。通向进化的吊桥 -/
+  lure : Option Lure := none
   deriving Repr, DecidableEq
 
 /-- 这回合的一次特殊召唤：特殊召唤时的样子（`Monster.toCard`）和召唤的方法 -/
@@ -3600,6 +3672,15 @@ structure Attack where
   /-- 选择攻击对象之后，连锁的某一环结算完的时候，对方场上的怪兽和 `foes` 不一样了，或者不能直接攻击了（`State.stopAttack`）：
   要重新选择攻击对象（`State.replay`），之后变回来了也一样（ygopro 的 `core.attack_rollback`） -/
   rolled : Bool := false
+  /-- 效果把这次攻击变成过直接攻击（`State.redirect`）：对方场上有怪兽也能继续直接攻击，直到重新选择攻击对象
+  （ygopro 的 `core.attack_player`） -/
+  forced : Bool := false
+  /-- 效果把攻击对象变成了别的怪兽，连锁结算完之后还要打开响应窗口（`State.realign`） -/
+  moved : Bool := false
+  /-- 第几次改变（重新选择）攻击对象（`Event.replayed`） -/
+  turns : Nat := 0
+  /-- 攻击对象不会被这次战斗破坏（`Lure.safe`）。工作列车 红色信号 -/
+  safe : Bool := false
   deriving Repr, DecidableEq
 
 /-- 表侧表示在场上的这张魔法陷阱卡自己的全部效果：自己发动的（`Card.fieldFx`），然后是诱发的（`Card.fieldTrig`）。
@@ -3711,8 +3792,10 @@ inductive Event where
   /-- 重新选择攻击对象（`State.replay`）：只有回合玩家能行动，选攻击对象（`Action.attack`）或者放弃（`Action.pass`），
   不能发动卡 -/
   | replay
-  /-- 重新选择了攻击对象（`State.reattack`）：不是攻击宣言，「攻击宣言时」的卡不能发动 -/
-  | replayed
+  /-- 重新选择了攻击对象（`State.reattack`），或者效果把攻击对象变成了别的怪兽（`State.realign`）：不是攻击宣言，
+  「攻击宣言时」的卡不能发动，「被选择为攻击对象时」的可以。`n`：这次攻击第几次改变攻击对象（`Attack.turns`；
+  接连改变两次的话是两个不同的窗口） -/
+  | replayed (n : Nat)
   /-- 进入了战斗阶段 -/
   | battleStart
   /-- 伤害计算前 -/
