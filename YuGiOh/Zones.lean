@@ -2285,6 +2285,21 @@ theorem State.ZonesOk.turnAction {s x : State} {a : Action} (h : s.ZonesOk) (hx 
       · contradiction
     · contradiction
 
+/-- 发动诱发的效果（`Player.payPend`）：卡的位置、连着的怪兽都不变 -/
+theorem State.ZonesOk.payPend {s : State} (h : s.ZonesOk) (q : Pend) :
+    (s.modifyPlayer q.who (·.payPend q)).ZonesOk := by
+  have h1 := State.ZonesOk.wear h q.who q.base q.units
+  cases hq : q.rise with
+  | none => simpa only [Player.payPend, hq] using h1
+  | some x =>
+    have h2 := State.ZonesOk.modifyPlayer (side := q.who) (Cost.pay_monsters x.rise.cost [])
+      (Cost.pay_spellTraps x.rise.cost []) h1
+    have e : s.modifyPlayer q.who (·.payPend q) =
+        (s.modifyPlayer q.who fun p => (p.wear q.base).spend q.units).modifyPlayer q.who (x.rise.cost.pay []) := by
+      cases q.who <;> simp only [State.modifyPlayer, Player.payPend, hq]
+    rw [e]
+    exact h2
+
 /-- 处理诱发的效果不改变场上的卡：只改变连锁、待处理的队列和还能发动「会让局面变大的效果」的次数 -/
 theorem State.ZonesOk.pendStep {s x : State} {p : Pend} {ps : List Pend} {a : Action} (hz : s.ZonesOk)
     (h : s.pendStep p ps a = some x) : x.ZonesOk := by
@@ -2298,7 +2313,7 @@ theorem State.ZonesOk.pendStep {s x : State} {p : Pend} {ps : List Pend} {a : Ac
       · split at h
         · simp only [Option.some.injEq] at h
           subst h
-          exact ha _ (State.ZonesOk.players (State.ZonesOk.wear hz _ _ _) rfl rfl)
+          exact ha _ (State.ZonesOk.players (State.ZonesOk.payPend hz _) rfl rfl)
         · contradiction
       · contradiction
     · contradiction

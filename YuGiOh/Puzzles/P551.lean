@@ -1285,4 +1285,342 @@ theorem puzzle570_saber_rules :
       "电幻机块 插座小人"]), none, some ([["雷击", "死者苏生", "恶魔召唤"], []], ["电幻机块 插座小人", "电幻机块 插座小人", "电幻机块 插座小人"]), none,
       none, some ([["电幻机块 插座小人", "雷击", "恶魔召唤"], []], ["电幻机块 插座小人", "电幻机块 插座小人"])] := by decide +kernel
 
+/-! ## 残局 571：影蜥蜴、幻蝶刺客 英雄翠凤蝶
+
+自己场上有双生精灵（攻 1900），手卡有巨斧袭击者（4 星，战士族）、影蜥蜴（自己通常召唤 4 星怪兽成功时，可以从手卡特殊召唤）和幻蝶刺客 英雄翠凤蝶（自己通常召唤战士族怪兽成功时，
+可以从手卡特殊召唤，战士族），额外卡组有英豪冠军 断钢剑王（战士族 4 星怪兽 2 只，取除 2 个素材攻击力变成 4000）和宝石骑士·珍珠（攻 2600）；对手场上有黑魔术师（攻 2500），基本分 3400。
+
+召唤巨斧袭击者，两张手卡都诱发，同一个连锁上只能发动一张。选英雄翠凤蝶，两只战士族超量召唤断钢剑王：1500 + 1900 = 3400。 -/
+
+def puzzle571 (lp : Nat) : State :=
+  State.setup { monsters := [geminiElf.toMonster], hand := [axeRaider, kagetokage, blueMountainButterspy],
+                extra := [heroicChampionExcalibur, gemKnightPearl] }
+    { lp, monsters := [darkMagician.toMonster] }
+
+theorem puzzle571_line :
+    (puzzle571 3400).isLethal [.summon 0 [], .pass, .trigger 0 none, .pass, .pass, .extraSummon 0 [1, 2] false,
+      .pass, .pass, .ignite 1 [0, 1] none, .pass, .pass, .toBattle, .pass, .pass, .attack 1 (some 0), .pass,
+      .pass, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide +kernel
+
+theorem puzzle571_wins : (puzzle571 3400).Wins := by win_search
+
+theorem puzzle571_lp3401 : ¬ (puzzle571 3401).Wins := by no_win_search
+
+/-- 影蜥蜴和幻蝶刺客 英雄翠凤蝶（自己通常召唤 4 星怪兽、战士族怪兽成功时，可以从手卡特殊召唤）：可以选攻击表示、守备表示，可以不发动；两张都诱发的话只能发动一张，
+放弃影蜥蜴之后还可以发动英雄翠凤蝶。召唤 3 星的冰时只有英雄翠凤蝶诱发，盖放怪兽时都不诱发。它们不能通常召唤；影蜥蜴不能作为同调素材。结果是（自己的怪兽和是不是守备表示，手卡的张数） -/
+theorem puzzle571_rules :
+    let s := fun (y : List Monster) (x : List Card) => State.setup
+      { monsters := y, hand := x, extra := [scrapArchfiend] } { spellTraps := [mysticalSpaceTyphoon.toSet] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      (t.me.monsters.map fun m => (m.name, m.pos == .defense), t.me.hand.length);
+    let a := s [] [axeRaider, kagetokage, blueMountainButterspy, hyo];
+    let end2 := [Action.pass, .pass];
+    [see a (.summon 0 [] :: .trigger 0 none :: .pass :: end2),
+      see a (.summon 0 [] :: .trigger 0 (some (.alt 0)) :: .pass :: end2),
+      see a (.summon 0 [] :: .trigger 1 none :: .pass :: end2), see a [.summon 0 [], .trigger 0 none, .trigger 0 none],
+      see a ([.summon 0 [], .pass, .trigger 0 (some (.alt 0))] ++ end2), see a (.summon 0 [] :: .pass :: .pass :: end2),
+      see a ([.summon 3 [], .trigger 0 none] ++ end2), see a [.set 0 [], .trigger 0 none],
+      see a [.summon 1 []], see a [.summon 2 []],
+      see (s [tuneWarrior.toMonster] [axeRaider, kagetokage])
+        ([.summon 0 [], .trigger 0 none] ++ end2 ++ [.extraSummon 0 [0, 1] false] ++ end2),
+      see (s [tuneWarrior.toMonster] [axeRaider, kagetokage])
+        ([.summon 0 [], .trigger 0 none] ++ end2 ++ [.extraSummon 0 [0, 2] false])] =
+    [some ([("巨斧袭击者", false), ("影蜥蜴", false)], 2), some ([("巨斧袭击者", false), ("影蜥蜴", true)], 2), some ([("巨斧袭击者",
+      false), ("幻蝶刺客 英雄翠凤蝶", false)], 2), none, some ([("巨斧袭击者", false), ("幻蝶刺客 英雄翠凤蝶", true)], 2),
+      some ([("巨斧袭击者", false)], 3), some ([("冰", false), ("幻蝶刺客 英雄翠凤蝶", false)], 2), none, none, none,
+      some ([("影蜥蜴", false), ("废铁死亡恶魔", false)], 0), none] := by decide +kernel
+
+/-- 蛇头石像怪（自己通常召唤岩石族）、影无茶骑士（自己通常召唤 3 星怪兽）、粘鲨印鱼（自己场上召唤、特殊召唤鱼族、海龙族、水族）和娱乐伙伴 帮助公主（自己召唤、特殊召唤
+它以外的「娱乐伙伴」怪兽）：召唤蛇头石像怪自己时，手卡里的影无茶骑士、另一张蛇头石像怪也诱发；死者苏生叫出神鱼、鞭子蛇时后两张诱发。对手手卡里的粘鲨印鱼不看自己场上的召唤。
+结果是（自己的怪兽和是不是守备表示，手卡） -/
+theorem puzzle571_own_rules :
+    let s := fun (x g : List Card) => State.setup
+      { hand := x, grave := g } { spellTraps := [mysticalSpaceTyphoon.toSet], hand := [sharkStickers] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      (t.me.monsters.map fun m => (m.name, m.pos == .defense), t.me.hand.map (·.name));
+    let a := s [giantSoldierOfStone, gorgonicGargoyle, kagemuchaKnight] [];
+    let b := s [c7ColoredFish, monsterReborn, sharkStickers, performapalHelpprincess]
+      [bottomDweller, performapalWhipSnake];
+    let end2 := [Action.pass, .pass];
+    let up := fun i => [Action.activate 1 (some (.grave .mine i)), .pass, .pass];
+    [see a (.summon 0 [] :: .trigger 0 none :: .pass :: end2),
+      see a (.summon 0 [] :: .trigger 1 (some (.alt 0)) :: .pass :: end2),
+      see a ([.summon 2 [], .trigger 0 none] ++ end2), see a ([.summon 1 [], .trigger 0 none] ++ end2),
+      see (s [gorgonicGargoyle, gorgonicGargoyle] []) ([.summon 0 [], .trigger 0 none] ++ end2),
+      see b ([.summon 0 [], .trigger 0 none] ++ end2), see b [.summon 2 [], .trigger 0 none],
+      see b (up 0 ++ .trigger 0 none :: end2), see b (up 1 ++ .trigger 0 none :: end2),
+      see b [.summon 3 [], .trigger 0 none],
+      see (s [performapalFriendonkey, performapalHelpprincess, performapalHelpprincess] [])
+        ([.summon 0 [], .pass, .trigger 0 none] ++ end2 ++ [.trigger 0 none])] =
+    [some ([("岩石巨兵", false), ("蛇头石像怪", false)], ["影无茶骑士"]), some ([("岩石巨兵", false), ("影无茶骑士", true)],
+      ["蛇头石像怪"]), none, some ([("蛇头石像怪", false), ("影无茶骑士", false)], ["岩石巨兵"]), some ([("蛇头石像怪", false),
+      ("蛇头石像怪", false)], []), some ([("彩虹鱼", false), ("粘鲨印鱼", false)], ["死者苏生", "娱乐伙伴 帮助公主"]), none,
+      some ([("神鱼", false), ("粘鲨印鱼", false)], ["彩虹鱼", "娱乐伙伴 帮助公主"]), some ([("娱乐伙伴 鞭子蛇", false), ("娱乐伙伴 帮助公主",
+      false)], ["彩虹鱼", "粘鲨印鱼"]), none, none] := by decide +kernel
+
+/-! ## 残局 572：科技属 突击兵、疾行机人 56飞机
+
+手卡有科技属 突击兵（2 星调整，只有对方场上有怪兽的场合可以特殊召唤）、科技属 狼人（3 星，4 星以下的怪兽特殊召唤成功时可以从手卡特殊召唤）和疾行机人 56飞机（攻 1800，自己场上有怪兽特殊召唤的场合
+可以从手卡特殊召唤，然后可以让场上 1 只怪兽的攻击力下降 600），额外卡组有科技属 超图书馆员（5 星，攻 2400）和废铁死亡恶魔（7 星，攻 2700）；对手场上有双生精灵（攻 1900），基本分 2900。
+
+用突击兵和狼人同调召唤超图书馆员，56飞机跟着特殊召唤：2400 - 1300 + 1800 = 2900。 -/
+
+def puzzle572 (lp : Nat) : State :=
+  State.setup { hand := [tGStriker, tGWarwolf, speedroidRubberbandPlane], extra := [tGHyperLibrarian, scrapArchfiend] }
+    { lp, monsters := [geminiElf.toMonster] }
+
+theorem puzzle572_line :
+    (puzzle572 2900).isLethal [.proc 0 false [], .pass, .pass, .pass, .pass, .summon 0 [], .pass, .pass,
+      .extraSummon 0 [0, 1] false, .trigger 0 none, .pass, .pass, .trigger 0 (some (.monster .opp 0)), .pass,
+      .pass, .toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass, .attack 1 none, .pass,
+      .pass, .pass, .pass] = true := by decide +kernel
+
+theorem puzzle572_wins : (puzzle572 2900).Wins := by win_search
+
+theorem puzzle572_lp2901 : ¬ (puzzle572 2901).Wins := by no_win_search
+
+/-- 科技属 突击兵（只有对方场上有怪兽的场合可以特殊召唤）和科技属 狼人（4 星以下的怪兽特殊召唤成功时，可以从手卡特殊召唤）：谁的特殊召唤都算，通常召唤和 5 星怪兽不算；狼人自己是 3 星，
+所以另一张狼人接着诱发。双方手卡都有的话，回合玩家先发动，对手再连锁。结果是（双方的怪兽和是不是守备表示，自己手卡的张数） -/
+theorem puzzle572_rules :
+    let s := fun (x : List Card) (y : List Monster) (h : List Card) => State.setup
+      { hand := x, monsters := y, grave := [cyberSoldier, hyo], extra := [scrapArchfiend] }
+      { monsters := [geminiElf.toMonster], hand := h, spellTraps := [mysticalSpaceTyphoon.toSet] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      ([t.me, t.opp].map fun p => p.monsters.map fun m => (m.name, m.pos == .defense), t.me.hand.length);
+    let a := s [tGStriker, tGWarwolf, tGWarwolf, monsterReborn] [] [];
+    let end2 := [Action.pass, .pass];
+    [see a ([.proc 0 false [], .trigger 0 none] ++ end2), see a ([.proc 0 true [], .trigger 0 (some (.alt 0))] ++ end2),
+      see a ([.proc 0 false [], .trigger 0 none] ++ end2 ++ .trigger 0 none :: end2),
+      see a [.summon 0 [], .trigger 0 none], see a [.summon 1 [], .proc 0 false []],
+      see a [.activate 3 (some (.grave .mine 0)), .pass, .pass, .trigger 0 none],
+      see a ([.activate 3 (some (.grave .mine 1)), .pass, .pass, .trigger 0 none] ++ end2),
+      see (s [tGStriker] [axeRaider.toMonster] []) [.proc 0 false []],
+      see (s [tGStriker, tGWarwolf] [] [tGWarwolf]) ([.proc 0 false [], .trigger 0 none, .trigger 0 none] ++ end2),
+      see (s [tGStriker, tGWarwolf] [] [tGWarwolf]) ([.proc 0 false [], .pass, .trigger 0 none] ++ end2)] =
+    [some ([[("科技属 突击兵", false), ("科技属 狼人", false)], [("双生精灵", false)]], 2), some ([[("科技属 突击兵", true),
+      ("科技属 狼人", true)], [("双生精灵", false)]], 2), some ([[("科技属 突击兵", false), ("科技属 狼人", false), ("科技属 狼人",
+      false)], [("双生精灵", false)]], 1), none, none, none, some ([[("冰", false), ("科技属 狼人", false)], [("双生精灵",
+      false)]], 2), none, some ([[("科技属 突击兵", false), ("科技属 狼人", false)], [("双生精灵", false), ("科技属 狼人", false)]],
+      0), some ([[("科技属 突击兵", false)], [("双生精灵", false), ("科技属 狼人", false)]], 1)] := by decide +kernel
+
+/-- 科技属 推进盗龙（自己场上有「科技属」怪兽的场合可以特殊召唤，1 回合 1 次）和科技属 突冲犀牛（攻击的伤害步骤内攻击力上升 400）：1600 + 400 破坏攻击力 1900 的双生精灵，给与 100 伤害。
+结果是（对手的基本分，双方的怪兽） -/
+theorem puzzle572_tg_rules :
+    let s := fun (x : List Card) (y : List Monster) => State.setup
+      { hand := x, monsters := y } { monsters := [geminiElf.toMonster], spellTraps := [mysticalSpaceTyphoon.toSet] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      (t.opp.lp, t.me.monsters.map (·.name), t.opp.monsters.map (·.name));
+    let a := s [tGStriker, tGBoosterRaptor, tGBoosterRaptor, tGRushRhino] [];
+    let end2 := [Action.pass, .pass];
+    [see a ([.proc 0 false []] ++ end2 ++ .proc 0 false [] :: end2), see a [.proc 1 false []],
+      see a ([.proc 0 false []] ++ end2 ++ .proc 0 false [] :: end2 ++ [.proc 0 false []]),
+      see a (.summon 3 [] :: end2 ++ .proc 1 true [] :: end2),
+      see (s [] [tGRushRhino.toMonster]) ([.toBattle, .pass, .pass, .attack 0 (some 0)] ++ end2 ++ end2),
+      see (s [tGStriker, tGBoosterRaptor] [axeRaider.toMonster]) [.proc 1 false []]] =
+    [some (8000, ["科技属 突击兵", "科技属 推进盗龙"], ["双生精灵"]), none, none, some (8000, ["科技属 突冲犀牛", "科技属 推进盗龙"],
+      ["双生精灵"]), some (7900, ["科技属 突冲犀牛"], []), none] := by decide +kernel
+
+/-- 疾行机人 56飞机（自己场上有怪兽特殊召唤的场合可以从手卡特殊召唤，这回合不是风属性怪兽不能特殊召唤；召唤、特殊召唤的场合可以让场上 1 只表侧表示的怪兽的攻击力下降 600）：可以选守备表示，
+下降攻击力的效果也能以自己的怪兽为对象，可以不发动，没有表示形式可以选。之后死者苏生不能叫出双生精灵，可以叫出风之番人 精；同名卡的这个效果 1 回合只能用 1 次。发动之前特殊召唤过双生精灵没有关系。
+结果是（自己的怪兽和是不是守备表示，对手的攻击力） -/
+theorem puzzle572_plane_rules :
+    let s := fun (x : List Card) => State.setup
+      { hand := x, grave := [geminiElf, djinnTheWatcherOfTheWind] }
+      { monsters := [geminiElf.toMonster], spellTraps := [mysticalSpaceTyphoon.toSet] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      (t.me.monsters.map fun m => (m.name, m.pos == .defense), t.atksOf .opp);
+    let a := s [tGStriker, speedroidRubberbandPlane, monsterReborn, speedroidRubberbandPlane];
+    let end2 := [Action.pass, .pass];
+    let go := .proc 0 false [] :: .trigger 0 none :: end2;
+    let hit := [Action.trigger 0 (some (.monster .opp 0)), .pass, .pass];
+    [see a (go ++ hit), see a ([.proc 0 false [], .trigger 0 (some (.alt 0))] ++ end2 ++ hit),
+      see a (go ++ [.trigger 0 (some (.monster .mine 0))]), see a (go ++ [.trigger 0 (some (.alt 0))]),
+      see a (go ++ .pass :: end2), see a (go ++ hit ++ [.activate 0 (some (.grave .mine 0))]),
+      see a (go ++ hit ++ .activate 0 (some (.grave .mine 1)) :: end2),
+      see a (go ++ hit ++ .activate 0 (some (.grave .mine 1)) :: end2 ++ [.trigger 0 none]),
+      see a (.proc 0 false [] :: .pass :: end2 ++ .activate 1 (some (.grave .mine 0)) :: end2 ++
+        .trigger 0 none :: end2),
+      see a [.summon 0 [], .trigger 0 none]] =
+    [some ([("科技属 突击兵", false), ("疾行机人 56飞机", false)], [1300]), some ([("科技属 突击兵", false), ("疾行机人 56飞机", true)],
+      [1300]), some ([("科技属 突击兵", false), ("疾行机人 56飞机", false)], [1900]), none, some ([("科技属 突击兵", false),
+      ("疾行机人 56飞机", false)], [1900]), none, some ([("科技属 突击兵", false), ("疾行机人 56飞机", false), ("风之番人 精", false)],
+      [1300]), none, some ([("科技属 突击兵", false), ("双生精灵", false), ("疾行机人 56飞机", false)], [1900]), none] := by
+      decide +kernel
+
+/-! ## 残局 573：异界的棘紫龙、异界的棘紫兽
+
+自己场上有双生精灵（攻 1900）和巨斧袭击者（攻 1700），手卡有异界的棘紫龙（攻 2200，自己的怪兽被破坏送去墓地的场合可以特殊召唤），墓地有异界的棘紫兽（攻 1100，自己的怪兽被战斗破坏送去墓地时
+可以特殊召唤）；对手场上有双生精灵，基本分 5000。
+
+双生精灵和对手的双生精灵同归于尽，两只一起特殊召唤，三只直接攻击：1700 + 2200 + 1100 = 5000。 -/
+
+def puzzle573 (lp : Nat) : State :=
+  State.setup { monsters := [geminiElf.toMonster, axeRaider.toMonster], hand := [interplanetarypurplythornyDragon],
+                grave := [interplanetarypurplythornyBeast] }
+    { lp, monsters := [geminiElf.toMonster] }
+
+theorem puzzle573_line :
+    (puzzle573 5000).isLethal [.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass,
+      .trigger 0 none, .trigger 0 none, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass,
+      .attack 1 none, .pass, .pass, .pass, .pass, .attack 2 none, .pass, .pass, .pass,
+      .pass] = true := by decide +kernel
+
+theorem puzzle573_wins : (puzzle573 5000).Wins := by win_search
+
+theorem puzzle573_lp5001 : ¬ (puzzle573 5001).Wins := by no_win_search
+
+/-- 异界的棘紫龙（自己场上的怪兽被战斗、效果破坏送去墓地的场合，可以从手卡特殊召唤）和异界的棘紫兽（自己场上的怪兽被战斗破坏送去墓地时，可以从墓地特殊召唤，1 回合 1 次，离场时除外）：
+战斗破坏时两张在同一个连锁上发动，墓地的先；黑洞破坏时只有棘紫龙诱发，里侧表示的怪兽被破坏也算；为上级召唤解放不算。用心变拿来的怪兽被战斗破坏，两张都诱发。棘紫兽第二次不诱发；
+之后被黑洞破坏的话除外。结果是（自己的怪兽和是不是守备表示，自己的墓地和除外的卡） -/
+theorem puzzle573_rules :
+    let s := fun (y : List Monster) (x g : List Card) => State.setup
+      { monsters := y, hand := x, grave := g }
+      { monsters := [geminiElf.toMonster, hyo.toMonster], spellTraps := [mysticalSpaceTyphoon.toSet] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      (t.me.monsters.map fun m => (m.name, m.pos == .defense), [t.me.grave, t.me.banished].map (·.map (·.name)));
+    let dragon := interplanetarypurplythornyDragon;
+    let beast := interplanetarypurplythornyBeast;
+    let end2 := [Action.pass, .pass];
+    let hit := fun i j => [Action.toBattle, .pass, .pass, .attack i (some j), .pass, .pass, .pass, .pass];
+    let a := s [hyo.toMonster, wolf.toMonster] [dragon, darkHole, changeOfHeart, summonedSkull] [beast];
+    [see a (hit 0 0 ++ .trigger 0 none :: .pass :: end2),
+      see a (hit 0 0 ++ [.trigger 0 none, .trigger 0 (some (.alt 0))] ++ end2),
+      see a (hit 0 0 ++ .pass :: .trigger 0 none :: end2), see a (hit 0 0 ++ .pass :: .pass :: end2),
+      see a ([.activate 1 none] ++ end2 ++ .trigger 0 none :: end2),
+      see a ([.activate 1 none] ++ end2 ++ [.trigger 0 none, .trigger 0 none]), see a [.summon 3 [0], .trigger 0 none],
+      see a ([.activate 2 (some (.take .opp 1 .main))] ++ end2 ++ hit 2 0 ++
+        [.trigger 0 none, .trigger 0 none] ++ end2),
+      see (s [hyo.toMonster .faceDown] [dragon, darkHole] [beast])
+        ([.activate 1 none] ++ end2 ++ .trigger 0 (some (.alt 0)) :: end2),
+      see (s [hyo.toMonster, hyo.toMonster] [] [beast, beast])
+        (hit 0 0 ++ .trigger 0 none :: end2 ++ .attack 0 (some 0) :: end2 ++ end2 ++ [.trigger 0 none]),
+      see (s [hyo.toMonster] [darkHole] [beast])
+        (hit 0 0 ++ .trigger 0 none :: end2 ++ [.toMain2, .activate 0 none] ++ end2)] =
+    [some ([("狼", false), ("异界的棘紫兽", false)], [["冰"], []]), some ([("狼", false), ("异界的棘紫龙", true), ("异界的棘紫兽",
+      false)], [["冰"], []]), some ([("狼", false), ("异界的棘紫龙", false)], [["异界的棘紫兽", "冰"], []]), some ([("狼",
+      false)], [["异界的棘紫兽", "冰"], []]), some ([("异界的棘紫龙", false)], [["异界的棘紫兽", "冰", "狼", "黑洞"], []]), none, none,
+      some ([("冰", false), ("狼", false), ("异界的棘紫龙", false), ("异界的棘紫兽", false)], [["心变"], []]), some ([("异界的棘紫龙",
+      true)], [["异界的棘紫兽", "冰", "黑洞"], []]), none, some ([], [["冰", "黑洞"], ["异界的棘紫兽"]])] := by decide +kernel
+
+/-! ## 残局 574：真炎王 凤凰不死鸟、炎王兽
+
+自己场上有炎王兽 巴隆（炎属性，攻 1800）和盖放的误爆（破坏自己场上 1 张卡），手卡有炎王兽 麒麟（攻 1000）和真炎王 凤凰不死鸟（攻 500，自己场上的炎属性怪兽被破坏的场合可以从手卡特殊召唤）；
+对手场上有巨斧袭击者（攻 1700），基本分 1600。
+
+召唤麒麟。巴隆破坏巨斧袭击者之后，用误爆破坏巴隆，凤凰不死鸟特殊召唤，还能攻击：100 + 1000 + 500 = 1600。 -/
+
+def puzzle574 (lp : Nat) : State :=
+  State.setup { monsters := [fireKingAvatarBarong.toMonster], hand := [fireKingAvatarKirin, legendaryFireKingPonix],
+                deck := [onslaughtOfTheFireKings, greatAngus, geminiElf], spellTraps := [oops.toSet] }
+    { lp, monsters := [axeRaider.toMonster] }
+
+theorem puzzle574_line :
+    (puzzle574 1600).isLethal [.summon 0 [], .pass, .pass, .toBattle, .pass, .pass, .attack 0 (some 0), .pass,
+      .pass, .pass, .pass, .activateSet 0 (some (.monster .mine 0)) [], .pass, .pass, .trigger 0 none, .pass,
+      .pass, .pass, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass,
+      .pass, .pass] = true := by decide +kernel
+
+theorem puzzle574_wins : (puzzle574 1600).Wins := by win_search
+
+theorem puzzle574_lp1601 : ¬ (puzzle574 1601).Wins := by no_win_search
+
+/-- 炎王兽 巴隆、炎王兽 麒麟（自己场上的「炎王」怪兽被效果破坏的场合，可以从手卡特殊召唤）和真炎王 凤凰不死鸟（自己场上的炎属性怪兽被战斗、效果破坏的场合，可以从手卡特殊召唤，
+特殊召唤的场合可以把 1 张「炎王」魔法陷阱卡加入手卡）：战斗破坏巴隆时只有凤凰不死鸟诱发，大型肉畜被黑洞破坏时也只有它；里侧表示的巴隆被破坏时麒麟不诱发。麒麟被破坏时从卡组把炎属性怪兽送去墓地的效果
+和手卡里的巴隆在同一个连锁上发动。凤凰不死鸟 1 回合只能这样特殊召唤 1 次。结果是（自己的怪兽和是不是守备表示，手卡和墓地） -/
+theorem puzzle574_rules :
+    let s := fun (y : List Monster) (x : List Card) => State.setup
+      { monsters := y, hand := darkHole :: x, deck := [onslaughtOfTheFireKings, geminiElf, greatAngus] }
+      { monsters := [geminiElf.toMonster], spellTraps := [mysticalSpaceTyphoon.toSet] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      (t.me.monsters.map fun m => (m.name, m.pos == .defense), [t.me.hand, t.me.grave].map (·.map (·.name)));
+    let barong := fireKingAvatarBarong;
+    let kirin := fireKingAvatarKirin;
+    let ponix := legendaryFireKingPonix;
+    let end2 := [Action.pass, .pass];
+    let hole := Action.activate 0 none :: end2;
+    let hit := [Action.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass];
+    let a := s [barong.toMonster] [kirin, ponix];
+    [see a (hole ++ .trigger 0 (some (.alt 0)) :: .pass :: end2),
+      see a (hole ++ .trigger 1 none :: .pass :: end2 ++ .trigger 0 none :: end2 ++ [.choose (some (.deck 0 false))]),
+      see a (hole ++ [.trigger 0 none, .trigger 0 none]), see a (hit ++ .trigger 0 none :: end2),
+      see (s [barong.toMonster] [kirin]) (hit ++ [.trigger 0 none]),
+      see (s [greatAngus.toMonster] [kirin, ponix]) (hole ++ .trigger 0 none :: end2),
+      see (s [kirin.toMonster] [barong])
+        (hole ++ [.trigger 0 none, .trigger 0 none] ++ end2 ++ [.choose (some (.deck 2 false))]),
+      see (s [barong.toMonster .faceDown] [kirin]) (hole ++ [.trigger 0 none]),
+      see (s [greatAngus.toMonster] [ponix, ponix])
+        (hit ++ .trigger 0 none :: end2 ++ .pass :: end2 ++ [.toMain2] ++ hole ++ [.trigger 0 none])] =
+    [some ([("炎王兽 麒麟", true)], [["真炎王 凤凰不死鸟"], ["炎王兽 巴隆", "黑洞"]]), some ([("真炎王 凤凰不死鸟", false)], [["炎王兽 麒麟",
+      "炎王的急袭"], ["炎王兽 巴隆", "黑洞"]]), none, some ([("真炎王 凤凰不死鸟", false)], [["黑洞", "炎王兽 麒麟"], ["炎王兽 巴隆"]]), none,
+      some ([("真炎王 凤凰不死鸟", false)], [["炎王兽 麒麟"], ["大型肉畜", "黑洞"]]), some ([("炎王兽 巴隆", false)], [[], ["炎王兽 麒麟",
+      "黑洞", "大型肉畜"]]), none, none] := by decide +kernel
+
+/-! ## 残局 575：森之番人 绿狒狒
+
+自己基本分 2500，场上有银牙狼（兽族）和盖放的误爆（破坏自己场上 1 张卡），手卡有黑洞和森之番人 绿狒狒（兽族，攻 2600，自己场上的兽族怪兽被效果破坏送去墓地时，付 1000 基本分可以从手卡、墓地
+特殊召唤），墓地也有一张；对手场上有青眼白龙（攻 3000），基本分 5200。
+
+用黑洞清场，特殊召唤一只绿狒狒，攻击之后用误爆破坏它，再特殊召唤另一只：2600 + 2600 = 5200。 -/
+
+def puzzle575 (lp : Nat) : State :=
+  State.setup { lp := 2500, monsters := [silverFang.toMonster], hand := [darkHole, greenBaboonDefenderOfTheForest],
+                grave := [greenBaboonDefenderOfTheForest], spellTraps := [oops.toSet] }
+    { lp, monsters := [blueEyesWhiteDragon.toMonster] }
+
+theorem puzzle575_line :
+    (puzzle575 5200).isLethal [.activate 0 none, .pass, .pass, .pass, .trigger 0 none, .pass, .pass, .toBattle,
+      .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass, .activateSet 0 (some (.monster .mine 0)) [],
+      .pass, .pass, .trigger 0 none, .pass, .pass, .attack 0 none, .pass, .pass, .pass,
+      .pass] = true := by decide +kernel
+
+theorem puzzle575_wins : (puzzle575 5200).Wins := by win_search
+
+theorem puzzle575_lp5201 : ¬ (puzzle575 5201).Wins := by no_win_search
+
+/-- 森之番人 绿狒狒（自己场上表侧表示的兽族怪兽被破坏送去墓地时，付 1000 基本分可以从手卡、墓地特殊召唤，伤害步骤不能发动）：基本分 900 的话不能发动；手卡、墓地都有的话只能发动一张，
+可以放弃墓地的、发动手卡的；战斗破坏、解放、破坏别的种族的怪兽时不能发动，刚被破坏送去墓地的那张自己也不能发动，墓地里早就有另一张的话只有那一张能发动。结果是（[自己的基本分，手卡的张数]，自己的怪兽和是不是守备表示） -/
+theorem puzzle575_rules :
+    let s := fun (y : List Monster) (x g : List Card) (lp : Nat) => State.setup
+      { lp, monsters := y, hand := x, grave := g }
+      { monsters := [geminiElf.toMonster], spellTraps := [mysticalSpaceTyphoon.toSet] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      ([t.me.lp, t.me.hand.length], t.me.monsters.map fun m => (m.name, m.pos == .defense));
+    let monkey := greenBaboonDefenderOfTheForest;
+    let end2 := [Action.pass, .pass];
+    let hole := Action.activate 0 none :: end2;
+    let hit := [Action.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass];
+    let y := [silverFang.toMonster];
+    [see (s y [darkHole, monkey] [] 8000) (hole ++ .trigger 0 none :: end2),
+      see (s y [darkHole] [monkey] 1100) (hole ++ .trigger 0 (some (.alt 0)) :: end2),
+      see (s y [darkHole] [monkey] 900) (hole ++ [.trigger 0 none]),
+      see (s y [darkHole, monkey] [monkey] 8000) (hole ++ [.trigger 0 none, .trigger 0 none]),
+      see (s y [darkHole, monkey] [monkey] 8000) (hole ++ .pass :: .trigger 0 none :: end2),
+      see (s y [darkHole, monkey] [] 8000) (hit ++ [.trigger 0 none]),
+      see (s [monkey.toMonster] [darkHole] [] 8000) (hole ++ [.trigger 0 none]),
+      see (s [monkey.toMonster] [darkHole] [monkey] 8000) (hole ++ [.pass, .trigger 0 none]),
+      see (s [axeRaider.toMonster] [darkHole] [monkey] 8000) (hole ++ [.trigger 0 none]),
+      see (s y [darkHole, monkey, summonedSkull] [] 8000) [.summon 2 [0], .trigger 0 none]] =
+    [some ([7000, 0], [("森之番人 绿狒狒", false)]), some ([100, 0], [("森之番人 绿狒狒", true)]), none, none, some ([7000,
+      0], [("森之番人 绿狒狒", false)]), none, none, none, none, none] := by decide +kernel
+
+/-- 朱罗纪艾雷拉龙（自己场上守备表示的「朱罗纪」怪兽被战斗破坏送去墓地时，可以从手卡、墓地特殊召唤）：对手手卡、墓地里的在自己的攻击破坏守备表示的朱罗纪原角龙时诱发，里侧守备表示的翻开之后也算；
+攻击表示的、被雷击破坏的、同名的、不是「朱罗纪」的都不算。结果是（对手的基本分，对手的怪兽和是不是守备表示） -/
+theorem puzzle575_foe_rules :
+    let s := fun (y : List Monster) (x g : List Card) => State.setup
+      { monsters := [summonedSkull.toMonster], hand := [raigeki] } { monsters := y, hand := x, grave := g };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      (t.opp.lp, t.opp.monsters.map fun m => (m.name, m.pos == .defense));
+    let end2 := [Action.pass, .pass];
+    let hit := [Action.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass];
+    let dino := jurracProtops.toMonster .defense;
+    [see (s [dino] [jurracHerra] []) (hit ++ .trigger 0 none :: end2),
+      see (s [dino] [] [jurracHerra]) (hit ++ .trigger 0 (some (.alt 0)) :: end2),
+      see (s [dino] [jurracHerra] []) [.activate 0 none, .pass, .pass, .trigger 0 none],
+      see (s [jurracProtops.toMonster] [jurracHerra] []) (hit ++ [.trigger 0 none]),
+      see (s [jurracProtops.toMonster .faceDown] [jurracHerra] []) (hit ++ .trigger 0 none :: end2),
+      see (s [jurracHerra.toMonster .defense] [jurracHerra] []) (hit ++ [.trigger 0 none]),
+      see (s [greatAngus.toMonster .defense] [jurracHerra] []) (hit ++ [.trigger 0 none])] =
+    [some (8000, [("朱罗纪艾雷拉龙", false)]), some (8000, [("朱罗纪艾雷拉龙", true)]), none, none, some (8000, [("朱罗纪艾雷拉龙",
+      false)]), none, none] := by decide +kernel
+
 end YuGiOh.Puzzles

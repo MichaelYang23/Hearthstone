@@ -111,6 +111,8 @@ def Action.toJson (a : Action) : Json :=
   | .toMain2 => base "toMain2" []
   | .attack i t => base "attack" [("idx", js i), ("target", match t with | some j => js j | none => Json.null)]
   | .pass => base "pass" []
+  -- 守备表示特殊召唤自己（`Pend.lies`）：没有对象，表示形式在结算时回答（`Link.toJson` 的 `"rise"`）
+  | .trigger i (some (.alt _)) => base "trigger" [("idx", js i), ("target", Json.null), ("defense", js true)]
   | .trigger i t => base "trigger" [("idx", js i), ("target", optTarget t)]
   | .choose t => base "choose" [("target", optTarget t)]
   | .ignite i ts t => base "ignite" [("idx", js i), ("tributes", nats ts), ("target", optTarget t)]
@@ -356,7 +358,7 @@ def Link.toJson (s : State) (l : Link) : Json :=
       | none => Json.null)]
 
 def Pend.toJson (p : Pend) : Json :=
-  Json.mkObj [("who", Side.toJson p.who), ("name", js p.name), ("optional", js p.optional)]
+  Json.mkObj [("who", Side.toJson p.who), ("name", js p.name), ("optional", js p.optional), ("hand", js p.inHand)]
 
 /-- 现在行动的一方的合法动作：求解器的候选动作里 `State.step` 成功的那些（求解器的完备性保证这就是全部） -/
 def legal (s : State) : List Action := s.candidates.filter fun a => (s.step a).isSome

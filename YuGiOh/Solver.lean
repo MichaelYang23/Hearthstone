@@ -318,6 +318,10 @@ def State.headWho (s : State) : Side :=
   | l :: _ => l.who
   | [] => .mine
 
+/-- 诱发的效果 `q` 另外的对象选择：以复数的卡为对象（`State.multiChoices`），守备表示特殊召唤自己（`Pend.lies`） -/
+def State.pendChoices (s : State) (q : Pend) : List (Option Target) :=
+  s.multiChoices q.effect.toEffect ++ if q.canLie then [some (.alt 0)] else []
+
 /-- 现在行动的一方所有「形式良好」的动作：连锁结算停下来时，是选卡组、手卡里的哪一张（或者不选）；
 有诱发了的效果时，是发动其中的某一个（各种对象），或者不发动排在最前面的那一个 -/
 def State.candidates (s : State) : List Action :=
@@ -326,8 +330,7 @@ def State.candidates (s : State) : List Action :=
   | none =>
     match s.pending with
     | p :: ps => .pass :: (List.range (p :: ps).length).flatMap fun k =>
-        (s.targetChoices ++ (((p :: ps)[k]?).map fun q => s.multiChoices q.effect.toEffect).getD []).map
-          (Action.trigger k)
+        (s.targetChoices ++ (((p :: ps)[k]?).map fun q => s.pendChoices q).getD []).map (Action.trigger k)
     | [] => .pass :: (s.activations ++ (if s.isOpen && s.priority == .mine then s.turnCandidates else []))
 
 theorem lt_length_of_getElem? {α : Type} {l : List α} {i : Nat} {x : α} (h : l[i]? = some x) :
@@ -1148,8 +1151,7 @@ theorem State.target_mem_choices {ts : State} {who : Side} {e : Effect} {t : Opt
 theorem State.pendStep_mem {s x : State} {p : Pend} {ps : List Pend} {a : Action}
     (h : s.pendStep p ps a = some x) :
     a ∈ Action.pass :: (List.range (p :: ps).length).flatMap fun k =>
-      (s.targetChoices ++ (((p :: ps)[k]?).map fun q => s.multiChoices q.effect.toEffect).getD []).map
-        (Action.trigger k) := by
+      (s.targetChoices ++ (((p :: ps)[k]?).map fun q => s.pendChoices q).getD []).map (Action.trigger k) := by
   cases a with
   | pass => exact List.mem_cons_self
   | trigger k t =>
@@ -1163,8 +1165,17 @@ theorem State.pendStep_mem {s x : State} {p : Pend} {ps : List Pend} {a : Action
           split at hr
           · rename_i hok
             simp only [Bool.and_eq_true] at hok
-            exact List.mem_cons_of_mem _ (List.mem_flatMap.2 ⟨k, List.mem_range.2 (lt_length_of_getElem? hq),
-              List.mem_map.2 ⟨t, by rw [hq]; exact State.target_mem_choices hok.1.2 hr, rfl⟩⟩)
+            refine List.mem_cons_of_mem _ (List.mem_flatMap.2 ⟨k, List.mem_range.2 (lt_length_of_getElem? hq),
+              List.mem_map.2 ⟨t, ?_, rfl⟩⟩)
+            rw [hq]
+            simp only [Option.map_some, Option.getD_some, State.pendChoices]
+            by_cases hl : q.lies t = true
+            · simp only [Pend.lies, Bool.and_eq_true, beq_iff_eq] at hl
+              rw [hl.1, hl.2]
+              simp
+            · rw [show q.aim t = t by simp [Pend.aim, hl]] at hok hr
+              rw [← List.append_assoc]
+              exact List.mem_append_left _ (State.target_mem_choices hok.1.2 hr)
           · contradiction
         · contradiction
       · contradiction

@@ -186,7 +186,14 @@ then target 1 card in your opponent's GY; banish that target.」是没有时点�
 「While you control this face-up Attack Position card」是 `attack := true`（处理时也要），「This card must be face-up on the field to
 activate and to resolve this effect.」是 `stays := true`（斯巴达咒术师的脚本也这样检查）。
 这些都不看这张卡自己的召唤（脚本里的 `not eg:IsContains(e:GetHandler())`）。
-每次都直接处理、不进连锁的（魔法吸收、暗黑之咒缚），看抽卡、除外的，要付代价的，以召唤出来的那些怪兽为对象的还没有收录。
+在手卡、墓地里诱发，把自己特殊召唤的效果记为 `rise := some { on := some { … }, … }`（`Rise.on`，也是 `Watch`），时点和上面一样，另外
+「you Normal Summon …」是 `own := true`（看谁召唤的，不看在谁的场上），「your opponent Normal Summons/Sets a monster」是 `set := true, foe := true`，
+「declares a direct attack」是 `.foeAttack true`，「an attack is declared involving your face-up monster and an opponent's monster」是
+`.attack {} true`，「you take battle damage」是 `.hurt`，「destroyed by a card effect」是 `how := .effect`；看战斗破坏、战斗伤害的是
+`damage := true`。「in Attack Position」是 `atk := true`，「in Defense Position」是 `dfn := true`，都没有写的发动时可以选。
+「You can pay 500 LP;」是代价 `cost := .payLP 500`（`Rise.cost`）；特殊召唤之后的「then, …」「and if you do, …」是 `on` 里的 `effect`
+（没有的话是 `.gainLP 0`），「also you cannot Special Summon …」是 `oath`。「Cannot be used as a Synchro Material」是 `noSynchro := true`（影蜥蜴）。
+每次都直接处理、不进连锁的（魔法吸收、暗黑之咒缚），看抽卡、除外、效果伤害的，除了把自己特殊召唤的以外要付代价的，以召唤出来的那些怪兽为对象的还没有收录。
 束缚的永续陷阱写着「When that monster is destroyed, destroy this card.」（六芒星之咒缚）的记为 `staysOnLeave := true`：
 它的怪兽被除外、回到手卡、被解放、作为素材离场的话，它不连着怪兽留在场上；「When it leaves the field, destroy this card.」
 （暗之咒缚）照样送去墓地。

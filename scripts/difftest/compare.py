@@ -409,6 +409,7 @@ class Run:
         # where the monsters of `Effect.swap` links go (by the player who gets the monster), when it matters
         self.swap_zones: list[dict[int, object]] = []
         self.want_def = False                 # whether it is summoned in Defense Position
+        self.risen: list[dict] = []           # the links that summon their own card (`Rise`), before the current action
         self.want_defs: list[bool] = []       # the positions of the copies a swarm summons, in order
         self.pend_places: list[dict] = []     # the monsters of a Pendulum Summon still to be placed
         self.position_asked = False           # whether ygopro asked for a position (check_illegal)
@@ -424,6 +425,8 @@ class Run:
         self.chose_at = -1                    # the step in which a card the Lean side chose was selected in ygopro
         self.chain_start: int | None = None  # where in ygopro's log the Lean side's present chain starts
         self.deferred: set[int] = set()      # optional triggers the Lean side declined, ygopro asks about them again
+        # the same for triggers of cards in the hand, until the players are at rest (`decline_hand`)
+        self.hand_declined: set[int] = set()
         self.taken_mark = 0                   # ygopro's log up to here holds no link it resolved by itself
         self.q: dict | None = None
         self.log_pos = 0
@@ -460,7 +463,7 @@ class Run:
     def compatible(self, s: dict, q: dict) -> bool:
         """Whether ygopro's chain question `q` is the one for the Lean side's present window."""
         if s["pending"]:
-            return True
+            return not (s["pending"][0]["hand"] and s["chain"] and self.chain_over())
         if s["chain"]:
             return self.ygo_chain == len(s["chain"]) and not self.chain_over()
         if self.ygo_chain:
@@ -564,6 +567,8 @@ class Run:
             codes = [q["code"]]
         else:
             return False
+        if s["pending"][0]["hand"]:
+            return self.decline_hand(s, q)
         usable = {b["idx"] for b in s["legal"] if b["kind"] == "trigger"}
         if not s["pending"][0]["optional"] and 0 in usable:
             return False    # a mandatory trigger cannot be declined
@@ -579,6 +584,17 @@ class Run:
             self.deferred.add(code)
             return True
         return False
+
+    def decline_hand(self, s: dict, q: dict) -> bool:
+        """`defer` for a trigger of a card in the hand (`Rise.on`, Kagetokage). ygopro asks about those together with
+        the quick effects, after the other triggers (`core.new_ochain_h`): its answer "none" would decline the quick
+        effects too, which the Lean side only comes to afterwards (`State.afterPend`). When ygopro has resolved the
+        chain already (`chain_over`), its question is about what triggered in the resolution: it waits."""
+        if s["chain"] and self.chain_over():
+            return True
+        code = self.ctx.code(s["pending"][0]["name"])
+        self.hand_declined.add(code)
+        return {c["code"] for c in q["chains"]} > {code}
 
     def claim_start(self) -> int:
         """Where in ygopro's log the activations it made by itself for the present Lean step can start."""
@@ -834,6 +850,7 @@ class Run:
                 want = emz_seq(p, z["emz"])
             else:
                 want = min((b for b in mz if b < 5), default=mz[0])
+            self.want_zone = "main"     # chosen for this monster, not for what an effect summons afterwards
             if want not in mz:
                 self.note("zone", f"the Lean action puts the monster in {z}, ygopro offers {mz}")
                 want = mz[0]
@@ -909,9 +926,11 @@ class Run:
         if self.want_defs:
             self.want_def = self.want_defs.pop(0)
         # a link that Special Summons its own card (`Rise`): actions after its activation may have set `want_def`
-        own = next((x["rise"] for x in self.s["chain"]
-                    if x.get("rise") and self.ctx.code(x["rise"]["name"]) == q["code"]), None)
+        # (`risen`: the links before the current action, which may just have resolved)
+        own = next((x for x in self.risen + [x["rise"] for x in self.s["chain"] if x.get("rise")]
+                    if self.ctx.code(x["name"]) == q["code"]), None)
         if own is not None:
+            self.risen = [x for x in self.risen if x is not own]
             self.want_def = own["defense"]
         allowed = q["positions"]
         want = ocg.POS_FACEUP_DEFENSE if self.want_def else ocg.POS_FACEUP_ATTACK
@@ -968,10 +987,13 @@ class Run:
 
     def declined_before(self, q: dict) -> bool:
         """ygopro asks again about optional triggers that the Lean side has declined one by one (`defer`)."""
-        if not self.deferred or any(c["forced"] for c in q.get("chains", [])):
+        # a card in the hand that triggers again in the resolution of the chain the Lean side is still passing on
+        again = self.s["chain"] and self.chain_over()
+        declined = self.deferred if again else self.deferred | self.hand_declined
+        if not declined or any(c["forced"] for c in q.get("chains", [])):
             return False
         codes = {c["code"] for c in q["chains"]} if q["name"] == "SELECT_CHAIN" else {q["code"]}
-        return codes <= self.deferred and not codes & {self.ctx.code(pd["name"]) for pd in self.s["pending"]}
+        return codes <= declined and not codes & {self.ctx.code(pd["name"]) for pd in self.s["pending"]}
 
     def answer_option(self, q: dict) -> bool:
         """ygopro's choice of an effect of a card that says "Activate 1 of these effects" (`Card.alt`; the script's
@@ -1569,6 +1591,16 @@ class Run:
             if q["name"] not in ("SELECT_IDLECMD", "SELECT_BATTLECMD") or q["player"] != p:
                 return
             ygo, _ = ygo_option_keys(self.ctx, q)
+        elif s["pending"] and s["pending"][0]["hand"]:
+            # ygopro lists the triggers of cards in the hand together with the quick effects (`decline_hand`)
+            if q["name"] == "SELECT_CHAIN" and q["player"] != p:
+                return      # ygopro asks the other player about quick effects first
+            if s["chain"] and self.chain_over():
+                return      # ygopro asks about what triggered in the resolution already (`decline_hand`)
+            hand = {pd["name"] for pd in s["pending"] if pd["hand"] and pd["who"] == s["actor"]}
+            ygo = {("trigger", self.ctx.name(c["code"])) for c in q["chains"] if c["at"]["loc"] == HAND and
+                   c["code"] not in self.hand_declined and self.ctx.name(c["code"]) in hand} \
+                if q["name"] == "SELECT_CHAIN" else set()
         elif s["pending"]:
             if self.auto_pending(s):
                 return      # ygopro has put a mandatory trigger on the chain by itself and asks about chaining to it
@@ -1585,6 +1617,7 @@ class Run:
         else:
             if q["name"] == "SELECT_CHAIN" and q["player"] == p and self.compatible(s, q):
                 ygo, _ = ygo_option_keys(self.ctx, q)
+                ygo -= {("activate", self.ctx.name(c), "hand") for c in self.hand_declined}
             elif q["name"] == "SELECT_CHAIN" or q["name"] in SELECTIONS or q["name"] == "SELECT_POSITION":
                 return      # ygopro asks the other player first, at another timing, or is resolving already
             else:
@@ -1628,6 +1661,7 @@ class Run:
     def at_rest(self) -> None:
         """Both sides should be at rest now: compare the field."""
         s = self.s
+        self.hand_declined = set()
         q = self.q
         while q is not None and (q["name"] in ("SELECT_CHAIN", "SELECT_EFFECTYN") or
                                  (q["name"] == "SELECT_YESNO" and q["desc"] == 30)):
@@ -1689,7 +1723,11 @@ class Run:
         if not self.s["pending"]:
             self.deferred = set()
         claimed = set(self.claimed)
+        self.risen = [x["rise"] for x in self.s["chain"] if x.get("rise")]
         self.apply(a)
+        if len(after["pending"]) > len(self.s["pending"]):
+            # the same card can trigger again on something else
+            self.hand_declined -= {self.ctx.code(pd["name"]) for pd in after["pending"] if pd["hand"]}
         self.s = after
         self.advance()
         if self.to_claim:
@@ -1806,6 +1844,19 @@ class Run:
                 for m in self.duel.log[start:]):
             # the other way round: Mystic Potato summons from the Deck with `POS_FACEUP_ATTACK` and asks no position
             return "illegal on both sides (ygopro summons it in Attack Position without asking)"
+        if a["kind"] == "trigger" and a.get("defense"):
+            # a monster that Special Summons itself in Defense Position (`Pend.lies`): ygopro asks for the position when
+            # the chain resolves, or not at all (Speedroid Menko only in Attack Position)
+            for _ in range(20):
+                if self.position_asked or not self.q or self.q["name"] != "SELECT_CHAIN" or \
+                        any(c["forced"] for c in self.q["chains"]):
+                    break
+                self.respond(-1)
+                self.advance()
+            moved = [m for m in self.duel.log[start:] if m["name"] == "MOVE" and m["to"]["loc"] == MZONE]
+            if moved and not self.position_asked:
+                return (f"illegal on both sides (ygopro summons it in "
+                        f"{'Defense' if moved[-1]['to']['pos'] & 0xC else 'Attack'} Position without asking)")
         if a["kind"] == "proc" and not self.position_asked:
             # a summon procedure with a fixed position (`SPSUM_PARAM`: Chronomaly Moai only in Defense Position,
             # Ancient Gear only in Attack Position) asks for no position: the Lean action in the other position

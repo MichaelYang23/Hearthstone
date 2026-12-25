@@ -472,6 +472,10 @@ KEYWORD_SENTENCES = {
     # Leviathan Dragon with `GetOverlayCount()==0`. Zombyra the Dark.
     "Cannot attack directly.": "noDirect := some .always",
     "Cannot attack directly unless it has material.": "noDirect := some .bare",
+    # `MonsterSpec.noSynchro` (`ExtraKind.matsOk`): EFFECT_CANNOT_BE_SYNCHRO_MATERIAL with the value 1, also while the
+    # card's effects are negated. Kagetokage, Kagemucha Knight, Photon Papilloperative's relatives do not have it
+    "Cannot be used as Synchro Material.": "noSynchro",
+    "This card cannot be used as a Synchro Material Monster.": "noSynchro",
     # `MonsterSpec.noTraps` (`State.trapLock`, `State.trapsOff`): Jinzo's two sentences are one ability in its script
     # (`EFFECT_CANNOT_TRIGGER` and `EFFECT_DISABLE` on Traps in the Spell & Trap Zones, `NegateEffect` of the resolving
     # Trap Cards); no monster in the data has only one of them.
@@ -520,6 +524,7 @@ KEYWORD_SENTENCES = {
 }
 KEYWORD_ZH = {"noEffectDamage": "自己不受效果伤害", "piercing": "贯穿", "directAttack": "直接攻击", "doubleAttack": "两次攻击",
               "noBattleDamage": "这张卡进行的战斗中自己不受战斗伤害", "noSpecial": "不能特殊召唤", "nomi": "不能通常召唤",
+              "noSynchro": "不能作为同调素材",
               "freeSet": "不用解放作召唤的方法也能盖放", "noSpDeck": "不能从卡组特殊召唤",
               "halfTakes": "这张卡进行的战斗中自己受到的战斗伤害变成一半", "halfDeals": "给与对方的战斗伤害变成一半",
               "directAttack := true, onlyDirect := true": "只能直接攻击",
@@ -4348,8 +4353,10 @@ TRIB_X_THEN = [
     (r"inflict (\d+) (?:damage to your opponent|points of damage to your opponent's Life Points)\.",
      lambda m: f".damage {m[1]} 0"),
     (r"target 1 " + DESTROY_WHAT, lambda m: destroy_target(m[1], m[2], m[3], trigger=True, verb=m[4])),
-    (r"select (?:and destroy 1 card (on the field|your opponent controls)|1 card (on the field|your opponent controls),"
-     r" and destroy it)\.", lambda m: destroy_target(None, "card", m[1] or m[2], trigger=True)),
+    # Snyffus has "1 face-up card" (`Card.IsFaceup`, at resolution too)
+    (r"select (?:and destroy 1 (face-up )?card (on the field|your opponent controls)|1 card (on the field|your "
+     r"opponent controls), and destroy it)\.",
+     lambda m: destroy_target(m[1], "card", m[2] or m[3], trigger=True)),
     (r"destroy 1 (monster|Spell or Trap Card) on the field\.",
      lambda m: destroy_target(None, m[1].replace(" or ", "/"), "on the field", trigger=True)),
 ] + BIG_DOES
@@ -4364,6 +4371,9 @@ def tribute_ign(m: re.Match) -> dict:
 
 
 IGNITION_TEMPLATES += [
+    # Blackwing - Ghibli the Searing Wind: EFFECT_SET_BASE_ATTACK_FINAL and _DEFENSE_FINAL on the card itself
+    (ONCE + rf"You can switch the original ATK and DEF of this card{IN_TURN}\.",
+     lambda m: ign(f".trig ({set_stat('.me', '.swapOrig', 'ATK/DEF', own=True)})", once=bool(m[1]))),
     (TRIB_X + r"(?P<then>.+)", tribute_ign),
     # A hand card sent to the GY or discarded (`discard_cost`): Armed Dragon LV10 (the face-up ones), Darklord Zerato
     # (all of them); Cranium Fish ("1 face-down card": a target, still face-down at resolution)
@@ -4465,6 +4475,9 @@ QUICK_TEMPLATES = [
 ]
 QUICK_ONCE = r"Once per turn(?: \(Quick Effect\)|, during either player's turn): "
 QUICK_TEMPLATES += [
+    # Junk Defender, also in the damage step in ygopro (see PUMP)
+    (QUICK_ONCE + rf"You can have this card gain (\d+) DEF{IN_TURN}\.",
+     lambda m: quick(".free", f".relief {{ dfn := {m[1]} }}", once=True)),
     # Level changes of a target (`SetStat.lv`, LEVEL_DOES): Risebell the Star Psycher
     *[(QUICK_ONCE + "You can " + p, lambda m, f=f: quick(".free", f(m), once=True)) for p, f in LEVEL_DOES[:3]],
     # `Effect.relief` on this card itself and its controller: Giant Soldier of Steel (only if it is still face-up; also
@@ -4901,8 +4914,8 @@ LEAN_KEYWORDS = {
 
 
 def sentences(text: str) -> list[str]:
-    """The sentences of `text` ("(min. 1)" does not end one)."""
-    return [x.strip() for x in re.split(r"(?<=\.)(?<!\(min\.)\s+", text) if x.strip()]
+    """The sentences of `text` ("(min. 1)" does not end one, nor does "T.G." in the name of a card)."""
+    return [x.strip() for x in re.split(r"(?<=\.)(?<!\(min\.)(?<!\"T\.G\.)\s+", text) if x.strip()]
 
 
 # The templates are more patterns than `re` keeps compiled (`re._MAXCACHE`).
@@ -5498,8 +5511,9 @@ BATTLE_PROOF_RE = [
      lambda m: {"minAtk": f"some {m[1]}"}),
     (r"(?:This card c|C)annot be destroyed by battle with a monster that has (\d+) or less ATK\.",
      lambda m: {"maxAtk": f"some {m[1]}"}),
-    (r"The first time this (?:(Attack|Defense) Position )?card would be destroyed by battle each turn, "
-     r"it is not destroyed\.", lambda m: {"times": "some 1", **({"pos": f"some .{m[1].lower()}"} if m[1] else {})}),
+    (r"(?:Each turn, t|T)he first time this (?:(Attack|Defense) Position )?card would be destroyed by battle"
+     r"(?: each turn)?, it is not destroyed\.",
+     lambda m: {"times": "some 1", **({"pos": f"some .{m[1].lower()}"} if m[1] else {})}),
     (r"(Once|Twice) per turn, this (?:(Attack|Defense) Position )?card cannot be destroyed by battle\.",
      lambda m: {"times": f"some {1 if m[1] == 'Once' else 2}", **({"pos": f"some .{m[2].lower()}"} if m[2] else {})}),
     (r"Once per turn, if this card would be destroyed by battle, it is not destroyed\.",
@@ -5848,7 +5862,7 @@ def holds_of(c: dict, text: str) -> tuple[list[str], str]:
 SCREEN_WHO = rf"(?P<who>(?:{ATTR_RE} )?(?:{RACES_OR_RE})?(?: ?\"[^\"]+\")?) ?"
 SCREEN_FOE = r"(?:Your opponent|Monsters your opponent controls|Your opponent's monsters)"
 SCREEN_OTHERS_RE = (rf"{SCREEN_FOE} cannot (?:target (?:face-up )?{SCREEN_WHO}monsters for attacks"
-                    rf"|attack {SCREEN_WHO.replace('who', 'whom')}monsters)(?P<except>, except this one)?\.")
+                    rf"|attack (?:any )?{SCREEN_WHO.replace('who', 'whom')}monsters)(?P<except>, except this one)?\.")
 SCREEN_SELF_RE = (rf"(?:If|While) you control another {SCREEN_WHO}monster, "
                   r"(?:monsters your opponent controls|your opponent's monsters|your opponent) "
                   r"cannot target this card for attacks\.")
@@ -7193,7 +7207,7 @@ RISE_SELF = r"[Ss]pecial Summon this card(?P<fh> from your hand)?(?: in (?:face-
 RISE_OATH = (rf"(?:, also you cannot Special Summon (?:monsters )?(?P<ox>from the Extra Deck )?for the rest of this "
              rf"turn, except (?P<oe>(?:{ATTR_RE} )?(?:{RACES_RE})?{SERIES_RE}) ?monsters)?")
 RISE_END = r"(?P<ban>, but banish it when it leaves the field)?" + RISE_OATH + r"\."
-RISE_ONCE = r'You can only use this effect of "([^"]+)" once per (?:turn|Duel)\.'
+RISE_ONCE = r'You can only use (?:this|the) effect of "([^"]+)" once per (?:turn|Duel)\.'
 RISE_CONDS = [
     (r"you control no monsters", lambda m: ".noMonsters false"),
     # Nordic Smith Ivaldi: two archetypes
@@ -7265,6 +7279,164 @@ RISE_RE = (rf"{RISE_IF}[Yy]ou can "
            rf"(?:{RISE_AIM}; )?{RISE_SELF}(?:{RISE_PUMP}\.|{RISE_END})")
 
 
+# The same as a trigger effect (`Rise.on`): "When you Normal Summon a Level 4 monster: You can Special Summon this card
+# from your hand." (Kagetokage), "If a face-up Level 5 or higher Plant monster(s) you control is destroyed while this
+# card is in the GY: You can Special Summon this card from the GY." (Revival Rose). The scripts:
+# EFFECT_TYPE_FIELD+EFFECT_TYPE_TRIGGER_O with SetRange(LOCATION_HAND) or LOCATION_GRAVE (never _TRIGGER_F) and the same
+# operation. The parts of RISE_ON:
+# * the time (RISE_ON_WHEN, a `FieldWhen`), as in WATCH_WHEN and FIELD_TRIG_WHEN. "When ...: You can" is without
+#   EFFECT_FLAG_DELAY and can miss the timing (`Watch.canMiss`), "If ...: You can" has it. Only "by battle", "you take
+#   battle damage" and "inflicts battle damage" can be activated in the Damage Step (`Watch.damage`:
+#   EFFECT_FLAG_DAMAGE_STEP, or an event of the battle itself, which needs no flag); Revival Rose does not see a
+#   destruction by battle in its script;
+# * the place: "from your hand", "while this card is in your GY";
+# * a cost in LP (Green Baboon, Defender of the Forest);
+# * another effect after the Summon (RISE_ON_DOES, a `TrigEffect`), the limit on Special Summons (RISE_OATH) and
+#   "banish it when it leaves the field".
+RISE_KIND = rf"(?P<kind>(?:{ATTR_RE} )?(?:{RACES_RE} ?)?(?:\"[^\"]+\" ?)?)"
+RISE_MON = (r"(?:an?|another|your) (?P<up>face-up )?(?P<dfn>Defense Position )?"
+            rf"(?:Level (?P<lv>\d+) (?:or (?P<lvto>higher|lower) )?)?{RISE_KIND}(?P<tuner>Tuner ?)?(?P<link>Link )?"
+            r"(?:[Mm]onster)?(?:\(s\))?(?P<orig> that was originally (?P<oattr>[A-Z]+))?"
+            r"(?P<where> you control| on the field)?(?:, except \"(?P<exc>[^\"]+)\",?)?")
+RISE_IN = r"(?:hand or (?:GY|Graveyard)|hand|GY|Graveyard)"
+RISE_ON = (r"(?P<pre>When|If) (?P<what>.+?)(?:: |, )[Yy]ou can (?:pay (?P<lp>\d+) LP; )?[Ss]pecial Summon this card"
+           rf"(?: from (?:your|the) (?P<from>{RISE_IN}))?"
+           r"(?: in (?:face-up )?(?P<pos>Attack|Defense) Position)?(?P<does>,? (?:and if you do|then), .+?)?"
+           + RISE_END.removesuffix(r"\.") + r"(?<!\.)\."
+           r"(?P<ban2> If Summoned this way, banish (?:this card|it) when it leaves the field\."
+           r"| If you do, remove this card from play when it is removed from the field\.)?")
+RISE_SUM = r"(?P<how>Normal or Special|Normal|Special)"
+RISE_LOSS = (("destroyed by battle and sent to the GY", ".battle", True),
+             ("destroyed by battle or card effect and sent to the GY", ".destroyed", True),
+             ("destroyed by a card effect and sent to the GY", ".effect", True),
+             ("destroyed and sent to the GY", ".destroyed", True),
+             ("destroyed by battle or card effect", ".destroyed", False),
+             ("destroyed by an opponent's card effect", "(.byFoe false)", False),
+             ("destroyed by card effect", ".effect", False), ("destroyed by battle", ".battle", False),
+             ("destroyed", ".destroyed", False))
+RISE_LOST = "|".join(x for x, _, _ in RISE_LOSS)
+RISE_ON_WHEN = [
+    # The player who Summons (`ep==tp`, `c:IsSummonPlayer(tp)`), wherever the monster is (`SumWatch.own`)
+    (rf"you {RISE_SUM} Summon {RISE_MON}", lambda m: rise_summon(m, rise_mon(m), own="true")),
+    # Synchro Magnet, Stardust Xiaolong: one monster (`eg:GetCount()==1`, `eg:GetFirst()`)
+    (r"you Synchro Summon (?:a Synchro Monster|\"(?P<nm>[^\"]+)\")",
+     lambda m: ".summon { " + (f"f := {{ side := some .mine, names := [{name_zh(m['nm'])}] }}" if m["nm"] else
+                               "f := { side := some .mine }") + ", hows := [.synchro] }"),
+    # Naturia Beans... "Normal Summons/Sets": EVENT_SUMMON_SUCCESS and EVENT_MSET with `ep~=tp`
+    (r"your opponent Normal Summons/Sets a monster",
+     lambda m: ".summon { normal := true, special := false, set := true, f := { faceDown := true }, foe := true }"),
+    # Cyber Dinosaur: `c:IsSummonPlayer(1-tp) and c:IsPreviousLocation(LOCATION_HAND)`
+    (r"your opponent Special Summons a monster(?:\(s\))? from their hand",
+     lambda m: ".summon { fromHand := true, foe := true }"),
+    # Whose field the monster is on (`c:IsControler(tp)`)
+    (rf"{RISE_MON} is {RISE_SUM} Summoned(?P<to> to (?:your side of the field|your field|your opponent's field))?",
+     lambda m: rise_summon(m, rise_mon(m, side="" if not m["to"] else ".opp" if "opponent" in m["to"] else ".mine"))),
+    (r"you take battle damage", lambda m: ".hurt"),
+    (r"(?:an opponent's monster declares|your opponent declares) an? (?P<direct>direct )?attack",
+     lambda m: "(.foeAttack true)" if m["direct"] else ".foeAttack"),
+    # Vic Viper T301: `Duel.GetAttackTarget()` is not nil, the own monster of the two is face-up
+    (r"an attack is declared involving your face-up monster and an opponent's monster", lambda m: ".attack {} true"),
+    (rf"{RISE_MON} inflicts battle damage to your opponent", lambda m: f".damage {rise_mon(m)}"),
+    (rf"{RISE_MON} is (?P<loss>{RISE_LOST})", lambda m: rise_loss(m)),
+]
+RISE_ON_DOES = [
+    (r"gain Life Points equal to the damage you took", lambda m, c: ".hurtGain"),
+    # Checksum Dragon: `math.ceil(c:GetDefense()/2)` right after the Summon
+    (r"gain LP equal to half this card's DEF", lambda m, c: f".gainLP {(int(c['def']) + 1) // 2}"),
+    # Speedroid OMKe... "change all face-up monsters your opponent controls to Defense Position"
+    (r"change all face-up monsters your opponent controls to Defense Position",
+     lambda m, c: ".positions false true { atk := true, down := some false }"),
+]
+
+
+def rise_mon(m: re.Match, side: str = "") -> str:
+    """The `MonsterFilter` of RISE_MON; a monster with no word about it may be face-down when it is lost."""
+    extra = {}
+    if m["lv"]:
+        extra = {"minLevel": m["lv"] if m["lvto"] != "lower" else "1"} | \
+            ({"maxLevel": m["lv"]} if m["lvto"] != "higher" else {})
+    if m[0].startswith("your ") or m["where"] == " you control":
+        side = ".mine"
+    extra["side"] = f"some {side}" if side else ""
+    extra["defense"] = "true" if m["dfn"] else ""
+    extra["type"] = "some .tuner" if m["tuner"] else "some .link" if m["link"] else ""
+    extra["notNames"] = f"[{name_zh(m['exc'])}]" if m["exc"] else ""
+    who = m["kind"].strip()
+    if m["orig"]:
+        if who or m["oattr"] not in ATTR_LEAN:
+            raise Unsupported(m[0])
+        who = m["oattr"]
+    if "loss" in m.groupdict() and not (m["up"] or m["dfn"] or m["lv"] or m["kind"] or extra["type"]):
+        extra["faceDown"] = "true"
+    return flux_who(who, **extra)
+
+
+def rise_summon(m: re.Match, f: str, **more: str) -> str:
+    """The `FieldWhen.summon` of a RISE_ON_WHEN match with the group "how"."""
+    fields = ({"normal": "true"} if "Normal" in m["how"] else {}) | \
+        ({} if "Special" in m["how"] else {"special": "false"}) | ({"f": f} if f != "{}" else {}) | more
+    return ".summon { " + ", ".join(f"{k} := {v}" for k, v in fields.items()) + " }"
+
+
+def rise_loss(m: re.Match) -> str:
+    """The `FieldWhen.lost` of a RISE_ON_WHEN match with the group "loss"."""
+    how, grave = next((h, g) for x, h, g in RISE_LOSS if x == m["loss"])
+    f = rise_mon(m)
+    fields = [f"f := {f}"] * (f != "{}") + [f"how := {how}"] * (how != ".destroyed") + ["grave := true"] * grave
+    return ".lost { " + ", ".join(fields) + " }"
+
+
+def rise_on_match(c: dict, sent: str) -> dict | None:
+    """The fields of the `Rise` of the trigger effect `sent` of `c` (RISE_ON; without "once"), or None."""
+    m = template_re(RISE_ON).fullmatch(sent)
+    if not m:
+        return None
+    what = re.sub(r"(?: \(except during the Damage Step\)|, except during the Damage Step)$", "", m["what"])
+    where = m["from"]
+    if g := re.search(rf",? while this card is in (?:your|the) ({RISE_IN})$", what):
+        if where and where != g[1]:
+            return None
+        where, what = g[1], what[:g.start()]
+    what = re.sub(r"to the Graveyard$", "to the GY", re.sub(r" \(except during the Damage Step\)$", "", what))
+    if not where:
+        return None
+    r = {"hand": "hand" in where, "grave": where != "hand"}
+    try:
+        for pat, make in RISE_ON_WHEN:
+            if w := template_re(pat).fullmatch(what):
+                when = make(w)
+                break
+        else:
+            return None
+        effect = ".gainLP 0"
+        if m["does"]:
+            does = re.sub(r"^,? (?:and if you do|then), ", "", m["does"])
+            for pat, make in RISE_ON_DOES:
+                if d := re.fullmatch(pat, does):
+                    effect = make(d, c)
+                    break
+            else:
+                return None
+        if m["oe"]:
+            r["oath"] = "noSpecial := true, spExcept := some " + strict_filter(m["oe"]) + \
+                (", spExtra := true" if m["ox"] else "")
+    except Unsupported:
+        return None
+    if m["lp"]:
+        r["cost"] = f".payLP {m['lp']}"
+    r |= {"dfn": m["pos"] == "Defense", "atk": m["pos"] == "Attack", "ban": bool(m["ban"] or m["ban2"])}
+    battle = "by battle" in what or "battle damage" in what
+    flags = {k for k, v in (("canMiss", m["pre"] == "When"), ("damage", battle)) if v}
+    r["on"] = {"when": when, "effect": effect, "flags": flags}
+    return r
+
+
+# "Cannot be Normal Summoned/Set. Must first be Special Summoned by its own effect.": `EnableReviveLimit` and
+# `Duel.SpecialSummon(c,0,tp,tp,true,false,...)` with `CompleteProcedure`, only with a trigger effect of RISE_ON.
+RISE_NOMI = (r"(?:This card cannot|Cannot) be Normal Summoned(?:/Set| or Set)\."
+             r"(?: Must first be Special Summoned by its own effect\.)?(?: |$)")
+
+
 def rise_pump(f: str, m: re.Match) -> str:
     """The `Effect.pump` of RISE_PUMP on a monster `f` (a `MonsterFilter`)."""
     return ".pump { " + (f"f := {f}, " if f != "{}" else "") + ("up := false, " if m["ud"] == "loses" else "") + \
@@ -7327,8 +7499,9 @@ def rise_of(c: dict, text: str) -> tuple[str, dict | None]:
     sents = sentences(body)
     for i in range(len(sents)):
         for j in range(i + 1, min(i + 3, len(sents)) + 1):
-            r = rise_match(" ".join(sents[i:j]))
-            if r is None:
+            r = rise_match(" ".join(sents[i:j])) or rise_on_match(c, " ".join(sents[i:j]))
+            if r is None or (j < len(sents) and sents[j].startswith("If Summoned this way")) or \
+                    (j < len(sents) and sents[j].startswith("If you do, ")):
                 continue
             # (not sentence by sentence: "T.G. Gear Zombie")
             after = " ".join(sents[j:])
@@ -7336,6 +7509,8 @@ def rise_of(c: dict, text: str) -> tuple[str, dict | None]:
             if o and o[1] == en:
                 r["once"], after = True, after[o.end():]
             rest = " ".join(x for x in (*sents[:i], after) if x)
+            if "on" in r and (o := re.match(RISE_NOMI, rest)):
+                r["nomi"], rest = True, rest[o.end():]
             if body != text:
                 if r.get("once"):
                     return text, None
@@ -7365,7 +7540,7 @@ def with_rise(c: dict, r: tuple | None, fx: dict, rest: str) -> tuple | None:
         return None
     if fx["ban"] and r[2] and not r[2]["when"].startswith(RISE_WHEN):
         return None
-    return r[0] + ["rise := some " + lean_rise(fx)], *r[1:]
+    return ["nomi"] * bool(fx.get("nomi")) + r[0] + ["rise := some " + lean_rise(fx)], *r[1:]
 
 
 # The trigger effect of a monster on the field that watches other cards (`MonsterSpec.watch`, `Watch`): a time
@@ -7588,15 +7763,19 @@ def lean_rise(r: dict) -> str:
     fields = [f"{k} := true" for k in ("hand", "grave") if r.get(k)]
     fields += [f"{k} := {r[k]}" for k in ("cond", "cost") if r.get(k)] + (["send := true"] if r.get("send") else [])
     fields += [f"effect := {r['effect']}"] if r.get("effect") else []
-    fields += [f"{k} := true" for k in ("first", "dfn", "ban") if r.get(k)]
+    fields += [f"{k} := true" for k in ("first", "dfn", "atk", "ban") if r.get(k)]
     fields += [f"lim := {r['lim']}"] if r.get("lim") else []
     fields += [f"oath := {{ {r['oath']} }}"] if r.get("oath") else []
-    return "{ " + ", ".join(fields + (["once := true"] if r.get("once") else [])) + " }"
+    fields += ["once := true"] if r.get("once") else []
+    fields += [f"on := some {lean_watch(r['on'])}"] if r.get("on") else []
+    return "{ " + ", ".join(fields) + " }"
 
 
 def rise_cost_zh(r: dict) -> str:
     """The cost of a `Rise` for COVERAGE.md."""
     cost = r.get("cost", "")
+    if m := re.fullmatch(r"\.payLP (\d+)", cost):
+        return f"支付 {m[1]} 基本分"
     m = re.fullmatch(r"\.(discard|banishGY|bottom) (\d+)(?: (\{.*?\}))?(?: true)?", cost)
     if not m:
         return ""
@@ -7612,7 +7791,7 @@ def rise_notes_zh(r: dict) -> str:
     """The other fields of a `Rise` for COVERAGE.md."""
     o = tuple(x for x in re.findall(r"(\w+) := (some \{.*?\}|true)(?=, |$)", r.get("oath", "")))
     return "、".join(x for x in (
-        "守备表示" if r.get("dfn") else "", "从场上离开的场合除外" if r.get("ban") else "",
+        "守备表示" if r.get("dfn") else "攻击表示" if r.get("atk") else "", "从场上离开的场合除外" if r.get("ban") else "",
         "这回合不能攻击" if r.get("lim") else "", "这回合自己" + oath_zh(o) if o else "") if x)
 
 
@@ -8880,6 +9059,7 @@ def render_lean(header: dict, monsters: list, extras: list, spells: list, traps:
     keyword = sum(1 for _, (k, h, t, g, q) in monsters if any(not x.startswith(OFF_FIELD_FX) for x in k))
     graves = sum(1 for c, _ in monsters + [(c, r) for c, (r, _) in extras] + spells + traps if grave_row(c))
     rises = sum(1 for _, r in monsters if any(x.startswith("rise := ") for x in r[0]))
+    rises_on = sum(1 for _, r in monsters if any(x.startswith("rise := ") and "on := some" in x for x in r[0]))
     watches = sum(1 for _, r in monsters + [(c, r) for c, (r, _) in extras]
                   if any(x.startswith("watch := ") for x in r[0]))
     leaves = sum(1 for c, r in spells + traps if r.get("leave"))
@@ -8936,7 +9116,8 @@ def render_lean(header: dict, monsters: list, extras: list, spells: list, traps:
         "（通常、速攻、永续、装备、场地、仪式魔法）；",
         f"* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：{len(traps)} 张（通常、反击、永续陷阱）；",
         f"* 上面的卡里，最后还有一个把墓地的这张卡除外发动的效果（`GraveFx`）的：{graves} 张（银河旋风、马头鬼……）；",
-        f"* 上面的怪兽里，还有一个从手卡、墓地把自己特殊召唤的效果（`Rise`）的：{rises} 张（银河战士、僵尸带菌者……）；",
+        f"* 上面的怪兽里，还有一个从手卡、墓地把自己特殊召唤的效果（`Rise`）的：{rises} 张（银河战士、僵尸带菌者……；其中 "
+        f"{rises_on} 张是诱发效果：电子恐龙、异界的棘紫龙……）；",
         f"* 上面的怪兽里，有表侧表示在场上时看别的卡的诱发效果（`Watch`：别的怪兽召唤、特殊召唤成功，被破坏，对方怪兽攻击宣言……）"
         f"的：{watches} 张（科技属 超图书馆员、斯巴达咒术师……）；",
         f"* 上面的永续魔法、场地魔法、永续陷阱里，有表侧表示在场上时发动的效果（`FieldFx`）的：{fields} 张"
@@ -9182,12 +9363,20 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
         for kind_zh, items in ((SPELL_ZH, spells), (TRAP_ZH, traps)) for c, r in items for f in r.get("field") or ()])
     out += ["", "### 把自己特殊召唤的效果", "",
             "在手卡或者墓地发动的起动效果（`Rise`、`Action.rise`）；怪兽的其他效果在上面别的表里。", ""]
+    risers = [(c, x) for c, r in monsters if any(k.startswith("rise := ") for k in r[0]) for x in [rise_row(c)]]
+    assert all(x for _, x in risers), [c["name"]["en"] for c, x in risers if not x]
     out += table(("卡名", "英文名", "在哪里发动", "发动条件", "代价", "另外的效果", "特殊召唤之后", "1 回合 1 次"), [
         (zh_name(c), c["name"]["en"], "、".join(z for k, z in (("hand", "手卡"), ("grave", "墓地")) if x[k]),
          proc_cond_zh(x["cond"]) if x.get("cond") else "", rise_cost_zh(x),
          (("先处理 " if x.get("first") else "") + f"`{x['effect']}`") if x.get("effect") else "", rise_notes_zh(x),
-         "按卡名" if x.get("once") else "")
-        for c, r in monsters if any(k.startswith("rise := ") for k in r[0]) and (x := rise_row(c))])
+         "按卡名" if x.get("once") else "") for c, x in risers if "on" not in x])
+    out += ["", "### 把自己特殊召唤的诱发效果", "",
+            "手卡、墓地里的怪兽到了时点把自己特殊召唤的效果（`Rise.on`、`State.riseNotices`），都可以不发动；"
+            "怪兽的其他效果在上面别的表里。", ""]
+    out += table(("卡名", "英文名", "在哪里诱发", "时点", "代价", "另外的效果", "特殊召唤之后", "1 回合 1 次"), [
+        (zh_name(c), c["name"]["en"], "、".join(z for k, z in (("hand", "手卡"), ("grave", "墓地")) if x[k]),
+         watch_zh(x["on"]), rise_cost_zh(x), "" if x["on"]["effect"] == ".gainLP 0" else f'`{x["on"]["effect"]}`',
+         rise_notes_zh(x), "按卡名" if x.get("once") else "") for c, x in risers if "on" in x])
     out += ["", "### 怪兽看别的卡的诱发效果", "",
             "怪兽表侧表示在场上的时候，别的怪兽召唤、反转召唤、特殊召唤成功，被破坏或者送去墓地，对方怪兽攻击宣言时诱发的效果"
             "（`Watch`、`State.notice`）；怪兽的其他效果在上面别的表里。", ""]

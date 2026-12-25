@@ -91,6 +91,11 @@
   （`FieldWhen`）：有怪兽召唤、反转召唤、特殊召唤成功（`SumWatch`），给与战斗伤害，战斗破坏对方怪兽，攻击宣言，
   怪兽被破坏或者从场上送去墓地（`LossWatch`）。事情发生的时候就看条件（`State.notice`），那时已经在场上表侧表示的卡才诱发，
   和别的诱发效果一起排队；同时离场的怪兽算一件事（`State.losses`），一张卡只诱发一次；
+  手卡、墓地里的怪兽也可以有这样的效果：到了时点把自己特殊召唤（`Rise.on`、`State.riseNotices`；电子恐龙、
+  异界的棘紫龙、X-剑士 巴勒姆罗）。都是选发效果；墓地的卡要在事情发生之前就在墓地里（`Happening.earlier`）。能从手卡发动的
+  排在别的诱发效果后面（`Pend.rank`），同一条连锁上每个玩家只能用一个（`State.riseGone`；ygopro 的
+  `check_spself_from_hand_trigger`）。和主要阶段从手卡、墓地发动的（`Action.rise`）一样，发动之后留在原来的地方，
+  结算时还在那里才特殊召唤，然后处理另外的效果（`State.riseBody`）；
 * **起动效果**（`IgnAbility`）：回合玩家在自己的主要阶段、开放状态（没有连锁、没有要处理的诱发效果）下，
   发动自己场上表侧表示的怪兽的起动效果，咒文速度 1，是连锁 1。代价（解放怪兽、解放这张卡、取除超量素材、丢弃手卡）在发动时支付，
   对象在支付代价之后选（流氓佣兵部队不能以解放的自己为对象）。「1 回合 1 次」记在这只怪兽上：
@@ -317,6 +322,9 @@
   ygopro 里由新的控制者发动）。得到控制权的怪兽回去时放不下、被规则破坏的话，场上的「怪兽被破坏时」的效果不诱发
   （`State.unseen`）。盖放的永续陷阱卡在怪兽被战斗破坏之后的窗口里发动的话，不能同时发动它的「怪兽被破坏时」的效果
   （ygopro 里可以；连锁诱爆本来就不能在伤害步骤发动）。选发效果在伤害步骤里到了时点、不能在伤害步骤发动的话不诱发。
+* 手卡、墓地里把自己特殊召唤的诱发效果（`Rise.on`）：手卡的要在别的诱发效果都发动（或者放弃）之后、诱发即时效果和
+  陷阱卡连锁上来之前发动，回合玩家先（ygopro 里手卡的和诱发即时效果一起轮流问，在它们之后也可以连锁）；
+  手卡、墓地里一样的卡有几张的话只诱发一次。表示形式在发动时选（`Pend.lies`；ygopro 里结算时才选）。
 * 必发的诱发效果现在什么都做不了（没有可以选的对象、什么都破坏不了、卡组不够抽、检索不到卡）的话不发动
   （`State.canTrigger`）；ygopro 里脚本的 `target` 在 `chk==0` 时直接返回真的效果（恶魔驯服者、电气眼镜王蛇、
   暗黑界的刺客 卡其、狂怒大地、地狱治安警察……）照样发动，结算时什么都不做，对手也有对它连锁的机会。
@@ -2376,38 +2384,6 @@ structure Proc where
   oath : Oath := {}
   deriving Repr, DecidableEq
 
-/-- **把自己特殊召唤的效果**：回合玩家在自己的主要阶段、开放状态下发动手卡（`hand`）或者墓地（`grave`）的这张卡，
-速度 1（`Action.rise`、`State.rise`）。是怪兽的效果的发动，不是召唤规则的特殊召唤（`Proc`）：组成连锁，可以被响应、
-被无效。发动之后这张卡留在原来的地方，结算时还在那里的话才特殊召唤（`Riser`、`State.riseBody`）。
-`cond`：发动条件（只在发动时看）；
-`cost`：代价（不能让场上的卡离场；选哪几张时不算这张卡），`send` 为真时是「从手卡送去墓地」，不是「丢弃」；
-`effect`：另外的效果，对象在发动时选；没有的话是 `.gainLP 0`（什么都不做）；
-`first` 为真时是「把……，那样做的话特殊召唤」：先处理 `effect`，它什么都没做的话不特殊召唤；为假时先特殊召唤，
-不能特殊召唤的话 `effect` 也不处理；
-`dfn`：守备表示；`ban`：「从场上离开的场合除外」（`Monster.outcast`）；`lim`：「这回合不能攻击」；
-`oath`：「这回合自己不能……」，结算时记下来（没有特殊召唤成功也记，和 ygopro 的脚本一样；所以发动之前做过也可以）；
-`once`：「这个卡名的这个效果 1 回合只能使用 1 次」，「决斗中只能使用 1 次」也是这样（只看这一回合）。
-银河战士（手卡，1 只光属性怪兽送去墓地）、科技属 齿轮僵尸（手卡，对象的攻击力下降 1000）、
-缓存猫娃L2（手卡，先把对象的等级下降 2 星）、魔力猎犬（手卡、墓地，先把对方的 1 张表侧表示的魔法·陷阱卡弹回手卡）、
-僵尸带菌者（墓地，1 张手卡放回卡组最上面，离场的场合除外） -/
-structure Rise where
-  hand : Bool := false
-  grave : Bool := false
-  cond : ProcCond := .free
-  cost : Cost := .none
-  send : Bool := false
-  effect : Effect := .gainLP 0
-  first : Bool := false
-  dfn : Bool := false
-  ban : Bool := false
-  lim : AtkLimit := .free
-  oath : Oath := {}
-  once : Bool := false
-  deriving Repr, DecidableEq
-
-/-- 发动一次用掉多少 `Player.effectsLeft`：特殊召唤 1 次，另外的效果让局面变大的话再加上它的（`Effect.units`） -/
-def Rise.units (r : Rise) : Nat := 1 + r.effect.units
-
 /-- 怪兽的持续效果：这只怪兽表侧表示在场上时，场上满足 `f` 的表侧表示怪兽攻击力上升 `atkUp`、下降 `atkDown`
 （`f.side` 相对于这只怪兽的控制者；满足条件的话也包括这只怪兽自己）。
 总剑司令 加特姆士（自己的「剑士」怪兽 +400）、超级流星（光属性 +500，暗属性 −400：两个 `Boost`） -/
@@ -2718,6 +2694,10 @@ structure SumWatch where
   /-- 对方进行的召唤（看是谁召唤的，不看召唤到谁的场上；ygopro 的 `IsSummonPlayer(1-tp)`）。垃圾睡眠、
   自然守护者 -/
   foe : Bool := false
+  /-- 自己进行的召唤（ygopro 的 `ep==tp`、`IsSummonPlayer(tp)`）。娱乐伙伴 帮助公主 -/
+  own : Bool := false
+  /-- 盖放怪兽也算（和 `normal` 一起：「通常召唤·盖放」；`f.faceDown` 要是真）。自然甜菜菊 -/
+  set : Bool := false
   deriving Repr, DecidableEq
 
 /-- 「怪兽被破坏时」「怪兽送去墓地时」看的是哪一种离场（`LossWatch.how`、`LossHow.ok`） -/
@@ -2728,6 +2708,8 @@ inductive LossHow where
   | destroyed
   /-- 被战斗破坏。X-剑士 阿克塞尔、追缉巡逻机、生化猎鹰 -/
   | battle
+  /-- 被卡的效果破坏（谁的卡都可以）。炎王兽 麒麟、森之番人 绿狒狒 -/
+  | effect
   /-- 被对方的卡的效果破坏（`battle` 为真的话，被战斗破坏也算）。连锁诱爆、电脑网恢复（战斗也算） -/
   | byFoe (battle : Bool)
   deriving Repr, DecidableEq
@@ -2754,10 +2736,13 @@ inductive FieldWhen where
   | kill (f : MonsterFilter)
   /-- 自己的满足 `f` 的怪兽进行战斗的伤害计算后。魔偶甜点圆舞（「魔偶甜点」怪兽） -/
   | fought (f : MonsterFilter)
-  /-- 自己的满足 `f` 的怪兽攻击宣言，或者被选为攻击对象。增援部队（战士族） -/
-  | attack (f : MonsterFilter)
-  /-- 对方怪兽攻击宣言。拦截恶魔 -/
-  | foeAttack
+  /-- 自己的满足 `f` 的怪兽攻击宣言，或者被选为攻击对象（`both` 为真的话，直接攻击不算：「自己的怪兽和对方怪兽之间的
+  攻击宣言时」）。增援部队（战士族）；V形蛇T301（`both`） -/
+  | attack (f : MonsterFilter) (both : Bool := false)
+  /-- 对方怪兽攻击宣言（`direct` 为真的话只看直接攻击）。拦截恶魔、美西螈绅士 -/
+  | foeAttack (direct : Bool := false)
+  /-- 自己受到战斗伤害（攻击的、被攻击的是谁的怪兽都可以）。燃烧拳击手 脱险拳手 -/
+  | hurt
   /-- 怪兽被破坏、从场上送去墓地（`LossWatch`） -/
   | lost (w : LossWatch)
   deriving Repr, DecidableEq
@@ -2786,6 +2771,47 @@ structure Watch where
 
 /-- 诱发、发动一次用掉多少 `Player.effectsLeft`：诱发 1 次（`State.noticeOne`），发动 `TrigEffect.units` 次 -/
 def Watch.units (w : Watch) : Nat := 1 + w.effect.units
+
+/-- **把自己特殊召唤的效果**：回合玩家在自己的主要阶段、开放状态下发动手卡（`hand`）或者墓地（`grave`）的这张卡，
+速度 1（`Action.rise`、`State.rise`）。是怪兽的效果的发动，不是召唤规则的特殊召唤（`Proc`）：组成连锁，可以被响应、
+被无效。发动之后这张卡留在原来的地方，结算时还在那里的话才特殊召唤（`Riser`、`State.riseBody`）。
+`cond`：发动条件（只在发动时看）；
+`cost`：代价（不能让场上的卡离场；选哪几张时不算这张卡），`send` 为真时是「从手卡送去墓地」，不是「丢弃」；
+`effect`：另外的效果，对象在发动时选；没有的话是 `.gainLP 0`（什么都不做）；
+`first` 为真时是「把……，那样做的话特殊召唤」：先处理 `effect`，它什么都没做的话不特殊召唤；为假时先特殊召唤，
+不能特殊召唤的话 `effect` 也不处理；
+`dfn`：守备表示；`atk`：只能攻击表示（只有诱发效果看：没有写哪种表示形式的诱发效果可以选，`Pend.lies`）；`ban`：「从场上离开的场合除外」（`Monster.outcast`）；`lim`：「这回合不能攻击」；
+`oath`：「这回合自己不能……」，结算时记下来（没有特殊召唤成功也记，和 ygopro 的脚本一样；所以发动之前做过也可以）；
+`once`：「这个卡名的这个效果 1 回合只能使用 1 次」，「决斗中只能使用 1 次」也是这样（只看这一回合）。
+银河战士（手卡，1 只光属性怪兽送去墓地）、科技属 齿轮僵尸（手卡，对象的攻击力下降 1000）、
+缓存猫娃L2（手卡，先把对象的等级下降 2 星）、魔力猎犬（手卡、墓地，先把对方的 1 张表侧表示的魔法·陷阱卡弹回手卡）、
+僵尸带菌者（墓地，1 张手卡放回卡组最上面，离场的场合除外）。
+`on` 不是 `none` 的是诱发效果：场上发生了 `on.when` 的事时，手卡（`hand`）、墓地（`grave`）的这张卡诱发（`State.riseNotices`），
+可以发动（`Action.trigger`），不能在主要阶段自己发动。另外的效果是 `on.effect`（特殊召唤之后处理；没有的话是 `.gainLP 0`），
+`on.canMiss`、`on.damage` 和 `Watch` 的一样（别的几栏不用，都是选发效果）；代价只能是没有选择的（支付基本分）；
+`cond`、`effect`、`first` 不用。「这张卡不能通常召唤，用自己的效果才能特殊召唤」的怪兽（影蜥蜴，`MonsterSpec.nomi`）
+也可以，这样特殊召唤过就算正规召唤过。电子恐龙（对方从手卡特殊召唤怪兽时）、异界的棘紫龙（自己的怪兽被破坏送去墓地时） -/
+structure Rise where
+  hand : Bool := false
+  grave : Bool := false
+  cond : ProcCond := .free
+  cost : Cost := .none
+  send : Bool := false
+  effect : Effect := .gainLP 0
+  first : Bool := false
+  dfn : Bool := false
+  atk : Bool := false
+  ban : Bool := false
+  lim : AtkLimit := .free
+  oath : Oath := {}
+  once : Bool := false
+  /-- 诱发效果的时点和另外的效果 -/
+  on : Option Watch := none
+  deriving Repr, DecidableEq
+
+/-- 发动一次用掉多少 `Player.effectsLeft`：特殊召唤 1 次，另外的效果让局面变大的话再加上它的（`Effect.units`）；
+诱发效果（`Rise.on`）的话诱发也算 1 次（`Watch.units`） -/
+def Rise.units (r : Rise) : Nat := 1 + r.effect.units + ((r.on.map Watch.units).getD 0)
 
 /-- 怪兽卡的数值和能力 -/
 structure MonsterSpec where
@@ -2863,6 +2889,9 @@ structure MonsterSpec where
   spirit : Bool := false
   /-- 调整（同调召唤的素材里要有 1 只） -/
   tuner : Bool := false
+  /-- 「这张卡不能作为同调素材」（`ExtraKind.matsOk`；效果被无效了也一样，`EFFECT_FLAG_CANNOT_DISABLE`）。
+  影蜥蜴、影无茶骑士 -/
+  noSynchro : Bool := false
   /-- 二重怪兽：「这张卡在场上·墓地存在时当作通常怪兽使用。可以把场上表侧表示的这张卡再 1 次召唤，那个场合这张卡变成
   当作效果怪兽使用并得到以下效果」。卡片数据里写的是得到效果之后的样子；在场上表侧表示、还没有再度召唤的时候是去掉效果的
   样子（`Monster.doze`、`MonsterSpec.dormant`），再度召唤（`Action.again`）之后变成写的样子（`Monster.wake`）。
@@ -3546,6 +3575,25 @@ structure Base where
   spent : List Nat := []
   deriving Repr, DecidableEq
 
+/-- 要把自己特殊召唤的卡（`Rise`）发动之后在哪里 -/
+inductive RiseAt where
+  | hand
+  /-- 墓地的第 `i` 张 -/
+  | grave (i : Nat)
+  /-- 已经不在了（墓地的这张卡作为别的效果的代价除外了） -/
+  | gone
+  deriving Repr, DecidableEq
+
+/-- 要把自己特殊召唤的卡：连锁上的一环的（`Link.rise`），诱发了还没有发动的（`Pend.rise`） -/
+structure Riser where
+  card : Card
+  place : RiseAt
+  rise : Rise
+  deriving Repr, DecidableEq
+
+/-- 特殊召唤时守备表示（`d` 为真时；`Pend.lies`） -/
+def Riser.lie (x : Riser) (d : Bool) : Riser := { x with rise := { x.rise with dfn := x.rise.dfn || d } }
+
 /-- 诱发了、还没有发动的效果 -/
 structure Pend where
   /-- 发动的一方 -/
@@ -3576,7 +3624,16 @@ structure Pend where
   /-- 怪兽在场上看别的卡的诱发效果（`MonsterSpec.watch`）：发动的时候那只怪兽（`mon`）还要表侧表示在自己场上
   （`State.watchGone`） -/
   watch : Option Watch := none
+  /-- 手卡、墓地的卡把自己特殊召唤的诱发效果（`Rise.on`）。墓地的第几张（`RiseAt.grave`）在发动的时候才看
+  （`State.riserNow`） -/
+  rise : Option Riser := none
   deriving Repr, DecidableEq
+
+/-- 手卡里诱发的效果：排在别的诱发效果后面（`segoc`） -/
+def Pend.inHand (p : Pend) : Bool := p.rise.any (·.place == .hand)
+
+/-- 发动一次用掉多少 `Player.effectsLeft`：效果的（`TrigEffect.units`），把自己特殊召唤的话再加 1 次 -/
+def Pend.units (p : Pend) : Nat := p.effect.units + p.rise.isSome.toNat
 
 /-- 效果里「这张卡」（`TrigEffect.aboutSelf`）是哪一只怪兽：在场上发动的是发动的怪兽自己（`mon`），
 作为素材送去墓地时诱发的是用它召唤的怪兽（`sum`） -/
@@ -3699,27 +3756,12 @@ inductive Ability where
   deriving Repr, DecidableEq
 
 /-- 「1 回合只能使用 1 次」的诱发效果发动时在 `State.used` 里记什么：按发动的一方、卡名记；怪兽看别的卡的效果和它别的诱发效果
-分开记（`.watch`），「这张卡的这个效果 1 回合 1 次」的（`Watch.once`）按编号记，不管现在由谁控制 -/
+分开记（`.watch`），「这张卡的这个效果 1 回合 1 次」的（`Watch.once`）按编号记，不管现在由谁控制；
+把自己特殊召唤的效果（`Rise.once`）记 `.rise` -/
 def Pend.mark (p : Pend) : Side × String × Ability :=
   match p.watch with
   | some w => if w.once then (.mine, p.name, .watch p.mon) else (p.who, p.name, .watch none)
-  | none => (p.who, p.name, .trigger)
-
-/-- 要把自己特殊召唤的卡（`Rise`）发动之后在哪里 -/
-inductive RiseAt where
-  | hand
-  /-- 墓地的第 `i` 张 -/
-  | grave (i : Nat)
-  /-- 已经不在了（墓地的这张卡作为别的效果的代价除外了） -/
-  | gone
-  deriving Repr, DecidableEq
-
-/-- 连锁上的一环要把自己特殊召唤的卡（`Link.rise`） -/
-structure Riser where
-  card : Card
-  place : RiseAt
-  rise : Rise
-  deriving Repr, DecidableEq
+  | none => (p.who, p.name, if p.rise.isSome then .rise else .trigger)
 
 /-- 连锁上的一环 -/
 structure Link where
@@ -3878,7 +3920,8 @@ inductive Target where
   /-- 场上的这几张卡（按选的顺序），以复数的卡为对象的效果（`Effect.destroyCards`） -/
   | cards (spots : List Spot)
   /-- 「从以下效果选择 1 个发动」的卡发动第 `k + 2` 个效果（`Card.alt` 的第 `k` 个，从 0 数起），没有对象。
-  别的对象（包括没有对象）是发动第 1 个效果 -/
+  别的对象（包括没有对象）是发动第 1 个效果。手卡、墓地里把自己特殊召唤的诱发效果（`Rise.on`）的 `.alt 0` 是选守备表示
+  （`Pend.lies`） -/
   | alt (k : Nat)
   /-- 发动第 `k + 2` 个效果（`Card.alt` 的第 `k` 个），对象是 `t` -/
   | altAt (k : Nat) (t : Target)
