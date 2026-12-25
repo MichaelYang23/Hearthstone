@@ -1525,10 +1525,54 @@ theorem State.ZonesOk.stopAttack {s : State} (h : s.ZonesOk) : s.stopAttack.Zone
     · exact h
   · exact h
 
+/-- 「离场的场合除外」的卡除外不改变场上的卡 -/
+theorem State.ZonesOk.outcast {s : State} (h : s.ZonesOk) : s.outcast.ZonesOk :=
+  State.ZonesOk.modifyPlayer Player.outcast_monsters Player.outcast_spellTraps
+    (State.ZonesOk.modifyPlayer Player.outcast_monsters Player.outcast_spellTraps h)
+
+/-- 把自己特殊召唤：场上多一只怪兽 -/
+theorem State.ZonesOk.riseUp {s : State} {who : Side} {x : Riser} (h : s.ZonesOk) : (s.riseUp who x).ZonesOk := by
+  unfold State.riseUp
+  split
+  · split
+    · exact State.ZonesOk.addPending (State.ZonesOk.noteGrave (State.ZonesOk.players (State.ZonesOk.addSpecial
+        (State.ZonesOk.modifyPlayer (fun p => by unfold Player.release; split <;> rfl)
+          (fun p => by unfold Player.release; split <;> rfl) h)) rfl rfl))
+    · exact h
+  · exact h
+
+theorem State.ZonesOk.riseBody {s : State} (neg : List Nat) (pos : Nat) (l : Link) (x : Riser) (h : s.ZonesOk) :
+    (s.riseBody neg pos l x).1.ZonesOk := by
+  unfold State.riseBody
+  split
+  · exact h
+  · split
+    · unfold State.riseOff
+      split
+      · dsimp only
+        exact State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h
+      · exact h
+    · dsimp only
+      refine State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) ?_
+      split
+      · split
+        · exact h
+        · exact State.ZonesOk.riseUp (State.ZonesOk.resolveBody neg pos l h)
+      · split
+        · exact State.ZonesOk.resolveBody neg pos l (State.ZonesOk.riseUp h)
+        · exact h
+
+theorem State.ZonesOk.linkBody {s : State} (neg : List Nat) (pos : Nat) (l : Link) (h : s.ZonesOk) :
+    (s.linkBody neg pos l).1.ZonesOk := by
+  unfold State.linkBody
+  split
+  · exact State.ZonesOk.riseBody neg pos l _ h
+  · exact State.ZonesOk.resolveBody neg pos l h
+
 theorem State.ZonesOk.resolveLink {s : State} (neg : List Nat) (pos : Nat) (l : Link) (h : s.ZonesOk) :
     (s.resolveLink neg pos l).1.ZonesOk :=
   State.ZonesOk.stopAttack <|
-    State.ZonesOk.regrip (State.ZonesOk.addPending (State.ZonesOk.resolveBody neg pos l (State.ZonesOk.missTiming h)))
+    State.ZonesOk.regrip (State.ZonesOk.addPending (State.ZonesOk.linkBody neg pos l (State.ZonesOk.missTiming h)))
 
 /-! ## 战斗 -/
 
@@ -1971,12 +2015,40 @@ theorem State.ZonesOk.procSummon {s x : State} {i : Nat} {d : Bool} {cs : List N
       · contradiction
     · contradiction
 
+/-- 发动把自己特殊召唤的效果：支付代价（不碰场上的卡），场上不变 -/
+theorem State.ZonesOk.rise {s x : State} {g : Bool} {i : Nat} {t : Option Target} {d : List Nat} (h : s.ZonesOk)
+    (hx : s.rise g i t d = some x) : x.ZonesOk := by
+  unfold State.rise at hx
+  split at hx
+  · contradiction
+  · rename_i c _
+    split at hx
+    · split at hx
+      · contradiction
+      · rename_i r _
+        have h1 : (s.modifyPlayer .mine (·.risePaid g i c r d)).ZonesOk := by
+          refine State.ZonesOk.modifyPlayer (fun p => ?_) (fun p => ?_) h
+          · cases g <;> exact Cost.pay_monsters r.cost d _
+          · cases g <;> exact Cost.pay_spellTraps r.cost d _
+        split at hx
+        · dsimp only at hx
+          split at hx
+          · contradiction
+          · split at hx
+            · simp only [Option.some.injEq] at hx
+              subst hx
+              exact State.ZonesOk.players h1 rfl rfl
+            · contradiction
+        · contradiction
+    · contradiction
+
 theorem State.ZonesOk.turnAction {s x : State} {a : Action} (h : s.ZonesOk) (hx : s.turnAction a = some x) :
     x.ZonesOk := by
   cases a with
   | extraSummon i ts d z => exact State.ZonesOk.extraSummon h hx
   | pendulum hs up => exact State.ZonesOk.pendulum h hx
   | proc i d cs => exact State.ZonesOk.procSummon h hx
+  | rise g i t d => exact State.ZonesOk.rise h hx
   | scale i =>
     obtain ⟨c, -, -, -, -, -, -, rfl⟩ := State.activateScale_spec hx
     exact State.ZonesOk.players (State.ZonesOk.modifyPlayer (side := .mine)
@@ -2083,8 +2155,8 @@ theorem State.ZonesOk.adjust {s : State} (h : s.ZonesOk) (dmg : Bool) : (s.adjus
   unfold State.adjust
   dsimp only
   split
-  · exact State.ZonesOk.players h.regrip rfl rfl
-  · exact h.regrip
+  · exact State.ZonesOk.players h.regrip.outcast rfl rfl
+  · exact h.regrip.outcast
 
 theorem State.ZonesOk.step {s s' : State} {a : Action} (h : s.ZonesOk) (hs : s.step a = some s') :
     s'.ZonesOk := by

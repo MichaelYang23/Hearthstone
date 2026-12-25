@@ -109,6 +109,17 @@ negate the Summon, and if you do, destroy that monster(s).」）的时点是 `.s
 对象要有等级（`minLevel := 1`：超量怪兽、连接怪兽不能选）；写着「that has a Level」的也一样。「until the end of this turn」不写，因为只建模这一个回合。
 「declare a Level between 1 and 3」（下降潮流）记成 3 个选择效果（`Card.alt`），宣言现在的等级不行。
 「This effect can only be used once while this card is face-up on the field.」（发条怪兽）在一个回合里和「1 回合 1 次」一样，记为 `once := true`。
+把自己特殊召唤的效果记为 `rise := some { … }`（`Rise`），其余的句子照别的怪兽的条件判断：
+「from your hand」「If this card is in your hand」是 `hand := true`，「If this card is in your GY」是 `grave := true`；
+「You can send 1 other LIGHT monster from your hand to the GY;」是代价 `cost := .discard 1 条件`（`send := true`：送去墓地，不是丢弃，「被丢弃时」的效果不诱发），
+「place 1 card from your hand on the top of the Deck」是 `.bottom 1 {} true`，「banish 1 Tuner from your GY」是 `.banishGY 1 条件`；
+「If you control no monsters」「If you control an "Aesir" or "Nordic" monster」「your opponent controls no cards in their Spell & Trap Zone」是条件 `cond`；
+先写特殊召唤、再写另外的效果的（科技属 齿轮僵尸、斩机 加武）放在 `effect` 里；「return it to the hand, and if you do, Special Summon this card」（亚马逊灵术师、魔力猎犬）、
+「reduce its Level by exactly 2, and if you do, …」（缓存猫娃L2）、「send the top card of your Deck to the GY, and if you do, …」（成长的鳞茎）还有 `first := true`；
+「in Defense Position」是 `dfn := true`，「but banish it when it leaves the field」是 `ban := true`，「(but it cannot attack this turn)」是 `lim := .noAttack`，
+「also you cannot Special Summon monsters for the rest of this turn, except …」是 `oath`，「once per turn」和「once per Duel」都是 `once := true`（只建模一个回合）。
+从墓地特殊召唤「秘旋谍-天才」要自己场上有「秘旋谍-花公子」，它还没有收录，所以在模型里不能发动。
+代价是丢弃自己、取除素材、公开手卡的，从手卡或者场上选代价的，以及别的卡特殊召唤的时候诱发的（「When …, you can Special Summon this card from your hand」）还没有收录。
 墓地的卡不算在回合长度的预算里，所以怪兽的效果从墓地特殊召唤、加入手卡，让场上的卡回到手卡，特殊召唤衍生物，把怪兽变成里侧守备表示，每发动一次都要用掉 1 次 `Player.effectsLeft`（见 `TurnBound.lean`；开局时按双方的卡给足次数，实际对局用不完）；这些效果的写法在 `BIG_DOES` 里，诱发效果、起动效果（`IGN_COSTS` 的各种代价）、诱发即时效果共用；
 「Target 1 … in your GY; add it to your hand.」（以自己墓地 1 张……为对象加入手卡）记为 `.recover 条件`，
 收录死者转生（「Discard 1 card, then target 1 monster in your GY; add it to your hand.」）、战士生还、古代的整备场，

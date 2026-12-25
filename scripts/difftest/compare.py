@@ -55,7 +55,7 @@ WINDOW_TIMINGS = {"battleStart": 0x8, "attackDeclared": 0x1000, "damageCalc": 0x
 BATTLE_ORDER = {0x4: 0, 0x8: 0.5, 0x1000: 1, 0x1000000: 2, 0x2000: 4, 0x4000: 5, 0x8000000: 6}
 WINDOW_ORDER = {"battleStart": 0.5, "attackDeclared": 1, "damageCalc": 5}
 TIMING_CHAIN_END = 0x8000
-ACTIVATIONS = ("activate", "activateSet", "quick", "ignite", "trigger", "scale", "activateGrave")
+ACTIVATIONS = ("activate", "activateSet", "quick", "ignite", "trigger", "scale", "activateGrave", "rise")
 
 
 class Desync(Exception):
@@ -309,6 +309,8 @@ def lean_option_keys(s: dict) -> set[tuple]:
             keys.add(("activate", me["monsters"][a["idx"]]["name"], "mzone"))
         elif k == "activateGrave":      # an effect activated in the GY (`Action.activateGrave`)
             keys.add(("activate", me["grave"][a["idx"]], "grave"))
+        elif k == "rise":       # an effect in the hand or the GY that Special Summons the card (`Action.rise`)
+            keys.add(("activate", me["grave" if a["grave"] else "hand"][a["idx"]], "grave" if a["grave"] else "hand"))
         elif k == "changePosition":
             keys.add(("repos", me["monsters"][a["idx"]]["name"]))
         elif k == "again":      # the Gemini Summon (`Action.again`)
@@ -695,6 +697,12 @@ class Run:
                                      f"{[self.ctx.name(c['code']) for c in offered]}, the Lean action names "
                                      f"{len(picks) + len(intent['refs'])}")
                 return False
+            if self.checking_illegal and intent["what"] == "hand cost" and n == "SELECT_CARD" and len(picks) < q["min"]:
+                # the same for a cost from the hand (Fabled Soulkius sends exactly 2 cards)
+                self.cost_refused = (f"ygopro wants at least {q['min']} cards from "
+                                     f"{[self.ctx.name(c['code']) for c in offered]} as the cost, the Lean action "
+                                     f"chose {[self.ctx.name(offered[i]['code']) for i in picks]}")
+                return False
             if self.checking_illegal and intent["what"] == "target" and intent["refs"]:
                 self.partial_target = True
             # SELECT_TRIBUTE counts each card as its release_param (2 for a monster that can be treated as
@@ -849,6 +857,11 @@ class Run:
         self.position_asked = True
         if self.want_defs:
             self.want_def = self.want_defs.pop(0)
+        # a link that Special Summons its own card (`Rise`): actions after its activation may have set `want_def`
+        own = next((x["rise"] for x in self.s["chain"]
+                    if x.get("rise") and self.ctx.code(x["rise"]["name"]) == q["code"]), None)
+        if own is not None:
+            self.want_def = own["defense"]
         allowed = q["positions"]
         want = ocg.POS_FACEUP_DEFENSE if self.want_def else ocg.POS_FACEUP_ATTACK
         if not allowed & want:
@@ -1072,6 +1085,23 @@ class Run:
                 self.plan.append({"what": "hand cost", "refs": [("code", self.ctx.code(n), p, HAND) for n in gone]})
                 hand_after = [n for i, n in enumerate(hand_after) if i not in a["cost"]]
                 grave_after[side] += gone
+        if k == "rise":
+            # the card stays where it is (`Player.risePaid`); the numbers of the cost do not count it, and the targets
+            # are chosen after the cost
+            self.want_def, self.want_zone = False, "main"
+            own = grave_after[side] if a["grave"] else hand_after
+            card = own.pop(a["idx"])
+            if a["cost"] and a["costKind"] == "banish":     # `Cost.banishGY` (Masked HERO Dusk Crow, Weeping Idol)
+                gone = [grave_after[side][i] for i in a["cost"]]
+                self.plan.append({"what": "GY cost", "refs": [("code", self.ctx.code(n), p, GRAVE) for n in gone]})
+                grave_after[side] = [n for i, n in enumerate(grave_after[side]) if i not in a["cost"]]
+            elif a["cost"]:     # `Cost.discard` (Galaxy Soldier), `Cost.bottom` (Plaguespreader Zombie)
+                gone = [hand_after[i] for i in a["cost"]]
+                self.plan.append({"what": "hand cost", "refs": [("code", self.ctx.code(n), p, HAND) for n in gone]})
+                hand_after = [n for i, n in enumerate(hand_after) if i not in a["cost"]]
+                if a["costKind"] == "discard":
+                    grave_after[side] += gone
+            (grave_after[side] if a["grave"] else hand_after).append(card)
         if k == "proc" and a["cost"]:
             if a["costKind"] == "tribute":      # `ProcCost.tribute`: one of the player's monsters (Sharkraken)
                 self.plan.append({"what": "tribute cost", "refs": [self.monster_ref(side, i, s) for i in a["cost"]]})
@@ -1256,7 +1286,9 @@ class Run:
             c = me["spellTraps"][a["idx"]]
             at = self.seq_of(c["id"])
             return self.ctx.code(c["name"]), SZONE, at[2] if at else None
-        if k == "activateGrave":
+        if k == "rise" and not a["grave"]:
+            return self.ctx.code(me["hand"][a["idx"]]), HAND, None
+        if k in ("activateGrave", "rise"):
             # the k-th copy of that card in the Lean GY is the k-th in ygopro's (both put a card that arrives on
             # top): a copy sent there this turn and one that was there when the turn began are not interchangeable
             # (`aux.exccon`, `Card.old`)
@@ -1370,7 +1402,7 @@ class Run:
             if k in ("summon", "set"):
                 lst, typ = (q["summon"], 0) if k == "summon" else (q["mset"], 3)
                 i = self.entry(lst, self.ctx.code(s[s["actor"]]["hand"][a["idx"]]), HAND)
-            elif k in ("activate", "activateSet", "ignite", "quick", "scale", "activateGrave"):
+            elif k in ("activate", "activateSet", "ignite", "quick", "scale", "activateGrave", "rise"):
                 code, loc, seq = self.where(a, s)
                 i, typ = self.entry(q["activate"], code, loc, seq, desc=self.mode_desc(a, s)), 5
             elif k == "changePosition":
@@ -1596,7 +1628,7 @@ class Run:
         claimed = len(self.claimed)
         try:
             code = self.where(a, self.s)[0] if a["kind"] in ("activate", "activateSet", "ignite", "quick",
-                                                             "activateGrave") else None
+                                                             "activateGrave", "rise") else None
         except (IndexError, KeyError):
             code = None
         self.position_asked = False
@@ -1629,6 +1661,10 @@ class Run:
         if a.get("sentIds") == [] and self.q and self.q["name"] == "SELECT_CARD" and self.q.get("player") == p and \
                 self.q["min"] > 0:
             # `Cost.sendST` with no card (Emergency Provisions): ygopro asks for the cards and wants at least one
+            return f"illegal on both sides (ygopro wants at least {self.q['min']} cards, the Lean action names none)"
+        if a["kind"] == "rise" and not a["cost"] and a["costKind"] != "none" and self.q and \
+                self.q["name"] == "SELECT_CARD" and self.q.get("player") == p and self.q["min"] > 0:
+            # `Action.rise` with no card for its cost (Galaxy Soldier): ygopro asks for the cards
             return f"illegal on both sides (ygopro wants at least {self.q['min']} cards, the Lean action names none)"
         t = a.get("target")
         if isinstance(t, dict) and (t.get("kind") == "graves" and not (t["mine"] or t["opp"]) or

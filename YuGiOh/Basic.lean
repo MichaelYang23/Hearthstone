@@ -927,6 +927,8 @@ structure FieldFilter where
   faceDown : Bool := true
   /-- 场地区的卡以外的（「魔法与陷阱区盖放的卡」），只用在 `Effect.destroyCards` 里（`State.spotId`）。虎龙 -/
   noField : Bool := false
+  /-- 只能以满足这个条件的表侧表示的卡为对象，只用在 `Effect.bounce` 里（`FieldFilter.fits`）。亚马逊灵术师（「亚马逊」卡） -/
+  card : Option CardFilter := none
   deriving Repr, DecidableEq
 
 /-- 不取对象、把场上符合条件的卡全部破坏的效果（`Effect.sweep`）的范围：自己（`mine`）、对方（`opp`）场上，
@@ -1163,7 +1165,8 @@ structure SetStat where
   /-- 只能以攻击力会变的怪兽为对象（`SetVal.moves`：攻击力大于 0，变成 2000 的话现在不是 2000；全部的话范围里要有一只；
   ygopro 的 `aux.nzatk`）。暗叛逆超量龙、电控魔术师 -/
   nonzero : Bool := false
-  /-- 结算时再看一次攻击力是不是大于 0，不是的话什么也不做。零鸟姬 冰鸟女妖、霞鸟 辉剑鸟 -/
+  /-- 结算时再看一次，不是的话什么也不做（`SetStat.still`）：攻击力大于 0（零鸟姬 冰鸟女妖、霞鸟 辉剑鸟）；等级下降 `k` 星的话
+  是等级还大于 `k`（缓存猫娃L2：3 星以上才下降 2 星） -/
   again : Bool := false
   /-- 只能以现在的攻击力低于 `n` 的怪兽为对象，结算时再看一次，不是的话什么也不做。六武众之影-紫炎（2000） -/
   below : Option Nat := none
@@ -2166,9 +2169,9 @@ inductive Cost where
   （ygopro 的 `IsPlayerCanDiscardDeckAsCost`）。光之援军（3 张）。和 `banishTop` 一样，代价之前就要满足效果的发动条件
   （检索的卡在支付代价之前就要在卡组里：ygopro 先检查 `chk==0`，再支付代价） -/
   | mill (n : Nat)
-  /-- 把 `n` 张满足 `f` 的手卡放回卡组最下面（放哪几张由发动的一方选，和丢弃一样；ygopro 的 `SEQ_DECKBOTTOM`）。
-  薰风的疾风 莉兹（`IgnCost.bottom`） -/
-  | bottom (n : Nat) (f : CardFilter)
+  /-- 把 `n` 张满足 `f` 的手卡放回卡组最下面（放哪几张由发动的一方选，和丢弃一样；ygopro 的 `SEQ_DECKBOTTOM`）；
+  `top` 为真时放回卡组最上面（`SEQ_DECKTOP`）。薰风的疾风 莉兹（`IgnCost.bottom`）；僵尸带菌者（最上面） -/
+  | bottom (n : Nat) (f : CardFilter) (top : Bool := false)
   deriving Repr, DecidableEq
 
 /-- 代价是解放怪兽，或者把自己场上的怪兽、魔法·陷阱卡送去墓地（支付之后场上的卡就变了：`State.targetState`） -/
@@ -2181,7 +2184,7 @@ def Cost.exiles : Cost → Bool
   | .banishGY .. => true
   | _ => false
 
-/-- 代价是把手卡放回卡组最下面（选的编号是手卡的编号，但是不算丢弃） -/
+/-- 代价是把手卡放回卡组（选的编号是手卡的编号，但是不算丢弃） -/
 def Cost.sinks : Cost → Bool
   | .bottom .. => true
   | _ => false
@@ -2362,6 +2365,38 @@ structure Proc where
   燃烧拳击手 练习拳手（不能进行战斗阶段） -/
   oath : Oath := {}
   deriving Repr, DecidableEq
+
+/-- **把自己特殊召唤的效果**：回合玩家在自己的主要阶段、开放状态下发动手卡（`hand`）或者墓地（`grave`）的这张卡，
+速度 1（`Action.rise`、`State.rise`）。是怪兽的效果的发动，不是召唤规则的特殊召唤（`Proc`）：组成连锁，可以被响应、
+被无效。发动之后这张卡留在原来的地方，结算时还在那里的话才特殊召唤（`Riser`、`State.riseBody`）。
+`cond`：发动条件（只在发动时看）；
+`cost`：代价（不能让场上的卡离场；选哪几张时不算这张卡），`send` 为真时是「从手卡送去墓地」，不是「丢弃」；
+`effect`：另外的效果，对象在发动时选；没有的话是 `.gainLP 0`（什么都不做）；
+`first` 为真时是「把……，那样做的话特殊召唤」：先处理 `effect`，它什么都没做的话不特殊召唤；为假时先特殊召唤，
+不能特殊召唤的话 `effect` 也不处理；
+`dfn`：守备表示；`ban`：「从场上离开的场合除外」（`Monster.outcast`）；`lim`：「这回合不能攻击」；
+`oath`：「这回合自己不能……」，结算时记下来（没有特殊召唤成功也记，和 ygopro 的脚本一样；所以发动之前做过也可以）；
+`once`：「这个卡名的这个效果 1 回合只能使用 1 次」，「决斗中只能使用 1 次」也是这样（只看这一回合）。
+银河战士（手卡，1 只光属性怪兽送去墓地）、科技属 齿轮僵尸（手卡，对象的攻击力下降 1000）、
+缓存猫娃L2（手卡，先把对象的等级下降 2 星）、魔力猎犬（手卡、墓地，先把对方的 1 张表侧表示的魔法·陷阱卡弹回手卡）、
+僵尸带菌者（墓地，1 张手卡放回卡组最上面，离场的场合除外） -/
+structure Rise where
+  hand : Bool := false
+  grave : Bool := false
+  cond : ProcCond := .free
+  cost : Cost := .none
+  send : Bool := false
+  effect : Effect := .gainLP 0
+  first : Bool := false
+  dfn : Bool := false
+  ban : Bool := false
+  lim : AtkLimit := .free
+  oath : Oath := {}
+  once : Bool := false
+  deriving Repr, DecidableEq
+
+/-- 发动一次用掉多少 `Player.effectsLeft`：特殊召唤 1 次，另外的效果让局面变大的话再加上它的（`Effect.units`） -/
+def Rise.units (r : Rise) : Nat := 1 + r.effect.units
 
 /-- 怪兽的持续效果：这只怪兽表侧表示在场上时，场上满足 `f` 的表侧表示怪兽攻击力上升 `atkUp`、下降 `atkDown`
 （`f.side` 相对于这只怪兽的控制者；满足条件的话也包括这只怪兽自己）。
@@ -2673,6 +2708,8 @@ structure MonsterSpec where
   handTrap : Option (Trigger × Effect) := none
   /-- 墓地发动的效果（`GraveFx`）：把墓地的这张卡除外发动。马头鬼、幻影骑士团 无声靴、疾行机人 竹马高跷 -/
   graveFx : Option GraveFx := none
+  /-- 从手卡、墓地把自己特殊召唤的效果（`Rise`）。银河战士、僵尸带菌者 -/
+  rise : Option Rise := none
   /-- 诱发效果。杀人番茄、食人虫、三眼怪 -/
   trigger : Option TrigAbility := none
   /-- 起动效果。加农炮兵、弹射龟、流氓佣兵部队 -/
@@ -2996,6 +3033,8 @@ structure Card where
   /-- 魔法陷阱卡的墓地发动的效果（`GraveFx`；怪兽卡的在 `MonsterSpec.graveFx`，见 `Card.graveAbility`）。
   银河旋风、疾行再生、月华香、技能继承 -/
   graveFx : Option GraveFx := none
+  /-- 「从场上离开的场合除外」的怪兽离场之后变成的卡（`Monster.outcast`）：放到哪里都马上除外（`State.outcast`） -/
+  outcast : Bool := false
   /-- 这回合开始时就在墓地里的卡（`State.setup` 记下，离开墓地加入手卡、回到卡组时去掉，`Card.reset`）：
   「这张卡送去墓地的回合」以外（`GraveFx.notFresh`）。这回合送去墓地的卡都是新的卡（离场的怪兽变成的卡、
   发动的卡、丢弃的卡都没有这个记号） -/
@@ -3140,6 +3179,9 @@ structure Monster where
   /-- 不是正规召唤的（限定解除特殊召唤的仪式怪兽、电子革命特殊召唤的融合怪兽；ygopro 的 `STATUS_PROC_COMPLETE`
   没有）：离场之后的卡不算正规召唤过（`Card.proper` 是假），不能从墓地特殊召唤 -/
   improper : Bool := false
+  /-- 「从场上离开的场合除外」：把它特殊召唤的效果给的（`Rise.ban`；ygopro 的 `EFFECT_LEAVE_FIELD_REDIRECT`）。
+  离场、变成里侧表示、作为超量素材时消失；效果被无效也不消失。僵尸带菌者 -/
+  outcast : Bool := false
   /-- 效果无效（`Monster.negate`）的怪兽原本的样子：这时 `spec` 是去掉了持续效果的（`MonsterSpec.strip`），
   离场时变回原本的卡（`Monster.toCard`）。没有再度召唤的二重怪兽（`asleep`）也记在这里。
   `none` 是效果没有被无效 -/
@@ -3414,6 +3456,24 @@ inductive Ability where
   | proc
   /-- 墓地发动的效果（`GraveFx.once`） -/
   | grave
+  /-- 把自己特殊召唤的效果（`Rise.once`） -/
+  | rise
+  deriving Repr, DecidableEq
+
+/-- 要把自己特殊召唤的卡（`Rise`）发动之后在哪里 -/
+inductive RiseAt where
+  | hand
+  /-- 墓地的第 `i` 张 -/
+  | grave (i : Nat)
+  /-- 已经不在了（墓地的这张卡作为别的效果的代价除外了） -/
+  | gone
+  deriving Repr, DecidableEq
+
+/-- 连锁上的一环要把自己特殊召唤的卡（`Link.rise`） -/
+structure Riser where
+  card : Card
+  place : RiseAt
+  rise : Rise
   deriving Repr, DecidableEq
 
 /-- 连锁上的一环 -/
@@ -3453,6 +3513,8 @@ structure Link where
   spellFx : Bool := false
   /-- 不能对应这一环发动的卡和效果（`Card.limit`、`IgnAbility.limit`；`State.chainGag`） -/
   limit : ChainLimit := {}
+  /-- 把自己特殊召唤的效果（`Rise`）：发动的卡还在手卡、墓地里，结算时特殊召唤（`State.riseBody`） -/
+  rise : Option Riser := none
   deriving Repr, DecidableEq
 
 /-- 一个局面 -/
@@ -3615,6 +3677,9 @@ inductive Action where
   /-- 发动自己墓地的第 `idx` 张卡的墓地的效果（`GraveFx`）：把这张卡除外，`cost` 是另外的代价丢弃的手卡（编号从小到大），
   对象是 `target`（这张卡除外、支付代价**之后**的位置） -/
   | activateGrave (idx : Nat) (target : Option Target) (cost : List Nat := [])
+  /-- 发动自己的第 `idx` 张手卡（`fromGrave` 为真时是墓地的第 `idx` 张卡）把自己特殊召唤的效果（`Rise`）：
+  `cost` 是代价选的手卡、墓地的卡（不算这张卡的编号，从小到大），对象是 `target`（支付代价**之后**的位置） -/
+  | rise (fromGrave : Bool) (idx : Nat) (target : Option Target) (cost : List Nat := [])
   deriving Repr, DecidableEq
 
 /-! ## 小工具 -/
@@ -3721,7 +3786,7 @@ def Monster.orig (m : Monster) : MonsterSpec := m.base.getD m.spec
 
 /-- 离场时变成的卡：效果被无效的怪兽变回原本的卡 -/
 def Monster.toCard (m : Monster) : Card :=
-  { name := m.name, kind := .monster m.orig, series := m.series, proper := !m.improper }
+  { name := m.name, kind := .monster m.orig, series := m.series, proper := !m.improper, outcast := m.outcast }
 
 /-- 去掉持续效果的样子（效果被无效的怪兽在场上时）：等级、攻击力、守备力、种族、属性、卡的种类（通常怪兽、调整、
 额外卡组的怪兽、灵摆刻度）这些不是效果的留着；贯穿、直接攻击、攻击两次（连击）、攻击力上升的效果、怪兽的持续效果、
@@ -3870,10 +3935,10 @@ def Card.leaveAbility (c : Card) : Option LeaveFx :=
     | some f => if f.effect.safe && e.safe && c.alt.all Effect.safe then some f else none
     | none => none
 
-/-- 怪兽的诱发效果、起动效果、诱发即时效果各发动一次用掉多少 `Player.effectsLeft`，加起来 -/
+/-- 怪兽的诱发效果、起动效果、诱发即时效果、把自己特殊召唤的效果各发动一次用掉多少 `Player.effectsLeft`，加起来 -/
 def MonsterSpec.units (m : MonsterSpec) : Nat :=
   ((m.trigger.map (·.effect.units)).getD 0) + ((m.ignition.map IgnAbility.units).getD 0) +
-    ((m.quick.map QuickAbility.units).getD 0)
+    ((m.quick.map QuickAbility.units).getD 0) + ((m.rise.map Rise.units).getD 0)
 
 /-- 这张卡让双方这回合能多发动几次「会让局面变大的效果」（`Player.effectsLeft`）：有墓地的效果的话 1 次
 （发动时这张卡除外，不会回来），有这样的怪兽效果的话每个算发动 16 次 -/
@@ -4006,10 +4071,11 @@ def Card.isRitual (c : Card) : Bool :=
   | _ => false
 
 /-- 可以用效果特殊召唤的怪兽卡：不是「不能特殊召唤」的；仪式怪兽、额外卡组的怪兽（融合、同调、超量、连接怪兽）
-和「这张卡不能通常召唤」的怪兽（`MonsterSpec.nomi`）只有正规召唤过的（`Card.proper`）才行（ygopro 的 `EFFECT_REVIVE_LIMIT`：召唤被无效的同调怪兽不能用死者苏生特殊召唤） -/
+和「这张卡不能通常召唤」的怪兽（`MonsterSpec.nomi`）只有正规召唤过的（`Card.proper`）才行（ygopro 的 `EFFECT_REVIVE_LIMIT`：召唤被无效的同调怪兽不能用死者苏生特殊召唤）；
+离场的场合除外的卡（`Card.outcast`）不行：马上就除外了 -/
 def Card.canSpecial (c : Card) : Bool :=
   match c.kind with
-  | .monster spec => !spec.noSpecial && (!(spec.ritual || spec.extra.isSome || spec.nomi) || c.proper)
+  | .monster spec => !spec.noSpecial && (!(spec.ritual || spec.extra.isSome || spec.nomi) || c.proper) && !c.outcast
   | _ => false
 
 /-- 能从卡组特殊召唤：不是「这张卡不能从卡组特殊召唤」（`MonsterSpec.noSpDeck`，深夜急行骑士） -/

@@ -125,6 +125,7 @@ def Action.toJson (a : Action) : Json :=
         | none => Json.null)]
   | .scale i => base "scale" [("idx", js i)]
   | .proc i d cs => base "proc" [("idx", js i), ("defense", js d), ("cost", nats cs)]
+  | .rise g i t d => base "rise" [("grave", js g), ("idx", js i), ("target", optTarget t), ("cost", nats d)]
 
 /-- 召唤规则的特殊召唤第 `i` 张手卡的代价是哪一种：`"discard"`（`cost` 是手卡的编号）、`"tribute"`（怪兽的编号）、
 `"banish"`（墓地的卡的编号）、`"send"`（对方的魔法·陷阱卡的编号）、`"none"` -/
@@ -163,6 +164,18 @@ def ignCostKind (s : State) (i : Nat) : String :=
       | .banish .. => "banish"
     | none => "none"
   | none => "none"
+
+/-- 把自己特殊召唤的效果（`Rise`；`g` 为真时是墓地的第 `i` 张卡的，不然是第 `i` 张手卡的）的代价是哪一种：`"discard"`
+（丢弃、送去墓地）、`"bottom"`（放回卡组），编号是手卡的，不算这张卡；`"banish"`（墓地的卡的编号，不算这张卡）、`"none"` -/
+def riseCostKind (s : State) (g : Bool) (i : Nat) : String :=
+  match (s.me.riserCard g i).map Card.kind with
+  | some (.monster spec) =>
+    match spec.rise.map Rise.cost with
+    | some (.discard ..) => "discard"
+    | some (.bottom ..) => "bottom"
+    | some (.banishGY ..) => "banish"
+    | _ => "none"
+  | _ => "none"
 
 /-- 代价是解放怪兽的卡（`Cost.tribute`）以场上的卡为对象的话，对象的编号是解放之后的局面里的（`State.targetState`：
 发动的卡、解放的怪兽、连着它的装备卡都已经离场），这里给出那张卡（编号和卡名） -/
@@ -225,7 +238,7 @@ def oneTributeWay (s : State) (i : Nat) (pos : Position) (ts : List Nat) : Optio
 卡名 `"targetName"`（`tributeTarget`）；以复数的卡为对象的话加上它们的编号 `"targetIds"` 和卡名 `"targetNames"`
 （`multiTargets`）；代价是把自己的魔法·陷阱卡送去墓地（`Cost.sendST`）的话加上它们的编号 `"sentIds"` 和卡名
 `"sentNames"`（`sentSTs`）；代价是除外墓地的卡（`Cost.banishGY`）的话
-加上 `"graveCost": true`，这时是发动的一方的墓地的编号；召唤规则的特殊召唤、起动效果加上代价的种类 `"costKind"`；
+加上 `"graveCost": true`，这时是发动的一方的墓地的编号；召唤规则的特殊召唤、起动效果、把自己特殊召唤的效果加上代价的种类 `"costKind"`；
 「从以下效果选择 1 个发动」的卡（`Card.alt`）加上发动的效果的编号 `"mode"`（第 1 个是 0），`"target"` 是那个效果的对象
 （`Target.split`） -/
 def Action.toJsonIn (s : State) (a : Action) : Json :=
@@ -257,6 +270,7 @@ def Action.toJsonIn (s : State) (a : Action) : Json :=
   | .set i ts => (Action.toJson a).setObjVal! "way" (js (oneTributeWay s i .faceDown ts))
   | .proc i _ _ => (Action.toJson a).setObjVal! "costKind" (js (procCostKind s i))
   | .ignite i _ _ => (Action.toJson a).setObjVal! "costKind" (js (ignCostKind s i))
+  | .rise g i _ _ => (Action.toJson a).setObjVal! "costKind" (js (riseCostKind s g i))
   | _ => Action.toJson a
 
 def names (l : List Card) : Json := Json.arr (l.map (fun c => js c.name)).toArray
@@ -300,7 +314,11 @@ def Link.toJson (s : State) (l : Link) : Json :=
     -- 选的怪兽是留下的那只（`Effect.foeKeep`：地磅计量；ygopro 选的是送去墓地的那些）
     ("keeps", js (match l.effect with | .foeKeep _ => true | _ => false)),
     -- 停下来的话由谁选（`Link.chooser`：替身石人、强制转移的第二步、武器库盗贼、地磅计量……是对方）
-    ("chooser", Side.toJson l.chooser)]
+    ("chooser", Side.toJson l.chooser),
+    -- 把自己特殊召唤的效果（`Link.rise`）：这张卡和特殊召唤的表示形式
+    ("rise", match l.rise with
+      | some x => Json.mkObj [("name", js x.card.name), ("defense", js x.rise.dfn)]
+      | none => Json.null)]
 
 def Pend.toJson (p : Pend) : Json :=
   Json.mkObj [("who", Side.toJson p.who), ("name", js p.name), ("optional", js p.optional)]

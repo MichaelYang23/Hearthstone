@@ -164,6 +164,29 @@ def State.procs (s : State) : List Action :=
       | _ => []
     | none => []
 
+/-- 把自己特殊召唤的效果的代价的所有选法（`n` 是手卡的张数，`m` 是墓地的卡的张数，都不算这张卡） -/
+def Rise.costs (r : Rise) (n m : Nat) : List (List Nat) :=
+  match r.cost with
+  | .discard k _ | .banish k _ | .bottom k _ _ => combos k (List.range n)
+  | .banishGY k _ _ => combos k (List.range m)
+  | _ => [[]]
+
+/-- 回合玩家所有「形式良好」的把自己特殊召唤的效果的发动（`g` 为真时从墓地） -/
+def State.riseActs (s : State) (g : Bool) : List Action :=
+  (List.range (if g then s.me.grave else s.me.hand).length).flatMap fun i =>
+    match s.me.riserCard g i with
+    | some c =>
+      match c.kind with
+      | .monster spec =>
+        match spec.rise with
+        | some r =>
+          (r.costs (s.me.without g i).hand.length (s.me.without g i).grave.length).flatMap fun d =>
+            let s1 := s.modifyPlayer .mine (·.risePaid g i c r d)
+            (s1.targetChoices ++ s1.multiChoices r.effect).map fun t => Action.rise g i t d
+        | none => []
+      | _ => []
+    | none => []
+
 /-- 回合玩家在开放状态下的动作（最后是召唤规则的特殊召唤、二重怪兽的再度召唤） -/
 def State.turnCandidates (s : State) : List Action :=
   (List.range s.me.monsters.length).flatMap
@@ -174,6 +197,7 @@ def State.turnCandidates (s : State) : List Action :=
     ++ [Action.toBattle, Action.toMain2] ++ s.ignitions ++ s.extraSummons ++ s.pendulums
     ++ (List.range s.me.hand.length).map Action.scale ++ s.procs
     ++ (List.range s.me.monsters.length).map Action.again
+    ++ (s.riseActs false ++ s.riseActs true)
 
 /-- 有优先权的一方所有「形式良好」的诱发即时效果的发动：有诱发即时效果的每只怪兽，
 代价是取除超量素材的话取除的每一组超量素材，取对象的话支付代价之后的每个对象 -/
@@ -196,7 +220,7 @@ def State.quicks (s : State) : List Action :=
 （编号从小到大），解放 `k` 只怪兽的话每一组 `k` 只，除外 `k` 张墓地的卡的话每一组 `k` 张，否则不选 -/
 def Card.discards (c : Card) (n m g t : Nat) : List (List Nat) :=
   match c.kind.cost with
-  | .discard k _ | .banish k _ | .bottom k _ => combos k (List.range n)
+  | .discard k _ | .banish k _ | .bottom k _ _ => combos k (List.range n)
   | .tribute k .. => combos k (List.range m)
   | .sendST k _ _ more =>
     if more then (List.range (t + 1)).flatMap fun j => combos j (List.range t) else combos k (List.range t)
@@ -229,7 +253,7 @@ def State.activationsOf (s : State) (fromHand : Bool) (i : Nat) (c : Card) : Lis
 否则不选 -/
 def Cost.graveChoices (c : Cost) (n : Nat) : List (List Nat) :=
   match c with
-  | .discard k _ | .banish k _ | .bottom k _ => combos k (List.range n)
+  | .discard k _ | .banish k _ | .bottom k _ _ => combos k (List.range n)
   | _ => [[]]
 
 /-- 有优先权的一方所有「形式良好」的墓地的效果的发动：墓地里有墓地的效果的每一张卡，代价的每一种选法，
@@ -1217,7 +1241,7 @@ theorem Card.mem_discards {c : Card} {p : Player} {d : List Nat} {n m g t : Nat}
     rintro ⟨rfl, -⟩
     simp
   | halfLP => simp [Cost.ok]
-  | discard k f | banish k f | bottom k f =>
+  | discard k f | banish k f | bottom k f _ =>
     simp only [Cost.ok, Bool.and_eq_true, beq_iff_eq]
     rintro ⟨⟨⟨hinc, rfl⟩, hall⟩, -⟩
     refine (mem_combos_range hinc (List.all_eq_true.2 fun x hx => ?_)).1
@@ -1501,7 +1525,7 @@ theorem Cost.mem_graveChoices {c : Cost} {p : Player} {d : List Nat} {n : Nat} (
     (h : c.ok p d = true) (hn : p.hand.length ≤ n) : d ∈ c.graveChoices n := by
   unfold Cost.graveChoices
   cases c with
-  | discard k f | banish k f | bottom k f =>
+  | discard k f | banish k f | bottom k f _ =>
     simp only [Cost.ok, Bool.and_eq_true, beq_iff_eq] at h
     obtain ⟨⟨⟨hinc, rfl⟩, hall⟩, -⟩ := h
     refine (mem_combos_range hinc (List.all_eq_true.2 fun x hx => ?_)).1
@@ -1550,9 +1574,71 @@ theorem State.activateGrave_mem {s x : State} {i : Nat} {t : Option Target} {d :
           · contradiction
       · contradiction
 
+theorem Rise.mem_costs {r : Rise} {p : Player} {d : List Nat} (ht : r.cost.tributes = false)
+    (h : r.cost.ok p d = true) : d ∈ r.costs p.hand.length p.grave.length := by
+  unfold Rise.costs
+  cases hc : r.cost with
+  | discard k f | banish k f | bottom k f _ =>
+    simp only [hc, Cost.ok, Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨⟨⟨hinc, rfl⟩, hall⟩, -⟩ := h
+    exact (mem_combos_range hinc hall).1
+  | banishGY k f need =>
+    simp only [hc, Cost.ok, Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨⟨⟨⟨hinc, rfl⟩, hall⟩, -⟩, -⟩ := h
+    exact (mem_combos_range hinc hall).1
+  | tribute k f a b => simp [hc, Cost.tributes] at ht
+  | sendST k f u m => simp [hc, Cost.tributes] at ht
+  | none | halfLP => simp_all [Cost.ok]
+  | payLP k | banishTop k need | mill k =>
+    simp only [hc, Cost.ok, Bool.and_eq_true, List.isEmpty_iff] at h
+    simp [h.1]
+
+/-- 把自己特殊召唤的效果的发动都在 `State.riseActs` 里 -/
+theorem State.rise_mem {s x : State} {g : Bool} {i : Nat} {t : Option Target} {d : List Nat}
+    (h : s.rise g i t d = some x) : Action.rise g i t d ∈ s.riseActs g := by
+  unfold State.rise at h
+  cases hc : s.me.riserCard g i with
+  | none => simp [hc] at h
+  | some c =>
+    simp only [hc] at h
+    split at h
+    · rename_i spec hk
+      cases hr : spec.rise with
+      | none => simp [hr] at h
+      | some r =>
+        simp only [hr] at h
+        split at h
+        · rename_i hok
+          simp only [State.riseOk, Bool.and_eq_true, Bool.not_eq_true'] at hok
+          cases hx : (s.modifyPlayer .mine (·.risePaid g i c r d)).refFor .mine r.effect t with
+          | none => simp [hx] at h
+          | some y =>
+            simp only [hx] at h
+            split at h
+            · rename_i hrange
+              simp only [Bool.and_eq_true] at hrange
+              unfold State.riseActs
+              have hi : i < (if g then s.me.grave else s.me.hand).length := by
+                cases g <;> exact lt_length_of_getElem? hc
+              refine List.mem_flatMap.2 ⟨i, List.mem_range.2 hi, ?_⟩
+              simp only [hc, hk, hr]
+              exact List.mem_flatMap.2 ⟨d, Rise.mem_costs hok.1.1.2 hok.2,
+                List.mem_map.2 ⟨t, State.target_mem_choices hrange.1.1 hx, rfl⟩⟩
+            · contradiction
+        · contradiction
+    · contradiction
+
 theorem State.turnAction_mem {s x : State} {a : Action} (h : s.turnAction a = some x) :
     a ∈ s.turnCandidates := by
   unfold State.turnCandidates
+  by_cases hri : ∃ g i t d, a = .rise g i t d
+  · obtain ⟨g, i, t, d, rfl⟩ := hri
+    have hm := State.rise_mem (show s.rise g i t d = some x from h)
+    refine List.mem_append_right _ ?_
+    cases g
+    · exact List.mem_append_left _ hm
+    · exact List.mem_append_right _ hm
+  refine List.mem_append_left _ ?_
   by_cases hag : ∃ i, a = .again i
   · obtain ⟨i, rfl⟩ := hag
     exact List.mem_append_right _ (List.mem_map.2 ⟨i, List.mem_range.2 (State.again_shape h), rfl⟩)
@@ -1622,6 +1708,7 @@ theorem State.turnAction_mem {s x : State} {a : Action} (h : s.turnAction a = so
   | pendulum hs up => exact absurd ⟨hs, up, rfl⟩ hpe
   | scale i => exact absurd ⟨i, rfl⟩ hsc
   | proc i d cs => exact absurd ⟨i, d, cs, rfl⟩ hpr
+  | rise g i t d => exact absurd ⟨g, i, t, d, rfl⟩ hri
 
 theorem State.stepCore_nil {s : State} (hr : s.resolving = none) (h : s.pending = []) (a : Action) :
     s.stepCore a = s.stepPrio a := by
