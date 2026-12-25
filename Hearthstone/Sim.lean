@@ -315,14 +315,17 @@ def findLethalAI (s : State) : Option (List Action) :=
 「造成 8 点伤害，随机分配」就可能有上千万个。模拟时按同样的规则一枚一枚地抽：
 每枚飞弹从 `randomEnemyTargets` 里等可能地选一个，造成 1 点伤害（和 `State.missile` 相同）。 -/
 
-def sampleMissiles : Nat → Rng → State → State × Rng
+/-- 一枚一枚地抽：`below` 是抽一个数，`targets` 是能选的目标。写成参数，证明时（`NoPeek.lean`）就不用展开随机数生成器 -/
+def missilesWith (below : Rng → Nat → Nat × Rng) (targets : State → List Target) : Nat → Rng → State → State × Rng
   | 0, g, s => (s, g)
   | k + 1, g, s =>
-    let ts := s.randomEnemyTargets
-    let (i, g) := g.below ts.length
+    let ts := targets s
+    let (i, g) := below g ts.length
     match ts[i]? with
-    | some t => sampleMissiles k g (s.dealDamage t 1)
+    | some t => missilesWith below targets k g (s.dealDamage t 1)
     | none => (s, g)
+
+def sampleMissiles : Nat → Rng → State → State × Rng := missilesWith Rng.below State.randomEnemyTargets
 
 def sampleEffect (g : Rng) : RandomEffect → State → State × Rng
   | .missiles k, s => sampleMissiles k g s
@@ -1182,6 +1185,93 @@ def lookTurn (cfg : SearchCfg) (lc : LookCfg) (det : Det) :
         (s, g, done ++ more)
       else (s, g, done)
 
+/-! ### 盖住看不到的牌再想（`xm-`，第 19 条）
+
+上面的 `lookTurn` 直接在真实的局面上补全：洗牌只用到「有哪几张」，但洗出来的结果和这些牌原来的顺序有关，
+所以同一串随机数下，看不到的牌怎么排会影响 AI 的决定。平均下来这不带来信息，可是「AI 没有偷看」没有办法逐个决定地证明，
+只能靠读代码。`xm-` 换一种写法，让它可以证明（`NoPeek.lean`）：
+
+1. **先盖住再想**（`maskState`）：自己的牌库、对手看不到的牌（手牌、牌库、奥秘合在一起）按公开的牌表排成固定的顺序，
+   再摆成「对手手里几张、牌库几张、奥秘几个」的样子。只要看得到的东西一样、看不到的牌总共是那几张，盖住以后就是同一个局面。
+   AI 想的那一部分（`Think`，推演、网络都在里面）只拿得到盖住的局面。
+2. **想和对局用两串随机数**：AI 的随机数和随机法术的结果分开，AI 想的时候拿不到对局后面的随机数。
+3. 执行时照样只比看得到的部分（`observe`）；有随机结果的动作用的随机数记下来（`MStep.seed`），那是已经发生、看得到的事。
+   发现牌不支持（真实的局面上挑哪张要用局面评估，会用到看不到的牌）；十六套牌里没有发现牌。
+
+补全还是把盖住的牌随机洗一遍，所以想的办法和原来一样，只是随机数不同。 -/
+
+/-- 不是从牌组来的牌（比如对手发现的牌）盖住以后的样子：打不出来的白板。十六套牌里没有这样的牌 -/
+def blankCard : Card := { name := "未知的牌", cost := 99, kind := .spell (.draw 0) }
+
+/-- 一堆牌按公开的牌表 `ref` 排成固定的顺序：只看每种牌有几张；牌表里没有的换成白板 -/
+def canonCards (ref pool : List Card) : List Card :=
+  let l := ref.eraseDups.flatMap fun c => List.replicate (pool.count c) c
+  l ++ List.replicate (pool.length - l.length) blankCard
+
+/-- 对手看不到的牌：手牌（幸运币看得出来，不算）、牌库、生效中的奥秘 -/
+def hiddenPool (oppDeck : Deck) (s : State) : List Card :=
+  (s.opp.hand.filter fun c => !isCoin c) ++ s.opp.deck ++ s.opp.secrets.filterMap (secretCard oppDeck)
+
+/-- 盖住看不到的部分：自己的牌库、对手的手牌、牌库和奥秘都换成按公开的牌表排好的（见上） -/
+def maskState (myDeck oppDeck : Deck) (s : State) : State :=
+  let coins := s.opp.hand.filter isCoin
+  let n := s.opp.hand.length - coins.length
+  let (secs, rest) := pickSecrets s.opp.secrets.length (canonCards oppDeck.cards (hiddenPool oppDeck s))
+  { me := { s.me with deck := canonCards myDeck.cards s.me.deck, secretBelief := none }
+    opp := { s.opp with
+      hand := coins ++ rest.take n
+      deck := rest.drop n
+      secrets := secs.map Card.toSecret ++ List.replicate (s.opp.secrets.length - secs.length) blankCard.toSecret
+      dormant := [] } }
+
+/-- AI 想的那一部分：从（盖住的）局面选一个计划，和搜索用的那个补全的局面、它的局面评估 -/
+abbrev Think := Rng → State → List Action × State × Eval × Rng
+
+/-- 执行时的一步：做之前的局面、动作，有随机结果的动作用的随机数，做完以后的局面（已经更新了记录） -/
+structure MStep where
+  before : State
+  act : Action
+  seed : Option UInt64
+  after : State
+
+/-- 打出一张随机法术，结果只由 `r` 决定 -/
+def seededPlay (r : UInt64) (a : Action) (s : State) : Option State := (samplePlayRandom ⟨r⟩ s a).map (·.1)
+
+/-- 同 `noteChance`，只用于随机法术 -/
+def noteSeeded (r : UInt64) (a : Action) (s s' : State) : State :=
+  if s.opp.secretBelief.isSome then Hidden.noteStep (seededPlay r a) s s' else s'
+
+/-- 和 `execChecked` 一样执行计划；随机法术从对局的随机数 `g` 里抽一个数 `r`，结果只用 `r` -/
+def maskExec : List Action → Rng → State → State → State × Rng × List MStep × Bool
+  | [], g, s, _ => (s, g, [], false)
+  | a :: rest, g, s, d =>
+    match s.step a with
+    | some s' =>
+      match d.step a with
+      | some d' =>
+        if observe s' == observe d' then
+          let (t, g, l, again) := maskExec rest g (noteAct s a s') d'
+          (t, g, ⟨s, a, none, noteAct s a s'⟩ :: l, again)
+        else (noteAct s a s', g, [⟨s, a, none, noteAct s a s'⟩], true)
+      | none => (noteAct s a s', g, [⟨s, a, none, noteAct s a s'⟩], true)
+    | none =>
+      match seededPlay g.next.1 a s with
+      | some s' => (noteSeeded g.next.1 a s s', g.next.2, [⟨s, a, some g.next.1, noteSeeded g.next.1 a s s'⟩], true)
+      | none => (s, g.next.2, [], true)
+
+/-- 盖住看不到的牌再想，打完这一回合（最多重新想 `fuel` 次）：`ga` 是 AI 的随机数，`g` 是对局的随机数 -/
+def maskTurn (think : Think) (mask : State → State) : Nat → Rng → Rng → State → State × Rng × List MStep
+  | 0, _, g, s => (s, g, [])
+  | fuel + 1, ga, g, s =>
+    if s.gameOver then (s, g, [])
+    else
+      let (plan, d0, _, ga) := think ga (mask s)
+      let (s, g, l, again) := maskExec plan g s d0
+      if again then
+        let (s, g, l') := maskTurn think mask fuel ga g s
+        (s, g, l ++ l')
+      else (s, g, l)
+
 /-! ## AI 的种类 -/
 
 /-! ## 文献里的基线：动态深度的前瞻（Dynamic Lookahead）
@@ -1319,6 +1409,11 @@ structure Agent where
   fair : Bool := false
   /-- 别的模块定义的打法（比如 `Net.lean` 的小网络）：有的话 `Agent.turn` 直接用它，上面的设置只给它参考 -/
   custom : Option (Deck → Deck → Rng → State → State × Rng × Log) := none
+  /-- 别的模块定义的打法里想的那一部分（`mask` 用） -/
+  think : Option (Deck → Deck → Think) := none
+  /-- 名字前加 `xm-`（第 19 条）：盖住看不到的牌再想（`maskTurn`），证明了不偷看（`NoPeek.lean`）。
+  只用于知道对手牌表、考虑对手的 AI（`Agent.thinks`） -/
+  mask : Bool := false
   deriving Inhabited
 
 /-- 用牌组 `d` 时的权重 -/
@@ -1333,6 +1428,24 @@ def Agent.evalFor (ag : Agent) (d o : Deck) : Eval :=
     | some e => e
     | none => (ag.weightsFor d).eval
 
+/-- 知道对手牌表的 AI 的补全（`xh-`、`xhd-` 时只抽和记录对得上的，`determinizeH`；`ph-`、`pm数字-` 时偷看） -/
+def Agent.listDet (ag : Agent) (myDeck oppDeck : Deck) : Det := fun g s =>
+  let (d, g) := if ag.cfg.hist && ag.cfg.histDet then determinizeH oppDeck g s ag.cfg.peekHand
+    else determinize oppDeck g s ag.cfg.peekHand
+  let (d, g) := mixHand ag.cfg.peekMix s d g
+  ((d, ag.evalFor myDeck oppDeck, (ag.weightsFor oppDeck).eval), g)
+
+/-- 这个 AI 能不能盖住看不到的牌再想（`xm-`）：要有想的那一部分（`think`，或者就是 `look`），而且知道对手的牌表；
+会偷看的（`ph-`、`pm数字-`）盖住以后看到的是假的手牌，没有意义，不行 -/
+def Agent.thinks (ag : Agent) : Bool :=
+  ag.know == .list && !ag.cfg.peekHand && ag.cfg.peekMix == 0 && (ag.think.isSome || (ag.custom.isNone && ag.level == .look))
+
+/-- 想的那一部分：`think`；没有时是 `look` 的（`lookPlan`） -/
+def Agent.thinkFn (ag : Agent) (myDeck oppDeck : Deck) : Think :=
+  match ag.think with
+  | some f => f myDeck oppDeck
+  | none => lookPlan ag.cfg ag.look (ag.listDet myDeck oppDeck)
+
 /-- AI 用牌组 `myDeck` 打完自己的一回合；`oppDeck` 是对手的牌组。
 贪心和整回合搜索 AI 在真实的局面上试动作，按真实的对手卡组评估。
 考虑对手的 AI 在每个补全的局面里按补全时假设的对手卡组评估（`know` 是 `list` 时就是真实的对手卡组），
@@ -1346,11 +1459,7 @@ def Agent.turnBuiltin (ag : Agent) (myDeck oppDeck : Deck) (g : Rng) (s : State)
   | .wdla => let ev := ag.evalFor myDeck oppDeck; dlaTurn ev ev.cur oppDeck 60 g s
   | .look =>
     let det : Det := match ag.know with
-      | .list => fun g s =>
-        let (d, g) := if ag.cfg.hist && ag.cfg.histDet then determinizeH oppDeck g s ag.cfg.peekHand
-          else determinize oppDeck g s ag.cfg.peekHand
-        let (d, g) := mixHand ag.cfg.peekMix s d g
-        ((d, ag.evalFor myDeck oppDeck, (ag.weightsFor oppDeck).eval), g)
+      | .list => ag.listDet myDeck oppDeck
       | k =>
         let cands := ag.field.filter fun (d, _) => d.heroPower == oppDeck.heroPower
         fun g s =>
@@ -1358,11 +1467,19 @@ def Agent.turnBuiltin (ag : Agent) (myDeck oppDeck : Deck) (g : Rng) (s : State)
           ((d, ag.evalFor myDeck dk, (ag.weightsFor dk).eval), g)
     lookTurn ag.cfg ag.look det 20 g s
 
-/-- AI 打完自己的一回合：有别的模块定义的打法（`custom`）就用它，否则用 `Agent.turnBuiltin`。
+/-- `xm-` 的一回合：从对局的随机数里抽一个数当 AI 自己的随机数，盖住看不到的牌再想 -/
+def Agent.turnMasked (ag : Agent) (myDeck oppDeck : Deck) (g : Rng) (s : State) : State × Rng × List MStep :=
+  let (k, g) := g.next
+  maskTurn (ag.thinkFn myDeck oppDeck) (maskState myDeck oppDeck) 20 ⟨k⟩ g s
+
+/-- AI 打完自己的一回合：`xm-` 用 `Agent.turnMasked`；有别的模块定义的打法（`custom`）就用它，否则用 `Agent.turnBuiltin`。
 `xh-`（`cfg.hist`）时，先整理记着的对手的奥秘（`prepBelief`），打完再按回合结束时的触发器更新（`noteFinish`） -/
 def Agent.turn (ag : Agent) (myDeck oppDeck : Deck) (g : Rng) (s : State) : State × Rng × Log :=
   let s := if ag.cfg.hist then prepBelief oppDeck s else s
-  let (s, g, log) := match ag.custom with
+  let (s, g, log) := if ag.mask then
+      let (s, g, l) := ag.turnMasked myDeck oppDeck g s
+      (s, g, l.map fun x => (x.before, x.act))
+    else match ag.custom with
     | some f => f myDeck oppDeck g s
     | none => ag.turnBuiltin myDeck oppDeck g s
   (if ag.cfg.hist then noteFinish s else s, g, log)

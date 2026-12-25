@@ -47,3 +47,7 @@ root = "Hands"
 [[lean_exe]]
 name = "defence"
 root = "Defence"
+
+[[lean_exe]]
+name = "leak"
+root = "Leak"
