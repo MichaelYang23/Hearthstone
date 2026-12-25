@@ -51,3 +51,11 @@ root = "Defence"
 [[lean_exe]]
 name = "leak"
 root = "Leak"
+
+[[lean_exe]]
+name = "goldfish"
+root = "Goldfish"
+
+[[lean_exe]]
+name = "earlykill"
+root = "EarlyKillGen"
