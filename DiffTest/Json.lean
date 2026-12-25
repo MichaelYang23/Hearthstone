@@ -355,6 +355,10 @@ def Link.toJson (s : State) (l : Link) : Json :=
     ("chooses", js ((s.lift l).canChoose l.who l.effect)),
     -- 选的怪兽是留下的那只（`Effect.foeKeep`：地磅计量；ygopro 选的是送去墓地的那些）
     ("keeps", js (match l.effect with | .foeKeep _ => true | _ => false)),
+    -- 「那之后，可以……」（`Link.may`）：ygopro 先问做不做（`Duel.SelectYesNo`），再选卡
+    ("may", js l.may),
+    -- 苦涩的决断（`More.dupe`）：Lean 只选 1 张，ygopro 接着再问加入手卡的那 1 张同名卡
+    ("dupe", js (match l.effect with | .more (.dupe _) => true | _ => false)),
     -- 停下来的话由谁选（`Link.chooser`：替身石人、强制转移的第二步、武器库盗贼、地磅计量……是对方）
     ("chooser", Side.toJson l.chooser),
     -- 把自己特殊召唤的效果（`Link.rise`）：这张卡和特殊召唤的表示形式

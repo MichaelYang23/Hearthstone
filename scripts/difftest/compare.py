@@ -901,6 +901,11 @@ class Run:
         if n < 1:
             return False
         link = chain[len(chain) - n]                    # the Lean chain lists the last link first
+        kinds = {(b.get("target") or {}).get("kind") for b in self.s["legal"] if b["kind"] == "choose"}
+        if kinds == {"discard"}:
+            # the choice is a hand card to discard (`More.toss`): the position is that of the monster the first half
+            # of the effect summons (Charge into a Dark World)
+            return False
         # (a trigger's link does not name its card)
         return link["chooses"] and SIDE[link["chooser"]] == q["player"] and \
             (link["card"] is None or self.ctx.code(link["card"]) == code)
@@ -1193,7 +1198,9 @@ class Run:
         hand_after = list(me["hand"])
         grave_after = {sd: list(s[sd]["grave"]) for sd in SIDE}
         removed: list[int] | None = None
-        self.plan = [i for i in self.plan if i["what"] != "option"]
+        # (ygopro asks nothing for the cost of a monster that Tributes itself: Silvervine Senri)
+        stale = ("option",) if s["chain"] or s["pending"] else ("option", "tribute cost")
+        self.plan = [i for i in self.plan if i["what"] not in stale]
         self.attack_choices = None
         self.direct_choice = None
         self.want_defs = []
@@ -1345,6 +1352,9 @@ class Run:
                         self.chain_targets[cid] = nm
             if refs or t["kind"] not in ("many", "alt"):
                 self.plan.append({"what": what, "refs": refs, "many": t["kind"] == "many"})
+                if k == "choose" and s["chain"] and s["chain"][0].get("dupe"):
+                    # Painful Decision (`More.dupe`): the script asks for the copy it adds to the hand as well
+                    self.plan.append({"what": what, "refs": list(refs), "many": False})
             if t["kind"] == "many":
                 # ygopro asks the position of each copy it summons face-up in either position (POS_FACEUP)
                 self.want_defs = [x["defense"] for x in t["picks"]]
@@ -1510,6 +1520,22 @@ class Run:
         if k == "choose":
             t = a.get("target")
             where = s["chain"][0].get("swarm") if s["chain"] else None
+            if s["chain"] and s["chain"][0].get("may"):
+                # "then you can ..." (`Link.may`): the script asks whether to do it (`Duel.SelectYesNo`, a string of the
+                # card itself: a number above the system strings) before selecting the card
+                if qn != "SELECT_YESNO" or not mine or q["desc"] < 10000:
+                    raise Desync(f"the Lean side chooses whether to do the second half, ygopro asks "
+                                 f"{describe(self.ctx, q)}")
+                self.respond(0 if t is None else 1)
+                if t is None or t["kind"] == "alt":
+                    return      # declined, or nothing more to choose (Synchro Creed: drawing)
+                self.advance()
+                q = self.q
+                if q is None:
+                    raise Desync(f"the duel is over in ygopro, the Lean side goes on with {a['repr']}")
+                if not any(i["what"] in ("choice", "discard") for i in self.plan):
+                    return      # `advance` has answered the selection
+                qn, mine = q["name"], q.get("player") == p
             if isinstance(t, dict) and t["kind"] == "many" and qn == "SELECT_YESNO" and mine and where and \
                     q["desc"] >> 4 in {self.ctx.code(n) for n in s[s["actor"]][where]}:
                 # "then you can Special Summon any number of ..." (Giant Germ, Nimble Momonga: `Swarm.opt`): the

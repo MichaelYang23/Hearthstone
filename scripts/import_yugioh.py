@@ -1340,6 +1340,10 @@ TRAP_TEMPLATES += [
 # (`Card.oath`, see `oath_of`).
 DECK_SUMMON = rf"Special Summon 1 {SPELL_LEVEL}{SPELL_WHO} from (?:your|the) Deck\."
 SPELL_TEMPLATES += [(DECK_SUMMON, lambda m: f".summonCard .deck {spell_filter(m)} none")]
+# Painful Decision (`More.dupe`: the two cards have the same name, so one choice is enough)
+SPELL_TEMPLATES += [
+    (r"Send 1 ([^.,]*?Monster) from your Deck to the GY, and if you do, add 1 monster with the same name from your "
+     r"Deck to your hand\.", lambda m: f".more (.dupe {cost_filter(m[1])})")]
 TRAP_TEMPLATES += [(DECK_SUMMON, lambda m: (".free", f".summonCard .deck {spell_filter(m)} none"))]
 # "Banish 1 ... from your hand; draw 2 cards." (`Cost.banish`, chosen like a discard): Cards for Black Feathers.
 SPELL_TEMPLATES += [
@@ -8197,6 +8201,8 @@ OATH_FILTER_RE = rf"(?:{ATTR_RE} )?(?:{RACES_RE})?{SERIES_RE}"
 # the scripts in any case) needs nothing. (pattern, lambda m: (`Next`, other `Follow` fields))
 SWEAR_SP = (rf"you cannot Special Summon(?: monsters)? for the rest of this turn, except (?P<f>{OATH_FILTER_RE}) "
             rf"?monsters")
+# The cards to choose from in a second half with a choice (`Next.pick`), read by `cost_filter`
+PICK_RE = r"(?:[^.,;]*? )?(?:card|[Mm]onster|Spell|Trap)"
 FOLLOWS = [
     # Psychokinesis
     (r", and if you do, take (\d+) damage", lambda m: (f".fx (.damage 0 {m[1]})", {})),
@@ -8242,15 +8248,64 @@ FOLLOWS = [
     # Satellarknight Altair
     (rf", also monsters you control cannot attack for the rest of this turn, except (?P<f>{OATH_FILTER_RE}) ?monsters",
      lambda m: (f".fx (.swear {{ atkOnly := some {card_filter(m['f'])} }})", {"did": "always"})),
+    # Dekoichi the Battlechanted Locomotive
+    (r', then draw 1 additional card for each face-up "([^"]+)" you control',
+     lambda m: (f".drawPer {{ filter := {name_filter(m[1])} }}", {})),
+    # From here on: second halves with one more choice at resolution (`Next.pick`, `State.sequel`). "you can": the
+    # scripts ask first (`Duel.SelectYesNo`), then `Duel.BreakEffect`.
+    # Dark World Lightning, Charge Into a Dark World, Dark Corridor: the scripts need the card to discard when activated
+    # (`Follow.hand`), but not if the first half brings one to the hand.
+    (rf", then discard 1 (?P<f>{PICK_RE})",
+     lambda m: pick(f"(.more (.toss {cost_filter(m['f'])} .discard))", hand=cost_filter(m["f"]))),
+    # Laval Dragunity: sent, not discarded (`Duel.SendtoGrave`)
+    (rf", then send 1 (?P<f>{PICK_RE}) from your hand to the (?:GY|Graveyard)",
+     lambda m: pick(f"(.more (.toss {cost_filter(m['f'])} .send))")),
+    # Assault Mercenary
+    (r", then return 1 card from your hand to the bottom of the Deck",
+     lambda m: pick("(.more (.toss { sort := .any } .bottom))")),
+    # Fiend Griefing, Cards of the Red Stone
+    (rf", then,? you can send 1 (?P<f>{PICK_RE}) from your Deck to the (?:GY|Graveyard)",
+     lambda m: pick(f"(.dump {cost_filter(m['f'])})", may=True)),
+    # Dragon Shrine (no `Duel.BreakEffect` in the script)
+    (rf", then, if that monster in your GY is an? (?P<g>{PICK_RE}), you can send 1 more (?P<f>{PICK_RE}) "
+     rf"from your Deck to the GY",
+     lambda m: pick(f"(.dump {cost_filter(m['f'])})", may=True, did=f"picked {cost_filter(m['g'])}", wait=False)),
+    # Generation Shift
+    (r", then add 1 card with the same name as the destroyed card from your Deck to your hand",
+     lambda m: pick("(.search {} false false)", kin="same", twin="true")),
+    # Vessel for the Dragon Cycle
+    (r', then if you control a face-up non-Effect Monster, you can add from your Deck to your hand 1 "([^"]+)" monster '
+     r"with a different name from the monster sent to the GY",
+     lambda m: pick(f"(.search {card_filter(chr(34) + m[1] + chr(34))} false false)", may=True, kin="other",
+                    ifs="[{ filter := { only := some .plain } }]")),
+    # Synchro Creed
+    (r", then, if (\d+) or more (Fusion|Synchro|Xyz|Link) Monsters are on the field, you can draw (\d+) more cards?",
+     lambda m: pick(f"(.more (.mayDraw {m[3]}))", may=True,
+                    ifs=f"[{{ filter := {{ how := some .{m[2].lower()} }}, count := {m[1]}, both := true }}]")),
+    # Silvervine Senri
+    (r", then you can Special Summon 1 Level (\d+) monster from your hand with a different Attribute than the monster "
+     r"Special Summoned by this effect",
+     lambda m: pick(f"(.summonCard .hand {{ minLevel := {m[1]}, maxLevel := {m[1]} }} none)", may=True,
+                    kin="otherAttr")),
+    # Nimble Sunfish
+    (r'\. Then, you can Special Summon 1 "([^"]+)" from your Deck',
+     lambda m: pick(f"(.summonCard .deck {name_filter(m[1])} none)", may=True)),
 ]
 
 
+def pick(e: str, may: bool = False, kin: str = "", **more) -> tuple[str, dict]:
+    """A second half of FOLLOWS that chooses one more card (`Next.pick`), with the other `Follow` fields `more`."""
+    return f".pick {e}" + (" true" if may or kin else "") * may + (" false" if kin and not may else "") \
+        + (f" .{kin}" if kin else ""), more
+
+
 def did_of(effect: str) -> str:
-    """The `Did` of a first half with the effect `effect`: its target is gone, a monster was Special Summoned, or cards
-    came from the Deck."""
+    """The `Did` of a first half with the effect `effect`: its target is gone, a monster was Special Summoned, cards
+    came from the Deck, or a card was sent from the Deck to the GY."""
     head = re.match(r"\(?(?:\.trig )?\(?\.(\w+)", effect)
     for did, heads in (("gone", ("destroyCard", "destroyMonster", "destroySpellTrap", "removeSpellTrap")),
-                       ("landed", ("reborn", "summonCard", "fusion")), ("drew", ("search", "draw"))):
+                       ("landed", ("reborn", "summonCard", "fusion")), ("drew", ("search", "draw")),
+                       ("picked", ("dump",))):
         if head and head[1] in heads:
             return did
     raise Unsupported(f"first half {effect}")
@@ -8269,9 +8324,12 @@ def lean_follow(half: tuple, effect: str) -> str:
     m, make = half
     nxt, more = make(m)
     did = more.get("did") or did_of(effect)
-    return ("{ " + (f"did := .{did}, " if did != "always" else "")
-            + ("wait := true, " if m[0].startswith(", then") else "") + f"next := {nxt}"
-            + (f", deck := {more['deck']}" if "deck" in more else "") + " }")
+    if did == "drew":
+        more.pop("hand", None)
+    wait = more.get("wait", m[0].startswith((", then", ". Then")))
+    return ("{ " + (f"did := .{did}, " if did != "always" else "") + ("wait := true, " if wait else "")
+            + f"next := {nxt}" + "".join(f", {k} := {'some ' * (k == 'hand')}{more[k]}"
+                                         for k in ("deck", "ifs", "hand", "twin") if k in more) + " }")
 
 
 def follow_zh(f: str | None) -> str:

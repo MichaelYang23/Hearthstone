@@ -645,4 +645,577 @@ theorem puzzle610_rules :
       none, some [["魔轰神兽 凯希", "恶魔召唤", "冰"], ["双生精灵", "孤寂"], ["凡人的施舍"], ["巨斧袭击者"]], none, some [[], ["双生精灵",
       "孤寂"], ["魔轰神兽 凯希", "光道圣骑士 简", "隆隆隆石人", "凡人的施舍"], []]] := by decide +kernel
 
+/-! ## 残局 611：暗黑界之雷
+
+自己场上有巨斧袭击者（攻 1700），手卡有暗黑界之雷（破坏场上盖放的 1 张卡，那之后选自己 1 张手卡丢弃）、
+魔轰神兽 凯希（攻 800，从手卡丢弃去墓地的场合破坏场上 1 张表侧表示的卡）和双生精灵（攻 1900）；对手场上有紫翠玉龙（攻 2000），盖放着炸裂装甲，基本分 3600。
+
+暗黑界之雷破坏炸裂装甲，那之后丢弃魔轰神兽 凯希，凯希的效果再破坏紫翠玉龙：一张卡解决两个障碍，两只怪兽直接攻击。
+先召唤凯希，或者丢弃双生精灵，都不够。 -/
+
+def puzzle611 (lp : Nat) : State :=
+  State.setup { monsters := [axeRaider.toMonster], hand := [darkWorldLightning, theFabledCatsith, geminiElf] }
+    { lp, monsters := [alexandriteDragon.toMonster], spellTraps := [sakuretsuArmor.toSet] }
+
+theorem puzzle611_line :
+    (puzzle611 3600).isLethal [.activate 0 (some (.spellTrap .opp 0)), .pass, .pass,
+      .choose (some (.discard [0])), .trigger 0 (some (.monster .opp 0)), .pass, .pass, .summon 0 [], .pass,
+      .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass,
+      .pass, .pass] = true := by decide +kernel
+
+theorem puzzle611_wins : (puzzle611 3600).Wins := by win_search
+
+theorem puzzle611_lp3601 : ¬ (puzzle611 3601).Wins := by no_win_search
+
+/-- 暗黑界之雷破坏盖放的卡（怪兽、魔法·陷阱卡都可以），那之后自己选 1 张手卡丢弃：一定要丢弃，丢弃的魔轰神兽 凯希的效果会诱发；不能以表侧表示的卡为对象。
+对象连锁发动、已经离场的话没有破坏，也不丢弃；手卡只有它自己的话不能发动；发动被神之宣告无效的话都不处理。
+结果是（[自己的手卡，自己的墓地，对方的墓地]，对方的怪兽，双方的基本分） -/
+theorem puzzle611_rules :
+    let s := fun (h : List Card) (x : SetCard) => State.setup
+      { hand := darkWorldLightning :: h, monsters := [axeRaider.toMonster],
+        spellTraps := [mysticalSpaceTyphoon.toSet] }
+      { monsters := [alexandriteDragon.toMonster, hyo.toMonster .faceDown], spellTraps := [sakuretsuArmor.toSet, x] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      ([t.me.hand, t.me.grave, t.opp.grave].map (·.map (·.name)), t.opp.monsters.map (·.name), [t.me.lp, t.opp.lp]);
+    let a := s [geminiElf, theFabledCatsith] mirrorForce.toSet;
+    let hit := [Action.activate 0 (some (.spellTrap .opp 0)), .pass, .pass];
+    [see a (hit ++ [.choose (some (.discard [0]))]),
+      see a (hit ++ [.choose (some (.discard [1])), .trigger 0 (some (.monster .opp 0)), .pass, .pass]),
+      see a [.activate 0 (some (.monster .opp 1)), .pass, .pass, .choose (some (.discard [0]))],
+      see a [.activate 0 (some (.monster .opp 0))],
+      see a (hit ++ [.choose none]),
+      see a [.activate 0 (some (.spellTrap .opp 0)), .pass, .activateSet 0 (some (.spellTrap .opp 0)), .pass, .pass],
+      see (s [] mirrorForce.toSet) [.activate 0 (some (.spellTrap .opp 0))],
+      see (s [geminiElf] solemnJudgment.toSet)
+        [.activate 0 (some (.spellTrap .opp 0)), .activateSet 1 none, .pass, .pass]] =
+    [some ([["魔轰神兽 凯希"], ["暗黑界之雷", "双生精灵"], ["炸裂装甲"]], ["紫翠玉龙", "冰"], [8000, 8000]), some ([["双生精灵"], ["暗黑界之雷",
+      "魔轰神兽 凯希"], ["炸裂装甲", "紫翠玉龙"]], ["冰"], [8000, 8000]), some ([["魔轰神兽 凯希"], ["暗黑界之雷", "双生精灵"], ["冰"]],
+      ["紫翠玉龙"], [8000, 8000]), none, none, some ([["双生精灵", "魔轰神兽 凯希"], ["旋风", "暗黑界之雷"], ["炸裂装甲"]], ["紫翠玉龙",
+      "冰"], [8000, 8000]), none, some ([["双生精灵"], ["暗黑界之雷"], ["神之宣告"]], ["紫翠玉龙", "冰"], [8000, 4000])] := by
+      decide +kernel
+
+/-- 暗黑界的援军把墓地 4 星以下的恶魔族怪兽特殊召唤，那之后从手卡选 1 只恶魔族怪兽丢弃（暗黑界的策士 格林的效果会诱发，破坏 1 张魔法·陷阱卡）；不能丢弃别的种族的怪兽。
+对象被 D.D.乌鸦除外、没有特殊召唤成功的话不丢弃；手卡没有恶魔族怪兽的话不能发动。结果是（[自己的手卡，自己的墓地，对方的墓地]，自己的怪兽和对方盖放的卡） -/
+theorem puzzle611_reinforce_rules :
+    let s := fun (h : List Card) => State.setup
+      { hand := chargeIntoADarkWorld :: h, grave := [laJinnTheMysticalGenieOfTheLamp, axeRaider],
+        spellTraps := [mysticalSpaceTyphoon.toSet] }
+      { hand := [dDCrow], monsters := [axeRaider.toMonster],
+        spellTraps := [sakuretsuArmor.toSet, mysticalSpaceTyphoon.toSet] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      ([t.me.hand, t.me.grave, t.opp.grave].map (·.map (·.name)),
+        t.me.monsters.map (·.name) ++ t.opp.spellTraps.map (·.card.name));
+    let a := s [feralImp, axeRaider, grenTacticianOfDarkWorld];
+    let go := [Action.activate 0 (some (.grave .mine 0)), .pass, .pass];
+    [see a (go ++ [.choose (some (.discard [0]))]),
+      see a (go ++ [.choose (some (.discard [1]))]),
+      see a (go ++ [.choose (some (.discard [2])), .trigger 0 (some (.spellTrap .opp 0)), .pass, .pass]),
+      see a [.activate 0 (some (.grave .mine 1))],
+      see a [.activate 0 (some (.grave .mine 0)), .activate 0 (some (.grave .mine 0)), .pass, .pass],
+      see (s [axeRaider]) [.activate 0 (some (.grave .mine 0))]] =
+    [some ([["巨斧袭击者", "暗黑界的策士 格林"], ["巨斧袭击者", "暗黑界的援军", "小精怪"], []], ["灯之魔精", "炸裂装甲", "旋风"]), none,
+      some ([["小精怪", "巨斧袭击者"], ["巨斧袭击者", "暗黑界的援军", "暗黑界的策士 格林"], ["炸裂装甲"]], ["灯之魔精", "旋风"]), none,
+      some ([["小精怪", "巨斧袭击者", "暗黑界的策士 格林"], ["巨斧袭击者", "暗黑界的援军"], ["D.D.乌鸦"]], ["炸裂装甲", "旋风"]), none] := by
+      decide +kernel
+
+/-- 暗黑回廊把「暗黑界」怪兽加入手卡，那之后选 1 张手卡丢弃，可以是刚加入手卡的那只（暗黑界的刺客 卡其的效果会诱发，破坏 1 只怪兽）；没有别的手卡也能发动。
+1 回合只能发动 1 张；卡组没有「暗黑界」怪兽的话不能发动。结果是（[自己的手卡，自己的卡组，自己的墓地]，对方的怪兽） -/
+theorem puzzle611_corridor_rules :
+    let s := fun (h d : List Card) => State.setup
+      { hand := darkCorridor :: h, deck := d, monsters := [axeRaider.toMonster],
+        spellTraps := [mysticalSpaceTyphoon.toSet] }
+      { monsters := [alexandriteDragon.toMonster], spellTraps := [mysticalSpaceTyphoon.toSet] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      ([t.me.hand, t.me.deck, t.me.grave].map (·.map (·.name)), t.opp.monsters.map (·.name));
+    let d := [geminiElf, kahkkiGuerillaOfDarkWorld, zureKnightOfDarkWorld];
+    let a := s [hyo, darkCorridor] d;
+    let go := [Action.activate 0 none, .pass, .pass];
+    [see a (go ++ [.choose (some (.deck 1 false)), .choose (some (.discard [0]))]),
+      see a (go ++ [.choose (some (.deck 1 false)), .choose (some (.discard [2])),
+        .trigger 0 (some (.monster .opp 0)), .pass, .pass]),
+      see a (go ++ [.choose (some (.deck 0 false))]),
+      see a (go ++ [.choose (some (.deck 1 false)), .choose none]),
+      see a (go ++ [.choose (some (.deck 2 false)), .choose (some (.discard [0])), .activate 0 none]),
+      see (s [] d) (go ++ [.choose (some (.deck 2 false)), .choose (some (.discard [0]))]),
+      see (s [hyo] [geminiElf]) [.activate 0 none]] =
+    [some ([["暗黑回廊", "暗黑界的刺客 卡其"], ["双生精灵", "暗黑界的骑士 祖尔"], ["暗黑回廊", "冰"]], ["紫翠玉龙"]), some ([["冰", "暗黑回廊"],
+      ["双生精灵", "暗黑界的骑士 祖尔"], ["暗黑回廊", "暗黑界的刺客 卡其"]], []), none, none, none, some ([[], ["双生精灵", "暗黑界的刺客 卡其"],
+      ["暗黑回廊", "暗黑界的骑士 祖尔"]], ["紫翠玉龙"]), none] := by decide +kernel
+
+/-! ## 残局 612：世代交替
+
+自己场上有隆隆隆巨人（攻 2000，召唤成功时从墓地把 1 只「隆隆隆」怪兽守备表示特殊召唤）和巨斧袭击者（攻 1700），盖放着世代交替
+（破坏自己场上 1 只表侧表示怪兽，那之后从卡组把 1 张同名卡加入手卡）；卡组有隆隆隆巨人、隆隆隆石人和巨斧袭击者，额外卡组有宝石骑士·珍珠（4 星怪兽 × 2，攻 2600）；
+对手场上没有怪兽，基本分 4300。
+
+破坏隆隆隆巨人，把第二张隆隆隆巨人加入手卡召唤，墓地的那只再特殊召唤：1 只变成 2 只，超量召唤宝石骑士·珍珠（2600），再加上巨斧袭击者（1700）。 -/
+
+def puzzle612 (lp : Nat) : State :=
+  State.setup { monsters := [gogogoGiant.toMonster, axeRaider.toMonster], spellTraps := [generationShift.toSet],
+                deck := [gogogoGiant, gogogoGolem, axeRaider], extra := [gemKnightPearl] }
+    { lp }
+
+theorem puzzle612_line :
+    (puzzle612 4300).isLethal [.activateSet 0 (some (.monster .mine 0)) [], .pass, .pass,
+      .choose (some (.deck 0 false)), .summon 0 [], .trigger 0 (some (.grave .mine 0)), .pass, .pass,
+      .extraSummon 0 [1, 2] false, .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass,
+      .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide +kernel
+
+theorem puzzle612_wins : (puzzle612 4300).Wins := by win_search
+
+theorem puzzle612_lp4301 : ¬ (puzzle612 4301).Wins := by no_win_search
+
+/-- 世代交替破坏自己表侧表示的怪兽，那之后从卡组把 1 张同名卡加入手卡；不能选别的卡，也不能不选。卡组没有同名卡的怪兽、里侧表示的怪兽、对方的怪兽都不能当对象。
+对象已经离场、没有破坏成功（两只武神器-道返互相保护）的话不加入手卡；自然茄子的「可以」的诱发效果错过时点。结果是 [自己的怪兽，自己的手卡，自己的卡组，自己的墓地] -/
+theorem puzzle612_rules :
+    let s := fun (m : List Monster) (d : List Card) => State.setup
+      { monsters := m, deck := d, spellTraps := [generationShift.toSet, mysticalSpaceTyphoon.toSet],
+        grave := [naturiaCliff] }
+      { hand := [hyo], monsters := [geminiElf.toMonster], spellTraps := [raigekiBreak.toSet] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      ([t.me.monsters.map (·.name), t.me.hand.map (·.name), t.me.deck.map (·.name), t.me.grave.map (·.name)]);
+    let a := s [geminiElf.toMonster, axeRaider.toMonster, hyo.toMonster .faceDown] [geminiElf, hyo, geminiElf];
+    let hit := fun i => [Action.activateSet 0 (some (.monster .mine i)), .pass, .pass];
+    [see a (hit 0 ++ [.choose (some (.deck 2 false))]),
+      see a (hit 0 ++ [.choose (some (.deck 1 false))]),
+      see a (hit 0 ++ [.choose none]),
+      see a [.activateSet 0 (some (.monster .mine 1))],
+      see a [.activateSet 0 (some (.monster .mine 2))],
+      see a [.activateSet 0 (some (.monster .opp 0))],
+      see a [.activateSet 0 (some (.monster .mine 0)), .activateSet 0 (some (.monster .mine 0)) [0], .pass, .pass],
+      see (s [bujingiWarg.toMonster .defense, bujingiWarg.toMonster .defense] [bujingiWarg]) (hit 0),
+      see (s [naturiaEggplant.toMonster] [naturiaEggplant]) (hit 0 ++ [.choose (some (.deck 0 false))]),
+      see (s [naturiaEggplant.toMonster] [naturiaEggplant]) (hit 0 ++ [.choose (some (.deck 0 false)),
+        .trigger 0 (some (.grave .mine 0))])] =
+    [some [["巨斧袭击者", "冰"], ["双生精灵"], ["冰", "双生精灵"], ["自然壁", "双生精灵", "世代交替"]], none, none, none, none, none,
+      some [["巨斧袭击者", "冰"], [], ["双生精灵", "冰", "双生精灵"], ["自然壁", "双生精灵", "世代交替"]], some [["武神器-道返", "武神器-道返"], [],
+      ["武神器-道返"], ["自然壁", "世代交替"]], some [[], ["自然茄子"], [], ["自然壁", "自然茄子", "世代交替"]], none] := by decide +kernel
+
+/-- 恶魔之技破坏场上 1 张卡，那之后可以从卡组把 1 只恶魔族怪兽送去墓地；自己场上要有表侧表示的恶魔族怪兽。破坏自己的自然茄子时，不送恶魔族怪兽去墓地的话它的诱发效果可以发动，
+送的话错过时点。没有破坏成功、卡组没有恶魔族怪兽的话没有后半句。结果是 [自己的怪兽，自己的手卡，自己的卡组，自己的墓地，对方的墓地] -/
+theorem puzzle612_glitch_rules :
+    let s := fun (m o : List Monster) (d : List Card) => State.setup
+      { monsters := m, deck := d, spellTraps := [archfiendsGhastlyGlitch.toSet], grave := [naturiaCliff] }
+      { monsters := o, spellTraps := [sakuretsuArmor.toSet] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      ([t.me.monsters.map (·.name), t.me.hand.map (·.name), t.me.deck.map (·.name), t.me.grave.map (·.name),
+        t.opp.grave.map (·.name)]);
+    let a := s [laJinnTheMysticalGenieOfTheLamp.toMonster, naturiaEggplant.toMonster] [geminiElf.toMonster]
+      [hyo, summonedSkull, geminiElf];
+    let w := s [laJinnTheMysticalGenieOfTheLamp.toMonster]
+      [bujingiWarg.toMonster .defense, bujingiWarg.toMonster .defense] [summonedSkull];
+    let hit := [Action.activateSet 0 (some (.monster .opp 0)), .pass, .pass];
+    let own := [Action.activateSet 0 (some (.monster .mine 1)), .pass, .pass];
+    [see a (hit ++ [.choose (some (.deck 1 false))]),
+      see a (hit ++ [.choose none]),
+      see a (hit ++ [.choose (some (.deck 0 false))]),
+      see a (own ++ [.choose none, .trigger 0 (some (.grave .mine 0)), .pass, .pass]),
+      see a (own ++ [.choose (some (.deck 1 false)), .trigger 0 (some (.grave .mine 0))]),
+      see w hit,
+      see (s [laJinnTheMysticalGenieOfTheLamp.toMonster] [geminiElf.toMonster] [hyo]) hit,
+      see (s [laJinnTheMysticalGenieOfTheLamp.toMonster .faceDown] [geminiElf.toMonster] [hyo])
+        [.activateSet 0 (some (.monster .opp 0))],
+      see (s [axeRaider.toMonster] [geminiElf.toMonster] [summonedSkull])
+        [.activateSet 0 (some (.monster .opp 0))]] =
+    [some [["灯之魔精", "自然茄子"], [], ["冰", "双生精灵"], ["自然壁", "恶魔之技", "恶魔召唤"], ["双生精灵"]], some [["灯之魔精", "自然茄子"], [],
+      ["冰", "恶魔召唤", "双生精灵"], ["自然壁", "恶魔之技"], ["双生精灵"]], none, some [["灯之魔精"], ["自然壁"], ["冰", "恶魔召唤", "双生精灵"],
+      ["自然茄子", "恶魔之技"], []], none, some [["灯之魔精"], [], ["恶魔召唤"], ["自然壁", "恶魔之技"], []], some [["灯之魔精"], [],
+      ["冰"], ["自然壁", "恶魔之技"], ["双生精灵"]], none, none] := by decide +kernel
+
+/-! ## 残局 613：苦涩的决断
+
+自己手卡有苦涩的决断（从卡组把 1 只 4 星以下的通常怪兽送去墓地，再把 1 只同名怪兽加入手卡）和死者苏生；卡组有双生精灵（攻 1900）、2 张紫翠玉龙（攻 2000）和 2 张恶魔召唤（6 星），
+额外卡组有宝石骑士·珍珠（攻 2600）；对手场上有巨斧袭击者（攻 1700），基本分 2300。
+
+双生精灵在卡组只有 1 张，恶魔召唤的等级太高，能选的只有紫翠玉龙：一张送去墓地用死者苏生特殊召唤，一张加入手卡召唤，战斗破坏巨斧袭击者（300）之后再直接攻击（2000）。
+超量召唤宝石骑士·珍珠的话只有 900。 -/
+
+def puzzle613 (lp : Nat) : State :=
+  State.setup { hand := [painfulDecision, monsterReborn], extra := [gemKnightPearl],
+                deck := [geminiElf, alexandriteDragon, alexandriteDragon, summonedSkull, summonedSkull] }
+    { lp, monsters := [axeRaider.toMonster] }
+
+theorem puzzle613_line :
+    (puzzle613 2300).isLethal [.activate 0 none, .pass, .pass, .choose (some (.deck 1 false)),
+      .activate 0 (some (.grave .mine 0)), .pass, .pass, .summon 0 [], .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 (some 0), .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass,
+      .pass] = true := by decide +kernel
+
+theorem puzzle613_wins : (puzzle613 2300).Wins := by win_search
+
+theorem puzzle613_lp2301 : ¬ (puzzle613 2301).Wins := by no_win_search
+
+/-- 苦涩的决断从卡组把 1 只 4 星以下的通常怪兽送去墓地，把同名怪兽加入手卡；卡组只有 1 张的怪兽、效果怪兽、5 星以上的怪兽都不能选，都没有的话不能发动。
+一定要选；1 回合只能发动 1 张。结果是 [自己的手卡，自己的卡组，自己的墓地] -/
+theorem puzzle613_rules :
+    let s := fun (d : List Card) => State.setup
+      { hand := [painfulDecision, painfulDecision], deck := d, monsters := [axeRaider.toMonster] }
+      { monsters := [axeRaider.toMonster], spellTraps := [mysticalSpaceTyphoon.toSet] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      ([t.me.hand, t.me.deck, t.me.grave].map (·.map (·.name)));
+    let a := s [geminiElf, hyo, naturiaEggplant, hyo, blueEyesWhiteDragon, naturiaEggplant, blueEyesWhiteDragon];
+    let go := fun i => [Action.activate 0 none, .pass, .pass, .choose (some (.deck i false))];
+    [see a (go 1), see a (go 3), see a (go 0), see a (go 2), see a (go 4),
+      see a [.activate 0 none, .pass, .pass, .choose none],
+      see a (go 1 ++ [.activate 0 none]),
+      see (s [geminiElf, hyo]) [.activate 0 none]] =
+    [some [["苦涩的决断", "冰"], ["双生精灵", "自然茄子", "青眼白龙", "自然茄子", "青眼白龙"], ["冰", "苦涩的决断"]], some [["苦涩的决断", "冰"],
+      ["双生精灵", "自然茄子", "青眼白龙", "自然茄子", "青眼白龙"], ["冰", "苦涩的决断"]], none, none, none, none, none, none] := by
+      decide +kernel
+
+/-! ## 残局 614：龙之灵庙
+
+自己手卡有龙之灵庙（从卡组把 1 只龙族怪兽送去墓地，送去墓地的是龙族通常怪兽的话，可以再送 1 只龙族怪兽）和暗黑武装龙
+（攻 2800，自己墓地的暗属性怪兽正好 3 只的场合才能特殊召唤；除外墓地 1 只暗属性怪兽，破坏场上 1 张卡），墓地有狂暴恶魔（暗属性）；
+卡组有紫翠玉龙（光属性通常怪兽）、真红眼黑龙（暗属性通常怪兽）和异界的棘紫龙（暗属性效果怪兽）；对手场上有紫翠玉龙，盖放着炸裂装甲，基本分 2800。
+
+先送真红眼黑龙：它是通常怪兽，所以可以再送异界的棘紫龙，暗属性怪兽正好 3 只。先送异界的棘紫龙的话没有第二只。暗黑武装龙破坏对手的两张卡之后直接攻击。 -/
+
+def puzzle614 (lp : Nat) : State :=
+  State.setup { hand := [dragonShrine, darkArmedDragon], grave := [madArchfiend],
+                deck := [alexandriteDragon, redEyesBlackDragon, interplanetarypurplythornyDragon] }
+    { lp, monsters := [alexandriteDragon.toMonster], spellTraps := [sakuretsuArmor.toSet] }
+
+theorem puzzle614_line :
+    (puzzle614 2800).isLethal [.activate 0 none, .pass, .pass, .choose (some (.deck 1 false)),
+      .choose (some (.deck 1 false)), .proc 0 false [], .pass, .pass, .ignite 0 [0] (some (.monster .opp 0)),
+      .pass, .pass, .ignite 0 [0] (some (.spellTrap .opp 0)), .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide +kernel
+
+theorem puzzle614_wins : (puzzle614 2800).Wins := by win_search
+
+theorem puzzle614_lp2801 : ¬ (puzzle614 2801).Wins := by no_win_search
+
+/-- 龙之灵庙从卡组把 1 只龙族怪兽送去墓地；是通常怪兽的话可以再送 1 只（地狱帝王龙这样的二重怪兽在墓地当作通常怪兽，也可以），不是的话就到此为止。
+不能选别的种族；1 回合只能发动 1 张。结果是 [自己的手卡，自己的卡组，自己的墓地] -/
+theorem puzzle614_rules :
+    let s := fun (d : List Card) => State.setup
+      { hand := [dragonShrine, dragonShrine], deck := d, monsters := [axeRaider.toMonster] }
+      { monsters := [axeRaider.toMonster], spellTraps := [mysticalSpaceTyphoon.toSet] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      ([t.me.hand, t.me.deck, t.me.grave].map (·.map (·.name)));
+    let a := s [redEyesBlackDragon, alexandriteDragon, interplanetarypurplythornyDragon, chthonianEmperorDragon,
+      axeRaider];
+    let go := fun i => [Action.activate 0 none, .pass, .pass, .choose (some (.deck i false))];
+    [see a (go 0 ++ [.choose (some (.deck 1 false))]),
+      see a (go 0 ++ [.choose none]),
+      see a (go 0 ++ [.choose (some (.deck 3 false))]),
+      see a (go 2),
+      see a (go 3 ++ [.choose (some (.deck 0 false))]),
+      see a (go 4),
+      see a (go 2 ++ [.activate 0 none]),
+      see (s [redEyesBlackDragon, axeRaider]) (go 0)] =
+    [some [["龙之灵庙"], ["紫翠玉龙", "地狱帝王龙", "巨斧袭击者"], ["真红眼黑龙", "龙之灵庙", "异界的棘紫龙"]], some [["龙之灵庙"], ["紫翠玉龙",
+      "异界的棘紫龙", "地狱帝王龙", "巨斧袭击者"], ["真红眼黑龙", "龙之灵庙"]], none, some [["龙之灵庙"], ["真红眼黑龙", "紫翠玉龙", "地狱帝王龙",
+      "巨斧袭击者"], ["异界的棘紫龙", "龙之灵庙"]], some [["龙之灵庙"], ["紫翠玉龙", "异界的棘紫龙", "巨斧袭击者"], ["地狱帝王龙", "龙之灵庙", "真红眼黑龙"]],
+      none, none, some [["龙之灵庙"], ["巨斧袭击者"], ["真红眼黑龙", "龙之灵庙"]]] := by decide +kernel
+
+/-! ## 残局 615：红玉之宝札
+
+自己手卡有红玉之宝札（把手卡 1 只 7 星「真红眼」怪兽送去墓地，抽 2 张，那之后可以从卡组把 1 只 7 星「真红眼」怪兽送去墓地）、真红眼黑龙（攻 2400）和双生精灵（攻 1900）；
+卡组从上面开始是死者苏生、真红眼暗龙（攻 2400，解放 1 只「真红眼黑龙」从手卡特殊召唤，自己墓地每有 1 只龙族怪兽攻击力上升 300）和真红眼黑龙；对手场上没有怪兽，基本分 4900。
+
+抽到死者苏生和真红眼暗龙，再把卡组的真红眼黑龙送去墓地。死者苏生特殊召唤一只真红眼黑龙，解放它特殊召唤真红眼暗龙：墓地有 2 只龙族怪兽，攻击力是 3000。
+不把卡组的真红眼黑龙送去墓地的话少 300。 -/
+
+def puzzle615 (lp : Nat) : State :=
+  State.setup { hand := [cardsOfTheRedStone, redEyesBlackDragon, geminiElf],
+                deck := [monsterReborn, redEyesDarknessDragon, redEyesBlackDragon] }
+    { lp }
+
+theorem puzzle615_line :
+    (puzzle615 4900).isLethal [.activate 0 none [0], .pass, .pass, .choose (some (.deck 0 false)),
+      .activate 1 (some (.grave .mine 0)), .pass, .pass, .summon 0 [], .pass, .pass, .proc 0 false [0], .pass,
+      .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass,
+      .pass, .pass] = true := by decide +kernel
+
+theorem puzzle615_wins : (puzzle615 4900).Wins := by win_search
+
+theorem puzzle615_lp4901 : ¬ (puzzle615 4901).Wins := by no_win_search
+
+/-- 红玉之宝札把手卡 1 只 7 星「真红眼」怪兽送去墓地作为代价，抽 2 张，那之后可以从卡组把 1 只 7 星「真红眼」怪兽送去墓地；刚抽到手卡的那只不能送。
+卡组不到 2 张的话不能发动；发动被神之宣告无效的话，代价照样支付，后面都不处理。结果是 [自己的手卡，自己的卡组，自己的墓地] -/
+theorem puzzle615_rules :
+    let s := fun (d : List Card) (x : SetCard) => State.setup
+      { hand := [cardsOfTheRedStone, redEyesBlackDragon, hyo], deck := d, monsters := [axeRaider.toMonster] }
+      { monsters := [axeRaider.toMonster], spellTraps := [x, mysticalSpaceTyphoon.toSet] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      ([t.me.hand, t.me.deck, t.me.grave].map (·.map (·.name)));
+    let d := [geminiElf, axeRaider, redEyesBlackDragon, hyo];
+    let a := s d sakuretsuArmor.toSet;
+    let go := [Action.activate 0 none [0], .pass, .pass];
+    [see a (go ++ [.choose (some (.deck 0 false))]),
+      see a (go ++ [.choose none]),
+      see a (go ++ [.choose (some (.deck 1 false))]),
+      see a [.activate 0 none [1]],
+      see (s [redEyesBlackDragon, hyo, geminiElf] sakuretsuArmor.toSet) go,
+      see (s [redEyesBlackDragon] sakuretsuArmor.toSet) [.activate 0 none [0]],
+      see (s d solemnJudgment.toSet) [.activate 0 none [0], .activateSet 0 none, .pass, .pass]] =
+    [some [["冰", "双生精灵", "巨斧袭击者"], ["冰"], ["真红眼黑龙", "红玉之宝札", "真红眼黑龙"]], some [["冰", "双生精灵", "巨斧袭击者"], ["真红眼黑龙",
+      "冰"], ["真红眼黑龙", "红玉之宝札"]], none, none, some [["冰", "真红眼黑龙", "冰"], ["双生精灵"], ["真红眼黑龙", "红玉之宝札"]], none,
+      some [["冰"], ["双生精灵", "巨斧袭击者", "真红眼黑龙", "冰"], ["真红眼黑龙", "红玉之宝札"]]] := by decide +kernel
+
+/-! ## 残局 616：同调贪欲
+
+自己场上有巨人斗士（攻 2800）和魔力人造人（攻 2400），手卡有同调贪欲（场上有同调怪兽时抽 1 张，有 3 只以上的话可以再抽 1 张）和地割（破坏对方攻击力最低的 1 只表侧表示怪兽）；
+卡组从上面开始是火球（给与 500 伤害）、昼夜的大火灾（给与 800 伤害）和冰；对手场上有幻层守护者 阿玛迪斯（同调怪兽，攻 2300），基本分 6500。
+
+对方的同调怪兽也算数：要先发动同调贪欲抽 2 张，再用地割破坏幻层守护者 阿玛迪斯。先破坏的话场上只有 2 只同调怪兽，抽不到昼夜的大火灾。 -/
+
+def puzzle616 (lp : Nat) : State :=
+  State.setup { monsters := [colossalFighter.toMonster, magicalAndroid.toMonster], hand := [synchroCreed, fissure],
+                deck := [hinotama, ookazi, hyo] }
+    { lp, monsters := [armadesKeeperOfBoundaries.toMonster] }
+
+theorem puzzle616_line :
+    (puzzle616 6500).isLethal [.activate 0 none, .pass, .pass, .choose (some (.alt 0)), .activate 0 none, .pass,
+      .pass, .activate 0 none, .pass, .pass, .activate 0 none, .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass,
+      .pass] = true := by decide +kernel
+
+theorem puzzle616_wins : (puzzle616 6500).Wins := by win_search
+
+theorem puzzle616_lp6501 : ¬ (puzzle616 6501).Wins := by no_win_search
+
+/-- 同调贪欲在场上有同调怪兽时才能发动，抽 1 张；处理时场上有 3 只以上同调怪兽（双方的都算）的话可以再抽 1 张。连锁雷破破坏 1 只、只剩 2 只的话不能再抽；卡组没有卡了也不能。
+1 回合只能发动 1 张。结果是 [自己的手卡，自己的卡组，自己的墓地，对方的墓地] -/
+theorem puzzle616_rules :
+    let s := fun (m o : List Monster) (d : List Card) => State.setup
+      { hand := [synchroCreed, synchroCreed], deck := d, monsters := m }
+      { hand := [hyo], monsters := o, spellTraps := [raigekiBreak.toSet, mysticalSpaceTyphoon.toSet] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      ([t.me.hand, t.me.deck, t.me.grave, t.opp.grave].map (·.map (·.name)));
+    let x := colossalFighter.toMonster;
+    let y := magicalAndroid.toMonster;
+    let d := [geminiElf, axeRaider, hyo];
+    let a := s [x, y] [x] d;
+    let go := [Action.activate 0 none, .pass, .pass];
+    [see a (go ++ [.choose (some (.alt 0))]),
+      see a (go ++ [.choose none]),
+      see a (go ++ [.choose none, .activate 0 none]),
+      see a [.activate 0 none, .activateSet 0 (some (.monster .mine 1)) [0], .pass, .pass],
+      see (s [axeRaider.toMonster] [x] d) go,
+      see (s [x, y] [axeRaider.toMonster] d) go,
+      see (s [x, y] [x] [geminiElf]) go,
+      see (s [axeRaider.toMonster] [axeRaider.toMonster] d) [.activate 0 none]] =
+    [some [["同调贪欲", "双生精灵", "巨斧袭击者"], ["冰"], ["同调贪欲"], []], some [["同调贪欲", "双生精灵"], ["巨斧袭击者", "冰"], ["同调贪欲"],
+      []], none, some [["同调贪欲", "双生精灵"], ["巨斧袭击者", "冰"], ["魔力人造人", "同调贪欲"], ["冰", "雷破"]], some [["同调贪欲",
+      "双生精灵"], ["巨斧袭击者", "冰"], ["同调贪欲"], []], some [["同调贪欲", "双生精灵"], ["巨斧袭击者", "冰"], ["同调贪欲"], []],
+      some [["同调贪欲", "双生精灵"], [], ["同调贪欲"], []], none] := by decide +kernel
+
+/-! ## 残局 617：熔岩谷龙骑士
+
+自己场上有熔岩谷龙骑士（攻 2500，1 回合 1 次，从卡组把 1 只「熔岩」怪兽加入手卡，那之后从手卡选 1 只「熔岩」怪兽送去墓地），手卡有熔岩炎树海的妖女（攻 300），
+墓地有熔岩炮手和熔岩枪杖手；卡组有熔岩风神翼龙（攻 1300）、熔岩焚烧者（攻 2100，自己墓地的「熔岩」怪兽有 3 种以上的场合可以从手卡特殊召唤）和双生精灵；
+对手场上没有怪兽，基本分 4600。
+
+把熔岩焚烧者加入手卡，那之后把手卡的熔岩炎树海的妖女送去墓地：墓地的「熔岩」怪兽正好 3 种，熔岩焚烧者可以特殊召唤。 -/
+
+def puzzle617 (lp : Nat) : State :=
+  State.setup { monsters := [lavalvalDragun.toMonster], hand := [lavalForestSprite],
+                grave := [lavalCannon, lavalLancelord], deck := [lavalCoatl, lavalBurner, geminiElf] }
+    { lp }
+
+theorem puzzle617_line :
+    (puzzle617 4600).isLethal [.ignite 0 [] none, .pass, .pass, .choose (some (.deck 1 false)),
+      .choose (some (.discard [0])), .proc 0 false [], .pass, .pass, .toBattle, .pass, .pass, .attack 0 none,
+      .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide +kernel
+
+theorem puzzle617_wins : (puzzle617 4600).Wins := by win_search
+
+theorem puzzle617_lp4601 : ¬ (puzzle617 4601).Wins := by no_win_search
+
+/-- 熔岩谷龙骑士 1 回合 1 次，从卡组把 1 只「熔岩」怪兽加入手卡，那之后从手卡选 1 只「熔岩」怪兽送去墓地：可以是刚加入手卡的那只，不能是别的怪兽，也不能不选。
+发动被天罚无效的话都不处理；卡组没有「熔岩」怪兽的话不能发动。结果是 [自己的怪兽，自己的手卡，自己的卡组，自己的墓地] -/
+theorem puzzle617_rules :
+    let s := fun (d : List Card) => State.setup
+      { hand := [lavalBurner, hyo], deck := d, monsters := [lavalvalDragun.toMonster] }
+      { hand := [hyo], monsters := [axeRaider.toMonster],
+        spellTraps := [divineWrath.toSet, mysticalSpaceTyphoon.toSet] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      ([t.me.monsters.map (·.name), t.me.hand.map (·.name), t.me.deck.map (·.name), t.me.grave.map (·.name)]);
+    let a := s [lavalCannon, geminiElf, lavalForestSprite];
+    let go := [Action.ignite 0 [] none, .pass, .pass];
+    [see a (go ++ [.choose (some (.deck 0 false)), .choose (some (.discard [0]))]),
+      see a (go ++ [.choose (some (.deck 0 false)), .choose (some (.discard [2]))]),
+      see a (go ++ [.choose (some (.deck 0 false)), .choose (some (.discard [1]))]),
+      see a (go ++ [.choose (some (.deck 0 false)), .choose none]),
+      see a (go ++ [.choose (some (.deck 1 false))]),
+      see a (go ++ [.choose (some (.deck 0 false)), .choose (some (.discard [2])), .ignite 0 [] none]),
+      see a [.ignite 0 [] none, .activateSet 0 none [0], .pass, .pass],
+      see (s [geminiElf]) [.ignite 0 [] none]] =
+    [some [["熔岩谷龙骑士"], ["冰", "熔岩炮手"], ["双生精灵", "熔岩炎树海的妖女"], ["熔岩焚烧者"]], some [["熔岩谷龙骑士"], ["熔岩焚烧者", "冰"],
+      ["双生精灵", "熔岩炎树海的妖女"], ["熔岩炮手"]], none, none, none, none, some [[], ["熔岩焚烧者", "冰"], ["熔岩炮手", "双生精灵",
+      "熔岩炎树海的妖女"], ["熔岩谷龙骑士"]], none] := by decide +kernel
+
+/-! ## 残局 618：木天蓼仙狸
+
+自己场上有木天蓼仙狸（风属性，2 星，把自己解放，把墓地 1 只 2 星怪兽特殊召唤，那之后可以从手卡把 1 只属性不同的 2 星怪兽特殊召唤），手卡有银河海蛇（光属性，2 星，调整，攻 1000）和
+巨斧袭击者（4 星，攻 1700），墓地有杀人小丑僵尸（暗属性，2 星，攻 1350）和埴轮（地属性，2 星，攻 500），额外卡组有大地之骑士 盖亚骑士（6 星，攻 2600）和巨人斗士（8 星，攻 2800）；
+对手场上有紫翠玉龙（攻 2000），基本分 1950。
+
+特殊召唤杀人小丑僵尸和银河海蛇，召唤巨斧袭击者，用 4 星和 2 星的怪兽同调召唤盖亚骑士：战斗破坏紫翠玉龙（600），杀人小丑僵尸直接攻击（1350）。
+三只都当素材同调召唤巨人斗士的话只有 800。 -/
+
+def puzzle618 (lp : Nat) : State :=
+  State.setup { monsters := [silvervineSenri.toMonster], hand := [galaxySerpent, axeRaider],
+                grave := [clownZombie, haniwa], extra := [gaiaKnightTheForceOfEarth, colossalFighter] }
+    { lp, monsters := [alexandriteDragon.toMonster] }
+
+theorem puzzle618_line :
+    (puzzle618 1950).isLethal [.summon 1 [], .pass, .pass, .ignite 0 [0] (some (.grave .mine 0)), .pass, .pass,
+      .choose (some (.hand 0 false)), .extraSummon 0 [0, 2] false, .pass, .pass, .toBattle, .pass, .pass,
+      .attack 1 (some 0), .pass, .pass, .pass, .pass, .attack 0 none, .pass, .pass, .pass,
+      .pass] = true := by decide +kernel
+
+theorem puzzle618_wins : (puzzle618 1950).Wins := by win_search
+
+theorem puzzle618_lp1951 : ¬ (puzzle618 1951).Wins := by no_win_search
+
+/-- 木天蓼仙狸把自己解放，把墓地「木天蓼仙狸」以外的 1 只 2 星怪兽特殊召唤，那之后可以从手卡把 1 只属性不同的 2 星怪兽特殊召唤（表示形式自己选）；属性相同的、不是 2 星的都不能选。
+对象被 D.D.乌鸦除外的话不能从手卡特殊召唤；卡名的效果 1 回合 1 次。结果是（[自己的手卡，自己的墓地]，自己的怪兽和表示形式） -/
+theorem puzzle618_rules :
+    let s := fun (h g : List Card) => State.setup
+      { hand := h, grave := g, monsters := [silvervineSenri.toMonster, silvervineSenri.toMonster] }
+      { hand := [dDCrow], monsters := [axeRaider.toMonster], spellTraps := [mysticalSpaceTyphoon.toSet] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      ([t.me.hand, t.me.grave].map (·.map (·.name)), t.me.monsters.map fun m => (m.name, m.pos));
+    let a := s [atlanteanPikeman, clownZombie, hyo] [clownZombie, hyo, silvervineSenri];
+    let go := [Action.ignite 0 [0] (some (.grave .mine 0)), .pass, .pass];
+    [see a (go ++ [.choose (some (.hand 0 false))]),
+      see a (go ++ [.choose (some (.hand 0 true))]),
+      see a (go ++ [.choose none]),
+      see a (go ++ [.choose (some (.hand 1 false))]),
+      see a (go ++ [.choose (some (.hand 2 false))]),
+      see a [.ignite 0 [0] (some (.grave .mine 1))],
+      see a [.ignite 0 [0] (some (.grave .mine 2))],
+      see a [.ignite 0 [0] (some (.grave .mine 0)), .activate 0 (some (.grave .mine 0)), .pass, .pass],
+      see a (go ++ [.choose none, .ignite 0 [0] (some (.grave .mine 0))]),
+      see (s [clownZombie] [clownZombie]) go] =
+    [some ([["杀人小丑僵尸", "冰"], ["冰", "木天蓼仙狸", "木天蓼仙狸"]], [("木天蓼仙狸", .attack), ("杀人小丑僵尸", .attack), ("海皇的长枪兵",
+      .attack)]), some ([["杀人小丑僵尸", "冰"], ["冰", "木天蓼仙狸", "木天蓼仙狸"]], [("木天蓼仙狸", .attack), ("杀人小丑僵尸", .attack),
+      ("海皇的长枪兵", .defense)]), some ([["海皇的长枪兵", "杀人小丑僵尸", "冰"], ["冰", "木天蓼仙狸", "木天蓼仙狸"]], [("木天蓼仙狸", .attack),
+      ("杀人小丑僵尸", .attack)]), none, none, none, none, some ([["海皇的长枪兵", "杀人小丑僵尸", "冰"], ["冰", "木天蓼仙狸", "木天蓼仙狸"]],
+      [("木天蓼仙狸", .attack)]), none, some ([["杀人小丑僵尸"], ["木天蓼仙狸"]], [("木天蓼仙狸", .attack),
+      ("杀人小丑僵尸", .attack)])] := by
+      decide +kernel
+
+/-! ## 残局 619：迅捷翻车鱼
+
+自己场上有迅捷翻车鱼（攻 1000，被战斗破坏送去墓地时从卡组把 1 只鱼族怪兽送去墓地，那之后可以从卡组把 1 只「迅捷翻车鱼」特殊召唤）和双生精灵（攻 1900），
+卡组有 2 张迅捷翻车鱼、彩虹鱼、神鱼（都是鱼族）和冰；对手场上有巨斧袭击者（攻 1700）和 2 只暗黑蝙蝠（攻 1000），基本分 1200。
+
+迅捷翻车鱼和暗黑蝙蝠同归于尽，从卡组特殊召唤的那只还能攻击，再和第二只暗黑蝙蝠同归于尽；双生精灵战斗破坏巨斧袭击者（200），第三只迅捷翻车鱼直接攻击（1000）。
+每次送去墓地的要选别的鱼族怪兽，把迅捷翻车鱼自己送去墓地的话就不够了。 -/
+
+def puzzle619 (lp : Nat) : State :=
+  State.setup { monsters := [nimbleSunfish.toMonster, geminiElf.toMonster],
+                deck := [nimbleSunfish, nimbleSunfish, c7ColoredFish, bottomDweller, hyo] }
+    { lp, monsters := [axeRaider.toMonster, darkBat.toMonster, darkBat.toMonster] }
+
+theorem puzzle619_line :
+    (puzzle619 1200).isLethal [.toBattle, .pass, .pass, .attack 0 (some 1), .pass, .pass, .pass, .pass,
+      .trigger 0 none, .pass, .pass, .choose (some (.deck 2 false)), .choose (some (.deck 0 false)),
+      .attack 0 (some 0), .pass, .pass, .pass, .pass, .attack 1 (some 0), .pass, .pass, .pass, .pass,
+      .trigger 0 none, .pass, .pass, .choose (some (.deck 1 false)), .choose (some (.deck 0 false)),
+      .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide +kernel
+
+theorem puzzle619_wins : (puzzle619 1200).Wins := by win_search
+
+theorem puzzle619_lp1201 : ¬ (puzzle619 1201).Wins := by no_win_search
+
+/-- 迅捷翻车鱼被战斗破坏时从卡组把 1 只鱼族怪兽送去墓地，那之后可以从卡组把 1 只「迅捷翻车鱼」特殊召唤（表示形式自己选），特殊召唤的那只可以攻击；都不能选别的怪兽。
+卡组没有「迅捷翻车鱼」的话就到此为止。结果是（[自己的卡组，自己的墓地]，自己的怪兽和表示形式） -/
+theorem puzzle619_rules :
+    let s := fun (d : List Card) => State.setup
+      { deck := d, monsters := [nimbleSunfish.toMonster] }
+      { monsters := [axeRaider.toMonster], spellTraps := [mysticalSpaceTyphoon.toSet] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      ([t.me.deck, t.me.grave].map (·.map (·.name)), t.me.monsters.map fun m => (m.name, m.pos));
+    let a := s [hyo, nimbleSunfish, c7ColoredFish, nimbleSunfish];
+    let go := [Action.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass, .trigger 0 none, .pass,
+      .pass];
+    [see a (go ++ [.choose (some (.deck 2 false)), .choose (some (.deck 1 false))]),
+      see a (go ++ [.choose (some (.deck 2 false)), .choose (some (.deck 1 true))]),
+      see a (go ++ [.choose (some (.deck 2 false)), .choose none]),
+      see a (go ++ [.choose (some (.deck 2 false)), .choose (some (.deck 0 false))]),
+      see a (go ++ [.choose (some (.deck 1 false)), .choose (some (.deck 2 false)), .attack 0 (some 0), .pass, .pass,
+        .pass, .pass]),
+      see a (go ++ [.choose (some (.deck 0 false))]),
+      see (s [hyo, c7ColoredFish]) (go ++ [.choose (some (.deck 1 false))])] =
+    [some ([["冰", "迅捷翻车鱼"], ["迅捷翻车鱼", "彩虹鱼"]], [("迅捷翻车鱼", .attack)]), some ([["冰", "迅捷翻车鱼"], ["迅捷翻车鱼", "彩虹鱼"]],
+      [("迅捷翻车鱼", .defense)]), some ([["冰", "迅捷翻车鱼", "迅捷翻车鱼"], ["迅捷翻车鱼", "彩虹鱼"]], []), none, some ([["冰", "彩虹鱼"],
+      ["迅捷翻车鱼", "迅捷翻车鱼", "迅捷翻车鱼"]], []), none, some ([["冰"], ["迅捷翻车鱼", "彩虹鱼"]], [])] := by decide +kernel
+
+/-- 白兵战型援助机器人战斗破坏怪兽的话抽 1 张，那之后选 1 张手卡放回卡组最下面，可以是刚抽到的那张；一定要选。结果是（[自己的手卡，自己的卡组]，双方的基本分） -/
+theorem puzzle619_robo_rules :
+    let s := fun (h d : List Card) => State.setup
+      { hand := h, deck := d, monsters := [helpingRoboForCombat.toMonster] }
+      { monsters := [silverFang.toMonster], spellTraps := [mysticalSpaceTyphoon.toSet] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      ([t.me.hand, t.me.deck].map (·.map (·.name)), [t.me.lp, t.opp.lp]);
+    let a := s [hyo] [geminiElf, axeRaider];
+    let go := [Action.toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass, .trigger 0 none, .pass,
+      .pass];
+    [see a (go ++ [.choose (some (.discard [0]))]),
+      see a (go ++ [.choose (some (.discard [1]))]),
+      see a (go ++ [.choose none]),
+      see (s [] [geminiElf, axeRaider]) (go ++ [.choose (some (.discard [0]))])] =
+    [some ([["双生精灵"], ["巨斧袭击者", "冰"]], [8000, 7600]), some ([["冰"], ["巨斧袭击者", "双生精灵"]], [8000, 7600]), none,
+      some ([[], ["巨斧袭击者", "双生精灵"]], [8000, 7600])] := by decide +kernel
+
+/-! ## 残局 620：魔装机关车 迪科伊奇
+
+自己场上有里侧守备表示的魔装机关车 迪科伊奇（攻 1400，反转：抽 1 张，再抽自己场上表侧表示的「魔货物车辆 博科伊奇」数量的卡）和魔货物车辆 博科伊奇（攻 500），手卡还有 1 只博科伊奇；
+卡组从上面开始是冰、巨斧袭击者、限制解除（自己场上全部表侧表示的机械族怪兽攻击力变成 2 倍）和双生精灵；对手场上没有怪兽，基本分 4800。
+
+先召唤第二只博科伊奇，再反转召唤迪科伊奇：场上有 2 只博科伊奇，一共抽 3 张，抽到限制解除，三只机械族怪兽的攻击力合计是 2400 的 2 倍。 -/
+
+def puzzle620 (lp : Nat) : State :=
+  State.setup { monsters := [dekoichiTheBattlechantedLocomotive.toMonster .faceDown,
+                             bokoichiTheFreighteningCar.toMonster],
+                hand := [bokoichiTheFreighteningCar], deck := [hyo, axeRaider, limiterRemoval, geminiElf] }
+    { lp }
+
+theorem puzzle620_line :
+    (puzzle620 4800).isLethal [.summon 0 [], .pass, .pass, .changePosition 0, .trigger 0 none, .pass, .pass,
+      .activate 2 none, .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass,
+      .attack 1 none, .pass, .pass, .pass, .pass, .attack 2 none, .pass, .pass, .pass,
+      .pass] = true := by decide +kernel
+
+theorem puzzle620_wins : (puzzle620 4800).Wins := by win_search
+
+theorem puzzle620_lp4801 : ¬ (puzzle620 4801).Wins := by no_win_search
+
+/-- 魔装机关车 迪科伊奇反转的话抽 1 张，再抽自己场上表侧表示的「魔货物车辆 博科伊奇」数量的卡：里侧表示的、对方场上的都不算。数的是处理时的数量，连锁雷破破坏 1 只的话少抽 1 张。
+结果是 [自己的手卡，自己的卡组] -/
+theorem puzzle620_rules :
+    let s := fun (m o : List Monster) => State.setup
+      { monsters := dekoichiTheBattlechantedLocomotive.toMonster .faceDown :: m,
+        deck := [geminiElf, axeRaider, hyo, solitude, silverFang] }
+      { hand := [hyo], monsters := o, spellTraps := [raigekiBreak.toSet, mysticalSpaceTyphoon.toSet] };
+    let see := fun (a : State) l => (a.run l).map fun t => [t.me.hand.map (·.name), t.me.deck.map (·.name)];
+    let b := bokoichiTheFreighteningCar.toMonster;
+    let c := bokoichiTheFreighteningCar.toMonster .faceDown;
+    let go := [Action.changePosition 0, .trigger 0 none, .pass, .pass];
+    [see (s [b, c] []) go, see (s [b, b] []) go, see (s [axeRaider.toMonster] [b]) go,
+      see (s [b, b] [])
+        [.changePosition 0, .trigger 0 none, .activateSet 0 (some (.monster .mine 1)) [0], .pass, .pass]] =
+    [some [["双生精灵", "巨斧袭击者"], ["冰", "孤寂", "银牙狼"]], some [["双生精灵", "巨斧袭击者", "冰"], ["孤寂", "银牙狼"]], some [["双生精灵"],
+      ["巨斧袭击者", "冰", "孤寂", "银牙狼"]], some [["双生精灵", "巨斧袭击者"], ["冰", "孤寂", "银牙狼"]]] := by decide +kernel
+
+/-- 虚空之龙轮从卡组把 1 只幻龙族怪兽送去墓地；不能选别的种族，1 回合只能发动 1 张。后半句的「天威」怪兽还没有收录，所以现在只处理前半句。结果是 [自己的手卡，自己的卡组，自己的墓地] -/
+theorem puzzle620_vessel_rules :
+    let s := fun (d : List Card) => State.setup
+      { hand := [vesselForTheDragonCycle, vesselForTheDragonCycle], deck := d, monsters := [axeRaider.toMonster] }
+      { monsters := [axeRaider.toMonster], spellTraps := [mysticalSpaceTyphoon.toSet] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      ([t.me.hand, t.me.deck, t.me.grave].map (·.map (·.name)));
+    let a := s [mysteryShellDragon, alexandriteDragon, unmaskedDragon];
+    let go := fun i => [Action.activate 0 none, .pass, .pass, .choose (some (.deck i false))];
+    [see a (go 0), see a (go 1), see a (go 2), see a (go 0 ++ [.activate 0 none]),
+      see (s [alexandriteDragon]) [.activate 0 none]] =
+    [some [["虚空之龙轮"], ["紫翠玉龙", "破面龙"], ["幻壳龙", "虚空之龙轮"]], none, some [["虚空之龙轮"], ["幻壳龙", "紫翠玉龙"], ["破面龙",
+      "虚空之龙轮"]], none, none] := by decide +kernel
+
 end YuGiOh.Puzzles

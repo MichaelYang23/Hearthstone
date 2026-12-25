@@ -750,6 +750,30 @@ theorem State.mem_drawBanish {s : State} {who : Side} {n : Nat} {f : CardFilter}
     | some c => exact List.mem_map.2 ⟨i, List.mem_range.2 (lt_length_of_getElem? hc), rfl⟩
   · contradiction
 
+/-- 结算时再选卡的效果（`Effect.more`）的合法选法都列出来了 -/
+theorem Player.mem_moreTargets {p : Player} {m : More} {t : Target} {r : Ref} (h : p.moreRef m t = some r) :
+    t ∈ p.moreTargets m := by
+  unfold Player.moreRef at h
+  split at h
+  · split at h
+    · rename_i hok
+      unfold Player.tossOk at hok
+      split at hok
+      · rename_i i
+        cases hc : p.hand[i]? with
+        | none => rw [hc] at hok; contradiction
+        | some c => exact List.mem_map.2 ⟨i, List.mem_range.2 (lt_length_of_getElem? hc), rfl⟩
+      · contradiction
+    · contradiction
+  · exact List.mem_singleton.2 rfl
+  · rename_i i
+    split at h
+    · cases hc : p.deck[i]? with
+      | none => simp [hc] at h
+      | some c => exact List.mem_map.2 ⟨i, List.mem_range.2 (lt_length_of_getElem? hc), rfl⟩
+    · contradiction
+  · contradiction
+
 /-- 双方各自从手卡选卡（`Deal`）的合法选法都列出来了 -/
 theorem Player.mem_dealTargets {p : Player} {d : Deal} {hs : List Nat} (hok : p.dealOk d hs = true) :
     Target.discard hs ∈ p.dealTargets d := by
@@ -898,6 +922,8 @@ theorem State.mem_choiceTargets {s : State} {who : Side} {e : Effect} {t : Optio
       refine ⟨_, rfl, List.mem_append_left _ ?_⟩
       simp only [State.baseTargets, List.mem_append, List.mem_flatMap, List.mem_range]
       exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inl ⟨i, lt_length_of_getElem? hc, by simp⟩))))
+  -- 结算时再选卡（`more`）
+  · exact ⟨_, rfl, List.mem_append_right _ (Player.mem_moreTargets h)⟩
   · rename_i f _ g i
     split at h
     · cases hc : (s.player who).grave[i]? with
@@ -1021,6 +1047,11 @@ theorem State.chooseStep_mem {s x : State} {neg : List Nat} {t : Option Target}
   split at h
   · rename_i l ls hch
     have ha : s.headWho = l.who := by simp [State.headWho, hch]
+    split at h
+    · rename_i hm
+      simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at hm
+      rw [hm.2]
+      exact List.mem_map.2 ⟨none, List.mem_cons_self, rfl⟩
     split at h
     · rename_i l' hl
       unfold State.chooseFor at hl

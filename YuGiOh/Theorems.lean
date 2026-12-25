@@ -1979,6 +1979,24 @@ theorem State.Frame.smite (s : State) (who : Side) (z : Smite) (a : Nat) (d : Op
     · exact State.Frame.refl s
   · exact State.Frame.refl s
 
+/-- 结算时再选卡的效果（`State.more`）不改变框架 -/
+theorem State.Frame.more (s : State) (who : Side) (m : More) (r : Option Ref) : s.Frame (s.more who m r) := by
+  unfold State.more
+  split
+  · rename_i f to hs
+    split
+    · exact State.Frame.addPending (State.Frame.modifyPlayer
+        (fun p => by cases to <;> exact ⟨rfl, id, List.Sublist.refl _⟩) (State.Frame.refl s))
+    · exact State.Frame.refl s
+  · frame_tac
+  · split
+    · exact State.Frame.modifyPlayer (fun p => by
+        unfold Player.dupe
+        dsimp only
+        split <;> exact ⟨rfl, id, List.Sublist.refl _⟩) (State.Frame.refl s)
+    · exact State.Frame.refl s
+  · exact State.Frame.refl s
+
 set_option maxHeartbeats 1000000 in
 /-- 效果结算不改变框架 -/
 theorem State.resolve_frame (s : State) (who : Side) (e : Effect) (r : Option Ref) (src : Option Source) :
@@ -2170,11 +2188,11 @@ theorem State.resolve_frame (s : State) (who : Side) (e : Effect) (r : Option Re
       | _ => exact State.Frame.refl _
   | ward to w =>
     cases to with
-    | field f => simp only [State.resolve]; frame_tac
-    | now f => simp only [State.resolve]; frame_tac
+    | field f => simp only [State.resolve, State.wardBy]; frame_tac
+    | now f => simp only [State.resolve, State.wardBy]; frame_tac
     | one f turn =>
       rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> cases turn <;>
-        simp only [State.resolve, ↓reduceIte, Bool.false_eq_true] <;> frame_tac
+        simp only [State.resolve, State.wardBy, ↓reduceIte, Bool.false_eq_true] <;> frame_tac
   | fusion f h =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ | ⟨i, hs, fs, d⟩ <;>
       simp only [State.resolve] <;> try frame_tac
@@ -2359,7 +2377,7 @@ theorem State.resolve_frame (s : State) (who : Side) (e : Effect) (r : Option Re
     have h0 := State.Frame.refl s
     cases q with
     | direct burn =>
-      simp only [State.resolve]
+      simp only [State.resolve, State.redirectBy]
       split
       · split
         · split
@@ -2371,11 +2389,14 @@ theorem State.resolve_frame (s : State) (who : Side) (e : Effect) (r : Option Re
       · exact State.Frame.redirect h0
     | _ =>
       rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ | _ | _ | _ | _ | _ | _ | ⟨ids⟩ <;>
-        simp only [State.resolve] <;> first | exact h0 | exact State.Frame.redirect h0
+        simp only [State.resolve, State.redirectBy] <;> first | exact h0 | exact State.Frame.redirect h0
   | smite z =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ | _ | _ | _ | _ | _ | _ |
       ⟨_ | ⟨a, _ | ⟨b, _ | ⟨c, l⟩⟩⟩⟩ <;>
-      simp only [State.resolve] <;> first | exact State.Frame.refl s | exact State.Frame.smite s who z _ _ src
+      simp only [State.resolve, State.smiteBy] <;> first
+        | exact State.Frame.refl s
+        | exact State.Frame.smite s who z _ _ src
+  | more m => simp only [State.resolve]; exact State.Frame.more s who m r
   | _ =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       frame_tac
@@ -2621,6 +2642,8 @@ theorem State.goNext_frame (t s : State) (l : Link) (n : Next) : t.Frame (t.goNe
           (State.Frame.modifyPlayer (fun _ => ⟨rfl, id, List.Sublist.refl _⟩) (State.Frame.refl t))
       · exact State.Frame.refl t
     · exact State.Frame.refl t
+  · frame_tac
+  · exact State.Frame.refl t
 
 theorem State.followed_frame (t s : State) (neg : List Nat) (pos : Nat) (l : Link) :
     t.Frame (t.followed s neg pos l) := by
@@ -2769,8 +2792,12 @@ theorem State.finishSummon_keeps (s : State) (ids : List Nat) (kind : SumKind) (
 theorem State.resolveFrom_cons (s : State) (neg : List Nat) (l : Link) (ls : List Link) :
     s.resolveFrom neg (l :: ls) =
       if s.needsChoice neg ls.length l then { s with chain := l :: ls, resolving := some neg }
-      else ({ s with chain := l :: ls }.resolveLink neg ls.length l).1.resolveFrom
-        ({ s with chain := l :: ls }.resolveLink neg ls.length l).2 ls := rfl
+      else
+        match ({ s with chain := l :: ls }.resolveLink neg ls.length l).1.sequel s neg ls.length l with
+        | some k => { ({ s with chain := l :: ls }.resolveLink neg ls.length l).1 with
+            chain := k :: ls, resolving := some ({ s with chain := l :: ls }.resolveLink neg ls.length l).2 }
+        | none => ({ s with chain := l :: ls }.resolveLink neg ls.length l).1.resolveFrom
+            ({ s with chain := l :: ls }.resolveLink neg ls.length l).2 ls := rfl
 
 /-- 窗口里的连锁结算完之后：阶段、「不能宣言攻击」这些不变 -/
 theorem State.afterWindow_keeps (s : State) (w : Option Event) : s.Keeps (s.afterWindow w) := by
@@ -2799,8 +2826,11 @@ theorem State.resolveFrom_keeps (ls : List Link) :
     rw [State.resolveFrom_cons]
     split
     · exact State.Keeps.of_eq rfl rfl rfl rfl
-    · exact State.Keeps.trans (s := s) (t := { s with chain := l :: ls }) (State.Keeps.of_eq rfl rfl rfl rfl)
-        ((State.resolveLink_frame { s with chain := l :: ls } neg ls.length l).toKeeps.trans (ih _ _))
+    · refine State.Keeps.trans (s := s) (t := { s with chain := l :: ls }) (State.Keeps.of_eq rfl rfl rfl rfl)
+        ((State.resolveLink_frame { s with chain := l :: ls } neg ls.length l).toKeeps.trans ?_)
+      split
+      · exact State.Keeps.of_eq rfl rfl rfl rfl
+      · exact ih _ _
 
 /-- 记下「连击」怪兽（`State.markCombo`）只动自己的怪兽的记号：格子不变 -/
 theorem State.markCombo_keeps (s : State) : s.Keeps s.markCombo := by
@@ -2816,7 +2846,10 @@ theorem State.goOn_keeps (s : State) (neg : List Nat) (l : Link) (ls : List Link
   unfold State.goOn
   split
   · exact State.Keeps.of_eq rfl rfl rfl rfl
-  · exact (State.resolveLink_frame _ _ _ _).toKeeps.trans (State.resolveFrom_keeps _ _ _)
+  · dsimp only
+    split
+    · exact (State.resolveLink_frame _ _ _ _).toKeeps.trans (State.Keeps.of_eq rfl rfl rfl rfl)
+    · exact (State.resolveLink_frame _ _ _ _).toKeeps.trans (State.resolveFrom_keeps _ _ _)
 
 theorem State.chooseStep_keeps {s x : State} {neg : List Nat} {t : Option Target}
     (h : s.chooseStep neg t = some x) : s.Keeps x := by
@@ -2825,8 +2858,12 @@ theorem State.chooseStep_keeps {s x : State} {neg : List Nat} {t : Option Target
   · split at h
     · simp only [Option.some.injEq] at h
       subst h
-      exact State.goOn_keeps _ _ _ _
-    · contradiction
+      exact State.resolveFrom_keeps _ _ _
+    · split at h
+      · simp only [Option.some.injEq] at h
+        subst h
+        exact State.goOn_keeps _ _ _ _
+      · contradiction
   · contradiction
 
 theorem State.pass_keeps {s x : State} (h : s.pass = some x) : s.Keeps x := by
@@ -4546,14 +4583,40 @@ theorem State.afterWindow_damage {s : State} {w : Option Event} (hb : s.battle =
   exact ⟨rfl, by simp [State.inDamage, State.openTriggers, Event.inDamage], fun who => by
     simp [State.triggerOk, State.openTriggers]⟩
 
+/-- 后半句停下来选卡的一环（`State.sequel`）和前半句的那一环：发动的一方不变，不是诱发效果，速度至少 2、不低于原来的 -/
+theorem State.sequel_link {t s : State} {neg : List Nat} {pos : Nat} {l k : Link}
+    (h : t.sequel s neg pos l = some k) : k.who = l.who ∧ k.trig = none ∧ 2 ≤ k.speed ∧ l.speed ≤ k.speed := by
+  unfold State.sequel at h
+  split at h
+  · split at h
+    · dsimp only at h
+      split at h
+      · contradiction
+      · simp only [Option.some.injEq] at h
+        subst h
+        exact ⟨rfl, rfl, Nat.le_max_left _ _, Nat.le_max_right _ _⟩
+    · contradiction
+  · contradiction
+
+/-- 结算停在的一环 `k` 和连锁上原来的那一环 `l`：就是它，或者是它的后半句（`State.sequel`） -/
+def Link.StopAt (l k : Link) : Prop := k = l ∨ (k.trig = none ∧ 2 ≤ k.speed ∧ l.speed ≤ k.speed)
+
+/-- 停在的一环换到最上面，连锁还合法 -/
+theorem ChainOk.stopAt {l k : Link} {ls : List Link} (hk : l.StopAt k) (h : ChainOk (l :: ls)) : ChainOk (k :: ls) := by
+  rcases hk with rfl | ⟨-, h2, h3⟩
+  · exact h
+  · unfold ChainOk at h ⊢
+    rw [List.pairwise_cons] at h ⊢
+    exact ⟨fun x hx => ⟨Nat.le_trans (h.1 x hx).1 h3, Or.inl h2⟩, h.2⟩
+
 /-- 结算连锁的结果：要么结算完了（没有连锁，回合玩家有优先权；关上了窗口的话，没有要处理的诱发效果），
-要么停在要选卡的一环上（窗口不变，剩下的连锁是原来的连锁的一部分） -/
+要么停在要选卡的一环上（窗口不变，剩下的连锁是原来的连锁的一部分，最上面的一环可以是后半句：`Link.StopAt`） -/
 theorem State.resolveFrom_ctl (ls : List Link) : ∀ (s : State) (neg : List Nat),
     ((s.resolveFrom neg ls).resolving = none ∧ (s.resolveFrom neg ls).chain = [] ∧
       (s.resolveFrom neg ls).priority = .mine ∧
       ((s.resolveFrom neg ls).window = none → (s.resolveFrom neg ls).hasPending = false)) ∨
     ((s.resolveFrom neg ls).resolving.isSome = true ∧ (s.resolveFrom neg ls).window = s.window ∧
-      (s.resolveFrom neg ls).chain <:+ ls) := by
+      ∃ l k ls', (s.resolveFrom neg ls).chain = k :: ls' ∧ l :: ls' <:+ ls ∧ l.StopAt k) := by
   induction ls with
   | nil =>
     intro s neg
@@ -4569,25 +4632,39 @@ theorem State.resolveFrom_ctl (ls : List Link) : ∀ (s : State) (neg : List Nat
     intro s neg
     rw [State.resolveFrom_cons]
     split
-    · exact Or.inr ⟨rfl, rfl, List.suffix_refl _⟩
+    · exact Or.inr ⟨rfl, rfl, l, l, ls, rfl, List.suffix_refl _, Or.inl rfl⟩
     · have hf := State.resolveLink_frame { s with chain := l :: ls } neg ls.length l
-      rcases ih ({ s with chain := l :: ls }.resolveLink neg ls.length l).1
-        ({ s with chain := l :: ls }.resolveLink neg ls.length l).2 with h | h
-      · exact Or.inl h
-      · exact Or.inr ⟨h.1, h.2.1.trans hf.window, h.2.2.trans (List.suffix_cons _ _)⟩
+      split
+      · rename_i k hk
+        exact Or.inr ⟨rfl, hf.window, l, k, ls, rfl, List.suffix_refl _, Or.inr (State.sequel_link hk).2⟩
+      · rcases ih ({ s with chain := l :: ls }.resolveLink neg ls.length l).1
+          ({ s with chain := l :: ls }.resolveLink neg ls.length l).2 with h | ⟨h1, h2, l', k, ls', h3, h4, h5⟩
+        · exact Or.inl h
+        · exact Or.inr ⟨h1, h2.trans hf.window, l', k, ls', h3, h4.trans (List.suffix_cons _ _), h5⟩
+
+/-- 局面良好、窗口开着，连锁的一部分停在它最上面的一环（`Link.StopAt`）等着选卡的话，局面还是良好的 -/
+theorem State.WF.stopAt {s t : State} {l k : Link} {ls : List Link} (hs : s.WF) (hls : l :: ls <:+ s.chain)
+    (hk : l.StopAt k) (hw : t.window.isSome = true) (hr : t.resolving.isSome = true) (hc : t.chain = k :: ls) :
+    t.WF := by
+  refine ⟨fun h => ?_, hc ▸ ChainOk.stopAt hk (hs.chain.sublist hls.sublist), fun x hx => ?_, fun h => ?_, fun _ => hw⟩
+  · rw [h] at hw
+    contradiction
+  · rw [hc] at hx
+    rcases List.mem_cons.mp hx with rfl | hx
+    · rcases hk with rfl | ⟨h, -, -⟩
+      · exact hs.trigSpeed _ (hls.subset List.mem_cons_self)
+      · simp [h]
+    · exact hs.trigSpeed x (hls.subset (List.mem_cons_of_mem _ hx))
+  · rw [h] at hr
+    contradiction
 
 /-- 从局面良好、窗口开着的局面结算连锁的一部分 `ls`（原来的连锁的一部分），之后局面还是良好的 -/
 theorem State.resolveFrom_WF {s : State} {neg : List Nat} {ls : List Link} (hs : s.WF) (hls : ls <:+ s.chain)
     (hw : s.window.isSome = true) : (s.resolveFrom neg ls).WF := by
-  rcases State.resolveFrom_ctl ls s neg with ⟨h0, h1, h2, h3⟩ | ⟨h0, h1, h2⟩
+  rcases State.resolveFrom_ctl ls s neg with ⟨h0, h1, h2, h3⟩ | ⟨h0, h1, l, k, ls', h2, h3, h4⟩
   · exact ⟨fun hw => ⟨h1, h2, h3 hw⟩, h1 ▸ List.Pairwise.nil, by rw [h1]; simp, fun _ _ => by rw [h1]; simp,
       fun h => by rw [h0] at h; contradiction⟩
-  · have hsub := h2.trans hls
-    refine ⟨fun hw' => ?_, hs.chain.sublist hsub.sublist, fun l hl => hs.trigSpeed l (hsub.subset hl),
-      fun hr => by rw [hr] at h0; contradiction, fun _ => by rw [h1]; exact hw⟩
-    rw [h1] at hw'
-    rw [hw'] at hw
-    contradiction
+  · exact hs.stopAt (h3.trans hls) h4 (h1 ▸ hw) h0 h2
 
 /-- 窗口开着的话，关闭窗口（`State.closeWindow`）之后也合理 -/
 theorem State.closeWindow_WF {s : State} (hs : s.WF) (hw : s.window.isSome = true) : s.closeWindow.WF := by
@@ -5106,6 +5183,11 @@ theorem State.chooseStep_WF {s x : State} {neg : List Nat} {t : Option Target} (
   split at h
   · rename_i l ls hch
     split at h
+    · -- 「可以」的后半句，选了不做
+      simp only [Option.some.injEq] at h
+      subst h
+      exact State.resolveFrom_WF hs (hch ▸ List.suffix_cons _ _) hw
+    split at h
     · rename_i l' hl
       simp only [Option.some.injEq] at h
       subst h
@@ -5141,6 +5223,17 @@ theorem State.chooseStep_WF {s x : State} {neg : List Nat} {t : Option Target} (
         · rw [hf.resolving] at h
           rw [h] at hr
           contradiction
+      dsimp only
+      split
+      · rename_i k hk
+        have hk : (s.resolveLink neg ls.length l').1.sequel s neg ls.length l' = some k := by
+          split at hk
+          · exact hk
+          · contradiction
+        obtain ⟨-, h1, h2, h3⟩ := State.sequel_link hk
+        rw [show l'.speed = l.speed by rw [hl']] at h3
+        exact hu.stopAt (l := l) (k := k) (ls := ls) (by rw [hf.chain, hch]; exact List.suffix_refl _)
+          (Or.inr ⟨h1, h2, h3⟩) (by rw [← hw, ← hf.window]) rfl rfl
       refine State.resolveFrom_WF hu ?_ (by rw [hf.window]; exact hw)
       rw [hf.chain, hch]
       exact List.suffix_cons _ _
@@ -6257,13 +6350,13 @@ theorem State.resolveFrom_stops {s : State} {neg : List Nat} {l : Link} {ls : Li
   rw [State.resolveFrom_cons]
   simp [h, State.actor]
 
-/-- **结算时才选卡，有可以选的卡就必须选**：连锁停在要选卡的一环上时，选的必须是**现在**
+/-- **结算时才选卡，有可以选的卡就必须选**（「可以」的后半句除外，`Link.may`）：连锁停在要选卡的一环上时，选的必须是**现在**
 卡组（手卡）里满足条件的卡。所以同一个连锁上先结算的效果拿走的卡、魔宫的贿赂让自己抽到的卡都不能再选 -/
 theorem State.choose_forced {s s' : State} {neg : List Nat} {l : Link} {ls : List Link} {t : Option Target}
     (hr : s.resolving = some neg) (hch : s.chain = l :: ls) (hc : (s.lift l).canChoose l.who l.effect = true)
-    (h : s.step (.choose t) = some s') : ∃ r, (s.lift l).choiceRef l.who l.effect t = some r := by
+    (hm : l.may = false) (h : s.step (.choose t) = some s') : ∃ r, (s.lift l).choiceRef l.who l.effect t = some r := by
   obtain ⟨u, hs, -⟩ := State.step_core h
-  simp only [State.stepCore, hr, State.chooseStep, hch] at hs
+  simp only [State.stepCore, hr, State.chooseStep, hch, hm, Bool.false_and, Bool.false_eq_true, ↓reduceIte] at hs
   split at hs
   · rename_i l' hl
     unfold State.chooseFor at hl
@@ -6275,12 +6368,12 @@ theorem State.choose_forced {s s' : State} {neg : List Nat} {l : Link} {ls : Lis
 
 /-- 有可以选的卡时，「不选」不合法 -/
 theorem State.choose_none {s : State} {neg : List Nat} {l : Link} {ls : List Link}
-    (hr : s.resolving = some neg) (hch : s.chain = l :: ls) (hc : (s.lift l).canChoose l.who l.effect = true) :
-    s.step (.choose none) = none := by
+    (hr : s.resolving = some neg) (hch : s.chain = l :: ls) (hc : (s.lift l).canChoose l.who l.effect = true)
+    (hm : l.may = false) : s.step (.choose none) = none := by
   cases h : s.step (.choose none) with
   | none => rfl
   | some s' =>
-    obtain ⟨r, hr'⟩ := State.choose_forced hr hch hc h
+    obtain ⟨r, hr'⟩ := State.choose_forced hr hch hc hm h
     rw [State.choiceRef_none] at hr'
     contradiction
 
@@ -17491,7 +17584,10 @@ theorem State.resolve_unwarded {s : State} {x : Option Source} (h : ∀ side m, 
     | (have ht := hh _ _ rfl
        have ht' : ∀ t : Take, t.how ≠ .hold → (t.how != .hold) = true := fun t h => by simpa using h
        simp only [ht' _ ht, Bool.true_or, h8 _ (x.bind Source.id) (none.bind Source.id) _ _ ht])
-    | simp only [h1, h2, h3, h4, h5, h6, h7, h9, h10, h11, h13, h14, h15, hx, killer_none, State.breaks_none,
+    | (unfold State.redirectBy; split <;> first | rfl | exact h14 _)
+    | (unfold State.smiteBy; split <;> first | rfl | exact h15 _ _ _)
+    | (unfold State.wardBy; split <;> first | exact absurd rfl (he _ _) | simp only [h6, State.reach_none] | rfl)
+    | simp only [h1, h2, h3, h4, h5, h6, h7, h9, h10, h11, h13, hx, killer_none, State.breaks_none,
         State.reach_none]
 
 /-- 一次破坏（来源是 `x`，`State.breaks`）之后，不会被它破坏的怪兽还在场上 -/
@@ -17692,7 +17788,7 @@ theorem State.activateCard_aims {s x : State} {fromHand : Bool} {i : Nat} {d : L
         · contradiction
         · rename_i hc
           simp only [Bool.or_eq_true, Bool.not_eq_true', not_or, Bool.not_eq_false] at hc
-          exact hc.2
+          exact hc.1.2
     · contradiction
 
 /-- **怪兽的诱发效果也不能以有保护的怪兽为对象** -/
@@ -17891,7 +17987,7 @@ theorem State.resolve_ward_one (s : State) (who side : Side) (f : MonsterFilter)
     (x : Option Source) {m : Monster}
     (hm : m ∈ ((s.resolve who (.ward (.one f true) ws) (some (.monster id)) x).player side).monsters)
     (hid : m.id = id) : (∀ w ∈ ws, w ∈ m.wards) ∧ m.pos = .defense := by
-  simp only [State.resolve, ↓reduceIte, State.updateMonster_monsters, State.flipTo_monsters] at hm
+  simp only [State.resolve, State.wardBy, ↓reduceIte, State.updateMonster_monsters, State.flipTo_monsters] at hm
   cases side <;> simp only [reduceCtorEq, ↓reduceIte, List.map_map, List.mem_map, Function.comp] at hm <;>
   · obtain ⟨a, -, ha⟩ := hm
     by_cases h : a.id = id
@@ -22144,5 +22240,232 @@ theorem State.condOk_deck {s : State} {who : Side} {c : Card} {f : Follow} (hf :
     simp [hf]
     omega
   simp [State.condOk, this]
+
+/-! ## 后半句要再选一次卡（`Next.pick`）：「那之后，从手卡……」「那之后，可以从卡组……」 -/
+
+/-- 没有后半句的话，处理完前半句不停下来选卡 -/
+theorem State.sequel_none (t s : State) (neg : List Nat) (pos : Nat) (l : Link) (h : l.follow = none) :
+    t.sequel s neg pos l = none := by
+  simp [State.sequel, h]
+
+/-- **什么时候停下来选后半句的卡**：这一环没有被无效，前半句做到了（`Did.ok`），条件成立（`Follow.ifs`），
+有可以选的卡。停下来的一环还是发动的一方的，效果是后半句的（卡的条件加上和前半句的关系，`Kin.fit`） -/
+theorem State.sequel_spec {t s : State} {neg : List Nat} {pos : Nat} {l k : Link} (h : t.sequel s neg pos l = some k) :
+    ∃ f e may kin, l.follow = some f ∧ f.next = .pick e may kin ∧ k = l.trailer (e.fit (kin.fit t s l)) may ∧
+      pos ∉ neg ∧ s.monNegated l = false ∧ s.trapNegated l = false ∧ f.did.ok s t l = true ∧
+      (∀ c ∈ f.ifs, c.holds t l.who = true) ∧ t.canChoose l.who (e.fit (kin.fit t s l)) = true := by
+  unfold State.sequel at h
+  split at h
+  · rename_i f hf
+    split at h
+    · rename_i e may kin hn
+      dsimp only at h
+      split at h
+      · contradiction
+      · rename_i hc
+        simp only [Bool.or_eq_true, not_or, decide_eq_true_eq, Bool.not_eq_true, Bool.not_eq_eq_eq_not, Bool.not_true,
+          Bool.not_eq_false] at hc
+        obtain ⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, h1⟩, h2⟩, h3⟩, h4⟩, h5⟩, -⟩, h6⟩ := hc
+        simp only [Option.some.injEq] at h
+        exact ⟨f, e, may, kin, hf, hn, h.symm, h1, h2, h3, h4, List.all_eq_true.1 h5, h6⟩
+    · contradiction
+  · contradiction
+
+/-- **前半句没有做到的话，不选后半句的卡**：暗黑界之雷没有破坏那张卡的话，不丢弃手卡 -/
+theorem State.sequel_failed {t s : State} {neg : List Nat} {pos : Nat} {l : Link} {f : Follow}
+    (hf : l.follow = some f) (hd : f.did.ok s t l = false) : t.sequel s neg pos l = none := by
+  cases h : t.sequel s neg pos l with
+  | none => rfl
+  | some k =>
+    obtain ⟨f', -, -, -, h1, -, -, -, -, -, h2, -⟩ := State.sequel_spec h
+    obtain rfl : f = f' := by simpa using hf.symm.trans h1
+    simp [hd] at h2
+
+/-- **发动被无效的话，也没有后半句** -/
+theorem State.sequel_negated {t s : State} {neg : List Nat} {pos : Nat} (l : Link) (hp : pos ∈ neg) :
+    t.sequel s neg pos l = none := by
+  cases h : t.sequel s neg pos l with
+  | none => rfl
+  | some k =>
+    obtain ⟨-, -, -, -, -, -, -, h1, -⟩ := State.sequel_spec h
+    exact absurd hp h1
+
+/-- 怪兽的效果被无效的话（`State.monNegated`），没有后半句 -/
+theorem State.sequel_monNegated {t s : State} {neg : List Nat} {pos : Nat} {l : Link} (hm : s.monNegated l = true) :
+    t.sequel s neg pos l = none := by
+  cases h : t.sequel s neg pos l with
+  | none => rfl
+  | some k =>
+    obtain ⟨-, -, -, -, -, -, -, -, h1, -⟩ := State.sequel_spec h
+    simp [hm] at h1
+
+/-- **后半句的条件不成立的话，不选后半句的卡**：同调贪欲在场上不到 3 只同调怪兽的时候只抽 1 张 -/
+theorem State.sequel_ifs {t s : State} {neg : List Nat} {pos : Nat} {l : Link} {f : Follow} {c : Control}
+    (hf : l.follow = some f) (hc : c ∈ f.ifs) (hh : c.holds t l.who = false) : t.sequel s neg pos l = none := by
+  cases h : t.sequel s neg pos l with
+  | none => rfl
+  | some k =>
+    obtain ⟨f', -, -, -, h1, -, -, -, -, -, -, h2, -⟩ := State.sequel_spec h
+    obtain rfl : f = f' := by simpa using hf.symm.trans h1
+    simp [h2 c hc] at hh
+
+/-- **没有可以选的卡的话，后半句不处理**：木天蓼仙狸在手卡没有别的属性的 2 星怪兽时，只特殊召唤墓地的那只 -/
+theorem State.sequel_stuck {t s : State} {neg : List Nat} {pos : Nat} {l : Link} {f : Follow} {e : Effect} {may : Bool}
+    {kin : Kin} (hf : l.follow = some f) (hn : f.next = .pick e may kin)
+    (hc : t.canChoose l.who (e.fit (kin.fit t s l)) = false) : t.sequel s neg pos l = none := by
+  cases h : t.sequel s neg pos l with
+  | none => rfl
+  | some k =>
+    obtain ⟨f', e', may', kin', h1, h2, -, -, -, -, -, -, h3⟩ := State.sequel_spec h
+    obtain rfl : f = f' := by simpa using hf.symm.trans h1
+    obtain ⟨rfl, rfl, rfl⟩ : e = e' ∧ may = may' ∧ kin = kin' := by simpa using hn.symm.trans h2
+    simp [hc] at h3
+
+/-- **结算停在后半句上**：前半句处理完了（`State.resolveLink`），最上面的一环换成后半句的（`Link.trailer`），
+下面的连锁还没有结算；轮到发动的一方选 -/
+theorem State.resolveFrom_sequel {s : State} {neg : List Nat} {l k : Link} {ls : List Link}
+    (hn : s.needsChoice neg ls.length l = false)
+    (hk : ({ s with chain := l :: ls }.resolveLink neg ls.length l).1.sequel s neg ls.length l = some k) :
+    s.resolveFrom neg (l :: ls) = { ({ s with chain := l :: ls }.resolveLink neg ls.length l).1 with
+      chain := k :: ls, resolving := some ({ s with chain := l :: ls }.resolveLink neg ls.length l).2 } := by
+  rw [State.resolveFrom_cons]
+  simp only [hn, Bool.false_eq_true, ↓reduceIte, hk]
+
+/-- **「可以」的后半句，选了不做**（`Link.may`、`.choose none`）：什么都不做，接着结算下面的连锁 -/
+theorem State.choose_decline {s : State} {neg : List Nat} {l : Link} {ls : List Link} (hr : s.resolving = some neg)
+    (hch : s.chain = l :: ls) (hm : l.may = true) :
+    s.stepCore (.choose none) = some (s.resolveFrom neg ls) := by
+  simp [State.stepCore, hr, State.chooseStep, hch, hm]
+
+/-- 前半句「从卡组选 1 张」做到了：选的卡满足条件（龙之灵庙：送去墓地的是龙族的通常怪兽） -/
+theorem Did.ok_picked {s t : State} {l : Link} {f : CardFilter} {c : Card} {b : Bool}
+    (h : l.ref = some (.card true c b)) :
+    (Did.picked f).ok s t l = f.matches c.lying := by
+  simp [Did.ok, h]
+
+/-- **世代交替**：加入手卡的卡和破坏的怪兽同名 -/
+theorem Kin.fit_same {t s : State} {l : Link} {f : CardFilter} {id : Nat} {w : Side} {m : Monster} {c : Card}
+    (ha : l.aimed = some id) (hm : s.findMon id = some (w, m)) (h : (Kin.same.fit t s l f).matches c = true) :
+    c.name = m.name := by
+  simp only [Kin.fit, ha, Option.bind_some, hm, CardFilter.matches, Bool.and_eq_true] at h
+  simp_all
+
+/-- **虚空之龙轮**：加入手卡的卡和送去墓地的卡不同名 -/
+theorem Kin.fit_other {t s : State} {l : Link} {f : CardFilter} {c d : Card} {b1 b2 : Bool}
+    (hr : l.ref = some (.card b1 c b2)) (h : (Kin.other.fit t s l f).matches d = true) : d.name ≠ c.name := by
+  intro hn
+  simp only [Kin.fit, hr, CardFilter.matches, Bool.and_eq_true] at h
+  simp_all
+
+/-- **木天蓼仙狸**：从手卡特殊召唤的怪兽和墓地特殊召唤的那只属性不同 -/
+theorem Kin.fit_otherAttr {t s : State} {l : Link} {f : CardFilter} {w : Side} {m : Monster} {c : Card}
+    {x : MonsterSpec} (hs : f.sort = .monster) (hm : t.findMon s.nextId = some (w, m)) (hx : c.kind = .monster x)
+    (h : (Kin.otherAttr.fit t s l f).matches c = true) : x.attr ≠ m.spec.attr := by
+  intro hn
+  simp only [Kin.fit, hm, CardFilter.matches, hx, hs, CardFilter.monsterOk, Bool.and_eq_true] at h
+  simp_all
+
+/-- 从手卡选 1 张（`More.toss`）的选法：正好 1 张满足条件的手卡 -/
+theorem Player.tossOk_iff {p : Player} {f : CardFilter} {hs : List Nat} :
+    p.tossOk f hs = true ↔ ∃ i c, hs = [i] ∧ p.hand[i]? = some c ∧ f.matches c = true := by
+  constructor
+  · intro h
+    unfold Player.tossOk at h
+    split at h
+    · rename_i i
+      obtain ⟨c, hc, hf⟩ := (Option.any_eq_true _ _).1 h
+      exact ⟨i, c, rfl, hc, hf⟩
+    · contradiction
+  · rintro ⟨i, c, rfl, hc, hf⟩
+    simp [Player.tossOk, hc, hf]
+
+/-- **从手卡选的 1 张去哪里**：丢弃、送去墓地的话在墓地；白兵战型援助机器人放到卡组最下面。手卡少 1 张 -/
+theorem Player.toss_facts {p : Player} {to : Toss} {i : Nat} {c : Card} (h : p.hand[i]? = some c) :
+    (p.toss to [i]).hand.length + 1 = p.hand.length ∧
+      (to = .bottom → (p.toss to [i]).deck = p.deck ++ [c] ∧ (p.toss to [i]).grave = p.grave) ∧
+      (to ≠ .bottom → (p.toss to [i]).grave = p.grave ++ [c] ∧ (p.toss to [i]).deck = p.deck) := by
+  have h1 : pickIdxs [i] p.hand = [c] := by
+    rw [show [i] = [0 + i] by simp, pickIdxs_singleton _ 0 i c h]
+  have h2 : (dropIdxs [i] p.hand).length + 1 = p.hand.length := by
+    have hi : i < p.hand.length := (List.getElem?_eq_some_iff.1 h).1
+    have := length_dropIdxs_of (l := p.hand) (ts := [i]) rfl (by simpa using hi)
+    simp only [this, List.length_cons, List.length_nil]
+    omega
+  cases to <;> simp [Player.toss, h1, h2]
+
+/-- **丢弃的话诱发「被丢弃时」的效果，送去墓地、放回卡组的话不诱发**：暗黑界之雷丢弃魔轰神兽 凯希 -/
+theorem State.more_toss {s : State} {who : Side} {f : CardFilter} {to : Toss} {i : Nat} {c : Card}
+    (h : (s.player who).hand[i]? = some c) (hf : f.matches c = true) :
+    s.more who (.toss f to) (some (.discard [i])) = (s.modifyPlayer who (·.toss to [i])).addPending
+      (if to = .discard then c.discardFires who true false else []) := by
+  have h1 : pickIdxs [i] (s.player who).hand = [c] := by
+    rw [show [i] = [0 + i] by simp, pickIdxs_singleton _ 0 i c h]
+  have h2 : (s.player who).tossOk f [i] = true := Player.tossOk_iff.2 ⟨i, c, rfl, h, hf⟩
+  simp only [State.more, h2, ↓reduceIte, h1, discardFires, List.flatMap_cons, List.flatMap_nil, List.append_nil,
+    beq_iff_eq]
+
+/-- **苦涩的决断能选什么**：满足条件、卡组里还有同名卡的卡 -/
+theorem Player.dupeOk_iff {p : Player} {f : CardFilter} {i : Nat} :
+    p.dupeOk f i = true ↔ ∃ c, p.deck[i]? = some c ∧ f.matches c = true ∧ ∃ d ∈ p.deck.eraseIdx i, d.name = c.name := by
+  unfold Player.dupeOk
+  split
+  · rename_i c hc
+    simp [hc]
+  · rename_i hc
+    simp [hc]
+
+/-- **苦涩的决断**：选的卡 `c` 送去墓地，卡组里 1 张同名卡加入手卡 -/
+theorem Player.dupe_facts {p : Player} {c : Card} (h : ∃ d ∈ p.deck.erase c, d.name = c.name) :
+    ∃ e, e ∈ p.deck.erase c ∧ e.name = c.name ∧ (p.dupe c).hand = p.hand ++ [e] ∧ (p.dupe c).grave = p.grave ++ [c] ∧
+      (p.dupe c).deck = (p.deck.erase c).erase e := by
+  cases hf : (p.deck.erase c).find? (·.name == c.name) with
+  | none =>
+    obtain ⟨d, hd, hn⟩ := h
+    simpa [hn] using List.find?_eq_none.1 hf d hd
+  | some e =>
+    exact ⟨e, List.mem_of_find?_eq_some hf, by simpa using List.find?_some hf, by simp [Player.dupe, hf],
+      by simp [Player.dupe, hf], by simp [Player.dupe, hf]⟩
+
+/-- **同调贪欲**：再抽 1 张要卡组里还有卡 -/
+theorem Player.moreRef_mayDraw (p : Player) (n : Nat) :
+    (p.moreRef (.mayDraw n) (.alt 0)).isSome = decide (n ≤ p.deck.length) := by
+  by_cases h : n ≤ p.deck.length <;> simp [Player.moreRef, h]
+
+/-- **魔装机关车 迪科伊奇**：自己场上每有 1 张满足条件的卡再抽 1 张 -/
+theorem State.goNext_drawPer (t s : State) (l : Link) (k : Control) :
+    t.goNext s l (.drawPer k) = t.modifyPlayer l.who fun p => p.draw (p.ctlCount k (t.atkOf l.who)) := rfl
+
+/-- **发动时手卡里要有后半句要的卡**：暗黑界之雷是手卡最后 1 张的话不能发动 -/
+theorem State.followOk_hand {s : State} {who : Side} {f : Follow} {g : CardFilter} {r : Option Ref}
+    (hf : f.hand = some g) (hh : ∀ c ∈ (s.player who).hand, g.matches c = false) :
+    s.followOk who (some f) r = false := by
+  have h : (s.player who).hand.any g.matches = false := by simpa using hh
+  simp [State.followOk, hf, h]
+
+/-- **发动时卡组里要有和对象同名的卡**：世代交替 -/
+theorem State.followOk_twin {s : State} {who : Side} {f : Follow} {id : Nat} {w : Side} {m : Monster}
+    (hf : f.twin = true) (hm : s.findMon id = some (w, m)) (hd : ∀ c ∈ (s.player who).deck, c.name ≠ m.name) :
+    s.followOk who (some f) (some (.monster id)) = false := by
+  have h : (s.player who).deck.any (·.name == m.name) = false := by simpa using hd
+  simp [State.followOk, hf, hm, h]
+
+/-- **后半句要的卡没有的话（`State.followOk`），卡不能发动**：看的是这张卡离开手卡、支付代价之后的局面（`State.paid`），
+所以暗黑界之雷不能丢弃自己 -/
+theorem State.activateCard_followOk {s x : State} {fromHand : Bool} {i : Nat} {t : Option Target} {d : List Nat}
+    {c : Card} {srcId : Option Nat} (h : s.activateCard fromHand i t d c srcId = some x) :
+    ∃ r, (s.paid fromHand i c d).followOk s.priority c.follow r = true := by
+  unfold State.activateCard at h
+  split at h
+  · contradiction
+  · split at h
+    · split at h
+      · contradiction
+      · rename_i r hr
+        split at h
+        · contradiction
+        · rename_i hc
+          simp only [Bool.or_eq_true, Bool.not_eq_true', not_or, Bool.not_eq_false] at hc
+          exact ⟨r, hc.2⟩
+    · contradiction
 
 end YuGiOh

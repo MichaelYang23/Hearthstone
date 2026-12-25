@@ -206,7 +206,10 @@ calculation」是 `lure := some { now := true }`，「change the attack target t
 「and if you do」和「then」要前半句做到了才处理（`did`：破坏、除外了是 `.gone`，特殊召唤了是 `.landed`，抽了卡、加入了手卡是 `.drew`），
 「also」不管做到没有都处理；「then」是 `wait := true`，前半句的事件算错过时点。「also you cannot …」是 `.swear`。
 「Draw 2 cards, then banish 1 DARK monster from your hand, or, if you do not have any in your hand, send your entire hand to the GY.」
-（暗之诱惑、凡人的施舍）是 `.drawBanish`。后半句要再选卡的（暗黑界之雷「then discard 1 card」）还没有收录。
+（暗之诱惑、凡人的施舍）是 `.drawBanish`。
+后半句要再选卡的（「then discard 1 card」「then you can send 1 Dragon monster from your Deck to the GY」）是 `.pick`，写着「you can」的 `may := true`；
+「with the same name」「with a different Attribute」这样的关系是 `.pick` 的 `kin`。发动时手卡、卡组要有后半句的卡的话（看 ygopro 的 `chk==0`）是 `hand`、`twin`。
+「Send 1 … from your Deck to the GY, and if you do, add 1 monster with the same name …」（苦涩的决断）是 `.more (.dupe …)`。
 每次都直接处理、不进连锁的（魔法吸收、暗黑之咒缚），看抽卡、除外、效果伤害的，除了把自己特殊召唤的以外要付代价的，以召唤出来的那些怪兽为对象的还没有收录。
 束缚的永续陷阱写着「When that monster is destroyed, destroy this card.」（六芒星之咒缚）的记为 `staysOnLeave := true`：
 它的怪兽被除外、回到手卡、被解放、作为素材离场的话，它不连着怪兽留在场上；「When it leaves the field, destroy this card.」

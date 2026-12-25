@@ -1046,6 +1046,23 @@ theorem State.ZonesOk.sendMonster {s : State} {who : Side} {g : Send} {r : Optio
       · exact h
     · exact h
 
+/-- 结算时再选卡的效果（`State.more`）只动手卡、卡组、墓地 -/
+theorem State.ZonesOk.more {s : State} (who : Side) (m : More) (r : Option Ref) (h : s.ZonesOk) :
+    (s.more who m r).ZonesOk := by
+  unfold State.more
+  split
+  · rename_i f to hs
+    split
+    · exact State.ZonesOk.addPending
+        (State.ZonesOk.modifyPlayer (fun p => by cases to <;> rfl) (fun p => by cases to <;> rfl) h)
+    · exact h
+  · zones_tac
+  · split
+    · exact State.ZonesOk.modifyPlayer (fun p => by unfold Player.dupe; dsimp only; split <;> rfl)
+        (fun p => by unfold Player.dupe; dsimp only; split <;> rfl) h
+    · exact h
+  · exact h
+
 set_option maxHeartbeats 1000000 in
 theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option Ref) (src : Option Source)
     (h : s.ZonesOk) :
@@ -1231,11 +1248,11 @@ theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option 
       | _ => exact h
   | ward to w =>
     cases to with
-    | field f => simp only [State.resolve]; zones_tac
-    | now f => simp only [State.resolve]; zones_tac
+    | field f => simp only [State.resolve, State.wardBy]; zones_tac
+    | now f => simp only [State.resolve, State.wardBy]; zones_tac
     | one f turn =>
       rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> cases turn <;>
-        simp only [State.resolve, ↓reduceIte, Bool.false_eq_true] <;> zones_tac
+        simp only [State.resolve, State.wardBy, ↓reduceIte, Bool.false_eq_true] <;> zones_tac
   | fusion f hh =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ | ⟨i, hs, fs, d⟩ <;>
       simp only [State.resolve] <;> try zones_tac
@@ -1407,7 +1424,7 @@ theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option 
   | redirect q =>
     cases q with
     | direct burn =>
-      simp only [State.resolve]
+      simp only [State.resolve, State.redirectBy]
       split
       · split
         · split
@@ -1419,11 +1436,12 @@ theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option 
       · exact h.redirect
     | _ =>
       rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ | _ | _ | _ | _ | _ | _ | ⟨ids⟩ <;>
-        simp only [State.resolve] <;> first | exact h | exact h.redirect
+        simp only [State.resolve, State.redirectBy] <;> first | exact h | exact h.redirect
   | smite z =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ | _ | _ | _ | _ | _ | _ |
       ⟨_ | ⟨a, _ | ⟨b, _ | ⟨c, l⟩⟩⟩⟩ <;>
-      simp only [State.resolve] <;> first | exact h | exact h.smite
+      simp only [State.resolve, State.smiteBy] <;> first | exact h | exact h.smite
+  | more m => simp only [State.resolve]; exact h.more who m r
   | _ =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       zones_tac
@@ -1778,6 +1796,8 @@ theorem State.ZonesOk.goNext {t : State} (s : State) (l : Link) (n : Next) (h : 
       · exact State.ZonesOk.noteGrave (State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h)
       · exact h
     · exact h
+  · zones_tac
+  · exact h
 
 theorem State.ZonesOk.followed {t : State} (s : State) (neg : List Nat) (pos : Nat) (l : Link) (h : t.ZonesOk) :
     (t.followed s neg pos l).ZonesOk := by
@@ -1931,7 +1951,11 @@ theorem State.ZonesOk.resolveFrom (ls : List Link) :
     rw [State.resolveFrom_cons]
     split
     · exact State.ZonesOk.players h rfl rfl
-    · exact ih _ (State.ZonesOk.resolveLink neg ls.length l (State.ZonesOk.players h rfl rfl))
+    · have hr := State.ZonesOk.resolveLink neg ls.length l
+        (State.ZonesOk.players (t := { s with chain := l :: ls }) h rfl rfl)
+      split
+      · exact State.ZonesOk.players hr rfl rfl
+      · exact ih _ hr
 
 /-- 记下「连击」怪兽（`State.markCombo`）：怪兽的编号不变 -/
 theorem State.ZonesOk.markCombo {s : State} (h : s.ZonesOk) : s.markCombo.ZonesOk := by
@@ -1953,7 +1977,11 @@ theorem State.ZonesOk.goOn {s : State} (neg : List Nat) (l : Link) (ls : List Li
   unfold State.goOn
   split
   · exact State.ZonesOk.players h rfl rfl
-  · exact State.ZonesOk.resolveFrom _ _ (State.ZonesOk.resolveLink _ _ _ h)
+  · have hr := State.ZonesOk.resolveLink neg ls.length l h
+    dsimp only
+    split
+    · exact State.ZonesOk.players hr rfl rfl
+    · exact State.ZonesOk.resolveFrom _ _ hr
 
 theorem State.ZonesOk.chooseStep {s x : State} {neg : List Nat} {t : Option Target} (h : s.ZonesOk)
     (hx : s.chooseStep neg t = some x) : x.ZonesOk := by
@@ -1962,8 +1990,12 @@ theorem State.ZonesOk.chooseStep {s x : State} {neg : List Nat} {t : Option Targ
   · split at hx
     · simp only [Option.some.injEq] at hx
       subst hx
-      exact h.goOn _ _ _
-    · contradiction
+      exact State.ZonesOk.resolveFrom _ _ h
+    · split at hx
+      · simp only [Option.some.injEq] at hx
+        subst hx
+        exact h.goOn _ _ _
+      · contradiction
   · contradiction
 
 /-! ## 每一步 -/
