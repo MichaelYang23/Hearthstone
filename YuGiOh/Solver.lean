@@ -587,6 +587,17 @@ theorem State.aimAt_shape {s : State} {a : Monster} {t : Option Nat} {x : Option
     | none => simp [State.aimAt, hd] at h
     | some d => simp [lt_length_of_getElem? hd]
 
+theorem State.aimAt_of_filter {s : State} {a : Monster} {t x : Option Nat} {f : Option Nat → Bool}
+    (h : (s.aimAt a t).filter f = some x) : s.aimAt a t = some x := (Option.filter_eq_some_iff.1 h).1
+
+/-- 能宣言的攻击（`State.strikeAt`），攻击对象合法（`State.aimAt`） -/
+theorem State.strikeAt_aimAt {s : State} {a : Monster} {t x : Option Nat} (h : s.strikeAt a t = some x) :
+    s.aimAt a t = some x := State.aimAt_of_filter h
+
+/-- 重新选择的攻击对象（`State.reaim`）合法（`State.aimAt`） -/
+theorem State.reaim_aimAt {s : State} {a : Monster} {t x : Option Nat} (h : s.reaim a t = some x) :
+    s.aimAt a t = some x := State.aimAt_of_filter h
+
 theorem State.attack_shape {s x : State} {i : Nat} {t : Option Nat} (h : s.attack i t = some x) :
     i < s.me.monsters.length ∧ t ∈ none :: (List.range s.opp.monsters.length).map some := by
   unfold State.attack at h
@@ -598,9 +609,9 @@ theorem State.attack_shape {s x : State} {i : Nat} {t : Option Nat} (h : s.attac
       simp only at h
       split at h
       · refine ⟨lt_length_of_getElem? hm, ?_⟩
-        cases hd : s.aimAt a t with
+        cases hd : s.strikeAt a t with
         | none => simp [hd] at h
-        | some d => exact State.aimAt_shape hd
+        | some d => exact State.aimAt_shape (State.strikeAt_aimAt hd)
       · contradiction
   · contradiction
 
@@ -613,7 +624,7 @@ theorem State.reattack_shape {s x : State} {i : Nat} {t : Option Nat} (h : s.rea
     · refine ⟨lt_length_of_getElem? hm, ?_⟩
       split at h
       · rename_i d hd
-        exact State.aimAt_shape hd
+        exact State.aimAt_shape (State.reaim_aimAt hd)
       · contradiction
     · contradiction
   · contradiction

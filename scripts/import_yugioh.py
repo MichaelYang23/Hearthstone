@@ -448,6 +448,23 @@ KEYWORD_SENTENCES = {
     "This card can attack twice during each Battle Phase.": "doubleAttack",
     "This card can attack twice during the same Battle Phase.": "doubleAttack",
     "This card can attack twice during the same turn.": "doubleAttack",
+    "Can make a second attack during each Battle Phase.": "doubleAttack",
+    # `MonsterSpec.attackAll` (`State.allows`): EFFECT_ATTACK_ALL with value 1. `field::get_attack_target`: after the
+    # attacks EFFECT_EXTRA_ATTACK allows, a monster it has not attacked yet (`card::announced_cards`), if it has not
+    # attacked directly. Asura Priest, Elemental HERO Wildedge.
+    "Can attack all monsters your opponent controls once each.": "attackAll",
+    "Can attack all monsters your opponent controls, once each.": "attackAll",
+    "This card can attack all monsters your opponent controls once each.": "attackAll",
+    "This card can attack all monsters your opponent controls, once each.": "attackAll",
+    # `MonsterSpec.twiceFoe` (`State.maxAttacks`): EFFECT_EXTRA_ATTACK with the condition
+    # `Duel.GetFieldGroupCount(tp,0,LOCATION_MZONE)>0`. Helios Trice Megistus.
+    "After this card attacks, if your opponent controls a monster, this card can make a second attack in a row.":
+        "twiceFoe",
+    # `MonsterSpec.rerun` (`State.rerun`): a Continuous EVENT_DAMAGE_STEP_END effect of the attacking card, whose attack
+    # target was in Defense Position (`GetBattlePosition`): `IsChainAttackable()`, then `Duel.ChainAttack()`. Twin-Sword
+    # Marauder.
+    "Once per Battle Phase, if this card attacks a Defense Position monster, it can make a second attack in a row.":
+        "rerun := some {}",
     # `MonsterSpec.combo` (`State.markCombo`, `Monster.maxAttacks`): a Continuous EVENT_CHAINING effect in the Monster
     # Zone (EFFECT_FLAG_CANNOT_DISABLE) registers a flag if `Duel.GetCurrentChain()>1` in the turn player's Main
     # Phase 1; while it has the flag, EFFECT_EXTRA_ATTACK gives 1 more attack (negated with the monster's effects).
@@ -465,6 +482,8 @@ KEYWORD_SENTENCES = {
     "Any Battle Damage you take from battles involving this card is halved.": "halfTakes",
     # `MonsterSpec.halfDeals` (`Monster.deals`): the same with player 1, the damage to the opponent. Susa Soldier.
     "The Battle Damage this card inflicts to your opponent's Life Points is halved.": "halfDeals",
+    # `MonsterSpec.noDeals` (`Monster.deals`, `Monster.takes`): EFFECT_NO_BATTLE_DAMAGE. Machine Lord Ür
+    "If this card attacks or is attacked, your opponent takes no battle damage.": "noDeals",
     # `MonsterSpec.onlyDirect` (`State.attack`): EFFECT_DIRECT_ATTACK with EFFECT_CANNOT_SELECT_BATTLE_TARGET (value
     # aux.TRUE): the card cannot attack a monster. Inaba White Rabbit.
     "This monster attacks your opponent's Life Points directly.": "directAttack := true, onlyDirect := true",
@@ -537,6 +556,10 @@ KEYWORD_ZH = {"noEffectDamage": "自己不受效果伤害", "piercing": "贯穿"
               "sumNoTraps": "召唤成功时陷阱卡不能发动", "defAfterAttack": "攻击的场合伤害步骤结束时变成守备表示",
               "defAtBattleEnd": "攻击的场合战斗阶段结束时变成守备表示",
               "mustAttack": "可以攻击的场合必须作出攻击",
+              "attackAll": "可以向对方场上的全部怪兽各作 1 次攻击",
+              "twiceFoe": "攻击后对方场上有怪兽的场合，只再 1 次可以继续攻击",
+              "rerun := some {}": "向守备表示怪兽攻击的场合，只再 1 次可以继续攻击",
+              "noDeals": "这张卡进行的战斗中对方不受战斗伤害",
               "combo": "自己的主要阶段 1 有 2 环以上的连锁发生过的场合，这回合可以攻击 2 次",
               "noSTOnAttack": "这张卡攻击的场合，对方直到伤害步骤结束时魔法·陷阱卡不能发动",
               "lateAttack": "这张卡在通常召唤的回合不能攻击", "steady": "控制权不能变更",
@@ -1179,6 +1202,16 @@ def ritual_named(en: str, level: str) -> str:
 
 
 RITUAL_OK_LEVEL: dict[str, int] = {}
+
+
+def ritual_two(a: str, b: str) -> str:
+    """`Effect.ritual` for one of two named Ritual Monsters (`CardFilter.orName`), of which the model must have one."""
+    if not {a, b} & RITUAL_OK or not {a, b} <= ZH_BY_EN.keys():
+        raise Unsupported(a)
+    names = [json.dumps(ZH_BY_EN[x], ensure_ascii=False) for x in (a, b)]
+    return f".ritual {{ name := some {names[0]}, orName := some {names[1]} }} true"
+
+
 RITUAL_TEMPLATES = [
     (r'This card is used to Ritual Summon "([^"]+)"\. You must also (?:Tribute monsters (?:from your hand or field '
      r'|from the field or your hand )?whose total Levels equal (\d+) or more(?: from the field or your hand)?|offer '
@@ -1187,6 +1220,10 @@ RITUAL_TEMPLATES = [
     (rf"This card can be used to Ritual Summon any ({ATTR_RE}) Ritual Monster\. You must also Tribute monsters from "
      r"your hand or field whose total Levels exactly equal the Level of the Ritual Monster you Ritual Summon\.",
      lambda m: f".ritual {card_filter(m[1])} true"),
+    # End of the World: `aux.AddRitualProcEqual2Code2(c,code1,code2)`
+    (r'This card is used to Ritual Summon "([^"]+)" or "([^"]+)"\. You must also Tribute monsters from your hand or '
+     r"field whose total Levels exactly equal the Level of the Ritual Monster you Ritual Summon\.",
+     lambda m: ritual_two(m[1], m[2])),
 ]
 
 SPELL_TEMPLATES += [
@@ -2183,6 +2220,13 @@ HAND_IGNITION_TEMPLATES = [
     (HAND_IGNITION_COST + r" to reduce the Level of 1 monster on the field by 1, until the End Phase\.",
      lambda m: (".main", ".setStat { who := (.one { minLevel := 2 }), val := .same, atk := false, "
                 "lv := some (.op (.down 1)) }")),
+    # Bujingi Swallow: `Duel.IsAbleToEnterBP()`, a target without EFFECT_EXTRA_ATTACK, and the oath of Wonder
+    # Clover (`Pump.solo`, see TWICE_SOLO)
+    (r"During your Main Phase 1: " + HAND_IGNITION_COST + r', then target 1 (?P<s>"[^"]+") monster you control; it can '
+     r"make a second attack during each Battle Phase this turn\. Other monsters cannot attack during the turn you "
+     r"activate this effect\.",
+     lambda m: (".main", f".pump {{ f := {flux_who(m['s'], side='some .mine')}, n := 0, twice := true, "
+                "solo := true }")),
 ]
 
 # "Special Summon 4 "Sheep Tokens" (Beast/EARTH/Level 1/ATK 0/DEF 0) in Defense Position." (`Effect.tokens`):
@@ -3035,6 +3079,24 @@ MONSTER_TRIGGER_TEMPLATES = [
                     f".search {card_filter(m[3], maxLevel=m[2])} false", optional=True, can_miss=when_can_miss(m))),
     (DESTROYS_BY_BATTLE + r"Inflict (\d+) (?:points of )?damage to your opponent\.",
      lambda m: trig(f"(.destroysByBattle {'true' if m[1] else 'false'})", f".damage {m[2]} 0")),
+    # "it can attack once again in a row" (`TrigEffect.encore`, `State.encores`): optional EVENT_BATTLE_DESTROYING
+    # triggers without EFFECT_FLAG_DELAY, with `aux.bdocon` and `IsChainAttackable()` in the condition (the attacker, 1
+    # attack so far, no EFFECT_EXTRA_ATTACK, something to attack), then `Duel.ChainAttack()`. Koa'ki Meiru Bergzak,
+    # Ruin, Queen of Oblivion, Element Dragon, Black Luster Soldier - Envoy of the Beginning. Dragocytos Corrupted
+    # Nethersoul Dragon needs the destroyed monster in the GY and a monster to attack (`IsChainAttackable(2,true)`), and
+    # gets EFFECT_CANNOT_DIRECT_ATTACK for the rest of the Battle Phase.
+    (r"If this card destroys an opponent's monster by battle, it can attack once again in a row\.|"
+     r"If this card destroyed your opponent's monster by battle, it can attack once again in a row\.|"
+     r"(?:When|If) this attacking card destroys an opponent's monster by battle: (?:You can activate this effect; this "
+     r"card|It) can make a second attack in a row\.",
+     lambda m: trig("(.destroysByBattle false)", ".encore", optional=True, can_miss=True)),
+    (rf"While there is an? ({ATTR_RE}) monster on the field, if this card destroyed your opponent's monster by battle, "
+     r"it can attack once again in a row\.",
+     lambda m: trig("(.destroysByBattle false)", ".encore", optional=True, can_miss=True,
+                    cond=f"(.field {{ attrs := [.{ATTR_LEAN[m[1]]}] }})")),
+    (r"When this card destroys an opponent's monster by battle and sends it to the (?:GY|Graveyard): You can activate "
+     r"this effect; this card can make a second attack on an opponent's monster in a row\.",
+     lambda m: trig("(.destroysByBattle true)", ".encore true", optional=True, can_miss=True)),
     # Damage or LP equal to a stat of the destroyed monster (`TrigEffect.foe`, worked out when the effect is
     # triggered: `Pend.withFoe`): all mandatory, EVENT_BATTLE_DESTROYING with `c:IsRelateToBattle()` and (with "sends
     # it to the GY") `bc:IsLocation(LOCATION_GRAVE)`; the amount is set with `SetTargetParam` (Guardian Angel Joan and
@@ -4114,6 +4176,9 @@ IGNITION_TEMPLATES = [
      lambda m: ign(".trig .destroySpellTrap", once=bool(m[1]))),
     (ONCE + r"You can target 1 monster on the field" + DESTROY_TARGET,
      lambda m: ign(".trig (.destroyMonster { faceDown := true })", once=bool(m[1]))),
+    # Black Luster Soldier - Envoy of the Beginning (`Card.IsAbleToRemove`, face-down monsters and itself too)
+    (ONCE + r"You can target 1 monster on the field; banish it\." + NO_ATTACK,
+     lambda m: ign(".trig (.destroyMonster { faceDown := true } true)", once=bool(m[1]), no_attack=bool(m[2]))),
     (ONCE + r"You can target 1 (face-up )?monster your opponent controls" + DESTROY_TARGET,
      lambda m: ign(".trig (.destroyMonster { side := some .opp" + ("" if m[2] else ", faceDown := true")
                    + " })", once=bool(m[1]))),
@@ -4296,6 +4361,23 @@ def ign_any(cost, does):
 
 
 IGNITION_TEMPLATES += [ign_any(c, d) for c in IGN_COSTS for d in BIG_DOES + IGN_MORE]
+# A second attack for a target (`Pump.twice`, see TWICE_SOLO): the scripts' condition `Duel.IsAbleToEnterBP()`, a
+# face-up target you control without EFFECT_EXTRA_ATTACK. Daigusto Phoenix, Blade Armor Ninja, Melomelody the Brass
+# Djinn, Shark Fortress.
+SECOND_ATTACK = (rf"(?:face-up )?(?P<w>(?:{ATTR_RE})?(?:\"[^\"]+\")?) ?(?P<x>Xyz Monster|monster) you control; "
+                 r"(?:this turn, it can attack twice during each Battle Phase|it can make a second attack during each "
+                 r"Battle Phase this turn)\.")
+IGNITION_TEMPLATES += [
+    (ONCE + DETACH_TARGET + SECOND_ATTACK,
+     lambda m: ign(f".trig (.pump {{ f := {flux_who(m['w'], side='some .mine', **second_type(m))}, n := 0, "
+                   "twice := true })", f".detach {m[2]}", once=bool(m[1])))]
+
+
+def second_type(m: re.Match) -> dict[str, str]:
+    """The `MonsterFilter.type` of a SECOND_ATTACK match."""
+    return {"type": "some .xyz"} if m["x"].startswith("Xyz") else {}
+
+
 # "This effect can only be used once while this card is face-up on the field." (EFFECT_FLAG_NO_TURN_RESET with
 # `SetCountLimit(1)`: Wind-Up Soldier, Wind-Up Dog, Wind-Up Warrior), within one turn the same as once per turn
 ONCE_UP = r" This effect can (?:only be used|be used only) once while this card is face-up on the field\."
@@ -5108,6 +5190,9 @@ ATK_PER_MORE = [
     (GAINS + r"of your banished cards()\.", ("myBanished",), "{ sort := .any }", "自己除外状态的卡"),
     (GAINS + r"card in your opponent's (?:GY|Graveyard)()\.", ("oppGrave",), "{ sort := .any }", "对方墓地的卡"),
     (GAINS + r"Tuner monster in your (?:GY|Graveyard)()\.", ("myGrave",), "{ only := some .tuner }", "自己墓地的调整"),
+    # Invoked Purgatrio: `GetFieldGroupCount(c:GetControler(),0,LOCATION_ONFIELD)`
+    (GAINS + r"card your opponent controls()\.", ("oppField", "oppSpellTraps", "faceDown"), "{ sort := .any }",
+     "对方场上的卡（里侧表示的也算）"),
     (GAINS + r"Spell/Trap your opponent controls()\.", ("oppSpellTraps", "faceDown"), "{ sort := .any }",
      "对方的魔法与陷阱区的卡（里侧表示的也算）"),
     (GAINS + r"Continuous Spell in your Spell & Trap Zone()\.", ("mySpellTraps",),
@@ -5360,6 +5445,9 @@ FLUX_COND = [
                     "myField", *(["other"] if m[2] == " other than this card" else [])), 1, None,
                 f"自己场上有{'这张卡以外的' if m[2] == ' other than this card' else ''}{who_zh(m[1])}"
                 f"{'（卡名和这张卡不同）' if m[2] == ' with a different name' else ''}怪兽的场合")),
+    # Element Dragon: a face-up monster on either field, this card included
+    (rf"there is an? (?:face-up )?{FLUX_WHO}monster on the field",
+     lambda m: (per(flux_card(m[1]), "myField", "oppField"), 1, None, f"场上有{who_zh(m[1])}怪兽的场合")),
     (r"you do not control another (\"[^\"]+\")",
      lambda m: (per(flux_card(m[1]), "myField", "other"), 0, 0, "自己场上没有别的同名怪兽的场合")),
     # Batteryman AA, Batteryman C: `Duel.IsExistingMatchingCard(c....filter,c:GetControler(),LOCATION_MZONE,0,1,nil)` of
@@ -5921,6 +6009,10 @@ HOLDS = [
     (rf"Your opponent cannot activate {GAG_RE}\.", "", ""),
     (rf"While you have no cards in your hand, your opponent cannot activate {GAG_RE}\.", ", noHand := true",
      "自己没有手卡的场合，"),
+    # Chaos Ancient Gear Giant: `ph>=PHASE_BATTLE_START and ph<=PHASE_BATTLE` (`Hold.inBattle`; the same with "Trap
+    # Cards" is `MonsterSpec.foeNoTrapsInBattle`)
+    (r"Your opponent cannot activate (?P<gag>monster effects) during the Battle Phase\.", ", inBattle := true",
+     "战斗阶段中，"),
     (rf"If this card attacks while you have no cards in your hand, your opponent cannot activate {GAG_RE} until after "
      r"the Damage Step\.", ", attacks := true, noHand := true", "自己没有手卡、这张卡攻击的场合，直到伤害步骤结束时"),
     (rf"If this card battles, your opponent cannot activate {GAG_RE} until the end of the Damage Step\.",
@@ -6077,6 +6169,45 @@ def twice_with_of(sent: str) -> str | None:
     return k
 
 
+# "During your Battle Phase, if you control an "Ultimate Tyranno" that can attack, monsters other than "Ultimate
+# Tyranno" cannot attack." (`MonsterSpec.attackFirst`, `State.crowded`): EFFECT_CANNOT_ATTACK on your other monsters
+# while a monster with this card's name is `IsAttackable()` and `GetAttackableTarget()` gives something
+FIRST_ATTACK = (r'During your Battle Phase, if you control an? "([^"]+)" that can attack, monsters other than '
+                r'"([^"]+)" cannot attack\.')
+
+
+def first_attack_of(sent: str) -> str | None:
+    """`attackFirst` of a sentence matched with FIRST_ATTACK (about this card's own name)."""
+    m = re.fullmatch(FIRST_ATTACK, sent)
+    if not m or not m[1] == m[2] == THIS_CARD[0]:
+        return None
+    KEYWORD_ZH_DYN["attackFirst"] = f"自己场上有可以攻击的「{ZH_BY_EN[m[1]]}」的场合，别的怪兽不能攻击"
+    return "attackFirst"
+
+
+# "This card gains effects based on the number of "Laval" monsters in your Graveyard:" (Laval Dual Slasher), one line
+# per effect: `MonsterSpec.rerun` and `MonsterSpec.pierceIf` with a `GraveCond` (the scripts' conditions
+# `Duel.GetMatchingGroupCount(Card.IsSetCard,tp,LOCATION_GRAVE,0,nil,0x39)>=n`, which also count "Laval" Spells and
+# Traps in the GY; the text says monsters, as the model does)
+COUNTED_FX = (r'This card gains effects based on the number of (?P<w>"[^"]+") monsters in your (?:GY|Graveyard):\s*'
+              r"●\s*(?P<a>\d+)\+: Once per turn, if this card attacks a Defense Position monster, it can attack once "
+              r"again in a row\.\s*●\s*(?P<b>\d+)\+: If this card attacks a Defense Position monster, inflict piercing "
+              r"[Bb]attle [Dd]amage to your opponent\.")
+
+
+def counted_of(text: str) -> list[str] | None:
+    """The `MonsterSpec` fields of a text matched with COUNTED_FX."""
+    m = re.fullmatch(COUNTED_FX, text)
+    if not m:
+        return None
+    f = card_filter(m["w"])
+    kws = [f"rerun := some {{ f := {f}, least := {m['a']} }}", f"pierceIf := some {{ f := {f}, least := {m['b']} }}"]
+    KEYWORD_ZH_DYN[kws[0]] = (f"自己墓地有 {m['a']} 只以上的{who_zh(m['w'])}怪兽的场合，向守备表示怪兽攻击的场合，"
+                              "只再 1 次可以继续攻击")
+    KEYWORD_ZH_DYN[kws[1]] = f"自己墓地有 {m['b']} 只以上的{who_zh(m['w'])}怪兽的场合，贯穿"
+    return kws
+
+
 def screen_ok(c: dict, kws: list[str]) -> bool:
     """False when a `screen := ...` without "except this one" (SCREEN_NO_EXCEPT) names monsters like this card itself
     (`Screen.others` leaves this card out) or an archetype."""
@@ -6227,7 +6358,7 @@ def keyword_of(sent: str) -> str | None:
     try:
         return atk_per_of(sent) or boosts_of(sent) or battle_of(sent) or double_tribute_of(sent) or \
             in_battle_of(sent) or sp_lock_of(sent) or screen_of(sent) or direct_of(sent) or twice_with_of(sent) or \
-            fluxes_of(sent)
+            first_attack_of(sent) or fluxes_of(sent)
     except Unsupported:
         return None
 
@@ -8118,6 +8249,10 @@ OUT_OF_TURN = "|".join((
 # Bell, Mind on Air, Thousand-Eyes Jellyfish.
 HANDS_SHOWN = r"(?:Your opponent must play with|Both players must keep) their hands? revealed\."
 OUT_OF_TURN += "|" + HANDS_SHOWN
+# Destiny HERO - Double Dude: an effect in the Standby Phase, and the sentence about it
+OUT_OF_TURN += ("|" + r'During your Standby Phase, if this card was destroyed since your last Standby Phase: You can '
+                r'Special Summon 2 "Double Dude Tokens" \([^()]+\)\. This card must be in your (?:GY|Graveyard) to '
+                r"activate and to resolve this effect\.")
 # Also whole sentences about a Draw Phase, a Standby Phase or an End Phase: "Once per turn, during your Standby Phase:
 # ...", "During the End Phase, if ...: ...", "At the beginning of your Draw Phase, ...". The first two are over when the
 # part of the turn the model covers begins, the End Phase comes after it.
@@ -8171,12 +8306,27 @@ END_CLAUSE = (
     r"(?<=banish it) until the End Phase(?=\.)", r"(?<=banish that target) until the End Phase(?=\.)")
 PHASE_TIME = r"until (?:the End Phase(?: of this turn)?|your next Standby Phase)(?=\.)"
 
+# Black Luster Soldier - Envoy of the Beginning: its first effect only without an attack announced this turn (the cost's
+# `GetAttackAnnouncedCount()==0`), and then the card cannot attack, so "1 of these effects" is the first one once per
+# turn and the second one whenever it attacked.
+ONE_OF_THESE = (r"(Once per turn)(?:, y|: Y)ou can activate 1 of these effects\.\s*● Target( [^●]+?)\s*"
+                r"●\s*(If this attacking card destroys [^●]+)$")
+# Element Dragon and the other "Element" monsters: one effect per Attribute that a face-up monster on the field has
+ELEMENT_LINE = rf"● ({ATTR_RE}): ([^●]+?)\s*(?=●|$)"
+ELEMENT_FX = (r"This monster gets the following effect\(s\) while there is a monster\(s\) with the following "
+              rf"Attribute\(s\) on the field: ((?:● {ATTR_RE}: [^●]+)+)")
+
 
 def reword(text: str) -> str:
-    """`text` without END_CLAUSE, and "until the End Phase" (PHASE_TIME) as "until the end of this turn" (also "ATK and
-    DEF" as "ATK/DEF": Wild Tornado's text has both)."""
+    """`text` without END_CLAUSE, with ONE_OF_THESE and ELEMENT_FX as sentences of their own, and "until the End
+    Phase" (PHASE_TIME) as "until the end of this turn" (also "ATK and DEF" as "ATK/DEF": Wild Tornado's text has
+    both)."""
     for p in END_CLAUSE:
         text = re.sub(p, "", text)
+    text = re.sub(ONE_OF_THESE, r"\1: You can target\2 \3", text)
+    if m := re.fullmatch(ELEMENT_FX, text):
+        text = " ".join(f"While there is a {a} monster on the field, {x[0].lower()}{x[1:]}"
+                        for a, x in re.findall(ELEMENT_LINE, m[1]))
     return re.sub(PHASE_TIME, "until the end of this turn", text).replace(" ATK and DEF ", " ATK/DEF ")
 
 
@@ -8464,6 +8614,8 @@ def classify_monster(c: dict) -> tuple[list[str], tuple[str, str] | None, dict |
             if r is None or not r[3] or r[1] or r[2] or r[4] or any(k.startswith(OFF_FIELD_FX) for k in r[0]):
                 return None
             return r[0], None, None, dict(r[3], limit=limit), None
+        if kws := counted_of(text):
+            return kws, None, None, None, None
         for split in (wards_of, exempts_of, holds_of):
             kws, rest = split(c, text)
             if kws:
@@ -8688,7 +8840,7 @@ SUMMON_ONLY = r"Must be {} Summoned(?: with the above (?:Fusion )?[Mm]aterials)?
 SUMMON_SAME = (r"A Fusion Summon of this (?:card|monster) can only be (?:done|conducted) with the above "
                r"(?:Fusion Materials|Fusion Material Monsters|materials)\.",
                r"This monster can only be Special Summoned by Fusion Summon \(from the Extra Deck\)\.",
-               r"Must first be Fusion Summoned\.")
+               r"Must first be Fusion Summoned(?: with the above Fusion Materials)?\.")
 
 
 def summon_only(kind: str, text: str) -> tuple[str, bool]:

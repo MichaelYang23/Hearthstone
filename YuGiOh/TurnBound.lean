@@ -1781,6 +1781,7 @@ theorem State.destroying_core (s : State) (kill : Bool) (side : Side) (m foe : M
     refine Nat.le_trans (State.notice_core _ _) ?_
     rw [State.addPending_core, pendWeight_eq, List.length_map]
     have := m.fires_length side (.destroysByBattle foe.goesToGrave)
+    have h2 := List.length_filter_le (s.encores side m.id) (m.fires side (.destroysByBattle foe.goesToGrave))
     simp only [h.1, Bool.toNat_true]
     omega
   · omega
@@ -3210,6 +3211,17 @@ theorem State.smite_core (s : State) (who : Side) (z : Smite) (a : Nat) (d : Opt
     · exact Nat.le_refl _
   · exact Nat.le_refl _
 
+/-- 自己可以多攻击（`Effect.strikes`）不增加预算 -/
+theorem State.strikesBy_core (s : State) (who : Side) (k : Strikes) (id : Nat) :
+    (s.strikesBy who k id).core ≤ s.core := by
+  cases k with
+  | twice =>
+    have h : ∀ m : Monster, (if m.faceUp then { m with twice := true } else m).pot ≤ m.pot := by
+      intro m
+      split <;> exact Nat.le_refl _
+    exact Nat.le_trans (State.updateMonster_core_le _ _ _ _ h) (State.updateMonster_core_le _ _ _ _ h)
+  | encore foes => exact State.updateMonster_core_le s who id _ fun _ => Nat.le_refl _
+
 /-- 改变攻击对象的效果（`Effect.redirect`）：给与伤害、换攻击对象都不改变预算 -/
 theorem State.resolve_redirect_core (s : State) (who : Side) (z : Redirect) (r : Option Ref) (src : Option Source) :
     (s.resolve who (.redirect z) r src).core = s.core := by
@@ -3603,6 +3615,12 @@ theorem State.resolveSafe_core (s : State) (who : Side) (e : Effect) (r : Option
   | bounceCards fs u => cases he
   | rouse => cases he
   | redirect z => exact Nat.le_of_eq (State.resolve_redirect_core s who z r src)
+  | strikes k =>
+    rcases r with _ | r
+    · exact Nat.le_refl _
+    · cases r with
+      | monster id => exact State.strikesBy_core s who k id
+      | _ => exact Nat.le_refl _
   | smite z =>
     rcases r with _ | r
     · exact Nat.le_refl _
@@ -4713,11 +4731,21 @@ theorem State.addPending_nil {s : State} {ps : List Pend} (h : (s.addPending ps)
   simp only [State.addPending, segoc_length, List.length_append, List.length_nil] at hl
   exact ⟨List.eq_nil_of_length_eq_zero (by omega), List.eq_nil_of_length_eq_zero (by omega)⟩
 
+/-- 「只再 1 次可以继续攻击」（`State.rerun`）只记下 `State.encore` -/
+theorem State.rerun_core (s : State) (a d : Option Monster) : (s.rerun a d).core = s.core := by
+  unfold State.rerun
+  split <;> rfl
+
+theorem State.wc_rerun (s : State) (a d : Option Monster) : (s.rerun a d).SameWC s := by
+  unfold State.rerun
+  split <;> exact State.SameWC.refl _
+
 /-- 伤害步骤结束（`State.concludes`）：「伤害步骤结束时」的效果最多 8；没有诱发了的效果的话预算少了这次攻击留着的 -/
 theorem State.concludes_core (t : State) (b : Attack) (a d : Option Monster) :
     (t.concludes b a d).core + t.battleBudget ≤ t.core + 8 ∧
       ((t.concludes b a d).pending = [] → (t.concludes b a d).core + t.battleBudget ≤ t.core) := by
-  have h1 : (t.mourn.endDamageStep b).core + t.battleBudget ≤ t.core := by
+  have h1 : ((t.mourn.endDamageStep b).rerun a d).core + t.battleBudget ≤ t.core := by
+    rw [State.rerun_core]
     have h := t.mourn.endDamageStep_core' b
     have h2 := t.mourn_core
     have h3 : t.mourn.battleBudget = t.battleBudget := by
@@ -4730,21 +4758,22 @@ theorem State.concludes_core (t : State) (b : Attack) (a d : Option Monster) :
   · exact ⟨by omega, fun _ => h1⟩
   · rename_i h
     refine ⟨?_, fun hp => absurd (State.addPending_nil hp).2 (by simpa using h)⟩
-    have key : ∀ e : State, e.core ≤ (t.mourn.endDamageStep b).core →
+    have key : ∀ e : State, e.core ≤ ((t.mourn.endDamageStep b).rerun a d).core →
         (e.addPending (e.stopFires a d)).core + t.battleBudget ≤ t.core + 8 := by
       intro e he
       have := e.stopFires_weight a d
       rw [State.addPending_core]
       omega
-    have hc := State.setBattle_core (t.mourn.endDamageStep b) { b with step := .ended }
+    have hc := State.setBattle_core ((t.mourn.endDamageStep b).rerun a d) { b with step := .ended }
     exact key _ (by simp only [AttackStep.weight] at hc; omega)
 
 theorem State.concludes_wc (t : State) (b : Attack) (a d : Option Monster) :
     (t.concludes b a d).window = t.window ∧ (t.concludes b a d).chain = t.chain := by
   have h := State.wc_mourn (State.SameWC.refl t)
+  have h2 := State.wc_rerun (t.mourn.endDamageStep b) a d
   unfold State.concludes
   dsimp only
-  split <;> exact ⟨h.1, h.2.1⟩
+  split <;> exact ⟨h2.1.trans h.1, h2.2.1.trans h.2.1⟩
 
 theorem State.openWindow_budget (s : State) (ev : Event) (hev : windowWeight (some ev) = 0 := by rfl) :
     (s.openWindow ev).budget ≤ s.core + chainWeight s.chain + 2 := by
@@ -5949,30 +5978,34 @@ theorem State.attack_budget {s x : State} {i : Nat} {t : Option Nat} (hw : s.win
       simp only at h
       split at h
       · rename_i hok
-        simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hok
-        have hma := State.maxAttacks_le s a
-        let s1 := s.modifyPlayer .mine fun p =>
-          { p with monsters := updateAt (fun m => { m with attacks := m.attacks + 1 }) p.monsters i }
-        have h1 : s1.core + 33 ≤ s.core := by
+        simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, bne_iff_ne, decide_eq_true_eq] at hok
+        have h1 : (s.modifyPlayer .mine (·.declare i a.attacks)).core + 33 ≤ s.core := by
           have := potential_updateAt (fun m => { m with attacks := m.attacks + 1 }) hm
           simp only [Monster.pot, Monster.reserve_attacks, Monster.onceReserve_attacks] at this
-          simp only [s1, State.core, State.modifyPlayer, Player.weight, State.battleBudget]
-          omega
+          simp only [State.core, State.modifyPlayer, Player.declare, Player.weight, State.battleBudget]
+          by_cases h2 : 2 ≤ a.attacks
+          · simp only [h2, decide_true, Bool.toNat_true]
+            have := hok.1.1.2
+            omega
+          · simp only [h2, decide_false, Bool.toNat_false]
+            omega
         split at h
         · rename_i tgt _
           simp only [Option.some.injEq] at h
           subst h
-          have hb : ({ s1 with battle := some { attacker := a.id, target := tgt, foes := s.foeIds } } : State).core ≤
-              s1.core + 30 := by
+          have hch' : (s.modifyPlayer .mine (·.declare i a.attacks)).chain = s.chain := rfl
+          generalize s.modifyPlayer .mine (·.declare i a.attacks) = s1 at h1 hch' ⊢
+          generalize hu : ({ s1 with battle := some { attacker := a.id, target := tgt, foes := s.foeIds,
+                                                      chained := s.encore == some a.id },
+                                     lastAttacker := some a.id, lastTarget := tgt, hits := s.struck,
+                                     encore := none } : State) = u
+          have hb : u.core ≤ s1.core + 30 := by
+            subst hu
             simp only [State.core, State.battleBudget, AttackStep.weight]
             omega
-          have := State.openWindow_budget
-            ({ s1 with battle := some { attacker := a.id, target := tgt, foes := s.foeIds } } : State) .attackDeclared
-          have hch : chainWeight
-              ({ s1 with battle := some { attacker := a.id, target := tgt, foes := s.foeIds } } : State).chain =
-            chainWeight s.chain := rfl
-          show (({ s1 with battle := some { attacker := a.id, target := tgt, foes := s.foeIds } } : State).openWindow
-            .attackDeclared).budget < s.core + chainWeight s.chain
+          have := State.openWindow_budget u .attackDeclared
+          have hch : u.chain = s1.chain := by subst hu; rfl
+          rw [hch, hch'] at this
           omega
         · contradiction
       · contradiction
@@ -7454,13 +7487,13 @@ theorem State.mustReplay_spec {s : State} (h : s.mustReplay = true) : ∃ i t x,
   | some b =>
     simp only [hb, Option.bind_some, Option.any_eq_true, Bool.and_eq_true] at h
     obtain ⟨hph, a, ha, -, h⟩ := h
-    unfold State.hasAim at h
+    unfold State.canReaim at h
     obtain ⟨t, -, ht⟩ := List.any_eq_true.mp h
     obtain ⟨hid, hmem⟩ : a.id = b.attacker ∧ a ∈ s.me.monsters := by
       have h1 := List.find?_some ha
       exact ⟨by simpa using h1, List.mem_of_find?_eq_some ha⟩
     obtain ⟨i, hi⟩ := List.getElem?_of_mem hmem
-    cases hq : s.aimAt a t with
+    cases hq : s.reaim a t with
     | none => simp [hq] at ht
     | some x => exact ⟨i, t, _, by
         simp only [State.reattack, hb, hi, hid, hph, beq_self_eq_true, Bool.and_self, ↓reduceIte, hq]; rfl⟩

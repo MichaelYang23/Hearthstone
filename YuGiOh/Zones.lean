@@ -689,6 +689,34 @@ theorem State.ZonesOk.dropAttack {s : State} {b : Attack} (h : s.ZonesOk) : (s.d
   · exact State.ZonesOk.players h rfl rfl
   · exact h
 
+/-- 可以多攻击（`State.strikesBy`、`State.rerun`）：场上的卡不变 -/
+theorem State.ZonesOk.strikesBy {s : State} {who : Side} {k : Strikes} {id : Nat} (h : s.ZonesOk) :
+    (s.strikesBy who k id).ZonesOk := by
+  have hf : ∀ m : Monster, (if m.faceUp then { m with twice := true } else m).id = m.id := by
+    intro m; split <;> rfl
+  cases k with
+  | twice => exact State.ZonesOk.updateMonster hf (State.ZonesOk.updateMonster hf h)
+  | encore foes =>
+    exact State.ZonesOk.players (State.ZonesOk.updateMonster (side := who) (id := id)
+      (f := fun m => { m with limit := if foes && m.limit == .free then .noDirect else m.limit })
+      (fun _ => rfl) h) rfl rfl
+
+theorem State.ZonesOk.rerun {s : State} {a d : Option Monster} (h : s.ZonesOk) : (s.rerun a d).ZonesOk := by
+  unfold State.rerun
+  split
+  · exact State.ZonesOk.players h rfl rfl
+  · exact h
+
+/-- 宣言攻击（`Player.declare`）：场上的卡不变 -/
+theorem State.ZonesOk.declare {s t : State} {i n : Nat} (h : s.ZonesOk) (hme : t.me = s.me.declare i n)
+    (hopp : t.opp = s.opp) : t.ZonesOk := by
+  have h1 := State.ZonesOk.updateAt (who := .mine) (i := i)
+    (f := fun m => { m with attacks := m.attacks + 1 }) (fun _ => rfl) h
+  refine h1.same fun side => ?_
+  cases side
+  · exact ⟨by simp only [State.player, hme]; rfl, by simp only [State.player, hme]; rfl⟩
+  · exact ⟨by simp only [State.player, hopp]; rfl, by simp only [State.player, hopp]; rfl⟩
+
 /-- 改变攻击对象（`State.redirect`）：场上的卡不变 -/
 theorem State.ZonesOk.redirect {s : State} {x : Option Source} {d : Option Nat} (h : s.ZonesOk) :
     (s.redirect x d).ZonesOk := by
@@ -1442,6 +1470,9 @@ theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option 
       ⟨_ | ⟨a, _ | ⟨b, _ | ⟨c, l⟩⟩⟩⟩ <;>
       simp only [State.resolve, State.smiteBy] <;> first | exact h | exact h.smite
   | more m => simp only [State.resolve]; exact h.more who m r
+  | strikes k =>
+    rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
+      first | exact h | exact h.strikesBy
   | _ =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       zones_tac
@@ -1840,7 +1871,8 @@ theorem State.ZonesOk.battleBreak {s : State} (b : Attack) (h : s.ZonesOk) : (s.
 /-- 伤害步骤结束、战斗之后的窗口（`State.concludes`、`State.afterBattle`）：场上的卡不变 -/
 theorem State.ZonesOk.concludes {s : State} {b : Attack} {a d : Option Monster} (h : s.ZonesOk) :
     (s.concludes b a d).ZonesOk := by
-  have h1 : (s.mourn.endDamageStep b).ZonesOk := State.ZonesOk.endDamageStep (State.ZonesOk.mourn h)
+  have h1 : ((s.mourn.endDamageStep b).rerun a d).ZonesOk :=
+    State.ZonesOk.rerun (State.ZonesOk.endDamageStep (State.ZonesOk.mourn h))
   unfold State.concludes
   dsimp only
   split
@@ -2435,8 +2467,7 @@ theorem State.ZonesOk.turnAction {s x : State} {a : Action} (h : s.ZonesOk) (hx 
         · split at hx
           · simp only [Option.some.injEq] at hx
             subst hx
-            exact State.ZonesOk.players (State.ZonesOk.updateAt (who := .mine) (i := i)
-              (f := fun m => { m with attacks := m.attacks + 1 }) (fun _ => rfl) h) rfl rfl
+            exact h.declare rfl rfl
           · contradiction
         · contradiction
       · contradiction
@@ -2615,7 +2646,7 @@ theorem State.attack_not_blocked {s s' : State} {i : Nat} {t : Option Nat} (h : 
       split at hc
       · rename_i hok
         simp only [Bool.and_eq_true, Bool.not_eq_true'] at hok
-        exact ⟨a, rfl, hok.2⟩
+        exact ⟨a, rfl, hok.1.2⟩
       · contradiction
   · contradiction
 

@@ -254,7 +254,7 @@ import YuGiOh.TurnBound
   没有别的诱发效果的时候打开重新选择的窗口（`State.afterChain_replay`），没有变的话进入伤害步骤（`State.afterChain_declared`）。
   停止了的攻击、没有可以攻击的对象的攻击不能重新选择，就此结束（`State.canReplay_stopped`、`State.afterChain_no_replay`）。
   只能用这次攻击的怪兽选（`State.reattack_other`），不算新的攻击宣言（`State.reattack_spec`），选的对象和宣言攻击时的条件一样
-  （`State.aimAt_some`、`State.hasAim_empty`）；也可以不再攻击（`State.pass_replay`、`State.giveUp_spec`）。这时不能发动任何卡
+  （`State.aimAt_some`、`State.canReaim_empty`）；也可以不再攻击（`State.pass_replay`、`State.giveUp_spec`）。这时不能发动任何卡
   （`State.triggerOk_replay`）；选好之后「被选择为攻击对象时」的卡和效果又到了时点，「攻击宣言时」的没有
   （`State.triggerOk_replayed_attack`、`State.windowNews_replayed`、`State.windowNews_attackDeclared`）。
 * **必须攻击**（机巧兵 二三六）：还能攻击的时候不能结束战斗阶段（`State.mustAttack_iff`、`State.toMain2_mustAttack`），重新选择
@@ -631,6 +631,21 @@ import YuGiOh.TurnBound
   之后别的怪兽不能宣言攻击（`State.attackBlocked_only`）。灰翼龙的起动效果记着自己（`State.ignite_twice_ref`），已经能攻击 2 次、
   不能进入战斗阶段的话不能发动（`State.ignite_twice_none`），结算时还表侧表示的话记下（`State.resolve_twice`）。
   变成里侧表示的话消失（`Monster.turnSet_twice`），效果被无效也不消失（`Monster.negate_twice`）。
+* **可以向对方怪兽全部各作 1 次攻击**（阿修罗、究极恐兽……）：还没有攻击过的怪兽总能选（`State.strikeAt_attackAll`），攻击过的
+  不能再选（`State.attack_same`），直接攻击只看本来的攻击次数（`State.attack_direct_spent`），直接攻击过的话就没有这个效果了
+  （`State.attack_after_direct`）。宣言过的攻击都记着（`State.attack_struck`）。第 3 次以后的攻击用掉 `Player.effectsLeft`
+  （`State.attack_third`、`Player.declare_effectsLeft`）。攻击变成了直接攻击、攻击次数又不允许的话要重新选择攻击对象
+  （`State.stays_direct_spent`；星光体障壁）。究极恐兽能攻击的时候别的怪兽不能攻击（`State.attack_crowded`、
+  `State.crowded_same`）。
+* **只再 1 次可以继续攻击**（核成双刀手、破灭之女神 露茵、双剑破坏者……）：条件是只攻击过 1 次、不能攻击 2 次、攻击表示
+  （`State.canEncore_facts`），冥界浊龙 龙叹还要对方场上有怪兽（`State.canEncore_foes_empty`）、之后不能直接攻击
+  （`State.strikesBy_foes`）。不是攻击的怪兽的不诱发（`State.encores_opp`；别的效果不看：`State.encores_other`）。
+  处理的时候记下（`State.resolve_encore`），不管哪只怪兽下一次宣言攻击就没有了（`State.attack_struck`）。双剑破坏者、熔岩双杀手
+  不是发动的效果，只看向守备表示怪兽的攻击（`State.rerun_encore`、`State.rerun_attack`、`State.rerun_direct`）。
+* **一起收录的**：墓地的条件满足时的贯穿（`State.piercingOf_pierceIf`；熔岩双杀手）、对方场上有怪兽时攻击 2 次
+  （`State.maxAttacks_twiceFoe`；三子太阳 赫利俄斯）、场上有某种怪兽时才诱发（`State.trigCond_field`；元素龙）、只在战斗阶段的
+  「对方不能发动」（`State.holds_inBattle`；古代的机械混沌巨人）、对方不受战斗伤害（`Monster.takes_noDeals`；神机王 乌尔）、
+  两个卡名都可以（`CardFilter.matches_orName`；世界末日）。
 * **自己场上的怪兽被战斗破坏时**（英雄标记、命运标记、子机猎手、黑翼雷电、小道里的牲祭）：只在伤害计算之后的
   战斗破坏之后的窗口里，被破坏的怪兽里有自己的、满足条件的（`State.triggerOk_battleDestroyed`）；这个窗口里不能
   发动「没有条件」的卡（`State.triggerOk_free_lost`）。衍生物不算送去了墓地（`Lost.when_token`）。子机猎手回复
@@ -1599,6 +1614,24 @@ theorem State.Frame.endDamageStep {s t : State} {b : Attack} (h : s.Frame t) : s
       { m with battled := true, pos := if m.spec.defAfterAttack && m.pos == .attack then .defense else m.pos })
       h).trans ⟨⟨rfl, Or.inl rfl, rfl, id, id, id⟩, rfl, rfl, rfl, rfl, rfl⟩
 
+/-- 自己可以多攻击（`State.strikesBy`）：框架不变 -/
+theorem State.Frame.strikesBy (s : State) (who : Side) (k : Strikes) (id : Nat) : s.Frame (s.strikesBy who k id) := by
+  have h0 := State.Frame.refl s
+  cases k with
+  | twice =>
+    exact State.Frame.updateMonster (State.Frame.updateMonster h0 (by zone_tac)) (by zone_tac)
+  | encore foes =>
+    exact (State.Frame.updateMonster (side := who) (id := id)
+      (f := fun m => { m with limit := if foes && m.limit == .free then .noDirect else m.limit }) h0).trans
+      ⟨⟨rfl, Or.inl rfl, rfl, fun h => h, fun h => h, fun h => h⟩, rfl, rfl, rfl, rfl, rfl⟩
+
+/-- 只再 1 次可以继续攻击（`State.rerun`）：框架不变 -/
+theorem State.Frame.rerun {s t : State} {a d : Option Monster} (h : s.Frame t) : s.Frame (t.rerun a d) := by
+  unfold State.rerun
+  split
+  · exact h.trans ⟨⟨rfl, Or.inl rfl, rfl, fun h => h, fun h => h, fun h => h⟩, rfl, rfl, rfl, rfl, rfl⟩
+  · exact h
+
 theorem State.Frame.endAttack {s t : State} {b : Attack} {endBattle : Bool} (h : s.Frame t) :
     s.Frame (if endBattle then (t.dropAttack b).endBattlePhase else t.dropAttack b) := by
   have h1 : s.Frame (t.dropAttack b) := State.Frame.dropAttack h
@@ -2397,6 +2430,9 @@ theorem State.resolve_frame (s : State) (who : Side) (e : Effect) (r : Option Re
         | exact State.Frame.refl s
         | exact State.Frame.smite s who z _ _ src
   | more m => simp only [State.resolve]; exact State.Frame.more s who m r
+  | strikes k =>
+    rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
+      first | exact State.Frame.refl s | exact State.Frame.strikesBy s who k id
   | _ =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       frame_tac
@@ -2687,7 +2723,8 @@ theorem State.battleBreak_frame (s : State) (b : Attack) : s.Frame (s.battleBrea
 /-- 伤害步骤结束（`State.concludes`）：框架不变 -/
 theorem State.Frame.concludes {s t : State} {b : Attack} {a d : Option Monster} (h : s.Frame t) :
     s.Frame (t.concludes b a d) := by
-  have h1 : s.Frame (t.mourn.endDamageStep b) := State.Frame.endDamageStep (State.Frame.mourn h)
+  have h1 : s.Frame ((t.mourn.endDamageStep b).rerun a d) :=
+    State.Frame.rerun (State.Frame.endDamageStep (State.Frame.mourn h))
   unfold State.concludes
   dsimp only
   split
@@ -9479,6 +9516,27 @@ theorem State.defOf_updateMonster (s : State) (side : Side) (id : Nat) (f : Mons
     State.defPerLoss_none _ _ _ hm, State.battleMod_nil _ _ _ hi, State.auraPer_nil _ _ hq, State.auraPer_nil _ _ hq',
     State.clashMods_nil _ _ _ hq, State.clashMods_nil _ _ _ hq', State.flux_nil _ _ _ hq, State.flux_nil _ _ _ hq']
 
+/-- 场上的怪兽怎么变，墓地的条件（`GraveCond.holds`）不变 -/
+theorem GraveCond.holds_congr {k : GraveCond} {s t : State} {who : Side} (h1 : t.me.grave = s.me.grave)
+    (h2 : t.opp.grave = s.opp.grave) : k.holds t who = k.holds s who := by
+  have h : ∀ w : Side, (t.player w).grave = (s.player w).grave := by intro w; cases w <;> assumption
+  simp only [GraveCond.holds, h]
+
+theorem GraveCond.any_holds_updateMonster (o : Option GraveCond) (s : State) (side : Side) (id : Nat)
+    (f : Monster → Monster) (who : Side) :
+    o.any (·.holds (s.updateMonster side id f) who) = o.any (·.holds s who) := by
+  cases o with
+  | none => rfl
+  | some k => exact GraveCond.holds_congr (by cases side <;> rfl) (by cases side <;> rfl)
+
+theorem GraveCond.any_holds_flipTo (o : Option GraveCond) (s : State) (side : Side) (id : Nat) (pos : Position)
+    (who : Side) : o.any (·.holds (s.flipTo side id pos) who) = o.any (·.holds s who) := by
+  cases o with
+  | none => rfl
+  | some k =>
+    refine GraveCond.holds_congr ?_ ?_ <;> unfold State.flipTo <;> split <;> try rfl
+    all_goals dsimp only; split <;> cases side <;> rfl
+
 theorem State.piercingOf_updateMonster (s : State) (side : Side) (id : Nat) (f : Monster → Monster)
     (who : Side) (m : Monster)
     (hn : ∀ c ∈ (s.player side).monsters, c.id = id → c.spec.noTraps = false ∧ (f c).spec.noTraps = false)
@@ -9486,7 +9544,8 @@ theorem State.piercingOf_updateMonster (s : State) (side : Side) (id : Nat) (f :
     (hy : ∀ c ∈ (s.player side).monsters, c.id = id → (f c).spec.exempts = [] ∧ (f c).immunes = [])
     (hz : m.immunes = []) :
     (s.updateMonster side id f).piercingOf who m = s.piercingOf who m := by
-  simp only [State.piercingOf, State.mods_updateMonster _ _ _ _ hn, State.deaf_nil _ _ _ he hz,
+  simp only [State.piercingOf, GraveCond.any_holds_updateMonster, State.mods_updateMonster _ _ _ _ hn,
+    State.deaf_nil _ _ _ he hz,
     State.deaf_nil _ _ _ (State.noImmune_updateMonster s side id f he hy) hz]
 
 /-- 翻开怪兽：要么什么都没变（没有这只怪兽），要么改变它的表示形式，可能再加上诱发的反转效果 -/
@@ -9593,7 +9652,7 @@ theorem State.battleAtk_flipTo (s : State) (side : Side) (id : Nat) (pos : Posit
 theorem State.piercingOf_flipTo (s : State) (side : Side) (id : Nat) (pos : Position) (who : Side)
     (m : Monster) (hn : ∀ c ∈ (s.player side).monsters, c.id = id → c.spec.noTraps = false) (he : s.noImmune)
     (hz : m.immunes = []) : (s.flipTo side id pos).piercingOf who m = s.piercingOf who m := by
-  simp only [State.piercingOf, State.mods_flipTo _ _ _ _ _ _ hn, State.deaf_nil _ _ _ he hz,
+  simp only [State.piercingOf, GraveCond.any_holds_flipTo, State.mods_flipTo _ _ _ _ _ _ hn, State.deaf_nil _ _ _ he hz,
     State.deaf_nil _ _ _ (State.noImmune_flipTo s side id pos he) hz]
 
 /-- **朱罗纪原角龙**：`faceDown` 为真时场上里侧表示的怪兽也数 -/
@@ -9741,22 +9800,29 @@ theorem State.battleAtk_eq (s : State) (b : Attack) (a : Monster) (hz : b.zeroAt
 
 /-- 两只怪兽都没有改变战斗伤害的效果的话，受到的就是算出来的差值（`Monster.takes`） -/
 theorem Monster.takes_full (d m : Monster) (n : Nat) (hd : d.spec.noBattleDamage = false)
-    (hw : d.wards.any (·.calm) = false) (ht : d.spec.halfTakes = false) (hm : m.spec.halfDeals = false) :
-    d.takes m n = n := by
-  simp only [Monster.takes, Monster.battleDamage, Monster.deals, hd, hw, ht, hm, Bool.or_self, Bool.false_eq_true,
-    ↓reduceIte]
+    (hw : d.wards.any (·.calm) = false) (ht : d.spec.halfTakes = false) (hm : m.spec.halfDeals = false)
+    (hq : m.spec.noDeals = false) : d.takes m n = n := by
+  simp only [Monster.takes, Monster.battleDamage, Monster.deals, hd, hw, ht, hm, hq, Bool.or_self, Bool.false_eq_true,
+    Bool.false_and, ↓reduceIte]
 
 /-- **雷帝神**：它给与对方怪兽的控制者的战斗伤害变成一半（小数舍去） -/
 theorem Monster.takes_halfDeals (d m : Monster) (n : Nat) (hd : d.spec.noBattleDamage = false)
-    (hw : d.wards.any (·.calm) = false) (hm : m.spec.halfDeals = true) : d.takes m n = n / 2 := by
-  simp only [Monster.takes, Monster.battleDamage, Monster.deals, hd, hw, hm, Bool.or_self, Bool.false_eq_true,
-    ↓reduceIte]
+    (hw : d.wards.any (·.calm) = false) (hm : m.spec.halfDeals = true) (hq : m.spec.noDeals = false) :
+    d.takes m n = n / 2 := by
+  simp only [Monster.takes, Monster.battleDamage, Monster.deals, hd, hw, hm, hq, Bool.or_self, Bool.false_eq_true,
+    Bool.not_false, Bool.and_true, ↓reduceIte]
   split <;> rfl
 
 /-- **光子法阵师**：它进行的战斗中自己受到的战斗伤害变成一半（小数舍去），对方的怪兽是雷帝神也只算一次一半 -/
 theorem Monster.takes_halfTakes (d m : Monster) (n : Nat) (hd : d.spec.noBattleDamage = false)
-    (hw : d.wards.any (·.calm) = false) (ht : d.spec.halfTakes = true) : d.takes m n = n / 2 := by
-  simp only [Monster.takes, Monster.battleDamage, hd, hw, ht, Bool.or_self, Bool.false_eq_true, ↓reduceIte]
+    (hw : d.wards.any (·.calm) = false) (ht : d.spec.halfTakes = true) (hq : m.spec.noDeals = false) :
+    d.takes m n = n / 2 := by
+  simp only [Monster.takes, Monster.battleDamage, hd, hw, ht, hq, Bool.or_self, Bool.false_eq_true, Bool.not_false,
+    Bool.and_true, ↓reduceIte]
+
+/-- **神机王 乌尔**：它进行的战斗中对方不受战斗伤害，对方的怪兽有什么效果都一样 -/
+theorem Monster.takes_noDeals (d m : Monster) (n : Nat) (hq : m.spec.noDeals = true) : d.takes m n = 0 := by
+  simp [Monster.takes, Monster.battleDamage, Monster.deals, hq]
 
 /-- 没有灵魂障壁这样的效果（`State.calmed`）的话，战斗给与的伤害不变 -/
 theorem State.soaks_full (s : State) (side : Side) (n : Nat) (h : s.calmed side = false) : s.soaks side n = n := by
@@ -10049,7 +10115,8 @@ theorem State.destroying_gone (s : State) (kill : Bool) (side : Side) (m foe : M
 
 /-- **战斗破坏对方怪兽时**（死魔袋獾、长毛兽化石）：攻击表示之间，攻击的怪兽攻击力高、对方的怪兽真的被破坏了的话，
 还在场上的攻击的怪兽的「战斗破坏对方怪兽时」的效果诱发，和被破坏的怪兽诱发的效果按 SEGOC 的顺序排在一起。
-「给与被破坏的怪兽的攻击力的伤害」这样的效果按被破坏的怪兽 `d` 算好（`Pend.withFoe`）。
+「给与被破坏的怪兽的攻击力的伤害」这样的效果按被破坏的怪兽 `d` 算好（`Pend.withFoe`）；「只再 1 次可以继续攻击」的条件
+不满足的话不诱发（`State.encores`）。
 （场上有会诱发的魔法陷阱卡的话它们的效果也排进去，所以这里不算） -/
 theorem State.fight_destroys (s : State) (b : Attack) (a d : Monster) (hpos : d.pos = .attack)
     (hlt : s.atkOf .opp d < s.battleAtk b a) (hk : s.battleKills .opp d.id (s.battleAtk b a) = true)
@@ -10057,7 +10124,8 @@ theorem State.fight_destroys (s : State) (b : Attack) (a d : Monster) (hpos : d.
     (hq : (s.battleDestroy .opp d.id (s.battleAtk b a)).unwatched = true) :
     (s.fight b a d).pending =
       segoc ((s.battleDestroy .opp d.id (s.battleAtk b a)).pending ++
-        (a.fires .mine (.destroysByBattle d.goesToGrave)).map (Pend.withFoe d)) := by
+        ((a.fires .mine (.destroysByBattle d.goesToGrave)).filter
+          ((s.battleDestroy .opp d.id (s.battleAtk b a)).encores .mine a.id)).map (Pend.withFoe d)) := by
   have hme := State.battleDestroy_opp_meMonsters s d.id (s.battleAtk b a)
   have ha2 : ((s.battleDestroy .opp d.id (s.battleAtk b a)).player .mine).monster? a.id = some a := by
     simpa [State.player, Player.monster?, hme] using ha
@@ -10065,7 +10133,9 @@ theorem State.fight_destroys (s : State) (b : Attack) (a d : Monster) (hpos : d.
     simp [ha2]
   simp only [State.fight, hpos, hlt, ↓reduceIte, State.destroying, hk, ha', Bool.true_and]
   have hq' : ((s.battleDestroy .opp d.id (s.battleAtk b a)).addPending
-      ((a.fires .mine (.destroysByBattle d.goesToGrave)).map (Pend.withFoe d))).unwatched = true := hq
+      (((a.fires .mine (.destroysByBattle d.goesToGrave)).filter
+        ((s.battleDestroy .opp d.id (s.battleAtk b a)).encores .mine a.id)).map
+          (Pend.withFoe d))).unwatched = true := hq
   rw [State.notice_unwatched hq']
   rw [State.hurtBy_pending_none _ .opp _ _ _ _ a (by simpa [State.addPending, State.player, Side.other] using ha2) hw
     hq']
@@ -10263,7 +10333,7 @@ theorem State.direct_attack_cond {s s' : State} {i : Nat} (h : s.step (.attack i
         split at hc
         · split at hc
           · rename_i hx
-            exact ⟨a, ha, (State.aimAt_none hx).1⟩
+            exact ⟨a, ha, (State.aimAt_none (State.aimAt_of_filter hx)).1⟩
           · contradiction
         · contradiction
       · contradiction
@@ -10274,7 +10344,7 @@ theorem State.direct_attack_cond {s s' : State} {i : Nat} (h : s.step (.attack i
       split at hc
       · split at hc
         · rename_i hx
-          exact ⟨a, ha, (State.aimAt_none hx).1⟩
+          exact ⟨a, ha, (State.aimAt_none (State.aimAt_of_filter hx)).1⟩
         · contradiction
       · contradiction
     · contradiction
@@ -11397,16 +11467,17 @@ theorem State.stopAttack_later {s : State} {b : Attack} (hb : s.battle = some b)
   have : (b.step == AttackStep.declared) = false := by simpa using hs
   simp [State.stopAttack, hb, this]
 
-/-- 攻击的怪兽还能进行攻击，对方场上的怪兽和选攻击对象的时候（`Attack.foes`）一样，直接攻击的话还能直接攻击：攻击不停止，
-也不用重新选择攻击对象 -/
+/-- 攻击的怪兽还能进行攻击，对方场上的怪兽和选攻击对象的时候（`Attack.foes`）一样，直接攻击的话还能直接攻击，攻击次数也允许
+（`State.stays`）：攻击不停止，也不用重新选择攻击对象 -/
 theorem State.stopAttack_able {s : State} {b : Attack} {m : Monster} (hb : s.battle = some b)
-    (hm : s.me.monster? b.attacker = some m) (ha : s.attackable .mine m = true) (hf : s.foeIds = b.foes)
-    (hd : b.target = none → s.staysDirect b m = true) : s.stopAttack = s := by
+    (hm : s.me.monster? b.attacker = some m) (ha : s.attackable .mine m = true) (hc : s.crowded m = false)
+    (hf : s.foeIds = b.foes) (hd : b.target = none → s.staysDirect b m = true) (hn : s.stays m b.target = true) :
+    s.stopAttack = s := by
   have : (b.target.isNone && !(s.me.monster? b.attacker).any (s.staysDirect b)) = false := by
     cases ht : b.target with
     | none => simp [hm, hd ht]
     | some _ => rfl
-  simp only [State.stopAttack, hb, hm, Option.any_some, ha, hf]
+  simp only [State.stopAttack, hb, hm, Option.any_some, ha, hc, hf, hn]
   simp [hm] at this
   simp
   intros
@@ -11416,22 +11487,22 @@ theorem State.stopAttack_able {s : State} {b : Attack} {m : Monster} (hb : s.bat
 `State.foeIds`），攻击的怪兽还能进行攻击的话，这次攻击记下「要重新选择」（`Attack.rolled`），之后变回来也一样 -/
 theorem State.stopAttack_rolls {s : State} {b : Attack} {m : Monster} (hb : s.battle = some b)
     (hs : b.step = .declared) (hm : s.me.monster? b.attacker = some m) (ha : s.attackable .mine m = true)
-    (hf : s.foeIds ≠ b.foes) : s.stopAttack.battle = some { b with rolled := true } := by
-  simp [State.stopAttack, hb, hs, hm, ha, hf]
+    (hc : s.crowded m = false) (hf : s.foeIds ≠ b.foes) : s.stopAttack.battle = some { b with rolled := true } := by
+  simp [State.stopAttack, hb, hs, hm, ha, hc, hf]
 
 /-- 直接攻击宣言之后不能直接攻击了（条件不满足了）的话，也要重新选择 -/
 theorem State.stopAttack_rolls_direct {s : State} {b : Attack} {m : Monster} (hb : s.battle = some b)
     (hs : b.step = .declared) (hm : s.me.monster? b.attacker = some m) (ha : s.attackable .mine m = true)
-    (ht : b.target = none) (hd : s.staysDirect b m = false) :
+    (hc : s.crowded m = false) (ht : b.target = none) (hd : s.staysDirect b m = false) :
     s.stopAttack.battle = some { b with rolled := true } := by
-  simp [State.stopAttack, hb, hs, hm, ha, ht, hd]
+  simp [State.stopAttack, hb, hs, hm, ha, hc, ht, hd]
 
 /-- **攻击停止**：伤害步骤之前，攻击的怪兽不在自己场上了（离场、控制权变了），或者不能进行攻击了（不是攻击表示、被六芒星之咒缚
 束缚了）的话，这次攻击记下「停止了」（`Attack.stopped`） -/
 theorem State.stopAttack_marks {s : State} {b : Attack} (hb : s.battle = some b) (hs : b.step = .declared)
     (h : ∀ m, s.me.monster? b.attacker = some m → s.attackable .mine m = false) :
     s.stopAttack.battle = some { b with stopped := true } := by
-  have : (s.me.monster? b.attacker).any (s.attackable .mine) = false := by
+  have : (s.me.monster? b.attacker).any (fun a => s.attackable .mine a && !s.crowded a) = false := by
     cases hm : s.me.monster? b.attacker with
     | none => rfl
     | some m => simp [h m hm]
@@ -15281,14 +15352,17 @@ theorem FoeStat.of_level_zero (n : Nat) (m : Monster) (h : m.spec.level = 0) : (
   simp [FoeStat.of, h]
 
 /-- **战斗破坏对方怪兽时诱发的效果**：攻击的怪兽 `a` 战斗破坏了攻击表示的 `d`、自己还在场上的话（见 `State.fight_destroys`），
-它的「给与被破坏的怪兽的攻击力的伤害」的效果按 `d` 算好排进待处理的队列 -/
+它的「给与被破坏的怪兽的攻击力的伤害」的效果按 `d` 算好排进待处理的队列（「只再 1 次可以继续攻击」要看条件，
+`State.encores`；别的效果都算） -/
 theorem State.fight_destroys_foe (s : State) (b : Attack) (a d : Monster) (hpos : d.pos = .attack)
     (hlt : s.atkOf .opp d < s.battleAtk b a) (hk : s.battleKills .opp d.id (s.battleAtk b a) = true)
     (ha : s.me.monster? a.id = some a) (hw : a.fires .mine (.battleDamage false) = [])
     (hq : (s.battleDestroy .opp d.id (s.battleAtk b a)).unwatched = true) {p : Pend}
-    (hp : p ∈ a.fires .mine (.destroysByBattle d.goesToGrave)) : p.withFoe d ∈ (s.fight b a d).pending := by
+    (hp : p ∈ a.fires .mine (.destroysByBattle d.goesToGrave))
+    (he : (s.battleDestroy .opp d.id (s.battleAtk b a)).encores .mine a.id p = true) :
+    p.withFoe d ∈ (s.fight b a d).pending := by
   rw [State.fight_destroys s b a d hpos hlt hk ha hw hq, mem_segoc]
-  exact List.mem_append_right _ (List.mem_map_of_mem hp)
+  exact List.mem_append_right _ (List.mem_map_of_mem (List.mem_filter.2 ⟨hp, he⟩))
 
 /-! ## 被对方的攻击破坏时、墓地里卡名不同的怪兽、连击 -/
 
@@ -15347,32 +15421,44 @@ theorem State.markCombo_eq_map (s : State) (hp : s.phase = .main1) (hc : 2 ≤ s
     case summoning ids k l f => exact absurd hwin (hw ids k l f)
     all_goals by_cases h : (m.spec.combo && m.faceUp) = true <;> simp [h]
 
-/-- 宣言攻击的怪兽这回合的攻击次数还没用完（`State.maxAttacks`：被给了攻击 2 次的话 2 次） -/
-theorem State.attack_lt {s x : State} {i : Nat} {t : Option Nat} (h : s.attack i t = some x) :
-    ∃ a, s.me.monsters[i]? = some a ∧ a.attacks < s.maxAttacks a := by
+/-- 宣言攻击的怪兽的攻击次数允许这次攻击（`State.allows`） -/
+theorem State.attack_allows {s x : State} {i : Nat} {t : Option Nat} (h : s.attack i t = some x) :
+    ∃ a d, s.me.monsters[i]? = some a ∧ s.aimAt a t = some d ∧
+      s.allows a a.attacks s.struck (s.encore == some a.id) d = true := by
   unfold State.attack at h
   split at h
   · split at h
     · rename_i a ha
       split at h
-      · rename_i hok
-        simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq, Bool.not_eq_true'] at hok
-        exact ⟨a, ha, hok.1.2⟩
+      · split at h
+        · rename_i d hd
+          exact ⟨a, d, ha, Option.filter_eq_some_iff.1 hd⟩
+        · contradiction
       · contradiction
     · contradiction
   · contradiction
 
+/-- 宣言攻击的怪兽这回合的攻击次数还没用完（`State.maxAttacks`：被给了攻击 2 次的话 2 次）；可以向全部怪兽各作 1 次攻击的
+（`MonsterSpec.attackAll`）、「只再 1 次可以继续攻击」的（`State.encore`）不算 -/
+theorem State.attack_lt {s x : State} {i : Nat} {t : Option Nat} {a : Monster} (h : s.attack i t = some x)
+    (ha : s.me.monsters[i]? = some a) (hf : a.spec.attackAll = false) (he : s.encore ≠ some a.id) :
+    a.attacks < s.maxAttacks a := by
+  obtain ⟨b, d, hb, -, hd⟩ := State.attack_allows h
+  rw [ha] at hb
+  cases hb
+  simpa [State.allows, hf, he] using hd
+
 /-- **没有记下 2 环以上的连锁的「连击」怪兽只能攻击 1 次**（别的卡没有给它攻击 2 次的话：`State.maxAttacks_of`） -/
 theorem State.attack_combo_once (s : State) (i : Nat) (t : Option Nat) (a : Monster)
     (ha : s.me.monsters[i]? = some a) (hc : a.spec.combo = true) (hm : a.comboed = false) (h1 : 1 ≤ a.attacks)
-    (ht : (a.twice || s.auraTwice a || a.spec.twiceWith.any s.environment) = false) :
+    (hf : a.spec.attackAll = false) (he : s.encore ≠ some a.id)
+    (ht : (a.twice || s.auraTwice a || a.spec.twiceWith.any s.environment ||
+      (a.spec.twiceFoe && !s.opp.monsters.isEmpty)) = false) :
     s.attack i t = none := by
   cases h : s.attack i t with
   | none => rfl
   | some x =>
-    obtain ⟨b, hb, hlt⟩ := State.attack_lt h
-    rw [ha] at hb
-    cases hb
+    have hlt := State.attack_lt h ha hf he
     simp only [State.maxAttacks, ht, Bool.false_eq_true, ↓reduceIte, Monster.maxAttacks_combo a hc, hm] at hlt
     simp at hlt
     omega
@@ -15389,7 +15475,7 @@ theorem State.attack_screened (s : State) (i j : Nat) (d : Monster) (hd : s.opp.
   · split
     · rename_i a ha
       split
-      · simp [State.aimAt, hd, h a ha]
+      · simp [State.strikeAt, State.aimAt, hd, h a ha]
       · rfl
     · rfl
   · rfl
@@ -15402,10 +15488,10 @@ theorem State.attack_all_screened (s : State) (i : Nat) (t : Option Nat) (a : Mo
     (hall : ∀ a, s.me.monsters[i]? = some a → ∀ d ∈ s.opp.monsters, s.screened .opp d (s.deaf .mine a) = true) :
     s.attack i t = none := by
   cases t with
-  | none => simp [State.attack, State.aimAt, ha, hd]
+  | none => simp [State.attack, State.strikeAt, State.aimAt, ha, hd]
   | some j =>
     cases hj : s.opp.monsters[j]? with
-    | none => simp [State.attack, State.aimAt, hj, ha]
+    | none => simp [State.attack, State.strikeAt, State.aimAt, hj, ha]
     | some d => exact State.attack_screened s i j d hj fun a ha => hall a ha d (List.mem_of_getElem? hj)
 
 /-- 「对方不能选择这张卡以外的满足 `f` 的怪兽作为攻击对象」（`Screen.others`）：表侧表示的 `c` 保护同一方场上满足 `f`
@@ -15515,7 +15601,7 @@ theorem State.canDirect_negate (s : State) (a : Monster) (hne : s.opp.monsters �
 /-- **宣言攻击**：不能直接攻击的怪兽不能宣言直接攻击 -/
 theorem State.attack_direct_none (s : State) (i : Nat) (a : Monster) (ha : s.me.monsters[i]? = some a)
     (hd : s.canDirect a = false) : s.attack i none = none := by
-  simp [State.attack, State.aimAt, ha, hd]
+  simp [State.attack, State.strikeAt, State.aimAt, ha, hd]
 
 /-- **攻击中止**：直接攻击的话，战斗步骤结束时还要能直接攻击（对方场上出现了怪兽、条件不满足了的话这次攻击结束；
 ygopro 的 `confirm_attack_target` 也重新算 `direct_attackable`） -/
@@ -16096,7 +16182,8 @@ theorem State.maxAttacks_environment (s : State) (who : Side) (m : Monster) (n :
 /-- 都没有的话和以前一样（`Monster.maxAttacks`：攻击两次的怪兽、记下了连锁的「连击」怪兽 2 次，别的 1 次）。
 有几个也只是 2 次，不叠加（`State.maxAttacks_le`） -/
 theorem State.maxAttacks_of (s : State) (m : Monster)
-    (h : (m.twice || s.auraTwice m || m.spec.twiceWith.any s.environment) = false) :
+    (h : (m.twice || s.auraTwice m || m.spec.twiceWith.any s.environment ||
+      (m.spec.twiceFoe && !s.opp.monsters.isEmpty)) = false) :
     s.maxAttacks m = m.maxAttacks := by
   simp only [State.maxAttacks, h, Bool.false_eq_true, ↓reduceIte]
 
@@ -16138,11 +16225,11 @@ theorem State.attackBlocked_only (s : State) (side : Side) (m : Monster) (id : N
   exact Or.inl (Or.inl (Or.inr ⟨id, h, fun e => hne e.symm⟩))
 
 /-- **灰翼龙**：「这张卡可以攻击 2 次」的起动效果记着的是发动的怪兽自己（`IgnEffect.selfRef`，不是对象），
-加入连锁的这一环的效果是 `Effect.twice` -/
+加入连锁的这一环的效果是 `Strikes.twice` -/
 theorem State.ignite_twice_ref {s x : State} {i : Nat} {ts : List Nat} {tg : Option Target} {m : Monster}
     {g : IgnAbility} (hm : s.me.monsters[i]? = some m) (hg : m.spec.ignition = some g)
     (he : g.effect = .trig .twice) (h : s.ignite i ts tg = some x) :
-    ∃ l rest, x.chain = l :: rest ∧ l.effect = .twice ∧ l.ref = some (.monster m.id) ∧ l.mon = some m.id := by
+    ∃ l rest, x.chain = l :: rest ∧ l.effect = .strikes .twice ∧ l.ref = some (.monster m.id) ∧ l.mon = some m.id := by
   unfold State.ignite at h
   rw [hm] at h
   simp only [hg] at h
@@ -16166,11 +16253,12 @@ theorem State.ignite_twice_none {s : State} {i : Nat} {ts : List Nat} {tg : Opti
 
 /-- 结算时它还表侧表示在场上的话这回合可以攻击 2 次 -/
 theorem State.resolve_twice (s : State) (who side : Side) (id : Nat) :
-    ∀ m ∈ ((s.resolve who .twice (some (.monster id))).player side).monsters, m.id = id → m.faceUp = true →
+    ∀ m ∈ ((s.resolve who (.strikes .twice) (some (.monster id))).player side).monsters, m.id = id → m.faceUp = true →
       m.twice = true := by
   intro m hm hid hf
   cases side <;>
-    simp only [State.resolve, State.updateMonster, State.modifyPlayer, State.player, List.mem_map] at hm <;>
+    simp only [State.resolve, State.strikesBy, State.updateMonster, State.modifyPlayer, State.player,
+      List.mem_map] at hm <;>
     obtain ⟨a, -, rfl⟩ := hm <;> by_cases h1 : a.id = id <;> by_cases h2 : a.faceUp = true <;> simp_all
 
 /-- 变成里侧表示的话消失（ygopro 的 `RESETS_STANDARD` 里有 `RESET_TURN_SET`） -/
@@ -16913,7 +17001,7 @@ theorem State.attack_onlyDirect (s : State) (i j : Nat) (a : Monster) (ha : s.me
     simp only [State.aimAt, h, Bool.true_or, ↓reduceIte]
     cases s.opp.monsters[j]? <;> rfl
   unfold State.attack
-  simp [ha, ht]
+  simp [State.strikeAt, ha, ht]
 
 /-! ## 只影响之后的回合的效果（八汰乌、伟大天狗、火之迦具土、磨破罗魏） -/
 
@@ -18903,22 +18991,24 @@ theorem State.stopFire_gone (s : State) (side : Side) (atk : Bool) (m : Monster)
       if m.foreign then [] else (m.fires side (.clash .stop atk)).map fun p => { p with mon := none } := by
   simp [State.stopFire, hx]
 
-/-- 「伤害步骤结束时」没有效果诱发的话，这次战斗就结束了 -/
+/-- 「伤害步骤结束时」没有效果诱发的话，这次战斗就结束了（「只再 1 次可以继续攻击」的话记下，`State.rerun`） -/
 theorem State.concludes_quiet {s : State} {b : Attack} {a d : Option Monster}
-    (h : ({ s.mourn.endDamageStep b with battle := some { b with step := .ended } } : State).stopFires a d = []) :
-    s.concludes b a d = s.mourn.endDamageStep b := by
+    (h : ({ (s.mourn.endDamageStep b).rerun a d with
+      battle := some { b with step := .ended } } : State).stopFires a d = []) :
+    s.concludes b a d = (s.mourn.endDamageStep b).rerun a d := by
   simp [State.concludes, h]
 
 /-- **诱发的话**：战斗还留着（`AttackStep.ended`），等诱发的效果处理完 -/
 theorem State.concludes_fires {s : State} {b : Attack} {a d : Option Monster}
-    (h : ({ s.mourn.endDamageStep b with battle := some { b with step := .ended } } : State).stopFires a d ≠ []) :
+    (h : ({ (s.mourn.endDamageStep b).rerun a d with
+      battle := some { b with step := .ended } } : State).stopFires a d ≠ []) :
     (s.concludes b a d).battle = some { b with step := .ended } ∧
-      (s.concludes b a d).me = (s.mourn.endDamageStep b).me ∧
-      (s.concludes b a d).opp = (s.mourn.endDamageStep b).opp := by
-  have : (({ s.mourn.endDamageStep b with battle := some { b with step := .ended } } : State).stopFires a d).isEmpty =
-      false := by
-    cases hq : ({ s.mourn.endDamageStep b with battle := some { b with step := .ended } } : State).stopFires a d <;>
-      simp_all
+      (s.concludes b a d).me = ((s.mourn.endDamageStep b).rerun a d).me ∧
+      (s.concludes b a d).opp = ((s.mourn.endDamageStep b).rerun a d).opp := by
+  have : (({ (s.mourn.endDamageStep b).rerun a d with
+      battle := some { b with step := .ended } } : State).stopFires a d).isEmpty = false := by
+    cases hq : ({ (s.mourn.endDamageStep b).rerun a d with
+      battle := some { b with step := .ended } } : State).stopFires a d <;> simp_all
   unfold State.concludes
   simp only [this, Bool.false_eq_true, ↓reduceIte]
   exact ⟨rfl, rfl, rfl⟩
@@ -21629,11 +21719,11 @@ theorem State.aimAt_some {s : State} {a : Monster} {j : Nat} {x : Option Nat} :
   · rintro ⟨d, hd, h1, h2, rfl⟩
     exact ⟨d, hd, by simp [h1, h2]⟩
 
-/-- 对方场上没有怪兽的话，只有能直接攻击的怪兽才有可以攻击的对象 -/
-theorem State.hasAim_empty {s : State} (a : Monster) (h : s.opp.monsters = []) : s.hasAim a = s.canDirect a := by
-  simp only [State.hasAim, h, List.length_nil, List.range_zero, List.map_nil, List.any_cons, List.any_nil,
-    Bool.or_false, State.aimAt]
-  split <;> simp_all
+/-- 重新选择攻击对象的时候对方场上没有怪兽的话，只有能直接攻击的怪兽才有可以选的 -/
+theorem State.canReaim_empty {s : State} (a : Monster) (h : s.opp.monsters = []) :
+    s.canReaim a = (s.canDirect a && s.stays a none) := by
+  cases hd : s.canDirect a <;> cases hs : s.stays a none <;>
+    simp [State.canReaim, State.reaim, State.aimAt, h, hd, hs, Option.filter]
 
 /-- **重新选择攻击对象**：攻击宣言之后的连锁处理完了，没有要处理的诱发效果，这次攻击记下了要重新选择（`Attack.rolled`），
 攻击的怪兽还有可以攻击的对象的话，打开重新选择的窗口（`State.replay`），这次攻击还留着 -/
@@ -21670,7 +21760,7 @@ theorem State.replay_facts (s : State) :
 /-- **重新选择攻击对象**（`State.reattack`）：选的是这次攻击的怪兽、合法的攻击对象；攻击次数、「最后宣言攻击的怪兽」都不变
 （不是新的攻击宣言），记下新的攻击对象和现在对方场上的怪兽，打开 `Event.replayed` 的窗口 -/
 theorem State.reattack_spec {s x : State} {i : Nat} {t : Option Nat} (h : s.reattack i t = some x) :
-    ∃ b a tgt, s.battle = some b ∧ s.me.monsters[i]? = some a ∧ a.id = b.attacker ∧ s.aimAt a t = some tgt ∧
+    ∃ b a tgt, s.battle = some b ∧ s.me.monsters[i]? = some a ∧ a.id = b.attacker ∧ s.reaim a t = some tgt ∧
       x.battle = some { b with target := tgt, foes := s.foeIds, rolled := false, forced := false, moved := false,
                                turns := b.turns + 1 } ∧
       x.lastTarget = tgt ∧ x.window = some (.replayed (b.turns + 1)) ∧ x.me = s.me ∧ x.opp = s.opp ∧
@@ -21890,11 +21980,16 @@ theorem State.redirect_facts (s : State) (x : Option Source) (t : Option Nat) :
   · split <;> exact ⟨rfl, rfl, rfl, rfl, rfl⟩
   · exact ⟨rfl, rfl, rfl, rfl, rfl⟩
 
-/-- 能变成对那只怪兽的攻击：它在对方场上，攻击的怪兽不是只能直接攻击的，它能被选择为攻击对象 -/
+/-- 能变成对那只怪兽的攻击：它在对方场上，攻击的怪兽不是只能直接攻击的，它能被选择为攻击对象，攻击次数也允许（`State.stays`） -/
 theorem State.canTurn_some {s : State} {a : Monster} {i : Nat} :
     s.canTurn a (some i) = true ↔ ∃ d, s.opp.monster? i = some d ∧ a.spec.onlyDirect = false ∧
-      s.screened .opp d (s.deaf .mine a) = false := by
-  simp [State.canTurn, Option.any_eq_true]
+      s.screened .opp d (s.deaf .mine a) = false ∧ s.stays a (some i) = true := by
+  simp only [State.canTurn, Bool.and_eq_true, Option.any_eq_true, Bool.not_eq_true', Bool.or_eq_false_iff]
+  constructor
+  · rintro ⟨⟨d, h1, h2, h3⟩, h4⟩
+    exact ⟨d, h1, h2, h3, h4⟩
+  · rintro ⟨d, h1, h2, h3, h4⟩
+    exact ⟨⟨d, h1, h2, h3⟩, h4⟩
 
 /-- **变成直接攻击不用看对方场上有没有怪兽**：只要没有「不能直接攻击」 -/
 theorem State.canTurn_none {s : State} {a : Monster} :
@@ -21914,8 +22009,9 @@ theorem State.staysDirect_own {s : State} {b : Attack} (a : Monster) (hf : b.for
 /-- **变成直接攻击之后不重新选择攻击对象**：攻击的怪兽还能攻击，对方场上的怪兽没有变的话，连锁处理之后攻击照常 -/
 theorem State.stopAttack_forced {s : State} {b : Attack} {a : Monster} (hb : s.battle = some b)
     (hs : b.step = .declared) (ha : s.me.monster? b.attacker = some a) (hk : s.attackable .mine a = true)
-    (hq : s.foeIds = b.foes) (hf : b.forced = true) (hc : s.canTurn a none = true) : s.stopAttack = s := by
-  simp [State.stopAttack, hb, hs, ha, hk, hq, State.staysDirect_forced hf hc]
+    (hr : s.crowded a = false) (hn : s.stays a b.target = true) (hq : s.foeIds = b.foes) (hf : b.forced = true)
+    (hc : s.canTurn a none = true) : s.stopAttack = s := by
+  simp [State.stopAttack, hb, hs, ha, hk, hr, hn, hq, State.staysDirect_forced hf hc]
 
 /-- **攻击对象变成别的怪兽之后**：连锁处理完了再打开一个响应窗口，新的攻击对象「被选择为攻击对象」 -/
 theorem State.afterChain_realign {s : State} {b : Attack} (hp : s.hasPending = false) (hb : s.battle = some b)
@@ -22467,5 +22563,203 @@ theorem State.activateCard_followOk {s x : State} {fromHand : Bool} {i : Nat} {t
           simp only [Bool.or_eq_true, Bool.not_eq_true', not_or, Bool.not_eq_false] at hc
           exact ⟨r, hc.2⟩
     · contradiction
+
+/-! ## 攻击次数（第一百二十七轮） -/
+
+/-- **攻击次数用完之后**：`a` 已经攻击过的次数不比 `State.maxAttacks` 少，也不是「只再 1 次可以
+继续攻击」的那只的话，不能直接攻击，「可以向对方怪兽全部各作 1 次攻击」的怪兽也一样 -/
+theorem State.attack_direct_spent (s : State) (i : Nat) (a : Monster) (ha : s.me.monsters[i]? = some a)
+    (hn : s.maxAttacks a ≤ a.attacks) (he : s.encore ≠ some a.id) : s.attack i none = none := by
+  cases h : s.attack i none with
+  | none => rfl
+  | some x =>
+    obtain ⟨b, d, hb, hd, hal⟩ := State.attack_allows h
+    rw [ha] at hb
+    cases hb
+    have hd' : d = none := by
+      simp only [State.aimAt] at hd
+      split at hd
+      · exact (Option.some.inj hd).symm
+      · contradiction
+    subst hd'
+    simp [State.allows, Nat.not_lt.2 hn, he] at hal
+
+/-- **同一只怪兽不能攻击两次**：「可以向对方怪兽全部各作 1 次攻击」（`MonsterSpec.attackAll`）的怪兽用完了本来的攻击次数的话，
+不能再攻击这个战斗阶段它攻击过的怪兽（`State.struck`；ygopro 的 `card::announced_cards`） -/
+theorem State.attack_same (s : State) (i j : Nat) (a d : Monster) (ha : s.me.monsters[i]? = some a)
+    (hj : s.opp.monsters[j]? = some d) (hn : s.maxAttacks a ≤ a.attacks) (he : s.encore ≠ some a.id)
+    (hh : (a.id, some d.id) ∈ s.struck) : s.attack i (some j) = none := by
+  cases h : s.attack i (some j) with
+  | none => rfl
+  | some x =>
+    obtain ⟨b, t, hb, ht, hal⟩ := State.attack_allows h
+    rw [ha] at hb
+    cases hb
+    have ht' : t = some d.id := by
+      simp only [State.aimAt, hj, Option.bind_some] at ht
+      split at ht
+      · contradiction
+      · exact (Option.some.inj ht).symm
+    subst ht'
+    simp [State.allows, Nat.not_lt.2 hn, he, hh] at hal
+
+/-- **直接攻击过的话不能再向怪兽各作 1 次攻击**（ygopro 的 `card::attack_all_target`） -/
+theorem State.attack_after_direct (s : State) (i : Nat) (t : Option Nat) (a : Monster) (ha : s.me.monsters[i]? = some a)
+    (hn : s.maxAttacks a ≤ a.attacks) (he : s.encore ≠ some a.id) (hh : (a.id, none) ∈ s.struck) :
+    s.attack i t = none := by
+  cases h : s.attack i t with
+  | none => rfl
+  | some x =>
+    obtain ⟨b, d, hb, -, hal⟩ := State.attack_allows h
+    rw [ha] at hb
+    cases hb
+    simp [State.allows, Nat.not_lt.2 hn, he, hh] at hal
+
+/-- **可以向对方怪兽全部各作 1 次攻击**：还没有攻击过的怪兽，攻击过几次都还能选为攻击对象 -/
+theorem State.strikeAt_attackAll (s : State) (a d : Monster) (j : Nat) (hf : a.spec.attackAll = true)
+    (ht : s.aimAt a (some j) = some (some d.id)) (h0 : (a.id, none) ∉ s.struck) (h1 : (a.id, some d.id) ∉ s.struck) :
+    s.strikeAt a (some j) = some (some d.id) := by
+  simp [State.strikeAt, ht, State.allows, hf, h0, h1]
+
+/-- 宣言攻击之后的样子：这次攻击也记下（`State.struck`），「只再 1 次可以继续攻击」（`State.encore`）用掉或者失去了 -/
+theorem State.attack_struck {s x : State} {i : Nat} {t : Option Nat} (h : s.attack i t = some x) :
+    ∃ a d, s.me.monsters[i]? = some a ∧ x.struck = (a.id, d) :: s.struck ∧ x.encore = none := by
+  unfold State.attack at h
+  split at h
+  · split at h
+    · rename_i a ha
+      split at h
+      · split at h
+        · rename_i d hd
+          cases h
+          exact ⟨a, d, ha, rfl, rfl⟩
+        · contradiction
+      · contradiction
+    · contradiction
+  · contradiction
+
+/-- **第 3 次以后的攻击要用掉 `Player.effectsLeft`**：用完了的话不能再攻击（一回合的长度有限；`State.setup` 给的次数里
+算上了这些，`MonsterSpec.units`） -/
+theorem State.attack_third (s : State) (i : Nat) (t : Option Nat) (a : Monster) (ha : s.me.monsters[i]? = some a)
+    (hn : 2 ≤ a.attacks) (h0 : s.me.effectsLeft = 0) : s.attack i t = none := by
+  simp [State.attack, ha, h0, Nat.not_lt.2 hn]
+
+/-- 前两次攻击不用掉 -/
+theorem Player.declare_effectsLeft (p : Player) (i n : Nat) (h : n < 2) :
+    (p.declare i n).effectsLeft = p.effectsLeft := by
+  simp [Player.declare, Nat.not_le.2 h]
+
+/-- **究极恐兽**：自己场上有能攻击的究极恐兽的话（`State.crowded`），别的怪兽不能宣言攻击 -/
+theorem State.attack_crowded (s : State) (i : Nat) (t : Option Nat) (a : Monster) (ha : s.me.monsters[i]? = some a)
+    (hc : s.crowded a = true) : s.attack i t = none := by
+  simp [State.attack, ha, hc]
+
+/-- 究极恐兽自己不受限制（同名怪兽都可以攻击） -/
+theorem State.crowded_same (s : State) (a : Monster)
+    (h : ∀ m ∈ s.me.monsters, m.spec.attackFirst = true → m.name = a.name) : s.crowded a = false := by
+  simp only [State.crowded, List.any_eq_false, Bool.and_eq_true, not_and, Bool.not_eq_true]
+  intro m hm h1
+  exact absurd (h m hm h1.1.2) (by simpa using h1.2)
+
+/-- **「只再 1 次可以继续攻击」的条件**（ygopro 的 `Card.IsChainAttackable`）：只攻击过 1 次、不能攻击 2 次、攻击表示 -/
+theorem State.canEncore_facts {s : State} {foes : Bool} {a : Monster} (h : s.canEncore foes a = true) :
+    a.attacks < 2 ∧ s.maxAttacks a < 2 ∧ a.pos = .attack ∧ s.attackBlocked .mine a = false := by
+  simp only [State.canEncore, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq, Bool.not_eq_true'] at h
+  exact ⟨h.1.1.1.1.1, h.1.1.1.1.2, h.1.1.1.2, h.1.1.2⟩
+
+/-- **没有可以攻击的对象的话不能继续攻击**：对方场上没有怪兽，又写着「只再 1 次可以向对方怪兽继续攻击」（冥界浊龙 龙叹） -/
+theorem State.canEncore_foes_empty (s : State) (a : Monster) (h : s.opp.monsters = []) :
+    s.canEncore true a = false := by
+  simp [State.canEncore, h]
+
+/-- 不是回合玩家的怪兽（被攻击的怪兽）战斗破坏了怪兽的话，「只再 1 次可以继续攻击」不诱发 -/
+theorem State.encores_opp (s : State) (id : Nat) (p : Pend) (f : Bool) (h : p.effect = .encore f) :
+    s.encores .opp id p = false := by
+  simp only [State.encores, h]
+  rfl
+
+/-- 别的效果不看这些条件 -/
+theorem State.encores_other (s : State) (side : Side) (id : Nat) (p : Pend) (h : ∀ f, p.effect ≠ .encore f) :
+    s.encores side id p = true := by
+  unfold State.encores
+  split
+  · rename_i f hf
+    exact absurd hf (h f)
+  · rfl
+
+/-- **处理的时候**：发动的怪兽的下一次攻击不看攻击次数（`State.encore`） -/
+theorem State.resolve_encore (s : State) (who : Side) (foes : Bool) (id : Nat) (x : Option Source) :
+    (s.resolve who (.strikes (.encore foes)) (some (.monster id)) x).encore = some id := by
+  simp only [State.resolve, State.strikesBy]
+
+/-- 冥界浊龙 龙叹之后不能直接攻击 -/
+theorem State.strikesBy_foes (s : State) (id : Nat) :
+    ∀ m ∈ (s.strikesBy .mine (.encore true) id).me.monsters, m.id = id → m.limit ≠ .free := by
+  intro m hm hid
+  simp only [State.strikesBy, State.updateMonster, State.modifyPlayer, List.mem_map] at hm
+  obtain ⟨a, -, rfl⟩ := hm
+  by_cases h1 : a.id = id
+  · simp only [h1, beq_self_eq_true, ↓reduceIte, Bool.true_and]
+    cases h2 : a.limit <;> simp
+  · rw [show (a.id == id) = false by simpa using h1] at hid
+    exact absurd hid h1
+
+/-- **双剑破坏者、熔岩双杀手**：攻击对象不是守备表示的话，伤害步骤结束时什么也没有 -/
+theorem State.rerun_attack (s : State) (a : Option Monster) (d : Monster) (h : d.pos = .attack) :
+    s.rerun a (some d) = s := by
+  simp [State.rerun, h]
+
+theorem State.rerun_direct (s : State) (a : Option Monster) : s.rerun a none = s := by
+  simp [State.rerun]
+
+/-- 向守备表示怪兽攻击了、还在场上、墓地的条件满足、能再攻击（`State.canEncore`）的话可以再攻击 1 次 -/
+theorem State.rerun_encore (s : State) (a d m : Monster) (k : GraveCond) (h : d.pos ≠ .attack)
+    (hm : s.me.monster? a.id = some m) (hk : m.spec.rerun = some k) (hh : k.holds s .mine = true)
+    (hc : s.canEncore false m = true) : (s.rerun (some a) (some d)).encore = some a.id := by
+  simp [State.rerun, h, hm, hk, hh, hc]
+
+/-- **熔岩双杀手的贯穿**看自己墓地的「熔岩」怪兽（`MonsterSpec.pierceIf`） -/
+theorem State.piercingOf_pierceIf (s : State) (side : Side) (m : Monster) (k : GraveCond)
+    (hk : m.spec.pierceIf = some k) (hh : k.holds s side = true) : s.piercingOf side m = true := by
+  simp [State.piercingOf, hk, hh]
+
+/-- **三子太阳 赫利俄斯**：对方场上有怪兽的场合可以攻击 2 次 -/
+theorem State.maxAttacks_twiceFoe (s : State) (m : Monster) (h : m.spec.twiceFoe = true)
+    (ho : s.opp.monsters ≠ []) : s.maxAttacks m = 2 := by
+  simp [State.maxAttacks, h, ho]
+
+/-- **攻击次数不允许的话不能变成直接攻击**：「可以向对方怪兽全部各作 1 次攻击」的怪兽第 2 次以后的攻击变成了直接攻击的话
+（星光体障壁），这次攻击不合法，要重新选择攻击对象 -/
+theorem State.stays_direct_spent (s : State) (a : Monster) (hn : s.maxAttacks a ≤ a.attacks - 1)
+    (hb : s.battle.any (·.chained) = false) : s.stays a none = false := by
+  simp [State.stays, State.allows, Nat.not_lt.2 hn, hb]
+
+/-- 元素龙的条件：场上（双方的）有满足条件的表侧表示的怪兽（`TrigCond.field`） -/
+theorem State.trigCond_field (s : State) (who : Side) (f : MonsterFilter) :
+    s.trigCond who (.field f) = true ↔
+      ∃ side, ∃ m ∈ (s.player side).monsters, m.faceUp = true ∧ f.matches who side m = true := by
+  simp only [State.trigCond, List.any_cons, List.any_nil, Bool.or_false, Bool.or_eq_true, List.any_eq_true,
+    Bool.and_eq_true]
+  constructor
+  · rintro (⟨m, hm, h⟩ | ⟨m, hm, h⟩)
+    · exact ⟨.mine, m, hm, h⟩
+    · exact ⟨.opp, m, hm, h⟩
+  · rintro ⟨side, m, hm, h⟩
+    cases side
+    · exact Or.inl ⟨m, hm, h⟩
+    · exact Or.inr ⟨m, hm, h⟩
+
+/-- **古代的机械混沌巨人**：「战斗阶段中，对方不能把怪兽的效果发动」在别的阶段不管 -/
+theorem State.holds_inBattle (s : State) (owner : Side) (m : Monster) (h : Hold) (hi : h.inBattle = true)
+    (hp : s.phase ≠ .battle) : s.holds owner m h = false := by
+  simp [State.holds, hi, hp]
+
+/-- **两个卡名都可以**（世界末日：「破灭之女神 露茵」或「终焉之王 迪米斯」）：满足条件的卡一定是其中一个 -/
+theorem CardFilter.matches_orName {f : CardFilter} {c : Card} {x y : String} (hx : f.name = some x)
+    (hy : f.orName = some y) (h : f.matches c = true) : c.name = x ∨ c.name = y := by
+  unfold CardFilter.matches at h
+  rw [hx, hy] at h
+  simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, Option.some.injEq] at h
+  exact h.1.1.1.imp id Eq.symm
 
 end YuGiOh

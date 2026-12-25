@@ -1218,4 +1218,347 @@ theorem puzzle620_vessel_rules :
     [some [["虚空之龙轮"], ["紫翠玉龙", "破面龙"], ["幻壳龙", "虚空之龙轮"]], none, some [["虚空之龙轮"], ["幻壳龙", "紫翠玉龙"], ["破面龙",
       "虚空之龙轮"]], none, none] := by decide +kernel
 
+/-! ## 残局 621：阿修罗
+
+自己场上有巨斧袭击者（攻 1700），盖放着突进（这个回合攻击力上升 700），手卡有阿修罗（攻 1700，可以向对方场上的全部怪兽各作 1 次攻击）
+和双生精灵（攻 1900）；对手场上有冰（攻 800）、复仇的河童（攻 1200）和双生精灵，基本分 5000。
+
+召唤阿修罗，突进给它用，攻击力变成 2400：三只怪兽一只一只攻击过去（1600、1200、500），巨斧袭击者再直接攻击。
+召唤双生精灵的话对手的怪兽破坏不完。 -/
+
+def puzzle621 (lp : Nat) : State :=
+  State.setup { monsters := [axeRaider.toMonster], hand := [asuraPriest, geminiElf],
+                spellTraps := [rushRecklessly.toSet] }
+    { lp, monsters := [hyo.toMonster, kappaAvenger.toMonster, geminiElf.toMonster] }
+
+theorem puzzle621_line :
+    (puzzle621 5000).isLethal [.summon 0 [], .pass, .pass, .activateSet 0 (some (.monster .mine 1)) [], .pass,
+      .pass, .toBattle, .pass, .pass, .attack 1 (some 0), .pass, .pass, .pass, .pass, .attack 1 (some 0), .pass,
+      .pass, .pass, .pass, .attack 1 (some 0), .pass, .pass, .pass, .pass, .attack 0 none, .pass, .pass, .pass,
+      .pass] = true := by decide +kernel
+
+theorem puzzle621_wins : (puzzle621 5000).Wins := by win_search
+
+theorem puzzle621_lp5001 : ¬ (puzzle621 5001).Wins := by no_win_search
+
+/-- **向对方怪兽全部各作 1 次攻击**（阿修罗）：每只怪兽 1 次，中间别的怪兽攻击过也可以；同一只（暗黑共鸣者 1 回合 1 次不会被战斗破坏）不能攻击 2 次。
+攻击过怪兽以后不能再直接攻击；直接攻击的话只有 1 次。没有这个效果的巨斧袭击者只能攻击 1 次。结果是（双方的基本分，双方的怪兽） -/
+theorem puzzle621_rules :
+    let s := fun (a : Monster) (ms : List Monster) => State.setup
+      { monsters := [a, axeRaider.toMonster] } { monsters := ms };
+    let see := fun (x : State) l => (x.run ([.toBattle, .pass, .pass] ++ l)).map fun t =>
+      ([t.me.lp, t.opp.lp], [t.me, t.opp].map fun p => p.monsters.map (·.name));
+    let go := fun (i : Nat) (k : Option Nat) => [Action.attack i k, .pass, .pass, .pass, .pass];
+    let a := s asuraPriest.toMonster [hyo.toMonster, darkResonator.toMonster, haniwa.toMonster];
+    let b := s asuraPriest.toMonster [haniwa.toMonster, solitude.toMonster];
+    [see a (go 0 (some 0) ++ go 0 (some 0) ++ go 0 (some 1)),
+      see a (go 0 (some 0) ++ go 0 (some 0) ++ go 0 (some 0)),
+      see a (go 0 (some 1) ++ go 1 (some 1) ++ go 0 (some 0)),
+      see b (go 0 (some 0) ++ go 0 (some 0) ++ go 1 none),
+      see b (go 0 (some 0) ++ go 0 (some 0) ++ go 0 none),
+      see (s asuraPriest.toMonster []) (go 0 none ++ go 1 none),
+      see (s asuraPriest.toMonster []) (go 0 none ++ go 0 none),
+      see (s axeRaider.toMonster [haniwa.toMonster, solitude.toMonster]) (go 0 (some 0) ++ go 0 (some 0))] =
+    [some ([8000, 5500], [["阿修罗", "巨斧袭击者"], ["暗黑共鸣者"]]), none, some ([8000, 6300], [["阿修罗", "巨斧袭击者"], ["埴轮"]]),
+      some ([8000, 4450], [["阿修罗", "巨斧袭击者"], []]), none, some ([8000, 4600], [["阿修罗", "巨斧袭击者"], []]), none,
+      none] := by decide +kernel
+
+/-- 同样的效果：贵甲螳螂（二重怪兽，再度召唤之后才有）、朱罗纪单脊龙、究极恐兽 -/
+theorem puzzle621_more_rules :
+    let s := fun (a : Card) (h : List Card) => State.setup { monsters := [a.toMonster], hand := h }
+      { monsters := [hyo.toMonster, geminiElf.toMonster], spellTraps := [mysticalSpaceTyphoon.toSet] };
+    let see := fun (x : State) l => (x.run l).map fun t =>
+      ([t.me.lp, t.opp.lp], [t.me, t.opp].map fun p => p.monsters.map (·.name));
+    let go := fun (i : Nat) (k : Option Nat) => [Action.attack i k, .pass, .pass, .pass, .pass];
+    let bp := [Action.toBattle, .pass, .pass];
+    [see (s grasschopper []) ([.again 0, .pass, .pass] ++ bp ++ go 0 (some 0) ++ go 0 (some 0)),
+      see (s grasschopper []) (bp ++ go 0 (some 0) ++ go 0 (some 0)),
+      see (s jurracMonoloph [rushRecklessly]) ([.activate 0 (some (.monster .mine 0)), .pass, .pass] ++ bp ++
+        go 0 (some 1) ++ go 0 (some 0)),
+      see (s ultimateTyranno []) (bp ++ go 0 (some 1) ++ go 0 (some 0))] =
+    [some ([8000, 6000], [["贵甲螳螂"], []]), none, some ([8000, 6300], [["朱罗纪单脊龙"], []]), some ([8000, 4700],
+      [["究极恐兽"], []])] := by decide +kernel
+
+/-- 元素英雄 荒野锯齿侠：融合召唤之后向对方怪兽全部各作 1 次攻击，之后不能直接攻击 -/
+theorem puzzle621_wildedge_rules :
+    let s := State.setup { monsters := [elementalHEROBladedge.toMonster],
+                           hand := [polymerization, elementalHEROWildheart], extra := [elementalHEROWildedge] }
+      { monsters := [hyo.toMonster, geminiElf.toMonster], spellTraps := [mysticalSpaceTyphoon.toSet] };
+    let see := fun l => (s.run l).map fun t =>
+      ([t.me.lp, t.opp.lp], [t.me, t.opp].map fun p => p.monsters.map (·.name));
+    let go := fun (i : Nat) (k : Option Nat) => [Action.attack i k, .pass, .pass, .pass, .pass];
+    let bp := [Action.activate 0 none, .pass, .pass, .choose (some (.fusion 0 [0] [0] false .main)),
+      .toBattle, .pass, .pass];
+    [see (bp ++ go 0 (some 0) ++ go 0 (some 0)), see (bp ++ go 0 (some 0) ++ go 0 (some 0) ++ go 0 none)] =
+    [some ([8000, 5500], [["元素英雄 荒野锯齿侠"], []]), none] := by decide +kernel
+
+/-- **神机王 乌尔**：向对方怪兽全部各作 1 次攻击，对方受到的战斗伤害是 0（直接攻击也是），自己受到的不变 -/
+theorem puzzle621_ur_rules :
+    let s := fun (ms : List Monster) => State.setup { monsters := [machineLordUr.toMonster, axeRaider.toMonster] }
+      { monsters := ms };
+    let see := fun (x : State) l => (x.run ([.toBattle, .pass, .pass] ++ l)).map fun t =>
+      ([t.me.lp, t.opp.lp], [t.me, t.opp].map fun p => p.monsters.map (·.name));
+    let go := fun (i : Nat) (k : Option Nat) => [Action.attack i k, .pass, .pass, .pass, .pass];
+    [see (s [hyo.toMonster, haniwa.toMonster]) (go 0 (some 0) ++ go 0 (some 0) ++ go 1 none),
+      see (s [hyo.toMonster, geminiElf.toMonster]) (go 0 (some 1)), see (s []) (go 0 none ++ go 1 none),
+      see (s [mysticalElf.toMonster .defense]) (go 0 (some 0) ++ go 0 (some 0))] =
+    [some ([8000, 6300], [["神机王 乌尔", "巨斧袭击者"], []]), some ([7700, 8000], [["巨斧袭击者"], ["冰", "双生精灵"]]),
+      some ([8000, 6300], [["神机王 乌尔", "巨斧袭击者"], []]), none] := by decide +kernel
+
+/-- **召唤兽 普尔加托里奥**：对方场上的卡（盖放的、魔法·陷阱卡都算）每有 1 张攻击力上升 200，破坏一张就少 200；贯穿伤害按那时的攻击力算。
+结果是（[对方的基本分，自己怪兽的攻击力]，双方的怪兽） -/
+theorem puzzle621_purgatrio_rules :
+    let s := State.setup { monsters := [invokedPurgatrio.toMonster] }
+      { monsters := [hyo.toMonster .defense, giantSoldierOfStone.toMonster .defense, haniwa.toMonster .faceDown],
+        spellTraps := [sakuretsuArmor.toSet, mirrorForce.toSet] };
+    let see := fun l => (s.run ([.toBattle, .pass, .pass] ++ l)).map fun t =>
+      ([t.opp.lp, (t.atksOf .mine).headD 0], [t.me, t.opp].map fun p => p.monsters.map (·.name));
+    let go := fun (i : Nat) (k : Option Nat) => [Action.attack i k, .pass, .pass, .pass, .pass];
+    [see [], see (go 0 (some 0)), see (go 0 (some 0) ++ go 0 (some 0)),
+      see (go 0 (some 0) ++ go 0 (some 1) ++ go 0 (some 0)),
+      see (go 0 (some 0) ++ [.attack 0 (some 0), .pass, .activateSet 0 none, .pass, .pass])] =
+    [some ([8000, 3300], [["召唤兽 普尔加托里奥"], ["冰", "岩石巨兵", "埴轮"]]), some ([5900, 3100], [["召唤兽 普尔加托里奥"], ["岩石巨兵",
+      "埴轮"]]), some ([4800, 2900], [["召唤兽 普尔加托里奥"], ["埴轮"]]), some ([2400, 2700], [["召唤兽 普尔加托里奥"], []]),
+      some ([5900, 0], [[], ["岩石巨兵", "埴轮"]])] := by decide +kernel
+
+/-! ## 残局 622：究极恐兽
+
+自己场上有究极恐兽（攻 3000，可以向对方怪兽全部各作 1 次攻击；它能攻击的时候，「究极恐兽」以外的怪兽不能攻击）和
+巨斧袭击者（攻 1700），手卡有双生精灵（攻 1900）和地割；对手场上有青眼白龙（攻 3000）、冰（攻 800）和守备表示的孤寂（守 1000），基本分 5800。
+
+究极恐兽先攻击完：冰（2200）、孤寂，最后和青眼白龙同归于尽。它不在场上了，对手场上也没有怪兽了，另外两只直接攻击。
+巨斧袭击者先攻击是不行的。 -/
+
+def puzzle622 (lp : Nat) : State :=
+  State.setup { monsters := [ultimateTyranno.toMonster, axeRaider.toMonster], hand := [geminiElf, fissure] }
+    { lp, monsters := [blueEyesWhiteDragon.toMonster, hyo.toMonster, solitude.toMonster .defense] }
+
+theorem puzzle622_line :
+    (puzzle622 5800).isLethal [.summon 0 [], .pass, .pass, .toBattle, .pass, .pass, .attack 0 (some 1), .pass,
+      .pass, .pass, .pass, .attack 0 (some 1), .pass, .pass, .pass, .pass, .attack 0 (some 0), .pass, .pass,
+      .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass,
+      .pass] = true := by decide +kernel
+
+theorem puzzle622_wins : (puzzle622 5800).Wins := by win_search
+
+theorem puzzle622_lp5801 : ¬ (puzzle622 5801).Wins := by no_win_search
+
+/-- **究极恐兽能攻击的时候，「究极恐兽」以外的怪兽不能攻击**：它把对方的怪兽都攻击过以后别的怪兽才能攻击；有 2 只究极恐兽的话两只都要攻击完。
+守备表示、里侧表示的究极恐兽不能攻击，不妨碍别的怪兽 -/
+theorem puzzle622_rules :
+    let s := fun (a b : Monster) (o : List SetCard) => State.setup
+      { monsters := [a, b, axeRaider.toMonster] }
+      { monsters := [hyo.toMonster, giantSoldierOfStone.toMonster .defense], spellTraps := o };
+    let see := fun (x : State) l => (x.run ([.toBattle, .pass, .pass] ++ l)).map fun t =>
+      ([t.me.lp, t.opp.lp], [t.me, t.opp].map fun p => p.monsters.map (·.name));
+    let go := fun (i : Nat) (k : Option Nat) => [Action.attack i k, .pass, .pass, .pass, .pass];
+    let t := ultimateTyranno.toMonster;
+    let a := s t geminiElf.toMonster [];
+    [see a (go 0 (some 0) ++ go 0 (some 0) ++ go 1 none ++ go 2 none),
+      see a (go 2 (some 0)),
+      see a (go 0 (some 0) ++ go 2 (some 0)),
+      see (s t t []) (go 1 (some 0) ++ go 0 (some 0) ++ go 2 none),
+      see (s t t []) (go 1 (some 0) ++ go 2 (some 0)),
+      see (s (ultimateTyranno.toMonster .defense) geminiElf.toMonster []) (go 2 (some 0)),
+      see (s (ultimateTyranno.toMonster .faceDown) geminiElf.toMonster []) (go 2 (some 0))] =
+    [some ([8000, 2200], [["究极恐兽", "双生精灵", "巨斧袭击者"], []]), none, none, some ([8000, 4100], [["究极恐兽", "究极恐兽",
+      "巨斧袭击者"], []]), none, some ([8000, 7100], [["究极恐兽", "双生精灵", "巨斧袭击者"], ["岩石巨兵"]]), some ([8000, 7100],
+      [["究极恐兽", "双生精灵", "巨斧袭击者"], ["岩石巨兵"]])] := by decide +kernel
+
+/-- **星光体障壁把攻击变成直接攻击**：究极恐兽的第 1 次攻击可以，之后它不能再向怪兽攻击，别的怪兽就能攻击了。第 2 次攻击它已经不能直接攻击，
+所以要重新选择攻击对象：可以选还没有攻击过的怪兽（原来的那只也可以），也可以不攻击，那样就算直接攻击过了 -/
+theorem puzzle622_barrier_rules :
+    let s := State.setup { monsters := [ultimateTyranno.toMonster, axeRaider.toMonster] }
+      { monsters := [hyo.toMonster, haniwa.toMonster, mysticalElf.toMonster .defense],
+        spellTraps := [faceUp astralBarrier] };
+    let see := fun l => (s.run ([.toBattle, .pass, .pass] ++ l)).map fun t =>
+      ([t.me.lp, t.opp.lp], [t.me, t.opp].map fun p => p.monsters.map (·.name));
+    let go := fun (i : Nat) (k : Option Nat) => [Action.attack i k, .pass, .pass, .pass, .pass, .pass];
+    let turn := fun (i : Nat) (k : Option Nat) => [Action.attack i k, .trigger 0 none, .pass, .pass];
+    [see (turn 0 (some 0) ++ [.pass, .pass]),
+      see (turn 0 (some 0) ++ [.pass, .pass] ++ go 1 (some 0)),
+      see (turn 0 (some 0) ++ [.pass, .pass, .attack 0 (some 0)]),
+      see (go 0 (some 0) ++ turn 0 (some 0) ++ [.attack 0 (some 0), .pass, .pass, .pass, .pass]),
+      see (go 0 (some 0) ++ turn 0 (some 0) ++ [.attack 0 (some 1), .pass, .pass, .pass, .pass]),
+      see (go 0 (some 0) ++ turn 0 (some 0) ++ [.pass, .attack 0 (some 0)]),
+      see (go 0 (some 0) ++ turn 0 (some 0) ++ [.pass] ++ go 1 (some 0))] =
+    [some ([8000, 5000], [["究极恐兽", "巨斧袭击者"], ["冰", "埴轮", "圣精灵"]]), some ([8000, 4100], [["究极恐兽", "巨斧袭击者"],
+      ["埴轮", "圣精灵"]]), none, some ([8000, 3300], [["究极恐兽", "巨斧袭击者"], ["圣精灵"]]), some ([8000, 5800], [["究极恐兽",
+      "巨斧袭击者"], ["埴轮"]]), none, some ([8000, 4600], [["究极恐兽", "巨斧袭击者"], ["圣精灵"]])] := by decide +kernel
+
+/-! ## 残局 623：熔岩双杀手
+
+自己场上有熔岩炎树海的妖女（炎属性，2 星调整）和死神回力镖（炎属性，3 星），墓地有熔岩炮手和熔岩风神翼龙，手卡有双生精灵（攻 1900），
+额外卡组有熔岩双杀手（攻 2400；自己墓地的「熔岩」怪兽有 2 只以上的话向守备表示怪兽攻击之后只再 1 次可以继续攻击，3 只以上的话有贯穿伤害）；
+对手场上有守备表示的冰（守 1200）和岩石巨兵（守 2000），基本分 4700。
+
+作为素材的熔岩炎树海的妖女去了墓地，「熔岩」怪兽正好 3 只，它的效果再让熔岩双杀手的攻击力上升 600。
+熔岩双杀手连着攻击两只守备表示怪兽（1800、1000），双生精灵直接攻击。 -/
+
+def puzzle623 (lp : Nat) : State :=
+  State.setup { monsters := [lavalForestSprite.toMonster, dokuroyaiba.toMonster], grave := [lavalCannon, lavalCoatl],
+                hand := [geminiElf], extra := [lavalDualSlasher] }
+    { lp, monsters := [hyo.toMonster .defense, giantSoldierOfStone.toMonster .defense] }
+
+theorem puzzle623_line :
+    (puzzle623 4700).isLethal [.summon 0 [], .pass, .pass, .extraSummon 0 [0, 1] false, .trigger 0 none, .pass,
+      .pass, .toBattle, .pass, .pass, .attack 1 (some 0), .pass, .pass, .pass, .pass, .attack 1 (some 0), .pass,
+      .pass, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide +kernel
+
+theorem puzzle623_wins : (puzzle623 4700).Wins := by win_search
+
+theorem puzzle623_lp4701 : ¬ (puzzle623 4701).Wins := by no_win_search
+
+/-- **双剑破坏者**：向守备表示怪兽（里侧守备表示也是）攻击之后只再 1 次可以继续攻击，没有破坏那只怪兽也可以，还可以攻击同一只；没有第 3 次。
+向攻击表示怪兽攻击的话没有；中间别的怪兽攻击过的话也没有了。巨斧袭击者没有这个效果 -/
+theorem puzzle623_rules :
+    let s := fun (ms : List Monster) => State.setup
+      { monsters := [twinSwordMarauder.toMonster, axeRaider.toMonster] } { monsters := ms };
+    let see := fun (x : State) l => (x.run ([.toBattle, .pass, .pass] ++ l)).map fun t =>
+      ([t.me.lp, t.opp.lp], [t.me, t.opp].map fun p => p.monsters.map (·.name));
+    let go := fun (i : Nat) (k : Option Nat) => [Action.attack i k, .pass, .pass, .pass, .pass];
+    let a := s [hyo.toMonster .defense, haniwa.toMonster .faceDown, solitude.toMonster];
+    let b := s [giantSoldierOfStone.toMonster .defense];
+    [see a (go 0 (some 0) ++ go 0 (some 1)),
+      see a (go 0 (some 0) ++ go 0 (some 0) ++ go 0 (some 0)),
+      see a (go 0 (some 1) ++ go 0 (some 0)),
+      see a (go 0 (some 2) ++ go 0 (some 0)),
+      see a (go 0 (some 0) ++ go 1 (some 1) ++ go 0 (some 0)),
+      see b (go 0 (some 0) ++ go 0 (some 0)),
+      see (s [hyo.toMonster .defense]) (go 0 (some 0) ++ go 0 none ++ go 1 none),
+      see (s [hyo.toMonster .defense]) (go 1 (some 0) ++ go 1 none)] =
+    [some ([8000, 7050], [["双剑破坏者", "巨斧袭击者"], ["埴轮"]]), none, some ([8000, 6500], [["双剑破坏者", "巨斧袭击者"], ["孤寂"]]),
+      none, none, some ([7200, 8000], [["双剑破坏者", "巨斧袭击者"], ["岩石巨兵"]]), some ([8000, 4300], [["双剑破坏者", "巨斧袭击者"],
+      []]), none] := by decide +kernel
+
+/-- **熔岩双杀手**：自己墓地的「熔岩」怪兽有 2 只以上才能继续攻击（别的怪兽不算），3 只以上才有贯穿伤害 -/
+theorem puzzle623_laval_rules :
+    let s := fun (g : List Card) => State.setup
+      { monsters := [lavalDualSlasher.toMonster], grave := g }
+      { monsters := [hyo.toMonster .defense, haniwa.toMonster .defense] };
+    let see := fun (x : State) l => (x.run ([.toBattle, .pass, .pass] ++ l)).map fun t =>
+      ([t.me.lp, t.opp.lp], [t.me, t.opp].map fun p => p.monsters.map (·.name));
+    let go := fun (i : Nat) (k : Option Nat) => [Action.attack i k, .pass, .pass, .pass, .pass];
+    [see (s [lavalCannon, axeRaider, axeRaider]) (go 0 (some 0)),
+      see (s [lavalCannon, axeRaider, axeRaider]) (go 0 (some 0) ++ go 0 (some 0)),
+      see (s [lavalCannon, lavalCannon]) (go 0 (some 0) ++ go 0 (some 0)),
+      see (s [lavalCannon, lavalCannon, lavalBurner]) (go 0 (some 0) ++ go 0 (some 0))] =
+    [some ([8000, 8000], [["熔岩双杀手"], ["埴轮"]]), none, some ([8000, 8000], [["熔岩双杀手"], []]), some ([8000, 4900],
+      [["熔岩双杀手"], []])] := by decide +kernel
+
+/-! ## 残局 624：混沌战士 -开辟的使者-
+
+自己场上有核成双刀手（攻 2000，战斗破坏对方怪兽的场合只再 1 次可以继续攻击），墓地有圣精灵（光属性）和小精怪（暗属性），
+手卡有混沌战士 -开辟的使者-（攻 3000，把墓地的光·暗属性怪兽各 1 只除外特殊召唤；战斗破坏对方怪兽时只再 1 次可以继续攻击）和双生精灵；
+对手场上有双生精灵（攻 1900）和恶魔召唤（攻 2500），基本分 5500。
+
+核成双刀手破坏双生精灵（100），混沌战士破坏恶魔召唤（500）：后者继续攻击就是直接攻击（3000），加上手卡召唤的双生精灵（1900）正好。
+除外恶魔召唤的话混沌战士这回合不能攻击。 -/
+
+def puzzle624 (lp : Nat) : State :=
+  State.setup { monsters := [koakiMeiruBergzak.toMonster], grave := [mysticalElf, feralImp],
+                hand := [blackLusterSoldierEnvoyOfTheBeginning, geminiElf] }
+    { lp, monsters := [geminiElf.toMonster, summonedSkull.toMonster] }
+
+theorem puzzle624_line :
+    (puzzle624 5500).isLethal [.summon 1 [], .pass, .pass, .proc 0 false [0, 1], .pass, .pass, .toBattle, .pass,
+      .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass, .pass, .pass, .pass, .attack 2 (some 0), .pass,
+      .pass, .pass, .pass, .trigger 0 none, .pass, .pass, .attack 2 none, .pass, .pass, .pass, .pass,
+      .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide +kernel
+
+theorem puzzle624_wins : (puzzle624 5500).Wins := by win_search
+
+theorem puzzle624_lp5501 : ¬ (puzzle624 5501).Wins := by no_win_search
+
+/-- **战斗破坏对方怪兽的场合，只再 1 次可以继续攻击**（核成双刀手）：破坏了怪兽才能发动，第 2 次攻击破坏了怪兽也不能再发动，不发动的话不能继续攻击。
+处理以后别的怪兽先攻击的话就没有了。没有破坏怪兽、和对方的怪兽同归于尽的话不能发动。对方场上没有怪兽了的话可以直接攻击 -/
+theorem puzzle624_rules :
+    let s := fun (x : SetCard) (ms : List Monster) => State.setup
+      { monsters := [koakiMeiruBergzak.toMonster, axeRaider.toMonster] } { monsters := ms, spellTraps := [x] };
+    let see := fun (x : State) l => (x.run ([.toBattle, .pass, .pass] ++ l)).map fun t =>
+      ([t.me.lp, t.opp.lp], [t.me, t.opp].map fun p => p.monsters.map (·.name));
+    let go := fun (i : Nat) (k : Option Nat) => [Action.attack i k, .pass, .pass, .pass, .pass];
+    let again := [Action.trigger 0 none, .pass, .pass];
+    let a := s mysticalSpaceTyphoon.toSet [hyo.toMonster, geminiElf.toMonster, haniwa.toMonster .defense];
+    [see a (go 0 (some 0) ++ again ++ go 0 (some 0) ++ go 1 (some 0)),
+      see a (go 0 (some 0) ++ again ++ go 0 (some 0) ++ [.trigger 0 none]),
+      see a (go 0 (some 0) ++ [.pass, .pass, .pass] ++ go 0 (some 0)),
+      see a (go 0 (some 0) ++ [.pass, .pass, .pass] ++ go 1 (some 1)),
+      see a (go 0 (some 0) ++ again ++ go 1 (some 1)),
+      see a (go 0 (some 0) ++ again ++ go 1 (some 1) ++ go 0 (some 0)),
+      see (s mysticalSpaceTyphoon.toSet [mysticalElf.toMonster .defense]) (go 0 (some 0) ++ go 0 (some 0)),
+      see (s mysticalSpaceTyphoon.toSet [alexandriteDragon.toMonster, hyo.toMonster])
+        (go 0 (some 0) ++ [.trigger 0 none]),
+      see (s mysticalSpaceTyphoon.toSet [hyo.toMonster]) (go 0 (some 0) ++ again ++ go 0 none)] =
+    [some ([8000, 6700], [["核成双刀手", "巨斧袭击者"], []]), none, none, some ([8000, 6800], [["核成双刀手", "巨斧袭击者"],
+      ["双生精灵"]]), some ([8000, 6800], [["核成双刀手", "巨斧袭击者"], ["双生精灵"]]), none, none, none, some ([8000, 4800],
+      [["核成双刀手", "巨斧袭击者"], []])] := by decide +kernel
+
+/-- **混沌战士 -开辟的使者-**：除外墓地的光属性和暗属性怪兽各 1 只特殊召唤，不能通常召唤。1 回合 1 次，除外场上 1 只怪兽（里侧表示的也可以），
+那个回合不能攻击；攻击过的回合不能发动。结果的第二个部分是自己的怪兽、对方的怪兽、双方除外的卡 -/
+theorem puzzle624_envoy_rules :
+    let s := fun (g : List Card) => State.setup
+      { hand := [blackLusterSoldierEnvoyOfTheBeginning], grave := g, monsters := [axeRaider.toMonster] }
+      { monsters := [hyo.toMonster, summonedSkull.toMonster .faceDown], spellTraps := [mysticalSpaceTyphoon.toSet] };
+    let see := fun (x : State) l => (x.run l).map fun t =>
+      ([t.me.lp, t.opp.lp], [t.me.monsters.map (·.name), t.opp.monsters.map (·.name), t.me.banished.map (·.name),
+        t.opp.banished.map (·.name)]);
+    let go := fun (i : Nat) (k : Option Nat) => [Action.attack i k, .pass, .pass, .pass, .pass];
+    let a := s [mysticalElf, feralImp];
+    let up := [Action.proc 0 false [0, 1], .pass, .pass];
+    [see a up, see (s [mysticalElf, geminiElf]) up, see a [.summon 0 [0]],
+      see a (up ++ [.ignite 1 [] (some (.monster .opp 1)), .pass, .pass]),
+      see a (up ++ [.ignite 1 [] (some (.monster .opp 0)), .pass, .pass, .ignite 1 [] (some (.monster .opp 0))]),
+      see a (up ++ [.ignite 1 [] (some (.monster .opp 1)), .pass, .pass, .toBattle, .pass, .pass] ++ go 1 (some 0)),
+      see a (up ++ [.toBattle, .pass, .pass] ++ go 1 (some 0) ++ [.trigger 0 none, .pass, .pass] ++ go 1 (some 0)),
+      see a (up ++ [.toBattle, .pass, .pass] ++ go 1 (some 0) ++ [.trigger 0 none, .pass, .pass, .toMain2]),
+      see a (up ++ [.toBattle, .pass, .pass] ++ go 1 (some 0) ++ [.trigger 0 none, .pass, .pass, .toMain2,
+        .ignite 1 [] (some (.monster .opp 0))])] =
+    [some ([8000, 8000], [["巨斧袭击者", "混沌战士 -开辟的使者-"], ["冰", "恶魔召唤"], ["圣精灵", "小精怪"], []]), none, none,
+      some ([8000, 8000], [["巨斧袭击者", "混沌战士 -开辟的使者-"], ["冰"], ["圣精灵", "小精怪"], ["恶魔召唤"]]), none, none,
+      some ([8000, 5800], [["巨斧袭击者", "混沌战士 -开辟的使者-"], [], ["圣精灵", "小精怪"], []]), some ([8000, 5800], [["巨斧袭击者",
+      "混沌战士 -开辟的使者-"], ["恶魔召唤"], ["圣精灵", "小精怪"], []]), none] := by decide +kernel
+
+/-! ## 残局 625：元素龙
+
+自己场上有元素龙（攻 1500；场上有炎属性怪兽的话攻击力上升 500，有风属性怪兽的话战斗破坏对方怪兽时只再 1 次可以继续攻击），
+手卡有暗黑蝙蝠（风属性，攻 1000）、死神回力镖（炎属性，攻 1000）和突进；对手场上有机械猎鹰（风属性，攻 1400）和双生精灵（攻 1900），基本分 3100。
+
+风属性的怪兽对手场上就有，所以召唤炎属性的死神回力镖。要先破坏双生精灵：先破坏机械猎鹰的话，场上没有风属性怪兽了，不能继续攻击。 -/
+
+def puzzle625 (lp : Nat) : State :=
+  State.setup { monsters := [elementDragon.toMonster], hand := [darkBat, dokuroyaiba, rushRecklessly] }
+    { lp, monsters := [cyberFalcon.toMonster, geminiElf.toMonster] }
+
+theorem puzzle625_line :
+    (puzzle625 3100).isLethal [.activate 2 (some (.monster .mine 0)), .pass, .pass, .summon 1 [], .pass, .pass,
+      .toBattle, .pass, .pass, .attack 0 (some 1), .pass, .pass, .pass, .pass, .trigger 0 none, .pass, .pass,
+      .attack 0 (some 0), .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass,
+      .pass] = true := by decide +kernel
+
+theorem puzzle625_wins : (puzzle625 3100).Wins := by win_search
+
+theorem puzzle625_lp3101 : ¬ (puzzle625 3101).Wins := by no_win_search
+
+/-- **元素龙**：场上（双方都算）有炎属性怪兽的话攻击力上升 500；有风属性怪兽的话战斗破坏对方怪兽时可以继续攻击。
+破坏的就是场上唯一的风属性怪兽的话不能发动；里侧表示的怪兽不算。结果是（[对方的基本分，自己怪兽的攻击力]，双方的怪兽） -/
+theorem puzzle625_rules :
+    let s := fun (b : Card) (ms : List Monster) => State.setup
+      { monsters := [elementDragon.toMonster, b.toMonster] } { monsters := ms };
+    let see := fun (x : State) l => (x.run ([.toBattle, .pass, .pass] ++ l)).map fun t =>
+      ([t.opp.lp, (t.atksOf .mine).headD 0], [t.me, t.opp].map fun p => p.monsters.map (·.name));
+    let go := fun (i : Nat) (k : Option Nat) => [Action.attack i k, .pass, .pass, .pass, .pass];
+    let again := [Action.trigger 0 none, .pass, .pass];
+    [see (s darkBat [hyo.toMonster, flamvellGuard.toMonster]) (go 0 (some 1) ++ again ++ go 0 (some 0)),
+      see (s axeRaider [hyo.toMonster, darkBat.toMonster]) (go 0 (some 0) ++ again ++ go 0 (some 0)),
+      see (s axeRaider [hyo.toMonster, darkBat.toMonster]) (go 0 (some 1)),
+      see (s axeRaider [hyo.toMonster, darkBat.toMonster]) (go 0 (some 1) ++ go 0 (some 0)),
+      see (s axeRaider [hyo.toMonster, darkBat.toMonster]) (go 0 (some 1) ++ [.trigger 0 none]),
+      see (s dokuroyaiba [hyo.toMonster, haniwa.toMonster]) (go 0 (some 0)),
+      see (s dokuroyaiba [hyo.toMonster, haniwa.toMonster]) (go 0 (some 0) ++ go 0 (some 0)),
+      see (s dokuroyaiba [hyo.toMonster, darkBat.toMonster .faceDown]) (go 0 (some 0) ++ [.trigger 0 none])] =
+    [some ([5400, 1500], [["元素龙", "暗黑蝙蝠"], []]), some ([6800, 1500], [["元素龙", "巨斧袭击者"], []]), some ([7500,
+      1500], [["元素龙", "巨斧袭击者"], ["冰"]]), none, none, some ([6800, 2000], [["元素龙", "死神回力镖"], ["埴轮"]]), none,
+      none] := by decide +kernel
+
 end YuGiOh.Puzzles

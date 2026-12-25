@@ -210,6 +210,16 @@ calculation」是 `lure := some { now := true }`，「change the attack target t
 后半句要再选卡的（「then discard 1 card」「then you can send 1 Dragon monster from your Deck to the GY」）是 `.pick`，写着「you can」的 `may := true`；
 「with the same name」「with a different Attribute」这样的关系是 `.pick` 的 `kin`。发动时手卡、卡组要有后半句的卡的话（看 ygopro 的 `chk==0`）是 `hand`、`twin`。
 「Send 1 … from your Deck to the GY, and if you do, add 1 monster with the same name …」（苦涩的决断）是 `.more (.dupe …)`。
+
+攻击次数：「can attack all monsters your opponent controls once each」是 `attackAll := true`，「If this card destroys an opponent's monster by battle,
+it can attack once again in a row」（只再 1 次可以继续攻击）是诱发的效果 `.encore`（冥界浊龙 龙叹只能向怪兽攻击：`.encore true`），
+「if this card attacks a Defense Position monster, it can make a second attack in a row」（双剑破坏者、熔岩双杀手）不是发动的效果，是 `rerun := some { … }`，
+里面是墓地的条件（`GraveCond`）；「After this card attacks, if your opponent controls a monster, this card can make a second attack in a row」是 `twiceFoe := true`。
+「target 1 "Ninja" monster you control; it can make a second attack during each Battle Phase this turn」是 `.pump { …, twice := true }`。
+究极恐兽的「monsters other than "Ultimate Tyranno" cannot attack」是 `attackFirst := true`。
+「If this card attacks or is attacked, your opponent takes no battle damage」（神机王 乌尔）是 `noDeals := true`，
+「Your opponent cannot activate monster effects during the Battle Phase」是 `hold` 的 `inBattle := true`。
+世界末日的「"Ruin, Queen of Oblivion" or "Demise, King of Armageddon"」是 `name` 和 `orName`。
 每次都直接处理、不进连锁的（魔法吸收、暗黑之咒缚），看抽卡、除外、效果伤害的，除了把自己特殊召唤的以外要付代价的，以召唤出来的那些怪兽为对象的还没有收录。
 束缚的永续陷阱写着「When that monster is destroyed, destroy this card.」（六芒星之咒缚）的记为 `staysOnLeave := true`：
 它的怪兽被除外、回到手卡、被解放、作为素材离场的话，它不连着怪兽留在场上；「When it leaves the field, destroy this card.」

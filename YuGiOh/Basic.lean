@@ -71,6 +71,11 @@
   「只在伤害步骤内」的攻击力变化（`MonsterSpec.inBattle`，`BattleMod`：冲刺战士「这张卡攻击的场合」、
   蒸汽机人「被对方怪兽攻击的场合」、正义盟军 风哮怪「和光属性怪兽战斗的场合」）只在伤害步骤里算进去（`State.battleMod`）；
   攻击可以被无效；
+* **攻击次数**：1 只怪兽每次战斗阶段只能攻击 1 次；「可以作 2 次攻击」的怪兽 2 次（`State.maxAttacks`）；
+  「可以向对方场上的全部怪兽各作 1 次攻击」（`MonsterSpec.attackAll`）的怪兽第 1 次以外只能攻击这个战斗阶段还没有攻击过的怪兽，
+  直接攻击过的话不能再这样攻击（`State.allows`）；「战斗破坏对方怪兽时，只再 1 次可以继续攻击」（`TrigEffect.encore`）、
+  「向守备表示怪兽攻击的场合，只再 1 次可以继续攻击」（`MonsterSpec.rerun`）让那只怪兽接下来再攻击 1 次（`State.encore`），
+  别的怪兽先宣言攻击的话这个机会就没有了。同 1 只怪兽第 3 次以后的攻击宣言每次用掉 1 次 `Player.effectsLeft`；
 * **重新选择攻击对象**（`State.replay`）：攻击宣言之后、伤害步骤之前，对方场上的怪兽变了（多了、少了、换了），或者不能直接攻击了，
   连锁结算完之后回合玩家重新选择攻击对象（`Event.replay`）：再用 `Action.attack` 选（不算新的攻击宣言，攻击次数不变，
   不能换别的怪兽攻击），或者放弃（`Action.pass`，攻击结束；攻击次数已经用掉了）。没有可以选的攻击对象、也不能直接攻击的话
@@ -666,6 +671,8 @@ structure CardFilter where
   notAttrs : List Attribute := []
   /-- 卡名是这个（「同名卡」） -/
   name : Option String := none
+  /-- 有 `name` 的话，这个卡名的也可以。世界末日（「破灭之女神 露茵」或者「终焉之王 迪米斯」） -/
+  orName : Option String := none
   /-- 只限通常怪兽（`MonsterSpec.normal`）。古之规则、召唤师的技艺 -/
   normal : Bool := false
   /-- 只限这个系列的卡（`Card.series`）。E-紧急呼唤（「元素英雄」怪兽）、卡通目录（「卡通」卡） -/
@@ -1388,6 +1395,15 @@ inductive More where
   | dupe (f : CardFilter)
   deriving Repr, DecidableEq
 
+/-- 发动效果的怪兽自己可以多攻击的方法（`Effect.strikes`） -/
+inductive Strikes where
+  /-- 这回合可以攻击 2 次（`Monster.twice`）：结算时它还表侧表示在场上的话才可以。灰翼龙 -/
+  | twice
+  /-- 只再 1 次可以继续攻击（`State.encore`，ygopro 的 `Duel.ChainAttack`）。`foes` 为真的话只能向怪兽攻击：
+  这回合之后不能直接攻击。核成双刀手；冥界浊龙 龙叹（`foes`） -/
+  | encore (foes : Bool := false)
+  deriving Repr, DecidableEq
+
 /--
 卡的效果：一个很小的领域专用语言。和炉石那边一样，效果是**数据**，
 它的含义只由 `Rules.lean` 里的 `State.resolve` 给出。「自己」「对方」都是相对于发动效果的一方。
@@ -1427,9 +1443,9 @@ inductive Effect where
   结算时它还在场上、`p` 改变它的话才改变。暗黑剑龙（攻击表示变成守备表示）、机巧忍者 九一九（表侧的互相变）。
   `stop` 为真时「那样做的话，那次攻击无效」：娱乐伙伴 小艇水黾 -/
   | selfPos (p : PosMap) (stop : Bool := false)
-  /-- 发动这个效果的怪兽自己这回合可以攻击 2 次（`Monster.twice`；起动效果 `TrigEffect.twice`）。和 `turnSet` 一样
-  这一环记着那只怪兽（`IgnEffect.selfRef`）：结算时它还表侧表示在场上的话才可以。灰翼龙 -/
-  | twice
+  /-- 发动这个效果的怪兽自己可以多攻击（`Strikes`；起动效果 `TrigEffect.twice`、诱发效果 `TrigEffect.encore`）。
+  这一环记着那只怪兽（`IgnEffect.selfRef`、`TrigEffect.selfRef`） -/
+  | strikes (k : Strikes)
   /-- 以对方场上 1 只守备表示怪兽为对象，变成攻击表示（里侧的翻成表侧）。『守备』封禁 -/
   | toAttack
   /-- 自己场上（`mine`）和 / 或对方场上（`opp`）的怪兽全部按 `p` 改变表示形式（`PosMap`，没有对象）；
@@ -2102,9 +2118,13 @@ inductive TrigEffect where
   元素英雄 火焰翼侠、闪光火焰翼侠、异色眼龙的脚本以被破坏的怪兽为对象，结算时按它重新算（它已经离开墓地的话
   什么也不做）；模型在诱发时算好（见 `Basic.lean` 开头的「简化」） -/
   | foe (st : FoeStat) (gain : Bool)
-  /-- 这张卡这回合可以攻击 2 次（`Effect.twice`）：起动效果，发动它的怪兽记在这一环上（`IgnEffect.selfRef`）。
+  /-- 这张卡这回合可以攻击 2 次（`Strikes.twice`）：起动效果，发动它的怪兽记在这一环上（`IgnEffect.selfRef`）。
   灰翼龙（丢弃 1 张手卡） -/
   | twice
+  /-- 「只再 1 次可以继续攻击」（`Strikes.encore`）：只和「战斗破坏对方怪兽时」（`TrigWhen.destroysByBattle`）一起用，
+  那时攻击的怪兽是这张卡、还只攻击过 1 次、本来不能攻击 2 次、有可以攻击的对象才诱发（`State.canEncore`）。
+  核成双刀手、破灭之女神 露茵、混沌战士 -开辟的使者-、元素龙；冥界浊龙 龙叹（`foes`：只看怪兽） -/
+  | encore (foes : Bool := false)
   /-- 回复给与的战斗伤害的数值的基本分。只和「给与对方战斗伤害时」（`TrigWhen.battleDamage`）一起用：诱发时就按那次的
   伤害算好，变成 `gainLP`（`Pend.withHurt`；ygopro 的 `ev`）。没有算好的（不会出现）什么也不做。
   不死之炎鸟、吸血树熊 -/
@@ -2174,7 +2194,8 @@ def TrigEffect.toEffect : TrigEffect → Effect
   | .mill a b n => .mill a b n
   | .swarm w => .swarm w
   | .foe _ _ => .damage 0 0
-  | .twice => .twice
+  | .twice => .strikes .twice
+  | .encore f => .strikes (.encore f)
   | .hurtGain => .gainLP 0
   | .later => .nothing
   | .sendMonster h => .sendMonster h
@@ -2225,6 +2246,8 @@ inductive TrigCond where
   | attacked
   /-- 不在战斗阶段（「战斗阶段以外」）。王座侵略者（被攻击翻开的话不发动） -/
   | noBattle
+  /-- 场上（哪一方的都可以）有满足 `f` 的表侧表示怪兽，这张卡也算。元素龙（风属性） -/
+  | field (f : MonsterFilter)
   deriving Repr, DecidableEq
 
 /-- 怪兽的诱发效果 -/
@@ -2885,6 +2908,8 @@ structure Hold where
   battles : Bool := false
   /-- 「自己手卡是 0 张的场合」。机械猎犬、永火兽 -/
   noHand : Bool := false
+  /-- 「战斗阶段中」。古代的机械混沌巨人 -/
+  inBattle : Bool := false
   /-- 「把……怪兽解放作上级召唤的这张卡」：解放的怪兽里有满足条件的（`Monster.proven`）。自然竹笋（「自然」怪兽） -/
   raised : Option CardFilter := none
   deriving Repr, DecidableEq
@@ -3065,6 +3090,17 @@ structure Rise where
 诱发效果（`Rise.on`）的话诱发也算 1 次（`Watch.units`） -/
 def Rise.units (r : Rise) : Nat := 1 + r.effect.units + ((r.on.map Watch.units).getD 0)
 
+/-- 「墓地有……的场合才能发动」（`Card.ifGrave`，`GraveCond.holds`）：自己（`opp` 为真时是对方）墓地里满足 `f` 的卡
+有 `least` 张以上，`most` 不是 `none` 的话最多那么多张 -/
+structure GraveCond where
+  opp : Bool := false
+  f : CardFilter := { sort := .any }
+  /-- 墓地墓地的怨恨（对方墓地 8 张以上） -/
+  least : Nat := 0
+  /-- 狡猾的落穴（自己墓地没有陷阱卡：`some 0`） -/
+  most : Option Nat := none
+  deriving Repr, DecidableEq
+
 /-- 怪兽卡的数值和能力 -/
 structure MonsterSpec where
   /-- 等级 -/
@@ -3239,8 +3275,25 @@ structure MonsterSpec where
   表侧表示的这个卡名的卡的话，这回合可以攻击 2 次（`State.maxAttacks`；ygopro 的 `Duel.IsEnvironment`）。
   人鱼骑士（「海」） -/
   twiceWith : Option String := none
+  /-- 「这张卡攻击后，对方场上有怪兽存在的场合，只再 1 次可以继续攻击」：对方场上有怪兽的时候可以攻击 2 次
+  （`State.maxAttacks`；ygopro 是 `EFFECT_EXTRA_ATTACK` 加条件）。三子太阳 赫利俄斯 -/
+  twiceFoe : Bool := false
+  /-- 「这张卡可以向对方场上的全部怪兽各作 1 次攻击」（`State.allows`；ygopro 的 `EFFECT_ATTACK_ALL`）。阿修罗、
+  元素英雄 荒野锯齿侠、贵甲螳螂 -/
+  attackAll : Bool := false
+  /-- 「这张卡向守备表示怪兽攻击的场合，伤害步骤结束时只再 1 次可以继续攻击」（`State.rerun`；不是发动的效果），
+  自己墓地满足这个条件的时候。双剑破坏者（没有条件）、熔岩双杀手（自己墓地的「熔岩」怪兽 2 只以上） -/
+  rerun : Option GraveCond := none
+  /-- 自己墓地满足这个条件的时候有贯穿（`State.piercingOf`）。熔岩双杀手（自己墓地的「熔岩」怪兽 3 只以上） -/
+  pierceIf : Option GraveCond := none
+  /-- 「自己的战斗阶段，自己场上有可以攻击的这个卡名的怪兽存在的场合，这个卡名以外的怪兽不能攻击」（`State.crowded`）。
+  究极恐兽 -/
+  attackFirst : Bool := false
   /-- 「这张卡给与对方的战斗伤害变成一半」（`Monster.deals`；小数舍去）。雷帝神 -/
   halfDeals : Bool := false
+  /-- 「这张卡进行战斗的场合，对方受到的战斗伤害变成 0」（`Monster.deals`；ygopro 的 `EFFECT_NO_BATTLE_DAMAGE`）。
+  神机王 乌尔 -/
+  noDeals : Bool := false
   /-- 「这张卡进行的战斗中自己受到的战斗伤害变成一半」（`Monster.battleDamage`；小数舍去）。光子法阵师 -/
   halfTakes : Bool := false
   /-- 「这张卡不能选择怪兽作为攻击对象」：只能直接攻击（ygopro 的 `EFFECT_CANNOT_SELECT_BATTLE_TARGET`；
@@ -3357,17 +3410,6 @@ inductive LPCond where
   | behind (n : Nat)
   /-- 双方的基本分相差 `n` 以上。生命转换（8000） -/
   | gap (n : Nat)
-  deriving Repr, DecidableEq
-
-/-- 「墓地有……的场合才能发动」（`Card.ifGrave`，`GraveCond.holds`）：自己（`opp` 为真时是对方）墓地里满足 `f` 的卡
-有 `least` 张以上，`most` 不是 `none` 的话最多那么多张 -/
-structure GraveCond where
-  opp : Bool := false
-  f : CardFilter := { sort := .any }
-  /-- 墓地墓地的怨恨（对方墓地 8 张以上） -/
-  least : Nat := 0
-  /-- 狡猾的落穴（自己墓地没有陷阱卡：`some 0`） -/
-  most : Option Nat := none
   deriving Repr, DecidableEq
 
 /-- 场上的魔法陷阱卡的效果在哪个阶段能发动（`FieldFx.time`、`State.fieldTime`） -/
@@ -3647,7 +3689,7 @@ structure Monster where
   /-- 这回合自己的主要阶段 1 里这只怪兽表侧表示在场上时，有 2 环以上的连锁发生过（`MonsterSpec.combo`，
   `State.markCombo`；ygopro 的 `RegisterFlagEffect`，离场、变成里侧表示时消失） -/
   comboed : Bool := false
-  /-- 这回合可以攻击 2 次：效果给的（奇异三叶草 `Pump.twice`，灰翼龙 `Effect.twice`；ygopro 的 `EFFECT_EXTRA_ATTACK`
+  /-- 这回合可以攻击 2 次：效果给的（奇异三叶草 `Pump.twice`，灰翼龙 `Strikes.twice`；ygopro 的 `EFFECT_EXTRA_ATTACK`
   带 `RESETS_STANDARD`）。离场、变成里侧表示时消失；这只怪兽的效果被无效也不消失（效果是别的卡给的，
   或者不会被无效：灰翼龙的是 `EFFECT_FLAG_CANNOT_DISABLE`） -/
   twice : Bool := false
@@ -3813,6 +3855,8 @@ structure Attack where
   turns : Nat := 0
   /-- 攻击对象不会被这次战斗破坏（`Lure.safe`）。工作列车 红色信号 -/
   safe : Bool := false
+  /-- 这是「只再 1 次可以继续攻击」（`State.encore`）的那次攻击：选攻击对象不看攻击次数（ygopro 的 `core.chain_attack`） -/
+  chained : Bool := false
   deriving Repr, DecidableEq
 
 /-- 表侧表示在场上的这张魔法陷阱卡自己的全部效果：自己发动的（`Card.fieldFx`），然后是诱发的（`Card.fieldTrig`）。
@@ -4142,6 +4186,12 @@ structure State where
   /-- 最后宣言的那次攻击的攻击对象的编号（直接攻击是 `none`；ygopro 的 `core.attack_target`，和 `lastAttacker` 一样攻击结束
   以后也不清空）。「这张卡进行战斗的场合」看它（`State.fought`） -/
   lastTarget : Option Nat := none
+  /-- 这个战斗阶段更早的攻击（不包括最后宣言的那次）：攻击的怪兽的编号、攻击对象的编号（直接攻击是 `none`）。
+  「可以向对方场上的全部怪兽各作 1 次攻击」看它（`State.allows`；ygopro 的 `card::announced_cards`） -/
+  hits : List (Nat × Option Nat) := []
+  /-- 「只再 1 次可以继续攻击」（`Strikes.encore`、`MonsterSpec.rerun`）的怪兽的编号：它的下一次攻击不看攻击次数。
+  有怪兽宣言攻击的话清空（ygopro 的 `core.chain_attack`、`core.chain_attacker_id`） -/
+  encore : Option Nat := none
   /-- 刚刚从场上送去墓地、被除外的怪兽（`State.lose`），场上的卡的「怪兽被破坏时」「怪兽送去墓地时」的效果还没有看
   （`State.mourn`）。每个动作之后都是空的 -/
   losses : List Loss := []
@@ -4391,7 +4441,9 @@ def MonsterSpec.strip (m : MonsterSpec) : MonsterSpec :=
            inBattle := [], noTraps := false, foeNoTrapsInBattle := false, spLock := none, spLockFoe := false,
            sumNoTraps := false, defAfterAttack := false, defAtBattleEnd := false, screen := none,
            directIf := none, noSTOnAttack := false, lateAttack := false, lockAttack := none, twiceWith := none,
-           halfDeals := false, halfTakes := false, onlyDirect := false, mustAttack := false, noDirect := none,
+           halfDeals := false, noDeals := false, halfTakes := false, onlyDirect := false, mustAttack := false,
+           noDirect := none,
+           twiceFoe := false, attackAll := false, rerun := none, pierceIf := none, attackFirst := false,
            steady := false, hold := none, sumGag := none,
            trigger := if m.gemini then none else m.trigger, ignition := if m.gemini then none else m.ignition,
            quick := if m.gemini then none else m.quick, watch := if m.gemini then none else m.watch }
@@ -4522,11 +4574,12 @@ def Card.leaveAbility (c : Card) : Option LeaveFx :=
     | some f => if e.safe && c.alt.all Effect.safe then some f else none
     | none => none
 
-/-- 怪兽的诱发效果、起动效果、诱发即时效果、把自己特殊召唤的效果、看别的卡的诱发效果各发动一次用掉多少 `Player.effectsLeft`，加起来 -/
+/-- 怪兽的诱发效果、起动效果、诱发即时效果、把自己特殊召唤的效果、看别的卡的诱发效果各发动一次用掉多少 `Player.effectsLeft`，加起来；
+可以向全部怪兽各作 1 次攻击的多算 1 次（第 3 次以后的攻击用掉的） -/
 def MonsterSpec.units (m : MonsterSpec) : Nat :=
   ((m.trigger.map TrigAbility.units).getD 0) + ((m.ignition.map IgnAbility.units).getD 0) +
     ((m.quick.map QuickAbility.units).getD 0) + ((m.rise.map Rise.units).getD 0) +
-    ((m.watch.map Watch.units).getD 0)
+    ((m.watch.map Watch.units).getD 0) + (if m.attackAll then 1 else 0)
 
 /-- 这张卡让双方这回合能多发动几次「会让局面变大的效果」（`Player.effectsLeft`）：有墓地的效果的话 1 次
 （发动时这张卡除外，不会回来），有这样的怪兽效果、场上的魔法陷阱卡自己的效果（`FieldFx.units`、`FieldTrig.units`）、
