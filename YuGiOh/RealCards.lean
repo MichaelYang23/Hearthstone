@@ -19,13 +19,13 @@ import YuGiOh.Basic
 * 效果是一个起动效果（`IgnAbility`）的效果怪兽：141 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……；「1 回合 1 次：可以把这张卡变成里侧守备表示」的还可以再有一个反转召唤成功时的诱发效果，两边都算）；
 * 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：11 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
 * 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：161 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
-* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：363 张（通常、速攻、永续、装备、场地、仪式魔法）；
-* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：203 张（通常、反击、永续陷阱）；
+* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：375 张（通常、速攻、永续、装备、场地、仪式魔法）；
+* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：209 张（通常、反击、永续陷阱）；
 * 上面的卡里，最后还有一个把墓地的这张卡除外发动的效果（`GraveFx`）的：17 张（银河旋风、马头鬼……）；
 * 上面的怪兽里，还有一个从手卡、墓地把自己特殊召唤的效果（`Rise`）的：23 张（银河战士、僵尸带菌者……）；
-* 上面的永续魔法、场地魔法、永续陷阱里，有表侧表示在场上时发动的效果（`FieldFx`）的：23 张（神之居城-瓦尔哈拉、水遁封印式……）；
+* 上面的永续魔法、场地魔法、永续陷阱里，有表侧表示在场上时发动的效果（`FieldFx`）的：23 张（神之居城-瓦尔哈拉、水遁封印式……），有表侧表示在场上时诱发的效果（`FieldTrig`）的：18 张（生还的宝札、银河波动……）；
 * 上面的魔法陷阱卡里，最后还有一个这张卡离场时诱发的效果（`LeaveFx`）的：5 张（黑项链、风魔手里剑……）；
-* 上面的卡里，有的句子只说抽卡阶段、准备阶段或者结束阶段的事（在建模的回合之外），没有写进来的：134 张（其中 47 张怪兽没有别的效果）；其余的句子照上面的条件判断。结束阶段给与对方伤害的卡不收录，因为这个伤害在同一个回合里就能分出胜负。
+* 上面的卡里，有的句子只说抽卡阶段、准备阶段或者结束阶段的事（在建模的回合之外），没有写进来的：137 张（其中 47 张怪兽没有别的效果）；其余的句子照上面的条件判断。结束阶段给与对方伤害的卡不收录，因为这个伤害在同一个回合里就能分出胜负。
 
 手坑、诱发效果、起动效果、诱发即时效果、魔法和陷阱要求英文效果文本**整段**符合一个模板（比如「Draw 2 cards.」）。
 每张卡的标识符由英文名转成驼峰式，`name` 字段是中文名。完整的统计见 `data/yugioh/COVERAGE.md`。
@@ -12545,6 +12545,14 @@ Draw until you have 3 cards in your hand, also for the rest of this turn after t
 def cardOfDemise : Card :=
   { name := "削命的宝札", kind := .spell .normal (.drawTo 3 true), series := ["Treasure Cards"], once := true, oath := { noSpecial := true }, mercy := true }
 
+/-- 生还的宝札（Card of Safe Return）· 永续魔法 · 密码 57953380
+
+①：从自己墓地有怪兽特殊召唤时才能发动。自己抽1张。
+
+When a monster(s) is Special Summoned from your GY (except during the Damage Step): You can draw 1 card. -/
+def cardOfSafeReturn : Card :=
+  { name := "生还的宝札", kind := .spell .continuous .nothing, series := ["Treasure Cards"], fieldTrig := [{ when := .summon { fromGrave := true }, effect := .draw 1, optional := true, canMiss := true }] }
+
 /-- 黑羽之宝札（Cards for Black Feathers）· 通常魔法 · 密码 4168871
 
 从手卡把1只名字带有「黑羽」的怪兽从游戏中除外发动。从自己卡组抽2张卡。这张卡发动的回合，自己不能把怪兽特殊召唤。「黑羽之宝札」在1回合只能发动1张。
@@ -13075,6 +13083,14 @@ Destroy all face-up Fish-Type monsters on the field. -/
 def eternalDrought : Card :=
   { name := "永远的渴水", kind := .spell .normal (.destroyMonsters true true { races := [.fish] }), series := ["Type Destroyer"] }
 
+/-- 不死式冥界炮（Everliving Underworld Cannon）· 永续魔法 · 密码 31467372
+
+自己场上有不死族怪兽特殊召唤时，给与对方基本分800分伤害。这个效果1回合只能使用1次。
+
+Once per turn, when a Zombie-Type monster is Special Summoned to your side of the field: Inflict 800 damage to your opponent. -/
+def everlivingUnderworldCannon : Card :=
+  { name := "不死式冥界炮", kind := .spell .continuous .nothing, fieldTrig := [{ when := .summon { f := { races := [.zombie], side := some .mine } }, effect := .damage 800 0, once := true }] }
+
 /-- 多样进化（Evo-Diversity）· 通常魔法 · 密码 88760522
 
 从卡组把1只名字带有「进化虫」或者「进化龙」的怪兽加入手卡。「多样进化」在1回合只能发动1张。
@@ -13348,6 +13364,14 @@ Target 1 face-up Xyz Monster on the field that has no Xyz Material; destroy that
 def galaxyStorm : Card :=
   { name := "银河风暴", kind := .spell .quick (.destroyMonster { type := some .xyz, noMats := true }), series := ["Galaxy"] }
 
+/-- 银河波动（Galaxy Wave）· 永续魔法 · 密码 77098449
+
+每次自己超量召唤成功，给与对方基本分500分伤害。
+
+Each time you Xyz Summon: Inflict 500 damage to your opponent. -/
+def galaxyWave : Card :=
+  { name := "银河波动", kind := .spell .continuous .nothing, series := ["Galaxy"], fieldTrig := [{ when := .summon { f := { side := some .mine }, hows := [.xyz] }, effect := .damage 500 0 }] }
+
 /-- 伽玛剑的誓言（Garma Sword Oath）· 仪式魔法 · 密码 78577570
 
 「伽玛剑」的降临必需。
@@ -13537,6 +13561,15 @@ def heraldryReborn : Card :=
 Once per turn, if your opponent controls a monster and you control no monsters, you can Special Summon 1 Level 4 or lower Gemini monster from your hand. -/
 def herculeanPower : Card :=
   { name := "金刚真力", kind := .spell .continuous .nothing, fieldFx := [{ effect := .summonCard .hand { only := some .gemini, maxLevel := 4 } none, noMonsters := true, oppMonsters := true, still := true, once := true }] }
+
+/-- 光之继承（Heritage of the Light）· 永续魔法 · 密码 48784854
+
+这个卡名的①的效果1回合只能使用1次。
+①：和已在场上存在的怪兽相同种类（仪式·融合·同调·超量）的怪兽仪式·融合·同调·超量召唤的场合才能发动。自己从卡组抽1张。
+
+If a monster is Ritual, Fusion, Synchro, or Xyz Summoned, while a monster with the same card type (Ritual, Fusion, Synchro, or Xyz) is on the field: You can draw 1 card. You can only use this effect of "Heritage of the Light" once per turn. -/
+def heritageOfTheLight : Card :=
+  { name := "光之继承", kind := .spell .continuous .nothing, fieldTrig := [{ when := .summon { hows := [.ritual, .fusion, .synchro, .xyz], twin := true }, effect := .draw 1, optional := true, nameOnce := true }] }
 
 /-- 英雄之心（Hero Heart）· 通常魔法 · 密码 67951831
 
@@ -14142,6 +14175,16 @@ Target 1 face-up monster you control; this turn, that face-up monster's original
 def pianissimo : Card :=
   { name := "极弱音", kind := .spell .quick (.setStat { who := (.one { side := some .mine }), val := (.origTo 100), ward := some { battle := true, destroy := true }, fresh := true }) }
 
+/-- 一点着地（Pinpoint Landing）· 永续魔法 · 密码 17322533 · 抽卡阶段、准备阶段、结束阶段的效果在建模的回合之外，没有写进来
+
+这个卡名的①的效果1回合只能使用1次。
+①：只让怪兽1只特殊召唤的场合，若那是从自己或对方的手卡往自己场上的特殊召唤则能发动。自己抽1张。
+②：自己回合没因这张卡的①的效果抽卡的场合，那个回合的结束阶段这张卡送去墓地。
+
+If exactly 1 monster is Special Summoned, from the hand to your field (except during the Damage Step): You can draw 1 card. You can only use this effect of "Pinpoint Landing" once per turn. During your End Phase, if you have not drawn a card by this effect this turn, send this card to the GY. -/
+def pinpointLanding : Card :=
+  { name := "一点着地", kind := .spell .continuous .nothing, fieldTrig := [{ when := .summon { f := { side := some .mine }, fromHand := true, single := true }, effect := .draw 1, optional := true, nameOnce := true }] }
+
 /-- 提斯蒂娜的嬉戏（Play of the Tistina）· 速攻魔法 · 密码 13070280
 
 这个卡名的卡在1回合只能发动1张。
@@ -14158,6 +14201,14 @@ def playOfTheTistina : Card :=
 During the End Phase of your turn, if you did not attack, you can make your opponent send cards equal to the number of face-up "Iron Chain" monsters you control from the top of their Deck to the Graveyard. -/
 def poisonChain : Card :=
   { name := "剧毒链", kind := .spell .continuous .nothing }
+
+/-- 猛毒之牙（Poison Fangs）· 永续魔法 · 密码 76539047
+
+兽族怪兽每次给与对方战斗伤害时，给与对方基本分500分的伤害。
+
+Each time a Beast-Type monster inflicts Battle Damage to your opponent, inflict 500 damage to your opponent. -/
+def poisonFangs : Card :=
+  { name := "猛毒之牙", kind := .spell .continuous .nothing, fieldTrig := [{ when := .damage { races := [.beast] }, effect := .damage 500 0 }] }
 
 /-- 隐居者的猛毒药（Poison of the Old Man）· 速攻魔法 · 密码 8842266
 
@@ -14213,6 +14264,14 @@ Equip only to an Aqua monster. It gains 300 ATK/DEF. -/
 def powerOfKaishin : Card :=
   { name := "波塞冬之力", kind := .spell .equip (.attach { races := [.aqua] }) (auras := [.stats {} 300 0 300 0]), series := ["Type Booster"] }
 
+/-- 冥界的宝札（Precious Cards from Beyond）· 永续魔法 · 密码 68304813
+
+①：自己作把怪兽2只以上解放的上级召唤成功的场合发动。自己从卡组抽2张。
+
+When you Tribute Summon a monster using 2 or more Tributes: Draw 2 cards. -/
+def preciousCardsFromBeyond : Card :=
+  { name := "冥界的宝札", kind := .spell .continuous .nothing, series := ["Treasure Cards"], fieldTrig := [{ when := .summon { normal := true, special := false, f := { side := some .mine, faceDown := true }, tributes := 2 }, effect := .draw 2 }] }
+
 /-- 过早的埋葬（Premature Burial）· 装备魔法 · 密码 70828912
 
 ①：支付800基本分，以自己墓地1只怪兽为对象才能把这张卡发动。那只怪兽攻击表示特殊召唤，把这张卡装备。这张卡破坏时那只怪兽破坏。
@@ -14220,6 +14279,14 @@ def powerOfKaishin : Card :=
 Activate this card by paying 800 LP, then target 1 monster in your GY; Special Summon it in Attack Position and equip it with this card. When this card is destroyed, destroy the equipped monster. -/
 def prematureBurial : Card :=
   { name := "过早的埋葬", kind := .spell .equip (.reborn true) (cost := .payLP 800), bond := { destroyed := true } }
+
+/-- 弱者的意志（Pride of the Weak）· 永续魔法 · 密码 86016245
+
+自己手卡是0张的场合，自己场上存在的2星以下的怪兽战斗破坏对方怪兽送去墓地时，从自己卡组抽2张卡。
+
+When a Level 2 or lower monster you control destroys an opponent's monster by battle and sends it to the Graveyard, if you have no cards in your hand, draw 2 cards. -/
+def prideOfTheWeak : Card :=
+  { name := "弱者的意志", kind := .spell .continuous .nothing, fieldTrig := [{ when := .kill { minLevel := 1, maxLevel := 2 }, effect := .draw 2, noHand := true }] }
 
 /-- 检疫（Quarantine）· 永续魔法 · 密码 90519313 · 抽卡阶段、准备阶段、结束阶段的效果在建模的回合之外，没有写进来
 
@@ -14327,6 +14394,15 @@ Add 1 Level 4 or lower Warrior monster from your Deck to your hand. -/
 def reinforcementOfTheArmy : Card :=
   { name := "增援", kind := .spell .normal (.search { races := [.warrior], maxLevel := 4 } false false) }
 
+/-- 增援部队（Reinforcement of the Army's Troops）· 永续魔法 · 密码 79371897
+
+这个卡名的①的效果1回合只能使用1次。
+①：自己的战士族怪兽进行战斗的攻击宣言时才能发动。从手卡把1只4星以下的战士族怪兽特殊召唤。
+
+When an attack is declared involving your Warrior monster: You can Special Summon 1 Level 4 or lower Warrior monster from your hand. You can only use this effect of "Reinforcement of the Army's Troops" once per turn. -/
+def reinforcementOfTheArmysTroops : Card :=
+  { name := "增援部队", kind := .spell .continuous .nothing, fieldTrig := [{ when := .attack { races := [.warrior] }, effect := .summonCard .hand { races := [.warrior], minLevel := 1, maxLevel := 4 } none, optional := true, canMiss := true, nameOnce := true }] }
+
 /-- 呼唤共鸣者（Resonator Call）· 通常魔法 · 密码 23008320
 
 ①：从卡组把1只「共鸣者」怪兽加入手卡。
@@ -14422,6 +14498,14 @@ def saberVault : Card :=
 Equip only to a FIRE monster. It gains 700 ATK. -/
 def salamandra : Card :=
   { name := "飞龙炎", kind := .spell .equip (.attach { attrs := [.fire] }) (auras := [.stats {} 700 0 0 0]), series := ["Salamandra"] }
+
+/-- 异次元的古战场-死域海（Sargasso the D.D. Battlefield）· 场地魔法 · 密码 1127737 · 抽卡阶段、准备阶段、结束阶段的效果在建模的回合之外，没有写进来
+
+每次超量召唤成功，那个玩家受到500分伤害。此外，控制超量怪兽的玩家各自在每次自己的结束阶段受到500分伤害。
+
+Each time a monster is Xyz Summoned: The Summoning player takes 500 damage. During each player's End Phase, the turn player takes 500 damage if they control a face-up Xyz Monster. -/
+def sargassoTheDDBattlefield : Card :=
+  { name := "异次元的古战场-死域海", kind := .spell .field .nothing, series := ["D.D."], fieldTrig := [{ when := .summon { f := { side := some .mine }, hows := [.xyz] }, effect := .damage 0 500 }, { when := .summon { f := { side := some .opp }, hows := [.xyz] }, effect := .damage 500 0 }] }
 
 /-- 替罪羊（Scapegoat）· 速攻魔法 · 密码 73915051
 
@@ -14801,6 +14885,14 @@ If you control a Synchro Monster: Target 1 monster your opponent controls; destr
 def synchBlastWave : Card :=
   { name := "精神同调波", kind := .spell .normal (.destroyMonster { side := some .opp, faceDown := true }), ifControl := [{ filter := { how := some .synchro } }] }
 
+/-- 共有精神世界（Synch Realm）· 永续魔法 · 密码 61032879
+
+每次自己对同调怪兽的同调召唤成功，给与对方基本分500分伤害。
+
+Each time you Synchro Summon a Synchro Monster: Inflict 500 damage to your opponent. -/
+def synchRealm : Card :=
+  { name := "共有精神世界", kind := .spell .continuous .nothing, fieldTrig := [{ when := .summon { f := { side := some .mine }, hows := [.synchro] }, effect := .damage 500 0 }] }
+
 /-- 同调控制（Synchro Control）· 速攻魔法 · 密码 88289295
 
 这张卡在自己场上以及自己墓地没有同调怪兽存在的场合才能发动。支付1000基本分，选择对方场上表侧表示存在的1只同调怪兽发动。直到自己的结束阶段时，得到选择的怪兽的控制权。
@@ -15130,6 +15222,14 @@ Once per turn: You can Special Summon 1 Level 4 or lower WATER monster from your
 def waterHazard : Card :=
   { name := "水障", kind := .spell .continuous .nothing, fieldFx := [{ effect := .summonCard .hand { attrs := [.water], maxLevel := 4 } none, noMonsters := true, still := true, once := true }] }
 
+/-- 电气治疗（Wattcine）· 永续魔法 · 密码 1834107
+
+自己场上存在的雷族怪兽给与对方基本分战斗伤害时，自己基本分回复给与的战斗伤害的数值。
+
+When a Thunder-Type monster you control inflicts Battle Damage to your opponent, gain Life Points equal to the damage inflicted. -/
+def wattcine : Card :=
+  { name := "电气治疗", kind := .spell .continuous .nothing, series := ["Watt"], fieldTrig := [{ when := .damage { races := [.thunder] }, effect := .hurtGain }] }
+
 /-- 武器交换（Weapon Change）· 永续魔法 · 密码 10035717 · 抽卡阶段、准备阶段、结束阶段的效果在建模的回合之外，没有写进来
 
 此效果只能在自己每回合的准备阶段支付700基本分发动1次。使自己场上1只战士族·机械族怪兽的攻击力与守备力互换直到对方的下一个结束阶段终了时为止。当这张卡被破坏时，此效果无效化。
@@ -15429,6 +15529,14 @@ def counterCounter : Card :=
 Discard 1 card; all monsters your opponent currently controls lose 500 ATK/DEF until the end of this turn. -/
 def curseOfAging : Card :=
   { name := "老化的诅咒", kind := .trap .normal .free (.raise { mine := false, opp := true, up := false, n := 500, dfn := true, need := true }) (cost := .discard 1) }
+
+/-- 电子召唤爆破器（Cyber Summon Blaster）· 永续陷阱 · 密码 63477921
+
+①：这张卡已在魔法与陷阱区域存在的状态，每次机械族怪兽特殊召唤成功发动。给与对方300伤害。
+
+Each time a Machine monster(s) is Special Summoned, while this card is already face-up in your Spell & Trap Zone: Inflict 300 damage to your opponent. -/
+def cyberSummonBlaster : Card :=
+  { name := "电子召唤爆破器", kind := .trap .continuous .free .nothing, series := ["Cyber"], fieldTrig := [{ when := .summon { f := { races := [.machine] } }, effect := .damage 300 0 }] }
 
 /-- 电子革命（Cybernetic Revolution）· 通常陷阱 · 密码 18597560
 
@@ -15813,6 +15921,14 @@ When a monster(s) would be Summoned: Tribute 1 monster; negate the Summon, and i
 def hornOfHeaven : Card :=
   { name := "升天之角笛", kind := .trap .counter (.summoning {}) (.negateSummon {} .destroy) (cost := .tribute 1 { faceDown := true }) }
 
+/-- 野生的咆哮（Howl of the Wild）· 永续陷阱 · 密码 97922283
+
+自己场上存在的怪兽战斗破坏对方怪兽送去墓地时，自己场上表侧表示存在的兽族怪兽每有1只给与对方基本分300分伤害。
+
+If your monster destroys an opponent's monster by battle and sends it to the GY: Inflict 300 damage to your opponent for each Beast monster you control. -/
+def howlOfTheWild : Card :=
+  { name := "野生的咆哮", kind := .trap .continuous .free .nothing, fieldTrig := [{ when := .kill {}, effect := .tally 300 { f := some { races := [.beast] }, mine := true, faceUp := true, need := false } }] }
+
 /-- 人海战术（Human-Wave Tactics）· 永续陷阱 · 密码 30353551 · 抽卡阶段、准备阶段、结束阶段的效果在建模的回合之外，没有写进来
 
 在每1个回合的结束阶段时，自己从卡组中选择2星以下的通常怪兽特殊召唤上场，其数量等于在同1回合中自己被战斗破坏的2星以下的通常怪兽的数量。
@@ -15877,6 +15993,16 @@ During the Battle Phase, when a Spell/Trap Card, or monster effect, is activated
 def joltCounter : Card :=
   { name := "猛力反击", kind := .trap .counter (.chaining { card := some { sort := .any }, monster := true, battle := true }) (.negateActivation false), series := ["Counter"], ifControl := [{ filter := { series := some "Battlin' Boxer" } }] }
 
+/-- 垃圾睡眠（Junk Sleep）· 永续陷阱 · 密码 56294501 · 抽卡阶段、准备阶段、结束阶段的效果在建模的回合之外，没有写进来
+
+这个卡名的①②的效果1回合各能使用1次。
+①：对方对怪兽的召唤·特殊召唤成功的场合才能发动。自己场上的里侧守备表示怪兽全部变成表侧攻击表示。
+②：自己·对方的结束阶段才能发动。自己场上的怪兽全部变成里侧守备表示。
+
+If your opponent Normal or Special Summons a monster(s): You can change all face-down Defense Position monsters you control to face-up Attack Position. During the End Phase: You can change all monsters you control to face-down Defense Position. You can only use each effect of "Junk Sleep" once per turn. -/
+def junkSleep : Card :=
+  { name := "垃圾睡眠", kind := .trap .continuous .free .nothing, series := ["Junk"], fieldTrig := [{ when := .summon { normal := true, foe := true }, effect := .positions true false { down := some true }, optional := true, nameOnce := true }] }
+
 /-- 朱罗纪冲击（Jurrac Impact）· 通常陷阱 · 密码 5479217
 
 ①：自己场上有攻击力2500以上的恐龙族怪兽存在的场合才能发动。场上的卡全部破坏。
@@ -15925,6 +16051,14 @@ def lifeEqualizer : Card :=
 If your opponent's LP is 4000 or higher, your LP become 1000 less than theirs. You can only activate 1 "Loss Time" per turn. -/
 def lossTime : Card :=
   { name := "伤停补时", kind := .trap .normal .free (.lp (.trail 1000 4000)), once := true }
+
+/-- 魔偶甜点圆舞（Madolche Waltz）· 永续陷阱 · 密码 48439321
+
+自己场上的名字带有「魔偶甜点」的怪兽进行战斗的伤害计算后，给与对方基本分300分伤害。
+
+Each time a "Madolche" monster you control attacks or is attacked, after damage calculation: Inflict 300 damage to your opponent. -/
+def madolcheWaltz : Card :=
+  { name := "魔偶甜点圆舞", kind := .trap .continuous .free .nothing, series := ["Madolche"], fieldTrig := [{ when := .fought { series := some "Madolche" }, effect := .damage 300 0 }] }
 
 /-- 魔偶甜点佳节（Madolchepalooza）· 通常陷阱 · 密码 23681456
 
@@ -16354,6 +16488,14 @@ Destroy 1 face-up Ritual Monster on the field. -/
 def ritualSealing : Card :=
   { name := "仪式降临封印之书", kind := .trap .normal .free (.destroyMonster { type := some .ritual }) }
 
+/-- 僵尸拦路贼（Robbin' Zombie）· 永续陷阱 · 密码 83258273
+
+每当自己场上的怪兽对对方造成战斗伤害时，对方将其卡组最上面1张卡送去墓地。
+
+If your monster inflicts battle damage to your opponent: Send the top card of their Deck to the GY. -/
+def robbinZombie : Card :=
+  { name := "僵尸拦路贼", kind := .trap .continuous .free .nothing, series := ["Zombie counterpart"], fieldTrig := [{ when := .damage {}, effect := .mill 0 1 }] }
+
 /-- 王宫的通告（Royal Decree）· 永续陷阱 · 密码 51452091
 
 ①：只要这张卡在魔法与陷阱区域存在，场上的其他的陷阱卡的效果无效化。
@@ -16773,6 +16915,14 @@ def wallOfDisruption : Card :=
 When your opponent would Normal or Special Summon a monster(s): Discard 1 "Watt" monster; negate the Summon, and if you do, destroy that monster(s). -/
 def wattcancel : Card :=
   { name := "电气抵消", kind := .trap .counter (.summoning { flip := false, opp := true }) (.negateSummon {} .destroy) (cost := .discard 1 { series := some "Watt" }), series := ["Watt"] }
+
+/-- 电气大炮（Wattcannon）· 永续陷阱 · 密码 95084054
+
+场上有4星以下的雷族怪兽召唤·特殊召唤时，给与对方基本分600分伤害。这个效果1回合只能使用1次。
+
+Once per turn, when a Level 4 or lower Thunder-Type monster(s) is Normal or Special Summoned to the field, inflict 600 damage to your opponent. -/
+def wattcannon : Card :=
+  { name := "电气大炮", kind := .trap .continuous .free .nothing, series := ["Watt"], fieldTrig := [{ when := .summon { normal := true, f := { races := [.thunder], minLevel := 1, maxLevel := 4 } }, effect := .damage 600 0, once := true }] }
 
 /-- 电气看守（Wattkeeper）· 通常陷阱 · 密码 32061744
 
@@ -18712,6 +18862,7 @@ def spells : List Card := [
   cardRotator,
   cardTrader,
   cardOfDemise,
+  cardOfSafeReturn,
   cardsForBlackFeathers,
   celestia,
   changeOfHeart,
@@ -18776,6 +18927,7 @@ def spells : List Card := [
   empowerment,
   eradicatingAerosol,
   eternalDrought,
+  everlivingUnderworldCannon,
   evoDiversity,
   exileOfTheWicked,
   fairyMeteorCrush,
@@ -18809,6 +18961,7 @@ def spells : List Card := [
   galaxyCyclone,
   galaxyExpedition,
   galaxyStorm,
+  galaxyWave,
   garmaSwordOath,
   geminiSpark,
   generationForce,
@@ -18832,6 +18985,7 @@ def spells : List Card := [
   heavyStorm,
   heraldryReborn,
   herculeanPower,
+  heritageOfTheLight,
   heroHeart,
   heroicChance,
   heyTrunade,
@@ -18905,15 +19059,19 @@ def spells : List Card := [
   phalanxPike,
   photonLead,
   pianissimo,
+  pinpointLanding,
   playOfTheTistina,
   poisonChain,
+  poisonFangs,
   poisonOfTheOldMan,
   polymerization,
   potOfDesires,
   potOfGreed,
   potOfRiches,
   powerOfKaishin,
+  preciousCardsFromBeyond,
   prematureBurial,
+  prideOfTheWeak,
   quarantine,
   quickLaunch,
   ragingMadPlants,
@@ -18927,6 +19085,7 @@ def spells : List Card := [
   recycle,
   redMedicine,
   reinforcementOfTheArmy,
+  reinforcementOfTheArmysTroops,
   resonatorCall,
   resonatorCommand,
   restructerRevolution,
@@ -18938,6 +19097,7 @@ def spells : List Card := [
   sForceShowdown,
   saberVault,
   salamandra,
+  sargassoTheDDBattlefield,
   scapegoat,
   scarletSecurity,
   secretSkillsOfTheSixSamurai,
@@ -18983,6 +19143,7 @@ def spells : List Card := [
   swingOfMemories,
   swordOfDarkDestruction,
   synchBlastWave,
+  synchRealm,
   synchroControl,
   tGX300,
   teleport,
@@ -19024,6 +19185,7 @@ def spells : List Card := [
   warriorElimination,
   wasteland,
   waterHazard,
+  wattcine,
   weaponChange,
   wetlands,
   whiteElephantsGift,
@@ -19064,6 +19226,7 @@ def traps : List Card := [
   compulsoryEvacuationDevice,
   counterCounter,
   curseOfAging,
+  cyberSummonBlaster,
   cyberneticRevolution,
   dDDynamite,
   d2Shield,
@@ -19111,6 +19274,7 @@ def traps : List Card := [
   hieraticSealOfBanishment,
   hopeForEscape,
   hornOfHeaven,
+  howlOfTheWild,
   humanWaveTactics,
   icarusAttack,
   imperialTombsOfNecrovalley,
@@ -19119,12 +19283,14 @@ def traps : List Card := [
   interdimensionalMatterTransporter,
   jarOfGreed,
   joltCounter,
+  junkSleep,
   jurracImpact,
   justDesserts,
   labyrinthOfNightmare,
   lifeAbsorbingMachine,
   lifeEqualizer,
   lossTime,
+  madolcheWaltz,
   madolchepalooza,
   magicCylinder,
   magicJammer,
@@ -19177,6 +19343,7 @@ def traps : List Card := [
   reverseGlasses,
   risingEnergy,
   ritualSealing,
+  robbinZombie,
   royalDecree,
   royalSurrender,
   saberHole,
@@ -19228,6 +19395,7 @@ def traps : List Card := [
   waboku,
   wallOfDisruption,
   wattcancel,
+  wattcannon,
   wattkeeper,
   weighbridge,
   widespreadRuin,

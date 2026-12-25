@@ -108,12 +108,46 @@ theorem State.ZonesOk.jamSets {s : State} (h : s.ZonesOk) (side : Side) (ids : L
 theorem State.ZonesOk.addPending {s : State} {ps : List Pend} (h : s.ZonesOk) : (s.addPending ps).ZonesOk :=
   h.same fun side => by cases side <;> exact ⟨rfl, rfl⟩
 
+/-- 场上的魔法陷阱卡的效果诱发（`State.notice`）：场上不变 -/
+theorem State.ZonesOk.notice {s : State} {hs : List Happening} (h : s.ZonesOk) : (s.notice hs).ZonesOk :=
+  State.notice_ind (P := State.ZonesOk) s hs h fun t p ht => by
+    unfold State.noticeOne
+    split
+    · exact ht
+    · exact State.ZonesOk.addPending (State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) ht)
+
+/-- 场上的魔法陷阱卡的诱发效果发动了：记下用过了（`Player.wear`），卡的位置、连着的怪兽都不变 -/
+theorem State.ZonesOk.wear {s : State} (h : s.ZonesOk) (side : Side) (b : Option Base) (n : Nat) :
+    (s.modifyPlayer side fun p => (p.wear b).spend n).ZonesOk := by
+  cases b with
+  | none => exact State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h
+  | some b =>
+    refine { attached := fun w c hc id hid => ?_, field := fun w => ?_ }
+    · obtain ⟨w', m, hm, hmid⟩ : s.onField id := by
+        rw [State.player_modifyPlayer] at hc
+        split at hc
+        · obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hc
+          exact h.attached w x hx id (by revert hid; split <;> exact fun h => h)
+        · exact h.attached w c hc id hid
+      refine ⟨w', m, ?_, hmid⟩
+      rw [State.player_modifyPlayer]
+      split <;> exact hm
+    · refine Nat.le_trans (Nat.le_of_eq ?_) (h.field w)
+      rw [State.player_modifyPlayer]
+      split
+      · simp only [fieldCount, Player.wear, Player.spend, List.countP_map]
+        congr 1
+        funext c
+        simp only [Function.comp]
+        split <;> rfl
+      · rfl
+
 /-- 「战斗破坏对方怪兽时」的效果诱发：场上不变 -/
 theorem State.ZonesOk.destroying {s : State} {kill : Bool} {side : Side} {m foe : Monster} (h : s.ZonesOk) :
     (s.destroying kill side m foe).ZonesOk := by
   unfold State.destroying
   split
-  · exact State.ZonesOk.addPending h
+  · exact State.ZonesOk.notice (State.ZonesOk.addPending h)
   · exact h
 
 /-- 错过时点：场上不变 -/
@@ -584,7 +618,7 @@ theorem State.ZonesOk.hurtBy {s : State} {side : Side} {b : Attack} {n id : Nat}
   unfold State.hurtBy
   dsimp only
   split
-  · exact State.ZonesOk.dealing (State.ZonesOk.hurt h)
+  · exact State.ZonesOk.notice (State.ZonesOk.dealing (State.ZonesOk.hurt h))
   · exact State.ZonesOk.hurt h
 
 theorem State.ZonesOk.battleDestroy {s : State} {side : Side} {id foe : Nat} (h : s.ZonesOk) :
@@ -1574,7 +1608,8 @@ theorem State.ZonesOk.linkBody {s : State} (neg : List Nat) (pos : Nat) (l : Lin
 theorem State.ZonesOk.resolveLink {s : State} (neg : List Nat) (pos : Nat) (l : Link) (h : s.ZonesOk) :
     (s.resolveLink neg pos l).1.ZonesOk :=
   State.ZonesOk.stopAttack <|
-    State.ZonesOk.regrip (State.ZonesOk.addPending (State.ZonesOk.linkBody neg pos l (State.ZonesOk.missTiming h)))
+    State.ZonesOk.regrip <| State.ZonesOk.addPending <| State.ZonesOk.notice <|
+      State.ZonesOk.linkBody neg pos l (State.ZonesOk.missTiming h)
 
 /-! ## 战斗 -/
 
@@ -1675,7 +1710,8 @@ theorem State.ZonesOk.afterChain {s : State} (h : s.ZonesOk) : s.afterChain.Zone
           · exact State.ZonesOk.endDamageStep h
         · dsimp only
           split
-          · exact State.ZonesOk.players (State.ZonesOk.strike b h) rfl rfl
+          · exact State.ZonesOk.players (State.ZonesOk.notice (State.ZonesOk.addPending (State.ZonesOk.strike b h)))
+              rfl rfl
           · exact State.ZonesOk.afterBattle (State.ZonesOk.concludes (State.ZonesOk.damageCalc b h))
         · exact State.ZonesOk.afterBattle (State.ZonesOk.concludes (State.ZonesOk.battleBreak b h.fall))
         · exact State.ZonesOk.players h rfl rfl
@@ -1810,7 +1846,8 @@ theorem State.ZonesOk.normalSummon {s x : State} {i : Nat} {ts : List Nat} {pos 
             { p with monsters := p.monsters ++ [Monster.doze
               { id := s.nextId, name := c.name, spec, series := c.series, pos, summoned := true,
                 normalUp := pos == .attack, made := s.madeBy c spec ts,
-                proven := pos == .attack && spec.provenBy (pickIdxs ts s.me.monsters) }] } with
+                proven := pos == .attack && spec.provenBy (pickIdxs ts s.me.monsters),
+                tribs := (pickIdxs ts s.me.monsters).length }] } with
               nextId := s.nextId + 1 })
             (State.ZonesOk.addMonster (State.ZonesOk.missTiming h2)) rfl rfl
           split
@@ -2235,7 +2272,7 @@ theorem State.ZonesOk.pendStep {s x : State} {p : Pend} {ps : List Pend} {a : Ac
       · split at h
         · simp only [Option.some.injEq] at h
           subst h
-          exact ha _ (State.ZonesOk.players (State.ZonesOk.spend hz) rfl rfl)
+          exact ha _ (State.ZonesOk.players (State.ZonesOk.wear hz _ _ _) rfl rfl)
         · contradiction
       · contradiction
     · contradiction
@@ -2259,7 +2296,7 @@ theorem State.ZonesOk.adjust {s : State} (h : s.ZonesOk) (dmg : Bool) : (s.adjus
 theorem State.ZonesOk.step {s s' : State} {a : Action} (h : s.ZonesOk) (hs : s.step a = some s') :
     s'.ZonesOk := by
   obtain ⟨u, hc, rfl⟩ := State.step_core hs
-  refine State.ZonesOk.adjust ?_ _
+  refine State.ZonesOk.adjust (State.ZonesOk.notice ?_) _
   cases hr : s.resolving with
   | some neg =>
     cases a with

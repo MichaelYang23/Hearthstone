@@ -48,7 +48,7 @@ theorem State.step_gameOver {s s' : State} {a : Action} (h : s.step a = some s')
     simpa using hg
 
 theorem State.step_core {s s' : State} {a : Action} (h : s.step a = some s') :
-    ∃ t, s.stepCore a = some t ∧ s' = t.adjust s.battle.isSome := by
+    ∃ t, s.stepCore a = some t ∧ s' = (t.notice (t.news s.window a)).adjust s.battle.isSome := by
   unfold State.step at h
   split at h
   · contradiction
@@ -286,8 +286,8 @@ def State.fieldActs (s : State) : List Action :=
   (List.range p.spellTraps.length).flatMap fun i =>
     match p.spellTraps[i]? with
     | some c =>
-      (List.range c.card.fieldFx.length).flatMap fun k =>
-        match c.card.fieldFx[k]? with
+      (List.range c.card.fieldAll.length).flatMap fun k =>
+        match c.card.fieldAll[k]? with
         | some f =>
           (f.cost.fieldChoices p.hand.length p.monsters.length p.grave.length).flatMap fun d =>
             ((s.fieldPaid i k f d).targetChoices ++ (s.fieldPaid i k f d).multiChoices f.effect).map fun t =>
@@ -1624,7 +1624,7 @@ theorem State.activateField_mem {s x : State} {i k : Nat} {t : Option Target} {d
   | none => simp [hc] at h
   | some c =>
     simp only [hc] at h
-    cases hf : c.card.fieldFx[k]? with
+    cases hf : c.card.fieldAll[k]? with
     | none => simp [hf] at h
     | some f =>
       simp only [hf] at h

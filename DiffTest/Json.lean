@@ -179,9 +179,9 @@ def riseCostKind (s : State) (g : Bool) (i : Nat) : String :=
     | _ => "none"
   | _ => "none"
 
-/-- 有优先权的一方场上的第 `i` 张魔法陷阱卡自己的第 `k` 个效果（`FieldFx`） -/
+/-- 有优先权的一方场上的第 `i` 张魔法陷阱卡自己的第 `k` 个效果（`Card.fieldAll`） -/
 def fieldFxOf (s : State) (i k : Nat) : Option FieldFx :=
-  ((s.player s.priority).spellTraps[i]?).bind fun c => c.card.fieldFx[k]?
+  ((s.player s.priority).spellTraps[i]?).bind fun c => c.card.fieldAll[k]?
 
 /-- 场上的魔法陷阱卡自己的效果（`FieldFx`）的代价是哪一种：`"discard"`（丢弃、送去墓地、除外、放回卡组：手卡的编号）、
 `"tribute"`（怪兽的编号）、`"banish"`（墓地的卡的编号）、`"none"` -/
@@ -302,7 +302,7 @@ def Action.toJsonIn (s : State) (a : Action) : Json :=
   | .activateField i k t d =>
     let j := (Action.toJson a).setObjVal! "costKind" (js (fieldCostKind s i k))
     let j := j.setObjVal! "effects" (js ((((s.player s.priority).spellTraps[i]?).map fun c =>
-      c.card.fieldFx.length).getD 0))
+      c.card.fieldAll.length).getD 0))
     match fieldTarget s i k t d with
     | some (id, name) => (j.setObjVal! "targetId" (js id)).setObjVal! "targetName" (js name)
     | none => j

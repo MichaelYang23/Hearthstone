@@ -13,7 +13,7 @@ import YuGiOh.Solver
   再加上它的诱发效果还能诱发时留着的 4（`Monster.reserve`：离场时诱发的效果；里侧表示时的反转效果），
   「1 回合 1 次」的起动效果或者诱发即时效果还能发动时留着的 4（`Monster.onceReserve`，两者共用一个记录）；
 * 阶段的剩余步数 × 3（主要阶段 1 为 2、战斗阶段为 1、主要阶段 2 为 0）；
-* 双方这回合还能发动「会让局面变大的效果」的次数（`Player.effectsLeft`）× 90：墓地发动的效果每次用掉 1，
+* 双方这回合还能发动「会让局面变大的效果」、场上的魔法陷阱卡的效果还能诱发的次数（`Player.effectsLeft`）× 90：墓地发动的效果每次用掉 1，
   怪兽的效果用掉 `Effect.units`（结算时预算最多增加 86 的 1，几张卡一起回到手卡的每张 1，「安全」的 0）；
 * 诱发了、还没有发动的每个效果：4（`Pend.weight`）；
 * 连锁上的每一环：1，加上这一环结算时预算最多增加的（`Link.growth`、`Effect.growth`）：「安全」的效果（`Effect.safe`：除了月之书这类变成里侧表示的效果、死者苏生这类特殊召唤的效果、
@@ -1278,6 +1278,31 @@ theorem State.addPending_core (s : State) (ps : List Pend) : (s.addPending ps).c
   simp only [State.addPending, State.core, pendWeight_segoc, pendWeight_append, State.battleBudget]
   omega
 
+/-- 场上的魔法陷阱卡的效果逐个诱发（`State.notice`），对它们归纳 -/
+theorem State.notice_ind {P : State → Prop} (s : State) (hs : List Happening) (h0 : P s)
+    (h : ∀ t p, P t → P (t.noticeOne p)) : P (s.notice hs) := by
+  unfold State.notice
+  generalize hs.flatMap s.notices = ps
+  induction ps generalizing s with
+  | nil => exact h0
+  | cons p ps ih => exact ih (s.noticeOne p) (h s p h0)
+
+/-- 场上的魔法陷阱卡的一个效果诱发：用掉 1 次 `Player.effectsLeft`（-90），多一个诱发了的效果（+4） -/
+theorem State.noticeOne_core (s : State) (p : Pend) : (s.noticeOne p).core ≤ s.core := by
+  unfold State.noticeOne
+  split
+  · exact Nat.le_refl _
+  · rename_i h
+    rw [State.addPending_core, pendWeight_eq]
+    cases hw : p.who <;> simp only [hw, State.player] at h <;>
+      simp only [State.core, State.modifyPlayer, State.battleBudget, Player.weight, Player.spend, List.length_cons,
+        List.length_nil] <;> omega
+
+/-- 场上的魔法陷阱卡的效果诱发，预算不会增加 -/
+theorem State.notice_core (s : State) (hs : List Happening) : (s.notice hs).core ≤ s.core :=
+  State.notice_ind (P := fun t => t.core ≤ s.core) s hs (Nat.le_refl _) fun t p h =>
+    Nat.le_trans (t.noticeOne_core p) h
+
 theorem State.toGrave_core (s : State) (side : Side) (ms : List Monster) (b d : Bool) (why : Gone) :
     (s.toGrave side ms b d why).core =
       s.core + 4 * (if b then [] else ms.flatMap fun m => m.fires side (.toGrave (m.gone d why))).length := by
@@ -1734,6 +1759,7 @@ theorem State.destroying_core (s : State) (kill : Bool) (side : Side) (m foe : M
   split
   · rename_i h
     simp only [Bool.and_eq_true] at h
+    refine Nat.le_trans (State.notice_core _ _) ?_
     rw [State.addPending_core, pendWeight_eq, List.length_map]
     have := m.fires_length side (.destroysByBattle foe.goesToGrave)
     simp only [h.1, Bool.toNat_true]
@@ -1799,7 +1825,8 @@ theorem State.hurtBy_core (s : State) (side : Side) (b : Attack) (n id : Nat) (d
   unfold State.hurtBy
   simp only
   split
-  · have := State.dealing_core (s.hurt side b n) side.other id d n
+  · refine Nat.le_trans (State.notice_core _ _) ?_
+    have := State.dealing_core (s.hurt side b n) side.other id d n
     have := State.hurt_core s side b n
     omega
   · have := State.hurt_core s side b n
@@ -3852,8 +3879,10 @@ theorem State.resolveLink_core (s : State) (neg : List Nat) (pos : Nat) (l : Lin
   unfold State.resolveLink Link.weight
   have h1 := State.linkBody_core s.missTiming neg pos l
   have h2 := State.missTiming_core s
-  have h3 := State.regrip_core ((s.missTiming.linkBody neg pos l).1.addPending l.after) false
+  generalize hr : s.missTiming.linkBody neg pos l = q at h1 ⊢
+  have h3 := State.regrip_core ((q.1.notice (q.1.landed s.nextId l)).addPending l.after) false
   rw [State.addPending_core] at h3
+  have h4 := State.notice_core q.1 (q.1.landed s.nextId l)
   dsimp only
   rw [State.stopAttack_core]
   omega
@@ -3962,6 +3991,13 @@ theorem State.wc_updateMonster {t s : State} {side : Side} {id : Nat} {f : Monst
 
 theorem State.wc_addPending {t s : State} {ps : List Pend} (h : t.SameWC s) : (t.addPending ps).SameWC s := h
 
+theorem State.wc_notice {t s : State} {hs : List Happening} (h : t.SameWC s) : (t.notice hs).SameWC s :=
+  State.notice_ind (P := fun u => u.SameWC s) t hs h fun u p hu => by
+    unfold State.noticeOne
+    split
+    · exact hu
+    · exact State.wc_addPending (State.wc_modifyPlayer hu)
+
 theorem State.wc_flipTo {t s : State} {side : Side} {id : Nat} {pos : Position} (h : t.SameWC s) :
     (t.flipTo side id pos).SameWC s := by
   unfold State.flipTo
@@ -3986,7 +4022,7 @@ theorem State.wc_destroying {t s : State} {kill : Bool} {side : Side} {m foe : M
     (t.destroying kill side m foe).SameWC s := by
   unfold State.destroying
   split
-  · exact State.wc_addPending h
+  · exact State.wc_notice (State.wc_addPending h)
   · exact h
 
 theorem State.wc_dealing {t s : State} {side : Side} {id : Nat} {d : Bool} {n : Nat} (h : t.SameWC s) :
@@ -4004,7 +4040,7 @@ theorem State.wc_hurtBy {t s : State} {side : Side} {b : Attack} {n id : Nat} {d
   unfold State.hurtBy
   dsimp only
   split
-  · exact State.wc_dealing (State.wc_hurt h)
+  · exact State.wc_notice (State.wc_dealing (State.wc_hurt h))
   · exact State.wc_hurt h
 
 theorem State.fight_wc (s : State) (b : Attack) (a d : Monster) : (s.fight b a d).SameWC s := by
@@ -4499,13 +4535,15 @@ theorem State.afterChain_budget (s0 : State) (hw0 : s0.window = none) (hch0 : s0
             simp only [State.hasPending, Bool.and_eq_true, Bool.not_eq_true'] at hp
             have hp := hp.1
             have hf := s0.strike_wc b
-            rw [State.openTriggers_budget_of _ hp true (by simp only [State.addPending, hf.1, hw0]; rfl),
-              State.addPending_core]
+            have hn := State.wc_notice (hs := [.fought (s0.strike b).fighters]) (State.wc_addPending
+              (ps := (s0.strike b).clashFires { b with step := .battled } .after) (State.SameWC.refl (s0.strike b)))
+            have hk := State.notice_core ((s0.strike b).addPending
+              ((s0.strike b).clashFires { b with step := .battled } .after)) [.fought (s0.strike b).fighters]
+            rw [State.addPending_core] at hk
+            rw [State.openTriggers_budget_of _ hp true (by rw [hn.1, hf.1, hw0]; rfl)]
             have hc := s0.strike_core b hb hstep
             have hw := (s0.strike b).clashFires_weight { b with step := .battled } .after
-            have hch' : ((s0.strike b).addPending
-              ((s0.strike b).clashFires { b with step := .battled } .after)).chain = [] := hf.2.trans hch0
-            rw [hch', chainWeight_nil]
+            rw [hn.2.1.trans (hf.2.trans hch0), chainWeight_nil]
             omega
           · have hc := State.damageCalc_core s0 b
             have hf := State.damageCalc_wc s0 b
@@ -4732,6 +4770,41 @@ theorem State.spend_core (s : State) (side : Side) {n : Nat} (h : n ≤ (s.playe
   have := Player.spend_weight _ h
   cases side <;> simp only [State.core, State.modifyPlayer, State.player, State.battleBudget] at this ⊢ <;> omega
 
+theorem faceDowns_wear (l : List SetCard) (b : Base) :
+    faceDowns (l.map fun c => if c.id == b.id then { c with spent := b.spent ++ c.spent } else c) = faceDowns l := by
+  unfold faceDowns
+  rw [List.countP_map]
+  congr 1
+  funext c
+  simp only [Function.comp]
+  split <;> rfl
+
+theorem leaveUps_wear (l : List SetCard) (b : Base) :
+    leaveUps (l.map fun c => if c.id == b.id then { c with spent := b.spent ++ c.spent } else c) = leaveUps l := by
+  unfold leaveUps
+  rw [List.countP_map]
+  congr 1
+  funext c
+  simp only [Function.comp]
+  split <;> rfl
+
+/-- 场上的魔法陷阱卡记下用过了（`Player.wear`）不改变预算 -/
+theorem Player.wear_weight (p : Player) (b : Option Base) : (p.wear b).weight = p.weight := by
+  cases b with
+  | none => rfl
+  | some b => simp only [Player.wear, Player.weight, faceDowns_wear, leaveUps_wear]
+
+theorem Player.wear_effectsLeft (p : Player) (b : Option Base) : (p.wear b).effectsLeft = p.effectsLeft := by
+  cases b <;> rfl
+
+/-- 发动诱发的效果用掉 `n` 次，场上的魔法陷阱卡记下用过了：每次 -90 -/
+theorem State.wear_core (s : State) (side : Side) (b : Option Base) {n : Nat}
+    (h : n ≤ (s.player side).effectsLeft) :
+    (s.modifyPlayer side fun p => (p.wear b).spend n).core + 90 * n = s.core := by
+  have h1 := Player.spend_weight ((s.player side).wear b) (n := n) (by rw [Player.wear_effectsLeft]; exact h)
+  rw [Player.wear_weight] at h1
+  cases side <;> simp only [State.core, State.modifyPlayer, State.player, State.battleBudget] at h1 ⊢ <;> omega
+
 theorem State.spend_monsters (s : State) (side : Side) (n : Nat) :
     ((s.modifyPlayer side (·.spend n)).player side).monsters = (s.player side).monsters := by
   cases side <;> rfl
@@ -4776,9 +4849,9 @@ theorem State.pendStep_budget {s x : State} {p : Pend} {ps : List Pend} {a : Act
           simp only [Option.some.injEq] at h
           subst h
           refine Nat.lt_of_le_of_lt (hafter _) ?_
-          have hsp := State.spend_core s q.who (State.trigRef_units hr)
+          have hsp := State.wear_core s q.who q.base (State.trigRef_units hr)
           have hg := Effect.growth_units q.effect.toEffect
-          have hpd : (s.modifyPlayer q.who (·.spend q.effect.units)).pending = p :: ps := by
+          have hpd : (s.modifyPlayer q.who fun p => (p.wear q.base).spend q.effect.units).pending = p :: ps := by
             rw [← hp]; cases q.who <;> rfl
           have h1 : ∀ (t : State) (ls : List Link) (us : List (Side × String × Ability)), t.pending = p :: ps →
               ({ t with pending := (p :: ps).eraseIdx k, chain := ls, used := us } : State).core +
@@ -4788,7 +4861,8 @@ theorem State.pendStep_budget {s x : State} {p : Pend} {ps : List Pend} {a : Act
             omega
           have h2 : ∀ (X : Nat) (l : Link), l.weight = 1 + q.effect.toEffect.growth →
               X + pendWeight (p :: ps) =
-                (s.modifyPlayer q.who (·.spend q.effect.units)).core + pendWeight ((p :: ps).eraseIdx k) →
+                (s.modifyPlayer q.who fun p => (p.wear q.base).spend q.effect.units).core +
+                  pendWeight ((p :: ps).eraseIdx k) →
               X + chainWeight (l :: s.chain) + 2 < s.budget := by
             intro X l hl hX
             simp only [chainWeight, List.map_cons, List.sum_cons] at hs ⊢
@@ -5260,7 +5334,8 @@ theorem State.normalSummon_budget {s x : State} {i : Nat} {ts : List Nat} {pos :
           let m : Monster := Monster.doze
             { id := s.nextId, name := c.name, spec, series := c.series, pos, summoned := true,
               normalUp := pos == .attack, made := s.madeBy c spec ts,
-              proven := pos == .attack && spec.provenBy (pickIdxs ts s.me.monsters) }
+              proven := pos == .attack && spec.provenBy (pickIdxs ts s.me.monsters),
+              tribs := (pickIdxs ts s.me.monsters).length }
           let F := fun (m : Monster) => m.fires .mine (.toGrave (m.gone false))
           let ps := matFires .mine .tribute (pickIdxs ts s.me.monsters) m
           let cs := (pickIdxs ts s.me.monsters).map Monster.toCard
@@ -6497,7 +6572,7 @@ theorem State.activateField_budget {s x : State} {i k : Nat} {t : Option Target}
   | none => simp [hc] at h
   | some c =>
     simp only [hc] at h
-    cases hg : c.card.fieldFx[k]? with
+    cases hg : c.card.fieldAll[k]? with
     | none => simp [hg] at h
     | some f =>
       simp only [hg] at h
@@ -6794,11 +6869,22 @@ theorem State.adjust_budget (s : State) (dmg : Bool) : (s.adjust dmg).budget ≤
     exact h
   · exact h
 
+/-- 每个动作之后场上的魔法陷阱卡的效果诱发（`State.notice`）不会增加预算 -/
+theorem State.notice_budget (s : State) (hs : List Happening) : (s.notice hs).budget ≤ s.budget := by
+  refine State.SameCtl.budget ?_ (State.notice_core s hs)
+  refine State.notice_ind (P := fun t => s.SameCtl t) s hs (State.SameCtl.refl s) fun t p h => ?_
+  refine State.SameCtl.trans h ?_
+  unfold State.noticeOne
+  split
+  · exact State.SameCtl.refl t
+  · have h2 := State.addPending_ne_nil (t := t.modifyPlayer p.who (·.spend 1)) (ps := [p]) rfl
+    cases hw : p.who <;> rw [hw] at h2 <;> exact ⟨rfl, rfl, rfl, rfl, rfl, fun _ => h2⟩
+
 /-- **每个合法动作（任何一方的）都让预算严格减少** -/
 theorem State.step_budget {s s' : State} {a : Action} (h : s.step a = some s') :
     s'.budget < s.budget := by
   obtain ⟨u, hc, rfl⟩ := State.step_core h
-  refine Nat.lt_of_le_of_lt (State.adjust_budget u _) ?_
+  refine Nat.lt_of_le_of_lt (Nat.le_trans (State.adjust_budget _ _) (State.notice_budget u _)) ?_
   unfold State.stepCore at hc
   split at hc
   · rename_i neg hr
@@ -6885,7 +6971,8 @@ theorem State.has_move {s : State} (ha : s.actor = .opp) (hw : s.window.isSome =
     | true =>
       -- 必须发动必发的诱发即时效果：发动它
       obtain ⟨i, t, ds, x, hf, hq⟩ := State.mustQuick_spec hm
-      exact ⟨.quick i t ds, x.adjust s.battle.isSome, by simp [Action.forcedQuick, hf, State.stepMain, hq]⟩
+      exact ⟨.quick i t ds, (x.notice (x.news s.window (.quick i t ds))).adjust s.battle.isSome,
+        by simp [Action.forcedQuick, hf, State.stepMain, hq]⟩
     | false =>
     refine ⟨.pass, ?_⟩
     simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte, State.stepMain, State.pass]
@@ -6898,7 +6985,8 @@ theorem State.has_move {s : State} (ha : s.actor = .opp) (hw : s.window.isSome =
       · exact ⟨_, rfl⟩
   | cons p ps =>
     by_cases hc : (p.optional || !s.canTrigger p) = true
-    · refine ⟨.pass, ({ s with pending := ps } : State).afterPend.adjust s.battle.isSome, ?_⟩
+    · refine ⟨.pass, (fun x : State => (x.notice (x.news s.window .pass)).adjust s.battle.isSome)
+        ({ s with pending := ps } : State).afterPend, ?_⟩
       simp only [State.pendStep, hc, ↓reduceIte, Option.map_some]
     · simp only [Bool.or_eq_true, Bool.not_eq_true', not_or, Bool.not_eq_false] at hc
       obtain ⟨t, _, ht⟩ := List.any_eq_true.mp hc.2

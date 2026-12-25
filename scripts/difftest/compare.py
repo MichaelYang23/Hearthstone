@@ -422,6 +422,8 @@ class Run:
         self.activated: set[str] = set()      # Spell/Trap Cards activated on the current chain
         self.picking = False                  # in the middle of an iterated selection
         self.chose_at = -1                    # the step in which a card the Lean side chose was selected in ygopro
+        self.chain_start: int | None = None  # where in ygopro's log the Lean side's present chain starts
+        self.deferred: set[int] = set()      # optional triggers the Lean side declined, ygopro asks about them again
         self.taken_mark = 0                   # ygopro's log up to here holds no link it resolved by itself
         self.q: dict | None = None
         self.log_pos = 0
@@ -460,7 +462,7 @@ class Run:
         if s["pending"]:
             return True
         if s["chain"]:
-            return self.ygo_chain == len(s["chain"])
+            return self.ygo_chain == len(s["chain"]) and not self.chain_over()
         if self.ygo_chain:
             return False
         w = s["window"]
@@ -468,6 +470,12 @@ class Run:
             # after a chain in a window of the attack, both sides may act again in the same window
             return w == self.chain_window
         return bool(self.timing(q) & WINDOW_TIMINGS[w]) if w in WINDOW_TIMINGS else True
+
+    def chain_over(self) -> bool:
+        """ygopro has resolved the chain the Lean side is still passing on (nobody could chain to it): its question
+        is about the next chain, the triggers of what the first one did (Card of Safe Return after Monster Reborn)."""
+        return self.chain_start is not None and any(
+            m["name"] == "CHAIN_END" for m in self.duel.log[self.chain_start:])
 
     def behind(self, s: dict, q: dict) -> bool:
         """ygopro asks at a timing of the attack that comes before the Lean side's window (one the model does
@@ -530,6 +538,46 @@ class Run:
                     return True
             except Unsupported:
                 continue
+        return False
+
+    def spent_first(self, s: dict, q: dict) -> bool:
+        """The first pending trigger cannot be activated on the Lean side (its card's once per turn is used up: the
+        second copy, or the second event of one chain), and ygopro does not ask about it."""
+        if q["name"] not in ("SELECT_CHAIN", "SELECT_EFFECTYN") or \
+                any(b["kind"] == "trigger" and b["idx"] == 0 for b in s["legal"]):
+            return False
+        codes = {c["code"] for c in q["chains"]} if q["name"] == "SELECT_CHAIN" else {q["code"]}
+        try:
+            return self.ctx.code(s["pending"][0]["name"]) not in codes
+        except Unsupported:
+            return False
+
+    def defer(self, s: dict, q: dict) -> bool:
+        """The Lean side declines the first pending trigger. ygopro's answer "none" declines all the triggers it
+        lists, so it waits while the Lean side may still activate another one; and a trigger that cannot be activated
+        any more is not asked about at all (`spent_first`)."""
+        if self.spent_first(s, q):
+            return True
+        if q["name"] == "SELECT_CHAIN":
+            codes = [c["code"] for c in q["chains"]]
+        elif q["name"] == "SELECT_EFFECTYN":
+            codes = [q["code"]]
+        else:
+            return False
+        usable = {b["idx"] for b in s["legal"] if b["kind"] == "trigger"}
+        if not s["pending"][0]["optional"] and 0 in usable:
+            return False    # a mandatory trigger cannot be declined
+        try:
+            pend = [(i, self.ctx.code(pd["name"])) for i, pd in enumerate(s["pending"]) if pd["who"] == s["actor"]]
+        except Unsupported:
+            return False
+        code = next((c for i, c in pend if i == 0), None)
+        if code not in codes:
+            return False
+        codes.remove(code)
+        if any(i in usable and c in codes for i, c in pend if i > 0):
+            self.deferred.add(code)
+            return True
         return False
 
     def claim_start(self) -> int:
@@ -883,6 +931,8 @@ class Run:
             n = q["name"]
             if n == "SELECT_CHAIN" and not q["chains"]:
                 self.respond(-1)
+            elif n in ("SELECT_CHAIN", "SELECT_EFFECTYN") and self.declined_before(q):
+                self.respond(-1 if n == "SELECT_CHAIN" else 0)
             elif n in SELECTIONS and self.answer_from_plan(q):
                 pass
             elif n in ("SELECT_PLACE", "SELECT_DISFIELD"):
@@ -915,6 +965,13 @@ class Run:
             else:
                 return
         raise Desync("ygopro keeps asking")
+
+    def declined_before(self, q: dict) -> bool:
+        """ygopro asks again about optional triggers that the Lean side has declined one by one (`defer`)."""
+        if not self.deferred or any(c["forced"] for c in q.get("chains", [])):
+            return False
+        codes = {c["code"] for c in q["chains"]} if q["name"] == "SELECT_CHAIN" else {q["code"]}
+        return codes <= self.deferred and not codes & {self.ctx.code(pd["name"]) for pd in self.s["pending"]}
 
     def answer_option(self, q: dict) -> bool:
         """ygopro's choice of an effect of a card that says "Activate 1 of these effects" (`Card.alt`; the script's
@@ -1350,6 +1407,8 @@ class Run:
             raise Desync(f"the duel is over in ygopro, the Lean side goes on with {a['repr']}")
         if k == "pass":
             qn, mine = q["name"], q.get("player") == p
+            if mine and s["pending"] and self.defer(s, q):
+                return
             if qn == "SELECT_CHAIN" and mine and self.compatible(s, q):
                 if any(c["forced"] for c in q["chains"]):
                     raise Desync(f"the Lean side passes, ygopro must activate: {describe(self.ctx, q)}")
@@ -1513,6 +1572,8 @@ class Run:
         elif s["pending"]:
             if self.auto_pending(s):
                 return      # ygopro has put a mandatory trigger on the chain by itself and asks about chaining to it
+            if self.spent_first(s, q):
+                return      # the Lean side only skips a trigger that cannot be activated any more
             if q["name"] in ("SELECT_CHAIN", "SELECT_EFFECTYN") and q["player"] == p:
                 ygo, _ = ygo_option_keys(self.ctx, q, triggers=True)
             elif q["name"] == "SELECT_CHAIN":
@@ -1624,12 +1685,18 @@ class Run:
                 self.on_chain = c["name"]
         if after["chain"] and not self.s["chain"]:
             self.chain_window = self.s["window"]     # the window the chain is built in
+        first = bool(after["chain"]) and not self.s["chain"]
+        if not self.s["pending"]:
+            self.deferred = set()
+        claimed = set(self.claimed)
         self.apply(a)
         self.s = after
         self.advance()
         if self.to_claim:
             self.claim_own(*self.to_claim)
             self.to_claim = None
+        if first:
+            self.chain_start = min(self.claimed - claimed, default=None)
         if self.with_effect and not self.asked_with:
             raise Desync(f"{a['repr']}: ygopro activates the card without asking whether to use its effect")
         self.with_effect = False
@@ -1663,6 +1730,9 @@ class Run:
             # the model lists each set of targets once (equal conditions in increasing order, `ascSame`); ygopro
             # takes the targets as a set
             return f"illegal on both sides (the same targets as {one_line(same['repr'])}, in another order)"
+        if a["kind"] == "trigger" and 0 < a["idx"] < len(self.s["pending"]) and self.auto_pending(self.s) and \
+                not self.s["pending"][0]["optional"] and self.s["pending"][a["idx"]]["optional"]:
+            return "illegal on both sides (the mandatory effect goes first: ygopro has activated it by itself)"
         start = len(self.duel.log)
         claimed = len(self.claimed)
         self.with_effect = self.asked_with = False

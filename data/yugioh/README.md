@@ -167,9 +167,19 @@ then target 1 card in your opponent's GY; banish that target.」是没有时点�
 「Tribute 1 monster」「discard 1 card」「pay 800 Life Points」「banish 3 Wyrm-Type monsters from your Graveyard」是代价 `cost`；
 「Once per turn」是 `once := true`（按场上的那张卡算），「You can only use this effect of "…" once per turn」是 `nameOnce := true`（按卡名算），
 「You can only activate this effect of "…" once per Chain」是 `chainOnce := true`。
-要把这张卡自己送去墓地的、放指示物的、在什么事发生的时候诱发的，以及特殊召唤的衍生物可以选表示形式的（空中补给）还没有收录。
+要把这张卡自己送去墓地的、放指示物的，以及特殊召唤的衍生物可以选表示形式的（空中补给）还没有收录。
 烙印之兽要自己场上有「深渊之兽」怪兽，地狱门的契约书要卡组有「DD」怪兽，核心传送装置和超越核心界限要核成兽的钢核，召魔装着的第 2 个效果要「以太神兵龙」怪兽：
 这些卡都还没有收录，所以在模型里不能发动。
+永续魔法、场地魔法、永续陷阱在场上诱发的效果记为 `fieldTrig := [{ … }]`（`FieldTrig`），`when` 是什么时候诱发：
+「When/If/Each time a monster(s) is (Normal or) Special Summoned」是 `.summon { … }`：`f` 是哪些怪兽，`hows` 是「Fusion, Synchro, …」，
+「from your GY」是 `fromGrave := true`，「from the hand to your field」是 `fromHand := true`，「exactly 1 monster」是 `single := true`，
+「using 2 or more Tributes」是 `tributes := 2`，「while a monster with the same card type is on the field」是 `twin := true`，
+「If your opponent Normal or Special Summons」是 `foe := true`（对方进行的召唤，不看召唤到谁的场上）；
+「inflicts battle damage to your opponent」是 `.damage`，「destroys an opponent's monster by battle and sends it to the GY」是 `.kill`，
+「attacks or is attacked, after damage calculation」是 `.fought`，「When an attack is declared involving your … monster」是 `.attack`；
+「You can」是 `optional := true`，其中「When … you can」的脚本没有 `EFFECT_FLAG_DELAY`，会错过时点，是 `canMiss := true`；
+「if you have no cards in your hand」是 `noHand := true`；`once`、`nameOnce` 和上面一样。
+每次都直接处理、不进连锁的（魔法吸收、暗黑之咒缚），看破坏、离场、抽卡的，以召唤出来的那些怪兽为对象的还没有收录。
 束缚的永续陷阱写着「When that monster is destroyed, destroy this card.」（六芒星之咒缚）的记为 `staysOnLeave := true`：
 它的怪兽被除外、回到手卡、被解放、作为素材离场的话，它不连着怪兽留在场上；「When it leaves the field, destroy this card.」
 （暗之咒缚）照样送去墓地。
