@@ -47,13 +47,13 @@ TYPE_EXTRA = ocg.TYPE_FUSION | ocg.TYPE_SYNCHRO | ocg.TYPE_XYZ | ocg.TYPE_LINK
 HINT_SELECTMSG = 3
 SELECTIONS = ("SELECT_CARD", "SELECT_TRIBUTE", "SELECT_UNSELECT_CARD", "SELECT_SUM")
 # ygopro's timing hints (TIMING_* in the scripts' constant.lua) that go with the Lean side's response windows
-WINDOW_TIMINGS = {"battleStart": 0x8, "attackDeclared": 0x1000, "damageCalc": 0x4000,
+WINDOW_TIMINGS = {"battleStart": 0x8, "attackDeclared": 0x1000, "replayed": 0x1000, "damageCalc": 0x4000,
                   "summoned": 0x40 | 0x80 | 0x100, "flipSummoned": 0x100, "special": 0x80}
 # the order of the timings from the end of Main Phase 1 through one attack: the end of the Main Phase (the
 # opponent's chance when the turn player moves on), the start of the Battle Phase, the attack declaration, the
 # battle step, the damage step, damage calculation, after it
 BATTLE_ORDER = {0x4: 0, 0x8: 0.5, 0x1000: 1, 0x1000000: 2, 0x2000: 4, 0x4000: 5, 0x8000000: 6}
-WINDOW_ORDER = {"battleStart": 0.5, "attackDeclared": 1, "damageCalc": 5}
+WINDOW_ORDER = {"battleStart": 0.5, "attackDeclared": 1, "replayed": 1, "damageCalc": 5}
 TIMING_CHAIN_END = 0x8000
 ACTIVATIONS = ("activate", "activateSet", "quick", "ignite", "trigger", "scale", "activateGrave", "activateField",
                "rise")
@@ -529,6 +529,21 @@ class Run:
                 return True
         return False
 
+    def asks_later(self, a: dict, s: dict, q: dict) -> bool:
+        """The Lean side activates a mandatory trigger, and ygopro asks about an optional effect of the same card: it
+        has activated the mandatory one by itself and has gone on to the next one (Cyber Larva: "targeted for an
+        attack", then "destroyed by battle" when nobody can respond in between)."""
+        if a["kind"] != "trigger" or a["idx"] >= len(s["pending"]) or s["pending"][a["idx"]]["optional"]:
+            return False
+        if q["name"] == "SELECT_CHAIN":
+            codes = set() if any(c["forced"] for c in q["chains"]) else {c["code"] for c in q["chains"]}
+        else:
+            codes = {q.get("code")}
+        try:
+            return self.ctx.code(s["pending"][a["idx"]]["name"]) in codes
+        except Unsupported:
+            return False
+
     def auto_pending(self, s: dict) -> bool:
         """A mandatory trigger pending on the Lean side that ygopro has already activated by itself (a mandatory flip
         effect: ygopro then asks its controller whether to chain to it)."""
@@ -970,8 +985,6 @@ class Run:
                     self.note("direct attack", "ygopro lets this monster attack directly, the model does not")
                 self.direct_choice = None
                 self.respond(0)     # no: it attacks the monster the Lean action names
-            elif n == "SELECT_YESNO" and q["desc"] == 30 and self.answer_replay():
-                pass
             elif n == "SELECT_EFFECTYN" and q["desc"] == 94:
                 # "use its effect now?": a Set Continuous Trap was activated and one of its own quick effects can be
                 # used in the same Chain Link (`field::get_cteffect`; `State.setWith`)
@@ -1050,23 +1063,39 @@ class Run:
             return self.where(a, s)[0] * 16 + a["k"] if a["effects"] > 1 and not self.together(a, s) else None
         return self.where(a, s)[0] * 16 + a["mode"] if a.get("mode") is not None else None
 
-    def answer_replay(self) -> bool:
-        """ygopro's "attack again?" (a replay: the number of the opponent's monsters changed after the attack was
-        declared). When the Lean side has resolved the chain and its attack goes on against a monster still on the
-        field (another monster left or came), the model attacks that monster again: one of ygopro's choices (yes, then
-        the same target). Otherwise (the target left the field) the caller answers no."""
-        s = self.s
-        b = s.get("battle")
-        if not b or b["target"] is None or s["chain"]:
-            return False
-        stay = [i for i, m in enumerate(s["opp"]["monsters"]) if m["id"] == b["target"]]
-        if not stay:
-            return False
-        self.note("replay", "ygopro offers a replay (the number of the opponent's monsters changed); the model "
-                  "attacks the same monster")
-        self.plan.append({"what": "attack target", "refs": [self.monster_ref("opp", stay[0], s)]})
-        self.respond(1)
-        return True
+    def replay_question(self) -> bool:
+        """ygopro asks "attack again?" (a replay, desc 30): what is on the opponent's field changed after the attack
+        was declared."""
+        return self.q is not None and self.q["name"] == "SELECT_YESNO" and self.q["desc"] == 30
+
+    def start_replay(self) -> None:
+        """The Lean side is at a replay (`Event.replay`: the turn player chooses a new attack target or stops). Pass
+        what ygopro still asks about quick effects after the chain, and check that it is at a replay too: it asks
+        "attack again?", or it asks for the new target at once (a monster that must attack, EFFECT_MUST_ATTACK)."""
+        while self.q is not None and self.q["name"] == "SELECT_CHAIN" and \
+                not any(c["forced"] for c in self.q["chains"]):
+            self.note("ygopro-only option", f"{describe(self.ctx, self.q)}: the players may act after a chain resolves "
+                      "(Lean: a replay)")
+            self.respond(-1)
+            self.advance()
+        if any(b["kind"] == "pass" for b in self.s["legal"]) != self.replay_question():
+            self.note("replay", f"Lean: a replay, the turn player {'may' if not self.replay_question() else 'may not'} "
+                      f"stop attacking; ygopro asks {describe(self.ctx, self.q)}")
+
+    def replay(self, a: dict) -> None:
+        """The Lean action of a replay: a new target (`State.reattack`), or no more attack (`State.giveUp`)."""
+        q = self.q
+        if a["kind"] == "pass":
+            if not self.replay_question():
+                raise Desync(f"the Lean side stops attacking, ygopro asks {describe(self.ctx, q)}")
+            self.respond(0)
+            return
+        me = self.s["mine"]["monsters"]
+        if a["kind"] != "attack" or a["idx"] >= len(me) or me[a["idx"]]["id"] != self.s["battle"]["attacker"]:
+            raise Desync(f"{a['repr']}: at a replay ygopro only asks about the monster that declared the attack")
+        self.make_plan(a, self.s)
+        if self.replay_question():
+            self.respond(1)
 
     # -- the plan of one Lean action --
 
@@ -1421,6 +1450,9 @@ class Run:
         p = SIDE[s["actor"]]
         k = a["kind"]
         q = self.q
+        if s["window"] == "replay" and q is not None:
+            self.replay(a)
+            return
         if k == "pass":
             self.check_declined(s)
         if q is None:
@@ -1441,8 +1473,8 @@ class Run:
                 self.respond(-1)
             # otherwise ygopro asks nothing here (nobody could act), or has gone past this window already
             return
-        if not (q["name"] in ("SELECT_CHAIN", "SELECT_EFFECTYN") and q["player"] == p) and \
-                k in ACTIVATIONS and self.claim_auto(a, s):
+        asked = q["name"] in ("SELECT_CHAIN", "SELECT_EFFECTYN") and q["player"] == p and not self.asks_later(a, s, q)
+        if not asked and k in ACTIVATIONS and self.claim_auto(a, s):
             # ygopro has activated it by itself (its activation message comes before the cost and the target) and
             # asks about something after it, perhaps the cost or the target
             self.make_plan(a, s)
@@ -1585,6 +1617,8 @@ class Run:
         s, q = self.s, self.q
         if q is None or s["resolving"]:
             return
+        if s["window"] == "replay":
+            return      # `start_replay`; the targets are compared when ygopro offers them (`attack_choices`)
         p = SIDE[s["actor"]]
         lean = lean_option_keys(s)
         if is_open(s):
@@ -1663,16 +1697,9 @@ class Run:
         s = self.s
         self.hand_declined = set()
         q = self.q
-        while q is not None and (q["name"] in ("SELECT_CHAIN", "SELECT_EFFECTYN") or
-                                 (q["name"] == "SELECT_YESNO" and q["desc"] == 30)):
-            if q["name"] == "SELECT_YESNO" and self.answer_replay():
-                self.advance()
-                q = self.q
-                continue
-            if q["name"] == "SELECT_YESNO":
-                # the attack target left the field: "attack again?" (a replay); in the model that attack is over
-                self.note("replay", "ygopro offers a replay (the attack target left the field); the model ends "
-                          "the attack")
+        while q is not None and (q["name"] in ("SELECT_CHAIN", "SELECT_EFFECTYN") or self.replay_question()):
+            if self.replay_question():
+                self.note("replay", "ygopro offers a replay, in the model the attack is over")
                 self.respond(0)
                 self.advance()
                 q = self.q
@@ -1709,6 +1736,8 @@ class Run:
         if self.verbose:
             print(f"  [{self.step_no}] {self.s['actor']}: {a['repr']}   (ygopro: {describe(self.ctx, self.q)})")
         self.skip_unmodeled()
+        if self.s["window"] == "replay":
+            self.start_replay()
         self.compare_options()
         if not self.s["chain"]:
             self.chain_targets, self.on_chain, self.activated = {}, None, set()
@@ -1759,9 +1788,14 @@ class Run:
         if self.verbose:
             print(f"  [{self.step_no}] {self.s['actor']}: {a['repr']} -- illegal in Lean "
                   f"(ygopro: {describe(self.ctx, self.q)})")
+        if self.s["window"] == "replay":
+            self.start_replay()
         q = self.q
         p = SIDE[self.s["actor"]]
-        if a["kind"] == "pass" and not (q and q.get("player") == p and q["name"] in ("SELECT_CHAIN", "SELECT_EFFECTYN")):
+        if self.s["window"] == "replay" and a["kind"] == "pass" and q and not self.replay_question():
+            return "illegal on both sides (this monster must attack: ygopro asks for a target at once)"
+        if a["kind"] == "pass" and not self.replay_question() and \
+                not (q and q.get("player") == p and q["name"] in ("SELECT_CHAIN", "SELECT_EFFECTYN")):
             return "illegal in Lean, inconclusive in ygopro (no question to pass on)"
         same = next((b for b in self.s["legal"] if reordered(a, b)), None)
         if same:

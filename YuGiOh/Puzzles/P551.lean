@@ -541,7 +541,7 @@ theorem puzzle559_rules :
       none, none] := by decide +kernel
 
 /-- 自己攻击对手的战士族怪兽冰时，对手场上的增援部队诱发，可以从手卡特殊召唤，也可以不用；攻击兽族的狼不诱发。
-结果是对手的（基本分，手卡，怪兽） -/
+特殊召唤了的话对手场上的怪兽变了，要重新选择攻击对象，这里还是选冰。结果是对手的（基本分，手卡，怪兽） -/
 theorem puzzle559_foe_rules :
     let s := fun (m : Card) => State.setup { monsters := [madDogOfDarkness.toMonster] }
       { lp := 4000, monsters := [m.toMonster], hand := [axeRaider, hyo],
@@ -549,7 +549,8 @@ theorem puzzle559_foe_rules :
     let see := fun (a : State) l => (a.run l).map fun t =>
       (t.opp.lp, t.opp.hand.map (·.name), t.opp.monsters.map (·.name));
     let go := [Action.toBattle, .pass, .pass, .attack 0 (some 0)];
-    [see (s hyo) (go ++ [.trigger 0 none, .pass, .pass, .choose (some (.hand 0 false)), .pass, .pass]),
+    [see (s hyo) (go ++ [.trigger 0 none, .pass, .pass, .choose (some (.hand 0 false)), .attack 0 (some 0),
+        .pass, .pass, .pass, .pass]),
       see (s hyo) (go ++ [.pass, .pass, .pass, .pass, .pass]), see (s wolf) (go ++ [.trigger 0 none])] =
     [some (2900, ["冰"], ["巨斧袭击者"]), some (2900, ["巨斧袭击者", "冰"], []), none] := by decide +kernel
 

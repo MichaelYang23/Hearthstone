@@ -1348,7 +1348,7 @@ theorem puzzle499_wins : (puzzle499 1900).Wins := by win_search
 theorem puzzle499_lp1901 : ¬ (puzzle499 1901).Wins := by no_win_search
 
 /-- 昴星团的诱发即时效果：没有超量素材就不能发动；自己的怪兽（包括它自己，回到额外卡组）也能选；对方回合也能发动，正在攻击的怪兽回到手卡的话
-攻击停止；攻击宣言时让攻击对象回到手卡的话，这次攻击也就结束了 -/
+攻击停止；攻击宣言时让攻击对象回到手卡的话，重新选择攻击对象，这时对方场上没有怪兽，可以直接攻击 -/
 theorem puzzle499_rules :
     let ple := { constellarPleiades.toMonster with xyzMats := [(cyberDragon, false)] };
     let elf := geminiElf.toMonster;
@@ -1361,8 +1361,8 @@ theorem puzzle499_rules :
     ((s [clawReacher.toMonster, vorseRaider.toMonster]).run (up (.monster .opp 0) ++ up (.monster .opp 0))).isSome =
       false ∧
     see (s []) (up (.monster .mine 0)) = some [8000, 1, 1, 0, 0] ∧
-    see (s [clawReacher.toMonster]) (b ++ [.attack 1 (some 0)] ++ up (.monster .opp 0)) =
-      some [8000, 2, 0, 0, 1] ∧
+    see (s [clawReacher.toMonster]) (b ++ [.attack 1 (some 0)] ++ up (.monster .opp 0) ++
+      [.attack 1 none, .pass, .pass, .pass, .pass]) = some [6100, 2, 0, 0, 1] ∧
     see (State.setup { monsters := [elf] } { monsters := [ple] }) (b ++ [.attack 0 (some 0), .pass] ++
       up (.monster .mine 0)) = some [8000, 0, 0, 1, 0] := by decide +kernel
 

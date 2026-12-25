@@ -232,9 +232,11 @@ def State.windowBudget (s : State) : Nat :=
   | none => 0
 
 /-- 召唤之际的窗口（`Event.summoning`）里留着的预算：召唤成功（或者被无效）之后才处理的诱发效果，
-和召唤成功之后打开的响应窗口的 2。连锁结算停下来等着选卡时也留着，所以算在 `core` 里 -/
+和召唤成功之后打开的响应窗口的 2。连锁结算停下来等着选卡时也留着，所以算在 `core` 里。
+重新选择攻击对象的窗口（`Event.replay`）是 3：选好之后打开的窗口要小一点 -/
 def windowWeight : Option Event → Nat
   | some (.summoning _ _ later fires) => 2 + pendWeight later + pendWeight fires
+  | some .replay => 3
   | _ => 0
 
 /-- 和连锁、窗口无关的部分（召唤之际的窗口留着的除外，`windowWeight`） -/
@@ -3166,6 +3168,16 @@ theorem State.sendMonster_core (s : State) (who : Side) (h : Send) (r : Option R
     · exact Nat.le_refl _
   · exact Nat.le_refl _
 
+/-- 攻击无效（`State.cancelAttack`）：这次攻击留着的预算没有了 -/
+theorem State.cancelAttack_core (s : State) : s.cancelAttack.core ≤ s.core := by
+  unfold State.cancelAttack
+  split
+  · split
+    · simp only [State.core, State.battleBudget]
+      split <;> omega
+    · exact Nat.le_refl _
+  · exact Nat.le_refl _
+
 /-- 「安全」的效果（`Effect.safe`）结算时预算不会增加 -/
 theorem State.resolveSafe_core (s : State) (who : Side) (e : Effect) (r : Option Ref) (src : Option Source)
     (he : e.safe = true) :
@@ -3203,6 +3215,14 @@ theorem State.resolveSafe_core (s : State) (who : Side) (e : Effect) (r : Option
   | turnSet =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve]
     case some.monster => exact State.turnSet_core s id _ State.turnSet_pot _
+    all_goals core_le
+  | selfPos p stop =>
+    rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve]
+    case some.monster =>
+      have h2 := Nat.le_trans (State.reposAt_core (s.reposAt p .mine id) p .opp id) (State.reposAt_core s p .mine id)
+      split
+      · exact Nat.le_trans (State.cancelAttack_core _) h2
+      · exact h2
     all_goals core_le
   | reborn _ _ _ => simp [Effect.safe] at he
   | recover f => simp [Effect.safe] at he
@@ -3836,7 +3856,11 @@ theorem State.stopAttack_core (s : State) : s.stopAttack.core = s.core := by
   split
   · rename_i b hb
     split
-    · simp [State.core, State.battleBudget, hb]
+    · split
+      · simp [State.core, State.battleBudget, hb]
+      · split
+        · simp [State.core, State.battleBudget, hb]
+        · rfl
     · rfl
   · rfl
 
@@ -4564,6 +4588,30 @@ theorem State.concludes_budget (t : State) (b : Attack) (a d : Option Monster) (
   · have := h6 hp
     omega
 
+/-- 用掉 `n` 次「会让局面变大的效果」：每次 -90 -/
+theorem Player.spend_weight (p : Player) {n : Nat} (h : n ≤ p.effectsLeft) :
+    (p.spend n).weight + 90 * n = p.weight := by
+  simp only [Player.spend, Player.weight]
+  omega
+
+theorem State.spend_core (s : State) (side : Side) {n : Nat} (h : n ≤ (s.player side).effectsLeft) :
+    (s.modifyPlayer side (·.spend n)).core + 90 * n = s.core := by
+  have := Player.spend_weight _ h
+  cases side <;> simp only [State.core, State.modifyPlayer, State.player, State.battleBudget] at this ⊢ <;> omega
+
+/-- 重新选择攻击对象（`State.replay`）：窗口（3 + 2）用 1 次 `Player.effectsLeft` 付 -/
+theorem State.replay_budget (s : State) (hch : s.chain = []) (he : s.me.effectsLeft ≠ 0) :
+    s.replay.budget ≤ s.core := by
+  have h1 := State.spend_core s .mine (n := 1) (Nat.one_le_iff_ne_zero.2 he)
+  have h2 : s.replay.core ≤ (s.modifyPlayer .mine (·.spend 1)).core + 3 := by
+    have h3 : windowWeight (some Event.replay) = 3 := rfl
+    simp only [State.core, State.replay, State.battleBudget, h3]
+    omega
+  have h4 := State.windowBudget_le s.replay
+  have h5 : s.replay.budget = s.replay.core + chainWeight s.chain + s.replay.windowBudget := rfl
+  rw [hch, chainWeight_nil] at h5
+  omega
+
 /-- 连锁结算完、窗口关上之后：继续攻击或者处理诱发的效果，预算不会增加 -/
 theorem State.afterChain_budget (s0 : State) (hw0 : s0.window = none) (hch0 : s0.chain = []) :
     s0.afterChain.budget ≤ s0.core := by
@@ -4581,8 +4629,14 @@ theorem State.afterChain_budget (s0 : State) (hw0 : s0.window = none) (hch0 : s0
       · split
         · rename_i hstep
           split
-          · exact State.battleStart_budget s0 b hb hstep hw0 hch0
-          · exact State.noBattle_budget s0 hw0 hch0
+          · split
+            · rename_i hr
+              simp only [State.canReplay, Bool.and_eq_true, bne_iff_ne, ne_eq] at hr
+              exact State.replay_budget s0 hch0 hr.1.2
+            · exact State.noBattle_budget s0 hw0 hch0
+          · split
+            · exact State.battleStart_budget s0 b hb hstep hw0 hch0
+            · exact State.noBattle_budget s0 hw0 hch0
         · rename_i hstep
           split
           · exact State.toDamageCalc_budget s0 b hb (by rw [hstep]; decide) hch0
@@ -4813,7 +4867,22 @@ theorem State.pass_budget {s x : State} (hr : s.resolving = none) (hp : s.pendin
   unfold State.pass at h
   split at h
   · contradiction
-  · rename_i ev hw
+  · -- 不重新选择攻击对象
+    rename_i hw
+    split at h
+    · contradiction
+    · simp only [Option.some.injEq] at h
+      subst h
+      have h1 := State.closeWindow_budget ({ s with battle := none } : State)
+      have h2 := State.core_noBattle s
+      have h3 : s.budget = s.core + chainWeight s.chain + (if s.passes == 0 then 2 else 1) := by
+        simp only [State.budget, State.windowBudget, hw, hp, hr, List.isEmpty_nil, Option.isNone_none, Bool.and_self,
+          ↓reduceIte]
+      have h4 : ({ s with battle := none } : State).chain = s.chain := rfl
+      rw [h4] at h1
+      show ({ s with battle := none } : State).closeWindow.budget < _
+      split at h3 <;> omega
+  · rename_i ev _ hw
     split at h
     · rename_i hp0
       simp only [Option.some.injEq] at h
@@ -4829,17 +4898,6 @@ theorem State.pass_budget {s x : State} (hr : s.resolving = none) (hp : s.pendin
         simp only [State.budget, State.windowBudget, hw, hp0, hp, hr, List.isEmpty_nil, Option.isNone_none,
           Bool.and_self, Bool.false_eq_true, ↓reduceIte]
       omega
-
-/-- 用掉 `n` 次「会让局面变大的效果」：每次 -90 -/
-theorem Player.spend_weight (p : Player) {n : Nat} (h : n ≤ p.effectsLeft) :
-    (p.spend n).weight + 90 * n = p.weight := by
-  simp only [Player.spend, Player.weight]
-  omega
-
-theorem State.spend_core (s : State) (side : Side) {n : Nat} (h : n ≤ (s.player side).effectsLeft) :
-    (s.modifyPlayer side (·.spend n)).core + 90 * n = s.core := by
-  have := Player.spend_weight _ h
-  cases side <;> simp only [State.core, State.modifyPlayer, State.player, State.battleBudget] at this ⊢ <;> omega
 
 theorem faceDowns_wear (l : List SetCard) (b : Base) :
     faceDowns (l.map fun c => if c.id == b.id then { c with spent := b.spent ++ c.spent } else c) = faceDowns l := by
@@ -5619,19 +5677,49 @@ theorem State.attack_budget {s x : State} {i : Nat} {t : Option Nat} (hw : s.win
         · rename_i tgt _
           simp only [Option.some.injEq] at h
           subst h
-          have hb : ({ s1 with battle := some { attacker := a.id, target := tgt } } : State).core ≤
+          have hb : ({ s1 with battle := some { attacker := a.id, target := tgt, foes := s.foeIds } } : State).core ≤
               s1.core + 30 := by
             simp only [State.core, State.battleBudget, AttackStep.weight]
             omega
-          have := State.openWindow_budget ({ s1 with battle := some { attacker := a.id, target := tgt } } : State)
-            .attackDeclared
-          have hch : chainWeight ({ s1 with battle := some { attacker := a.id, target := tgt } } : State).chain =
+          have := State.openWindow_budget
+            ({ s1 with battle := some { attacker := a.id, target := tgt, foes := s.foeIds } } : State) .attackDeclared
+          have hch : chainWeight
+              ({ s1 with battle := some { attacker := a.id, target := tgt, foes := s.foeIds } } : State).chain =
             chainWeight s.chain := rfl
-          show (({ s1 with battle := some { attacker := a.id, target := tgt } } : State).openWindow
+          show (({ s1 with battle := some { attacker := a.id, target := tgt, foes := s.foeIds } } : State).openWindow
             .attackDeclared).budget < s.core + chainWeight s.chain
           omega
         · contradiction
       · contradiction
+  · contradiction
+
+/-- 重新选择了攻击对象（`State.reattack`）：之后的窗口比选择的窗口（`windowWeight` 是 3）小 -/
+theorem State.reattack_budget {s x : State} {i : Nat} {t : Option Nat} (hw : s.window = some .replay)
+    (h : s.reattack i t = some x) : x.budget < s.budget := by
+  unfold State.reattack at h
+  split at h
+  · rename_i b a hb hm
+    split at h
+    · split at h
+      · rename_i tgt _
+        simp only [Option.some.injEq] at h
+        subst h
+        have h0 : windowWeight (some Event.replayed) = 0 := rfl
+        have h3 : windowWeight (some Event.replay) = 3 := rfl
+        have h1 : ∀ u : State, u.window.isSome = true → u.windowBudget ≤ 2 := fun u _ => State.windowBudget_le u
+        have h2 := State.windowBudget_le
+          (({ s with battle := some { b with target := tgt, foes := s.foeIds, rolled := false },
+                     lastTarget := tgt } : State).openWindow .replayed)
+        simp only [State.budget] at *
+        have h4 : (({ s with battle := some { b with target := tgt, foes := s.foeIds, rolled := false },
+                             lastTarget := tgt } : State).openWindow .replayed).core + 3 = s.core := by
+          simp only [State.core, State.openWindow, State.battleBudget, hw, hb, h0, h3]
+        have h5 : (({ s with battle := some { b with target := tgt, foes := s.foeIds, rolled := false },
+                             lastTarget := tgt } : State).openWindow .replayed).chain = s.chain := rfl
+        rw [h5]
+        omega
+      · contradiction
+    · contradiction
   · contradiction
 
 theorem getElem?_updateAt_self {α : Type} (f : α → α) : ∀ (l : List α) (i : Nat), (updateAt f l i)[i]? = l[i]?.map f
@@ -6837,13 +6925,13 @@ theorem State.turnAction_budget {s x : State} {a : Action} (hw : s.window = none
     simp only [State.turnAction] at h
     split at h
     · rename_i hp
-      simp only [beq_iff_eq] at hp
+      simp only [Bool.and_eq_true, beq_iff_eq] at hp
       simp only [Option.some.injEq] at h
       subst h
       have h1 := State.endBattlePhase_core s
       have hw' : s.endBattlePhase.window = none := hw
       have hc' : s.endBattlePhase.chain = s.chain := rfl
-      rw [hp] at h1
+      rw [hp.1] at h1
       simp only [State.budget, State.windowBudget, hw', hw, hc', Phase.rank] at h1 ⊢
       omega
     · contradiction
@@ -7007,6 +7095,16 @@ theorem State.step_budget {s s' : State} {a : Action} (h : s.step a = some s') :
     | activateField i k t d => exact State.activateField_budget hc
     | trigger k t => simp [State.stepMain] at hc
     | choose t => simp [State.stepMain] at hc
+    | attack i t =>
+      simp only [State.stepMain] at hc
+      split at hc
+      · rename_i hw
+        exact State.reattack_budget (by simpa using hw) hc
+      · split at hc
+        · rename_i hopen
+          simp only [Bool.and_eq_true, State.isOpen, Option.isNone_iff_eq_none] at hopen
+          exact State.attack_budget hopen.1 hc
+        · contradiction
     | _ =>
       simp only [State.stepMain] at hc
       split at hc
@@ -7040,6 +7138,25 @@ theorem State.choiceRef_none (s : State) (who : Side) (e : Effect) : s.choiceRef
 
 theorem Pend.sameClass_self (p : Pend) : p.sameClass p = true := by
   simp [Pend.sameClass]
+
+/-- 必须攻击的怪兽不能放弃重新选择攻击对象（`State.mustReplay`）的时候，有一种选法是合法的 -/
+theorem State.mustReplay_spec {s : State} (h : s.mustReplay = true) : ∃ i t x, s.reattack i t = some x := by
+  unfold State.mustReplay State.fighter at h
+  cases hb : s.battle with
+  | none => simp [hb] at h
+  | some b =>
+    simp only [hb, Option.bind_some, Option.any_eq_true, Bool.and_eq_true] at h
+    obtain ⟨hph, a, ha, -, h⟩ := h
+    unfold State.hasAim at h
+    obtain ⟨t, -, ht⟩ := List.any_eq_true.mp h
+    obtain ⟨hid, hmem⟩ : a.id = b.attacker ∧ a ∈ s.me.monsters := by
+      have h1 := List.find?_some ha
+      exact ⟨by simpa using h1, List.mem_of_find?_eq_some ha⟩
+    obtain ⟨i, hi⟩ := List.getElem?_of_mem hmem
+    cases hq : s.aimAt a t with
+    | none => simp [hq] at ht
+    | some x => exact ⟨i, t, _, by
+        simp only [State.reattack, hb, hi, hid, hph, beq_self_eq_true, Bool.and_self, ↓reduceIte, hq]; rfl⟩
 
 /-- 决斗还没结束、窗口打开着、轮到对手行动的时候，对手总有合法的动作：
 连锁停下来等着选卡时，有可以选的卡就选一张（没有的话不选）；
@@ -7075,15 +7192,23 @@ theorem State.has_move {s : State} (ha : s.actor = .opp) (hw : s.window.isSome =
       exact ⟨.quick i t ds, (x.notice (x.news s.window (.quick i t ds))).adjust s.battle.isSome,
         by simp [Action.forcedQuick, hf, State.stepMain, hq]⟩
     | false =>
-    refine ⟨.pass, ?_⟩
-    simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte, State.stepMain, State.pass]
-    cases h : s.window with
-    | none => simp [h] at hw
-    | some ev =>
-      simp only
+    by_cases hwr : s.window = some .replay ∧ s.mustReplay = true
+    · -- 必须攻击的怪兽重新选择攻击对象：选一个
+      obtain ⟨i, t, x, hx⟩ := State.mustReplay_spec hwr.2
+      exact ⟨.attack i t, (x.notice (x.news s.window (.attack i t))).adjust s.battle.isSome,
+        by simp [State.stepMain, hwr.1, hx]⟩
+    · refine ⟨.pass, ?_⟩
+      simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte, State.stepMain, State.pass]
       split
-      · exact ⟨_, rfl⟩
-      · exact ⟨_, rfl⟩
+      · rename_i h
+        simp [h] at hw
+      · rename_i h
+        have : s.mustReplay = false := by simpa [h] using hwr
+        simp only [this, Bool.false_eq_true, ↓reduceIte]
+        exact ⟨_, rfl⟩
+      · split
+        · exact ⟨_, rfl⟩
+        · exact ⟨_, rfl⟩
   | cons p ps =>
     by_cases hc : (p.optional || !s.canTrigger p) = true
     · refine ⟨.pass, (fun x : State => (x.notice (x.news s.window .pass)).adjust s.battle.isSome)

@@ -492,6 +492,9 @@ KEYWORD_SENTENCES = {
     # and still relates to the battle; it becomes face-up Defense Position if it is in Attack Position.
     # Spear Dragon, Axe Dragonute, Photon Crusher.
     "If this card attacks, it is changed to Defense Position at the end of the Damage Step.": "defAfterAttack",
+    # `MonsterSpec.mustAttack` (`State.mustAttack`, `State.mustReplay`): EFFECT_MUST_ATTACK. The Karakuri monsters.
+    "This card must attack if able.": "mustAttack",
+    "This card must attack, if able.": "mustAttack",
     # `MonsterSpec.defAtBattleEnd` (`State.endBattlePhase`): `EVENT_PHASE+PHASE_BATTLE` if `GetAttackedCount()>0`
     # (counted on entering the Damage Step, `Monster.battled`). The `EFFECT_CANNOT_CHANGE_POSITION` that follows changes
     # nothing in this turn: a monster that attacked cannot change its position by hand anyway.
@@ -500,6 +503,7 @@ KEYWORD_SENTENCES = {
     "cannot be changed until the End Phase of your next turn.": "defAtBattleEnd",
     "If this card attacks, it is changed to Defense Position at the end of the Battle Phase, and its battle position "
     "cannot be changed until the end of your next turn.": "defAtBattleEnd",
+    "If this card attacks, it is changed to Defense Position at the end of the Battle Phase.": "defAtBattleEnd",
     # `MonsterSpec.noSTOnAttack` (`State.stLock`): `EFFECT_CANNOT_ACTIVATE` for the opponent on `EFFECT_TYPE_ACTIVATE`
     # (card activations, not monster effects) while `Duel.GetAttacker()==e:GetHandler()`; ygopro keeps `core.attacker`
     # after the attack until the next attack declaration or the end of the Battle Phase (`State.lastAttacker`).
@@ -532,6 +536,7 @@ KEYWORD_ZH = {"noEffectDamage": "自己不受效果伤害", "piercing": "贯穿"
               "noTraps": "陷阱卡不能发动，场上的陷阱卡的效果无效", "foeNoTrapsInBattle": "战斗阶段中对方不能发动陷阱卡",
               "sumNoTraps": "召唤成功时陷阱卡不能发动", "defAfterAttack": "攻击的场合伤害步骤结束时变成守备表示",
               "defAtBattleEnd": "攻击的场合战斗阶段结束时变成守备表示",
+              "mustAttack": "可以攻击的场合必须作出攻击",
               "combo": "自己的主要阶段 1 有 2 环以上的连锁发生过的场合，这回合可以攻击 2 次",
               "noSTOnAttack": "这张卡攻击的场合，对方直到伤害步骤结束时魔法·陷阱卡不能发动",
               "lateAttack": "这张卡在通常召唤的回合不能攻击", "steady": "控制权不能变更",
@@ -1635,7 +1640,12 @@ TRAP_TEMPLATES += [(PUMP, lambda m: (".free",) + pump_spell(m))]
 # whose effects are negated does nothing, `State.monNegated`).
 PUMP_NEGATE = (r"Target 1 face-up monster on the field; until the end of this turn, that target gains (\d+) ATK, but its "
                r"effects are negated\.")
-SPELL_TEMPLATES += [(PUMP_NEGATE, lambda m: f".pump {{ n := {m[1]}, negate := true }}")]
+SPELL_TEMPLATES += [
+    (PUMP_NEGATE, lambda m: f".pump {{ n := {m[1]}, negate := true }}"),
+    # Runaway Karakuri
+    (r'Select 1 face-up ("[^"]+") monster on the field\. Until the End Phase, it gains (\d+) ATK but its effect\(s\) '
+     r"is negated\.", lambda m: f".pump {{ f := {boost_filter(m[1])}, n := {m[2]}, negate := true }}"),
+]
 # Wonder Clover (`Pump.twice`, `Pump.solo`): `Duel.IsAbleToEnterBP()`, a cost that sends a Level 4 Plant from the hand
 # (REASON_COST alone: `Card.sendCost`), a target that is a face-up monster you control without EFFECT_EXTRA_ATTACK
 # (`State.maxAttacks` below 2), and an operation that only needs `IsRelateToEffect` (also a face-down target gets the
@@ -2580,10 +2590,42 @@ HAND_TRAP_CONDS = [
      lambda m: (".free", f".relief {{ avoid := true, field := some ({series_monsters(m[2].strip(chr(34)))}, "
                 "{ battle := true }) }", field_cond(m[1]))),
 ]
-# Mirror Mail (EVENT_BE_BATTLE_TARGET): both battling monsters must still be on the field and face-up at resolution.
+# "When a face-up "Destiny HERO" monster you control is targeted for an attack: ..." (`Trigger.targeted`):
+# EVENT_BE_BATTLE_TARGET, raised at the attack declaration and again when the attack target is chosen anew (a replay),
+# with a condition on the attacked monster (`eg:GetFirst()`, always face-up). D - Counter, Wall of Thorns, Froggy
+# Forcefield, Karakuri Klock; Mirror Mail (both battling monsters must still be on the field and face-up at resolution)
+TARGETED = (r"(?:When|Activate only when) an? (?P<fu>face-up )?(?P<dfn>Defense Position )?(?:(?P<who>\"[^\"]+\"|"
+            rf"{RACE_RE}(?:-Type)?|Synchro) )?monster(?P<you> you control)?(?:, except \"Frog the Jam\",)? is "
+            r"(?:targeted for an attack: |selected as an attack target\. )")
+
+
+def targeted(m: re.Match) -> str:
+    """The `Trigger.targeted` of a TARGETED match. "except "Frog the Jam"" (now Slime Toad) says nothing: that card is
+    no "Frog" card."""
+    who = m["who"]
+    extra = {"defense": "some true"} if m["dfn"] else {}
+    if who == "Synchro":
+        extra, who = {"type": "some .synchro"} | extra, None
+    if who and who[0] == '"':
+        f = series_monsters(who.strip('"'))
+        f = f.removesuffix(" }") + "".join(f", {k} := {v}" for k, v in extra.items()) + " }"
+    else:
+        f = lean_filter(who, **extra)
+    return f"(.targeted {f})"
+
+
 TRAP_TEMPLATES += [
-    (r"When a face-up monster you control is targeted for an attack: Its ATK becomes equal to that of the attacking "
-     r"monster\.", lambda m: ("(.attack false)", set_stat(".attacked", ".same", copy=True))),
+    (TARGETED + r"Its ATK becomes equal to that of the attacking monster\.",
+     lambda m: (targeted(m), set_stat(".attacked", ".same", copy=True))),
+    (TARGETED + r"Destroy the attacking monster\.", lambda m: (targeted(m), ".removeAttacker false 0")),
+    # Chaos Burst: any monster of yours can be Tributed, the attacked one too
+    (r"When your opponent's monster declares an attack: Tribute 1 monster, then target the attacking monster; destroy "
+     r"that target, then inflict (\d+) damage to your opponent\.",
+     lambda m: ("(.attack false)", f".removeAttacker false {m[1]}", ".tribute 1 { faceDown := true }")),
+    (TARGETED + r"Destroy all Attack Position monsters your opponent controls\.",
+     lambda m: (targeted(m), ".massRemoval true false")),
+    (TARGETED + r"Destroy all face-up monsters your opponent controls\.",
+     lambda m: (targeted(m), ".destroyMonsters false true {}")),
 ]
 # What the scripts check besides the texts, by password: only a monster whose ATK is above 0 can be targeted
 # (`SetStat.nonzero`: `aux.nzatk`, `c:GetAttack()>0`), and it is checked again at resolution (`SetStat.again`).
@@ -3110,6 +3152,10 @@ MONSTER_TRIGGER_TEMPLATES = [
      lambda m: trig("(.summoned false)",
                     f".reborn {card_filter(m[3], **level_upto(m[1], m[2]))} {'true' if m['dfn'] else 'false'} true",
                     optional=True, can_miss=True)),
+    # Karakuri Ninja mdl 919 "Kuick": mandatory (EFFECT_TYPE_TRIGGER_F)
+    (r"When this card destroys an opponent's monster by battle and sends it to the Graveyard, select 1 Level (\d+) or "
+     r'lower ("[^"]+") monster in your Graveyard, and Special Summon it in face-up Defense Position\.',
+     lambda m: trig("(.destroysByBattle true)", f".reborn {card_filter(m[2], maxLevel=m[1])} true")),
     # Destroying a target: FLIP (Hydrotortoise), "If this card is flipped face-up" (Snowman Eater; the model does not
     # tell it from a FLIP effect), destroyed by battle (Newdoria, Grave Squirmer), and "If this card is Tribute
     # Summoned" (Zaborg the Thunder Monarch, Granmarg the Rock Monarch): a Normal Summon of a Level 5 or higher
@@ -3205,6 +3251,10 @@ MONSTER_TRIGGER_TEMPLATES += [
          + f" {summon_pos(m[6])}", optional=True, can_miss=when_can_miss(m))),
     (SUMMONED + r"[Gg]ain (\d+) (?:LP|Life Points) for each (.+)\.",
      lambda m: trig(summoned(m), tally(m[3], m[4], gain=True, need=False))),
+    # Karakuri Strategist mdl 248 "Nishipachi": a face-down monster too (`Duel.ChangePosition` with
+    # POS_FACEUP_ATTACK for it)
+    (SUMMONED + r"select 1 monster on the field, and change its battle position\.",
+     lambda m: trig(summoned(m), ".repos true true { atk := true, dfn := true, down := some true }")),
     (SUMMONED + r"Target 1 face-up monster on the field; change its battle position\.",
      lambda m: trig(summoned(m), ".repos true true { atk := true, dfn := true }")),
 ]
@@ -3900,6 +3950,8 @@ SPELL_TEMPLATES += [
 
 
 TRIG_DOES += [(r"(?P<opt>[Yy]ou can |)" + p, f) for p, f in BIG_DOES]
+# `Duel.NegateAttack()` without a target (`TrigEffect.negateAttack`): Wind-Up Knight
+TRIG_DOES += [(r"(?P<opt>[Yy]ou can) negate the attack\.", lambda m: ".negateAttack")]
 MONSTER_TRIGGER_TEMPLATES += [trig_any(w, d) for w in TRIG_WHEN for d in TRIG_DOES]
 # "Once per turn: You can change this card to face-down Defense Position." (`TrigEffect.turnSet`): the scripts'
 # EFFECT_TYPE_IGNITION whose target registers a flag that turning face-down does not clear
@@ -4886,6 +4938,10 @@ def trigger_zh(t: str) -> str:
     if m:
         who = "" if m[1] == "{}" else f" `{m[1]}` "
         return f"自己场上的{who}怪兽被战斗破坏{'送去墓地' if m[2] == 'true' else ''}时"
+    m = re.fullmatch(r"\(\.targeted (\{.*\})\)", t)
+    if m:
+        who = "" if m[1] == "{}" else f" `{m[1]}` "
+        return f"自己场上表侧表示的{who}怪兽被选择为攻击对象时"
     m = re.fullmatch(r"\(\.summon (\d+)(?: (true|false))?(?: (true))?\)", t)
     if not m:
         return summoning_zh(t) or TRIGGER_ZH[t]
@@ -7635,10 +7691,54 @@ WATCH_WHEN = [
     # Archfiend Interceptor: `Duel.GetTurnPlayer()~=tp`, face-up Attack Position then and at resolution (`Watch.attack`)
     (r"(?P<pre>While you control this face-up Attack Position card, when) an opponent's monster declares an attack, ",
      lambda m: ".foeAttack"),
+    # Wind-Up Knight: EVENT_BE_BATTLE_TARGET with a condition on the attacked monster (itself, too)
+    (rf"{WATCH_PRE} a face-up (?P<kind>\"[^\"]+\") monster you control is targeted for an attack{WATCH_TAIL}",
+     lambda m: f".targeted {boost_filter(m['kind'])} false"),
 ]
+# "When this face-up Attack Position card is targeted for an attack: ..." (`FieldWhen.targeted`): a mandatory
+# EVENT_BE_BATTLE_TARGET trigger (EFFECT_TYPE_SINGLE) unless the text says "You can". `Watch.ready`: the condition
+# `IsAttackPos()`, not checked again at resolution. The bodies are the ones that say what "this card" does (`selfPos`:
+# `Duel.ChangePosition` on the card itself if it is still face-up on the field) and those of TRIG_DOES.
+AIMED = (r"(?:When|If) this (?P<pos>face-up Attack Position |Attack Position |face-up )?card is (?:targeted for an "
+         r"attack: |selected as an attack target, )")
+AIMED_DOES = [
+    (r"[Cc]hange (?:it|this card) to Defense Position\.", ".selfPos { atk := true }"),
+    (r"[Cc]hange (?:its battle position|the battle position of this card)\.",
+     ".selfPos { atk := true, dfn := true }"),
+    # Performapal Skeeter Skimmer: `Duel.NegateAttack()` only if the position was changed
+    (r"[Cc]hange this card to face-up Defense Position, and if you do, negate that attack\.",
+     ".selfPos { atk := true } true"),
+    # Cyber Larva: EFFECT_AVOID_BATTLE_DAMAGE for its controller until the End Phase
+    (r"[Yy]ou take no battle damage for the rest of this turn\.", ".relief { avoid := true }"),
+    (r"[Dd]raw (\d+) cards?\.", lambda m: f".draw {m[1]}"),
+    (r"[Ii]nflict (\d+) damage to your opponent\.", lambda m: f".damage {m[1]} 0"),
+]
+
+
+def aimed_match(x: str) -> dict | None:
+    """The `Watch` (as a dict) of the sentence `x` if it is "When this card is targeted for an attack: ...", or None."""
+    m = re.match(AIMED, x)
+    if not m:
+        return None
+    body = x[m.end():]
+    opt = body.startswith("You can ")
+    body = body.removeprefix("You can ")
+    for pat, fx in AIMED_DOES:
+        if d := re.fullmatch(pat, body):
+            effect = fx if isinstance(fx, str) else fx(d)
+            flags = {"ready"} if "Attack Position" in (m["pos"] or "") else set()
+            if opt:
+                flags |= {"optional"} | ({"canMiss"} if x.startswith("When") else set())
+            return {"when": ".targeted", "effect": effect, "flags": flags}
+    return None
+
+
 WATCH_ATTR: list[str] = [""]  # the Attribute of the card being classified
 # "This card must be face-up on the field to activate and to resolve this effect." (`Watch.stays`); the script of Witch
 # Doctor of Sparta checks it too (`e:GetHandler():IsRelateToEffect(e)`, `IsFacedown()`), without the sentence
+# "This effect can only be used once while this card is face-up on the field." (SetCountLimit(1) with
+# EFFECT_FLAG_NO_TURN_RESET): within one turn the same as "Once per turn" (`Watch.once`). Wind-Up Knight
+WATCH_ONCE = "This effect can only be used once while this card is face-up on the field."
 WATCH_STAYS = "This card must be face-up on the field to activate and to resolve this effect."
 STAYS_TOO = ("Witch Doctor of Sparta",)
 # "When ...: You can" with EFFECT_FLAG_DELAY in the script, which cannot miss the timing
@@ -7651,6 +7751,8 @@ OWN_ONLY = (".hurtGain", ".foe ", ".foe(", ".later", ".tireFoe", ".destroyFoe", 
 def watch_match(c: dict, x: str) -> dict | None:
     """The `Watch` (as a dict) of the sentence `x` of the monster `c`, or None."""
     WATCH_ATTR[0] = "." + ATTR_LEAN[c["attribute"]] if c.get("attribute") else ""
+    if w := aimed_match(x):
+        return w
     # "Inflict 500 damage to your opponent each time ...": the other order
     if m := re.fullmatch(r"(.+?) each time (.+)\.", x):
         x = f"Each time {m[2]}, {m[1]}."
@@ -7692,6 +7794,9 @@ def watch_of(c: dict, text: str) -> tuple[str, dict | None]:
         if after and after[0] == WATCH_STAYS:
             w["flags"].add("stays")
             after = after[1:]
+        if after and after[0] == WATCH_ONCE:
+            w["flags"].add("once")
+            after = after[1:]
         if after and (o := re.fullmatch(RISE_ONCE, after[0])) and o[1] == en:
             w["flags"].add("nameOnce")
             after = after[1:]
@@ -7717,7 +7822,7 @@ def with_watch(c: dict, r: tuple | None, w: dict) -> tuple | None:
     return r[0] + [k], *r[1:]
 
 
-WATCH_FLAGS = ("optional", "canMiss", "once", "nameOnce", "stays", "attack", "damage")
+WATCH_FLAGS = ("optional", "canMiss", "once", "nameOnce", "stays", "attack", "ready", "damage")
 
 
 def lean_watch(w: dict) -> str:
@@ -7745,7 +7850,7 @@ def watch_zh(w: dict) -> str:
     """When the effect `w` triggers, for COVERAGE.md."""
     names = (("optional", "可以不发动"), ("canMiss", "会错过时点"), ("once", "1 回合 1 次"),
              ("nameOnce", "按卡名 1 回合 1 次"), ("stays", "结算时也要表侧表示在场上"),
-             ("attack", "这张卡是攻击表示"), ("damage", "伤害步骤也能发动"))
+             ("attack", "这张卡是攻击表示"), ("ready", "发动时这张卡是攻击表示"), ("damage", "伤害步骤也能发动"))
     return "、".join([f'`{w["when"]}`'] + [z for k, z in names if k in w["flags"]])
 
 
@@ -8749,6 +8854,29 @@ def classify_spell(c: dict) -> dict | None:
     return {"effect": t[0], "cost": cost, "once": once, "oath": oath, "cond": cond, "send": send_cost(text, cost)}
 
 
+# Karakuri Cash Shed: `IsPosition(POS_FACEUP_DEFENSE)`, checked only on activation
+COUNTER_DEFENSE = (r'Activate only if you control an? ("[^"]+") monster in face-up Defense Position\. Negate the '
+                   r"activation of an opponent's Spell/Trap Card and destroy it\.")
+# Attack-declaration traps with a condition in the middle of the timing, checked only on activation: the timing and the
+# effect, and the condition (as `cond_of` gives it). Battle Instinct (`Duel.GetFieldGroupCount(tp,LOCATION_MZONE,0)` is
+# 0), Blackwing - Backlash, Koa'ki Meiru Shield
+ATTACK_CONDS = [
+    (r"Activate only when your opponent declares a direct attack and you control no monsters\. Special Summon 1 Level "
+     r"(\d+) or lower ([\w -]+?) monster from your hand, in face-up Attack Position\.",
+     lambda m: ("(.attack true)", f".summonCard .hand {strict_filter(m[2], maxLevel=m[1])} (some .attack)"),
+     lambda m: "noMonsters"),
+    (r'When an opponent\'s monster declares a direct attack while you have (\d+) or more ("[^"]+") monsters in your '
+     r"(?:GY|Graveyard): Destroy all monsters your opponent controls\.",
+     lambda m: ("(.attack true)", ".destroyMonsters false true"),
+     lambda m: ("grave", f"{{ f := {strict_filter(m[2])}, least := {m[1]} }}", f"自己墓地有{who_zh(m[2])}怪兽 {m[1]} 只以上")),
+    (r"Activate only when your opponent's monster declares an attack if you have (\d+) or more \"([^\"]+)\" in your "
+     r"(?:GY|Graveyard)\. Destroy all face-up Attack Position monsters your opponent controls\.",
+     lambda m: ("(.attack false)", ".massRemoval true false"),
+     lambda m: ("grave", f"{{ f := {name_filter(m[2])}, least := {m[1]} }}",
+                f"自己墓地有「{name_zh(m[2]).strip(chr(34))}」{m[1]} 张以上")),
+]
+
+
 @or_reworded
 def classify_trap(c: dict) -> dict | None:
     """The `Trigger`, the `Effect`, the `Cost` and the `Aura`s of a trap the model can express exactly."""
@@ -8793,6 +8921,10 @@ def classify_trap(c: dict) -> dict | None:
                     "oath": oath, "cond": cond, "send": False}
         s = match_template(SPELL_TEMPLATES, rest)
         r = (".free",) + as_tuple(s) if s is not None and not isinstance(s, dict) else None
+    if r is None and c["property"] == "Normal":
+        for x, f, g in ATTACK_CONDS:
+            if m := re.fullmatch(x, text):
+                r, cond = f(m), g(m)
     if r is None and c["property"] == "Counter":
         # "When a monster(s) would be Summoned, while you control an "X-Saber" monster: ...": the condition on the
         # field (`Card.ifControl`, as in FIELD_COND_RE; also "... and have no cards in your hand", `Card.ifNoHand`) in
@@ -8807,6 +8939,10 @@ def classify_trap(c: dict) -> dict | None:
                 cond = ""
             r = match_template(templates["Counter"], f"{m[1]}: {text[m.end():]}") if cond else None
             r = None if isinstance(r, dict) else r
+        elif m := re.fullmatch(COUNTER_DEFENSE, text):
+            cond = ("ctl", f", ifControl := [{{ filter := {strict_filter(m[1])}, dfn := true }}]",
+                    f"自己场上有表侧守备表示的{who_zh(m[1])}怪兽")
+            r = ".oppSpellTrap", ".negateActivation false"
     if r is None:
         return None
     if isinstance(r, dict):

@@ -45,6 +45,8 @@ def Event.toJson : Event → Json
   | .activation => "activation"
   | .summoned _ flip => if flip then "flipSummoned" else "summoned"
   | .attackDeclared => "attackDeclared"
+  | .replay => "replay"
+  | .replayed => "replayed"
   | .battleStart => "battleStart"
   | .damageCalc => "damageCalc"
   | .special _ => "special"

@@ -258,7 +258,7 @@ def TrigEffect.aboutSelf : TrigEffect → Bool
   | .sweep w => w.others
   | .grow _ => true
   | .setStat z => z.who == .me
-  | .giveSelf | .direct | .relief _ => true
+  | .giveSelf | .direct | .relief _ | .selfPos .. => true
   | _ => false
 
 /-- 结算时既要看对象，又要看发动的怪兽自己（`SetStat.withSelf`、`TrigEffect.swapSelf`、「这张卡的攻击力下降……，
@@ -2299,6 +2299,13 @@ def State.findMon (s : State) (id : Nat) : Option (Side × Monster) :=
   | some m => some (.mine, m)
   | none => (s.opp.monster? id).map fun m => (.opp, m)
 
+/-- 进行中的攻击无效（ygopro 的 `Duel.NegateAttack`）：攻击的怪兽还能进行攻击（`State.attackable`，在哪一方场上都行）才行 -/
+def State.cancelAttack (s : State) : State :=
+  match s.battle with
+  | some b =>
+    if (s.findMon b.attacker).any fun p => s.attackable p.1 p.2 then { s with battle := none } else s
+  | none => s
+
 /-- 发动的怪兽自己（`SetStat.copy`、`SetStat.gain`）的变化：对象是 `side` 一方的怪兽 `m`（数值按局面 `s` 算），
 `x` 是要变化的怪兽。`copy` 的话等级也按对象现在的等级变（`LvVal.self?`） -/
 def State.setSelf (s : State) (side : Side) (z : SetStat) (m x : Monster) : Monster :=
@@ -2483,6 +2490,10 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) (x : Op
     let s := (s.updateFirst .mine id Monster.turnSet).updateFirst .opp id Monster.turnSet
     let eq := fun (c : SetCard) => c.card.kind.isEquip && c.attachedTo [id]
     (s.removeSpellTraps .mine eq).removeSpellTraps .opp eq
+  | .selfPos p stop, some (.monster id) =>
+    -- 发动这个效果的怪兽自己（`TrigEffect.selfRef`）：还在场上、`p` 改变它的话改变表示形式；`stop` 的话那样做了才无效那次攻击
+    let t := (s.reposAt p .mine id).reposAt p .opp id
+    if stop && (s.findMon id).any (p.moves ·.2) then t.cancelAttack else t
   | .toAttack, some (.monster id) => s.flipTo foe id .attack
   | .rouse, some (.cards ids) =>
     -- 发动时记下的二重怪兽里，还在自己场上、表侧表示、没有再度召唤、不是不受影响的（力量解放的 `filter2`）
@@ -2962,6 +2973,7 @@ def Effect.soleMon (e : Effect) (r : Option Ref) : Option Nat :=
   | .toAttack, some (.monster id) | .repos .., some (.monster id) | .bounce _, some (.monster id)
   | .negateAttack .., some (.monster id) | .zeroAttacker, some (.monster id) | .ward (.one ..) _, some (.monster id)
   | .grow _, some (.monster id) | .twice, some (.monster id) | .turnSet, some (.monster id)
+  | .selfPos .., some (.monster id)
   | .direct, some (.monster id) => some id
   | .control .., some (.take id _) => some id
   | .setStat _, some (.cards [t, _]) => some t
@@ -3477,14 +3489,55 @@ def State.linkBody (s : State) (neg : List Nat) (pos : Nat) (l : Link) : State �
   | some x => s.riseBody neg pos l x
   | none => s.resolveBody neg pos l
 
+/-- 自己的怪兽 `a` 的「……的场合，这张卡可以直接攻击」的条件 `c` 现在满足吗（`DirectCond`） -/
+def State.directCond (s : State) (a : Monster) : DirectCond → Bool
+  | .foeDefense only => (!only || s.opp.spellTraps.isEmpty) && s.opp.monsters.all fun m => m.pos != .attack
+  | .foeStrong n => s.opp.spellTraps.isEmpty && s.opp.monsters.all fun m => m.faceUp && decide (n ≤ s.atkOf .opp m)
+  | .foeHigher => s.opp.monsters.all fun m => m.faceUp && decide (s.atkOf .mine a < s.atkOf .opp m)
+  | .ownLevel n => s.me.monsters.all fun m => !m.faceUp || (m.spec.hasLevel && decide (m.level ≤ n))
+  | .noHand => s.me.hand.isEmpty
+  | .ownSet => s.me.spellTraps.any fun c => !c.faceUp && !c.card.kind.isField
+
+/-- 自己的怪兽 `a` 装备着「可以直接攻击」的卡吗（`Aura.direct`）：自己的魔法与陷阱区的表侧表示的卡装备着它。
+ygopro 的流星弓-烈焰、光学迷彩铠甲的条件是装备的怪兽的控制者是这张卡的控制者（对方的装备卡不算） -/
+def State.auraDirect (s : State) (a : Monster) : Bool :=
+  s.me.spellTraps.any fun c =>
+    c.faceUp && c.attached == some a.id && !s.auraOff c && c.card.kind.auras.contains .direct &&
+      !(s.deaf .mine a).contains c.id
+
+/-- 这只怪兽自己的效果让它现在不能直接攻击（`MonsterSpec.noDirect`） -/
+def Monster.directBarred (m : Monster) : Bool :=
+  match m.spec.noDirect with
+  | some .always => true
+  | some .bare => m.xyzMats.isEmpty
+  | none => false
+
+/-- 自己的怪兽 `a` 能直接攻击吗：对方场上没有怪兽；或者 `a` 可以直接攻击（`MonsterSpec.directAttack`）；
+或者装备着「可以直接攻击」的卡（`State.auraDirect`；效果被无效的怪兽也可以：这是装备卡的效果）；
+或者这回合别的卡的效果让它可以直接攻击（`Monster.direct`：外界异物）；
+或者 `a` 的「……的场合，这张卡可以直接攻击」的条件现在满足（`MonsterSpec.directIf`）。
+「不能直接攻击」的怪兽（`Monster.limit`、`Monster.directBarred`）都不行（ygopro 的 `EFFECT_CANNOT_DIRECT_ATTACK`） -/
+def State.canDirect (s : State) (a : Monster) : Bool :=
+  a.limit != .noDirect && !a.directBarred &&
+    (s.opp.monsters.isEmpty || a.spec.directAttack || a.direct || s.auraDirect a ||
+      a.spec.directIf.any (s.directCond a))
+
+/-- 对方场上的怪兽的编号（`Attack.foes`） -/
+def State.foeIds (s : State) : List Nat := s.opp.monsters.map (·.id)
+
 /-- 攻击宣言之后（伤害步骤之前），攻击的怪兽已经不能继续攻击的话，记下这次攻击停止了（`Attack.stopped`）：不在自己场上了
-（离场、控制权变了），或者现在不能进行攻击（`State.attackable`）。连锁的每一环结算之后看一次，之后恢复了也不算
-（ygopro 的 `field::adjust_all` 里的「attack cancel」） -/
+（离场、控制权变了），或者现在不能进行攻击（`State.attackable`）；还能攻击，但是对方场上的怪兽和选择攻击对象的时候
+不一样了（`Attack.foes`），或者是直接攻击、现在不能直接攻击了（`State.canDirect`）的话，记下要重新选择攻击对象（`Attack.rolled`）。
+连锁的每一环结算之后看一次，之后恢复了也不算（ygopro 的 `field::adjust_all` 里的「attack cancel」） -/
 def State.stopAttack (s : State) : State :=
   match s.battle with
   | some b =>
-    if b.step == .declared && !(s.me.monster? b.attacker).any (s.attackable .mine) then
-      { s with battle := some { b with stopped := true } }
+    if b.step == .declared then
+      if !(s.me.monster? b.attacker).any (s.attackable .mine) then
+        { s with battle := some { b with stopped := true } }
+      else if s.foeIds != b.foes || (b.target.isNone && !(s.me.monster? b.attacker).any s.canDirect) then
+        { s with battle := some { b with rolled := true } }
+      else s
     else s
   | none => s
 
@@ -3522,6 +3575,8 @@ inductive Happening where
   | fought (ms : List (Side × Monster))
   /-- 这些怪兽（攻击的怪兽、攻击对象）的攻击宣言 -/
   | attack (ms : List (Side × Monster))
+  /-- `side` 一方的怪兽 `m` 被选择为攻击对象（攻击宣言时，重新选择了攻击对象时） -/
+  | aimed (side : Side) (m : Monster)
   /-- 这些怪兽同时离场（`State.losses`）；`by` 是用效果让它们离场的一方（`none`：战斗、代价、召唤的素材） -/
   | lost («by» : Option Side) (xs : List Loss)
   deriving Repr, DecidableEq
@@ -3577,9 +3632,18 @@ def FieldWhen.sees (t : FieldWhen) (s : State) (who : Side) (h : Happening) : Bo
   | .attack f both, .attack ms =>
     (!both || decide (2 ≤ ms.length)) && ms.any fun x => x.1 == who && f.matches who x.1 x.2
   | .foeAttack direct, .attack ms => who == .opp && (!direct || ms.length == 1)
+  | .attacks direct, .attack ms => who == .mine && direct.all (· == (ms.length == 1))
+  | .targeted f _, .aimed side m => side == who && f.matches who side m
   | .hurt, .damage side _ _ => side == who.other
   | .lost w, .lost side xs => xs.any (w.sees who side)
   | _, _ => false
+
+/-- 「这张卡攻击宣言时」「这张卡被选择为攻击对象时」：编号是 `id` 的怪兽是那只怪兽吗；别的时点不看 -/
+def FieldWhen.own (t : FieldWhen) (h : Happening) (id : Nat) : Bool :=
+  match t, h with
+  | .attacks _, .attack ms => ms.head?.any (·.2.id == id)
+  | .targeted _ true, .aimed _ m => m.id == id
+  | _, _ => true
 
 /-- 伤害步骤里的响应窗口：伤害计算前，战斗破坏之后，伤害步骤里诱发的效果 -/
 def Event.inDamage : Event → Bool
@@ -3617,10 +3681,11 @@ def Watch.pend (w : Watch) (who : Side) (m : Monster) (h : Happening) : Pend :=
   | _ => p
 
 /-- `who` 的怪兽 `m` 看别的卡的诱发效果 `w` 在 `h` 发生时诱发吗：表侧表示（召唤之际的不算），时点对（`FieldWhen.sees`、
-`Happening.fresh`），是攻击表示（`Watch.attack`），这回合还能用（`Pend.mark`）；选发效果在伤害步骤里不诱发
+`FieldWhen.own`、`Happening.fresh`），是攻击表示（`Watch.attack`、`Watch.ready`），这回合还能用（`Pend.mark`）；选发效果在伤害步骤里不诱发
 （`Watch.damage` 的除外）。效果无效的怪兽照样诱发，不处理（`State.monNegated`） -/
 def State.watchOk (s : State) (who : Side) (m : Monster) (w : Watch) (h : Happening) : Bool :=
-  m.faceUp && !s.summoningIds.contains m.id && w.when.sees s who h && h.fresh m.id && (!w.attack || m.pos == .attack) &&
+  m.faceUp && !s.summoningIds.contains m.id && w.when.sees s who h && w.when.own h m.id && h.fresh m.id &&
+    (!(w.attack || w.ready) || m.pos == .attack) &&
     !((w.once || w.nameOnce) && s.used.contains (w.pend who m h).mark) && !(w.optional && !w.damage && s.inDamage)
 
 /-- `h` 发生时 `who` 场上的魔法陷阱卡诱发的效果（`State.fieldTrigOk`、`FieldTrig.pend`） -/
@@ -3751,41 +3816,9 @@ def State.resolveLink (s : State) (neg : List Nat) (pos : Nat) (l : Link) : Stat
 
 /-! ## 战斗 -/
 
-/-- 自己的怪兽 `a` 的「……的场合，这张卡可以直接攻击」的条件 `c` 现在满足吗（`DirectCond`） -/
-def State.directCond (s : State) (a : Monster) : DirectCond → Bool
-  | .foeDefense only => (!only || s.opp.spellTraps.isEmpty) && s.opp.monsters.all fun m => m.pos != .attack
-  | .foeStrong n => s.opp.spellTraps.isEmpty && s.opp.monsters.all fun m => m.faceUp && decide (n ≤ s.atkOf .opp m)
-  | .foeHigher => s.opp.monsters.all fun m => m.faceUp && decide (s.atkOf .mine a < s.atkOf .opp m)
-  | .ownLevel n => s.me.monsters.all fun m => !m.faceUp || (m.spec.hasLevel && decide (m.level ≤ n))
-  | .noHand => s.me.hand.isEmpty
-  | .ownSet => s.me.spellTraps.any fun c => !c.faceUp && !c.card.kind.isField
-
-/-- 自己的怪兽 `a` 装备着「可以直接攻击」的卡吗（`Aura.direct`）：自己的魔法与陷阱区的表侧表示的卡装备着它。
-ygopro 的流星弓-烈焰、光学迷彩铠甲的条件是装备的怪兽的控制者是这张卡的控制者（对方的装备卡不算） -/
-def State.auraDirect (s : State) (a : Monster) : Bool :=
-  s.me.spellTraps.any fun c =>
-    c.faceUp && c.attached == some a.id && !s.auraOff c && c.card.kind.auras.contains .direct &&
-      !(s.deaf .mine a).contains c.id
-
-/-- 这只怪兽自己的效果让它现在不能直接攻击（`MonsterSpec.noDirect`） -/
-def Monster.directBarred (m : Monster) : Bool :=
-  match m.spec.noDirect with
-  | some .always => true
-  | some .bare => m.xyzMats.isEmpty
-  | none => false
-
-/-- 自己的怪兽 `a` 能直接攻击吗：对方场上没有怪兽；或者 `a` 可以直接攻击（`MonsterSpec.directAttack`）；
-或者装备着「可以直接攻击」的卡（`State.auraDirect`；效果被无效的怪兽也可以：这是装备卡的效果）；
-或者这回合别的卡的效果让它可以直接攻击（`Monster.direct`：外界异物）；
-或者 `a` 的「……的场合，这张卡可以直接攻击」的条件现在满足（`MonsterSpec.directIf`）。
-「不能直接攻击」的怪兽（`Monster.limit`、`Monster.directBarred`）都不行（ygopro 的 `EFFECT_CANNOT_DIRECT_ATTACK`） -/
-def State.canDirect (s : State) (a : Monster) : Bool :=
-  a.limit != .noDirect && !a.directBarred &&
-    (s.opp.monsters.isEmpty || a.spec.directAttack || a.direct || s.auraDirect a ||
-      a.spec.directIf.any (s.directCond a))
-
 /-- 攻击还能继续吗：没有停止过（`Attack.stopped`），攻击的怪兽还在、还是攻击表示，攻击对象还在；直接攻击的话，还能直接攻击
-（`State.canDirect`：对方场上还是没有怪兽，或者这只怪兽能直接攻击，或者直接攻击的条件还满足） -/
+（`State.canDirect`：对方场上还是没有怪兽，或者这只怪兽能直接攻击，或者直接攻击的条件还满足）。
+要重新选择攻击对象（`Attack.rolled`）的不看这个（`State.afterChain`） -/
 def State.attackValid (s : State) (b : Attack) : Bool :=
   !b.stopped && match s.me.monster? b.attacker with
   | some a =>
@@ -4234,7 +4267,30 @@ def State.afterBattle (t : State) (lost : List Lost) : State :=
   if !lost.isEmpty && !t.gameOver && t.lostReady lost then t.openWindow (.battleDestroyed lost)
   else if t.hasPending then t.openTriggers true else t
 
-/-- 连锁结算完了：结算中有效果诱发的话，先处理它们（新的连锁）；没有的话，继续进行中的攻击，
+/-- 自己的怪兽 `a` 攻击对方第 `t` 只怪兽（`none` 是直接攻击）行吗，行的话是攻击对象的编号：直接攻击看 `State.canDirect`；
+只能直接攻击的怪兽（`MonsterSpec.onlyDirect`）不能选怪兽，「不能选择为攻击对象」的怪兽（`State.screened`）不能选 -/
+def State.aimAt (s : State) (a : Monster) (t : Option Nat) : Option (Option Nat) :=
+  match t with
+  | none => if s.canDirect a then some none else none
+  | some j => s.opp.monsters[j]?.bind fun d =>
+      if a.spec.onlyDirect || s.screened .opp d (s.deaf .mine a) then none else some (some d.id)
+
+/-- 自己的怪兽 `a` 现在有可以攻击的对象（或者能直接攻击）吗 -/
+def State.hasAim (s : State) (a : Monster) : Bool :=
+  (none :: (List.range s.opp.monsters.length).map some).any fun t => (s.aimAt a t).isSome
+
+/-- 要**重新选择攻击对象**（`Attack.rolled`）的攻击 `b` 能重新选择吗：没有停止（`Attack.stopped`），攻击的怪兽有可以攻击的对象
+（`State.hasAim`），没有用完 `Player.effectsLeft`（一回合的长度有限；`State.setup` 给的次数多出 16 次） -/
+def State.canReplay (s : State) (b : Attack) : Bool :=
+  !b.stopped && s.me.effectsLeft != 0 && (s.me.monster? b.attacker).any s.hasAim
+
+/-- **重新选择攻击对象**：打开只有回合玩家能行动的窗口（`Event.replay`），他选攻击对象（`State.reattack`）或者放弃
+（`State.giveUp`）。用掉 1 次 `Player.effectsLeft`。ygopro 的 `process_battle_command`（`attack_rollback`） -/
+def State.replay (s : State) : State :=
+  { s.modifyPlayer .mine (·.spend 1) with window := some .replay, priority := .mine, passes := 0 }
+
+/-- 连锁结算完了：结算中有效果诱发的话，先处理它们（新的连锁）；没有的话，继续进行中的攻击
+（攻击宣言之后对方场上的怪兽变了的话重新选择攻击对象：`State.replay`；不能重新选择的话攻击结束），
 伤害计算之后有效果诱发的话再处理它们（「伤害计算后」的效果、反转效果、「给与对方战斗伤害时」的效果，
 怪兽的和场上的魔法陷阱卡的），要被战斗破坏的
 怪兽等它们处理完才破坏（`State.strike`、`State.fall`、`State.battleBreak`）。有怪兽被战斗破坏、有能响应的陷阱卡（`State.lostReady`）的话，
@@ -4251,7 +4307,9 @@ def State.afterChain (s : State) : State :=
     -- 决斗已经结束的话，攻击也不再继续
     if s.gameOver then { s with battle := none } else
     match b.step with
-    | .declared => if s.attackValid b then s.battleStart b else { s with battle := none }
+    | .declared =>
+      if b.rolled then if s.canReplay b then s.replay else { s with battle := none }
+      else if s.attackValid b then s.battleStart b else { s with battle := none }
     | .started => if s.attackValid b then s.toDamageCalc b else s.endDamageStep b
     | .damageCalc =>
       let u := s.strike b
@@ -4374,10 +4432,20 @@ def State.chooseStep (s : State) (neg : List Nat) (t : Option Target) : Option S
     | none => none
   | [] => none
 
-/-- 放弃这次优先权。第二次连续放弃时结算连锁、关闭窗口。开放状态下不能放弃。 -/
+/-- 重新选择攻击对象时不能放弃吗：攻击的怪兽「可以攻击的场合必须作出攻击」（`MonsterSpec.mustAttack`），现在能攻击
+（`State.hasAim`） -/
+def State.mustReplay (s : State) : Bool :=
+  s.phase == .battle && (s.fighter .mine).any fun a => a.spec.mustAttack && s.hasAim a
+
+/-- 不重新选择攻击对象：这次攻击结束（攻击次数已经用掉了），关闭窗口 -/
+def State.giveUp (s : State) : State := ({ s with battle := none } : State).closeWindow
+
+/-- 放弃这次优先权。第二次连续放弃时结算连锁、关闭窗口。开放状态下不能放弃。
+重新选择攻击对象（`Event.replay`）时是不再攻击（`State.giveUp`），必须攻击的怪兽不行（`State.mustReplay`） -/
 def State.pass (s : State) : Option State :=
   match s.window with
   | none => none
+  | some .replay => if s.mustReplay then none else some s.giveUp
   | some _ =>
     if s.passes == 0 then some { s with priority := s.priority.other, passes := 1 }
     else some s.closeWindow
@@ -4438,12 +4506,17 @@ def State.summonedAtk (s : State) (ms : List Monster) (minAtk : Nat) : Bool :=
 
 /-- `who` 现在满足 `tr` 这个时点吗 -/
 def State.triggerOk (s : State) (who : Side) : Trigger → Bool
-  | .free => s.window != some .damageCalc && s.window != some (.trigger true) && s.lostNow.isNone && !s.summoning
+  | .free =>
+    s.window != some .damageCalc && s.window != some (.trigger true) && s.window != some .replay &&
+      s.lostNow.isNone && !s.summoning
   | .attack direct =>
     s.window == some .attackDeclared && who == .opp &&
       match s.battle with
       | some b => !direct || b.target.isNone
       | none => false
+  | .targeted f =>
+    (s.window == some .attackDeclared || s.window == some .replayed) && who == .opp &&
+      (s.fighter .opp).any (f.matches .opp .opp)
   | .summon minAtk special anyone =>
     -- ygopro：落穴、奈落的落穴的 `target` 在 `chk==0` 时要求召唤的怪兽表侧表示、攻击力够；
     -- 激流葬、伏兵只要有召唤成功这件事（激流葬要场上有怪兽，伏兵要手卡有能特殊召唤的怪兽：`State.refFor`）
@@ -4679,6 +4752,7 @@ def State.refFor (s : State) (who : Side) : Effect → Option Target → Option 
     if k.ok (s.player who).lp (s.player who.other).lp (s.player who).deck.length then some none else none
   | .damage _ _, none => some none
   | .turnSet, none => some none
+  | .selfPos .., none => some none
   | .twice, none => some none
   | .grow _, none => some none
   | .relief _, none => some none
@@ -5149,12 +5223,12 @@ def GraveCond.holds (k : GraveCond) (s : State) (who : Side) : Bool :=
   decide (k.least ≤ n) && k.most.all fun b => decide (n ≤ b)
 
 /-- 玩家 `p` 的场上有几张卡算进「场上有……」的条件 `k`（`Control`）：怪兽区里满足条件的怪兽（表侧表示的，
-`k.faceDown` 时里侧表示的也算；`k.attack` 时只算攻击表示的；看卡上原本的数值，只有 `k.minAtk` 看现在的攻击力 `atk`），
+`k.faceDown` 时里侧表示的也算；`k.attack` 时只算攻击表示的，`k.dfn` 时只算表侧守备表示的；看卡上原本的数值，只有 `k.minAtk` 看现在的攻击力 `atk`），
 `k.filter.sort` 不只是怪兽的话加上魔法与陷阱区里表侧表示的、满足条件的卡 -/
 def Player.ctlCount (p : Player) (k : Control) (atk : Monster → Nat) : Nat :=
   (p.monsters.filter fun m =>
-      (m.faceUp || k.faceDown) && (!k.attack || m.pos == .attack) && k.filter.matches m.seen &&
-        (k.minAtk == 0 || decide (k.minAtk ≤ atk m))).length +
+      (m.faceUp || k.faceDown) && (!k.attack || m.pos == .attack) && (!k.dfn || m.pos == .defense) &&
+        k.filter.matches m.seen && (k.minAtk == 0 || decide (k.minAtk ≤ atk m))).length +
     if k.filter.sort == .monster then 0 else (p.spellTraps.filter fun c => c.faceUp && k.filter.matches c.card).length
 
 /-- 「场上有……的场合」的条件 `k` 对 `who` 成立吗：`who` 的场上（`k.both` 时加上对方的场上）算进去的卡
@@ -5823,27 +5897,43 @@ def State.again (s : State) (i : Nat) : Option State :=
 /-- 自己第 `i` 只怪兽攻击对方第 `t` 只怪兽（`none` 是直接攻击）。
 只能在战斗阶段；攻击的怪兽必须是表侧攻击表示，这回合的攻击次数还没用完；不能被「不能宣言攻击」的效果限制。
 对方场上有怪兽时，只有能直接攻击的怪兽（`State.canDirect`）才能直接攻击；「不能选择为攻击对象」的怪兽（`State.screened`）不能被攻击，
-但也算对方场上的怪兽。宣言之后记下最后宣言攻击的怪兽和攻击对象（`State.lastAttacker`、`State.lastTarget`），打开响应窗口，伤害计算在之后进行。 -/
+但也算对方场上的怪兽（`State.aimAt`）。宣言之后记下最后宣言攻击的怪兽和攻击对象（`State.lastAttacker`、`State.lastTarget`），打开响应窗口，伤害计算在之后进行。 -/
 def State.attack (s : State) (i : Nat) (t : Option Nat) : Option State :=
   if s.phase == .battle && !s.me.cannotAttack then
     match s.me.monsters[i]? with
     | some a =>
       if a.pos == .attack && a.attacks < s.maxAttacks a && !s.attackBlocked .mine a then
-        let target : Option (Option Nat) :=
-          match t with
-          | none => if s.canDirect a then some none else none
-          | some j => s.opp.monsters[j]?.bind fun d =>
-              if a.spec.onlyDirect || s.screened .opp d (s.deaf .mine a) then none else some (some d.id)
-        match target with
+        match s.aimAt a t with
         | some tgt =>
           let s1 := s.modifyPlayer .mine fun p =>
             { p with monsters := updateAt (fun m => { m with attacks := m.attacks + 1 }) p.monsters i }
-          some ({ s1 with battle := some { attacker := a.id, target := tgt }, lastAttacker := some a.id,
-                           lastTarget := tgt }.openWindow .attackDeclared)
+          some ({ s1 with battle := some { attacker := a.id, target := tgt, foes := s.foeIds },
+                          lastAttacker := some a.id, lastTarget := tgt }.openWindow .attackDeclared)
         | none => none
       else none
     | none => none
   else none
+
+/-- **重新选择攻击对象**（窗口 `Event.replay`）：第 `i` 只怪兽是攻击的怪兽，改成攻击对方第 `t` 只怪兽（`none` 是直接攻击；
+原来的攻击对象也可以，`State.aimAt`）。不算新的攻击宣言：攻击次数不变，之后的窗口是 `Event.replayed` -/
+def State.reattack (s : State) (i : Nat) (t : Option Nat) : Option State :=
+  match s.battle, s.me.monsters[i]? with
+  | some b, some a =>
+    if s.phase == .battle && a.id == b.attacker then
+      match s.aimAt a t with
+      | some tgt =>
+        some ({ s with battle := some { b with target := tgt, foes := s.foeIds, rolled := false },
+                       lastTarget := tgt }.openWindow .replayed)
+      | none => none
+    else none
+  | _, _ => none
+
+/-- 有「可以攻击的场合必须作出攻击」（`MonsterSpec.mustAttack`）的怪兽现在还能攻击吗：能的话不能结束战斗阶段
+（ygopro 的 `to_m2`、`to_ep`） -/
+def State.mustAttack (s : State) : Bool :=
+  (List.range s.me.monsters.length).any fun i =>
+    (s.me.monsters[i]?).any (·.spec.mustAttack) &&
+      (none :: (List.range s.opp.monsters.length).map some).any fun t => (s.attack i t).isSome
 
 /-! ## 处理诱发的效果 -/
 
@@ -6350,7 +6440,7 @@ def Card.blank (c : Card) : Bool :=
   | .trap .continuous .free .nothing .none _ => c.alt.isEmpty
   | _ => false
 
-/-- 现在的窗口是哪件事的响应窗口（召唤成功、攻击宣言；`Happening`），别的窗口没有。规则上的特殊召唤的方法看最后的特殊召唤的
+/-- 现在的窗口是哪件事的响应窗口（召唤成功、选择了攻击对象、攻击宣言；`Happening`），别的窗口没有。规则上的特殊召唤的方法看最后的特殊召唤的
 记录（`Player.specials`） -/
 def State.windowNews (s : State) : List Happening :=
   match s.window with
@@ -6359,7 +6449,8 @@ def State.windowNews (s : State) : List Happening :=
   | some (.special id) =>
     let how := (s.me.specials.getLast?.map (·.how)).getD .effect
     [.arrive (.special how (!how.fromExtra)) ((s.me.monsters.filter (id ≤ ·.id)).map (Side.mine, ·))]
-  | some .attackDeclared => [.attack s.fighters]
+  | some .attackDeclared => (s.fighter .opp).toList.map (.aimed .opp) ++ [.attack s.fighters]
+  | some .replayed => (s.fighter .opp).toList.map (.aimed .opp)
   | _ => []
 
 /-- 发动场上的魔法陷阱卡的效果 `f`，它是诱发效果（`FieldFx.on`）的话，现在的窗口（`State.windowNews`）是它的时点吗 -/
@@ -6467,7 +6558,7 @@ def State.turnAction (s : State) : Action → Option State
   | .toBattle =>
     if s.phase == .main1 && !s.firstTurn && !s.me.noBattle then some ({ s with phase := .battle }.openWindow .battleStart)
     else none
-  | .toMain2 => if s.phase == .battle then some s.endBattlePhase else none
+  | .toMain2 => if s.phase == .battle && !s.mustAttack then some s.endBattlePhase else none
   | .attack i t => s.attack i t
   | .ignite i ts t => s.ignite i ts t
   | .extraSummon i ts d z => s.extraSummon i ts d z
@@ -6487,6 +6578,9 @@ def State.stepMain (s : State) : Action → Option State
   | .activateField i k t d => s.activateField i k t d
   | .trigger _ _ => none
   | .choose _ => none
+  | .attack i t =>
+    if s.window == some .replay then s.reattack i t
+    else if s.isOpen && s.priority == .mine then s.attack i t else none
   | a => if s.isOpen && s.priority == .mine then s.turnAction a else none
 
 /-- 没有诱发了的效果时：有必发的诱发即时效果现在能发动的话，只能发动它（不能放弃，也不能做别的事） -/

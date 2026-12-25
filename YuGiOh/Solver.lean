@@ -187,10 +187,14 @@ def State.riseActs (s : State) (g : Bool) : List Action :=
       | _ => []
     | none => []
 
+/-- 每只怪兽攻击每个对象、直接攻击（宣言攻击、重新选择攻击对象） -/
+def State.attacks (s : State) : List Action :=
+  (List.range s.me.monsters.length).flatMap
+    fun i => (none :: (List.range s.opp.monsters.length).map some).map (Action.attack i)
+
 /-- 回合玩家在开放状态下的动作（最后是召唤规则的特殊召唤、二重怪兽的再度召唤） -/
 def State.turnCandidates (s : State) : List Action :=
-  (List.range s.me.monsters.length).flatMap
-      (fun i => (none :: (List.range s.opp.monsters.length).map some).map (Action.attack i))
+  s.attacks
     ++ (List.range s.me.hand.length).flatMap
       (fun i => (tributeChoices s.me.monsters.length).flatMap fun ts => [Action.summon i ts, Action.set i ts])
     ++ (List.range s.me.monsters.length).map Action.changePosition
@@ -323,7 +327,8 @@ def State.pendChoices (s : State) (q : Pend) : List (Option Target) :=
   s.multiChoices q.effect.toEffect ++ if q.canLie then [some (.alt 0)] else []
 
 /-- 现在行动的一方所有「形式良好」的动作：连锁结算停下来时，是选卡组、手卡里的哪一张（或者不选）；
-有诱发了的效果时，是发动其中的某一个（各种对象），或者不发动排在最前面的那一个 -/
+有诱发了的效果时，是发动其中的某一个（各种对象），或者不发动排在最前面的那一个；
+重新选择攻击对象时（`Event.replay`），是选攻击对象或者放弃（卡都不能发动） -/
 def State.candidates (s : State) : List Action :=
   match s.resolving with
   | some _ => (none :: (s.choiceTargets s.headWho s.headEffect).map some).map Action.choose
@@ -331,7 +336,9 @@ def State.candidates (s : State) : List Action :=
     match s.pending with
     | p :: ps => .pass :: (List.range (p :: ps).length).flatMap fun k =>
         (s.targetChoices ++ (((p :: ps)[k]?).map fun q => s.pendChoices q).getD []).map (Action.trigger k)
-    | [] => .pass :: (s.activations ++ (if s.isOpen && s.priority == .mine then s.turnCandidates else []))
+    | [] => .pass :: (s.activations ++
+        (if s.window == some .replay then s.attacks
+         else if s.isOpen && s.priority == .mine then s.turnCandidates else []))
 
 theorem lt_length_of_getElem? {α : Type} {l : List α} {i : Nat} {x : α} (h : l[i]? = some x) :
     i < l.length := by
@@ -571,6 +578,15 @@ theorem State.again_shape {s x : State} {i : Nat} (h : s.again i = some x) : i <
   | none => simp [hm] at h
   | some m => exact lt_length_of_getElem? hm
 
+theorem State.aimAt_shape {s : State} {a : Monster} {t : Option Nat} {x : Option Nat} (h : s.aimAt a t = some x) :
+    t ∈ none :: (List.range s.opp.monsters.length).map some := by
+  cases t with
+  | none => simp
+  | some j =>
+    cases hd : s.opp.monsters[j]? with
+    | none => simp [State.aimAt, hd] at h
+    | some d => simp [lt_length_of_getElem? hd]
+
 theorem State.attack_shape {s x : State} {i : Nat} {t : Option Nat} (h : s.attack i t = some x) :
     i < s.me.monsters.length ∧ t ∈ none :: (List.range s.opp.monsters.length).map some := by
   unfold State.attack at h
@@ -582,14 +598,30 @@ theorem State.attack_shape {s x : State} {i : Nat} {t : Option Nat} (h : s.attac
       simp only at h
       split at h
       · refine ⟨lt_length_of_getElem? hm, ?_⟩
-        cases t with
-        | none => simp
-        | some j =>
-          cases hd : s.opp.monsters[j]? with
-          | none => simp [hd] at h
-          | some d => simp [lt_length_of_getElem? hd]
+        cases hd : s.aimAt a t with
+        | none => simp [hd] at h
+        | some d => exact State.aimAt_shape hd
       · contradiction
   · contradiction
+
+theorem State.reattack_shape {s x : State} {i : Nat} {t : Option Nat} (h : s.reattack i t = some x) :
+    i < s.me.monsters.length ∧ t ∈ none :: (List.range s.opp.monsters.length).map some := by
+  unfold State.reattack at h
+  split at h
+  · rename_i b a hb hm
+    split at h
+    · refine ⟨lt_length_of_getElem? hm, ?_⟩
+      split at h
+      · rename_i d hd
+        exact State.aimAt_shape hd
+      · contradiction
+    · contradiction
+  · contradiction
+
+theorem State.mem_attacks {s : State} {i : Nat} {t : Option Nat}
+    (h : i < s.me.monsters.length ∧ t ∈ none :: (List.range s.opp.monsters.length).map some) :
+    Action.attack i t ∈ s.attacks :=
+  List.mem_flatMap.2 ⟨i, List.mem_range.2 h.1, List.mem_map.2 ⟨t, h.2, rfl⟩⟩
 
 theorem State.mem_targetChoices {s : State} {t : Option Target} (h : s.targetInRange t = true) :
     t ∈ s.targetChoices := by
@@ -1778,9 +1810,7 @@ theorem State.turnAction_mem {s x : State} {a : Action} (h : s.turnAction a = so
   | again i => exact absurd ⟨i, rfl⟩ hag
   | toBattle => exact Or.inr (Or.inl rfl)
   | toMain2 => exact Or.inr (Or.inr rfl)
-  | attack i t =>
-    obtain ⟨hi, ht⟩ := State.attack_shape h
-    exact Or.inl (Or.inl (Or.inl ⟨i, hi, t, by simpa using ht, rfl⟩))
+  | attack i t => exact Or.inl (Or.inl (Or.inl (State.mem_attacks (State.attack_shape h))))
   | activate i t d => simp [State.turnAction] at h
   | activateSet i t d => simp [State.turnAction] at h
   | pass => simp [State.turnAction] at h
@@ -1877,12 +1907,28 @@ theorem State.mem_candidates {s s' : State} {a : Action} (h : s.step a = some s'
       (State.activateField_mem (show s.activateField i k t d = some s' from hc))))
   | trigger k t => simp [State.stepMain] at hc
   | choose t => simp [State.stepMain] at hc
+  | attack i t =>
+    refine List.mem_cons_of_mem _ (List.mem_append_right _ ?_)
+    simp only [State.stepMain] at hc
+    split at hc
+    · rename_i hw
+      simp only [hw, ↓reduceIte]
+      exact State.mem_attacks (State.reattack_shape hc)
+    · rename_i hw
+      split at hc
+      · rename_i hopen
+        simp only [hw, hopen, ↓reduceIte, Bool.false_eq_true]
+        exact State.turnAction_mem (a := .attack i t) hc
+      · contradiction
   | _ =>
     simp only [State.stepMain] at hc
     split at hc
     · rename_i hopen
       refine List.mem_cons_of_mem _ (List.mem_append_right _ ?_)
-      simp only [hopen, ↓reduceIte]
+      have hw : (s.window == some Event.replay) = false := by
+        have := (Bool.and_eq_true _ _ ▸ hopen : _ ∧ _).1
+        cases hx : s.window <;> simp_all [State.isOpen]
+      simp only [hw, hopen, ↓reduceIte, Bool.false_eq_true]
       exact State.turnAction_mem hc
     · contradiction
 

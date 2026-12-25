@@ -71,6 +71,13 @@
   「只在伤害步骤内」的攻击力变化（`MonsterSpec.inBattle`，`BattleMod`：冲刺战士「这张卡攻击的场合」、
   蒸汽机人「被对方怪兽攻击的场合」、正义盟军 风哮怪「和光属性怪兽战斗的场合」）只在伤害步骤里算进去（`State.battleMod`）；
   攻击可以被无效；
+* **重新选择攻击对象**（`State.replay`）：攻击宣言之后、伤害步骤之前，对方场上的怪兽变了（多了、少了、换了），或者不能直接攻击了，
+  连锁结算完之后回合玩家重新选择攻击对象（`Event.replay`）：再用 `Action.attack` 选（不算新的攻击宣言，攻击次数不变，
+  不能换别的怪兽攻击），或者放弃（`Action.pass`，攻击结束；攻击次数已经用掉了）。没有可以选的攻击对象、也不能直接攻击的话
+  攻击结束。选好之后再打开一个响应窗口（`Event.replayed`）：「被选择为攻击对象时」的卡和效果又到了时点，
+  「攻击宣言时」的卡和效果不行（神圣防护罩）。
+* **必须攻击**（`MonsterSpec.mustAttack`，机巧兵 二三六）：战斗阶段里它还能攻击的话不能结束战斗阶段（`State.mustAttack`），
+  重新选择攻击对象时不能放弃；别的怪兽可以先攻击，也可以不进入战斗阶段。
 * **诱发效果**（`TrigAbility`）：怪兽反转时（反转召唤、攻击里侧表示的怪兽时翻开、被效果变成表侧表示）、
   通常召唤（或者反转召唤）成功时、反转召唤成功时（`TrigWhen.flipSummoned`）、特殊召唤成功时（规则上的特殊召唤召唤成功时，效果的特殊召唤结算时；
   「通常召唤或者特殊召唤成功时」「召唤成功时」也收录：`TrigWhen.spSummoned`）、被战斗破坏送去墓地时、
@@ -248,7 +255,9 @@
 * 和平使者「准备阶段支付 100 基本分」、核成守护者「结束阶段不送去墓地 1 张卡就破坏」的部分在建模的回合之外，不处理。
 * 光神机-樱火「结束阶段送去墓地」、迷雾恶魔「结束阶段破坏，控制者受到 1000 伤害」（不用解放召唤的场合）的部分
   也在建模的回合之外，不处理。
-* 攻击对象在连锁结算之后不在场上了，这次攻击就结束（真实游戏里会「重新选择攻击对象」）。
+* 重新选择攻击对象（`State.replay`）只看连锁的每一环处理之后对方场上的怪兽（`State.stopAttack`）：一环处理的途中离开、
+  又回来的怪兽是新的编号，也算变了；控制权在同一环里换过去又换回来的不算。重新选择用掉 1 次 `Player.effectsLeft`，用完了的话攻击结束
+  （`State.setup` 给的次数多出 16 次）。
 * 伤害计算之后（真实游戏里还在伤害步骤里），没有「伤害计算后」「伤害步骤结束时」的效果（`TrigWhen.clash`）诱发的话，
   这次战斗就结束了（`State.battle` 是 `none`），「只在伤害步骤内」的攻击力变化（`MonsterSpec.inBattle`）不再算进去：
   这时处理的别的效果都不看怪兽现在的攻击力。被攻击的里侧守备表示的怪兽
@@ -741,6 +750,9 @@ inductive Trigger where
   | free
   /-- 对方怪兽宣言攻击时（`direct`：只限直接攻击）。神圣防护罩、速攻稻草人 -/
   | attack (direct : Bool)
+  /-- 自己的满足 `f` 的怪兽被对方怪兽选择为攻击对象时（攻击宣言时，重新选择了攻击对象时；ygopro 的
+  `EVENT_BE_BATTLE_TARGET`）。D-反击（「命运英雄」怪兽）、棘之壁（植物族） -/
+  | targeted (f : MonsterFilter)
   /-- 对方通常召唤、反转召唤（`special` 为真时还有规则上的特殊召唤：同调、超量、连接、灵摆召唤，召唤规则的特殊召唤）
   怪兽成功时（`anyone` 为真时哪一方召唤的都可以）。`minAtk` 不是 0 的话，召唤的怪兽里要有一只还表侧表示在场上、
   攻击力 `minAtk` 以上。落穴、奈落的落穴、激流葬、伏兵 -/
@@ -1326,6 +1338,10 @@ inductive Effect where
   （攻击力上升这些）消失、装备卡送去墓地，但是「1 回合 1 次」不重置（`MonsterSpec.keepsOnce`）。
   反转时会诱发效果的怪兽不收录（`MonsterSpec.canTurnSet`）。死亡骆驼、圣甲虫群、石像迎击炮 -/
   | turnSet
+  /-- 发动这个效果的怪兽自己按 `p` 改变表示形式（诱发效果 `TrigEffect.selfPos`）。这一环记着那只怪兽（`TrigEffect.selfRef`）：
+  结算时它还在场上、`p` 改变它的话才改变。暗黑剑龙（攻击表示变成守备表示）、机巧忍者 九一九（表侧的互相变）。
+  `stop` 为真时「那样做的话，那次攻击无效」：娱乐伙伴 小艇水黾 -/
+  | selfPos (p : PosMap) (stop : Bool := false)
   /-- 发动这个效果的怪兽自己这回合可以攻击 2 次（`Monster.twice`；起动效果 `TrigEffect.twice`）。和 `turnSet` 一样
   这一环记着那只怪兽（`IgnEffect.selfRef`）：结算时它还表侧表示在场上的话才可以。灰翼龙 -/
   | twice
@@ -1867,6 +1883,10 @@ inductive TrigEffect where
   /-- 把这张卡变成里侧守备表示（`Effect.turnSet`）：「1 回合 1 次」的起动效果（`IgnAbility.once`，
   发动它的怪兽记在这一环上：`IgnEffect.selfRef`）。死亡骆驼、圣甲虫群、石像迎击炮 -/
   | turnSet
+  /-- 这张卡按 `p` 改变表示形式（`Effect.selfPos`）。暗黑剑龙、机巧忍者 九一九、娱乐伙伴 小艇水黾（`stop`） -/
+  | selfPos (p : PosMap) (stop : Bool := false)
+  /-- 那次攻击无效（`Effect.negateAttack`，不取对象）。发条骑士 -/
+  | negateAttack
   /-- 把自己卡组最上面 `mine` 张、对方卡组最上面 `opp` 张卡送去墓地（`Effect.mill`；`need` 为假时卡组不够也能发动）。
   针虫（反转，对方 5 张）、吸血者（给与对方战斗伤害时，对方 1 张）、巡死神 收割者（双方各 5 张，`need`） -/
   | mill (mine opp : Nat) (need : Bool := false)
@@ -1945,6 +1965,8 @@ def TrigEffect.toEffect : TrigEffect → Effect
   | .foeDump f => .foeDump f
   | .foeDiscard => .foeDiscard
   | .turnSet => .turnSet
+  | .selfPos p s => .selfPos p s
+  | .negateAttack => .negateAttack false .none false
   | .mill a b n => .mill a b n
   | .swarm w => .swarm w
   | .foe _ _ => .damage 0 0
@@ -2509,8 +2531,8 @@ inductive Screen where
   deriving Repr, DecidableEq
 
 /-- 「……的场合，这张卡可以直接攻击」的条件（`MonsterSpec.directIf`，`State.directCond`）。ygopro 的脚本都是这张卡自己的
-`EFFECT_DIRECT_ATTACK`，`SetCondition` 是下面的条件；宣言攻击时看，战斗步骤里条件不满足了的话攻击中止
-（`State.attackValid`；ygopro 的 `confirm_attack_target` 重新算 `direct_attackable`，不满足的话重新选择攻击对象） -/
+`EFFECT_DIRECT_ATTACK`，`SetCondition` 是下面的条件；宣言攻击时看，战斗步骤里条件不满足了的话要
+重新选择攻击对象（`State.replay`；ygopro 的 `confirm_attack_target` 重新算 `direct_attackable`） -/
 inductive DirectCond where
   /-- 对方场上的怪兽都是守备表示（里侧守备表示也算）。暗影杀手（`not IsExistingMatchingCard(Card.IsAttackPos,…)`）。
   `only` 的话对方的魔法与陷阱区也要没有卡（「对方场上只有守备表示的怪兽」）：火箭弹跳手
@@ -2741,6 +2763,12 @@ inductive FieldWhen where
   | attack (f : MonsterFilter) (both : Bool := false)
   /-- 对方怪兽攻击宣言（`direct` 为真的话只看直接攻击）。拦截恶魔、美西螈绅士 -/
   | foeAttack (direct : Bool := false)
+  /-- 「这张卡攻击宣言时」（`direct`：`some true` 只看直接攻击，`some false` 只看对怪兽的攻击）：只看这只怪兽自己
+  （`FieldWhen.own`）。勇气机关车 勇敢噗噗 -/
+  | attacks (direct : Option Bool := none)
+  /-- 自己的满足 `f` 的怪兽被对方怪兽选择为攻击对象时（攻击宣言时，重新选择了攻击对象时）；`self` 为真的话
+  「这张卡被选择为攻击对象时」（`FieldWhen.own`）。暗黑剑龙、恶忍 -/
+  | targeted (f : MonsterFilter := {}) (self : Bool := true)
   /-- 自己受到战斗伤害（攻击的、被攻击的是谁的怪兽都可以）。燃烧拳击手 脱险拳手 -/
   | hurt
   /-- 怪兽被破坏、从场上送去墓地（`LossWatch`） -/
@@ -2748,6 +2776,7 @@ inductive FieldWhen where
   deriving Repr, DecidableEq
 
 /-- 怪兽在场上看别的卡的诱发效果（`MonsterSpec.watch`）：表侧表示在场上的时候发生了满足 `when` 的事（`State.notice`）的话诱发。
+「这张卡攻击宣言时」「这张卡被选择为攻击对象时」的效果也是（`FieldWhen.attacks`、`FieldWhen.targeted`）；
 这张卡自己的召唤、离场时诱发的效果是 `MonsterSpec.trigger`。
 发动的时候这张卡还要表侧表示在场上（`State.watchGone`）；结算时不看，除非 `stays`、`attack` -/
 structure Watch where
@@ -2765,6 +2794,8 @@ structure Watch where
   stays : Bool := false
   /-- 诱发的时候、结算的时候这张卡都要是攻击表示。拦截恶魔 -/
   attack : Bool := false
+  /-- 诱发的时候这张卡要是攻击表示（结算的时候不看）。恶忍 -/
+  ready : Bool := false
   /-- 选发效果在伤害步骤里也能发动（ygopro 的 `EFFECT_FLAG_DAMAGE_STEP`，或者是战斗的时点）。生化猎鹰 -/
   damage : Bool := false
   deriving Repr, DecidableEq
@@ -2994,6 +3025,9 @@ structure MonsterSpec where
   /-- 「这张卡不能选择怪兽作为攻击对象」：只能直接攻击（ygopro 的 `EFFECT_CANNOT_SELECT_BATTLE_TARGET`；
   `State.attack`）。因幡之白兔（和 `directAttack` 一起） -/
   onlyDirect : Bool := false
+  /-- 「这张卡可以攻击的场合必须作出攻击」（`State.mustAttack`、`State.mustReplay`；ygopro 的 `EFFECT_MUST_ATTACK`）。
+  机巧兵 二三六、机巧商人 一七七 -/
+  mustAttack : Bool := false
   /-- 「这张卡不能直接攻击」（`NoDirect`、`Monster.directBarred`）。暗黑英雄 尸魔侠、No.17 海恶龙（没有素材的时候） -/
   noDirect : Option NoDirect := none
   /-- 「这张卡的控制权不能变更」（`Monster.steady`；ygopro 的 `EFFECT_CANNOT_CHANGE_CONTROL`）：表侧表示、效果没有被
@@ -3116,6 +3150,8 @@ structure Control where
   both : Bool := false
   /-- 只算表侧攻击表示的怪兽。永火防护罩 -/
   attack : Bool := false
+  /-- 只算表侧守备表示的怪兽。借机巧整备藏 -/
+  dfn : Bool := false
   /-- 里侧表示的怪兽也算。吊顶（「场上有怪兽 4 只以上」，ygopro 的 `GetFieldGroupCount`）、同调控制（「自己场上没有同调怪兽」：
   脚本不看表示形式） -/
   faceDown : Bool := false
@@ -3559,6 +3595,11 @@ structure Attack where
   /-- 攻击宣言之后，连锁的某一环结算完的时候，攻击的怪兽已经不能继续攻击了（`State.stopAttack`：控制权变了、不是攻击表示了、
   被六芒星之咒缚这样的卡束缚了）。之后恢复了也不再攻击（ygopro 的 `STATUS_ATTACK_CANCELED`） -/
   stopped : Bool := false
+  /-- 选择攻击对象的时候对方场上的怪兽（编号；ygopro 的 `core.opp_mzone`） -/
+  foes : List Nat := []
+  /-- 选择攻击对象之后，连锁的某一环结算完的时候，对方场上的怪兽和 `foes` 不一样了，或者不能直接攻击了（`State.stopAttack`）：
+  要重新选择攻击对象（`State.replay`），之后变回来了也一样（ygopro 的 `core.attack_rollback`） -/
+  rolled : Bool := false
   deriving Repr, DecidableEq
 
 /-- 表侧表示在场上的这张魔法陷阱卡自己的全部效果：自己发动的（`Card.fieldFx`），然后是诱发的（`Card.fieldTrig`）。
@@ -3667,6 +3708,11 @@ inductive Event where
   | summoned (id : Nat) (flip : Bool)
   /-- 宣言了攻击（见 `State.attack`） -/
   | attackDeclared
+  /-- 重新选择攻击对象（`State.replay`）：只有回合玩家能行动，选攻击对象（`Action.attack`）或者放弃（`Action.pass`），
+  不能发动卡 -/
+  | replay
+  /-- 重新选择了攻击对象（`State.reattack`）：不是攻击宣言，「攻击宣言时」的卡不能发动 -/
+  | replayed
   /-- 进入了战斗阶段 -/
   | battleStart
   /-- 伤害计算前 -/
@@ -4123,7 +4169,7 @@ def MonsterSpec.strip (m : MonsterSpec) : MonsterSpec :=
            inBattle := [], noTraps := false, foeNoTrapsInBattle := false, spLock := none, spLockFoe := false,
            sumNoTraps := false, defAfterAttack := false, defAtBattleEnd := false, screen := none,
            directIf := none, noSTOnAttack := false, lateAttack := false, lockAttack := none, twiceWith := none,
-           halfDeals := false, halfTakes := false, onlyDirect := false, noDirect := none,
+           halfDeals := false, halfTakes := false, onlyDirect := false, mustAttack := false, noDirect := none,
            steady := false, hold := none, sumGag := none,
            trigger := if m.gemini then none else m.trigger, ignition := if m.gemini then none else m.ignition,
            quick := if m.gemini then none else m.quick, watch := if m.gemini then none else m.watch }
@@ -4594,7 +4640,8 @@ def State.actor (s : State) : Side :=
 /-- 给场上的卡分配编号（摆残局用）：双方的怪兽和魔法与陷阱区的卡按顺序编号 0, 1, 2, ...
 已经装备着怪兽的卡写 `attached := some id`，`id` 是那只怪兽在这里给的编号（各只怪兽的编号要不同）。
 双方墓地里的卡都是这回合开始时就在墓地里的（`Card.old`）；双方还能发动「会让局面变大的效果」的次数（`Player.effectsLeft`）
-是双方的卡加起来算的（`Player.uses`：对方的卡也可能被自己控制，离场时回到持有者的墓地，这样数就不用分谁持有）。 -/
+是双方的卡加起来算的（`Player.uses`：对方的卡也可能被自己控制，离场时回到持有者的墓地，这样数就不用分谁持有），
+再加上重新选择攻击对象（`State.replay`）的 16 次。 -/
 def State.setup (me opp : Player) (firstTurn : Bool := false) : State :=
   let n1 := me.monsters.length
   let n2 := n1 + me.spellTraps.length
@@ -4609,7 +4656,7 @@ def State.setup (me opp : Player) (firstTurn : Bool := false) : State :=
     | none => (opp.monsters.findIdx? (·.id == id)).map (n2 + ·)
   let numberS := fun (base : Nat) (l : List SetCard) =>
     (l.zipIdx base).map fun (c, i) => { c with id := i, attached := c.attached.bind newId }
-  let g := me.uses + opp.uses
+  let g := me.uses + opp.uses + 16
   let old := fun (l : List Card) => l.map fun c => { c with old := true }
   { me := { me with monsters := numberM 0 me.monsters, spellTraps := numberS n1 me.spellTraps, grave := old me.grave,
                     effectsLeft := g }

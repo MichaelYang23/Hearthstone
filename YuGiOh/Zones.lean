@@ -763,6 +763,15 @@ macro_rules
             | rfl | (split <;> rfl) | (dsimp only; split <;> rfl) | (unfold Monster.turnSet; split <;> rfl)) ?_
       | with_reducible refine State.ZonesOk.finishLink ?_)))
 
+/-- 攻击无效（`State.cancelAttack`）：场上的卡不变 -/
+theorem State.ZonesOk.cancelAttack {s : State} (h : s.ZonesOk) : s.cancelAttack.ZonesOk := by
+  unfold State.cancelAttack
+  split
+  · split
+    · exact State.ZonesOk.players h rfl rfl
+    · exact h
+  · exact h
+
 /-! ## 效果结算 -/
 
 theorem State.ZonesOk.onField_addMonster {s : State} {side : Side} {m : Monster} :
@@ -1357,6 +1366,12 @@ theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option 
   | rouse =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       first | exact h | exact State.ZonesOk.rouse h
+  | selfPos p stop =>
+    rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
+      (try split) <;> first
+        | exact h
+        | exact h.reposAt.reposAt.cancelAttack
+        | exact h.reposAt.reposAt
   | _ =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       zones_tac
@@ -1575,7 +1590,11 @@ theorem State.ZonesOk.stopAttack {s : State} (h : s.ZonesOk) : s.stopAttack.Zone
   unfold State.stopAttack
   split
   · split
-    · exact State.ZonesOk.players h rfl rfl
+    · split
+      · exact State.ZonesOk.players h rfl rfl
+      · split
+        · exact State.ZonesOk.players h rfl rfl
+        · exact h
     · exact h
   · exact h
 
@@ -1710,6 +1729,11 @@ theorem State.ZonesOk.battleStart {s : State} (b : Attack) (h : s.ZonesOk) : (s.
   dsimp only
   split <;> exact State.ZonesOk.players h rfl rfl
 
+/-- 重新选择攻击对象的窗口打开：场上的卡不变 -/
+theorem State.ZonesOk.replay {s : State} (h : s.ZonesOk) : s.replay.ZonesOk :=
+  State.ZonesOk.players (t := s.replay)
+    (State.ZonesOk.modifyPlayer (side := .mine) (f := (·.spend 1)) (fun _ => rfl) (fun _ => rfl) h) rfl rfl
+
 theorem State.ZonesOk.afterChain {s : State} (h : s.ZonesOk) : s.afterChain.ZonesOk := by
   unfold State.afterChain
   split
@@ -1721,8 +1745,12 @@ theorem State.ZonesOk.afterChain {s : State} (h : s.ZonesOk) : s.afterChain.Zone
       · exact State.ZonesOk.players h rfl rfl
       · split
         · split
-          · exact State.ZonesOk.battleStart _ h
-          · exact State.ZonesOk.players h rfl rfl
+          · split
+            · exact h.replay
+            · exact State.ZonesOk.players h rfl rfl
+          · split
+            · exact State.ZonesOk.battleStart _ h
+            · exact State.ZonesOk.players h rfl rfl
         · split
           · exact State.ZonesOk.players h rfl rfl
           · exact State.ZonesOk.endDamageStep h
@@ -1827,12 +1855,30 @@ theorem State.ZonesOk.pass {s x : State} (h : s.ZonesOk) (hx : s.pass = some x) 
   split at hx
   · contradiction
   · split at hx
+    · contradiction
+    · simp only [Option.some.injEq] at hx
+      subst hx
+      exact State.ZonesOk.closeWindow (State.ZonesOk.players h rfl rfl)
+  · split at hx
     · simp only [Option.some.injEq] at hx
       subst hx
       exact State.ZonesOk.players h rfl rfl
     · simp only [Option.some.injEq] at hx
       subst hx
       exact State.ZonesOk.closeWindow h
+
+theorem State.ZonesOk.reattack {s x : State} {i : Nat} {t : Option Nat} (h : s.ZonesOk)
+    (hx : s.reattack i t = some x) : x.ZonesOk := by
+  unfold State.reattack at hx
+  split at hx
+  · split at hx
+    · split at hx
+      · simp only [Option.some.injEq] at hx
+        subst hx
+        exact State.ZonesOk.players h rfl rfl
+      · contradiction
+    · contradiction
+  · contradiction
 
 theorem Player.payFor_zones (p : Player) (fromHand : Bool) (i : Nat) (c : Card) (d : List Nat) :
     List.Sublist (p.payFor fromHand i c d).spellTraps p.spellTraps ∧
@@ -2361,6 +2407,13 @@ theorem State.ZonesOk.step {s s' : State} {a : Action} (h : s.ZonesOk) (hs : s.s
     | activateField i k t d => exact State.ZonesOk.activateField h hc
     | trigger k t => simp [State.stepMain] at hc
     | choose t => simp [State.stepMain] at hc
+    | attack i t =>
+      simp only [State.stepMain] at hc
+      split at hc
+      · exact State.ZonesOk.reattack h hc
+      · split at hc
+        · exact State.ZonesOk.turnAction (a := .attack i t) h hc
+        · contradiction
     | _ =>
       simp only [State.stepMain] at hc
       split at hc
@@ -2397,12 +2450,12 @@ theorem State.run_fieldSpells_le_one {s t : State} {as : List Action} (h : s.Zon
   rwa [List.countP_eq_length_filter] at this
 
 /-- **不能攻击的怪兽不能宣言攻击**：超重力网、和平使者、除虫网、六芒星之咒缚、暗之咒缚这些持续效果
-禁止攻击的怪兽，攻击宣言不合法 -/
-theorem State.attack_not_blocked {s s' : State} {i : Nat} {t : Option Nat} (h : s.step (.attack i t) = some s') :
-    ∃ a, s.me.monsters[i]? = some a ∧ s.attackBlocked .mine a = false := by
+禁止攻击的怪兽，攻击宣言不合法（重新选择攻击对象不是攻击宣言） -/
+theorem State.attack_not_blocked {s s' : State} {i : Nat} {t : Option Nat} (h : s.step (.attack i t) = some s')
+    (hw : s.window ≠ some .replay) : ∃ a, s.me.monsters[i]? = some a ∧ s.attackBlocked .mine a = false := by
   obtain ⟨u, hu, -⟩ := State.step_core h
-  obtain ⟨-, -, -, hc⟩ := State.stepCore_turn hu rfl
-  simp only [State.turnAction, State.attack] at hc
+  obtain ⟨-, -, hc⟩ := (State.stepCore_attack hu).2.resolve_right fun hr => hw hr.1
+  unfold State.attack at hc
   split at hc
   · cases ha : s.me.monsters[i]? with
     | none => simp [ha] at hc
