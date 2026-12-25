@@ -6,6 +6,7 @@ import Hearthstone.EarlyKill.Cert.paladin
 import Hearthstone.EarlyKill.Cert.shaman
 import Hearthstone.EarlyKill.Cert.warlock
 import Hearthstone.EarlyKill.Cert.warrior
+import Hearthstone.Sim
 
 /-!
 # 最早第 3 回合才能打死人（第 20 条的结论）
@@ -47,6 +48,55 @@ theorem no_kill_before_turn3 {c : HeroClass} (hc : c ∈ proved) {D : List Card}
     (∀ s₁, Moves s s₁ → s₁.finishTurn.gameOver = false → ∀ s₂, Moves (pass s₁) s₂ → 0 < s₂.finishTurn.opp.hero.hp) := by
   obtain ⟨L, hL⟩ := has_cert hc
   exact no_early_kill hL h
+
+/-! ## 开局的条件和模拟器的开局一样 -/
+
+/-- 幸运币就是模拟器里的那一张 -/
+theorem coin_eq : coin = Sim.coin := rfl
+
+/-- 对手一开始的样子：30 点生命值，场上没有随从，没有奥秘，牌库里有牌 -/
+structure FreshFoe (o : Player) : Prop where
+  hero : o.hero = {}
+  board : o.board = []
+  secrets : o.secrets = [] ∧ o.dormant = []
+  deck : o.deck ≠ []
+
+/-- 先手：起手 3 张（怎么换牌都行），第一个回合开始时抽一张（`Sim.setup`） -/
+theorem opening_first {c : HeroClass} {D hand deck : List Card} {o : Player} (hl : Legal c D) (h : (hand ++ deck).Perm D)
+    (h3 : hand.length = 3) (h2 : 2 ≤ deck.length) (ho : FreshFoe o) :
+    Opening c D { me := ({ hand, deck, heroPower := c.power } : Player).startTurn, opp := o } := by
+  match deck, h2 with
+  | x :: y :: deck, _ =>
+    have e : ({ hand, deck := x :: y :: deck, heroPower := c.power } : Player).startTurn =
+        { hand := hand ++ [x], deck := y :: deck, heroPower := c.power, mana := 1, maxMana := 1 } := by
+      have l : (hand).length < maxHand := by show _ < 10; simp [h3]
+      unfold Player.startTurn Player.drawOne
+      simp only [ite_eq_left l]
+      rfl
+    rw [e]
+    exact ⟨hl, .inl ⟨by show (hand ++ [x]).length ≤ 4; simp [h3], by
+        show (hand ++ [x] ++ y :: deck).Perm D; rw [List.append_assoc]; exact h⟩,
+      List.cons_ne_nil _ _, rfl, fun _ hx => (by cases hx), ho.hero, ho.board, ho.secrets, ho.deck⟩
+
+/-- 后手：起手 4 张和幸运币，自己的第一个回合开始时抽一张。对手的第一个回合什么也没做 -/
+theorem opening_second {c : HeroClass} {D hand deck : List Card} {o : Player} (hl : Legal c D) (h : (hand ++ deck).Perm D)
+    (h4 : hand.length = 4) (h2 : 2 ≤ deck.length) (ho : FreshFoe o) :
+    Opening c D { me := ({ hand := hand ++ [Sim.coin], deck, heroPower := c.power } : Player).startTurn, opp := o } := by
+  match deck, h2 with
+  | x :: y :: deck, _ =>
+    have e : ({ hand := hand ++ [Sim.coin], deck := x :: y :: deck, heroPower := c.power } : Player).startTurn =
+        { hand := hand ++ [Sim.coin] ++ [x], deck := y :: deck, heroPower := c.power, mana := 1, maxMana := 1 } := by
+      have l : (hand ++ [Sim.coin]).length < maxHand := by show _ < 10; simp [h4]
+      unfold Player.startTurn Player.drawOne
+      simp only [ite_eq_left l]
+      rfl
+    rw [e]
+    refine ⟨hl, .inr ⟨by show (hand ++ [Sim.coin] ++ [x]).length ≤ 6; simp [h4], ?_, by
+        show coin ∈ hand ++ [Sim.coin] ++ [x]; rw [coin_eq]; simp⟩,
+      List.cons_ne_nil _ _, rfl, fun _ hx => (by cases hx), ho.hero, ho.board, ho.secrets, ho.deck⟩
+    show (hand ++ [Sim.coin] ++ [x] ++ y :: deck).Perm (coin :: D)
+    rw [← coin_eq, List.append_assoc, List.append_assoc]
+    exact List.perm_middle.trans (h.cons coin)
 
 /-! ## 第 3 回合真的能打死 -/
 
