@@ -17,9 +17,10 @@ theorem monsters_ok : (monsters ++ extraMonsters).all (fun c => match c.kind wit
     | .monster m => m.handTrap.isNone || c.kind.effect?.isSome
     | _ => false) = true := by decide +kernel
 
-/-- 收录的魔法卡、陷阱卡的效果（每一个可以选的效果）也一样 -/
+/-- 收录的魔法卡、陷阱卡的效果（每一个可以选的效果，从场上送去墓地时的效果）也一样 -/
 theorem spellTraps_ok : (spells ++ traps).all (fun c =>
-    c.kind.effect?.isSome && (List.range c.alt.length).all fun k => (c.altEffect k).isSome) = true := by decide +kernel
+    c.kind.effect?.isSome && (c.leaveFx.isNone || c.leaveAbility.isSome) &&
+      (List.range c.alt.length).all fun k => (c.altEffect k).isSome) = true := by decide +kernel
 
 /-- 表侧表示放在魔法与陷阱区的卡 -/
 def faceUp (c : Card) : SetCard := { c.toSet with faceUp := true }

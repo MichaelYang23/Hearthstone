@@ -1333,6 +1333,10 @@ theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option 
       · exact h.negateSummon
       · exact h
     | some x => simp only [State.resolve]; exact h
+  | drawBanish n f =>
+    simp only [State.resolve]
+    exact State.ZonesOk.modifyPlayer (fun _ => by split <;> split <;> rfl) (fun _ => by split <;> split <;> rfl) h
+  | swear o => simp only [State.resolve]; exact State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h
   | drawDiscard n m =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       (try split) <;> zones_tac
@@ -1754,10 +1758,45 @@ theorem State.ZonesOk.lured {s : State} (n : Nat) (l : Link) (h : s.ZonesOk) : (
   · exact State.ZonesOk.lureTo _ _ _ h
   · exact h
 
+/-- 接着处理的后半句（`State.goNext`、`State.followed`） -/
+theorem State.ZonesOk.goNext {t : State} (s : State) (l : Link) (n : Next) (h : t.ZonesOk) :
+    (t.goNext s l n).ZonesOk := by
+  unfold State.goNext
+  split
+  · split
+    · exact State.ZonesOk.resolveOn _ _ _ _ h
+    · exact h
+  · split
+    · split <;> exact State.ZonesOk.resolveOn _ _ _ _ h
+    · exact h
+  · exact State.ZonesOk.resolveOn _ _ _ _ h
+  · split
+    · exact State.ZonesOk.resolveOn _ _ _ _ h
+    · exact h
+  · split
+    · split
+      · exact State.ZonesOk.noteGrave (State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h)
+      · exact h
+    · exact h
+
+theorem State.ZonesOk.followed {t : State} (s : State) (neg : List Nat) (pos : Nat) (l : Link) (h : t.ZonesOk) :
+    (t.followed s neg pos l).ZonesOk := by
+  unfold State.followed
+  split
+  · split
+    · exact h
+    · split
+      · dsimp only
+        split
+        · exact h
+        · exact State.ZonesOk.mourn (State.ZonesOk.goNext s l _ (State.ZonesOk.missTiming h))
+      · exact State.ZonesOk.mourn (State.ZonesOk.goNext s l _ h)
+  · exact h
+
 theorem State.ZonesOk.resolveLink {s : State} (neg : List Nat) (pos : Nat) (l : Link) (h : s.ZonesOk) :
     (s.resolveLink neg pos l).1.ZonesOk :=
-  State.ZonesOk.stopAttack <|
-    State.ZonesOk.regrip <| State.ZonesOk.addPending <| State.ZonesOk.forget <| State.ZonesOk.notice <|
+  State.ZonesOk.stopAttack <| State.ZonesOk.regrip <| State.ZonesOk.addPending <|
+    State.ZonesOk.followed _ _ _ _ <| State.ZonesOk.forget <| State.ZonesOk.notice <|
       State.ZonesOk.lured _ _ <| State.ZonesOk.linkBody neg pos l (State.ZonesOk.missTiming h)
 
 /-- 要被战斗破坏的怪兽开始被战斗破坏（`State.fall`）：场上的卡不变 -/

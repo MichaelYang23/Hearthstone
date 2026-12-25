@@ -645,6 +645,10 @@ SPELL_TEMPLATES = [
     # next Draw Phases is beyond the modeled turn. In ygopro a player who must draw from a too-small Deck loses; the
     # model draws what is left (see the simplifications in YuGiOh/Basic.lean).
     (r"Draw (\d+) cards?, then discard (\d+) cards?\.", lambda m: f".drawDiscard {m[1]} {m[2]}"),
+    # Allure of Darkness, Common Charity (`Effect.drawBanish`; the hand is sent to the GY by the effect, not discarded)
+    (r"Draw (\d+) cards, then banish 1 (DARK monster|Normal Monster) from your hand, or, if you do not have any in "
+     r"your hand, send your entire hand to the GY\.",
+     lambda m: f".drawBanish {m[1]} {cost_filter(m[2])}"),
     (r"Draw (\d+) cards?, then your opponent gains (\d+) LP\.", lambda m: f".draws {m[1]} 0 {m[2]}"),
     (r"Your opponent draws (\d+) cards?\.", lambda m: f".draws 0 {m[1]} 0"),
     (r"Both players discard as many cards as possible from their hands, then each player draws the same number of "
@@ -6926,8 +6930,9 @@ def leave_of(text: str) -> tuple[str, dict | None]:
     m = re.search(LEAVE_RE + "$", text)
     if not m:
         return text, None
+    body, half = follow_of(m["body"])
     for pat, make in TRIG_DOES:
-        d = re.fullmatch(pat, m["body"])
+        d = re.fullmatch(pat, body)
         if d:
             break
     else:
@@ -6937,10 +6942,11 @@ def leave_of(text: str) -> tuple[str, dict | None]:
         return text, None
     try:
         effect = make(d)
+        follow = {"follow": lean_follow(half, effect)} if half else {}
     except Unsupported:
         return text, None
     return text[:m.start()].strip(), {"effect": effect, "optional": optional, "destroyed": bool(m["ds"]),
-                                      "faceUp": bool(m["fu"])}
+                                      "faceUp": bool(m["fu"])} | follow
 
 
 def leave_row(c: dict) -> dict | None:
@@ -6951,7 +6957,7 @@ def leave_row(c: dict) -> dict | None:
 def lean_leave(f: dict) -> str:
     """The `LeaveFx` as a Lean structure instance."""
     return "{ effect := " + f["effect"] + "".join(f", {k} := true" for k in ("optional", "destroyed", "faceUp")
-                                                    if f[k]) + " }"
+                                                    if f[k]) + follow_field(f) + " }"
 
 
 def leave_zh(f: dict) -> str:
@@ -8157,6 +8163,7 @@ END_CLAUSE = (
     r"(?:,|;) (?:but|and|also|then),? (?:(?:it is |they are )?(?:destroyed|banished|returned)|(?:destroy|banish|return|"
     r"shuffle|send) (?:it|them|that (?:monster|target)))(?: (?:to|into) the (?:hand|Deck|Extra Deck|GY))? during "
     r"the End Phase(?: of this turn)?(?=\.)",
+    r", also skip your next Draw Phase(?=\.)",
     r"(?<=banish it) until the End Phase(?=\.)", r"(?<=banish that target) until the End Phase(?=\.)")
 PHASE_TIME = r"until (?:the End Phase(?: of this turn)?|your next Standby Phase)(?=\.)"
 
@@ -8177,6 +8184,135 @@ def or_reworded(classify):
         text = c.get("text", {}).get("en", "")
         if r is None and (new := reword(text)) != text:
             return classify(dict(c, text=dict(c["text"], en=new)))
+        return r
+    return f
+
+
+# The monsters of "except ... monsters" in an oath
+OATH_FILTER_RE = rf"(?:{ATTR_RE} )?(?:{RACES_RE})?{SERIES_RE}"
+# The second half of an effect, handled right after the first (`Follow`, `State.followed`), without a choice: "...;
+# destroy it, then ..." (`Follow.wait`: `Duel.BreakEffect`), "..., and if you do, ...", "..., also ..." (at the same
+# time). The first half is classified as if the second were not there; what it must have done (`Did`) follows from its
+# effect (`did_of`), and "also you cannot ... for the rest of this turn" (`Effect.swear`, registered by the operation of
+# the scripts in any case) needs nothing. (pattern, lambda m: (`Next`, other `Follow` fields))
+SWEAR_SP = (rf"you cannot Special Summon(?: monsters)? for the rest of this turn, except (?P<f>{OATH_FILTER_RE}) "
+            rf"?monsters")
+FOLLOWS = [
+    # Psychokinesis
+    (r", and if you do, take (\d+) damage", lambda m: (f".fx (.damage 0 {m[1]})", {})),
+    # Soul Taker (the opponent gains the LP, `Next.fx` with `foe`)
+    (r", then your opponent gains (\d+) LP", lambda m: (f".fx (.gainLP {m[1]}) .none true", {})),
+    # Stamping Destruction (the damage goes to the controller of the destroyed card)
+    (r", and if you do, inflict (\d+) damage to its controller", lambda m: (f".burn {m[1]}", {})),
+    # Assault on GHQ
+    (r", then send (\d+) cards from the top of your opponent's Deck to the (?:GY|Graveyard)",
+     lambda m: (f".fx (.mill 0 {m[1]})", {})),
+    # Solar Recharge: it can only be activated with 4 cards in the Deck (`Follow.deck`: 2 to draw, 2 to send)
+    (r"(?<=draw 2 cards), then send the top (\d+) cards of your Deck to the (?:GY|Graveyard)",
+     lambda m: (f".fx (.mill {m[1]} 0)", {"deck": 2 + int(m[1])})),
+    # Gogogo Giant, Gogogo Ghost, Superheavy Samurai Magnet
+    (r", then change this card to Defense Position", lambda m: (".fx (.selfPos { atk := true }) .me", {})),
+    # Mathmech Equation
+    (r", and if you do, it gains (\d+) ATK until the end of this turn",
+     lambda m: (f".fx (.pump {{ n := {m[1]} }}) .landed", {})),
+    # Ayers Rock Sunrise
+    (rf", and if you do, all face-up monsters your opponent currently controls lose (\d+) ATK for each "
+     rf"(?P<r>{RACES_RE}) monster currently in your GY, until the end of this turn",
+     lambda m: (f".fx (.raise {{ mine := false, opp := true, up := false, n := {m[1]}, per := some {{ myGrave := "
+                f"some {card_filter(m['r'])} }} }})", {})),
+    # Karma Cut
+    (r", then banish all cards with the same name as that monster from your opponent's (?:GY|Graveyard)",
+     lambda m: (".twins", {})),
+    # Power Bond
+    (r", and it gains ATK equal to its original ATK", lambda m: (".boost", {})),
+    # Number C15: Gimmick Puppet Giant Hunter
+    (r", then, if it was a monster, inflict damage to your opponent equal to its original ATK",
+     lambda m: (".burnAtk", {})),
+    # Batteryman 9-Volt
+    (r", and if you do, this card's ATK and DEF become double its original ATK and DEF",
+     lambda m: (".fx (.setStat { who := .me, val := .orig 2, dfn := true, own := true }) .me", {})),
+    # Splash Mage, Aquarium Set, Windwitch - Glass Bell
+    (rf", also {SWEAR_SP}",
+     lambda m: (f".fx (.swear {{ noSpecial := true, spExcept := some {card_filter(m['f'])} }})", {"did": "always"})),
+    # Geargiauger
+    (rf", also you cannot declare attacks, nor Special Summon monsters except (?P<f>{OATH_FILTER_RE}) ?monsters, for "
+     rf"the rest of this turn",
+     lambda m: (f".fx (.swear {{ noSpecial := true, spExcept := some {card_filter(m['f'])}, noDeclare := true }})",
+                {"did": "always"})),
+    # Satellarknight Altair
+    (rf", also monsters you control cannot attack for the rest of this turn, except (?P<f>{OATH_FILTER_RE}) ?monsters",
+     lambda m: (f".fx (.swear {{ atkOnly := some {card_filter(m['f'])} }})", {"did": "always"})),
+]
+
+
+def did_of(effect: str) -> str:
+    """The `Did` of a first half with the effect `effect`: its target is gone, a monster was Special Summoned, or cards
+    came from the Deck."""
+    head = re.match(r"\(?(?:\.trig )?\(?\.(\w+)", effect)
+    for did, heads in (("gone", ("destroyCard", "destroyMonster", "destroySpellTrap", "removeSpellTrap")),
+                       ("landed", ("reborn", "summonCard", "fusion")), ("drew", ("search", "draw"))):
+        if head and head[1] in heads:
+            return did
+    raise Unsupported(f"first half {effect}")
+
+
+def follow_of(text: str) -> tuple[str, tuple | None]:
+    """`text` without the second half of its effect (FOLLOWS), and that half as a pair (match, builder)."""
+    for pat, make in FOLLOWS:
+        if len(ms := list(re.finditer(rf"{pat}(?=\.)", text))) == 1:
+            return text[:ms[0].start()] + text[ms[0].end():], (ms[0], make)
+    return text, None
+
+
+def lean_follow(half: tuple, effect: str) -> str:
+    """The `Follow` of the second half `half` (as `follow_of` gives it) after the effect `effect`."""
+    m, make = half
+    nxt, more = make(m)
+    did = more.get("did") or did_of(effect)
+    return ("{ " + (f"did := .{did}, " if did != "always" else "")
+            + ("wait := true, " if m[0].startswith(", then") else "") + f"next := {nxt}"
+            + (f", deck := {more['deck']}" if "deck" in more else "") + " }")
+
+
+def follow_zh(f: str | None) -> str:
+    """The second half `f` of an effect for COVERAGE.md, behind the first."""
+    return f"，接着处理 `{f}`" if f else ""
+
+
+def follow_field(x: dict) -> str:
+    """The `follow` field of a `TrigAbility`, an `IgnAbility`, a `LeaveFx` or a `Card`."""
+    return f", follow := some {x['follow']}" if x.get("follow") else ""
+
+
+def with_follow(r, half: tuple):
+    """The classification `r` of a card (`classify_monster`, `classify_spell`, `classify_trap`) without the second half
+    of its effect, with that half. Of a monster only if it has exactly one effect, a trigger or an ignition effect."""
+    if r is None:
+        return None
+    try:
+        if isinstance(r, dict):
+            if r.get("alt") or r.get("auras") or r.get("grave") or r.get("field") or r.get("lure") or r.get("bond"):
+                return None
+            return dict(r, follow=lean_follow(half, r["effect"]))
+        k, hand, trig, ign, quick = r
+        if hand or quick or (trig is None) == (ign is None) or any(x.startswith(OFF_FIELD_FX) for x in k):
+            return None
+        x = trig or ign
+        x = dict(x, follow=lean_follow(half, x["effect"]))
+        return (k, None, x, None, None) if trig else (k, None, None, x, None)
+    except Unsupported:
+        return None
+
+
+def or_followed(classify):
+    """`classify`, and if it does not know the text of a card, once more without the second half of its effect
+    (`follow_of`), which is added to the result (`with_follow`)."""
+    @functools.wraps(classify)
+    def f(c: dict):
+        r = classify(c)
+        if r is None:
+            rest, half = follow_of(c.get("text", {}).get("en", ""))
+            r = with_follow(classify(dict(c, text=dict(c["text"], en=rest))), half) if half else None
         return r
     return f
 
@@ -8203,6 +8339,7 @@ def plain_text(en: str) -> str:
 
 
 @or_reworded
+@or_followed
 def classify_monster(c: dict) -> tuple[list[str], tuple[str, str] | None, dict | None, dict | None,
                                       dict | None] | None:
     """The abilities, the hand-trap effect, the trigger effect, the ignition effect and the quick effect of a
@@ -8561,7 +8698,6 @@ def once_per_turn(c: dict, text: str) -> tuple[str, bool]:
 # Summons (Normal Sets allowed) are left out.
 OATH_RE = (r"You cannot (Special Summon(?: monsters)?|conduct your Battle Phase|Normal Summon/Set|Special Summon or "
            r"conduct your Battle Phase) (?:during )?the turn you activate this (?P<what>card|effect)\.")
-OATH_FILTER_RE = rf"(?:{ATTR_RE} )?(?:{RACES_RE})?{SERIES_RE}"
 OATH_EXCEPT_RE = (rf"You cannot Special Summon(?: (?:any |other )?monsters)? (?:during )?the turn you activate this "
                   rf"(?P<what>card|effect), except (?:for )?(?P<f>{OATH_FILTER_RE}) ?monsters\.")
 OATH_METHOD_RE = (r"You cannot Special Summon (?:any )?(?P<other>other )?monsters,? except (?P<how>by Xyz Summon|"
@@ -8887,6 +9023,7 @@ def modal_of(text: str) -> list[str] | None:
 
 
 @or_reworded
+@or_followed
 def classify_spell(c: dict) -> dict | None:
     """The `Effect`, the `Cost` and the `Aura`s of a spell the model can express exactly, or None."""
     templates = {"Normal": SPELL_TEMPLATES, "Quick-Play": SPELL_TEMPLATES, "Equip": EQUIP_TEMPLATES,
@@ -8967,6 +9104,7 @@ ATTACK_CONDS = [
 
 
 @or_reworded
+@or_followed
 def classify_trap(c: dict) -> dict | None:
     """The `Trigger`, the `Effect`, the `Cost` and the `Aura`s of a trap the model can express exactly."""
     templates = {"Normal": TRAP_TEMPLATES, "Counter": TRAP_TEMPLATES,
@@ -9138,7 +9276,7 @@ def lean_trig(t: dict) -> str:
     return (f'{{ when := {t["when"]}, effect := {t["effect"]}'
             + (", optional := true" if t["optional"] else "") + (", once := true" if t["once"] else "")
             + (", canMiss := true" if t["canMiss"] else "")
-            + (f', cond := {t["cond"]}' if t.get("cond", ".free") != ".free" else "") + " }")
+            + (f', cond := {t["cond"]}' if t.get("cond", ".free") != ".free" else "") + follow_field(t) + " }")
 
 
 def lean_ign(g: dict) -> str:
@@ -9146,7 +9284,7 @@ def lean_ign(g: dict) -> str:
     return (f'{{ effect := {g["effect"]}' + (f', cost := {g["cost"]}' if g["cost"] != ".none" else "")
             + "".join(f", {k} := true" for k in ("once", "nameOnce", "noAttack", "send") if g.get(k))
             + oath_lean(g["oath"])
-            + (f', limit := {g["limit"]}' if g.get("limit") else "")
+            + (f', limit := {g["limit"]}' if g.get("limit") else "") + follow_field(g)
             + " }")
 
 
@@ -9427,7 +9565,7 @@ def render_lean(header: dict, monsters: list, extras: list, spells: list, traps:
                 + (f', bond := {r["bond"]}' if r.get("bond") else "")
                 + (f', limit := {r["limit"]}' if r.get("limit") else "")
                 + (", mercy := true" if r.get("mercy") else "")
-                + (f", lure := some {r['lure']}" if r.get("lure") else "") + " }",
+                + (f", lure := some {r['lure']}" if r.get("lure") else "") + follow_field(r) + " }",
                 "",
             ]
 
@@ -9447,7 +9585,7 @@ def effects_zh(r: dict) -> str:
     return "<br>".join(("或 " if i else "") + f"`{e}`" for i, e in enumerate([r["effect"]] + r.get("alt", []))) + \
         (f"（{limit_zh(r['limit'])}）" if r.get("limit") else "") + \
         ("（处理完之后，对方这回合不受伤害）" if r.get("mercy") else "") + \
-        ("（攻击对象转移为那只怪兽，马上进行伤害计算）" if r.get("lure") else "")
+        ("（攻击对象转移为那只怪兽，马上进行伤害计算）" if r.get("lure") else "") + follow_zh(r.get("follow"))
 
 
 def render_coverage(header: dict, cards: list[dict], monsters: list, extras: list, spells: list,
@@ -9539,13 +9677,14 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
     out += ["", "### 诱发效果怪兽", ""]
     out += table(("卡名", "英文名", "等级", "攻 / 守", "时点", "`TrigEffect`", "选发", "1 回合 1 次", "会错过时点"), [
         (zh_name(c), c["name"]["en"], c["level"], f'{c["atk"]} / {c["def"]}', trig_when_zh(t),
-         f'`{t["effect"]}`', "是" if t["optional"] else "", "按卡名" if t["once"] else "",
+         f'`{t["effect"]}`' + follow_zh(t.get("follow")), "是" if t["optional"] else "", "按卡名" if t["once"] else "",
          "是" if t["canMiss"] else "")
         for c, t in trigs])
     out += ["", "### 起动效果怪兽", ""]
     out += table(("卡名", "英文名", "等级", "攻 / 守", "代价", "`IgnEffect`", "1 回合 1 次", "发动的回合"), [
         (zh_name(c), c["name"]["en"], level_zh(c), atk_def_zh(c), ign_cost_zh(g["cost"]),
-         f'`{g["effect"]}`', once_zh(g), "、".join(x for x in ("这张卡不能攻击" if g["noAttack"] else "",
+         f'`{g["effect"]}`' + follow_zh(g.get("follow")),
+         once_zh(g), "、".join(x for x in ("这张卡不能攻击" if g["noAttack"] else "",
                                                                oath_zh(g["oath"]), limit_zh(g.get("limit", ""))) if x))
         for c, g in igns + extra_igns])
     out += ["", "### 诱发即时效果怪兽", ""]
@@ -9614,7 +9753,8 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
         (zh_name(c), c["name"]["en"], watch_zh(x), f'`{x["effect"]}`') for c, x in watchers])
     out += ["", "### 离场时诱发的效果", ""]
     out += table(("卡名", "英文名", "种类", "时点", "`TrigEffect`", "可以不发动"), [
-        (zh_name(c), c["name"]["en"], kind_zh, leave_zh(f), f'`{f["effect"]}`', "是" if f["optional"] else "")
+        (zh_name(c), c["name"]["en"], kind_zh, leave_zh(f), f'`{f["effect"]}`' + follow_zh(f.get("follow")),
+         "是" if f["optional"] else "")
         for kind_zh, items in (("魔法", spells), ("陷阱", traps)) for c, _ in items if (f := leave_row(c))])
     out += ["", "### 有没有写进来的句子的卡", "",
             "这些句子只说抽卡阶段、准备阶段或者结束阶段的事，在建模的回合（主要阶段 1 开始到主要阶段 2 结束）之外；"

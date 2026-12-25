@@ -202,6 +202,11 @@ you control」是 `.targeted { series := some "Wind-Up" } none`（包括它自�
 `.redirect .me`，「You select the attack target」是 `.redirect .free`。特殊召唤之后的「change the attack target to it and perform damage
 calculation」是 `lure := some { now := true }`，「change the attack target to it, and if you do, that attacking monster's ATK is halved」是
 `lure := some { half := true }`。「Target the opponent's attacking monster and that monster you control; destroy both」这样的是 `.smite`。
+效果后面还有一句的（「…, and if you do, …」「…, then …」「…, also …」），前半句照原来的模板，后半句记成 `follow`（导入器的 `FOLLOWS`）：
+「and if you do」和「then」要前半句做到了才处理（`did`：破坏、除外了是 `.gone`，特殊召唤了是 `.landed`，抽了卡、加入了手卡是 `.drew`），
+「also」不管做到没有都处理；「then」是 `wait := true`，前半句的事件算错过时点。「also you cannot …」是 `.swear`。
+「Draw 2 cards, then banish 1 DARK monster from your hand, or, if you do not have any in your hand, send your entire hand to the GY.」
+（暗之诱惑、凡人的施舍）是 `.drawBanish`。后半句要再选卡的（暗黑界之雷「then discard 1 card」）还没有收录。
 每次都直接处理、不进连锁的（魔法吸收、暗黑之咒缚），看抽卡、除外、效果伤害的，除了把自己特殊召唤的以外要付代价的，以召唤出来的那些怪兽为对象的还没有收录。
 束缚的永续陷阱写着「When that monster is destroyed, destroy this card.」（六芒星之咒缚）的记为 `staysOnLeave := true`：
 它的怪兽被除外、回到手卡、被解放、作为素材离场的话，它不连着怪兽留在场上；「When it leaves the field, destroy this card.」

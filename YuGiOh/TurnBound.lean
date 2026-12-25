@@ -959,22 +959,6 @@ theorem leaveUps_map (l : List SetCard) (f : SetCard → SetCard)
     simp only [leaveUps, List.map_cons, List.countP_cons, (hf c).1, (hf c).2] at ih ⊢
     rw [ih]
 
-/-- 「从场上送去墓地时」诱发的效果都是「安全」的（`Card.leaveAbility`） -/
-theorem Card.leaveAbility_safe {c : Card} {f : LeaveFx} (h : c.leaveAbility = some f) : f.effect.safe = true := by
-  unfold Card.leaveAbility at h
-  split at h
-  · cases h
-  all_goals
-    split at h
-    · split at h
-      · rename_i hs
-        simp only [Option.some.injEq] at h
-        subst h
-        simp only [Bool.and_eq_true] at hs
-        exact hs.1.1
-      · cases h
-    · cases h
-
 /-- 有「从场上送去墓地时」诱发的效果的卡是魔法陷阱卡，发动时的效果都是「安全」的 -/
 theorem Card.leaveAbility_kind {c : Card} (h : c.leaveAbility.isSome = true) :
     c.isMonster = false ∧ (∀ e, c.kind.effect? = some e → e.safe = true) ∧ ∀ e ∈ c.alt, e.safe = true := by
@@ -2521,6 +2505,21 @@ theorem Player.drawDiscard_weight_le (p : Player) (n : Nat) (hs : List Nat) :
   simp only [Player.drawDiscard, Player.weight] at h1 ⊢
   omega
 
+/-- 暗之诱惑的结算：抽卡不改变预算，除外手卡让预算变小 -/
+theorem Player.drawBanish_weight_le (p : Player) (n : Nat) (hs : List Nat) :
+    (p.drawBanish n hs).weight ≤ p.weight := by
+  have h1 := Player.draw_weight p n
+  have h2 := length_dropIdxs_le hs (p.draw n).hand 0
+  have h3 := stCount_dropIdxs_le hs (p.draw n).hand 0
+  simp only [Player.drawBanish, Player.weight] at h1 ⊢
+  omega
+
+theorem Player.drawLose_weight_le (p : Player) (n : Nat) : (p.drawLose n).weight ≤ p.weight := by
+  have h1 := Player.draw_weight p n
+  have : stCount ([] : List Card) = 0 := rfl
+  simp only [Player.drawLose, Player.weight, List.length_nil] at h1 ⊢
+  omega
+
 /-- 手札抹杀、变形壶的结算：手卡全部送去墓地（预算变小），再抽卡（预算不变） -/
 theorem Player.handReset_weight_le (p : Player) (n : Option Nat) : (p.handReset n).weight ≤ p.weight := by
   unfold Player.handReset
@@ -3484,6 +3483,15 @@ theorem State.resolveSafe_core (s : State) (who : Side) (e : Effect) (r : Option
         · core_le
       | _ => simp only [State.resolve]; core_le
     | none => simp only [State.resolve]; core_le
+  | drawBanish n f =>
+    simp only [State.resolve]
+    refine State.modifyPlayer_core_le _ _ _ fun p => ?_
+    split <;> split
+    · exact p.drawBanish_weight_le n _
+    · exact Nat.le_of_eq (p.draw_weight n)
+    · exact p.drawLose_weight_le n
+    · exact Nat.le_of_eq (p.draw_weight n)
+  | swear o => simp only [State.resolve]; exact State.core_modifyPlayer (fun _ => rfl) (Nat.le_refl _)
   | draws mine opp gain =>
     cases r <;> simp only [State.resolve] <;> split <;> core_le
   | drawTo n b =>
@@ -4445,6 +4453,46 @@ theorem State.lured_core (s : State) (n : Nat) (l : Link) : (s.lured n l).core �
   · exact State.lureTo_core _ _ _ _
   · exact Nat.le_refl _
 
+/-- 接着处理的后半句（`State.goNext`）只有「安全」的效果，预算不会增加 -/
+theorem State.goNext_core (t s : State) (l : Link) (n : Next) : (t.goNext s l n).core ≤ t.core := by
+  have h : ∀ (w : Side) (e : Effect) (r : Option Ref), e.safe = true → (t.resolveOn w e r l.source).core ≤ t.core :=
+    fun w e r he => by
+      have := State.resolveOn_core t w e r l.source
+      rwa [Effect.growth_of_safe he, Nat.add_zero] at this
+  unfold State.goNext
+  split
+  · split
+    · rename_i hs
+      exact h _ _ _ hs
+    · exact Nat.le_refl _
+  · split
+    · split <;> exact h _ _ _ rfl
+    · exact Nat.le_refl _
+  · exact h _ _ _ rfl
+  · split
+    · exact h _ _ _ rfl
+    · exact Nat.le_refl _
+  · split
+    · split
+      · exact State.core_noteGrave (State.core_modifyPlayer (fun _ => rfl) (Nat.le_refl _))
+      · exact Nat.le_refl _
+    · exact Nat.le_refl _
+
+/-- 接着处理的效果（`State.followed`）：预算不会增加 -/
+theorem State.followed_core (t s : State) (neg : List Nat) (pos : Nat) (l : Link) :
+    (t.followed s neg pos l).core ≤ t.core := by
+  unfold State.followed
+  split
+  · split
+    · exact Nat.le_refl _
+    · split
+      · dsimp only
+        split
+        · exact Nat.le_refl _
+        · exact Nat.le_trans (State.mourn_core _) (Nat.le_trans (State.goNext_core _ _ _ _) (State.missTiming_core _))
+      · exact Nat.le_trans (State.mourn_core _) (State.goNext_core _ _ _ _)
+  · exact Nat.le_refl _
+
 /-- 结算一环：离开连锁（至少 -1）；代价诱发的效果从这一环变成诱发了的效果（`Pend.weight` 不变） -/
 theorem State.resolveLink_core (s : State) (neg : List Nat) (pos : Nat) (l : Link) :
     (s.resolveLink neg pos l).1.core + 1 ≤ s.core + l.weight := by
@@ -4452,9 +4500,12 @@ theorem State.resolveLink_core (s : State) (neg : List Nat) (pos : Nat) (l : Lin
   have h1 := State.linkBody_core s.missTiming neg pos l
   have h2 := State.missTiming_core s
   generalize hr : s.missTiming.linkBody neg pos l = q at h1 ⊢
-  have h3 := State.regrip_core
-    (((q.1.lured s.nextId l).notice (q.1.linkLosses l ++ q.1.landed s.nextId l)).forget.addPending l.after) false
-  rw [State.addPending_core, State.forget_core] at h3
+  have h3 := State.regrip_core (State.addPending (State.followed
+    ((q.1.lured s.nextId l).notice (q.1.linkLosses l ++ q.1.landed s.nextId l)).forget s neg pos l) l.after) false
+  have h6 := State.followed_core
+    ((q.1.lured s.nextId l).notice (q.1.linkLosses l ++ q.1.landed s.nextId l)).forget s neg pos l
+  rw [State.addPending_core] at h3
+  rw [State.forget_core] at h6
   have h4 := State.notice_core (q.1.lured s.nextId l) (q.1.linkLosses l ++ q.1.landed s.nextId l)
   have h5 := State.lured_core q.1 s.nextId l
   dsimp only

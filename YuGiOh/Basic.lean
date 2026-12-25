@@ -712,10 +712,16 @@ structure Oath where
   /-- 不能通常召唤（表侧表示）、反转召唤，可以盖放。替罪羊、迷途的羔羊（「不能把怪兽召唤·反转召唤·特殊召唤」，
   和 `noSpecial`、`spSelf` 一起） -/
   noSummon : Bool := false
+  /-- 不能宣言攻击（可以进入战斗阶段；ygopro 的 `EFFECT_CANNOT_ATTACK_ANNOUNCE`）。齿轮齿轮钻地人 -/
+  noDeclare : Bool := false
+  /-- 「除了……以外的自己的怪兽不能攻击」：满足这个条件的怪兽才能攻击（ygopro 的 `EFFECT_CANNOT_ATTACK`，
+  已经宣言的攻击也停下来：`State.attackable`）。星因士 河鼓二（「星骑士」怪兽） -/
+  atkOnly : Option CardFilter := none
   deriving Repr, DecidableEq
 
 /-- 有限制（不是什么都不限制的誓约） -/
-def Oath.any (o : Oath) : Bool := o.noSpecial || o.noBattle || o.noNormal || o.noSummon
+def Oath.any (o : Oath) : Bool :=
+  o.noSpecial || o.noBattle || o.noNormal || o.noSummon || o.noDeclare || o.atkOnly.isSome
 
 /-- 召唤无效的卡另外还能无效什么的发动（`SumWhen.alt`） -/
 inductive NegAlt where
@@ -1600,6 +1606,12 @@ inductive Effect where
   /-- 自己从卡组抽 `n` 张，然后丢弃 `m` 张手卡（结算时选，可以选刚抽到的卡）。天使的施舍（3, 2）。
   卡组不足 `n` 张时不能发动；结算时抽到的不足 `n` 张的话不丢弃（ygopro：`Duel.Draw(p,d,REASON_EFFECT)==3` 才丢弃） -/
   | drawDiscard (n m : Nat)
+  /-- 自己从卡组抽 `n` 张，那之后从手卡选 1 张满足 `f` 的卡除外（结算时选，可以选刚抽到的卡）；手卡没有这样的卡的话
+  手卡全部送去墓地（不是丢弃）。暗之诱惑（暗属性怪兽）、凡人的施舍（通常怪兽）。卡组不足 `n` 张时不能发动；
+  结算时抽到的不足 `n` 张的话后半句不处理 -/
+  | drawBanish (n : Nat) (f : CardFilter)
+  /-- 这回合自己不能……（`Oath`）：「……，直到回合结束时自己不能……」（`Follow`）。齿轮齿轮钻地人、水舞台装置 -/
+  | swear (o : Oath)
   /-- 自己从卡组抽 `mine` 张，对方从卡组抽 `opp` 张；自己抽到了卡的话，之后对方基本分回复 `gain`。
   成金哥布林（1, 0, 1000）、强欲的赠物（0, 2, 0）。抽卡的一方卡组不足那么多张时不能发动 -/
   | draws (mine opp gain : Nat)
@@ -1841,6 +1853,55 @@ inductive TrigWhen where
   /-- 把满足 `f` 的怪兽（至少 1 只）解放，这张卡上级召唤成功时（盖放不诱发；看解放的卡，里侧表示的也算：ygopro 的
   `EFFECT_MATERIAL_CHECK`）。虎龙（龙族）、次世代军队（「次世代」）、战甲机人 铠电合（「机人」） -/
   | raised (f : CardFilter)
+  deriving Repr, DecidableEq
+
+/-! ### 接着处理的效果（「然后……」「那之后……」「并且……」） -/
+
+/-- 前面的效果做到了什么，才接着处理后面的（`Follow.did`、`Did.ok`） -/
+inductive Did where
+  /-- 总是接着处理（前面的效果没有做到也处理）：「直到回合结束时自己不能……」 -/
+  | always
+  /-- 对象离开场上了（被破坏、被除外）。最古式念导、因果切断 -/
+  | gone
+  /-- 特殊召唤成功了。隆隆隆巨人、斩机方程式 -/
+  | landed
+  /-- 自己的卡组变少了（抽了卡、把卡加入手卡了）。太阳交换、电池人-角型 -/
+  | drew
+  deriving Repr, DecidableEq
+
+/-- 后面的效果对哪只怪兽处理（`Next.fx`、`FollowOn.ref`） -/
+inductive FollowOn where
+  | none
+  /-- 发动的怪兽自己（「这张卡变成守备表示」）。隆隆隆巨人、电池人-角型 -/
+  | me
+  /-- 特殊召唤的那只怪兽。斩机方程式 -/
+  | landed
+  deriving Repr, DecidableEq
+
+/-- 后面处理什么（`State.goNext`） -/
+inductive Next where
+  /-- 效果 `e`（只处理「安全」的效果，`Effect.safe`；不用再选卡）。`foe` 为真时由对方来做：灵魂捕获者（对方回复 1000） -/
+  | fx (e : Effect) (on : FollowOn := .none) (foe : Bool := false)
+  /-- 给与那张卡（对象）的控制者 `n` 伤害。粉碎践踏（500） -/
+  | burn (n : Nat)
+  /-- 破坏的是怪兽的话，给与对方那只怪兽的原本攻击力数值的伤害（卡上写的）。混沌No.15 机关傀儡-连环杀手 -/
+  | burnAtk
+  /-- 特殊召唤的那只怪兽的攻击力上升它的原本攻击力数值。力量结合 -/
+  | boost
+  /-- 和对象同名的卡从对方墓地全部除外。因果切断 -/
+  | twins
+  deriving Repr, DecidableEq
+
+/-- **接着处理的效果**：一张卡的效果处理了前半句之后，再处理后半句（`State.followed`）。发动只看前半句
+（对象、能不能发动），后半句在前半句做到了（`did`）的时候才处理。
+`wait` 为真是「然后」「那之后」：两件事不是同时，前半句诱发的「……时，可以……」的效果错过时点
+（ygopro 的 `Duel.BreakEffect`）；「并且」「那样做的话」是同时，不错过。后半句什么都没有做的话也不错过 -/
+structure Follow where
+  did : Did := .always
+  wait : Bool := false
+  next : Next
+  /-- 发动时自己的卡组要有这么多张。太阳交换（抽 2 张，再把 2 张送去墓地：4 张） -/
+  deck : Nat := 0
   deriving Repr, DecidableEq
 
 /-- 怪兽的诱发效果、起动效果能做的事：`Effect` 的一部分。含义见 `TrigEffect.toEffect`。
@@ -2101,6 +2162,8 @@ structure TrigAbility where
   /-- 「……时，可以……」：诱发之后又发生了别的事，就**错过时点**，不能发动（见 `Pend.misses`）。
   只对选发效果有意义；必发效果和「……的场合，可以……」的效果不会错过时点 -/
   canMiss : Bool := false
+  /-- 接着处理的效果（`Follow`）。隆隆隆巨人、超重武者 磁石-Q -/
+  follow : Option Follow := none
   deriving Repr, DecidableEq
 
 /-- 起动效果的代价 -/
@@ -2172,6 +2235,8 @@ structure IgnAbility where
   send : Bool := false
   /-- 「对方不能对应这个效果的发动把……发动」（`ChainLimit`）。超次元机器人 银河破坏王 -/
   limit : ChainLimit := {}
+  /-- 接着处理的效果（`Follow`）。混沌No.15 机关傀儡-连环杀手、飞溅闪屏法师 -/
+  follow : Option Follow := none
   deriving Repr, DecidableEq
 
 /-- 代价里有解放 -/
@@ -2697,6 +2762,8 @@ structure LeaveFx where
   optional : Bool := false
   destroyed : Bool := false
   faceUp : Bool := false
+  /-- 接着处理的效果（`Follow`）。水舞台装置 -/
+  follow : Option Follow := none
   deriving Repr, DecidableEq
 
 /-- 特殊召唤怪兽、和它同生共死的卡（`SetCard.binds`：活死人的呼声这样的永续陷阱、过早的埋葬这样的装备魔法）
@@ -3395,6 +3462,8 @@ structure Card where
   mercy : Bool := false
   /-- 「把……特殊召唤，把攻击对象转换为那只怪兽进行伤害计算」（陷阱卡；`Lure`）。通向进化的吊桥 -/
   lure : Option Lure := none
+  /-- 接着处理的效果（魔法陷阱卡；`Follow`）。最古式念导、本阵强袭 -/
+  follow : Option Follow := none
   deriving Repr, DecidableEq
 
 /-- 这回合的一次特殊召唤：特殊召唤时的样子（`Monster.toCard`）和召唤的方法 -/
@@ -3749,6 +3818,8 @@ structure Pend where
   /-- 手卡、墓地的卡把自己特殊召唤的诱发效果（`Rise.on`）。墓地的第几张（`RiseAt.grave`）在发动的时候才看
   （`State.riserNow`） -/
   rise : Option Riser := none
+  /-- 接着处理的效果（`TrigAbility.follow`、`LeaveFx.follow`） -/
+  follow : Option Follow := none
   deriving Repr, DecidableEq
 
 /-- 手卡里诱发的效果：排在别的诱发效果后面（`segoc`） -/
@@ -3937,6 +4008,8 @@ structure Link where
   base : Option Base := none
   /-- 怪兽看别的卡的诱发效果（`Pend.watch`）：结算时那只怪兽（`mon`）也要在场上的效果看它（`State.watchOff`） -/
   watch : Option Watch := none
+  /-- 接着处理的效果（`State.followed`）：卡的（`Card.follow`）、怪兽的（`TrigAbility.follow`、`IgnAbility.follow`） -/
+  follow : Option Follow := none
   deriving Repr, DecidableEq
 
 /-- 离场的 1 只怪兽（`State.losses`、`State.lose`） -/
@@ -4369,8 +4442,9 @@ def Card.graveAbility (c : Card) : Option GraveFx :=
   | .monster spec => spec.graveFx
   | _ => c.graveFx
 
-/-- 魔法陷阱卡从场上送去墓地时诱发的效果（`Card.leaveFx`）：只收录「安全」的效果（`TrigEffect.safe`），
-而且这张卡发动时的效果（`CardKind.effect?` 和「选择 1 个发动」的 `Card.alt`）也都是「安全」的（`Effect.safe`）。
+/-- 魔法陷阱卡从场上送去墓地时诱发的效果（`Card.leaveFx`）：只收录发动时的效果（`CardKind.effect?` 和「选择 1 个发动」的
+`Card.alt`）都是「安全」的（`Effect.safe`）的卡。诱发的效果本身会让局面「变大」的话（水舞台装置的特殊召唤），
+发动时用掉 `Player.effectsLeft`（`Pend.units`，`Card.uses`）。
 诱发的效果的 4 是这张卡在场上（表侧表示时，`Player.weight`）、在连锁上（`Link.weight`）时留着的：
 发动结算时会让局面「变大」的卡（`Effect.growth` 是 82）的话，发动的 -86 放不下这一环的 83、窗口的 2 再加上这 4
 （见 `TurnBound.lean`）。怪兽卡没有 -/
@@ -4379,7 +4453,7 @@ def Card.leaveAbility (c : Card) : Option LeaveFx :=
   | .monster _ => none
   | .spell _ e _ _ | .trap _ _ e _ _ =>
     match c.leaveFx with
-    | some f => if f.effect.safe && e.safe && c.alt.all Effect.safe then some f else none
+    | some f => if e.safe && c.alt.all Effect.safe then some f else none
     | none => none
 
 /-- 怪兽的诱发效果、起动效果、诱发即时效果、把自己特殊召唤的效果、看别的卡的诱发效果各发动一次用掉多少 `Player.effectsLeft`，加起来 -/
@@ -4389,11 +4463,11 @@ def MonsterSpec.units (m : MonsterSpec) : Nat :=
     ((m.watch.map Watch.units).getD 0)
 
 /-- 这张卡让双方这回合能多发动几次「会让局面变大的效果」（`Player.effectsLeft`）：有墓地的效果的话 1 次
-（发动时这张卡除外，不会回来），有这样的怪兽效果、场上的魔法陷阱卡自己的效果（`FieldFx.units`、`FieldTrig.units`）的话
-每个算发动 16 次 -/
+（发动时这张卡除外，不会回来），有这样的怪兽效果、场上的魔法陷阱卡自己的效果（`FieldFx.units`、`FieldTrig.units`）、
+从场上送去墓地时的效果（`Card.leaveFx`）的话每个算发动 16 次 -/
 def Card.uses (c : Card) : Nat :=
   c.graveAbility.isSome.toNat + 16 * (c.fieldFx.map FieldFx.units).sum +
-      16 * (c.fieldTrig.map FieldTrig.units).sum + match c.kind with
+      16 * (c.fieldTrig.map FieldTrig.units).sum + 16 * ((c.leaveFx.map (·.effect.units)).getD 0) + match c.kind with
     | .monster spec => 16 * spec.units
     | _ => 0
 

@@ -737,6 +737,19 @@ theorem State.mem_effectTargets {s : State} {who : Side} {n m : Nat} {hs : List 
   simp only [State.effectTargets, hd, ↓reduceIte, List.mem_map]
   exact ⟨hs, hlen ▸ h1, rfl⟩
 
+/-- 暗之诱惑除外的合法选法都列出来了 -/
+theorem State.mem_drawBanish {s : State} {who : Side} {n : Nat} {f : CardFilter} {hs : List Nat}
+    (hok : (s.player who).drawBanishOk n f hs = true) : Target.discard hs ∈ s.effectTargets who (.drawBanish n f) := by
+  unfold Player.drawBanishOk at hok
+  simp only [Bool.and_eq_true] at hok
+  obtain ⟨-, h⟩ := hok
+  split at h
+  · rename_i i
+    cases hc : ((s.player who).draw n).hand[i]? with
+    | none => rw [hc] at h; contradiction
+    | some c => exact List.mem_map.2 ⟨i, List.mem_range.2 (lt_length_of_getElem? hc), rfl⟩
+  · contradiction
+
 /-- 双方各自从手卡选卡（`Deal`）的合法选法都列出来了 -/
 theorem Player.mem_dealTargets {p : Player} {d : Deal} {hs : List Nat} (hok : p.dealOk d hs = true) :
     Target.discard hs ∈ p.dealTargets d := by
@@ -918,6 +931,11 @@ theorem State.mem_choiceTargets {s : State} {who : Side} {e : Effect} {t : Optio
     split at h
     · rename_i hok
       exact ⟨_, rfl, List.mem_append_right _ (State.mem_effectTargets hok)⟩
+    · contradiction
+  · rename_i n f hs
+    split at h
+    · rename_i hok
+      exact ⟨_, rfl, List.mem_append_right _ (State.mem_drawBanish hok)⟩
     · contradiction
   -- 对方选自己的卡：卡组的卡（`foeDump`）、手卡（`foeDiscard`）
   · rename_i f need i
