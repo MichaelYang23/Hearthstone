@@ -31,3 +31,4 @@ import Hearthstone.ValueModels
 import Hearthstone.Agents
 import Hearthstone.Puzzles
 import Hearthstone.Puzzles2
+import Hearthstone.EarlyKill.Result
