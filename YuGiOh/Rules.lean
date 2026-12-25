@@ -1172,7 +1172,8 @@ def Player.silence (p : Player) (gs : List Gag) : Player := { p with gags := p.g
 
 /-- `who` 一方现在不能发动 `a` 吗：这回合不能发动（`Player.gags`），对方的怪兽（`State.monGag`）、场上的魔法陷阱卡
 （`State.auraGag`）的持续效果，连锁上最后一环的限制（`State.chainGag`）。所有的发动都看：卡的发动
-（`State.condOk`、灵摆的发动 `State.activateScale`），墓地发动的效果（`State.graveOk`），诱发效果（`State.trigRef`：
+（`State.condOk`、灵摆的发动 `State.activateScale`），墓地发动的效果（`State.graveOk`），场上的魔法陷阱卡自己的效果
+（`State.fieldOk`），诱发效果（`State.trigRef`：
 必发效果也不能发动），起动效果（`State.ignite`），诱发即时效果（`State.quickOk`）。已经在连锁上的不受影响 -/
 def State.gagged (s : State) (who : Side) (a : Act) : Bool :=
   (s.player who).gags.any (·.blocks a) || s.monGag who a || s.auraGag who a || s.chainGag who a
@@ -3228,13 +3229,16 @@ def State.destroyFaceUp (s : State) (id : Nat) (x : Option Source := none) : Sta
   (s.removeMonsters .mine (s.breaks x .mine fun m => m.id == id && m.faceUp)).removeMonsters .opp
     (s.breaks x .opp fun m => m.id == id && m.faceUp)
 
-/-- 连锁上的一环的效果的来源（`Source`） -/
-def Link.source (l : Link) : Source := .of l.who (l.card.map Card.kind) l.spellFx l.effect l.mon
+/-- 连锁上的一环的效果的来源（`Source`）：场上的魔法陷阱卡自己的效果（`Link.base`）看那张卡是魔法还是陷阱 -/
+def Link.source (l : Link) : Source :=
+  .of l.who ((l.card.map Card.kind).or (l.base.map (·.card.kind))) l.spellFx l.effect l.mon
 
 /-- 留在场上的卡结算完之后连着哪只怪兽（`t` 是效果处理之后的局面，`s` 是之前的）。
-`none` 是不能留在场上：对象不在了或者不再满足条件，或者没有特殊召唤成功；这时卡送去墓地。 -/
+`none` 是不能留在场上：对象不在了或者不再满足条件，或者没有特殊召唤成功；这时卡送去墓地。
+发动的同时用自己的场上的效果的永续陷阱（`Link.base`）总是留在场上，不连着怪兽 -/
 def State.attachTo (t s : State) (l : Link) : Option (Option Nat) :=
-  match l.effect, l.ref with
+  if l.base.isSome then some none
+  else match l.effect, l.ref with
   | .attach f _, some (.monster id) =>
     let ok := match t.me.monster? id with
       | some m => f.matches l.who .mine m
@@ -3251,12 +3255,12 @@ def State.attachTo (t s : State) (l : Link) : Option (Option Nat) :=
   | _, _ => some none
 
 /-- 发动的卡表侧表示留在场上，连着怪兽 `a`；编号是 `src`（从手卡发动的卡用新的编号）。`js` 是它让哪些盖放的卡不能发动
-（`SetCard.jams`）。场地魔法：自己原来的场地魔法送去墓地。 -/
-def State.place (t : State) (who : Side) (c : Card) (src a : Option Nat) (js : List Nat := []) : State :=
+（`SetCard.jams`），`sp` 是这回合已经用过它自己的哪些效果（`SetCard.spent`）。场地魔法：自己原来的场地魔法送去墓地。 -/
+def State.place (t : State) (who : Side) (c : Card) (src a : Option Nat) (js sp : List Nat := []) : State :=
   let t := if c.kind.isField then t.dropSpellTraps who (fun x => x.faceUp && x.card.kind.isField) false false else t
   { t.modifyPlayer who (fun p =>
       { p with spellTraps := p.spellTraps ++ [{ id := src.getD t.nextId, card := c, faceUp := true,
-                                                attached := a, jams := js }] })
+                                                attached := a, jams := js, spent := sp }] })
     with nextId := t.nextId + 1 }
 
 /-- 这张卡装备着的时候得到那只怪兽的控制权（`Effect.attach` 的 `grab`）。强夺 -/
@@ -3271,6 +3275,9 @@ def State.grab (t : State) (who : Side) (a : Option Nat) (n : Nat) (x : Source) 
   | some id => if t.shuns x id then t else t.updateMonster who.other id (Monster.hook who n who.other)
   | none => t
 
+/-- 这一环发动的卡放到场上时已经用过了自己的哪些效果（`Base.spent`） -/
+def Link.spent (l : Link) : List Nat := (l.base.map Base.spent).getD []
+
 /-- 一环正常结算完（`t` 是效果处理之后的局面，`s` 是之前的）：
 留在场上的卡（永续、装备、场地魔法，永续陷阱）和发动到灵摆区的灵摆怪兽卡（`Action.scale`）放到场上，
 其他的卡送去墓地 -/
@@ -3281,7 +3288,7 @@ def State.settle (t s : State) (l : Link) : State :=
       match t.attachTo s l with
       | some a =>
         if l.effect.grabs then (t.place l.who c l.src a).grab l.who a (l.src.getD t.nextId) l.source
-        else t.place l.who c l.src a (s.jamIds l.effect l.ref)
+        else t.place l.who c l.src a (s.jamIds l.effect l.ref) l.spent
       | none => t.finishLink l
     else t.finishLink l
   | none => t
@@ -3311,13 +3318,29 @@ def State.negatedMon (s : State) : Option Nat → Bool
   | some id => (s.me.monsters ++ s.opp.monsters).any fun m => m.id == id && m.muted
   | none => false
 
+/-- 场上的魔法陷阱卡的效果 `f` 看的「自己场上没有怪兽」「对方场上有怪兽」（`FieldFx.noMonsters`、`oppMonsters`）
+对 `who` 成立吗 -/
+def State.fieldEmpty (s : State) (who : Side) (f : FieldFx) : Bool :=
+  (!f.noMonsters || (s.player who).monsters.isEmpty) && (!f.oppMonsters || !(s.player who.other).monsters.isEmpty)
+
+/-- 场上的魔法陷阱卡自己的效果（`Link.base`；发动的卡在场上，`Link.card` 是 `none`）结算时不处理：那张卡已经不在场上了（ygopro 的 `solve_chain`：
+永续、场地、装备的卡在魔法与陷阱区发动的效果，`CHAIN_CONTINUOUS_CARD`），发动时或者现在效果被无效
+（`State.auraOff`），效果处理时的条件不满足（`FieldFx.still`） -/
+def State.baseOff (s : State) (l : Link) : Bool :=
+  match l.base with
+  | some b => l.card.isNone && (l.negated ||
+      !((s.player l.who).spellTraps.any fun c => c.id == b.id && c.faceUp && !s.auraOff c) ||
+      (b.fx.still && !s.fieldEmpty l.who b.fx))
+  | none => false
+
 /-- 在场上发动的怪兽效果（`Link.mon`）不处理：发动时效果已经无效（`Link.negated`，ygopro 的 `add_chain`
 在支付代价之前给这一环 `EFFECT_DISABLE_CHAIN`，那只怪兽离场了也还在），或者那只怪兽还在场上、效果已经无效
-（ygopro 的 `solve_chain`：发动效果的卡 `STATUS_DISABLED`，和这一环还有关系） -/
+（ygopro 的 `solve_chain`：发动效果的卡 `STATUS_DISABLED`，和这一环还有关系）；
+场上的魔法陷阱卡自己的效果不处理的时候也算（`State.baseOff`） -/
 def State.monNegated (s : State) (l : Link) : Bool :=
-  match l.mon with
-  | some id => l.negated || (s.me.monsters ++ s.opp.monsters).any fun m => m.id == id && m.muted
-  | none => false
+  (match l.mon with
+    | some id => l.negated || (s.me.monsters ++ s.opp.monsters).any fun m => m.id == id && m.muted
+    | none => false) || s.baseOff l
 
 /-- 结算时效果被无效的陷阱卡（`State.trapsOff`）：不处理效果，发动没有被无效（这回合发动过的卡名、誓约照样算）。
 永续陷阱卡不连着怪兽留在场上（活死人的呼声不特殊召唤；ygopro 里没有「连着对象」的话也不送去墓地），
@@ -3325,7 +3348,8 @@ def State.monNegated (s : State) (l : Link) : Bool :=
 def State.settleOff (s : State) (l : Link) : State :=
   match l.card with
   | some c =>
-    if c.kind.persistent then s.place l.who c l.src none (if c.keepsTarget then s.jamIds l.effect l.ref else [])
+    if c.kind.persistent then
+      s.place l.who c l.src none (if c.keepsTarget then s.jamIds l.effect l.ref else []) l.spent
     else s.finishLink l
   | none => s
 
@@ -4110,13 +4134,15 @@ def State.summoning (s : State) : Bool :=
   | _ => false
 
 /-- 连锁上的一环 `l` 是 `a` 能无效的发动吗（`SumWhen.alt`）：魔法·陷阱卡的发动（发动的卡在这一环上），
-怪兽的效果的发动（没有卡；魔法陷阱卡在墓地发动的效果不算，`Link.spellFx`），包含特殊召唤怪兽的效果的发动（`Effect.spSummons`） -/
+怪兽的效果的发动（没有卡；魔法陷阱卡在场上、墓地发动的效果不算，`Link.spellFx`），包含特殊召唤怪兽的效果的发动
+（`Effect.spSummons`；也只有卡的发动和怪兽的效果，ygopro 的神之警告：`re:IsActiveType(TYPE_MONSTER)` 或者
+`re:IsHasType(EFFECT_TYPE_ACTIVATE)`） -/
 def NegAlt.ok (a : NegAlt) (l : Link) : Bool :=
   match a with
   | .none => false
   | .spellTrap => l.card.isSome
   | .monster => l.card.isNone && !l.spellFx
-  | .summons => l.effect.spSummons || l.rise.isSome
+  | .summons => (l.effect.spSummons || l.rise.isSome) && !l.spellFx
 
 /-- 召唤成功的响应窗口里（`special` 为真时也算规则上的特殊召唤的窗口），刚召唤成功、还在场上的怪兽；
 不是这样的窗口的话是 `none`。召唤的总是回合玩家（`State.me`）。规则上的特殊召唤的窗口记着第一只的编号，
@@ -5958,6 +5984,121 @@ def State.rise (s : State) (g : Bool) (i : Nat) (t : Option Target) (d : List Na
         else none
     | _ => none
 
+/-! ## 场上的魔法陷阱卡自己的效果 -/
+
+/-- 场上的魔法陷阱卡的效果的咒文速度：起动效果（`Trigger.main`）1，诱发即时效果 2 -/
+def FieldFx.speed (f : FieldFx) : Nat := if f.trigger == .main then 1 else 2
+
+/-- 场上的魔法陷阱卡的效果的代价能是什么（`FieldFx.cost`）：把场上的魔法陷阱卡送去墓地的不行 -/
+def Cost.fieldOk : Cost → Bool
+  | .sendST .. => false
+  | _ => true
+
+/-- 代价 `d` 里从自己墓地除外的卡（`Cost.banishGY`） -/
+def Cost.exiled (c : Cost) (d : List Nat) : List Nat :=
+  match c with
+  | .banishGY .. => d
+  | _ => []
+
+/-- `who` 现在在 `t` 说的阶段吗（`FieldTime`） -/
+def State.fieldTime (s : State) (who : Side) : FieldTime → Bool
+  | .any => true
+  | .main => s.phase != .battle
+  | .mainOrFoeBattle => (s.phase == .battle) == (who == .opp)
+
+/-- 发动的时候没有代价、对象、处理的永续陷阱：盖放的这样的卡发动时可以同时用它自己的一个诱发即时效果
+（`Card.fieldFx`、`State.setWith`；ygopro 的 `field::get_cteffect`） -/
+def Card.blank (c : Card) : Bool :=
+  match c.kind with
+  | .trap .continuous .free .nothing .none _ => c.alt.isEmpty
+  | _ => false
+
+/-- 有优先权的一方发动第 `i` 张盖放的卡 `c`、同时用它自己的效果 `f`，发动这张卡行吗（那个效果的条件另外看，
+`State.fieldOk`）：没有代价、对象、处理的永续陷阱（`Card.blank`），现在能发动（`State.canActivate`），
+`f` 是诱发即时效果（发动时和效果处理时都要看条件的 `FieldFx.still` 除外：没有这样的永续陷阱） -/
+def State.setWith (s : State) (i : Nat) (c : SetCard) (f : FieldFx) : Bool :=
+  c.card.blank && f.trigger != .main && !f.still && s.canActivate false i c.card none []
+
+/-- 魔法与陷阱区的第 `i` 张卡用自己的第 `k` 个效果：表侧表示的卡记下用过了（`SetCard.spent`）；盖放的卡是发动它，
+离开原来的位置（结算之后再放到场上，`State.settle`），记下卡名、誓约（和 `Player.payFor` 一样） -/
+def Player.tap (p : Player) (i k : Nat) : Player :=
+  match p.spellTraps[i]? with
+  | some c =>
+    if c.faceUp then { p with spellTraps := updateAt (fun c => { c with spent := k :: c.spent }) p.spellTraps i }
+    else ((p.leave false i c.card).lockName c.card).swear c.card
+  | none => p
+
+/-- 有优先权的一方发动场上的第 `i` 张魔法陷阱卡的第 `k` 个效果 `f`、支付代价 `d` 之后的局面：用掉 `Player.effectsLeft`
+（`FieldFx.units`），解放的怪兽送去墓地（`State.payTributes`）。对象在这个局面里选 -/
+def State.fieldPaid (s : State) (i k : Nat) (f : FieldFx) (d : List Nat) : State :=
+  (s.modifyPlayer s.priority fun p => f.cost.pay d ((p.spend f.units).tap i k)).payTributes s.priority f.cost d
+
+/-- 支付代价之前就要有可以选的卡、对象（ygopro 的 `target` 在 `chk==0` 时）：`State.costFirstOk`；从卡组、墓地加入手卡的，
+那里已经有这样的卡（融合再生机构：不能丢弃仅有的「融合」再把它加入手卡）；除外墓地的卡的，对方的墓地里已经有卡
+（木遁封印式：解放的对方的怪兽不算） -/
+def State.fieldFirst (s : State) (who : Side) (e : Effect) : Bool :=
+  s.costFirstOk who e && match e with
+    | .search .. => (s.refFor who e none).isSome
+    | .banishGraves f _ both =>
+      (s.player who.other).grave.any (f.matches ·.lying) || (both && (s.player who).grave.any (f.matches ·.lying))
+    | _ => true
+
+/-- 有优先权的一方现在能发动场上的第 `i` 张魔法陷阱卡 `c` 的第 `k` 个效果 `f`、支付代价 `d` 吗（对象另外看）：时点（起动效果在
+自己的主要阶段、开放状态下；诱发即时效果和速攻魔法一样，`State.triggerOk`；开放状态下只有回合玩家），这张卡表侧表示，
+或者是盖放的、现在能发动的永续陷阱（发动的同时用它的效果，`State.setWith`），
+没有「不能发动……」的限制（`State.gagged`；场上有人造人-念力震慑者的话陷阱卡的效果也不能发动，ygopro 的
+`EFFECT_CANNOT_TRIGGER`），咒文速度，阶段（`FieldFx.time`），条件（`State.fieldEmpty`、`Control.holds`），
+「1 回合 1 次」（`SetCard.spent`、`State.used`），「同一连锁上 1 次」，这回合不能发动这个卡名的效果（`Player.locked`），
+还能发动的次数（`Player.effectsLeft`），代价（`Cost.fieldOk`、`Cost.ok`） -/
+def State.fieldOk (s : State) (i k : Nat) (c : SetCard) (f : FieldFx) (d : List Nat) : Bool :=
+  let who := s.priority
+  let p := s.player who
+  (s.window.isSome || who == .mine) && (s.window.isSome || f.trigger == .free || f.trigger == .main) &&
+    (s.triggerOk who f.trigger && (c.faceUp || s.setWith i c f) && !s.gagged who (.fx true) &&
+      !(c.card.kind.isTrap && s.jinzoOn)) &&
+    decide (s.topSpeed ≤ f.speed) &&
+    (s.fieldTime who f.time && s.fieldEmpty who f && f.ifControl.all (·.holds s who)) &&
+    (!(f.once && c.spent.contains k) && !(f.nameOnce && s.used.contains (who, c.card.name, .field k)) &&
+      !(f.chainOnce && s.chain.any fun l => l.who == who && l.base.any (·.card.name == c.card.name))) &&
+    !p.locked.contains c.card.name && decide (f.units ≤ p.effectsLeft) && f.cost.fieldOk && f.cost.ok p d
+
+/-- **发动场上的魔法陷阱卡自己的效果**（`FieldFx`、`Action.activateField`）：有优先权的一方支付代价 `d`，发动魔法与陷阱区里
+第 `i` 张表侧表示的卡的第 `k` 个效果，对象是 `t`（支付代价之后的局面里的位置，`State.fieldPaid`）。
+连锁上加一环：卡留在场上（`Link.base` 记着它的编号），不是卡的发动（`Link.spellFx`）。第 `i` 张是盖放的永续陷阱的话
+（`State.setWith`），这一环是那张卡的发动（ygopro 的 `CHAIN_ACTIVATING`：神之宣告、盗贼的七道具能无效它），
+处理的是这个效果，结算之后那张卡留在场上（`State.settle`）。代价从墓地除外了卡的话，
+连锁上已经记着的墓地的卡的位置跟着变（`Link.leaveGrave`，从后面的卡开始）。没有窗口的话打开一个，优先权交给另一方。
+解放的怪兽、丢弃的手卡诱发的效果等这一环结算之后再发动（`Link.after`） -/
+def State.activateField (s : State) (i k : Nat) (t : Option Target) (d : List Nat) : Option State :=
+  let who := s.priority
+  match (s.player who).spellTraps[i]? with
+  | none => none
+  | some c =>
+    match c.card.fieldFx[k]? with
+    | none => none
+    | some f =>
+      if s.fieldOk i k c f d then
+        let s1 := s.fieldPaid i k f d
+        match s1.refFor who f.effect t with
+        | none => none
+        | some r =>
+          if s1.rangeFor t && (s1.aimOk (.of who (some c.card.kind) c.faceUp f.effect) f.effect t &&
+              s.fieldFirst who f.effect) then
+            let fires := if f.send then [] else discardFires who false false (f.cost.discarded d (s.player who))
+            let link : Link := { who, card := if c.faceUp then none else some c.card, effect := f.effect,
+                                 speed := f.speed, isTrap := !c.faceUp, ref := r, spellFx := c.faceUp,
+                                 src := if c.faceUp then none else some c.id,
+                                 after := (s1.pending ++ fires).filter fun p => !p.misses,
+                                 negated := c.faceUp && s.auraOff c, limit := if c.faceUp then {} else c.card.limit,
+                                 base := some { id := c.id, card := c.card, fx := f,
+                                                spent := if c.faceUp then [] else [k] } }
+            some { s1 with
+                    chain := link :: s.chain.map fun l => (f.cost.exiled d).foldr (fun j l => l.leaveGrave who j) l,
+                    window := some (s.window.getD .activation), priority := who.other, passes := 0, pending := [],
+                    used := if f.nameOnce then (who, c.card.name, .field k) :: s1.used else s1.used }
+          else none
+      else none
+
 /-! ## 一步 -/
 
 /-- 回合玩家在开放状态下的动作 -/
@@ -5986,6 +6127,7 @@ def State.stepMain (s : State) : Action → Option State
   | .activateSet i t d => s.activateFrom false i t d
   | .quick i t ds => s.quickEffect i t ds
   | .activateGrave i t d => s.activateGrave i t d
+  | .activateField i k t d => s.activateField i k t d
   | .trigger _ _ => none
   | .choose _ => none
   | a => if s.isOpen && s.priority == .mine then s.turnAction a else none

@@ -126,6 +126,8 @@ def Action.toJson (a : Action) : Json :=
   | .scale i => base "scale" [("idx", js i)]
   | .proc i d cs => base "proc" [("idx", js i), ("defense", js d), ("cost", nats cs)]
   | .rise g i t d => base "rise" [("grave", js g), ("idx", js i), ("target", optTarget t), ("cost", nats d)]
+  | .activateField i k t d => base "activateField" [("idx", js i), ("k", js k), ("target", optTarget t),
+      ("cost", nats d)]
 
 /-- 召唤规则的特殊召唤第 `i` 张手卡的代价是哪一种：`"discard"`（`cost` 是手卡的编号）、`"tribute"`（怪兽的编号）、
 `"banish"`（墓地的卡的编号）、`"send"`（对方的魔法·陷阱卡的编号）、`"none"` -/
@@ -176,6 +178,31 @@ def riseCostKind (s : State) (g : Bool) (i : Nat) : String :=
     | some (.banishGY ..) => "banish"
     | _ => "none"
   | _ => "none"
+
+/-- 有优先权的一方场上的第 `i` 张魔法陷阱卡自己的第 `k` 个效果（`FieldFx`） -/
+def fieldFxOf (s : State) (i k : Nat) : Option FieldFx :=
+  ((s.player s.priority).spellTraps[i]?).bind fun c => c.card.fieldFx[k]?
+
+/-- 场上的魔法陷阱卡自己的效果（`FieldFx`）的代价是哪一种：`"discard"`（丢弃、送去墓地、除外、放回卡组：手卡的编号）、
+`"tribute"`（怪兽的编号）、`"banish"`（墓地的卡的编号）、`"none"` -/
+def fieldCostKind (s : State) (i k : Nat) : String :=
+  match (fieldFxOf s i k).map FieldFx.cost with
+  | some (.discard ..) | some (.banish ..) | some (.bottom ..) => "discard"
+  | some (.tribute ..) => "tribute"
+  | some (.banishGY ..) => "banish"
+  | _ => "none"
+
+/-- 场上的魔法陷阱卡自己的效果以场上的 1 张卡为对象的话，对象的编号是支付代价之后的局面（`State.fieldPaid`）里的，
+这里给出那张卡（编号和卡名） -/
+def fieldTarget (s : State) (i k : Nat) (t : Option Target) (d : List Nat) : Option (Nat × String) :=
+  match fieldFxOf s i k with
+  | some f =>
+    let ts := s.fieldPaid i k f d
+    match t with
+    | some (.monster side j) => ((ts.player side).monsters[j]?).map fun m => (m.id, m.name)
+    | some (.spellTrap side j) => ((ts.player side).spellTraps[j]?).map fun x => (x.id, x.card.name)
+    | _ => none
+  | none => none
 
 /-- 代价是解放怪兽的卡（`Cost.tribute`）以场上的卡为对象的话，对象的编号是解放之后的局面里的（`State.targetState`：
 发动的卡、解放的怪兽、连着它的装备卡都已经离场），这里给出那张卡（编号和卡名） -/
@@ -238,7 +265,8 @@ def oneTributeWay (s : State) (i : Nat) (pos : Position) (ts : List Nat) : Optio
 卡名 `"targetName"`（`tributeTarget`）；以复数的卡为对象的话加上它们的编号 `"targetIds"` 和卡名 `"targetNames"`
 （`multiTargets`）；代价是把自己的魔法·陷阱卡送去墓地（`Cost.sendST`）的话加上它们的编号 `"sentIds"` 和卡名
 `"sentNames"`（`sentSTs`）；代价是除外墓地的卡（`Cost.banishGY`）的话
-加上 `"graveCost": true`，这时是发动的一方的墓地的编号；召唤规则的特殊召唤、起动效果、把自己特殊召唤的效果加上代价的种类 `"costKind"`；
+加上 `"graveCost": true`，这时是发动的一方的墓地的编号；召唤规则的特殊召唤、起动效果、把自己特殊召唤的效果、场上的魔法陷阱卡
+自己的效果加上代价的种类 `"costKind"`，场上的魔法陷阱卡的效果另外加上那张卡有几个这样的效果 `"effects"`；
 「从以下效果选择 1 个发动」的卡（`Card.alt`）加上发动的效果的编号 `"mode"`（第 1 个是 0），`"target"` 是那个效果的对象
 （`Target.split`） -/
 def Action.toJsonIn (s : State) (a : Action) : Json :=
@@ -271,6 +299,13 @@ def Action.toJsonIn (s : State) (a : Action) : Json :=
   | .proc i _ _ => (Action.toJson a).setObjVal! "costKind" (js (procCostKind s i))
   | .ignite i _ _ => (Action.toJson a).setObjVal! "costKind" (js (ignCostKind s i))
   | .rise g i _ _ => (Action.toJson a).setObjVal! "costKind" (js (riseCostKind s g i))
+  | .activateField i k t d =>
+    let j := (Action.toJson a).setObjVal! "costKind" (js (fieldCostKind s i k))
+    let j := j.setObjVal! "effects" (js ((((s.player s.priority).spellTraps[i]?).map fun c =>
+      c.card.fieldFx.length).getD 0))
+    match fieldTarget s i k t d with
+    | some (id, name) => (j.setObjVal! "targetId" (js id)).setObjVal! "targetName" (js name)
+    | none => j
   | _ => Action.toJson a
 
 def names (l : List Card) : Json := Json.arr (l.map (fun c => js c.name)).toArray

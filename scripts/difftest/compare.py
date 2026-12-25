@@ -55,7 +55,8 @@ WINDOW_TIMINGS = {"battleStart": 0x8, "attackDeclared": 0x1000, "damageCalc": 0x
 BATTLE_ORDER = {0x4: 0, 0x8: 0.5, 0x1000: 1, 0x1000000: 2, 0x2000: 4, 0x4000: 5, 0x8000000: 6}
 WINDOW_ORDER = {"battleStart": 0.5, "attackDeclared": 1, "damageCalc": 5}
 TIMING_CHAIN_END = 0x8000
-ACTIVATIONS = ("activate", "activateSet", "quick", "ignite", "trigger", "scale", "activateGrave", "rise")
+ACTIVATIONS = ("activate", "activateSet", "quick", "ignite", "trigger", "scale", "activateGrave", "activateField",
+               "rise")
 
 
 class Desync(Exception):
@@ -303,7 +304,7 @@ def lean_option_keys(s: dict) -> set[tuple]:
             keys.add(("set", me["hand"][a["idx"]]))
         elif k in ("activate", "scale"):     # scale: a Pendulum Monster Card activated to the Pendulum Zone
             keys.add(("activate", me["hand"][a["idx"]], "hand"))
-        elif k == "activateSet":
+        elif k in ("activateSet", "activateField"):     # activateField: an effect of a face-up Spell or Trap
             keys.add(("activate", me["spellTraps"][a["idx"]]["name"], "szone"))
         elif k in ("ignite", "quick"):
             keys.add(("activate", me["monsters"][a["idx"]]["name"], "mzone"))
@@ -414,6 +415,8 @@ class Run:
         self.checking_illegal = False         # answering for an action the Lean side forbids (check_illegal)
         self.cost_refused: str | None = None  # why ygopro cannot take the cost that action names (check_illegal)
         self.partial_target = False  # check_illegal answered a target question with only some of the targets
+        self.with_effect = False    # the Lean action activates a Set trap and uses its effect at once (`together`)
+        self.asked_with = False     # ygopro has asked whether to do so
         self.chain_targets: dict[int, str] = {}   # Spell/Trap Cards the links on the Lean chain target (id -> name)
         self.on_chain: str | None = None      # one of them that was then activated on the chain itself
         self.activated: set[str] = set()      # Spell/Trap Cards activated on the current chain
@@ -900,6 +903,11 @@ class Run:
                 self.respond(0)     # no: it attacks the monster the Lean action names
             elif n == "SELECT_YESNO" and q["desc"] == 30 and self.answer_replay():
                 pass
+            elif n == "SELECT_EFFECTYN" and q["desc"] == 94:
+                # "use its effect now?": a Set Continuous Trap was activated and one of its own quick effects can be
+                # used in the same Chain Link (`field::get_cteffect`; `State.setWith`)
+                self.respond(1 if self.with_effect else 0)
+                self.asked_with = True
             elif n == "SELECT_OPTION" and self.answer_option(q):
                 pass
             elif n == "ANNOUNCE_NUMBER" and self.answer_number(q):
@@ -949,9 +957,18 @@ class Run:
         self.respond(q["options"].index(number))
         return True
 
+    def together(self, a: dict, s: dict) -> bool:
+        """`Action.activateField` with a Set card: the activation of a Continuous Trap that uses one of its own
+        effects in the same Chain Link (`State.setWith`)."""
+        cards = s[s["actor"]]["spellTraps"]
+        return a["kind"] == "activateField" and a["idx"] < len(cards) and not cards[a["idx"]]["faceUp"]
+
     def mode_desc(self, a: dict, s: dict) -> int | None:
         """The description (`aux.Stringid(code, mode)`) of the effect a Lean activation of a card with several
-        effects to choose from takes (`"mode"`), or None."""
+        effects to choose from takes (`"mode"`), or None. The effects of one face-up Spell or Trap
+        (`Action.activateField`, Empowerment) are described in their order too."""
+        if a["kind"] == "activateField":
+            return self.where(a, s)[0] * 16 + a["k"] if a["effects"] > 1 and not self.together(a, s) else None
         return self.where(a, s)[0] * 16 + a["mode"] if a.get("mode") is not None else None
 
     def answer_replay(self) -> bool:
@@ -1070,6 +1087,7 @@ class Run:
         self.attack_choices = None
         self.direct_choice = None
         self.want_defs = []
+        self.with_effect, self.asked_with = self.together(a, s), False
         if a.get("mode") is not None:
             # "Activate 1 of these effects" (`Card.alt`): ygopro asks which one (SELECT_OPTION), or offers each as
             # its own activation (`entry` with the description)
@@ -1081,6 +1099,22 @@ class Run:
             # (Luna Light Perfume). The targets are chosen after both (`State.gravePaid`).
             grave_after[side].pop(a["idx"])
             if a["cost"]:
+                gone = [hand_after[i] for i in a["cost"]]
+                self.plan.append({"what": "hand cost", "refs": [("code", self.ctx.code(n), p, HAND) for n in gone]})
+                hand_after = [n for i, n in enumerate(hand_after) if i not in a["cost"]]
+                grave_after[side] += gone
+        if k == "activateField" and a["cost"]:
+            # an effect of a face-up Spell or Trap: the cost, then the targets (`State.fieldPaid`)
+            if a["costKind"] == "tribute":
+                self.plan.append({"what": "tribute cost", "refs": [self.monster_ref(side, i, s) for i in a["cost"]]})
+                removed = a["cost"]
+                grave_after[side] += [me["monsters"][i]["name"] for i in a["cost"]
+                                      if not me["monsters"][i].get("token")]
+            elif a["costKind"] == "banish":
+                gone = [grave_after[side][i] for i in a["cost"]]
+                self.plan.append({"what": "GY cost", "refs": [("code", self.ctx.code(n), p, GRAVE) for n in gone]})
+                grave_after[side] = [n for i, n in enumerate(grave_after[side]) if i not in a["cost"]]
+            else:
                 gone = [hand_after[i] for i in a["cost"]]
                 self.plan.append({"what": "hand cost", "refs": [("code", self.ctx.code(n), p, HAND) for n in gone]})
                 hand_after = [n for i, n in enumerate(hand_after) if i not in a["cost"]]
@@ -1282,7 +1316,7 @@ class Run:
         k = a["kind"]
         if k in ("activate", "scale"):
             return self.ctx.code(me["hand"][a["idx"]]), HAND, None
-        if k == "activateSet":
+        if k in ("activateSet", "activateField"):
             c = me["spellTraps"][a["idx"]]
             at = self.seq_of(c["id"])
             return self.ctx.code(c["name"]), SZONE, at[2] if at else None
@@ -1402,7 +1436,8 @@ class Run:
             if k in ("summon", "set"):
                 lst, typ = (q["summon"], 0) if k == "summon" else (q["mset"], 3)
                 i = self.entry(lst, self.ctx.code(s[s["actor"]]["hand"][a["idx"]]), HAND)
-            elif k in ("activate", "activateSet", "ignite", "quick", "scale", "activateGrave", "rise"):
+            elif k in ("activate", "activateSet", "ignite", "quick", "scale", "activateGrave",
+                       "activateField", "rise"):
                 code, loc, seq = self.where(a, s)
                 i, typ = self.entry(q["activate"], code, loc, seq, desc=self.mode_desc(a, s)), 5
             elif k == "changePosition":
@@ -1425,7 +1460,7 @@ class Run:
                 return self.no_counterpart(a, s, q)
             self.respond_to(a, s, typ if typ in (6, 7) else (i << 16) | typ)
         elif qn == "SELECT_BATTLECMD" and mine:
-            if k in ("activate", "activateSet", "quick", "activateGrave"):
+            if k in ("activate", "activateSet", "quick", "activateGrave", "activateField"):
                 code, loc, seq = self.where(a, s)
                 i, typ = self.entry(q["activate"], code, loc, seq, desc=self.mode_desc(a, s)), 0
             elif k == "attack":
@@ -1438,7 +1473,8 @@ class Run:
             if i < 0:
                 return self.no_counterpart(a, s, q)
             self.respond_to(a, s, typ if typ == 2 else (i << 16) | typ)
-        elif qn == "SELECT_CHAIN" and mine and k in ("activate", "activateSet", "quick", "activateGrave"):
+        elif qn == "SELECT_CHAIN" and mine and k in ("activate", "activateSet", "quick", "activateGrave",
+                                                     "activateField"):
             code, loc, seq = self.where(a, s)
             i = self.entry(q["chains"], code, loc, seq, at=True, desc=self.mode_desc(a, s))
             if i < 0:
@@ -1594,6 +1630,9 @@ class Run:
         if self.to_claim:
             self.claim_own(*self.to_claim)
             self.to_claim = None
+        if self.with_effect and not self.asked_with:
+            raise Desync(f"{a['repr']}: ygopro activates the card without asking whether to use its effect")
+        self.with_effect = False
         self.refresh_ids()
         if after["wins"]:
             if self.q is not None:
@@ -1626,13 +1665,18 @@ class Run:
             return f"illegal on both sides (the same targets as {one_line(same['repr'])}, in another order)"
         start = len(self.duel.log)
         claimed = len(self.claimed)
+        self.with_effect = self.asked_with = False
         try:
             code = self.where(a, self.s)[0] if a["kind"] in ("activate", "activateSet", "ignite", "quick",
-                                                             "activateGrave", "rise") else None
+                                                             "activateGrave", "activateField", "rise") else None
         except (IndexError, KeyError):
             code = None
         self.position_asked = False
         self.checking_illegal, self.cost_refused, self.partial_target = True, None, False
+        # nobody could chain to the Chain Links, so ygopro has resolved them without asking; the Lean side is still
+        # waiting for the players to pass
+        links = [m["name"] for m in self.duel.log if m["name"] in ("CHAINING", "CHAIN_END")]
+        resolved = bool(self.s["chain"]) and bool(links) and links[-1] == "CHAIN_END"
         try:
             self.apply(a)
             self.advance()
@@ -1650,6 +1694,8 @@ class Run:
         if self.partial_target and any(i["what"] == "target" and i["refs"] for i in self.plan):
             # several targets in one selection (Twin Twisters): ygopro took the ones it offers, never the rest
             return "illegal on both sides (ygopro does not offer every card the Lean action names as a target)"
+        if self.with_effect and not self.asked_with:
+            return "illegal on both sides (ygopro activates the Set card, without its effect)"
         chained = len(self.claimed) > claimed or code is not None and any(
             m["name"] == "CHAINING" and m["code"] == code for m in self.duel.log[start:])
         if chained and any(i["what"] == "target" and i["refs"] for i in self.plan):
@@ -1662,9 +1708,10 @@ class Run:
                 self.q["min"] > 0:
             # `Cost.sendST` with no card (Emergency Provisions): ygopro asks for the cards and wants at least one
             return f"illegal on both sides (ygopro wants at least {self.q['min']} cards, the Lean action names none)"
-        if a["kind"] == "rise" and not a["cost"] and a["costKind"] != "none" and self.q and \
+        if a["kind"] in ("rise", "activateField") and not a["cost"] and a["costKind"] != "none" and self.q and \
                 self.q["name"] == "SELECT_CARD" and self.q.get("player") == p and self.q["min"] > 0:
-            # `Action.rise` with no card for its cost (Galaxy Soldier): ygopro asks for the cards
+            # `Action.rise`, `Action.activateField` with no card for its cost (Galaxy Soldier): ygopro asks for the
+            # cards
             return f"illegal on both sides (ygopro wants at least {self.q['min']} cards, the Lean action names none)"
         t = a.get("target")
         if isinstance(t, dict) and (t.get("kind") == "graves" and not (t["mine"] or t["opp"]) or
@@ -1709,6 +1756,8 @@ class Run:
             hits = [m for m in self.duel.log[start:] if m["name"] == "ATTACK"]
             if hits and not any(hits[0]["raw"][4:]):
                 return "illegal on both sides (ygopro attacks directly without asking for a target)"
+        if resolved:
+            return "illegal in Lean, inconclusive in ygopro (it has resolved the chain already without asking)"
         self.note("lean-only rule", f"Lean forbids {a['repr']}; ygopro allows it")
         return "illegal in Lean only"
 

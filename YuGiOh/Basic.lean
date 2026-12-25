@@ -2979,6 +2979,48 @@ structure GraveCond where
   most : Option Nat := none
   deriving Repr, DecidableEq
 
+/-- 场上的魔法陷阱卡的效果在哪个阶段能发动（`FieldFx.time`、`State.fieldTime`） -/
+inductive FieldTime where
+  | any
+  /-- 主要阶段（哪一方的都可以）。烙印之兽 -/
+  | main
+  /-- 自己的主要阶段或者对方的战斗阶段。神星波动 -/
+  | mainOrFoeBattle
+  deriving Repr, DecidableEq
+
+/-- 表侧表示在场上的魔法陷阱卡（永续魔法、永续陷阱、场地魔法）自己的效果（`Card.fieldFx`、`Action.activateField`、
+`State.activateField`）：发动之后这张卡留在场上，是魔法·陷阱卡的效果，不是卡的发动（`Link.spellFx`）。
+时点 `trigger` 是 `Trigger.main` 的是起动效果：自己的主要阶段、开放状态下发动，咒文速度 1（木乃伊的呼声、质量加速器）；
+`Trigger.free` 的是诱发即时效果：咒文速度 2，和速攻魔法一样的时点，对方的回合也能发动（水遁封印式、零式魔导粉碎机）。
+先支付代价 `cost`（不能是把场上的魔法陷阱卡送去墓地，`Cost.fieldOk`），再选对象。
+结算时这张卡已经不在场上了、效果被无效了的话不处理（`State.baseOff`；ygopro 的 `CHAIN_CONTINUOUS_CARD`） -/
+structure FieldFx where
+  trigger : Trigger := .main
+  effect : Effect
+  cost : Cost := .none
+  /-- 代价是「从手卡送去墓地」，不是「丢弃」（和 `Card.sendCost` 一样）。水遁封印式、女武神的契约书 -/
+  send : Bool := false
+  /-- 「自己场上没有怪兽存在的场合」。木乃伊的呼声、物体显形 -/
+  noMonsters : Bool := false
+  /-- 「对方场上有怪兽存在的场合」。物体显形、金刚真力 -/
+  oppMonsters : Bool := false
+  /-- 结算时也要满足 `noMonsters`、`oppMonsters`，不满足的话不处理效果。木乃伊的呼声（「发动时和效果处理时」）、金刚真力；
+  物体显形不看 -/
+  still : Bool := false
+  /-- 「自己场上有……存在的场合」（`Control`；只在发动时看）。烙印之兽 -/
+  ifControl : List Control := []
+  time : FieldTime := .any
+  /-- 这张卡的这个效果 1 回合 1 次（`SetCard.spent`） -/
+  once : Bool := false
+  /-- 「这个卡名的这个效果 1 回合只能使用 1 次」（`Ability.field`）。地狱门的契约书 -/
+  nameOnce : Bool := false
+  /-- 「这个卡名的这个效果在同一连锁上只能发动 1 次」。长眠不醒的噩梦 -/
+  chainOnce : Bool := false
+  deriving Repr, DecidableEq
+
+/-- 发动一次用掉多少 `Player.effectsLeft`：和 `Rise.units` 一样 -/
+def FieldFx.units (f : FieldFx) : Nat := 1 + f.effect.units
+
 /-- 一张卡（在手卡、卡组、墓地或者除外状态） -/
 structure Card where
   name : String
@@ -3033,6 +3075,9 @@ structure Card where
   /-- 魔法陷阱卡的墓地发动的效果（`GraveFx`；怪兽卡的在 `MonsterSpec.graveFx`，见 `Card.graveAbility`）。
   银河旋风、疾行再生、月华香、技能继承 -/
   graveFx : Option GraveFx := none
+  /-- 表侧表示在场上的这张魔法陷阱卡自己的效果（`FieldFx`；第几个就是 `Action.activateField` 的 `k`）。
+  木乃伊的呼声、水遁封印式；召魔装着有两个 -/
+  fieldFx : List FieldFx := []
   /-- 「从场上离开的场合除外」的怪兽离场之后变成的卡（`Monster.outcast`）：放到哪里都马上除外（`State.outcast`） -/
   outcast : Bool := false
   /-- 这回合开始时就在墓地里的卡（`State.setup` 记下，离开墓地加入手卡、回到卡组时去掉，`Card.reset`）：
@@ -3215,6 +3260,8 @@ structure SetCard where
   jammed : Bool := false
   /-- 这张卡让这些编号的盖放的卡不能发动（`State.jammed`）：表侧表示在场上、效果没有无效的时候。心镇壶 -/
   jams : List Nat := []
+  /-- 这回合发动过这张卡自己的第几个效果（`Card.fieldFx`、`FieldFx.once`；离开场上的话重新算） -/
+  spent : List Nat := []
   deriving Repr, DecidableEq
 
 /-- 一名玩家 -/
@@ -3458,6 +3505,8 @@ inductive Ability where
   | grave
   /-- 把自己特殊召唤的效果（`Rise.once`） -/
   | rise
+  /-- 场上的魔法陷阱卡自己的第 `k` 个效果（`FieldFx.nameOnce`） -/
+  | field (k : Nat)
   deriving Repr, DecidableEq
 
 /-- 要把自己特殊召唤的卡（`Rise`）发动之后在哪里 -/
@@ -3474,6 +3523,16 @@ structure Riser where
   card : Card
   place : RiseAt
   rise : Rise
+  deriving Repr, DecidableEq
+
+/-- 连锁上的一环是场上的魔法陷阱卡自己的效果（`FieldFx`）：那张卡在场上的编号、那张卡、那个效果（`Link.base`） -/
+structure Base where
+  id : Nat
+  card : Card
+  fx : FieldFx
+  /-- 盖放的永续陷阱发动的同时用的这个效果（`Card.blank`、`State.setWith`）：结算之后放到场上时记着用过了
+  （`SetCard.spent`）；别的是空的 -/
+  spent : List Nat := []
   deriving Repr, DecidableEq
 
 /-- 连锁上的一环 -/
@@ -3515,6 +3574,10 @@ structure Link where
   limit : ChainLimit := {}
   /-- 把自己特殊召唤的效果（`Rise`）：发动的卡还在手卡、墓地里，结算时特殊召唤（`State.riseBody`） -/
   rise : Option Riser := none
+  /-- 场上的魔法陷阱卡自己的效果（`FieldFx`）：发动的卡留在场上，结算时看它还在不在（`State.baseOff`）；
+  `card` 是 `none`，`spellFx` 是真。盖放的永续陷阱发动的同时用自己的效果的话（`State.setWith`）是那张卡的发动：
+  `card` 是那张卡，`spellFx` 是假，和别的永续陷阱一样结算之后留在场上 -/
+  base : Option Base := none
   deriving Repr, DecidableEq
 
 /-- 一个局面 -/
@@ -3680,6 +3743,10 @@ inductive Action where
   /-- 发动自己的第 `idx` 张手卡（`fromGrave` 为真时是墓地的第 `idx` 张卡）把自己特殊召唤的效果（`Rise`）：
   `cost` 是代价选的手卡、墓地的卡（不算这张卡的编号，从小到大），对象是 `target`（支付代价**之后**的位置） -/
   | rise (fromGrave : Bool) (idx : Nat) (target : Option Target) (cost : List Nat := [])
+  /-- 发动自己魔法与陷阱区里的第 `idx` 张表侧表示的卡自己的第 `k` 个效果（`Card.fieldFx`）：`cost` 是代价选的
+  手卡、怪兽、墓地的卡（编号从小到大），对象是 `target`（支付代价**之后**的位置）。第 `idx` 张是盖放的永续陷阱的话，
+  发动那张卡，同时用这个效果（`State.setWith`）；只发动那张卡是 `Action.activateSet` -/
+  | activateField (idx k : Nat) (target : Option Target) (cost : List Nat := [])
   deriving Repr, DecidableEq
 
 /-! ## 小工具 -/
@@ -3941,9 +4008,9 @@ def MonsterSpec.units (m : MonsterSpec) : Nat :=
     ((m.quick.map QuickAbility.units).getD 0) + ((m.rise.map Rise.units).getD 0)
 
 /-- 这张卡让双方这回合能多发动几次「会让局面变大的效果」（`Player.effectsLeft`）：有墓地的效果的话 1 次
-（发动时这张卡除外，不会回来），有这样的怪兽效果的话每个算发动 16 次 -/
+（发动时这张卡除外，不会回来），有这样的怪兽效果、场上的魔法陷阱卡自己的效果（`FieldFx.units`）的话每个算发动 16 次 -/
 def Card.uses (c : Card) : Nat :=
-  c.graveAbility.isSome.toNat + match c.kind with
+  c.graveAbility.isSome.toNat + 16 * (c.fieldFx.map FieldFx.units).sum + match c.kind with
     | .monster spec => 16 * spec.units
     | _ => 0
 

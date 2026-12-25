@@ -159,6 +159,17 @@ then target 1 card in your opponent's GY; banish that target.」是没有时点�
 回到手卡会让「预算」增加，魔法卡、陷阱卡只收录有丢弃手卡的代价的（喧闹的邪恶灵、惊煌甩尾的这一句没有代价，没有收录）；
 怪兽的效果没有这个限制（夜叉、深渊士兵、星圣·昴星团）。「target up to 2 monsters on the field; return those targets to the hand」
 记为 `.bounceCards [条件, 条件] true`（企鹅士兵、喷霞虫）。
+永续魔法、场地魔法、永续陷阱在场上发动的效果记为 `fieldFx := [{ … }]`（`FieldFx`，一张卡可以有几个），其余的句子照留在场上的卡的条件判断：
+魔法卡的是自己主要阶段的起动效果，永续陷阱的是诱发即时效果（`trigger := .free`），盖放的卡发动的同时也能用；
+「during the Main Phase」是 `time := .main`，「during your Main Phase or your opponent's Battle Phase」是 `time := .mainOrFoeBattle`；
+「If you control no monsters」是 `noMonsters := true`，「You must control no monsters to activate and to resolve this effect.」还有 `still := true`（处理时再看一次），
+「if your opponent controls a monster」是 `oppMonsters := true`；
+「Tribute 1 monster」「discard 1 card」「pay 800 Life Points」「banish 3 Wyrm-Type monsters from your Graveyard」是代价 `cost`；
+「Once per turn」是 `once := true`（按场上的那张卡算），「You can only use this effect of "…" once per turn」是 `nameOnce := true`（按卡名算），
+「You can only activate this effect of "…" once per Chain」是 `chainOnce := true`。
+要把这张卡自己送去墓地的、放指示物的、在什么事发生的时候诱发的，以及特殊召唤的衍生物可以选表示形式的（空中补给）还没有收录。
+烙印之兽要自己场上有「深渊之兽」怪兽，地狱门的契约书要卡组有「DD」怪兽，核心传送装置和超越核心界限要核成兽的钢核，召魔装着的第 2 个效果要「以太神兵龙」怪兽：
+这些卡都还没有收录，所以在模型里不能发动。
 束缚的永续陷阱写着「When that monster is destroyed, destroy this card.」（六芒星之咒缚）的记为 `staysOnLeave := true`：
 它的怪兽被除外、回到手卡、被解放、作为素材离场的话，它不连着怪兽留在场上；「When it leaves the field, destroy this card.」
 （暗之咒缚）照样送去墓地。

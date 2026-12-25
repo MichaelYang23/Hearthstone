@@ -280,6 +280,19 @@ import YuGiOh.TurnBound
   `State.riseOff_grave`）。「从场上离开的场合除外」的怪兽（`Monster.outcast`）不算送去墓地（`Monster.goesToGrave_outcast`），
   离场的卡在这次行动结束时除外（`Player.outcast_clean`、`State.step_outcast`），变成里侧表示之后不再这样
   （`Monster.turnSet_outcast`）。
+* **场上的魔法陷阱卡自己的效果**（`FieldFx`，`Action.activateField`；神之居城-瓦尔哈拉、质量加速器、水遁封印式）：
+  时点、咒文速度、阶段、条件、代价都要对（`State.fieldOk_spec`）；里侧表示的卡一般不行（`State.fieldOk_faceDown`），只有
+  自己没有发动效果的永续陷阱（`Card.blank`，`Card.blank_isTrap`）可以在发动的同时用诱发即时效果（`State.setWith_spec`）：
+  这一环算那张陷阱卡的发动（`State.activateField_set`；盗贼的七道具可以无效），卡先离开原来的位置（`Player.tap_set`），
+  结算后留在场上，记着用过这个效果了（`State.settle_with`），效果的处理不受「卡已经不在场上」限制（`State.baseOff_card`）；
+  起动效果只能在自己的主要阶段、开放状态下发动，所以只能是连锁 1（`State.activateField_spec`）。「1 回合 1 次」的这张卡
+  用过就不行（`State.fieldOk_spent`），离场之后重新算（`Card.toFaceUp_spent`）；「这个卡名的效果 1 回合只能使用 1 次」的，
+  另一张同名卡也不行（`State.fieldOk_used`）；场上有人造人-念力震慑者的话陷阱卡的效果不能发动（`State.fieldOk_jinzo`）。
+  表侧表示的卡留在场上，连锁上的这一环没有发动的卡（`State.activateField_facts`），不是怪兽的效果
+  （`State.activateField_not_monsterEffect`），陷阱卡的效果的来源还是陷阱卡（`Link.source_base`）。结算时那张卡已经不在
+  场上、效果被无效、或者「发动时和效果处理时」的条件不满足的话，效果不处理（`State.baseOff_gone`、
+  `State.baseOff_negated`、`State.baseOff_still`、`State.resolveBody_baseOff`），不然照常处理（`State.baseOff_on`）。
+  每发动一次用掉「还能发动的次数」，所以没有次数限制的（质量加速器）也不会让回合无限（`State.activateField_budget`）。
 * **二重怪兽**（`MonsterSpec.gemini`）：刚出现在场上时是没有效果的通常怪兽（`Monster.doze_gemini`、
   `State.normalSummon_gemini`、`State.ignite_dozing`），里侧表示的不算通常怪兽（`Monster.isType_normal_asleep`），
   墓地里的也当作通常怪兽（`Card.lying_gemini`）。再度召唤要在自己的主要阶段、开放状态下，这回合还没有通常召唤过，
@@ -2124,8 +2137,8 @@ theorem State.resolveOn_frame (s : State) (who : Side) (e : Effect) (r : Option 
   · exact State.fizzle_frame s who e r
   · exact State.resolve_frame s who e r x
 
-theorem State.Frame.place {s t : State} {who : Side} {c : Card} {src a : Option Nat} {js : List Nat}
-    (h : s.Frame t) : s.Frame (t.place who c src a js) := by
+theorem State.Frame.place {s t : State} {who : Side} {c : Card} {src a : Option Nat} {js sp : List Nat}
+    (h : s.Frame t) : s.Frame (t.place who c src a js sp) := by
   unfold State.place
   dsimp only
   have h1 : s.Frame (if c.kind.isField = true then
@@ -2849,6 +2862,79 @@ theorem State.activateGrave_keeps {s x : State} {i : Nat} {t : Option Target} {d
     (h : s.activateGrave i t d = some x) : s.Keeps x :=
   (State.activateGrave_spec h).1
 
+/-! ## 场上的魔法陷阱卡自己的效果 -/
+
+/-- 用魔法与陷阱区的卡的效果（`Player.tap`）不动怪兽区，也不改变通常召唤过没有、能不能攻击 -/
+theorem Player.tap_le (p : Player) (i k : Nat) : p.Le (p.tap i k) := by
+  unfold Player.tap
+  split
+  · split <;> exact ⟨rfl, id, List.Sublist.refl _⟩
+  · exact Player.Le.refl p
+
+/-- 场上的魔法陷阱卡的效果的代价：记下用过了，丢弃手卡、支付基本分之类，都不动怪兽区；解放的怪兽离场 -/
+theorem State.fieldPaid_frame (s : State) (i k : Nat) (f : FieldFx) (d : List Nat) :
+    s.Frame (s.fieldPaid i k f d) :=
+  (State.payTributes_frame _ _ _ _).trans' (State.Frame.modifyPlayer (fun p =>
+    have h := Cost.pay_le f.cost d ((p.spend f.units).tap i k)
+    have h2 := Player.tap_le (p.spend f.units) i k
+    ⟨h.normalSummoned.trans h2.normalSummoned, fun hc => h.cannotAttack (h2.cannotAttack hc),
+      h.monsters.trans h2.monsters⟩)
+    (State.Frame.refl s))
+
+/-- **发动场上的魔法陷阱卡自己的效果**（`Action.activateField`）：有响应窗口时，或者自己在开放状态下才能发动；
+之后对方得到优先权，窗口开着，没有待处理的诱发效果；连锁上加了一环，不是诱发效果的一环，没有发动的卡（`card` 是
+`none`：卡留在场上），或者是陷阱卡的发动（盖放的永续陷阱，`State.setWith`），
+它下面的各环记着的墓地的卡的位置跟着从墓地除外的代价变（`Link.leaveGrave`）。
+速度 1 的（起动效果）只能在开放状态下发动，所以只能是连锁 1 -/
+theorem State.activateField_spec {s x : State} {i k : Nat} {t : Option Target} {d : List Nat}
+    (h : s.activateField i k t d = some x) :
+    s.Keeps x ∧ (s.window.isSome = true ∨ s.priority = .mine) ∧ x.pending = [] ∧
+      x.window = some (s.window.getD .activation) ∧ x.priority = s.priority.other ∧ x.passes = 0 ∧
+      x.resolving = s.resolving ∧
+      ∃ (l : Link) (js : List Nat),
+        x.chain = l :: s.chain.map (fun l => js.foldr (fun j l => l.leaveGrave s.priority j) l) ∧
+        s.topSpeed ≤ l.speed ∧ (l.speed = 1 → s.window = none) ∧ 1 ≤ l.speed ∧ l.trig = none ∧
+        l.who = s.priority ∧ (l.card = none ∨ l.isTrap = true) ∧ ∀ p ∈ l.after, p.misses = false := by
+  unfold State.activateField at h
+  dsimp only at h
+  split at h
+  · contradiction
+  · rename_i c _
+    split at h
+    · contradiction
+    · rename_i f _
+      split at h
+      · rename_i hok
+        simp only [State.fieldOk, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq] at hok
+        obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, -⟩, ⟨⟨h2, -⟩, -⟩, -⟩, h3⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := hok
+        split at h
+        · contradiction
+        · split at h
+          · simp only [Option.some.injEq] at h
+            subst h
+            have hf := State.fieldPaid_frame s i k f d
+            refine ⟨hf.toKeeps.trans (State.Keeps.of_eq rfl rfl rfl rfl), h1, rfl, rfl, rfl,
+              rfl, hf.resolving, _, f.cost.exiled d, rfl, h3, fun h4 => ?_, ?_, rfl, rfl,
+              by cases c.faceUp <;> simp,
+              fun p hp => by simpa using (List.mem_filter.1 hp).2⟩
+            · have htr : f.trigger = .main := by
+                simp only [FieldFx.speed] at h4
+                split at h4
+                · rename_i h5
+                  simpa using h5
+                · contradiction
+              rw [htr] at h2
+              simp only [State.triggerOk, Bool.and_eq_true, State.isOpen, Option.isNone_iff_eq_none] at h2
+              exact h2.1.2
+            · simp only [FieldFx.speed]
+              split <;> omega
+          · contradiction
+      · contradiction
+
+theorem State.activateField_keeps {s x : State} {i k : Nat} {t : Option Target} {d : List Nat}
+    (h : s.activateField i k t d = some x) : s.Keeps x :=
+  (State.activateField_spec h).1
+
 /-! ## 把自己特殊召唤的效果 -/
 
 theorem Player.risePaid_le (p : Player) (g : Bool) (i : Nat) (c : Card) (r : Rise) (d : List Nat) :
@@ -3403,7 +3489,8 @@ theorem State.pendStep_keeps {s x : State} {p : Pend} {ps : List Pend} {a : Acti
 
 /-- 回合玩家在开放状态下的动作（召唤、盖放、改变表示形式、攻击、进入别的阶段） -/
 def Action.isTurn : Action → Bool
-  | .pass | .activate _ _ _ | .activateSet _ _ _ | .quick _ _ _ | .activateGrave _ _ _ | .trigger _ _ | .choose _ =>
+  | .pass | .activate _ _ _ | .activateSet _ _ _ | .quick _ _ _ | .activateGrave _ _ _
+  | .activateField _ _ _ _ | .trigger _ _ | .choose _ =>
     false
   | _ => true
 
@@ -3528,6 +3615,7 @@ theorem State.step_facts {s s' : State} {a : Action} (h : s.step a = some s') : 
   | activateSet i t => replace hc := hm; exact (State.activateFrom_keeps hc).facts rfl rfl
   | quick i t ds => replace hc := hm; exact (State.quickEffect_spec hc).1.facts rfl rfl
   | activateGrave i t d => replace hc := hm; exact (State.activateGrave_keeps hc).facts rfl rfl
+  | activateField i k t d => replace hc := hm; exact (State.activateField_keeps hc).facts rfl rfl
   | trigger k t => replace hc := hm; simp [State.stepMain] at hc
   | choose t => replace hc := hm; simp [State.stepMain] at hc
   | ignite i ts t =>
@@ -4153,6 +4241,54 @@ theorem State.activateGrave_WF {s x : State} {i : Nat} {t : Option Target} {d : 
     · obtain ⟨l'', hl'', rfl⟩ := List.mem_map.1 hl'
       exact hs.trigSpeed l'' hl'' htr'
 
+theorem Link.leaveGraves_facts (side : Side) (js : List Nat) (l : Link) :
+    (js.foldr (fun j l => l.leaveGrave side j) l).speed = l.speed ∧
+      (js.foldr (fun j l => l.leaveGrave side j) l).trig = l.trig ∧
+      (js.foldr (fun j l => l.leaveGrave side j) l).effect = l.effect := by
+  induction js with
+  | nil => exact ⟨rfl, rfl, rfl⟩
+  | cons j js ih => exact ih
+
+/-- 发动场上的魔法陷阱卡自己的效果保持局面良好：连锁的咒文速度还是合法的 -/
+theorem State.activateField_WF {s x : State} {i k : Nat} {t : Option Target} {d : List Nat} (hs : s.WF)
+    (h : s.activateField i k t d = some x) : x.WF := by
+  obtain ⟨-, -, hp, hw, -, -, -, l, js, hch, hsp, h1, hge, htr, -, -, -⟩ := State.activateField_spec h
+  have hco : ChainOk (s.chain.map fun l => js.foldr (fun j l => l.leaveGrave s.priority j) l) := by
+    refine List.pairwise_map.2 (hs.chain.imp fun {a b} hab => ?_)
+    obtain ⟨ha, hta, -⟩ := Link.leaveGraves_facts s.priority js a
+    obtain ⟨hb, htb, -⟩ := Link.leaveGraves_facts s.priority js b
+    simpa only [ha, hb, hta, htb] using hab
+  refine ⟨fun h' => by simp [hw] at h', ?_, ?_, fun _ h' => absurd hp h', fun _ => by simp [hw]⟩
+  · rw [hch]
+    refine List.Pairwise.cons ?_ hco
+    intro l' hl'
+    obtain ⟨l'', hl'', rfl⟩ := List.mem_map.1 hl'
+    rw [(Link.leaveGraves_facts s.priority js l'').1]
+    cases hc : s.chain with
+    | nil => rw [hc] at hl''; contradiction
+    | cons hd tl =>
+      have hok := hs.chain
+      rw [hc] at hl'' hok
+      have htop : s.topSpeed = hd.speed := by simp [State.topSpeed, hc]
+      by_cases h2 : l.speed = 1
+      · have := (hs.idle (h1 h2)).1
+        rw [hc] at this
+        contradiction
+      · refine ⟨?_, Or.inl (by omega)⟩
+        simp only [List.mem_cons] at hl''
+        rcases hl'' with rfl | hl''
+        · omega
+        · have := ((List.pairwise_cons.mp hok).1 l'' hl'').1
+          omega
+  · intro l' hl' htr'
+    rw [hch, List.mem_cons] at hl'
+    rcases hl' with rfl | hl'
+    · simp [htr] at htr'
+    · obtain ⟨l'', hl'', rfl⟩ := List.mem_map.1 hl'
+      obtain ⟨ha, hb, -⟩ := Link.leaveGraves_facts s.priority js l''
+      rw [ha]
+      exact hs.trigSpeed l'' hl'' (by rw [← hb]; exact htr')
+
 /-- 发动把自己特殊召唤的效果（只能是连锁 1）保持局面良好 -/
 theorem State.rise_WF {s x : State} {g : Bool} {i : Nat} {t : Option Target} {d : List Nat} (hs : s.WF)
     (h : s.rise g i t d = some x) : x.WF := by
@@ -4286,7 +4422,8 @@ theorem State.turnAction_ctl {s x : State} {a : Action} (hp : s.pending = []) (h
       subst h
       exact ⟨rfl, fun _ => ⟨rfl, by simp [State.hasPending, State.endBattlePhase, State.modifyPlayer, hp]⟩⟩
     · contradiction
-  | pass | activate _ _ | activateSet _ _ | quick _ _ _ | activateGrave _ _ _ | trigger _ _ | choose _ =>
+  | pass | activate _ _ | activateSet _ _ | quick _ _ _ | activateGrave _ _ _ | activateField _ _ _ _
+  | trigger _ _ | choose _ =>
     simp [State.turnAction] at h
 
 @[simp] theorem State.toGrave_resolving (s : State) (side : Side) (ms : List Monster) (b d : Bool)
@@ -4375,7 +4512,8 @@ theorem State.turnAction_resolving {s x : State} {a : Action} (h : s.turnAction 
       subst h
       rfl
     · contradiction
-  | pass | activate _ _ | activateSet _ _ | quick _ _ _ | activateGrave _ _ _ | trigger _ _ | choose _ =>
+  | pass | activate _ _ | activateSet _ _ | quick _ _ _ | activateGrave _ _ _ | activateField _ _ _ _
+  | trigger _ _ | choose _ =>
     simp [State.turnAction] at h
 
 theorem State.WF.afterPend {t : State} (h : t.WF) : t.afterPend.WF := by
@@ -4558,6 +4696,7 @@ theorem State.step_WF {s s' : State} {a : Action} (hs : s.WF) (h : s.step a = so
     | activateSet i t => exact State.activateFrom_WF hs hc
     | quick i t ds => exact State.quickEffect_WF hs hc
     | activateGrave i t d => exact State.activateGrave_WF hs hc
+    | activateField i k t d => exact State.activateField_WF hs hc
     | trigger k t => simp [State.stepMain] at hc
     | choose t => simp [State.stepMain] at hc
     | ignite i ts t =>
@@ -7190,7 +7329,9 @@ theorem State.attachTo_reborn_trap {t s : State} {l : Link} {own : Bool} {f : Ca
     (he : l.effect = .reborn own f) (ht : l.isTrap = true) : t.attachTo s l ≠ none := by
   unfold State.attachTo
   rw [he]
-  split <;> simp_all <;> split <;> simp
+  split
+  · simp
+  · split <;> simp_all <;> split <;> simp
 
 /-- **除外活死人的呼声的怪兽，活死人的呼声留在场上**：怪兽被除外（黑核）的话，连着它的活死人的呼声、六芒星之咒缚
 （`SetCard.staysOn`）还在魔法与陷阱区里（编号和卡不变，不再连着怪兽）。被破坏的话它和怪兽一起送去墓地 -/
@@ -9808,17 +9949,18 @@ theorem State.step_scale {s x : State} {i : Nat} (h : s.stepCore (.scale i) = so
 不送去墓地，也不加入额外卡组 -/
 theorem State.resolveBody_scale {s : State} {neg : List Nat} {pos : Nat} {l : Link} {c : Card}
     (hw : l.who = .mine) (hc : l.card = some c) (hp : c.isPendulum = true) (he : l.effect = .nothing)
-    (hr : l.ref = none) (ht : l.trig = none) (hm : l.mon = none) (hg : s.gameOver = false) (hn : pos ∉ neg)
-    (hi : l.isTrap = false) :
+    (hr : l.ref = none) (ht : l.trig = none) (hm : l.mon = none) (hb : l.base = none) (hg : s.gameOver = false)
+    (hn : pos ∉ neg) (hi : l.isTrap = false) :
     (s.resolveBody neg pos l).1.me.pzone = s.me.pzone ++ [c] ∧
       (s.resolveBody neg pos l).1.me.grave = s.me.grave ∧
       (s.resolveBody neg pos l).1.me.extraUp = s.me.extraUp := by
   obtain ⟨who, card, effect, speed, isTrap, ref, src, trig, after, mon, onSummon, oath, negated⟩ := l
-  simp only at hw hc he hr ht hm hi
-  subst hw hc he hr ht hm hi
+  simp only at hw hc he hr ht hm hb hi
+  subst hw hc he hr ht hm hb hi
   have hk : c.kind.isField = false := by
     unfold Card.isPendulum at hp; unfold CardKind.isField; split at hp <;> simp_all
   simp only [State.resolveBody, hg, hn, decide_false, Bool.or_self, Bool.false_eq_true, ↓reduceIte, State.monNegated,
+    State.baseOff,
     State.resolveOn, Effect.soleMon, Option.any_none, State.resolve, State.settle, State.attachTo, hp, Bool.or_true,
     Effect.grabs,
     State.place, hk, State.lift, State.unlift, Link.ownOath, State.trapNegated, Bool.false_and, State.spareFoe,
@@ -11537,7 +11679,7 @@ theorem State.resolveBody_monNegated {s : State} {neg : List Nat} {pos : Nat} {l
     s.resolveBody neg pos l = (s.skipLink (decide (pos ∈ neg)) l, neg) := by
   have h : s.monNegated l = true := by
     simp only [State.monNegated, hl, Bool.or_eq_true, List.any_eq_true, Bool.and_eq_true, beq_iff_eq]
-    exact Or.inr ⟨m, hm, rfl, hb⟩
+    exact Or.inl (Or.inr ⟨m, hm, rfl, hb⟩)
   unfold State.resolveBody
   simp [h]
 
@@ -13544,7 +13686,7 @@ theorem State.resolveBody_trapNegated (s : State) (neg : List Nat) (pos : Nat) (
 /-- 被无效的永续陷阱（活死人的呼声）留在场上（不连着怪兽），别的陷阱卡和平常一样送去墓地 -/
 theorem State.settleOff_persistent (s : State) (l : Link) (c : Card) (hc : l.card = some c)
     (hp : c.kind.persistent = true) (hk : c.keepsTarget = false) :
-    s.settleOff l = s.place l.who c l.src none := by
+    s.settleOff l = s.place l.who c l.src none [] l.spent := by
   simp [State.settleOff, hc, hp, hk]
 
 theorem State.settleOff_once (s : State) (l : Link) (c : Card) (hc : l.card = some c)
@@ -19452,5 +19594,227 @@ theorem Monster.turnSet_outcast (m : Monster) (h : m.faceUp = true) (hs : m.spec
     m.turnSet.outcast = false := by
   simp only [Monster.turnSet, h, hs, Bool.and_self, ↓reduceIte]
   rfl
+
+/-! ## 场上的魔法陷阱卡自己的效果（`FieldFx`） -/
+
+/-- **发动场上的魔法陷阱卡自己的效果**：那是有优先权的一方魔法与陷阱区里第 `i` 张卡 `c` 的第 `k` 个效果 `f`，
+条件和代价都满足（`State.fieldOk`）；支付代价之后，连锁上加了一环，记着那张卡和那个效果（`Link.base`）：
+* 卡表侧表示的话没有发动的卡（卡留在场上），是魔法·陷阱卡的效果（`Link.spellFx`）；
+* 卡是盖放的话（永续陷阱，`State.setWith`）这一环是那张陷阱卡的发动。
+「这个卡名的这个效果 1 回合只能使用 1 次」的话记下来 -/
+theorem State.activateField_facts {s x : State} {i k : Nat} {t : Option Target} {d : List Nat}
+    (h : s.activateField i k t d = some x) :
+    ∃ c f, (s.player s.priority).spellTraps[i]? = some c ∧ c.card.fieldFx[k]? = some f ∧
+      s.fieldOk i k c f d = true ∧ (∀ w, x.player w = (s.fieldPaid i k f d).player w) ∧
+      (f.nameOnce = true → (s.priority, c.card.name, Ability.field k) ∈ x.used) ∧
+      ∃ l ls, x.chain = l :: ls ∧ l.card = (if c.faceUp then none else some c.card) ∧ l.who = s.priority ∧
+        l.spellFx = c.faceUp ∧ l.effect = f.effect ∧
+        l.base = some { id := c.id, card := c.card, fx := f, spent := if c.faceUp then [] else [k] } ∧
+        l.negated = (c.faceUp && s.auraOff c) ∧ l.isTrap = !c.faceUp := by
+  unfold State.activateField at h
+  dsimp only at h
+  split at h
+  · contradiction
+  · rename_i c hc
+    split at h
+    · contradiction
+    · rename_i f hf
+      split at h
+      · rename_i hok
+        split at h
+        · contradiction
+        · split at h
+          · simp only [Option.some.injEq] at h
+            subst h
+            exact ⟨c, f, hc, hf, hok, fun w => by cases w <;> rfl, fun hn => by simp [hn], _, _, rfl, rfl, rfl, rfl,
+              rfl, rfl, rfl, rfl⟩
+          · contradiction
+      · contradiction
+
+/-- **能发动的条件**：这张卡表侧表示（或者是现在能发动的盖放的永续陷阱，`State.setWith`），时点对，咒文速度够，阶段对，条件成立，这回合没用过（这张卡的「1 回合 1 次」，
+这个卡名的「1 回合只能使用 1 次」），代价付得起 -/
+theorem State.fieldOk_spec {s : State} {i k : Nat} {c : SetCard} {f : FieldFx} {d : List Nat}
+    (h : s.fieldOk i k c f d = true) :
+    (c.faceUp = true ∨ s.setWith i c f = true) ∧ s.triggerOk s.priority f.trigger = true ∧ s.topSpeed ≤ f.speed ∧
+      s.fieldTime s.priority f.time = true ∧ s.fieldEmpty s.priority f = true ∧
+      (∀ x ∈ f.ifControl, x.holds s s.priority = true) ∧ (c.card.kind.isTrap = true → s.jinzoOn = false) ∧
+      (f.once = true → k ∉ c.spent) ∧
+      (f.nameOnce = true → s.used.contains (s.priority, c.card.name, .field k) = false) ∧
+      f.cost.ok (s.player s.priority) d = true := by
+  simp only [State.fieldOk, Bool.and_eq_true, Bool.not_eq_true', Bool.and_eq_false_iff, decide_eq_true_eq,
+    List.all_eq_true, Bool.or_eq_true (c.faceUp)] at h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, ⟨⟨h1, h2⟩, -⟩, h3⟩, h4⟩, ⟨h5, h6⟩, h7⟩, ⟨h8, h9⟩, -⟩, -⟩, -⟩, -⟩, h10⟩ := h
+  refine ⟨h2, h1, h4, h5, h6, h7, fun ht => h3.resolve_left (by simp [ht]), fun ho hm => ?_,
+    fun hn => h9.resolve_left (by simp [hn]), h10⟩
+  have := h8.resolve_left (by simp [ho])
+  simp only [List.contains_eq_any_beq, List.any_eq_false, beq_iff_eq] at this
+  exact this k hm rfl
+
+/-- **盖放的永续陷阱发动的同时用自己的效果**（`State.setWith`）：那张卡发动的时候没有代价、对象、处理（`Card.blank`），
+现在能发动它（`State.canActivate`：时点、「不能发动陷阱卡」这些），那个效果是诱发即时效果 -/
+theorem State.setWith_spec {s : State} {i : Nat} {c : SetCard} {f : FieldFx} (h : s.setWith i c f = true) :
+    c.card.blank = true ∧ f.trigger ≠ .main ∧ s.canActivate false i c.card none [] = true := by
+  simp only [State.setWith, Bool.and_eq_true, bne_iff_ne, ne_eq] at h
+  exact ⟨h.1.1.1, h.1.1.2, h.2⟩
+
+/-- 这样的卡都是陷阱卡 -/
+theorem Card.blank_isTrap {c : Card} (h : c.blank = true) : c.kind.isTrap = true := by
+  unfold Card.blank at h
+  split at h
+  · rename_i hk
+    rw [hk]
+    rfl
+  · contradiction
+
+/-- 盖放的魔法卡、发动时有代价或者处理的陷阱卡（`Card.blank` 是假）不能这样发动自己的场上的效果；起动效果也不行 -/
+theorem State.fieldOk_faceDown (s : State) (i k : Nat) (c : SetCard) (f : FieldFx) (d : List Nat)
+    (h : c.faceUp = false) (hb : c.card.blank = false ∨ f.trigger = .main) : s.fieldOk i k c f d = false := by
+  cases h1 : s.fieldOk i k c f d with
+  | false => rfl
+  | true =>
+    rcases (State.fieldOk_spec h1).1 with h2 | h2
+    · rw [h2] at h; contradiction
+    · obtain ⟨h3, h4, -⟩ := State.setWith_spec h2
+      rcases hb with hb | hb
+      · rw [h3] at hb; contradiction
+      · exact absurd hb h4
+
+/-- **这张卡的这个效果 1 回合 1 次**：用过（`SetCard.spent`）就不能再发动 -/
+theorem State.fieldOk_spent (s : State) (i k : Nat) (c : SetCard) (f : FieldFx) (d : List Nat)
+    (ho : f.once = true) (h : k ∈ c.spent) : s.fieldOk i k c f d = false := by
+  cases h1 : s.fieldOk i k c f d with
+  | false => rfl
+  | true => exact absurd h ((State.fieldOk_spec h1).2.2.2.2.2.2.2.1 ho)
+
+/-- **这个卡名的这个效果 1 回合只能使用 1 次**：用过的话，场上的另一张同名卡也不能发动 -/
+theorem State.fieldOk_used (s : State) (i k : Nat) (c : SetCard) (f : FieldFx) (d : List Nat)
+    (ho : f.nameOnce = true) (h : s.used.contains (s.priority, c.card.name, .field k) = true) :
+    s.fieldOk i k c f d = false := by
+  cases h1 : s.fieldOk i k c f d with
+  | false => rfl
+  | true => rw [(State.fieldOk_spec h1).2.2.2.2.2.2.2.2.1 ho] at h; contradiction
+
+/-- **场上有人造人-念力震慑者**：表侧表示的陷阱卡的效果也不能发动（`EFFECT_CANNOT_TRIGGER`） -/
+theorem State.fieldOk_jinzo (s : State) (i k : Nat) (c : SetCard) (f : FieldFx) (d : List Nat)
+    (ht : c.card.kind.isTrap = true) (h : s.jinzoOn = true) : s.fieldOk i k c f d = false := by
+  cases h1 : s.fieldOk i k c f d with
+  | false => rfl
+  | true => rw [(State.fieldOk_spec h1).2.2.2.2.2.2.1 ht] at h; contradiction
+
+/-- 表侧表示的卡发动过之后还在原来的地方、表侧表示，记着用过第 `k` 个效果了（代价不动魔法与陷阱区） -/
+theorem Player.tap_spellTraps (p : Player) (i k : Nat) {c : SetCard} (h : p.spellTraps[i]? = some c)
+    (hu : c.faceUp = true) : (p.tap i k).spellTraps[i]? = some { c with spent := k :: c.spent } := by
+  have h1 : ∀ (l : List SetCard) (j : Nat), l[j]? = some c →
+      (updateAt (fun c => { c with spent := k :: c.spent }) l j)[j]? = some { c with spent := k :: c.spent } := by
+    intro l
+    induction l with
+    | nil => intro j hj; simp at hj
+    | cons a l ih =>
+      intro j hj
+      cases j with
+      | zero =>
+        simp only [List.getElem?_cons_zero, Option.some.injEq] at hj
+        subst hj
+        rfl
+      | succ j => exact ih j (by simpa using hj)
+  simpa only [Player.tap, h, hu, ↓reduceIte] using h1 _ _ h
+
+/-- 盖放的卡发动的同时用它的效果：和别的盖放的卡发动一样，离开原来的位置，在连锁上 -/
+theorem Player.tap_set (p : Player) (i k : Nat) {c : SetCard} (h : p.spellTraps[i]? = some c)
+    (hu : c.faceUp = false) : (p.tap i k).spellTraps = p.spellTraps.eraseIdx i := by
+  simp only [Player.tap, h, hu, Bool.false_eq_true, ↓reduceIte]
+  rfl
+
+/-- **发动的同时用的效果，算陷阱卡的发动**：之后「陷阱卡发动时」的卡（盗贼的七道具、陷阱处理班 A组）能发动 -/
+theorem State.activateField_set {s x : State} {i k : Nat} {t : Option Target} {d : List Nat} {c : SetCard}
+    (h : s.activateField i k t d = some x) (hc : (s.player s.priority).spellTraps[i]? = some c)
+    (hu : c.faceUp = false) (w : Side) : x.triggerOk w .trapActivated = true ∧
+      ∃ l ls, x.chain = l :: ls ∧ l.card = some c.card ∧ l.isTrap = true ∧ l.spellFx = false := by
+  obtain ⟨c', f, hc', -, -, -, -, l, ls, hch, hca, -, hsf, -, -, -, ht⟩ := State.activateField_facts h
+  rw [hc] at hc'
+  obtain rfl := Option.some.inj hc'
+  simp only [hu, Bool.false_eq_true, ↓reduceIte, Bool.not_false] at hca hsf ht
+  exact ⟨by simp [State.triggerOk, hch, ht], l, ls, hch, hca, ht, hsf⟩
+
+/-- **结算之后那张卡表侧表示留在场上**，用原来的编号，不连着怪兽，记着这回合用过这个效果了（`Base.spent`） -/
+theorem State.settle_with {t s : State} {l : Link} {c : Card} {b : Base} (hc : l.card = some c)
+    (hb : l.base = some b) (hp : c.kind.persistent = true) (hg : l.effect.grabs = false) :
+    t.settle s l = t.place l.who c l.src none (s.jamIds l.effect l.ref) b.spent := by
+  simp [State.settle, State.attachTo, Link.spent, hc, hb, hp, hg]
+
+/-- 那张卡这时在连锁上，不看它在不在场上（`State.baseOff` 只管表侧表示的卡的效果）；陷阱卡的效果被无效的话和别的
+陷阱卡一样（`State.trapNegated`） -/
+theorem State.baseOff_card {s : State} {l : Link} {c : Card} (hc : l.card = some c) : s.baseOff l = false := by
+  unfold State.baseOff
+  split <;> simp [hc]
+
+/-- **魔法陷阱卡的效果不是怪兽的效果**：发动之后，「怪兽的效果发动时」的卡不能发动 -/
+theorem State.activateField_not_monsterEffect {s x : State} {i k : Nat} {t : Option Target} {d : List Nat}
+    (h : s.activateField i k t d = some x) (w : Side) (opp : Bool) :
+    x.triggerOk w (.monsterEffect opp) = false := by
+  obtain ⟨c, f, -, -, -, -, -, l, ls, hch, hca, -, hsf, -⟩ := State.activateField_facts h
+  cases ht : x.triggerOk w (.monsterEffect opp) with
+  | false => rfl
+  | true =>
+    obtain ⟨l', ls', hch', hca', hsf', -⟩ := (State.triggerOk_monsterEffect _ _ _).1 ht
+    rw [hch] at hch'
+    obtain ⟨rfl, rfl⟩ := List.cons.inj hch'
+    rw [hsf] at hsf'
+    simp [hca, hsf'] at hca'
+
+/-- 效果的来源是那张卡：陷阱卡的效果的话是陷阱卡（「不受陷阱卡的效果影响」的怪兽不受影响） -/
+theorem Link.source_base {l : Link} {b : Base} (hc : l.card = none) (hb : l.base = some b) :
+    l.source = .of l.who (some b.card.kind) l.spellFx l.effect l.mon := by
+  simp [Link.source, hc, hb]
+
+/-- 效果不处理的话（`State.baseOff`），那一环什么都不做 -/
+theorem State.resolveBody_baseOff {s : State} {neg : List Nat} {pos : Nat} {l : Link} (h : s.baseOff l = true) :
+    s.resolveBody neg pos l = (s.skipLink (decide (pos ∈ neg)) l, neg) := by
+  have h1 : s.monNegated l = true := by simp [State.monNegated, h]
+  unfold State.resolveBody
+  simp [h1]
+
+/-- **结算时那张卡已经不在场上**（连锁旋风）：效果不处理 -/
+theorem State.baseOff_gone {s : State} {l : Link} {b : Base} (hc : l.card = none) (hb : l.base = some b)
+    (h : ∀ c ∈ (s.player l.who).spellTraps, c.id = b.id → c.faceUp = false) : s.baseOff l = true := by
+  have h1 : ((s.player l.who).spellTraps.any fun c => c.id == b.id && c.faceUp && !s.auraOff c) = false := by
+    simp only [List.any_eq_false, Bool.and_eq_true, beq_iff_eq, not_and]
+    intro c hc h2
+    simp [h c hc h2.1] at h2
+  simp [State.baseOff, ‹l.card = none›, hb, h1]
+
+/-- **结算时那张卡的效果被无效**（连锁王宫的通告、发动时已经无效）：效果不处理 -/
+theorem State.baseOff_negated {s : State} {l : Link} {b : Base} (hc : l.card = none) (hb : l.base = some b)
+    (h : l.negated = true ∨ ∀ c ∈ (s.player l.who).spellTraps, c.id = b.id → s.auraOff c = true) :
+    s.baseOff l = true := by
+  rcases h with h | h
+  · simp [State.baseOff, hc, hb, h]
+  · have h1 : ((s.player l.who).spellTraps.any fun c => c.id == b.id && c.faceUp && !s.auraOff c) = false := by
+      simp only [List.any_eq_false, Bool.and_eq_true, beq_iff_eq, not_and]
+      intro c hc h2
+      simp [h c hc h2.1]
+    simp [State.baseOff, ‹l.card = none›, hb, h1]
+
+/-- **「发动时和效果处理时」的条件**（木乃伊的呼声、金刚真力）：结算时不满足的话效果不处理；
+只在发动时看的（物体显形）不管 -/
+theorem State.baseOff_still {s : State} {l : Link} {b : Base} (hc : l.card = none) (hb : l.base = some b)
+    (hs : b.fx.still = true) (h : s.fieldEmpty l.who b.fx = false) : s.baseOff l = true := by
+  simp [State.baseOff, hc, hb, hs, h]
+
+/-- 那张卡还表侧表示在场上，效果没有被无效，条件（要看的话）还满足：效果正常处理 -/
+theorem State.baseOff_on {s : State} {l : Link} {b : Base} {c : SetCard} (hb : l.base = some b)
+    (hn : l.negated = false) (hc : c ∈ (s.player l.who).spellTraps) (hi : c.id = b.id) (hu : c.faceUp = true)
+    (ha : s.auraOff c = false) (hs : b.fx.still = true → s.fieldEmpty l.who b.fx = true) : s.baseOff l = false := by
+  have h1 : ((s.player l.who).spellTraps.any fun c => c.id == b.id && c.faceUp && !s.auraOff c) = true :=
+    List.any_eq_true.2 ⟨c, hc, by simp [hi, hu, ha]⟩
+  simp only [State.baseOff, hb, hn, h1, Bool.not_true, Bool.or_self, Bool.false_or, Bool.and_eq_false_iff,
+    Bool.not_eq_false']
+  refine Or.inr ?_
+  cases hs' : b.fx.still
+  · exact Or.inl rfl
+  · exact Or.inr (hs hs')
+
+/-- 离开场上的卡用过几次效果不记着：放到场上的卡（`Card.toFaceUp`、`Card.toSet`）都没用过 -/
+theorem Card.toFaceUp_spent (c : Card) : c.toFaceUp.spent = [] ∧ c.toSet.spent = [] := ⟨rfl, rfl⟩
 
 end YuGiOh

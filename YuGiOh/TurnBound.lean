@@ -163,7 +163,7 @@ def Link.leaveRes (l : Link) : Nat :=
 魔法陷阱卡多算 4，是因为从墓地把怪兽卡加入手卡的效果（龙破坏之证）结算时预算会增加 82：
 发动这张卡减少的 86 要比这一环的 83 加上打开的窗口的 2 多。
 还能发动墓地的效果的次数（`Player.effectsLeft`）每次 90：发动时用掉，比连锁的一环最多增加的 `1 + 86`
-加上窗口的 2 多（`State.activateGrave_budget`）。
+加上窗口的 2 多（`State.activateGrave_budget`；场上的魔法陷阱卡自己的效果也用它，`State.activateField_budget`）。
 表侧表示的、有「从场上送去墓地时」诱发的效果的卡（`leaveUps`）每张 4：送去墓地时变成诱发了的效果的 4 -/
 def Player.weight (p : Player) : Nat :=
   82 * (p.hand.length + p.deck.length + faceDowns p.spellTraps + p.extra.length) +
@@ -3642,8 +3642,8 @@ theorem State.core_skipLink {s : State} {negated : Bool} {l : Link} {k : Nat} (h
   · exact Nat.le_trans (State.core_modifyPlayer (fun _ => rfl) h) (Nat.le_add_right _ _)
 
 /-- 表侧表示的卡放到魔法与陷阱区：有「从场上送去墓地时」诱发的效果的话 +4（`leaveUps`），别的不变 -/
-theorem State.core_place {t : State} {who : Side} {c : Card} {src a : Option Nat} {js : List Nat} {k : Nat}
-    (h : t.core ≤ k) : (t.place who c src a js).core ≤ k + 4 * c.leaveRes := by
+theorem State.core_place {t : State} {who : Side} {c : Card} {src a : Option Nat} {js sp : List Nat} {k : Nat}
+    (h : t.core ≤ k) : (t.place who c src a js sp).core ≤ k + 4 * c.leaveRes := by
   unfold State.place
   dsimp only
   generalize ht : (if c.kind.isField = true then
@@ -6394,6 +6394,155 @@ theorem State.activateGrave_budget {s x : State} {i : Nat} {t : Option Target} {
           · contradiction
       · contradiction
 
+/-! ## 场上的魔法陷阱卡自己的效果 -/
+
+theorem faceDowns_updateAt_spent (g : SetCard → List Nat) (l : List SetCard) (i : Nat) :
+    faceDowns (updateAt (fun c => { c with spent := g c }) l i) = faceDowns l := by
+  induction l generalizing i with
+  | nil => rfl
+  | cons c cs ih =>
+    cases i with
+    | zero => rfl
+    | succ i =>
+      have := ih i
+      simp only [faceDowns, updateAt, List.countP_cons] at this ⊢
+      rw [this]
+
+theorem leaveUps_updateAt_spent (g : SetCard → List Nat) (l : List SetCard) (i : Nat) :
+    leaveUps (updateAt (fun c => { c with spent := g c }) l i) = leaveUps l := by
+  induction l generalizing i with
+  | nil => rfl
+  | cons c cs ih =>
+    cases i with
+    | zero => rfl
+    | succ i =>
+      have := ih i
+      simp only [leaveUps, updateAt, List.countP_cons] at this ⊢
+      rw [this]
+
+/-- 用魔法与陷阱区的第 `i` 张卡的效果（`Player.tap`）：表侧表示的卡只记下「1 回合 1 次」，预算不变；盖放的卡离开
+原来的位置（至少 -82） -/
+theorem Player.tap_weight (p : Player) (i k : Nat) {c : SetCard} (hc : p.spellTraps[i]? = some c) :
+    (p.tap i k).weight + 82 * (!c.faceUp).toNat ≤ p.weight := by
+  unfold Player.tap
+  simp only [hc]
+  split
+  · rename_i h
+    simp only [h, Player.weight, faceDowns_updateAt_spent, leaveUps_updateAt_spent, Bool.not_true, Bool.toNat_false,
+      Nat.mul_zero, Nat.add_zero, Nat.le_refl]
+  · rename_i h
+    have hf : c.faceUp = false := by simpa using h
+    have h1 := Player.leave_weight p false i c.card ⟨c, hc, hf⟩
+    rw [Player.swear_weight, Player.lockName_weight]
+    simp only [hf, Bool.not_false, Bool.toNat_true]
+    omega
+
+theorem Player.tap_hand (p : Player) (i k : Nat) : (p.tap i k).hand = p.hand := by
+  unfold Player.tap
+  split
+  · split <;> rfl
+  · rfl
+
+/-- 发动场上的魔法陷阱卡的效果、支付代价：用掉 `FieldFx.units` 次（每次 -90），丢弃的手卡每张 -82，
+解放的怪兽离场不会增加；盖放的卡发动的同时用它的效果的话，那张卡离开原来的位置，至少 -82 -/
+theorem State.fieldPaid_core (s : State) (i k : Nat) (f : FieldFx) (d : List Nat) {c : SetCard}
+    (hc : (s.player s.priority).spellTraps[i]? = some c)
+    (h : f.units ≤ (s.player s.priority).effectsLeft) :
+    (s.fieldPaid i k f d).core + (90 * f.units + 82 * (f.cost.discarded d (s.player s.priority)).length +
+      82 * (!c.faceUp).toNat) ≤ s.core := by
+  have h1 := Cost.pay_weight_discarded f.cost d (((s.player s.priority).spend f.units).tap i k)
+  have h2 := Player.spend_weight _ h
+  have h3 := Player.tap_weight ((s.player s.priority).spend f.units) i k (c := c) hc
+  have h4 : f.cost.discarded d (((s.player s.priority).spend f.units).tap i k) =
+      f.cost.discarded d (s.player s.priority) := by
+    cases f.cost <;> first | rfl | simp only [Cost.discarded, Player.tap_hand] <;> rfl
+  rw [h4] at h1
+  have h5 := State.modifyPlayer_core_sub s s.priority
+    (fun p => f.cost.pay d ((p.spend f.units).tap i k))
+    (90 * f.units + 82 * (f.cost.discarded d (s.player s.priority)).length + 82 * (!c.faceUp).toNat) (by omega)
+  have h6 := State.payTributes_core
+    (s.modifyPlayer s.priority fun p => f.cost.pay d ((p.spend f.units).tap i k)) s.priority f.cost d
+  unfold State.fieldPaid
+  omega
+
+theorem State.fieldPaid_window (s : State) (i k : Nat) (f : FieldFx) (d : List Nat) :
+    (s.fieldPaid i k f d).window = s.window := by
+  unfold State.fieldPaid State.payTributes
+  split
+  · cases s.priority <;> rfl
+  · exact (State.wc_removeSpellTraps (State.wc_modifyPlayer (State.SameWC.refl s))).1
+  · cases s.priority <;> rfl
+
+theorem chainWeight_leaveGraves (side : Side) (js : List Nat) (ls : List Link) :
+    chainWeight (ls.map fun l => js.foldr (fun j l => l.leaveGrave side j) l) = chainWeight ls := by
+  have h : ∀ l : Link, (js.foldr (fun j l => l.leaveGrave side j) l).weight = l.weight := by
+    intro l
+    induction js with
+    | nil => rfl
+    | cons j js ih => simp only [List.foldr_cons, Link.weight_leaveGrave, ih]
+  induction ls with
+  | nil => rfl
+  | cons l ls ih =>
+    simp only [chainWeight, List.map_cons, List.sum_cons, h] at ih ⊢
+    rw [ih]
+
+/-- **发动场上的魔法陷阱卡自己的效果**：用掉还能发动的次数（`FieldFx.units`：-90，效果会让局面变大的话再 -90），
+代价丢弃的手卡每张 -82（它们诱发的效果每个 +4），解放的怪兽诱发的效果用的是它们留着的预算；
+连锁多一环（+1 + `Effect.growth`），窗口最多 +2。盖放的卡发动的同时用它的效果的话，那张卡离开原来的位置（-82），
+这一环因为它最多再 +4（`Link.leaveRes`） -/
+theorem State.activateField_budget {s x : State} {i k : Nat} {t : Option Target} {d : List Nat}
+    (h : s.activateField i k t d = some x) : x.budget < s.budget := by
+  unfold State.activateField at h
+  cases hc : (s.player s.priority).spellTraps[i]? with
+  | none => simp [hc] at h
+  | some c =>
+    simp only [hc] at h
+    cases hg : c.card.fieldFx[k]? with
+    | none => simp [hg] at h
+    | some f =>
+      simp only [hg] at h
+      split at h
+      · rename_i hok
+        simp only [State.fieldOk, Bool.and_eq_true, decide_eq_true_eq] at hok
+        have hcore := State.fieldPaid_core s i k f d hc hok.1.1.2
+        cases hr : (s.fieldPaid i k f d).refFor s.priority f.effect t with
+        | none => simp [hr] at h
+        | some r =>
+          simp only [hr] at h
+          split at h
+          · simp only [Option.some.injEq] at h
+            have hfw : pendWeight (if f.send then [] else discardFires s.priority false false
+                (f.cost.discarded d (s.player s.priority))) ≤
+                4 * (f.cost.discarded d (s.player s.priority)).length := by
+              split
+              · exact Nat.zero_le _
+              · exact discardFires_weight _ _ _ _
+            generalize (if f.send then [] else discardFires s.priority false false
+              (f.cost.discarded d (s.player s.priority))) = fires at h hfw
+            have hf := pendWeight_filter_le ((s.fieldPaid i k f d).pending ++ fires) (fun p => !p.misses)
+            rw [pendWeight_append] at hf
+            have hwin : windowWeight (some (s.window.getD .activation)) =
+                windowWeight (s.fieldPaid i k f d).window := by
+              rw [State.fieldPaid_window]
+              exact windowWeight_getD s.window
+            have hcl := chainWeight_leaveGraves s.priority (f.cost.exiled d) s.chain
+            have hw := State.windowBudget_le x
+            have hu : f.effect.growth + 90 ≤ 90 * f.units := by
+              unfold FieldFx.units Effect.units
+              omega
+            have hl : (match (if c.faceUp then none else some c.card : Option Card) with
+                | some c => c.leaveRes
+                | none => 0) ≤ (!c.faceUp).toNat := by
+              cases c.faceUp
+              · exact c.card.leaveRes_le
+              · exact Nat.le_refl _
+            subst h
+            simp only [State.budget, State.core, State.battleBudget, chainWeight, List.map_cons, List.sum_cons,
+              Link.weight, Link.leaveRes, Link.riseRes, Link.growth, pendWeight_nil] at hw hcore hcl ⊢
+            omega
+          · contradiction
+      · contradiction
+
 /-- 发动把自己特殊召唤的效果、支付代价：用掉 `Rise.units` 次（每次 -90），丢弃的手卡每张 -82。
 这张卡先从手卡拿开（-82 或者 -86），支付代价之后放回去 -/
 theorem Player.risePaid_weight {p : Player} {g : Bool} {i : Nat} {c : Card} (r : Rise) (d : List Nat)
@@ -6532,6 +6681,7 @@ theorem State.turnAction_budget {s x : State} {a : Action} (hw : s.window = none
   | choose t => simp [State.turnAction] at h
   | quick i t => simp [State.turnAction] at h
   | activateGrave i t d => simp [State.turnAction] at h
+  | activateField i k t d => simp [State.turnAction] at h
   | ignite i ts t => exact State.ignite_budget hw h
   | extraSummon i ts d z => exact State.extraSummon_budget hw h
 
@@ -6667,6 +6817,7 @@ theorem State.step_budget {s s' : State} {a : Action} (h : s.step a = some s') :
     | activateSet i t => exact State.activateFrom_budget hc
     | quick i t ds => exact State.quickEffect_budget hc
     | activateGrave i t d => exact State.activateGrave_budget hc
+    | activateField i k t d => exact State.activateField_budget hc
     | trigger k t => simp [State.stepMain] at hc
     | choose t => simp [State.stepMain] at hc
     | _ =>

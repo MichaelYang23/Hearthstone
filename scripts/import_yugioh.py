@@ -6827,6 +6827,154 @@ def with_leave(r: dict | None, lfx: dict) -> dict | None:
     return dict(r, leave=lfx)
 
 
+# The effects that a face-up Continuous Spell, Field Spell or Continuous Trap has on the field and that its controller
+# activates (`Card.fieldFx`, `FieldFx`): "Once per turn: You can ...", "You can ... You can only use this effect of "X"
+# once per turn." Those of a Spell are ignition effects (`Trigger.main`: EFFECT_TYPE_IGNITION with LOCATION_SZONE or
+# LOCATION_FZONE), those of a Continuous Trap are quick effects (`Trigger.free`: EFFECT_TYPE_QUICK_O with
+# EVENT_FREE_CHAIN). FIELD_FX_RE is the first sentence, FIELD_FX_TAIL what a sentence right after it says about it.
+FIELD_FX_RE = (r"(?:(?P<once>Once per turn)"
+               r"(?P<when>, during (?:the|your) Main Phase(?: or your opponent's Battle Phase)?)?"
+               r"(?:, if (?P<cond>[^:]+?))?(?:: You|, you) can "
+               r"|(?:During your Main Phase: )?You can (?!only))(?P<body>.+)")
+FIELD_TIMES = {"": None, ", during the Main Phase": ".main",
+               ", during your Main Phase or your opponent's Battle Phase": ".mainOrFoeBattle"}
+FIELD_FX_TAIL = {
+    'You can only use this effect of "%s" once per turn.': ("nameOnce",),
+    'You can only activate this effect of "%s" once per Chain.': ("chainOnce",),
+    # Call of the Mummy, Valhalla, Hall of the Fallen: `GetFieldGroupCount(tp,LOCATION_MZONE,0)` in the target
+    # (`chk==0`) and again in the operation
+    "You must control no monsters to activate and to resolve this effect.": ("noMonsters", "still"),
+}
+# "if your opponent controls a monster and you control no monsters": Herculean Power's script checks it again at
+# resolution (`FieldFx.still`), Teleport's does not
+FIELD_ALONE = "your opponent controls a monster and you control no monsters"
+FIELD_STILL = ("Herculean Power",)
+# Old texts with no limit on how often: the cost, then "to ..."
+FIELD_FX_OLD = r"(?:Tribute|Discard) \d+ .+ to inflict \d+ points of damage to your opponent's Life Points\."
+THEN = r"(?:; |, then | to )"
+FIELD_COSTS = [
+    (r"Discard (\d+) (.+?)(?: Card from your hand)?" + THEN, lambda m: field_hand(m[1], m[2])),
+    (r"Send (\d+) (.+?) from your hand to the (?:GY|Graveyard)" + THEN, lambda m: field_hand(m[1], m[2])),
+    (r"Banish (?:a total of )?(\d+) (.+?) from your (?:GY|Graveyard)" + THEN,
+     lambda m: f".banishGY {m[1]} {cost_filter(m[2].replace(' and/or ', ' or '))}"),
+    (r"Tribute (\d+) (.+?)(?: you control| on your side of the field)?" + THEN, lambda m: spell_tribute(m[1], m[2])),
+    (r"Pay (\d+) (?:LP|Life Points)" + THEN, lambda m: f".payLP {m[1]}"),
+]
+FIELD_DOES = [
+    # the three "Sealing Ceremony" traps
+    (r"Target 1 " + GRAVE_WHAT + r" in your opponent's (?:GY|Graveyard); banish that target\.",
+     lambda m: f".banishGrave {grave_filter(m[1])}"),
+    (r"Target up to (\d+) cards in the opponent's (?:GY|Graveyard); banish those targets\.",
+     lambda m: f".banishGraves {{ sort := .any }} {m[1]}"),
+    # Core Transport Unit
+    (r'Add 1 "([^"]+)" from your Deck to your hand\.', lambda m: f".search {name_filter(m[1])} false false"),
+    # Ocean of Regeneration (it is destroyed during the End Phase): `c:IsAttackBelow(1000)` of a card in the GY
+    (rf"Target 1 ({ATTR_RE}|{RACE_RE}) monster with (\d+) or less (ATK|DEF) in your (?:GY|Graveyard); "
+     r"Special Summon it\.",
+     lambda m: f".reborn true {card_filter(m[1], **stat_limit(m[2], m[3]))}"),
+    # Core Overclock: `Duel.IsExistingMatchingCard(...,LOCATION_MZONE,0,1,nil)`, no target
+    (r'Have all face-up ("[^"]+") monsters you control gain (\d+) ATK, until the end of this turn\.',
+     lambda m: f".raise {{ f := {boost_filter(m[1])}, n := {m[2]}, need := true }}"),
+]
+
+
+def field_hand(n: str, what: str) -> str:
+    """The `Cost.discard` of a field effect: also a card by its name (""Iron Core of Koa'ki Meiru"")."""
+    if (m := re.fullmatch(r'"([^"]+)"', what)) and m[1] in ZH_BY_EN:
+        return f".discard {n} {name_filter(m[1])}"
+    # Dark Contract with the Witch: ""D/D" or "Dark Contract" card", `c:IsSetCard(0xaf,0xae)`, Spells and Traps too
+    if m := re.fullmatch(r'("[^"]+" or "[^"]+") card', what):
+        return f".discard {n} {card_filter(m[1], sort='.any')}"
+    return hand_cost(n, what)
+
+
+def field_does(body: str) -> tuple[str, str | None]:
+    """The `Effect` and the `Cost` of the text of a field effect: one of FIELD_COSTS and then a text of FIELD_DOES or of
+    a Normal Spell without a cost (`SPELL_TEMPLATES`)."""
+    body, cost = body[0].upper() + body[1:], None
+    for pat, make in FIELD_COSTS:
+        if m := re.match(pat, body):
+            cost, body = make(m), body[m.end()].upper() + body[m.end() + 1:]
+            break
+    r = match_template(FIELD_DOES, body) or match_template(SPELL_TEMPLATES, body)
+    if r is None or isinstance(r, dict) or (len(as_tuple(r)) > 1 and as_tuple(r)[1]):
+        raise Unsupported(body)
+    from_hand = (".summonCard .hand", ".summonCard { fromHand")
+    if cost and cost.startswith(".discard") and as_tuple(r)[0].startswith(from_hand):
+        raise Unsupported(f"a hand cost before a Special Summon from the hand: {body}")     # as in `hand_cost_spell`
+    return as_tuple(r)[0], cost
+
+
+def field_fx_of(c: dict, text: str) -> tuple[str, list[dict]]:
+    """The text `text` of a Continuous or Field Spell or a Continuous Trap without the effects it has on the field
+    (FIELD_FX_RE, FIELD_FX_OLD), and those effects (`FieldFx`, as dicts)."""
+    trap, name = c["cardType"] == "Trap", c["name"]["en"]
+    tails = {k.replace("%s", name): v for k, v in FIELD_FX_TAIL.items()}
+    rest, out, sents = [], [], sentences(text)
+    while sents:
+        x = sents.pop(0)
+        m = re.fullmatch(FIELD_FX_RE, x)
+        flags, extra = {"once"} if m and m["once"] else set(), {}
+        n = 0
+        while m and n < len(sents) and sents[n] in tails:
+            flags |= set(tails[sents[n]])
+            n += 1
+        try:
+            if not m and not re.fullmatch(FIELD_FX_OLD, x):
+                raise Unsupported(x)
+            if m and m["when"] and m["when"] != ", during your Main Phase":
+                extra["time"] = FIELD_TIMES[m["when"]]
+            elif m and trap and (m["when"] or x.startswith("During your Main Phase")):
+                raise Unsupported(x)
+            if m and m["cond"] == FIELD_ALONE:
+                flags |= {"noMonsters", "oppMonsters"} | ({"still"} if name in FIELD_STILL else set())
+            elif m and m["cond"]:
+                extra["ifControl"] = field_cond(m["cond"])
+            effect, cost = field_does(m["body"] if m else x)
+        except Unsupported:
+            rest.append(x)
+            continue
+        del sents[:n]
+        out.append({"trigger": ".free" if trap else ".main", "effect": effect, "cost": cost,
+                    "send": send_cost(x[:1].lower() + x[1:], cost), "flags": flags, **extra})
+    return (" ".join(rest), out) if out else (text, [])
+
+
+def with_field(c: dict, classify, rest: str, fxs: list[dict]) -> dict | None:
+    """The classification of a card whose text is `rest` and the field effects `fxs`: the rest must put the card on the
+    field with no effect on activation (`.nothing`, also with `Aura`s) and have no hard once per turn (`Card.once`:
+    `Player.locked` would stop the field effects too)."""
+    # Celestia: "All Wyrm-Type monsters gain" without "on the field" (both fields in the script)
+    rest = re.sub(r"^All (\S+) monsters gain ", r"All \1 monsters on the field gain ", rest)
+    r = {"effect": ".nothing", "cost": None, "once": False, "oath": (), "cond": "", "send": False} if not rest \
+        else classify(dict(c, text=dict(c["text"], en=rest)))
+    if (r is None or r["effect"] != ".nothing"
+            or any(r.get(k) for k in ("once", "oath", "limit", "mercy", "alt", "field"))):
+        return None
+    return dict({"trigger": ".free"} if c["cardType"] == "Trap" else {}, **dict(r, field=fxs))
+
+
+def lean_field(f: dict) -> str:
+    """The `FieldFx` as a Lean structure instance."""
+    ctl = f"{f['ifControl'][1]}" if f.get("ifControl") else ""
+    return ("{ " + (f'trigger := {f["trigger"]}, ' if f["trigger"] != ".main" else "") + f'effect := {f["effect"]}'
+            + (f', cost := {f["cost"]}' if f["cost"] else "") + (", send := true" if f["send"] else "")
+            + "".join(f", {k} := true" for k in ("noMonsters", "oppMonsters", "still") if k in f["flags"]) + ctl
+            + (f', time := {f["time"]}' if f.get("time") else "")
+            + "".join(f", {k} := true" for k in ("once", "nameOnce", "chainOnce") if k in f["flags"]) + " }")
+
+
+def field_zh(f: dict) -> str:
+    """When the field effect `f` can be activated, for COVERAGE.md."""
+    when = "自己的主要阶段（起动效果）" if f["trigger"] == ".main" else \
+        {None: "双方的回合", ".main": "双方的主要阶段",
+         ".mainOrFoeBattle": "自己的主要阶段、对方的战斗阶段"}[f.get("time")] + "（诱发即时效果）"
+    conds = [("noMonsters", "自己场上没有怪兽"), ("oppMonsters", "对方场上有怪兽"), ("still", "效果处理时也要满足")]
+    limits = [("once", "1 回合 1 次"), ("nameOnce", "按卡名 1 回合 1 次"), ("chainOnce", "按卡名同一连锁上 1 次")]
+    return "、".join([when] + [z for k, z in conds if k in f["flags"]]
+                     + ([f["ifControl"][2]] if f.get("ifControl") else []) + [z for k, z in limits if k in f["flags"]])
+
+
 # Spirit monsters (`MonsterSpec.spirit`): "Cannot be Special Summoned." (EFFECT_SPSUMMON_CONDITION with aux.FALSE,
 # `MonsterSpec.noSpecial`) and the return to the hand during the End Phase of the turn the card was Normal Summoned or
 # flipped face-up (`aux.EnableSpiritReturn`), after the turn the model covers, in any order with the other effects;
@@ -8005,6 +8153,10 @@ def classify_spell(c: dict) -> dict | None:
     rest, lfx = leave_of(c.get("text", {}).get("en", ""))
     if lfx:
         return with_leave(classify_spell(dict(c, text=dict(c["text"], en=rest))) if rest else None, lfx)
+    if c["property"] in ("Continuous", "Field"):
+        rest, fxs = field_fx_of(c, text)
+        if fxs:
+            return with_field(c, classify_spell, rest, fxs)
     text, oath = oath_of(c.get("text", {}).get("en", ""))
     text, once = once_per_turn(c, text)
     # Violet Crystal: "(This card is not treated as a "Crystal" card.)" only says what it is not.
@@ -8053,6 +8205,10 @@ def classify_trap(c: dict) -> dict | None:
     rest, lfx = leave_of(c.get("text", {}).get("en", ""))
     if lfx:
         return with_leave(classify_trap(dict(c, text=dict(c["text"], en=rest))) if rest else None, lfx)
+    if c["property"] == "Continuous":
+        rest, fxs = field_fx_of(c, text)
+        if fxs:
+            return with_field(c, classify_trap, rest, fxs)
     text, oath = oath_of(c.get("text", {}).get("en", ""))
     text, once = once_per_turn(c, text)
     r = match_template(templates[c["property"]], text)
@@ -8336,6 +8492,7 @@ def render_lean(header: dict, monsters: list, extras: list, spells: list, traps:
     graves = sum(1 for c, _ in monsters + [(c, r) for c, (r, _) in extras] + spells + traps if grave_row(c))
     rises = sum(1 for _, r in monsters if any(x.startswith("rise := ") for x in r[0]))
     leaves = sum(1 for c, r in spells + traps if r.get("leave"))
+    fields = sum(1 for c, r in spells + traps if r.get("field"))
     hand = sum(1 for _, (k, h, t, g, q) in monsters if h and h[0] != ".main")
     hand_igns = sum(1 for _, (k, h, t, g, q) in monsters if h and h[0] == ".main")
     trigs = sum(1 for _, (k, h, t, g, q) in monsters if t)
@@ -8388,6 +8545,8 @@ def render_lean(header: dict, monsters: list, extras: list, spells: list, traps:
         f"* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：{len(traps)} 张（通常、反击、永续陷阱）；",
         f"* 上面的卡里，最后还有一个把墓地的这张卡除外发动的效果（`GraveFx`）的：{graves} 张（银河旋风、马头鬼……）；",
         f"* 上面的怪兽里，还有一个从手卡、墓地把自己特殊召唤的效果（`Rise`）的：{rises} 张（银河战士、僵尸带菌者……）；",
+        f"* 上面的永续魔法、场地魔法、永续陷阱里，有表侧表示在场上时发动的效果（`FieldFx`）的：{fields} 张"
+        "（神之居城-瓦尔哈拉、水遁封印式……）；",
         f"* 上面的魔法陷阱卡里，最后还有一个这张卡离场时诱发的效果（`LeaveFx`）的：{leaves} 张（黑项链、风魔手里剑……）；",
         f"* 上面的卡里，有的句子只说抽卡阶段、准备阶段或者结束阶段的事（在建模的回合之外），没有写进来的：{len(outside)} 张"
         f"（其中 {outside_only} 张怪兽没有别的效果）；其余的句子照上面的条件判断。结束阶段给与对方伤害的卡不收录，"
@@ -8461,6 +8620,7 @@ def render_lean(header: dict, monsters: list, extras: list, spells: list, traps:
                 + (f', alt := [{", ".join(r["alt"])}]' if r.get("alt") else "")
                 + (", sendCost := true" if r.get("send") else "")
                 + (f', graveFx := some {lean_grave(r["grave"])}' if r.get("grave") else "")
+                + (f', fieldFx := [{", ".join(map(lean_field, r["field"]))}]' if r.get("field") else "")
                 + (f', leaveFx := some {lean_leave(r["leave"])}' if r.get("leave") else "")
                 + (f', bond := {r["bond"]}' if r.get("bond") else "")
                 + (f', limit := {r["limit"]}' if r.get("limit") else "")
@@ -8546,10 +8706,11 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
          "其余的部分和效果怪兽的条件一样"),
         ("魔法卡", len(spells), sum(kinds[f"{k} Spell"] for k in SPELL_ZH),
          "通常、速攻、永续、装备、场地、仪式魔法：效果文本整段符合一个模板（仪式魔法：仪式召唤收录了的仪式怪兽，"
-         "或者某个属性的任意仪式怪兽；最后可以再有一个把墓地的这张卡除外发动的效果，或者一个这张卡离场时诱发的效果）"),
+         "或者某个属性的任意仪式怪兽；最后可以再有一个把墓地的这张卡除外发动的效果，或者一个这张卡离场时诱发的效果；"
+         "永续、场地魔法还可以有在场上发动的效果，`FieldFx`）"),
         ("陷阱卡", len(traps), sum(kinds[f"{k} Trap"] for k in TRAP_ZH),
          "通常、反击、永续陷阱：效果文本整段符合一个模板（最后可以再有一个把墓地的这张卡除外发动的效果，"
-         "或者一个这张卡离场时诱发的效果）"),
+         "或者一个这张卡离场时诱发的效果；永续陷阱还可以有在场上发动的效果，`FieldFx`）"),
     ])
     out += ["", "### 仪式怪兽", ""]
     out += table(("卡名", "英文名", "等级", "攻 / 守"), [
@@ -8616,6 +8777,13 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
         (zh_name(c), c["name"]["en"], kind_zh, grave_zh(g), f'`{g["effect"]}`', code(g["cost"]))
         for kind_zh, items in (("怪兽", monsters + [(c, r) for c, (r, _) in extras]), ("魔法", spells), ("陷阱", traps))
         for c, _ in items if (g := grave_row(c))])
+    out += ["", "### 场上的魔法陷阱卡的效果", "",
+            "永续魔法、场地魔法、永续陷阱表侧表示在场上时，它们的控制者发动的效果（`FieldFx`、`Action.activateField`）；"
+            "发动之后卡留在场上。", ""]
+    out += table(("卡名", "英文名", "种类", "时点和条件", "`Effect`", "代价"), [
+        (zh_name(c), c["name"]["en"], kind_zh[c["property"]], field_zh(f), f'`{f["effect"]}`',
+         code(f["cost"]) + ("（送去墓地，不是丢弃）" if f["send"] else ""))
+        for kind_zh, items in ((SPELL_ZH, spells), (TRAP_ZH, traps)) for c, r in items for f in r.get("field") or ()])
     out += ["", "### 把自己特殊召唤的效果", "",
             "在手卡或者墓地发动的起动效果（`Rise`、`Action.rise`）；怪兽的其他效果在上面别的表里。", ""]
     out += table(("卡名", "英文名", "在哪里发动", "发动条件", "代价", "另外的效果", "特殊召唤之后", "1 回合 1 次"), [

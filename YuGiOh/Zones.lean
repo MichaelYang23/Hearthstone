@@ -1332,6 +1332,8 @@ theorem State.attachTo_onField {t s : State} {l : Link} {a : Option Nat} (h : t.
   subst hid
   unfold State.attachTo at h
   split at h
+  · simp at h
+  split at h
   · rename_i f mid _ _
     cases h1 : t.me.monster? mid with
     | some m =>
@@ -1361,8 +1363,8 @@ theorem State.attachTo_onField {t s : State} {l : Link} {a : Option Nat} (h : t.
   · simp at h
 
 /-- 发动的卡表侧表示放到场上：场地魔法先把自己原来的场地魔法送去墓地 -/
-theorem State.ZonesOk.place {t : State} {who : Side} {c : Card} {src a : Option Nat} {js : List Nat} (h : t.ZonesOk)
-    (ha : ∀ id, a = some id → t.onField id) : (t.place who c src a js).ZonesOk := by
+theorem State.ZonesOk.place {t : State} {who : Side} {c : Card} {src a : Option Nat} {js sp : List Nat}
+    (h : t.ZonesOk) (ha : ∀ id, a = some id → t.onField id) : (t.place who c src a js sp).ZonesOk := by
   unfold State.place
   dsimp only
   generalize ht : (if c.kind.isField = true then
@@ -1400,7 +1402,7 @@ theorem State.ZonesOk.place {t : State} {who : Side} {c : Card} {src a : Option 
       revert hx
       show x ∈ ((t'.modifyPlayer who fun p => { p with spellTraps := p.spellTraps ++
         [{ id := src.getD t'.nextId, card := c, faceUp := true, attached := a,
-           jams := js }] }).player side).spellTraps → _
+           jams := js, spent := sp }] }).player side).spellTraps → _
       rw [State.player_modifyPlayer]
       split
       · intro hx
@@ -1958,6 +1960,101 @@ theorem State.ZonesOk.activateGrave {s x : State} {i : Nat} {t : Option Target} 
           · contradiction
       · contradiction
 
+/-- 记下用过了的卡（`Player.tap`）还在原来的地方：连着的怪兽、场地魔法的张数都不变；盖放的卡发动的话离开那里 -/
+theorem Player.tap_zones (p : Player) (i k : Nat) :
+    (∀ c ∈ (p.tap i k).spellTraps, ∃ c' ∈ p.spellTraps, c'.attached = c.attached) ∧
+      fieldCount (p.tap i k).spellTraps ≤ fieldCount p.spellTraps := by
+  have h : ∀ (l : List SetCard) (j : Nat),
+      (∀ c ∈ updateAt (fun c => { c with spent := k :: c.spent }) l j, ∃ c' ∈ l, c'.attached = c.attached) ∧
+        fieldCount (updateAt (fun c => { c with spent := k :: c.spent }) l j) = fieldCount l := by
+    intro l
+    induction l with
+    | nil => exact fun j => ⟨fun c hc => by simp [updateAt] at hc, rfl⟩
+    | cons a l ih =>
+      intro j
+      cases j with
+      | zero =>
+        refine ⟨fun c hc => ?_, by simp only [fieldCount, updateAt, List.countP_cons]⟩
+        rcases List.mem_cons.1 hc with rfl | hc
+        · exact ⟨a, List.mem_cons_self, rfl⟩
+        · exact ⟨c, List.mem_cons_of_mem _ hc, rfl⟩
+      | succ j =>
+        obtain ⟨h1, h2⟩ := ih j
+        refine ⟨fun c hc => ?_, ?_⟩
+        · rcases List.mem_cons.1 hc with rfl | hc
+          · exact ⟨c, List.mem_cons_self, rfl⟩
+          · obtain ⟨c', hc', he⟩ := h1 c hc
+            exact ⟨c', List.mem_cons_of_mem _ hc', he⟩
+        · simp only [fieldCount, updateAt, List.countP_cons] at h2 ⊢
+          rw [h2]
+  unfold Player.tap
+  split
+  · split
+    · exact ⟨(h _ _).1, Nat.le_of_eq (h _ _).2⟩
+    · have hs : (p.spellTraps.eraseIdx i).Sublist p.spellTraps := List.eraseIdx_sublist _ _
+      exact ⟨fun c hc => ⟨c, hs.subset hc, rfl⟩, hs.countP_le⟩
+  · exact ⟨fun c hc => ⟨c, hc, rfl⟩, Nat.le_refl _⟩
+
+theorem State.ZonesOk.tap {s : State} {side : Side} {i k : Nat} (h : s.ZonesOk) :
+    (s.modifyPlayer side (·.tap i k)).ZonesOk where
+  attached w c hc id hid := by
+    have hon : ∀ id, s.onField id → (s.modifyPlayer side (·.tap i k)).onField id := by
+      rintro id ⟨w, m, hm, hid⟩
+      refine ⟨w, m, ?_, hid⟩
+      have ht : ∀ p : Player, (p.tap i k).monsters = p.monsters := by
+        intro p
+        unfold Player.tap
+        split
+        · split <;> rfl
+        · rfl
+      rw [State.player_modifyPlayer]
+      split
+      · rw [ht]
+        exact hm
+      · exact hm
+    rw [State.player_modifyPlayer] at hc
+    split at hc
+    · obtain ⟨c', hc', he⟩ := (Player.tap_zones _ i k).1 c hc
+      exact hon id (h.attached _ c' hc' id (he.trans hid))
+    · exact hon id (h.attached _ c hc id hid)
+  field w := by
+    rw [State.player_modifyPlayer]
+    split
+    · exact Nat.le_trans (Player.tap_zones _ i k).2 (h.field _)
+    · exact h.field _
+
+/-- 发动场上的魔法陷阱卡自己的效果：卡留在场上，支付代价（丢弃手卡、解放怪兽之类），加入连锁 -/
+theorem State.ZonesOk.activateField {s x : State} {i k : Nat} {t : Option Target} {d : List Nat} (h : s.ZonesOk)
+    (hx : s.activateField i k t d = some x) : x.ZonesOk := by
+  unfold State.activateField at hx
+  dsimp only at hx
+  split at hx
+  · contradiction
+  · split at hx
+    · contradiction
+    · rename_i f _
+      have h1 : (s.fieldPaid i k f d).ZonesOk := by
+        have h2 : (((s.modifyPlayer s.priority (·.spend f.units)).modifyPlayer s.priority (·.tap i k)).modifyPlayer
+            s.priority (f.cost.pay d)).ZonesOk :=
+          State.ZonesOk.modifyPlayer (Cost.pay_monsters f.cost d) (Cost.pay_spellTraps f.cost d)
+            (State.ZonesOk.tap h.spend)
+        have h3 : (s.modifyPlayer s.priority fun p => f.cost.pay d ((p.spend f.units).tap i k)) =
+            ((s.modifyPlayer s.priority (·.spend f.units)).modifyPlayer s.priority (·.tap i k)).modifyPlayer
+              s.priority (f.cost.pay d) := by
+          cases s.priority <;> rfl
+        unfold State.fieldPaid
+        rw [h3]
+        exact State.ZonesOk.payTributes h2
+      split at hx
+      · split at hx
+        · contradiction
+        · split at hx
+          · simp only [Option.some.injEq] at hx
+            subst hx
+            exact State.ZonesOk.players h1 rfl rfl
+          · contradiction
+      · contradiction
+
 /-- 灵摆召唤：怪兽只会变多，魔法与陷阱区不变 -/
 theorem State.ZonesOk.pendulum {s x : State} {hs : List (Nat × Bool)} {up : Option (Nat × Bool × Zone)}
     (h : s.ZonesOk) (hx : s.pendulum hs up = some x) : x.ZonesOk := by
@@ -2106,6 +2203,7 @@ theorem State.ZonesOk.turnAction {s x : State} {a : Action} (h : s.ZonesOk) (hx 
   | choose t => simp [State.turnAction] at hx
   | quick i t ds => simp [State.turnAction] at hx
   | activateGrave i t d => simp [State.turnAction] at hx
+  | activateField i k t d => simp [State.turnAction] at hx
   | ignite i ts t =>
     simp only [State.turnAction] at hx
     unfold State.ignite at hx
@@ -2182,6 +2280,7 @@ theorem State.ZonesOk.step {s s' : State} {a : Action} (h : s.ZonesOk) (hs : s.s
     | activateSet i t => exact State.ZonesOk.activateFrom h hc
     | quick i t ds => exact State.ZonesOk.quickEffect h hc
     | activateGrave i t d => exact State.ZonesOk.activateGrave h hc
+    | activateField i k t d => exact State.ZonesOk.activateField h hc
     | trigger k t => simp [State.stepMain] at hc
     | choose t => simp [State.stepMain] at hc
     | _ =>

@@ -852,4 +852,682 @@ theorem puzzle540_revive_rules :
     [((s heraldicBeastUnicorn { hTSPsyhemuth with proper := true }).run up).isSome,
       ((s starryKnightRayel starryKnightRayel).run up).isSome] = [false, false] := by decide +kernel
 
+/-! ## 残局 541：质量加速器
+
+自己场上有双生精灵（攻 1900）和表侧表示的质量加速器（解放自己场上 1 只怪兽，给与对方 400 伤害，没有次数的限制），手卡有心变（得到对方
+1 只怪兽的控制权）和死者苏生；对手场上有青眼白龙（攻 3000）和恶魔召唤（攻 2500），基本分 3600。
+
+双生精灵先用质量加速器解放，再用死者苏生特殊召唤回来，能多解放一次。用心变得到青眼白龙，攻击恶魔召唤，双生精灵直接攻击，
+最后两只都解放：500 + 1900 + 400 × 3 = 3600。 -/
+
+def puzzle541 (lp : Nat) : State :=
+  State.setup { monsters := [geminiElf.toMonster], hand := [changeOfHeart, monsterReborn],
+                spellTraps := [faceUp massDriver] }
+    { lp, monsters := [blueEyesWhiteDragon.toMonster, summonedSkull.toMonster] }
+
+theorem puzzle541_line :
+    (puzzle541 3600).isLethal [.activate 0 (some (.take .opp 0 .main)), .pass, .pass,
+      .activateField 0 0 none [0], .pass, .pass, .activate 0 (some (.grave .mine 1)), .pass, .pass, .toBattle,
+      .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass,
+      .toMain2, .activateField 0 0 none [0], .pass, .pass, .activateField 0 0 none [0], .pass,
+      .pass] = true := by decide +kernel
+
+theorem puzzle541_wins : (puzzle541 3600).Wins := by win_search
+
+theorem puzzle541_lp3601 : ¬ (puzzle541 3601).Wins := by no_win_search
+
+/-- 质量加速器（解放自己场上 1 只怪兽，给与对方 400 伤害）：没有「1 回合 1 次」，里侧表示的怪兽也能解放。盖放着的、正在发动的还不是场上的表侧表示的
+卡，不能发动这个效果；它是起动效果，只能在自己的主要阶段、没有连锁的时候发动，战斗阶段不行。结果是（对手的基本分，自己的怪兽、魔法陷阱、墓地） -/
+theorem puzzle541_rules :
+    let s := State.setup { monsters := [geminiElf.toMonster, axeRaider.toMonster .faceDown],
+                           hand := [massDriver, galaxySerpent] } { lp := 3000 };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      (t.opp.lp, t.me.monsters.map (·.name), t.me.spellTraps.map (·.card.name), t.me.grave.map (·.name));
+    let up := [Action.activate 0 none, .pass, .pass];
+    let shoot := fun i => Action.activateField 0 0 none [i];
+    let r := fun (x : SetCard) => State.setup { monsters := [geminiElf.toMonster, axeRaider.toMonster .faceDown],
+                                                hand := [galaxySerpent],
+                                                spellTraps := [x, mysticalSpaceTyphoon.toSet] } { lp := 3000 };
+    let on := r (faceUp massDriver);
+    let off := r massDriver.toSet;
+    [see s (up ++ [shoot 0, .pass, .pass, shoot 0, .pass, .pass]), see s [shoot 0],
+      see s [.activate 0 none, .pass, shoot 0], see s (up ++ [.activateField 0 0 none]),
+      see s (up ++ [.activateField 0 1 none [0]]), see on [shoot 1, .pass, shoot 0],
+      see on [shoot 1, .pass, .pass, .toBattle, .pass, .pass, .toMain2, shoot 0, .pass, .pass], see off [shoot 0],
+      see on [.toBattle, shoot 0], see on [.toBattle, .pass, .pass, shoot 0]] =
+    [some (2200, [], ["质量加速器"], ["双生精灵", "巨斧袭击者"]), none, none, none, none, none, some (2200, [], ["质量加速器",
+      "旋风"], ["巨斧袭击者", "双生精灵"]), none, none, none] := by decide +kernel
+
+/-- 连锁旋风把质量加速器破坏的话，已经发动的效果也不处理了（永续、场地魔法陷阱要留在场上，效果才处理），解放的怪兽不会回来；手卡再发动一张，
+场上那一环也不会恢复。月之书不能以自己已经解放的怪兽为对象 -/
+theorem puzzle541_gone_rules :
+    let s := fun (x : Card) => State.setup { monsters := [geminiElf.toMonster], spellTraps := [faceUp massDriver],
+                                             hand := [massDriver] }
+      { lp := 3000, spellTraps := [x.toSet] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      (t.opp.lp, t.me.monsters.map (·.name), t.me.spellTraps.map (·.card.name), t.me.grave.map (·.name));
+    let hit := [Action.activateField 0 0 none [0], .activateSet 0 (some (.spellTrap .mine 0)), .pass, .pass];
+    [see (s mysticalSpaceTyphoon) hit, see (s mysticalSpaceTyphoon) (hit ++ [.activate 0 none, .pass, .pass]),
+      see (s bookOfMoon) [.activateField 0 0 none [0], .activateSet 0 (some (.monster .mine 0))],
+      see (s mysticalSpaceTyphoon) [.activateField 0 0 none [0], .pass, .pass]] =
+    [some (3000, [], [], ["双生精灵", "质量加速器"]), some (3000, [], ["质量加速器"], ["双生精灵", "质量加速器"]), none, some (2600,
+      [], ["质量加速器"], ["双生精灵"])] := by decide +kernel
+
+/-! ## 残局 542：零式魔导粉碎机和融合再生机构
+
+自己场上有表侧表示的融合再生机构（1 回合 1 次，丢弃 1 张手卡，从卡组、墓地把 1 张「融合」加入手卡）和零式魔导粉碎机（丢弃手卡 1 张
+魔法卡，给与对方 500 伤害），手卡有青眼白龙（攻 3000）、死者苏生和旋风，卡组有「融合」；对手场上盖放着神圣防护罩 -反射镜力-，基本分 3500。
+
+青眼白龙丢弃给融合再生机构，再用死者苏生特殊召唤；旋风破坏神圣防护罩 -反射镜力-，加入手卡的「融合」丢弃给零式魔导粉碎机：3000 + 500 = 3500。 -/
+
+def puzzle542 (lp : Nat) : State :=
+  State.setup { hand := [blueEyesWhiteDragon, monsterReborn, mysticalSpaceTyphoon],
+                spellTraps := [faceUp fusionRecyclingPlant, faceUp typeZeroMagicCrusher], deck := [polymerization] }
+    { lp, spellTraps := [mirrorForce.toSet] }
+
+theorem puzzle542_line :
+    (puzzle542 3500).isLethal [.activate 2 (some (.spellTrap .opp 0)), .pass, .pass,
+      .activateField 0 0 none [0], .pass, .pass, .choose (some (.deck 0 false)),
+      .activate 0 (some (.grave .mine 1)), .pass, .pass, .activateField 1 0 none [0], .pass, .pass, .toBattle,
+      .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide +kernel
+
+theorem puzzle542_wins : (puzzle542 3500).Wins := by win_search
+
+theorem puzzle542_lp3501 : ¬ (puzzle542 3501).Wins := by no_win_search
+
+/-- 零式魔导粉碎机（丢弃手卡 1 张魔法卡，给与对方 500 伤害）：不能丢弃怪兽。盖放的卡只是发动的话，要等处理完才能用效果；发动的同时就用效果也可以，这时
+卡在连锁上，不在场上（`puzzle542_set_rules`）。它是诱发即时效果：同一条连锁上能发动两次，战斗阶段、攻击宣言时也能发动。结果是（对手的基本分，手卡，墓地，魔法陷阱是不是表侧表示） -/
+theorem puzzle542_rules :
+    let s := State.setup { monsters := [geminiElf.toMonster], hand := [monsterReborn, geminiElf, polymerization],
+                           spellTraps := [typeZeroMagicCrusher.toSet] } { lp := 3000 };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      (t.opp.lp, t.me.hand.map (·.name), t.me.grave.map (·.name), t.me.spellTraps.map (·.faceUp));
+    let up := [Action.activateSet 0 none, .pass, .pass];
+    let shoot := fun i => Action.activateField 0 0 none [i];
+    [see s (up ++ [shoot 0, .pass, .pass]), see s (up ++ [shoot 1]), see s [shoot 0],
+      see s (up ++ [shoot 0, .pass, shoot 1, .pass, .pass]), see s [.activateSet 0 none, .pass, shoot 0],
+      see s (up ++ [.toBattle, shoot 0, .pass, .pass, shoot 1, .pass, .pass]),
+      see s (up ++ [.toBattle, .pass, .pass, .attack 0 none, shoot 0, .pass, .pass, .pass, .pass])] =
+    [some (2500, ["双生精灵", "融合"], ["死者苏生"], [true]), none, some (3000, ["双生精灵", "融合"], ["死者苏生"], []), some (2000,
+      ["双生精灵"], ["死者苏生", "融合"], [true]), none, some (2000, ["双生精灵"], ["死者苏生", "融合"], [true]), some (600,
+      ["双生精灵", "融合"], ["死者苏生"], [true])] := by decide +kernel
+
+/-- 对方回合也能发动对方场上表侧表示的零式魔导粉碎机：通常召唤成功时、战斗阶段开始时，连锁质量加速器时可以连发两次。场上有王宫的通告的话
+还能发动、照样付代价，效果无效；有人造人-念力震慑者的话不能发动。结果是自己的基本分、对手的手卡和墓地 -/
+theorem puzzle542_foe_rules :
+    let s := fun (m : Card) (x : SetCard) => State.setup { lp := 3000, monsters := [m.toMonster], spellTraps := [x],
+                                                           hand := [geminiElf] }
+      { hand := [monsterReborn, mysticalSpaceTyphoon], spellTraps := [faceUp typeZeroMagicCrusher] };
+    let see := fun (a : State) l => (a.run l).map fun t => (t.me.lp, t.opp.hand.map (·.name), t.opp.grave.map (·.name));
+    let shoot := Action.activateField 0 0 none [0];
+    [see (s geminiElf mirrorForce.toSet) [.summon 0 [], .pass, shoot, .pass, .pass],
+      see (s geminiElf mirrorForce.toSet) [.toBattle, .pass, shoot, .pass, .pass],
+      see (s geminiElf (faceUp massDriver)) [.activateField 0 0 none [0], shoot, .pass, shoot, .pass, .pass],
+      see (s geminiElf (faceUp royalDecree)) [.toBattle, .pass, shoot, .pass, .pass],
+      see (s jinzo mirrorForce.toSet) [.toBattle, .pass, shoot]] =
+    [some (2500, ["旋风"], ["死者苏生"]), some (2500, ["旋风"], ["死者苏生"]), some (2000, [], ["死者苏生", "旋风"]), some (3000,
+      ["旋风"], ["死者苏生"]), none] := by decide +kernel
+
+/-- 融合再生机构（丢弃 1 张手卡，从卡组、墓地把 1 张「融合」加入手卡）：代价支付之前，卡组、墓地就要有「融合」，所以不能丢弃仅有的那张
+再加入手卡；卡组还有一张的话，可以把丢弃的那张加回来。1 回合 1 次。结果是自己的手卡、卡组、墓地 -/
+theorem puzzle542_plant_rules :
+    let s := fun (d g : List Card) (h : Card) => State.setup { hand := [h, axeRaider], deck := d, grave := g,
+                                                               spellTraps := [faceUp fusionRecyclingPlant] } {};
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      [t.me.hand.map (·.name), t.me.deck.map (·.name), t.me.grave.map (·.name)];
+    let use := fun i => [Action.activateField 0 0 none [i], .pass, .pass];
+    let deck := [Action.choose (some (.deck 1 false))];
+    let grave := [Action.choose (some (.gy 0 false))];
+    [see (s [geminiElf, polymerization] [] geminiElf) (use 0 ++ deck),
+      see (s [] [polymerization] geminiElf) (use 0 ++ grave), see (s [geminiElf] [geminiElf] geminiElf) (use 0),
+      see (s [geminiElf] [] polymerization) (use 0),
+      see (s [geminiElf, polymerization] [] polymerization) (use 0 ++ grave),
+      see (s [geminiElf, polymerization] [] geminiElf) (use 0 ++ deck ++ use 0)] =
+    [some [["巨斧袭击者", "融合"], ["双生精灵"], ["双生精灵"]], some [["巨斧袭击者", "融合"], [], ["双生精灵"]], none, none,
+      some [["巨斧袭击者", "融合"], ["双生精灵", "融合"], []], none] := by decide +kernel
+
+/-- 「1 回合 1 次」是按场上的那张卡算的：两张水遁封印式可以各发动一次，同一张不能发动两次；「这个卡名的效果 1 回合只能用 1 次」（再生之海）
+是按卡名算的，两张也只能用一次，去掉这个记录的话第二张才能发动。结果是自己的怪兽、对手的墓地、自己的手卡 -/
+theorem puzzle542_once_rules :
+    let s := fun (c x : Card) (g : List Card) => State.setup
+      { hand := [x, x, x], grave := g, spellTraps := [faceUp c, faceUp c] } { grave := [geminiElf, axeRaider] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      [t.me.monsters.map (·.name), t.opp.grave.map (·.name), t.me.hand.map (·.name)];
+    let suit := fun i => [Action.activateField i 0 (some (.grave .opp 0)) [0], .pass, .pass];
+    let sea := fun i => [Action.activateField i 0 (some (.grave .mine 0)) [], .pass, .pass];
+    [see (s sealingCeremonyOfSuiton changeSlime []) (suit 0 ++ suit 1),
+      see (s sealingCeremonyOfSuiton changeSlime []) (suit 0 ++ suit 0),
+      see (s oceanOfRegeneration geminiElf [changeSlime, hyo]) (sea 0 ++ sea 1),
+      see (s oceanOfRegeneration geminiElf [changeSlime, hyo]) (sea 0),
+      (((s oceanOfRegeneration geminiElf [changeSlime, hyo]).run (sea 0)).map fun t => { t with used := [] }).bind
+        fun t => see t (sea 1)] =
+    [some [[], [], ["变形史莱姆"]], none, none, some [["变形史莱姆"], ["双生精灵", "巨斧袭击者"], ["双生精灵", "双生精灵", "双生精灵"]],
+      some [["变形史莱姆", "冰"], ["双生精灵", "巨斧袭击者"], ["双生精灵", "双生精灵", "双生精灵"]]] := by decide +kernel
+
+/-- 盖放的零式魔导粉碎机发动的同时用自己的效果：这一环算卡的发动。处理完卡表侧表示留在场上，没有次数限制，接着还能再用。对手的盗贼的七道具
+能无效这个发动并破坏它，丢弃的魔法卡不退回。有王宫的通告的话卡照样发动、留在场上，效果无效；有人造人-念力震慑者的话不能发动。手卡没有魔法卡就付不了代价，不能这样
+发动，只发动卡可以。结果是（对手的基本分，手卡、墓地、魔法陷阱，魔法陷阱是不是表侧表示） -/
+theorem puzzle542_set_rules :
+    let s := fun (l : List Card) (ms : List Monster) (x : SetCard) => State.setup
+      { hand := l, spellTraps := [typeZeroMagicCrusher.toSet] } { lp := 3000, monsters := ms, spellTraps := [x] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      (t.opp.lp, [t.me.hand.map (·.name), t.me.grave.map (·.name), t.me.spellTraps.map (·.card.name)],
+        t.me.spellTraps.map (·.faceUp));
+    let two := [monsterReborn, polymerization];
+    let shoot := Action.activateField 0 0 none [0];
+    [see (s two [] mirrorForce.toSet) [shoot, .pass, .pass, shoot, .pass, .pass],
+      see (s two [] sevenToolsOfTheBandit.toSet) [shoot, .activateSet 0 none, .pass, .pass],
+      see (s two [] (faceUp royalDecree)) [shoot, .pass, .pass],
+      see (s two [jinzo.toMonster] mirrorForce.toSet) [shoot],
+      see (s [geminiElf] [] mirrorForce.toSet) [shoot],
+      see (s [geminiElf] [] mirrorForce.toSet) [.activateSet 0 none, .pass, .pass]] =
+    [some (2000, [[], ["死者苏生", "融合"], ["零式魔导粉碎机"]], [true]), some (2000, [["融合"], ["死者苏生", "零式魔导粉碎机"], []], []),
+      some (3000, [["融合"], ["死者苏生"], ["零式魔导粉碎机"]], [true]), none, none, some (3000, [["双生精灵"], [], ["零式魔导粉碎机"]],
+      [true])] := by decide +kernel
+
+/-- 对手盖放的零式魔导粉碎机在自己的回合也能这样发动：通常召唤成功时、战斗阶段开始时、攻击宣言时都可以，处理完再用一次也可以。
+结果是（自己的基本分，对手的手卡，对手的魔法陷阱是不是表侧表示） -/
+theorem puzzle542_foe_set_rules :
+    let s := State.setup { lp := 3000, monsters := [axeRaider.toMonster], hand := [geminiElf] }
+      { hand := [monsterReborn, polymerization], spellTraps := [typeZeroMagicCrusher.toSet] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      (t.me.lp, t.opp.hand.map (·.name), t.opp.spellTraps.map (·.faceUp));
+    let shoot := Action.activateField 0 0 none [0];
+    [see s [.summon 0 [], .pass, shoot, .pass, .pass], see s [.toBattle, .pass, shoot, .pass, .pass],
+      see s [.toBattle, .pass, .pass, .attack 0 none, .pass, shoot, .pass, .pass],
+      see s [.summon 0 [], .pass, shoot, .pass, .pass, .toBattle, .pass, shoot, .pass, .pass]] =
+    [some (2500, ["融合"], [true]), some (2500, ["融合"], [true]), some (2500, ["融合"], [true]), some (2000, [],
+      [true])] := by decide +kernel
+
+/-! ## 残局 543：神之居城-瓦尔哈拉
+
+自己场上有巨斧袭击者（攻 1700）、表侧表示的质量加速器和神之居城-瓦尔哈拉（自己场上没有怪兽的时候，从手卡特殊召唤 1 只天使族怪兽，1 回合 1 次），
+手卡有幻奏的音姬 天才之莫扎特（8 星，攻 2600；1 回合 1 次，从手卡特殊召唤 1 只光属性天使族怪兽）和织翼者（7 星，攻 2750）；对手场上有
+黑魔术师（攻 2500），基本分 4050。
+
+有巨斧袭击者在，神之居城-瓦尔哈拉就不能发动，所以先用质量加速器把它解放。之后两只天使攻击，再都解放：
+400 + 100 + 2750 + 400 × 2 = 4050。 -/
+
+def puzzle543 (lp : Nat) : State :=
+  State.setup { monsters := [axeRaider.toMonster], hand := [mozartaTheMelodiousMaestra, wingweaver],
+                spellTraps := [faceUp massDriver, faceUp valhallaHallOfTheFallen] }
+    { lp, monsters := [darkMagician.toMonster] }
+
+theorem puzzle543_line :
+    (puzzle543 4050).isLethal [.activateField 0 0 none [0], .pass, .pass, .activateField 1 0 none [], .pass,
+      .pass, .choose (some (.hand 0 false)), .ignite 0 [] none, .pass, .pass, .choose (some (.hand 0 false)),
+      .toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass,
+      .pass, .pass, .toMain2, .activateField 0 0 none [0], .pass, .pass, .activateField 0 0 none [0], .pass,
+      .pass] = true := by decide +kernel
+
+theorem puzzle543_wins : (puzzle543 4050).Wins := by win_search
+
+theorem puzzle543_lp4051 : ¬ (puzzle543 4051).Wins := by no_win_search
+
+/-- 从手卡特殊召唤的永续魔法：神之居城-瓦尔哈拉（天使族）、木乃伊的呼声（不死族）、水障（4 星以下的水属性）要自己场上没有怪兽；
+物体显形（付 800 基本分，念动力族）、金刚真力（4 星以下的二重怪兽）还要对方场上有怪兽。结果是自己的（基本分，怪兽，手卡，魔法陷阱的张数） -/
+theorem puzzle543_rules :
+    let s := fun (c h : Card) (ms : List Monster) => State.setup
+      { monsters := ms, hand := [h, h], grave := [axeRaider], spellTraps := [faceUp c, callOfTheHaunted.toSet] }
+      { monsters := [geminiElf.toMonster] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      (t.me.lp, t.me.monsters.map (·.name), t.me.hand.map (·.name), t.me.spellTraps.length);
+    let use := [Action.activateField 0 0 none [], .pass, .pass];
+    let up := use ++ [Action.choose (some (.hand 0 false))];
+    let foe := fun (t : State) => { t with opp := { t.opp with monsters := [] } };
+    [see (s valhallaHallOfTheFallen wingweaver []) up,
+      see (s valhallaHallOfTheFallen wingweaver [geminiElf.toMonster]) use,
+      see (s valhallaHallOfTheFallen summonedSkull []) use, see (s valhallaHallOfTheFallen wingweaver []) (up ++ use),
+      see (s callOfTheMummy ryuKokki []) up, see (s teleport psychicEmperor []) up,
+      see (foe (s teleport psychicEmperor [])) use, see (s waterHazard megalosmasherX []) up,
+      see (s waterHazard terrorkingSalmon []) use, see (s herculeanPower goggleGolem []) up,
+      see (s herculeanPower geminiElf []) use, see (foe (s herculeanPower goggleGolem [])) use] =
+    [some (8000, ["织翼者"], ["织翼者"], 2), none, none, none, some (8000, ["龙骨鬼"], ["龙骨鬼"], 2), some (7200, ["念力帝皇"],
+      ["念力帝皇"], 2), none, some (8000, ["巨噬者X"], ["巨噬者X"], 2), none, some (8000, ["巨人 果戈尔"], ["巨人 果戈尔"], 2),
+      none, none] := by decide +kernel
+
+/-- 效果处理时的条件：自己连锁活死人的呼声把巨斧袭击者特殊召唤之后，神之居城-瓦尔哈拉、金刚真力（处理的时候也不能有自己的怪兽）什么也不做；
+物体显形只在发动的时候看条件，照样特殊召唤 -/
+theorem puzzle543_still_rules :
+    let s := fun (c h : Card) => State.setup
+      { hand := [h], grave := [axeRaider], spellTraps := [faceUp c, callOfTheHaunted.toSet] }
+      { monsters := [geminiElf.toMonster] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      (t.me.lp, t.me.monsters.map (·.name), t.me.hand.map (·.name), t.me.spellTraps.length);
+    let late := [Action.activateField 0 0 none [], .pass, .activateSet 1 (some (.grave .mine 0)), .pass, .pass];
+    let up := late ++ [Action.choose (some (.hand 0 false))];
+    [see (s valhallaHallOfTheFallen wingweaver) late, see (s valhallaHallOfTheFallen wingweaver) up,
+      see (s herculeanPower goggleGolem) late, see (s teleport psychicEmperor) up] =
+    [some (8000, ["巨斧袭击者"], ["织翼者"], 2), none, some (8000, ["巨斧袭击者"], ["巨人 果戈尔"], 2), some (7200, ["巨斧袭击者",
+      "念力帝皇"], [], 2)] := by decide +kernel
+
+/-! ## 残局 544：召魔装着
+
+自己场上有巨斧袭击者（攻 1700）和表侧表示的召魔装着（自己的龙族、战士族、魔法师族的攻击力、守备力上升 300；1 回合 1 次，丢弃 1 张手卡，从卡组特殊
+召唤 1 只「魔装战士」怪兽），手卡有魔装战士 地虎（攻 1800；召唤成功时从手卡守备表示特殊召唤 1 只 4 星以下的通常怪兽）、紫翠玉龙（攻 2000）和圣精灵，
+卡组有魔装战士 风龙（攻 2000，可以直接攻击）；对手场上也有紫翠玉龙，基本分 4600。
+
+召唤魔装战士 地虎能多一只怪兽，可是那只是守备表示。召唤紫翠玉龙更好：300 + 2000 + 2300 = 4600。 -/
+
+def puzzle544 (lp : Nat) : State :=
+  State.setup { monsters := [axeRaider.toMonster],
+                hand := [terratigerTheEmpoweredWarrior, alexandriteDragon, mysticalElf],
+                deck := [ventdraTheEmpoweredWarrior], spellTraps := [faceUp empowerment] }
+    { lp, monsters := [alexandriteDragon.toMonster] }
+
+theorem puzzle544_line :
+    (puzzle544 4600).isLethal [.activateField 0 0 none [0], .pass, .pass, .choose (some (.deck 0 false)),
+      .summon 0 [], .pass, .pass, .toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass,
+      .pass] = true := by decide +kernel
+
+theorem puzzle544_wins : (puzzle544 4600).Wins := by win_search
+
+theorem puzzle544_lp4601 : ¬ (puzzle544 4601).Wins := by no_win_search
+
+/-- 召魔装着（自己的龙族、战士族、魔法师族的攻击力、守备力上升 300）：丢弃 1 张手卡，从卡组特殊召唤 1 只「魔装战士」怪兽，1 回合 1 次；从手卡
+发动第二张的话，新的那张可以再用一次。另一个效果（除外墓地的 4 只怪兽，把「以太神兵龙」怪兽加入手卡）在卡组没有「以太神兵龙」怪兽的时候不能发动。
+结果是（双方的怪兽的名字、攻守，自己的怪兽在前面；自己的手卡） -/
+theorem puzzle544_rules :
+    let s := fun (g : List Card) => State.setup
+      { hand := [mysticalElf, geminiElf, empowerment], deck := [ventdraTheEmpoweredWarrior,
+        terratigerTheEmpoweredWarrior],
+        grave := g, spellTraps := [faceUp empowerment] } { monsters := [axeRaider.toMonster] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      ((t.me.monsters.map fun m => (m.name, t.atkOf .mine m, t.defOf .mine m)) ++
+        (t.opp.monsters.map fun m => (m.name, t.atkOf .opp m, t.defOf .opp m)), t.me.hand.map (·.name));
+    let use := [Action.activateField 0 0 none [0], .pass, .pass];
+    let up := use ++ [Action.choose (some (.deck 0 false))];
+    [see (s []) up, see (s []) (up ++ use), see (s []) (up ++ [.activate 1 none, .pass, .pass] ++ up),
+      see (s [geminiElf, geminiElf, geminiElf, axeRaider]) [.activateField 0 1 none [0, 1, 2, 3]],
+      see (s []) [.activateField 0 0 none []]] =
+    [some ([("魔装战士 风龙", 2300, 1100), ("巨斧袭击者", 1700, 1150)], ["双生精灵", "召魔装着"]), none, some ([("魔装战士 风龙", 2300,
+      1100), ("魔装战士 地虎", 2100, 1500), ("巨斧袭击者", 1700, 1150)], []), none, none] := by decide +kernel
+
+/-! ## 残局 545：水障和再生之海
+
+自己场上有表侧表示的水障（自己场上没有怪兽的时候，从手卡特殊召唤 1 只 4 星以下的水属性怪兽，1 回合 1 次）和再生之海（从墓地特殊召唤 1 只攻击力 1000
+以下的水属性怪兽），手卡有巨噬者X（4 星，攻 2000）和灭绝国王鲑（5 星，攻 2400），墓地有变形史莱姆（攻 400）；对手场上有双生精灵（攻 1900），
+基本分 2500。
+
+先用水障（场上还没有怪兽），再用再生之海特殊召唤变形史莱姆，把它解放召唤灭绝国王鲑：500 + 2000 = 2500。 -/
+
+def puzzle545 (lp : Nat) : State :=
+  State.setup { hand := [megalosmasherX, terrorkingSalmon], grave := [changeSlime],
+                spellTraps := [faceUp waterHazard, faceUp oceanOfRegeneration] }
+    { lp, monsters := [geminiElf.toMonster] }
+
+theorem puzzle545_line :
+    (puzzle545 2500).isLethal [.activateField 0 0 none [], .pass, .pass, .choose (some (.hand 0 false)),
+      .activateField 1 0 (some (.grave .mine 0)) [], .pass, .pass, .summon 0 [1], .pass, .pass, .toBattle,
+      .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass,
+      .pass] = true := by decide +kernel
+
+theorem puzzle545_wins : (puzzle545 2500).Wins := by win_search
+
+theorem puzzle545_lp2501 : ¬ (puzzle545 2501).Wins := by no_win_search
+
+/-! ## 残局 546：神星波动
+
+自己场上有表侧表示的神星波动（1 回合 1 次，自己的主要阶段或者对方的战斗阶段，从手卡特殊召唤 1 只「星骑士」怪兽），手卡有星因士 织女一（攻 1200；
+召唤、特殊召唤成功时从手卡特殊召唤 1 只别的「星骑士」怪兽）、星因士 左旗一（攻 1400；给与对方 1000 伤害）和星因士 参宿七（攻 1900；1 只「星骑士」
+怪兽的攻击力上升 500）；对手场上有紫翠玉龙（攻 2000），基本分 4000。
+
+三只都能出场：神星波动、星因士 织女一的效果和通常召唤各一只。1000 + 400 + 1400 + 1200 = 4000。 -/
+
+def puzzle546 (lp : Nat) : State :=
+  State.setup { hand := [satellarknightVega, satellarknightAlsahm, satellarknightRigel],
+                spellTraps := [faceUp stellarnovaWave] }
+    { lp, monsters := [alexandriteDragon.toMonster] }
+
+theorem puzzle546_line :
+    (puzzle546 4000).isLethal [.activateField 0 0 none [], .pass, .pass, .choose (some (.hand 0 false)),
+      .trigger 0 none, .pass, .pass, .choose (some (.hand 0 false)), .trigger 0 none, .pass, .pass,
+      .summon 0 [], .trigger 0 (some (.monster .mine 2)), .pass, .pass, .toBattle, .pass, .pass,
+      .attack 2 (some 0), .pass, .pass, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass,
+      .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide +kernel
+
+theorem puzzle546_wins : (puzzle546 4000).Wins := by win_search
+
+theorem puzzle546_lp4001 : ¬ (puzzle546 4001).Wins := by no_win_search
+
+/-- 神星波动（从手卡特殊召唤 1 只「星骑士」怪兽）：只能在自己的主要阶段、对方的战斗阶段发动，自己的战斗阶段、对方的主要阶段都不行；它是诱发即时效果，
+自己通常召唤成功时也能发动。特殊召唤的星因士 左旗一给与对方 1000 伤害。结果是（双方的基本分，双方的怪兽） -/
+theorem puzzle546_rules :
+    let s := State.setup { monsters := [geminiElf.toMonster], hand := [satellarknightAlsahm, geminiElf],
+                           spellTraps := [faceUp stellarnovaWave] }
+      { hand := [satellarknightAlsahm, satellarknightAlsahm], spellTraps := [faceUp stellarnovaWave] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      (t.me.lp, t.opp.lp, t.me.monsters.map (·.name), t.opp.monsters.map (·.name));
+    let use := [Action.activateField 0 0 none [], .pass, .pass, .choose (some (.hand 0 false))];
+    let burn := [Action.trigger 0 none, .pass, .pass];
+    [see s (use ++ burn), see s [.toBattle, .activateField 0 0 none []],
+      see s ([.toBattle, .pass] ++ use ++ burn), see s [.summon 1 [], .pass, .activateField 0 0 none []],
+      see s [.summon 1 [], .activateField 0 0 none [], .pass, .pass, .choose (some (.hand 0 false))]] =
+    [some (8000, 7000, ["双生精灵", "星因士 左旗一"], []), none, some (7000, 8000, ["双生精灵"], ["星因士 左旗一"]), none,
+      some (8000, 8000, ["双生精灵", "双生精灵", "星因士 左旗一"], [])] := by decide +kernel
+
+/-- 盖放的神星波动发动的同时把星因士 参宿七特殊召唤：「1 回合 1 次」算用过了，这回合不能再用；只发动卡的话，处理完还能用一次。效果只能在自己的
+主要阶段、对方的战斗阶段发动，所以自己的战斗阶段不能这样发动，对方的战斗阶段可以。结果是双方的怪兽，自己的魔法陷阱是不是表侧表示 -/
+theorem puzzle546_set_rules :
+    let s := State.setup { hand := [satellarknightRigel, satellarknightRigel], spellTraps := [stellarnovaWave.toSet] }
+      { monsters := [geminiElf.toMonster], hand := [satellarknightRigel], spellTraps := [stellarnovaWave.toSet] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      ([t.me.monsters.map (·.name), t.opp.monsters.map (·.name)], t.me.spellTraps.map (·.faceUp));
+    let wave := Action.activateField 0 0 none [];
+    let use := [wave, .pass, .pass, .choose (some (.hand 0 false))];
+    [see s use, see s (use ++ [.trigger 0 (some (.monster .mine 0)), .pass, .pass, wave]),
+      see s ([.activateSet 0 none, .pass, .pass] ++ use), see s [.toBattle, wave],
+      see s ([.toBattle, .pass] ++ use)] =
+    [some ([["星因士 参宿七"], ["双生精灵"]], [true]), none, some ([["星因士 参宿七"], ["双生精灵"]], [true]), none, some ([[],
+      ["双生精灵", "星因士 参宿七"]], [false])] := by decide +kernel
+
+/-! ## 残局 547：异层空间
+
+手卡有死者苏生、旋风和异层空间（场上的幻龙族的攻击力、守备力上升 300；1 回合 1 次，除外自己墓地 3 只幻龙族怪兽，破坏场上 1 张卡），墓地有
+幻壳龙（攻 2000）、玄化武装龙（攻 2800）、破面龙（攻 1400）和光角幻兔（攻 1600）；对手场上有青眼白龙（攻 3000）和盖放的
+神圣防护罩 -反射镜力-，基本分 3100。
+
+墓地的四只里，玄化武装龙用死者苏生特殊召唤，剩下的三只正好是异层空间的代价。异层空间和旋风破坏对手的两张卡，2800 + 300 = 3100。 -/
+
+def puzzle547 (lp : Nat) : State :=
+  State.setup { hand := [monsterReborn, mysticalSpaceTyphoon, celestia],
+                grave := [mysteryShellDragon, metaphysArmedDragon, unmaskedDragon, alLumiraj] }
+    { lp, monsters := [blueEyesWhiteDragon.toMonster], spellTraps := [mirrorForce.toSet] }
+
+theorem puzzle547_line :
+    (puzzle547 3100).isLethal [.activate 0 (some (.grave .mine 1)), .pass, .pass,
+      .activate 0 (some (.spellTrap .opp 0)), .pass, .pass, .activate 0 none, .pass, .pass,
+      .activateField 0 0 (some (.monster .opp 0)) [0, 1, 2], .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide +kernel
+
+theorem puzzle547_wins : (puzzle547 3100).Wins := by win_search
+
+theorem puzzle547_lp3101 : ¬ (puzzle547 3101).Wins := by no_win_search
+
+/-- 异层空间（场上的幻龙族的攻击力、守备力上升 300，对方的也算）：除外自己墓地正好 3 只幻龙族怪兽，破坏场上 1 张卡，自己的卡、它自己也可以；代价里
+有别的种族、张数不够、没有对象都不能发动。结果是双方的怪兽（自己的在前面），双方的魔法陷阱，自己的墓地和除外的卡 -/
+theorem puzzle547_rules :
+    let s := State.setup
+      { monsters := [metaphysArmedDragon.toMonster, geminiElf.toMonster], spellTraps := [faceUp celestia],
+        grave := [mysteryShellDragon, geminiElf, unmaskedDragon, alLumiraj, metaphysArmedDragon] }
+      { monsters := [mysteryShellDragon.toMonster], spellTraps := [mirrorForce.toSet] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      ((t.me.monsters.map fun m => (m.name, t.atkOf .mine m, t.defOf .mine m)) ++
+        (t.opp.monsters.map fun m => (m.name, t.atkOf .opp m, t.defOf .opp m)),
+        [t.opp.spellTraps.map (·.card.name), t.me.spellTraps.map (·.card.name), t.me.grave.map (·.name),
+          t.me.banished.map (·.name)]);
+    let hit := fun x d => [Action.activateField 0 0 (some x) d, .pass, .pass];
+    [see s (hit (.spellTrap .opp 0) [0, 2, 3]), see s (hit (.monster .opp 0) [0, 2, 4]),
+      see s (hit (.spellTrap .mine 0) [2, 3, 4]), see s [.activateField 0 0 (some (.monster .opp 0)) [0, 1, 2]],
+      see s [.activateField 0 0 (some (.monster .opp 0)) [0, 2]], see s [.activateField 0 0 none [0, 2, 3]],
+      see s (hit (.monster .opp 0) [0, 2, 4] ++ hit (.monster .mine 0) [0, 1, 2])] =
+    [some ([("玄化武装龙", 3100, 1300), ("双生精灵", 1900, 900), ("幻壳龙", 2300, 300)], [[], ["异层空间"], ["双生精灵", "玄化武装龙"],
+      ["幻壳龙", "破面龙", "光角幻兔"]]), some ([("玄化武装龙", 3100, 1300), ("双生精灵", 1900, 900)], [["神圣防护罩 -反射镜力-"], ["异层空间"],
+      ["双生精灵", "光角幻兔"], ["幻壳龙", "破面龙", "玄化武装龙"]]), some ([("玄化武装龙", 2800, 1000), ("双生精灵", 1900, 900), ("幻壳龙",
+      2000, 0)], [["神圣防护罩 -反射镜力-"], [], ["幻壳龙", "双生精灵", "异层空间"], ["破面龙", "光角幻兔", "玄化武装龙"]]), none, none, none,
+      none] := by decide +kernel
+
+/-- 异层空间的效果 1 回合 1 次：同一张不能再发动，从手卡发动第二张（原来的送去墓地）之后可以。结果是对手的怪兽、自己的墓地和除外的卡 -/
+theorem puzzle547_once_rules :
+    let s := State.setup { spellTraps := [faceUp celestia], hand := [celestia], grave := [mysteryShellDragon,
+        mysteryShellDragon, mysteryShellDragon, unmaskedDragon, unmaskedDragon, unmaskedDragon] }
+      { monsters := [geminiElf.toMonster, axeRaider.toMonster] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      [t.opp.monsters.map (·.name), t.me.grave.map (·.name), t.me.banished.map (·.name)];
+    let hit := [Action.activateField 0 0 (some (.monster .opp 0)) [0, 1, 2], .pass, .pass];
+    [see s (hit ++ hit), see s (hit ++ [.activate 0 none, .pass, .pass] ++ hit)] =
+    [none, some [[], ["异层空间"], ["幻壳龙", "幻壳龙", "幻壳龙", "破面龙", "破面龙", "破面龙"]]] := by decide +kernel
+
+/-! ## 残局 548：威风阵·飞马
+
+自己场上有霞之谷的看守者（风属性魔法师族，攻 1500）和表侧表示的威风阵·飞马（场上的「威风妖怪」怪兽的攻击力、守备力上升 300；解放 1 只风属性的
+魔法师族怪兽，从卡组特殊召唤 1 只 4 星以下的「威风妖怪」怪兽），手卡有双生精灵（攻 1900）和飓风怪（风属性魔法师族，攻 900），卡组有威风妖怪·乌（攻 1000；
+召唤、特殊召唤成功时把 1 张「威风妖怪」魔法卡加入手卡）和威风妖怪旋风（速攻魔法：解放 1 只风属性的魔法师族怪兽，破坏对方 1 只怪兽）；对手场上有
+青眼白龙（攻 3000）和风之番人 精（攻 700），基本分 2500。
+
+威风妖怪·乌先攻击风之番人 精（1300 − 700 = 600），攻击完再在战斗阶段解放给威风妖怪旋风，破坏青眼白龙，双生精灵直接攻击：600 + 1900 = 2500。 -/
+
+def puzzle548 (lp : Nat) : State :=
+  State.setup { monsters := [mistValleyWatcher.toMonster], hand := [geminiElf, hurricail],
+                deck := [majespecterCrowYata, majespecterCyclone], spellTraps := [faceUp majestysPegasus] }
+    { lp, monsters := [blueEyesWhiteDragon.toMonster, djinnTheWatcherOfTheWind.toMonster] }
+
+theorem puzzle548_line :
+    (puzzle548 2500).isLethal [.activateField 0 0 none [0], .pass, .pass, .choose (some (.deck 0 false)),
+      .trigger 0 none, .pass, .pass, .choose (some (.deck 0 false)), .summon 0 [], .pass, .pass, .toBattle,
+      .pass, .pass, .attack 0 (some 1), .pass, .pass, .pass, .pass, .activate 1 (some (.monster .opp 0)) [0],
+      .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide +kernel
+
+theorem puzzle548_wins : (puzzle548 2500).Wins := by win_search
+
+theorem puzzle548_lp2501 : ¬ (puzzle548 2501).Wins := by no_win_search
+
+/-- 威风阵·飞马（解放 1 只风属性的魔法师族怪兽，从卡组特殊召唤 1 只 4 星以下的「威风妖怪」怪兽）：里侧表示的怪兽也能解放，双生精灵不行。
+这个卡名的效果 1 回合只能用 1 次，再发动一张也不行，去掉这个记录才可以。结果是自己的怪兽和攻击力，手卡、墓地、卡组 -/
+theorem puzzle548_rules :
+    let s := fun (x : Monster) => State.setup
+      { monsters := [x], hand := [hurricail, majestysPegasus], deck := [majespecterRaccoonBunbuku, majespecterCrowYata,
+        majespecterCyclone], spellTraps := [faceUp majestysPegasus] } {};
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      (t.me.monsters.map fun m => (m.name, t.atkOf .mine m), [t.me.hand.map (·.name), t.me.grave.map (·.name),
+        t.me.deck.map (·.name)]);
+    let use := fun k => [Action.activateField 0 0 none [0], .pass, .pass, .choose (some (.deck k false))];
+    [see (s mistValleyWatcher.toMonster) (use 0 ++ [.trigger 0 none, .pass, .pass, .choose (some (.deck 0 false))]),
+      see (s (hurricail.toMonster .faceDown)) (use 1 ++ [.trigger 0 none, .pass, .pass,
+      .choose (some (.deck 1 false))]),
+      see (s geminiElf.toMonster) [.activateField 0 0 none [0]],
+      see (s mistValleyWatcher.toMonster) (use 0 ++ [.pass, .pass, .pass, .activate 1 none, .pass, .pass,
+        .activateField 0 0 none [0]]),
+      ((((s mistValleyWatcher.toMonster).run (use 0 ++ [.pass, .pass, .pass, .activate 1 none, .pass, .pass])).map
+        fun t => { t with used := [] }).bind fun t => see t (use 0))] =
+    [some ([("威风妖怪·狸", 1500)], [["飓风怪", "威风阵·飞马", "威风妖怪·乌"], ["霞之谷的看守者"], ["威风妖怪旋风"]]), some ([("威风妖怪·乌",
+      1300)], [["飓风怪", "威风阵·飞马", "威风妖怪旋风"], ["飓风怪"], ["威风妖怪·狸"]]), none, none, some ([("威风妖怪·乌", 1300)],
+      [["飓风怪"], ["霞之谷的看守者", "威风阵·飞马"], ["威风妖怪旋风"]])] := by decide +kernel
+
+/-- 女武神的契约书：自己的恶魔族怪兽的攻击力只在对方回合上升 1000；把手卡 1 张「DD」或者「契约书」卡送去墓地，破坏场上 1 张卡。
+它自己先被对方的女武神的契约书破坏的话，效果不处理；以自己为对象把自己破坏也可以。对方有两张，战斗阶段开始时用过一次的话，攻击宣言时另一张就不能用了（按卡名算），没用过的话能用。
+结果是（对手的怪兽和攻击力，自己的怪兽、手卡、魔法陷阱，对手的手卡） -/
+theorem puzzle548_witch_rules :
+    let s := State.setup { monsters := [darkArmedDragon.toMonster, alexandriteDragon.toMonster],
+                           hand := [darkContractWithTheGate, geminiElf],
+                             spellTraps := [faceUp darkContractWithTheWitch] }
+      { monsters := [summonedSkull.toMonster, geminiElf.toMonster], hand := [darkContractWithTheGate,
+        darkContractWithTheGate],
+        spellTraps := [faceUp darkContractWithTheWitch, faceUp darkContractWithTheWitch] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      ((t.opp.monsters.map fun m => (m.name, t.atkOf .opp m)), [t.me.monsters.map (·.name), t.me.hand.map (·.name),
+        t.me.spellTraps.map (·.card.name), t.opp.hand.map (·.name)]);
+    let hit := fun i x d => Action.activateField i 0 (some x) [d];
+    [see s [], see s [hit 0 (.monster .opp 0) 0, .pass, .pass], see s [hit 0 (.monster .opp 0) 1],
+      see s [hit 0 (.spellTrap .opp 0) 0, hit 0 (.monster .mine 0) 0, .pass, .pass],
+      see s [.toBattle, .pass, hit 1 (.monster .mine 0) 0, .pass, .pass],
+      see s [.toBattle, .pass, hit 1 (.monster .mine 0) 0, .pass, .pass, .attack 0 (some 1), .pass,
+        hit 0 (.monster .mine 0) 0],
+      see s [.toBattle, .pass, .pass, .attack 0 (some 1), .pass, hit 0 (.monster .mine 0) 0, .pass, .pass],
+      see s [hit 0 (.spellTrap .mine 0) 0, .pass, .pass]] =
+    [some ([("恶魔召唤", 4500), ("双生精灵", 1900)], [["暗黑武装龙", "紫翠玉龙"], ["地狱门的契约书", "双生精灵"], ["女武神的契约书"], ["地狱门的契约书",
+      "地狱门的契约书"]]), some ([("双生精灵", 1900)], [["暗黑武装龙", "紫翠玉龙"], ["双生精灵"], ["女武神的契约书"], ["地狱门的契约书", "地狱门的契约书"]]),
+      none, some ([("恶魔召唤", 3500), ("双生精灵", 1900)], [["紫翠玉龙"], ["双生精灵"], ["女武神的契约书"], ["地狱门的契约书"]]),
+      some ([("恶魔召唤", 4500), ("双生精灵", 1900)], [["紫翠玉龙"], ["地狱门的契约书", "双生精灵"], ["女武神的契约书"], ["地狱门的契约书"]]), none,
+      some ([("恶魔召唤", 4500), ("双生精灵", 1900)], [["紫翠玉龙"], ["地狱门的契约书", "双生精灵"], ["女武神的契约书"], ["地狱门的契约书"]]),
+      some ([("恶魔召唤", 4500), ("双生精灵", 1900)], [["暗黑武装龙", "紫翠玉龙"], ["双生精灵"], [], ["地狱门的契约书", "地狱门的契约书"]])] := by
+      decide +kernel
+
+/-- 盖放的女武神的契约书发动的同时用效果，也算在「这个卡名的效果 1 回合只能用 1 次」里：之后它自己、场上的另一张都不能再用；另一张先用过的话，
+盖放的这张只能单单发动卡。结果是对手的怪兽，自己的怪兽、手卡、魔法陷阱 -/
+theorem puzzle548_set_rules :
+    let s := State.setup { monsters := [geminiElf.toMonster], hand := [darkContractWithTheGate,
+      darkContractWithTheGate],
+                           spellTraps := [darkContractWithTheWitch.toSet, faceUp darkContractWithTheWitch] }
+      { monsters := [axeRaider.toMonster, alexandriteDragon.toMonster] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      [t.opp.monsters.map (·.name), t.me.monsters.map (·.name), t.me.hand.map (·.name),
+        t.me.spellTraps.map (·.card.name)];
+    let hit := fun i x => [Action.activateField i 0 (some x) [0], .pass, .pass];
+    [see s (hit 0 (.monster .opp 0)), see s (hit 0 (.spellTrap .mine 0)),
+      see s (hit 0 (.monster .opp 0) ++ hit 0 (.monster .opp 0)),
+      see s (hit 0 (.monster .opp 0) ++ hit 1 (.monster .opp 0)),
+      see s ([.activateSet 0 none, .pass, .pass] ++ hit 1 (.monster .opp 0)),
+      see s (hit 1 (.monster .opp 0) ++ hit 0 (.monster .opp 0))] =
+    [some [["紫翠玉龙"], ["双生精灵"], ["地狱门的契约书"], ["女武神的契约书", "女武神的契约书"]], some [["巨斧袭击者", "紫翠玉龙"], ["双生精灵"],
+      ["地狱门的契约书"], ["女武神的契约书"]], none, none, some [["紫翠玉龙"], ["双生精灵"], ["地狱门的契约书"], ["女武神的契约书", "女武神的契约书"]],
+      none] := by decide +kernel
+
+/-! ## 残局 549：火遁封印式（对方的）
+
+手卡有死者苏生、过早的埋葬（付 800 基本分）和旋风，墓地有青眼白龙（攻 3000）和黑魔术师（攻 2500）；对手场上有表侧表示的火遁封印式（1 回合 1 次，除外
+自己墓地 1 只炎属性怪兽，把对方墓地 1 张卡除外），墓地有炎属性的火山先生，基本分 5500。
+
+对手会连锁特殊召唤的效果，把墓地的怪兽除外。先用旋风的话，对手马上连锁火遁封印式，还是少一只怪兽；把旋风留着，对手发动火遁封印式的时候
+再连锁，火遁封印式不在场上了，它的效果就不处理：3000 + 2500 = 5500。 -/
+
+def puzzle549 (lp : Nat) : State :=
+  State.setup { hand := [monsterReborn, prematureBurial, mysticalSpaceTyphoon],
+                grave := [blueEyesWhiteDragon, darkMagician] }
+    { lp, spellTraps := [faceUp sealingCeremonyOfKaton], grave := [mrVolcano] }
+
+theorem puzzle549_line :
+    (puzzle549 5500).isLethal [.activate 0 (some (.grave .mine 0)), .pass, .pass,
+      .activate 0 (some (.grave .mine 0)), .pass, .pass, .activate 0 (some (.spellTrap .opp 0)), .pass, .pass,
+      .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass,
+      .pass] = true := by decide +kernel
+
+theorem puzzle549_wins : (puzzle549 5500).Wins := by win_search
+
+theorem puzzle549_lp5501 : ¬ (puzzle549 5501).Wins := by no_win_search
+
+/-- 对方表侧表示的火遁封印式（除外自己墓地 1 只炎属性怪兽，把对方墓地 1 张卡除外）连锁死者苏生：除外的是对象的话不特殊召唤，除外的是别的卡的话照样
+特殊召唤；再连锁旋风破坏火遁封印式，它的效果就不处理。代价除外了墓地的卡，连锁上记着的位置跟着变；代价正好是死者苏生的对象的话也不特殊召唤。
+不能用地属性当代价，不能选自己墓地的卡。结果是自己的怪兽、墓地、除外的卡，对手的墓地、除外的卡、魔法陷阱 -/
+theorem puzzle549_rules :
+    let s := State.setup { hand := [monsterReborn, mysticalSpaceTyphoon], grave := [blueEyesWhiteDragon, darkMagician] }
+      { spellTraps := [faceUp sealingCeremonyOfKaton], grave := [geminiElf, mrVolcano, axeRaider] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      [t.me.monsters.map (·.name), t.me.grave.map (·.name), t.me.banished.map (·.name), t.opp.grave.map (·.name),
+        t.opp.banished.map (·.name), t.opp.spellTraps.map (·.card.name)];
+    let up := fun x => Action.activate 0 (some x);
+    let ban := fun i d => Action.activateField 0 0 (some (.grave .mine i)) [d];
+    let wind := Action.activate 0 (some (.spellTrap .opp 0));
+    [see s [up (.grave .mine 0), ban 0 1, .pass, .pass], see s [up (.grave .mine 0), ban 1 1, .pass, .pass],
+      see s [up (.grave .mine 0), ban 0 1, wind, .pass, .pass], see s [up (.grave .opp 2), ban 0 1, .pass, .pass],
+      see s [up (.grave .mine 0), ban 0 0], see s [up (.grave .mine 0), .activateField 0 0 (some (.grave .opp 0)) [1]],
+      see s [up (.grave .opp 1), ban 0 1, .pass, .pass]] =
+    [some [[], ["黑魔术师", "死者苏生"], ["青眼白龙"], ["双生精灵", "巨斧袭击者"], ["火山先生"], ["火遁封印式"]], some [["青眼白龙"], ["死者苏生"],
+      ["黑魔术师"], ["双生精灵", "巨斧袭击者"], ["火山先生"], ["火遁封印式"]], some [["青眼白龙"], ["黑魔术师", "旋风", "死者苏生"], [], ["双生精灵",
+      "巨斧袭击者", "火遁封印式"], ["火山先生"], []], some [["巨斧袭击者"], ["黑魔术师", "死者苏生"], ["青眼白龙"], ["双生精灵"], ["火山先生"],
+      ["火遁封印式"]], none, none, some [[], ["黑魔术师", "死者苏生"], ["青眼白龙"], ["双生精灵", "巨斧袭击者"], ["火山先生"], ["火遁封印式"]]] := by
+      decide +kernel
+
+/-- 木遁封印式（解放 1 只表侧表示的地属性怪兽，把对方墓地最多 2 张卡除外）、水遁封印式（把手卡 1 只水属性怪兽送去墓地，把对方墓地 1 张卡除外）：
+不能选 3 张，不能解放光属性、里侧表示的怪兽，不能丢弃地属性的巨斧袭击者。结果是自己的怪兽、墓地，对手的墓地、除外的卡 -/
+theorem puzzle549_mokuton_rules :
+    let s := fun (x : Monster) => State.setup
+      { monsters := [x], spellTraps := [faceUp sealingCeremonyOfMokuton, faceUp sealingCeremonyOfSuiton],
+        hand := [megalosmasherX, axeRaider] } { grave := [geminiElf, polymerization, axeRaider] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      [t.me.monsters.map (·.name), t.me.grave.map (·.name), t.opp.grave.map (·.name), t.opp.banished.map (·.name)];
+    let wood := fun l => [Action.activateField 0 0 (some (.graves [] l)) [0], .pass, .pass];
+    let water := fun i d => [Action.activateField 1 0 (some (.grave .opp i)) [d], .pass, .pass];
+    [see (s geminiElf.toMonster) (wood [0, 2]), see (s geminiElf.toMonster) (wood [1]),
+      see (s geminiElf.toMonster) (wood [0, 1, 2]), see (s blueEyesWhiteDragon.toMonster) (wood [0]),
+      see (s (geminiElf.toMonster .faceDown)) (wood [0]), see (s geminiElf.toMonster) (wood [0, 2] ++ water 0 0),
+      see (s geminiElf.toMonster) (water 1 1)] =
+    [some [[], ["双生精灵"], ["融合"], ["双生精灵", "巨斧袭击者"]], some [[], ["双生精灵"], ["双生精灵", "巨斧袭击者"], ["融合"]], none, none,
+      none, some [[], ["双生精灵", "巨噬者X"], [], ["双生精灵", "巨斧袭击者", "融合"]], none] := by decide +kernel
+
+/-- 对手盖放的火遁封印式连锁死者苏生，发动的同时除外它的对象，死者苏生就不特殊召唤；只发动卡的话拦不住。旋风以盖放的火遁封印式为对象时，对手也能这样
+连锁：效果先处理，卡再被破坏。代价不能用地属性的双生精灵。结果是自己的怪兽、墓地、除外的卡，对手的墓地、魔法陷阱 -/
+theorem puzzle549_set_rules :
+    let s := State.setup { hand := [monsterReborn, mysticalSpaceTyphoon], grave := [blueEyesWhiteDragon, darkMagician] }
+      { spellTraps := [sealingCeremonyOfKaton.toSet], grave := [geminiElf, mrVolcano] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      [t.me.monsters.map (·.name), t.me.grave.map (·.name), t.me.banished.map (·.name), t.opp.grave.map (·.name),
+        t.opp.spellTraps.map (·.card.name)];
+    let up := fun x => Action.activate 0 (some x);
+    let ban := fun i d => Action.activateField 0 0 (some (.grave .mine i)) [d];
+    let wind := Action.activate 1 (some (.spellTrap .opp 0));
+    [see s [up (.grave .mine 0), ban 0 1, .pass, .pass], see s [up (.grave .mine 0), .activateSet 0 none, .pass, .pass],
+      see s [wind, ban 0 1, .pass, .pass], see s [up (.grave .mine 0), ban 0 0]] =
+    [some [[], ["黑魔术师", "死者苏生"], ["青眼白龙"], ["双生精灵"], ["火遁封印式"]], some [["青眼白龙"], ["黑魔术师", "死者苏生"], [], ["双生精灵",
+      "火山先生"], ["火遁封印式"]], some [[], ["黑魔术师", "旋风"], ["青眼白龙"], ["双生精灵", "火遁封印式"], []], none] := by decide +kernel
+
+/-! ## 残局 550：长眠不醒的噩梦
+
+自己基本分 1900，场上有青眼白龙（攻 3000）、银河海蛇（2 星，攻 1000）和表侧表示的长眠不醒的噩梦（付 1000 基本分，破坏场上 1 张表侧表示的魔法陷阱），
+手卡有过早的埋葬（付 800 基本分），墓地有黑魔术师（攻 2500）和豌豆战士（4 星，攻 1400）；对手场上有超重力网（4 星以上的怪兽不能攻击）和
+和平使者（攻击力 1500 以上的怪兽不能攻击），基本分 2400。
+
+基本分只够破坏一张。破坏超重力网，再特殊召唤攻击力不到 1500 的豌豆战士：1000 + 1400 = 2400。 -/
+
+def puzzle550 (lp : Nat) : State :=
+  State.setup { lp := 1900, monsters := [blueEyesWhiteDragon.toMonster, galaxySerpent.toMonster],
+                hand := [prematureBurial], grave := [darkMagician, beanSoldier],
+                spellTraps := [faceUp unendingNightmare] }
+    { lp, spellTraps := [faceUp gravityBind, faceUp messengerOfPeace] }
+
+theorem puzzle550_line :
+    (puzzle550 2400).isLethal [.activate 0 (some (.grave .mine 1)), .pass, .pass,
+      .activateField 0 0 (some (.spellTrap .opp 0)) [], .pass, .pass, .toBattle, .pass, .pass, .attack 1 none,
+      .pass, .pass, .pass, .pass, .attack 2 none, .pass, .pass, .pass, .pass] = true := by decide +kernel
+
+theorem puzzle550_wins : (puzzle550 2400).Wins := by win_search
+
+theorem puzzle550_lp2401 : ¬ (puzzle550 2401).Wins := by no_win_search
+
+/-- 长眠不醒的噩梦（付 1000 基本分，破坏场上 1 张表侧表示的魔法陷阱）：没有「1 回合 1 次」，但是同一条连锁上这个卡名的效果只能发动 1 次，另一张也不行。
+基本分不够、对象是盖放的卡都不能发动；可以选自己。王宫的通告在场上的话照样付基本分，效果无效，也破坏不了王宫的通告。
+结果是（自己的基本分，双方的魔法陷阱） -/
+theorem puzzle550_rules :
+    let s := fun (n : Nat) (x : SetCard) => State.setup
+      { lp := n, spellTraps := [faceUp unendingNightmare, faceUp unendingNightmare, mysticalSpaceTyphoon.toSet] }
+      { spellTraps := [faceUp gravityBind, faceUp messengerOfPeace, x] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      (t.me.lp, [t.me.spellTraps.map (·.card.name), t.opp.spellTraps.map (·.card.name)]);
+    let hit := fun i x => Action.activateField i 0 (some x) [];
+    let r := mirrorForce.toSet;
+    [see (s 2500 r) [hit 0 (.spellTrap .opp 0), .pass, .pass, hit 0 (.spellTrap .opp 0), .pass, .pass],
+      see (s 2500 r) [hit 0 (.spellTrap .opp 0), .pass, hit 0 (.spellTrap .opp 1)],
+      see (s 2500 r) [hit 0 (.spellTrap .opp 0), .pass, hit 1 (.spellTrap .opp 1)],
+      see (s 900 r) [hit 0 (.spellTrap .opp 0)], see (s 2500 r) [hit 0 (.spellTrap .opp 2)],
+      see (s 2500 r) [hit 0 (.spellTrap .mine 0), .pass, .pass],
+      see (s 2500 (faceUp royalDecree)) [hit 0 (.spellTrap .opp 0), .pass, .pass, hit 0 (.spellTrap .opp 0), .pass,
+      .pass],
+      see (s 2500 (faceUp royalDecree)) [hit 0 (.spellTrap .opp 2), .pass, .pass]] =
+    [some (500, [["长眠不醒的噩梦", "长眠不醒的噩梦", "旋风"], ["神圣防护罩 -反射镜力-"]]), none, none, none, none, some (1500,
+      [["长眠不醒的噩梦", "旋风"], ["超重力网", "和平使者", "神圣防护罩 -反射镜力-"]]), some (500, [["长眠不醒的噩梦", "长眠不醒的噩梦", "旋风"], ["超重力网",
+      "和平使者", "王宫的通告"]]), some (1500, [["长眠不醒的噩梦", "长眠不醒的噩梦", "旋风"], ["超重力网", "和平使者", "王宫的通告"]])] := by decide +kernel
+
+/-- 机动要塞 极强音只能特殊召唤「机皇兵」怪兽。没有条件要的卡就不能发动：没有「深渊之兽」怪兽的烙印之兽，卡组没有「DD」怪兽的地狱门的契约书，
+卡组没有核成兽的钢核的核心传送装置，手卡没有核成兽的钢核的超越核心界限。结果是自己的怪兽、手卡 -/
+theorem puzzle550_more_rules :
+    let s := fun (c h : Card) (x : Monster) => State.setup { monsters := [x], hand := [h, h], spellTraps := [faceUp c] }
+      { monsters := [geminiElf.toMonster] };
+    let see := fun (a : State) l => (a.run l).map fun t => (t.me.monsters.map (·.name), t.me.hand.map (·.name));
+    let use := [Action.activateField 0 0 none [], .pass, .pass];
+    let up := use ++ [Action.choose (some (.hand 0 false))];
+    [see (s fortissimoTheMobileFortress meklordArmyOfGranel geminiElf.toMonster) up,
+      see (s fortissimoTheMobileFortress geminiElf geminiElf.toMonster) use,
+      see (s brandedBeast geminiElf blueEyesWhiteDragon.toMonster) [.activateField 0 0 (some (.monster .opp 0)) [0]],
+      see (s darkContractWithTheGate geminiElf geminiElf.toMonster) use,
+      see (s coreTransportUnit geminiElf geminiElf.toMonster) [.activateField 0 0 none [0]],
+      see (s coreOverclock geminiElf koakiMeiruGuardian.toMonster) [.activateField 0 0 (some (.monster .mine 0)) [0]]] =
+    [some (["双生精灵", "机皇兵 神陆一型"], ["机皇兵 神陆一型"]), none, none, none, none, none] := by decide +kernel
+
+/-- 盖放的长眠不醒的噩梦发动的同时用效果：不能选自己（还在连锁上），可以选场上的另一张。「同一连锁上只能发动 1 次」也算这一次，所以同一条连锁上
+另一张不能再用，处理完之后可以。结果是（自己的基本分，双方的魔法陷阱） -/
+theorem puzzle550_set_rules :
+    let s := fun (l : List SetCard) => State.setup { lp := 2500, spellTraps := unendingNightmare.toSet :: l }
+      { spellTraps := [faceUp gravityBind, faceUp messengerOfPeace] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      (t.me.lp, [t.me.spellTraps.map (·.card.name), t.opp.spellTraps.map (·.card.name)]);
+    let hit := fun i x => Action.activateField i 0 (some x) [];
+    let more := [faceUp unendingNightmare, mysticalSpaceTyphoon.toSet];
+    [see (s []) [hit 0 (.spellTrap .opp 0), .pass, .pass, hit 0 (.spellTrap .opp 0), .pass, .pass],
+      see (s []) [hit 0 (.spellTrap .mine 0)], see (s more) [hit 0 (.spellTrap .mine 0), .pass, .pass],
+      see (s more) [hit 0 (.spellTrap .opp 0), .pass, hit 0 (.spellTrap .opp 1)],
+      see (s more) [hit 0 (.spellTrap .opp 0), .pass, .pass, hit 0 (.spellTrap .opp 0), .pass, .pass]] =
+    [some (500, [["长眠不醒的噩梦"], []]), none, some (1500, [["旋风", "长眠不醒的噩梦"], ["超重力网", "和平使者"]]), none, some (500,
+      [["长眠不醒的噩梦", "旋风", "长眠不醒的噩梦"], []])] := by decide +kernel
+
 end YuGiOh.Puzzles
