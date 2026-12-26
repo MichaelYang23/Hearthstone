@@ -68,7 +68,7 @@ def TrigEffect.targeted : TrigEffect → Bool
   | .destroyMonster .. | .destroySpellTrap | .destroyCards .. | .pump _ | .destroyCard .. | .banishGrave _
   | .banishGraves .. | .control .. | .repos .. | .recover .. | .reborn .. | .swap .. | .swapSelf
   | .bounce _ | .bounceCards .. | .toFaceDown
-  | .sendMonster _ | .jam .. => true
+  | .sendMonster _ | .jam .. | .halfHurt .. | .ward (.one ..) _ => true
   | .setStat z => z.targeted
   | _ => false
 
@@ -81,7 +81,7 @@ def Effect.targeted : Effect → Bool
   | .pump _ | .toFaceDown | .toAttack | .reborn .. | .removeSpellTrap _ | .attach .. | .destroyMonster ..
   | .destroyCard .. | .destroyCards .. | .recover .. | .banishGrave _ | .banishGraves .. | .bounce _ | .bounceCards ..
   | .control _ _
-  | .repos .. | .ward (.one ..) _ | .swap .. | .swapSelf | .sendMonster _ | .jam .. | .halfHurt _ => true
+  | .repos .. | .ward (.one ..) _ | .swap .. | .swapSelf | .sendMonster _ | .jam .. | .halfHurt .. => true
   | .setStat z => z.targeted
   | _ => false
 
@@ -1529,6 +1529,7 @@ theorem TrigEffect.refFor_untargeted {s : State} {who : Side} {e : TrigEffect} {
       cases hw : z.who with
       | one f => simp [TrigEffect.targeted, SetStat.targeted, hw] at he
       | _ => cases x <;> simp [TrigEffect.toEffect, State.refFor, hw] at h
+    | ward to ws => cases to <;> simp_all [TrigEffect.targeted, TrigEffect.toEffect, State.refFor]
     | _ => simp_all [TrigEffect.targeted, TrigEffect.toEffect, State.refFor]
 
 theorem IgnEffect.eval_targeted {e : IgnEffect} (he : e.targeted = false) (a o : Nat) :

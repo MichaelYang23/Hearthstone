@@ -105,7 +105,7 @@ def Monster.reserve (m : Monster) : Nat :=
   | some t =>
     match t.when with
     | .flip | .summonedOrFlip | .summoned true | .spSummoned _ true => if m.pos == .faceDown then 4 else 0
-    | .summoned false | .spSummoned _ false | .summonedBy _ | .raised _ => 0
+    | .summoned false | .spSummoned _ false | .summonedBy _ | .raised _ | .born _ => 0
     | .flipSummoned => if m.summoned || m.posChanged then 0 else 4
     | .battleDestroyed | .toGrave | .destroyed _ _ | .tributed | .material _ _ => 4
     | .destroysByBattle _ => 0
@@ -406,6 +406,7 @@ theorem Monster.fires_toGrave (m : Monster) (side : Side) (g : Gone) :
     | spSummoned n fl => cases fl <;> simp [TrigWhen.firesOn]
     | summonedBy => simp [TrigWhen.firesOn]
     | raised => simp [TrigWhen.firesOn]
+    | born => simp [TrigWhen.firesOn]
     | discarded => simp [TrigWhen.firesOn]
     | clash => simp [TrigWhen.firesOn]
     | flipSummoned => simp [TrigWhen.firesOn]
@@ -476,6 +477,7 @@ theorem Monster.fires_negated (m : Monster) (side : Side) :
     | spSummoned n fl => cases fl <;> simp [TrigWhen.firesOn]
     | summonedBy => simp [TrigWhen.firesOn]
     | raised => simp [TrigWhen.firesOn]
+    | born => simp [TrigWhen.firesOn]
     | discarded => simp [TrigWhen.firesOn]
     | clash => simp [TrigWhen.firesOn]
     | flipSummoned => simp [TrigWhen.firesOn]
@@ -525,6 +527,7 @@ theorem Monster.reserve_faceUp (m : Monster) (pos : Position) (hp : pos ≠ .fac
         omega
     | summonedBy => simp
     | raised => simp
+    | born => simp
     | discarded => simp
     | clash => simp
     | flipSummoned => simp
@@ -553,6 +556,7 @@ theorem Monster.flip_reserve (m : Monster) (side : Side) (pos : Position) (hm : 
     | spSummoned n fl => cases fl <;> simp [TrigWhen.firesOn, hm, hpf]
     | summonedBy => simp [TrigWhen.firesOn]
     | raised => simp [TrigWhen.firesOn]
+    | born => simp [TrigWhen.firesOn]
     | discarded => simp [TrigWhen.firesOn]
     | clash => simp [TrigWhen.firesOn]
     | flipSummoned => simp [TrigWhen.firesOn]
@@ -2278,12 +2282,14 @@ theorem State.summonCard_core (s : State) (who : Side) (fd : SummonFrom) (f : Ca
     have hm := Monster.spSummon_pot (how := .effect) (Monster.negateIf fd.negate <| Monster.doze
       ({ id := s.nextId, name := c.name, spec := spec, series := c.series,
          pos := (if d then .defense else .attack), summoned := true, limit := fd.limit,
-         improper := fd.ritual && !c.proper, immunes := (fd.immune.map (who, ·)).toList } : Monster)) who (by simp)
+         improper := fd.ritual && !c.proper, immunes := (fd.immune.map (who, ·)).toList,
+         sp := some (if fromDeck then .deck else .hand) } : Monster)) who (by simp)
       (by rw [Monster.negateIf_pos]; exact Position.ite_ne_faceDown d)
     simp only [Monster.negateIf_xyzMats, Monster.doze_xyzMats, List.length_nil, Nat.mul_zero, Nat.add_zero] at hm
     have hs1 := stCount_erase_le (s.player who).deck c
     have hs2 := stCount_erase_le (s.player who).hand c
-    cases fromDeck <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> split <;> (try exact Nat.le_refl _) <;>
+    cases fromDeck <;> simp only [Bool.false_eq_true, ↓reduceIte] at hm ⊢ <;> split <;>
+      (try exact Nat.le_refl _) <;>
       rename_i hc <;> simp only [Bool.and_eq_true] at hc <;> have he := length_erase_of_contains hc.1 <;>
       rw [State.addPending_core, State.core_nextId_eq] <;>
       generalize pendWeight _ = w at hm ⊢ <;> cases who <;>
@@ -2675,7 +2681,8 @@ theorem State.faceDown_pot (m : Monster) :
                 comboed := false, twice := false, wave := false, limit := .free, fatk := none, fdfn := none,
                 batk := none, bdfn := none, lvs := [], made := none,
                 wards := [], immunes := [], grips := m.grips.filter (·.2.isNone), noTribute := false,
-                noRelease := false, direct := false, proven := false, outcast := false }
+                noRelease := false, direct := false, proven := false, outcast := false,
+                sp := m.sp.map fun _ => .other }
       else m).pot ≤ m.pot + 8 := by
   split
   · generalize hm' : ({ m with
@@ -2684,7 +2691,8 @@ theorem State.faceDown_pot (m : Monster) :
         comboed := false, twice := false, wave := false, limit := .free,
         fatk := none, fdfn := none, batk := none, bdfn := none, lvs := [], made := none, wards := [],
         immunes := [], grips := m.grips.filter (·.2.isNone), noTribute := false, noRelease := false,
-        direct := false, proven := false, outcast := false } : Monster) = m'
+        direct := false, proven := false, outcast := false,
+        sp := m.sp.map fun _ => .other } : Monster) = m'
     have := m'.reserve_le
     have := m'.onceReserve_le
     have h : m'.pot = 4 + 33 * (2 - m.attacks) + (if m.summoned || m.posChanged then 0 else 4) +
@@ -2709,7 +2717,8 @@ theorem State.turnSet_pot (m : Monster) : m.turnSet.pot ≤ m.pot + 0 := by
                         fatk := none, fdfn := none, batk := none, bdfn := none, lvs := [],
                         made := none, wards := [], immunes := [], grips := m.grips.filter (·.2.isNone),
                         noTribute := false, noRelease := false, direct := false,
-                        proven := false, outcast := false } : Monster).reserve = m.reserve := by
+                        proven := false, outcast := false,
+                        sp := m.sp.map fun _ => .other } : Monster).reserve = m.reserve := by
       have hc := h.2
       unfold MonsterSpec.canTurnSet at hc
       unfold Monster.reserve
@@ -2727,14 +2736,16 @@ theorem State.turnSet_pot (m : Monster) : m.turnSet.pot ≤ m.pot + 0 := by
                        own := {}, proofUsed := 0, comboed := false, twice := false, wave := false, limit := .free,
                        fatk := none, fdfn := none, batk := none, bdfn := none, lvs := [], made := none, wards := [],
                        immunes := [], grips := m.grips.filter (·.2.isNone), noTribute := false, noRelease := false,
-                       direct := false, proven := false, outcast := false } :
+                       direct := false, proven := false, outcast := false,
+                       sp := m.sp.map fun _ => .other } :
           Monster).pot =
         4 + 33 * (2 - m.attacks) + (if m.summoned || m.posChanged then 0 else 4) +
           ({ m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0,
                     own := {}, proofUsed := 0, comboed := false, twice := false, wave := false, limit := .free,
                     fatk := none, fdfn := none, batk := none, bdfn := none, lvs := [], made := none, wards := [],
                     immunes := [], grips := m.grips.filter (·.2.isNone), noTribute := false, noRelease := false,
-                    direct := false, proven := false, outcast := false } :
+                    direct := false, proven := false, outcast := false,
+                    sp := m.sp.map fun _ => .other } :
             Monster).reserve +
           m.onceReserve + 4 * m.xyzMats.length := rfl
     refine Nat.le_trans (Monster.doze_pot_le _) ?_
@@ -3000,7 +3011,8 @@ theorem swarmMonsters_weight {how : SpHow} (w : Swarm) (who : Side) (id : Nat) (
     · rename_i spec _
       have h := ih (id + 1)
       have hm := Monster.swarm_pot (how := how)
-        (Monster.doze { id, name := c.name, spec, series := c.series, pos := w.posOf d, summoned := true }) who rfl rfl
+        (Monster.doze { id, name := c.name, spec, series := c.series, pos := w.posOf d, summoned := true,
+                        sp := some (if w.fromHand then .hand else .deck) }) who rfl rfl
       simp only [List.flatMap_cons, pendWeight_append, potential_cons, List.length_cons]
       omega
     · exact ih id
@@ -4634,7 +4646,7 @@ theorem State.goNext_core (t s : State) (l : Link) (n : Next) : (t.goNext s l n)
   · split
     · split <;> exact h _ _ _ rfl
     · exact Nat.le_refl _
-  · exact h _ _ _ rfl
+  · split <;> exact h _ _ _ rfl
   · split
     · exact h _ _ _ rfl
     · exact Nat.le_refl _
@@ -5592,7 +5604,7 @@ theorem IgnCost.handCost_weight {s : State} {i : Nat} {c : IgnCost} {ts : List N
   cases c with
   | discard n f => exact Cost.pay_weight_discard (c := .discard n f) h
   | payLP n => exact Cost.pay_weight_discard (c := .payLP n) h
-  | bottom n f => exact Cost.pay_weight_discard (c := .bottom n f) h
+  | bottom n f top => exact Cost.pay_weight_discard (c := .bottom n f top) h
   | banish n f => exact Cost.pay_weight_discard (c := .banishGY n f 0) h
   | _ => simp [IgnCost.handCost, Cost.cards, Cost.pay]
 
@@ -6132,7 +6144,8 @@ theorem State.attack_budget {s x : State} {i : Nat} {t : Option Nat} (hw : s.win
           generalize s.modifyPlayer .mine (·.declare i a.attacks) = s1 at h1 hch' ⊢
           generalize hu : ({ s1 with battle := some { attacker := a.id, target := tgt, foes := s.foeIds,
                                                       chained := s.encore == some a.id },
-                                     lastAttacker := some a.id, lastTarget := tgt, hits := s.struck,
+                                     lastAttacker := some a.id, lastTarget := tgt,
+                                     hits := s.slights a tgt ++ s.struck,
                                      encore := none } : State) = u
           have hb : u.core ≤ s1.core + 30 := by
             subst hu
@@ -6163,15 +6176,18 @@ theorem State.reattack_budget {s x : State} {i : Nat} {t : Option Nat} (hw : s.w
         have h2 := State.windowBudget_le
           (({ s with battle := some { b with target := tgt, foes := s.foeIds, rolled := false, forced := false,
                                              moved := false, turns := b.turns + 1 },
-                     lastTarget := tgt } : State).openWindow (.replayed (b.turns + 1)))
+                     lastTarget := tgt, hits := s.slights a tgt ++ s.hits } : State).openWindow
+            (.replayed (b.turns + 1)))
         simp only [State.budget] at *
         have h4 : (({ s with battle := some { b with target := tgt, foes := s.foeIds, rolled := false, forced := false,
                                                      moved := false, turns := b.turns + 1 },
-                             lastTarget := tgt } : State).openWindow (.replayed (b.turns + 1))).core + 3 = s.core := by
+                             lastTarget := tgt, hits := s.slights a tgt ++ s.hits } : State).openWindow
+                               (.replayed (b.turns + 1))).core + 3 = s.core := by
           simp only [State.core, State.openWindow, State.battleBudget, hw, hb, h0, h3]
         have h5 : (({ s with battle := some { b with target := tgt, foes := s.foeIds, rolled := false, forced := false,
                                                      moved := false, turns := b.turns + 1 },
-                             lastTarget := tgt } : State).openWindow (.replayed (b.turns + 1))).chain = s.chain := rfl
+                             lastTarget := tgt, hits := s.slights a tgt ++ s.hits } : State).openWindow
+                               (.replayed (b.turns + 1))).chain = s.chain := rfl
         rw [h5]
         omega
       · contradiction
@@ -6794,7 +6810,7 @@ theorem State.extraSummon_budget {s x : State} {i : Nat} {ts : List Nat} {d : Bo
             have hi' := lt_length_of_getElem? hc
             let m : Monster := { id := s.nextId, name := c.name, spec, series := c.series,
                                  pos := if d then .defense else .attack, summoned := true, zone := z,
-                                 xyzMats := match k with
+                                 sp := some .extra, xyzMats := match k with
                                    | .xyz .. => (pickIdxs ts s.me.monsters).map fun m => (m.toCard, m.foreign)
                                    | _ => [] }
             have hp := potential_extraMats k m ts s.me.monsters
@@ -6835,27 +6851,28 @@ theorem State.extraSummon_budget {s x : State} {i : Nat} {ts : List Nat} {d : Bo
     · contradiction
   · contradiction
 
-theorem Card.pendMonster_pos (c : Card) (d : Bool) (z : Zone) (id : Nat) : (c.pendMonster d z id).pos ≠ .faceDown := by
+theorem Card.pendMonster_pos (c : Card) (d : Bool) (z : Zone) (id : Nat) (o : Birth := .hand) :
+    (c.pendMonster d z id o).pos ≠ .faceDown := by
   simp only [Card.pendMonster, Card.toMonster]
   split <;> exact Position.ite_ne_faceDown d
 
 /-- 灵摆召唤、召唤规则特殊召唤的怪兽：最多 +78（包括它特殊召唤成功时诱发的效果） -/
-theorem Card.pendMonster_pot {how : SpHow} (c : Card) (d : Bool) (z : Zone) (id : Nat) (side : Side) :
-    (c.pendMonster d z id).pot + pendWeight ((c.pendMonster d z id).fires side (.specialSummon how)) ≤ 78 := by
-  have h := Monster.spSummon_pot (how := how) (c.pendMonster d z id) side rfl (c.pendMonster_pos d z id)
-  have hx : (c.pendMonster d z id).xyzMats = [] := by
+theorem Card.pendMonster_pot {how : SpHow} {o : Birth} (c : Card) (d : Bool) (z : Zone) (id : Nat) (side : Side) :
+    (c.pendMonster d z id o).pot + pendWeight ((c.pendMonster d z id o).fires side (.specialSummon how)) ≤ 78 := by
+  have h := Monster.spSummon_pot (how := how) (c.pendMonster d z id o) side rfl (c.pendMonster_pos d z id o)
+  have hx : (c.pendMonster d z id o).xyzMats = [] := by
     simp only [Card.pendMonster, Card.toMonster]
     split <;> rfl
   rw [hx] at h
   simpa using h
 
-theorem Card.pendMonsters_pot {how : SpHow} (side : Side) : ∀ (l : List (Card × Bool × Zone)) (n : Nat),
-    potential (Card.pendMonsters l n) +
-      pendWeight ((Card.pendMonsters l n).flatMap (·.fires side (.specialSummon how))) ≤ 78 * l.length
+theorem Card.pendMonsters_pot {how : SpHow} {o : Birth} (side : Side) : ∀ (l : List (Card × Bool × Zone)) (n : Nat),
+    potential (Card.pendMonsters l n o) +
+      pendWeight ((Card.pendMonsters l n o).flatMap (·.fires side (.specialSummon how))) ≤ 78 * l.length
   | [], _ => by simp [Card.pendMonsters, potential, pendWeight]
   | (c, d, z) :: xs, n => by
-    have := Card.pendMonsters_pot (how := how) side xs (n + 1)
-    have := c.pendMonster_pot (how := how) d z n side
+    have := Card.pendMonsters_pot (how := how) (o := o) side xs (n + 1)
+    have := c.pendMonster_pot (how := how) (o := o) d z n side
     simp only [Card.pendMonsters, potential_cons, List.length_cons, List.flatMap_cons, pendWeight_append]
     omega
 
@@ -6902,8 +6919,8 @@ theorem State.pendulum_budget {s x : State} {hs : List (Nat × Bool)} {up : Opti
           simpa using List.all_eq_true.1 hall t ht⟩
         have hsum := length_pickIdxs_add_dropIdxs (hs.map Prod.fst) s.me.hand 0
         have hst := stCount_dropIdxs_le (hs.map Prod.fst) s.me.hand 0
-        have hpe := Card.pendMonsters_pot (how := .pendulum false) .mine ex s.nextId
-        have hph := Card.pendMonsters_pot (how := .pendulum false) .mine
+        have hpe := Card.pendMonsters_pot (how := .pendulum false) (o := .extra) .mine ex s.nextId
+        have hph := Card.pendMonsters_pot (how := .pendulum false) (o := .hand) .mine
           (((pickIdxs (hs.map Prod.fst) s.me.hand).zip (hs.map Prod.snd)).map fun x => (x.1, x.2, Zone.main))
           (s.nextId + ex.length)
         simp only [List.length_zip, List.length_map] at hpe hph
@@ -7014,7 +7031,7 @@ theorem State.procSummon_budget {s x : State} {i : Nat} {d : Bool} {cs : List Na
             simp only [s1, State.core, State.modifyPlayer, Player.weight, State.battleBudget, Player.swearOath]
             omega
           refine State.extraTail_budget (hsum.trans rfl)
-            (fun h => Card.pendMonster_pos c d .main s.nextId (hpos.symm.trans h)) h1 ?_ ?_ ?_
+            (fun h => Card.pendMonster_pos c d .main s.nextId .hand (hpos.symm.trans h)) h1 ?_ ?_ ?_
           · rw [hmats]
             refine Nat.le_trans (Nat.le_of_eq ?_) (State.payProc_core s1 p.cost cs)
             show _ + 4 * (c.pendMonster d .main s.nextId).xyzMats.length = _

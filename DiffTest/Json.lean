@@ -396,10 +396,20 @@ def Action.toJsonIn (s : State) (a : Action) : Json :=
 
 def names (l : List Card) : Json := Json.arr (l.map (fun c => js c.name)).toArray
 
+/-- 特殊召唤的怪兽从哪里来（`Monster.sp`）：ygopro 的 `card::summon_info` 里的召唤的位置 -/
+def Birth.toJson : Birth → Json
+  | .hand => "hand"
+  | .deck => "deck"
+  | .grave => "grave"
+  | .extra => "extra"
+  | .banished => "banished"
+  | .other => "other"
+
 def Monster.toJson (s : State) (side : Side) (m : Monster) : Json :=
   Json.mkObj [("id", js m.id), ("name", js m.name), ("pos", Position.toJson m.pos), ("atk", js (s.atkOf side m)),
     ("level", js m.level), ("def", js (s.defOf side m)), ("attacks", js m.attacks), ("zone", Zone.toJson m.zone),
     ("foreign", js m.foreign), ("summoned", js m.summoned), ("posChanged", js m.posChanged),
+    ("sp", match m.sp with | some o => Birth.toJson o | none => Json.null),
     ("onceUsed", js m.onceUsed), ("quickUsed", js m.quickUsed), ("atkBonus", js m.atkBonus), ("atkLoss", js m.atkLoss),
     ("defBonus", js m.defBonus), ("defLoss", js m.defLoss), ("proofUsed", js m.proofUsed), ("token", js m.token),
     ("mats", Json.arr (m.xyzMats.map (fun (c, _) => js c.name)).toArray),

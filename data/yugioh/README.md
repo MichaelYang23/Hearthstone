@@ -51,6 +51,8 @@ this way.」的是 `once := true`。看双方场上·墓地·除外的卡有几�
 「by Tributing 1 "Sanga of the Thunder", "Kazejin", and "Suijin"」（门之守护神）后面再写三个条件，选的卡要和它们一一对上。
 「Gains 800 ATK for each monster sent to the GY for this Special Summon」（机甲大炮）、「it gains ATK equal to the Tributed monster's original ATK」（炮塔战士）、
 「This card's ATK becomes the combined original Levels of the sent monsters x 300」（合成龙）、「this card's Level becomes 8」（半月龙 半径龙）是召唤规则的 `made`（`ProcMade`）。
+「If you have "Mystical Space Typhoon" in your GY, or your opponent controls no Spells/Traps」（绚岚之达维）是 `.either`；
+「by having exactly 5 FIRE monsters in your GY」（炎灵神 派罗雷克斯）是 `.count … 5 (some 5)`；几个 `Control` 都要满足的（光波双颚机）是 `.fields […]`。
 代价是让怪兽回到手卡·卡组、从卡组里选的，从墓地特殊召唤的，看场上怪兽现在的攻击力的（风来王 野风的「with 1500 or less ATK」），
 带着「but its original ATK/DEF become halved」这样的附加条件的不收录；
 效果文本整段符合一个模板（比如「Draw 2 cards.」「Destroy all monsters on the field.」）的通常魔法和速攻魔法、
@@ -229,6 +231,15 @@ it can attack once again in a row」（只再 1 次可以继续攻击）是诱�
 「If this card attacks or is attacked, your opponent takes no battle damage」（神机王 乌尔）是 `noDeals := true`，
 「Your opponent cannot activate monster effects during the Battle Phase」是 `hold` 的 `inBattle := true`。
 世界末日的「"Ruin, Queen of Oblivion" or "Demise, King of Armageddon"」是 `name` 和 `orName`。
+
+特殊召唤的怪兽：「Special Summoned monster」是 `MonsterFilter`、`Control` 的 `came := .special`，「monster that was Special Summoned from the Extra Deck」是 `came := .extra`。
+「Can attack all Special Summoned monsters your opponent controls, once each」是 `attackAll := true, sweeps := .special`。
+「While this Special Summoned card is on the field」「If this card was Special Summoned」是 `Shield` 的 `special := true`、`Flux` 的 `whens := [.special]`。
+「If this card is Special Summoned from the GY」「from the hand」是诱发的时机 `.born .grave`、`.born .hand`；脚本里看的是 `IsSummonLocation`、`IsPreviousLocation`。
+「inflict damage to your opponent equal to its original ATK」（急袭猛禽-恶魔雕）是 `.halfHurt … true`，「both players take damage equal to half the original ATK of the destroyed monster」是 `.burnAtk true`。
+「add 1 "Machine Angel" Spell or 1 "Ritual Sanctuary" from your Deck to your hand」（电子化蛋天使）是卡片条件的 `also := some 卡名`：满足前面的条件，或者就是这张卡。
+「send it to the GY, and if you do, Special Summon 1 Level 4 or lower Normal Monster from your hand」（给恶魔的贡物）是 `follow` 的 `did := .buried`；
+脚本里发动时要手卡有这样的怪兽、自己的怪兽区域有空格的是 `hand := some …`、`room := true`。
 
 战斗破坏的怪兽的效果无效化：「Negate the effects of monsters destroyed by battle with this card」是 `hush := some {}`；
 「monsters destroyed by battle with Fiend monsters you control」（冥界的魔王 哈·迪斯）是 `«by»`，「Flip monsters」是 `flip := true`，

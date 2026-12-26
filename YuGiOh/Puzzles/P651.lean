@@ -1580,16 +1580,6 @@ theorem puzzle673_vendread_rules :
       none, some [["铠武者僵尸"], ["巨斧袭击者", "冰", "埴轮", "心钥妖精", "复仇死者·归来者"], ["杀人小丑僵尸", "复仇死者的突击"]],
       none, none, none] := by decide +kernel
 
-/-- 月光苍猫（Lunalight Blue Cat）· 效果怪兽 · 密码 11439455
-
-特殊召唤成功的场合可以让别的 1 只「月光」怪兽的攻击力变成原本的 2 倍；在场上被破坏的场合可以从卡组把 1 只「月光」怪兽特殊召唤。
-
-导入不了（在场上被破坏的场合从卡组特殊召唤），这里照着它的数值写：用到它的规则里它没有被特殊召唤，也没有被破坏。 -/
-def lunalightBlueCat : Card :=
-  { name := "月光苍猫",
-    kind := .monster { level := 4, atk := 1600, dfn := 1200, race := .beastWarrior, attr := .dark },
-    series := ["Lunalight"] }
-
 /-- 月光轮回舞踊（Lunalight Reincarnation Dance）· 通常陷阱 · 密码 11193246
 
 自己场上的怪兽被破坏的场合，把最多 2 只「月光」怪兽从卡组加入手卡；1 回合只能发动 1 张。

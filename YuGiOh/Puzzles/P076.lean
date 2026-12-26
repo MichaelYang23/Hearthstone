@@ -19,17 +19,6 @@ open YuGiOh RealCards
 先用死者苏生的话场上就有怪兽了，独奏的第1乐章不能发动。
 没有「不能特殊召唤」的限制的话（假想的卡）：1600 + 3000 = 4600。 -/
 
-/-- 幻奏的音女 阿莉娅（Aria the Melodious Diva）· 效果怪兽 · 密码 40502912
-
-只要特殊召唤的这张卡在怪兽区域存在，自己场上的「幻奏」怪兽不会成为效果的对象，不会被战斗破坏。
-
-导入不了（模型没有这种效果），这里照着它的数值写：残局 76 里对手什么都没有，用不到它的效果。
-差分测试把它当作真卡（`DiffTest.standIns`）。 -/
-def ariaTheMelodiousDiva : Card :=
-  { name := "幻奏的音女 阿莉娅",
-    kind := .monster { level := 4, atk := 1600, dfn := 1200, race := .fairy, attr := .light },
-    series := ["Melodious"] }
-
 def puzzle76 (solo : Card) (lp : Nat) : State :=
   State.setup { hand := [solo, monsterReborn], deck := [ariaTheMelodiousDiva],
                 grave := [mozartaTheMelodiousMaestra, blueEyesWhiteDragon] } { lp }

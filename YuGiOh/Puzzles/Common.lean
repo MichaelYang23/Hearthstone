@@ -30,6 +30,9 @@ theorem spellTraps_ok : (spells ++ traps).all (fun c =>
 /-- 表侧表示放在魔法与陷阱区的卡 -/
 def faceUp (c : Card) : SetCard := { c.toSet with faceUp := true }
 
+/-- 特殊召唤的怪兽（`Monster.sp`）：`o` 是从哪里特殊召唤的（不写的话是手卡） -/
+def special (m : Monster) (o : Birth := .hand) : Monster := { m with sp := some o }
+
 /-- 黑羽-东云之东风（Blackwing - Kochi the Daybreak）· 调整·效果怪兽 · 密码 41902352
 
 特殊召唤的这张卡不能作为同调素材。

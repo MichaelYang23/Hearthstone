@@ -109,13 +109,14 @@ def realCardList : List Card :=
 /-- 导入不了、但在残局里照着数值写出来的真卡（文档注释里写着密码）：用到它们的残局用不到它们的效果，
 ygopro 里放真卡比较 -/
 def standIns : List Card :=
-  [Puzzles.kochiTheDaybreak, Puzzles.ariaTheMelodiousDiva, Puzzles.gagagaGardna, Puzzles.sForceEdgeRazor,
+  [Puzzles.kochiTheDaybreak, Puzzles.gagagaGardna, Puzzles.sForceEdgeRazor,
    Puzzles.lavalMagmaCannoneer, Puzzles.bujinYamato, Puzzles.speedroidTriEyedDice,
    Puzzles.drytronBetaRastaban, Puzzles.graffMalebrancheOfTheBurningAbyss, Puzzles.twinTriangleDragon,
    Puzzles.marincessSeaHorse, Puzzles.marincessWave, Puzzles.adamancipatorCrystalLeonite,
-   Puzzles.worldLegacyWorldShield, Puzzles.vendreadRevenants, Puzzles.lunalightBlueCat,
+   Puzzles.worldLegacyWorldShield, Puzzles.vendreadRevenants,
    Puzzles.lunalightReincarnationDance, Puzzles.doodlebookUhUhUh, Puzzles.jetSynchron, Puzzles.libromancerBonded,
-   Puzzles.performapalWhimWitch]
+   Puzzles.performapalWhimWitch, Puzzles.ironCoreOfKoakiMeiru, Puzzles.machineAngelRitual, Puzzles.ritualSanctuary,
+   Puzzles.ghostFusion, Puzzles.goldenCastleOfStromberg, Puzzles.worldDinoWrestling]
 
 /-- 局面里不是真卡的卡的名字：残局里假想的卡（比如去掉了「1 回合 1 次」的游击风筝），ygopro 里没有它们。
 「正规召唤过」（`Card.proper`）不算：比较程序把它放到 ygopro 里。场上的衍生物（`Monster.token`）也不算：

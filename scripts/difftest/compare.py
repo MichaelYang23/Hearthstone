@@ -122,6 +122,11 @@ class Context:
 # ---------------------------------------------------------------------------------------------------------------
 # Setting up the position
 
+# `Birth`: the location a monster was Special Summoned from
+BORN_AT = {"hand": "LOCATION_HAND", "deck": "LOCATION_DECK", "grave": "LOCATION_GRAVE", "extra": "LOCATION_EXTRA",
+           "banished": "LOCATION_REMOVED", "other": "0"}
+
+
 def emz_seq(player: int, right: bool) -> int:
     """`Zone.emz right` is seen from the turn player (player 0). Player 0's left Extra Monster Zone is its sequence
     5; the same zone is player 1's sequence 6."""
@@ -205,6 +210,11 @@ def position_script(ctx: Context, s: dict) -> tuple[str, int, dict[int, tuple[in
             owner = 1 - p if m["foreign"] else p
             add(ctx.code(m["name"]), owner, p, "LOCATION_MZONE", seq, str(POS_OF[m["pos"]]), f"c{m['id']}",
                 proper=True)
+            if m.get("sp") is not None:
+                # a Special Summoned monster (`Monster.sp`): `card::summon_info`, the summon type and where it was
+                # summoned from (none for a Token and for a monster that was turned face-down)
+                born = "0" if m["pos"] == "faceDown" else BORN_AT[m["sp"]]
+                out.append(f"Debug.PreSummon(c{m['id']}, SUMMON_TYPE_SPECIAL, {born})")
             if m["foreign"]:
                 # ygopro gives a monster back to its owner unless an effect says otherwise: the one that
                 # `Duel.GetControl` registers (`field::set_control`)
