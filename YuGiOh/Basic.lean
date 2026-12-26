@@ -455,8 +455,8 @@ structure MonsterFilter where
   side : Option Side := none
   /-- 里侧表示的怪兽也可以（六芒星之咒缚）；否则只限表侧表示 -/
   faceDown : Bool := false
-  /-- 只限这回合召唤、盖放、反转召唤、特殊召唤的怪兽（`Monster.fresh`）；只用在「不能宣言攻击」里。
-  怨灵的湿地带、巨角猛犸 -/
+  /-- 只限这回合召唤、盖放、反转召唤、特殊召唤的怪兽（`Monster.fresh`）；用在「不能宣言攻击」和
+  `Chaining.doer` 里。怨灵的湿地带、巨角猛犸、虫惑的落穴 -/
   fresh : Bool := false
   /-- 不是这些种族（麻痹药的「机械族以外的怪兽」） -/
   notRaces : List Race := []
@@ -809,6 +809,50 @@ inductive Aimed where
   | field (only : Bool := false)
   /-- 对象里有发动的一方场上、墓地、除外状态的卡。圣刻天龙-九神龙 -/
   | own
+  /-- 对象里有发动的一方场上的卡；`sets` 为真时只看魔法·陷阱卡。航空母舰机人（`sets`） -/
+  | mine (sets : Bool := false)
+  /-- 对象里有墓地的卡。英雄规则2 -/
+  | grave
+  deriving Repr, DecidableEq
+
+/-- 发动效果的卡，发动的时候在哪里（`Link.place`；ygopro 的 `CHAININFO_TRIGGERING_LOCATION`） -/
+inductive Place where
+  | field
+  | hand
+  | grave
+  /-- 别的地方（除外状态） -/
+  | away
+  deriving Repr, DecidableEq
+
+/-- 「破坏场上的卡的效果发动时」（`Deed.wrecks`）：那个效果要破坏的卡（`State.perils`；ygopro 的
+`Duel.GetOperationInfo(ev,CATEGORY_DESTROY)`）里，场上的、满足这些条件的至少 `least` 张 -/
+structure Harm where
+  /-- 只算要发动的一方场上的卡。星光大道、反大革命 -/
+  own : Bool := false
+  /-- `some true`：只算怪兽；`some false`：只算魔法·陷阱卡。我身作盾（怪兽）、阿努比斯的裁决（魔法·陷阱卡） -/
+  prey : Option Bool := none
+  least : Nat := 1
+  /-- 无效并破坏的效果不算：`some false` 是无效「卡的发动」的不算（星尘龙），`some true` 是全部不算 -/
+  noNeg : Option Bool := none
+  /-- 不在场上的（要被无效并破坏的手卡的怪兽、召唤被无效的怪兽）也算。六尺琼勾玉 -/
+  raw : Bool := false
+  /-- 要破坏的正好 1 张。王家的诅咒 -/
+  sole : Bool := false
+  deriving Repr, DecidableEq
+
+/-- 「包含……效果的卡的效果发动时」（`Chaining.does`、`Deed.ok`）：那个效果做什么。ygopro 看脚本里登记的
+`CATEGORY_*`，模型里看效果本身（和接着处理的效果） -/
+inductive Deed where
+  /-- 破坏场上的卡。星尘龙、我身作盾 -/
+  | wrecks (h : Harm)
+  /-- 给与伤害（`me` 为真时：给与要发动的一方伤害）。生命协调体、废品栗子球（`me`） -/
+  | hurts (me : Bool)
+  /-- 从卡组把卡加入手卡（抽卡也算）、从卡组特殊召唤、从卡组送去墓地。灰流丽 -/
+  | digs
+  /-- 把墓地的卡加入手卡、回到卡组、除外，从墓地特殊召唤。屋敷童 -/
+  | robs
+  /-- 把怪兽的召唤无效。角笛粉碎 -/
+  | foils
   deriving Repr, DecidableEq
 
 /-- 「……发动时」的时点（`Trigger.chaining`）：连锁上最后一环是什么样的发动。卡的发动（魔法·陷阱卡、发动到灵摆区的
@@ -828,8 +872,24 @@ structure Chaining where
   battle : Bool := false
   /-- 伤害计算时不能发动（陷阱干扰阵：`ph>=PHASE_BATTLE_START and ph<=PHASE_DAMAGE`） -/
   notCalc : Bool := false
+  /-- 伤害步骤（`State.inDamage`）不能发动：不是反击陷阱、只把效果无效的卡（ygopro：没有 `EFFECT_FLAG_DAMAGE_STEP`）。
+  灰流丽、星光大道、虫惑的落穴 -/
+  noStep : Bool := false
   /-- 只限取对象的，对象要满足这个条件。力场、图坦假面、暗之幻影 -/
   aims : Option Aimed := none
+  /-- 只限从这些地方发动的（`[]`：哪里都可以）。透破拔（手卡·墓地）、骷髅大王（墓地） -/
+  spot : List Place := []
+  /-- 只限场上满足这个条件的怪兽发动的效果。健忘（对方的攻击表示怪兽）、舍金纳迦（特殊召唤的怪兽）。
+  把自己解放作为代价发动的怪兽看它发动时的样子（`Body.mon`）；写了表示形式的（健忘：那只怪兽变成守备表示）要还在场上 -/
+  doer : Option MonsterFilter := none
+  /-- 发动效果的卡（`State.doerCard`）要满足的条件。超量诛罚（5 星以上的怪兽） -/
+  src : Option CardFilter := none
+  /-- 只限这样的效果。星尘龙、灰流丽 -/
+  does : Option Deed := none
+  /-- 发动的一方（`Link.who`）的墓地有和那张卡同名的卡。看破的极意 -/
+  twin : Bool := false
+  /-- 作为代价丢弃（送去墓地）的手卡要和那张卡是同一种类（怪兽、魔法、陷阱；`State.kinOk`）。神之摄理、梅尔卡巴 -/
+  kin : Bool := false
   deriving Repr, DecidableEq
 
 /-- 卡的效果什么时候能发动（「对方」都是相对于发动的一方） -/
@@ -1141,6 +1201,8 @@ inductive Fate where
   | destroy
   | banish
   | hand
+  /-- 回到持有者的卡组。龙辉巧流星群 -/
+  | deck
   deriving Repr, DecidableEq
 
 /-- 「每有 1 张……」的张数数哪些地方（`Effect.tally`、`State.tally`），相对于发动效果的一方：
@@ -1402,16 +1464,33 @@ structure Lure where
   safe : Bool := false
   deriving Repr, DecidableEq
 
+/-- 作为对象的墓地的卡去哪里（`Graves.to`）：除外，加入手卡，或者回到卡组（卡组洗切不建模：放在最下面）；
+额外卡组的怪兽不加入手卡、不回到卡组，回到额外卡组 -/
+inductive GraveTo where
+  | banish
+  | hand
+  | deck
+  deriving Repr, DecidableEq
+
 /-- 发动无效时另外怎样（`Effect.negateActivation`） -/
 structure Negation where
   /-- 发动的一方抽 1 张。魔宫的贿赂、无偿交换 -/
   bribe : Bool := false
-  /-- 怪兽的效果的发动无效时不破坏那只怪兽。No.65 裁断魔人 -/
+  /-- 不破坏那张卡（怪兽的效果的话留在原来的地方；魔法陷阱卡的发动无效的话照样送去墓地）。No.65 裁断魔人、屋敷童 -/
   spare : Bool := false
+  /-- 不是发动无效，只是效果无效（ygopro 的 `Duel.NegateEffect`）：发动照样成立。灰流丽、超量诛罚（无效并破坏） -/
+  soft : Bool := false
+  /-- 不是破坏，是除外、回到手卡或者卡组。透破拔（除外）、龙星的九支（卡组）、魔偶甜点茶休（手卡） -/
+  to : Option GraveTo := none
+  /-- 破坏（除外）了的话，这回合对方不能发动那张卡的同名卡（和它们的效果；`Player.locked`）。封魔的咒印、电脑网冲突 -/
+  ban : Bool := false
   deriving Repr, DecidableEq
 
 /-- 怪兽 `mon` 的效果的发动无效时，破坏的怪兽 -/
-def Negation.hits (z : Negation) (mon : Option Nat) : Option Nat := if z.spare then none else mon
+def Negation.hits (z : Negation) (mon : Option Nat) : Option Nat := if z.spare || z.to.isSome then none else mon
+
+/-- 那张卡回到手卡或者卡组：局面会变大（`Effect.growth`） -/
+def Negation.gives (z : Negation) : Bool := z.to == some .hand || z.to == some .deck
 
 /-- 对攻击的怪兽（和攻击对象）做什么（`Effect.smite`） -/
 structure Smite where
@@ -1465,6 +1544,8 @@ inductive LPFx where
   | swap
   /-- 双方的基本分变成 `n`。生命转换（3000） -/
   | both (n : Nat)
+  /-- 双方各回复 `n` 基本分。月光红狐（1000） -/
+  | gain (n : Nat)
   /-- `b` 不是 `n` 的话变成 `n`，然后自己从卡组抽 `draw` 张（`b` 已经是 `n` 的话什么都不做）；
   发动时卡组要有 `draw` 张。英豪礼物（8000，2） -/
   | reset (n draw : Nat)
@@ -1505,6 +1586,9 @@ inductive More where
   /-- 从自己卡组选 1 只满足 `f`、卡组里还有同名卡的怪兽送去墓地，那 1 张同名卡加入手卡（卡组里没有这样的怪兽的话
   不能发动）。苦涩的决断（4 星以下的通常怪兽） -/
   | dupe (f : CardFilter)
+  /-- 选场上的 1 张满足 `f` 的卡破坏（不取对象；没有这样的卡的话什么都不做）。`burn` 为真时，破坏的是怪兽的话给与对方
+  它的攻击力数值的伤害。只作为后半句（`Next.pick`）：龙星的九支、阿努比斯的裁决（`burn`） -/
+  | wreck (f : FieldFilter) (burn : Bool := false)
   deriving Repr, DecidableEq
 
 /-- 发动效果的怪兽自己可以多攻击的方法（`Effect.strikes`） -/
@@ -1514,14 +1598,6 @@ inductive Strikes where
   /-- 只再 1 次可以继续攻击（`State.encore`，ygopro 的 `Duel.ChainAttack`）。`foes` 为真的话只能向怪兽攻击：
   这回合之后不能直接攻击。核成双刀手；冥界浊龙 龙叹（`foes`） -/
   | encore (foes : Bool := false)
-  deriving Repr, DecidableEq
-
-/-- 作为对象的墓地的卡去哪里（`Graves.to`）：除外，加入手卡，或者回到卡组（卡组洗切不建模：放在最下面）；
-额外卡组的怪兽不加入手卡、不回到卡组，回到额外卡组 -/
-inductive GraveTo where
-  | banish
-  | hand
-  | deck
   deriving Repr, DecidableEq
 
 /-- 以墓地的复数的卡为对象的效果（`Effect.graves`；对象是 `Target.graves`）。
@@ -1698,9 +1774,9 @@ inductive Effect where
   /-- 自己的手卡（`hand` 为假时不行）、自己场上的怪兽作为素材，从额外卡组融合召唤 1 只满足 `f` 的融合怪兽
   （表侧攻击表示或表侧守备表示，自己选）。融合怪兽和素材都在结算时才选。融合、瞬间融合 -/
   | fusion (f : CardFilter) (hand : Bool)
-  /-- 不用素材，从自己的额外卡组把 1 只满足 `f` 的融合怪兽特殊召唤（表侧攻击表示或表侧守备表示，自己选；
-  结算时才选）。`fus` 为真时当作融合召唤（简易融合、简素融合：「必须融合召唤」的怪兽也可以，算正规召唤过），
-  为假时不当作（电子革命：「必须融合召唤」的怪兽不行，不算正规召唤过，`Monster.improper`）；
+  /-- 不用素材，从自己的额外卡组把 1 只满足 `f` 的怪兽特殊召唤（表侧攻击表示或表侧守备表示，自己选；
+  结算时才选）。`fus` 为真时当作融合召唤，要是融合怪兽（简易融合、简素融合：「必须融合召唤」的怪兽也可以，算正规召唤过），
+  为假时不当作（电子革命；星光大道的星尘龙：「必须融合（同调……）召唤」的怪兽不行，不算正规召唤过，`Monster.improper`）；
   召唤方法是 `callHow fus`。`lim` 是攻击限制（`Monster.limit`） -/
   | fromExtra (f : CardFilter) (fus : Bool) (lim : AtkLimit)
   /-- 仪式召唤：自己手卡 1 只满足 `f` 的仪式怪兽（`MonsterSpec.ritual`），解放自己的手卡·场上的怪兽，
@@ -1914,12 +1990,14 @@ def Effect.aims : Effect → Bool
 特殊召唤衍生物、
 让二重怪兽变成再度召唤的状态（力量解放：又有效果可以发动了）、
 从墓地特殊召唤（死者苏生，可以从墓地特殊召唤的 `summonCard`）、从墓地加入手卡（可以从墓地检索的 `search`、以墓地的卡为对象的 `recover`）
-和让怪兽或表侧表示的卡回到手卡（`bounce`：盖放的魔法陷阱卡回到手卡不变大；`negateSummon _ .hand`：召唤被无效的怪兽回到手卡）
-以外都是；把墓地的几张卡加入手卡、回到卡组（`graves`）也不是，除外是。双方各选 1 只怪兽交换（`trade`）、双方各自从手卡选卡（`deal`）也不算：它们不让局面变大，但是要选两次，
+和让怪兽或表侧表示的卡回到手卡（`bounce`：盖放的魔法陷阱卡回到手卡不变大；`negateSummon _ .hand`：召唤被无效的怪兽回到手卡）、
+召唤、发动被无效的卡回到手卡或者卡组（`Negation.gives`）以外都是；把墓地的几张卡加入手卡、回到卡组（`graves`）也不是，除外是。
+双方各选 1 只怪兽交换（`trade`）、双方各自从手卡选卡（`deal`）也不算：它们不让局面变大，但是要选两次，
 第一次选完换成「安全」的 `cede`、`dealt`，这样每次选预算都减少。
 怪兽的效果不是这样的话，发动时要用掉「会让局面变大的效果」的次数（`Player.effectsLeft`、`Effect.units`） -/
 def Effect.safe : Effect → Bool
-  | .toFaceDown | .reborn .. | .recover .. | .negateSummon _ .hand => false
+  | .toFaceDown | .reborn .. | .recover .. | .negateSummon _ .hand | .negateSummon _ .deck => false
+  | .negateActivation z => !z.gives
   | .summonCard src _ _ => !src.fromGrave
   | .search _ _ g => !g
   | .bounce f => !f.monsters && !f.faceUp
@@ -1930,13 +2008,15 @@ def Effect.safe : Effect → Bool
 /-- 效果结算时预算最多增加多少（见 `TurnBound.lean`）：「安全」的效果 0；从墓地把魔法陷阱卡加入手卡（`recover`、
 可以从墓地检索的 `search`，种类不只是怪兽卡）86；让场上的卡回到手卡（`bounce`）：怪兽（离场的怪兽至少带走 4）、盖放的卡 82，
 能选表侧表示的魔法陷阱卡的话 86；让最多 `n` 张卡回到手卡（`bounceCards`）`86 * n`；墓地的 `n` 张卡加入手卡、回到卡组
-（`graves`）也是 `86 * n`；其他 82 -/
+（`graves`）也是 `86 * n`；召唤被无效的怪兽回到卡组 `82 * 7`（最多 7 只）；发动被无效的卡回到手卡或者卡组 86；其他 82 -/
 def Effect.growth (e : Effect) : Nat :=
   match e with
   | .recover f _ | .search f _ true => if f.sort == .monster then 82 else 86
   | .bounce f => if !f.monsters && !f.faceUp then 0 else if f.spellTraps && f.faceUp then 86 else 82
   | .bounceCards fs _ => 86 * fs.length
   | .graves g => if g.to == .banish then 0 else 86 * g.most
+  | .negateSummon _ .deck => 82 * 7
+  | .negateActivation z => 86 * z.gives.toNat
   | _ => 82 * (!e.safe).toNat
 
 /-- 怪兽的效果 `e` 发动一次用掉多少「会让局面变大的效果」的次数（`Player.effectsLeft`；每次在预算里算 90，放得下结算时
@@ -2070,6 +2150,8 @@ structure Control where
   came : Came := .any
   /-- 不是自己场上的，是对方场上的。光波双颚机（对方场上有从额外卡组特殊召唤的怪兽） -/
   foe : Bool := false
+  /-- 数的是**不**满足 `filter` 的卡。妖仙兽的秘技（没有「妖仙兽」怪兽以外的表侧表示怪兽：和 `no` 一起用） -/
+  rest : Bool := false
   deriving Repr, DecidableEq
 
 /-- 前面的效果做到了什么，才接着处理后面的（`Follow.did`、`Did.ok`） -/
@@ -2091,6 +2173,8 @@ inductive Did where
   | returned
   /-- 对象送去墓地了（衍生物、灵摆怪兽不去墓地；ygopro 的 `tc:IsLocation(LOCATION_GRAVE)`）。给恶魔的贡物 -/
   | buried
+  /-- 发动被无效的那张卡破坏了（除外、回到手卡或者卡组了；`State.crushed`）。神星因子、吸血鬼的支配 -/
+  | crushed
   deriving Repr, DecidableEq
 
 /-- 后面的效果对哪只怪兽处理（`Next.fx`、`FollowOn.ref`） -/
@@ -2102,6 +2186,8 @@ inductive FollowOn where
   | landed
   /-- 前半句的对象。武神器-生 -/
   | same
+  /-- 发动（效果）被无效的那只怪兽（连锁上的前一环，`Link.mon`）。健忘 -/
+  | prior
   deriving Repr, DecidableEq
 
 /-- 后半句要再选的卡和前半句的卡有什么关系（`Kin.fit`） -/
@@ -2124,6 +2210,8 @@ inductive Next where
   /-- 破坏的是怪兽的话，给与对方那只怪兽的原本攻击力数值的伤害（卡上写的）。混沌No.15 机关傀儡-连环杀手。
   `both` 为真的话是双方都受到那个数值一半的伤害。炎灵神 派罗雷克斯 -/
   | burnAtk (both : Bool := false)
+  /-- 发动被无效、破坏的那张卡是怪兽卡的话，自己回复它的原本攻击力数值（卡上写的）。吸血鬼的支配 -/
+  | healAtk
   /-- 特殊召唤的那只怪兽的攻击力上升它的原本攻击力数值。力量结合 -/
   | boost
   /-- 和对象同名的卡从对方墓地全部除外。因果切断 -/
@@ -2244,7 +2332,7 @@ inductive TrigEffect where
   | toFaceDown
   /-- 特殊召唤 `n` 只衍生物（`Effect.tokens`；`opp` 为真时在对方场上）。极星兽 坦格里斯尼尔 -/
   | tokens (t : TokenSpec) (n : Nat) (opp : Bool := false)
-  /-- 不用素材，从自己的额外卡组把 1 只满足 `f` 的融合怪兽特殊召唤（`Effect.fromExtra`） -/
+  /-- 不用素材，从自己的额外卡组把 1 只满足 `f` 的怪兽特殊召唤（`Effect.fromExtra`） -/
   | fromExtra (f : CardFilter) (fus : Bool) (lim : AtkLimit)
   /-- 破坏自己场上（`mine`）和 / 或对方场上（`opp`）满足 `f` 的全部怪兽（`Effect.destroyMonsters`）。
   狂怒大地（被战斗破坏送去墓地时，双方场上里侧表示的怪兽和地属性以外的怪兽）、电磁蚊（反转，双方场上表侧表示的机械族怪兽）、
@@ -2639,6 +2727,10 @@ structure QuickAbility where
   send : Bool := false
   /-- 接着处理的效果（`Follow`）。英豪冠军 草薙剑王、No.65 裁断魔人 -/
   follow : Option Follow := none
+  /-- 场上有……的时候才能发动（和 `IgnAbility.ifs` 一样，只在发动时看）。恶魔根源 -/
+  ifs : List Control := []
+  /-- 这张卡是特殊召唤的（`Monster.sp`）才能发动。封狼雷坊 -/
+  special : Bool := false
   deriving Repr, DecidableEq
 
 /-- 这只怪兽的这个诱发即时效果这回合只能发动一次：「1 回合 1 次」或者「这个卡名的效果 1 回合只能使用 1 次」，
@@ -4071,6 +4163,8 @@ structure Card where
   lure : Option Lure := none
   /-- 接着处理的效果（魔法陷阱卡；`Follow`）。最古式念导、本阵强袭 -/
   follow : Option Follow := none
+  /-- 速攻魔法卡只在这个时点能发动（`State.condOk`；陷阱卡的时点在 `kind` 里）。我身作盾、盗壶者 -/
+  timing : Option Trigger := none
   deriving Repr, DecidableEq
 
 /-- 这回合的一次特殊召唤：特殊召唤时的样子（`Monster.toCard`）和召唤的方法 -/
@@ -4606,6 +4700,19 @@ def Pend.mark (p : Pend) : Side × String × Ability :=
     if p.each then (.mine, p.name, .watch p.mon)
     else (p.who, p.name, if p.buried then .burial else if p.rise.isSome then .rise else .trigger)
 
+/-- 怪兽的效果、不在场上的卡的效果（手坑，墓地发动的、在墓地诱发的效果）：是哪张卡（发动时的样子），
+发动的时候在哪里（`Link.body`） -/
+structure Body where
+  card : Card
+  place : Place
+  /-- 支付代价之后卡还在那里（墓地）：发动无效并除外、回到卡组的话，那张卡也除外、回到卡组（`State.whisk`）。
+  作为代价丢弃、除外了的卡不是这样（ygopro 的 `IsRelateToEffect`） -/
+  here : Bool := false
+  /-- 场上的怪兽的起动效果、诱发即时效果：支付代价之前的那只怪兽。把自己解放作为代价的话已经不在场上了，
+  「特殊召唤的怪兽的效果发动时」（`Chaining.doer`）还是看它 -/
+  mon : Option Monster := none
+  deriving Repr, DecidableEq
+
 /-- 连锁上的一环 -/
 structure Link where
   /-- 发动的一方 -/
@@ -4655,7 +4762,28 @@ structure Link where
   follow : Option Follow := none
   /-- 这一环是前面一环的后半句（`Next.pick`、`State.sequel`），写着「可以」：可以选不做（`State.chooseStep`） -/
   may : Bool := false
+  /-- 怪兽、不在场上的卡发动的效果是哪张卡的（`Body`；把自己特殊召唤的效果的卡在 `rise` 里，场上的魔法陷阱卡在 `base` 里） -/
+  body : Option Body := none
   deriving Repr, DecidableEq
+
+/-- 一环是怎么被无效的（`State.voided`、`Negation.mark`）：被无效的一环在无效它的一环之后马上处理（`State.skipVoid`） -/
+inductive Voided where
+  /-- 发动无效并破坏：发动的卡送去墓地，手卡里要把自己特殊召唤的卡也破坏。盗贼的七道具、神之宣告 -/
+  | act
+  /-- 发动无效，不破坏：发动的魔法陷阱卡照样送去墓地（发动无效的卡不留在场上），手卡的卡留在手卡。
+  屋敷童、No.65 裁断魔人 -/
+  | kept
+  /-- 只是效果无效：发动照样成立（「1 回合 1 次」照样用掉），永续魔法陷阱卡、场地魔法留在场上。灰流丽 -/
+  | fx
+  /-- 效果无效并破坏：发动照样成立，发动的卡被破坏。超量诛罚 -/
+  | broke
+  /-- 发动无效，那张卡已经除外、回到手卡或者卡组了（`State.whisk`）。透破拔、龙星的九支 -/
+  | moved
+  deriving Repr, DecidableEq
+
+/-- 这样无效的话，被无效的一环怎么处理 -/
+def Negation.mark (z : Negation) : Voided :=
+  if z.to.isSome then .moved else if z.soft then (if z.spare then .fx else .broke) else if z.spare then .kept else .act
 
 /-- 离场的 1 只怪兽（`State.losses`、`State.lose`） -/
 structure Loss where
@@ -4757,6 +4885,8 @@ structure State where
   /-- 刚刚从场上送去墓地、被除外的怪兽（`State.lose`），场上的卡的「怪兽被破坏时」「怪兽送去墓地时」的效果还没有看
   （`State.mourn`）。每个动作之后都是空的 -/
   losses : List Loss := []
+  /-- 接着结算的一环是怎么被无效的（`Voided`）；那一环处理的时候变回 `.act` -/
+  voided : Voided := .act
   deriving Repr, DecidableEq
 
 /-- 场上的 1 张卡的位置：`side` 一方的怪兽区（`monster` 为真时）或者魔法与陷阱区的第 `idx` 张（从 0 开始）。

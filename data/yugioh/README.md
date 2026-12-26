@@ -80,6 +80,18 @@ from your hand or Deck.」；代价还可以是把自己墓地的怪兽除外，
 也是怪兽效果的发动无效；天罚（「When a monster effect is activated: Discard 1 card; negate the activation, and if you do, destroy that monster.」）、
 魔法干扰阵（「When a Spell Card is activated: Discard 1 card; …」）的代价是丢弃 1 张手卡，记为 `cost := .discard 1`；
 叠返（「When a monster effect is activated that activates when a monster is Normal Summoned: …」）的时点是 `.summonEffect`。
+「When …, activates」这一族的条件都写在 `.chaining { … }`（`Chaining`）里：是不是对方发动的 `opp`，什么卡 `card`，怪兽的效果 `monster`，
+在哪里发动的 `spot`（透破拔的「in the hand or GY」、骷髅大王的「in the GY」），什么样的怪兽发动的 `doer`（神影依·舍金纳迦的「a Special Summoned monster on the field」），
+效果做什么 `does`：「that would destroy 2 or more cards on the field」（反大革命）是 `.wrecks { least := 2 }`，「that would inflict damage」（废品栗子球、生命协调体）是 `.hurts`，
+灰流丽的三条（从卡组加入手卡、特殊召唤、送去墓地；抽卡也算从卡组加入手卡）合起来是 `.digs`，屋敷童的三条（从墓地加入手卡·卡组·额外卡组、特殊召唤、除外）是 `.robs`，角笛粉碎的「that negates the Summon」是 `.foils`；
+以什么为对象 `aims`（自然地星狮的「that targets exactly 1 card on the field」是 `.field (only := true)`）；
+「discard the same type of card (Monster, Spell, or Trap)」（天位骑士、神之摄理、召唤兽 梅尔卡巴）是 `kin := true`。
+这些条件和脚本对照过：脚本看的是 `Duel.GetOperationInfo` 里别的卡自己标的分类，模型看的是效果本身。
+无效之后怎么样写在 `Negation` 里：「negate the activation, and if you do, destroy it」是默认的，「negate that effect」只把效果无效（`soft := true`），
+「banish it」「return it to the hand」「shuffle that card into the Deck」是 `to := some .banish`、`.hand`、`.deck`，
+「your opponent cannot activate cards with the same name …」（电脑网冲突、封魔的咒印）是 `ban := true`；
+后面的「then …」和别的卡一样是 `follow`，「and if you do, … that monster's original ATK」（吸血鬼的支配）是 `Next.healAtk`。
+不是反击陷阱的卡，脚本里没有 `EFFECT_FLAG_DAMAGE_STEP` 的（灰流丽、星光大道……）标上 `noStep := true`。
 召唤无效的反击陷阱（神之宣告的「When a monster(s) would be Summoned, OR a Spell/Trap Card is activated: Pay half your LP;
 negate the Summon or activation, and if you do, destroy that card.」、升天之角笛的「When a monster(s) would be Summoned: Tribute 1 monster;
 negate the Summon, and if you do, destroy that monster(s).」）的时点是 `.summoning w`：`w` 记着能无效哪几种召唤

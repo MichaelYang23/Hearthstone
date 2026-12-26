@@ -932,8 +932,25 @@ theorem State.mem_choiceTargets {s : State} {who : Side} {e : Effect} {t : Optio
       refine ⟨_, rfl, List.mem_append_left _ ?_⟩
       simp only [State.baseTargets, List.mem_append, List.mem_flatMap, List.mem_range]
       exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inl ⟨i, lt_length_of_getElem? hc, by simp⟩))))
+  -- 结算时选场上的 1 张卡破坏（`More.wreck`）
+  · rename_i side i
+    cases hc : (s.player side).monsters[i]? with
+    | none => simp [hc] at h
+    | some m =>
+      refine ⟨_, rfl, List.mem_append_right _ (List.mem_flatMap.2 ⟨side, by cases side <;> simp, ?_⟩)⟩
+      exact List.mem_append_left _ (List.mem_map.2 ⟨i, List.mem_range.2 (lt_length_of_getElem? hc), rfl⟩)
+  · rename_i side i
+    cases hc : (s.player side).spellTraps[i]? with
+    | none => simp [hc] at h
+    | some c =>
+      refine ⟨_, rfl, List.mem_append_right _ (List.mem_flatMap.2 ⟨side, by cases side <;> simp, ?_⟩)⟩
+      exact List.mem_append_right _ (List.mem_map.2 ⟨i, List.mem_range.2 (lt_length_of_getElem? hc), rfl⟩)
   -- 结算时再选卡（`more`）
-  · exact ⟨_, rfl, List.mem_append_right _ (Player.mem_moreTargets h)⟩
+  · rename_i hw1 hw2
+    refine ⟨_, rfl, List.mem_append_right _ ?_⟩
+    have := Player.mem_moreTargets h
+    unfold State.effectTargets
+    split <;> first | exact this | simp_all [Player.moreTargets]
   · rename_i f _ g i
     split at h
     · cases hc : (s.player who).grave[i]? with
@@ -1047,6 +1064,7 @@ theorem State.lift_choiceTargets (s : State) (l : Link) (w : Side) (e : Effect) 
       generalize d.lead w = v
       cases l.who <;> cases w <;> cases v <;> rfl
     | redirect r => cases r <;> cases l.who <;> cases w <;> rfl
+    | more m => cases m <;> cases l.who <;> cases w <;> rfl
     | _ => cases l.who <;> cases w <;> rfl
   · rfl
 
@@ -1673,7 +1691,7 @@ theorem State.quickEffect_mem {s x : State} {i : Nat} {t : Option Target} {ds : 
             refine ⟨lt_length_of_getElem? hm, ?_⟩
             rw [hm]
             simp only [hq]
-            refine List.mem_flatMap.2 ⟨ds, State.mem_ignChoices hm hok.2, ?_⟩
+            refine List.mem_flatMap.2 ⟨ds, State.mem_ignChoices hm hok.2.1, ?_⟩
             cases hte : q.effect.targeted with
             | true =>
               simp only [↓reduceIte]
