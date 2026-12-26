@@ -1043,6 +1043,31 @@ theorem State.Frame.notice {s t : State} {hs : List Happening} (h : s.Frame t) :
     · exact State.Frame.addPending
         (State.Frame.modifyPlayer (fun _ => ⟨rfl, fun h => h, List.Sublist.refl _⟩) hu)
 
+/-- 场上的魔法陷阱卡的效果诱发（`State.notice`）只改变这回合还能用的次数（`Player.effectsLeft`）和待处理的效果 -/
+theorem State.notice_player (s : State) (hs : List Happening) (w : Side) :
+    ∃ n, (s.notice hs).player w = (s.player w).spend n := by
+  refine State.notice_ind (P := fun t => ∃ n, t.player w = (s.player w).spend n) s hs ⟨0, rfl⟩ fun t p hn => ?_
+  obtain ⟨n, hn⟩ := hn
+  unfold State.noticeOne
+  split
+  · exact ⟨n, hn⟩
+  · show ∃ n, (t.modifyPlayer p.who (·.spend 1)).player w = _
+    cases p.who <;> cases w <;>
+      first | exact ⟨n + 1, congrArg (fun q => Player.spend q 1) hn⟩ | exact ⟨n, hn⟩
+
+/-- 场上的魔法陷阱卡的效果诱发：怪兽、基本分都不变 -/
+theorem State.notice_monsters (s : State) (hs : List Happening) (w : Side) :
+    ((s.notice hs).player w).monsters = (s.player w).monsters := by
+  obtain ⟨n, h⟩ := s.notice_player hs w
+  rw [h]; rfl
+
+theorem State.notice_used (s : State) (hs : List Happening) : (s.notice hs).used = s.used := by
+  refine State.notice_ind (P := fun t => t.used = s.used) s hs rfl fun t p hn => ?_
+  unfold State.noticeOne
+  split
+  · exact hn
+  · exact (by cases p.who <;> rfl : ((t.modifyPlayer p.who (·.spend 1)).addPending [p]).used = t.used).trans hn
+
 /-- 记下怪兽离场（`State.lose`）：框架不变 -/
 theorem State.Frame.lose {s t : State} {side : Side} {ms : List Monster} {b d : Bool} {why : Gone} (h : s.Frame t) :
     s.Frame (t.lose side ms b d why) :=
@@ -1059,6 +1084,10 @@ theorem State.Frame.forget {s t : State} (h : s.Frame t) : s.Frame t.forget :=
 
 /-- 场上的卡看离场的怪兽（`State.mourn`）：框架不变 -/
 theorem State.Frame.mourn {s t : State} (h : s.Frame t) : s.Frame t.mourn := State.Frame.forget (State.Frame.notice h)
+
+/-- 后半句之后（`State.mournFrom`）：框架不变 -/
+theorem State.Frame.mournFrom {s u : State} (h : s.Frame u) (t : State) (l : Link) : s.Frame (u.mournFrom t l) :=
+  State.Frame.forget (State.Frame.notice h)
 
 /-! 离场的怪兽的记录（`State.losses`）不影响别的 -/
 
@@ -1126,7 +1155,7 @@ theorem State.mourn_spec (s : State) :
       pending := s.mourn.pending, losses := []
       me := s.me.spend (s.me.effectsLeft - s.mourn.me.effectsLeft)
       opp := s.opp.spend (s.opp.effectsLeft - s.mourn.opp.effectsLeft) } :=
-  congrArg State.forget (s.notice_spec s.lossNews)
+  congrArg State.forget (s.notice_spec _)
 
 theorem State.mourn_player (s : State) (w : Side) :
     s.mourn.player w = (s.player w).spend ((s.player w).effectsLeft - (s.mourn.player w).effectsLeft) := by
@@ -1136,7 +1165,7 @@ theorem State.mourn_player (s : State) (w : Side) :
 
 /-- 没有怪兽离场的话什么也不诱发 -/
 theorem State.mourn_nil {s : State} (h : s.losses = []) : s.mourn = s := by
-  unfold State.mourn State.lossNews
+  unfold State.mourn State.lossNews State.fellNews
   rw [h]
   cases s
   simp only at h
@@ -2753,8 +2782,9 @@ theorem State.followed_frame (t s : State) (neg : List Nat) (pos : Nat) (l : Lin
       · dsimp only
         split
         · exact State.Frame.refl t
-        · exact State.Frame.mourn ((State.Frame.missTiming (State.Frame.refl t)).trans (State.goNext_frame _ _ _ _))
-      · exact State.Frame.mourn (State.goNext_frame _ _ _ _)
+        · exact State.Frame.mournFrom ((State.Frame.missTiming (State.Frame.refl t)).trans
+            (State.goNext_frame _ _ _ _)) _ _
+      · exact State.Frame.mournFrom (State.goNext_frame _ _ _ _) _ _
   · exact State.Frame.refl t
 
 theorem State.resolveLink_frame (s : State) (neg : List Nat) (pos : Nat) (l : Link) :
@@ -2853,7 +2883,9 @@ theorem State.afterChain_keeps (s : State) : s.Keeps s.afterChain := by
           · exact (State.Frame.endDamageStep (State.Frame.refl s)).toKeeps
         · dsimp only
           split
-          · exact (State.calcNow_frame s b).toKeeps.trans (State.Keeps.of_eq rfl rfl rfl rfl)
+          · have hk := (State.calcNow_frame s b).toKeeps
+            generalize s.calcNow b = u at hk ⊢
+            exact hk.trans (State.Keeps.of_eq rfl rfl rfl rfl)
           · exact (State.Frame.concludes ((State.hush_frame s b).trans (State.damageCalc_frame _ b))).toKeeps.trans
               (State.afterBattle_keeps _ _)
         · exact (State.Frame.concludes ((State.fall_frame s).trans (State.battleBreak_frame _ b))).toKeeps.trans
@@ -3636,8 +3668,8 @@ theorem State.removeSpellTraps_sublist (s : State) (side side' : Side) (pred : S
 theorem State.payProc_frame (s : State) (c : ProcCost) (cs : List Nat) : s.Frame (s.payProc c cs) := by
   cases c with
   | none => exact State.Frame.refl s
-  | discard => exact State.Frame.missTiming (State.Frame.addPending
-      (State.Frame.modifyPlayer (fun q => ⟨rfl, id, List.Sublist.refl _⟩) (State.Frame.refl s)))
+  | discard => exact State.Frame.notice (State.Frame.missTiming (State.Frame.addPending
+      (State.Frame.modifyPlayer (fun q => ⟨rfl, id, List.Sublist.refl _⟩) (State.Frame.refl s))))
   | tribute f => exact State.Frame.missTiming (State.payCost_frame s .mine 0 id cs (fun _ => rfl))
   | send f => exact State.Frame.missTiming (State.Frame.mourn (State.Frame.removeSpellTraps (State.Frame.refl s)))
   | banish fs =>
@@ -3662,7 +3694,9 @@ theorem State.payProc_mainCount (s : State) (c : ProcCost) (cs : List Nat) :
     exact Nat.le_trans (Nat.le_of_eq (congrArg mainCount h)) (mainCount_le_of_sublist
       ((State.removeSpellTraps_sublist s .opp .mine
         (fun x => (pickIdxs cs s.opp.spellTraps).any (·.id == x.id)) false true).map _))
-  | none | discard | banish _ => exact ⟨fun _ => Nat.le_refl _, fun g hg => by cases hg⟩
+  | discard =>
+    exact ⟨fun _ => Nat.le_of_eq (congrArg mainCount (State.notice_monsters _ _ .mine)), fun g hg => by cases hg⟩
+  | none | banish _ => exact ⟨fun _ => Nat.le_refl _, fun g hg => by cases hg⟩
 
 /-- **召唤规则的特殊召唤之后的局面**：只能在主要阶段；卡离开手卡、支付代价（框架不变），
 召唤的怪兽放在主要怪兽区（放得下），打开响应窗口 -/
@@ -4151,10 +4185,158 @@ theorem State.StepFacts.keeps {a : Action} {s t u : State} (h : State.StepFacts 
   meMonsters := fun hf => k.meMonsters (h.meMonsters hf)
   oppMonsters := fun hf => k.oppMonsters (h.oppMonsters hf)
 
+/-- 作为代价送去墓地的卡诱发的效果（`State.tollNews`）都没有错过时点：「……时，可以……」的已经不在里面了 -/
+theorem State.burialNotices_misses {s : State} {who : Side} {h : Happening} {p : Pend}
+    (hp : p ∈ s.burialNotices who h) (hm : ∀ b xs, h = .fell b xs → ∀ x ∈ xs, x.missed = true) :
+    p.misses = false := by
+  unfold State.burialNotices at hp
+  split at hp
+  · rename_i b xs
+    split at hp
+    · contradiction
+    · obtain ⟨x, hx, hp⟩ := List.mem_filterMap.1 hp
+      obtain ⟨g, hg, hp⟩ := Option.bind_eq_some_iff.1 hp
+      split at hp
+      · rename_i hok
+        rw [← Option.some.inj hp]
+        rw [Bool.and_eq_true] at hok
+        have h1 := hok.2
+        have h2 := hm b xs rfl x hx
+        cases ho : g.optional <;> cases hc : g.canMiss <;> simp [Burial.pend, Pend.misses, ho, hc]
+        simp [State.burialOk, ho, hc, h2] at h1
+      · contradiction
+  · contradiction
+
+/-- 从手卡、卡组送去墓地的卡（`State.spilled`）都是持有者自己的，记着错过时点没有 -/
+theorem State.mem_spilled {t s : State} {who : Side} {why : Gone} {missed draws : Bool} {x : Fell}
+    (h : x ∈ t.spilled s who why missed draws) :
+    x.who = who ∧ x.side = who ∧ x.why = why ∧ x.missed = missed ∧ x.grave = true ∧ x.broke = false ∧ x.id = none ∧
+      (x.from = .hand ∨ x.from = .deck) := by
+  unfold State.spilled at h
+  simp only [List.mem_append, List.mem_map] at h
+  rcases h with ⟨c, -, rfl⟩ | ⟨c, -, rfl⟩
+  · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, .inl rfl⟩
+  · refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, ?_⟩
+    cases draws
+    · exact .inr rfl
+    · exact .inl rfl
+
+/-- 为发动效果取除的超量素材（`State.detached`）：错过时点 -/
+theorem State.mem_detached {t s : State} {side : Side} {x : Fell} (h : x ∈ t.detached s side) :
+    x.side = side ∧ x.from = .mats ∧ x.why = .released ∧ x.missed = true ∧ x.grave = true := by
+  unfold State.detached at h
+  obtain ⟨m, -, h⟩ := List.mem_flatMap.1 h
+  split at h
+  · obtain ⟨c, -, rfl⟩ := List.mem_map.1 h
+    exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+  · contradiction
+
+/-- **作为发动的代价送去墓地的卡诱发的效果**（`State.toll`）：都在刚发动的一环的 `Link.after` 里，只多用掉双方的
+`Player.effectsLeft`，别的都不变 -/
+theorem State.toll_spec (t s : State) (a : Action) :
+    t.toll s a = t ∨ ∃ l ls qs n m, t.chain = l :: ls ∧ (∀ p ∈ qs, p.misses = false) ∧
+      t.toll s a = { t with chain := { l with after := l.after ++ qs } :: ls
+                            me := t.me.spend n, opp := t.opp.spend m } := by
+  unfold State.toll
+  split
+  · have hps : ∀ p ∈ (t.tollNews s).flatMap fun h => t.burialNotices .mine h ++ t.burialNotices .opp h,
+        p.misses = false := by
+      intro p hp
+      obtain ⟨h, hh, hp⟩ := List.mem_flatMap.1 hp
+      have hm : ∀ b xs, h = .fell b xs → ∀ x ∈ xs, x.missed = true := by
+        rintro b xs rfl x hx
+        unfold State.tollNews at hh
+        split at hh
+        · contradiction
+        · obtain ⟨-, rfl⟩ := Happening.fell.inj (List.mem_singleton.1 hh)
+          simp only [List.mem_append] at hx
+          rcases hx with ((hx | hx) | hx) | hx
+          · exact (State.mem_spilled hx).2.2.2.1
+          · exact (State.mem_spilled hx).2.2.2.1
+          · exact (State.mem_detached hx).2.2.2.1
+          · exact (State.mem_detached hx).2.2.2.1
+      rcases List.mem_append.1 hp with hp | hp
+      · exact State.burialNotices_misses hp hm
+      · exact State.burialNotices_misses hp hm
+    generalize ((t.tollNews s).flatMap fun h => t.burialNotices .mine h ++ t.burialNotices .opp h) = ps at hps ⊢
+    cases hc : t.chain with
+    | nil =>
+      left
+      clear hps
+      induction ps with
+      | nil => rfl
+      | cons p ps ih =>
+        rw [List.foldl_cons]
+        have : t.tollOne p = t := by simp [State.tollOne, hc]
+        rw [this]; exact ih
+    | cons l ls =>
+      right
+      have key : ∀ (ps : List Pend), (∀ p ∈ ps, p.misses = false) → ∀ (qs : List Pend) (n m : Nat),
+          (∀ p ∈ qs, p.misses = false) →
+          ∃ qs' n' m', (∀ p ∈ qs', p.misses = false) ∧ ps.foldl State.tollOne
+            { t with chain := { l with after := l.after ++ qs } :: ls
+                     me := t.me.spend n, opp := t.opp.spend m } =
+            { t with chain := { l with after := l.after ++ qs' } :: ls
+                     me := t.me.spend n', opp := t.opp.spend m' } := by
+        intro ps
+        induction ps with
+        | nil => exact fun _ qs n m h => ⟨qs, n, m, h, rfl⟩
+        | cons p ps ih =>
+          intro hp qs n m hq
+          rw [List.foldl_cons]
+          have hp' : ∀ q ∈ ps, q.misses = false := fun q h => hp q (List.mem_cons_of_mem _ h)
+          unfold State.tollOne
+          dsimp only
+          split
+          · exact ih hp' qs n m hq
+          · have hq' : ∀ q ∈ qs ++ [p], q.misses = false := by
+              intro q h
+              rcases List.mem_append.1 h with h | h
+              · exact hq q h
+              · rw [List.mem_singleton.1 h]; exact hp p List.mem_cons_self
+            rw [List.append_assoc]
+            have hs1 : ∀ k, (t.me.spend k).spend 1 = t.me.spend (k + 1) := fun k => by
+              simp only [Player.spend, Nat.sub_sub]
+            have hs2 : ∀ k, (t.opp.spend k).spend 1 = t.opp.spend (k + 1) := fun k => by
+              simp only [Player.spend, Nat.sub_sub]
+            cases p.who
+            · simp only [State.modifyPlayer, hs1]
+              exact ih hp' (qs ++ [p]) (n + 1) m hq'
+            · simp only [State.modifyPlayer, hs2]
+              exact ih hp' (qs ++ [p]) n (m + 1) hq'
+      obtain ⟨qs, n, m, hq, he⟩ := key ps hps [] 0 0 (by simp)
+      refine ⟨l, ls, qs, n, m, rfl, hq, ?_⟩
+      rw [← he]
+      congr 1
+      simp only [List.append_nil, Player.spend, Nat.sub_zero, ← hc]
+  · exact .inl rfl
+
+/-- 不是发动的动作没有代价 -/
+theorem State.toll_idle (t s : State) {a : Action} (h : a.pays = false) : t.toll s a = t := by
+  simp [State.toll, h]
+
+/-- 作为代价送去墓地的卡的效果诱发：别的都不变（`State.toll_spec`） -/
+theorem State.toll_keeps (t s : State) (a : Action) : t.Keeps (t.toll s a) := by
+  rcases State.toll_spec t s a with h | ⟨l, ls, qs, n, m, -, -, h⟩
+  · rw [h]; exact State.Keeps.refl t
+  · rw [h]; exact ⟨rfl, Or.inl rfl, rfl, id, id, id⟩
+
+/-- 作为代价送去墓地的卡的效果诱发：窗口、优先权、待处理的效果、战斗都不变，连锁只多了最上面一环的 `Link.after` -/
+theorem State.toll_facts (t s : State) (a : Action) :
+    (t.toll s a).window = t.window ∧ (t.toll s a).priority = t.priority ∧ (t.toll s a).pending = t.pending ∧
+      (t.toll s a).resolving = t.resolving ∧ (t.toll s a).battle = t.battle ∧ (t.toll s a).used = t.used ∧
+      (t.toll s a).losses = t.losses ∧
+      ((t.toll s a).chain = t.chain ∨ ∃ l ls qs, t.chain = l :: ls ∧ (∀ p ∈ qs, p.misses = false) ∧
+        (t.toll s a).chain = { l with after := l.after ++ qs } :: ls) := by
+  rcases State.toll_spec t s a with h | ⟨l, ls, qs, n, m, hc, hq, h⟩
+  · rw [h]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, .inl rfl⟩
+  · rw [h]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, .inr ⟨l, ls, qs, hc, hq, rfl⟩⟩
+
 /-- **每一步**（任何一方的任何合法动作）之后的局面和之前的关系 -/
 theorem State.step_facts {s s' : State} {a : Action} (h : s.step a = some s') : State.StepFacts a s s' := by
   obtain ⟨u, hc, rfl⟩ := State.step_core h
-  refine State.StepFacts.keeps ?_ ((State.Frame.notice (State.Frame.refl u)).toKeeps.trans (State.adjust_keeps _ _))
+  refine State.StepFacts.keeps ?_ ((u.toll_keeps s a).trans
+    ((State.Frame.notice (State.Frame.refl _)).toKeeps.trans (State.adjust_keeps _ _)))
   cases hr : s.resolving with
   | some neg =>
     cases a with
@@ -5403,11 +5585,62 @@ theorem State.WF.settle {s : State} (hs : s.WF) (old : Option Event) (a : Action
   · rw [State.news_chain hc]
     exact hs.adjust dmg
 
+theorem State.toll_hasPending (t s : State) (a : Action) : (t.toll s a).hasPending = t.hasPending := by
+  rcases State.toll_spec t s a with h | ⟨l, ls, qs, n, m, -, -, h⟩ <;> rw [h]
+  rfl
+
+/-- 作为代价送去墓地的卡的效果诱发保持局面良好 -/
+theorem State.WF.toll {t : State} (ht : t.WF) (s : State) (a : Action) : (t.toll s a).WF := by
+  obtain ⟨h1, h2, h3, h4, -, -, -, h5⟩ := State.toll_facts t s a
+  rcases h5 with h5 | ⟨l, ls, qs, hc, -, h5⟩
+  · refine ⟨fun h => ?_, h5 ▸ ht.chain, h5 ▸ ht.trigSpeed, fun hr hp => ?_, fun hr => ?_⟩
+    · have := ht.idle (h1 ▸ h)
+      exact ⟨h5.trans this.1, h2.trans this.2.1, (State.toll_hasPending t s a).trans this.2.2⟩
+    · rw [h5]; exact ht.pend (h4 ▸ hr) (h3 ▸ hp)
+    · rw [h1]; exact ht.paused (h4 ▸ hr)
+  · have hch := ht.chain
+    rw [hc] at hch
+    refine ⟨fun h => ?_, ?_, fun k hk => ?_, fun hr hp k hk => ?_, fun hr => ?_⟩
+    · have := (ht.idle (h1 ▸ h)).1
+      rw [hc] at this
+      contradiction
+    · rw [h5]
+      exact List.pairwise_cons.2 (List.pairwise_cons.1 hch)
+    · rw [h5] at hk
+      rcases List.mem_cons.1 hk with rfl | hk
+      · exact ht.trigSpeed l (by rw [hc]; exact List.mem_cons_self)
+      · exact ht.trigSpeed k (by rw [hc]; exact List.mem_cons_of_mem _ hk)
+    · have hp := ht.pend (h4 ▸ hr) (h3 ▸ hp)
+      rw [h5] at hk
+      rcases List.mem_cons.1 hk with rfl | hk
+      · exact hp l (by rw [hc]; exact List.mem_cons_self)
+      · exact hp k (by rw [hc]; exact List.mem_cons_of_mem _ hk)
+    · rw [h1]; exact ht.paused (h4 ▸ hr)
+
+/-- 作为代价送去墓地的卡的效果诱发：都放在刚发动的一环 `l` 的 `Link.after` 里，都是不会错过时点的（会错过时点的错过了：
+支付代价之后又发动了效果） -/
+theorem State.toll_top {t : State} {l : Link} {ls : List Link} (s : State) (a : Action) (h : t.chain = l :: ls)
+    (haf : ∀ p ∈ l.after, p.misses = false) :
+    ∃ qs, (t.toll s a).chain = { l with after := l.after ++ qs } :: ls ∧ ∀ p ∈ l.after ++ qs, p.misses = false := by
+  obtain ⟨-, -, -, -, -, -, -, h5 | ⟨l', ls', qs, hc, hq, h5⟩⟩ := State.toll_facts t s a
+  · exact ⟨[], by rw [h5, h, List.append_nil], by rwa [List.append_nil]⟩
+  · rw [h] at hc
+    cases hc
+    exact ⟨qs, h5, fun p hp => (List.mem_append.1 hp).elim (haf p) (hq p)⟩
+
+/-- 作为代价送去墓地的卡的效果诱发：连锁有没有环不变，这时候没有召唤成功、攻击宣言 -/
+theorem State.news_toll (t s : State) (a : Action) (old : Option Event) :
+    t.news old a = (t.toll s a).news old a := by
+  rcases State.toll_spec t s a with h | ⟨l, ls, qs, n, m, hc, -, h⟩
+  · rw [h]
+  · rw [h, State.news_chain (by rw [hc]; simp), State.news_chain (by simp)]
+
 /-- **每一步都保持局面良好**：任何一方的任何合法动作之后，连锁仍然合法 -/
 theorem State.step_WF {s s' : State} {a : Action} (hs : s.WF) (h : s.step a = some s') : s'.WF := by
   have hg := State.step_gameOver h
   obtain ⟨u, hc, rfl⟩ := State.step_core h
-  refine State.WF.settle ?_ _ _ _
+  rw [State.news_toll u s a]
+  refine State.WF.settle (State.WF.toll ?_ s a) _ _ _
   cases hr : s.resolving with
   | some neg =>
     cases a with
@@ -5597,7 +5830,7 @@ theorem State.trigger_any_order {s : State} {p q : Pend} {ps : List Pend} {k : N
                  watch := q.watch, rise := q.rise.map fun x => (s.riserNow q.who x).lie (q.lies t),
                  follow := q.follow } :: s.chain,
       used := if q.once then q.mark :: s.used else s.used } : State).afterPend
-  refine ⟨(x.notice (x.news s.window (.trigger k t))).adjust s.battle.isSome, ?_,
+  refine ⟨((x.toll s (.trigger k t)).notice (x.news s.window (.trigger k t))).adjust s.battle.isSome, ?_,
     (State.adjust_chain _ _).trans ((State.Frame.notice (State.Frame.refl x)).chain.trans (hap _))⟩
   unfold State.step
   simp only [hg, Bool.false_eq_true, ↓reduceIte]
@@ -5653,7 +5886,7 @@ theorem State.once_per_turn {s : State} {p q : Pend} {ps : List Pend} {k : Nat} 
 /-- 这回合已经用过的效果，即使是必发效果，也可以不发动 -/
 theorem State.once_skip {s : State} {p : Pend} {ps : List Pend} (hr : s.resolving = none)
     (hp : s.pending = p :: ps) (hu : s.usedUp p = true) :
-    s.step .pass = some ((fun x : State => (x.notice (x.news s.window .pass)).adjust s.battle.isSome)
+    s.step .pass = some ((fun x : State => ((x.toll s .pass).notice (x.news s.window .pass)).adjust s.battle.isSome)
         ({ s with pending := ps } : State).afterPend) ∨
       s.gameOver = true := by
   unfold State.step
@@ -6630,9 +6863,13 @@ theorem State.step_ignite {s s' : State} {i : Nat} {ts : List Nat} {t : Option T
   have hch := (hs.idle hw).1
   rw [hch] at hl
   rw [State.news_chain (by simp [hl]), State.notice_nil]
-  have hadj := State.adjust_window (s := u) (by rw [hw']; rfl) s.battle.isSome
-  exact ⟨hmain, hw, hp, hpr, ⟨m, g, hm, hg, hf, h5, hn, h6, h7, h8⟩, hadj.1.trans hw', hadj.2.trans hpr',
-    (State.adjust_pending (by simp [hl]) _).trans hpe, l, (State.adjust_chain _ _).trans hl, hsp, hwho, haf⟩
+  obtain ⟨tw, tp, tpe, -, -, -, -, -⟩ := State.toll_facts u s (.ignite i ts t)
+  obtain ⟨qs, hl2, haf2⟩ := State.toll_top s (.ignite i ts t) hl haf
+  generalize u.toll s (.ignite i ts t) = v at *
+  have hadj := State.adjust_window (s := v) (by rw [tw, hw']; rfl) s.battle.isSome
+  exact ⟨hmain, hw, hp, hpr, ⟨m, g, hm, hg, hf, h5, hn, h6, h7, h8⟩, hadj.1.trans (tw.trans hw'),
+    hadj.2.trans (tp.trans hpr'), (State.adjust_pending (by simp [hl2]) _).trans (tpe.trans hpe), _,
+    (State.adjust_chain _ _).trans hl2, hsp, hwho, haf2⟩
 
 /-- **「1 回合 1 次」**：这回合用过起动效果的怪兽不能再发动（「这个卡名的效果 1 回合只能使用 1 次」的也一样） -/
 theorem State.ignite_once {s : State} {i : Nat} {ts : List Nat} {t : Option Target} {m : Monster} {g : IgnAbility}
@@ -6792,10 +7029,13 @@ theorem State.step_quick {s s' : State} {i : Nat} {t : Option Target} {ds : List
     obtain ⟨-, hwm, hsp, hpe, hw, hpr, -, -, l, hl, hls, -, hwho, -, haf⟩ := State.quickEffect_spec hc
     obtain ⟨m, q, hm, hq, h3, h4, h5, hn, h6, h7, h8, -, -, -⟩ := State.quickEffect_cond hc
     rw [State.news_chain (by simp [hl]), State.notice_nil]
-    have hadj := State.adjust_window (s := u) (by rw [hw]; rfl) s.battle.isSome
-    exact ⟨rfl, rfl, hwm, hsp, ⟨m, q, hm, hq, h3, h4, h5, hn, h6, h7, h8⟩, by rw [hadj.1, hw]; rfl,
-      hadj.2.trans hpr, (State.adjust_pending (by simp [hl]) _).trans hpe, l, (State.adjust_chain _ _).trans hl,
-      hls, hwho, haf⟩
+    obtain ⟨tw, tp, tpe, -, -, -, -, -⟩ := State.toll_facts u s (.quick i t ds)
+    obtain ⟨qs, hl2, haf2⟩ := State.toll_top s (.quick i t ds) hl haf
+    generalize u.toll s (.quick i t ds) = v at *
+    have hadj := State.adjust_window (s := v) (by rw [tw, hw]; rfl) s.battle.isSome
+    exact ⟨rfl, rfl, hwm, hsp, ⟨m, q, hm, hq, h3, h4, h5, hn, h6, h7, h8⟩, by rw [hadj.1, tw, hw]; rfl,
+      hadj.2.trans (tp.trans hpr), (State.adjust_pending (by simp [hl2]) _).trans (tpe.trans hpe), _,
+      (State.adjust_chain _ _).trans hl2, hls, hwho, haf2⟩
 
 /-- **「1 回合 1 次」**：这回合用过诱发即时效果的怪兽不能再发动（「这个卡名的效果 1 回合只能使用 1 次」的也一样） -/
 theorem State.quickEffect_once {s : State} {i : Nat} {t : Option Target} {ds : List Nat} {m : Monster} {q : QuickAbility}
@@ -8795,26 +9035,6 @@ theorem Monster.fires_onSummon {m : Monster} {side : Side} {ev : TrigEvent} {p :
 
 /-! ## 战斗伤害 -/
 
-/-- 场上的魔法陷阱卡的效果诱发（`State.notice`）只改变这回合还能用的次数（`Player.effectsLeft`）和待处理的效果 -/
-theorem State.notice_player (s : State) (hs : List Happening) (w : Side) :
-    ∃ n, (s.notice hs).player w = (s.player w).spend n := by
-  refine State.notice_ind (P := fun t => ∃ n, t.player w = (s.player w).spend n) s hs ⟨0, rfl⟩ fun t p hn => ?_
-  obtain ⟨n, hn⟩ := hn
-  unfold State.noticeOne
-  split
-  · exact ⟨n, hn⟩
-  · show ∃ n, (t.modifyPlayer p.who (·.spend 1)).player w = _
-    rw [State.player_modifyPlayer]
-    split
-    · exact ⟨n + 1, by rw [hn]; rfl⟩
-    · exact ⟨n, hn⟩
-
-/-- 场上的魔法陷阱卡的效果诱发：怪兽、基本分都不变 -/
-theorem State.notice_monsters (s : State) (hs : List Happening) (w : Side) :
-    ((s.notice hs).player w).monsters = (s.player w).monsters := by
-  obtain ⟨n, h⟩ := s.notice_player hs w
-  rw [h]; rfl
-
 theorem State.notice_lp (s : State) (hs : List Happening) (w : Side) :
     ((s.notice hs).player w).lp = (s.player w).lp := by
   obtain ⟨n, h⟩ := s.notice_player hs w
@@ -8890,10 +9110,36 @@ theorem State.mem_riseNotices {s : State} {who : Side} {h : Happening} {p : Pend
   simp only [List.mem_append, List.mem_eraseDups, List.mem_filterMap, key, Bool.exists_bool, Bool.false_eq_true,
     ↓reduceIte]
 
-/-- 一件事 `h` 诱发的效果 `p` 是谁的：魔法与陷阱区的卡的，怪兽的，或者手卡、墓地的卡的 -/
+/-- 「这张卡被送去墓地的场合」的效果：诱发的就是满足 `State.burialOk` 的卡的 -/
+theorem State.mem_burialNotices {s : State} {who : Side} {h : Happening} {p : Pend} :
+    p ∈ s.burialNotices who h ↔ s.unburied = false ∧ ∃ «by» xs, h = .fell «by» xs ∧ ∃ x ∈ xs, ∃ b,
+      x.card.burial = some b ∧ x.who = who ∧ s.burialOk b «by» x = true ∧ b.pend x = p := by
+  unfold State.burialNotices
+  constructor
+  · intro hp
+    split at hp
+    · rename_i «by» xs
+      split at hp
+      · contradiction
+      · rename_i hu
+        obtain ⟨x, hx, hp⟩ := List.mem_filterMap.1 hp
+        obtain ⟨b, hb, hp⟩ := Option.bind_eq_some_iff.1 hp
+        split at hp
+        · rename_i hok
+          rw [Bool.and_eq_true, beq_iff_eq] at hok
+          exact ⟨by simpa using hu, _, xs, rfl, x, hx, b, hb, hok.1, hok.2, Option.some.inj hp⟩
+        · contradiction
+    · contradiction
+  · rintro ⟨hu, «by», xs, rfl, x, hx, b, hb, hw, hok, hp⟩
+    simp only [hu, Bool.false_eq_true, ↓reduceIte]
+    refine List.mem_filterMap.2 ⟨x, hx, ?_⟩
+    simp [hb, hw, hok, hp]
+
+/-- 一件事 `h` 诱发的效果 `p` 是谁的：魔法与陷阱区的卡的，怪兽的，手卡、墓地的卡的，或者刚送去墓地的卡自己的 -/
 theorem State.mem_notices {s : State} {h : Happening} {p : Pend} :
     p ∈ s.notices h ↔
-      ∃ who, p ∈ s.fieldNotices who h ∨ p ∈ s.watchNotices who h ∨ p ∈ s.riseNotices who h := by
+      ∃ who, p ∈ s.fieldNotices who h ∨ p ∈ s.watchNotices who h ∨ p ∈ s.riseNotices who h ∨
+        p ∈ s.burialNotices who h := by
   unfold State.notices
   simp only [List.mem_flatMap, List.mem_append, or_assoc]
   constructor
@@ -8935,19 +9181,20 @@ def Card.quiet (c : Card) : Bool :=
   | _ => true
 
 /-- 双方场上没有有诱发效果的（`Card.fieldTrig`）表侧表示的魔法陷阱卡、有看别的卡的诱发效果的（`MonsterSpec.watch`）
-表侧表示的怪兽，手卡和墓地里没有把自己特殊召唤的诱发效果（`Card.quiet`） -/
+表侧表示的怪兽，手卡和墓地里没有把自己特殊召唤的诱发效果（`Card.quiet`），没有有「这张卡被送去墓地的场合」的效果的卡
+（`State.unburied`） -/
 def State.unwatched (s : State) : Bool :=
   ((s.me.spellTraps ++ s.opp.spellTraps).all fun c => !c.faceUp || c.card.fieldTrig.isEmpty) &&
     ((s.me.monsters ++ s.opp.monsters).all fun m => !m.faceUp || m.spec.watch.isNone) &&
-    ((s.me.hand ++ s.me.grave) ++ (s.opp.hand ++ s.opp.grave)).all Card.quiet
+    ((s.me.hand ++ s.me.grave) ++ (s.opp.hand ++ s.opp.grave)).all Card.quiet && s.unburied
 
 theorem State.notices_unwatched {s : State} (h : s.unwatched = true) (x : Happening) : s.notices x = [] := by
   rw [List.eq_nil_iff_forall_not_mem]
   intro p hp
   unfold State.unwatched at h
-  rw [Bool.and_eq_true, Bool.and_eq_true] at h
-  obtain ⟨h, h3⟩ := h
-  obtain ⟨who, hp | hp | hp⟩ := State.mem_notices.1 hp
+  rw [Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true] at h
+  obtain ⟨⟨h, h3⟩, h4⟩ := h
+  obtain ⟨who, hp | hp | hp | hp⟩ := State.mem_notices.1 hp
   · obtain ⟨c, hc, k, t, hx, hok, -⟩ := State.mem_fieldNotices.1 hp
     have hm : c ∈ s.me.spellTraps ++ s.opp.spellTraps := by
       cases who
@@ -8973,6 +9220,8 @@ theorem State.notices_unwatched {s : State} (h : s.unwatched = true) (x : Happen
       cases who <;> cases g <;> simp only [Bool.false_eq_true, ↓reduceIte, State.player] at hc <;> simp [hc]
     have h1 := List.all_eq_true.1 h3 c hc'
     simp [Card.quiet, hk, hr, hw] at h1
+  · rw [(State.mem_burialNotices.1 hp).1] at h4
+    contradiction
 
 /-- **场上没有这样的卡的话什么也不诱发** -/
 theorem State.notice_unwatched {s : State} (h : s.unwatched = true) (hs : List Happening) : s.notice hs = s := by
@@ -11826,6 +12075,7 @@ theorem State.procSummon_open {s s' : State} {i : Nat} {d : Bool} {cs : List Nat
   obtain ⟨u, hu, rfl⟩ := State.step_core h
   obtain ⟨hp, hw, hpr, hc⟩ := State.stepCore_turn hu rfl
   obtain ⟨-, -, -, -, -, -, hm, -, -, -, -, -, hx, hch⟩ := State.procSummon_cond hc
+  rw [State.toll_idle u s rfl]
   have hadj := (State.settle_window (s := u) (by rcases hx with h | ⟨_, _, _, h⟩ <;> rw [h] <;> rfl)
     (u.news s.window (.proc i d cs)) s.battle.isSome).1
   exact ⟨hm, hw, hp, hpr, by rw [hadj]; exact hx, (State.settle_chain _ _ _).trans hch⟩
@@ -11882,6 +12132,7 @@ theorem State.payProc_used (s : State) (c : ProcCost) (cs : List Nat) : (s.payPr
   | send f =>
     simp only [State.payProc, State.missTiming_used, State.mourn_used, State.removeSpellTraps_used]
   | tribute f => simp only [State.payProc, State.missTiming_used, State.payCost_used]
+  | discard => exact State.notice_used _ _
   | _ => rfl
 
 /-- **「这个方法的特殊召唤 1 回合只能有 1 次」**（`Proc.once`）：这样特殊召唤之后卡名记了下来；
@@ -12826,29 +13077,83 @@ theorem Card.discardFires_spec {c : Card} {spec : MonsterSpec} {t : TrigAbility}
   rw [hk]
   simp only [ht, hw]
 
-/-- 丢弃的卡诱发的效果都是它自己的「被丢弃时」的效果，丢弃的方法满足它的条件（作为代价丢弃的只有「被丢弃时」都诱发的，
-被自己的效果丢弃的没有「被对方的效果丢弃时」的） -/
+/-- **「这张卡被丢弃去墓地的场合」的效果什么时候诱发**（`BuryHow.discarded e o`，`Card.buryDiscard`）：和
+`Card.discardFires_spec` 一样看丢弃的方法。暗黑界的尖兵 贝基（被效果丢弃）、魔轰神 路里（怎么丢弃都可以）把自己从墓地
+特殊召唤：诱发的效果记着这张卡（`Pend.rise`） -/
+theorem Card.buryDiscard_spec {c : Card} {b : Burial} {e o : Bool} (who : Side) (byEffect byOpp : Bool)
+    (hb : c.burial = some b) (hh : b.how = .discarded e o) :
+    c.buryDiscard who byEffect byOpp =
+      if (!e || byEffect) && (!o || byOpp) then
+        [b.pend { who, side := who, card := c, «from» := .hand, why := .sent }]
+      else [] := by
+  unfold Card.buryDiscard
+  simp only [hb, hh, BuryHow.byDiscard]
+
+/-- 没有「被丢弃时」的诱发效果的怪兽卡丢弃时诱发的就是它的「这张卡被丢弃去墓地的场合」的效果 -/
+theorem Card.discardFires_bury {c : Card} {spec : MonsterSpec} (who : Side) (byEffect byOpp : Bool)
+    (hk : c.kind = .monster spec) (ht : spec.trigger = none) :
+    c.discardFires who byEffect byOpp = c.buryDiscard who byEffect byOpp := by
+  unfold Card.discardFires
+  rw [hk]
+  simp only [ht]
+
+/-- 丢弃的卡诱发的效果都是它自己的「被丢弃时」（`TrigWhen.discarded`）、「被丢弃去墓地的场合」（`BuryHow.discarded`）的
+效果，丢弃的方法满足它的条件（作为代价丢弃的只有怎么丢弃都诱发的，被自己的效果丢弃的没有「被对方的效果丢弃」的） -/
 theorem Card.discardFires_when {c : Card} {who : Side} {byEffect byOpp : Bool} {p : Pend}
     (h : p ∈ c.discardFires who byEffect byOpp) :
-    ∃ spec t e o, c.kind = .monster spec ∧ spec.trigger = some t ∧ t.when = .discarded e o ∧
+    ∃ spec e o, c.kind = .monster spec ∧
+      ((∃ t, spec.trigger = some t ∧ t.when = .discarded e o) ∨ ∃ b, c.burial = some b ∧ b.how = .discarded e o) ∧
       (e = true → byEffect = true) ∧ (o = true → byOpp = true) := by
+  have key : ∀ {e o : Bool}, ((!e || byEffect) && (!o || byOpp)) = true →
+      (e = true → byEffect = true) ∧ (o = true → byOpp = true) := fun hc => by
+    simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at hc
+    exact ⟨fun ha => by rcases hc.1 with h' | h' <;> simp_all, fun hb => by rcases hc.2 with h' | h' <;> simp_all⟩
+  have bury : ∀ spec, c.kind = .monster spec → p ∈ c.buryDiscard who byEffect byOpp →
+      ∃ spec e o, c.kind = .monster spec ∧
+        ((∃ t, spec.trigger = some t ∧ t.when = .discarded e o) ∨ ∃ b, c.burial = some b ∧ b.how = .discarded e o) ∧
+        (e = true → byEffect = true) ∧ (o = true → byOpp = true) := fun spec hk h => by
+    unfold Card.buryDiscard at h
+    cases hb : c.burial with
+    | none => simp [hb] at h
+    | some b =>
+      cases hw : b.how with
+      | discarded e o =>
+        simp only [hb, hw, BuryHow.byDiscard] at h
+        split at h
+        · rename_i hc
+          exact ⟨spec, e, o, hk, .inr ⟨b, rfl, hw⟩, key hc⟩
+        · simp at h
+      | _ => simp [hb, hw, BuryHow.byDiscard] at h
   unfold Card.discardFires at h
   split at h
   · rename_i spec hk
     cases ht : spec.trigger with
-    | none => simp [ht] at h
+    | none =>
+      simp only [ht] at h
+      exact bury spec hk h
     | some t =>
       cases hw : t.when with
       | discarded a b =>
         simp only [ht, hw] at h
         split at h
         · rename_i hc
-          simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at hc
-          refine ⟨spec, t, a, b, hk, ht, hw, fun ha => ?_, fun hb => ?_⟩
-          · rcases hc.1 with h' | h' <;> simp_all
-          · rcases hc.2 with h' | h' <;> simp_all
+          exact ⟨spec, a, b, hk, .inl ⟨t, ht, hw⟩, key hc⟩
         · simp at h
-      | _ => simp [ht, hw] at h
+      | _ =>
+        simp only [ht, hw] at h
+        exact bury spec hk h
+  · simp at h
+
+/-- 丢弃的卡自己的「被丢弃去墓地的场合」的效果：由丢弃的卡的持有者在墓地里发动（不记着场上的怪兽） -/
+theorem Card.buryDiscard_mem {c : Card} {who : Side} {e o : Bool} {p : Pend} (h : p ∈ c.buryDiscard who e o) :
+    p.who = who ∧ p.name = c.name ∧ p.mon = none := by
+  unfold Card.buryDiscard at h
+  split at h
+  · split at h
+    · simp only [List.mem_singleton] at h
+      subst h
+      exact ⟨rfl, rfl, rfl⟩
+    · simp at h
   · simp at h
 
 /-- 丢弃的卡诱发的效果：由丢弃的卡的持有者在墓地里发动（不记着场上的怪兽） -/
@@ -12858,7 +13163,9 @@ theorem Card.discardFires_mem {c : Card} {who : Side} {e o : Bool} {p : Pend} (h
   split at h
   · rename_i spec _
     cases ht : spec.trigger with
-    | none => simp [ht] at h
+    | none =>
+      simp only [ht] at h
+      exact Card.buryDiscard_mem h
     | some t =>
       cases hw : t.when with
       | discarded a b =>
@@ -12868,7 +13175,9 @@ theorem Card.discardFires_mem {c : Card} {who : Side} {e o : Bool} {p : Pend} (h
           subst h
           exact ⟨rfl, rfl, rfl⟩
         · simp at h
-      | _ => simp [ht, hw] at h
+      | _ =>
+        simp only [ht, hw] at h
+        exact Card.buryDiscard_mem h
   · simp at h
 
 theorem discardFires_mem {cs : List Card} {who : Side} {e o : Bool} {p : Pend} (h : p ∈ discardFires who e o cs) :
@@ -12989,7 +13298,7 @@ theorem State.trigger_cond {s : State} {p q : Pend} {ps : List Pend} {k : Nat} (
 /-- 发动条件不成立的效果，即使是必发效果，也可以不发动 -/
 theorem State.cond_skip {s : State} {p : Pend} {ps : List Pend} (hr : s.resolving = none)
     (hp : s.pending = p :: ps) (hc : s.trigCond p.who p.cond = false) :
-    s.step .pass = some ((fun x : State => (x.notice (x.news s.window .pass)).adjust s.battle.isSome)
+    s.step .pass = some ((fun x : State => ((x.toll s .pass).notice (x.news s.window .pass)).adjust s.battle.isSome)
         ({ s with pending := ps } : State).afterPend) ∨
       s.gameOver = true := by
   unfold State.step
@@ -18764,7 +19073,7 @@ theorem State.normalSummon_matFires {s x : State} {i : Nat} {ts : List Nat}
 
 /-- 场上的卡的诱发效果都不记着召唤的怪兽（`Pend.sum`） -/
 theorem State.notices_sum {s : State} {h : Happening} {p : Pend} (hp : p ∈ s.notices h) : p.sum = none := by
-  obtain ⟨who, hp | hp | hp⟩ := State.mem_notices.1 hp
+  obtain ⟨who, hp | hp | hp | hp⟩ := State.mem_notices.1 hp
   · obtain ⟨c, -, k, t, -, -, rfl⟩ := State.mem_fieldNotices.1 hp
     unfold FieldTrig.pend
     split <;> rfl
@@ -18774,6 +19083,8 @@ theorem State.notices_sum {s : State} {h : Happening} {p : Pend} (hp : p ∈ s.n
   · obtain ⟨g, c, -, spec, r, w, -, -, -, -, rfl⟩ := State.mem_riseNotices.1 hp
     unfold Rise.pend
     cases h <;> rfl
+  · obtain ⟨-, -, -, -, x, -, b, -, -, -, rfl⟩ := State.mem_burialNotices.1 hp
+    rfl
 
 /-- 场上的卡的效果诱发之后待处理的效果：原来就有的，或者这次诱发的 -/
 theorem State.mem_notice {s : State} {hs : List Happening} {p : Pend} (hp : p ∈ (s.notice hs).pending) :
@@ -18799,7 +19110,7 @@ theorem State.mem_notice {s : State} {hs : List Happening} {p : Pend} (hp : p �
   · exact .inr (by simpa only [List.mem_flatMap] using h)
 
 theorem State.mem_mourn {s : State} {p : Pend} (hp : p ∈ s.mourn.pending) : p ∈ s.pending ∨ p.sum = none := by
-  rcases State.mem_notice (hs := s.lossNews) hp with h | ⟨h, -, h1⟩
+  rcases State.mem_notice (hs := s.lossNews ++ s.fellNews) hp with h | ⟨h, -, h1⟩
   · exact .inl h
   · exact .inr (State.notices_sum h1)
 
@@ -20422,6 +20733,13 @@ theorem State.payProc_oaths (s : State) (c : ProcCost) (cs : List Nat) :
   | send f =>
     have h : ∀ t : State, t.missTiming.me.oaths = (t.player .mine).oaths := fun _ => rfl
     exact (h _).trans ((State.mourn_oaths _ .mine).trans (State.removeSpellTraps_oaths s .opp .mine _ _ _))
+  | discard =>
+    refine (?_ : (State.player _ .mine).oaths = _)
+    unfold State.payProc
+    dsimp only
+    obtain ⟨n, h⟩ := State.notice_player _ _ .mine
+    rw [h]
+    rfl
   | _ => rfl
 
 theorem State.endSummon_oaths (b : Bool) (s0 t : State) (ids : List Nat) (kind : SumKind) (fires ps : List Pend)
@@ -21156,6 +21474,33 @@ theorem State.riseNotices_length (s : State) (who : Side) (h : Happening) :
   exact Nat.add_le_add (Nat.le_trans (length_eraseDups_le _ _ (Nat.le_refl _)) (List.length_filterMap_le _ _))
     (Nat.le_trans (length_eraseDups_le _ _ (Nat.le_refl _)) (List.length_filterMap_le _ _))
 
+/-- 每个元素最多满足一样：两样加起来不比原来的多 -/
+theorem length_filterMap_apart {α β : Type} (f g : α → Option β) (h : ∀ x, f x = none ∨ g x = none) (xs : List α) :
+    (xs.filterMap f).length + (xs.filterMap g).length ≤ xs.length := by
+  induction xs with
+  | nil => exact Nat.le_refl _
+  | cons x xs ih =>
+    simp only [List.filterMap_cons, List.length_cons]
+    rcases h x with h1 | h1 <;> rw [h1] <;> dsimp only <;> split <;>
+      first | omega | (simp only [List.length_cons]; omega)
+
+theorem State.burialNotices_length (s : State) (h : Happening) :
+    (s.burialNotices .mine h).length + (s.burialNotices .opp h).length ≤
+      match h with
+      | .fell _ xs => xs.length
+      | _ => 0 := by
+  unfold State.burialNotices
+  cases h with
+  | fell b xs =>
+    dsimp only
+    split
+    · exact Nat.zero_le _
+    · refine length_filterMap_apart _ _ (fun x => ?_) xs
+      cases x.card.burial with
+      | none => exact .inl rfl
+      | some g => cases x.who <;> simp
+  | _ => exact Nat.le_refl _
+
 /-- **一件事只诱发一次**：一次召唤、一起离场几只怪兽（超量召唤的灵摆怪兽、替罪羊的 4 只衍生物、黑洞……），
 魔法与陷阱区每张卡的每个效果、每只怪兽、手卡和墓地的每张卡最多诱发 1 次（ygopro：每次 `Duel.RaiseEvent` 每个效果最多
 1 次） -/
@@ -21163,7 +21508,11 @@ theorem State.notices_length (s : State) (h : Happening) :
     (s.notices h).length ≤
       ((s.me.spellTraps ++ s.opp.spellTraps).map fun c => c.card.fieldTrig.length).sum +
         (s.me.monsters ++ s.opp.monsters).length +
-        ((s.me.hand ++ s.me.grave).length + (s.opp.hand ++ s.opp.grave).length) := by
+        ((s.me.hand ++ s.me.grave).length + (s.opp.hand ++ s.opp.grave).length) +
+        match h with
+        | .fell _ xs => xs.length
+        | _ => 0 := by
+  have h7 := s.burialNotices_length h
   have h1 := s.fieldNotices_length .mine h
   have h2 := s.fieldNotices_length .opp h
   have h3 := s.watchNotices_length .mine h
@@ -21178,17 +21527,19 @@ theorem State.notices_length (s : State) (h : Happening) :
 /-- **回合玩家的效果先诱发**：同一件事诱发的效果里，回合玩家的在前面 -/
 theorem State.notices_order (s : State) (h : Happening) :
     s.notices h = (s.notices h).filter (·.who == .mine) ++ (s.notices h).filter (·.who == .opp) := by
-  let l := fun who => s.fieldNotices who h ++ s.watchNotices who h ++ s.riseNotices who h
+  let l := fun who => s.fieldNotices who h ++ s.watchNotices who h ++ s.riseNotices who h ++ s.burialNotices who h
   have h1 : ∀ who, ∀ p ∈ l who, p.who = who := by
     intro who p hp
     simp only [l, List.mem_append] at hp
-    rcases hp with (hp | hp) | hp
+    rcases hp with ((hp | hp) | hp) | hp
     · obtain ⟨c, -, k, t, -, -, rfl⟩ := State.mem_fieldNotices.1 hp
       exact (FieldTrig.pend_facts _ _ _ _ _).1
     · obtain ⟨m, -, w, -, -, rfl⟩ := State.mem_watchNotices.1 hp
       exact (Watch.pend_facts _ _ _ _).1
     · obtain ⟨g, c, -, spec, r, w, -, -, -, -, rfl⟩ := State.mem_riseNotices.1 hp
       exact (Rise.pend_facts _ _ _ _ _ _).1
+    · obtain ⟨-, -, -, -, x, -, b, -, hw, -, rfl⟩ := State.mem_burialNotices.1 hp
+      exact hw
   have h2 : ∀ who, (l who).filter (·.who == who) = l who := fun who =>
     List.filter_eq_self.2 fun p hp => by simp [h1 who p hp]
   have h3 : ∀ who, (l who).filter (·.who == who.other) = [] := fun who =>
@@ -21583,8 +21934,10 @@ theorem State.lossNews_group {s : State} (hn : s.losses ≠ []) (hb : ∀ x ∈ 
 /-- **「破坏并除外」也是破坏**（`Effect.wrecks`，奈落的落穴）：这一环让它离场的怪兽都算被破坏，被规则、连着的卡带走的
 （`Loss.bound`）除外 -/
 theorem State.linkLosses_wrecks {s : State} {l : Link} (h : l.effect.wrecks = true) :
-    s.linkLosses l = State.lossNews
-      { s with losses := s.losses.map fun x => { x with broke := x.broke || !x.bound } } (some l.who) := by
+    s.linkLosses l =
+      State.lossNews { s with losses := s.losses.map fun x => { x with broke := x.broke || !x.bound } } (some l.who) ++
+        State.fellNews { s with losses := s.losses.map fun x => { x with broke := x.broke || !x.bound } }
+          (some l.who) := by
   simp only [State.linkLosses, h, Bool.true_and]
 
 /-- **每个动作之后离场的怪兽都看过了**：之后的动作不会再看它们 -/
@@ -21700,7 +22053,7 @@ theorem Player.payPend_riseLP (p : Player) {q : Pend} {x : Riser} {n : Nat} (hx 
 
 /-- **发动**：加入连锁的这一环记着那张卡（`Link.rise`），另外的效果和它一起结算；「1 回合 1 次」记下用过了 -/
 theorem State.pendStep_rise {s x : State} {p q : Pend} {ps : List Pend} {k : Nat} {t : Option Target} {y : Riser}
-    (hq : (p :: ps)[k]? = some q) (hy : q.rise = some y) (hw : q.watch = none)
+    (hq : (p :: ps)[k]? = some q) (hy : q.rise = some y) (hw : q.watch = none) (hb : q.buried = false)
     (h : s.pendStep p ps (.trigger k t) = some x) :
     ∃ l, x.chain = l :: s.chain ∧ l.who = q.who ∧ l.rise = some ((s.riserNow q.who y).lie (q.lies t)) ∧
       l.trig = some q.effect ∧ (q.once = true → x.used.contains (q.who, q.name, .rise) = true) := by
@@ -21714,7 +22067,7 @@ theorem State.pendStep_rise {s x : State} {p q : Pend} {ps : List Pend} {k : Nat
         split <;> exact ⟨rfl, rfl⟩
       refine ⟨_, (h1 _).1, rfl, by simp [hy], rfl, fun ho => ?_⟩
       rw [(h1 _).2]
-      simp [ho, Pend.mark, hy, hw]
+      simp [ho, Pend.mark, hy, hw, hb]
     · contradiction
   · contradiction
 
@@ -22220,7 +22573,7 @@ theorem State.followed_gameOver {t s : State} {neg : List Nat} {pos : Nat} (l : 
 theorem State.followed_spec {t s : State} {neg : List Nat} {pos : Nat} {l : Link} {f : Follow}
     (hf : l.follow = some f) (hs : s.gameOver = false) (ht : t.gameOver = false) (hp : pos ∉ neg)
     (hm : s.monNegated l = false) (hr : s.trapNegated l = false) (hd : f.did.ok s t l = true) (hw : f.wait = false) :
-    t.followed s neg pos l = (t.goNext s l f.next).mourn := by
+    t.followed s neg pos l = (t.goNext s l f.next).mournFrom t l := by
   simp [State.followed, hf, hs, ht, hp, hm, hr, hd, hw]
 
 /-- **「然后」「那之后」**：后半句在前半句之后，所以前半句诱发的「……时，可以……」的效果错过时点
@@ -22229,7 +22582,7 @@ theorem State.followed_wait {t s : State} {neg : List Nat} {pos : Nat} {l : Link
     (hf : l.follow = some f) (hs : s.gameOver = false) (ht : t.gameOver = false) (hp : pos ∉ neg)
     (hm : s.monNegated l = false) (hr : s.trapNegated l = false) (hd : f.did.ok s t l = true) (hw : f.wait = true)
     (hc : t.missTiming.goNext s l f.next ≠ t.missTiming) :
-    t.followed s neg pos l = (t.missTiming.goNext s l f.next).mourn := by
+    t.followed s neg pos l = (t.missTiming.goNext s l f.next).mournFrom t l := by
   simp [State.followed, hf, hs, ht, hp, hm, hr, hd, hw, hc]
 
 /-- **「然后」后面什么都没有做的话，不错过时点**：因果切断在对方墓地没有同名卡的话，只是除外了那只怪兽 -/
@@ -23026,5 +23379,133 @@ theorem Monster.turnSet_wave (m : Monster) (h : m.faceUp = true) (hc : m.spec.ca
   unfold Monster.turnSet
   rw [h, hc]
   rfl
+
+/-! ## 「这张卡被送去墓地的场合」（第一百二十九轮） -/
+
+/-- 二重怪兽在墓地里是通常怪兽：没有「被送去墓地的场合」的效果 -/
+theorem Card.burial_gemini {c : Card} {m : MonsterSpec} (hk : c.kind = .monster m) (hg : m.gemini = true) :
+    c.burial = none := by
+  simp [Card.burial, hk, hg]
+
+/-- **从哪里送去的要对**（`Burial.from`）：「从场上送去墓地的场合」（代打蝗虫、哥布林僵尸）从手卡、卡组、超量怪兽下面送去的
+不诱发，「从手卡送去墓地的场合」（薰风狮鹫、宝石骑士·黑曜）从场上送去的不诱发 -/
+theorem State.burialOk_from {s : State} {b : Burial} {«by» : Option Side} {x : Fell}
+    (h : b.from.contains x.from = false) : s.burialOk b «by» x = false := by
+  simp only [State.burialOk, h, Bool.false_and]
+
+/-- **「送去自己墓地」「自己场上的这张卡」**（`Burial.home`；守墓的召唤师、红姬 知流姬）：离场的时候在对方场上
+（控制权给了对方）的不诱发 -/
+theorem State.burialOk_home {s : State} {b : Burial} {«by» : Option Side} {x : Fell} (hb : b.home = true)
+    (h : x.side ≠ x.who) : s.burialOk b «by» x = false := by
+  simp [State.burialOk, hb, h]
+
+/-- **没有送去墓地的话不诱发**（除外了）；「被破坏的场合」（`Burial.grave` 是假的：暖虫、银色零件）不看这个 -/
+theorem State.burialOk_grave {s : State} {b : Burial} {«by» : Option Side} {x : Fell} (hb : b.grave = true)
+    (h : x.grave = false) : s.burialOk b «by» x = false := by
+  simp [State.burialOk, hb, h]
+
+/-- **「……时，可以……」会错过时点**（代打蝗虫、霞之谷的幼怪鸟、迅捷蝠鲼）：送去墓地之后又发生了别的事（作为发动的代价、
+召唤的素材送去的，后面还有效果要处理的）就不能发动 -/
+theorem State.burialOk_missed {s : State} {b : Burial} {«by» : Option Side} {x : Fell} (ho : b.optional = true)
+    (hm : b.canMiss = true) (h : x.missed = true) : s.burialOk b «by» x = false := by
+  simp [State.burialOk, ho, hm, h]
+
+/-- **「……的场合，可以……」和必发的效果不会错过时点**（光蛇、薰风狮鹫、传说的白石） -/
+theorem State.burialOk_delay (s : State) (b : Burial) («by» : Option Side) (x : Fell) (m : Bool)
+    (h : (b.optional && b.canMiss) = false) : s.burialOk b «by» { x with missed := m } = s.burialOk b «by» x := by
+  simp only [State.burialOk, h, Bool.false_and, Bool.not_false]
+  rfl
+
+/-- **「这个卡名的这个效果 1 回合只能使用 1 次」**：用过了的话不诱发。「1 回合只能有 1 次使用其中任意 1 个」
+（`Burial.shared`：影依兽、元素英雄 影雾女郎）和怪兽的诱发效果记在一起，用过哪一个都不行 -/
+theorem State.burialOk_once {s : State} {b : Burial} {«by» : Option Side} {x : Fell} (ho : b.once = true)
+    (h : s.used.contains (x.who, x.card.name, if b.shared then .trigger else .burial) = true) :
+    s.burialOk b «by» x = false := by
+  simp only [State.burialOk, ho, h, Bool.and_self, Bool.not_true, Bool.and_false]
+
+/-- **伤害步骤里也诱发**：看的只有送去墓地的样子和这回合用过的效果，不看战斗到了哪一步 -/
+theorem State.burialOk_battle (s : State) (b : Burial) («by» : Option Side) (x : Fell) (a : Option Attack) :
+    ({ s with battle := a } : State).burialOk b «by» x = s.burialOk b «by» x := rfl
+
+/-- **「被卡的效果送去墓地的场合」**（影依刺猬、宝石骑士·小璃、夜刀蛇巳；`by` 是 `none`：不是因为效果）：作为代价、
+同调素材、为上级召唤解放送去墓地的不诱发，「被对方的效果」（灾厄之像、走溜溜天狗）当然也不诱发 -/
+theorem BuryHow.ok_cost {x : Fell} (h : x.why ≠ .battle) (b : Bool) :
+    BuryHow.ok (.effect b) none x = false ∧ BuryHow.ok (.foe b) none x = false := by
+  simp [BuryHow.ok, h]
+
+/-- **「被对方的效果」**：自己的效果送去的不诱发 -/
+theorem BuryHow.ok_own {x : Fell} (h : x.why ≠ .battle) (b : Bool) :
+    BuryHow.ok (.foe b) (some x.who) x = false ∧ BuryHow.ok (.broke false true true) (some x.who) x = false := by
+  have hne : ∀ w : Side, (some w == some w.other) = false := by intro w; cases w <;> rfl
+  simp [BuryHow.ok, h, hne]
+
+/-- **被战斗破坏**不是「被卡的效果」；「被对方的卡」（红姬 知流姬）、「被卡的效果送去墓地，或者被战斗破坏」（诡计恶魔）
+两样都算 -/
+theorem BuryHow.ok_battle {x : Fell} (h : x.why = .battle) («by» : Option Side) (b : Bool) :
+    BuryHow.ok (.effect b) «by» x = b ∧ BuryHow.ok (.foe b) «by» x = b := by
+  simp [BuryHow.ok, h]
+
+/-- **超量怪兽离场时送去墓地的素材**（`Loss.fells`）是规则送去的：不是被破坏，也不是「被卡的效果」（把超量怪兽破坏的是
+对方的效果也一样）；「送去墓地的场合」（传说的白石）还是诱发 -/
+theorem Loss.fells_mats {x : Loss} {y : Fell} (hy : y ∈ x.fells) (hm : y.from = .mats) («by» : Option Side) (b : Bool) :
+    BuryHow.ok .any «by» y = true ∧ BuryHow.ok .broken «by» y = false ∧ BuryHow.ok (.effect b) «by» y = false ∧
+      BuryHow.ok (.foe b) «by» y = false := by
+  unfold Loss.fells at hy
+  rcases List.mem_cons.1 hy with rfl | hy
+  · cases hm
+  · obtain ⟨c, -, rfl⟩ := List.mem_map.1 hy
+    simp [BuryHow.ok]
+
+/-- 「被丢弃去墓地的场合」的效果在丢弃的时候诱发（`Card.buryDiscard`），不在这里再诱发一次 -/
+theorem State.burialOk_discarded {s : State} {b : Burial} {«by» : Option Side} {x : Fell} {e o : Bool}
+    (h : b.how = .discarded e o) : s.burialOk b «by» x = false := by
+  simp [State.burialOk, h, BuryHow.ok]
+
+/-- 双方的墓地、除外的卡、额外卡组里没有有这样的效果的卡的话什么都不诱发 -/
+theorem State.burialNotices_unburied {s : State} (h : s.unburied = true) (who : Side) (e : Happening) :
+    s.burialNotices who e = [] := by
+  unfold State.burialNotices
+  split
+  · rw [h]; rfl
+  · rfl
+
+/-- **送去墓地的卡 `x` 自己的效果诱发**：条件满足（`State.burialOk`）的话正好诱发一次，由持有者发动 -/
+theorem State.burialNotices_one {s : State} {b : Burial} {«by» : Option Side} {x : Fell} (hu : s.unburied = false)
+    (hb : x.card.burial = some b) (h : s.burialOk b «by» x = true) :
+    s.burialNotices x.who (.fell «by» [x]) = [b.pend x] ∧ s.burialNotices x.who.other (.fell «by» [x]) = [] := by
+  have hne : x.who ≠ x.who.other := by cases x.who <;> decide
+  exact ⟨by simp [State.burialNotices, hu, hb, h], by simp [State.burialNotices, hu, hb, hne]⟩
+
+/-- 诱发的效果记在哪里：和诱发效果一共 1 回合 1 次的记成诱发效果（`Ability.trigger`），别的单独记（`Ability.burial`），
+所以刚鬼 过肩摔霸王龙的召唤时的效果和送去墓地时的效果各能用 1 次 -/
+theorem Burial.pend_mark {b : Burial} (x : Fell) :
+    (b.shared = false → (b.pend x).mark = (x.who, x.card.name, .burial)) ∧
+      (b.shared = true → b.rise = none → (b.pend x).mark = (x.who, x.card.name, .trigger)) := by
+  constructor
+  · intro h; simp [Burial.pend, Pend.mark, h]
+  · intro h hr; simp [Burial.pend, Pend.mark, h, hr]
+
+/-- **作为发动的代价送去墓地的卡的效果等这一环处理完才发动**：放进刚发动的一环的 `Link.after`，用掉持有者的 1 次
+`Player.effectsLeft` -/
+theorem State.tollOne_after {s : State} {l : Link} {ls : List Link} {p : Pend} (hc : s.chain = l :: ls)
+    (h : (s.player p.who).effectsLeft ≠ 0) :
+    (s.tollOne p).chain = { l with after := l.after ++ [p] } :: ls ∧ (s.tollOne p).pending = s.pending := by
+  unfold State.tollOne
+  rw [hc]
+  simp only [h, ↓reduceIte, true_and]
+  cases p.who <;> rfl
+
+/-- 没有有这样的效果的卡的话，发动的代价什么都不诱发 -/
+theorem State.toll_unburied {t : State} (h : t.unburied = true) (s : State) (a : Action) : t.toll s a = t := by
+  unfold State.toll State.tollNews
+  rw [h]
+  split <;> rfl
+
+/-- **把自己特殊召唤**（出于黑暗的绝望、夜刀蛇巳、暗黑界的尖兵 贝基）：诱发的效果记着这张卡（`Pend.rise`），
+在墓地发动，不能选守备表示的（`Rise.atk`：极光翼鸟）、只能守备表示的（`Rise.dfn`：遁地鼹鼠）选不了表示形式 -/
+theorem Burial.pend_rise {b : Burial} {r : Rise} (x : Fell) (h : b.rise = some r) :
+    ∃ y, (b.pend x).rise = some y ∧ y.card = x.card ∧ y.place = .grave 0 ∧
+      (b.pend x).canLie = (!r.dfn && !r.atk) := by
+  refine ⟨{ card := x.card, place := .grave 0, rise := r }, ?_, rfl, rfl, ?_⟩ <;> simp [Burial.pend, Pend.canLie, h]
 
 end YuGiOh

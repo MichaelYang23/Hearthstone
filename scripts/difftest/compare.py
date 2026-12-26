@@ -558,6 +558,15 @@ class Run:
                 continue
         return False
 
+    def auto_rise(self, code: int) -> bool:
+        """ygopro asks for the position of a card that Special Summons itself by a mandatory trigger (Beiige, Vanguard
+        of Dark World): it has activated and resolved it by itself, the Lean side has not got there yet."""
+        log = self.duel.log
+        return any(log[i]["name"] == "CHAINING" and log[i]["code"] == code and i not in self.claimed
+                   for i in range(self.claim_start(), len(log))) and \
+            not any(self.ctx.code(x["name"]) == code
+                    for x in self.risen + [x["rise"] for x in self.s["chain"] if x.get("rise")])
+
     def spent_first(self, s: dict, q: dict) -> bool:
         """The first pending trigger cannot be activated on the Lean side (its card's once per turn is used up: the
         second copy, or the second event of one chain), and ygopro does not ask about it."""
@@ -922,10 +931,15 @@ class Run:
                 intent["refs"][0][3] != DECK:
             return False
         n, log = len(chain), self.duel.log          # the top link is ygopro's n-th (counted from 1)
-        start = next((j for j in range(len(log) - 1, self.taken_mark - 1, -1)
-                      if log[j]["name"] == "CHAIN_SOLVING" and log[j]["player"] == n), None)
-        if start is None:
+        starts = [j for j in range(self.taken_mark, len(log))
+                  if log[j]["name"] == "CHAIN_SOLVING" and log[j]["player"] == n]
+        if self.chain_start is not None:
+            # ygopro may have built and resolved the next chain by itself too (two copies of The White Stone of
+            # Legend sent to the GY one after the other): this chain's link is the first one after its activation
+            starts = [j for j in starts if j >= self.chain_start][:1]
+        if not starts:
             return False
+        start = starts[-1]
         end = next((j for j in range(start + 1, len(log)) if log[j]["name"] == "CHAIN_SOLVED"), None)
         if end is None or log[end]["player"] != n:
             return False
@@ -978,6 +992,8 @@ class Run:
                 self.answer_place(q)
             elif n == "SELECT_POSITION" and self.first_match(q):
                 return      # the position waits for the card the Lean side chooses
+            elif n == "SELECT_POSITION" and self.auto_rise(q["code"]):
+                return      # the position waits for the Lean action that activates the trigger
             elif n == "SELECT_POSITION":
                 self.answer_position(q)
             elif n == "SELECT_YESNO" and q["desc"] == 31 and any(i["what"] == "direct" for i in self.plan):

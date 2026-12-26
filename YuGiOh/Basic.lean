@@ -3107,6 +3107,73 @@ structure Rise where
 诱发效果（`Rise.on`）的话诱发也算 1 次（`Watch.units`） -/
 def Rise.units (r : Rise) : Nat := 1 + r.effect.units + ((r.on.map Watch.units).getD 0)
 
+/-- 送去墓地（离场）的卡原来在哪里（`Fell`、`Burial`；ygopro 的 `IsPreviousLocation`） -/
+inductive Origin where
+  /-- 怪兽区（`LOCATION_MZONE`） -/
+  | field
+  | hand
+  | deck
+  /-- 超量素材（`LOCATION_OVERLAY`）：为发动效果取除的，超量怪兽离场时下面的 -/
+  | mats
+  deriving Repr, DecidableEq
+
+/-- 「这张卡被……送去墓地的场合」（`Burial.how`，`BuryHow.ok`）：因为什么 -/
+inductive BuryHow where
+  /-- 怎么送去的都算：代价、素材、效果、战斗破坏……。传说的白石、守墓的召唤师 -/
+  | any
+  /-- 因为卡的效果（ygopro 的 `REASON_EFFECT`）：被效果破坏、送去墓地、丢弃、作为融合素材、为仪式召唤解放。影依兽。
+  `battle` 的话被战斗破坏也算（诡计恶魔） -/
+  | effect (battle : Bool := false)
+  /-- 因为对方的卡的效果。灾厄之像、走溜溜天狗。`battle` 的话被对方怪兽战斗破坏也算（ygopro 的 `rp==1-tp`：红姬 知流姬） -/
+  | foe (battle : Bool := false)
+  /-- 被破坏。暖虫、科技属 强力角斗士 -/
+  | broken
+  /-- 被战斗破坏（`battle`）、被卡的效果破坏（`effect`）；`foe` 的话效果要是对方的。娱乐伙伴 返回狸（战斗），
+  银色零件（战斗、效果），电气半黄赤蜻（对方的卡：战斗、对方的效果），阴魔罗鬼（对方的效果） -/
+  | broke (battle effect : Bool) (foe : Bool := false)
+  /-- 被解放（`REASON_RELEASE`）。电子化天使-弁天-、九蛇孔雀 -/
+  | released
+  /-- 作为融合召唤的素材。毛绒动物·猫 -/
+  | fused
+  /-- 为发动超量怪兽的效果取除。三段腹骑士 -/
+  | detached
+  /-- 从手卡丢弃去墓地（和 `TrigWhen.discarded` 一样，不看 `Burial.from`，`Card.discardFires`）：`byEffect` 的话要被效果丢弃，
+  `byOpp` 的话要被对方的效果丢弃。暗黑界的尖兵 贝基（效果），魔轰神 路里、水精鳞-深渊昆德 -/
+  | discarded (byEffect byOpp : Bool)
+  deriving Repr, DecidableEq
+
+/-- **「这张卡被送去墓地的场合」的诱发效果**（`MonsterSpec.burial`，`State.burialNotices`）：和 `MonsterSpec.trigger` 分开的一栏，
+从手卡、卡组、超量素材送去墓地的也算，一只怪兽可以两个都有。在墓地发动，由持有者发动 -/
+structure Burial where
+  /-- 从哪里送去的算 -/
+  «from» : List Origin := [.field, .hand, .deck, .mats]
+  how : BuryHow := .any
+  /-- 要送去了墓地。为假的话「被破坏的场合」：被破坏后除外、灵摆怪兽表侧表示加入额外卡组也算。电气半黄赤蜻 -/
+  grave : Bool := true
+  /-- 之前由持有者自己控制（ygopro 的 `IsPreviousControler(tp)`）。走溜溜天狗 -/
+  home : Bool := false
+  effect : TrigEffect := .gainLP 0
+  /-- 「可以」发动（选发效果） -/
+  optional : Bool := false
+  /-- 「……时，可以……」，会错过时点（`Pend.canMiss`；ygopro 里没有 `EFFECT_FLAG_DELAY` 的选发效果） -/
+  canMiss : Bool := false
+  /-- 「这个卡名的这个效果 1 回合只能使用 1 次」 -/
+  once : Bool := false
+  /-- 「这个卡名的效果 1 回合只能有 1 次使用其中任意 1 个」：和 `MonsterSpec.trigger` 记在一起。影依兽、银色零件 -/
+  shared : Bool := false
+  /-- 发动条件 -/
+  cond : TrigCond := .free
+  /-- 「这张卡特殊召唤」：从墓地把自己特殊召唤（`hand`、`grave`、`cond`、`cost`、`effect`、`first`、`oath`、`once`、`on` 不用）。
+  霞之谷的幼怪鸟、光蛇、暗黑界的尖兵 贝基 -/
+  rise : Option Rise := none
+  /-- 接着处理的效果（`Follow`） -/
+  follow : Option Follow := none
+  deriving Repr, DecidableEq
+
+/-- 诱发、发动一次用掉多少 `Player.effectsLeft`：诱发 1 次（`State.noticeOne`），发动看 `Pend.units` -/
+def Burial.units (b : Burial) : Nat :=
+  1 + b.effect.units + b.rise.isSome.toNat + (b.follow.any Follow.picks).toNat
+
 /-- 「墓地有……的场合才能发动」（`Card.ifGrave`，`GraveCond.holds`）：自己（`opp` 为真时是对方）墓地里满足 `f` 的卡
 有 `least` 张以上，`most` 不是 `none` 的话最多那么多张 -/
 structure GraveCond where
@@ -3184,6 +3251,8 @@ structure MonsterSpec where
   rise : Option Rise := none
   /-- 在场上看别的卡的诱发效果（`Watch`，`State.watchOk`）：「怪兽召唤成功时」「怪兽被破坏时」…… -/
   watch : Option Watch := none
+  /-- 「这张卡被送去墓地的场合」的诱发效果（`Burial`）。传说的白石、影依兽 -/
+  burial : Option Burial := none
   /-- 诱发效果。杀人番茄、食人虫、三眼怪 -/
   trigger : Option TrigAbility := none
   /-- 起动效果。加农炮兵、弹射龟、流氓佣兵部队 -/
@@ -3980,6 +4049,8 @@ structure Pend where
   rise : Option Riser := none
   /-- 接着处理的效果（`TrigAbility.follow`、`LeaveFx.follow`） -/
   follow : Option Follow := none
+  /-- 「这张卡被送去墓地的场合」的效果（`MonsterSpec.burial`），「1 回合 1 次」和这只怪兽别的诱发效果分开记（`Pend.mark`） -/
+  buried : Bool := false
   deriving Repr, DecidableEq
 
 /-- 手卡里诱发的效果：排在别的诱发效果后面（`segoc`） -/
@@ -4114,15 +4185,17 @@ inductive Ability where
   /-- 怪兽看别的卡的诱发效果：`none` 是「这个卡名的这个效果」（`Watch.nameOnce`），`some id` 是编号为 `id` 的那只怪兽的
   （`Watch.once`；离场之后再出场的话编号变了，又能用了） -/
   | watch (id : Option Nat)
+  /-- 「这张卡被送去墓地的场合」的效果（`Burial.once`；`Burial.shared` 的记 `.trigger`） -/
+  | burial
   deriving Repr, DecidableEq
 
 /-- 「1 回合只能使用 1 次」的诱发效果发动时在 `State.used` 里记什么：按发动的一方、卡名记；怪兽看别的卡的效果和它别的诱发效果
 分开记（`.watch`），「这张卡的这个效果 1 回合 1 次」的（`Watch.once`）按编号记，不管现在由谁控制；
-把自己特殊召唤的效果（`Rise.once`）记 `.rise` -/
+把自己特殊召唤的效果（`Rise.once`）记 `.rise`，「这张卡被送去墓地的场合」的效果（`Pend.buried`）记 `.burial` -/
 def Pend.mark (p : Pend) : Side × String × Ability :=
   match p.watch with
   | some w => if w.once then (.mine, p.name, .watch p.mon) else (p.who, p.name, .watch none)
-  | none => (p.who, p.name, if p.rise.isSome then .rise else .trigger)
+  | none => (p.who, p.name, if p.buried then .burial else if p.rise.isSome then .rise else .trigger)
 
 /-- 连锁上的一环 -/
 structure Link where
@@ -4190,6 +4263,27 @@ structure Loss where
   bound : Bool := false
   /-- 离场的时候下一张卡的编号（`State.nextId`）：之后才出场的卡看不到（`Happening.fresh`） -/
   before : Nat
+  /-- 离场之后又发生了别的事（`State.missTiming`）：它的「……时，可以……」的效果错过时点 -/
+  missed : Bool := false
+  deriving Repr, DecidableEq
+
+/-- 送去了墓地（或者离开了场上）的 1 张卡（`Happening.fell`，`State.burialNotices`） -/
+structure Fell where
+  /-- 持有者：进他的墓地，效果由他发动 -/
+  who : Side
+  /-- 之前由谁控制（怪兽在哪一方场上，是哪一方的手卡、卡组，超量怪兽在哪一方场上） -/
+  side : Side
+  card : Card
+  «from» : Origin
+  why : Gone
+  /-- 是被破坏的 -/
+  broke : Bool := false
+  /-- 送去了墓地（除外、灵摆怪兽加入额外卡组的话没有） -/
+  grave : Bool := true
+  /-- 效果被无效了的怪兽的编号（`Monster.dullId`） -/
+  id : Option Nat := none
+  /-- 之后又发生了别的事：「……时，可以……」的效果错过时点 -/
+  missed : Bool := false
   deriving Repr, DecidableEq
 
 /-- 一个局面 -/
@@ -4514,6 +4608,12 @@ def MonsterSpec.strip (m : MonsterSpec) : MonsterSpec :=
            trigger := if m.gemini then none else m.trigger, ignition := if m.gemini then none else m.ignition,
            quick := if m.gemini then none else m.quick, watch := if m.gemini then none else m.watch }
 
+/-- 「这张卡被送去墓地的场合」的效果（`MonsterSpec.burial`）。二重怪兽在墓地里是通常怪兽，没有 -/
+def Card.burial (c : Card) : Option Burial :=
+  match c.kind with
+  | .monster m => if m.gemini then none else m.burial
+  | _ => none
+
 /-- 二重怪兽在场上还没有再度召唤的样子：当作通常怪兽，没有效果 -/
 def MonsterSpec.dormant (m : MonsterSpec) : MonsterSpec := { m.strip with normal := true }
 
@@ -4646,12 +4746,13 @@ def Card.leaveAbility (c : Card) : Option LeaveFx :=
     | some f => if e.safe && c.alt.all Effect.safe then some f else none
     | none => none
 
-/-- 怪兽的诱发效果、起动效果、诱发即时效果、把自己特殊召唤的效果、看别的卡的诱发效果各发动一次用掉多少 `Player.effectsLeft`，加起来；
+/-- 怪兽的诱发效果、起动效果、诱发即时效果、把自己特殊召唤的效果、看别的卡的诱发效果、「这张卡被送去墓地的场合」的效果
+各发动一次用掉多少 `Player.effectsLeft`，加起来；
 可以向全部怪兽各作 1 次攻击的多算 1 次（第 3 次以后的攻击用掉的） -/
 def MonsterSpec.units (m : MonsterSpec) : Nat :=
   ((m.trigger.map TrigAbility.units).getD 0) + ((m.ignition.map IgnAbility.units).getD 0) +
     ((m.quick.map QuickAbility.units).getD 0) + ((m.rise.map Rise.units).getD 0) +
-    ((m.watch.map Watch.units).getD 0) + (if m.attackAll then 1 else 0)
+    ((m.watch.map Watch.units).getD 0) + (if m.attackAll then 1 else 0) + ((m.burial.map Burial.units).getD 0)
 
 /-- 这张卡让双方这回合能多发动几次「会让局面变大的效果」（`Player.effectsLeft`）：有墓地的效果的话 1 次
 （发动时这张卡除外，不会回来），有这样的怪兽效果、场上的魔法陷阱卡自己的效果（`FieldFx.units`、`FieldTrig.units`）、

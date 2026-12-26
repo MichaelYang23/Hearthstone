@@ -48,7 +48,7 @@ theorem State.step_gameOver {s s' : State} {a : Action} (h : s.step a = some s')
     simpa using hg
 
 theorem State.step_core {s s' : State} {a : Action} (h : s.step a = some s') :
-    ∃ t, s.stepCore a = some t ∧ s' = (t.notice (t.news s.window a)).adjust s.battle.isSome := by
+    ∃ t, s.stepCore a = some t ∧ s' = ((t.toll s a).notice (t.news s.window a)).adjust s.battle.isSome := by
   unfold State.step at h
   split at h
   · contradiction

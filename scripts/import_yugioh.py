@@ -8292,7 +8292,7 @@ GEMINI_NOT = ("proc", "freeSummon", "oneTribute", "noSpecial", "nomi", "noSpDeck
 
 
 # The abilities that are effects activated in the hand or the GY: they have their own tables in COVERAGE.md
-OFF_FIELD_FX = ("graveFx := ", "rise := ", "watch := ")
+OFF_FIELD_FX = ("graveFx := ", "rise := ", "watch := ", "burial := ")
 # Sentences about what happens before or after the part of the turn the model covers (from the start of Main Phase 1 to
 # the end of Main Phase 2), or cannot happen in it: the "Fortune Lady" monsters' Level goes up in the Standby Phase, and
 # only then (nothing in the model changes a Level); Fortune Lady Every and Leafplace Plaice come back in the opponent's
@@ -8619,6 +8619,188 @@ def plain_text(en: str) -> str:
                   en.replace('monster "Fur Hire"', '"Fur Hire" monster'))
 
 
+# "If this card is sent to the GY: ..." (`MonsterSpec.burial`, `Burial`): the trigger effect of a card when it goes to
+# the GY (or is destroyed), next to `MonsterSpec.trigger`, also from the hand, the Deck and from under an Xyz Monster.
+# The scripts: EFFECT_TYPE_SINGLE+EFFECT_TYPE_TRIGGER_F or _TRIGGER_O with EVENT_TO_GRAVE (EVENT_DESTROYED,
+# EVENT_BATTLE_DESTROYED, EVENT_RELEASE, EVENT_LEAVE_FIELD, EVENT_BE_MATERIAL) and the conditions
+#   IsPreviousLocation(LOCATION_ONFIELD / LOCATION_HAND / LOCATION_DECK / LOCATION_OVERLAY)   `Burial.from`
+#   IsPreviousControler(tp)                                                                    `Burial.home`
+#   IsReason(REASON_EFFECT / _DESTROY / _BATTLE / _RELEASE / _DISCARD), rp==1-tp                `Burial.how`
+# The core lets a SINGLE trigger effect be activated in the Damage Step without EFFECT_FLAG_DAMAGE_STEP
+# (`effect::is_activateable`). A card whose text an older template knows (TRIG_WHEN: only from the field) stays a
+# `MonsterSpec.trigger`.
+GY_RE = r"(?:GY|Graveyard)"
+BURY_HEAD = r"(?P<pre>When|If) this card(?P<where> on the field| you control| in your possession)? is "
+BURY_FROM = {"the field": "[.field]", "your field": "[.field]", "the hand": "[.hand]", "your hand": "[.hand]",
+             "your hand or Deck": "[.hand, .deck]"}
+BURY_BY = {None: ".any", "card effect": ".effect", "a card effect": ".effect",
+           "an opponent's card effect": ".foe", "your opponent's card effect": ".foe",
+           "your opponent's card": "(.foe true)", "an opponent's card": "(.foe true)"}
+BURY_BROKE = {None: ".broken", "battle": "(.broke true false)", "battle or card effect": "(.broke true true)",
+              "card effect": "(.broke false true)", "a card effect": "(.broke false true)",
+              "an opponent's card": "(.broke true true true)",
+              "your opponent's card (either by battle or by card effect)": "(.broke true true true)",
+              "an opponent's card effect": "(.broke false true true)",
+              "battle, or if this card in its owner's possession is destroyed by an opponent's card effect":
+              "(.broke true true true)"}
+BURY_WHEN = [
+    # "..., or by being destroyed by battle": Archfiend Heiress (`IsReason(REASON_EFFECT) or IsReason(REASON_BATTLE)`)
+    (BURY_HEAD + rf"sent to the {GY_RE} by card effect, or by being destroyed by battle: ",
+     lambda m: {"how": "(.effect true)"}),
+    (BURY_HEAD + rf"sent (?:from (?P<src>{'|'.join(BURY_FROM)}) )?to (?:the|your) {GY_RE}"
+     rf"(?: by (?P<by>{'|'.join(x for x in BURY_BY if x)}))?(?:: |, )",
+     lambda m: {"from": BURY_FROM.get(m["src"]), "how": BURY_BY[m["by"]], "home": m["src"] == "your field"}),
+    (BURY_HEAD + rf"destroyed(?: by (?P<by>{'|'.join(re.escape(x) for x in BURY_BROKE if x)}))?"
+     rf"(?P<gy> and sent to (?:the|your) {GY_RE})?(?:: |, )",
+     lambda m: {"how": BURY_BROKE[m["by"]], "grave": bool(m["gy"])}),
+    # Cyber Angel Benten (EVENT_RELEASE), Kujakujaku
+    (BURY_HEAD + rf"Tributed(?P<gy> and sent to the {GY_RE})?: ",
+     lambda m: {"how": ".released", "grave": bool(m["gy"])}),
+    # `Card.discardFires`: IsPreviousLocation(LOCATION_HAND) and REASON_DISCARD (0x4000), with REASON_EFFECT 0x4040
+    (BURY_HEAD + rf"discarded to the {GY_RE}(?P<by> by card effect)?: ",
+     lambda m: {"how": f"(.discarded {'true' if m['by'] else 'false'} false)"}),
+    (BURY_HEAD + rf"sent to the {GY_RE} as a Fusion Material for a Fusion Summon: ", lambda m: {"how": ".fused"}),
+    (BURY_HEAD + rf"detached from an Xyz Monster and sent to the {GY_RE} to activate that monster's effect: ",
+     lambda m: {"how": ".detached"}),
+]
+# `IsPreviousControler(tp)` in the script without a word about it in the text
+BURY_HOME = ("Wattdragonfly",)
+BURY_SELF = (r"(?P<opt>[Yy]ou can )?[Ss]pecial Summon (?:this card|it)(?: from your (?:GY|Graveyard))?"
+             r"(?: in face-up (?P<pos>Attack|Defense) Position)?(?P<ban>, but banish it when it leaves the field)?\.")
+BURY_ROWS: dict[str, dict] = {}  # the `burial` field -> its parts, for COVERAGE.md
+
+
+def burial_match(c: dict, x: str) -> dict | None:
+    """The `Burial` (as a dict) of the sentence `x` of the monster `c`, or None."""
+    for pat, make in BURY_WHEN:
+        if not (m := re.match(pat, x)):
+            continue
+        body, b = x[m.end():], make(m)
+        where = m["where"]
+        if where in (" on the field", " you control"):
+            b["from"] = "[.field]"
+        b["home"] = b.get("home") or where in (" you control", " in your possession") or c["name"]["en"] in BURY_HOME
+        b = {"from": None, "grave": True, "effect": ".gainLP 0", "cond": ".free"} | b
+        if s := re.fullmatch(BURY_SELF, body):
+            b["optional"] = bool(s["opt"])
+            b["rise"] = {"grave": True, "dfn": s["pos"] == "Defense", "atk": s["pos"] == "Attack",
+                         "ban": bool(s["ban"])}
+        else:
+            # the effect as that of a monster with this effect only (every template of the triggers, `follow_of` too)
+            r = classify_monster(dict(c, typeLine=["Beast", "Effect"], level=4, atk=0, buried=True, **{"def": 0},
+                                      text=dict(c["text"], en="If this card is sent from the field to the GY: "
+                                                + body[0].upper() + body[1:])))
+            THIS_CARD[0] = c["name"]["en"]
+            if r is None or r[0] or r[1] or r[2] is None or r[3] or r[4] or not r[2]["when"].startswith(".toGrave") or \
+                    any(k in r[2]["effect"] for k in OWN_ONLY):
+                return None
+            b |= {k: r[2][k] for k in ("effect", "optional", "cond")} | {"follow": r[2].get("follow")}
+        b["canMiss"] = b["optional"] and m["pre"] == "When"
+        return b
+    return None
+
+
+def burial_of(c: dict, text: str) -> tuple[str, dict | None]:
+    """The text `text` of `c` without its effect when it is sent to the GY and the `Burial` (`burial_match`), or `text`
+    and None. "You can only use each effect of "X" once per turn." as in `rise_of`; with "You can only use 1 "X" effect
+    per turn, and only once that turn." the effects are counted together (`Burial.shared`: one SetCountLimit code)."""
+    en = c["name"]["en"]
+    each = f' You can only use each effect of "{en}" once per turn.'
+    one = f' You can only use 1 "{en}" effect per turn, and only once that turn.'
+    body = text.replace("\n", " ")
+    ends = next((x for x in (each, one) if body.endswith(x)), "")
+    sents = sentences(body.removesuffix(ends))
+    for i, x in enumerate(sents):
+        b = burial_match(c, x)
+        if b is None:
+            continue
+        after = sents[i + 1:]
+        if after and (o := re.fullmatch(RISE_ONCE, after[0])) and o[1] == en:
+            b["once"] = True
+            after = after[1:]
+        rest = " ".join(sents[:i] + after)
+        if ends:
+            if b.get("once") or not rest:
+                return text, None
+            b["once"], b["shared"] = True, ends == one
+            rest += f' You can only use this effect of "{en}" once per turn.'
+        return rest, b
+    return text, None
+
+
+def lean_burial(b: dict) -> str:
+    """The `Burial` as a Lean structure instance."""
+    fields = [f"«from» := {b['from']}"] * bool(b["from"]) + [f"how := {b['how']}"] * (b["how"] != ".any") + \
+        ["grave := false"] * (not b["grave"]) + ["home := true"] * bool(b["home"]) + \
+        [f"effect := {b['effect']}"] * ("rise" not in b)
+    fields += [f"{k} := true" for k in ("optional", "canMiss", "once", "shared") if b.get(k)]
+    fields += [f"cond := {b['cond']}"] * (b["cond"] != ".free")
+    fields += [f"rise := some {lean_rise(b['rise'])}"] if "rise" in b else []
+    return "{ " + ", ".join(fields) + (f", follow := some {b['follow']}" if b.get("follow") else "") + " }"
+
+
+def with_burial(c: dict, r: tuple | None, b: dict) -> tuple | None:
+    """The classification `r` of the rest of a card's text with the effect `b` (`burial_of`), or None if they do not go
+    together."""
+    if r is None or r[1] or any(k.startswith("burial := ") for k in r[0]):
+        return None
+    if "each effect" in c["text"]["en"] and not one_effect(r):
+        return None
+    if b.get("shared") and not (r[2] and r[2]["once"] and one_effect(r)):
+        return None
+    k = "burial := some " + lean_burial(b)
+    KEYWORD_ZH_DYN[k] = "被送去墓地时的效果" if b["grave"] else "被解放时的效果" if b["how"] == ".released" else "被破坏时的效果"
+    BURY_ROWS[k] = b
+    return r[0] + [k], *r[1:]
+
+
+def or_buried(classify):
+    """`classify`, and if it does not know the text of a monster, once more without its effect when it is sent to the GY
+    (`burial_of`), which is added to the result (`with_burial`)."""
+    @functools.wraps(classify)
+    def f(c: dict):
+        r = classify(c)
+        if r is None and c["cardType"] == "Monster" and not c.get("buried") and "Pendulum" not in c.get("typeLine", []):
+            THIS_CARD[0] = c["name"]["en"]
+            text = c.get("text", {}).get("en", "")
+            rest, b = burial_of(c, text)
+            if b is None:
+                rest, b = burial_of(c, reword(text))
+            if b:
+                r = classify_monster(dict(c, text=dict(c["text"], en=rest))) if rest else ([], None, None, None, None)
+                return with_burial(c, r, b)
+        return r
+    return f
+
+
+BURY_HOW_ZH = {".any": "", ".effect": "被卡的效果", "(.effect true)": "被卡的效果或者战斗破坏", ".foe": "被对方的效果",
+               "(.foe true)": "被对方的卡", ".broken": "被破坏", "(.broke true false)": "被战斗破坏",
+               "(.broke true true)": "被战斗或者卡的效果破坏", "(.broke false true)": "被卡的效果破坏",
+               "(.broke true true true)": "被战斗或者对方的效果破坏", "(.broke false true true)": "被对方的效果破坏",
+               ".released": "被解放", ".fused": "作为融合召唤的素材", ".detached": "为发动超量怪兽的效果被取除",
+               "(.discarded false false)": "被丢弃", "(.discarded true false)": "被卡的效果丢弃"}
+
+
+def burial_zh(b: dict) -> str:
+    """When the effect `b` triggers, for COVERAGE.md."""
+    src = {None: "", "[.field]": "从场上", "[.hand]": "从手卡", "[.hand, .deck]": "从手卡、卡组"}[b["from"]]
+    if b["how"] in (".broken",) or b["how"].startswith("(.broke"):
+        src = "在场上" if src else ""
+    end = "送去墓地" if b["grave"] else ""
+    return "、".join(x for x in (src + BURY_HOW_ZH[b["how"]] + end, "自己控制的" if b["home"] else "",
+                                 "可以不发动" if b["optional"] else "", "会错过时点" if b["canMiss"] else "",
+                                 "和诱发效果一共 1 回合 1 次" if b.get("shared") else
+                                 "按卡名 1 回合 1 次" if b.get("once") else "") if x)
+
+
+def burial_fx_zh(b: dict) -> str:
+    """What the effect `b` does, for COVERAGE.md."""
+    if "rise" in b:
+        return "把这张卡特殊召唤" + "".join(f"，{x}" for x in [rise_notes_zh(b["rise"])] if x)
+    return f'`{b["effect"]}`' + follow_zh(b.get("follow"))
+
+
+@or_buried
 @or_reworded
 @or_followed
 def classify_monster(c: dict) -> tuple[list[str], tuple[str, str] | None, dict | None, dict | None,
@@ -10046,6 +10228,12 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
     assert all(x for _, x in watchers), [c["name"]["en"] for c, x in watchers if not x]
     out += table(("卡名", "英文名", "时点和条件", "`TrigEffect`"), [
         (zh_name(c), c["name"]["en"], watch_zh(x), f'`{x["effect"]}`') for c, x in watchers])
+    out += ["", "### 怪兽被送去墓地时的效果", "",
+            "怪兽自己被送去墓地（被破坏、被解放）时诱发的效果里，从手卡、卡组、超量怪兽下面送去的也算的，和别的诱发效果一起有的"
+            "（`Burial`、`State.burialNotices`；只从场上送去、只有这一个效果的在上面的诱发效果怪兽里）。", ""]
+    out += table(("卡名", "英文名", "时点和条件", "效果"), [
+        (zh_name(c), c["name"]["en"], burial_zh(BURY_ROWS[k]), burial_fx_zh(BURY_ROWS[k]))
+        for c, r in monsters + [(c, r) for c, (r, _) in extras] for k in r[0] if k.startswith("burial := ")])
     out += ["", "### 离场时诱发的效果", ""]
     out += table(("卡名", "英文名", "种类", "时点", "`TrigEffect`", "可以不发动"), [
         (zh_name(c), c["name"]["en"], kind_zh, leave_zh(f), f'`{f["effect"]}`' + follow_zh(f.get("follow")),

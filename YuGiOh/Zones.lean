@@ -168,6 +168,10 @@ theorem State.ZonesOk.forget {s : State} (h : s.ZonesOk) : s.forget.ZonesOk :=
 theorem State.ZonesOk.mourn {s : State} (h : s.ZonesOk) : s.mourn.ZonesOk :=
   State.ZonesOk.forget (State.ZonesOk.notice h)
 
+/-- 后半句让怪兽离场、把卡送去墓地（`State.mournFrom`）：场上不变 -/
+theorem State.ZonesOk.mournFrom {u : State} (h : u.ZonesOk) (t : State) (l : Link) : (u.mournFrom t l).ZonesOk :=
+  State.ZonesOk.forget (State.ZonesOk.notice h)
+
 /-- 错过时点：场上不变 -/
 theorem State.ZonesOk.missTiming {s : State} (h : s.ZonesOk) : s.missTiming.ZonesOk :=
   h.same fun side => by cases side <;> exact ⟨rfl, rfl⟩
@@ -1892,8 +1896,8 @@ theorem State.ZonesOk.followed {t : State} (s : State) (neg : List Nat) (pos : N
       · dsimp only
         split
         · exact h
-        · exact State.ZonesOk.mourn (State.ZonesOk.goNext s l _ (State.ZonesOk.missTiming h))
-      · exact State.ZonesOk.mourn (State.ZonesOk.goNext s l _ h)
+        · exact State.ZonesOk.mournFrom (State.ZonesOk.goNext s l _ (State.ZonesOk.missTiming h)) _ _
+      · exact State.ZonesOk.mournFrom (State.ZonesOk.goNext s l _ h) _ _
   · exact h
 
 theorem State.ZonesOk.resolveLink {s : State} (neg : List Nat) (pos : Nat) (l : Link) (h : s.ZonesOk) :
@@ -2423,8 +2427,8 @@ theorem State.ZonesOk.payProc {s : State} {c : ProcCost} {cs : List Nat} (h : s.
     (s.payProc c cs).ZonesOk := by
   cases c <;> simp only [State.payProc]
   · exact h
-  · exact State.ZonesOk.missTiming (State.ZonesOk.addPending
-      (State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h))
+  · exact State.ZonesOk.notice (State.ZonesOk.missTiming (State.ZonesOk.addPending
+      (State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h)))
   · exact State.ZonesOk.missTiming (State.ZonesOk.payCost (fun _ => rfl) h)
   · exact State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h
   · exact State.ZonesOk.missTiming (State.ZonesOk.mourn (State.ZonesOk.removeSpellTraps h))
@@ -2613,10 +2617,16 @@ theorem State.ZonesOk.adjust {s : State} (h : s.ZonesOk) (dmg : Bool) : (s.adjus
   · exact State.ZonesOk.players h.regrip.outcast rfl rfl
   · exact State.ZonesOk.forget h.regrip.outcast
 
+/-- 作为代价送去墓地的卡的效果诱发（`State.toll`）：场上不变 -/
+theorem State.ZonesOk.toll {t : State} (h : t.ZonesOk) (s : State) (a : Action) : (t.toll s a).ZonesOk := by
+  rcases State.toll_spec t s a with h1 | ⟨l, ls, qs, n, m, -, -, h1⟩
+  · rw [h1]; exact h
+  · rw [h1]; exact h.same fun side => by cases side <;> exact ⟨rfl, rfl⟩
+
 theorem State.ZonesOk.step {s s' : State} {a : Action} (h : s.ZonesOk) (hs : s.step a = some s') :
     s'.ZonesOk := by
   obtain ⟨u, hc, rfl⟩ := State.step_core hs
-  refine State.ZonesOk.adjust (State.ZonesOk.notice ?_) _
+  refine State.ZonesOk.adjust (State.ZonesOk.notice (State.ZonesOk.toll ?_ s a)) _
   cases hr : s.resolving with
   | some neg =>
     cases a with

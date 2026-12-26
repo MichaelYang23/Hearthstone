@@ -1413,6 +1413,9 @@ theorem State.mourn_chain (s : State) : s.mourn.chain = s.chain :=
 /-- 场上的卡看离场的怪兽（`State.mourn`）：预算不会增加 -/
 theorem State.mourn_core (s : State) : s.mourn.core ≤ s.core := s.notice_core _
 
+/-- 后半句之后（`State.mournFrom`）：预算不会增加 -/
+theorem State.mournFrom_core (u t : State) (l : Link) : (u.mournFrom t l).core ≤ u.core := u.notice_core _
+
 theorem State.releaseWith_chain (s : State) (ids : List Nat) (b : Bool) (off : SetCard → Bool) :
     (s.releaseWith ids b off).chain = s.chain := rfl
 
@@ -2489,20 +2492,29 @@ theorem Player.handReset_weight (p : Player) (n : Option Nat) :
   have : stCount ([] : List Card) = 0 := rfl
   omega
 
+theorem Card.buryDiscard_weight (who : Side) (e o : Bool) (c : Card) : pendWeight (c.buryDiscard who e o) ≤ 4 := by
+  unfold Card.buryDiscard
+  split
+  · split
+    · exact Nat.le_refl _
+    · exact Nat.zero_le _
+  · exact Nat.zero_le _
+
 /-- 丢弃的手卡诱发的效果：每张最多 1 个，每个 4 -/
 theorem Card.discardFires_weight (who : Side) (e o : Bool) (c : Card) : pendWeight (c.discardFires who e o) ≤ 4 := by
+  have hb := c.buryDiscard_weight who e o
   unfold Card.discardFires
   split
   · rename_i spec _
     cases ht : spec.trigger with
-    | none => simp
+    | none => simpa using hb
     | some t =>
       cases hw : t.when with
       | discarded a b =>
         by_cases hc : ((!a || e) && (!b || o)) = true
         · simp [hw, hc, pendWeight, Pend.weight]
         · simp [hw, hc]
-      | _ => simp [hw]
+      | _ => simpa [hw] using hb
   · simp
 
 theorem discardFires_weight (who : Side) (e o : Bool) (cs : List Card) :
@@ -4220,7 +4232,8 @@ theorem State.wc_notice {t s : State} {hs : List Happening} (h : t.SameWC s) : (
     · exact State.wc_addPending (State.wc_modifyPlayer hu)
 
 /-- 场上的卡看离场的怪兽（`State.mourn`）：窗口、连锁、战斗不变 -/
-theorem State.wc_mourn {t s : State} (h : t.SameWC s) : t.mourn.SameWC s := State.wc_notice (hs := t.lossNews) h
+theorem State.wc_mourn {t s : State} (h : t.SameWC s) : t.mourn.SameWC s :=
+  State.wc_notice (hs := t.lossNews ++ t.fellNews) h
 
 /-- 支付代价（`State.payCost`）：窗口、连锁、战斗不变 -/
 theorem State.payCost_wc (s : State) (who : Side) (i : Nat) (use : Monster → Monster) (ts : List Nat) (why : Gone) :
@@ -4632,8 +4645,9 @@ theorem State.followed_core (t s : State) (neg : List Nat) (pos : Nat) (l : Link
       · dsimp only
         split
         · exact Nat.le_refl _
-        · exact Nat.le_trans (State.mourn_core _) (Nat.le_trans (State.goNext_core _ _ _ _) (State.missTiming_core _))
-      · exact Nat.le_trans (State.mourn_core _) (State.goNext_core _ _ _ _)
+        · exact Nat.le_trans (State.mournFrom_core _ _ _)
+            (Nat.le_trans (State.goNext_core _ _ _ _) (State.missTiming_core _))
+      · exact Nat.le_trans (State.mournFrom_core _ _ _) (State.goNext_core _ _ _ _)
   · exact Nat.le_refl _
 
 /-- 结算一环：离开连锁（至少 -1）；代价诱发的效果从这一环变成诱发了的效果（`Pend.weight` 不变） -/
@@ -4644,12 +4658,15 @@ theorem State.resolveLink_core (s : State) (neg : List Nat) (pos : Nat) (l : Lin
   have h2 := State.missTiming_core s
   generalize hr : s.missTiming.linkBody neg pos l = q at h1 ⊢
   have h3 := State.regrip_core (State.addPending (State.followed
-    ((q.1.lured s.nextId l).notice (q.1.linkLosses l ++ q.1.landed s.nextId l)).forget s neg pos l) l.after) false
+    ((q.1.lured s.nextId l).notice
+      (q.1.linkLosses l ++ q.1.landed s.nextId l ++ q.1.linkSpills s l.who l.effect)).forget s neg pos l) l.after) false
   have h6 := State.followed_core
-    ((q.1.lured s.nextId l).notice (q.1.linkLosses l ++ q.1.landed s.nextId l)).forget s neg pos l
+    ((q.1.lured s.nextId l).notice
+      (q.1.linkLosses l ++ q.1.landed s.nextId l ++ q.1.linkSpills s l.who l.effect)).forget s neg pos l
   rw [State.addPending_core] at h3
   rw [State.forget_core] at h6
-  have h4 := State.notice_core (q.1.lured s.nextId l) (q.1.linkLosses l ++ q.1.landed s.nextId l)
+  have h4 := State.notice_core (q.1.lured s.nextId l)
+    (q.1.linkLosses l ++ q.1.landed s.nextId l ++ q.1.linkSpills s l.who l.effect)
   have h5 := State.lured_core q.1 s.nextId l
   dsimp only
   rw [State.stopAttack_core]
@@ -6866,7 +6883,7 @@ theorem State.payProc_core (s : State) (c : ProcCost) (cs : List Nat) : (s.payPr
     have hsum := length_pickIdxs_add_dropIdxs cs s.me.hand 0
     have hd := stCount_dropIdxs_le cs s.me.hand 0
     have hfw := discardFires_weight .mine false false (pickIdxs cs s.me.hand)
-    refine State.core_missTiming ?_
+    refine Nat.le_trans (State.notice_core _ _) (State.core_missTiming ?_)
     rw [State.addPending_core]
     simp only [State.core, State.modifyPlayer, Player.weight, State.battleBudget] at hd hfw ⊢
     omega
@@ -6881,7 +6898,8 @@ theorem State.payProc_core (s : State) (c : ProcCost) (cs : List Nat) : (s.payPr
 
 theorem State.payProc_wc (s : State) (c : ProcCost) (cs : List Nat) : (s.payProc c cs).SameWC s := by
   cases c with
-  | none | discard | banish _ => exact ⟨rfl, rfl, rfl⟩
+  | none | banish _ => exact ⟨rfl, rfl, rfl⟩
+  | discard => exact State.wc_notice ⟨rfl, rfl, rfl⟩
   | tribute _ => exact State.wc_missTiming (s.payCost_wc .mine 0 id cs _)
   | send f => exact State.wc_missTiming (State.wc_mourn (State.wc_removeSpellTraps (State.SameWC.refl s)))
 
@@ -7484,11 +7502,47 @@ theorem State.notice_budget (s : State) (hs : List Happening) : (s.notice hs).bu
   · have h2 := State.addPending_ne_nil (t := t.modifyPlayer p.who (·.spend 1)) (ps := [p]) rfl
     cases hw : p.who <;> rw [hw] at h2 <;> exact ⟨rfl, rfl, rfl, rfl, rfl, fun _ => h2⟩
 
+/-- 作为代价送去墓地的卡的效果诱发（`State.toll`）：对它们归纳 -/
+theorem State.toll_ind {P : State → Prop} (t s : State) (a : Action) (h0 : P t)
+    (h : ∀ u p, P u → P (u.tollOne p)) : P (t.toll s a) := by
+  unfold State.toll
+  split
+  · generalize (t.tollNews s).flatMap (fun h => t.burialNotices .mine h ++ t.burialNotices .opp h) = ps
+    induction ps generalizing t with
+    | nil => exact h0
+    | cons p ps ih => exact ih (t.tollOne p) (h t p h0)
+  · exact h0
+
+theorem State.tollOne_budget (s : State) (p : Pend) : (s.tollOne p).budget ≤ s.budget := by
+  unfold State.tollOne
+  cases hc : s.chain with
+  | nil => exact Nat.le_refl _
+  | cons l ls =>
+    dsimp only
+    split
+    · exact Nat.le_refl _
+    · rename_i h
+      have h1 : pendWeight (l.after ++ [p]) = pendWeight l.after + 4 := by
+        rw [pendWeight_append, pendWeight_eq [p]]; rfl
+      have h2 : ({ l with after := l.after ++ [p] } : Link).weight = l.weight + 4 := by
+        show 1 + l.growth + pendWeight (l.after ++ [p]) + 4 * l.leaveRes + l.riseRes + l.heavy.toNat =
+          1 + l.growth + pendWeight l.after + 4 * l.leaveRes + l.riseRes + l.heavy.toNat + 4
+        rw [h1]; omega
+      cases hw : p.who <;> simp only [hw, State.player] at h <;>
+        simp only [State.budget, State.windowBudget, State.core, State.modifyPlayer, State.battleBudget, Player.weight,
+          Player.spend, hc, chainWeight, List.map_cons, List.sum_cons, h2] <;> omega
+
+/-- 作为代价送去墓地的卡的效果诱发（`State.toll`）不会增加预算 -/
+theorem State.toll_budget (t s : State) (a : Action) : (t.toll s a).budget ≤ t.budget :=
+  State.toll_ind (P := fun u => u.budget ≤ t.budget) t s a (Nat.le_refl _) fun u p h =>
+    Nat.le_trans (u.tollOne_budget p) h
+
 /-- **每个合法动作（任何一方的）都让预算严格减少** -/
 theorem State.step_budget {s s' : State} {a : Action} (h : s.step a = some s') :
     s'.budget < s.budget := by
   obtain ⟨u, hc, rfl⟩ := State.step_core h
-  refine Nat.lt_of_le_of_lt (Nat.le_trans (State.adjust_budget _ _) (State.notice_budget u _)) ?_
+  refine Nat.lt_of_le_of_lt (Nat.le_trans (State.adjust_budget _ _)
+    (Nat.le_trans (State.notice_budget _ _) (State.toll_budget u s a))) ?_
   unfold State.stepCore at hc
   split at hc
   · rename_i neg hr
@@ -7610,13 +7664,15 @@ theorem State.has_move {s : State} (ha : s.actor = .opp) (hw : s.window.isSome =
     | true =>
       -- 必须发动必发的诱发即时效果：发动它
       obtain ⟨i, t, ds, x, hf, hq⟩ := State.mustQuick_spec hm
-      exact ⟨.quick i t ds, (x.notice (x.news s.window (.quick i t ds))).adjust s.battle.isSome,
+      exact ⟨.quick i t ds,
+        ((x.toll s (.quick i t ds)).notice (x.news s.window (.quick i t ds))).adjust s.battle.isSome,
         by simp [Action.forcedQuick, hf, State.stepMain, hq]⟩
     | false =>
     by_cases hwr : s.window = some .replay ∧ s.mustReplay = true
     · -- 必须攻击的怪兽重新选择攻击对象：选一个
       obtain ⟨i, t, x, hx⟩ := State.mustReplay_spec hwr.2
-      exact ⟨.attack i t, (x.notice (x.news s.window (.attack i t))).adjust s.battle.isSome,
+      exact ⟨.attack i t, ((x.toll s (.attack i t)).notice (x.news s.window (.attack i t))).adjust
+          s.battle.isSome,
         by simp [State.stepMain, hwr.1, hx]⟩
     · refine ⟨.pass, ?_⟩
       simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte, State.stepMain, State.pass]
@@ -7632,7 +7688,7 @@ theorem State.has_move {s : State} (ha : s.actor = .opp) (hw : s.window.isSome =
         · exact ⟨_, rfl⟩
   | cons p ps =>
     by_cases hc : (p.optional || !s.canTrigger p) = true
-    · refine ⟨.pass, (fun x : State => (x.notice (x.news s.window .pass)).adjust s.battle.isSome)
+    · refine ⟨.pass, (fun x : State => ((x.toll s .pass).notice (x.news s.window .pass)).adjust s.battle.isSome)
         ({ s with pending := ps } : State).afterPend, ?_⟩
       simp only [State.pendStep, hc, ↓reduceIte, Option.map_some]
     · simp only [Bool.or_eq_true, Bool.not_eq_true', not_or, Bool.not_eq_false] at hc

@@ -228,6 +228,14 @@ it can attack once again in a row」（只再 1 次可以继续攻击）是诱�
 「If this card battles a LIGHT monster, after damage calculation: Negate the effects of that monster」是诱发的效果 `.foeDo .mute`；
 没有写条件的两张（入魔鬼火、电气红松鼠）脚本里要求那只怪兽是效果怪兽（`TrigCond.foeFx`）。
 「Cannot be Special Summoned from the GY」是 `noRevive := true`；绝对服从魔人的「This card can only attack if …」是 `loneAttack := true`。
+
+「这张卡被送去墓地的场合」：「If this card is sent to the GY: …」是 `burial := some { effect := … }`，和怪兽的 `trigger` 分开放，所以一张卡可以两样都有。
+`«from»` 是从哪里送去的（「from the field to the GY」是 `[.field]`，不写就是场上、手卡、卡组、超量素材都算），
+`how` 是怎么送去的：「by a card effect」是 `.effect`，「by your opponent's card」是 `.foe`，「destroyed by battle or card effect」是 `.broke true true`，
+「Tributed」是 `.released`，「as a Fusion Material」是 `.fused`，「detached from an Xyz Monster」是 `.detached`。
+「this card you control」「this card in your possession」是 `home := true`：控制权在对方那里的不算。
+效果是把自己特殊召唤的（出于黑暗的绝望）写在 `rise`；「When …, you can」另外记 `canMiss := true`（会错过时点）；
+「You can only use 1 "…" effect per turn, and only once that turn」（影依兽）是 `shared := true`。
 每次都直接处理、不进连锁的（魔法吸收、暗黑之咒缚），看抽卡、除外、效果伤害的，除了把自己特殊召唤的以外要付代价的，以召唤出来的那些怪兽为对象的还没有收录。
 束缚的永续陷阱写着「When that monster is destroyed, destroy this card.」（六芒星之咒缚）的记为 `staysOnLeave := true`：
 它的怪兽被除外、回到手卡、被解放、作为素材离场的话，它不连着怪兽留在场上；「When it leaves the field, destroy this card.」
