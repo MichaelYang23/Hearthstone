@@ -2385,13 +2385,26 @@ theorem CardFilter.isMonster_of_matches {f : CardFilter} {c : Card} (hs : f.sort
   unfold Card.isMonster
   cases hk : c.kind <;> simp_all
 
-@[simp] theorem Card.lying_isMonster (c : Card) : c.lying.isMonster = c.isMonster := by
-  unfold Card.lying
+@[simp] theorem Card.called_isMonster (c : Card) (n : Option String) : (c.called n).isMonster = c.isMonster := by
+  unfold Card.called
+  split
+  · rename_i hk
+    simp [Card.isMonster, hk]
+  · rfl
+
+@[simp] theorem Card.asNormal_isMonster (c : Card) : c.asNormal.isMonster = c.isMonster := by
+  unfold Card.asNormal
   split
   · rename_i spec hk
     split
     · simp [Card.isMonster, hk]
     · rfl
+  · rfl
+
+@[simp] theorem Card.lying_isMonster (c : Card) : c.lying.isMonster = c.isMonster := by
+  unfold Card.lying
+  split
+  · rw [Card.called_isMonster, Card.asNormal_isMonster]
   · rfl
 
 /-- 从墓地（除外状态）加入手卡：手卡多一张（怪兽卡 +82，魔法陷阱卡 +86），不超过 `Effect.growth` -/
@@ -3687,7 +3700,7 @@ theorem State.resolveSafe_core (s : State) (who : Side) (e : Effect) (r : Option
       try exact Nat.le_refl _
     split
     · split
-      · exact State.core_modifyPlayer (fun _ => rfl) (Nat.le_refl _)
+      · split <;> exact State.core_modifyPlayer (fun _ => rfl) (Nat.le_refl _)
       · exact Nat.le_refl _
     · exact Nat.le_refl _
   | _ =>

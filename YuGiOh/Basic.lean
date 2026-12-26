@@ -914,12 +914,14 @@ structure ChainLimit where
 
 /-- 效果特殊召唤的怪兽的攻击限制（`Monster.limit`；怪兽自己的「发动这个效果的回合不能攻击」也记在这里，
 `IgnAbility.noAttack`）：没有（`free`）；「不能直接攻击」（`noDirect`：电子革命、铠龙-武装龙-）；
-「不能攻击」（`noAttack`：简易融合、沉默的死者）。直到它离场或者变成里侧表示；是让它特殊召唤的那张卡的效果，
+「不能攻击」（`noAttack`：简易融合、沉默的死者）；「不能作为同调素材」（`noSynchro`：由魔界到现世的死亡导游、混沌之女神；
+`Monster.lends`）。直到它离场或者变成里侧表示；是让它特殊召唤的那张卡的效果，
 所以怪兽自己的效果被无效也还在。「结束阶段破坏」「结束阶段回到手卡」在这个模型算的一个回合之后，没有写 -/
 inductive AtkLimit where
   | free
   | noDirect
   | noAttack
+  | noSynchro
   deriving Repr, DecidableEq
 
 /-- 得到控制权的效果只能选什么样的怪兽（`Take.only`，除了 `MonsterFilter` 以外的条件；`State.takeIf`） -/
@@ -1825,8 +1827,9 @@ inductive Effect where
   （怪兽的效果：`Monster.jams`；留在场上的魔法陷阱卡：`SetCard.jams`）。结算时还盖放着的才算。
   拘束足（墓地发动）、电力军曹（`hold`）、心镇壶（2 张，`hold`）、心镇壶的复制品、炎舞-「玉衡」（`hold`） -/
   | jam (fs : List FieldFilter) (hold : Bool := false)
-  /-- 给与对方那只怪兽的原本攻击力一半（`whole` 为真的话是全部）的伤害：以对方场上 1 只满足 `f` 的怪兽为对象，结算时还表侧表示才给与。土俵间际 -/
-  | halfHurt (f : MonsterFilter) (whole : Bool := false)
+  /-- 给与对方那只怪兽的原本攻击力一半（`whole` 为真的话是全部）的伤害：以对方场上 1 只满足 `f` 的怪兽为对象，结算时还表侧表示才给与。土俵间际。
+  `heal` 为真时是自己回复那只怪兽现在的攻击力那么多的基本分（发动时、结算时攻击力都要大于 0）：红莲共鸣者 -/
+  | halfHurt (f : MonsterFilter) (whole : Bool := false) (heal : Bool := false)
   /-- 发动时自己场上表侧表示、还没有再度召唤的二重怪兽全部变成再度召唤的状态（`Monster.wake`）；没有这样的怪兽时不能发动。
   发动时记下是哪几只（`Ref.cards`；不取对象），结算时还是这样的才变，一次最多 7 只（场上最多这么多）。力量解放 -/
   | rouse
@@ -2237,9 +2240,9 @@ inductive TrigEffect where
   | relief (r : Relief)
   /-- 以盖放的魔法·陷阱卡为对象，它们不能发动（`Effect.jam`）。电力军曹（起动效果） -/
   | jam (fs : List FieldFilter) (hold : Bool := false)
-  /-- 以场上 1 只满足 `f` 的怪兽为对象，给与对方它原本攻击力一半（`whole` 为真时：全部）的伤害（`Effect.halfHurt`）。
-  急袭猛禽-恶魔雕（起动效果） -/
-  | halfHurt (f : MonsterFilter) (whole : Bool := false)
+  /-- 以场上 1 只满足 `f` 的怪兽为对象，给与对方它原本攻击力一半（`whole` 为真时：全部）的伤害；`heal` 为真时：
+  自己回复它现在的攻击力那么多的基本分（`Effect.halfHurt`）。急袭猛禽-恶魔雕（起动效果）、红莲共鸣者（`heal`） -/
+  | halfHurt (f : MonsterFilter) (whole : Bool := false) (heal : Bool := false)
   /-- 这回合的保护（`Effect.ward`）。背护卫（从墓地特殊召唤的场合） -/
   | ward (to : WardFor) (ws : List Ward)
   deriving Repr, DecidableEq
@@ -2304,7 +2307,7 @@ def TrigEffect.toEffect : TrigEffect → Effect
   | .gag a b g => .gag a b g
   | .relief r => .relief r
   | .jam fs h => .jam fs h
-  | .halfHurt f w => .halfHurt f w
+  | .halfHurt f w h => .halfHurt f w h
   | .ward to ws => .ward to ws
 
 /-- 结算时不会让局面「变大」的诱发效果（`Effect.safe`） -/
@@ -2962,7 +2965,8 @@ structure Shield where
   deriving Repr, DecidableEq
 
 /-- 「对方不能选择……作为攻击对象」（`MonsterSpec.screen`，`State.screened`）：这只怪兽表侧表示在场上时，它的控制者的
-对方宣言攻击时不能选择这些怪兽作为攻击对象（`f` 的一方不看，都是这只怪兽的控制者自己场上的怪兽）。它们还是算场上的怪兽：
+对方宣言攻击时不能选择这些怪兽作为攻击对象（`f` 的一方不看，都是这只怪兽的控制者自己场上的怪兽；只有机甲狙击兵双方场上的
+都管）。它们还是算场上的怪兽：
 对方场上有怪兽的话，不能直接攻击的怪兽还是不能直接攻击，所有怪兽都不能被选择的话就不能攻击。
 只在宣言攻击时看：之后条件变了，攻击照样继续（ygopro 的 `EFFECT_CANNOT_SELECT_BATTLE_TARGET`、
 `EFFECT_CANNOT_BE_BATTLE_TARGET` 只在 `field::get_attack_target` 选攻击对象时看，`confirm_attack_target` 不看） -/
@@ -2975,8 +2979,9 @@ inductive Screen where
   （`{ faceDown := true }`：任何怪兽，里侧表示的也算，ygopro `Duel.GetFieldGroupCount`） -/
   | self (f : MonsterFilter)
   /-- 「对方不能选择这张卡的同名怪兽以外的满足 `f` 的怪兽作为攻击对象」：有 2 只的话都能被选择。暗之侯爵 彼列、
-  幻变骚灵·延迟菲芬尼拉（「幻变骚灵」怪兽） -/
-  | unlike (f : MonsterFilter)
+  幻变骚灵·延迟菲芬尼拉（「幻变骚灵」怪兽）。
+  `both`：双方场上的都不能选择（ygopro 的 `SetTargetRange(LOCATION_MZONE,LOCATION_MZONE)`）：机甲狙击兵 -/
+  | unlike (f : MonsterFilter) (both : Bool := false)
   /-- 「自己场上有里侧守备表示的怪兽存在的场合，不能选择这张卡作为攻击对象」。墓穴食人魔 -/
   | hidden
   deriving Repr, DecidableEq
@@ -3197,6 +3202,8 @@ structure SumWatch where
   own : Bool := false
   /-- 盖放怪兽也算（和 `normal` 一起：「通常召唤·盖放」；`f.faceDown` 要是真）。自然甜菜菊 -/
   set : Bool := false
+  /-- 从这里特殊召唤的（`Monster.sp`；哪一方的都可以）。暗黑烈焰龙（墓地） -/
+  born : Option Birth := none
   deriving Repr, DecidableEq
 
 /-- 「怪兽被破坏时」「怪兽送去墓地时」看的是哪一种离场（`LossWatch.how`、`LossHow.ok`） -/
@@ -3255,7 +3262,7 @@ inductive FieldWhen where
 
 /-- 怪兽在场上看别的卡的诱发效果（`MonsterSpec.watch`）：表侧表示在场上的时候发生了满足 `when` 的事（`State.notice`）的话诱发。
 「这张卡攻击宣言时」「这张卡被选择为攻击对象时」的效果也是（`FieldWhen.attacks`、`FieldWhen.targeted`）；
-这张卡自己的召唤、离场时诱发的效果是 `MonsterSpec.trigger`。
+这张卡自己的召唤、离场时诱发的效果是 `MonsterSpec.trigger`；一只怪兽有两个这样的效果的话（忍者头领 半藏），另一个写在这里（`me`）。
 发动的时候这张卡还要表侧表示在场上（`State.watchGone`）；结算时不看，除非 `stays`、`attack` -/
 structure Watch where
   «when» : FieldWhen
@@ -3278,6 +3285,9 @@ structure Watch where
   damage : Bool := false
   /-- 「那之后，攻击对象转移为（特殊召唤的）那只怪兽」（`Lure`）。诱饵龙、巧克力魔术少女、工作列车 红色信号 -/
   lure : Option Lure := none
+  /-- 只看这张卡自己的召唤、战斗（`Happening.about`）；不是的话看不到自己的召唤（「这张卡以外的怪兽」，`Happening.fresh`）。
+  忍者头领 半藏（「这张卡反转召唤·特殊召唤成功时」）、红莲共鸣者、神影依·拿非利 -/
+  me : Bool := false
   deriving Repr, DecidableEq
 
 /-- 诱发、发动一次用掉多少 `Player.effectsLeft`：诱发 1 次（`State.noticeOne`），发动 `TrigEffect.units` 次 -/
@@ -3417,6 +3427,61 @@ structure Hush where
   cond : TrigCond := .free
   deriving Repr, DecidableEq
 
+/-- 「这张卡不能作为……素材」（`MonsterSpec.matBans`，`Monster.lends`）：`synchro`、`xyz`、`link` 是哪一种召唤的素材。
+`but`、`mates` 都没有的话总是不行；`but`：「除了……的同调召唤以外」（召唤的怪兽满足它的话可以）；
+`mates`：「其他的素材必须全部是……怪兽」；`sp`：只在这张卡是特殊召唤的场合（黑羽-东云之东风）。
+效果被无效了也一样（ygopro 的脚本都有 `EFFECT_FLAG_CANNOT_DISABLE`）。
+救世龙（「救世」怪兽）、废铁奇美拉（「废铁」怪兽，其他的素材也要是）、英豪挑战者 双长枪兵（同调；超量只能是战士族怪兽）、
+垃圾王（超量：暗属性怪兽） -/
+structure MatBan where
+  synchro : Bool := false
+  xyz : Bool := false
+  link : Bool := false
+  but : Option CardFilter := none
+  mates : Option CardFilter := none
+  sp : Bool := false
+  deriving Repr, DecidableEq
+
+/-- 「……的怪兽不能攻击」（`MonsterSpec.lockAttack`，`State.lockHits`）：满足 `f` 的怪兽（`MonsterFilter.side` 从有这个效果的怪兽的
+控制者看；`f.minAtk` 看现在的攻击力，`f.fresh` 是这回合出场的）不能宣言攻击。
+`overDef`：攻击力是这张卡的守备力以上的；`risen`：这回合召唤·特殊召唤的（盖放、反转召唤的不算）；
+`mate`：自己场上有这张卡以外的满足它的表侧表示怪兽的话才有；
+`hard`：不只是不能「宣言」，已经宣言的攻击也停下来（ygopro 的 `EFFECT_CANNOT_ATTACK`，不是
+`EFFECT_CANNOT_ATTACK_ANNOUNCE`；`State.attackable`）。
+巨角猛犸（对方这回合出场的怪兽，`hard`）、筮龟（攻击力 1900 以上）、冰结界的术者（4 星以上，自己场上有别的「冰结界」怪兽）、
+冰结界的守护阵、浮鵺城（8 星以下，这回合召唤·特殊召唤的，`hard`） -/
+structure AtkLock where
+  f : MonsterFilter := {}
+  overDef : Bool := false
+  risen : Bool := false
+  mate : Option MonsterFilter := none
+  hard : Bool := false
+  deriving Repr, DecidableEq
+
+/-- 「……的场合才能攻击」（`MonsterSpec.atkNeed`，`State.atkNeedOk`；ygopro 都是 `EFFECT_CANNOT_ATTACK`：条件不成立了的话，
+已经宣言的攻击也停下来） -/
+inductive AtkNeed where
+  /-- 自己场上的卡只有这张卡、自己没有手卡的场合。绝对服从魔人 -/
+  | lone
+  /-- 自己场上没有别的怪兽的场合（里侧表示的也算）。光子斩击者 -/
+  | alone
+  /-- 自己场上有这张卡以外的满足 `f` 的表侧表示怪兽的场合。巨龙（龙族怪兽） -/
+  | mate (f : MonsterFilter)
+  deriving Repr, DecidableEq
+
+/-- 「……在场上只能有 1 张表侧表示存在」（`MonsterSpec.sole`，`State.soleBars`；ygopro 的 `SetUniqueOnField`） -/
+inductive Sole where
+  /-- 没有这样的限制 -/
+  | any
+  /-- 自己场上只能有 1 张。六武众的师范、亚马逊宠物虎 -/
+  | own
+  /-- 场上（双方合起来）只能有 1 张。雷-神、太阳风帆船 -/
+  | field
+  deriving Repr, DecidableEq
+
+/-- 这样的限制管不管一方的场上（`same`：是不是想让卡出场的一方） -/
+def Sole.on (k : Sole) (same : Bool) : Bool := k == .field || k == .own && same
+
 /-- 怪兽卡的数值和能力 -/
 structure MonsterSpec where
   /-- 等级 -/
@@ -3501,6 +3566,8 @@ structure MonsterSpec where
   /-- 「这张卡不能作为同调素材」（`ExtraKind.matsOk`；效果被无效了也一样，`EFFECT_FLAG_CANNOT_DISABLE`）。
   影蜥蜴、影无茶骑士 -/
   noSynchro : Bool := false
+  /-- 「这张卡不能作为……素材」，有例外的、别的召唤方法的（`MatBan`，`Monster.lends`）。救世龙、废铁奇美拉 -/
+  matBans : List MatBan := []
   /-- 二重怪兽：「这张卡在场上·墓地存在时当作通常怪兽使用。可以把场上表侧表示的这张卡再 1 次召唤，那个场合这张卡变成
   当作效果怪兽使用并得到以下效果」。卡片数据里写的是得到效果之后的样子；在场上表侧表示、还没有再度召唤的时候是去掉效果的
   样子（`Monster.doze`、`MonsterSpec.dormant`），再度召唤（`Action.again`）之后变成写的样子（`Monster.wake`）。
@@ -3525,8 +3592,14 @@ structure MonsterSpec where
   /-- 「这张卡不能通常召唤，可以盖放」（`MonsterSpec.normalOk`；ygopro 的 `EFFECT_LIMIT_SUMMON_PROC` 只管召唤）。
   怒怒怒机器人 -/
   setOnly : Bool := false
-  /-- 「这张卡的卡名只要在墓地存在当作『……』使用」（`Card.buried`）。白骨夫人（「白骨」） -/
+  /-- 「这张卡的卡名只要在墓地存在当作『……』使用」（`Card.lying`、`Card.buried`）。白骨夫人（「白骨」） -/
   graveName : Option String := none
+  /-- 「这张卡的卡名只要在场上表侧表示存在当作『……』使用」（`Monster.call`、`Monster.seen`；效果被无效的话没有）。
+  原始电子龙（「电子龙」）、魔知青蛙（「恶魂邪苦蛙」） -/
+  fieldName : Option String := none
+  /-- 看卡名的条件（`CardFilter.matches`）里当作的卡名（`Card.call`）：「这张卡的卡名当作『……』使用」的卡在哪里都是
+  （鹰身女郎1，「鹰身女郎」）；场上、墓地的 `fieldName`、`graveName` 也是换成这个（`Card.called`） -/
+  callName : Option String := none
   /-- 「把这张卡上级召唤的场合，解放的怪兽必须是……族怪兽」（盖放也一样；`MonsterSpec.normalOk`；ygopro 的
   `EFFECT_TRIBUTE_LIMIT`）；空的话不限。对流气圈鸟（鸟兽族） -/
   tributeRaces : List Race := []
@@ -3540,6 +3613,11 @@ structure MonsterSpec where
   /-- 「这张卡可以不用解放作召唤**·盖放**」：同样的条件成立的话，不解放也能盖放（ygopro 的 `EFFECT_SET_PROC`）。
   可变机兽 炮手龙 -/
   freeSet : Bool := false
+  /-- 「自己场上有……存在的场合，这张卡不能通常召唤」（`State.normalBars`；盖放、反转召唤可以，ygopro 的
+  `EFFECT_CANNOT_SUMMON`）：有一个条件（`Control.holds`）成立就不行。巨龙（自己场上有怪兽，里侧表示的也算） -/
+  sumBars : List Control := []
+  /-- 「……在场上只能有 1 张表侧表示存在」（`Sole`、`State.soleBars`） -/
+  sole : Sole := .any
   /-- 「用这个方法召唤的话，这张卡原本的攻击力·守备力变成……」：不用解放的通常召唤、盖放（`freeSummon`）、召唤规则的
   特殊召唤（`proc`）时记进 `Monster.made`。可变机兽 炮手龙（1400/1000）、恶龙（1000/1200）、
   地狱大百足（只有攻击力，1300；守备力写原本的） -/
@@ -3588,10 +3666,9 @@ structure MonsterSpec where
   （`State.attackBlocked`）；盖放、特殊召唤的不受限制。ygopro 是召唤成功时给这张卡加上 `EFFECT_CANNOT_ATTACK`：
   这张卡的效果之后被无效的话这个效果也无效（`MonsterSpec.strip`）。过迟的兽人 -/
   lateAttack : Bool := false
-  /-- 「……的怪兽不能攻击」：这张卡表侧表示在场上的话，满足条件的怪兽（`MonsterFilter.side` 从这张卡的控制者看）
-  不能宣言攻击（`State.attackBlocked`）。巨角猛犸（对方这回合召唤、盖放、反转召唤、特殊召唤的怪兽：
-  `{ side := some .opp, fresh := true }`） -/
-  lockAttack : Option MonsterFilter := none
+  /-- 「……的怪兽不能攻击」（`AtkLock`）：这张卡表侧表示在场上的话，满足条件的怪兽不能宣言攻击（`State.monsterBlocked`）。
+  巨角猛犸（对方这回合召唤、盖放、反转召唤、特殊召唤的怪兽：`f := { side := some .opp, fresh := true }`） -/
+  lockAttack : Option AtkLock := none
   /-- 「只要场上有……存在，这张卡在同 1 次的战斗阶段中可以作 2 次攻击」：双方的魔法与陷阱区（场地区域）里有
   表侧表示的这个卡名的卡的话，这回合可以攻击 2 次（`State.maxAttacks`；ygopro 的 `Duel.IsEnvironment`）。
   人鱼骑士（「海」） -/
@@ -3634,8 +3711,8 @@ structure MonsterSpec where
   steady : Bool := false
   /-- 战斗破坏的怪兽的效果无效（`Hush`）。冥界的魔王 哈·迪斯、古代的机械兽 -/
   hush : Option Hush := none
-  /-- 「自己场上的卡只有这张卡、自己没有手卡的场合才能攻击」（`State.attackBlocked`）。绝对服从魔人 -/
-  loneAttack : Bool := false
+  /-- 「……的场合才能攻击」（`AtkNeed`、`State.atkNeedOk`）。绝对服从魔人、光子斩击者、巨龙 -/
+  atkNeed : Option AtkNeed := none
   /-- 有「这张卡反转的场合」的效果，但是不是反转怪兽（`MonsterSpec.isFlip`；ygopro 没有 `TYPE_FLIP`）。雪人食人怪 -/
   notFlip : Bool := false
   /-- 「这张卡不能从墓地特殊召唤」（`Card.canRevive`；ygopro 的 `EFFECT_SPSUMMON_CONDITION`，范围是墓地）。冥界的魔王 哈·迪斯 -/
@@ -4128,6 +4205,9 @@ structure Player where
   （`Pump.solo`）记下的对象。发动了 2 张、对象不同的话哪只都不能攻击。ygopro 的誓约记着对象的 `GetFieldID`：
   对象离场再回来就是另一只怪兽了，和模型的编号一样 -/
   attackOnly : List Nat := []
+  /-- 这回合宣言过攻击的自己的怪兽（宣言时的样子，`Monster.seen`；离场了的也留着）：「……不能攻击」的誓约要没有做过才能发动
+  （`State.oathOk`；ygopro 的 `ACTIVITY_ATTACK` 计数） -/
+  strikers : List Card := []
   /-- 这回合不受战斗伤害（和睦的使者） -/
   noBattleDamage : Bool := false
   /-- 这回合怪兽不会被战斗破坏（和睦的使者） -/
@@ -4836,7 +4916,7 @@ def Monster.toCard (m : Monster) : Card :=
 额外卡组的怪兽、灵摆刻度）这些不是效果的留着；贯穿、直接攻击、攻击两次（连击）、攻击力上升的效果、怪兽的持续效果、
 不会被战斗破坏、可以作为 2 只的数量解放、「只在伤害步骤内」的攻击力变化、封锁陷阱卡的效果（人造人-念力震慑者、
 漆黑的战士 狼人、鹰眼）、攻击之后变成守备表示的效果（长枪龙、哥布林突击部队）、攻击的限制（古代的机械巨人、
-过迟的兽人、巨角猛犸）都没有了。
+过迟的兽人、巨角猛犸）、场上当作别的卡名、「场上只能有 1 张」都没有了。
 发动的效果（起动效果、诱发即时效果、诱发效果）留着：ygopro 里效果无效的怪兽照样能发动
 （`effect::is_activateable` 不看 `STATUS_DISABLED`），只是不处理效果（`Link.negated`、`State.monNegated`）；
 「这张卡不能特殊召唤」、仪式怪兽、召唤规则的特殊召唤、可以不用解放作召唤、手坑这些只在场上以外用的也留着。
@@ -4852,7 +4932,8 @@ def MonsterSpec.strip (m : MonsterSpec) : MonsterSpec :=
            halfDeals := false, noDeals := false, halfTakes := false, onlyDirect := false, mustAttack := false,
            noDirect := none,
            twiceFoe := false, attackAll := false, rerun := none, pierceIf := none, attackFirst := false,
-           steady := false, hush := none, loneAttack := false, hold := none, sumGag := none,
+           steady := false, hush := none, atkNeed := none, sole := .any, fieldName := none, hold := none,
+           sumGag := none,
            trigger := if m.gemini then none else m.trigger, ignition := if m.gemini then none else m.ignition,
            quick := if m.gemini then none else m.quick, watch := if m.gemini then none else m.watch }
 
@@ -4952,10 +5033,43 @@ def Monster.negateIf (b : Bool) (m : Monster) : Monster := if b then m.negate el
 @[simp] theorem Monster.wake_name (m : Monster) (w : Bool) : (m.wake w).name = m.name := rfl
 @[simp] theorem Monster.wake_foreign (m : Monster) (w : Bool) : (m.wake w).foreign = m.foreign := rfl
 
-/-- 按条件选卡（`CardFilter`）时墓地里的卡的样子：二重怪兽在墓地里当作通常怪兽（`MonsterSpec.gemini`），别的卡不变 -/
-def Card.lying (c : Card) : Card :=
+/-- 看卡名的条件（`CardFilter.matches`）里的卡名：当作别的卡名的话是那个（`MonsterSpec.callName`）。
+「这个卡名的效果 1 回合 1 次」看的还是卡上的名字 -/
+def Card.call (c : Card) : String :=
+  match c.kind with
+  | .monster spec => spec.callName.getD c.name
+  | _ => c.name
+
+/-- 卡表侧表示出场之后的卡名（`MonsterSpec.fieldName`，没有的话和 `Card.call` 一样） -/
+def Card.fieldCall (c : Card) : String :=
+  match c.kind with
+  | .monster spec => spec.fieldName.getD c.call
+  | _ => c.call
+
+/-- 卡上写的「……在场上只能有 1 张表侧表示存在」（`MonsterSpec.sole`；场上的怪兽 `Monster.toCard` 是卡上写的样子，
+效果被无效也不变） -/
+def Card.sole (c : Card) : Sole :=
+  match c.kind with
+  | .monster spec => spec.sole
+  | _ => .any
+
+/-- 卡名当作 `n` 使用的样子（`none`：不变） -/
+def Card.called (c : Card) (n : Option String) : Card :=
+  match n, c.kind with
+  | some n, .monster spec => { c with kind := .monster { spec with callName := some n } }
+  | _, _ => c
+
+/-- 二重怪兽当作通常怪兽的样子（`MonsterSpec.gemini`），别的卡不变 -/
+def Card.asNormal (c : Card) : Card :=
   match c.kind with
   | .monster spec => if spec.gemini then { c with kind := .monster { spec with normal := true } } else c
+  | _ => c
+
+/-- 按条件选卡（`CardFilter`）时墓地里的卡的样子：二重怪兽在墓地里当作通常怪兽（`Card.asNormal`），卡名当作别的名字的
+（`MonsterSpec.graveName`；在墓地里效果也无效的话不当作，`Card.dull`）是那个名字，别的卡不变 -/
+def Card.lying (c : Card) : Card :=
+  match c.kind with
+  | .monster spec => c.asNormal.called (if c.dull.isSome then none else spec.graveName)
   | _ => c
 
 /-- 等级是 `n` 的样子（不是怪兽卡的话不变） -/
@@ -4965,10 +5079,18 @@ def Card.atLevel (c : Card) (n : Nat) : Card :=
   | _ => c
 
 /-- 按条件选卡（`CardFilter`）时场上的怪兽的样子：卡上写的样子（`Monster.toCard`），没有再度召唤的二重怪兽表侧表示的话
-当作通常怪兽，等级变过的话是现在的等级（`Monster.level`） -/
+当作通常怪兽，卡名当作别的名字的表侧表示怪兽是那个名字（`MonsterSpec.fieldName`），等级变过的话是现在的等级（`Monster.level`） -/
 def Monster.seen (m : Monster) : Card :=
-  let c := if m.asleep && m.faceUp then m.toCard.lying else m.toCard
+  let c := (if m.asleep && m.faceUp then m.toCard.asNormal else m.toCard).called
+    (if m.faceUp then m.spec.fieldName else none)
   if m.lvs.isEmpty then c else c.atLevel m.level
+
+/-- 看卡名的条件（`MonsterFilter.names`）里场上的怪兽的卡名：表侧表示、「只要在场上表侧表示存在当作『……』使用」
+（`MonsterSpec.fieldName`）的话是那个，不然和 `Card.call` 一样 -/
+def Monster.call (m : Monster) : String :=
+  match if m.faceUp then m.spec.fieldName else none with
+  | some n => n
+  | none => m.spec.callName.getD m.name
 
 /-- 加入手卡（卡组）的卡：不再算正规召唤过（`Card.proper`），也不再是这回合开始时就在墓地里的卡（`Card.old`） -/
 def Card.reset (c : Card) : Card := { c with proper := false, old := false, dull := none }
@@ -5103,9 +5225,8 @@ def Card.isMonster (c : Card) : Bool :=
   | .monster _ => true
   | _ => false
 
-/-- 数墓地的卡（`State.perCount`）时墓地里的卡 `c` 的样子：二重怪兽当作通常怪兽（`Card.lying`）；卡名当作别的名字的话
-（`MonsterSpec.graveName`）换成那个名字。
-卡池里只有守护神之矛（和装备怪兽同名的卡）会看到它：别的看墓地卡名的卡找的都不是「白骨」 -/
+/-- 数墓地的卡（`State.perCount`）时墓地里的卡 `c` 的样子：`Card.lying`，卡名当作别的名字的话
+（`MonsterSpec.graveName`）换成那个名字（守护神之矛数和装备怪兽同名的卡） -/
 def Card.buried (c : Card) : Card :=
   match c.kind with
   | .monster m => { c.lying with name := if c.dull.isSome then c.name else m.graveName.getD c.name }

@@ -23,6 +23,7 @@ POS_FACEUP_ATTACK, POS_FACEDOWN_ATTACK, POS_FACEUP_DEFENSE, POS_FACEDOWN_DEFENSE
 POS_FACEUP, POS_FACEDOWN = 0x5, 0xA
 TYPE_MONSTER, TYPE_SPELL, TYPE_TRAP, TYPE_LINK, TYPE_FIELD = 0x1, 0x2, 0x4, 0x4000000, 0x80000
 TYPE_FUSION, TYPE_SYNCHRO, TYPE_XYZ, TYPE_TOKEN = 0x40, 0x2000, 0x800000, 0x4000
+ARTWORK_OFFSET = 20  # alternative artworks have passcodes less than 20 away from the main one
 QUERY_CODE, QUERY_POSITION, QUERY_LEVEL, QUERY_ATTACK, QUERY_DEFENSE = 0x1, 0x2, 0x10, 0x100, 0x200
 QUERY_OVERLAY_CARD, QUERY_EQUIP_CARD, QUERY_STATUS = 0x10000, 0x4000, 0x80000
 DUEL_ATTACK_FIRST_TURN, DUEL_PSEUDO_SHUFFLE = 0x02, 0x10
@@ -133,6 +134,11 @@ class Engine:
         if row is None:
             return 0
         cid, alias, setcode, ctype, atk, dfn, level, race, attr = row
+        # An alias is the main passcode of an alternative artwork (the numbers are close together: the core then loads
+        # that card's script), or the card this one "is always treated as" (Harpie Lady 1). The second kind is the
+        # `rule_code`: the card keeps its own script. Tokens keep their alias (the four Sheep Tokens).
+        if alias and abs(alias - cid) >= ARTWORK_OFFSET and not ctype & TYPE_TOKEN:
+            d.rule_code, alias = alias, 0
         d.code, d.alias, d.type, d.attack = cid, alias, ctype, atk
         i = 0
         setcode &= (1 << 64) - 1

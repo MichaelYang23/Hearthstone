@@ -232,6 +232,16 @@ it can attack once again in a row」（只再 1 次可以继续攻击）是诱�
 「Your opponent cannot activate monster effects during the Battle Phase」是 `hold` 的 `inBattle := true`。
 世界末日的「"Ruin, Queen of Oblivion" or "Demise, King of Armageddon"」是 `name` 和 `orName`。
 
+只起限制作用的句子：「You can only control 1 "Amazoness Tiger".」是 `sole := .own`，「There can only be 1 "Solar Wind Jammer" on the field.」是 `sole := .field`。
+「Cannot be used as Synchro Material, except for the Synchro Summon of an "X-Saber" monster.」是 `matBans` 里的一条：`synchro := true, but := some 条件`；「and all other materials must be "Scrap" monsters」是 `mates`，
+「If this card was Special Summoned, it cannot be used as a Synchro Material.」（黑羽-东云之东风）是 `sp := true`。效果特殊召唤的怪兽不能作为同调素材（由魔界到现世的死亡导游、混沌之女神）是 `lim := .noSynchro`。
+「Cannot be Normal Summoned while you control a monster.」（巨龙）是 `sumBars`，脚本里只限制召唤，所以可以盖放。
+「monsters with an ATK equal to 1900 or more cannot declare an attack」（筮龟）、「Level 4 or higher monsters cannot declare an attack」（冰结界的术者）是 `lockAttack`；「This card cannot declare an attack unless you control another Dragon-Type monster.」（巨龙）是 `atkNeed`。
+卡名：「This card's name is always treated as "Harpie Lady"」是 `callName`（哪里都算），「This card's name becomes … while on the field or in the GY」是 `fieldName` 和 `graveName`。
+「"Red-Eyes Black Dragon" cannot attack the turn you activate this card.」（黑炎弹）是 `oath` 的 `atkOnly := some { except := [卡名] }`，「Monsters you control cannot attack this turn.」（无力的证明）是 `noDeclare`；攻击过的怪兽离场以后也算，和脚本里数攻击宣言的计数器一样。
+
+一只怪兽有两个诱发效果的话，「When this card is Normal Summoned: …」和「When this card is Special Summoned: …」（红莲共鸣者）里的一个写成 `trigger`，另一个写成只看自己的 `watch`（`me := true`）。
+
 特殊召唤的怪兽：「Special Summoned monster」是 `MonsterFilter`、`Control` 的 `came := .special`，「monster that was Special Summoned from the Extra Deck」是 `came := .extra`。
 「Can attack all Special Summoned monsters your opponent controls, once each」是 `attackAll := true, sweeps := .special`。
 「While this Special Summoned card is on the field」「If this card was Special Summoned」是 `Shield` 的 `special := true`、`Flux` 的 `whens := [.special]`。

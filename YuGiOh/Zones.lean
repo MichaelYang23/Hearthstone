@@ -1491,7 +1491,7 @@ theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option 
     exact (h.jamSets .mine _).jamSets .opp _
   | halfHurt f =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
-      (try split) <;> (try split) <;> zones_tac
+      (try split) <;> (try split) <;> (try split) <;> zones_tac
   | rouse =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       first | exact h | exact State.ZonesOk.rouse h

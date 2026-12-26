@@ -991,8 +991,8 @@ theorem puzzle72_wrong_order :
 没有这个限制的话（假想的卡）可以全都用上，打出 2600。 -/
 
 def puzzle73 (feathers : Card) (lp : Nat) (oppST : List SetCard := []) (oppHand : List Card := []) : State :=
-  State.setup { hand := [feathers, kochiTheDaybreak, monsterReborn], grave := [doron],
-                deck := [tremendousFire, kochiTheDaybreak] }
+  State.setup { hand := [feathers, blackwingKochiTheDaybreak, monsterReborn], grave := [doron],
+                deck := [tremendousFire, blackwingKochiTheDaybreak] }
     { lp, spellTraps := oppST, hand := oppHand }
 
 /-- 黑羽之宝札除外黑羽-东云之东风，抽 2 张；火炎地狱；通常召唤抽到的另一只，直接攻击 -/

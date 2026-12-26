@@ -796,17 +796,6 @@ theorem puzzle663_rules :
 
 愚蠢的埋葬把武神器-蜂送去墓地，破坏盖放的卡；冰霜腕龙不用破坏，武神器-生让它的守备力变成 0，由武神器-足攻击破坏，武神-倭直接攻击。 -/
 
-/-- 武神-倭（Bujin Yamato）· 效果怪兽 · 密码 32339440
-
-自己的结束阶段把 1 只「武神」怪兽从卡组加入手卡再丢弃 1 张手卡；自己场上只能有 1 只表侧表示存在。
-
-导入不了（场上只能有 1 只），这里照着它的数值写：用到它的残局、规则只放 1 只，也不进入结束阶段。
-差分测试把它当作真卡（`DiffTest.standIns`），下面的几张也一样。 -/
-def bujinYamato : Card :=
-  { name := "武神-倭",
-    kind := .monster { level := 4, atk := 1800, dfn := 200, race := .beastWarrior, attr := .light },
-    series := ["Bujin"] }
-
 def puzzle664 (lp : Nat) : State :=
   State.setup { monsters := [bujinYamato.toMonster], hand := [foolishBurial, bujingiWolf],
                 grave := [bujingiBoar], deck := [bujingiQuilin, bujingiCentipede] }
@@ -904,7 +893,8 @@ theorem puzzle665_rules :
 
 对方回合把墓地的这张卡除外，对方的下一次攻击无效。
 
-导入不了，这里照着它的数值写：残局只有一个回合，用不到它的效果。 -/
+导入不了，这里照着它的数值写：残局只有一个回合，用不到它的效果。
+差分测试把它当作真卡（`DiffTest.standIns`），下面的几张也一样。 -/
 def speedroidTriEyedDice : Card :=
   { name := "疾行机人 三目骰子",
     kind := .monster { level := 3, atk := 300, dfn := 1500, race := .machine, attr := .wind, tuner := true },

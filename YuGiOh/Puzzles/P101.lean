@@ -298,8 +298,9 @@ theorem puzzle107_conditions :
 /-- 自己场上有黑羽-东云之东风，手卡是黑羽之宝札、黑羽-东云之东风和黑羽-黑枪之布拉斯特（自己场上有布拉斯特以外的
 「黑羽」怪兽的场合，从手卡特殊召唤） -/
 def puzzle107b : State :=
-  State.setup { monsters := [kochiTheDaybreak.toMonster], hand := [cardsForBlackFeathers, kochiTheDaybreak,
-    blackwingBoraTheSpear], deck := [beanSoldier, beanSoldier] } {}
+  State.setup { monsters := [blackwingKochiTheDaybreak.toMonster],
+                hand := [cardsForBlackFeathers, blackwingKochiTheDaybreak, blackwingBoraTheSpear],
+                deck := [beanSoldier, beanSoldier] } {}
 
 /-- 黑羽之宝札的「不能特殊召唤」也管召唤规则的特殊召唤：发动之后布拉斯特不能特殊召唤，
 布拉斯特特殊召唤之后黑羽之宝札不能发动 -/

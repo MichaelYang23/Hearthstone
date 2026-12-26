@@ -1033,20 +1033,15 @@ theorem puzzle171_rules :
     [cyberDragon, axeRaider].map (fun c => ((State.setup { hand := [puppetPlant] } { monsters := [c.toMonster] }).step
       (.activate 0 (some (.take .opp 0 .main)))).isSome) = [false, true] := by decide
 
-/-- 只有卡名和数值的垃圾王（密码 44682448；5 星暗属性恶魔族，0 / 2400），只是垃圾食人魔检索的对象。
-它的效果（支付 2000 基本分从手卡特殊召唤）模型没有收录，所以差分测试把它当作假想的卡，不比较用到它的定理 -/
-def garbageLordStub : Card :=
-  { name := "垃圾王", kind := .monster { level := 5, atk := 0, dfn := 2400, race := .fiend, attr := .dark } }
-
-/-- **垃圾食人魔：这个卡名的效果 1 回合只能使用 1 次，被无效也算用过**。卡组里放 2 张 `garbageLordStub`。
+/-- **垃圾食人魔：这个卡名的效果 1 回合只能使用 1 次，被无效也算用过**。卡组里放 2 张垃圾王。
 发动一次之后第 2 张垃圾食人魔不能发动；对手用天罚（丢弃 1 张手卡）把发动无效的话也一样
 （魔法陷阱卡的「1 回合只能发动 1 张」被无效就不算：`puzzle50_negated`） -/
 theorem garbageOgre_once :
-    ((State.setup { hand := [garbageOgre, garbageOgre], deck := [garbageLordStub, garbageLordStub] } {}).run
+    ((State.setup { hand := [garbageOgre, garbageOgre], deck := [garbageLord, garbageLord] } {}).run
       [.activate 0 none, .pass, .pass, .choose (some (.deck 0 false))]).map
       (fun s => (s.me.hand.map (·.name), s.me.locked, (s.step (.activate 0 none)).isSome)) =
       some (["垃圾食人魔", "垃圾王"], ["垃圾食人魔"], false) ∧
-    ((State.setup { hand := [garbageOgre, garbageOgre], deck := [garbageLordStub, garbageLordStub] }
+    ((State.setup { hand := [garbageOgre, garbageOgre], deck := [garbageLord, garbageLord] }
       { hand := [kozaky], spellTraps := [divineWrath.toSet] }).run
       [.activate 0 none, .activateSet 0 none [0], .pass, .pass]).map
       (fun s => (s.me.hand.map (·.name), s.me.deck.length, s.opp.grave.map (·.name), s.me.locked, s.window.isNone,

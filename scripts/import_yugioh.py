@@ -488,10 +488,10 @@ KEYWORD_SENTENCES = {
     "Any Battle Damage you take from battles involving this card is halved.": "halfTakes",
     # `MonsterSpec.halfDeals` (`Monster.deals`): the same with player 1, the damage to the opponent. Susa Soldier.
     "The Battle Damage this card inflicts to your opponent's Life Points is halved.": "halfDeals",
-    # `MonsterSpec.loneAttack` (`State.attackBlocked`, `Player.lone`): EFFECT_CANNOT_ATTACK while
+    # `MonsterSpec.atkNeed` (`State.atkNeedOk`, `Player.lone`): EFFECT_CANNOT_ATTACK while
     # `Duel.GetFieldGroupCount(tp,LOCATION_ONFIELD,0)>1 or Duel.GetFieldGroupCount(tp,LOCATION_HAND,0)>0`.
     "This card can only attack if this card is the only card on your side of the field and if you also have no cards "
-    "in your hand.": "loneAttack",
+    "in your hand.": "atkNeed := some .lone",
     # `MonsterSpec.noRevive` (`Card.canRevive`): EFFECT_SPSUMMON_CONDITION with the range LOCATION_GRAVE. Dark Ruler
     # Ha Des.
     "Cannot be Special Summoned from the GY.": "noRevive",
@@ -556,7 +556,7 @@ KEYWORD_SENTENCES = {
     # `STATUS_SUMMON_TURN`, `STATUS_FLIP_SUMMON_TURN` or `STATUS_SPSUMMON_TURN` (Lua `IsStatus` is true for any of the
     # bits; `MonsterFilter.fresh`, `Monster.fresh`; a Set monster has `STATUS_SUMMON_TURN` too). Big-Tusked Mammoth.
     "Monsters your opponent controls cannot attack the turn they are Summoned.":
-        "lockAttack := some { side := some .opp, fresh := true }",
+        "lockAttack := some { f := { side := some .opp, fresh := true }, hard := true }",
 }
 KEYWORD_ZH = {"noEffectDamage": "自己不受效果伤害", "piercing": "贯穿", "directAttack": "直接攻击", "doubleAttack": "两次攻击",
               "noBattleDamage": "这张卡进行的战斗中自己不受战斗伤害", "noSpecial": "不能特殊召唤", "nomi": "不能通常召唤",
@@ -574,11 +574,12 @@ KEYWORD_ZH = {"noEffectDamage": "自己不受效果伤害", "piercing": "贯穿"
               "twiceFoe": "攻击后对方场上有怪兽的场合，只再 1 次可以继续攻击",
               "rerun := some {}": "向守备表示怪兽攻击的场合，只再 1 次可以继续攻击",
               "noDeals": "这张卡进行的战斗中对方不受战斗伤害", "noRevive": "不能从墓地特殊召唤",
-              "loneAttack": "自己场上只有这张卡、自己没有手卡的场合才能攻击",
+              "atkNeed := some .lone": "自己场上只有这张卡、自己没有手卡的场合才能攻击",
               "combo": "自己的主要阶段 1 有 2 环以上的连锁发生过的场合，这回合可以攻击 2 次",
               "noSTOnAttack": "这张卡攻击的场合，对方直到伤害步骤结束时魔法·陷阱卡不能发动",
               "lateAttack": "这张卡在通常召唤的回合不能攻击", "steady": "控制权不能变更",
-              "lockAttack := some { side := some .opp, fresh := true }": "对方场上的怪兽在召唤·反转召唤·特殊召唤的回合不能攻击"}
+              "lockAttack := some { f := { side := some .opp, fresh := true }, hard := true }":
+                  "对方场上的怪兽在召唤·反转召唤·特殊召唤的回合不能攻击"}
 
 # "Destroy the 1 Attack Position monster on the field with the highest ATK (your choice, if tied)." and the like
 # (`Effect.destroyTop`, `Top`): the scripts take the matching monsters at resolution, `GetMaxGroup` (`GetMinGroup`) of
@@ -1122,8 +1123,13 @@ NEGATED_SRC = {".hand": "{ fromHand := true, negate := true }", ".deck": "{ from
 # (`AtkLimit.noDirect`, EFFECT_CANNOT_DIRECT_ATTACK), "but its effects are negated" (`Monster.negate`). Destroying it or
 # returning it to the hand during the End Phase is after the turn the model covers.
 END_LEAVE = r"(?:destroy it|return it to the hand) during the End Phase(?: of this turn)?"
-SUMMON_TAIL = (r"(?:, but (?:it cannot attack(?P<direct> directly)?(?P<limit>)(?: this turn)?|(?P<neg>its effects are "
-               rf"negated)|{END_LEAVE})(?:, also {END_LEAVE})?)?")
+# "it cannot be used as (a) Synchro Material" (`AtkLimit.noSynchro`, EFFECT_CANNOT_BE_SYNCHRO_MATERIAL on it with
+# RESETS_STANDARD): Tour Guide From the Underworld, Chaos Goddess.
+NO_SYNCHRO = r"it cannot be used as (?:a )?Synchro Material"
+SUMMON_TAIL = (r"(?:, but (?:(?:it|that (?:monster|target)) cannot (?:declare an )?attack(?P<direct> directly)?"
+               r"(?P<limit>)(?: this turn)?|"
+               rf"(?P<neg>its effects are negated|negate its effects)|(?P<nsa>{NO_SYNCHRO})|{END_LEAVE})"
+               rf"(?:, also (?:{END_LEAVE}|(?P<nsb>{NO_SYNCHRO})))?)?")
 SUMMON_SRC = {"hand": (".hand", ("fromHand",)), "Deck": (".deck", ("fromDeck",)),
               "hand or Deck": (".handOrDeck", ("fromHand", "fromDeck")),
               "hand or GY": (".handOrGrave", ("fromHand", "fromGrave")),
@@ -1134,6 +1140,10 @@ SUMMON_SRC = {"hand": (".hand", ("fromHand",)), "Deck": (".deck", ("fromDeck",))
 
 def summon_limit(m: re.Match) -> str | None:
     """The `AtkLimit` of a text matched with SUMMON_TAIL (None: no limit)."""
+    if m["nsa"] or m["nsb"]:
+        if m["limit"] is not None:
+            raise Unsupported(m[0])
+        return ".noSynchro"
     if m["limit"] is None:
         return None
     return ".noDirect" if m["direct"] else ".noAttack"
@@ -2628,6 +2638,17 @@ SPELL_TEMPLATES += [
     (r"You take no effect damage until the end of this turn\.",
      lambda m: ".relief { hurt := some { battle := false } }"),
     (r"You take no damage this turn\.", lambda m: ".relief { hurt := some {} }"),
+    # Inferno Fire Blast (`Effect.halfHurt` with `whole`): the original ATK, a face-up target with `IsCode` and
+    # `GetBaseAttack()>0`
+    (r'Target 1 "(?P<nm>[^"]+)" in your Monster Zone; inflict damage to your opponent equal to the original ATK of '
+     r'that "(?P=nm)"\.',
+     lambda m: f".halfHurt {lean_filter(None, side='some .mine', names='[' + name_zh(m['nm']) + ']')} true"),
+    # Proof of Powerlessness: `c:IsFaceup() and c:IsLevelBelow(5)`, at least one when it is activated
+    (r"Destroy all face-up Level (\d+) or lower monsters your opponent controls\.",
+     lambda m: f".destroyMonsters false true {{ minLevel := 1, maxLevel := {m[1]} }}"),
+    # Misfortune, the same as Edge of the Ring
+    (r"Select 1 face-up monster your opponent controls\. Inflict damage to your opponent equal to half that monster's "
+     r"original ATK\.", lambda m: ".halfHurt { side := some .opp }"),
     # Edge of the Ring (`Effect.halfHurt`): `c:GetBaseAttack()>0` when it is activated; half of it, rounded down
     (r"Target 1 face-up monster your opponent controls; inflict damage to your opponent equal to half of the original "
      r"ATK of that monster\.", lambda m: ".halfHurt { side := some .opp }"),
@@ -3101,6 +3122,9 @@ MONSTER_TRIGGER_TEMPLATES = [
     # (DARK), Ally of Justice Catastor (a face-up non-DARK monster).
     (rf"At the start of the Damage Step, if this card battles a (?:face-up )?(non-)?({ATTR_RE}) monster: Destroy that "
      r"monster\.", lambda m: foe_trig(".start", None, foe_is(m[2], m[1]), DESTROY_FOE)),
+    # El Shaddoll Construct: `bc:IsSummonType(SUMMON_TYPE_SPECIAL)`, a face-down one too
+    (r"At the start of the Damage Step, if this card battles a Special Summoned monster: Destroy that monster\.",
+     lambda m: foe_trig(".start", None, f"(.foe [.attack, .defense, .faceDown] {born_filter()})", DESTROY_FOE)),
     # Blackwing - Jin the Rain Shadow: `d:IsFaceup() and d:IsDefenseBelow(c:GetAttack())` (`TrigCond.overpowers`)
     (r"If this card battles a face-up monster with DEF equal to or less than this card's ATK, destroy that monster at "
      r"the start of the Damage Step \(without damage calculation\)\.",
@@ -3775,6 +3799,9 @@ def pump_trig(m: re.Match) -> str:
 
 
 TRIG_DOES = [
+    # Darkblaze Dragon (see Batteryman 9-Volt in FOLLOWS)
+    (r"(?P<opt>[Ii]ts) ATK/DEF become double its original ATK and DEF\.",
+     lambda m: ".setStat { who := .me, val := .orig 2, dfn := true, own := true }"),
     # Taking control of a target (`TrigEffect.control`), checked again on resolution: a face-down one
     # (`TakeIf.faceDown`, Ally of Justice Enemy Catcher), one with 0 ATK (`TakeIf.noAtk`, Reptilianne Viper).
     (r"(?P<opt>[Yy]ou can) target 1 face-down Defense Position monster your opponent controls; take control of that "
@@ -3985,8 +4012,10 @@ BIG_DFN = r"(?P<dfn> in (?:face-up )?Defense Position)?"
 # "Special Summon that target, and if you do, it becomes an Effect Monster, and gains its effect.": a Gemini monster
 # (`TrigEffect.reborn` with `wake`): Blazewing Butterfly, Black Brutdrago
 BIG_WAKE = r"(?P<wake>,? and if you do, it becomes an Effect Monster,? and gains its effects?)?"
-BIG_TAIL = (r"(?:, but (?:it cannot attack(?P<direct> directly)?(?P<limit>)(?: this turn)?|(?P<neg>its effects are "
-            rf"negated|negate its effects|it has its effects negated)|{END_LEAVE})(?:, also {END_LEAVE})?)?")
+BIG_TAIL = (r"(?:, but (?:(?:it|that (?:monster|target)) cannot (?:declare an )?attack(?P<direct> directly)?"
+            r"(?P<limit>)(?: this turn)?|"
+            r"(?P<neg>its effects are negated|negate its effects|it has its effects negated)|"
+            rf"(?P<nsa>{NO_SYNCHRO})|{END_LEAVE})(?:, also (?:{END_LEAVE}|(?P<nsb>{NO_SYNCHRO})))?)?")
 
 
 def big_field(m: re.Match) -> str:
@@ -4038,6 +4067,9 @@ def big_tokens(m: re.Match) -> str:
 
 
 BIG_DOES = [
+    # Red Resonator (`TrigEffect.halfHurt` with `whole := false` and `heal`): `c:GetAttack()>0`, the current ATK, again
+    # on resolution
+    (r"[Tt]arget 1 face-up monster on the field; gain LP equal to its ATK\.", lambda m: ".halfHurt {} false true"),
     # Tokens (`TrigEffect.tokens`)
     (BIG_TOKEN, big_tokens),
     # "target 1 monster your opponent controls; return that target to the hand." (`TrigEffect.bounce`): Hane-Hane, Gale
@@ -4601,6 +4633,9 @@ IGN_MORE = [
     # Koa'ki Meiru Ice (a target) and Koa'ki Meiru Tornado (see `born_filter`)
     (r"destroy 1 Special Summoned monster on the field\.", lambda m: f".destroyMonster {born_filter()}"),
     (rf"destroy all Special Summoned monsters {BORN_WHERE}\.", born_sweep),
+    # Volcanic Hammerer (`Tally.myGrave`): `Duel.IsExistingMatchingCard` on activation
+    (r'inflict damage to your opponent equal to the number of (?P<gv>"[^"]+") monsters in your (?:GY|Graveyard) x '
+     r"(?P<gn>\d+)\.", lambda m: f".tally {m['gn']} {{ myGrave := some {card_filter(m['gv'])} }}"),
     # Raidraptor - Fiend Eagle (`TrigEffect.halfHurt` with `whole`): `GetBaseAttack()>0`, checked again on resolution
     (r"target 1 face-up Special Summoned monster your opponent controls; inflict damage to your opponent equal to its "
      r"original ATK on the field\.", lambda m: ".halfHurt { side := some .opp, came := .special } true"),
@@ -6515,9 +6550,120 @@ TRIBUTE_LIMIT = rf"If you Tribute Summon this card, the Tribute must be ({RACE_R
 TRIBUTE_LIMIT_ATTR = rf"If you Tribute Summon this card, all Tributes must be ({ATTR_RE})\."
 
 
+# Sentences that only restrict (`restrict_of`), wherever they stand in the text.
+# "Cannot be used as Synchro Material, except for the Synchro Summon of a "Majestic" monster." and the like
+# (`MonsterSpec.matBans`, `MatBan`, `Monster.lends`): EFFECT_CANNOT_BE_SYNCHRO_MATERIAL (EFFECT_CANNOT_BE_XYZ_MATERIAL)
+# with EFFECT_FLAG_CANNOT_DISABLE and a value function `not c:IsSetCard(...)` (`IsRace`, `IsAttribute`) of the monster
+# to be Summoned. Scrap Chimera: also EFFECT_SCRAP_CHIMERA for the other materials (`MatBan.mates`). Blackwing - Kochi
+# the Daybreak: the value 1 with the condition `IsSummonType(SUMMON_TYPE_SPECIAL)` (`MatBan.sp`).
+MAT_BANS = [
+    (r"(?:This card c|C)annot be used as (?:a )?Synchro Material(?: Monster)?, except for the Synchro Summon of an? "
+     r"(?P<who>[^.]+?) (?:Synchro Monster|monster)(?P<all>, and all other materials must be (?P=who) monsters)?\.",
+     "synchro"),
+    (r"(?:This card c|C)annot be used as (?:an Xyz Material(?: for an Xyz Summon)?|material for an Xyz Summon), except "
+     r"(?:for )?the Xyz Summon of an? (?P<who>[^.]+?) (?:Xyz Monster|monster)\.", "xyz"),
+]
+MAT_BAN_ZH = {"synchro": "同调", "xyz": "超量"}
+MAT_BAN_SP = "If this card was Special Summoned, it cannot be used as a Synchro Material."
+# "Monsters ... cannot (declare an) attack" (`MonsterSpec.lockAttack`, `AtkLock`, `State.lockHits`): a field
+# EFFECT_CANNOT_ATTACK_ANNOUNCE, or EFFECT_CANNOT_ATTACK (`AtkLock.hard`: an attack already declared stops, too). Gora
+# Turtle `IsAttackAbove(1900)`; Cryomancer and Defender of the Ice Barrier with another face-up "Ice Barrier" monster
+# (`AtkLock.mate`), `IsLevelAbove(4)` and `c:GetAttack()>=e:GetHandler():GetDefense()` (`AtkLock.overDef`); Cloudcastle
+# a flag from EVENT_SUMMON_SUCCESS and EVENT_SPSUMMON_SUCCESS (`AtkLock.risen`) and `IsLevelBelow(8)`; Photon Delta Wing
+# EFFECT_CANNOT_ATTACK_ANNOUNCE for the player.
+ATK_LOCKS = [
+    (r"As long as this card remains face-up on the field, monsters with an ATK equal to (?P<n>\d+) or more cannot "
+     r"declare an attack\.", lambda m: ("f := { minAtk := " + m["n"] + " }", f"攻击力 {m['n']} 以上的怪兽不能攻击宣言")),
+    (r'While you control another (?P<who>"[^"]+") monster, Level (?P<lv>\d+) or higher monsters cannot declare an '
+     r"attack\.",
+     lambda m: (f"f := {{ minLevel := {m['lv']} }}, mate := some {boost_filter(m['who'])}",
+                f"自己场上有这张卡以外的{who_zh(m['who'])}怪兽存在的场合，{m['lv']} 星以上的怪兽不能攻击宣言")),
+    (r'While you control another (?P<who>"[^"]+") monster, monsters your opponent controls cannot declare an attack if '
+     r"their ATK is greater than or equal to this card's DEF\.",
+     lambda m: (f"f := {{ side := some .opp }}, overDef := true, mate := some {boost_filter(m['who'])}",
+                f"自己场上有这张卡以外的{who_zh(m['who'])}怪兽存在的场合，攻击力是这张卡的守备力以上的对方怪兽不能攻击宣言")),
+    (r"Level (?P<lv>\d+) or lower monsters cannot attack the turn they are Normal or Special Summoned\.",
+     lambda m: (f"f := {{ minLevel := 1, maxLevel := {m['lv']} }}, risen := true, hard := true",
+                f"{m['lv']} 星以下的怪兽在召唤·特殊召唤的回合不能攻击")),
+    (r'Your opponent cannot declare an attack while you control another "(?P<name>[^"]+)"\.',
+     lambda m: (f"f := {{ side := some .opp }}, mate := some {{ names := [{name_zh(m['name'])}] }}",
+                f"自己场上有这张卡以外的「{ZH_BY_EN[m['name']]}」存在的场合，对方不能攻击宣言")),
+]
+# `MonsterSpec.atkNeed` (`AtkNeed`, `State.atkNeedOk`): EFFECT_CANNOT_ATTACK on the card itself with `SetCondition`,
+# `GetFieldGroupCount(tp,LOCATION_MZONE,0)>1` (Photon Thrasher) or no other face-up Dragon (Cave Dragon)
+ATK_ALONE = "Cannot attack if you control another monster."
+ATK_MATE = rf"This card cannot declare an attack unless you control another (?P<who>{RACE_RE})(?:-Type)? monster\."
+# `MonsterSpec.sumBars` (`State.normalBars`): EFFECT_CANNOT_SUMMON with `GetFieldGroupCount(tp,LOCATION_MZONE,0)>0`
+SUM_BAR = "Cannot be Normal Summoned while you control a monster."
+# `MonsterSpec.sole` (`State.soleBars`): `c:SetUniqueOnField(1,0,id)`, for both fields together `(1,1,id)`. The core
+# compares the codes, so a card with another name of its own is no second one.
+SOLE_OWN = r'You can only control 1 "(?P<name>[^"]+)"\.'
+SOLE_FIELD = r'There can only be 1 (?:face-up )?"(?P<name>[^"]+)" on the field\.'
+# `MonsterSpec.fieldName`, `.graveName` (`Monster.call`, `Card.lying`): `aux.EnableChangeCode(c, code)`, with
+# LOCATION_MZONE+LOCATION_GRAVE for both; `.callName` (`Card.call`): the `alias` of the card database
+FIELD_NAME = r"This card's name becomes \"([^\"]+)\" while on the field(?P<gy> or in the GY)?\."
+CALL_NAME = r"\(This card's name is always treated as \"([^\"]+)\"\.\)\s*"
+# `MonsterSpec.screen` (`Screen.unlike`) for the attacks of both players (EFFECT_CANNOT_BE_BATTLE_TARGET on the monsters
+# of both fields: `both`, `Monster.screensFoe`)
+SCREEN_UNLIKE = r'Monsters cannot attack (?P<who>"[^"]+") monsters, except "(?P<name>[^"]+)"\.'
+
+
+def mat_ban_of(sent: str) -> dict[str, str] | None:
+    """The `matBans` of a sentence of MAT_BANS or MAT_BAN_SP with its Chinese, or None."""
+    if sent == MAT_BAN_SP:
+        return {"matBans := [{ synchro := true, sp := true }]": "特殊召唤的这张卡不能作为同调素材"}
+    for pat, kind in MAT_BANS:
+        m = re.fullmatch(pat, sent)
+        if m:
+            f, zh = strict_filter(m["who"]), who_zh(m["who"])
+            other = kind == "synchro" and m["all"]
+            also = f", mates := some {f}" if other else ""
+            return {f"matBans := [{{ {kind} := true, but := some {f}{also} }}]":
+                    f"除了{zh}怪兽的{MAT_BAN_ZH[kind]}召唤以外不能作为{MAT_BAN_ZH[kind]}素材"
+                    + (f"，其他的素材必须全部是{zh}怪兽" if other else "")}
+    return None
+
+
+# The `MonsterSpec` fields that `restrict_of` fills in (counted in the header of RealCards.lean)
+RESTRICTIONS = ("matBans", "lockAttack", "atkNeed", "sumBars", "sole", "fieldName", "callName")
+
+
+def restrict_of(sent: str, name: str) -> dict[str, str] | None:
+    """The `MonsterSpec` fields of a sentence of the card `name` that only restricts or changes its name (MAT_BANS,
+    ATK_LOCKS, ATK_ALONE, ATK_MATE, SUM_BAR, SOLE_OWN, SOLE_FIELD, FIELD_NAME, SCREEN_UNLIKE), each with its Chinese."""
+    if r := mat_ban_of(sent):
+        return r
+    for pat, make in ATK_LOCKS:
+        if m := re.fullmatch(pat, sent):
+            k, zh = make(m)
+            return {f"lockAttack := some {{ {k} }}": zh}
+    if sent == ATK_ALONE:
+        return {"atkNeed := some .alone": "自己场上有别的怪兽存在的场合不能攻击"}
+    if m := re.fullmatch(ATK_MATE, sent):
+        return {f"atkNeed := some (.mate {lean_filter(m['who'])})":
+                f"自己场上没有这张卡以外的{RACE_ZH[m['who']]}怪兽存在的场合不能攻击"}
+    if sent == SUM_BAR:
+        return {"sumBars := [{ faceDown := true }]": "自己场上有怪兽存在的场合不能通常召唤（可以盖放）"}
+    for pat, k, zh in ((SOLE_OWN, ".own", "自己场上"), (SOLE_FIELD, ".field", "场上")):
+        if (m := re.fullmatch(pat, sent)) and m["name"] == name:
+            return {f"sole := {k}": f"这张卡在{zh}只能有 1 张表侧表示存在"}
+    if m := re.fullmatch(FIELD_NAME, sent):
+        if m[1] not in ZH_BY_EN:
+            return None
+        zh = ZH_BY_EN[m[1]]
+        return {f"{k} := some {json.dumps(zh, ensure_ascii=False)}": f"这张卡在{where}存在的场合，卡名当作「{zh}」使用"
+                for k, where in [("fieldName", "场上")] + [("graveName", "墓地")] * bool(m["gy"])}
+    if (m := re.fullmatch(SCREEN_UNLIKE, sent)) and m["name"] == name:
+        return {f"screen := some (.unlike {boost_filter(m['who'])} true)":
+                f"双方都不能选择「{ZH_BY_EN[name]}」以外的{who_zh(m['who'])}怪兽作为攻击对象"}
+    return None
+
+
 def exempt_of(sent: str, name: str) -> dict[str, str] | None:
     """The `MonsterSpec` fields of a sentence of EXEMPT_ME, EXEMPT_ALSO, EXEMPT_ATTACK, EXEMPT_OTHERS, GRAVE_NAME,
-    SET_ONLY, TRIBUTE_LIMIT or TRIBUTE_LIMIT_ATTR of the card `name`, each with its Chinese."""
+    SET_ONLY, TRIBUTE_LIMIT, TRIBUTE_LIMIT_ATTR or `restrict_of` of the card `name`, each with its Chinese."""
+    if r := restrict_of(sent, name):
+        return r
     if sent == SET_ONLY:
         return {"setOnly": "这张卡不能通常召唤，可以盖放"}
     if m := re.fullmatch(TRIBUTE_LIMIT, sent):
@@ -6558,8 +6704,15 @@ def exempts_of(c: dict, text: str) -> tuple[list[str], str]:
     """The `MonsterSpec` fields of the sentences of `text` that `exempt_of` knows, and the rest of the text; or nothing
     and `text`."""
     kws, rest = [], []
+    if (m := re.match(CALL_NAME, text)) and m[1] in ZH_BY_EN:
+        kws.append(f"callName := some {json.dumps(ZH_BY_EN[m[1]], ensure_ascii=False)}")
+        KEYWORD_ZH_DYN[kws[0]] = f"卡名当作「{ZH_BY_EN[m[1]]}」使用"
+        text = text[m.end():]
     for x in sentences(text):
-        r = exempt_of(x, c["name"]["en"])
+        try:
+            r = exempt_of(x, c["name"]["en"])
+        except Unsupported:
+            r = None
         if r is None:
             rest.append(x)
         else:
@@ -7133,6 +7286,9 @@ PROC_COUNTS = [
     (rf"an? (?:face-up )?{PROC_WHO}(?P<noun>(?P<how>Fusion|Synchro|Xyz|Link|Ritual) Monster) is on the field",
      lambda m: count_cond(proc_filter(m), "myField oppField")),
     (r"there are no monsters on the field", lambda m: both(".noMonsters false", ".oppNone")),
+    # Chronomaly Tula Guardian: `Card.IsFaceup` in LOCATION_FZONE of both players
+    (r"there is a face-up Field Spell(?: Card)? on the field",
+     lambda m: ".fields [{ filter := { sort := .spell (some .field) }, both := true }]"),
     (rf"you have (?:an? )?{PROC_WHO}(?P<noun>monster|(?P<how>Synchro|Xyz) Monster) in your field or (?:GY|Graveyard)",
      lambda m: count_cond(proc_filter(m), "myField myGrave")),
     (r"you have " + PROC_GRAVE, grave_cond),
@@ -7327,7 +7483,7 @@ def banish_filters(what: str) -> list[str]:
     m = re.fullmatch(rf"(\d+) (?P<who>(?:{RACES_RE} )?)Normal Monsters?", what)
     if m:
         return [strict_filter(m["who"].strip(), normal="true") if m["who"] else "{ normal := true }"] * int(m[1])
-    m = re.fullmatch(r"(.+?) monsters?", what)
+    m = re.fullmatch(r"(.+?) monsters?", re.sub(r"(?:-Type)? monsters?(?= and \d+ )", "", what))
     if not m:
         raise Unsupported(what)
     out = []
@@ -7418,6 +7574,12 @@ def pay_of(what: str) -> list[str]:
                     + ", all := true })"]
         if what == "banishing 1 face-up monster you control":
             return ["cost := " + pick("{}", "field", how="banish")]
+        # Garbage Lord: `Duel.CheckLPCost(tp,2000)`
+        if m := re.fullmatch(r"paying (\d+) (?:LP|Life Points)", what):
+            return [f"cost := .pay (.payLP {m[1]})"]
+        # Anteatereatingant (its text in OLD_WORDS): `LOCATION_ONFIELD`, Set cards too
+        if m := re.fullmatch(r"sending (\d+) Spells/Traps you control to the GY", what):
+            return ["cost := " + pick("{ sort := .spellTrap }", "field", "down", n=m[1])]
     except Unsupported:
         pass
     return []
@@ -7579,6 +7741,8 @@ def one_tribute_of(c: dict, text: str) -> tuple[list[str], str]:
 
 
 PROC_COND_ZH = [
+    (re.escape(".fields [{ filter := { sort := .spell (some .field) }, both := true }]"),
+     lambda m: "双方场上有表侧表示的场地魔法"),
     (r"\.onlyMine (.+)", lambda m: f"自己场上的怪兽全部是表侧表示的 `{m[1]}` 怪兽（没有怪兽也可以）"),
     (r"\.graveOnly (.+)", lambda m: f"自己墓地有怪兽、都满足 `{m[1]}`"),
     (r"\.free", lambda m: ""),
@@ -8730,9 +8894,12 @@ def rise_of(c: dict, text: str) -> tuple[str, dict | None]:
     # Cursed Fire King Doom Burst: "A. You can only use each of the following effects of "X" once per turn. B. C.", with
     # this effect as B: the same as B, C and A with the limit on B and C
     follows = f' You can only use each of the following effects of "{en}" once per turn. '
+    if text.startswith(follows[1:]):
+        # Vala, Seidhr of the Generaider Bosses (nothing in front of it)
+        text = " " + text
     if text.count(follows) == 1 and len(two := sentences(text.split(follows)[1])) == 2 and rise_match(two[0]):
         rest, r = rise_of(c, two[0])
-        return f'{text.split(follows)[0]} {two[1]} You can only use this effect of "{en}" once per turn.', \
+        return f'{text.split(follows)[0]} {two[1]} You can only use this effect of "{en}" once per turn.'.lstrip(), \
             r and r | {"once": True}
     body = text.removesuffix(each)
     sents = sentences(body)
@@ -9011,6 +9178,9 @@ def watch_of(c: dict, text: str) -> tuple[str, dict | None]:
     return text, None
 
 
+WATCH_ROWS: dict[str, dict] = {}  # the `watch` field -> its parts, for COVERAGE.md
+
+
 def with_watch(c: dict, r: tuple | None, w: dict) -> tuple | None:
     """The classification `r` of the rest of a card's text with the effect `w` (`watch_of`), or None if they do not go
     together."""
@@ -9019,11 +9189,12 @@ def with_watch(c: dict, r: tuple | None, w: dict) -> tuple | None:
     if "each effect" in c["text"]["en"] and not one_effect(r):
         return None
     k = "watch := some " + lean_watch(w)
-    KEYWORD_ZH_DYN[k] = "看别的卡的诱发效果"
+    WATCH_ROWS[k] = w
+    KEYWORD_ZH_DYN[k] = "自己的召唤的另一个诱发效果" if "me" in w["flags"] else "看别的卡的诱发效果"
     return r[0] + [k], *r[1:]
 
 
-WATCH_FLAGS = ("optional", "canMiss", "once", "nameOnce", "stays", "attack", "ready", "damage")
+WATCH_FLAGS = ("optional", "canMiss", "once", "nameOnce", "stays", "attack", "ready", "damage", "me")
 
 
 def lean_watch(w: dict) -> str:
@@ -9052,7 +9223,7 @@ def watch_zh(w: dict) -> str:
     """When the effect `w` triggers, for COVERAGE.md."""
     names = (("optional", "可以不发动"), ("canMiss", "会错过时点"), ("once", "1 回合 1 次"),
              ("nameOnce", "按卡名 1 回合 1 次"), ("stays", "结算时也要表侧表示在场上"),
-             ("attack", "这张卡是攻击表示"), ("ready", "发动时这张卡是攻击表示"), ("damage", "伤害步骤也能发动"))
+             ("me", "只看这张卡自己"), ("attack", "这张卡是攻击表示"), ("ready", "发动时这张卡是攻击表示"), ("damage", "伤害步骤也能发动"))
     lure = {None: [], LURE_HALF: ["攻击对象转移为那只怪兽，攻击怪兽的攻击力变成一半"]}.get(
         w.get("lure"), ["攻击对象转移为那只怪兽，马上进行伤害计算"])
     return "、".join([f'`{w["when"]}`'] + [z for k, z in names if k in w["flags"]] + lure)
@@ -9311,10 +9482,28 @@ ELEMENT_FX = (r"(?:This monster gets|Gains) the following effect\(s\) while ther
               rf"Attribute\(s\) on the field[.:]\s+((?:● {ATTR_RE}: [^●]+)+)")
 
 
+# Older wordings with the newer one: the scripts of the effects have EFFECT_FLAG_CARD_TARGET: Iron Chain
+# Repairman, Sky Scourge Enrise, Anteatereatingant.
+OLD_WORDS = [
+    (r"This card cannot be Special Summoned except by removing from play (.+?) (?:in|from) your Graveyard\.",
+     r"Must be Special Summoned (from your hand) by banishing \1 from your GY."),
+    (r"This card cannot be Special Summoned except by sending (\d+) Spell or Trap Cards you control to the Graveyard\.",
+     r"Must be Special Summoned (from your hand) by sending \1 Spells/Traps you control to the GY."),
+    (r"(When this card destroys a monster by battle and sends it to the (?:Graveyard|GY)), inflict", r"\1: Inflict"),
+    (r'Once per turn, you can Special Summon 1 ([^.,]+? monster) from your Graveyard(, except "[^"]+")?\.',
+     r"Once per turn: You can target 1 \1 in your GY\2; Special Summon it."),
+    (r"Once per turn, you can remove from play 1 face-up monster on the field\.",
+     r"Once per turn: You can target 1 face-up monster on the field; banish it."),
+    (r"Once per turn, you can destroy 1 Spell or Trap Card your opponent controls\.",
+     r"Once per turn: You can target 1 Spell/Trap your opponent controls; destroy it.")]
+
+
 def reword(text: str) -> str:
-    """`text` without END_CLAUSE, with ONE_OF_THESE and ELEMENT_FX as sentences of their own, and "until the End
-    Phase" (PHASE_TIME) as "until the end of this turn" (also "ATK and DEF" as "ATK/DEF": Wild Tornado's text has
-    both)."""
+    """`text` with OLD_WORDS in the newer wording, without END_CLAUSE, with ONE_OF_THESE and ELEMENT_FX as sentences of
+    their own, and "until the End Phase" (PHASE_TIME) as "until the end of this turn" (also "ATK and DEF" as
+    "ATK/DEF": Wild Tornado's text has both)."""
+    for p, new in OLD_WORDS:
+        text = re.sub(p, new, text)
     for p in END_CLAUSE:
         text = re.sub(p, "", text)
     text = re.sub(ONE_OF_THESE, r"\1: You can target\2 \3", text)
@@ -9420,6 +9609,13 @@ FOLLOWS = [
     # Satellarknight Altair
     (rf", also monsters you control cannot attack for the rest of this turn, except (?P<f>{OATH_FILTER_RE}) ?monsters",
      lambda m: (f".fx (.swear {{ atkOnly := some {card_filter(m['f'])} }})", {"did": "always"})),
+    # Brotherhood of the Fire Fist - Spirit: only if the Summon succeeded
+    (rf", and if you do, monsters you control cannot attack for the rest of this turn, except "
+     rf"(?P<f>{OATH_FILTER_RE}) ?monsters",
+     lambda m: (f".fx (.swear {{ atkOnly := some {card_filter(m['f'])} }})", {})),
+    # Shadow Vampire (`Pump.solo`): EFFECT_CANNOT_ATTACK on the others, only if the Summon succeeded
+    (r", but monsters you control cannot attack for the rest of this turn, except that Special Summoned monster",
+     lambda m: (".fx (.pump { n := 0, solo := true }) .landed", {})),
     # Dekoichi the Battlechanted Locomotive
     (r', then draw 1 additional card for each face-up "([^"]+)" you control',
      lambda m: (f".drawPer {{ filter := {name_filter(m[1])} }}", {})),
@@ -9706,10 +9902,11 @@ def with_burial(c: dict, r: tuple | None, b: dict) -> tuple | None:
 
 def or_buried(classify):
     """`classify`, and if it does not know the text of a monster, once more without its effect when it is sent to the GY
-    (`burial_of`), which is added to the result (`with_burial`)."""
+    (`burial_of`), which is added to the result (`with_burial`). A second trigger effect about its own Summon
+    (`or_second`) is the last resort: Mathematician, Gouki Suprex."""
     @functools.wraps(classify)
     def f(c: dict):
-        r = classify(c)
+        r = classify(dict(c, second=True) if c["cardType"] == "Monster" else c)
         if r is None and c["cardType"] == "Monster" and not c.get("buried") and "Pendulum" not in c.get("typeLine", []):
             THIS_CARD[0] = c["name"]["en"]
             text = c.get("text", {}).get("en", "")
@@ -9718,7 +9915,80 @@ def or_buried(classify):
                 rest, b = burial_of(c, reword(text))
             if b:
                 r = classify_monster(dict(c, text=dict(c["text"], en=rest))) if rest else ([], None, None, None, None)
-                return with_burial(c, r, b)
+                r = with_burial(c, r, b)
+        return r if r is not None or c["cardType"] != "Monster" else classify(c)
+    return f
+
+
+# "When this card is Normal Summoned: ... When this card is Special Summoned: ...": two trigger effects of one monster.
+# The one about its own Summon becomes a `Watch` that looks only at the card itself (`Watch.me`, `State.watchOk`), the
+# other one stays `MonsterSpec.trigger`. The core lets a SINGLE trigger effect be activated in the Damage Step without
+# EFFECT_FLAG_DAMAGE_STEP (`Watch.damage`). Ninja Grandmaster Hanzo, El Shaddoll Construct; Darkblaze Dragon
+# (`IsPreviousLocation(LOCATION_GRAVE)`, `SumWatch.born`).
+SELF_SUM = (r"(?P<pre>When|If) this card is "
+            r"(?P<how>(?:Normal|Flip|Special)(?:(?:, | or |, or )(?:Normal|Flip|Special))*) Summoned(?: successfully)?"
+            r"(?P<src> from (?:the|your) (?:GY|Graveyard))?(?:: |, )")
+
+
+def self_watch_match(x: str) -> dict | None:
+    """The `Watch` (as a dict) of the sentence `x` if it is a trigger effect of SELF_SUM, or None."""
+    m = re.match(SELF_SUM, x)
+    if not m:
+        return None
+    body = x[m.end():]
+    opt = body[:7].lower() == "you can"
+    effect = next((e for b in (body, body[0].lower() + body[1:], body[0].upper() + body[1:])
+                   if (e := match_template(TRIG_DOES, b))), None)
+    if effect is None or any(k in effect for k in OWN_ONLY):
+        return None
+    fields = {k.lower(): "true" for k in ("Normal", "Flip") if k in m["how"]}
+    fields |= {} if "Special" in m["how"] else {"special": "false"}
+    fields |= {"born": "some .grave"} if m["src"] else {}
+    flags = {"me"} | ({"optional", "damage"} if opt else set()) | ({"canMiss"} if opt and m["pre"] == "When" else set())
+    when = ".summon { " + ", ".join(f"{k} := {v}" for k, v in fields.items()) + " }" if fields else ".summon {}"
+    return {"when": when, "effect": effect, "flags": flags}
+
+
+def self_watches(c: dict, text: str):
+    """The ways to split `text` into a trigger effect of SELF_SUM (its `Watch`) and the rest of the text. "You can only
+    use each effect of "X" once per turn." as in `rise_of`."""
+    en = c["name"]["en"]
+    each = f' You can only use each effect of "{en}" once per turn.'
+    text = text.replace("\n", " ")
+    sents = sentences(text.removesuffix(each))
+    for i, x in enumerate(sents):
+        w = self_watch_match(x)
+        if w is None:
+            continue
+        after = sents[i + 1:]
+        if after and (o := re.fullmatch(RISE_ONCE, after[0])) and o[1] == en:
+            w["flags"].add("nameOnce")
+            after = after[1:]
+        rest = " ".join(sents[:i] + after)
+        if not rest or (text.endswith(each) and "nameOnce" in w["flags"]):
+            continue
+        if text.endswith(each):
+            w["flags"].add("nameOnce")
+            rest += f' You can only use this effect of "{en}" once per turn.'
+        yield w, rest
+
+
+def or_second(classify):
+    """`classify`, and if it does not know the text of a monster, once more without a trigger effect about its own
+    Summon (`self_watches`): the rest must have another trigger effect."""
+    @functools.wraps(classify)
+    def f(c: dict):
+        r = classify(c)
+        if r is None and c["cardType"] == "Monster" and not c.get("buried") and not c.get("second") and \
+                "Pendulum" not in c.get("typeLine", []):
+            THIS_CARD[0] = c["name"]["en"]
+            text = in_turn(plain_text(c.get("text", {}).get("en", "")))
+            for t in dict.fromkeys((text, reword(text))):
+                for w, rest in self_watches(c, t):
+                    s = classify_monster(dict(c, second=True, text=dict(c["text"], en=rest)))
+                    THIS_CARD[0] = c["name"]["en"]
+                    if s and s[2] and (s := with_watch(c, s, w)):
+                        return s
         return r
     return f
 
@@ -9750,8 +10020,38 @@ def burial_fx_zh(b: dict) -> str:
     return f'`{b["effect"]}`' + follow_zh(b.get("follow"))
 
 
+# The sentence of `IgnAbility.noAttack` (see NO_ATTACK) after an ignition effect that no template with NO_ATTACK knows
+NO_ATTACK_SENT = (r"This card cannot (?:declare an )?attack (?:during )?the turn (?:you activate this effect|this "
+                  r"effect is activated)\.|If you activate this effect, this card cannot attack during this turn\.")
+
+
+def or_no_attack(classify):
+    """`classify`, and if it does not know the text of a monster, once more without its sentence NO_ATTACK_SENT, which
+    must follow its ignition effect: Volcanic Hammerer, Iron Chain Repairman, Volcanic Slicer."""
+    @functools.wraps(classify)
+    def f(c: dict):
+        r = classify(c)
+        sents = sentences(c.get("text", {}).get("en", ""))
+        at = [i for i, x in enumerate(sents) if re.fullmatch(NO_ATTACK_SENT, x)]
+        if r is not None or len(at) != 1 or at[0] == 0:
+            return r
+        i = at[0]
+        # Anteatereatingant's text does not say "once per turn", its script does (`SetCountLimit(1)`)
+        if sents[i].startswith("If you activate") and sents[i - 1].startswith("You can "):
+            sents[i - 1] = "Once per turn, y" + sents[i - 1][1:]
+        rest = " ".join(sents[:i] + sents[i + 1:])
+        r = classify(dict(c, text=dict(c["text"], en=rest)))
+        alone = classify(dict(c, text=dict(c["text"], en=sents[i - 1])))
+        if r is None or r[1] or not r[3] or r[4] or r[3]["noAttack"] or alone is None or not alone[3]:
+            return None
+        return (*r[:3], dict(r[3], noAttack=True), None)
+    return f
+
+
 @or_quick
 @or_buried
+@or_second
+@or_no_attack
 @or_reworded
 @or_followed
 def classify_monster(c: dict) -> tuple[list[str], tuple[str, str] | None, dict | None, dict | None,
@@ -9879,7 +10179,7 @@ def classify_monster(c: dict) -> tuple[list[str], tuple[str, str] | None, dict |
             if not rest:
                 return free, None, None, None, None
             r = classify_monster(dict(c, text=dict(c["text"], en=rest)))
-            if r is None or any(k.startswith(("proc := ", "freeSummon := ")) for k in r[0]):
+            if r is None or any(k.startswith("freeSummon := ") for k in r[0]):
                 return None
             return free + r[0], *r[1:]
         # "You can Tribute Summon this card by Tributing 1 Fairy-Type monster." (`MonsterSpec.oneTribute`) before the
@@ -10030,6 +10330,10 @@ def classify_extra(c: dict) -> tuple[tuple, str] | None:
         return None
     rest, only = summon_only(k, rest.strip())
     if "Effect" not in tl:
+        # Archfiend Black Skull Dragon, Cyber Saurus: what the data say anyway (`Card.series`)
+        m = re.fullmatch(r'\(This card is (always|not) treated as an? "([^"]+)" card\.\)', rest)
+        if m and (m[1] == "always") == (m[2] in (c.get("archetypes") or [])):
+            rest = ""
         return (([], None, None, None, None), kind_lean) if not rest and not only else None
     if not rest:
         return ((["noSpecial"] if only else [], None, None, None, None), kind_lean)
@@ -10145,6 +10449,13 @@ OATH_EXTRA_RE = (rf"You cannot Special Summon (?:monsters )?from (?:the|your) Ex
 # and none of them may have happened this turn; Setting a monster is allowed and does not count.
 OATH_NOSUMMON_RE = (r"You cannot Summon other monsters the turn you activate this (?P<what>card) "
                     r"\(but you can (?:Normal )?Set\)\.")
+# '"Cyber Dragon" cannot attack the turn you activate this card.' (`Oath.atkOnly`, "except" that name): Evolution Burst,
+# Burst Stream of Destruction, Inferno Fire Blast (EFFECT_CANNOT_ATTACK, `AddCustomActivityCounter(id,
+# ACTIVITY_ATTACK,...)`), Laval Judgment Lord (its ignition effect). "Your monsters cannot attack this turn."
+# (`Oath.noDeclare`; `Duel.GetActivityCount(tp,ACTIVITY_ATTACK)==0` as the cost): Misfortune, Proof of Powerlessness.
+OATH_ATTACK_RE = (r'"(?P<nm>[^"]+)" (?:you control )?cannot (?:declare an )?attack (?:during )?the turn you activate '
+                  r"this (?P<what>card|effect)\.")
+OATH_NO_ATTACK_RE = r"(?:Your monsters|Monsters you control) cannot (?:declare an )?attack this turn\."
 OATH_FIELDS = {"Special Summon": ("noSpecial",), "Special Summon monsters": ("noSpecial",),
                "conduct your Battle Phase": ("noBattle",), "Normal Summon/Set": ("noNormal",),
                "Special Summon or conduct your Battle Phase": ("noSpecial", "noBattle")}
@@ -10152,7 +10463,7 @@ OATH_HOWS = {"by Xyz Summon": (".xyz",), "by Fusion Summon": (".fusion",), "by S
              "by Link Summon": (".link",), "by Pendulum Summon": (".pendulum false", ".pendulum true"),
              "from the Extra Deck": (".fusion", ".synchro", ".xyz", ".link", ".pendulum true")}
 OATH_ZH = {"noSpecial": "不能特殊召唤", "noBattle": "不能进行战斗阶段", "noNormal": "不能通常召唤·盖放",
-           "noSummon": "不能召唤·反转召唤（可以盖放）"}
+           "noSummon": "不能召唤·反转召唤（可以盖放）", "noDeclare": "自己的怪兽不能攻击"}
 HOW_ZH = {"[.xyz]": "超量召唤", "[.fusion]": "融合召唤", "[.synchro]": "同调召唤", "[.link]": "连接召唤",
           "[.pendulum false, .pendulum true]": "灵摆召唤",
           "[.fusion, .synchro, .xyz, .link, .pendulum true]": "从额外卡组"}
@@ -10164,6 +10475,12 @@ def oath_fields(m: re.Match) -> tuple[tuple[str, str], ...]:
         return tuple((k, "true") for k in OATH_FIELDS[m[1]])
     if m.re.pattern == OATH_NOSUMMON_RE:
         return ("noSpecial", "true"), ("spSelf", "true"), ("noSummon", "true")
+    if m.re.pattern == OATH_NO_ATTACK_RE:
+        return (("noDeclare", "true"),)
+    if m.re.pattern == OATH_ATTACK_RE:
+        if m["nm"] not in ZH_BY_EN:
+            raise Unsupported(m[0])
+        return (("atkOnly", f"some {{ except := [{name_zh(m['nm'])}] }}"),)
     g = m.groupdict()
     f = g.get("f") or g.get("f1") or g.get("f2")
     hows = OATH_HOWS.get(g.get("how") or "")
@@ -10177,11 +10494,13 @@ def oath_of(text: str, what: str = "card") -> tuple[str, tuple[tuple[str, str], 
     """The English text without its one oath sentence ("... the turn you activate this `what`"), and the `Oath`
     fields that sentence sets as (field, Lean value) pairs (the text as it is and no fields without one)."""
     sents = sentences(text)
-    hits = [(x, m) for x in sents
+    # Laval Judgment Lord: "the turn this effect is activated"
+    you = [x.replace("this effect is activated", "you activate this effect") for x in sents]
+    hits = [(x, m) for x, y in zip(sents, you)
             if (m := next((m for r in (OATH_RE, OATH_EXCEPT_RE, OATH_METHOD_RE, OATH_METHOD_AFTER_RE,
-                                       OATH_EXTRA_RE, OATH_NOSUMMON_RE)
-                           if (m := re.fullmatch(r, x))), None))]
-    if len(hits) != 1 or hits[0][1]["what"] != what:
+                                       OATH_EXTRA_RE, OATH_NOSUMMON_RE, OATH_ATTACK_RE, OATH_NO_ATTACK_RE)
+                           if (m := re.fullmatch(r, y))), None))]
+    if len(hits) != 1 or hits[0][1].groupdict().get("what", "card") != what:
         return text, ()
     x, m = hits[0]
     try:
@@ -10204,11 +10523,13 @@ def oath_zh(fields: tuple[tuple[str, str], ...]) -> str:
     exc += ["这张卡的效果"] if "spSelf" in d else []
 
     def zh(k: str) -> str:
+        if k == "atkOnly":
+            return f"「{re.findall(chr(34) + '(.*?)' + chr(34), d[k])[0]}」不能攻击"
         if k != "noSpecial":
             return OATH_ZH[k]
         return ("不能从额外卡组特殊召唤" if "spExtra" in d else OATH_ZH[k]) + \
             (f"（除了{'、'.join(exc)}以外）" if exc else "")
-    return "、".join(zh(k) for k, _ in fields if k in OATH_ZH)
+    return "、".join(zh(k) for k, _ in fields if k in OATH_ZH or k == "atkOnly")
 
 
 # "If you control no monsters: ..." (`Card.ifNoMonsters`): a Spell that can only be activated while its controller
@@ -10293,6 +10614,8 @@ def ctl_item(x: str) -> tuple[str, str]:
     if m := re.fullmatch(r"(.+) monster with (\d+) or more ATK", x):
         return f"filter := {strict_filter(m[1])}, minAtk := {m[2]}", f"攻击力 {m[2]} 以上的{who_zh(m[1])}怪兽"
     # "a Level 5 or higher "Photon" or "Galaxy" monster" (Galaxy Expedition, `IsLevelAbove`)
+    if m := re.fullmatch(r"(?:face-up )?Level (\d+) or higher monster", x):
+        return f"filter := {{ minLevel := {m[1]} }}", f"{m[1]} 星以上的怪兽"
     if m := re.fullmatch(r"Level (\d+) or higher (.+) monster", x):
         return f"filter := {strict_filter(m[2], minLevel=m[1])}", f"{m[1]} 星以上的{who_zh(m[2])}怪兽"
     n = 1
@@ -10875,8 +11198,10 @@ def render_lean(header: dict, monsters: list, extras: list, spells: list, traps:
     graves = sum(1 for c, _ in monsters + [(c, r) for c, (r, _) in extras] + spells + traps if grave_row(c))
     rises = sum(1 for _, r in monsters if any(x.startswith("rise := ") for x in r[0]))
     rises_on = sum(1 for _, r in monsters if any(x.startswith("rise := ") and "on := some" in x for x in r[0]))
-    watches = sum(1 for _, r in monsters + [(c, r) for c, (r, _) in extras]
-                  if any(x.startswith("watch := ") for x in r[0]))
+    all_kws = [r[0] for _, r in monsters + [(c, r) for c, (r, _) in extras]]
+    own_watches = sum(1 for k in all_kws if any(x.startswith("watch := ") and "me := true" in x for x in k))
+    watches = sum(1 for k in all_kws if any(x.startswith("watch := ") for x in k)) - own_watches
+    limits = sum(1 for k in all_kws if any(x.split(" := ")[0] in RESTRICTIONS for x in k))
     leaves = sum(1 for c, r in spells + traps if r.get("leave"))
     fields, field_trigs = (sum(1 for c, r in spells + traps if any(("when" in f) == trig for f in r.get("field") or ()))
                            for _, _, trig in FIELD_KINDS)
@@ -10934,7 +11259,10 @@ def render_lean(header: dict, monsters: list, extras: list, spells: list, traps:
         f"* 上面的怪兽里，还有一个从手卡、墓地把自己特殊召唤的效果（`Rise`）的：{rises} 张（银河战士、僵尸带菌者……；其中 "
         f"{rises_on} 张是诱发效果：电子恐龙、异界的棘紫龙……）；",
         f"* 上面的怪兽里，有表侧表示在场上时看别的卡的诱发效果（`Watch`：别的怪兽召唤、特殊召唤成功，被破坏，对方怪兽攻击宣言……）"
-        f"的：{watches} 张（科技属 超图书馆员、斯巴达咒术师……）；",
+        f"的：{watches} 张（科技属 超图书馆员、斯巴达咒术师……），另外有一个自己召唤·特殊召唤成功时的第二个诱发效果（`Watch.me`）"
+        f"的：{own_watches} 张（忍者头领 半藏、神影依·拿非利……）；",
+        "* 上面的怪兽里，有句子只起限制作用（不能作为……的素材 `matBans`、……不能攻击 `lockAttack`·`atkNeed`、不能通常召唤 `sumBars`、"
+        f"场上只能有 1 张 `sole`）或者换一个卡名（`fieldName`、`callName`）的：{limits} 张（救世龙、筮龟、巨龙、秩序守护者、原始电子龙……）；",
         f"* 上面的永续魔法、场地魔法、永续陷阱里，有表侧表示在场上时发动的效果（`FieldFx`）的：{fields} 张"
         "（神之居城-瓦尔哈拉、水遁封印式……），有表侧表示在场上时诱发的效果（`FieldTrig`）的："
         f"{field_trigs} 张（生还的宝札、银河波动……）；",
@@ -11199,9 +11527,9 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
          rise_notes_zh(x), "按卡名" if x.get("once") else "") for c, x in risers if "on" in x])
     out += ["", "### 怪兽看别的卡的诱发效果", "",
             "怪兽表侧表示在场上的时候，别的怪兽召唤、反转召唤、特殊召唤成功，被破坏或者送去墓地，对方怪兽攻击宣言时诱发的效果"
-            "（`Watch`、`State.notice`）；怪兽的其他效果在上面别的表里。", ""]
-    watchers = [(c, x) for c, r in monsters + [(c, r) for c, (r, _) in extras]
-                if any(k.startswith("watch := ") for k in r[0]) for x in [watch_row(c)]]
+            "（`Watch`、`State.notice`），或者自己召唤、特殊召唤成功时的第二个诱发效果（`Watch.me`）；怪兽的其他效果在上面别的表里。", ""]
+    watchers = [(c, watch_row(c) or WATCH_ROWS.get(k)) for c, r in monsters + [(c, r) for c, (r, _) in extras]
+                for k in r[0] if k.startswith("watch := ")]
     assert all(x for _, x in watchers), [c["name"]["en"] for c, x in watchers if not x]
     out += table(("卡名", "英文名", "时点和条件", "`TrigEffect`"), [
         (zh_name(c), c["name"]["en"], watch_zh(x), f'`{x["effect"]}`') for c, x in watchers])
