@@ -75,7 +75,7 @@ def TrigEffect.targeted : TrigEffect → Bool
 def IgnEffect.targeted : IgnEffect → Bool
   | .trig e => e.targeted
   | .halfTributeAtk => false
-  | .sendBelow _ => true
+  | .sendBelow _ | .vs _ => true
 
 def Effect.targeted : Effect → Bool
   | .pump _ | .toFaceDown | .toAttack | .reborn .. | .removeSpellTrap _ | .attach .. | .destroyMonster ..
@@ -120,13 +120,6 @@ def State.pendulums (s : State) : List Action :=
       (none :: (List.range s.me.extraUp.length).flatMap fun j =>
         allZones.flatMap fun z => [some (j, false, z), some (j, true, z)]).map (Action.pendulum hs)
   else []
-
-/-- 从手卡、场上、卡组里选代价（`Cost.pick`）的所有选法：能选的编号（`PickCost.okAt`）里每一组 `n` 个
-（`PickCost.more` 的话任意个），张数对的（`PickCost.lenOk`） -/
-def PickCost.choices (k : PickCost) (p : Player) : List (List Nat) :=
-  let l := (List.range (4 * (p.monsters.length + p.spellTraps.length + p.hand.length + p.deck.length))).filter
-    (k.okAt p)
-  (if k.more then (List.range (l.length + 1)).flatMap fun j => combos j l else combos k.n l).filter (k.lenOk p)
 
 /-- 发动的代价的所有选法（`p` 是发动的卡先拿开的玩家，`Player.without`） -/
 def Cost.ways (c : Cost) (p : Player) : List (List Nat) :=
@@ -1540,7 +1533,7 @@ theorem IgnEffect.eval_targeted {e : IgnEffect} (he : e.targeted = false) (a o :
 theorem IgnEffect.eval_multi (s : State) {e : IgnEffect} (he : e.targeted = true) (a b o p : Nat) :
     s.multiChoices (e.eval a o).toEffect = s.multiChoices (e.eval b p).toEffect := by
   cases e with
-  | trig _ | sendBelow _ => rfl
+  | trig _ | sendBelow _ | vs _ => rfl
   | halfTributeAtk => simp [IgnEffect.targeted] at he
 
 theorem Monster.mem_detachChoices {m : Monster} {n : Nat} {ds : List Nat} (h : m.detachOk n ds = true) :
@@ -1584,6 +1577,7 @@ theorem State.mem_ignChoices {s : State} {i : Nat} {c : IgnCost} {ts : List Nat}
   | payLP k =>
     simp only [State.ignTributesOk, Cost.ok, Bool.and_eq_true, List.isEmpty_iff] at h
     simp [IgnCost.choices, h.1]
+  | pick k => exact PickCost.mem_choices h
 
 theorem State.ignite_mem {s x : State} {i : Nat} {ts : List Nat} {t : Option Target}
     (h : s.ignite i ts t = some x) : Action.ignite i ts t ∈ s.ignitions := by

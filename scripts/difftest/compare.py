@@ -1437,7 +1437,10 @@ class Run:
             self.plan.append({"what": "tributes", "refs": [self.monster_ref(side, i, s) for i in a["tributes"]]})
         # the cost of an ignition effect or a quick effect of a monster on the field (`IgnCost`)
         paid = a["tributes"] if k == "ignite" else a["mats"] if k == "quick" else []
-        if paid and a["costKind"] in ("discard", "bottom"):
+        if paid and a["costKind"] == "pick":
+            # `IgnCost.pick`: cards from the hand, the field or the Deck (Gravi-Crush Dragon, Amores of Prophecy)
+            self.pick_cost(a, p, side, hand_after, grave_after)
+        elif paid and a["costKind"] in ("discard", "bottom"):
             # `IgnCost.discard`: the numbers are hand cards (`Duel.DiscardHand`, or `SendtoGrave` of the selected
             # cards); `IgnCost.bottom`: they go to the bottom of the Deck instead (`SendtoDeck`)
             gone = [hand_after[i] for i in paid]
@@ -1456,11 +1459,11 @@ class Run:
                                                               for i in paid]})
             self.detach(mon, paid, side, grave_after)
         elif paid:
-            # `IgnCost.pair` (Naturia Vein): the script only asks for the other monster
-            asked = [i for i in paid if a["costKind"] != "pair" or i != a["idx"]]
+            # `IgnCost.pair` (Naturia Vein; banished: Jack Wyvern): the script only asks for the other monster
+            asked = [i for i in paid if a["costKind"] not in ("pair", "pairExile") or i != a["idx"]]
             self.plan.append({"what": "tribute cost", "refs": [self.monster_ref(side, i, s) for i in asked]})
             removed = paid
-            if a["costKind"] != "exile":       # banished: Kozmo Strawman
+            if a["costKind"] not in ("exile", "pairExile"):       # banished: Kozmo Strawman
                 grave_after[side] += [me["monsters"][i]["name"] for i in paid
                                       if not me["monsters"][i].get("token")]    # a Token does not go to the GY
         t = a.get("target")

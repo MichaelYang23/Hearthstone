@@ -118,7 +118,9 @@ def standIns : List Card :=
    Puzzles.performapalWhimWitch, Puzzles.ironCoreOfKoakiMeiru, Puzzles.machineAngelRitual, Puzzles.ritualSanctuary,
    Puzzles.ghostFusion, Puzzles.goldenCastleOfStromberg, Puzzles.worldDinoWrestling,
    Puzzles.harrGeneraiderBossOfStorms, Puzzles.vampiresCurse, Puzzles.trickstarLycoris, Puzzles.harpiesHuntingGround,
-   Puzzles.ninjitsuArtOfDecoy, Puzzles.scrapGoblin, Puzzles.blastJuggler]
+   Puzzles.ninjitsuArtOfDecoy, Puzzles.scrapGoblin, Puzzles.blastJuggler, Puzzles.sacredPhoenixOfNephthys,
+   Puzzles.feastOfTheWildLV5, Puzzles.obsidimTheAshenedCity, Puzzles.evilEyeDefeat, Puzzles.ogdoadicCalling,
+   Puzzles.ghotiChain, Puzzles.gagakuPUNKWaGon]
 
 /-- 局面里不是真卡的卡的名字：残局里假想的卡（比如去掉了「1 回合 1 次」的游击风筝），ygopro 里没有它们。
 「正规召唤过」（`Card.proper`）不算：比较程序把它放到 ygopro 里。场上的衍生物（`Monster.token`）也不算：

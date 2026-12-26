@@ -275,7 +275,7 @@ def TrigEffect.aboutSelf : TrigEffect → Bool
 那样做的话，那只怪兽送去墓地」：`Send.toll`） -/
 def TrigEffect.withSelf : TrigEffect → Bool
   | .setStat z => z.withSelf
-  | .sendMonster h => h.toll.isSome
+  | .sendMonster h => h.withSelf
   | .swapSelf => true
   | _ => false
 
@@ -301,11 +301,12 @@ def Effect.named (e : Effect) (mon : Option Nat) : Effect :=
 
 /-- 起动效果这一环记着的：「把这张卡变成里侧守备表示」（`TrigEffect.turnSet`）、「这张卡可以攻击 2 次」
 （`TrigEffect.twice`）、「破坏这张卡以外的怪兽」「这张卡的攻击力上升」（`TrigEffect.aboutSelf`）记着发动的怪兽自己
-（编号 `id`，不是对象），别的是发动时选的对象 `r` -/
+（编号 `id`，不是对象），和这张卡的攻击力比较的（`IgnEffect.vs`）对象和自己都记着，别的是发动时选的对象 `r` -/
 def IgnEffect.selfRef (e : IgnEffect) (id : Nat) (r : Option Ref) : Option Ref :=
   match e with
   | .trig .turnSet | .trig .twice => some (.monster id)
   | .trig t => t.selfRef (some id) r
+  | .vs h => (TrigEffect.sendMonster h).selfRef (some id) r
   | _ => r
 
 /-- 诱发即时效果这一环记着的：对象可能就是发动的怪兽自己的「攻击力变成……」（`SetStat.withSelf`，No.94 极冰姬 晶零）
@@ -2622,15 +2623,41 @@ def Monster.relieved (m : Monster) (z : Relief) : Monster :=
 
 /-- `who` 的效果把编号是 `id` 的怪兽送去墓地（`Effect.sendMonster`；`x` 是效果的来源）：不是破坏，只有不受它影响的
 怪兽留在场上（`killer`）；`h.still` 的话还要在 `h.f.side` 那一方的场上。真的去了墓地的话（不是衍生物、灵摆怪兽）给与对方
-`h.burn` 伤害 -/
+`h.burn` 伤害。`h.kill` 的话不是送去墓地，是破坏：不会被效果破坏的怪兽也留在场上 -/
 def State.sendOff (s : State) (who : Side) (h : Send) (id : Nat) (x : Option Source := none) : State :=
-  let g := fun (w : Side) => s.breaks (killer true x) w fun m =>
+  let g := fun (w : Side) => s.breaks (killer (!h.kill) x) w fun m =>
     m.id == id && (!h.still || h.f.side.all fun r => w == if r == .mine then who else who.other)
-  let t := (s.removeMonsters .mine (g .mine) false true).removeMonsters .opp (g .opp) false true
+  let t := (s.removeMonsters .mine (g .mine) false (!h.kill)).removeMonsters .opp (g .opp) false (!h.kill)
   if h.burn != 0 && [Side.mine, .opp].any (fun w =>
       (s.player w).monsters.any fun m => g w m && !m.token && m.spec.scale.isNone) then
     t.modifyPlayer who.other (·.damage (t.takes who.other h.burn))
   else t
+
+/-- `side` 一方的怪兽 `m` 的数值和 `own` 比较，满足 `z`（`Than`）吗 -/
+def State.thanOk (s : State) (z : Than) (side : Side) (m : Monster) (own : Nat) : Bool :=
+  let n := match z.stat with
+    | .atk => s.atkOf side m
+    | .dfn => s.defOf side m
+    | .base => s.origAtkOf side m
+  (z.stat != .dfn || !m.spec.isLink) && ((z.eq && n == own) || if z.more then decide (own < n) else decide (n < own))
+
+/-- `who` 的效果 `h` 结算（`Effect.sendMonster`；对象的编号是 `t`，发动的怪兽的编号是 `id`）：发动的怪兽还表侧表示在场上才处理。
+「这张卡的攻击力下降……，那样做的话，那只怪兽送去墓地」（`Send.toll`）：数值还够（`State.tollOk`）才下降、送去墓地；
+和这张卡的攻击力比较的（`Send.than`）：对象还是表侧表示，现在比较还满足 -/
+def State.sendBy (s : State) (who : Side) (h : Send) (t id : Nat) (x : Option Source := none) : State :=
+  match s.findMon id with
+  | some (side, m) =>
+    match h.toll with
+    | some g =>
+      if m.faceUp && s.tollOk side g m then
+        ((s.updateMonster .mine id (·.grown g g.n)).updateMonster .opp id (·.grown g g.n)).sendOff who h t x
+      else s
+    | none =>
+      if m.faceUp && (s.findMon t).any fun y =>
+          y.2.faceUp && h.than.any fun z => s.thanOk z y.1 y.2 (s.atkOf side m) then
+        s.sendOff who h t x
+      else s
+  | none => s
 
 /-- 离场了的卡 `cs` 里有满足 `q` 的条件的怪兽卡的话，给与 `side` 一方 `q` 的伤害（`Effect.destroyCard` 的 `burn`）。
 邪帝 盖乌斯（暗属性怪兽，1000） -/
@@ -2999,14 +3026,7 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) (x : Op
     let g := fun (w : Side) => s.breaks (killer b x) w fun m => m.id == id && f.stillOk m
     (s.removeMonsters .mine (g .mine) b).removeMonsters .opp (g .opp) b
   | .sendMonster h, some (.monster id) => s.sendOff who h id x
-  | .sendMonster h, some (.cards [t, id]) =>
-    -- 「这张卡的攻击力下降……，那样做的话，那只怪兽送去墓地」：这张卡（编号 `id`）还表侧表示在场上、数值还够才处理
-    match h.toll, s.findMon id with
-    | some g, some (side, m) =>
-      if m.faceUp && s.tollOk side g m then
-        ((s.updateMonster .mine id (·.grown g g.n)).updateMonster .opp id (·.grown g g.n)).sendOff who h t x
-      else s
-    | _, _ => s
+  | .sendMonster h, some (.cards [t, id]) => s.sendBy who h t id x
   | .foeKeep _, some (.monster id) => s.removeMonsters foe (fun m => m.id != id) false true
   | .destroyCard f b n q, some (.monster id) =>
     -- 结算时还要是对象的条件里的表示形式（盖放的卡被翻开了的话不破坏）；破坏了的话抽 `n` 张
@@ -5354,7 +5374,7 @@ def Effect.aimIds (e : Effect) : Ref → List Nat
   | .cards ids =>
     match e with
     | .setStat z => if z.withSelf then ids.take 1 else ids
-    | .sendMonster h => if h.toll.isSome then ids.take 1 else ids
+    | .sendMonster h => if h.withSelf then ids.take 1 else ids
     | _ => ids
   | .swap a _ b _ => if e == .swapSelf then [b] else [a, b]
   | _ => []
@@ -5787,7 +5807,8 @@ def State.refFor (s : State) (who : Side) : Effect → Option Target → Option 
   | .sendMonster h, some (.monster side i) =>
     match (s.player side).monsters[i]? with
     | some m =>
-      if h.f.matches who side m && h.maxAtk.all (fun n => decide (s.atkOf side m ≤ n)) then some (some (.monster m.id))
+      if h.f.matches who side m && (h.maxAtk.all (fun n => decide (s.atkOf side m ≤ n)) &&
+          h.than.all fun z => s.thanOk z side m z.own) then some (some (.monster m.id))
       else none
     | none => none
   -- 地磅计量：对方场上的怪兽比自己的多 `gap` 只以上
@@ -7174,14 +7195,22 @@ def State.pendStep (s : State) (p : Pend) (ps : List Pend) : Action → Option S
 
 /-- 作为代价离场的怪兽离场的原因：解放，（`send`）送去墓地，或者（`ban`）除外 -/
 def IgnCost.why : IgnCost → Gone
-  | .self _ true => .exiled
+  | .self _ true | .pair _ true => .exiled
+  | .pick k => k.how.gone
   | .tribute _ _ true | .self true => .sent
   | _ => .released
 
-/-- 动作里选的代价 `ts` 中解放的怪兽：代价是取除超量素材、丢弃手卡（或者放回卡组）、支付基本分的话没有 -/
+/-- 动作里选的代价 `ts` 中解放的怪兽：代价是取除超量素材、丢弃手卡（或者放回卡组）、支付基本分的话没有；
+从手卡、场上、卡组里选的（`IgnCost.pick`）是其中场上的怪兽 -/
 def IgnCost.tributeIdxs : IgnCost → List Nat → List Nat
+  | .pick _, ts => picksIn 0 ts
   | .detach _, _ | .discard .., _ | .payLP _, _ | .bottom .., _ | .banish .., _ => []
   | _, ts => ts
+
+/-- 动作里选的代价 `ts` 中自己场上的魔法·陷阱卡（`IgnCost.pick`） -/
+def IgnCost.setIdxs : IgnCost → List Nat → List Nat
+  | .pick _, ts => picksIn 1 ts
+  | _, _ => []
 
 /-- 动作里选的代价 `ts` 中取除的超量素材：代价是取除超量素材的话就是 `ts`，否则没有 -/
 def IgnCost.detachIdxs : IgnCost → List Nat → List Nat
@@ -7193,12 +7222,13 @@ def Monster.detachOk (m : Monster) (n : Nat) (ds : List Nat) : Bool :=
   strictlyIncreasing ds && ds.all (· < m.xyzMats.length) && ds.length == n
 
 /-- 起动效果的代价里丢弃手卡（或者放回卡组）、支付基本分的部分，当作魔法陷阱卡的代价（`Cost.discard`、`Cost.bottom`、
-`Cost.payLP`）；没有的话是 `Cost.none` -/
+`Cost.payLP`；`Cost.pick` 里手卡、卡组的部分）；没有的话是 `Cost.none` -/
 def IgnCost.handCost : IgnCost → Cost
   | .discard n f => .discard n f
   | .payLP n => .payLP n
   | .bottom n f top => .bottom n f top
   | .banish n f => .banishGY n f 0
+  | .pick k => .pick k
   | _ => .none
 
 /-- `who` 一方发动第 `i` 只怪兽的起动效果（诱发即时效果），代价是 `c`，解放 `ts`（或者取除第 `ts` 个超量素材、
@@ -7207,9 +7237,9 @@ def State.ignTributesOk (s : State) (i : Nat) (c : IgnCost) (ts : List Nat) (who
   match c with
   | .none => ts.isEmpty
   | .self send ban => ts == [i] && ((s.player who).monsters[i]?).all fun m => ban || m.payable send
-  | .pair f =>
+  | .pair f ban =>
     strictlyIncreasing ts && ts.all (· < (s.player who).monsters.length) && ts.length == 2 && ts.contains i &&
-      (pickIdxs ts (s.player who).monsters).all (·.payable) &&
+      (pickIdxs ts (s.player who).monsters).all (fun m => ban || m.payable) &&
       (pickIdxs (ts.filter (· != i)) (s.player who).monsters).all (f.matches who who)
   | .tribute n f send =>
     strictlyIncreasing ts && ts.all (· < (s.player who).monsters.length) && ts.length == n && decide (n ≤ 2) &&
@@ -7223,6 +7253,7 @@ def State.ignTributesOk (s : State) (i : Nat) (c : IgnCost) (ts : List Nat) (who
   | .payLP n => (Cost.payLP n).ok (s.player who) ts
   | .bottom n f top => (Cost.bottom n f top).ok (s.player who) ts
   | .banish n f => (Cost.banishGY n f 0).ok (s.player who) ts
+  | .pick k => (Cost.pick k).ok (s.player who) ts
 
 /-- 起动效果的效果；`atk` 是解放的怪兽在场上的攻击力（加起来），`own` 是发动的怪兽自己的攻击力 -/
 def IgnEffect.eval (e : IgnEffect) (atk : Nat) (own : Nat := 0) : TrigEffect :=
@@ -7230,6 +7261,7 @@ def IgnEffect.eval (e : IgnEffect) (atk : Nat) (own : Nat := 0) : TrigEffect :=
   | .trig e => e
   | .halfTributeAtk => .damage (atk / 2) 0
   | .sendBelow burn => .sendMonster { f := { side := some .opp }, maxAtk := some own, burn }
+  | .vs h => .sendMonster { h with than := h.than.map fun z => { z with own } }
 
 /-- 发动起动效果 `g` 的怪兽：用掉「1 回合 1 次」；「发动的回合不能攻击」的话记下来（`Monster.limit`：不能宣言攻击，
 照样可以改变表示形式；变成里侧表示的话就没有了，和 ygopro 的 `RESETS_STANDARD` 一样） -/
@@ -7251,15 +7283,21 @@ def State.detachMats (s : State) (who : Side) (i : Nat) (ds : List Nat) : State 
       fun p => { p with grave := p.grave ++ (mats.filter fun x => x.2).map Prod.fst }
   | none => s
 
+/-- 作为怪兽的效果的代价，`who` 的编号是 `ids` 的魔法·陷阱卡离场（`IgnCost.setIdxs`；和 `State.payPick` 一样，不是破坏） -/
+def State.dropSets (s : State) (who : Side) (ids : List Nat) (ban : Bool) : State :=
+  if ids.isEmpty then s else (s.removeSpellTraps who (fun x => ids.contains x.id) ban true).mourn
+
 /-- `who` 一方发动第 `i` 只怪兽的效果、支付代价 `c`（解放 `ts`，或者取除第 `ts` 个超量素材，或者丢弃第 `ts` 张手卡）
 之后的局面：用掉 `n` 次 `Player.effectsLeft`；丢弃的手卡送去墓地（`Cost.pay`；它们「被丢弃时」的效果由 `State.ignite`、
 `State.quickEffect` 放到连锁的这一环上），这只怪兽变成 `use`（用掉「1 回合 1 次」这些），
-取除的超量素材送去持有者的墓地，解放的怪兽送去墓地（连着它们的卡也送去墓地，活死人的呼声、六芒星之咒缚留在场上）。
+取除的超量素材送去持有者的墓地，解放的怪兽送去墓地（连着它们的卡也送去墓地，活死人的呼声、六芒星之咒缚留在场上），
+最后是选的魔法·陷阱卡（`State.dropSets`）。
 解放的怪兽诱发的效果在 `pending` 里（之后再放到连锁的这一环上） -/
 def State.payAct (s : State) (who : Side) (i n : Nat) (use : Monster → Monster) (c : IgnCost) (ts : List Nat) :
     State :=
-  (((s.modifyPlayer who (·.spend n)).modifyPlayer who (c.handCost.pay ts)).detachMats who i (c.detachIdxs ts)).payCost
-    who i use (c.tributeIdxs ts) c.why
+  ((((s.modifyPlayer who (·.spend n)).modifyPlayer who (c.handCost.pay ts)).detachMats who i (c.detachIdxs ts)).payCost
+    who i use (c.tributeIdxs ts) c.why).dropSets who
+      ((pickIdxs (c.setIdxs ts) (s.player who).spellTraps).map (·.id)) (c.why == .exiled)
 
 /-- 发动第 `i` 只怪兽的起动效果 `g`、支付代价之后的局面（`State.payAct`）：「发动的回合不能攻击」的话记下来
 （`IgnAbility.use`），有誓约的话记下来（`Player.swearOath`） -/
@@ -7284,6 +7322,12 @@ def State.selfOk (s : State) (m : Monster) : IgnEffect → Bool
       s.opp.monsters.any (w.hitsMonster false) || decide (0 < w.count s .mine)
   | _ => true
 
+/-- 起动效果 `g` 的发动条件（`m` 是这只怪兽）：场上有……（`IgnAbility.ifs`）、自己没有手卡、这回合召唤·特殊召唤的
+（和 `AtkLock.risen` 一样看） -/
+def State.ignIf (s : State) (m : Monster) (g : IgnAbility) : Bool :=
+  g.ifs.all (·.holds s .mine) && (!g.noHand || s.me.hand.isEmpty) &&
+    (!g.risen || m.normalUp || (m.summoned && m.sp.isSome))
+
 /-- 来源是 `x` 的效果 `e` 现在有可以选的对象吗，`t` 是打算选的对象：选怪兽的话，双方场上要有一只能成为对象、
 也满足效果的条件的怪兽（不一定是打算选的那只）；选别的卡、没有对象的效果不看 -/
 def State.canAim (s : State) (x : Source) (e : Effect) : Option Target → Bool
@@ -7304,7 +7348,7 @@ def State.aimPaid (s after : State) (det : Bool) (x : Source) (e : Effect) (t : 
 所以流氓佣兵部队不能以解放的自己为对象）。
 
 只能在自己的主要阶段、开放状态（没有连锁）发动，速度 1；怪兽要表侧表示（「把这张卡变成里侧守备表示」的还要
-`MonsterSpec.canTurnSet`）；「1 回合 1 次」的这回合还没发动过；
+`MonsterSpec.canTurnSet`）；满足发动条件（`State.ignIf`）；「1 回合 1 次」的这回合还没发动过；
 「这个卡名的效果 1 回合只能使用 1 次」的这回合同名卡还没发动过这个效果（发动之后记下来，`State.used`）；
 「发动的回合不能攻击」的这回合还没有宣言过攻击；有誓约的这回合还没有做过誓约禁止的事（`State.oathOk`）；
 这回合不能发动这个卡名的效果（三眼怪）、不能发动怪兽的效果（`State.gagged`）时不能发动。
@@ -7317,7 +7361,7 @@ def State.ignite (s : State) (i : Nat) (ts : List Nat) (t : Option Target) : Opt
   | some m =>
     match m.spec.ignition with
     | some g =>
-      if s.isMain && s.isOpen && (m.faceUp && s.selfOk m g.effect && !s.gagged .mine .monster) &&
+      if s.isMain && s.isOpen && (m.faceUp && (s.selfOk m g.effect && s.ignIf m g) && !s.gagged .mine .monster) &&
           decide (g.units ≤ s.me.effectsLeft) &&
           !(g.perCopy && m.onceUsed) &&
           !(g.nameOnce && s.used.contains (.mine, m.name, .ignition)) &&
@@ -7417,13 +7461,22 @@ def tributeChoices (n : Nat) : List (List Nat) :=
   [] :: ((List.range n).map fun a => [a]) ++
     (List.range n).flatMap fun a => ((List.range n).filter (a < ·)).map fun b => [a, b]
 
+/-- 从手卡、场上、卡组里选代价（`Cost.pick`）的所有选法：能选的编号（`PickCost.okAt`）里每一组 `n` 个
+（`PickCost.more` 的话任意个），张数对的（`PickCost.lenOk`） -/
+def PickCost.choices (k : PickCost) (p : Player) : List (List Nat) :=
+  let l := (List.range (4 * (p.monsters.length + p.spellTraps.length + p.hand.length + p.deck.length))).filter
+    (k.okAt p)
+  (if k.more then (List.range (l.length + 1)).flatMap fun j => combos j l else combos k.n l).filter (k.lenOk p)
+
 /-- 起动效果、诱发即时效果的代价可能的解放（`n` 是自己的怪兽数），取除的超量素材（`nm` 是这只怪兽的超量素材数），
-丢弃（放回卡组）的手卡（`nh` 是自己的手卡数），或者除外的墓地的卡（`ng` 是自己墓地的卡的张数） -/
-def IgnCost.choices (c : IgnCost) (i n nm nh ng : Nat) : List (List Nat) :=
+丢弃（放回卡组）的手卡（`nh` 是自己的手卡数），或者除外的墓地的卡（`ng` 是自己墓地的卡的张数）；
+从手卡、场上、卡组里选的话是 `pick`（`PickCost.choices`） -/
+def IgnCost.choices (c : IgnCost) (i n nm nh ng : Nat) (pick : PickCost → List (List Nat)) : List (List Nat) :=
   match c with
   | .none => [[]]
   | .self .. => [[i]]
-  | .pair _ => (tributeChoices n).filter (·.length == 2)
+  | .pick k => pick k
+  | .pair .. => (tributeChoices n).filter (·.length == 2)
   | .tribute k .. => (tributeChoices n).filter (·.length == k)
   | .detach k => combos k (List.range nm)
   | .discard k _ | .bottom k .. => combos k (List.range nh)
@@ -7432,7 +7485,7 @@ def IgnCost.choices (c : IgnCost) (i n nm nh ng : Nat) : List (List Nat) :=
 
 /-- `p` 的第 `i` 只怪兽 `m` 的效果的代价 `c` 的所有选法（`IgnCost.choices`） -/
 def Player.payWays (p : Player) (i : Nat) (m : Monster) (c : IgnCost) : List (List Nat) :=
-  c.choices i p.monsters.length m.xyzMats.length p.hand.length p.grave.length
+  c.choices i p.monsters.length m.xyzMats.length p.hand.length p.grave.length (·.choices p)
 
 /-- 有优先权的一方第 `i` 只怪兽的诱发即时效果是必发的（`QuickAbility.forced`） -/
 def State.forcedAt (s : State) (i : Nat) : Bool :=

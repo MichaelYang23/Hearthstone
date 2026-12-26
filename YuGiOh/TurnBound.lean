@@ -3214,10 +3214,16 @@ theorem State.sendMonster_core (s : State) (who : Side) (h : Send) (r : Option R
   unfold State.resolve
   split <;> try contradiction
   · exact State.sendOff_core _ _ _ _ _
-  · split
+  · dsimp only
+    unfold State.sendBy
+    split
     · split
-      · exact Nat.le_trans (State.sendOff_core _ _ _ _ _) (Nat.le_of_eq (key _ _))
-      · exact Nat.le_refl _
+      · split
+        · exact Nat.le_trans (State.sendOff_core _ _ _ _ _) (Nat.le_of_eq (key _ _))
+        · exact Nat.le_refl _
+      · split
+        · exact State.sendOff_core _ _ _ _ _
+        · exact Nat.le_refl _
     · exact Nat.le_refl _
   · exact Nat.le_refl _
 
@@ -3991,7 +3997,7 @@ theorem IgnEffect.eval_growth (e : IgnEffect) (atk own : Nat) : (e.eval atk own)
   cases e with
   | trig e => exact Effect.growth_units _
   | halfTributeAtk => exact Nat.le_refl 0
-  | sendBelow b => exact Nat.le_refl 0
+  | sendBelow b | vs h => exact Nat.le_refl 0
 
 /-- 对象不受影响（`State.fizzle`）：预算不变 -/
 theorem State.fizzle_core (s : State) (who : Side) (e : Effect) (r : Option Ref) :
@@ -5619,6 +5625,7 @@ theorem IgnCost.handCost_weight {s : State} {i : Nat} {c : IgnCost} {ts : List N
   | payLP n => exact Cost.pay_weight_discard (c := .payLP n) h
   | bottom n f top => exact Cost.pay_weight_discard (c := .bottom n f top) h
   | banish n f => exact Cost.pay_weight_discard (c := .banishGY n f 0) h
+  | pick k => simpa [IgnCost.handCost, Cost.cards] using Cost.pay_weight (.pick k) ts (s.player who)
   | _ => simp [IgnCost.handCost, Cost.cards, Cost.pay]
 
 theorem length_eraseIdx_of_lt {α : Type} {l : List α} {i : Nat} (h : i < l.length) :
@@ -6471,12 +6478,31 @@ theorem QuickAbility.use_pot (q : QuickAbility) (m : Monster) : (q.use m).pot + 
 theorem State.payCost_chain (s : State) (who : Side) (i : Nat) (use : Monster → Monster) (ts : List Nat)
     (why : Gone) : (s.payCost who i use ts why).chain = s.chain := (s.payCost_wc who i use ts why).2.1
 
+/-- 作为怪兽的效果的代价，场上的魔法·陷阱卡离场（`State.dropSets`）：窗口、连锁、战斗不变 -/
+theorem State.dropSets_wc (s : State) (who : Side) (ids : List Nat) (ban : Bool) :
+    (s.dropSets who ids ban).SameWC s := by
+  unfold State.dropSets
+  split
+  · exact State.SameWC.refl s
+  · exact State.wc_mourn (State.wc_removeSpellTraps (State.SameWC.refl s))
+
+/-- 预算不会增加（离场的卡诱发的效果用的是它们留着的预算） -/
+theorem State.dropSets_core (s : State) (who : Side) (ids : List Nat) (ban : Bool) :
+    (s.dropSets who ids ban).core ≤ s.core := by
+  unfold State.dropSets
+  split
+  · exact Nat.le_refl _
+  · exact Nat.le_trans (State.mourn_core _) (State.removeSpellTraps_core _ _ _ _ _)
+
 /-- 支付怪兽的效果的代价（`State.payAct`）不改变窗口和连锁 -/
 theorem State.payAct_wc (s : State) (who : Side) (i n : Nat) (use : Monster → Monster) (c : IgnCost) (ts : List Nat) :
     (s.payAct who i n use c ts).window = s.window ∧ (s.payAct who i n use c ts).chain = s.chain := by
   have h0 := State.payCost_wc (((s.modifyPlayer who (·.spend n)).modifyPlayer who (c.handCost.pay ts)).detachMats who i
     (c.detachIdxs ts)) who i use (c.tributeIdxs ts) c.why
-  refine ⟨h0.1.trans ?_, h0.2.1.trans ?_⟩
+  have h1 := State.dropSets_wc ((((s.modifyPlayer who (·.spend n)).modifyPlayer who (c.handCost.pay ts)).detachMats who
+    i (c.detachIdxs ts)).payCost who i use (c.tributeIdxs ts) c.why) who
+    ((pickIdxs (c.setIdxs ts) (s.player who).spellTraps).map (·.id)) (c.why == .exiled)
+  refine ⟨h1.1.trans (h0.1.trans ?_), h1.2.1.trans (h0.2.1.trans ?_)⟩
   · unfold State.detachMats
     split <;> cases who <;> rfl
   · rw [State.detachMats_chain, State.modifyPlayer_chain', State.modifyPlayer_chain']
@@ -6494,6 +6520,14 @@ theorem State.payAct_core (s : State) (who : Side) (i n : Nat) (use : Monster �
   have hok' : (s.modifyPlayer who (·.spend n)).ignTributesOk i c ts who = true := by
     rw [← hok]; cases c <;> cases who <;> rfl
   unfold State.payAct
+  refine Nat.le_trans (m := ((((s.modifyPlayer who (·.spend n)).modifyPlayer who (c.handCost.pay ts)).detachMats who
+    i (c.detachIdxs ts)).payCost who i use (c.tributeIdxs ts) c.why).core + 90 * n + 4 * (pickIdxs (c.tributeIdxs ts)
+        (updateAt use (updateAt (Monster.dropMats (c.detachIdxs ts)) (s.player who).monsters i) i)).length +
+      4 * (pickIdxs (c.detachIdxs ts) m.xyzMats).length + k + 82 * min 1 c.handCost.cards) ?_ ?_
+  · have := State.dropSets_core ((((s.modifyPlayer who (·.spend n)).modifyPlayer who (c.handCost.pay ts)).detachMats who
+      i (c.detachIdxs ts)).payCost who i use (c.tributeIdxs ts) c.why) who
+      ((pickIdxs (c.setIdxs ts) (s.player who).spellTraps).map (·.id)) (c.why == .exiled)
+    omega
   rw [← State.spend_monsters s who n] at hm ⊢
   generalize s.modifyPlayer who (·.spend n) = s at hsp hok' hm ⊢
   have h0 := State.modifyPlayer_core_sub s who (c.handCost.pay ts) _ (IgnCost.handCost_weight hok')
@@ -6517,6 +6551,13 @@ theorem State.payAct_core_discarded (s : State) (who : Side) (i n : Nat) (use : 
   have hd' : c.handCost.discarded ts ((s.modifyPlayer who (·.spend n)).player who) =
       c.handCost.discarded ts (s.player who) := by cases c <;> cases who <;> rfl
   unfold State.payAct
+  refine Nat.le_trans (m := ((((s.modifyPlayer who (·.spend n)).modifyPlayer who (c.handCost.pay ts)).detachMats who
+    i (c.detachIdxs ts)).payCost who i use (c.tributeIdxs ts) c.why).core + 90 * n +
+      82 * (c.handCost.discarded ts (s.player who)).length) ?_ ?_
+  · have := State.dropSets_core ((((s.modifyPlayer who (·.spend n)).modifyPlayer who (c.handCost.pay ts)).detachMats who
+      i (c.detachIdxs ts)).payCost who i use (c.tributeIdxs ts) c.why) who
+      ((pickIdxs (c.setIdxs ts) (s.player who).spellTraps).map (·.id)) (c.why == .exiled)
+    omega
   rw [← State.spend_monsters s who n] at hm
   rw [← hd']
   generalize s.modifyPlayer who (·.spend n) = s at hsp hm ⊢
@@ -6550,7 +6591,7 @@ theorem State.ignCost_pos {s : State} {who : Side} {i : Nat} {c : IgnCost} {ts :
     have := pickIdxs_pos (List.mem_singleton_self i) L 0 (Nat.zero_le _) (by omega)
     simp only [IgnCost.tributeIdxs]
     omega
-  | pair f =>
+  | pair f ban =>
     simp only [State.ignTributesOk, Bool.and_eq_true, List.contains_eq_mem, decide_eq_true_eq] at h
     have := pickIdxs_pos h.1.1.2 L 0 (Nat.zero_le _) (by omega)
     simp only [IgnCost.tributeIdxs]
@@ -6575,7 +6616,7 @@ theorem State.ignCost_pos {s : State} {who : Side} {i : Nat} {c : IgnCost} {ts :
         (by have := h.1.2 j List.mem_cons_self; simpa using this)
       simp only [IgnCost.detachIdxs]
       omega
-  | discard n f | payLP n | bottom n f | banish n f => simp [IgnCost.tributes, IgnCost.detaches] at hc
+  | discard n f | payLP n | bottom n f | banish n f | pick k => simp [IgnCost.tributes, IgnCost.detaches] at hc
 
 /-- 发动起动效果：用掉「1 回合 1 次」、至少解放 1 只怪兽、至少取除 1 个超量素材或者至少丢弃 1 张手卡（至少 -4），加入连锁（+1，
 解放的怪兽诱发的效果从 `pending` 搬到这一环上；丢弃的手卡诱发的效果每个 +4，丢弃的卡每张 -82），打开窗口（+2） -/

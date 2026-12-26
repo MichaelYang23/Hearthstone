@@ -1180,20 +1180,44 @@ structure Grow where
   mat : Bool := false
   deriving Repr, DecidableEq
 
+/-- 怪兽的哪一个数值（`Than`）：现在的攻击力、守备力（连接怪兽没有守备力，不满足），原本的攻击力（`State.origAtkOf`） -/
+inductive ThanStat where
+  | atk
+  | dfn
+  | base
+  deriving Repr, DecidableEq
+
+/-- 对象的数值 `stat` 和发动效果的怪兽现在的攻击力比较（`Send.than`、`State.thanOk`）：`more` 为真时要比它高，否则要比它低；
+`eq` 为真时相同也可以。`own` 是发动时这张卡的攻击力（`IgnEffect.eval` 填上；选对象时看），结算时看那时的攻击力。
+元素英雄 雷霆巨人（原本的攻击力比它低）、流浪勇者 弗里德（攻击力比它高）、魔轰神 加尔巴斯（守备力不超过它的攻击力） -/
+structure Than where
+  stat : ThanStat := .atk
+  more : Bool := false
+  eq : Bool := false
+  own : Nat := 0
+  deriving Repr, DecidableEq
+
 /-- 以场上 1 只满足 `f` 的怪兽为对象，把它送去墓地（`Effect.sendMonster`）。不是破坏：「不会被效果破坏」挡不住，
 「不受……的效果影响」挡得住（`killer`）；也不是解放。`still`：结算时对象还要在 `f.side` 那一方的场上（ygopro 的
 `tc:IsControler(1-tp)`）。`maxAtk`：现在的攻击力不超过这个数值的怪兽才能选（只在发动时看）。`burn`：送去墓地的话给与对方
 这么多伤害（衍生物、灵摆怪兽不去墓地，没有伤害）。`toll`：「这张卡的攻击力（守备力）下降……，那样做的话」：发动时和结算时
 这张卡现在的数值都要够（`State.tollOk`），结算时这张卡还表侧表示在场上才变化、送去墓地。
 即神佛（自己的怪兽，`still`）、黑翼射击（对方的守备表示怪兽）、暗黑终结龙（`toll` 是 500，`still`）、
-堕天使 迪赛尔（`toll` 是 1000，只有攻击力）、No.50 黑玉米号（`maxAtk` 是这张卡的攻击力，`burn` 是 1000） -/
+堕天使 迪赛尔（`toll` 是 1000，只有攻击力）、No.50 黑玉米号（`maxAtk` 是这张卡的攻击力，`burn` 是 1000）。
+`than`：对象要和这张卡的攻击力比较，发动时和结算时都看，结算时这张卡、对象都要还表侧表示在场上（`State.sendBy`）。
+`kill`：不是送去墓地，是破坏（「不会被效果破坏」挡得住）。元素英雄 雷霆巨人 -/
 structure Send where
   f : MonsterFilter
   still : Bool := false
   maxAtk : Option Nat := none
   burn : Nat := 0
   toll : Option Grow := none
+  than : Option Than := none
+  kill : Bool := false
   deriving Repr, DecidableEq
+
+/-- 效果结算时要看发动的怪兽自己（`Send.toll`、`Send.than`）：连锁的一环上对象和自己都记着 -/
+def Send.withSelf (h : Send) : Bool := h.toll.isSome || h.than.isSome
 
 /-- 场上满足 `f` 的怪兽全部攻击力变化（`Effect.raise`；不取对象）：发动的一方场上（`mine`）和 / 或对方场上（`opp`）的，
 攻击力上升（`up` 为假时下降）`n`（`per` 是 `some t` 的话 `n` × 张数，结算时数），`dfn` 为真时守备力也一样变化。
@@ -2384,6 +2408,38 @@ structure TrigAbility where
 /-- 发动一次用掉多少 `Player.effectsLeft`（`Pend.units`） -/
 def TrigAbility.units (t : TrigAbility) : Nat := t.effect.units + (t.follow.any Follow.picks).toNat
 
+/-- 作为代价选的卡怎么处理（`PickCost.how`） -/
+inductive PickHow where
+  /-- 送去墓地（不算丢弃）：去不了墓地的怪兽不可以（`Monster.payable`） -/
+  | send
+  /-- 解放 -/
+  | tribute
+  /-- 表侧表示除外 -/
+  | banish
+  /-- 给对方观看（只用于手卡），卡留在原来的地方 -/
+  | reveal
+  deriving Repr, DecidableEq
+
+/-- 代价：从自己的手卡、场上、卡组里选 `n` 张满足 `f` 的卡（`Cost.pick`；`more` 为真时 `n` 张以上都可以）。选的卡写在动作里，编号是「区域里的第几张 × 4 + 区域」
+（`pickMonster`、`pickSpellTrap`、`pickHand`、`pickDeck`），从小到大。
+七星宝刀（手卡、场上的 1 只 7 星怪兽除外）、九字切咒符（1 只 9 星怪兽送去墓地）、自奏圣乐的主音、
+DD 拉弥亚（「DD」卡或「契约书」卡：场上的魔法·陷阱卡也可以）、真红眼看破（手卡·卡组）、投石攻击（卡组）、
+书灵师·极客少年（手卡的 1 只仪式怪兽给对方观看） -/
+structure PickCost where
+  n : Nat := 1
+  f : CardFilter
+  hand : Bool := false
+  field : Bool := false
+  deck : Bool := false
+  /-- 场上的里侧表示的卡也可以。暗之增产工厂 -/
+  down : Bool := false
+  how : PickHow := .send
+  /-- 选 `n` 张以上。机甲大炮（手卡的机械族怪兽 1 只以上） -/
+  more : Bool := false
+  /-- 自己场上的怪兽要全部选上。真魔兽 加泽特（自己场上的怪兽全部解放） -/
+  all : Bool := false
+  deriving Repr, DecidableEq
+
 /-- 起动效果的代价 -/
 inductive IgnCost where
   | none
@@ -2394,8 +2450,9 @@ inductive IgnCost where
   | tribute (n : Nat) (f : MonsterFilter) (send : Bool := false)
   /-- 解放这张卡，`send` 为真时把这张卡送去墓地，`ban` 为真时把这张卡除外（星际仙踪-稻草人）。流氓佣兵部队、正义的同伴 海马侠；黑龙之雏（送去墓地） -/
   | self (send : Bool := false) (ban : Bool := false)
-  /-- 把这张卡和自己场上另外 1 只满足 `f` 的怪兽解放。自然叶脉、自然向日葵（「自然」怪兽） -/
-  | pair (f : MonsterFilter)
+  /-- 把这张卡和自己场上另外 1 只满足 `f` 的怪兽解放。自然叶脉、自然向日葵（「自然」怪兽）、小蜜蜂（昆虫族）、
+  奈芙提斯之引导者（哪一只都可以）。`ban` 为真时不是解放，是除外：劫持翼龙（机械族）、宝石骑士·翠玉（通常怪兽） -/
+  | pair (f : MonsterFilter) (ban : Bool := false)
   /-- 取除这张卡的 `n` 个超量素材（取除哪几个由发动的一方选，见 `Action.ignite`）。手甲射手、超重型炮塔列车 古斯塔夫最大炮 -/
   | detach (n : Nat)
   /-- 丢弃 `n` 张满足 `f` 的手卡（丢弃哪几张由发动的一方选，见 `Action.ignite`；送去墓地，丢弃的卡的「被丢弃时」的效果诱发，
@@ -2411,6 +2468,11 @@ inductive IgnCost where
   /-- 从自己墓地把 `n` 张满足 `f` 的卡除外（和 `Cost.banishGY` 一样，选哪几张见 `Action.ignite`）。和支付基本分一样。
   未来侍（1 只怪兽）、宝石骑士·堇青（1 只「宝石」怪兽） -/
   | banish (n : Nat) (f : CardFilter)
+  /-- 从手卡、场上、卡组里选（`PickCost`，和 `Cost.pick` 一样；动作里的编号见 `pickMonster` 这些）。场上的魔法·陷阱卡、
+  给对方观看的手卡都可以是代价，所以没有「1 回合 1 次」的话发动也用掉 `Player.effectsLeft`。
+  巨刃斩龙、重力击龙（自己场上表侧表示的 1 张永续魔法卡送去墓地）、海龙-泰达路斯（表侧表示的「海」）、
+  魔导弓士 拉穆尔（手卡 1 张「魔导书」魔法卡给对方观看） -/
+  | pick (k : PickCost)
   deriving Repr, DecidableEq
 
 /-- 起动效果的效果 -/
@@ -2421,17 +2483,20 @@ inductive IgnEffect where
   /-- 以对方场上 1 只攻击力在这张卡的攻击力以下的表侧表示怪兽为对象，送去墓地，给与对方 `burn` 伤害（`Send.maxAtk`，
   发动时定下来：`IgnEffect.eval`）。No.50 黑玉米号 -/
   | sendBelow (burn : Nat)
+  /-- 以场上 1 只怪兽为对象，要和这张卡的攻击力比较（`Send.than`；发动时这张卡的攻击力由 `IgnEffect.eval` 填上，
+  结算时再比较一次）。元素英雄 雷霆巨人、流浪勇者 弗里德、魔轰神 加尔巴斯（都是破坏：`Send.kill`） -/
+  | vs (h : Send)
   deriving Repr, DecidableEq
 
 /-- 结算时不会让局面「变大」的起动效果（`TrigEffect.safe`） -/
 def IgnEffect.safe : IgnEffect → Bool
   | .trig e => e.safe
-  | .halfTributeAtk | .sendBelow _ => true
+  | .halfTributeAtk | .sendBelow _ | .vs _ => true
 
 /-- 发动一次用掉多少「会让局面变大的效果」的次数（`Effect.units`） -/
 def IgnEffect.units : IgnEffect → Nat
   | .trig e => e.units
-  | .halfTributeAtk | .sendBelow _ => 0
+  | .halfTributeAtk | .sendBelow _ | .vs _ => 0
 
 /-- 怪兽的起动效果：回合玩家在自己的主要阶段、开放状态（没有连锁）时，从自己场上表侧表示的怪兽发动，
 速度 1（见 `State.ignite`） -/
@@ -2457,14 +2522,21 @@ structure IgnAbility where
   limit : ChainLimit := {}
   /-- 接着处理的效果（`Follow`）。混沌No.15 机关傀儡-连环杀手、飞溅闪屏法师 -/
   follow : Option Follow := none
+  /-- 「自己场上有……的场合」才能发动（`Control`，都要满足；只在发动时看）：六武众的先导（这张卡以外的「六武众」怪兽，
+  这张卡也算进去，所以是 2 只）、女武神五女、灰灭都的先驱（对方场上有攻击力 2800 以上的怪兽）、落单佣兵部队（没有别的怪兽） -/
+  ifs : List Control := []
+  /-- 「自己手卡是 0 张的场合」。滑动触控王冠人 -/
+  noHand : Bool := false
+  /-- 「这张卡召唤·特殊召唤的回合」。急袭猛禽-驱逐伯劳 -/
+  risen : Bool := false
   deriving Repr, DecidableEq
 
 /-- 代价里有解放 -/
 def IgnCost.tributes : IgnCost → Bool
   | .none => false
   | .tribute n .. => decide (0 < n)
-  | .self .. | .pair _ => true
-  | .detach _ | .discard .. | .payLP _ | .bottom .. | .banish .. => false
+  | .self .. | .pair .. => true
+  | .detach _ | .discard .. | .payLP _ | .bottom .. | .banish .. | .pick _ => false
 
 /-- 代价里有取除超量素材（至少 1 个） -/
 def IgnCost.detaches : IgnCost → Bool
@@ -2538,38 +2610,6 @@ def QuickAbility.bounded (q : QuickAbility) : Bool := q.cost.tributes || q.cost.
 /-- 发动一次诱发即时效果用掉多少 `Player.effectsLeft`：效果的、没有那样的代价的再加 1、后半句要再选一次卡的再加 1 -/
 def QuickAbility.units (q : QuickAbility) : Nat :=
   q.effect.units + (!q.bounded).toNat + (q.follow.any Follow.picks).toNat
-
-/-- 作为代价选的卡怎么处理（`PickCost.how`） -/
-inductive PickHow where
-  /-- 送去墓地（不算丢弃）：去不了墓地的怪兽不可以（`Monster.payable`） -/
-  | send
-  /-- 解放 -/
-  | tribute
-  /-- 表侧表示除外 -/
-  | banish
-  /-- 给对方观看（只用于手卡），卡留在原来的地方 -/
-  | reveal
-  deriving Repr, DecidableEq
-
-/-- 代价：从自己的手卡、场上、卡组里选 `n` 张满足 `f` 的卡（`Cost.pick`；`more` 为真时 `n` 张以上都可以）。选的卡写在动作里，编号是「区域里的第几张 × 4 + 区域」
-（`pickMonster`、`pickSpellTrap`、`pickHand`、`pickDeck`），从小到大。
-七星宝刀（手卡、场上的 1 只 7 星怪兽除外）、九字切咒符（1 只 9 星怪兽送去墓地）、自奏圣乐的主音、
-DD 拉弥亚（「DD」卡或「契约书」卡：场上的魔法·陷阱卡也可以）、真红眼看破（手卡·卡组）、投石攻击（卡组）、
-书灵师·极客少年（手卡的 1 只仪式怪兽给对方观看） -/
-structure PickCost where
-  n : Nat := 1
-  f : CardFilter
-  hand : Bool := false
-  field : Bool := false
-  deck : Bool := false
-  /-- 场上的里侧表示的卡也可以。暗之增产工厂 -/
-  down : Bool := false
-  how : PickHow := .send
-  /-- 选 `n` 张以上。机甲大炮（手卡的机械族怪兽 1 只以上） -/
-  more : Bool := false
-  /-- 自己场上的怪兽要全部选上。真魔兽 加泽特（自己场上的怪兽全部解放） -/
-  all : Bool := false
-  deriving Repr, DecidableEq
 
 /-- 自己场上的第 `i` 只怪兽作为代价（`Cost.pick`）的编号 -/
 def pickMonster (i : Nat) : Nat := 4 * i

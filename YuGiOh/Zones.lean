@@ -1120,10 +1120,15 @@ theorem State.ZonesOk.sendMonster {s : State} {who : Side} {g : Send} {r : Optio
   rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ | _ | _ | _ | _ | _ | _ |
     ⟨_ | ⟨a, _ | ⟨b, _ | ⟨c, l⟩⟩⟩⟩ <;> simp only [State.resolve] <;> try exact h
   · exact h.sendOff
-  · split
+  · unfold State.sendBy
+    split
     · split
-      · exact ((h.updateMonster (hg _)).updateMonster (hg _)).sendOff
-      · exact h
+      · split
+        · exact ((h.updateMonster (hg _)).updateMonster (hg _)).sendOff
+        · exact h
+      · split
+        · exact h.sendOff
+        · exact h
     · exact h
 
 /-- 结算时再选卡的效果（`State.more`）只动手卡、卡组、墓地 -/
@@ -2267,11 +2272,19 @@ theorem State.ZonesOk.spend {s : State} {side : Side} {n : Nat} (h : s.ZonesOk) 
     (s.modifyPlayer side (·.spend n)).ZonesOk :=
   State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h
 
+/-- 作为怪兽的效果的代价，场上的魔法·陷阱卡离场（`State.dropSets`）之后格子还是合法的 -/
+theorem State.ZonesOk.dropSets {s : State} {who : Side} {ids : List Nat} {ban : Bool} (h : s.ZonesOk) :
+    (s.dropSets who ids ban).ZonesOk := by
+  unfold State.dropSets
+  split
+  · exact h
+  · exact State.ZonesOk.mourn (State.ZonesOk.removeSpellTraps h)
+
 /-- 支付怪兽的效果的代价（`State.payAct`）之后格子还是合法的 -/
 theorem State.ZonesOk.payAct {s : State} {who : Side} {i n : Nat} {use : Monster → Monster} {c : IgnCost}
     {ts : List Nat} (hu : ∀ m, (use m).id = m.id) (h : s.ZonesOk) : (s.payAct who i n use c ts).ZonesOk :=
-  State.ZonesOk.payCost hu (State.ZonesOk.modifyPlayer (Cost.pay_monsters c.handCost ts)
-    (Cost.pay_spellTraps c.handCost ts) h.spend).detachMats
+  (State.ZonesOk.payCost hu (State.ZonesOk.modifyPlayer (Cost.pay_monsters c.handCost ts)
+    (Cost.pay_spellTraps c.handCost ts) h.spend).detachMats).dropSets
 
 theorem State.ZonesOk.payIgn {s : State} {i : Nat} {g : IgnAbility} {ts : List Nat} (h : s.ZonesOk) :
     (s.payIgn i g ts).ZonesOk :=

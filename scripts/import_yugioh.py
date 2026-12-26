@@ -2354,7 +2354,37 @@ HAND_IGNITION_TEMPLATES = [
      r"activate this effect\.",
      lambda m: (".main", f".pump {{ f := {flux_who(m['s'], side='some .mine')}, n := 0, twice := true, "
                 "solo := true }")),
+    # "add 1 "Neo Space" from your Deck or Graveyard to your hand" (Neo Space Conductor), "add 1 "X" monster from your
+    # Deck (or Graveyard) to your hand, except "This card"": `Effect.search`, chosen on resolution
+    (HAND_IGNITION_COST + r'(?:; | to )add 1 "([^"]+)" from your Deck or (?:GY|Graveyard) to your hand\.',
+     lambda m: (".main", f".search {name_filter(m[1])} false true")),
+    # Nauya, the Ogdoadic Remnant (REASON_COST, not a discard)
+    (HAND_IGNITION_COST + rf"; send 1 (?P<w>(?:{ATTR_RE} )?(?:{RACES_RE})?) ?monster from your Deck to the "
+     r"(?:GY|Graveyard)\.", lambda m: (".main", f".dump {card_filter(m['w'])}")),
 ]
+# The same with a condition on the field (`Card.ifControl`, looked at when the effect is activated): Fabled Grimro,
+# Chronomaly Crystal Skull (from the Deck or the GY). (trigger, effect, condition)
+HAND_IGNITION_CONDS = [
+    (r"If (?P<if>you control an? [^:]+): " + HAND_IGNITION_COST + r'; add 1 (?P<w>"[^"]+") monster from your Deck'
+     r'(?P<gy> or (?:GY|Graveyard))? to your hand, except (?P<ex>"[^"]+")\.',
+     lambda m: (".main", f".search {card_filter(m['w'], **{'except': f'[{name_zh(m['ex'])}]'})} false "
+                f"{'true' if m['gy'] else 'false'}", field_cond(m["if"]))),
+]
+# ... and with another card of the hand in the cost (`MonsterSpec.handCost`): Neo Kaiser Glider discards both.
+# (trigger, effect, cost)
+HAND_IGNITION_COSTS = [
+    (r"You can discard this card and 1 (?P<c>monster), then (?P<rest>target 1 .+)",
+     lambda m: (".main", hand_reborn(m["rest"]), f".discard 1 {cost_filter(m['c'])}")),
+]
+
+
+def hand_reborn(x: str) -> str:
+    """The `Effect.reborn` of "target 1 Dragon Normal Monster in your GY; Special Summon it." (BIG_DOES)."""
+    e = match_template(TRIG_DOES, x)
+    if not e or not (m := re.fullmatch(r"\.reborn (\{.*?\}) (true|false)", e)):
+        raise Unsupported(x)
+    return f".reborn true {m[1]}" + (" true" if m[2] == "true" else "")
+
 
 # "Special Summon 4 "Sheep Tokens" (Beast/EARTH/Level 1/ATK 0/DEF 0) in Defense Position." (`Effect.tokens`):
 # Scapegoat, Stray Lambs, One-Time Passcode; "to your opponent's side of the field" (Bamboo Scrap). "They cannot be
@@ -4274,7 +4304,7 @@ LEVEL_DOES = [
     # This card itself (`SetWho.me`)
     (rf"(?P<ld>increase) this card's Level by (?P<lk>\d+)(?: and ATK by (?P<lp>\d+))?{IN_TURN}\.",
      lambda m: set_level(".me", level_op(m), m["lp"], own=True)),
-    (rf"make this card become Level (?P<lk>\d+){IN_TURN}\.",
+    (rf"make this card (?:become )?Level (?P<lk>\d+){IN_TURN}\.",
      lambda m: set_level(".me", f"(.op (.to {m['lk']}))", own=True, lvMoves=True)),
 ]
 BIG_DOES += LEVEL_DOES
@@ -4897,6 +4927,242 @@ IGNITION_TEMPLATES += [
 # effect of the templates above: Future Samurai
 BANISH_THEN = IGN_ONCE + IGN_BANISH + r"(?P<then>.+)"
 IGNITION_TEMPLATES += [(BANISH_THEN, banish_ign)]
+
+
+# An ignition effect that no template above knows, read in parts (`ign_parts`): when it can be activated (`ign_head`:
+# "Once per turn", `IgnAbility.once`; "If you control ...", `IgnAbility.ifs`; "if this card was Normal or Special
+# Summoned this turn", `IgnAbility.risen`), the cost (IGN_PAYS), and the effect (`ign_rest`): that of an ignition effect
+# without a cost, of a trigger effect (TRIG_DOES, only the kinds in TRIG_AS_IGN) or one of IGN_DOES.
+# The conditions are those of the scripts' SetCondition: looked at when the effect is activated only.
+CARD_BY_EN: dict[str, dict] = {}  # filled in by `generate`: each card by its English name
+
+
+def fits_self(who: str) -> bool:
+    """Whether the card being classified is itself what `who` (an Attribute, Types, an archetype) says: "another X
+    monster" is then 2 of them with itself."""
+    c, rest = CARD_BY_EN[THIS_CARD[0]], re.sub(r'"[^"]+"', "", who)
+    attrs, races = re.findall(ATTR_RE, rest), re.findall(RACE_RE, rest)
+    series = re.findall(r'"([^"]+)"', who)
+    return ((not attrs or c.get("attribute") in attrs) and (not races or c["typeLine"][0] in races)
+            and (not series or any(x in (c.get("archetypes") or []) for x in series)))
+
+
+def ign_ifs(x: str) -> dict:
+    """The conditions of "If `x`: You can ..." for an ignition effect: `ifs` (a list of `Control`, itself counted),
+    `noHand`, and `ifZh`, the same in Chinese; anything else raises `Unsupported`."""
+    if m := re.fullmatch(r"(.+) and have no cards in your hand", x):
+        r = ign_ifs(m[1])
+        return dict(r, noHand=True, ifZh=r["ifZh"] + "，自己没有手卡")
+    if x == "you have no cards in your hand":
+        return {"noHand": True, "ifZh": "自己没有手卡"}
+    # `Duel.GetFieldGroupCount(tp,LOCATION_MZONE,0)<=1`: a face-down one counts. Missing Force
+    if x == "you control no other monsters":
+        return {"ifs": "[{ count := 2, faceDown := true, no := true }]", "ifZh": "自己场上没有别的怪兽"}
+    if m := re.fullmatch(r"your opponent controls an?(?: face-up)? monster with (\d+) or more ATK", x):
+        return {"ifs": f"[{{ foe := true, minAtk := {m[1]} }}]", "ifZh": f"对方场上有攻击力 {m[1]} 以上的怪兽"}
+    if x == "your opponent controls a monster":
+        return {"ifs": "[{ foe := true, faceDown := true }]", "ifZh": "对方场上有怪兽"}
+    # "another "Six Samurai" monster", "at least 2 other Cyberse monsters":
+    # `IsExistingMatchingCard(...,1,e:GetHandler())`
+    if m := re.fullmatch(r"you control (?:another|at least (\d+) other) (?:face-up )?(.+?) monsters?", x):
+        if not fits_self(m[2]):
+            raise Unsupported(x)
+        n = int(m[1] or 1)
+        return {"ifs": f"[{{ filter := {strict_filter(m[2])}, count := {n + 1} }}]",
+                "ifZh": f"自己场上有这张卡以外的{who_zh(m[2])}怪兽" + (f" {n} 只以上" if n > 1 else "")}
+    if m := re.fullmatch(r'you control an? (.+?) monster (?:other than|, except) ("[^"]+")', x):
+        return {"ifs": f"[{{ filter := {strict_filter(m[1], **{'except': f'[{name_zh(m[2])}]'})} }}]",
+                "ifZh": f"自己场上有{m[2] and '「' + json.loads(name_zh(m[2])) + '」'}以外的{who_zh(m[1])}怪兽"}
+    kind, lean, zh = field_cond(x)
+    m = re.fullmatch(r", ifControl := (\[.*\])", lean)
+    if kind != "ctl" or not m:
+        raise Unsupported(x)
+    return {"ifs": m[1], "ifZh": zh}
+
+
+def ign_head(text: str) -> tuple[str, dict] | None:
+    """The text of an ignition effect from "You can" on, and the fields of its conditions; None if it does not begin
+    like one."""
+    out: dict = {}
+    if m := re.match(r"Once per turn(?:: |, )", text):
+        out["once"], text = True, text[m.end():]
+    if m := re.match(r"[Dd]uring your Main Phase(?:: |, )", text):
+        text = text[m.end():]
+    # Raidraptor - Vanishing Lanius: a flag set by EVENT_SUMMON_SUCCESS and EVENT_SPSUMMON_SUCCESS
+    if m := re.match(r"[Ii]f this card was Normal or Special Summoned this turn: ", text):
+        out |= {"risen": True, "ifZh": "这张卡召唤·特殊召唤的回合"}
+        text = text[m.end():]
+    elif m := re.match(r"[Ii]f ([^:;]+): (?=[Yy]ou can )", text):
+        out |= ign_ifs(m[1])
+        text = text[m.end():]
+    text = text[:1].upper() + text[1:]
+    return (text.removeprefix("You can "), out) if text.startswith("You can ") else None
+
+
+def field_card(what: str) -> str:
+    """The `CardFilter` of a face-up card you control that is sent to the GY as a cost: "\"Umi\"", "Continuous Spell
+    Card", "Spell/Trap"."""
+    if named := re.fullmatch(r'"([^"]+)"', what):
+        return name_filter(named[1])
+    return cost_filter(what)
+
+
+def pair_cost(m: re.Match) -> str:
+    """`IgnCost.pair`: this card and another monster (`Duel.CheckReleaseGroup(tp,f,1,c)`, or banished with this card,
+    `IsAbleToRemoveAsCost`), a face-down one too if the text does not say "face-up"."""
+    w = re.fullmatch(r'(?P<o>other )?(?P<up>face-up )?(?P<who>.*?) ?(?P<nt>[Mm]onster|Normal Monster)'
+                     r'(?:, except (?P<ex>"[^"]+"))?', m["px"])
+    if not w:
+        raise Unsupported(m["px"])
+    extra = {}
+    if w["who"].startswith('"'):
+        extra["series"] = series_monsters(w["who"].strip('"')).removeprefix("{ series := ").removesuffix(" }")
+    elif w["who"] and not re.fullmatch(rf"{ATTR_RE}|{RACES_OR_RE}", w["who"]):
+        raise Unsupported(m["px"])
+    if w["nt"] == "Normal Monster":
+        extra["type"] = "some .normal"
+    if not w["up"]:
+        extra["faceDown"] = "true"
+    if w["ex"]:
+        extra["notNames"] = f"[{name_zh(w['ex'])}]"
+    f = lean_filter(None if w["who"].startswith('"') else w["who"] or None, **extra)
+    return f".pair {f}" + (" true" if m["pb"] == "banish" else "")
+
+
+# The cost of an ignition effect, the whole text between "You can" and "; ", ", then " or " to " (the second part of a
+# pair: fields besides `cost`)
+IGN_PAYS = [
+    (r"pay (\d+) (?:LP|Life Points)", lambda m: f".payLP {m[1]}"),
+    (r"detach ([12]) (?:Xyz )?[Mm]aterials? from this card", lambda m: f".detach {m[1]}"),
+    (r"discard ([12]) (.+?)(?: to the (?:GY|Graveyard))?", lambda m: ign_discard(m[1], m[2])),
+    (r"send ([12]) (.+?) from your hand to the (?:GY|Graveyard)", lambda m: ign_discard(m[1], m[2])),
+    (r"Tribute this card", lambda m: ".self"),
+    (r"send this (?:face-up )?card(?: you control| from the field)? to the (?:GY|Graveyard)", lambda m: ".self true"),
+    (r"(?:banish|remove from play) (\d+) (.+?) (?:from|in) your (?:GY|Graveyard)",
+     lambda m: f".banish {m[1]} {cost_filter(m[2])}"),
+    # "another face-up "Six Samurai" monster": Legendary Six Samurai - Mizuho (the opponent's cannot be Tributed here)
+    (r"Tribute (another|1) (.+?)(?: you control)?",
+     lambda m: tribute_x(("other " if m[1] == "another" else "") + m[2])),
+    # A face-up card of the field sent to the GY (`Cost.pick`): `IsAbleToGraveAsCost`, `LOCATION_ONFIELD` (Beetron:
+    # any Spell/Trap) or `LOCATION_SZONE` with `GetType()==TYPE_SPELL+TYPE_CONTINUOUS`. Beetron, Gravi-Crush Dragon,
+    # Magna-Slash Dragon, Levia-Dragon - Daedalus
+    (r"send 1 face-up (.+?) you control to the (?:GY|Graveyard)",
+     lambda m: f".pick {{ f := {field_card(m[1])}, field := true }}"),
+    # `not c:IsPublic()`, then `Duel.ConfirmCards`: the card stays in the hand. Amores of Prophecy, Koa'ki
+    # Meiru Urnight
+    (r"reveal 1 (.+?) in your hand",
+     lambda m: f".pick {{ f := {field_card(m[1])}, hand := true, how := .reveal }}"),
+    (PICK_COST, pick_cost),
+    (r"(?P<pb>Tribute) this card and 1 (?P<px>.+?)", pair_cost),
+    (r"(?P<pb>banish) this (?:face-up )?card(?: you control)? and 1 (?P<px>.+?) you control", pair_cost),
+]
+# The kinds of `TrigEffect` that mean the same as an ignition effect: none that is about the event of a trigger
+TRIG_AS_IGN = ("draw", "gainLP", "damage", "destroyMonster", "destroySpellTrap", "destroyCard", "destroyCards", "raise",
+               "setStat", "pump", "summonCard", "search", "banishGraves", "sweep", "bounce", "bounceSets",
+               "bounceCards", "control", "positions", "repos", "tally", "recover", "reborn", "toFaceDown", "tokens",
+               "fromExtra", "destroyMonsters", "dump", "mill", "swarm", "sendMonster", "grow", "ward", "halfHurt",
+               "drawTo")
+# "monster on the field", "Level 5 or higher non-DARK monster your opponent controls" (a target that is destroyed)
+WHICH = (rf'(?P<wf>face-up )?(?:Level (?P<wl>\d+) or (?P<wh>higher|lower) )?(?:non-(?P<wn>{ATTR_RE}) )?'
+         rf'(?P<ww>{ATTR_RE}|{RACES_OR_RE}|)(?P<ws>"[^"]+"|) ?monster (?P<wo>on the field|you control|your opponent '
+         r"controls)")
+DESTROY_IT = r"; destroy (?:it|that (?:target|monster|card))\."
+
+
+def which_filter(m: re.Match) -> str:
+    """The `MonsterFilter` of WHICH: a face-up monster, unless the text says nothing about it (`faceDown`)."""
+    extra = {"you control": {"side": "some .mine"}, "your opponent controls": {"side": "some .opp"}}.get(m["wo"], {})
+    if m["wl"]:
+        extra["minLevel" if m["wh"] == "higher" else "maxLevel"] = m["wl"]
+        if m["wh"] == "lower":
+            extra["minLevel"] = "1"
+    if m["wn"]:
+        extra["notAttrs"] = f"[.{ATTR_LEAN[m['wn']]}]"
+    if m["ws"]:
+        extra["series"] = series_monsters(m["ws"].strip('"')).removeprefix("{ series := ").removesuffix(" }")
+    if not (m["wf"] or m["wl"] or m["wn"] or m["ww"] or m["ws"]):
+        extra["faceDown"] = "true"
+    return lean_filter(m["ww"] or None, **extra)
+
+
+THAN_STAT = {"original ATK": ".base", "ATK": ".atk", "DEF": ".dfn"}
+
+
+def than_effect(m: re.Match, stat: str, more: bool, eq: bool) -> str:
+    """`IgnEffect.vs`: destroy a target whose ATK (DEF, original ATK) compares with the ATK of this card
+    (`Send.than`, `Send.kill`), looked at again on resolution with both face-up."""
+    fields = [f"stat := {THAN_STAT[stat]}"] * (stat != "ATK") + ["more := true"] * more + ["eq := true"] * eq
+    side = "f := { side := some .opp }" if m["wo"] == "your opponent controls" else "f := {}"
+    return f".vs {{ {side}, than := some {{ {', '.join(fields)} }}, kill := true }}"
+
+
+OWN_ATK = r"(?:this card's(?: current)?(?: ATK)?|the ATK of this card|that of this card)"
+VS_WHERE = r"(?P<wo>on the field|your opponent controls)"
+IGN_DOES = [
+    (rf"target 1 {WHICH}{DESTROY_IT}", lambda m: f".trig (.destroyMonster {which_filter(m)})"),
+    # Fabled Gallabas, Elemental HERO Thunder Giant, Freed the Brave Wanderer
+    (rf"target 1 (?:face-up )?monster {VS_WHERE} with (?P<st>original ATK|ATK|DEF) (?:less than or equal|equal or less "
+     rf"than|(?P<lt>less than|lower than)) (?:to )?{OWN_ATK}{DESTROY_IT}",
+     lambda m: than_effect(m, m["st"], False, not m["lt"])),
+    (rf"target 1 (?:face-up )?monster {VS_WHERE} with (?P<mo>higher|lower|less) ATK than this (?:face-up )?card"
+     rf"{DESTROY_IT}", lambda m: than_effect(m, "ATK", m["mo"] == "higher", False)),
+    # "inflict 100 damage to your opponent for each FIRE monsters in your Graveyard" (Flame Spirit Ignis):
+    # `IsExistingMatchingCard(Card.IsAttribute,tp,LOCATION_GRAVE,0,1,nil,...)` before the cost
+    (rf"inflict (?P<n>\d+) damage to your opponent for each (?P<w>(?:{ATTR_RE}|{RACE_RE}(?:-Type)?) )monsters? in your "
+     r"(?:GY|Graveyard)\.", lambda m: f".trig (.tally {m['n']} {{ myGrave := some {card_filter(m['w'])} }})"),
+    # Missing Force: a face-down one too, only checked on resolution to be still there (`Take.loose`)
+    (r"target 1 monster your opponent controls; take control of (?:it|that target) until the End Phase\.",
+     lambda m: ".trig (.control { faceDown := true } { loose := true })"),
+    # "Gem-Knight" Fusion Monster in your GY (Gem-Knight Emerald): a properly Summoned one (`Card.canRevive`)
+    (rf'target 1 (?P<w>"[^"]+") (?P<k>Fusion|Synchro|Xyz|Ritual) Monster in your (?:GY|Graveyard); Special Summon '
+     r"(?:it|that target)(?: from the (?:GY|Graveyard))?\.",
+     lambda m: f".trig (.reborn {card_filter(m['w'], how='some .' + m['k'].lower())} false)"),
+    # Worm Tentacles: this card (`Monster.twice`), `Duel.IsAbleToEnterBP()`
+    (r"allow this card to attack twice during the same Battle Phase\.", lambda m: ".trig .twice"),
+    # Cyber Kirin: EFFECT_CHANGE_DAMAGE of the damage by effects only
+    (r"make any effect damage you take this turn 0\.",
+     lambda m: ".trig (.relief { hurt := some { battle := false } })"),
+]
+
+
+def ign_rest(rest: str) -> str | None:
+    """The `IgnEffect` of the text `rest` after "You can" and the cost, or None."""
+    for text in ("You can " + rest, "Once per turn: You can " + rest):
+        g = match_template(IGNITION_TEMPLATES, text)
+        if g and g["cost"] == ".none" and not any(g.get(k) for k in ("noAttack", "oath", "send", "limit", "follow")):
+            return g["effect"]
+    # "Special Summon that Insect monster": the target
+    rest = re.sub(rf"\bthat {RACE_RE} monster\b", "that monster", rest)
+    e = match_template(TRIG_DOES, "you can " + rest) or match_template(TRIG_DOES, rest)
+    if e and re.match(r"\.(\w+)", e)[1] in TRIG_AS_IGN and "mat := true" not in e:
+        # an optional effect needs enough cards in the Deck (`IsPlayerCanDiscardDeck`): Valkyrie Sechste
+        return f".trig ({e} true)" if e.startswith(".mill ") else f".trig {paren(e)}"
+    return match_template(IGN_DOES, rest)
+
+
+def ign_parts(text: str) -> dict | None:
+    """The ignition effect of `text` read in parts, or None."""
+    try:
+        head = ign_head(text)
+    except Unsupported:
+        return None
+    if head is None:
+        return None
+    body, more = head
+    if e := ign_rest(body):
+        return ign(e) | more
+    for sep in re.finditer(IGN_THEN, body):
+        # "send 1 X from your Deck to the GY, then add ..." is one effect without a cost (Chemicritter Carbo Crab)
+        if sep[0] == ", then " and not body[sep.end():].startswith("target "):
+            continue
+        if (cost := match_template(IGN_PAYS, body[:sep.start()])) and (e := ign_rest(body[sep.end():])):
+            return ign(e, cost) | more
+    return None
+
+
+def ignition_of(text: str) -> dict | None:
+    """The ignition effect (`ign`) whose whole text is `text`, or None."""
+    return match_template(IGNITION_TEMPLATES, text) or ("ou can " in text and ign_parts(text)) or None
 
 # Effect Monsters with one quick effect activated from the field (`QuickAbility`), alone or next to other effects
 # (`or_quick`). Its cost is an `IgnCost`; without one that is used up (`QuickAbility.bounded`) and without "once" the
@@ -9301,7 +9567,9 @@ def trigger_and_ignition(c: dict, text: str, hard: bool = False) -> tuple[list[s
     each = f' You can only use each effect of "{c["name"]["en"]}" once per turn.'
     if text.endswith(each) and not hard:
         r = trigger_and_ignition(c, text.removesuffix(each), hard=True)
-        return (r[0], dict(r[1], once=True), r[2]) if r and r[1] and not r[0] else None
+        return (r[0], dict(r[1], once=True), r[2]) if r and r[1] else None
+
+    only = f'You can only use this effect of "{c["name"]["en"]}" once per turn.'
 
     def go(sents: list[str], kws: list[str], t: dict | None, g: dict | None):
         if not sents:
@@ -9314,10 +9582,12 @@ def trigger_and_ignition(c: dict, text: str, hard: bool = False) -> tuple[list[s
         for n in range(1, len(sents) + 1):
             part = " ".join(sents[:n])
             x = match_template(MONSTER_TRIGGER_TEMPLATES, part) if t is None else None
-            r = go(sents[n:], kws, x, g) if x and not x.get("tribute") else None
+            # the sentence right after the trigger is about the trigger alone: Vision HERO Vyon
+            k = n + (len(sents) > n and sents[n] == only)
+            r = go(sents[k:], kws, dict(x, once=k > n), g) if x and not x.get("tribute") else None
             if r:
                 return r
-            x = match_template(IGNITION_TEMPLATES, part) if g is None else None
+            x = ignition_of(part) if g is None else None
             r = go(sents[n:], kws, t, dict(x, send=send_cost(part, x["cost"]))) if x else None
             if r:
                 return r
@@ -9327,7 +9597,7 @@ def trigger_and_ignition(c: dict, text: str, hard: bool = False) -> tuple[list[s
     r = go(sents, [], None, None)
     if r and hard:
         # the ignition effect is the last one
-        if not r[1] or r[0] or not any(match_template(IGNITION_TEMPLATES, " ".join(sents[k:]))
+        if not r[1] or not any(ignition_of(" ".join(sents[k:]))
                                        for k in range(1, len(sents))):
             return None
         r = (r[0], r[1], dict(r[2], nameOnce=True))
@@ -9887,8 +10157,9 @@ def lean_burial(b: dict) -> str:
 
 def with_burial(c: dict, r: tuple | None, b: dict) -> tuple | None:
     """The classification `r` of the rest of a card's text with the effect `b` (`burial_of`), or None if they do not go
-    together."""
-    if r is None or r[1] or any(k.startswith("burial := ") for k in r[0]):
+    together. An ignition effect from the hand sends this card to the GY as its cost, which `State.toll` sees too (Neo
+    Kaiser Glider); no other effect from the hand."""
+    if r is None or (r[1] and r[1][0] != ".main") or any(k.startswith("burial := ") for k in r[0]):
         return None
     if "each effect" in c["text"]["en"] and not one_effect(r):
         return None
@@ -10048,6 +10319,26 @@ def or_no_attack(classify):
     return f
 
 
+# Effects a monster card cannot activate from the hand in the model (`Effect.safe`, `CardKind.effect?`): they bring
+# cards back from the GY, so nothing bounds the length of the turn.
+UNSAFE_IN_HAND = re.compile(r"\.(?:reborn|recover|bounceCards|tokens|trade|deal)\b.*|\.search .* true")
+# Cards whose text matches but which the model would play differently from their scripts, by password.
+NOT_YET = {
+    31456110,  # Evilswarm Golem: the target's Level and Attribute count again when the effect resolves
+    79444933,  # Flame Spirit Ignis: needs a FIRE monster in the GY before the Tribute
+}
+
+
+def hand_playable(classify):
+    """No card whose effect from the hand the model could never activate (`UNSAFE_IN_HAND`), none of `NOT_YET`."""
+    @functools.wraps(classify)
+    def f(c: dict):
+        r = None if c.get("password") in NOT_YET else classify(c)
+        return None if r is not None and r[1] and UNSAFE_IN_HAND.fullmatch(r[1][1]) else r
+    return f
+
+
+@hand_playable
 @or_quick
 @or_buried
 @or_second
@@ -10191,6 +10482,14 @@ def classify_monster(c: dict) -> tuple[list[str], tuple[str, str] | None, dict |
                     any(k.startswith(("proc := ", "freeSummon := ", "oneTribute := ")) or k in one for k in r[0]):
                 return None
             return one + r[0], *r[1:]
+        # "You can only use each of the following effects of "X" once per turn." after keyword sentences only: the same
+        # as "each effect" at the end. Battleguard Cadet
+        sents = sentences(c.get("text", {}).get("en", ""))
+        follows = f'You can only use each of the following effects of "{c["name"]["en"]}" once per turn.'
+        k = sents.index(follows) if follows in sents else 0
+        if k and all(keyword_of(x) for x in sents[:k]):
+            each = f'You can only use each effect of "{c["name"]["en"]}" once per turn.'
+            return classify_monster(dict(c, text=dict(c["text"], en=" ".join(sents[:k] + sents[k + 1:] + [each]))))
         text, hard = hard_once(c)
         t = match_template(MONSTER_TRIGGER_TEMPLATES, text)
         if t:
@@ -10252,6 +10551,14 @@ def classify_monster(c: dict) -> tuple[list[str], tuple[str, str] | None, dict |
         hand = match_template(HAND_IGNITION_TEMPLATES, text)
         if hand:
             return [], (*hand, hard), None, None, None
+        hand = match_template(HAND_IGNITION_CONDS, text)
+        if hand:
+            return [], (*hand[:2], hard, hand[2]), None, None, None
+        hand = match_template(HAND_IGNITION_COSTS, text)
+        if hand:
+            k = f"handCost := {hand[2]}"
+            KEYWORD_ZH_DYN[k] = f"手卡发动的代价还有丢弃 `{hand[2].removeprefix('.discard 1 ')}` 1 张手卡"
+            return [k], (*hand[:2], hard), None, None, None
         # ... and a trigger effect after it, which "You can only use this effect of ..." is about: Glife the Phantom
         # Bird
         for k in range(1, len(sents)):
@@ -10259,10 +10566,21 @@ def classify_monster(c: dict) -> tuple[list[str], tuple[str, str] | None, dict |
             t = match_template(MONSTER_TRIGGER_TEMPLATES, " ".join(sents[k:])) if hand else None
             if t and not t.get("tribute"):
                 return [], (*hand, False), dict(t, once=hard), None, None
+        # ... "You can only use each effect of ..." is about both (`SetCountLimit(1,id)`, `SetCountLimit(1,id+1)`:
+        # `State.used` tells the kinds of effect apart): Nauya, the Ogdoadic Remnant
+        each = f' You can only use each effect of "{c["name"]["en"]}" once per turn.'
+        if text.endswith(each):
+            sents = sentences(text.removesuffix(each))
+            for k in range(1, len(sents)):
+                hand = match_template(HAND_IGNITION_TEMPLATES, " ".join(sents[:k]))
+                t = match_template(MONSTER_TRIGGER_TEMPLATES, " ".join(sents[k:])) if hand else None
+                if t and not t.get("tribute"):
+                    return [], (*hand, True), dict(t, once=True), None, None
+            sents = sentences(text)
         # "You cannot Special Summon ... the turn you activate this effect" (`IgnAbility.oath`): only with an
         # ignition effect (the only effect left in the text).
         rest, oath = oath_of(text, "effect")
-        g = match_template(IGNITION_TEMPLATES, rest)
+        g = ignition_of(rest)
         if g:
             g = dict(g, nameOnce=hard, oath=oath, send=send_cost(rest, g["cost"]))
             # An effect without a cost must be once per turn, or the turn would never end (see `IgnAbility.bounded`).
@@ -10283,7 +10601,7 @@ def classify_monster(c: dict) -> tuple[list[str], tuple[str, str] | None, dict |
             q = match_template(QUICK_TEMPLATES, rest)
             if q and not q["noSpecial"]:
                 return kws, None, None, None, dict(q, nameOnce=hard)
-            g = match_template(IGNITION_TEMPLATES, rest) if hard else None
+            g = ignition_of(rest) if hard else None
             if g:
                 return kws, None, None, dict(g, nameOnce=True, send=send_cost(rest, g["cost"])), None
         # A summon procedure (`MonsterSpec.proc`), alone or with keyword abilities (Blackwing - Bora the Spear) or with
@@ -10397,7 +10715,8 @@ def hard_once(c: dict) -> tuple[str, bool]:
     if t and t[1] in c.get("archetypes", []):
         text = text[t.end():]
     for suffix in (f' You can only use this effect of "{c["name"]["en"]}" once per turn.',
-                   f' You can only use the effect of "{c["name"]["en"]}" once per turn.'):
+                   f' You can only use the effect of "{c["name"]["en"]}" once per turn.',
+                   f' The effect of "{c["name"]["en"]}" can only be used once per turn.'):
         if text.endswith(suffix):
             return text[:-len(suffix)], True
     return text, False
@@ -11047,7 +11366,8 @@ def lean_ign(g: dict) -> str:
             + "".join(f", {k} := true" for k in ("once", "nameOnce", "noAttack", "send") if g.get(k))
             + oath_lean(g["oath"])
             + (f', limit := {g["limit"]}' if g.get("limit") else "") + follow_field(g)
-            + " }")
+            + (f', ifs := {g["ifs"]}' if g.get("ifs") else "")
+            + "".join(f", {k} := true" for k in ("noHand", "risen") if g.get(k)) + " }")
 
 
 def lean_quick(q: dict) -> str:
@@ -11078,8 +11398,10 @@ def atk_def_zh(c: dict) -> str:
 def ign_cost_zh(cost: str) -> str:
     if s := re.fullmatch(r"\.tribute (\d) (.*) true", cost):
         return f"把 {s[1]} 只 `{s[2]}` 送去墓地"
-    if s := re.fullmatch(r"\.pair (.*)", cost):
-        return f"解放这张卡和 1 只 `{s[1]}`"
+    if cost.startswith(".pick"):
+        return pick_zh(cost)
+    if s := re.fullmatch(r"\.pair (\{.*\})( true)?", cost):
+        return f"{'除外' if s[2] else '解放'}这张卡和 1 只 `{s[1]}`"
     m = re.fullmatch(r"\.tribute (\d) (.*)", cost)
     d = re.fullmatch(r"\.detach (\d)", cost)
     h = re.fullmatch(r"\.discard (\d) (.*)", cost)
@@ -11449,11 +11771,12 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
     out += ["", "### 手坑", ""]
     out += table(("卡名", "英文名", "等级", "攻 / 守", "时点", "`Effect`"), [
         (zh_name(c), c["name"]["en"], c["level"], f'{c["atk"]} / {c["def"]}',
-         trigger_zh(h[0]) + (f"，{cond_zh(h[3])}" if len(h) > 3 else ""), f"`{h[1]}`") for c, h in hand])
+         "，".join(x for x in (trigger_zh(h[0]), cond_zh(h[3]) if len(h) > 3 else "") if x), f"`{h[1]}`")
+        for c, h in hand])
     out += ["", "### 从手卡发动的起动效果的怪兽", ""]
-    out += table(("卡名", "英文名", "等级", "攻 / 守", "`Effect`", "1 回合 1 次"), [
-        (zh_name(c), c["name"]["en"], c["level"], f'{c["atk"]} / {c["def"]}', f"`{h[1]}`", "按卡名" if h[2] else "")
-        for c, h in hand_igns])
+    out += table(("卡名", "英文名", "等级", "攻 / 守", "条件", "`Effect`", "1 回合 1 次"), [
+        (zh_name(c), c["name"]["en"], c["level"], f'{c["atk"]} / {c["def"]}', cond_zh(h[3]) if len(h) > 3 else "",
+         f"`{h[1]}`", "按卡名" if h[2] else "") for c, h in hand_igns])
     out += ["", "### 诱发效果怪兽", ""]
     out += table(("卡名", "英文名", "等级", "攻 / 守", "时点", "`TrigEffect`", "选发", "1 回合 1 次", "会错过时点"), [
         (zh_name(c), c["name"]["en"], c["level"], f'{c["atk"]} / {c["def"]}', trig_when_zh(t),
@@ -11462,10 +11785,10 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
          "是" if t["canMiss"] else "")
         for c, t in trigs])
     out += ["", "### 起动效果怪兽", ""]
-    out += table(("卡名", "英文名", "等级", "攻 / 守", "代价", "`IgnEffect`", "1 回合 1 次", "发动的回合"), [
+    out += table(("卡名", "英文名", "等级", "攻 / 守", "代价", "`IgnEffect`", "1 回合 1 次", "条件、发动的回合"), [
         (zh_name(c), c["name"]["en"], level_zh(c), atk_def_zh(c), ign_cost_zh(g["cost"]),
          f'`{g["effect"]}`' + follow_zh(g.get("follow")),
-         once_zh(g), "、".join(x for x in ("这张卡不能攻击" if g["noAttack"] else "",
+         once_zh(g), "、".join(x for x in (g.get("ifZh", ""), "这张卡不能攻击" if g["noAttack"] else "",
                                                                oath_zh(g["oath"]), limit_zh(g.get("limit", ""))) if x))
         for c, g in igns + extra_igns])
     out += ["", "### 诱发即时效果怪兽", ""]
@@ -11607,6 +11930,7 @@ def cmd_generate(args) -> None:
         cards.append(c)
     ZH_BY_EN.update((c["name"]["en"], zh_name(c)) for c in cards)
     SORT_BY_EN.update((c["name"]["en"], c["cardType"]) for c in cards)
+    CARD_BY_EN.update((c["name"]["en"], c) for c in cards)
     SERIES.update(a for c in cards for a in c.get("archetypes") or [])
     TOKENS.update((t["name"]["en"], t) for t in data.get("tokens", []))
     # The Chinese name of a Token: the one 「...衍生物」 in the Chinese text of each card that Summons only that Token.

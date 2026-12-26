@@ -166,12 +166,14 @@ def procCostKind (s : State) (i : Nat) : String :=
 
 /-- 场上的怪兽的效果的代价（`IgnCost`）是哪一种：`"discard"`、`"bottom"`（动作里的编号是手卡的编号）、
 `"detach"`（超量素材的编号）、`"tribute"`、`"self"`、`"pair"`（怪兽的编号）、`"exile"`（把自己除外，编号是自己的）、
-`"banish"`（墓地的卡的编号）、`"payLP"`、`"none"` -/
+`"banish"`（墓地的卡的编号）、`"pairExile"`（和另一只怪兽一起除外，怪兽的编号）、`"pick"`（`IgnCost.pick`，见
+`pickedCards`）、`"payLP"`、`"none"` -/
 def costKind : IgnCost → String
   | .none => "none"
   | .tribute .. => "tribute"
   | .self _ ban => if ban then "exile" else "self"
-  | .pair _ => "pair"
+  | .pair _ ban => if ban then "pairExile" else "pair"
+  | .pick _ => "pick"
   | .detach _ => "detach"
   | .discard .. => "discard"
   | .payLP _ => "payLP"
@@ -255,6 +257,14 @@ def pickOf (s : State) (a : Action) : Option (Json × String) :=
   | .proc i _ d => (s.me.hand[i]?.bind pick).map fun k => (pickedCards (s.me.without false i) d, how k)
   | .activateField i k _ d => (fieldFxOf s i k).bind fun f => match f.cost with
     | .pick c => some (pickedCards (s.player s.priority) d, how c)
+    | _ => none
+  | .ignite i ts _ => (s.me.monsters[i]?.bind (·.spec.ignition)).bind fun g => match g.cost with
+    | .pick k => some (pickedCards s.me ts, how k)
+    | _ => none
+  | .quick i _ ds =>
+    let p := s.player s.priority
+    (p.monsters[i]?.bind (·.spec.quick)).bind fun q => match q.cost with
+    | .pick k => some (pickedCards p ds, how k)
     | _ => none
   | _ => none
 

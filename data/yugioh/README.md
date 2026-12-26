@@ -68,6 +68,7 @@ It gains 300 ATK/DEF.」「All EARTH monsters on the field gain 500 ATK and lose
 或者是一个起动效果的效果怪兽（比如加农炮兵的「You can Tribute 1 monster; inflict 500 damage to your opponent.」、
 弹射龟的「Once per turn: You can Tribute 1 monster; inflict damage to your opponent equal to half the Tributed monster's ATK on the field.」；
 没有代价的起动效果只收录「Once per turn」或者按卡名计算的「You can only use this effect of … once per turn」的；
+代价从手卡、场上选卡的，自己和另一只怪兽一起解放、除外的，也可以没有次数限制（重力击龙、小蜜蜂）；
 只支付基本分的可以没有次数限制：创造之代行者 维纳斯的「You can pay 500 LP; Special Summon 1 "Mystical Shine Ball"
 from your hand or Deck.」；代价还可以是把自己墓地的怪兽除外，记为 `cost := .banish 只数 条件`：未来侍、宝石骑士·堇青），
 或者是一个从场上发动的诱发即时效果的效果怪兽（比如陷阱处理班 A组的「When your opponent activates a Trap Card, Tribute this face-up card to negate the activation of the Trap Card and destroy it.」、
@@ -297,6 +298,18 @@ it can attack once again in a row」（只再 1 次可以继续攻击）是诱�
 「from your hand or Deck」（真红眼看破）是 `hand := true, deck := true`；只写「from your Deck」的（投石攻击、侵略的手段）是 `deck := true`；
 「send a total of 2 "Fire Fist" / "Fire Formation" cards」（杀炎星-牛逵）是 `n := 2`；没有写「face-up」的（暗之增产工厂）再加 `down := true`，里侧表示的也可以。
 怎么处理是 `how`：默认送去墓地，「Banish 1 Level 7 monster」（七星宝刀）是 `.banish`，「reveal 1 Ritual Monster in your hand」（书灵师·炽火）是 `.reveal`。
+起动效果的代价也用这个写法（`IgnCost.pick`）：「You can send 1 face-up Continuous Spell Card you control to the Graveyard」（重力击龙）是 `field := true`、`f` 的种类是永续魔法，
+「You can send 1 face-up "Umi" you control to the GY」（海龙-泰达路斯）的 `f` 是卡名，「You can send 1 card from your hand or field to the GY」（节式阳极雷火沸动机）是 `hand := true, field := true, down := true`，
+「You can reveal 1 "Spellbook" Spell Card in your hand」（魔导弓士 拉穆尔）是 `how := .reveal`。
+「You can banish this card and 1 face-up Machine monster you control」（劫持翼龙）是 `.pair 条件 true`；「You can Tribute this card and 1 face-up Insect monster, except "Bee List Soldier"」（小蜜蜂）是 `.pair 条件`。
+起动效果的条件是 `ifs`：「If you control another "Six Samurai" monster」（六武众的先导）、「If your opponent controls a monster with 2800 or more ATK」（灰灭都的先驱）、「If you control no other monsters」（落单佣兵部队）；
+「If you control at least 2 other Cyberse monsters and have no cards in your hand」（滑动触控王冠人）里的手卡条件是 `noHand := true`，「if this card was Normal or Special Summoned this turn」（急袭猛禽-驱逐伯劳）是 `risen := true`。
+和这张卡的攻击力比较的对象是 `.vs { f, kill := true, than := some … }`：「target 1 face-up monster on the field with higher ATK than this face-up card」（流浪勇者 弗里德）是 `more := true`，
+「with DEF less than or equal to this card's ATK」（魔轰神 加尔巴斯）是 `stat := .dfn, eq := true`，「target 1 monster on the field with original ATK less than the ATK of this card」（元素英雄 雷霆巨人）是 `stat := .base`。
+
+从手卡发动的效果要把墓地的卡拿回来、特殊召唤的（先史遗产 水晶头骨、新宇宙引导者、新帝王翔风龙）还没有收录：模型里这样的效果要用掉一次 `Player.effectsLeft`，手卡的效果还没有付这个（导入器的 `UNSAFE_IN_HAND`）。
+脚本比卡文多一个条件的两张也没有收录（`NOT_YET`）：入魔巨偶虫处理时再看一次对象的等级和属性，炎之魔精 伊格尼斯在解放之前墓地就要有炎属性怪兽。
+
 把自己特殊召唤的效果多认了几种条件：「If all monsters you control are Rock-Type monsters (min. 1)」（岩石番兵）、「If you control no monsters, or if all monsters you control are Dinosaur monsters」（涂鸦兽-剑龙）、
 「If you control a Fiend Tuner」（咒炎王 爆咒）；代价多认了「Tribute 1 Level 2 or lower monster」（喷气战士）、「banish 3 "Spellbook" Spell Cards from your Graveyard」（魔导鬼士 迪亚勒）。
 场上的怪兽的「Level N or lower」要写成 `minLevel := 1, maxLevel := N`：超量怪兽、连接怪兽没有等级，不满足。
