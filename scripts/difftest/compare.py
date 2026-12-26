@@ -1217,8 +1217,8 @@ class Run:
             name = gy[t["idx"]]
             return [("code", self.ctx.code(name), SIDE[t["side"]], GRAVE, gy[:t["idx"]].count(name))], "target"
         if k == "graves":
-            # several cards in the GYs (`Effect.banishGraves`: Soul Release, Gravedigger Ghoul), by absolute side; no
-            # card with this effect has a cost that changes the GY it targets
+            # several cards in the GYs (`Effect.graves`: Soul Release, Gravedigger Ghoul, Dark Factory of Mass
+            # Production), by absolute side, counted after the cost (the discarded cards are there, too)
             return [("code", self.ctx.code(grave_after[sd][i]), SIDE[sd], GRAVE)
                     for sd in SIDE for i in t[sd]], "target"
         if k == "banished":
@@ -1320,7 +1320,10 @@ class Run:
             # its own activation (`entry` with the description)
             self.plan.append({"what": "option", "desc": self.mode_desc(a, s), "refs": []})
         if k in ("activate", "proc"):
-            hand_after.pop(a["idx"])
+            card = hand_after.pop(a["idx"])
+            if k == "activate" and self.ctx.engine.card_type(self.ctx.code(card)) & ocg.TYPE_MONSTER:
+                # an effect of a monster in the hand: it is discarded first, then the other cost (Neo Kaiser Glider)
+                grave_after[side].append(card)
         if k == "activateGrave":
             # the card banishes itself (`aux.bfgcost`, no question) or stays in the GY (`GraveFx.stay`: Divine Sword -
             # Phoenix Blade); then the other cost: discarding hand cards (Luna Light Perfume), putting them on top of

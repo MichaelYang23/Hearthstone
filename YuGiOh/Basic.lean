@@ -155,8 +155,11 @@
 * **以墓地的卡为对象加入手卡**（`Effect.recover`：魔法石采掘、魔法再生、死者转生、战士生还）：发动时以自己墓地里
   满足条件的 1 张卡为对象，结算时它还在墓地里的话加入手卡。「丢弃……，然后以……为对象」**先支付代价再选对象**，
   可以选作为代价丢弃的卡（`State.targetState`），不过支付代价之前自己墓地里就要有可以选的卡
-  （`State.costFirstOk`，官方的补充说明）。能选魔法陷阱卡的卡要有丢弃手卡的代价，否则不能发动
-  （`CardKind.effect?`，见 `TurnBound.lean`：两张这样的卡可以互相加入手卡，一回合永远不结束）；
+  （`State.costFirstOk`，官方的补充说明）。额外卡组的怪兽不加入手卡，回到额外卡组（`Player.takeBack`）；
+* **以墓地的几张卡为对象加入手卡、回到卡组**（`Effect.graves`：暗之量产工厂、假面充能、贪欲之壶、转生的预言）：
+  也是先支付代价再选对象，结算时还在墓地里的对象一起处理（「5 只……回到卡组」这些要都还在，`Graves.all`）；回到卡组的
+  卡放在卡组最下面（卡组洗切不建模），额外卡组的怪兽回到额外卡组。「然后抽 2 张」是后半句（`Card.follow`、
+  `Did.returned`），发动时卡组就要有那么多张（`Follow.deck`）；
 * **错过时点**（`State.missTiming`）：「……时，可以……」的选发效果诱发之后，又发生了别的事，就不能发动了：
   通常召唤、盖放时解放的怪兽（解放之后才召唤），作为起动效果的代价送去墓地的怪兽（之后才发动），
   连锁上的一环结算时诱发、但之后还要结算下一环的效果（包括被无效的环），「破坏，然后给与伤害」的破坏。
@@ -171,7 +174,7 @@
   结算时会让局面「变大」的怪兽效果（从墓地特殊召唤、加入手卡，让场上的卡回到手卡，特殊召唤衍生物，变成里侧守备表示：
   `TrigEffect.safe` 不成立），和只支付基本分、次数没有限制的起动效果，发动时要用掉 `Player.effectsLeft`
   （`Effect.units`、`IgnAbility.units`）：这个次数按双方的卡给，真的对局里用不完，只是让一回合内的动作数有上界（`TurnBound.lean`）；
-  手坑的效果只能是不会让局面「变大」的效果（`CardKind.effect?`，见 `TurnBound.lean`）。
+  魔法陷阱卡、手坑的效果也一样，离开手卡的卡、代价丢弃的手卡抵不过「变大」的部分时才要用掉（`Card.fee`）。
   选的卡要满足效果写的条件（`CardFilter`）：种族、属性、等级、攻击力、守备力、卡名、「通常怪兽」（古之规则、
   召唤师的技艺）、系列（E-紧急呼唤：「元素英雄」怪兽；卡通目录：「卡通」卡，包括魔法陷阱卡；
   系列按卡牌数据记在 `Card.series` 里，怪兽到了场上也带着），卡的种类（`CardSort`：怪兽卡、某种魔法卡、
@@ -686,6 +689,8 @@ inductive SpecCond where
   | noLink
   /-- 「灵摆怪兽以外的怪兽」。娱乐伙伴 手艺魔术家（解放的「娱乐伙伴」怪兽） -/
   | noPendulum
+  /-- 效果怪兽（不是通常怪兽，也不是没有效果的怪兽；墓地的二重怪兽当作通常怪兽，`Card.lying`）。救魔之标（自己墓地） -/
+  | effect
   deriving Repr, DecidableEq
 
 /-- 手卡、卡组里的卡要满足的条件：卡的种类（`sort`，默认是怪兽卡），怪兽卡的条件（「攻击力 1500 以下的地属性怪兽」
@@ -1511,6 +1516,32 @@ inductive Strikes where
   | encore (foes : Bool := false)
   deriving Repr, DecidableEq
 
+/-- 作为对象的墓地的卡去哪里（`Graves.to`）：除外，加入手卡，或者回到卡组（卡组洗切不建模：放在最下面）；
+额外卡组的怪兽不加入手卡、不回到卡组，回到额外卡组 -/
+inductive GraveTo where
+  | banish
+  | hand
+  | deck
+  deriving Repr, DecidableEq
+
+/-- 以墓地的复数的卡为对象的效果（`Effect.graves`；对象是 `Target.graves`）。
+`fs` 是要选的卡：每个条件和张数（一张卡只满足一个条件：假面充能的「英雄」怪兽和「变化」速攻魔法）；`up` 为假时每个条件
+正好选那么多，为真时最多那么多，合计至少 1 张。`side` 是谁的墓地：`some .mine` 自己的，`some .opp` 对方的，`none` 双方的 -/
+structure Graves where
+  fs : List (CardFilter × Nat)
+  up : Bool := false
+  side : Option Side := some .mine
+  to : GraveTo := .hand
+  /-- 对象有一张已经不在墓地里了的话什么都不做（ygopro：`tg:FilterCount(Card.IsRelateToEffect,nil,e)~=5 then return`）。
+  没有写的话，还在的照样处理。贪欲之壶（5 只怪兽回到卡组） -/
+  all : Bool := false
+  /-- 卡名都要不同。石油采掘 -/
+  differ : Bool := false
+  deriving Repr, DecidableEq
+
+/-- 合计最多选几张 -/
+def Graves.most (g : Graves) : Nat := (g.fs.map (·.2)).sum
+
 /--
 卡的效果：一个很小的领域专用语言。和炉石那边一样，效果是**数据**，
 它的含义只由 `Rules.lean` 里的 `State.resolve` 给出。「自己」「对方」都是相对于发动效果的一方。
@@ -1659,7 +1690,7 @@ inductive Effect where
   | search (f : CardFilter) (lock : Bool) (fromGrave : Bool)
   /-- 以自己墓地 1 张满足 `f` 的卡为对象，加入手卡。魔法石采掘、魔法再生（魔法卡），死者转生（怪兽）。
   先支付代价、再选对象（「丢弃 2 张手卡，然后以……为对象」：可以选作为代价送去墓地的卡，见 `State.activateCard`）。
-  可以选魔法陷阱卡的话（`f` 的种类不是怪兽卡），这张卡要有丢弃手卡的代价（`CardKind.effect?`，见 `TurnBound.lean`）。
+  可以选魔法陷阱卡（`f` 的种类不是怪兽卡）、又没有丢弃手卡的代价的话，发动要用掉 `Player.effectsLeft`（`Card.fee`）。
   `pile` 是对象在哪里（`Pile`）：除外状态的牙龙转生（龙族）、救援光（光属性）、混沌之种（光属性或暗属性的战士族） -/
   | recover (f : CardFilter) (pile : Pile := .grave)
   /-- 以攻击的怪兽为对象，那只怪兽的攻击力只在这次伤害计算时变成 0。雷魔神-桑迦、风魔神-修迦、水魔神-斯迦 -/
@@ -1685,16 +1716,18 @@ inductive Effect where
   /-- 以对方墓地 1 张满足 `f` 的卡为对象，除外（结算时它还在墓地里的话）。D.D.乌鸦、卡片除外士。
   对方墓地里没有满足条件的卡时不能发动 -/
   | banishGrave (f : CardFilter)
-  /-- 以对方墓地（`both` 为真时：双方的墓地）最多 `n` 张（至少 1 张）满足 `f` 的卡为对象，一起除外（`Target.graves`）。
-  结算时还在墓地里的对象除外，已经不在了的不管（ygopro：`GetChainInfo(0,CHAININFO_TARGET_CARDS)` 里
-  `IsRelateToEffect` 的卡 `Duel.Remove`）。魂之解放（双方的墓地，5 张）、掘墓的食尸鬼（2 只怪兽）、
-  魔弹-舞动之针（双方的墓地，3 张）、正义盟军 周期解读虫（手坑，2 只光属性怪兽） -/
-  | banishGraves (f : CardFilter) (n : Nat) (both : Bool := false)
+  /-- 以墓地的复数的卡为对象（`Graves`、`Target.graves`），一起除外、加入手卡或者回到卡组（`Graves.to`）。
+  结算时还在墓地里的对象处理，已经不在了的不管（ygopro：`GetChainInfo(0,CHAININFO_TARGET_CARDS)` 里
+  `IsRelateToEffect` 的卡；`Graves.all` 的要都在）。除外：魂之解放（双方的墓地最多 5 张）、掘墓的食尸鬼（对方墓地最多 2 只
+  怪兽）、魔弹-舞动之针、正义盟军 周期解读虫（手坑）；加入手卡：暗之量产工厂（2 只通常怪兽）、来自暗黑的军势；回到卡组：
+  贪欲之壶（5 只怪兽，然后抽 2 张）、转生的预言（双方的墓地 2 张）。加入手卡、回到卡组会让局面「变大」
+  （`Effect.growth`：每张 86），发动要用掉 `Player.effectsLeft` -/
+  | graves (g : Graves)
   /-- 以场上满足 `f` 的 1 张卡为对象，回到持有者的手卡（结算时它还是满足 `f` 的表示形式的话）。强制脱出装置（场上 1 只怪兽）。
   额外卡组的怪兽回到额外卡组，下面的超量素材送去墓地，连着它的装备卡（暗之咒缚、过早的埋葬）送去墓地；
   活死人的呼声、六芒星之咒缚只在它的怪兽被破坏时才破坏，不连着怪兽留在场上（`State.release`）。回到手卡不是送去墓地，
   「送去墓地时」的效果不诱发。会让局面「变大」（`Effect.safe`、`Effect.growth`）：只能选盖放的魔法陷阱卡时安全，
-  能选表侧表示的魔法陷阱卡时要有丢弃手卡的代价（`CardKind.effect?`） -/
+  能选表侧表示的魔法陷阱卡、又没有丢弃手卡的代价的话，发动要用掉 `Player.effectsLeft`（`Card.fee`） -/
   | bounce (f : FieldFilter)
   /-- 以场上的复数的卡为对象，一起回到持有者的手卡（`Target.cards`，和 `destroyCards` 一样：第 `k` 张对象满足 `fs` 的
   第 `k` 个条件，`upTo` 为真时是「最多 `fs.length` 张」）。结算时还在场上、还是对象的条件里的表示形式的回到手卡，不在了的
@@ -1872,7 +1905,7 @@ def Effect.aims : Effect → Bool
   | .setStat z => z.targeted
   | .pump _ | .toFaceDown | .toAttack | .repos .. | .reborn .. | .removeSpellTrap _ | .attach .. | .destroyMonster ..
   | .destroyCard .. | .destroyCards .. | .bounce _ | .bounceCards .. | .recover .. | .banishGrave _
-  | .banishGraves .. | .control ..
+  | .graves _ | .control ..
   | .swap .. | .swapSelf | .sendMonster _ | .jam .. | .halfHurt .. => true
   | .ward (.one ..) _ => true
   | e => e.aimsEvent
@@ -1882,7 +1915,7 @@ def Effect.aims : Effect → Bool
 让二重怪兽变成再度召唤的状态（力量解放：又有效果可以发动了）、
 从墓地特殊召唤（死者苏生，可以从墓地特殊召唤的 `summonCard`）、从墓地加入手卡（可以从墓地检索的 `search`、以墓地的卡为对象的 `recover`）
 和让怪兽或表侧表示的卡回到手卡（`bounce`：盖放的魔法陷阱卡回到手卡不变大；`negateSummon _ .hand`：召唤被无效的怪兽回到手卡）
-以外都是。双方各选 1 只怪兽交换（`trade`）、双方各自从手卡选卡（`deal`）也不算：它们不让局面变大，但是要选两次，
+以外都是；把墓地的几张卡加入手卡、回到卡组（`graves`）也不是，除外是。双方各选 1 只怪兽交换（`trade`）、双方各自从手卡选卡（`deal`）也不算：它们不让局面变大，但是要选两次，
 第一次选完换成「安全」的 `cede`、`dealt`，这样每次选预算都减少。
 怪兽的效果不是这样的话，发动时要用掉「会让局面变大的效果」的次数（`Player.effectsLeft`、`Effect.units`） -/
 def Effect.safe : Effect → Bool
@@ -1891,20 +1924,24 @@ def Effect.safe : Effect → Bool
   | .search _ _ g => !g
   | .bounce f => !f.monsters && !f.faceUp
   | .tokens .. | .trade .. | .deal .. | .bounceCards .. | .rouse => false
+  | .graves g => g.to == .banish
   | _ => true
 
 /-- 效果结算时预算最多增加多少（见 `TurnBound.lean`）：「安全」的效果 0；从墓地把魔法陷阱卡加入手卡（`recover`、
 可以从墓地检索的 `search`，种类不只是怪兽卡）86；让场上的卡回到手卡（`bounce`）：怪兽（离场的怪兽至少带走 4）、盖放的卡 82，
-能选表侧表示的魔法陷阱卡的话 86；让最多 `n` 张卡回到手卡（`bounceCards`）`86 * n`；其他 82 -/
+能选表侧表示的魔法陷阱卡的话 86；让最多 `n` 张卡回到手卡（`bounceCards`）`86 * n`；墓地的 `n` 张卡加入手卡、回到卡组
+（`graves`）也是 `86 * n`；其他 82 -/
 def Effect.growth (e : Effect) : Nat :=
   match e with
   | .recover f _ | .search f _ true => if f.sort == .monster then 82 else 86
   | .bounce f => if !f.monsters && !f.faceUp then 0 else if f.spellTraps && f.faceUp then 86 else 82
   | .bounceCards fs _ => 86 * fs.length
+  | .graves g => if g.to == .banish then 0 else 86 * g.most
   | _ => 82 * (!e.safe).toNat
 
 /-- 怪兽的效果 `e` 发动一次用掉多少「会让局面变大的效果」的次数（`Player.effectsLeft`；每次在预算里算 90，放得下结算时
-增加的 86）：「安全」的效果 0，别的一般是 1，让最多 `n` 张卡回到手卡的（`bounceCards`）是 `n` -/
+增加的 86）：「安全」的效果 0，别的一般是 1，让最多 `n` 张卡回到手卡的（`bounceCards`）、把墓地的 `n` 张卡加入手卡或者
+放回卡组的（`graves`）差不多是 `n` -/
 def Effect.units (e : Effect) : Nat := (e.growth + 85) / 86
 
 /-- 包含特殊召唤怪兽的效果（神之警告能无效这样的发动，`NegAlt.summons`）：死者苏生、从手卡·卡组·墓地特殊召唤
@@ -2049,6 +2086,9 @@ inductive Did where
   | picked (f : CardFilter := { sort := .any })
   /-- 作为对象的怪兽的表示形式改变了。武神器-生 -/
   | turned
+  /-- 有卡回到卡组（额外卡组）了（ygopro：`g:FilterCount(Card.IsLocation,nil,LOCATION_DECK+LOCATION_EXTRA)` 大于 0）。
+  贪欲之壶、薰风的旋风 -/
+  | returned
   /-- 对象送去墓地了（衍生物、灵摆怪兽不去墓地；ygopro 的 `tc:IsLocation(LOCATION_GRAVE)`）。给恶魔的贡物 -/
   | buried
   deriving Repr, DecidableEq
@@ -2112,7 +2152,9 @@ structure Follow where
   hand : Option CardFilter := none
   /-- 发动时自己的卡组要有和对象同名的卡。世代交替 -/
   twin : Bool := false
-  /-- 后半句从手卡特殊召唤怪兽：发动时自己的主要怪兽区就要有空位（和 `hand` 一起用）。给恶魔的贡物 -/
+  /-- 发动时自己的卡组要有满足它的卡。薰风的旋风（守备力 1000 以下的「薰风」怪兽） -/
+  seek : Option CardFilter := none
+  /-- 后半句从手卡、卡组特殊召唤怪兽：发动时自己的主要怪兽区就要有空位。给恶魔的贡物、薰风的旋风 -/
   room : Bool := false
   deriving Repr, DecidableEq
 
@@ -2156,8 +2198,8 @@ inductive TrigEffect where
   | sweep (w : Sweep)
   /-- 盖放的魔法·陷阱卡全部回到手卡（`Effect.bounceSets`）。宝石骑士·紫晶（双方的） -/
   | bounceSets (mine opp : Bool)
-  /-- 以对方墓地（`both` 为真时：双方的墓地）最多 `n` 张满足 `f` 的卡为对象，除外（`Effect.banishGraves`）。夜尽巫师 -/
-  | banishGraves (f : CardFilter) (n : Nat) (both : Bool := false)
+  /-- 以墓地的复数的卡为对象，除外、加入手卡或者回到卡组（`Effect.graves`）。夜尽巫师（对方墓地最多 5 张除外） -/
+  | graves (g : Graves)
   /-- 以对方场上满足 `f` 的 1 只怪兽为对象，得到控制权（`Effect.control`）。恶魔驯服者、龙骑手、地灵使 奥丝、
   No.11 巨眼、爬虫妖蛇 -/
   | control (f : MonsterFilter) (h : Take := {})
@@ -2286,7 +2328,7 @@ def TrigEffect.toEffect : TrigEffect → Effect
   | .search f l g => .search f l g
   | .destroyCard f b q => .destroyCard f b 0 q
   | .banishGrave f => .banishGrave f
-  | .banishGraves f n b => .banishGraves f n b
+  | .graves g => .graves g
   | .sweep w => .sweep w
   | .bounceSets a b => .bounceSets a b
   | .control f h => .control f h
@@ -3106,7 +3148,7 @@ structure BattleMod where
 `share`：「这个卡名的效果 1 回合只能有 1 次使用其中任意 1 个」：用了以后这回合这个卡名的卡也不能发动
 （`Player.locked`，和 `Card.once` 一起）。妖怪筑巢的祠堂；
 `apart`：「这个卡名的各效果 1 回合各能使用 1 次」的魔法·陷阱卡：卡的发动（`Card.once`）和墓地的效果分开数，发动过这张卡
-也能发动墓地的效果（不看 `Player.locked`）。英豪使者、食光之龙辉巧、魔救之合缘；
+也能发动墓地的效果（不看 `Player.locked`）。怪兽从手卡发动的效果和它别的效果总是分开数（`Card.lockKey`）。英豪使者、食光之龙辉巧、魔救之合缘；
 `follow`：接着处理的效果（`Follow`）。自奏圣乐·嬉游曲恶魔（这回合不是暗属性怪兽不能特殊召唤）。
 发动的是效果，不是卡的发动：魔法陷阱卡的墓地的效果不能被「魔法·陷阱卡的发动」的反击陷阱无效，也不算陷阱卡的发动
 （`Link.spellFx`）；怪兽卡的是怪兽的效果 -/
@@ -3127,6 +3169,10 @@ structure GraveFx where
   apart : Bool := false
   follow : Option Follow := none
   deriving Repr, DecidableEq
+
+/-- 发动一次用掉多少 `Player.effectsLeft`：至少 1；效果让局面「变大」（`Effect.growth`）得多的话更多（摇海鱼 枯叶海龙：
+3 只怪兽回到卡组），后半句要再选一次卡的（`Follow.picks`）多算 1 -/
+def GraveFx.units (g : GraveFx) : Nat := max 1 ((g.effect.growth + (g.follow.any Follow.picks).toNat + 85) / 86)
 
 /-- 魔法陷阱卡从场上送去墓地时诱发的效果（`Card.leaveFx`；除外不算，见 `Card.leaveFires`）。
 在墓地里由送去墓地时控制它的一方发动，和怪兽的诱发效果一样排队（`State.pending`）；是魔法陷阱卡的效果
@@ -4257,7 +4303,8 @@ structure Player where
   /-- 这回合自己场上满足条件的怪兽有的保护（`WardFor.field`）和给它的效果：之后上场的怪兽也有，
   不受那个效果影响的怪兽没有 -/
   shelters : List (MonsterFilter × Ward × Option Source) := []
-  /-- 这回合不能发动的卡名（三眼怪、黑森林的魔女加入手卡的卡；已经发动过的「1 回合只能发动 1 张」的卡） -/
+  /-- 这回合不能发动的卡名（三眼怪、黑森林的魔女加入手卡的卡；已经发动过的「1 回合只能发动 1 张」的卡；
+  怪兽从手卡发动的「1 回合 1 次」的效果记的名字见 `Card.lockKey`） -/
   locked : List String := []
   /-- 这回合发动过的卡的誓约（`Card.oath`）：其中有一个禁止的事，这回合就不能做。
   一次发动记一个，发动被无效的话去掉那一个 -/
@@ -4508,7 +4555,7 @@ inductive Ref where
   /-- 除外状态的卡（`side` 一方的第 `idx` 张，卡本身是 `card`）；特殊召唤的话放在 `zone`
   （`Effect.reborn`、`Effect.recover` 的 `pile`） -/
   | banished (side : Side) (idx : Nat) (card : Card) (zone : Zone := .main)
-  /-- 双方墓地的这几张卡（回合玩家的、对手的，每张是位置和卡本身；`Effect.banishGraves`） -/
+  /-- 双方墓地的这几张卡（回合玩家的、对手的，每张是位置和卡本身；`Effect.graves`） -/
   | graves (mine opp : List (Nat × Card))
   /-- 编号为 `a` 和 `b` 的怪兽交换控制权（`Effect.swap`、`Effect.swapSelf`）：`a` 放在对方那边的 `z`，`b` 放在 `w` -/
   | swap (a : Nat) (z : Zone) (b : Nat) (w : Zone)
@@ -4765,7 +4812,7 @@ inductive Target where
   以除外状态的怪兽为对象特殊召唤、加入手卡的卡（`Effect.reborn`、`Effect.recover` 的 `pile`） -/
   | banished (side : Side) (idx : Nat) (zone : Zone := .main)
   /-- 回合玩家的墓地的第 `mine` 这几张卡和对手的墓地的第 `opp` 这几张卡（编号从小到大），以墓地的复数的卡为对象的效果
-  （`Effect.banishGraves`） -/
+  （`Effect.graves`） -/
   | graves (mine opp : List Nat)
   /-- 回合玩家的第 `mine` 只怪兽和对手的第 `opp` 只怪兽交换控制权（`Effect.swap`）：回合玩家的放在对手的 `z`，
   对手的放在回合玩家的 `w`（连接怪兽选主要怪兽区的一格 `.col c`，其他怪兽是 `.main`） -/
@@ -5169,21 +5216,6 @@ def MonsterSpec.units (m : MonsterSpec) : Nat :=
     ((m.quick.map QuickAbility.units).getD 0) + ((m.rise.map Rise.units).getD 0) +
     ((m.watch.map Watch.units).getD 0) + (if m.attackAll then 1 else 0) + ((m.burial.map Burial.units).getD 0)
 
-/-- 这张卡让双方这回合能多发动几次「会让局面变大的效果」（`Player.effectsLeft`）：有墓地的效果的话 1 次
-（发动时这张卡除外，不会回来），有这样的怪兽效果、场上的魔法陷阱卡自己的效果（`FieldFx.units`、`FieldTrig.units`）、
-从场上送去墓地时的效果（`Card.leaveFx`）的话每个算发动 16 次 -/
-def Card.uses (c : Card) : Nat :=
-  c.graveAbility.isSome.toNat + 16 * (c.fieldFx.map FieldFx.units).sum +
-      16 * (c.fieldTrig.map FieldTrig.units).sum + 16 * ((c.leaveFx.map LeaveFx.units).getD 0) + match c.kind with
-    | .monster spec => 16 * spec.units
-    | _ => 0
-
-/-- 一名玩家的卡的 `Card.uses` 加起来（手卡、卡组、墓地、除外的卡、额外卡组、场上的卡和超量素材） -/
-def Player.uses (p : Player) : Nat :=
-  let n := fun (l : List Card) => (l.map Card.uses).sum
-  n p.hand + n p.deck + n p.grave + n p.banished + n p.extra + n p.extraUp + n (p.monsters.map Monster.toCard) +
-    n (p.spellTraps.map SetCard.card) + n (p.monsters.flatMap fun m => m.xyzMats.map Prod.fst)
-
 /-- 衍生物的样子：通常怪兽 -/
 def TokenSpec.spec (t : TokenSpec) : MonsterSpec :=
   { level := t.level, atk := t.atk, dfn := t.dfn, race := t.race, attr := t.attr, normal := true }
@@ -5224,23 +5256,47 @@ def CardKind.isEquip : CardKind → Bool
   | .spell .equip .. => true
   | _ => false
 
-/-- 发动时结算的效果（没有手坑效果的怪兽卡不能发动）。手坑只支持「安全」的效果（`Effect.safe`）：
-不安全的效果放在手坑上可能让一回合永远不结束（丢弃这张卡发动，再把它从墓地加入手卡），这样的手坑不能发动。
-从墓地把魔法陷阱卡加入手卡的魔法陷阱卡（`Effect.growth` 是 86）要有丢弃手卡的代价，否则不能发动：
-两张这样的卡可以互相加入手卡，一回合永远不结束（见 `TurnBound.lean`）。让几张卡一起回到手卡的效果（`Effect.bounceCards`）
-只有怪兽的效果能用 -/
+/-- 发动时结算的效果（没有手坑效果的怪兽卡不能发动） -/
 def CardKind.effect? : CardKind → Option Effect
-  | .monster spec => spec.handTrap.bind fun h => if h.2.safe then some h.2 else none
-  | .spell _ e c _ => if e.growth ≤ 82 || (0 < c.cards && e.growth ≤ 86) then some e else none
-  | .trap _ _ e c _ => if e.growth ≤ 82 || (0 < c.cards && e.growth ≤ 86) then some e else none
+  | .monster spec => spec.handTrap.map (·.2)
+  | .spell _ e _ _ | .trap _ _ e _ _ => some e
 
-/-- 「从以下效果选择 1 个发动」的卡的第 `k + 2` 个效果（`Card.alt` 的第 `k` 个），和第 1 个效果（`CardKind.effect?`）
-一样：怪兽卡（手坑）没有；从墓地把魔法陷阱卡加入手卡的效果要有丢弃手卡的代价 -/
+/-- 「从以下效果选择 1 个发动」的卡的第 `k + 2` 个效果（`Card.alt` 的第 `k` 个）；怪兽卡（手坑）没有 -/
 def Card.altEffect (c : Card) (k : Nat) : Option Effect :=
   match c.kind with
   | .monster _ => none
+  | _ => c.alt[k]?
+
+/-- 发动卡 `c` 的效果 `e` 要用掉多少「会让局面变大的效果」的次数（`Card.fee`）。魔法陷阱卡离开手卡、场上（预算 86），
+抵得过效果让预算增加的 82；有丢弃手卡的代价的话还抵得过 86。抵不过，或者后半句还要再选一次卡（`Follow.picks`）的话，
+和怪兽的效果一样是 `Effect.units`；手坑也是（「安全」的效果是 0） -/
+def Card.feeOf (c : Card) (e : Effect) : Nat :=
+  match c.kind with
+  | .monster _ => e.units
   | .spell _ _ co _ | .trap _ _ _ co _ =>
-    c.alt[k]?.bind fun e => if e.growth ≤ 82 || (0 < co.cards && e.growth ≤ 86) then some e else none
+    if (e.growth ≤ 82 || (0 < co.cards && e.growth ≤ 86)) && (e.safe || !c.follow.any Follow.picks) then 0 else e.units
+
+/-- 发动卡 `c`（从手卡，或者盖放的）要用掉多少「会让局面变大的效果」的次数（`Player.effectsLeft`；「从以下效果选择
+1 个发动」的卡按用得最多的算）：真的对局里用不完，只是让一回合内的动作数有上界（`TurnBound.lean`）。
+死者苏生、死者转生、魔法石采掘这些不用（离开手卡的卡、代价抵得过）；暗之量产工厂（2 只怪兽加入手卡）、贪欲之壶用掉的次数
+和卡的张数差不多。不用掉的话，两张能互相加入手卡的卡会让一回合永远不结束 -/
+def Card.fee (c : Card) : Nat :=
+  c.alt.foldl (fun n e => max n (c.feeOf e)) ((c.kind.effect?.map c.feeOf).getD 0)
+
+/-- 这张卡让双方这回合能多发动几次「会让局面变大的效果」（`Player.effectsLeft`）：有墓地的效果的话发动 1 次的
+（`GraveFx.units`；发动时这张卡除外，不会回来），发动这张卡（`Card.fee`）、场上的魔法陷阱卡自己的效果
+（`FieldFx.units`、`FieldTrig.units`）、从场上送去墓地时的效果（`Card.leaveFx`）的话每个算发动 16 次 -/
+def Card.uses (c : Card) : Nat :=
+  ((c.graveAbility.map GraveFx.units).getD 0) + 16 * c.fee + 16 * (c.fieldFx.map FieldFx.units).sum +
+      16 * (c.fieldTrig.map FieldTrig.units).sum + 16 * ((c.leaveFx.map LeaveFx.units).getD 0) + match c.kind with
+    | .monster spec => 16 * spec.units
+    | _ => 0
+
+/-- 一名玩家的卡的 `Card.uses` 加起来（手卡、卡组、墓地、除外的卡、额外卡组、场上的卡和超量素材） -/
+def Player.uses (p : Player) : Nat :=
+  let n := fun (l : List Card) => (l.map Card.uses).sum
+  n p.hand + n p.deck + n p.grave + n p.banished + n p.extra + n p.extraUp + n (p.monsters.map Monster.toCard) +
+    n (p.spellTraps.map SetCard.card) + n (p.monsters.flatMap fun m => m.xyzMats.map Prod.fst)
 
 /-- 以 `t` 为对象发动卡 `c` 时发动的效果和它的对象：`.alt k`、`.altAt k t'` 是第 `k + 2` 个效果（`Card.altEffect`），
 没有对象、对象是 `t'`；别的是第 1 个效果（`CardKind.effect?`），对象是 `t`。

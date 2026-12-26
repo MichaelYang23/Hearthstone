@@ -66,7 +66,7 @@ theorem State.regrip_id {s : State} (h : (s.me.monsters ++ s.opp.monsters).all (
 /-- 取对象的效果 -/
 def TrigEffect.targeted : TrigEffect → Bool
   | .destroyMonster .. | .destroySpellTrap | .destroyCards .. | .pump _ | .destroyCard .. | .banishGrave _
-  | .banishGraves .. | .control .. | .repos .. | .recover .. | .reborn .. | .swap .. | .swapSelf
+  | .graves _ | .control .. | .repos .. | .recover .. | .reborn .. | .swap .. | .swapSelf
   | .bounce _ | .bounceCards .. | .toFaceDown
   | .sendMonster _ | .jam .. | .halfHurt .. | .ward (.one ..) _ => true
   | .setStat z => z.targeted
@@ -79,7 +79,7 @@ def IgnEffect.targeted : IgnEffect → Bool
 
 def Effect.targeted : Effect → Bool
   | .pump _ | .toFaceDown | .toAttack | .reborn .. | .removeSpellTrap _ | .attach .. | .destroyMonster ..
-  | .destroyCard .. | .destroyCards .. | .recover .. | .banishGrave _ | .banishGraves .. | .bounce _ | .bounceCards ..
+  | .destroyCard .. | .destroyCards .. | .recover .. | .banishGrave _ | .graves _ | .bounce _ | .bounceCards ..
   | .control _ _
   | .repos .. | .ward (.one ..) _ | .swap .. | .swapSelf | .sendMonster _ | .jam .. | .halfHurt .. => true
   | .setStat z => z.targeted
@@ -1206,7 +1206,7 @@ theorem mem_combos_of_sorted : ∀ {l ts : List Nat}, l.Pairwise (· < ·) → s
       · exact h2
 
 /-- `Player.gravesOk` 的编号是墓地里满足条件的卡的一种选法 -/
-theorem Player.mem_graveHits {p : Player} {f : CardFilter} {is : List Nat} (h : p.gravesOk f is = true) :
+theorem Player.mem_graveHits {p : Player} {f : Graves} {is : List Nat} (h : p.gravesOk f is = true) :
     is ∈ combos is.length (graveHits f p.grave) := by
   simp only [Player.gravesOk, Bool.and_eq_true] at h
   refine mem_combos_of_sorted (List.pairwise_lt_range.filter _) h.1 fun i hi => ?_
@@ -1219,16 +1219,30 @@ theorem Player.mem_graveHits {p : Player} {f : CardFilter} {is : List Nat} (h : 
 theorem State.refFor_graves_mem {s : State} {who : Side} {e : Effect} {is js : List Nat} {r : Option Ref}
     (h : s.refFor who e (some (.graves is js)) = some r) : some (Target.graves is js) ∈ s.multiChoices e := by
   cases e <;> simp only [State.refFor, reduceCtorEq] at h
-  rename_i f n b
-  cases who <;> simp only at h
-  all_goals
-    split at h
-    · rename_i hc
-      simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
-      obtain ⟨⟨⟨⟨h1, h2⟩, -⟩, hle⟩, -⟩ := hc
-      simp only [State.multiChoices, List.mem_flatMap, List.mem_range, List.mem_map]
-      exact ⟨is.length, by omega, is, Player.mem_graveHits h1, js.length, by omega, js, Player.mem_graveHits h2, rfl⟩
-    · contradiction
+  rename_i g
+  split at h
+  · rename_i hc
+    simp only [Bool.and_eq_true] at hc
+    obtain ⟨⟨⟨⟨h1, h2⟩, hsize⟩, hside⟩, -⟩ := hc
+    have hle : is.length + js.length ≤ g.most := by
+      have hs := hsize
+      simp only [Graves.sizeOk, Bool.and_eq_true] at hs
+      have hs := hs.2
+      split at hs
+      · simpa using hs
+      · simp only [beq_iff_eq] at hs
+        omega
+    have hz : (g.side.isNone || is.length == 0 || js.length == 0) = true := by
+      cases hg : g.side with
+      | none => rfl
+      | some w =>
+        simp only [Graves.sideOk, hg, Option.all_some, List.isEmpty_iff] at hside
+        split at hside <;> simp [hside]
+    simp only [State.multiChoices, List.mem_flatMap, List.mem_range]
+    refine ⟨is.length, by omega, js.length, by omega, ?_⟩
+    simp only [hsize, hz, Bool.and_self, ↓reduceIte, List.mem_flatMap, List.mem_map]
+    exact ⟨is, Player.mem_graveHits h1, js, Player.mem_graveHits h2, rfl⟩
+  · contradiction
 
 /-- 场上第 `i` 只怪兽可以放的位置 `z`，在 `State.takeSpots` 里 -/
 theorem State.mem_takeSpots {s : State} {side : Side} {i : Nat} {m : Monster} {z : Zone}

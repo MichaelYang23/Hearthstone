@@ -766,10 +766,22 @@ theorem State.ZonesOk.noteGrave {s : State} {side : Side} {gs : List Nat} (h : s
     (s.noteGrave side gs).ZonesOk :=
   State.ZonesOk.players h rfl rfl
 
-/-- 墓地的卡一起除外（`State.exile`）不改变场上的卡 -/
-theorem State.ZonesOk.exile {s : State} {side : Side} {xs : List (Nat × Card)} (h : s.ZonesOk) :
-    (s.exile side xs).ZonesOk :=
-  State.ZonesOk.noteGrave (State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h)
+theorem Player.liftGrave_field (p : Player) (to : GraveTo) (gs : List Nat) :
+    (p.liftGrave to gs).monsters = p.monsters ∧ (p.liftGrave to gs).spellTraps = p.spellTraps := by
+  cases to <;> exact ⟨rfl, rfl⟩
+
+/-- 墓地的卡一起除外、加入手卡或者回到卡组（`State.exile`）不改变场上的卡 -/
+theorem State.ZonesOk.exile {s : State} {side : Side} {xs : List (Nat × Card)} {to : GraveTo} (h : s.ZonesOk) :
+    (s.exile side xs to).ZonesOk :=
+  State.ZonesOk.noteGrave (State.ZonesOk.modifyPlayer (fun p => (p.liftGrave_field _ _).1)
+    (fun p => (p.liftGrave_field _ _).2) h)
+
+theorem State.ZonesOk.sendGraves {s : State} {g : Graves} {xs ys : List (Nat × Card)} (h : s.ZonesOk) :
+    (s.sendGraves g xs ys).ZonesOk := by
+  unfold State.sendGraves
+  split
+  · exact h
+  · exact State.ZonesOk.exile (State.ZonesOk.exile h)
 
 /-- 记下离开除外状态的卡（`State.noteBan`）不改变场上的卡 -/
 theorem State.ZonesOk.noteBan {s : State} {side : Side} {gs : List Nat} (h : s.ZonesOk) :
@@ -1243,9 +1255,9 @@ theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option 
           · zones_tac
         · zones_tac
       · zones_tac
-  | banishGraves f n b =>
+  | graves g =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve]
-    case some.graves => exact State.ZonesOk.exile (State.ZonesOk.exile h)
+    case some.graves => exact State.ZonesOk.sendGraves h
     all_goals zones_tac
   | banishGrave f =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
@@ -2133,8 +2145,10 @@ theorem Player.payFor_zones (p : Player) (fromHand : Bool) (i : Nat) (c : Card) 
   have h1 := Cost.pay_spellTraps c.kind.cost d (p.leave fromHand i c)
   have h2 := (Cost.pay_frame c.kind.cost d (p.leave fromHand i c)).2.2
   have h3 := (Player.leave_frame p fromHand i c).2.2
+  have hs : ∀ (q : Player) n, (q.spend n).spellTraps = q.spellTraps := fun _ _ => rfl
   unfold Player.payFor
-  rw [Player.swear_spellTraps, Player.swear_monsters, Player.lockName_spellTraps, Player.lockName_monsters, h1, h2, h3]
+  rw [Player.swear_spellTraps, Player.swear_monsters, Player.lockName_spellTraps, Player.lockName_monsters, hs,
+    Player.spend_monsters, h1, h2, h3]
   refine ⟨?_, rfl⟩
   unfold Player.leave
   cases fromHand

@@ -959,8 +959,8 @@ theorem puzzle169_rules :
 * 电虫、傀儡植物、傀儡虫：以对方场上 1 只表侧表示的指定种族的怪兽为对象（`c:IsFaceup() and c:IsRace(...)`），
   得到它的控制权直到结束阶段（`Duel.GetControl(tc,tp,PHASE_END,1)`，`Effect.control`；结算时再检查表侧表示和种族）。
 
-垃圾食人魔的「这个卡名的效果 1 回合只能使用 1 次」（`SetCountLimit(1,18698739)`，`Card.once`）：发动时记下卡名，
-被无效也算用过（`State.resolveBody_negated_monster_locked`）。 -/
+垃圾食人魔的「这个卡名的效果 1 回合只能使用 1 次」（`SetCountLimit(1,18698739)`，`Card.once`）：发动时记下名字
+（`Card.lockKey`），被无效也算用过（`State.resolveBody_negated_monster_locked`）。 -/
 
 /-! ## 残局 170：侏罗纪世界
 
@@ -1040,13 +1040,13 @@ theorem garbageOgre_once :
     ((State.setup { hand := [garbageOgre, garbageOgre], deck := [garbageLord, garbageLord] } {}).run
       [.activate 0 none, .pass, .pass, .choose (some (.deck 0 false))]).map
       (fun s => (s.me.hand.map (·.name), s.me.locked, (s.step (.activate 0 none)).isSome)) =
-      some (["垃圾食人魔", "垃圾王"], ["垃圾食人魔"], false) ∧
+      some (["垃圾食人魔", "垃圾王"], ["垃圾食人魔（手卡）"], false) ∧
     ((State.setup { hand := [garbageOgre, garbageOgre], deck := [garbageLord, garbageLord] }
       { hand := [kozaky], spellTraps := [divineWrath.toSet] }).run
       [.activate 0 none, .activateSet 0 none [0], .pass, .pass]).map
       (fun s => (s.me.hand.map (·.name), s.me.deck.length, s.opp.grave.map (·.name), s.me.locked, s.window.isNone,
         (s.step (.activate 0 none)).isSome)) =
-      some (["垃圾食人魔"], 2, ["平庸鬼", "天罚"], ["垃圾食人魔"], true, false) := by decide
+      some (["垃圾食人魔"], 2, ["平庸鬼", "天罚"], ["垃圾食人魔（手卡）"], true, false) := by decide
 
 /-! # 第五十二部分：破坏攻击力最高（最低）的 1 只怪兽
 

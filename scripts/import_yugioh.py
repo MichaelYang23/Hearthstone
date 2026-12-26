@@ -943,7 +943,7 @@ ATTR_RE = "(?:" + "|".join(ATTR_LEAN) + ")"
 
 
 def lean_filter(who: str | None = None, **extra: str) -> str:
-    """A `MonsterFilter` for the Types or the Attribute named in `who` (None: any monster)."""
+    """A `MonsterFilter` for the Types and the Attributes named in `who` (None: any monster)."""
     fields = []
     if who and "Gemini" in who:
         if who.strip() != "Gemini":
@@ -953,9 +953,11 @@ def lean_filter(who: str | None = None, **extra: str) -> str:
         attrs = re.findall(ATTR_RE, who)
         if attrs:
             fields.append("attrs := [" + ", ".join("." + ATTR_LEAN[a] for a in attrs) + "]")
-        else:
-            fields.append("races := [" + ", ".join("." + RACE_LEAN[r] for r in re.findall(RACE_RE, who))
-                          + "]")
+        races = re.findall(RACE_RE, who)
+        if races and "races" not in extra:
+            fields.append("races := [" + ", ".join("." + RACE_LEAN[r] for r in races) + "]")
+        if not attrs and not races:
+            raise Unsupported(who)
     fields += [f"{k} := {v}" for k, v in extra.items()]
     return "{ " + ", ".join(fields) + " }" if fields else "{}"
 
@@ -1379,9 +1381,8 @@ SPELL_TEMPLATES += [
 ]
 # "target 1 ... in your GY; add it to your hand" (`Effect.recover`): the cost ("Discard 2 cards, then", "Send 2 Spells
 # from your hand to the GY, then", `Cost.discard`) is paid before the target is chosen, so a discarded card can be
-# the target. A card that can target a Spell/Trap must have a discard cost (`CardKind.effect?`: two such cards without
-# one could add each other back forever), so one without a cost whose target is not limited to monsters ("Target 1
-# card in your GY") is left out; Ancient Gear Workshop and The Warrior Returning Alive target monsters.
+# the target. A card that can target a Spell/Trap without a discard cost spends `Player.effectsLeft` (`Card.fee`: two
+# such cards could add each other back forever).
 RECOVER_COST = r"(?:(?:Discard (\d+) cards?|Send (\d+) Spells? from your hand to the (?:GY|Graveyard)), then t|T)"
 
 
@@ -1397,15 +1398,111 @@ def recover_spell(m: re.Match) -> tuple[str, str | None]:
         return effect, f".discard {m[1]}"
     if m[2]:
         return effect, f".discard {m[2]} {{ sort := .spell none }}"
-    if m[6].removesuffix(" Card") not in ("monster", "Normal Monster"):
-        raise Unsupported(f"recover {m[5]} {m[6]} without a cost")
     return effect, None
+
+
+# Several cards in the GY as targets (`Effect.graves`, `TrigEffect.graves`, `Graves`), and the single ones no other
+# template has: "target 5 monsters in your GY; shuffle all 5 into the Deck", "target up to 2 cards in your opponent's
+# GY; banish them", "Target 1 "HERO" monster and 1 "Change" Quick-Play Spell Card in your Graveyard; add them to your
+# hand." What the scripts have in common: `IsExistingTarget` and `SelectTarget` with LOCATION_GRAVE of the player
+# (`gvs`; "the GY(s)", "any GY(s)", "either GY": both), `IsAbleToHand`/`IsAbleToDeck` (Extra Deck monsters go back to
+# the Extra Deck) and, at resolution, the targets still there (`IsRelateToEffect`). "all 5", "both": nothing happens
+# unless all of them are still there (`tg:FilterCount(Card.IsRelateToEffect,nil,e)~=5`, `Graves.all`).
+GRAVES = (r'arget (?P<gvu>up to )?(?P<gvw>\d (?:[^;."]|"[^"]+")+?) (?:in|from) '
+          r"(?P<gvs>your|your opponent's|their|the|any|either(?: player's)?) (?:GYs?|Graveyards?)(?:\(s\))?"
+          r"(?P<gvd> with different names)?(?P<gvx>,? except [^;]+)?(?:;|\.|,? and) "
+          r"(?P<gva>(?:[Aa]dd|[Rr]eturn|[Ss]huffle|[Bb]anish) (?P<gvt>it|them|both(?: those)?(?: targets)?|"
+          r"all \d(?: targets)?|those (?:targets|monsters|cards)|that target(?:\(s\))?)"
+          r"(?P<gvb> to (?:your|the) hand| (?:in)?to (?:the|your) (?:Extra )?Deck(?:\(s\))?|))\.")
+GRAVES_PICK = "(?:[Tt]|[Ss]elec)" + GRAVES.replace("arget ", "(?:arget|t) ", 1)
+
+
+def graves_item(what: str) -> tuple[str, int]:
+    """The `CardFilter` and the number of one kind of targets of GRAVES ("2 DARK monsters with 0 DEF", "3 non-Effect
+    Monsters with 1500 or less ATK", "1 "Change" Quick-Play Spell Card", "1 "Polymerization"")."""
+    text = re.sub(r"\b([Cc]ard|[Mm]onster|Spell|Trap)s\b", r"\1", what[2:]).replace("Monster Card", "monster")
+    if m := re.fullmatch(r'"([^"]+)"', text):
+        return name_filter(m[1]), int(what[0])
+    m = re.fullmatch(
+        rf"(?:Level (?P<lv>\d+) (?P<lo>or lower |or higher )?)?(?P<ne>non-Effect )?(?P<who>(?:{ATTR_RE} )?"
+        rf"(?:{RACES_RE})?{SERIES_RE}) ?"
+        rf"(?:(?P<how>Fusion|Synchro|Xyz|Link|Ritual|Effect) Monster|(?P<noun>{NOUN_RE}|Monster))"
+        r"(?: with (?P<sv>\d+)(?P<sl> or less)? (?P<st>ATK|DEF))?", text)
+    if not m or (m["sv"] not in (None, "0") and not m["sl"]):
+        raise Unsupported(f"in the GY: {what}")
+    extra = trig_extra(m)
+    if m["how"]:
+        extra |= {"only": f"some .{m['how'].lower()}"} if m["how"] in ("Ritual", "Effect") else \
+            {"how": f"some .{m['how'].lower()}"}
+    if m["ne"]:
+        extra["only"] = "some .plain"
+    noun = "monster" if m["how"] or m["noun"] == "Monster" else m["noun"]
+    return search_filter(m["who"], noun, **extra), int(what[0])
+
+
+def graves_effect(m: re.Match) -> str:
+    """The `Effect` (also `TrigEffect`) of a text matched with GRAVES."""
+    act = m["gva"].lower()
+    to = "banish" if act.startswith("banish") and not m["gvb"] else "hand" if m["gvb"].endswith("hand") else \
+        "deck" if m["gvb"].endswith(("Deck", "Deck(s)")) else None
+    side = {"your": "mine", "your opponent's": "opp", "their": "opp"}.get(m["gvs"])
+    what, differ = m["gvw"], bool(m["gvd"])
+    if to is None or (to == "hand") != (m["gvb"].endswith("hand")) or (to == "hand" and side != "mine"):
+        raise Unsupported(m[0])
+    if what.endswith(" with different names"):
+        what, differ = what.removesuffix(" with different names"), True
+    items = [graves_item(x) for x in re.split(r" and (?=\d )", what)]
+    if m["gvx"]:
+        if len(items) > 1:
+            raise Unsupported(m[0])
+        f = items[0][0]
+        if re.fullmatch(r",? except Link Monsters?", m["gvx"]) and "only :=" not in f:
+            more = "only := some .noLink"
+        elif re.fullmatch(EXCEPT, m["gvx"]) and "except :=" not in f:
+            more = "except := " + excepts(re.fullmatch(EXCEPT, m["gvx"]))["except"]
+        else:
+            raise Unsupported(m[0])
+        items = [("{ " + more + " }" if f == "{}" else f.removesuffix(" }") + f", {more} }}", items[0][1])]
+    if items[0][1] == 1 and len(items) == 1 and to == "hand" and not differ:
+        return f".recover {items[0][0]}"
+    # Wroughtweiler's script wants both targets still there (`GetCount()==2`), which the text does not say; the scripts
+    # of the other cards that add several cards to the hand (Mask Charge, Salvage) take those that are left
+    both = m["gvt"].startswith(("all", "both")) or THIS_CARD[0] == "Wroughtweiler"
+    return (".graves { fs := [" + ", ".join(f"({f}, {n})" for f, n in items) + "]" + ", up := true" * bool(m["gvu"])
+            + {"mine": "", "opp": ", side := some .opp", None: ", side := none"}[side]
+            + (f", to := .{to}" if to != "hand" else "") + ", all := true" * both
+            + ", differ := true" * differ + " }")
+
+
+def graves_spell(m: re.Match) -> tuple[str, str | None]:
+    """The `Effect` and the `Cost` of a spell matched with GRAVES behind a discard cost."""
+    return graves_effect(m), f".discard {m['gvn']}" if m["gvn"] else None
 
 
 SPELL_TEMPLATES += [
     (rf"{RECOVER_COST}arget 1 {SPELL_LEVEL}{SEARCH_WHO} in your (?:GY|Graveyard); add (?:it|that target) to your "
      r"hand\.", recover_spell),
+    # Mausoleum of the Emperor ... "Discard 1 card, then target 1 "Earthbound Immortal" monster and 1 Field Spell"
+    (r"(?:Discard (?P<gvn>\d+) cards?, then t|T)" + GRAVES, graves_spell),
+    # Old wordings (the scripts target the cards, EFFECT_FLAG_CARD_TARGET): Recycling Batteries, ...
+    (r"Add (?P<gvw>\d [^;.]+?) from your Graveyard to your (?P<gvk>hand|Deck and shuffle it)\.",
+     lambda m: graves_old(m["gvw"], "hand" if m["gvk"] == "hand" else "deck", False)),
+    (r"Return up to (?P<gvw>\d [^;.]+?) from your Graveyard to your Deck\.",
+     lambda m: graves_old(m["gvw"], "deck", True)),
+    # Gishki Photomirror ... (`Cost.pick` with `reveal`)
+    (r"Reveal 1 Ritual Spell Card in your hand to target (?P<gvw>2 [^;.]+?) in your Graveyard; "
+     r"return them to the hand\.",
+     lambda m: (graves_old(m["gvw"], "hand", False),
+                ".pick { f := { sort := .spell (some .ritual) }, hand := true, how := .reveal }")),
 ]
+
+
+def graves_old(what: str, to: str, up: bool) -> str:
+    """`Effect.graves` of the cards `what` in the own GY, for the old wordings."""
+    f, n = graves_item(what)
+    return f".graves {{ fs := [({f}, {n})]" + ", up := true" * up + (", to := .deck" if to == "deck" else "") + " }"
+
+
 # World Reassembly destroys the monster during the End Phase of the next turn, after the turn the model covers.
 TRAP_TEMPLATES += [
     (rf"Special Summon 1 {SPELL_LEVEL}{SPELL_WHO} from your hand or Deck, but destroy it during the End Phase "
@@ -3597,33 +3694,19 @@ MONSTER_TRIGGER_TEMPLATES += [
     (FLIP_SUMMONED + r"Target 1 (Spell/Trap)(?: Card)? (your opponent controls); destroy (?:it|that target)\.",
      lambda m: trig(".flipSummoned", destroy_target(None, m[1], m[2], trigger=True))),
 ]
-# Up to N targets in the GY banished together (`Effect.banishGraves`): "target up to 2 cards in your opponent's GY;
-# banish them", "Target up to 5 cards in any GY(s); banish them." ("any GY(s)" and "the GYs" are both players' GYs).
-# The scripts select 1 to N of them (`SelectTarget(...,1,N,nil)`) and banish the ones still there at resolution
-# (`IsRelateToEffect`), so one target is enough. Soul Release, Gravedigger Ghoul, Magical Musket - Dancing Needle,
-# Night's End Sorcerer (a trigger, below) and Ally of Justice Cycle Reader (from the hand).
-GRAVES_BANISH = (rf"target up to (?P<gn>\d+) (?:(?P<gc>cards)|(?P<gw>(?:{ATTR_RE} )?(?:{RACES_RE} )?)monsters) in "
-                 r"(?P<gg>your opponent's (?:GY|Graveyard)|their (?:GY|Graveyard)|any (?:GY|Graveyard)\(s\)|"
-                 r"the (?:GYs|Graveyards|GY\(s\)))(?:; |, and )banish (?:them|those targets|that target\(s\))\.")
-
-
-def banish_graves(m: re.Match) -> str:
-    """The `Effect.banishGraves` (also `TrigEffect.banishGraves`) of a text matched with GRAVES_BANISH."""
-    f = "{ sort := .any }" if m["gc"] else card_filter(m["gw"])
-    both = "" if m["gg"].startswith(("your opponent's", "their")) else " true"
-    return f".banishGraves {f} {m['gn']}{both}"
-
-
-SPELL_TEMPLATES += [("T" + GRAVES_BANISH[1:], banish_graves)]
+# Several targets in the GY banished together (GRAVES, `GraveTo.banish`): "target up to 2 cards in your opponent's GY;
+# banish them", "Target up to 5 cards in any GY(s); banish them." The scripts select 1 to N of them
+# (`SelectTarget(...,1,N,nil)`), so one target is enough. Soul Release, Gravedigger Ghoul, Magical Musket - Dancing
+# Needle (Spells and Traps: SPELL_TEMPLATES), Night's End Sorcerer (a trigger, BIG_DOES) and Ally of Justice Cycle
+# Reader (from the hand).
 TRAP_TEMPLATES += [
-    ("T" + GRAVES_BANISH[1:], lambda m: (".free", banish_graves(m))),
     # "Remove from play 1 card from your opponent's Graveyard." (Disappear, the old wording: its script targets it)
     (r"Remove from play 1 " + GRAVE_WHAT + r" from your opponent's Graveyard\.",
      lambda m: (".free", f".banishGrave {grave_filter(m[1])}")),
 ]
 HAND_TRAP_TEMPLATES += [
-    (r"\(Quick Effect\): You can discard this card to the (?:GY|Graveyard), then " + GRAVES_BANISH,
-     lambda m: (".free", banish_graves(m))),
+    (r"\(Quick Effect\): You can discard this card to the (?:GY|Graveyard), then " + GRAVES_PICK,
+     lambda m: (".free", graves_effect(m))),
 ]
 # Any timing of TRIG_WHEN with any effect of TRIG_DOES, for the combinations no template above has (these come last,
 # so the templates above win): a search, a Special Summon from the hand and/or the Deck, a send from the Deck to the
@@ -3991,9 +4074,6 @@ TRIG_DOES = [
      rf"(?:GY|Graveyard){EXCEPT}\.",
      lambda m: f".dump {search_filter(m['who'], m['noun'], **trig_extra(m))}"),
     (r"(?P<opt>[Yy]ou can draw|Draw|draw) (?P<n>\d+) cards?\.", lambda m: f".draw {m['n']}"),
-    # "You can target up to 2 cards in your opponent's GY; banish them." (`TrigEffect.banishGraves`): Night's End
-    # Sorcerer.
-    (r"(?P<opt>[Yy]ou can |)" + GRAVES_BANISH, banish_graves),
     # "the owner of this card draws 1 card." (Darksea Float, EFFECT_FLAG_PLAYER_TARGET with `tp`): a trigger in the GY
     # is activated by the owner (`Monster.fires`), so this is `.draw`; only after leaving the field.
     (r"(?P<opt>the owner of this card draws) (?P<n>\d+) cards?\.", lambda m: f".draw {m['n']}"),
@@ -4123,6 +4203,8 @@ BIG_DOES = [
      lambda m: f".recover {name_filter(m['nm'])}"),
     (rf"[Tt]arget 1 of your banished {BIG_WHO}monsters{TRIG_STAT}; add (?:it|that target) to your hand\.",
      lambda m: f".recover {card_filter(m['who'], **trig_extra(m))} .banished"),
+    # Several cards in the GY (`TrigEffect.graves`): Night's End Sorcerer
+    (GRAVES_PICK, graves_effect),
     # A card from the Deck or the GY to the hand, chosen at resolution (`TrigEffect.search` with `g`): Volcanic Rocket,
     # Beast-Warrior Puma, Prediction Princess Arrowsylph
     (rf"add 1 {BIG_WHO}{BIG_NOUN} from your Deck or {BIG_GY} to your hand{EXCEPT}\.",
@@ -5058,7 +5140,7 @@ IGN_PAYS = [
 ]
 # The kinds of `TrigEffect` that mean the same as an ignition effect: none that is about the event of a trigger
 TRIG_AS_IGN = ("draw", "gainLP", "damage", "destroyMonster", "destroySpellTrap", "destroyCard", "destroyCards", "raise",
-               "setStat", "pump", "summonCard", "search", "banishGraves", "sweep", "bounce", "bounceSets",
+               "setStat", "pump", "summonCard", "search", "graves", "sweep", "bounce", "bounceSets",
                "bounceCards", "control", "positions", "repos", "tally", "recover", "reborn", "toFaceDown", "tokens",
                "fromExtra", "destroyMonsters", "dump", "mill", "swarm", "sendMonster", "grow", "ward", "halfHurt",
                "drawTo")
@@ -8133,8 +8215,8 @@ GRAVE_WHEN = {None: (".main", False), "During your Main Phase": (".main", False)
               "During either player's turn": (".free", False),
               "When an opponent's monster declares an attack": ("(.attack false)", False),
               "During your opponent's turn": (".free", False)}
-GRAVE_EFFECTS = (".relief ", ".jam ", ".destroyCard ", ".recover ", ".search ", ".dump ", ".reborn ", ".pump ",
-                 ".ward ", ".draw ", ".summonCard ", ".raise ", ".repos ")
+GRAVE_EFFECTS = (".relief ", ".jam ", ".destroyCard ", ".recover ", ".graves ", ".search ", ".dump ", ".reborn ",
+                 ".pump ", ".ward ", ".draw ", ".summonCard ", ".raise ", ".repos ")
 
 
 def gy_who(what: str, exc: str | None = None) -> str:
@@ -8181,6 +8263,9 @@ GRAVE_TEMPLATES = [
      lambda m: f".recover {gy_who(m[1])}"),
     # Ghost Sleeper, the Underworld Princess
     (r"Target 1 of your banished ([^;]+); add it to your hand\.", lambda m: f".recover {gy_who(m[1])} .banished"),
+    # Magnet Conversion
+    (r"Target 1 of your banished ([^;]+ monsters); Special Summon it\.",
+     lambda m: f".reborn true {cost_filter(m[1])} (pile := .banished)"),
     # Stygian Street Patrol, Speedroid Den-Den Daiko Duke, Evil HERO Sinister Necrom, Destiny HERO - Malicious, Orcust
     # Brass Bombard, Orcust Harp Horror
     (r'Special Summon 1 ([^;,]+?) from your (hand|Deck|hand or Deck|hand or GY)(?:, except "([^"]+)")?\.',
@@ -8310,6 +8395,10 @@ def grave_more(c: dict, text: str) -> tuple[str, dict | None]:
     if more.get("stay") and body == "Add this card to your hand.":
         # `Duel.SendtoHand(e:GetHandler())`: the card itself, no target (`GraveFx.me`)
         effect, more = f".recover {NO_CARD}", more | {"me": True}
+    elif more.get("stay") and not m["if"] and "other" not in x.groupdict():
+        # "You can banish 1 Machine monster from your GY; add 1 "Outrigger Extension" from your Deck to your hand.":
+        # nothing says that the card itself is in the GY, an ignition effect on the field (Infinitrack Crab Crane)
+        return text, None
     else:
         r = match_template(GRAVE_TEMPLATES, body) or match_template(SPELL_TEMPLATES, body)
         if r is None:
@@ -8516,7 +8605,7 @@ FIELD_DOES = [
     (r"Target 1 " + GRAVE_WHAT + r" in your opponent's (?:GY|Graveyard); banish that target\.",
      lambda m: f".banishGrave {grave_filter(m[1])}"),
     (r"Target up to (\d+) cards in the opponent's (?:GY|Graveyard); banish those targets\.",
-     lambda m: f".banishGraves {{ sort := .any }} {m[1]}"),
+     lambda m: f".graves {{ fs := [({{ sort := .any }}, {m[1]})], up := true, side := some .opp, to := .banish }}"),
     # Core Transport Unit
     (r'Add 1 "([^"]+)" from your Deck to your hand\.', lambda m: f".search {name_filter(m[1])} false false"),
     # Ocean of Regeneration (it is destroyed during the End Phase): `c:IsAttackBelow(1000)` of a card in the GY
@@ -8886,6 +8975,9 @@ RISE_COSTS = [
     # Jet Warrior: `CheckReleaseGroup` with `IsLevelBelow(2)`, a face-down monster too
     (r"Tribute 1 Level (?P<lv>\d+) or lower monster",
      lambda m: f".tribute 1 {{ minLevel := 1, maxLevel := {m['lv']}, faceDown := true }}", False),
+    # Infinitrack Tunneler: `CheckReleaseGroup` with `IsRace`, `IsAttribute`, a face-down monster too
+    (rf"Tribute 1 (?P<who>(?:{ATTR_RE} )?{RACES_RE}|{ATTR_RE}) monster",
+     lambda m: f".tribute 1 {lean_filter(m['who'], faceDown='true')}", False),
     (rf"send (?P<n>\d+) (?:other )?(?P<what>.+?)(?:, except this card,)? from your hand to the {RISE_GY}"
      r'(?:, except "(?P<exc>[^"]+)")?', rise_hand_cost, True),
     (r"discard (?P<n>\d+) (?:other )?(?P<what>[^,;]+)(?P<exc>)?", rise_hand_cost, False),
@@ -9889,6 +9981,15 @@ FOLLOWS = [
     # Dekoichi the Battlechanted Locomotive
     (r', then draw 1 additional card for each face-up "([^"]+)" you control',
      lambda m: (f".drawPer {{ filter := {name_filter(m[1])} }}", {})),
+    # Shuffling cards into the Deck, then drawing (`Did.returned`: `g:FilterCount(Card.IsLocation,nil,LOCATION_DECK+
+    # LOCATION_EXTRA)`, then `Duel.BreakEffect`). The scripts look for the cards to draw when activated
+    # (`Duel.IsPlayerCanDraw(tp,2)`, `Follow.deck`), but not those of the mandatory effects: Flame Ruler's guard and
+    # Ryko's cousin. Pot of Avarice, Jar of Avarice, Gladiator's Return
+    (r"(?:(?<=shuffle all 4 into the Deck)|(?<=shuffle that target into your Deck)), then draw (\d+) cards?",
+     lambda m: (f".fx (.draw {m[1]})", {})),
+    (r"(?:(?<=into the Deck)|(?<=into your Deck)|(?<=to the Extra Deck)), then draw (\d+) cards?",
+     lambda m: (f".fx (.draw {m[1]})", {"deck": m[1]})),
+    (r"(?<=into the Deck), then each player draws 1 card", lambda m: (".fx (.draws 1 1 0)", {"deck": 1})),
     # From here on: second halves with one more choice at resolution (`Next.pick`, `State.sequel`). "you can": the
     # scripts ask first (`Duel.SelectYesNo`), then `Duel.BreakEffect`.
     # Dark World Lightning, Charge Into a Dark World, Dark Corridor: the scripts need the card to discard when activated
@@ -9904,6 +10005,12 @@ FOLLOWS = [
     # Fiend Griefing, Cards of the Red Stone
     (rf", then,? you can send 1 (?P<f>{PICK_RE}) from your Deck to the (?:GY|Graveyard)",
      lambda m: pick(f"(.dump {cost_filter(m['f'])})", may=True)),
+    # Whirlwind of Gusto: the Deck must have such a monster and there must be a free zone when it is activated
+    # (`Follow.seek`, `Follow.room`)
+    (rf"(?<=into the Deck), then Special Summon 1 (?P<f>{PICK_RE}) with (?P<v>\d+) or less DEF from your Deck",
+     lambda m: pick(f"(.summonCard .deck {strict_filter(m['f'].removesuffix(' monster'), maxDef='some ' + m['v'])} "
+                    "none)",
+                    seek=strict_filter(m["f"].removesuffix(" monster"), maxDef="some " + m["v"]), room="true")),
     # Dragon Shrine (no `Duel.BreakEffect` in the script)
     (rf", then, if that monster in your GY is an? (?P<g>{PICK_RE}), you can send 1 more (?P<f>{PICK_RE}) "
      rf"from your Deck to the GY",
@@ -9939,11 +10046,13 @@ def pick(e: str, may: bool = False, kin: str = "", **more) -> tuple[str, dict]:
 
 def did_of(effect: str) -> str:
     """The `Did` of a first half with the effect `effect`: its target is gone, a monster was Special Summoned, cards
-    came from the Deck, a card was sent from the Deck to the GY, or the target is in the GY."""
+    came from the Deck, a card was sent from the Deck to the GY, the target is in the GY, or cards of the GY were
+    returned."""
     head = re.match(r"\(?(?:\.trig )?\(?\.(\w+)", effect)
     for did, heads in (("gone", ("destroyCard", "destroyMonster", "destroySpellTrap", "removeSpellTrap")),
-                       ("landed", ("reborn", "summonCard", "fusion")), ("drew", ("search", "draw")),
-                       ("picked", ("dump",)), ("turned", ("repos",)), ("buried", ("sendMonster",)),
+                       ("landed", ("reborn", "summonCard", "fusion")), ("returned", ("graves",)),
+                       ("drew", ("search", "draw")), ("picked", ("dump",)), ("turned", ("repos",)),
+                       ("buried", ("sendMonster",)),
                        ("always", ("negateActivation",))):
         if head and head[1] in heads:
             return did
@@ -9967,8 +10076,8 @@ def lean_follow(half: tuple, effect: str) -> str:
         more.pop("hand", None)
     wait = more.get("wait", m[0].startswith((", then", ". Then")))
     return ("{ " + (f"did := .{did}, " if did != "always" else "") + ("wait := true, " if wait else "")
-            + f"next := {nxt}" + "".join(f", {k} := {'some ' * (k == 'hand')}{more[k]}"
-                                         for k in ("deck", "ifs", "hand", "twin", "room") if k in more) + " }")
+            + f"next := {nxt}" + "".join(f", {k} := {'some ' * (k in ('hand', 'seek'))}{more[k]}"
+                                         for k in ("deck", "ifs", "hand", "twin", "seek", "room") if k in more) + " }")
 
 
 def follow_zh(f: str | None) -> str:
@@ -9992,8 +10101,16 @@ def with_follow(r, half: tuple):
                 return None
             return dict(r, follow=lean_follow(half, r["effect"]))
         k, hand, trig, ign, quick = r
-        if hand or quick or (trig is None) == (ign is None) or any(x.startswith(OFF_FIELD_FX) for x in k):
+        if hand or quick or (trig is None and ign is None) or any(x.startswith(OFF_FIELD_FX) for x in k):
             return None
+        if trig and ign:
+            # Naturia Marron: "then draw 1 card" goes with the only effect that returns cards to the Deck
+            deck = [i for i, x in enumerate((trig, ign)) if ".graves " in x["effect"]]
+            if len(deck) != 1 or not lean_follow(half, (trig, ign)[deck[0]]["effect"]).startswith("{ did := .returned"):
+                return None
+            two = [trig, ign]
+            two[deck[0]] = dict(two[deck[0]], follow=lean_follow(half, two[deck[0]]["effect"]))
+            return (k, None, *two, None)
         x = trig or ign
         x = dict(x, follow=lean_follow(half, x["effect"]))
         return (k, None, x, None, None) if trig else (k, None, None, x, None)
@@ -10030,7 +10147,10 @@ def left_out(c: dict) -> list[str]:
 def plain_text(en: str) -> str:
     """The "Fur Hire" cards have the archetype behind the noun: 'a monster "Fur Hire"' is 'a "Fur Hire" monster'.
     Mysterious Puppeteer: '(This card is not treated as a "Puppet" card.)' only says what it is not (the archetypes come
-    from the data)."""
+    from the data). Gravekeeper's Stele, Rite of Spirit: Necrovalley is not in the model, so what it cannot negate does
+    not matter."""
+    en = re.sub(r" (?:This effect cannot be negated by the effect of|This card's activation and effect are unaffected "
+                r'by) "Necrovalley"\.$', "", en)
     return re.sub(r'^\(This card is not treated as an? "[^"]+" card\.\)\s+', "",
                   en.replace('monster "Fur Hire"', '"Fur Hire" monster'))
 
@@ -10319,9 +10439,6 @@ def or_no_attack(classify):
     return f
 
 
-# Effects a monster card cannot activate from the hand in the model (`Effect.safe`, `CardKind.effect?`): they bring
-# cards back from the GY, so nothing bounds the length of the turn.
-UNSAFE_IN_HAND = re.compile(r"\.(?:reborn|recover|bounceCards|tokens|trade|deal)\b.*|\.search .* true")
 # Cards whose text matches but which the model would play differently from their scripts, by password.
 NOT_YET = {
     31456110,  # Evilswarm Golem: the target's Level and Attribute count again when the effect resolves
@@ -10330,11 +10447,10 @@ NOT_YET = {
 
 
 def hand_playable(classify):
-    """No card whose effect from the hand the model could never activate (`UNSAFE_IN_HAND`), none of `NOT_YET`."""
+    """None of the cards in `NOT_YET`."""
     @functools.wraps(classify)
     def f(c: dict):
-        r = None if c.get("password") in NOT_YET else classify(c)
-        return None if r is not None and r[1] and UNSAFE_IN_HAND.fullmatch(r[1][1]) else r
+        return None if c.get("password") in NOT_YET else classify(c)
     return f
 
 
@@ -10537,6 +10653,12 @@ def classify_monster(c: dict) -> tuple[list[str], tuple[str, str] | None, dict |
                 t = match_template(MONSTER_TRIGGER_TEMPLATES, " ".join(sents[k:])) if all(kws) else None
                 if t and not t.get("tribute") and screen_ok(c, kws):
                     return ["noSpecial"] + kws, None, dict(t, once=hard), None, None
+                # before an ignition effect: Master of the Lich Kingdom
+                rest = " ".join(sents[k:])
+                g = ignition_of(rest) if all(kws) and screen_ok(c, kws) else None
+                if g and (hard or g["cost"] != ".none"):
+                    g = dict(g, nameOnce=hard, send=send_cost(rest, g["cost"]))
+                    return ["noSpecial"] + kws, None, None, g, None
         if "Flip" in tl:
             return None
         hand = match_template(HAND_TRAP_TEMPLATES, text)
@@ -10557,7 +10679,8 @@ def classify_monster(c: dict) -> tuple[list[str], tuple[str, str] | None, dict |
         hand = match_template(HAND_IGNITION_COSTS, text)
         if hand:
             k = f"handCost := {hand[2]}"
-            KEYWORD_ZH_DYN[k] = f"手卡发动的代价还有丢弃 `{hand[2].removeprefix('.discard 1 ')}` 1 张手卡"
+            what = hand[2].removeprefix(".discard 1 ")
+            KEYWORD_ZH_DYN[k] = "手卡发动的代价还有丢弃" + (" 1 只怪兽" if what == "{}" else f" `{what}` 1 张手卡")
             return [k], (*hand[:2], hard), None, None, None
         # ... and a trigger effect after it, which "You can only use this effect of ..." is about: Glife the Phantom
         # Bird
@@ -10992,6 +11115,9 @@ def field_cond(x: str, no_hand: bool = False) -> tuple[str, str, str]:
 GRAVE_CONDS = [
     (r"If your opponent has (\d+) or more cards in their (?:GY|Graveyard): ",
      lambda m: (f"{{ opp := true, least := {m[1]} }}", f"对方墓地有 {m[1]} 张以上的卡")),
+    # Backup Soldier: `IsExistingMatchingCard(Card.IsType,tp,LOCATION_GRAVE,0,5,nil,TYPE_MONSTER)`
+    (r"(?:If|While) there are (\d+) or more monsters in your (?:GY|Graveyard): ",
+     lambda m: (f"{{ f := {{}}, least := {m[1]} }}", f"自己墓地有怪兽 {m[1]} 只以上")),
     (r"If you have no Traps in your (?:GY|Graveyard): ",
      lambda m: ("{ f := { sort := .trap none }, most := some 0 }", "自己墓地没有陷阱卡")),
     # Aqua Story - Urashima: `c:IsSetCard(0xcd) and c:IsType(TYPE_MONSTER)`
@@ -11110,9 +11236,10 @@ def classify_spell(c: dict) -> dict | None:
                  "Field": FIELD_TEMPLATES, "Continuous": CONTINUOUS_SPELL_TEMPLATES, "Ritual": RITUAL_TEMPLATES}
     if c["cardType"] != "Spell" or c.get("property") not in templates:
         return None
+    THIS_CARD[0] = c["name"]["en"]
     # Sentences about what cannot happen in the part of the turn the model covers (OUT_OF_TURN)
     text = c.get("text", {}).get("en", "")
-    if (rest := in_turn(text)) != text:
+    if (rest := in_turn(plain_text(text))) != text:
         if not rest:
             return {"effect": ".nothing", "cost": None, "once": False, "oath": (), "cond": "", "send": False} \
                 if c["property"] == "Continuous" else None
@@ -11191,8 +11318,9 @@ def classify_trap(c: dict) -> dict | None:
                  "Continuous": CONTINUOUS_TRAP_TEMPLATES}
     if c["cardType"] != "Trap" or c.get("property") not in templates:
         return None
+    THIS_CARD[0] = c["name"]["en"]
     text = c.get("text", {}).get("en", "")
-    if (rest := in_turn(text)) != text:
+    if (rest := in_turn(plain_text(text))) != text:
         if not rest:
             return {"trigger": ".free", "effect": ".nothing", "cost": None, "once": False, "oath": (), "cond": "",
                     "send": False} if c["property"] == "Continuous" else None

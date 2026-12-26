@@ -307,8 +307,15 @@ it can attack once again in a row」（只再 1 次可以继续攻击）是诱�
 和这张卡的攻击力比较的对象是 `.vs { f, kill := true, than := some … }`：「target 1 face-up monster on the field with higher ATK than this face-up card」（流浪勇者 弗里德）是 `more := true`，
 「with DEF less than or equal to this card's ATK」（魔轰神 加尔巴斯）是 `stat := .dfn, eq := true`，「target 1 monster on the field with original ATK less than the ATK of this card」（元素英雄 雷霆巨人）是 `stat := .base`。
 
-从手卡发动的效果要把墓地的卡拿回来、特殊召唤的（先史遗产 水晶头骨、新宇宙引导者、新帝王翔风龙）还没有收录：模型里这样的效果要用掉一次 `Player.effectsLeft`，手卡的效果还没有付这个（导入器的 `UNSAFE_IN_HAND`）。
-脚本比卡文多一个条件的两张也没有收录（`NOT_YET`）：入魔巨偶虫处理时再看一次对象的等级和属性，炎之魔精 伊格尼斯在解放之前墓地就要有炎属性怪兽。
+以墓地的几张卡为对象的效果是 `.graves { fs := [(条件, 张数), …], side, to, up, all, differ }`：「Target 5 monsters in your GY; shuffle all 5 into the Deck」（贪欲之壶）是 `fs := [({}, 5)], to := .deck, all := true`，
+`all` 的意思是 5 张都还在墓地才处理（脚本里是对象数量不对就 `return`）；之后的「then draw 2 cards」是 `follow` 的 `did := .returned`，`deck := 2` 是发动时卡组里要有的张数（必发的炎帝近卫兵不看这个）。
+「Target 2 cards in the GY(s)」（转生的预言）是 `side := none`，「in your opponent's GY」（愚蠢的转生）是 `side := some .opp`；「Target up to 2 … with different names」（石油采掘）是 `up := true, differ := true`；
+「1 "HERO" monster and 1 "Change" Quick-Play Spell Card」（假面充能）是两种卡各 1 张。加入手卡是默认的 `to := .hand`，除外是 `to := .banish`。
+旧写法「Add 2 LIGHT monsters from your Graveyard to your Deck and shuffle it.」（希望之光）、「Return up to 3 "Volcanic" Monster Cards from your Graveyard to your Deck.」（火山充能）也是取对象的（看脚本的 `EFFECT_FLAG_CARD_TARGET`）。
+薰风的旋风的 `seek` 是发动时卡组里就要有的卡，`room := true` 是发动时要有空的怪兽区。
+
+从手卡发动的效果把墓地的卡拿回来、特殊召唤的（先史遗产 水晶头骨、新宇宙引导者、新帝王翔风龙），每发动一次用掉 1 次 `Player.effectsLeft`（`Card.fee`），没有次数限制的（新宇宙引导者）也可以。
+脚本比卡文多一个条件的两张没有收录（`NOT_YET`）：入魔巨偶虫处理时再看一次对象的等级和属性，炎之魔精 伊格尼斯在解放之前墓地就要有炎属性怪兽。
 
 把自己特殊召唤的效果多认了几种条件：「If all monsters you control are Rock-Type monsters (min. 1)」（岩石番兵）、「If you control no monsters, or if all monsters you control are Dinosaur monsters」（涂鸦兽-剑龙）、
 「If you control a Fiend Tuner」（咒炎王 爆咒）；代价多认了「Tribute 1 Level 2 or lower monster」（喷气战士）、「banish 3 "Spellbook" Spell Cards from your Graveyard」（魔导鬼士 迪亚勒）。

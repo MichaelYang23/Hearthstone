@@ -14,12 +14,14 @@ import YuGiOh.Solver
   「1 回合 1 次」的起动效果还能发动时留着的 4（`Monster.onceReserve`）；
 * 阶段的剩余步数 × 3（主要阶段 1 为 2、战斗阶段为 1、主要阶段 2 为 0）；
 * 双方这回合还能发动「会让局面变大的效果」、场上的魔法陷阱卡的效果还能诱发的次数（`Player.effectsLeft`）× 90：墓地发动的效果每次用掉 1，
-  怪兽的效果用掉 `Effect.units`（结算时预算最多增加 86 的 1，几张卡一起回到手卡的每张 1，「安全」的 0）；
+  怪兽的效果用掉 `Effect.units`（结算时预算最多增加 86 的 1，几张卡一起回到手卡、墓地的几张卡一起加入手卡或回到
+  卡组的每张 1，「安全」的 0），从手卡、魔法与陷阱区发动的卡用掉 `Card.fee`（大多数是 0）；
 * 诱发了、还没有发动的每个效果：4（`Pend.weight`）；
 * 连锁上的每一环：1，加上这一环结算时预算最多增加的（`Link.growth`、`Effect.growth`）：「安全」的效果（`Effect.safe`：除了月之书这类变成里侧表示的效果、死者苏生这类特殊召唤的效果、
   从墓地特殊召唤的效果、从墓地加入手卡的效果、让怪兽或表侧表示的卡回到手卡的效果以外都是）0，
   以墓地的魔法陷阱卡为对象加入手卡的效果（魔法石采掘）、能让表侧表示的魔法陷阱卡回到手卡的效果 86，
-  几张卡一起回到手卡的效果（`Effect.bounceCards`，只有怪兽的效果有）每张 86，其他 82；再加上作为这一环的代价离场的怪兽诱发的效果，每个 4；
+  几张卡一起回到手卡的效果（`Effect.bounceCards`，只有怪兽的效果有）、墓地的几张卡一起加入手卡或者回到卡组的效果
+  （`Effect.graves`）每张 86，其他 82；再加上作为这一环的代价离场的怪兽诱发的效果，每个 4；
 * 打开着的响应窗口（没有诱发了的效果、连锁也没有停下来等着选卡时）：还没有人放弃时 2，有一方放弃了时 1；
   刚宣言攻击（还没到伤害计算）时再加 2；
 * 召唤之际的窗口（`Event.summoning`，只有对方能发动，打开时就算对方以外的一方放弃过了：1）另外留着 2
@@ -28,9 +30,10 @@ import YuGiOh.Solver
 证明了**每个合法动作都让预算严格减少**（`State.step_budget`）：
 
 * 发动：魔法陷阱卡离开手卡或魔法与陷阱区（-86），丢弃手卡的代价至少 -82，加入连锁（最多 +83，
-  从墓地把魔法陷阱卡加入手卡的 +87），窗口重新开始（最多 +2）。所以从墓地把魔法陷阱卡加入手卡的卡要有丢弃手卡的代价
-  （`CardKind.effect?`）：-86 - 82 + 87 + 2 < 0。没有代价的话，两张这样的卡可以互相加入手卡，一回合真的永远不会结束；
-  手坑离开手卡（-82），它的效果只能是 `Effect.safe` 的（`CardKind.effect?`），加入连锁（+1）；
+  从墓地把魔法陷阱卡加入手卡的 +87），窗口重新开始（最多 +2）。从墓地把魔法陷阱卡加入手卡的卡有丢弃手卡的代价的话
+  -86 - 82 + 87 + 2 < 0；没有这样的代价（两张这样的卡互相加入手卡的话，一回合真的永远不会结束），或者墓地的几张卡
+  一起加入手卡、回到卡组，或者效果不「安全」、后面还要再选卡的，用掉 `Player.effectsLeft`（每次 -90，`Card.feeOf`）；
+  手坑离开手卡（-82），「安全」的效果加入连锁（+1），别的效果也用掉 `Player.effectsLeft`（`Card.feeOf_growth`）；
 * 发动诱发的效果：-4，加入连锁（+1），处理完所有诱发的效果之后窗口重新开始（最多 +2）；
   会让局面变大的效果用掉 `Player.effectsLeft`（每次 -90），加入连锁时每次最多 +86（`Effect.growth_units`）；不发动：-4；
 * 发动起动效果：用掉「1 回合 1 次」留着的 4，或者至少解放 1 只怪兽（至少 -4，它们诱发的效果用的是它们
@@ -46,12 +49,12 @@ import YuGiOh.Solver
   在手卡和卡组之间移动，或者改变基本分、攻击力和表示形式（伊塔库亚的暴风、太阳之书这样改变表示形式的效果
   只会变成表侧表示，翻开时诱发的反转效果用的是怪兽留着的 4：`State.reposAll_core`），留在场上的卡表侧表示放回场上，
   不增加预算（这一环 -1）；
-  其他效果最多让预算增加 `Effect.growth`（这一环 -83 或 -87。从墓地把怪兽卡加入手卡：+82，魔法陷阱卡：+86，
-  所以能从墓地检索魔法陷阱卡的魔法陷阱卡、以墓地的魔法陷阱卡为对象加入手卡的卡要有丢弃手卡的代价；
+  其他效果最多让预算增加 `Effect.growth`（这一环 -83 或 -87。从墓地把怪兽卡加入手卡：+82，魔法陷阱卡：+86；
+  墓地的几张卡一起加入手卡、回到卡组：每张最多 +86（`State.sendGraves_core`）；
   死者苏生特殊召唤的怪兽：它自己 4，最多 2 次攻击，再加上诱发效果、「1 回合 1 次」的效果留着的 4 + 4；
   月之书让怪兽变回里侧表示，反转效果又能诱发、「1 回合 1 次」的效果又能发动了，每一方最多 +8；
   强制脱出装置让 1 只怪兽回到手卡：手卡 +82，怪兽的潜力没有了，最多 +82（`State.bounce_core`）；
-  表侧表示的魔法陷阱卡回到手卡 +86，所以能选它的卡要有丢弃手卡的代价；盖放的卡回到手卡不变）。
+  表侧表示的魔法陷阱卡回到手卡 +86；盖放的卡回到手卡不变）。
   「全部回到手卡」（飓风、神风防护罩 -大气之力-）回到手卡的卡数没有上限，预算放不下，不收录；
   怪兽的效果让几张卡一起回到手卡（企鹅士兵、喷霞虫）：每张最多 +86（`State.bounceAll_core`）；
   错过时点的效果只会让预算减少。检索（从卡组加入手卡）不改变预算：魔法陷阱卡多算的 4 跟着卡走。
@@ -159,8 +162,8 @@ def Link.leaveRes (l : Link) : Nat :=
 再加上还没有通常召唤时留着的 82（通常召唤成功时诱发的、从墓地特殊召唤的效果（迅捷河狸）用的是它）。
 魔法陷阱卡多算 4，是因为从墓地把怪兽卡加入手卡的效果（龙破坏之证）结算时预算会增加 82：
 发动这张卡减少的 86 要比这一环的 83 加上打开的窗口的 2 多。
-还能发动墓地的效果的次数（`Player.effectsLeft`）每次 90：发动时用掉，比连锁的一环最多增加的 `1 + 86`
-加上窗口的 2 多（`State.activateGrave_budget`；场上的魔法陷阱卡自己的效果也用它，`State.activateField_budget`）。
+还能发动墓地的效果的次数（`Player.effectsLeft`）每次 90：发动时用掉（会让局面变大得更多的用掉几次，`GraveFx.units`），
+比连锁的一环最多增加的 `1 + 86` 加上窗口的 2 多（`State.activateGrave_budget`；场上的魔法陷阱卡自己的效果也用它，`State.activateField_budget`）。
 表侧表示的、有「从场上送去墓地时」诱发的效果的卡（`leaveUps`）每张 4：送去墓地时变成诱发了的效果的 4 -/
 def Player.weight (p : Player) : Nat :=
   82 * (p.hand.length + p.deck.length + faceDowns p.spellTraps + p.extra.length) +
@@ -201,8 +204,8 @@ theorem Effect.growth_units (e : Effect) : e.growth ≤ 86 * e.units := by
 theorem Effect.growth_of_safe {e : Effect} (h : e.safe = true) : e.growth = 0 := by
   cases e <;> simp_all [Effect.growth, Effect.safe]
 
-theorem Effect.growth_unsafe {e : Effect} (h : e.safe = false) (hb : ∀ fs u, e ≠ .bounceCards fs u) :
-    82 ≤ e.growth := by
+theorem Effect.growth_unsafe {e : Effect} (h : e.safe = false) (hb : ∀ fs u, e ≠ .bounceCards fs u)
+    (hg : ∀ g, e ≠ .graves g) : 82 ≤ e.growth := by
   cases e <;> simp_all [Effect.growth, Effect.safe]
   all_goals (repeat' split) <;> simp_all
 
@@ -978,8 +981,8 @@ theorem Card.leaveAbility_kind {c : Card} (h : c.leaveAbility.isSome = true) :
       · rename_i hs
         simp only [Bool.and_eq_true, List.all_eq_true] at hs
         refine ⟨rfl, fun e' he' => ?_, fun e' he' => hs.2 e' he'⟩
-        simp only [CardKind.effect?] at he'
-        split at he' <;> simp_all
+        simp only [CardKind.effect?, Option.some.injEq] at he'
+        exact he' ▸ hs.1
       · simp at h
   | trap t tr e co a =>
     simp only [hk] at h
@@ -991,8 +994,8 @@ theorem Card.leaveAbility_kind {c : Card} (h : c.leaveAbility.isSome = true) :
       · rename_i hs
         simp only [Bool.and_eq_true, List.all_eq_true] at hs
         refine ⟨rfl, fun e' he' => ?_, fun e' he' => hs.2 e' he'⟩
-        simp only [CardKind.effect?] at he'
-        split at he' <;> simp_all
+        simp only [CardKind.effect?, Option.some.injEq] at he'
+        exact he' ▸ hs.1
       · simp at h
 
 theorem Card.leaveRes_le (c : Card) : c.leaveRes ≤ 1 := Bool.toNat_le _
@@ -1021,24 +1024,18 @@ theorem pendWeight_leaveFires (l : List SetCard) (who : Side) (d : Bool) :
       simp_all [Card.leaveRes] <;> omega
 
 /-- 有「从场上送去墓地时」诱发的效果的卡发动时选的效果（`Card.pick`）是「安全」的 -/
+theorem Card.altEffect_mem {c : Card} {k : Nat} {e : Effect} (h : c.altEffect k = some e) : e ∈ c.alt := by
+  unfold Card.altEffect at h
+  split at h
+  · cases h
+  · exact List.mem_of_getElem? h
+
 theorem Card.pick_safe_of_leave {c : Card} {t t' : Option Target} {e : Effect} (h : c.pick t = some (e, t'))
     (hl : c.leaveAbility.isSome = true) : e.safe = true := by
   obtain ⟨_, h1, h2⟩ := Card.leaveAbility_kind hl
   rcases Card.pick_cases h with ⟨he, _⟩ | ⟨k, hk, _⟩
   · exact h1 e he
-  · unfold Card.altEffect at hk
-    split at hk
-    · cases hk
-    all_goals
-      cases ha : c.alt[k]? with
-      | none => simp [ha] at hk
-      | some e'' =>
-        simp only [ha, Option.bind_some] at hk
-        split at hk
-        · simp only [Option.some.injEq] at hk
-          subst hk
-          exact h2 _ (List.mem_of_getElem? ha)
-        · cases hk
+  · exact h2 _ (Card.altEffect_mem hk)
 
 theorem Card.leaveRes_monster {c : Card} (h : c.isMonster = true) : c.leaveRes = 0 := by
   cases hl : c.leaveAbility.isSome
@@ -1526,6 +1523,86 @@ theorem Player.takeBack_weight (p : Player) (cs : List Card) :
   simp only [Player.takeBack, Player.weight, List.length_append, stCount_append, List.length_map,
     stCount_map_reset] at h1 ⊢
   omega
+
+/-- 一张卡加入手卡（回到额外卡组）：82，魔法陷阱卡 86 -/
+theorem Player.takeBack_single (p : Player) (c : Card) :
+    (p.takeBack [c.reset]).weight ≤ p.weight + (82 + 4 * (!c.isMonster).toNat) := by
+  have h := Player.takeBack_weight p [c.reset]
+  simp only [List.length_singleton, stCount_cons, stCount_nil, Card.isMonster_reset] at h
+  omega
+
+theorem stCount_reverse (l : List Card) : stCount l.reverse = stCount l := List.countP_reverse
+
+/-- 卡回到卡组（额外卡组）：每张 82，魔法陷阱卡再加 4 -/
+theorem Player.sink_weight (p : Player) (cs : List Card) :
+    (p.sink cs).weight ≤ p.weight + 82 * cs.length + 4 * stCount cs := by
+  have h1 := length_filter_add_filter_not cs (fun c => c.isExtra)
+  have h2 := stCount_filter_le cs (fun c => !c.isExtra)
+  simp only [Player.sink, Player.weight, List.length_append, stCount_append, List.length_reverse, stCount_reverse,
+    List.length_map, stCount_map_reset] at h1 ⊢
+  omega
+
+/-- 选出来的不会比编号多 -/
+theorem length_pickIdxs_le {α : Type} (idxs : List Nat) : ∀ (l : List α) (b : Nat),
+    (pickIdxs idxs l b).length ≤ idxs.countP (fun i => decide (b ≤ i))
+  | [], _ => Nat.zero_le _
+  | x :: xs, b => by
+    have ih := length_pickIdxs_le idxs xs (b + 1)
+    have hle : idxs.countP (fun i => decide (b + 1 ≤ i)) ≤ idxs.countP (fun i => decide (b ≤ i)) :=
+      List.countP_mono_left fun i _ h => by
+        simp only [decide_eq_true_eq] at h ⊢
+        omega
+    simp only [pickIdxs]
+    split
+    · rename_i hb
+      have hlt : idxs.countP (fun i => decide (b + 1 ≤ i)) + 1 ≤ idxs.countP (fun i => decide (b ≤ i)) := by
+        clear ih hle
+        induction idxs with
+        | nil => cases hb
+        | cons y ys ihy =>
+          simp only [List.countP_cons]
+          by_cases hy : y = b
+          · subst hy
+            have : ys.countP (fun i => decide (y + 1 ≤ i)) ≤ ys.countP (fun i => decide (y ≤ i)) :=
+              List.countP_mono_left fun i _ h => by
+                simp only [decide_eq_true_eq] at h ⊢
+                omega
+            simp only [Nat.le_refl, decide_true, ↓reduceIte, decide_eq_true_eq]
+            split <;> omega
+          · have hb' : b ∈ ys := by
+              rcases List.mem_cons.1 hb with h | h
+              · exact absurd h.symm hy
+              · exact h
+            have := ihy hb'
+            simp only [decide_eq_true_eq]
+            split <;> split <;> omega
+      simp only [List.length_cons]
+      omega
+    · omega
+
+/-- 墓地的几张卡离开墓地：除外的话预算不变，加入手卡、回到卡组（额外卡组）每张最多 86 -/
+theorem Player.liftGrave_weight (p : Player) (to : GraveTo) (gs : List Nat) :
+    (p.liftGrave to gs).weight ≤ p.weight + 86 * gs.length ∧
+      (to = .banish → (p.liftGrave to gs).weight = p.weight) := by
+  have h1 := Nat.le_trans (length_pickIdxs_le gs p.grave 0) List.countP_le_length
+  have h2 := stCount_le_length (pickIdxs gs p.grave)
+  unfold Player.liftGrave
+  cases to with
+  | banish => exact ⟨Nat.le_add_right _ _, fun _ => rfl⟩
+  | hand =>
+    refine ⟨?_, fun h => nomatch h⟩
+    have h := Player.takeBack_weight ({ p with grave := dropIdxs gs p.grave } : Player)
+      ((pickIdxs gs p.grave).map Card.reset)
+    rw [stCount_map_reset, List.length_map] at h
+    have hw : ({ p with grave := dropIdxs gs p.grave } : Player).weight = p.weight := rfl
+    dsimp only at h ⊢
+    omega
+  | deck =>
+    refine ⟨?_, fun h => nomatch h⟩
+    have h := Player.sink_weight ({ p with grave := dropIdxs gs p.grave } : Player) (pickIdxs gs p.grave)
+    have hw : ({ p with grave := dropIdxs gs p.grave } : Player).weight = p.weight := rfl
+    dsimp only at h ⊢
+    omega
 
 theorem stCount_map_toCard (ms : List Monster) : stCount (ms.map Monster.toCard) = 0 := by
   induction ms with
@@ -2202,10 +2279,33 @@ theorem State.core_nextId {s : State} {n k : Nat} (h : s.core ≤ k) :
 theorem State.core_noteGrave {s : State} {side : Side} {gs : List Nat} {k : Nat} (h : s.core ≤ k) :
     (s.noteGrave side gs).core ≤ k := h
 
-/-- 墓地的卡一起除外（`State.exile`）：墓地、除外的卡不算预算 -/
-theorem State.core_exile {s : State} {side : Side} {xs : List (Nat × Card)} {k : Nat} (h : s.core ≤ k) :
-    (s.exile side xs).core ≤ k :=
-  State.core_noteGrave (State.core_modifyPlayer (fun _ => rfl) h)
+/-- 墓地的几张卡一起除外（`State.exile`）：墓地、除外的卡不算预算；加入手卡、回到卡组的话每张最多 86 -/
+theorem State.exile_core (s : State) (side : Side) (xs : List (Nat × Card)) (to : GraveTo) :
+    (s.exile side xs to).core ≤ s.core + 86 * xs.length ∧ (to = .banish → (s.exile side xs to).core ≤ s.core) := by
+  obtain ⟨h1, h2⟩ := Player.liftGrave_weight (s.player side) to (s.stillIn side xs)
+  have h3 : (s.stillIn side xs).length ≤ xs.length := List.length_filterMap_le _ _
+  constructor
+  · refine State.core_noteGrave (Nat.le_trans (State.modifyPlayer_core_add _ _ _ _ h1) ?_)
+    omega
+  · intro h
+    exact State.core_noteGrave (State.modifyPlayer_core_add _ _ _ 0 (Nat.le_of_eq (h2 h)))
+
+/-- 处理双方墓地的几张对象（`State.sendGraves`）：除外不增加预算，加入手卡、回到卡组每张最多 86，合计最多 `Graves.most` 张 -/
+theorem State.sendGraves_core (s : State) (g : Graves) (xs ys : List (Nat × Card)) :
+    (s.sendGraves g xs ys).core ≤ s.core + (Effect.graves g).growth := by
+  unfold State.sendGraves
+  split
+  · exact Nat.le_add_right _ _
+  · obtain ⟨h1, h2⟩ := s.exile_core .mine (xs.take g.most) g.to
+    obtain ⟨h3, h4⟩ := (s.exile .mine (xs.take g.most) g.to).exile_core .opp (ys.take (g.most - xs.length)) g.to
+    simp only [Effect.growth]
+    split
+    · rename_i hb
+      simp only [beq_iff_eq] at hb
+      exact Nat.le_trans (h4 hb) (h2 hb)
+    · simp only [List.length_take] at h1 h3
+      refine Nat.le_trans h3 ?_
+      omega
 
 theorem State.core_addMonster {how : SpHow} {s : State} {side : Side} {m : Monster} {k : Nat}
     (hm : m.summoned = true) (hx : m.xyzMats = []) (h : s.core ≤ k) :
@@ -2328,12 +2428,8 @@ theorem State.search_core (s : State) (who : Side) (f : CardFilter) (lock g : Bo
           subst hg
           simp only [Effect.growth]
           cases hc : gc.isMonster <;> cases hs : f.sort == .monster <;> simp_all
-        refine State.core_noteGrave ?_
-        cases who <;>
-          simp only [State.core, State.modifyPlayer, Player.weight, State.battleBudget,
-            List.length_append, List.length_cons, List.length_nil, stCount_append, stCount_cons,
-            stCount_nil, Card.isMonster_reset] <;>
-          omega
+        exact State.core_noteGrave (State.modifyPlayer_core_add _ _ _ _
+          (Nat.le_trans (Player.takeBack_single _ _) (Nat.add_le_add_left hw _)))
       · exact Nat.le_add_right _ _
     · exact Nat.le_add_right _ _
 
@@ -2439,11 +2535,8 @@ theorem State.recover_core (s : State) (who : Side) (f : CardFilter) (p : Pile) 
           first
             | refine State.core_noteGrave ?_
             | rw [State.noteBan_core]
-          cases who <;>
-            simp only [State.core, State.modifyPlayer, Player.weight, State.battleBudget,
-              List.length_append, List.length_cons, List.length_nil, stCount_append, stCount_cons,
-              stCount_nil, Card.isMonster_reset] <;>
-            omega
+          exact State.modifyPlayer_core_add _ _ _ _
+            (Nat.le_trans (Player.takeBack_single _ _) (Nat.add_le_add_left this _))
         · exact Nat.le_add_right _ _
       · exact Nat.le_add_right _ _
     · exact Nat.le_add_right _ _
@@ -3416,9 +3509,12 @@ theorem State.resolveSafe_core (s : State) (who : Side) (e : Effect) (r : Option
         · core_le
       · core_le
     · core_le
-  | banishGraves f n b =>
+  | graves g =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve]
-    case some.graves => exact State.core_exile (State.core_exile (Nat.le_refl _))
+    case some.graves xs ys =>
+      have h := s.sendGraves_core g xs ys
+      rw [Effect.growth_of_safe he] at h
+      exact h
     all_goals core_le
   | destroyMonsters a b f burn g =>
     cases a <;> cases b <;> simp only [State.resolve, ↓reduceIte, Bool.false_eq_true] <;> split <;> core_le
@@ -3821,13 +3917,14 @@ theorem State.rouse_core (who : Side) (g : Monster → Bool) (ids : List Nat) (s
 死者苏生特殊召唤的怪兽（最多 78），月之书让怪兽变回里侧表示（每一方最多 +8） -/
 theorem State.resolve_core26 (s : State) (who : Side) (e : Effect) (r : Option Ref) (src : Option Source)
     (hr : ∀ f p, e ≠ .recover f p) (hs : ∀ f l g, e ≠ .search f l g) (hb : ∀ f, e ≠ .bounce f)
-    (hc : ∀ fs u, e ≠ .bounceCards fs u) :
+    (hc : ∀ fs u, e ≠ .bounceCards fs u) (hg : ∀ g, e ≠ .graves g) :
     (s.resolve who e r src).core ≤ s.core + 82 := by
   cases he : e.safe
   · cases e with
     | recover f p => exact absurd rfl (hr f p)
     | bounce f => exact absurd rfl (hb f)
     | bounceCards fs u => exact absurd rfl (hc fs u)
+    | graves g => exact absurd rfl (hg g)
     | toFaceDown =>
       rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve]
       case some.monster => exact Nat.le_trans (State.toFaceDown_core s id _ State.faceDown_pot _) (by omega)
@@ -3903,10 +4000,17 @@ theorem State.resolve_core (s : State) (who : Side) (e : Effect) (r : Option Ref
           omega
         | _ => simp only [State.resolve]; exact Nat.le_add_right _ _
       | none => simp only [State.resolve]; exact Nat.le_add_right _ _
+    | graves g =>
+      cases r with
+      | some r =>
+        cases r with
+        | graves xs ys => exact s.sendGraves_core g xs ys
+        | _ => simp only [State.resolve]; exact Nat.le_add_right _ _
+      | none => simp only [State.resolve]; exact Nat.le_add_right _ _
     | _ =>
       exact Nat.le_trans (State.resolve_core26 s who _ r src (by intro f p h; cases h) (by intro f l g h; cases h)
-        (by intro f h; cases h) (by intro f u h; cases h))
-        (Nat.add_le_add_left (Effect.growth_unsafe he (by intro f u h; cases h)) _)
+        (by intro f h; cases h) (by intro f u h; cases h) (by intro g h; cases h))
+        (Nat.add_le_add_left (Effect.growth_unsafe he (by intro f u h; cases h) (by intro g h; cases h)) _)
   · rw [Effect.growth_of_safe he]
     exact State.resolveSafe_core s who e r src he
 
@@ -5678,166 +5782,106 @@ theorem Player.leave_weight (p : Player) (fromHand : Bool) (i : Nat) (c : Card)
 @[simp] theorem Player.swear_cannotAttack (p : Player) (c : Card) : (p.swear c).cannotAttack = p.cannotAttack := rfl
 @[simp] theorem Player.swear_locked (p : Player) (c : Card) : (p.swear c).locked = p.locked := rfl
 
-/-- 发动的卡离开原来的位置（手坑 -82，魔法陷阱卡 -86），再支付代价（丢弃手卡的话至少 -82） -/
+/-- 支付代价不改变还能发动「会让局面变大的效果」的次数 -/
+theorem Cost.pay_effectsLeft (c : Cost) (d : List Nat) (p : Player) : (c.pay d p).effectsLeft = p.effectsLeft := by
+  cases c with
+  | pick k => exact (k.payRest_fields _ _ p).2.2
+  | _ => rfl
+
+@[simp] theorem Player.leave_effectsLeft (p : Player) (fromHand : Bool) (i : Nat) (c : Card) :
+    (p.leave fromHand i c).effectsLeft = p.effectsLeft := by
+  unfold Player.leave
+  split
+  · split <;> rfl
+  · rfl
+
+/-- 发动的卡离开原来的位置（手坑 -82，魔法陷阱卡 -86），再支付代价（丢弃手卡的话至少 -82），
+用掉的 `Player.effectsLeft`（`Card.fee`）每次 -90 -/
 theorem Player.payFor_weight (p : Player) (fromHand : Bool) (i : Nat) (c : Card) (d : List Nat)
     (hi : if fromHand then p.hand[i]? = some c
       else ∃ x, p.spellTraps[i]? = some x ∧ x.faceUp = false)
-    (hok : c.kind.cost.ok (p.leave fromHand i c) d = true) :
-    (p.payFor fromHand i c d).weight + 82 + 4 * (!c.isMonster).toNat + 82 * min 1 c.kind.cost.cards ≤
-      p.weight := by
+    (hok : c.kind.cost.ok (p.leave fromHand i c) d = true) (hf : c.fee ≤ p.effectsLeft) :
+    (p.payFor fromHand i c d).weight + 82 + 4 * (!c.isMonster).toNat + 82 * min 1 c.kind.cost.cards +
+      90 * c.fee ≤ p.weight := by
   have h1 := Player.leave_weight p fromHand i c hi
   have h2 := Cost.pay_weight_discard hok
+  have h3 := Player.spend_weight (c.kind.cost.pay d (p.leave fromHand i c)) (n := c.fee)
+    (by rw [Cost.pay_effectsLeft, Player.leave_effectsLeft]; exact hf)
   unfold Player.payFor
   rw [Player.swear_weight, Player.lockName_weight]
   omega
 
-/-- 发动的卡离开原来的位置（手坑 -82，魔法陷阱卡 -86），再支付代价（丢弃的手卡每张 -82） -/
+/-- 发动的卡离开原来的位置（手坑 -82，魔法陷阱卡 -86），再支付代价（丢弃的手卡每张 -82），
+用掉的 `Player.effectsLeft`（`Card.fee`）每次 -90 -/
 theorem Player.payFor_weight_discarded (p : Player) (fromHand : Bool) (i : Nat) (c : Card) (d : List Nat)
     (hi : if fromHand then p.hand[i]? = some c
-      else ∃ x, p.spellTraps[i]? = some x ∧ x.faceUp = false) :
+      else ∃ x, p.spellTraps[i]? = some x ∧ x.faceUp = false) (hf : c.fee ≤ p.effectsLeft) :
     (p.payFor fromHand i c d).weight + 82 + 4 * (!c.isMonster).toNat +
-      82 * (c.kind.cost.discarded d (p.leave fromHand i c)).length ≤ p.weight := by
+      82 * (c.kind.cost.discarded d (p.leave fromHand i c)).length + 90 * c.fee ≤ p.weight := by
   have h1 := Player.leave_weight p fromHand i c hi
   have h2 := Cost.pay_weight_discarded c.kind.cost d (p.leave fromHand i c)
+  have h3 := Player.spend_weight (c.kind.cost.pay d (p.leave fromHand i c)) (n := c.fee)
+    (by rw [Cost.pay_effectsLeft, Player.leave_effectsLeft]; exact hf)
   unfold Player.payFor
   rw [Player.swear_weight, Player.lockName_weight]
   omega
 
-/-- 发动的卡的效果结算时预算最多增加的，比卡离开原来的位置、支付代价减少的至少少 4：
-手坑的效果是「安全」的（0），魔法陷阱卡（-86）的效果最多 82，否则（86）要丢弃手卡（至少 -82） -/
-theorem Card.effect?_growth {c : Card} {e : Effect} (h : c.kind.effect? = some e) :
-    e.growth + 4 ≤ 82 + 4 * (!c.isMonster).toNat + 82 * min 1 c.kind.cost.cards := by
+/-- 发动卡 `c` 的效果 `e` 用掉的 `Player.effectsLeft`（`Card.feeOf`），加上卡离开原来的位置、支付代价减少的，比结算时
+预算最多增加的至少多 4；有要再选卡的后半句（`Follow.picks`）的话还放得下它的 1 -/
+theorem Card.feeOf_growth (c : Card) (e : Effect) :
+    e.growth + 4 ≤ 82 + 4 * (!c.isMonster).toNat + 82 * min 1 c.kind.cost.cards + 90 * c.feeOf e ∧
+      e.growth + 82 * (c.follow.any Follow.picks).toNat ≤ 86 + 90 * c.feeOf e := by
+  have hu := Effect.growth_units e
+  have hp := Bool.toNat_le (c.follow.any Follow.picks)
+  have h0 : e.growth = 0 ∨ 1 ≤ e.units := by omega
+  unfold Card.feeOf
   cases hk : c.kind with
   | monster spec =>
-    rw [hk] at h
-    simp only [CardKind.effect?] at h
-    cases ht : spec.handTrap with
-    | none => simp [ht] at h
-    | some p =>
-      simp only [ht, Option.bind_some] at h
-      split at h
-      · rename_i hs
-        simp only [Option.some.injEq] at h
-        subst h
-        rw [Effect.growth_of_safe hs]
-        omega
-      · contradiction
-  | spell t e' co a =>
-    rw [hk] at h
-    simp only [CardKind.effect?] at h
+    simp only
+    omega
+  | spell t e' co a | trap t tr e' co a =>
     have hm : c.isMonster = false := by simp [Card.isMonster, hk]
     simp only [hm, CardKind.cost, Bool.not_false, Bool.toNat_true]
-    split at h
+    split
     · rename_i hc
-      simp only [Option.some.injEq] at h
-      subst h
-      simp only [Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hc
-      omega
-    · contradiction
-  | trap t tr e' co a =>
-    rw [hk] at h
-    simp only [CardKind.effect?] at h
-    have hm : c.isMonster = false := by simp [Card.isMonster, hk]
-    simp only [hm, CardKind.cost, Bool.not_false, Bool.toNat_true]
-    split at h
-    · rename_i hc
-      simp only [Option.some.injEq] at h
-      subst h
-      simp only [Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hc
-      omega
-    · contradiction
-
-/-- 「从以下效果选择 1 个发动」的第 2 个起的效果也一样（只有魔法陷阱卡有）：最多 82，否则要丢弃手卡 -/
-theorem Card.altEffect_growth {c : Card} {k : Nat} {e : Effect} (h : c.altEffect k = some e) :
-    e.growth + 4 ≤ 82 + 4 * (!c.isMonster).toNat + 82 * min 1 c.kind.cost.cards := by
-  unfold Card.altEffect at h
-  cases hk : c.kind with
-  | monster spec => rw [hk] at h; contradiction
-  | spell t e' co a =>
-    rw [hk] at h
-    have hm : c.isMonster = false := by simp [Card.isMonster, hk]
-    simp only [hm, CardKind.cost, Bool.not_false, Bool.toNat_true]
-    cases ha : c.alt[k]? with
-    | none => simp [ha] at h
-    | some e'' =>
-      simp only [ha, Option.bind_some] at h
-      split at h
-      · rename_i hc
-        simp only [Option.some.injEq] at h
-        subst h
-        simp only [Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hc
+      simp only [Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at hc
+      obtain ⟨hc, hs⟩ := hc
+      rcases hs with hs | hs
+      · have := Effect.growth_of_safe hs
         omega
-      · contradiction
-  | trap t tr e' co a =>
-    rw [hk] at h
-    have hm : c.isMonster = false := by simp [Card.isMonster, hk]
-    simp only [hm, CardKind.cost, Bool.not_false, Bool.toNat_true]
-    cases ha : c.alt[k]? with
-    | none => simp [ha] at h
-    | some e'' =>
-      simp only [ha, Option.bind_some] at h
-      split at h
-      · rename_i hc
-        simp only [Option.some.injEq] at h
-        subst h
-        simp only [Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hc
+      · rw [hs, Bool.toNat_false]
         omega
-      · contradiction
+    · omega
 
-/-- 发动时选的效果（`Card.pick`）都满足 `Card.effect?_growth` 的界 -/
-theorem Card.pick_growth {c : Card} {t t' : Option Target} {e : Effect} (h : c.pick t = some (e, t')) :
-    e.growth + 4 ≤ 82 + 4 * (!c.isMonster).toNat + 82 * min 1 c.kind.cost.cards := by
+theorem foldl_max_ge {α : Type} (f : α → Nat) (l : List α) (n : Nat) :
+    n ≤ l.foldl (fun n e => max n (f e)) n ∧ ∀ e ∈ l, f e ≤ l.foldl (fun n e => max n (f e)) n := by
+  induction l generalizing n with
+  | nil => exact ⟨Nat.le_refl _, fun _ h => nomatch h⟩
+  | cons x xs ih =>
+    obtain ⟨h1, h2⟩ := ih (max n (f x))
+    refine ⟨Nat.le_trans (Nat.le_max_left _ _) h1, fun e he => ?_⟩
+    rcases List.mem_cons.1 he with rfl | he
+    · exact Nat.le_trans (Nat.le_max_right _ _) h1
+    · exact h2 e he
+
+/-- 发动时选的效果（`Card.pick`）要用掉的 `Player.effectsLeft` 不超过 `Card.fee` -/
+theorem Card.pick_fee {c : Card} {t t' : Option Target} {e : Effect} (h : c.pick t = some (e, t')) :
+    c.feeOf e ≤ c.fee := by
+  obtain ⟨h1, h2⟩ := foldl_max_ge c.feeOf c.alt ((c.kind.effect?.map c.feeOf).getD 0)
   rcases Card.pick_cases h with ⟨he, _⟩ | ⟨k, hk, _⟩
-  · exact Card.effect?_growth he
-  · exact Card.altEffect_growth hk
+  · rw [he] at h1
+    unfold Card.fee
+    rw [he]
+    exact h1
+  · exact h2 e (Card.altEffect_mem hk)
 
-/-- 发动时选的效果（`Card.pick`）结算时预算最多增加 86 -/
-theorem Card.pick_growth_le {c : Card} {t t' : Option Target} {e : Effect} (h : c.pick t = some (e, t')) :
-    e.growth ≤ 86 := by
-  rcases Card.pick_cases h with ⟨he, _⟩ | ⟨k, hk, _⟩
-  · cases hc : c.kind with
-    | monster spec =>
-      rw [hc] at he
-      simp only [CardKind.effect?] at he
-      cases ht : spec.handTrap with
-      | none => simp [ht] at he
-      | some p =>
-        simp only [ht, Option.bind_some] at he
-        split at he
-        · rename_i hs
-          simp only [Option.some.injEq] at he
-          subst he
-          rw [Effect.growth_of_safe hs]
-          omega
-        · contradiction
-    | _ =>
-      rw [hc] at he
-      simp only [CardKind.effect?] at he
-      split at he
-      · rename_i hg
-        simp only [Option.some.injEq] at he
-        subst he
-        simp only [Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hg
-        omega
-      · contradiction
-  · unfold Card.altEffect at hk
-    split at hk
-    · contradiction
-    all_goals
-      obtain ⟨e'', ha, hk⟩ := Option.bind_eq_some_iff.1 hk
-      split at hk
-      · rename_i hg
-        simp only [Option.some.injEq] at hk
-        subst hk
-        simp only [Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hg
-        omega
-      · contradiction
-
-/-- 发动时选的效果（`Card.pick`）满足 `Card.pick_growth` 的界，有「从场上送去墓地时」诱发的效果的卡还留着 4：
+/-- 发动时选的效果（`Card.pick`）满足 `Card.feeOf_growth` 的界，有「从场上送去墓地时」诱发的效果的卡还留着 4：
 它的效果都是「安全」的（`Card.pick_safe_of_leave`） -/
 theorem Card.pick_growth_leave {c : Card} {t t' : Option Target} {e : Effect} (h : c.pick t = some (e, t')) :
-    e.growth + 4 + 4 * c.leaveRes ≤ 82 + 4 * (!c.isMonster).toNat + 82 * min 1 c.kind.cost.cards := by
-  have h0 := Card.pick_growth h
+    e.growth + 4 + 4 * c.leaveRes ≤
+      82 + 4 * (!c.isMonster).toNat + 82 * min 1 c.kind.cost.cards + 90 * c.fee := by
+  have h0 := (c.feeOf_growth e).1
+  have hf := Card.pick_fee h
   cases hl : c.leaveAbility.isSome
   · simp only [Card.leaveRes, hl, Bool.toNat_false]
     omega
@@ -5845,27 +5889,6 @@ theorem Card.pick_growth_leave {c : Card} {t t' : Option Target} {e : Effect} (h
     have hm := (Card.leaveAbility_kind hl).1
     simp only [Card.leaveRes, hl, hm, Effect.growth_of_safe hs, Bool.toNat_true, Bool.not_false]
     omega
-
-/-- 怪兽卡发动的效果（手坑）是「安全」的 -/
-theorem Card.effect?_safe {c : Card} {e : Effect} (h : c.kind.effect? = some e) (hm : c.isMonster = true) :
-    e.safe = true := by
-  unfold Card.isMonster at hm
-  cases hk : c.kind with
-  | monster spec =>
-    rw [hk] at h
-    simp only [CardKind.effect?] at h
-    cases ht : spec.handTrap with
-    | none => simp [ht] at h
-    | some p =>
-      simp only [ht, Option.bind_some] at h
-      split at h
-      · rename_i hs
-        simp only [Option.some.injEq] at h
-        subst h
-        exact hs
-      · contradiction
-  | spell _ _ _ _ => simp [hk] at hm
-  | trap _ _ _ _ _ => simp [hk] at hm
 
 theorem State.addMonster_core_eq (s : State) (side : Side) (m : Monster) :
     (s.modifyPlayer side fun p => { p with monsters := p.monsters ++ [m] }).core = s.core + m.pot := by
@@ -6339,7 +6362,7 @@ theorem windowWeight_getD (w : Option Event) : windowWeight (some (w.getD .activ
   cases w <;> rfl
 
 /-- 发动一张卡：卡离开原来的位置（手坑 -82，魔法陷阱卡 -86），支付代价（丢弃手卡的话至少 -82），
-连锁多一环（+1 + `Effect.growth`：手坑的效果是安全的；魔法陷阱卡最多 +83，或者丢弃了手卡时 +87），窗口最多 +2。
+连锁多一环（+1 + `Effect.growth`：离开的卡、丢弃的手卡抵不过的话用掉 `Player.effectsLeft`，每次 -90，`Card.fee`），窗口最多 +2。
 丢弃的手卡诱发的效果每个 +4，丢弃的卡每张 -82：丢弃了 `k ≥ 1` 张的话，减少的至少 `82 + 82 * k`，
 增加的最多 `1 + 86 + 4 * k + 2` -/
 theorem State.pushLink_budget (s : State) (fromHand : Bool) (i : Nat) (c : Card) (e : Effect)
@@ -6347,14 +6370,16 @@ theorem State.pushLink_budget (s : State) (fromHand : Bool) (i : Nat) (c : Card)
     (hi : if fromHand then (s.player s.priority).hand[i]? = some c
       else ∃ x, (s.player s.priority).spellTraps[i]? = some x ∧ x.faceUp = false)
     (hok : c.kind.cost.ok ((s.player s.priority).leave fromHand i c) d = true)
-    (hg : e.growth + 4 + 4 * c.leaveRes ≤ 82 + 4 * (!c.isMonster).toNat + 82 * min 1 c.kind.cost.cards)
-    (hg30 : e.growth ≤ 86) :
+    (hf : c.fee ≤ (s.player s.priority).effectsLeft)
+    (hg : e.growth + 4 + 4 * c.leaveRes ≤
+      82 + 4 * (!c.isMonster).toNat + 82 * min 1 c.kind.cost.cards + 90 * c.fee)
+    (hv : e.growth + 82 * (c.follow.any Follow.picks).toNat ≤ 86 + 90 * c.fee) :
     (s.pushLink fromHand i c e r src d).budget < s.budget := by
-  have hp := Player.payFor_weight (s.player s.priority) fromHand i c d hi hok
-  have hp' := Player.payFor_weight_discarded (s.player s.priority) fromHand i c d hi
+  have hp := Player.payFor_weight (s.player s.priority) fromHand i c d hi hok hf
+  have hp' := Player.payFor_weight_discarded (s.player s.priority) fromHand i c d hi hf
   have hw := State.windowBudget_le (s.pushLink fromHand i c e r src d)
   have h0' : (s.modifyPlayer s.priority (·.payFor fromHand i c d)).core + 82 + 4 * (!c.isMonster).toNat +
-      82 * (c.kind.cost.discarded d ((s.player s.priority).leave fromHand i c)).length ≤ s.core := by
+      82 * (c.kind.cost.discarded d ((s.player s.priority).leave fromHand i c)).length + 90 * c.fee ≤ s.core := by
     cases hs : s.priority <;> rw [hs] at hp' <;>
       simp only [State.core, State.modifyPlayer, State.player, State.battleBudget] at hp' ⊢ <;> omega
   have hfw : pendWeight (if c.sendCost then [] else discardFires s.priority false false
@@ -6364,7 +6389,7 @@ theorem State.pushLink_budget (s : State) (fromHand : Bool) (i : Nat) (c : Card)
     · simp
     · exact discardFires_weight _ _ _ _
   have h0 : (s.modifyPlayer s.priority (·.payFor fromHand i c d)).core + 82 + 4 * (!c.isMonster).toNat +
-      82 * min 1 c.kind.cost.cards ≤ s.core := by
+      82 * min 1 c.kind.cost.cards + 90 * c.fee ≤ s.core := by
     cases hs : s.priority <;> rw [hs] at hp <;>
       simp only [State.core, State.modifyPlayer, State.player, State.battleBudget] at hp ⊢ <;> omega
   have h1 := State.payTributes_core (s.modifyPlayer s.priority (·.payFor fromHand i c d)) s.priority c.kind.cost d
@@ -6387,26 +6412,15 @@ theorem State.pushLink_budget (s : State) (fromHand : Bool) (i : Nat) (c : Card)
       1 + (c.kind.cost.effectOf d.length (pickIdxs d (s.player s.priority).monsters) e).growth +
         pendWeight (((s.paid fromHand i c d).pending ++ (if c.sendCost then [] else
           discardFires s.priority false false (c.kind.cost.discarded d ((s.player s.priority).leave fromHand i c)))).filter
-          fun p => !p.misses) + 4 * c.leaveRes + (c.follow.any Follow.picks &&
-            (c.kind.cost.effectOf d.length (pickIdxs d (s.player s.priority).monsters) e).safe).toNat +
-        chainWeight s.chain := by
+          fun p => !p.misses) + 4 * c.leaveRes + (c.follow.any Follow.picks).toNat + chainWeight s.chain := by
     unfold State.pushLink
     cases hm : c.isMonster
     · simp only [chainWeight, Link.weight, Link.growth, Link.riseRes, Link.leaveRes, Link.heavy, List.map_cons,
-        List.sum_cons, Option.isSome_none, Bool.false_or, Bool.false_eq_true, ↓reduceIte] <;> omega
+        List.sum_cons, Bool.false_eq_true, ↓reduceIte] <;> omega
     · simp only [chainWeight, Link.weight, Link.growth, Link.riseRes, Link.leaveRes, Link.heavy, List.map_cons,
-        List.sum_cons, Option.isSome_none, Bool.false_or, ↓reduceIte, Card.leaveRes_monster hm] <;> omega
+        List.sum_cons, ↓reduceIte, Card.leaveRes_monster hm] <;> omega
   rw [← hpaid] at h1
-  -- 有要再选卡的后半句的 1（`Link.heavy`）：这时效果是「安全」的
-  have hv : (c.kind.cost.effectOf d.length (pickIdxs d (s.player s.priority).monsters) e).growth +
-      82 * (c.follow.any Follow.picks &&
-        (c.kind.cost.effectOf d.length (pickIdxs d (s.player s.priority).monsters) e).safe).toNat ≤ 86 := by
-    cases hs : (c.kind.cost.effectOf d.length (pickIdxs d (s.player s.priority).monsters) e).safe
-    · rw [Bool.and_false, Bool.toNat_false]
-      omega
-    · rw [Effect.growth_of_safe hs]
-      have := Bool.toNat_le (c.follow.any Follow.picks && true)
-      omega
+  have hb0 := Bool.toNat_le (c.follow.any Follow.picks)
   have hb1 := Card.leaveRes_le c
   have ha1 := Bool.toNat_le (!c.isMonster)
   simp only [State.budget]
@@ -6449,14 +6463,20 @@ theorem State.activateFrom_budget {s x : State} {fromHand : Bool} {i : Nat} {t :
     · contradiction
     · rename_i e t' he
       split at h
-      · split at h
+      · rename_i hcan
+        split at h
         · contradiction
         · split at h
           · contradiction
           · simp only [Option.some.injEq] at h
             subst h
-            exact State.pushLink_budget _ _ _ _ _ _ _ _ hi hok (Card.pick_growth_leave he)
-              (Card.pick_growth_le he)
+            have hfee : c.fee ≤ (s.player s.priority).effectsLeft := by
+              simp only [State.canActivate, State.condOk, Bool.and_eq_true, decide_eq_true_eq] at hcan
+              exact hcan.2.1.2.2.2
+            refine State.pushLink_budget _ _ _ _ _ _ _ _ hi hok hfee (Card.pick_growth_leave he) ?_
+            have h1 := (c.feeOf_growth e).2
+            have h2 := Card.pick_fee he
+            omega
       · contradiction
 
 /-- 起动效果的「1 回合 1 次」：发动时用掉留着的 4 -/
@@ -6688,9 +6708,8 @@ theorem State.ignite_budget {s x : State} {i : Nat} {ts : List Nat} {t : Option 
                 (if ((0 : Nat) == 0) = true then 2 else 1) else 0) ≤ 2 := by
               split <;> simp
             simp only [State.budget, State.windowBudget, State.core, State.battleBudget, chainWeight, List.map_cons,
-              List.sum_cons, Link.weight, Link.leaveRes, Link.riseRes, Link.growth, Link.heavy, Option.isSome_some,
-              Bool.true_or, Bool.and_true,
-              Nat.add_zero, pendWeight_nil, hch] at hp hp2 ⊢
+              List.sum_cons, Link.weight, Link.leaveRes, Link.riseRes, Link.growth, Link.heavy, Nat.add_zero,
+              pendWeight_nil, hch] at hp hp2 ⊢
             omega
           · contradiction
         · contradiction
@@ -7131,7 +7150,7 @@ theorem State.activateScale_budget {s x : State} {i : Nat} (hw : s.window = none
       have h0 : windowWeight (some Event.activation) = 0 := rfl
       simp only [State.budget, State.core, State.modifyPlayer, Player.weight, chainWeight,
         List.map_cons, List.sum_cons, Link.weight, Link.leaveRes, Link.riseRes, Link.growth, Link.heavy, Effect.growth,
-        Effect.safe, Option.any_none, Bool.false_and, Bool.not_true, Bool.toNat_false, Nat.mul_zero, pendWeight_nil,
+        Effect.safe, Option.any_none, Bool.not_true, Bool.toNat_false, Nat.mul_zero, pendWeight_nil,
         State.battleBudget] at hwb ⊢
       simp only [Bool.not_true, Bool.toNat_false] at hst
       have hr := Card.leaveRes_monster hm
@@ -7159,9 +7178,9 @@ theorem chainWeight_leaveGrave (side : Side) (j : Nat) (ls : List Link) :
     simp only [chainWeight, List.map_cons, List.sum_cons, Link.weight_leaveGrave] at ih ⊢
     rw [ih]
 
-/-- 墓地的效果的代价：这张卡除外（墓地、除外的卡不计入预算），还能发动的次数减一（-90） -/
-theorem Player.fromGrave_weight (p : Player) (i : Nat) (c : Card) (g : GraveFx) (h : 0 < p.effectsLeft) :
-    (p.fromGrave i c g).weight + 90 = p.weight := by
+/-- 墓地的效果的代价：这张卡除外（墓地、除外的卡不计入预算），还能发动的次数每用掉 1 次 -90 -/
+theorem Player.fromGrave_weight (p : Player) (i : Nat) (c : Card) (g : GraveFx) (h : g.units ≤ p.effectsLeft) :
+    (p.fromGrave i c g).weight + 90 * g.units = p.weight := by
   simp only [Player.fromGrave, Player.weight]
   omega
 
@@ -7175,20 +7194,23 @@ theorem State.gravePaid_window (s : State) (i : Nat) (c : Card) (g : GraveFx) (d
   unfold State.gravePaid
   cases s.priority <;> rfl
 
-/-- 墓地的效果的代价：这张卡除外（-90，`Player.fromGrave_weight`），另外的代价丢弃的手卡每张 -82 -/
+/-- 墓地的效果结算时预算最多增加的，放得进发动时用掉的 `Player.effectsLeft`（至少 1 次） -/
+theorem GraveFx.growth_units (g : GraveFx) :
+    g.effect.growth + (g.follow.any Follow.picks).toNat ≤ 86 * g.units ∧ 1 ≤ g.units := by
+  unfold GraveFx.units
+  omega
+
+/-- 墓地的效果的代价：这张卡除外（每次 -90，`Player.fromGrave_weight`），另外的代价丢弃的手卡每张 -82 -/
 theorem State.gravePaid_core (s : State) (i : Nat) (c : Card) (g : GraveFx) (d : List Nat)
-    (h : 0 < (s.player s.priority).effectsLeft) :
-    (s.gravePaid i c g d).core + 90 + 82 * (g.cost.discarded d ((s.player s.priority).fromGrave i c g)).length ≤
-      s.core := by
+    (h : g.units ≤ (s.player s.priority).effectsLeft) :
+    (s.gravePaid i c g d).core + 90 * g.units +
+      82 * (g.cost.discarded d ((s.player s.priority).fromGrave i c g)).length ≤ s.core := by
   have h1 := Cost.pay_weight_discarded g.cost d ((s.player s.priority).fromGrave i c g)
   rw [← Player.graveAgain_weight _ c g] at h1
   have h2 := Player.fromGrave_weight (s.player s.priority) i c g h
   unfold State.gravePaid
   cases hs : s.priority <;> rw [hs] at h1 h2 <;>
     simp only [State.core, State.modifyPlayer, State.player, State.battleBudget] at h1 h2 ⊢ <;> omega
-
-theorem toNat_and_le (a b : Bool) : (a && b).toNat ≤ a.toNat := by
-  cases a <;> cases b <;> decide
 
 /-- **发动墓地的效果**：用掉还能发动的次数（-90），另外的代价丢弃的手卡每张 -82（它们诱发的效果每个 +4），
 连锁多一环（最多 +1 + 86），窗口最多 +2 -/
@@ -7206,7 +7228,7 @@ theorem State.activateGrave_budget {s x : State} {i : Nat} {t : Option Target} {
       split at h
       · rename_i hok
         simp only [State.graveOk, Bool.and_eq_true, decide_eq_true_eq] at hok
-        have hcore := State.gravePaid_core s i c g d hok.1.1.2.1
+        have hcore := State.gravePaid_core s i c g d hok.1.1.2
         cases hr : (s.gravePaid i c g d).graveRef s.priority c g t with
         | none => simp [hr] at h
         | some r =>
@@ -7223,13 +7245,12 @@ theorem State.activateGrave_budget {s x : State} {i : Nat} {t : Option Target} {
               (g.cost.discarded d ((s.player s.priority).fromGrave i c g))) = fires at h hfw
             subst h
             have hf := pendWeight_filter_le fires (fun p => !p.misses)
-            have hg30 := hok.1.1.2.2
+            obtain ⟨hg30, hu⟩ := g.growth_units
             have hwin : windowWeight (some (s.window.getD .activation)) =
                 windowWeight (s.gravePaid i c g d).window := by
               rw [State.gravePaid_window]
               exact windowWeight_getD s.window
             have hcl := chainWeight_leaveGrave s.priority i s.chain
-            have hv := toNat_and_le (g.follow.any Follow.picks) ((none : Option TrigEffect).isSome || g.effect.safe)
             have hw := State.windowBudget_le
               ({ s.gravePaid i c g d with
                   chain := { who := s.priority, card := none, effect := g.effect, speed := g.speed, isTrap := false,
@@ -7240,7 +7261,7 @@ theorem State.activateGrave_budget {s x : State} {i : Nat} {t : Option Target} {
                   pending := [],
                   used := if g.once then s.used ++ [(s.priority, c.name, .grave)] else s.used } : State)
             simp only [State.budget, State.core, State.battleBudget, chainWeight, List.map_cons, List.sum_cons,
-              Link.weight, Link.leaveRes, Link.riseRes, Link.growth, Link.heavy, pendWeight_nil] at hw hcore hcl hv ⊢
+              Link.weight, Link.leaveRes, Link.riseRes, Link.growth, Link.heavy, pendWeight_nil] at hw hcore hcl ⊢
             omega
           · contradiction
       · contradiction
@@ -7387,7 +7408,7 @@ theorem State.activateField_budget {s x : State} {i k : Nat} {t : Option Target}
             subst h
             simp only [State.budget, State.core, State.battleBudget, chainWeight, List.map_cons, List.sum_cons,
               Link.weight, Link.leaveRes, Link.riseRes, Link.growth, Link.heavy, Option.any_none,
-              Bool.false_and, Bool.toNat_false, pendWeight_nil] at hw hcore hcl ⊢
+              Bool.toNat_false, pendWeight_nil] at hw hcore hcl ⊢
             omega
           · contradiction
       · contradiction
@@ -7482,7 +7503,7 @@ theorem State.rise_budget {s x : State} {g : Bool} {i : Nat} {t : Option Target}
               subst h
               simp only [State.budget, State.core, State.battleBudget, chainWeight, List.map_cons,
                 List.sum_cons, Link.weight, Link.leaveRes, Link.riseRes, Link.growth, Link.heavy, Option.any_none,
-                Bool.false_and, Bool.toNat_false, pendWeight_nil, windowWeight] at hwb hcore ⊢
+                Bool.toNat_false, pendWeight_nil, windowWeight] at hwb hcore ⊢
               omega
             · contradiction
         · contradiction
