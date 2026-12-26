@@ -774,7 +774,8 @@ class Run:
             # Stars). More cards than ygopro takes here can still be right, it may ask for them one at a time
             # (Brotherhood of the Fire Fist - Buffalo): `check_illegal` looks at those that are left
             refs = self.plan[0]["refs"]
-            if not all(any(self.matches(ref, c) for c in offered) for ref in refs) or len(refs) < q["min"]:
+            few = len(refs) < q["min"] and not (n == "SELECT_UNSELECT_CARD" and self.picking)
+            if not all(any(self.matches(ref, c) for c in offered) for ref in refs) or few:
                 want = str(q["min"]) if q["min"] == q["max"] else f"{q['min']} to {q['max']}"
                 self.cost_refused = (f"ygopro wants {want} of {[self.ctx.name(c['code']) for c in offered]} as the "
                                      f"cost, not the {len(refs)} the Lean action names")
@@ -1271,6 +1272,8 @@ class Run:
         refs = []
         if len({(x["zone"], x["idx"]) for x in a["pick"]}) < len(a["pick"]):
             raise KeyError("one card twice")
+        if a.get("pickAll") and not self.checking_illegal:
+            return      # all monsters of the player are Tributed (Legendary Maju Garzett): ygopro asks nothing
         for x in a["pick"]:
             if x["name"] is None:
                 raise KeyError("no such card")
@@ -1370,7 +1373,9 @@ class Run:
                 if a["costKind"] == "discard":
                     grave_after[side] += gone
             (grave_after[side] if a["grave"] else hand_after).append(card)
-        if k == "proc" and a["cost"]:
+        if picked and k == "proc":      # `Cost.pick` in a summon procedure (Machina Cannon)
+            self.pick_cost(a, p, side, hand_after, grave_after)
+        elif k == "proc" and a["cost"]:
             if a["costKind"] == "tribute":      # `ProcCost.tribute`: one of the player's monsters (Sharkraken)
                 self.plan.append({"what": "tribute cost", "refs": [self.monster_ref(side, i, s) for i in a["cost"]]})
                 grave_after[side] += [me["monsters"][i]["name"] for i in a["cost"]
@@ -2012,11 +2017,21 @@ class Run:
             # least one
             return f"illegal on both sides (ygopro wants at least {self.q['min']} cards, the Lean action names none)"
         if a.get("pick") and self.q and self.q["name"] in SELECTIONS and self.q.get("player") == p and \
-                not any(m["name"] == "CHAINED" for m in self.duel.log[start:]):
+                not any(m["name"] in ("CHAINED", "SPSUMMONING") for m in self.duel.log[start:]):
             # `Cost.pick` with too few cards: ygopro, which asks for them one at a time (Brotherhood of the Fire Fist -
-            # Buffalo), still wants another one before the activation is complete (MSG_CHAINED)
+            # Buffalo), still wants another one before the activation is complete (MSG_CHAINED), or before the monster
+            # is Special Summoned by its procedure (MSG_SPSUMMONING: Gate Guardian)
             return "illegal on both sides (ygopro wants more cards for the cost than the Lean action names)"
-        if any(i["what"] == "pick cost" and i["refs"] for i in self.plan):
+        if a.get("pickAll") and len(a["pick"]) != len(self.s[self.s["actor"]]["monsters"]):
+            return "illegal on both sides (ygopro Tributes all monsters of the player without asking)"
+        if a["kind"] == "proc" and not a["cost"] and a["costKind"] != "none" and self.q and \
+                self.q["name"] in SELECTIONS and self.q.get("player") == p and \
+                not any(m["name"] == "SPSUMMONING" for m in self.duel.log[start:]):
+            # a summon procedure with no card for its cost (Dark Grepher): ygopro still asks for the card
+            return "illegal on both sides (ygopro wants more cards for the cost than the Lean action names)"
+        if not a.get("pickAll") and any(i["what"] == "pick cost" and i["refs"] for i in self.plan) or \
+                a["kind"] == "proc" and any(i["what"] in ("hand cost", "GY cost", "tribute cost") and i["refs"]
+                                            for i in self.plan):
             return "illegal on both sides (ygopro takes fewer cards for the cost than the Lean action names)"
         if a["kind"] in ("rise", "activateField") and not a["cost"] and a["costKind"] != "none" and self.q and \
                 self.q["name"] == "SELECT_CARD" and self.q.get("player") == p and self.q["min"] > 0:

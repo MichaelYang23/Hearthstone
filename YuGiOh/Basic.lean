@@ -655,6 +655,8 @@ inductive SpecCond where
   | levelRank (n : Nat)
   /-- 「连接怪兽以外的怪兽」。电脑网恢复（自己墓地） -/
   | noLink
+  /-- 「灵摆怪兽以外的怪兽」。娱乐伙伴 手艺魔术家（解放的「娱乐伙伴」怪兽） -/
+  | noPendulum
   deriving Repr, DecidableEq
 
 /-- 手卡、卡组里的卡要满足的条件：卡的种类（`sort`，默认是怪兽卡），怪兽卡的条件（「攻击力 1500 以下的地属性怪兽」
@@ -2489,7 +2491,7 @@ inductive PickHow where
   | reveal
   deriving Repr, DecidableEq
 
-/-- 代价：从自己的手卡、场上、卡组里选 `n` 张满足 `f` 的卡（`Cost.pick`）。选的卡写在动作里，编号是「区域里的第几张 × 4 + 区域」
+/-- 代价：从自己的手卡、场上、卡组里选 `n` 张满足 `f` 的卡（`Cost.pick`；`more` 为真时 `n` 张以上都可以）。选的卡写在动作里，编号是「区域里的第几张 × 4 + 区域」
 （`pickMonster`、`pickSpellTrap`、`pickHand`、`pickDeck`），从小到大。
 七星宝刀（手卡、场上的 1 只 7 星怪兽除外）、九字切咒符（1 只 9 星怪兽送去墓地）、自奏圣乐的主音、
 DD 拉弥亚（「DD」卡或「契约书」卡：场上的魔法·陷阱卡也可以）、真红眼看破（手卡·卡组）、投石攻击（卡组）、
@@ -2503,6 +2505,10 @@ structure PickCost where
   /-- 场上的里侧表示的卡也可以。暗之增产工厂 -/
   down : Bool := false
   how : PickHow := .send
+  /-- 选 `n` 张以上。机甲大炮（手卡的机械族怪兽 1 只以上） -/
+  more : Bool := false
+  /-- 自己场上的怪兽要全部选上。真魔兽 加泽特（自己场上的怪兽全部解放） -/
+  all : Bool := false
   deriving Repr, DecidableEq
 
 /-- 自己场上的第 `i` 只怪兽作为代价（`Cost.pick`）的编号 -/
@@ -2734,6 +2740,32 @@ inductive ProcCost where
   /-- 把对方场上 1 张满足 `f` 的表侧表示的魔法·陷阱卡送去墓地（编号是对方魔法与陷阱区的编号；灵摆区的卡不可以）。
   陷阱吞噬者（陷阱卡） -/
   | send (f : CardFilter)
+  /-- 和发动的代价一样支付（`Cost`；编号是这张卡离开手卡之后的）。`fs` 不是空的话，选的卡（`Cost.chosen`）还要和这些条件
+  一一对上（`CardFilter.cover`）。暗黑战士 格雷法（丢弃 1 只 5 星以上的暗属性怪兽）、垃圾王（支付 2000 基本分）、
+  炮塔战士（解放 1 只战士族怪兽）、异次元的精灵（自己场上 1 只怪兽除外）、内燃雷火沸动机（手卡·场上 1 张卡送去墓地）、
+  门之守护神（解放三个卡名的怪兽各 1 只） -/
+  | pay (c : Cost) (fs : List CardFilter := [])
+  deriving Repr, DecidableEq
+
+/-- 按作为代价选的卡 `cs` 算的数值（`ProcMade`） -/
+inductive ProcVal where
+  /-- 每张 `n`。机甲大炮（800） -/
+  | each (n : Nat)
+  /-- 原本的攻击力的合计（「?」当作 0）。炮塔战士、真魔兽 加泽特 -/
+  | atk
+  /-- 原本的等级的合计 × `n`。合成龙（300） -/
+  | level (n : Nat)
+  deriving Repr, DecidableEq
+
+/-- 用召唤规则特殊召唤的这张卡变成什么样（`Proc.made`）。是这张卡自己的效果：效果被无效、变成里侧表示的话消失 -/
+inductive ProcMade where
+  | none
+  /-- 攻击力上升。炮塔战士（解放的怪兽原本的攻击力）、机甲大炮（每只送去墓地的怪兽 800） -/
+  | atkUp (v : ProcVal)
+  /-- 攻击力变成。合成龙（送去墓地的怪兽的等级合计 × 300）、真魔兽 加泽特（解放的怪兽原本的攻击力合计） -/
+  | atkTo (v : ProcVal)
+  /-- 等级变成 `n` 星。半月龙 半径龙（8 星）、怒怒怒破坏者（4 星） -/
+  | level (n : Nat)
   deriving Repr, DecidableEq
 
 /-- 「把……怪兽 1 只解放，这张卡可以上级召唤」（`MonsterSpec.oneTribute`）：条件 `cond` 成立的话，7 星以上的这张卡
@@ -2757,6 +2789,8 @@ structure Proc where
   超重武者 大草鞋-G（不是「超重武者」怪兽不能特殊召唤）、剑式阴极雷火沸动机（从额外卡组只能特殊召唤 4 阶超量怪兽）、
   燃烧拳击手 练习拳手（不能进行战斗阶段） -/
   oath : Oath := {}
+  /-- 这样特殊召唤的这张卡的攻击力、等级怎么变 -/
+  made : ProcMade := .none
   deriving Repr, DecidableEq
 
 /-- 怪兽的持续效果：这只怪兽表侧表示在场上时，场上满足 `f` 的表侧表示怪兽攻击力上升 `atkUp`、下降 `atkDown`

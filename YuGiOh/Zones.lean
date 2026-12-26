@@ -2464,6 +2464,9 @@ theorem State.ZonesOk.payProc {s : State} {c : ProcCost} {cs : List Nat} (h : s.
   · exact State.ZonesOk.missTiming (State.ZonesOk.payCost (fun _ => rfl) h)
   · exact State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h
   · exact State.ZonesOk.missTiming (State.ZonesOk.mourn (State.ZonesOk.removeSpellTraps h))
+  · rename_i c _
+    exact State.ZonesOk.notice (State.ZonesOk.missTiming (State.ZonesOk.addPending (State.ZonesOk.payTributes
+      (State.ZonesOk.modifyPlayer (fun p => Cost.pay_monsters c cs p) (fun p => Cost.pay_spellTraps c cs p) h))))
 
 /-- 召唤规则的特殊召唤：手卡离开（场上不变），代价丢弃手卡、解放怪兽、把对方的魔法陷阱卡送去墓地或者从墓地除外，之后怪兽区多一只 -/
 theorem State.ZonesOk.procSummon {s x : State} {i : Nat} {d : Bool} {cs : List Nat}

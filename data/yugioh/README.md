@@ -42,7 +42,16 @@ this way.」的是 `once := true`。看双方场上·墓地·除外的卡有几�
 「a Level/Rank 2 monster」（卫星闪灵·蓝色喷流灵）是条件里的 `only := some (.levelRank 2)`。
 后面跟着「If you do, you cannot conduct your Battle Phase for the rest of this turn.」这样的限制的记为 `oath := { … }`（`Proc.oath`：从这次特殊召唤之后开始，不看之前）。
 召唤规则后面的句子不是上面这几种能力的话，当作没有前面的召唤规则再判断一次（黑羽-疾风之盖尔的起动效果、英豪挑战者 强袭之戟兵的贯穿和诱发效果）。
-代价是让怪兽回到手卡·卡组、从手卡送去墓地、把场上的魔法·陷阱卡送去墓地的，看场上怪兽现在的攻击力的（风来王 野风的「with 1500 or less ATK」），
+「If a face-up Xyz Monster is on the field, …」（光子杀戮者）、「If 2 or more Beast-Warrior monsters are on the field, …」（流水刺拳大熊猫）是 `.count` 里 `myField`、`oppField` 都是 `true`；
+「your opponent controls a face-up Synchro Monster(s) and you control no face-up Synchro Monsters」（领头蝴蝶）是两个 `.count` 用 `.both` 合起来；
+「all monsters you control are face-up "Gimmick Puppet" monsters (min. 1)」（机关傀儡-磁力人偶）是 `.control … 1 false` 加 `.onlyMine …`。
+代价和卡的发动的代价一样的记为 `.pay 代价`（`ProcCost.pay`）：「by discarding 1 Level 5 or higher DARK monster」（暗黑战士 格雷法）是 `.pay (.discard 1 …)`，
+「by sending 3 other monsters from your hand to the Graveyard」（合成龙）是 `.pay (.pick { n := 3, f, hand := true })`，「1 or more」（机甲大炮）再加 `more := true`，
+「by banishing 1 face-up monster you control」（异次元的精灵）是 `how := .banish`，「by Tributing all monsters you control」（真魔兽 加泽特）是 `all := true`；
+「by Tributing 1 "Sanga of the Thunder", "Kazejin", and "Suijin"」（门之守护神）后面再写三个条件，选的卡要和它们一一对上。
+「Gains 800 ATK for each monster sent to the GY for this Special Summon」（机甲大炮）、「it gains ATK equal to the Tributed monster's original ATK」（炮塔战士）、
+「This card's ATK becomes the combined original Levels of the sent monsters x 300」（合成龙）、「this card's Level becomes 8」（半月龙 半径龙）是召唤规则的 `made`（`ProcMade`）。
+代价是让怪兽回到手卡·卡组、从卡组里选的，从墓地特殊召唤的，看场上怪兽现在的攻击力的（风来王 野风的「with 1500 or less ATK」），
 带着「but its original ATK/DEF become halved」这样的附加条件的不收录；
 效果文本整段符合一个模板（比如「Draw 2 cards.」「Destroy all monsters on the field.」）的通常魔法和速攻魔法、
 通常陷阱和反击陷阱（比如「When an opponent's monster declares an attack: Destroy all your opponent's Attack Position monsters.」）；

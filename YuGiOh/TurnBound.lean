@@ -6945,6 +6945,14 @@ theorem State.payProc_core (s : State) (c : ProcCost) (cs : List Nat) : (s.payPr
   | banish fs =>
     simp only [State.payProc, State.core, State.modifyPlayer, Player.weight, State.battleBudget]
     omega
+  | pay c fs =>
+    have h1 := State.payTributes_core (s.modifyPlayer .mine (c.pay cs)) .mine c cs
+    have h2 := State.modifyPlayer_core_sub s .mine (c.pay cs) (82 * (c.discarded cs s.me).length)
+      (Cost.pay_weight_discarded c cs s.me)
+    have h3 := discardFires_weight .mine false false (c.discarded cs s.me)
+    refine Nat.le_trans (State.notice_core _ _) (State.core_missTiming ?_)
+    rw [State.addPending_core]
+    omega
 
 theorem State.payProc_wc (s : State) (c : ProcCost) (cs : List Nat) : (s.payProc c cs).SameWC s := by
   cases c with
@@ -6952,6 +6960,18 @@ theorem State.payProc_wc (s : State) (c : ProcCost) (cs : List Nat) : (s.payProc
   | discard => exact State.wc_notice ⟨rfl, rfl, rfl⟩
   | tribute _ => exact State.wc_missTiming (s.payCost_wc .mine 0 id cs _)
   | send f => exact State.wc_missTiming (State.wc_mourn (State.wc_removeSpellTraps (State.SameWC.refl s)))
+  | pay c _ =>
+    have h1 := State.payTributes_wc (s.modifyPlayer .mine (c.pay cs)) .mine c cs
+    exact State.wc_notice (State.wc_missTiming ⟨h1.1, h1.2.1, h1.2.2⟩)
+
+/-- 召唤规则给召唤的怪兽的变化（`ProcMade.on`）不改变卡名、编号、卡上写的、表示形式、格子、超量素材，也是这回合召唤的 -/
+theorem ProcMade.on_facts (x : ProcMade) (cs : List Card) (m : Monster) :
+    (x.on cs m).name = m.name ∧ (x.on cs m).id = m.id ∧ (x.on cs m).spec = m.spec ∧ (x.on cs m).pos = m.pos ∧
+      (x.on cs m).zone = m.zone ∧ (x.on cs m).xyzMats = m.xyzMats ∧ (x.on cs m).summoned = m.summoned ∧
+      (x.on cs m).made = m.made := by
+  cases x with
+  | level n => unfold ProcMade.on Monster.relevel; dsimp only; split <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  | _ => exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 theorem State.payProc_chain (s : State) (c : ProcCost) (cs : List Nat) : (s.payProc c cs).chain = s.chain :=
   (s.payProc_wc c cs).2.1
@@ -6986,14 +7006,20 @@ theorem State.procSummon_budget {s x : State} {i : Nat} {d : Bool} {cs : List Na
           have hx : (c.pendMonster d .main s.nextId).xyzMats = [] := by
             simp only [Card.pendMonster, Card.toMonster]
             split <;> rfl
+          obtain ⟨-, -, -, hpos, -, hmats, hsum, -⟩ := p.made.on_facts (p.cost.chosen cs (s.me.without false i))
+            { c.pendMonster d .main s.nextId with made := spec.madeStat }
           let s1 : State := { s.modifyPlayer .mine (fun q => { q with hand := q.hand.eraseIdx i }.swearOath p.oath) with
                       used := if p.once then (.mine, c.name, .proc) :: s.used else s.used }
           have h1 : s1.core + 82 + 4 * 0 ≤ s.core := by
             simp only [s1, State.core, State.modifyPlayer, Player.weight, State.battleBudget, Player.swearOath]
             omega
-          refine State.extraTail_budget rfl (Card.pendMonster_pos c d .main s.nextId) h1 ?_ ?_ ?_
-          · rw [hx]
-            exact State.payProc_core s1 p.cost cs
+          refine State.extraTail_budget (hsum.trans rfl)
+            (fun h => Card.pendMonster_pos c d .main s.nextId (hpos.symm.trans h)) h1 ?_ ?_ ?_
+          · rw [hmats]
+            refine Nat.le_trans (Nat.le_of_eq ?_) (State.payProc_core s1 p.cost cs)
+            show _ + 4 * (c.pendMonster d .main s.nextId).xyzMats.length = _
+            rw [hx]
+            rfl
           · rw [State.payProc_chain]
             exact State.modifyPlayer_chain' s .mine (fun q => { q with hand := q.hand.eraseIdx i }.swearOath p.oath)
           · rw [State.payProc_window]

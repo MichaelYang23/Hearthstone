@@ -123,6 +123,7 @@ def SpecCond.ok (c : SpecCond) (spec : MonsterSpec) : Bool :=
   | .tuner => spec.tuner
   | .gemini => spec.gemini
   | .levelRank n => spec.level == n || spec.rank == n
+  | .noPendulum => spec.scale.isNone
   | .noLink => match spec.extra with
     | some (.link ..) => false
     | _ => true
@@ -5887,6 +5888,12 @@ def PickCost.okAt (k : PickCost) (p : Player) (j : Nat) : Bool :=
   | 2 => k.hand && (p.hand[j / 4]?).any k.f.matches
   | _ => k.deck && (p.deck[j / 4]?).any k.f.matches
 
+/-- 从手卡、场上、卡组里选的代价选的张数对吗：正好 `n` 张（`PickCost.more` 的话 `n` 张以上），`PickCost.all` 的话自己场上的
+怪兽都选上了 -/
+def PickCost.lenOk (k : PickCost) (p : Player) (d : List Nat) : Bool :=
+  (if k.more then decide (k.n ≤ d.length) else d.length == k.n) &&
+    (!k.all || (picksIn 0 d).length == p.monsters.length)
+
 /-- 选的代价里手卡的（`h`）、卡组的（`t`）部分：送去墓地、除外，或者只是给对方观看。场上的见 `State.payPick` -/
 def PickCost.payRest (k : PickCost) (h t : List Nat) (p : Player) : Player :=
   match k.how with
@@ -5920,7 +5927,7 @@ def Cost.ok (c : Cost) (p : Player) (d : List Nat) : Bool :=
   | .banishGY n f need =>
     strictlyIncreasing d && d.length == n && d.all (· < p.grave.length) &&
       (pickIdxs d p.grave).all (f.matches ·.lying) && decide (need ≤ p.grave.countP (f.matches ·.lying))
-  | .pick k => strictlyIncreasing d && d.length == k.n && d.all (k.okAt p)
+  | .pick k => strictlyIncreasing d && k.lenOk p d && d.all (k.okAt p)
 
 /-- 支付代价；丢弃的手卡送去墓地，除外的手卡除外，`Cost.bottom` 的手卡放到卡组最下面，卡组最上面的卡、选的墓地的卡除外（`Cost.mill`：卡组最上面的卡送去墓地）
 （解放怪兽要处理连着它们的卡和诱发的效果，见 `State.payTributes`） -/
@@ -5943,6 +5950,25 @@ def Cost.pay (c : Cost) (d : List Nat) (p : Player) : Player :=
 def Cost.discarded (c : Cost) (d : List Nat) (p : Player) : List Card :=
   match c with
   | .discard _ _ => pickIdxs d p.hand
+  | _ => []
+
+/-- 作为代价 `c` 选的卡（`d`；`p` 是支付之前的玩家）：手卡、场上、卡组、墓地的 -/
+def Cost.chosen (c : Cost) (d : List Nat) (p : Player) : List Card :=
+  match c with
+  | .discard .. | .banish .. | .bottom .. => pickIdxs d p.hand
+  | .tribute .. => (pickIdxs d p.monsters).map Monster.seen
+  | .sendST .. => (pickIdxs d p.spellTraps).map (·.card)
+  | .banishGY .. => (pickIdxs d p.grave).map Card.lying
+  | .pick _ => (pickIdxs (picksIn 0 d) p.monsters).map Monster.seen ++
+      (pickIdxs (picksIn 1 d) p.spellTraps).map (·.card) ++ pickIdxs (picksIn 2 d) p.hand ++
+      pickIdxs (picksIn 3 d) p.deck
+  | _ => []
+
+/-- 作为代价 `c` 离场的自己的怪兽是第几只（`d` 是选的编号） -/
+def Cost.off (c : Cost) (d : List Nat) : List Nat :=
+  match c with
+  | .tribute .. => d
+  | .pick _ => picksIn 0 d
   | _ => []
 
 /-- `who` 一方发动第 `i` 只怪兽的效果、支付代价之后的局面：这只怪兽变成 `use`（用掉「1 回合 1 次」这些），
@@ -6636,13 +6662,18 @@ def Proc.posOk (p : Proc) (d : Bool) : Bool :=
   | some .defense => d
   | _ => true
 
-/-- 代价的选择合法、召唤的怪兽放得下吗（`n` 是这张卡离开之后的手卡张数）：没有代价时 `cs = []`；
+/-- 手卡或者墓地的第 `i` 张卡先拿开：选代价时不算这张卡 -/
+def Player.without (p : Player) (g : Bool) (i : Nat) : Player :=
+  if g then { p with grave := p.grave.eraseIdx i } else { p with hand := p.hand.eraseIdx i }
+
+/-- 代价的选择合法、召唤的怪兽放得下吗（`p` 是这张卡离开手卡之后的自己）：没有代价时 `cs = []`；
 丢弃的话是 1 张手卡；解放的话是自己场上 1 只满足条件的怪兽（里侧表示的也行），解放之后主要怪兽区要放得下；
 把对方的魔法·陷阱卡送去墓地的话是对方场上 1 张表侧表示的（灵摆区的卡不可以）；
-从墓地除外的话是自己墓地的几张卡，和条件一一对上（`CardFilter.cover`） -/
-def State.procCostOk (s : State) (n : Nat) : ProcCost → List Nat → Bool
+从墓地除外的话是自己墓地的几张卡，和条件一一对上（`CardFilter.cover`）；和发动的代价一样支付（`ProcCost.pay`）的话
+那个代价合法（`Cost.ok`），选的卡和条件一一对上，作为代价的怪兽离场之后（`Cost.off`）放得下 -/
+def State.procCostOk (s : State) (p : Player) : ProcCost → List Nat → Bool
   | .none, [] => decide (mainCount s.me.monsters < maxMonsters)
-  | .discard, [j] => decide (j < n) && decide (mainCount s.me.monsters < maxMonsters)
+  | .discard, [j] => decide (j < p.hand.length) && decide (mainCount s.me.monsters < maxMonsters)
   | .tribute f, [j] =>
     match s.me.monsters[j]? with
     | some m =>
@@ -6655,10 +6686,13 @@ def State.procCostOk (s : State) (n : Nat) : ProcCost → List Nat → Bool
   | .banish fs, cs =>
     strictlyIncreasing cs && cs.length == fs.length && cs.all (· < s.me.grave.length) &&
       CardFilter.cover fs ((pickIdxs cs s.me.grave).map Card.lying) && decide (mainCount s.me.monsters < maxMonsters)
+  | .pay c fs, cs => c.ok p cs && (fs.isEmpty || CardFilter.cover fs (c.chosen cs p)) &&
+      decide (mainCount (dropIdxs (c.off cs) p.monsters) < maxMonsters)
   | _, _ => false
 
 /-- 支付召唤规则的特殊召唤的代价 `cs`（这张卡离开手卡之后）：丢弃的手卡送去墓地（「被丢弃时」的效果诱发）；
-解放的怪兽送去墓地；对方的魔法·陷阱卡送去墓地（不是破坏）；墓地的卡除外。之后才召唤，
+解放的怪兽送去墓地；对方的魔法·陷阱卡送去墓地（不是破坏）；墓地的卡除外；和发动的代价一样支付（`Cost.pay`、
+`State.payTributes`：从手卡、卡组送去墓地的卡的「被送去墓地的场合」的效果也诱发，`State.spilled`）。之后才召唤，
 所以诱发的「……时，可以……」的效果错过时点（`State.missTiming`） -/
 def State.payProc (s : State) (c : ProcCost) (cs : List Nat) : State :=
   match c with
@@ -6673,6 +6707,33 @@ def State.payProc (s : State) (c : ProcCost) (cs : List Nat) : State :=
       (fun x => (pickIdxs cs s.opp.spellTraps).any (·.id == x.id)) false true).mourn.missTiming
   | .banish _ => s.modifyPlayer .mine fun q =>
       { q with grave := dropIdxs cs q.grave, banished := q.banished ++ pickIdxs cs q.grave }
+  | .pay c _ =>
+    let t := (((s.modifyPlayer .mine (c.pay cs)).payTributes .mine c cs).addPending
+      (discardFires .mine false false (c.discarded cs s.me))).missTiming
+    t.notice (if t.unburied then [] else [.fell none (t.spilled s .mine .sent true false)])
+
+/-- 按作为代价选的卡 `cs` 算的数值（`ProcVal`）；攻击力、等级是卡上写的 -/
+def ProcVal.of (v : ProcVal) (cs : List Card) : Nat :=
+  let get := fun (f : MonsterSpec → Nat) => (cs.map fun c => match c.kind with | .monster x => f x | _ => 0).sum
+  match v with
+  | .each n => n * cs.length
+  | .atk => get (·.atk)
+  | .level n => n * get (·.level)
+
+/-- 用召唤规则特殊召唤、作为代价选了卡 `cs` 的怪兽 `m` 变成什么样（`Proc.made`）：攻击力上升、攻击力变成（之后上升下降的、持续的
+效果照样再加上去，ygopro 的 `EFFECT_SET_ATTACK`）、等级变成，都是它自己的效果 -/
+def ProcMade.on (x : ProcMade) (cs : List Card) (m : Monster) : Monster :=
+  match x with
+  | .none => m
+  | .atkUp v => { m with atkBonus := m.atkBonus + v.of cs, own := { m.own with atkUp := m.own.atkUp + v.of cs } }
+  | .atkTo v => m.fixAtk { n := v.of cs, own := true }
+  | .level n => m.relevel (some (.to n)) true
+
+/-- 召唤规则的特殊召唤的代价选的卡（`p` 是这张卡离开手卡之后的自己）：只看和发动的代价一样支付的（`ProcCost.pay`） -/
+def ProcCost.chosen (c : ProcCost) (cs : List Nat) (p : Player) : List Card :=
+  match c with
+  | .pay c _ => c.chosen cs p
+  | _ => []
 
 /-- **召唤规则的特殊召唤**（`Action.proc`）：把第 `i` 张手卡（有 `MonsterSpec.proc` 的怪兽）特殊召唤到主要怪兽区，
 `d` 为真时表侧守备表示，代价是 `cs`（`State.procCostOk`）。
@@ -6682,7 +6743,7 @@ def State.payProc (s : State) (c : ProcCost) (cs : List Nat) : State :=
 （`State.maySpecial`，方法是 `.proc`）不能。作为代价丢弃的手卡送去墓地（「被丢弃时」的效果诱发）；解放的怪兽送去墓地（连着它的卡也送去墓地，
 它的效果诱发；之后才召唤，所以「……时，可以……」的效果错过时点）；把对方的魔法·陷阱卡送去墓地的话那张卡离场（不是破坏）；
 作为代价的墓地的卡除外。「之后这回合自己不能……」（`Proc.oath`）的记下来（支付代价的时候，这次召唤不看它）。
-召唤成功之后打开响应窗口（`Event.special`）。 -/
+召唤出来的怪兽的攻击力、等级按作为代价的卡变（`Proc.made`、`ProcMade.on`）。召唤成功之后打开响应窗口（`Event.special`）。 -/
 def State.procSummon (s : State) (i : Nat) (d : Bool) (cs : List Nat) : Option State :=
   match s.me.hand[i]? with
   | some c =>
@@ -6690,12 +6751,13 @@ def State.procSummon (s : State) (i : Nat) (d : Bool) (cs : List Nat) : Option S
     | .monster spec =>
       match spec.proc with
       | some p =>
-        if s.isMain && s.procCond p.cond && p.posOk d && s.procCostOk (s.me.hand.length - 1) p.cost cs &&
+        if s.isMain && s.procCond p.cond && p.posOk d && s.procCostOk (s.me.without false i) p.cost cs &&
             s.maySpecial .mine c .proc && !(p.once && s.used.contains (.mine, c.name, .proc)) then
           let s1 := { s.modifyPlayer .mine (fun q => { q with hand := q.hand.eraseIdx i }.swearOath p.oath) with
                       used := if p.once then (.mine, c.name, .proc) :: s.used else s.used }
           let s2 := s1.payProc p.cost cs
-          let m := { c.pendMonster d .main s.nextId with made := spec.madeStat }
+          let m := p.made.on (p.cost.chosen cs (s.me.without false i))
+            { c.pendMonster d .main s.nextId with made := spec.madeStat }
           let s3 := { s2.modifyPlayer .mine fun q =>
               { q with monsters := q.monsters ++ [m], specials := q.specials ++ [⟨m.toCard, .proc⟩] }
             with nextId := s.nextId + 1 }
@@ -7280,10 +7342,6 @@ def Action.forcedQuick (s : State) : Action → Bool
 
 /-- 手卡或者墓地的第 `i` 张卡 -/
 def Player.riserCard (p : Player) (g : Bool) (i : Nat) : Option Card := if g then p.grave[i]? else p.hand[i]?
-
-/-- 手卡或者墓地的第 `i` 张卡先拿开：选代价时不算这张卡 -/
-def Player.without (p : Player) (g : Bool) (i : Nat) : Player :=
-  if g then { p with grave := p.grave.eraseIdx i } else { p with hand := p.hand.eraseIdx i }
 
 /-- 拿开的卡 `c` 放回手卡或者墓地（最后面；卡的顺序在这里没有意义） -/
 def Player.putBack (p : Player) (g : Bool) (c : Card) : Player :=
