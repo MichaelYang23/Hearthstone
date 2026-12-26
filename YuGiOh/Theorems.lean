@@ -301,10 +301,16 @@ import YuGiOh.TurnBound
   （`State.procSummon_banish`）。「这张卡不能通常召唤」的怪兽不能通常召唤、盖放（`State.normalSummon_nomi`），
   没有正规召唤过的不能用效果特殊召唤（`Card.canSpecial_nomi`），不能作为洗脑的对象（`MonsterSpec.summonable_nomi`）；
   召唤规则的特殊召唤不看这些（`State.procSummon_cond` 里没有 `Card.canSpecial`）。
+* **代价从手卡、场上、卡组里选**（`Cost.pick`；七星宝刀、九字切咒符、真红眼看破、投石攻击、DD 拉弥亚、暗之增产工厂、书灵师·炽火）：
+  正好选写着的张数，每一张都在写着的地方、满足条件（`Cost.ok_pick`、`PickCost.okAt_monster`、`PickCost.okAt_spellTrap`、
+  `PickCost.okAt_hand`、`PickCost.okAt_deck`）：场上的卡要表侧表示（暗之增产工厂不用），怪兽要去得了墓地。手卡、卡组的卡送去墓地
+  或者除外（`Cost.pay_pick`、`Cost.pay_pick_banish`），给对方观看的话什么都不变（`Cost.pay_reveal`）；不是丢弃，「被丢弃时」的
+  效果不诱发（`Cost.discarded_pick`）；场上的怪兽和作为代价送去墓地的怪兽一样离场（`State.payTributes_pick`、`PickHow.gone_send`）。
 * **把自己特殊召唤的效果**（`Rise`，`Action.rise`；银河战士、僵尸带菌者、亚马逊灵术师）：从手卡或者墓地发动，要在自己的
   主要阶段、开放状态下，条件成立，对象合法，代价付得起，放得下（`State.rise_card`、`State.riseOk_spec`）；这张卡自己不能
-  当代价，支付之后还在原来的地方（`Player.risePaid_mem`），「1 回合只能使用 1 次」的用过就不行（`State.riseOk_used`），
-  这回合不能特殊召唤也不行（`State.riseOk_noSpecial`）。结算时还在原来的地方才特殊召唤（`State.canRise_hand`、
+  当代价，支付之后还在原来的地方（`Player.risePaid_mem`），作为代价离场的怪兽空出来的格子也算（`State.rise_room`；胡萝卜人、
+  喷气战士），「1 回合只能使用 1 次」的用过就不行（`State.riseOk_used`），
+  这回合不能特殊召唤也不行（`State.riseOk_noSpecial`），没有正规召唤过的额外卡组的怪兽也不行（`State.riseOk_extra`）。结算时还在原来的地方才特殊召唤（`State.canRise_hand`、
   `State.riseUp_gone`、`State.riseUp_monsters`），主要怪兽区满了就不行（`State.canRise_full`）；先处理别的效果的，没有处理成
   就不特殊召唤（`State.riseBody_cannot`、`State.riseBody_first`），誓约照样适用（`State.riseBody_oath`），效果被无效的话什么也
   不做（`State.riseBody_negated`）；发动被无效时手卡的这张卡送去墓地，墓地的留在墓地（`State.riseOff_hand`、
@@ -3024,11 +3030,19 @@ theorem State.pass_keeps {s x : State} (h : s.pass = some x) : s.Keeps x := by
       subst h
       exact State.closeWindow_keeps s
 
+theorem PickCost.payRest_frame (k : PickCost) (h t : List Nat) (p : Player) :
+    (k.payRest h t p).normalSummoned = p.normalSummoned ∧ (k.payRest h t p).cannotAttack = p.cannotAttack ∧
+      (k.payRest h t p).locked = p.locked ∧ (k.payRest h t p).oaths = p.oaths := by
+  unfold PickCost.payRest
+  split <;> exact ⟨rfl, rfl, rfl, rfl⟩
+
 /-- 支付代价不改变怪兽区（丢弃的是手卡） -/
 theorem Cost.pay_frame (c : Cost) (d : List Nat) (p : Player) :
     (c.pay d p).normalSummoned = p.normalSummoned ∧ (c.pay d p).cannotAttack = p.cannotAttack ∧
       (c.pay d p).monsters = p.monsters := by
-  cases c <;> exact ⟨rfl, rfl, rfl⟩
+  cases c with
+  | pick k => exact ⟨(k.payRest_frame _ _ p).1, (k.payRest_frame _ _ p).2.1, (k.payRest_fields _ _ p).1⟩
+  | _ => exact ⟨rfl, rfl, rfl⟩
 
 theorem Cost.pay_le (c : Cost) (d : List Nat) (p : Player) : p.Le (c.pay d p) := by
   obtain ⟨h1, h2, h3⟩ := Cost.pay_frame c d p
@@ -3036,11 +3050,15 @@ theorem Cost.pay_le (c : Cost) (d : List Nat) (p : Player) : p.Le (c.pay d p) :=
 
 /-- 支付代价不改变被限制的卡名 -/
 theorem Cost.pay_locked (c : Cost) (d : List Nat) (p : Player) : (c.pay d p).locked = p.locked := by
-  cases c <;> rfl
+  cases c with
+  | pick k => exact (k.payRest_frame _ _ p).2.2.1
+  | _ => rfl
 
 /-- 支付代价不改变记下的誓约 -/
 theorem Cost.pay_oaths (c : Cost) (d : List Nat) (p : Player) : (c.pay d p).oaths = p.oaths := by
-  cases c <;> rfl
+  cases c with
+  | pick k => exact (k.payRest_frame _ _ p).2.2.2
+  | _ => rfl
 
 /-- 发动的卡离开原来的位置不改变记下的誓约 -/
 theorem Player.leave_oaths (p : Player) (fromHand : Bool) (i : Nat) (c : Card) :
@@ -3239,12 +3257,25 @@ theorem State.payQuick_frame (s : State) (who : Side) (i : Nat) (q : QuickAbilit
     s.Frame (s.payQuick who i q ds) :=
   State.payAct_frame s who i q.units q.use q.cost ds
 
+/-- 从手卡、场上、卡组里选的代价（`State.payPick`）不改变框架 -/
+theorem State.payPick_frame (s : State) (who : Side) (k : PickCost) (d : List Nat) : s.Frame (s.payPick who k d) := by
+  have h : s.Frame (if (picksIn 0 d).isEmpty then s else s.payCost who 0 id (picksIn 0 d) k.how.gone) := by
+    split
+    · exact State.Frame.refl s
+    · exact State.payCost_frame s who 0 id _ (fun _ => rfl)
+  unfold State.payPick
+  dsimp only
+  split
+  · exact h
+  · exact State.Frame.mourn (State.Frame.removeSpellTraps h)
+
 /-- 作为代价解放怪兽、把场上的卡送去墓地（`State.payTributes`）不改变框架 -/
 theorem State.payTributes_frame (s : State) (who : Side) (c : Cost) (d : List Nat) :
     s.Frame (s.payTributes who c d) := by
   cases c with
   | tribute n f a b => exact State.payCost_frame s who 0 id d (fun _ => rfl)
   | sendST n f u m => exact State.Frame.mourn (State.Frame.removeSpellTraps (State.Frame.refl s))
+  | pick k => exact s.payPick_frame who k d
   | _ => exact State.Frame.refl s
 
 theorem State.Frame.trans' {s t u : State} (h2 : t.Frame u) (h1 : s.Frame t) : s.Frame u := h1.trans h2
@@ -3531,8 +3562,9 @@ theorem State.rise_spec {s x : State} {g : Bool} {i : Nat} {t : Option Target} {
           · split at h
             · simp only [Option.some.injEq] at h
               subst h
-              have hf : s.Frame (s.modifyPlayer .mine (·.risePaid g i c r d)) :=
-                State.Frame.modifyPlayer (fun p => Player.risePaid_le p g i c r d) (State.Frame.refl s)
+              have hf : s.Frame (s.risePaid g i c r d) :=
+                (State.Frame.modifyPlayer (fun p => Player.risePaid_le p g i c r d) (State.Frame.refl s)).trans
+                  (State.payTributes_frame _ _ _ _)
               exact ⟨hf.toKeeps.trans (State.Keeps.of_eq rfl rfl rfl rfl), hok.1.1.1.1.1.1.1.1.1.1.1,
                 hok.1.1.1.1.1.1.1.1.1.1.2, rfl, rfl, rfl, rfl, hf.resolving, _, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
                 fun p hp => by simpa using (List.mem_filter.1 hp).2⟩
@@ -6011,11 +6043,21 @@ theorem State.removeSpellTraps_oaths (s : State) (side side' : Side) (pred : Set
   cases b <;> cases g <;> cases side <;> cases side' <;>
     simp [State.dropSpellTraps, State.addPending, State.modifyPlayer, State.player, Player.put]
 
+/-- 作为代价的怪兽离场不改变「这回合不能发动」的卡名 -/
+theorem State.payCost_locked (s : State) (who : Side) (d : List Nat) (why : Gone) (side : Side) :
+    ((s.payCost who 0 id d why).player side).locked = (s.player side).locked := by
+  simp only [State.payCost, State.mourn_locked, State.detach, State.dropSpellTraps, State.toGrave,
+    State.addPending, State.releaseWith]
+  cases who <;> cases side <;> simp [State.modifyPlayer, State.player, Side.other, Player.put_locked, Player.bury]
+
 /-- 作为代价解放怪兽不改变「这回合不能发动」的卡名 -/
 theorem State.payTributes_locked (s : State) (who : Side) (c : Cost) (d : List Nat) (side : Side) :
     ((s.payTributes who c d).player side).locked = (s.player side).locked := by
   cases c with
   | sendST n f u m => exact (State.mourn_locked _ _).trans (State.removeSpellTraps_locked _ _ _ _ _ _)
+  | pick k =>
+    simp only [State.payTributes, State.payPick]
+    split <;> split <;> simp only [State.mourn_locked, State.removeSpellTraps_locked, State.payCost_locked]
   | tribute n f a b =>
     simp only [State.payTributes, State.payCost, State.mourn_locked, State.detach, State.dropSpellTraps, State.toGrave,
       State.addPending, State.releaseWith]
@@ -6026,11 +6068,21 @@ theorem Player.put_oaths' (p : Player) (b : Bool) (cs : List Card) : (p.put b cs
   unfold Player.put
   split <;> rfl
 
+/-- 作为代价的怪兽离场不改变记下的誓约 -/
+theorem State.payFor_oaths (s : State) (who : Side) (d : List Nat) (why : Gone) (side : Side) :
+    ((s.payCost who 0 id d why).player side).oaths = (s.player side).oaths := by
+  simp only [State.payCost, State.mourn_oaths, State.detach, State.dropSpellTraps, State.toGrave,
+    State.addPending, State.releaseWith]
+  cases who <;> cases side <;> simp [State.modifyPlayer, State.player, Side.other, Player.put_oaths', Player.bury]
+
 /-- 作为代价解放怪兽不改变记下的誓约 -/
 theorem State.payTributes_oaths (s : State) (who : Side) (c : Cost) (d : List Nat) (side : Side) :
     ((s.payTributes who c d).player side).oaths = (s.player side).oaths := by
   cases c with
   | sendST n f u m => exact (State.mourn_oaths _ _).trans (State.removeSpellTraps_oaths _ _ _ _ _ _)
+  | pick k =>
+    simp only [State.payTributes, State.payPick]
+    split <;> split <;> simp only [State.mourn_oaths, State.removeSpellTraps_oaths, State.payFor_oaths]
   | tribute n f a b =>
     simp only [State.payTributes, State.payCost, State.mourn_oaths, State.detach, State.dropSpellTraps, State.toGrave,
       State.addPending, State.releaseWith]
@@ -6172,7 +6224,9 @@ theorem State.payIgn_oaths (s : State) (i : Nat) (g : IgnAbility) (ts : List Nat
 
 /-- 支付代价不改变还能发动「会让局面变大的效果」的次数 -/
 theorem Cost.pay_effectsLeft (c : Cost) (d : List Nat) (p : Player) : (c.pay d p).effectsLeft = p.effectsLeft := by
-  cases c <;> rfl
+  cases c with
+  | pick k => exact (k.payRest_fields _ _ p).2.2
+  | _ => rfl
 
 theorem Player.put_effectsLeft (p : Player) (b : Bool) (cs : List Card) :
     (p.put b cs).effectsLeft = p.effectsLeft := by
@@ -8797,6 +8851,7 @@ theorem State.activateFrom_discard {s x : State} {fromHand : Bool} {i : Nat} {t 
   | mill n => intro _ _ _; simp [Cost.ok, Cost.cards]; rintro rfl; simp [strictlyIncreasing]
   | tribute n f a b => simp [Cost.tributes]
   | sendST n f u m => simp [Cost.tributes]
+  | pick k => simp [Cost.tributes]
   | banishGY n f need => simp [Cost.exiles]
   | bottom n f top => simp [Cost.sinks]
   | discard n f | banish n f =>
@@ -16946,7 +17001,11 @@ theorem Player.graveAgain_effectsLeft (p : Player) (c : Card) (g : GraveFx) :
 /-- 支付代价不会让除外的卡回来 -/
 theorem Cost.pay_banished (c : Cost) (d : List Nat) (p : Player) : ∀ x ∈ p.banished, x ∈ (c.pay d p).banished := by
   intro x hx
-  cases c <;> simp [Cost.pay, Player.damage, Player.mill, hx]
+  cases c with
+  | pick k =>
+    simp only [Cost.pay, PickCost.payRest]
+    split <;> simp [hx]
+  | _ => simp [Cost.pay, Player.damage, Player.mill, hx]
 
 /-- **发动墓地的效果**：墓地的第 `i` 张卡 `c` 有墓地的效果 `g`；「这张卡送去墓地的回合不能发动」的话 `c` 是一开始就在墓地的卡，
 只在自己的回合的话现在是自己的回合，「1 回合 1 次」的话这回合还没用过（用了之后记下），这张卡名没有被限制
@@ -19864,10 +19923,11 @@ theorem TrigWhen.sent_firesOn (e f : Bool) (h : MatFor) (g : CardFilter) :
       (TrigWhen.material h g).firesOn (.toGrave .sent) = false := by
   cases e <;> exact ⟨rfl, rfl, rfl, rfl, rfl⟩
 
-/-- **能不能作为代价送去墓地**：衍生物、灵摆怪兽（离场时去不了墓地）、要被战斗破坏的怪兽不可以，
-「不能解放」的怪兽可以 -/
+/-- **能不能作为代价送去墓地**：衍生物、灵摆怪兽（离场时去不了墓地）、「从场上离开的场合除外」的怪兽、
+要被战斗破坏的怪兽不可以，「不能解放」的怪兽可以 -/
 theorem Monster.payable_send (m : Monster) :
-    m.payable true = true ↔ m.token = false ∧ m.spec.scale = none ∧ m.doomed = false := by
+    m.payable true = true ↔
+      m.token = false ∧ m.spec.scale = none ∧ m.doomed = false ∧ m.outcast = false := by
   simp [Monster.payable, and_assoc]
 
 theorem Monster.payable_noRelease (m : Monster) (b : Bool) :
@@ -21140,10 +21200,15 @@ theorem State.riseOk_noSpecial (s : State) (g : Bool) (i : Nat) (c : Card) (r : 
   | false => rfl
   | true => rw [(State.riseOk_spec h1).2.2.2.2.2.2.1] at h; contradiction
 
-/-- 支付代价不改变自己的怪兽（`Rise` 的代价都是手卡、卡组、墓地的卡，不碰场上的卡） -/
+/-- **没有正规召唤过的额外卡组的怪兽不能用自己的效果从墓地特殊召唤**（喷气战士：同调召唤被无效之后在墓地不能发动） -/
+theorem State.riseOk_extra (s : State) (g : Bool) (i : Nat) {c : Card} (r : Rise) (d : List Nat)
+    (hx : c.isExtra = true) (hp : c.proper = false) : s.riseOk g i c r d = false := by
+  simp [State.riseOk, Card.stuck, hx, hp]
+
+/-- 手卡、卡组、墓地的代价不改变自己的怪兽（作为代价的场上的卡离场是 `State.payTributes`） -/
 theorem Player.risePaid_monsters (p : Player) (g : Bool) (i : Nat) (c : Card) (r : Rise) (d : List Nat) :
     (p.risePaid g i c r d).monsters = p.monsters := by
-  have h : ∀ (k : Cost) (q : Player), (k.pay d q).monsters = q.monsters := fun k q => by cases k <;> rfl
+  have h : ∀ (k : Cost) (q : Player), (k.pay d q).monsters = q.monsters := fun k q => k.pay_monsters d q
   cases g <;> exact h _ _
 
 /-- **发动之后这张卡还在手卡、墓地里**：不是代价，结算时才特殊召唤 -/
@@ -23903,5 +23968,122 @@ theorem Card.inMain_spellTrap {c : Card} (h : c.isMonster = false) : c.inMain = 
   split
   · rename_i hk; rw [hk] at h; cases h
   · rfl
+
+/-! ## 从手卡、场上、卡组里选的代价（`Cost.pick`） -/
+
+/-- **选的代价**（七星宝刀、九字切咒符、DD 拉弥亚、杀炎星-牛逵……）：正好选 `n` 张（编号从小到大），每一张都能选（`PickCost.okAt`） -/
+theorem Cost.ok_pick (k : PickCost) (p : Player) (d : List Nat) :
+    (Cost.pick k).ok p d = true ↔
+      strictlyIncreasing d = true ∧ d.length = k.n ∧ ∀ j ∈ d, k.okAt p j = true := by
+  simp [Cost.ok, and_assoc]
+
+/-- 选场上的怪兽：写着「场上」，那只怪兽满足条件、是表侧表示（暗之增产工厂里侧表示的也可以），要送去墓地的话去得了墓地，
+要解放的话能解放（除外的话不看这些：衍生物也可以） -/
+theorem PickCost.okAt_monster (k : PickCost) (p : Player) (i : Nat) :
+    k.okAt p (pickMonster i) = true ↔ k.field = true ∧ ∃ m, p.monsters[i]? = some m ∧
+      (m.faceUp = true ∨ k.down = true) ∧ k.f.matches m.seen = true ∧
+      (k.how = .banish ∨ m.payable (k.how == .send) = true) := by
+  have h1 : pickMonster i % 4 = 0 := by unfold pickMonster; omega
+  have h2 : pickMonster i / 4 = i := by unfold pickMonster; omega
+  unfold PickCost.okAt
+  rw [h1, h2]
+  simp [Option.any_eq_true, and_assoc]
+
+/-- 选场上的魔法·陷阱卡：写着「场上」，那张卡满足条件、是表侧表示，不是灵摆区的怪兽卡 -/
+theorem PickCost.okAt_spellTrap (k : PickCost) (p : Player) (i : Nat) :
+    k.okAt p (pickSpellTrap i) = true ↔ k.field = true ∧ ∃ c, p.spellTraps[i]? = some c ∧
+      (c.faceUp = true ∨ k.down = true) ∧ c.card.isMonster = false ∧ k.f.matches c.card = true := by
+  have h1 : pickSpellTrap i % 4 = 1 := by unfold pickSpellTrap; omega
+  have h2 : pickSpellTrap i / 4 = i := by unfold pickSpellTrap; omega
+  unfold PickCost.okAt
+  rw [h1, h2]
+  simp [Option.any_eq_true, and_assoc]
+
+/-- 选手卡：写着「手卡」，那张卡满足条件 -/
+theorem PickCost.okAt_hand (k : PickCost) (p : Player) (i : Nat) :
+    k.okAt p (pickHand i) = true ↔ k.hand = true ∧ ∃ c, p.hand[i]? = some c ∧ k.f.matches c = true := by
+  have h1 : pickHand i % 4 = 2 := by unfold pickHand; omega
+  have h2 : pickHand i / 4 = i := by unfold pickHand; omega
+  unfold PickCost.okAt
+  rw [h1, h2]
+  simp [Option.any_eq_true]
+
+/-- 选卡组的卡：写着「卡组」（真红眼看破、投石攻击、侵略的手段），那张卡满足条件 -/
+theorem PickCost.okAt_deck (k : PickCost) (p : Player) (i : Nat) :
+    k.okAt p (pickDeck i) = true ↔ k.deck = true ∧ ∃ c, p.deck[i]? = some c ∧ k.f.matches c = true := by
+  have h1 : pickDeck i % 4 = 3 := by unfold pickDeck; omega
+  have h2 : pickDeck i / 4 = i := by unfold pickDeck; omega
+  unfold PickCost.okAt
+  rw [h1, h2]
+  simp [Option.any_eq_true]
+
+/-- 每个编号正好是一个区域里的一张卡 -/
+theorem pick_cases (j : Nat) :
+    j = pickMonster (j / 4) ∨ j = pickSpellTrap (j / 4) ∨ j = pickHand (j / 4) ∨ j = pickDeck (j / 4) := by
+  unfold pickMonster pickSpellTrap pickHand pickDeck
+  omega
+
+/-- **给对方观看的代价什么都不改变**（书灵师·极客少年、书灵师·炽火）：手卡、墓地、场上都不变 -/
+theorem Cost.pay_reveal (k : PickCost) (d : List Nat) (p : Player) (h : k.how = .reveal) :
+    (Cost.pick k).pay d p = p := by
+  simp [Cost.pay, PickCost.payRest, h]
+
+/-- **送去墓地**：选的手卡、卡组的卡离开原来的地方，放到墓地；别的卡不动（场上的卡见 `State.payTributes_pick`） -/
+theorem Cost.pay_pick (k : PickCost) (d : List Nat) (p : Player) (h : k.how = .send) :
+    let q := (Cost.pick k).pay d p
+    q.hand = dropIdxs (picksIn 2 d) p.hand ∧ q.deck = dropIdxs (picksIn 3 d) p.deck ∧
+      q.grave = p.grave ++ (pickIdxs (picksIn 2 d) p.hand ++ pickIdxs (picksIn 3 d) p.deck) ∧
+      q.banished = p.banished := by
+  simp [Cost.pay, PickCost.payRest, h]
+
+/-- **除外的代价**（七星宝刀）：选的手卡除外，不送去墓地 -/
+theorem Cost.pay_pick_banish (k : PickCost) (d : List Nat) (p : Player) (h : k.how = .banish) :
+    let q := (Cost.pick k).pay d p
+    q.hand = dropIdxs (picksIn 2 d) p.hand ∧ q.grave = p.grave ∧
+      q.banished = p.banished ++ (pickIdxs (picksIn 2 d) p.hand ++ pickIdxs (picksIn 3 d) p.deck) := by
+  simp [Cost.pay, PickCost.payRest, h]
+
+/-- **不是丢弃**：手卡作为这样的代价送去墓地的话，「被丢弃去墓地时」的效果不诱发 -/
+theorem Cost.discarded_pick (k : PickCost) (d : List Nat) (p : Player) : (Cost.pick k).discarded d p = [] := rfl
+
+/-- 只选了手卡、卡组的卡的话，场上不变 -/
+theorem State.payTributes_pick_off (s : State) (who : Side) (k : PickCost) (d : List Nat)
+    (h0 : picksIn 0 d = []) (h1 : picksIn 1 d = []) : s.payTributes who (.pick k) d = s := by
+  simp [State.payTributes, State.payPick, h0, h1]
+
+/-- **选场上的怪兽的代价**：和作为代价送去墓地、解放、除外怪兽一样（`State.payCost`）：「从场上送去墓地时」这些效果诱发 -/
+theorem State.payTributes_pick (s : State) (who : Side) (k : PickCost) (d : List Nat)
+    (h0 : picksIn 0 d ≠ []) (h1 : picksIn 1 d = []) :
+    s.payTributes who (.pick k) d = s.payCost who 0 id (picksIn 0 d) k.how.gone := by
+  simp [State.payTributes, State.payPick, h0, h1]
+
+/-- 送去墓地不是解放：「被解放时」的效果不诱发 -/
+theorem PickHow.gone_send : PickHow.send.gone = .sent ∧ PickHow.tribute.gone = .released ∧
+    PickHow.banish.gone = .exiled := ⟨rfl, rfl, rfl⟩
+
+/-- **把自己特殊召唤的效果，空格在支付代价之后看**（`State.riseRoom`）：作为代价离场的怪兽空出来的格子也算 -/
+theorem State.rise_room {s x : State} {g : Bool} {i : Nat} {t : Option Target} {d : List Nat}
+    (h : s.rise g i t d = some x) :
+    ∃ c r y, s.me.riserCard g i = some c ∧ (s.risePaid g i c r d).riseRoom r y = true := by
+  unfold State.rise at h
+  split at h
+  · contradiction
+  · rename_i c hc
+    split at h
+    · split at h
+      · contradiction
+      · rename_i r _
+        split at h
+        · dsimp only at h
+          split at h
+          · contradiction
+          · rename_i y _
+            split at h
+            · rename_i hr
+              simp only [Bool.and_eq_true] at hr
+              exact ⟨c, r, y, hc, hr.2⟩
+            · contradiction
+        · contradiction
+    · contradiction
 
 end YuGiOh

@@ -2210,12 +2210,26 @@ theorem State.ZonesOk.payCost {s : State} {who : Side} {i : Nat} {use : Monster 
     (f := fun p => { p with monsters := dropIdxs ts p.monsters }) (fun _ => rfl) (fun _ => rfl) (by cases who <;> rfl) h1
   cases who <;> exact this
 
+/-- 从手卡、场上、卡组里选的代价（`State.payPick`）之后格子还是合法的 -/
+theorem State.ZonesOk.payPick {s : State} {who : Side} {k : PickCost} {d : List Nat} (h : s.ZonesOk) :
+    (s.payPick who k d).ZonesOk := by
+  have h1 : (if (picksIn 0 d).isEmpty then s else s.payCost who 0 id (picksIn 0 d) k.how.gone).ZonesOk := by
+    split
+    · exact h
+    · exact State.ZonesOk.payCost (fun _ => rfl) h
+  unfold State.payPick
+  dsimp only
+  split
+  · exact h1
+  · exact State.ZonesOk.mourn (State.ZonesOk.removeSpellTraps h1)
+
 /-- 作为代价解放怪兽、把场上的卡送去墓地（`State.payTributes`）之后格子还是合法的 -/
 theorem State.ZonesOk.payTributes {s : State} {who : Side} {c : Cost} {d : List Nat} (h : s.ZonesOk) :
     (s.payTributes who c d).ZonesOk := by
   cases c with
   | tribute n f a b => exact State.ZonesOk.payCost (fun _ => rfl) h
   | sendST n f u m => exact State.ZonesOk.mourn (State.ZonesOk.removeSpellTraps h)
+  | pick k => exact State.ZonesOk.payPick h
   | _ => exact h
 
 theorem State.ZonesOk.activateFrom {s x : State} {fromHand : Bool} {i : Nat} {t : Option Target}
@@ -2477,7 +2491,7 @@ theorem State.ZonesOk.procSummon {s x : State} {i : Nat} {d : Bool} {cs : List N
       · contradiction
     · contradiction
 
-/-- 发动把自己特殊召唤的效果：支付代价（不碰场上的卡），场上不变 -/
+/-- 发动把自己特殊召唤的效果、支付代价（场上的卡可能离场）之后格子还是合法的 -/
 theorem State.ZonesOk.rise {s x : State} {g : Bool} {i : Nat} {t : Option Target} {d : List Nat} (h : s.ZonesOk)
     (hx : s.rise g i t d = some x) : x.ZonesOk := by
   unfold State.rise at hx
@@ -2488,8 +2502,8 @@ theorem State.ZonesOk.rise {s x : State} {g : Bool} {i : Nat} {t : Option Target
     · split at hx
       · contradiction
       · rename_i r _
-        have h1 : (s.modifyPlayer .mine (·.risePaid g i c r d)).ZonesOk := by
-          refine State.ZonesOk.modifyPlayer (fun p => ?_) (fun p => ?_) h
+        have h1 : (s.risePaid g i c r d).ZonesOk := by
+          refine State.ZonesOk.payTributes (State.ZonesOk.modifyPlayer (fun p => ?_) (fun p => ?_) h)
           · cases g <;> exact Cost.pay_monsters r.cost d _
           · cases g <;> exact Cost.pay_spellTraps r.cost d _
         split at hx

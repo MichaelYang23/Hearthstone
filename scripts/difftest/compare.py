@@ -723,10 +723,19 @@ class Run:
         if ref[0] == "at":
             _, p, loc, seq = ref
             return c["con"] == p and c["loc"] == loc and c["seq"] == seq
-        _, code, p, loc = ref
+        _, code, p, loc = ref[:4]
         if loc == OVERLAY:      # an Xyz Material is at (the Xyz Monster's location | LOCATION_OVERLAY)
             return c["code"] == code and c["con"] == p and bool(c["loc"] & OVERLAY)
         return c["code"] == code and (p is None or c["con"] == p) and (loc is None or c["loc"] == loc)
+
+    def nth_copy(self, ref: tuple, offered: list[dict], picks: list[int]) -> int | None:
+        """The offered card that `ref` means. The k-th copy of a card in the Lean GY is the k-th in ygopro's (`where`);
+        when `ref` does not say which copy, or that one is not offered, the first one that matches."""
+        match = [i for i, c in enumerate(offered) if i not in picks and self.matches(ref, c)]
+        if len(match) > 1 and len(ref) > 4:
+            seqs = sorted(c.seq for c in self.duel.query(ref[2], GRAVE) if c.code == ref[1])
+            match = [i for i in match if ref[4] < len(seqs) and offered[i]["seq"] == seqs[ref[4]]] or match
+        return match[0] if match else None
 
     def answer_from_plan(self, q: dict) -> bool:
         n = q["name"]
@@ -760,6 +769,16 @@ class Run:
                 self.cost_refused = (f"ygopro offers {[self.ctx.name(c['code']) for c in offered]} to Tribute, "
                                      f"not the monster the Lean action names")
                 return False
+        if self.checking_illegal and self.plan and self.plan[0]["what"] == "pick cost" and offered:
+            # the same for cards chosen from the hand, the field and the Deck (`Cost.pick`: Sacred Sword of Seven
+            # Stars). More cards than ygopro takes here can still be right, it may ask for them one at a time
+            # (Brotherhood of the Fire Fist - Buffalo): `check_illegal` looks at those that are left
+            refs = self.plan[0]["refs"]
+            if not all(any(self.matches(ref, c) for c in offered) for ref in refs) or len(refs) < q["min"]:
+                want = str(q["min"]) if q["min"] == q["max"] else f"{q['min']} to {q['max']}"
+                self.cost_refused = (f"ygopro wants {want} of {[self.ctx.name(c['code']) for c in offered]} as the "
+                                     f"cost, not the {len(refs)} the Lean action names")
+                return False
         if self.checking_illegal and self.plan and self.plan[0]["what"] == "GY cost" and offered and \
                 all(c["loc"] == GRAVE for c in offered):
             # the same for cards to banish from the GY: Heraldic Beast Aberconway banishes only another copy of itself,
@@ -773,11 +792,10 @@ class Run:
             picks: list[int] = []
             used: list[int] = []
             for r, ref in enumerate(intent["refs"]):
-                for i, c in enumerate(offered):
-                    if i not in picks and self.matches(ref, c):
-                        picks.append(i)
-                        used.append(r)
-                        break
+                i = self.nth_copy(ref, offered, picks)
+                if i is not None:
+                    picks.append(i)
+                    used.append(r)
             if not picks:
                 continue
             if self.checking_illegal and intent["what"] == "GY cost" and (
@@ -1182,7 +1200,11 @@ class Run:
             # a monster on each field (`Effect.swap`), by absolute side: ygopro asks for them one at a time
             return [self.monster_ref(sd, t[sd], s) for sd in SIDE], "target"
         if k == "grave":
-            return [("code", self.ctx.code(grave_after[t["side"]][t["idx"]]), SIDE[t["side"]], GRAVE)], "target"
+            # which of the copies in the GY it is matters when another copy leaves the GY in the same chain
+            # (Raidraptor - Readiness banishes itself in response): `nth_copy`
+            gy = grave_after[t["side"]]
+            name = gy[t["idx"]]
+            return [("code", self.ctx.code(name), SIDE[t["side"]], GRAVE, gy[:t["idx"]].count(name))], "target"
         if k == "graves":
             # several cards in the GYs (`Effect.banishGraves`: Soul Release, Gravedigger Ghoul), by absolute side; no
             # card with this effect has a cost that changes the GY it targets
@@ -1242,6 +1264,29 @@ class Run:
             to = side if not mon["matsForeign"][i] else "opp" if side == "mine" else "mine"
             grave_after[to].append(mon["mats"][i])
 
+    def pick_cost(self, a: dict, p: int, side: str, hand_after: list[str], grave_after: dict[str, list[str]]) -> None:
+        """The cards that an action chooses from the hand, the field and the Deck as its cost (`Cost.pick`); updates the
+        hand and the GY, where the effect may choose its targets."""
+        loc = {"monster": MZONE, "spellTrap": SZONE, "hand": HAND, "deck": DECK}
+        refs = []
+        if len({(x["zone"], x["idx"]) for x in a["pick"]}) < len(a["pick"]):
+            raise KeyError("one card twice")
+        for x in a["pick"]:
+            if x["name"] is None:
+                raise KeyError("no such card")
+            at = self.seq_of(x["id"]) if x["id"] is not None else None
+            refs.append(("at",) + at if at else ("code", self.ctx.code(x["name"]), p, loc[x["zone"]]))
+        self.plan.append({"what": "pick cost", "refs": refs})
+        if a["pickHow"] == "reveal":
+            return
+        for x in a["pick"]:
+            if x["zone"] == "hand":
+                hand_after.remove(x["name"])
+        if a["pickHow"] != "banish":
+            # the Lean side puts the cards from the hand and the Deck into the GY before those from the field
+            order = {"hand": 0, "deck": 1, "monster": 2, "spellTrap": 3}
+            grave_after[side] += [x["name"] for x in sorted(a["pick"], key=lambda x: order[x["zone"]])]
+
     def make_plan(self, a: dict, s: dict) -> None:
         side = s["actor"]
         p = SIDE[side]
@@ -1282,7 +1327,10 @@ class Run:
                     grave_after[side] += gone
             if a["stays"]:
                 grave_after[side].append(itself)
-        if k == "activateField" and a["cost"]:
+        picked = a.get("pick") is not None
+        if picked and k == "activateField":
+            self.pick_cost(a, p, side, hand_after, grave_after)
+        elif k == "activateField" and a["cost"]:
             # an effect of a face-up Spell or Trap: the cost, then the targets (`State.fieldPaid`)
             if a["costKind"] == "tribute":
                 self.plan.append({"what": "tribute cost", "refs": [self.monster_ref(side, i, s) for i in a["cost"]]})
@@ -1304,7 +1352,14 @@ class Run:
             self.want_def, self.want_zone = False, "main"
             own = grave_after[side] if a["grave"] else hand_after
             card = own.pop(a["idx"])
-            if a["cost"] and a["costKind"] == "banish":     # `Cost.banishGY` (Masked HERO Dusk Crow, Weeping Idol)
+            if picked:      # `Cost.pick` (D/D Lamia)
+                self.pick_cost(a, p, side, hand_after, grave_after)
+            elif a["cost"] and a["costKind"] == "tribute":      # `Cost.tribute` (Jet Warrior)
+                self.plan.append({"what": "tribute cost", "refs": [self.monster_ref(side, i, s) for i in a["cost"]]})
+                removed = a["cost"]
+                grave_after[side] += [me["monsters"][i]["name"] for i in a["cost"]
+                                      if not me["monsters"][i].get("token")]
+            elif a["cost"] and a["costKind"] == "banish":   # `Cost.banishGY` (Masked HERO Dusk Crow, Weeping Idol)
                 gone = [grave_after[side][i] for i in a["cost"]]
                 self.plan.append({"what": "GY cost", "refs": [("code", self.ctx.code(n), p, GRAVE) for n in gone]})
                 grave_after[side] = [n for i, n in enumerate(grave_after[side]) if i not in a["cost"]]
@@ -1336,7 +1391,9 @@ class Run:
                 grave_after[side] += gone
         if k == "proc":
             self.want_def, self.want_zone = a["defense"], "main"
-        if k in ("activate", "activateSet") and a.get("sentIds"):
+        if picked and k in ("activate", "activateSet"):
+            self.pick_cost(a, p, side, hand_after, grave_after)
+        elif k in ("activate", "activateSet") and a.get("sentIds"):
             # `Cost.sendST`: Spells and Traps of the activating player, sent to the GY (the Lean side names them)
             refs = []
             for cid, nm in zip(a["sentIds"], a["sentNames"]):
@@ -1949,10 +2006,18 @@ class Run:
             # (`State.canTrigger`; see README.md); an effect chosen from several (`Card.alt`) that takes no target
             # (Poison of the Old Man) has no target in ygopro either. Neither side takes this target.
             return "illegal on both sides (ygopro never offers the target; it activates the effect without one)"
-        if a.get("sentIds") == [] and self.q and self.q["name"] == "SELECT_CARD" and self.q.get("player") == p and \
-                self.q["min"] > 0:
-            # `Cost.sendST` with no card (Emergency Provisions): ygopro asks for the cards and wants at least one
+        if (a.get("sentIds") == [] or a.get("pick") == []) and self.q and self.q["name"] == "SELECT_CARD" and \
+                self.q.get("player") == p and self.q["min"] > 0:
+            # `Cost.sendST` or `Cost.pick` with no card (Emergency Provisions): ygopro asks for the cards and wants at
+            # least one
             return f"illegal on both sides (ygopro wants at least {self.q['min']} cards, the Lean action names none)"
+        if a.get("pick") and self.q and self.q["name"] in SELECTIONS and self.q.get("player") == p and \
+                not any(m["name"] == "CHAINED" for m in self.duel.log[start:]):
+            # `Cost.pick` with too few cards: ygopro, which asks for them one at a time (Brotherhood of the Fire Fist -
+            # Buffalo), still wants another one before the activation is complete (MSG_CHAINED)
+            return "illegal on both sides (ygopro wants more cards for the cost than the Lean action names)"
+        if any(i["what"] == "pick cost" and i["refs"] for i in self.plan):
+            return "illegal on both sides (ygopro takes fewer cards for the cost than the Lean action names)"
         if a["kind"] in ("rise", "activateField") and not a["cost"] and a["costKind"] != "none" and self.q and \
                 self.q["name"] == "SELECT_CARD" and self.q.get("player") == p and self.q["min"] > 0:
             # `Action.rise`, `Action.activateField` with no card for its cost (Galaxy Soldier): ygopro asks for the

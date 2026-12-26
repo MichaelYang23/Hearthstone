@@ -147,11 +147,19 @@ def State.procs (s : State) : List Action :=
       | _ => []
     | none => []
 
-/-- 把自己特殊召唤的效果的代价的所有选法（`n` 是手卡的张数，`m` 是墓地的卡的张数，都不算这张卡） -/
-def Rise.costs (r : Rise) (n m : Nat) : List (List Nat) :=
+/-- 从手卡、场上、卡组里选代价（`Cost.pick`）的所有选法：能选的编号（`PickCost.okAt`）里每一组 `n` 个 -/
+def PickCost.choices (k : PickCost) (p : Player) : List (List Nat) :=
+  combos k.n ((List.range (4 * (p.monsters.length + p.spellTraps.length + p.hand.length + p.deck.length))).filter
+    (k.okAt p))
+
+/-- 把自己特殊召唤的效果的代价的所有选法（`p` 是这张卡先拿开的玩家，`Player.without`） -/
+def Rise.costs (r : Rise) (p : Player) : List (List Nat) :=
   match r.cost with
-  | .discard k _ | .banish k _ | .bottom k _ _ => combos k (List.range n)
-  | .banishGY k _ _ => combos k (List.range m)
+  | .discard k _ | .banish k _ | .bottom k _ _ => combos k (List.range p.hand.length)
+  | .banishGY k _ _ => combos k (List.range p.grave.length)
+  | .tribute k .. => combos k (List.range p.monsters.length)
+  | .sendST .. => subsets p.spellTraps.length
+  | .pick k => k.choices p
   | _ => [[]]
 
 /-- 回合玩家所有「形式良好」的把自己特殊召唤的效果的发动（`g` 为真时从墓地） -/
@@ -163,8 +171,8 @@ def State.riseActs (s : State) (g : Bool) : List Action :=
       | .monster spec =>
         match spec.rise with
         | some r =>
-          (r.costs (s.me.without g i).hand.length (s.me.without g i).grave.length).flatMap fun d =>
-            let s1 := s.modifyPlayer .mine (·.risePaid g i c r d)
+          (r.costs (s.me.without g i)).flatMap fun d =>
+            let s1 := s.risePaid g i c r d
             (s1.targetChoices ++ s1.multiChoices r.effect).map fun t => Action.rise g i t d
         | none => []
       | _ => []
@@ -206,7 +214,7 @@ def State.quicks (s : State) : List Action :=
 
 /-- 发动卡 `c` 时作为代价丢弃（或者除外）的手卡、解放（送去墓地）的怪兽、除外的墓地的卡、送去墓地的魔法·陷阱卡的
 所有选法（`n` 是手卡的张数，`m` 是自己场上的怪兽的数量，`g` 是自己墓地的卡的张数，`t` 是自己魔法与陷阱区的卡的张数）：代价是丢弃（除外）`k` 张手卡的话每一组 `k` 张
-（编号从小到大），解放 `k` 只怪兽的话每一组 `k` 只，除外 `k` 张墓地的卡的话每一组 `k` 张，否则不选 -/
+（编号从小到大），解放 `k` 只怪兽的话每一组 `k` 只，除外 `k` 张墓地的卡的话每一组 `k` 张，否则不选；从手卡、场上、卡组里选的（`Cost.pick`）见 `Cost.picks` -/
 def Card.discards (c : Card) (n m g t : Nat) : List (List Nat) :=
   match c.kind.cost with
   | .discard k _ | .banish k _ | .bottom k _ _ => combos k (List.range n)
@@ -214,6 +222,7 @@ def Card.discards (c : Card) (n m g t : Nat) : List (List Nat) :=
   | .sendST k _ _ more =>
     if more then (List.range (t + 1)).flatMap fun j => combos j (List.range t) else combos k (List.range t)
   | .banishGY k _ _ => combos k (List.range g)
+  | .pick _ => []
   | _ => [[]]
 
 /-- 「从以下效果选择 1 个发动」的卡发动第 `k + 2` 个效果时，那个效果没有对象（`none`）或者以 `t` 为对象（`some t`）
@@ -228,13 +237,20 @@ def State.altChoices (s : State) (c : Card) : List (Option Target) :=
   (List.range c.alt.length).flatMap fun k =>
     (s.targetChoices ++ ((c.altEffect k).map s.multiChoices).getD []).map (Target.inAlt k)
 
+/-- 发动卡 `c` 时从手卡、场上、卡组里选的代价（`Cost.pick`）的所有选法 -/
+def Cost.picks (c : Cost) (p : Player) : List (List Nat) :=
+  match c with
+  | .pick k => k.choices p
+  | _ => []
+
 /-- 有优先权的一方发动第 `i` 张手卡（`fromHand`）或者魔法与陷阱区里的第 `i` 张卡 `c` 的所有选法：
-每一种丢弃的选法，和选对象时的局面（`State.targetState`）里的每个对象（以复数的卡为对象的效果另外加上
+每一种丢弃的选法（和 `Cost.picks`），和选对象时的局面（`State.targetState`）里的每个对象（以复数的卡为对象的效果另外加上
 `State.multiChoices`；「从以下效果选择 1 个发动」的卡另外加上 `State.altChoices`） -/
 def State.activationsOf (s : State) (fromHand : Bool) (i : Nat) (c : Card) : List (List Nat × Option Target) :=
   (c.discards (s.player s.priority).hand.length (s.player s.priority).monsters.length
       ((s.player s.priority).leave fromHand i c).grave.length
-      ((s.player s.priority).leave fromHand i c).spellTraps.length).flatMap fun d =>
+      ((s.player s.priority).leave fromHand i c).spellTraps.length ++
+    c.kind.cost.picks ((s.player s.priority).leave fromHand i c)).flatMap fun d =>
     let ts := s.targetState fromHand i c d
     (ts.targetChoices ++ (c.kind.effect?.map ts.multiChoices).getD [] ++ ts.altChoices c).map fun t => (d, t)
 
@@ -267,6 +283,7 @@ def Cost.fieldChoices (c : Cost) (n m g : Nat) : List (List Nat) :=
   | .discard k _ | .banish k _ | .bottom k _ _ => combos k (List.range n)
   | .tribute k .. => combos k (List.range m)
   | .banishGY k _ _ => combos k (List.range g)
+  | .pick _ => []
   | _ => [[]]
 
 /-- 有优先权的一方所有「形式良好」的场上的魔法陷阱卡自己的效果的发动：每一张这样的卡的每一个效果，代价的每一种选法，
@@ -279,7 +296,7 @@ def State.fieldActs (s : State) : List Action :=
       (List.range c.card.fieldAll.length).flatMap fun k =>
         match c.card.fieldAll[k]? with
         | some f =>
-          (f.cost.fieldChoices p.hand.length p.monsters.length p.grave.length).flatMap fun d =>
+          (f.cost.fieldChoices p.hand.length p.monsters.length p.grave.length ++ f.cost.picks p).flatMap fun d =>
             ((s.fieldPaid i k f d).targetChoices ++ (s.fieldPaid i k f d).multiChoices f.effect).map fun t =>
               Action.activateField i k t d
         | none => []
@@ -1368,35 +1385,60 @@ theorem Player.leave_hand_le (p : Player) (fromHand : Bool) (i : Nat) (c : Card)
   · simp only [↓reduceIte]
     split <;> exact List.length_eraseIdx_le _ _
 
+/-- 从手卡、场上、卡组里选代价（`Cost.pick`）合法的选法都在 `PickCost.choices` 里 -/
+theorem PickCost.mem_choices {k : PickCost} {p : Player} {d : List Nat} (h : (Cost.pick k).ok p d = true) :
+    d ∈ k.choices p := by
+  simp only [Cost.ok, Bool.and_eq_true, beq_iff_eq] at h
+  obtain ⟨⟨hinc, hlen⟩, hall⟩ := h
+  unfold PickCost.choices
+  rw [← hlen]
+  refine mem_combos_of_sorted (List.pairwise_lt_range.filter _) hinc fun j hj => ?_
+  have hok := List.all_eq_true.1 hall j hj
+  refine List.mem_filter.2 ⟨List.mem_range.2 ?_, hok⟩
+  have key : ∀ {α : Type} (l : List α) (q : α → Bool), (l[j / 4]?).any q = true → j / 4 < l.length := by
+    intro α l q hq
+    cases hl : l[j / 4]? with
+    | none => simp [hl] at hq
+    | some x => exact lt_length_of_getElem? hl
+  unfold PickCost.okAt at hok
+  split at hok <;> simp only [Bool.and_eq_true] at hok <;> have := key _ _ hok.2 <;> omega
+
 theorem Card.mem_discards {c : Card} {p : Player} {d : List Nat} {n m g t : Nat}
     (h : c.kind.cost.ok p d = true) (hn : p.hand.length ≤ n) (hm : p.monsters.length ≤ m)
-    (hg : p.grave.length ≤ g) (ht : p.spellTraps.length = t) : d ∈ c.discards n m g t := by
+    (hg : p.grave.length ≤ g) (ht : p.spellTraps.length = t) :
+    d ∈ c.discards n m g t ∨ d ∈ c.kind.cost.picks p := by
+  by_cases hp : ∃ k, c.kind.cost = .pick k
+  · obtain ⟨k, hp⟩ := hp
+    rw [hp] at h ⊢
+    exact Or.inr (PickCost.mem_choices h)
+  refine Or.inl ?_
   unfold Card.discards
-  revert h
+  revert h hp
   cases c.kind.cost with
+  | pick k => exact fun _ hp => absurd ⟨k, rfl⟩ hp
   | none => simp [Cost.ok]
   | payLP k =>
     simp only [Cost.ok, Bool.and_eq_true, List.isEmpty_iff]
-    rintro ⟨rfl, -⟩
+    rintro ⟨rfl, -⟩ -
     simp
   | halfLP => simp [Cost.ok]
   | discard k f | banish k f | bottom k f _ =>
     simp only [Cost.ok, Bool.and_eq_true, beq_iff_eq]
-    rintro ⟨⟨⟨hinc, rfl⟩, hall⟩, -⟩
+    rintro ⟨⟨⟨hinc, rfl⟩, hall⟩, -⟩ -
     refine (mem_combos_range hinc (List.all_eq_true.2 fun x hx => ?_)).1
     have := List.all_eq_true.1 hall x hx
     simp only [decide_eq_true_eq] at this ⊢
     omega
   | tribute k f a b =>
     simp only [Cost.ok, Bool.and_eq_true, beq_iff_eq]
-    rintro ⟨⟨⟨hinc, rfl⟩, hall⟩, -⟩
+    rintro ⟨⟨⟨hinc, rfl⟩, hall⟩, -⟩ -
     refine (mem_combos_range hinc (List.all_eq_true.2 fun x hx => ?_)).1
     have := List.all_eq_true.1 hall x hx
     simp only [decide_eq_true_eq] at this ⊢
     omega
   | sendST k f u more =>
     simp only [Cost.ok, Bool.and_eq_true]
-    rintro ⟨⟨⟨hinc, hlen⟩, hall⟩, -⟩
+    rintro ⟨⟨⟨hinc, hlen⟩, hall⟩, -⟩ -
     rw [ht] at hall
     obtain ⟨h1, h2⟩ := mem_combos_range hinc hall
     cases more with
@@ -1409,11 +1451,11 @@ theorem Card.mem_discards {c : Card} {p : Player} {d : List Nat} {n m g t : Nat}
       exact h1
   | banishTop k need | mill k =>
     simp only [Cost.ok, Bool.and_eq_true, List.isEmpty_iff]
-    rintro ⟨rfl, -⟩
+    rintro ⟨rfl, -⟩ -
     simp
   | banishGY k f need =>
     simp only [Cost.ok, Bool.and_eq_true, beq_iff_eq]
-    rintro ⟨⟨⟨⟨hinc, rfl⟩, hall⟩, -⟩, -⟩
+    rintro ⟨⟨⟨⟨hinc, rfl⟩, hall⟩, -⟩, -⟩ -
     refine (mem_combos_range hinc (List.all_eq_true.2 fun x hx => ?_)).1
     have := List.all_eq_true.1 hall x hx
     simp only [decide_eq_true_eq] at this ⊢
@@ -1440,7 +1482,7 @@ theorem State.activateFrom_shape {s x : State} {fromHand : Bool} {i : Nat} {t : 
     have hd := Card.mem_discards (State.activateCard_cost h) (Player.leave_hand_le _ _ _ _)
       (Nat.le_of_eq (Player.leave_monsters _ _ _ _)) (Nat.le_refl _) rfl
     have hdt : (d, t) ∈ s.activationsOf fromHand i c :=
-      List.mem_flatMap.2 ⟨d, hd, List.mem_map.2 ⟨t, State.activateCard_target h, rfl⟩⟩
+      List.mem_flatMap.2 ⟨d, List.mem_append.2 hd, List.mem_map.2 ⟨t, State.activateCard_target h, rfl⟩⟩
     unfold State.source at hsrc
     cases fromHand with
     | true =>
@@ -1679,6 +1721,7 @@ theorem Cost.mem_graveChoices {c : Cost} {p : Player} {d : List Nat} {n g : Nat}
     omega
   | tribute k f a b => simp [Cost.graveOk] at hg
   | sendST k f u m => simp [Cost.graveOk] at hg
+  | pick k => simp [Cost.graveOk] at hg
   | banishGY k f need =>
     simp only [Cost.ok, Bool.and_eq_true, beq_iff_eq] at h
     obtain ⟨⟨⟨⟨hinc, rfl⟩, hall⟩, -⟩, -⟩ := h
@@ -1740,18 +1783,20 @@ theorem State.activateGrave_mem {s x : State} {i : Nat} {t : Option Target} {d :
       · contradiction
 
 theorem Cost.mem_fieldChoices {c : Cost} {p : Player} {d : List Nat} (hf : c.fieldOk = true)
-    (h : c.ok p d = true) : d ∈ c.fieldChoices p.hand.length p.monsters.length p.grave.length := by
-  unfold Cost.fieldChoices
+    (h : c.ok p d = true) :
+    d ∈ c.fieldChoices p.hand.length p.monsters.length p.grave.length ∨ d ∈ c.picks p := by
+  unfold Cost.fieldChoices Cost.picks
   cases c with
   | discard k f | banish k f | bottom k f _ | tribute k f a b =>
     simp only [Cost.ok, Bool.and_eq_true, beq_iff_eq] at h
     obtain ⟨⟨⟨hinc, rfl⟩, hall⟩, -⟩ := h
-    exact (mem_combos_range hinc hall).1
+    exact Or.inl (mem_combos_range hinc hall).1
   | banishGY k f need =>
     simp only [Cost.ok, Bool.and_eq_true, beq_iff_eq] at h
     obtain ⟨⟨⟨⟨hinc, rfl⟩, hall⟩, -⟩, -⟩ := h
-    exact (mem_combos_range hinc hall).1
+    exact Or.inl (mem_combos_range hinc hall).1
   | sendST k f u m => simp [Cost.fieldOk] at hf
+  | pick k => exact Or.inr (PickCost.mem_choices h)
   | none | halfLP => simp_all [Cost.ok]
   | payLP k | banishTop k need | mill k =>
     simp only [Cost.ok, Bool.and_eq_true, List.isEmpty_iff] at h
@@ -1784,16 +1829,15 @@ theorem State.activateField_mem {s x : State} {i k : Nat} {t : Option Target} {d
             simp only [hc]
             refine List.mem_flatMap.2 ⟨k, List.mem_range.2 (lt_length_of_getElem? hf), ?_⟩
             simp only [hf]
-            exact List.mem_flatMap.2 ⟨d, Cost.mem_fieldChoices hok.1.2 hok.2,
+            exact List.mem_flatMap.2 ⟨d, List.mem_append.2 (Cost.mem_fieldChoices hok.1.2 hok.2),
               List.mem_map.2 ⟨t, State.target_mem_choices hrange hr, rfl⟩⟩
           · contradiction
       · contradiction
 
-theorem Rise.mem_costs {r : Rise} {p : Player} {d : List Nat} (ht : r.cost.tributes = false)
-    (h : r.cost.ok p d = true) : d ∈ r.costs p.hand.length p.grave.length := by
+theorem Rise.mem_costs {r : Rise} {p : Player} {d : List Nat} (h : r.cost.ok p d = true) : d ∈ r.costs p := by
   unfold Rise.costs
   cases hc : r.cost with
-  | discard k f | banish k f | bottom k f _ =>
+  | discard k f | banish k f | bottom k f _ | tribute k f a b =>
     simp only [hc, Cost.ok, Bool.and_eq_true, beq_iff_eq] at h
     obtain ⟨⟨⟨hinc, rfl⟩, hall⟩, -⟩ := h
     exact (mem_combos_range hinc hall).1
@@ -1801,8 +1845,10 @@ theorem Rise.mem_costs {r : Rise} {p : Player} {d : List Nat} (ht : r.cost.tribu
     simp only [hc, Cost.ok, Bool.and_eq_true, beq_iff_eq] at h
     obtain ⟨⟨⟨⟨hinc, rfl⟩, hall⟩, -⟩, -⟩ := h
     exact (mem_combos_range hinc hall).1
-  | tribute k f a b => simp [hc, Cost.tributes] at ht
-  | sendST k f u m => simp [hc, Cost.tributes] at ht
+  | sendST k f u m =>
+    simp only [hc, Cost.ok, Bool.and_eq_true] at h
+    exact mem_subsets h.1.1.1 h.1.2
+  | pick k => exact PickCost.mem_choices (hc ▸ h)
   | none | halfLP => simp_all [Cost.ok]
   | payLP k | banishTop k need | mill k =>
     simp only [hc, Cost.ok, Bool.and_eq_true, List.isEmpty_iff] at h
@@ -1824,8 +1870,8 @@ theorem State.rise_mem {s x : State} {g : Bool} {i : Nat} {t : Option Target} {d
         simp only [hr] at h
         split at h
         · rename_i hok
-          simp only [State.riseOk, Bool.and_eq_true, Bool.not_eq_true', Bool.or_eq_false_iff] at hok
-          cases hx : (s.modifyPlayer .mine (·.risePaid g i c r d)).refFor .mine r.effect t with
+          simp only [State.riseOk, Bool.and_eq_true, Bool.not_eq_true'] at hok
+          cases hx : (s.risePaid g i c r d).refFor .mine r.effect t with
           | none => simp [hx] at h
           | some y =>
             simp only [hx] at h
@@ -1837,7 +1883,7 @@ theorem State.rise_mem {s x : State} {g : Bool} {i : Nat} {t : Option Target} {d
                 cases g <;> exact lt_length_of_getElem? hc
               refine List.mem_flatMap.2 ⟨i, List.mem_range.2 hi, ?_⟩
               simp only [hc, hk, hr]
-              exact List.mem_flatMap.2 ⟨d, Rise.mem_costs hok.1.1.2.1 hok.2,
+              exact List.mem_flatMap.2 ⟨d, Rise.mem_costs hok.2,
                 List.mem_map.2 ⟨t, State.target_mem_choices hrange.1.1 hx, rfl⟩⟩
             · contradiction
         · contradiction

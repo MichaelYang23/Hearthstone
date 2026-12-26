@@ -4241,11 +4241,24 @@ theorem State.payCost_wc (s : State) (who : Side) (i : Nat) (use : Monster → M
   refine State.wc_mourn ?_
   cases who <;> exact ⟨rfl, rfl, rfl⟩
 
+/-- 从手卡、场上、卡组里选的代价（`State.payPick`）：窗口、连锁、战斗不变 -/
+theorem State.payPick_wc (s : State) (who : Side) (k : PickCost) (d : List Nat) : (s.payPick who k d).SameWC s := by
+  have h : (if (picksIn 0 d).isEmpty then s else s.payCost who 0 id (picksIn 0 d) k.how.gone).SameWC s := by
+    split
+    · exact State.SameWC.refl s
+    · exact s.payCost_wc who 0 id _ _
+  unfold State.payPick
+  dsimp only
+  split
+  · exact h
+  · exact State.wc_mourn (State.wc_removeSpellTraps h)
+
 /-- 作为代价解放怪兽、把场上的卡送去墓地（`State.payTributes`）：窗口、连锁、战斗不变 -/
 theorem State.payTributes_wc (s : State) (who : Side) (c : Cost) (d : List Nat) : (s.payTributes who c d).SameWC s := by
   cases c with
   | tribute n f a b => exact s.payCost_wc who 0 id d _
   | sendST n f u m => exact State.wc_mourn (State.wc_removeSpellTraps (State.SameWC.refl s))
+  | pick k => exact s.payPick_wc who k d
   | _ => exact State.SameWC.refl s
 
 theorem State.wc_flipTo {t s : State} {side : Side} {id : Nat} {pos : Position} (h : t.SameWC s) :
@@ -5350,6 +5363,26 @@ theorem length_dropIdxs_lt_of_mem {α : Type} (idxs : List Nat) : ∀ (l : List 
       have := length_dropIdxs_lt_of_mem idxs xs (b + 1) j hj (by omega) (by simp at h2; omega)
       omega
 
+/-- 从手卡、场上、卡组里选的代价：手卡、卡组的卡离开，预算不会增加 -/
+theorem PickCost.payRest_weight (k : PickCost) (h t : List Nat) (p : Player) : (k.payRest h t p).weight ≤ p.weight := by
+  have := length_dropIdxs_le h p.hand 0
+  have := stCount_dropIdxs_le h p.hand 0
+  have := length_dropIdxs_le t p.deck 0
+  have := stCount_dropIdxs_le t p.deck 0
+  unfold PickCost.payRest
+  split
+  · exact Nat.le_refl _
+  · simp only [Player.weight]
+    omega
+  · simp only [Player.weight]
+    omega
+
+theorem PickCost.payRest_fields (k : PickCost) (h t : List Nat) (p : Player) :
+    (k.payRest h t p).monsters = p.monsters ∧ (k.payRest h t p).spellTraps = p.spellTraps ∧
+      (k.payRest h t p).effectsLeft = p.effectsLeft := by
+  unfold PickCost.payRest
+  split <;> exact ⟨rfl, rfl, rfl⟩
+
 /-- 支付代价：预算不会增加 -/
 theorem Cost.pay_weight (c : Cost) (d : List Nat) (p : Player) : (c.pay d p).weight ≤ p.weight := by
   cases c with
@@ -5380,6 +5413,7 @@ theorem Cost.pay_weight (c : Cost) (d : List Nat) (p : Player) : (c.pay d p).wei
     have := length_pickIdxs_add_dropIdxs d p.hand 0
     have := stCount_pickIdxs_add_dropIdxs d p.hand 0
     omega
+  | pick k => exact k.payRest_weight _ _ p
 
 /-- 能发动的诱发效果，`Player.effectsLeft` 够用 -/
 theorem State.trigRef_units {s : State} {p : Pend} {t : Option Target} {r : Option Ref} (h : s.trigRef p t = some r) :
@@ -5398,7 +5432,9 @@ theorem Player.payPend_effectsLeft (p : Player) (q : Pend) :
   · rename_i x _
     have h : ∀ (c : Cost) (r : Player), (c.pay [] r).effectsLeft = r.effectsLeft := by
       intro c r
-      cases c <;> first | rfl | simp only [Cost.pay, Player.mill]
+      cases c with
+      | pick k => exact (k.payRest_fields _ _ r).2.2
+      | _ => first | rfl | simp only [Cost.pay, Player.mill]
     rw [h]
     exact congrArg (· - q.units) (Player.wear_effectsLeft _ _)
   · exact congrArg (· - q.units) (Player.wear_effectsLeft _ _)
@@ -5504,6 +5540,7 @@ theorem Cost.pay_weight_discard {c : Cost} {d : List Nat} {p : Player} (h : c.ok
   | mill n => simpa [Cost.cards] using Cost.pay_weight (.mill n) d p
   | bottom n f top => simpa [Cost.cards] using Cost.pay_weight (.bottom n f top) d p
   | banishGY n f need => simp [Cost.cards, Cost.pay, Player.weight]
+  | pick k => simpa [Cost.cards] using Cost.pay_weight (.pick k) d p
   | discard n f | banish n f =>
     simp only [Cost.ok, Bool.and_eq_true, beq_iff_eq] at h
     obtain ⟨⟨⟨-, hlen⟩, hall⟩, -⟩ := h
@@ -5539,10 +5576,14 @@ theorem Cost.effectOf_growth (c : Cost) (k : Nat) (ms : List Monster) (e : Effec
   split <;> rfl
 
 theorem Cost.pay_spellTraps (c : Cost) (d : List Nat) (p : Player) : (c.pay d p).spellTraps = p.spellTraps := by
-  cases c <;> rfl
+  cases c with
+  | pick k => exact (k.payRest_fields _ _ p).2.1
+  | _ => rfl
 
 theorem Cost.pay_monsters (c : Cost) (d : List Nat) (p : Player) : (c.pay d p).monsters = p.monsters := by
-  cases c <;> rfl
+  cases c with
+  | pick k => exact (k.payRest_fields _ _ p).1
+  | _ => rfl
 
 /-- 起动效果的代价里丢弃手卡：至少 -82（没有丢弃的话预算不变） -/
 theorem IgnCost.handCost_weight {s : State} {i : Nat} {c : IgnCost} {ts : List Nat} {who : Side}
@@ -6222,6 +6263,21 @@ theorem State.payCost_core (s : State) (who : Side) (i : Nat) (use : Monster →
   have h1 := potential_updateAt use hm
   exact State.payCost_core_of s who i use ts (by omega) why
 
+/-- 从手卡、场上、卡组里选的代价（`State.payPick`）：预算不会增加 -/
+theorem State.payPick_core (s : State) (who : Side) (k : PickCost) (d : List Nat) :
+    (s.payPick who k d).core ≤ s.core := by
+  have h : (if (picksIn 0 d).isEmpty then s else s.payCost who 0 id (picksIn 0 d) k.how.gone).core ≤ s.core := by
+    split
+    · exact Nat.le_refl _
+    · have := State.payCost_core_of s who 0 id (picksIn 0 d) (k := 0)
+        (by have := potential_updateAt_le id 0 (fun m => Nat.le_refl _) (s.player who).monsters 0; omega) k.how.gone
+      omega
+  unfold State.payPick
+  dsimp only
+  split
+  · exact h
+  · exact Nat.le_trans (State.mourn_core _) (Nat.le_trans (State.removeSpellTraps_core _ _ _ _ _) h)
+
 /-- 作为代价解放怪兽、把场上的卡送去墓地（`State.payTributes`）：预算不会增加（离场的卡诱发的效果用的是它们留着的预算） -/
 theorem State.payTributes_core (s : State) (who : Side) (c : Cost) (d : List Nat) :
     (s.payTributes who c d).core ≤ s.core := by
@@ -6233,6 +6289,7 @@ theorem State.payTributes_core (s : State) (who : Side) (c : Cost) (d : List Nat
     simp only [State.payTributes]
     omega
   | sendST n f u m => exact Nat.le_trans (State.mourn_core _) (State.removeSpellTraps_core _ _ _ _ _)
+  | pick k => exact s.payPick_core who k d
   | _ => exact Nat.le_refl _
 
 /-- 支付代价不改变窗口 -/
@@ -7270,6 +7327,22 @@ theorem Player.risePaid_weight {p : Player} {g : Bool} {i : Nat} {c : Card} (r :
       omega
     omega
 
+/-- 发动把自己特殊召唤的效果、支付代价之后的局面（`State.risePaid`）：窗口不变 -/
+theorem State.risePaid_window (s : State) (g : Bool) (i : Nat) (c : Card) (r : Rise) (d : List Nat) :
+    (s.risePaid g i c r d).window = s.window :=
+  (State.payTributes_wc _ _ _ _).1
+
+/-- 发动把自己特殊召唤的效果、支付代价：每用掉 1 次 `Player.effectsLeft` -90，丢弃的手卡每张 -82 -/
+theorem State.risePaid_core {s : State} {g : Bool} {i : Nat} {c : Card} (r : Rise) (d : List Nat)
+    (hc : s.me.riserCard g i = some c) (h : r.units ≤ s.me.effectsLeft) :
+    (s.risePaid g i c r d).core + 90 * r.units + 82 * (r.cost.discarded d (s.me.without g i)).length ≤ s.core := by
+  have h1 := State.payTributes_core (s.modifyPlayer .mine (·.risePaid g i c r d)) .mine r.cost d
+  have h2 := State.modifyPlayer_core_sub s .mine (·.risePaid g i c r d)
+    (90 * r.units + 82 * (r.cost.discarded d (s.me.without g i)).length)
+    (by have := Player.risePaid_weight r d hc h; show (s.me.risePaid g i c r d).weight + _ ≤ s.me.weight; omega)
+  unfold State.risePaid
+  omega
+
 /-- **发动把自己特殊召唤的效果**：用掉还能发动的次数 `Rise.units`（每次 -90），连锁多一环（最多
 `1 + 82 + 86 * units`），代价丢弃的手卡诱发的效果每个 +4（手卡 -82），窗口最多 +2 -/
 theorem State.rise_budget {s x : State} {g : Bool} {i : Nat} {t : Option Target} {d : List Nat}
@@ -7288,7 +7361,7 @@ theorem State.rise_budget {s x : State} {g : Bool} {i : Nat} {t : Option Target}
         split at h
         · rename_i hok
           simp only [State.riseOk, Bool.and_eq_true, decide_eq_true_eq] at hok
-          have hp := Player.risePaid_weight r d hc hok.1.2
+          have hcore := State.risePaid_core r d hc hok.1.2
           split at h
           · contradiction
           · rename_i y hy
@@ -7301,29 +7374,18 @@ theorem State.rise_budget {s x : State} {g : Bool} {i : Nat} {t : Option Target}
                 · exact discardFires_weight _ _ _ _
               generalize (if r.send then [] else discardFires .mine false false
                 (r.cost.discarded d (s.me.without g i))) = fires at h hfw
-              have hf := pendWeight_filter_le fires (fun p => !p.misses)
+              have hf := pendWeight_filter_le ((s.risePaid g i c r d).pending ++ fires) (fun p => !p.misses)
+              rw [pendWeight_append] at hf
               have hg := r.effect.growth_units
               have hu : 1 + r.effect.units ≤ r.units := Nat.le_add_right _ _
-              have h3 : ({ s.modifyPlayer .mine (·.risePaid g i c r d) with
-                  chain := { who := .mine, card := none, effect := r.effect, speed := 1, isTrap := false, ref := y,
-                             after := fires.filter fun p => !p.misses,
-                             rise := some { card := c, place := (s.me.risePaid g i c r d).riseAt g, rise := r } } ::
-                    s.chain,
-                  window := some .activation, priority := .opp, passes := 0, pending := [],
-                  used := if r.once then (.mine, c.name, .rise) :: s.used else s.used } : State) = x := h
-              subst h3
-              have hwb := State.windowBudget_le
-                ({ s.modifyPlayer .mine (·.risePaid g i c r d) with
-                  chain := { who := .mine, card := none, effect := r.effect, speed := 1, isTrap := false, ref := y,
-                             after := fires.filter fun p => !p.misses,
-                             rise := some { card := c, place := (s.me.risePaid g i c r d).riseAt g, rise := r } } ::
-                    s.chain,
-                  window := some .activation, priority := .opp, passes := 0, pending := [],
-                  used := if r.once then (.mine, c.name, .rise) :: s.used else s.used } : State)
-              simp only [State.budget, State.core, State.modifyPlayer, State.battleBudget, chainWeight, List.map_cons,
+              have hwin : windowWeight (s.risePaid g i c r d).window = 0 := by
+                rw [State.risePaid_window, hw]
+                rfl
+              have hwb := State.windowBudget_le x
+              subst h
+              simp only [State.budget, State.core, State.battleBudget, chainWeight, List.map_cons,
                 List.sum_cons, Link.weight, Link.leaveRes, Link.riseRes, Link.growth, Link.heavy, Option.any_none,
-                Bool.false_and, Bool.toNat_false, pendWeight_nil, hw,
-                windowWeight] at hwb ⊢
+                Bool.false_and, Bool.toNat_false, pendWeight_nil, windowWeight] at hwb hcore ⊢
               omega
             · contradiction
         · contradiction

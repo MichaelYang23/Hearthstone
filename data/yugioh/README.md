@@ -261,6 +261,15 @@ it can attack once again in a row」（只再 1 次可以继续攻击）是诱�
 「You can only use 1 "…" effect per turn, and only once that turn」（妖怪筑巢的祠堂）是 `share := true`，「You can only use each effect of "…" once per turn」的魔法·陷阱卡（英豪使者）是 `apart := true`。
 「and if you do」「then」后面的处理和别的效果一样写在 `follow`：武神器-生的「and if you do, its DEF becomes 0」是变成了守备表示才处理（`did := .turned`，对象是同一只怪兽 `on := .same`）。
 代价是把场上的卡解放、送去墓地的，要在特定时点发动的（护盾战士在伤害计算时，机甲忍者 水在攻击宣言时）还没有收录。
+
+从手卡、场上、卡组里选卡的代价记为 `.pick { … }`（`PickCost`），魔法、陷阱、把自己特殊召唤的效果都可以用：
+「Send 1 "Orcust" or "World Legacy" monster from your hand or face-up field to the GY」（自奏圣乐的主音）是 `hand := true, field := true`；
+「from your hand or Deck」（真红眼看破）是 `hand := true, deck := true`；只写「from your Deck」的（投石攻击、侵略的手段）是 `deck := true`；
+「send a total of 2 "Fire Fist" / "Fire Formation" cards」（杀炎星-牛逵）是 `n := 2`；没有写「face-up」的（暗之增产工厂）再加 `down := true`，里侧表示的也可以。
+怎么处理是 `how`：默认送去墓地，「Banish 1 Level 7 monster」（七星宝刀）是 `.banish`，「reveal 1 Ritual Monster in your hand」（书灵师·炽火）是 `.reveal`。
+把自己特殊召唤的效果多认了几种条件：「If all monsters you control are Rock-Type monsters (min. 1)」（岩石番兵）、「If you control no monsters, or if all monsters you control are Dinosaur monsters」（涂鸦兽-剑龙）、
+「If you control a Fiend Tuner」（咒炎王 爆咒）；代价多认了「Tribute 1 Level 2 or lower monster」（喷气战士）、「banish 3 "Spellbook" Spell Cards from your Graveyard」（魔导鬼士 迪亚勒）。
+场上的怪兽的「Level N or lower」要写成 `minLevel := 1, maxLevel := N`：超量怪兽、连接怪兽没有等级，不满足。
 每次都直接处理、不进连锁的（魔法吸收、暗黑之咒缚），看抽卡、除外、效果伤害的，除了把自己特殊召唤的以外要付代价的，以召唤出来的那些怪兽为对象的还没有收录。
 束缚的永续陷阱写着「When that monster is destroyed, destroy this card.」（六芒星之咒缚）的记为 `staysOnLeave := true`：
 它的怪兽被除外、回到手卡、被解放、作为素材离场的话，它不连着怪兽留在场上；「When it leaves the field, destroy this card.」

@@ -175,8 +175,11 @@ def quickCostKind (s : State) (i : Nat) : String :=
   (((s.player s.priority).monsters[i]?.bind (·.spec.quick)).map fun q => costKind q.cost).getD "none"
 
 /-- 手卡、墓地的卡自己的效果的代价（`Cost`）是哪一种：`"discard"`（丢弃、送去墓地）、`"bottom"`（放回卡组），编号是手卡的，
-不算这张卡；`"banish"`（墓地的卡的编号，不算这张卡）、`"none"` -/
+不算这张卡；`"banish"`（墓地的卡的编号，不算这张卡）、`"tribute"`（解放的怪兽的编号）、`"pick"`（`Cost.pick`，见 `pickedCards`）、
+`"none"` -/
 def payKind : Cost → String
+  | .pick _ => "pick"
+  | .tribute .. => "tribute"
   | .discard .. => "discard"
   | .bottom .. => "bottom"
   | .banishGY .. => "banish"
@@ -193,13 +196,52 @@ def fieldFxOf (s : State) (i k : Nat) : Option FieldFx :=
   ((s.player s.priority).spellTraps[i]?).bind fun c => c.card.fieldAll[k]?
 
 /-- 场上的魔法陷阱卡自己的效果（`FieldFx`）的代价是哪一种：`"discard"`（丢弃、送去墓地、除外、放回卡组：手卡的编号）、
-`"tribute"`（怪兽的编号）、`"banish"`（墓地的卡的编号）、`"none"` -/
+`"tribute"`（怪兽的编号）、`"banish"`（墓地的卡的编号）、`"pick"`（`Cost.pick`，见 `pickedCards`）、`"none"` -/
 def fieldCostKind (s : State) (i k : Nat) : String :=
   match (fieldFxOf s i k).map FieldFx.cost with
   | some (.discard ..) | some (.banish ..) | some (.bottom ..) => "discard"
   | some (.tribute ..) => "tribute"
   | some (.banishGY ..) => "banish"
+  | some (.pick _) => "pick"
   | _ => "none"
+
+/-- 从手卡、场上、卡组里选的代价（`Cost.pick`）选的是哪几张卡：`p` 是发动的卡离开之后的玩家，`d` 是动作里的编号
+（`pickMonster` 这些）。每一张给出在哪里 `"zone"`、是那里的第几张 `"idx"`、卡名 `"name"`，场上的卡再加上编号 `"id"`；没有那张卡的话卡名是 `null` -/
+def pickedCards (p : Player) (d : List Nat) : Json :=
+  Json.arr (d.map fun j =>
+    let at' := fun (zone : String) (x : Option (Option Nat × String)) =>
+      Json.mkObj [("zone", js zone), ("idx", js (j / 4)), ("id", js (x.bind (·.1))), ("name", js (x.map (·.2)))]
+    match j % 4 with
+    | 0 => at' "monster" ((p.monsters[j / 4]?).map fun m => (some m.id, m.name))
+    | 1 => at' "spellTrap" ((p.spellTraps[j / 4]?).map fun c => (some c.id, c.card.name))
+    | 2 => at' "hand" ((p.hand[j / 4]?).map fun c => (Option.none, c.name))
+    | _ => at' "deck" ((p.deck[j / 4]?).map fun c => (Option.none, c.name))).toArray
+
+/-- 动作 `a` 的代价是从手卡、场上、卡组里选的（`Cost.pick`）的话，选的卡（`pickedCards`）和怎么支付：
+`"send"`、`"tribute"`、`"banish"`、`"reveal"`（`PickHow`） -/
+def pickOf (s : State) (a : Action) : Option (Json × String) :=
+  let how := fun (k : PickCost) => match k.how with
+    | .send => "send"
+    | .tribute => "tribute"
+    | .banish => "banish"
+    | .reveal => "reveal"
+  let played := fun (fromHand : Bool) (i : Nat) (d : List Nat) =>
+    (s.source fromHand i).bind fun (c, _) => match c.kind.cost with
+      | .pick k => some (pickedCards ((s.player s.priority).leave fromHand i c) d, how k)
+      | _ => none
+  match a with
+  | .activate i _ d => played true i d
+  | .activateSet i _ d => played false i d
+  | .rise g i _ d =>
+    match (s.me.riserCard g i).map Card.kind with
+    | some (.monster spec) => spec.rise.bind fun r => match r.cost with
+      | .pick k => some (pickedCards (s.me.without g i) d, how k)
+      | _ => none
+    | _ => none
+  | .activateField i k _ d => (fieldFxOf s i k).bind fun f => match f.cost with
+    | .pick c => some (pickedCards (s.player s.priority) d, how c)
+    | _ => none
+  | _ => none
 
 /-- 场上的魔法陷阱卡自己的效果以场上的 1 张卡为对象的话，对象的编号是支付代价之后的局面（`State.fieldPaid`）里的，
 这里给出那张卡（编号和卡名） -/
@@ -278,7 +320,7 @@ def oneTributeWay (s : State) (i : Nat) (pos : Position) (ts : List Nat) : Optio
 场上的魔法陷阱卡自己的效果加上代价的种类 `"costKind"`，场上的魔法陷阱卡的效果另外加上那张卡有几个这样的效果 `"effects"`，
 墓地的效果另外加上这张卡是不是留在墓地 `"stays"`（`GraveFx.stay`）；
 「从以下效果选择 1 个发动」的卡（`Card.alt`）加上发动的效果的编号 `"mode"`（第 1 个是 0），`"target"` 是那个效果的对象
-（`Target.split`） -/
+（`Target.split`）；代价是从手卡、场上、卡组里选的（`Cost.pick`）的话加上选的卡 `"pick"` 和怎么支付 `"pickHow"`（`pickOf`） -/
 def Action.toJsonWith (s : State) (a : Action) : Json :=
   let tributes := fun (fromHand : Bool) (i : Nat) =>
     ((s.source fromHand i).map fun (c, _) => c.kind.cost.tributes).getD false
@@ -297,7 +339,10 @@ def Action.toJsonWith (s : State) (a : Action) : Json :=
     match tributeTarget s fromHand i t d with
     | some (id, name) => (j.setObjVal! "targetId" (js id)).setObjVal! "targetName" (js name)
     | none => j
-  match a with
+  let withPick := fun (j : Json) => match pickOf s a with
+    | some (l, how) => (j.setObjVal! "pick" l).setObjVal! "pickHow" (js how)
+    | none => j
+  withPick <| match a with
   | .activate i t d =>
     withTarget (((Action.toJson a).setObjVal! "tributeCost" (js (tributes true i))).setObjVal! "graveCost"
       (js (exiles true i))) true i t d

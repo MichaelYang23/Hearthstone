@@ -2477,6 +2477,49 @@ def QuickAbility.bounded (q : QuickAbility) : Bool := q.cost.tributes || q.cost.
 def QuickAbility.units (q : QuickAbility) : Nat :=
   q.effect.units + (!q.bounded).toNat + (q.follow.any Follow.picks).toNat
 
+/-- 作为代价选的卡怎么处理（`PickCost.how`） -/
+inductive PickHow where
+  /-- 送去墓地（不算丢弃）：去不了墓地的怪兽不可以（`Monster.payable`） -/
+  | send
+  /-- 解放 -/
+  | tribute
+  /-- 表侧表示除外 -/
+  | banish
+  /-- 给对方观看（只用于手卡），卡留在原来的地方 -/
+  | reveal
+  deriving Repr, DecidableEq
+
+/-- 代价：从自己的手卡、场上、卡组里选 `n` 张满足 `f` 的卡（`Cost.pick`）。选的卡写在动作里，编号是「区域里的第几张 × 4 + 区域」
+（`pickMonster`、`pickSpellTrap`、`pickHand`、`pickDeck`），从小到大。
+七星宝刀（手卡、场上的 1 只 7 星怪兽除外）、九字切咒符（1 只 9 星怪兽送去墓地）、自奏圣乐的主音、
+DD 拉弥亚（「DD」卡或「契约书」卡：场上的魔法·陷阱卡也可以）、真红眼看破（手卡·卡组）、投石攻击（卡组）、
+书灵师·极客少年（手卡的 1 只仪式怪兽给对方观看） -/
+structure PickCost where
+  n : Nat := 1
+  f : CardFilter
+  hand : Bool := false
+  field : Bool := false
+  deck : Bool := false
+  /-- 场上的里侧表示的卡也可以。暗之增产工厂 -/
+  down : Bool := false
+  how : PickHow := .send
+  deriving Repr, DecidableEq
+
+/-- 自己场上的第 `i` 只怪兽作为代价（`Cost.pick`）的编号 -/
+def pickMonster (i : Nat) : Nat := 4 * i
+
+/-- 自己魔法与陷阱区的第 `i` 张卡作为代价的编号 -/
+def pickSpellTrap (i : Nat) : Nat := 4 * i + 1
+
+/-- 第 `i` 张手卡（发动的卡已经离开手卡）作为代价的编号 -/
+def pickHand (i : Nat) : Nat := 4 * i + 2
+
+/-- 自己卡组的第 `i` 张卡作为代价的编号 -/
+def pickDeck (i : Nat) : Nat := 4 * i + 3
+
+/-- 选的编号 `d` 里区域 `z` 的那些，在那个区域里是第几张（0 是怪兽区，1 是魔法与陷阱区，2 是手卡，3 是卡组） -/
+def picksIn (z : Nat) (d : List Nat) : List Nat := (d.filter (· % 4 == z)).map (· / 4)
+
 /-- 发动的代价 -/
 inductive Cost where
   | none
@@ -2519,11 +2562,14 @@ inductive Cost where
   /-- 把 `n` 张满足 `f` 的手卡放回卡组最下面（放哪几张由发动的一方选，和丢弃一样；ygopro 的 `SEQ_DECKBOTTOM`）；
   `top` 为真时放回卡组最上面（`SEQ_DECKTOP`）。薰风的疾风 莉兹（`IgnCost.bottom`）；僵尸带菌者（最上面） -/
   | bottom (n : Nat) (f : CardFilter) (top : Bool := false)
+  /-- 从手卡、场上、卡组里选（`PickCost`） -/
+  | pick (k : PickCost)
   deriving Repr, DecidableEq
 
-/-- 代价是解放怪兽，或者把自己场上的怪兽、魔法·陷阱卡送去墓地（支付之后场上的卡就变了：`State.targetState`） -/
+/-- 代价是解放怪兽，或者把自己场上的怪兽、魔法·陷阱卡送去墓地，或者从手卡、场上、卡组里选
+（支付之后场上的卡就变了：`State.targetState`） -/
 def Cost.tributes : Cost → Bool
-  | .tribute .. | .sendST .. => true
+  | .tribute .. | .sendST .. | .pick _ => true
   | _ => false
 
 /-- 代价是除外自己墓地的卡（选的编号是墓地的编号） -/

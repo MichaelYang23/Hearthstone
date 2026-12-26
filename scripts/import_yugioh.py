@@ -1179,7 +1179,7 @@ def search_filter(who: str, noun: str, **extra: str) -> str:
     if noun == "Normal Monster":
         return card_filter(who, **extra, normal="true")
     exc = {k: v for k, v in extra.items() if k == "except"}
-    if len(exc) < len(extra) or re.sub(r'"[^"]+"', "", who).strip():
+    if len(exc) < len(extra) or re.sub(r'"[^"]+"(?: or "[^"]+")?', "", who).strip():
         raise Unsupported(f"{who} {noun}")
     if noun == "card":
         sort = ".any"
@@ -1691,15 +1691,18 @@ TRAP_TEMPLATES += [(DESTROY_COST + BOUNCE_WHAT, lambda m: (".free",) + bounce_sp
 # only `IsRelateToEffect` and `IsFaceup` at resolution. They can also be activated in the Damage Step up to damage
 # calculation (EFFECT_FLAG_DAMAGE_STEP, `aux.dscon`); the model has no window there (see YuGiOh/Basic.lean).
 RACES_OR_RE = rf"{RACE_RE}(?:-Type)?(?:(?:, and |, or |, | and | or ){RACE_RE}(?:-Type)?)*"
-PUMP_WHAT = (rf"(?:face-up (?:({ATTR_RE}|{RACES_OR_RE}) )?monster (on the field|you control|your opponent controls)"
-             r"|(attacking) monster); (?:it|that target) (gains|loses) (\d+) ATK(/DEF)?(?: until the end of this turn)?\.")
+PUMP_WHAT = (rf"(?:face-up (?:({ATTR_RE}|{RACES_OR_RE}|\"[^\"]+\") )?monster "
+             r"(on the field|you control|your opponent controls)"
+             r"|(attacking) monster); (?:it|that target) (gains|loses) (\d+) ATK(/DEF)?"
+             r"(?: until the (?:end of this turn|End Phase))?\.")
 PUMP = r"(?:Discard (\d+) cards?, then t|T)arget 1 " + PUMP_WHAT
 
 
 def pump_spell(m: re.Match) -> tuple[str, str | None]:
     """The `Effect` and the `Cost` of a spell or trap matched with PUMP."""
     side = {"you control": {"side": "some .mine"}, "your opponent controls": {"side": "some .opp"}}.get(m[3], {})
-    f = lean_filter(m[2], **side)
+    f = series_monsters(m[2].strip('"')).removesuffix(" }") + "".join(f", {k} := {v}" for k, v in side.items()) + " }" \
+        if (m[2] or "").startswith('"') else lean_filter(m[2], **side)
     fields = ([f"f := {f}"] if f != "{}" else []) + (["attacking := true"] if m[4] else []) + \
         (["up := false"] if m[5] == "loses" else []) + [f"n := {m[6]}"] + (["dfn := true"] if m[7] else [])
     return ".pump { " + ", ".join(fields) + " }", f".discard {m[1]}" if m[1] else None
@@ -1844,7 +1847,7 @@ def cost_filter(what: str) -> str:
     "DARK monsters")."""
     if what == "Tuner monster":
         return "{ only := some .tuner }"
-    m = re.fullmatch(COST_WHO, re.sub(r"\b(card|monster)s\b", r"\1", what))
+    m = re.fullmatch(COST_WHO, re.sub(r"\b([Cc]ard|monster)s\b", r"\1", what))
     if not m:
         raise Unsupported(f"cost {what}")
     extra = {}
@@ -2094,6 +2097,63 @@ def send_field_spell(m: re.Match) -> tuple[str, str]:
         raise Unsupported(f"after a cost sent from the field: {rest}")
     return as_tuple(r)[0], cost
 
+
+# "Send 1 Level 9 monster from your hand or face-up field to the GY; draw 2 cards." (`Cost.pick`): a card chosen from
+# the hand, the field or the Deck as the cost. The scripts: `SelectMatchingCard(tp,filter,tp,LOCATION_HAND+
+# LOCATION_MZONE,0,1,1,nil)` with `(c:IsLocation(LOCATION_HAND) or c:IsFaceup())` in the filter, then
+# `SendtoGrave(g,REASON_COST)` or `Remove(g,POS_FACEUP,REASON_COST)`; "card" instead of "monster" looks at
+# LOCATION_ONFIELD. "from your hand or field" (Dark Factory of More Production) takes a face-down monster too.
+# Sacred Sword of Seven Stars, Kuji-Kiri Curse, Dodododraw, Orcustrated Return, Vendread Charge, Floowandereeze and the
+# Advent of Adventure, Rock Bombardment and Steelswarm Origin's trap (from the Deck), Red-Eyes Insight (hand or Deck).
+PICK_FROM = {
+    "your hand or face-up field": "hand := true, field := true",
+    "your hand and/or face-up field": "hand := true, field := true",
+    "your hand or face-up from your field": "hand := true, field := true",
+    "your hand or face-up from your side of the field": "hand := true, field := true",
+    "your hand or field": "hand := true, field := true, down := true",
+    "your hand or Deck": "hand := true, deck := true",
+    "your Deck": "deck := true",
+}
+PICK_COST = (r"(?P<pv>[Ss]end|[Bb]anish) (?:a total of )?(?P<pn>\d+) (?P<pw>[^;:]+?) from "
+             rf"(?P<ps>{'|'.join(sorted(PICK_FROM, key=len, reverse=True))})(?: to the (?:GY|Graveyard))?"
+             r'(?:, except "(?P<px>[^"]+)")?')
+
+
+def pick_cost(m: re.Match) -> str:
+    """The `Cost.pick` of a text matched with PICK_COST."""
+    if (m["pv"].lower() == "send") != ("to the G" in m[0]):
+        raise Unsupported(m[0])
+    # "a total of 2 "Fire Fist" / "Fire Formation" cards": `IsSetCard` with two codes
+    f = cost_filter(re.sub(r'(?<=") / (?=")', " or ", m["pw"]))
+    if m["px"]:
+        if m["px"] not in ZH_BY_EN:
+            raise Unsupported(m["px"])
+        f = f"{{ {f[2:-2]}, except := [{json.dumps(ZH_BY_EN[m['px']], ensure_ascii=False)}] }}"
+    how = ", how := .banish" if m["pv"].lower() == "banish" else ""
+    n = f"n := {m['pn']}, " if m["pn"] != "1" else ""
+    return f".pick {{ {n}f := {f}, {PICK_FROM[m['ps']]}{how} }}"
+
+
+PICK_SPELL = PICK_COST + r"(?:; | to (?=target 1 ))(?P<rest>.+)"
+
+
+def pick_spell(m: re.Match) -> tuple[str, str]:
+    """The `Effect` and the `Cost` of a text matched with PICK_SPELL: the rest must be the whole text of a spell without
+    a cost."""
+    rest = m["rest"][0].upper() + m["rest"][1:]
+    r = match_template([t for t in SPELL_TEMPLATES if t[0] not in (HAND_COST, GY_COST, SEND_FIELD, PICK_SPELL)], rest)
+    if r is None or isinstance(r, dict) or (len(as_tuple(r)) > 1 and as_tuple(r)[1]):
+        raise Unsupported(f"after a cost from the hand, the field or the Deck: {rest}")
+    e = as_tuple(r)[0]
+    # The script chooses a target after the cost, too, but there has to be one before: a card on the field that is paid
+    # can be the only target, a cost from the Deck cannot
+    if "field := true" in PICK_FROM[m["ps"]] and not e.startswith(NO_TARGET):
+        raise Unsupported(f"a target after a cost from the field: {rest}")
+    return e, pick_cost(m)
+
+
+SPELL_TEMPLATES.insert(0, (PICK_SPELL, pick_spell))
+TRAP_TEMPLATES.insert(0, (PICK_SPELL, lambda m: (".free",) + pick_spell(m)))
 
 # A target sent to the GY (`Effect.sendMonster`, `Send`): not destroyed. Black-Winged Strafe (a Defense Position
 # monster, not checked again at resolution: only `IsRelateToEffect`), Self-Mummification (your own monster, face-down
@@ -7262,6 +7322,8 @@ COUNT_ZH = {"myField": "自己的怪兽区", "oppField": "对方的怪兽区", "
 
 def proc_cond_zh(cond: str) -> str:
     """The Chinese description of a `ProcCond`."""
+    if m := re.fullmatch(r"\.both \(\.control (\{.+\}) 1 false\) \(\.onlyMine \1\)", cond):
+        return f"自己场上有怪兽，而且全部是表侧表示的 `{m[1]}` 怪兽"
     m = re.match(r"\.(both|either) \(", cond)
     if m:
         # the first argument ends at its closing parenthesis
@@ -7704,6 +7766,7 @@ FIELD_STILL = ("Herculean Power",)
 FIELD_FX_OLD = r"(?:Tribute|Discard) \d+ .+ to inflict \d+ points of damage to your opponent's Life Points\."
 THEN = r"(?:; |, then | to )"
 FIELD_COSTS = [
+    (PICK_COST + THEN, pick_cost),
     (r"Discard (\d+) (.+?)(?: Card from your hand)?" + THEN, lambda m: field_hand(m[1], m[2])),
     (r"Send (\d+) (.+?) from your hand to the (?:GY|Graveyard)" + THEN, lambda m: field_hand(m[1], m[2])),
     (r"Banish (?:a total of )?(\d+) (.+?) from your (?:GY|Graveyard)" + THEN,
@@ -8029,14 +8092,26 @@ def spirit_of(text: str) -> tuple[list[str], str] | None:
 #   it to the hand, and if you do, Special Summon this card").
 # 'You can only use this effect of "X" once per turn.' right after it, or "once per Duel", is `Rise.once`.
 RISE_WHERE = r"(?:this card is in your (?P<place>hand or (?:GY|Graveyard)|hand|GY|Graveyard)(?: and )?)?(?P<cond>.+?)?"
+SERIES_WHO = rf"(?:{ATTR_RE} )?(?:{RACES_RE})?{SERIES_RE}"
 RISE_IF = rf"(?:During your Main Phase(?:: |, )|If {RISE_WHERE}: )?"
-RISE_SELF = r"[Ss]pecial Summon this card(?P<fh> from your hand)?(?: in (?:face-up )?(?P<pos>Defense) Position)?"
+RISE_SELF = (r"[Ss]pecial Summon this card(?:(?P<fh> from your hand)|(?P<fg> from your (?:GY|Graveyard)))?"
+             r"(?: in (?:face-up )?(?P<pos>Defense) Position)?")
 RISE_OATH = (rf"(?:, also you cannot Special Summon (?:monsters )?(?P<ox>from the Extra Deck )?for the rest of this "
              rf"turn, except (?P<oe>(?:{ATTR_RE} )?(?:{RACES_RE})?{SERIES_RE}) ?monsters)?")
 RISE_END = r"(?P<ban>, but banish it when it leaves the field)?" + RISE_OATH + r"\."
 RISE_ONCE = r'You can only use (?:this|the) effect of "([^"]+)" once per (?:turn|Duel)\.'
+# Sentry Soldier of Stone: "If all monsters you control are Rock-Type monsters (min. 1) while this card is in your GY"
+RISE_WHILE = r"If (.+?) while this card is in your (hand or (?:GY|Graveyard)|hand|GY|Graveyard): "
 RISE_CONDS = [
     (r"you control no monsters", lambda m: ".noMonsters false"),
+    # Doodle Beast - Stego: `not g:IsExists(cfilter,1,nil)`, a face-down monster does not count as a Dinosaur
+    (rf"you control no monsters, or (?:if )?all monsters you control are (?P<who>{SERIES_WHO}) ?monsters",
+     lambda m: f".onlyMine {strict_filter(m['who'])}"),
+    (rf"all monsters you control are (?P<who>{SERIES_WHO}) ?monsters \(min\. 1\)",
+     lambda m: both(f".control {strict_filter(m['who'])} 1 false", f".onlyMine {strict_filter(m['who'])}")),
+    # Cursed Fire King Doom Burst
+    (rf"you control an? (?P<who>{SERIES_WHO}) ?Tuner",
+     lambda m: f".control {strict_filter(m['who'], only='some .tuner')} 1 false"),
     # Nordic Smith Ivaldi: two archetypes
     (rf'you control an? (?P<who>"[^"]+"(?: or "[^"]+")?) monster',
      lambda m: f".control {strict_filter(m['who'])} 1 false"),
@@ -8063,6 +8138,14 @@ def rise_hand_cost(m: re.Match) -> str:
 
 # (the pattern, the `Cost`, `Rise.send`)
 RISE_COSTS = [
+    # World Carrotweight Champion, Brotherhood of the Fire Fist - Buffalo, D/D Lamia
+    (PICK_COST, pick_cost, False),
+    # the Libromancers: `ConfirmCards`, then `ShuffleHand`
+    (r"reveal 1 Ritual Monster in your hand",
+     lambda m: ".pick { f := { only := some .ritual }, hand := true, how := .reveal }", False),
+    # Jet Warrior: `CheckReleaseGroup` with `IsLevelBelow(2)`, a face-down monster too
+    (r"Tribute 1 Level (?P<lv>\d+) or lower monster",
+     lambda m: f".tribute 1 {{ minLevel := 1, maxLevel := {m['lv']}, faceDown := true }}", False),
     (rf"send (?P<n>\d+) (?:other )?(?P<what>.+?)(?:, except this card,)? from your hand to the {RISE_GY}"
      r'(?:, except "(?P<exc>[^"]+)")?', rise_hand_cost, True),
     (r"discard (?P<n>\d+) (?:other )?(?P<what>[^,;]+)(?P<exc>)?", rise_hand_cost, False),
@@ -8091,7 +8174,8 @@ RISE_OTHERS = [
                           f"atk := false, lv := some (.op (.down {m['dn']})), again := true }}", "first": True}
      if int(m["lv"]) == int(m["dn"]) + 1 else {}),
     (rf'{RISE_IF}You can target 1 (?P<aim>"[^"]+") card you control, except "(?P<exc>[^"]+)"; return it to the hand, '
-     r"and if you do, Special Summon this card" + RISE_OATH + r"\.",
+     r"and if you do, Special Summon this card(?: in (?P<pos>Defense) Position)?"
+     r"(?P<ban>, but banish (?:it|this card) when it leaves the field)?" + RISE_OATH + r"\.",
      lambda m: {"effect": f".bounce {{ side := some .mine, faceDown := false, card := some "
                           f"{card_filter(m['aim'], sort='.any', **{'except': '[' + name_zh(m['exc']) + ']'})} }}",
                 "first": True}),
@@ -8102,7 +8186,7 @@ RISE_OTHERS = [
      lambda m: {"effect": ".mill 1 0 true", "first": True}),
 ]
 RISE_RE = (rf"{RISE_IF}[Yy]ou can "
-           rf"(?:(?P<cost>(?!target )[^;:]+?)(?:; |, then (?=target 1 )| to (?=Special Summon this)))?"
+           rf"(?:(?P<cost>(?!target )[^;:]+?)(?:; |: |, then (?=target 1 )| to (?=Special Summon this)))?"
            rf"(?:{RISE_AIM}; )?{RISE_SELF}(?:{RISE_PUMP}\.|{RISE_END})")
 
 
@@ -8280,6 +8364,7 @@ def rise_pump(f: str, m: re.Match) -> str:
 
 def rise_match(sent: str) -> dict | None:
     """The fields of the `Rise` of the text `sent` (without "once"), or None."""
+    sent = re.sub("^" + RISE_WHILE, r"If this card is in your \2 and \1: ", sent)
     for pat, other in [(RISE_RE, None), *RISE_OTHERS]:
         m = template_re(pat).fullmatch(sent)
         if m:
@@ -8291,6 +8376,8 @@ def rise_match(sent: str) -> dict | None:
         r = {}
         place = "hand" if "fh" in g else g.get("place", "")
         if not place or ("fh" in g and "place" in g and g["place"] != "hand"):
+            return None
+        if "fg" in g and place not in ("GY", "Graveyard"):
             return None
         r |= {"hand": "hand" in place, "grave": place != "hand"}
         if g.get("cond"):
@@ -8330,6 +8417,13 @@ def rise_of(c: dict, text: str) -> tuple[str, dict | None]:
     one effect (`classify_monster` checks that)."""
     en = c["name"]["en"]
     each = f' You can only use each effect of "{en}" once per turn.'
+    # Cursed Fire King Doom Burst: "A. You can only use each of the following effects of "X" once per turn. B. C.", with
+    # this effect as B: the same as B, C and A with the limit on B and C
+    follows = f' You can only use each of the following effects of "{en}" once per turn. '
+    if text.count(follows) == 1 and len(two := sentences(text.split(follows)[1])) == 2 and rise_match(two[0]):
+        rest, r = rise_of(c, two[0])
+        return f'{text.split(follows)[0]} {two[1]} You can only use this effect of "{en}" once per turn.', \
+            r and r | {"once": True}
     body = text.removesuffix(each)
     sents = sentences(body)
     for i in range(len(sents)):
@@ -8676,9 +8770,22 @@ def lean_rise(r: dict) -> str:
     return "{ " + ", ".join(fields) + " }"
 
 
+def pick_zh(cost: str) -> str:
+    """A `Cost.pick` for COVERAGE.md."""
+    m = re.fullmatch(r"\.pick \{ (?:n := (\d+), )?f := (\{.*?\}), ([^{}]*?)(?:, how := \.(\w+))? \}", cost)
+    src = "、".join(zh for k, zh in (("hand", "手卡"), ("field", "场上"), ("deck", "卡组")) if f"{k} := true" in m[3])
+    what = f"{src}的 {m[1] or 1} 张卡 `{m[2]}`"
+    return {None: f"把{what} 送去墓地", "banish": f"除外{what}", "reveal": f"给对方看{what}",
+            "tribute": f"解放{what}"}[m[4]] + ("（里侧表示的也可以）" if "down := true" in m[3] else "")
+
+
 def rise_cost_zh(r: dict) -> str:
     """The cost of a `Rise` for COVERAGE.md."""
     cost = r.get("cost", "")
+    if cost.startswith(".pick"):
+        return pick_zh(cost)
+    if m := re.fullmatch(r"\.tribute (\d+) (\{.*\})", cost):
+        return f"解放 {m[1]} 只 `{m[2]}`"
     if m := re.fullmatch(r"\.payLP (\d+)", cost):
         return f"支付 {m[1]} 基本分"
     m = re.fullmatch(r"\.(discard|banishGY|bottom) (\d+)(?: (\{.*?\}))?(?: true)?", cost)
@@ -8976,6 +9083,10 @@ FOLLOWS = [
      rf"the rest of this turn",
      lambda m: (f".fx (.swear {{ noSpecial := true, spExcept := some {card_filter(m['f'])}, noDeclare := true }})",
                 {"did": "always"})),
+    # World Legacy's Memory: registered by the operation of the script first, whatever else happens
+    (rf"\. For the rest of this turn after this card resolves, you cannot Special Summon monsters, except "
+     rf"(?P<f>{OATH_FILTER_RE}) ?monsters",
+     lambda m: (f".fx (.swear {{ noSpecial := true, spExcept := some {card_filter(m['f'])} }})", {"did": "always"})),
     # Satellarknight Altair
     (rf", also monsters you control cannot attack for the rest of this turn, except (?P<f>{OATH_FILTER_RE}) ?monsters",
      lambda m: (f".fx (.swear {{ atkOnly := some {card_filter(m['f'])} }})", {"did": "always"})),
