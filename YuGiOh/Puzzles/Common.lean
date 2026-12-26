@@ -18,11 +18,13 @@ theorem monsters_ok : (monsters ++ extraMonsters).all (fun c => match c.kind wit
     | _ => false) = true := by decide +kernel
 
 /-- 收录的魔法卡、陷阱卡的效果（每一个可以选的效果，从场上送去墓地时的效果）也一样。后半句要再选卡的卡（`Follow.picks`），
-前半句是「安全」的效果，或者发动时就选了对象（`Effect.reborn`），所以后半句总是处理得到（`Link.heavy`） -/
+前半句是「安全」的效果，或者发动时就选了对象（`Effect.reborn`），所以后半句总是处理得到（`Link.heavy`）；
+墓地的效果（`GraveFx.follow`）也一样 -/
 theorem spellTraps_ok : (spells ++ traps).all (fun c =>
     c.kind.effect?.isSome && (c.leaveFx.isNone || c.leaveAbility.isSome) &&
       (!c.follow.any Follow.picks || c.kind.effect?.all fun e =>
         e.safe || match e with | .reborn .. => true | _ => false) &&
+      (c.graveFx.all fun g => !g.follow.any Follow.picks || g.effect.safe) &&
       (List.range c.alt.length).all fun k => (c.altEffect k).isSome) = true := by decide +kernel
 
 /-- 表侧表示放在魔法与陷阱区的卡 -/

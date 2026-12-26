@@ -756,7 +756,7 @@ theorem State.ZonesOk.skipLink {s : State} {negated : Bool} {l : Link} (h : s.Zo
   split
   · rename_i c _
     exact (State.ZonesOk.modifyPlayer (side := l.who) (f := fun p =>
-        { p with grave := p.grave ++ [c], locked := if negated && c.once then p.locked.erase c.name else p.locked,
+        { p with grave := p.grave ++ [c], locked := if negated && c.refunds then p.locked.erase c.name else p.locked,
                  oaths := if negated then p.oaths.erase c.oath else p.oaths })
       (fun _ => rfl) (fun _ => rfl) h).players rfl rfl
   · exact State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h
@@ -2289,7 +2289,18 @@ theorem State.ZonesOk.quickEffect {s x : State} {i : Nat} {t : Option Target} {d
         · contradiction
       · contradiction
 
-/-- 发动墓地的效果：墓地的卡除外、支付代价（丢弃手卡之类），场上不变 -/
+/-- 留在墓地的卡放回墓地：怪兽区、魔法与陷阱区不变 -/
+theorem Player.graveAgain_monsters (p : Player) (c : Card) (g : GraveFx) :
+    (p.graveAgain c g).monsters = p.monsters := by
+  unfold Player.graveAgain
+  split <;> rfl
+
+theorem Player.graveAgain_spellTraps (p : Player) (c : Card) (g : GraveFx) :
+    (p.graveAgain c g).spellTraps = p.spellTraps := by
+  unfold Player.graveAgain
+  split <;> rfl
+
+/-- 发动墓地的效果：墓地的卡除外（或者留在墓地）、支付代价（丢弃手卡之类），场上不变 -/
 theorem State.ZonesOk.activateGrave {s x : State} {i : Nat} {t : Option Target} {d : List Nat} (h : s.ZonesOk)
     (hx : s.activateGrave i t d = some x) : x.ZonesOk := by
   unfold State.activateGrave at hx
@@ -2301,8 +2312,9 @@ theorem State.ZonesOk.activateGrave {s x : State} {i : Nat} {t : Option Target} 
     · contradiction
     · rename_i g _
       have h1 : (s.gravePaid i c g d).ZonesOk :=
-        State.ZonesOk.modifyPlayer (fun p => Cost.pay_monsters g.cost d (p.fromGrave i c))
-          (fun p => Cost.pay_spellTraps g.cost d (p.fromGrave i c)) h
+        State.ZonesOk.modifyPlayer
+          (fun p => (Player.graveAgain_monsters _ c g).trans (Cost.pay_monsters g.cost d (p.fromGrave i c g)))
+          (fun p => (Player.graveAgain_spellTraps _ c g).trans (Cost.pay_spellTraps g.cost d (p.fromGrave i c g))) h
       split at hx
       · split at hx
         · contradiction

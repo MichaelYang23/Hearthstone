@@ -174,16 +174,18 @@ def ignCostKind (s : State) (i : Nat) : String :=
 def quickCostKind (s : State) (i : Nat) : String :=
   (((s.player s.priority).monsters[i]?.bind (·.spec.quick)).map fun q => costKind q.cost).getD "none"
 
-/-- 把自己特殊召唤的效果（`Rise`；`g` 为真时是墓地的第 `i` 张卡的，不然是第 `i` 张手卡的）的代价是哪一种：`"discard"`
-（丢弃、送去墓地）、`"bottom"`（放回卡组），编号是手卡的，不算这张卡；`"banish"`（墓地的卡的编号，不算这张卡）、`"none"` -/
+/-- 手卡、墓地的卡自己的效果的代价（`Cost`）是哪一种：`"discard"`（丢弃、送去墓地）、`"bottom"`（放回卡组），编号是手卡的，
+不算这张卡；`"banish"`（墓地的卡的编号，不算这张卡）、`"none"` -/
+def payKind : Cost → String
+  | .discard .. => "discard"
+  | .bottom .. => "bottom"
+  | .banishGY .. => "banish"
+  | _ => "none"
+
+/-- 把自己特殊召唤的效果（`Rise`；`g` 为真时是墓地的第 `i` 张卡的，不然是第 `i` 张手卡的）的代价是哪一种（`payKind`） -/
 def riseCostKind (s : State) (g : Bool) (i : Nat) : String :=
   match (s.me.riserCard g i).map Card.kind with
-  | some (.monster spec) =>
-    match spec.rise.map Rise.cost with
-    | some (.discard ..) => "discard"
-    | some (.bottom ..) => "bottom"
-    | some (.banishGY ..) => "banish"
-    | _ => "none"
+  | some (.monster spec) => (spec.rise.map fun r => payKind r.cost).getD "none"
   | _ => "none"
 
 /-- 有优先权的一方场上的第 `i` 张魔法陷阱卡自己的第 `k` 个效果（`Card.fieldAll`） -/
@@ -272,8 +274,9 @@ def oneTributeWay (s : State) (i : Nat) (pos : Position) (ts : List Nat) : Optio
 卡名 `"targetName"`（`tributeTarget`）；以复数的卡为对象的话加上它们的编号 `"targetIds"` 和卡名 `"targetNames"`
 （`multiTargets`）；代价是把自己的魔法·陷阱卡送去墓地（`Cost.sendST`）的话加上它们的编号 `"sentIds"` 和卡名
 `"sentNames"`（`sentSTs`）；代价是除外墓地的卡（`Cost.banishGY`）的话
-加上 `"graveCost": true`，这时是发动的一方的墓地的编号；召唤规则的特殊召唤、起动效果、把自己特殊召唤的效果、场上的魔法陷阱卡
-自己的效果加上代价的种类 `"costKind"`，场上的魔法陷阱卡的效果另外加上那张卡有几个这样的效果 `"effects"`；
+加上 `"graveCost": true`，这时是发动的一方的墓地的编号；召唤规则的特殊召唤、起动效果、把自己特殊召唤的效果、墓地的效果、
+场上的魔法陷阱卡自己的效果加上代价的种类 `"costKind"`，场上的魔法陷阱卡的效果另外加上那张卡有几个这样的效果 `"effects"`，
+墓地的效果另外加上这张卡是不是留在墓地 `"stays"`（`GraveFx.stay`）；
 「从以下效果选择 1 个发动」的卡（`Card.alt`）加上发动的效果的编号 `"mode"`（第 1 个是 0），`"target"` 是那个效果的对象
 （`Target.split`） -/
 def Action.toJsonWith (s : State) (a : Action) : Json :=
@@ -307,6 +310,10 @@ def Action.toJsonWith (s : State) (a : Action) : Json :=
   | .ignite i _ _ => (Action.toJson a).setObjVal! "costKind" (js (ignCostKind s i))
   | .quick i _ _ => (Action.toJson a).setObjVal! "costKind" (js (quickCostKind s i))
   | .rise g i _ _ => (Action.toJson a).setObjVal! "costKind" (js (riseCostKind s g i))
+  | .activateGrave i _ _ =>
+    let g := ((s.player s.priority).grave[i]?).bind Card.graveAbility
+    ((Action.toJson a).setObjVal! "costKind" (js ((g.map fun g => payKind g.cost).getD "none"))).setObjVal! "stays"
+      (js ((g.map GraveFx.stay).getD false))
   | .activateField i k t d =>
     let j := (Action.toJson a).setObjVal! "costKind" (js (fieldCostKind s i k))
     let j := j.setObjVal! "effects" (js ((((s.player s.priority).spellTraps[i]?).map fun c =>

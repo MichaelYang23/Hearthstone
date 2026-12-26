@@ -250,6 +250,17 @@ it can attack once again in a row」（只再 1 次可以继续攻击）是诱�
 从手卡发动的效果是 `handTrap := some (时点, 效果)`：「During your opponent's Main Phase」（效果遮蒙者）是 `.foeTurn false`，「opponent's Battle Phase」（命运英雄 匕首人）是 `.foeTurn true`；
 「send this card and 1 other Fairy monster from your hand to the GY」（紫光之宣告者）除了自己以外的代价是 `handCost := .discard 1 { races := [.fairy] }`。
 「1 Effect Monster」是 `fx := true`：有效果、效果没有无效的怪兽。
+
+在墓地发动的效果记为 `graveFx := some { … }`（`GraveFx`），怪兽、魔法、陷阱都可以有，放在卡的最后一句：
+「You can banish this card from your GY; …」是默认的代价，「banish this card and 1 other "Laval" monster from your Graveyard」（熔岩炎湖畔的淑女）再加 `cost := .banishGY 1 条件`，
+「banish this card and discard 1 card」（劫火之长眠姬 幽鬼睡美人）再加 `.discard 1`。代价不是除外自己的是 `stay := true`：
+「banish 2 Warrior monsters from your GY; add this card to your hand」（神剑-凤凰剑）、「discard 1 "Fabled" monster to the GY, except …; add this card to your hand」（魔轰神 库沙诺）、
+「place 1 card from your hand on top of the Deck; add this card to your hand」（魔救之合缘）；「add this card to your hand」是 `me := true`，效果是 `.recover`。
+「If you control no monsters」「If you control a "Bujin" monster」「If you have 500 LP or less」是条件 `cond`（写法和特殊召唤的条件 `ProcCond` 一样）；
+「except the turn this card was sent to the GY」是 `notFresh := true`。
+「You can only use 1 "…" effect per turn, and only once that turn」（妖怪筑巢的祠堂）是 `share := true`，「You can only use each effect of "…" once per turn」的魔法·陷阱卡（英豪使者）是 `apart := true`。
+「and if you do」「then」后面的处理和别的效果一样写在 `follow`：武神器-生的「and if you do, its DEF becomes 0」是变成了守备表示才处理（`did := .turned`，对象是同一只怪兽 `on := .same`）。
+代价是把场上的卡解放、送去墓地的，要在特定时点发动的（护盾战士在伤害计算时，机甲忍者 水在攻击宣言时）还没有收录。
 每次都直接处理、不进连锁的（魔法吸收、暗黑之咒缚），看抽卡、除外、效果伤害的，除了把自己特殊召唤的以外要付代价的，以召唤出来的那些怪兽为对象的还没有收录。
 束缚的永续陷阱写着「When that monster is destroyed, destroy this card.」（六芒星之咒缚）的记为 `staysOnLeave := true`：
 它的怪兽被除外、回到手卡、被解放、作为素材离场的话，它不连着怪兽留在场上；「When it leaves the field, destroy this card.」

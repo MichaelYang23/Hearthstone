@@ -3605,7 +3605,8 @@ def State.finishLink (s : State) (l : Link) : State :=
 （2014 年的官方 FAQ：被魔法干扰阵无效的话，这张卡不当作场上的卡，被破坏送去墓地；
 ygopro 里发动被无效的卡也不放到额外卡组，`STATUS_ACTIVATE_DISABLED`）。
 发动被无效的话，「这个卡名的卡 1 回合只能发动 1 张」的卡这次发动不算：去掉发动时记下的卡名
-（`Player.lockName` 记的那一个；别的效果禁止发动这个卡名的记录还在），这回合还能再发动同名卡；
+（`Player.lockName` 记的那一个；别的效果禁止发动这个卡名的记录还在），这回合还能再发动同名卡
+（写着「各效果 1 回合各能使用 1 次」的卡不去掉，`Card.refunds`）；
 「发动的回合，自己不能……」的誓约也不算：去掉发动时记下的那一个（`Player.swear`；
 怪兽效果的誓约记在这一环上，`Link.oath`）。
 「从场上送去墓地时」诱发的效果（`Card.leaveFires`）：发动被无效的卡不当作在场上的卡，不诱发（ygopro 里
@@ -3615,7 +3616,7 @@ def State.skipLink (s : State) (negated : Bool) (l : Link) : State :=
   match l.card with
   | some c =>
     ({ s.modifyPlayer l.who (fun p =>
-        { p with grave := p.grave ++ [c], locked := if negated && c.once then p.locked.erase c.name else p.locked,
+        { p with grave := p.grave ++ [c], locked := if negated && c.refunds then p.locked.erase c.name else p.locked,
                  oaths := if negated then p.oaths.erase c.oath else p.oaths }) with
       leaving := s.leaving ++ [(l.who, c)] } : State).addPending (if negated then [] else c.leaveFires l.who true false)
   | none => s.modifyPlayer l.who fun p => { p with oaths := if negated then p.oaths.erase l.oath else p.oaths }
@@ -4788,13 +4789,15 @@ def Did.ok (d : Did) (s t : State) (l : Link) : Bool :=
     match l.ref with
     | some (.card true c _) => f.matches c.lying
     | _ => false
+  | .turned => l.aimed.any fun id => (t.findMon id).map (·.2.pos) != (s.findMon id).map (·.2.pos)
 
-/-- 后半句对哪只怪兽处理：发动的怪兽自己，或者特殊召唤的那只（编号是处理之前的 `State.nextId`） -/
+/-- 后半句对哪只怪兽处理：发动的怪兽自己，特殊召唤的那只（编号是处理之前的 `State.nextId`），或者前半句的对象 -/
 def FollowOn.ref (o : FollowOn) (s : State) (l : Link) : Option Ref :=
   match o with
   | .none => Option.none
   | .me => l.mon.map .monster
   | .landed => some (.monster s.nextId)
+  | .same => l.ref
 
 /-- 场上编号是 `id` 的怪兽，和它在哪一方场上（`State.findMon`）的原本攻击力（卡上写的） -/
 def State.printedAtk (s : State) (id : Nat) : Nat := ((s.findMon id).map fun p => p.2.spec.atk).getD 0
@@ -6133,11 +6136,40 @@ def State.activateFrom (s : State) (fromHand : Bool) (i : Nat) (t : Option Targe
   | none => none
   | some (c, srcId) => s.activateCard fromHand i t d c srcId
 
+/-! ## 发动、召唤的条件 -/
+
+/-- 从手卡特殊召唤的条件里数张数（`ProcCond.count`）时，代替「影响的那只怪兽」的占位：不在场上，也没有卡名 -/
+def Monster.nobody : Monster :=
+  { name := "", spec := { level := 0, atk := 0, dfn := 0, race := .warrior, attr := .light } }
+
+/-- 召唤规则的特殊召唤的条件（`ProcCond`）现在成立吗（自己是回合玩家） -/
+def State.procCond (s : State) : ProcCond → Bool
+  | .free => true
+  | .noMonsters oppHas => s.me.monsters.isEmpty && (!oppHas || !s.opp.monsters.isEmpty)
+  | .control f n oppHas =>
+    decide (n ≤ s.me.monsters.countP fun m => m.faceUp && f.matches m.seen) && (!oppHas || !s.opp.monsters.isEmpty)
+  | .sameRace n => s.me.monsters.any fun m =>
+    m.faceUp && decide (n ≤ s.me.monsters.countP fun x => x.faceUp && x.spec.race == m.spec.race)
+  | .oppMore n => decide (s.me.monsters.length + n ≤ s.opp.monsters.length)
+  | .oppNone => s.opp.monsters.isEmpty
+  | .oppAtk n => s.opp.monsters.any fun m => m.faceUp && decide (n ≤ s.atkOf .opp m)
+  | .oppAtLeast n => decide (n ≤ s.opp.monsters.length)
+  | .handOnly => s.me.hand.length == 1
+  | .grave f n => decide (n ≤ ((s.me.grave.filter (f.matches ·.lying)).map (·.name)).eraseDups.length)
+  | .graveOnly f => s.me.grave.any (·.isMonster) && s.me.grave.all fun c => !c.isMonster || f.matches c.lying
+  | .lpAtMost n => decide (s.me.lp ≤ n)
+  | .count p least most =>
+    let k := s.perCount .mine .nobody p
+    decide (least ≤ k) && most.all fun n => decide (k ≤ n)
+  | .onlyMine f => s.me.monsters.all fun m => m.faceUp && f.matches m.seen
+  | .both a b => s.procCond a && s.procCond b
+  | .either a b => s.procCond a || s.procCond b
+
 /-! ## 墓地发动的效果 -/
 
-/-- 墓地的效果另外的代价能是什么（`GraveFx.cost`）：不碰墓地（墓地的卡的位置不变）、不让场上的卡离场的代价 -/
+/-- 墓地的效果另外的代价能是什么（`GraveFx.cost`）：不让场上的卡离场的代价 -/
 def Cost.graveOk : Cost → Bool
-  | .tribute .. | .banishGY .. | .sendST .. => false
+  | .tribute .. | .sendST .. => false
   | _ => true
 
 /-- 墓地的效果的咒文速度：起动效果（`Trigger.main`）1，诱发即时效果 2 -/
@@ -6161,20 +6193,44 @@ def Link.leaveGrave (side : Side) (j : Nat) (l : Link) : Link :=
   { l with ref := l.ref.bind (Ref.leaveGrave side j),
            rise := if l.who == side then l.rise.map (Riser.leaveGrave j) else l.rise }
 
-/-- 墓地的第 `i` 张卡 `c` 作为墓地的效果的代价除外；`Player.effectsLeft` 减一 -/
-def Player.fromGrave (p : Player) (i : Nat) (c : Card) : Player :=
-  { p with grave := p.grave.eraseIdx i, banished := p.banished ++ [c], effectsLeft := p.effectsLeft - 1 }
+/-- 墓地的第 `i` 张卡 `c` 作为墓地的效果 `g` 的代价除外（`GraveFx.stay` 的先拿开：选代价时不算这张卡，
+`Player.graveAgain`）；`Player.effectsLeft` 减一。`GraveFx.share` 的话这回合这个卡名的卡不能发动了 -/
+def Player.fromGrave (p : Player) (i : Nat) (c : Card) (g : GraveFx) : Player :=
+  { p with grave := p.grave.eraseIdx i, banished := if g.stay then p.banished else p.banished ++ [c],
+           locked := if g.share then p.locked ++ [c.name] else p.locked, effectsLeft := p.effectsLeft - 1 }
 
-/-- 有优先权的一方发动墓地的第 `i` 张卡 `c` 的效果 `g`：这张卡除外、支付另外的代价（`d`：丢弃的手卡……）之后的局面。
-对象在这个局面里选（ygopro 先支付代价再选对象：马头鬼不能以除外的自己为对象） -/
+/-- 支付代价之后，留在墓地的卡 `c`（`GraveFx.stay`）放回墓地（最后面；和 `Player.putBack` 一样，卡的顺序在这里没有意义） -/
+def Player.graveAgain (p : Player) (c : Card) (g : GraveFx) : Player :=
+  if g.stay then { p with grave := p.grave ++ [c] } else p
+
+/-- 有优先权的一方发动墓地的第 `i` 张卡 `c` 的效果 `g`：这张卡除外、支付另外的代价（`d`：丢弃的手卡、墓地别的卡……；
+不算这张卡的编号）之后的局面。对象在这个局面里选（ygopro 先支付代价再选对象：马头鬼不能以除外的自己为对象） -/
 def State.gravePaid (s : State) (i : Nat) (c : Card) (g : GraveFx) (d : List Nat) : State :=
-  s.modifyPlayer s.priority fun p => g.cost.pay d (p.fromGrave i c)
+  s.modifyPlayer s.priority fun p => (g.cost.pay d (p.fromGrave i c g)).graveAgain c g
+
+/-- `who` 一方看来的局面（自己是 `me`） -/
+def State.seenBy (s : State) : Side → State
+  | .mine => s
+  | .opp => { s with me := s.opp, opp := s.me }
+
+/-- 墓地的效果 `g` 的条件（`GraveFx.cond`）对 `who` 成立吗；要除外墓地别的卡、或者留在墓地的（`GraveFx.stay`），
+连锁上记着的墓地的卡的位置会变，所以只在没有连锁的时候能发动（收录的都是起动效果） -/
+def State.graveCond (s : State) (who : Side) (g : GraveFx) : Bool :=
+  (s.seenBy who).procCond g.cond && (s.chain.isEmpty || !(g.stay || g.cost.exiles))
+
+/-- 墓地的效果 `g` 的对象（支付代价之后的局面 `s` 里）：效果处理的是这张卡自己的话（`GraveFx.me`）不选，就是墓地的最后一张
+（`Player.graveAgain`） -/
+def State.graveRef (s : State) (who : Side) (c : Card) (g : GraveFx) (t : Option Target) : Option (Option Ref) :=
+  if g.me then
+    if t.isNone then some (some (.grave who ((s.player who).grave.length - 1) c)) else none
+  else s.refFor who g.effect t
 
 /-- 有优先权的一方现在能发动墓地的第 `i` 张卡 `c` 的效果 `g`、支付代价 `d` 吗（对象另外看）：
 时点（起动效果在自己的主要阶段、开放状态下；诱发即时效果和速攻魔法一样，`State.triggerOk`；开放状态下只有回合玩家），
 咒文速度，「自己回合」「对方回合」（`GraveFx.myTurn`、`oppTurn`），「自己墓地有……的场合」（`GraveFx.ifGrave`），
+别的条件（`State.graveCond`），
 「送去墓地的回合不能发动」（`GraveFx.notFresh`：这回合开始时就在墓地里，`Card.old`），「1 回合 1 次」（`State.used`），
-这回合不能发动这个卡名的效果（`Player.locked`），代价（`Cost.graveOk`、`Cost.ok`：这张卡除外之后），
+这回合不能发动这个卡名的效果（`Player.locked`；`GraveFx.apart` 的不看），代价（`Cost.graveOk`、`Cost.ok`：这张卡除外之后），
 还能发动的次数（`Player.effectsLeft`），「不能发动……」的限制（`State.gagged`） -/
 def State.graveOk (s : State) (i : Nat) (c : Card) (g : GraveFx) (d : List Nat) : Bool :=
   let who := s.priority
@@ -6182,13 +6238,16 @@ def State.graveOk (s : State) (i : Nat) (c : Card) (g : GraveFx) (d : List Nat) 
   (s.window.isSome || who == .mine) && (s.window.isSome || g.trigger == .free || g.trigger == .main) &&
     (s.triggerOk who g.trigger && !s.gagged who (.fx (!c.isMonster))) &&
     decide (s.topSpeed ≤ g.speed) && ((!g.myTurn || who == .mine) && (!g.oppTurn || who == .opp) &&
-      g.ifGrave.all fun f => p.grave.any (f.matches ·.lying)) &&
-    (!g.notFresh || c.old) && !(g.once && s.used.contains (who, c.name, .grave)) && !p.locked.contains c.name &&
-    decide (0 < p.effectsLeft ∧ g.effect.growth ≤ 86) && g.cost.graveOk && g.cost.ok (p.fromGrave i c) d
+      ((g.ifGrave.all fun f => (p.grave.eraseIdx i).any (f.matches ·.lying)) && s.graveCond who g)) &&
+    (!g.notFresh || c.old) && !(g.once && s.used.contains (who, c.name, .grave)) &&
+    (g.apart || !p.locked.contains c.name) &&
+    decide (0 < p.effectsLeft ∧ g.effect.growth + (g.follow.any Follow.picks).toNat ≤ 86) && g.cost.graveOk &&
+    g.cost.ok (p.fromGrave i c g) d
 
-/-- **发动墓地的效果**（`Action.activateGrave`）：有优先权的一方把墓地的第 `i` 张卡 `c` 除外、支付另外的代价 `d`，
-发动它的墓地的效果 `g`（`Card.graveAbility`），对象是 `t`（支付代价之后的局面里的位置，`State.gravePaid`）。
-连锁上加一环：发动的卡已经除外了（`card` 是 `none`），魔法陷阱卡的效果记成 `Link.spellFx`；
+/-- **发动墓地的效果**（`Action.activateGrave`）：有优先权的一方把墓地的第 `i` 张卡 `c` 除外（`GraveFx.stay` 的留在墓地）、
+支付另外的代价 `d`，发动它的墓地的效果 `g`（`Card.graveAbility`），对象是 `t`（支付代价之后的局面里的位置，`State.gravePaid`；
+`GraveFx.me` 的不选，`State.graveRef`）。
+连锁上加一环：发动的不是卡（`card` 是 `none`），魔法陷阱卡的效果记成 `Link.spellFx`；
 连锁上已经记着的墓地的卡的位置跟着变（`Link.leaveGrave`）。没有窗口的话打开一个，优先权交给另一方。
 作为代价丢弃的手卡诱发的效果等这一环结算之后再发动（`Link.after`，和发动卡一样）。
 「1 回合 1 次」的效果记在 `State.used` 里 -/
@@ -6202,14 +6261,16 @@ def State.activateGrave (s : State) (i : Nat) (t : Option Target) (d : List Nat)
     | some g =>
       if s.graveOk i c g d then
         let s1 := s.gravePaid i c g d
-        match s1.refFor who g.effect t with
+        match s1.graveRef who c g t with
         | none => none
         | some r =>
-          if s1.rangeFor t && s1.aimOk (.of who none (!c.isMonster) g.effect) g.effect t then
+          if s1.rangeFor t && (g.me || s1.aimOk (.of who none (!c.isMonster) g.effect) g.effect t &&
+              s1.followOk who g.follow r) then
             let fires := if g.send then [] else
-              discardFires who false false (g.cost.discarded d ((s.player who).fromGrave i c))
+              discardFires who false false (g.cost.discarded d ((s.player who).fromGrave i c g))
             let link : Link := { who, card := none, effect := g.effect, speed := g.speed, isTrap := false, ref := r,
-                                 spellFx := !c.isMonster, after := fires.filter fun p => !p.misses }
+                                 spellFx := !c.isMonster, follow := g.follow,
+                                 after := fires.filter fun p => !p.misses }
             some { s1 with chain := link :: s.chain.map (Link.leaveGrave who i),
                            window := some (s.window.getD .activation), priority := who.other, passes := 0,
                            pending := [], used := if g.once then s.used ++ [(who, c.name, .grave)] else s.used }
@@ -6278,33 +6339,6 @@ def State.tributeOk (s : State) (c : Card) (level : Nat) (ts : List Nat) : Bool 
   strictlyIncreasing ts && ts.all (· < s.me.monsters.length) && decide (ts.length ≤ tributesFor level) &&
     decide (tributesFor level ≤ tributeTotal c (pickIdxs ts s.me.monsters)) &&
     decide (mainCount (dropIdxs ts s.me.monsters) < maxMonsters) && (pickIdxs ts s.me.monsters).all (!·.noTribute)
-
-/-- 从手卡特殊召唤的条件里数张数（`ProcCond.count`）时，代替「影响的那只怪兽」的占位：不在场上，也没有卡名 -/
-def Monster.nobody : Monster :=
-  { name := "", spec := { level := 0, atk := 0, dfn := 0, race := .warrior, attr := .light } }
-
-/-- 召唤规则的特殊召唤的条件（`ProcCond`）现在成立吗（自己是回合玩家） -/
-def State.procCond (s : State) : ProcCond → Bool
-  | .free => true
-  | .noMonsters oppHas => s.me.monsters.isEmpty && (!oppHas || !s.opp.monsters.isEmpty)
-  | .control f n oppHas =>
-    decide (n ≤ s.me.monsters.countP fun m => m.faceUp && f.matches m.seen) && (!oppHas || !s.opp.monsters.isEmpty)
-  | .sameRace n => s.me.monsters.any fun m =>
-    m.faceUp && decide (n ≤ s.me.monsters.countP fun x => x.faceUp && x.spec.race == m.spec.race)
-  | .oppMore n => decide (s.me.monsters.length + n ≤ s.opp.monsters.length)
-  | .oppNone => s.opp.monsters.isEmpty
-  | .oppAtk n => s.opp.monsters.any fun m => m.faceUp && decide (n ≤ s.atkOf .opp m)
-  | .oppAtLeast n => decide (n ≤ s.opp.monsters.length)
-  | .handOnly => s.me.hand.length == 1
-  | .grave f n => decide (n ≤ ((s.me.grave.filter (f.matches ·.lying)).map (·.name)).eraseDups.length)
-  | .graveOnly f => s.me.grave.any (·.isMonster) && s.me.grave.all fun c => !c.isMonster || f.matches c.lying
-  | .lpAtMost n => decide (s.me.lp ≤ n)
-  | .count p least most =>
-    let k := s.perCount .mine .nobody p
-    decide (least ≤ k) && most.all fun n => decide (k ≤ n)
-  | .onlyMine f => s.me.monsters.all fun m => m.faceUp && f.matches m.seen
-  | .both a b => s.procCond a && s.procCond b
-  | .either a b => s.procCond a || s.procCond b
 
 /-- 「……的场合，这张卡可以不用解放作召唤」（`MonsterSpec.freeSummon`）现在可以吗：条件（`State.procCond`）成立，
 主要怪兽区有空位。ygopro 的 `EFFECT_SUMMON_PROC` 的条件是 `minc==0 and c:IsLevelAbove(5) and

@@ -2587,6 +2587,7 @@ IMMUNE_BY = {
     "Spell/Trap effects": "[.spell, .trap]", "other Spell/Trap effects": "[.spell, .trap]",
     "Spell/Trap Cards and effects": "[.spell, .trap]", "the effects of other Spells/Traps": "[.spell, .trap]",
     "your opponent's Spell/Trap effects": "[.spell, .trap]", "other monster effects": "[.monster]",
+    "your opponent's Trap effects": "[.trap]",
     "other monsters' effects": "[.monster]",
     "all other card effects": "", "other card effects": "", "other cards' effects": "", "card effects": "",
     "your opponent's card effects": ""}
@@ -7324,7 +7325,8 @@ RITUAL_REMINDER = (r'(?:You can Ritual Summon this card with "[^"]+"\.|This (?:c
 # effect does not use the card itself (GRAVE_EFFECTS: it has been banished, `Link.card` is `none`), with no cost but
 # discarding cards (`Cost.graveOk`). The rest of the card's text is classified as if the sentence were not there; a
 # card that also has "You can only activate 1 "<this card>" per turn." (`Card.once`) is left out, since its name lock
-# (`Player.locked`) would also stop the GY effect, which ygopro counts apart (EFFECT_COUNT_CODE_OATH).
+# (`Player.locked`) would also stop the GY effect, which ygopro counts apart (EFFECT_COUNT_CODE_OATH). Other conditions
+# and costs: GRAVE_IF, GRAVE_PAY below.
 GRAVE_RE = (r"(?:^|(?<=\. ))(?:(?P<when>During your Main Phase|During your turn|During either player's turn|"
             r"When an opponent's monster declares an attack|During your opponent's turn|"
             r"If you have an? (?P<have>\"[^\"]+\") monster in your (?:GY|Graveyard))"
@@ -7337,7 +7339,26 @@ GRAVE_WHEN = {None: (".main", False), "During your Main Phase": (".main", False)
               "When an opponent's monster declares an attack": ("(.attack false)", False),
               "During your opponent's turn": (".free", False)}
 GRAVE_EFFECTS = (".relief ", ".jam ", ".destroyCard ", ".recover ", ".search ", ".dump ", ".reborn ", ".pump ",
-                 ".ward ")
+                 ".ward ", ".draw ", ".summonCard ", ".raise ", ".repos ")
+
+
+def gy_who(what: str, exc: str | None = None) -> str:
+    """The `CardFilter` of the cards `what` of a GY effect ("\"Heroic\" card", "Fiend monster with 2000 or less ATK",
+    "\"Speedroid\" Tuner"), except the card named `exc`."""
+    if m := re.fullmatch(r'"([^"]+)"', what):
+        f = name_filter(m[1])
+    elif m := re.fullmatch(rf"({RACE_RE}|{ATTR_RE}) monster with (\d+) or less ATK", what):
+        f = card_filter(m[1], maxAtk=f"some {m[2]}")
+    elif m := re.fullmatch(r'("[^"]+") Tuner', what):
+        f = card_filter(m[1], only="some .tuner")
+    elif m := re.fullmatch(r'("[^"]+") card or "Forbidden" Quick-Play Spell', what):
+        # Darklord Djehuty: every "Forbidden" card is a Quick-Play Spell
+        f = card_filter(f'{m[1]} or "Forbidden"', sort=".any")
+    else:
+        f = cost_filter(what)
+    return f.removesuffix(" }") + f", except := [{name_zh(exc)}] }}" if exc else f
+
+
 # The effects of GY effects that no Normal Spell has: Phantom Beast Thunder-Pegasus (EVENT_ATTACK_ANNOUNCE, the attacker
 # controlled by the opponent; at resolution only `tc:IsRelateToEffect(e)`)
 GRAVE_TEMPLATES = [
@@ -7347,8 +7368,8 @@ GRAVE_TEMPLATES = [
     # Starry Knight Rayel
     (rf'Target 1 ("[^"]+") monster in your (?:GY|Graveyard), except "([^"]+)"; Special Summon it\.',
      lambda m: f".reborn true {card_filter(m[1], **{'except': '[' + name_zh(m[2]) + ']'})}"),
-    # Heraldic Beast Unicorn
-    (rf"Target 1 ({RACE_RE}|{ATTR_RE}) (Fusion|Synchro|Xyz) Monster in your (?:GY|Graveyard); "
+    # Heraldic Beast Unicorn, Hibernation Dragon
+    (rf"Target 1 ({RACE_RE}|{ATTR_RE}|{ATTR_RE} {RACE_RE}) (Fusion|Synchro|Xyz|Link) Monster in your (?:GY|Graveyard); "
      rf"Special Summon it{NEGATED}?\.",
      lambda m: f".reborn true {card_filter(m[1], how='some .' + m[2].lower())}" + (" false true" if m["neg"] else "")),
     # Lefty Driver
@@ -7360,6 +7381,37 @@ GRAVE_TEMPLATES = [
     # Holding Legs: EFFECT_CANNOT_TRIGGER on the card (still face-down at resolution) for this turn and the next
     (r"Target 1 Set Spell/Trap your opponent controls; it cannot be activated until the end of the next turn\.",
      lambda m: f".jam [{JAM_FOE}]"),
+    # Heroic Envoy, Marincess Pascalus, Darklord Djehuty, Heraldic Beast Aberconway
+    (r"Target 1 ([^;]+) in your (?:GY|Graveyard); add (?:it|that target) to your hand\.",
+     lambda m: f".recover {gy_who(m[1])}"),
+    # Ghost Sleeper, the Underworld Princess
+    (r"Target 1 of your banished ([^;]+); add it to your hand\.", lambda m: f".recover {gy_who(m[1])} .banished"),
+    # Stygian Street Patrol, Speedroid Den-Den Daiko Duke, Evil HERO Sinister Necrom, Destiny HERO - Malicious, Orcust
+    # Brass Bombard, Orcust Harp Horror
+    (r'Special Summon 1 ([^;,]+?) from your (hand|Deck|hand or Deck|hand or GY)(?:, except "([^"]+)")?\.',
+     lambda m: f".summonCard {SUMMON_SRC[m[2]][0]} {gy_who(m[1], m[3])} none"),
+    # Rose Lover (EFFECT_IMMUNE_EFFECT on the monster, `SummonFrom.immune`)
+    (r"Special Summon 1 ([^;,]+?) from your hand, and if you do, it is unaffected by (your opponent's Trap effects) "
+     r"this turn\.",
+     lambda m: f".summonCard {{ fromHand := true, immune := some {immune_rec(m[2])} }} {gy_who(m[1])} none"),
+    # Drytron Eclipse, The Terminus of the Burning Abyss
+    (r'Target 1 "([^"]+)" monster (you control|on the field); it gains (\d+) ATK( and DEF)? until the end of your '
+     r"opponent's (?:next )?turn\.",
+     lambda m: ".pump { f := " + (series_monsters(m[1]).removesuffix(" }") + ", side := some .mine }"
+                                  if m[2] == "you control" else series_monsters(m[1]))
+     + f", n := {m[3]}" + (", dfn := true" if m[4] else "") + " }"),
+    # Revival Swarm (EFFECT_INDESTRUCTABLE_BATTLE and _EFFECT on the target)
+    (rf"Target 1 ({RACE_RE}) monster you control; it cannot be destroyed by battle or card effects, until the end of "
+     r"the next turn\.", lambda m: f".ward (.one {lean_filter(m[1], side='some .mine')} false) {WARD_TURN}"),
+    # Diamond Core of Koa'ki Meiru (EFFECT_INDESTRUCTABLE on the field: the monsters that come later too)
+    (r'For the rest of this turn, "([^"]+)" monsters you control cannot be destroyed\.',
+     lambda m: f".ward (.field {series_monsters(m[1])}) {WARD_TURN}"),
+    # A/D Changer: `Duel.ChangePosition(tc,POS_FACEUP_DEFENSE,POS_FACEDOWN_DEFENSE,POS_FACEUP_ATTACK,POS_FACEUP_ATTACK)`
+    (r"Target 1 monster on the field; change its battle position\.",
+     lambda m: ".repos true true { atk := true, dfn := true, down := some true }"),
+    # Bujingi Boar
+    (r"Target 1 face-up Attack Position monster your opponent controls; change it to face-up Defense Position\.",
+     lambda m: ".repos false true { atk := true }"),
 ]
 # Necro Defender (old wording): `Duel.IsExistingTarget(nil,tp,LOCATION_MZONE,0,1,nil)`, face-down monsters too
 GRAVE_OLD = [
@@ -7370,8 +7422,134 @@ GRAVE_OLD = [
 ]
 
 
+# The other wordings of a GY effect: "<condition>: You can <cost><effect>" (`grave_more`). The conditions (GRAVE_IF) are
+# checked when the effect is activated, before the cost (`GraveFx.cond`, `State.graveCond`; the scripts' SetCondition),
+# seen from the player who activates it.
+GY_RE = r"(?:GY|Graveyard)"
+GRAVE_FRESH = rf", except the turn (?:it|this card) was sent (?:there|to the {GY_RE})"
+GRAVE_IF = [
+    # Haunted Shrine
+    (r"If you control no monsters", lambda m: ".noMonsters false"),
+    # Heroic Envoy
+    (r"If your LP are (\d+) or less", lambda m: f".lpAtMost {m[1]}"),
+    # Bujingi Quilin, Bujingi Centipede, Bujingi Boar, Darklord Djehuty (face-up monsters)
+    (rf'If you control an? ((?:{ATTR_RE} )?(?:{RACES_RE} ?)?(?:"[^"]+" )?)(Fusion|Synchro|Xyz|Link)? ?[Mm]onster',
+     lambda m: f".control {strict_filter(m[1], **({'how': f'some .{m[2].lower()}'} if m[2] else {}))} 1 false"),
+    # Hibernation Dragon
+    (r"While you control no (Fusion|Synchro|Xyz|Link) Monsters",
+     lambda m: count_cond(f"{{ how := some .{m[1].lower()} }}", "myField", 0, 0)),
+    # Laval Lakeside Lady (`GetClassCount(Card.GetCode)`)
+    (rf'If this card is in your {GY_RE} and you have (\d+) or more ("[^"]+") monsters with different names in your '
+     rf"{GY_RE}", lambda m: f".grave {strict_filter(m[2])} {m[1]}"),
+    (rf"(?:(?:During your Main Phase, i|I)f this card is in your {GY_RE}|During your Main Phase)", lambda m: None),
+]
+# What is paid (`Cost`, other `GraveFx` fields; `other`: the name of the card itself). Either the card banishes itself,
+# maybe with another cost, or it stays in the GY and only another cost is paid (`GraveFx.stay`).
+GRAVE_PAY = [
+    (rf"banish (?:it|this card)(?: from your {GY_RE})?(?:; |, then )", lambda m: (None, {})),
+    # Ghost Sleeper, the Underworld Princess
+    (rf"banish this card(?: from your {GY_RE})? and discard (\d+) cards?, then ", lambda m: (f".discard {m[1]}", {})),
+    # The Phantom Knights of Fragile Armor (`Duel.DiscardHand` without REASON_DISCARD)
+    (rf'banish this card from your {GY_RE} and send 1 ("[^"]+") card from your hand to the {GY_RE}; ',
+     lambda m: (f".discard 1 {strict_filter(m[1], sort='.any')}", {"send": True})),
+    # Laval Lakeside Lady
+    (rf'banish this card and 1 other ("[^"]+") monster from your {GY_RE} to ',
+     lambda m: (f".banishGY 1 {strict_filter(m[1])}", {})),
+    # Heraldic Beast Aberconway
+    (rf'banish 1 other "(?P<other>[^"]+)" from your {GY_RE}, then ',
+     lambda m: (f".banishGY 1 {name_filter(m['other'])}", {"stay": True})),
+    # Divine Sword - Phoenix Blade, Gem-Knight Fusion, Beetrooper Landing
+    (rf"banish (\d+) ([^;,]+?) from your {GY_RE}; ",
+     lambda m: (f".banishGY {m[1]} {cost_filter(m[2])}", {"stay": True})),
+    # Adamancipator Mates
+    (r"place (\d+) cards? from your hand on top of the Deck; ",
+     lambda m: (f".bottom {m[1]} {NO_CARD} (top := true)", {"stay": True})),
+    # Fabled Kushano
+    (rf'discard (\d+) ([^;,]+?) to the {GY_RE}, except "(?P<other>[^"]+)"; ',
+     lambda m: (f".discard {m[1]} {gy_who(m[2], m['other'])}", {"stay": True})),
+]
+
+
+def grave_more(c: dict, text: str) -> tuple[str, dict | None]:
+    """`grave_of` for the conditions of GRAVE_IF and the costs of GRAVE_PAY. How often it can be used: "this effect" or
+    "the effect" once per turn is `GraveFx.once`; "each effect" is that too, and for a Spell or Trap the activation of
+    the card is counted apart (`Card.once`, `GraveFx.apart`); "only 1 effect per turn, and only once that turn" is
+    `GraveFx.share` (one SetCountLimit code for the card and the effect)."""
+    en, st = c["name"]["en"], c["cardType"] != "Monster"
+    for end, fields in ((f' You can only use this effect of "{en}" once per turn.', {"once": True}),
+                        (f' You can only use the effect of "{en}" once per turn.', {"once": True}),
+                        (f' You can only use each effect of "{en}" once per turn.', {"once": True, "apart": st}),
+                        (f' You can only use 1 "{en}" effect per turn, and only once that turn.', {"share": True}),
+                        ("", {})):
+        if text.endswith(end):
+            break
+    if fields.get("share") and not st:
+        return text, None
+    last = sentences(text.removesuffix(end))[-1]
+    rest = text.removesuffix(end).removesuffix(last).strip()
+    m = re.fullmatch(rf"(?:(?P<if>[^:;]+?)(?P<fresh>{GRAVE_FRESH})?: )?You can (?P<do>.+)", last)
+    if not m:
+        return text, None
+    cond = None
+    if m["if"]:
+        for pat, make in GRAVE_IF:
+            if x := re.fullmatch(pat, m["if"]):
+                cond = make(x)
+                break
+        else:
+            return text, None
+    for pat, make in GRAVE_PAY:
+        if x := re.match(pat, m["do"]):
+            break
+    else:
+        return text, None
+    if x.groupdict().get("other", en) != en:
+        return text, None
+    cost, more = make(x)
+    body = m["do"][x.end():]
+    body, half = body[0].upper() + body[1:], None
+    if more.get("stay") and body == "Add this card to your hand.":
+        # `Duel.SendtoHand(e:GetHandler())`: the card itself, no target (`GraveFx.me`)
+        effect, more = f".recover {NO_CARD}", more | {"me": True}
+    else:
+        r = match_template(GRAVE_TEMPLATES, body) or match_template(SPELL_TEMPLATES, body)
+        if r is None:
+            body, half = follow_of(body)
+            r = match_template(GRAVE_TEMPLATES, body) or match_template(SPELL_TEMPLATES, body) if half else None
+        if r is None or isinstance(r, dict) or as_tuple(r)[1:] not in ((), (None,)):
+            return text, None
+        effect = as_tuple(r)[0]
+        if not effect.startswith(GRAVE_EFFECTS):
+            return text, None
+    # The scripts of the Traps register a quick effect (EVENT_FREE_CHAIN), but not after "During your Main Phase"
+    quick = c["cardType"] == "Trap" and not (m["if"] or "").startswith("During")
+    fx = {"trigger": ".free" if quick else ".main", "effect": effect, "cost": cost, "notFresh": bool(m["fresh"]),
+          "once": False, "myTurn": False, "cond": cond} | more | fields
+    if half:
+        fx["follow"] = lean_follow(half, effect)
+    if not rest:
+        return "", fx
+    if fields.get("apart") or fields.get("share"):
+        rest += f' You can only activate 1 "{en}" per turn.'
+    elif end.startswith(" You can only use each effect"):
+        rest += f' You can only use this effect of "{en}" once per turn.'
+    return rest, fx
+
+
 def grave_of(c: dict, text: str) -> tuple[str, dict | None]:
-    """The text `text` of `c` without a closing GY effect (GRAVE_RE), and the `GraveFx` (as a dict) if it had one."""
+    """The text `text` of `c` without a closing GY effect (GRAVE_RE, `grave_more`), and the `GraveFx` (as a dict) if it
+    had one."""
+    rest, fx = grave_plain(c, text)
+    if fx or not re.search(r"\b(?:GY|Graveyard)\b", text):
+        return rest, fx
+    try:
+        return grave_more(c, text)
+    except Unsupported:
+        return text, None
+
+
+def grave_plain(c: dict, text: str) -> tuple[str, dict | None]:
+    """`grave_of` for the wordings of GRAVE_RE and GRAVE_OLD."""
     for r, fx in GRAVE_OLD:
         if m := re.search(r + "$", text):
             return text[:m.start()].strip(), {"trigger": ".main", "effect": fx, "cost": None, "notFresh": False,
@@ -7381,7 +7559,7 @@ def grave_of(c: dict, text: str) -> tuple[str, dict | None]:
     each = f' You can only use each effect of "{c["name"]["en"]}" once per turn.'
     if c["cardType"] == "Monster" and text.endswith(each):
         this = each.replace("each effect", "this effect")
-        rest, fx = grave_of(c, text.removesuffix(each) + this)
+        rest, fx = grave_plain(c, text.removesuffix(each) + this)
         return (rest + this if rest else rest, fx) if fx and fx["once"] else (text, None)
     if not m or (m["once"] and m["once"] != c["name"]["en"]):
         return text, None
@@ -7405,6 +7583,11 @@ def grave_of(c: dict, text: str) -> tuple[str, dict | None]:
                                       "ifGrave": strict_filter(m["have"]) if m["have"] else None}
 
 
+def grave_lock(g: dict) -> bool:
+    """Whether the activation of a Spell or Trap with the GY effect `g` is once per turn too (`Card.once`)."""
+    return bool(g.get("apart") or g.get("share"))
+
+
 def grave_row(c: dict) -> dict | None:
     """The GY effect (GRAVE_RE) of a card the model covers, if it has one."""
     return grave_of(c, c.get("text", {}).get("en", ""))[1]
@@ -7413,9 +7596,10 @@ def grave_row(c: dict) -> dict | None:
 def lean_grave(g: dict) -> str:
     """The `GraveFx` as a Lean structure instance."""
     return ("{ " + (f'trigger := {g["trigger"]}, ' if g["trigger"] != ".main" else "") + f'effect := {g["effect"]}'
-            + (f', cost := {g["cost"]}' if g["cost"] else "")
-            + "".join(f", {k} := true" for k in ("notFresh", "once", "myTurn", "oppTurn", "send") if g.get(k))
-            + (f', ifGrave := some {g["ifGrave"]}' if g.get("ifGrave") else "") + " }")
+            + (f', cost := {g["cost"]}' if g["cost"] else "") + (f', cond := {g["cond"]}' if g.get("cond") else "")
+            + "".join(f", {k} := true" for k in ("notFresh", "once", "myTurn", "oppTurn", "send", "stay", "me", "share",
+                                                 "apart") if g.get(k))
+            + (f', ifGrave := some {g["ifGrave"]}' if g.get("ifGrave") else "") + follow_field(g) + " }")
 
 
 def grave_zh(g: dict) -> str:
@@ -7425,8 +7609,10 @@ def grave_zh(g: dict) -> str:
         "自己的回合（诱发即时效果）" if g["myTurn"] else "对方的回合（诱发即时效果）" if g.get("oppTurn") else \
         "双方的回合（诱发即时效果）"
     have = f'自己墓地有 `{g["ifGrave"]}` 怪兽' if g.get("ifGrave") else ""
-    return "、".join(x for x in (when, have, "这张卡送去墓地的回合不能发动" if g["notFresh"] else "",
-                                 "1 回合 1 次" if g["once"] else "") if x)
+    cond = proc_cond_zh(g["cond"]) if g.get("cond") else ""
+    return "、".join(x for x in (when, have, cond, "这张卡送去墓地的回合不能发动" if g["notFresh"] else "",
+                                 "这张卡不除外，留在墓地" if g.get("stay") else "", "1 回合 1 次" if g["once"] else "",
+                                 "和卡的发动合起来 1 回合 1 次" if g.get("share") else "") if x)
 
 
 # A Spell or Trap whose text ends with an effect that activates when it leaves the field (`Card.leaveFx`, `LeaveFx`,
@@ -8182,8 +8368,9 @@ def one_effect(r: tuple) -> bool:
 def with_rise(c: dict, r: tuple | None, fx: dict, rest: str) -> tuple | None:
     """The classification `r` of the rest `rest` of a card's text with the effect `fx` (`rise_of`), or None if they do
     not go together."""
-    if r is None or r[1] or any(k.split(" := ")[0] in ("rise", "nomi", "noSpecial", "graveFx") for k in r[0]) or \
-            (r[4] and r[4].get("noSpecial")):
+    # (with an effect in the GY only if this one is in the hand: The Phantom Knights of Fragile Armor)
+    bad = ("rise", "nomi", "noSpecial") + ("graveFx",) * bool(fx["grave"])
+    if r is None or r[1] or any(k.split(" := ")[0] in bad for k in r[0]) or (r[4] and r[4].get("noSpecial")):
         return None
     if "each effect" in c["text"]["en"] and not one_effect(r):
         return None
@@ -8778,6 +8965,9 @@ FOLLOWS = [
     # Batteryman 9-Volt
     (r", and if you do, this card's ATK and DEF become double its original ATK and DEF",
      lambda m: (".fx (.setStat { who := .me, val := .orig 2, dfn := true, own := true }) .me", {})),
+    # Bujingi Boar (EFFECT_SET_DEFENSE_FINAL on the target, if `Duel.ChangePosition` changed it)
+    (r", and if you do, its DEF becomes 0 until the end of this turn",
+     lambda m: (".fx (.setStat { who := .one {}, val := .const 0, atk := false, dfn := true }) .same", {})),
     # Splash Mage, Aquarium Set, Windwitch - Glass Bell
     (rf", also {SWEAR_SP}",
      lambda m: (f".fx (.swear {{ noSpecial := true, spExcept := some {card_filter(m['f'])} }})", {"did": "always"})),
@@ -8846,7 +9036,7 @@ def did_of(effect: str) -> str:
     head = re.match(r"\(?(?:\.trig )?\(?\.(\w+)", effect)
     for did, heads in (("gone", ("destroyCard", "destroyMonster", "destroySpellTrap", "removeSpellTrap")),
                        ("landed", ("reborn", "summonCard", "fusion")), ("drew", ("search", "draw")),
-                       ("picked", ("dump",)), ("always", ("negateActivation",))):
+                       ("picked", ("dump",)), ("turned", ("repos",)), ("always", ("negateActivation",))):
         if head and head[1] in heads:
             return did
     raise Unsupported(f"first half {effect}")
@@ -9837,7 +10027,7 @@ def classify_spell(c: dict) -> dict | None:
     rest, gfx = grave_of(c, c.get("text", {}).get("en", ""))
     if gfx:
         r = classify_spell(dict(c, text=dict(c["text"], en=rest))) if rest else None
-        return dict(r, grave=gfx) if r is not None and not r["once"] else None
+        return dict(r, grave=gfx) if r is not None and r["once"] == grave_lock(gfx) else None
     rest, lfx = leave_of(c.get("text", {}).get("en", ""))
     if lfx:
         return with_leave(classify_spell(dict(c, text=dict(c["text"], en=rest))) if rest else None, lfx)
@@ -9913,7 +10103,7 @@ def classify_trap(c: dict) -> dict | None:
     rest, gfx = grave_of(c, c.get("text", {}).get("en", ""))
     if gfx:
         r = classify_trap(dict(c, text=dict(c["text"], en=rest))) if rest else None
-        return dict(r, grave=gfx) if r is not None and not r["once"] else None
+        return dict(r, grave=gfx) if r is not None and r["once"] == grave_lock(gfx) else None
     rest, lfx = leave_of(c.get("text", {}).get("en", ""))
     if lfx:
         return with_leave(classify_trap(dict(c, text=dict(c["text"], en=rest))) if rest else None, lfx)
@@ -10277,7 +10467,7 @@ def render_lean(header: dict, monsters: list, extras: list, spells: list, traps:
         f"* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：{len(spells)} 张"
         "（通常、速攻、永续、装备、场地、仪式魔法）；",
         f"* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：{len(traps)} 张（通常、反击、永续陷阱）；",
-        f"* 上面的卡里，最后还有一个把墓地的这张卡除外发动的效果（`GraveFx`）的：{graves} 张（银河旋风、马头鬼……）；",
+        f"* 上面的卡里，最后还有一个在墓地发动的效果（`GraveFx`）的：{graves} 张（银河旋风、马头鬼……）；",
         f"* 上面的怪兽里，还有一个从手卡、墓地把自己特殊召唤的效果（`Rise`）的：{rises} 张（银河战士、僵尸带菌者……；其中 "
         f"{rises_on} 张是诱发效果：电子恐龙、异界的棘紫龙……）；",
         f"* 上面的怪兽里，有表侧表示在场上时看别的卡的诱发效果（`Watch`：别的怪兽召唤、特殊召唤成功，被破坏，对方怪兽攻击宣言……）"
@@ -10437,7 +10627,7 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
          "（封锁特殊召唤的前面可以是「这张卡不能特殊召唤」），"
          "或者整段符合一个手坑、从手卡发动的起动效果、诱发效果、起动效果、诱发即时效果的模板"
          "（也可以是贯穿 / 直接攻击 / 不能选择为攻击对象加上一个诱发效果）；开头是从墓地除外卡作为代价的召唤规则"
-         "（前面可以是「这张卡不能通常召唤」）的，其余的部分照样判断；最后一句是把墓地的这张卡除外发动的效果"
+         "（前面可以是「这张卡不能通常召唤」）的，其余的部分照样判断；最后一句是在墓地发动的效果"
          "（`GraveFx`）的，前面的部分照样判断（可以什么也没有）；有一个从手卡、墓地把自己特殊召唤的效果（`Rise`）的，其余的部分也一样；"
          "灵魂怪兽去掉「不能特殊召唤」和结束阶段回到手卡的句子、二重怪兽去掉当作通常怪兽和再度召唤的句子之后，剩下的部分照样判断"),
         ("额外卡组的怪兽", len(extras), sum(kinds[f"{k} Monster"] for k in EXTRA),
@@ -10447,10 +10637,10 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
          "其余的部分和效果怪兽的条件一样"),
         ("魔法卡", len(spells), sum(kinds[f"{k} Spell"] for k in SPELL_ZH),
          "通常、速攻、永续、装备、场地、仪式魔法：效果文本整段符合一个模板（仪式魔法：仪式召唤收录了的仪式怪兽，"
-         "或者某个属性的任意仪式怪兽；最后可以再有一个把墓地的这张卡除外发动的效果，或者一个这张卡离场时诱发的效果；"
+         "或者某个属性的任意仪式怪兽；最后可以再有一个在墓地发动的效果，或者一个这张卡离场时诱发的效果；"
          "永续、场地魔法还可以有在场上发动的效果，`FieldFx`）"),
         ("陷阱卡", len(traps), sum(kinds[f"{k} Trap"] for k in TRAP_ZH),
-         "通常、反击、永续陷阱：效果文本整段符合一个模板（最后可以再有一个把墓地的这张卡除外发动的效果，"
+         "通常、反击、永续陷阱：效果文本整段符合一个模板（最后可以再有一个在墓地发动的效果，"
          "或者一个这张卡离场时诱发的效果；永续陷阱还可以有在场上发动的效果，`FieldFx`）"),
     ])
     out += ["", "### 仪式怪兽", ""]
@@ -10516,7 +10706,8 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
         for c, r in traps])
     out += ["", "### 墓地发动的效果", ""]
     out += table(("卡名", "英文名", "种类", "时点和条件", "`Effect`", "另外的代价"), [
-        (zh_name(c), c["name"]["en"], kind_zh, grave_zh(g), f'`{g["effect"]}`', code(g["cost"]))
+        (zh_name(c), c["name"]["en"], kind_zh, grave_zh(g),
+         "这张卡加入手卡" if g.get("me") else f'`{g["effect"]}`' + follow_zh(g.get("follow")), code(g["cost"]))
         for kind_zh, items in (("怪兽", monsters + [(c, r) for c, (r, _) in extras]), ("魔法", spells), ("陷阱", traps))
         for c, _ in items if (g := grave_row(c))])
     out += ["", "### 场上的魔法陷阱卡的效果", "",

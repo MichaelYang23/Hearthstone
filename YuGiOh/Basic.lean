@@ -1978,6 +1978,8 @@ inductive Did where
   | drew
   /-- 前半句从卡组选了 1 张满足 `f` 的卡（送去墓地）。龙之灵庙（龙族的通常怪兽）、虚空之龙轮 -/
   | picked (f : CardFilter := { sort := .any })
+  /-- 作为对象的怪兽的表示形式改变了。武神器-生 -/
+  | turned
   deriving Repr, DecidableEq
 
 /-- 后面的效果对哪只怪兽处理（`Next.fx`、`FollowOn.ref`） -/
@@ -1987,6 +1989,8 @@ inductive FollowOn where
   | me
   /-- 特殊召唤的那只怪兽。斩机方程式 -/
   | landed
+  /-- 前半句的对象。武神器-生 -/
+  | same
   deriving Repr, DecidableEq
 
 /-- 后半句要再选的卡和前半句的卡有什么关系（`Kin.fit`） -/
@@ -2898,12 +2902,23 @@ structure BattleMod where
 /-- 墓地发动的效果：「把墓地的这张卡除外才能发动」（`Action.activateGrave`，`State.activateGrave`）。
 时点 `trigger` 是 `Trigger.main` 的是起动效果：自己的主要阶段、开放状态下发动，咒文速度 1（马头鬼、银河旋风、月华香）；
 `Trigger.free` 的是诱发即时效果：咒文速度 2，和速攻魔法一样的时点（技能继承）。
-`cost` 是把这张卡除外以外的代价（月华香：丢弃 1 张手卡；只能是不碰墓地、不解放怪兽的代价，`Cost.graveOk`）。
+`cost` 是把这张卡除外以外的代价（月华香：丢弃 1 张手卡；不能是解放怪兽这样要让场上的卡离场的代价，`Cost.graveOk`）；
+除外墓地别的卡的（熔岩炎湖畔的淑女）只在没有连锁的时候能发动（`State.graveCond`：都是起动效果）。
 `notFresh`：「这张卡送去墓地的回合不能发动」（只有这回合开始时就在墓地里的卡能发动，`Card.old`；ygopro 的 `aux.exccon`）；
 `once`：「这个卡名的这个效果 1 回合只能使用 1 次」（按发动的一方和卡名记，`State.used`）；
 `myTurn`：「自己回合」才能发动（技能继承）；`oppTurn`：「对方回合」才能发动（阻碍番茄）；
-`ifGrave`：自己墓地有满足条件的怪兽的场合才能发动（急袭猛禽-战备；支付代价之前看）；
-`send`：代价 `cost` 是「从手卡送去墓地」，不是「丢弃」（和 `Card.sendCost` 一样；武神器-冲津）。
+`ifGrave`：自己墓地有这张卡以外满足条件的怪兽的场合才能发动（急袭猛禽-战备；支付代价之前看）；
+`send`：代价 `cost` 是「从手卡送去墓地」，不是「丢弃」（和 `Card.sendCost` 一样；武神器-冲津）；
+`cond`：发动的条件（发动的一方看来，`State.graveCond`；支付代价之前看，效果处理时不看）。武神器-丛云（自己场上有兽战士族
+「武神」怪兽）、英豪使者（自己基本分 500 以下）、休眠龙（自己场上没有连接怪兽）；
+`stay`：这张卡不除外，留在墓地，代价是别的（`cost`）。纹章兽 阿伯康韦龙（除外另一张同名卡）；
+`me`：效果处理的就是这张卡自己，不用选对象（和 `stay` 一起，`State.graveRef`）。神剑-凤凰剑、宝石骑士融合、
+魔轰神 库沙诺（把这张卡加入手卡：`Effect.recover`）；
+`share`：「这个卡名的效果 1 回合只能有 1 次使用其中任意 1 个」：用了以后这回合这个卡名的卡也不能发动
+（`Player.locked`，和 `Card.once` 一起）。妖怪筑巢的祠堂；
+`apart`：「这个卡名的各效果 1 回合各能使用 1 次」的魔法·陷阱卡：卡的发动（`Card.once`）和墓地的效果分开数，发动过这张卡
+也能发动墓地的效果（不看 `Player.locked`）。英豪使者、食光之龙辉巧、魔救之合缘；
+`follow`：接着处理的效果（`Follow`）。自奏圣乐·嬉游曲恶魔（这回合不是暗属性怪兽不能特殊召唤）。
 发动的是效果，不是卡的发动：魔法陷阱卡的墓地的效果不能被「魔法·陷阱卡的发动」的反击陷阱无效，也不算陷阱卡的发动
 （`Link.spellFx`）；怪兽卡的是怪兽的效果 -/
 structure GraveFx where
@@ -2916,6 +2931,12 @@ structure GraveFx where
   oppTurn : Bool := false
   ifGrave : Option CardFilter := none
   send : Bool := false
+  cond : ProcCond := .free
+  stay : Bool := false
+  me : Bool := false
+  share : Bool := false
+  apart : Bool := false
+  follow : Option Follow := none
   deriving Repr, DecidableEq
 
 /-- 魔法陷阱卡从场上送去墓地时诱发的效果（`Card.leaveFx`；除外不算，见 `Card.leaveFires`）。
@@ -4791,6 +4812,11 @@ def Card.graveAbility (c : Card) : Option GraveFx :=
   match c.kind with
   | .monster spec => spec.graveFx
   | _ => c.graveFx
+
+/-- 这张魔法·陷阱卡的发动被无效的话，这次发动不算：「这个卡名的卡 1 回合只能发动 1 张」（`Card.once`）。写着「这个卡名的
+各效果 1 回合各能使用 1 次」「1 回合只能有 1 次使用其中任意 1 个」的（`GraveFx.apart`、`GraveFx.share`）限制的是效果的
+使用，被无效了也算用过（ygopro 的 `SetCountLimit` 不带 `EFFECT_COUNT_CODE_OATH`）。英豪使者、妖怪筑巢的祠堂 -/
+def Card.refunds (c : Card) : Bool := c.once && !(c.graveFx.any fun g => g.apart || g.share)
 
 /-- 魔法陷阱卡从场上送去墓地时诱发的效果（`Card.leaveFx`）：只收录发动时的效果（`CardKind.effect?` 和「选择 1 个发动」的
 `Card.alt`）都是「安全」的（`Effect.safe`）的卡。诱发的效果本身会让局面「变大」的话（水舞台装置的特殊召唤），

@@ -676,6 +676,11 @@ import YuGiOh.TurnBound
   （`State.activateGrave_monsterEffect`、`State.triggerOk_monsterEffect`）。连锁上记着的墓地的卡的位置跟着变
   （`Link.leaveGrave`），连锁的咒文速度还是合法的（`State.activateGrave_WF`）。每发动一次用掉一次「还能发动的次数」
   （`Player.effectsLeft`），所以回合还是有限的（`State.activateGrave_budget`）。
+  有的有发动的条件（武神器-丛云、英豪使者：`State.graveOk_cond`；对方发动的话看的是对方自己，
+  `State.graveCond_noMonsters`）；有的还要除外墓地别的卡（熔岩炎湖畔的淑女：`Player.fromGrave_banishBoth`），
+  有的自己留在墓地、只除外别的卡（纹章兽 阿伯康韦龙、神剑-凤凰剑：`Player.fromGrave_banishGY`），这两种不能在连锁上发动
+  （`State.graveOk_chain`）；「把这张卡加入手卡」的不选对象（`State.graveRef_me`）；「1 回合只能有 1 次使用其中任意
+  1 个」的用了以后这个卡名的卡也不能发动（妖怪筑巢的祠堂：`Player.fromGrave_share`）。
 * **魔法·陷阱卡离场时的效果**（黑项链、风魔手里剑、魔术咒文书、古代的机械战车、大日素材）：有离场时诱发的效果的
   魔法·陷阱卡离场，「被破坏的场合」的是被破坏的、「表侧表示的这张卡」的是表侧表示的话，诱发那个效果
   （`Card.leaveFires_of`）；不是被破坏的（结算完送去墓地、被新的场地魔法替换）、里侧表示的不诱发
@@ -1534,7 +1539,7 @@ theorem State.Frame.skipLink {s t : State} {negated : Bool} {l : Link} (h : s.Fr
   · rename_i c _
     exact State.Frame.addPending (State.Frame.setLeaving
       (State.Frame.modifyPlayer (side := l.who) (f := fun p =>
-        { p with grave := p.grave ++ [c], locked := if negated && c.once then p.locked.erase c.name else p.locked,
+        { p with grave := p.grave ++ [c], locked := if negated && c.refunds then p.locked.erase c.name else p.locked,
                  oaths := if negated then p.oaths.erase c.oath else p.oaths })
         (fun _ => ⟨rfl, fun h => h, List.Sublist.refl _⟩) h))
   · exact State.Frame.modifyPlayer (fun _ => ⟨rfl, fun h => h, List.Sublist.refl _⟩) h
@@ -3348,10 +3353,18 @@ theorem State.quickEffect_spec {s x : State} {i : Nat} {t : Option Target} {ds :
 
 /-! ## 墓地发动的效果 -/
 
-/-- 墓地的效果的代价：这张卡除外，另外的代价是丢弃手卡之类，都不动怪兽区 -/
+/-- 留在墓地的卡放回墓地（`Player.graveAgain`）只动墓地 -/
+theorem Player.graveAgain_le (p : Player) (c : Card) (g : GraveFx) : p.Le (p.graveAgain c g) := by
+  unfold Player.graveAgain
+  split <;> exact ⟨rfl, id, List.Sublist.refl _⟩
+
+/-- 墓地的效果的代价：这张卡除外（或者留在墓地），另外的代价是丢弃手卡之类，都不动怪兽区 -/
 theorem Player.fromGrave_le (p : Player) (i : Nat) (c : Card) (g : GraveFx) (d : List Nat) :
-    p.Le (g.cost.pay d (p.fromGrave i c)) :=
-  Cost.pay_le g.cost d (p.fromGrave i c) |> fun h => ⟨h.normalSummoned, h.cannotAttack, h.monsters⟩
+    p.Le ((g.cost.pay d (p.fromGrave i c g)).graveAgain c g) :=
+  have h := Cost.pay_le g.cost d (p.fromGrave i c g)
+  have h2 := Player.graveAgain_le (g.cost.pay d (p.fromGrave i c g)) c g
+  ⟨h2.normalSummoned.trans h.normalSummoned, fun hc => h2.cannotAttack (h.cannotAttack hc),
+    h2.monsters.trans h.monsters⟩
 
 theorem State.gravePaid_frame (s : State) (i : Nat) (c : Card) (g : GraveFx) (d : List Nat) :
     s.Frame (s.gravePaid i c g d) :=
@@ -6084,11 +6097,24 @@ theorem State.activateFrom_not_once {s x : State} {fromHand : Bool} {i : Nat} {t
 /-- **被无效的发动不算**：「这个卡名的卡 1 回合只能发动 1 张」的卡的发动被无效的话，那一环离开连锁时
 去掉发动时记下的卡名（只去掉一个：别的效果禁止发动这个卡名的记录还在），这回合还能再发动同名卡 -/
 theorem State.resolveBody_negated_once {s : State} {neg : List Nat} {pos : Nat} {l : Link} {c : Card}
-    (hn : pos ∈ neg) (hc : l.card = some c) (ho : c.once = true) :
+    (hn : pos ∈ neg) (hc : l.card = some c) (ho : c.refunds = true) :
     ((s.resolveBody neg pos l).1.player l.who).locked = (s.player l.who).locked.erase c.name := by
   unfold State.resolveBody State.skipLink
   simp only [hn, decide_true, Bool.or_true, ↓reduceIte, hc, ho, Bool.and_self]
   cases l.who <;> rfl
+
+/-- **「这个卡名的各效果 1 回合各能使用 1 次」：被无效的发动也算用过**（`Card.refunds` 是假）：那一环离开连锁时记下的
+卡名不变，这回合不能再发动同名卡（英豪使者、妖怪筑巢的祠堂） -/
+theorem State.resolveBody_negated_each {s : State} {neg : List Nat} {pos : Nat} {l : Link} {c : Card}
+    (hn : pos ∈ neg) (hc : l.card = some c) (ho : c.refunds = false) :
+    ((s.resolveBody neg pos l).1.player l.who).locked = (s.player l.who).locked := by
+  unfold State.resolveBody State.skipLink
+  simp only [hn, decide_true, Bool.or_true, ↓reduceIte, hc, ho, Bool.and_false, Bool.false_eq_true]
+  cases l.who <;> rfl
+
+/-- 没有墓地的效果的卡：「1 回合只能发动 1 张」的发动被无效的话都不算 -/
+theorem Card.refunds_of_noGrave {c : Card} (h : c.graveFx = none) : c.refunds = c.once := by
+  simp [Card.refunds, h]
 
 /-- 没有被无效的一环（决斗已经结束，不处理效果）离开连锁时，记下的卡名不变 -/
 theorem State.skipLink_locked (s : State) (l : Link) (side : Side) :
@@ -16912,25 +16938,31 @@ theorem Effect.safe_round84 (n : Nat) (p : Pump) :
 
 /-! ## 墓地发动的效果的规则 -/
 
+theorem Player.graveAgain_effectsLeft (p : Player) (c : Card) (g : GraveFx) :
+    (p.graveAgain c g).effectsLeft = p.effectsLeft := by
+  unfold Player.graveAgain
+  split <;> rfl
+
 /-- 支付代价不会让除外的卡回来 -/
 theorem Cost.pay_banished (c : Cost) (d : List Nat) (p : Player) : ∀ x ∈ p.banished, x ∈ (c.pay d p).banished := by
   intro x hx
   cases c <;> simp [Cost.pay, Player.damage, Player.mill, hx]
 
 /-- **发动墓地的效果**：墓地的第 `i` 张卡 `c` 有墓地的效果 `g`；「这张卡送去墓地的回合不能发动」的话 `c` 是一开始就在墓地的卡，
-只在自己的回合的话现在是自己的回合，「1 回合 1 次」的话这回合还没用过（用了之后记下），这张卡名没有被限制，
-主要阶段发动的只能在自己的主要阶段、开放状态下发动；用掉一次还能发动的次数，`c` 除外了；
+只在自己的回合的话现在是自己的回合，「1 回合 1 次」的话这回合还没用过（用了之后记下），这张卡名没有被限制
+（`GraveFx.apart` 的不看），主要阶段发动的只能在自己的主要阶段、开放状态下发动；用掉一次还能发动的次数，`c` 除外了
+（`GraveFx.stay` 的话 `c` 还在墓地，是最后一张）；
 连锁上加了一环：没有发动的卡，是发动的一方的，魔法·陷阱卡的效果记成 `spellFx` -/
 theorem State.activateGrave_facts {s x : State} {i : Nat} {t : Option Target} {d : List Nat}
     (h : s.activateGrave i t d = some x) :
     ∃ c g, (s.player s.priority).grave[i]? = some c ∧ c.graveAbility = some g ∧
       (g.notFresh = true → c.old = true) ∧ (g.myTurn = true → s.priority = .mine) ∧
       (g.once = true → (s.priority, c.name, Ability.grave) ∉ s.used ∧ (s.priority, c.name, Ability.grave) ∈ x.used) ∧
-      c.name ∉ (s.player s.priority).locked ∧
+      (g.apart = false → c.name ∉ (s.player s.priority).locked) ∧
       (g.trigger = .main → s.priority = .mine ∧ s.isOpen = true ∧ s.isMain = true) ∧
       0 < (s.player s.priority).effectsLeft ∧
       (x.player s.priority).effectsLeft = (s.player s.priority).effectsLeft - 1 ∧
-      c ∈ (x.player s.priority).banished ∧
+      (if g.stay then (x.player s.priority).grave.getLast? = some c else c ∈ (x.player s.priority).banished) ∧
       ∃ l ls, x.chain = l :: ls ∧ l.card = none ∧ l.who = s.priority ∧ l.spellFx = !c.isMonster ∧
         l.effect = g.effect := by
   unfold State.activateGrave at h
@@ -16957,16 +16989,23 @@ theorem State.activateGrave_facts {s x : State} {i : Nat} {t : Option Target} {d
             · intro ho
               simp only [ho, Bool.true_and, List.contains_eq_any_beq, List.any_eq_false, beq_iff_eq] at h7
               exact ⟨fun hm => h7 _ hm rfl, by simp [ho]⟩
-            · simpa using h8
+            · exact fun ha => by simpa [ha] using h8
             · intro hm
               rw [hm] at h3
               simpa [State.triggerOk, and_assoc] using h3
             · change ((s.gravePaid i c g d).player s.priority).effectsLeft = _
-              simp only [State.gravePaid, State.player_modifyPlayer, ↓reduceIte, Cost.pay_effectsLeft]
+              simp only [State.gravePaid, State.player_modifyPlayer, ↓reduceIte, Player.graveAgain_effectsLeft,
+                Cost.pay_effectsLeft]
               rfl
-            · change c ∈ ((s.gravePaid i c g d).player s.priority).banished
+            · change if g.stay then ((s.gravePaid i c g d).player s.priority).grave.getLast? = some c else
+                c ∈ ((s.gravePaid i c g d).player s.priority).banished
               simp only [State.gravePaid, State.player_modifyPlayer, ↓reduceIte]
-              exact Cost.pay_banished _ _ _ _ (by simp [Player.fromGrave])
+              split
+              · rename_i hs
+                simp [Player.graveAgain, hs]
+              rename_i hs
+              simp only [Player.graveAgain, hs]
+              exact Cost.pay_banished _ _ _ _ (by simp [Player.fromGrave, hs])
           · contradiction
       · contradiction
 
@@ -20423,12 +20462,80 @@ theorem State.graveOk_oppTurn {s : State} {g : GraveFx} (hg : g.oppTurn = true) 
     (c : Card) (d : List Nat) : s.graveOk i c g d = false := by
   simp [State.graveOk, hg, hw]
 
-/-- **急袭猛禽-战备**（`GraveFx.ifGrave`）：自己墓地没有那样的怪兽的话不能发动 -/
-theorem State.graveOk_ifGrave {s : State} {g : GraveFx} {f : CardFilter} (hg : g.ifGrave = some f)
-    (hn : ∀ x ∈ (s.player s.priority).grave, f.matches x.lying = false) (i : Nat) (c : Card) (d : List Nat) :
+/-- **急袭猛禽-战备**（`GraveFx.ifGrave`）：自己墓地没有这张卡以外那样的怪兽的话不能发动 -/
+theorem State.graveOk_ifGrave {s : State} {g : GraveFx} {f : CardFilter} (hg : g.ifGrave = some f) (i : Nat)
+    (hn : ∀ x ∈ (s.player s.priority).grave.eraseIdx i, f.matches x.lying = false) (c : Card) (d : List Nat) :
     s.graveOk i c g d = false := by
-  have : ((s.player s.priority).grave.any (f.matches ·.lying)) = false := by simpa using hn
+  have : (((s.player s.priority).grave.eraseIdx i).any (f.matches ·.lying)) = false := by
+    rw [List.any_eq_false]
+    exact fun x hx => by rw [hn x hx]; exact Bool.false_ne_true
   simp [State.graveOk, hg, this]
+
+/-- **英豪使者、武神器-丛云、休眠龙**（`GraveFx.cond`）：发动的一方看来（`State.seenBy`）条件不成立的话不能发动 -/
+theorem State.graveOk_cond {s : State} {g : GraveFx} (hg : (s.seenBy s.priority).procCond g.cond = false) (i : Nat)
+    (c : Card) (d : List Nat) : s.graveOk i c g d = false := by
+  simp [State.graveOk, State.graveCond, hg]
+
+/-- 这回合不能发动这个卡名的话（`Player.locked`：发动过「1 回合只能发动 1 张」的同名卡，用过 `GraveFx.share` 的效果），
+墓地的效果也不能发动；「各效果 1 回合各能使用 1 次」的（`GraveFx.apart`）除外 -/
+theorem State.graveOk_locked {s : State} {g : GraveFx} {c : Card} (ha : g.apart = false)
+    (hl : c.name ∈ (s.player s.priority).locked) (i : Nat) (d : List Nat) : s.graveOk i c g d = false := by
+  simp [State.graveOk, ha, hl]
+
+/-- **妖怪筑巢的祠堂**（「自己场上没有怪兽存在的场合」）：对方发动的话，看的是对方自己的场上 -/
+theorem State.graveCond_noMonsters {s : State} {g : GraveFx} (hg : g.cond = .noMonsters false) (hs : g.stay = false)
+    (he : g.cost.exiles = false) (who : Side) : s.graveCond who g = (s.player who).monsters.isEmpty := by
+  cases who <;> simp [State.graveCond, State.seenBy, hg, hs, he, State.procCond, State.player]
+
+/-- 要除外墓地别的卡、或者留在墓地的墓地的效果（熔岩炎湖畔的淑女、神剑-凤凰剑）不能在连锁上发动 -/
+theorem State.graveOk_chain {s : State} {g : GraveFx} (hg : (g.stay || g.cost.exiles) = true)
+    (hc : s.chain.isEmpty = false) (i : Nat) (c : Card) (d : List Nat) : s.graveOk i c g d = false := by
+  simp [State.graveOk, State.graveCond, hg, hc]
+
+/-- 留在墓地的效果（`GraveFx.stay`）从墓地除外卡作代价（纹章兽 阿伯康韦龙、神剑-凤凰剑）：除外的是这张卡以外的卡
+（`d` 是去掉这张卡之后的编号），这张卡还在墓地，排到最后面 -/
+theorem Player.fromGrave_banishGY (p : Player) (i : Nat) (c : Card) (g : GraveFx) {n k : Nat} {f : CardFilter}
+    (hs : g.stay = true) (hc : g.cost = .banishGY n f k) (d : List Nat) :
+    ((g.cost.pay d (p.fromGrave i c g)).graveAgain c g).grave = dropIdxs d (p.grave.eraseIdx i) ++ [c] ∧
+      ((g.cost.pay d (p.fromGrave i c g)).graveAgain c g).banished =
+        p.banished ++ pickIdxs d (p.grave.eraseIdx i) := by
+  simp [Player.graveAgain, Player.fromGrave, hs, hc, Cost.pay]
+
+/-- 不留在墓地的（熔岩炎湖畔的淑女）：这张卡和选的卡都除外 -/
+theorem Player.fromGrave_banishBoth (p : Player) (i : Nat) (c : Card) (g : GraveFx) {n k : Nat} {f : CardFilter}
+    (hs : g.stay = false) (hc : g.cost = .banishGY n f k) (d : List Nat) :
+    ((g.cost.pay d (p.fromGrave i c g)).graveAgain c g).grave = dropIdxs d (p.grave.eraseIdx i) ∧
+      ((g.cost.pay d (p.fromGrave i c g)).graveAgain c g).banished =
+        p.banished ++ [c] ++ pickIdxs d (p.grave.eraseIdx i) := by
+  simp [Player.graveAgain, Player.fromGrave, hs, hc, Cost.pay]
+
+/-- **「把墓地的这张卡加入手卡」**（`GraveFx.me`：神剑-凤凰剑、宝石骑士融合、魔轰神 库沙诺）：不选对象
+（选了别的卡的话不合法），这一环记着的就是墓地的最后一张——支付代价之后的这张卡（`State.activateGrave_facts`） -/
+theorem State.graveRef_me {s : State} {who : Side} {c : Card} {g : GraveFx} (hg : g.me = true) (t : Option Target) :
+    s.graveRef who c g t =
+      if t.isNone then some (some (.grave who ((s.player who).grave.length - 1) c)) else none := by
+  simp [State.graveRef, hg]
+
+/-- 不是「这张卡自己」的话，对象和别的效果一样选（`State.refFor`） -/
+theorem State.graveRef_of {s : State} {who : Side} {c : Card} {g : GraveFx} (hg : g.me = false) (t : Option Target) :
+    s.graveRef who c g t = s.refFor who g.effect t := by
+  simp [State.graveRef, hg]
+
+/-- **「这个卡名的效果 1 回合只能有 1 次使用其中任意 1 个」**（`GraveFx.share`：妖怪筑巢的祠堂）：发动墓地的效果之后，
+这回合这个卡名的卡不能发动了（`Player.locked`） -/
+theorem Player.fromGrave_share (p : Player) (i : Nat) (c : Card) (g : GraveFx) (hs : g.share = true) (d : List Nat) :
+    c.name ∈ ((g.cost.pay d (p.fromGrave i c g)).graveAgain c g).locked := by
+  have h : ((g.cost.pay d (p.fromGrave i c g)).graveAgain c g).locked = p.locked ++ [c.name] := by
+    unfold Player.graveAgain
+    split <;> simp only [Cost.pay_locked, Player.fromGrave, hs, ↓reduceIte]
+  rw [h]
+  simp
+
+/-- 别的墓地的效果不限制卡名 -/
+theorem Player.fromGrave_noShare (p : Player) (i : Nat) (c : Card) (g : GraveFx) (hs : g.share = false)
+    (d : List Nat) : ((g.cost.pay d (p.fromGrave i c g)).graveAgain c g).locked = p.locked := by
+  unfold Player.graveAgain
+  split <;> simp [Cost.pay_locked, Player.fromGrave, hs]
 
 /-! ## 怪兽的效果让局面变大：用掉的次数，离场了的和不受影响的怪兽 -/
 
@@ -22655,6 +22762,11 @@ theorem Did.ok_drew (s t : State) (l : Link) :
 theorem Did.ok_landed (s t : State) (l : Link) :
     Did.landed.ok s t l = true ↔ s.nextId < t.nextId ∧ t.hasMonster s.nextId = true := by
   simp [Did.ok]
+
+/-- 前半句「变成表侧守备表示」做到了：对象的表示形式和处理之前不一样了（武神器-生） -/
+theorem Did.ok_turned {s t : State} {l : Link} {id : Nat} (h : l.aimed = some id) :
+    Did.turned.ok s t l = ((t.findMon id).map (·.2.pos) != (s.findMon id).map (·.2.pos)) := by
+  simp [Did.ok, h]
 
 /-- **粉碎践踏**：给与那张卡的控制者伤害——破坏的是对方的卡的话对方受到，是自己的卡的话自己受到 -/
 theorem State.goNext_burn {t s : State} {l : Link} {n id : Nat} {w : Side} (ha : l.aimed = some id)

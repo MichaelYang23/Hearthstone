@@ -760,6 +760,15 @@ class Run:
                 self.cost_refused = (f"ygopro offers {[self.ctx.name(c['code']) for c in offered]} to Tribute, "
                                      f"not the monster the Lean action names")
                 return False
+        if self.checking_illegal and self.plan and self.plan[0]["what"] == "GY cost" and offered and \
+                all(c["loc"] == GRAVE for c in offered):
+            # the same for cards to banish from the GY: Heraldic Beast Aberconway banishes only another copy of itself,
+            # and its target, a later intent, can be a card ygopro offers for the cost
+            refs = self.plan[0]["refs"]
+            if not any(self.matches(ref, c) for ref in refs for c in offered):
+                self.cost_refused = (f"ygopro offers {[self.ctx.name(c['code']) for c in offered]} to banish, "
+                                     f"not the cards the Lean action names")
+                return False
         for intent in self.plan:
             picks: list[int] = []
             used: list[int] = []
@@ -1255,14 +1264,24 @@ class Run:
         if k in ("activate", "proc"):
             hand_after.pop(a["idx"])
         if k == "activateGrave":
-            # the card banishes itself (`aux.bfgcost`, no question); then the other cost: discarding hand cards
-            # (Luna Light Perfume). The targets are chosen after both (`State.gravePaid`).
-            grave_after[side].pop(a["idx"])
-            if a["cost"]:
+            # the card banishes itself (`aux.bfgcost`, no question) or stays in the GY (`GraveFx.stay`: Divine Sword -
+            # Phoenix Blade); then the other cost: discarding hand cards (Luna Light Perfume), putting them on top of
+            # the Deck (Adamancipator Mates), banishing other cards from the GY. The targets are chosen after both
+            # (`State.gravePaid`); the numbers of the cost do not count the card itself, which is the last one of the
+            # Lean GY afterwards if it stays (`Player.graveAgain`).
+            itself = grave_after[side].pop(a["idx"])
+            if a["cost"] and a["costKind"] == "banish":
+                gone = [grave_after[side][i] for i in a["cost"]]
+                self.plan.append({"what": "GY cost", "refs": [("code", self.ctx.code(n), p, GRAVE) for n in gone]})
+                grave_after[side] = [n for i, n in enumerate(grave_after[side]) if i not in a["cost"]]
+            elif a["cost"]:
                 gone = [hand_after[i] for i in a["cost"]]
                 self.plan.append({"what": "hand cost", "refs": [("code", self.ctx.code(n), p, HAND) for n in gone]})
                 hand_after = [n for i, n in enumerate(hand_after) if i not in a["cost"]]
-                grave_after[side] += gone
+                if a["costKind"] == "discard":
+                    grave_after[side] += gone
+            if a["stays"]:
+                grave_after[side].append(itself)
         if k == "activateField" and a["cost"]:
             # an effect of a face-up Spell or Trap: the cost, then the targets (`State.fieldPaid`)
             if a["costKind"] == "tribute":

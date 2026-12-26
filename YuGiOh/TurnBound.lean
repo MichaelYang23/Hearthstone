@@ -7006,10 +7006,15 @@ theorem chainWeight_leaveGrave (side : Side) (j : Nat) (ls : List Link) :
     rw [ih]
 
 /-- 墓地的效果的代价：这张卡除外（墓地、除外的卡不计入预算），还能发动的次数减一（-90） -/
-theorem Player.fromGrave_weight (p : Player) (i : Nat) (c : Card) (h : 0 < p.effectsLeft) :
-    (p.fromGrave i c).weight + 90 = p.weight := by
+theorem Player.fromGrave_weight (p : Player) (i : Nat) (c : Card) (g : GraveFx) (h : 0 < p.effectsLeft) :
+    (p.fromGrave i c g).weight + 90 = p.weight := by
   simp only [Player.fromGrave, Player.weight]
   omega
+
+/-- 留在墓地的卡放回墓地：墓地的卡不计入预算 -/
+theorem Player.graveAgain_weight (p : Player) (c : Card) (g : GraveFx) : (p.graveAgain c g).weight = p.weight := by
+  unfold Player.graveAgain
+  split <;> rfl
 
 theorem State.gravePaid_window (s : State) (i : Nat) (c : Card) (g : GraveFx) (d : List Nat) :
     (s.gravePaid i c g d).window = s.window := by
@@ -7019,13 +7024,17 @@ theorem State.gravePaid_window (s : State) (i : Nat) (c : Card) (g : GraveFx) (d
 /-- 墓地的效果的代价：这张卡除外（-90，`Player.fromGrave_weight`），另外的代价丢弃的手卡每张 -82 -/
 theorem State.gravePaid_core (s : State) (i : Nat) (c : Card) (g : GraveFx) (d : List Nat)
     (h : 0 < (s.player s.priority).effectsLeft) :
-    (s.gravePaid i c g d).core + 90 + 82 * (g.cost.discarded d ((s.player s.priority).fromGrave i c)).length ≤
+    (s.gravePaid i c g d).core + 90 + 82 * (g.cost.discarded d ((s.player s.priority).fromGrave i c g)).length ≤
       s.core := by
-  have h1 := Cost.pay_weight_discarded g.cost d ((s.player s.priority).fromGrave i c)
-  have h2 := Player.fromGrave_weight (s.player s.priority) i c h
+  have h1 := Cost.pay_weight_discarded g.cost d ((s.player s.priority).fromGrave i c g)
+  rw [← Player.graveAgain_weight _ c g] at h1
+  have h2 := Player.fromGrave_weight (s.player s.priority) i c g h
   unfold State.gravePaid
   cases hs : s.priority <;> rw [hs] at h1 h2 <;>
     simp only [State.core, State.modifyPlayer, State.player, State.battleBudget] at h1 h2 ⊢ <;> omega
+
+theorem toNat_and_le (a b : Bool) : (a && b).toNat ≤ a.toNat := by
+  cases a <;> cases b <;> decide
 
 /-- **发动墓地的效果**：用掉还能发动的次数（-90），另外的代价丢弃的手卡每张 -82（它们诱发的效果每个 +4），
 连锁多一环（最多 +1 + 86），窗口最多 +2 -/
@@ -7044,20 +7053,20 @@ theorem State.activateGrave_budget {s x : State} {i : Nat} {t : Option Target} {
       · rename_i hok
         simp only [State.graveOk, Bool.and_eq_true, decide_eq_true_eq] at hok
         have hcore := State.gravePaid_core s i c g d hok.1.1.2.1
-        cases hr : (s.gravePaid i c g d).refFor s.priority g.effect t with
+        cases hr : (s.gravePaid i c g d).graveRef s.priority c g t with
         | none => simp [hr] at h
         | some r =>
           simp only [hr] at h
           split at h
           · simp only [Option.some.injEq] at h
             have hfw : pendWeight (if g.send then [] else discardFires s.priority false false
-                (g.cost.discarded d ((s.player s.priority).fromGrave i c))) ≤
-                4 * (g.cost.discarded d ((s.player s.priority).fromGrave i c)).length := by
+                (g.cost.discarded d ((s.player s.priority).fromGrave i c g))) ≤
+                4 * (g.cost.discarded d ((s.player s.priority).fromGrave i c g)).length := by
               split
               · exact Nat.zero_le _
               · exact discardFires_weight _ _ _ _
             generalize (if g.send then [] else discardFires s.priority false false
-              (g.cost.discarded d ((s.player s.priority).fromGrave i c))) = fires at h hfw
+              (g.cost.discarded d ((s.player s.priority).fromGrave i c g))) = fires at h hfw
             subst h
             have hf := pendWeight_filter_le fires (fun p => !p.misses)
             have hg30 := hok.1.1.2.2
@@ -7066,18 +7075,18 @@ theorem State.activateGrave_budget {s x : State} {i : Nat} {t : Option Target} {
               rw [State.gravePaid_window]
               exact windowWeight_getD s.window
             have hcl := chainWeight_leaveGrave s.priority i s.chain
+            have hv := toNat_and_le (g.follow.any Follow.picks) ((none : Option TrigEffect).isSome || g.effect.safe)
             have hw := State.windowBudget_le
               ({ s.gravePaid i c g d with
                   chain := { who := s.priority, card := none, effect := g.effect, speed := g.speed, isTrap := false,
-                             ref := r, spellFx := !c.isMonster,
+                             ref := r, spellFx := !c.isMonster, follow := g.follow,
                              after := fires.filter fun p => !p.misses } ::
                     s.chain.map (Link.leaveGrave s.priority i),
                   window := some (s.window.getD .activation), priority := s.priority.other, passes := 0,
                   pending := [],
                   used := if g.once then s.used ++ [(s.priority, c.name, .grave)] else s.used } : State)
             simp only [State.budget, State.core, State.battleBudget, chainWeight, List.map_cons, List.sum_cons,
-              Link.weight, Link.leaveRes, Link.riseRes, Link.growth, Link.heavy, Option.any_none,
-              Bool.false_and, Bool.toNat_false, pendWeight_nil] at hw hcore hcl ⊢
+              Link.weight, Link.leaveRes, Link.riseRes, Link.growth, Link.heavy, pendWeight_nil] at hw hcore hcl hv ⊢
             omega
           · contradiction
       · contradiction
