@@ -21,6 +21,7 @@ from __future__ import annotations
 import argparse
 import json
 import random
+import re
 import sys
 from collections import Counter
 from dataclasses import dataclass, field
@@ -55,6 +56,7 @@ WINDOW_TIMINGS = {"battleStart": 0x8, "attackDeclared": 0x1000, "replayed": 0x10
 BATTLE_ORDER = {0x4: 0, 0x8: 0.5, 0x1000: 1, 0x1000000: 2, 0x2000: 4, 0x4000: 5, 0x8000000: 6}
 WINDOW_ORDER = {"battleStart": 0.5, "attackDeclared": 1, "replayed": 1, "damageCalc": 5}
 TIMING_CHAIN_END = 0x8000
+TIMING_MAIN_END = 0x4
 ACTIVATIONS = ("activate", "activateSet", "quick", "ignite", "trigger", "scale", "activateGrave", "activateField",
                "rise")
 
@@ -101,6 +103,20 @@ class Context:
         if name in self.token_codes:
             return self.token_codes[name]
         raise Unsupported(f"no passcode for {name}")
+
+    def effect_descs(self, code: int, etype: str) -> list[int]:
+        """The descriptions (`aux.Stringid(code, k)`) of the effects of type `etype` (`EFFECT_TYPE_IGNITION`,
+        `EFFECT_TYPE_QUICK_O`) that the card's script registers: they tell the activations of a monster with an
+        Ignition Effect and a Quick Effect (Witchcrafter Edel) apart."""
+        path = self.engine.scripts_dir / f"c{code}.lua"
+        text = path.read_text(encoding="utf-8", errors="replace") if path.exists() else ""
+        out = []
+        for part in text.split("Effect.CreateEffect(")[1:]:
+            d = re.search(r"SetDescription\(aux\.Stringid\((\d+),\s*(\d+)\)\)", part)
+            t = re.search(r"SetType\(([^)]*)\)", part)
+            if d and t and etype in t[1]:
+                out.append(int(d[1]) * 16 + int(d[2]))
+        return out
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -184,7 +200,7 @@ def position_script(ctx: Context, s: dict) -> tuple[str, int, dict[int, tuple[in
                 seq = z["col"]
             else:
                 seq = emz_seq(p, z["emz"])
-            if m["onceUsed"] or m["atkBonus"] or m["atkLoss"] or m["defBonus"] or m["defLoss"] or m["proofUsed"]:
+            if any(m[k] for k in ("onceUsed", "quickUsed", "atkBonus", "atkLoss", "defBonus", "defLoss", "proofUsed")):
                 raise Unsupported("a monster has a turn effect (used once, ATK/DEF change, battle protection used)")
             owner = 1 - p if m["foreign"] else p
             add(ctx.code(m["name"]), owner, p, "LOCATION_MZONE", seq, str(POS_OF[m["pos"]]), f"c{m['id']}",
@@ -472,6 +488,10 @@ class Run:
         if self.timing(q) & TIMING_CHAIN_END and self.chain_window in WINDOW_ORDER:
             # after a chain in a window of the attack, both sides may act again in the same window
             return w == self.chain_window
+        if s["mainEnd"]:
+            # the model's window at the start of the Battle Phase begins with the opponent's chance at the end of the
+            # Main Phase (`State.mainEnd`), which is a question of its own in ygopro
+            return bool(self.timing(q) & (TIMING_MAIN_END | WINDOW_TIMINGS[w]))
         return bool(self.timing(q) & WINDOW_TIMINGS[w]) if w in WINDOW_TIMINGS else True
 
     def chain_over(self) -> bool:
@@ -485,7 +505,7 @@ class Run:
         not have)."""
         if s["chain"] or s["pending"] or self.ygo_chain:
             return False
-        lw = WINDOW_ORDER.get(s["window"])
+        lw = BATTLE_ORDER[TIMING_MAIN_END] if s["mainEnd"] else WINDOW_ORDER.get(s["window"])
         t = self.timing(q)
         if t & TIMING_CHAIN_END and self.chain_window in WINDOW_ORDER:
             return lw is not None and WINDOW_ORDER[self.chain_window] < lw
@@ -1079,7 +1099,14 @@ class Run:
     def mode_desc(self, a: dict, s: dict) -> int | None:
         """The description (`aux.Stringid(code, mode)`) of the effect a Lean activation of a card with several
         effects to choose from takes (`"mode"`), or None. The effects of one face-up Spell or Trap
-        (`Action.activateField`, Empowerment) are described in their order too."""
+        (`Action.activateField`, Empowerment) are described in their order too. A monster with both an Ignition
+        Effect and a Quick Effect (Witchcrafter Edel): the description of the effect of that type."""
+        if a["kind"] in ("ignite", "quick"):
+            code = self.where(a, s)[0]
+            ignition = self.ctx.effect_descs(code, "EFFECT_TYPE_IGNITION")
+            quick = self.ctx.effect_descs(code, "EFFECT_TYPE_QUICK_O")
+            descs = ignition if a["kind"] == "ignite" else quick
+            return descs[0] if ignition and quick and len(descs) == 1 else None
         if a["kind"] == "activateField":
             return self.where(a, s)[0] * 16 + a["k"] if a["effects"] > 1 and not self.together(a, s) else None
         return self.where(a, s)[0] * 16 + a["mode"] if a.get("mode") is not None else None
@@ -1317,36 +1344,34 @@ class Run:
         self.no_tributes = k in ("summon", "set") and not a["tributes"]
         if k in ("summon", "set") and a["tributes"]:
             self.plan.append({"what": "tributes", "refs": [self.monster_ref(side, i, s) for i in a["tributes"]]})
-        if k == "ignite" and a["tributes"] and a.get("costKind") in ("discard", "bottom"):
+        # the cost of an ignition effect or a quick effect of a monster on the field (`IgnCost`)
+        paid = a["tributes"] if k == "ignite" else a["mats"] if k == "quick" else []
+        if paid and a["costKind"] in ("discard", "bottom"):
             # `IgnCost.discard`: the numbers are hand cards (`Duel.DiscardHand`, or `SendtoGrave` of the selected
             # cards); `IgnCost.bottom`: they go to the bottom of the Deck instead (`SendtoDeck`)
-            gone = [hand_after[i] for i in a["tributes"]]
+            gone = [hand_after[i] for i in paid]
             self.plan.append({"what": "hand cost", "refs": [("code", self.ctx.code(n), p, HAND) for n in gone]})
-            hand_after = [n for i, n in enumerate(hand_after) if i not in a["tributes"]]
+            hand_after = [n for i, n in enumerate(hand_after) if i not in paid]
             if a["costKind"] == "discard":
                 grave_after[side] += gone
-        elif k == "ignite" and a["tributes"] and a.get("costKind") == "banish":
+        elif paid and a["costKind"] == "banish":
             # `IgnCost.banish`: cards in the player's GY (Future Samurai, Gem-Knight Iolite)
-            gone = [grave_after[side][i] for i in a["tributes"]]
+            gone = [grave_after[side][i] for i in paid]
             self.plan.append({"what": "GY cost", "refs": [("code", self.ctx.code(n), p, GRAVE) for n in gone]})
-            grave_after[side] = [n for i, n in enumerate(grave_after[side]) if i not in a["tributes"]]
-        elif k == "ignite" and a["tributes"]:
-            mon = me["monsters"][a["idx"]]
-            if mon["mats"]:      # the cost is detaching materials
-                self.plan.append({"what": "detach cost", "refs": [("code", self.ctx.code(mon["mats"][i]), p, OVERLAY)
-                                                                  for i in a["tributes"]]})
-                self.detach(mon, a["tributes"], side, grave_after)
-            else:
-                self.plan.append({"what": "tribute cost", "refs": [self.monster_ref(side, i, s)
-                                                                   for i in a["tributes"]]})
-                removed = a["tributes"]
-                grave_after[side] += [me["monsters"][i]["name"] for i in a["tributes"]
-                                      if not me["monsters"][i].get("token")]    # a Token does not go to the GY
-        if k == "quick" and a["mats"]:
+            grave_after[side] = [n for i, n in enumerate(grave_after[side]) if i not in paid]
+        elif paid and a["costKind"] == "detach":
             mon = me["monsters"][a["idx"]]
             self.plan.append({"what": "detach cost", "refs": [("code", self.ctx.code(mon["mats"][i]), p, OVERLAY)
-                                                              for i in a["mats"]]})
-            self.detach(mon, a["mats"], side, grave_after)
+                                                              for i in paid]})
+            self.detach(mon, paid, side, grave_after)
+        elif paid:
+            # `IgnCost.pair` (Naturia Vein): the script only asks for the other monster
+            asked = [i for i in paid if a["costKind"] != "pair" or i != a["idx"]]
+            self.plan.append({"what": "tribute cost", "refs": [self.monster_ref(side, i, s) for i in asked]})
+            removed = paid
+            if a["costKind"] != "exile":       # banished: Kozmo Strawman
+                grave_after[side] += [me["monsters"][i]["name"] for i in paid
+                                      if not me["monsters"][i].get("token")]    # a Token does not go to the GY
         t = a.get("target")
         if isinstance(t, dict):
             refs, what = self.target_refs(t, s, side, hand_after, grave_after, removed)
@@ -1508,9 +1533,12 @@ class Run:
             self.make_plan(a, s)
             return
         while q is not None and q["name"] == "SELECT_CHAIN" and not any(c["forced"] for c in q["chains"]):
-            if q["player"] == p and self.compatible(s, q):
+            if s["mainEnd"] and not a.get("mainEnd") and self.compatible(s, q) and \
+                    (q["player"] != p or self.timing(q) & TIMING_MAIN_END):
+                pass    # an effect that does not need the Main Phase (`State.mainEnd`): activated at the next timing
+            elif q["player"] == p and self.compatible(s, q):
                 break
-            if q["player"] != p and self.compatible(s, q):
+            elif q["player"] != p and self.compatible(s, q):
                 # the Lean side gives the other player priority first: that player passes in ygopro too
                 self.note("priority", f"Lean: {s['actor']} may act first; ygopro asks {SIDE_NAME[q['player']]} "
                           f"first (window {s['window']})")
@@ -1802,7 +1830,8 @@ class Run:
             if c["id"] in self.chain_targets:
                 self.on_chain = c["name"]
         if after["chain"] and not self.s["chain"]:
-            self.chain_window = self.s["window"]     # the window the chain is built in
+            # the window the chain is built in (`State.mainEnd` goes back to the Main Phase)
+            self.chain_window = after["window"] if a.get("mainEnd") else self.s["window"]
         first = bool(after["chain"]) and not self.s["chain"]
         if not self.s["pending"]:
             self.deferred = set()

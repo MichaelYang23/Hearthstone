@@ -61,7 +61,7 @@ It gains 300 ATK/DEF.」「All EARTH monsters on the field gain 500 ATK and lose
 from your hand or Deck.」；代价还可以是把自己墓地的怪兽除外，记为 `cost := .banish 只数 条件`：未来侍、宝石骑士·堇青），
 或者是一个从场上发动的诱发即时效果的效果怪兽（比如陷阱处理班 A组的「When your opponent activates a Trap Card, Tribute this face-up card to negate the activation of the Trap Card and destroy it.」、
 雷魔神-桑迦的「Once while face-up on the field, during damage calculation in your opponent's turn, if this card is being attacked (Quick Effect): You can target the attacking monster; make that target's ATK 0 during damage calculation only.」；
-只收录代价是解放这张卡、或者限制发动次数的；死灵骑士的「Cannot be Special Summoned. When a monster effect is activated (Quick Effect): Tribute this face-up card; negate the activation, and if you do, destroy that monster.」
+代价和起动效果一样写在 `cost`（下面说）；死灵骑士的「Cannot be Special Summoned. When a monster effect is activated (Quick Effect): Tribute this face-up card; negate the activation, and if you do, destroy that monster.」
 让怪兽效果的发动无效、破坏那只怪兽，「Cannot be Special Summoned.」记为 `noSpecial`；
 核成守护者结束阶段的维持代价在建模的回合之外，不处理）。
 反击陷阱无偿交换（「When your opponent activates a monster effect: Your opponent draws 1 card, also negate the activation, and if you do, destroy it.」）
@@ -236,6 +236,20 @@ it can attack once again in a row」（只再 1 次可以继续攻击）是诱�
 「this card you control」「this card in your possession」是 `home := true`：控制权在对方那里的不算。
 效果是把自己特殊召唤的（出于黑暗的绝望）写在 `rise`；「When …, you can」另外记 `canMiss := true`（会错过时点）；
 「You can only use 1 "…" effect per turn, and only once that turn」（影依兽）是 `shared := true`。
+
+诱发即时效果（`quick := some { … }`）的代价写法和起动效果相同：「Tribute this card」是 `cost := .self`，
+「banish this card」（星际仙踪-稻草人）是 `.self false true`，「Tribute 1 "Naturia" monster and this card」（自然叶脉）是 `.pair`，
+「Tribute 1 other Insect monster」（蜂军-毒针之针刺蜂）是 `.tribute`，「discard 1 Spell」（魔女术工匠·服装女巫）是 `.discard`，
+「pay 1000 LP」（精神界恶魔）是 `.payLP`，「banish 1 "Laval" monster from your Graveyard」（炎热刀 日珥）是 `.banish`。
+发动条件：「During the Main Phase」是 `mainOnly := true`，「during your opponent's turn」是 `oppTurn := true`，鲜花骑士的「during your turn」是 `myTurn := true`，
+「while you have no cards in your hand」（炼狱龙 食人魔龙鬼）是 `noHand := true`，「that targets this face-up card」（内向尼特魔术师）是 `aimed := true`。
+「When a card or effect is activated that targets …」的条件写在时点里：`aims := some (.mon 条件)` 是场上的怪兽（「targets exactly 1 … (and no other cards)」是 `.mon 条件 true`），
+`.field` 是场上的卡，`.own` 是自己场上·墓地·除外的卡（圣刻天龙-九神龙）。
+「When your opponent would Summon a monster(s)」（核成过量体）的时点和升天之角笛一样是 `.summoning w`。
+
+从手卡发动的效果是 `handTrap := some (时点, 效果)`：「During your opponent's Main Phase」（效果遮蒙者）是 `.foeTurn false`，「opponent's Battle Phase」（命运英雄 匕首人）是 `.foeTurn true`；
+「send this card and 1 other Fairy monster from your hand to the GY」（紫光之宣告者）除了自己以外的代价是 `handCost := .discard 1 { races := [.fairy] }`。
+「1 Effect Monster」是 `fx := true`：有效果、效果没有无效的怪兽。
 每次都直接处理、不进连锁的（魔法吸收、暗黑之咒缚），看抽卡、除外、效果伤害的，除了把自己特殊召唤的以外要付代价的，以召唤出来的那些怪兽为对象的还没有收录。
 束缚的永续陷阱写着「When that monster is destroyed, destroy this card.」（六芒星之咒缚）的记为 `staysOnLeave := true`：
 它的怪兽被除外、回到手卡、被解放、作为素材离场的话，它不连着怪兽留在场上；「When it leaves the field, destroy this card.」
@@ -301,7 +315,7 @@ add 1 Level 4 or lower "Photon" monster from your Deck to your hand. You can onl
 第二行以后必须是空的。超量怪兽和连接怪兽没有等级，记为 `level := 0`，连接怪兽的守备力记为 0。
 超量怪兽的效果的代价是「detach 1 material from this card」（把这张卡 1 个超量素材取除）的，起动效果记为 `cost := .detach 1`
 （手甲射手的「You can detach 1 Xyz Material from this card, then target 1 monster your opponent controls; destroy it.」，
-没有「1 回合 1 次」也收录），诱发即时效果记为 `detach := 1`（龙卷龙的「Once per turn (Quick Effect): You can detach 1 material
+没有「1 回合 1 次」也收录），诱发即时效果也一样（龙卷龙的「Once per turn (Quick Effect): You can detach 1 material
 from this card, then target 1 Spell/Trap on the field; destroy it.」）；取除之后的效果还是要符合模板（给与伤害、抽卡、检索、
 从卡组特殊召唤、破坏对象，无效魔法陷阱卡的发动）。统计里这些卡也列在起动效果、诱发即时效果的表里。
 类型里有「Tuner」的怪兽（调整）都标上 `tuner := true`。

@@ -152,24 +152,27 @@ def procCostKind (s : State) (i : Nat) : String :=
     | _ => "none"
   | none => "none"
 
-/-- 自己第 `i` 只怪兽的起动效果的代价是哪一种：`"discard"`、`"bottom"`（`tributes` 是手卡的编号）、
-`"detach"`（超量素材的编号）、`"tribute"`、`"self"`（怪兽的编号）、`"banish"`（墓地的卡的编号）、`"payLP"`、`"none"` -/
+/-- 场上的怪兽的效果的代价（`IgnCost`）是哪一种：`"discard"`、`"bottom"`（动作里的编号是手卡的编号）、
+`"detach"`（超量素材的编号）、`"tribute"`、`"self"`、`"pair"`（怪兽的编号）、`"exile"`（把自己除外，编号是自己的）、
+`"banish"`（墓地的卡的编号）、`"payLP"`、`"none"` -/
+def costKind : IgnCost → String
+  | .none => "none"
+  | .tribute .. => "tribute"
+  | .self _ ban => if ban then "exile" else "self"
+  | .pair _ => "pair"
+  | .detach _ => "detach"
+  | .discard .. => "discard"
+  | .payLP _ => "payLP"
+  | .bottom .. => "bottom"
+  | .banish .. => "banish"
+
+/-- 自己第 `i` 只怪兽的起动效果的代价是哪一种（`costKind`） -/
 def ignCostKind (s : State) (i : Nat) : String :=
-  match s.me.monsters[i]? with
-  | some m =>
-    match m.spec.ignition with
-    | some g =>
-      match g.cost with
-      | .none => "none"
-      | .tribute .. => "tribute"
-      | .self _ => "self"
-      | .detach _ => "detach"
-      | .discard .. => "discard"
-      | .payLP _ => "payLP"
-      | .bottom .. => "bottom"
-      | .banish .. => "banish"
-    | none => "none"
-  | none => "none"
+  ((s.me.monsters[i]?.bind (·.spec.ignition)).map fun g => costKind g.cost).getD "none"
+
+/-- 可以行动的一方的第 `i` 只怪兽的诱发即时效果的代价是哪一种（`costKind`） -/
+def quickCostKind (s : State) (i : Nat) : String :=
+  (((s.player s.priority).monsters[i]?.bind (·.spec.quick)).map fun q => costKind q.cost).getD "none"
 
 /-- 把自己特殊召唤的效果（`Rise`；`g` 为真时是墓地的第 `i` 张卡的，不然是第 `i` 张手卡的）的代价是哪一种：`"discard"`
 （丢弃、送去墓地）、`"bottom"`（放回卡组），编号是手卡的，不算这张卡；`"banish"`（墓地的卡的编号，不算这张卡）、`"none"` -/
@@ -273,7 +276,7 @@ def oneTributeWay (s : State) (i : Nat) (pos : Position) (ts : List Nat) : Optio
 自己的效果加上代价的种类 `"costKind"`，场上的魔法陷阱卡的效果另外加上那张卡有几个这样的效果 `"effects"`；
 「从以下效果选择 1 个发动」的卡（`Card.alt`）加上发动的效果的编号 `"mode"`（第 1 个是 0），`"target"` 是那个效果的对象
 （`Target.split`） -/
-def Action.toJsonIn (s : State) (a : Action) : Json :=
+def Action.toJsonWith (s : State) (a : Action) : Json :=
   let tributes := fun (fromHand : Bool) (i : Nat) =>
     ((s.source fromHand i).map fun (c, _) => c.kind.cost.tributes).getD false
   let exiles := fun (fromHand : Bool) (i : Nat) =>
@@ -302,6 +305,7 @@ def Action.toJsonIn (s : State) (a : Action) : Json :=
   | .set i ts => (Action.toJson a).setObjVal! "way" (js (oneTributeWay s i .faceDown ts))
   | .proc i _ _ => (Action.toJson a).setObjVal! "costKind" (js (procCostKind s i))
   | .ignite i _ _ => (Action.toJson a).setObjVal! "costKind" (js (ignCostKind s i))
+  | .quick i _ _ => (Action.toJson a).setObjVal! "costKind" (js (quickCostKind s i))
   | .rise g i _ _ => (Action.toJson a).setObjVal! "costKind" (js (riseCostKind s g i))
   | .activateField i k t d =>
     let j := (Action.toJson a).setObjVal! "costKind" (js (fieldCostKind s i k))
@@ -312,13 +316,23 @@ def Action.toJsonIn (s : State) (a : Action) : Json :=
     | none => j
   | _ => Action.toJson a
 
+/-- 对手在主要阶段结束的时候发动只能在主要阶段发动的效果（`State.mainEnd`）：发动之后还在主要阶段 1 -/
+def endsMain (s : State) : Action → Bool
+  | .activate i _ _ => (s.handNow i).phase != s.phase
+  | .quick i _ _ => (s.quickNow i).phase != s.phase
+  | _ => false
+
+/-- 局面 `s` 里的动作：`Action.toJsonWith`；对手在主要阶段结束的时候发动的（`endsMain`）加上 `"mainEnd"` -/
+def Action.toJsonIn (s : State) (a : Action) : Json :=
+  if endsMain s a then (Action.toJsonWith s a).setObjVal! "mainEnd" (js true) else Action.toJsonWith s a
+
 def names (l : List Card) : Json := Json.arr (l.map (fun c => js c.name)).toArray
 
 def Monster.toJson (s : State) (side : Side) (m : Monster) : Json :=
   Json.mkObj [("id", js m.id), ("name", js m.name), ("pos", Position.toJson m.pos), ("atk", js (s.atkOf side m)),
     ("level", js m.level), ("def", js (s.defOf side m)), ("attacks", js m.attacks), ("zone", Zone.toJson m.zone),
     ("foreign", js m.foreign), ("summoned", js m.summoned), ("posChanged", js m.posChanged),
-    ("onceUsed", js m.onceUsed), ("atkBonus", js m.atkBonus), ("atkLoss", js m.atkLoss),
+    ("onceUsed", js m.onceUsed), ("quickUsed", js m.quickUsed), ("atkBonus", js m.atkBonus), ("atkLoss", js m.atkLoss),
     ("defBonus", js m.defBonus), ("defLoss", js m.defLoss), ("proofUsed", js m.proofUsed), ("token", js m.token),
     ("mats", Json.arr (m.xyzMats.map (fun (c, _) => js c.name)).toArray),
     ("matsForeign", Json.arr (m.xyzMats.map (fun (_, f) => js f)).toArray)]
@@ -376,6 +390,8 @@ def State.toJson (s : State) : Json :=
   Json.mkObj [("phase", Phase.toJson s.phase), ("firstTurn", js s.firstTurn), ("actor", Side.toJson s.actor),
     ("priority", Side.toJson s.priority),
     ("window", match s.window with | some e => Event.toJson e | none => Json.null), ("passes", js s.passes),
+    -- 对手现在可以发动只能在主要阶段发动的效果：ygopro 单独在主要阶段结束的时候（`TIMING_MAIN_END`）问他
+    ("mainEnd", js ((s.mainEnd true).phase != s.phase)),
     ("chain", Json.arr (s.chain.map (Link.toJson s)).toArray),
     ("pending", Json.arr (s.pending.map Pend.toJson).toArray), ("resolving", js s.resolving.isSome),
     ("battle", match s.battle with

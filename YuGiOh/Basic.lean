@@ -135,7 +135,7 @@
   不能连锁到反击陷阱上。开放状态下只有回合玩家能发动；对手在响应窗口里发动（哪一方的回合都可以，
   「对方回合也能发动」的效果在回合玩家的回合由对手发动）。「对方回合才能发动」的回合玩家不能发动，
   「这张卡被攻击的伤害计算时」只有这只怪兽是攻击对象时才能发动。代价（解放这张卡）在发动时支付，
-  作为代价送去墓地时诱发的效果在连锁结算之后再处理；「1 回合 1 次」和起动效果共用一个记录（`Monster.onceUsed`），
+  作为代价送去墓地时诱发的效果在连锁结算之后再处理；「1 回合 1 次」和起动效果各记各的（`Monster.quickUsed`），
   「这个卡名的效果 1 回合只能使用 1 次」（`QuickAbility.nameOnce`）和起动效果一样按卡名记；
   **必发**的诱发即时效果（`QuickAbility.forced`，死灵骑士）：有优先权的一方能发动它的时候只能发动它，
   不能放弃，也不能发动别的卡（`State.mustQuick`）；
@@ -191,7 +191,7 @@
     素材数合计正好等于连接标记。召唤成功之后打开响应窗口；
   * 融合、同调、连接的素材送去墓地（「从场上送去墓地时」的效果诱发；之后才召唤，所以「……时，可以……」的效果错过时点）；
     超量素材放在超量怪兽下面（`Monster.xyzMats`），不送去墓地，超量怪兽离场时（除外也一样）送去持有者的墓地；
-  * **取除超量素材**作为代价（`IgnCost.detach`、`QuickAbility.detach`）：超量素材不够就不能发动，取除哪几个由发动的一方选；
+  * **取除超量素材**作为代价（`IgnCost.detach`）：超量素材不够就不能发动，取除哪几个由发动的一方选；
     取除的素材送去持有者的墓地，这不是「从场上送去墓地」，什么都不诱发；超量怪兽变成里侧表示的话素材还在下面；
   * 超量怪兽和连接怪兽没有等级（`MonsterSpec.hasLevel`），按等级选的效果、同调和超量召唤都选不到；
     连接怪兽总是攻击表示：不能守备表示特殊召唤，不能改变表示形式，不能变成里侧表示；
@@ -233,7 +233,8 @@
   但是不处理效果（ygopro 的 `effect::is_activateable` 不看 `STATUS_DISABLED`）：发动时已经效果无效的话，
   解放自己作为代价、结算时不在场上了也不处理（`Link.negated`，ygopro 在支付代价之前给这一环 `EFFECT_DISABLE_CHAIN`）；
   发动之后才效果无效的话，结算时那只怪兽还在场上就不处理（`Link.mon`，`solve_chain` 里 `STATUS_DISABLED`
-  而且和这一环还有关系）：对着怪兽效果的发动连锁禁忌的圣杯，那个效果也不处理；离场之后变回原本的卡，
+  而且和这一环还有关系）：对着怪兽效果的发动连锁禁忌的圣杯，那个效果也不处理；在连锁上无效了、那只怪兽再离场的话
+  也不处理（`State.silent`，ygopro 的 `Duel.NegateRelatedChain`）；离场之后变回原本的卡，
   所以「被战斗破坏送去墓地时」「从场上送去墓地时」的效果照样处理；
 * **二重怪兽**（`MonsterSpec.gemini`）：表侧表示在场上、在墓地里的时候当作通常怪兽，没有效果（`Monster.doze`、`Card.lying`）；
   在手卡、卡组、除外的时候是效果怪兽。自己的主要阶段、开放状态下，可以用这回合的通常召唤把场上表侧表示的二重怪兽
@@ -455,6 +456,9 @@ structure MonsterFilter where
   notNames : List String := []
   /-- 只限没有效果的怪兽（`MonsterSpec.normal`、`MonsterSpec.plain`；ygopro 的 `not c:IsType(TYPE_EFFECT)`）。马骨的对价 -/
   noFx : Bool := false
+  /-- 只限有效果的、效果没有被无效的怪兽（「效果怪兽」：不是通常怪兽、没有效果的怪兽；ygopro 的
+  `aux.NegateEffectMonsterFilter`）。效果遮蒙者、突破技能 -/
+  fx : Bool := false
   /-- 衍生物以外的（`Monster.token`）。投人的巨魔（「衍生物以外的通常怪兽」：衍生物也是通常怪兽） -/
   noToken : Bool := false
   deriving Repr, DecidableEq
@@ -757,6 +761,17 @@ structure SumWhen where
   alt : NegAlt := .none
   deriving Repr, DecidableEq
 
+/-- 「以……为对象的……发动时」（`Chaining.aims`）：连锁上最后一环的对象（`State.shots`）是什么 -/
+inductive Aimed where
+  /-- 对象里有场上的满足 `f` 的怪兽（「对方」「自己」都是相对于发动的一方）；`only` 为真时正好以这 1 只怪兽为对象，
+  没有别的对象。暗之幻影、精神界恶魔（`only`） -/
+  | mon (f : MonsterFilter) (only : Bool := false)
+  /-- 对象里有场上的卡；`only` 为真时正好以场上的 1 张卡为对象。椿姬 提泰妮娅、自然地星狮（`only`） -/
+  | field (only : Bool := false)
+  /-- 对象里有发动的一方场上、墓地、除外状态的卡。圣刻天龙-九神龙 -/
+  | own
+  deriving Repr, DecidableEq
+
 /-- 「……发动时」的时点（`Trigger.chaining`）：连锁上最后一环是什么样的发动。卡的发动（魔法·陷阱卡、发动到灵摆区的
 灵摆怪兽卡：`Link.card` 是这张卡）要满足 `card`，怪兽的效果的发动（`Link.card` 是 `none`）要 `monster` 为真，
 魔法·陷阱卡的别的效果要 `other` 为真。
@@ -774,6 +789,8 @@ structure Chaining where
   battle : Bool := false
   /-- 伤害计算时不能发动（陷阱干扰阵：`ph>=PHASE_BATTLE_START and ph<=PHASE_DAMAGE`） -/
   notCalc : Bool := false
+  /-- 只限取对象的，对象要满足这个条件。力场、图坦假面、暗之幻影 -/
+  aims : Option Aimed := none
   deriving Repr, DecidableEq
 
 /-- 卡的效果什么时候能发动（「对方」都是相对于发动的一方） -/
@@ -819,6 +836,9 @@ inductive Trigger where
   | hurt (n : Nat)
   /-- 连锁上最后一环是 `k` 这样的发动时（`Chaining`）。陷阱干扰阵、铠甲破坏、魔力终了宣告、反击反击、威风堂堂 -/
   | chaining (k : Chaining)
+  /-- 对方的主要阶段（`battle` 为真时：对方的战斗阶段），别的和 `free` 一样：这一回合只有对手能发动。
+  回合玩家要进入战斗阶段的时候，主要阶段的还可以发动（`State.mainEnd`）。效果遮蒙者、命运英雄 匕首人（`battle`） -/
+  | foeTurn (battle : Bool)
   deriving Repr, DecidableEq
 
 /-- 战斗破坏的怪兽的哪个数值（`TrigEffect.foe`、`Effect.lost`）：原本攻击力（`half` 为真时一半，小数舍去）、原本守备力、
@@ -1316,6 +1336,17 @@ structure Lure where
   safe : Bool := false
   deriving Repr, DecidableEq
 
+/-- 发动无效时另外怎样（`Effect.negateActivation`） -/
+structure Negation where
+  /-- 发动的一方抽 1 张。魔宫的贿赂、无偿交换 -/
+  bribe : Bool := false
+  /-- 怪兽的效果的发动无效时不破坏那只怪兽。No.65 裁断魔人 -/
+  spare : Bool := false
+  deriving Repr, DecidableEq
+
+/-- 怪兽 `mon` 的效果的发动无效时，破坏的怪兽 -/
+def Negation.hits (z : Negation) (mon : Option Nat) : Option Nat := if z.spare then none else mon
+
 /-- 对攻击的怪兽（和攻击对象）做什么（`Effect.smite`） -/
 structure Smite where
   /-- 破坏攻击的怪兽；`false`：不破坏。神圣标枪 -/
@@ -1524,11 +1555,11 @@ inductive Effect where
   | shieldDraw (n : Nat)
   /-- 连锁上前一环的发动无效并破坏（`bribe` 为真时，发动它的一方抽 1 张，所以它的卡组要有卡才能发动）：魔法陷阱卡的话破坏那张卡，
   怪兽的效果的话破坏那只怪兽（还表侧表示在场上的话）。盗贼的七道具、魔宫的贿赂、死灵骑士、无偿交换 -/
-  | negateActivation (bribe : Bool)
+  | negateActivation (z : Negation)
   /-- 召唤之际（`Event.summoning`）：那次召唤的满足 `f` 的怪兽召唤无效，然后破坏（`fate`）。破坏的怪兽不是从场上
   送去墓地（还没有召唤成功）：「从场上离开时」「送去墓地时」的效果不诱发，灵摆怪兽也送去墓地，不算正规召唤过
   （`Card.proper`）；反转召唤被无效的怪兽本来就在场上，和别的效果破坏一样。时点是 `alt` 的发动时（`SumWhen.alt`）
-  的话，和 `negateActivation false` 一样：那个发动无效并破坏。
+  的话，和 `negateActivation {}` 一样：那个发动无效并破坏。
   神之宣告、升天之角笛、升天之黑角笛（破坏），混沌落穴（光·暗属性，除外），反冲（回到手卡） -/
   | negateSummon (f : MonsterFilter) (fate : Fate)
   /-- 发动时没有效果，只是把卡放到场上（场地魔法、永续魔法、永续陷阱） -/
@@ -2295,8 +2326,10 @@ inductive IgnCost where
   `send` 为真时不是解放，是送去墓地（和 `Cost.tribute` 的 `send` 一样）：链·射击手（1 只「链」怪兽）、
   盟军·次世代冷冻兵（1 只表侧表示的水属性「次世代」怪兽）、超热血球儿（这张卡以外的 1 只表侧表示的炎属性怪兽） -/
   | tribute (n : Nat) (f : MonsterFilter) (send : Bool := false)
-  /-- 解放这张卡，`send` 为真时把这张卡送去墓地。流氓佣兵部队、正义的同伴 海马侠；黑龙之雏（送去墓地） -/
-  | self (send : Bool := false)
+  /-- 解放这张卡，`send` 为真时把这张卡送去墓地，`ban` 为真时把这张卡除外（星际仙踪-稻草人）。流氓佣兵部队、正义的同伴 海马侠；黑龙之雏（送去墓地） -/
+  | self (send : Bool := false) (ban : Bool := false)
+  /-- 把这张卡和自己场上另外 1 只满足 `f` 的怪兽解放。自然叶脉、自然向日葵（「自然」怪兽） -/
+  | pair (f : MonsterFilter)
   /-- 取除这张卡的 `n` 个超量素材（取除哪几个由发动的一方选，见 `Action.ignite`）。手甲射手、超重型炮塔列车 古斯塔夫最大炮 -/
   | detach (n : Nat)
   /-- 丢弃 `n` 张满足 `f` 的手卡（丢弃哪几张由发动的一方选，见 `Action.ignite`；送去墓地，丢弃的卡的「被丢弃时」的效果诱发，
@@ -2364,7 +2397,7 @@ structure IgnAbility where
 def IgnCost.tributes : IgnCost → Bool
   | .none => false
   | .tribute n .. => decide (0 < n)
-  | .self _ => true
+  | .self .. | .pair _ => true
   | .detach _ | .discard .. | .payLP _ | .bottom .. | .banish .. => false
 
 /-- 代价里有取除超量素材（至少 1 个） -/
@@ -2395,33 +2428,50 @@ def IgnAbility.units (g : IgnAbility) : Nat :=
 structure QuickAbility where
   trigger : Trigger
   effect : Effect
-  /-- 代价是解放这张卡。零点守卫士、陷阱处理班 A组、魔力吸收球体 -/
-  tribute : Bool := false
-  /-- 代价是取除这张卡的这么多个超量素材（取除哪几个由发动的一方选，见 `Action.quick`）。龙卷龙、风纪宫司 祝词 -/
-  detach : Nat := 0
+  /-- 代价：和起动效果的一样（`IgnCost`）。解放这张卡（零点守卫士、陷阱处理班 A组、魔力吸收球体），取除超量素材
+  （取除哪几个由发动的一方选，见 `Action.quick`；龙卷龙、风纪宫司 祝词），解放别的怪兽（椿姬 提泰妮娅），
+  丢弃手卡（魔女术工匠·服装女巫），支付基本分（精神界恶魔），除外墓地的卡（炎热刀 日珥）…… -/
+  cost : IgnCost := .none
   /-- 「1 回合 1 次」（「表侧表示在场上只能使用 1 次」也一样：一回合之内没有区别）。雷魔神-桑迦 -/
   once : Bool := false
   /-- 「这个卡名的效果 1 回合只能使用 1 次」：和起动效果的 `IgnAbility.nameOnce` 一样按卡名记 -/
   nameOnce : Bool := false
   /-- 只在对方回合才能发动：这一回合只有对手能发动。魔力吸收球体、雷魔神-桑迦 -/
   oppTurn : Bool := false
+  /-- 只在自己回合才能发动：这一回合只有回合玩家能发动。鲜花骑士 -/
+  myTurn : Bool := false
   /-- 只在这张卡被攻击时才能发动。雷魔神-桑迦 -/
   attacked : Bool := false
-  /-- 只在主要阶段才能发动（哪一方的回合都可以；ygopro：`ph==PHASE_MAIN1 or ph==PHASE_MAIN2`）。娱乐伙伴 鞭子蛇 -/
+  /-- 只在以这张卡为对象的卡的发动、效果的发动时才能发动（连锁上最后一环的对象里有这张卡，`State.aimedAt`）。
+  内向尼特魔术师 -/
+  aimed : Bool := false
+  /-- 只对别的怪兽的效果的发动才能发动：不能连锁到这只怪兽自己的效果上。进化帝·蛙颌翼龙 -/
+  others : Bool := false
+  /-- 自己手卡 0 张的时候才能发动。炼狱龙 食人魔龙鬼 -/
+  noHand : Bool := false
+  /-- 只在主要阶段才能发动（哪一方的回合都可以；ygopro：`ph==PHASE_MAIN1 or ph==PHASE_MAIN2`）；对方要进入战斗阶段的时候
+  也可以（`State.mainEnd`）。娱乐伙伴 鞭子蛇、失乐之魔女 -/
   mainOnly : Bool := false
   /-- 必发（卡的文本是「发动」，没有「可以」）：能发动的时候必须发动，不能放弃，也不能做别的事
   （`State.mustQuick`）。死灵骑士 -/
   forced : Bool := false
+  /-- 代价 `IgnCost.discard` 是「从手卡送去墓地」，不是「丢弃」（和 `IgnAbility.send` 一样）。自然地星狮 -/
+  send : Bool := false
+  /-- 接着处理的效果（`Follow`）。英豪冠军 草薙剑王、No.65 裁断魔人 -/
+  follow : Option Follow := none
   deriving Repr, DecidableEq
 
-/-- 这只怪兽的这个诱发即时效果这回合只能发动一次：「1 回合 1 次」或者「这个卡名的效果 1 回合只能使用 1 次」 -/
+/-- 这只怪兽的这个诱发即时效果这回合只能发动一次：「1 回合 1 次」或者「这个卡名的效果 1 回合只能使用 1 次」，
+记在怪兽上（`Monster.quickUsed`：和起动效果的分开，鲜花女男爵两个效果这回合都能用） -/
 def QuickAbility.perCopy (q : QuickAbility) : Bool := q.once || q.nameOnce
 
-/-- 一回合里能发动的次数本来就有限：代价是解放这张卡或者取除超量素材，或者一回合只能发动一次 -/
-def QuickAbility.bounded (q : QuickAbility) : Bool := q.tribute || q.perCopy || decide (0 < q.detach)
+/-- 代价里有解放、取除超量素材或者丢弃手卡：能发动的次数本来就有限。不是这样的话发动要用掉 `Player.effectsLeft`
+（`QuickAbility.units`；「1 回合 1 次」的也是） -/
+def QuickAbility.bounded (q : QuickAbility) : Bool := q.cost.tributes || q.cost.detaches || q.cost.discards
 
-/-- 发动一次诱发即时效果用掉多少 `Player.effectsLeft`（和 `IgnAbility.units` 一样） -/
-def QuickAbility.units (q : QuickAbility) : Nat := q.effect.units + (!q.bounded).toNat
+/-- 发动一次诱发即时效果用掉多少 `Player.effectsLeft`：效果的、没有那样的代价的再加 1、后半句要再选一次卡的再加 1 -/
+def QuickAbility.units (q : QuickAbility) : Nat :=
+  q.effect.units + (!q.bounded).toNat + (q.follow.any Follow.picks).toNat
 
 /-- 发动的代价 -/
 inductive Cost where
@@ -2943,6 +2993,8 @@ inductive Gone where
   | released
   /-- 作为同调、连接、融合素材（`REASON_MATERIAL`） -/
   | material
+  /-- 作为代价除外（星际仙踪-稻草人）：不送去墓地，什么「送去墓地时」的效果都不诱发 -/
+  | exiled
   /-- 被送去墓地：不是破坏，也不是解放（只有 `REASON_COST`、`REASON_EFFECT`、`REASON_RULE`、`REASON_SPSUMMON`）。
   作为代价（马骨的对价）、因为效果（即神佛）、按规则（地磅计量） -/
   | sent
@@ -3245,6 +3297,9 @@ structure MonsterSpec where
   时点是 `Trigger.main` 的是从手卡发动的起动效果（速度 1）：自己的主要阶段、开放状态下，把这张卡丢弃
   （或者从手卡送去墓地）发动。守墓的司令官、电虫 -/
   handTrap : Option (Trigger × Effect) := none
+  /-- 手坑另外的代价（`CardKind.cost`）：「把这张卡和这张卡以外的 1 只天使族怪兽从手卡送去墓地」。
+  紫光之宣告者、绿光之宣告者、朱光之宣告者 -/
+  handCost : Cost := .none
   /-- 墓地发动的效果（`GraveFx`）：把墓地的这张卡除外发动。马头鬼、幻影骑士团 无声靴、疾行机人 竹马高跷 -/
   graveFx : Option GraveFx := none
   /-- 从手卡、墓地把自己特殊召唤的效果（`Rise`）。银河战士、僵尸带菌者 -/
@@ -3776,9 +3831,10 @@ structure Monster where
   doomed : Bool := false
   /-- 正在被规则破坏（得到控制权的怪兽放不下：ygopro 的 `REASON_RULE`）：送去墓地时「被卡的效果破坏」的效果不诱发 -/
   byRule : Bool := false
-  /-- 「1 回合 1 次」（或者「这个卡名的效果 1 回合只能使用 1 次」）的起动效果或诱发即时效果这回合已经发动过了
-  （一只怪兽的这两种效果共用这个记号） -/
+  /-- 「1 回合 1 次」（或者「这个卡名的效果 1 回合只能使用 1 次」）的起动效果这回合已经发动过了 -/
   onceUsed : Bool := false
+  /-- 「1 回合 1 次」（或者「这个卡名的效果 1 回合只能使用 1 次」）的诱发即时效果这回合已经发动过了 -/
+  quickUsed : Bool := false
   /-- 超量素材：超量召唤时放在这只怪兽下面的卡，和它是不是对手持有的（`true`：用死者苏生从对方墓地特殊召唤的怪兽
   作为素材）。这只怪兽离场时它们送去持有者的墓地（不是「从场上送去墓地」） -/
   xyzMats : List (Card × Bool) := []
@@ -4099,7 +4155,8 @@ inductive Event where
   「攻击宣言时」的卡不能发动，「被选择为攻击对象时」的可以。`n`：这次攻击第几次改变攻击对象（`Attack.turns`；
   接连改变两次的话是两个不同的窗口） -/
   | replayed (n : Nat)
-  /-- 进入了战斗阶段 -/
+  /-- 进入了战斗阶段（`State.toBattle`）；对方在这里还可以发动只能在主要阶段发动的效果，那样的话回合玩家回到主要阶段
+  （`State.mainEnd`） -/
   | battleStart
   /-- 伤害计算前 -/
   | damageCalc
@@ -4327,6 +4384,9 @@ structure State where
   不能发动」（`MonsterSpec.sumNoTraps`，`State.summonSuccess`）。连锁结算完（没有连锁的话双方都放弃了优先权）时
   去掉（`State.resolveFrom`） -/
   noTrapChain : Bool := false
+  /-- 这次连锁结算中效果被无效了的怪兽（发动的效果还在连锁上的）的编号：之后离场了，那个效果结算时也不处理
+  （`State.silence`、`State.monNegated`；ygopro 的 `Duel.NegateRelatedChain`）。连锁结算完清空 -/
+  silent : List Nat := []
   /-- 这个战斗阶段最后宣言攻击的怪兽的编号（ygopro 的 `core.attacker`：攻击结束以后也不清空，下一次攻击宣言时换掉，
   战斗阶段结束时清空，`State.endBattlePhase`）。古代的机械巨人的「这张卡攻击的场合」看它（`State.stLock`） -/
   lastAttacker : Option Nat := none

@@ -65,7 +65,8 @@ import YuGiOh.Basic
 * 效果无效（`Monster.negate`）：「特殊召唤，但效果无效」（苏生的 `neg`、`SummonFrom.negate`）放到场上的怪兽
   一开始就是效果无效的（「特殊召唤成功时」的效果照样诱发）；禁忌的圣杯（`Pump.negate`）结算时那只怪兽表侧表示的话
   攻击力上升、效果无效。效果无效的怪兽照样能发动效果，但是不处理（发动时记下 `Link.negated`）；连锁上怪兽在场上
-  发动的效果（`Link.mon`）结算时，那只怪兽还在场上、效果已经无效的话也不处理效果（`State.monNegated`）。
+  发动的效果（`Link.mon`）结算时，那只怪兽还在场上、效果已经无效的话也不处理效果（`State.monNegated`），
+  结算前面的环时无效了、之后离场的话也一样（`State.silence`）。
 * 「这张卡被丢弃去墓地时」（`TrigWhen.discarded`、`Card.discardFires`）：作为发动的代价丢弃（`State.pushLink`、
   `State.ignite`：和解放的怪兽一样等这一环结算之后发动），召唤规则的特殊召唤的代价丢弃（诡术师，`State.procSummon`），
   效果丢弃（天使的施舍、手札抹杀、变形壶：结算时加进 `pending`）。「从手卡送去墓地」的代价不是丢弃
@@ -832,6 +833,10 @@ def Player.mute (p : Player) (m : Monster) : Bool := p.oaths.any (·.noDeclare) 
 （ygopro 的 `Auxiliary.EnableDualAttribute`） -/
 def Monster.isType (m : Monster) (k : MonType) : Bool := m.spec.isType k && !(k == .normal && m.asleep && !m.faceUp)
 
+/-- 有效果、效果没有被无效的怪兽（`MonsterFilter.fx`）：不是通常怪兽（没有再度召唤的二重怪兽也是通常怪兽），
+不是没有效果的额外卡组怪兽、仪式怪兽，效果没有被无效 -/
+def Monster.active (m : Monster) : Bool := !(m.isType .normal || m.spec.plain || m.muted)
+
 /-- `who` 一方的卡的条件 `f` 对 `side` 一方的怪兽 `m` 成立吗（不看攻击力） -/
 def MonsterFilter.matches (f : MonsterFilter) (who side : Side) (m : Monster) : Bool :=
   (f.faceDown || m.faceUp) && (f.races.isEmpty || f.races.contains m.spec.race) &&
@@ -848,7 +853,7 @@ def MonsterFilter.matches (f : MonsterFilter) (who side : Side) (m : Monster) : 
      | some k => m.isType k
      | none => true) && f.notType.all (fun k => !m.isType k) && !f.notNames.contains m.name &&
     (!f.noMats || m.xyzMats.isEmpty) && (!f.mats || !m.xyzMats.isEmpty) &&
-    (!f.noFx || m.isType .normal || m.spec.plain) && (!f.noToken || !m.token) &&
+    ((!f.noFx || m.isType .normal || m.spec.plain) && (!f.fx || m.active)) && (!f.noToken || !m.token) &&
     f.maxRank.all (fun n => decide (m.spec.rank ≤ n)) &&
     match f.side with
     | some r => side == (if r == .mine then who else who.other)
@@ -2764,8 +2769,8 @@ def State.resolve (s : State) (who : Side) (e : Effect) (r : Option Ref) (x : Op
       if m.faceUp then
         Monster.doze { m with
                  pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0, own := {}, proofUsed := 0,
-                 onceUsed := m.onceUsed && m.spec.keepsOnce, comboed := false, twice := false, wave := false,
-                 limit := .free, fatk := none, fdfn := none,
+                 onceUsed := m.onceUsed && m.spec.keepsOnce, quickUsed := m.quickUsed && m.spec.keepsOnce,
+                 comboed := false, twice := false, wave := false, limit := .free, fatk := none, fdfn := none,
                  batk := none, bdfn := none, lvs := [], made := none, wards := [],
                  immunes := [],
                  grips := m.grips.filter (·.2.isNone), noTribute := false, noRelease := false, direct := false,
@@ -3737,12 +3742,14 @@ def State.watchOff (s : State) (l : Link) : Bool :=
 
 /-- 在场上发动的怪兽效果（`Link.mon`）不处理：发动时效果已经无效（`Link.negated`，ygopro 的 `add_chain`
 在支付代价之前给这一环 `EFFECT_DISABLE_CHAIN`，那只怪兽离场了也还在），或者那只怪兽还在场上、效果已经无效
-（ygopro 的 `solve_chain`：发动效果的卡 `STATUS_DISABLED`，和这一环还有关系）；
+（ygopro 的 `solve_chain`：发动效果的卡 `STATUS_DISABLED`，和这一环还有关系），或者这次连锁结算前面的环时无效了、
+之后离场了（`State.silence`）；
 墓地里效果无效了的怪兽（`Card.dull`）把自己特殊召唤的效果；
 场上的魔法陷阱卡自己的效果（`State.baseOff`）、怪兽看别的卡的诱发效果（`State.watchOff`）不处理的时候也算 -/
 def State.monNegated (s : State) (l : Link) : Bool :=
   (match l.mon with
-    | some id => l.negated || (s.me.monsters ++ s.opp.monsters).any fun m => m.id == id && m.muted
+    | some id => l.negated || s.silent.contains id ||
+      (s.me.monsters ++ s.opp.monsters).any fun m => m.id == id && m.muted
     | none => l.rise.any fun x => x.card.dull.isSome) || s.baseOff l || s.watchOff l
 
 /-- 结算时效果被无效的陷阱卡（`State.trapsOff`）：不处理效果，发动没有被无效（这回合发动过的卡名、誓约照样算）。
@@ -3819,15 +3826,15 @@ def State.resolveBody (s : State) (neg : List Nat) (pos : Nat) (l : Link) : Stat
     | some e => (((s.lift l).resolveOn l.who e.toEffect l.ref l.source).unlift s l, neg)
     | none =>
       match l.effect, l.ref with
-      | .negateActivation bribe, some (.link k victim mon) =>
-        let s := if bribe then s.modifyPlayer victim (·.draw 1) else s
-        -- 怪兽的效果的发动无效的话，「那只怪兽破坏」
-        let s := match mon with
+      | .negateActivation z, some (.link k victim mon) =>
+        let s := if z.bribe then s.modifyPlayer victim (·.draw 1) else s
+        -- 怪兽的效果的发动无效的话，「那只怪兽破坏」（`Negation.spare`：不破坏）
+        let s := match z.hits mon with
           | some id => s.destroyFaceUp id l.source
           | none => s
         (s.finishLink l, k :: neg)
       | .negateSummon _ _, some (.link k _ mon) =>
-        -- 神之宣告这些卡的另一个时点（`SumWhen.alt`）：和 `negateActivation false` 一样
+        -- 神之宣告这些卡的另一个时点（`SumWhen.alt`）：和 `negateActivation {}` 一样
         let s := match mon with
           | some id => s.destroyFaceUp id l.source
           | none => s
@@ -4887,17 +4894,25 @@ def State.sequel (t s : State) (neg : List Nat) (pos : Nat) (l : Link) : Option 
     | _ => none
   | none => none
 
+/-- 连锁的一环结算之后：连锁上有怪兽发动的效果（`Link.mon`），那只怪兽还在场上、效果已经无效的话，记下它的编号（`State.silent`）。
+它在下面的环结算时离场的话，它的效果也不处理（`State.monNegated`）。ygopro 里是把效果无效的卡给那只怪兽的各环
+`EFFECT_DISABLE_CHAIN`（`Duel.NegateRelatedChain`），离场时不重置；少数几张卡的脚本没有这一句（No.25 重装光学摄影机 焦点之力、
+霞鸟 辉剑鸟、狮面草的鬃毛、最后的进军），模型里一样 -/
+def State.silence (s : State) : State :=
+  { s with silent := s.silent ++ (s.chain.filterMap Link.mon).filter fun id =>
+      !s.silent.contains id && (s.me.monsters ++ s.opp.monsters).any fun m => m.id == id && m.muted }
+
 /-- 结算连锁的第 `pos` 环 `l`：之前结算的各环诱发的「……时，可以……」的效果错过时点（这一环的结算发生在后面）；
 处理效果，特殊召唤的怪兽变成攻击对象的话马上变（`State.lured`）；这一环让怪兽离场了、特殊召唤了怪兽、把手卡或者卡组的卡
 送去墓地了的话，场上的卡看它们的效果、送去墓地的卡自己的效果诱发（`State.linkLosses`、`State.landed`、`State.linkSpills`、
 `State.notice`）；有后半句的话接着处理（`State.followed`）；
-作为这一环发动的代价离场的怪兽诱发的效果加入 `pending`（连锁结算完之后发动）；最后看控制权（`State.regrip`）
-和进行中的攻击（`State.stopAttack`） -/
+作为这一环发动的代价离场的怪兽诱发的效果加入 `pending`（连锁结算完之后发动）；最后看控制权（`State.regrip`）、
+进行中的攻击（`State.stopAttack`）和效果无效了的怪兽（`State.silence`） -/
 def State.resolveLink (s : State) (neg : List Nat) (pos : Nat) (l : Link) : State × List Nat :=
   let r := s.missTiming.linkBody neg pos l
   let t := ((r.1.lured s.nextId l).notice
     (r.1.linkLosses l ++ r.1.landed s.nextId l ++ r.1.linkSpills s l.who l.effect)).forget
-  (((t.followed s neg pos l).addPending l.after).regrip.stopAttack, r.2)
+  (((t.followed s neg pos l).addPending l.after).regrip.stopAttack.silence, r.2)
 
 /-- 伤害计算后诱发的效果处理完了：记下要被战斗破坏的怪兽（`Monster.doomed`）还在场上的话，这时才被战斗破坏
 （`Monster.byBattle`、`State.battleBreak`） -/
@@ -5076,7 +5091,7 @@ def State.needsChoice (s : State) (neg : List Nat) (pos : Nat) (l : Link) : Bool
 def State.resolveFrom (s : State) (neg : List Nat) : List Link → State
   | [] =>
     let t := { s with chain := [], window := none, priority := .mine, passes := 0, resolving := none, graveOut := [],
-                      banOut := [], leaving := [], noTrapChain := false }
+                      banOut := [], leaving := [], noTrapChain := false, silent := [] }
     match s.window with
     | some (.summoning ids kind later fires) => t.finishSummon ids kind later fires
     | w => t.afterWindow w
@@ -5178,8 +5193,9 @@ def CardKind.speed : CardKind → Nat
   | .spell t .. => if t == .quick then 2 else 1
   | .trap t .. => if t == .counter then 3 else 2
 
+/-- 发动这种卡的代价。手坑（从手卡发动的怪兽的效果）的代价是把这张卡丢弃（`Player.leave`），另外还有 `MonsterSpec.handCost` -/
 def CardKind.cost : CardKind → Cost
-  | .monster _ => .none
+  | .monster m => m.handCost
   | .spell _ _ c _ => c
   | .trap _ _ _ c _ => c
 
@@ -5219,6 +5235,51 @@ def State.summonedNow (s : State) (special : Bool) : Option (List Monster) :=
 /-- 召唤的怪兽里有表侧表示、攻击力 `minAtk` 以上的吗（`State.summonedNow`） -/
 def State.summonedAtk (s : State) (ms : List Monster) (minAtk : Nat) : Bool :=
   ms.any fun m => m.faceUp && decide (minAtk ≤ s.atkOf .mine m)
+
+/-- 连锁上的一环以之为对象的 1 张卡（`State.shots`） -/
+structure Shot where
+  /-- 在哪一方的场上、墓地、除外状态 -/
+  side : Side
+  /-- 是场上的卡 -/
+  field : Bool := false
+  /-- 是场上的怪兽的话，是哪一只 -/
+  mon : Option Monster := none
+
+/-- 场上编号是 `id` 的卡，作为对象（`Shot`） -/
+def State.shotAt (s : State) (id : Nat) : List Shot :=
+  match s.findMon id with
+  | some (w, m) => [{ side := w, field := true, mon := some m }]
+  | none => ((s.me.spellTraps.filter (·.id == id)).map fun _ => { side := .mine, field := true }) ++
+      (s.opp.spellTraps.filter (·.id == id)).map fun _ => { side := .opp, field := true }
+
+/-- 效果 `e` 这一环记着的 `r` 里，作为对象的场上的卡的编号：有的效果把发动的怪兽自己也记着（`TrigEffect.withSelf`、
+`TrigEffect.selfRef`、`Effect.quickRef`），那不是对象 -/
+def Effect.aimIds (e : Effect) : Ref → List Nat
+  | .monster id | .spellTrap id | .take id _ => [id]
+  | .cards ids =>
+    match e with
+    | .setStat z => if z.withSelf then ids.take 1 else ids
+    | .sendMonster h => if h.toll.isSome then ids.take 1 else ids
+    | _ => ids
+  | .swap a _ b _ => if e == .swapSelf then [b] else [a, b]
+  | _ => []
+
+/-- **连锁上的一环 `l` 的对象**（ygopro 的 `CHAININFO_TARGET_CARDS`；不取对象的效果没有：`Effect.aims`） -/
+def State.shots (s : State) (l : Link) : List Shot :=
+  if l.effect.aims then
+    match l.ref with
+    | some (.grave side ..) | some (.banished side ..) => [{ side }]
+    | some (.graves mine opp) => (mine.map fun _ => { side := .mine }) ++ opp.map fun _ => { side := .opp }
+    | some r => (l.effect.aimIds r).flatMap s.shotAt
+    | none => []
+  else []
+
+/-- 对象 `xs` 是 `a` 说的那样吗（`who` 是要发动的一方） -/
+def Aimed.ok (a : Aimed) (who : Side) (xs : List Shot) : Bool :=
+  match a with
+  | .mon f only => (!only || xs.length == 1) && xs.any fun x => x.mon.any (f.matches who x.side)
+  | .field only => (!only || xs.length == 1) && xs.any (·.field)
+  | .own => xs.any (·.side == who)
 
 /-- `who` 现在满足 `tr` 这个时点吗 -/
 def State.triggerOk (s : State) (who : Side) : Trigger → Bool
@@ -5287,11 +5348,14 @@ def State.triggerOk (s : State) (who : Side) : Trigger → Bool
   | .chaining k =>
     (!k.battle || s.phase == .battle) && (!k.notCalc || s.window != some .damageCalc) &&
       match s.chain with
-      | l :: _ => (!k.opp || l.who != who) &&
+      | l :: _ => (!k.opp || l.who != who) && k.aims.all (·.ok who (s.shots l)) &&
         match l.card with
         | some c => k.card.any (·.matches c)
         | none => if l.spellFx then k.other else k.monster
       | [] => false
+  | .foeTurn battle =>
+    who == .opp && (s.phase == .battle) == battle && s.window != some .damageCalc &&
+      s.window != some (.trigger true) && s.window != some .replay && s.lostNow.isNone && !s.summoning
 
 /-- `who` 现在能从手卡（`fromHand`）或者魔法与陷阱区发动这种卡吗（不考虑速度、代价和对象） -/
 def State.timingOk (s : State) (who : Side) (fromHand : Bool) : CardKind → Bool
@@ -5602,11 +5666,11 @@ def State.refFor (s : State) (who : Side) : Effect → Option Target → Option 
   | .noBattleDamage, none => if s.takesBattleDamage who then some none else none
   | .shieldDraw n, none =>
     if s.takesBattleDamage who && decide (n ≤ (s.player who).deck.length) then some none else none
-  | .negateActivation bribe, none =>
+  | .negateActivation z, none =>
     match s.chain with
     | l :: _ =>
       -- 魔宫的贿赂、无偿交换：发动的一方要能抽 1 张
-      if !bribe || !(s.player l.who).deck.isEmpty then some (some (.link (s.chain.length - 1) l.who l.mon))
+      if !z.bribe || !(s.player l.who).deck.isEmpty then some (some (.link (s.chain.length - 1) l.who l.mon))
       else none
     | [] => none
   | .nothing, none => some none
@@ -5796,7 +5860,7 @@ def State.refFor (s : State) (who : Side) : Effect → Option Target → Option 
     -- 召唤之际：那次召唤里有满足条件的怪兽（混沌落穴：光·暗属性）
     | some (.summoning ids _ _ _), [] =>
       if s.me.monsters.any fun m => ids.contains m.id && f.matches who .mine m then some none else none
-    -- 另一个时点（神之宣告：魔法·陷阱卡的发动）：和 `negateActivation false` 一样
+    -- 另一个时点（神之宣告：魔法·陷阱卡的发动）：和 `negateActivation {}` 一样
     | _, l :: _ => some (some (.link (s.chain.length - 1) l.who l.mon))
     | _, [] => none
   | _, _ => none
@@ -5856,13 +5920,13 @@ def Cost.discarded (c : Cost) (d : List Nat) (p : Player) : List Card :=
 
 /-- `who` 一方发动第 `i` 只怪兽的效果、支付代价之后的局面：这只怪兽变成 `use`（用掉「1 回合 1 次」这些），
 然后解放 `ts` 这几只怪兽（送去墓地，连着它们的卡也送去墓地；活死人的呼声、六芒星之咒缚留在场上，`State.release`；
-`why` 是 `Gone.sent` 的话不是解放，是送去墓地）。它们诱发的效果、场上的卡看它们的效果（`State.mourn`）在 `pending` 里 -/
+`why` 是 `Gone.sent` 的话不是解放，是送去墓地；是 `Gone.exiled` 的话是除外）。它们诱发的效果、场上的卡看它们的效果（`State.mourn`）在 `pending` 里 -/
 def State.payCost (s : State) (who : Side) (i : Nat) (use : Monster → Monster) (ts : List Nat)
     (why : Gone := .released) : State :=
   let s1 := s.modifyPlayer who fun p => { p with monsters := updateAt use p.monsters i }
   let tributes := pickIdxs ts (s1.player who).monsters
   let s2 := s1.modifyPlayer who fun p => { p with monsters := dropIdxs ts p.monsters }
-  (((s2.releaseWith (tributes.map Monster.id) true s.auraOff).toGrave who tributes false false why).detach
+  (((s2.releaseWith (tributes.map Monster.id) true s.auraOff).toGrave who tributes (why == .exiled) false why).detach
     (SetCard.attachedTo (tributes.map Monster.id))).mourn
 
 /-- 作为代价解放第 `d` 只怪兽（`Cost.tribute`）：和起动效果的代价一样（`State.payCost`，没有发动效果的怪兽）：
@@ -6154,26 +6218,36 @@ def State.activateGrave (s : State) (i : Nat) (t : Option Target) (d : List Nat)
 
 /-! ## 通常召唤和盖放 -/
 
-/-- 时点是「怪兽召唤之际」、能无效 `kind` 这种召唤的陷阱卡（`Trigger.summoning`） -/
-def Card.negates (c : Card) (kind : SumKind) : Bool :=
-  match c.kind with
-  | .trap _ (.summoning w) .. =>
+/-- 时点 `tr` 是「怪兽召唤之际」（`Trigger.summoning`），`kind` 这种召唤的时候能发动 -/
+def Trigger.negates (tr : Trigger) (kind : SumKind) : Bool :=
+  match tr with
+  | .summoning w =>
     match kind with
     | .normal | .again => w.normal
     | .flip => w.flip
     | .special _ => w.special
   | _ => false
 
+/-- 时点是「怪兽召唤之际」、能无效 `kind` 这种召唤的陷阱卡 -/
+def Card.negates (c : Card) (kind : SumKind) : Bool :=
+  match c.kind with
+  | .trap _ tr .. => tr.negates kind
+  | _ => false
+
+/-- 有「怪兽召唤之际」、能无效 `kind` 这种召唤的诱发即时效果的表侧表示的怪兽（进化帝·半鸟龙） -/
+def Monster.negates (m : Monster) (kind : SumKind) : Bool :=
+  m.faceUp && m.spec.quick.any (·.trigger.negates kind)
+
 /-- 怪兽 `spec`（解放 `ms`）是解放 `Hold.raised` 的怪兽上级召唤的吗（`Monster.proven`；看卡上写的样子，`Monster.toCard`，
 和 `TrigWhen.raised` 一样） -/
 def MonsterSpec.provenBy (spec : MonsterSpec) (ms : List Monster) : Bool :=
   (spec.hold.bind (·.raised)).any fun f => ms.any fun m => f.matches m.toCard
 
-/-- 召唤之后要打开召唤之际的窗口吗：对方魔法与陷阱区里有盖放的、能无效这种召唤的卡（`Card.negates`；
-代价、条件这些不看，窗口打开了也可以什么都不发动）。没有的话直接召唤成功，和以前一样。
+/-- 召唤之后要打开召唤之际的窗口吗：对方魔法与陷阱区里有盖放的、能无效这种召唤的卡（`Card.negates`），
+或者对方场上有这样的怪兽（`Monster.negates`；代价、条件这些不看，窗口打开了也可以什么都不发动）。没有的话直接召唤成功，和以前一样。
 `sure`：「这张卡的通常召唤不会被无效」（`MonsterSpec.sureSummon`） -/
 def State.negatable (s : State) (kind : SumKind) (sure : Bool := false) : Bool :=
-  !sure && s.opp.spellTraps.any fun c => !c.faceUp && c.card.negates kind
+  !sure && ((s.opp.spellTraps.any fun c => !c.faceUp && c.card.negates kind) || s.opp.monsters.any (·.negates kind))
 
 /-- 打开召唤之际的窗口（`Event.summoning`）：`s` 是怪兽已经放到场上之后的局面，`s0` 是召唤之前的。
 「这回合召唤过」「这回合的特殊召唤」还不算（召唤成功时才记下，`State.finishSummon`），先回到召唤之前的样子；
@@ -6840,8 +6914,9 @@ def State.pendStep (s : State) (p : Pend) (ps : List Pend) : Action → Option S
 
 /-! ## 起动效果 -/
 
-/-- 作为代价离场的怪兽离场的原因：解放，或者（`send`）送去墓地 -/
+/-- 作为代价离场的怪兽离场的原因：解放，（`send`）送去墓地，或者（`ban`）除外 -/
 def IgnCost.why : IgnCost → Gone
+  | .self _ true => .exiled
   | .tribute _ _ true | .self true => .sent
   | _ => .released
 
@@ -6868,23 +6943,28 @@ def IgnCost.handCost : IgnCost → Cost
   | .banish n f => .banishGY n f 0
   | _ => .none
 
-/-- 发动第 `i` 只怪兽的起动效果，代价是 `c`，解放 `ts`（或者取除第 `ts` 个超量素材、丢弃第 `ts` 张手卡）合法吗 -/
-def State.ignTributesOk (s : State) (i : Nat) (c : IgnCost) (ts : List Nat) : Bool :=
+/-- `who` 一方发动第 `i` 只怪兽的起动效果（诱发即时效果），代价是 `c`，解放 `ts`（或者取除第 `ts` 个超量素材、
+丢弃第 `ts` 张手卡）合法吗。「这张卡和另外 1 只……」（`IgnCost.pair`）的 `ts` 里也有这张卡（编号从小到大） -/
+def State.ignTributesOk (s : State) (i : Nat) (c : IgnCost) (ts : List Nat) (who : Side := .mine) : Bool :=
   match c with
   | .none => ts.isEmpty
-  | .self send => ts == [i] && (s.me.monsters[i]?).all (·.payable send)
+  | .self send ban => ts == [i] && ((s.player who).monsters[i]?).all fun m => ban || m.payable send
+  | .pair f =>
+    strictlyIncreasing ts && ts.all (· < (s.player who).monsters.length) && ts.length == 2 && ts.contains i &&
+      (pickIdxs ts (s.player who).monsters).all (·.payable) &&
+      (pickIdxs (ts.filter (· != i)) (s.player who).monsters).all (f.matches who who)
   | .tribute n f send =>
-    strictlyIncreasing ts && ts.all (· < s.me.monsters.length) && ts.length == n && decide (n ≤ 2) &&
-      ((pickIdxs ts s.me.monsters).all fun m => f.matches .mine .mine m && m.payable send) &&
+    strictlyIncreasing ts && ts.all (· < (s.player who).monsters.length) && ts.length == n && decide (n ≤ 2) &&
+      ((pickIdxs ts (s.player who).monsters).all fun m => f.matches who who m && m.payable send) &&
       !(f.others && ts.contains i)
   | .detach n =>
-    match s.me.monsters[i]? with
+    match (s.player who).monsters[i]? with
     | some m => m.detachOk n ts
     | none => false
-  | .discard n f => (Cost.discard n f).ok s.me ts
-  | .payLP n => (Cost.payLP n).ok s.me ts
-  | .bottom n f => (Cost.bottom n f).ok s.me ts
-  | .banish n f => (Cost.banishGY n f 0).ok s.me ts
+  | .discard n f => (Cost.discard n f).ok (s.player who) ts
+  | .payLP n => (Cost.payLP n).ok (s.player who) ts
+  | .bottom n f => (Cost.bottom n f).ok (s.player who) ts
+  | .banish n f => (Cost.banishGY n f 0).ok (s.player who) ts
 
 /-- 起动效果的效果；`atk` 是解放的怪兽在场上的攻击力（加起来），`own` 是发动的怪兽自己的攻击力 -/
 def IgnEffect.eval (e : IgnEffect) (atk : Nat) (own : Nat := 0) : TrigEffect :=
@@ -6913,16 +6993,20 @@ def State.detachMats (s : State) (who : Side) (i : Nat) (ds : List Nat) : State 
       fun p => { p with grave := p.grave ++ (mats.filter fun x => x.2).map Prod.fst }
   | none => s
 
-/-- 发动第 `i` 只怪兽的起动效果 `g`、支付代价（解放 `ts`，或者取除第 `ts` 个超量素材，或者丢弃第 `ts` 张手卡）之后的局面：
-丢弃的手卡送去墓地（`Cost.pay`；它们「被丢弃时」的效果由 `State.ignite` 放到连锁的这一环上），
-用掉「1 回合 1 次」，「发动的回合不能攻击」的话记下来，解放的怪兽送去墓地（连着它们的卡也送去墓地，活死人的呼声、六芒星之咒缚除外），
-取除的超量素材送去持有者的墓地；有誓约的话记下来（`Player.swearOath`），
-用掉 `Player.effectsLeft`（`IgnAbility.units`）。
-解放的怪兽诱发的效果在 `pending` 里（`State.ignite` 再把它们放到连锁的这一环上） -/
+/-- `who` 一方发动第 `i` 只怪兽的效果、支付代价 `c`（解放 `ts`，或者取除第 `ts` 个超量素材，或者丢弃第 `ts` 张手卡）
+之后的局面：用掉 `n` 次 `Player.effectsLeft`；丢弃的手卡送去墓地（`Cost.pay`；它们「被丢弃时」的效果由 `State.ignite`、
+`State.quickEffect` 放到连锁的这一环上），这只怪兽变成 `use`（用掉「1 回合 1 次」这些），
+取除的超量素材送去持有者的墓地，解放的怪兽送去墓地（连着它们的卡也送去墓地，活死人的呼声、六芒星之咒缚留在场上）。
+解放的怪兽诱发的效果在 `pending` 里（之后再放到连锁的这一环上） -/
+def State.payAct (s : State) (who : Side) (i n : Nat) (use : Monster → Monster) (c : IgnCost) (ts : List Nat) :
+    State :=
+  (((s.modifyPlayer who (·.spend n)).modifyPlayer who (c.handCost.pay ts)).detachMats who i (c.detachIdxs ts)).payCost
+    who i use (c.tributeIdxs ts) c.why
+
+/-- 发动第 `i` 只怪兽的起动效果 `g`、支付代价之后的局面（`State.payAct`）：「发动的回合不能攻击」的话记下来
+（`IgnAbility.use`），有誓约的话记下来（`Player.swearOath`） -/
 def State.payIgn (s : State) (i : Nat) (g : IgnAbility) (ts : List Nat) : State :=
-  ((((s.modifyPlayer .mine (·.spend g.units)).modifyPlayer .mine (g.cost.handCost.pay ts)).detachMats .mine i
-    (g.cost.detachIdxs ts)).payCost .mine i g.use (g.cost.tributeIdxs ts) g.cost.why).modifyPlayer .mine
-      (·.swearOath g.oath)
+  (s.payAct .mine i g.units g.use g.cost ts).modifyPlayer .mine (·.swearOath g.oath)
 
 /-- 起动效果 `e` 对发动它的怪兽 `m` 自己的条件：「把这张卡变成里侧守备表示」的要 `MonsterSpec.canTurnSet`；
 「这张卡可以攻击 2 次」的要还能进入战斗阶段（`State.canEnterBP`），这只怪兽还不能攻击 2 次（`State.maxAttacks` 是 1；
@@ -7005,54 +7089,62 @@ def State.ignite (s : State) (i : Nat) (ts : List Nat) (t : Option Target) : Opt
 /-! ## 诱发即时效果 -/
 
 /-- 发动诱发即时效果 `q` 的怪兽：用掉「1 回合 1 次」 -/
-def QuickAbility.use (q : QuickAbility) (m : Monster) : Monster := { m with onceUsed := m.onceUsed || q.perCopy }
+def QuickAbility.use (q : QuickAbility) (m : Monster) : Monster := { m with quickUsed := m.quickUsed || q.perCopy }
 
-/-- 诱发即时效果的代价解放的怪兽：解放这张卡的话是 `[i]` -/
-def QuickAbility.tributes (q : QuickAbility) (i : Nat) : List Nat := if q.tribute then [i] else []
+/-- 连锁上最后一环的对象里有怪兽 `m` 吗（`State.shots`） -/
+def State.aimedAt (s : State) (m : Monster) : Bool :=
+  match s.chain with
+  | l :: _ => (s.shots l).any fun x => x.mon.any (·.id == m.id)
+  | [] => false
 
-/-- `who` 一方发动第 `i` 只怪兽的诱发即时效果 `q`、支付代价（取除第 `ds` 个超量素材）之后的局面 -/
-def State.payQuick (s : State) (who : Side) (i : Nat) (q : QuickAbility) (ds : List Nat) : State :=
-  ((s.modifyPlayer who (·.spend q.units)).detachMats who i ds).payCost who i q.use (q.tributes i)
+/-- `who` 一方发动第 `i` 只怪兽的诱发即时效果 `q`、支付代价（`State.payAct`）之后的局面 -/
+def State.payQuick (s : State) (who : Side) (i : Nat) (q : QuickAbility) (ts : List Nat) : State :=
+  s.payAct who i q.units q.use q.cost ts
 
-/-- `who` 现在满足诱发即时效果 `q` 的条件吗（`m` 是这只怪兽，要被战斗破坏了的话不能发动：`Monster.doomed`）：时点，
-「对方回合」，「主要阶段」，「这张卡被攻击时」，没有「不能发动……」的限制（`State.gagged`） -/
+/-- `who` 现在满足诱发即时效果 `q` 的条件吗（`m` 是这只怪兽，要被战斗破坏了的话不能发动：`Monster.doomed`；
+召唤之际的怪兽还没有召唤成功，也不能发动：`State.summoningIds`）：时点，
+「对方回合」，「自己回合」，「主要阶段」，「这张卡被攻击时」，「以这张卡为对象的」（`State.aimedAt`），「别的怪兽的」，
+「自己手卡 0 张」，没有「不能发动……」的限制（`State.gagged`） -/
 def State.quickOk (s : State) (who : Side) (m : Monster) (q : QuickAbility) : Bool :=
   !m.doomed && !s.gagged who .monster && s.triggerOk who q.trigger && (!q.oppTurn || who == .opp) &&
     (!q.mainOnly || s.phase != .battle) &&
     (!q.attacked ||
       match s.battle with
       | some b => b.target == some m.id
-      | none => false)
+      | none => false) &&
+    ((!q.myTurn || who == .mine) && (!q.aimed || s.aimedAt m) &&
+      (!q.others || s.chain.head?.all (·.mon != some m.id)) && (!q.noHand || (s.player who).hand.isEmpty) &&
+      !s.summoningIds.contains m.id)
 
 /-- 有优先权的一方发动自己第 `i` 只怪兽的诱发即时效果，对象是 `t`（支付代价**之后**的场上的位置），
-代价是取除超量素材的话取除第 `ds` 个（正好是代价写的个数）。
+代价和起动效果的一样（`State.ignTributesOk`）：解放第 `ts` 只怪兽，取除第 `ts` 个超量素材，丢弃第 `ts` 张手卡……
 
 开放状态下只有回合玩家能发动（和发动卡一样）。怪兽要表侧表示；满足时点；速度 2，不能连锁到反击陷阱上；
 「1 回合 1 次」的这回合还没发动过；「这个卡名的效果 1 回合只能使用 1 次」的这回合发动的一方的同名卡还没发动过这个效果；
 这回合不能发动这个卡名的效果时不能发动。
-发动之后加入连锁，没有窗口的话打开一个，优先权交给另一方。作为代价解放的这张卡诱发的效果等连锁结算之后再发动
+发动之后加入连锁，没有窗口的话打开一个，优先权交给另一方。作为代价解放的怪兽、丢弃的手卡诱发的效果等连锁结算之后再发动
 （放在这一环的 `after` 里），其中「……时，可以……」的效果错过了时点。
 （这时没有诱发了的效果，所以 `pending` 里只有解放的怪兽诱发的效果。） -/
-def State.quickEffect (s : State) (i : Nat) (t : Option Target) (ds : List Nat) : Option State :=
+def State.quickEffect (s : State) (i : Nat) (t : Option Target) (ts : List Nat) : Option State :=
   let who := s.priority
   match (s.player who).monsters[i]? with
   | some m =>
     match m.spec.quick with
     | some q =>
       if (s.window.isSome || who == .mine) && m.faceUp && decide (q.units ≤ (s.player who).effectsLeft) &&
-          !(q.perCopy && m.onceUsed) &&
+          !(q.perCopy && m.quickUsed) &&
           !(q.nameOnce && s.used.contains (who, m.name, .quick)) &&
           s.quickOk who m q && decide (s.topSpeed ≤ 2) && !(s.player who).locked.contains m.name &&
-          !(q.tribute && m.noRelease) && m.detachOk q.detach ds then
-        let s3 := s.payQuick who i q ds
-        if s3.rangeFor t && s.aimPaid s3 (decide (0 < q.detach)) (.of who none false q.effect (some m.id))
-              q.effect t then
+          s.ignTributesOk i q.cost ts who then
+        let s3 := s.payQuick who i q ts
+        let fires := if q.send then [] else discardFires who false false (q.cost.handCost.discarded ts (s.player who))
+        if s3.rangeFor t && s.aimPaid s3 q.cost.detaches (.of who none false q.effect (some m.id)) q.effect t then
           match s3.refFor who q.effect t with
           | some r =>
             let link : Link := { who, card := none, effect := q.effect, speed := 2, isTrap := false,
                                  ref := q.effect.quickRef m.id r,
-                                 after := s3.pending.filter fun p => !p.misses, mon := some m.id,
-                                 negated := m.muted }
+                                 after := (s3.pending ++ fires).filter fun p => !p.misses, mon := some m.id,
+                                 negated := m.muted, follow := q.follow }
             some { s3 with pending := [], chain := link :: s3.chain, window := some (s.window.getD .activation),
                            priority := who.other, passes := 0,
                            used := if q.nameOnce then (who, m.name, .quick) :: s3.used else s3.used }
@@ -7061,6 +7153,28 @@ def State.quickEffect (s : State) (i : Nat) (t : Option Target) (ds : List Nat) 
       else none
     | none => none
   | none => none
+
+/-- 解放的选法：不解放，解放 1 只，或者解放 2 只（编号从小到大），编号都小于 `n` -/
+def tributeChoices (n : Nat) : List (List Nat) :=
+  [] :: ((List.range n).map fun a => [a]) ++
+    (List.range n).flatMap fun a => ((List.range n).filter (a < ·)).map fun b => [a, b]
+
+/-- 起动效果、诱发即时效果的代价可能的解放（`n` 是自己的怪兽数），取除的超量素材（`nm` 是这只怪兽的超量素材数），
+丢弃（放回卡组）的手卡（`nh` 是自己的手卡数），或者除外的墓地的卡（`ng` 是自己墓地的卡的张数） -/
+def IgnCost.choices (c : IgnCost) (i n nm nh ng : Nat) : List (List Nat) :=
+  match c with
+  | .none => [[]]
+  | .self .. => [[i]]
+  | .pair _ => (tributeChoices n).filter (·.length == 2)
+  | .tribute k .. => (tributeChoices n).filter (·.length == k)
+  | .detach k => combos k (List.range nm)
+  | .discard k _ | .bottom k _ => combos k (List.range nh)
+  | .banish k _ => combos k (List.range ng)
+  | .payLP _ => [[]]
+
+/-- `p` 的第 `i` 只怪兽 `m` 的效果的代价 `c` 的所有选法（`IgnCost.choices`） -/
+def Player.payWays (p : Player) (i : Nat) (m : Monster) (c : IgnCost) : List (List Nat) :=
+  c.choices i p.monsters.length m.xyzMats.length p.hand.length p.grave.length
 
 /-- 有优先权的一方第 `i` 只怪兽的诱发即时效果是必发的（`QuickAbility.forced`） -/
 def State.forcedAt (s : State) (i : Nat) : Bool :=
@@ -7071,7 +7185,7 @@ def State.forcedAt (s : State) (i : Nat) : Bool :=
     | none => false
   | none => false
 
-/-- 有优先权的一方现在必须发动必发的诱发即时效果：有这样的效果现在能发动（某一组超量素材、某个对象） -/
+/-- 有优先权的一方现在必须发动必发的诱发即时效果：有这样的效果现在能发动（代价的某种选法、某个对象） -/
 def State.mustQuick (s : State) : Bool :=
   (List.range (s.player s.priority).monsters.length).any fun i =>
     s.forcedAt i &&
@@ -7079,7 +7193,7 @@ def State.mustQuick (s : State) : Bool :=
       | some m =>
         match m.spec.quick with
         | some q =>
-          (combos q.detach (List.range m.xyzMats.length)).any fun ds =>
+          ((s.player s.priority).payWays i m q.cost).any fun ds =>
             (s.payQuick s.priority i q ds).targetChoices.any fun t => (s.quickEffect i t ds).isSome
         | none => false
       | none => false
@@ -7290,6 +7404,46 @@ def State.activateField (s : State) (i k : Nat) (t : Option Target) (d : List Na
           else none
       else none
 
+/-! ### 主要阶段结束的时候 -/
+
+/-- 只能在主要阶段发动的诱发即时效果（必发的没有这样的）。失乐之魔女 -/
+def QuickAbility.inMain (q : QuickAbility) : Bool := q.mainOnly && !q.forced
+
+/-- 只能在对方的主要阶段从手卡发动的卡（`Trigger.foeTurn`）。效果遮蒙者 -/
+def Card.inMain (c : Card) : Bool :=
+  match c.kind with
+  | .monster m => m.handTrap.any fun x => x.1 == .foeTurn false
+  | _ => false
+
+/-- 这一方有只能在主要阶段发动的诱发即时效果吗（手卡、场上的怪兽） -/
+def Player.inMain (p : Player) : Bool :=
+  p.hand.any (·.inMain) || p.monsters.any fun m => m.spec.quick.any (·.inMain)
+
+/-- **进入战斗阶段**（从主要阶段 1）：打开战斗阶段开始的窗口（`Event.battleStart`），回合玩家先行动。
+ygopro 在这之前还有主要阶段结束的时点，只问对方：对方有只能在主要阶段发动的效果（`Player.inMain`）的话，
+这个窗口里对方先行动，还没有人发动过东西的时候可以发动它们（`State.mainEnd`） -/
+def State.toBattle (s : State) : State :=
+  { { s with phase := .battle }.openWindow .battleStart with
+    priority := if s.opp.inMain then .opp else .mine }
+
+/-- **主要阶段结束的时候对方发动只能在主要阶段发动的效果**（`b`）：战斗阶段开始的窗口里还没有人发动过东西、放弃过的话
+（`State.toBattle`：对方先行动），当作还在主要阶段 1。处理完之后没有打开着的窗口，回合玩家还在主要阶段 1，
+可以继续做别的事，再进入战斗阶段（ygopro 也一样）。用掉对方 1 次 `Player.effectsLeft`（阶段倒回去了，
+`State.mainEnd_budget`） -/
+def State.mainEnd (s : State) (b : Bool) : State :=
+  if b && s.window == some .battleStart && s.priority == .opp && s.passes == 0 && s.chain.isEmpty &&
+      decide (0 < s.opp.effectsLeft) then
+    { s with phase := .main1, window := some .activation, opp := s.opp.spend 1 }
+  else s
+
+/-- 有优先权的一方发动第 `i` 张手卡之前的局面（`State.mainEnd`） -/
+def State.handNow (s : State) (i : Nat) : State :=
+  s.mainEnd ((s.player s.priority).hand[i]?.any (·.inMain))
+
+/-- 有优先权的一方发动第 `i` 只怪兽的诱发即时效果之前的局面（`State.mainEnd`） -/
+def State.quickNow (s : State) (i : Nat) : State :=
+  s.mainEnd ((s.player s.priority).monsters[i]?.any fun m => m.spec.quick.any (·.inMain))
+
 /-! ## 一步 -/
 
 /-- 回合玩家在开放状态下的动作 -/
@@ -7299,8 +7453,7 @@ def State.turnAction (s : State) : Action → Option State
   | .changePosition i => s.changePosition i
   | .again i => s.again i
   | .toBattle =>
-    if s.phase == .main1 && !s.firstTurn && !s.me.noBattle then some ({ s with phase := .battle }.openWindow .battleStart)
-    else none
+    if s.phase == .main1 && !s.firstTurn && !s.me.noBattle then some s.toBattle else none
   | .toMain2 => if s.phase == .battle && !s.mustAttack then some s.endBattlePhase else none
   | .attack i t => s.attack i t
   | .ignite i ts t => s.ignite i ts t
@@ -7314,9 +7467,9 @@ def State.turnAction (s : State) : Action → Option State
 /-- 没有诱发了的效果时的动作 -/
 def State.stepMain (s : State) : Action → Option State
   | .pass => s.pass
-  | .activate i t d => s.activateFrom true i t d
+  | .activate i t d => (s.handNow i).activateFrom true i t d
   | .activateSet i t d => s.activateFrom false i t d
-  | .quick i t ds => s.quickEffect i t ds
+  | .quick i t ds => (s.quickNow i).quickEffect i t ds
   | .activateGrave i t d => s.activateGrave i t d
   | .activateField i k t d => s.activateField i k t d
   | .trigger _ _ => none

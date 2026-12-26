@@ -63,23 +63,6 @@ theorem State.regrip_id {s : State} (h : (s.me.monsters ++ s.opp.monsters).all (
 
 /-! ## 候选动作 -/
 
-/-- 解放的选法：不解放，解放 1 只，或者解放 2 只（编号从小到大），编号都小于 `n` -/
-def tributeChoices (n : Nat) : List (List Nat) :=
-  [] :: ((List.range n).map fun a => [a]) ++
-    (List.range n).flatMap fun a => ((List.range n).filter (a < ·)).map fun b => [a, b]
-
-/-- 起动效果的代价可能的解放（`n` 是自己的怪兽数），取除的超量素材（`nm` 是这只怪兽的超量素材数），
-丢弃（放回卡组）的手卡（`nh` 是自己的手卡数），或者除外的墓地的卡（`ng` 是自己墓地的卡的张数） -/
-def IgnCost.choices (c : IgnCost) (i n nm nh ng : Nat) : List (List Nat) :=
-  match c with
-  | .none => [[]]
-  | .self _ => [[i]]
-  | .tribute k .. => (tributeChoices n).filter (·.length == k)
-  | .detach k => combos k (List.range nm)
-  | .discard k _ | .bottom k _ => combos k (List.range nh)
-  | .banish k _ => combos k (List.range ng)
-  | .payLP _ => [[]]
-
 /-- 取对象的效果 -/
 def TrigEffect.targeted : TrigEffect → Bool
   | .destroyMonster .. | .destroySpellTrap | .destroyCards .. | .pump _ | .destroyCard .. | .banishGrave _
@@ -110,7 +93,7 @@ def State.ignitions (s : State) : List Action :=
     | some m =>
       match m.spec.ignition with
       | some g =>
-        (g.cost.choices i s.me.monsters.length m.xyzMats.length s.me.hand.length s.me.grave.length).flatMap fun ts =>
+        (s.me.payWays i m g.cost).flatMap fun ts =>
           (if g.effect.targeted then
               (s.payIgn i g ts).targetChoices ++ (s.payIgn i g ts).multiChoices (g.effect.eval 0).toEffect
             else [none]).map (Action.ignite i ts)
@@ -203,21 +186,23 @@ def State.turnCandidates (s : State) : List Action :=
     ++ (List.range s.me.monsters.length).map Action.again
     ++ (s.riseActs false ++ s.riseActs true)
 
-/-- 有优先权的一方所有「形式良好」的诱发即时效果的发动：有诱发即时效果的每只怪兽，
-代价是取除超量素材的话取除的每一组超量素材，取对象的话支付代价之后的每个对象 -/
-def State.quicks (s : State) : List Action :=
-  let p := s.player s.priority
-  (List.range p.monsters.length).flatMap fun i =>
-    match p.monsters[i]? with
-    | some m =>
-      match m.spec.quick with
-      | some q =>
-        (combos q.detach (List.range m.xyzMats.length)).flatMap fun ds =>
-          (if q.effect.targeted then
-              (s.payQuick s.priority i q ds).targetChoices ++ (s.payQuick s.priority i q ds).multiChoices q.effect
-            else [none]).map fun t => Action.quick i t ds
-      | none => []
+/-- 有优先权的一方第 `i` 只怪兽所有「形式良好」的诱发即时效果的发动：代价的每种选法（`Player.payWays`），
+取对象的话支付代价之后的每个对象 -/
+def State.quicksOf (s : State) (i : Nat) : List Action :=
+  match (s.player s.priority).monsters[i]? with
+  | some m =>
+    match m.spec.quick with
+    | some q =>
+      ((s.player s.priority).payWays i m q.cost).flatMap fun ds =>
+        (if q.effect.targeted then
+            (s.payQuick s.priority i q ds).targetChoices ++ (s.payQuick s.priority i q ds).multiChoices q.effect
+          else [none]).map fun t => Action.quick i t ds
     | none => []
+  | none => []
+
+/-- 有优先权的一方所有「形式良好」的诱发即时效果的发动（主要阶段结束时发动的话，局面是 `State.quickNow`） -/
+def State.quicks (s : State) : List Action :=
+  (List.range (s.player s.priority).monsters.length).flatMap fun i => (s.quickNow i).quicksOf i
 
 /-- 发动卡 `c` 时作为代价丢弃（或者除外）的手卡、解放（送去墓地）的怪兽、除外的墓地的卡、送去墓地的魔法·陷阱卡的
 所有选法（`n` 是手卡的张数，`m` 是自己场上的怪兽的数量，`g` 是自己墓地的卡的张数，`t` 是自己魔法与陷阱区的卡的张数）：代价是丢弃（除外）`k` 张手卡的话每一组 `k` 张
@@ -304,7 +289,8 @@ def State.fieldActs (s : State) : List Action :=
 def State.activations (s : State) : List Action :=
   let p := s.player s.priority
   ((List.range p.hand.length).flatMap fun i =>
-      ((p.hand[i]?.map fun c => s.activationsOf true i c).getD []).map fun dt => Action.activate i dt.2 dt.1) ++
+      ((p.hand[i]?.map fun c => (s.handNow i).activationsOf true i c).getD []).map fun dt =>
+        Action.activate i dt.2 dt.1) ++
     ((List.range p.spellTraps.length).flatMap fun i =>
       ((p.spellTraps[i]?.map fun c => s.activationsOf false i c.card).getD []).map fun dt =>
         Action.activateSet i dt.2 dt.1) ++
@@ -1502,16 +1488,21 @@ theorem Monster.mem_detachChoices {m : Monster} {n : Nat} {ds : List Nat} (h : m
   have := (mem_combos_range h.1.1 h.1.2).1
   rwa [h.2] at this
 
-theorem State.mem_ignChoices {s : State} {i : Nat} {c : IgnCost} {ts : List Nat} {m : Monster}
-    (hm : s.me.monsters[i]? = some m) (h : s.ignTributesOk i c ts = true) :
-    ts ∈ c.choices i s.me.monsters.length m.xyzMats.length s.me.hand.length s.me.grave.length := by
+theorem State.mem_ignChoices {s : State} {i : Nat} {c : IgnCost} {ts : List Nat} {m : Monster} {who : Side}
+    (hm : (s.player who).monsters[i]? = some m) (h : s.ignTributesOk i c ts who = true) :
+    ts ∈ (s.player who).payWays i m c := by
+  unfold Player.payWays
   cases c with
   | none =>
     simp only [State.ignTributesOk, List.isEmpty_iff] at h
     simp [IgnCost.choices, h]
-  | self b =>
+  | self b b' =>
     simp only [State.ignTributesOk, Bool.and_eq_true, beq_iff_eq] at h
     simp [IgnCost.choices, h.1]
+  | pair f =>
+    simp only [State.ignTributesOk, Bool.and_eq_true, beq_iff_eq] at h
+    simp only [IgnCost.choices, List.mem_filter, beq_iff_eq]
+    exact ⟨mem_tributeChoices h.1.1.1.1.1 h.1.1.1.1.2 (by omega), h.1.1.1.2⟩
   | tribute k f b =>
     simp only [State.ignTributesOk, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at h
     simp only [IgnCost.choices, List.mem_filter, beq_iff_eq]
@@ -1559,7 +1550,7 @@ theorem State.ignite_mem {s x : State} {i : Nat} {ts : List Nat} {t : Option Tar
             refine List.mem_flatMap.2 ⟨i, List.mem_range.2 hi, ?_⟩
             rw [hm]
             simp only [hg]
-            refine List.mem_flatMap.2 ⟨ts, State.mem_ignChoices hm hok.1.2, ?_⟩
+            refine List.mem_flatMap.2 ⟨ts, State.mem_ignChoices (who := .mine) hm hok.1.2, ?_⟩
             cases hte : g.effect.targeted with
             | true =>
               simp only [↓reduceIte]
@@ -1587,7 +1578,8 @@ theorem Effect.refFor_untargeted {s : State} {who : Side} {e : Effect} {t : Opti
     | _ => simp_all [Effect.targeted, State.refFor]
 
 theorem State.quickEffect_mem {s x : State} {i : Nat} {t : Option Target} {ds : List Nat}
-    (h : s.quickEffect i t ds = some x) : Action.quick i t ds ∈ s.quicks := by
+    (h : s.quickEffect i t ds = some x) :
+    i < (s.player s.priority).monsters.length ∧ Action.quick i t ds ∈ s.quicksOf i := by
   unfold State.quickEffect at h
   dsimp only at h
   cases hm : (s.player s.priority).monsters[i]? with
@@ -1608,11 +1600,11 @@ theorem State.quickEffect_mem {s x : State} {i : Nat} {t : Option Target} {ds : 
           replace hrange := (Bool.and_eq_true _ _ ▸ hrange).1
           split at h
           · rename_i r hr
-            unfold State.quicks
-            refine List.mem_flatMap.2 ⟨i, List.mem_range.2 (lt_length_of_getElem? hm), ?_⟩
+            unfold State.quicksOf
+            refine ⟨lt_length_of_getElem? hm, ?_⟩
             rw [hm]
             simp only [hq]
-            refine List.mem_flatMap.2 ⟨ds, Monster.mem_detachChoices hok.2, ?_⟩
+            refine List.mem_flatMap.2 ⟨ds, State.mem_ignChoices hm hok.2, ?_⟩
             cases hte : q.effect.targeted with
             | true =>
               simp only [↓reduceIte]
@@ -1948,6 +1940,27 @@ theorem State.stepCore_cons {s : State} {p : Pend} {ps : List Pend} (hr : s.reso
     (h : s.pending = p :: ps) (a : Action) : s.stepCore a = s.pendStep p ps a := by
   simp [State.stepCore, hr, h]
 
+/-- 主要阶段结束的时候发动效果（`State.mainEnd`）：局面不变，或者回到主要阶段 1、对方用掉 1 次 `Player.effectsLeft` -/
+theorem State.mainEnd_cases (s : State) (b : Bool) : s.mainEnd b = s ∨
+    (b = true ∧ s.window = some .battleStart ∧ s.priority = .opp ∧ s.passes = 0 ∧ s.chain = [] ∧
+      0 < s.opp.effectsLeft ∧
+      s.mainEnd b = { s with phase := .main1, window := some .activation, opp := s.opp.spend 1 }) := by
+  unfold State.mainEnd
+  split
+  · rename_i h
+    simp only [Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff, decide_eq_true_eq] at h
+    obtain ⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩ := h
+    exact Or.inr ⟨h1, h2, h3, h4, h5, h6, rfl⟩
+  · exact Or.inl rfl
+
+/-- `State.mainEnd` 不改变谁有优先权、手卡和场上的怪兽 -/
+theorem State.mainEnd_player (s : State) (b : Bool) (w : Side) : (s.mainEnd b).priority = s.priority ∧
+    ((s.mainEnd b).player w).hand = (s.player w).hand ∧
+    ((s.mainEnd b).player w).monsters = (s.player w).monsters := by
+  rcases s.mainEnd_cases b with h | ⟨-, -, -, -, -, -, h⟩ <;> rw [h]
+  · exact ⟨rfl, rfl, rfl⟩
+  · cases w <;> exact ⟨rfl, rfl, rfl⟩
+
 /-- 任何一方能合法执行的任何动作都在候选列表里（枚举没有遗漏） -/
 theorem State.mem_candidates {s s' : State} {a : Action} (h : s.step a = some s') :
     a ∈ s.candidates := by
@@ -1970,8 +1983,11 @@ theorem State.mem_candidates {s s' : State} {a : Action} (h : s.step a = some s'
   cases a with
   | pass => exact List.mem_cons_self
   | activate i t d =>
-    have hi := State.activateFrom_shape (show s.activateFrom true i t d = some s' from hc)
+    have hi := State.activateFrom_shape (show (s.handNow i).activateFrom true i t d = some s' from hc)
+    obtain ⟨hp, hh, -⟩ := s.mainEnd_player ((s.player s.priority).hand[i]?.any (·.inMain)) s.priority
     simp only [↓reduceIte] at hi
+    rw [show (s.handNow i).priority = s.priority from hp,
+      show ((s.handNow i).player s.priority).hand = (s.player s.priority).hand from hh] at hi
     exact List.mem_cons_of_mem _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
       (List.mem_append_left _ (List.mem_append_left _
         (List.mem_flatMap.2 ⟨i, List.mem_range.2 hi.1, List.mem_map.2 ⟨(d, t), hi.2, rfl⟩⟩))))))
@@ -1982,8 +1998,13 @@ theorem State.mem_candidates {s s' : State} {a : Action} (h : s.step a = some s'
       (List.mem_append_left _ (List.mem_append_right _
         (List.mem_flatMap.2 ⟨i, List.mem_range.2 hi.1, List.mem_map.2 ⟨(d, t), hi.2, rfl⟩⟩))))))
   | quick i t ds =>
+    have hi := State.quickEffect_mem (show (s.quickNow i).quickEffect i t ds = some s' from hc)
+    obtain ⟨hp, -, hm⟩ := s.mainEnd_player
+      ((s.player s.priority).monsters[i]?.any fun m => m.spec.quick.any (·.inMain)) s.priority
+    rw [show (s.quickNow i).priority = s.priority from hp,
+      show ((s.quickNow i).player s.priority).monsters = (s.player s.priority).monsters from hm] at hi
     exact List.mem_cons_of_mem _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
-      (List.mem_append_right _ (State.quickEffect_mem (show s.quickEffect i t ds = some s' from hc))))))
+      (List.mem_append_right _ (List.mem_flatMap.2 ⟨i, List.mem_range.2 hi.1, hi.2⟩)))))
   | activateGrave i t d =>
     exact List.mem_cons_of_mem _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _
       (State.activateGrave_mem (show s.activateGrave i t d = some s' from hc)))))

@@ -772,8 +772,8 @@ theorem puzzle490_more_rules :
     see ((s [ookazi] res []).run (play 0 ++ dn ++ play 0 ++ dn ++ hit)) = some (8000, 0) ∧
     see ((s [ookazi] res []).run (play 1 ++ dn ++ hit)) = some (6600, 1) ∧
     ((s [] clawReacher.toMonster []).run (play 0)).isSome = false ∧
-    ((s [ookazi] orb []).run (play 1 ++ [.quick 0 none])).isSome = true ∧
-    ((s [] orb []).run (play 0 ++ [.quick 0 none])).isSome = false ∧
+    ((s [ookazi] orb []).run (play 1 ++ [.quick 0 none [0]])).isSome = true ∧
+    ((s [] orb []).run (play 0 ++ [.quick 0 none [0]])).isSome = false ∧
     ((s [] ball [compulsoryEvacuationDevice.toSet]).run (play 0 ++
       [.activateSet 0 (some (.monster .mine 0))])).isSome = true ∧
     ((d [monsterReborn]).run (play 0 ++ dn)).map (·.me.hand.map (·.name)) =

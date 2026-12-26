@@ -72,8 +72,9 @@ theorem puzzle27_lp401 : ¬ (puzzle27 401).Wins := by no_win_search
 
 /-! # 第六部分：诱发即时效果
 
-怪兽的诱发即时效果（咒文速度 2）由有优先权的一方从场上表侧表示的怪兽发动（`.quick 第几只怪兽 对象`）：
-对手的诱发即时效果也写在动作里，轮到对手表态的时候 `.quick 0 none` 是对手发动自己第 0 只怪兽的效果。
+怪兽的诱发即时效果（咒文速度 2）由有优先权的一方从场上表侧表示的怪兽发动（`.quick 第几只怪兽 对象 代价`，
+代价写法和起动效果的一样：解放这张卡是 `[这只怪兽的编号]`，没有代价的话不写）：
+对手的诱发即时效果也写在动作里，轮到对手表态的时候 `.quick 0 none [0]` 是对手解放自己第 0 只怪兽、发动它的效果。
 开放状态下只有回合玩家能发动；有对象的效果，对象的编号是**支付代价之后**的场上的位置。
 代价是解放这张卡的效果（零点守卫士、陷阱处理班 A组、魔力吸收球体），对手随时都能连锁，破坏它也来不及；
 「1 回合 1 次」的效果（雷魔神-桑迦）这回合只能发动一次。 -/
@@ -92,7 +93,7 @@ def puzzle28 (pos : Position) (lp : Nat) : State :=
 
 /-- 对手连锁雷击解放零点守卫士：雷击结算时对手场上已经没有怪兽，这回合对手不受战斗伤害 -/
 theorem puzzle28_response :
-    ((puzzle28 .attack 800).run [.activate 0 none, .quick 0 none, .pass, .pass]).map
+    ((puzzle28 .attack 800).run [.activate 0 none, .quick 0 none [0], .pass, .pass]).map
       (fun s => (s.opp.monsters.length, s.opp.grave.map Card.name, s.opp.noBattleDamage)) =
       some (0, ["零点守卫士"], true) := by decide
 
@@ -104,7 +105,7 @@ theorem puzzle28_lp801 : ¬ (puzzle28 .attack 801).Wins := by no_win_search
 
 /-- 里侧表示的零点守卫士不能发动效果 -/
 theorem puzzle28_face_down :
-    ((puzzle28 .faceDown 3800).run [.activate 0 none, .quick 0 none]).isNone = true := by decide
+    ((puzzle28 .faceDown 3800).run [.activate 0 none, .quick 0 none [0]]).isNone = true := by decide
 
 theorem puzzle28_face_down_line :
     (puzzle28 .faceDown 3800).isLethal [.activate 0 none, .pass, .pass, .activate 0 none, .pass, .pass,
@@ -130,13 +131,13 @@ def puzzle29 (mine : Card) (lp : Nat) : State :=
 /-- 神圣防护罩无效并破坏，陷阱处理班 A组作为代价送去墓地，青眼白龙留在场上 -/
 theorem puzzle29_negate :
     ((puzzle29 aTeamTrapDisposalUnit 3000).run [.toBattle, .pass, .pass, .attack 1 none, .pass,
-      .activateSet 0 none, .quick 0 none, .pass, .pass]).map
+      .activateSet 0 none, .quick 0 none [0], .pass, .pass]).map
       (fun s => (s.me.monsters.map (·.name), s.me.grave.map Card.name, s.opp.grave.map Card.name)) =
       some (["青眼白龙"], ["陷阱处理班 A组"], ["神圣防护罩 -反射镜力-"]) := by decide
 
 theorem puzzle29_line :
     (puzzle29 aTeamTrapDisposalUnit 3000).isLethal [.toBattle, .pass, .pass, .attack 1 none, .pass,
-      .activateSet 0 none, .quick 0 none, .pass, .pass, .pass, .pass] = true := by decide
+      .activateSet 0 none, .quick 0 none [0], .pass, .pass, .pass, .pass] = true := by decide
 
 theorem puzzle29_wins : (puzzle29 aTeamTrapDisposalUnit 3000).Wins := by win_search
 
@@ -158,7 +159,7 @@ def puzzle30 (lp : Nat) : State :=
 
 /-- 雷击无效：对手只失去了魔力吸收球体，青眼白龙还在 -/
 theorem puzzle30_negate :
-    ((puzzle30 2100).run [.activate 0 none, .quick 0 none, .pass, .pass]).map
+    ((puzzle30 2100).run [.activate 0 none, .quick 0 none [0], .pass, .pass]).map
       (fun s => (s.opp.monsters.map (·.name), s.me.grave.map Card.name, s.opp.grave.map Card.name)) =
       some (["青眼白龙"], ["雷击"], ["魔力吸收球体"]) := by decide
 
@@ -173,7 +174,8 @@ theorem puzzle30_lp2101 : ¬ (puzzle30 2101).Wins := by no_win_search
 /-- 「对方回合才能发动」：自己的魔力吸收球体在自己的回合不能发动 -/
 theorem puzzle30_own_turn :
     ((State.setup { monsters := [maryokutai.toMonster], hand := [raigeki] }
-      { monsters := [blueEyesWhiteDragon.toMonster] }).run [.activate 0 none, .pass, .quick 0 none]).isNone = true := by
+      { monsters := [blueEyesWhiteDragon.toMonster] }).run
+      [.activate 0 none, .pass, .quick 0 none [0]]).isNone = true := by
   decide
 
 /-! ## 残局 31：雷魔神-桑迦
@@ -234,7 +236,7 @@ def puzzle32 (mine : Card) (lp : Nat) : State :=
 
 theorem puzzle32_line :
     (puzzle32 doomcaliberKnight 3000).isLethal [.toBattle, .pass, .pass, .attack 1 none, .pass, .pass,
-      .pass, .activate 0 none, .quick 0 none, .pass, .pass] = true := by decide
+      .pass, .activate 0 none, .quick 0 none [0], .pass, .pass] = true := by decide
 
 theorem puzzle32_wins : (puzzle32 doomcaliberKnight 3000).Wins := by win_search
 
@@ -266,13 +268,13 @@ def puzzle33 (lp : Nat) : State :=
 
 /-- 食人虫的效果无效，食人虫被破坏；死灵骑士作为代价送去墓地 -/
 theorem puzzle33_negate :
-    ((puzzle33 3000).run [.changePosition 0, .trigger 0 (some (.monster .opp 0)), .quick 0 none, .pass, .pass]).map
+    ((puzzle33 3000).run [.changePosition 0, .trigger 0 (some (.monster .opp 0)), .quick 0 none [0], .pass, .pass]).map
       (fun s => (s.me.monsters.map (·.name), s.opp.monsters.length, s.me.grave.map Card.name,
         s.opp.grave.map Card.name)) =
       some (["青眼白龙"], 0, ["食人虫"], ["死灵骑士"]) := by decide
 
 theorem puzzle33_line :
-    (puzzle33 3000).isLethal [.changePosition 0, .trigger 0 (some (.monster .opp 0)), .quick 0 none, .pass, .pass,
+    (puzzle33 3000).isLethal [.changePosition 0, .trigger 0 (some (.monster .opp 0)), .quick 0 none [0], .pass, .pass,
       .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide
 
 theorem puzzle33_wins : (puzzle33 3000).Wins := by win_search
@@ -336,20 +338,20 @@ theorem puzzle35_without : ¬ (puzzle35 [] 1).Wins := by no_win_search
 
 /-- 被无效的加农炮兵变成了里侧表示，没有被破坏；不用月之书的话被破坏 -/
 theorem puzzle35_face_down :
-    ((puzzle35 [bookOfMoon] 1500).run [.ignite 0 [1] none, .quick 0 none, .activate 0 (some (.monster .mine 0)),
+    ((puzzle35 [bookOfMoon] 1500).run [.ignite 0 [1] none, .quick 0 none [0], .activate 0 (some (.monster .mine 0)),
       .pass, .pass]).map (fun s => s.me.monsters.map fun m => (m.name, m.pos)) =
       some [("加农炮兵", .faceDown), ("精灵剑士", .attack)] ∧
-    ((puzzle35 [bookOfMoon] 1500).run [.ignite 0 [1] none, .quick 0 none, .pass, .pass]).map
+    ((puzzle35 [bookOfMoon] 1500).run [.ignite 0 [1] none, .quick 0 none [0], .pass, .pass]).map
       (fun s => s.me.monsters.map (·.name)) = some ["精灵剑士"] := by decide +kernel
 
 theorem puzzle35_save_line :
-    (puzzle35 [bookOfMoon] 1000).isLethal [.ignite 0 [1] none, .quick 0 none, .activate 0 (some (.monster .mine 0)),
+    (puzzle35 [bookOfMoon] 1000).isLethal [.ignite 0 [1] none, .quick 0 none [0], .activate 0 (some (.monster .mine 0)),
       .pass, .pass, .changePosition 0, .pass, .pass, .ignite 0 [1] none, .pass, .pass,
       .ignite 0 [0] none, .pass, .pass] = true := by decide +kernel
 
 /-- 这样打的话，对手 1001 基本分就赢不了了 -/
 theorem puzzle35_save_lp1001 :
-    ∀ t, (puzzle35 [bookOfMoon] 1001).run [.ignite 0 [1] none, .quick 0 none,
+    ∀ t, (puzzle35 [bookOfMoon] 1001).run [.ignite 0 [1] none, .quick 0 none [0],
       .activate 0 (some (.monster .mine 0)), .pass, .pass] = some t → ¬ t.Wins :=
   State.no_win_after (by decide +kernel)
 

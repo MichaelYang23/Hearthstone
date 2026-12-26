@@ -352,10 +352,11 @@ theorem puzzle358_rules :
         .pass, .pass]).map (fun s => s.me.monsters.map (·.name)) = some ["狂怒龙虾"]) ∧
     (let s := State.setup { monsters := [amazonessScouts.toMonster, amazonessPaladin.toMonster],
                             hand := [amazonessFighter] } { spellTraps := [mirrorForce.toSet] };
-      (s.run [.quick 0 none, .pass, .pass, .summon 0 [], .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass,
-        .activateSet 0 none, .pass, .pass]).map (fun s => s.me.monsters.map (·.name)) = some ["亚马逊圣战士"]) ∧
+      (s.run [.quick 0 none [0], .pass, .pass, .summon 0 [], .pass, .pass, .toBattle, .pass, .pass, .attack 0 none,
+        .pass, .activateSet 0 none, .pass, .pass]).map (fun s => s.me.monsters.map (·.name)) =
+        some ["亚马逊圣战士"]) ∧
     ((State.setup { monsters := [amazonessScouts.toMonster, celticGuardian.toMonster] } {}).run
-      [.quick 0 none]).isSome = false ∧
+      [.quick 0 none [0]]).isSome = false ∧
     (let s := State.setup { monsters := [{ number12CrimsonShadowArmorNinja.toMonster with
                                            xyzMats := [(earthArmorNinja, false), (earthArmorNinja, false)] }],
                             hand := [ninjaGrandmasterSasuke] } { spellTraps := [mirrorForce.toSet] };

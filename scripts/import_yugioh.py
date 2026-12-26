@@ -812,22 +812,23 @@ TRAP_TEMPLATES = [
     (r"You take no battle damage this turn\. Your monsters cannot be destroyed by battle this turn\.",
      lambda m: (".free", ".waboku")),
     (r"When a Trap Card is activated: Pay (\d+) LP; negate the activation, and if you do, destroy "
-     r"it\.", lambda m: (".trapActivated", ".negateActivation false", f".payLP {m[1]}")),
+     r"it\.", lambda m: (".trapActivated", ".negateActivation {}", f".payLP {m[1]}")),
     (r"When your opponent activates a Spell/Trap Card: Your opponent draws 1 card, also negate the "
      r"Spell/Trap activation, and if you do, destroy it\.",
-     lambda m: (".oppSpellTrap", ".negateActivation true")),
+     lambda m: (".oppSpellTrap", ".negateActivation { bribe := true }")),
     (r"When your opponent activates a monster effect: Your opponent draws 1 card, also negate the "
-     r"activation, and if you do, destroy it\.", lambda m: ("(.monsterEffect true)", ".negateActivation true")),
+     r"activation, and if you do, destroy it\.",
+     lambda m: ("(.monsterEffect true)", ".negateActivation { bribe := true }")),
     (r"When a monster effect is activated: Discard 1 card; negate the activation, and if you do, destroy "
-     r"that monster\.", lambda m: ("(.monsterEffect false)", ".negateActivation false", ".discard 1")),
+     r"that monster\.", lambda m: ("(.monsterEffect false)", ".negateActivation {}", ".discard 1")),
     (r"When a Spell Card is activated: Discard 1 card; negate the activation, and if you do, destroy it\.",
-     lambda m: (".spellActivated", ".negateActivation false", ".discard 1")),
+     lambda m: (".spellActivated", ".negateActivation {}", ".discard 1")),
     (r"When a monster effect is activated that activates when a monster is Normal Summoned: Negate the "
      r"activation, and if you do, destroy that monster\.",
-     lambda m: (".summonEffect", ".negateActivation false")),
+     lambda m: (".summonEffect", ".negateActivation {}")),
 ]
 
-# Counter Traps that negate other activations and destroy the card (`Effect.negateActivation false`), with a timing
+# Counter Traps that negate other activations and destroy the card (`Effect.negateActivation`), with a timing
 # the older triggers above do not have (`Trigger.chaining`, `Chaining`): which activations (ygopro's
 # `re:IsHasType(EFFECT_TYPE_ACTIVATE)` with the activated card's type: `Link.card`, Pendulum Scales included; or
 # `re:IsActiveType(TYPE_MONSTER)`), whose (`rp==1-tp`) and when (`ph>PHASE_MAIN1 and ph<PHASE_MAIN2`; Trap Jammer
@@ -854,16 +855,35 @@ CHAINING = [
     (r"When a monster effect is activated: ", "(.monsterEffect false)", None),
     (r"When your opponent activates a Spell/Trap Card: ", ".oppSpellTrap", None),
 ]
+# "..., that targets ..." (`Chaining.aims`, `State.shotAt`): the targets of the last link (CHAININFO_TARGET_CARDS) that
+# are on the field when it is negated; "exactly 1 ... (and no other cards)" (`GetCount()==1`). Riryoku Field (a
+# face-down monster too), Tutan Mask, Dark Illusion, Xyz Reflect
+AIMING = [
+    (r"When a Spell Card that targets exactly 1 monster on the field \(and no other cards\) is activated: ",
+     "(.chaining { card := some { sort := .spell none }, aims := some (.mon { faceDown := true } true) })",
+     "只以场上 1 只怪兽为对象的魔法卡发动时"),
+    (r"When a Spell/Trap Card is activated that targets exactly 1 Zombie monster on the field \(and no other cards\): ",
+     "(.chaining { card := some { sort := .any }, aims := some (.mon { races := [.zombie] } true) })",
+     "只以场上 1 只表侧表示的不死族怪兽为对象的魔法、陷阱卡发动时"),
+    (r"When a Spell/Trap Card, or monster effect, is activated that targets a DARK monster on the field: ",
+     "(.chaining { card := some { sort := .any }, monster := true, aims := some (.mon { attrs := [.dark] }) })",
+     "以场上表侧表示的暗属性怪兽为对象的魔法、陷阱卡、怪兽的效果发动时"),
+    (r"When a Spell Card, Trap Card, or monster effect is activated that targets a face-up Xyz Monster\(s\) on the "
+     r"field: ",
+     "(.chaining { card := some { sort := .any }, monster := true, aims := some (.mon { type := some .xyz }) })",
+     "以场上表侧表示的超量怪兽为对象的魔法、陷阱卡、怪兽的效果发动时"),
+]
+CHAINING += AIMING
 CHAINING_ZH = {t: zh for _, t, zh in CHAINING if zh}
 NEG_DESTROY = (r"Negate the activation(?: and the effect of the card)?,? and (?:if you do, )?destroy "
                r"(?:it|that card)\.")
-TRAP_TEMPLATES += [(w + NEG_DESTROY, lambda m, t=t: (t, ".negateActivation false")) for w, t, _ in CHAINING]
+TRAP_TEMPLATES += [(w + NEG_DESTROY, lambda m, t=t: (t, ".negateActivation {}")) for w, t, _ in CHAINING]
 # Armor Break, Counter Counter: no timing written, only what they negate.
 TRAP_TEMPLATES += [
     (r"Negate the activation of an Equip Spell Card and destroy it\.",
-     lambda m: ("(.chaining { card := some { sort := .spell (some .equip) } })", ".negateActivation false")),
+     lambda m: ("(.chaining { card := some { sort := .spell (some .equip) } })", ".negateActivation {}")),
     (r"Negate the activation of a Counter Trap Card, and destroy it\.",
-     lambda m: ("(.chaining { card := some { sort := .trap (some .counter) } })", ".negateActivation false")),
+     lambda m: ("(.chaining { card := some { sort := .trap (some .counter) } })", ".negateActivation {}")),
 ]
 CHAINING_ZH["(.chaining { card := some { sort := .spell (some .equip) } })"] = "装备魔法卡发动时"
 CHAINING_ZH["(.chaining { card := some { sort := .trap (some .counter) } })"] = "反击陷阱卡发动时"
@@ -1726,7 +1746,7 @@ SPELL_TEMPLATES += [(TWICE_SOLO, lambda m: (
 # the Summon (`Event.summoning`) only when the opponent has such a card Set (`State.negatable`), and only for chain
 # link 1 (ygopro's `aux.NegateSummonCondition`). "OR a Spell/Trap Card is activated" and the like are the other
 # timing of Solemn Judgment, Solemn Warning, Solemn Strike, ... (`SumWhen.alt`), handled like
-# `Effect.negateActivation false`. A condition on the activating player's field in the middle of the timing ("...,
+# `Effect.negateActivation`. A condition on the activating player's field in the middle of the timing ("...,
 # while you control an "X-Saber" monster:", Saber Hole) is handled in `classify_trap`; Champion's Vigilance ("a Level
 # 7 or higher Normal Monster") is left out.
 SUM_KINDS = {"Summoned": {}, "Normal or Special Summoned": {"flip": "false"},
@@ -2658,6 +2678,38 @@ HAND_TRAP_CONDS = [
      r"cannot be destroyed by battle\.",
      lambda m: (".free", f".relief {{ avoid := true, field := some ({series_monsters(m[2].strip(chr(34)))}, "
                 "{ battle := true }) }", field_cond(m[1]))),
+]
+HAND_TRAP_TEMPLATES += [
+    # Blackwing - Damascus the Polar Night, Aleister the Invoker (`Effect.pump`), Destiny HERO - Blade Master (all of
+    # them that are face-up at resolution); in the damage step before the calculation too in ygopro (`aux.dscon`)
+    (r'During either player\'s turn: You can discard this card to target 1 "([^"]+)" monster you control; it gains '
+     r"(\d+) ATK until the End Phase\.",
+     lambda m: (".free", f".pump {{ f := {series_mine(m[1])}, n := {m[2]} }}")),
+    (r"\(Quick Effect\): You can send this card from your hand to the GY, then target 1 (Fusion) Monster you control; "
+     r"it gains (\d+) ATK/DEF until the end of this turn\.",
+     lambda m: (".free", f".pump {{ f := {{ type := some .fusion, side := some .mine }}, n := {m[2]}, dfn := true }}")),
+    (r'During your opponent\'s Battle Phase \(Quick Effect\): You can discard this card; all "([^"]+)" monsters you '
+     r"currently control gain (\d+) ATK until the end of this turn\.",
+     lambda m: ("(.foeTurn true)", f".raise {{ f := {series_monsters(m[1])}, n := {m[2]}, need := true }}")),
+    # Effect Veiler (`Trigger.foeTurn`, MUTE)
+    (r"During your opponent's Main Phase \(Quick Effect\): You can send this card from your hand to the GY, then "
+     r"target 1 Effect Monster your opponent controls; negate the effects of that face-up monster your opponent "
+     r"controls, until the end of this turn\.",
+     lambda m: ("(.foeTurn false)", ".pump { f := { side := some .opp, fx := true }, n := 0, negate := true }")),
+]
+HAND_TRAP_CONDS += [
+    # Rose Archer: `IsExistingMatchingCard` of a face-up Plant monster when it is activated
+    (r"When your opponent activates a Trap Card while (you control an? [A-Z][a-z]+ monster) \(Quick Effect\): You can "
+     r"send this card from your hand to the GY; negate the activation, and if you do, destroy it\.",
+     lambda m: (".oppTrap", ".negateActivation {}", field_cond(m[1]))),
+]
+# Quick effects from the hand with other hand cards as a part of the cost (`MonsterSpec.handCost`), sent to the GY and
+# not discarded (`Card.sendCost`): Herald of Purple / Green / Orange Light. (Trigger, Effect, Cost)
+HAND_TRAP_COSTS = [
+    (r"When your opponent activates a (Trap Card|Spell Card|monster effect) \(Quick Effect\): You can send this card "
+     r"and 1 other (Fairy) monster from your hand to the GY; negate the activation, and if you do, destroy it\.",
+     lambda m: ({"Trap Card": ".oppTrap", "Spell Card": ".oppSpell", "monster effect": "(.monsterEffect true)"}[m[1]],
+                ".negateActivation {}", f".discard 1 {cost_filter(m[2] + ' monster')}")),
 ]
 # "When a face-up "Destiny HERO" monster you control is targeted for an attack: ..." (`Trigger.targeted`):
 # EVENT_BE_BATTLE_TARGET, raised at the attack declaration and again when the attack target is chosen anew (a replay),
@@ -4609,16 +4661,24 @@ IGNITION_TEMPLATES += [
 BANISH_THEN = IGN_ONCE + IGN_BANISH + r"(?P<then>.+)"
 IGNITION_TEMPLATES += [(BANISH_THEN, banish_ign)]
 
-# Effect Monsters whose whole text is one quick effect activated from the field (`QuickAbility`): it must
-# Tribute the monster, detach materials or be "once" (see `QuickAbility.bounded` in YuGiOh/Basic.lean).
+# Effect Monsters with one quick effect activated from the field (`QuickAbility`), alone or next to other effects
+# (`or_quick`). Its cost is an `IgnCost`; without one that is used up (`QuickAbility.bounded`) and without "once" the
+# activation spends `Player.effectsLeft`.
 
 
 def quick(trigger: str, effect: str, tribute: bool = False, once: bool = False, opp_turn: bool = False,
           attacked: bool = False, no_special: bool = False, detach: int = 0, forced: bool = False,
-          main_only: bool = False) -> dict:
-    return {"trigger": trigger, "effect": effect, "tribute": tribute, "once": once, "nameOnce": False,
-            "oppTurn": opp_turn, "attacked": attacked, "noSpecial": no_special, "detach": detach,
-            "forced": forced, "mainOnly": main_only}
+          main_only: bool = False, cost: str = ".none", **flags: bool) -> dict:
+    """A quick effect; `flags` are other fields of `QuickAbility` (QUICK_FLAGS)."""
+    return {"trigger": trigger, "effect": effect, "once": once, "nameOnce": False, "oppTurn": opp_turn,
+            "attacked": attacked, "noSpecial": no_special, "forced": forced, "mainOnly": main_only,
+            "cost": ".self" if tribute else f".detach {detach}" if detach else cost} | flags
+
+
+# The `Bool` fields of `QuickAbility` with their Chinese in COVERAGE.md
+QUICK_FLAGS = {"once": "", "nameOnce": "", "oppTurn": "对方回合", "myTurn": "自己回合", "attacked": "这张卡被攻击时",
+               "aimed": "以这张卡为对象", "others": "这张卡以外的怪兽的效果", "noHand": "自己没有手卡",
+               "mainOnly": "主要阶段", "forced": "必发", "send": ""}
 
 
 QUICK_TEMPLATES = [
@@ -4628,10 +4688,10 @@ QUICK_TEMPLATES = [
      lambda m: quick(".free", ".waboku", tribute=True)),
     (r"This effect can be used during either player's turn\. When your opponent activates a Trap Card, "
      r"Tribute this face-up card to negate the activation of the Trap Card and destroy it\.",
-     lambda m: quick(".oppTrap", ".negateActivation false", tribute=True)),
+     lambda m: quick(".oppTrap", ".negateActivation {}", tribute=True)),
     (r"During your opponent's turn, when your opponent activates a Spell Card \(Quick Effect\): You can "
      r"Tribute this card; negate the activation, and if you do, destroy it\.",
-     lambda m: quick(".oppSpell", ".negateActivation false", tribute=True, opp_turn=True)),
+     lambda m: quick(".oppSpell", ".negateActivation {}", tribute=True, opp_turn=True)),
     (r"Once while face-up on the field, during damage calculation in your opponent's turn, if this card is "
      r"being attacked \(Quick Effect\): You can target the attacking monster; make that target's ATK 0 "
      r"during damage calculation only\.",
@@ -4639,19 +4699,19 @@ QUICK_TEMPLATES = [
     # No "You can": the effect is mandatory (the Japanese text says 「発動する」; ygopro's EFFECT_TYPE_QUICK_F).
     (r"Cannot be Special Summoned\. When a monster effect is activated \(Quick Effect\): Tribute this face-up "
      r"card; negate the activation, and if you do, destroy that monster\.",
-     lambda m: quick("(.monsterEffect false)", ".negateActivation false", tribute=True, no_special=True,
+     lambda m: quick("(.monsterEffect false)", ".negateActivation {}", tribute=True, no_special=True,
                      forced=True)),
     # Koa'ki Meiru Guardian (the End Phase upkeep is left out, PHASE_SENTENCE)
     (r"When a monster effect is activated \(Quick Effect\): You can Tribute this card; negate the activation, and if "
      r"you do, destroy that monster\.",
-     lambda m: quick("(.monsterEffect false)", ".negateActivation false", tribute=True)),
+     lambda m: quick("(.monsterEffect false)", ".negateActivation {}", tribute=True)),
     # Xyz Monsters (the cost is detaching materials).
     (r"(Once per turn )?\(Quick Effect\): " + DETACH_TARGET + r"Spell/Trap(?: Card)? on the field"
      + DESTROY_TARGET,
      lambda m: quick(".free", ".removeSpellTrap false", once=bool(m[1]), detach=int(m[2]))),
     (r"(Once per turn, w|W)hen your opponent activates a Spell/Trap Card \(Quick Effect\): " + DETACH
      + r"; negate the activation, and if you do, destroy it\.",
-     lambda m: quick(".oppSpellTrap", ".negateActivation false", once=m[1] != "W", detach=int(m[2]))),
+     lambda m: quick(".oppSpellTrap", ".negateActivation {}", once=m[1] != "W", detach=int(m[2]))),
     # ATK changes to a value (`Effect.setStat`, see SET_CH): Number 94: Crystalzero. The script has
     # EFFECT_FLAG_DAMAGE_STEP; the model has no window there (see PUMP).
     (r"During either player's turn: " + DETACH + rf", then {SET_TARGET}{SET_TIME}\.",
@@ -4738,6 +4798,242 @@ def quick_effect(t: str) -> str:
 QUICK_TEMPLATES += [
     (QUICK_ONCE + r"You can (?:detach (?P<cd>[12]) (?:Xyz )?[Mm]aterials? from this card(?:; |, then | to ))?" + p,
      lambda m, f=f: quick(".free", quick_effect(f(m)), once=True, detach=int(m["cd"] or 0))) for p, f in BIG_DOES]
+
+# Any other quick effect: when (QUICK_WHEN: the `Trigger` and the flags), the cost (QUICK_COSTS) and the effect
+# (QUICK_DOES), each a pattern; what a pattern cannot express raises `Unsupported`. The negating ones have
+# EFFECT_FLAG_DAMAGE_STEP+EFFECT_FLAG_DAMAGE_CAL in the scripts and are not `STATUS_BATTLE_DESTROYED`
+# (`Monster.doomed`).
+AIM_ANY = "card := some { sort := .any }, monster := true, other := true"
+QUICK_WHEN = [
+    # Naturia Vein, Koa'ki Meiru Sandman, Koa'ki Meiru Wall; Naturia Sunflower, Number 65: Djinn Buster
+    (r"When your opponent activates a Spell/Trap Card \(Quick Effect\): ", ".oppSpellTrap", {}),
+    (r"When your opponent activates a Trap Card \(Quick Effect\): ", ".oppTrap", {}),
+    (r"When your opponent activates a Spell Card \(Quick Effect\): ", ".oppSpell", {}),
+    (r"When your opponent activates a monster effect \(Quick Effect\): |When your opponent's monster effect is "
+     r"activated \(Quick Effect\): ", "(.monsterEffect true)", {}),
+    # Evolzar Dolkka: `re:GetHandler()~=e:GetHandler()`, either player's
+    (r"When another monster's effect is activated \(Quick Effect\): ", "(.monsterEffect false)", {"others": True}),
+    # Heroic Champion - Kusanagi (the once per turn stands in front)
+    (r"Once per turn, during either player's turn, when a Trap Card is activated: ", ".trapActivated", {"once": True}),
+    # Chevalier de Fleur, Void Ogre Dragon
+    (r"Once per turn, during your turn, when your opponent activates a Spell/Trap Card \(Quick Effect\): ",
+     ".oppSpellTrap", {"once": True, "myTurn": True}),
+    (r"Once per turn, when your opponent activates a Spell/Trap Card while you have no cards in your hand "
+     r"\(Quick Effect\): ", ".oppSpellTrap", {"once": True, "noHand": True}),
+    # Baronne de Fleur (EFFECT_FLAG_NO_TURN_RESET: within one turn the same as once per turn)
+    (r"Once while face-up on the field, when a card or effect is activated \(Quick Effect\): ",
+     f"(.chaining {{ {AIM_ANY} }})", {"once": True}),
+    # `Chaining.aims`: Thought Ruler Archfiend, Tytannial, Princess of Camellias, Naturia Gaiastrio, Hieratic Sky Dragon
+    # Overlord of Heliopolis; Slacker Magician (`QuickAbility.aimed`)
+    (r"When a Spell/Trap Card is activated that targets 1 Psychic monster \(and no other cards\) \(Quick Effect\): ",
+     "(.chaining { card := some { sort := .any }, aims := some (.mon { races := [.psychic] } true) })", {}),
+    (r"When a card or effect is activated that targets a card\(s\) on the field \(Quick Effect\): ",
+     f"(.chaining {{ {AIM_ANY}, aims := some (.field false) }})", {}),
+    (r"During either player's turn, when a card or effect is activated that targets exactly 1 card on the field \(and "
+     r"no other cards\): ", f"(.chaining {{ {AIM_ANY}, aims := some (.field true) }})", {}),
+    (r"Once per turn, when your opponent activates a card or effect that targets a card\(s\) on your field, your GY, "
+     r"and/or your banished card\(s\) \(Quick Effect\): ",
+     f"(.chaining {{ opp := true, {AIM_ANY}, aims := some .own }})", {"once": True}),
+    (r"During either player's turn, when a card or effect is activated that targets this face-up card: ",
+     f"(.chaining {{ {AIM_ANY} }})", {"aimed": True}),
+    # EVENT_SUMMON, EVENT_FLIP_SUMMON, EVENT_SPSUMMON with no chain (`State.negatable`): Koa'ki Meiru Overload, Evolzar
+    # Laggia, Steelswarm Roach (it negates and destroys only the monsters with Level 5 or higher)
+    (r"When your opponent would Summon a monster\(s\) \(Quick Effect\): ",
+     f"(.summoning {sum_when(SUM_KINDS['Summoned'], opp='true')})", {}),
+    (r"When a monster\(s\) would be Normal or Special Summoned, OR a Spell/Trap Card is activated \(Quick Effect\): ",
+     f"(.summoning {sum_when(SUM_KINDS['Normal or Special Summoned'], alt='.spellTrap')})", {}),
+    (r"When a Level 5 or higher monster\(s\) would be Special Summoned \(Quick Effect\): ",
+     f"(.summoning {sum_when(SUM_KINDS['Special Summoned'])})", {}),
+    # Naturia Stinkbug: EVENT_BE_BATTLE_TARGET
+    (r"When an? (?P<aim>\"[^\"]+\") monster you control is targeted for an attack \(Quick Effect\): ",
+     lambda m: f"(.targeted {series_monsters(m['aim'].strip(chr(34)))})", {}),
+    # EVENT_FREE_CHAIN
+    (r"Once per turn(?: \(Quick Effect\)|, during either player's turn): ", ".free", {"once": True}),
+    (r"\(Quick Effect\): |During either player's turn: ", ".free", {}),
+    (r"During your opponent's turn \(Quick Effect\): ", ".free", {"opp_turn": True}),
+    (r"During your opponent's Main Phase \(Quick Effect\): ", ".free", {"opp_turn": True, "main_only": True}),
+    (r"During the Main Phase \(Quick Effect\): ", ".free", {"main_only": True}),
+]
+QUICK_COSTS = [
+    (r"[Yy]ou can pay (?P<n>\d+) LP(?:; |, then )", lambda m: f".payLP {m['n']}"),
+    (r"[Yy]ou can detach (?P<n>\d) (?:Xyz )?[Mm]aterials? from this card(?:; |, then )", lambda m: f".detach {m['n']}"),
+    (r"[Yy]ou can Tribute this card(?:; |, then )", lambda m: ".self"),
+    (r"[Yy]ou can send this card from the field to the GY(?:; |, then )", lambda m: ".self true"),
+    # Kozmo Strawman, Kozmo Tincan, Kozmo Soartroopers (`aux.bfgcost`)
+    (r"[Yy]ou can banish this card(?:; |, then )", lambda m: ".self false true"),
+    # Naturia Vein, Naturia Sunflower: `CheckReleaseGroup(tp,Card.IsSetCard,1,c,0x2a)`, a face-down one too
+    (r"[Yy]ou can Tribute 1 \"(?P<w>[^\"]+)\" monster and this card(?:; |, then )",
+     lambda m: f".pair {series_monsters(m['w']).removesuffix(' }')}, faceDown := true }}"),
+    # Tytannial (face-up), Dinowrestler Pankratops, Battlewasp - Sting the Poison ("other": not itself)
+    (r"[Yy]ou can Tribute 1 (?P<up>face-up )?(?P<o>other )?(?P<w>\"[^\"]+\"|(?:" + RACE_RE + r")) "
+     r"monster(?:; |, then )",
+     lambda m: ".tribute 1 " + quick_tribute(m)),
+    # Naturia Gaiastrio (sent, not discarded); Witchcrafter Edel, Witchcrafter Haine
+    (r"[Yy]ou can send (?P<n>\d) (?P<w>[^;,]+?) from your hand to the (?:GY|Graveyard)(?:; |, then )",
+     lambda m: ign_discard(m["n"], m["w"])),
+    (r"[Yy]ou can discard (?P<n>\d) (?P<w>[^;,]+?)(?:; |, then )", lambda m: ign_discard(m["n"], m["w"])),
+    # Prominence, Molten Swordsman
+    (r"[Yy]ou can banish (?P<n>\d) (?P<w>[^;,]+?) from your (?:GY|Graveyard)(?:; |, then )",
+     lambda m: f".banish {m['n']} {cost_filter(m['w'])}"),
+    (r"[Yy]ou can ", lambda m: ".none"),
+]
+# "1 Effect Monster your opponent controls; negate its effects" (`aux.NegateEffectMonsterFilter`: face-up, TYPE_EFFECT,
+# not already negated: `MonsterFilter.fx`), until the end of the turn (`Pump.negate`)
+MUTE = (r"target 1 (?:Level (?P<l>\d+) or higher )?Effect Monster your opponent controls; negate (?:its effects|the "
+        r"effects of (?:that face-up monster your opponent controls|that opponent's face-up monster)),? until the end "
+        r"of (?:this|the) turn\.")
+
+
+def mute_target(m: re.Match) -> str:
+    """The `Effect.pump` of a MUTE match."""
+    level = f"minLevel := {m['l']}, " if m["l"] else ""
+    return f".pump {{ f := {{ {level}side := some .opp, fx := true }}, n := 0, negate := true }}"
+
+
+def quick_tribute(m: re.Match) -> str:
+    """The `MonsterFilter` of a Tribute in QUICK_COSTS."""
+    f = series_monsters(m["w"].strip('"')) if m["w"].startswith('"') else lean_filter(m["w"])
+    return f.removesuffix(" }") + (", others := true" if m["o"] else "") \
+        + ("" if m["up"] else ", faceDown := true") + " }"
+
+
+NEGATE_CARD = r"negate the activation, and if you do, destroy (?:it|that card|that monster)\."
+QUICK_DOES = [
+    (NEGATE_CARD, lambda m: ".negateActivation {}"),
+    # Number 65: Djinn Buster: the monster is not destroyed (`Negation.spare`)
+    (r"negate the activation\.", lambda m: ".negateActivation { spare := true }"),
+    (r"negate the Summon(?: or activation)?, and if you do, destroy (?:that monster\(s\)|it)\.",
+     lambda m: ".negateSummon {} .destroy"),
+    (r"negate the Special Summon, and if you do, destroy it\.",
+     lambda m: ".negateSummon { minLevel := 5 } .destroy" if "Level 5 or higher" in m.string else ".negateSummon {} "
+     ".destroy"),
+    (r"negate that attack, then end the Battle Phase\.", lambda m: ".negateAttack true .none false"),
+    # Prominence, Molten Swordsman: this card itself
+    (r"this card gains (?P<n>\d+) ATK until the End Phase\.", lambda m: f".grow {{ n := {m['n']} }}"),
+    (r"target 1 (?P<up>face-up )?card your opponent controls; destroy it\.",
+     lambda m: ".destroyCard { side := some .opp" + ", faceDown := false" * bool(m["up"]) + " }"),
+    (MUTE, mute_target),
+    (rf"Special Summon 1 {TRIG_LEVEL}{TRIG_WHO}monster{TRIG_STAT} from your (?P<src>hand or Deck|hand|Deck){TRIG_POS}"
+     rf"{EXCEPT}{SUMMON_TAIL}\.",
+     lambda m: f".summonCard {summon_from(m, m['src'])} {card_filter(m['who'], **trig_extra(m))} "
+     f"{summon_pos(m['pos'])}"),
+    # Incredible Ecclesia, the Virtuous (`CardFilter.orName`)
+    (r'Special Summon 1 "(?P<w>[^"]+)" monster or 1 "(?P<nm>[^"]+)" from your hand or Deck\.',
+     lambda m: ".summonCard .handOrDeck " + series_monsters(m["w"]).removesuffix(" }")
+     + f", orName := some {json.dumps(ZH_BY_EN[m['nm']], ensure_ascii=False)} }} none"),
+]
+
+
+def quick_any(x: str) -> dict | None:
+    """The quick effect of the text `x` made of a QUICK_WHEN, a QUICK_COSTS and a QUICK_DOES, or None."""
+    for when, trigger, flags in QUICK_WHEN:
+        if not (m := template_re(when).match(x)):
+            continue
+        for cost, lean in QUICK_COSTS:
+            if not (k := template_re(cost).match(x, m.end())):
+                continue
+            for does, effect in QUICK_DOES:
+                if e := template_re(does).fullmatch(x, k.end()):
+                    try:
+                        return quick(trigger(m) if callable(trigger) else trigger, effect(e), cost=lean(k), **flags,
+                                     **({"send": True} if "from your hand to the" in k[0] else {}))
+                    except Unsupported:
+                        return None
+    return None
+
+
+# "You can only use ..." right after a quick effect: about that effect alone (Baronne de Fleur: "the previous effect")
+QUICK_ONCE_NAME = r'You can only use (?:this|the previous) effect of "([^"]+)" once per turn\.'
+
+
+def quick_part(c: dict, x: str) -> tuple | None:
+    """The quick effect of the sentences `x`: a pair ("quick", `QuickAbility`) from the field, or ("hand", effect,
+    keywords) from the hand (HAND_TRAP_TEMPLATES, HAND_TRAP_CONDS, HAND_TRAP_COSTS)."""
+    if hand := match_template(HAND_TRAP_TEMPLATES, x):
+        return "hand", (*hand, False), []
+    if hand := match_template(HAND_TRAP_CONDS, x):
+        return "hand", (*hand[:2], False, hand[2]), []
+    if hand := match_template(HAND_TRAP_COSTS, x):
+        k = f"handCost := {hand[2]}"
+        KEYWORD_ZH_DYN[k] = f"手卡发动的代价还有 `{hand[2]}`"
+        return "hand", (*hand[:2], False, ("", ", sendCost := true", "")), [k]
+    if q := match_template(QUICK_TEMPLATES, x) or quick_any(x):
+        return "quick", q
+    rest, half = follow_of(x)
+    if half and (q := quick_any(rest)):
+        try:
+            return "quick", q | {"follow": lean_follow(half, q["effect"])}
+        except Unsupported:
+            return None
+    return None
+
+
+def quick_of(c: dict, text: str) -> tuple[str, tuple | None]:
+    """The text `text` of `c` without its quick effect and that effect (`quick_part`), or `text` and None. "You can only
+    use each effect of "X" once per turn." at the end stays with the rest as "this effect"; "You can only use each of
+    the following effects of "X" once per turn." is only known in front of the quick effect."""
+    en = c["name"]["en"]
+    each = f' You can only use each effect of "{en}" once per turn.'
+    body = text.replace("\n", " ")
+    ends = body.endswith(each)
+    sents = sentences(body.removesuffix(each))
+    follows = f'You can only use each of the following effects of "{en}" once per turn.'
+    for i, x in enumerate(sents):
+        if "Quick Effect" not in x and "either player's turn" not in x:
+            continue
+        q = quick_part(c, x)
+        if q is None:
+            continue
+        before, after = sents[:i], sents[i + 1:]
+        by_name = ends
+        if after and (o := re.fullmatch(QUICK_ONCE_NAME, after[0])) and o[1] == en:
+            by_name, after = True, after[1:]
+        elif before and before[-1] == follows:
+            by_name, before = True, before[:-1]
+        rest = in_turn(" ".join(before + after))
+        if follows in rest or (ends and not rest):
+            return text, None
+        if q[0] == "quick":
+            q = "quick", dict(q[1], nameOnce=by_name)
+        elif by_name and not ends:
+            return text, None
+        return rest + f' You can only use this effect of "{en}" once per turn.' * ends, q
+    return text, None
+
+
+def with_quick(c: dict, r: tuple | None, q: tuple) -> tuple | None:
+    """The classification `r` of the rest of a card's text with the quick effect `q` (`quick_of`), or None if they do
+    not go together."""
+    if r is None or r[1] or r[4] or any(k.split(" := ")[0] in ("nomi", "noSpecial") for k in r[0]):
+        return None
+    if "each effect" in c["text"]["en"] and not one_effect(r):
+        return None
+    if q[0] == "hand":
+        return r[0] + q[2], q[1], r[2], r[3], None
+    return r[0], None, r[2], r[3], q[1]
+
+
+def or_quick(classify):
+    """`classify`, and if it does not know the text of a monster, once more without its quick effect (`quick_of`), which
+    is added to the result (`with_quick`)."""
+    @functools.wraps(classify)
+    def f(c: dict):
+        r = classify(c)
+        if r is None and c["cardType"] == "Monster" and not c.get("quicked") and not c.get("buried") \
+                and "Pendulum" not in c.get("typeLine", []) and "Gemini" not in c.get("typeLine", []) \
+                and not set(c.get("typeLine", [])) & set(EXTRA):
+            THIS_CARD[0] = c["name"]["en"]
+            text = c.get("text", {}).get("en", "")
+            rest, q = quick_of(c, text)
+            if q is None:
+                rest, q = quick_of(c, reword(text))
+            if q:
+                r = classify_monster(dict(c, quicked=True, text=dict(c["text"], en=rest))) if rest \
+                    else ([], None, None, None, None)
+                return with_quick(c, r, q)
+        return r
+    return f
+
 
 TRIG_WHEN_ZH = {
     ".flip": "反转", "(.summoned false)": "通常召唤成功时", "(.summoned true)": "通常召唤、反转召唤成功时",
@@ -5081,6 +5377,7 @@ TRIGGER_ZH = {
     "(.monsterEffect false)": "怪兽的效果发动时", "(.monsterEffect true)": "对方发动怪兽的效果时",
     ".spellActivated": "魔法卡发动时", ".summonEffect": "通常召唤时发动的怪兽效果发动时",
     ".main": "自己的主要阶段（从手卡发动的起动效果）",
+    "(.foeTurn false)": "对方的主要阶段", "(.foeTurn true)": "对方的战斗阶段",
 }
 
 
@@ -5101,7 +5398,21 @@ def summoning_zh(t: str) -> str | None:
     return f"{who}{many}{'、'.join(kinds)}之际{SUM_ALT_ZH.get(w.get('alt', '.none').lstrip('.'), '')}"
 
 
+# The timings of QUICK_WHEN in Chinese
+QUICK_WHEN_ZH = {
+    f"(.chaining {{ {AIM_ANY} }})": "卡、卡的效果发动时",
+    "(.chaining { card := some { sort := .any }, aims := some (.mon { races := [.psychic] } true) })":
+    "只以场上 1 只表侧表示的念动力族怪兽为对象的魔法、陷阱卡发动时",
+    f"(.chaining {{ {AIM_ANY}, aims := some (.field false) }})": "以场上的卡为对象的卡、卡的效果发动时",
+    f"(.chaining {{ {AIM_ANY}, aims := some (.field true) }})": "只以场上 1 张卡为对象的卡、卡的效果发动时",
+    f"(.chaining {{ opp := true, {AIM_ANY}, aims := some .own }})":
+    "以自己的场上、墓地、除外状态的卡为对象的对方的卡、卡的效果发动时",
+}
+
+
 def trigger_zh(t: str) -> str:
+    if t in QUICK_WHEN_ZH:
+        return QUICK_WHEN_ZH[t]
     if t in CHAINING_ZH:
         return CHAINING_ZH[t]
     m = re.fullmatch(r"\(\.hurt (\d+)\)", t)
@@ -8449,6 +8760,13 @@ FOLLOWS = [
      rf"(?P<r>{RACES_RE}) monster currently in your GY, until the end of this turn",
      lambda m: (f".fx (.raise {{ mine := false, opp := true, up := false, n := {m[1]}, per := some {{ myGrave := "
                 f"some {card_filter(m['r'])} }} }})", {})),
+    # Heroic Champion - Kusanagi (`IsRelateToEffect(e) and IsFaceup()`)
+    (r", then this card gains (\d+) ATK", lambda m: (f".fx (.grow {{ n := {m[1]} }}) .me", {})),
+    # Number 65: Djinn Buster, Xyz Reflect
+    (r"(?<=egate the activation), and if you do, inflict (\d+) damage to your opponent",
+     lambda m: (f".fx (.damage {m[1]} 0)", {})),
+    (r"(?<=if you do, destroy it), then inflict (\d+) damage to your opponent",
+     lambda m: (f".fx (.damage {m[1]} 0)", {})),
     # Karma Cut
     (r", then banish all cards with the same name as that monster from your opponent's (?:GY|Graveyard)",
      lambda m: (".twins", {})),
@@ -8528,7 +8846,7 @@ def did_of(effect: str) -> str:
     head = re.match(r"\(?(?:\.trig )?\(?\.(\w+)", effect)
     for did, heads in (("gone", ("destroyCard", "destroyMonster", "destroySpellTrap", "removeSpellTrap")),
                        ("landed", ("reborn", "summonCard", "fusion")), ("drew", ("search", "draw")),
-                       ("picked", ("dump",))):
+                       ("picked", ("dump",)), ("always", ("negateActivation",))):
         if head and head[1] in heads:
             return did
     raise Unsupported(f"first half {effect}")
@@ -8800,6 +9118,7 @@ def burial_fx_zh(b: dict) -> str:
     return f'`{b["effect"]}`' + follow_zh(b.get("follow"))
 
 
+@or_quick
 @or_buried
 @or_reworded
 @or_followed
@@ -9639,7 +9958,7 @@ def classify_trap(c: dict) -> dict | None:
         elif m := re.fullmatch(COUNTER_DEFENSE, text):
             cond = ("ctl", f", ifControl := [{{ filter := {strict_filter(m[1])}, dfn := true }}]",
                     f"自己场上有表侧守备表示的{who_zh(m[1])}怪兽")
-            r = ".oppSpellTrap", ".negateActivation false"
+            r = ".oppSpellTrap", ".negateActivation {}"
     if r is None:
         return None
     if isinstance(r, dict):
@@ -9761,9 +10080,8 @@ def lean_ign(g: dict) -> str:
 def lean_quick(q: dict) -> str:
     """The `QuickAbility` as a Lean structure instance."""
     return (f'{{ trigger := {q["trigger"]}, effect := {q["effect"]}'
-            + "".join(f", {k} := true" for k in ("tribute", "once", "nameOnce", "oppTurn", "attacked", "mainOnly",
-                                                 "forced") if q.get(k))
-            + (f', detach := {q["detach"]}' if q["detach"] else "") + " }")
+            + (f', cost := {q["cost"]}' if q["cost"] != ".none" else "")
+            + "".join(f", {k} := true" for k in QUICK_FLAGS if q.get(k)) + follow_field(q) + " }")
 
 
 def once_zh(x: dict) -> str:
@@ -9771,7 +10089,7 @@ def once_zh(x: dict) -> str:
     return "按卡名" if x.get("nameOnce") else "是" if x["once"] else ""
 
 
-IGN_COST_ZH = {".none": "", ".self": "这张卡", ".self true": "把这张卡送去墓地"}
+IGN_COST_ZH = {".none": "", ".self": "这张卡", ".self true": "把这张卡送去墓地", ".self false true": "把这张卡除外"}
 
 
 def level_zh(c: dict) -> str:
@@ -9787,6 +10105,8 @@ def atk_def_zh(c: dict) -> str:
 def ign_cost_zh(cost: str) -> str:
     if s := re.fullmatch(r"\.tribute (\d) (.*) true", cost):
         return f"把 {s[1]} 只 `{s[2]}` 送去墓地"
+    if s := re.fullmatch(r"\.pair (.*)", cost):
+        return f"解放这张卡和 1 只 `{s[1]}`"
     m = re.fullmatch(r"\.tribute (\d) (.*)", cost)
     d = re.fullmatch(r"\.detach (\d)", cost)
     h = re.fullmatch(r"\.discard (\d) (.*)", cost)
@@ -9876,15 +10196,17 @@ def effect_doc(c: dict, r: tuple) -> str:
         return " · " + "、".join(f"只能{EXTRA_ZH[e][:2]}召唤" if k == "noSpecial" and e else
                                 "只能用召唤规则特殊召唤" if k == "noSpecial" and "nomi" in kws else keyword_zh(k)
                                 for k in kws) + \
-            (" · 诱发效果（" + trig_when_zh(tr) + "）" if tr else effect_doc(c, ([], ht, None, ig, qk)))
+            (" · 诱发效果（" + trig_when_zh(tr) + "）" + (" · 诱发即时效果" if qk else "") if tr else
+             effect_doc(c, ([], ht, None, ig, qk)))
     if ht:
         if ht[0] != ".main":
             return " · 手坑" + (f"（{cond_zh(ht[3])}）" if len(ht) > 3 else "")
         return " · 从手卡发动的起动效果" + ("（1 回合 1 次）" if ht[2] else "")
+    fast = " · 诱发即时效果" if qk else ""
     if tr:
-        return " · 诱发效果（" + trig_when_zh(tr) + "）" + (" · 起动效果" if ig else "")
+        return " · 诱发效果（" + trig_when_zh(tr) + "）" + (" · 起动效果" if ig else "") + fast
     if ig:
-        return " · 起动效果"
+        return " · 起动效果" + fast
     if qk:
         return " · 诱发即时效果"
     return ""
@@ -10167,9 +10489,9 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
     out += ["", "### 诱发即时效果怪兽", ""]
     out += table(("卡名", "英文名", "等级", "攻 / 守", "时点", "`Effect`", "代价", "1 回合 1 次", "条件"), [
         (zh_name(c), c["name"]["en"], level_zh(c), atk_def_zh(c), trigger_zh(q["trigger"]),
-         f'`{q["effect"]}`', "解放这张卡" if q["tribute"] else f'取除 {q["detach"]} 个超量素材' if q["detach"] else "",
-         once_zh(q), "、".join(x for x, k in (("对方回合", "oppTurn"), ("这张卡被攻击时", "attacked"),
-                                              ("必发", "forced")) if q.get(k)))
+         f'`{q["effect"]}`' + follow_zh(q.get("follow")),
+         "解放这张卡" if q["cost"] == ".self" else ign_cost_zh(q["cost"]),
+         once_zh(q), "、".join(x for k, x in QUICK_FLAGS.items() if x and q.get(k)))
         for c, q in quicks + extra_quicks])
     def code(x) -> str:
         return f"`{x}`" if x else ""
