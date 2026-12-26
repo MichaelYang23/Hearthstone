@@ -1976,15 +1976,8 @@ theorem Monster.exempted_pot (who : Side) (i : Option Immune) (m : Monster) :
 
 /-- 攻击力、守备力上升或下降，效果无效（禁忌的圣杯），不受效果影响（禁忌的圣枪）：潜力不变多 -/
 theorem State.pump_pot_le (who : Side) (p : Pump) (k : Nat) (m : Monster) :
-    (if m.faceUp then
-      Monster.exempted who p.immune <| Monster.negateIf p.negate <|
-        if p.up then
-          { m with atkBonus := m.atkBonus + k, defBonus := m.defBonus + (if p.dfn then k else 0),
-                   twice := m.twice || p.twice }
-        else
-          { m with atkLoss := m.atkLoss + k, defLoss := m.defLoss + (if p.dfn then k else 0),
-                   twice := m.twice || p.twice }
-    else if p.twice && !p.anyTime then { m with twice := true } else m).pot ≤ m.pot := by
+    (m.pumped who p k).pot ≤ m.pot := by
+  unfold Monster.pumped
   split
   · rw [Monster.exempted_pot]
     refine Nat.le_trans (Monster.negateIf_pot_le _ _) (Nat.le_of_eq ?_)
@@ -2120,6 +2113,30 @@ theorem State.applySet_core (s : State) (who : Side) (z : SetStat) (r : Option R
     · exact Nat.le_refl _
   · exact Nat.le_refl _
 
+/-- 攻击力变化的结算（`State.pumpAt`）：预算不会增加 -/
+theorem State.pumpAt_core (s : State) (who : Side) (p : Pump) (id : Nat) : (s.pumpAt who p id).core ≤ s.core := by
+  unfold State.pumpAt
+  dsimp only
+  exact State.core_modifyPlayer (fun _ => rfl) (State.core_updateMonster_le (fun m => State.pump_pot_le _ _ _ m)
+    (State.core_updateMonster_le (fun m => State.pump_pot_le _ _ _ m) (Nat.le_refl _)))
+
+/-- 效果无效、去了墓地也无效（`State.dull`）：预算不变 -/
+theorem State.dull_core (s : State) (side : Side) (id : Nat) (bar : Bool) : (s.dull side id bar).core = s.core :=
+  (show (s.dull side id bar).core = (s.updateMonster side id (·.dullBy bar)).core from rfl).trans
+    (State.updateMonster_core _ _ _ _ fun _ => rfl)
+
+/-- 对和它战斗的对方怪兽做的事（`State.foeDoes`）：预算不会增加 -/
+theorem State.foeDoes_core (s : State) (who : Side) (x : Option Source) (k : FoeDo) (id : Nat) :
+    (s.foeDoes who x k id).core ≤ s.core := by
+  cases k with
+  | tire => exact State.reposAll_core _ _ _ _
+  | mute =>
+    simp only [State.foeDoes]
+    split
+    · rw [State.dull_core]
+      exact State.updateMonster_core_le _ _ _ _ Monster.negate_pot_le
+    · exact Nat.le_refl _
+
 /-- 把 `(f (g s)).core ≤ s.core + k` 这样的目标一层层拆开 -/
 syntax "core_le" : tactic
 macro_rules
@@ -2139,7 +2156,6 @@ macro_rules
       | with_reducible refine State.core_detach ?_
       | with_reducible refine State.core_updateMonster (fun m => by
           with_unfolding_all first | rfl | (split <;> (try split) <;> rfl) | (dsimp only; split <;> (try split) <;> rfl)) ?_
-      | with_reducible refine State.core_updateMonster_le (fun m => State.pump_pot_le _ _ _ m) ?_
       | with_reducible refine State.core_updateMonsters (fun m => by with_unfolding_all rfl) ?_
       | with_reducible refine State.core_hurt ?_
       | with_reducible refine State.core_missTiming ?_
@@ -2646,7 +2662,7 @@ theorem State.faceDown_pot (m : Monster) :
     (if m.faceUp = true then
       Monster.doze { m with
                 pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0, own := {}, proofUsed := 0,
-                onceUsed := m.onceUsed && m.spec.keepsOnce, comboed := false, twice := false,
+                onceUsed := m.onceUsed && m.spec.keepsOnce, comboed := false, twice := false, wave := false,
                 limit := .free, fatk := none, fdfn := none, batk := none, bdfn := none, lvs := [], made := none,
                 wards := [], immunes := [], grips := m.grips.filter (·.2.isNone), noTribute := false,
                 noRelease := false, direct := false, proven := false, outcast := false }
@@ -2654,7 +2670,7 @@ theorem State.faceDown_pot (m : Monster) :
   split
   · generalize hm' : ({ m with
         pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0, own := {}, proofUsed := 0,
-        onceUsed := m.onceUsed && m.spec.keepsOnce, comboed := false, twice := false, limit := .free,
+        onceUsed := m.onceUsed && m.spec.keepsOnce, comboed := false, twice := false, wave := false, limit := .free,
         fatk := none, fdfn := none, batk := none, bdfn := none, lvs := [], made := none, wards := [],
         immunes := [], grips := m.grips.filter (·.2.isNone), noTribute := false, noRelease := false,
         direct := false, proven := false, outcast := false } : Monster) = m'
@@ -2678,7 +2694,7 @@ theorem State.turnSet_pot (m : Monster) : m.turnSet.pot ≤ m.pot + 0 := by
   · rename_i h
     simp only [Bool.and_eq_true] at h
     have hr : ({ m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0,
-                        own := {}, proofUsed := 0, comboed := false, twice := false, limit := .free,
+                        own := {}, proofUsed := 0, comboed := false, twice := false, wave := false, limit := .free,
                         fatk := none, fdfn := none, batk := none, bdfn := none, lvs := [],
                         made := none, wards := [], immunes := [], grips := m.grips.filter (·.2.isNone),
                         noTribute := false, noRelease := false, direct := false,
@@ -2697,14 +2713,14 @@ theorem State.turnSet_pot (m : Monster) : m.turnSet.pot ≤ m.pot + 0 := by
         | spSummoned n fl => cases fl <;> simp_all [TrigWhen.onFlip]
         | _ => simp_all [TrigWhen.onFlip]
     have h : ({ m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0,
-                       own := {}, proofUsed := 0, comboed := false, twice := false, limit := .free,
+                       own := {}, proofUsed := 0, comboed := false, twice := false, wave := false, limit := .free,
                        fatk := none, fdfn := none, batk := none, bdfn := none, lvs := [], made := none, wards := [],
                        immunes := [], grips := m.grips.filter (·.2.isNone), noTribute := false, noRelease := false,
                        direct := false, proven := false, outcast := false } :
           Monster).pot =
         4 + 33 * (2 - m.attacks) + (if m.summoned || m.posChanged then 0 else 4) +
           ({ m with pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0,
-                    own := {}, proofUsed := 0, comboed := false, twice := false, limit := .free,
+                    own := {}, proofUsed := 0, comboed := false, twice := false, wave := false, limit := .free,
                     fatk := none, fdfn := none, batk := none, bdfn := none, lvs := [], made := none, wards := [],
                     immunes := [], grips := m.grips.filter (·.2.isNone), noTribute := false, noRelease := false,
                     direct := false, proven := false, outcast := false } :
@@ -3630,6 +3646,18 @@ theorem State.resolveSafe_core (s : State) (who : Side) (e : Effect) (r : Option
         rcases ids with _ | ⟨a, _ | ⟨d, _ | ⟨x, xs⟩⟩⟩ <;>
           first | exact Nat.le_refl _ | exact State.smite_core _ _ _ _ _ _
       | _ => exact Nat.le_refl _
+  | pump p =>
+    rcases r with _ | r
+    · exact Nat.le_refl _
+    · cases r with
+      | monster id => exact State.pumpAt_core s who p id
+      | _ => exact Nat.le_refl _
+  | foeDo k =>
+    rcases r with _ | r
+    · exact Nat.le_refl _
+    · cases r with
+      | monster id => exact State.foeDoes_core s who src k id
+      | _ => exact Nat.le_refl _
   | jam fs hold => exact Nat.le_of_eq (State.jam_core s who fs hold r src)
   | halfHurt f =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
@@ -4051,19 +4079,22 @@ theorem State.riseBody_core (s : State) (neg : List Nat) (pos : Nat) (l : Link) 
     · have := State.riseOff_core s l.who x
       dsimp only
       omega
-    · dsimp only
-      rw [State.modifyPlayer_core_eq _ _ (·.swearOath x.rise.oath) (fun _ => rfl)]
-      split
-      · split
-        · omega
-        · have h1 := State.resolveBody_core s neg pos l
-          have h2 := State.riseUp_core (s.resolveBody neg pos l).1 l.who x
-          omega
-      · split
-        · have h1 := State.riseUp_core s l.who x
-          have h2 := State.resolveBody_core (s.riseUp l.who x) neg pos l
-          omega
-        · omega
+    · split
+      · dsimp only
+        omega
+      · dsimp only
+        rw [State.modifyPlayer_core_eq _ _ (·.swearOath x.rise.oath) (fun _ => rfl)]
+        split
+        · split
+          · omega
+          · have h1 := State.resolveBody_core s neg pos l
+            have h2 := State.riseUp_core (s.resolveBody neg pos l).1 l.who x
+            omega
+        · split
+          · have h1 := State.riseUp_core s l.who x
+            have h2 := State.resolveBody_core (s.riseUp l.who x) neg pos l
+            omega
+          · omega
 
 theorem State.linkBody_core (s : State) (neg : List Nat) (pos : Nat) (l : Link) :
     (s.linkBody neg pos l).1.core + 1 ≤ s.core + 1 + l.growth + 4 * l.leaveRes + l.riseRes := by
@@ -4285,14 +4316,20 @@ theorem State.damageCalc_core (s : State) (b : Attack) : (s.damageCalc b).core �
 
 /-! ### 要被战斗破坏的怪兽等「伤害计算后」的效果处理完才离场（`State.strike`、`State.battleBreak`） -/
 
-theorem State.battleMark_core (s : State) (side : Side) (id foe : Nat) : (s.battleMark side id foe).core = s.core := by
+theorem Monster.hushed_pot (m : Monster) : m.hushed.pot ≤ m.pot := by
+  unfold Monster.hushed
+  split
+  · exact m.negate_pot_le
+  · exact Nat.le_refl _
+
+theorem State.battleMark_core (s : State) (side : Side) (id foe : Nat) : (s.battleMark side id foe).core ≤ s.core := by
   unfold State.battleMark
   split
-  · rfl
+  · exact Nat.le_refl _
   · split
-    · rfl
-    · exact State.updateMonster_core _ _ _ _ (fun _ => rfl)
-    · exact State.updateMonster_core _ _ _ _ (fun _ => rfl)
+    · exact Nat.le_refl _
+    · exact Nat.le_of_eq (State.updateMonster_core _ _ _ _ (fun _ => rfl))
+    · exact State.updateMonster_core_le _ _ _ _ (fun m => m.hushed_pot)
 
 theorem State.fightHeld_core (s : State) (b : Attack) (a d : Monster) :
     (s.fightHeld b a d).core ≤ s.core + 4 := by
@@ -4300,19 +4337,21 @@ theorem State.fightHeld_core (s : State) (b : Attack) (a d : Monster) :
   split
   · dsimp only
     split
-    · exact Nat.le_trans (State.hurtBy_core _ _ _ _ _ _) (by rw [State.battleMark_core]; omega)
+    · exact Nat.le_trans (State.hurtBy_core _ _ _ _ _ _) (Nat.add_le_add_right (State.battleMark_core _ _ _ _) 4)
     · split
-      · exact Nat.le_trans (State.hurtBy_core _ _ _ _ _ _) (by rw [State.battleMark_core]; omega)
+      · exact Nat.le_trans (State.hurtBy_core _ _ _ _ _ _) (Nat.add_le_add_right (State.battleMark_core _ _ _ _) 4)
       · split
         · omega
-        · rw [State.battleMark_core, State.battleMark_core]; omega
+        · exact Nat.le_trans (State.battleMark_core _ _ _ _)
+            (Nat.le_trans (State.battleMark_core _ _ _ _) (Nat.le_add_right _ _))
   · dsimp only
     have hf := State.flipTo_core s .opp d.id .defense (by decide)
     generalize s.flipTo .opp d.id .defense = t at hf ⊢
     split
     · split
-      · exact Nat.le_trans (State.hurtBy_core _ _ _ _ _ _) (by rw [State.battleMark_core]; omega)
-      · rw [State.battleMark_core]; omega
+      · exact Nat.le_trans (State.hurtBy_core _ _ _ _ _ _)
+          (Nat.add_le_add_right (Nat.le_trans (State.battleMark_core _ _ _ _) hf) 4)
+      · exact Nat.le_trans (State.battleMark_core _ _ _ _) (by omega)
     · split
       · exact Nat.le_trans (State.hurtBy_core _ _ _ _ _ _) (by omega)
       · omega
@@ -4481,20 +4520,48 @@ theorem pendWeight_two (x y : Option Monster) (f g : Monster → List Pend) (q :
 theorem State.clashFires_weight (s : State) (b : Attack) (t : BattleTime) : pendWeight (s.clashFires b t) ≤ 8 :=
   pendWeight_two _ _ _ _ _ (fun m => m.fires_length _ _) (fun m => m.fires_length _ _)
 
+theorem State.dull_wc (s : State) (side : Side) (id : Nat) (bar : Bool) : (s.dull side id bar).SameWC s := by
+  cases side <;> exact ⟨rfl, rfl, rfl⟩
+
+theorem State.dullIf_spec (s : State) (side : Side) (id : Nat) (x : Option Bool) :
+    (s.dullIf side id x).core = s.core ∧ (s.dullIf side id x).SameWC s := by
+  cases x with
+  | none => exact ⟨rfl, rfl, rfl, rfl⟩
+  | some bar => exact ⟨State.dull_core _ _ _ _, State.dull_wc _ _ _ _⟩
+
+/-- 记下效果会无效的怪兽（`State.hush`）：预算、窗口、连锁、战斗不变 -/
+theorem State.hush_spec (s : State) (b : Attack) : (s.hush b).core = s.core ∧ (s.hush b).SameWC s := by
+  unfold State.hush
+  split
+  · split
+    · obtain ⟨h1, h2, h3, h4⟩ := State.dullIf_spec s .opp _ (s.hushed b _ _).1
+      obtain ⟨h5, h6, h7, h8⟩ := State.dullIf_spec (s.dullIf .opp _ (s.hushed b _ _).1) .mine _ (s.hushed b _ _).2
+      exact ⟨h5.trans h1, h6.trans h2, h7.trans h3, h8.trans h4⟩
+    · exact ⟨rfl, rfl, rfl, rfl⟩
+  · exact ⟨rfl, rfl, rfl, rfl⟩
+
 /-- 伤害计算和「伤害计算后」诱发的效果（`State.calcNow`）：预算不会增加 -/
-theorem State.calcNow_core (s : State) (b : Attack) (hb : s.battle = some b) (hstep : b.step = .damageCalc) :
-    (s.calcNow b).core ≤ s.core := by
+theorem State.calcNow_core (s0 : State) (b : Attack) (hb0 : s0.battle = some b) (hstep : b.step = .damageCalc) :
+    (s0.calcNow b).core ≤ s0.core := by
+  have hh := s0.hush_spec b
+  have hb : (s0.hush b).battle = some b := hh.2.2.2.trans hb0
+  rw [← hh.1]
+  unfold State.calcNow
+  generalize s0.hush b = s at hb ⊢
   have h1 := State.notice_core ((s.strike b).addPending ((s.strike b).clashFires { b with step := .battled } .after))
     [.fought (s.strike b).fighters]
   rw [State.addPending_core] at h1
   have h2 := s.strike_core b hb hstep
   have h3 := (s.strike b).clashFires_weight { b with step := .battled } .after
-  unfold State.calcNow
   dsimp only
   omega
 
-theorem State.calcNow_wc (s : State) (b : Attack) :
-    (s.calcNow b).window = s.window ∧ (s.calcNow b).chain = s.chain := by
+theorem State.calcNow_wc (s0 : State) (b : Attack) :
+    (s0.calcNow b).window = s0.window ∧ (s0.calcNow b).chain = s0.chain := by
+  have hh := s0.hush_spec b
+  rw [← hh.2.1, ← hh.2.2.1]
+  unfold State.calcNow
+  generalize s0.hush b = s
   have hf := s.strike_wc b
   have hn := State.wc_notice (hs := [.fought (s.strike b).fighters]) (State.wc_addPending
     (ps := (s.strike b).clashFires { b with step := .battled } .after) (State.SameWC.refl (s.strike b)))
@@ -4836,6 +4903,18 @@ theorem State.concludes_budget (t : State) (b : Attack) (a d : Option Monster) (
   · have := h6 hp
     omega
 
+/-- 伤害计算之后没有效果诱发的时候（`State.finishCalc`）：预算不会增加 -/
+theorem State.finishCalc_budget (s0 : State) (b : Attack) (hw0 : s0.window = none) (hch0 : s0.chain = [])
+    (hb : s0.battle = some b) (hstep : b.step = .damageCalc) : (s0.finishCalc b).budget ≤ s0.core := by
+  have hc := State.damageCalc_core s0 b
+  have hf := State.damageCalc_wc s0 b
+  have h20 : (s0.damageCalc b).battleBudget = 20 := by
+    simp [State.battleBudget, hf.2.2, hb, hstep, AttackStep.weight]
+  have := State.concludes_budget (s0.damageCalc b) b (s0.me.monster? b.attacker)
+    (b.target.bind s0.opp.monster?) (s0.battleLost b) (hf.1.trans hw0) (hf.2.1.trans hch0)
+  unfold State.finishCalc
+  omega
+
 /-- 用掉 `n` 次「会让局面变大的效果」：每次 -90 -/
 theorem Player.spend_weight (p : Player) {n : Nat} (h : n ≤ p.effectsLeft) :
     (p.spend n).weight + 90 * n = p.weight := by
@@ -4923,13 +5002,9 @@ theorem State.afterChain_budget (s0 : State) (hw0 : s0.window = none) (hch0 : s0
             rename_i hp
             simp only [State.hasPending, Bool.and_eq_true, Bool.not_eq_true'] at hp
             exact State.openCalc_budget hw0 hch0 (s0.calcNow_wc b) (s0.calcNow_core b hb hstep) hp.1
-          · have hc := State.damageCalc_core s0 b
-            have hf := State.damageCalc_wc s0 b
-            have h20 : (s0.damageCalc b).battleBudget = 20 := by
-              simp [State.battleBudget, hf.2.2, hb, hstep, AttackStep.weight]
-            have := State.concludes_budget (s0.damageCalc b) b (s0.me.monster? b.attacker)
-              (b.target.bind s0.opp.monster?) (s0.battleLost b) (hf.1.trans hw0) (hf.2.1.trans hch0)
-            omega
+          · have hh := s0.hush_spec b
+            rw [← hh.1]
+            exact State.finishCalc_budget _ b (hh.2.1.trans hw0) (hh.2.2.1.trans hch0) (hh.2.2.2.trans hb) hstep
         · rename_i hstep
           have hc := Nat.le_trans (State.battleBreak_core s0.fall b) (Nat.le_of_eq s0.fall_core)
           have hf : (s0.fall.battleBreak b).SameWC s0 := State.battleBreak_wc s0.fall b

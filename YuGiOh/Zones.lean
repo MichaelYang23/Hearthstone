@@ -658,7 +658,7 @@ theorem State.ZonesOk.battleMark {s : State} {side : Side} {id foe : Nat} (h : s
   · split
     · exact h
     · exact State.ZonesOk.updateMonster (fun _ => rfl) h
-    · exact State.ZonesOk.updateMonster (fun _ => rfl) h
+    · exact State.ZonesOk.updateMonster (fun m => by show m.hushed.id = m.id; unfold Monster.hushed; split <;> rfl) h
 
 /-- 只改动双方玩家以外的部分（阶段、战斗、连锁、编号……） -/
 theorem State.ZonesOk.players {s t : State} (h : s.ZonesOk) (hme : t.me = s.me) (hopp : t.opp = s.opp) :
@@ -807,6 +807,50 @@ macro_rules
           with_unfolding_all first
             | rfl | (split <;> rfl) | (dsimp only; split <;> rfl) | (unfold Monster.turnSet; split <;> rfl)) ?_
       | with_reducible refine State.ZonesOk.finishLink ?_)))
+
+/-- 攻击力变化的结算（`State.pumpAt`）：场上的卡不变 -/
+theorem State.ZonesOk.pumpAt {s : State} {who : Side} {p : Pump} {id : Nat} (h : s.ZonesOk) :
+    (s.pumpAt who p id).ZonesOk := by
+  have hf : ∀ m : Monster, (m.pumped who p (s.pumpBy who p)).id = m.id := fun m => by
+    unfold Monster.pumped
+    split
+    · rw [Monster.exempted_id, Monster.negateIf_id]; split <;> rfl
+    · split <;> rfl
+  unfold State.pumpAt
+  exact State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl)
+    (State.ZonesOk.updateMonster hf (State.ZonesOk.updateMonster hf h))
+
+/-- 效果无效、去了墓地也无效（`State.dull`）：场上的卡不变 -/
+theorem State.ZonesOk.dull {s : State} {side : Side} {id : Nat} {bar : Bool} (h : s.ZonesOk) :
+    (s.dull side id bar).ZonesOk :=
+  State.ZonesOk.players (t := s.dull side id bar)
+    (State.ZonesOk.updateMonster (side := side) (id := id) (f := (·.dullBy bar)) (fun _ => rfl) h) rfl rfl
+
+theorem State.ZonesOk.dullIf {s : State} {side : Side} {id : Nat} {x : Option Bool} (h : s.ZonesOk) :
+    (s.dullIf side id x).ZonesOk := by
+  cases x with
+  | none => exact h
+  | some bar => exact h.dull
+
+/-- 对和它战斗的对方怪兽做的事（`State.foeDoes`）：场上的卡不变 -/
+theorem State.ZonesOk.foeDoes {s : State} {who : Side} {x : Option Source} {k : FoeDo} {id : Nat} (h : s.ZonesOk) :
+    (s.foeDoes who x k id).ZonesOk := by
+  cases k with
+  | tire => exact h.reposAll
+  | mute =>
+    simp only [State.foeDoes]
+    split
+    · exact State.ZonesOk.dull (State.ZonesOk.updateMonster (fun _ => rfl) h)
+    · exact h
+
+/-- 记下效果会无效的怪兽（`State.hush`）：场上的卡不变 -/
+theorem State.ZonesOk.hush {s : State} (b : Attack) (h : s.ZonesOk) : (s.hush b).ZonesOk := by
+  unfold State.hush
+  split
+  · split
+    · exact h.dullIf.dullIf
+    · exact h
+  · exact h
 
 /-- 攻击无效（`State.cancelAttack`）：场上的卡不变 -/
 theorem State.ZonesOk.cancelAttack {s : State} (h : s.ZonesOk) : s.cancelAttack.ZonesOk := by
@@ -1473,6 +1517,12 @@ theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option 
   | strikes k =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       first | exact h | exact h.strikesBy
+  | pump p =>
+    rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
+      first | exact h | exact h.pumpAt
+  | foeDo k =>
+    rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
+      first | exact h | exact h.foeDoes
   | _ =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       zones_tac
@@ -1726,15 +1776,17 @@ theorem State.ZonesOk.riseBody {s : State} (neg : List Nat) (pos : Nat) (l : Lin
       · dsimp only
         exact State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h
       · exact h
-    · dsimp only
-      refine State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) ?_
-      split
-      · split
-        · exact h
-        · exact State.ZonesOk.riseUp (State.ZonesOk.resolveBody neg pos l h)
-      · split
-        · exact State.ZonesOk.resolveBody neg pos l (State.ZonesOk.riseUp h)
-        · exact h
+    · split
+      · exact h
+      · dsimp only
+        refine State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) ?_
+        split
+        · split
+          · exact h
+          · exact State.ZonesOk.riseUp (State.ZonesOk.resolveBody neg pos l h)
+        · split
+          · exact State.ZonesOk.resolveBody neg pos l (State.ZonesOk.riseUp h)
+          · exact h
 
 theorem State.ZonesOk.linkBody {s : State} (neg : List Nat) (pos : Nat) (l : Link) (h : s.ZonesOk) :
     (s.linkBody neg pos l).1.ZonesOk := by
@@ -1784,7 +1836,7 @@ theorem State.ZonesOk.strike {s : State} (b : Attack) (h : s.ZonesOk) : (s.strik
 
 /-- 马上进行伤害计算（`State.calcNow`） -/
 theorem State.ZonesOk.calcNow {s : State} (b : Attack) (h : s.ZonesOk) : (s.calcNow b).ZonesOk :=
-  State.ZonesOk.notice (State.ZonesOk.addPending (State.ZonesOk.strike b h))
+  State.ZonesOk.notice (State.ZonesOk.addPending (State.ZonesOk.strike b (h.hush b)))
 
 /-- 特殊召唤之后改变攻击对象、马上进行伤害计算（`State.lureTo`、`State.lured`） -/
 theorem State.ZonesOk.lureTo {s : State} (x : Source) (z : Lure) (id : Nat) (h : s.ZonesOk) :
@@ -1928,7 +1980,7 @@ theorem State.ZonesOk.afterChain {s : State} (h : s.ZonesOk) : s.afterChain.Zone
         · dsimp only
           split
           · exact State.ZonesOk.players (State.ZonesOk.calcNow b h) rfl rfl
-          · exact State.ZonesOk.afterBattle (State.ZonesOk.concludes (State.ZonesOk.damageCalc b h))
+          · exact State.ZonesOk.afterBattle (State.ZonesOk.concludes (State.ZonesOk.damageCalc b (h.hush b)))
         · exact State.ZonesOk.afterBattle (State.ZonesOk.concludes (State.ZonesOk.battleBreak b h.fall))
         · exact State.ZonesOk.players h rfl rfl
 

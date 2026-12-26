@@ -108,6 +108,10 @@
   魔法陷阱卡也可以有从场上送去墓地时诱发的效果（`LeaveFx`，`Card.leaveFx`）：黑项链、风魔手里剑、魔术咒文书、
   古代的机械战车（被破坏时）、大日素材（表侧表示时），和怪兽的诱发效果一样排队、发动；
   连锁上的卡也算在场上（结算完送去墓地、发动被无效破坏时也诱发）；
+* **战斗破坏的怪兽的效果无效**（`Hush`；冥界的魔王 哈·迪斯、古代的机械兽、异虫战神）：要被战斗破坏的怪兽在伤害计算时记下
+  （`State.hush`、`Monster.dulled`），它诱发的效果（反转效果、「伤害计算后」、「被战斗破坏送去墓地时」、「战斗破坏怪兽的怪兽」）照样发动，
+  不处理（`State.negatedMon`）；墓地里的卡也带着记号（`Card.dull`），从墓地把自己特殊召唤的效果也不处理。加入手卡、回到卡组、
+  特殊召唤的话恢复。入魔鬼火这样的是诱发的效果（`FoeDo.mute`）：和它战斗的怪兽没有被破坏的话留在场上，效果无效；
 * **看别的卡的诱发效果**：表侧表示在场上的魔法陷阱卡（`FieldTrig`）、怪兽（`Watch`，科技属 超图书馆员）等着场上发生的事
   （`FieldWhen`）：有怪兽召唤、反转召唤、特殊召唤成功（`SumWatch`），给与战斗伤害，战斗破坏对方怪兽，攻击宣言，
   怪兽被破坏或者从场上送去墓地（`LossWatch`）。事情发生的时候就看条件（`State.notice`），那时已经在场上表侧表示的卡才诱发，
@@ -1028,6 +1032,14 @@ structure TokenSpec where
   noTribute : Bool := false
   deriving Repr, DecidableEq
 
+/-- 诱发的效果对和这张卡战斗的对方怪兽做什么（`Effect.foeDo`；不取对象，发动时记住它，结算时它还在对方场上才有效） -/
+inductive FoeDo where
+  /-- 是攻击表示的话变成表侧守备表示。袋鼠冠军 -/
+  | tire
+  /-- 表侧表示的话效果无效，去了墓地也还是无效（`Monster.hushed`）。入魔鬼火、电气红松鼠、正义盟军 遮光吸收兵 -/
+  | mute
+  deriving Repr, DecidableEq
+
 /-- 直到回合结束的攻击力·守备力变化（`Effect.pump`）：以场上 1 只满足 `f` 的表侧表示怪兽为对象
 （`f.side` 相对于发动效果的一方），`attacking` 为真时只能以正在攻击的怪兽为对象；攻击力上升（`up` 为假时下降）`n`，
 `dfn` 为真时守备力也一样变化。突进（700）、盾矛（攻击力·守备力 +400）、鼓舞（自己的怪兽 +700）、
@@ -1049,6 +1061,9 @@ structure Pump where
   anyTime : Bool := false
   /-- 「这张卡发动的回合，自己场上存在的其他怪兽不能攻击宣言」：结算时记下对象（`Player.attackOnly`）。奇异三叶草 -/
   solo : Bool := false
+  /-- 扩散的波动（`Monster.wave`）：结算时对象还在自己场上表侧表示的话，这回合它必须向对方怪兽全部各作 1 次攻击，
+  自己的其他怪兽不能攻击（`Player.attackOnly`），它战斗破坏的怪兽的效果不能发动、无效。只能在还能进入战斗阶段的时候发动 -/
+  wave : Bool := false
   /-- 只能以被攻击的自己的怪兽为对象（攻击怪兽要在场上；ygopro：`Duel.GetAttackTarget()`、
   `Duel.GetAttacker():IsOnField()`）。半反击 -/
   attacked : Bool := false
@@ -1676,8 +1691,8 @@ inductive Effect where
   正在被战斗破坏的怪兽也还在场上，除外的话不会送去墓地。正义盟军 未知轰击象、圣导骑士 伊什扎克、
   异次元的战士、D.D.暗杀者（`self`） -/
   | banishFoe (self : Bool)
-  /-- 和这张卡战斗的对方怪兽是攻击表示的话变成表侧守备表示（不取对象）。袋鼠冠军 -/
-  | tireFoe
+  /-- 对和这张卡战斗的对方怪兽做 `k`（`FoeDo`；不取对象）。袋鼠冠军、入魔鬼火 -/
+  | foeDo (k : FoeDo)
   /-- 破坏 `t` 的候选（`Top`）里攻击力（守备力）最高（最低）的 1 只怪兽（不取对象；`State.isTop`）。
   候选至少有 1 只才能发动；结算时最高的只有 1 只的话直接破坏，有几只相同的话停下来，发动的一方从中选 1 只
   （`State.choiceRef`；ygopro：`GetMaxGroup`，`tg:GetCount()>1` 时 `tg:Select(tp,1,1,nil)`），没有候选的话什么都不做。
@@ -2089,8 +2104,8 @@ inductive TrigEffect where
   | destroyFoe (pos : List Position) (f : MonsterFilter)
   /-- 除外和这张卡战斗的对方怪兽（`self` 为真时：这张卡也除外；`Effect.banishFoe`）。异次元的战士、异次元的女战士 -/
   | banishFoe (self : Bool)
-  /-- 和这张卡战斗的对方怪兽变成守备表示（`Effect.tireFoe`）。袋鼠冠军 -/
-  | tireFoe
+  /-- 对和这张卡战斗的对方怪兽做 `k`（`Effect.foeDo`）。袋鼠冠军、入魔鬼火 -/
+  | foeDo (k : FoeDo)
   /-- 从自己卡组把满足 `f` 的 1 张卡送去墓地（`Effect.dump`）。终末之骑士、沙尘之骑士 -/
   | dump (f : CardFilter)
   /-- 对方从自己的卡组选满足 `f` 的 1 张卡送去墓地（`Effect.foeDump`）。黑蝎盗掘团 -/
@@ -2183,7 +2198,7 @@ def TrigEffect.toEffect : TrigEffect → Effect
   | .destroyMonsters a b f => .destroyMonsters a b f
   | .destroyFoe p f => .destroyFoe p f
   | .banishFoe b => .banishFoe b
-  | .tireFoe => .tireFoe
+  | .foeDo k => .foeDo k
   | .dump f => .dump f
   | .foeDump f => .foeDump f
   | .foeDiscard => .foeDiscard
@@ -2226,6 +2241,8 @@ inductive TrigCond where
   忍者头领 佐助（表侧守备表示）、燃烧拳击手 击后脑勺拳手（守备表示）、纳米破坏者（表侧表示的 3 星以下）、
   吸血鬼杀手（表侧表示的暗属性）、龙骨鬼（战士族、魔法师族） -/
   | foe (pos : List Position) (f : MonsterFilter)
+  /-- 和这张卡战斗的对方怪兽是效果怪兽（ygopro 的 `IsType(TYPE_EFFECT)`；还没有再度召唤的二重怪兽不是）。入魔鬼火、电气红松鼠 -/
+  | foeFx
   /-- 伤害计算后：和这张卡战斗的对方怪兽（`foe` 为假时：和对方怪兽战斗的这张卡）要被战斗破坏
   （`Monster.doomed`；ygopro 的 `STATUS_BATTLE_DESTROYED`）。圣导骑士 伊什扎克、D.D.暗杀者（这张卡） -/
   | felled (foe : Bool)
@@ -3101,6 +3118,21 @@ structure GraveCond where
   most : Option Nat := none
   deriving Repr, DecidableEq
 
+/-- **「战斗破坏的怪兽的效果无效化」**（`MonsterSpec.hush`，`State.hushes`）：这张卡（`by` 是 `some f` 的话，自己场上满足 `f` 的怪兽，
+这张卡也算）和对方怪兽战斗、那只怪兽要被战斗破坏的话，伤害计算后那只怪兽的效果无效，去了墓地也还是无效（`Monster.dulled`）。
+不是发动的效果：ygopro 的 `EVENT_BATTLED`，`EFFECT_TYPE_CONTINUOUS`。
+冥界的魔王 哈·迪斯（恶魔族怪兽）、苏生的魔王 哈·迪斯（不死族怪兽）、古代的机械兽、异虫战神 -/
+structure Hush where
+  «by» : Option MonsterFilter := none
+  /-- 只有反转怪兽（有「反转：」的效果的怪兽，`MonsterSpec.isFlip`）。刀锋骑士、双头地狱犬、鹰身女郎2 -/
+  flip : Bool := false
+  /-- 这张卡自己没有要被战斗破坏的时候（同归于尽的话没有）。古代的机械兽、元素恐龙、元素恶魔、漆黑之魔王 LV4 -/
+  alive : Bool := false
+  /-- 条件（伤害计算后看）。刀锋骑士（自己场上没有别的怪兽）、双头地狱犬（自己场上有别的恶魔族怪兽）、
+  元素恐龙、元素恶魔（场上有地属性怪兽） -/
+  cond : TrigCond := .free
+  deriving Repr, DecidableEq
+
 /-- 怪兽卡的数值和能力 -/
 structure MonsterSpec where
   /-- 等级 -/
@@ -3307,6 +3339,14 @@ structure MonsterSpec where
   /-- 「这张卡的控制权不能变更」（`Monster.steady`；ygopro 的 `EFFECT_CANNOT_CHANGE_CONTROL`）：表侧表示、效果没有被
   无效的时候。植物狮子、盲信的哥布林、荷鲁斯之黑炎龙 LV4、奇袭的又佐 -/
   steady : Bool := false
+  /-- 战斗破坏的怪兽的效果无效（`Hush`）。冥界的魔王 哈·迪斯、古代的机械兽 -/
+  hush : Option Hush := none
+  /-- 「自己场上的卡只有这张卡、自己没有手卡的场合才能攻击」（`State.attackBlocked`）。绝对服从魔人 -/
+  loneAttack : Bool := false
+  /-- 有「这张卡反转的场合」的效果，但是不是反转怪兽（`MonsterSpec.isFlip`；ygopro 没有 `TYPE_FLIP`）。雪人食人怪 -/
+  notFlip : Bool := false
+  /-- 「这张卡不能从墓地特殊召唤」（`Card.canRevive`；ygopro 的 `EFFECT_SPSUMMON_CONDITION`，范围是墓地）。冥界的魔王 哈·迪斯 -/
+  noRevive : Bool := false
   /-- 持续效果「对方不能发动……」（`Hold`，`State.monGag`）。暗黑之侵略者（速攻魔法卡）、机械猎犬、自然竹笋、永火兽、
   宝石骑士·橙黄晶 -/
   hold : Option Hold := none
@@ -3385,6 +3425,8 @@ inductive Aura where
   | moreNoAttack
   /-- 这张卡的控制者场上有怪兽（里侧表示的也算）的话，不受战斗伤害（`State.calmed`）。灵魂障壁 -/
   | calm
+  /-- 装备的怪兽战斗破坏的对方怪兽的效果无效（`State.hushes`，和 `Hush` 一样）。破邪之大剑-黄昏 -/
+  | hush
   deriving Repr, DecidableEq
 
 /-- 卡的种类 -/
@@ -3551,6 +3593,10 @@ structure Card where
   fieldTrig : List FieldTrig := []
   /-- 「从场上离开的场合除外」的怪兽离场之后变成的卡（`Monster.outcast`）：放到哪里都马上除外（`State.outcast`） -/
   outcast : Bool := false
+  /-- 效果无效了的怪兽变成的墓地里的卡（`Monster.dulled`）：从墓地把自己特殊召唤的效果（`Rise`）不处理（`some true` 的话
+  也不能发动），墓地里的卡名不变（`Card.buried`）。加入手卡、回到卡组、特殊召唤的话就没有了（`Card.reset`；
+  ygopro 的 `RESET_TOHAND`、`RESET_TODECK`、`RESET_TOFIELD`，没有 `RESET_TOGRAVE`） -/
+  dull : Option Bool := none
   /-- 这回合开始时就在墓地里的卡（`State.setup` 记下，离开墓地加入手卡、回到卡组时去掉，`Card.reset`）：
   「这张卡送去墓地的回合」以外（`GraveFx.notFresh`）。这回合送去墓地的卡都是新的卡（离场的怪兽变成的卡、
   发动的卡、丢弃的卡都没有这个记号） -/
@@ -3702,6 +3748,13 @@ structure Monster where
   /-- 「从场上离开的场合除外」：把它特殊召唤的效果给的（`Rise.ban`；ygopro 的 `EFFECT_LEAVE_FIELD_REDIRECT`）。
   离场、变成里侧表示、作为超量素材时消失；效果被无效也不消失。僵尸带菌者 -/
   outcast : Bool := false
+  /-- 这回合必须向对方怪兽全部各作 1 次攻击，战斗破坏的怪兽的效果不能发动、无效（扩散的波动，`Pump.wave`）。
+  离场、变成里侧表示时消失；这只怪兽的效果被无效也不消失 -/
+  wave : Bool := false
+  /-- 效果无效，去了墓地也还是无效（`Hush`、`FoeDo.mute`、`Pump.wave`；`Monster.toCard` 记在卡上：`Card.dull`）。
+  `some true`：也不能发动（扩散的波动；ygopro 的 `EFFECT_CANNOT_TRIGGER`）。要被战斗破坏的怪兽在伤害计算时就记下
+  （`State.hush`），留在场上的时候（`Monster.doomed`）和效果被无效（`Monster.negate`）一样 -/
+  dulled : Option Bool := none
   /-- 效果无效（`Monster.negate`）的怪兽原本的样子：这时 `spec` 是去掉了持续效果的（`MonsterSpec.strip`），
   离场时变回原本的卡（`Monster.toCard`）。没有再度召唤的二重怪兽（`asleep`）也记在这里。
   `none` 是效果没有被无效 -/
@@ -4192,6 +4245,9 @@ structure State where
   /-- 「只再 1 次可以继续攻击」（`Strikes.encore`、`MonsterSpec.rerun`）的怪兽的编号：它的下一次攻击不看攻击次数。
   有怪兽宣言攻击的话清空（ygopro 的 `core.chain_attack`、`core.chain_attacker_id`） -/
   encore : Option Nat := none
+  /-- 效果无效、去了墓地也还是无效的怪兽（`Monster.dulled`）的编号，和它的效果能不能发动（`true`：不能）。那只怪兽离场之后，
+  它的「送去墓地时」这些效果发动了也不处理（`State.negatedMon`），或者不能发动（`State.usedUp`） -/
+  felled : List (Nat × Bool) := []
   /-- 刚刚从场上送去墓地、被除外的怪兽（`State.lose`），场上的卡的「怪兽被破坏时」「怪兽送去墓地时」的效果还没有看
   （`State.mourn`）。每个动作之后都是空的 -/
   losses : List Loss := []
@@ -4398,6 +4454,15 @@ def Monster.faceUp (m : Monster) : Bool := m.pos != .faceDown
 `STATUS_SPSUMMON_TURN` 之一；`MonsterFilter.fresh`） -/
 def Monster.fresh (m : Monster) : Bool := m.summoned || m.flipUp
 
+/-- 「可以攻击的场合必须作出攻击」（`MonsterSpec.mustAttack`；扩散的波动给的 `Monster.wave`） -/
+def Monster.mustAttack (m : Monster) : Bool := m.spec.mustAttack || m.wave
+
+/-- 「可以向对方场上的全部怪兽各作 1 次攻击」（`MonsterSpec.attackAll`；扩散的波动给的 `Monster.wave`） -/
+def Monster.attackAll (m : Monster) : Bool := m.spec.attackAll || m.wave
+
+/-- 反转怪兽（有「反转：」的效果；ygopro 的 `TYPE_FLIP`） -/
+def MonsterSpec.isFlip (m : MonsterSpec) : Bool := m.trigger.any (·.when == .flip) && !m.notFlip
+
 /-- 有等级的怪兽：超量怪兽有阶级、连接怪兽有连接标记，都没有等级（`level` 是 0）。
 所以「4 星以上」这样的条件对它们不成立，它们也不能作为同调、超量召唤的素材 -/
 def MonsterSpec.hasLevel (m : MonsterSpec) : Bool :=
@@ -4422,7 +4487,8 @@ def Monster.orig (m : Monster) : MonsterSpec := m.base.getD m.spec
 
 /-- 离场时变成的卡：效果被无效的怪兽变回原本的卡 -/
 def Monster.toCard (m : Monster) : Card :=
-  { name := m.name, kind := .monster m.orig, series := m.series, proper := !m.improper, outcast := m.outcast }
+  { name := m.name, kind := .monster m.orig, series := m.series, proper := !m.improper, outcast := m.outcast,
+    dull := m.dulled }
 
 /-- 去掉持续效果的样子（效果被无效的怪兽在场上时）：等级、攻击力、守备力、种族、属性、卡的种类（通常怪兽、调整、
 额外卡组的怪兽、灵摆刻度）这些不是效果的留着；贯穿、直接攻击、攻击两次（连击）、攻击力上升的效果、怪兽的持续效果、
@@ -4444,7 +4510,7 @@ def MonsterSpec.strip (m : MonsterSpec) : MonsterSpec :=
            halfDeals := false, noDeals := false, halfTakes := false, onlyDirect := false, mustAttack := false,
            noDirect := none,
            twiceFoe := false, attackAll := false, rerun := none, pierceIf := none, attackFirst := false,
-           steady := false, hold := none, sumGag := none,
+           steady := false, hush := none, loneAttack := false, hold := none, sumGag := none,
            trigger := if m.gemini then none else m.trigger, ignition := if m.gemini then none else m.ignition,
            quick := if m.gemini then none else m.quick, watch := if m.gemini then none else m.watch }
 
@@ -4462,6 +4528,12 @@ def Monster.negate (m : Monster) : Monster :=
            atkBonus := m.atkBonus - m.own.atkUp, atkLoss := m.atkLoss - m.own.atkDown,
            defBonus := m.defBonus - m.own.defUp, defLoss := m.defLoss - m.own.defDown,
            fatk := m.fatk.filter (!·.own), fdfn := m.fdfn.filter (!·.own), lvs := m.lvs.filter (!·.2) }
+
+/-- 效果无效（`Monster.negate`），去了墓地也还是无效（`Monster.dulled`；`bar`：也不能发动） -/
+def Monster.dullBy (bar : Bool) (m : Monster) : Monster := { m with dulled := some (bar || m.dulled.getD false) }
+
+/-- 效果无效了的怪兽（`Monster.dulled`）留在场上的话也没有效果 -/
+def Monster.hushed (m : Monster) : Monster := if m.dulled.isSome then m.negate else m
 
 /-- 这只怪兽的效果被无效了（`Monster.negate`；没有再度召唤的二重怪兽不算） -/
 def Monster.muted (m : Monster) : Bool := m.base.isSome && !m.asleep
@@ -4551,7 +4623,7 @@ def Monster.seen (m : Monster) : Card :=
   if m.lvs.isEmpty then c else c.atLevel m.level
 
 /-- 加入手卡（卡组）的卡：不再算正规召唤过（`Card.proper`），也不再是这回合开始时就在墓地里的卡（`Card.old`） -/
-def Card.reset (c : Card) : Card := { c with proper := false, old := false }
+def Card.reset (c : Card) : Card := { c with proper := false, old := false, dull := none }
 
 /-- 卡的墓地发动的效果：怪兽卡的在 `MonsterSpec.graveFx`（离场的怪兽变成的卡也有，`Monster.toCard`），
 魔法陷阱卡的在 `Card.graveFx` -/
@@ -4682,7 +4754,7 @@ def Card.isMonster (c : Card) : Bool :=
 卡池里只有守护神之矛（和装备怪兽同名的卡）会看到它：别的看墓地卡名的卡找的都不是「白骨」 -/
 def Card.buried (c : Card) : Card :=
   match c.kind with
-  | .monster m => { c.lying with name := m.graveName.getD c.name }
+  | .monster m => { c.lying with name := if c.dull.isSome then c.name else m.graveName.getD c.name }
   | _ => c
 
 @[simp] theorem Card.reset_kind (c : Card) : c.reset.kind = c.kind := rfl
@@ -4720,6 +4792,13 @@ def Card.canSpecial (c : Card) : Bool :=
   match c.kind with
   | .monster spec => !spec.noSpecial && (!(spec.ritual || spec.extra.isSome || spec.nomi) || c.proper) && !c.outcast
   | _ => false
+
+/-- 可以用效果从墓地特殊召唤的怪兽卡：能用效果特殊召唤（`Card.canSpecial`），没有「这张卡不能从墓地特殊召唤」
+（`MonsterSpec.noRevive`，冥界的魔王 哈·迪斯） -/
+def Card.canRevive (c : Card) : Bool :=
+  c.canSpecial && match c.kind with
+    | .monster spec => !spec.noRevive
+    | _ => true
 
 /-- 能从卡组特殊召唤：不是「这张卡不能从卡组特殊召唤」（`MonsterSpec.noSpDeck`，深夜急行骑士） -/
 def Card.fromDeckOk (c : Card) : Bool :=

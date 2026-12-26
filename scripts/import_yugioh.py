@@ -482,6 +482,13 @@ KEYWORD_SENTENCES = {
     "Any Battle Damage you take from battles involving this card is halved.": "halfTakes",
     # `MonsterSpec.halfDeals` (`Monster.deals`): the same with player 1, the damage to the opponent. Susa Soldier.
     "The Battle Damage this card inflicts to your opponent's Life Points is halved.": "halfDeals",
+    # `MonsterSpec.loneAttack` (`State.attackBlocked`, `Player.lone`): EFFECT_CANNOT_ATTACK while
+    # `Duel.GetFieldGroupCount(tp,LOCATION_ONFIELD,0)>1 or Duel.GetFieldGroupCount(tp,LOCATION_HAND,0)>0`.
+    "This card can only attack if this card is the only card on your side of the field and if you also have no cards "
+    "in your hand.": "loneAttack",
+    # `MonsterSpec.noRevive` (`Card.canRevive`): EFFECT_SPSUMMON_CONDITION with the range LOCATION_GRAVE. Dark Ruler
+    # Ha Des.
+    "Cannot be Special Summoned from the GY.": "noRevive",
     # `MonsterSpec.noDeals` (`Monster.deals`, `Monster.takes`): EFFECT_NO_BATTLE_DAMAGE. Machine Lord Ür
     "If this card attacks or is attacked, your opponent takes no battle damage.": "noDeals",
     # `MonsterSpec.onlyDirect` (`State.attack`): EFFECT_DIRECT_ATTACK with EFFECT_CANNOT_SELECT_BATTLE_TARGET (value
@@ -559,7 +566,8 @@ KEYWORD_ZH = {"noEffectDamage": "自己不受效果伤害", "piercing": "贯穿"
               "attackAll": "可以向对方场上的全部怪兽各作 1 次攻击",
               "twiceFoe": "攻击后对方场上有怪兽的场合，只再 1 次可以继续攻击",
               "rerun := some {}": "向守备表示怪兽攻击的场合，只再 1 次可以继续攻击",
-              "noDeals": "这张卡进行的战斗中对方不受战斗伤害",
+              "noDeals": "这张卡进行的战斗中对方不受战斗伤害", "noRevive": "不能从墓地特殊召唤",
+              "loneAttack": "自己场上只有这张卡、自己没有手卡的场合才能攻击",
               "combo": "自己的主要阶段 1 有 2 环以上的连锁发生过的场合，这回合可以攻击 2 次",
               "noSTOnAttack": "这张卡攻击的场合，对方直到伤害步骤结束时魔法·陷阱卡不能发动",
               "lateAttack": "这张卡在通常召唤的回合不能攻击", "steady": "控制权不能变更",
@@ -1700,6 +1708,15 @@ SPELL_TEMPLATES += [
 TWICE_SOLO = (rf"Select 1 face-up monster you control and send 1 Level (\d+) ({RACE_RE})(?:-Type)? monster from "
               r"your hand to the Graveyard\. During this turn, the selected monster can attack twice, but other "
               r"monsters you control cannot declare an attack\.")
+# Diffusion Wave-Motion (`Pump.wave`): EFFECT_MUST_ATTACK, EFFECT_ATTACK_ALL and a Continuous EVENT_BATTLED effect on
+# the target, EFFECT_CANNOT_ATTACK for the other monsters, all only if the target is still face-up and yours;
+# `Duel.IsAbleToEnterBP()`. The destroyed monsters also get EFFECT_CANNOT_TRIGGER (`State.barred`).
+WAVE = (rf"Pay (\d+) LP, then target 1 Level (\d+) or higher ({RACE_RE}) monster you control; this turn, it must "
+        r"attack all monsters your opponent controls once each, also other monsters you control cannot attack\. The "
+        r"effects of monsters destroyed by these attacks cannot activate and are negated\.")
+SPELL_TEMPLATES += [(WAVE, lambda m: (
+    f".pump {{ f := {{ races := [.{RACE_LEAN[m[3]]}], side := some .mine, minLevel := {m[2]} }}, n := 0, "
+    "wave := true }", f".payLP {m[1]}"))]
 SPELL_TEMPLATES += [(TWICE_SOLO, lambda m: (
     ".pump { f := { side := some .mine }, n := 0, twice := true, solo := true }",
     hand_cost("1", f"Level {m[1]} {m[2]} monster")))]
@@ -2990,13 +3007,24 @@ MONSTER_TRIGGER_TEMPLATES = [
      r"calculation\.", lambda m: foe_trig(".after", None, foe_is(m[1]), ".banishFoe false")),
     (rf"If this card attacks an? ({ATTR_RE}|{RACES_OR_RE}) monster, destroy the attack target after damage "
      r"calculation\.", lambda m: foe_trig(".after", "true", foe_is(m[1]), DESTROY_FOE)),
+    # "Negate the effects of that monster (including in the GY)" (`FoeDo.mute`, `State.foeDoes`): EFFECT_DISABLE and
+    # EFFECT_DISABLE_EFFECT until it returns to the hand, the Deck or the field (Ally of Justice Nullfier). Without a
+    # condition in the text the scripts still ask for an Effect Monster (`TrigCond.foeFx`): Evilswarm Obliviwisp and
+    # Wattsquirrel.
+    (rf"If this card battles an? ({ATTR_RE}|{RACES_OR_RE}) monster, after damage calculation: Negate the effects of "
+     r"that monster \(including in the (?:GY|Graveyard)\)\.",
+     lambda m: foe_trig(".after", None, foe_is(m[1]), ".foeDo .mute")),
+    (r"If this card battles a monster, after damage calculation: Negate the effects of that monster \(including in the "
+     r"(?:GY|Graveyard)\)\.|If this card battles, negate the effects of the monster it battled, after damage "
+     r"calculation \(including in the Graveyard\)\.",
+     lambda m: foe_trig(".after", None, ".foeFx", ".foeDo .mute")),
     # EVENT_DAMAGE_STEP_END. "A monster that battles with this card is changed to Defense Position after damage
-    # calculation." (Kangaroo Champ) is one too, like Prickle Fairy (`TrigEffect.tireFoe`: `ChangePosition` if it is
-    # in Attack Position).
+    # calculation." (Kangaroo Champ) is one too, like Prickle Fairy (`FoeDo.tire`: `ChangePosition` if it is in
+    # Attack Position).
     # "At the end of the Damage Step": `aux.dsercon`, this card is still there or was destroyed by this battle.
     (r"A monster that battles with this card is changed to Defense Position after damage calculation\."
      r"|If this card battled a monster, at the end of the Damage Step: Change that monster to Defense Position\.",
-     lambda m: foe_trig(".stop", None, FOE_THERE, ".tireFoe")),
+     lambda m: foe_trig(".stop", None, FOE_THERE, ".foeDo .tire")),
     (rf"At the end of the Damage Step, if this card battled an? ({ATTR_RE}|{RACES_OR_RE}) monster: Destroy that "
      r"monster\.", lambda m: foe_trig(".stop", None, foe_is(m[1]), DESTROY_FOE)),
     (rf"If this card battles an? ({ATTR_RE}|{RACES_OR_RE}) monster, destroy that monster at the end of the Damage "
@@ -4839,6 +4867,12 @@ EQUIP_TEMPLATES = [
      r"points and decreases its DEF by (\d+) points\.", lambda m: equip(m[1], int(m[2]), 0, 0, int(m[3]))),
     (r"If the equipped monster attacks a Defense Position monster, inflict piercing battle damage to "
      r"your opponent\.", lambda m: equip(None, pierce=True)),
+    # Wicked-Breaking Flamberge - Baou: any face-up monster; the last sentence is `Aura.hush` (`State.hushes`), a
+    # Continuous EVENT_BATTLED effect of the card: `bc:IsControler(1-tp)`
+    (r"Send (\d+) cards? from your hand to the GY, then target 1 monster on the field; equip this card to that "
+     r"target\. It gains (\d+) ATK\. Negate the effects of opponent's monsters destroyed by battle with the equipped "
+     r"monster\.",
+     lambda m: equip_auras("{}", stats(int(m[2])), ".hush") | {"cost": f".discard {m[1]}", "send": True}),
     # Premature Burial, Re-Fusion, Fulfillment of the Contract: the `EVENT_LEAVE_FIELD` operation checks
     # `c:IsReason(REASON_DESTROY)` (`Bond.destroyed`: banished or returned to the hand, the monster stays); the last
     # two banish it (`Bond.banish`). Their "Special Summon it" is POS_FACEUP (the model summons in Attack Position).
@@ -6185,6 +6219,44 @@ def first_attack_of(sent: str) -> str | None:
     return "attackFirst"
 
 
+# "Negate the effects of monsters destroyed by battle with ..." (`MonsterSpec.hush`, `State.hush`): a Continuous
+# EVENT_BATTLED effect gives a monster that is STATUS_BATTLE_DESTROYED EFFECT_DISABLE and EFFECT_DISABLE_EFFECT, with
+# a reset (0x17a0000) that leaves them on in the GY. The fields of the `Hush`, and the Chinese: which monsters of yours
+# (`by`), only Flip monsters (`flip`), only when this card is not destroyed by the same battle (`alive`: the scripts of
+# the cards with these texts check `not c:IsStatus(STATUS_BATTLE_DESTROYED)`), and the condition.
+HUSH = [
+    (r"[Nn]egate the effects of (?:Effect M|m)onsters destroyed by battle with (?P<by>\w+) monsters you control\.",
+     lambda m: ([f"«by» := some {lean_filter(m['by'])}"], f"和自己场上的{RACE_ZH[m['by']]}族怪兽战斗而被破坏的怪兽")),
+    (r"While you control another (?P<by>\w+) monster, negate the effects of Flip monsters destroyed by battle with "
+     r"this card\.", lambda m: (["flip := true", f"cond := .ally {card_filter(m['by'])}"],
+                           f"自己场上有别的{RACE_ZH[m['by']]}族怪兽的场合，被这张卡战斗破坏的反转怪兽")),
+    (r"If you control no other monsters, the effects of Flip monsters destroyed by battle with this card are negated\.",
+     lambda m: (["flip := true", "cond := .alone"], "自己场上没有别的怪兽的场合，被这张卡战斗破坏的反转怪兽")),
+    (r"Negate the effects of Effect Monsters destroyed by battle with this card\."
+     r"|The effects of Effect Monsters that this card destroys are negated\.",
+     lambda m: ([], "被这张卡战斗破坏的怪兽")),
+    (r"Negate the effects of an opponent's monster destroyed by battle with this card \(including in the GY\)\."
+     r"|Negate the effects of your opponent's monsters destroyed by battle with this card\.",
+     lambda m: (["alive := true"], "这张卡没有一起被破坏的话，被这张卡战斗破坏的对方怪兽")),
+    # The "Element" monsters (ELEMENT_FX)
+    (rf"While there is a (?P<a>{ATTR_RE}) monster on the field, negate the effects? of (?:Effect Monsters destroyed by "
+     r"battle with this card|an Effect Monster that this card destroyed by battle)\.",
+     lambda m: (["alive := true", f"cond := .field {lean_filter(m['a'])}"],
+                f"场上有{ATTRIBUTE_ZH[m['a']]}属性怪兽、这张卡没有一起被破坏的话，被这张卡战斗破坏的怪兽")),
+]
+
+
+def hush_of(sent: str) -> str | None:
+    """`hush := ...` of a sentence of HUSH."""
+    for pat, f in HUSH:
+        if m := re.fullmatch(pat, sent):
+            fields, zh = f(m)
+            k = "hush := some " + ("{ " + ", ".join(fields) + " }" if fields else "{}")
+            KEYWORD_ZH_DYN[k] = zh + "的效果无效（墓地里也是）"
+            return k
+    return None
+
+
 # "This card gains effects based on the number of "Laval" monsters in your Graveyard:" (Laval Dual Slasher), one line
 # per effect: `MonsterSpec.rerun` and `MonsterSpec.pierceIf` with a `GraveCond` (the scripts' conditions
 # `Duel.GetMatchingGroupCount(Card.IsSetCard,tp,LOCATION_GRAVE,0,nil,0x39)>=n`, which also count "Laval" Spells and
@@ -6358,7 +6430,7 @@ def keyword_of(sent: str) -> str | None:
     try:
         return atk_per_of(sent) or boosts_of(sent) or battle_of(sent) or double_tribute_of(sent) or \
             in_battle_of(sent) or sp_lock_of(sent) or screen_of(sent) or direct_of(sent) or twice_with_of(sent) or \
-            first_attack_of(sent) or fluxes_of(sent)
+            first_attack_of(sent) or hush_of(sent) or fluxes_of(sent)
     except Unsupported:
         return None
 
@@ -7972,7 +8044,7 @@ STAYS_TOO = ("Witch Doctor of Sparta",)
 WATCH_DELAY = ("Biofalcon",)
 # The effects of TRIG_DOES that belong to a timing of the card itself (the battle damage, the monster it fought, the
 # monster it was used for)
-OWN_ONLY = (".hurtGain", ".foe ", ".foe(", ".later", ".tireFoe", ".destroyFoe", ".banishFoe", "mat := true")
+OWN_ONLY = (".hurtGain", ".foe ", ".foe(", ".later", ".foeDo ", ".destroyFoe", ".banishFoe", "mat := true")
 
 
 def watch_match(c: dict, x: str) -> dict | None:
@@ -8269,6 +8341,7 @@ PHASE_SENTENCE = (
     r"While this card is face-up on the field, you can .* instead of conducting your normal draw during your Draw "
     r"Phase\.")
 NO_SP_DECK = "Cannot be Special Summoned from the Deck. "
+NO_SPECIAL = ("Cannot be Special Summoned.", "This card cannot be Special Summoned.")
 
 
 def phase_out(sents: list[str]) -> list[bool]:
@@ -8313,8 +8386,8 @@ ONE_OF_THESE = (r"(Once per turn)(?:, y|: Y)ou can activate 1 of these effects\.
                 r"●\s*(If this attacking card destroys [^●]+)$")
 # Element Dragon and the other "Element" monsters: one effect per Attribute that a face-up monster on the field has
 ELEMENT_LINE = rf"● ({ATTR_RE}): ([^●]+?)\s*(?=●|$)"
-ELEMENT_FX = (r"This monster gets the following effect\(s\) while there is a monster\(s\) with the following "
-              rf"Attribute\(s\) on the field: ((?:● {ATTR_RE}: [^●]+)+)")
+ELEMENT_FX = (r"(?:This monster gets|Gains) the following effect\(s\) while there is a monster\(s\) with the following "
+              rf"Attribute\(s\) on the field[.:]\s+((?:● {ATTR_RE}: [^●]+)+)")
 
 
 def reword(text: str) -> str:
@@ -8718,11 +8791,13 @@ def classify_monster(c: dict) -> tuple[list[str], tuple[str, str] | None, dict |
             if t and not t.get("tribute") and screen_ok(c, kws) and len(names) == len(set(names)):
                 return kws, None, dict(t, once=only), None, None
         # "Cannot be Special Summoned." before a trigger (`MonsterSpec.noSpecial`, EFFECT_SPSUMMON_CONDITION with
-        # aux.FALSE): Blackwing - Blizzard the Far North.
-        if len(sents) > 1 and sents[0] == "Cannot be Special Summoned.":
-            t = match_template(MONSTER_TRIGGER_TEMPLATES, " ".join(sents[1:]))
-            if t and not t.get("tribute"):
-                return ["noSpecial"], None, dict(t, once=hard), None, None
+        # aux.FALSE): Blackwing - Blizzard the Far North. With keyword sentences in between: Worm Warlord.
+        if len(sents) > 1 and sents[0] in NO_SPECIAL:
+            for k in range(1, len(sents)):
+                kws = [keyword_of(x) for x in sents[1:k]]
+                t = match_template(MONSTER_TRIGGER_TEMPLATES, " ".join(sents[k:])) if all(kws) else None
+                if t and not t.get("tribute") and screen_ok(c, kws):
+                    return ["noSpecial"] + kws, None, dict(t, once=hard), None, None
         if "Flip" in tl:
             return None
         hand = match_template(HAND_TRAP_TEMPLATES, text)
@@ -8780,7 +8855,7 @@ def classify_monster(c: dict) -> tuple[list[str], tuple[str, str] | None, dict |
         sents = sentences(text)
         # "Cannot be Special Summoned." before keyword sentences (`MonsterSpec.noSpecial`): Vanity's Fiend and Vanity's
         # Ruler, whose other sentence is a lock (`MonsterSpec.spLock`).
-        nosp = not proc and len(sents) > 1 and sents[0] == "Cannot be Special Summoned."
+        nosp = not proc and len(sents) > 1 and sents[0] in NO_SPECIAL
         sents = sents[1:] if nosp else sents
         kws = [keyword_of(x) for x in sents]
         if not hard and (sents or proc) and all(kws) and screen_ok(c, kws):
@@ -8994,6 +9069,8 @@ def oath_zh(fields: tuple[tuple[str, str], ...]) -> str:
 # "If your opponent controls a monster and you control no monsters: ..." (also `Card.ifOppMonsters`).
 # Gagaga Academy Emergency Network. "If only your opponent controls a monster: ..." is the same: Onslaught of the Fire
 # Kings.
+# "If your opponent controls a monster: ..." (only `Card.ifOppMonsters`; the script asks
+# `Duel.GetFieldGroupCount(tp,0,LOCATION_MZONE)>0`): Diffusion Wave-Motion.
 # "If you control no face-up cards: ..." (`Card.ifNoFaceUp`; the script counts the face-up cards in LOCATION_ONFIELD:
 # the Monster Zones and the Spell & Trap Zones, Field and Pendulum Zones included). Lightning Storm.
 # "Activate only while you have no cards in your hand." (`Card.ifNoHand`, `Duel.GetFieldGroupCount(tp,LOCATION_HAND,0)==0`
@@ -9001,12 +9078,13 @@ def oath_zh(fields: tuple[tuple[str, str], ...]) -> str:
 CONDS = {"noMonsters": "If you control no monsters: ",
          "oppOnly": ("If your opponent controls a monster and you control no monsters: ",
                      "If only your opponent controls a monster: "),
+         "foeHas": "If your opponent controls a monster: ",
          "noHand": "Activate only while you have no cards in your hand. ",
          "noFaceUp": "If you control no face-up cards: "}
 COND_LEAN = {"": "", "noMonsters": ", ifNoMonsters := true", "oppOnly": ", ifNoMonsters := true, ifOppMonsters := true",
-             "noHand": ", ifNoHand := true", "noFaceUp": ", ifNoFaceUp := true"}
-COND_ZH = {"": "", "noMonsters": "自己场上没有怪兽", "oppOnly": "只有对方场上有怪兽", "noHand": "自己没有手卡",
-           "noFaceUp": "自己场上没有表侧表示的卡"}
+             "foeHas": ", ifOppMonsters := true", "noHand": ", ifNoHand := true", "noFaceUp": ", ifNoFaceUp := true"}
+COND_ZH = {"": "", "noMonsters": "自己场上没有怪兽", "oppOnly": "只有对方场上有怪兽", "foeHas": "对方场上有怪兽",
+           "noHand": "自己没有手卡", "noFaceUp": "自己场上没有表侧表示的卡"}
 
 
 # "If your opponent's Life Points are higher than 3000: ..." (`Card.ifLP`, `LPCond`): a condition on both players' LP
@@ -9566,6 +9644,11 @@ def extra_stats_line(c: dict) -> str:
             f'{RACE_ZH.get(race, race)} · {rank} · {stats} · {kinds} · 密码 {passwords(c)}')
 
 
+# Monsters with an effect "If this card is flipped face-up" that are no Flip monsters (`MonsterSpec.isFlip`: TYPE_FLIP
+# in the card database of ygopro; the type line in the data does not always have "Flip")
+NO_FLIP = ("Snowman Eater",)
+
+
 def ability_flags(c: dict, r: tuple) -> str:
     """The `MonsterSpec` fields for the abilities `r` (see `classify_monster`) of the monster `c`."""
     kws, ht, tr, ig, qk = r
@@ -9582,6 +9665,8 @@ def ability_flags(c: dict, r: tuple) -> str:
         flags += ", spirit := true"
     if "Gemini" in c["typeLine"]:
         flags += ", gemini := true"
+    if c["name"]["en"] in NO_FLIP:
+        flags += ", notFlip := true"
     if "Pendulum" in c["typeLine"]:
         flags += f", scale := some {c['scale']}"
     if ht:

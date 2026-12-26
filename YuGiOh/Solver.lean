@@ -1811,7 +1811,7 @@ theorem State.rise_mem {s x : State} {g : Bool} {i : Nat} {t : Option Target} {d
         simp only [hr] at h
         split at h
         · rename_i hok
-          simp only [State.riseOk, Bool.and_eq_true, Bool.not_eq_true'] at hok
+          simp only [State.riseOk, Bool.and_eq_true, Bool.not_eq_true', Bool.or_eq_false_iff] at hok
           cases hx : (s.modifyPlayer .mine (·.risePaid g i c r d)).refFor .mine r.effect t with
           | none => simp [hx] at h
           | some y =>
@@ -1824,7 +1824,7 @@ theorem State.rise_mem {s x : State} {g : Bool} {i : Nat} {t : Option Target} {d
                 cases g <;> exact lt_length_of_getElem? hc
               refine List.mem_flatMap.2 ⟨i, List.mem_range.2 hi, ?_⟩
               simp only [hc, hk, hr]
-              exact List.mem_flatMap.2 ⟨d, Rise.mem_costs hok.1.1.2 hok.2,
+              exact List.mem_flatMap.2 ⟨d, Rise.mem_costs hok.1.1.2.1 hok.2,
                 List.mem_map.2 ⟨t, State.target_mem_choices hrange.1.1 hx, rfl⟩⟩
             · contradiction
         · contradiction

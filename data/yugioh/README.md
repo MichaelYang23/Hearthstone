@@ -220,6 +220,14 @@ it can attack once again in a row」（只再 1 次可以继续攻击）是诱�
 「If this card attacks or is attacked, your opponent takes no battle damage」（神机王 乌尔）是 `noDeals := true`，
 「Your opponent cannot activate monster effects during the Battle Phase」是 `hold` 的 `inBattle := true`。
 世界末日的「"Ruin, Queen of Oblivion" or "Demise, King of Armageddon"」是 `name` 和 `orName`。
+
+战斗破坏的怪兽的效果无效化：「Negate the effects of monsters destroyed by battle with this card」是 `hush := some {}`；
+「monsters destroyed by battle with Fiend monsters you control」（冥界的魔王 哈·迪斯）是 `«by»`，「Flip monsters」是 `flip := true`，
+脚本里要求自己没有被战斗破坏的是 `alive := true`，「while there is an EARTH monster on the field」这些条件是 `cond`。
+装备魔法（破邪之大剑-黄昏）是 `.hush`。扩散的波动是 `.pump { …, wave := true }`。
+「If this card battles a LIGHT monster, after damage calculation: Negate the effects of that monster」是诱发的效果 `.foeDo .mute`；
+没有写条件的两张（入魔鬼火、电气红松鼠）脚本里要求那只怪兽是效果怪兽（`TrigCond.foeFx`）。
+「Cannot be Special Summoned from the GY」是 `noRevive := true`；绝对服从魔人的「This card can only attack if …」是 `loneAttack := true`。
 每次都直接处理、不进连锁的（魔法吸收、暗黑之咒缚），看抽卡、除外、效果伤害的，除了把自己特殊召唤的以外要付代价的，以召唤出来的那些怪兽为对象的还没有收录。
 束缚的永续陷阱写着「When that monster is destroyed, destroy this card.」（六芒星之咒缚）的记为 `staysOnLeave := true`：
 它的怪兽被除外、回到手卡、被解放、作为素材离场的话，它不连着怪兽留在场上；「When it leaves the field, destroy this card.」
