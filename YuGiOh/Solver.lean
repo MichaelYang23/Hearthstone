@@ -67,10 +67,11 @@ theorem State.regrip_id {s : State} (h : (s.me.monsters ++ s.opp.monsters).all (
 def TrigEffect.targeted : TrigEffect → Bool
   | .destroyMonster .. | .destroySpellTrap | .destroyCards .. | .pump _ | .destroyCard .. | .banishGrave _
   | .graves _ | .control .. | .repos .. | .recover .. | .reborn .. | .swap .. | .swapSelf
-  | .bounceCards .. | .toFaceDown
+  | .bounceCards ..
   | .sendMonster _ | .jam .. | .halfHurt .. | .ward (.one ..) _ => true
   | .setStat z => z.targeted
   | .bounce f => !f.me
+  | .toFaceDown h => h.who == .one
   | _ => false
 
 def IgnEffect.targeted : IgnEffect → Bool
@@ -79,12 +80,13 @@ def IgnEffect.targeted : IgnEffect → Bool
   | .sendBelow _ | .vs _ => true
 
 def Effect.targeted : Effect → Bool
-  | .pump _ | .toFaceDown | .toAttack | .reborn .. | .removeSpellTrap _ | .attach .. | .destroyMonster ..
+  | .pump _ | .toAttack | .reborn .. | .removeSpellTrap _ | .attach .. | .destroyMonster ..
   | .destroyCard .. | .destroyCards .. | .recover .. | .banishGrave _ | .graves _ | .bounceCards ..
   | .control _ _
   | .repos .. | .ward (.one ..) _ | .swap .. | .swapSelf | .sendMonster _ | .jam .. | .halfHurt .. => true
   | .setStat z => z.targeted
   | .bounce f => !f.me
+  | .toFaceDown h => h.who == .one
   | _ => false
 
 /-- 回合玩家所有「形式良好」的起动效果的发动：有起动效果的每只怪兽，代价的每种解放（或者取除的超量素材、丢弃的手卡），
@@ -1265,10 +1267,18 @@ theorem State.spotIds_spec {s : State} {who : Side} :
       · exact h3 y hy
     · contradiction
 
+/-- 变成里侧守备表示的效果以怪兽为对象的话，是 `HideWho.one`；以别的为对象不合法 -/
+theorem State.hideRef_target {s : State} {who : Side} {h : Hide} {t : Target} {r : Option Ref}
+    (hr : s.hideRef who h (some t) = some r) : h.who = .one ∧ ∃ side i, t = .monster side i := by
+  unfold State.hideRef at hr
+  dsimp only at hr
+  split at hr <;> first | contradiction | (rename_i heq; cases heq; exact ⟨‹_›, _, _, rfl⟩)
+
 /-- 以复数的卡为对象（`Target.cards`）合法的话，在 `State.multiChoices` 里 -/
 theorem State.refFor_cards_mem {s : State} {who : Side} {e : Effect} {xs : List Spot} {r : Option Ref}
     (h : s.refFor who e (some (.cards xs)) = some r) : some (Target.cards xs) ∈ s.multiChoices e := by
   cases e <;> simp only [State.refFor, reduceCtorEq] at h
+  case toFaceDown g => obtain ⟨-, -, -, ⟨⟩⟩ := State.hideRef_target h
   case destroyCards fs up =>
     split at h
     · rename_i ids hids
@@ -1357,6 +1367,7 @@ theorem Player.mem_graveHits {p : Player} {f : Graves} {is : List Nat} (h : p.gr
 theorem State.refFor_graves_mem {s : State} {who : Side} {e : Effect} {is js : List Nat} {r : Option Ref}
     (h : s.refFor who e (some (.graves is js)) = some r) : some (Target.graves is js) ∈ s.multiChoices e := by
   cases e <;> simp only [State.refFor, reduceCtorEq] at h
+  case toFaceDown g => obtain ⟨-, -, -, ⟨⟩⟩ := State.hideRef_target h
   rename_i g
   split at h
   · rename_i hc
@@ -1393,6 +1404,7 @@ theorem State.mem_takeSpots {s : State} {side : Side} {i : Nat} {m : Monster} {z
 theorem State.refFor_swap_mem {s : State} {who : Side} {e : Effect} {i j : Nat} {z w : Zone} {r : Option Ref}
     (h : s.refFor who e (some (.swap i z j w)) = some r) : some (Target.swap i z j w) ∈ s.multiChoices e := by
   cases e <;> simp only [State.refFor, reduceCtorEq] at h
+  case toFaceDown g => obtain ⟨-, -, -, ⟨⟩⟩ := State.hideRef_target h
   rename_i f g up stuck
   obtain ⟨x, h, -⟩ := Option.map_eq_some_iff.1 h
   unfold State.swapRef at h
@@ -1644,6 +1656,9 @@ theorem TrigEffect.refFor_untargeted {s : State} {who : Side} {e : TrigEffect} {
     | bounce f =>
       cases x <;> simp_all [TrigEffect.targeted, TrigEffect.toEffect, State.refFor, FieldFilter.ok] <;>
         split at h <;> contradiction
+    | toFaceDown g =>
+      have hw := (State.hideRef_target (by simpa only [TrigEffect.toEffect, State.refFor] using h)).1
+      simp [TrigEffect.targeted, hw] at he
     | _ => simp_all [TrigEffect.targeted, TrigEffect.toEffect, State.refFor]
 
 theorem IgnEffect.eval_targeted {e : IgnEffect} (he : e.targeted = false) (a o : Nat) :
@@ -1813,6 +1828,9 @@ theorem Effect.refFor_untargeted {s : State} {who : Side} {e : Effect} {t : Opti
       | _ => cases x <;> simp [State.refFor, hw] at h
     | ward w z => cases w <;> simp_all [Effect.targeted, State.refFor]
     | bounce f => cases x <;> simp_all [Effect.targeted, State.refFor, FieldFilter.ok] <;> split at h <;> contradiction
+    | toFaceDown g =>
+      have hw := (State.hideRef_target (by simpa only [State.refFor] using h)).1
+      simp [Effect.targeted, hw] at he
     | _ => simp_all [Effect.targeted, State.refFor]
 
 theorem State.quickEffect_mem {s x : State} {i : Nat} {t : Option Target} {ds : List Nat}

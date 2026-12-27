@@ -981,8 +981,8 @@ class Run:
         """The Lean side chooses a card from the Deck in the resolution of its top link, and ygopro has resolved that
         link without asking anything: the script added the first card that qualifies to the hand
         (`Duel.GetFirstMatchingCard`: Gravekeeper's Commandant, Destroyersaurus and the other searches for one card
-        name, whose cards to choose from all have that name). The Lean choice must be a card of the name ygopro
-        took."""
+        name, whose cards to choose from all have that name), or summoned it in the one position the effect allows
+        (Bubonic Vermin: face-down). The Lean choice must be a card of the name ygopro took."""
         intent = next((i for i in self.plan if i["what"] == "choice"), None)
         chain = s["chain"]
         if intent is None or not chain or not chain[0]["chooses"] or len(intent["refs"]) != 1 or \
@@ -1002,7 +1002,7 @@ class Run:
         if end is None or log[end]["player"] != n:
             return False
         taken = [m["code"] for m in log[start:end] if m["name"] == "MOVE" and m["frm"]["loc"] == DECK and
-                 m["to"]["loc"] == HAND and m["to"]["con"] == intent["refs"][0][2]]
+                 m["to"]["loc"] in (HAND, MZONE) and m["to"]["con"] == intent["refs"][0][2]]
         if not taken:
             return False
         if taken != [intent["refs"][0][1]]:
@@ -1026,6 +1026,11 @@ class Run:
             self.want_def = own["defense"]
         allowed = q["positions"]
         want = ocg.POS_FACEUP_DEFENSE if self.want_def else ocg.POS_FACEUP_ATTACK
+        up = allowed & ~ocg.POS_FACEDOWN_DEFENSE
+        if up != allowed and up in (ocg.POS_FACEUP_ATTACK, ocg.POS_FACEUP_DEFENSE):
+            # "in Attack Position or face-down Defense Position", "in face-up or face-down Defense Position"
+            # (`SummonFrom.posOf`): the flag `defense` of the Lean action means face-down
+            want = ocg.POS_FACEDOWN_DEFENSE if self.want_def else up
         if not allowed & want:
             self.note("position", f"the Lean action summons in {'defense' if self.want_def else 'attack'} "
                       f"position, ygopro allows {allowed:#x}")

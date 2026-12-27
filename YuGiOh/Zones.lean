@@ -626,6 +626,42 @@ theorem State.ZonesOk.removeSpellTraps {s : State} {side : Side} {pred : SetCard
   unfold State.removeSpellTraps
   exact State.ZonesOk.dropBound (State.ZonesOk.dropSpellTraps h)
 
+/-- 变成里侧守备表示（`Monster.hide`）：编号不变 -/
+theorem Monster.hide_id (m : Monster) (b : Bool) : (m.hide b).id = m.id := by
+  unfold Monster.hide
+  split <;> rfl
+
+/-- 怪兽变成里侧守备表示（`State.hideOne`、`State.hideAll`、`State.hideBy`）：装备它们的卡送去墓地，其他的卡不变 -/
+theorem State.ZonesOk.hideOne {s : State} {b : Bool} {id : Nat} (h : s.ZonesOk) : (s.hideOne b id).ZonesOk :=
+  State.ZonesOk.removeSpellTraps (State.ZonesOk.removeSpellTraps
+    (State.ZonesOk.updateFirst (fun m => m.hide_id b) (State.ZonesOk.updateFirst (fun m => m.hide_id b) h)))
+
+theorem State.ZonesOk.hideAll {s : State} {side : Side} {b : Bool} {ids : List Nat} (h : s.ZonesOk) :
+    (s.hideAll side b ids).ZonesOk := by
+  have h1 : ∀ (l : List Nat) (u : State), u.ZonesOk →
+      (l.foldl (fun t id => t.updateFirst side id (Monster.hide · b)) u).ZonesOk := by
+    intro l
+    induction l with
+    | nil => intro u hu; exact hu
+    | cons id l ih => intro u hu; exact ih _ (State.ZonesOk.updateFirst (fun m => m.hide_id b) hu)
+  exact State.ZonesOk.removeSpellTraps (State.ZonesOk.removeSpellTraps (h1 _ _ h))
+
+theorem State.ZonesOk.hideBy {s : State} (h : s.ZonesOk) (who : Side) (z : Hide) (r : Option Ref) (x : Option Source) :
+    (s.hideBy who z r x).ZonesOk := by
+  unfold State.hideBy
+  split
+  · exact h.hideOne
+  · exact h.hideOne
+  · exact h.hideAll
+  · have h1 : ∀ (b : Bool) (t : State) (side : Side) (ids : List Nat), t.ZonesOk →
+        (if b then t.hideAll side z.stuck ids else t).ZonesOk := by
+      intro b t side ids ht
+      cases b
+      · exact ht
+      · exact ht.hideAll
+    exact h1 _ _ _ _ (h1 _ _ _ _ h)
+  · exact h
+
 theorem State.ZonesOk.hurt {s : State} {side : Side} {b : Attack} {n : Nat} (h : s.ZonesOk) :
     (s.hurt side b n).ZonesOk := by
   unfold State.hurt
@@ -1647,6 +1683,7 @@ theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option 
       ⟨_ | ⟨a, _ | ⟨b, _ | ⟨c, l⟩⟩⟩⟩ <;>
       simp only [State.resolve, State.smiteBy] <;> first | exact h | exact h.smite
   | more m => simp only [State.resolve]; exact h.more who m r src
+  | toFaceDown z => simp only [State.resolve]; exact h.hideBy who z r src
   | strikes k =>
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
       first | exact h | exact h.strikesBy

@@ -103,7 +103,8 @@ namespace YuGiOh
 特殊召唤（表侧表示）时诱发，不用留着（`Monster.spSummon_pot`；「同调召唤成功时」这些也一样）。战斗里诱发的效果
 （「给与对方战斗伤害时」、`BattleTime` 的三个时点）用的是这次攻击留着的（`AttackStep.weight`）。「反转召唤成功时」的效果只有反转召唤才诱发：这回合还能手动改变
 表示形式（没有召唤、没有改变过表示形式）的话留着，不管表侧还是里侧表示，所以把自己变成里侧表示的起动效果
-（`Effect.turnSet`）结算时不会让它变多（反转时会诱发的效果的怪兽不能用这个起动效果：`MonsterSpec.canTurnSet`）。 -/
+（`Effect.turnSet`）结算时不会让它变多（反转时会诱发的效果的怪兽用这个起动效果的话（`Effect.turnSet true`）会变多，
+发动的时候用掉 1 次 `Player.effectsLeft`）。 -/
 def Monster.reserve (m : Monster) : Nat :=
   match m.spec.trigger with
   | some t =>
@@ -652,6 +653,21 @@ theorem Monster.spSummon_pot {how : SpHow} (m : Monster) (side : Side) (h : m.su
   have := m.onceReserve_le
   simp only [Monster.pot, h, Bool.true_or, ↓reduceIte]
   omega
+
+/-- 任意数量特殊召唤的一只怪兽：表侧表示的话「特殊召唤成功时」的效果诱发，里侧守备表示的不诱发；最多 78 -/
+theorem Monster.swarm_pot {how : SpHow} (m : Monster) (who : Side) (hs : m.summoned = true) (hx : m.xyzMats = []) :
+    m.pot + pendWeight (if m.faceUp then m.fires who (.specialSummon how) else []) ≤ 78 := by
+  by_cases hf : m.faceUp = true
+  · have := m.spSummon_pot (how := how) who hs (by simpa [Monster.faceUp] using hf)
+    simp only [hx, List.length_nil, Nat.mul_zero, Nat.add_zero] at this
+    simpa [hf] using this
+  · have := m.pot_summoned hs
+    simp only [hx, List.length_nil, Nat.mul_zero, Nat.add_zero] at this
+    simpa [hf] using this
+
+/-- 效果特殊召唤的怪兽（`Monster.spFires`）：最多 78 -/
+theorem Monster.spFires_pot (m : Monster) (who : Side) (hs : m.summoned = true) (hx : m.xyzMats = []) :
+    m.pot + pendWeight (m.spFires who) ≤ 78 := m.swarm_pot who hs hx
 
 theorem Position.ite_ne_faceDown (d : Bool) : (if d = true then Position.defense else Position.attack) ≠ .faceDown := by
   cases d <;> simp
@@ -2383,6 +2399,21 @@ theorem State.spSummon_core {how : SpHow} (s : State) (side : Side) (m : Monster
     simp only [State.core, State.modifyPlayer, State.battleBudget, Player.weight, potential] <;>
       simp <;> omega
 
+/-- 效果特殊召唤一只怪兽，表侧、里侧表示都可以（里侧表示的不诱发，`Monster.spFires`）：预算最多增加 78 -/
+theorem State.core_spCall {s t : State} {side : Side} {m : Monster} {k : Nat}
+    (hm : m.summoned = true) (hx : m.xyzMats = [])
+    (ht : t.core = (s.modifyPlayer side fun p =>
+      { p with monsters := p.monsters ++ [m], specials := p.specials ++ [⟨m.toCard, .effect⟩] }).core)
+    (h : s.core ≤ k) : (t.addPending (m.spFires side)).core ≤ k + 78 := by
+  have := m.spFires_pot side hm hx
+  have h2 : (s.modifyPlayer side fun p =>
+      { p with monsters := p.monsters ++ [m], specials := p.specials ++ [⟨m.toCard, .effect⟩] }).core =
+      s.core + m.pot := by
+    cases side <;> simp only [State.core, State.modifyPlayer, State.battleBudget, Player.weight, potential] <;>
+      simp <;> omega
+  rw [State.addPending_core, ht, h2]
+  omega
+
 theorem State.core_spSummon {how : SpHow} {s t : State} {side : Side} {m : Monster} {k : Nat}
     (hm : m.summoned = true) (hp : m.pos ≠ .faceDown) (hx : m.xyzMats = [])
     (ht : t.core = (s.modifyPlayer side fun p =>
@@ -2418,8 +2449,8 @@ theorem State.summonCard_core (s : State) (who : Side) (fd : SummonFrom) (f : Ca
         simp only [hcond.1.1, ↓reduceIte]
         have hg : (s.modifyPlayer who fun p => { p with grave := p.grave.eraseIdx gi }).core = s.core := by
           cases who <;> rfl
-        exact State.core_spSummon (how := .effect) (s := s.modifyPlayer who fun p => { p with grave := p.grave.eraseIdx gi })
-          (by simp) (by rw [Monster.negateIf_pos]; exact Position.ite_ne_faceDown gd) (by simp)
+        exact State.core_spCall (s := s.modifyPlayer who fun p => { p with grave := p.grave.eraseIdx gi })
+          (by simp) (by simp)
           (by rw [State.noteGrave_core, State.core_nextId_eq]; cases who <;> rfl)
           (Nat.le_of_eq hg)
       · exact Nat.le_add_right _ _
@@ -2427,13 +2458,11 @@ theorem State.summonCard_core (s : State) (who : Side) (fd : SummonFrom) (f : Ca
   refine Nat.le_trans ?_ (Nat.le_add_right _ _)
   split
   · rename_i spec hk
-    have hm := Monster.spSummon_pot (how := .effect) (Monster.negateIf fd.negate <| Monster.doze
+    have hm := Monster.spFires_pot (Monster.negateIf fd.negate <| Monster.doze
       ({ id := s.nextId, name := c.name, spec := spec, series := c.series,
-         pos := (if d then .defense else .attack), summoned := true, limit := fd.limit,
+         pos := fd.posOf pos d, summoned := true, limit := fd.limit,
          improper := fd.ritual && !c.proper, immunes := (fd.immune.map (who, ·)).toList,
-         sp := some (if fromDeck then .deck else .hand) } : Monster)) who (by simp)
-      (by rw [Monster.negateIf_pos]; exact Position.ite_ne_faceDown d)
-    simp only [Monster.negateIf_xyzMats, Monster.doze_xyzMats, List.length_nil, Nat.mul_zero, Nat.add_zero] at hm
+         sp := some (if fromDeck then .deck else .hand) } : Monster)) who (by simp) (by simp)
     have hs1 := stCount_erase_le (s.player who).deck c
     have hs2 := stCount_erase_le (s.player who).hand c
     cases fromDeck <;> simp only [Bool.false_eq_true, ↓reduceIte] at hm ⊢ <;> split <;>
@@ -2991,37 +3020,24 @@ theorem State.ritual_core (s : State) (who : Side) (f : CardFilter) (e : Bool) (
     · exact Nat.le_refl _
   · exact Nat.le_refl _
 
-/-- 变成里侧表示：反转效果又能诱发了，「1 回合 1 次」的起动效果又能发动了（新的卡），每一方最多 +8 -/
-theorem State.faceDown_pot (m : Monster) :
-    (if m.faceUp = true then
-      Monster.doze { m with
-                pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0, own := {}, proofUsed := 0,
-                onceUsed := m.onceUsed && m.spec.keepsOnce, quickUsed := m.quickUsed && m.spec.keepsOnce,
-                comboed := false, twice := false, wave := false, limit := .free, fatk := none, fdfn := none,
-                batk := none, bdfn := none, lvs := [], made := none,
-                wards := [], immunes := [], grips := m.grips.filter (·.2.isNone), noTribute := false,
-                noRelease := false, direct := false, proven := false, outcast := false,
-                sp := m.sp.map fun _ => .other }
-      else m).pot ≤ m.pot + 8 := by
-  split
-  · generalize hm' : ({ m with
-        pos := .faceDown, atkBonus := 0, atkLoss := 0, defBonus := 0, defLoss := 0, own := {}, proofUsed := 0,
-        onceUsed := m.onceUsed && m.spec.keepsOnce, quickUsed := m.quickUsed && m.spec.keepsOnce,
-        comboed := false, twice := false, wave := false, limit := .free,
-        fatk := none, fdfn := none, batk := none, bdfn := none, lvs := [], made := none, wards := [],
-        immunes := [], grips := m.grips.filter (·.2.isNone), noTribute := false, noRelease := false,
-        direct := false, proven := false, outcast := false,
-        sp := m.sp.map fun _ => .other } : Monster) = m'
-    have := m'.reserve_le
-    have := m'.onceReserve_le
-    have h : m'.pot = 4 + 33 * (2 - m.attacks) + (if m.summoned || m.posChanged then 0 else 4) +
-        m'.reserve + m'.onceReserve + 4 * m.xyzMats.length := by
-      subst hm'
-      rfl
-    refine Nat.le_trans (Monster.doze_pot_le _) ?_
-    rw [h]
-    simp only [Monster.pot]
+/-- 潜力除了诱发效果、「1 回合 1 次」的效果留着的（最多 4 + 4），只看攻击过的次数、能不能改变表示形式和超量素材 -/
+theorem Monster.pot_le_of {m n : Monster} (ha : n.attacks = m.attacks) (hx : n.xyzMats = m.xyzMats)
+    (hs : n.summoned = m.summoned) (hp : m.posChanged = true → n.posChanged = true) : n.pot ≤ m.pot + 8 := by
+  have := n.reserve_le
+  have := n.onceReserve_le
+  simp only [Monster.pot, ha, hx, hs]
+  cases h : m.posChanged
+  · cases n.posChanged <;> cases m.summoned <;>
+      simp only [Bool.or_true, Bool.or_false, Bool.false_eq_true, ↓reduceIte] <;> omega
+  · simp only [hp h, Bool.or_true, ↓reduceIte]
     omega
+
+/-- 变成里侧表示：反转效果又能诱发了，「1 回合 1 次」的起动效果又能发动了（新的卡），每一方最多 +8 -/
+theorem Monster.hide_pot (m : Monster) (stuck : Bool) : (m.hide stuck).pot ≤ m.pot + 8 := by
+  unfold Monster.hide
+  split
+  · refine Nat.le_trans (Monster.doze_pot_le _) (Monster.pot_le_of rfl rfl rfl fun h => ?_)
+    simp only [h, Bool.true_or]
   · omega
 
 /-- 把自己变成里侧表示（`Effect.turnSet`）：反转时会诱发的效果没有（`MonsterSpec.canTurnSet`），「反转召唤成功时」的效果
@@ -3071,6 +3087,13 @@ theorem State.turnSet_pot (m : Monster) : m.turnSet.pot ≤ m.pot + 0 := by
     rw [h, hr]
     simp only [Monster.pot]
     omega
+  · omega
+
+/-- 反转时会诱发效果的怪兽把自己变成里侧表示（`Effect.turnSet true`）：诱发效果又要留着预算，最多 +8 -/
+theorem Monster.turnSet_pot_again (m : Monster) (again : Bool) : (m.turnSet again).pot ≤ m.pot + 8 := by
+  unfold Monster.turnSet
+  split
+  · exact Nat.le_trans (Monster.doze_pot_le _) (Monster.pot_le_of rfl rfl rfl fun h => h)
   · omega
 
 theorem State.turnSet_core (s : State) (id : Nat) (f : Monster → Monster) (hf : ∀ m, (f m).pot ≤ m.pot + 0)
@@ -3315,17 +3338,6 @@ theorem State.negateSummon_core (s : State) (who : Side) (ids : List Nat) (flip 
     simp only [State.core, State.modifyPlayer, Player.weight, Player.bury, State.battleBudget, hs, h0, h1, h2,
       Bool.false_eq_true, ↓reduceIte] at hF ⊢
     omega
-
-/-- 任意数量特殊召唤的一只怪兽：表侧表示的话「特殊召唤成功时」的效果诱发，里侧守备表示的不诱发；最多 78 -/
-theorem Monster.swarm_pot {how : SpHow} (m : Monster) (who : Side) (hs : m.summoned = true) (hx : m.xyzMats = []) :
-    m.pot + pendWeight (if m.faceUp then m.fires who (.specialSummon how) else []) ≤ 78 := by
-  by_cases hf : m.faceUp = true
-  · have := m.spSummon_pot (how := how) who hs (by simpa [Monster.faceUp] using hf)
-    simp only [hx, List.length_nil, Nat.mul_zero, Nat.add_zero] at this
-    simpa [hf] using this
-  · have := m.pot_summoned hs
-    simp only [hx, List.length_nil, Nat.mul_zero, Nat.add_zero] at this
-    simpa [hf] using this
 
 theorem swarmMonsters_length (w : Swarm) (id : Nat) (cds : List (Card × Bool)) :
     (swarmMonsters w id cds).length ≤ cds.length := by
@@ -3735,7 +3747,8 @@ theorem State.resolveSafe_core (s : State) (who : Side) (e : Effect) (r : Option
       | _ => simp only [State.resolve]; exact Nat.le_refl _
     | none => simp only [State.resolve]; exact Nat.le_refl _
   | toFaceDown => simp [Effect.safe] at he
-  | turnSet =>
+  | turnSet again =>
+    obtain rfl : again = false := by simpa [Effect.safe] using he
     rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve]
     case some.monster => exact State.turnSet_core s id _ State.turnSet_pot _
     all_goals core_le
@@ -4160,21 +4173,75 @@ theorem State.rouse_core (who : Side) (g : Monster → Bool) (ids : List Nat) (s
     simp only [List.foldl_cons, List.length_cons]
     omega
 
-/-- 从墓地加入手卡、让场上的卡回到手卡、素材回到卡组的融合召唤以外的效果的结算最多让预算增加 82：
-死者苏生特殊召唤的怪兽（最多 78），月之书让怪兽变回里侧表示（每一方最多 +8） -/
+/-- 1 只怪兽变成里侧守备表示（`State.hideOne`）：每一方最多 +8 -/
+theorem State.hideOne_core (s : State) (stuck : Bool) (id : Nat) : (s.hideOne stuck id).core ≤ s.core + 16 :=
+  State.toFaceDown_core s id _ (fun m => m.hide_pot stuck) _
+
+theorem State.hideFold_core (side : Side) (stuck : Bool) (ids : List Nat) (s : State) :
+    (ids.foldl (fun t id => t.updateFirst side id (Monster.hide · stuck)) s).core ≤ s.core + 8 * ids.length := by
+  induction ids generalizing s with
+  | nil => simp
+  | cons id ids ih =>
+    have h1 := ih (s.updateFirst side id (Monster.hide · stuck))
+    have h2 := State.updateFirst_core s side id (Monster.hide · stuck) 8 fun m => m.hide_pot stuck
+    simp only [List.foldl_cons, List.length_cons]
+    omega
+
+/-- 一方的怪兽一起变成里侧守备表示（`State.hideAll`）：最多 7 只，每只最多 +8 -/
+theorem State.hideAll_core (s : State) (side : Side) (stuck : Bool) (ids : List Nat) :
+    (s.hideAll side stuck ids).core ≤ s.core + 56 := by
+  have h := State.hideFold_core side stuck (ids.take 7) s
+  have hl : (ids.take 7).length ≤ 7 := by simp only [List.length_take]; omega
+  exact State.core_removeSpellTraps (State.core_removeSpellTraps (Nat.le_trans h (by omega)))
+
+/-- `Effect.toFaceDown h` 结算：1 只的最多 +16，全部的每一方最多 +56 -/
+theorem State.hideBy_core (s : State) (who : Side) (h : Hide) (r : Option Ref) (x : Option Source) :
+    (s.hideBy who h r x).core ≤ s.core + (Effect.toFaceDown h).growth := by
+  unfold State.hideBy
+  simp only [Effect.growth]
+  split
+  · rename_i id hw
+    have := s.hideOne_core h.stuck id
+    simp only [hw, HideWho.single, ↓reduceIte]
+    omega
+  · rename_i id hw
+    have := s.hideOne_core h.stuck id
+    simp only [hw, HideWho.single, ↓reduceIte]
+    omega
+  · rename_i ids hw
+    have := s.hideAll_core .mine h.stuck ((s.hideIds who .mine h none x).filter ids.contains)
+    simp only [hw, HideWho.single, Bool.false_eq_true, ↓reduceIte]
+    omega
+  · rename_i r _ _ mine opp hw
+    simp only [hw, HideWho.single, Bool.false_eq_true, ↓reduceIte]
+    have h1 : (if mine then s.hideAll who h.stuck (s.hideIds who who h r x) else s).core ≤ s.core + 56 := by
+      split
+      · exact s.hideAll_core _ _ _
+      · omega
+    have h2 := State.hideAll_core (if mine then s.hideAll who h.stuck (s.hideIds who who h r x) else s)
+      who.other h.stuck (s.hideIds who who.other h r x)
+    split
+    · omega
+    · omega
+  · exact Nat.le_add_right _ _
+
+/-- 从墓地加入手卡、让场上的卡回到手卡、素材回到卡组的融合召唤、变成里侧守备表示以外的效果的结算最多让预算增加 82：
+死者苏生特殊召唤的怪兽（最多 78） -/
 theorem State.resolve_core26 (s : State) (who : Side) (e : Effect) (r : Option Ref) (src : Option Source)
     (hr : ∀ f p, e ≠ .recover f p) (hs : ∀ f l g, e ≠ .search f l g) (hb : ∀ f, e ≠ .bounce f)
     (hc : ∀ fs u, e ≠ .bounceCards fs u) (hg : ∀ g, e ≠ .graves g) (hn : ∀ f a, e ≠ .negateSummon f a)
-    (hf : ∀ f m, e ≠ .fusion f m) : (s.resolve who e r src).core ≤ s.core + 82 := by
+    (hf : ∀ f m, e ≠ .fusion f m) (hd : ∀ h, e ≠ .toFaceDown h) : (s.resolve who e r src).core ≤ s.core + 82 := by
   cases he : e.safe
   · cases e with
     | recover f p => exact absurd rfl (hr f p)
     | bounce f => exact absurd rfl (hb f)
     | bounceCards fs u => exact absurd rfl (hc fs u)
     | graves g => exact absurd rfl (hg g)
-    | toFaceDown =>
+    | toFaceDown h => exact absurd rfl (hd h)
+    | turnSet again =>
       rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve]
-      case some.monster => exact Nat.le_trans (State.toFaceDown_core s id _ State.faceDown_pot _) (by omega)
+      case some.monster =>
+        exact Nat.le_trans (State.toFaceDown_core s id _ (fun m => m.turnSet_pot_again again) _) (by omega)
       all_goals core_le
     | rouse =>
       cases r with
@@ -4195,8 +4262,7 @@ theorem State.resolve_core26 (s : State) (who : Side) (e : Effect) (r : Option R
         split
         · split
           · split
-            · refine Nat.le_trans (State.core_spSummon (how := .effect) (k := s.core) (by simp)
-                (by rw [Monster.negateIf_pos]; exact Position.ite_ne_faceDown dfn) (by simp)
+            · refine Nat.le_trans (State.core_spCall (k := s.core) (by simp) (by simp)
                 (by first
                   | rw [State.noteGrave_core, State.core_nextId_eq]
                   | rw [State.noteBan_core, State.core_nextId_eq]) ?_) (by omega)
@@ -4227,15 +4293,20 @@ theorem State.resolve_core (s : State) (who : Side) (e : Effect) (r : Option Ref
     | recover f p => exact State.recover_core s who f p r src
     | search f lock g => exact State.search_core s who f lock g r src
     | fusion f m => exact State.fusion_core s who f m r src
+    | toFaceDown h => exact State.hideBy_core s who h r src
     | bounce f => exact State.bounce_core s who f r src
     | bounceCards fs u =>
       cases r with
       | some r =>
         cases r with
         | cards ids =>
-          have h := State.bounceAll_core s src (fs.zip ids)
-          rw [List.length_zip] at h
-          have : 86 * min fs.length ids.length ≤ 86 * fs.length := Nat.mul_le_mul_left _ (Nat.min_le_left _ _)
+          have h := State.bounceAll_core s src (s.pairs fs ids)
+          have : 86 * (s.pairs fs ids).length ≤ 86 * fs.length := by
+            refine Nat.mul_le_mul_left _ ?_
+            unfold State.pairs
+            split
+            · exact Nat.zero_le _
+            · rw [List.length_zip]; exact Nat.min_le_left _ _
           simp only [State.resolve, Effect.growth]
           omega
         | _ => simp only [State.resolve]; exact Nat.le_add_right _ _
@@ -4258,7 +4329,7 @@ theorem State.resolve_core (s : State) (who : Side) (e : Effect) (r : Option Ref
     | _ =>
       exact Nat.le_trans (State.resolve_core26 s who _ r src (by intro f p h; cases h) (by intro f l g h; cases h)
         (by intro f h; cases h) (by intro f u h; cases h) (by intro g h; cases h) (by intro f a h; cases h)
-        (by intro f m h; cases h))
+        (by intro f m h; cases h) (by intro g h; cases h))
         (Nat.add_le_add_left (Effect.growth_unsafe he (by intro f u h; cases h) (by intro g h; cases h)) _)
   · rw [Effect.growth_of_safe he]
     exact State.resolveSafe_core s who e r src he
@@ -4593,8 +4664,7 @@ theorem State.riseUp_core (s : State) (who : Side) (x : Riser) : (s.riseUp who x
   split
   · split
     · dsimp only
-      refine State.core_spSummon (how := .effect) (k := s.core) (s := s.modifyPlayer who (·.release x _)) (by rfl)
-        (show (if x.rise.dfn then Position.defense else .attack) ≠ .faceDown from Position.ite_ne_faceDown _) (by rfl)
+      refine State.core_spCall (k := s.core) (s := s.modifyPlayer who (·.release x _)) (by rfl) (by rfl)
         (by rw [State.noteGrave_core, State.core_nextId_eq]) ?_
       refine State.modifyPlayer_core_le _ _ _ fun p => ?_
       unfold Player.release
@@ -5218,14 +5288,15 @@ theorem State.resolveLink_core (s : State) (neg : List Nat) (pos : Nat) (l : Lin
   generalize hr : s.missTiming.linkBody neg pos l = q at h1 ⊢
   have h3 := State.regrip_core (State.addPending (State.followed
     ((q.1.lured s.nextId l).notice
-      (q.1.linkLosses l ++ q.1.landed s.nextId l ++ q.1.linkSpills s l.who l.effect)).forget s neg pos l) l.after) false
+      (q.1.linkLosses l ++ q.1.landed s.nextId l ++ q.1.linkSpills s l.who l.effect ++ q.1.sunk s)).forget
+      s neg pos l) l.after) false
   have h6 := State.followed_core
     ((q.1.lured s.nextId l).notice
-      (q.1.linkLosses l ++ q.1.landed s.nextId l ++ q.1.linkSpills s l.who l.effect)).forget s neg pos l
+      (q.1.linkLosses l ++ q.1.landed s.nextId l ++ q.1.linkSpills s l.who l.effect ++ q.1.sunk s)).forget s neg pos l
   rw [State.addPending_core] at h3
   rw [State.forget_core] at h6
   have h4 := State.notice_core (q.1.lured s.nextId l)
-    (q.1.linkLosses l ++ q.1.landed s.nextId l ++ q.1.linkSpills s l.who l.effect)
+    (q.1.linkLosses l ++ q.1.landed s.nextId l ++ q.1.linkSpills s l.who l.effect ++ q.1.sunk s)
   have h5 := State.lured_core q.1 s.nextId l
   dsimp only
   rw [State.silence_core, State.stopAttack_core]

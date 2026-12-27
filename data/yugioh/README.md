@@ -210,7 +210,7 @@ then target 1 card in your opponent's GY; banish that target.」是没有时点�
 「You can」是 `optional := true`，其中「When … you can」的脚本没有 `EFFECT_FLAG_DELAY`，会错过时点，是 `canMiss := true`；
 「if you have no cards in your hand」是 `noHand := true`；`once`、`nameOnce` 和上面一样。
 「is destroyed」「is sent from the field to the GY」是 `.lost { … }`：`f` 是离场前是什么样的怪兽，`how` 是怎么离场的
-（`.destroyed` 被破坏，`.battle` 被战斗破坏，`.byFoe` 被对方的效果破坏，`.any` 不管怎么离场），「and sent to the GY」是 `grave := true`，
+（`.destroyed` 被破坏，`.battle` 被战斗破坏，`.byFoe` 被对方的效果破坏，`.struck` 被对方的效果或者对方怪兽的攻击破坏（鬼计亡灵），`.any` 不管怎么离场），「and sent to the GY」是 `grave := true`，
 「to your GY」是 `home := true`；战斗破坏也算的，脚本里有 `EFFECT_FLAG_DAMAGE_STEP`，是 `damage := true`。
 怪兽看别的卡的诱发效果记为 `watch := some { … }`（`Watch`），时点和上面一样，另外「when an opponent's monster declares an attack」是 `.foeAttack`；
 「While you control this face-up Attack Position card」是 `attack := true`（处理时也要），「This card must be face-up on the field to
@@ -321,6 +321,21 @@ it can attack once again in a row」（只再 1 次可以继续攻击）是诱�
 欧尼斯特的「You can return this face-up card from the field to the hand.」是 `.bounce { me := true, … }`；
 「You can only use 1 "Trickstar Corobane" effect per turn, and only once that turn」是 `share := true`。
 九十九斩是 `timing := some (.brawl { …, atk := some true, weaker := true })`，双方基本分相同的话不能发动（`ifLP := some (.gap 1)`）。
+
+变成里侧守备表示的效果记为 `.toFaceDown { … }`（`Hide`，模板的共同部分是 `HIDE_WHO`、`HIDE_TO`）：
+「Target 1 Warrior or Spellcaster monster on the field; change that target to face-down Defense Position.」（迎击准备）只写条件 `f`；
+「Change all face-up "Wind-Up" monsters you control to face-down Defense Position.」（传说的发条）是 `who := .all true false`，「except this card」（法尔科异虫）是条件里的 `others := true`；
+召唤成功时的「Change that monster(s) to …」（无底的落穴）是 `who := .fresh`，和这张卡战斗过的怪兽（滚滚球）是 `who := .foe`；
+「Monsters changed to face-down Defense Position by this effect cannot change their battle positions.」是 `stuck := true`。
+里侧守备表示的特殊召唤（`SUM_POS`）：「in face-down Defense Position」（死亡仓鼠、迅捷大仓鼠）是 `down := true` 加上守备表示 `some .defense`；
+「in Attack Position or face-down Defense Position」（怒怒怒魔女）只写 `down := true`；「in face-up or face-down Defense Position」（影灵之翼 文蒂）是表示形式 `some .faceDown`。
+从墓地、除外的卡特殊召唤的是 `.reborn … (down := true)`（影依猎鹰、过早的归还），把自己这样特殊召唤的是 `down := true`（魔神童、魔轰神兽 珀伽拉索斯、鬼计亡灵）。
+「When a face-up monster you control is flipped face-down, if you control no face-up monsters: You can Special Summon this card from your hand in Defense Position.」
+（地中族邪界兽）是 `.hid true`。
+「Target 1 Trap Card on the field; destroy that target. (If the target is Set, reveal it, and destroy it if it is a Trap Card. Otherwise, return it to its original position.)」
+（红衣忍者；青衣忍者、陷阱大师、猎卡死神、魔法除去也是这一类，`PEEK`）是对象的条件 `card` 加上 `peek := true`；旧的写法「Destroy 2 monsters on the field.」「Return 2 Spell or Trap Cards on the field to their owners' hands.」的脚本要两个对象都还在场上才处理（食使徒虫、龙卷鸟），是 `whole := true`。
+青衣忍者的脚本也能选灵摆区域的卡（它们当作魔法卡），模型也一样；红衣忍者的脚本不能选盖放在场地区域的卡（`noField := true`）。
+结束阶段给与对方伤害的暗次元的战士，灵摆效果还没有收录的魔装战士 龙夜，没有收录。
 
 从手卡、场上、卡组里选卡的代价记为 `.pick { … }`（`PickCost`），魔法、陷阱、把自己特殊召唤的效果都可以用：
 「Send 1 "Orcust" or "World Legacy" monster from your hand or face-up field to the GY」（自奏圣乐的主音）是 `hand := true, field := true`；

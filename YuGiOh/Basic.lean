@@ -1194,7 +1194,16 @@ structure SummonFrom where
   ritual : Bool := false
   /-- 特殊召唤的怪兽这回合不受这些效果影响（`Monster.immunes`）。雾动机龙突进 -/
   immune : Option Immune := none
+  /-- 守备表示的话是里侧守备表示（`SummonFrom.posOf`）。怒怒怒魔女 -/
+  down : Bool := false
   deriving Repr, DecidableEq
+
+/-- 从手卡、卡组、墓地特殊召唤（`Effect.summonCard`）的怪兽的表示形式：`pos` 是效果写着的，`d` 是选的（守备表示）。
+写着「攻击表示或里侧守备表示」（`pos := none`）、「里侧守备表示」（`pos := some .defense`）的话 `down` 为真；
+写着「表侧或里侧守备表示」的是 `pos := some .faceDown`，`d` 为真的话是里侧守备表示 -/
+def SummonFrom.posOf (src : SummonFrom) (pos : Option Position) (d : Bool) : Position :=
+  if pos == some .faceDown then (if d then .faceDown else .defense)
+  else if d then (if src.down then .faceDown else .defense) else .attack
 
 /-- 从手卡。古之规则、光子引导 -/
 def SummonFrom.hand : SummonFrom := { fromHand := true }
@@ -1263,6 +1272,12 @@ structure FieldFilter where
   /-- 不是以卡为对象，而是发动效果的这只怪兽自己（`TrigEffect.aboutSelf`），只用在 `Effect.bounce` 里。
   欧尼斯特（「让场上的表侧表示的这张卡回到手卡」） -/
   me : Bool := false
+  /-- 盖放的魔法与陷阱区的卡不知道是什么也可以成为对象，结算时确认，不满足 `card` 的话不破坏；只用在 `Effect.destroyCards` 里。
+  陷阱大师（「对象的卡是盖放的场合，那张卡翻开确认，是陷阱卡的场合破坏」） -/
+  peek : Bool := false
+  /-- 几张卡一起成为对象，结算时有一张不在场上了的话都不处理（`State.pairs`；只用在 `Effect.destroyCards`、
+  `Effect.bounceCards` 里，每个条件都写）。食使徒虫、龙卷鸟（脚本检查还在的对象正好 2 张） -/
+  whole : Bool := false
   deriving Repr, DecidableEq
 
 /-- 不取对象、把场上符合条件的卡全部破坏的效果（`Effect.sweep`）的范围：自己（`mine`）、对方（`opp`）场上，
@@ -1310,6 +1325,34 @@ inductive FoeDo where
   | tire
   /-- 表侧表示的话效果无效，去了墓地也还是无效（`Monster.hushed`）。入魔鬼火、电气红松鼠、正义盟军 遮光吸收兵 -/
   | mute
+  deriving Repr, DecidableEq
+
+/-- 哪些怪兽变成里侧守备表示（`Hide.who`） -/
+inductive HideWho where
+  /-- 以 1 只表侧表示怪兽为对象。月之书 -/
+  | one
+  /-- 自己场上（`mine`）、对方场上（`opp`）的全部，不取对象。日全食之书 -/
+  | all (mine opp : Bool)
+  /-- 刚召唤成功的那些怪兽（`State.summonedNow`），不取对象。无底的落穴 -/
+  | fresh
+  /-- 和这张卡战斗的对方怪兽，不取对象。滚滚球 -/
+  | foe
+  deriving Repr, DecidableEq
+
+/-- 是只对一只怪兽的吗 -/
+def HideWho.single : HideWho → Bool
+  | .one | .foe => true
+  | _ => false
+
+/-- 把别的怪兽变成里侧守备表示的效果（`Effect.toFaceDown`）：`who` 里满足 `f` 的表侧表示怪兽。连接怪兽、衍生物不能变成
+里侧表示（`Monster.canHide`）。`stuck`：「这个效果变成里侧守备表示的怪兽不能改变表示形式」，这回合不能反转召唤
+（`Monster.posChanged`；卡的效果照样可以改变，和 ygopro 的 `EFFECT_CANNOT_CHANGE_POSITION` 一样）。
+月之书 `{}`；迎击准备（战士族·魔法师族怪兽）；日全食之书 `{ who := .all true true }`；
+沙尘防护罩 -尘埃之力-（对方的攻击表示怪兽全部，`stuck`） -/
+structure Hide where
+  who : HideWho := .one
+  f : MonsterFilter := {}
+  stuck : Bool := false
   deriving Repr, DecidableEq
 
 /-- 直到回合结束的攻击力·守备力变化（`Effect.pump`）：以场上 1 只满足 `f` 的表侧表示怪兽为对象
@@ -1827,13 +1870,14 @@ inductive Effect where
   | raise (r : Raise)
   /-- 攻击力·守备力变成某个数值（`SetStat`、`State.applySet`） -/
   | setStat (z : SetStat)
-  /-- 以场上 1 只表侧表示怪兽为对象，变成里侧守备表示。月之书 -/
-  | toFaceDown
+  /-- 表侧表示的怪兽变成里侧守备表示（`Hide`）：以 1 只为对象（月之书），或者全部（日全食之书） -/
+  | toFaceDown (h : Hide := {})
   /-- 把发动这个效果的怪兽自己变成里侧守备表示（起动效果 `TrigEffect.turnSet`）。这一环记着那只怪兽
   （`IgnEffect.selfRef`；不是以它为对象）：结算时它还表侧表示在场上的话变成里侧守备表示，和月之书一样之前受到的效果
   （攻击力上升这些）消失、装备卡送去墓地，但是「1 回合 1 次」不重置（`MonsterSpec.keepsOnce`）。
-  反转时会诱发效果的怪兽不收录（`MonsterSpec.canTurnSet`）。死亡骆驼、圣甲虫群、石像迎击炮 -/
-  | turnSet
+  反转时会诱发效果的怪兽（`MonsterSpec.canTurnSet`）要写 `again`：之后又能诱发，发动要用掉 1 次
+  `Player.effectsLeft`。死亡骆驼、圣甲虫群、石像迎击炮；雀姐妹（`again`） -/
+  | turnSet (again : Bool := false)
   /-- 发动这个效果的怪兽自己按 `p` 改变表示形式（诱发效果 `TrigEffect.selfPos`）。这一环记着那只怪兽（`TrigEffect.selfRef`）：
   结算时它还在场上、`p` 改变它的话才改变。暗黑剑龙（攻击表示变成守备表示）、机巧忍者 九一九（表侧的互相变）。
   `stop` 为真时「那样做的话，那次攻击无效」：娱乐伙伴 小艇水黾 -/
@@ -1859,9 +1903,10 @@ inductive Effect where
   `pile` 是对象在哪里（`Pile`）：除外状态（`Target.banished`）的奇迹之光临（天使族）、化石岩之解放（岩石族）、
   暗次元之解放（暗属性）、异次元复活；墓地或除外状态的紧急物体显形（自己的 5 星以下的念动力族）、
   超越天翔（双方的恐龙族）。`lim` 是特殊召唤的怪兽的攻击限制（`Monster.limit`）：沉默的死者（不能攻击）。
-  `wake` 为真时特殊召唤的二重怪兽变成再度召唤的状态（`Monster.wake`）：炎妖蝶 维尔普斯 -/
+  `wake` 为真时特殊召唤的二重怪兽变成再度召唤的状态（`Monster.wake`）：炎妖蝶 维尔普斯。
+  `down` 为真时是里侧守备表示（`dfn` 也为真）：爆裂埋伏 -/
   | reborn (own : Bool) (f : CardFilter := {}) (dfn : Bool := false) (neg : Bool := false) (pile : Pile := .grave)
-      (lim : AtkLimit := .free) (wake : Bool := false)
+      (lim : AtkLimit := .free) (wake : Bool := false) (down : Bool := false)
   /-- 破坏自己（`mine`）和 / 或对方（`opp`）的魔法与陷阱区的全部卡。大风暴、鹰身女妖的羽毛扫。
   范围内没有卡时不能发动。 -/
   | destroySpellTraps (mine opp : Bool)
@@ -2161,7 +2206,8 @@ def Effect.aimsEvent : Effect → Bool
 /-- 取对象的效果（`Source.aims`；ygopro 的 `EFFECT_FLAG_CARD_TARGET`） -/
 def Effect.aims : Effect → Bool
   | .setStat z => z.targeted
-  | .pump _ | .toFaceDown | .toAttack | .repos .. | .reborn .. | .removeSpellTrap _ | .attach .. | .destroyMonster ..
+  | .toFaceDown h => h.who == .one
+  | .pump _ | .toAttack | .repos .. | .reborn .. | .removeSpellTrap _ | .attach .. | .destroyMonster ..
   | .destroyCard .. | .destroyCards .. | .bounceCards .. | .recover .. | .banishGrave _
   | .graves _ | .control ..
   | .swap .. | .swapSelf | .sendMonster _ | .jam .. | .halfHurt .. => true
@@ -2180,7 +2226,8 @@ def Effect.aims : Effect → Bool
 第一次选完换成「安全」的 `cede`、`dealt`，这样每次选预算都减少。
 怪兽的效果不是这样的话，发动时要用掉「会让局面变大的效果」的次数（`Player.effectsLeft`、`Effect.units`） -/
 def Effect.safe : Effect → Bool
-  | .toFaceDown | .reborn .. | .recover .. | .negateSummon _ .hand | .negateSummon _ .deck => false
+  | .toFaceDown _ | .reborn .. | .recover .. | .negateSummon _ .hand | .negateSummon _ .deck => false
+  | .turnSet again => !again
   | .negateActivation z => !z.gives
   | .summonCard src _ _ => !src.fromGrave
   | .search _ _ g => !g
@@ -2203,6 +2250,8 @@ def Effect.growth (e : Effect) : Nat :=
   | .negateSummon _ .deck => 82 * 7
   | .negateActivation z => 86 * z.gives.toNat
   | .fusion _ m => 86 * maxSunk * m.sinks.toNat
+  -- 每只怪兽最多 +8，每一方最多 7 只（`State.hideAll`）
+  | .toFaceDown h => if h.who.single then 82 else 112
   | _ => 82 * (!e.safe).toNat
 
 /-- 怪兽的效果 `e` 发动一次用掉多少「会让局面变大的效果」的次数（`Player.effectsLeft`；每次在预算里算 90，放得下结算时
@@ -2480,13 +2529,13 @@ inductive TrigEffect where
   `neg` 为真时效果无效；`own` 为假时双方的墓地都可以，`pile` 是对象在哪里）。食恶餐刀鬼、天轮之葬送士、遗式兽（守备表示）、废品同调士（守备表示，效果无效）。
   `wake` 为真时二重怪兽变成再度召唤的状态：炎妖蝶 维尔普斯、黑兽龙 -/
   | reborn (f : CardFilter) (dfn : Bool) (neg : Bool := false) (lim : AtkLimit := .free) (own : Bool := true)
-      (pile : Pile := .grave) (wake : Bool := false)
+      (pile : Pile := .grave) (wake : Bool := false) (down : Bool := false)
   /-- 以场上满足 `f` 的 1 张卡为对象，回到持有者的手卡（`Effect.bounce`）。守墓的番兵、爆风蜥蜴、哈尼哈尼 -/
   | bounce (f : FieldFilter)
   /-- 以场上最多 `fs.length` 张卡为对象，回到持有者的手卡（`up` 为假时正好这么多张；`Effect.bounceCards`）。企鹅士兵 -/
   | bounceCards (fs : List FieldFilter) (up : Bool)
-  /-- 以场上 1 只表侧表示怪兽为对象，变成里侧守备表示（`Effect.toFaceDown`） -/
-  | toFaceDown
+  /-- 表侧表示的怪兽变成里侧守备表示（`Effect.toFaceDown`）。沙貘（以 1 只为对象）、法尔科异虫（全部） -/
+  | toFaceDown (h : Hide := {})
   /-- 特殊召唤 `n` 只衍生物（`Effect.tokens`；`opp` 为真时在对方场上）。极星兽 坦格里斯尼尔 -/
   | tokens (t : TokenSpec) (n : Nat) (opp : Bool := false)
   /-- 不用素材，从自己的额外卡组把 1 只满足 `f` 的怪兽特殊召唤（`Effect.fromExtra`） -/
@@ -2512,7 +2561,7 @@ inductive TrigEffect where
   | foeDiscard
   /-- 把这张卡变成里侧守备表示（`Effect.turnSet`）：「1 回合 1 次」的起动效果（`IgnAbility.once`，
   发动它的怪兽记在这一环上：`IgnEffect.selfRef`）。死亡骆驼、圣甲虫群、石像迎击炮 -/
-  | turnSet
+  | turnSet (again : Bool := false)
   /-- 这张卡按 `p` 改变表示形式（`Effect.selfPos`）。暗黑剑龙、机巧忍者 九一九、娱乐伙伴 小艇水黾（`stop`） -/
   | selfPos (p : PosMap) (stop : Bool := false)
   /-- 那次攻击无效（`Effect.negateAttack`；`aim` 为真的话以攻击的怪兽为对象）。发条骑士；二重防御者（`aim`） -/
@@ -2592,10 +2641,10 @@ def TrigEffect.toEffect : TrigEffect → Effect
   | .draws a b => .draws a b 0
   | .drawTo n b => .drawTo n b
   | .recover f p => .recover f p
-  | .reborn f d n l o p w => .reborn o f d n p l w
+  | .reborn f d n l o p w x => .reborn o f d n p l w x
   | .bounce f => .bounce f
   | .bounceCards fs up => .bounceCards fs up
-  | .toFaceDown => .toFaceDown
+  | .toFaceDown h => .toFaceDown h
   | .tokens t n o => .tokens t n o
   | .fromExtra f h l => .fromExtra f h l
   | .fusion f m => .fusion f m
@@ -2606,7 +2655,7 @@ def TrigEffect.toEffect : TrigEffect → Effect
   | .dump f => .dump f
   | .foeDump f => .foeDump f
   | .foeDiscard => .foeDiscard
-  | .turnSet => .turnSet
+  | .turnSet a => .turnSet a
   | .selfPos p s => .selfPos p s
   | .negateAttack aim => .negateAttack false .none aim
   | .redirect r => .redirect r
@@ -3572,6 +3621,8 @@ inductive LossHow where
   | effect
   /-- 被对方的卡的效果破坏（`battle` 为真的话，被战斗破坏也算）。连锁诱爆、电脑网恢复（战斗也算） -/
   | byFoe (battle : Bool)
+  /-- 被对方的卡的效果破坏，或者作为对方怪兽的攻击对象被战斗破坏（自己的怪兽攻击而被破坏的不算）。鬼计亡灵 -/
+  | struck
   deriving Repr, DecidableEq
 
 /-- 场上的卡看的「怪兽被破坏时」「怪兽从场上送去墓地时」（`FieldWhen.lost`、`LossWatch.sees`） -/
@@ -3612,6 +3663,9 @@ inductive FieldWhen where
   | hurt
   /-- 怪兽被破坏、从场上送去墓地（`LossWatch`） -/
   | lost (w : LossWatch)
+  /-- 自己场上的表侧表示怪兽变成了里侧表示；`alone`：「自己场上没有表侧表示怪兽存在的场合」，诱发的时候、发动的时候都要
+  （`FieldWhen.now`）。地中族邪界兽 -/
+  | hid (alone : Bool := false)
   deriving Repr, DecidableEq
 
 /-- 怪兽在场上看别的卡的诱发效果（`MonsterSpec.watch`）：表侧表示在场上的时候发生了满足 `when` 的事（`State.notice`）的话诱发。
@@ -3655,7 +3709,8 @@ def Watch.units (w : Watch) : Nat := 1 + w.effect.units
 `effect`：另外的效果，对象在发动时选；没有的话是 `.gainLP 0`（什么都不做）；
 `first` 为真时是「把……，那样做的话特殊召唤」：先处理 `effect`，它什么都没做的话不特殊召唤；为假时先特殊召唤，
 不能特殊召唤的话 `effect` 也不处理；
-`dfn`：守备表示；`atk`：只能攻击表示（只有诱发效果看：没有写哪种表示形式的诱发效果可以选，`Pend.lies`）；`ban`：「从场上离开的场合除外」（`Monster.outcast`）；`lim`：「这回合不能攻击」；
+`dfn`：守备表示（`down` 也为真的话是里侧守备表示：魔神童）；`atk`：只能攻击表示（只有诱发效果看：没有写哪种表示形式的
+诱发效果可以选，`Pend.lies`）；`ban`：「从场上离开的场合除外」（`Monster.outcast`）；`lim`：「这回合不能攻击」；
 `oath`：「这回合自己不能……」，结算时记下来（没有特殊召唤成功也记，和 ygopro 的脚本一样；所以发动之前做过也可以）；
 `once`：「这个卡名的这个效果 1 回合只能使用 1 次」，「决斗中只能使用 1 次」也是这样（只看这一回合）。
 银河战士（手卡，1 只光属性怪兽送去墓地）、科技属 齿轮僵尸（手卡，对象的攻击力下降 1000）、
@@ -3675,6 +3730,7 @@ structure Rise where
   effect : Effect := .gainLP 0
   first : Bool := false
   dfn : Bool := false
+  down : Bool := false
   atk : Bool := false
   ban : Bool := false
   lim : AtkLimit := .free

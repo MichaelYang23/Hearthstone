@@ -1560,4 +1560,326 @@ theorem puzzle770_bujin_rules :
       []], [["幻奏的音女 阿莉娅"], [], [], []]), none, none, some ([[6400, 8000], [], [1600, 1200]], [[], ["幻奏的音女 阿莉娅"],
       [], []]), some ([[8000, 6400], [1600, 1200], []], [["幻奏的音女 阿莉娅"], [], [], []])] := by decide +kernel
 
+/-! ## 残局 771：传说的发条
+
+自己手卡有传说的发条（自己场上表侧表示的「发条」怪兽全部变成里侧守备表示），场上有发条猫咪（攻 800；1 回合 1 次，让对方场上 1 只怪兽回到手卡）和巨斧袭击者（攻 1700）；
+对手场上有青眼白龙（攻 3000）和恶魔召唤（攻 2500），基本分 2500。
+
+发条猫咪变成里侧守备表示再反转召唤，就又能用一次效果，两只怪兽都弹回手卡：800 + 1700。 -/
+
+def puzzle771 (lp : Nat) : State :=
+  State.setup
+    { hand := [legendaryWindUpKey], monsters := [windUpKitten.toMonster, axeRaider.toMonster] }
+    { lp, monsters := [blueEyesWhiteDragon.toMonster, summonedSkull.toMonster] }
+
+theorem puzzle771_line :
+    (puzzle771 2500).isLethal [.ignite 0 [] (some (.monster .opp 0)), .pass, .pass, .activate 0 none, .pass,
+      .pass, .changePosition 0, .pass, .pass, .ignite 0 [] (some (.monster .opp 0)), .pass, .pass, .toBattle,
+      .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass,
+      .pass] = true := by decide +kernel
+
+theorem puzzle771_wins : (puzzle771 2500).Wins := by win_search
+
+theorem puzzle771_lp2501 : ¬ (puzzle771 2501).Wins := by no_win_search
+
+/-- 传说的发条：只把自己场上表侧表示的「发条」怪兽变成里侧守备表示，对方的「发条」怪兽不变，没有能变的不能发动；发条猫咪变成里侧以后再反转，「1 回合 1 次」的效果又能用了；
+这回合召唤的发条猫咪变成里侧以后不能马上反转召唤。结果是（自己的怪兽、对方的怪兽、自己的手卡、墓地，双方怪兽的表示形式） -/
+theorem puzzle771_rules :
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      ([t.me.monsters.map (·.toCard), t.opp.monsters.map (·.toCard), t.me.hand, t.me.grave].map (·.map (·.name)),
+        [t.me, t.opp].map (·.monsters.map (·.pos)));
+    let k := legendaryWindUpKey; let c := windUpKitten.toMonster; let d := windUpSoldier.toMonster;
+    let w := summonedSkull.toMonster; let x := axeRaider.toMonster;
+    let p := [Action.pass, .pass];
+    let s := fun (m o : List Monster) => State.setup { hand := [k], monsters := m } { monsters := o };
+    let u := [Action.activate 0 none, .pass, .pass]; let b := Action.ignite 0 [] (some (.monster .opp 0));
+    [see (s [c, x] [w, d]) u, see (s [x] [w]) u, see (s [windUpKitten.toMonster .faceDown] [w]) u,
+      see (s [c] [w, x]) ([b] ++ p ++ [b]),
+      see (s [c] [w, x]) ([b] ++ p ++ u ++ [.changePosition 0] ++ p ++ [b] ++ p),
+      see (State.setup { hand := [k, windUpKitten] } { monsters := [w] })
+        ([.summon 1 []] ++ p ++ u ++ [.changePosition 0])] =
+    [some ([["发条猫咪", "巨斧袭击者"], ["恶魔召唤", "发条士兵"], [], ["传说的发条"]], [[.faceDown, .attack], [.attack, .attack]]),
+      none, none, none, some ([["发条猫咪"], [], [], ["传说的发条"]], [[.attack], []]), none] := by decide +kernel
+
+/-! ## 残局 772：日全食之书
+
+自己手卡有日全食之书（场上的表侧表示怪兽全部变成里侧守备表示），场上有表侧表示的影依龙（攻 1900；反转时让对方场上 1 张卡回到手卡）和影依蜥蜴（攻 1800；反转时破坏场上 1 只怪兽）；
+对手场上有青眼究极龙（攻 4500）和青眼白龙（攻 3000），基本分 3700。
+
+两只「影依」怪兽先变成里侧守备表示，再反转召唤，各处理掉一只：1900 + 1800。 -/
+
+def puzzle772 (lp : Nat) : State :=
+  State.setup
+    { hand := [bookOfEclipse], monsters := [shaddollDragon.toMonster, shaddollSquamata.toMonster] }
+    { lp, monsters := [blueEyesUltimateDragon.toMonster, blueEyesWhiteDragon.toMonster] }
+
+theorem puzzle772_line :
+    (puzzle772 3700).isLethal [.activate 0 none, .pass, .pass, .changePosition 0,
+      .trigger 0 (some (.monster .opp 0)), .pass, .pass, .changePosition 1, .trigger 0 (some (.monster .opp 0)),
+      .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass,
+      .pass, .pass, .pass] = true := by decide +kernel
+
+theorem puzzle772_wins : (puzzle772 3700).Wins := by win_search
+
+theorem puzzle772_lp3701 : ¬ (puzzle772 3701).Wins := by no_win_search
+
+/-- 日全食之书：场上的表侧表示怪兽全部变成里侧守备表示，连接怪兽不变，只有连接怪兽、只有里侧表示的怪兽时不能发动；自己的怪兽可以再反转召唤，去攻击里侧守备表示的青眼白龙（守备力 2500，翻开以后留在场上）；
+迎击准备：双方表侧表示的战士族、魔法师族怪兽都可以选，别的种族、里侧表示的不行 -/
+theorem puzzle772_rules :
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      ([t.me.monsters.map (·.toCard), t.opp.monsters.map (·.toCard), t.me.hand, t.me.grave].map (·.map (·.name)),
+        [t.me, t.opp].map (·.monsters.map (·.pos)));
+    let e := bookOfEclipse; let r := readyForIntercepting.toSet; let w := blueEyesWhiteDragon.toMonster;
+    let x := axeRaider.toMonster; let l := trafficGhost.toMonster;
+    let p := [Action.pass, .pass];
+    let s := fun (m o : List Monster) => State.setup { hand := [e], monsters := m } { monsters := o };
+    let v := fun (m o : List Monster) => State.setup { spellTraps := [r], monsters := m } { monsters := o };
+    let u := [Action.activate 0 none, .pass, .pass];
+    let h := fun d i => [Action.activateSet 0 (some (.monster d i)), .pass, .pass];
+    [see (s [x, darkMagician.toMonster .defense] [w, l]) u, see (s [] [w]) u, see (s [] [l]) u,
+      see (s [axeRaider.toMonster .faceDown] [axeRaider.toMonster .faceDown]) u,
+      see (s [x] [w]) (u ++ [.changePosition 0] ++ p ++ [.toBattle] ++ p ++ [.attack 0 (some 0)] ++ p ++ p),
+      see (v [x] [darkMagician.toMonster]) (h .opp 0), see (v [x] [w]) (h .mine 0), see (v [x] [w]) (h .opp 0),
+      see (v [] [axeRaider.toMonster .faceDown, x]) (h .opp 0)] =
+    [some ([["巨斧袭击者", "黑魔术师"], ["青眼白龙", "流量幽灵"], [], ["日全食之书"]], [[.faceDown, .faceDown], [.faceDown,
+      .attack]]), some ([[], ["青眼白龙"], [], ["日全食之书"]], [[], [.faceDown]]), none, none, some ([["巨斧袭击者"],
+      ["青眼白龙"], [], ["日全食之书"]], [[.attack], [.defense]]), some ([["巨斧袭击者"], ["黑魔术师"], [], ["迎击准备"]],
+      [[.attack], [.faceDown]]), some ([["巨斧袭击者"], ["青眼白龙"], [], ["迎击准备"]], [[.faceDown], [.attack]]), none,
+      none] := by decide +kernel
+
+/-- 反转时：影依龙让对方场上的 1 张卡回到手卡（魔法、陷阱也可以），影依蜥蜴破坏场上 1 只怪兽（自己也可以选），影依猎鹰把墓地的「影依」怪兽里侧守备表示特殊召唤（同名的不行），
+影灵之翼 文蒂从卡组特殊召唤（`true` 是里侧守备表示，`false` 是表侧守备表示），影依巫女 艾莉娅儿特殊召唤除外的「影依」怪兽 -/
+theorem puzzle772_shaddoll_rules :
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      ([t.me.monsters.map (·.toCard), t.opp.monsters.map (·.toCard), t.me.hand, t.me.grave].map (·.map (·.name)),
+        [t.me, t.opp].map (·.monsters.map (·.pos)));
+    let d := shaddollDragon; let q := shaddollSquamata; let f := shaddollFalco; let g := reeshaddollWendi;
+    let n := naelshaddollAriel; let w := blueEyesWhiteDragon.toMonster;
+    let m := fun (c : Card) => State.setup
+      { monsters := [c.toMonster .faceDown], grave := [d, f, n], deck := [q, d],
+        banished := [q] } { monsters := [w], spellTraps := [mirrorForce.toSet] };
+    let t := fun (x : Option Target) => [Action.changePosition 0, .trigger 0 x, .pass, .pass];
+    [see (m d) (t (some (.monster .opp 0))), see (m d) (t (some (.spellTrap .opp 0))),
+      see (m q) (t (some (.monster .opp 0))), see (m q) (t (some (.monster .mine 0))),
+      see (m f) (t (some (.grave .mine 0))), see (m f) (t (some (.grave .mine 1))),
+      see (m g) (t none ++ [.choose (some (.deck 0 true))]), see (m g) (t none ++ [.choose (some (.deck 0 false))]),
+      see (m n) (t (some (.banished .mine 0)))] =
+    [some ([["影依龙"], [], [], ["影依龙", "影依猎鹰", "影依巫女 艾莉娅儿"]], [[.attack], []]), some ([["影依龙"], ["青眼白龙"], [],
+      ["影依龙", "影依猎鹰", "影依巫女 艾莉娅儿"]], [[.attack], [.attack]]), some ([["影依蜥蜴"], [], [], ["影依龙", "影依猎鹰",
+      "影依巫女 艾莉娅儿"]], [[.attack], []]), some ([[], ["青眼白龙"], [], ["影依龙", "影依猎鹰", "影依巫女 艾莉娅儿", "影依蜥蜴"]], [[],
+      [.attack]]), some ([["影依猎鹰", "影依龙"], ["青眼白龙"], [], ["影依猎鹰", "影依巫女 艾莉娅儿"]], [[.attack, .faceDown],
+      [.attack]]), none, some ([["影灵之翼 文蒂", "影依蜥蜴"], ["青眼白龙"], [], ["影依龙", "影依猎鹰", "影依巫女 艾莉娅儿"]], [[.attack,
+      .faceDown], [.attack]]), some ([["影灵之翼 文蒂", "影依蜥蜴"], ["青眼白龙"], [], ["影依龙", "影依猎鹰", "影依巫女 艾莉娅儿"]],
+      [[.attack, .defense], [.attack]]), some ([["影依巫女 艾莉娅儿", "影依蜥蜴"], ["青眼白龙"], [], ["影依龙", "影依猎鹰",
+      "影依巫女 艾莉娅儿"]], [[.attack, .defense], [.attack]])] := by decide +kernel
+
+/-! ## 残局 773：影依融合
+
+自己手卡有影依融合（把手卡·场上的怪兽作为素材，融合召唤 1 只「影依」融合怪兽）、影依蜥蜴（被卡的效果送去墓地时，把卡组 1 张别的「影依」卡送去墓地）和钻石龙（光属性），
+卡组有影依龙（被卡的效果送去墓地时，破坏场上 1 张魔法·陷阱卡）、影依兽（被卡的效果送去墓地时，抽 1 张）和火球（给与对方 500 伤害），额外卡组有神影依·拿非利（攻 2800；特殊召唤成功时，把卡组 1 张「影依」卡送去墓地）；
+对手场上有巨斧袭击者（攻 1700）和盖放的反射镜力，基本分 1600。
+
+影依蜥蜴和拿非利各把一张「影依」怪兽送去墓地：影依龙破坏反射镜力，影依兽抽到火球：1100 + 500。 -/
+
+def puzzle773 (lp : Nat) : State :=
+  State.setup
+    { hand := [shaddollFusion, shaddollSquamata, hyozanryu], deck := [shaddollDragon, shaddollBeast, hinotama],
+      extra := [elShaddollConstruct] }
+    { lp, monsters := [axeRaider.toMonster], spellTraps := [mirrorForce.toSet] }
+
+theorem puzzle773_line :
+    (puzzle773 1600).isLethal [.activate 0 none, .pass, .pass, .choose (some (.fusion 0 [0, 1] [] false .main)),
+      .trigger 0 none, .trigger 0 none, .pass, .pass, .choose (some (.deck 0 false)),
+      .choose (some (.deck 0 false)), .trigger 0 (some (.spellTrap .opp 0)), .trigger 0 none, .pass, .pass,
+      .activate 0 none, .pass, .pass, .toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass,
+      .pass] = true := by decide +kernel
+
+theorem puzzle773_wins : (puzzle773 1600).Wins := by win_search
+
+theorem puzzle773_lp1601 : ¬ (puzzle773 1601).Wins := by no_win_search
+
+/-- 被卡的效果送去墓地时（用愚蠢的埋葬）：影依龙破坏场上 1 张魔法·陷阱卡，影依蜥蜴再把卡组的影依龙送去墓地，影依猎鹰把自己里侧守备表示特殊召唤（这回合不能反转召唤），影灵之翼 文蒂从卡组里侧守备表示特殊召唤，
+影依巫女 艾莉娅儿把双方墓地最多 3 张卡除外；被战斗破坏的影依龙不能发动；反转的效果和送去墓地的效果合起来 1 回合 1 次 -/
+theorem puzzle773_rules :
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      ([t.me.monsters.map (·.toCard), t.opp.monsters.map (·.toCard), t.me.hand, t.me.grave].map (·.map (·.name)),
+        [t.me, t.opp].map (·.monsters.map (·.pos)));
+    let d := shaddollDragon; let q := shaddollSquamata; let f := shaddollFalco; let g := reeshaddollWendi;
+    let n := naelshaddollAriel; let w := blueEyesWhiteDragon.toMonster; let p := [Action.pass, .pass];
+    let b := fun (c : Card) => State.setup { hand := [foolishBurial], deck := [c, d, q], grave := [axeRaider] }
+      { monsters := [w], spellTraps := [mirrorForce.toSet], grave := [axeRaider, battleOx] };
+    let u := [Action.activate 0 none, .pass, .pass, .choose (some (.deck 0 false))];
+    [see (b d) (u ++ [.trigger 0 (some (.spellTrap .opp 0))] ++ p),
+      see (b q) (u ++ [.trigger 0 none] ++ p ++ [.choose (some (.deck 0 false))]),
+      see (b f) (u ++ [.trigger 0 none] ++ p), see (b f) (u ++ [.trigger 0 none] ++ p ++ [.changePosition 0]),
+      see (b g) (u ++ [.trigger 0 none] ++ p ++ [.choose (some (.deck 1 true))]),
+      see (b n) (u ++ [.trigger 0 (some (.graves [0] [0, 1]))] ++ p),
+      see (State.setup { monsters := [d.toMonster] } { monsters := [w], spellTraps := [mirrorForce.toSet] })
+        ([.toBattle, .pass, .pass, .attack 0 (some 0)] ++ p ++ p ++ [.trigger 0 (some (.spellTrap .opp 0))]),
+      see (State.setup { hand := [foolishBurial], monsters := [d.toMonster .faceDown], deck := [d] }
+          { monsters := [w], spellTraps := [mirrorForce.toSet, compulsoryEvacuationDevice.toSet] })
+        ([.changePosition 0, .trigger 0 (some (.spellTrap .opp 0))] ++ p ++ u ++
+          [.trigger 0 (some (.spellTrap .opp 0))])] =
+    [some ([[], ["青眼白龙"], [], ["巨斧袭击者", "影依龙", "愚蠢的埋葬"]], [[], [.attack]]), some ([[], ["青眼白龙"], [], ["巨斧袭击者",
+      "影依蜥蜴", "愚蠢的埋葬", "影依龙"]], [[], [.attack]]), some ([["影依猎鹰"], ["青眼白龙"], [], ["巨斧袭击者", "愚蠢的埋葬"]],
+      [[.faceDown], [.attack]]), none, some ([["影依蜥蜴"], ["青眼白龙"], [], ["巨斧袭击者", "影灵之翼 文蒂", "愚蠢的埋葬"]],
+      [[.faceDown], [.attack]]), some ([[], ["青眼白龙"], [], ["影依巫女 艾莉娅儿", "愚蠢的埋葬"]], [[], [.attack]]), none,
+      none] := by decide +kernel
+
+/-! ## 残局 774：地中族邪界兽·利古钻土蜥
+
+自己手卡有地中族邪界兽·利古钻土蜥（攻 2000；自己场上的表侧表示怪兽变成里侧、自己场上没有表侧表示怪兽时，从手卡守备表示特殊召唤；1 回合 1 次能把自己变成里侧守备表示；反转时除外对方 1 只怪兽）、
+太阳之书（场上 1 只里侧守备表示怪兽变成表侧攻击表示）和火球（500 伤害），场上有雀姐妹（攻 200；1 回合 1 次能把自己变成里侧守备表示；反转时抽 1 张，那之后丢弃 1 张手卡），卡组有昼夜的大火灾（800 伤害）和埴轮；
+对手场上有青眼白龙（攻 3000），基本分 3000。
+
+雀姐妹变成里侧，利古钻土蜥就能从手卡出来；它再把自己变成里侧，用太阳之书翻开，除外青眼白龙；雀姐妹把火球换成昼夜的大火灾：2000 + 200 + 800。 -/
+
+def puzzle774 (lp : Nat) : State :=
+  State.setup
+    { hand := [subterrorBehemothUmastryx, bookOfTaiyou, hinotama],
+      monsters := [mahjongMuniaMaidens.toMonster], deck := [ookazi, haniwa] }
+    { lp, monsters := [blueEyesWhiteDragon.toMonster] }
+
+theorem puzzle774_line :
+    (puzzle774 3000).isLethal [.ignite 0 [] none, .pass, .pass, .trigger 0 none, .pass, .pass,
+      .changePosition 0, .trigger 0 none, .pass, .pass, .choose (some (.discard [1])), .activate 1 none, .pass,
+      .pass, .ignite 1 [] none, .pass, .pass, .activate 0 (some (.monster .mine 1)), .pass, .pass,
+      .trigger 0 (some (.monster .opp 0)), .pass, .pass, .toBattle, .pass, .pass, .attack 0 none, .pass, .pass,
+      .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide +kernel
+
+theorem puzzle774_wins : (puzzle774 3000).Wins := by win_search
+
+theorem puzzle774_lp3001 : ¬ (puzzle774 3001).Wins := by no_win_search
+
+/-- 地中族邪界兽：自己场上的表侧表示怪兽变成里侧守备表示、自己场上没有别的表侧表示怪兽时，从手卡守备表示特殊召唤；对方的怪兽变成里侧时、自己还有表侧表示的怪兽时不行；
+手卡有两张时只出来一张，它再把自己变成里侧，另一张就也能出来；用月之书、在对方的回合被迎击准备变成里侧时都可以 -/
+theorem puzzle774_rules :
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      ([t.me.monsters.map (·.toCard), t.opp.monsters.map (·.toCard), t.me.hand, t.me.grave].map (·.map (·.name)),
+        [t.me, t.opp].map (·.monsters.map (·.pos)));
+    let x := subterrorBehemothUmastryx; let y := subterrorBehemothUltramafus;
+    let m := mahjongMuniaMaidens.toMonster .defense; let w := blueEyesWhiteDragon.toMonster;
+    let p := [Action.pass, .pass];
+    let s := fun (h : List Card) (m : List Monster) =>
+      State.setup { hand := h, monsters := m, deck := [hinotama, haniwa] } { monsters := [w, axeRaider.toMonster] };
+    let i := [Action.ignite 0 [] none, .pass, .pass];
+    [see (s [x] [m]) (i ++ [.trigger 0 none] ++ p), see (s [x] [m, axeRaider.toMonster]) (i ++ [.trigger 0 none]),
+      see (s [x] [m, axeRaider.toMonster .faceDown]) (i ++ [.trigger 0 none] ++ p),
+      see (s [x, y] [m]) (i ++ [.trigger 0 none, .pass] ++ p),
+      see (s [x, y] [m]) (i ++ [.trigger 0 none, .pass] ++ p ++ [.ignite 1 [] none] ++ p ++ [.trigger 0 none] ++ p),
+      see (s [bookOfMoon, x] [m]) ([.activate 0 (some (.monster .mine 0))] ++ p ++ [.trigger 0 none] ++ p),
+      see (s [bookOfMoon, x] [m]) ([.activate 0 (some (.monster .opp 0))] ++ p ++ [.trigger 0 none]),
+      see (State.setup { hand := [haniwa], monsters := [axeRaider.toMonster] }
+          { hand := [x], monsters := [geminiElf.toMonster, axeRaider.toMonster .faceDown],
+            spellTraps := [mirrorForce.toSet, readyForIntercepting.toSet] })
+        ([.summon 0 [], .pass, .activateSet 1 (some (.monster .opp 0))] ++ p ++ [.trigger 0 none] ++ p)] =
+    [some ([["雀姐妹", "地中族邪界兽·利古钻土蜥"], ["青眼白龙", "巨斧袭击者"], [], []], [[.faceDown, .defense], [.attack, .attack]]),
+      none, some ([["雀姐妹", "巨斧袭击者", "地中族邪界兽·利古钻土蜥"], ["青眼白龙", "巨斧袭击者"], [], []], [[.faceDown, .faceDown,
+      .defense], [.attack, .attack]]), some ([["雀姐妹", "地中族邪界兽·利古钻土蜥"], ["青眼白龙", "巨斧袭击者"], ["地中族邪界兽·巴利灰谷主"], []],
+      [[.faceDown, .defense], [.attack, .attack]]), some ([["雀姐妹", "地中族邪界兽·利古钻土蜥", "地中族邪界兽·巴利灰谷主"], ["青眼白龙",
+      "巨斧袭击者"], [], []], [[.faceDown, .faceDown, .defense], [.attack, .attack]]), some ([["雀姐妹",
+      "地中族邪界兽·利古钻土蜥"], ["青眼白龙", "巨斧袭击者"], [], ["月之书"]], [[.faceDown, .defense], [.attack, .attack]]), none,
+      some ([["巨斧袭击者", "埴轮"], ["双生精灵", "巨斧袭击者", "地中族邪界兽·利古钻土蜥"], [], []], [[.attack, .attack], [.faceDown,
+      .faceDown, .defense]])] := by decide +kernel
+
+/-- 反转时：利古钻土蜥除外对方 1 只怪兽（里侧表示的也可以，自己的不行），巴利灰谷主把别的表侧表示怪兽全部变成里侧守备表示（连接怪兽不变），爱奥荧冰精从卡组把 1 张卡送去墓地；
+1 回合 1 次把自己变成里侧守备表示，那之后这回合不能再反转召唤 -/
+theorem puzzle774_flip_rules :
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      ([t.me.monsters.map (·.toCard), t.opp.monsters.map (·.toCard), t.me.hand, t.me.grave].map (·.map (·.name)),
+        [t.me, t.opp].map (·.monsters.map (·.pos)));
+    let x := subterrorBehemothUmastryx; let y := subterrorBehemothUltramafus;
+    let z := subterrorBehemothPhospheroglacier;
+    let w := blueEyesWhiteDragon.toMonster; let p := [Action.pass, .pass];
+    let s := fun (c : Card) (o : List Monster) => State.setup
+      { monsters := [c.toMonster .faceDown, axeRaider.toMonster],
+        deck := [haniwa, hinotama] } { monsters := o };
+    let t := fun (g : Option Target) => [Action.changePosition 0, .trigger 0 g, .pass, .pass];
+    [see (s x [w]) (t (some (.monster .opp 0))),
+      see (s x [axeRaider.toMonster .faceDown]) (t (some (.monster .opp 0))),
+      see (s x [w]) (t (some (.monster .mine 1))), see (s y [w, trafficGhost.toMonster]) (t none),
+      see (s z [w]) (t none ++ [.choose (some (.deck 1 false))]), see (s y [w]) (t none ++ [.ignite 0 [] none] ++ p),
+      see (s x [w, w]) (t (some (.monster .opp 0)) ++ [.ignite 0 [] none] ++ p ++ [.changePosition 0])] =
+    [some ([["地中族邪界兽·利古钻土蜥", "巨斧袭击者"], [], [], []], [[.attack, .attack], []]), some ([["地中族邪界兽·利古钻土蜥", "巨斧袭击者"],
+      [], [], []], [[.attack, .attack], []]), none, some ([["地中族邪界兽·巴利灰谷主", "巨斧袭击者"], ["青眼白龙", "流量幽灵"], [], []],
+      [[.attack, .faceDown], [.faceDown, .attack]]), some ([["地中族邪界兽·爱奥荧冰精", "巨斧袭击者"], ["青眼白龙"], [], ["火球"]],
+      [[.attack, .attack], [.attack]]), some ([["地中族邪界兽·巴利灰谷主", "巨斧袭击者"], ["青眼白龙"], [], []], [[.faceDown,
+      .faceDown], [.faceDown]]), none] := by decide +kernel
+
+/-! ## 残局 775：法尔科异虫
+
+自己场上有里侧守备表示的法尔科异虫（攻 500；反转时，自己场上别的爬虫类族「异虫」怪兽全部变成里侧守备表示），表侧表示的阿波克立普斯异虫（攻 300；反转时破坏场上 1 张魔法·陷阱卡）和
+卡尔塔罗斯异虫（攻 1200；反转时检索 4 星以下的爬虫类族「异虫」怪兽），卡组有腾塔克尔斯异虫（攻 1700）和埴轮；对手没有怪兽，盖放着反射镜力，基本分 3700。
+
+先反转法尔科异虫，另外两只变成里侧以后再反转一次：破坏反射镜力，检索腾塔克尔斯异虫：500 + 300 + 1200 + 1700。 -/
+
+def puzzle775 (lp : Nat) : State :=
+  State.setup
+    { monsters := [wormFalco.toMonster .faceDown, wormApocalypse.toMonster, wormCartaros.toMonster],
+      deck := [wormTentacles, haniwa] }
+    { lp, spellTraps := [mirrorForce.toSet] }
+
+theorem puzzle775_line :
+    (puzzle775 3700).isLethal [.changePosition 0, .trigger 0 none, .pass, .pass, .changePosition 1,
+      .trigger 0 (some (.spellTrap .opp 0)), .pass, .pass, .changePosition 2, .trigger 0 none, .pass, .pass,
+      .choose (some (.deck 0 false)), .summon 0 [], .pass, .pass, .toBattle, .pass, .pass, .attack 0 none,
+      .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass, .attack 2 none, .pass, .pass,
+      .pass, .pass, .attack 3 none, .pass, .pass, .pass, .pass] = true := by decide +kernel
+
+theorem puzzle775_wins : (puzzle775 3700).Wins := by win_search
+
+theorem puzzle775_lp3701 : ¬ (puzzle775 3701).Wins := by no_win_search
+
+/-- 法尔科异虫：反转时自己场上别的爬虫类族「异虫」怪兽全部变成里侧守备表示（鳞虫是对方的，不变），迪米克雷斯异虫再反转，攻击力上升 300；伊洛金异虫：选场上 1 只表侧表示的爬虫类族「异虫」怪兽，自己也可以；
+异虫呼唤：对方场上有怪兽、自己场上没有怪兽时，从手卡把 1 只爬虫类族「异虫」怪兽里侧守备表示特殊召唤，不能表侧表示 -/
+theorem puzzle775_rules :
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      ([t.me.monsters.map (·.toCard), t.opp.monsters.map (·.toCard), t.me.hand, t.me.grave].map (·.map (·.name)),
+        [t.me, t.opp].map (·.monsters.map (·.pos)));
+    let f := wormFalco.toMonster .faceDown; let d := wormDimikles.toMonster; let e := wormErokin.toMonster;
+    let w := axeRaider.toMonster; let p := [Action.pass, .pass];
+    let s := fun (m o : List Monster) => State.setup { monsters := m } { monsters := o };
+    let c := fun (h : List Card) (m o : List Monster) =>
+      State.setup { hand := h, monsters := m, spellTraps := [faceUp wormCall] } { monsters := o };
+    let g := fun (d : Bool) => [Action.activateField 0 0 none, .pass, .pass, .choose (some (.hand 0 d))];
+    [see (s [f, d, w] [wormDrake.toMonster]) ([.changePosition 0, .trigger 0 none] ++ p),
+      see (s [f, d] [w]) ([.changePosition 0, .trigger 0 none] ++ p ++ [.changePosition 1, .trigger 0 none] ++ p),
+      see (s [e, d] [w]) ([.ignite 0 [] (some (.monster .mine 1))] ++ p),
+      see (s [e, d] [w]) ([.ignite 0 [] (some (.monster .mine 0))] ++ p),
+      see (s [e] [w]) [.ignite 0 [] (some (.monster .opp 0))],
+      see (c [wormDimikles] [] [w]) (g true), see (c [wormDimikles] [] [w]) (g false),
+      see (c [wormDimikles] [w] [w]) (g true), see (c [wormDimikles] [] []) (g true),
+      see (c [axeRaider] [] [w]) (g true)] =
+    [some ([["法尔科异虫", "迪米克雷斯异虫", "巨斧袭击者"], ["鳞虫"], [], []], [[.attack, .faceDown, .attack], [.attack]]),
+      some ([["法尔科异虫", "迪米克雷斯异虫"], ["巨斧袭击者"], [], []], [[.attack, .attack], [.attack]]), some ([["伊洛金异虫",
+      "迪米克雷斯异虫"], ["巨斧袭击者"], [], []], [[.attack, .faceDown], [.attack]]), some ([["伊洛金异虫", "迪米克雷斯异虫"],
+      ["巨斧袭击者"], [], []], [[.faceDown, .attack], [.attack]]), none, some ([["迪米克雷斯异虫"], ["巨斧袭击者"], [], []],
+      [[.faceDown], [.attack]]), none, none, none, none] := by decide +kernel
+
+/-- 选盖放的卡、翻开看是哪一种的效果：陷阱大师、猎卡死神、红衣忍者只破坏陷阱卡，青衣忍者、魔法除去只破坏魔法卡（灵摆区域的怪兽卡也算魔法卡），不是的话恢复盖放；盖放在场地区域的卡不能被红衣忍者选。
+结果是（自己的怪兽、对方的怪兽、对方的魔法·陷阱卡、自己的手卡、对方的手卡、自己的墓地、对方的墓地） -/
+theorem puzzle775_peek_rules :
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      [t.me.monsters.map (·.toCard), t.opp.monsters.map (·.toCard), t.opp.spellTraps.map (·.card), t.me.hand,
+        t.opp.hand, t.me.grave, t.opp.grave].map (·.map (·.name));
+    let o := fun (x : List SetCard) => { spellTraps := x : Player };
+    let s := fun (c : Card) (x : List SetCard) => State.setup { monsters := [c.toMonster .faceDown] } (o x);
+    let m := mirrorForce; let y := mysticalSpaceTyphoon;
+    let t := [Action.changePosition 0, .trigger 0 (some (.cards [⟨.opp, false, 0⟩])), .pass, .pass];
+    let d := fun (x : List SetCard) => (State.setup { hand := [deSpell] } (o x), [Action.activate 0
+      (some (.cards [⟨.opp, false, 0⟩])), .pass, .pass]);
+    [see (s trapMaster [m.toSet]) t, see (s trapMaster [y.toSet]) t, see (s trapMaster [faceUp insectBarrier]) t,
+      see (s reaperOfTheCards [m.toSet]) t, see (s reaperOfTheCards [y.toSet]) t,
+      see (s crimsonNinja [m.toSet]) t, see (s crimsonNinja [umi.toSet]) t, see (s armedNinja [umi.toSet]) t,
+      see (s armedNinja [m.toSet]) t, see (s armedNinja [faceUp insectBarrier]) t,
+      see (s armedNinja [flashKnight.toFaceUp none]) t,
+      see (d [m.toSet]).1 (d [m.toSet]).2, see (d [umi.toSet]).1 (d [umi.toSet]).2,
+      see (d [faceUp insectBarrier]).1 (d [faceUp insectBarrier]).2] =
+    [some [["陷阱大师"], [], [], [], [], [], ["神圣防护罩 -反射镜力-"]], some [["陷阱大师"], [], ["旋风"], [], [], [], []], none,
+      some [["猎卡死神"], [], [], [], [], [], ["神圣防护罩 -反射镜力-"]], some [["猎卡死神"], [], ["旋风"], [], [], [], []],
+      some [["红衣忍者"], [], [], [], [], [], ["神圣防护罩 -反射镜力-"]], none, some [["青衣忍者"], [], [], [], [], [], ["海"]],
+      some [["青衣忍者"], [], ["神圣防护罩 -反射镜力-"], [], [], [], []], some [["青衣忍者"], [], [], [], [], [], ["除虫网"]],
+      some [["青衣忍者"], [], [], [], [], [], []], some [[], [], ["神圣防护罩 -反射镜力-"], [], [], ["魔法除去"], []], some [[],
+      [], [], [], [], ["魔法除去"], ["海"]], some [[], [], [], [], [], ["魔法除去"], ["除虫网"]]] := by decide +kernel
+
 end YuGiOh.Puzzles
