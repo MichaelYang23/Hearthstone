@@ -1451,8 +1451,9 @@ class Run:
         self.no_tributes = k in ("summon", "set") and not a["tributes"]
         if k in ("summon", "set") and a["tributes"]:
             self.plan.append({"what": "tributes", "refs": [self.monster_ref(side, i, s) for i in a["tributes"]]})
-        # the cost of an ignition effect or a quick effect of a monster on the field (`IgnCost`)
-        paid = a["tributes"] if k == "ignite" else a["mats"] if k == "quick" else []
+        # the cost (`IgnCost`) of an ignition effect, a quick effect or a trigger effect (`Pend.cost`) of a monster
+        paid = a["tributes"] if k == "ignite" else a["mats"] if k == "quick" else a["cost"] if k == "trigger" else []
+        payer = a["payer"] if k == "trigger" else a.get("idx")
         if paid and a["costKind"] == "pick":
             # `IgnCost.pick`: cards from the hand, the field or the Deck (Gravi-Crush Dragon, Amores of Prophecy)
             self.pick_cost(a, p, side, hand_after, grave_after)
@@ -1470,14 +1471,17 @@ class Run:
             self.plan.append({"what": "GY cost", "refs": [("code", self.ctx.code(n), p, GRAVE) for n in gone]})
             grave_after[side] = [n for i, n in enumerate(grave_after[side]) if i not in paid]
         elif paid and a["costKind"] == "detach":
-            mon = me["monsters"][a["idx"]]
+            mon = me["monsters"][payer]
             self.plan.append({"what": "detach cost", "refs": [("code", self.ctx.code(mon["mats"][i]), p, OVERLAY)
                                                               for i in paid]})
             self.detach(mon, paid, side, grave_after)
         elif paid:
             # `IgnCost.pair` (Naturia Vein; banished: Jack Wyvern): the script only asks for the other monster
-            asked = [i for i in paid if a["costKind"] not in ("pair", "pairExile") or i != a["idx"]]
-            self.plan.append({"what": "tribute cost", "refs": [self.monster_ref(side, i, s) for i in asked]})
+            # (a trigger effect that Tributes its own monster, Assault Wyvern: no question)
+            itself = ("pair", "pairExile", "self", "exile") if k == "trigger" else ("pair", "pairExile")
+            asked = [i for i in paid if a["costKind"] not in itself or i != payer]
+            if asked:
+                self.plan.append({"what": "tribute cost", "refs": [self.monster_ref(side, i, s) for i in asked]})
             removed = paid
             if a["costKind"] not in ("exile", "pairExile"):       # banished: Kozmo Strawman
                 grave_after[side] += [me["monsters"][i]["name"] for i in paid
@@ -2069,10 +2073,14 @@ class Run:
                 a["kind"] == "proc" and any(i["what"] in ("hand cost", "GY cost", "tribute cost") and i["refs"]
                                             for i in self.plan):
             return "illegal on both sides (ygopro takes fewer cards for the cost than the Lean action names)"
-        if a["kind"] in ("rise", "activateField") and not a["cost"] and a["costKind"] != "none" and self.q and \
-                self.q["name"] == "SELECT_CARD" and self.q.get("player") == p and self.q["min"] > 0:
-            # `Action.rise`, `Action.activateField` with no card for its cost (Galaxy Soldier): ygopro asks for the
-            # cards
+        if a["kind"] == "trigger" and any(i["what"] == "detach cost" and 0 < len(i["refs"]) < len(a["cost"])
+                                          for i in self.plan):
+            # more Xyz Materials than the cost of the trigger effect (Grenosaurus): ygopro has taken only some of them
+            return "illegal on both sides (ygopro takes fewer cards for the cost than the Lean action names)"
+        if a["kind"] in ("rise", "activateField", "trigger") and not a["cost"] and a["costKind"] != "none" and \
+                self.q and self.q["name"] == "SELECT_CARD" and self.q.get("player") == p and self.q["min"] > 0:
+            # `Action.rise`, `Action.activateField`, `Action.trigger` with no card for its cost (Galaxy Soldier):
+            # ygopro asks for the cards
             return f"illegal on both sides (ygopro wants at least {self.q['min']} cards, the Lean action names none)"
         t = a.get("target")
         if isinstance(t, dict) and (t.get("kind") == "graves" and not (t["mine"] or t["opp"]) or

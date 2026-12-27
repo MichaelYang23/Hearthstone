@@ -5930,9 +5930,9 @@ theorem Cost.pay_weight (c : Cost) (d : List Nat) (p : Player) : (c.pay d p).wei
     omega
   | pick k => exact k.payRest_weight _ _ p
 
-/-- 能发动的诱发效果，`Player.effectsLeft` 够用 -/
-theorem State.trigRef_units {s : State} {p : Pend} {t : Option Target} {r : Option Ref} (h : s.trigRef p t = some r) :
-    p.units ≤ (s.player p.who).effectsLeft := by
+/-- 能发动的诱发效果，支付代价之后 `Player.effectsLeft` 够用 -/
+theorem State.trigRef_units {s : State} {p : Pend} {t : Option Target} {cs : List Nat} {r : Option Ref}
+    (h : s.trigRef p t cs = some r) : p.units ≤ ((s.payFee p cs).player p.who).effectsLeft := by
   unfold State.trigRef at h
   split at h
   · rename_i hc
@@ -5969,78 +5969,8 @@ theorem State.payPend_core (s : State) (q : Pend) (h : q.units ≤ (s.player q.w
   · omega
 
 /-- `.alt` 不是诱发效果的对象（守备表示特殊召唤自己的 `.alt 0` 在 `Pend.aim` 里去掉了） -/
-theorem State.trigRef_alt (s : State) (p : Pend) (k : Nat) : s.trigRef p (some (.alt k)) = none := by
+theorem State.trigRef_alt (s : State) (p : Pend) (k : Nat) (cs : List Nat) : s.trigRef p (some (.alt k)) cs = none := by
   simp [State.trigRef, State.rangeFor, State.targetInRange]
-
-/-- 处理一个诱发了的效果：少了一个（-4），会让局面变大的用掉 `Player.effectsLeft`（每次 -90，`Pend.units`），
-连锁最多多一环（+1，加上结算时最多增加的，每次 86，把自己特殊召唤的 82），窗口重新开始（最多 +2） -/
-theorem State.pendStep_budget {s x : State} {p : Pend} {ps : List Pend} {a : Action}
-    (hp : s.pending = p :: ps) (h : s.pendStep p ps a = some x) : x.budget < s.budget := by
-  have hs : s.budget = s.core + chainWeight s.chain := by
-    simp [State.budget, State.windowBudget, hp]
-    split <;> simp
-  have hcore : s.core = s.me.weight + s.opp.weight + 3 * s.phase.rank + s.battleBudget + pendWeight (p :: ps) +
-      windowWeight s.window := by
-    simp only [State.core, hp]
-  have hafter : ∀ t : State, t.afterPend.budget ≤ t.core + chainWeight t.chain + 2 := by
-    intro t
-    have := State.windowBudget_le t.afterPend
-    have hc : t.afterPend.core = t.core := by unfold State.afterPend; split <;> rfl
-    have hch : t.afterPend.chain = t.chain := by unfold State.afterPend; split <;> rfl
-    rw [State.budget_def, hc, hch]
-    omega
-  cases a with
-  | trigger k t =>
-    simp only [State.pendStep] at h
-    split at h
-    · rename_i q hq
-      have he := pendWeight_eraseIdx hq
-      have hq4 : q.weight = 4 := rfl
-      split at h
-      · split at h
-        · rename_i r hr
-          simp only [Option.some.injEq] at h
-          subst h
-          refine Nat.lt_of_le_of_lt (hafter _) ?_
-          have hsp := State.payPend_core s q (State.trigRef_units hr)
-          have hg := Effect.growth_units q.effect.toEffect
-          have hpd : (s.modifyPlayer q.who (·.payPend q)).pending = p :: ps := by
-            rw [← hp]; cases q.who <;> rfl
-          have h1 : ∀ (t : State) (ls : List Link) (us : List (Side × String × Ability)), t.pending = p :: ps →
-              ({ t with pending := (p :: ps).eraseIdx k, chain := ls, used := us } : State).core +
-                pendWeight (p :: ps) = t.core + pendWeight ((p :: ps).eraseIdx k) := by
-            intro t ls us ht
-            simp only [State.core, State.battleBudget, ht]
-            omega
-          have hu : q.effect.toEffect.growth + 82 * q.rise.isSome.toNat + (q.follow.any Follow.picks).toNat ≤
-              90 * q.units := by
-            simp only [Pend.units, TrigEffect.units]
-            omega
-          have h2 : ∀ (X : Nat) (l : Link), l.weight = 1 + q.effect.toEffect.growth + 82 * q.rise.isSome.toNat +
-                (q.follow.any Follow.picks).toNat →
-              X + pendWeight (p :: ps) =
-                (s.modifyPlayer q.who (·.payPend q)).core + pendWeight ((p :: ps).eraseIdx k) →
-              X + chainWeight (l :: s.chain) + 2 < s.budget := by
-            intro X l hl hX
-            simp only [chainWeight, List.map_cons, List.sum_cons] at hs ⊢
-            omega
-          exact h2 _ _
-            (by cases q.rise <;> simp [Link.weight, Link.leaveRes, Link.riseRes, Link.growth, Link.heavy])
-            (h1 _ _ _ hpd)
-        · contradiction
-      · contradiction
-    · contradiction
-  | pass =>
-    simp only [State.pendStep] at h
-    split at h
-    · simp only [Option.some.injEq] at h
-      subst h
-      refine Nat.lt_of_le_of_lt (hafter _) ?_
-      have : p.weight = 4 := rfl
-      simp only [State.core, State.battleBudget, pendWeight_cons] at hcore hs ⊢
-      omega
-    · contradiction
-  | _ => simp [State.pendStep] at h
 
 /-- 丢弃手卡的代价：至少 -82 -/
 theorem Cost.pay_weight_discard {c : Cost} {d : List Nat} {p : Player} (h : c.ok p d = true) :
@@ -6971,6 +6901,139 @@ theorem State.payAct_core_discarded (s : State) (who : Side) (i n : Nat) (use : 
   have hm' := State.detachMats_getElem s0 who i (c.detachIdxs ts) hm0
   have hp := State.payCost_core (s0.detachMats who i (c.detachIdxs ts)) who i use (c.tributeIdxs ts) hm' hf c.why
   omega
+
+/-- 支付诱发的效果的代价（`State.payAct`，`use` 是 `id`，这只怪兽在不在场上都可以）：丢弃的手卡每张 -82，别的部分不会增加 -/
+theorem State.payAct_core_id (s : State) (who : Side) (i : Nat) (c : IgnCost) (ts : List Nat) :
+    (s.payAct who i 0 id c ts).core + 82 * (c.handCost.discarded ts (s.player who)).length ≤ s.core := by
+  have hsp := State.spend_core s who (n := 0) (Nat.zero_le _)
+  have hd' : c.handCost.discarded ts ((s.modifyPlayer who (·.spend 0)).player who) =
+      c.handCost.discarded ts (s.player who) := by cases c <;> cases who <;> rfl
+  unfold State.payAct
+  refine Nat.le_trans (m := ((((s.modifyPlayer who (·.spend 0)).modifyPlayer who (c.handCost.pay ts)).detachMats who
+    i (c.detachIdxs ts)).payCost who i id (c.tributeIdxs ts) c.why).core +
+      82 * (c.handCost.discarded ts (s.player who)).length) ?_ ?_
+  · have := State.dropSets_core ((((s.modifyPlayer who (·.spend 0)).modifyPlayer who (c.handCost.pay ts)).detachMats who
+      i (c.detachIdxs ts)).payCost who i id (c.tributeIdxs ts) c.why) who
+      ((pickIdxs (c.setIdxs ts) (s.player who).spellTraps).map (·.id)) (c.why == .exiled)
+    omega
+  rw [← hd']
+  generalize s.modifyPlayer who (·.spend 0) = s at hsp ⊢
+  have h0 := State.modifyPlayer_core_sub s who (c.handCost.pay ts) _
+    (Cost.pay_weight_discarded c.handCost ts (s.player who))
+  generalize s.modifyPlayer who (c.handCost.pay ts) = s0 at h0 ⊢
+  have hd : (s0.detachMats who i (c.detachIdxs ts)).core ≤ s0.core := by
+    cases hm : (s0.player who).monsters[i]? with
+    | none => simp [State.detachMats, hm]
+    | some m =>
+      have := State.detachMats_core s0 who i (c.detachIdxs ts) hm
+      omega
+  generalize s0.detachMats who i (c.detachIdxs ts) = s1 at hd ⊢
+  have hp := State.payCost_core_of s1 who i id (c.tributeIdxs ts) (k := 0)
+    (by have := potential_updateAt_le id 0 (fun m => Nat.le_refl _) (s1.player who).monsters i; omega) c.why
+  omega
+
+/-- **支付诱发的效果的代价**（`State.payFee`）：代价诱发的效果（`State.feeFires`）用的是解放的怪兽、丢弃的手卡留着的预算 -/
+theorem State.payFee_core (s : State) (q : Pend) (cs : List Nat) (rest : List Pend) :
+    ({ s.payFee q cs with pending := rest } : State).core + pendWeight (s.feeFires q cs) + pendWeight s.pending ≤
+      s.core + pendWeight rest := by
+  have hset : ∀ (u : State) (xs : List Pend), ({ u with pending := xs } : State).core + pendWeight u.pending =
+      u.core + pendWeight xs := by
+    intro u xs
+    simp only [State.core, State.battleBudget]
+    omega
+  unfold State.payFee State.feeFires
+  split
+  · have := hset s rest
+    simp only [pendWeight_nil]
+    omega
+  · rename_i hf
+    unfold State.payFee
+    rw [ite_eq_right hf]
+    have h1 := State.payAct_core_id ({ s with pending := [] } : State) q.who (s.seat q) q.cost cs
+    have h2 := hset s []
+    have h3 : ({ s with pending := [] } : State).player q.who = s.player q.who := by cases q.who <;> rfl
+    rw [h3] at h1
+    generalize ({ s with pending := [] } : State).payAct q.who (s.seat q) 0 id q.cost cs = u at h1 ⊢
+    have h4 := hset u rest
+    have h5 := pendWeight_filter_le (u.pending ++ discardFires q.who false false
+      (q.cost.handCost.discarded cs (s.player q.who))) fun p => !p.misses
+    rw [pendWeight_append] at h5
+    have h6 := discardFires_weight q.who false false (q.cost.handCost.discarded cs (s.player q.who))
+    simp only [pendWeight_nil] at h2
+    dsimp only
+    omega
+
+/-- 处理一个诱发了的效果：少了一个（-4），会让局面变大的用掉 `Player.effectsLeft`（每次 -90，`Pend.units`），
+连锁最多多一环（+1，加上结算时最多增加的，每次 86，把自己特殊召唤的 82），窗口重新开始（最多 +2） -/
+theorem State.pendStep_budget {s x : State} {p : Pend} {ps : List Pend} {a : Action}
+    (hp : s.pending = p :: ps) (h : s.pendStep p ps a = some x) : x.budget < s.budget := by
+  have hs : s.budget = s.core + chainWeight s.chain := by
+    simp [State.budget, State.windowBudget, hp]
+    split <;> simp
+  have hcore : s.core = s.me.weight + s.opp.weight + 3 * s.phase.rank + s.battleBudget + pendWeight (p :: ps) +
+      windowWeight s.window := by
+    simp only [State.core, hp]
+  have hafter : ∀ t : State, t.afterPend.budget ≤ t.core + chainWeight t.chain + 2 := by
+    intro t
+    have := State.windowBudget_le t.afterPend
+    have hc : t.afterPend.core = t.core := by unfold State.afterPend; split <;> rfl
+    have hch : t.afterPend.chain = t.chain := by unfold State.afterPend; split <;> rfl
+    rw [State.budget_def, hc, hch]
+    omega
+  cases a with
+  | trigger k t cs =>
+    simp only [State.pendStep] at h
+    split at h
+    · rename_i q hq
+      have he := pendWeight_eraseIdx hq
+      have hq4 : q.weight = 4 := rfl
+      split at h
+      · split at h
+        · rename_i r hr
+          simp only [Option.some.injEq] at h
+          subst h
+          refine Nat.lt_of_le_of_lt (hafter _) ?_
+          have hsp := State.payPend_core ({ s.payFee q cs with pending := (p :: ps).eraseIdx k } : State) q (by
+            have := State.trigRef_units hr
+            cases hw : q.who <;> rw [hw] at this <;> exact this)
+          have hfe := State.payFee_core s q cs ((p :: ps).eraseIdx k)
+          rw [hp] at hfe
+          have hg := Effect.growth_units q.effect.toEffect
+          have h1 : ∀ (t : State) (ls : List Link) (us : List (Side × String × Ability)),
+              ({ t.modifyPlayer q.who (·.payPend q) with
+                  pending := (p :: ps).eraseIdx k, chain := ls, used := us } : State).core =
+                (({ t with pending := (p :: ps).eraseIdx k } : State).modifyPlayer q.who (·.payPend q)).core := by
+            intro t ls us
+            cases q.who <;> rfl
+          have hu : q.effect.toEffect.growth + 82 * q.rise.isSome.toNat + (q.follow.any Follow.picks).toNat ≤
+              90 * q.units := by
+            simp only [Pend.units, TrigEffect.units]
+            omega
+          have h2 : ∀ (X : Nat) (l : Link), l.weight = 1 + q.effect.toEffect.growth + 82 * q.rise.isSome.toNat +
+                (q.follow.any Follow.picks).toNat + pendWeight (s.feeFires q cs) →
+              X = (({ s.payFee q cs with pending := (p :: ps).eraseIdx k } : State).modifyPlayer q.who
+                (·.payPend q)).core →
+              X + chainWeight (l :: s.chain) + 2 < s.budget := by
+            intro X l hl hX
+            simp only [chainWeight, List.map_cons, List.sum_cons] at hs ⊢
+            omega
+          exact h2 _ _
+            (by cases q.rise <;> simp [Link.weight, Link.leaveRes, Link.riseRes, Link.growth, Link.heavy] <;> omega)
+            (h1 _ _ _)
+        · contradiction
+      · contradiction
+    · contradiction
+  | pass =>
+    simp only [State.pendStep] at h
+    split at h
+    · simp only [Option.some.injEq] at h
+      subst h
+      refine Nat.lt_of_le_of_lt (hafter _) ?_
+      have : p.weight = 4 := rfl
+      simp only [State.core, State.battleBudget, pendWeight_cons] at hcore hs ⊢
+      omega
+    · contradiction
+  | _ => simp [State.pendStep] at h
 
 /-- 誓约不影响预算 -/
 theorem State.payIgn_core_eq (s : State) (i : Nat) (g : IgnAbility) (ts : List Nat) :
@@ -8276,8 +8339,9 @@ theorem State.has_move {s : State} (ha : s.actor = .opp) (hw : s.window.isSome =
         ({ s with pending := ps } : State).afterPend, ?_⟩
       simp only [State.pendStep, hc, ↓reduceIte, Option.map_some]
     · simp only [Bool.or_eq_true, Bool.not_eq_true', not_or, Bool.not_eq_false] at hc
-      obtain ⟨t, _, ht⟩ := List.any_eq_true.mp hc.2
-      cases hr : s.trigRef p t with
+      obtain ⟨cs, _, hc2⟩ := List.any_eq_true.mp hc.2
+      obtain ⟨t, _, ht⟩ := List.any_eq_true.mp hc2
+      cases hr : s.trigRef p t cs with
       | none => simp [hr] at ht
       | some r =>
         have ha : p.aim t = t := by
@@ -8288,7 +8352,7 @@ theorem State.has_move {s : State} (ha : s.actor = .opp) (hw : s.window.isSome =
             rw [hl.1, State.trigRef_alt] at hr
             contradiction
           · rfl
-        exact ⟨.trigger 0 t, _, by
+        exact ⟨.trigger 0 t cs, _, by
           simp only [State.pendStep, List.getElem?_cons_zero, Pend.sameClass_self, ↓reduceIte, ha, hr]; rfl⟩
 
 /-- **完备性**：能赢的话，深度取成预算的搜索一定能发现 -/

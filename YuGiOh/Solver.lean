@@ -334,7 +334,8 @@ def State.candidates (s : State) : List Action :=
   | none =>
     match s.pending with
     | p :: ps => .pass :: (List.range (p :: ps).length).flatMap fun k =>
-        (s.targetChoices ++ (((p :: ps)[k]?).map fun q => s.pendChoices q).getD []).map (Action.trigger k)
+        (((p :: ps)[k]?).map fun q => (s.feeWays q).flatMap fun cs =>
+          ((s.payFee q cs).targetChoices ++ (s.payFee q cs).pendChoices q).map fun t => Action.trigger k t cs).getD []
     | [] => .pass :: (s.activations ++
         (if s.window == some .replay then s.attacks
          else if s.isOpen && s.priority == .mine then s.turnCandidates else []))
@@ -1413,40 +1414,6 @@ theorem State.target_mem_choices {ts : State} {who : Side} {e : Effect} {t : Opt
     | _ => exact List.mem_append_left _ (State.mem_targetChoices (by simpa [State.rangeFor] using hr))
   | none => exact List.mem_append_left _ (State.mem_targetChoices (by simpa [State.rangeFor] using hr))
 
-theorem State.pendStep_mem {s x : State} {p : Pend} {ps : List Pend} {a : Action}
-    (h : s.pendStep p ps a = some x) :
-    a ∈ Action.pass :: (List.range (p :: ps).length).flatMap fun k =>
-      (s.targetChoices ++ (((p :: ps)[k]?).map fun q => s.pendChoices q).getD []).map (Action.trigger k) := by
-  cases a with
-  | pass => exact List.mem_cons_self
-  | trigger k t =>
-    simp only [State.pendStep] at h
-    split at h
-    · rename_i q hq
-      split at h
-      · split at h
-        · rename_i r hr
-          unfold State.trigRef at hr
-          split at hr
-          · rename_i hok
-            simp only [Bool.and_eq_true] at hok
-            refine List.mem_cons_of_mem _ (List.mem_flatMap.2 ⟨k, List.mem_range.2 (lt_length_of_getElem? hq),
-              List.mem_map.2 ⟨t, ?_, rfl⟩⟩)
-            rw [hq]
-            simp only [Option.map_some, Option.getD_some, State.pendChoices]
-            by_cases hl : q.lies t = true
-            · simp only [Pend.lies, Bool.and_eq_true, beq_iff_eq] at hl
-              rw [hl.1, hl.2]
-              simp
-            · rw [show q.aim t = t by simp [Pend.aim, hl]] at hok hr
-              rw [← List.append_assoc]
-              exact List.mem_append_left _ (State.target_mem_choices hok.1.2 hr)
-          · contradiction
-        · contradiction
-      · contradiction
-    · contradiction
-  | _ => simp [State.pendStep] at h
-
 theorem Card.altEffect_lt {c : Card} {k : Nat} {e : Effect} (h : c.altEffect k = some e) : k < c.alt.length := by
   unfold Card.altEffect at h
   cases hk : c.alt[k]? with
@@ -1691,10 +1658,11 @@ theorem Monster.mem_detachChoices {m : Monster} {n : Nat} {ds : List Nat} (h : m
   have := (mem_combos_range h.1.1 h.1.2).1
   rwa [h.2] at this
 
-theorem State.mem_ignChoices {s : State} {i : Nat} {c : IgnCost} {ts : List Nat} {m : Monster} {who : Side}
-    (hm : (s.player who).monsters[i]? = some m) (h : s.ignTributesOk i c ts who = true) :
-    ts ∈ (s.player who).payWays i m c := by
-  unfold Player.payWays
+theorem State.mem_ignWays {s : State} {i : Nat} {c : IgnCost} {ts : List Nat} {who : Side}
+    (h : s.ignTributesOk i c ts who = true) :
+    ts ∈ c.choices i (s.player who).monsters.length
+      (((s.player who).monsters[i]?.map (·.xyzMats.length)).getD 0) (s.player who).hand.length
+      (s.player who).grave.length (·.choices (s.player who)) := by
   cases c with
   | none =>
     simp only [State.ignTributesOk, List.isEmpty_iff] at h
@@ -1711,8 +1679,12 @@ theorem State.mem_ignChoices {s : State} {i : Nat} {c : IgnCost} {ts : List Nat}
     simp only [IgnCost.choices, List.mem_filter, beq_iff_eq]
     exact ⟨mem_tributeChoices h.1.1.1.1.1 h.1.1.1.1.2 (by omega), h.1.1.1.2⟩
   | detach k =>
-    simp only [State.ignTributesOk, hm] at h
-    exact Monster.mem_detachChoices h
+    simp only [State.ignTributesOk] at h
+    split at h
+    · rename_i m hm
+      simp only [hm, Option.map_some, Option.getD_some]
+      exact Monster.mem_detachChoices h
+    · contradiction
   | discard k f | bottom k f =>
     simp only [State.ignTributesOk, Cost.ok, Bool.and_eq_true, beq_iff_eq] at h
     obtain ⟨⟨⟨hinc, hlen⟩, hall⟩, -⟩ := h
@@ -1727,6 +1699,62 @@ theorem State.mem_ignChoices {s : State} {i : Nat} {c : IgnCost} {ts : List Nat}
     simp only [State.ignTributesOk, Cost.ok, Bool.and_eq_true, List.isEmpty_iff] at h
     simp [IgnCost.choices, h.1]
   | pick k => exact PickCost.mem_choices h
+
+/-- 怪兽的效果的代价合法的选法都在 `Player.payWays` 里（`State.mem_ignWays`） -/
+theorem State.mem_ignChoices {s : State} {i : Nat} {c : IgnCost} {ts : List Nat} {m : Monster} {who : Side}
+    (hm : (s.player who).monsters[i]? = some m) (h : s.ignTributesOk i c ts who = true) :
+    ts ∈ (s.player who).payWays i m c := by
+  have h1 := State.mem_ignWays h
+  simpa only [Player.payWays, hm, Option.map_some, Option.getD_some] using h1
+
+/-- 诱发的效果的代价合法的选法都在 `State.feeWays` 里 -/
+theorem State.mem_feeWays {s : State} {q : Pend} {cs : List Nat} (h : s.feeOk q cs = true) :
+    cs ∈ s.feeWays q := by
+  simp only [State.feeOk, Bool.and_eq_true] at h
+  unfold State.feeWays
+  dsimp only
+  split
+  · rename_i hf
+    cases hc : q.cost <;> simp only [hc, IgnCost.free, Bool.false_eq_true] at hf h
+    simpa [State.ignTributesOk] using h.1
+  · exact State.mem_ignWays h.1
+
+theorem State.pendStep_mem {s x : State} {p : Pend} {ps : List Pend} {a : Action}
+    (h : s.pendStep p ps a = some x) :
+    a ∈ Action.pass :: (List.range (p :: ps).length).flatMap fun k =>
+      (((p :: ps)[k]?).map fun q => (s.feeWays q).flatMap fun cs =>
+        ((s.payFee q cs).targetChoices ++ (s.payFee q cs).pendChoices q).map fun t =>
+          Action.trigger k t cs).getD [] := by
+  cases a with
+  | pass => exact List.mem_cons_self
+  | trigger k t cs =>
+    simp only [State.pendStep] at h
+    split at h
+    · rename_i q hq
+      split at h
+      · split at h
+        · rename_i r hr
+          unfold State.trigRef at hr
+          split at hr
+          · rename_i hok
+            simp only [Bool.and_eq_true] at hok
+            refine List.mem_cons_of_mem _ (List.mem_flatMap.2 ⟨k, List.mem_range.2 (lt_length_of_getElem? hq), ?_⟩)
+            rw [hq]
+            simp only [Option.map_some, Option.getD_some]
+            refine List.mem_flatMap.2 ⟨cs, State.mem_feeWays hok.1.2.1, List.mem_map.2 ⟨t, ?_, rfl⟩⟩
+            simp only [State.pendChoices]
+            by_cases hl : q.lies t = true
+            · simp only [Pend.lies, Bool.and_eq_true, beq_iff_eq] at hl
+              rw [hl.1, hl.2]
+              simp
+            · rw [show q.aim t = t by simp [Pend.aim, hl]] at hok hr
+              rw [← List.append_assoc]
+              exact List.mem_append_left _ (State.target_mem_choices hok.1.2.2 hr)
+          · contradiction
+        · contradiction
+      · contradiction
+    · contradiction
+  | _ => simp [State.pendStep] at h
 
 theorem State.ignite_mem {s x : State} {i : Nat} {ts : List Nat} {t : Option Target}
     (h : s.ignite i ts t = some x) : Action.ignite i ts t ∈ s.ignitions := by

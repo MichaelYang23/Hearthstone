@@ -481,9 +481,14 @@ import YuGiOh.TurnBound
   （`MonsterFilter.matches_notAttrs`、`MonsterFilter.matches_faceDown_notAttrs`）、「N 星怪兽」（`MonsterFilter.matches_level`）。
 * **诱发效果的发动条件**（国王骑士、机甲士兵、自然南瓜、锁链共鸣者）：诱发的效果带着怪兽的发动条件（`Monster.fires_cond`），
   在发动的时候检查：条件不成立的话以任何对象发动都不合法（`State.trigRef_cond`、`State.canTrigger_cond`、`State.trigger_cond`），
-  必发效果也可以不发动（`State.cond_skip`）；没有条件的效果照旧（`State.trigRef_free`）。「自己场上没有别的怪兽」
+  必发效果也可以不发动（`State.cond_skip`）；没有条件、没有代价的效果照旧（`State.trigRef_free`）。「自己场上没有别的怪兽」
   （`State.trigCond_alone`）、「对方场上有怪兽」（`State.trigCond_oppHas`）、「自己场上有……存在」（`State.trigCond_control`）、
-  「场上有同调怪兽存在」（`State.trigCond_synchro`）。
+  「场上有同调怪兽存在」（`State.trigCond_synchro`）、「伤害步骤以外」（`State.trigCond_noDamage`）。
+* **诱发效果的代价**（`TrigAbility.cost`、`Burial.cost`；秘学家、红莲恐龙、强袭翼龙）：没有代价的话什么都不变
+  （`State.payFee_free`）；付不起的话以任何对象发动都不合法（`State.trigRef_noFee`、`State.canTrigger_noFee`）：基本分不够
+  （`State.canTrigger_poor`）、超量素材不够（`State.canTrigger_noMats`）、要解放的「这张卡」已经不在场上
+  （`State.canTrigger_noSelf`）。支付的是发动的一方（`State.payFee_lp`），代价诱发的效果放在连锁的这一环上
+  （`State.pendStep_after`）。
 * **战斗的三个时点**：伤害步骤开始时（一刀两断侍、忍者头领 佐助、正义盟军 核灭虫）、伤害计算后（异次元的战士、
   圣导骑士 伊什扎克）、伤害步骤结束时（龙骨鬼、三千根针）。这些效果（`TrigWhen.clash`）只在那个时点诱发
   （`TrigWhen.firesOn_clash`），攻击的怪兽和被攻击的怪兽都可以；没有这样的效果的怪兽不诱发
@@ -3538,6 +3543,19 @@ theorem State.payQuick_frame (s : State) (who : Side) (i : Nat) (q : QuickAbilit
     s.Frame (s.payQuick who i q ds) :=
   State.payAct_frame s who i q.units q.use q.cost ds
 
+/-- 支付诱发的效果的代价（`State.payFee`）不改变框架 -/
+theorem State.payFee_frame (s : State) (q : Pend) (cs : List Nat) : s.Frame (s.payFee q cs) := by
+  unfold State.payFee
+  split
+  · exact State.Frame.refl s
+  · have h : s.Frame ({ s with pending := [] } : State) := ⟨State.Keeps.of_eq rfl rfl rfl rfl, rfl, rfl, rfl, rfl, rfl⟩
+    exact h.trans (State.payAct_frame _ q.who _ 0 id q.cost cs)
+
+/-- 支付诱发的效果的代价，记下用过了（`Player.payPend`）：框架不变 -/
+theorem State.trigPaid_frame (s : State) (q : Pend) (cs : List Nat) :
+    s.Frame ((s.payFee q cs).modifyPlayer q.who (·.payPend q)) :=
+  (State.payFee_frame s q cs).trans (State.payPend_frame _ q)
+
 /-- 从手卡、场上、卡组里选的代价（`State.payPick`）不改变框架 -/
 theorem State.payPick_frame (s : State) (who : Side) (k : PickCost) (d : List Nat) : s.Frame (s.payPick who k d) := by
   have h : s.Frame (if (picksIn 0 d).isEmpty then s else s.payCost who 0 id (picksIn 0 d) k.how.gone) := by
@@ -4435,17 +4453,17 @@ theorem State.Keeps.afterPend {s t : State} (h : s.Keeps t) : s.Keeps t.afterPen
 
 /-- 处理诱发的效果：只能发动（`trigger`）或者不发动（`pass`），只改变连锁和待处理的队列 -/
 theorem State.pendStep_keeps {s x : State} {p : Pend} {ps : List Pend} {a : Action}
-    (h : s.pendStep p ps a = some x) : s.Keeps x ∧ (a = .pass ∨ ∃ k t, a = .trigger k t) := by
+    (h : s.pendStep p ps a = some x) : s.Keeps x ∧ (a = .pass ∨ ∃ k t cs, a = .trigger k t cs) := by
   cases a with
-  | trigger k t =>
+  | trigger k t cs =>
     simp only [State.pendStep] at h
     split at h
     · split at h
       · split at h
         · simp only [Option.some.injEq] at h
           subst h
-          refine ⟨State.Keeps.afterPend ?_, Or.inr ⟨k, t, rfl⟩⟩
-          exact (State.payPend_frame s _).toKeeps.trans (State.Keeps.of_eq rfl rfl rfl rfl)
+          refine ⟨State.Keeps.afterPend ?_, Or.inr ⟨k, t, cs, rfl⟩⟩
+          exact (State.trigPaid_frame s _ cs).toKeeps.trans (State.Keeps.of_eq rfl rfl rfl rfl)
         · contradiction
       · contradiction
     · contradiction
@@ -4463,7 +4481,7 @@ theorem State.pendStep_keeps {s x : State} {p : Pend} {ps : List Pend} {a : Acti
 另外处理（`State.stepCore_attack`） -/
 def Action.isTurn : Action → Bool
   | .pass | .activate _ _ _ | .activateSet _ _ _ | .quick _ _ _ | .activateGrave _ _ _
-  | .activateField _ _ _ _ | .trigger _ _ | .choose _ | .attack _ _ =>
+  | .activateField _ _ _ _ | .trigger _ _ _ | .choose _ | .attack _ _ =>
     false
   | _ => true
 
@@ -4756,7 +4774,7 @@ theorem State.step_facts {s s' : State} {a : Action} (h : s.step a = some s') : 
   | cons p ps =>
     rw [State.stepCore_cons hr hp] at hc
     obtain ⟨hk, ha⟩ := State.pendStep_keeps hc
-    rcases ha with rfl | ⟨k, t, rfl⟩ <;> exact hk.facts rfl rfl
+    rcases ha with rfl | ⟨k, t, cs, rfl⟩ <;> exact hk.facts rfl rfl
   | nil =>
   have hm := State.stepCore_main hr hp hc
   cases a with
@@ -5801,15 +5819,15 @@ theorem State.pendStep_WF {s x : State} {p : Pend} {ps : List Pend} {a : Action}
     simp [State.hasPending, hp, hg] at this
   have hpe : s.pending ≠ [] := by simp [hp]
   cases a with
-  | trigger k t =>
+  | trigger k t cs =>
     simp only [State.pendStep] at h
     split at h
     · split at h
       · split at h
         · simp only [Option.some.injEq] at h
           subst h
-          refine State.WF.afterPend ⟨fun h => absurd ((State.payPend_frame s _).window.symm.trans h) hw, ?_, ?_, ?_,
-            fun h => by rw [(State.payPend_frame s _).resolving] at h; simp [hr] at h⟩
+          refine State.WF.afterPend ⟨fun h => absurd ((State.trigPaid_frame s _ cs).window.symm.trans h) hw, ?_, ?_, ?_,
+            fun h => by rw [(State.trigPaid_frame s _ cs).resolving] at h; simp [hr] at h⟩
           · refine List.Pairwise.cons (fun l' hl' => ?_) hs.chain
             have ht := hs.pend hr hpe l' hl'
             have hsp := hs.trigSpeed l' hl' ht
@@ -6183,7 +6201,7 @@ theorem State.opp_has_move {s : State} (hs : s.WF) (hp : s.actor = .opp) (hg : s
 /-- **诱发效果先处理**：有诱发了的效果要处理时（连锁没有停下来等着选卡），唯一合法的动作是发动其中的
 某一个（`trigger`），或者不发动排在最前面的那个（`pass`）：不能召唤、攻击，也不能发动别的卡 -/
 theorem State.step_pending {s s' : State} {a : Action} (hr : s.resolving = none) (hp : s.pending ≠ [])
-    (h : s.step a = some s') : a = .pass ∨ ∃ k t, a = .trigger k t := by
+    (h : s.step a = some s') : a = .pass ∨ ∃ k t cs, a = .trigger k t cs := by
   obtain ⟨u, hc, -⟩ := State.step_core h
   cases hq : s.pending with
   | nil => exact absurd hq hp
@@ -6197,12 +6215,12 @@ theorem State.step_pending {s s' : State} {a : Action} (hr : s.resolving = none)
 theorem State.step_pending_pop {s s' : State} {a : Action} {p : Pend} {ps : List Pend}
     (hr : s.resolving = none) (hp : s.pending = p :: ps) (hc : s.stepCore a = some s') :
     (a = .pass ∧ s'.pending = ps) ∨
-      ∃ k t q, a = .trigger k t ∧ (p :: ps)[k]? = some q ∧ p.sameClass q = true ∧
+      ∃ k t cs q, a = .trigger k t cs ∧ (p :: ps)[k]? = some q ∧ p.sameClass q = true ∧
         s'.pending = (p :: ps).eraseIdx k := by
   rw [State.stepCore_cons hr hp] at hc
   have hap : ∀ u : State, u.afterPend.pending = u.pending := fun u => by unfold State.afterPend; split <;> rfl
   cases a with
-  | trigger k t =>
+  | trigger k t cs =>
     simp only [State.pendStep] at hc
     split at hc
     · rename_i q hq
@@ -6211,7 +6229,7 @@ theorem State.step_pending_pop {s s' : State} {a : Action} {p : Pend} {ps : List
         split at hc
         · simp only [Option.some.injEq] at hc
           subst hc
-          exact Or.inr ⟨k, t, q, rfl, hq, hcl, hap _⟩
+          exact Or.inr ⟨k, t, cs, q, rfl, hq, hcl, hap _⟩
         · contradiction
       · contradiction
     · contradiction
@@ -6233,16 +6251,16 @@ theorem State.trigger_any_order {s : State} {p q : Pend} {ps : List Pend} {k : N
       s'.chain = { who := q.who, card := none, effect := q.effect.toEffect.named q.mon, speed := 1, isTrap := false,
                    ref := q.effect.selfRef q.self r, trig := some q.effect, mon := q.mon, onSummon := q.onSummon,
                    negated := s.negatedMon q.mon || s.baseMuted q, spellFx := q.spellFx, base := q.base,
-                   watch := q.watch, rise := q.rise.map fun x => (s.riserNow q.who x).lie (q.lies t),
-                   follow := q.follow, body := s.bodyOf q } :: s.chain := by
+                   watch := q.watch, rise := q.rise.map fun x => ((s.payFee q []).riserNow q.who x).lie (q.lies t),
+                   follow := q.follow, after := s.feeFires q [], body := s.bodyOf q } :: s.chain := by
   have hap : ∀ u : State, u.afterPend.chain = u.chain := fun u => by unfold State.afterPend; split <;> rfl
-  let x : State := ({ s.modifyPlayer q.who (·.payPend q) with
+  let x : State := ({ (s.payFee q []).modifyPlayer q.who (·.payPend q) with
       pending := (p :: ps).eraseIdx k,
       chain := { who := q.who, card := none, effect := q.effect.toEffect.named q.mon, speed := 1, isTrap := false,
                  ref := q.effect.selfRef q.self r, trig := some q.effect, mon := q.mon, onSummon := q.onSummon,
                  negated := s.negatedMon q.mon || s.baseMuted q, spellFx := q.spellFx, base := q.base,
-                 watch := q.watch, rise := q.rise.map fun x => (s.riserNow q.who x).lie (q.lies t),
-                 follow := q.follow, body := s.bodyOf q } :: s.chain,
+                 watch := q.watch, rise := q.rise.map fun x => ((s.payFee q []).riserNow q.who x).lie (q.lies t),
+                 follow := q.follow, after := s.feeFires q [], body := s.bodyOf q } :: s.chain,
       used := if q.once then q.mark :: s.used else s.used } : State).afterPend
   refine ⟨((x.toll s (.trigger k t)).notice (x.news s.window (.trigger k t))).adjust s.battle.isSome, ?_,
     (State.adjust_chain _ _).trans ((State.Frame.notice (State.Frame.refl x)).chain.trans (hap _))⟩
@@ -6254,9 +6272,9 @@ theorem State.trigger_any_order {s : State} {p q : Pend} {ps : List Pend} {k : N
 
 /-- **诱发效果用掉的次数**：发动的效果会让局面变大的话（`Effect.units`：以墓地的怪兽为对象特殊召唤、加入手卡，
 回到手卡……）、把自己特殊召唤的话（`Pend.units`），控制者这回合还能发动这样的效果的次数要够用，发动之后少了这么多；
-别的效果用掉 0 次 -/
+别的效果用掉 0 次。这里说的是没有代价的效果（有代价的话，解放的怪兽诱发的效果也会用掉次数） -/
 theorem State.trigger_spends {s x : State} {p q : Pend} {ps : List Pend} {k : Nat} {t : Option Target}
-    (hr : s.resolving = none) (hp : s.pending = p :: ps) (hq : (p :: ps)[k]? = some q)
+    (hr : s.resolving = none) (hp : s.pending = p :: ps) (hq : (p :: ps)[k]? = some q) (hf : q.cost.free = true)
     (h : s.stepCore (.trigger k t) = some x) :
     (x.player q.who).effectsLeft + q.units = (s.player q.who).effectsLeft := by
   rw [State.stepCore_cons hr hp] at h
@@ -6267,6 +6285,7 @@ theorem State.trigger_spends {s x : State} {p q : Pend} {ps : List Pend} {k : Na
       simp only [Option.some.injEq] at h
       subst h
       have h1 := State.trigRef_units hu
+      rw [State.payFee, ite_eq_left hf] at h1 ⊢
       have : ∀ u : State, u.afterPend.player q.who = u.player q.who := fun u => by
         unfold State.afterPend; split <;> rfl
       rw [this]
@@ -6289,8 +6308,8 @@ theorem State.mandatory_trigger {s : State} {p : Pend} {ps : List Pend} (hr : s.
 
 /-- **1 回合只能使用 1 次**：这回合已经用过的效果不能再发动（同时诱发的两只三眼怪只有一只能检索） -/
 theorem State.once_per_turn {s : State} {p q : Pend} {ps : List Pend} {k : Nat} (hr : s.resolving = none)
-    (hp : s.pending = p :: ps) (hq : (p :: ps)[k]? = some q) (hu : s.usedUp q = true) (t : Option Target) :
-    s.step (.trigger k t) = none := by
+    (hp : s.pending = p :: ps) (hq : (p :: ps)[k]? = some q) (hu : s.usedUp q = true) (t : Option Target)
+    (cs : List Nat) : s.step (.trigger k t cs) = none := by
   unfold State.step
   split
   · rfl
@@ -6311,9 +6330,9 @@ theorem State.once_skip {s : State} {p : Pend} {ps : List Pend} (hr : s.resolvin
     exact Or.inl (by simp [State.pendStep, hc])
 
 /-- **用过一次就记下来**：发动「1 回合只能使用 1 次」的效果之后，这回合它就用过了 -/
-theorem State.once_used {s s' : State} {p q : Pend} {ps : List Pend} {k : Nat} {t : Option Target}
+theorem State.once_used {s s' : State} {p q : Pend} {ps : List Pend} {k : Nat} {t : Option Target} {cs : List Nat}
     (hr : s.resolving = none) (hp : s.pending = p :: ps) (hq : (p :: ps)[k]? = some q) (ho : q.once = true)
-    (hc : s.stepCore (.trigger k t) = some s') : s'.usedUp q = true := by
+    (hc : s.stepCore (.trigger k t cs) = some s') : s'.usedUp q = true := by
   rw [State.stepCore_cons hr hp] at hc
   simp only [State.pendStep, hq] at hc
   split at hc
@@ -13481,7 +13500,7 @@ theorem Monster.fires_specialSummon (m : Monster) (side : Side) (t : TrigAbility
     m.fires side (.specialSummon how) =
       [{ who := side, name := m.name, effect := t.effect, optional := t.optional,
          once := t.once, canMiss := t.canMiss, mon := some m.id, onSummon := false, cond := t.cond,
-         follow := t.follow, each := t.each }] := by
+         follow := t.follow, each := t.each, cost := t.cost }] := by
   simp [Monster.fires, ht, hw, TrigWhen.firesOn, TrigEvent.isToGrave, TrigWhen.astray]
 
 /-- **效果的特殊召唤**（从卡组、手卡特殊召唤）：特殊召唤的怪兽「特殊召唤成功时」的效果诱发，
@@ -13732,7 +13751,7 @@ theorem Card.discardFires_spec {c : Card} {spec : MonsterSpec} {t : TrigAbility}
     c.discardFires who byEffect byOpp =
       if (!e || byEffect) && (!o || byOpp) then
         [{ who, name := c.name, effect := t.effect, optional := t.optional, once := t.once, canMiss := t.canMiss,
-           follow := t.follow, each := t.each }]
+           follow := t.follow, each := t.each, cost := t.cost }]
       else [] := by
   unfold Card.discardFires
   rw [hk]
@@ -13937,8 +13956,8 @@ theorem State.resolve_trig_destroyMonsters_keep (s : State) (who side : Side) (m
 /-! ## 诱发效果的发动条件 -/
 
 /-- **发动条件不成立的话不能发动**：诱发的效果 `p` 的发动条件（`TrigCond`）现在不成立的话，以任何对象发动都不合法 -/
-theorem State.trigRef_cond {s : State} {p : Pend} (hc : s.trigCond p.who p.cond = false) (t : Option Target) :
-    s.trigRef p t = none := by
+theorem State.trigRef_cond {s : State} {p : Pend} (hc : s.trigCond p.who p.cond = false) (t : Option Target)
+    (cs : List Nat) : s.trigRef p t cs = none := by
   simp [State.trigRef, hc]
 
 /-- 发动条件不成立的诱发效果现在不能发动（`State.canTrigger`） -/
@@ -13949,7 +13968,7 @@ theorem State.canTrigger_cond {s : State} {p : Pend} (hc : s.trigCond p.who p.co
 /-- **发动条件在发动的时候检查**：待处理的诱发效果里，发动条件现在不成立的那个不能发动（加入连锁） -/
 theorem State.trigger_cond {s : State} {p q : Pend} {ps : List Pend} {k : Nat} (hr : s.resolving = none)
     (hp : s.pending = p :: ps) (hq : (p :: ps)[k]? = some q) (hc : s.trigCond q.who q.cond = false)
-    (t : Option Target) : s.step (.trigger k t) = none := by
+    (t : Option Target) (cs : List Nat) : s.step (.trigger k t cs) = none := by
   unfold State.step
   split
   · rfl
@@ -13968,16 +13987,118 @@ theorem State.cond_skip {s : State} {p : Pend} {ps : List Pend} (hr : s.resolvin
   · rw [State.stepCore_cons hr hp]
     exact Or.inl (by simp [State.pendStep, State.canTrigger_cond hc])
 
-/-- 没有发动条件的诱发效果（`TrigCond.free`）：只看卡名的限制、「不能发动……」（`State.gagged`）、还能发动几次
+/-- 没有发动条件（`TrigCond.free`）、没有代价的诱发效果：只看卡名的限制、「不能发动……」（`State.gagged`）、还能发动几次
 「会让局面变大的效果」（`Player.effectsLeft`）、对象（`State.aimOk`）和效果自己的要求 -/
-theorem State.trigRef_free {s : State} {p : Pend} (hc : p.cond = .free) (t : Option Target) :
+theorem State.trigRef_free {s : State} {p : Pend} (hc : p.cond = .free) (hf : p.cost = .none) (t : Option Target) :
     s.trigRef p t =
       if !(s.player p.who).locked.contains p.name && !s.usedUp p && (s.deckOk p.who p.follow &&
           (!s.gagged p.who (.fx p.spellFx) && decide (p.units ≤ (s.player p.who).effectsLeft))) && s.rangeFor t &&
           s.aimOk (.of p.who (p.base.map (·.card.kind)) p.spellFx p.effect.toEffect p.mon) p.effect.toEffect t then
         s.refFor p.who p.effect.toEffect t
       else none := by
-  simp [State.trigRef, hc, State.trigCond]
+  simp [State.trigRef, hc, State.trigCond, State.payFee, State.feeOk, hf, IgnCost.free, State.ignTributesOk]
+
+/-- **没有代价的诱发效果**（`TrigAbility.cost` 是 `.none`）：发动的时候什么都不付，也没有代价诱发的效果 -/
+theorem State.payFee_free (s : State) {q : Pend} (h : q.cost = .none) (cs : List Nat) :
+    s.payFee q cs = s ∧ s.feeFires q cs = [] := by
+  simp [State.payFee, State.feeFires, h, IgnCost.free]
+
+/-- **付不起代价的诱发效果不能发动** -/
+theorem State.trigRef_noFee {s : State} {p : Pend} {cs : List Nat} (h : s.feeOk p cs = false) (t : Option Target) :
+    s.trigRef p t cs = none := by
+  simp [State.trigRef, h]
+
+/-- 代价怎么选都付不起的话不能发动：处理的时候跳过它 -/
+theorem State.canTrigger_noFee {s : State} {p : Pend} (h : ∀ cs, s.feeOk p cs = false) : s.canTrigger p = false := by
+  simp [State.canTrigger, State.trigRef_noFee (h _)]
+
+/-- **「支付 n 基本分」的诱发效果**（秘学家 800、侵入魔鬼·螳镰 1000）：基本分不够的话不能发动 -/
+theorem State.canTrigger_poor {s : State} {p : Pend} {n : Nat} (hc : p.cost = .payLP n)
+    (hn : (s.player p.who).lp < n) : s.canTrigger p = false :=
+  State.canTrigger_noFee fun cs => by
+    simp only [State.feeOk, hc, State.ignTributesOk, Cost.ok, Bool.and_true]
+    simp only [Bool.and_eq_false_iff, decide_eq_false_iff_not]
+    omega
+
+/-- 不解放怪兽的话，支付怪兽的效果的代价（`State.payCost`）不改变基本分 -/
+theorem State.payCost_nil_lp (s : State) (who : Side) (i : Nat) (use : Monster → Monster) {why : Gone} :
+    ((s.payCost who i use [] why).player who).lp = (s.player who).lp := by
+  unfold State.payCost
+  rw [State.mourn_player]
+  cases who <;> cases why <;> simp [State.toGrave, State.addPending, State.detach, State.dropSpellTraps,
+    State.modifyPlayer, State.releaseWith, pickIdxs_nil, Side.other, Player.spend, State.player, Player.put,
+    Player.bury]
+
+/-- 支付的是发动效果的一方的基本分 -/
+theorem State.payFee_lp (s : State) {q : Pend} {n : Nat} (hc : q.cost = .payLP n) (cs : List Nat) :
+    ((s.payFee q cs).player q.who).lp = (s.player q.who).lp - n := by
+  unfold State.payFee
+  simp only [hc, IgnCost.free, Bool.false_eq_true, ↓reduceIte]
+  rw [State.payAct_plain rfl]
+  simp only [IgnCost.handCost, IgnCost.detachIdxs, IgnCost.tributeIdxs]
+  rw [State.payCost_nil_lp]
+  unfold State.detachMats
+  split <;> cases q.who <;> simp [State.modifyPlayer, Side.other, Player.spend, State.player, Cost.pay,
+    Player.damage]
+
+/-- **「取除这张卡的超量素材」的诱发效果**（红莲恐龙）：那只怪兽已经不在自己的场上，或者素材不够的话不能发动 -/
+theorem State.canTrigger_noMats {s : State} {p : Pend} {n : Nat} (hc : p.cost = .detach n)
+    (h : ∀ m ∈ (s.player p.who).monsters, p.mon = some m.id → m.xyzMats.length < n) : s.canTrigger p = false := by
+  refine State.canTrigger_noFee fun cs => ?_
+  simp only [State.feeOk, hc, State.ignTributesOk, Bool.and_true]
+  cases hm : (s.player p.who).monsters[s.seat p]? with
+  | none => rfl
+  | some m =>
+    have h1 : p.mon = some m.id := by
+      unfold State.seat at hm
+      cases hf : (s.player p.who).monsters.findIdx? (fun m => p.mon == some m.id) with
+      | none => simp [hf] at hm
+      | some k =>
+        rw [hf] at hm
+        obtain ⟨hk, h2, -⟩ := List.findIdx?_eq_some_iff_getElem.1 hf
+        simp only [Option.getD_some] at hm
+        rw [List.getElem?_eq_getElem hk] at hm
+        cases hm
+        simpa using h2
+    have h2 := h m (List.mem_of_getElem? hm) h1
+    dsimp only
+    rw [Bool.eq_false_iff]
+    intro h3
+    have h4 := (Monster.detachOk_le h3).2
+    omega
+
+/-- **「解放这张卡」的诱发效果**（强袭翼龙）：那只怪兽已经不在自己的场上的话不能发动 -/
+theorem State.canTrigger_noSelf {s : State} {p : Pend} {a b : Bool} (hc : p.cost = .self a b)
+    (h : ∀ m ∈ (s.player p.who).monsters, p.mon ≠ some m.id) : s.canTrigger p = false := by
+  refine State.canTrigger_noFee fun cs => ?_
+  have h1 : (s.player p.who).monsters.findIdx? (fun m => p.mon == some m.id) = none := by
+    rw [List.findIdx?_eq_none_iff]
+    intro m hm
+    simpa using h m hm
+  simp [State.feeOk, hc, State.seat, h1]
+
+/-- **代价诱发的效果等这一环结算之后再发动**：作为代价解放的怪兽、丢弃的手卡诱发的效果记在连锁的这一环上 -/
+theorem State.pendStep_after {s x : State} {p q : Pend} {ps : List Pend} {k : Nat} {t : Option Target}
+    {cs : List Nat} (hq : (p :: ps)[k]? = some q) (h : s.pendStep p ps (.trigger k t cs) = some x) :
+    ∃ l, x.chain = l :: s.chain ∧ l.after = s.feeFires q cs := by
+  unfold State.pendStep at h
+  simp only [hq] at h
+  split at h
+  · split at h
+    · simp only [Option.some.injEq] at h
+      subst h
+      have hc : ∀ u : State, u.afterPend.chain = u.chain := by
+        intro u
+        unfold State.afterPend
+        split <;> rfl
+      exact ⟨_, hc _, rfl⟩
+    · contradiction
+  · contradiction
+
+/-- **「伤害步骤以外」**（`TrigCond.noDamage`；阿不思的落胤）：攻击宣言时特殊召唤的话可以发动，伤害步骤里不可以 -/
+theorem State.trigCond_noDamage (s : State) (who : Side) :
+    s.trigCond who .noDamage = true ↔ s.inDamage = false := by
+  simp [State.trigCond]
 
 /-- **诱发的效果带着这只怪兽的发动条件**（国王骑士、机甲士兵、自然南瓜、锁链共鸣者） -/
 theorem Monster.fires_cond {m : Monster} {side : Side} {ev : TrigEvent} {t : TrigAbility}
@@ -15397,7 +15518,7 @@ theorem Monster.fires_flipSummoned (m : Monster) (side : Side) (t : TrigAbility)
     m.fires side .flipSummon =
       [{ who := side, name := m.name, effect := t.effect, optional := t.optional,
          once := t.once, canMiss := t.canMiss, mon := some m.id, onSummon := false, cond := t.cond,
-         follow := t.follow, each := t.each }] ∧
+         follow := t.follow, each := t.each, cost := t.cost }] ∧
       m.fires side .flip = [] ∧ m.fires side (.normalSummon ts) = [] ∧ m.fires side (.specialSummon how) = [] := by
   refine ⟨?_, ?_, ?_, ?_⟩ <;> simp [Monster.fires, ht, hw, TrigWhen.firesOn, TrigEvent.isToGrave, TrigWhen.astray]
 
@@ -16354,7 +16475,7 @@ theorem Monster.fires_destroyed (m : Monster) (side : Side) (t : TrigAbility) (e
     m.fires side (.toGrave g) =
       [{ who := if m.foreign then side.other else side, name := m.name, effect := t.effect, optional := t.optional,
          once := t.once, canMiss := t.canMiss, mon := m.dullId, onSummon := false, cond := t.cond,
-         follow := t.follow, each := t.each }] := by
+         follow := t.follow, each := t.each, cost := t.cost }] := by
   simp [Monster.fires, ht, hw, hs, TrigWhen.firesOn, hg, TrigEvent.isToGrave, TrigWhen.astray]
 
 /-- **原因对不上的话不诱发**：被解放、作为素材、不破坏地送去墓地（马骨的对价、即神佛）；「被卡的效果破坏」的效果被战斗破坏、被规则破坏 -/
@@ -16395,7 +16516,7 @@ theorem Monster.fires_negated_eq (m : Monster) (side : Side) (t : TrigAbility) (
     m.fires side .negated =
       [{ who := if m.foreign then side.other else side, name := m.name, effect := t.effect, optional := t.optional,
          once := t.once, canMiss := t.canMiss, mon := m.dullId, onSummon := false, cond := t.cond,
-         follow := t.follow, each := t.each }] := by
+         follow := t.follow, each := t.each, cost := t.cost }] := by
   simp [Monster.fires, ht, hw, TrigWhen.firesOn, TrigEvent.isToGrave, TrigWhen.astray]
 
 /-- **别的怪兽召唤被无效时什么都不诱发**：没有诱发效果，或者诱发的时点不是不看位置的「被破坏送去墓地时」 -/
@@ -18340,7 +18461,7 @@ theorem State.dealing_hurtGain (s : State) (side : Side) (id : Nat) (d : Bool) (
   have hf : m.fires side (.battleDamage d) =
       [{ who := side, name := m.name, effect := .hurtGain, optional := t.optional, once := t.once,
          canMiss := t.canMiss, mon := some m.id, onSummon := false, cond := t.cond,
-         follow := t.follow, each := t.each }] := by
+         follow := t.follow, each := t.each, cost := t.cost }] := by
     have ha : t.when.astray m.sp = false := TrigWhen.astray_of_firesOn hw fun _ => TrigEvent.noConfusion
     simp [Monster.fires, ht, hw, he, TrigEvent.isToGrave, ha]
   rw [State.dealing_fires s side id d n m hm (by simp [hf]), hp, hf]
@@ -19266,12 +19387,12 @@ theorem State.activateCard_aims {s x : State} {fromHand : Bool} {i : Nat} {d : L
           exact hc.1.2
     · contradiction
 
-/-- **怪兽的诱发效果也不能以有保护的怪兽为对象** -/
-theorem State.trigRef_unaimable (s : State) (p : Pend) (side : Side) (i : Nat) {m : Monster}
+/-- **怪兽的诱发效果也不能以有保护的怪兽为对象**（没有代价的；有代价的看支付代价之后的局面） -/
+theorem State.trigRef_unaimable (s : State) (p : Pend) (side : Side) (i : Nat) {m : Monster} (hf : p.cost.free = true)
     (hm : (s.player side).monsters[i]? = some m)
     (h : s.unaimable (.of p.who (p.base.map (·.card.kind)) p.spellFx p.effect.toEffect p.mon) side m = true) :
     s.trigRef p (some (.monster side i)) = none := by
-  simp [State.trigRef, State.aimOk_monster s _ _ side i hm, h]
+  simp [State.trigRef, State.payFee, hf, State.aimOk_monster s _ _ side i hm, h]
 
 /-- **支付代价之前就要有对象**：代价是取除超量素材的效果，场上没有一只能成为它的对象的怪兽的话不能发动，
 取除素材之后才能成为对象的不算（超量遮护罩和机装天使 引擎天兵） -/
@@ -19925,7 +20046,7 @@ theorem Monster.matFires_spec (m : Monster) (side : Side) (how : MatFor) (x : Mo
     m.matFires side how x =
       [{ who := if m.foreign then side.other else side, name := m.name, effect := t.effect, optional := t.optional,
          once := t.once, canMiss := t.canMiss, mon := m.dullId, onSummon := false, cond := t.cond, sum := some x.id,
-         follow := t.follow, each := t.each }] := by
+         follow := t.follow, each := t.each, cost := t.cost }] := by
   simp [Monster.matFires, Monster.fires, ht, hw, hs, TrigWhen.firesOn, hf, TrigWhen.astray]
 
 /-- **对不上的话不诱发**：召唤方法不对（作为同调素材的效果，作为连接素材时不诱发），或者召唤的怪兽不满足条件 -/
@@ -19957,7 +20078,7 @@ theorem Monster.fires_tributed (m : Monster) (side : Side) (t : TrigAbility) (ht
     m.fires side (.toGrave (m.gone false)) =
       [{ who := if m.foreign then side.other else side, name := m.name, effect := t.effect, optional := t.optional,
          once := t.once, canMiss := t.canMiss, mon := m.dullId, onSummon := false, cond := t.cond,
-         follow := t.follow, each := t.each }] := by
+         follow := t.follow, each := t.each, cost := t.cost }] := by
   simp [Monster.fires, ht, hw, hs, TrigWhen.firesOn, Monster.gone, TrigWhen.astray]
 
 /-- **作为素材离场、被送去墓地、被破坏的时候不是「被解放」**：「被解放的场合」的效果不诱发 -/
@@ -22789,8 +22910,8 @@ theorem State.noticeOne_pending {s : State} {p : Pend} (h : (s.player p.who).eff
 
 /-- **诱发之后那张卡离开了场上**（连锁里被旋风破坏、被除外……）或者变成了里侧表示：不能发动 -/
 theorem State.trigRef_gone {s : State} {p : Pend} {b : Base} (hb : p.base = some b)
-    (h : ∀ c ∈ (s.player p.who).spellTraps, c.id = b.id → c.faceUp = false) (t : Option Target) :
-    s.trigRef p t = none := by
+    (h : ∀ c ∈ (s.player p.who).spellTraps, c.id = b.id → c.faceUp = false) (t : Option Target) (cs : List Nat) :
+    s.trigRef p t cs = none := by
   have h1 : ((s.player p.who).spellTraps.any fun c =>
       c.id == b.id && c.faceUp && !(b.fx.once && b.spent.any c.spent.contains)) = false := by
     simp only [List.any_eq_false, Bool.and_eq_true, beq_iff_eq, not_and]
@@ -22808,7 +22929,8 @@ theorem State.trigRef_gone {s : State} {p : Pend} {b : Base} (hb : p.base = some
 /-- **这张卡的这个效果 1 回合 1 次**：同时诱发了两次的话，发动了一次之后另一次不能发动 -/
 theorem State.trigRef_spent {s : State} {p : Pend} {b : Base} {k : Nat} (hb : p.base = some b)
     (ho : b.fx.once = true) (hk : k ∈ b.spent)
-    (h : ∀ c ∈ (s.player p.who).spellTraps, c.id = b.id → k ∈ c.spent) (t : Option Target) : s.trigRef p t = none := by
+    (h : ∀ c ∈ (s.player p.who).spellTraps, c.id = b.id → k ∈ c.spent) (t : Option Target) (cs : List Nat) :
+    s.trigRef p t cs = none := by
   have h1 : ((s.player p.who).spellTraps.any fun c =>
       c.id == b.id && c.faceUp && !(b.fx.once && b.spent.any c.spent.contains)) = false := by
     simp only [List.any_eq_false, Bool.and_eq_true, beq_iff_eq, not_and, Bool.not_eq_true', Bool.not_eq_false, ho,
@@ -22829,9 +22951,9 @@ theorem Player.mem_wear {p : Player} {b : Base} {c : SetCard} (hc : c ∈ p.spel
 
 /-- **诱发效果发动：连锁上加一环**，是魔法·陷阱卡的效果，不是卡的发动，咒文速度 1；那张卡的效果现在是无效的
 （王宫的通告、大寒气的咒缚……）的话这一环发动时就无效了（`State.baseMuted`），不处理 -/
-theorem State.pendStep_field {s x : State} {p q : Pend} {ps : List Pend} {k : Nat} {t : Option Target} {b : Base}
-    (hq : (p :: ps)[k]? = some q) (hb : q.base = some b) (hm : q.mon = none)
-    (h : s.pendStep p ps (.trigger k t) = some x) :
+theorem State.pendStep_field {s x : State} {p q : Pend} {ps : List Pend} {k : Nat} {t : Option Target}
+    {cs : List Nat} {b : Base} (hq : (p :: ps)[k]? = some q) (hb : q.base = some b) (hm : q.mon = none)
+    (h : s.pendStep p ps (.trigger k t cs) = some x) :
     ∃ l, x.chain = l :: s.chain ∧ l.who = q.who ∧ l.card = none ∧ l.spellFx = q.spellFx ∧ l.speed = 1 ∧
       l.base = some b ∧ l.negated = s.baseMuted q := by
   unfold State.pendStep at h
@@ -22951,8 +23073,8 @@ theorem Watch.mark_ne (w : Watch) (who side : Side) (m : Monster) (h : Happening
 
 /-- **那只怪兽已经不表侧表示在自己的场上了**：诱发了的效果不能发动 -/
 theorem State.trigRef_watchGone {s : State} {p : Pend} (hw : p.watch.isSome = true)
-    (h : ∀ m ∈ (s.player p.who).monsters, p.mon = some m.id → m.faceUp = false) (t : Option Target) :
-    s.trigRef p t = none := by
+    (h : ∀ m ∈ (s.player p.who).monsters, p.mon = some m.id → m.faceUp = false) (t : Option Target) (cs : List Nat) :
+    s.trigRef p t cs = none := by
   have h1 : ((s.player p.who).monsters.any fun m => p.mon == some m.id && m.faceUp) = false := by
     simp only [List.any_eq_false, Bool.and_eq_true, beq_iff_eq, not_and]
     intro m hm h2 h3
@@ -23150,32 +23272,35 @@ theorem segoc_hand (l : List Pend) :
     | false => exact absurd (Pend.rank_hand ha ho hb) (Nat.not_lt.2 h)
 
 /-- 不能发动了的（`State.riseGone`）不能发动 -/
-theorem State.trigRef_riseGone {s : State} {p : Pend} (h : s.riseGone p = true) (t : Option Target) :
-    s.trigRef p t = none := by
+theorem State.trigRef_riseGone {s : State} {p : Pend} (h : s.riseGone p = true) (t : Option Target) (cs : List Nat) :
+    s.trigRef p t cs = none := by
   have h2 : s.usedUp p = true := by simp [State.usedUp, h]
   simp [State.trigRef, h2]
 
 /-- **已经不在手卡、墓地里，主要怪兽区放不下，或者这回合不能特殊召唤**的话不能发动 -/
 theorem State.trigRef_cannotRise {s : State} {p : Pend} {x : Riser} (hx : p.rise = some x)
-    (h : s.canRise p.who (s.riserNow p.who x) = false) (t : Option Target) : s.trigRef p t = none :=
-  State.trigRef_riseGone (by simp [State.riseGone, hx, h]) t
+    (h : s.canRise p.who (s.riserNow p.who x) = false) (t : Option Target) (cs : List Nat) :
+    s.trigRef p t cs = none :=
+  State.trigRef_riseGone (by simp [State.riseGone, hx, h]) t cs
 
 /-- **每条连锁每个玩家只能用一个能从手卡发动的**这样的效果（ygopro 的 `check_spself_from_hand_trigger`）：
 影蜥蜴的发动已经在连锁上的话，这条连锁上不能再发动影无茶骑士 -/
 theorem State.trigRef_riseOnce {s : State} {p : Pend} {x y : Riser} {l : Link} (hx : p.rise = some x)
     (hh : x.rise.hand = true) (hl : l ∈ s.chain) (hw : l.who = p.who) (hy : l.rise = some y)
-    (hyh : y.rise.hand = true) (hyo : y.rise.on.isSome = true) (t : Option Target) : s.trigRef p t = none := by
+    (hyh : y.rise.hand = true) (hyo : y.rise.on.isSome = true) (t : Option Target) (cs : List Nat) :
+    s.trigRef p t cs = none := by
   have h1 : (s.chain.any fun l => l.who == p.who && l.rise.any fun y => y.rise.hand && y.rise.on.isSome) = true :=
     List.any_eq_true.2 ⟨l, hl, by simp [hw, hy, hyh, hyo]⟩
-  exact State.trigRef_riseGone (by simp [State.riseGone, hx, hh, h1]) t
+  exact State.trigRef_riseGone (by simp [State.riseGone, hx, hh, h1]) t cs
 
 /-- **支付基本分**（森之番人 绿狒狒 1000、X-剑士 巴勒姆罗 500）：不够的话不能发动 -/
 theorem State.trigRef_riseLP {s : State} {p : Pend} {x : Riser} {n : Nat} (hx : p.rise = some x)
-    (hc : x.rise.cost = .payLP n) (hn : (s.player p.who).lp < n) (t : Option Target) : s.trigRef p t = none := by
+    (hc : x.rise.cost = .payLP n) (hn : (s.player p.who).lp < n) (t : Option Target) (cs : List Nat) :
+    s.trigRef p t cs = none := by
   have h1 : x.rise.cost.ok (s.player p.who) [] = false := by
     rw [hc]
     simpa [Cost.ok] using hn
-  exact State.trigRef_riseGone (by simp [State.riseGone, hx, h1]) t
+  exact State.trigRef_riseGone (by simp [State.riseGone, hx, h1]) t cs
 
 /-- 发动时支付那么多基本分，这张卡留在手卡、墓地里（结算时才特殊召唤，`State.riseUp_monsters`） -/
 theorem Player.payPend_riseLP (p : Player) {q : Pend} {x : Riser} {n : Nat} (hx : q.rise = some x)
@@ -23188,10 +23313,11 @@ theorem Player.payPend_riseLP (p : Player) {q : Pend} {x : Riser} {n : Nat} (hx 
   cases q.base <;> exact ⟨rfl, rfl, rfl⟩
 
 /-- **发动**：加入连锁的这一环记着那张卡（`Link.rise`），另外的效果和它一起结算；「1 回合 1 次」记下用过了 -/
-theorem State.pendStep_rise {s x : State} {p q : Pend} {ps : List Pend} {k : Nat} {t : Option Target} {y : Riser}
+theorem State.pendStep_rise {s x : State} {p q : Pend} {ps : List Pend} {k : Nat} {t : Option Target} {cs : List Nat}
+    {y : Riser}
     (hq : (p :: ps)[k]? = some q) (hy : q.rise = some y) (hw : q.watch = none) (hb : q.buried = false)
-    (he : q.each = false) (h : s.pendStep p ps (.trigger k t) = some x) :
-    ∃ l, x.chain = l :: s.chain ∧ l.who = q.who ∧ l.rise = some ((s.riserNow q.who y).lie (q.lies t)) ∧
+    (he : q.each = false) (h : s.pendStep p ps (.trigger k t cs) = some x) :
+    ∃ l, x.chain = l :: s.chain ∧ l.who = q.who ∧ l.rise = some (((s.payFee q cs).riserNow q.who y).lie (q.lies t)) ∧
       l.trig = some q.effect ∧ (q.once = true → x.used.contains (q.who, q.name, .rise) = true) := by
   simp only [State.pendStep, hq] at h
   split at h
@@ -23216,11 +23342,11 @@ theorem Pend.lies_alt {q : Pend} (h : q.canLie = true) (y : Riser) (spec : Monst
   simp [Riser.lie]
 
 /-- **写着「攻击表示」「守备表示」的没有选择**（疾行机人 出局画片、恐龙摔跤手·塞内加尔摔跤腕龙）：`.alt 0` 不能发动 -/
-theorem State.trigRef_noLie (s : State) {q : Pend} (h : q.canLie = false) :
-    s.trigRef q (q.aim (some (.alt 0))) = none := by
+theorem State.trigRef_noLie (s : State) {q : Pend} (h : q.canLie = false) (cs : List Nat) :
+    s.trigRef q (q.aim (some (.alt 0))) cs = none := by
   have h1 : q.lies (some (.alt 0)) = false := by simp [Pend.lies, h]
   rw [Pend.aim, h1]
-  exact State.trigRef_alt s q 0
+  exact State.trigRef_alt s q 0 cs
 
 /-- **「这张卡不能通常召唤」的怪兽**（影蜥蜴、同调磁铁头）用自己的效果特殊召唤过就算正规召唤过：之后送去墓地的话
 可以用别的效果特殊召唤（`Card.proper`；除非从场上离开的场合除外） -/
@@ -23922,7 +24048,8 @@ theorem State.condOk_deck {s : State} {who : Side} {c : Card} {f : Follow} (hf :
 
 /-- **洗回卡组、然后抽卡的怪兽的效果**（炎帝近卫兵以外的）也一样：诱发效果在卡组不够抽的时候不能发动 -/
 theorem State.trigRef_deck {s : State} {p : Pend} {f : Follow} (hf : p.follow = some f)
-    (h : (s.player p.who).deck.length < f.deck) (t : Option Target) : s.trigRef p t = none := by
+    (h : (s.player p.who).deck.length < f.deck) (t : Option Target) (cs : List Nat) :
+    s.trigRef p t cs = none := by
   simp [State.trigRef, hf, State.deckOk_short h]
 
 /-- 起动效果在卡组不够抽的时候不能发动：自然栗子（1 张） -/
@@ -25140,6 +25267,13 @@ theorem ProcVal.of_cons (c : Card) (cs : List Card) (spec : MonsterSpec) (h : c.
 
 /-- 「灵摆怪兽以外」（`SpecCond.noPendulum`；娱乐伙伴 手艺魔术家）：没有灵摆刻度的怪兽 -/
 theorem SpecCond.ok_noPendulum (spec : MonsterSpec) : SpecCond.ok .noPendulum spec = spec.scale.isNone := rfl
+
+/-- 「灵摆怪兽」「调整以外的怪兽」正好是「灵摆怪兽以外」「调整」的反面；每只怪兽都是调整，或者是调整以外的怪兽 -/
+theorem SpecCond.ok_kinds (spec : MonsterSpec) :
+    SpecCond.ok .pendulum spec = !SpecCond.ok .noPendulum spec ∧
+      SpecCond.ok .noTuner spec = !SpecCond.ok .tuner spec := by
+  simp only [SpecCond.ok, and_true]
+  cases spec.scale <;> rfl
 
 /-- **丢弃和送去墓地不一样**：作为代价丢弃的手卡（暗黑战士 格雷法、阈电压电子人）「被丢弃时」的效果诱发，
 送去墓地的手卡（合成龙、机甲大炮）的不诱发 -/

@@ -2368,12 +2368,6 @@ theorem puzzle748_wins : (puzzle748 4600).Wins := by win_search
 
 theorem puzzle748_lp4601 : ¬ (puzzle748 4601).Wins := by no_win_search
 
-/-- 阿不思的落胤（密码 68468459）的替身：烙印融合、白之烙印的素材，赫之圣女 卡尔特西娅的条件也看它。
-
-导入不了（诱发效果的代价是丢弃 1 张手卡），这里只写卡名和数值。 -/
-def fallenOfAlbaz : Card :=
-  { name := "阿不思的落胤", kind := .monster { level := 4, atk := 1800, dfn := 0, race := .dragon, attr := .dark } }
-
 /-- 赫之圣女 卡尔特西娅：阿不思的落胤在墓地、在场上表侧表示的话能从手卡特殊召唤，里侧表示的不行；融合召唤不一定要用它自己作素材，只能是 8 星以上的怪兽（雷霆巨人 6 星不行），战斗阶段不能发动，这个卡名 1 回合 1 次；
 对方用落穴的时候连锁融合召唤，把爆热女郎作为素材，落穴就落空了 -/
 theorem puzzle748_rules :

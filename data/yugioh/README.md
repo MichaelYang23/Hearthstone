@@ -166,6 +166,12 @@ in your GY; Special Summon that target. You can only activate 1 "Silver's Cry" p
 destroy that target.」是 `.destroyCard { monsters := false, faceDown := false }`、`cost := .payLP 500`，
 地帝 格兰玛格的「If this card is Tribute Summoned: Target 1 Set card on the field; destroy that target.」是 `.destroyCard { faceUp := false }`，
 雷破的「Discard 1 card, then target 1 card on the field; destroy it.」是 `.destroyCard {}`、`cost := .discard 1`。
+诱发效果的代价（「…: You can discard 1 card; …」）用起动效果的那些写法（`IGN_COSTS`），记在 `cost` 里：阿不思的落胤 `cost := .discard 1`，水精鳞-深渊雀鳝兵 `cost := .discard 1 { attrs := [.water] }`，
+侵入魔鬼·飞蛾 `cost := .payLP 1000`，强袭翼龙（解放自己）`cost := .self`，鰤子姬（除外自己）、红莲恐龙 `cost := .detach 1`，暗黑骑士 珀耳修斯（除外墓地的暗属性怪兽），
+次世代水精灵（从卡组把水属性怪兽送去墓地）和捕食植物 蜂兰蝎（从手卡）是 `.pick`；「被送去墓地时的效果」（`Burial`）的代价也一样（地狱龙、永火骑士、牛头鬼、秘学家）。
+对象在付了代价以后再选（刚丢弃的怪兽也可以是对象），但是付之前就要有能选的对象，和脚本一样。最终念力食人魔（87622767）没有收录：脚本让它在同一次战斗里被破坏了也能发动。
+「(except during the Damage Step)」是条件 `.noDamage`。「Tuner monster」「Pendulum Monster」「Flip monster」「non-Tuner」是 `only := some .tuner`、`.pendulum`、`.flip`、`.noTuner`；
+进化虫·兔鳄有反转时的效果，但是不是反转怪兽（`notFlip := true`）。
 怪兽的诱发时机有反转（雪人食人怪的「If this card is flipped face-up」也当作反转）、被战斗破坏（阴间领路人、墓场蠕动者）、
 「If this card is Tribute Summoned」（只收录 5 星以上的怪兽：它们的通常召唤一定是上级召唤，按通常召唤成功时诱发处理）；
 起动效果有解放自己（入魔鲸人）和取除超量素材（终焉守护者 阿德琉斯）。

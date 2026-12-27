@@ -2837,20 +2837,27 @@ theorem State.ZonesOk.payPend {s : State} (h : s.ZonesOk) (q : Pend) :
     rw [e]
     exact h2
 
-/-- 处理诱发的效果不改变场上的卡：只改变连锁、待处理的队列和还能发动「会让局面变大的效果」的次数 -/
+/-- 支付诱发的效果的代价（`State.payFee`）之后格子还是合法的 -/
+theorem State.ZonesOk.payFee {s : State} (h : s.ZonesOk) (q : Pend) (cs : List Nat) : (s.payFee q cs).ZonesOk := by
+  unfold State.payFee
+  split
+  · exact h
+  · exact State.ZonesOk.payAct (use := id) (fun _ => rfl) (State.ZonesOk.players h rfl rfl)
+
+/-- 处理诱发的效果：只改变连锁、待处理的队列、还能发动「会让局面变大的效果」的次数，代价让卡离场，格子还是合法的 -/
 theorem State.ZonesOk.pendStep {s x : State} {p : Pend} {ps : List Pend} {a : Action} (hz : s.ZonesOk)
     (h : s.pendStep p ps a = some x) : x.ZonesOk := by
   have ha : ∀ u : State, u.ZonesOk → u.afterPend.ZonesOk := fun u hu =>
     State.ZonesOk.players hu (by unfold State.afterPend; split <;> rfl) (by unfold State.afterPend; split <;> rfl)
   cases a with
-  | trigger k t =>
+  | trigger k t cs =>
     simp only [State.pendStep] at h
     split at h
     · split at h
       · split at h
         · simp only [Option.some.injEq] at h
           subst h
-          exact ha _ (State.ZonesOk.players (State.ZonesOk.payPend hz _) rfl rfl)
+          exact ha _ (State.ZonesOk.players (State.ZonesOk.payPend (hz.payFee _ cs) _) rfl rfl)
         · contradiction
       · contradiction
     · contradiction

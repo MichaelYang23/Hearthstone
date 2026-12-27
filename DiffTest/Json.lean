@@ -114,8 +114,9 @@ def Action.toJson (a : Action) : Json :=
   | .attack i t => base "attack" [("idx", js i), ("target", match t with | some j => js j | none => Json.null)]
   | .pass => base "pass" []
   -- 守备表示特殊召唤自己（`Pend.lies`）：没有对象，表示形式在结算时回答（`Link.toJson` 的 `"rise"`）
-  | .trigger i (some (.alt _)) => base "trigger" [("idx", js i), ("target", Json.null), ("defense", js true)]
-  | .trigger i t => base "trigger" [("idx", js i), ("target", optTarget t)]
+  | .trigger i (some (.alt _)) cs => base "trigger" [("idx", js i), ("target", Json.null), ("defense", js true),
+      ("cost", nats cs)]
+  | .trigger i t cs => base "trigger" [("idx", js i), ("target", optTarget t), ("cost", nats cs)]
   | .choose t => base "choose" [("target", optTarget t)]
   | .ignite i ts t => base "ignite" [("idx", js i), ("tributes", nats ts), ("target", optTarget t)]
   | .quick i t ms => base "quick" [("idx", js i), ("target", optTarget t), ("mats", nats ms)]
@@ -187,6 +188,10 @@ def ignCostKind (s : State) (i : Nat) : String :=
 /-- 可以行动的一方的第 `i` 只怪兽的诱发即时效果的代价是哪一种（`costKind`） -/
 def quickCostKind (s : State) (i : Nat) : String :=
   (((s.player s.priority).monsters[i]?.bind (·.spec.quick)).map fun q => costKind q.cost).getD "none"
+
+/-- 诱发的效果里第 `k` 个的代价是哪一种（`costKind`） -/
+def trigCostKind (s : State) (k : Nat) : String :=
+  (s.pending[k]?.map fun q => costKind q.cost).getD "none"
 
 /-- 召唤规则的特殊召唤第 `i` 张手卡要把自己场上的怪兽全部作为代价（`PickCost.all`）吗：ygopro 不问选哪些 -/
 def procTakesAll (s : State) (i : Nat) : Bool :=
@@ -265,6 +270,9 @@ def pickOf (s : State) (a : Action) : Option (Json × String) :=
     let p := s.player s.priority
     (p.monsters[i]?.bind (·.spec.quick)).bind fun q => match q.cost with
     | .pick k => some (pickedCards p ds, how k)
+    | _ => none
+  | .trigger k _ cs => s.pending[k]?.bind fun q => match q.cost with
+    | .pick c => some (pickedCards (s.player q.who) cs, how c)
     | _ => none
   | _ => none
 
@@ -381,6 +389,9 @@ def Action.toJsonWith (s : State) (a : Action) : Json :=
   | .ignite i _ _ => (Action.toJson a).setObjVal! "costKind" (js (ignCostKind s i))
   | .quick i _ _ => (Action.toJson a).setObjVal! "costKind" (js (quickCostKind s i))
   | .rise g i _ _ => (Action.toJson a).setObjVal! "costKind" (js (riseCostKind s g i))
+  -- `"payer"`：代价里的「这张卡」是场上的第几只怪兽（`State.seat`）
+  | .trigger k _ _ => ((Action.toJson a).setObjVal! "costKind" (js (trigCostKind s k))).setObjVal! "payer"
+      (js ((s.pending[k]?.map s.seat).getD 0))
   | .activateGrave i _ _ =>
     let g := ((s.player s.priority).grave[i]?).bind Card.graveAbility
     ((Action.toJson a).setObjVal! "costKind" (js ((g.map fun g => payKind g.cost).getD "none"))).setObjVal! "stays"

@@ -992,11 +992,16 @@ def card_filter(who: str = "", **extra: str) -> str:
         fields += [f"{k} := some {json.dumps(x, ensure_ascii=False)}" for k, x in zip(("series", "orSeries"), series)]
     if re.search(r"\bGemini\b", who):
         extra = {"only": "some .gemini"} | extra
+    if marks := re.search("«([^»]+)»", who):        # KIND_WORDS
+        more = dict(x.split(" ", 1) for x in marks[1].split(", "))
+        if more.keys() & extra.keys():
+            raise Unsupported(who)
+        extra = more | extra
     fields += [f"{k} := {v}" for k, v in extra.items()]
     return "{ " + ", ".join(fields) + " }" if fields else "{}"
 
 
-WHO_RE = rf'(?:{ATTR_RE} )?(?:{RACES_RE} )?(?:"[^"]+"(?: or "[^"]+")? )?(?:Gemini )?'
+WHO_RE = rf'(?:{ATTR_RE} )?(?:{RACES_RE} )?(?:"[^"]+"(?: or "[^"]+")? )?(?:Gemini )?(?:«[^»]+» )?'
 
 
 def strict_filter(who: str, **extra: str) -> str:
@@ -1167,7 +1172,7 @@ def summon_from(m: re.Match, src: str, ritual: bool = False) -> str:
 SPELL_LEVEL = r"(?:Level (\d+) (?:or (lower|higher) )?)?"
 # an archetype in quotes, or two: "Elemental HERO" monster, "Photon" or "Galaxy" monster
 # A "Gemini monster" goes with them ("Level 4 or lower Gemini monster", `SpecCond.gemini`, `MonType.gemini`).
-SERIES_RE = r'(?: ?"[^"]+"(?: or "[^"]+")?)?(?: ?Gemini)?'
+SERIES_RE = r'(?: ?"[^"]+"(?: or "[^"]+")?)?(?: ?Gemini)?(?: ?«[^»]+»)?'
 SPELL_WHO = rf"((?:{ATTR_RE} )?(?:{RACES_RE})?{SERIES_RE}) ?(monster|Normal Monster)"
 # What a search can pick (`CardSort`): any "card", a "Spell/Trap", a "(Field/Equip/Ritual/...) Spell", a
 # "(Normal/Continuous/Counter) Trap", a "monster" or a "Normal Monster"; "Card" may follow ("Equip Spell Card").
@@ -4013,6 +4018,9 @@ TRIG_WHEN = [
     (r"(?P<wi>When|If) this card is (?P<sk>Normal or Special |Special |)Summoned(?::|,) ",
      lambda m: {"Normal or Special ": "(.spSummoned true false)", "Special ": "(.spSummoned false false)",
                 "": "(.spSummoned true true)"}[m["sk"]]),
+    # Fallen of Albaz (`TrigCond.noDamage`: `GetCurrentPhase()&(PHASE_DAMAGE+PHASE_DAMAGE_CAL)==0`)
+    (r"(?P<wi>When|If) this card is Normal or Special Summoned \(except during the Damage Step\)(?::|,) ",
+     lambda m: ("(.spSummoned true false)", ".noDamage")),
     # "When this card is Synchro Summoned:" (`TrigWhen.summonedBy`): EVENT_SPSUMMON_SUCCESS with
     # `IsSummonType(SUMMON_TYPE_SYNCHRO)`. Not a revival, not a Special Summon that is not treated as a Fusion Summon.
     (r"(?P<wi>When|If) this card is (?P<by>Fusion|Ritual|Synchro|Xyz|Link) Summoned(?::|,) ",
@@ -4088,8 +4096,8 @@ TRIG_WHEN = [
     # `IsPreviousLocation(LOCATION_GRAVE)`. Soul Scissors, Lyrilusc - Turquoise Warbler, Guard Ghost
     (r"(?P<wi>When|If) this card is Special Summoned from (?:your |the )(?P<bo>GY|Graveyard|hand|Extra Deck): ",
      lambda m: f"(.born .{ {'hand': 'hand', 'Extra Deck': 'extra'}.get(m['bo'], 'grave')})"),
-    # Fossil Dyna Pachycephalo: EVENT_FLIP, no Flip monster (NO_FLIP)
-    (r"(?P<wi>If) this card is flipped face-up: ", lambda m: ".flip"),
+    # Fossil Dyna Pachycephalo, Evoltile Lagosucho: EVENT_FLIP, no Flip monster (NO_FLIP)
+    (r"(?P<wi>When|If) this card is flipped face-up: ", lambda m: ".flip"),
     # Moon Gardna: a monster of the opponent (a face-down one too) in the target function
     (r"(?P<wi>When|If) this card is Normal or Special Summoned and your opponent controls a monster: ",
      lambda m: ("(.spSummoned true false)", ".oppHas")),
@@ -4325,6 +4333,8 @@ TRIG_DOES = [
     (rf"(?P<opt>[Yy]ou can add) 1 Spirit monster from your Deck to your hand{EXCEPT}\.",
      lambda m: f".search {card_filter(only='some .spirit', **excepts(m))} false"),
     (r"(?P<opt>Return) all Set Spells/Traps on the field to the hand\.", lambda m: ".bounceSets true true"),
+    # Jurrac Meteor
+    (r"(?P<opt>Destroy) all cards on the field\.", lambda m: ".sweep { monsters := true }"),
     # "Destroy all Spells and Traps on the field." (Gigantes), "... your opponent controls."
     (r"(?P<opt>Destroy) all (?:Spells and Traps|Spell and Trap Cards) (?P<side>on the field|your opponent controls)\.",
      lambda m: ".sweep {}" if m["side"] == "on the field" else ".sweep { mine := false }"),
@@ -4333,6 +4343,9 @@ TRIG_DOES = [
      lambda m: f".search {search_filter(m['who'], m['noun'], **trig_extra(m))} false"),
     (r'(?P<opt>[Yy]ou can add|Add|add) 1 "(?P<nm>[^"]+)" from your Deck to your hand\.',
      lambda m: f".search {name_filter(m['nm'])} false"),
+    # Oracle of the Sun (`IsCode` with two codes, `CardFilter.orName`)
+    (r'(?P<opt>[Yy]ou can add) 1 (?P<nm>"[^"]+") or (?P<nn>"[^"]+") from your Deck to your hand\.',
+     lambda m: f".search {{ name := some {name_zh(m['nm'])}, orName := some {name_zh(m['nn'])}, sort := .any }} false"),
     # Synchro Fusionist: `IsSetCard(0x46)`, which is "Polymerization" or "Fusion" in the card data; Diffusion
     # Wave-Motion is in neither
     (r'(?P<opt>you can add) 1 Spell Card from your Deck to your hand with "Polymerization" or "Fusion" in the card '
@@ -4707,9 +4720,20 @@ TRIG_DOES += [
     # Glife the Phantom Bird; Simorgh, Bird of Protection (back to the hand)
     (r"(?P<opt>[Yy]ou can) target 1 card in your opponent's Spell & Trap Zone; (?P<zd>destroy it|return it to the "
      r"hand)\.", lambda m: f".{'destroy' if m['zd'] == 'destroy it' else 'bounce'}Cards [{ZONE_CARD}] false"),
-    # Superheavy Samurai Blue Brawler (no check), Dai-sojo of the Ice Barrier (in Attack Position, mandatory)
+    # Nomadic Force (`IsPosition(POS_FACEDOWN_DEFENSE)`, checked again at resolution)
+    (r"(?P<opt>[Yy]ou can) target 1 face-down Defense Position monster your opponent controls; destroy that target\.",
+     lambda m: ".destroyCard { spellTraps := false, side := some .opp, faceUp := false }"),
+    # Superheavy Samurai Blue Brawler (no check), Dai-sojo of the Ice Barrier (in Attack Position, mandatory), Gogogo
+    # Goram (mandatory, no check), Infernity Necromancer (`IsAttackPos`)
     (r"(?P<opt>[Yy]ou can) change its battle position\.", lambda m: ".selfPos { atk := true, dfn := true }"),
-    (r"(?P<opt>[Cc]hange) it to Defense Position\.", lambda m: ".selfPos { atk := true }"),
+    (r"(?P<opt>Change) the battle position of this card\.", lambda m: ".selfPos { atk := true, dfn := true }"),
+    (r"(?P<opt>[Cc]hange) (?:it|this card) to Defense Position\.", lambda m: ".selfPos { atk := true }"),
+    # Black Brachios: `not c:IsPosition(POS_FACEUP_DEFENSE)`, a face-down monster is turned face-up
+    (r"(?P<opt>[Yy]ou can) target 1 monster on the field; change that target to face-up Defense Position\.",
+     lambda m: ".repos true true { atk := true, down := some false }"),
+    # Blackwing - Fane the Steel Chain
+    (r"(?P<opt>Target) 1 Attack Position monster your opponent controls; change that target to Defense Position\.",
+     lambda m: ".repos false true { atk := true }"),
     # Blackwing - Elphin the Raven: a face-down monster is turned to face-up Attack Position
     (r"(?P<opt>[Yy]ou can) target 1 monster your opponent controls; change that target's battle position\.",
      lambda m: ".repos false true { atk := true, dfn := true, down := some true }"),
@@ -5400,6 +5424,11 @@ IGN_PAYS = [
     (r"send this (?:face-up )?card(?: you control| from the field)? to the (?:GY|Graveyard)", lambda m: ".self true"),
     (r"(?:banish|remove from play) (\d+) (.+?) (?:from|in) your (?:GY|Graveyard)",
      lambda m: f".banish {m[1]} {cost_filter(m[2])}"),
+    # Gozuki
+    (rf"banish 1 ({RACE_RE}) monster from your GY, except (\"[^\"]+\")",
+     lambda m: f".banish 1 {card_filter(m[1], **{'except': '[' + name_zh(m[2]) + ']'})}"),
+    # Beautunaful Princess (`IsAbleToRemoveAsCost`, `Duel.Remove`)
+    (r"banish this card", lambda m: ".self false true"),
     # "another face-up "Six Samurai" monster": Legendary Six Samurai - Mizuho (the opponent's cannot be Tributed here)
     (r"Tribute (another|1) (.+?)(?: you control)?",
      lambda m: tribute_x(("other " if m[1] == "another" else "") + m[2])),
@@ -6363,7 +6392,7 @@ def trig_when_zh(t: dict) -> str:
     both = re.fullmatch(r"\(\.and (\(\.foe .*\)) \(\.ally (\{.*\})\)\)", cond)
     other = re.fullmatch(r'\(\.control \{ series := some "([^"]+)", except := \["([^"]+)"\] \}\)', cond)
     extra = {".free": "", ".alone": "自己场上没有别的怪兽", ".oppHas": "对方场上有怪兽",
-             ".synchro": "场上有表侧表示的同调怪兽", ".noBattle": "不在战斗阶段", ".hunted": "攻击对象是怪兽",
+             ".synchro": "场上有表侧表示的同调怪兽", ".noBattle": "不在战斗阶段", ".noDamage": "不在伤害步骤", ".hunted": "攻击对象是怪兽",
              "(.field { side := some .opp, came := .special, faceDown := true })": "对方场上有特殊召唤的怪兽", **FOE_ZH}.get(
         cond, f"自己场上有表侧表示的「{name[1]}」" if name else f"攻击对象是表侧表示的 {level[1]} 星以下的怪兽" if level
         else f"和表侧表示的 `{foe[1]}` 怪兽战斗" if foe
@@ -9704,7 +9733,8 @@ RISE_COSTS = [
     (rf"send (?P<n>\d+) (?:other )?(?P<what>.+?)(?:, except this card,)? from your hand to the {RISE_GY}"
      r'(?:, except "(?P<exc>[^"]+)")?', rise_hand_cost, True),
     (r"discard (?P<n>\d+) (?:other )?(?P<what>[^,;]+)(?P<exc>)?", rise_hand_cost, False),
-    (rf"banish (?P<n>\d+) (?P<what>[^,;]+?) from your {RISE_GY}",
+    # ("1 other": Gimmick Puppet Dreary Doll; the card itself is never chosen)
+    (rf"banish (?P<n>\d+) (?:other )?(?P<what>[^,;]+?) from your {RISE_GY}",
      lambda m: f".banishGY {m['n']} {cost_filter(re.sub(r'Tuners?$', 'Tuner monster', m['what']))}", False),
     (r"place (?P<n>\d+) cards? from your hand on the top of the Deck",
      lambda m: f".bottom {m['n']} {{ sort := .any }} true", False),
@@ -10660,6 +10690,51 @@ def used_up(c: dict) -> bool:
     return c["cardType"] != "Monster" and reword_once(c, c["text"]["en"]) != c["text"]["en"]
 
 
+# Kinds of monsters that a filter names and that the templates do not have: the `CardFilter` fields between « and »
+# stand for the words (`card_filter`), so every template with an archetype (SERIES_RE, WHO_RE) reads them. The scripts:
+# `IsType(TYPE_TUNER)`, `not c:IsType(TYPE_TUNER)` (Gusto Egul), `IsType(TYPE_PENDULUM)` (Performapal Salutiger),
+# `IsType(TYPE_FLIP)` (Spirit of the Fall Wind), `IsType(TYPE_RITUAL)`, `IsType(TYPE_SPIRIT)`, `IsType(TYPE_EFFECT)`
+# (Genex Power Planner), "Level 3, 4 or 5" (Mermaid Shark). The text of the materials is left alone.
+KIND_WORDS = [
+    (r'("[^"]+") monster from your Deck to your hand, except a Pendulum Monster', r"\1 «only some .noPendulum» monster "
+     "from your Deck to your hand"),
+    (rf'non-Tuner ((?:{ATTR_RE} )?(?:{RACES_RE})? ?(?:"[^"]+"(?: or "[^"]+")?)?) ?monster',
+     r"\1 «only some .noTuner» monster"),
+    (r"\bTuner(?: monster| Monster|(?=[;,. ]))", "«only some .tuner» monster"),
+    (r"\bPendulum Monster", "«only some .pendulum» monster"),
+    (r"\bRitual Monster", "«only some .ritual» monster"),
+    (r"\bEffect Monster", "«only some .effect» monster"),
+    (r"\b[Ss]pirit monster", "«only some .spirit» monster"),
+    (r"\b(?:Flip|FLIP) monster", "«only some .flip» monster"),
+    (r"\b(Fusion|Synchro|Xyz|Link) Monster", lambda m: f"«how some .{m[1].lower()}» monster"),
+    (rf"\bLevel (\d+), (\d+) or (\d+) ({RACE_RE})(?:-Type)? monster", lambda m:
+     f"{m[4]} «minLevel {m[1]}, maxLevel {m[3]}» monster" if int(m[3]) - int(m[1]) == 2 else m[0]),
+]
+
+
+def or_kind(classify):
+    """`classify`, and if it does not know the text of a card, once more with the kinds of monsters in it marked for
+    `card_filter` (KIND_WORDS); the result must have the fields of every mark."""
+    @functools.wraps(classify)
+    def f(c: dict):
+        r = classify(c)
+        text = c.get("text", {}).get("en", "")
+        head, body = "", text
+        if any(k in c.get("typeLine", []) for k in EXTRA):
+            head, sep, body = text.partition("\n")
+            head += sep
+        new = body
+        for pat, mark in KIND_WORDS:
+            new = re.sub(pat, mark, new)
+        if r is not None or new == body:
+            return r
+        new = re.sub(" +", " ", new)
+        r = classify(dict(c, text=dict(c["text"], en=head + new)))
+        marks = [x.replace(" ", " := ", 1) for m in re.findall("«([^»]+)»", new) for x in m.split(", ")]
+        return r if all(str(r).count(x) >= marks.count(x) for x in marks) else None
+    return f
+
+
 def or_reworded(classify):
     """`classify`, and if it does not know the text of a card, once more with the text changed by `reword` and
     `reword_once`."""
@@ -10697,8 +10772,9 @@ FOLLOWS = [
     # Solar Recharge: it can only be activated with 4 cards in the Deck (`Follow.deck`: 2 to draw, 2 to send)
     (r"(?<=draw 2 cards), then send the top (\d+) cards of your Deck to the (?:GY|Graveyard)",
      lambda m: (f".fx (.mill {m[1]} 0)", {"deck": 2 + int(m[1])})),
-    # Gogogo Giant, Gogogo Ghost, Superheavy Samurai Magnet
-    (r", then change this card to Defense Position", lambda m: (".fx (.selfPos { atk := true }) .me", {})),
+    # Gogogo Giant, Gogogo Ghost, Superheavy Samurai Magnet, Goblindbergh
+    (r"(?:, then|, also, after that,) change this card to Defense Position",
+     lambda m: (".fx (.selfPos { atk := true }) .me", {})),
     # Mathmech Equation
     (r", and if you do, it gains (\d+) ATK until the end of this turn",
      lambda m: (f".fx (.pump {{ n := {m[1]} }}) .landed", {})),
@@ -10751,6 +10827,11 @@ FOLLOWS = [
      lambda m: (".fx (.swear { noSpecial := true, spExcept := some "
                 + ("{ how := some .fusion }" if m["f"] == "Fusion " else card_filter(m["f"])) + ", spExtra := true })",
                 {"did": "always"})),
+    # Angraecum Umbrella: registered outside the check of the target
+    (r", also for the rest of this turn, you cannot Special Summon monsters from the Extra Deck, except "
+     r"(?P<f>Synchro|Fusion|Xyz|Link) Monsters",
+     lambda m: (f".fx (.swear {{ noSpecial := true, spExcept := some {{ how := some .{m['f'].lower()} }}, "
+                "spExtra := true })", {"did": "always"})),
     # Fusion Destiny
     (rf", also for the rest of this turn after this card resolves, you cannot Special Summon monsters, except "
      rf"(?P<f>{OATH_FILTER_RE}) ?monsters",
@@ -11001,6 +11082,9 @@ BURY_WHEN = [
     (BURY_HEAD + rf"destroyed(?: by (?P<by>{'|'.join(re.escape(x) for x in BURY_BROKE if x)}))?"
      rf"(?P<gy> and sent to (?:the|your) {GY_RE})?(?:: |, )",
      lambda m: {"how": BURY_BROKE[m["by"]], "grave": bool(m["gy"])}),
+    # Noble Knight Joan (`aux.dogcon`)
+    (BURY_HEAD + rf"destroyed by your opponent's card and sent to your {GY_RE}: ",
+     lambda m: {"how": "(.broke true true true)", "grave": True}),
     # Cyber Angel Benten (EVENT_RELEASE), Kujakujaku
     (BURY_HEAD + rf"Tributed(?P<gy> and sent to the {GY_RE})?: ",
      lambda m: {"how": ".released", "grave": bool(m["gy"])}),
@@ -11013,7 +11097,7 @@ BURY_WHEN = [
 ]
 # `IsPreviousControler(tp)` in the script without a word about it in the text
 BURY_HOME = ("Wattdragonfly",)
-BURY_SELF = (r"(?P<opt>[Yy]ou can )?[Ss]pecial Summon (?:this card|it)(?: from your (?:GY|Graveyard))?"
+BURY_SELF = (r"(?P<opt>[Yy]ou can )?[Ss]pecial Summon (?:this card|it)(?: from (?:your|the) (?:GY|Graveyard))?"
              r"(?: in face-up (?P<pos>Attack|Defense) Position)?(?P<ban>, but banish it when it leaves the field)?\.")
 BURY_ROWS: dict[str, dict] = {}  # the `burial` field -> its parts, for COVERAGE.md
 
@@ -11042,7 +11126,7 @@ def burial_match(c: dict, x: str) -> dict | None:
             if r is None or r[0] or r[1] or r[2] is None or r[3] or r[4] or not r[2]["when"].startswith(".toGrave") or \
                     any(k in r[2]["effect"] for k in OWN_ONLY):
                 return None
-            b |= {k: r[2][k] for k in ("effect", "optional", "cond")} | {"follow": r[2].get("follow")}
+            b |= {k: r[2][k] for k in ("effect", "optional", "cond")} | {k: r[2].get(k) for k in ("follow", "cost")}
         b["canMiss"] = b["optional"] and m["pre"] == "When"
         return b
     return None
@@ -11084,7 +11168,8 @@ def lean_burial(b: dict) -> str:
     fields += [f"{k} := true" for k in ("optional", "canMiss", "once", "shared") if b.get(k)]
     fields += [f"cond := {b['cond']}"] * (b["cond"] != ".free")
     fields += [f"rise := some {lean_rise(b['rise'])}"] if "rise" in b else []
-    return "{ " + ", ".join(fields) + (f", follow := some {b['follow']}" if b.get("follow") else "") + " }"
+    return "{ " + ", ".join(fields) + (f", follow := some {b['follow']}" if b.get("follow") else "") + \
+        (f", cost := {b['cost']}" if b.get("cost") else "") + " }"
 
 
 def with_burial(c: dict, r: tuple | None, b: dict) -> tuple | None:
@@ -11196,6 +11281,80 @@ def or_second(classify):
     return f
 
 
+# The cost of a trigger effect: "When ...: You can <cost>; <effect>" (`TrigAbility.cost`, `Burial.cost`)
+TRIG_PAY = re.compile(r"(?P<head>(?:When|If|Each time|At the|After|Once per turn, (?:when|if|at the)) [^●]*?(?:: |, ))"
+                      r"(?P<you>[Yy]ou can )(?P<pay>[^●]+)")
+
+
+def trig_pays(x: str):
+    """The ways to read the sentence `x` as a trigger effect with a cost (IGN_PAYS): the sentence without the cost, and
+    the `IgnCost`. "send 1 card from your hand to the GY" does not discard it (`IgnCost.pick`)."""
+    m = TRIG_PAY.fullmatch(x)
+    if m is None:
+        return
+    for sep in re.finditer(IGN_THEN, m["pay"]):
+        # ", then" and "to" can also be in the effect (as in `ign_parts`)
+        if sep[0] == ", then " and not m["pay"][sep.end():].startswith("target "):
+            continue
+        what = m["pay"][:sep.start()]
+        try:
+            cost = match_template(IGN_PAYS, what)
+        except Unsupported:
+            continue
+        if cost is None:
+            continue
+        if d := what.startswith("send ") and re.fullmatch(r"\.discard (\d+) (\{.*\})", cost):
+            cost = ".pick { " + (f"n := {d[1]}, " if d[1] != "1" else "") + f"f := {d[2]}, hand := true }}"
+        yield m["head"] + m["you"] + m["pay"][sep.end():], cost
+
+
+def with_trig_cost(r: tuple | None, alone: tuple | None, cost: str) -> tuple | None:
+    """The classification `r` of a monster without the cost of its trigger effect, with this cost. `alone` is that of
+    the sentence of the trigger effect: a `MonsterSpec.trigger` or a `MonsterSpec.burial`, optional and nothing else."""
+    if r is None or alone is None or alone[1] or alone[3] or alone[4]:
+        return None
+    if (t := alone[2]) and not alone[0]:
+        if not t["optional"] or t.get("cost") or not r[2] or (r[2]["when"], r[2]["effect"]) != (t["when"], t["effect"]):
+            return None
+        return (*r[:2], dict(r[2], cost=cost), *r[3:])
+    bury = [k for k in alone[0] if k.startswith("burial := ")]
+    mine = [k for k in r[0] if k.startswith("burial := ")]
+    if t or len(alone[0]) != 1 or not bury or not mine:
+        return None
+    b, whole = BURY_ROWS[bury[0]], BURY_ROWS[mine[0]]
+    if not b["optional"] or b.get("cost") or (b["how"], b["effect"]) != (whole["how"], whole["effect"]):
+        return None
+    b = dict(whole, cost=cost)
+    k = "burial := some " + lean_burial(b)
+    KEYWORD_ZH_DYN[k], BURY_ROWS[k] = KEYWORD_ZH_DYN[mine[0]], b
+    return ([k if x == mine[0] else x for x in r[0]], *r[1:])
+
+
+def or_costed(classify):
+    """`classify`, and if it does not know the text of a monster, once more without the cost of its trigger effect
+    (`trig_pays`), which is added to the result (`with_trig_cost`)."""
+    @functools.wraps(classify)
+    def f(c: dict):
+        r = classify(c)
+        if r is None and c["cardType"] == "Monster" and not c.get("costed") and \
+                "Pendulum" not in c.get("typeLine", []) and "Gemini" not in c.get("typeLine", []):
+            THIS_CARD[0] = c["name"]["en"]
+            text = in_turn(plain_text(c.get("text", {}).get("en", ""))).replace("\n", " ")
+            sents = sentences(text)
+            for i, x in enumerate(sents):
+                for y, cost in trig_pays(x):
+                    free = dict(c, costed=True)
+                    s = classify_monster(dict(free, text=dict(c["text"], en=" ".join(sents[:i] + [y] + sents[i + 1:]))))
+                    if s is None:
+                        continue
+                    alone = classify_monster(dict(free, text=dict(c["text"], en=y)))
+                    THIS_CARD[0] = c["name"]["en"]
+                    if s := with_trig_cost(s, alone, cost):
+                        return s
+        return r
+    return f
+
+
 BURY_HOW_ZH = {".any": "", ".effect": "被卡的效果", "(.effect true)": "被卡的效果或者战斗破坏", ".foe": "被对方的效果",
                "(.foe true)": "被对方的卡", ".broken": "被破坏", "(.broke true false)": "被战斗破坏",
                "(.broke true true)": "被战斗或者卡的效果破坏", "(.broke false true)": "被卡的效果破坏",
@@ -11218,9 +11377,10 @@ def burial_zh(b: dict) -> str:
 
 def burial_fx_zh(b: dict) -> str:
     """What the effect `b` does, for COVERAGE.md."""
+    pay = f'（代价：{ign_cost_zh(b["cost"])}）' if b.get("cost") else ""
     if "rise" in b:
-        return "把这张卡特殊召唤" + "".join(f"，{x}" for x in [rise_notes_zh(b["rise"])] if x)
-    return f'`{b["effect"]}`' + follow_zh(b.get("follow"))
+        return "把这张卡特殊召唤" + "".join(f"，{x}" for x in [rise_notes_zh(b["rise"])] if x) + pay
+    return f'`{b["effect"]}`' + follow_zh(b.get("follow")) + pay
 
 
 # The sentence of `IgnAbility.noAttack` (see NO_ATTACK) after an ignition effect that no template with NO_ATTACK knows
@@ -11255,6 +11415,7 @@ def or_no_attack(classify):
 NOT_YET = {
     31456110,  # Evilswarm Golem: the target's Level and Attribute count again when the effect resolves
     79444933,  # Flame Spirit Ignis: needs a FIRE monster in the GY before the Tribute
+    87622767,  # Final Psychic Ogre: its script also lets it activate when it is destroyed in the same battle
 }
 
 
@@ -11267,6 +11428,8 @@ def hand_playable(classify):
 
 
 @hand_playable
+@or_kind
+@or_costed
 @or_quick
 @or_buried
 @or_second
@@ -12069,6 +12232,7 @@ def treated_as(c: dict) -> dict | None:
     return dict(c, text=dict(c["text"], en=text[m.end():])) if m and m[1] in c.get("archetypes", []) else None
 
 
+@or_kind
 @or_reworded
 @or_followed
 def classify_spell(c: dict) -> dict | None:
@@ -12156,6 +12320,7 @@ ATTACK_CONDS = [
 ]
 
 
+@or_kind
 @or_reworded
 @or_followed
 def classify_trap(c: dict) -> dict | None:
@@ -12338,7 +12503,8 @@ def lean_trig(t: dict) -> str:
             + (", optional := true" if t["optional"] else "")
             + (", once := true" if t["once"] or t.get("each") else "") + (", each := true" if t.get("each") else "")
             + (", canMiss := true" if t["canMiss"] else "")
-            + (f', cond := {t["cond"]}' if t.get("cond", ".free") != ".free" else "") + follow_field(t) + " }")
+            + (f', cond := {t["cond"]}' if t.get("cond", ".free") != ".free" else "") + follow_field(t)
+            + (f', cost := {t["cost"]}' if t.get("cost") else "") + " }")
 
 
 def lean_ign(g: dict) -> str:
@@ -12427,7 +12593,7 @@ def extra_stats_line(c: dict) -> str:
 
 # Monsters with an effect "If this card is flipped face-up" that are no Flip monsters (`MonsterSpec.isFlip`: TYPE_FLIP
 # in the card database of ygopro; the type line in the data does not always have "Flip")
-NO_FLIP = ("Snowman Eater", "Fossil Dyna Pachycephalo")
+NO_FLIP = ("Snowman Eater", "Fossil Dyna Pachycephalo", "Evoltile Lagosucho")
 
 
 def ability_flags(c: dict, r: tuple) -> str:
@@ -12763,9 +12929,10 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
         (zh_name(c), c["name"]["en"], c["level"], f'{c["atk"]} / {c["def"]}', cond_zh(h[3]) if len(h) > 3 else "",
          f"`{h[1]}`", "按卡名" if h[2] else "") for c, h in hand_igns])
     out += ["", "### 诱发效果怪兽", ""]
-    out += table(("卡名", "英文名", "等级", "攻 / 守", "时点", "`TrigEffect`", "选发", "1 回合 1 次", "会错过时点"), [
+    out += table(("卡名", "英文名", "等级", "攻 / 守", "时点", "`TrigEffect`", "代价", "选发", "1 回合 1 次", "会错过时点"), [
         (zh_name(c), c["name"]["en"], c["level"], f'{c["atk"]} / {c["def"]}', trig_when_zh(t),
-         f'`{t["effect"]}`' + follow_zh(t.get("follow")), "是" if t["optional"] else "",
+         f'`{t["effect"]}`' + follow_zh(t.get("follow")), ign_cost_zh(t.get("cost") or ".none"),
+         "是" if t["optional"] else "",
          "按卡名" if t["once"] else "是" if t.get("each") else "",
          "是" if t["canMiss"] else "")
         for c, t in trigs])

@@ -692,6 +692,12 @@ inductive SpecCond where
   | noPendulum
   /-- 效果怪兽（不是通常怪兽，也不是没有效果的怪兽；墓地的二重怪兽当作通常怪兽，`Card.lying`）。救魔之标（自己墓地） -/
   | effect
+  /-- 「调整以外的怪兽」。薰风鹰（卡组的「薰风」怪兽） -/
+  | noTuner
+  /-- 灵摆怪兽（有灵摆刻度，`MonsterSpec.scale`）。娱乐伙伴 士兵虎、娱乐伙伴 俊侍狮虎（从卡组加入手卡） -/
+  | pendulum
+  /-- 反转怪兽（`MonsterSpec.isFlip`；ygopro 的 `TYPE_FLIP`）。里风之精灵（卡组）、深渊的暗杀者（自己墓地） -/
+  | flip
   deriving Repr, DecidableEq
 
 /-- 手卡、卡组里的卡要满足的条件：卡的种类（`sort`，默认是怪兽卡），怪兽卡的条件（「攻击力 1500 以下的地属性怪兽」
@@ -2603,34 +2609,14 @@ inductive TrigCond where
   | attacked
   /-- 不在战斗阶段（「战斗阶段以外」）。王座侵略者（被攻击翻开的话不发动） -/
   | noBattle
+  /-- 不在伤害步骤（`State.inDamage`）：「伤害步骤以外」。阿不思的落胤 -/
+  | noDamage
   /-- 场上（哪一方的都可以）有满足 `f` 的表侧表示怪兽，这张卡也算。元素龙（风属性） -/
   | field (f : MonsterFilter)
   /-- 这张卡向怪兽攻击了（ygopro 的 `Duel.GetAttacker()==c and Duel.GetAttackTarget()`；那只怪兽不在场上了也成立）。
   月光舞狮子姬 -/
   | hunted
   deriving Repr, DecidableEq
-
-/-- 怪兽的诱发效果 -/
-structure TrigAbility where
-  when : TrigWhen
-  effect : TrigEffect
-  /-- 发动条件。「自己场上有「王后骑士」存在的场合，这张卡召唤成功时，可以……」（国王骑士） -/
-  cond : TrigCond := .free
-  /-- 「可以」发动（选发效果）；否则是必发效果，能发动就一定要发动 -/
-  optional : Bool := false
-  /-- 「这个卡名的效果 1 回合只能使用 1 次」：发动过一次之后，这回合同名卡的这个效果不能再发动 -/
-  once : Bool := false
-  /-- 「……时，可以……」：诱发之后又发生了别的事，就**错过时点**，不能发动（见 `Pend.misses`）。
-  只对选发效果有意义；必发效果和「……的场合，可以……」的效果不会错过时点 -/
-  canMiss : Bool := false
-  /-- 接着处理的效果（`Follow`）。隆隆隆巨人、超重武者 磁石-Q -/
-  follow : Option Follow := none
-  /-- 「1 回合 1 次」（没有写「这个卡名的」）：和 `once` 一起用，按这只怪兽的编号记，不按卡名（`Pend.each`）。月光舞狮子姬 -/
-  each : Bool := false
-  deriving Repr, DecidableEq
-
-/-- 发动一次用掉多少 `Player.effectsLeft`（`Pend.units`） -/
-def TrigAbility.units (t : TrigAbility) : Nat := t.effect.units + (t.follow.any Follow.picks).toNat
 
 /-- 作为代价选的卡怎么处理（`PickCost.how`） -/
 inductive PickHow where
@@ -2698,6 +2684,36 @@ inductive IgnCost where
   魔导弓士 拉穆尔（手卡 1 张「魔导书」魔法卡给对方观看） -/
   | pick (k : PickCost)
   deriving Repr, DecidableEq
+
+/-- 没有代价（诱发效果大多是这样） -/
+def IgnCost.free : IgnCost → Bool
+  | .none => true
+  | _ => false
+
+/-- 怪兽的诱发效果 -/
+structure TrigAbility where
+  when : TrigWhen
+  effect : TrigEffect
+  /-- 发动条件。「自己场上有「王后骑士」存在的场合，这张卡召唤成功时，可以……」（国王骑士） -/
+  cond : TrigCond := .free
+  /-- 「可以」发动（选发效果）；否则是必发效果，能发动就一定要发动 -/
+  optional : Bool := false
+  /-- 「这个卡名的效果 1 回合只能使用 1 次」：发动过一次之后，这回合同名卡的这个效果不能再发动 -/
+  once : Bool := false
+  /-- 「……时，可以……」：诱发之后又发生了别的事，就**错过时点**，不能发动（见 `Pend.misses`）。
+  只对选发效果有意义；必发效果和「……的场合，可以……」的效果不会错过时点 -/
+  canMiss : Bool := false
+  /-- 接着处理的效果（`Follow`）。隆隆隆巨人、超重武者 磁石-Q -/
+  follow : Option Follow := none
+  /-- 「1 回合 1 次」（没有写「这个卡名的」）：和 `once` 一起用，按这只怪兽的编号记，不按卡名（`Pend.each`）。月光舞狮子姬 -/
+  each : Bool := false
+  /-- 发动的代价（`Pend.cost`）。魔轰神兽 寇克特（丢弃 1 张「魔轰神」手卡）、红莲恐龙（取除 1 个超量素材） -/
+  cost : IgnCost := .none
+  deriving Repr, DecidableEq
+
+/-- 发动一次用掉多少 `Player.effectsLeft`（`Pend.units`） -/
+def TrigAbility.units (t : TrigAbility) : Nat :=
+  t.effect.units + (t.follow.any Follow.picks).toNat + (!t.cost.free).toNat
 
 /-- 起动效果的效果 -/
 inductive IgnEffect where
@@ -3669,11 +3685,13 @@ structure Burial where
   rise : Option Rise := none
   /-- 接着处理的效果（`Follow`） -/
   follow : Option Follow := none
+  /-- 发动的代价（`Pend.cost`）。永火骑士（丢弃 2 张手卡） -/
+  cost : IgnCost := .none
   deriving Repr, DecidableEq
 
 /-- 诱发、发动一次用掉多少 `Player.effectsLeft`：诱发 1 次（`State.noticeOne`），发动看 `Pend.units` -/
 def Burial.units (b : Burial) : Nat :=
-  1 + b.effect.units + b.rise.isSome.toNat + (b.follow.any Follow.picks).toNat
+  1 + b.effect.units + b.rise.isSome.toNat + (b.follow.any Follow.picks).toNat + (!b.cost.free).toNat
 
 /-- 「墓地有……的场合才能发动」（`Card.ifGrave`，`GraveCond.holds`）：自己（`opp` 为真时是对方）墓地里满足 `f` 的卡
 有 `least` 张以上，`most` 不是 `none` 的话最多那么多张 -/
@@ -4650,14 +4668,17 @@ structure Pend where
   buried : Bool := false
   /-- 「1 回合 1 次」按怪兽的编号记，不按卡名（`TrigAbility.each`、`Pend.mark`） -/
   each : Bool := false
+  /-- 发动的代价（`TrigAbility.cost`、`Burial.cost`；`State.payFee`） -/
+  cost : IgnCost := .none
   deriving Repr, DecidableEq
 
 /-- 手卡里诱发的效果：排在别的诱发效果后面（`segoc`） -/
 def Pend.inHand (p : Pend) : Bool := p.rise.any (·.place == .hand)
 
 /-- 发动一次用掉多少 `Player.effectsLeft`：效果的（`TrigEffect.units`），把自己特殊召唤的话再加 1 次，
-后半句要再选一次卡的（`Follow.picks`）再加 1 次 -/
-def Pend.units (p : Pend) : Nat := p.effect.units + p.rise.isSome.toNat + (p.follow.any Follow.picks).toNat
+后半句要再选一次卡的（`Follow.picks`）再加 1 次，有代价的话（`Pend.cost`）再加 1 次 -/
+def Pend.units (p : Pend) : Nat :=
+  p.effect.units + p.rise.isSome.toNat + (p.follow.any Follow.picks).toNat + (!p.cost.free).toNat
 
 /-- 效果里「这张卡」（`TrigEffect.aboutSelf`）是哪一只怪兽：在场上发动的是发动的怪兽自己（`mon`），
 作为素材送去墓地时诱发的是用它召唤的怪兽（`sum`） -/
@@ -4809,7 +4830,7 @@ structure Body where
   /-- 支付代价之后卡还在那里（墓地）：发动无效并除外、回到卡组的话，那张卡也除外、回到卡组（`State.whisk`）。
   作为代价丢弃、除外了的卡不是这样（ygopro 的 `IsRelateToEffect`） -/
   here : Bool := false
-  /-- 场上的怪兽的起动效果、诱发即时效果：支付代价之前的那只怪兽。把自己解放作为代价的话已经不在场上了，
+  /-- 场上的怪兽的起动效果、诱发即时效果、有代价的诱发效果：支付代价之前的那只怪兽。把自己解放作为代价的话已经不在场上了，
   「特殊召唤的怪兽的效果发动时」（`Chaining.doer`）还是看它 -/
   mon : Option Monster := none
   deriving Repr, DecidableEq
@@ -5076,8 +5097,9 @@ inductive Action where
   /-- 不发动：放弃这次优先权；或者不发动排在最前面的诱发效果（只能是选发效果，或者现在没法发动的必发效果） -/
   | pass
   /-- 发动第 `idx` 个诱发了的效果，对象是 `target`。只能是和排在最前面的那个同一类的效果
-  （同一方的、都是必发或者都是选发）：同一类的几个效果组成连锁的顺序由控制者决定 -/
-  | trigger (idx : Nat) (target : Option Target)
+  （同一方的、都是必发或者都是选发）：同一类的几个效果组成连锁的顺序由控制者决定。`cost` 是选的代价（`Pend.cost`，
+  和 `ignite` 的 `tributes` 一样写），对象的位置是支付代价之后的 -/
+  | trigger (idx : Nat) (target : Option Target) (cost : List Nat := [])
   /-- 连锁结算到要选卡的一环时，选自己卡组（手卡）里的一张卡（`target` 是 `.deck` 或 `.hand`） -/
   | choose (target : Option Target)
   /-- 发动自己第 `idx` 只怪兽的起动效果，作为代价解放自己怪兽区的 `tributes` 这几只怪兽（编号从小到大；
