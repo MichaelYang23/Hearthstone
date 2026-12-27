@@ -1172,6 +1172,20 @@ theorem State.ZonesOk.setBoth {s : State} {z : SetStat} {t : Nat} {m : Monster} 
     · exact h
   · exact h
 
+/-- 伤害步骤里对战斗的怪兽的效果（`State.brawl`）之后格子还是合法的 -/
+theorem State.ZonesOk.brawl {s : State} {who : Side} {z : SetStat} {k : Fight} {src : Option Source}
+    (h : s.ZonesOk) : (s.brawl who z k src).ZonesOk := by
+  unfold State.brawl
+  dsimp only
+  generalize (if k.foe = true then who.other else who) = side
+  split
+  · split
+    · exact h
+    · split
+      · exact State.ZonesOk.players h rfl rfl
+      · exact State.ZonesOk.updateMonster (fun _ => rfl) (State.ZonesOk.players h rfl rfl)
+  · exact h
+
 theorem State.ZonesOk.applySet {s : State} {who : Side} {z : SetStat} {r : Option Ref} {src : Option Source}
     (h : s.ZonesOk) : (s.applySet who z r src).ZonesOk := by
   have hm := fun side => State.setMon_id s who side z
@@ -1184,8 +1198,9 @@ theorem State.ZonesOk.applySet {s : State} {who : Side} {z : SetStat} {r : Optio
     · exact State.ZonesOk.updateMonsters (hm _) h
     · exact State.ZonesOk.updateMonsters (hm _) h
     · exact State.ZonesOk.updateMonsters (hm _) (State.ZonesOk.updateMonsters (hm _) h)
+  · exact h.brawl
   · exact State.ZonesOk.updateMonster (hm _) (State.ZonesOk.updateMonster (hm _) h)
-  · rename_i t x _
+  · rename_i t x _ _
     split
     · rename_i side m _
       split
@@ -2156,11 +2171,21 @@ theorem State.ZonesOk.afterBattle {s : State} {lost : List Lost} (h : s.ZonesOk)
     · exact State.ZonesOk.players h rfl rfl
     · exact h
 
+/-- 进入伤害计算之前（`State.enterCalc`）：场上的卡不变 -/
+theorem State.ZonesOk.enterCalc {s : State} (b : Attack) (h : s.ZonesOk) : (s.enterCalc b).ZonesOk := by
+  unfold State.enterCalc
+  split
+  · exact State.ZonesOk.players (t := s.openStep b)
+      (State.ZonesOk.modifyPlayer (side := .mine) (f := (·.spend 1)) (fun _ => rfl) (fun _ => rfl) h) rfl rfl
+  · exact State.ZonesOk.players h rfl rfl
+
 /-- 伤害步骤开始时：场上的卡不变 -/
 theorem State.ZonesOk.battleStart {s : State} (b : Attack) (h : s.ZonesOk) : (s.battleStart b).ZonesOk := by
-  unfold State.battleStart State.toDamageCalc
+  unfold State.battleStart
   dsimp only
-  split <;> exact State.ZonesOk.players h rfl rfl
+  split
+  · exact h.enterCalc b
+  · exact State.ZonesOk.players h rfl rfl
 
 /-- 重新选择攻击对象的窗口打开：场上的卡不变 -/
 theorem State.ZonesOk.replay {s : State} (h : s.ZonesOk) : s.replay.ZonesOk :=
@@ -2191,6 +2216,9 @@ theorem State.ZonesOk.afterChain {s : State} (h : s.ZonesOk) : s.afterChain.Zone
               · exact h.realign _
               · exact State.ZonesOk.battleStart _ h
             · exact State.ZonesOk.players h rfl rfl
+        · split
+          · exact h.enterCalc b
+          · exact State.ZonesOk.endDamageStep h
         · split
           · exact State.ZonesOk.players h rfl rfl
           · exact State.ZonesOk.endDamageStep h

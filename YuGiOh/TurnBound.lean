@@ -83,7 +83,8 @@ import YuGiOh.Solver
   结算完之后留着的 2 没有了；
 * 宣言攻击：剩余攻击次数减一（-33），打开窗口（+2），这次攻击留着 30（`AttackStep.weight`），分给战斗里诱发的效果
   （每个 4；战斗的两只怪兽在每个时点最多各诱发 1 个，`State.clashFires_weight`）：
-  「伤害步骤开始时」最多 8，剩下 22（`State.battleStart_budget`）；进入伤害计算的窗口（+2），剩下 20；
+  「伤害步骤开始时」最多 8，剩下 22（`State.battleStart_budget`）；伤害计算之前的窗口（`Event.damageStep`，+2）用 1 次
+  `Player.effectsLeft`（90）付（`State.openStep_budget`）；进入伤害计算的窗口（+2），剩下 20；
   「给与对方战斗伤害时」最多 4、「伤害计算后」最多 8，剩下 8；「伤害步骤结束时」最多 8，剩下 0。
   被攻击的怪兽一回合里可以在很多次战斗里诱发效果，所以不能像别的诱发效果那样由怪兽自己留着预算；
   这也是一次攻击要算 33 的原因；手卡、卡组的卡算 82，是因为特殊召唤的怪兽最多带来 78（它自己 4，2 次攻击 66，
@@ -220,7 +221,7 @@ def chainWeight (ls : List Link) : Nat := (ls.map Link.weight).sum
 /-- 进行中的攻击到了这一步还留着的预算（见文件开头「宣言攻击」）：给之后的时点诱发的效果（每个 4）和伤害计算的窗口（2） -/
 def AttackStep.weight : AttackStep → Nat
   | .declared => 30
-  | .started => 22
+  | .started | .opened => 22
   | .damageCalc => 20
   | .battled => 8
   | .ended => 0
@@ -2170,6 +2171,39 @@ theorem State.setBoth_core (s : State) (z : SetStat) (t : Nat) (m : Monster) (x 
     · rfl
   · rfl
 
+/-- 换成进行中的攻击 `b`：预算里只有这次攻击留着的变了 -/
+theorem State.setBattle_core (t : State) (b : Attack) :
+    ({ t with battle := some b } : State).core + t.battleBudget = t.core + b.step.weight := by
+  simp only [State.core, State.battleBudget]
+  omega
+
+/-- 攻击力·守备力的变化（`Monster.stats`）不改变潜力 -/
+theorem Monster.stats_pot (m v : Monster) (ws : List Ward) (xs : List (Side × Immune)) :
+    (m.stats v ws xs).pot = m.pot := rfl
+
+/-- 这次战斗 `who` 一方不受战斗伤害（`Attack.becalm`）：这次攻击留着的预算不变 -/
+theorem Attack.becalm_step (b : Attack) (who : Side) : (b.becalm who).step = b.step := by cases who <;> rfl
+
+/-- 伤害步骤里对战斗的怪兽的效果（`State.brawl`）：预算不变 -/
+theorem State.brawl_core (s : State) (who : Side) (z : SetStat) (k : Fight) (src : Option Source) :
+    (s.brawl who z k src).core = s.core := by
+  unfold State.brawl
+  dsimp only
+  generalize (if k.foe = true then who.other else who) = side
+  split
+  · rename_i b m hb _
+    have hs : s.battleBudget = b.step.weight := by simp only [State.battleBudget, hb]
+    split
+    · rfl
+    · split
+      · simp only [State.core, State.battleBudget, hb]
+      · refine (State.updateMonster_core _ _ _ _ fun y => Monster.stats_pot y _ _ _).trans ?_
+        have := State.setBattle_core s
+          { b.settle m.id z.atk z.dfn with guards := if k.safe = true then m.id :: b.guards else b.guards }
+        simp only [Attack.settle] at this ⊢
+        omega
+  · rfl
+
 /-- 「攻击力变成……」（`Effect.setStat`）结算时预算不会增加 -/
 theorem State.applySet_core (s : State) (who : Side) (z : SetStat) (r : Option Ref) (src : Option Source) :
     (s.applySet who z r src).core ≤ s.core := by
@@ -2184,9 +2218,10 @@ theorem State.applySet_core (s : State) (who : Side) (z : SetStat) (r : Option R
     · exact hs _ _ _
     · exact hs _ _ _
     · exact Nat.le_trans (hs _ _ _) (hs _ _ _)
+  · exact Nat.le_of_eq (State.brawl_core _ _ _ _ _)
   · exact Nat.le_trans (State.updateMonster_core_le _ _ _ _ (fun m => State.setMon_pot_le _ _ _ _ m))
       (State.updateMonster_core_le _ _ _ _ (fun m => State.setMon_pot_le _ _ _ _ m))
-  · rename_i t x _
+  · rename_i t x _ _
     split
     · rename_i side m _
       split
@@ -3797,7 +3832,7 @@ theorem State.resolveSafe_core (s : State) (who : Side) (e : Effect) (r : Option
     simp only [State.resolve]
     split
     · rename_i b hb
-      simp only [State.core, State.battleBudget, hb]
+      simp only [State.core, State.battleBudget, hb, Attack.becalm_step]
       omega
     · core_le
   | shieldDraw n =>
@@ -3805,7 +3840,7 @@ theorem State.resolveSafe_core (s : State) (who : Side) (e : Effect) (r : Option
     refine State.core_modifyPlayer (fun p => Player.draw_weight p _) ?_
     split
     · rename_i b hb
-      simp only [State.core, State.battleBudget, hb]
+      simp only [State.core, State.battleBudget, hb, Attack.becalm_step]
       omega
     · core_le
   | zeroAttacker =>
@@ -4912,12 +4947,6 @@ theorem State.fightHeld_wc (s : State) (b : Attack) (a d : Monster) : (s.fightHe
       | refine State.wc_battleMark ?_
       | refine State.wc_flipTo ?_)
 
-/-- 换成进行中的攻击 `b`：预算里只有这次攻击留着的变了 -/
-theorem State.setBattle_core (t : State) (b : Attack) :
-    ({ t with battle := some b } : State).core + t.battleBudget = t.core + b.step.weight := by
-  simp only [State.core, State.battleBudget]
-  omega
-
 /-- 「伤害计算后」的效果要诱发的时候的伤害计算（`State.strike`）：「给与对方战斗伤害时」的效果最多 4，
 这次攻击留着的从 20 变成 8 -/
 theorem State.strike_core (s : State) (b : Attack) (hb : s.battle = some b) (hstep : b.step = .damageCalc) :
@@ -5297,6 +5326,54 @@ theorem State.toDamageCalc_budget (s : State) (b : Attack) (hb : s.battle = some
     at hwb ⊢
   omega
 
+/-- 用掉 `n` 次「会让局面变大的效果」：每次 -90 -/
+theorem Player.spend_weight (p : Player) {n : Nat} (h : n ≤ p.effectsLeft) :
+    (p.spend n).weight + 90 * n = p.weight := by
+  simp only [Player.spend, Player.weight]
+  omega
+
+theorem State.spend_core (s : State) (side : Side) {n : Nat} (h : n ≤ (s.player side).effectsLeft) :
+    (s.modifyPlayer side (·.spend n)).core + 90 * n = s.core := by
+  have := Player.spend_weight _ h
+  cases side <;> simp only [State.core, State.modifyPlayer, State.player, State.battleBudget] at this ⊢ <;> omega
+
+theorem State.openWindow_budget (s : State) (ev : Event) (hev : windowWeight (some ev) = 0 := by rfl) :
+    (s.openWindow ev).budget ≤ s.core + chainWeight s.chain + 2 := by
+  have := State.windowBudget_le (s.openWindow ev)
+  have hc : (s.openWindow ev).core ≤ s.core := by
+    simp only [State.core, State.openWindow, State.battleBudget, hev]
+    omega
+  have h : (s.openWindow ev).budget = (s.openWindow ev).core + chainWeight s.chain + (s.openWindow ev).windowBudget :=
+    rfl
+  omega
+
+/-- 打开伤害步骤里、伤害计算之前的窗口（`State.openStep`，2）：用 1 次 `Player.effectsLeft` 付 -/
+theorem State.openStep_budget (s : State) (b : Attack) (hb : s.battle = some b) (hstep : 22 ≤ b.step.weight)
+    (hch : s.chain = []) (he : s.me.effectsLeft ≠ 0) : (s.openStep b).budget ≤ s.core := by
+  have key : ∀ u : State, u.chain = [] → u.battleBudget = b.step.weight → u.core + 90 * 1 = s.core →
+      (({ u with battle := some { b with step := .opened } } : State).openWindow .damageStep).budget ≤ s.core := by
+    intro u h1 h2 h3
+    have h4 := State.openWindow_budget ({ u with battle := some { b with step := .opened } } : State) .damageStep
+    have h5 := State.setBattle_core u { b with step := .opened }
+    have h6 : AttackStep.opened.weight = 22 := rfl
+    have h7 : chainWeight ({ u with battle := some { b with step := .opened } } : State).chain = 0 := by
+      rw [show ({ u with battle := some { b with step := .opened } } : State).chain = [] from h1, chainWeight_nil]
+    rw [h7] at h4
+    rw [h2, h6] at h5
+    omega
+  exact key _ hch (by simp only [State.battleBudget, State.modifyPlayer, hb])
+    (State.spend_core s .mine (n := 1) (Nat.one_le_iff_ne_zero.2 he))
+
+/-- 伤害步骤开始时的效果处理完了（`State.enterCalc`）：打开伤害计算之前或者伤害计算时的窗口，预算不会增加 -/
+theorem State.enterCalc_budget (s : State) (b : Attack) (hb : s.battle = some b) (hstep : 22 ≤ b.step.weight)
+    (hch : s.chain = []) : (s.enterCalc b).budget ≤ s.core := by
+  unfold State.enterCalc
+  split
+  · rename_i h
+    simp only [State.stepReady, Bool.and_eq_true, bne_iff_ne, ne_eq] at h
+    exact s.openStep_budget b hb hstep hch h.1
+  · exact s.toDamageCalc_budget b hb hstep hch
+
 /-- 有诱发了的效果时窗口不算预算（决斗结束了也一样） -/
 theorem State.openTriggers_budget_of (s : State) (h : s.pending.isEmpty = false) (dmg : Bool)
     (hw : windowWeight s.window = 0) : (s.openTriggers dmg).budget = s.core + chainWeight s.chain := by
@@ -5317,13 +5394,13 @@ theorem State.addPending_ne_nil {t : State} {ps : List Pend} (h : ps.isEmpty = f
   | cons _ _ => rfl
 
 /-- 伤害步骤开始时（`State.battleStart`）：诱发的效果最多 8，用的是这次攻击留着的（从 30 变成 22）；
-诱发了效果时打开的窗口不算预算。没有诱发的话直接进入伤害计算前的窗口 -/
+诱发了效果时打开的窗口不算预算。没有诱发的话进入伤害计算之前（`State.enterCalc`） -/
 theorem State.battleStart_budget (s : State) (b : Attack) (hb : s.battle = some b) (hstep : b.step = .declared)
     (hw : s.window = none) (hch : s.chain = []) : (s.battleStart b).budget ≤ s.core := by
   unfold State.battleStart
   dsimp only
   split
-  · exact s.toDamageCalc_budget b hb (by rw [hstep]; decide) hch
+  · exact s.enterCalc_budget b hb (by rw [hstep]; decide) hch
   · rename_i h
     have hp := State.addPending_ne_nil (t := { s with battle := some { b with step := .started } })
       (Bool.not_eq_true _ ▸ h)
@@ -5389,16 +5466,6 @@ theorem State.concludes_wc (t : State) (b : Attack) (a d : Option Monster) :
   dsimp only
   split <;> exact ⟨h2.1.trans h.1, h2.2.1.trans h.2.1⟩
 
-theorem State.openWindow_budget (s : State) (ev : Event) (hev : windowWeight (some ev) = 0 := by rfl) :
-    (s.openWindow ev).budget ≤ s.core + chainWeight s.chain + 2 := by
-  have := State.windowBudget_le (s.openWindow ev)
-  have hc : (s.openWindow ev).core ≤ s.core := by
-    simp only [State.core, State.openWindow, State.battleBudget, hev]
-    omega
-  have h : (s.openWindow ev).budget = (s.openWindow ev).core + chainWeight s.chain + (s.openWindow ev).windowBudget :=
-    rfl
-  omega
-
 /-- 有诱发了的效果时打开的窗口不算预算（处理完它们之后窗口才重新开始） -/
 theorem State.openWindow_pending (s : State) (ev : Event) (h : s.pending ≠ [])
     (hev : windowWeight (some ev) = 0 := by rfl) : (s.openWindow ev).budget ≤ s.core + chainWeight s.chain := by
@@ -5461,17 +5528,6 @@ theorem State.finishCalc_budget (s0 : State) (b : Attack) (hw0 : s0.window = non
     (b.target.bind s0.opp.monster?) (s0.battleLost b) (hf.1.trans hw0) (hf.2.1.trans hch0)
   unfold State.finishCalc
   omega
-
-/-- 用掉 `n` 次「会让局面变大的效果」：每次 -90 -/
-theorem Player.spend_weight (p : Player) {n : Nat} (h : n ≤ p.effectsLeft) :
-    (p.spend n).weight + 90 * n = p.weight := by
-  simp only [Player.spend, Player.weight]
-  omega
-
-theorem State.spend_core (s : State) (side : Side) {n : Nat} (h : n ≤ (s.player side).effectsLeft) :
-    (s.modifyPlayer side (·.spend n)).core + 90 * n = s.core := by
-  have := Player.spend_weight _ h
-  cases side <;> simp only [State.core, State.modifyPlayer, State.player, State.battleBudget] at this ⊢ <;> omega
 
 /-- 重新选择攻击对象（`State.replay`）：窗口（3 + 2）用 1 次 `Player.effectsLeft` 付 -/
 theorem State.replay_budget (s : State) (hch : s.chain = []) (he : s.me.effectsLeft ≠ 0) :
@@ -5538,6 +5594,10 @@ theorem State.afterChain_budget (s0 : State) (hw0 : s0.window = none) (hch0 : s0
                 exact State.realign_budget s0 b hb hch0 hm.2
               · exact State.battleStart_budget s0 b hb hstep hw0 hch0
             · exact State.noBattle_budget s0 hw0 hch0
+        · rename_i hstep
+          split
+          · exact State.enterCalc_budget s0 b hb (by rw [hstep]; decide) hch0
+          · exact State.endDamageStep_budget s0 b hw0 hch0
         · rename_i hstep
           split
           · exact State.toDamageCalc_budget s0 b hb (by rw [hstep]; decide) hch0

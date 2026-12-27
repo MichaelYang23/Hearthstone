@@ -56,7 +56,8 @@
 * **响应窗口**：通常召唤、反转召唤成功时，同调、超量、连接召唤成功时，宣言攻击时，进入战斗阶段时，伤害计算时，以及发动卡的时候。
   回合玩家先得到优先权；双方连续放弃之后，连锁从最后加入的开始结算；
 * **咒文速度**：通常魔法（以及永续、装备、场地魔法）是 1，速攻魔法、通常陷阱、永续陷阱、手坑是 2，
-  反击陷阱是 3；只能用速度不低于连锁上最后一张卡的卡来连锁；伤害步骤里只能发动「伤害计算时」的效果和反击陷阱；
+  反击陷阱是 3；只能用速度不低于连锁上最后一张卡的卡来连锁；伤害步骤里能发动的只有写着伤害步骤、伤害计算时的效果
+  （`Brawl`）和反击陷阱；
 * **留在场上的卡**：永续魔法、装备魔法、场地魔法、永续陷阱结算之后表侧表示留在魔法与陷阱区，
   它们的持续效果（`Aura`）一直生效：攻击力、守备力的修正（装备卡、场地魔法），给与贯穿，
   「不能宣言攻击」（超重力网、和平使者），束缚（六芒星之咒缚：不能攻击、不能改变表示形式）。
@@ -292,7 +293,12 @@
   这时处理的别的效果都不看怪兽现在的攻击力。被攻击的里侧守备表示的怪兽
   在伤害计算时才翻开（ygopro 在伤害计算前的时点之前就翻开），所以「和表侧表示的光属性怪兽战斗的场合」在伤害计算前的
   时点还不算；这个时点能发动的效果也都不看攻击的怪兽的攻击力（栗子球的发动条件按翻开之后的伤害计算算）。
-* 伤害步骤里只能发动「伤害计算时」的效果和反击陷阱（真实游戏里还可以发动改变攻击力、守备力的效果）。
+  看战斗的是哪一只怪兽的效果（`Brawl`、`State.unveiled`；黑羽-月影之卡鲁特、注射天使 莉莉）按翻开之后的样子看它。
+* 伤害步骤里能发动的只有写着伤害步骤、伤害计算时的效果（`Brawl`、`Trigger.damageCalc`、`Trigger.hurt`）和反击陷阱。
+  真实游戏里突进、收缩这样改变攻击力、守备力的卡在伤害计算之前也能发动，模型里不能。
+* 伤害计算之前的窗口（`Event.damageStep`）只在有能发动的效果的时候才打开（`State.stepReady`、`State.enterCalc`），
+  每打开一次用掉 1 次 `Player.effectsLeft`；窗口里只有一条连锁。ygopro 在伤害步骤开始时（翻开攻击对象之前）、那里的连锁
+  处理完以后也问能不能发动，模型不问，伤害步骤开始时的诱发效果的连锁里也不能连锁这样的效果。
 * 「攻击力变成……」（`Effect.setStat`）：右手持盾左手持剑换的是结算时场上表侧表示的怪兽；ygopro 在发动时就定下是哪些怪兽
   （`Duel.SetTargetCard`，不算取对象），连锁上新出现的怪兽不换。魔弹-交叉统治者可以以攻击力、守备力都是 0 而且没有效果
   可以无效的怪兽为对象（ygopro 不行）；这样的怪兽什么也不会变，对结果没有影响。
@@ -899,6 +905,24 @@ structure Chaining where
   kin : Bool := false
   deriving Repr, DecidableEq
 
+/-- 自己的怪兽战斗的伤害步骤里才能发动的时点（`Trigger.brawl`、`State.brawlOk`）。攻击对象是里侧表示的话，这时已经翻开了
+（`State.brawler`）。黑羽-月影之卡鲁特、欧尼斯特、突进战士 -/
+structure Brawl where
+  /-- 真：伤害计算时（`Event.damageCalc`；ygopro 的 `EVENT_PRE_DAMAGE_CALCULATE`）；假：伤害步骤开始到伤害计算之前
+  （`Event.damageStep`；ygopro 的 `EFFECT_FLAG_DAMAGE_STEP`、`not Duel.IsDamageCalculated()`） -/
+  late : Bool := true
+  /-- 战斗的自己的怪兽要满足 `f`；`none` 的话不看有没有自己的怪兽在战斗（炸药人） -/
+  f : Option MonsterFilter := none
+  /-- 和对方的怪兽战斗（直接攻击不行） -/
+  foe : Bool := true
+  /-- `some true`：自己的怪兽攻击时；`some false`：对方的怪兽攻击时。跃跃节奏、牙城守护者 -/
+  atk : Option Bool := none
+  /-- 战斗的自己的怪兽的攻击力比对方的怪兽低。九十九斩 -/
+  weaker : Bool := false
+  /-- 自己要受到战斗伤害（`State.takesBattleDamage`）。炸药人、救援隔行人 -/
+  hurt : Bool := false
+  deriving Repr, DecidableEq
+
 /-- 卡的效果什么时候能发动（「对方」都是相对于发动的一方） -/
 inductive Trigger where
   /-- 没有条件：伤害步骤以外，有优先权的任何时候。通常陷阱、速攻魔法 -/
@@ -940,6 +964,8 @@ inductive Trigger where
   /-- 伤害计算时（`Event.damageCalc`），自己要受到 `n` 以上的战斗伤害（哪一方的回合都可以；`State.hurtAtLeast`）。
   体力增强剂 超级Z（ygopro：`Duel.GetBattleDamage(tp)>=2000`） -/
   | hurt (n : Nat)
+  /-- 自己的怪兽战斗的伤害步骤里、伤害计算之前或者伤害计算时（`Brawl`）。黑羽-月影之卡鲁特、突进战士 -/
+  | brawl (b : Brawl)
   /-- 连锁上最后一环是 `k` 这样的发动时（`Chaining`）。陷阱干扰阵、铠甲破坏、魔力终了宣告、反击反击、威风堂堂 -/
   | chaining (k : Chaining)
   /-- 对方的主要阶段（`battle` 为真时：对方的战斗阶段），别的和 `free` 一样：这一回合只有对手能发动。
@@ -1234,6 +1260,9 @@ structure FieldFilter where
   `Effect.destroyCard` 不看它）。亚马逊灵术师（表侧表示的「亚马逊」卡）、吓灼之魔神（表侧表示的炎属性怪兽）、
   狱炎诅咒之龙（场地魔法，盖放的也可以） -/
   card : Option CardFilter := none
+  /-- 不是以卡为对象，而是发动效果的这只怪兽自己（`TrigEffect.aboutSelf`），只用在 `Effect.bounce` 里。
+  欧尼斯特（「让场上的表侧表示的这张卡回到手卡」） -/
+  me : Bool := false
   deriving Repr, DecidableEq
 
 /-- 不取对象、把场上符合条件的卡全部破坏的效果（`Effect.sweep`）的范围：自己（`mine`）、对方（`opp`）场上，
@@ -1481,6 +1510,34 @@ inductive LvVal where
   | sum
   deriving Repr, DecidableEq
 
+/-- 伤害步骤里战斗的怪兽的攻击力·守备力上升多少（`Fight.gain`，`State.gainOf`；结算时算） -/
+inductive Gain where
+  /-- `n`。黑羽-月影之卡鲁特（1400） -/
+  | flat (n : Nat)
+  /-- 和它战斗的对方怪兽现在的攻击力。欧尼斯特 -/
+  | foe
+  /-- 它原本的攻击力。淘气仙星·卡罗贝恩 -/
+  | orig
+  /-- 双方基本分的差。九十九斩 -/
+  | lpGap
+  deriving Repr, DecidableEq
+
+/-- 伤害步骤里对战斗的怪兽的效果（`SetWho.fight`、`State.brawl`；不取对象）：`SetStat.atk`、`SetStat.dfn` 的数值变成 `SetStat.val`，
+再上升 `gain` -/
+structure Fight where
+  /-- 变化的是战斗的对方怪兽（假：自己的怪兽）。幻奏的音女 丝可尔 -/
+  foe : Bool := false
+  gain : Option Gain := none
+  /-- `gain` 让攻击力上升吗 -/
+  up : Bool := true
+  /-- `gain` 让守备力上升吗。宝石商人、牙城守护者 -/
+  dfn : Bool := false
+  /-- 只在这次伤害计算时（`Attack.briefs`）；假的话直到回合结束 -/
+  brief : Bool := false
+  /-- 那只怪兽不会被这次战斗破坏（`Attack.guards`）。苍天之捷特、守卫竹篱、护盾战士 -/
+  safe : Bool := false
+  deriving Repr, DecidableEq
+
 /-- 「攻击力变成……」的是哪些怪兽（`SetStat.who`） -/
 inductive SetWho where
   /-- 以场上 1 只满足 `f` 的表侧表示怪兽为对象 -/
@@ -1493,6 +1550,8 @@ inductive SetWho where
   /-- 被攻击的自己的怪兽（表侧表示；攻击怪兽也要在场上），变成攻击怪兽的数值（ygopro：两只都 `CreateEffectRelation`）。
   神圣之铠 -反射镜甲- -/
   | attacked
+  /-- 进行中的战斗里战斗的怪兽（`Fight`、`State.brawl`；没有对象，结算时看）。黑羽-月影之卡鲁特、突进战士 -/
+  | fight (k : Fight)
   deriving Repr, DecidableEq
 
 /-- 「攻击力变成……」（`Effect.setStat`；ygopro 的 `EFFECT_SET_ATTACK_FINAL`、`EFFECT_SET_BASE_ATTACK_FINAL`）：`who` 的
@@ -2103,9 +2162,10 @@ def Effect.aimsEvent : Effect → Bool
 def Effect.aims : Effect → Bool
   | .setStat z => z.targeted
   | .pump _ | .toFaceDown | .toAttack | .repos .. | .reborn .. | .removeSpellTrap _ | .attach .. | .destroyMonster ..
-  | .destroyCard .. | .destroyCards .. | .bounce _ | .bounceCards .. | .recover .. | .banishGrave _
+  | .destroyCard .. | .destroyCards .. | .bounceCards .. | .recover .. | .banishGrave _
   | .graves _ | .control ..
   | .swap .. | .swapSelf | .sendMonster _ | .jam .. | .halfHurt .. => true
+  | .bounce f => !f.me
   | .ward (.one ..) _ => true
   | e => e.aimsEvent
 
@@ -2841,6 +2901,10 @@ structure QuickAbility where
   ifs : List Control := []
   /-- 这张卡是特殊召唤的（`Monster.sp`）才能发动。封狼雷坊 -/
   special : Bool := false
+  /-- `some true`：战斗的自己的怪兽是这张卡（注射天使 莉莉、熔岩谷炎人）；`some false`：是另外的怪兽（幻想之见习魔导师） -/
+  fight : Option Bool := none
+  /-- 「1 次战斗只能使用 1 次」：同一条连锁上只能发动一次（伤害步骤里的一个窗口只有一条连锁）。注射天使 莉莉 -/
+  perBattle : Bool := false
   deriving Repr, DecidableEq
 
 /-- 这只怪兽的这个诱发即时效果这回合只能发动一次：「1 回合 1 次」或者「这个卡名的效果 1 回合只能使用 1 次」，
@@ -4284,6 +4348,9 @@ structure Card where
   /-- 「这个卡名的各效果 1 回合各能使用 1 次」的卡，模型里只有发动这一个效果（别的效果在结束阶段）：发动被无效了也算用过
   （`Card.refunds`）。魔女术的创造、白之烙印 -/
   usedUp : Bool := false
+  /-- 怪兽从手卡发动的效果（`MonsterSpec.handTrap`，要有 `once`）和它别的效果 1 回合只能有 1 次使用其中任意 1 个：和从手卡
+  把自己特殊召唤的效果一起数（淘气仙星·卡罗贝恩），和它在场上发动的诱发即时效果也一起数。用过别的就不能从手卡发动（`State.shareUsed`），从手卡发动过就不能用别的（`Card.lockKey`） -/
+  share : Bool := false
   deriving Repr, DecidableEq
 
 /-- 这回合的一次特殊召唤：特殊召唤时的样子（`Monster.toCard`）和召唤的方法 -/
@@ -4547,6 +4614,9 @@ inductive AttackStep where
   /-- 伤害步骤开始时：战斗的怪兽「伤害步骤开始时」的效果诱发了，正在处理（`State.battleStart`）。
   没有诱发的话不经过这一步 -/
   | started
+  /-- 伤害步骤里、伤害计算之前的窗口（`Event.damageStep`）打开了。没有这时能发动的效果的话不经过这一步
+  （`State.stepReady`） -/
+  | opened
   /-- 伤害计算前，响应伤害计算的窗口 -/
   | damageCalc
   /-- 伤害计算后：「伤害计算后」的效果、反转效果、「给与对方战斗伤害时」的效果诱发了，正在处理；
@@ -4554,6 +4624,15 @@ inductive AttackStep where
   | battled
   /-- 伤害步骤结束时：战斗的怪兽「伤害步骤结束时」的效果诱发了，正在处理（`State.stopFires`）。没有诱发的话不经过这一步 -/
   | ended
+  deriving Repr, DecidableEq
+
+/-- 持续效果（`State.mods`）、「只在伤害计算时」的效果（`Attack.briefs`）对一只怪兽的修正 -/
+structure Mods where
+  atkUp : Nat := 0
+  atkDown : Nat := 0
+  defUp : Nat := 0
+  defDown : Nat := 0
+  piercing : Bool := false
   deriving Repr, DecidableEq
 
 /-- 一次进行中的攻击（怪兽用编号记住） -/
@@ -4564,6 +4643,12 @@ structure Attack where
   step : AttackStep := .declared
   /-- 这次战斗被攻击的一方不受战斗伤害（栗子球） -/
   noDamage : Bool := false
+  /-- 这次战斗攻击的一方不受战斗伤害（炸药人） -/
+  noHurt : Bool := false
+  /-- 「只在这次伤害计算时」的攻击力·守备力变化：怪兽的编号和修正（`State.brief`）。突进战士、注射天使 莉莉 -/
+  briefs : List (Nat × Mods) := []
+  /-- 不会被这次战斗破坏的怪兽的编号（`State.battleGuard`）。苍天之捷特、守卫竹篱 -/
+  guards : List Nat := []
   /-- 攻击对象在伤害计算时才被翻开（伤害计算后才记下，`State.strike`）。棉花糖 -/
   hidden : Bool := false
   /-- 雷魔神-桑迦的效果结算的时候攻击的怪兽的攻击力（`none`：没有结算过）。这次伤害计算时它的攻击力先变成 0，
@@ -4589,6 +4674,16 @@ structure Attack where
   /-- 这是「只再 1 次可以继续攻击」（`State.encore`）的那次攻击：选攻击对象不看攻击次数（ygopro 的 `core.chain_attack`） -/
   chained : Bool := false
   deriving Repr, DecidableEq
+
+/-- 这次战斗 `side` 一方不受战斗伤害吗（`State.hurt`） -/
+def Attack.calm (b : Attack) : Side → Bool
+  | .mine => b.noHurt
+  | .opp => b.noDamage
+
+/-- 这次战斗 `side` 一方不受战斗伤害（`Effect.noBattleDamage`） -/
+def Attack.becalm (b : Attack) : Side → Attack
+  | .mine => { b with noHurt := true }
+  | .opp => { b with noDamage := true }
 
 /-- 表侧表示在场上的这张魔法陷阱卡自己的全部效果：自己发动的（`Card.fieldFx`），然后是诱发的（`Card.fieldTrig`）。
 `Action.activateField` 的 `k`、`SetCard.spent` 数的是这里面的第几个 -/
@@ -4722,6 +4817,8 @@ inductive Event where
   /-- 进入了战斗阶段（`State.toBattle`）；对方在这里还可以发动只能在主要阶段发动的效果，那样的话回合玩家回到主要阶段
   （`State.mainEnd`） -/
   | battleStart
+  /-- 伤害步骤里、伤害计算之前：只有伤害步骤里能发动的效果（`Brawl`）能发动。有这样的效果时才打开（`State.stepReady`） -/
+  | damageStep
   /-- 伤害计算前 -/
   | damageCalc
   /-- 同调、超量、连接、灵摆召唤了编号为 `id` 的怪兽（规则上的特殊召唤；灵摆召唤是召唤的第一只） -/

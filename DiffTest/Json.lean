@@ -37,6 +37,7 @@ def Phase.toJson : Phase → Json
 def AttackStep.toJson : AttackStep → Json
   | .declared => "declared"
   | .started => "started"
+  | .opened => "opened"
   | .damageCalc => "damageCalc"
   | .battled => "battled"
   | .ended => "ended"
@@ -48,6 +49,7 @@ def Event.toJson : Event → Json
   | .replay => "replay"
   | .replayed _ => "replayed"
   | .battleStart => "battleStart"
+  | .damageStep => "damageStep"
   | .damageCalc => "damageCalc"
   | .special _ => "special"
   | .trigger d => if d then "triggerDamageStep" else "trigger"

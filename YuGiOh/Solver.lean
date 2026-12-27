@@ -67,9 +67,10 @@ theorem State.regrip_id {s : State} (h : (s.me.monsters ++ s.opp.monsters).all (
 def TrigEffect.targeted : TrigEffect → Bool
   | .destroyMonster .. | .destroySpellTrap | .destroyCards .. | .pump _ | .destroyCard .. | .banishGrave _
   | .graves _ | .control .. | .repos .. | .recover .. | .reborn .. | .swap .. | .swapSelf
-  | .bounce _ | .bounceCards .. | .toFaceDown
+  | .bounceCards .. | .toFaceDown
   | .sendMonster _ | .jam .. | .halfHurt .. | .ward (.one ..) _ => true
   | .setStat z => z.targeted
+  | .bounce f => !f.me
   | _ => false
 
 def IgnEffect.targeted : IgnEffect → Bool
@@ -79,10 +80,11 @@ def IgnEffect.targeted : IgnEffect → Bool
 
 def Effect.targeted : Effect → Bool
   | .pump _ | .toFaceDown | .toAttack | .reborn .. | .removeSpellTrap _ | .attach .. | .destroyMonster ..
-  | .destroyCard .. | .destroyCards .. | .recover .. | .banishGrave _ | .graves _ | .bounce _ | .bounceCards ..
+  | .destroyCard .. | .destroyCards .. | .recover .. | .banishGrave _ | .graves _ | .bounceCards ..
   | .control _ _
   | .repos .. | .ward (.one ..) _ | .swap .. | .swapSelf | .sendMonster _ | .jam .. | .halfHurt .. => true
   | .setStat z => z.targeted
+  | .bounce f => !f.me
   | _ => false
 
 /-- 回合玩家所有「形式良好」的起动效果的发动：有起动效果的每只怪兽，代价的每种解放（或者取除的超量素材、丢弃的手卡），
@@ -1639,6 +1641,9 @@ theorem TrigEffect.refFor_untargeted {s : State} {who : Side} {e : TrigEffect} {
       | one f => simp [TrigEffect.targeted, SetStat.targeted, hw] at he
       | _ => cases x <;> simp [TrigEffect.toEffect, State.refFor, hw] at h
     | ward to ws => cases to <;> simp_all [TrigEffect.targeted, TrigEffect.toEffect, State.refFor]
+    | bounce f =>
+      cases x <;> simp_all [TrigEffect.targeted, TrigEffect.toEffect, State.refFor, FieldFilter.ok] <;>
+        split at h <;> contradiction
     | _ => simp_all [TrigEffect.targeted, TrigEffect.toEffect, State.refFor]
 
 theorem IgnEffect.eval_targeted {e : IgnEffect} (he : e.targeted = false) (a o : Nat) :
@@ -1807,6 +1812,7 @@ theorem Effect.refFor_untargeted {s : State} {who : Side} {e : Effect} {t : Opti
       | one f => simp [Effect.targeted, SetStat.targeted, hw] at he
       | _ => cases x <;> simp [State.refFor, hw] at h
     | ward w z => cases w <;> simp_all [Effect.targeted, State.refFor]
+    | bounce f => cases x <;> simp_all [Effect.targeted, State.refFor, FieldFilter.ok] <;> split at h <;> contradiction
     | _ => simp_all [Effect.targeted, State.refFor]
 
 theorem State.quickEffect_mem {s x : State} {i : Nat} {t : Option Target} {ds : List Nat}

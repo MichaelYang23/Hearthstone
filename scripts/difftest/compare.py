@@ -48,13 +48,13 @@ TYPE_EXTRA = ocg.TYPE_FUSION | ocg.TYPE_SYNCHRO | ocg.TYPE_XYZ | ocg.TYPE_LINK
 HINT_SELECTMSG = 3
 SELECTIONS = ("SELECT_CARD", "SELECT_TRIBUTE", "SELECT_UNSELECT_CARD", "SELECT_SUM")
 # ygopro's timing hints (TIMING_* in the scripts' constant.lua) that go with the Lean side's response windows
-WINDOW_TIMINGS = {"battleStart": 0x8, "attackDeclared": 0x1000, "replayed": 0x1000, "damageCalc": 0x4000,
-                  "summoned": 0x40 | 0x80 | 0x100, "flipSummoned": 0x100, "special": 0x80}
+WINDOW_TIMINGS = {"battleStart": 0x8, "attackDeclared": 0x1000, "replayed": 0x1000, "damageStep": 0x2000,
+                  "damageCalc": 0x4000, "summoned": 0x40 | 0x80 | 0x100, "flipSummoned": 0x100, "special": 0x80}
 # the order of the timings from the end of Main Phase 1 through one attack: the end of the Main Phase (the
 # opponent's chance when the turn player moves on), the start of the Battle Phase, the attack declaration, the
 # battle step, the damage step, damage calculation, after it
 BATTLE_ORDER = {0x4: 0, 0x8: 0.5, 0x1000: 1, 0x1000000: 2, 0x2000: 4, 0x4000: 5, 0x8000000: 6}
-WINDOW_ORDER = {"battleStart": 0.5, "attackDeclared": 1, "replayed": 1, "damageCalc": 5}
+WINDOW_ORDER = {"battleStart": 0.5, "attackDeclared": 1, "replayed": 1, "damageStep": 4, "damageCalc": 5}
 TIMING_CHAIN_END = 0x8000
 TIMING_MAIN_END = 0x4
 ACTIVATIONS = ("activate", "activateSet", "quick", "ignite", "trigger", "scale", "activateGrave", "activateField",

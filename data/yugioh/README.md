@@ -309,7 +309,18 @@ it can attack once again in a row」（只再 1 次可以继续攻击）是诱�
 「except the turn this card was sent to the GY」是 `notFresh := true`。
 「You can only use 1 "…" effect per turn, and only once that turn」（妖怪筑巢的祠堂）是 `share := true`，「You can only use each effect of "…" once per turn」的魔法·陷阱卡（英豪使者）是 `apart := true`。
 「and if you do」「then」后面的处理和别的效果一样写在 `follow`：武神器-生的「and if you do, its DEF becomes 0」是变成了守备表示才处理（`did := .turned`，对象是同一只怪兽 `on := .same`）。
-代价是把场上的卡解放、送去墓地的，要在特定时点发动的（护盾战士在伤害计算时，机甲忍者 水在攻击宣言时）还没有收录。
+代价是把场上的卡解放、送去墓地的，在攻击宣言时发动的（机甲忍者 水）还没有收录；在伤害计算时发动的（护盾战士）见下一段。
+
+伤害步骤里发动的效果（`BRAWL_WHEN`、`BRAWL_DOES`）：时点是 `.brawl { … }`（`Brawl`），效果是 `.setStat { who := .fight { … }, … }`（`Fight`）。
+「During the Damage Step, when your "Blackwing" monster battles (Quick Effect): You can send this card from your hand to the GY; that monster gains 1400 ATK until the end of this turn.」
+（黑羽-月影之卡鲁特）是 `.brawl { late := false, f := some { series := some "Blackwing" }, foe := false }` 和 `gain := some (.flat 1400)`；
+「battles an opponent's monster」不写 `foe := false`（直接攻击不行），「during damage calculation」不写 `late := false`，「during that damage calculation only」是 `brief := true`；
+「gains ATK equal to the ATK of the opponent's monster it is battling」是 `gain := some .foe`（欧尼斯特），自己的原本攻击力是 `.orig`（淘气仙星·卡罗贝恩），双方基本分的差是 `.lpGap`（九十九斩）；
+「monsters you control cannot be destroyed by this battle」是 `safe := true`（护盾战士、守卫竹篱、黑羽-苍天之捷特）；自己不受战斗伤害的命运英雄 炸药人、救援隔行人要「自己要受到战斗伤害」（`hurt := true`）。
+场上的怪兽的「Once per battle」是 `perBattle := true`，「if this card battles」是 `fight := some true`（注射天使 莉莉、熔岩谷炎人、魔轰神 亚申维尔）。
+欧尼斯特的「You can return this face-up card from the field to the hand.」是 `.bounce { me := true, … }`；
+「You can only use 1 "Trickstar Corobane" effect per turn, and only once that turn」是 `share := true`。
+九十九斩是 `timing := some (.brawl { …, atk := some true, weaker := true })`，双方基本分相同的话不能发动（`ifLP := some (.gap 1)`）。
 
 从手卡、场上、卡组里选卡的代价记为 `.pick { … }`（`PickCost`），魔法、陷阱、把自己特殊召唤的效果都可以用：
 「Send 1 "Orcust" or "World Legacy" monster from your hand or face-up field to the GY」（自奏圣乐的主音）是 `hand := true, field := true`；

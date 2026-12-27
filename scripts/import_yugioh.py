@@ -4837,6 +4837,9 @@ def discard_cost(m: re.Match, k: int = 2) -> str:
 
 
 IGNITION_TEMPLATES = [
+    # Honest (`FieldFilter.me`): not "once per turn"
+    (r"During your Main Phase: You can return this face-up card from the field to the hand\.",
+     lambda m: ign(".trig (.bounce { me := true, spellTraps := false, faceDown := false })")),
     # Sergeant Electro (`TrigEffect.jam`, `Monster.jams`): EFFECT_CANNOT_TRIGGER on the card while this monster is
     # face-up on the field; not a card in the Field Zone
     (ONCE + r"You can target 1 Set card in your opponent's Spell & Trap Zone; while this card is face-up on the field, "
@@ -5571,7 +5574,7 @@ def quick(trigger: str, effect: str, tribute: bool = False, once: bool = False, 
 QUICK_FLAGS = {"once": "", "nameOnce": "", "oppTurn": "对方回合", "myTurn": "自己回合", "attacked": "这张卡被攻击时",
                "special": "这张卡是特殊召唤的",
                "aimed": "以这张卡为对象", "others": "这张卡以外的怪兽的效果", "noHand": "自己没有手卡",
-               "mainOnly": "主要阶段", "forced": "必发", "send": ""}
+               "mainOnly": "主要阶段", "forced": "必发", "send": "", "perBattle": "1 次战斗只能 1 次"}
 
 
 QUICK_TEMPLATES = [
@@ -6228,13 +6231,199 @@ def chain_grave(x: str, do: str) -> dict:
             "myTurn": False} | ({"follow": follow} if follow else {})
 
 
+# Quick effects in the Damage Step that change the battling monsters (`Trigger.brawl`, `SetWho.fight`; `brawl_part`):
+# when (BRAWL_WHEN), what is paid (BRAWL_PAY), what happens (BRAWL_DOES). "During the Damage Step" is
+# EFFECT_FLAG_DAMAGE_STEP with EVENT_FREE_CHAIN and `not Duel.IsDamageCalculated()` (`Brawl.late` is false), "during
+# damage calculation" EVENT_PRE_DAMAGE_CALCULATE. The scripts look at `Duel.GetAttacker()` and `Duel.GetAttackTarget()`;
+# "battles" without "an opponent's monster" is a direct attack too (Blackwing - Kalut the Moon Shadow, Gem-Merchant,
+# `Brawl.foe`), unless what happens needs that monster (Honest).
+BRAWL_GY = r"(?:GY|Graveyard)"
+BRAWL_ZH: dict[str, str] = {}
+# `QuickAbility.fight`
+FIGHT_ZH = {"true": "战斗的是这张卡", "false": "战斗的是别的怪兽"}
+
+
+def brawl(late: bool, f: str | None = None, foe: bool = True, atk: bool | None = None, weaker: bool = False,
+          hurt: bool = False) -> str:
+    """A `Trigger.brawl`, with its Chinese in BRAWL_ZH."""
+    fields = ["late := false"] * (not late) + [f"f := some {f}"] * (f is not None) + ["foe := false"] * (not foe) + \
+        [f"atk := some {str(atk).lower()}"] * (atk is not None) + ["weaker := true"] * weaker + ["hurt := true"] * hurt
+    k = "(.brawl { " + ", ".join(fields) + " })" if fields else "(.brawl {})"
+    who = "" if f is None else "自己的怪兽" if f == "{}" else f"自己的 `{f}` 怪兽"
+    act = {None: "战斗" if not foe else "和对方的怪兽战斗", True: "向对方的怪兽攻击" if foe else "攻击", False: "被攻击"}[atk]
+    zh = [who + act + ("，攻击力比对方的怪兽低" if weaker else "")] * (f is not None) + \
+        ["对方的怪兽攻击"] * (f is None and atk is False) + ["自己要受到战斗伤害"] * hurt
+    BRAWL_ZH[k] = ("伤害计算时" if late else "伤害步骤的伤害计算之前") + (f"（{'，'.join(zh)}）" if zh else "")
+    return k
+
+
+BRAWL_KIND = {"Normal": ".normal", "Fusion": ".fusion", "Synchro": ".synchro", "Xyz": ".xyz", "Link": ".link"}
+
+
+def brawl_who(who: str) -> str:
+    """The `MonsterFilter` of the battling monster of BRAWL_WHEN: "EARTH Normal", "\"Warrior\" Synchro", "face-up"."""
+    who = who.replace("face-up", "").replace("-Type", "").strip()
+    kind = next((k for k in BRAWL_KIND if re.search(rf"\b{k}\b", re.sub(r'"[^"]*"', "", who))), None)
+    left = re.sub(rf"\b{kind}\b(?=[^\"]*$)", "", who).strip() if kind else who
+    if not re.fullmatch(WHO_RE, left + " " if left else ""):
+        raise Unsupported(who)
+    return flux_who(left, type=f"some {BRAWL_KIND[kind]}" if kind else "")
+
+
+BRAWL_WHO = (r"(?:(?:(?P<o1>another|your other)|your|an?) (?P<w>(?:[^:;,]+? )?)[Mm]onster(?: you control)?|"
+             r"(?P<self>this card))")
+BRAWL_WHEN = [
+    # Blackwing - Kalut the Moon Shadow, Gem-Merchant, Master Craftsman Gamil, Honest, Trickstar Corobane,
+    # Gouki Iron Claw
+    (rf"During the Damage Step, when {BRAWL_WHO} battles(?P<foe> an opponent's monster)? \(Quick Effect\): ",
+     {"late": False}),
+    # Constellar Praesepe
+    (rf"(?P<once>Once per turn, )during the Damage Step of either player's turn, when {BRAWL_WHO} is attacking or "
+     r"being attacked: ", {"late": False}),
+    # Lavalval Ignis
+    (rf"If {BRAWL_WHO} attacks or is attacked, during the Damage Step \(in either player's turn\): ", {"late": False}),
+    # Muzurhythm the String Djinn
+    (rf"When {BRAWL_WHO} is attacking(?P<foe> an opponent's monster), during the Damage Step: ",
+     {"late": False, "atk": True}),
+    # Rush Warrior, Apprentice Illusion Magician, Bujingi Crane, Score the Melodious Diva, Shien's Squire, Hedge Guard
+    (rf"During damage calculation(?: \(in either player's turn\)|, in either player's turn)?, (?:if|when) {BRAWL_WHO} "
+     r"(?:battles(?P<foe> an opponent's monster)?|attacks or is attacked)(?: \(Quick Effect\))?: ", {"late": True}),
+    # Rescue Interlacer
+    (rf"During damage calculation, if {BRAWL_WHO} is (?P<foe>attacked) \(Quick Effect\): ",
+     {"late": True, "atk": False}),
+    # Destiny HERO - Dynatag
+    (r"During damage calculation, (?P<hurt>when you would take battle damage) \(Quick Effect\): ", {"late": True}),
+    # Injection Fairy Lily, Fabled Ashenveil
+    (r"(?P<per>Once per battle), (?:during damage calculation, if this card battles|if this card battles, during "
+     r"damage calculation) \(Quick Effect\): ", {"late": True, "me": True}),
+]
+# The card itself: from the hand, or from the hand or the field (`QuickAbility` and hand effect together)
+BRAWL_PAY = [
+    (rf"You can (?:send this card from your hand to the {BRAWL_GY}|discard this card); ", "hand"),
+    (rf"You can send this card from your hand or (?:face-up )?field to the {BRAWL_GY}; ", "both"),
+    (r"You can detach (?P<n>\d) Xyz Material from this card(?P<per> once per battle)?; ", "detach"),
+    (r"You can pay (?P<n>\d+) LP; ", "payLP"),
+    (rf"You can send (?P<n>\d) cards? from your hand to the {BRAWL_GY}; ", "send"),
+]
+BRAWL_MINE = r"(?:that monster(?: you control)?|your(?: battling)? monster|this card|your attacked monster)"
+BRAWL_END = (r"(?:,? until the end of this turn|,? until the End Phase|"
+             r"(?P<brief>,? during that damage calculation only))")
+
+
+def fight(val: str = ".same", atk: bool = True, dfn: bool = False, foe: bool = False, gain: str | None = None,
+          up: bool = True, down: bool = False, brief: bool = False, safe: bool = False, more: str = "") -> str:
+    """The `Effect.setStat` on a battling monster (`Fight`): its ATK (`atk`) and DEF (`dfn`) become `val`, then `gain`
+    is added to its ATK (`up`) and DEF (`down`)."""
+    k = ["foe := true"] * foe + [f"gain := some {gain}"] * bool(gain) + ["up := false"] * (not up) + \
+        ["dfn := true"] * down + ["brief := true"] * brief + ["safe := true"] * safe
+    atk = atk and val != ".same"
+    return ".setStat { who := .fight " + ("{ " + ", ".join(k) + " }" if k else "{}") + f", val := {val}" + \
+        ", atk := false" * (not atk) + ", dfn := true" * dfn + more + " }"
+
+
+BRAWL_DOES = [
+    (rf"{BRAWL_MINE} gains (?P<n>\d+) ATK(?P<d>/DEF)?{BRAWL_END}\.",
+     lambda m: fight(gain=f"(.flat {m['n']})", down=bool(m["d"]), brief=bool(m["brief"]))),
+    (rf"{BRAWL_MINE} gains ATK equal to the ATK of the opponent's monster it is battling{BRAWL_END}\.",
+     lambda m: fight(gain=".foe")),
+    (rf"{BRAWL_MINE} gains ATK equal to its original ATK{BRAWL_END}\.", lambda m: fight(gain=".orig")),
+    (rf"{BRAWL_MINE}'s ATK becomes double its current ATK{BRAWL_END}\.",
+     lambda m: fight(".double", brief=bool(m["brief"]))),
+    (rf"the ATK of your monster becomes double its original ATK{BRAWL_END}\.",
+     lambda m: fight("(.orig 2)", brief=bool(m["brief"]))),
+    (rf"the attacking monster's ATK is doubled{BRAWL_END}\.", lambda m: fight(".double")),
+    # `GetAttack()>0 or GetDefense()>0` of the opponent's monster
+    (rf"change that opponent's monster's ATK and DEF to 0{BRAWL_END}\.",
+     lambda m: fight("(.const 0)", dfn=True, foe=True, more=", nonzero := true")),
+    (r"halve the ATK of that monster you control until the end of this turn, but that monster cannot be destroyed by "
+     r"this battle\.", lambda m: fight(".half", safe=True)),
+    (r"that monster cannot be destroyed by battle this turn\.",
+     lambda m: fight(more=", ward := some { battle := true }")),
+    (r"until the end of this turn, your monster gains (?P<n>\d+) ATK, and if it does, it is unaffected by (?P<by>your "
+     r"opponent's card effects)\.",
+     lambda m: fight(gain=f"(.flat {m['n']})", more=f", immune := some {immune_rec(m['by'])}")),
+    (r"you take no battle damage from that battle\.", lambda m: ".noBattleDamage"),
+    # Destiny HERO - Dynatag: `Duel.Damage(1-tp,1000,REASON_EFFECT,true)` for both, then `Duel.RDComplete`
+    (r"make yourself take no battle damage from that battle, and if you do, each player takes (?P<n>\d+) damage\.",
+     lambda m: (".noBattleDamage", f"{{ next := .fx (.damage {m['n']} {m['n']}) }}")),
+]
+# Older wordings in one sentence: the trigger and the effect, from the hand
+BRAWL_OLD = [
+    # Stronghold Guardian: the attacked monster was in Defense Position (`IsDefensePos()`), a flipped one too
+    (rf"If a Defense Position monster you control is attacked, you can send this card from your hand to the {BRAWL_GY} "
+     r"during the Damage Step to have your attacked monster gain (\d+) DEF until the End Phase\.",
+     lambda m: (brawl(False, "{ defense := some true }", atk=False),
+                fight(gain=f"(.flat {m[1]})", up=False, down=True))),
+    # Blackwing - Jetstream the Blue Sky (the script asks for an opponent's monster in the battle)
+    (rf"During damage calculation, you can send this card from your hand to the {BRAWL_GY} to prevent a (\"[^\"]+\") "
+     r"monster you control from being destroyed by this battle\.",
+     lambda m: (brawl(True, flux_who(m[1])), fight(safe=True))),
+]
+
+
+SPELL_TEMPLATES += [
+    # Tsukumo Slash (`Card.timing`): `a:GetAttack()<d:GetAttack() and Duel.GetLP(tp)~=Duel.GetLP(1-tp)`
+    (r"If a monster you control attacks a monster whose ATK is higher than itself during damage calculation: Your "
+     r"battling monster gains ATK equal to the difference between your LP and your opponent's, during that damage "
+     r"calculation only\.",
+     lambda m: {"timing": brawl(True, "{}", atk=True, weaker=True), "effect": fight(gain=".lpGap", brief=True),
+                "cost": None, "send": False, "cond": ("lp", ".gap 1", "双方的基本分不同")}),
+]
+
+
+def brawl_part(x: str) -> tuple | None:
+    """`quick_part` for the quick effects in the Damage Step: BRAWL_OLD, or a BRAWL_WHEN, a BRAWL_PAY and a
+    BRAWL_DOES."""
+    if hand := match_template(BRAWL_OLD, x):
+        return "hand", (*hand, False), []
+    for pat, more in BRAWL_WHEN:
+        if m := template_re(pat).match(x):
+            break
+    else:
+        return None
+    g = m.groupdict()
+    for pat, pay in BRAWL_PAY:
+        if k := template_re(pat).match(x, m.end()):
+            break
+    else:
+        return None
+    if (effect := next((d(e) for y, d in BRAWL_DOES if (e := template_re(y).fullmatch(x, k.end()))), None)) is None:
+        return None
+    effect, follow = effect if isinstance(effect, tuple) else (effect, None)
+    me = more.get("me") or bool(g.get("self"))
+    foe = bool(g.get("foe")) or "gain := some .foe" in effect or "ward := " in effect
+    hurt = effect == ".noBattleDamage"
+    try:
+        f = None if g.get("hurt") else "{}" if me else brawl_who(g["w"])
+    except Unsupported:
+        return None
+    trigger = brawl(more["late"], f, foe=foe, atk=more.get("atk"), hurt=hurt)
+    if pay == "hand":
+        more = (("follow", f", follow := some {follow}", follow_zh(follow)),) if follow else ()
+        return "hand", (trigger, effect, False) + more, []
+    if (pay == "both") != bool(g.get("o1")) or follow:
+        return None
+    # Lavalval Ignis (RESET_DISABLE, `SetStat.own`); Constellar Praesepe and Muzurhythm have EFFECT_FLAG_CANNOT_DISABLE
+    if me and "brief := true" not in effect:
+        effect = effect.removesuffix(" }") + ", own := true }"
+    cost = {"both": ".self true", "detach": ".detach ", "payLP": ".payLP ", "send": ".discard "}[pay]
+    cost += k["n"] if pay in ("detach", "payLP") else k["n"] + " { sort := .any }" if pay == "send" else ""
+    q = quick(trigger, effect, cost=cost, once=bool(g.get("once")),
+              **({"send": True} if pay == "send" else {}),
+              **({"perBattle": True} if g.get("per") or k.groupdict().get("per") else {}),
+              **({"fight": "true"} if me else {"fight": "false"} if pay == "both" else {}))
+    return ("both", q, (trigger, effect, False), []) if pay == "both" else ("quick", q)
+
+
 # "You can only use ..." right after a quick effect: about that effect alone (Baronne de Fleur: "the previous effect")
 QUICK_ONCE_NAME = r'You can only use (?:this|the previous) effect of "([^"]+)" once per turn\.'
 
 
 def quick_part(c: dict, x: str) -> tuple | None:
     """The quick effect of the sentences `x`: a pair ("quick", `QuickAbility`) from the field, or ("hand", effect,
-    keywords) from the hand (HAND_TRAP_TEMPLATES, HAND_TRAP_CONDS, HAND_TRAP_COSTS)."""
+    keywords) from the hand (HAND_TRAP_TEMPLATES, HAND_TRAP_CONDS, HAND_TRAP_COSTS); in the Damage Step `brawl_part`."""
+    if q := brawl_part(x):
+        return q
     if hand := match_template(HAND_TRAP_TEMPLATES, x):
         return "hand", (*hand, False), []
     if hand := match_template(HAND_TRAP_CONDS, x):
@@ -6265,10 +6454,12 @@ def quick_of(c: dict, text: str) -> tuple[str, tuple | None]:
     each = f' You can only use each effect of "{en}" once per turn.'
     body = text.replace("\n", " ")
     ends = body.endswith(each)
-    sents = sentences(body.removesuffix(each))
+    one = f' You can only use 1 "{en}" effect per turn, and only once that turn.'
+    shares = body.endswith(one)
+    sents = sentences(body.removesuffix(each).removesuffix(one))
     follows = f'You can only use each of the following effects of "{en}" once per turn.'
     for i, x in enumerate(sents):
-        if "Quick Effect" not in x and "either player's turn" not in x:
+        if not any(k in x for k in ("Quick Effect", "either player's turn", "the Damage Step", "damage calculation")):
             continue
         q = quick_part(c, x)
         if q is None:
@@ -6284,10 +6475,17 @@ def quick_of(c: dict, text: str) -> tuple[str, tuple | None]:
             return text, None
         if q[0] == "quick":
             q = "quick", dict(q[1], nameOnce=by_name)
-        elif by_name and q[0] == "hand" and q[1][0].startswith("(.chaining"):
+        elif by_name and q[0] == "hand" and q[1][0].startswith(("(.chaining", "(.brawl")):
             # `Card.once`: the hand effect counts by the name apart from the others (`Card.lockKey`). Ash Blossom &
-            # Joyous Spring, Ghost Belle & Haunted Mansion
+            # Joyous Spring, Ghost Belle & Haunted Mansion, Rush Warrior
             q = "hand", (*q[1][:2], True, *q[1][3:]), q[2]
+        elif shares:
+            # Trickstar Corobane: the hand effect and the one that Special Summons the card itself (`Card.share`)
+            if q[0] != "hand" or len(q[1]) > 3 or "Special Summon this card from your hand" not in rest:
+                return text, None
+            share = ("ctl", ", share := true", "和从手卡特殊召唤自己的效果合起来，按卡名 1 回合 1 次")
+            rest += f' You can only use this effect of "{en}" once per turn.'
+            return rest, ("hand", (*q[1][:2], True, share), q[2])
         elif by_name and not ends or by_name and q[0] == "both":
             return text, None
         return rest + f' You can only use this effect of "{en}" once per turn.' * ends, q
@@ -6710,6 +6908,8 @@ QUICK_WHEN_ZH = {
 
 
 def trigger_zh(t: str) -> str:
+    if t in BRAWL_ZH:
+        return BRAWL_ZH[t]
     if t in QUICK_WHEN_ZH:
         return QUICK_WHEN_ZH[t]
     if t in CHAINING_ZH:
@@ -9014,6 +9214,10 @@ GRAVE_OLD = [
      r"\. Until your opponent's next End Phase, that monster cannot be destroyed by battle, and you take no Battle "
      r"Damage from battles involving it\.",
      f".ward (.one {{ faceDown := true, side := some .mine }} false) {CALM_WARD}"),
+    # Shield Warrior: `Duel.GetAttacker()` or `Duel.GetAttackTarget()` of the player, in a direct attack too
+    (r"During damage calculation, in either player's turn: You can banish this card from your Graveyard; monsters you "
+     r"control cannot be destroyed by this battle\.",
+     (brawl(True, "{}", foe=False), fight(safe=True))),
 ]
 
 
@@ -9168,7 +9372,8 @@ def grave_plain(c: dict, text: str) -> tuple[str, dict | None]:
     """`grave_of` for the wordings of GRAVE_RE and GRAVE_OLD."""
     for r, fx in GRAVE_OLD:
         if m := re.search(r + "$", text):
-            return text[:m.start()].strip(), {"trigger": ".main", "effect": fx, "cost": None, "notFresh": False,
+            when, fx = fx if isinstance(fx, tuple) else (".main", fx)
+            return text[:m.start()].strip(), {"trigger": when, "effect": fx, "cost": None, "notFresh": False,
                                               "once": False, "myTurn": False}
     m = re.search(GRAVE_RE + "$", text)
     # "You can only use each effect of "X" once per turn." (a monster): as in `rise_of`. Starry Knight Rayel
@@ -9222,7 +9427,7 @@ def lean_grave(g: dict) -> str:
 def grave_zh(g: dict) -> str:
     """When the GY effect `g` can be activated, for COVERAGE.md."""
     when = "自己的主要阶段（起动效果）" if g["trigger"] == ".main" else \
-        trigger_zh(g["trigger"]) + "（诱发即时效果）" if g["trigger"] in CHAINING_ZH else \
+        trigger_zh(g["trigger"]) + "（诱发即时效果）" if g["trigger"] in CHAINING_ZH | BRAWL_ZH else \
         "对方怪兽宣言攻击时（诱发即时效果）" if g["trigger"] == "(.attack false)" else \
         "自己的回合（诱发即时效果）" if g["myTurn"] else "对方的回合（诱发即时效果）" if g.get("oppTurn") else \
         "双方的回合（诱发即时效果）"
@@ -11687,8 +11892,10 @@ def classify_monster(c: dict) -> tuple[list[str], tuple[str, str] | None, dict |
         g = ignition_of(rest)
         if g:
             g = dict(g, nameOnce=hard, oath=oath, send=send_cost(rest, g["cost"]))
-            # An effect without a cost must be once per turn, or the turn would never end (see `IgnAbility.bounded`).
-            return ([], None, None, g, None) if g["once"] or hard or g["cost"] != ".none" else None
+            # An effect without a cost that is not once per turn uses `Player.effectsLeft` each time
+            # (`IgnAbility.bounded`): only Honest, which leaves the field.
+            return ([], None, None, g, None) \
+                if g["once"] or hard or g["cost"] != ".none" or "me := true" in g["effect"] else None
         q = match_template(QUICK_TEMPLATES, text)
         if q:
             return [], None, None, None, dict(q, nameOnce=hard)
@@ -12165,7 +12372,7 @@ def cond_lean(cond: str | tuple[str, str, str]) -> str:
 
 
 def cond_zh(cond: str | tuple[str, str, str]) -> str:
-    return COND_ZH[cond] if isinstance(cond, str) else cond[2]
+    return COND_ZH[cond] if isinstance(cond, str) else "" if cond[0] == "follow" else cond[2]
 
 
 # "Activate 1 of these effects; ● ... ● ..." (`Card.alt`, `Card.pick`): the player chooses one of the effects when
@@ -12289,7 +12496,7 @@ def classify_spell(c: dict) -> dict | None:
             return dict({k: v for k, v in x.items() if k != "trigger"}, timing=x["trigger"])
         return None
     if isinstance(r, dict):
-        return dict(r, once=once, oath=oath, cond=cond)
+        return dict(r, once=once, oath=oath, cond=cond or r.get("cond", ""))
     t = as_tuple(r)
     cost = t[1] if len(t) > 1 else None
     if cost and cost.startswith(".banishGY") and c["property"] != "Normal":
@@ -12521,7 +12728,8 @@ def lean_quick(q: dict) -> str:
     """The `QuickAbility` as a Lean structure instance."""
     return (f'{{ trigger := {q["trigger"]}, effect := {q["effect"]}'
             + (f', cost := {q["cost"]}' if q["cost"] != ".none" else "")
-            + "".join(f", {k} := true" for k in QUICK_FLAGS if q.get(k)) + follow_field(q)
+            + "".join(f", {k} := true" for k in QUICK_FLAGS if q.get(k))
+            + (f', fight := some {q["fight"]}' if q.get("fight") else "") + follow_field(q)
             + (q["ifs"][1].replace(", ifControl", ", ifs", 1) if q.get("ifs") else "") + " }")
 
 
@@ -12543,7 +12751,8 @@ def atk_def_zh(c: dict) -> str:
     return f'{c["atk"]}' if "Link" in c.get("typeLine", []) else f'{c["atk"]} / {c["def"]}'
 
 
-def ign_cost_zh(cost: str) -> str:
+def ign_cost_zh(cost: str, send: object = False) -> str:
+    """The cost `cost`; `send`: hand cards are sent to the Graveyard, not discarded."""
     if s := re.fullmatch(r"\.tribute (\d) (.*) true", cost):
         return f"把 {s[1]} 只 `{s[2]}` 送去墓地"
     if cost.startswith(".pick"):
@@ -12554,7 +12763,8 @@ def ign_cost_zh(cost: str) -> str:
     d = re.fullmatch(r"\.detach (\d)", cost)
     h = re.fullmatch(r"\.discard (\d) (.*)", cost)
     if h:
-        return f"丢弃 {h[1]} 张手卡" + ("" if h[2] == "{ sort := .any }" else f" `{h[2]}`")
+        f = "" if h[2] == "{ sort := .any }" else f" `{h[2]}`"
+        return f"把 {h[1]} 张手卡{f and f + ' '}送去墓地" if send else f"丢弃 {h[1]} 张手卡{f}"
     if lp := re.fullmatch(r"\.payLP (\d+)", cost):
         return f"{lp[1]} 基本分"
     if b := re.fullmatch(r"\.bottom (\d) \{ sort := \.any \}", cost):
@@ -12922,7 +13132,9 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
     out += ["", "### 手坑", ""]
     out += table(("卡名", "英文名", "等级", "攻 / 守", "时点", "`Effect`"), [
         (zh_name(c), c["name"]["en"], c["level"], f'{c["atk"]} / {c["def"]}',
-         "，".join(x for x in (trigger_zh(h[0]), cond_zh(h[3]) if len(h) > 3 else "") if x), f"`{h[1]}`")
+         "，".join(x for x in (trigger_zh(h[0]), cond_zh(h[3]) if len(h) > 3 else "",
+                              "按卡名 1 回合 1 次" if h[2] and len(h) == 3 else "") if x),
+         f"`{h[1]}`" + (h[3][2] if len(h) > 3 and h[3][0] == "follow" else ""))
         for c, h in hand])
     out += ["", "### 从手卡发动的起动效果的怪兽", ""]
     out += table(("卡名", "英文名", "等级", "攻 / 守", "条件", "`Effect`", "1 回合 1 次"), [
@@ -12938,7 +13150,7 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
         for c, t in trigs])
     out += ["", "### 起动效果怪兽", ""]
     out += table(("卡名", "英文名", "等级", "攻 / 守", "代价", "`IgnEffect`", "1 回合 1 次", "条件、发动的回合"), [
-        (zh_name(c), c["name"]["en"], level_zh(c), atk_def_zh(c), ign_cost_zh(g["cost"]),
+        (zh_name(c), c["name"]["en"], level_zh(c), atk_def_zh(c), ign_cost_zh(g["cost"], g.get("send")),
          f'`{g["effect"]}`' + follow_zh(g.get("follow")),
          once_zh(g), "、".join(x for x in (g.get("ifZh", ""), "这张卡不能攻击" if g["noAttack"] else "",
                                                                oath_zh(g["oath"]), limit_zh(g.get("limit", ""))) if x))
@@ -12947,8 +13159,9 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
     out += table(("卡名", "英文名", "等级", "攻 / 守", "时点", "`Effect`", "代价", "1 回合 1 次", "条件"), [
         (zh_name(c), c["name"]["en"], level_zh(c), atk_def_zh(c), trigger_zh(q["trigger"]),
          f'`{q["effect"]}`' + follow_zh(q.get("follow")),
-         "解放这张卡" if q["cost"] == ".self" else ign_cost_zh(q["cost"]),
+         "解放这张卡" if q["cost"] == ".self" else ign_cost_zh(q["cost"], q.get("send")),
          once_zh(q), "、".join([x for k, x in QUICK_FLAGS.items() if x and q.get(k)]
+                             + [x for x in [FIGHT_ZH.get(q.get("fight"))] if x]
                              + ([cond_zh(q["ifs"])] if q.get("ifs") else [])))
         for c, q in quicks + extra_quicks])
     def code(x) -> str:
