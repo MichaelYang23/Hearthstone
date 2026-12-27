@@ -836,7 +836,7 @@ class Run:
             elif n != "SELECT_SUM" and len(picks) > q["max"]:
                 picks, used = picks[:q["max"]], used[:q["max"]]
             intent["refs"] = [ref for r, ref in enumerate(intent["refs"]) if r not in used]
-            if intent["what"] == "choice":
+            if intent["what"] in ("choice", "materials (fusion)"):
                 self.chose_at = self.step_no
             if not intent["refs"]:
                 self.plan.remove(intent)
@@ -1268,6 +1268,19 @@ class Run:
             return [("code", self.ctx.code(after[i]), p, HAND) for i in t["hand"]], "discard"
         raise Desync(f"unknown target {t}")
 
+    def far_material(self, x: int, s: dict, side: str, grave_after: dict[str, list[str]]) -> tuple:
+        """The Fusion Material number `x` of `Target.fusion`'s `more` (`matSrc`, YuGiOh/Rules.lean): the opponent's
+        monster x / 6, or a card in a GY, the banished cards, the Deck or the Extra Deck of the player."""
+        i, foe, p = x // 6, "opp" if side == "mine" else "mine", SIDE[side]
+        if x % 6 == 0:
+            return self.monster_ref(foe, i, s)
+        if x % 6 in (1, 2):
+            sd = side if x % 6 == 1 else foe
+            gy = grave_after[sd]
+            return ("code", self.ctx.code(gy[i]), SIDE[sd], GRAVE, gy[:i].count(gy[i]))
+        key, loc = {3: ("banished", REMOVED), 4: ("deck", DECK), 5: ("extra", EXTRA)}[x % 6]
+        return ("code", self.ctx.code(s[side][key][i]), p, loc)
+
     @staticmethod
     def detach(mon: dict, idxs: list[int], side: str, grave_after: dict[str, list[str]]) -> None:
         """The materials number `idxs` of `mon` go to their owners' GYs, where the effect can target them (No. 55)."""
@@ -1503,6 +1516,7 @@ class Run:
             if t["kind"] == "fusion":
                 mats = [("code", self.ctx.code(hand_after[i]), p, HAND) for i in t["hand"]]
                 mats += [self.monster_ref(side, i, s) for i in t["field"]]
+                mats += [self.far_material(x, s, side, grave_after) for x in t["more"]]
                 if mats:  # an effect that Special Summons a Fusion Monster without materials asks for none
                     self.plan.append({"what": "materials (fusion)", "refs": mats})
             if t["kind"] == "ritual":
@@ -2014,6 +2028,12 @@ class Run:
             return f"illegal on both sides ({self.cost_refused})"
         if any(i["refs"] for i in self.plan) and self.q and self.q["name"] in SELECTIONS:
             return "illegal on both sides (ygopro does not offer the card the Lean action names)"
+        if any(i["what"] == "materials (fusion)" and i["refs"] for i in self.plan):
+            return "illegal on both sides (ygopro takes fewer Fusion Materials than the Lean action names)"
+        if isinstance(a.get("target"), dict) and a["target"]["kind"] == "fusion" and self.q and \
+                self.q["name"] in SELECTIONS and self.q.get("player") == p and \
+                not any(m["name"] == "SPSUMMONING" for m in self.duel.log[start:]):
+            return "illegal on both sides (ygopro wants more Fusion Materials than the Lean action names)"
         if self.partial_target and any(i["what"] == "target" and i["refs"] for i in self.plan):
             # several targets in one selection (Twin Twisters): ygopro took the ones it offers, never the rest
             return "illegal on both sides (ygopro does not offer every card the Lean action names as a target)"

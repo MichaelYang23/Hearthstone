@@ -401,9 +401,15 @@ add 1 Level 4 or lower "Photon" monster from your Deck to your hand. You can onl
 from this card, then target 1 Spell/Trap on the field; destroy it.」）；取除之后的效果还是要符合模板（给与伤害、抽卡、检索、
 从卡组特殊召唤、破坏对象，无效魔法陷阱卡的发动）。统计里这些卡也列在起动效果、诱发即时效果的表里。
 类型里有「Tuner」的怪兽（调整）都标上 `tuner := true`。
-融合召唤的魔法卡只收录整段是「Fusion Summon 1 … Fusion Monster from your Extra Deck, using monsters from your hand or field.」
-（融合，记为 `.fusion {} true`）或者「… using monsters you control as Fusion Material.」（只能用场上的怪兽，记为 `.fusion {} false`）的；
-融合怪兽的条件记在第一个参数里（重炼装融合的「Fusion Summon 1 "Metalfoes" Fusion Monster …」是 `{ series := some "Metalfoes" }`）；
+融合召唤的效果由 `fuse` 读，记为 `.fusion f m`：`f` 是融合怪兽的条件（重炼装融合的「Fusion Summon 1 "Metalfoes" Fusion Monster …」是 `{ series := some "Metalfoes" }`），
+`m`（`Melt`）是素材。「using monsters from your hand or field」是默认的（不写），「using monsters you control」（瞬间融合）只有 `srcs := [.field]`。
+别的来源和去向写成几批（`stocks`）：「by banishing Fusion Materials mentioned on it from your field or GY」（奇迹融合）是 `{ srcs := [.field, .grave], to := .banish }`，
+「by shuffling the Fusion Materials listed on it into the Deck, from among …」（雷龙融合）是 `to := .deck`，「using monsters from either field」（超融合）加上 `.foe`；
+「If your opponent controls a monster that was Special Summoned from the Extra Deck, you can also use monsters in your Deck as material」（影依融合）是另外一批 `{ srcs := [.deck], ifs := [...] }`，
+「you can also use 1 "Lunalight" monster in your Deck or Extra Deck as material」（月光融合）再加上 `most := 1`，「If your LP are lower than your opponent's」（幽合-幽鬼融合）是 `behind := true`，
+「if you use "Fallen of Albaz" as Fusion Material from your hand, field, or …」（白之烙印）是 `key`，那张卡可以在哪里是 `keyAt`。
+「including a Dragon monster」（白之烙印）、「including 2 or more DARK monsters you control」（捕食霸种融合）是 `need`、`needs`、`mine`，「using this card you control and other monsters …」（恐龙底座）是 `me := true`，「but it cannot attack directly this turn」（宝石骑士·幽晶原核）是 `lim`。
+把手卡·墓地的这张卡当素材的、可以代替素材的怪兽还不收录。
 瞬间融合末尾的「Destroy it during the End Phase.」在建模的回合之外。
 有效果的仪式怪兽（终焉之王 迪米斯、光子龙之圣骑士）去掉下面说的提示之后，剩下的部分和效果怪兽一样判断。
 没有效果的仪式怪兽（`ritual := true`）收录效果文本只是「You can Ritual Summon this card with "…".」

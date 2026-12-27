@@ -1722,15 +1722,6 @@ def worldDinoWrestling : Card :=
 def goldenCastleOfStromberg : Card :=
   { name := "急流山的金宫", kind := .spell .field .nothing, series := ["Fairy Tale"] }
 
-/-- 幽合-幽鬼融合（Ghost Fusion）· 通常魔法 · 密码 35705817
-
-用不死族怪兽作素材融合召唤；基本分比对方少的场合手卡·卡组·墓地的 1 只也可以除外当素材。
-
-导入不了（素材的来源），这里只写卡名和种类，写成总是不能发动（用例里没有融合怪兽）：用到它的规则只把它从卡组加入手卡。 -/
-def ghostFusion : Card :=
-  { name := "幽合-幽鬼融合", kind := .spell .normal .nothing, series := ["Fusion"],
-    ifControl := [{ count := 99 }] }
-
 /-- 祝福的教会-仪式教堂（Ritual Sanctuary）· 场地魔法 · 密码 95658967
 
 丢弃 1 张魔法卡，把 1 只光属性仪式怪兽或者 1 张仪式魔法卡加入手卡；让墓地的魔法卡回到卡组，把相同等级的 1 只天使族·光属性怪兽特殊召唤。

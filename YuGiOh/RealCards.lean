@@ -10,24 +10,24 @@ import YuGiOh.Basic
 
 * 通常怪兽（灵摆怪兽只收录没有灵摆效果的）：691 张；
 * 仪式怪兽（`MonsterSpec.ritual`）：21 张，其中 6 张有效果（终焉之王 迪米斯……：去掉「可以用……仪式召唤」这样的提示之后，剩下的部分照下面效果怪兽的条件判断，也算在下面的效果怪兽里），其余的效果文本只有这样的提示；
-* 效果只有贯穿、直接攻击、两次攻击（连击战士：主要阶段 1 有 2 环以上的连锁时；人鱼骑士：「海」在场时）、按张数上升或下降攻击力（`StatPer`，破坏之剑士、机械王、姆卡姆卡、秒杀之暗杀者）、给场上的怪兽加减攻击力（`Boost`，总剑司令 加特姆士、超级流星）、不会被战斗破坏（`BattleProof`，翻弄敌人的精灵剑士、旋翼机人；`Shield`，亚马逊女王）、不能成为效果的对象或者不会被效果破坏（`Ward`，荷鲁斯的仆人、异次元龙）、不受……的效果影响（`Exempt`，天下人 紫炎、深海战士）、看条件和数量的持续的攻击力·守备力变化（`Flux`，黑魔术少女）、这张卡进行的战斗中不受战斗伤害（重型战士）、召唤规则的特殊召唤（`Proc`，电子龙、诡术师、熔岩焚烧者）、可以作为 2 只的数量解放（帝王海马）、可以不用解放作召唤（电子鲨）这几种能力的效果怪兽：537 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
+* 效果只有贯穿、直接攻击、两次攻击（连击战士：主要阶段 1 有 2 环以上的连锁时；人鱼骑士：「海」在场时）、按张数上升或下降攻击力（`StatPer`，破坏之剑士、机械王、姆卡姆卡、秒杀之暗杀者）、给场上的怪兽加减攻击力（`Boost`，总剑司令 加特姆士、超级流星）、不会被战斗破坏（`BattleProof`，翻弄敌人的精灵剑士、旋翼机人；`Shield`，亚马逊女王）、不能成为效果的对象或者不会被效果破坏（`Ward`，荷鲁斯的仆人、异次元龙）、不受……的效果影响（`Exempt`，天下人 紫炎、深海战士）、看条件和数量的持续的攻击力·守备力变化（`Flux`，黑魔术少女）、这张卡进行的战斗中不受战斗伤害（重型战士）、召唤规则的特殊召唤（`Proc`，电子龙、诡术师、熔岩焚烧者）、可以作为 2 只的数量解放（帝王海马）、可以不用解放作召唤（电子鲨）这几种能力的效果怪兽：540 张，要求英文效果文本的**每一句**都是这几种能力的固定写法之一；
 * 灵魂怪兽（`MonsterSpec.spirit`）：17 张，已经算在上面和下面的效果怪兽里：「不能特殊召唤」加上「召唤·反转的回合的结束阶段回到手卡」（在建模的回合之外）去掉之后，剩下的部分照上面和下面的条件判断；
 * 二重怪兽（`MonsterSpec.gemini`）：22 张，也算在上面和下面的效果怪兽里：开头两句（场上·墓地当作通常怪兽，可以再度召唤）去掉之后，再度召唤得到的效果照上面和下面的条件判断；
 * 手坑（效果是把这张卡从手卡丢弃或者送去墓地发动的一个诱发即时效果）：21 张；
 * 效果是一个从手卡发动的起动效果（把这张卡从手卡丢弃或者送去墓地，在自己的主要阶段发动；`Trigger.main`）的效果怪兽：20 张（守墓的司令官、电虫……）；
-* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：549 张（反转效果、召唤成功时、反转召唤成功时、召唤·反转时、被战斗破坏时、从场上送去墓地时、战斗破坏对方怪兽时、给与战斗伤害时、被丢弃去墓地时、伤害步骤开始时、伤害计算后、伤害步骤结束时）；
-* 效果是一个起动效果（`IgnAbility`）的效果怪兽：217 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……；「1 回合 1 次：可以把这张卡变成里侧守备表示」的还可以再有一个反转召唤成功时的诱发效果，两边都算）；
-* 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：40 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
-* 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：219 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
-* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：443 张（通常、速攻、永续、装备、场地、仪式魔法）；
-* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：288 张（通常、反击、永续陷阱）；
-* 上面的卡里，最后还有一个在墓地发动的效果（`GraveFx`）的：58 张（银河旋风、马头鬼……）；
-* 上面的怪兽里，还有一个从手卡、墓地把自己特殊召唤的效果（`Rise`）的：84 张（银河战士、僵尸带菌者……；其中 39 张是诱发效果：电子恐龙、异界的棘紫龙……）；
+* 效果是一个诱发效果（`TrigAbility`）的效果怪兽：554 张（反转效果、召唤成功时、反转召唤成功时、召唤·反转时、被战斗破坏时、从场上送去墓地时、战斗破坏对方怪兽时、给与战斗伤害时、被丢弃去墓地时、伤害步骤开始时、伤害计算后、伤害步骤结束时）；
+* 效果是一个起动效果（`IgnAbility`）的效果怪兽：224 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……；「1 回合 1 次：可以把这张卡变成里侧守备表示」的还可以再有一个反转召唤成功时的诱发效果，两边都算）；
+* 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：42 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
+* 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：221 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
+* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：483 张（通常、速攻、永续、装备、场地、仪式魔法）；
+* 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：292 张（通常、反击、永续陷阱）；
+* 上面的卡里，最后还有一个在墓地发动的效果（`GraveFx`）的：64 张（银河旋风、马头鬼……）；
+* 上面的怪兽里，还有一个从手卡、墓地把自己特殊召唤的效果（`Rise`）的：88 张（银河战士、僵尸带菌者……；其中 40 张是诱发效果：电子恐龙、异界的棘紫龙……）；
 * 上面的怪兽里，有表侧表示在场上时看别的卡的诱发效果（`Watch`：别的怪兽召唤、特殊召唤成功，被破坏，对方怪兽攻击宣言……）的：43 张（科技属 超图书馆员、斯巴达咒术师……），另外有一个自己召唤·特殊召唤成功时的第二个诱发效果（`Watch.me`）的：4 张（忍者头领 半藏、神影依·拿非利……）；
 * 上面的怪兽里，有句子只起限制作用（不能作为……的素材 `matBans`、……不能攻击 `lockAttack`·`atkNeed`、不能通常召唤 `sumBars`、场上只能有 1 张 `sole`）或者换一个卡名（`fieldName`、`callName`）的：39 张（救世龙、筮龟、巨龙、秩序守护者、原始电子龙……）；
-* 上面的永续魔法、场地魔法、永续陷阱里，有表侧表示在场上时发动的效果（`FieldFx`）的：26 张（神之居城-瓦尔哈拉、水遁封印式……），有表侧表示在场上时诱发的效果（`FieldTrig`）的：24 张（生还的宝札、银河波动……）；
+* 上面的永续魔法、场地魔法、永续陷阱里，有表侧表示在场上时发动的效果（`FieldFx`）的：27 张（神之居城-瓦尔哈拉、水遁封印式……），有表侧表示在场上时诱发的效果（`FieldTrig`）的：24 张（生还的宝札、银河波动……）；
 * 上面的魔法陷阱卡里，最后还有一个这张卡离场时诱发的效果（`LeaveFx`）的：6 张（黑项链、风魔手里剑……）；
-* 上面的卡里，有的句子只说抽卡阶段、准备阶段或者结束阶段的事（在建模的回合之外），没有写进来的：175 张（其中 47 张怪兽没有别的效果）；其余的句子照上面的条件判断。结束阶段给与对方伤害的卡不收录，因为这个伤害在同一个回合里就能分出胜负。
+* 上面的卡里，有的句子只说抽卡阶段、准备阶段或者结束阶段的事（在建模的回合之外），没有写进来的：185 张（其中 47 张怪兽没有别的效果）；其余的句子照上面的条件判断。结束阶段给与对方伤害的卡不收录，因为这个伤害在同一个回合里就能分出胜负。
 
 手坑、诱发效果、起动效果、诱发即时效果、魔法和陷阱要求英文效果文本**整段**符合一个模板（比如「Draw 2 cards.」）。
 每张卡的标识符由英文名转成驼峰式，`name` 字段是中文名。完整的统计见 `data/yugioh/COVERAGE.md`。
@@ -3940,6 +3940,15 @@ You can Tribute 1 other face-up "Gravekeeper's" monster, then target 1 card your
 def gravekeepersDescendant : Card :=
   { name := "守墓的末裔", kind := .monster { level := 4, atk := 1500, dfn := 1200, race := .spellcaster, attr := .dark, ignition := some { effect := .trig (.destroyCard { side := some .opp }), cost := .tribute 1 { series := some "Gravekeeper's", others := true } } }, series := ["Gravekeeper's"] }
 
+/-- 守墓的灵术师（Gravekeeper's Spiritualist）· 暗属性 · 魔法师族 · 4 星 · 攻 1500 / 守 1500 · 效果怪兽 · 密码 58657303 · 起动效果
+
+这个卡名的效果1回合只能使用1次。
+①：场上有「王家长眠之谷」存在的场合才能发动。魔法师族融合怪兽卡决定的包含场上的这张卡的融合素材怪兽从自己的手卡·场上送去墓地，把那1只融合怪兽从额外卡组融合召唤。
+
+During your Main Phase, if "Necrovalley" is on the field: You can Fusion Summon 1 Spellcaster Fusion Monster from your Extra Deck, using this card you control and other monsters from your hand or field as Fusion Material. You can only use this effect of "Gravekeeper's Spiritualist" once per turn. -/
+def gravekeepersSpiritualist : Card :=
+  { name := "守墓的灵术师", kind := .monster { level := 4, atk := 1500, dfn := 1500, race := .spellcaster, attr := .dark, ignition := some { effect := .trig (.fusion { races := [.spellcaster] } { me := true, kind := .monster }), nameOnce := true, ifs := [{ filter := { name := some "王家长眠之谷", sort := .spell none }, both := true }] } }, series := ["Gravekeeper's"] }
+
 /-- 重力击龙（Gravi-Crush Dragon）· 暗属性 · 龙族 · 6 星 · 攻 2400 / 守 1200 · 效果怪兽 · 密码 9391354 · 起动效果
 
 ①：把自己场上1张表侧表示的永续魔法卡送去墓地，以对方场上1只怪兽为对象才能发动。那只对方怪兽破坏。
@@ -7469,6 +7478,15 @@ At the start of the Damage Step, if this card attacks a face-up Defense Position
 def zubabaKnight : Card :=
   { name := "刷拉拉骑士", kind := .monster { level := 3, atk := 1600, dfn := 900, race := .warrior, attr := .earth, trigger := some { when := (.clash .start (some true)), effect := .destroyFoe [.defense, .faceDown] { faceDown := true }, cond := (.foe [.defense] {}) } }, series := ["Zubaba"] }
 
+/-- 狱炎诅咒之龙（Curse of Dragonfire）· 暗属性 · 龙族 · 5 星 · 攻 2000 / 守 1500 · 效果怪兽 · 密码 7241272 · 诱发效果（通常召唤、特殊召唤成功时） · 起动效果
+
+①：这张卡召唤·特殊召唤成功的场合，以场上1张场地魔法卡为对象才能发动。那张卡破坏。
+②：1回合1次，自己主要阶段才能发动。融合怪兽卡决定的包含这张卡的融合素材怪兽从自己场上送去墓地，把那1只融合怪兽从额外卡组融合召唤。
+
+If this card is Normal or Special Summoned: You can target 1 Field Spell on the field; destroy it. Once per turn: You can Fusion Summon 1 Fusion Monster from your Extra Deck, using monsters you control as Fusion Materials, including this card. -/
+def curseOfDragonfire : Card :=
+  { name := "狱炎诅咒之龙", kind := .monster { level := 5, atk := 2000, dfn := 1500, race := .dragon, attr := .dark, trigger := some { when := (.spSummoned true false), effect := .destroyCards [{ monsters := false, card := some { sort := .spell (some .field) } }] false, optional := true }, ignition := some { effect := .trig (.fusion {} { stocks := [{ srcs := [.field] }], me := true, kind := .monster }), once := true } }, series := ["Curse of Dragon"] }
+
 /-- 死亡骆驼（Des Lacooda）· 地属性 · 不死族 · 3 星 · 攻 500 / 守 600 · 效果怪兽 · 密码 2326738 · 诱发效果（反转召唤成功时） · 起动效果
 
 ①：自己主要阶段才能发动。这张卡变成里侧守备表示（1回合只有1次）。
@@ -7515,6 +7533,16 @@ def galaxySummoner : Card :=
 Once per turn: You can change this card to face-down Defense Position. When this card is Flip Summoned: Target 1 monster your opponent controls; return that target to the hand. -/
 def golemSentry : Card :=
   { name := "番兵石人", kind := .monster { level := 4, atk := 800, dfn := 1800, race := .rock, attr := .earth, trigger := some { when := .flipSummoned, effect := .bounce { spellTraps := false, side := some .opp } }, ignition := some { effect := .trig .turnSet, once := true } } }
+
+/-- 花骑士团的骏马（Horse of the Floral Knights）· 风属性 · 兽族 · 3 星 · 攻 400 / 守 800 · 效果怪兽 · 密码 71736213 · 诱发效果（通常召唤、特殊召唤成功时） · 起动效果
+
+这个卡名的①的效果1回合只能使用1次。
+①：这张卡召唤·特殊召唤成功的场合才能发动。从卡组把1只光属性「圣骑士」怪兽加入手卡。
+②：1回合1次，自己主要阶段才能发动。融合怪兽卡决定的包含场上的这张卡的融合素材怪兽从自己的手卡·场上送去墓地，把那1只融合怪兽从额外卡组融合召唤。
+
+If this card is Normal or Special Summoned: You can add 1 LIGHT "Noble Knight" monster from your Deck to your hand. You can only use this effect of "Horse of the Floral Knights" once per turn. Once per turn, during your Main Phase: You can Fusion Summon 1 Fusion Monster from your Extra Deck, using this card you control and other monsters from your hand or field as Fusion Material. -/
+def horseOfTheFloralKnights : Card :=
+  { name := "花骑士团的骏马", kind := .monster { level := 3, atk := 400, dfn := 800, race := .beast, attr := .wind, trigger := some { when := (.spSummoned true false), effect := .search { attrs := [.light], series := some "Noble Knight" } false, optional := true, once := true }, ignition := some { effect := .trig (.fusion {} { me := true, kind := .monster }), once := true } } }
 
 /-- 花花矮蛋（Humpty Grumpty）· 暗属性 · 不死族 · 3 星 · 攻 1400 / 守 0 · 效果怪兽 · 密码 71415349 · 诱发效果（反转召唤成功时） · 起动效果
 
@@ -7566,6 +7594,16 @@ def naturiaMarron : Card :=
 If this card is Normal or Special Summoned: You can add 1 "A.I." Spell/Trap from your Deck to your hand. You can target 1 "@Ignister" monster you control; its Level becomes 4 until the end of this turn. You can only use each effect of "Pikari @Ignister" once per turn. -/
 def pikariIgnister : Card :=
   { name := "闪闪妖@火灵天星", kind := .monster { level := 4, atk := 1200, dfn := 600, race := .cyberse, attr := .light, trigger := some { when := (.spSummoned true false), effect := .search { series := some "A.I.", sort := .spellTrap } false, optional := true, once := true }, ignition := some { effect := .trig (.setStat { who := (.one { side := some .mine, minLevel := 1, series := some "@Ignister" }), val := .same, atk := false, lv := some (.op (.to 4)), lvMoves := true }), nameOnce := true } }, series := ["@Ignister"] }
+
+/-- 幻奏的歌姬 索普拉诺（Soprano the Melodious Songstress）· 光属性 · 天使族 · 4 星 · 攻 1400 / 守 1400 · 效果怪兽 · 密码 62895219 · 诱发效果（特殊召唤成功时） · 起动效果
+
+这个卡名的①的效果1回合只能使用1次。
+①：这张卡特殊召唤时，以「幻奏的歌姬 索普拉诺」以外的自己墓地1只「幻奏」怪兽为对象才能发动。那只怪兽加入手卡。
+②：1回合1次，自己主要阶段才能发动。包含这张卡的自己场上的怪兽作为融合素材，把1只「幻奏」融合怪兽融合召唤。
+
+When this card is Special Summoned: You can target 1 "Melodious" monster in your Graveyard, except "Soprano the Melodious Songstress"; add it to your hand. You can only use this effect of "Soprano the Melodious Songstress" once per turn. Once per turn: You can Fusion Summon 1 "Melodious" Fusion Monster from your Extra Deck, using monsters you control as Fusion Materials, including this card. -/
+def sopranoTheMelodiousSongstress : Card :=
+  { name := "幻奏的歌姬 索普拉诺", kind := .monster { level := 4, atk := 1400, dfn := 1400, race := .fairy, attr := .light, trigger := some { when := (.spSummoned false false), effect := .recover { series := some "Melodious", except := ["幻奏的歌姬 索普拉诺"] }, optional := true, once := true, canMiss := true }, ignition := some { effect := .trig (.fusion { series := some "Melodious" } { stocks := [{ srcs := [.field] }], me := true, kind := .monster }), once := true } }, series := ["Melodious"] }
 
 /-- 隐形鸟（Stealth Bird）· 暗属性 · 鸟兽族 · 3 星 · 攻 700 / 守 1700 · 效果怪兽 · 密码 3510565 · 诱发效果（反转召唤成功时） · 起动效果
 
@@ -8435,6 +8473,17 @@ def bladeKnight : Card :=
 As long as this card remains face-up on the field, increase the ATK of all WIND monsters by 500 points and decrease the ATK of all EARTH monsters by 400 points. -/
 def bladefly : Card :=
   { name := "刃蝇", kind := .monster { level := 2, atk := 600, dfn := 700, race := .insect, attr := .wind, boosts := [{ f := { attrs := [.wind] }, atkUp := 500 }, { f := { attrs := [.earth] }, atkDown := 400 }] }, series := ["Attribute Booster", "Recolored counterpart"] }
+
+/-- 赫之圣女 卡尔特西娅（Blazing Cartesia, the Virtuous）· 光属性 · 魔法师族 · 4 星 · 攻 1500 / 守 1500 · 调整 · 效果怪兽 · 密码 95515789 · 把自己特殊召唤的效果 · 诱发即时效果 · 抽卡阶段、准备阶段、结束阶段的效果在建模的回合之外，没有写进来
+
+这个卡名的①②③的效果1回合各能使用1次。
+①：自己的场上或墓地有「阿不思的落胤」存在的场合才能发动。这张卡从手卡特殊召唤。
+②：自己·对方的主要阶段才能发动。自己的手卡·场上的怪兽作为融合素材，把1只8星以上的融合怪兽融合召唤。
+③：这个回合有融合怪兽被送去自己墓地的场合，结束阶段才能发动。墓地的这张卡加入手卡。
+
+If you have "Fallen of Albaz" in your field or GY: You can Special Summon this card from your hand. During the Main Phase (Quick Effect): You can Fusion Summon 1 Level 8 or higher Fusion Monster from your Extra Deck, using monsters from your hand or field. During the End Phase, if a Fusion Monster(s) was sent to your GY this turn: You can add this card from the GY to your hand. You can only use each effect of "Blazing Cartesia, the Virtuous" once per turn. -/
+def blazingCartesiaTheVirtuous : Card :=
+  { name := "赫之圣女 卡尔特西娅", kind := .monster { level := 4, atk := 1500, dfn := 1500, race := .spellcaster, attr := .light, rise := some { hand := true, cond := .either (.control { name := some "阿不思的落胤" } 1 false) (.grave { name := some "阿不思的落胤" } 1), once := true }, tuner := true, quick := some { trigger := .free, effect := .fusion { minLevel := 8 } { kind := .monster }, nameOnce := true, mainOnly := true } } }
 
 /-- 盲信的哥布林（Blindly Loyal Goblin）· 地属性 · 战士族 · 4 星 · 攻 1800 / 守 1500 · 效果怪兽 · 密码 35215622 · 控制权不能变更
 
@@ -9605,6 +9654,16 @@ Once per turn, this Defense Position card cannot be destroyed by battle. -/
 def gogogoGolem : Card :=
   { name := "隆隆隆石人", kind := .monster { level := 4, atk := 1800, dfn := 1500, race := .rock, attr := .earth, battleProof := some { times := some 1, pos := some .defense } }, series := ["Gogogo"] }
 
+/-- 黄金荣耀-滚球手（Gold Pride - Roller Baller）· 地属性 · 念动力族 · 5 星 · 攻 1800 / 守 1600 · 效果怪兽 · 密码 92003832 · 把自己特殊召唤的效果 · 诱发即时效果
+
+这个卡名的①②的效果1回合各能使用1次。
+①：自己基本分比对方少的场合才能发动。这张卡从手卡特殊召唤。
+②：自己·对方的主要阶段才能发动。自己的手卡·场上的怪兽作为融合素材，把1只「黄金荣耀」融合怪兽融合召唤。
+
+If your LP are lower than your opponent's: You can Special Summon this card from your hand. During the Main Phase (Quick Effect): You can Fusion Summon 1 "Gold Pride" Fusion Monster from your Extra Deck, using monsters from your hand or field as material. You can only use each effect of "Gold Pride - Roller Baller" once per turn. -/
+def goldPrideRollerBaller : Card :=
+  { name := "黄金荣耀-滚球手", kind := .monster { level := 5, atk := 1800, dfn := 1600, race := .psychic, attr := .earth, rise := some { hand := true, cond := .behind, once := true }, quick := some { trigger := .free, effect := .fusion { series := some "Gold Pride" } { kind := .monster }, nameOnce := true, mainOnly := true } }, series := ["Gold Pride"] }
+
 /-- 黄金人工生命体（Golden Homunculus）· 光属性 · 战士族 · 6 星 · 攻 1500 / 守 1500 · 效果怪兽 · 密码 27408609 · 自己除外状态的卡每有 1 张攻击力和守备力上升 300
 
 这张卡的攻击力·守备力上升从游戏中除外的自己的卡数量×300的数值。
@@ -9890,6 +9949,17 @@ def horusServant : Card :=
 All LIGHT monsters on the field gain 500 ATK, also all DARK monsters on the field lose 400 ATK. -/
 def hoshiningen : Card :=
   { name := "超级流星", kind := .monster { level := 2, atk := 500, dfn := 700, race := .fairy, attr := .light, boosts := [{ f := { attrs := [.light] }, atkUp := 500 }, { f := { attrs := [.dark] }, atkDown := 400 }] }, series := ["Attribute Booster"] }
+
+/-- 甲虫合体 六虫锹甲斗士（Humongous Hive Hegemon - Zexstagger）· 风属性 · 昆虫族 · 8 星 · 攻 1500 / 守 2600 · 效果怪兽 · 密码 9627468 · 场上每有 1 只 `{ races := [.insect] }` 怪兽（这张卡以外）攻击力上升 300、把自己特殊召唤的效果 · 抽卡阶段、准备阶段、结束阶段的效果在建模的回合之外，没有写进来
+
+这个卡名的①③的效果1回合各能使用1次。
+①：昆虫族怪兽特殊召唤的场合才能发动。这张卡从手卡特殊召唤。
+②：这张卡的攻击力上升场上的其他的昆虫族怪兽数量×300。
+③：自己·对方的结束阶段发动。双方各自可以从自身的手卡·墓地把1只昆虫族怪兽特殊召唤。这个效果特殊召唤的怪兽的效果无效化。
+
+Gains 300 ATK for each Insect monster on the field, except this card. You can only use each of the following effects of "Humongous Hive Hegemon - Zexstagger" once per turn. If an Insect monster(s) is Special Summoned (except during the Damage Step): You can Special Summon this card from your hand. During the End Phase: Activate this effect; each player can Special Summon 1 Insect monster from their hand or GY, but negate its effects. -/
+def humongousHiveHegemonZexstagger : Card :=
+  { name := "甲虫合体 六虫锹甲斗士", kind := .monster { level := 8, atk := 1500, dfn := 2600, race := .insect, attr := .wind, atkPer := some { f := { races := [.insect] }, n := 300, myField := true, oppField := true, other := true }, rise := some { hand := true, once := true, on := some { when := .summon { f := { races := [.insect] } }, effect := .gainLP 0 } } } }
 
 /-- 地狱大百足（Hundred-Footed Horror）· 暗属性 · 昆虫族 · 7 星 · 攻 2600 / 守 1300 · 效果怪兽 · 密码 36029076 · 只有对方场上有怪兽的场合，这张卡可以不用解放作召唤、用这个方法出场的话，原本的攻击力·守备力变成 1300/1300
 
@@ -12254,6 +12324,16 @@ During your Main Phase: You can Special Summon 1 monster "Fur Hire" from your ha
 def donpaMarksmanFurHire : Card :=
   { name := "空牙团的击手 砰帕", kind := .monster { level := 2, atk := 500, dfn := 1000, race := .beast, attr := .wind, watch := some { when := .summon { f := { series := some "Fur Hire", side := some .mine } }, effect := .destroyCard { faceDown := false }, optional := true, nameOnce := true }, ignition := some { effect := .trig (.summonCard .hand { series := some "Fur Hire", except := ["空牙团的击手 砰帕"] } none), nameOnce := true } }, series := ["Fur Hire"] }
 
+/-- 恐龙底座（Dyna Base）· 地属性 · 机械族 · 4 星 · 攻 0 / 守 2100 · 效果怪兽 · 密码 39396763 · 把自己特殊召唤的效果 · 起动效果
+
+这个卡名的①②的效果1回合各能使用1次。
+①：自己基本分比对方少的场合才能发动。这张卡从手卡特殊召唤。
+②：自己主要阶段才能发动。融合怪兽卡决定的包含场上的这张卡的融合素材怪兽从自己的手卡·场上送去墓地，把那1只融合怪兽从额外卡组融合召唤。
+
+If your LP are lower than your opponent's: You can Special Summon this card from your hand. During your Main Phase: You can Fusion Summon 1 Fusion Monster from your Extra Deck, using this card you control and other monsters from your hand or field as material. You can only use each effect of "Dyna Base" once per turn. -/
+def dynaBase : Card :=
+  { name := "恐龙底座", kind := .monster { level := 4, atk := 0, dfn := 2100, race := .machine, attr := .earth, rise := some { hand := true, cond := .behind, once := true }, ignition := some { effect := .trig (.fusion {} { me := true, kind := .monster }), nameOnce := true } } }
+
 /-- 紫炎的老中 缘（Enishi, Shien's Chancellor）· 光属性 · 战士族 · 6 星 · 攻 2200 / 守 1200 · 效果怪兽 · 密码 38280762 · 不能通常召唤、只能用召唤规则特殊召唤、召唤规则的特殊召唤（从自己墓地除外 `[{ series := some "Six Samurai" }, { series := some "Six Samurai" }]`） · 起动效果
 
 这张卡不能通常召唤。把自己墓地2只名字带有「六武众」的怪兽从游戏中除外的场合才能特殊召唤。1回合1次，可以选择场上表侧表示存在的1只怪兽破坏。这个效果发动的回合，这张卡不能攻击宣言。
@@ -14054,6 +14134,16 @@ Cannot attack directly. If this card destroys a monster by battle: This card los
 def zombyraTheDark : Card :=
   { name := "暗黑英雄 尸魔侠", kind := .monster { level := 4, atk := 2100, dfn := 500, race := .warrior, attr := .dark, noDirect := some .always, trigger := some { when := (.destroysByBattle false), effect := .grow { up := false, n := 200 } } } }
 
+/-- 古代的机械猎犬（Ancient Gear Hunting Hound）· 地属性 · 机械族 · 3 星 · 攻 1000 / 守 1000 · 效果怪兽 · 密码 42878636 · 这张卡攻击的场合，对方直到伤害步骤结束时魔法·陷阱卡不能发动 · 诱发效果（通常召唤成功时）
+
+①：这张卡召唤的场合发动。给与对方600伤害。
+②：这张卡攻击的场合，对方直到伤害步骤结束时魔法·陷阱卡不能发动。
+③：1回合1次，自己主要阶段才能发动。自己的手卡·场上的怪兽作为融合素材，把1只「古代的机械」融合怪兽融合召唤。
+
+If this card is Normal Summoned: Inflict 600 damage to your opponent. If this card attacks, your opponent cannot activate any Spell/Trap Cards until the end of the Damage Step. Once per turn: You can Fusion Summon 1 "Ancient Gear" Fusion Monster from your Extra Deck, using monsters from your hand or field as Fusion Materials. -/
+def ancientGearHuntingHound : Card :=
+  { name := "古代的机械猎犬", kind := .monster { level := 3, atk := 1000, dfn := 1000, race := .machine, attr := .earth, noSTOnAttack := true, trigger := some { when := (.summoned false), effect := .damage 600 0 }, ignition := some { effect := .trig (.fusion { series := some "Ancient Gear" } { kind := .monster }), once := true } }, series := ["Ancient Gear"] }
+
 /-- 野蛮人0号（Battleguard Cadet）· 地属性 · 战士族 · 1 星 · 攻 50 / 守 100 · 效果怪兽 · 密码 5577149 · 自己场上表侧表示的 `{ series := some "Battleguard", side := some .mine }` 怪兽攻击力上升 500 · 诱发效果（通常召唤、特殊召唤成功时）
 
 这个卡名的①③的效果1回合各能使用1次。
@@ -14076,6 +14166,17 @@ Cannot be Normal Summoned/Set. Must first be Special Summoned (from your hand) b
 ● If this attacking card destroys an opponent's monster by battle: It can make a second attack in a row. -/
 def blackLusterSoldierEnvoyOfTheBeginning : Card :=
   { name := "混沌战士 -开辟的使者-", kind := .monster { level := 8, atk := 3000, dfn := 2500, race := .warrior, attr := .light, nomi := true, proc := some { cost := .banish [{ attrs := [.light] }, { attrs := [.dark] }] }, trigger := some { when := (.destroysByBattle false), effect := .encore, optional := true, canMiss := true }, ignition := some { effect := .trig (.destroyMonster { faceDown := true } true), once := true, noAttack := true } }, series := ["Black Luster Soldier", "Chaos"] }
+
+/-- 机光龙-电子龙（Cyber Dragon, the Luminous Mech Dragon）· 光属性 · 机械族 · 5 星 · 攻 2100 / 守 1600 · 效果怪兽 · 密码 66664203 · 召唤规则的特殊召唤（自己场上没有怪兽） · 诱发效果（特殊召唤成功时）
+
+这个卡名的②③的效果1回合各能使用1次。
+①：自己场上没有怪兽存在的场合，这张卡可以从手卡特殊召唤。
+②：这张卡特殊召唤的场合，以对方场上1只表侧表示怪兽为对象才能发动。那只怪兽的效果直到回合结束时无效。
+③：自己主要阶段才能发动。包含场上的这张卡的自己的手卡·场上的怪兽作为融合素材，把1只机械族融合怪兽融合召唤。
+
+If you control no monsters, you can Special Summon this card (from your hand). You can only use each of the following effects of "Cyber Dragon, the Luminous Mech Dragon" once per turn. If this card is Special Summoned: You can target 1 face-up monster your opponent controls; negate its effects until the end of this turn. During your Main Phase: You can Fusion Summon 1 Machine Fusion Monster from your Extra Deck, using this card you control and monsters from your hand or field. -/
+def cyberDragonTheLuminousMechDragon : Card :=
+  { name := "机光龙-电子龙", kind := .monster { level := 5, atk := 2100, dfn := 1600, race := .machine, attr := .light, proc := some { cond := .noMonsters false }, trigger := some { when := (.spSummoned false false), effect := .pump { f := { side := some .opp, fx := true }, n := 0, negate := true }, optional := true, once := true }, ignition := some { effect := .trig (.fusion { races := [.machine] } { me := true, kind := .monster }), nameOnce := true } }, series := ["Cyber", "Cyber Dragon"] }
 
 /-- 怨念之魂 业火（Goka, the Pyre of Malice）· 炎属性 · 不死族 · 6 星 · 攻 2200 / 守 1900 · 效果怪兽 · 密码 23116808 · 召唤规则的特殊召唤（自己场上有表侧表示的 `{ attrs := [.fire] }` 怪兽） · 诱发效果（用自己的召唤规则特殊召唤成功时） · 抽卡阶段、准备阶段、结束阶段的效果在建模的回合之外，没有写进来
 
@@ -14307,6 +14408,18 @@ def cyberAngelBenten : Card :=
   { name := "电子化天使-弁天-", kind := .monster { level := 6, atk := 1800, dfn := 1500, race := .fairy, attr := .light, burial := some { how := .released, grave := false, effect := .search { attrs := [.light], races := [.fairy] } false, optional := true }, ritual := true, trigger := some { when := (.destroysByBattle true), effect := .foe .dfn false } }, series := ["Cyber", "Cyber Girl", "Cyber Angel"] }
 
 /-! ## 额外卡组的怪兽 -/
+
+/-- 烙印龙 白界龙（Albion the Branded Dragon）· 暗属性 · 龙族 · 8 星 · 攻 2500 / 守 2000 · 融合怪兽 · 效果怪兽 · 密码 87746184 · 诱发效果（融合召唤成功时） · 抽卡阶段、准备阶段、结束阶段的效果在建模的回合之外，没有写进来
+
+「阿不思的落胤」＋光属性怪兽
+这个卡名的①②的效果1回合各能使用1次。
+①：这张卡融合召唤的场合才能发动。自己的手卡·场上·墓地的怪兽作为融合素材除外，把除「烙印龙 白界龙」外的1只8星以下的融合怪兽融合召唤。
+②：这张卡被送去墓地的回合的结束阶段才能发动。从卡组选1张「烙印」魔法·陷阱卡加入手卡或在自己场上盖放。
+
+"Fallen of Albaz" + 1 LIGHT monster
+If this card is Fusion Summoned: You can Fusion Summon 1 Level 8 or lower Fusion Monster from your Extra Deck, except "Albion the Branded Dragon", by banishing Fusion Materials mentioned on it from your hand, field, and/or GY. During the End Phase, if this card is in the GY because it was sent there this turn: You can add to your hand or Set 1 "Branded" Spell/Trap from your Deck. You can only use each effect of "Albion the Branded Dragon" once per turn. -/
+def albionTheBrandedDragon : Card :=
+  { name := "烙印龙 白界龙", kind := .monster { level := 8, atk := 2500, dfn := 2000, race := .dragon, attr := .dark, trigger := some { when := (.summonedBy .fusion), effect := .fusion { maxLevel := 8, except := ["烙印龙 白界龙"] } { stocks := [{ srcs := [.hand, .field, .grave], to := .banish }], kind := .monster }, optional := true, once := true }, extra := some (.fusion [{ name := some "阿不思的落胤" }, { attrs := [.light] }]) }, series := ["Branded", "Albaz Dragon"] }
 
 /-- 无之毕竟（Allvain the Essence of Vanity）· 暗属性 · 天使族 · 2 星 · 攻 0 / 守 2100 · 融合怪兽 · 调整 · 密码 3544583
 
@@ -16398,6 +16511,18 @@ def tornadoDragon : Card :=
 def gaiaSaberTheLightningShadow : Card :=
   { name := "电影之骑士 盖亚剑士", kind := .monster { level := 0, atk := 2600, dfn := 0, race := .machine, attr := .earth, plain := true, extra := some (.link [.left, .bottom, .right] 2 true {}) }, series := ["Gaia Knight", "Saber"] }
 
+/-- 宝石骑士·幽晶原核（Gem-Knight Phantom Quartz）· 地属性 · 岩石族 · LINK-2（↙↘） · 攻 1450 · 连接怪兽 · 效果怪兽 · 密码 24484270 · 诱发效果（连接召唤成功时） · 起动效果
+
+「宝石」怪兽2只
+这个卡名的①②的效果1回合各能使用1次。
+①：这张卡连接召唤的场合才能发动。从卡组把1张「宝石骑士」卡加入手卡。
+②：支付1000基本分才能发动。自己的墓地·除外状态的怪兽作为融合素材回到卡组，把1只「宝石骑士」融合怪兽融合召唤。这个效果特殊召唤的怪兽在这个回合不能直接攻击。
+
+2 "Gem-" monsters
+If this card is Link Summoned: You can add 1 "Gem-Knight" card from your Deck to your hand. You can pay 1000 LP; Fusion Summon 1 "Gem-Knight" Fusion Monster from your Extra Deck, by shuffling its materials from your GY or banishment into the Deck, but it cannot attack directly this turn. You can only use each effect of "Gem-Knight Phantom Quartz" once per turn. -/
+def gemKnightPhantomQuartz : Card :=
+  { name := "宝石骑士·幽晶原核", kind := .monster { level := 0, atk := 1450, dfn := 0, race := .rock, attr := .earth, trigger := some { when := (.summonedBy .link), effect := .search { series := some "Gem-Knight", sort := .any } false, optional := true, once := true }, ignition := some { effect := .trig (.fusion { series := some "Gem-Knight" } { stocks := [{ srcs := [.grave, .banished], to := .deck }], lim := .noDirect, kind := .monster }), cost := .payLP 1000, nameOnce := true }, extra := some (.link [.bottomLeft, .bottomRight] 2 false { series := some "Gem-" }) }, series := ["Gem-", "Gem-Knight", "Phantom Knights"] }
+
 /-- LAN喙嘴龙（LANphorhynchus）· 光属性 · 电子界族 · LINK-2（↙↘） · 攻 1200 · 连接怪兽 · 密码 77637979
 
 怪兽2只
@@ -16468,6 +16593,27 @@ If you control no monsters: Special Summon 1 Level 4 or lower "Melodious" monste
 def c1stMovementSolo : Card :=
   { name := "独奏的第1乐章", kind := .spell .normal (.summonCard .handOrDeck { series := some "Melodious", maxLevel := 4 } none), once := true, oath := { noSpecial := true, spExcept := some { series := some "Melodious" } }, ifNoMonsters := true }
 
+/-- “艾”慕融合（A.I. Love Fusion）· 通常魔法 · 密码 59332125
+
+这个卡名的卡在1回合只能发动1张。
+①：从自己的手卡·场上把电子界族融合怪兽卡决定的融合素材怪兽送去墓地，把那1只融合怪兽从额外卡组融合召唤。把自己的「@火灵天星」怪兽作为融合素材的场合，对方场上的连接怪兽也能有最多1只作为融合素材。
+
+Fusion Summon 1 Cyberse Fusion Monster from your Extra Deck, using monsters from your hand or field as Fusion Material. If you use your "@Ignister" monster as Fusion Material, you can also use 1 Link Monster your opponent controls as material. You can only activate 1 "A.I. Love Fusion" per turn. -/
+def aILoveFusion : Card :=
+  { name := "“艾”慕融合", kind := .spell .normal (.fusion { races := [.cyberse] } { stocks := [{ srcs := [.hand, .field] }, { srcs := [.foe], f := { how := some .link }, most := 1, key := some { series := some "@Ignister" }, keyAt := [.hand, .field] }] }), series := ["A.I.", "Polymerization"], once := true }
+
+/-- 吸光融合（Absorb Fusion）· 通常魔法 · 密码 71422989
+
+这个卡名的卡在1回合只能发动1张，这张卡发动的回合，自己不是「宝石骑士」怪兽不能特殊召唤。
+①：从卡组把1张「宝石骑士」卡加入手卡。那之后，以下效果可以适用。
+●自己的手卡·场上的怪兽作为融合素材除外，把1只「宝石骑士」融合怪兽融合召唤。
+
+Add 1 "Gem-Knight" card from your Deck to your hand, then you can apply this effect.
+● Fusion Summon 1 "Gem-Knight" Fusion Monster from your Extra Deck, by banishing its materials from your hand or field.
+You can only activate 1 "Absorb Fusion" per turn. You cannot Special Summon the turn you activate this card, except "Gem-Knight" monsters. -/
+def absorbFusion : Card :=
+  { name := "吸光融合", kind := .spell .normal (.search { series := some "Gem-Knight", sort := .any } false false), series := ["Fusion"], once := true, oath := { noSpecial := true, spExcept := some { series := some "Gem-Knight" } }, follow := some { did := .drew, wait := true, next := .pick (.fusion { series := some "Gem-Knight" } { stocks := [{ srcs := [.hand, .field], to := .banish }] }) true } }
+
 /-- 加速之光（Accellight）· 通常魔法 · 密码 34838437
 
 这个卡名的卡在1回合只能发动1张，这张卡发动的回合，自己不能通常召唤。
@@ -16534,6 +16680,14 @@ def allureOfDarkness : Card :=
 If your "Amazoness" monster attacks a monster with higher ATK, the attacking monster gains 1000 ATK during damage calculation only. -/
 def amazonessFightingSpirit : Card :=
   { name := "亚马逊的斗志", kind := .spell .continuous .nothing (auras := [.clash { f := { series := some "Amazoness", side := some .mine }, role := some true, weaker := true, atkUp := 1000 }]), series := ["Amazoness"] }
+
+/-- 古代的机械融合（Ancient Gear Fusion）· 通常魔法 · 密码 64061284
+
+①：自己的手卡·场上的怪兽作为融合素材，把1只「古代的机械」融合怪兽融合召唤。把自己场上的「古代的机械巨人」或「古代的机械巨人-究极重击」作为融合素材的场合，自己卡组的怪兽也能作为融合素材。
+
+Fusion Summon 1 "Ancient Gear" Fusion Monster from your Extra Deck, using monsters from your hand or field. If you use "Ancient Gear Golem" or "Ancient Gear Golem - Ultimate Pound" you control as material, you can also use monsters from your Deck. -/
+def ancientGearFusion : Card :=
+  { name := "古代的机械融合", kind := .spell .normal (.fusion { series := some "Ancient Gear" } { stocks := [{ srcs := [.hand, .field] }, { srcs := [.deck], key := some { name := some "古代的机械巨人", orName := some "古代的机械巨人-究极重击" } }] }), series := ["Ancient Gear", "Fusion"] }
 
 /-- 古代的机械战车（Ancient Gear Tank）· 装备魔法 · 密码 37457534
 
@@ -16660,7 +16814,7 @@ def beastlyMirrorRitual : Card :=
 
 Fusion Summon 1 Insect Fusion Monster from your Extra Deck, using monsters from your hand or field as Fusion Material. If this card is in your GY, except the turn it was sent there: You can banish 2 Insect monsters from your GY; add this card to your hand. You can only use this effect of "Beetrooper Landing" once per turn. -/
 def beetrooperLanding : Card :=
-  { name := "骑甲虫队上陆态势", kind := .spell .normal (.fusion { races := [.insect] } true), series := ["Beetrooper"], graveFx := some { effect := .recover { sort := .any }, cost := .banishGY 2 { races := [.insect] }, notFresh := true, once := true, stay := true, me := true } }
+  { name := "骑甲虫队上陆态势", kind := .spell .normal (.fusion { races := [.insect] }), series := ["Beetrooper"], graveFx := some { effect := .recover { sort := .any }, cost := .banishGY 2 { races := [.insect] }, notFresh := true, once := true, stay := true, me := true } }
 
 /-- 混沌的仪式（Black Luster Ritual）· 仪式魔法 · 密码 55761792
 
@@ -16769,6 +16923,25 @@ def borrelSupplier : Card :=
 Pay 800 LP, then target 1 face-up monster your opponent controls that can be Normal Summoned/Set; take control of that target until the End Phase. -/
 def brainControl : Card :=
   { name := "洗脑", kind := .spell .normal (.control {} { only := .summonable }) (cost := .payLP 800) }
+
+/-- 烙印融合（Branded Fusion）· 通常魔法 · 密码 44362883
+
+这个卡名的卡在1回合只能发动1张，这张卡发动的回合，自己不是融合怪兽不能从额外卡组特殊召唤。
+①：自己的手卡·卡组·场上的怪兽2只作为融合素材，把以「阿不思的落胤」为融合素材的1只融合怪兽融合召唤。
+
+Fusion Summon 1 Fusion Monster that mentions "Fallen of Albaz" as material from your Extra Deck, using 2 monsters from your hand, Deck, or field. You cannot Special Summon from the Extra Deck, except Fusion Monsters, the turn you activate this card. You can only activate 1 "Branded Fusion" per turn. -/
+def brandedFusion : Card :=
+  { name := "烙印融合", kind := .spell .normal (.fusion { only := some (.lists "阿不思的落胤" "") } { stocks := [{ srcs := [.hand, .deck, .field] }], least := 2, most := 2 }), series := ["Branded", "Polymerization"], once := true, oath := { noSpecial := true, spExcept := some { how := some .fusion }, spExtra := true } }
+
+/-- 白之烙印（Branded in White）· 通常魔法 · 密码 34995106 · 抽卡阶段、准备阶段、结束阶段的效果在建模的回合之外，没有写进来
+
+这个卡名的①②的效果1回合各能使用1次。
+①：包含龙族怪兽的自己的手卡·场上的怪兽作为融合素材，把1只融合怪兽融合召唤。把自己的「阿不思的落胤」作为融合素材的场合，也能把自己墓地的怪兽除外作为融合素材。
+②：这张卡为让「阿不思的落胤」的效果发动而被送去墓地的回合的结束阶段才能发动。这张卡在自己场上盖放。
+
+Fusion Summon 1 Fusion Monster from your Extra Deck, using monsters from your hand or field, including a Dragon monster. You can also banish monsters from your GY as material, if you use "Fallen of Albaz" as Fusion Material from your hand, field, or by banishing itself from your GY. During the End Phase, if this card is in the GY because it was sent there to activate the effect of "Fallen of Albaz" this turn: You can Set this card. You can only use each effect of "Branded in White" once per turn. -/
+def brandedInWhite : Card :=
+  { name := "白之烙印", kind := .spell .normal (.fusion {} { stocks := [{ srcs := [.hand, .field] }, { srcs := [.grave], to := .banish, key := some { name := some "阿不思的落胤" }, keyAt := [.hand, .field, .grave] }], need := some { races := [.dragon] } }), series := ["Branded"], once := true, usedUp := true }
 
 /-- 褒誉之息吹（Breath of Acclamation）· 仪式魔法 · 密码 44221928
 
@@ -17085,6 +17258,23 @@ Equip only to "Harpie Lady" or "Harpie Lady Sisters". It gains 500 ATK. -/
 def cyberShield : Card :=
   { name := "电子紧身衣", kind := .spell .equip (.attach { names := ["鹰身女郎", "鹰身女郎三姐妹"] }) (auras := [.stats {} 500 0 0 0]), series := ["Cyber"] }
 
+/-- 电子暗黑冲击！（Cyberdark Impact!）· 通常魔法 · 密码 80033124
+
+①：从自己的手卡·场上·墓地让「电子暗黑魔角」「电子暗黑刃翼」「电子暗黑龙骨」各1张回到持有者卡组，把1只「铠黑龙-电子暗黑龙」从额外卡组融合召唤。
+
+Fusion Summon 1 "Cyberdark Dragon" from your Extra Deck, by shuffling 1 each of "Cyberdark Horn", "Cyberdark Edge", and "Cyberdark Keel" from your hand, field, and/or GY, into the Deck, as Fusion Material. -/
+def cyberdarkImpact : Card :=
+  { name := "电子暗黑冲击！", kind := .spell .normal (.fusion { name := some "铠黑龙-电子暗黑龙" } { stocks := [{ srcs := [.hand, .field, .grave], to := .deck }] }), series := ["Cyber", "Cyberdark"] }
+
+/-- 电子负载融合（Cyberload Fusion）· 速攻魔法 · 密码 55704856
+
+这个卡名的卡在1回合只能发动1张。
+①：从自己场上以及除外的自己怪兽之中让融合怪兽卡决定的融合素材怪兽回到持有者卡组，把以「电子龙」怪兽为融合素材的那1只融合怪兽从额外卡组融合召唤。这个回合，这个效果特殊召唤的怪兽以外的自己怪兽不能攻击。
+
+Fusion Summon 1 Fusion Monster from your Extra Deck that lists a "Cyber Dragon" monster as material, by shuffling the Fusion Materials listed on it into the Deck, from among your cards on the field and/or your face-up banished cards, but monsters you control cannot attack for the rest of this turn, except that Fusion Summoned monster. You can only activate 1 "Cyberload Fusion" per turn. -/
+def cyberloadFusion : Card :=
+  { name := "电子负载融合", kind := .spell .quick (.fusion { only := some (.lists "电子龙" "Cyber Dragon") } { stocks := [{ srcs := [.field, .banished], to := .deck }] }), series := ["Cyber", "Fusion"], once := true, follow := some { did := .landed, next := .fx (.pump { n := 0, solo := true }) .landed } }
+
 /-- 电脑网交叉清除（Cynet Crosswipe）· 速攻魔法 · 密码 77449773
 
 ①：把自己场上1只电子界族怪兽解放，以场上1张卡为对象才能发动。那张卡破坏。
@@ -17092,6 +17282,14 @@ def cyberShield : Card :=
 Tribute 1 Cyberse monster, then target 1 card on the field; destroy it. -/
 def cynetCrosswipe : Card :=
   { name := "电脑网交叉清除", kind := .spell .quick (.destroyCard {}) (cost := .tribute 1 { races := [.cyberse], faceDown := true }), series := ["Cynet"] }
+
+/-- 电脑网融合（Cynet Fusion）· 通常魔法 · 密码 65801012
+
+①：从自己的手卡·场上把电子界族融合怪兽卡决定的融合素材怪兽送去墓地，把那1只融合怪兽从额外卡组融合召唤。额外怪兽区域没有自己怪兽存在的场合，也能把自己墓地的电子界族连接怪兽（最多1只）除外作为融合素材。
+
+Fusion Summon 1 Cyberse Fusion Monster from your Extra Deck, using monsters from your hand or field as Fusion Material. If you control no monsters in the Extra Monster Zone, you can also banish up to 1 Cyberse Link Monster from your GY as Fusion Material. -/
+def cynetFusion : Card :=
+  { name := "电脑网融合", kind := .spell .normal (.fusion { races := [.cyberse] } { stocks := [{ srcs := [.hand, .field] }, { srcs := [.grave], to := .banish, f := { races := [.cyberse], how := some .link }, most := 1, ifs := [{ faceDown := true, no := true, emz := some true }] }] }), series := ["Cynet", "Fusion"] }
 
 /-- 电脑网挖矿（Cynet Mining）· 通常魔法 · 密码 57160136
 
@@ -17153,6 +17351,16 @@ During your Main Phase: You can add 1 "D/D" monster from your Deck to your hand.
 def darkContractWithTheGate : Card :=
   { name := "地狱门的契约书", kind := .spell .continuous .nothing, series := ["Dark Contract"], fieldFx := [{ effect := .search { series := some "D/D" } false false, nameOnce := true }] }
 
+/-- 魔神王的契约书（Dark Contract with the Swamp King）· 永续魔法 · 密码 73360025 · 抽卡阶段、准备阶段、结束阶段的效果在建模的回合之外，没有写进来
+
+这个卡名的①的效果1回合只能使用1次。
+①：自己主要阶段才能发动。自己的手卡·场上的怪兽作为融合素材，把1只恶魔族融合怪兽融合召唤。「DD」融合怪兽融合召唤的场合，也能把自己墓地的怪兽除外作为融合素材。
+②：自己准备阶段发动。自己受到1000伤害。
+
+During your Main Phase: You can Fusion Summon 1 Fiend Fusion Monster from your Extra Deck, using monsters from your hand or field as material. You can only use this effect of "Dark Contract with the Swamp King" once per turn. If Summoning a "D/D" Fusion Monster this way, you can also banish monsters from your GY as material. Once per turn, during your Standby Phase: Take 1000 damage. -/
+def darkContractWithTheSwampKing : Card :=
+  { name := "魔神王的契约书", kind := .spell .continuous .nothing, series := ["Dark Contract"], fieldFx := [{ effect := .fusion { races := [.fiend] } { stocks := [{ srcs := [.hand, .field] }, { srcs := [.grave], to := .banish, as := some { series := some "D/D" } }] }, nameOnce := true }] }
+
 /-- 黑核（Dark Core）· 通常魔法 · 密码 70231910
 
 丢弃1张手卡。将场上1只表侧表示的怪兽从游戏中除外。
@@ -17204,6 +17412,14 @@ def darkEruption : Card :=
 Target 2 Normal Monsters in your GY; add them to your hand. -/
 def darkFactoryOfMassProduction : Card :=
   { name := "暗之量产工厂", kind := .spell .normal (.graves { fs := [({ normal := true }, 2)] }) }
+
+/-- 暗黑融合（Dark Fusion）· 通常魔法 · 密码 94820406
+
+①：自己的手卡·场上的怪兽作为融合素材，把1只恶魔族融合怪兽融合召唤。这个回合，对方不能把这个效果特殊召唤的怪兽作为效果的对象。
+
+Fusion Summon 1 Fiend Fusion Monster from your Extra Deck, using monsters from your hand or field as material. Your opponent cannot target it with card effects this turn. -/
+def darkFusion : Card :=
+  { name := "暗黑融合", kind := .spell .normal (.fusion { races := [.fiend] }), series := ["Fusion"], follow := some { did := .landed, next := .fx (.ward (.one { side := some .mine } false) [{ target := true, foe := true }]) .landed } }
 
 /-- 黑洞（Dark Hole）· 通常魔法 · 密码 53129443
 
@@ -17270,6 +17486,15 @@ Target 1 Set card on the field; destroy that target, then discard 1 card. -/
 def darkWorldLightning : Card :=
   { name := "暗黑界之雷", kind := .spell .normal (.destroyCard { faceUp := false }), series := ["Dark World"], follow := some { did := .gone, wait := true, next := .pick (.more (.toss { sort := .any } .discard)), hand := some { sort := .any } } }
 
+/-- 佚乐之堕天使（Darklord Dance）· 通常魔法 · 密码 99941223
+
+这个卡名的卡在1回合只能发动1张。
+①：自己的手卡·场上·墓地的怪兽作为融合素材除外，把1只天使族·暗属性的融合怪兽融合召唤。「堕天使」融合怪兽融合召唤的场合，对方场上的「堕天使」怪兽也能作为融合素材。这个效果特殊召唤的怪兽的攻击力上升1000。
+
+Fusion Summon 1 DARK Fairy Fusion Monster from your Extra Deck, by banishing monsters from your hand, field, and/or GY as material. The monster Special Summoned by this effect gains 1000 ATK. If Summoning a "Darklord" Fusion Monster this way, you can also use "Darklord" monsters your opponent controls as material. You can only activate 1 "Darklord Dance" per turn. -/
+def darklordDance : Card :=
+  { name := "佚乐之堕天使", kind := .spell .normal (.fusion { attrs := [.dark], races := [.fairy] } { stocks := [{ srcs := [.hand, .field, .grave], to := .banish }, { srcs := [.foe], to := .banish, f := { series := some "Darklord" }, as := some { series := some "Darklord" } }] }), series := ["Darklord"], once := true, follow := some { did := .landed, next := .fx (.pump { n := 1000 }) .landed } }
+
 /-- 暗之拜访（Darkness Approaches）· 通常魔法 · 密码 80168720
 
 丢弃2张手卡。选择表侧表示的1只怪兽，变成里侧守备表示。
@@ -17302,6 +17527,16 @@ def desCroaking : Card :=
 Discard 1 "Destiny HERO" card; draw 2 cards. -/
 def destinyDraw : Card :=
   { name := "命运抽卡", kind := .spell .normal (.draw 2) (cost := .discard 1 { series := some "Destiny HERO", sort := .any }) }
+
+/-- 破坏剑士融合（Destruction Swordsman Fusion）· 速攻魔法 · 密码 41940225
+
+「破坏剑士融合」的①②的效果1回合各能使用1次。
+①：从自己手卡以及自己·对方场上把融合怪兽卡决定的融合素材怪兽送去墓地，把以「破坏之剑士」为融合素材的那1只融合怪兽从额外卡组融合召唤。
+②：这张卡在墓地存在的场合，把1张手卡送去墓地才能发动。墓地的这张卡加入手卡。
+
+Fusion Summon 1 Fusion Monster that mentions "Buster Blader" as material from your Extra Deck, using monsters from your hand or either field as Fusion Material. If this card is in your GY: You can send 1 card from your hand to the GY; add this card to your hand. You can only use each effect of "Destruction Swordsman Fusion" once per turn. -/
+def destructionSwordsmanFusion : Card :=
+  { name := "破坏剑士融合", kind := .spell .quick (.fusion { only := some (.lists "破坏之剑士" "") } { stocks := [{ srcs := [.hand, .field, .foe] }] }), series := ["Polymerization", "Destruction Sword"], once := true, graveFx := some { effect := .recover { sort := .any }, cost := .discard 1, once := true, send := true, stay := true, me := true, apart := true } }
 
 /-- 核成兽的金刚核（Diamond Core of Koa'ki Meiru）· 通常魔法 · 密码 81994591
 
@@ -17379,6 +17614,14 @@ Once per turn, when an opponent's monster declares an attack while you control 2
 def doubleDefender : Card :=
   { name := "二重防御者", kind := .spell .continuous .nothing, fieldTrig := [{ when := .foeAttack, effect := .negateAttack true, optional := true, once := true, ifControl := [{ filter := {}, count := 2, dfn := true }] }] }
 
+/-- 二重融合（Double Fusion）· 通常魔法 · 密码 10218411
+
+①：支付500基本分才能发动。自己的手卡·场上的怪兽作为融合素材，把1只融合怪兽融合召唤。那之后，可以把自己的手卡·场上的怪兽作为融合素材，把1只融合怪兽融合召唤。
+
+Pay 500 LP; Fusion Summon 1 Fusion Monster from your Extra Deck, using monsters from your hand or field, then you can Fusion Summon 1 more Fusion Monster from your Extra Deck, using monsters from your hand or field. -/
+def doubleFusion : Card :=
+  { name := "二重融合", kind := .spell .normal (.fusion {}) (cost := .payLP 500), series := ["Fusion"], follow := some { did := .landed, wait := true, next := .pick (.fusion {}) true } }
+
 /-- 龙之灵庙（Dragon Shrine）· 通常魔法 · 密码 41620959
 
 这个卡名的卡在1回合只能发动1张。
@@ -17395,6 +17638,14 @@ def dragonShrine : Card :=
 A Dragon-Type monster equipped with this card increases its ATK and DEF by 300 points. -/
 def dragonTreasure : Card :=
   { name := "龙之秘宝", kind := .spell .equip (.attach { races := [.dragon] }) (auras := [.stats {} 300 0 300 0]), series := ["Type Booster"] }
+
+/-- 龙之镜（Dragon's Mirror）· 通常魔法 · 密码 71490127
+
+①：从自己的场上·墓地把龙族融合怪兽卡决定的融合素材怪兽除外，把那1只融合怪兽从额外卡组融合召唤。
+
+Fusion Summon 1 Dragon Fusion Monster from your Extra Deck, by banishing Fusion Materials listed on it from your field or GY. -/
+def dragonsMirror : Card :=
+  { name := "龙之镜", kind := .spell .normal (.fusion { races := [.dragon] } { stocks := [{ srcs := [.field, .grave], to := .banish }] }) }
 
 /-- 龙棋战术（Dragonic Tactics）· 通常魔法 · 密码 72549351
 
@@ -17486,7 +17737,7 @@ def edgeOfTheRing : Card :=
 
 Fusion Summon 1 "Shaddoll" Fusion Monster from your Extra Deck, using monsters from your hand or field. You can only activate 1 "El Shaddoll Fusion" per turn. -/
 def elShaddollFusion : Card :=
-  { name := "与神之假身的接触", kind := .spell .quick (.fusion { series := some "Shaddoll" } true), series := ["Shaddoll", "Fusion"], once := true }
+  { name := "与神之假身的接触", kind := .spell .quick (.fusion { series := some "Shaddoll" }), series := ["Shaddoll", "Fusion"], once := true }
 
 /-- 电击鞭（Electro-Whip）· 装备魔法 · 密码 37820550
 
@@ -17594,6 +17845,15 @@ Destroy all Fiend monsters on the field. -/
 def exileOfTheWicked : Card :=
   { name := "恶魔祓除", kind := .spell .normal (.destroyMonsters true true { races := [.fiend] }), series := ["Type Destroyer"] }
 
+/-- 绘札融合（Face Card Fusion）· 通常魔法 · 密码 29062925
+
+这个卡名的卡在1回合只能发动1张。
+①：从自己的手卡·场上把战士族·光属性的融合怪兽卡决定的融合素材怪兽送去墓地，把那1只融合怪兽从额外卡组融合召唤。自己场上有「王后骑士」「卫兵骑士」「国王骑士」的其中任意种存在的场合，自己卡组的怪兽也能有最多1只作为融合素材。
+
+Fusion Summon 1 LIGHT Warrior Fusion Monster from your Extra Deck, using monsters from your hand or field as Fusion Material. If you control "Queen's Knight", "King's Knight", or "Jack's Knight", you can use 1 monster from your Deck as Fusion Material. You can only activate 1 "Face Card Fusion" per turn. -/
+def faceCardFusion : Card :=
+  { name := "绘札融合", kind := .spell .normal (.fusion { attrs := [.light], races := [.warrior] } { stocks := [{ srcs := [.hand, .field] }, { srcs := [.deck], most := 1, ifs := [{ filter := { name := some "王后骑士" } }, { filter := { name := some "国王骑士" } }, { filter := { name := some "卫兵骑士" } }], any := true }] }), series := ["Polymerization"], once := true }
+
 /-- 流星直击（Fairy Meteor Crush）· 装备魔法 · 密码 97687912
 
 装备怪兽攻击守备表示怪兽时，若攻击力超过那个守备力，给与对方基本分那个数值的战斗伤害。
@@ -17625,6 +17885,16 @@ def fallingCurrent : Card :=
 Target 1 Special Summoned monster on either field; send it to the GY, and if you do, Special Summon 1 Level 4 or lower Normal Monster from your hand. -/
 def faustianBargain : Card :=
   { name := "给恶魔的贡物", kind := .spell .normal (.sendMonster { f := { came := .special, faceDown := true } }), follow := some { did := .buried, next := .pick (.summonCard .hand { maxLevel := 4, normal := true } none), hand := some { maxLevel := 4, normal := true }, room := true } }
+
+/-- 刻魔的咏圣（Fiendsmith's Tract）· 通常魔法 · 密码 98567237
+
+这个卡名的①②的效果1回合各能使用1次。
+①：从卡组把1只恶魔族·光属性怪兽加入手卡。那之后，选自己1张手卡丢弃。
+②：把墓地的这张卡除外才能发动。自己的手卡·场上的怪兽作为融合素材，把1只「刻魔」融合怪兽融合召唤。
+
+Add 1 LIGHT Fiend monster from your Deck to your hand, then discard 1 card. You can banish this card from your GY; Fusion Summon 1 "Fiendsmith" Fusion Monster from your Extra Deck, using monsters from your hand or field. You can only use each effect of "Fiendsmith's Tract" once per turn. -/
+def fiendsmithsTract : Card :=
+  { name := "刻魔的咏圣", kind := .spell .normal (.search { attrs := [.light], races := [.fiend] } false false), series := ["Fiendsmith"], once := true, graveFx := some { effect := .fusion { series := some "Fiendsmith" }, once := true, apart := true }, follow := some { did := .drew, wait := true, next := .pick (.more (.toss { sort := .any } .discard)) } }
 
 /-- 超兽的咆哮（Final Bringer of the End Times）· 速攻魔法 · 密码 54261514
 
@@ -17673,7 +17943,7 @@ def fissure : Card :=
 
 Fusion Summon 1 Fusion Monster from your Extra Deck, using monsters you control as Fusion Material. Destroy it during the End Phase. -/
 def flashFusion : Card :=
-  { name := "瞬间融合", kind := .spell .quick (.fusion {} false), series := ["Polymerization"] }
+  { name := "瞬间融合", kind := .spell .quick (.fusion {} { stocks := [{ srcs := [.field] }] }), series := ["Polymerization"] }
 
 /-- 仪水镜的集光（Focused Aquamirror）· 通常魔法 · 密码 72386290 · 抽卡阶段、准备阶段、结束阶段的效果在建模的回合之外，没有写进来
 
@@ -17766,6 +18036,15 @@ Add 1 Level 6 or lower Dinosaur monster from your Deck to your hand. -/
 def fossilDig : Card :=
   { name := "化石调查", kind := .spell .normal (.search { races := [.dinosaur], maxLevel := 6 } false false), series := ["Fossil"] }
 
+/-- 魔玩具融合（Frightfur Fusion）· 通常魔法 · 密码 6077601
+
+「魔玩具融合」在1回合只能发动1张。
+①：从自己的场上·墓地把「魔玩具」融合怪兽卡决定的融合素材怪兽除外，把那1只融合怪兽从额外卡组融合召唤。
+
+Fusion Summon 1 "Frightfur" Fusion Monster from your Extra Deck, by banishing Fusion Materials listed on it from your field or Graveyard. You can only activate 1 "Frightfur Fusion" per turn. -/
+def frightfurFusion : Card :=
+  { name := "魔玩具融合", kind := .spell .normal (.fusion { series := some "Frightfur" } { stocks := [{ srcs := [.field, .grave], to := .banish }] }), series := ["Frightfur", "Fusion"], once := true }
+
 /-- 风魔手里剑（Fuhma Shuriken）· 装备魔法 · 密码 9373534
 
 名称中含有「忍者」字样的怪兽才能装备这张卡。装备这张卡的怪兽攻击力上升700点。这张卡从场上送去墓地时，给与对方基本分700分的伤害。
@@ -17788,7 +18067,16 @@ def fulfillmentOfTheContract : Card :=
 
 Fusion Summon 1 "Metalfoes" Fusion Monster from your Extra Deck, using monsters from your hand or field as Fusion Materials. -/
 def fullmetalfoesFusion : Card :=
-  { name := "重炼装融合", kind := .spell .quick (.fusion { series := some "Metalfoes" } true), series := ["Metalfoes", "Fusion"] }
+  { name := "重炼装融合", kind := .spell .quick (.fusion { series := some "Metalfoes" }), series := ["Metalfoes", "Fusion"] }
+
+/-- 融合命运（Fusion Destiny）· 通常魔法 · 密码 52947044
+
+这个卡名的卡在1回合只能发动1张。
+①：自己的手卡·卡组的怪兽作为融合素材，把以「命运英雄」怪兽为融合素材的1只融合怪兽融合召唤。这个效果特殊召唤的怪兽在下个回合的结束阶段破坏。这张卡的发动后，直到回合结束时自己不是暗属性「英雄」怪兽不能特殊召唤。
+
+Fusion Summon 1 Fusion Monster from your Extra Deck that mentions a "Destiny HERO" monster as material, using monsters from your hand or Deck as Fusion Material, but destroy it during the End Phase of the next turn, also for the rest of this turn after this card resolves, you cannot Special Summon monsters, except DARK "HERO" monsters. You can only activate 1 "Fusion Destiny" per turn. -/
+def fusionDestiny : Card :=
+  { name := "融合命运", kind := .spell .normal (.fusion { only := some (.lists "" "Destiny HERO") } { stocks := [{ srcs := [.hand, .deck] }] }), series := ["Fusion"], once := true, follow := some { next := .fx (.swear { noSpecial := true, spExcept := some { attrs := [.dark], series := some "HERO" } }) } }
 
 /-- 融合再生机构（Fusion Recycling Plant）· 场地魔法 · 密码 22829942 · 抽卡阶段、准备阶段、结束阶段的效果在建模的回合之外，没有写进来
 
@@ -17798,6 +18086,16 @@ def fullmetalfoesFusion : Card :=
 Once per turn: You can discard 1 card; add 1 "Polymerization" from your Deck or GY to your hand. Once per turn, during the End Phase: You can target 1 monster in your GY that was used as Fusion Material for a Fusion Summon this turn; add it to your hand. -/
 def fusionRecyclingPlant : Card :=
   { name := "融合再生机构", kind := .spell .field .nothing, series := ["Polymerization"], fieldFx := [{ effect := .search { name := some "融合", sort := .spell none } false true, cost := .discard 1, once := true }] }
+
+/-- 炽焰融合（Fusion of Fire）· 通常魔法 · 密码 25800447
+
+这个卡名在规则上也当作「转生炎兽」卡使用。这个卡名的卡在1回合只能发动1张。
+①：从自己手卡以及自己·对方场上把「转生炎兽」融合怪兽卡决定的融合素材怪兽送去墓地，把那1只融合怪兽从额外卡组融合召唤。
+
+(This card is always treated as a "Salamangreat" card.)
+Fusion Summon 1 "Salamangreat" Fusion Monster from your Extra Deck, using monsters from your hand and/or either field as Fusion Material. You can only activate 1 "Fusion of Fire" per turn. -/
+def fusionOfFire : Card :=
+  { name := "炽焰融合", kind := .spell .normal (.fusion { series := some "Salamangreat" } { stocks := [{ srcs := [.hand, .field, .foe] }] }), series := ["Salamangreat", "Fusion"], once := true }
 
 /-- 我我我学园的紧急联络网（Gagaga Academy Emergency Network）· 通常魔法 · 密码 21715135
 
@@ -17891,7 +18189,7 @@ def garmaSwordOath : Card :=
 
 Fusion Summon 1 "Gem-Knight" Fusion Monster from your Extra Deck, using monsters from your hand or field. If this card is in your GY: You can banish 1 "Gem-Knight" monster from your GY; add this card to your hand. -/
 def gemKnightFusion : Card :=
-  { name := "宝石骑士融合", kind := .spell .normal (.fusion { series := some "Gem-Knight" } true), series := ["Gem-", "Gem-Knight", "Fusion"], graveFx := some { effect := .recover { sort := .any }, cost := .banishGY 1 { series := some "Gem-Knight" }, stay := true, me := true } }
+  { name := "宝石骑士融合", kind := .spell .normal (.fusion { series := some "Gem-Knight" }), series := ["Gem-", "Gem-Knight", "Fusion"], graveFx := some { effect := .recover { sort := .any }, cost := .banishGY 1 { series := some "Gem-Knight" }, stay := true, me := true } }
 
 /-- 二重电光（Gemini Spark）· 速攻魔法 · 密码 33846209
 
@@ -17908,6 +18206,15 @@ def geminiSpark : Card :=
 If you control an Xyz Monster: Add 1 "Xyz" card from your Deck to your hand. -/
 def generationForce : Card :=
   { name := "世代之力", kind := .spell .normal (.search { series := some "Xyz", sort := .any } false false), ifControl := [{ filter := { how := some .xyz } }] }
+
+/-- 幽合-幽鬼融合（Ghost Fusion）· 通常魔法 · 密码 35705817
+
+这个卡名的卡在1回合只能发动1张。
+①：自己场上的不死族怪兽作为融合素材，把1只融合怪兽融合召唤。自己基本分比对方少的场合，自己的手卡·卡组·墓地的不死族怪兽也能有最多1只除外作为融合素材。
+
+Fusion Summon 1 Fusion Monster from your Extra Deck, using only Zombie monsters you control as material. If your LP are lower than your opponent's, you can also banish up to 1 Zombie monster from your hand, Deck, or GY as material. You can only activate 1 "Ghost Fusion" per turn. -/
+def ghostFusion : Card :=
+  { name := "幽合-幽鬼融合", kind := .spell .normal (.fusion {} { stocks := [{ srcs := [.field], f := { races := [.zombie] } }, { srcs := [.hand, .deck, .grave], to := .banish, f := { races := [.zombie] }, most := 1, behind := true }] }), series := ["Fusion"], once := true }
 
 /-- 继承之力（Gift of the Martyr）· 通常魔法 · 密码 98792570
 
@@ -18000,6 +18307,15 @@ def gravekeepersStele : Card :=
 Destroy all Spell and Trap Cards on your side of the field. Increase your Life Points by the number of destroyed cards x 500 points. -/
 def gryphonsFeatherDuster : Card :=
   { name := "狮鹫的羽毛扫", kind := .spell .normal (.sweep { opp := false, gain := 500 }) }
+
+/-- 转临的守护龙（Guardragon Reincarnation）· 速攻魔法 · 密码 40003819
+
+这个卡名的卡在1回合只能发动1张。
+①：从自己的场上·墓地把融合怪兽卡决定的融合素材怪兽除外，把那1只融合怪兽从额外卡组融合召唤。那个时候，融合素材怪兽必须全部是连接怪兽。
+
+Fusion Summon 1 Fusion Monster from your Extra Deck, by banishing Fusion Materials listed on it, that are all Link Monsters, from your field or GY. You can only activate 1 "Guardragon Reincarnation" per turn. -/
+def guardragonReincarnation : Card :=
+  { name := "转临的守护龙", kind := .spell .quick (.fusion {} { stocks := [{ srcs := [.field, .grave], to := .banish, f := { how := some .link } }] }), series := ["Guardragon"], once := true }
 
 /-- 突风之扇（Gust Fan）· 装备魔法 · 密码 55321970
 
@@ -18133,6 +18449,15 @@ Return all Set Spells and Traps on the field to the hand. -/
 def heyTrunade : Card :=
   { name := "局部性飓风", kind := .spell .normal (.bounceSets true true), series := ["Cyclone"] }
 
+/-- 武器洞（Hidden Armory）· 通常魔法 · 密码 52105192
+
+这张卡发动的回合，自己不能通常召唤。
+①：把卡组最上面的卡送去墓地才能发动。从自己的卡组·墓地选1张装备魔法卡加入手卡。
+
+Send the top card of your Deck to the GY; add 1 Equip Spell from your Deck or GY to your hand. You cannot Normal Summon/Set the turn you activate this card. -/
+def hiddenArmory : Card :=
+  { name := "武器洞", kind := .spell .normal (.search { sort := .spell (some .equip) } false true) (cost := .mill 1), series := ["Hole"], oath := { noNormal := true } }
+
 /-- 召集之圣刻印（Hieratic Seal of Convocation）· 通常魔法 · 密码 25377819
 
 ①：从卡组把1只「圣刻」怪兽加入手卡。
@@ -18265,6 +18590,16 @@ All Dinosaur monsters on the field gain 300 ATK/DEF. -/
 def jurassicWorld : Card :=
   { name := "侏罗纪世界", kind := .spell .field .nothing (auras := [.stats { races := [.dinosaur] } 300 0 300 0]) }
 
+/-- 计都星辰（Ketu Dracotail）· 通常魔法 · 密码 6153210
+
+这个卡名的卡在1回合只能发动1张。
+①：从卡组把1只「星辰」怪兽加入手卡。对方场上有怪兽存在的场合，可以再让以下效果适用。
+●自己的手卡·场上的怪兽作为融合素材，把1只龙族·魔法师族的融合怪兽融合召唤。
+
+Add 1 "Dracotail" monster from your Deck to your hand, then if your opponent controls a monster, you can Fusion Summon 1 Dragon or Spellcaster monster from your Extra Deck, using monsters from your hand or field. You can only activate 1 "Ketu Dracotail" per turn. -/
+def ketuDracotail : Card :=
+  { name := "计都星辰", kind := .spell .normal (.search { series := some "Dracotail" } false false), series := ["Dracotail"], once := true, follow := some { did := .drew, wait := true, next := .pick (.fusion { races := [.dragon, .spellcaster] }) true, ifs := [{ foe := true, faceDown := true }] } }
+
 /-- 九字切咒符（Kuji-Kiri Curse）· 通常魔法 · 密码 78543464
 
 这个卡名的卡在1回合只能发动1张。
@@ -18369,6 +18704,15 @@ Target 1 "Lunalight" monster in your GY; Special Summon it. You can banish this 
 def lunaLightPerfume : Card :=
   { name := "月华香", kind := .spell .normal (.reborn true { series := some "Lunalight" }), graveFx := some { effect := .search { series := some "Lunalight" } false false, cost := .discard 1 } }
 
+/-- 月光融合（Lunalight Fusion）· 通常魔法 · 密码 87931906
+
+这个卡名的卡在1回合只能发动1张。
+①：从自己的手卡·场上把「月光」融合怪兽卡决定的融合素材怪兽送去墓地，把那1只融合怪兽从额外卡组融合召唤。对方场上有从额外卡组特殊召唤的怪兽存在的场合自己的卡组·额外卡组的「月光」怪兽也能有最多1只作为融合素材。
+
+Fusion Summon 1 "Lunalight" Fusion Monster from your Extra Deck, using monsters from your hand or field as material. If your opponent controls a monster that was Special Summoned from the Extra Deck, you can also use 1 "Lunalight" monster in your Deck or Extra Deck as material. You can only activate 1 "Lunalight Fusion" per turn. -/
+def lunalightFusion : Card :=
+  { name := "月光融合", kind := .spell .normal (.fusion { series := some "Lunalight" } { stocks := [{ srcs := [.hand, .field] }, { srcs := [.deck, .extra], f := { series := some "Lunalight" }, most := 1, ifs := [{ foe := true, came := .extra }] }] }), series := ["Lunalight", "Fusion"], once := true }
+
 /-- 机械改造工厂（Machine Conversion Factory）· 装备魔法 · 密码 25769732
 
 机械族怪兽可以装备。装备怪兽的攻击力·守备力上升300。
@@ -18417,6 +18761,15 @@ def magicalMusketCrossDomination : Card :=
 Discard 2 cards, then target 1 Spell in your GY; add it to your hand. -/
 def magicalStoneExcavation : Card :=
   { name := "魔法石采掘", kind := .spell .normal (.recover { sort := .spell none }) (cost := .discard 2) }
+
+/-- 圆融魔术（Magicalized Fusion）· 通常魔法 · 密码 11827244
+
+这个卡名的卡在1回合只能发动1张。
+①：自己的场上·墓地的怪兽作为融合素材除外，把1只魔法师族融合怪兽融合召唤。
+
+Fusion Summon 1 Spellcaster Fusion Monster from your Extra Deck, by banishing its materials from your field or GY. You can only activate 1 "Magicalized Fusion" per turn. -/
+def magicalizedFusion : Card :=
+  { name := "圆融魔术", kind := .spell .normal (.fusion { races := [.spellcaster] } { stocks := [{ srcs := [.field, .grave], to := .banish }] }), series := ["Fusion"], once := true }
 
 /-- 磁力召唤圆 LV2（Magnet Circle LV2）· 通常魔法 · 密码 94940436
 
@@ -18527,6 +18880,16 @@ Monsters with 1500 or more ATK cannot declare an attack. Once per turn, during y
 def messengerOfPeace : Card :=
   { name := "和平使者", kind := .spell .continuous .nothing (auras := [.noAttack { minAtk := 1500 }]) }
 
+/-- 炼装融合（Metalfoes Fusion）· 通常魔法 · 密码 73594093
+
+这个卡名的②的效果1回合只能使用1次。
+①：从自己的手卡·场上把「炼装」融合怪兽卡决定的融合素材怪兽送去墓地，把那1只融合怪兽从额外卡组融合召唤。
+②：这张卡在墓地存在的场合才能发动。墓地的这张卡加入卡组洗切。那之后，自己从卡组抽1张。
+
+Fusion Summon 1 "Metalfoes" Fusion Monster from your Extra Deck, using monsters from your hand or field as Fusion Materials. If this card is in your GY: You can shuffle it into the Deck, then draw 1 card. You can only use this effect of "Metalfoes Fusion" once per turn. -/
+def metalfoesFusion : Card :=
+  { name := "炼装融合", kind := .spell .normal (.fusion { series := some "Metalfoes" }), series := ["Metalfoes", "Fusion"], graveFx := some { effect := .graves { fs := [({ sort := .any }, 1)], to := .deck }, once := true, stay := true, me := true, follow := some { did := .returned, wait := true, next := .fx (.draw 1), deck := 1 } } }
+
 /-- 死亡流星（Meteor of Destruction）· 通常魔法 · 密码 33767325
 
 给与对方基本分1000分伤害。对方基本分是3000以下的场合这张卡不能发动。
@@ -18542,6 +18905,14 @@ def meteorOfDestruction : Card :=
 Target 1 monster your opponent controls; until the End Phase, take control of that target, but it cannot declare an attack or be Tributed. -/
 def mindControl : Card :=
   { name := "精神操作", kind := .spell .normal (.control { faceDown := true } { how := .bound }) }
+
+/-- 奇迹融合（Miracle Fusion）· 通常魔法 · 密码 45906428
+
+①：自己的场上·墓地的怪兽作为融合素材除外，把1只「元素英雄」融合怪兽融合召唤。
+
+Fusion Summon 1 "Elemental HERO" Fusion Monster from your Extra Deck, by banishing Fusion Materials mentioned on it from your field or GY. -/
+def miracleFusion : Card :=
+  { name := "奇迹融合", kind := .spell .normal (.fusion { series := some "Elemental HERO" } { stocks := [{ srcs := [.field, .grave], to := .banish }] }), series := ["Fusion"] }
 
 /-- 不幸（Misfortune）· 通常魔法 · 密码 1036974
 
@@ -18674,6 +19045,15 @@ You can target 1 WATER monster with 1000 or less ATK in your GY; Special Summon 
 def oceanOfRegeneration : Card :=
   { name := "再生之海", kind := .spell .continuous .nothing, fieldFx := [{ effect := .reborn true { attrs := [.water], maxAtk := some 1000 }, nameOnce := true }] }
 
+/-- 异色眼融合（Odd-Eyes Fusion）· 通常魔法 · 密码 48144509
+
+「异色眼融合」在1回合只能发动1张。
+①：从自己的手卡·场上把龙族融合怪兽卡决定的融合素材怪兽送去墓地，把那1只融合怪兽从额外卡组融合召唤。对方场上有怪兽2只以上存在，自己场上没有怪兽存在的场合，自己的额外卡组的「异色眼」怪兽也能有最多2只作为融合素材。
+
+Fusion Summon 1 Dragon Fusion Monster from your Extra Deck, using monsters from your hand or field as Fusion Materials. If your opponent controls 2 or more monsters and you control no monsters, you can also use up to 2 "Odd-Eyes" monsters in your Extra Deck as Fusion Materials. You can only activate 1 "Odd-Eyes Fusion" per turn. -/
+def oddEyesFusion : Card :=
+  { name := "异色眼融合", kind := .spell .normal (.fusion { races := [.dragon] } { stocks := [{ srcs := [.hand, .field] }, { srcs := [.extra], f := { series := some "Odd-Eyes" }, most := 2, ifs := [{ foe := true, faceDown := true, count := 2 }, { faceDown := true, no := true }] }] }), series := ["Odd-Eyes", "Fusion"], once := true }
+
 /-- 给死者的供物（Offerings to the Doomed）· 速攻魔法 · 密码 19230407
 
 ①：以场上1只表侧表示怪兽为对象才能发动。那只表侧表示怪兽破坏。下次的自己抽卡阶段跳过。
@@ -18742,6 +19122,14 @@ Send 1 "Orcust" or "World Legacy" monster from your hand or face-up field to the
 def orcustratedReturn : Card :=
   { name := "自奏圣乐的主音", kind := .spell .normal (.draw 2) (cost := .pick { f := { series := some "Orcust", orSeries := some "World Legacy" }, hand := true, field := true }), series := ["Orcust"], once := true }
 
+/-- 固定音型（Ostinato）· 通常魔法 · 密码 9113513 · 抽卡阶段、准备阶段、结束阶段的效果在建模的回合之外，没有写进来
+
+①：自己场上没有怪兽存在的场合才能发动。从自己的手卡·卡组把「幻奏」融合怪兽卡决定的2只融合素材怪兽送去墓地，把那1只融合怪兽从额外卡组融合召唤。这个回合的结束阶段，这个效果融合召唤的怪兽破坏，若那一组融合素材怪兽在自己墓地齐集，可以把那一组特殊召唤。
+
+If you control no monsters: Fusion Summon 1 "Melodious" Fusion Monster from your Extra Deck, using 2 monsters from your hand and/or Deck as material. During the End Phase of this turn, destroy the monster Fusion Summoned by this effect, and if you do, if all the materials that were used for its Fusion Summon are in your GY, you can Special Summon all of them. -/
+def ostinato : Card :=
+  { name := "固定音型", kind := .spell .normal (.fusion { series := some "Melodious" } { stocks := [{ srcs := [.hand, .deck] }], least := 2, most := 2 }), ifNoMonsters := true }
+
 /-- 异界空间-A地带（Otherworld - The "A" Zone）· 场地魔法 · 密码 60946968
 
 对方怪兽和自己场上存在的名字带有「外星」的怪兽战斗的场合，对方怪兽的攻击力·守备力只在伤害计算时下降300。
@@ -18749,6 +19137,14 @@ def orcustratedReturn : Card :=
 If your opponent's monster battles an "Alien" monster you control, the opponent's monster loses 300 ATK and DEF during damage calculation only. -/
 def otherworldTheAZone : Card :=
   { name := "异界空间-A地带", kind := .spell .field .nothing (auras := [.clash { f := { side := some .opp }, foe := some { series := some "Alien", side := some .mine, faceDown := true }, atkDown := 300, defDown := 300 }]) }
+
+/-- 超载融合（Overload Fusion）· 通常魔法 · 密码 3659803
+
+①：自己的场上·墓地的怪兽作为融合素材除外，把1只机械族·暗属性的融合怪兽融合召唤。
+
+Fusion Summon 1 DARK Machine Fusion Monster from your Extra Deck, by banishing Fusion Materials mentioned on it from your field or GY. -/
+def overloadFusion : Card :=
+  { name := "超载融合", kind := .spell .normal (.fusion { attrs := [.dark], races := [.machine] } { stocks := [{ srcs := [.field, .grave], to := .banish }] }), series := ["Fusion"] }
 
 /-- 所有者的刻印（Owner's Seal）· 通常魔法 · 密码 9720537
 
@@ -18783,6 +19179,15 @@ def painfulDecision : Card :=
 Send 1 other Spell/Trap Card you control to the Graveyard, then target 1 card on the field; destroy it. -/
 def parallelTwister : Card :=
   { name := "平行龙卷", kind := .spell .normal (.destroyCard {}) (cost := .sendST 1 { sort := .spellTrap }) }
+
+/-- 平行世界融合（Parallel World Fusion）· 通常魔法 · 密码 54283059
+
+这张卡发动的回合，自己不能用这张卡的效果以外把怪兽特殊召唤。
+①：除外的由「元素英雄」融合怪兽卡决定的自己的融合素材怪兽回到卡组，把那1只融合怪兽从额外卡组融合召唤。
+
+Fusion Summon 1 "Elemental HERO" Fusion Monster from your Extra Deck, by shuffling your banished Fusion Materials listed on it into your Deck. You cannot Special Summon monsters except by this card's effect, during the turn you activate this card. -/
+def parallelWorldFusion : Card :=
+  { name := "平行世界融合", kind := .spell .normal (.fusion { series := some "Elemental HERO" } { stocks := [{ srcs := [.banished], to := .deck }] }), series := ["Fusion"], oath := { noSpecial := true, spSelf := true } }
 
 /-- 麻药（Paralyzing Potion）· 装备魔法 · 密码 50152549
 
@@ -18869,7 +19274,7 @@ def poisonOfTheOldMan : Card :=
 
 Fusion Summon 1 Fusion Monster from your Extra Deck, using monsters from your hand or field. -/
 def polymerization : Card :=
-  { name := "融合", kind := .spell .normal (.fusion {} true), series := ["Polymerization"] }
+  { name := "融合", kind := .spell .normal (.fusion {}), series := ["Polymerization"] }
 
 /-- 贪欲之壶（Pot of Avarice）· 通常魔法 · 密码 67169062
 
@@ -18911,7 +19316,7 @@ def potOfRiches : Card :=
 
 Fusion Summon 1 Machine Fusion Monster from your Extra Deck, using monsters from your hand or field as Fusion Material, and it gains ATK equal to its original ATK. During the End Phase of the turn this card is activated, you take damage equal to the amount of ATK gained from this effect at the time of the Summon. -/
 def powerBond : Card :=
-  { name := "力量结合", kind := .spell .normal (.fusion { races := [.machine] } true), follow := some { did := .landed, next := .boost } }
+  { name := "力量结合", kind := .spell .normal (.fusion { races := [.machine] }), follow := some { did := .landed, next := .boost } }
 
 /-- 波塞冬之力（Power of Kaishin）· 装备魔法 · 密码 77027445
 
@@ -18929,6 +19334,15 @@ When you Tribute Summon a monster using 2 or more Tributes: Draw 2 cards. -/
 def preciousCardsFromBeyond : Card :=
   { name := "冥界的宝札", kind := .spell .continuous .nothing, series := ["Treasure Cards"], fieldTrig := [{ when := .summon { normal := true, special := false, f := { side := some .mine, faceDown := true }, tributes := 2 }, effect := .draw 2 }] }
 
+/-- 捕食霸种融合（Predaprime Fusion）· 速攻魔法 · 密码 8148322
+
+这个卡名的卡在1回合只能发动1张。
+①：场上有「捕食植物」怪兽存在的场合才能发动。从自己·对方场上把暗属性融合怪兽卡决定的包含自己场上的暗属性怪兽2只以上在内的融合素材怪兽送去墓地，把那1只融合怪兽从额外卡组融合召唤。
+
+If a "Predaplant" monster(s) is on the field: Fusion Summon 1 DARK Fusion Monster from your Extra Deck, using monsters from either field as material, including 2 or more DARK monsters you control. You can only activate 1 "Predaprime Fusion" per turn. -/
+def predaprimeFusion : Card :=
+  { name := "捕食霸种融合", kind := .spell .quick (.fusion { attrs := [.dark] } { stocks := [{ srcs := [.field, .foe] }], need := some { attrs := [.dark] }, needs := 2, mine := true }), series := ["Fusion", "Predap"], once := true, ifControl := [{ filter := { series := some "Predaplant" }, both := true }] }
+
 /-- 过早的埋葬（Premature Burial）· 装备魔法 · 密码 70828912
 
 ①：支付800基本分，以自己墓地1只怪兽为对象才能把这张卡发动。那只怪兽攻击表示特殊召唤，把这张卡装备。这张卡破坏时那只怪兽破坏。
@@ -18944,6 +19358,16 @@ def prematureBurial : Card :=
 When a Level 2 or lower monster you control destroys an opponent's monster by battle and sends it to the Graveyard, if you have no cards in your hand, draw 2 cards. -/
 def prideOfTheWeak : Card :=
   { name := "弱者的意志", kind := .spell .continuous .nothing, fieldTrig := [{ when := .kill { minLevel := 1, maxLevel := 2 }, effect := .draw 2, noHand := true }] }
+
+/-- 原石融合（Primite Fusion）· 通常魔法 · 密码 99161253
+
+这个卡名的①②的效果1回合各能使用1次。
+①：包含通常怪兽的自己的场上·墓地·除外状态的怪兽作为融合素材回到卡组，把1只龙族融合怪兽融合召唤。
+②：把墓地的这张卡除外才能发动。从自己的卡组·墓地把1只5星以上的「原石」怪兽加入手卡。
+
+Fusion Summon 1 Dragon Fusion Monster from your Extra Deck, by shuffling its materials from your field, GY, and/or banishment into the Deck, including a Normal Monster. You can banish this card from your GY; add 1 Level 5 or higher "Primite" monster from your Deck or GY to your hand. You can only use each effect of "Primite Fusion" once per turn. -/
+def primiteFusion : Card :=
+  { name := "原石融合", kind := .spell .normal (.fusion { races := [.dragon] } { stocks := [{ srcs := [.field, .grave, .banished], to := .deck }], need := some { normal := true } }), series := ["Polymerization", "Primite"], once := true, graveFx := some { effect := .search { series := some "Primite", minLevel := 5 } false true, once := true, apart := true } }
 
 /-- 最古式念导（Psychokinesis）· 通常魔法 · 密码 32180819
 
@@ -18984,6 +19408,15 @@ def quickLaunch : Card :=
 All Plant-Type monsters you currently control gain 300 ATK for each Plant-Type monster currently in your Graveyard, until the end of this turn. During the End Phase, destroy all Plant-Type monsters you control. -/
 def ragingMadPlants : Card :=
   { name := "狂植物的泛滥", kind := .spell .quick (.raise { f := { races := [.plant] }, n := 300, per := some { myGrave := some { races := [.plant] } }, need := true }) }
+
+/-- 罗睺星辰（Rahu Dracotail）· 通常魔法 · 密码 32548318
+
+这个卡名的卡在1回合只能发动1张。
+①：自己的手卡·卡组·场上的怪兽作为融合素材，把1只「星辰」融合怪兽融合召唤。这张卡的发动后，直到回合结束时自己不是融合怪兽不能从额外卡组特殊召唤。
+
+Fusion Summon 1 "Dracotail" monster from your Extra Deck, using monsters from your hand, Deck, or field, also for the rest of this turn after this card resolves, you cannot Special Summon from the Extra Deck, except Fusion Monsters. You can only activate 1 "Rahu Dracotail" per turn. -/
+def rahuDracotail : Card :=
+  { name := "罗睺星辰", kind := .spell .normal (.fusion { series := some "Dracotail" } { stocks := [{ srcs := [.hand, .deck, .field] }] }), series := ["Dracotail"], once := true, follow := some { next := .fx (.swear { noSpecial := true, spExcept := some { how := some .fusion }, spExtra := true }) } }
 
 /-- 雷击（Raigeki）· 通常魔法 · 密码 12580477
 
@@ -19290,6 +19723,15 @@ def seedOfDeception : Card :=
 Select 1 monster you control, and send it to the Graveyard. -/
 def selfMummification : Card :=
   { name := "即神佛", kind := .spell .quick (.sendMonster { f := { side := some .mine, faceDown := true }, still := true }) }
+
+/-- 影依融合（Shaddoll Fusion）· 通常魔法 · 密码 44394295
+
+这个卡名的卡在1回合只能发动1张。
+①：自己的手卡·场上的怪兽作为融合素材，把1只「影依」融合怪兽融合召唤。从额外卡组特殊召唤的怪兽在对方场上存在的场合，自己卡组的怪兽也能作为融合素材。
+
+Fusion Summon 1 "Shaddoll" Fusion Monster from your Extra Deck, using monsters from your hand or field. If your opponent controls a monster that was Special Summoned from the Extra Deck, you can also use monsters in your Deck as material. You can only activate 1 "Shaddoll Fusion" per turn. -/
+def shaddollFusion : Card :=
+  { name := "影依融合", kind := .spell .normal (.fusion { series := some "Shaddoll" } { stocks := [{ srcs := [.hand, .field] }, { srcs := [.deck], ifs := [{ foe := true, came := .extra }] }] }), series := ["Shaddoll", "Fusion"], once := true }
 
 /-- 右手持盾左手持剑（Shield & Sword）· 通常魔法 · 密码 52097679
 
@@ -19609,6 +20051,15 @@ Add 1 Level 5 or higher Normal Monster from your Deck to your hand. -/
 def summonersArt : Card :=
   { name := "召唤师的技艺", kind := .spell .normal (.search { minLevel := 5, normal := true } false false) }
 
+/-- 超融合（Super Polymerization）· 速攻魔法 · 密码 48130397
+
+不能对应这张卡的发动让魔法·陷阱·怪兽的效果发动。
+①：丢弃1张手卡才能发动。自己·对方场上的怪兽作为融合素材，把1只融合怪兽融合召唤。
+
+Discard 1 card; Fusion Summon 1 Fusion Monster from your Extra Deck, using monsters from either field. Neither player can activate cards or effects in response to this card's activation. -/
+def superPolymerization : Card :=
+  { name := "超融合", kind := .spell .quick (.fusion {} { stocks := [{ srcs := [.field, .foe] }] }) (cost := .discard 1), series := ["Polymerization"], limit := { mine := { spells := true, traps := true, quickPlays := true, counters := true, monsters := true, spellFx := true }, opp := { spells := true, traps := true, quickPlays := true, counters := true, monsters := true, spellFx := true } } }
+
 /-- 补给部队（Supply Squad）· 永续魔法 · 密码 17626381
 
 ①：1回合1次，自己场上的怪兽被战斗·效果破坏的场合发动。自己抽1张。
@@ -19746,7 +20197,7 @@ def theGraveyardInTheFourthDimension : Card :=
 
 Fusion Summon 1 "Burning Abyss" Fusion Monster from your Extra Deck, using monsters from your hand or field as Fusion Materials. During your Main Phase, except the turn this card was sent to the Graveyard: You can banish this card from your Graveyard, then target 1 "Burning Abyss" monster on the field; it gains 800 ATK and DEF until the end of your opponent's next turn. -/
 def theTerminusOfTheBurningAbyss : Card :=
-  { name := "旅人之结彼岸", kind := .spell .normal (.fusion { series := some "Burning Abyss" } true), series := ["Burning Abyss"], graveFx := some { effect := .pump { f := { series := some "Burning Abyss" }, n := 800, dfn := true }, notFresh := true } }
+  { name := "旅人之结彼岸", kind := .spell .normal (.fusion { series := some "Burning Abyss" }), series := ["Burning Abyss"], graveFx := some { effect := .pump { f := { series := some "Burning Abyss" }, n := 800, dfn := true }, notFresh := true } }
 
 /-- 战士生还（The Warrior Returning Alive）· 通常魔法 · 密码 95281259
 
@@ -19771,6 +20222,16 @@ def thousandKnives : Card :=
 Destroy all monsters you control, and if you do, inflict 300 damage to your opponent for each monster destroyed. -/
 def thunderCrash : Card :=
   { name := "雷轰", kind := .spell .normal (.destroyMonsters true false { faceDown := true } 300) }
+
+/-- 雷龙融合（Thunder Dragon Fusion）· 通常魔法 · 密码 95238394
+
+这个卡名的①②的效果1回合各能使用1次。
+①：自己的场上·墓地·除外状态的怪兽作为融合素材回到卡组，把1只雷族融合怪兽融合召唤。
+②：把这个回合没有送去墓地的这张卡从墓地除外才能发动。从卡组把1只雷族怪兽加入手卡。
+
+Fusion Summon 1 Thunder Fusion Monster from your Extra Deck, by shuffling the Fusion Materials listed on it into the Deck, from among your cards on the field, in your GY, and/or your face-up banished cards. During your Main Phase, except the turn this card was sent to the GY: You can banish this card from your GY; add 1 Thunder monster from your Deck to your hand. You can only use each effect of "Thunder Dragon Fusion" once per turn. -/
+def thunderDragonFusion : Card :=
+  { name := "雷龙融合", kind := .spell .normal (.fusion { races := [.thunder] } { stocks := [{ srcs := [.field, .grave, .banished], to := .deck }] }), series := ["Thunder Dragon", "Fusion"], once := true, graveFx := some { effect := .search { races := [.thunder] } false false, notFresh := true, once := true, apart := true } }
 
 /-- 漏雷（Thunder Short）· 通常魔法 · 密码 20264508
 
@@ -20079,6 +20540,36 @@ Send 1 card from your hand to the GY, then target 1 monster on the field; equip 
 def wickedBreakingFlambergeBaou : Card :=
   { name := "破邪之大剑-黄昏", kind := .spell .equip (.attach {}) (cost := .discard 1) (auras := [.stats {} 500 0 0 0, .hush]), sendCost := true }
 
+/-- 魔女术混乱融合（Witchcrafter Confusion Confession）· 通常魔法 · 密码 35098357 · 抽卡阶段、准备阶段、结束阶段的效果在建模的回合之外，没有写进来
+
+这个卡名的①②的效果1回合只能有1次使用其中任意1个。
+①：包含「魔女术」怪兽的自己的手卡·场上的怪兽作为融合素材，把1只融合怪兽融合召唤。
+②：自己结束阶段，这张卡在墓地存在，自己场上有「魔女术」怪兽存在的场合才能发动。这张卡加入手卡。
+
+Fusion Summon 1 Fusion Monster from your Extra Deck, using monsters from your hand or field as material, including a "Witchcrafter" monster. During your End Phase, if you control a "Witchcrafter" monster while this card is in your GY: You can add this card to your hand. You can only use 1 "Witchcrafter Confusion Confession" effect per turn, and only once that turn. -/
+def witchcrafterConfusionConfession : Card :=
+  { name := "魔女术混乱融合", kind := .spell .normal (.fusion {} { need := some { series := some "Witchcrafter" } }), series := ["Fusion", "Witchcrafter"], once := true, usedUp := true }
+
+/-- 魔女术的创造（Witchcrafter Creation）· 通常魔法 · 密码 57916305 · 抽卡阶段、准备阶段、结束阶段的效果在建模的回合之外，没有写进来
+
+这个卡名的①②的效果1回合只能有1次使用其中任意1个。
+①：从卡组把1只「魔女术」怪兽加入手卡。
+②：自己结束阶段，这张卡在墓地存在，自己场上有「魔女术」怪兽存在的场合才能发动。这张卡加入手卡。
+
+Add 1 "Witchcrafter" monster from your Deck to your hand. During your End Phase, if you control a "Witchcrafter" monster, while this card is in your GY: You can add this card to your hand. You can only use 1 "Witchcrafter Creation" effect per turn, and only once that turn. -/
+def witchcrafterCreation : Card :=
+  { name := "魔女术的创造", kind := .spell .normal (.search { series := some "Witchcrafter" } false false), series := ["Witchcrafter"], once := true, usedUp := true }
+
+/-- 魔女术的怠工（Witchcrafter Holiday）· 通常魔法 · 密码 83301414 · 抽卡阶段、准备阶段、结束阶段的效果在建模的回合之外，没有写进来
+
+这个卡名的①②的效果1回合只能有1次使用其中任意1个。
+①：以自己墓地1只「魔女术」怪兽为对象才能发动。那只怪兽特殊召唤。
+②：自己结束阶段，这张卡在墓地存在，自己场上有「魔女术」怪兽存在的场合才能发动。这张卡加入手卡。
+
+Target 1 "Witchcrafter" monster in your GY; Special Summon it. During your End Phase, if you control a "Witchcrafter" monster, while this card is in your GY: You can add this card to your hand. You can only use 1 "Witchcrafter Holiday" effect per turn, and only once that turn. -/
+def witchcrafterHoliday : Card :=
+  { name := "魔女术的怠工", kind := .spell .normal (.reborn true { series := some "Witchcrafter" }), series := ["Witchcrafter"], once := true, usedUp := true }
+
 /-- 奇异三叶草（Wonder Clover）· 通常魔法 · 密码 38568567
 
 选择自己场上表侧表示存在的1只怪兽，从手卡把1只4星的植物族怪兽送去墓地发动。选择怪兽在同1次的战斗阶段中可以作2次攻击。这张卡发动的回合，自己场上存在的其他怪兽不能攻击宣言。
@@ -20314,6 +20805,16 @@ def bambooScrap : Card :=
 Activate only when your opponent declares a direct attack and you control no monsters. Special Summon 1 Level 4 or lower Beast-Type monster from your hand, in face-up Attack Position. -/
 def battleInstinct : Card :=
   { name := "斗争本能", kind := .trap .normal (.attack true) (.summonCard .hand { races := [.beast], maxLevel := 4 } (some .attack)), ifNoMonsters := true }
+
+/-- 骑甲虫空杀舞队（Beetrooper Fly & Sting）· 反击陷阱 · 密码 1712616 · 抽卡阶段、准备阶段、结束阶段的效果在建模的回合之外，没有写进来
+
+这个卡名的①②的效果1回合只能有1次使用其中任意1个。
+①：自己场上有「骑甲虫」怪兽存在，对方把怪兽的效果发动时才能发动。那个发动无效并破坏。
+②：这张卡在墓地存在，自己场上有攻击力3000以上的昆虫族怪兽存在的场合，自己结束阶段从自己墓地把1只昆虫族怪兽除外才能发动。这张卡在自己场上盖放。
+
+When your opponent activates a monster effect, while you control a "Beetrooper" monster: Negate the activation, and if you do, destroy it. During your End Phase, if this card is in your GY and you control an Insect monster with 3000 or more ATK: You can banish 1 Insect monster from your GY; Set this card. You can only use 1 "Beetrooper Fly & Sting" effect per turn, and only once that turn. -/
+def beetrooperFlySting : Card :=
+  { name := "骑甲虫空杀舞队", kind := .trap .counter (.chaining { opp := true, monster := true }) (.negateActivation {}), series := ["Beetrooper"], once := true, usedUp := true, ifControl := [{ filter := { series := some "Beetrooper" } }] }
 
 /-- 正统的血统（Birthright）· 永续陷阱 · 密码 35539880
 
@@ -20561,6 +21062,15 @@ When a face-up "Destiny HERO" monster you control is targeted for an attack: Des
 def dCounter : Card :=
   { name := "D-反击", kind := .trap .normal (.targeted { series := some "Destiny HERO" }) (.removeAttacker false 0), series := ["Counter"] }
 
+/-- D-融合（D-Fusion）· 通常陷阱 · 密码 26841274
+
+这张卡的效果融合召唤的场合，不是「命运英雄」怪兽不能作为融合素材。
+①：从自己场上把融合怪兽卡决定的融合素材怪兽送去墓地，把那1只融合怪兽从额外卡组融合召唤。这个效果特殊召唤的怪兽在这个回合不会被战斗·效果破坏。
+
+Fusion Summon 1 Fusion Monster from your Extra Deck, using monsters you control as Fusion Material, and if you do, it cannot be destroyed by battle or card effects this turn. Only "Destiny HERO" monsters can be used as Fusion Material for a Fusion Summon using this card's effect. -/
+def dFusion : Card :=
+  { name := "D-融合", kind := .trap .normal .free (.fusion {} { stocks := [{ srcs := [.field], f := { series := some "Destiny HERO" } }], kind := .trap }), series := ["Fusion"], follow := some { did := .landed, next := .fx (.ward (.one { side := some .mine } false) [{ battle := true, destroy := true }]) .landed } }
+
 /-- D.D.炸药（D.D. Dynamite）· 通常陷阱 · 密码 8628798
 
 给与对方基本分对方除外的卡数×300的伤害。
@@ -20660,6 +21170,15 @@ def desertSunlight : Card :=
 When a monster you control is destroyed by battle and sent to the GY: Special Summon 1 Level 4 or lower "Destiny HERO" monster from your hand or Deck. -/
 def destinySignal : Card :=
   { name := "命运标记", kind := .trap .normal (.battleDestroyed {} true) (.summonCard .handOrDeck { series := some "Destiny HERO", maxLevel := 4 } none) }
+
+/-- 破坏剑的追忆（Destruction Sword Memories）· 通常陷阱 · 密码 32104431
+
+①：从手卡丢弃1张「破坏剑」卡才能发动。从卡组把1只「破坏之剑士」怪兽特殊召唤。
+②：把墓地的这张卡除外才能发动。「龙破坏的剑士-破坏之剑士」决定的融合素材怪兽从自己墓地除外，把那1只融合怪兽从额外卡组融合召唤。
+
+Discard 1 "Destruction Sword" card; Special Summon 1 "Buster Blader" monster from the Deck. You can banish this card from your GY; Fusion Summon 1 "Buster Blader, the Dragon Destroyer Swordsman" from your Extra Deck, by banishing its Fusion Materials from your GY. -/
+def destructionSwordMemories : Card :=
+  { name := "破坏剑的追忆", kind := .trap .normal .free (.summonCard .deck { series := some "Buster Blader" } none) (cost := .discard 1 { series := some "Destruction Sword", sort := .any }), series := ["Destruction Sword"], graveFx := some { effect := .fusion { name := some "龙破坏的剑士-破坏之剑士" } { stocks := [{ srcs := [.grave], to := .banish }], kind := .trap } } }
 
 /-- 冰晶（Diamond Dust）· 通常陷阱 · 密码 98643358
 
@@ -21469,6 +21988,15 @@ def moltenWhirlwindWall : Card :=
 When your opponent activates a Spell/Trap Card, or monster effect, that destroys a card(s), while you control a "Six Samurai" monster: Negate the activation, and if you do, destroy it. -/
 def musakaniMagatama : Card :=
   { name := "六尺琼勾玉", kind := .trap .counter (.chaining { opp := true, card := some { sort := .any }, monster := true, does := some (.wrecks { raw := true }) }) (.negateActivation {}), ifControl := [{ filter := { series := some "Six Samurai" } }] }
+
+/-- 秘异三变联体的产声（Myutant Cry）· 通常陷阱 · 密码 31855260
+
+这个卡名的卡在1回合只能发动1张。
+①：自己·对方的主要阶段才能发动。从自己的场上·墓地的怪兽以及除外的自己怪兽之中让「秘异三变」融合怪兽卡决定的融合素材怪兽回到持有者卡组，把那1只融合怪兽从额外卡组融合召唤。
+
+During the Main Phase: Fusion Summon 1 "Myutant" Fusion Monster from your Extra Deck, by shuffling the Fusion Materials listed on it into the Deck, from among your cards on the field, in your GY, and/or your face-up banished cards. You can only activate 1 "Myutant Cry" per turn. -/
+def myutantCry : Card :=
+  { name := "秘异三变联体的产声", kind := .trap .normal .free (.fusion { series := some "Myutant" } { stocks := [{ srcs := [.field, .grave, .banished], to := .deck }], kind := .trap }), series := ["Myutant"], once := true, mainOnly := true }
 
 /-- 吊顶（Needle Ceiling）· 通常陷阱 · 密码 38411870
 
@@ -23325,6 +23853,7 @@ def monsters : List Card := [
   goldenFlyingFish,
   gravekeepersCannonholder,
   gravekeepersDescendant,
+  gravekeepersSpiritualist,
   graviCrushDragon,
   grayWing,
   handOfNephthys,
@@ -23757,17 +24286,20 @@ def monsters : List Card := [
   yosenjuMagat,
   zaborgTheThunderMonarch,
   zubabaKnight,
+  curseOfDragonfire,
   desLacooda,
   eanocSentryOfTheGhoti,
   gagagaSister,
   galaxySummoner,
   golemSentry,
+  horseOfTheFloralKnights,
   humptyGrumpty,
   ironChainRepairman,
   jurracTyrannus,
   medusaWorm,
   naturiaMarron,
   pikariIgnister,
+  sopranoTheMelodiousSongstress,
   stealthBird,
   swarmOfLocusts,
   swarmOfScarabs,
@@ -23869,6 +24401,7 @@ def monsters : List Card := [
   blackwingPinakiTheWaxingMoon,
   bladeKnight,
   bladefly,
+  blazingCartesiaTheVirtuous,
   blindlyLoyalGoblin,
   blizzardPrincess,
   blueMountainButterspy,
@@ -24009,6 +24542,7 @@ def monsters : List Card := [
   goblinEliteAttackForce,
   goggleGolem,
   gogogoGolem,
+  goldPrideRollerBaller,
   goldenHomunculus,
   golemDragon,
   goraTurtle,
@@ -24044,6 +24578,7 @@ def monsters : List Card := [
   horusTheBlackFlameDragonLV6,
   horusServant,
   hoshiningen,
+  humongousHiveHegemonZexstagger,
   hundredFootedHorror,
   inabaWhiteRabbit,
   inariFire,
@@ -24326,6 +24861,7 @@ def monsters : List Card := [
   darklordZerato,
   desertTwister,
   donpaMarksmanFurHire,
+  dynaBase,
   enishiShiensChancellor,
   frostAndFlameDragon,
   gatewayDragon,
@@ -24523,8 +25059,10 @@ def monsters : List Card := [
   yamatoNoKami,
   yataGarasu,
   zombyraTheDark,
+  ancientGearHuntingHound,
   battleguardCadet,
   blackLusterSoldierEnvoyOfTheBeginning,
+  cyberDragonTheLuminousMechDragon,
   gokaThePyreOfMalice,
   harpieQueen,
   heraldOfGreenLight,
@@ -24555,6 +25093,7 @@ def monsters : List Card := [
 
 /-- 这个文件里的全部额外卡组的怪兽 -/
 def extraMonsters : List Card := [
+  albionTheBrandedDragon,
   allvainTheEssenceOfVanity,
   aquaDragon,
   arcanaKnightJoker,
@@ -24769,6 +25308,7 @@ def extraMonsters : List Card := [
   thunderEndDragon,
   tornadoDragon,
   gaiaSaberTheLightningShadow,
+  gemKnightPhantomQuartz,
   lANphorhynchus,
   prankKidsDodoDoodleDoo,
   splashMage,
@@ -24779,6 +25319,8 @@ def extraMonsters : List Card := [
 def spells : List Card := [
   aCellBreedingDevice,
   c1stMovementSolo,
+  aILoveFusion,
+  absorbFusion,
   accellight,
   acidRain,
   acidicDownpour,
@@ -24787,6 +25329,7 @@ def spells : List Card := [
   advanceForce,
   allureOfDarkness,
   amazonessFightingSpirit,
+  ancientGearFusion,
   ancientGearTank,
   ancientGearWorkshop,
   ancientLeaf,
@@ -24815,6 +25358,8 @@ def spells : List Card := [
   bookOfTaiyou,
   borrelSupplier,
   brainControl,
+  brandedFusion,
+  brandedInWhite,
   breathOfAcclamation,
   breathOfLight,
   brokenBambooSword,
@@ -24853,7 +25398,10 @@ def spells : List Card := [
   cunningOfTheSixSamurai,
   curseOfTheMaskedBeast,
   cyberShield,
+  cyberdarkImpact,
+  cyberloadFusion,
   cynetCrosswipe,
+  cynetFusion,
   cynetMining,
   cynetRecovery,
   dDRDifferentDimensionReincarnation,
@@ -24861,12 +25409,14 @@ def spells : List Card := [
   darkBurningMagic,
   darkCity,
   darkContractWithTheGate,
+  darkContractWithTheSwampKing,
   darkCore,
   darkCorridor,
   darkDragonRitual,
   darkEnergy,
   darkEruption,
   darkFactoryOfMassProduction,
+  darkFusion,
   darkHole,
   darkMagicAttack,
   darkMagicVeil,
@@ -24875,10 +25425,12 @@ def spells : List Card := [
   darkWorldDealings,
   darkWorldGrimoire,
   darkWorldLightning,
+  darklordDance,
   darknessApproaches,
   deepSeaAria,
   desCroaking,
   destinyDraw,
+  destructionSwordsmanFusion,
   diamondCoreOfKoakiMeiru,
   dianKetoTheCureMaster,
   diffusionWaveMotion,
@@ -24888,8 +25440,10 @@ def spells : List Card := [
   dodododraw,
   doubleCyclone,
   doubleDefender,
+  doubleFusion,
   dragonShrine,
   dragonTreasure,
+  dragonsMirror,
   dragonicTactics,
   drytronEclipse,
   dustBarrier,
@@ -24914,10 +25468,12 @@ def spells : List Card := [
   evoDiversity,
   evolutionBurst,
   exileOfTheWicked,
+  faceCardFusion,
   fairyMeteorCrush,
   fakeHero,
   fallingCurrent,
   faustianBargain,
+  fiendsmithsTract,
   finalBringerOfTheEndTimes,
   finalDestiny,
   finalFlame,
@@ -24935,10 +25491,13 @@ def spells : List Card := [
   fortissimoTheMobileFortress,
   fortressWhalesOath,
   fossilDig,
+  frightfurFusion,
   fuhmaShuriken,
   fulfillmentOfTheContract,
   fullmetalfoesFusion,
+  fusionDestiny,
   fusionRecyclingPlant,
+  fusionOfFire,
   gagagaAcademyEmergencyNetwork,
   gagagabolt,
   gagagadraw,
@@ -24952,6 +25511,7 @@ def spells : List Card := [
   gemKnightFusion,
   geminiSpark,
   generationForce,
+  ghostFusion,
   giftOfTheMartyr,
   gladiatorProvingGround,
   gladiatorTaming,
@@ -24963,6 +25523,7 @@ def spells : List Card := [
   gravediggerGhoul,
   gravekeepersStele,
   gryphonsFeatherDuster,
+  guardragonReincarnation,
   gustFan,
   halfShut,
   hamburgerRecipe,
@@ -24979,6 +25540,7 @@ def spells : List Card := [
   heroicChance,
   heroicEnvoy,
   heyTrunade,
+  hiddenArmory,
   hieraticSealOfConvocation,
   hieraticSealOfSupremacy,
   hinotama,
@@ -24995,6 +25557,7 @@ def spells : List Card := [
   junkBox,
   junkPuppet,
   jurassicWorld,
+  ketuDracotail,
   kujiKiriCurse,
   landoisesLuminousMoss,
   laserCannonArmor,
@@ -25007,12 +25570,14 @@ def spells : List Card := [
   limiterRemoval,
   luminousSpark,
   lunaLightPerfume,
+  lunalightFusion,
   machineConversionFactory,
   magePower,
   magicFormula,
   magicPlanter,
   magicalMusketCrossDomination,
   magicalStoneExcavation,
+  magicalizedFusion,
   magnetCircleLV2,
   majespecterCyclone,
   majestysPegasus,
@@ -25026,8 +25591,10 @@ def spells : List Card := [
   medallionOfTheIceBarrier,
   melffyTag,
   messengerOfPeace,
+  metalfoesFusion,
   meteorOfDestruction,
   mindControl,
+  miracleFusion,
   misfortune,
   mistBody,
   moltenDestruction,
@@ -25044,6 +25611,7 @@ def spells : List Card := [
   novoxsPrayer,
   oOversoul,
   oceanOfRegeneration,
+  oddEyesFusion,
   offeringsToTheDoomed,
   oil,
   ojamaDeltaHurricane,
@@ -25052,11 +25620,14 @@ def spells : List Card := [
   ookazi,
   optiCamouflageArmor,
   orcustratedReturn,
+  ostinato,
   otherworldTheAZone,
+  overloadFusion,
   ownersSeal,
   packetSwap,
   painfulDecision,
   parallelTwister,
+  parallelWorldFusion,
   paralyzingPotion,
   phalanxPike,
   photonLead,
@@ -25074,13 +25645,16 @@ def spells : List Card := [
   powerBond,
   powerOfKaishin,
   preciousCardsFromBeyond,
+  predaprimeFusion,
   prematureBurial,
   prideOfTheWeak,
+  primiteFusion,
   psychokinesis,
   quarantine,
   quickCharger,
   quickLaunch,
   ragingMadPlants,
+  rahuDracotail,
   raigeki,
   raimei,
   rainbowBridge,
@@ -25117,6 +25691,7 @@ def spells : List Card := [
   secretVillageOfTheSpellcasters,
   seedOfDeception,
   selfMummification,
+  shaddollFusion,
   shieldSword,
   shieldCrush,
   shiensCastleOfMist,
@@ -25155,6 +25730,7 @@ def spells : List Card := [
   stopDefense,
   strayLambs,
   summonersArt,
+  superPolymerization,
   supplySquad,
   surface,
   sutureRebirth,
@@ -25175,6 +25751,7 @@ def spells : List Card := [
   theWarriorReturningAlive,
   thousandKnives,
   thunderCrash,
+  thunderDragonFusion,
   thunderShort,
   timePassage,
   toonTableOfContents,
@@ -25213,6 +25790,9 @@ def spells : List Card := [
   wetlands,
   whiteElephantsGift,
   wickedBreakingFlambergeBaou,
+  witchcrafterConfusionConfession,
+  witchcrafterCreation,
+  witchcrafterHoliday,
   wonderClover,
   worldLegacysMemory,
   xyzBurst,
@@ -25245,6 +25825,7 @@ def traps : List Card := [
   ballistaSquad,
   bambooScrap,
   battleInstinct,
+  beetrooperFlySting,
   birthright,
   blackHornOfHeaven,
   blackIllusion,
@@ -25275,6 +25856,7 @@ def traps : List Card := [
   cyberneticRevolution,
   cynetConflict,
   dCounter,
+  dFusion,
   dDDynamite,
   d2Shield,
   darkBribe,
@@ -25287,6 +25869,7 @@ def traps : List Card := [
   defenseDraw,
   desertSunlight,
   destinySignal,
+  destructionSwordMemories,
   diamondDust,
   dimensionalPrison,
   dinomistRush,
@@ -25386,6 +25969,7 @@ def traps : List Card := [
   mirrorMail,
   moltenWhirlwindWall,
   musakaniMagatama,
+  myutantCry,
   needleCeiling,
   needlebugNest,
   negateAttack,

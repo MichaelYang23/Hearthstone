@@ -187,7 +187,8 @@
 * **额外卡组**（`Player.extra`）的怪兽（`MonsterSpec.extra`，召唤条件是 `ExtraKind`）不能通常召唤：
   * **融合召唤**：融合魔法（`Effect.fusion`：融合、瞬间融合）结算时从额外卡组选一只融合怪兽，
     把它写着的素材（一张对一个地满足各个条件，见 `matchMats`）从手卡和自己场上（里侧表示的也可以；
-    瞬间融合只能用场上的）送去墓地，融合召唤；
+    瞬间融合只能用场上的）送去墓地，融合召唤。素材从别的地方来的（墓地、除外的卡、卡组、对方场上……）、
+    除外或者回到卡组的融合召唤见 `Melt`；
   * **同调、超量、连接召唤**（`Action.extraSummon`）：自己的主要阶段、开放状态下，用自己场上表侧表示的怪兽作为素材。
     同调是正好 1 只调整（`MonsterSpec.tuner`）和调整以外的怪兽，等级合计等于同调怪兽的等级；
     超量是等级都等于那个数的怪兽，数量是写着的只数；连接是写着的只数的怪兽，连接怪兽可以算作和它的连接标记一样多的素材，
@@ -989,6 +990,119 @@ inductive AtkLimit where
   | noSynchro
   deriving Repr, DecidableEq
 
+/-- 「场上有……的场合才能发动」（`Card.ifControl`）的一个条件：场上满足 `filter` 的卡至少有 `count` 张
+（`Player.ctlCount`）。只算表侧表示的卡：怪兽区的怪兽（看卡上原本的数值，`Monster.toCard`）；`filter.sort` 不只是
+怪兽的话，魔法与陷阱区里表侧表示的卡（场地魔法、灵摆区的卡也是）也算（ygopro 的 `LOCATION_ONFIELD`）。
+千把刀（「黑魔术师」）、黄金色的竹光（「竹光」装备魔法卡）、猛禽突风（「急袭猛禽」卡） -/
+structure Control where
+  filter : CardFilter := {}
+  /-- 至少几张。暗黑灭绝切割（暗属性怪兽 3 只以上）、吊顶（场上的怪兽 4 只以上） -/
+  count : Nat := 1
+  /-- 对方场上的也算（「场上有……存在的场合」）。流星（「星尘」怪兽）、神罚（「天空圣域」） -/
+  both : Bool := false
+  /-- 只算表侧攻击表示的怪兽。永火防护罩 -/
+  attack : Bool := false
+  /-- 只算表侧守备表示的怪兽。借机巧整备藏 -/
+  dfn : Bool := false
+  /-- 里侧表示的怪兽也算。吊顶（「场上有怪兽 4 只以上」，ygopro 的 `GetFieldGroupCount`）、同调控制（「自己场上没有同调怪兽」：
+  脚本不看表示形式）；魔法与陷阱区的卡也是（绚岚之达维：「对方场上没有魔法·陷阱卡」） -/
+  faceDown : Bool := false
+  /-- 现在的攻击力（`State.atkOf`，不是卡上原本的数值）至少是多少；0：不看。朱罗纪冲击（2500 以上的恐龙族怪兽） -/
+  minAtk : Nat := 0
+  /-- 反过来：没有 `count` 张才能发动。同调控制（自己场上没有同调怪兽） -/
+  no : Bool := false
+  /-- 怪兽区的怪兽只算特殊召唤的、从额外卡组特殊召唤的。战友的誓言（自己场上没有从额外卡组特殊召唤的怪兽） -/
+  came : Came := .any
+  /-- 不是自己场上的，是对方场上的。光波双颚机（对方场上有从额外卡组特殊召唤的怪兽） -/
+  foe : Bool := false
+  /-- 数的是**不**满足 `filter` 的卡。妖仙兽的秘技（没有「妖仙兽」怪兽以外的表侧表示怪兽：和 `no` 一起用） -/
+  rest : Bool := false
+  /-- 只数额外怪兽区（`some true`）、主要怪兽区（`some false`）的怪兽。电脑网融合（自己的额外怪兽区没有怪兽） -/
+  emz : Option Bool := none
+  deriving Repr, DecidableEq
+
+/-! ### 融合召唤的素材从哪里来、到哪里去 -/
+
+/-- 融合召唤的素材在哪里（`Stock.srcs`）：自己的手卡，自己场上，对方场上（只有表侧表示的），自己、对方的墓地，自己除外的卡，
+自己的卡组、额外卡组 -/
+inductive MatSrc where
+  | hand
+  | field
+  | foe
+  | grave
+  | foeGrave
+  | banished
+  | deck
+  | extra
+  deriving Repr, DecidableEq
+
+/-- 融合召唤的素材到哪里去（`Stock.to`）：送去墓地（一般的融合召唤），除外（奇迹融合），回到卡组（平行世界融合） -/
+inductive MatTo where
+  | grave
+  | banish
+  | deck
+  deriving Repr, DecidableEq
+
+/-- 融合召唤能用的一批素材（`Melt.stocks`）：在 `srcs` 这些地方的、满足 `f` 的怪兽，作为素材的话按 `to` 离开 -/
+structure Stock where
+  srcs : List MatSrc
+  to : MatTo := .grave
+  /-- 只能用这样的怪兽。探物融合（灵摆怪兽）、D-融合（「命运英雄」怪兽） -/
+  f : CardFilter := {}
+  /-- 最多用几只。电脑网融合（墓地的电子界族连接怪兽 1 只）、绘札融合（卡组的怪兽 1 只） -/
+  most : Nat := 99
+  /-- 场上有……的场合才能用这一批（`Control.holds`）。影依融合（对方场上有从额外卡组特殊召唤的怪兽的话，卡组的怪兽） -/
+  ifs : List Control := []
+  /-- `ifs` 里有一个成立就可以。绘札融合（「王后骑士」「国王骑士」「卫兵骑士」的其中任意种） -/
+  any : Bool := false
+  /-- 自己的基本分比对方少的场合才能用这一批。幽合-幽鬼融合 -/
+  behind : Bool := false
+  /-- 融合召唤这样的怪兽的场合才能用这一批。召唤魔术（「召唤兽」怪兽的话，自己场上、双方墓地的怪兽） -/
+  as : Option CardFilter := none
+  /-- 用了 `keyAt` 这些地方的这样的怪兽的场合才能用这一批。古代的机械融合（自己场上的「古代的机械巨人」的话，卡组的怪兽）、
+  白之烙印（手卡、场上、墓地的「阿不思的落胤」的话，墓地的怪兽） -/
+  key : Option CardFilter := none
+  keyAt : List MatSrc := [.field]
+  deriving Repr, DecidableEq
+
+/-- **融合召唤的效果用什么素材**（`Effect.fusion`）：不写的话是自己的手卡·场上的怪兽，送去墓地（融合）。
+每一个地方的素材属于 `stocks` 里第一个写着那个地方的（`Melt.stock`） -/
+structure Melt where
+  stocks : List Stock := [{ srcs := [.hand, .field] }]
+  /-- 素材里要有这样的怪兽（至少 `needs` 只；`mine` 的话只数自己场上的）。神圣法典（魔法师族）、
+  捕食霸种融合（自己场上的暗属性怪兽 2 只以上） -/
+  need : Option CardFilter := none
+  needs : Nat := 1
+  mine : Bool := false
+  /-- 素材里要有场上表侧表示的这张卡自己（怪兽的效果）。花骑士团的骏马、幻奏的歌姬 索普拉诺 -/
+  me : Bool := false
+  /-- 上面那张卡在场上的编号：发动的时候写上（`Effect.named`） -/
+  self : Option Nat := none
+  /-- 素材最少、最多几只。大融合（3 只以上）、烙印融合（2 只） -/
+  least : Nat := 0
+  most : Nat := 99
+  /-- 融合召唤的怪兽的攻击限制（`Monster.limit`）。赫之烙印、影依的伪典（这回合不能直接攻击） -/
+  lim : AtkLimit := .free
+  /-- 是哪种卡的效果：不受这种卡的效果影响的场上的怪兽不能作为素材（`State.canMelt`） -/
+  kind : FxKind := .spell
+  deriving Repr, DecidableEq
+
+/-- `x` 的素材属于哪一批：第一个写着 `x` 的 -/
+def Melt.stock (m : Melt) (x : MatSrc) : Option Stock := m.stocks.find? (·.srcs.contains x)
+
+/-- `x` 的素材到哪里去（不能用那里的素材的话没有意义） -/
+def Melt.toOf (m : Melt) (x : MatSrc) : MatTo := ((m.stock x).map Stock.to).getD .grave
+
+/-- 有素材回到卡组吗：卡组、额外卡组的卡变多（`Effect.growth`） -/
+def Melt.sinks (m : Melt) : Bool := m.stocks.any (·.to == .deck)
+
+/-- 素材只从手卡、自己场上来吗：选法不用另外列（`State.effectTargets`） -/
+def Melt.near (m : Melt) : Bool := m.stocks.all fun k => k.srcs.all fun x => x == .hand || x == .field
+
+/-- 素材回到卡组的融合召唤最多用几只素材（`State.fusionOk`；预算按这么多算，`Effect.growth`）。
+现在的融合怪兽最多 5 只（五神龙） -/
+def maxSunk : Nat := 5
+
 /-- 得到控制权的效果只能选什么样的怪兽（`Take.only`，除了 `MonsterFilter` 以外的条件；`State.takeIf`） -/
 inductive TakeIf where
   | any
@@ -1110,8 +1224,9 @@ structure FieldFilter where
   faceDown : Bool := true
   /-- 场地区的卡以外的（「魔法与陷阱区盖放的卡」），只用在 `Effect.destroyCards` 里（`State.spotId`）。虎龙 -/
   noField : Bool := false
-  /-- 只能以满足这个条件的表侧表示的卡为对象，只用在 `Effect.bounce`、`Effect.destroyCards` 这些里
-  （`FieldFilter.fits`）。亚马逊灵术师（「亚马逊」卡）、吓灼之魔神（炎属性怪兽） -/
+  /-- 只能以满足这个条件的卡为对象，只用在 `Effect.bounce`、`Effect.destroyCards` 这些里（`FieldFilter.fits`；
+  `Effect.destroyCard` 不看它）。亚马逊灵术师（表侧表示的「亚马逊」卡）、吓灼之魔神（表侧表示的炎属性怪兽）、
+  狱炎诅咒之龙（场地魔法，盖放的也可以） -/
   card : Option CardFilter := none
   deriving Repr, DecidableEq
 
@@ -1181,7 +1296,8 @@ structure Pump where
   /-- `twice` 没有上面的这些限制：什么时候、以什么怪兽为对象都能发动，对象在结算时变成里侧表示的话什么也没有。
   幻奏的幻像 -/
   anyTime : Bool := false
-  /-- 「这张卡发动的回合，自己场上存在的其他怪兽不能攻击宣言」：结算时记下对象（`Player.attackOnly`）。奇异三叶草 -/
+  /-- 「这张卡发动的回合，自己场上存在的其他怪兽不能攻击宣言」：结算时记下对象（`Player.attackOnly`）。奇异三叶草，
+  电子负载融合（融合召唤的怪兽以外不能攻击） -/
   solo : Bool := false
   /-- 扩散的波动（`Monster.wave`）：结算时对象还在自己场上表侧表示的话，这回合它必须向对方怪兽全部各作 1 次攻击，
   自己的其他怪兽不能攻击（`Player.attackOnly`），它战斗破坏的怪兽的效果不能发动、无效。只能在还能进入战斗阶段的时候发动 -/
@@ -1771,9 +1887,10 @@ inductive Effect where
   | recover (f : CardFilter) (pile : Pile := .grave)
   /-- 以攻击的怪兽为对象，那只怪兽的攻击力只在这次伤害计算时变成 0。雷魔神-桑迦、风魔神-修迦、水魔神-斯迦 -/
   | zeroAttacker
-  /-- 自己的手卡（`hand` 为假时不行）、自己场上的怪兽作为素材，从额外卡组融合召唤 1 只满足 `f` 的融合怪兽
-  （表侧攻击表示或表侧守备表示，自己选）。融合怪兽和素材都在结算时才选。融合、瞬间融合 -/
-  | fusion (f : CardFilter) (hand : Bool)
+  /-- 从额外卡组融合召唤 1 只满足 `f` 的融合怪兽（表侧攻击表示或表侧守备表示，自己选），素材是 `m` 说的那些：不写的话是
+  自己的手卡·场上的怪兽，送去墓地。融合怪兽和素材都在结算时才选。融合、瞬间融合（只有场上的）、奇迹融合（场上·墓地的，除外）、
+  超融合（双方场上的） -/
+  | fusion (f : CardFilter) (m : Melt := {})
   /-- 不用素材，从自己的额外卡组把 1 只满足 `f` 的怪兽特殊召唤（表侧攻击表示或表侧守备表示，自己选；
   结算时才选）。`fus` 为真时当作融合召唤，要是融合怪兽（简易融合、简素融合：「必须融合召唤」的怪兽也可以，算正规召唤过），
   为假时不当作（电子革命；星光大道的星尘龙：「必须融合（同调……）召唤」的怪兽不行，不算正规召唤过，`Monster.improper`）；
@@ -1991,7 +2108,8 @@ def Effect.aims : Effect → Bool
 让二重怪兽变成再度召唤的状态（力量解放：又有效果可以发动了）、
 从墓地特殊召唤（死者苏生，可以从墓地特殊召唤的 `summonCard`）、从墓地加入手卡（可以从墓地检索的 `search`、以墓地的卡为对象的 `recover`）
 和让怪兽或表侧表示的卡回到手卡（`bounce`：盖放的魔法陷阱卡回到手卡不变大；`negateSummon _ .hand`：召唤被无效的怪兽回到手卡）、
-召唤、发动被无效的卡回到手卡或者卡组（`Negation.gives`）以外都是；把墓地的几张卡加入手卡、回到卡组（`graves`）也不是，除外是。
+召唤、发动被无效的卡回到手卡或者卡组（`Negation.gives`）以外都是；把墓地的几张卡加入手卡、回到卡组（`graves`）也不是，除外是；
+素材回到卡组的融合召唤（`Melt.sinks`）也不是。
 双方各选 1 只怪兽交换（`trade`）、双方各自从手卡选卡（`deal`）也不算：它们不让局面变大，但是要选两次，
 第一次选完换成「安全」的 `cede`、`dealt`，这样每次选预算都减少。
 怪兽的效果不是这样的话，发动时要用掉「会让局面变大的效果」的次数（`Player.effectsLeft`、`Effect.units`） -/
@@ -2003,12 +2121,13 @@ def Effect.safe : Effect → Bool
   | .bounce f => !f.monsters && !f.faceUp
   | .tokens .. | .trade .. | .deal .. | .bounceCards .. | .rouse => false
   | .graves g => g.to == .banish
+  | .fusion _ m => !m.sinks
   | _ => true
 
 /-- 效果结算时预算最多增加多少（见 `TurnBound.lean`）：「安全」的效果 0；从墓地把魔法陷阱卡加入手卡（`recover`、
 可以从墓地检索的 `search`，种类不只是怪兽卡）86；让场上的卡回到手卡（`bounce`）：怪兽（离场的怪兽至少带走 4）、盖放的卡 82，
 能选表侧表示的魔法陷阱卡的话 86；让最多 `n` 张卡回到手卡（`bounceCards`）`86 * n`；墓地的 `n` 张卡加入手卡、回到卡组
-（`graves`）也是 `86 * n`；召唤被无效的怪兽回到卡组 `82 * 7`（最多 7 只）；发动被无效的卡回到手卡或者卡组 86；其他 82 -/
+（`graves`）、`n` 只素材回到卡组（`fusion`，`maxSunk`）也是 `86 * n`；召唤被无效的怪兽回到卡组 `82 * 7`（最多 7 只）；发动被无效的卡回到手卡或者卡组 86；其他 82 -/
 def Effect.growth (e : Effect) : Nat :=
   match e with
   | .recover f _ | .search f _ true => if f.sort == .monster then 82 else 86
@@ -2017,6 +2136,7 @@ def Effect.growth (e : Effect) : Nat :=
   | .graves g => if g.to == .banish then 0 else 86 * g.most
   | .negateSummon _ .deck => 82 * 7
   | .negateActivation z => 86 * z.gives.toNat
+  | .fusion _ m => 86 * maxSunk * m.sinks.toNat
   | _ => 82 * (!e.safe).toNat
 
 /-- 怪兽的效果 `e` 发动一次用掉多少「会让局面变大的效果」的次数（`Player.effectsLeft`；每次在预算里算 90，放得下结算时
@@ -2124,35 +2244,6 @@ inductive TrigWhen where
   deriving Repr, DecidableEq
 
 /-! ### 接着处理的效果（「然后……」「那之后……」「并且……」） -/
-
-/-- 「场上有……的场合才能发动」（`Card.ifControl`）的一个条件：场上满足 `filter` 的卡至少有 `count` 张
-（`Player.ctlCount`）。只算表侧表示的卡：怪兽区的怪兽（看卡上原本的数值，`Monster.toCard`）；`filter.sort` 不只是
-怪兽的话，魔法与陷阱区里表侧表示的卡（场地魔法、灵摆区的卡也是）也算（ygopro 的 `LOCATION_ONFIELD`）。
-千把刀（「黑魔术师」）、黄金色的竹光（「竹光」装备魔法卡）、猛禽突风（「急袭猛禽」卡） -/
-structure Control where
-  filter : CardFilter := {}
-  /-- 至少几张。暗黑灭绝切割（暗属性怪兽 3 只以上）、吊顶（场上的怪兽 4 只以上） -/
-  count : Nat := 1
-  /-- 对方场上的也算（「场上有……存在的场合」）。流星（「星尘」怪兽）、神罚（「天空圣域」） -/
-  both : Bool := false
-  /-- 只算表侧攻击表示的怪兽。永火防护罩 -/
-  attack : Bool := false
-  /-- 只算表侧守备表示的怪兽。借机巧整备藏 -/
-  dfn : Bool := false
-  /-- 里侧表示的怪兽也算。吊顶（「场上有怪兽 4 只以上」，ygopro 的 `GetFieldGroupCount`）、同调控制（「自己场上没有同调怪兽」：
-  脚本不看表示形式）；魔法与陷阱区的卡也是（绚岚之达维：「对方场上没有魔法·陷阱卡」） -/
-  faceDown : Bool := false
-  /-- 现在的攻击力（`State.atkOf`，不是卡上原本的数值）至少是多少；0：不看。朱罗纪冲击（2500 以上的恐龙族怪兽） -/
-  minAtk : Nat := 0
-  /-- 反过来：没有 `count` 张才能发动。同调控制（自己场上没有同调怪兽） -/
-  no : Bool := false
-  /-- 怪兽区的怪兽只算特殊召唤的、从额外卡组特殊召唤的。战友的誓言（自己场上没有从额外卡组特殊召唤的怪兽） -/
-  came : Came := .any
-  /-- 不是自己场上的，是对方场上的。光波双颚机（对方场上有从额外卡组特殊召唤的怪兽） -/
-  foe : Bool := false
-  /-- 数的是**不**满足 `filter` 的卡。妖仙兽的秘技（没有「妖仙兽」怪兽以外的表侧表示怪兽：和 `no` 一起用） -/
-  rest : Bool := false
-  deriving Repr, DecidableEq
 
 /-- 前面的效果做到了什么，才接着处理后面的（`Follow.did`、`Did.ok`） -/
 inductive Did where
@@ -2334,6 +2425,8 @@ inductive TrigEffect where
   | tokens (t : TokenSpec) (n : Nat) (opp : Bool := false)
   /-- 不用素材，从自己的额外卡组把 1 只满足 `f` 的怪兽特殊召唤（`Effect.fromExtra`） -/
   | fromExtra (f : CardFilter) (fus : Bool) (lim : AtkLimit)
+  /-- 融合召唤（`Effect.fusion`）：素材见 `Melt`。古代的机械猎犬、幻奏的歌姬 索普拉诺 -/
+  | fusion (f : CardFilter) (m : Melt)
   /-- 破坏自己场上（`mine`）和 / 或对方场上（`opp`）满足 `f` 的全部怪兽（`Effect.destroyMonsters`）。
   狂怒大地（被战斗破坏送去墓地时，双方场上里侧表示的怪兽和地属性以外的怪兽）、电磁蚊（反转，双方场上表侧表示的机械族怪兽）、
   死之四星瓢虫（反转，对方场上表侧表示的 4 星怪兽） -/
@@ -2439,6 +2532,7 @@ def TrigEffect.toEffect : TrigEffect → Effect
   | .toFaceDown => .toFaceDown
   | .tokens t n o => .tokens t n o
   | .fromExtra f h l => .fromExtra f h l
+  | .fusion f m => .fusion f m
   | .destroyMonsters a b f => .destroyMonsters a b f
   | .destroyFoe p f => .destroyFoe p f
   | .banishFoe b => .banishFoe b
@@ -2947,6 +3041,8 @@ inductive ProcCond where
   | graveOnly (f : CardFilter)
   /-- 自己的基本分在 `n` 以下。茫漠的死者（2000） -/
   | lpAtMost (n : Nat)
+  /-- 自己的基本分比对方少。恐龙底座、黄金荣耀-滚球手 -/
+  | behind
   /-- 数出来的张数（`State.perCount`，自己看来；`StatPer.n` 不用）至少 `least` 张，`most` 不是 `none` 的话最多那么多张。
   暗黑武装龙（自己墓地的暗属性怪兽正好 3 只）、地灵神 格兰索尔（地属性怪兽正好 5 只）、暗黑创世神（5 只以上）、
   极星兽 古尔法克西（对方场上的同调怪兽）、机炎星-吴郊狼（自己场上的「炎舞」魔法·陷阱卡）、
@@ -3236,7 +3332,7 @@ structure BattleMod where
 「武神」怪兽）、英豪使者（自己基本分 500 以下）、休眠龙（自己场上没有连接怪兽）；
 `stay`：这张卡不除外，留在墓地，代价是别的（`cost`）。纹章兽 阿伯康韦龙（除外另一张同名卡）；
 `me`：效果处理的就是这张卡自己，不用选对象（和 `stay` 一起，`State.graveRef`）。神剑-凤凰剑、宝石骑士融合、
-魔轰神 库沙诺（把这张卡加入手卡：`Effect.recover`）；
+魔轰神 库沙诺（把这张卡加入手卡：`Effect.recover`）、炼装融合（洗回卡组，那之后抽 1 张：`Effect.graves`）；
 `share`：「这个卡名的效果 1 回合只能有 1 次使用其中任意 1 个」：用了以后这回合这个卡名的卡也不能发动
 （`Player.locked`，和 `Card.once` 一起）。妖怪筑巢的祠堂；
 `apart`：「这个卡名的各效果 1 回合各能使用 1 次」的魔法·陷阱卡：卡的发动（`Card.once`）和墓地的效果分开数，发动过这张卡
@@ -4165,6 +4261,11 @@ structure Card where
   follow : Option Follow := none
   /-- 速攻魔法卡只在这个时点能发动（`State.condOk`；陷阱卡的时点在 `kind` 里）。我身作盾、盗壶者 -/
   timing : Option Trigger := none
+  /-- 只能在主要阶段发动（双方的都可以；`State.condOk`）。秘异三变联体的产声 -/
+  mainOnly : Bool := false
+  /-- 「这个卡名的各效果 1 回合各能使用 1 次」的卡，模型里只有发动这一个效果（别的效果在结束阶段）：发动被无效了也算用过
+  （`Card.refunds`）。魔女术的创造、白之烙印 -/
+  usedUp : Bool := false
   deriving Repr, DecidableEq
 
 /-- 这回合的一次特殊召唤：特殊召唤时的样子（`Monster.toCard`）和召唤的方法 -/
@@ -4382,7 +4483,7 @@ structure Player where
   /-- 这回合不能宣言攻击（威吓之咆哮） -/
   cannotAttack : Bool := false
   /-- 这回合只有这些编号的怪兽可以宣言攻击（`State.attackBlocked`）：奇异三叶草「自己场上存在的其他怪兽不能攻击宣言」
-  （`Pump.solo`）记下的对象。发动了 2 张、对象不同的话哪只都不能攻击。ygopro 的誓约记着对象的 `GetFieldID`：
+  （`Pump.solo`）记下的对象；别的怪兽已经宣言的攻击也停下来（`State.attackable`）。发动了 2 张、对象不同的话哪只都不能攻击。ygopro 的誓约记着对象的 `GetFieldID`：
   对象离场再回来就是另一只怪兽了，和模型的编号一样 -/
   attackOnly : List Nat := []
   /-- 这回合宣言过攻击的自己的怪兽（宣言时的样子，`Monster.seen`；离场了的也留着）：「……不能攻击」的誓约要没有做过才能发动
@@ -4628,8 +4729,8 @@ inductive Ref where
   结算时才选（见 `State.resolving`），选好之后马上处理 -/
   | card (fromDeck : Bool) (card : Card) (defense : Bool)
   /-- 融合召唤：额外卡组的第 `idx` 张卡，素材是第 `hand` 这几张手卡和自己怪兽区的第 `field` 这几只怪兽，
-  `defense` 为真时守备表示，放在 `zone`。结算时才选，选好之后马上处理 -/
-  | fusion (idx : Nat) (hand field : List Nat) (defense : Bool) (zone : Zone := .main)
+  还有别的地方的 `more`（见 `Target.fusion`），`defense` 为真时守备表示，放在 `zone`。结算时才选，选好之后马上处理 -/
+  | fusion (idx : Nat) (hand field : List Nat) (defense : Bool) (zone : Zone := .main) (more : List Nat := [])
   /-- 仪式召唤：第 `idx` 张手卡，解放第 `hand` 这几张手卡和自己怪兽区的第 `field` 这几只怪兽，`defense` 为真时守备表示。
   结算时才选，选好之后马上处理 -/
   | ritual (idx : Nat) (hand field : List Nat) (defense : Bool)
@@ -4913,8 +5014,10 @@ inductive Target where
   /-- 自己墓地的第 `idx` 张卡（特殊召唤的话，`defense` 为真时守备表示）；只在结算时选卡用 -/
   | gy (idx : Nat) (defense : Bool)
   /-- 融合召唤额外卡组的第 `idx` 张卡，素材是第 `hand` 这几张手卡（编号从小到大）和自己怪兽区的第 `field` 这几只怪兽
-  （编号从小到大），`defense` 为真时守备表示，放在 `zone`（主要怪兽区 `.main` 或者额外怪兽区）；只在结算时选卡用 -/
-  | fusion (idx : Nat) (hand field : List Nat) (defense : Bool) (zone : Zone := .main)
+  （编号从小到大），`defense` 为真时守备表示，放在 `zone`（主要怪兽区 `.main` 或者额外怪兽区）；只在结算时选卡用。
+  别的地方的素材写在 `more` 里（编号从小到大；`matSrc`）：对方场上的第 `i` 只怪兽是 `6 * i`，自己墓地的第 `i` 张卡是
+  `6 * i + 1`，对方墓地的 `6 * i + 2`，自己除外的 `6 * i + 3`，自己卡组的 `6 * i + 4`，自己额外卡组的 `6 * i + 5` -/
+  | fusion (idx : Nat) (hand field : List Nat) (defense : Bool) (zone : Zone := .main) (more : List Nat := [])
   /-- 仪式召唤第 `idx` 张手卡，解放第 `hand` 这几张手卡（编号从小到大，不含第 `idx` 张）和自己怪兽区的第 `field` 这几只怪兽
   （编号从小到大），`defense` 为真时守备表示；只在结算时选卡用 -/
   | ritual (idx : Nat) (hand field : List Nat) (defense : Bool)
@@ -5320,9 +5423,10 @@ def Card.graveAbility (c : Card) : Option GraveFx :=
   | _ => c.graveFx
 
 /-- 这张魔法·陷阱卡的发动被无效的话，这次发动不算：「这个卡名的卡 1 回合只能发动 1 张」（`Card.once`）。写着「这个卡名的
-各效果 1 回合各能使用 1 次」「1 回合只能有 1 次使用其中任意 1 个」的（`GraveFx.apart`、`GraveFx.share`）限制的是效果的
-使用，被无效了也算用过（ygopro 的 `SetCountLimit` 不带 `EFFECT_COUNT_CODE_OATH`）。英豪使者、妖怪筑巢的祠堂 -/
-def Card.refunds (c : Card) : Bool := c.once && !(c.graveFx.any fun g => g.apart || g.share)
+各效果 1 回合各能使用 1 次」「1 回合只能有 1 次使用其中任意 1 个」的（`GraveFx.apart`、`GraveFx.share`，别的效果不在模型里的
+`Card.usedUp`）限制的是效果的使用，被无效了也算用过（ygopro 的 `SetCountLimit` 不带 `EFFECT_COUNT_CODE_OATH`）。英豪使者、
+妖怪筑巢的祠堂 -/
+def Card.refunds (c : Card) : Bool := c.once && !(c.usedUp || c.graveFx.any fun g => g.apart || g.share)
 
 /-- 魔法陷阱卡从场上送去墓地时诱发的效果（`Card.leaveFx`）：只收录发动时的效果（`CardKind.effect?` 和「选择 1 个发动」的
 `Card.alt`）都是「安全」的（`Effect.safe`）的卡。诱发的效果本身会让局面「变大」的话（水舞台装置的特殊召唤），

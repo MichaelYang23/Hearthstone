@@ -210,6 +210,7 @@ theorem Effect.growth_unsafe {e : Effect} (h : e.safe = false) (hb : ∀ fs u, e
     (hg : ∀ g, e ≠ .graves g) : 82 ≤ e.growth := by
   cases e with
   | negateSummon f fate => cases fate <;> simp_all [Effect.growth, Effect.safe]
+  | fusion f m => simp_all [Effect.growth, Effect.safe, maxSunk]
   | _ =>
     simp_all [Effect.growth, Effect.safe]
     all_goals (repeat' split) <;> simp_all
@@ -2693,42 +2694,207 @@ theorem length_dropIdxs_lt {α : Type} (idxs : List Nat) : ∀ (l : List α) (b 
     · have := length_dropIdxs_lt idxs xs (b + 1) i hi (by omega) (by simp only [List.length_cons] at hl; omega)
       split <;> simp only [List.length_cons] <;> omega
 
-/-- 融合召唤：融合怪兽离开额外卡组（-82），手卡的素材送去墓地，场上的素材送去墓地（诱发的效果不超过它们的潜力），
-融合召唤的怪兽最多 +78 -/
-theorem State.fusion_core (s : State) (who : Side) (f : CardFilter) (h : Bool) (r : Option Ref) (src : Option Source) :
-    (s.resolve who (.fusion f h) r src).core ≤ s.core := by
-  rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fromDeck, c, d⟩ | ⟨i, hs, fs, d⟩ <;>
-    simp only [State.resolve] <;> try exact Nat.le_refl _
+/-- 写上发动的怪兽自己的编号（`Effect.named`）不改变预算 -/
+theorem Effect.named_growth (e : Effect) (mon : Option Nat) : (e.named mon).growth = e.growth := by
+  cases e with
+  | cede a loose stuck => cases a <;> rfl
+  | fusion f m => cases h : m.me <;> simp [Effect.named, h, Effect.growth, Melt.sinks]
+  | _ => rfl
+
+/-- 融合召唤不在场上的素材送去墓地、除外不改变预算，回到卡组每张最多增加 86 -/
+theorem Player.deliver_weight (p : Player) (to : MatTo) (cs : List Card) :
+    (p.deliver to cs).weight ≤ p.weight + 86 * cs.length * (to == .deck).toNat := by
+  cases to with
+  | grave | banish => exact Nat.le_add_right _ _
+  | deck =>
+    have h1 := Player.sink_weight p cs
+    have h2 := stCount_le_length cs
+    rw [show (MatTo.deck == MatTo.deck).toNat = 1 from rfl]
+    show (p.sink cs).weight ≤ _
+    omega
+
+/-- 有一批素材回到卡组的话才有素材回到卡组 -/
+theorem Melt.toOf_sinks (m : Melt) (x : MatSrc) : (m.toOf x == .deck).toNat ≤ m.sinks.toNat := by
+  cases hs : m.sinks with
+  | true => exact Bool.toNat_le _
+  | false =>
+    unfold Melt.toOf
+    cases hst : m.stock x with
+    | none => simp
+    | some k =>
+      have h1 := List.mem_of_find?_eq_some hst
+      have h2 := (List.any_eq_false.1 hs) k h1
+      simp_all
+
+/-- 选出来的不会比编号多（从头开始编号） -/
+theorem length_pickIdxs_le0 {α : Type} (idxs : List Nat) (l : List α) :
+    (pickIdxs idxs l).length ≤ idxs.length :=
+  Nat.le_trans (length_pickIdxs_le idxs l 0) List.countP_le_length
+
+/-- 别的地方的素材按地方分成 6 份 -/
+theorem srcIdxs_length (xs : List Nat) :
+    (srcIdxs 0 xs).length + (srcIdxs 1 xs).length + (srcIdxs 2 xs).length + (srcIdxs 3 xs).length +
+      (srcIdxs 4 xs).length + (srcIdxs 5 xs).length = xs.length := by
+  simp only [srcIdxs, List.length_map]
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    have hx : x % 6 = 0 ∨ x % 6 = 1 ∨ x % 6 = 2 ∨ x % 6 = 3 ∨ x % 6 = 4 ∨ x % 6 = 5 := by omega
+    rcases hx with h | h | h | h | h | h <;> simp [h] <;> omega
+
+/-- 融合召唤的一方的素材离开：融合召唤的怪兽离开额外卡组（-82），场上的怪兽的潜力没有了；回到卡组的素材每张最多增加 86 -/
+theorem Player.melt_weight (p : Player) (m : Melt) (i : Nat) (hs fs xs : List Nat) (F : Monster → List Pend)
+    (hF : ∀ m, 4 * (F m).length ≤ m.pot) (hi : i < p.extra.length) :
+    (p.melt m i hs fs xs).weight + 82 + 4 * ((pickIdxs fs p.monsters).flatMap F).length ≤ p.weight +
+      86 * (hs.length + (srcIdxs 1 xs).length + (srcIdxs 3 xs).length + (srcIdxs 4 xs).length +
+        (srcIdxs 5 xs).length) * m.sinks.toNat := by
+  have hw : ∀ (q : Player) (x : MatSrc) (idxs : List Nat) (cs : List Card), cs.length ≤ idxs.length →
+      (q.deliver (m.toOf x) cs).weight ≤ q.weight + 86 * idxs.length * m.sinks.toNat := fun q x idxs cs h =>
+    Nat.le_trans (Player.deliver_weight q (m.toOf x) cs) (Nat.add_le_add_left
+      (Nat.mul_le_mul (Nat.mul_le_mul_left _ h) (Melt.toOf_sinks m x)) _)
+  unfold Player.melt
+  dsimp only
+  generalize hq : (
+    { p with hand := dropIdxs hs p.hand, monsters := dropIdxs fs p.monsters, grave := dropIdxs (srcIdxs 1 xs) p.grave,
+             banished := dropIdxs (srcIdxs 3 xs) p.banished, deck := dropIdxs (srcIdxs 4 xs) p.deck,
+             extra := dropIdxs (i :: srcIdxs 5 xs) p.extra } : Player) = q
+  have h0 : q.weight + 82 + 4 * ((pickIdxs fs p.monsters).flatMap F).length ≤ p.weight := by
+    have a1 := length_dropIdxs_le hs p.hand 0
+    have a2 := stCount_dropIdxs_le hs p.hand 0
+    have a3 := length_dropIdxs_le (srcIdxs 4 xs) p.deck 0
+    have a4 := stCount_dropIdxs_le (srcIdxs 4 xs) p.deck 0
+    have a5 := length_dropIdxs_lt (i :: srcIdxs 5 xs) p.extra 0 i List.mem_cons_self (Nat.zero_le _) (by omega)
+    have a6 := potential_dropIdxs_fires fs F hF p.monsters 0
+    subst hq
+    simp only [Player.weight]
+    omega
+  have h1 := hw q .hand hs (pickIdxs hs p.hand) (length_pickIdxs_le0 _ _)
+  generalize q.deliver (m.toOf .hand) (pickIdxs hs p.hand) = q1 at h1 ⊢
+  have h2 := hw q1 .grave (srcIdxs 1 xs) (pickIdxs (srcIdxs 1 xs) p.grave) (length_pickIdxs_le0 _ _)
+  generalize q1.deliver (m.toOf .grave) (pickIdxs (srcIdxs 1 xs) p.grave) = q2 at h2 ⊢
+  have h3 := hw q2 .banished (srcIdxs 3 xs) (pickIdxs (srcIdxs 3 xs) p.banished) (length_pickIdxs_le0 _ _)
+  generalize q2.deliver (m.toOf .banished) (pickIdxs (srcIdxs 3 xs) p.banished) = q3 at h3 ⊢
+  have h4 := hw q3 .deck (srcIdxs 4 xs) (pickIdxs (srcIdxs 4 xs) p.deck) (length_pickIdxs_le0 _ _)
+  generalize q3.deliver (m.toOf .deck) (pickIdxs (srcIdxs 4 xs) p.deck) = q4 at h4 ⊢
+  have h5 := hw q4 .extra (srcIdxs 5 xs) (pickIdxs (srcIdxs 5 xs) p.extra) (length_pickIdxs_le0 _ _)
+  cases hb : m.sinks <;>
+    simp only [hb, Bool.toNat_true, Bool.toNat_false, Nat.mul_zero, Nat.mul_one, Nat.add_zero]
+      at h1 h2 h3 h4 h5 ⊢ <;> omega
+
+/-- 融合召唤的对方的素材离开 -/
+theorem Player.melted_weight (p : Player) (m : Melt) (xs : List Nat) (F : Monster → List Pend)
+    (hF : ∀ m, 4 * (F m).length ≤ m.pot) :
+    (p.melted m xs).weight + 4 * ((pickIdxs (srcIdxs 0 xs) p.monsters).flatMap F).length ≤ p.weight +
+      86 * (srcIdxs 2 xs).length * m.sinks.toNat := by
+  unfold Player.melted
+  refine Nat.le_trans (Nat.add_le_add_right (Player.deliver_weight _ _ _) _) ?_
+  have h1 := Nat.mul_le_mul (Nat.mul_le_mul_left 86 (length_pickIdxs_le0 (srcIdxs 2 xs) p.grave))
+    (Melt.toOf_sinks m .foeGrave)
+  have h2 := potential_dropIdxs_fires (srcIdxs 0 xs) F hF p.monsters 0
+  simp only [Player.weight] at h1 ⊢
+  omega
+
+/-- 一方的素材离开（`State.meltField`）：`f` 那一步减少 `a` 和诱发的效果，最多增加 `x`；场上的素材回到卡组每只最多增加 86 -/
+theorem State.meltField_core (s : State) (side : Side) (f : Player → Player) (ts : List Nat) (to : MatTo)
+    (off : SetCard → Bool) (a x : Nat) (hf : ∀ p : Player, p.monsters = (s.player side).monsters →
+      (s.player side).extra.length ≤ p.extra.length → (f p).weight + a +
+        4 * ((pickIdxs ts p.monsters).flatMap fun m => m.fires side (.toGrave (m.gone false .material))).length ≤
+          p.weight + x) :
+    (s.meltField side f ts to off).core + a ≤ s.core + x + 86 * ts.length * (to == .deck).toNat := by
+  unfold State.meltField
+  dsimp only
+  generalize hms : pickIdxs ts (s.player side).monsters = ms at hf ⊢
+  have hlen : ms.length ≤ ts.length := hms ▸ length_pickIdxs_le0 _ _
+  have h0 := State.releaseWith_core s (ms.map Monster.id) true off
+  have hm := State.releaseWith_monsters s (ms.map Monster.id) true off side
+  have he : ((s.releaseWith (ms.map Monster.id) true off).player side).extra = (s.player side).extra := by
+    unfold State.releaseWith
+    cases side <;> rfl
+  generalize s.releaseWith (ms.map Monster.id) true off = u at h0 hm he ⊢
+  have h2 : ∀ v : State, (v.player side).monsters = (u.player side).monsters →
+      (u.player side).extra.length ≤ (v.player side).extra.length → (v.modifyPlayer side f).core + a +
+        4 * (ms.flatMap fun m => m.fires side (.toGrave (m.gone false .material))).length ≤ v.core + x := by
+    intro v h3 h4
+    have h1 := hf (v.player side) (h3.trans hm) (he ▸ h4)
+    rw [h3, hm, hms] at h1
+    cases side <;> simp only [State.core, State.modifyPlayer, State.player, State.battleBudget] at h1 ⊢ <;> omega
+  cases to with
+  | grave | banish =>
+    have h2 := h2 u rfl (Nat.le_refl _)
+    generalize u.modifyPlayer side f = v at h2 ⊢
+    refine Nat.le_trans (Nat.add_le_add_right (State.detach_core _ _) _) ?_
+    dsimp only
+    rw [State.toGrave_core]
+    simp only [Bool.false_eq_true, ↓reduceIte, List.length_nil]
+    omega
+  | deck =>
+    have h3 := State.detach_core ((u.toHand side ms.reverse true).modifyPlayer side f)
+      (SetCard.attachedTo (ms.map Monster.id))
+    have h4 := State.toHand_core u side ms.reverse true
+    rw [List.length_reverse] at h4
+    have h5 := h2 (u.toHand side ms.reverse true) (by cases side <;> rfl) (by
+      cases side <;> simp [State.toHand, State.modifyPlayer, State.player, Side.other, Player.sink, Player.bury])
+    rw [show (MatTo.deck == MatTo.deck).toNat = 1 from rfl]
+    dsimp only
+    omega
+
+/-- 融合召唤的素材离开（`State.melt`）：融合召唤的怪兽离开额外卡组（-82），送去墓地、除外的素材不增加预算（诱发的效果不超过它们的
+潜力），回到卡组的每张最多增加 86 -/
+theorem State.melt_core (s : State) (who : Side) (m : Melt) (i : Nat) (hs fs xs : List Nat)
+    (hi : i < (s.player who).extra.length) :
+    (s.melt who m i hs fs xs).core + 82 ≤
+      s.core + 86 * (hs.length + fs.length + xs.length) * m.sinks.toNat := by
+  have hlen := srcIdxs_length xs
+  have h1 := State.meltField_core s who (·.melt m i hs fs xs) fs (m.toOf .field) s.auraOff 82 _
+    fun p _ he => Player.melt_weight p m i hs fs xs _ (fun m => m.fires_toGrave_pot who _) (Nat.lt_of_lt_of_le hi he)
+  unfold State.melt
+  generalize s.meltField who (·.melt m i hs fs xs) fs (m.toOf .field) s.auraOff = u at h1 ⊢
+  have h2 := State.meltField_core u who.other (·.melted m xs) (srcIdxs 0 xs) (m.toOf .foe) s.auraOff 0 _
+    fun p _ _ => Player.melted_weight p m xs _ (fun m => m.fires_toGrave_pot who.other _)
+  have h3 := State.missTiming_core (u.meltField who.other (·.melted m xs) (srcIdxs 0 xs) (m.toOf .foe) s.auraOff)
+  have k1 := Nat.mul_le_mul_left (86 * fs.length) (Melt.toOf_sinks m .field)
+  have k2 := Nat.mul_le_mul_left (86 * (srcIdxs 0 xs).length) (Melt.toOf_sinks m .foe)
+  cases hb : m.sinks <;>
+    simp only [hb, Bool.toNat_true, Bool.toNat_false, Nat.mul_zero, Nat.mul_one, Nat.add_zero]
+      at h1 h2 k1 k2 ⊢ <;> omega
+
+/-- 素材离场之后召唤一只这回合上场的怪兽（素材离场的那一步减少 82，或者增加的不超过 `g`） -/
+theorem State.summonTail_growth {how : SpHow} {s s2 : State} {who : Side} {m : Monster} {n g : Nat}
+    (hm : m.summoned = true) (hx : m.xyzMats = []) (hp : m.pos ≠ .faceDown) (h : s2.core + 82 ≤ s.core + g) :
+    (({ s2.modifyPlayer who fun p =>
+        { p with monsters := p.monsters ++ [m], specials := p.specials ++ [⟨m.toCard, how⟩] }
+        with nextId := n } : State).addPending
+      (m.fires who (.specialSummon how))).core ≤ s.core + g := by
+  have := State.spSummon_core (how := how) s2 who m hm hp hx
+  rw [State.addPending_core, State.core_nextId_eq]
+  omega
+
+/-- 融合召唤：融合怪兽离开额外卡组（-82），手卡、墓地这些地方的素材送去墓地或者除外，场上的素材离场（诱发的效果不超过它们的潜力），
+融合召唤的怪兽最多 +78；素材回到卡组的话最多 `maxSunk` 张（`State.melt_core`） -/
+theorem State.fusion_core (s : State) (who : Side) (f : CardFilter) (m : Melt) (r : Option Ref) (src : Option Source) :
+    (s.resolve who (.fusion f m) r src).core ≤ s.core + (Effect.fusion f m).growth := by
+  rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fromDeck, c, d⟩ | ⟨i, hs, fs, d, z, xs⟩ <;>
+    simp only [State.resolve] <;> try exact Nat.le_add_right _ _
   split
-  · split
-    · rename_i c hc
-      split
-      · rename_i spec hk
-        have hi := List.length_eraseIdx_of_lt (lt_length_of_getElem? hc)
-        have hi' := lt_length_of_getElem? hc
-        have hd := length_dropIdxs_le hs (s.player who).hand 0
-        have hsd := stCount_dropIdxs_le hs (s.player who).hand 0
-        let F := fun (m : Monster) => m.fires who (.toGrave (m.gone false .material))
-        have hp := potential_dropIdxs_fires fs F (fun m => m.fires_toGrave_pot who _) (s.player who).monsters 0
-        let s1 := s.modifyPlayer who fun p =>
-          { p with hand := dropIdxs hs p.hand, grave := p.grave ++ pickIdxs hs p.hand,
-                   monsters := dropIdxs fs p.monsters, extra := p.extra.eraseIdx i }
-        have h1 : s1.core + 82 + 4 * ((pickIdxs fs (s.player who).monsters).flatMap F).length ≤ s.core := by
-          cases who <;>
-            simp only [s1, State.core, State.modifyPlayer, State.player, Player.weight, State.battleBudget]
-              at hi hi' hd hsd hp ⊢ <;> omega
-        let mats := pickIdxs fs (s.player who).monsters
-        let s2 := (((s1.releaseWith (mats.map Monster.id) true s.auraOff).toGrave who mats false false .material).detach
-          (SetCard.attachedTo (mats.map Monster.id))).missTiming
-        have h2 : s2.core ≤ s1.core + 4 * ((pickIdxs fs (s.player who).monsters).flatMap F).length := by
-          have := State.toGrave_core (s1.releaseWith (mats.map Monster.id) true s.auraOff) who mats false false
-            .material
-          simp only [Bool.false_eq_true, ↓reduceIte, State.releaseWith_core] at this
-          exact State.core_missTiming (State.core_detach (Nat.le_of_eq this))
-        exact State.summonTail_core rfl rfl (Position.ite_ne_faceDown d) h1 h2
-      · exact Nat.le_refl _
-    · exact Nat.le_refl _
-  · exact Nat.le_refl _
+  · rename_i hok
+    obtain ⟨c0, spec0, slots, hc0, -, -, -, -, -, hlen, -, -, -, -, -, -, hsk⟩ := State.fusionOk_parts hok
+    have h1 := State.melt_core s who m i hs fs xs (lt_length_of_getElem? hc0)
+    have h2 : (s.melt who m i hs fs xs).core + 82 ≤ s.core + (Effect.fusion f m).growth := by
+      refine Nat.le_trans h1 (Nat.add_le_add_left ?_ _)
+      show _ ≤ 86 * maxSunk * m.sinks.toNat
+      cases hs : m.sinks with
+      | false => simp
+      | true =>
+        have := hsk hs
+        rw [hlen]
+        exact Nat.mul_le_mul_right _ (Nat.mul_le_mul_left _ this)
+    generalize s.melt who m i hs fs xs = s2 at h2 ⊢
+    split
+    · split
+      · exact State.summonTail_growth rfl rfl (Position.ite_ne_faceDown d) h2
+      · exact Nat.le_add_right _ _
+    · exact Nat.le_add_right _ _
+  · exact Nat.le_add_right _ _
 
 /-- 不用素材从额外卡组特殊召唤：融合怪兽离开额外卡组（-82），特殊召唤的怪兽最多 +78 -/
 theorem State.fromExtra_core (s : State) (who : Side) (f : CardFilter) (fus : Bool) (lim : AtkLimit)
@@ -3514,7 +3680,9 @@ theorem State.resolveSafe_core (s : State) (who : Side) (e : Effect) (r : Option
   | mill mine opp need => exact State.mill_core s who mine opp need r src
   | foeDump f need => exact State.foeDump_core s who f need r src
   | swarm w => exact State.swarm_core s who w r src
-  | fusion f h => exact State.fusion_core _ _ _ _ _ _
+  | fusion f m =>
+    have := State.fusion_core s who f m r src
+    rwa [Effect.growth_of_safe he, Nat.add_zero] at this
   | fromExtra f how lim => exact State.fromExtra_core _ _ _ _ _ _ _
   | ritual f e => exact State.ritual_core _ _ _ _ _ _
   | refill =>
@@ -3957,12 +4125,12 @@ theorem State.rouse_core (who : Side) (g : Monster → Bool) (ids : List Nat) (s
     simp only [List.foldl_cons, List.length_cons]
     omega
 
-/-- 从墓地加入手卡、让场上的卡回到手卡以外的效果的结算最多让预算增加 82：
+/-- 从墓地加入手卡、让场上的卡回到手卡、素材回到卡组的融合召唤以外的效果的结算最多让预算增加 82：
 死者苏生特殊召唤的怪兽（最多 78），月之书让怪兽变回里侧表示（每一方最多 +8） -/
 theorem State.resolve_core26 (s : State) (who : Side) (e : Effect) (r : Option Ref) (src : Option Source)
     (hr : ∀ f p, e ≠ .recover f p) (hs : ∀ f l g, e ≠ .search f l g) (hb : ∀ f, e ≠ .bounce f)
-    (hc : ∀ fs u, e ≠ .bounceCards fs u) (hg : ∀ g, e ≠ .graves g) (hn : ∀ f a, e ≠ .negateSummon f a) :
-    (s.resolve who e r src).core ≤ s.core + 82 := by
+    (hc : ∀ fs u, e ≠ .bounceCards fs u) (hg : ∀ g, e ≠ .graves g) (hn : ∀ f a, e ≠ .negateSummon f a)
+    (hf : ∀ f m, e ≠ .fusion f m) : (s.resolve who e r src).core ≤ s.core + 82 := by
   cases he : e.safe
   · cases e with
     | recover f p => exact absurd rfl (hr f p)
@@ -4009,6 +4177,7 @@ theorem State.resolve_core26 (s : State) (who : Side) (e : Effect) (r : Option R
       rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> simp only [State.resolve] <;>
         exact Nat.le_trans (State.tokens_core s who t _ opp) (by omega)
     | negateSummon f fate => exact absurd rfl (hn f fate)
+    | fusion f m => exact absurd rfl (hf f m)
     | negateActivation z => simp only [State.resolve]; omega
     | trade f loose stuck => simp only [State.resolve]; omega
     | deal d => simp only [State.resolve]; omega
@@ -4022,6 +4191,7 @@ theorem State.resolve_core (s : State) (who : Side) (e : Effect) (r : Option Ref
   · cases e with
     | recover f p => exact State.recover_core s who f p r src
     | search f lock g => exact State.search_core s who f lock g r src
+    | fusion f m => exact State.fusion_core s who f m r src
     | bounce f => exact State.bounce_core s who f r src
     | bounceCards fs u =>
       cases r with
@@ -4052,7 +4222,8 @@ theorem State.resolve_core (s : State) (who : Side) (e : Effect) (r : Option Ref
       | some x => simp only [State.resolve]; exact Nat.le_add_right _ _
     | _ =>
       exact Nat.le_trans (State.resolve_core26 s who _ r src (by intro f p h; cases h) (by intro f l g h; cases h)
-        (by intro f h; cases h) (by intro f u h; cases h) (by intro g h; cases h) (by intro f a h; cases h))
+        (by intro f h; cases h) (by intro f u h; cases h) (by intro g h; cases h) (by intro f a h; cases h)
+        (by intro f m h; cases h))
         (Nat.add_le_add_left (Effect.growth_unsafe he (by intro f u h; cases h) (by intro g h; cases h)) _)
   · rw [Effect.growth_of_safe he]
     exact State.resolveSafe_core s who e r src he
@@ -4323,8 +4494,8 @@ theorem State.resolveBody_core (s : State) (neg : List Nat) (pos : Nat) (l : Lin
   · split
     · rename_i e he
       simp only [Link.growth, he]
-      have := State.resolveOn_core (s.lift l) l.who e.toEffect l.ref l.source
-      rw [State.lift_core] at this
+      have := State.resolveOn_core (s.lift l) l.who (e.toEffect.named l.mon) l.ref l.source
+      rw [State.lift_core, Effect.named_growth] at this
       rw [State.unlift_core]
       omega
     · rename_i he
@@ -6983,10 +7154,11 @@ theorem State.quickEffect_budget {s x : State} {i : Nat} {t : Option Target} {ts
                   cases c <;> simp_all [IgnCost.discards, IgnCost.handCost, Cost.cards] <;> omega
                 omega
             have hg := Effect.growth_units q.effect
+            rw [← Effect.named_growth q.effect (some m.id)] at hg
             have hun : q.units = q.effect.units + (!q.bounded).toNat + (q.follow.any Follow.picks).toNat := rfl
-            have hhv : (q.follow.any Follow.picks && ((none : Option TrigEffect).isSome || q.effect.safe)).toNat ≤
-                (q.follow.any Follow.picks).toNat := by
-              cases q.follow.any Follow.picks <;> cases q.effect.safe <;> decide
+            have hhv : (q.follow.any Follow.picks && ((none : Option TrigEffect).isSome ||
+                (q.effect.named (some m.id)).safe)).toNat ≤ (q.follow.any Follow.picks).toNat := by
+              cases q.follow.any Follow.picks <;> cases (q.effect.named (some m.id)).safe <;> decide
             have hch : (s.payQuick s.priority i q ts).chain = s.chain := (State.payAct_wc ..).2
             have hwb0 : 0 ≤ s.windowBudget := Nat.zero_le _
             have hwin : windowWeight (some (s.window.getD .activation)) =

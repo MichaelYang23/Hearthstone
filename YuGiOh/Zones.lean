@@ -969,6 +969,75 @@ theorem State.ZonesOk.tribute {s : State} {who : Side} {ts : List Nat} {f : Play
           State.player, Side.other, hfs]
     exact Nat.le_trans this.countP_le (h.field side)
 
+/-- 第 `ts` 只怪兽离场，连着它们的卡（`ids` 是它们的编号）送去墓地：剩下的卡连着的怪兽还在场上 -/
+theorem State.ZonesOk.pickDetach {s t : State} {side : Side} {ts : List Nat} {ids : List Nat}
+    (h : s.ZonesOk) (hT : ∀ side', (t.player side').spellTraps = (s.player side').spellTraps)
+    (hM : ∀ side', (t.player side').monsters =
+      if side' = side then dropIdxs ts (s.player side').monsters else (s.player side').monsters)
+    (hids : (pickIdxs ts (s.player side).monsters).map Monster.id = ids) :
+    (t.detach (SetCard.attachedTo ids)).ZonesOk := by
+  have hdT : ∀ (u : State) (q : SetCard → Bool) side',
+      ((u.detach q).player side').spellTraps = (u.player side').spellTraps.filter (fun c => !q c) := by
+    intro u q side'
+    cases side' <;> simp [State.detach, State.dropSpellTraps, State.addPending, State.modifyPlayer, State.player]
+  have hdM : ∀ (u : State) (q : SetCard → Bool) side',
+      ((u.detach q).player side').monsters = (u.player side').monsters := by
+    intro u q side'
+    cases side' <;> simp [State.detach, State.dropSpellTraps, State.addPending, State.modifyPlayer, State.player]
+  constructor
+  · intro side' c hc id hid
+    rw [hdT, hT, List.mem_filter] at hc
+    obtain ⟨hc, hnot⟩ := hc
+    obtain ⟨side'', m, hm, hmid⟩ := h.attached side' c hc id hid
+    refine ⟨side'', m, ?_, hmid⟩
+    rw [hdM, hM]
+    split
+    · rename_i hs
+      subst hs
+      rcases mem_pick_or_drop ts (b := 0) hm with hp | hd
+      · exfalso
+        have hin : id ∈ ids := hids ▸ List.mem_map.2 ⟨m, hp, hmid⟩
+        simp [SetCard.attachedTo, hid, hin] at hnot
+      · exact hd
+    · exact hm
+  · intro side'
+    rw [hdT, hT]
+    exact Nat.le_trans List.filter_sublist.countP_le (h.field side')
+
+/-- 一方的融合素材离开（`State.meltField`） -/
+theorem State.ZonesOk.meltField {s : State} {side : Side} {f : Player → Player} {ts : List Nat} {to : MatTo}
+    {off : SetCard → Bool} (hfm : ∀ p, (f p).monsters = dropIdxs ts p.monsters)
+    (hfs : ∀ p, (f p).spellTraps = p.spellTraps) (h : s.ZonesOk) : (s.meltField side f ts to off).ZonesOk := by
+  unfold State.meltField
+  dsimp only
+  have h0 := State.ZonesOk.releaseWith (ids := (pickIdxs ts (s.player side).monsters).map Monster.id) (b := true)
+    (off := off) h
+  have hm := State.releaseWith_monsters s ((pickIdxs ts (s.player side).monsters).map Monster.id) true off side
+  generalize s.releaseWith ((pickIdxs ts (s.player side).monsters).map Monster.id) true off = u at h0 hm ⊢
+  refine State.ZonesOk.pickDetach (side := side) (ts := ts) h0 (fun side' => ?_) (fun side' => ?_) (by rw [hm])
+  · cases to <;> dsimp only
+    case deck =>
+      have h1 := (State.toHand_zones u side side' (pickIdxs ts (s.player side).monsters).reverse true).2
+      rw [← h1]
+      cases side <;> cases side' <;> simp [State.modifyPlayer, State.player, hfs]
+    all_goals cases side <;> cases side' <;>
+      simp [State.toGrave, State.addPending, State.modifyPlayer, State.player, Side.other, hfs]
+  · cases to <;> dsimp only
+    case deck =>
+      have h1 := (State.toHand_zones u side side' (pickIdxs ts (s.player side).monsters).reverse true).1
+      rw [← h1]
+      cases side <;> cases side' <;> simp [State.modifyPlayer, State.player, hfm]
+    all_goals cases side <;> cases side' <;>
+      simp [State.toGrave, State.addPending, State.modifyPlayer, State.player, Side.other, hfm]
+
+/-- 融合召唤的素材离开（`State.melt`） -/
+theorem State.ZonesOk.melt {s : State} {who : Side} {m : Melt} {i : Nat} {hs fs xs : List Nat} (h : s.ZonesOk) :
+    (s.melt who m i hs fs xs).ZonesOk := by
+  unfold State.melt
+  exact State.ZonesOk.missTiming (State.ZonesOk.meltField (fun p => (Player.melted_eqs p m xs).1)
+    (fun p => (Player.melted_eqs p m xs).2.1) (State.ZonesOk.meltField (fun p => (Player.melt_eqs p m i hs fs xs).1)
+      (fun p => (Player.melt_eqs p m i hs fs xs).2.1) h))
+
 /-- 特殊召唤衍生物：魔法与陷阱区不变，场上的怪兽只多不少 -/
 theorem State.ZonesOk.addTokens {s : State} {who side : Side} {t : TokenSpec} {n : Nat} (h : s.ZonesOk) :
     (s.addTokens who side t n).ZonesOk :=
@@ -1377,17 +1446,14 @@ theorem State.ZonesOk.resolve {s : State} (who : Side) (e : Effect) (r : Option 
     | one f turn =>
       rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ <;> cases turn <;>
         simp only [State.resolve, State.wardBy, ↓reduceIte, Bool.false_eq_true] <;> zones_tac
-  | fusion f hh =>
-    rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ | ⟨i, hs, fs, d⟩ <;>
+  | fusion f m =>
+    rcases r with _ | ⟨id⟩ | ⟨id⟩ | ⟨side, idx, c⟩ | ⟨n, victim⟩ | ⟨fd, i, c, d⟩ | ⟨i, hs, fs, d, z, xs⟩ <;>
       simp only [State.resolve] <;> try zones_tac
     split
     · split
       · split
-        · exact State.ZonesOk.addPending <| State.ZonesOk.players (State.ZonesOk.addSpecial (side := who) (State.ZonesOk.missTiming
-            (State.ZonesOk.tributeRelease (who := who) (ts := fs) (off := s.auraOff) (f := fun p =>
-              { p with hand := dropIdxs hs p.hand, grave := p.grave ++ pickIdxs hs p.hand,
-                       monsters := dropIdxs fs p.monsters, extra := p.extra.eraseIdx i })
-              (fun _ => rfl) (fun _ => rfl) (by cases who <;> rfl) h))) rfl rfl
+        · exact State.ZonesOk.addPending <| State.ZonesOk.players (State.ZonesOk.addSpecial (side := who)
+            (State.ZonesOk.melt h)) rfl rfl
         · zones_tac
       · zones_tac
     · zones_tac

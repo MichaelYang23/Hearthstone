@@ -1226,14 +1226,271 @@ def spell_filter(m: re.Match) -> str:
     return search_filter(m[3], m[4], **extra, **excepts(m))
 
 
-# Fusion Summons by Normal and Quick-Play Spells (`Effect.fusion`): "using monsters from your hand or field" (the
-# materials are sent to the GY) or "using monsters you control"; the Fusion Monster is chosen at resolution.
-# Flash Fusion destroys it during the End Phase, which is after the turn the model covers.
-FUSION_WHO = rf'((?:{ATTR_RE} )?(?:{RACES_RE} )?(?:"[^"]+" )?)'
+# Fusion Summons by an effect (`Effect.fusion`): "Fusion Summon 1 "Shaddoll" Fusion Monster from your Extra Deck, using
+# monsters from your hand or field." and what it says about the materials (`Melt`): where they come from and where they
+# go (`Stock`), "including a Dragon monster" (`Melt.need`), "including this card" (`Melt.me`), how many, and the other
+# places that can be used under a condition ("If your opponent controls a monster that was Special Summoned from the
+# Extra Deck, you can also use monsters in your Deck as Fusion Material."). The Fusion Monster and the materials are
+# chosen at resolution. Destroying (banishing) the monster in the End Phase is after the turn the model covers.
+FUSION_WHO = (rf"(?:Level (?P<lv>\d+) or (?P<hl>higher|lower) ?)?(?P<w>(?:{ATTR_RE}(?: or {ATTR_RE})? )?"
+              rf'(?:{RACE_RE}(?:-Type)?(?:(?:, or| or|,|\/| and\/or) {RACE_RE}(?:-Type)?)* )?'
+              r'(?:"[^"]+"(?: or "[^"]+")? )?)')
+FUSION_LISTS = (r'that (?:mentions|lists) (?:(?P<set>an? )"(?P<ls>[^"]+)" monster|"(?P<ln>[^"]+)") as (?:Fusion )?'
+                r"[Mm]aterial")
+# The places, as the texts name them. "either field" and "either player's GY": the opponent's too
+FUSION_PLACES = {
+    "hand": ("hand",), "field": ("field",), "side of the field": ("field",), "Deck": ("deck",), "GY": ("grave",),
+    "Graveyard": ("grave",), "Extra Deck": ("extra",), "banishment": ("banished",), "either field": ("field", "foe"),
+    "either player's GY": ("grave", "foeGrave"), "from among your cards on the field": ("field",),
+    "in your GY": ("grave",), "your face-up banished cards": ("banished",)}
+FUSION_AS = r",? as (?:the |its )?(?:Fusion )?[Mm]aterials?(?:\(s\))?"
+
+
+def fusion_places(x: str) -> list[str]:
+    """The `MatSrc`s of "hand, field, and/or GY"."""
+    out = []
+    for y in re.split(r",? and/or (?!Fairy)|,? or |, ", x):
+        y = y.strip()
+        for k in (y, y.removeprefix("your ")):
+            if k in FUSION_PLACES:
+                out += FUSION_PLACES[k]
+                break
+        else:
+            raise Unsupported(x)
+    return out
+
+
+def fusion_who(x: str, **extra: str) -> str:
+    """The `CardFilter` of "Level 8 or higher", "DARK Machine", "Fiend or Fairy", "\"HERO\"" (Fusion) monsters."""
+    m = re.fullmatch(FUSION_WHO, x.strip() + " " if x.strip() else "")
+    if not m:
+        raise Unsupported(x)
+    if m["lv"]:
+        extra = {"minLevel" if m["hl"] == "higher" else "maxLevel": m["lv"]} | extra
+    return card_filter(m["w"].replace(" and/or ", " or "), **extra)
+
+
+def fusion_target(x: str) -> str:
+    """The `CardFilter` of the Fusion Monster: "\"Shaddoll\" Fusion Monster", "\"Cyberdark Dragon\"", "Fusion Monster
+    that lists a "Cyber Dragon" monster as material" (`aux.IsMaterialListSetCard`), "that mentions "Fallen of Albaz" as
+    material" (`aux.IsMaterialListCode`)."""
+    if x.startswith('"') and x.endswith('"') and x.count('"') == 2:
+        return name_filter(x.strip('"'))
+    extra = {}
+    if m := re.search(rf" {FUSION_LISTS}$", x):
+        x = x[:m.start()]
+        if m["set"]:
+            if m["ls"] not in SERIES:
+                raise Unsupported(x)
+            name, series = ZH_BY_EN.get(m["ls"], ""), m["ls"]
+        elif m["ln"] in ZH_BY_EN:
+            name, series = ZH_BY_EN[m["ln"]], ""
+        else:
+            raise Unsupported(x)
+        extra = {"only": f"some (.lists {json.dumps(name, ensure_ascii=False)} "
+                         f"{json.dumps(series, ensure_ascii=False)})"}
+    m = re.fullmatch(r"(.*?) ?(?:Fusion Monster|monster)", x)
+    if not m:
+        raise Unsupported(x)
+    return fusion_who(m[1], **extra)
+
+
+def fusion_mats(x: str) -> tuple[str, int, int]:
+    """The `CardFilter` of the materials "3 or more monsters", "only Zombie monsters", "Fusion Materials mentioned on
+    it, that are all Link Monsters", and how many of them at least and at most."""
+    if m := re.fullmatch(r"(?:the |its |your )?(?:Fusion )?[Mm]aterials?(?:\(s\))?(?: (?:mentioned|listed) on it)?"
+                         r"(?P<link>, that are all Link Monsters,?)?", x):
+        return "{ how := some .link }" if m["link"] else "{}", 0, 99
+    if re.fullmatch(r'1 each of "[^"]+"(?:, "[^"]+")*,? and "[^"]+"', x):
+        return "{}", 0, 99      # Cyberdark Impact!: the materials of the one Fusion Monster it can Summon
+    m = re.fullmatch(r"(?:only |(?P<n>\d+)(?P<more> or more)? |(?P<up>up to) (?P<u>\d+) )?(?P<w>.*?) ?"
+                     r"(?P<k>[Mm]onsters?|Link Monsters?)", x)
+    if not m:
+        raise Unsupported(x)
+    who = m["w"]
+    if m["k"].startswith("Link") or who.split()[-1:] == ["Link"]:
+        # Cynet Fusion: "1 Cyberse Link Monster"
+        who = who.removesuffix("Link").strip()
+        f = card_filter(who, how="some .link") if who else "{ how := some .link }"
+    else:
+        f = fusion_who(who)
+    if m["u"]:
+        return f, 0, int(m["u"])
+    return f, int(m["n"] or 0), 99 if m["more"] or not m["n"] else int(m["n"])
+
+
+def fusion_need(x: str) -> dict[str, str]:
+    """The `Melt` fields of "including `x`"."""
+    if x in ("this card", "this card you control", "this card on the field", "this card you control as material"):
+        return {"me": "true"}
+    m = re.fullmatch(r"(?:an? |(?P<n>\d+) or more )?(?P<w>.+?)(?P<mine> you control)?", x)
+    w, names = m["w"], re.fullmatch(r'"([^"]+)"(?: or "([^"]+)")?', m["w"])
+    if names:
+        zh = [name_zh(y) for y in names.groups() if y]
+        f = "{ name := some " + zh[0] + (f", orName := some {zh[1]}" if len(zh) > 1 else "") + " }"
+    elif w == "Normal Monster":
+        f = card_filter(normal="true")
+    elif y := re.fullmatch(r"(.+) monsters?", w):
+        f = fusion_who(y[1])
+    else:
+        raise Unsupported(x)
+    return {"need": f"some {f}"} | ({"needs": m["n"]} if m["n"] else {}) | ({"mine": "true"} if m["mine"] else {})
+
+
+# "If ..., you can also use ... as material": the conditions (`Stock.ifs`). The scripts count face-down monsters too
+# (`GetFieldGroupCount`); a monster that was turned face-down is no longer one "Special Summoned from the Extra Deck"
+# (`IsSummonLocation(LOCATION_EXTRA)`; turning it face-down clears the location in `summon_info`)
+FUSION_IF = {
+    "your opponent controls a monster": "{ foe := true, faceDown := true }",
+    "your opponent controls a monster that was Special Summoned from the Extra Deck":
+    "{ foe := true, came := .extra }",
+    "your opponent controls a monster that was Special Summoned from the Extra Deck, and you do not":
+    "{ foe := true, came := .extra }, { came := .extra, no := true }",
+    "you control no monsters in the Extra Monster Zone": "{ faceDown := true, no := true, emz := some true }",
+    "your opponent controls 2 or more monsters and you control no monsters":
+    "{ foe := true, faceDown := true, count := 2 }, { faceDown := true, no := true }"}
+FUSION_KEYED = (r"you use (?:(?P<two>\"[^\"]+\"(?: or \"[^\"]+\")?)(?P<own> you control)?|"
+                r"your (?P<ser>\"[^\"]+\") monster) as (?:Fusion )?[Mm]aterial"
+                r"(?P<from> from your hand, field, or by banishing itself from your GY)?")
+
+
+def fusion_cond(x: str) -> dict[str, str]:
+    """The `Stock` fields of the condition `x` of "If `x`, you can also use ... as material"."""
+    if x in FUSION_IF:
+        return {"ifs": f"[{FUSION_IF[x]}]"}
+    # Ghost Fusion: `Duel.GetLP(tp)<Duel.GetLP(1-tp)`
+    if x == "your LP are lower than your opponent's":
+        return {"behind": "true"}
+    # Face Card Fusion (one of the three is enough)
+    if m := re.fullmatch(r'you control (?:any )?"([^"]+)", "([^"]+)", or "([^"]+)"', x):
+        return {"ifs": "[" + ", ".join(f"{{ filter := {name_filter(y)} }}" for y in m.groups()) + "]", "any": "true"}
+    if m := re.fullmatch(r"(?:Fusion )?Summoning an? (.+?)(?: Fusion)? [Mm]onster this way", x):
+        return {"as": f"some {fusion_who(m[1])}"}
+    m = re.fullmatch(FUSION_KEYED, x)
+    if not m or (m["two"] and not m["own"] and not m["from"]):
+        raise Unsupported(x)
+    if m["ser"]:
+        return {"key": f"some {fusion_who(m['ser'])}", "keyAt": "[.hand, .field]"}
+    return {"key": fusion_need(m["two"])["need"]} | ({"keyAt": "[.hand, .field, .grave]"} if m["from"] else {})
+
+
+FUSION_ONLY = (r"Only (?P<w>.+?) [Mm]onsters can be used as Fusion Materials? for (?:a Fusion Summon using )?this "
+               r"(?:card's )?effect\.")
+FUSION_ALSO = (r"(?:If (?P<if>.+?), y|Y)ou can (?:also )?(?P<verb>use|banish|send|shuffle) (?P<what>.+?)"
+               r"(?: from (?P<from>your (?:(?!as (?:Fusion )?[Mm]at|into the Deck|to the GY)[^.])+?)|"
+               r" in (?P<in>your .+?)| (?P<foe>your opponent controls))(?: (?P<to>into the Deck|to the GY))?"
+               rf"(?:{FUSION_AS})?(?:, if (?P<if2>you .+?))?\.")
+# The first sentence: who, and how
+FUSION_BY = (r"(?P<who>.+?) from your Extra Deck(?P<lists> that .+? as (?:Fusion )?[Mm]aterial)?"
+             r"(?:, except \"(?P<ex>[^\"]+)\")?,? "
+             r"(?P<how>(?:using|by banishing|by shuffling) .+?)"
+             r"(?P<limit>, but it cannot attack(?P<direct> directly)?(?: this turn)?)?"
+             r"(?:, but (?:destroy|banish) it during the End Phase(?: of the next turn)?)?\.")
+FUSION_HOW = [
+    (r"using (?P<what>.+?) (?P<ctl>you control|(?:from|on) either field)", ".grave"),
+    (r"using (?P<what>.+?) from your (?P<from>.+)", ".grave"),
+    (r"by banishing (?P<what>.+?) from (?P<ctl>either field)", ".banish"),
+    (r"by banishing (?P<what>.+?) from your (?P<from>.+)", ".banish"),
+    (r"by shuffling your (?P<ctl>banished) (?P<what>.+?) into your Deck", ".deck"),
+    (r"by shuffling (?P<what>.+?) from your (?P<from>.+?),? into (?:the|your) Deck", ".deck"),
+    (r"by shuffling (?P<what>.+?) into (?:the|your) Deck,? (?P<from>from among .+)", ".deck")]
+FUSION_CTL = {"you control": ["field"], "either field": ["field", "foe"], "from either field": ["field", "foe"],
+              "on either field": ["field", "foe"], "banished": ["banished"]}
+
+
+FUSION_ALONE = ", but you cannot use other monsters you control as material"
+
+
+def stock_lean(srcs: list[str], **fields: str) -> str:
+    """A `Stock` as a Lean structure instance."""
+    return "{ srcs := [" + ", ".join("." + x for x in srcs) + "]" + \
+        "".join(f", {k} := {v}" for k, v in fields.items() if v) + " }"
+
+
+def fuse(text: str, trig: bool = False) -> str:
+    """The `Effect.fusion` (`trig`: the `TrigEffect.fusion`) of `text`, which is what comes after "Fusion Summon 1 "."""
+    first, *more = sentences(text)
+    more = [x for x in more if x != "Destroy it during the End Phase."]
+    m = re.fullmatch(FUSION_BY, first)
+    if not m:
+        raise Unsupported(text)
+    who = fusion_target(m["who"] + (m["lists"] or ""))
+    if m["ex"]:
+        who = ("{" if who == "{}" else who.removesuffix(" }") + ",") + f" except := [{name_zh(m['ex'])}] }}"
+    how, melt = m["how"], {}
+    # Fallen of Albaz: of the monsters on your own field only itself
+    alone = how.endswith(FUSION_ALONE)
+    how = how.removesuffix(FUSION_ALONE)
+    # "using this card you control and other monsters from your hand or field": Dyna Base
+    how, me = re.subn(r"^(using|by banishing) this card (?:you control|on the field) and (?:other )?(?=monsters )",
+                      r"\1 ", how)
+    if me:
+        melt = {"me": "true"}
+    elif x := re.search(rf",? including (.+?)(?:{FUSION_AS})?$", how):
+        how, melt = how[:x.start()], fusion_need(x[1])
+    how = re.sub(rf"{FUSION_AS}$", "", how)
+    for pat, to in FUSION_HOW:
+        if x := re.fullmatch(pat, how):
+            break
+    else:
+        raise Unsupported(how)
+    d = x.groupdict()
+    f, least, most = fusion_mats(d["what"])
+    srcs = FUSION_CTL[d["ctl"]] if d.get("ctl") else fusion_places(d["from"].replace(" and/or either field",
+                                                                                     ", either field"))
+    if least and d["what"].endswith("s") is (least == most == 1):
+        raise Unsupported(how)
+    stocks = []
+    for x in more:
+        if y := re.fullmatch(FUSION_ONLY, x):
+            if f != "{}":
+                raise Unsupported(x)
+            f = fusion_who(y["w"])
+            continue
+        y = re.fullmatch(FUSION_ALSO, x)
+        if not y or (y["if"] and y["if2"]):
+            raise Unsupported(x)
+        g, lo, hi = fusion_mats(y["what"])
+        if y["foe"]:
+            also = ["foe"]
+        else:
+            also = fusion_places((y["from"] or y["in"]).replace("field and/or either player's GY",
+                                                                 "field, either player's GY").removeprefix("your "))
+        dest = {"use": to, "banish": ".banish", "send": ".grave", "shuffle": ".deck"}[y["verb"]]
+        if lo > 1 or (y["to"] or "") != {"send": "to the GY", "shuffle": "into the Deck"}.get(y["verb"], ""):
+            raise Unsupported(x)
+        cond = y["if"] or y["if2"]
+        stocks.append((also, {"to": dest if dest != ".grave" else "", "f": g if g != "{}" else "",
+                              "most": str(hi) if hi < 99 else ""} | (fusion_cond(cond) if cond else {})))
+    if set(srcs) & {x for s, _ in stocks for x in s}:
+        raise Unsupported(text)
+    stocks.insert(0, (srcs, {"to": to if to != ".grave" else "", "f": f if f != "{}" else ""}))
+    if alone:
+        if (srcs, melt, len(stocks)) != (["field", "foe"], {"me": "true"}, 1):
+            raise Unsupported(text)
+        stocks = [(["field"], {"most": "1"}), (["foe"], {})]
+    if stocks[0] != (["hand", "field"], {"to": "", "f": ""}) or len(stocks) > 1:
+        melt = {"stocks": "[" + ", ".join(stock_lean(s, **fs) for s, fs in stocks) + "]"} | melt
+    if least:
+        melt["least"] = str(least)
+    if most < 99:
+        melt["most"] = str(most)
+    if m["limit"]:
+        melt["lim"] = ".noDirect" if m["direct"] else ".noAttack"
+    if kind := {"Trap": ".trap", "Monster": ".monster"}.get(SORT_BY_EN.get(THIS_CARD[0])):
+        melt["kind"] = kind
+    # A card that Fusion Summons with itself from the hand or the GY (`Melt.self` is a monster on the field)
+    if melt.get("me") and (kind != ".monster" or "field" not in srcs):
+        raise Unsupported(text)
+    return f".fusion {who}" + (" { " + ", ".join(f"{k} := {v}" for k, v in melt.items()) + " }" if melt else
+                               " {}" if trig else "")
+
+
 SPELL_TEMPLATES += [
-    (rf"Fusion Summon 1 {FUSION_WHO}Fusion Monster from your Extra Deck, using monsters "
-     r"(from your hand or field|you control)(?: as (?:Fusion )?[Mm]aterials?)?\.( Destroy it during the End Phase\.)?",
-     lambda m: f".fusion {strict_filter(m[1])} {'true' if m[2].startswith('from') else 'false'}"),
+    (r"Fusion Summon 1 ([^●]+)", lambda m: fuse(m[1])),
+    # Double Fusion; Dinomorphia Domain
+    (r"Pay (?:(\d+)|half your) LP; Fusion Summon 1 ([^●]+)",
+     lambda m: (fuse(m[2]), f".payLP {m[1]}" if m[1] else ".halfLP")),
 ]
 
 # Ritual Spells (`Effect.ritual`, `SpellType.ritual`): "This card is used to Ritual Summon "X". You must also Tribute
@@ -1375,12 +1632,14 @@ SPELL_TEMPLATES += [
     (rf"Send 1 {SPELL_LEVEL}{SEARCH_WHO} from your Deck to the (?:GY|Graveyard){EXCEPT}\.",
      lambda m: f".dump {spell_filter(m)}"),
 ]
-# "from your Deck or GY" (`Effect.search` with `fromGrave`, Emblem of Dragon Destroyer): the named monster in the
-# GY can be picked too. Only monster cards can be added from the GY (see `Effect.search` in YuGiOh/Basic.lean),
-# which a card name of a monster ensures.
+# "from your Deck or GY" (`Effect.search` with `fromGrave`, Emblem of Dragon Destroyer): the named card in the GY can be
+# picked too.
 SPELL_TEMPLATES += [
     (r'Add 1 "([^"]+)" from your Deck or (?:GY|Graveyard) to your hand\.',
      lambda m: f".search {name_filter(m[1])} false true"),
+    # Primite Fusion's GY effect
+    (rf"Add 1 {SPELL_LEVEL}{SEARCH_WHO} from your Deck or (?:GY|Graveyard) to your hand\.",
+     lambda m: f".search {spell_filter(m)} false true"),
 ]
 # "target 1 ... in your GY; add it to your hand" (`Effect.recover`): the cost ("Discard 2 cards, then", "Send 2 Spells
 # from your hand to the GY, then", `Cost.discard`) is paid before the target is chosen, so a discarded card can be
@@ -3985,6 +4244,12 @@ TRIG_DOES = [
     # Mobius the Frost Monarch
     (r"(?P<opt>[Yy]ou can) target up to (?P<n>\d) Spells/Traps on the field; destroy (?:them|those targets)\.",
      lambda m: f".destroyCards [{', '.join([field_filter(None, 'Spell/Trap', 'on the field')] * int(m['n']))}] true"),
+    # Curse of Dragonfire: a Set Field Spell too (`Duel.IsExistingTarget(nil,tp,LOCATION_FZONE,LOCATION_FZONE,1,nil)`)
+    (r"(?P<opt>[Yy]ou can) target 1 Field Spell on the field; destroy it\.",
+     lambda m: ".destroyCards [{ monsters := false, card := some { sort := .spell (some .field) } }] false"),
+    # Cyber Dragon, the Luminous Mech Dragon (`aux.NegateMonsterFilter`, `Pump.negate`)
+    (r"(?P<opt>[Yy]ou can) target 1 face-up monster your opponent controls; negate its effects until the end of this "
+     r"turn\.", lambda m: ".pump { f := { side := some .opp, fx := true }, n := 0, negate := true }"),
     # Tiger Dragon: not a Set Field Spell (`c:IsFacedown() and c:GetSequence()~=5`, `FieldFilter.noField`)
     (r"(?P<opt>[Yy]ou can) target up to (?P<n>\d) Set cards in your opponent's Spell & Trap Zone; destroy those "
      r"targets\.",
@@ -4116,6 +4381,8 @@ TRIG_DOES = [
      lambda m: set_stat(".me", f"(.const {m['n']})", own=True)),
     # Endless Decay: `math.ceil(Duel.GetLP(1-tp)/2)`, lost when its effects are negated (RESET_DISABLE)
     (r"(?P<opt>This card's ATK becomes) half the opponent's LP\.", lambda m: set_stat(".me", ".foeLP", own=True)),
+    # Fusion Summons (`fuse`): Fallen of Albaz, Kaiki the Unity Star, Destiny HERO - Dystopia
+    (r"(?P<opt>[Yy]ou can) Fusion Summon 1 (?P<fu>[^●]+)", lambda m: fuse(m["fu"], trig=True)),
 ]
 
 # Effects of monsters that make the position bigger (`TrigEffect.units`: their activation spends `Player.effectsLeft`,
@@ -5154,7 +5421,7 @@ TRIG_AS_IGN = ("draw", "gainLP", "damage", "destroyMonster", "destroySpellTrap",
                "setStat", "pump", "summonCard", "search", "graves", "sweep", "bounce", "bounceSets",
                "bounceCards", "control", "positions", "repos", "tally", "recover", "reborn", "toFaceDown", "tokens",
                "fromExtra", "destroyMonsters", "dump", "mill", "swarm", "sendMonster", "grow", "ward", "halfHurt",
-               "drawTo")
+               "drawTo", "fusion")
 # "monster on the field", "Level 5 or higher non-DARK monster your opponent controls" (a target that is destroyed)
 WHICH = (rf'(?P<wf>face-up )?(?:Level (?P<wl>\d+) or (?P<wh>higher|lower) )?(?:non-(?P<wn>{ATTR_RE}) )?'
          rf'(?P<ww>{ATTR_RE}|{RACES_OR_RE}|)(?P<ws>"[^"]+"|) ?monster (?P<wo>on the field|you control|your opponent '
@@ -5518,6 +5785,8 @@ QUICK_DOES = [
     (r'Special Summon 1 "(?P<w>[^"]+)" monster or 1 "(?P<nm>[^"]+)" from your hand or Deck\.',
      lambda m: ".summonCard .handOrDeck " + series_monsters(m["w"]).removesuffix(" }")
      + f", orName := some {json.dumps(ZH_BY_EN[m['nm']], ensure_ascii=False)} }} none"),
+    # Gold Pride - Roller Baller, Blazing Cartesia, the Virtuous
+    (r"Fusion Summon 1 (?P<fu>[^●]+)", lambda m: fuse(m["fu"], trig=True)),
 ]
 
 
@@ -8516,6 +8785,7 @@ PROC_COND_ZH = [
     (r"\.noMonsters true", lambda m: "只有对方场上有怪兽"),
     (r"\.noMonsters false", lambda m: "自己场上没有怪兽"),
     (r"\.lpAtMost (\d+)", lambda m: f"自己的基本分在 {m[1]} 以下"),
+    (r"\.behind", lambda m: "自己的基本分比对方少"),
     (r"\.oppNone", lambda m: "对方场上没有怪兽"),
     (r"\.oppMore 1", lambda m: "对方场上的怪兽比自己多"),
     (r"\.oppMore (\d+)", lambda m: f"对方场上的怪兽比自己多 {m[1]} 只以上"),
@@ -8628,7 +8898,7 @@ GRAVE_WHEN = {None: (".main", False), "During your Main Phase": (".main", False)
               "When an opponent's monster declares an attack": ("(.attack false)", False),
               "During your opponent's turn": (".free", False)}
 GRAVE_EFFECTS = (".relief ", ".jam ", ".destroyCard ", ".recover ", ".graves ", ".search ", ".dump ", ".reborn ",
-                 ".pump ", ".ward ", ".draw ", ".summonCard ", ".raise ", ".repos ")
+                 ".pump ", ".ward ", ".draw ", ".summonCard ", ".raise ", ".repos ", ".fusion ")
 
 
 def gy_who(what: str, exc: str | None = None) -> str:
@@ -8757,6 +9027,11 @@ GRAVE_PAY = [
     # Divine Sword - Phoenix Blade, Gem-Knight Fusion, Beetrooper Landing
     (rf"banish (\d+) ([^;,]+?) from your {GY_RE}; ",
      lambda m: (f".banishGY {m[1]} {cost_filter(m[2])}", {"stay": True})),
+    # Destruction Swordsman Fusion (`Duel.DiscardHand` without REASON_DISCARD)
+    (rf"send (\d+) cards? from your hand to the {GY_RE}; (?=add this card to your hand)",
+     lambda m: (f".discard {m[1]}", {"send": True, "stay": True})),
+    # Metalfoes Fusion: no cost, the effect shuffles the card itself (`Effect.selfRef`)
+    (r"(?=shuffle it into the Deck, then draw \d+ cards?\.)", lambda m: (None, {"stay": True})),
     # Adamancipator Mates
     (r"place (\d+) cards? from your hand on top of the Deck; ",
      lambda m: (f".bottom {m[1]} {NO_CARD} (top := true)", {"stay": True})),
@@ -8815,6 +9090,10 @@ def grave_more(c: dict, text: str) -> tuple[str, dict | None]:
     if more.get("stay") and body == "Add this card to your hand.":
         # `Duel.SendtoHand(e:GetHandler())`: the card itself, no target (`GraveFx.me`)
         effect, more = f".recover {NO_CARD}", more | {"me": True}
+    elif cost is None and more.get("stay") and (y := re.fullmatch(r"Shuffle it(, then draw \d+ cards?)\.", body.replace(
+            " into the Deck", ""))):
+        half = follow_of(f"Shuffle it into the Deck{y[1]}.")[1]
+        effect, more = f".graves {{ fs := [({NO_CARD}, 1)], to := .deck }}", more | {"me": True}
     elif more.get("stay") and not m["if"] and "other" not in x.groupdict():
         # "You can banish 1 Machine monster from your GY; add 1 "Outrigger Extension" from your Deck to your hand.":
         # nothing says that the card itself is in the GY, an ignition effect on the field (Infinitrack Crab Crane)
@@ -8898,6 +9177,7 @@ def grave_lock(g: dict) -> bool:
 
 def grave_row(c: dict) -> dict | None:
     """The GY effect (GRAVE_RE) of a card the model covers, if it has one."""
+    THIS_CARD[0] = c["name"]["en"]
     return grave_of(c, c.get("text", {}).get("en", ""))[1]
 
 
@@ -9204,6 +9484,11 @@ def field_fx_of(c: dict, text: str) -> tuple[str, list[dict]]:
     rest, out, sents = [], [], sentences(text)
     while sents:
         x = sents.pop(0)
+        # Dark Contract with the Swamp King: a second sentence about the materials, behind the "once per turn"
+        if "Fusion Summon 1 " in x:
+            for y in [y for y in sents[:2] if re.fullmatch(FUSION_ALSO, y)]:
+                sents.remove(y)
+                x += " " + y
         if trigs := field_trig(x):
             once = sents and re.fullmatch(r'You can only use (?:this|each) effect of "([^"]+)" once per turn\.',
                                           sents[0])
@@ -9359,6 +9644,11 @@ RISE_ONCE = r'You can only use (?:this|the) effect of "([^"]+)" once per (?:turn
 RISE_WHILE = r"If (.+?) while this card is in your (hand or (?:GY|Graveyard)|hand|GY|Graveyard): "
 RISE_CONDS = [
     (r"you control no monsters", lambda m: ".noMonsters false"),
+    # Dyna Base, the Gold Pride monsters: `Duel.GetLP(tp)<Duel.GetLP(1-tp)`
+    (r"your LP are lower than your opponent's", lambda m: ".behind"),
+    # Blazing Cartesia, the Virtuous: a face-up card on the field or a card in the GY
+    (r'you have "(?P<nm>[^"]+)" in your field or GY',
+     lambda m: f".either (.control {name_filter(m['nm'])} 1 false) (.grave {name_filter(m['nm'])} 1)"),
     # Doodle Beast - Stego: `not g:IsExists(cfilter,1,nil)`, a face-down monster does not count as a Dinosaur
     (rf"you control no monsters, or (?:if )?all monsters you control are (?P<who>{SERIES_WHO}) ?monsters",
      lambda m: f".onlyMine {strict_filter(m['who'])}"),
@@ -10344,13 +10634,40 @@ def reword(text: str) -> str:
     return re.sub(PHASE_TIME, "until the end of this turn", text).replace(" ATK and DEF ", " ATK/DEF ")
 
 
+def reword_once(c: dict, text: str) -> str:
+    """`text` of `c` with two wordings of "once per turn" changed. "A. You can only use each of the following effects of
+    "X" once per turn. B. C.", if A has no activated effect (no ":" or ";": Cyber Dragon, the Luminous Mech Dragon), is
+    "A. B. C. You can only use each effect of "X" once per turn.". A Spell/Trap with "each effect" or "1 "X" effect per
+    turn" whose other effect is only used outside the turn of the model (`left_out`: Branded in White, Witchcrafter
+    Confusion Confession) can only be activated once per turn."""
+    en = c["name"]["en"]
+    follows = f'You can only use each of the following effects of "{en}" once per turn. '
+    a, sep, b = text.partition(follows)
+    if sep and c["cardType"] == "Monster" and not re.search("[:;]", a):
+        return f'{a}{b} You can only use each effect of "{en}" once per turn.'
+    if c["cardType"] != "Monster" and len(left_out(c)) == 1:
+        for end in (f' You can only use each effect of "{en}" once per turn.',
+                    f' You can only use 1 "{en}" effect per turn, and only once that turn.'):
+            rest = text.removesuffix(end)
+            if rest != text and "banish this card" not in rest:
+                return f'{rest} You can only activate 1 "{en}" per turn.'
+    return text
+
+
+def used_up(c: dict) -> bool:
+    """Whether the once per turn of a Spell/Trap is one of its effects ("You can only use each effect of ...",
+    `reword_once`), not of its activation: a negated activation counts too (`Card.usedUp`)."""
+    return c["cardType"] != "Monster" and reword_once(c, c["text"]["en"]) != c["text"]["en"]
+
+
 def or_reworded(classify):
-    """`classify`, and if it does not know the text of a card, once more with the text changed by `reword`."""
+    """`classify`, and if it does not know the text of a card, once more with the text changed by `reword` and
+    `reword_once`."""
     @functools.wraps(classify)
     def f(c: dict):
         r = classify(c)
         text = c.get("text", {}).get("en", "")
-        if r is None and (new := reword(text)) != text:
+        if r is None and (new := reword(reword_once(c, text))) != text:
             return classify(dict(c, text=dict(c["text"], en=new)))
         return r
     return f
@@ -10427,6 +10744,17 @@ FOLLOWS = [
      rf"(?P<f>{OATH_FILTER_RE}) ?monsters",
      lambda m: (f".fx (.swear {{ noSpecial := true, spExcept := some {card_filter(m['f'])}, spExtra := true }})",
                 {"did": "always"})),
+    # Dracotail Mululu, Stratiae the Stratasmasher Dino, Rahu Dracotail
+    (rf", also (?:for the rest of this turn after this card resolves, you cannot Special Summon(?: monsters)? from the "
+     rf"Extra Deck|you cannot Special Summon from the Extra Deck for the rest of this turn), except "
+     rf"(?P<f>Fusion |{OATH_FILTER_RE}) ?[Mm]onsters",
+     lambda m: (".fx (.swear { noSpecial := true, spExcept := some "
+                + ("{ how := some .fusion }" if m["f"] == "Fusion " else card_filter(m["f"])) + ", spExtra := true })",
+                {"did": "always"})),
+    # Fusion Destiny
+    (rf", also for the rest of this turn after this card resolves, you cannot Special Summon monsters, except "
+     rf"(?P<f>{OATH_FILTER_RE}) ?monsters",
+     lambda m: (f".fx (.swear {{ noSpecial := true, spExcept := some {card_filter(m['f'])} }})", {"did": "always"})),
     # Geargiauger
     (rf", also you cannot declare attacks, nor Special Summon monsters except (?P<f>{OATH_FILTER_RE}) ?monsters, for "
      rf"the rest of this turn",
@@ -10444,7 +10772,9 @@ FOLLOWS = [
      rf"(?P<f>{OATH_FILTER_RE}) ?monsters",
      lambda m: (f".fx (.swear {{ atkOnly := some {card_filter(m['f'])} }})", {})),
     # Shadow Vampire (`Pump.solo`): EFFECT_CANNOT_ATTACK on the others, only if the Summon succeeded
-    (r", but monsters you control cannot attack for the rest of this turn, except that Special Summoned monster",
+    # Cyberload Fusion
+    (r", but monsters you control cannot attack for the rest of this turn, except that (?:Special|Fusion) Summoned "
+     r"monster",
      lambda m: (".fx (.pump { n := 0, solo := true }) .landed", {})),
     # Dekoichi the Battlechanted Locomotive
     (r', then draw 1 additional card for each face-up "([^"]+)" you control',
@@ -10500,6 +10830,20 @@ FOLLOWS = [
      r"Special Summoned by this effect",
      lambda m: pick(f"(.summonCard .hand {{ minLevel := {m[1]}, maxLevel := {m[1]} }} none)", may=True,
                     kin="otherAttr")),
+    # Dark Fusion; D - Fusion; Greater Polymerization's kin
+    (r"(?:(?<=as Fusion Material)|(?<=as material))\. Your opponent cannot target it with card effects this turn",
+     lambda m: (".fx (.ward (.one { side := some .mine } false) [{ target := true, foe := true }]) .landed", {})),
+    (r"(?<=as Fusion Material), and if you do, it cannot be destroyed by battle or card effects this turn",
+     lambda m: (".fx (.ward (.one { side := some .mine } false) [{ battle := true, destroy := true }]) .landed", {})),
+    # Branded in Black's kin: "The monster Special Summoned by this effect gains 1000 ATK"
+    (r"\. The monster Special Summoned by this effect gains (\d+) ATK",
+     lambda m: (f".fx (.pump {{ n := {m[1]} }}) .landed", {})),
+    # Double Fusion; Extra Fusion's kin: one more Fusion Summon
+    (r", then(?P<if>,? if your opponent controls a monster,)? you can Fusion Summon 1 (?P<fu>[^●.]+)",
+     lambda m: pick(f"({fuse(m['fu'].removeprefix('more ') + '.')})", may=True,
+                    **({"ifs": "[{ foe := true, faceDown := true }]"} if m["if"] else {}))),
+    (r", then you can apply (?:this|the following) effect\.\s*● Fusion Summon 1 (?P<fu>[^●.]+)",
+     lambda m: pick(f"({fuse(m['fu'] + '.')})", may=True)),
     # Nimble Sunfish
     (r'\. Then, you can Special Summon 1 "([^"]+)" from your Deck',
      lambda m: pick(f"(.summonCard .deck {name_filter(m[1])} none)", may=True)),
@@ -11358,7 +11702,8 @@ OATH_METHOD_RE = (r"You cannot Special Summon (?:any )?(?P<other>other )?monster
 OATH_METHOD_AFTER_RE = (r"You cannot Special Summon (?:monsters )?(?:during )?the turn you activate this "
                         r"(?P<what>card|effect), except (?P<how>by Pendulum Summon)\.")
 OATH_EXTRA_RE = (rf"You cannot Special Summon (?:monsters )?from (?:the|your) Extra Deck(?:,? except "
-                 rf"(?P<f1>{OATH_FILTER_RE}) ?monsters,)? (?:during )?the turn you activate this (?P<what>card|effect)"
+                 rf"(?P<f1>Fusion |{OATH_FILTER_RE}) ?[Mm]onsters,)? (?:during )?the turn you activate this "
+                 rf"(?P<what>card|effect)"
                  rf"(?:, except (?P<f2>{OATH_FILTER_RE}) ?monsters)?\.")
 # "You cannot Summon other monsters the turn you activate this card (but you can Normal Set)." (`Oath.noSummon`, with
 # `noSpecial` and `spSelf`: Scapegoat, Stray Lambs): no Normal Summon, Flip Summon or Special Summon but by this card,
@@ -11400,7 +11745,9 @@ def oath_fields(m: re.Match) -> tuple[tuple[str, str], ...]:
     g = m.groupdict()
     f = g.get("f") or g.get("f1") or g.get("f2")
     hows = OATH_HOWS.get(g.get("how") or "")
-    return (("noSpecial", "true"),) + ((("spExcept", f"some {card_filter(f)}"),) if f else ()) + \
+    # Branded Fusion: "except Fusion Monsters"
+    who = "{ how := some .fusion }" if f == "Fusion " else card_filter(f) if f else ""
+    return (("noSpecial", "true"),) + ((("spExcept", f"some {who}"),) if f else ()) + \
         ((("spHows", "[" + ", ".join(hows) + "]"),) if hows else ()) + \
         ((("spSelf", "true"),) if "how" in g and (g.get("other") or not hows) else ()) + \
         ((("spExtra", "true"),) if "f1" in g else ())
@@ -11562,6 +11909,9 @@ def field_cond(x: str, no_hand: bool = False) -> tuple[str, str, str]:
     # Oath of Companionship (`Control.came`): a monster that was turned face-down has lost its summon location
     if x == "you control no monsters that were Special Summoned from the Extra Deck":
         return ("ctl", ", ifControl := [{ came := .extra, no := true }]", "自己场上没有从额外卡组特殊召唤的怪兽")
+    # The Sky Strikers: `GetSequence()<5`, face-down ones too (`Control.emz`)
+    if x == "you control no monsters in your Main Monster Zone":
+        return ("ctl", ", ifControl := [{ faceDown := true, no := true, emz := some false }]", "自己的主要怪兽区没有怪兽")
     hand = no_hand and x.endswith(" and have no cards in your hand")
     x = x.removesuffix(" and have no cards in your hand") if hand else x
     if m := re.fullmatch(r"you control (?:both )?(.+)", x):
@@ -11619,6 +11969,15 @@ def cond_of(text: str) -> tuple[str, str | tuple[str, str, str]]:
         return text[m.end():], ("ctl", f", ifOppHand := some {m[1]}", f"对方手卡正好 {m[1]} 张")
     if text.startswith(NO_SYNCHRO[0]):
         return text.removeprefix(NO_SYNCHRO[0]), NO_SYNCHRO[1]
+    # `Duel.IsMainPhase()`, either player's (`Card.mainOnly`)
+    if m := re.match(r"During the Main Phase(?:: |, (?=if ))", text):
+        rest, cond = text[m.end():], ""
+        if rest.startswith("if "):
+            rest, cond = cond_of("I" + rest[1:])
+            if not cond:
+                return text, ""
+        return rest, ("ctl", ", mainOnly := true" + (cond_lean(cond) if cond else ""),
+                      "主要阶段" + ("，" + cond_zh(cond) if cond else ""))
     for r, f in LP_CONDS:
         if m := re.match(r, text):
             return text[m.end():], ("lp", *f(m))
@@ -11702,6 +12061,14 @@ def modal_of(text: str) -> list[str] | None:
     return effects
 
 
+def treated_as(c: dict) -> dict | None:
+    """The Spell or Trap `c` without a leading `(This card is always treated as a "Salamangreat" card.)` when that is
+    one of its archetypes (`Card.series` has it), or None."""
+    text = c.get("text", {}).get("en", "")
+    m = re.match(r'\(This card is always treated as an? "([^"]+)" card\.\)\s+', text)
+    return dict(c, text=dict(c["text"], en=text[m.end():])) if m and m[1] in c.get("archetypes", []) else None
+
+
 @or_reworded
 @or_followed
 def classify_spell(c: dict) -> dict | None:
@@ -11711,6 +12078,8 @@ def classify_spell(c: dict) -> dict | None:
     if c["cardType"] != "Spell" or c.get("property") not in templates:
         return None
     THIS_CARD[0] = c["name"]["en"]
+    if (rest := treated_as(c)) is not None:
+        return classify_spell(rest)
     # Sentences about what cannot happen in the part of the turn the model covers (OUT_OF_TURN)
     text = c.get("text", {}).get("en", "")
     if (rest := in_turn(plain_text(text))) != text:
@@ -11796,6 +12165,8 @@ def classify_trap(c: dict) -> dict | None:
     if c["cardType"] != "Trap" or c.get("property") not in templates:
         return None
     THIS_CARD[0] = c["name"]["en"]
+    if (rest := treated_as(c)) is not None:
+        return classify_trap(rest)
     text = c.get("text", {}).get("en", "")
     if (rest := in_turn(plain_text(text))) != text:
         if not rest:
@@ -12267,6 +12638,7 @@ def render_lean(header: dict, monsters: list, extras: list, spells: list, traps:
                 f"def {ident} : Card :=",
                 f'  {{ name := {json.dumps(zh_name(c), ensure_ascii=False)}, kind := {render(c, r)}{series_field(c)}'
                 + (", once := true" if r["once"] else "") + oath_lean(r["oath"])
+                + (", usedUp := true" if r["once"] and not r.get("grave") and used_up(c) else "")
                 + cond_lean(r["cond"]) + (", staysOnLeave := true" if r.get("staysOnLeave") else "")
                 + (", keepsTarget := true" if r.get("keepsTarget") else "")
                 + (f', alt := [{", ".join(r["alt"])}]' if r.get("alt") else "")
@@ -12436,7 +12808,9 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
     out += ["", "### 墓地发动的效果", ""]
     out += table(("卡名", "英文名", "种类", "时点和条件", "`Effect`", "另外的代价"), [
         (zh_name(c), c["name"]["en"], kind_zh, grave_zh(g),
-         "这张卡加入手卡" if g.get("me") else f'`{g["effect"]}`' + follow_zh(g.get("follow")), code(g["cost"]))
+         ("这张卡加入手卡" if g["effect"].startswith(".recover") else "这张卡回到卡组" if g["effect"].startswith(".graves")
+          else f'`{g["effect"]}`') + follow_zh(g.get("follow")) if g.get("me") else
+         f'`{g["effect"]}`' + follow_zh(g.get("follow")), code(g["cost"]))
         for kind_zh, items in (("怪兽", monsters + [(c, r) for c, (r, _) in extras]), ("魔法", spells), ("陷阱", traps))
         for c, _ in items if (g := grave_row(c))])
     out += ["", "### 场上的魔法陷阱卡的效果", "",

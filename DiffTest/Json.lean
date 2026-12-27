@@ -68,8 +68,8 @@ def Target.toJson : Target → Json
   | .deck i d => Json.mkObj [("kind", "deck"), ("idx", js i), ("defense", js d)]
   | .hand i d => Json.mkObj [("kind", "hand"), ("idx", js i), ("defense", js d)]
   | .gy i d => Json.mkObj [("kind", "gy"), ("idx", js i), ("defense", js d)]
-  | .fusion i h f d z => Json.mkObj [("kind", "fusion"), ("idx", js i), ("hand", nats h), ("field", nats f),
-      ("defense", js d), ("zone", Zone.toJson z)]
+  | .fusion i h f d z xs => Json.mkObj [("kind", "fusion"), ("idx", js i), ("hand", nats h), ("field", nats f),
+      ("more", nats xs), ("defense", js d), ("zone", Zone.toJson z)]
   | .ritual i h f d => Json.mkObj [("kind", "ritual"), ("idx", js i), ("hand", nats h), ("field", nats f),
       ("defense", js d)]
   | .refill gs us => Json.mkObj [("kind", "refill"), ("gy", nats gs), ("ups", nats us)]

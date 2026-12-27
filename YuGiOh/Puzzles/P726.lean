@@ -1547,4 +1547,1089 @@ theorem puzzle740_fox_rules :
     [some ([0], [[], ["收缩"], ["月光红狐", "给死者的供物"], []]), none, some ([], [["超重武者 天秤B-N"], ["冰"], ["超重武者 影法师-C"],
       []]), none, none] := by decide +kernel
 
+/-! ## 残局 741：奇迹融合
+
+自己手卡有奇迹融合（自己的场上·墓地的怪兽作为融合素材除外，把 1 只「元素英雄」融合怪兽融合召唤），场上有电光侠（攻 1600），墓地有火焰翼侠、电光侠和羽翼侠，
+额外卡组有闪光火焰翼侠（攻 2500，自己墓地每有 1 张「元素英雄」卡上升 300；战斗破坏怪兽的话给与那只怪兽的攻击力的伤害）和大龙卷侠；对手场上有冰霜腕龙（攻 2600），基本分 4400。
+
+素材都从墓地除外，场上的电光侠留着攻击；羽翼侠留在墓地，闪光火焰翼侠有 2800：200 + 2600 + 1600。 -/
+
+def puzzle741 (lp : Nat) : State :=
+  State.setup
+    { hand := [miracleFusion], monsters := [elementalHEROSparkman.toMonster],
+      grave := [{ elementalHEROFlameWingman with proper := true }, elementalHEROSparkman, elementalHEROAvian],
+      extra := [elementalHEROShiningFlareWingman, elementalHEROGreatTornado] }
+    { lp, monsters := [frostosaurus.toMonster] }
+
+theorem puzzle741_line :
+    (puzzle741 4400).isLethal [.activate 0 none, .pass, .pass,
+      .choose (some (.fusion 0 [] [] false .main [1, 7])), .toBattle, .pass, .pass, .attack 1 (some 0), .pass,
+      .pass, .pass, .pass, .trigger 0 none, .pass, .pass, .attack 0 none, .pass, .pass, .pass,
+      .pass] = true := by decide +kernel
+
+theorem puzzle741_wins : (puzzle741 4400).Wins := by win_search
+
+theorem puzzle741_lp4401 : ¬ (puzzle741 4401).Wins := by no_win_search
+
+/-- 奇迹融合：素材两张都从墓地除外，一张从场上一张从墓地，场上的里侧表示的怪兽也可以；手卡的怪兽、对方墓地的怪兽不行；只能融合召唤「元素英雄」怪兽；
+正好是融合怪兽卡写的那几只素材，不能多。结果是（自己的手卡、怪兽、墓地、除外的卡、额外卡组和对方的墓地） -/
+theorem puzzle741_rules :
+    let s := fun (h : List Card) (m : List Monster) (g x : List Card) => State.setup
+      { hand := h, monsters := m, grave := g, extra := x, deck := [haniwa, petitDragon] }
+      { grave := [elementalHEROAvian], monsters := [hyo.toMonster] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      [t.me.hand, t.me.monsters.map (·.toCard), t.me.grave, t.me.banished, t.me.extra, t.opp.grave].map fun l =>
+        l.map (·.name);
+    let f := fun (e : Nat) hs fs xs => Action.choose (some (.fusion e hs fs false .main xs));
+    let x := [elementalHEROGreatTornado, elementalHERONovaMaster, gemKnightZirconia];
+    let a := [Action.activate 0 none, .pass, .pass];
+    let k := elementalHEROSparkman; let w := elementalHEROAvian; let b := elementalHEROBurstinatrix;
+    [see (s [miracleFusion] [] [k, w] x) (a ++ [f 0 [] [] [1, 7]]),
+      see (s [miracleFusion] [k.toMonster] [w] x) (a ++ [f 0 [] [0] [1]]),
+      see (s [miracleFusion] [k.toMonster .faceDown] [b] x) (a ++ [f 1 [] [0] [1]]),
+      see (s [miracleFusion, k] [] [w, b] x) (a ++ [f 0 [0] [] [1]]),
+      see (s [miracleFusion] [k.toMonster] [b] x) (a ++ [f 0 [] [0] [2]]),
+      see (s [miracleFusion] [] [gemKnightGarnet, alphaTheMagnetWarrior] x) a,
+      see (s [miracleFusion] [] [k, w, b] x) (a ++ [f 0 [] [] [1, 7, 13]]),
+      see (s [miracleFusion] [] [k, w, b] x) (a ++ [f 1 [] [] [1, 13]]),
+      see (s [miracleFusion, w] [k.toMonster] [] x) a] =
+    [some [[], ["元素英雄 大龙卷侠"], ["奇迹融合"], ["元素英雄 电光侠", "元素英雄 羽翼侠"], ["元素英雄 新星主", "宝石骑士·仿钻"], ["元素英雄 羽翼侠"]],
+      some [[], ["元素英雄 大龙卷侠"], ["奇迹融合"], ["元素英雄 羽翼侠", "元素英雄 电光侠"], ["元素英雄 新星主", "宝石骑士·仿钻"], ["元素英雄 羽翼侠"]],
+      some [[], ["元素英雄 新星主"], ["奇迹融合"], ["元素英雄 爆热女郎", "元素英雄 电光侠"], ["元素英雄 大龙卷侠", "宝石骑士·仿钻"], ["元素英雄 羽翼侠"]],
+      none, none, none, none, some [[], ["元素英雄 新星主"], ["元素英雄 羽翼侠", "奇迹融合"], ["元素英雄 电光侠", "元素英雄 爆热女郎"],
+      ["元素英雄 大龙卷侠", "宝石骑士·仿钻"], ["元素英雄 羽翼侠"]], none] := by decide +kernel
+
+/-- 平行世界融合：除外的「元素英雄」怪兽回到卡组；墓地的怪兽不行；发动的回合不能用别的效果特殊召唤，先特殊召唤过也不能发动，通常召唤不受影响 -/
+theorem puzzle741_parallel_rules :
+    let s := fun (h b g x : List Card) => State.setup
+      { hand := h, grave := g, banished := b, extra := x, deck := [haniwa, petitDragon] }
+      { banished := [elementalHEROAvian], monsters := [hyo.toMonster] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      [t.me.hand, t.me.monsters.map (·.toCard), t.me.grave, t.me.banished, t.me.deck, t.me.extra].map fun l =>
+        l.map (·.name);
+    let f := fun (e : Nat) xs => Action.choose (some (.fusion e [] [] false .main xs));
+    let x := [elementalHEROGreatTornado, elementalHERONovaMaster];
+    let a := [Action.activate 0 none, .pass, .pass];
+    let k := elementalHEROSparkman; let w := elementalHEROAvian; let b := elementalHEROBurstinatrix;
+    let c := some (Target.grave .mine 0); let u := [Action.trigger 0 none, .pass, .pass];
+    [see (s [parallelWorldFusion] [k, w, b] [] x) (a ++ [f 0 [3, 9]]),
+      see (s [parallelWorldFusion] [k, w, b] [] x) (a ++ [f 1 [3, 15]]),
+      see (s [parallelWorldFusion] [k] [w] x) a,
+      see (s [parallelWorldFusion, monsterReborn] [k, w] [axeRaider] x)
+        (a ++ [f 0 [3, 9]] ++ u ++ [.activate 0 c]),
+      see (s [monsterReborn, parallelWorldFusion] [k, w] [axeRaider] x) [.activate 0 c, .pass, .pass, .activate 0 none],
+      see (s [monsterReborn, parallelWorldFusion] [k, w] [axeRaider] x) [.activate 0 c, .pass, .pass],
+      see (s [parallelWorldFusion, geminiElf] [k, w] [] x) (a ++ [f 0 [3, 9]] ++ u ++ [.summon 0 [], .pass, .pass])] =
+    [some [[], ["元素英雄 大龙卷侠"], ["平行世界融合"], ["元素英雄 爆热女郎"], ["埴轮", "小龙", "元素英雄 羽翼侠", "元素英雄 电光侠"], ["元素英雄 新星主"]],
+      some [[], ["元素英雄 新星主"], ["平行世界融合"], ["元素英雄 羽翼侠"], ["埴轮", "小龙", "元素英雄 爆热女郎", "元素英雄 电光侠"], ["元素英雄 大龙卷侠"]],
+      none, none, none, some [["平行世界融合"], ["巨斧袭击者"], ["死者苏生"], ["元素英雄 电光侠", "元素英雄 羽翼侠"], ["埴轮", "小龙"],
+      ["元素英雄 大龙卷侠", "元素英雄 新星主"]], some [[], ["元素英雄 大龙卷侠", "双生精灵"], ["平行世界融合"], [], ["埴轮", "小龙", "元素英雄 羽翼侠",
+      "元素英雄 电光侠"], ["元素英雄 新星主"]]] := by decide +kernel
+
+/-! ## 残局 742：龙之镜
+
+自己手卡有愚蠢的埋葬（从卡组把 1 只怪兽送去墓地）和龙之镜（从自己的场上·墓地把龙族融合怪兽卡决定的融合素材怪兽除外，把那只融合怪兽融合召唤），场上有双生精灵（攻 1900），墓地有真红眼黑龙和 2 只青眼白龙，
+卡组有恶魔召唤和青眼白龙，额外卡组有暗黑魔龙（攻 3200）和青眼究极龙（攻 4500）；对手场上没有卡，基本分 6400。
+
+把第 3 只青眼白龙送去墓地，融合召唤青眼究极龙：4500 + 1900。 -/
+
+def puzzle742 (lp : Nat) : State :=
+  State.setup
+    { hand := [foolishBurial, dragonsMirror], monsters := [geminiElf.toMonster],
+      grave := [redEyesBlackDragon, blueEyesWhiteDragon, blueEyesWhiteDragon],
+      deck := [summonedSkull, blueEyesWhiteDragon], extra := [blackSkullDragon, blueEyesUltimateDragon] }
+    { lp }
+
+theorem puzzle742_line :
+    (puzzle742 6400).isLethal [.activate 0 none, .pass, .pass, .choose (some (.deck 1 false)), .activate 0 none,
+      .pass, .pass, .choose (some (.fusion 1 [] [] false .main [7, 13, 19])), .toBattle, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass,
+      .pass] = true := by decide +kernel
+
+theorem puzzle742_wins : (puzzle742 6400).Wins := by win_search
+
+theorem puzzle742_lp6401 : ¬ (puzzle742 6401).Wins := by no_win_search
+
+/-- 龙之镜、圆融魔术、超载融合从场上·墓地把素材除外，除外的怪兽不能作素材；它们分别只能融合召唤龙族、魔法师族、机械族·暗属性的怪兽；龙之镜没有「1 回合只能发动 1 张」 -/
+theorem puzzle742_rules :
+    let s := fun (h : List Card) (m g b x : List Card) => State.setup
+      { hand := h, monsters := m.map (·.toMonster), grave := g, banished := b, extra := x, deck := [haniwa] }
+      { monsters := [hyo.toMonster] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      [t.me.hand, t.me.monsters.map (·.toCard), t.me.grave, t.me.banished, t.me.deck].map fun l => l.map (·.name);
+    let f := fun fs xs => [Action.activate 0 none, .pass, .pass, .choose (some (.fusion 0 [] fs false .main xs))];
+    let k := summonedSkull; let r := redEyesBlackDragon; let d := [blackSkullDragon];
+    [see (s [dragonsMirror] [r] [k] [] d) (f [0] [1]), see (s [dragonsMirror] [] [k, r] [] d) (f [] [1, 7]),
+      see (s [dragonsMirror] [r] [] [k] d) (f [0] [3]),
+      see (s [dragonsMirror] [] [mysticalElf, curtainOfTheDarkOnes] [] [kamionwizard]) [.activate 0 none],
+      see (s [magicalizedFusion] [] [mysticalElf, curtainOfTheDarkOnes] [] [kamionwizard]) (f [] [1, 7]),
+      see (s [magicalizedFusion] [mysticalElf] [curtainOfTheDarkOnes] [] [kamionwizard]) (f [0] [1]),
+      see (s [magicalizedFusion] [] [k, r] [] d) [.activate 0 none],
+      see (s [overloadFusion] [cannonSoldier] [gigaTechWolf] [] [labyrinthTank]) (f [0] [1]),
+      see (s [overloadFusion] [cyberDragon] [cyberDragon] [] [cyberTwinDragon]) [.activate 0 none],
+      see (s [dragonsMirror, dragonsMirror] [] [k, r, k, r] [] (d ++ d)) (f [] [1, 7] ++ f [] [1, 7])] =
+    [some [[], ["暗黑魔龙"], ["龙之镜"], ["恶魔召唤", "真红眼黑龙"], ["埴轮"]], some [[], ["暗黑魔龙"], ["龙之镜"], ["恶魔召唤",
+      "真红眼黑龙"], ["埴轮"]], none, none, some [[], ["混沌男巫"], ["圆融魔术"], ["圣精灵", "黑魔族的幕帘"], ["埴轮"]], some [[],
+      ["混沌男巫"], ["圆融魔术"], ["黑魔族的幕帘", "圣精灵"], ["埴轮"]], none, some [[], ["迷宫的魔战车"], ["超载融合"], ["高科技狼",
+      "加农炮兵"], ["埴轮"]], none, some [[], ["暗黑魔龙", "暗黑魔龙"], ["龙之镜", "龙之镜"], ["恶魔召唤", "真红眼黑龙", "恶魔召唤",
+      "真红眼黑龙"], ["埴轮"]]] := by decide +kernel
+
+/-- 雷龙融合、原石融合的素材从场上·墓地·除外状态回到卡组，手卡的怪兽不行；原石融合只能融合召唤龙族怪兽，素材里要有通常怪兽（加农炮兵和长枪龙都是效果怪兽，不行）；
+雷龙融合送去墓地的回合不能用墓地的效果，之后把它除外，从卡组检索 1 只雷族怪兽；两个效果分开算次数；原石融合在墓地的效果要有 5 星以上的「原石」怪兽 -/
+theorem puzzle742_deck_rules :
+    let s := fun (h : List Card) (m g b x : List Card) => State.setup
+      { hand := h, monsters := m.map (·.toMonster), grave := g, banished := b, extra := x,
+        deck := [haniwa, wattkid, thunderKid] } { monsters := [hyo.toMonster] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      [t.me.hand, t.me.monsters.map (·.toCard), t.me.grave, t.me.banished, t.me.deck].map fun l => l.map (·.name);
+    let f := fun fs xs => [Action.activate 0 none, .pass, .pass, .choose (some (.fusion 0 [] fs false .main xs))];
+    let t := thunderDragonFusion; let g := gemKnightGarnet; let w := megaThunderball; let p := [gemKnightPrismaura];
+    let k := summonedSkull; let r := redEyesBlackDragon; let d := [blackSkullDragon];
+    let e := Action.activateGrave 0 none; let c := fun i => [Action.pass, .pass, .choose (some (.deck i false))];
+    [see (s [t] [g] [w] [] p) (f [0] [1]), see (s [t] [] [g] [w] p) (f [] [1, 3]),
+      see (s [t, w] [g] [] [] p) [.activate 0 none],
+      see (s [t] [g] [w] [] p) (f [0] [1] ++ [e]), see (s [] [] [t] [] []) (e :: c 1),
+      see (s [] [] [t] [] []) (e :: c 2),
+      see (s [t] [g] [w, t] [] p) (f [0] [1] ++ [e] ++ c 1),
+      see (s [primiteFusion] [r] [k] [] d) (f [0] [1]), see (s [primiteFusion] [] [r] [k] d) (f [] [1, 3]),
+      see (s [primiteFusion] [cannonSoldier] [spearDragon] [] [panzerDragon]) [.activate 0 none],
+      see (s [primiteFusion] [r] [k] [] d) (f [0] [1] ++ [e])] =
+    [some [[], ["宝石骑士·光棱晶"], ["雷龙融合"], [], ["埴轮", "电气小子", "雷电小子", "宝石骑士·红榴", "大雷电球"]], some [[], ["宝石骑士·光棱晶"],
+      ["雷龙融合"], [], ["埴轮", "电气小子", "雷电小子", "宝石骑士·红榴", "大雷电球"]], none, none, some [["电气小子"], [], [], ["雷龙融合"],
+      ["埴轮", "雷电小子"]], some [["雷电小子"], [], [], ["雷龙融合"], ["埴轮", "电气小子"]], some [["电气小子"], ["宝石骑士·光棱晶"],
+      ["雷龙融合"], ["雷龙融合"], ["埴轮", "雷电小子", "宝石骑士·红榴", "大雷电球"]], some [[], ["暗黑魔龙"], ["原石融合"], [], ["埴轮", "电气小子",
+      "雷电小子", "真红眼黑龙", "恶魔召唤"]], some [[], ["暗黑魔龙"], ["原石融合"], [], ["埴轮", "电气小子", "雷电小子", "真红眼黑龙", "恶魔召唤"]],
+      none, none] := by decide +kernel
+
+/-- 转临的守护龙：素材全部是连接怪兽才行；1 回合只能发动 1 张。这里用两只宝石骑士·幽晶原核（岩石族的「宝石骑士」怪兽）融合召唤宝石骑士·仿钻 -/
+theorem puzzle742_link_rules :
+    let s := fun (h : List Card) (m : List Monster) (g x : List Card) => State.setup
+      { hand := h, monsters := m, grave := g.map ({ · with proper := true }), extra := x }
+      { monsters := [axeRaider.toMonster] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      [t.me.hand, t.me.monsters.map (·.toCard), t.me.grave, t.me.banished].map fun l => l.map (·.name);
+    let f := fun fs xs => [Action.activate 0 none, .pass, .pass, .choose (some (.fusion 0 [] fs false .main xs))];
+    let q := gemKnightPhantomQuartz; let z := [gemKnightZirconia]; let g := guardragonReincarnation;
+    [see (s [g] [q.toMonster] [q] z) (f [0] [1]), see (s [g] [] [q, q] z) (f [] [1, 7]),
+      see (s [g] [q.toMonster] [alphaTheMagnetWarrior] z) [.activate 0 none],
+      see (s [g] [q.toMonster, alphaTheMagnetWarrior.toMonster] [q] z) (f [1] [1]),
+      see (s [g] [gaiaSaberTheLightningShadow.toMonster] [hibernationDragon] [panzerDragon]) [.activate 0 none],
+      see (s [g, g] [] [q, q, q, q] (z ++ z)) (f [] [1, 7] ++ [.activate 0 none])] =
+    [some [[], ["宝石骑士·仿钻"], ["转临的守护龙"], ["宝石骑士·幽晶原核", "宝石骑士·幽晶原核"]], some [[], ["宝石骑士·仿钻"], ["转临的守护龙"],
+      ["宝石骑士·幽晶原核", "宝石骑士·幽晶原核"]], none, none, none, none] := by decide +kernel
+
+/-- 幽合-幽鬼融合：素材是自己场上的不死族怪兽；自己基本分比对方少的场合，手卡·卡组·墓地的不死族怪兽可以有最多 1 只除外作为素材，两只都这样不行 -/
+theorem puzzle742_ghost_rules :
+    let s := fun (n : Nat) (h m g d : List Card) => State.setup
+      { lp := n, hand := h, monsters := m.map (·.toMonster), grave := g, extra := [greatMammothOfGoldfine],
+        deck := d } { lp := 3000, monsters := [hyo.toMonster] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      [t.me.hand, t.me.monsters.map (·.toCard), t.me.grave, t.me.banished, t.me.deck].map fun l => l.map (·.name);
+    let f := fun hs fs xs => [Action.activate 0 none, .pass, .pass, .choose (some (.fusion 0 hs fs false .main xs))];
+    let k := theSnakeHair; let z := dragonZombie; let g := ghostFusion;
+    [see (s 2000 [g] [k] [z] []) (f [] [0] [1]), see (s 2000 [g] [k] [] [z]) (f [] [0] [4]),
+      see (s 2000 [g, z] [k] [] []) (f [0] [0] []), see (s 3000 [g, z] [k] [z] [z]) [.activate 0 none],
+      see (s 3000 [g] [k, z] [] []) (f [] [0, 1] []), see (s 2000 [g, z] [] [k] []) [.activate 0 none]] =
+    [some [[], ["金色的魔象"], ["美杜莎的亡灵", "幽合-幽鬼融合"], ["龙僵尸"], []], some [[], ["金色的魔象"], ["美杜莎的亡灵", "幽合-幽鬼融合"],
+      ["龙僵尸"], []], some [[], ["金色的魔象"], ["美杜莎的亡灵", "幽合-幽鬼融合"], ["龙僵尸"], []], none, some [[], ["金色的魔象"],
+      ["美杜莎的亡灵", "龙僵尸", "幽合-幽鬼融合"], [], []], none] := by decide +kernel
+
+/-- 武器洞：把卡组最上面的卡送去墓地，再从卡组或墓地把 1 张装备魔法卡加入手卡（刚送去墓地的也行）；发动的回合不能通常召唤，召唤过也不能发动；没有装备魔法卡、卡组没有卡都不能发动 -/
+theorem puzzle742_armory_rules :
+    let s := fun (h g d : List Card) => State.setup { hand := h, grave := g, deck := d }
+      { monsters := [hyo.toMonster] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      [t.me.hand, t.me.monsters.map (·.toCard), t.me.deck, t.me.grave].map fun l => l.map (·.name);
+    let c := hiddenArmory; let e := unitedWeStand; let m := blackPendant;
+    let u := [Action.activate 0 none, .pass, .pass];
+    [see (s [c, hyo] [] [haniwa, axeRaider, e]) (u ++ [.choose (some (.deck 1 false))]),
+      see (s [c, hyo] [m] [haniwa, axeRaider]) (u ++ [.choose (some (.gy 0 false))]),
+      see (s [c, hyo] [] [e, haniwa]) (u ++ [.choose (some (.gy 0 false))]),
+      see (s [c, hyo] [m] [haniwa, axeRaider]) (u ++ [.choose (some (.gy 0 false)), .summon 0 []]),
+      see (s [c, hyo] [m] [haniwa, axeRaider]) [.summon 1 [], .pass, .pass, .activate 0 none],
+      see (s [c] [] [haniwa, ookazi]) [.activate 0 none], see (s [c] [m] []) [.activate 0 none]] =
+    [some [["冰", "团结之力"], [], ["巨斧袭击者"], ["埴轮", "武器洞"]], some [["冰", "黑项链"], [], ["巨斧袭击者"], ["埴轮", "武器洞"]],
+      some [["冰", "团结之力"], [], ["埴轮"], ["武器洞"]], none, none, none, none] := by decide +kernel
+
+/-! ## 残局 743：超融合
+
+自己手卡有超融合（丢弃 1 张手卡才能发动；不能对应这张卡的发动让效果发动；自己·对方场上的怪兽作为融合素材）和埴轮，
+场上有电光侠（攻 1600）和巨斧袭击者（攻 1700），额外卡组有幽冥女郎（攻 2500，自己墓地每有 1 只「元素英雄」怪兽上升 100）；
+对手场上有黑魔术师（攻 2500）和里侧表示的魔法干扰阵，手卡有幸福恋人，基本分 4300。
+
+电光侠和对手的黑魔术师作素材，对手的魔法干扰阵不能连锁：2600 + 1700。 -/
+
+def puzzle743 (lp : Nat) : State :=
+  State.setup
+    { hand := [superPolymerization, haniwa],
+      monsters := [elementalHEROSparkman.toMonster, axeRaider.toMonster], extra := [elementalHEROEscuridao] }
+    { lp, hand := [happyLover], monsters := [darkMagician.toMonster], spellTraps := [magicJammer.toSet] }
+
+theorem puzzle743_line :
+    (puzzle743 4300).isLethal [.activate 0 none [0], .pass, .pass,
+      .choose (some (.fusion 0 [] [0] false .main [0])), .toBattle, .pass, .pass, .attack 0 none, .pass, .pass,
+      .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide +kernel
+
+theorem puzzle743_wins : (puzzle743 4300).Wins := by win_search
+
+theorem puzzle743_lp4301 : ¬ (puzzle743 4301).Wins := by no_win_search
+
+/-- 超融合：对方场上的表侧表示的怪兽也能作素材，全部用对方的也行，里侧表示的不行；对方的素材送去对方的墓地；手卡的怪兽不能作素材；没有别的手卡不能发动；
+对方不能连锁魔法干扰阵、神之宣告，它们能连锁普通的融合。结果是（自己的手卡、怪兽、对方的怪兽、自己的墓地、对方的墓地） -/
+theorem puzzle743_rules :
+    let s := fun (h : List Card) (m n : List Monster) (x : List Card) => State.setup
+      { hand := h, monsters := m, extra := x }
+      { hand := [hyo], monsters := n, spellTraps := [magicJammer.toSet, solemnJudgment.toSet] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      [t.me.hand, t.me.monsters.map (·.toCard), t.opp.monsters.map (·.toCard), t.me.grave, t.opp.grave].map fun l =>
+        l.map (·.name);
+    let f := fun (e : Nat) hs fs xs => Action.choose (some (.fusion e hs fs false .main xs));
+    let x := [elementalHEROEscuridao, gemKnightZirconia]; let c := superPolymerization;
+    let k := elementalHEROSparkman.toMonster; let d := darkMagician.toMonster; let g := gemKnightGarnet.toMonster;
+    let r := alphaTheMagnetWarrior.toMonster; let a := [Action.activate 0 none [0]]; let p := [Action.pass, .pass];
+    [see (s [c, haniwa] [k] [d] x) (a ++ p ++ [f 0 [] [0] [0]]),
+      see (s [c, haniwa] [] [k, d] x) (a ++ p ++ [f 0 [] [] [0, 6]]),
+      see (s [c, haniwa] [k, g] [r, axeRaider.toMonster] x) (a ++ p ++ [f 1 [] [1] [0]]),
+      see (s [c, haniwa] [k, g] [r, axeRaider.toMonster] x) (a ++ p ++ [f 1 [] [1] [6]]),
+      see (s [c, haniwa] [k] [{ d with pos := .faceDown }] x) a, see (s [c, elementalHEROSparkman] [d] [] x) a,
+      see (s [c] [k] [d] x) [.activate 0 none],
+      see (s [c, haniwa] [k] [d] x) (a ++ [.activateSet 0 none [0]]),
+      see (s [c, haniwa] [k] [d] x) (a ++ [.activateSet 1 none]),
+      see (s [polymerization, haniwa] [k, opticlops.toMonster] [] x) [.activate 0 none, .activateSet 0 none [0]]] =
+    [some [[], ["元素英雄 幽冥女郎"], [], ["埴轮", "元素英雄 电光侠", "超融合"], ["黑魔术师"]], some [[], ["元素英雄 幽冥女郎"], [], ["埴轮",
+      "超融合"], ["元素英雄 电光侠", "黑魔术师"]], some [[], ["元素英雄 电光侠", "宝石骑士·仿钻"], ["巨斧袭击者"], ["埴轮", "宝石骑士·红榴",
+      "超融合"], ["磁石战士α"]], none, none, none, none, none, none, some [["埴轮"], ["元素英雄 电光侠", "红色独眼巨人"], [], [],
+      ["冰"]]] := by decide +kernel
+
+/-- 捕食霸种融合：场上（哪一边都行）有「捕食植物」怪兽才能发动；素材里要有自己场上的 2 只以上的暗属性怪兽；里侧表示的「捕食植物」怪兽不算；1 回合只能发动 1 张。
+ygopro 的脚本没有检查那 2 只是暗属性，这里按卡文写 -/
+theorem puzzle743_plant_rules :
+    let s := fun (h : List Card) (m n : List Monster) (x : List Card) => State.setup
+      { hand := h, monsters := m, extra := x } { monsters := n };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      [t.me.hand, t.me.monsters.map (·.toCard), t.opp.monsters.map (·.toCard), t.me.grave, t.opp.grave].map fun l =>
+        l.map (·.name);
+    let f := fun (e : Nat) fs xs =>
+      [Action.activate 0 none, .pass, .pass, .choose (some (.fusion e [] fs false .main xs))];
+    let x := [elementalHEROEscuridao]; let c := predaprimeFusion;
+    let k := elementalHEROShadowMist.toMonster;
+    let q := predaplantCordyceps.toMonster; let d := opticlops.toMonster;
+    [see (s [c] [k, q] [] x) (f 0 [0, 1] []), see (s [c] [k, d] [q] x) (f 0 [0, 1] []),
+      see (s [c] [k, d] [] x) [.activate 0 none],
+      see (s [c] [k, q] [d] x) (f 0 [0] [0]), see (s [c] [k, { q with pos := .faceDown }] [] x) [.activate 0 none],
+      see (s [c, c] [k, d, k, q] [] (x ++ x)) (f 0 [0, 1] [] ++ [.activate 0 none])] =
+    [some [[], ["元素英雄 幽冥女郎"], [], ["元素英雄 影雾女郎", "捕食植物 冬虫夏草", "捕食霸种融合"], []], some [[], ["元素英雄 幽冥女郎"],
+      ["捕食植物 冬虫夏草"], ["元素英雄 影雾女郎", "红色独眼巨人", "捕食霸种融合"], []], none, none, none, none] := by decide +kernel
+
+/-- 佚乐之堕天使：手卡·场上·墓地的怪兽作为素材除外，只能融合召唤天使族·暗属性的怪兽，攻击力上升 1000；对方场上的怪兽只有融合召唤「堕天使」怪兽的时候才能作素材，这里融合召唤的是无之毕竟，都不行。
+结果是（自己的怪兽的攻击力，自己的手卡、怪兽、对方的怪兽、自己的墓地、自己的除外的卡、对方的除外的卡） -/
+theorem puzzle743_darklord_rules :
+    let s := fun (h g : List Card) (m n : List Monster) => State.setup
+      { hand := h, monsters := m, grave := g, extra := [allvainTheEssenceOfVanity] } { monsters := n };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      (t.atksOf .mine, [t.me.hand, t.me.monsters.map (·.toCard), t.opp.monsters.map (·.toCard), t.me.grave,
+        t.me.banished, t.opp.banished].map fun l => l.map (·.name));
+    let f := fun hs fs xs =>
+      [Action.activate 0 none, .pass, .pass, .choose (some (.fusion 0 hs fs false .main xs))];
+    let c := darklordDance; let a := axeRaider; let g := geminiElf;
+    [see (s [c, a] [] [g.toMonster] []) (f [0] [0] []), see (s [c] [a, g] [] []) (f [] [] [1, 7]),
+      see (s [c, a] [g] [] [darklordDjehuty.toMonster]) (f [0] [] [1]),
+      see (s [c, a] [] [] [g.toMonster]) [.activate 0 none],
+      see (s [c, a] [] [] [darklordDjehuty.toMonster]) [.activate 0 none],
+      see (s [polymerization, a] [] [g.toMonster] []) (f [0] [0] [])] =
+    [some ([1000], [[], ["无之毕竟"], [], ["佚乐之堕天使"], ["巨斧袭击者", "双生精灵"], []]), some ([1000], [[], ["无之毕竟"], [],
+      ["佚乐之堕天使"], ["巨斧袭击者", "双生精灵"], []]), some ([1000], [[], ["无之毕竟"], ["堕天使 杰胡提"], ["佚乐之堕天使"], ["巨斧袭击者",
+      "双生精灵"], []]), none, none, some ([0], [[], ["无之毕竟"], [], ["巨斧袭击者", "双生精灵", "融合"], [], []])] := by decide +kernel
+
+/-- 破坏剑士融合、炽焰融合的素材也可以是对方场上的怪兽，但是只能融合召唤以「破坏之剑士」为素材的怪兽、「转生炎兽」怪兽，别的融合怪兽不行（能融合召唤的怪兽都还没有导入）；
+破坏剑士融合在墓地的话，把 1 张手卡送去墓地就能加入手卡，1 回合 1 次 -/
+theorem puzzle743_buster_rules :
+    let s := fun (h g : List Card) (m n : List Monster) => State.setup
+      { hand := h, monsters := m, grave := g, extra := [elementalHEROEscuridao] } { monsters := n };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      [t.me.hand, t.me.monsters.map (·.toCard), t.me.grave].map fun l => l.map (·.name);
+    let c := destructionSwordsmanFusion; let k := elementalHEROSparkman.toMonster; let d := busterBlader.toMonster;
+    let e := fun (i : Nat) j => [Action.activateGrave i none [j], .pass, .pass];
+    [see (s [c] [] [k, opticlops.toMonster] [d]) [.activate 0 none],
+      see (s [fusionOfFire] [] [k, opticlops.toMonster] [d]) [.activate 0 none],
+      see (s [haniwa, hyo] [c] [] []) (e 0 1), see (s [haniwa] [c, axeRaider] [] []) (e 0 0),
+      see (s [] [c] [] []) [.activateGrave 0 none [0]],
+      see (s [haniwa, hyo] [c, c] [] []) (e 0 0 ++ [.activateGrave 0 none [0]])] =
+    [none, none, some [["埴轮", "破坏剑士融合"], [], ["冰"]], some [["破坏剑士融合"], [], ["巨斧袭击者", "埴轮"]], none,
+      none] := by decide +kernel
+
+/-- 魔女术的创造、魔女术的怠工、魔女术混乱融合：检索、复活「魔女术」怪兽，用「魔女术」怪兽作素材融合（素材里没有它不行）；这个卡名的效果 1 回合只能用 1 次，发动被魔法干扰阵无效了也算用过，不能再发动第二张 -/
+theorem puzzle743_craft_rules :
+    let s := fun (h g d x : List Card) => State.setup { hand := h, grave := g, deck := d, extra := x }
+      { monsters := [hyo.toMonster], spellTraps := [magicJammer.toSet], hand := [hyo] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      [t.me.hand, t.me.monsters.map (·.toCard), t.me.deck, t.me.grave].map fun l => l.map (·.name);
+    let p := [Action.pass, .pass]; let u := Action.activate 0 none :: p; let w := witchcrafterHaine;
+    let e := witchcrafterEdel;
+    let f := fun hs => Action.choose (some (.fusion 0 hs [] false .main));
+    let q := Action.choose (some (.deck 1 false));
+    let c := witchcrafterCreation; let h := witchcrafterHoliday; let v := witchcrafterConfusionConfession;
+    let k := elementalHEROSparkman; let b := elementalHEROClayman; let x := [elementalHEROEscuridao];
+    [see (s [c] [] [haniwa, w, e] []) (u ++ [q]), see (s [c, c] [] [haniwa, w, e] []) (u ++ [q, .activate 0 none]),
+      see (s [c, c] [] [haniwa, w, e] []) [.activate 0 none, .activateSet 0 none [0], .pass, .pass, .activate 0 none],
+      see (s [h] [axeRaider, e] [] []) (.activate 0 (some (.grave .mine 1)) :: p),
+      see (s [h] [axeRaider, e] [] []) [.activate 0 (some (.grave .mine 0))],
+      see (s [v, k, w] [] [] x) (u ++ [f [0, 1]]), see (s [v, k, opticlops] [] [] x) [.activate 0 none],
+      see (s [v, k, b, w] [] [] [elementalHEROThunderGiant]) [.activate 0 none]] =
+    [some [["魔女术工匠·服装女巫"], [], ["埴轮", "魔女术工匠·宝石女巫"], ["魔女术的创造"]], none, none, some [[], ["魔女术工匠·宝石女巫"], [],
+      ["巨斧袭击者", "魔女术的怠工"]], none, some [[], ["元素英雄 幽冥女郎"], [], ["元素英雄 电光侠", "魔女术工匠·服装女巫", "魔女术混乱融合"]], none,
+      none] := by decide +kernel
+
+/-! ## 残局 744：影依融合
+
+自己手卡有影依融合（自己的手卡·场上的怪兽作为融合素材；对方场上有从额外卡组特殊召唤的怪兽的话，自己卡组的怪兽也可以），场上有巨斧袭击者（攻 1700），
+卡组有昼夜的大火灾（800 伤害）、影依兽（被效果送去墓地的话抽 1 张）和神力女武神（光属性），
+额外卡组有神影依·拿非利（攻 2800；和特殊召唤的怪兽战斗的伤害步骤开始时，那只怪兽破坏）；对手场上有从额外卡组特殊召唤的大地之骑士 盖亚骑士（攻 2600），基本分 2500。
+
+素材用卡组的影依兽和神力女武神：影依兽抽到昼夜的大火灾，拿非利破坏大地之骑士 盖亚骑士，800 + 1700。 -/
+
+def puzzle744 (lp : Nat) : State :=
+  State.setup
+    { hand := [shaddollFusion], monsters := [axeRaider.toMonster],
+      deck := [ookazi, shaddollBeast, dunamesDarkWitch], extra := [elShaddollConstruct] }
+    { lp, monsters := [special gaiaKnightTheForceOfEarth.toMonster .extra] }
+
+theorem puzzle744_line :
+    (puzzle744 2500).isLethal [.activate 0 none, .pass, .pass,
+      .choose (some (.fusion 0 [] [] false .main [10, 16])), .pass, .trigger 0 none, .pass, .pass,
+      .activate 0 none, .pass, .pass, .toBattle, .pass, .pass, .attack 1 (some 0), .pass, .pass,
+      .trigger 0 none, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide +kernel
+
+theorem puzzle744_wins : (puzzle744 2500).Wins := by win_search
+
+theorem puzzle744_lp2501 : ¬ (puzzle744 2501).Wins := by no_win_search
+
+/-- 影依融合：对方场上有从额外卡组特殊召唤的怪兽的场合，卡组的怪兽也能作素材；影依刺猬被效果送去墓地，检索「影依」怪兽；从手卡特殊召唤的、不是特殊召唤的怪兽都不行，变成里侧表示的（月之书）也不再算；
+手卡·场上的素材一直可以用；没有凑齐素材不能发动；1 回合只能发动 1 张 -/
+theorem puzzle744_rules :
+    let s := fun (h m d x : List Card) (n : List Monster) => State.setup
+      { hand := h, monsters := m.map (·.toMonster), deck := d, extra := x } { monsters := n };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      [t.me.hand, t.me.monsters.map (·.toCard), t.me.deck, t.me.grave].map fun l => l.map (·.name);
+    let f := fun (e : Nat) hs fs xs =>
+      [Action.activate 0 none, .pass, .pass, .choose (some (.fusion e hs fs false .main xs))];
+    let c := shaddollFusion; let h := shaddollHedgehog; let w := dunamesDarkWitch; let g := giantSoldierOfStone;
+    let x := [elShaddollShekhinaga]; let d := [h, haniwa, g, hyo];
+    let e := special gaiaKnightTheForceOfEarth.toMonster .extra;
+    [see (s [c] [] d x [e]) (f 0 [] [] [4, 16] ++ [.pass, .pass, .pass]),
+      see (s [c, h] [] [hyo, g] x [e]) (f 0 [0] [] [10] ++ [.pass, .pass, .pass]),
+      see (s [c, h] [w] d x [e]) (f 0 [0] [0] []), see (s [c, h] [g] d x [e]) (f 0 [0] [0] [] ++ [.pass, .pass, .pass]),
+      see (s [c, bookOfMoon] [] d x [e]) [.activate 1 (some (.monster .opp 0)), .pass, .pass, .activate 0 none],
+      see (s [c] [] d x [gaiaKnightTheForceOfEarth.toMonster]) [.activate 0 none],
+      see (s [c] [] d x [special axeRaider.toMonster]) [.activate 0 none],
+      see (s [c] [] [h] x [e]) [.activate 0 none],
+      see (s [c, c] [] (d ++ [shaddollBeast]) x [e])
+        (f 0 [] [] [4, 16] ++ [.trigger 0 none, .pass, .pass, .choose (some (.deck 2 false))]),
+      see (s [c, c] [] [h, h, haniwa, haniwa, g, g, hyo, hyo] (x ++ x) [e])
+        (f 0 [] [] [4, 28] ++ [.pass, .pass, .pass, .activate 0 none])] =
+    [some [[], ["神影依·舍金纳迦"], ["埴轮", "冰"], ["影依刺猬", "岩石巨兵", "影依融合"]], some [[], ["神影依·舍金纳迦"], ["冰"], ["影依刺猬",
+      "岩石巨兵", "影依融合"]], none, some [[], ["神影依·舍金纳迦"], ["影依刺猬", "埴轮", "岩石巨兵", "冰"], ["影依刺猬", "岩石巨兵", "影依融合"]],
+      none, none, none, none, some [["影依融合", "影依兽"], ["神影依·舍金纳迦"], ["埴轮", "冰"], ["影依刺猬", "岩石巨兵", "影依融合"]],
+      none] := by decide +kernel
+
+/-- 古代的机械融合：场上的古代的机械巨人作素材的话，卡组的怪兽也能作素材；场上有它但是不用它作素材、它在手卡里都不行；古代的机械混沌巨人要 4 只「古代的机械」怪兽 -/
+theorem puzzle744_gear_rules :
+    let s := fun (h m d : List Card) => State.setup
+      { hand := h, monsters := m.map (·.toMonster), deck := d, extra := [chaosAncientGearGiant] }
+      { monsters := [axeRaider.toMonster] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      [t.me.hand, t.me.monsters.map (·.toCard), t.me.deck, t.me.grave].map fun l => l.map (·.name);
+    let f := fun hs fs xs => [Action.activate 0 none, .pass, .pass, .choose (some (.fusion 0 hs fs false .main xs))];
+    let c := ancientGearFusion; let g := ancientGearGolem; let k := ancientGearKnight; let b := ancientGearBeast;
+    let o := ancientGearSoldier; let i := ancientGear;
+    [see (s [c] [g] [k, haniwa, b, o]) (f [] [0] [4, 16, 22]), see (s [c, i] [g, k] [b]) (f [0] [0, 1] [4]),
+      see (s [c] [k] [g, b, o, i]) [.activate 0 none], see (s [c, g] [k] [b, o, i]) [.activate 0 none],
+      see (s [c, g, i] [k, b] []) (f [0, 1] [0, 1] []), see (s [c] [g, k] [b, o]) (f [] [0] [4, 10]),
+      see (s [c, i] [g, k] [b, o]) (f [0] [1] [4, 10])] =
+    [some [[], ["古代的机械混沌巨人"], ["埴轮"], ["古代的机械骑士", "古代的机械兽", "古代的机械士兵", "古代的机械巨人", "古代的机械融合"]], some [[],
+      ["古代的机械混沌巨人"], [], ["古代的齿车", "古代的机械兽", "古代的机械巨人", "古代的机械骑士", "古代的机械融合"]], none, none, some [[],
+      ["古代的机械混沌巨人"], [], ["古代的机械巨人", "古代的齿车", "古代的机械骑士", "古代的机械兽", "古代的机械融合"]], none, none] := by decide +kernel
+
+/-- 绘札融合：自己场上有王后骑士、卫兵骑士、国王骑士的其中一只的话，卡组的怪兽可以有最多 1 只作素材；用不着把场上的那只作素材（雷霆巨人）；1 回合只能发动 1 张 -/
+theorem puzzle744_face_rules :
+    let s := fun (h m d : List Card) => State.setup
+      { hand := h, monsters := m.map (·.toMonster), deck := d, extra := [arcanaKnightJoker, elementalHEROThunderGiant] }
+      { monsters := [axeRaider.toMonster] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      [t.me.hand, t.me.monsters.map (·.toCard), t.me.deck, t.me.grave].map fun l => l.map (·.name);
+    let f := fun (e : Nat) hs fs xs =>
+      [Action.activate 0 none, .pass, .pass, .choose (some (.fusion e hs fs false .main xs))];
+    let c := faceCardFusion; let q := queensKnight; let j := jacksKnight; let k := kingsKnight;
+    [see (s [c, j] [q] [haniwa, k]) (f 0 [0] [0] [10]), see (s [c, j] [q] [k, k]) (f 0 [0] [0] [4, 10]),
+      see (s [c] [q] [j, k]) [.activate 0 none], see (s [c, q, j] [axeRaider] [k]) [.activate 0 none],
+      see (s [c, elementalHEROSparkman] [k] [elementalHEROClayman]) (f 1 [0] [] [4]),
+      see (s [c, j, k] [q] []) (f 0 [0, 1] [0] []),
+      see (s [c, c, j, k, j, k] [q, q] []) (f 0 [1, 2] [0] [] ++ [.activate 0 none])] =
+    [some [[], ["天位骑士"], ["埴轮"], ["卫兵骑士", "国王骑士", "王后骑士", "绘札融合"]], none, none, none, some [[], ["国王骑士",
+      "元素英雄 雷霆巨人"], [], ["元素英雄 电光侠", "元素英雄 黏土侠", "绘札融合"]], some [[], ["天位骑士"], [], ["卫兵骑士", "国王骑士", "王后骑士",
+      "绘札融合"]], none] := by decide +kernel
+
+/-- 异色眼融合：手卡·场上的怪兽作素材，只能融合召唤龙族怪兽；1 回合只能发动 1 张。从额外卡组用「异色眼」怪兽作素材的部分写了规则，但是还没有导入能用它的融合怪兽 -/
+theorem puzzle744_eyes_rules :
+    let s := fun (h m x : List Card) => State.setup
+      { hand := h, monsters := m.map (·.toMonster), extra := x }
+      { monsters := [axeRaider.toMonster, geminiElf.toMonster] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      [t.me.hand, t.me.monsters.map (·.toCard), t.me.extra, t.me.grave].map fun l => l.map (·.name);
+    let f := fun hs fs xs => [Action.activate 0 none, .pass, .pass, .choose (some (.fusion 0 hs fs false .main xs))];
+    let c := oddEyesFusion; let k := summonedSkull; let r := redEyesBlackDragon; let d := [blackSkullDragon];
+    [see (s [c, k, r] [] d) (f [0, 1] [] []), see (s [c, k] [r] d) (f [0] [0] []),
+      see (s [c, elementalHEROSparkman, elementalHEROClayman] [] [elementalHEROThunderGiant]) [.activate 0 none],
+      see (s [c, k] [] d) [.activate 0 none],
+      see (s [c, c, k, r, k, r] [] (d ++ d)) (f [1, 2] [] [] ++ [.activate 0 none])] =
+    [some [[], ["暗黑魔龙"], [], ["恶魔召唤", "真红眼黑龙", "异色眼融合"]], some [[], ["暗黑魔龙"], [], ["恶魔召唤", "真红眼黑龙", "异色眼融合"]],
+      none, none, none] := by decide +kernel
+
+/-- 甲虫合体 六虫锹甲斗士：昆虫族怪兽特殊召唤的话从手卡特殊召唤，召唤不行，别的种族的不行，1 回合 1 次；攻击力上升场上的其他的昆虫族怪兽（对方的也算）的数量 ×300。
+结果是（自己的手卡、怪兽、墓地，自己的怪兽的攻击力） -/
+theorem puzzle744_beetle_rules :
+    let s := fun (h : List Card) (m : List Monster) (o : List SetCard) (g : List Card) => State.setup
+      { hand := h, grave := g, monsters := m } { hand := [hyo], monsters := [bigInsect.toMonster], spellTraps := o };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      ([t.me.hand, t.me.monsters.map (·.toCard), t.me.grave].map fun l => l.map (·.name),
+        t.me.monsters.map fun m => t.atkOf .mine m);
+    let c := humongousHiveHegemonZexstagger; let b := beetrooperAssaultRoller; let p := [Action.pass, .pass];
+    let r := Action.proc 1 false [0]; let t := Action.trigger 0 none; let i := bigInsect;
+    [see (s [c, b] [] [] [i]) ([r, t] ++ p), see (s [c, i] [] [] []) [.summon 1 [], t],
+      see (s [c, c, b] [] [] [i]) ([.proc 2 false [0], t] ++ p ++ [t]),
+      see (s [c, monsterReborn] [] [] [i]) (.activate 1 (some (.grave .mine 0)) :: p ++ [t] ++ p),
+      see (s [c, monsterReborn] [] [] [axeRaider]) (.activate 1 (some (.grave .mine 0)) :: p ++ [t])] =
+    [some ([[], ["骑甲虫 突击滚球兵", "甲虫合体 六虫锹甲斗士"], []], [1800, 2100]), none, none, some ([[], ["巨大蚂蚁",
+      "甲虫合体 六虫锹甲斗士"], ["死者苏生"]], [1200, 2100]), none] := by decide +kernel
+
+/-- 骑甲虫空杀舞队：场上有表侧表示的「骑甲虫」怪兽，把对方的怪兽的效果的发动无效并破坏；别的昆虫族怪兽不行；1 回合 1 次。
+结果是（对方的基本分，发动的一方的怪兽，有骑甲虫的一方的怪兽和墓地） -/
+theorem puzzle744_sting_rules :
+    let s := fun (m : List Monster) (a : List SetCard) => State.setup
+      { hand := [hyo], monsters := [cannonSoldier.toMonster, axeRaider.toMonster, exiledForce.toMonster] }
+      { monsters := m, spellTraps := a };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      (t.opp.lp, [t.me.monsters.map (·.toCard), t.opp.monsters.map (·.toCard),
+        t.opp.grave].map fun l => l.map (·.name));
+    let c := beetrooperFlySting.toSet; let b := beetrooperAssaultRoller.toMonster; let p := [Action.pass, .pass];
+    let i := Action.ignite 0 [1] none; let q := Action.activateSet 0 none;
+    [see (s [b] [c]) ([i, q] ++ p), see (s [bigInsect.toMonster] [c]) [i, q],
+      see (s [{ b with pos := .faceDown }] [c]) [i, q], see (s [b, bigInsect.toMonster] [c, c]) ([i, q] ++ p ++ [i, q]),
+      see (s [b] [c]) ([.ignite 2 [2] (some (.monster .opp 0)), q] ++ p)] =
+    [some (8000, [["流氓佣兵部队"], ["骑甲虫 突击滚球兵"], ["骑甲虫空杀舞队"]]), none, none, none, some (8000, [["加农炮兵", "巨斧袭击者"],
+      ["骑甲虫 突击滚球兵"], ["骑甲虫空杀舞队"]])] := by decide +kernel
+
+/-! ## 残局 745：月光融合
+
+自己手卡有月光融合（自己的手卡·场上的怪兽作为融合素材；对方场上有从额外卡组特殊召唤的怪兽的话，自己的卡组·额外卡组的「月光」怪兽也可以有最多 1 只）、
+月光红狐（被效果送去墓地的话，对方场上 1 只怪兽的攻击力直到回合结束时变成 0）和月光苍猫，
+额外卡组有月光舞狮子姬（攻 3500，可以作 2 次攻击）和月光舞豹姬；对手场上有从额外卡组特殊召唤的大地之骑士 盖亚骑士（攻 2600），基本分 7000。
+
+月光舞豹姬从额外卡组送去墓地，和手卡的 2 只一起作素材；月光红狐让对手的怪兽变成 0：3500 + 3500。 -/
+
+/-- 月光舞豹姬（密码 97165977）的替身：月光舞狮子姬的素材，月光融合可以把它从额外卡组送去墓地。
+
+导入不了（对方怪兽的「第 1 次战斗不会被破坏」、全部各作 2 次攻击），这里只写卡名、数值和素材。 -/
+def lunalightPantherDancer : Card :=
+  { name := "月光舞豹姬",
+    kind := .monster
+      { level := 8, atk := 2800, dfn := 2500, race := .beastWarrior, attr := .dark, noSpecial := true,
+        extra := some (.fusion [{ name := some "月光舞猫姬" }, { series := some "Lunalight" }]) },
+    series := ["Lunalight"] }
+
+def puzzle745 (lp : Nat) : State :=
+  State.setup
+    { hand := [lunalightFusion, lunalightCrimsonFox, lunalightBlueCat],
+      extra := [lunalightLeoDancer, lunalightPantherDancer] }
+    { lp, monsters := [special gaiaKnightTheForceOfEarth.toMonster .extra] }
+
+theorem puzzle745_line :
+    (puzzle745 7000).isLethal [.activate 0 none, .pass, .pass,
+      .choose (some (.fusion 0 [0, 1] [] false .main [11])), .trigger 0 (some (.monster .opp 0)), .pass, .pass,
+      .toBattle, .pass, .pass, .attack 0 (some 0), .pass, .pass, .pass, .pass, .pass, .pass, .pass,
+      .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide +kernel
+
+theorem puzzle745_wins : (puzzle745 7000).Wins := by win_search
+
+theorem puzzle745_lp7001 : ¬ (puzzle745 7001).Wins := by no_win_search
+
+/-- 月光融合：对方场上有从额外卡组特殊召唤的怪兽的场合，卡组·额外卡组的「月光」怪兽可以有最多 1 只作素材，不能卡组、额外卡组各 1 只；
+对方的怪兽不是从额外卡组特殊召唤的、变成了里侧表示的不行；1 回合只能发动 1 张 -/
+theorem puzzle745_rules :
+    let s := fun (h m d x : List Card) (n : List Monster) => State.setup
+      { hand := h, monsters := m.map (·.toMonster), deck := d, extra := x } { monsters := n };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      [t.me.hand, t.me.monsters.map (·.toCard), t.me.deck, t.me.extra, t.me.grave].map fun l => l.map (·.name);
+    let f := fun (e : Nat) hs fs xs =>
+      [Action.activate 0 none, .pass, .pass, .choose (some (.fusion e hs fs false .main xs))];
+    let c := lunalightFusion; let b := lunalightBlueCat; let p := lunalightPantherDancer;
+    let x := [lunalightLeoDancer, p]; let e := special gaiaKnightTheForceOfEarth.toMonster .extra;
+    [see (s [c, b] [b] [haniwa] x [e]) (f 0 [0] [0] [11]), see (s [c, b] [] [b] x [e]) (f 0 [0] [] [4, 11]),
+      see (s [c, b, b] [] [] x [gaiaKnightTheForceOfEarth.toMonster]) [.activate 0 none],
+      see (s [c, b, b] [] [] x [axeRaider.toMonster]) [.activate 0 none],
+      see (s [c, b, b] [] [] x [e]) (f 0 [0, 1] [] [11]),
+      see (s [c, b, b, bookOfMoon] [] [] x [e])
+        [.activate 3 (some (.monster .opp 0)), .pass, .pass, .activate 0 none],
+      see (s [c, c, b, b, b, b] [] [] (x ++ x) [e]) (f 0 [1, 2] [] [11] ++ [.activate 0 none])] =
+    [some [[], ["月光舞狮子姬"], ["埴轮"], [], ["月光苍猫", "月光舞豹姬", "月光苍猫", "月光融合"]], none, none, none, some [[],
+      ["月光舞狮子姬"], [], [], ["月光苍猫", "月光苍猫", "月光舞豹姬", "月光融合"]], none, none] := by decide +kernel
+
+/-- 魔神王的契约书：发动之后就能用它的效果，手卡·场上的怪兽作素材融合召唤恶魔族怪兽，这个卡名 1 回合 1 次；墓地的怪兽只有融合召唤「DD」怪兽的时候才能作素材，狩魂魔人不行 -/
+theorem puzzle745_contract_rules :
+    let s := fun (h m g x : List Card) (a : List SetCard) => State.setup
+      { hand := h, monsters := m.map (·.toMonster), grave := g, extra := x, spellTraps := a }
+      { monsters := [hyo.toMonster] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      [t.me.hand, t.me.monsters.map (·.toCard), t.me.spellTraps.map (·.card), t.me.grave].map fun l => l.map (·.name);
+    let c := darkContractWithTheSwampKing; let k := lordOfTheLamp; let i := invaderFromAnotherDimension;
+    let x := [soulHunter]; let p := [Action.pass, .pass]; let a := fun j => Action.activateField j 0 none;
+    let f := fun hs fs => Action.choose (some (.fusion 0 hs fs false .main)); let y := frenziedPanda;
+    let z := ryuKishin;
+    [see (s [c, k] [i] [] x []) (.activate 0 none :: p ++ [a 0] ++ p ++ [f [0] [0]]),
+      see (s [k] [i] [] x [faceUp c]) (a 0 :: p ++ [f [0] [0]]), see (s [k] [] [i] x [faceUp c]) [a 0],
+      see (s [axeRaider, geminiElf] [] [] [elementalHEROGaia] [faceUp c]) [a 0],
+      see (s [k, i, y, z] [] [] [soulHunter, barox] [faceUp c, faceUp c]) (a 0 :: p ++ [f [0, 1] [], a 1])] =
+    [some [[], ["狩魂魔人"], ["魔神王的契约书"], ["神灯魔人", "来自异次元的侵略者"]], some [[], ["狩魂魔人"], ["魔神王的契约书"], ["神灯魔人",
+      "来自异次元的侵略者"]], none, none, none] := by decide +kernel
+
+/-- 魔玩具融合、固定音型、“艾”慕融合、电脑网融合、破坏剑的追忆能融合召唤（特殊召唤）的怪兽都还没有导入，拿着凑得齐幽冥女郎的素材也不能发动；普通的融合可以 -/
+theorem puzzle745_refused_rules :
+    let s := fun (h m g d x : List Card) (o : List SetCard) => State.setup
+      { hand := h, monsters := m.map (·.toMonster), grave := g, deck := d, extra := x, spellTraps := o }
+      { monsters := [hyo.toMonster, trafficGhost.toMonster] };
+    let see := fun (a : State) l => (a.run l).isSome;
+    let k := elementalHEROSparkman; let w := opticlops; let x := [elementalHEROEscuridao];
+    let a := Action.activate 0 none;
+    [see (s [polymerization, k] [w] [] [] x []) [a], see (s [frightfurFusion, k] [w] [k] [] x []) [a],
+      see (s [ostinato, k, w] [] [] [k, w] x []) [a], see (s [aILoveFusion, k, pikariIgnister] [w] [] [] x []) [a],
+      see (s [cynetFusion, k] [w, pikariIgnister] [trafficGhost] [] x []) [a],
+      see (s [axeRaider] [] [k, w] [] x [destructionSwordMemories.toSet]) [.activateSet 0 none [0]]] =
+    [true, false, false, false, false, false] := by decide +kernel
+
+/-! ## 残局 746：宝石骑士·幽晶原核
+
+自己场上有宝石骑士·幽晶原核（连接怪兽，攻 1450；支付 1000 基本分，自己的墓地·除外状态的怪兽作为融合素材回到卡组，把 1 只「宝石骑士」融合怪兽融合召唤，那只怪兽这个回合不能直接攻击），墓地有宝石骑士·红榴和磁石战士α，
+额外卡组有宝石骑士·仿钻（攻 2900）；对手场上有小龙（攻 600），基本分 3750。
+
+仿钻不能直接攻击，先破坏小龙：2300 + 1450。 -/
+
+def puzzle746 (lp : Nat) : State :=
+  State.setup
+    { monsters := [gemKnightPhantomQuartz.toMonster], grave := [gemKnightGarnet, alphaTheMagnetWarrior],
+      extra := [gemKnightZirconia] }
+    { lp, monsters := [petitDragon.toMonster] }
+
+theorem puzzle746_line :
+    (puzzle746 3750).isLethal [.ignite 0 [] none, .pass, .pass,
+      .choose (some (.fusion 0 [] [] false .main [1, 7])), .toBattle, .pass, .pass, .attack 1 (some 0), .pass,
+      .pass, .pass, .pass, .attack 0 none, .pass, .pass, .pass, .pass] = true := by decide +kernel
+
+theorem puzzle746_wins : (puzzle746 3750).Wins := by win_search
+
+theorem puzzle746_lp3751 : ¬ (puzzle746 3751).Wins := by no_win_search
+
+/-- 宝石骑士·幽晶原核：支付 1000 基本分，素材从墓地·除外状态回到卡组；基本分不够、素材在场上不行；1 回合 1 次；融合召唤的怪兽不能直接攻击，但是能攻击怪兽，别的怪兽能直接攻击 -/
+theorem puzzle746_rules :
+    let s := fun (n : Nat) (m g b : List Card) (o : List Monster) => State.setup
+      { lp := n, monsters := m.map (·.toMonster), grave := g, banished := b, extra := [gemKnightZirconia],
+        deck := [haniwa] } { monsters := o };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      ([t.me.lp, t.opp.lp], [t.me.monsters.map (·.toCard), t.me.grave, t.me.banished, t.me.deck].map fun l =>
+        l.map (·.name));
+    let q := gemKnightPhantomQuartz; let k := gemKnightGarnet; let r := alphaTheMagnetWarrior;
+    let i := Action.ignite 0 [] none; let u := [i, .pass, .pass];
+    let f := fun xs => [Action.choose (some (.fusion 0 [] [] false .main xs))];
+    let b := [Action.toBattle, .pass, .pass]; let p := [Action.pass, .pass, .pass, .pass];
+    let h := hyo.toMonster;
+    [see (s 2000 [q] [k, r] [] []) (u ++ f [1, 7]), see (s 2000 [q] [k] [r] []) (u ++ f [1, 3]),
+      see (s 900 [q] [k, r] [] []) [i],
+      see (s 2000 [q, k] [r] [] []) [i], see (s 2000 [q] [k, r] [] []) (u ++ f [1, 7] ++ [i]),
+      see (s 2000 [q] [k, r] [] []) (u ++ f [1, 7] ++ b ++ [.attack 1 none]),
+      see (s 2000 [q] [k, r] [] []) (u ++ f [1, 7] ++ b ++ [.attack 0 none] ++ p),
+      see (s 2000 [q] [k, r] [] [h]) (u ++ f [1, 7] ++ b ++ [.attack 1 (some 0)] ++ p)] =
+    [some ([1000, 8000], [["宝石骑士·幽晶原核", "宝石骑士·仿钻"], [], [], ["埴轮", "磁石战士α", "宝石骑士·红榴"]]), some ([1000, 8000],
+      [["宝石骑士·幽晶原核", "宝石骑士·仿钻"], [], [], ["埴轮", "宝石骑士·红榴", "磁石战士α"]]), none, none, none, none, some ([1000,
+      6550], [["宝石骑士·幽晶原核", "宝石骑士·仿钻"], [], [], ["埴轮", "磁石战士α", "宝石骑士·红榴"]]), some ([1000, 5900], [["宝石骑士·幽晶原核",
+      "宝石骑士·仿钻"], [], [], ["埴轮", "磁石战士α", "宝石骑士·红榴"]])] := by decide +kernel
+
+/-- 宝石骑士·幽晶原核连接召唤的话，从卡组把 1 张「宝石骑士」卡（魔法卡也可以）加入手卡；素材要两只「宝石」怪兽 -/
+theorem puzzle746_link_rules :
+    let s := fun (m d : List Card) => State.setup
+      { monsters := m.map (·.toMonster), deck := d, extra := [gemKnightPhantomQuartz] } {};
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      [t.me.hand, t.me.monsters.map (·.toCard), t.me.deck, t.me.grave].map fun l => l.map (·.name);
+    let e := Action.extraSummon 0 [0, 1] false (.emz false); let k := gemKnightGarnet; let l := gemKnightLapis;
+    let c := fun i => [Action.trigger 0 none, .pass, .pass, .choose (some (.deck i false))];
+    [see (s [k, l] [haniwa, gemKnightFusion, gemKnightTourmaline]) (e :: c 1),
+      see (s [k, l] [haniwa, gemKnightFusion, gemKnightTourmaline]) (e :: c 2),
+      see (s [k, l] [haniwa, gemKnightFusion]) (e :: c 0), see (s [k, haniwa] [gemKnightFusion]) (e :: c 0),
+      see (s [axeRaider, geminiElf] [gemKnightFusion]) [e]] =
+    [some [["宝石骑士融合"], ["宝石骑士·幽晶原核"], ["埴轮", "宝石骑士·黄碧"], ["宝石骑士·红榴", "宝石骑士·小琉"]], some [["宝石骑士·黄碧"],
+      ["宝石骑士·幽晶原核"], ["埴轮", "宝石骑士融合"], ["宝石骑士·红榴", "宝石骑士·小琉"]], none, none, none] := by decide +kernel
+
+/-- 吸光融合：从卡组把 1 张「宝石骑士」卡加入手卡，那之后可以把手卡·场上的怪兽作为素材除外，融合召唤「宝石骑士」怪兽（刚加入手卡的也行），不融合也可以；
+墓地的怪兽不能作素材；发动的回合只能特殊召唤「宝石骑士」怪兽：先复活过宝石骑士·红榴还能发动，之后复活杀人小丑僵尸不行，复活红榴可以 -/
+theorem puzzle746_absorb_rules :
+    let s := fun (h m g d : List Card) => State.setup
+      { hand := h, monsters := m.map (·.toMonster), grave := g, deck := d,
+        extra := [gemKnightZirconia, gemKnightZirconia] } { monsters := [axeRaider.toMonster] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      [t.me.hand, t.me.monsters.map (·.toCard), t.me.deck, t.me.grave, t.me.banished].map fun l => l.map (·.name);
+    let c := absorbFusion; let k := gemKnightGarnet; let r := alphaTheMagnetWarrior; let t := gemKnightTourmaline;
+    let a := [Action.activate 0 none, .pass, .pass]; let d := [haniwa, k, t];
+    let f := fun hs fs => Action.choose (some (.fusion 0 hs fs false .main));
+    let v := fun i => Action.activate i (some (.grave .mine 0));
+    let n := fun i => Action.choose (some (.deck i false));
+    [see (s [c, r] [] [] d) (a ++ [n 1, f [0, 1] []]), see (s [c] [r] [] d) (a ++ [n 2, f [0] [0]]),
+      see (s [c, r] [] [] d) (a ++ [n 1, .choose none]), see (s [c, r] [] [] d) (a ++ [n 0]),
+      see (s [c, r] [] [k] [t]) (a ++ [n 0, .choose (some (.fusion 0 [0] [] false .main [1]))]),
+      see (s [monsterReborn, c, r] [] [k] d) [v 0, .pass, .pass, .activate 0 none],
+      see (s [c, r, monsterReborn] [] [clownZombie] d) (a ++ [n 1, .choose none, v 1]),
+      see (s [c, r, monsterReborn] [] [k] d) (a ++ [n 1, .choose none, v 1, .pass, .pass])] =
+    [some [[], ["宝石骑士·仿钻"], ["埴轮", "宝石骑士·黄碧"], ["吸光融合"], ["磁石战士α", "宝石骑士·红榴"]], some [[], ["宝石骑士·仿钻"], ["埴轮",
+      "宝石骑士·红榴"], ["吸光融合"], ["宝石骑士·黄碧", "磁石战士α"]], some [["磁石战士α", "宝石骑士·红榴"], [], ["埴轮", "宝石骑士·黄碧"], ["吸光融合"],
+      []], none, none, some [["磁石战士α"], ["宝石骑士·红榴"], ["埴轮", "宝石骑士·红榴", "宝石骑士·黄碧"], ["死者苏生"], []], none,
+      some [["磁石战士α", "宝石骑士·红榴"], ["宝石骑士·红榴"], ["埴轮", "宝石骑士·黄碧"], ["吸光融合", "死者苏生"], []]] := by decide +kernel
+
+/-- 炼装融合：只能融合召唤「炼装」怪兽，绯金红巨甲要一只「炼装」怪兽和两只攻击力 3000 以下的怪兽；在墓地的话，回到卡组再抽 1 张，1 回合 1 次；卡组没有卡的话不能发动 -/
+theorem puzzle746_metal_rules :
+    let s := fun (h m g d : List Card) => State.setup
+      { hand := h, monsters := m.map (·.toMonster), grave := g, deck := d, extra := [metalfoesCrimsonite] }
+      { monsters := [hyo.toMonster] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      [t.me.hand, t.me.monsters.map (·.toCard), t.me.deck, t.me.grave].map fun l => l.map (·.name);
+    let c := metalfoesFusion; let e := fun i => [Action.activateGrave i none, .pass, .pass]; let a := metalfoesAdamante;
+    let f := fun hs fs => [Action.activate 0 none, .pass, .pass, .choose (some (.fusion 0 hs fs false .main))];
+    [see (s [c, axeRaider, geminiElf] [a] [] []) (f [0, 1] [0]), see (s [c, axeRaider] [a] [] []) [.activate 0 none],
+      see (s [c, axeRaider, geminiElf] [opticlops] [] []) [.activate 0 none],
+      see (s [] [] [c, axeRaider] [hyo, haniwa]) (e 0), see (s [] [] [c] []) (e 0),
+      see (s [] [] [c, c] [hyo, haniwa]) (e 0 ++ [.activateGrave 0 none])] =
+    [some [[], ["炼装勇士·绯金红巨甲"], [], ["巨斧袭击者", "双生精灵", "炼装勇士·精金超人", "炼装融合"]], none, none, some [["冰"], [], ["埴轮",
+      "炼装融合"], ["巨斧袭击者"]], none, none] := by decide +kernel
+
+/-! ## 残局 747：恐龙底座
+
+自己基本分 1000，手卡有恐龙底座（自己基本分比对方少的场合，从手卡特殊召唤；包含场上的这张卡的手卡·场上的怪兽作为融合素材，融合召唤）、羽翼侠和巨斧袭击者（攻 1700），
+额外卡组有大地侠（攻 2200；融合召唤成功时，对方场上 1 只怪兽的攻击力直到回合结束时变成一半，这张卡上升那个数值）；对手场上有电子科技翼龙（攻 2500），基本分 3900。
+
+恐龙底座特殊召唤，不占通常召唤；它是地属性，和羽翼侠融合成大地侠，自己 3450，对手的怪兽 1250，再召唤巨斧袭击者：2200 + 1700。 -/
+
+def puzzle747 (lp : Nat) : State :=
+  State.setup
+    { lp := 1000, hand := [dynaBase, elementalHEROAvian, axeRaider], extra := [elementalHEROGaia] }
+    { lp, monsters := [cyberTechAlligator.toMonster] }
+
+theorem puzzle747_line :
+    (puzzle747 3900).isLethal [.summon 2 [], .pass, .pass, .rise false 0 none [], .pass, .pass,
+      .ignite 1 [] none, .pass, .pass, .choose (some (.fusion 0 [0] [1] false .main)),
+      .trigger 0 (some (.monster .opp 0)), .pass, .pass, .toBattle, .pass, .pass, .attack 0 (some 0), .pass,
+      .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide +kernel
+
+theorem puzzle747_wins : (puzzle747 3900).Wins := by win_search
+
+theorem puzzle747_lp3901 : ¬ (puzzle747 3901).Wins := by no_win_search
+
+/-- 恐龙底座：自己基本分比对方少才能从手卡特殊召唤，一样多不行；素材要包含场上的它自己；两个效果都是这个卡名 1 回合 1 次 -/
+theorem puzzle747_rules :
+    let s := fun (n : Nat) (h m x : List Card) (o : List Monster) => State.setup
+      { lp := n, hand := h, monsters := m.map (·.toMonster), extra := x } { lp := 2000, monsters := o };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      [t.me.hand, t.me.monsters.map (·.toCard), t.me.grave].map fun l => l.map (·.name);
+    let i := fun k => [Action.ignite k [] none, .pass, .pass];
+    let f := fun hs fs => [Action.choose (some (.fusion 0 hs fs false .main))];
+    let c := dynaBase; let r := [Action.rise false 0 none, .pass, .pass]; let x := [panzerDragon]; let d := spearDragon;
+    [see (s 1000 [c, d] [] x []) r, see (s 2000 [c, d] [] x []) [.rise false 0 none],
+      see (s 1000 [c, d] [] x []) (r ++ i 0 ++ f [0] [0]), see (s 1000 [c, c, d] [] x []) (r ++ [.rise false 0 none]),
+      see (s 1000 [d] [c] x []) (i 0 ++ f [0] [0]), see (s 1000 [] [c, d] x []) (i 0 ++ f [] [0, 1]),
+      see (s 1000 [d] [c, oniTankT34] x []) (i 0 ++ f [0] [1]),
+      see (s 1000 [] [c, oniTankT34] x []) [.ignite 0 [] none],
+      see (s 1000 [d, d] [c, c] (x ++ x) []) (i 0 ++ f [0] [0] ++ [.ignite 0 [] none])] =
+    [some [["长枪龙"], ["恐龙底座"], []], none, some [[], ["重装机甲 装甲车龙"], ["长枪龙", "恐龙底座"]], none, some [[],
+      ["重装机甲 装甲车龙"], ["长枪龙", "恐龙底座"]], some [[], ["重装机甲 装甲车龙"], ["恐龙底座", "长枪龙"]], none, none, none] := by decide +kernel
+
+/-- 花骑士团的骏马：召唤成功的话检索光属性的「圣骑士」怪兽；它自己（风属性）和电光侠融合成大龙卷侠；没有它自己的素材不行，仿钻要的素材也不行 -/
+theorem puzzle747_horse_rules :
+    let s := fun (h m d x : List Card) => State.setup
+      { hand := h, monsters := m.map (·.toMonster), deck := d, extra := x } { monsters := [hyo.toMonster] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      [t.me.hand, t.me.monsters.map (·.toCard), t.me.deck, t.me.grave].map fun l => l.map (·.name);
+    let i := fun k => [Action.ignite k [] none, .pass, .pass];
+    let f := fun hs fs => [Action.choose (some (.fusion 0 hs fs false .main))];
+    let c := horseOfTheFloralKnights; let x := [elementalHEROGreatTornado]; let k := elementalHEROSparkman;
+    let d := [nobleKnightGawayn, haniwa]; let w := elementalHEROAvian;
+    let u := fun j => [Action.summon 0 [], .trigger 0 none, .pass, .pass, .choose (some (.deck j false))];
+    [see (s [c] [] d []) (u 0), see (s [c] [] d []) (u 1),
+      see (s [c, k] [] d x) (u 0 ++ i 0 ++ f [0] [0] ++ [.trigger 0 none, .pass, .pass]),
+      see (s [] [c, k] [] x) (i 0 ++ f [] [0, 1] ++ [.trigger 0 none, .pass, .pass]),
+      see (s [k] [c, w] [] x) (i 0 ++ f [0] [1]),
+      see (s [k] [c] [] [gemKnightZirconia]) [.ignite 0 [] none]] =
+    [some [["圣骑士 高文"], ["花骑士团的骏马"], ["埴轮"], []], none, some [["圣骑士 高文"], ["元素英雄 大龙卷侠"], ["埴轮"], ["元素英雄 电光侠",
+      "花骑士团的骏马"]], some [[], ["元素英雄 大龙卷侠"], [], ["花骑士团的骏马", "元素英雄 电光侠"]], none, none] := by decide +kernel
+
+/-- 古代的机械猎犬：召唤成功的话给与 600 伤害；「古代的机械」怪兽的融合召唤不一定要用它自己；它攻击的时候对方的吸收盾不能发动 -/
+theorem puzzle747_hound_rules :
+    let s := fun (h m x : List Card) => State.setup
+      { hand := h, monsters := m.map (·.toMonster), extra := x }
+      { monsters := [hyo.toMonster], spellTraps := [drainingShield.toSet] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      ([t.me.lp, t.opp.lp], [t.me.hand, t.me.monsters.map (·.toCard), t.me.grave].map fun l => l.map (·.name));
+    let i := fun k => [Action.ignite k [] none, .pass, .pass];
+    let f := fun hs fs => [Action.choose (some (.fusion 0 hs fs false .main))]; let p := [Action.pass, .pass];
+    let c := ancientGearHuntingHound; let x := [chaosAncientGearGiant]; let k := ancientGearKnight;
+    let g := ancientGear;
+    [see (s [c] [] []) ([.summon 0 [], .trigger 0 none] ++ p),
+      see (s [c, k, k] [g] x) ([.summon 0 [], .trigger 0 none] ++ p ++ i 1 ++ f [0, 1] [0, 1]),
+      see (s [k, k, g, g] [c] x) (i 0 ++ f [0, 1, 2, 3] []), see (s [k, k] [c] x) [.ignite 0 [] none],
+      see (s [] [c] []) ([.toBattle] ++ p ++ [.attack 0 (some 0), .pass, .activateSet 0 none])] =
+    [some ([8000, 7400], [[], ["古代的机械猎犬"], []]), some ([8000, 7400], [[], ["古代的机械混沌巨人"], ["古代的机械骑士", "古代的机械骑士",
+      "古代的齿车", "古代的机械猎犬"]]), some ([8000, 8000], [[], ["古代的机械猎犬", "古代的机械混沌巨人"], ["古代的机械骑士", "古代的机械骑士", "古代的齿车",
+      "古代的齿车"]]), none, none] := by decide +kernel
+
+/-- 机光龙-电子龙：自己场上没有怪兽才能从手卡特殊召唤；特殊召唤成功的话，把对方场上 1 只效果怪兽的效果无效（通常怪兽不能作对象），用死者苏生特殊召唤的也行，这个卡名 1 回合 1 次；机械族怪兽的融合召唤要包含它自己。
+结果是（双方的基本分，对方的怪兽的效果无效了没有，自己的手卡、怪兽、墓地） -/
+theorem puzzle747_dragon_rules :
+    let s := fun (h m x g : List Card) (n : List Monster) => State.setup
+      { hand := h, monsters := m.map (·.toMonster), extra := x, grave := g } { monsters := n };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      ([t.me.lp, t.opp.lp], t.opp.monsters.map (·.muted), [t.me.hand, t.me.monsters.map (·.toCard), t.me.grave].map
+        fun l => l.map (·.name));
+    let i := fun k => [Action.ignite k [] none, .pass, .pass]; let p := [Action.pass, .pass];
+    let f := fun hs fs => [Action.choose (some (.fusion 0 hs fs false .main))];
+    let c := cyberDragonTheLuminousMechDragon; let x := [panzerDragon]; let d := spearDragon;
+    let n := giantRat.toMonster;
+    let r := Action.proc 0 false []; let t := Action.trigger 0 (some (.monster .opp 0));
+    [see (s [c] [] [] [] [n]) ([r, t] ++ p), see (s [c] [axeRaider] [] [] [n]) [r],
+      see (s [c] [] [] [] [hyo.toMonster]) [r, t],
+      see (s [c, d] [] x [] [n]) ([r, t] ++ p ++ i 0 ++ f [0] [0]), see (s [d] [c] x [] []) (i 0 ++ f [0] [0]),
+      see (s [d] [c, oniTankT34] x [] []) (i 0 ++ f [0] [1]),
+      see (s [c, c] [] [] [] [n]) ([r, t] ++ p ++ [.proc 0 false []]),
+      see (s [monsterReborn] [] [] [c] [n]) ([.activate 0 (some (.grave .mine 0))] ++ p ++ [t] ++ p)] =
+    [some ([8000, 8000], [true], [[], ["机光龙-电子龙"], []]), none, none, some ([8000, 8000], [true], [[],
+      ["重装机甲 装甲车龙"], ["长枪龙", "机光龙-电子龙"]]), some ([8000, 8000], [], [[], ["重装机甲 装甲车龙"], ["长枪龙", "机光龙-电子龙"]]),
+      none, none, some ([8000, 8000], [true], [[], ["机光龙-电子龙"], ["死者苏生"]])] := by decide +kernel
+
+/-- 狱炎诅咒之龙：召唤·特殊召唤成功的话破坏场上 1 张场地魔法卡，自己的、对方的、里侧表示的都行，别的陷阱卡不行；融合素材只能用场上的，要包含它自己。
+结果是（自己的手卡、怪兽、魔法陷阱卡，对方的魔法陷阱卡，自己的墓地） -/
+theorem puzzle747_curse_rules :
+    let s := fun (h m x g : List Card) (a b : List SetCard) => State.setup
+      { hand := h, monsters := m.map (·.toMonster), extra := x, grave := g, spellTraps := a } { spellTraps := b };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      [t.me.hand, t.me.monsters.map (·.toCard), t.me.spellTraps.map (·.card), t.opp.spellTraps.map (·.card),
+        t.me.grave].map fun l => l.map (·.name);
+    let i := fun k => [Action.ignite k [] none, .pass, .pass]; let p := [Action.pass, .pass];
+    let f := fun hs fs => [Action.choose (some (.fusion 0 hs fs false .main))];
+    let c := curseOfDragonfire; let x := [panzerDragon]; let m := oniTankT34; let u := [faceUp umi];
+    let r := [Action.activate 0 (some (.grave .mine 0))] ++ p;
+    let t := fun w k => Action.trigger 0 (some (.cards [⟨w, false, k⟩]));
+    [see (s [monsterReborn] [] [] [c] [] u) (r ++ [t .opp 0] ++ p),
+      see (s [monsterReborn] [] [] [c] u []) (r ++ [t .mine 0] ++ p),
+      see (s [monsterReborn] [] [] [c] [] [sakuretsuArmor.toSet]) (r ++ [t .opp 0]),
+      see (s [c] [axeRaider] [] [] [] [umi.toSet]) ([.summon 0 [0], t .opp 0] ++ p),
+      see (s [] [c, m] x [] [] []) (i 0 ++ f [] [0, 1]),
+      see (s [m] [c] x [] [] []) [.ignite 0 [] none], see (s [] [c, spearDragon, m] x [] [] []) (i 0 ++ f [] [1, 2])] =
+    [some [[], ["狱炎诅咒之龙"], [], [], ["死者苏生"]], some [[], ["狱炎诅咒之龙"], [], [], ["死者苏生", "海"]], none,
+      some [[], ["狱炎诅咒之龙"], [], [], ["巨斧袭击者"]], some [[], ["重装机甲 装甲车龙"], [], [], ["狱炎诅咒之龙", "鬼坦克T-34"]],
+      none, none] := by decide +kernel
+
+/-- 幻奏的歌姬 索普拉诺：特殊召唤成功的话，把墓地 1 只同名卡以外的「幻奏」怪兽加入手卡；召唤成功不行。它只能融合召唤「幻奏」怪兽，守墓的灵术师要场上有王家长眠之谷，这两样都还没有导入，所以都不能发动 -/
+theorem puzzle747_song_rules :
+    let s := fun (h m x g : List Card) => State.setup
+      { hand := h, monsters := m.map (·.toMonster), extra := x, grave := g } { monsters := [hyo.toMonster] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      [t.me.hand, t.me.monsters.map (·.toCard), t.me.grave].map fun l => l.map (·.name);
+    let c := sopranoTheMelodiousSongstress; let a := ariaTheMelodiousDiva; let p := [Action.pass, .pass];
+    let r := [Action.activate 0 (some (.grave .mine 0))] ++ p;
+    let t := fun k => Action.trigger 0 (some (.grave .mine k));
+    [see (s [monsterReborn] [] [] [c, a]) (r ++ [t 0] ++ p), see (s [monsterReborn] [] [] [c, c]) (r ++ [t 0]),
+      see (s [monsterReborn] [] [] [c, axeRaider]) (r ++ [t 0]), see (s [c] [] [] [a]) [.summon 0 [], t 0],
+      see (s [] [c, a] [elShaddollConstruct] []) [.ignite 0 [] none],
+      see (s [mysticalElf] [gravekeepersSpiritualist, curtainOfTheDarkOnes] [kamionwizard] []) [.ignite 0 [] none]] =
+    [some [["幻奏的音女 阿莉娅"], ["幻奏的歌姬 索普拉诺"], ["死者苏生"]], none, none, none, none, none] := by decide +kernel
+
+/-! ## 残局 748：赫之圣女 卡尔特西娅
+
+自己场上有赫之圣女 卡尔特西娅（攻 1500；自己·对方的主要阶段，自己的手卡·场上的怪兽作为融合素材，把 1 只 8 星以上的融合怪兽融合召唤），手卡有热辣辣弓手（攻 1200；召唤成功时给与 500 伤害）和电光侠，
+额外卡组有新星主（攻 2600，8 星）；对手场上只有里侧表示的落穴（召唤的攻击力 1000 以上的怪兽破坏），基本分 4600。
+
+召唤热辣辣弓手，对手用落穴的话连锁融合：热辣辣弓手和电光侠作素材送去墓地，落穴落空，500 + 2600 + 1500。 -/
+
+def puzzle748 (lp : Nat) : State :=
+  State.setup
+    { hand := [achachaArcher, elementalHEROSparkman], monsters := [blazingCartesiaTheVirtuous.toMonster],
+      extra := [elementalHERONovaMaster], deck := [haniwa, petitDragon] }
+    { lp, spellTraps := [trapHole.toSet] }
+
+theorem puzzle748_line :
+    (puzzle748 4600).isLethal [.summon 0 [], .trigger 0 none, .activateSet 0 none, .quick 0 none [], .pass,
+      .pass, .choose (some (.fusion 0 [0] [1] false .main)), .toBattle, .pass, .pass, .attack 0 none, .pass,
+      .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide +kernel
+
+theorem puzzle748_wins : (puzzle748 4600).Wins := by win_search
+
+theorem puzzle748_lp4601 : ¬ (puzzle748 4601).Wins := by no_win_search
+
+/-- 阿不思的落胤（密码 68468459）的替身：烙印融合、白之烙印的素材，赫之圣女 卡尔特西娅的条件也看它。
+
+导入不了（诱发效果的代价是丢弃 1 张手卡），这里只写卡名和数值。 -/
+def fallenOfAlbaz : Card :=
+  { name := "阿不思的落胤", kind := .monster { level := 4, atk := 1800, dfn := 0, race := .dragon, attr := .dark } }
+
+/-- 赫之圣女 卡尔特西娅：阿不思的落胤在墓地、在场上表侧表示的话能从手卡特殊召唤，里侧表示的不行；融合召唤不一定要用它自己作素材，只能是 8 星以上的怪兽（雷霆巨人 6 星不行），战斗阶段不能发动，这个卡名 1 回合 1 次；
+对方用落穴的时候连锁融合召唤，把爆热女郎作为素材，落穴就落空了 -/
+theorem puzzle748_rules :
+    let s := fun (h g : List Card) (m : List Monster) (x : List Card) (o : List SetCard) => State.setup
+      { hand := h, grave := g, monsters := m, extra := x, deck := [haniwa] } { spellTraps := o };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      [t.me.hand, t.me.monsters.map (·.toCard), t.me.grave, t.opp.grave].map fun l => l.map (·.name);
+    let c := blazingCartesiaTheVirtuous; let a := fallenOfAlbaz; let p := [Action.pass, .pass];
+    let r := Action.rise false 0 none; let q := Action.quick 0 none []; let x := [elementalHERONovaMaster];
+    let f := fun hs fs => [Action.choose (some (.fusion 0 hs fs false .main))];
+    let k := elementalHEROSparkman; let b := elementalHEROBurstinatrix; let m := c.toMonster;
+    [see (s [c] [a] [] [] []) (r :: p), see (s [c] [] [a.toMonster] [] []) (r :: p),
+      see (s [c] [axeRaider] [] [] []) [r],
+      see (s [c] [] [a.toMonster .faceDown] [] []) [r], see (s [c, c] [a] [] [] []) (r :: p ++ [r]),
+      see (s [k, b] [] [m] x []) (q :: p ++ f [0, 1] []), see (s [k] [] [m, b.toMonster] x []) (q :: p ++ f [0] [1]),
+      see (s [k, elementalHEROClayman] [] [m] [elementalHEROThunderGiant] []) [q],
+      see (s [k, b] [] [m] x []) ([.toBattle] ++ p ++ [.attack 0 none, .pass, q]),
+      see (s [k, b, k, b] [] [m] (x ++ x) []) (q :: p ++ f [0, 1] [] ++ [q]),
+      see (s [k, b] [] [m] x [trapHole.toSet])
+        ([.summon 1 [], .pass, .activateSet 0 none, q] ++ p ++ f [0] [1]),
+      see (s [k, b] [] [m] x [trapHole.toSet]) ([.summon 1 [], .pass, .activateSet 0 none] ++ p)] =
+    [some [[], ["赫之圣女 卡尔特西娅"], ["阿不思的落胤"], []], some [[], ["阿不思的落胤", "赫之圣女 卡尔特西娅"], [], []], none, none,
+      none, some [[], ["赫之圣女 卡尔特西娅", "元素英雄 新星主"], ["元素英雄 电光侠", "元素英雄 爆热女郎"], []], some [[],
+      ["赫之圣女 卡尔特西娅", "元素英雄 新星主"], ["元素英雄 电光侠", "元素英雄 爆热女郎"], []], none, none, none, some [[],
+      ["赫之圣女 卡尔特西娅", "元素英雄 新星主"], ["元素英雄 电光侠", "元素英雄 爆热女郎"], ["落穴"]], some [["元素英雄 电光侠"], ["赫之圣女 卡尔特西娅"],
+      ["元素英雄 爆热女郎"], ["落穴"]]] := by decide +kernel
+
+/-- 黄金荣耀-滚球手：自己基本分比对方少才能从手卡特殊召唤，1 回合 1 次；只能融合召唤「黄金荣耀」怪兽（还没有导入） -/
+theorem puzzle748_gold_rules :
+    let s := fun (n : Nat) (h m : List Card) => State.setup
+      { lp := n, hand := h, monsters := m.map (·.toMonster), extra := [elementalHERONovaMaster] }
+      { lp := 2000, monsters := [hyo.toMonster] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      [t.me.hand, t.me.monsters.map (·.toCard)].map fun l => l.map (·.name);
+    let c := goldPrideRollerBaller; let r := [Action.rise false 0 none, .pass, .pass];
+    [see (s 1000 [c, axeRaider] []) r, see (s 2000 [c, axeRaider] []) [.rise false 0 none],
+      see (s 3000 [c, axeRaider] []) [.rise false 0 none], see (s 1000 [c, c] []) (r ++ [.rise false 0 none]),
+      see (s 1000 [elementalHEROSparkman, elementalHEROBurstinatrix] [c]) [.quick 0 none []]] =
+    [some [["巨斧袭击者"], ["黄金荣耀-滚球手"]], none, none, none, none] := by decide +kernel
+
+/-! ## 残局 749：二重融合
+
+自己手卡有二重融合（支付 500 基本分；自己的手卡·场上的怪兽作为融合素材，把 1 只融合怪兽融合召唤，那之后可以再来一次）、电光侠、羽翼侠、宝石骑士·红榴和磁石战士α，
+额外卡组有大龙卷侠（攻 2800；融合召唤成功的话，对方场上的全部表侧表示怪兽的攻击力·守备力变成一半）和宝石骑士·仿钻（攻 2900）；对手场上有恶魔召唤（攻 2500），基本分 4450。
+
+一张卡融合两次，恶魔召唤只剩 1250，两只怪兽都攻击：2800 + 2900 - 1250。 -/
+
+def puzzle749 (lp : Nat) : State :=
+  State.setup
+    { hand := [doubleFusion, elementalHEROSparkman, elementalHEROAvian, gemKnightGarnet, alphaTheMagnetWarrior],
+      extra := [elementalHEROGreatTornado, gemKnightZirconia] }
+    { lp, monsters := [summonedSkull.toMonster] }
+
+theorem puzzle749_line :
+    (puzzle749 4450).isLethal [.activate 0 none, .pass, .pass, .choose (some (.fusion 0 [0, 1] [] false .main)),
+      .choose (some (.fusion 0 [0, 1] [] false .main)), .trigger 0 none, .pass, .pass, .toBattle, .pass, .pass,
+      .attack 0 (some 0), .pass, .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass,
+      .pass] = true := by decide +kernel
+
+theorem puzzle749_wins : (puzzle749 4450).Wins := by win_search
+
+theorem puzzle749_lp4451 : ¬ (puzzle749 4451).Wins := by no_win_search
+
+/-- 二重融合：第二次融合可以用第一次融合召唤的火焰翼侠作素材，也可以不融合；第一次融合召唤新星主以后凑不齐第二次的素材，就到此为止；基本分不到 500、没有凑齐素材不能发动；没有「1 回合只能发动 1 张」。
+结果是（自己的基本分，自己的手卡、怪兽、额外卡组、墓地） -/
+theorem puzzle749_rules :
+    let s := fun (n : Nat) (h m x : List Card) => State.setup
+      { lp := n, hand := h, monsters := m.map (·.toMonster), extra := x, deck := [haniwa, petitDragon] }
+      { monsters := [hyo.toMonster] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      (t.me.lp, [t.me.hand, t.me.monsters.map (·.toCard), t.me.extra, t.me.grave].map fun l => l.map (·.name));
+    let c := doubleFusion; let k := elementalHEROSparkman; let w := elementalHEROAvian;
+    let b := elementalHEROBurstinatrix;
+    let f := fun (e : Nat) hs fs => Action.choose (some (.fusion e hs fs false .main));
+    let x := [elementalHEROFlameWingman, elementalHEROShiningFlareWingman, elementalHERONovaMaster];
+    let u := [Action.activate 0 none, .pass, .pass];
+    [see (s 2000 [c, w, b, k] [] x) (u ++ [f 0 [0, 1] [], f 0 [0] [0]]),
+      see (s 2000 [c, w, b, k] [] x) (u ++ [f 0 [0, 1] [], .choose none]),
+      see (s 2000 [c, w, b, k] [] x) (u ++ [f 2 [1, 2] []]),
+      see (s 2000 [c, w, b, k] [] x) (u ++ [f 2 [1, 2] [], f 0 [0] [0]]),
+      see (s 400 [c, w, b, k] [] x) [.activate 0 none],
+      see (s 2000 [c, w, k] [] x) [.activate 0 none],
+      see (s 2000 [c, c, w, b, k] [] x)
+        (u ++ [f 0 [1, 2] [], .choose none, .activate 0 none, .pass, .pass, f 0 [0] [0]])] =
+    [some (1500, [[], ["元素英雄 闪光火焰翼侠"], ["元素英雄 新星主"], ["元素英雄 羽翼侠", "元素英雄 爆热女郎", "二重融合", "元素英雄 电光侠",
+      "元素英雄 火焰翼侠"]]), some (1500, [["元素英雄 电光侠"], ["元素英雄 火焰翼侠"], ["元素英雄 闪光火焰翼侠", "元素英雄 新星主"], ["元素英雄 羽翼侠",
+      "元素英雄 爆热女郎", "二重融合"]]), some (1500, [["元素英雄 羽翼侠"], ["元素英雄 新星主"], ["元素英雄 火焰翼侠", "元素英雄 闪光火焰翼侠"],
+      ["元素英雄 爆热女郎", "元素英雄 电光侠", "二重融合"]]), none, none, none, some (1000, [[], ["元素英雄 闪光火焰翼侠"], ["元素英雄 新星主"],
+      ["元素英雄 羽翼侠", "元素英雄 爆热女郎", "二重融合", "元素英雄 电光侠", "元素英雄 火焰翼侠", "二重融合"]])] := by decide +kernel
+
+/-- 暗黑融合：只能融合召唤恶魔族怪兽；那只怪兽这个回合不能成为对方的效果的对象（强制脱出装置只能对着别的怪兽），用融合出来的可以；不取对象的神圣防护罩 -反射镜力- 照样破坏它。
+结果是（自己的手卡、怪兽、墓地和对方的墓地） -/
+theorem puzzle749_dark_rules :
+    let s := fun (h m : List Card) (o : List SetCard) => State.setup
+      { hand := h, monsters := m.map (·.toMonster), extra := [soulHunter, gemKnightZirconia] }
+      { hand := [hyo], spellTraps := o };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      [t.me.hand, t.me.monsters.map (·.toCard), t.me.grave, t.opp.grave].map fun l => l.map (·.name);
+    let c := darkFusion; let k := lordOfTheLamp; let i := invaderFromAnotherDimension;
+    let o := [compulsoryEvacuationDevice.toSet];
+    let u := [Action.activate 0 none, .pass, .pass, .choose (some (.fusion 0 [0] [0] false .main)), .toBattle, .pass];
+    let d := fun j => Action.activateSet 0 (some (.monster .mine j));
+    [see (s [c, k] [i] o) (u ++ [d 0]), see (s [c, k] [i, axeRaider] o) (u ++ [d 0, .pass, .pass]),
+      see (s [c, k] [i, axeRaider] o) (u ++ [d 1]), see (s [polymerization, k] [i] o) (u ++ [d 0, .pass, .pass]),
+      see (s [c, k] [i] [mirrorForce.toSet]) (u ++ [.pass, .attack 0 none, .pass, .activateSet 0 none, .pass, .pass]),
+      see (s [c, gemKnightGarnet, alphaTheMagnetWarrior] [] o) [.activate 0 none]] =
+    [none, some [["巨斧袭击者"], ["狩魂魔人"], ["神灯魔人", "来自异次元的侵略者", "暗黑融合"], ["强制脱出装置"]], none, some [[], [], ["神灯魔人",
+      "来自异次元的侵略者", "融合"], ["强制脱出装置"]], some [[], [], ["神灯魔人", "来自异次元的侵略者", "暗黑融合", "狩魂魔人"], ["神圣防护罩 -反射镜力-"]],
+      none] := by decide +kernel
+
+/-- 电子负载融合：场上的、除外的电子龙回到卡组（包含场上当作电子龙的原始电子龙，除外的原始电子龙不当作），手卡的不行；这个回合只有融合召唤的怪兽能攻击，
+攻击宣言时发动的话，别的怪兽正在进行的攻击也停下来；只能融合召唤以电子龙为素材的怪兽；1 回合只能发动 1 张。
+电子暗黑冲击！要的铠黑龙-电子暗黑龙还没有导入，不能发动。结果是（对方的基本分，自己的手卡、怪兽、卡组、墓地、除外的卡） -/
+theorem puzzle749_cyber_rules :
+    let s := fun (h m b x : List Card) => State.setup
+      { hand := h, monsters := m.map (·.toMonster), banished := b, extra := x, deck := [haniwa] }
+      { monsters := [hyo.toMonster] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      (t.opp.lp, [t.me.hand, t.me.monsters.map (·.toCard), t.me.deck, t.me.grave, t.me.banished].map fun l =>
+        l.map (·.name));
+    let c := cyberloadFusion; let d := cyberDragon; let x := [cyberTwinDragon]; let e := protoCyberDragon;
+    let f := fun fs xs => [Action.activate 0 none, .pass, .pass, .choose (some (.fusion 0 [] fs false .main xs))];
+    let b := [Action.toBattle, .pass, .pass]; let p := [Action.pass, .pass, .pass, .pass];
+    [see (s [c] [d] [d] x) (f [0] [3]), see (s [c] [d, e] [] x) (f [0, 1] []),
+      see (s [c] [] [d, haniwa, d] x) (f [] [3, 15]),
+      see (s [c, d] [d] [] x) [.activate 0 none], see (s [c] [d] [e] x) [.activate 0 none],
+      see (s [c] [axeRaider, d] [d] x) (f [1] [3] ++ b ++ [.attack 0 (some 0)]),
+      see (s [c] [axeRaider, d] [d] x) (f [1] [3] ++ b ++ [.attack 1 (some 0)] ++ p),
+      see (s [c] [axeRaider, d] [d] x)
+        (b ++ [.attack 0 (some 0), .activate 0 none, .pass, .pass, .choose (some (.fusion 0 [] [1] false .main [3]))]),
+      see (s [c] [oniTankT34, spearDragon] [] [panzerDragon]) [.activate 0 none],
+      see (s [cyberdarkImpact] [d] [d] x) [.activate 0 none],
+      see (s [c, c] [d, d] [d, d] (x ++ x)) (f [0] [3] ++ [.activate 0 none])] =
+    [some (8000, [[], ["电子双生龙"], ["埴轮", "电子龙", "电子龙"], ["电子负载融合"], []]), some (8000, [[], ["电子双生龙"], ["埴轮",
+      "电子龙", "原始电子龙"], ["电子负载融合"], []]), some (8000, [[], ["电子双生龙"], ["埴轮", "电子龙", "电子龙"], ["电子负载融合"], ["埴轮"]]),
+      none, none, none, some (6000, [[], ["巨斧袭击者", "电子双生龙"], ["埴轮", "电子龙", "电子龙"], ["电子负载融合"], []]), some (8000,
+      [[], ["巨斧袭击者", "电子双生龙"], ["埴轮", "电子龙", "电子龙"], ["电子负载融合"], []]), none, none, none] := by decide +kernel
+
+/-- 融合命运只能融合召唤以「命运英雄」怪兽为素材的怪兽，D-融合的素材都要是「命运英雄」怪兽，所以都不能融合召唤幽冥女郎（影雾女郎和暗属性的命运英雄 扣杀人），普通的融合可以 -/
+theorem puzzle749_destiny_rules :
+    let s := fun (h m d : List Card) (o : List SetCard) => State.setup
+      { hand := h, monsters := m.map (·.toMonster), deck := d, extra := [elementalHEROEscuridao], spellTraps := o }
+      { monsters := [hyo.toMonster] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      [t.me.hand, t.me.monsters.map (·.toCard), t.me.deck, t.me.grave].map fun l => l.map (·.name);
+    let k := elementalHEROShadowMist; let d := destinyHERODunker;
+    [see (s [fusionDestiny, k, d] [] [k, d] []) [.activate 0 none],
+      see (s [] [k, d] [] [dFusion.toSet]) [.activateSet 0 none],
+      see (s [] [d, d] [] [dFusion.toSet]) [.activateSet 0 none],
+      see (s [polymerization, k, d] [] [] [])
+        [.activate 0 none, .pass, .pass, .choose (some (.fusion 0 [0, 1] [] false .main))]] =
+    [none, none, none, some [[], ["元素英雄 幽冥女郎"], [], ["元素英雄 影雾女郎", "命运英雄 扣杀人", "融合"]]] := by decide +kernel
+
+/-! ## 残局 750：烙印融合
+
+自己手卡有烙印融合（自己的手卡·卡组·场上的怪兽 2 只作为融合素材，把以「阿不思的落胤」为融合素材的 1 只融合怪兽融合召唤），卡组有阿不思的落胤、电光侠（光属性）和埴轮，
+额外卡组有烙印龙 白界龙（攻 2500；融合召唤的话，自己的手卡·场上·墓地的怪兽作为融合素材除外，把 1 只 8 星以下的融合怪兽融合召唤）和幽冥女郎（攻 2500）；对手场上有紫翠玉龙（攻 2000），基本分 3000。
+
+素材都来自卡组；它们到了墓地，又作为白界龙的效果的素材除外，融合召唤幽冥女郎：500 + 2500。 -/
+
+def puzzle750 (lp : Nat) : State :=
+  State.setup
+    { hand := [brandedFusion], deck := [fallenOfAlbaz, elementalHEROSparkman, haniwa],
+      extra := [albionTheBrandedDragon, elementalHEROEscuridao] }
+    { lp, monsters := [alexandriteDragon.toMonster] }
+
+theorem puzzle750_line :
+    (puzzle750 3000).isLethal [.activate 0 none, .pass, .pass,
+      .choose (some (.fusion 0 [] [] false .main [4, 10])), .trigger 0 none, .pass, .pass,
+      .choose (some (.fusion 0 [] [] false .main [1, 7])), .toBattle, .pass, .pass, .attack 0 (some 0), .pass,
+      .pass, .pass, .pass, .attack 1 none, .pass, .pass, .pass, .pass] = true := by decide +kernel
+
+theorem puzzle750_wins : (puzzle750 3000).Wins := by win_search
+
+theorem puzzle750_lp3001 : ¬ (puzzle750 3001).Wins := by no_win_search
+
+/-- 烙印融合：素材从卡组、手卡、场上选，正好 2 只，只能是以阿不思的落胤为素材的怪兽，墓地的不行；发动的回合从额外卡组只能特殊召唤融合怪兽：之后不能连接召唤流量幽灵，先连接召唤过也不能发动；从墓地特殊召唤可以。
+结果是（自己的手卡、怪兽、卡组、墓地、除外的卡） -/
+theorem puzzle750_rules :
+    let s := fun (h m g d x : List Card) => State.setup
+      { hand := h, monsters := m.map (·.toMonster), grave := g, deck := d, extra := x } { monsters := [hyo.toMonster] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      [t.me.hand, t.me.monsters.map (·.toCard), t.me.deck, t.me.grave, t.me.banished].map fun l => l.map (·.name);
+    let f := fun hs fs xs => [Action.choose (some (.fusion 0 hs fs false .main xs))];
+    let c := brandedFusion; let a := fallenOfAlbaz; let w := dunamesDarkWitch; let p := [Action.pass, .pass];
+    let u := Action.activate 0 none :: p; let x := [albionTheBrandedDragon, trafficGhost];
+    let l := Action.extraSummon 0 [0, 1, 2] false (.emz false);
+    [see (s [c] [] [] [a, haniwa, w] x) (u ++ f [] [] [4, 16]), see (s [c, a] [] [] [haniwa, w] x) (u ++ f [0] [] [10]),
+      see (s [c, w] [a] [] [haniwa] x) (u ++ f [0] [0] []), see (s [c] [] [a] [w] x) [.activate 0 none],
+      see (s [c] [] [] [elementalHEROSparkman, elementalHEROAvian] [elementalHEROGreatTornado]) [.activate 0 none],
+      see (s [c] [cannonSoldier, geminiElf, battleOx] [] [a, w] (x ++ [gatewayDragon])) (u ++ f [] [] [4, 10] ++ [l]),
+      see (s [c, monsterReborn] [] [axeRaider] [a, w] x)
+        (u ++ f [] [] [4, 10] ++ [.pass, .pass, .pass, .activate 0 (some (.grave .mine 0))] ++ p),
+      see (s [c] [cannonSoldier, geminiElf, battleOx] [] [a, w] [trafficGhost, albionTheBrandedDragon])
+        ([l] ++ p ++ [.activate 0 none])] =
+    [some [[], ["烙印龙 白界龙"], ["埴轮"], ["阿不思的落胤", "神力女武神", "烙印融合"], []], some [[], ["烙印龙 白界龙"], ["埴轮"], ["阿不思的落胤",
+      "神力女武神", "烙印融合"], []], some [[], ["烙印龙 白界龙"], ["埴轮"], ["神力女武神", "阿不思的落胤", "烙印融合"], []], none, none, none,
+      some [[], ["烙印龙 白界龙", "巨斧袭击者"], [], ["阿不思的落胤", "神力女武神", "烙印融合", "死者苏生"], []], none] := by decide +kernel
+
+/-- 烙印龙 白界龙：融合召唤成功的话，手卡·场上（包含它自己）·墓地的怪兽作为素材除外，融合召唤 8 星以下的怪兽；9 星的暗黑魔龙、另一只白界龙、没有凑齐素材都不行；可以不发动 -/
+theorem puzzle750_albion_rules :
+    let s := fun (h m g x : List Card) => State.setup
+      { hand := h, monsters := m.map (·.toMonster), grave := g, extra := albionTheBrandedDragon :: x }
+      { monsters := [hyo.toMonster] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      [t.me.hand, t.me.monsters.map (·.toCard), t.me.grave, t.me.banished].map fun l => l.map (·.name);
+    let f := fun (e : Nat) hs fs xs => [Action.choose (some (.fusion e hs fs false .main xs))];
+    let c := polymerization; let a := fallenOfAlbaz; let w := dunamesDarkWitch; let p := [Action.pass, .pass];
+    let k := elementalHEROSparkman; let t := Action.trigger 0 none; let e := elementalHEROEscuridao;
+    let u := Action.activate 0 none :: p ++ f 0 [0, 1] [] [];
+    [see (s [c, a, k] [] [] [e]) (u ++ [t] ++ p ++ f 0 [] [] [1, 7]),
+      see (s [c, a, w] [] [k] [e]) (u ++ [t] ++ p ++ f 0 [] [0] [1]),
+      see (s [c, a, w, k] [] [] [e]) (u ++ [t] ++ p ++ f 0 [0] [] [1]),
+      see (s [c, a, w] [] [summonedSkull, redEyesBlackDragon] [blackSkullDragon]) (u ++ [t]),
+      see (s [c, a, w] [] [a, w] [albionTheBrandedDragon]) (u ++ [t]),
+      see (s [c, a, w] [] [] [e]) (u ++ [t]), see (s [c, a, k] [] [] [e]) (u ++ [.pass])] =
+    [some [[], ["烙印龙 白界龙", "元素英雄 幽冥女郎"], ["融合"], ["阿不思的落胤", "元素英雄 电光侠"]], some [[], ["元素英雄 幽冥女郎"],
+      ["阿不思的落胤", "神力女武神", "融合"], ["元素英雄 电光侠", "烙印龙 白界龙"]], some [[], ["烙印龙 白界龙", "元素英雄 幽冥女郎"], ["神力女武神",
+      "融合"], ["元素英雄 电光侠", "阿不思的落胤"]], none, none, none, some [[], ["烙印龙 白界龙"], ["阿不思的落胤", "元素英雄 电光侠", "融合"],
+      []]] := by decide +kernel
+
+/-- 白之烙印：素材里要有龙族怪兽；用了阿不思的落胤（手卡·场上·墓地都算）的话，墓地的怪兽也能除外作素材，没有用它的话不行；1 回合 1 次 -/
+theorem puzzle750_white_rules :
+    let s := fun (h m g x : List Card) => State.setup
+      { hand := h, monsters := m.map (·.toMonster), grave := g, extra := x } { monsters := [hyo.toMonster] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      [t.me.hand, t.me.monsters.map (·.toCard), t.me.grave, t.me.banished].map fun l => l.map (·.name);
+    let f := fun (e : Nat) hs fs xs => Action.choose (some (.fusion e hs fs false .main xs));
+    let c := brandedInWhite; let a := fallenOfAlbaz; let u := [Action.activate 0 none, .pass, .pass];
+    let k := elementalHEROSparkman; let x := [elementalHEROEscuridao]; let r := redEyesBlackDragon; let y := opticlops;
+    [see (s [c] [] [a, k] x) (u ++ [f 0 [] [] [1, 7]]), see (s [c, k] [a] [y] x) (u ++ [f 0 [0] [0] []]),
+      see (s [c, k] [a] [y] x) (u ++ [f 0 [0] [] [1]]), see (s [c, k] [y] [] x) [.activate 0 none],
+      see (s [c, k, r] [] [] x) (u ++ [f 0 [0, 1] [] []]), see (s [c, k] [] [r] x) [.activate 0 none],
+      see (s [c, summonedSkull] [a] [r] [blackSkullDragon]) [.activate 0 none],
+      see (s [c, c, k, r, k, r] [] [] (x ++ x)) (u ++ [f 0 [1, 2] [] [], .activate 0 none])] =
+    [some [[], ["元素英雄 幽冥女郎"], ["白之烙印"], ["阿不思的落胤", "元素英雄 电光侠"]], some [[], ["元素英雄 幽冥女郎"], ["红色独眼巨人", "元素英雄 电光侠",
+      "阿不思的落胤", "白之烙印"], []], none, none, some [[], ["元素英雄 幽冥女郎"], ["元素英雄 电光侠", "真红眼黑龙", "白之烙印"], []], none,
+      none, none] := by decide +kernel
+
+/-- 刻魔的咏圣：检索光属性的恶魔族怪兽，那之后丢弃 1 张手卡（刚检索的也行），1 回合 1 次；它在墓地的效果、罗睺星辰、计都星辰、秘异三变联体的产声要的卡还没有导入，都不能发动 -/
+theorem puzzle750_tract_rules :
+    let s := fun (h g d : List Card) (o : List SetCard) => State.setup
+      { hand := h, grave := g, deck := d, extra := [elementalHEROEscuridao], spellTraps := o,
+        monsters := [elementalHEROSparkman.toMonster, opticlops.toMonster] } { monsters := [hyo.toMonster] };
+    let see := fun (a : State) l => (a.run l).map fun t =>
+      [t.me.hand, t.me.deck, t.me.grave].map fun l => l.map (·.name);
+    let c := fiendsmithsTract; let u := [Action.activate 0 none, .pass, .pass];
+    let n := fun i => Action.choose (some (.deck i false)); let q := fun i => Action.choose (some (.discard [i]));
+    [see (s [c, axeRaider] [] [haniwa, fabledKushano] []) (u ++ [n 1, q 0]),
+      see (s [c, axeRaider] [] [haniwa, fabledKushano] []) (u ++ [n 1, q 1]),
+      see (s [c, axeRaider] [] [haniwa, sangan] []) [.activate 0 none], see (s [] [c] [] []) [.activateGrave 0 none],
+      see (s [c, c] [] [fabledKushano, fabledOltro] []) (u ++ [n 0, q 1, .activate 0 none]),
+      see (s [rahuDracotail] [] [haniwa] []) [.activate 0 none],
+      see (s [ketuDracotail] [] [haniwa] []) [.activate 0 none],
+      see (s [] [] [] [myutantCry.toSet]) [.activateSet 0 none]] =
+    [some [["魔轰神 库沙诺"], ["埴轮"], ["刻魔的咏圣", "巨斧袭击者"]], some [["巨斧袭击者"], ["埴轮"], ["刻魔的咏圣", "魔轰神 库沙诺"]], none, none,
+      none, none, none, none] := by decide +kernel
+
 end YuGiOh.Puzzles

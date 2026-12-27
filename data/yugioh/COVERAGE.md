@@ -2,7 +2,7 @@
 
 **由 `scripts/import_yugioh.py generate` 生成，请不要手动修改。**
 
-数据日期 2026-12-05。`YuGiOh/RealCards.lean` 收录了 3006 张卡，占全部 14470 张卡（同一张卡的不同密码算一张）的 20.8%。只收录模型能**精确**表示的卡：判断标准是英文效果文本，而不是人工挑选。
+数据日期 2026-12-05。`YuGiOh/RealCards.lean` 收录了 3062 张卡，占全部 14470 张卡（同一张卡的不同密码算一张）的 21.2%。只收录模型能**精确**表示的卡：判断标准是英文效果文本，而不是人工挑选。
 
 ## 收录的卡
 
@@ -10,10 +10,10 @@
 |---|---|---|---|
 | 通常怪兽 | 691 | 706 | 灵摆怪兽只收录没有灵摆效果的（刻度、发动到灵摆区和灵摆召唤建模了，灵摆效果还没有） |
 | 仪式怪兽 | 21 | 161 | 没有效果的：效果文本只是「可以用……仪式召唤」「只能用仪式魔法卡……仪式召唤」这样的提示；有效果的：去掉这样的提示之后，剩下的部分照效果怪兽的条件判断 |
-| 效果怪兽 | 1344 | 6353 | 效果文本的每一句都是贯穿 / 直接攻击 / 两次攻击 / 按张数上升或下降攻击力 / 给场上的怪兽加减攻击力 / 不会被战斗破坏 / 不能成为效果的对象 / 不会被效果破坏 / 不受……的效果影响 / 看条件和数量的持续的攻击力·守备力变化 / 不能通常召唤、可以盖放 / 解放的怪兽必须是…… / 不受战斗伤害 / 给与或者受到的战斗伤害变成一半 / 只能直接攻击 / 召唤规则的特殊召唤 / 可以作为 2 只的数量解放 / 可以不用解放作召唤 / 只在伤害步骤内的攻击力变化 / 封锁陷阱卡 / 封锁特殊召唤 / 召唤成功时陷阱卡不能发动 / 攻击之后变成守备表示 / 连击 / 不能选择为攻击对象 / 有条件的直接攻击 / 攻击时对方魔法·陷阱卡不能发动 / 召唤的回合不能攻击 / 控制权不能变更的固定写法（封锁特殊召唤的前面可以是「这张卡不能特殊召唤」），或者整段符合一个手坑、从手卡发动的起动效果、诱发效果、起动效果、诱发即时效果的模板（也可以是贯穿 / 直接攻击 / 不能选择为攻击对象加上一个诱发效果）；开头是从墓地除外卡作为代价的召唤规则（前面可以是「这张卡不能通常召唤」）的，其余的部分照样判断；最后一句是在墓地发动的效果（`GraveFx`）的，前面的部分照样判断（可以什么也没有）；有一个从手卡、墓地把自己特殊召唤的效果（`Rise`）的，其余的部分也一样；灵魂怪兽去掉「不能特殊召唤」和结束阶段回到手卡的句子、二重怪兽去掉当作通常怪兽和再度召唤的句子之后，剩下的部分照样判断 |
-| 额外卡组的怪兽 | 219 | 2224 | 不含灵摆怪兽；第一行的素材符合一个模板（融合：卡名、系列、种族、属性、攻击力 / 守备力的上限、通常怪兽；同调：1 只调整 + n 只（以上）调整以外的怪兽；超量：同样等级的怪兽 n 只（以上）；连接：怪兽 n 只（以上）），开头可以是「必须融合（同调、超量、连接）召唤」「这张卡的融合召唤不用上记的卡不能进行」这样的召唤条件，其余的部分和效果怪兽的条件一样 |
-| 魔法卡 | 443 | 2921 | 通常、速攻、永续、装备、场地、仪式魔法：效果文本整段符合一个模板（仪式魔法：仪式召唤收录了的仪式怪兽，或者某个属性的任意仪式怪兽；最后可以再有一个在墓地发动的效果，或者一个这张卡离场时诱发的效果；永续、场地魔法还可以有在场上发动的效果，`FieldFx`） |
-| 陷阱卡 | 288 | 2105 | 通常、反击、永续陷阱：效果文本整段符合一个模板（最后可以再有一个在墓地发动的效果，或者一个这张卡离场时诱发的效果；永续陷阱还可以有在场上发动的效果，`FieldFx`） |
+| 效果怪兽 | 1354 | 6353 | 效果文本的每一句都是贯穿 / 直接攻击 / 两次攻击 / 按张数上升或下降攻击力 / 给场上的怪兽加减攻击力 / 不会被战斗破坏 / 不能成为效果的对象 / 不会被效果破坏 / 不受……的效果影响 / 看条件和数量的持续的攻击力·守备力变化 / 不能通常召唤、可以盖放 / 解放的怪兽必须是…… / 不受战斗伤害 / 给与或者受到的战斗伤害变成一半 / 只能直接攻击 / 召唤规则的特殊召唤 / 可以作为 2 只的数量解放 / 可以不用解放作召唤 / 只在伤害步骤内的攻击力变化 / 封锁陷阱卡 / 封锁特殊召唤 / 召唤成功时陷阱卡不能发动 / 攻击之后变成守备表示 / 连击 / 不能选择为攻击对象 / 有条件的直接攻击 / 攻击时对方魔法·陷阱卡不能发动 / 召唤的回合不能攻击 / 控制权不能变更的固定写法（封锁特殊召唤的前面可以是「这张卡不能特殊召唤」），或者整段符合一个手坑、从手卡发动的起动效果、诱发效果、起动效果、诱发即时效果的模板（也可以是贯穿 / 直接攻击 / 不能选择为攻击对象加上一个诱发效果）；开头是从墓地除外卡作为代价的召唤规则（前面可以是「这张卡不能通常召唤」）的，其余的部分照样判断；最后一句是在墓地发动的效果（`GraveFx`）的，前面的部分照样判断（可以什么也没有）；有一个从手卡、墓地把自己特殊召唤的效果（`Rise`）的，其余的部分也一样；灵魂怪兽去掉「不能特殊召唤」和结束阶段回到手卡的句子、二重怪兽去掉当作通常怪兽和再度召唤的句子之后，剩下的部分照样判断 |
+| 额外卡组的怪兽 | 221 | 2224 | 不含灵摆怪兽；第一行的素材符合一个模板（融合：卡名、系列、种族、属性、攻击力 / 守备力的上限、通常怪兽；同调：1 只调整 + n 只（以上）调整以外的怪兽；超量：同样等级的怪兽 n 只（以上）；连接：怪兽 n 只（以上）），开头可以是「必须融合（同调、超量、连接）召唤」「这张卡的融合召唤不用上记的卡不能进行」这样的召唤条件，其余的部分和效果怪兽的条件一样 |
+| 魔法卡 | 483 | 2921 | 通常、速攻、永续、装备、场地、仪式魔法：效果文本整段符合一个模板（仪式魔法：仪式召唤收录了的仪式怪兽，或者某个属性的任意仪式怪兽；最后可以再有一个在墓地发动的效果，或者一个这张卡离场时诱发的效果；永续、场地魔法还可以有在场上发动的效果，`FieldFx`） |
+| 陷阱卡 | 292 | 2105 | 通常、反击、永续陷阱：效果文本整段符合一个模板（最后可以再有一个在墓地发动的效果，或者一个这张卡离场时诱发的效果；永续陷阱还可以有在场上发动的效果，`FieldFx`） |
 
 ### 仪式怪兽
 
@@ -225,6 +225,7 @@
 | 荷鲁斯之黑炎龙 LV6 | Horus the Black Flame Dragon LV6 | 6 | 2300 / 1600 | 这张卡不受魔法卡的效果影响 |
 | 荷鲁斯的仆人 | Horus' Servant | 1 | 100 / 100 | 场上表侧表示的 `{ series := some "Horus the Black Flame Dragon" }` 怪兽不能成为对方的效果的对象 |
 | 超级流星 | Hoshiningen | 2 | 500 / 700 | 场上表侧表示的 `{ attrs := [.light] }` 怪兽攻击力上升 500，场上表侧表示的 `{ attrs := [.dark] }` 怪兽攻击力下降 400 |
+| 甲虫合体 六虫锹甲斗士 | Humongous Hive Hegemon - Zexstagger | 8 | 1500 / 2600 | 场上每有 1 只 `{ races := [.insect] }` 怪兽（这张卡以外）攻击力上升 300、把自己特殊召唤的效果 |
 | 地狱大百足 | Hundred-Footed Horror | 7 | 2600 / 1300 | 只有对方场上有怪兽的场合，这张卡可以不用解放作召唤、用这个方法出场的话，原本的攻击力·守备力变成 1300/1300 |
 | 因幡之白兔 | Inaba White Rabbit | 3 | 700 / 500 | 不能特殊召唤、只能直接攻击 |
 | 稻荷火 | Inari Fire | 4 | 1500 / 200 | 这张卡在自己场上只能有 1 张表侧表示存在、召唤规则的特殊召唤（自己场上有表侧表示的 `{ races := [.spellcaster] }` 怪兽） |
@@ -574,8 +575,10 @@
 | 大和神 | Yamato-no-Kami | 6 | 2200 / 1200 | 不能通常召唤、只能用召唤规则特殊召唤、召唤规则的特殊召唤（从自己墓地除外 `[{ only := some .spirit }]`） |
 | 八汰乌 | Yata-Garasu | 2 | 200 / 100 | 不能特殊召唤 |
 | 暗黑英雄 尸魔侠 | Zombyra the Dark | 4 | 2100 / 500 | 不能直接攻击 |
+| 古代的机械猎犬 | Ancient Gear Hunting Hound | 3 | 1000 / 1000 | 这张卡攻击的场合，对方直到伤害步骤结束时魔法·陷阱卡不能发动 |
 | 野蛮人0号 | Battleguard Cadet | 1 | 50 / 100 | 自己场上表侧表示的 `{ series := some "Battleguard", side := some .mine }` 怪兽攻击力上升 500 |
 | 混沌战士 -开辟的使者- | Black Luster Soldier - Envoy of the Beginning | 8 | 3000 / 2500 | 不能通常召唤、召唤规则的特殊召唤（从自己墓地除外 `[{ attrs := [.light] }, { attrs := [.dark] }]`） |
+| 机光龙-电子龙 | Cyber Dragon, the Luminous Mech Dragon | 5 | 2100 / 1600 | 召唤规则的特殊召唤（自己场上没有怪兽） |
 | 怨念之魂 业火 | Goka, the Pyre of Malice | 6 | 2200 / 1900 | 召唤规则的特殊召唤（自己场上有表侧表示的 `{ attrs := [.fire] }` 怪兽） |
 | 鹰身女王 | Harpie Queen | 4 | 1900 / 1200 | 这张卡在场上存在的场合，卡名当作「鹰身女郎」使用、这张卡在墓地存在的场合，卡名当作「鹰身女郎」使用 |
 | 绿光之宣告者 | Herald of Green Light | 2 | 300 / 500 | 手卡发动的代价还有 `.discard 1 { races := [.fairy] }` |
@@ -1031,17 +1034,20 @@
 | 妖仙兽 凶旋岚 | Yosenju Magat | 6 | 2000 / 100 | 通常召唤成功时 | `.summonCard .deck { series := some "Yosenju", except := ["妖仙兽 凶旋岚"] } none` | 是 |  |  |
 | 雷帝 扎博尔格 | Zaborg the Thunder Monarch | 5 | 2400 / 1000 | 通常召唤成功时 | `.destroyMonster { faceDown := true }` |  |  |  |
 | 刷拉拉骑士 | Zubaba Knight | 3 | 1600 / 900 | 攻击的伤害步骤开始时，攻击对象是表侧守备表示的怪兽 | `.destroyFoe [.defense, .faceDown] { faceDown := true }` |  |  |  |
+| 狱炎诅咒之龙 | Curse of Dragonfire | 5 | 2000 / 1500 | 通常召唤、特殊召唤成功时 | `.destroyCards [{ monsters := false, card := some { sort := .spell (some .field) } }] false` | 是 |  |  |
 | 死亡骆驼 | Des Lacooda | 3 | 500 / 600 | 反转召唤成功时 | `.draw 1` |  |  |  |
 | 魊影的守人 伊诺克 | Eanoc, Sentry of the Ghoti | 6 | 2100 / 0 | 通常召唤、特殊召唤成功时 | `.reborn { races := [.fish], maxLevel := 4 } true (neg := true) (pile := .banished)` | 是 | 按卡名 |  |
 | 我我我妹妹 | Gagaga Sister | 2 | 200 / 800 | 通常召唤成功时 | `.search { series := some "Gagaga", sort := .spellTrap } false` | 是 |  | 是 |
 | 银河召唤师 | Galaxy Summoner | 4 | 1600 / 1400 | 通常召唤、特殊召唤成功时 | `.reborn { series := some "Photon", orSeries := some "Galaxy", except := ["银河召唤师"] } true` | 是 | 按卡名 |  |
 | 番兵石人 | Golem Sentry | 4 | 800 / 1800 | 反转召唤成功时 | `.bounce { spellTraps := false, side := some .opp }` |  |  |  |
+| 花骑士团的骏马 | Horse of the Floral Knights | 3 | 400 / 800 | 通常召唤、特殊召唤成功时 | `.search { attrs := [.light], series := some "Noble Knight" } false` | 是 | 按卡名 |  |
 | 花花矮蛋 | Humpty Grumpty | 3 | 1400 / 0 | 反转召唤成功时 | `.grow { n := 800 }` |  |  |  |
 | 链·修理工 | Iron Chain Repairman | 4 | 1600 / 1200 | 战斗破坏对方怪兽送去墓地时 | `.damage 300 0` |  |  |  |
 | 朱罗纪暴龙 | Jurrac Tyrannus | 7 | 2500 / 1400 | 战斗破坏对方怪兽送去墓地时 | `.grow { n := 300 }` |  |  |  |
 | 美杜莎蠕虫 | Medusa Worm | 2 | 500 / 600 | 反转召唤成功时 | `.destroyMonster { side := some .opp, faceDown := true }` |  |  |  |
 | 自然栗子 | Naturia Marron | 3 | 1200 / 700 | 通常召唤成功时 | `.dump { series := some "Naturia" }` | 是 |  | 是 |
 | 闪闪妖@火灵天星 | Pikari @Ignister | 4 | 1200 / 600 | 通常召唤、特殊召唤成功时 | `.search { series := some "A.I.", sort := .spellTrap } false` | 是 | 按卡名 |  |
+| 幻奏的歌姬 索普拉诺 | Soprano the Melodious Songstress | 4 | 1400 / 1400 | 特殊召唤成功时 | `.recover { series := some "Melodious", except := ["幻奏的歌姬 索普拉诺"] }` | 是 | 按卡名 | 是 |
 | 隐形鸟 | Stealth Bird | 3 | 700 / 1700 | 反转召唤成功时 | `.damage 1000 0` |  |  |  |
 | 蝗虫的军势 | Swarm of Locusts | 3 | 1000 / 500 | 反转召唤成功时 | `.destroyCard { monsters := false, side := some .opp }` |  |  |  |
 | 圣甲虫群 | Swarm of Scarabs | 3 | 500 / 1000 | 反转召唤成功时 | `.destroyMonster { side := some .opp, faceDown := true }` |  |  |  |
@@ -1209,8 +1215,10 @@
 | 大和神 | Yamato-no-Kami | 6 | 2200 / 1200 | 战斗破坏对方怪兽时 | `.destroyCard { monsters := false, side := some .opp }` | 是 |  |  |
 | 八汰乌 | Yata-Garasu | 2 | 200 / 100 | 给与对方战斗伤害时 | `.later` |  |  |  |
 | 暗黑英雄 尸魔侠 | Zombyra the Dark | 4 | 2100 / 500 | 战斗破坏对方怪兽时 | `.grow { up := false, n := 200 }` |  |  |  |
+| 古代的机械猎犬 | Ancient Gear Hunting Hound | 3 | 1000 / 1000 | 通常召唤成功时 | `.damage 600 0` |  |  |  |
 | 野蛮人0号 | Battleguard Cadet | 1 | 50 / 100 | 通常召唤、特殊召唤成功时 | `.search { name := some "蛮族的狂宴LV5", sort := .spell none } false` | 是 | 按卡名 |  |
 | 混沌战士 -开辟的使者- | Black Luster Soldier - Envoy of the Beginning | 8 | 3000 / 2500 | 战斗破坏对方怪兽时 | `.encore` | 是 |  | 是 |
+| 机光龙-电子龙 | Cyber Dragon, the Luminous Mech Dragon | 5 | 2100 / 1600 | 特殊召唤成功时 | `.pump { f := { side := some .opp, fx := true }, n := 0, negate := true }` | 是 | 按卡名 |  |
 | 怨念之魂 业火 | Goka, the Pyre of Malice | 6 | 2200 / 1900 | 用自己的召唤规则特殊召唤成功时 | `.destroyMonster { attrs := [.fire], side := some .mine }` |  |  |  |
 | 破灭之女神 露茵 | Ruin, Queen of Oblivion | 8 | 2300 / 2000 | 战斗破坏对方怪兽时 | `.encore` | 是 |  | 是 |
 | 黑龙之圣骑士 | Paladin of Dark Dragon | 4 | 1900 / 1200 | 攻击的伤害步骤开始时，攻击对象是守备表示的怪兽 | `.destroyFoe [.defense, .faceDown] { faceDown := true }` |  |  |  |
@@ -1291,6 +1299,7 @@
 | 光鳞飞鱼 | Golden Flying Fish | 4 | 1700 / 1000 | 解放 1 只 `{ races := [.fish], faceDown := true, others := true }` | `.trig (.destroyCard {})` |  |  |
 | 守墓的重炮手 | Gravekeeper's Cannonholder | 4 | 1400 / 1200 | 解放 1 只 `{ series := some "Gravekeeper's", faceDown := true, notNames := ["守墓的重炮手"] }` | `.trig (.damage 700 0)` |  |  |
 | 守墓的末裔 | Gravekeeper's Descendant | 4 | 1500 / 1200 | 解放 1 只 `{ series := some "Gravekeeper's", others := true }` | `.trig (.destroyCard { side := some .opp })` |  |  |
+| 守墓的灵术师 | Gravekeeper's Spiritualist | 4 | 1500 / 1500 |  | `.trig (.fusion { races := [.spellcaster] } { me := true, kind := .monster })` | 按卡名 | 场上有「王家长眠之谷」 |
 | 重力击龙 | Gravi-Crush Dragon | 6 | 2400 / 1200 | 把场上的 1 张卡 `{ sort := .spell (some .continuous) }` 送去墓地 | `.trig (.destroyMonster { side := some .opp, faceDown := true })` |  |  |
 | 灰翼龙 | Gray Wing | 3 | 1300 / 700 | 丢弃 1 张手卡 | `.trig .twice` |  |  |
 | 奈芙提斯之引导者 | Hand of Nephthys | 2 | 600 / 600 | 解放这张卡和 1 只 `{ faceDown := true }` | `.trig (.summonCard .handOrDeck { name := some "奈芙提斯之凤凰神" } none)` |  |  |
@@ -1359,17 +1368,20 @@
 | 哈·迪斯的使魔 | Winged Minion | 2 | 700 / 700 | 这张卡 | `.trig (.pump { f := { races := [.fiend] }, n := 700, dfn := true })` |  |  |
 | 魔女术工匠·宝石女巫 | Witchcrafter Edel | 5 | 2000 / 2300 | 这张卡 | `.trig (.reborn { races := [.spellcaster], except := ["魔女术工匠·宝石女巫"] } false)` | 按卡名 |  |
 | 腾塔克尔斯异虫 | Worm Tentacles | 4 | 1700 / 700 | 除外自己墓地 1 只怪兽 `{ races := [.reptile], series := some "Worm" }` | `.trig .twice` | 是 |  |
+| 狱炎诅咒之龙 | Curse of Dragonfire | 5 | 2000 / 1500 |  | `.trig (.fusion {} { stocks := [{ srcs := [.field] }], me := true, kind := .monster })` | 是 |  |
 | 死亡骆驼 | Des Lacooda | 3 | 500 / 600 |  | `.trig .turnSet` | 是 |  |
 | 魊影的守人 伊诺克 | Eanoc, Sentry of the Ghoti | 6 | 2100 / 0 | 除外手卡、场上的 1 张卡 `{ races := [.fish] }` | `.trig (.search { series := some "Ghoti", sort := .trap none } false)` | 按卡名 |  |
 | 我我我妹妹 | Gagaga Sister | 2 | 200 / 800 |  | `.trig (.setStat { who := (.one { side := some .mine, minLevel := 1, others := true, series := some "Gagaga" }), val := .same, atk := false, lv := some .sum })` | 按卡名 |  |
 | 银河召唤师 | Galaxy Summoner | 4 | 1600 / 1400 |  | `.trig (.setStat { who := (.one { attrs := [.light], side := some .mine, minLevel := 1, others := true }), val := .same, atk := false, lv := some (.op (.to 4)), lvMoves := true })` | 按卡名 |  |
 | 番兵石人 | Golem Sentry | 4 | 800 / 1800 |  | `.trig .turnSet` | 是 |  |
+| 花骑士团的骏马 | Horse of the Floral Knights | 3 | 400 / 800 |  | `.trig (.fusion {} { me := true, kind := .monster })` | 是 |  |
 | 花花矮蛋 | Humpty Grumpty | 3 | 1400 / 0 |  | `.trig .turnSet` | 是 |  |
 | 链·修理工 | Iron Chain Repairman | 4 | 1600 / 1200 |  | `.trig (.reborn { series := some "Iron Chain", maxLevel := 4, except := ["链·修理工"] } false)` | 是 | 这张卡不能攻击 |
 | 朱罗纪暴龙 | Jurrac Tyrannus | 7 | 2500 / 1400 | 解放 1 只 `{ races := [.dinosaur], faceDown := true, others := true }` | `.trig (.grow { n := 500 })` |  |  |
 | 美杜莎蠕虫 | Medusa Worm | 2 | 500 / 600 |  | `.trig .turnSet` | 是 |  |
 | 自然栗子 | Naturia Marron | 3 | 1200 / 700 |  | `.trig (.graves { fs := [({ series := some "Naturia" }, 2)], to := .deck, all := true })`，接着处理 `{ did := .returned, wait := true, next := .fx (.draw 1), deck := 1 }` | 是 |  |
 | 闪闪妖@火灵天星 | Pikari @Ignister | 4 | 1200 / 600 |  | `.trig (.setStat { who := (.one { side := some .mine, minLevel := 1, series := some "@Ignister" }), val := .same, atk := false, lv := some (.op (.to 4)), lvMoves := true })` | 按卡名 |  |
+| 幻奏的歌姬 索普拉诺 | Soprano the Melodious Songstress | 4 | 1400 / 1400 |  | `.trig (.fusion { series := some "Melodious" } { stocks := [{ srcs := [.field] }], me := true, kind := .monster })` | 是 |  |
 | 隐形鸟 | Stealth Bird | 3 | 700 / 1700 |  | `.trig .turnSet` | 是 |  |
 | 蝗虫的军势 | Swarm of Locusts | 3 | 1000 / 500 |  | `.trig .turnSet` | 是 |  |
 | 圣甲虫群 | Swarm of Scarabs | 3 | 500 / 1000 |  | `.trig .turnSet` | 是 |  |
@@ -1394,6 +1406,7 @@
 | 堕天使 杰拉特 | Darklord Zerato | 8 | 2800 / 2300 | 丢弃 1 张手卡 `{ attrs := [.dark] }` | `.trig (.destroyMonsters false true { faceDown := true })` |  |  |
 | 荒漠龙卷怪 | Desert Twister | 6 | 2300 / 2000 | 丢弃 1 张手卡 | `.trig (.destroySpellTrap)` | 是 |  |
 | 空牙团的击手 砰帕 | Donpa, Marksman Fur Hire | 2 | 500 / 1000 |  | `.trig (.summonCard .hand { series := some "Fur Hire", except := ["空牙团的击手 砰帕"] } none)` | 按卡名 |  |
+| 恐龙底座 | Dyna Base | 4 | 0 / 2100 |  | `.trig (.fusion {} { me := true, kind := .monster })` | 按卡名 |  |
 | 紫炎的老中 缘 | Enishi, Shien's Chancellor | 6 | 2200 / 1200 |  | `.trig (.destroyCard { spellTraps := false, faceDown := false })` | 是 | 这张卡不能攻击 |
 | 冰炎之双龙 | Frost and Flame Dragon | 6 | 2300 / 2000 | 丢弃 1 张手卡 | `.trig (.destroyMonster { faceDown := true })` | 是 |  |
 | 关口龙 | Gateway Dragon | 4 | 1600 / 1400 |  | `.trig (.summonCard .hand { attrs := [.dark], races := [.dragon], maxLevel := 4 } none)` | 是 |  |
@@ -1432,8 +1445,10 @@
 | 树海的射手 | Woodland Archer | 3 | 1400 / 1300 | 这张卡 | `.trig (.search { only := some .gemini } false)` |  |  |
 | 异虫王 | Worm King | 8 | 2700 / 1100 | 解放 1 只 `{ races := [.reptile], series := some "Worm", faceDown := true }` | `.trig (.destroyCard { side := some .opp })` |  |  |
 | XX-剑士 福特罗尔 | XX-Saber Faultroll | 6 | 2400 / 1800 |  | `.trig (.reborn { series := some "X-Saber", maxLevel := 4 } false)` | 是 |  |
+| 古代的机械猎犬 | Ancient Gear Hunting Hound | 3 | 1000 / 1000 |  | `.trig (.fusion { series := some "Ancient Gear" } { kind := .monster })` | 是 |  |
 | 野蛮人0号 | Battleguard Cadet | 1 | 50 / 100 | 这张卡 | `.trig (.summonCard .hand { races := [.warrior], minLevel := 8, maxLevel := 8 } none)` | 按卡名 |  |
 | 混沌战士 -开辟的使者- | Black Luster Soldier - Envoy of the Beginning | 8 | 3000 / 2500 |  | `.trig (.destroyMonster { faceDown := true } true)` | 是 | 这张卡不能攻击 |
+| 机光龙-电子龙 | Cyber Dragon, the Luminous Mech Dragon | 5 | 2100 / 1600 |  | `.trig (.fusion { races := [.machine] } { me := true, kind := .monster })` | 按卡名 |  |
 | 怨念之魂 业火 | Goka, the Pyre of Malice | 6 | 2200 / 1900 | 解放 1 只 `{ attrs := [.fire], faceDown := true, others := true }` | `.trig (.grow { n := 500 })` |  |  |
 | 终焉之王 迪米斯 | Demise, King of Armageddon | 8 | 2400 / 2000 | 2000 基本分 | `.trig (.sweep { monsters := true, others := true })` |  |  |
 | 黑龙之圣骑士 | Paladin of Dark Dragon | 4 | 1900 / 1200 | 这张卡 | `.trig (.summonCard .handOrDeck { series := some "Red-Eyes" } none)` | 按卡名 |  |
@@ -1487,6 +1502,7 @@
 | 超次元机器人 银河破坏王 | Superdimensional Robot Galaxy Destroyer | 10 阶 | 5000 / 2000 | 取除 1 个超量素材 | `.trig (.sweep { mine := false })` | 是 | 对方不能对应发动魔法·陷阱卡 |
 | 超重型炮塔列车 古斯塔夫最大炮 | Superdreadnought Rail Cannon Gustav Max | 10 阶 | 3000 / 3000 | 取除 1 个超量素材 | `.trig (.damage 2000 0)` | 是 |  |
 | 雷霆终结龙 | Thunder End Dragon | 8 阶 | 3000 / 2000 | 取除 1 个超量素材 | `.trig (.destroyMonsters true true { faceDown := true, others := true })` | 是 |  |
+| 宝石骑士·幽晶原核 | Gem-Knight Phantom Quartz | LINK-2（↙↘） | 1450 | 1000 基本分 | `.trig (.fusion { series := some "Gem-Knight" } { stocks := [{ srcs := [.grave, .banished], to := .deck }], lim := .noDirect, kind := .monster })` | 按卡名 |  |
 | 调皮宝贝喔喔鸡 | Prank-Kids Dodo-Doodle-Doo | LINK-2（⬅⬇） | 2000 | 这张卡 | `.trig (.graves { fs := [({ series := some "Prank-Kids", sort := .any, only := some .noLink }, 2)], differ := true })` | 按卡名 |  |
 | 飞溅闪屏法师 | Splash Mage | LINK-2（↗↘） | 1100 |  | `.trig (.reborn { races := [.cyberse] } true (neg := true))`，接着处理 `{ next := .fx (.swear { noSpecial := true, spExcept := some { races := [.cyberse] } }) }` | 按卡名 |  |
 
@@ -1526,8 +1542,10 @@
 | 失乐之魔女 | Condemned Witch | 4 | 100 / 2000 | 没有条件 | `.summonCard .deck { races := [.fairy], minLevel := 4, maxLevel := 4, except := ["失乐之魔女"] } none` | 解放这张卡 | 按卡名 | 对方回合、主要阶段 |
 | 电磁石战士γ | Gamma The Electromagnet Warrior | 3 | 800 / 2000 | 没有条件 | `.summonCard .deck { series := some "Magnet Warrior", minLevel := 4, maxLevel := 4 } none` | 解放这张卡 |  | 对方回合 |
 | 废品栗子球 | Junkuriboh | 1 | 300 / 200 | 对方的要给与自己伤害的卡、卡的效果发动时 | `.negateActivation {}` | 把这张卡送去墓地 |  |  |
+| 赫之圣女 卡尔特西娅 | Blazing Cartesia, the Virtuous | 4 | 1500 / 1500 | 没有条件 | `.fusion { minLevel := 8 } { kind := .monster }` |  | 按卡名 | 主要阶段 |
 | 青眼光龙 | Blue-Eyes Shining Dragon | 10 | 3000 / 2500 | 以这张卡为对象的卡、卡的效果发动时（伤害步骤除外） | `.negateActivation { spare := true, soft := true }` |  |  | 以这张卡为对象 |
 | 恐龙摔跤手·潘克拉辛角龙 | Dinowrestler Pankratops | 7 | 2600 / 0 | 没有条件 | `.destroyCard { side := some .opp }` | 解放 1 只 `{ series := some "Dinowrestler", faceDown := true }` | 按卡名 |  |
+| 黄金荣耀-滚球手 | Gold Pride - Roller Baller | 5 | 1800 / 1600 | 没有条件 | `.fusion { series := some "Gold Pride" } { kind := .monster }` |  | 按卡名 | 主要阶段 |
 | 白之圣女 艾克莉西娅 | Incredible Ecclesia, the Virtuous | 4 | 1500 / 1500 | 没有条件 | `.summonCard .handOrDeck { series := some "Swordsoul", orName := some "阿不思的落胤" } none` | 解放这张卡 | 按卡名 | 主要阶段 |
 | 废品防御者 | Junk Defender | 3 | 500 / 1800 | 没有条件 | `.relief { dfn := 300 }` |  | 是 |  |
 | 封狼雷坊 | Thunderclap Monk | 4 | 1900 / 200 | 对方的怪兽的效果发动时 | `.negateActivation {}` | 解放这张卡 | 按卡名 | 这张卡是特殊召唤的 |
@@ -1574,6 +1592,7 @@
 
 | 卡名 | 英文名 | 种类 | 等级 / 阶级 / 连接 | 攻 / 守 | 素材（`ExtraKind`） | 效果 |
 |---|---|---|---|---|---|---|
+| 烙印龙 白界龙 | Albion the Branded Dragon | 融合怪兽 | 8 星 | 2500 / 2000 | `.fusion [{ name := some "阿不思的落胤" }, { attrs := [.light] }]` | 诱发效果（融合召唤成功时） |
 | 无之毕竟 | Allvain the Essence of Vanity | 融合怪兽 | 2 星 | 0 / 2100 | `.fusion [{ normal := true }, { normal := true }]` |  |
 | 水精龙 | Aqua Dragon | 融合怪兽 | 6 星 | 2250 / 1900 | `.fusion [{ name := some "妖精龙" }, { name := some "海原的女战士" }, { name := some "区域吞噬者" }]` |  |
 | 天位骑士 | Arcana Knight Joker | 融合怪兽 | 9 星 | 3800 / 2500 | `.fusion [{ name := some "王后骑士" }, { name := some "卫兵骑士" }, { name := some "国王骑士" }]` | 诱发即时效果 |
@@ -1788,6 +1807,7 @@
 | 雷霆终结龙 | Thunder End Dragon | 超量怪兽 | 8 阶 | 3000 / 2000 | `.xyz 8 8 2 false { normal := true }` | 起动效果 |
 | 龙卷龙 | Tornado Dragon | 超量怪兽 | 4 阶 | 2100 / 2000 | `.xyz 4 4 2 false {}` | 诱发即时效果 |
 | 电影之骑士 盖亚剑士 | Gaia Saber, the Lightning Shadow | 连接怪兽 | LINK-3（⬅⬇➡） | 2600 | `.link [.left, .bottom, .right] 2 true {}` |  |
+| 宝石骑士·幽晶原核 | Gem-Knight Phantom Quartz | 连接怪兽 | LINK-2（↙↘） | 1450 | `.link [.bottomLeft, .bottomRight] 2 false { series := some "Gem-" }` | 诱发效果（连接召唤成功时） · 起动效果 |
 | LAN喙嘴龙 | LANphorhynchus | 连接怪兽 | LINK-2（↙↘） | 1200 | `.link [.bottomLeft, .bottomRight] 2 false {}` |  |
 | 调皮宝贝喔喔鸡 | Prank-Kids Dodo-Doodle-Doo | 连接怪兽 | LINK-2（⬅⬇） | 2000 | `.link [.left, .bottom] 2 false { series := some "Prank-Kids" }` | 诱发效果（连接召唤成功时） · 起动效果 |
 | 飞溅闪屏法师 | Splash Mage | 连接怪兽 | LINK-2（↗↘） | 1100 | `.link [.topRight, .bottomRight] 2 false { races := [.cyberse] }` | 起动效果 |
@@ -1800,6 +1820,8 @@
 |---|---|---|---|---|---|---|---|---|
 | 「A」细胞增殖装置 | "A" Cell Breeding Device | 永续魔法 | `.nothing` |  |  |  |  |  |
 | 独奏的第1乐章 | 1st Movement Solo | 通常魔法 | `.summonCard .handOrDeck { series := some "Melodious", maxLevel := 4 } none` |  |  | 是 | 自己场上没有怪兽 | 不能特殊召唤（除了 `{ series := some "Melodious" }` 以外） |
+| “艾”慕融合 | A.I. Love Fusion | 通常魔法 | `.fusion { races := [.cyberse] } { stocks := [{ srcs := [.hand, .field] }, { srcs := [.foe], f := { how := some .link }, most := 1, key := some { series := some "@Ignister" }, keyAt := [.hand, .field] }] }` |  |  | 是 |  |  |
+| 吸光融合 | Absorb Fusion | 通常魔法 | `.search { series := some "Gem-Knight", sort := .any } false false`，接着处理 `{ did := .drew, wait := true, next := .pick (.fusion { series := some "Gem-Knight" } { stocks := [{ srcs := [.hand, .field], to := .banish }] }) true }` |  |  | 是 |  | 不能特殊召唤（除了 `{ series := some "Gem-Knight" }` 以外） |
 | 加速之光 | Accellight | 通常魔法 | `.summonCard .deck { series := some "Photon", orSeries := some "Galaxy", maxLevel := 4 } none` |  |  | 是 | 自己场上没有怪兽 | 不能通常召唤·盖放 |
 | 酸性风暴 | Acid Rain | 通常魔法 | `.destroyMonsters true true { races := [.machine] }` |  |  |  |  |  |
 | 酸雨 | Acidic Downpour | 场地魔法 | `.nothing` |  | `.stats { attrs := [.earth] } 0 500 400 0` |  |  |  |
@@ -1808,6 +1830,7 @@
 | 上级召唤力 | Advance Force | 永续魔法 | `.nothing` |  | `.oneTribute { minLevel := 5 }` |  |  |  |
 | 暗之诱惑 | Allure of Darkness | 通常魔法 | `.drawBanish 2 { attrs := [.dark] }` |  |  |  |  |  |
 | 亚马逊的斗志 | Amazoness Fighting Spirit | 永续魔法 | `.nothing` |  | `.clash { f := { series := some "Amazoness", side := some .mine }, role := some true, weaker := true, atkUp := 1000 }` |  |  |  |
+| 古代的机械融合 | Ancient Gear Fusion | 通常魔法 | `.fusion { series := some "Ancient Gear" } { stocks := [{ srcs := [.hand, .field] }, { srcs := [.deck], key := some { name := some "古代的机械巨人", orName := some "古代的机械巨人-究极重击" } }] }` |  |  |  |  |  |
 | 古代的机械战车 | Ancient Gear Tank | 装备魔法 | `.attach { series := some "Ancient Gear" }` |  | `.stats {} 600 0 0 0` |  |  |  |
 | 古代的整备场 | Ancient Gear Workshop | 通常魔法 | `.recover { series := some "Ancient Gear" }` |  |  |  |  |  |
 | 古之叶 | Ancient Leaf | 通常魔法 | `.draw 2` | `.payLP 2000` |  |  | 自己基本分在 9000 以上 |  |
@@ -1822,7 +1845,7 @@
 | 木鳞龙的鳞片 | Barkion's Bark | 通常魔法 | `.gag false true { traps := true }` |  |  |  | 自己场上有「Naturia」怪兽 |  |
 | 猛兽之齿 | Beast Fangs | 装备魔法 | `.attach { races := [.beast] }` |  | `.stats {} 300 0 300 0` |  |  |  |
 | 恶魔镜的仪式 | Beastly Mirror Ritual | 仪式魔法 | `.ritual { name := some "恶魔镜" } false` |  |  |  |  |  |
-| 骑甲虫队上陆态势 | Beetrooper Landing | 通常魔法 | `.fusion { races := [.insect] } true` |  |  |  |  |  |
+| 骑甲虫队上陆态势 | Beetrooper Landing | 通常魔法 | `.fusion { races := [.insect] }` |  |  |  |  |  |
 | 混沌的仪式 | Black Luster Ritual | 仪式魔法 | `.ritual { name := some "混沌战士" } false` |  |  |  |  |  |
 | 混沌-黑魔术的仪式 | Black Magic Ritual | 仪式魔法 | `.ritual { name := some "黑混沌之魔术师" } false` |  |  |  |  |  |
 | 黑项链 | Black Pendant | 装备魔法 | `.attach {}` |  | `.stats {} 500 0 0 0` |  |  |  |
@@ -1836,6 +1859,8 @@
 | 太阳之书 | Book of Taiyou | 通常魔法 | `.repos true true { down := some true }` |  |  |  |  |  |
 | 枪管供给点 | Borrel Supplier | 永续魔法 | `.nothing` |  |  |  |  |  |
 | 洗脑 | Brain Control | 通常魔法 | `.control {} { only := .summonable }` | `.payLP 800` |  |  |  |  |
+| 烙印融合 | Branded Fusion | 通常魔法 | `.fusion { only := some (.lists "阿不思的落胤" "") } { stocks := [{ srcs := [.hand, .deck, .field] }], least := 2, most := 2 }` |  |  | 是 |  | 不能从额外卡组特殊召唤（除了 `{ how := some .fusion }` 以外） |
+| 白之烙印 | Branded in White | 通常魔法 | `.fusion {} { stocks := [{ srcs := [.hand, .field] }, { srcs := [.grave], to := .banish, key := some { name := some "阿不思的落胤" }, keyAt := [.hand, .field, .grave] }], need := some { races := [.dragon] } }` |  |  | 是 |  |  |
 | 褒誉之息吹 | Breath of Acclamation | 仪式魔法 | `.ritual { attrs := [.wind] } true` |  |  |  |  |  |
 | 神之息吹 | Breath of Light | 通常魔法 | `.destroyMonsters true true { races := [.rock] }` |  |  |  |  |  |
 | 折断的竹光 | Broken Bamboo Sword | 装备魔法 | `.attach {}` |  | `.stats {} 0 0 0 0` |  |  |  |
@@ -1874,7 +1899,10 @@
 | 六武众之理 | Cunning of the Six Samurai | 速攻魔法 | `.reborn false { series := some "Six Samurai" }` | `.tribute 1 { series := some "Six Samurai" } false true` |  |  |  |  |
 | 假面魔兽的仪式 | Curse of the Masked Beast | 仪式魔法 | `.ritual { name := some "假面魔兽 鬼面修道士" } false` |  |  |  |  |  |
 | 电子紧身衣 | Cyber Shield | 装备魔法 | `.attach { names := ["鹰身女郎", "鹰身女郎三姐妹"] }` |  | `.stats {} 500 0 0 0` |  |  |  |
+| 电子暗黑冲击！ | Cyberdark Impact! | 通常魔法 | `.fusion { name := some "铠黑龙-电子暗黑龙" } { stocks := [{ srcs := [.hand, .field, .grave], to := .deck }] }` |  |  |  |  |  |
+| 电子负载融合 | Cyberload Fusion | 速攻魔法 | `.fusion { only := some (.lists "电子龙" "Cyber Dragon") } { stocks := [{ srcs := [.field, .banished], to := .deck }] }`，接着处理 `{ did := .landed, next := .fx (.pump { n := 0, solo := true }) .landed }` |  |  | 是 |  |  |
 | 电脑网交叉清除 | Cynet Crosswipe | 速攻魔法 | `.destroyCard {}` | `.tribute 1 { races := [.cyberse], faceDown := true }` |  |  |  |  |
+| 电脑网融合 | Cynet Fusion | 通常魔法 | `.fusion { races := [.cyberse] } { stocks := [{ srcs := [.hand, .field] }, { srcs := [.grave], to := .banish, f := { races := [.cyberse], how := some .link }, most := 1, ifs := [{ faceDown := true, no := true, emz := some true }] }] }` |  |  |  |  |  |
 | 电脑网挖矿 | Cynet Mining | 通常魔法 | `.search { races := [.cyberse], maxLevel := 4 } false false` | `.discard 1` |  | 是 |  |  |
 | 电脑网恢复 | Cynet Recovery | 永续魔法 | `.nothing` |  |  |  |  |  |
 | 异次元复活 | D.D.R. - Different Dimension Reincarnation | 装备魔法 | `.reborn true (pile := .banished)` | `.discard 1` |  |  |  |  |
@@ -1882,12 +1910,14 @@
 | 黑·爆·裂·破·魔·导 | Dark Burning Magic | 速攻魔法 | `.sweep { mine := false, monsters := true }` |  |  |  | 自己场上有「黑魔术师」和「黑魔术少女」 |  |
 | 暗黑都市 | Dark City | 场地魔法 | `.nothing` |  | `.clash { f := { series := some "Destiny HERO" }, role := some true, weaker := true, atkUp := 1000 }` |  |  |  |
 | 地狱门的契约书 | Dark Contract with the Gate | 永续魔法 | `.nothing` |  |  |  |  |  |
+| 魔神王的契约书 | Dark Contract with the Swamp King | 永续魔法 | `.nothing` |  |  |  |  |  |
 | 黑核 | Dark Core | 通常魔法 | `.destroyCard { spellTraps := false, faceDown := false } true` | `.discard 1` |  |  |  |  |
 | 暗黑回廊 | Dark Corridor | 通常魔法 | `.search { series := some "Dark World" } false false`，接着处理 `{ did := .drew, wait := true, next := .pick (.more (.toss { sort := .any } .discard)) }` |  |  | 是 |  |  |
 | 黑龙降临 | Dark Dragon Ritual | 仪式魔法 | `.ritual { name := some "黑龙之圣骑士" } false` |  |  |  |  |  |
 | 暗能量 | Dark Energy | 装备魔法 | `.attach { races := [.fiend] }` |  | `.stats {} 300 0 300 0` |  |  |  |
 | 暗黑爆发 | Dark Eruption | 通常魔法 | `.recover { attrs := [.dark], maxAtk := some 1500 }` |  |  |  |  |  |
 | 暗之量产工厂 | Dark Factory of Mass Production | 通常魔法 | `.graves { fs := [({ normal := true }, 2)] }` |  |  |  |  |  |
+| 暗黑融合 | Dark Fusion | 通常魔法 | `.fusion { races := [.fiend] }`，接着处理 `{ did := .landed, next := .fx (.ward (.one { side := some .mine } false) [{ target := true, foe := true }]) .landed }` |  |  |  |  |  |
 | 黑洞 | Dark Hole | 通常魔法 | `.destroyMonsters true true` |  |  |  |  |  |
 | 黑·魔·导 | Dark Magic Attack | 通常魔法 | `.destroySpellTraps false true` |  |  |  | 自己场上有「黑魔术师」 |  |
 | 黑魔术的帷幕 | Dark Magic Veil | 通常魔法 | `.summonCard .handOrGrave { attrs := [.dark], races := [.spellcaster] } none` | `.payLP 1000` |  |  |  |  |
@@ -1896,10 +1926,12 @@
 | 暗黑界的取引 | Dark World Dealings | 通常魔法 | `.deal { first := 1, lose := 1 }` |  |  |  |  |  |
 | 暗黑界的书物 | Dark World Grimoire | 永续魔法 | `.nothing` |  |  |  |  |  |
 | 暗黑界之雷 | Dark World Lightning | 通常魔法 | `.destroyCard { faceUp := false }`，接着处理 `{ did := .gone, wait := true, next := .pick (.more (.toss { sort := .any } .discard)), hand := some { sort := .any } }` |  |  |  |  |  |
+| 佚乐之堕天使 | Darklord Dance | 通常魔法 | `.fusion { attrs := [.dark], races := [.fairy] } { stocks := [{ srcs := [.hand, .field, .grave], to := .banish }, { srcs := [.foe], to := .banish, f := { series := some "Darklord" }, as := some { series := some "Darklord" } }] }`，接着处理 `{ did := .landed, next := .fx (.pump { n := 1000 }) .landed }` |  |  | 是 |  |  |
 | 暗之拜访 | Darkness Approaches | 通常魔法 | `.toFaceDown` | `.discard 2` |  |  |  |  |
 | 深海咏叹调 | Deep Sea Aria | 通常魔法 | `.search { races := [.seaSerpent], maxLevel := 4 } false false` | `.banishGY 1 { attrs := [.water] }` |  | 是 |  |  |
 | 死之合唱 | Des Croaking | 通常魔法 | `.sweep { mine := false, monsters := true }` |  |  |  | 自己场上有「死亡青蛙」 3 只 |  |
 | 命运抽卡 | Destiny Draw | 通常魔法 | `.draw 2` | `.discard 1 { series := some "Destiny HERO", sort := .any }` |  |  |  |  |
+| 破坏剑士融合 | Destruction Swordsman Fusion | 速攻魔法 | `.fusion { only := some (.lists "破坏之剑士" "") } { stocks := [{ srcs := [.hand, .field, .foe] }] }` |  |  | 是 |  |  |
 | 核成兽的金刚核 | Diamond Core of Koa'ki Meiru | 通常魔法 | `.search { series := some "Koa'ki Meiru", sort := .any, except := ["核成兽的金刚核"] } false false` |  |  |  |  |  |
 | 治疗之神 迪安·凯特 | Dian Keto the Cure Master | 通常魔法 | `.gainLP 1000` |  |  |  |  |  |
 | 扩散的波动 | Diffusion Wave-Motion | 通常魔法 | `.pump { f := { races := [.spellcaster], side := some .mine, minLevel := 7 }, n := 0, wave := true }` | `.payLP 1000` |  |  | 对方场上有怪兽 |  |
@@ -1909,8 +1941,10 @@
 | 怒怒怒抽卡 | Dodododraw | 通常魔法 | `.draw 2` | `.pick { f := { series := some "Dododo" }, hand := true, field := true }` |  | 是 |  |  |
 | 二重旋风 | Double Cyclone | 速攻魔法 | `.destroyCards [{ monsters := false, side := some .mine }, { monsters := false, side := some .opp }]` |  |  |  |  |  |
 | 二重防御者 | Double Defender | 永续魔法 | `.nothing` |  |  |  |  |  |
+| 二重融合 | Double Fusion | 通常魔法 | `.fusion {}`，接着处理 `{ did := .landed, wait := true, next := .pick (.fusion {}) true }` | `.payLP 500` |  |  |  |  |
 | 龙之灵庙 | Dragon Shrine | 通常魔法 | `.dump { races := [.dragon] }`，接着处理 `{ did := .picked { races := [.dragon], normal := true }, next := .pick (.dump { races := [.dragon] }) true }` |  |  | 是 |  |  |
 | 龙之秘宝 | Dragon Treasure | 装备魔法 | `.attach { races := [.dragon] }` |  | `.stats {} 300 0 300 0` |  |  |  |
+| 龙之镜 | Dragon's Mirror | 通常魔法 | `.fusion { races := [.dragon] } { stocks := [{ srcs := [.field, .grave], to := .banish }] }` |  |  |  |  |  |
 | 龙棋战术 | Dragonic Tactics | 通常魔法 | `.summonCard .deck { races := [.dragon], minLevel := 8, maxLevel := 8 } none` | `.tribute 2 { races := [.dragon], faceDown := true }` |  |  |  |  |
 | 食光之龙辉巧 | Drytron Eclipse | 通常魔法 | `.recover { series := some "Drytron" }` |  |  | 是 |  |  |
 | 沙尘之结界 | Dust Barrier | 永续魔法 | `.nothing` |  | `.exempt { normal := true, immune := { foe := true, kinds := [.spell] } }` |  |  |  |
@@ -1921,7 +1955,7 @@
 | 地缚旋风 | Earthbound Whirlwind | 通常魔法 | `.destroySpellTraps false true` |  |  |  | 自己场上有「Earthbound Immortal」怪兽 |  |
 | 地震 | Earthquake | 通常魔法 | `.positions true true { atk := true }` |  |  |  |  |  |
 | 土俵间际 | Edge of the Ring | 速攻魔法 | `.halfHurt { side := some .opp }`（处理完之后，对方这回合不受伤害） |  |  |  | 自己基本分比对方少 |  |
-| 与神之假身的接触 | El Shaddoll Fusion | 速攻魔法 | `.fusion { series := some "Shaddoll" } true` |  |  | 是 |  |  |
+| 与神之假身的接触 | El Shaddoll Fusion | 速攻魔法 | `.fusion { series := some "Shaddoll" }` |  |  | 是 |  |  |
 | 电击鞭 | Electro-Whip | 装备魔法 | `.attach { races := [.thunder] }` |  | `.stats {} 300 0 300 0` |  |  |  |
 | 精灵之光 | Elf's Light | 装备魔法 | `.attach { attrs := [.light] }` |  | `.stats {} 400 0 0 200` |  |  |  |
 | 龙破坏之证 | Emblem of Dragon Destroyer | 通常魔法 | `.search { name := some "破坏之剑士" } false true` |  |  |  |  |  |
@@ -1935,16 +1969,18 @@
 | 多样进化 | Evo-Diversity | 通常魔法 | `.search { series := some "Evoltile", orSeries := some "Evolsaur" } false false` |  |  | 是 |  |  |
 | 进化光焰 | Evolution Burst | 通常魔法 | `.destroyCard { side := some .opp }` |  |  |  | 自己场上有「电子龙」 | 「电子龙」不能攻击 |
 | 恶魔祓除 | Exile of the Wicked | 通常魔法 | `.destroyMonsters true true { races := [.fiend] }` |  |  |  |  |  |
+| 绘札融合 | Face Card Fusion | 通常魔法 | `.fusion { attrs := [.light], races := [.warrior] } { stocks := [{ srcs := [.hand, .field] }, { srcs := [.deck], most := 1, ifs := [{ filter := { name := some "王后骑士" } }, { filter := { name := some "国王骑士" } }, { filter := { name := some "卫兵骑士" } }], any := true }] }` |  |  | 是 |  |  |
 | 流星直击 | Fairy Meteor Crush | 装备魔法 | `.attach {}` |  | `.stats {} 0 0 0 0 true` |  |  |  |
 | 冒牌英雄 | Fake Hero | 通常魔法 | `.summonCard { fromHand := true, limit := .noAttack } { series := some "Elemental HERO" } none` |  |  |  |  |  |
 | 下降潮流 | Falling Current | 通常魔法 | `.setStat { who := (.one { side := some .mine, minLevel := 1 }), val := .same, atk := false, lv := some (.op (.to 1)), lvMoves := true }`<br>或 `.setStat { who := (.one { side := some .mine, minLevel := 1 }), val := .same, atk := false, lv := some (.op (.to 2)), lvMoves := true }`<br>或 `.setStat { who := (.one { side := some .mine, minLevel := 1 }), val := .same, atk := false, lv := some (.op (.to 3)), lvMoves := true }` |  |  |  |  |  |
 | 给恶魔的贡物 | Faustian Bargain | 通常魔法 | `.sendMonster { f := { came := .special, faceDown := true } }`，接着处理 `{ did := .buried, next := .pick (.summonCard .hand { maxLevel := 4, normal := true } none), hand := some { maxLevel := 4, normal := true }, room := true }` |  |  |  |  |  |
+| 刻魔的咏圣 | Fiendsmith's Tract | 通常魔法 | `.search { attrs := [.light], races := [.fiend] } false false`，接着处理 `{ did := .drew, wait := true, next := .pick (.more (.toss { sort := .any } .discard)) }` |  |  | 是 |  |  |
 | 超兽的咆哮 | Final Bringer of the End Times | 速攻魔法 | `.destroyCards [{ spellTraps := false, side := some .mine }, { side := some .opp }]` |  |  | 是 |  |  |
 | 最终战争 | Final Destiny | 通常魔法 | `.sweep { monsters := true }` | `.discard 5` |  |  |  |  |
 | 火刑 | Final Flame | 通常魔法 | `.damage 600 0` |  |  |  |  |  |
 | 炎舞-「玉衡」 | Fire Formation - Gyokkou | 永续魔法 | `.jam [{ monsters := false, side := some .opp, faceUp := false }] true`（作为对象的卡不能对应发动） |  | `.stats { races := [.beastWarrior], side := some .mine } 100 0 0 0` |  |  |  |
 | 地割 | Fissure | 通常魔法 | `.destroyTop { low := true }` |  |  |  |  |  |
-| 瞬间融合 | Flash Fusion | 速攻魔法 | `.fusion {} false` |  |  |  |  |  |
+| 瞬间融合 | Flash Fusion | 速攻魔法 | `.fusion {} { stocks := [{ srcs := [.field] }] }` |  |  |  |  |  |
 | 仪水镜的集光 | Focused Aquamirror | 通常魔法 | `.search { series := some "Gishki" } false false` |  |  |  |  |  |
 | 随风翼 | Follow Wind | 装备魔法 | `.attach { races := [.wingedBeast] }` |  | `.stats {} 300 0 300 0` |  |  |  |
 | 愚蠢的埋葬 | Foolish Burial | 通常魔法 | `.dump {}` |  |  |  |  |  |
@@ -1956,10 +1992,13 @@
 | 机动要塞 极强音 | Fortissimo the Mobile Fortress | 场地魔法 | `.nothing` |  |  |  |  |  |
 | 要塞鲸的誓言 | Fortress Whale's Oath | 仪式魔法 | `.ritual { name := some "要塞鲸" } false` |  |  |  |  |  |
 | 化石调查 | Fossil Dig | 通常魔法 | `.search { races := [.dinosaur], maxLevel := 6 } false false` |  |  |  |  |  |
+| 魔玩具融合 | Frightfur Fusion | 通常魔法 | `.fusion { series := some "Frightfur" } { stocks := [{ srcs := [.field, .grave], to := .banish }] }` |  |  | 是 |  |  |
 | 风魔手里剑 | Fuhma Shuriken | 装备魔法 | `.attach { series := some "Ninja" }` |  | `.stats {} 700 0 0 0` |  |  |  |
 | 契约履行 | Fulfillment of the Contract | 装备魔法 | `.reborn true { how := some .ritual }` | `.payLP 800` |  |  |  |  |
-| 重炼装融合 | Fullmetalfoes Fusion | 速攻魔法 | `.fusion { series := some "Metalfoes" } true` |  |  |  |  |  |
+| 重炼装融合 | Fullmetalfoes Fusion | 速攻魔法 | `.fusion { series := some "Metalfoes" }` |  |  |  |  |  |
+| 融合命运 | Fusion Destiny | 通常魔法 | `.fusion { only := some (.lists "" "Destiny HERO") } { stocks := [{ srcs := [.hand, .deck] }] }`，接着处理 `{ next := .fx (.swear { noSpecial := true, spExcept := some { attrs := [.dark], series := some "HERO" } }) }` |  |  | 是 |  |  |
 | 融合再生机构 | Fusion Recycling Plant | 场地魔法 | `.nothing` |  |  |  |  |  |
+| 炽焰融合 | Fusion of Fire | 通常魔法 | `.fusion { series := some "Salamangreat" } { stocks := [{ srcs := [.hand, .field, .foe] }] }` |  |  | 是 |  |  |
 | 我我我学园的紧急联络网 | Gagaga Academy Emergency Network | 通常魔法 | `.summonCard .deck { series := some "Gagaga" } none` |  |  | 是 | 只有对方场上有怪兽 | 不能特殊召唤（除了超量召唤、这张卡的效果以外） |
 | 我我我电击 | Gagagabolt | 通常魔法 | `.destroyCard {}` |  |  |  | 自己场上有「Gagaga」怪兽 |  |
 | 我我我抽卡 | Gagagadraw | 通常魔法 | `.draw 2` | `.banishGY 3 { series := some "Gagaga" }` |  |  |  |  |
@@ -1970,9 +2009,10 @@
 | 银河风暴 | Galaxy Storm | 速攻魔法 | `.destroyMonster { type := some .xyz, noMats := true }` |  |  |  |  |  |
 | 银河波动 | Galaxy Wave | 永续魔法 | `.nothing` |  |  |  |  |  |
 | 伽玛剑的誓言 | Garma Sword Oath | 仪式魔法 | `.ritual { name := some "伽玛剑" } false` |  |  |  |  |  |
-| 宝石骑士融合 | Gem-Knight Fusion | 通常魔法 | `.fusion { series := some "Gem-Knight" } true` |  |  |  |  |  |
+| 宝石骑士融合 | Gem-Knight Fusion | 通常魔法 | `.fusion { series := some "Gem-Knight" }` |  |  |  |  |  |
 | 二重电光 | Gemini Spark | 速攻魔法 | `.destroyCard {} false 1` | `.tribute 1 { type := some .gemini, minLevel := 4, maxLevel := 4 }` |  |  |  |  |
 | 世代之力 | Generation Force | 通常魔法 | `.search { series := some "Xyz", sort := .any } false false` |  |  |  | 自己场上有超量怪兽 |  |
+| 幽合-幽鬼融合 | Ghost Fusion | 通常魔法 | `.fusion {} { stocks := [{ srcs := [.field], f := { races := [.zombie] } }, { srcs := [.hand, .deck, .grave], to := .banish, f := { races := [.zombie] }, most := 1, behind := true }] }` |  |  | 是 |  |  |
 | 继承之力 | Gift of the Martyr | 通常魔法 | `.pump { f := { side := some .mine }, n := 0 }` | `.tribute 1 { faceDown := true } true true` |  |  |  |  |
 | 剑斗训练所 | Gladiator Proving Ground | 通常魔法 | `.search { series := some "Gladiator Beast", maxLevel := 4 } false false` |  |  |  |  |  |
 | 剑斗调教 | Gladiator Taming | 速攻魔法 | `.repos false true { atk := true, dfn := true }`<br>或 `.control { series := some "Gladiator Beast" } { full := true }` |  |  |  | 场上有「Gladiator Beast」怪兽 |  |
@@ -1984,6 +2024,7 @@
 | 掘墓的食尸鬼 | Gravedigger Ghoul | 通常魔法 | `.graves { fs := [({}, 2)], up := true, side := some .opp, to := .banish }` |  |  |  |  |  |
 | 守墓的石板 | Gravekeeper's Stele | 通常魔法 | `.graves { fs := [({ series := some "Gravekeeper's" }, 2)] }` |  |  |  |  |  |
 | 狮鹫的羽毛扫 | Gryphon's Feather Duster | 通常魔法 | `.sweep { opp := false, gain := 500 }` |  |  |  |  |  |
+| 转临的守护龙 | Guardragon Reincarnation | 速攻魔法 | `.fusion {} { stocks := [{ srcs := [.field, .grave], to := .banish, f := { how := some .link } }] }` |  |  | 是 |  |  |
 | 突风之扇 | Gust Fan | 装备魔法 | `.attach { attrs := [.wind] }` |  | `.stats {} 400 0 0 200` |  |  |  |
 | 半封 | Half Shut | 速攻魔法 | `.setStat { who := (.one {}), val := .half, ward := some { battle := true } }` |  |  |  |  |  |
 | 汉堡的食谱 | Hamburger Recipe | 仪式魔法 | `.ritual { name := some "饥饿的汉堡" } false` |  |  |  |  |  |
@@ -2000,6 +2041,7 @@
 | 英豪机会 | Heroic Chance | 通常魔法 | `.setStat { who := (.one { side := some .mine, series := some "Heroic" }), val := .double, noDirect := true }` |  |  | 是 |  |  |
 | 英豪使者 | Heroic Envoy | 通常魔法 | `.search { series := some "Heroic" } false false` |  |  | 是 |  |  |
 | 局部性飓风 | Hey, Trunade! | 通常魔法 | `.bounceSets true true` |  |  |  |  |  |
+| 武器洞 | Hidden Armory | 通常魔法 | `.search { sort := .spell (some .equip) } false true` | `.mill 1` |  |  |  | 不能通常召唤·盖放 |
 | 召集之圣刻印 | Hieratic Seal of Convocation | 通常魔法 | `.search { series := some "Hieratic" } false false` |  |  |  |  |  |
 | 超力之圣刻印 | Hieratic Seal of Supremacy | 通常魔法 | `.summonCard .hand { series := some "Hieratic" } none` |  |  |  |  |  |
 | 火球 | Hinotama | 通常魔法 | `.damage 500 0` |  |  |  |  |  |
@@ -2016,6 +2058,7 @@
 | 废料箱 | Junk Box | 通常魔法 | `.reborn true { series := some "Morphtronic", maxLevel := 4 }` |  |  |  |  |  |
 | 废品傀儡 | Junk Puppet | 通常魔法 | `.reborn true { series := some "Gimmick Puppet" }` |  |  | 是 |  |  |
 | 侏罗纪世界 | Jurassic World | 场地魔法 | `.nothing` |  | `.stats { races := [.dinosaur] } 300 0 300 0` |  |  |  |
+| 计都星辰 | Ketu Dracotail | 通常魔法 | `.search { series := some "Dracotail" } false false`，接着处理 `{ did := .drew, wait := true, next := .pick (.fusion { races := [.dragon, .spellcaster] }) true, ifs := [{ foe := true, faceDown := true }] }` |  |  | 是 |  |  |
 | 九字切咒符 | Kuji-Kiri Curse | 通常魔法 | `.draw 2` | `.pick { f := { minLevel := 9, maxLevel := 9 }, hand := true, field := true }` |  | 是 |  |  |
 | 地龟的光藓 | Landoise's Luminous Moss | 通常魔法 | `.gag false true { monsters := true }` |  |  |  | 自己场上有「Naturia」怪兽 |  |
 | 镭射炮机甲铠 | Laser Cannon Armor | 装备魔法 | `.attach { races := [.insect] }` |  | `.stats {} 300 0 300 0` |  |  |  |
@@ -2028,12 +2071,14 @@
 | 限制解除 | Limiter Removal | 速攻魔法 | `.setStat { who := (.all true false { races := [.machine] } true), val := .double }` |  |  |  |  |  |
 | 光芒冲击 | Luminous Spark | 场地魔法 | `.nothing` |  | `.stats { attrs := [.light] } 500 0 0 400` |  |  |  |
 | 月华香 | Luna Light Perfume | 通常魔法 | `.reborn true { series := some "Lunalight" }` |  |  |  |  |  |
+| 月光融合 | Lunalight Fusion | 通常魔法 | `.fusion { series := some "Lunalight" } { stocks := [{ srcs := [.hand, .field] }, { srcs := [.deck, .extra], f := { series := some "Lunalight" }, most := 1, ifs := [{ foe := true, came := .extra }] }] }` |  |  | 是 |  |  |
 | 机械改造工厂 | Machine Conversion Factory | 装备魔法 | `.attach { races := [.machine] }` |  | `.stats {} 300 0 300 0` |  |  |  |
 | 魔导师之力 | Mage Power | 装备魔法 | `.attach {}` |  | `.per { f := { sort := .any }, n := 500, mySpellTraps := true, dfn := true, faceDown := true }` |  |  |  |
 | 魔术咒文书 | Magic Formula | 装备魔法 | `.attach { names := ["黑魔术师", "黑魔术少女"] }` |  | `.stats {} 700 0 0 0` |  |  |  |
 | 魔法花盆 | Magic Planter | 通常魔法 | `.draw 2` | `.sendST 1 { sort := .trap (some .continuous) } true` |  |  |  |  |
 | 魔弹-交叉统治者 | Magical Musket - Cross-Domination | 速攻魔法 | `.setStat { who := (.one {}), val := (.const 0), dfn := true, negate := true }` |  |  | 是 | 自己场上有「Magical Musket」怪兽 |  |
 | 魔法石采掘 | Magical Stone Excavation | 通常魔法 | `.recover { sort := .spell none }` | `.discard 2` |  |  |  |  |
+| 圆融魔术 | Magicalized Fusion | 通常魔法 | `.fusion { races := [.spellcaster] } { stocks := [{ srcs := [.field, .grave], to := .banish }] }` |  |  | 是 |  |  |
 | 磁力召唤圆 LV2 | Magnet Circle LV2 | 通常魔法 | `.summonCard .hand { races := [.machine], maxLevel := 2 } none` |  |  |  |  |  |
 | 威风妖怪旋风 | Majespecter Cyclone | 速攻魔法 | `.destroyMonster { side := some .opp, faceDown := true }` | `.tribute 1 { attrs := [.wind], races := [.spellcaster], faceDown := true }` |  |  |  |  |
 | 威风阵·飞马 | Majesty's Pegasus | 场地魔法 | `.nothing` |  | `.stats { series := some "Majespecter" } 300 0 300 0` |  |  |  |
@@ -2047,8 +2092,10 @@
 | 冰结界的纹章 | Medallion of the Ice Barrier | 通常魔法 | `.search { series := some "Ice Barrier" } false false` |  |  |  |  |  |
 | 童话动物的追逐游戏 | Melffy Tag | 速攻魔法 | `.reborn true { series := some "Melffy" }` |  |  | 是 |  |  |
 | 和平使者 | Messenger of Peace | 永续魔法 | `.nothing` |  | `.noAttack { minAtk := 1500 }` |  |  |  |
+| 炼装融合 | Metalfoes Fusion | 通常魔法 | `.fusion { series := some "Metalfoes" }` |  |  |  |  |  |
 | 死亡流星 | Meteor of Destruction | 通常魔法 | `.damage 1000 0` |  |  |  | 对方基本分比 3000 多 |  |
 | 精神操作 | Mind Control | 通常魔法 | `.control { faceDown := true } { how := .bound }` |  |  |  |  |  |
+| 奇迹融合 | Miracle Fusion | 通常魔法 | `.fusion { series := some "Elemental HERO" } { stocks := [{ srcs := [.field, .grave], to := .banish }] }` |  |  |  |  |  |
 | 不幸 | Misfortune | 通常魔法 | `.halfHurt { side := some .opp }` |  |  |  |  | 自己的怪兽不能攻击 |
 | 雾状躯体 | Mist Body | 装备魔法 | `.attach {}` |  | `.battleProof` |  |  |  |
 | 燃烧熔岩 | Molten Destruction | 场地魔法 | `.nothing` |  | `.stats { attrs := [.fire] } 500 0 0 400` |  |  |  |
@@ -2065,6 +2112,7 @@
 | 法理的祈祷 | Novox's Prayer | 仪式魔法 | `.ritual { name := some "法理守护者" } false` |  |  |  |  |  |
 | O-超越灵魂 | O - Oversoul | 通常魔法 | `.reborn true { series := some "Elemental HERO", normal := true }` |  |  |  |  |  |
 | 再生之海 | Ocean of Regeneration | 永续魔法 | `.nothing` |  |  |  |  |  |
+| 异色眼融合 | Odd-Eyes Fusion | 通常魔法 | `.fusion { races := [.dragon] } { stocks := [{ srcs := [.hand, .field] }, { srcs := [.extra], f := { series := some "Odd-Eyes" }, most := 2, ifs := [{ foe := true, faceDown := true, count := 2 }, { faceDown := true, no := true }] }] }` |  |  | 是 |  |  |
 | 给死者的供物 | Offerings to the Doomed | 速攻魔法 | `.destroyCard { spellTraps := false, faceDown := false }` |  |  |  |  |  |
 | 石油采掘 | Oil | 通常魔法 | `.graves { fs := [({ attrs := [.fire], maxLevel := 4 }, 2)], up := true, differ := true }` |  |  | 是 |  |  |
 | 扰乱三角飓风！！ | Ojama Delta Hurricane!! | 通常魔法 | `.sweep { mine := false, monsters := true }` |  |  |  | 自己场上有「扰乱·绿」和「扰乱·黄」和「扰乱·黑」 |  |
@@ -2073,11 +2121,14 @@
 | 昼夜的大火灾 | Ookazi | 通常魔法 | `.damage 800 0` |  |  |  |  |  |
 | 光学迷彩铠甲 | Opti-Camouflage Armor | 装备魔法 | `.attach { minLevel := 1, maxLevel := 1 }` |  | `.direct` |  |  |  |
 | 自奏圣乐的主音 | Orcustrated Return | 通常魔法 | `.draw 2` | `.pick { f := { series := some "Orcust", orSeries := some "World Legacy" }, hand := true, field := true }` |  | 是 |  |  |
+| 固定音型 | Ostinato | 通常魔法 | `.fusion { series := some "Melodious" } { stocks := [{ srcs := [.hand, .deck] }], least := 2, most := 2 }` |  |  |  | 自己场上没有怪兽 |  |
 | 异界空间-A地带 | Otherworld - The "A" Zone | 场地魔法 | `.nothing` |  | `.clash { f := { side := some .opp }, foe := some { series := some "Alien", side := some .mine, faceDown := true }, atkDown := 300, defDown := 300 }` |  |  |  |
+| 超载融合 | Overload Fusion | 通常魔法 | `.fusion { attrs := [.dark], races := [.machine] } { stocks := [{ srcs := [.field, .grave], to := .banish }] }` |  |  |  |  |  |
 | 所有者的刻印 | Owner's Seal | 通常魔法 | `.returnAll` |  |  |  |  |  |
 | 强制切断 | Packet Swap | 通常魔法 | `.swap { notType := some .link } { type := some .link }` |  |  | 是 |  |  |
 | 苦涩的决断 | Painful Decision | 通常魔法 | `.more (.dupe { maxLevel := 4, normal := true })` |  |  | 是 |  |  |
 | 平行龙卷 | Parallel Twister | 通常魔法 | `.destroyCard {}` | `.sendST 1 { sort := .spellTrap }` |  |  |  |  |
+| 平行世界融合 | Parallel World Fusion | 通常魔法 | `.fusion { series := some "Elemental HERO" } { stocks := [{ srcs := [.banished], to := .deck }] }` |  |  |  |  | 不能特殊召唤（除了这张卡的效果以外） |
 | 麻药 | Paralyzing Potion | 装备魔法 | `.attach { notRaces := [.machine] }` |  | `.noAttack {}` |  |  |  |
 | 守护神之矛 | Phalanx Pike | 装备魔法 | `.attach {}` |  | `.flux { atkUp := 900, per := some { f := { sort := .any }, myGrave := true, oppGrave := true, sameName := true } }` |  |  |  |
 | 光子引导 | Photon Lead | 速攻魔法 | `.summonCard .hand { attrs := [.light], maxLevel := 4 } (some .attack)` |  |  |  |  |  |
@@ -2087,21 +2138,24 @@
 | 剧毒链 | Poison Chain | 永续魔法 | `.nothing` |  |  |  |  |  |
 | 猛毒之牙 | Poison Fangs | 永续魔法 | `.nothing` |  |  |  |  |  |
 | 隐居者的猛毒药 | Poison of the Old Man | 速攻魔法 | `.gainLP 1200`<br>或 `.damage 800 0` |  |  |  |  |  |
-| 融合 | Polymerization | 通常魔法 | `.fusion {} true` |  |  |  |  |  |
+| 融合 | Polymerization | 通常魔法 | `.fusion {}` |  |  |  |  |  |
 | 贪欲之壶 | Pot of Avarice | 通常魔法 | `.graves { fs := [({}, 5)], to := .deck, all := true }`，接着处理 `{ did := .returned, wait := true, next := .fx (.draw 2), deck := 2 }` |  |  |  |  |  |
 | 强欲而贪欲之壶 | Pot of Desires | 通常魔法 | `.draw 2` | `.banishTop 10 12` |  | 是 |  |  |
 | 强欲之壶 | Pot of Greed | 通常魔法 | `.draw 2` |  |  |  |  |  |
 | 金满之壶 | Pot of Riches | 通常魔法 | `.refill` |  |  | 是 |  | 不能特殊召唤（除了灵摆召唤以外） |
-| 力量结合 | Power Bond | 通常魔法 | `.fusion { races := [.machine] } true`，接着处理 `{ did := .landed, next := .boost }` |  |  |  |  |  |
+| 力量结合 | Power Bond | 通常魔法 | `.fusion { races := [.machine] }`，接着处理 `{ did := .landed, next := .boost }` |  |  |  |  |  |
 | 波塞冬之力 | Power of Kaishin | 装备魔法 | `.attach { races := [.aqua] }` |  | `.stats {} 300 0 300 0` |  |  |  |
 | 冥界的宝札 | Precious Cards from Beyond | 永续魔法 | `.nothing` |  |  |  |  |  |
+| 捕食霸种融合 | Predaprime Fusion | 速攻魔法 | `.fusion { attrs := [.dark] } { stocks := [{ srcs := [.field, .foe] }], need := some { attrs := [.dark] }, needs := 2, mine := true }` |  |  | 是 | 场上有「Predaplant」怪兽 |  |
 | 过早的埋葬 | Premature Burial | 装备魔法 | `.reborn true` | `.payLP 800` |  |  |  |  |
 | 弱者的意志 | Pride of the Weak | 永续魔法 | `.nothing` |  |  |  |  |  |
+| 原石融合 | Primite Fusion | 通常魔法 | `.fusion { races := [.dragon] } { stocks := [{ srcs := [.field, .grave, .banished], to := .deck }], need := some { normal := true } }` |  |  | 是 |  |  |
 | 最古式念导 | Psychokinesis | 通常魔法 | `.destroyCard {}`，接着处理 `{ did := .gone, next := .fx (.damage 0 1000) }` |  |  |  | 自己场上有念动力族怪兽 |  |
 | 检疫 | Quarantine | 永续魔法 | `.nothing` |  |  |  |  |  |
 | 急速充电器 | Quick Charger | 速攻魔法 | `.graves { fs := [({ series := some "Batteryman", maxLevel := 4 }, 2)] }` |  |  |  |  |  |
 | 速攻旋转 | Quick Launch | 速攻魔法 | `.summonCard { fromDeck := true, limit := .noAttack } { series := some "Rokket" } none` |  |  |  |  |  |
 | 狂植物的泛滥 | Raging Mad Plants | 速攻魔法 | `.raise { f := { races := [.plant] }, n := 300, per := some { myGrave := some { races := [.plant] } }, need := true }` |  |  |  |  |  |
+| 罗睺星辰 | Rahu Dracotail | 通常魔法 | `.fusion { series := some "Dracotail" } { stocks := [{ srcs := [.hand, .deck, .field] }] }`，接着处理 `{ next := .fx (.swear { noSpecial := true, spExcept := some { how := some .fusion }, spExtra := true }) }` |  |  | 是 |  |  |
 | 雷击 | Raigeki | 通常魔法 | `.destroyMonsters false true` |  |  |  |  |  |
 | 雷鸣 | Raimei | 通常魔法 | `.damage 300 0` |  |  |  |  |  |
 | 虹之桥梁 | Rainbow Bridge | 通常魔法 | `.search { series := some "Crystal", sort := .spellTrap } false false` |  |  |  |  |  |
@@ -2138,6 +2192,7 @@
 | 魔法族之里 | Secret Village of the Spellcasters | 场地魔法 | `.nothing` |  | `.gag (.only { races := [.spellcaster] }) { spells := true }` |  |  |  |
 | 假种子 | Seed of Deception | 速攻魔法 | `.summonCard .hand { races := [.plant], maxLevel := 2 } none` |  |  |  |  |  |
 | 即神佛 | Self-Mummification | 速攻魔法 | `.sendMonster { f := { side := some .mine, faceDown := true }, still := true }` |  |  |  |  |  |
+| 影依融合 | Shaddoll Fusion | 通常魔法 | `.fusion { series := some "Shaddoll" } { stocks := [{ srcs := [.hand, .field] }, { srcs := [.deck], ifs := [{ foe := true, came := .extra }] }] }` |  |  | 是 |  |  |
 | 右手持盾左手持剑 | Shield & Sword | 通常魔法 | `.setStat { who := (.all true true {} true), val := .swapOrig, dfn := true }` |  |  |  |  |  |
 | 盾碎 | Shield Crush | 通常魔法 | `.destroyMonster { faceDown := true, defense := some true }` |  |  |  |  |  |
 | 紫炎的霞城 | Shien's Castle of Mist | 场地魔法 | `.nothing` |  | `.clash { role := some true, foe := some { series := some "Six Samurai", faceDown := true }, atkDown := 500 }` |  |  |  |
@@ -2176,6 +2231,7 @@
 | 『守备』封禁 | Stop Defense | 通常魔法 | `.toAttack` |  |  |  |  |  |
 | 迷途的羔羊 | Stray Lambs | 通常魔法 | `.tokens { name := "羔羊衍生物", level := 1, atk := 0, dfn := 0, race := .beast, attr := .earth } 2` |  |  |  |  | 不能特殊召唤（除了这张卡的效果以外）、不能召唤·反转召唤（可以盖放） |
 | 召唤师的技艺 | Summoner's Art | 通常魔法 | `.search { minLevel := 5, normal := true } false false` |  |  |  |  |  |
+| 超融合 | Super Polymerization | 速攻魔法 | `.fusion {} { stocks := [{ srcs := [.field, .foe] }] }`（双方不能对应发动魔法·陷阱·怪兽的效果） | `.discard 1` |  |  |  |  |
 | 补给部队 | Supply Squad | 永续魔法 | `.nothing` |  |  |  |  |  |
 | 浮上 | Surface | 通常魔法 | `.reborn true { races := [.fish, .seaSerpent, .aqua], maxLevel := 3 } true` |  |  |  |  |  |
 | 缝合苏生 | Suture Rebirth | 通常魔法 | `.reborn true { series := some "Fluffal", orSeries := some "Frightfur" } (neg := true)` |  |  | 是 |  |  |
@@ -2192,10 +2248,11 @@
 | 终结之始 | The Beginning of the End | 通常魔法 | `.draw 3` | `.banishGY 5 { attrs := [.dark] } 7` |  |  |  |  |
 | 百兽大行进 | The Big March of Animals | 速攻魔法 | `.raise { f := { races := [.beast] }, n := 200, per := some { f := some { races := [.beast] }, mine := true, faceUp := true, need := false }, need := true }` |  |  |  |  |  |
 | 四次元之墓 | The Graveyard in the Fourth Dimension | 通常魔法 | `.graves { fs := [({ series := some "LV" }, 2)], to := .deck }` |  |  |  |  |  |
-| 旅人之结彼岸 | The Terminus of the Burning Abyss | 通常魔法 | `.fusion { series := some "Burning Abyss" } true` |  |  |  |  |  |
+| 旅人之结彼岸 | The Terminus of the Burning Abyss | 通常魔法 | `.fusion { series := some "Burning Abyss" }` |  |  |  |  |  |
 | 战士生还 | The Warrior Returning Alive | 通常魔法 | `.recover { races := [.warrior] }` |  |  |  |  |  |
 | 千把刀 | Thousand Knives | 通常魔法 | `.destroyMonster { side := some .opp, faceDown := true }` |  |  |  | 自己场上有「黑魔术师」 |  |
 | 雷轰 | Thunder Crash | 通常魔法 | `.destroyMonsters true false { faceDown := true } 300` |  |  |  |  |  |
+| 雷龙融合 | Thunder Dragon Fusion | 通常魔法 | `.fusion { races := [.thunder] } { stocks := [{ srcs := [.field, .grave, .banished], to := .deck }] }` |  |  | 是 |  |  |
 | 漏雷 | Thunder Short | 通常魔法 | `.tally 400 { opp := true }` |  |  |  |  |  |
 | 时间推移 | Time Passage | 速攻魔法 | `.setStat { who := (.one { side := some .mine, series := some "Fortune Lady" }), val := .same, atk := false, lv := some (.op (.up 3)) }` |  |  |  |  |  |
 | 卡通目录 | Toon Table of Contents | 通常魔法 | `.search { series := some "Toon", sort := .any } false false` |  |  |  |  |  |
@@ -2234,6 +2291,9 @@
 | 湿地草原 | Wetlands | 场地魔法 | `.nothing` |  | `.stats { races := [.aqua], attrs := [.water], minLevel := 1, maxLevel := 2 } 1200 0 0 0` |  |  |  |
 | 马骨的对价 | White Elephant's Gift | 通常魔法 | `.draw 2` | `.tribute 1 { noFx := true } false true` |  |  |  |  |
 | 破邪之大剑-黄昏 | Wicked-Breaking Flamberge - Baou | 装备魔法 | `.attach {}` | `.discard 1` | `.stats {} 500 0 0 0`<br>`.hush` |  |  |  |
+| 魔女术混乱融合 | Witchcrafter Confusion Confession | 通常魔法 | `.fusion {} { need := some { series := some "Witchcrafter" } }` |  |  | 是 |  |  |
+| 魔女术的创造 | Witchcrafter Creation | 通常魔法 | `.search { series := some "Witchcrafter" } false false` |  |  | 是 |  |  |
+| 魔女术的怠工 | Witchcrafter Holiday | 通常魔法 | `.reborn true { series := some "Witchcrafter" }` |  |  | 是 |  |  |
 | 奇异三叶草 | Wonder Clover | 通常魔法 | `.pump { f := { side := some .mine }, n := 0, twice := true, solo := true }` | `.discard 1 { races := [.plant], minLevel := 4, maxLevel := 4 }` |  |  |  |  |
 | 星遗物的机忆 | World Legacy's Memory | 速攻魔法 | `.summonCard .handOrDeck { series := some "Mekk-Knight" } (some .defense)`，接着处理 `{ next := .fx (.swear { noSpecial := true, spExcept := some { series := some "Mekk-Knight" } }) }` |  |  | 是 |  |  |
 | 超量爆发 | Xyz Burst | 通常魔法 | `.sweep { mine := false, monsters := true, faceUp := false }` |  |  |  | 自己场上有6 阶以上的超量怪兽 |  |
@@ -2268,6 +2328,7 @@
 | 弩弓部队 | Ballista Squad | 通常陷阱 | 没有条件 | `.destroyCard { side := some .opp }` | `.tribute 1 { faceDown := true }` |  |  |  |  |
 | 竹头木屑 | Bamboo Scrap | 通常陷阱 | 没有条件 | `.tokens { name := "植物衍生物", level := 1, atk := 800, dfn := 500, race := .plant, attr := .earth } 2 true` | `.tribute 1 { races := [.plant], faceDown := true }` |  |  |  |  |
 | 斗争本能 | Battle Instinct | 通常陷阱 | 对方怪兽宣言直接攻击时 | `.summonCard .hand { races := [.beast], maxLevel := 4 } (some .attack)` |  |  |  | 自己场上没有怪兽 |  |
+| 骑甲虫空杀舞队 | Beetrooper Fly & Sting | 反击陷阱 | 对方的怪兽的效果发动时 | `.negateActivation {}` |  |  | 是 | 自己场上有「Beetrooper」怪兽 |  |
 | 正统的血统 | Birthright | 永续陷阱 | 没有条件 | `.reborn true { normal := true }` |  |  |  |  |  |
 | 升天之黑角笛 | Black Horn of Heaven | 反击陷阱 | 对方只把 1 只怪兽特殊召唤之际 | `.negateSummon {} .destroy` |  |  |  |  |  |
 | 黑魔导幻像 | Black Illusion | 通常陷阱 | 没有条件 | `.raise { f := { attrs := [.dark], races := [.spellcaster] }, n := 0, need := true, minAtk := 2000, negate := true, ward := some { battle := true }, immune := some { foe := true } }` |  |  |  |  |  |
@@ -2298,6 +2359,7 @@
 | 电子革命 | Cybernetic Revolution | 通常陷阱 | 没有条件 | `.fromExtra { only := some (.lists "电子龙" "Cyber Dragon") } false .noDirect` | `.tribute 1 { names := ["电子龙"], faceDown := true }` |  | 是 |  |  |
 | 电脑网冲突 | Cynet Conflict | 反击陷阱 | 魔法、陷阱卡、怪兽的效果发动时 | `.negateActivation { to := some .banish, ban := true }` |  |  | 是 | 自己场上有「Code Talker」怪兽 |  |
 | D-反击 | D - Counter | 通常陷阱 | 自己场上表侧表示的 `{ series := some "Destiny HERO" }` 怪兽被选择为攻击对象时 | `.removeAttacker false 0` |  |  |  |  |  |
+| D-融合 | D-Fusion | 通常陷阱 | 没有条件 | `.fusion {} { stocks := [{ srcs := [.field], f := { series := some "Destiny HERO" } }], kind := .trap }`，接着处理 `{ did := .landed, next := .fx (.ward (.one { side := some .mine } false) [{ battle := true, destroy := true }]) .landed }` |  |  |  |  |  |
 | D.D.炸药 | D.D. Dynamite | 通常陷阱 | 没有条件 | `.tally 300 { oppBanished := true }` |  |  |  |  |  |
 | D2护盾 | D2 Shield | 通常陷阱 | 没有条件 | `.setStat { who := (.one { side := some .mine, defense := some true }), val := (.orig 2), atk := false, dfn := true }` |  |  |  |  |  |
 | 魔宫的贿赂 | Dark Bribe | 反击陷阱 | 对方发动魔法、陷阱卡时 | `.negateActivation { bribe := true }` |  |  |  |  |  |
@@ -2310,6 +2372,7 @@
 | 护卫防壁 | Defense Draw | 通常陷阱 | 伤害计算时 | `.shieldDraw 1` |  |  |  |  |  |
 | 沙漠之光 | Desert Sunlight | 通常陷阱 | 没有条件 | `.positions true false { atk := true, down := some false }` |  |  |  |  |  |
 | 命运标记 | Destiny Signal | 通常陷阱 | 自己场上的怪兽被战斗破坏送去墓地时 | `.summonCard .handOrDeck { series := some "Destiny HERO", maxLevel := 4 } none` |  |  |  |  |  |
+| 破坏剑的追忆 | Destruction Sword Memories | 通常陷阱 | 没有条件 | `.summonCard .deck { series := some "Buster Blader" } none` | `.discard 1 { series := some "Destruction Sword", sort := .any }` |  |  |  |  |
 | 冰晶 | Diamond Dust | 通常陷阱 | 没有条件 | `.destroyMonsters true true { attrs := [.water] } 500 true` |  |  |  |  |  |
 | 次元幽闭 | Dimensional Prison | 通常陷阱 | 对方怪兽宣言攻击时 | `.removeAttacker true 0` |  |  |  |  |  |
 | 雾动机龙突进 | Dinomist Rush | 通常陷阱 | 没有条件 | `.summonCard { fromDeck := true, immune := some {} } { series := some "Dinomist" } none` |  |  | 是 |  |  |
@@ -2409,6 +2472,7 @@
 | 神圣之铠 -反射镜甲- | Mirror Mail | 通常陷阱 | 自己场上表侧表示的怪兽被选择为攻击对象时 | `.setStat { who := .attacked, val := .same, copy := true }` |  |  |  |  |  |
 | 炎热旋风壁 | Molten Whirlwind Wall | 永续陷阱 | 没有条件 | `.nothing` |  | `.flux { f := { series := some "Laval", side := some .mine }, atkUp := 100, per := some { f := { series := some "Laval" }, myGrave := true } }` |  |  |  |
 | 六尺琼勾玉 | Musakani Magatama | 反击陷阱 | 对方的要破坏卡的魔法、陷阱卡、怪兽的效果发动时 | `.negateActivation {}` |  |  |  | 自己场上有「Six Samurai」怪兽 |  |
+| 秘异三变联体的产声 | Myutant Cry | 通常陷阱 | 没有条件 | `.fusion { series := some "Myutant" } { stocks := [{ srcs := [.field, .grave, .banished], to := .deck }], kind := .trap }` |  |  | 是 | 主要阶段 |  |
 | 吊顶 | Needle Ceiling | 通常陷阱 | 没有条件 | `.destroyMonsters true true {}` |  |  |  | 场上有怪兽 4 只以上 |  |
 | 针虫的巢窟 | Needlebug Nest | 通常陷阱 | 没有条件 | `.mill 5 0 true` |  |  |  |  |  |
 | 攻击无力化 | Negate Attack | 反击陷阱 | 对方怪兽宣言攻击时 | `.negateAttack true .none` |  |  |  |  |  |
@@ -2582,16 +2646,22 @@
 | 魔救之合缘 | Adamancipator Mates | 魔法 | 自己的主要阶段（起动效果）、这张卡不除外，留在墓地、1 回合 1 次 | 这张卡加入手卡 | `.bottom 1 { sort := .any } (top := true)` |
 | 骑甲虫队上陆态势 | Beetrooper Landing | 魔法 | 自己的主要阶段（起动效果）、这张卡送去墓地的回合不能发动、这张卡不除外，留在墓地、1 回合 1 次 | 这张卡加入手卡 | `.banishGY 2 { races := [.insect] }` |
 | 黑龙降临 | Dark Dragon Ritual | 魔法 | 自己的主要阶段（起动效果）、这张卡送去墓地的回合不能发动 | `.search { series := some "Red-Eyes", sort := .spellTrap } false false` |  |
+| 破坏剑士融合 | Destruction Swordsman Fusion | 魔法 | 自己的主要阶段（起动效果）、这张卡不除外，留在墓地、1 回合 1 次 | 这张卡加入手卡 | `.discard 1` |
 | 核成兽的金刚核 | Diamond Core of Koa'ki Meiru | 魔法 | 自己的主要阶段（起动效果） | `.ward (.field { series := some "Koa'ki Meiru" }) [{ battle := true, destroy := true }]` |  |
 | 神剑-凤凰剑 | Divine Sword - Phoenix Blade | 魔法 | 自己的主要阶段（起动效果）、这张卡不除外，留在墓地 | 这张卡加入手卡 | `.banishGY 2 { races := [.warrior] }` |
 | 食光之龙辉巧 | Drytron Eclipse | 魔法 | 自己的主要阶段（起动效果）、这张卡送去墓地的回合不能发动、1 回合 1 次 | `.pump { f := { series := some "Drytron", side := some .mine }, n := 2000 }` |  |
+| 刻魔的咏圣 | Fiendsmith's Tract | 魔法 | 自己的主要阶段（起动效果）、1 回合 1 次 | `.fusion { series := some "Fiendsmith" }` |  |
 | 银河旋风 | Galaxy Cyclone | 魔法 | 自己的主要阶段（起动效果）、这张卡送去墓地的回合不能发动、1 回合 1 次 | `.destroyCard { monsters := false, faceDown := false }` |  |
 | 宝石骑士融合 | Gem-Knight Fusion | 魔法 | 自己的主要阶段（起动效果）、这张卡不除外，留在墓地 | 这张卡加入手卡 | `.banishGY 1 { series := some "Gem-Knight" }` |
 | 英豪使者 | Heroic Envoy | 魔法 | 自己的主要阶段（起动效果）、自己的基本分在 500 以下、1 回合 1 次 | `.recover { series := some "Heroic", sort := .any }` |  |
 | 月华香 | Luna Light Perfume | 魔法 | 自己的主要阶段（起动效果） | `.search { series := some "Lunalight" } false false` | `.discard 1` |
+| 炼装融合 | Metalfoes Fusion | 魔法 | 自己的主要阶段（起动效果）、这张卡不除外，留在墓地、1 回合 1 次 | 这张卡回到卡组，接着处理 `{ did := .returned, wait := true, next := .fx (.draw 1), deck := 1 }` |  |
+| 原石融合 | Primite Fusion | 魔法 | 自己的主要阶段（起动效果）、1 回合 1 次 | `.search { series := some "Primite", minLevel := 5 } false true` |  |
 | 苏生之蜂玉 | Revival Swarm | 魔法 | 自己的主要阶段（起动效果）、1 回合 1 次 | `.ward (.one { races := [.insect], side := some .mine } false) [{ battle := true, destroy := true }]` |  |
 | 疾行再生 | Speed Recovery | 魔法 | 自己的主要阶段（起动效果）、这张卡送去墓地的回合不能发动 | `.recover { series := some "Speedroid" }` |  |
 | 旅人之结彼岸 | The Terminus of the Burning Abyss | 魔法 | 自己的主要阶段（起动效果）、这张卡送去墓地的回合不能发动 | `.pump { f := { series := some "Burning Abyss" }, n := 800, dfn := true }` |  |
+| 雷龙融合 | Thunder Dragon Fusion | 魔法 | 自己的主要阶段（起动效果）、这张卡送去墓地的回合不能发动、1 回合 1 次 | `.search { races := [.thunder] } false false` |  |
+| 破坏剑的追忆 | Destruction Sword Memories | 陷阱 | 自己的主要阶段（起动效果） | `.fusion { name := some "龙破坏的剑士-破坏之剑士" } { stocks := [{ srcs := [.grave], to := .banish }], kind := .trap }` |  |
 | 妖怪筑巢的祠堂 | Haunted Shrine | 陷阱 | 双方的回合（诱发即时效果）、自己场上没有怪兽、和卡的发动合起来 1 回合 1 次 | `.reborn true { races := [.zombie] } (neg := true)` |  |
 | 磁力变换 | Magnet Conversion | 陷阱 | 双方的回合（诱发即时效果）、这张卡送去墓地的回合不能发动 | `.reborn true { series := some "Magnet Warrior", maxLevel := 4 } (pile := .banished)` |  |
 | 急袭猛禽-战备 | Raidraptor - Readiness | 陷阱 | 双方的回合（诱发即时效果）、自己墓地有 `{ series := some "Raidraptor" }` 怪兽 | `.relief { hurt := some {} }` |  |
@@ -2611,6 +2681,7 @@
 | 核心传送装置 | Core Transport Unit | 永续魔法 | 自己的主要阶段（起动效果）、1 回合 1 次 | `.search { name := some "核成兽的钢核", sort := .spell none } false false` | `.discard 1` |
 | 电脑网恢复 | Cynet Recovery | 永续魔法 | 诱发效果：`.lost { f := { type := some .link, side := some .mine }, how := (.byFoe true) }`、可以不发动、按卡名 1 回合 1 次、伤害步骤也能发动 | `.reborn { only := some .noLink } true` |  |
 | 地狱门的契约书 | Dark Contract with the Gate | 永续魔法 | 自己的主要阶段（起动效果）、按卡名 1 回合 1 次 | `.search { series := some "D/D" } false false` |  |
+| 魔神王的契约书 | Dark Contract with the Swamp King | 永续魔法 | 自己的主要阶段（起动效果）、按卡名 1 回合 1 次 | `.fusion { races := [.fiend] } { stocks := [{ srcs := [.hand, .field] }, { srcs := [.grave], to := .banish, as := some { series := some "D/D" } }] }` |  |
 | 二重防御者 | Double Defender | 永续魔法 | 诱发效果：`.foeAttack`、自己场上有表侧守备表示的怪兽 2 只以上、可以不发动、1 回合 1 次 | `.negateAttack true` |  |
 | 召魔装着 | Empowerment | 场地魔法 | 自己的主要阶段（起动效果）、1 回合 1 次 | `.summonCard .deck { series := some "Empowered Warrior" } none` | `.discard 1` |
 | 召魔装着 | Empowerment | 场地魔法 | 自己的主要阶段（起动效果）、1 回合 1 次 | `.search { series := some "Aether" } false false` | `.banishGY 4 { races := [.warrior, .spellcaster] }` |
@@ -2667,12 +2738,14 @@
 | 蜂军-连击之双弩蜂 | Battlewasp - Twinbow the Attacker | 手卡 |  |  |  | 这回合自己不能从额外卡组特殊召唤（除了 `{ races := [.insect] }` 以外） | 按卡名 |
 | 大一战士 | Big One Warrior | 手卡 |  | 从手卡把 1 张卡送去墓地 `{ minLevel := 1, maxLevel := 1 }` |  |  |  |
 | 比特骑兵 | Bitrooper | 手卡 |  | 从手卡把 1 张卡送去墓地 `{ maxLevel := 2 }` |  |  | 按卡名 |
+| 赫之圣女 卡尔特西娅 | Blazing Cartesia, the Virtuous | 手卡 | 自己场上有表侧表示的 `{ name := some "阿不思的落胤" }` 怪兽、或者自己墓地有 1 种以上卡名不同的 `{ name := some "阿不思的落胤" }` 怪兽 |  |  |  | 按卡名 |
 | 杀炎星-牛逵 | Brotherhood of the Fire Fist - Buffalo | 墓地 |  | 把手卡、场上的 2 张卡 `{ series := some "Fire Fist", orSeries := some "Fire Formation", sort := .any }` 送去墓地 |  |  | 按卡名 |
 | 缓存猫娃L2 | Catche Eve L2 | 手卡 |  |  | 先处理 `.setStat { who := .one { minLevel := 3, side := some .mine }, val := .same, atk := false, lv := some (.op (.down 2)), again := true }` |  | 按卡名 |
 | DD 拉弥亚 | D/D Lamia | 手卡、墓地 |  | 把手卡、场上的 1 张卡 `{ series := some "D/D", orSeries := some "Dark Contract", sort := .any, except := ["DD 拉弥亚"] }` 送去墓地 |  | 从场上离开的场合除外 | 按卡名 |
 | 锋利小鬼·剪刀 | Edge Imp Sabres | 墓地 |  | 1 张手卡放回卡组最上面 |  | 守备表示 | 按卡名 |
 | 魔轰神 索尔基乌斯 | Fabled Soulkius | 墓地 |  | 从手卡把 2 张卡送去墓地 `{ sort := .any, except := ["魔轰神 索尔基乌斯"] }` |  |  |  |
 | 成长的鳞茎 | Glow-Up Bulb | 墓地 |  |  | 先处理 `.mill 1 0 true` |  | 按卡名 |
+| 黄金荣耀-滚球手 | Gold Pride - Roller Baller | 手卡 | 自己的基本分比对方少 |  |  |  | 按卡名 |
 | 无限起动 削石臂掘进机 | Infinitrack Tunneller | 手卡 |  | 解放 1 只 `{ attrs := [.earth], races := [.machine], faceDown := true }` |  | 守备表示 | 按卡名 |
 | 月光黄鼬 | Lunalight Yellow Marten | 手卡、墓地 |  |  | 先处理 `.bounce { side := some .mine, faceDown := false, card := some { series := some "Lunalight", sort := .any, except := ["月光黄鼬"] } }` | 守备表示、从场上离开的场合除外 | 按卡名 |
 | 魔力猎犬 | Magical Hound | 手卡、墓地 |  |  | 先处理 `.bounce { monsters := false, side := some .opp, faceDown := false }` |  | 按卡名 |
@@ -2688,6 +2761,7 @@
 | 番猫-戴表看门猫 | Watch Cat | 手卡 | 自己场上没有怪兽 |  |  |  | 按卡名 |
 | 泣神的石像 | Weeping Idol | 手卡 |  | 除外自己墓地 1 张卡 `{ only := some .tuner }` |  |  |  |
 | 胡萝卜人 | World Carrotweight Champion | 墓地 |  | 把手卡、场上的 1 张卡 `{ races := [.plant], except := ["胡萝卜人"] }` 送去墓地 |  |  | 按卡名 |
+| 恐龙底座 | Dyna Base | 手卡 | 自己的基本分比对方少 |  |  |  | 按卡名 |
 | 纹章兽 双头蛇 | Heraldic Beast Amphisbaena | 手卡 |  | 丢弃 1 张手卡 `{ series := some "Heraldic Beast" }` |  |  |  |
 | 无限起动 巨蟹式起重机 | Infinitrack Crab Crane | 手卡 |  | 解放 1 只 `{ attrs := [.earth], races := [.machine], faceDown := true }` |  | 守备表示 | 按卡名 |
 | 无限起动 龙铲式挖掘机 | Infinitrack Drag Shovel | 手卡 |  | 解放 1 只 `{ attrs := [.earth], races := [.machine], faceDown := true }` |  | 守备表示 | 按卡名 |
@@ -2728,6 +2802,7 @@
 | 美西螈绅士 | Gentlemander | 手卡 | `.foeAttack`、会错过时点 |  |  |  |  |
 | 蛇头石像怪 | Gorgonic Gargoyle | 手卡 | `.summon { normal := true, special := false, f := { races := [.rock] }, own := true }`、会错过时点 |  |  |  |  |
 | 森之番人 绿狒狒 | Green Baboon, Defender of the Forest | 手卡、墓地 | `.lost { f := { races := [.beast], side := some .mine }, grave := true }`、会错过时点 | 支付 1000 基本分 |  |  |  |
+| 甲虫合体 六虫锹甲斗士 | Humongous Hive Hegemon - Zexstagger | 手卡 | `.summon { f := { races := [.insect] } }` |  |  |  |  |
 | 异界的棘紫兽 | Interplanetarypurplythorny Beast | 墓地 | `.lost { f := { side := some .mine, faceDown := true }, how := .battle, grave := true }`、会错过时点、伤害步骤也能发动 |  |  | 从场上离开的场合除外 | 按卡名 |
 | 异界的棘紫龙 | Interplanetarypurplythorny Dragon | 手卡 | `.lost { f := { side := some .mine, faceDown := true }, grave := true }`、伤害步骤也能发动 |  |  |  |  |
 | 废品防御者 | Junk Defender | 手卡 | `(.foeAttack true)`、会错过时点 |  |  |  |  |
@@ -2970,6 +3045,7 @@
 | 妖仙兽 凶旋岚 | Yosenju Magat | 怪兽 | During the End Phase, if this card was Special Summoned this turn: Return it to the hand. |
 | 水之精灵 阿库艾丽娅 | Aqua Spirit | 怪兽 | Once per turn, during your opponent's Standby Phase: You can target 1 face-up monster your opponent controls; change that target's battle position, and if you do, it cannot change its battle position for the rest of this turn. |
 | 黑羽-上弦之灭弓鸟 | Blackwing - Pinaki the Waxing Moon | 怪兽 | During the End Phase, if this card is in the GY because it was sent there from the field this turn: You can add 1 "Blackwing" monster from your Deck to your hand, except "Blackwing - Pinaki the Waxing Moon". You can only use this effect of "Blackwing - Pinaki the Waxing Moon" once per turn. |
+| 赫之圣女 卡尔特西娅 | Blazing Cartesia, the Virtuous | 怪兽 | During the End Phase, if a Fusion Monster(s) was sent to your GY this turn: You can add this card from the GY to your hand. |
 | 武神-倭 | Bujin Yamato | 怪兽 | Once per turn, during your End Phase: You can add 1 "Bujin" monster from your Deck to your hand, then send 1 card from your hand to the GY. |
 | 漆黑之魔王 LV4 | Dark Lucius LV4 | 怪兽 | Once per turn, during the Standby Phase of your next turn after this card has destroyed a monster by battle: You can send this card to the GY; Special Summon 1 "Dark Lucius LV6" from your hand or Deck. |
 | 深鲨 | Depth Shark | 怪兽 | Once per turn, during your opponent's Standby Phase: This card's ATK becomes double its current ATK until the end of this turn. |
@@ -2986,6 +3062,7 @@
 | 纹章兽 狮子 | Heraldic Beast Leo | 怪兽 | During the End Phase of the turn this card was Normal Summoned: Destroy this card. |
 | 荷鲁斯之黑炎龙 LV4 | Horus the Black Flame Dragon LV4 | 怪兽 | During the End Phase, if this card destroyed a monster by battle this turn: You can send this face-up card to the Graveyard; Special Summon 1 "Horus the Black Flame Dragon LV6" from your hand or Deck. |
 | 荷鲁斯之黑炎龙 LV6 | Horus the Black Flame Dragon LV6 | 怪兽 | During the End Phase, if this card destroyed a monster by battle this turn: You can send this face-up card to the Graveyard; Special Summon 1 "Horus the Black Flame Dragon LV8" from your hand or Deck. |
+| 甲虫合体 六虫锹甲斗士 | Humongous Hive Hegemon - Zexstagger | 怪兽 | During the End Phase: Activate this effect; each player can Special Summon 1 Insect monster from their hand or GY, but negate its effects. |
 | 稻荷火 | Inari Fire | 怪兽 | Once per turn, during your next Standby Phase after this face-up card on the field was destroyed by card effect and sent to the GY: Special Summon it from your GY. |
 | 白之圣女 艾克莉西娅 | Incredible Ecclesia, the Virtuous | 怪兽 | During the End Phase, if a Fusion Monster(s) was sent to your GY this turn: You can add this card from the GY to your hand. |
 | 光道圣骑士 简 | Jain, Lightsworn Paladin | 怪兽 | Once per turn, during your End Phase: Send the top 2 cards of your Deck to the Graveyard. |
@@ -3021,6 +3098,7 @@
 | 暗灵神 翁布雷密拉热 | Umbramirage the Elemental Lord | 怪兽 | If this face-up card leaves the field, skip the Battle Phase of your next turn. |
 | 风灵神 温德罗斯 | Windrose the Elemental Lord | 怪兽 | If this face-up card leaves the field, skip the Battle Phase of your next turn. |
 | 怨念之魂 业火 | Goka, the Pyre of Malice | 怪兽 | During each of your Standby Phases: Special Summon 1 "Fireball Token" (Pyro-Type/FIRE/Level 1/ATK 100/DEF 100) in Defense Position. |
+| 烙印龙 白界龙 | Albion the Branded Dragon | 额外卡组的怪兽 | During the End Phase, if this card is in the GY because it was sent there this turn: You can add to your hand or Set 1 "Branded" Spell/Trap from your Deck. |
 | 鲜花女男爵 | Baronne de Fleur | 额外卡组的怪兽 | Once per turn, during the Standby Phase: You can target 1 Level 9 or lower monster in your GY; return this card to the Extra Deck, and if you do, Special Summon that monster. |
 | 大薰风天鹰 | Daigusto Eguls | 额外卡组的怪兽 | Once per turn, during your End Phase: You can banish 1 WIND monster from your Graveyard to target 1 face-down card your opponent controls; destroy that target. |
 | 冥界浊龙 龙叹 | Dragocytos Corrupted Nethersoul Dragon | 额外卡组的怪兽 | During your Standby Phase: You can target 1 face-up monster your opponent controls; its ATK becomes half its current ATK, and if it does, inflict damage to your opponent equal to that lost ATK. |
@@ -3033,11 +3111,13 @@
 | 炼金魔术师 | Alchemic Magician | 额外卡组的怪兽 | Once per turn, during your End Phase: You can detach 1 Xyz Material from this card and send 1 card from your hand to the Graveyard; choose 1 Spell Card from your Deck, then Set it in your Spell & Trap Card Zone. |
 | 「A」细胞增殖装置 | "A" Cell Breeding Device | 魔法 | During each of your Standby Phases, put 1 A-Counter on 1 face-up monster your opponent controls. |
 | 枪管供给点 | Borrel Supplier | 魔法 | During each Standby Phase, if you control a "Borrel" Link Monster: You can target 1 "Rokket" monster in your GY; Special Summon it, but destroy it during the End Phase. You can only use this effect of "Borrel Supplier" once per turn. |
+| 白之烙印 | Branded in White | 魔法 | During the End Phase, if this card is in the GY because it was sent there to activate the effect of "Fallen of Albaz" this turn: You can Set this card. |
 | 卡片商人 | Card Trader | 魔法 | Once per turn, during your Standby Phase: You can shuffle 1 card from your hand into the Deck; draw 1 card. |
 | 削命的宝札 | Card of Demise | 魔法 | During the End Phase of this turn, send your entire hand to the GY. |
 | 云魔物的阵雨 | Cloudian Squall | 魔法 | Once per turn, during your Standby Phase: Place 1 Fog Counter on each face-up monster on the field. |
 | 水晶阵·潜能 | Crystolic Potential | 魔法 | Once per turn, during the End Phase: You can draw cards equal to the number of "Crystron" Synchro Monsters you Synchro Summoned this turn. |
 | 地狱门的契约书 | Dark Contract with the Gate | 魔法 | Once per turn, during your Standby Phase: Take 1000 damage. |
+| 魔神王的契约书 | Dark Contract with the Swamp King | 魔法 | Once per turn, during your Standby Phase: Take 1000 damage. |
 | 暗黑界的书物 | Dark World Grimoire | 魔法 | During your End Phase, if you discard a monster(s) to the Graveyard because you had more cards than your hand size limit: You can target 1 of those monsters; Special Summon that target. |
 | 一次性学习装置 | Disposable Learner Device | 魔法 | During the End Phase, if this card is in the GY because it was sent there from the field this turn: You can Set this card, but banish it when it leaves the field. You can only use this effect of "Disposable Learner Device" once per turn. |
 | 沙尘之结界 | Dust Barrier | 魔法 | This card is destroyed during your second Standby Phase after activation. |
@@ -3050,6 +3130,7 @@
 | 咒魂之假面 | Mask of the Accursed | 魔法 | Once per turn, during your Standby Phase: Inflict 500 damage to the controller of the equipped monster. |
 | 和平使者 | Messenger of Peace | 魔法 | Once per turn, during your Standby Phase, pay 100 LP or destroy this card. |
 | 魔钟洞 | Mystic Mine | 魔法 | Once per turn, during the End Phase, if both players control the same number of monsters: Destroy this card. |
+| 固定音型 | Ostinato | 魔法 | During the End Phase of this turn, destroy the monster Fusion Summoned by this effect, and if you do, if all the materials that were used for its Fusion Summon are in your GY, you can Special Summon all of them. |
 | 一点着地 | Pinpoint Landing | 魔法 | During your End Phase, if you have not drawn a card by this effect this turn, send this card to the GY. |
 | 剧毒链 | Poison Chain | 魔法 | During the End Phase of your turn, if you did not attack, you can make your opponent send cards equal to the number of face-up "Iron Chain" monsters you control from the top of their Deck to the Graveyard. |
 | 力量结合 | Power Bond | 魔法 | During the End Phase of the turn this card is activated, you take damage equal to the amount of ATK gained from this effect at the time of the Summon. |
@@ -3063,6 +3144,10 @@
 | 力量解放 | Unleash Your Power! | 魔法 | During the End Phase of this turn, Set all monsters affected by this card's effect. |
 | 漆黑之帐 | Veil of Darkness | 魔法 | During your Draw Phase, if you draw a DARK monster(s): You can reveal any number of them; send them to the GY, then you can draw 1 more card. |
 | 武器交换 | Weapon Change | 魔法 | Once during each of your Standby Phases: You can pay 700 LP, then target 1 Warrior or Machine monster you control; switch the current ATK and DEF of that target until the end of your opponent's next turn. |
+| 魔女术混乱融合 | Witchcrafter Confusion Confession | 魔法 | During your End Phase, if you control a "Witchcrafter" monster while this card is in your GY: You can add this card to your hand. |
+| 魔女术的创造 | Witchcrafter Creation | 魔法 | During your End Phase, if you control a "Witchcrafter" monster, while this card is in your GY: You can add this card to your hand. |
+| 魔女术的怠工 | Witchcrafter Holiday | 魔法 | During your End Phase, if you control a "Witchcrafter" monster, while this card is in your GY: You can add this card to your hand. |
+| 骑甲虫空杀舞队 | Beetrooper Fly & Sting | 陷阱 | During your End Phase, if this card is in your GY and you control an Insect monster with 3000 or more ATK: You can banish 1 Insect monster from your GY; Set this card. |
 | 烙印之兽 | Branded Beast | 陷阱 | During the End Phase: You can target 1 "Branded" Continuous Spell/Trap in your GY; place it face-up on your field. You can only use this effect of "Branded Beast" once per turn. |
 | 女武神的契约书 | Dark Contract with the Witch | 陷阱 | Once per turn, during your Standby Phase: Take 1000 damage. |
 | 宝石闪耀能量 | Gem Flash Energy | 陷阱 | During each of your Standby Phases, inflict damage to your opponent equal to the number of face-up Continuous Spell Cards on the field x 300. |
@@ -3081,9 +3166,9 @@
 
 | 缺少的机制 | 涉及的卡 |
 |---|---|
-| 其他通常魔法、速攻魔法、通常陷阱、反击陷阱的效果（召唤无效的其他写法、回到手卡、表示形式变更的其他写法、其他代价……） | 2684 张 |
-| 留在场上的卡的其他持续效果（永续、装备、场地魔法，永续陷阱） | 1548 张 |
-| 额外卡组的怪兽的其他素材写法（「卡名不同的怪兽」「包含……的怪兽」「效果怪兽」……）、其他效果（其他召唤条件、取除超量素材之后的其他效果、看连接标记的效果……） | 2005 张 |
+| 其他通常魔法、速攻魔法、通常陷阱、反击陷阱的效果（召唤无效的其他写法、回到手卡、表示形式变更的其他写法、其他代价……） | 2641 张 |
+| 留在场上的卡的其他持续效果（永续、装备、场地魔法，永续陷阱） | 1547 张 |
+| 额外卡组的怪兽的其他素材写法（「卡名不同的怪兽」「包含……的怪兽」「效果怪兽」……）、其他效果（其他召唤条件、取除超量素材之后的其他效果、看连接标记的效果……） | 2003 张 |
 | 其他有效果的仪式怪兽，其他仪式魔法（别的写法、仪式召唤收录不了的怪兽、解放墓地的怪兽……） | 203 张 |
 | 灵摆效果（灵摆区的卡的效果；没有灵摆效果的灵摆怪兽已经收录） | 386 张 |
-| 其他效果怪兽的效果（其他诱发效果、起动效果、诱发即时效果、永续效果……） | 5009 张 |
+| 其他效果怪兽的效果（其他诱发效果、起动效果、诱发即时效果、永续效果……） | 4999 张 |

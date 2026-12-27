@@ -657,7 +657,7 @@ theorem State.mem_targetChoices {s : State} {t : Option Target} (h : s.targetInR
     | deck i d => simp [State.targetInRange] at h
     | hand i d => simp [State.targetInRange] at h
     | gy i d => simp [State.targetInRange] at h
-    | fusion i hs fs d z => simp [State.targetInRange] at h
+    | fusion i hs fs d z xs => simp [State.targetInRange] at h
     | ritual i hs fs d => simp [State.targetInRange] at h
     | refill gs us => simp [State.targetInRange] at h
     | discard hs => simp [State.targetInRange] at h
@@ -674,9 +674,18 @@ theorem State.mem_targetChoices {s : State} {t : Option Target} (h : s.targetInR
         have hi := lt_length_of_getElem? hc
         cases side <;> simp_all [State.targetChoices, State.targetsOf, State.targetInRange]
 
-theorem State.mem_fusionTargets {s : State} {who : Side} {f : CardFilter} {h : Bool} {i : Nat}
-    {hs fs : List Nat} {z : Zone} (d : Bool) (hok : s.fusionOk who f h i hs fs z = true) :
-    Target.fusion i hs fs d z ∈ s.fusionTargets who := by
+/-- 融合召唤合法的话（`State.fusionOk`）满足的各个条件 -/
+theorem State.fusionOk_parts {s : State} {who : Side} {f : CardFilter} {m : Melt} {i : Nat} {hs fs xs : List Nat}
+    {z : Zone} (hok : s.fusionOk who f m i hs fs xs z = true) :
+    ∃ c spec slots, (s.player who).extra[i]? = some c ∧ c.kind = .monster spec ∧ spec.extra = some (.fusion slots) ∧
+      f.matches c = true ∧ (strictlyIncreasing hs = true ∧ hs.all (· < (s.player who).hand.length) = true) ∧
+      (strictlyIncreasing fs = true ∧ fs.all (· < (s.player who).monsters.length) = true) ∧
+      hs.length + fs.length + xs.length = slots.length ∧
+      matchMats slots ((s.matList who hs fs xs).map Prod.snd) = true ∧
+      placeOk who (dropIdxs fs (s.player who).monsters) (dropIdxs (srcIdxs 0 xs) (s.player who.other).monsters)
+        false true z = true ∧ s.maySpecial who c .fusion = true ∧
+      s.canMelt who (pickIdxs fs (s.player who).monsters) who m.kind = true ∧ s.moreOk who m i xs = true ∧
+      s.meltOk who m c fs (s.matList who hs fs xs) = true ∧ (m.sinks = true → slots.length ≤ maxSunk) := by
   unfold State.fusionOk at hok
   dsimp only at hok
   split at hok
@@ -686,22 +695,88 @@ theorem State.mem_fusionTargets {s : State} {who : Side} {f : CardFilter} {h : B
       split at hok
       · rename_i slots hx
         simp only [Bool.and_eq_true, beq_iff_eq] at hok
-        obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, hhi⟩, hha⟩, hfi⟩, hfa⟩, hlen⟩, -⟩, hz⟩, -⟩, -⟩ := hok
-        have hslots : Card.fusionSlots c = slots.length := by simp [Card.fusionSlots, hk, hx]
-        obtain ⟨hh1, -⟩ := mem_combos_range hhi hha
-        obtain ⟨hf1, -⟩ := mem_combos_range hfi hfa
-        have hk' : slots.length - hs.length = fs.length := by omega
-        unfold State.fusionTargets
-        simp only [List.mem_flatMap, List.mem_range]
-        refine ⟨i, lt_length_of_getElem? hc, hs.length, ?_, hs, hh1, fs, ?_, ?_⟩
-        · simp only [hc, Option.map_some, Option.getD_some, hslots]
-          omega
-        · simp only [hc, Option.map_some, Option.getD_some, hslots, hk']
-          exact hf1
-        · exact ⟨z, placeOk_mem_allZones hz, by cases d <;> simp⟩
+        obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, ⟨h11, h12⟩, h13⟩ := hok
+        exact ⟨c, spec, slots, hc, hk, hx, h1, ⟨h2, h3⟩, ⟨h4, h5⟩, h6, h7, h8, h9, h10, h11, h12,
+          fun h => by simpa [h] using h13⟩
       · contradiction
     · contradiction
   · contradiction
+
+theorem State.mem_fusionTargets {s : State} {who : Side} {f : CardFilter} {m : Melt} {i : Nat}
+    {hs fs : List Nat} {z : Zone} (d : Bool) (hok : s.fusionOk who f m i hs fs [] z = true) :
+    Target.fusion i hs fs d z ∈ s.fusionTargets who := by
+  obtain ⟨c, spec, slots, hc, hk, hx, -, ⟨hhi, hha⟩, ⟨hfi, hfa⟩, hlen, -, hz, -⟩ := State.fusionOk_parts hok
+  simp only [List.length_nil, Nat.add_zero] at hlen
+  have hslots : Card.fusionSlots c = slots.length := by simp [Card.fusionSlots, hk, hx]
+  obtain ⟨hh1, -⟩ := mem_combos_range hhi hha
+  obtain ⟨hf1, -⟩ := mem_combos_range hfi hfa
+  have hk' : slots.length - hs.length = fs.length := by omega
+  unfold State.fusionTargets
+  simp only [List.mem_flatMap, List.mem_range]
+  refine ⟨i, lt_length_of_getElem? hc, hs.length, ?_, hs, hh1, fs, ?_, ?_⟩
+  · simp only [hc, Option.map_some, Option.getD_some, hslots]
+    omega
+  · simp only [hc, Option.map_some, Option.getD_some, hslots, hk']
+    exact hf1
+  · exact ⟨z, placeOk_mem_allZones hz, by cases d <;> simp⟩
+
+/-- 别的地方的素材的编号在范围里（`State.matMax`） -/
+theorem State.matCard_lt {s : State} {who : Side} {x : Nat} (h : (s.matCard who x).isSome = true) :
+    x < s.matMax := by
+  have key : ∀ {α : Type} (l : List α), l[x / 6]?.isSome = true → x / 6 < l.length := fun l hl => by
+    cases hq : l[x / 6]? with
+    | none => simp [hq] at hl
+    | some _ => exact lt_length_of_getElem? hq
+  have h2 : ∀ {α β : Type} (o : Option α) (g : α → β), (o.map g).isSome = true → o.isSome = true := fun o g ho => by
+    cases o <;> simp_all
+  have h3 : ∀ (o : Option Monster), (o.filter Monster.faceUp).isSome = true → o.isSome = true := fun o ho => by
+    cases o <;> simp_all
+  unfold State.matCard at h
+  unfold State.matMax
+  split at h
+  · have := key _ (h3 _ (h2 _ _ h)); cases who <;> simp only [State.player, Side.other] at this <;> omega
+  · have := key _ (h2 _ _ h); cases who <;> simp only [State.player] at this <;> omega
+  · have := key _ (h2 _ _ h); cases who <;> simp only [State.player, Side.other] at this <;> omega
+  · have := key _ h; cases who <;> simp only [State.player] at this <;> omega
+  · have := key _ h; cases who <;> simp only [State.player] at this <;> omega
+  · have := key _ h; cases who <;> simp only [State.player] at this <;> omega
+
+/-- 合法的融合召唤用的别的地方的素材都能用（`State.matCand`） -/
+theorem State.meltOk_cand {s : State} {who : Side} {m : Melt} {i : Nat} {c : Card} {hs fs xs : List Nat}
+    (h1 : s.moreOk who m i xs = true) (h2 : s.meltOk who m c fs (s.matList who hs fs xs) = true) :
+    ∀ x ∈ xs, x < s.matMax ∧ s.matCand who m x = true ∧ ((m.stock (matSrc x)).isSome = true) := by
+  intro x hx
+  simp only [State.moreOk, Bool.and_eq_true, List.all_eq_true] at h1
+  have hs1 := (h1.1.2 x hx).1
+  simp only [State.meltOk, Bool.and_eq_true, List.all_eq_true] at h2
+  cases hcd : s.matCard who x with
+  | none => simp [hcd] at hs1
+  | some d =>
+    have hm : (matSrc x, d) ∈ s.matList who hs fs xs := by
+      unfold State.matList
+      exact List.mem_append_right _ (List.mem_filterMap.2 ⟨x, hx, by simp [hcd]⟩)
+    have h3 := h2.1.1.1.1.1 _ hm
+    refine ⟨State.matCard_lt hs1, ?_, ?_⟩
+    · cases hst : m.stock (matSrc x) with
+      | none => simp [hst] at h3
+      | some k =>
+        simp only [hst, Option.any_some, Bool.and_eq_true] at h3
+        simp [State.matCand, hcd, hst, h3.1]
+    · cases hst : m.stock (matSrc x) with
+      | none => simp [hst] at h3
+      | some k => rfl
+
+/-- 只用手卡·自己场上的素材的融合召唤（`Melt.near`）没有别的地方的素材 -/
+theorem Melt.near_stock {m : Melt} (hn : m.near = true) (x : Nat) : (m.stock (matSrc x)).isSome = false := by
+  have hx : matSrc x ≠ .hand ∧ matSrc x ≠ .field := by unfold matSrc; split <;> simp
+  cases hst : m.stock (matSrc x) with
+  | none => rfl
+  | some k =>
+    have h1 := List.find?_some hst
+    have h2 := List.mem_of_find?_eq_some hst
+    simp only [Melt.near, List.all_eq_true] at hn
+    have h3 := hn k h2 (matSrc x) (by simpa using h1)
+    simp [hx.1, hx.2] at h3
 
 theorem State.mem_ritualTargets {s : State} {who : Side} {f : CardFilter} {e : Bool} {i : Nat}
     {hs fs : List Nat} (d : Bool) (hok : s.ritualOk who f e i hs fs = true) :
@@ -869,6 +944,44 @@ theorem State.mem_swarmTargets {s : State} {who : Side} {w : Swarm} {ps : List (
     ps.map Prod.snd, by simpa using mem_bools (ps.map Prod.snd), ?_⟩
   rw [← List.unzip_fst, ← List.unzip_snd, List.zip_unzip]
 
+/-- 用别的地方的素材的融合召唤的合法选法都列出来了（`State.meltTargets`） -/
+theorem State.mem_meltTargets {s : State} {who : Side} {f : CardFilter} {m : Melt} {i : Nat}
+    {hs fs xs : List Nat} {z : Zone} (d : Bool) (hne : xs ≠ []) (hok : s.fusionOk who f m i hs fs xs z = true) :
+    Target.fusion i hs fs d z xs ∈ s.effectTargets who (.fusion f m) := by
+  obtain ⟨c, spec, slots, hc, hk, hx, hf, ⟨hhi, hha⟩, ⟨hfi, hfa⟩, hlen, hmat, hz, -, -, h1, h2, -⟩ :=
+    State.fusionOk_parts hok
+  have hcand := State.meltOk_cand h1 h2
+  obtain ⟨y, hy⟩ : ∃ y, y ∈ xs := List.exists_mem_of_ne_nil _ hne
+  have hnear : m.near = false := by
+    cases hn : m.near with
+    | false => rfl
+    | true => have := (hcand y hy).2.2; simp [Melt.near_stock hn] at this
+  have hslots : Card.fusionSlots c = slots.length := by simp [Card.fusionSlots, hk, hx]
+  have hpos : 0 < xs.length := List.length_pos_iff.2 hne
+  obtain ⟨hh1, -⟩ := mem_combos_range hhi hha
+  obtain ⟨hf1, -⟩ := mem_combos_range hfi hfa
+  have hinc : strictlyIncreasing xs = true := by
+    simp only [State.moreOk, Bool.and_eq_true] at h1
+    exact h1.1.1
+  obtain ⟨hx1, -⟩ := mem_combos_range (n := s.matMax) hinc (List.all_eq_true.2 fun x h => by
+    simpa using (hcand x h).1)
+  have hsub : xs.Sublist ((List.range s.matMax).filter (s.matCand who m)) := by
+    have := (combos_sublist hx1).filter (s.matCand who m)
+    rwa [List.filter_eq_self.2 fun x h => (hcand x h).2.1] at this
+  have hfuse : c.fuses ((s.matList who hs fs xs).map Prod.snd) = true := by simp [Card.fuses, hk, hx, hmat]
+  have e1 : xs.length - 1 + 1 = xs.length := by omega
+  simp only [State.effectTargets, hnear, Bool.false_eq_true, ↓reduceIte, State.meltTargets, List.mem_flatMap,
+    List.mem_range]
+  refine ⟨i, lt_length_of_getElem? hc, ?_⟩
+  simp only [hc, Option.any_some, hf, ↓reduceIte, Option.map_some, Option.getD_some, hslots, List.mem_flatMap,
+    List.mem_range]
+  refine ⟨xs.length - 1, by omega, xs, by rw [e1]; exact mem_combos_of_sublist hsub, hs.length, by omega, hs, hh1,
+    fs, ?_, ?_⟩
+  · rw [show slots.length - (xs.length - 1 + 1) - hs.length = fs.length by omega]
+    exact hf1
+  · simp only [hfuse, ↓reduceIte, List.mem_flatMap]
+    exact ⟨z, placeOk_mem_allZones hz, by cases d <;> simp⟩
+
 /-- 不用素材从额外卡组特殊召唤的合法选法都列出来了 -/
 theorem State.mem_callTargets {s : State} {who : Side} {f : CardFilter} {fus : Bool} {i : Nat} {z : Zone} (d : Bool)
     (hok : s.callOk who f fus i z = true) : Target.fusion i [] [] d z ∈ s.callTargets who := by
@@ -960,10 +1073,14 @@ theorem State.mem_choiceTargets {s : State} {who : Side} {e : Effect} {t : Optio
         simp only [State.baseTargets, List.mem_append, List.mem_flatMap, List.mem_range]
         exact Or.inl (Or.inl (Or.inl (Or.inr ⟨i, lt_length_of_getElem? hc, by simp⟩)))
     · contradiction
-  · rename_i f hh i hs fs d z
+  · rename_i f m i hs fs d z xs
     split at h
     · rename_i hok
-      exact ⟨_, rfl, List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ (State.mem_fusionTargets d hok))))⟩
+      by_cases hne : xs = []
+      · subst hne
+        exact ⟨_, rfl, List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+          (List.mem_append_right _ (State.mem_fusionTargets d hok))))⟩
+      · exact ⟨_, rfl, List.mem_append_right _ (State.mem_meltTargets d hne hok)⟩
     · contradiction
   · rename_i f how _ i d z
     split at h
