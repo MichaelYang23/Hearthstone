@@ -379,6 +379,13 @@ it can attack once again in a row」（只再 1 次可以继续攻击）是诱�
 「target 1 "Salamangreat" Spell/Trap in your GY; Set that target to your field」是 `Graves.lay`；墓地里「Set this card」是这张卡自己（`GraveFx.me`，在墓地诱发的是 `Graves.own`）。
 「also, after that, Set this card face-down instead of sending it to the GY」写成 `resets := true`（脚本 `c:CancelToGrave()` 再 `Duel.ChangePosition(c,POS_FACEDOWN)`；废铁稻草人）。
 
+第二批装备魔法（`equip_card`：一句一句地认）：
+「Equip only to …」是装备对象的条件（`EQUIP_TO`、`EQUIP_WHO`）；「Equip only to a Normal Summoned/Set monster.」是 `Came.normal`。
+「If it inflicts battle damage to your opponent: …」「When the equipped monster destroys a monster by battle and sends it to the Graveyard: …」是 `FieldWhen.worn`（`EQUIP_WHEN`），效果写在 `EQUIP_TRIG_DOES`。
+「When this card is sent from the field to the GY: …」是 `leaveFx`（`EQUIP_LEAVE`）：「is destroyed by a card effect」是 `byFx`，「while equipped」是 `worn`，「You can pay 500 LP」「You can Tribute 1 monster」是 `cost`。
+「target 1 monster in your opponent's GY; Special Summon it to your field in Attack Position, and equip it with this card.」是 `Effect.reborn`（`foe`）；「When this card leaves the field, destroy the equipped monster.」是 `Bond`，没有这一句的是 `Bond.loose`。
+只有 1 个回合，到不了的句子不写：自己准备阶段支付基本分的维持、「3rd End Phase」、结束阶段回到卡组。
+
 伤害步骤里发动的效果（`BRAWL_WHEN`、`BRAWL_DOES`）：时点是 `.brawl { … }`（`Brawl`），效果是 `.setStat { who := .fight { … }, … }`（`Fight`）。
 「During the Damage Step, when your "Blackwing" monster battles (Quick Effect): You can send this card from your hand to the GY; that monster gains 1400 ATK until the end of this turn.」
 （黑羽-月影之卡鲁特）是 `.brawl { late := false, f := some { series := some "Blackwing" }, foe := false }` 和 `gain := some (.flat 1400)`；

@@ -223,6 +223,9 @@ def position_script(ctx: Context, s: dict) -> tuple[str, int, dict[int, tuple[in
                     kind = ctx.engine.card_type(ctx.code(m["name"]))
                     how = next((h for t, h in SUMMON_WAYS if kind & t), how)
                 out.append(f"Debug.PreSummon(c{m['id']}, SUMMON_TYPE_{how}, {born})")
+            else:
+                # Normal Summoned or Set (`Came.normal`: "Equip only to a Normal Summoned/Set monster")
+                out.append(f"Debug.PreSummon(c{m['id']}, SUMMON_TYPE_NORMAL)")
             if m["foreign"]:
                 # ygopro gives a monster back to its owner unless an effect says otherwise: the one that
                 # `Duel.GetControl` registers (`field::set_control`)
@@ -1422,6 +1425,15 @@ class Run:
             to = side if not mon["matsForeign"][i] else "opp" if side == "mine" else "mine"
             grave_after[to].append(mon["mats"][i])
 
+    @staticmethod
+    def bury(mons: list[dict], idxs: list[int], side: str, grave_after: dict[str, list[str]]) -> None:
+        """The monsters that leave `side`'s field as a cost go to their owner's GY (a monster that was revived from the
+        opponent's GY: Autonomous Action Unit, then The Price of the Revived Front Line); a Token goes to no GY."""
+        foe = "opp" if side == "mine" else "mine"
+        for i in idxs:
+            if not mons[i].get("token"):
+                grave_after[foe if mons[i]["foreign"] else side].append(mons[i]["name"])
+
     def pick_cost(self, a: dict, p: int, side: str, hand_after: list[str],
                   grave_after: dict[str, list[str]]) -> list[int] | None:
         """The cards that an action chooses from the hand, the field and the Deck or the GY as its cost (`Cost.pick`);
@@ -1512,8 +1524,7 @@ class Run:
             if a["costKind"] == "tribute":
                 self.plan.append({"what": "tribute cost", "refs": [self.monster_ref(side, i, s) for i in a["cost"]]})
                 removed = a["cost"]
-                grave_after[side] += [me["monsters"][i]["name"] for i in a["cost"]
-                                      if not me["monsters"][i].get("token")]
+                self.bury(me["monsters"], a["cost"], side, grave_after)
             elif a["costKind"] == "banish":
                 gone = [grave_after[side][i] for i in a["cost"]]
                 self.plan.append({"what": "GY cost", "refs": [("code", self.ctx.code(n), p, GRAVE) for n in gone]})
@@ -1534,8 +1545,7 @@ class Run:
             elif a["cost"] and a["costKind"] == "tribute":      # `Cost.tribute` (Jet Warrior)
                 self.plan.append({"what": "tribute cost", "refs": [self.monster_ref(side, i, s) for i in a["cost"]]})
                 removed = a["cost"]
-                grave_after[side] += [me["monsters"][i]["name"] for i in a["cost"]
-                                      if not me["monsters"][i].get("token")]
+                self.bury(me["monsters"], a["cost"], side, grave_after)
             elif a["cost"] and a["costKind"] == "banish":   # `Cost.banishGY` (Masked HERO Dusk Crow, Weeping Idol)
                 gone = [grave_after[side][i] for i in a["cost"]]
                 self.plan.append({"what": "GY cost", "refs": [("code", self.ctx.code(n), p, GRAVE) for n in gone]})
@@ -1554,8 +1564,7 @@ class Run:
         elif k == "proc" and a["cost"]:
             if a["costKind"] == "tribute":      # `ProcCost.tribute`: one of the player's monsters (Sharkraken)
                 self.plan.append({"what": "tribute cost", "refs": [self.monster_ref(side, i, s) for i in a["cost"]]})
-                grave_after[side] += [me["monsters"][i]["name"] for i in a["cost"]
-                                      if not me["monsters"][i].get("token")]
+                self.bury(me["monsters"], a["cost"], side, grave_after)
             elif a["costKind"] == "send":     # `ProcCost.send`: a card in the opponent's Spell & Trap Zone (Trap Eater)
                 foe = "opp" if side == "mine" else "mine"
                 self.plan.append({"what": "tribute cost", "refs": [self.target_refs(
@@ -1588,7 +1597,7 @@ class Run:
             # `Cost.tribute`: the numbers are monsters of the activating player
             self.plan.append({"what": "tribute cost", "refs": [self.monster_ref(side, i, s) for i in a["discard"]]})
             removed = a["discard"]
-            grave_after[side] += [me["monsters"][i]["name"] for i in a["discard"]]
+            self.bury(me["monsters"], a["discard"], side, grave_after)
         elif k in ("activate", "activateSet") and a["discard"] and a.get("graveCost"):
             # `Cost.banishGY`: the numbers are cards in the activating player's GY, banished as the cost
             gone = [grave_after[side][i] for i in a["discard"]]
@@ -1641,8 +1650,7 @@ class Run:
                 self.plan.append({"what": "tribute cost", "refs": [self.monster_ref(side, i, s) for i in asked]})
             removed = paid
             if a["costKind"] not in ("exile", "pairExile"):       # banished: Kozmo Strawman
-                grave_after[side] += [me["monsters"][i]["name"] for i in paid
-                                      if not me["monsters"][i].get("token")]    # a Token does not go to the GY
+                self.bury(me["monsters"], paid, side, grave_after)
         t = a.get("target")
         if isinstance(t, dict):
             refs, what = self.target_refs(t, s, side, hand_after, grave_after, removed)

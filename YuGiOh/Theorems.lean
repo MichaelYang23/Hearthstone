@@ -1412,8 +1412,8 @@ theorem State.Frame.dropMonsters {s t : State} {side : Side} {pred : Monster →
     (h : s.Frame t) : s.Frame (t.dropMonsters side pred b g) :=
   State.Frame.toGrave (State.Frame.modifyPlayer (fun _ => ⟨rfl, fun h => h, List.Sublist.map _ List.filter_sublist⟩) h)
 
-theorem State.Frame.dropSpellTraps {s t : State} {side : Side} {pred : SetCard → Bool} {b d : Bool}
-    (h : s.Frame t) : s.Frame (t.dropSpellTraps side pred b d) :=
+theorem State.Frame.dropSpellTraps {s t : State} {side : Side} {pred : SetCard → Bool} {b d x : Bool}
+    (h : s.Frame t) : s.Frame (t.dropSpellTraps side pred b d x) :=
   State.Frame.addPending
     (State.Frame.modifyPlayer (fun _ => Player.Le.put _ _ ⟨rfl, fun h => h, List.Sublist.refl _⟩) h)
 
@@ -5811,8 +5811,8 @@ theorem State.toGrave_mine_graves (s : State) (ms : List Monster) (why : Gone :=
   exact ⟨by omega, trivial⟩
 
 /-- 魔法·陷阱卡离场时诱发的效果都记着 `Pend.spellFx` -/
-theorem Card.leaveFires_spellFx {c : Card} {who : Side} {u d : Bool} {p : Pend} (h : p ∈ c.leaveFires who u d) :
-    p.spellFx = true := by
+theorem Card.leaveFires_spellFx {c : Card} {who : Side} {u d x o : Bool} {p : Pend}
+    (h : p ∈ c.leaveFires who u d x o) : p.spellFx = true := by
   unfold Card.leaveFires at h
   split at h
   · split at h
@@ -5822,15 +5822,15 @@ theorem Card.leaveFires_spellFx {c : Card} {who : Side} {u d : Bool} {p : Pend} 
   · simp at h
 
 /-- 不是魔法·陷阱卡的效果（`spellFx` 是 `false`）不会是魔法·陷阱卡离场时诱发的 -/
-theorem Card.not_mem_leaveFires {p : Pend} (hp : p.spellFx = false) (c : Card) (who : Side) (u d : Bool) :
-    p ∉ c.leaveFires who u d := fun h => by
+theorem Card.not_mem_leaveFires {p : Pend} (hp : p.spellFx = false) (c : Card) (who : Side) (u d x o : Bool) :
+    p ∉ c.leaveFires who u d x o := fun h => by
   rw [Card.leaveFires_spellFx h] at hp
   contradiction
 
 /-- 魔法与陷阱区的卡送去墓地：双方墓地和魔法与陷阱区的卡数之和不变，怪兽区不变 -/
-theorem State.dropSpellTraps_graves (s : State) (side : Side) (pred : SetCard → Bool) :
-    (s.dropSpellTraps side pred).graveAndZones = s.graveAndZones ∧
-    (s.dropSpellTraps side pred).me.monsters = s.me.monsters := by
+theorem State.dropSpellTraps_graves (s : State) (side : Side) (pred : SetCard → Bool) (x : Bool := false) :
+    (s.dropSpellTraps side pred (lost := x)).graveAndZones = s.graveAndZones ∧
+    (s.dropSpellTraps side pred (lost := x)).me.monsters = s.me.monsters := by
   have h1 := length_filter_add_not pred s.me.spellTraps
   have h2 := length_filter_add_not pred s.opp.spellTraps
   have h3 := Player.put_count { s.me with spellTraps := s.me.spellTraps.filter fun c => !pred c }
@@ -5845,8 +5845,8 @@ theorem State.dropSpellTraps_graves (s : State) (side : Side) (pred : SetCard �
 
 theorem State.detach_graves (s : State) (pred : SetCard → Bool) :
     (s.detach pred).graveAndZones = s.graveAndZones ∧ (s.detach pred).me.monsters = s.me.monsters := by
-  have h1 := State.dropSpellTraps_graves s .mine pred
-  have h2 := State.dropSpellTraps_graves (s.dropSpellTraps .mine pred) .opp pred
+  have h1 := State.dropSpellTraps_graves s .mine pred true
+  have h2 := State.dropSpellTraps_graves (s.dropSpellTraps .mine pred (lost := true)) .opp pred true
   exact ⟨h2.1.trans h1.1, h2.2.trans h1.2⟩
 
 /-- **解放的数量**：通常召唤或盖放一只 `L` 星怪兽，解放的只数不超过 `tributesFor L`，算作的数量合计
@@ -11398,7 +11398,7 @@ theorem State.perCount_oppSpellTraps (s : State) (side : Side) (m : Monster) (n 
     s.perCount side m { f := { sort := .any }, n, oppSpellTraps := true, faceDown := true } =
       (s.player side.other).spellTraps.length + (s.chainCards side.other).length := by
   simp only [State.perCount, ite_true, ite_false, Bool.false_eq_true, Nat.zero_add, Bool.or_true, Bool.true_and,
-    Bool.not_false, Bool.true_or, Bool.and_true, Bool.false_and]
+    Bool.not_false, Bool.true_or, Bool.and_true, Bool.false_and, Nat.add_zero]
   rw [List.countP_eq_length.mpr fun c _ => CardFilter.any_matches c.card,
     List.countP_eq_length.mpr fun c _ => CardFilter.any_matches c]
 
@@ -11771,9 +11771,10 @@ theorem Monster.takes_halfTakes (d m : Monster) (n : Nat) (hd : d.spec.noBattleD
 theorem Monster.takes_noDeals (d m : Monster) (n : Nat) (hq : m.spec.noDeals = true) : d.takes m n = 0 := by
   simp [Monster.takes, Monster.battleDamage, Monster.deals, hq]
 
-/-- 没有灵魂障壁这样的效果（`State.calmed`）的话，战斗给与的伤害不变 -/
-theorem State.soaks_full (s : State) (side : Side) (n : Nat) (h : s.calmed side = false) : s.soaks side n = n := by
-  simp [State.soaks, h]
+/-- 没有灵魂障壁（`State.calmed`）、盾牌猛击（`State.peaceful`）这样的效果的话，战斗给与的伤害不变 -/
+theorem State.soaks_full (s : State) (side : Side) (n : Nat) (h : s.calmed side = false)
+    (hp : s.peaceful side = false) : s.soaks side n = n := by
+  simp [State.soaks, h, hp]
 
 /-- **灵魂障壁**：伤害计算的时候自己场上有怪兽的话，自己受到的战斗伤害是 0 -/
 theorem State.soaks_calmed (s : State) (side : Side) (n : Nat) (h : s.calmed side = true) : s.soaks side n = 0 := by
@@ -16164,14 +16165,14 @@ theorem State.SetsFrom.trans {s t u : State} (h1 : s.SetsFrom t) (h2 : t.SetsFro
 theorem State.SetsFrom.of_eq {s t : State} (h : ∀ side, (t.player side).spellTraps = (s.player side).spellTraps) :
     s.SetsFrom t := fun side c hc => ⟨c, h side ▸ hc, rfl, rfl, rfl⟩
 
-theorem State.dropSpellTraps_spellTraps (s : State) (side side' : Side) (pred : SetCard → Bool) (b d : Bool) :
-    ((s.dropSpellTraps side pred b d).player side').spellTraps =
+theorem State.dropSpellTraps_spellTraps (s : State) (side side' : Side) (pred : SetCard → Bool) (b d x : Bool) :
+    ((s.dropSpellTraps side pred b d x).player side').spellTraps =
       if side' = side then (s.player side').spellTraps.filter (fun c => !pred c) else (s.player side').spellTraps := by
   cases b <;> cases side <;> cases side' <;>
     simp [State.dropSpellTraps, State.addPending, State.modifyPlayer, State.player, Player.put]
 
-theorem State.SetsFrom.dropSpellTraps (s : State) (side : Side) (pred : SetCard → Bool) (b d : Bool) :
-    s.SetsFrom (s.dropSpellTraps side pred b d) := by
+theorem State.SetsFrom.dropSpellTraps (s : State) (side : Side) (pred : SetCard → Bool) (b d : Bool) {x : Bool} :
+    s.SetsFrom (s.dropSpellTraps side pred b d x) := by
   intro side' c hc
   rw [State.dropSpellTraps_spellTraps] at hc
   split at hc
@@ -17821,26 +17822,27 @@ theorem State.attack_allows {s x : State} {i : Nat} {t : Option Nat} (h : s.atta
   · contradiction
 
 /-- 宣言攻击的怪兽这回合的攻击次数还没用完（`State.maxAttacks`：被给了攻击 2 次的话 2 次）；可以向全部怪兽各作 1 次攻击的
-（`Monster.attackAll`）、「只再 1 次可以继续攻击」的（`State.encore`）不算 -/
+（`Monster.attackAll`）、「只再 1 次可以继续攻击」的（`State.encore`）、装备着「最多 2 次可以向怪兽攻击」的卡的
+（`State.auraPair`）不算 -/
 theorem State.attack_lt {s x : State} {i : Nat} {t : Option Nat} {a : Monster} (h : s.attack i t = some x)
-    (ha : s.me.monsters[i]? = some a) (hf : a.attackAll = false) (he : s.encore ≠ some a.id) :
-    a.attacks < s.maxAttacks a := by
+    (ha : s.me.monsters[i]? = some a) (hf : a.attackAll = false) (he : s.encore ≠ some a.id)
+    (hp : s.auraPair a = false) : a.attacks < s.maxAttacks a := by
   obtain ⟨b, d, hb, -, hd⟩ := State.attack_allows h
   rw [ha] at hb
   cases hb
-  simpa [State.allows, hf, he] using hd
+  simpa [State.allows, hf, he, hp] using hd
 
 /-- **没有记下 2 环以上的连锁的「连击」怪兽只能攻击 1 次**（别的卡没有给它攻击 2 次的话：`State.maxAttacks_of`） -/
 theorem State.attack_combo_once (s : State) (i : Nat) (t : Option Nat) (a : Monster)
     (ha : s.me.monsters[i]? = some a) (hc : a.spec.combo = true) (hm : a.comboed = false) (h1 : 1 ≤ a.attacks)
-    (hf : a.attackAll = false) (he : s.encore ≠ some a.id)
+    (hf : a.attackAll = false) (he : s.encore ≠ some a.id) (hp : s.auraPair a = false)
     (ht : (a.twice || s.auraTwice a || a.spec.twiceWith.any s.environment ||
       (a.spec.twiceFoe && !s.opp.monsters.isEmpty)) = false) :
     s.attack i t = none := by
   cases h : s.attack i t with
   | none => rfl
   | some x =>
-    have hlt := State.attack_lt h ha hf he
+    have hlt := State.attack_lt h ha hf he hp
     simp only [State.maxAttacks, ht, Bool.false_eq_true, ↓reduceIte, Monster.maxAttacks_combo a hc, hm] at hlt
     simp at hlt
     omega
@@ -18312,6 +18314,8 @@ theorem State.auraBlocked_not_fresh (s : State) (side : Side) (m : Monster) (hm 
   | gag => simp at h
   | screen => simp at h
   | fixed => simp at h
+  | pair => simp at h
+  | peace => simp at h
 
 /-- **反转召唤**算「这回合召唤的」；手动从守备表示变成攻击表示的不算 -/
 theorem Monster.flipped_fresh (m : Monster) (h : m.pos = .faceDown) : m.flipped.fresh = true := by
@@ -18367,6 +18371,8 @@ theorem State.auraBlocked_other (s : State) (side : Side) (m : Monster)
   | gag => simp at h
   | screen => simp at h
   | fixed => simp at h
+  | pair => simp at h
+  | peace => simp at h
 
 /-- 「不能攻击」的装备卡装备着的怪兽不能宣言攻击（`State.attackBlocked`） -/
 theorem State.attackBlocked_attached (s : State) (side who : Side) (m : Monster) (c : SetCard) (f : MonsterFilter)
@@ -19253,33 +19259,43 @@ theorem State.activateGrave_monsterEffect {s x : State} {i : Nat} {t : Option Ta
 /-- **离场时诱发**：有离场时诱发的效果（`Card.leaveAbility`）的魔法·陷阱卡离场，「被破坏的场合」的是被破坏的、
 「表侧表示的这张卡」的是表侧表示的话，诱发那个效果，由离场的卡的一方发动，记着 `spellFx`（是魔法·陷阱卡的效果）；
 「从场上离开的场合除外」的卡（`Card.outcast`）除外，不诱发 -/
-theorem Card.leaveFires_of {c : Card} {f : LeaveFx} {who : Side} {u d : Bool} (h : c.leaveAbility = some f)
+theorem Card.leaveFires_of {c : Card} {f : LeaveFx} {who : Side} {u d x o : Bool} (h : c.leaveAbility = some f)
     (ho : c.outcast = false)
-    (hd : f.destroyed = true → d = true) (hu : f.faceUp = true → u = true) :
-    c.leaveFires who u d = [{ who, name := c.name, effect := f.effect, optional := f.optional, spellFx := true,
-                                 follow := f.follow }] := by
+    (hd : f.destroyed = true → d = true) (hu : f.faceUp = true → u = true)
+    (hx : (f.byFx || f.worn) = true → x = false) (hw : f.worn = true → o = true) :
+    c.leaveFires who u d x o =
+      [{ who, name := c.name, effect := f.effect, optional := f.optional, once := f.nameOnce, canMiss := f.canMiss,
+         spellFx := true, follow := f.follow, cost := f.cost }] := by
   unfold Card.leaveFires
   rw [h]
-  cases hfd : f.destroyed <;> cases hfu : f.faceUp <;> simp_all
+  cases hfd : f.destroyed <;> cases hfu : f.faceUp <;> cases hfw : f.worn <;> cases hfb : f.byFx <;> simp_all
+
+/-- **被规则破坏的不算**：「被效果破坏」（`LeaveFx.byFx`）、「装备着的时候被破坏」（`LeaveFx.worn`）的效果，
+装备的怪兽离场、变成里侧表示而被破坏的话不诱发 -/
+theorem Card.leaveFires_lost {c : Card} {f : LeaveFx} {who : Side} {u d o : Bool} (h : c.leaveAbility = some f)
+    (hx : (f.byFx || f.worn) = true) : c.leaveFires who u d true o = [] := by
+  unfold Card.leaveFires
+  rw [h]
+  simp [hx]
 
 /-- **「被破坏的场合」**：不是被破坏而离场（发动的卡结算完送去墓地、被新的场地魔法替换）的话不诱发 -/
-theorem Card.leaveFires_notDestroyed {c : Card} {f : LeaveFx} {who : Side} {u : Bool} (h : c.leaveAbility = some f)
-    (hd : f.destroyed = true) : c.leaveFires who u false = [] := by
+theorem Card.leaveFires_notDestroyed {c : Card} {f : LeaveFx} {who : Side} {u x o : Bool} (h : c.leaveAbility = some f)
+    (hd : f.destroyed = true) : c.leaveFires who u false x o = [] := by
   unfold Card.leaveFires
   rw [h]
   simp [hd]
 
 /-- **「表侧表示的这张卡」**：里侧表示的卡离场的话不诱发 -/
-theorem Card.leaveFires_faceDown {c : Card} {f : LeaveFx} {who : Side} {d : Bool} (h : c.leaveAbility = some f)
-    (hu : f.faceUp = true) : c.leaveFires who false d = [] := by
+theorem Card.leaveFires_faceDown {c : Card} {f : LeaveFx} {who : Side} {d x o : Bool} (h : c.leaveAbility = some f)
+    (hu : f.faceUp = true) : c.leaveFires who false d x o = [] := by
   unfold Card.leaveFires
   rw [h]
   simp [hu]
 
 /-- **只有魔法·陷阱卡**：怪兽卡（灵摆区的灵摆怪兽卡也是）离场不诱发 `LeaveFx`；
 有这种效果的卡发动时的效果不会让局面「变大」（`Effect.safe`，`Card.leaveAbility_kind`） -/
-theorem Card.leaveFires_monster {c : Card} {who : Side} {u d : Bool} (h : c.isMonster = true) :
-    c.leaveFires who u d = [] := by
+theorem Card.leaveFires_monster {c : Card} {who : Side} {u d x o : Bool} (h : c.isMonster = true) :
+    c.leaveFires who u d x o = [] := by
   have : c.leaveAbility = none := by
     cases hl : c.leaveAbility with
     | none => rfl
@@ -19291,22 +19307,23 @@ theorem Card.leaveFires_monster {c : Card} {who : Side} {u d : Bool} (h : c.isMo
   rw [this]
 
 /-- **魔法与陷阱区的卡被破坏送去墓地**：离场的卡诱发的效果都排进待处理的队列 -/
-theorem State.dropSpellTraps_fires {s : State} {side : Side} {pred : SetCard → Bool} {d : Bool} {x : SetCard}
+theorem State.dropSpellTraps_fires {s : State} {side : Side} {pred : SetCard → Bool} {d l : Bool} {x : SetCard}
     {p : Pend} (hx : x ∈ (s.player side).spellTraps) (hpx : pred x = true)
-    (hp : p ∈ x.card.leaveFires side x.faceUp d) : p ∈ (s.dropSpellTraps side pred false d).pending := by
+    (hp : p ∈ x.card.leaveFires side x.faceUp d l x.attached.isSome) :
+    p ∈ (s.dropSpellTraps side pred false d l).pending := by
   unfold State.dropSpellTraps
   simp only [State.addPending, Bool.false_eq_true, ↓reduceIte, mem_segoc, List.mem_append, List.mem_flatMap,
     List.mem_filter]
   exact Or.inr ⟨x, ⟨hx, hpx⟩, hp⟩
 
 /-- **除外的话不诱发**：魔法与陷阱区的卡被除外，不诱发离场时的效果（待处理的效果还是原来那些） -/
-theorem State.dropSpellTraps_banish_pending (s : State) (side : Side) (pred : SetCard → Bool) (d : Bool) (p : Pend) :
-    p ∈ (s.dropSpellTraps side pred true d).pending ↔ p ∈ s.pending := by
+theorem State.dropSpellTraps_banish_pending (s : State) (side : Side) (pred : SetCard → Bool) (d l : Bool) (p : Pend) :
+    p ∈ (s.dropSpellTraps side pred true d l).pending ↔ p ∈ s.pending := by
   cases side <;> simp [State.dropSpellTraps, State.addPending, State.modifyPlayer, mem_segoc]
 
 /-- 魔法与陷阱区的卡离场：离场诱发的（`spellFx` 的）效果以外，待处理的效果不变 -/
-theorem State.dropSpellTraps_pending (s : State) (side : Side) (pred : SetCard → Bool) (b d : Bool) (p : Pend)
-    (hp : p.spellFx = false) : p ∈ (s.dropSpellTraps side pred b d).pending ↔ p ∈ s.pending := by
+theorem State.dropSpellTraps_pending (s : State) (side : Side) (pred : SetCard → Bool) (b d l : Bool) (p : Pend)
+    (hp : p.spellFx = false) : p ∈ (s.dropSpellTraps side pred b d l).pending ↔ p ∈ s.pending := by
   cases side <;> cases b <;> simp [State.dropSpellTraps, State.addPending, State.modifyPlayer, mem_segoc,
     Card.not_mem_leaveFires hp]
 
@@ -21307,30 +21324,38 @@ theorem Flux.mods_whens (x : Flux) (s : State) (who side : Side) (c : Option Mon
     exact ⟨w, hw, by simp [h]⟩
   simp [Flux.mods, this]
 
+/-- 上限（`Flux.cap`）不改变 0 -/
+theorem Flux.lid_zero (x : Flux) : x.lid 0 = 0 := by
+  cases h : x.cap <;> simp [Flux.lid, h]
+
 /-- **按张数的变化，一张也没有的话是 0**（黑魔术少女：双方墓地没有黑魔术师） -/
 theorem Flux.mods_none (x : Flux) (s : State) (who side : Side) (c : Option Monster) (m : Monster) {p : StatPer}
     (hp : x.per = some p) (h : s.perCount who m p = 0) : x.mods s who c side m = {} := by
-  simp only [Flux.mods, hp, Option.elim_some, h, Nat.zero_mul, Nat.mul_zero]
+  simp only [Flux.mods, hp, Option.elim_some, h, Nat.zero_mul, Nat.mul_zero, Flux.lid_zero]
   exact ite_self _
 
 /-- **摩诃毗卢**：没有装备卡的话没有上升 -/
 theorem Flux.mods_noEquips (x : Flux) (s : State) (who side : Side) (c m : Monster) (hx : x.equips = true)
     (h : s.equipsOn c = 0) : x.mods s who (some c) side m = {} := by
-  simp only [Flux.mods, hx, ↓reduceIte, Option.elim_some, h, Nat.mul_zero]
+  simp only [Flux.mods, hx, ↓reduceIte, Option.elim_some, h, Nat.mul_zero, Flux.lid_zero]
   exact ite_self _
 
-/-- 只影响自己、没有条件的变化：每一项是数值 × 张数（黑魔术少女：300 × 双方墓地的黑魔术师的数量） -/
+/-- 只影响自己、没有条件也没有上限的变化：每一项是数值 × 张数（黑魔术少女：300 × 双方墓地的黑魔术师的数量） -/
 theorem Flux.mods_self (x : Flux) (s : State) (who side : Side) (m : Monster) {p : StatPer} (hm : x.me = true)
-    (ha : x.sameAttr = false) (he : x.equips = false) (hw : x.whens = []) (hp : x.per = some p) :
+    (ha : x.sameAttr = false) (he : x.equips = false) (hw : x.whens = []) (hc : x.cap = none)
+    (hp : x.per = some p) :
     x.mods s who (some m) side m =
       { atkUp := x.atkUp * s.perCount who m p, atkDown := x.atkDown * s.perCount who m p,
         defUp := x.defUp * s.perCount who m p, defDown := x.defDown * s.perCount who m p } := by
-  simp [Flux.mods, hm, ha, he, hw, hp]
+  simp [Flux.mods, Flux.lid, hm, ha, he, hw, hc, hp]
 
-/-- 装备卡的变化只给装备的怪兽（地狱联盟、守护神之矛） -/
+/-- 装备卡的变化只给装备的怪兽（地狱联盟、守护神之矛）；写着「场上的……怪兽」的（`Flux.area`，闪电之剑）除外 -/
 theorem Aura.fluxMods_attached (a : Aura) (s : State) (who side : Side) (c : SetCard) (m : Monster) {i : Nat}
-    (h : c.attached = some i) (hn : i ≠ m.id) : a.fluxMods s who c side m = {} := by
-  cases a <;> simp [Aura.fluxMods, h, hn]
+    (h : c.attached = some i) (hn : i ≠ m.id) (ha : ∀ x, a = .flux x → x.area = false) :
+    a.fluxMods s who c side m = {} := by
+  cases a with
+  | flux x => simp [Aura.fluxMods, h, hn, ha x rfl]
+  | _ => rfl
 
 /-- **里侧表示的怪兽不受影响** -/
 theorem State.flux_faceDown (s : State) (side : Side) (m : Monster) (h : m.faceUp = false) : s.flux side m = {} := by
@@ -21754,8 +21779,8 @@ theorem State.endSpecial_fires (b : Bool) (s0 t : State) (ids : List Nat) (kind 
   · exact .inr ⟨_, rfl, rfl⟩
 
 /-- 魔法陷阱卡离场时诱发的效果也不记着 -/
-theorem Card.leaveFires_sum {who : Side} {f d : Bool} {c : Card} {p : Pend} (h : p ∈ Card.leaveFires who f d c) :
-    p.sum = none := by
+theorem Card.leaveFires_sum {who : Side} {f d x o : Bool} {c : Card} {p : Pend}
+    (h : p ∈ Card.leaveFires who f d c x o) : p.sum = none := by
   unfold Card.leaveFires at h
   split at h
   · split at h
@@ -24353,7 +24378,7 @@ theorem Card.toFaceUp_spent (c : Card) : c.toFaceUp.spent = [] ∧ c.toSet.spent
 （`FieldTrig.ifControl`：二重防御者） -/
 theorem State.fieldTrigOk_spec {s : State} {who : Side} {c : SetCard} {k : Nat} {t : FieldTrig} {h : Happening}
     (hk : s.fieldTrigOk who c k t h = true) :
-    c.faceUp = true ∧ t.when.sees s who h = true ∧ (t.once = true → k ∉ c.spent) ∧
+    c.faceUp = true ∧ c.sees t.when s who h = true ∧ (t.once = true → k ∉ c.spent) ∧
       (t.nameOnce = true → s.used.contains (who, c.card.name, .trigger) = false) ∧
       (t.noHand = true → (s.player who).hand = []) ∧ (c.card.kind.isTrap = true → s.jinzoOn = false) ∧
       (t.optional = true → t.damage = false → s.inDamage = false) ∧ h.fresh c.id = true ∧
@@ -26127,9 +26152,11 @@ theorem State.attack_direct_spent (s : State) (i : Nat) (a : Monster) (ha : s.me
     simp [State.allows, Nat.not_lt.2 hn, he] at hal
 
 /-- **同一只怪兽不能攻击两次**：「可以向对方怪兽全部各作 1 次攻击」（`MonsterSpec.attackAll`）的怪兽用完了本来的攻击次数的话，
-不能再攻击这个战斗阶段它攻击过的怪兽（`State.struck`；ygopro 的 `card::announced_cards`） -/
+不能再攻击这个战斗阶段它攻击过的怪兽（`State.struck`；ygopro 的 `card::announced_cards`；没有装备着
+「最多 2 次可以向怪兽攻击」的卡，`State.auraPair`） -/
 theorem State.attack_same (s : State) (i j : Nat) (a d : Monster) (ha : s.me.monsters[i]? = some a)
     (hj : s.opp.monsters[j]? = some d) (hn : s.maxAttacks a ≤ a.attacks) (he : s.encore ≠ some a.id)
+    (hp : s.auraPair a = false)
     (hh : (a.id, some d.id) ∈ s.struck) : s.attack i (some j) = none := by
   cases h : s.attack i (some j) with
   | none => rfl
@@ -26143,7 +26170,7 @@ theorem State.attack_same (s : State) (i j : Nat) (a d : Monster) (ha : s.me.mon
       · contradiction
       · exact (Option.some.inj ht).symm
     subst ht'
-    simp [State.allows, Nat.not_lt.2 hn, he, hh] at hal
+    simp [State.allows, Nat.not_lt.2 hn, he, hh, hp] at hal
 
 /-- **直接攻击过的话不能再向怪兽各作 1 次攻击**（ygopro 的 `card::attack_all_target`） -/
 theorem State.attack_after_direct (s : State) (i : Nat) (t : Option Nat) (a : Monster) (ha : s.me.monsters[i]? = some a)
@@ -27154,10 +27181,10 @@ theorem State.allows_slighted {s : State} {a d : Monster} {t u : Option Nat} {n 
 
 /-- 攻击次数用完了的话，这样的怪兽不能再攻击通常召唤的怪兽 -/
 theorem State.allows_plain {s : State} {a d : Monster} {t : Option Nat} {n : Nat} {hits : List (Nat × Option Nat)}
-    (hd : t.bind s.opp.monster? = some d) (ho : a.sweepOk d = false) (hn : s.maxAttacks a ≤ n) :
-    s.allows a n hits false t = false := by
+    (hd : t.bind s.opp.monster? = some d) (ho : a.sweepOk d = false) (hn : s.maxAttacks a ≤ n)
+    (hp : s.auraPair a = false) : s.allows a n hits false t = false := by
   have : ¬ n < s.maxAttacks a := by omega
-  simp [State.allows, hd, ho, this]
+  simp [State.allows, hd, ho, this, hp]
 
 /-- **「对方场上有……」的条件**（`Control.foe`；光波双颚机）：数的是对方的场上 -/
 theorem Control.holds_foe {k : Control} (hb : k.both = false) (hn : k.no = false) (hf : k.foe = true)
@@ -28484,7 +28511,7 @@ theorem State.positionLocked_fixed (s : State) (m : Monster) (w : Side) (c : Set
     (ha : Aura.fixed f ∈ c.card.kind.auras) (hf : f.matches w .mine m = true) (hd : c.id ∉ s.deaf .mine m) :
     s.positionLocked m = true := by
   simp only [State.positionLocked, List.any_eq_true, Bool.and_eq_true, Bool.not_eq_true']
-  exact ⟨w, by cases w <;> simp, c, hc, ⟨⟨hu, ho⟩, _, ha, hf⟩, by simpa using hd⟩
+  exact ⟨w, by cases w <;> simp, c, hc, ⟨⟨hu, ho⟩, _, ha, by simp [hf]⟩, by simpa using hd⟩
 
 /-! ## 以某只怪兽为基准的特殊召唤 -/
 
@@ -30215,5 +30242,134 @@ theorem State.ownGrave_none {s : State} {who : Side} {n : String} (h : ∀ c ∈
 theorem Did.ok_flipped {s t : State} {l : Link} (h : Did.ok .flipped s t l = true) :
     Cue.flipped ∈ l.cues ∧ (t.player l.who).deck.length < (s.player l.who).deck.length := by
   simpa [Did.ok] using h
+
+/-! ## 装备魔法（第二批）：装备的怪兽的战斗、离场时的代价、攻击次数和战斗伤害 -/
+
+/-- **自己的基本分比对方低的数值**（`StatPer.gap`，念力剑）：不比对方低的话是 0 -/
+theorem State.perCount_gap (s : State) (side : Side) (m : Monster) :
+    s.perCount side m { f := { sort := .any }, gap := true } = (s.player side.other).lp - (s.player side).lp := by
+  simp [State.perCount]
+
+/-- **「最多 2000」**（`Flux.cap`，念力剑）：变化的数值不超过它 -/
+theorem Flux.lid_le {x : Flux} {n : Nat} (h : x.cap = some n) (k : Nat) : x.lid k ≤ n := by
+  simp only [Flux.lid, h, Option.elim_some]
+  exact Nat.min_le_right _ _
+
+/-- 没有写上限的话就是那个数值 -/
+theorem Flux.lid_none {x : Flux} (h : x.cap = none) (k : Nat) : x.lid k = k := by simp [Flux.lid, h]
+
+/-- **攻击表示的场合、守备表示的场合**（`FluxWhen.stance`，最强之盾）：总有一个成立，不会两个都成立 -/
+theorem FluxWhen.holds_stance (s : State) (who : Side) (c : Option Monster) (m : Monster) :
+    (FluxWhen.stance true).holds s who c m = !(FluxWhen.stance false).holds s who c m := by
+  simp [FluxWhen.holds]
+
+/-- **不只对装备的怪兽**（`Flux.area`，闪电之剑）：没有装备的怪兽也按条件变化 -/
+theorem Aura.fluxMods_area {x : Flux} (h : x.area = true) (s : State) (who side : Side) (c : SetCard) (m : Monster) :
+    (Aura.flux x).fluxMods s who c side m = x.mods s who none side m := by
+  simp [Aura.fluxMods, h]
+
+/-- **装备的怪兽给与对方战斗伤害时**（`WornWhen.hits`，达古拉之剑）：给与伤害的是装备的怪兽，在自己场上 -/
+theorem WornWhen.sees_hits {who : Side} {on : Option Nat} {h : Happening} :
+    WornWhen.hits.sees who on h = true ↔ ∃ m n, h = .damage who m n ∧ on = some m.id := by
+  cases h <;> simp [WornWhen.sees]
+  constructor
+  · rintro ⟨rfl, h⟩
+    exact ⟨_, ⟨rfl, rfl⟩, h⟩
+  · rintro ⟨_, ⟨rfl, rfl⟩, h⟩
+    exact ⟨rfl, h⟩
+
+/-- **装备的怪兽战斗破坏怪兽送去墓地时**（`WornWhen.slays`，废品坠击、破坏抽卡）：战斗破坏的是装备的怪兽，
+写着「对方怪兽」的（`own`）它要在自己场上 -/
+theorem WornWhen.sees_slays {own : Bool} {who : Side} {on : Option Nat} {h : Happening} :
+    (WornWhen.slays own).sees who on h = true ↔
+      ∃ side m foe, h = .kill side m foe ∧ (own = true → side = who) ∧ on = some m.id := by
+  cases h <;> simp [WornWhen.sees]
+  cases own <;> simp only [Bool.false_eq_true, reduceCtorEq, false_implies, true_implies, true_and, true_or, false_or]
+  all_goals
+    constructor
+    · intro h
+      exact ⟨_, _, ⟨rfl, rfl⟩, h⟩
+    · rintro ⟨_, _, ⟨rfl, rfl⟩, h⟩
+      exact h
+
+/-- 没有装备着怪兽的卡不诱发这样的效果 -/
+theorem WornWhen.sees_unworn (w : WornWhen) (who : Side) (h : Happening) : w.sees who none h = false := by
+  cases w <;> cases h <;> simp [WornWhen.sees]
+
+/-- 看装备的怪兽的时点按装备着谁看（`SetCard.sees`），别的时点和以前一样 -/
+theorem SetCard.sees_other {t : FieldWhen} (ht : ∀ w, t ≠ .worn w) (c : SetCard) (s : State) (who : Side)
+    (h : Happening) : c.sees t s who h = t.sees s who h := by
+  cases t <;> first | rfl | exact absurd rfl (ht _)
+
+/-- **按战斗破坏的怪兽算的伤害**（废品坠击、新宇之力、传说之黑带）：诱发的时候按破坏的怪兽算好 -/
+theorem FieldTrig.pend_foe (t : FieldTrig) (who side : Side) (c : SetCard) (k : Nat) (m foe : Monster) :
+    (t.pend who c k (.kill side m foe)).effect = t.effect.withFoe foe := rfl
+
+/-- **宣言攻击的时候登记的「不能发动……」**（`State.mutes`，大日细丝）：战斗还没有结束的话一直不能发动，装备卡还在不在场上都一样 -/
+theorem State.muted_battle {s : State} {who : Side} {g : Gag} {a : Act} (hb : s.battle.isSome = true)
+    (hm : (who, g) ∈ s.mutes) (hg : g.blocks a = true) : s.gagged who a = true := by
+  have h : s.muted who a = true := by
+    simp only [State.muted, State.clashing, hb, Bool.true_or, Bool.true_and, List.any_eq_true]
+    exact ⟨_, hm, by simp [hg]⟩
+  simp [State.gagged, h]
+
+/-- 没有战斗、也不在伤害步骤里的话不算 -/
+theorem State.muted_rest {s : State} {who : Side} {a : Act} (hb : s.battle = none)
+    (hw : s.window.any Event.inDamage = false) : s.muted who a = false := by
+  simp [State.muted, State.clashing, hb, hw]
+
+/-- **只管对方**（`State.wieldGags`，大日细丝）：自己照样能发动 -/
+theorem State.wieldGags_other {s : State} {id : Nat} {owner : Side} {x : Side × Gag} (h : x ∈ s.wieldGags id owner) :
+    x.1 = owner.other := by
+  simp only [State.wieldGags, List.mem_flatMap, List.mem_filterMap] at h
+  obtain ⟨c, _, a, _, ha⟩ := h
+  split at ha
+  · cases ha
+    rfl
+  · cases ha
+
+/-- **不受战斗伤害**（`State.peaceful`，盾牌猛击、龙盾甲） -/
+theorem State.soaks_peaceful (s : State) (side : Side) (n : Nat) (h : s.peaceful side = true) : s.soaks side n = 0 := by
+  simp [State.soaks, h]
+
+/-- 没有战斗的话没有这个效果 -/
+theorem State.peaceful_rest {s : State} (h : s.battle = none) (side : Side) : s.peaceful side = false := by
+  simp [State.peaceful, h]
+
+/-- **最多 2 次可以向怪兽攻击**（`Aura.pair`，未界域捕缚作战、星际仙踪-光线剑）：第 2 次攻击可以向怪兽攻击，
+没有直接攻击过的话 -/
+theorem State.allows_pair {s : State} {a : Monster} {n : Nat} {hits : List (Nat × Option Nat)} {c : Bool} {j : Nat}
+    (hp : s.auraPair a = true) (hn : n < 2) (hh : (a.id, none) ∉ hits) : s.allows a n hits c (some j) = true := by
+  simp [State.allows, hp, hn, hh]
+
+/-- 第 2 次不能直接攻击，第 3 次也不能向怪兽攻击 -/
+theorem State.allows_pair_spent {s : State} {a : Monster} {n : Nat} {hits : List (Nat × Option Nat)}
+    {t : Option Nat} (hf : a.attackAll = false) (hn : s.maxAttacks a ≤ n) (ht : t = none ∨ 2 ≤ n) :
+    s.allows a n hits false t = false := by
+  have h1 : ¬ n < s.maxAttacks a := by omega
+  rcases ht with rfl | h2
+  · simp [State.allows, hf, h1]
+  · have h3 : ¬ n < 2 := by omega
+    simp [State.allows, hf, h1, h3]
+
+/-- **装备的怪兽不能改变表示形式**（`Aura.fixed` 的 `worn`，变形斗士·修复装置） -/
+theorem State.positionLocked_worn (s : State) (m : Monster) (w : Side) (c : SetCard)
+    (hc : c ∈ (s.player w).spellTraps) (hu : c.faceUp = true) (ho : s.auraOff c = false)
+    (ha : Aura.fixed {} true ∈ c.card.kind.auras) (hw : c.attached = some m.id)
+    (hf : MonsterFilter.matches {} w .mine m = true) (hd : c.id ∉ s.deaf .mine m) :
+    s.positionLocked m = true := by
+  simp only [State.positionLocked, List.any_eq_true, Bool.and_eq_true, Bool.not_eq_true']
+  exact ⟨w, by cases w <;> simp, c, hc, ⟨⟨hu, ho⟩, _, ha, by simp [hf, hw]⟩, by simpa using hd⟩
+
+/-- **离场时把装备的怪兽除外**（`Bond.banish`，爆炎穿击）：发动时装备的装备魔法里只有写着这个的和怪兽连着 -/
+theorem SetCard.binds_attach {c : SetCard} {f : MonsterFilter} {g : Bool}
+    (h : c.card.kind.effect? = some (.attach f g)) : c.binds = c.card.bond.banish := by
+  simp [SetCard.binds, h]
+
+/-- **只是装备给特殊召唤的怪兽**（`Bond.loose`，秘旋谍装备-大红跑车）：这张卡离场时那只怪兽留在场上 -/
+theorem SetCard.binds_loose {c : SetCard} (h : c.card.bond.loose = true) (hb : c.card.bond.banish = false) :
+    c.binds = false := by
+  unfold SetCard.binds
+  split <;> simp [h, hb]
 
 end YuGiOh

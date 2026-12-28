@@ -9112,7 +9112,8 @@ def flux_parts(sent: str, equipped: bool = False, monster: bool = False) -> list
     return out
 
 
-FLUX_ORDER = ["f", "me", "other", "sameAttr", "atkUp", "atkDown", "defUp", "defDown", "per", "equips", "whens", "fixed"]
+FLUX_ORDER = ["f", "me", "other", "sameAttr", "atkUp", "atkDown", "defUp", "defDown", "per", "equips", "whens", "fixed",
+              "cap", "area"]
 # Conditions that are in the value function of the scripts and not in `SetCondition` (Batteryman AA, Batteryman C, Neo
 # Flamvell Sabre), or that do not change in a turn (Sorcerous Spell Wall): `Flux.fixed`.
 FLUX_FIXED = r"all \".+|your opponent has .+|during your (?:opponent's )?turn only"
@@ -11402,20 +11403,21 @@ def leave_of(text: str) -> tuple[str, dict | None]:
                                       "faceUp": bool(m["fu"])} | follow
 
 
-def leave_row(c: dict) -> dict | None:
-    """The leave-the-field effect (LEAVE_RE) of a card the model covers, if it has one."""
-    return leave_of(c.get("text", {}).get("en", ""))[1]
+LEAVE_FLAGS = ("optional", "destroyed", "faceUp", "byFx", "worn", "canMiss", "nameOnce")
 
 
 def lean_leave(f: dict) -> str:
     """The `LeaveFx` as a Lean structure instance."""
-    return "{ effect := " + f["effect"] + "".join(f", {k} := true" for k in ("optional", "destroyed", "faceUp")
-                                                    if f[k]) + follow_field(f) + " }"
+    return ("{ effect := " + f["effect"] + "".join(f", {k} := true" for k in LEAVE_FLAGS if f.get(k))
+            + (f', cost := {f["cost"]}' if f.get("cost") else "") + follow_field(f) + " }")
 
 
 def leave_zh(f: dict) -> str:
     """When the leave-the-field effect `f` activates, for COVERAGE.md."""
-    return ("表侧表示的这张卡" if f["faceUp"] else "这张卡") + ("被破坏送去墓地时" if f["destroyed"] else "从场上送去墓地时")
+    who = ("表侧表示的" if f["faceUp"] else "装备着怪兽的" if f.get("worn") else "") + "这张卡"
+    how = "被效果破坏时" if f.get("byFx") else "被破坏送去墓地时" if f["destroyed"] else "从场上送去墓地时"
+    return "、".join([who + how] + [z for k, z in (("canMiss", "会错过时点"), ("nameOnce", "按卡名 1 回合 1 次"))
+                                    if f.get(k)] + (["代价：" + ign_cost_zh(f["cost"])] if f.get("cost") else []))
 
 
 def with_leave(r: dict | None, lfx: dict) -> dict | None:
@@ -13136,6 +13138,7 @@ PHASE_SENTENCE = (
     r"If this card was Normal Summoned, during the End Phase of the Summoning player's next turn: .*",
     r"The banished monster returns to the opponent's field during the End Phase of this turn\.",
     r"This card is destroyed during your second Standby Phase after activation\.",
+    r"Destroy this card during your 3rd End Phase after activation\.",
     r"While this card is face-up on the field, you can .* instead of conducting your normal draw during your Draw "
     r"Phase\.")
 NO_SP_DECK = "Cannot be Special Summoned from the Deck. "
@@ -15988,6 +15991,242 @@ IGNITION_TEMPLATES += [
 ]
 
 
+# ---------------------------------------------------------------------------------------------------------------------
+# Equip Spells, sentence by sentence (`equip_card`), for the ones EQUIP_TEMPLATES and `flux_auras` do not read
+#
+# The text is read from the left: each entry of the tables matches one sentence (a few match more). EQUIP_TO gives the
+# `Effect` on activation, EQUIP_SAYS the `Aura`s, EQUIP_BOND the `Bond`; `equip_leave` reads the effects when the card
+# leaves the field (`LeaveFx`) and `equip_trig` those about the battles of the equipped monster (`FieldWhen.worn`).
+WORN = r"(?:[Ii]t|[Tt]he equipped (?:monster|\"[^\"]+\"))"
+EQUIP_WHO = (rf"(?:(?P<race>{RACE_RE})(?:-Type)? )?(?:(?P<s1>\"[^\"]+\")(?: or (?P<s2>\"[^\"]+\"))? )?monster")
+
+
+def equip_who(m: re.Match) -> str:
+    """The `MonsterFilter` of EQUIP_WHO."""
+    if not (m["race"] or m["s1"]):
+        raise Unsupported(m[0])
+    return flux_who(" or ".join(x for x in (f"{m['race'] or ''} {m['s1'] or ''}".strip(), m["s2"]) if x))
+
+
+def revive(m: re.Match, **more) -> dict:
+    """The effect of an Equip Spell that Special Summons `m["s"]` ("any" without it) from your GY and equips itself."""
+    f = f"{{ series := some {m['s']} }}" if m["s"][1:-1] in SERIES else None
+    if f is None:
+        raise Unsupported(m[0])
+    return {"effect": f".reborn true {f}"} | more
+
+
+EQUIP_TO = [
+    # Fusion Weapon, Ritual Weapon: `c:IsType(TYPE_FUSION) and c:IsLevelBelow(6)`
+    (r"Equip only to a Level (\d+) or lower (Fusion|Ritual) Monster\.",
+     lambda m: {"effect": f".attach {lean_filter(type=f'some .{m[2].lower()}', maxLevel=m[1])}"}),
+    # Bashing Shield: `c:IsSummonType(SUMMON_TYPE_NORMAL)`, also when it was Tribute Summoned or Set
+    (r"Equip only to a Normal Summoned/Set monster\.", lambda m: {"effect": ".attach { came := .normal }"}),
+    # Legendary Black Belt: the equip limit is `c:IsControler(e:GetHandlerPlayer())`, too
+    (r'Equip only to ("[^"]+", "[^"]+", or "[^"]+")\.',
+     lambda m: {"effect": f".attach {names_filter(m[1])[:-2]}, side := some .mine }}"}),
+    (r'(?:Equip only to|You can only equip this card to) ("[^"]+")\.',
+     lambda m: {"effect": f".attach {names_filter(m[1])}"}),
+    (rf"Equip only to an? {EQUIP_WHO}\.", lambda m: {"effect": f".attach {equip_who(m)}"}),
+    # The ones that Special Summon the monster they are equipped to (POS_FACEUP: in Attack Position in the model).
+    # Autonomous Action Unit: `Card.IsCanBeSpecialSummoned` in the opponent's GY only (`Effect.reborn` with `foe`)
+    (r"Pay (\d+) LP, then target 1 monster in your opponent's GY; Special Summon it to your field in Attack Position, "
+     r"and equip it with this card\.",
+     lambda m: {"effect": ".reborn false (foe := true)", "cost": f".payLP {m[1]}"}),
+    # Stonehenge: `c:IsAttack(0)`; a monster with "?" ATK in the GY has ATK -2 there
+    (r"Target 1 monster with 0 ATK in your GY; Special Summon it in Attack Position, and if you do, equip it with this "
+     r"card\.", lambda m: {"effect": ".reborn true { maxAtk := some 0 }"}),
+    # Morphtronic Repair Unit: the target is chosen after the cost and can be the card that was sent
+    (r'Send 1 (?P<s>"[^"]+") monster from your hand to the Graveyard and select 1 (?P=s) monster in your Graveyard\. '
+     r"Special Summon the selected monster and equip it with this card\.",
+     lambda m: revive(m, cost=f".discard 1 {{ series := some {m['s']} }}", send=True)),
+    (r'Activate this card by targeting 1 (?P<s>"[^"]+") monster in your (?:GY|Graveyard); Special Summon it(?: and '
+     r"equip it with this card|, and if you do, equip this card to it)\.", revive),
+    # Symbols of Duty: the cost is `c:IsFaceup() and c:IsType(TYPE_NORMAL) and c:IsAbleToGraveAsCost()` (no Token)
+    (r"Send 1 Normal Monster you control to the Graveyard, then target 1 monster in either player's Graveyard; Special "
+     r"Summon it, and if you do, equip this card to it\.",
+     lambda m: {"effect": ".reborn false", "cost": ".tribute 1 { type := some .normal, noToken := true } false true"}),
+]
+# "When this card leaves the field, destroy the equipped monster.": EVENT_LEAVE_FIELD alone, also when the card was
+# negated (`Bond.always`); Predapruning notes in EVENT_LEAVE_FIELD_P whether it was (the default `Bond`)
+EQUIP_BOND = [
+    (r"When this card leaves the field, (?:destroy the equipped monster|(?P<ban>banish the equipped monster))\.",
+     lambda m: "{ banish := true, always := true }" if m["ban"] else "{ always := true }"),
+    (r"When this card, equipped by this effect, leaves the field, destroy that monster\.|When this card is removed "
+     r"from the Field, destroy the equipped monster\.", lambda m: "{ always := true }"),
+    (r"When this card leaves the field, destroy that monster\.", lambda m: ""),
+]
+
+
+def worn_flux(**d) -> str:
+    """An `Aura.flux` with the fields `d`, in the script's value function (`Flux.fixed`)."""
+    return f".flux {flux_lean(d)}"
+
+
+EQUIP_SAYS = [
+    (rf"{WORN} gains (\d+) ATK(/DEF| and DEF)?\.",
+     lambda m: [stats(int(m[1]), 0, int(m[1]) if m[2] else 0, 0)]),
+    (rf"{WORN} gains (\d+) ATK and loses (\d+) DEF\.", lambda m: [stats(int(m[1]), 0, 0, int(m[2]))]),
+    # Cyclon Laser, Horn of Light
+    (r'Increase the ATK of "[^"]+" by (\d+) points\.', lambda m: [stats(int(m[1]))]),
+    (r"Increase the DEF of a monster equipped with this card by (\d+) points\.", lambda m: [stats(0, 0, int(m[1]))]),
+    (rf"[Ii]f {WORN} attacks a Defense Position monster, inflict piercing [Bb]attle [Dd]amage to your opponent\.|When "
+     rf"{WORN} attacks with an ATK that is higher than the DEF of a Defense Position monster, inflict the difference "
+     r"as Battle Damage to your opponent's Life Points\.", lambda m: [stats(pierce=True)]),
+    # EFFECT_EXTRA_ATTACK_MONSTER with the value 1
+    (rf"{WORN} can make up to 2 attacks on monsters during each Battle Phase\.", lambda m: [".pair"]),
+    (rf"{WORN} cannot be destroyed by battle\.", lambda m: [".battleProof"]),
+    (rf"{WORN} cannot be destroyed by card effects\.", lambda m: [".ward {} { destroy := true }"]),
+    (rf"{WORN} cannot be destroyed by battle or by card effects\.",
+     lambda m: [".battleProof", ".ward {} { destroy := true }"]),
+    # Vylon Segment: `te:GetHandlerPlayer()~=e:GetHandlerPlayer() and te:IsActiveType(TYPE_MONSTER+TYPE_TRAP)`
+    (rf"{WORN} cannot be targeted by the opponent's monster effects or Trap effects\.",
+     lambda m: [".ward {} { target := true, foe := true, kinds := [.monster, .trap] }"]),
+    # EFFECT_AVOID_BATTLE_DAMAGE of EFFECT_TYPE_EQUIP (Bashing Shield) or with EFFECT_NO_BATTLE_DAMAGE (Dragon Shield)
+    (r"You take no battle damage from battles involving it\.", lambda m: [".peace"]),
+    (r"Neither player takes any battle damage from attacks involving it\.", lambda m: [".peace true"]),
+    # Vylon Filament: EFFECT_CANNOT_ACTIVATE on the opponent, `Duel.GetAttacker()==e:GetHandler():GetEquipTarget()`
+    (rf"If {WORN} attacks, your opponent cannot activate {GAG_RE} until the end of the Damage Step\.",
+     lambda m: [f".gag .wielder {gag_rec(m['gag'])}"]),
+    (rf"{WORN} cannot change its Battle Position\.", lambda m: [".fixed {} true"]),
+    # Lightning Blade: EFFECT_TYPE_FIELD, both Monster Zones
+    (rf"All ({ATTR_RE}) monsters on the field lose (\d+) ATK\.",
+     lambda m: [worn_flux(f=f"{{ attrs := [.{ATTR_LEAN[m[1]]}] }}", atkDown=m[2], area="true")]),
+    # Psychic Sword: the script's value is the difference (0 while your LP are not lower), at most 2000
+    (r"While your LP is lower than your opponent's, the equipped monster gains ATK equal to the difference "
+     r"\(max\. (\d+)\)\.",
+     lambda m: [worn_flux(atkUp=1, per=per(ANY, "gap"), fixed="true", cap=f"some {m[1]}")]),
+    # Magnum Shield: the value functions look at the battle position
+    (r"Apply this effect, depending on its battle position\.\s+● Attack Position: It gains ATK equal to its original "
+     r"DEF\.\s+● Defense Position: It gains DEF equal to its original ATK\.",
+     lambda m: [worn_flux(**{up: 1}, per=per("{}", "me", f"sum := some .{x}"), whens=f"[.stance {at}]", fixed="true")
+                for up, x, at in (("atkUp", "dfn", "true"), ("defUp", "atk", "false"))]),
+]
+TO_GY = r"to the (?:GY|Graveyard)"
+EQUIP_LEAVE = (
+    rf"(?P<wi>When|If) (?:this card is (?:(?P<ds>destroyed and sent {TO_GY} while equipped)|sent from the field "
+    rf"{TO_GY})|this face-up card on the field is (?:(?P<fx>destroyed by a card effect)|(?P<fu>sent {TO_GY})))(?:: |, )"
+    r"(?P<body>[^.]+\.)(?P<nm> You can only use this effect of \"(?P<n>[^\"]+)\" once per turn\.)?")
+EQUIP_LEAVE_COST = [
+    (r"(?:You can |if you )pay (?P<n>\d+) (?:LP; |Life Points, )", lambda m: f".payLP {m['n']}"),
+    # Axe of Despair: `Duel.CheckReleaseGroup(tp,nil,1,nil)`, face-down ones too
+    (r"You can Tribute 1 monster; ", lambda m: ".tribute 1 { faceDown := true }"),
+]
+# The card itself (`Graves.own`): `Duel.SendtoDeck(c,nil,SEQ_DECKTOP)`, `Duel.SendtoHand(c,nil)`
+EQUIP_BACK = (r"(?:return this card|place this card|this card returns|add this card|return it) (?:to|on) (?:"
+              r"(?P<top>(?:the )?top of (?:your|the) Deck)|(?:the|your) hand)\.")
+
+
+def equip_leave(m: re.Match) -> dict:
+    """The `LeaveFx` (as a dict) of EQUIP_LEAVE. "When ... you can" without EFFECT_FLAG_DELAY can miss the timing."""
+    body, cost, opt = m["body"], None, False
+    for pat, make in EQUIP_LEAVE_COST:
+        if k := re.match(pat, body):
+            cost, body, opt = make(k), body[k.end():], True
+    if k := re.fullmatch(rf"(?P<opt>You can )?{EQUIP_BACK}", body, re.I):
+        effect, opt = (f".graves {{ fs := [({NO_CARD}, 1)], to := {'.top' if k['top'] else '.hand'}, own := some "
+                       f"{name_zh(json.dumps(THIS_CARD[0], ensure_ascii=False))} }}"), opt or bool(k["opt"])
+    else:
+        for pat, make in TRIG_DOES:
+            if k := re.fullmatch(pat, body):
+                effect, opt = make(k), k["opt"].lower().startswith("you can")
+                break
+        else:
+            raise Unsupported(body)
+    if m["nm"] and m["n"] != THIS_CARD[0]:
+        raise Unsupported(m["nm"])
+    return {"effect": effect, "optional": opt, "destroyed": bool(m["ds"] or m["fx"]),
+            "faceUp": bool(m["fx"] or m["fu"]), "byFx": bool(m["fx"]), "worn": bool(m["ds"]),
+            "canMiss": opt and m["wi"] == "When", "nameOnce": bool(m["nm"]), "cost": cost}
+
+
+# EFFECT_TYPE_FIELD+EFFECT_TYPE_TRIGGER_F (or _O) in the Spell & Trap Zone, `eg:GetFirst()` is the equipped monster:
+# EVENT_BATTLE_DESTROYING (`IsRelateToBattle` is not asked, but the card leaves with the equipped monster) or
+# EVENT_BATTLE_DAMAGE. Break! Draw! also wants the equipped monster on your field (`WornWhen.slays true`).
+EQUIP_WHEN = (rf"(?P<pre>When|If) {WORN} (?:destroys (?:a|(?P<foe>an opponent's|your opponent's)) monster by "
+              rf"battle and sends it {TO_GY}|(?P<hits>inflicts [Bb]attle [Dd]amage to your opponent))(?:: |, )")
+EQUIP_TRIG_DOES = [
+    (r"[Ii]nflict damage to your opponent equal to half the destroyed monster's ATK in the Graveyard\.",
+     lambda m: ".foe (.atk true) false"),
+    # `bc:GetAttack()` in the GY
+    (r"[Ii]nflict damage to your opponent equal to the original ATK of the destroyed monster in the Graveyard\.",
+     lambda m: ".foe (.atk false) false"),
+    (r"[Ii]nflict damage to your opponent equal to the DEF of the destroyed monster\.", lambda m: ".foe .dfn false"),
+    (r"[Gg]ain LP equal to the damage inflicted\.", lambda m: ".hurtGain"),
+    (r"[Dd]raw (\d+) cards?\.", lambda m: f".draw {m[1]}"),
+    # Tokkosho of Ghost Destroying: up to 2 targets in the opponent's GY
+    (r"[Yy]ou can select up to (\d+) monsters in your opponent's Graveyard, and remove them from play\.",
+     lambda m: f".graves {{ fs := [({{}}, {m[1]})], up := true, side := some .opp, to := .banish }}"),
+]
+
+
+def equip_trig(m: re.Match) -> dict:
+    """The `FieldTrig` (as a dict, `lean_field_trig`) of EQUIP_WHEN and the sentence after it. An optional one can be
+    activated in the Damage Step without EFFECT_FLAG_DAMAGE_STEP: battle events (the codes 1132 to 1149) are exempt."""
+    effect = match_template(EQUIP_TRIG_DOES, m["does"])
+    if effect is None:
+        raise Unsupported(m[0])
+    when = ".hits" if m["hits"] else "(.slays true)" if m["foe"] else ".slays"
+    opt = m["does"].lower().startswith("you can")
+    return {"when": f".worn {when}", "effect": effect,
+            "flags": {"optional", "damage"} | ({"canMiss"} if m["pre"] == "When" else set()) if opt else set()}
+
+
+def equip_card(c: dict) -> dict | None:
+    """The classification of an Equip Spell whose text is sentences of the tables above, or None."""
+    text, once = once_per_turn(c, c["text"]["en"])
+    # Kozmo Lightsword: three clauses in one sentence
+    text = re.sub(r"(?<=[^.]), (?:also )?(?=it can make up to|if it attacks)", ". ", text)
+    r = {"effect": None, "cost": None, "auras": [], "once": once, "oath": (), "cond": "", "send": False}
+    pos, first = 0, True
+    try:
+        while pos < len(text):
+            m = None
+
+            def at(pat: str) -> re.Match | None:
+                return re.compile(rf"(?:{pat})(?=\s|$)").match(text, pos)
+
+            if first and (hit := next(((k, f) for p, f in EQUIP_TO if (k := at(p))), None)):
+                m = hit[0]
+                r |= hit[1](m)
+            elif hit := next(((k, f) for p, f in EQUIP_BOND if (k := at(p))), None):
+                m, bond = hit[0], hit[1](hit[0])
+                r["bond"] = bond or None
+                r["tied"] = True
+            elif hit := next(((k, f) for p, f in EQUIP_SAYS if (k := at(p))), None):
+                m = hit[0]
+                r["auras"] += hit[1](m)
+            elif (m := at(EQUIP_LEAVE)) and not r.get("leave"):
+                r["leave"] = equip_leave(m)
+            elif (m := at(EQUIP_WHEN + r"(?P<does>[^.]+\.)")) and not r.get("field"):
+                r["field"] = [equip_trig(m)]
+            else:
+                return None
+            pos, first = m.end(), False
+            while pos < len(text) and text[pos].isspace():
+                pos += 1
+    except Unsupported:
+        return None
+    r["effect"] = r["effect"] or ".attach {}"
+    # SPYRAL GEAR - Big Red: nothing happens to the monster when this card leaves (`Bond.loose`)
+    if not r.pop("tied", False) and r["effect"].startswith(".reborn"):
+        r["bond"] = "{ loose := true }"
+    return {k: v for k, v in r.items() if k not in ("bond", "leave", "field") or v}
+
+
+def or_equipped(classify):
+    """`classify`, and an Equip Spell that it does not read, sentence by sentence (`equip_card`)."""
+    @functools.wraps(classify)
+    def f(c: dict):
+        r = classify(c)
+        if r is not None or c["cardType"] != "Spell" or c.get("property") != "Equip" or "en" not in c.get("text", {}):
+            return r
+        THIS_CARD[0] = c["name"]["en"]
+        return equip_card(c)
+    return f
+
+
+@or_equipped
 @or_exiled
 @or_needed
 @or_hung
@@ -16866,7 +17105,7 @@ def render_coverage(header: dict, cards: list[dict], monsters: list, extras: lis
     out += table(("卡名", "英文名", "种类", "时点", "`TrigEffect`", "可以不发动"), [
         (zh_name(c), c["name"]["en"], kind_zh, leave_zh(f), f'`{f["effect"]}`' + follow_zh(f.get("follow")),
          "是" if f["optional"] else "")
-        for kind_zh, items in (("魔法", spells), ("陷阱", traps)) for c, _ in items if (f := leave_row(c))])
+        for kind_zh, items in (("魔法", spells), ("陷阱", traps)) for c, r in items if (f := r.get("leave"))])
     out += ["", "### 有没有写进来的句子的卡", "",
             "这些句子只说抽卡阶段、准备阶段或者结束阶段的事，在建模的回合（主要阶段 1 开始到主要阶段 2 结束）之外；"
             "卡的其余部分照上面的条件判断。结束阶段给与对方伤害的卡不收录。「除外，直到结束阶段」「直到下次的准备阶段」这样"

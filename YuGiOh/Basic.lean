@@ -437,6 +437,8 @@ inductive Came where
   | special
   /-- 从额外卡组特殊召唤的怪兽。战友的誓言、光波双颚机 -/
   | extra
+  /-- 通常召唤（上级召唤）·盖放的怪兽（ygopro 的 `IsSummonType(SUMMON_TYPE_NORMAL)`）。盾牌猛击 -/
+  | normal
   deriving Repr, DecidableEq
 
 /-- 场上的怪兽（`o` 是它的 `Monster.sp`）满足「特殊召唤的怪兽」这样的条件吗 -/
@@ -444,6 +446,7 @@ def Came.ok : Came → Option Birth → Bool
   | .any, _ => true
   | .special, o => o.isSome
   | .extra, o => o == some .extra
+  | .normal, o => o.isNone
 
 @[simp] theorem Came.ok_any (o : Option Birth) : Came.ok .any o = true := rfl
 
@@ -2353,9 +2356,11 @@ inductive Effect where
   超越天翔（双方的恐龙族）。`lim` 是特殊召唤的怪兽的攻击限制（`Monster.limit`）：沉默的死者（不能攻击）。
   `wake` 为真时特殊召唤的二重怪兽变成再度召唤的状态（`Monster.wake`）：炎妖蝶 维尔普斯。
   `down` 为真时是里侧守备表示（`dfn` 也为真）：爆裂埋伏。
-  `out` 为真时特殊召唤的怪兽从场上离开的场合除外（`Monster.outcast`）：刚炎之剑士 -/
+  `out` 为真时特殊召唤的怪兽从场上离开的场合除外（`Monster.outcast`）：刚炎之剑士。
+  `foe` 为真时（`own` 是假）只限对方墓地：自律行动装置 -/
   | reborn (own : Bool) (f : CardFilter := {}) (dfn : Bool := false) (neg : Bool := false) (pile : Pile := .grave)
       (lim : AtkLimit := .free) (wake : Bool := false) (down : Bool := false) (out : Bool := false)
+      (foe : Bool := false)
   /-- 破坏自己（`mine`）和 / 或对方（`opp`）的魔法与陷阱区的全部卡。大风暴、鹰身女妖的羽毛扫。
   范围内没有卡时不能发动。 -/
   | destroySpellTraps (mine opp : Bool)
@@ -3807,6 +3812,8 @@ inductive StatSum where
   | rank
   | link
   | dfn
+  /-- 原本的攻击力（`Monster.origAtk`）。最强之盾 -/
+  | atk
   | mats (f : CardFilter)
   | matAtk (f : CardFilter)
   | matDfn (f : CardFilter)
@@ -3853,6 +3860,8 @@ structure StatPer where
   （`State.origAtkOf`、`State.origDfnOf`：收缩、右手持盾左手持剑按它变化），原本的数值变成别的（`Monster.batk`）之后就不再数。
   无限恐龙、失落守护者 -/
   base : Bool := false
+  /-- 对方的基本分比自己多多少（「自己的基本分比对方低的场合，……上升那个数值」；不少于对方的话是 0）。念力剑 -/
+  gap : Bool := false
   /-- 只数和被影响的这只怪兽同名的卡。地狱联盟（场上的其他怪兽）、守护神之矛（双方墓地）、水之合唱（条件） -/
   sameName : Bool := false
   /-- 墓地里的同名卡只数 1 张（「卡名不同的……」，ygopro 的 `GetClassCount(Card.GetCode)`）。光道龙 格拉古尼斯 -/
@@ -4009,6 +4018,8 @@ inductive FluxWhen where
   | attacks
   /-- 有这个效果的这只怪兽是特殊召唤的（「只要特殊召唤的这张卡在怪兽区域存在」）。鲜花之女王 索娜塔（幻奏） -/
   | special
+  /-- 被影响的这只怪兽是攻击表示（`atk`）或者守备表示。最强之盾 -/
+  | stance (atk : Bool)
   deriving Repr, DecidableEq
 
 /-- 按条件、按张数的持续的攻击力·守备力变化（`State.flux`）：怪兽的（`MonsterSpec.fluxes`，表侧表示在场上时）和
@@ -4034,6 +4045,10 @@ structure Flux where
   equips : Bool := false
   whens : List FluxWhen := []
   fixed : Bool := false
+  /-- 最多变化这么多（「最多 2000」）。念力剑 -/
+  cap : Option Nat := none
+  /-- 装备卡的效果，但是不只对装备的怪兽：场上满足 `f` 的怪兽都有。闪电之剑（场上的全部水属性怪兽） -/
+  area : Bool := false
   deriving Repr, DecidableEq
 
 /-- 「不受……的效果影响」的持续效果：怪兽的（`MonsterSpec.exempts`，表侧表示在场上时）和魔法陷阱卡的（`Aura.exempt`；
@@ -4190,6 +4205,10 @@ structure BattleMod where
 `destroyed`：只有被破坏时（ygopro 的 `IsReason(REASON_DESTROY)`；装备的怪兽离场、变成里侧表示时装备卡被规则破坏
 也算，结算完送去墓地、场地魔法被新的场地魔法替换不算）。古代的机械战车。
 `faceUp`：只有表侧表示的这张卡（ygopro 的 `IsPreviousPosition(POS_FACEUP)`：盖放着被破坏的不算）。大日素材。
+`byFx`：只有被效果破坏时（ygopro 的 `bit.band(r,0x41)==0x41`；装备的怪兽离场时被规则破坏的不算）。极星宝 德罗普尼尔。
+`worn`：只有装备着怪兽、不是因为装备的怪兽离场而被破坏时（ygopro 的 `GetPreviousEquipTarget()`、
+`not c:IsReason(REASON_LOST_TARGET)`；连锁上的卡还没有装备，不算）。蝶之短剑-回音。
+「把这张卡加入手卡（放回卡组最上面）」是 `Graves.own`。
 都没有的：黑项链（给与 500 伤害）、风魔手里剑、魔术咒文书（ygopro 的 `IsPreviousLocation(LOCATION_ONFIELD)`） -/
 structure LeaveFx where
   effect : TrigEffect
@@ -4199,13 +4218,21 @@ structure LeaveFx where
   faceUp : Bool := false
   /-- 接着处理的效果（`Follow`）。水舞台装置 -/
   follow : Option Follow := none
+  byFx : Bool := false
+  worn : Bool := false
+  /-- 「……时：可以……」，会错过时点（`Pend.canMiss`；ygopro 里没有 `EFFECT_FLAG_DELAY` 的选发效果）。恶魔之吻、光之角 -/
+  canMiss : Bool := false
+  /-- 「这个卡名的这个效果 1 回合只能使用 1 次」（`Pend.mark`）。星际仙踪-光线剑 -/
+  nameOnce : Bool := false
+  /-- 发动的代价（`Pend.cost`）。恶魔之吻（支付 500 基本分）、恶魔之斧（解放 1 只怪兽） -/
+  cost : IgnCost := .none
   deriving Repr, DecidableEq
 
 /-- 发动一次用掉多少 `Player.effectsLeft`（`Pend.units`） -/
-def LeaveFx.units (f : LeaveFx) : Nat := f.effect.units + Follow.unitsOf f.follow
+def LeaveFx.units (f : LeaveFx) : Nat := f.effect.units + Follow.unitsOf f.follow + (!f.cost.free).toNat
 
 /-- 特殊召唤怪兽、和它同生共死的卡（`SetCard.binds`：活死人的呼声这样的永续陷阱、过早的埋葬这样的装备魔法）
-和那只怪兽怎么连着（`Card.bond`；默认是活死人的呼声：这张卡以任何方式离场，那只怪兽被破坏，
+和那只怪兽怎么连着（`Card.bond`；发动时装备的装备魔法也可以有：`Bond.banish`，爆炎穿击。默认是活死人的呼声：这张卡以任何方式离场，那只怪兽被破坏，
 效果被无效的话不破坏；那只怪兽被破坏时这张卡破坏，以别的方式离场的话这张卡不连着怪兽留在场上）。
 ygopro 里都是这张卡的 `EVENT_LEAVE_FIELD` 永续效果（这张卡离场）和 `EVENT_LEAVE_FIELD` 的场上永续效果
 （那只怪兽离场） -/
@@ -4223,6 +4250,8 @@ structure Bond where
   /-- 「那只怪兽离场时，这张卡破坏」：那只怪兽以任何方式离场（被除外、回到手卡、被解放、作为素材也算），
   这张卡都破坏（ygopro 的条件没有 `IsReason(REASON_DESTROY)`；效果被无效的话照样不破坏）。正统的血统、天使升降术 -/
   strict : Bool := false
+  /-- 只是装备给特殊召唤的那只怪兽，这张卡离场时怪兽留在场上（没有写「这张卡离场时……」）。秘旋谍装备-大红跑车 -/
+  loose : Bool := false
   deriving Repr, DecidableEq
 
 /-- 怪兽的持续效果「对方不能发动……」（`MonsterSpec.hold`，`State.monGag`）：这张卡表侧表示在场上（召唤之际的还不算）、
@@ -4398,6 +4427,15 @@ structure SentWatch where
   each : Bool := false
   deriving Repr, DecidableEq
 
+/-- 装备卡看装备的怪兽的战斗（`FieldWhen.worn`、`WornWhen.sees`） -/
+inductive WornWhen where
+  /-- 装备的怪兽（在自己场上）给与对方战斗伤害。达古拉之剑、灵灭独钴杵 -/
+  | hits
+  /-- 装备的怪兽（`own` 为真的话要在自己场上）战斗破坏怪兽送去墓地，它自己还在场上。
+  破坏抽卡（`own`：「战斗破坏对方怪兽」）、废品坠击、新宇之力 -/
+  | slays (own : Bool := false)
+  deriving Repr, DecidableEq
+
 /-- 场上的卡的诱发效果的时点：魔法陷阱卡的（`FieldTrig.when`）、怪兽的（`Watch.when`；`FieldWhen.sees`） -/
 inductive FieldWhen where
   /-- 怪兽召唤成功（`SumWatch`） -/
@@ -4432,6 +4470,8 @@ inductive FieldWhen where
   | hid (alone : Bool := false)
   /-- 卡被送去墓地、被除外（`SentWatch`）：从手卡、卡组、超量素材来的也算 -/
   | sent (w : SentWatch)
+  /-- 装备卡装备的怪兽的战斗（`WornWhen`；`SetCard.sees`） -/
+  | worn (w : WornWhen)
   deriving Repr, DecidableEq
 
 /-- 看「卡被送去墓地时」「卡被除外时」的时点（`FieldWhen.sent`）吗 -/
@@ -5079,7 +5119,7 @@ structure Clash where
   defDown : Nat := 0
   deriving Repr, DecidableEq
 
-/-- 场地魔法的「不能发动……」是哪一方、什么时候（`Aura.gag`，`State.gagFor`；条件从这张卡的控制者看） -/
+/-- 场地魔法、装备魔法的「不能发动……」是哪一方、什么时候（`Aura.gag`，`State.gagFor`；条件从这张卡的控制者看） -/
 inductive GagFor where
   /-- 自己场上满足 `f` 的表侧表示怪兽进行战斗的场合（`State.fought`），对方。雾动阵·输力 -/
   | battles (f : MonsterFilter)
@@ -5087,6 +5127,9 @@ inductive GagFor where
   | only (f : MonsterFilter)
   /-- 场上的怪兽数量比另一方多的一方。魔钟洞 -/
   | more
+  /-- 装备的怪兽攻击的场合，直到伤害步骤结束，对方。宣言攻击的时候记下（`State.wieldGags`、`State.mutes`），之后这张卡离开了也
+  照样不能发动。大日细丝 -/
+  | wielder
   deriving Repr, DecidableEq
 
 /-- 留在场上的卡（永续、装备、场地魔法，永续陷阱）的持续效果。
@@ -5110,6 +5153,12 @@ inductive Aura where
   | per (p : StatPer)
   /-- 装备的怪兽在同 1 次的战斗阶段中可以攻击 2 次（`State.maxAttacks`）。闪光之双剑-雷震 -/
   | twice
+  /-- 装备的怪兽在同 1 次的战斗阶段中最多 2 次可以向怪兽攻击（`State.auraPair`、`State.allows`；ygopro 的
+  `EFFECT_EXTRA_ATTACK_MONSTER`）。未界域捕缚作战、星际仙踪-光线剑 -/
+  | pair
+  /-- 装备的怪兽进行的战斗中这张卡的控制者不受战斗伤害（装备的怪兽要在这张卡的控制者场上）；`both` 为真的话双方都不受战斗伤害
+  （`State.peaceful`）。盾牌猛击、龙盾甲（`both`） -/
+  | peace (both : Bool := false)
   /-- 「只在伤害计算时」的攻击力·守备力变化（`Clash`，`State.clashMods`）。摩天楼、紫炎的霞城、异界空间-A地带 -/
   | clash (c : Clash)
   /-- 满足 `f` 的表侧表示怪兽（装备卡：装备的怪兽）有保护 `w`（`State.warded`）。超量遮护罩 -/
@@ -5135,8 +5184,9 @@ inductive Aura where
   棉花糖的眼镜 -/
   | screen (f : MonsterFilter) (ifs : Option Control := none) (zero : Bool := false) (sole : Bool := false)
   /-- 满足 `f` 的怪兽（这张卡的控制者看来）不能改变表示形式（`State.positionLocked`：只是不能手动改变，效果照样能改变）。
-  重力之斧-咆哮（对方场上的怪兽，里侧表示的也算；是装备卡，但不只是装备的怪兽） -/
-  | fixed (f : MonsterFilter)
+  重力之斧-咆哮（对方场上的怪兽，里侧表示的也算；是装备卡，但不只是装备的怪兽）；`worn`：只是装备的怪兽，
+  变形斗士·修复装置 -/
+  | fixed (f : MonsterFilter) (worn : Bool := false)
   deriving Repr, DecidableEq
 
 /-- 卡的种类 -/
@@ -6182,6 +6232,9 @@ structure State where
   /-- 最后宣言的那次攻击的攻击对象的编号（直接攻击是 `none`；ygopro 的 `core.attack_target`，和 `lastAttacker` 一样攻击结束
   以后也不清空）。「这张卡进行战斗的场合」看它（`State.fought`） -/
   lastTarget : Option Nat := none
+  /-- 最后宣言攻击的时候登记的「直到伤害步骤结束时不能发动……」（`GagFor.wielder`）：管哪一方、什么（`State.muted`；ygopro 的
+  `EVENT_ATTACK_ANNOUNCE` 时登记、`RESET_PHASE+PHASE_DAMAGE` 时消失的 `EFFECT_CANNOT_ACTIVATE`） -/
+  mutes : List (Side × Gag) := []
   /-- 这个战斗阶段更早的攻击（不包括最后宣言的那次）：攻击的怪兽的编号、攻击对象的编号（直接攻击是 `none`）。
   「可以向对方场上的全部怪兽各作 1 次攻击」看它（`State.allows`；ygopro 的 `card::announced_cards`） -/
   hits : List (Nat × Option Nat) := []

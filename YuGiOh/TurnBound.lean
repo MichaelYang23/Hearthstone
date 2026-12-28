@@ -1066,8 +1066,8 @@ theorem Card.leaveRes_le (c : Card) : c.leaveRes ≤ 22 := by
   · exact Nat.le_trans (Bool.toNat_le _) (by decide)
 
 /-- 「从场上送去墓地时」诱发的效果：最多 1 个，4 -/
-theorem Card.leaveFires_le (c : Card) (who : Side) (u d : Bool) :
-    pendWeight (c.leaveFires who u d) ≤ 4 * c.leaveAbility.isSome.toNat := by
+theorem Card.leaveFires_le (c : Card) (who : Side) (u d : Bool) (x o : Bool := false) :
+    pendWeight (c.leaveFires who u d x o) ≤ 4 * c.leaveAbility.isSome.toNat := by
   unfold Card.leaveFires
   split
   · rename_i f hf
@@ -1086,12 +1086,13 @@ theorem Card.leaveFires_weight (c : Card) (who : Side) (u d : Bool) :
   · cases c.leaveAbility.isSome <;> simp
 
 /-- 送去墓地的魔法与陷阱区的卡诱发的效果：表侧表示的卡用它留着的 4（`leaveUps`），盖放的卡用它自己的 86 里的 4 -/
-theorem pendWeight_leaveFires (l : List SetCard) (who : Side) (d : Bool) :
-    pendWeight (l.flatMap fun c => c.card.leaveFires who c.faceUp d) ≤ 4 * faceDowns l + 4 * leaveUps l := by
+theorem pendWeight_leaveFires (l : List SetCard) (who : Side) (d : Bool) (x : Bool := false) :
+    pendWeight (l.flatMap fun c => c.card.leaveFires who c.faceUp d x c.attached.isSome) ≤
+      4 * faceDowns l + 4 * leaveUps l := by
   induction l with
   | nil => simp [pendWeight, faceDowns, leaveUps]
   | cons c l ih =>
-    have h1 := Card.leaveFires_le c.card who c.faceUp d
+    have h1 := Card.leaveFires_le c.card who c.faceUp d x c.attached.isSome
     simp only [List.flatMap_cons, pendWeight_append, faceDowns, leaveUps, List.countP_cons] at ih ⊢
     cases hf : c.faceUp <;> cases hl : c.card.leaveAbility.isSome <;> simp_all <;> omega
 
@@ -1401,16 +1402,17 @@ theorem State.dropMonsters_core (s : State) (side : Side) (pred : Monster → Bo
 
 /-- 魔法与陷阱区的卡离场：盖放的卡每张 -86，表侧表示的、有「从场上送去墓地时」诱发的效果的卡每张 -4，
 诱发的效果每个 +4（`pendWeight_leaveFires`） -/
-theorem State.dropSpellTraps_core (s : State) (side : Side) (pred : SetCard → Bool) (b d : Bool) :
-    (s.dropSpellTraps side pred b d).core ≤ s.core := by
+theorem State.dropSpellTraps_core (s : State) (side : Side) (pred : SetCard → Bool) (b d : Bool)
+    (x : Bool := false) : (s.dropSpellTraps side pred b d x).core ≤ s.core := by
   unfold State.dropSpellTraps
   rw [State.addPending_core]
   have hp : pendWeight (if b then [] else ((s.player side).spellTraps.filter pred).flatMap fun c =>
-      c.card.leaveFires side c.faceUp d) ≤ 4 * faceDowns ((s.player side).spellTraps.filter pred) +
-        4 * leaveUps ((s.player side).spellTraps.filter pred) := by
+      c.card.leaveFires side c.faceUp d x c.attached.isSome) ≤
+        4 * faceDowns ((s.player side).spellTraps.filter pred) +
+          4 * leaveUps ((s.player side).spellTraps.filter pred) := by
     split
     · simp [pendWeight]
-    · exact pendWeight_leaveFires _ _ _
+    · exact pendWeight_leaveFires _ _ _ _
   have h1 : faceDowns ((s.player side).spellTraps.filter pred) +
       faceDowns ((s.player side).spellTraps.filter fun c => !pred c) = faceDowns (s.player side).spellTraps :=
     countP_filter_add _ _ _
@@ -1431,8 +1433,8 @@ theorem State.modifyPlayer_chain' (s : State) (side : Side) (f : Player → Play
     (s.modifyPlayer side f).chain = s.chain := by
   cases side <;> rfl
 
-@[simp] theorem State.dropSpellTraps_chain (s : State) (side : Side) (pred : SetCard → Bool) (b d : Bool) :
-    (s.dropSpellTraps side pred b d).chain = s.chain := by
+@[simp] theorem State.dropSpellTraps_chain (s : State) (side : Side) (pred : SetCard → Bool) (b d x : Bool) :
+    (s.dropSpellTraps side pred b d x).chain = s.chain := by
   unfold State.dropSpellTraps
   rw [State.addPending_chain]
   cases side <;> rfl
@@ -1490,7 +1492,7 @@ theorem State.releaseWith_chain (s : State) (ids : List Nat) (b : Bool) (off : S
     (s.releaseWith ids b off).chain = s.chain := rfl
 
 theorem State.detach_core (s : State) (pred : SetCard → Bool) : (s.detach pred).core ≤ s.core :=
-  Nat.le_trans (State.dropSpellTraps_core _ _ _ _ _) (State.dropSpellTraps_core _ _ _ _ _)
+  Nat.le_trans (State.dropSpellTraps_core _ _ _ _ _ _) (State.dropSpellTraps_core _ _ _ _ _ _)
 
 /-- 活死人的呼声不再连着怪兽：盖放的卡的数量不变，预算不变 -/
 theorem State.releaseWith_core (s : State) (ids : List Nat) (b : Bool) (off : SetCard → Bool) :
@@ -5513,8 +5515,8 @@ theorem State.wc_dropMonsters {t s : State} {side : Side} {pred : Monster → Bo
     (h : t.SameWC s) : (t.dropMonsters side pred b g).SameWC s :=
   State.wc_toGrave (State.wc_modifyPlayer h)
 
-theorem State.wc_dropSpellTraps {t s : State} {side : Side} {pred : SetCard → Bool} {b : Bool}
-    (h : t.SameWC s) : (t.dropSpellTraps side pred b).SameWC s :=
+theorem State.wc_dropSpellTraps {t s : State} {side : Side} {pred : SetCard → Bool} {b d x : Bool}
+    (h : t.SameWC s) : (t.dropSpellTraps side pred b d x).SameWC s :=
   State.wc_modifyPlayer h
 
 theorem State.wc_release {t s : State} {ids : List Nat} {b : Bool} (h : t.SameWC s) :
@@ -7674,7 +7676,8 @@ theorem State.attack_budget {s x : State} {i : Nat} {t : Option Nat} (hw : s.win
                                                       chained := s.encore == some a.id },
                                      lastAttacker := some a.id, lastTarget := tgt,
                                      hits := s.slights a tgt ++ s.struck,
-                                     encore := none } : State) = u
+                                     encore := none,
+                                     mutes := s.wieldGags a.id .mine ++ s.wieldGags a.id .opp } : State) = u
           have hb : u.core ≤ s1.core + 30 := by
             subst hu
             simp only [State.core, State.battleBudget, AttackStep.weight]
@@ -9273,13 +9276,14 @@ theorem State.SameCtl.removeMonsters (s : State) (side : Side) (pred : Monster �
       cases hp : t.pending <;> simp_all⟩
   have h2 : ∀ (t : State) (who : Side) (f : Player → Player), t.SameCtl (t.modifyPlayer who f) := fun t who f => by
     cases who <;> exact State.SameCtl.refl _
-  have h3 : ∀ (t : State) (who : Side) (p : SetCard → Bool), t.SameCtl (t.dropSpellTraps who p) := fun t who p => by
+  have h3 : ∀ (t : State) (who : Side) (p : SetCard → Bool) (d x l : Bool),
+      t.SameCtl (t.dropSpellTraps who p d x l) := fun t who p d x l => by
     unfold State.dropSpellTraps
     exact State.SameCtl.trans (h2 _ _ _) (h1 _ _)
   unfold State.removeMonsters State.detach State.dropMonsters State.toGrave State.release
   dsimp only
-  refine State.SameCtl.trans ?_ (h3 _ _ _)
-  refine State.SameCtl.trans ?_ (h3 _ _ _)
+  refine State.SameCtl.trans ?_ (h3 _ _ _ _ _ _)
+  refine State.SameCtl.trans ?_ (h3 _ _ _ _ _ _)
   refine State.SameCtl.trans ?_ (h1 _ _)
   refine State.SameCtl.trans ?_ (h2 _ _ _)
   refine State.SameCtl.trans ?_ (h2 _ _ _)

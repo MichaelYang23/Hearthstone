@@ -307,8 +307,8 @@ theorem State.ZonesOk.addSpecial {how : SpHow} {s : State} {side : Side} {m : Mo
     · exact List.mem_append_left _ hm
     · exact hm
 
-theorem State.ZonesOk.dropSpellTraps {s : State} {side : Side} {pred : SetCard → Bool} {b d : Bool}
-    (h : s.ZonesOk) : (s.dropSpellTraps side pred b d).ZonesOk := by
+theorem State.ZonesOk.dropSpellTraps {s : State} {side : Side} {pred : SetCard → Bool} {b d x : Bool}
+    (h : s.ZonesOk) : (s.dropSpellTraps side pred b d x).ZonesOk := by
   unfold State.dropSpellTraps
   refine State.ZonesOk.addPending ?_
   refine h.mono (fun side' => ?_) (fun id ⟨side', m, hm, hid⟩ => ⟨side', m, ?_, hid⟩)

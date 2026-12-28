@@ -19,15 +19,15 @@ import YuGiOh.Basic
 * 效果是一个起动效果（`IgnAbility`）的效果怪兽：307 张（解放怪兽给与伤害、解放自己破坏卡、从手卡特殊召唤指定的怪兽……；「1 回合 1 次：可以把这张卡变成里侧守备表示」的还可以再有一个反转召唤成功时的诱发效果，两边都算）；
 * 效果是一个从场上发动的诱发即时效果（`QuickAbility`）的效果怪兽：57 张（零点守卫士、陷阱处理班 A组、魔力吸收球体、雷魔神-桑迦、死灵骑士……）；
 * 额外卡组的怪兽（融合、同调、超量、连接怪兽，不含灵摆怪兽）：293 张，要求英文效果文本的第一行（素材）符合一个模板（`ExtraKind`），其余的部分和上面的怪兽一样（非效果怪兽没有其余的部分）；
-* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：595 张（通常、速攻、永续、装备、场地、仪式魔法）；
+* 效果能用 `Effect`（留在场上的卡还有持续效果 `Aura`）表示的魔法卡：629 张（通常、速攻、永续、装备、场地、仪式魔法）；
 * 效果能用 `Trigger`、`Effect` 和 `Aura` 表示的陷阱卡：367 张（通常、反击、永续陷阱）；
 * 上面的卡里，最后还有一个在墓地发动的效果（`GraveFx`）的：121 张（银河旋风、马头鬼……）；
 * 上面的怪兽里，还有一个从手卡、墓地把自己特殊召唤的效果（`Rise`）的：159 张（银河战士、僵尸带菌者……；其中 68 张是诱发效果：电子恐龙、异界的棘紫龙……）；
 * 上面的怪兽里，有表侧表示在场上时看别的卡的诱发效果（`Watch`：别的怪兽召唤、特殊召唤成功，被破坏，对方怪兽攻击宣言……）的：53 张（科技属 超图书馆员、斯巴达咒术师……），另外有一个自己召唤·特殊召唤成功时的第二个诱发效果（`Watch.me`）的：7 张（忍者头领 半藏、神影依·拿非利……）；
 * 上面的怪兽里，有句子只起限制作用（不能作为……的素材 `matBans`、……不能攻击 `lockAttack`·`atkNeed`、不能通常召唤 `sumBars`、场上只能有 1 张 `sole`）或者换一个卡名（`fieldName`、`callName`）的：65 张（救世龙、筮龟、巨龙、秩序守护者、原始电子龙……）；
-* 上面的永续魔法、场地魔法、永续陷阱里，有表侧表示在场上时发动的效果（`FieldFx`）的：33 张（神之居城-瓦尔哈拉、水遁封印式……），有表侧表示在场上时诱发的效果（`FieldTrig`）的：30 张（生还的宝札、银河波动……）；
-* 上面的魔法陷阱卡里，最后还有一个这张卡离场时诱发的效果（`LeaveFx`）的：6 张（黑项链、风魔手里剑……）；
-* 上面的卡里，有的句子只说抽卡阶段、准备阶段或者结束阶段的事（在建模的回合之外），没有写进来的：222 张（其中 52 张怪兽没有别的效果）；其余的句子照上面的条件判断。结束阶段给与对方伤害的卡不收录，因为这个伤害在同一个回合里就能分出胜负。
+* 上面的永续魔法、场地魔法、永续陷阱里，有表侧表示在场上时发动的效果（`FieldFx`）的：33 张（神之居城-瓦尔哈拉、水遁封印式……），有表侧表示在场上时诱发的效果（`FieldTrig`）的：36 张（生还的宝札、银河波动……）；
+* 上面的魔法陷阱卡里，最后还有一个这张卡离场时诱发的效果（`LeaveFx`）的：17 张（黑项链、风魔手里剑……）；
+* 上面的卡里，有的句子只说抽卡阶段、准备阶段或者结束阶段的事（在建模的回合之外），没有写进来的：225 张（其中 52 张怪兽没有别的效果）；其余的句子照上面的条件判断。结束阶段给与对方伤害的卡不收录，因为这个伤害在同一个回合里就能分出胜负。
 
 手坑、诱发效果、起动效果、诱发即时效果、魔法和陷阱要求英文效果文本**整段**符合一个模板（比如「Draw 2 cards.」）。
 每张卡的标识符由英文名转成驼峰式，`name` 字段是中文名。完整的统计见 `data/yugioh/COVERAGE.md`。
@@ -21130,6 +21130,24 @@ Target 1 "Six Samurai" monster you control; Special Summon 1 "Six Samurai" monst
 def asceticismOfTheSixSamurai : Card :=
   { name := "六武众的荒行", kind := .spell .quick (.more (.aim { side := some .mine, series := some "Six Samurai" })), series := ["Six Samurai"], follow := some { did := .still, next := .pick (.summonCard .deck { series := some "Six Samurai" } none) false (.tie { name := some false, atk := true }), room := true, mate := true } }
 
+/-- 自律行动装置（Autonomous Action Unit）· 装备魔法 · 密码 71453557
+
+①：支付1500基本分，以对方墓地1只怪兽为对象才能把这张卡发动。那只怪兽在自己场上攻击表示特殊召唤，把这张卡装备。这张卡从场上离开时那只怪兽破坏。
+
+Pay 1500 LP, then target 1 monster in your opponent's GY; Special Summon it to your field in Attack Position, and equip it with this card. When this card leaves the field, destroy the equipped monster. -/
+def autonomousActionUnit : Card :=
+  { name := "自律行动装置", kind := .spell .equip (.reborn false (foe := true)) (cost := .payLP 1500), bond := { always := true } }
+
+/-- 恶魔之斧（Axe of Despair）· 装备魔法 · 密码 40619825
+
+①：装备怪兽的攻击力上升1000。
+②：这张卡从场上送去墓地时，把自己场上1只怪兽解放才能发动。这张卡回到卡组最上面。
+
+(This card is always treated as an "Archfiend" card.)
+The equipped monster gains 1000 ATK. When this card is sent from the field to the GY: You can Tribute 1 monster; place this card on top of your Deck. -/
+def axeOfDespair : Card :=
+  { name := "恶魔之斧", kind := .spell .equip (.attach {}) (auras := [.stats {} 1000 0 0 0]), series := ["Archfiend"], leaveFx := some { effect := .graves { fs := [({ sort := .any }, 1)], to := .top, own := some "恶魔之斧" }, optional := true, canMiss := true, cost := .tribute 1 { faceDown := true } } }
+
 /-- 艾尔斯岩的日出（Ayers Rock Sunrise）· 通常魔法 · 密码 42502956
 
 这个卡名的卡在1回合只能发动1张。
@@ -21172,6 +21190,16 @@ Activate only if you control a face-up "Naturia" monster. Your opponent cannot a
 def barkionsBark : Card :=
   { name := "木鳞龙的鳞片", kind := .spell .normal (.gag false true { traps := true }), ifControl := [{ filter := { series := some "Naturia" } }] }
 
+/-- 盾牌猛击（Bashing Shield）· 装备魔法 · 密码 88610708
+
+通常召唤的怪兽才能装备。
+①：装备怪兽的攻击力上升1000。
+②：装备怪兽的战斗发生的对自己的战斗伤害变成0。
+
+Equip only to a Normal Summoned/Set monster. It gains 1000 ATK. You take no battle damage from battles involving it. -/
+def bashingShield : Card :=
+  { name := "盾牌猛击", kind := .spell .equip (.attach { came := .normal }) (auras := [.stats {} 1000 0 0 0, .peace]) }
+
 /-- 猛兽之齿（Beast Fangs）· 装备魔法 · 密码 46009906
 
 兽族才能装备。1只装备怪兽的攻击力和守备力上升300。
@@ -21197,6 +21225,14 @@ def beastlyMirrorRitual : Card :=
 Fusion Summon 1 Insect Fusion Monster from your Extra Deck, using monsters from your hand or field as Fusion Material. If this card is in your GY, except the turn it was sent there: You can banish 2 Insect monsters from your GY; add this card to your hand. You can only use this effect of "Beetrooper Landing" once per turn. -/
 def beetrooperLanding : Card :=
   { name := "骑甲虫队上陆态势", kind := .spell .normal (.fusion { races := [.insect] }), series := ["Beetrooper"], graveFx := some { effect := .recover { sort := .any }, cost := .banishGY 2 { races := [.insect] }, notFresh := true, once := true, stay := true, me := true } }
+
+/-- 爆炎穿击（Big Bang Shot）· 装备魔法 · 密码 61127349
+
+装备怪兽的攻击力上升400。装备怪兽攻击守备表示怪兽时，若攻击力超过那个守备力，给与对方基本分那个数值的战斗伤害。这张卡从场上离开时，装备怪兽从游戏中除外。
+
+The equipped monster gains 400 ATK. If the equipped monster attacks a Defense Position monster, inflict piercing battle damage to your opponent. When this card leaves the field, banish the equipped monster. -/
+def bigBangShot : Card :=
+  { name := "爆炎穿击", kind := .spell .equip (.attach {}) (auras := [.stats {} 400 0 0 0, .stats {} 0 0 0 0 true]), bond := { banish := true, always := true } }
 
 /-- 混沌的仪式（Black Luster Ritual）· 仪式魔法 · 密码 55761792
 
@@ -21358,6 +21394,14 @@ Fusion Summon 1 Fusion Monster from your Extra Deck, using monsters from your ha
 def brandedInWhite : Card :=
   { name := "白之烙印", kind := .spell .normal (.fusion {} { stocks := [{ srcs := [.hand, .field] }, { srcs := [.grave], to := .banish, key := some { name := some "阿不思的落胤" }, keyAt := [.hand, .field, .grave] }], need := some { races := [.dragon] } }), series := ["Branded"], once := true, usedUp := true }
 
+/-- 破坏抽卡（Break! Draw!）· 装备魔法 · 密码 63851864 · 抽卡阶段、准备阶段、结束阶段的效果在建模的回合之外，没有写进来
+
+机械族怪兽才能装备。装备怪兽战斗破坏对方怪兽送去墓地时，从自己卡组抽1张卡。这张卡在发动后第3次的自己的结束阶段时破坏。
+
+Equip only to a Machine monster. If the equipped monster destroys an opponent's monster by battle and sends it to the GY: Draw 1 card. Destroy this card during your 3rd End Phase after activation. -/
+def breakDraw : Card :=
+  { name := "破坏抽卡", kind := .spell .equip (.attach { races := [.machine] }), fieldTrig := [{ when := .worn (.slays true), effect := .draw 1 }] }
+
 /-- 褒誉之息吹（Breath of Acclamation）· 仪式魔法 · 密码 44221928
 
 风属性仪式怪兽的降临必需。
@@ -21434,6 +21478,14 @@ def burstReturn : Card :=
 If you control "Blue-Eyes White Dragon": Destroy all monsters your opponent controls. "Blue-Eyes White Dragon" you control cannot attack the turn you activate this card. -/
 def burstStreamOfDestruction : Card :=
   { name := "毁灭之爆裂疾风弹", kind := .spell .normal (.destroyMonsters false true), series := ["Signature move"], oath := { atkOnly := some { except := ["青眼白龙"] } }, ifControl := [{ filter := { name := some "青眼白龙" } }] }
+
+/-- 蝶之短剑-回音（Butterfly Dagger - Elma）· 装备魔法 · 密码 69243953
+
+装备这张卡的怪兽攻击力上升300点。装备在怪兽身上的这张卡被破坏送去墓地时，这张卡可以弹回持有者手卡。
+
+The equipped monster gains 300 ATK. When this card is destroyed and sent to the Graveyard while equipped: You can return this card to the hand. -/
+def butterflyDaggerElma : Card :=
+  { name := "蝶之短剑-回音", kind := .spell .equip (.attach {}) (auras := [.stats {} 300 0 0 0]), leaveFx := some { effect := .graves { fs := [({ sort := .any }, 1)], to := .hand, own := some "蝶之短剑-回音" }, optional := true, destroyed := true, worn := true, canMiss := true } }
 
 /-- 木乃伊的呼声（Call of the Mummy）· 永续魔法 · 密码 4861205
 
@@ -21518,6 +21570,14 @@ def cattleCall : Card :=
 All Wyrm-Type monsters gain 300 ATK and DEF. Once per turn: You can banish 3 Wyrm-Type monsters from your Graveyard, then target 1 card on the field; destroy it. -/
 def celestia : Card :=
   { name := "异层空间", kind := .spell .field .nothing (auras := [.stats { races := [.wyrm] } 300 0 300 0]), fieldFx := [{ effect := .destroyCard {}, cost := .banishGY 3 { races := [.wyrm] }, once := true }] }
+
+/-- 达古拉之剑（Cestus of Dagla）· 装备魔法 · 密码 28106077
+
+只有天使族怪兽能装备这张卡。装备这张卡的怪兽攻击力上升500点。装备这张卡的怪兽对对方造成战斗伤害时，自己回复与伤害数值相同的基本分。
+
+Equip only to a Fairy monster. It gains 500 ATK. If it inflicts battle damage to your opponent: Gain LP equal to the damage inflicted. -/
+def cestusOfDagla : Card :=
+  { name := "达古拉之剑", kind := .spell .equip (.attach { races := [.fairy] }) (auras := [.stats {} 500 0 0 0]), fieldTrig := [{ when := .worn .hits, effect := .hurtGain }] }
 
 /-- 心变（Change of Heart）· 通常魔法 · 密码 4031928
 
@@ -21762,6 +21822,14 @@ Fusion Summon 1 Fusion Monster from your Extra Deck that lists a "Cyber Dragon" 
 def cyberloadFusion : Card :=
   { name := "电子负载融合", kind := .spell .quick (.fusion { only := some (.lists "电子龙" "Cyber Dragon") } { stocks := [{ srcs := [.field, .banished], to := .deck }] }), series := ["Cyber", "Fusion"], once := true, follow := some { did := .landed, next := .fx (.pump { n := 0, solo := true }) .landed } }
 
+/-- 旋风镭射（Cyclon Laser）· 装备魔法 · 密码 5494820
+
+只有「超时空战斗机 V形蛇」可以装备。攻击力上升300点。装备这张卡的怪兽攻击守备表示的怪兽时，若攻击力超过那个守备力，给与对方那个数值的战斗伤害。
+
+You can only equip this card to "Gradius". Increase the ATK of "Gradius" by 300 points. When the equipped "Gradius" attacks with an ATK that is higher than the DEF of a Defense Position monster, inflict the difference as Battle Damage to your opponent's Life Points. -/
+def cyclonLaser : Card :=
+  { name := "旋风镭射", kind := .spell .equip (.attach { names := ["超时空战斗机 V形蛇"] }) (auras := [.stats {} 300 0 0 0, .stats {} 0 0 0 0 true]), series := ["Konami Arcade Games"] }
+
 /-- 电脑网交叉清除（Cynet Crosswipe）· 速攻魔法 · 密码 77449773
 
 ①：把自己场上1只电子界族怪兽解放，以场上1张卡为对象才能发动。那张卡破坏。
@@ -21811,6 +21879,16 @@ def dSpirit : Card :=
 Discard 1 card, then target 1 of your banished monsters; Special Summon it in Attack Position, and equip it with this card. When this card leaves the field, destroy that monster. -/
 def dDRDifferentDimensionReincarnation : Card :=
   { name := "异次元复活", kind := .spell .equip (.reborn true (pile := .banished)) (cost := .discard 1), series := ["D.D."], bond := { always := true } }
+
+/-- 未界域捕缚作战（Danger! Feets of Strength!）· 装备魔法 · 密码 83928661
+
+「未界域」怪兽才能装备。
+①：装备怪兽的攻击力·守备力上升800，不会被效果破坏。
+②：装备怪兽在同1次的战斗阶段中最多2次可以向怪兽攻击。
+
+Equip only to a "Danger!" monster. It gains 800 ATK/DEF. It cannot be destroyed by card effects. It can make up to 2 attacks on monsters during each Battle Phase. -/
+def dangerFeetsOfStrength : Card :=
+  { name := "未界域捕缚作战", kind := .spell .equip (.attach { series := some "Danger!" }) (auras := [.stats {} 800 0 800 0, .ward {} { destroy := true }, .pair]), series := ["Danger!"] }
 
 /-- 黑·魔·导·爆·裂·破（Dark Burning Attack）· 通常魔法 · 密码 49702428
 
@@ -22151,6 +22229,15 @@ def doubleFusion : Card :=
 Tribute 1 face-up monster; Special Summon from your Deck, 1 monster with the same original Type and Attribute that the Tributed monster had on the field, but 1 Level lower. You can only activate 1 "Downbeat" per turn. -/
 def downbeat : Card :=
   { name := "下拍", kind := .spell .normal (.summonCard .deck {} none) (cost := .tribute 1 {}), once := true, tie := some { lv := some (.down 1), orig := true, race := some true, attr := some true } }
+
+/-- 龙盾甲（Dragon Shield）· 装备魔法 · 密码 63300440
+
+龙族怪兽才能装备。
+①：装备怪兽不会被战斗·效果破坏。装备怪兽的战斗发生的对双方玩家的战斗伤害变成0。
+
+Equip only to a Dragon-Type monster. It cannot be destroyed by battle or by card effects. Neither player takes any battle damage from attacks involving it. -/
+def dragonShield : Card :=
+  { name := "龙盾甲", kind := .spell .equip (.attach { races := [.dragon] }) (auras := [.battleProof, .ward {} { destroy := true }, .peace true]) }
 
 /-- 龙之灵庙（Dragon Shrine）· 通常魔法 · 密码 41620959
 
@@ -22689,6 +22776,14 @@ Once per turn: You can discard 1 card; add 1 "Polymerization" from your Deck or 
 def fusionRecyclingPlant : Card :=
   { name := "融合再生机构", kind := .spell .field .nothing, series := ["Polymerization"], fieldFx := [{ effect := .search { name := some "融合", sort := .spell none } false true, cost := .discard 1, once := true }] }
 
+/-- 融合武器（Fusion Weapon）· 装备魔法 · 密码 27967615
+
+6星以下的融合怪兽才能装备。装备怪兽的攻击力·守备力上升1500。
+
+Equip only to a Level 6 or lower Fusion Monster. It gains 1500 ATK/DEF. -/
+def fusionWeapon : Card :=
+  { name := "融合武器", kind := .spell .equip (.attach { type := some .fusion, maxLevel := 6 }) (auras := [.stats {} 1500 0 1500 0]), series := ["Fusion"] }
+
 /-- 炽焰融合（Fusion of Fire）· 通常魔法 · 密码 25800447
 
 这个卡名在规则上也当作「转生炎兽」卡使用。这个卡名的卡在1回合只能发动1张。
@@ -23154,6 +23249,23 @@ Inflict 500 damage to your opponent. -/
 def hinotama : Card :=
   { name := "火球", kind := .spell .normal (.damage 500 0) }
 
+/-- 光之角（Horn of Light）· 装备魔法 · 密码 38552107
+
+装备怪兽的守备力上升800。这张卡从场地送入墓地时，若支付500基本分则回到卡组最上面。
+
+Increase the DEF of a monster equipped with this card by 800 points. When this card is sent from the field to the Graveyard, if you pay 500 Life Points, this card returns to the top of your Deck. -/
+def hornOfLight : Card :=
+  { name := "光之角", kind := .spell .equip (.attach {}) (auras := [.stats {} 0 0 800 0]), leaveFx := some { effect := .graves { fs := [({ sort := .any }, 1)], to := .top, own := some "光之角" }, optional := true, canMiss := true, cost := .payLP 500 } }
+
+/-- 独角兽之角（Horn of the Unicorn）· 装备魔法 · 密码 64047146
+
+①：装备怪兽的攻击力·守备力上升700。
+②：这张卡从场上送去墓地的场合发动。这张卡回到卡组最上面。
+
+The equipped monster gains 700 ATK and DEF. When this card is sent from the field to the Graveyard: Return it to the top of the Deck. -/
+def hornOfTheUnicorn : Card :=
+  { name := "独角兽之角", kind := .spell .equip (.attach {}) (auras := [.stats {} 700 0 700 0]), leaveFx := some { effect := .graves { fs := [({ sort := .any }, 1)], to := .top, own := some "独角兽之角" } } }
+
 /-- 永火妄想（Infernity Paranoia）· 通常魔法 · 密码 86547356
 
 这个卡名的卡在1回合只能发动1张。
@@ -23239,6 +23351,14 @@ An EARTH monster equipped with this card increases its ATK by 400 points and dec
 def invigoration : Card :=
   { name := "觉醒", kind := .spell .equip (.attach { attrs := [.earth] }) (auras := [.stats {} 400 0 0 200]), series := ["Attribute Booster"] }
 
+/-- 甲虫装机的魔剑 虫装王剑（Inzektor Sword - Zektkaliber）· 装备魔法 · 密码 16550875
+
+名字带有「甲虫装机」的怪兽才能装备。装备怪兽的攻击力·守备力上升800。场上表侧表示存在的这张卡被送去墓地时，选择自己墓地1只名字带有「甲虫装机」的怪兽加入手卡。
+
+Equip only to an "Inzektor" monster. It gains 800 ATK/DEF. If this face-up card on the field is sent to the GY: Target 1 "Inzektor" monster in your GY; add that target to your hand. -/
+def inzektorSwordZektkaliber : Card :=
+  { name := "甲虫装机的魔剑 虫装王剑", kind := .spell .equip (.attach { series := some "Inzektor" }) (auras := [.stats {} 800 0 800 0]), series := ["Inzektor"], leaveFx := some { effect := .recover { series := some "Inzektor" }, faceUp := true } }
+
 /-- 钢铁呼唤（Iron Call）· 通常魔法 · 密码 64662453
 
 ①：自己场上有机械族怪兽存在的场合，以自己墓地1只4星以下的机械族怪兽为对象才能发动。那只机械族怪兽特殊召唤。这个效果特殊召唤的怪兽的效果无效化，结束阶段破坏。
@@ -23262,6 +23382,14 @@ def jarRobber : Card :=
 This card is used to Ritual Summon "Javelin Beetle". You must also Tribute monsters from the field or your hand whose total Levels equal 8 or more. -/
 def javelinBeetlePact : Card :=
   { name := "标枪甲虫的契约", kind := .spell .ritual (.ritual { name := some "标枪甲虫" } false) }
+
+/-- 废品坠击（Junk Barrage）· 装备魔法 · 密码 79068663
+
+装备怪兽战斗破坏怪兽送去墓地时，给与对方基本分破坏怪兽的攻击力一半数值的伤害。
+
+When the equipped monster destroys a monster by battle and sends it to the Graveyard: Inflict damage to your opponent equal to half the destroyed monster's ATK in the Graveyard. -/
+def junkBarrage : Card :=
+  { name := "废品坠击", kind := .spell .equip (.attach {}), series := ["Junk"], fieldTrig := [{ when := .worn .slays, effect := .foe (.atk true) false }] }
 
 /-- 废料箱（Junk Box）· 通常魔法 · 密码 37745919
 
@@ -23306,6 +23434,16 @@ Tribute 1 face-up "Dark Magician"; Special Summon 1 "Dark Magician Knight" from 
 def knightsTitle : Card :=
   { name := "骑士的称号", kind := .spell .normal (.summonCard { fromHand := true, fromDeck := true, fromGrave := true, calls := some "骑士的称号" } { name := some "黑魔术骑士" } none) (cost := .tribute 1 { names := ["黑魔术师"] }) }
 
+/-- 星际仙踪-光线剑（Kozmo Lightsword）· 装备魔法 · 密码 82270047
+
+念动力族「星际仙踪」怪兽才能装备。「星际仙踪-光线剑」的②的效果1回合只能使用1次。
+①：装备怪兽攻击力·守备力上升500，同1次的战斗阶段中最多2次可以向怪兽攻击，向守备表示怪兽攻击的场合，给与对方为攻击力超过那个守备力的数值的战斗伤害。
+②：这张卡从场上送去墓地的场合，支付800基本分才能发动。墓地的这张卡加入手卡。
+
+Equip only to a Psychic-Type "Kozmo" monster. It gains 500 ATK and DEF, it can make up to 2 attacks on monsters during each Battle Phase, also if it attacks a Defense Position monster, inflict piercing battle damage to your opponent. If this card is sent from the field to the Graveyard: You can pay 800 LP; add this card to your hand. You can only use this effect of "Kozmo Lightsword" once per turn. -/
+def kozmoLightsword : Card :=
+  { name := "星际仙踪-光线剑", kind := .spell .equip (.attach { races := [.psychic], series := some "Kozmo" }) (auras := [.stats {} 500 0 500 0, .pair, .stats {} 0 0 0 0 true]), series := ["Kozmo"], leaveFx := some { effect := .graves { fs := [({ sort := .any }, 1)], to := .hand, own := some "星际仙踪-光线剑" }, optional := true, nameOnce := true, cost := .payLP 800 } }
+
 /-- 九字切咒符（Kuji-Kiri Curse）· 通常魔法 · 密码 78543464
 
 这个卡名的卡在1回合只能发动1张。
@@ -23348,6 +23486,14 @@ Target 1 other "Nephthys" card you control and 1 card your opponent controls; de
 def lastHopeOfNephthys : Card :=
   { name := "奈芙提斯的希望", kind := .spell .normal (.destroyCards [{ side := some .mine, faceDown := false, card := some { series := some "Nephthys", sort := .any } }, { side := some .opp }]), series := ["Nephthys"], once := true }
 
+/-- 传说之黑带（Legendary Black Belt）· 装备魔法 · 密码 96458440
+
+自己场上的「格斗鼠 吱助」「武僧战士」「武僧大师」才能装备。装备怪兽因战斗破坏对方怪兽送去墓地时，给与对方基本分被破坏怪兽守备力数值的伤害。
+
+Equip only to "Chu-Ske the Mouse Fighter", "Monk Fighter", or "Master Monk". When the equipped monster destroys your opponent's monster by battle and sends it to the Graveyard, inflict damage to your opponent equal to the DEF of the destroyed monster. -/
+def legendaryBlackBelt : Card :=
+  { name := "传说之黑带", kind := .spell .equip (.attach { names := ["格斗鼠 吱助", "武僧战士", "武僧大师"], side := some .mine }), series := ["Monk"], fieldTrig := [{ when := .worn (.slays true), effect := .foe .dfn false }] }
+
 /-- 传说之剑（Legendary Sword）· 装备魔法 · 密码 61854111
 
 战士族才能装备。1只装备怪兽的攻击力和守备力上升300。
@@ -23379,6 +23525,14 @@ def leodrakesMane : Card :=
 Pay 800 Life Points, then target 1 of your banished LIGHT monsters; add that target to your hand. -/
 def lightOfRedemption : Card :=
   { name := "救援光", kind := .spell .normal (.recover { attrs := [.light] } .banished) (cost := .payLP 800) }
+
+/-- 闪电之剑（Lightning Blade）· 装备魔法 · 密码 55226821
+
+战士族才可以装备。装备的怪兽的攻击力上升800。场上的全部水属性怪兽的攻击力下降500。
+
+Equip only to a Warrior monster. It gains 800 ATK. All WATER monsters on the field lose 500 ATK. -/
+def lightningBlade : Card :=
+  { name := "闪电之剑", kind := .spell .equip (.attach { races := [.warrior] }) (auras := [.stats {} 800 0 0 0, .flux { f := { attrs := [.water] }, atkDown := 500, area := true }]) }
 
 /-- 闪电风暴（Lightning Storm）· 通常魔法 · 密码 14532163
 
@@ -23554,6 +23708,19 @@ Special Summon 1 Level 2 or lower Machine monster from your hand. -/
 def magnetCircleLV2 : Card :=
   { name := "磁力召唤圆 LV2", kind := .spell .normal (.summonCard .hand { races := [.machine], maxLevel := 2 } none), series := ["Magnet", "LV"] }
 
+/-- 最强之盾（Magnum Shield）· 装备魔法 · 密码 84877802
+
+战士族怪兽才能装备。
+①：装备怪兽的表示形式的以下效果适用。
+●攻击表示：装备怪兽的攻击力上升那个原本守备力数值。
+●守备表示：装备怪兽的守备力上升那个原本攻击力数值。
+
+Equip only to a Warrior-Type monster. Apply this effect, depending on its battle position.
+● Attack Position: It gains ATK equal to its original DEF.
+● Defense Position: It gains DEF equal to its original ATK. -/
+def magnumShield : Card :=
+  { name := "最强之盾", kind := .spell .equip (.attach { races := [.warrior] }) (auras := [.flux { atkUp := 1, per := some { f := {}, me := true, sum := some .dfn }, whens := [.stance true], fixed := true }, .flux { defUp := 1, per := some { f := {}, me := true, sum := some .atk }, whens := [.stance false], fixed := true }]) }
+
 /-- 威风妖怪旋风（Majespecter Cyclone）· 速攻魔法 · 密码 49366157
 
 ①：把自己场上1只魔法师族·风属性怪兽解放，以对方场上1只怪兽为对象才能发动。那只怪兽破坏。
@@ -23579,6 +23746,15 @@ def majespecterStorm : Card :=
 All "Majespecter" monsters on the field gain 300 ATK and DEF. You can Tribute 1 WIND Spellcaster-Type monster; Special Summon 1 Level 4 or lower "Majespecter" monster from your Deck. You can only use this effect of "Majesty's Pegasus" once per turn. -/
 def majestysPegasus : Card :=
   { name := "威风阵·飞马", kind := .spell .field .nothing (auras := [.stats { series := some "Majespecter" } 300 0 300 0]), fieldFx := [{ effect := .summonCard .deck { series := some "Majespecter", maxLevel := 4 } none, cost := .tribute 1 { attrs := [.wind], races := [.spellcaster], faceDown := true }, nameOnce := true }] }
+
+/-- 恶魔之吻（Malevolent Nuzzler）· 装备魔法 · 密码 99597615
+
+①：装备怪兽的攻击力上升700。
+②：这张卡从场上送去墓地时，支付500基本分才能发动。这张卡回到卡组最上面。
+
+The equipped monster gains 700 ATK. When this card is sent from the field to the Graveyard: You can pay 500 LP; place this card on the top of your Deck. -/
+def malevolentNuzzler : Card :=
+  { name := "恶魔之吻", kind := .spell .equip (.attach {}) (auras := [.stats {} 700 0 0 0]), leaveFx := some { effect := .graves { fs := [({ sort := .any }, 1)], to := .top, own := some "恶魔之吻" }, optional := true, canMiss := true, cost := .payLP 500 } }
 
 /-- 邪气退散（Malice Dispersion）· 速攻魔法 · 密码 13626450
 
@@ -23628,6 +23804,14 @@ def maskChangeII : Card :=
 Target 1 "HERO" monster and 1 "Change" Quick-Play Spell Card in your Graveyard; add them to your hand. -/
 def maskCharge : Card :=
   { name := "假面充能", kind := .spell .normal (.graves { fs := [({ series := some "HERO" }, 1), ({ series := some "Change", sort := .spell (some .quick) }, 1)] }) }
+
+/-- 凶暴化之假面（Mask of Brutality）· 装备魔法 · 密码 82432018 · 抽卡阶段、准备阶段、结束阶段的效果在建模的回合之外，没有写进来
+
+装备怪兽的攻击力上升1000，守备力下降1000。每次的自己的准备阶段支付1000分维持。不支付维持这张卡破坏。
+
+The equipped monster gains 1000 ATK and loses 1000 DEF. Once per turn, during your Standby Phase, pay 1000 LP or destroy this card. -/
+def maskOfBrutality : Card :=
+  { name := "凶暴化之假面", kind := .spell .equip (.attach {}) (auras := [.stats {} 1000 0 0 1000]), series := ["Mask"] }
 
 /-- 咒魂之假面（Mask of the Accursed）· 装备魔法 · 密码 56948373 · 抽卡阶段、准备阶段、结束阶段的效果在建模的回合之外，没有写进来
 
@@ -23797,6 +23981,15 @@ Discard 1 card, then target 1 monster in your GY; add it to your hand. -/
 def monsterReincarnation : Card :=
   { name := "死者转生", kind := .spell .normal (.recover {}) (cost := .discard 1) }
 
+/-- 变形斗士·修复装置（Morphtronic Repair Unit）· 装备魔法 · 密码 90239723
+
+①：从手卡把1只「变形斗士」怪兽送去墓地，以自己墓地1只「变形斗士」怪兽为对象才能把这张卡发动。作为对象的怪兽特殊召唤，把这张卡装备。这张卡从场上离开时那只怪兽破坏。
+②：装备怪兽不能把表示形式变更。
+
+Send 1 "Morphtronic" monster from your hand to the Graveyard and select 1 "Morphtronic" monster in your Graveyard. Special Summon the selected monster and equip it with this card. The equipped monster cannot change its Battle Position. When this card is removed from the Field, destroy the equipped monster. -/
+def morphtronicRepairUnit : Card :=
+  { name := "变形斗士·修复装置", kind := .spell .equip (.reborn true { series := some "Morphtronic" }) (cost := .discard 1 { series := some "Morphtronic" }) (auras := [.fixed {} true]), series := ["Morphtronic"], sendCost := true, bond := { always := true } }
+
 /-- 山（Mountain）· 场地魔法 · 密码 50913601
 
 全部龙族·鸟兽族·雷族的怪兽攻击力·守备力上升200。
@@ -23882,6 +24075,14 @@ Select 1 face-up Level 4 or lower Normal Monster you control. It is treated as a
 def naturalTune : Card :=
   { name := "自然调整", kind := .spell .normal (.setStat { who := .one { type := some .normal, minLevel := 1, maxLevel := 4, side := some .mine, notType := some .tuner }, val := .same, atk := false, tune := true }) }
 
+/-- 新宇之力（Neos Force）· 装备魔法 · 密码 47274077 · 抽卡阶段、准备阶段、结束阶段的效果在建模的回合之外，没有写进来
+
+「元素英雄 新宇侠」才能装备。装备怪兽的攻击力上升800。装备怪兽战斗破坏怪兽送去墓地时，给与对方基本分破坏怪兽的攻击力数值的伤害。结束阶段时把这张卡加入卡组洗切。
+
+Equip only to "Elemental HERO Neos". It gains 800 ATK. When it destroys a monster by battle and sends it to the Graveyard: Inflict damage to your opponent equal to the original ATK of the destroyed monster in the Graveyard. During the End Phase: Shuffle this card into the Deck. -/
+def neosForce : Card :=
+  { name := "新宇之力", kind := .spell .equip (.attach { names := ["元素英雄 新宇侠"] }) (auras := [.stats {} 800 0 0 0]), series := ["Neos"], fieldTrig := [{ when := .worn .slays, effect := .foe (.atk false) false }] }
+
 /-- 夜摄（Night Beam）· 通常魔法 · 密码 89882100
 
 ①：以对方场上盖放的1张魔法·陷阱卡为对象才能发动。盖放的那张卡破坏。对方不能对应这张卡的发动把作为对象的卡发动。
@@ -23915,6 +24116,14 @@ def nobleArmsExcaliburn : Card :=
 All face-up monsters, except for Effect Monsters, are unaffected by other Spell effects. -/
 def nonSpellcastingArea : Card :=
   { name := "绝对魔法禁止区域", kind := .spell .continuous .nothing (auras := [.exempt { plain := true, immune := { kinds := [.spell] } }]) }
+
+/-- 极星宝 德罗普尼尔（Nordic Relic Draupnir）· 装备魔法 · 密码 55154048
+
+名字带有「极神」或者「极星」的怪兽才能装备。装备怪兽的攻击力上升800。场上表侧表示存在的这张卡被卡的效果破坏的场合，可以从自己卡组把1张名字带有「极星宝」的卡加入手卡。
+
+Equip only to an "Aesir" or "Nordic" monster. It gains 800 ATK. If this face-up card on the field is destroyed by a card effect: You can add 1 "Nordic Relic" card from your Deck to your hand. -/
+def nordicRelicDraupnir : Card :=
+  { name := "极星宝 德罗普尼尔", kind := .spell .equip (.attach { series := some "Aesir", orSeries := some "Nordic" }) (auras := [.stats {} 800 0 0 0]), series := ["Nordic", "Nordic Relic"], leaveFx := some { effect := .search { series := some "Nordic Relic", sort := .any } false, optional := true, destroyed := true, faceUp := true, byFx := true } }
 
 /-- 法理的祈祷（Novox's Prayer）· 仪式魔法 · 密码 43694075
 
@@ -24291,6 +24500,14 @@ If a "Predaplant" monster(s) is on the field: Fusion Summon 1 DARK Fusion Monste
 def predaprimeFusion : Card :=
   { name := "捕食霸种融合", kind := .spell .quick (.fusion { attrs := [.dark] } { stocks := [{ srcs := [.field, .foe] }], need := some { attrs := [.dark] }, needs := 2, mine := true }), series := ["Fusion", "Predap"], once := true, ifControl := [{ filter := { series := some "Predaplant" }, both := true }] }
 
+/-- 捕食嫁接（Predapruning）· 装备魔法 · 密码 14463695
+
+①：以自己墓地1只「捕食植物」怪兽为对象才能把这张卡发动。那只怪兽特殊召唤，把这张卡装备。这张卡从场上离开时那只怪兽破坏。
+
+Activate this card by targeting 1 "Predaplant" monster in your Graveyard; Special Summon it and equip it with this card. When this card leaves the field, destroy that monster. -/
+def predapruning : Card :=
+  { name := "捕食嫁接", kind := .spell .equip (.reborn true { series := some "Predaplant" }), series := ["Predap"] }
+
 /-- 过早的埋葬（Premature Burial）· 装备魔法 · 密码 70828912
 
 ①：支付800基本分，以自己墓地1只怪兽为对象才能把这张卡发动。那只怪兽攻击表示特殊召唤，把这张卡装备。这张卡破坏时那只怪兽破坏。
@@ -24324,6 +24541,14 @@ def prideOfTheWeak : Card :=
 Fusion Summon 1 Dragon Fusion Monster from your Extra Deck, by shuffling its materials from your field, GY, and/or banishment into the Deck, including a Normal Monster. You can banish this card from your GY; add 1 Level 5 or higher "Primite" monster from your Deck or GY to your hand. You can only use each effect of "Primite Fusion" once per turn. -/
 def primiteFusion : Card :=
   { name := "原石融合", kind := .spell .normal (.fusion { races := [.dragon] } { stocks := [{ srcs := [.field, .grave, .banished], to := .deck }], need := some { normal := true } }), series := ["Polymerization", "Primite"], once := true, graveFx := some { effect := .search { series := some "Primite", minLevel := 5 } false true, once := true, apart := true } }
+
+/-- 念力剑（Psychic Sword）· 装备魔法 · 密码 92346415
+
+念动力族怪兽才能装备。自己基本分比对方低的场合，装备怪兽的攻击力上升那个数值（最多2000）。
+
+Equip only to a Psychic-Type monster. While your LP is lower than your opponent's, the equipped monster gains ATK equal to the difference (max. 2000). -/
+def psychicSword : Card :=
+  { name := "念力剑", kind := .spell .equip (.attach { races := [.psychic] }) (auras := [.flux { atkUp := 1, per := some { f := { sort := .any }, gap := true }, fixed := true, cap := some 2000 }]) }
 
 /-- 最古式念导（Psychokinesis）· 通常魔法 · 密码 32180819
 
@@ -24627,6 +24852,14 @@ Pay 1000 LP; Special Summon 1 Ritual Monster from your hand, but it cannot attac
 def ritualForegone : Card :=
   { name := "限定解除", kind := .spell .normal (.summonCard { fromHand := true, limit := .noAttack, ritual := true } { how := some .ritual } none) (cost := .payLP 1000), once := true }
 
+/-- 仪式武器（Ritual Weapon）· 装备魔法 · 密码 54351224
+
+6星以下的仪式怪兽才能装备。装备怪兽的攻击力·守备力上升1500。
+
+Equip only to a Level 6 or lower Ritual Monster. It gains 1500 ATK/DEF. -/
+def ritualWeapon : Card :=
+  { name := "仪式武器", kind := .spell .equip (.attach { type := some .ritual, maxLevel := 6 }) (auras := [.stats {} 1500 0 1500 0]), series := ["Gishki"] }
+
 /-- 花瓣（Rose Bud）· 通常魔法 · 密码 25090294
 
 把自己场上1只「元素英雄 小花蕾」作为祭品发动。从自己的手卡·卡组特殊召唤1只「元素英雄 鲜花女郎」。
@@ -24664,6 +24897,16 @@ Activate 1 of the following effects.
 You can only activate 1 "S-Force Showdown" per turn. -/
 def sForceShowdown : Card :=
   { name := "治安战警队对决", kind := .spell .quick (.summonCard .hand { series := some "S-Force" } (some .defense)), series := ["S-Force"], once := true, alt := [.recover { series := some "S-Force" }] }
+
+/-- 秘旋谍装备-大红跑车（SPYRAL GEAR - Big Red）· 装备魔法 · 密码 30979619
+
+这个卡名的卡在1回合只能发动1张。
+①：以自己墓地1只「秘旋谍」怪兽为对象才能把这张卡发动。那只怪兽特殊召唤，把这张卡装备。
+②：装备怪兽不会被战斗破坏。
+
+Activate this card by targeting 1 "SPYRAL" monster in your Graveyard; Special Summon it, and if you do, equip this card to it. It cannot be destroyed by battle. You can only activate 1 "SPYRAL GEAR - Big Red" per turn. -/
+def sPYRALGEARBigRed : Card :=
+  { name := "秘旋谍装备-大红跑车", kind := .spell .equip (.reborn true { series := some "SPYRAL" }) (auras := [.battleProof]), series := ["SPYRAL", "SPYRAL GEAR"], once := true, bond := { loose := true } }
 
 /-- 剑窖（Saber Vault）· 场地魔法 · 密码 73787254
 
@@ -25150,6 +25393,15 @@ The equipped monster gains 700 ATK. During each of your Standby Phases, the equi
 def stimPack : Card :=
   { name := "兴奋剂", kind := .spell .equip (.attach {}) (auras := [.stats {} 700 0 0 0]) }
 
+/-- 巨石阵（Stonehenge）· 装备魔法 · 密码 70786111
+
+这个卡名的卡在1回合只能发动1张。
+①：以自己墓地1只攻击力0的怪兽为对象才能把这张卡发动。那只怪兽攻击表示特殊召唤，把这张卡装备。这张卡从场上离开时那只怪兽破坏。
+
+Target 1 monster with 0 ATK in your GY; Special Summon it in Attack Position, and if you do, equip it with this card. When this card, equipped by this effect, leaves the field, destroy that monster. You can only activate 1 "Stonehenge" per turn. -/
+def stonehenge : Card :=
+  { name := "巨石阵", kind := .spell .equip (.reborn true { maxAtk := some 0 }), once := true, bond := { always := true } }
+
 /-- 『守备』封禁（Stop Defense）· 通常魔法 · 密码 63102017
 
 ①：以对方场上1只守备表示怪兽为对象才能发动。那只对方怪兽变成表侧攻击表示。
@@ -25251,6 +25503,14 @@ def swingOfMemories : Card :=
 Equip only to a DARK monster. It gains 400 ATK and loses 200 DEF. -/
 def swordOfDarkDestruction : Card :=
   { name := "暗之破神剑", kind := .spell .equip (.attach { attrs := [.dark] }) (auras := [.stats {} 400 0 0 200]), series := ["Attribute Booster"] }
+
+/-- 战线复活的代偿（Symbols of Duty）· 装备魔法 · 密码 78794994
+
+把自己场上1只通常怪兽送去墓地，选择自己或者对方的墓地1只怪兽才能发动。选择的怪兽在自己场上特殊召唤，把这张卡装备。这张卡从场上离开时，装备怪兽破坏。
+
+Send 1 Normal Monster you control to the Graveyard, then target 1 monster in either player's Graveyard; Special Summon it, and if you do, equip this card to it. When this card leaves the field, destroy the equipped monster. -/
+def symbolsOfDuty : Card :=
+  { name := "战线复活的代偿", kind := .spell .equip (.reborn false) (cost := .tribute 1 { type := some .normal, noToken := true } false true), bond := { always := true } }
 
 /-- 精神同调波（Synch Blast Wave）· 通常魔法 · 密码 35537860
 
@@ -25434,6 +25694,14 @@ def thunderShort : Card :=
 Increase the Level of 1 face-up "Fortune Lady" monster you control by 3, until the End Phase. -/
 def timePassage : Card :=
   { name := "时间推移", kind := .spell .quick (.setStat { who := (.one { side := some .mine, series := some "Fortune Lady" }), val := .same, atk := false, lv := some (.op (.up 3)) }) }
+
+/-- 灵灭独钴杵（Tokkosho of Ghost Destroying）· 装备魔法 · 密码 82361206
+
+装备怪兽给与对方基本分战斗伤害时，可以选择对方墓地存在的最多2只怪兽从游戏中除外。
+
+When the equipped monster inflicts Battle Damage to your opponent, you can select up to 2 monsters in your opponent's Graveyard, and remove them from play. -/
+def tokkoshoOfGhostDestroying : Card :=
+  { name := "灵灭独钴杵", kind := .spell .equip (.attach {}), fieldTrig := [{ when := .worn .hits, effect := .graves { fs := [({}, 2)], up := true, side := some .opp, to := .banish }, optional := true, canMiss := true, damage := true }] }
 
 /-- 卡通目录（Toon Table of Contents）· 通常魔法 · 密码 89997728
 
@@ -25697,6 +25965,22 @@ If all monsters in your GY are Reptile: Target 1 non-Tuner in your GY; Special S
 def vipersRebirth : Card :=
   { name := "毒蛇苏生", kind := .spell .normal (.reborn true { only := some .noTuner }), ifGrave := some { f := { races := [.reptile] }, only := true } }
 
+/-- 大日元件（Vylon Component）· 装备魔法 · 密码 55046718
+
+名字带有「大日」的怪兽才能装备。装备怪兽向守备表示怪兽攻击时，若攻击力超过那个守备力，给与对方基本分那个数值的战斗伤害。场上表侧表示存在的这张卡被送去墓地的场合，可以从自己卡组把1张名字带有「大日」的魔法卡加入手卡。
+
+Equip only to a "Vylon" monster. If it attacks a Defense Position monster, inflict piercing Battle Damage to your opponent. If this face-up card on the field is sent to the Graveyard: You can add 1 "Vylon" Spell Card from your Deck to your hand. -/
+def vylonComponent : Card :=
+  { name := "大日元件", kind := .spell .equip (.attach { series := some "Vylon" }) (auras := [.stats {} 0 0 0 0 true]), series := ["Vylon"], leaveFx := some { effect := .search { series := some "Vylon", sort := .spell none } false, optional := true, faceUp := true } }
+
+/-- 大日细丝（Vylon Filament）· 装备魔法 · 密码 90592429
+
+名字带有「大日」的怪兽才能装备。装备怪兽攻击的场合，对方直到伤害步骤结束时魔法·陷阱卡不能发动。场上表侧表示存在的这张卡被送去墓地的场合，可以从自己卡组把1张名字带有「大日」的魔法卡加入手卡。
+
+Equip only to a "Vylon" monster. If the equipped monster attacks, your opponent cannot activate any Spell/Trap Cards until the end of the Damage Step. If this face-up card on the field is sent to the Graveyard: You can add 1 "Vylon" Spell Card from your Deck to your hand. -/
+def vylonFilament : Card :=
+  { name := "大日细丝", kind := .spell .equip (.attach { series := some "Vylon" }) (auras := [.gag .wielder { spells := true, traps := true }]), series := ["Vylon"], leaveFx := some { effect := .search { series := some "Vylon", sort := .spell none } false, optional := true, faceUp := true } }
+
 /-- 大日素材（Vylon Material）· 装备魔法 · 密码 74657662
 
 名字带有「大日」的怪兽才能装备。装备怪兽的攻击力上升600。场上表侧表示存在的这张卡被送去墓地的场合，可以从卡组把1张名字带有「大日」的魔法卡加入手卡。
@@ -25704,6 +25988,14 @@ def vipersRebirth : Card :=
 Equip only to a "Vylon" monster. It gains 600 ATK. If this face-up card is sent from the field to the Graveyard: You can add 1 "Vylon" Spell Card from your Deck to your hand. -/
 def vylonMaterial : Card :=
   { name := "大日素材", kind := .spell .equip (.attach { series := some "Vylon" }) (auras := [.stats {} 600 0 0 0]), series := ["Vylon"], leaveFx := some { effect := .search { series := some "Vylon", sort := .spell none } false, optional := true, faceUp := true } }
+
+/-- 大日断片（Vylon Segment）· 装备魔法 · 密码 1644289
+
+名字带有「大日」的怪兽才能装备。装备怪兽不会成为对方的陷阱·效果怪兽的效果的对象。场上表侧表示存在的这张卡被送去墓地的场合，可以从自己卡组把1张名字带有「大日」的魔法卡加入手卡。
+
+Equip only to a "Vylon" monster. It cannot be targeted by the opponent's monster effects or Trap effects. If this face-up card on the field is sent to the Graveyard: You can add 1 "Vylon" Spell Card from your Deck to your hand. -/
+def vylonSegment : Card :=
+  { name := "大日断片", kind := .spell .equip (.attach { series := some "Vylon" }) (auras := [.ward {} { target := true, foe := true, kinds := [.monster, .trap] }]), series := ["Vylon"], leaveFx := some { effect := .search { series := some "Vylon", sort := .spell none } false, optional := true, faceUp := true } }
 
 /-- 狮子的仪式（War-Lion Ritual）· 仪式魔法 · 密码 54539105
 
@@ -31747,14 +32039,18 @@ def spells : List Card := [
   armedDragonFlash,
   armorBlast,
   asceticismOfTheSixSamurai,
+  autonomousActionUnit,
+  axeOfDespair,
   ayersRockSunrise,
   backUpRider,
   banishmentOfTheDarklords,
   bannerOfCourage,
   barkionsBark,
+  bashingShield,
   beastFangs,
   beastlyMirrorRitual,
   beetrooperLanding,
+  bigBangShot,
   blackLusterRitual,
   blackMagicRitual,
   blackPendant,
@@ -31774,6 +32070,7 @@ def spells : List Card := [
   brainControl,
   brandedFusion,
   brandedInWhite,
+  breakDraw,
   breathOfAcclamation,
   breathOfLight,
   brokenBambooSword,
@@ -31783,6 +32080,7 @@ def spells : List Card := [
   burningSpear,
   burstReturn,
   burstStreamOfDestruction,
+  butterflyDaggerElma,
   callOfTheMummy,
   cardDestruction,
   cardRotator,
@@ -31793,6 +32091,7 @@ def spells : List Card := [
   cardsOfTheRedStone,
   cattleCall,
   celestia,
+  cestusOfDagla,
   changeOfHeart,
   chaosSeed,
   chargeIntoADarkWorld,
@@ -31822,12 +32121,14 @@ def spells : List Card := [
   cyberShield,
   cyberdarkImpact,
   cyberloadFusion,
+  cyclonLaser,
   cynetCrosswipe,
   cynetFusion,
   cynetMining,
   cynetRecovery,
   dSpirit,
   dDRDifferentDimensionReincarnation,
+  dangerFeetsOfStrength,
   darkBurningAttack,
   darkBurningMagic,
   darkCalling,
@@ -31868,6 +32169,7 @@ def spells : List Card := [
   doubleDefender,
   doubleFusion,
   downbeat,
+  dragonShield,
   dragonShrine,
   dragonTreasure,
   dragonsMirror,
@@ -31932,6 +32234,7 @@ def spells : List Card := [
   fullmetalfoesFusion,
   fusionDestiny,
   fusionRecyclingPlant,
+  fusionWeapon,
   fusionOfFire,
   gagagaAcademyEmergencyNetwork,
   gagagabolt,
@@ -31987,6 +32290,8 @@ def spells : List Card := [
   hieraticSealOfCreation,
   hieraticSealOfSupremacy,
   hinotama,
+  hornOfLight,
+  hornOfTheUnicorn,
   infernityParanoia,
   infernoFireBlast,
   infestationPandemic,
@@ -31997,23 +32302,28 @@ def spells : List Card := [
   inspection,
   instantFusion,
   invigoration,
+  inzektorSwordZektkaliber,
   ironCall,
   jarRobber,
   javelinBeetlePact,
+  junkBarrage,
   junkBox,
   junkPuppet,
   jurassicWorld,
   ketuDracotail,
   knightsTitle,
+  kozmoLightsword,
   kujiKiriCurse,
   landoisesLuminousMoss,
   laserCannonArmor,
   lastDayOfWitch,
   lastHopeOfNephthys,
+  legendaryBlackBelt,
   legendarySword,
   legendaryWindUpKey,
   leodrakesMane,
   lightOfRedemption,
+  lightningBlade,
   lightningStorm,
   lightningVortex,
   lightwaveTuning,
@@ -32034,15 +32344,18 @@ def spells : List Card := [
   magicalStoneExcavation,
   magicalizedFusion,
   magnetCircleLV2,
+  magnumShield,
   majespecterCyclone,
   majespecterStorm,
   majestysPegasus,
+  malevolentNuzzler,
   maliceDispersion,
   marchTowardsRagnarok,
   marshmallonGlasses,
   maskChange,
   maskChangeII,
   maskCharge,
+  maskOfBrutality,
   maskOfTheAccursed,
   massDriver,
   mathmechEquation,
@@ -32063,6 +32376,7 @@ def spells : List Card := [
   moltenDestruction,
   monsterReborn,
   monsterReincarnation,
+  morphtronicRepairUnit,
   mountain,
   mutamorphosis,
   mutinyInTheSky,
@@ -32073,10 +32387,12 @@ def spells : List Card := [
   mysticalMoon,
   mysticalSpaceTyphoon,
   naturalTune,
+  neosForce,
   nightBeam,
   ninjitsuArtNotebook,
   nobleArmsExcaliburn,
   nonSpellcastingArea,
+  nordicRelicDraupnir,
   novoxsPrayer,
   oOversoul,
   oceanOfRegeneration,
@@ -32121,10 +32437,12 @@ def spells : List Card := [
   preciousCardsFromBeyond,
   predapractice,
   predaprimeFusion,
+  predapruning,
   prematureBurial,
   preparationOfRites,
   prideOfTheWeak,
   primiteFusion,
+  psychicSword,
   psychokinesis,
   quarantine,
   quickCharger,
@@ -32161,10 +32479,12 @@ def spells : List Card := [
   revivalOfDokurorider,
   risingAirCurrent,
   ritualForegone,
+  ritualWeapon,
   roseBud,
   runawayKarakuri,
   rushRecklessly,
   sForceShowdown,
+  sPYRALGEARBigRed,
   saberVault,
   sacredSwordOfSevenStars,
   salamandra,
@@ -32223,6 +32543,7 @@ def spells : List Card := [
   stampingDestruction,
   steelShell,
   stimPack,
+  stonehenge,
   stopDefense,
   strayLambs,
   summonStorm,
@@ -32235,6 +32556,7 @@ def spells : List Card := [
   swallowsNest,
   swingOfMemories,
   swordOfDarkDestruction,
+  symbolsOfDuty,
   synchBlastWave,
   synchRealm,
   synchroChange,
@@ -32257,6 +32579,7 @@ def spells : List Card := [
   thunderDragonFusion,
   thunderShort,
   timePassage,
+  tokkoshoOfGhostDestroying,
   toonTableOfContents,
   tradeIn,
   tradingPlaces,
@@ -32289,7 +32612,10 @@ def spells : List Card := [
   vileGerms,
   violetCrystal,
   vipersRebirth,
+  vylonComponent,
+  vylonFilament,
   vylonMaterial,
+  vylonSegment,
   warLionRitual,
   warriorElimination,
   wasteland,
