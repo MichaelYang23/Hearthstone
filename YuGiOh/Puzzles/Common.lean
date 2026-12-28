@@ -18,13 +18,10 @@ theorem monsters_ok : (monsters ++ extraMonsters).all (fun c => match c.kind wit
     | .monster m => (m.handTrap.isNone || c.kind.effect?.isSome) && c.handUse == m.handUse
     | _ => false) = true := by decide +kernel
 
-/-- 收录的魔法卡、陷阱卡的效果（每一个可以选的效果，从场上送去墓地时的效果）也一样；后半句要再选卡的卡（`Next.pick`），
-后半句是「安全」的效果，所以总是处理得到（`State.sequel`）；墓地的效果（`GraveFx.follow`）也一样。
-前半句会让局面变大的话，发动时另外用掉次数（`Card.fee`） -/
+/-- 收录的魔法卡、陷阱卡的效果（每一个可以选的效果，从场上送去墓地时的效果）也一样。前半句、后半句会让局面变大的话，
+发动时另外用掉次数（`Card.fee`、`GraveFx.units`、`LeaveFx.units`），摆残局时按卡给够（`Card.uses`） -/
 theorem spellTraps_ok : (spells ++ traps).all (fun c =>
-    let ok := fun (f : Follow) => match f.next with | .pick e .. => e.safe | _ => true
-    c.kind.effect?.isSome && (c.leaveFx.isNone || c.leaveAbility.isSome) && c.follow.all ok &&
-      (c.graveFx.all fun g => g.follow.all ok && g.on.all fun w => w.follow.all ok) &&
+    c.kind.effect?.isSome && (c.leaveFx.isNone || c.leaveAbility.isSome) &&
       (List.range c.alt.length).all fun k => (c.altEffect k).isSome) = true := by decide +kernel
 
 /-- 表侧表示放在魔法与陷阱区的卡 -/
@@ -32,5 +29,26 @@ def faceUp (c : Card) : SetCard := { c.toSet with faceUp := true }
 
 /-- 特殊召唤的怪兽（`Monster.sp`）：`o` 是从哪里特殊召唤的（不写的话是手卡） -/
 def special (m : Monster) (o : Birth := .hand) : Monster := { m with sp := some o }
+
+/-- 甲虫装机 艾可萨锹甲（密码 26211048）的替身：光虫信号从额外卡组特殊召唤它。
+
+导入不了（把对方的怪兽当作装备卡给自己装备），这里只写卡名、数值和素材。 -/
+def inzektorExaStag : Card :=
+  { name := "甲虫装机 艾可萨锹甲",
+    kind := .monster
+      { level := 0, atk := 800, dfn := 800, race := .insect, attr := .dark,
+        extra := some (.xyz 5 5 2 false { races := [.insect] }) },
+    series := ["Inzektor"] }
+
+/-- 龙辉巧-右枢α（密码 97148796）的替身：极超之龙辉巧从卡组选它。
+
+导入不了（解放别的「龙辉巧」怪兽或者仪式怪兽把自己特殊召唤），这里只写卡名、数值，还有「不能通常召唤，
+必须用「龙辉巧」卡的效果特殊召唤」。 -/
+def drytronAlphaThuban : Card :=
+  { name := "龙辉巧-右枢α",
+    kind := .monster
+      { level := 1, atk := 2000, dfn := 0, race := .machine, attr := .light, nomi := true, noSpecial := true,
+        only := some "Drytron" },
+    series := ["Drytron"] }
 
 end YuGiOh.Puzzles

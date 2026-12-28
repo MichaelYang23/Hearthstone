@@ -1464,7 +1464,21 @@ theorem State.ZonesOk.stack {s : State} (who : Side) (k : Stack) (r : Option Ref
       · exact h
   · exact h
 
-/-- 结算时再选卡的效果（`State.more`）只动手卡、卡组、墓地，超量素材，或者破坏场上的 1 张卡 -/
+/-- 两个对象处理方法不同的效果的前一半（`State.kick`） -/
+theorem State.ZonesOk.kick {s : State} (who : Side) (d : Duo) (a : Marks) (x : Option Source) (h : s.ZonesOk) :
+    (s.kick who d a x).ZonesOk := by
+  unfold State.kick
+  dsimp only
+  split
+  · split
+    · exact h.workGraves
+    · exact h
+  · exact h.bounceAll
+  · exact h.updateMonsters (fun _ => rfl)
+  · exact h.removeMonsters.removeMonsters.removeSpellTraps.removeSpellTraps
+  · exact h.removeMonsters.removeMonsters.removeSpellTraps.removeSpellTraps
+
+/-- 结算时再选卡的效果（`State.more`）只动手卡、卡组、墓地，超量素材，或者破坏场上的卡 -/
 theorem State.ZonesOk.more {s : State} (who : Side) (m : More) (r : Option Ref) (x : Option Source) (h : s.ZonesOk) :
     (s.more who m r x).ZonesOk := by
   unfold State.more
@@ -1491,6 +1505,12 @@ theorem State.ZonesOk.more {s : State} (who : Side) (m : More) (r : Option Ref) 
   · exact h.removeMonsters.removeMonsters
   · exact h.stack who _ _ x
   · exact h.stripMats.stripMats
+  · split
+    · split
+      · exact State.ZonesOk.noteGrave (State.ZonesOk.modifyPlayer (fun _ => rfl) (fun _ => rfl) h)
+      · exact h
+    · exact h
+  · exact h.kick who _ _ x
   · exact h
 
 set_option maxHeartbeats 1000000 in
@@ -2342,9 +2362,7 @@ theorem State.ZonesOk.goNext {t : State} (s : State) (l : Link) (n : Next) (h : 
     (t.goNext s l n).ZonesOk := by
   unfold State.goNext
   split
-  · split
-    · exact State.ZonesOk.resolveOn _ _ _ _ h
-    · exact h
+  · exact State.ZonesOk.resolveOn _ _ _ _ h
   · split
     · split <;> exact State.ZonesOk.resolveOn _ _ _ _ h
     · exact h

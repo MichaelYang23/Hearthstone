@@ -1283,6 +1283,34 @@ class Run:
         at = self.seq_of(m["id"])
         return ("at",) + at if at else ("code", self.ctx.code(m["name"]), SIDE[side], MZONE)
 
+    def spot_ref(self, x: dict, s: dict) -> tuple:
+        """The card on the field a `Spot` means."""
+        if x["monster"]:
+            return self.monster_ref(x["side"], x["idx"], s)
+        c = s[x["side"]]["spellTraps"][x["idx"]]
+        at = self.seq_of(c["id"])
+        return ("at",) + at if at else ("code", self.ctx.code(c["name"]), SIDE[x["side"]], SZONE)
+
+    def named_refs(self, spots: list[dict], ids: list[int], names: list[str]) -> list[tuple]:
+        """The cards on the field `spots` means, which the Lean side names (`targetIds`, `targetNames`): the numbers
+        are of the field when the targets are chosen (after a Tribute cost)."""
+        refs = []
+        for x, cid, nm in zip(spots, ids, names):
+            at = self.seq_of(cid)
+            refs.append(("at",) + at if at else
+                        ("code", self.ctx.code(nm), SIDE[x["side"]], MZONE if x["monster"] else SZONE))
+            if not x["monster"]:
+                self.chain_targets[cid] = nm
+        return refs
+
+    def half_refs(self, h: dict, s: dict, grave_after: dict[str, list[str]],
+                  field: list[tuple] | None = None) -> list[tuple]:
+        """One half of the targets of `More.duo` (`Aims`): the cards on the field (`field` when the Lean side names
+        them), then those in the GYs."""
+        refs = field if field is not None else [self.spot_ref(x, s) for x in h["spots"]]
+        return refs + [("code", self.ctx.code(grave_after[sd][i]), SIDE[sd], GRAVE,
+                        grave_after[sd][:i].count(grave_after[sd][i])) for sd in SIDE for i in h[sd]]
+
     def target_refs(self, t: dict, s: dict, side: str, hand_after: list[str], grave_after: dict[str, list[str]],
                     removed: list[int] | None) -> tuple[list[tuple], str]:
         """The ygopro cards a Lean target means, and what it is for (for messages)."""
@@ -1311,6 +1339,10 @@ class Run:
             # Production), by absolute side, counted after the cost (the discarded cards are there, too)
             return [("code", self.ctx.code(grave_after[sd][i]), SIDE[sd], GRAVE)
                     for sd in SIDE for i in t[sd]], "target"
+        if k == "duo":
+            # two targets that are treated differently (`More.duo`): the first half, then the second; `make_plan` names
+            # the cards on the field by their ids when it can
+            return [r for h in t["halves"] for r in self.half_refs(h, s, grave_after)], "target"
         if k == "banished":
             # `Effect.reborn` and `Effect.recover` with `Pile.banished` or `Pile.both` (D.D.R., Miraculous Descent,
             # Emergency Apport, Supersoaring, Dragoncarnation, Light of Redemption, Chaos Seed): no card that targets
@@ -1335,15 +1367,7 @@ class Run:
                     [("code", self.ctx.code(s[side]["extraUp"][i]), p, EXTRA) for i in t["ups"]]), "choice"
         if k == "cards":
             # several cards on the field (`Effect.destroyCards`); `make_plan` names them by their ids when it can
-            refs = []
-            for x in t["spots"]:
-                if x["monster"]:
-                    refs.append(self.monster_ref(x["side"], x["idx"], s))
-                else:
-                    c = s[x["side"]]["spellTraps"][x["idx"]]
-                    at = self.seq_of(c["id"])
-                    refs.append(("at",) + at if at else ("code", self.ctx.code(c["name"]), SIDE[x["side"]], SZONE))
-            return refs, "target"
+            return [self.spot_ref(x, s) for x in t["spots"]], "target"
         if k == "many":
             # any number of copies from the Deck or the hand (`Effect.swarm`, Hyena): the numbers are of the cards there
             # when the resolving link chooses, which says where it takes them from
@@ -1629,15 +1653,16 @@ class Run:
                 zone = MZONE if t["kind"] == "monster" else SZONE
                 refs = [("at",) + at if at else ("code", self.ctx.code(a["targetName"]), SIDE[t["side"]], zone)]
             if t["kind"] == "cards" and a.get("targetIds") is not None:
-                # the numbers are of the field when the targets are chosen (after a Tribute cost), so the Lean side
-                # names the cards (in the order they are chosen)
-                refs = []
-                for x, cid, nm in zip(t["spots"], a["targetIds"], a["targetNames"]):
-                    at = self.seq_of(cid)
-                    refs.append(("at",) + at if at else
-                                ("code", self.ctx.code(nm), SIDE[x["side"]], MZONE if x["monster"] else SZONE))
-                    if not x["monster"]:
-                        self.chain_targets[cid] = nm
+                refs = self.named_refs(t["spots"], a["targetIds"], a["targetNames"])     # in the order they are chosen
+            if t["kind"] == "duo":
+                if a.get("targetIds") is not None:
+                    fst, snd = t["halves"]
+                    refs = self.named_refs(fst["spots"] + snd["spots"], a["targetIds"], a["targetNames"])
+                    n = len(fst["spots"])
+                    refs = (self.half_refs(fst, s, grave_after, refs[:n]) +
+                            self.half_refs(snd, s, grave_after, refs[n:]))
+                # the Link Monster that changes sides or comes back from the GY goes to this zone
+                t = {**t, "zone": next((h["zone"] for h in t["halves"] if h["zone"] != "main"), "main")}
             if refs or t["kind"] not in ("many", "alt"):
                 self.plan.append({"what": what, "refs": refs, "many": t["kind"] == "many"})
                 if t["kind"] == "mats" and t["to"] is None and len(t["mine"]) + len(t["opp"]) == 1:
@@ -2253,19 +2278,28 @@ class Run:
                                           for i in self.plan):
             # more Xyz Materials than the cost of the trigger effect (Grenosaurus): ygopro has taken only some of them
             return "illegal on both sides (ygopro takes fewer cards for the cost than the Lean action names)"
-        if a["kind"] in ("rise", "activateField", "activateGrave", "trigger") and not a["cost"] and \
+        if a["kind"] in ("rise", "activateField", "activateGrave", "trigger", "ignite", "quick") and not paid and \
                 a["costKind"] != "none" and \
                 self.q and self.q["name"] == "SELECT_CARD" and self.q.get("player") == p and self.q["min"] > 0:
-            # `Action.rise`, `Action.activateField`, `Action.activateGrave`, `Action.trigger` with no card for its cost
-            # (Galaxy Soldier):
+            # `Action.rise`, `Action.activateField`, `Action.activateGrave`, `Action.trigger`, `Action.ignite` with no
+            # card for its cost (Galaxy Soldier; Number 56: Gold Rat, which detaches one of its two materials):
             # ygopro asks for the cards
             return f"illegal on both sides (ygopro wants at least {self.q['min']} cards, the Lean action names none)"
         t = a.get("target")
         if isinstance(t, dict) and (t.get("kind") == "graves" and not (t["mine"] or t["opp"]) or
-                                    t.get("kind") == "cards" and not t["spots"]) and self.q and \
+                                    t.get("kind") == "cards" and not t["spots"] or
+                                    t.get("kind") == "duo" and not all(h["spots"] or h["mine"] or h["opp"]
+                                                                       for h in t["halves"])) and self.q and \
                 self.q["name"] == "SELECT_CARD" and self.q.get("player") == p and self.q["min"] > 0:
-            # `Target.graves`, `Target.cards` with no card: ygopro asks for the targets and wants at least one
+            # `Target.graves`, `Target.cards`, a half of `Target.duo` with no card: ygopro asks for the targets and
+            # wants at least one
             return f"illegal on both sides (ygopro wants at least {self.q['min']} targets, the Lean action names none)"
+        if isinstance(t, dict) and t.get("kind") == "cards" and self.q and self.q["name"] == "SELECT_CARD" and \
+                self.q.get("player") == p and self.q["min"] > 0 and \
+                not any(m["name"] == "CHAINED" for m in self.duel.log[start:]):
+            # `Target.cards` with too few cards: ygopro has taken them and asks for the next target before the
+            # activation is complete (Mektimed Blast: 1 "Meklord" monster, then 1 card the opponent controls)
+            return "illegal on both sides (ygopro wants more targets than the Lean action names)"
         if isinstance(t, dict) and t.get("kind") == "many" and not self.position_asked:
             # copies summoned in a fixed position (Giant Germ in Attack Position, Nimble Momonga face-down): ygopro
             # asks no position, so a Lean action that wants the other one has no counterpart
@@ -2362,8 +2396,8 @@ class Run:
 # ---------------------------------------------------------------------------------------------------------------
 
 def reordered(a: dict, b: dict) -> bool:
-    """Are `a` and `b` the same activation with the same several targets (`Target.cards`, `Target.graves`) in another
-    order?"""
+    """Are `a` and `b` the same activation with the same several targets (`Target.cards`, `Target.graves`, a half of
+    `Target.duo`) in another order?"""
     ta, tb = a.get("target"), b.get("target")
     if isinstance(ta, dict) and isinstance(tb, dict) and ta.get("kind") == tb.get("kind") == "many":
         # copies summoned from the Deck or the hand (`Target.many`): the model takes the numbers in increasing order
@@ -2373,6 +2407,13 @@ def reordered(a: dict, b: dict) -> bool:
     if isinstance(ta, dict) and isinstance(tb, dict) and ta.get("kind") == tb.get("kind") == "graves":
         gys = lambda t: (sorted(t["mine"]), sorted(t["opp"]))
         return ta != tb and gys(ta) == gys(tb) and all(a.get(k) == b.get(k) for k in keys)
+    if isinstance(ta, dict) and isinstance(tb, dict) and ta.get("kind") == tb.get("kind") == "duo":
+        half = lambda h: (sorted((x["side"], x["monster"], x["idx"]) for x in h["spots"]), sorted(h["mine"]),
+                          sorted(h["opp"]), h["zone"])
+        # the two halves the other way round (Mystic Box: the opponent's monster is the first target, the player's own
+        # the second): `make_plan` gives each question of ygopro the half that it offers
+        one, other = [half(h) for h in ta["halves"]], [half(h) for h in tb["halves"]]
+        return ta != tb and other in (one, one[::-1]) and all(a.get(k) == b.get(k) for k in keys)
     if not (isinstance(ta, dict) and isinstance(tb, dict) and ta.get("kind") == tb.get("kind") == "cards"):
         return False
     spots = lambda t: sorted((x["side"], x["monster"], x["idx"]) for x in t["spots"])

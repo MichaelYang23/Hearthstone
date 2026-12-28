@@ -354,6 +354,15 @@ it can attack once again in a row」（只再 1 次可以继续攻击）是诱�
 「When an opponent's Special Summoned monster declares an attack」（幻变骚灵·拖拽山妪）是 `.foeAttack false false .special`；「this card is targeted for an attack: you can … to negate the attack」（X-剑士 加拉哈德、魔轰神兽 鲁比拉达）是 `.targeted` 和 `.negateAttack`。
 「Tribute this card from your hand or face-up field」（六花精 铁筷子）写两个效果，`QuickAbility.hand := true` 让它们合起来 1 回合 1 次。
 
+两个对象处理方法不同的效果（`More.duo`，导入器里的 `duo(…)`）：
+「Target 1 … and 1 …; destroy the first target, and if you do, … the second target」拆成两半。前一半写在 `Duo` 里：两边的对象 `fst`、`snd`（场上的卡 `on_field`，墓地的卡 `in_grave`），
+怎么处理 `how`（「destroy」`.kill`，「banish」`.banish`，「shuffle … into the Deck」`.deck`，墓地的卡 `.graves`，「loses exactly 1000 ATK」`.lose 1000`）。后一半是后半句 `Follow`，对象写 `.second`。
+两半之间的话决定 `did` 和 `wait`：「and if you do」是 `did := .gone`（除外墓地的卡是 `.banished`，回到卡组是 `.returned`，攻击力下降是 `.drained 1000`），「then」（死之魔术箱）再加 `wait := true`，「also」（生者之书-禁断的咒术-）没有条件。
+`keep` 是脚本在结算时对前一半的对象再检查的条件，`seat` 是发动时对后一半的对象检查的（特殊召唤要有空位 `.call`，转移控制权 `.give`）；这两项卡的文本里没有写，要看脚本。
+「destroy all three targets」、脚本要求全部还在的（毒蛇供物）是 `FieldFilter.whole := true`，不是 `Duo`。
+后半句里选墓地的卡（「then you can add 1 Ritual Spell from your GY to your hand」）是 `More.salvage`；「then if you have 5 or more Reptile monsters with different names in your GY, you can Special Summon …」（溟界的蛇睡莲）的条件是 `Follow.piles`，`names := true` 是数不同的卡名。
+连接重启（无效以后从墓地把 1 只连接怪兽特殊召唤）要在结算时选把它放在哪一格，模型还没有，写在 `NOT_YET` 里。
+
 伤害步骤里发动的效果（`BRAWL_WHEN`、`BRAWL_DOES`）：时点是 `.brawl { … }`（`Brawl`），效果是 `.setStat { who := .fight { … }, … }`（`Fight`）。
 「During the Damage Step, when your "Blackwing" monster battles (Quick Effect): You can send this card from your hand to the GY; that monster gains 1400 ATK until the end of this turn.」
 （黑羽-月影之卡鲁特）是 `.brawl { late := false, f := some { series := some "Blackwing" }, foe := false }` 和 `gain := some (.flat 1400)`；

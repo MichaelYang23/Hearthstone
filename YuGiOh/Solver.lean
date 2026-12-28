@@ -684,6 +684,7 @@ theorem State.mem_targetChoices {s : State} {t : Option Target} (h : s.targetInR
     | graves is js => simp [State.targetInRange] at h
     | swap i z j w => simp [State.targetInRange] at h
     | mats a b to => simp [State.targetInRange] at h
+    | duo a b => simp [State.targetInRange] at h
     | banished side i z =>
       cases hc : (s.player side).banished[i]? with
       | none => simp [State.targetInRange, hc] at h
@@ -1227,6 +1228,14 @@ theorem State.mem_choiceOf {s : State} {who : Side} {e : Effect} {t : Option Tar
       refine ⟨_, rfl, List.mem_append_right _ (List.mem_append_left _
         (List.mem_flatMap.2 ⟨side, by cases side <;> simp, ?_⟩))⟩
       exact List.mem_append_right _ (List.mem_map.2 ⟨i, List.mem_range.2 (lt_length_of_getElem? hc), rfl⟩)
+  -- 自己墓地的 1 张卡（`More.salvage`）
+  · rename_i f i
+    cases hc : (s.player who).grave[i]? with
+    | none => simp [hc] at h
+    | some c =>
+      refine ⟨_, rfl, List.mem_append_left _ ?_⟩
+      simp only [State.baseTargets, List.mem_append, List.mem_flatMap, List.mem_range]
+      exact Or.inl (Or.inl (Or.inl (Or.inr ⟨i, lt_length_of_getElem? hc, by simp⟩)))
   -- 结算时再选卡（`more`）
   · rename_i hw1 hw2
     refine ⟨_, rfl, ?_⟩
@@ -1478,11 +1487,12 @@ theorem State.callRef_target {s : State} {who : Side} {f : CardFilter} {k : Call
     simp only [hk, Option.map_some, Option.some.injEq] at hg
     simp [Call.aimed, hk, hg]
 
-/-- 叠放、取除素材的效果（`Effect.more`）有对象的话，是以怪兽为对象的那些（`More.aims`），对象是 1 只怪兽，
-或者 2 张卡（`Stack.pairs`） -/
+/-- 叠放、取除素材的效果（`Effect.more`）有对象的话，是以卡为对象的那些（`More.aims`），对象是 1 只怪兽，
+或者 2 张卡（`Stack.pairs`），或者两个处理方法不同的对象（`Duo`） -/
 theorem State.moreAim_target {s : State} {who : Side} {m : More} {t : Target} {r : Option Ref}
     (hr : s.moreAim who m (some t) = some r) : m.aims = true ∧ ((∃ side i, t = .monster side i) ∨
-      ∃ k x y, m = .stack k ∧ k.pairs = true ∧ t = .cards [x, y] ∧ x ∈ s.spots ∧ y ∈ s.spots) := by
+      (∃ k x y, m = .stack k ∧ k.pairs = true ∧ t = .cards [x, y] ∧ x ∈ s.spots ∧ y ∈ s.spots) ∨
+      ∃ d a b x, m = .duo d ∧ t = .duo a b ∧ s.duoAim who d a b = some x) := by
   have hspot : ∀ (z : Spot) {m : Monster}, (s.player z.side).monsters[z.idx]? = some m → z.monster = true →
       z ∈ s.spots := fun z m hm hz => by
     have hi := lt_length_of_getElem? hm
@@ -1500,8 +1510,8 @@ theorem State.moreAim_target {s : State} {who : Side} {m : More} {t : Target} {r
       · rename_i m d hm hd
         simp only [Option.ite_none_right_eq_some, Bool.and_eq_true] at hr
         obtain ⟨⟨⟨⟨hx, hy⟩, -⟩, -⟩, -⟩ := hr.1
-        exact ⟨by simp [More.aims, hon], Or.inr ⟨k, x, y, rfl, by simp [Stack.pairs, hon, hwhat], rfl,
-          hspot x hm hx, hspot y hd hy⟩⟩
+        exact ⟨by simp [More.aims, hon], Or.inr (Or.inl ⟨k, x, y, rfl, by simp [Stack.pairs, hon, hwhat], rfl,
+          hspot x hm hx, hspot y hd hy⟩)⟩
       · contradiction
     · contradiction
     · rename_i heq _
@@ -1527,6 +1537,14 @@ theorem State.moreAim_target {s : State} {who : Side} {m : More} {t : Target} {r
       cases heq
       exact ⟨rfl, Or.inl ⟨_, _, rfl⟩⟩
     · contradiction
+  | duo d =>
+    simp only [State.moreAim] at hr
+    split at hr
+    · rename_i heq
+      cases heq
+      obtain ⟨x, hx, -⟩ := Option.map_eq_some_iff.1 hr
+      exact ⟨rfl, Or.inr (Or.inr ⟨d, _, _, x, rfl, rfl, hx⟩)⟩
+    · contradiction
   | _ => simp [State.moreAim] at hr
 
 /-- 以复数的卡为对象（`Target.cards`）合法的话，在 `State.multiChoices` 里 -/
@@ -1536,7 +1554,7 @@ theorem State.refFor_cards_mem {s : State} {who : Side} {e : Effect} {xs : List 
   case toFaceDown g => obtain ⟨-, -, -, ⟨⟩⟩ := State.hideRef_target h
   case fromExtra f k => obtain ⟨-, -, -, ⟨⟩⟩ := State.callRef_target h
   case more m =>
-    obtain ⟨-, ⟨-, -, ⟨⟩⟩ | ⟨k, x, y, rfl, hk, heq, hx, hy⟩⟩ := State.moreAim_target h
+    obtain ⟨-, ⟨-, -, ⟨⟩⟩ | ⟨k, x, y, rfl, hk, heq, hx, hy⟩ | ⟨-, -, -, -, -, ⟨⟩, -⟩⟩ := State.moreAim_target h
     cases heq
     simp only [State.multiChoices, hk, ↓reduceIte, List.mem_map]
     exact ⟨[x, y], mem_seqs_of (by simp [hx, hy]), rfl⟩
@@ -1594,37 +1612,122 @@ theorem Player.mem_graveHits {p : Player} {f : Graves} {is : List Nat} (h : p.gr
   | none => simp [hc] at hi'
   | some c => exact List.mem_filter.2 ⟨List.mem_range.2 (lt_length_of_getElem? hc), hi'⟩
 
+/-- 墓地的卡的选法合法（`Player.gravesOk`、`Graves.sizeOk`、`Graves.sideOk`）的话，在 `State.graveChoices` 里 -/
+theorem State.mem_graveChoices {s : State} {who : Side} {g : Graves} {is js : List Nat}
+    (h1 : s.me.gravesOk g is = true) (h2 : s.opp.gravesOk g js = true)
+    (hsize : g.sizeOk (is.length + js.length) = true) (hside : g.sideOk who is js = true) :
+    (is, js) ∈ s.graveChoices g := by
+  have hle : is.length + js.length ≤ g.most := by
+    have hs := hsize
+    simp only [Graves.sizeOk, Bool.and_eq_true] at hs
+    have hs := hs.2
+    split at hs
+    · simpa using hs
+    · simp only [beq_iff_eq] at hs
+      omega
+  have hz : (g.side.isNone || is.length == 0 || js.length == 0) = true := by
+    cases hg : g.side with
+    | none => rfl
+    | some w =>
+      simp only [Graves.sideOk, hg, Option.all_some, List.isEmpty_iff] at hside
+      split at hside <;> simp [hside]
+  simp only [State.graveChoices, List.mem_flatMap, List.mem_range]
+  refine ⟨is.length, by omega, js.length, by omega, ?_⟩
+  simp only [hsize, hz, Bool.and_self, ↓reduceIte, List.mem_flatMap, List.mem_map]
+  exact ⟨is, Player.mem_graveHits h1, js, Player.mem_graveHits h2, rfl⟩
+
 /-- 以墓地的复数的卡为对象（`Target.graves`）合法的话，在 `State.multiChoices` 里 -/
 theorem State.refFor_graves_mem {s : State} {who : Side} {e : Effect} {is js : List Nat} {r : Option Ref}
     (h : s.refFor who e (some (.graves is js)) = some r) : some (Target.graves is js) ∈ s.multiChoices e := by
   cases e <;> simp only [State.refFor, reduceCtorEq] at h
   case toFaceDown g => obtain ⟨-, -, -, ⟨⟩⟩ := State.hideRef_target h
-  case more m => obtain ⟨-, ⟨-, -, ⟨⟩⟩ | ⟨-, -, -, -, -, ⟨⟩, -⟩⟩ := State.moreAim_target h
+  case more m =>
+    obtain ⟨-, ⟨-, -, ⟨⟩⟩ | ⟨-, -, -, -, -, ⟨⟩, -⟩ | ⟨-, -, -, -, -, ⟨⟩, -⟩⟩ := State.moreAim_target h
   case fromExtra f k => obtain ⟨-, -, -, ⟨⟩⟩ := State.callRef_target h
   rename_i g
   split at h
   · rename_i hc
     simp only [Bool.and_eq_true] at hc
     obtain ⟨⟨⟨⟨h1, h2⟩, hsize⟩, hside⟩, -⟩ := hc
-    have hle : is.length + js.length ≤ g.most := by
-      have hs := hsize
-      simp only [Graves.sizeOk, Bool.and_eq_true] at hs
-      have hs := hs.2
-      split at hs
-      · simpa using hs
-      · simp only [beq_iff_eq] at hs
-        omega
-    have hz : (g.side.isNone || is.length == 0 || js.length == 0) = true := by
-      cases hg : g.side with
-      | none => rfl
-      | some w =>
-        simp only [Graves.sideOk, hg, Option.all_some, List.isEmpty_iff] at hside
-        split at hside <;> simp [hside]
-    simp only [State.multiChoices, List.mem_flatMap, List.mem_range]
-    refine ⟨is.length, by omega, js.length, by omega, ?_⟩
-    simp only [hsize, hz, Bool.and_self, ↓reduceIte, List.mem_flatMap, List.mem_map]
-    exact ⟨is, Player.mem_graveHits h1, js, Player.mem_graveHits h2, rfl⟩
+    exact List.mem_map.2 ⟨(is, js), State.mem_graveChoices h1 h2 hsize hside, rfl⟩
   · contradiction
+
+/-- 一半的对象合法（`State.halfRef`）的话，在 `State.halfChoices` 里（放的位置在 `zs` 里的话） -/
+theorem State.halfRef_mem {s : State} {who : Side} {h : Half} {a : Aims} {x : Marks} {zs : List Zone}
+    (hx : s.halfRef who h a = some x) (hz : a.zone ∈ zs) : a ∈ s.halfChoices h zs ∧ x.zone = a.zone := by
+  unfold State.halfRef at hx
+  split at hx
+  · rename_i ids hids
+    obtain ⟨-, -, hmem⟩ := State.spotIds_spec hids
+    simp only [Option.ite_none_right_eq_some, Option.some.injEq] at hx
+    · obtain ⟨hc, rfl⟩ := hx
+      simp only [Bool.and_eq_true, beq_iff_eq] at hc
+      refine ⟨List.mem_flatMap.2 ⟨a.on, ?_, List.mem_flatMap.2 ⟨(a.mine, a.opp), ?_, List.mem_map.2 ⟨a.zone, hz, rfl⟩⟩⟩,
+        rfl⟩
+      · rw [← hc.1.1.1]
+        exact mem_seqs_of hmem
+      · have hg := hc.2
+        unfold State.halfGraves
+        split at hg
+        · simp only [Bool.and_eq_true, List.isEmpty_iff] at hg
+          simp [hg.1, hg.2]
+        · simp only [Bool.and_eq_true] at hg
+          exact State.mem_graveChoices hg.1.1.1.1 hg.1.1.1.2 hg.1.1.2 hg.1.2
+  · contradiction
+
+/-- 放得下的主要怪兽区的位置在 `mainZones` 里 -/
+theorem placeOk_mainZones {side : Side} {ms os : List Monster} {link : Bool} {z : Zone}
+    (h : placeOk side ms os link false z = true) : z ∈ mainZones := by
+  cases z with
+  | main => exact List.mem_cons_self
+  | col c =>
+    simp only [placeOk, Bool.and_eq_true, decide_eq_true_eq] at h
+    exact List.mem_cons_of_mem _ (List.mem_map.2 ⟨c, List.mem_range.2 h.1.1.1.2, rfl⟩)
+  | emz r => simp [placeOk] at h
+
+/-- 两个处理方法不同的对象（`Target.duo`）合法的话，在 `State.multiChoices` 里 -/
+theorem State.refFor_duo_mem {s : State} {who : Side} {e : Effect} {a b : Aims} {r : Option Ref}
+    (h : s.refFor who e (some (.duo a b)) = some r) : some (Target.duo a b) ∈ s.multiChoices e := by
+  cases e <;> simp only [State.refFor, reduceCtorEq] at h
+  case toFaceDown g => obtain ⟨-, -, -, ⟨⟩⟩ := State.hideRef_target h
+  case fromExtra f k => obtain ⟨-, -, -, ⟨⟩⟩ := State.callRef_target h
+  case more m =>
+    obtain ⟨-, ⟨-, -, ⟨⟩⟩ | ⟨-, -, -, -, -, ⟨⟩, -⟩ | ⟨d, a', b', x, rfl, heq, h⟩⟩ := State.moreAim_target h
+    cases heq
+    unfold State.duoAim at h
+    split at h
+    · rename_i x y hx hy
+      simp only [Option.ite_none_right_eq_some, Bool.and_eq_true, beq_iff_eq] at h
+      obtain ⟨⟨⟨-, hz⟩, -, hs⟩, -⟩ := h
+      have h2 : y.zone = b.zone := by
+        unfold State.halfRef at hy
+        split at hy
+        · simp only [Option.ite_none_right_eq_some, Option.some.injEq] at hy
+          rw [← hy.2]
+        · contradiction
+      have h1 : x.zone = a.zone := by
+        unfold State.halfRef at hx
+        split at hx
+        · simp only [Option.ite_none_right_eq_some, Option.some.injEq] at hx
+          rw [← hx.2]
+        · contradiction
+      have hb : b.zone ∈ (if d.seat == .free then [.main] else mainZones) := by
+        rw [← h2]
+        unfold State.seatOk at hs
+        cases hd : d.seat <;> simp only [hd] at hs
+        · simpa using hs
+        · split at hs
+          · simp only [Bool.and_eq_true] at hs
+            exact placeOk_mainZones hs.2
+          · contradiction
+        · split at hs
+          · obtain ⟨m, -, hm⟩ := (Option.any_eq_true _ _).1 hs
+            simp only [Bool.and_eq_true] at hm
+            exact placeOk_mainZones hm.2
+          · contradiction
+      exact List.mem_flatMap.2 ⟨a, (State.halfRef_mem hx (by simp [← h1, hz])).1,
+        List.mem_map.2 ⟨b, (State.halfRef_mem hy hb).1, rfl⟩⟩
+    · contradiction
 
 /-- 场上第 `i` 只怪兽可以放的位置 `z`，在 `State.takeSpots` 里 -/
 theorem State.mem_takeSpots {s : State} {side : Side} {i : Nat} {m : Monster} {z : Zone}
@@ -1638,7 +1741,8 @@ theorem State.refFor_swap_mem {s : State} {who : Side} {e : Effect} {i j : Nat} 
     (h : s.refFor who e (some (.swap i z j w)) = some r) : some (Target.swap i z j w) ∈ s.multiChoices e := by
   cases e <;> simp only [State.refFor, reduceCtorEq] at h
   case toFaceDown g => obtain ⟨-, -, -, ⟨⟩⟩ := State.hideRef_target h
-  case more m => obtain ⟨-, ⟨-, -, ⟨⟩⟩ | ⟨-, -, -, -, -, ⟨⟩, -⟩⟩ := State.moreAim_target h
+  case more m =>
+    obtain ⟨-, ⟨-, -, ⟨⟩⟩ | ⟨-, -, -, -, -, ⟨⟩, -⟩ | ⟨-, -, -, -, -, ⟨⟩, -⟩⟩ := State.moreAim_target h
   case fromExtra f k => obtain ⟨-, -, -, ⟨⟩⟩ := State.callRef_target h
   rename_i f g up stuck
   obtain ⟨x, h, -⟩ := Option.map_eq_some_iff.1 h
@@ -1660,6 +1764,7 @@ theorem State.target_mem_choices {ts : State} {who : Side} {e : Effect} {t : Opt
     | cards xs => exact List.mem_append_right _ (State.refFor_cards_mem hrf)
     | graves is js => exact List.mem_append_right _ (State.refFor_graves_mem hrf)
     | swap i z j w => exact List.mem_append_right _ (State.refFor_swap_mem hrf)
+    | duo a b => exact List.mem_append_right _ (State.refFor_duo_mem hrf)
     | _ => exact List.mem_append_left _ (State.mem_targetChoices (by simpa [State.rangeFor] using hr))
   | none => exact List.mem_append_left _ (State.mem_targetChoices (by simpa [State.rangeFor] using hr))
 
@@ -1688,7 +1793,7 @@ theorem Card.pick_cases {c : Card} {t t' : Option Target} {e : Effect} (h : c.pi
   | some (.monster ..), h | some (.grave ..), h | some (.spellTrap ..), h | some (.deck ..), h
   | some (.hand ..), h | some (.gy ..), h | some (.fusion ..), h | some (.ritual ..), h | some (.refill ..), h
   | some (.discard ..), h | some (.take ..), h | some (.cards ..), h | some (.many ..), h | some (.banished ..), h
-  | some (.graves ..), h | some (.swap ..), h | some (.mats ..), h =>
+  | some (.graves ..), h | some (.swap ..), h | some (.mats ..), h | some (.duo ..), h =>
     simp only [Card.pick, Option.map_eq_some_iff, Prod.mk.injEq] at h
     obtain ⟨e', he', rfl, rfl⟩ := h
     exact Or.inl ⟨he', rfl⟩

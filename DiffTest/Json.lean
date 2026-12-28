@@ -62,6 +62,12 @@ def Event.toJson : Event → Json
 
 def nats (l : List Nat) : Json := js l
 
+/-- 两个对象处理方法不同的效果（`Target.duo`）选的一半 -/
+def Aims.toJson (a : Aims) : Json :=
+  Json.mkObj [("spots", Json.arr (a.on.map fun x =>
+      Json.mkObj [("side", Side.toJson x.side), ("monster", js x.monster), ("idx", js x.idx)]).toArray),
+    ("mine", nats a.mine), ("opp", nats a.opp), ("zone", Zone.toJson a.zone)]
+
 def Target.toJson : Target → Json
   | .monster side i => Json.mkObj [("kind", "monster"), ("side", Side.toJson side), ("idx", js i)]
   | .grave side i z => Json.mkObj [("kind", "grave"), ("side", Side.toJson side), ("idx", js i),
@@ -92,6 +98,7 @@ def Target.toJson : Target → Json
   -- 超量素材（`matIdx`：第 `k % 7` 只怪兽的第 `k / 7` 个）和接受它的自己的怪兽
   | .mats gs hs to => Json.mkObj [("kind", "mats"), ("mine", nats gs), ("opp", nats hs),
       ("to", match to with | some i => js i | none => Json.null)]
+  | .duo a b => Json.mkObj [("kind", "duo"), ("halves", Json.arr #[Aims.toJson a, Aims.toJson b])]
 
 /-- 「从以下效果选择 1 个发动」（`Card.alt`）：发动的是第几个效果（`Target.alt k`、`Target.altAt k t` 是 `k + 1`，
 别的是 0）和那个效果的对象 -/
@@ -329,16 +336,18 @@ def sentSTs (s : State) (fromHand : Bool) (i : Nat) (d : List Nat) : Option (Lis
     | _ => none
   | none => none
 
-/-- 以复数的卡为对象（`Target.cards`）的话，对象是选对象时的局面（`State.targetState`，解放的代价已经付了）里的
+/-- 以复数的卡为对象（`Target.cards`、`Target.duo` 的场上的卡，先前一半再后一半）的话，对象是选对象时的局面（`State.targetState`，解放的代价已经付了）里的
 哪几张卡（编号和卡名，按选的顺序） -/
 def multiTargets (s : State) (fromHand : Bool) (i : Nat) (t : Option Target) (d : List Nat) :
     Option (List (Nat × String)) :=
-  match s.source fromHand i, t with
-  | some (c, _), some (.cards xs) =>
+  let named := fun (c : Card) (xs : List Spot) =>
     let ts := s.targetState fromHand i c d
-    some (xs.filterMap fun x =>
+    xs.filterMap fun x =>
       if x.monster then ((ts.player x.side).monsters[x.idx]?).map fun m => (m.id, m.name)
-      else ((ts.player x.side).spellTraps[x.idx]?).map fun c => (c.id, c.card.name))
+      else ((ts.player x.side).spellTraps[x.idx]?).map fun c => (c.id, c.card.name)
+  match s.source fromHand i, t with
+  | some (c, _), some (.cards xs) => some (named c xs)
+  | some (c, _), some (.duo a b) => some (named c (a.on ++ b.on))
   | _, _ => none
 
 /-- 通常召唤、盖放第 `i` 张手卡、解放 `ts` 用的是哪一种方法（ygopro 的 `field::summon` 有几种的话会问，`SELECT_OPTION`）：

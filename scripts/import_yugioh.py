@@ -7421,6 +7421,10 @@ NEG_SEQUELS = [
     # Gagagarush: `math.max(tc:GetAttack(),tc:GetDefense())` in the GY (`Next.burnTop`)
     (r", then inflict damage to your opponent equal to the destroyed monster's ATK or DEF in the Graveyard "
      r"\(whichever is higher\)", lambda m: ({}, ".burnTop", {"did": "crushed", "wait": True})),
+    # Link Restart: a free zone and such a monster in the GY on activation (`Follow.mate`)
+    (r", and if you do, Special Summon 1 (?P<k>Link) Monster from your GY",
+     lambda m: ({}, *pick(f"(.summonCard {{ fromGrave := true }} {{ how := some .{m['k'].lower()} }} none)",
+                          mate="true"))),
     (r"", lambda m: ({}, None, {})),
 ]
 
@@ -7441,7 +7445,7 @@ def negation(text: str) -> tuple[str, str | None]:
                     follow = ("{ " + (f"did := .{fol['did']}, " if "did" in fol else "")
                               + "wait := true, " * ("wait" in fol) + f"next := {nxt}"
                               + "".join(f", {k} := {'some ' * (k in ('hand', 'seek'))}{fol[k]}"
-                                        for k in ("deck", "ifs", "hand", "seek") if k in fol) + " }")
+                                        for k in ("deck", "ifs", "hand", "seek", "mate") if k in fol) + " }")
                 return f".negateActivation {{ {inner} }}" if inner else ".negateActivation {}", follow
     raise Unsupported(text)
 
@@ -12483,6 +12487,9 @@ WATCH_WHEN = [
     # Wind-Up Knight: EVENT_BE_BATTLE_TARGET with a condition on the attacked monster (itself, too)
     (rf"{WATCH_PRE} a face-up (?P<kind>\"[^\"]+\") monster you control is targeted for an attack{WATCH_TAIL}",
      lambda m: f".targeted {boost_filter(m['kind'])} none"),
+    # Texchanger: any monster of the player, face-down too (`Duel.GetAttackTarget():IsControler(tp)`)
+    (r"(?P<pre>Once per turn, when) your monster is targeted for an attack: ",
+     lambda m: ".targeted { faceDown := true } none"),
     # Ghost Gardna: another monster (`c~=bt`; its own effect wants itself not to be the target already)
     (r"(?P<pre>When) a face-up monster you control is selected as an attack target, ",
      lambda m: ".targeted {} (some false)"),
@@ -12620,7 +12627,8 @@ def watch_plain(c: dict, x: str, more: tuple = ()) -> dict | None:
         opt = body[:7].lower() == "you can"
         try:
             when = make(m)
-            does = ATTACK_DOES + TRIG_DOES if when.startswith((".foeAttack ", ".declares ")) else TRIG_DOES
+            does = ATTACK_DOES + TRIG_DOES if when.startswith((".foeAttack ", ".declares ", ".targeted ")) \
+                else TRIG_DOES
             does = extra + does
             effect = next((e for b in (body, body[0].lower() + body[1:], body[0].upper() + body[1:])
                            if (e := match_template(does, b))), None)
@@ -13489,6 +13497,35 @@ FOLLOWS = AIM_FOLLOWS + [
     # Nimble Sunfish
     (r'\. Then, you can Special Summon 1 "([^"]+)" from your Deck',
      lambda m: pick(f"(.summonCard .deck {name_filter(m[1])} none)", may=True)),
+    # Preparation of Rites, Spirit Force (no `Duel.BreakEffect`): a card of the player's GY, chosen at resolution
+    # (`More.salvage`)
+    (r", then you can add 1 Ritual Spell from your GY to your hand",
+     lambda m: pick("(.more (.salvage { sort := .spell (some .ritual) }))", may=True)),
+    (rf", then you can add 1 (?P<w>{RACE_RE})-Type Tuner monster with (?P<d>\d+) or less DEF from your Graveyard to "
+     rf"your "
+     r"hand",
+     lambda m: pick(f"(.more (.salvage {card_filter(m['w'], maxDef='some ' + m['d'], only='some .tuner')}))", may=True,
+                    wait=False)),
+    # Link Burst: `Duel.Destroy(g,REASON_EFFECT)~=0`, `Duel.IsPlayerCanDraw(tp,1)` on activation
+    (r"(?<=; destroy them), then draw (\d+) cards?", lambda m: (f".fx (.draw {m[1]})", {"deck": m[1]})),
+    # Jurrac Meteor
+    (r", then you can Special Summon 1 Tuner from your GY",
+     lambda m: pick("(.summonCard { fromGrave := true } { only := some .tuner } none)", may=True)),
+    # Dragon's Rebirth, Tactical Exchanger, Souleating Oviraptor, Texchanger, Chaos Infinity: such a monster and a zone
+    # (without the target) on activation, too (`Follow.mate`)
+    (rf"(?:, and if you do,|, then) Special Summon 1 (?P<w>{RACE_RE}|\"[^\"]+\")(?P<n> Normal)? [Mm]onster"
+     r"(?P<x> with a different original name)? from your (?P<s>hand or GY|Deck or GY|hand, Deck, or GY|GY)"
+     r"(?P<p> in Defense Position)?(?P<neg>, but its effects are negated, also it is destroyed during the End Phase)?",
+     lambda m: pick_reborn(m)),
+    # Ogdoadic Water Lily
+    (rf", then if you have (?P<k>\d+) or more (?P<w>{RACE_RE}) monsters with different names in your GY, you can "
+     rf"Special "
+     r"Summon 1 (?P=w) monster from your GY",
+     lambda m: pick(f"(.summonCard {{ fromGrave := true }} {card_filter(m['w'])} none)", may=True,
+                    piles=f"[{{ f := {card_filter(m['w'])}, least := {m['k']}, names := true }}]")),
+    # Herald of Pure Light, Number 56: Gold Rat
+    (r", then shuffle 1 card from your hand into the Deck",
+     lambda m: pick("(.more (.toss { sort := .any } .bottom))")),
     # The other wordings of "you cannot Special Summon monsters (from the Extra Deck) for the rest of this turn (after
     # this card resolves), except ... monsters" (VOW): registered by the operation in any case, even if nothing was
     # Special Summoned
@@ -13505,30 +13542,43 @@ def vow_fields(m: re.Match) -> str:
         (", spExtra := true" if m["va"] or m["vb"] else "")
 
 
+def pick_reborn(m: re.Match) -> tuple[str, dict]:
+    """The second half "Special Summon 1 ... monster from your ... GY" (FOLLOWS): the places of `SummonFrom`; "with a
+    different original name" than the target (`Tie`)."""
+    src = [f"from{x} := true" for x in ("Hand", "Deck") if re.search(x, m["s"], re.I)] + ["fromGrave := true"]
+    src += ["negate := true"] if m["neg"] else []
+    f = strict_filter(m["w"], **({"normal": "true"} if m["n"] else {}))
+    return pick(f"(.summonCard {{ {', '.join(src)} }} {f} {'(some .defense)' if m['p'] else 'none'})",
+                kin=f"tie {tie_lean(orig='true', name='some false')}" if m["x"] else "", mate="true")
+
+
 def pick(e: str, may: bool = False, kin: str = "", **more) -> tuple[str, dict]:
     """A second half of FOLLOWS that chooses one more card (`Next.pick`), with the other `Follow` fields `more`."""
     return f".pick {e}" + (" true" if may or kin else "") * may + (" false" if kin and not may else "") \
-        + (f" .{kin}" if kin else ""), more
+        + (f" (.{kin})" if " " in kin else f" .{kin}" if kin else ""), more
 
 
 def did_of(effect: str) -> str:
     """The `Did` of a first half with the effect `effect`: its target is gone, a monster was Special Summoned, cards
     came from the Deck, a card came from the GY to the hand, a card was sent from the Deck to the GY, the target is in
     the GY, or cards of the GY were
-    returned or banished."""
+    returned or banished, or there are fewer cards on the field (`Duel.Destroy(g,REASON_EFFECT)~=0`)."""
     if ".more (.strip " in effect:
         return "stripped"
     if effect.startswith(".graves ") and "to := .banish" in effect:
         return "banished"
     if ".more (.either " in effect and "to := .call" not in effect:
         return "drew"
+    if ".positions " in effect and "atk := true" not in effect:
+        return "shifted"
     head = re.match(r"\(?(?:\.trig )?\(?\.(\w+)", effect)
     for did, heads in (("gone", ("destroyCard", "destroyMonster", "destroySpellTrap", "removeSpellTrap")),
                        ("landed", ("reborn", "summonCard", "fusion", "fromExtra")), ("returned", ("graves",)),
                        ("drew", ("search", "draw", "mill")), ("gained", ("recover",)), ("picked", ("dump",)),
                        ("turned", ("repos",)),
                        ("buried", ("sendMonster",)), ("halted", ("negateAttack",)),
-                       ("always", ("negateActivation",))):
+                       ("fewer", ("destroyCards", "sweep")),
+                       ("always", ("negateActivation", "shieldDraw"))):
         if head and head[1] in heads:
             return did
     raise Unsupported(f"first half {effect}")
@@ -14421,11 +14471,12 @@ NOT_YET = {
     79444933,  # Flame Spirit Ignis: needs a FIRE monster in the GY before the Tribute
     87622767,  # Final Psychic Ogre: its script also lets it activate when it is destroyed in the same battle
     25343280,  # Spirit of the Pharaoh: only The First Sarcophagus Special Summons it, and that card is not covered
+    27664101,  # Link Restart: the player chooses the zone of the Link Monster from the GY when the effect resolves
 }
 
 
 def hand_playable(classify):
-    """None of the cards in `NOT_YET`."""
+    """`classify` without the cards in `NOT_YET`."""
     @functools.wraps(classify)
     def f(c: dict):
         return None if c.get("password") in NOT_YET else classify(c)
@@ -15308,6 +15359,8 @@ def cond_of(text: str) -> tuple[str, str | tuple[str, str, str]]:
     for r, f in GRAVE_CONDS:
         if m := re.match(r, text):
             return text[m.end():], ("grave", *f(m))
+    if text.startswith("If you have no cards in your hand: Target "):
+        return text[len("If you have no cards in your hand: "):], ("ctl", ", ifNoHand := true", "自己没有手卡")
     text = re.sub(r"^(If [^:,]+), activate (1 of these effects:)", r"\1: Activate \2", text)
     m = re.match(FIELD_COND_RE, text)
     if m:
@@ -15440,6 +15493,168 @@ def or_hung(classify):
     return f
 
 
+# ---------------------------------------------------------------------------------------------------------------------
+# Two or three targets, one of them the player's own
+#
+# "Target 1 ... you control and 1 ... your opponent controls; destroy them." (`Effect.destroyCards` with one filter for
+# each target). The scripts check at resolution only what is still there (`IsRelateToEffect`), Armor Blast also that the
+# targets are face-up; Offering to the Snake Deity does nothing unless all three are still there and the Reptile is
+# still face-up (`FieldFilter.whole`; its "still yours" is left out).
+PAIR_WHO = rf"(?:{RACES_OR_RE}|\"[^\"]+\"|Link)"
+
+
+def own_target(who: str, noun: str = "monster", side: str = ".mine", **more: str) -> str:
+    """The `FieldFilter` of "1 `who` monster/card you control", face-up."""
+    f = "{ how := some .link }" if who == "Link" else strict_filter(who, **({"sort": ".any"} if noun == "card" else {}))
+    extra = "".join(f", {k} := {v}" for k, v in more.items())
+    return ("{ " + ("spellTraps := false, " if noun == "monster" else "")
+            + f"side := some {side}, faceDown := false, card := some {f}{extra} }}")
+
+
+def pair_kill(m: re.Match) -> str:
+    """The `Effect.destroyCards` of a PAIR_KILL match."""
+    whole = m["all"] is not None
+    foe = field_filter(m["face"], m["k2"].rstrip("s"), "your opponent controls")
+    foe = foe.replace(" }", ", whole := true }") if whole else foe
+    return (f".destroyCards [{own_target(m['w'], m['k'].lower(), **({'whole': 'true'} if whole else {}))}, "
+            + ", ".join([foe] * int(m["n"])) + "]")
+
+
+PAIR_KILL = (rf"Target 1 (?:face-up |other )?(?P<w>{PAIR_WHO}) (?P<k>[Mm]onster|card) you control and (?P<n>\d) "
+             r"(?P<face>face-up )?(?P<k2>cards?|monsters?) your opponent controls; destroy (?:them|(?P<all>all three "
+             r"targets))\.")
+SPELL_TEMPLATES += [
+    (PAIR_KILL, pair_kill),
+    # Chaos Infinity (`Duel.ChangePosition(g,POS_FACEUP_ATTACK)`)
+    (r"Change as many Defense Position monsters on the field as possible to face-up Attack Position\.",
+     lambda m: ".positions true true { dfn := true, down := some true }"),
+    # Dragon's Rebirth: `tc:IsFaceup() and tc:IsControler(tp)`
+    (rf"Target 1 (?P<w>{RACE_RE}) monster you control; banish that target\.",
+     lambda m: f".destroyMonster {{ races := [.{RACE_LEAN[m['w']]}], side := some .mine, held := true }} true"),
+]
+# Diamond Dire Wolf: this card itself is a Beast too, and the other card is any other card on the field
+TRIG_DOES += [
+    (r"(?P<opt>[Yy]ou can )?target 1 (?P<w>[^;]+?) monster you control and 1 other card on the field; destroy them\.",
+     lambda m: f".destroyCards [{own_target(m['w'])}, {{}}] false"),
+    # Souleating Oviraptor: not this card (`MonsterFilter.others`, `State.selfAim`)
+    (rf"(?P<opt>[Yy]ou can )?target 1 other Level (?P<lv>\d+) or lower (?P<w>{RACE_RE}) monster on the field; destroy "
+     rf"it\.",
+     lambda m: f".destroyMonster {lean_filter(m['w'], minLevel='1', maxLevel=m['lv'], others='true')}")]
+# Spirit Force: `Effect.shieldDraw` without a draw
+TRAP_TEMPLATES += [
+    (r"During your opponent's turn, at damage calculation: Make the battle damage you take from this battle 0\.",
+     lambda m: (".damageCalc", ".shieldDraw 0"))]
+
+
+# "Target 1 ... and 1 ...; destroy the first target, and if you do, ... the second target" (`More.duo`): the first
+# target is dealt with by `Duo.how`, the second one by the second half (`Follow`, `FollowOn.second`). `keep`: what the
+# scripts check again on the first target at resolution, `seat`: what they check of the second one on activation.
+def duo(how: str, fst: str, snd: str, nxt: str, did: str = "gone", wait: bool = False, keep: str = "", seat: str = "",
+        one: str = ".group") -> dict:
+    """The effect and the `Follow` of a `Duo`: `nxt` is the `Effect` for the second target, `one` how it gets it."""
+    parts = [f"how := {how}"] if how != ".kill" else []
+    parts += [f"fst := {fst}", f"snd := {snd}"] + [f"keep := {keep}"] * bool(keep) + [f"seat := {seat}"] * bool(seat)
+    on = f"(.second {one})" if one != ".group" else "(.second)"
+    return {"effect": f".more (.duo {{ {', '.join(parts)} }})", "send": False, "cost": None,
+            "follow": "{ " + (f"did := {did if did.startswith('(') else '.' + did}, " if did != "always" else "")
+                      + "wait := true, " * wait + f"next := .fx {nxt} {on} }}"}
+
+
+def on_field(*fs: str) -> str:
+    """The `Half` of cards on the field."""
+    return f"{{ fs := [{', '.join(fs)}] }}"
+
+
+def in_grave(f: str, n: int = 1, **more: str) -> str:
+    """The `Half` of `n` cards in the GY."""
+    extra = "".join(f", {k} := {v}" for k, v in more.items())
+    return f"{{ g := some {{ fs := [({f}, {n})]{extra} }} }}"
+
+
+def as_ign(d: dict, once: bool) -> dict:
+    """The ignition effect of a monster with the effect and the `Follow` `d` (of `duo`)."""
+    return ign(f".trig ({d['effect']})", once=once) | {"follow": d["follow"]}
+
+
+FOE_MON, FOE_CARD = "{ spellTraps := false, side := some .opp }", "{ side := some .opp }"
+FREE = {"trigger": ".free"}
+TRAP_TEMPLATES += [
+    # Super Rush Recklessly: `dfilter(tc1)` again, whoever controls it; no BreakEffect
+    (rf"Target 1 (?P<w>{RACE_RE}) monster you control and 1 monster your opponent controls; destroy the first target, "
+     rf"and "
+     r"if you do, shuffle the second target into the Deck\.",
+     lambda m: FREE | duo(".kill", on_field(own_target(m["w"])), on_field(FOE_MON), "(.bounceCards [{}] false true)",
+                          keep=own_target(m["w"]).replace("side := some .mine, ", ""))),
+    # Infestation Terminus
+    (r"Target 1 (?P<w>\"[^\"]+\") monster you control and 2 cards your opponent controls; banish the first target, and "
+     r"if "
+     r"you do, return the second targets to the hand\.",
+     lambda m: FREE | duo(".banish", on_field(own_target(m["w"])), on_field(FOE_CARD, FOE_CARD),
+                          "(.bounceCards [{}, {}])", keep="{ faceDown := false }")),
+    # Infernity Break: any card with that name, a Spell or Trap too
+    (r"Target 1 (?P<w>\"[^\"]+\") card in your Graveyard and 1 card your opponent controls; banish the first target, "
+     r"and "
+     r"if you do, destroy the second target\.",
+     lambda m: FREE | duo(".graves", in_grave(strict_filter(m["w"], sort=".any"), to=".banish"), on_field(FOE_CARD),
+                          "(.destroyCards [{}])", did="banished")),
+    # Aquamirror Cycle
+    (rf"Target 1 (?P<w>{ATTR_RE}) monster you control and (?P<n>\d) (?P=w) monsters in your Graveyard; shuffle the "
+     rf"first "
+     r"target into the Deck, and if you do, add the second targets to your hand\.",
+     lambda m: FREE | duo(".deck", on_field(own_target(m["w"])), in_grave(strict_filter(m["w"]), int(m["n"])),
+                          f"(.graves {{ fs := [({{ sort := .any }}, {m['n']})] }})")),
+]
+SPELL_TEMPLATES += [
+    # Mystic Box: the opponent needs a zone when its monster is gone (`GetMZoneCount(tp,c,tp,LOCATION_REASON_CONTROL)`)
+    (r"Target 1 monster your opponent controls and 1 monster you control; destroy the first target, then give control "
+     r"of "
+     r"the second target to your opponent\.",
+     lambda m: duo(".kill", on_field(FOE_MON), on_field("{ spellTraps := false, side := some .mine }"),
+                   "(.control {} { how := .give })", wait=True, seat=".give", one=".take")),
+    # Book of Life: the two parts do not depend on each other (`Did.always`); the script Summons first
+    (rf"Target 1 (?P<w>{RACE_RE}) monster in your GY and 1 monster in your opponent's GY; Special Summon the first "
+     rf"target, "
+     r"also banish the second target\.",
+     lambda m: duo(".graves", in_grave("{}", side="some .opp", to=".banish"), in_grave(strict_filter(m["w"])),
+                   f"(.reborn true {strict_filter(m['w'])})", did="always", seat=".call", one=".one")),
+    # Circle of the Fire Kings, Gouki Face Turn (a card, not this one): `tc1:IsControler(tp)`
+    (rf"Target 1 (?P<w>{ATTR_RE}|\"[^\"]+\") (?P<k>monster|card) you control and 1 (?P=w) monster in your GY; destroy "
+     rf"that "
+     r"(?:monster you control|card on the field), and if you do, Special Summon that other monster from (?:your|the) "
+     r"GY\.",
+     lambda m: duo(".kill", on_field(own_target(m["w"], m["k"])), in_grave(strict_filter(m["w"])),
+                   f"(.reborn true {strict_filter(m['w'])})", keep="{ side := some .mine }", seat=".call", one=".one")),
+    # Drytron Asterism: `IsControler(tp) and IsFaceup() and IsAttackAbove(1000)`, then only a monster the opponent still
+    # controls is destroyed
+    (r'Target 1 (?P<w>"[^"]+") monster or 1 Ritual Monster you control, and 1 face-up monster your opponent '
+     r'controls; your '
+     r"monster loses exactly (?P<n>\d+) ATK until the end of your opponent's turn, and if it does, destroy that "
+     r"opponent's "
+     r"monster\.",
+     lambda m: duo(f"(.lose {m['n']} [{series_monsters(m['w'].strip(chr(34)))}, {{ type := some .ritual }}])",
+                   on_field("{ spellTraps := false, side := some .mine, faceDown := false }"),
+                   on_field("{ spellTraps := false, side := some .opp, faceDown := false }"), "(.destroyCards [{}])",
+                   did=f"(.drained {m['n']})", one=".group (some .opp)")),
+]
+IGNITION_TEMPLATES += [
+    # Striker Dragon: `Card.IsFaceup`, this card too
+    (r'You can target 1 face-up monster you control and 1 (?P<w>"[^"]+") monster in your GY; destroy that monster '
+     r'on the '
+     r"field, and if you do, add that other monster from the GY to your hand\.",
+     lambda m: as_ign(duo(".kill", on_field("{ spellTraps := false, side := some .mine, faceDown := false }"),
+                          in_grave(strict_filter(m["w"])), "(.graves { fs := [({ sort := .any }, 1)] })"), False)),
+    # Musto, Oracle of Gusto: the second target must be an Effect Monster (the script's `filter2` asks for
+    # `IsType(TYPE_EFFECT)`, the card text does not), whose effects are negated until the end of the turn
+    (r'(?P<once>Once per turn: )?You can target 1 (?P<w>"[^"]+") monster in your Graveyard and 1 face-up monster '
+     r'on the '
+     r"field; shuffle the first target into the Deck, and if you do, negate the second target's effects until the End "
+     r"Phase\.",
+     lambda m: as_ign(duo(".graves", in_grave(strict_filter(m["w"]), to=".deck"),
+                          on_field("{ spellTraps := false, faceDown := false, card := some { only := some .effect } }"),
+                          "(.pump { n := 0, negate := true })", did="returned", one=".one"), bool(m["once"]))),
+]
+
+
 @or_exiled
 @or_needed
 @or_hung
@@ -15544,6 +15759,7 @@ ATTACK_CONDS = [
 @or_kind
 @or_reworded
 @or_followed
+@hand_playable
 def classify_trap(c: dict) -> dict | None:
     """The `Trigger`, the `Effect`, the `Cost` and the `Aura`s of a trap the model can express exactly."""
     templates = {"Normal": TRAP_TEMPLATES, "Counter": TRAP_TEMPLATES,
@@ -15592,6 +15808,10 @@ def classify_trap(c: dict) -> dict | None:
         r = (".free",) + as_tuple(s) if s is not None and not isinstance(s, dict) else None
         if isinstance(s, dict) and s.get("tie") or r is None and (s := paid_card(rest)):
             r = {"trigger": ".free"} | s
+        # Infernity Break
+        if r is None and cond and (s := match_template(TRAP_TEMPLATES, rest)) and isinstance(s, dict) \
+                and s["trigger"] == ".free":
+            r = s
     if r is None and c["property"] == "Normal":
         for x, f, g in ATTACK_CONDS:
             if m := re.fullmatch(x, text):
@@ -15626,7 +15846,7 @@ def classify_trap(c: dict) -> dict | None:
     if r is None:
         return chain_card(text, c["property"] == "Counter", once, oath) if c["property"] != "Continuous" else None
     if isinstance(r, dict):
-        return dict(r, once=once, oath=oath, cond="")
+        return dict(r, once=once, oath=oath, cond=cond)
     cost = r[2] if len(r) > 2 else None
     return {"trigger": r[0], "effect": r[1], "cost": cost, "once": once, "oath": oath, "cond": cond,
             "send": send_cost(text, cost)} | ({"lure": r[3]} if len(r) > 3 else {})
